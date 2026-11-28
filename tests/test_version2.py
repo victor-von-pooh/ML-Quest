@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from ml_quest import (
-    LEGACY_KEYS, MODEL_EXAMPLES, answer, check, describe, example_problem,
+    LEGACY_KEYS, MODEL_EXAMPLES, answer, answer_version, check, describe, example_problem,
     get_value, handoff, is_ready, load_problem, make_project, model_example,
     new_problem, project_error, questions, recipe_from, save_problem,
     upgrade_problem
@@ -774,3 +774,49 @@ def test_screen_names_exported() -> None:
     }
     decision = get_value(problem, "action.decision")
     assert isinstance(ml_quest.decision_text(decision), str)
+
+
+
+def test_answer_version_ignores_records_and_changes_with_answers():
+    problem = example_problem("総菜の作る量")
+    base = answer_version(problem)
+    assert len(base) == 64
+
+    # 除く項目を変えても版は同じ
+    other = copy.deepcopy(problem)
+    other["name"] = "別の名前"
+    other["created_at"] = "2020-01-01T00:00:00"
+    other["updated_at"] = "2030-01-01T00:00:00"
+    other["project"] = {"path": "/somewhere"}
+    other["origin"] = "/elsewhere/problem.yaml"
+    other.setdefault("data", {}).update({
+        "source": "a.csv", "origin": "b.csv", "recipe": {"x": 1},
+        "export": {"y": 2}
+    })
+    assert answer_version(other) == base
+
+    # 答えを変えると版が替わる (目的の列と, データの他の答え)
+    changed = answer(problem, "ml.parts.0.target.column", "promo")
+    assert answer_version(changed) != base
+    kept = copy.deepcopy(other)
+    kept["data"]["group"] = "g"
+    assert answer_version(kept) != base
+
+    # 元は変えない
+    assert "project" not in problem
+
+
+def test_answer_version_same_for_v1_and_v2():
+    v1 = yaml.safe_load(V1_TEXT)
+    v2 = upgrade_problem(v1)
+    assert v1["format_version"] == 1
+    assert answer_version(v1) == answer_version(v2)
+
+
+def test_answer_version_same_for_make_project_copy(tmp_path):
+    problem = example_problem("総菜の作る量")
+    make_project(problem, tmp_path / "project",
+                 origin=tmp_path / "problem.yaml", accept_errors=True)
+    copied = load_problem(tmp_path / "project" / "problem.yaml")
+    assert copied.get("origin")
+    assert answer_version(copied) == answer_version(problem)

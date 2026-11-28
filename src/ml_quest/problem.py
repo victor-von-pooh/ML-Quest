@@ -1,5 +1,7 @@
 import copy
 from datetime import datetime
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -1114,6 +1116,45 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
             set_value(upgraded, key, value)
 
     return upgraded
+
+
+# 答えの版から除く項目 (名前, 時刻, 場所の記録, データの場所, データの分析の
+# 段階の書き出しの結果)
+VERSION_EXCLUDED = (
+    "name", "created_at", "updated_at", "project", "origin",
+    "data.source", "data.origin", "data.recipe", "data.export"
+)
+
+
+def answer_version(problem: dict) -> str:
+    """
+    問題の設定の答えだけの版 (中身の sha256) を返す関数
+
+    版 2 に移してから VERSION_EXCLUDED の項目を除き, 鍵の順をそろえた
+    JSON から求める. 名前や場所の記録, 時刻を変えても替わらず, 答えを
+    変えると替わる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (版 1 は先に版 2 へ移す. 元は変えない)
+
+    Returns
+    ----------
+    version: str
+        sha256 の 16 進の文字列 (64 文字)
+    """
+    # 除く項目の消去 (写しと元で同じ答えが同じ版になるように)
+    content = copy.deepcopy(upgrade_problem(problem))
+    for key in VERSION_EXCLUDED:
+        remove_value(content, key.split("."))
+
+    # 鍵の順をそろえた文字列の sha256
+    text = json.dumps(content, sort_keys=True, ensure_ascii=False,
+                      default=str, separators=(",", ":"))
+    version = hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    return version
 
 
 def version_message(problem: Any, name: str) -> Optional[str]:
