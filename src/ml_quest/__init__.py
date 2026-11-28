@@ -9,7 +9,7 @@ from ml_quest.data import (
 from ml_quest.examples import EXAMPLES, example_problem
 from ml_quest.handoff import (
     MODEL_EXAMPLES, decision_text, describe, handoff, model_example,
-    problem_origin, project_of
+    problem_origin, project_of, stage_needs
 )
 from ml_quest.problem import (
     FORMAT_VERSION, LEGACY_KEYS, active_value, answer, get_value,
@@ -52,5 +52,5 @@ __all__ = [
     "project_error", "project_of", "prune_copies", "questions",
     "rank_encoding", "read_columns", "recipe_from", "record_project",
     "required_features", "resolve_choice", "save_problem", "skeleton_type",
-    "table_encoding", "upgrade_problem"
+    "stage_needs", "table_encoding", "upgrade_problem"
 ]
