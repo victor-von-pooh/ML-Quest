@@ -1,5 +1,5 @@
 import copy
-from datetime import datetime
+from datetime import date, datetime
 import hashlib
 import json
 import os
@@ -1126,6 +1126,53 @@ VERSION_EXCLUDED = (
 )
 
 
+def normalize_value(value: Any) -> Any:
+    """
+    版を求める前に値を JSON にできる形へそろえる関数
+
+    Parameters
+    ----------
+    value: Any
+        問題の設定の値
+
+    Returns
+    ----------
+    normalized: Any
+        集合は並べたリスト, 日付と日時は isoformat, 整数の値の float は
+        int, 鍵は str にそろえた値
+
+    Raises
+    ----------
+    ValueError
+        鍵を str にすると衝突する場合
+    TypeError
+        JSON にできない値の場合
+    """
+    # 辞書と並びは中まで, 集合は文字列にした順に並べる
+    if isinstance(value, dict):
+        normalized: dict = {}
+        for key, item in value.items():
+            name = str(key)
+            if name in normalized:
+                raise ValueError(f"鍵 {name} が str にすると重なります")
+            normalized[name] = normalize_value(item)
+        return normalized
+    if isinstance(value, (list, tuple)):
+        return [normalize_value(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        items = [normalize_value(item) for item in value]
+        return sorted(items, key=lambda item: json.dumps(
+            item, sort_keys=True, ensure_ascii=False
+        ))
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    raise TypeError(f"{type(value).__name__} は版に使えない値です")
+
+
 def answer_version(problem: dict) -> str:
     """
     問題の設定の答えだけの版 (中身の sha256) を返す関数
@@ -1149,9 +1196,9 @@ def answer_version(problem: dict) -> str:
     for key in VERSION_EXCLUDED:
         remove_value(content, key.split("."))
 
-    # 鍵の順をそろえた文字列の sha256
-    text = json.dumps(content, sort_keys=True, ensure_ascii=False,
-                      default=str, separators=(",", ":"))
+    # 値の正規化と, 鍵の順をそろえた文字列の sha256
+    text = json.dumps(normalize_value(content), sort_keys=True,
+                      ensure_ascii=False, separators=(",", ":"))
     version = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     return version

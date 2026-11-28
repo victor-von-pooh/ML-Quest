@@ -1,4 +1,5 @@
 import copy
+from datetime import date, datetime
 import importlib
 from pathlib import Path
 
@@ -6,10 +7,10 @@ import pytest
 import yaml
 
 from ml_quest import (
-    LEGACY_KEYS, MODEL_EXAMPLES, answer, answer_version, check, describe, example_problem,
-    get_value, handoff, is_ready, load_problem, make_project, model_example,
-    new_problem, project_error, questions, recipe_from, save_problem,
-    upgrade_problem
+    LEGACY_KEYS, MODEL_EXAMPLES, answer, answer_version, check, describe,
+    example_problem, get_value, handoff, is_ready, load_problem,
+    make_project, model_example, new_problem, project_error, questions,
+    recipe_from, save_problem, upgrade_problem
 )
 from ml_quest.problem import active_value, set_value
 
@@ -777,8 +778,10 @@ def test_screen_names_exported() -> None:
 
 
 
-def test_answer_version_ignores_records_and_changes_with_answers():
+
+def test_answer_version_ignores_records_and_changes_with_answers() -> None:
     problem = example_problem("総菜の作る量")
+    before = copy.deepcopy(problem)
     base = answer_version(problem)
     assert len(base) == 64
 
@@ -795,28 +798,61 @@ def test_answer_version_ignores_records_and_changes_with_answers():
     })
     assert answer_version(other) == base
 
-    # 答えを変えると版が替わる (目的の列と, データの他の答え)
+    # 答えを変えると版が替わる (目的の列, 課題の答え)
     changed = answer(problem, "ml.parts.0.target.column", "promo")
     assert answer_version(changed) != base
-    kept = copy.deepcopy(other)
-    kept["data"]["group"] = "g"
-    assert answer_version(kept) != base
+    owner = answer(problem, "issue.owner", "別の人")
+    assert answer_version(owner) != base
 
     # 元は変えない
-    assert "project" not in problem
+    assert problem == before
 
 
-def test_answer_version_same_for_v1_and_v2():
+def test_answer_version_same_for_v1_and_v2() -> None:
     v1 = yaml.safe_load(V1_TEXT)
+    before = copy.deepcopy(v1)
     v2 = upgrade_problem(v1)
     assert v1["format_version"] == 1
     assert answer_version(v1) == answer_version(v2)
+    assert v1 == before
 
 
-def test_answer_version_same_for_make_project_copy(tmp_path):
+def test_answer_version_same_for_make_project_copy(tmp_path) -> None:
     problem = example_problem("総菜の作る量")
     make_project(problem, tmp_path / "project",
                  origin=tmp_path / "problem.yaml", accept_errors=True)
     copied = load_problem(tmp_path / "project" / "problem.yaml")
     assert copied.get("origin")
     assert answer_version(copied) == answer_version(problem)
+
+
+def test_answer_version_normalizes_values() -> None:
+    base = {"format_version": 2, "x": {"a": 1, "b": 2}, "n": 1,
+            "s": ["p", "q"], "d": "2026-01-02"}
+    same = {"d": date(2026, 1, 2), "s": {"q", "p"}, "n": 1.0,
+            "x": {"b": 2, "a": 1}, "format_version": 2}
+    assert answer_version(same) == answer_version(base)
+    assert answer_version({**same, "n": 1.5}) != answer_version(base)
+    stamp = {**base, "d": datetime(2026, 1, 2, 3, 4)}
+    assert answer_version(stamp) == answer_version(
+        {**base, "d": "2026-01-02T03:04:00"}
+    )
+
+
+def test_answer_version_keys_and_unsupported_values() -> None:
+    base = {"format_version": 2}
+    assert answer_version({**base, 1: "a"}) == answer_version(
+        {**base, "1": "a"}
+    )
+    with pytest.raises(ValueError):
+        answer_version({**base, 1: "a", "1": "b"})
+    with pytest.raises(TypeError):
+        answer_version({**base, "x": object()})
+
+
+def test_answer_version_without_data_or_project() -> None:
+    base = {"format_version": 2}
+    plain = answer_version(base)
+    assert answer_version({**base, "data": None}) != ""
+    assert answer_version({**base, "project": None, "origin": None}) == plain
+    assert answer_version({**base, "data": {}}) != ""

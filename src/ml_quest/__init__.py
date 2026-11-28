@@ -13,10 +13,8 @@ from ml_quest.handoff import (
 )
 from ml_quest.problem import (
     FORMAT_VERSION, LEGACY_KEYS, VERSION_EXCLUDED, active_value, answer,
-    answer_version,
-    get_value,
-    load_problem, new_problem, questions, read_columns, save_problem,
-    upgrade_problem
+    answer_version, get_value, load_problem, new_problem, questions,
+    read_columns, save_problem, upgrade_problem
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASELINE_TYPES, DEMAND_ASSIGNED,
@@ -44,9 +42,8 @@ __all__ = [
     "ROLES", "SECTIONS", "SENSITIVITY_FIELDS", "SKELETON_TYPES", "SPLITS",
     "TARGET_KINDS", "TARGET_SOURCES", "TASKS", "UNITS", "UPLIFT_ASSIGNED",
     "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED", "VERSION_EXCLUDED",
-    "active_value",
-    "answer", "answer_version", "apply_group", "apply_recipe", "attach_data", "check",
-    "check_model_contract",
+    "active_value", "answer", "answer_version", "apply_group",
+    "apply_recipe", "attach_data", "check", "check_model_contract",
     "decision_sensitivity", "decision_text", "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_items_part", "is_ready", "load_problem", "make_project",
