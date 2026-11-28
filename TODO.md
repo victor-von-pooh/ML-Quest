@@ -5,7 +5,16 @@
 
 ## 優先度 高
 
-無し
+### 受け渡しに段階ごとの要否を足す
+- 何を: 問題の設定から, 後ろの 4 つの段階 (`data`, `model`, `train`, `infer`. ML-Studio の段階の鍵) ごとに要るかを返す. `infer` には要るかに加えて, 学習を要するか (偽なら, 実験が無くても一式を作れる) も返す. 受け渡し (`handoff`) の返す値に `needs` として入れ, `handoff` が誤りを出す問題 (機械学習を使わないか使うかに答えていない, 確かめに `error` が残る) でも要否だけは返す関数 (例 `stage_needs(problem)`) も公開する (`handoff` の誤りの約束を変えずに, どの問題でも要否を読めるようにするため). 判定はここ 1 か所に置き, 5 つの段階のアプリは読むだけにする. 決められない (要る答えが無い) 段階は要るとして返す (進める物を隠さないため). 今 4 つのアプリがそれぞれ組み立てている判定を, 次の通りにここへ集める
+    - 全ての段階: `ml.use` が false なら, 4 つとも要らない (問題の設定の段階だけが要る). `ml.use` に答えていなければ 4 つとも要る
+    - `data` (データの分析): 既製のモデルをそのまま使う受け持ち (`is_pretrained_part`. 受け持ちが予測する, まとめる, 並べるのどれかで作り方 `method` が `pretrained`) と, 方策 (`ml.autonomous` が true. `policy_of` が None でない) では要らない
+    - `model` (モデルの作成・選定): 異常の検知の度合いの決め方 (`anomaly.score`) が `distance` と, 既製のモデルをそのまま使う受け持ち (`inference.ready` が None でない) では要らない
+    - `train` (学習・評価): 既製のモデルをそのまま使う受け持ち (`skeleton_type` の `ready`, `group_ready`, `search` と同じ組) では要らない. 異常の検知の `distance` は実験と一式を作るので要る
+    - `infer` (推論): `ml.use` が false の他は要る. 学習を要するかは, 既製のモデルをそのまま使う受け持ち (`inference.ready` が None でない. 実験を介さずに一式を作れる) なら偽, 他は真
+- なぜ: 殻の段階の進みの要らない (`skip`) と, 推論の段階の前提が足りない (`blocked`) の条件を, 4 つのアプリが受け渡しの別々の値 (`ml.use`, `is_pretrained_part`, `ml.autonomous`, `anomaly.score`, `inference.ready`, `method` の `pretrained`) から組み立てると, 1 つを直したときに食い違うため. 今の `handoff` は機械学習を使わない問題と `error` の残る問題で誤りを出し, 要否を読めない
+- 終わりの条件: docs/DESIGN.md の「10. 受け渡し」の表に要否の行と関数を書き, テストで, 上の受け持ちごとの要否と, `ml.use` が false, 答えていない, `error` が残る問題でも要否を返すことを確かめる. 版を上げ, 5 つのアプリが読める形にする
+- つながり: ML-Studio の docs/DESIGN.md の 9 の節の R13 (要らない段階の条件の表) と R16 (推論の行). 5 つのアプリの `GET /progress` の項目 (ML-Pathfinder の「`GET /progress` で段階の進みを返す」, ML-Fathom の「`GET /progress` を問題の単位で返す」, ML-CreateArchitecture の「`GET /progress` を返す」, ML-Dashboard の「`GET /progress` で学習・評価の段階の進みを返す」, ML-Provide の「段階の進みを返す `GET /progress`」) の前
 
 ## 優先度 中
 
