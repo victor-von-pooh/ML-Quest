@@ -17,7 +17,7 @@
 | 相手 | 使うもの |
 | --- | --- |
 | [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder) (問題の設定) | 問い (`questions`, `answer`), 確かめ (`check`), 要約 (`describe`), データの候補 (`attach_data`, `inspect_data`), 損得の値の幅 (`decision_sensitivity`), 骨組みの書き出し (`make_project`, `record_project`), 見本 (`example_problem`) |
-| ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), レシピの下書きと書き戻し (`recipe_from`, `apply_recipe`), 群の選び方の書き戻し (`apply_group`) |
+| ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), 段階ごとの要否 (`stage_needs`. `handoff` の `needs` も同じ), レシピの下書きと書き戻し (`recipe_from`, `apply_recipe`), 群の選び方の書き戻し (`apply_group`) |
 | ML-CreateArchitecture (モデルの作成・選定) | モデルの作成・選定の受け渡しの値 (出力の大きさ, 受け持ちに合う雛形 `example`. `model_example` でも求まる), 学習のプロジェクトのモデルの定義の置き場 |
 | ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (骨組みの外の学習でも使う監視する指標と向き), 要る機能, 書き出した学習のプロジェクト |
 | ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 書き出した学習のプロジェクトの記録 (`project_of`), 要る問いの答え (`active_value`) |

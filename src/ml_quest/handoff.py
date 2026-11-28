@@ -224,7 +224,8 @@ def handoff(problem: dict) -> dict:
         data (データの分析), model (モデルの作成. 雛形の名前 example も),
         training (学習・評価), inference (推論. 既製のモデルをそのまま使う
         予測は ready に一式づくりに渡す値, 守る指標は guard) ごとの値と,
-        part (受け持ちの答え), requires (要る機能の名前), policy (方策の
+        part (受け持ちの答え), requires (要る機能の名前), needs (段階ごとの
+        要否. stage_needs と同じ), policy (方策の
         守り. 方策でなければ None), rank (並べるの反応の表の列と件数.
         並べるで学習しなければ None), group (群を作る列, 群の数, 安定性の
         数え方. まとめるで学習しなければ None), anomaly (異常の検知の度合いの
@@ -253,6 +254,50 @@ def handoff(problem: dict) -> dict:
     stages = build_stages(problem)
 
     return stages
+
+
+def stage_needs(problem: dict) -> dict:
+    """
+    後ろの 4 つの段階ごとに, 要るかを問題の設定から決める関数
+
+    handoff が誤りを出す問題 (機械学習を使わないか答えていない, 確かめに
+    error が残る) でも返す. 決められない段階は要るとして返す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    needs: dict
+        data, model, train, infer ごとの {"needed": bool}. infer は学習を
+        要するか training も持つ (偽なら実験が無くても一式を作れる)
+    """
+    # 機械学習を使わないなら全て要らない. 答えていなければ全て要る
+    problem = upgrade_problem(problem)
+    use = get_value(problem, "ml.use")
+    if use is not True:
+        needed = use is not False
+        return {"data": {"needed": needed}, "model": {"needed": needed},
+                "train": {"needed": needed},
+                "infer": {"needed": needed, "training": needed}}
+
+    # 既製のモデルをそのまま使う受け持ちは, データの分析, モデルの作成,
+    # 学習を通らず, 実験を介さずに一式を作れる. 方策はデータの分析が要らず,
+    # 異常の検知の距離は実験と一式を作るのでモデルだけが要らない
+    pretrained = is_pretrained_part(problem)
+    distance = is_anomaly_part(problem) and (
+        active_value(problem, f"{PART}.anomaly.score") == "distance"
+    )
+    needs = {
+        "data": {"needed": not (pretrained or policy_of(problem) is not None)},
+        "model": {"needed": not (pretrained or distance)},
+        "train": {"needed": not pretrained},
+        "infer": {"needed": True, "training": not pretrained},
+    }
+
+    return needs
 
 
 def no_ml_message(problem: dict) -> str:
@@ -400,6 +445,7 @@ def build_stages(problem: dict) -> dict:
                           "horizon": None, "guard": None,
                           "ready": ready_of(problem)},
             "requires": required_features(problem),
+            "needs": stage_needs(problem),
             "policy": policy_of(problem),
             "rank": rank_of(problem),
             "group": group_of(problem),
@@ -428,6 +474,7 @@ def build_stages(problem: dict) -> dict:
                       "horizon": value(problem, f"{PART}.horizon"),
                       "guard": guard_of(problem), "ready": None},
         "requires": required_features(problem),
+        "needs": stage_needs(problem),
         "policy": policy_of(problem),
         "rank": None,
         "group": None,

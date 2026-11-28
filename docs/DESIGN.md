@@ -731,6 +731,18 @@ pip で入らないものを含む外の道具 (ROS2, MuJoCo, CUDA) は, 要る�
 
 `handoff(problem)` は後ろの段階ごとの値を返す. 確かめに `error` があれば誤り.
 
+`stage_needs(problem)` は, 後ろの 4 つの段階 (`data`, `model`, `train`, `infer`) ごとの要否を返す. 形は段階の鍵ごとの辞書で, 要るか `needed` (真偽) を持ち, `infer` は学習を要するか `training` (偽なら実験が無くても一式を作れる) も持つ (`needs.data.needed`, `needs.infer.training` など). `handoff` の返す値の `needs` も同じ値. `handoff` が誤りを出す問題 (機械学習を使わないか答えていない, 確かめに `error` が残る) でも要否だけは返し, 決められない段階は要る (真) として返す. 5 つのアプリは判定を組み立てず, この値を読む.
+
+| 段階 | 要らない場合 |
+| --- | --- |
+| 全て | `ml.use` が false なら 4 つとも要らない (`infer.training` も偽). 答えていなければ 4 つとも要る |
+| `data` | 既製のモデルをそのまま使う受け持ちと, 方策 (`ml.autonomous` が true) |
+| `model` | 既製のモデルをそのまま使う受け持ちと, 異常の検知の度合いの決め方 (`anomaly.score`) が `distance` |
+| `train` | 既製のモデルをそのまま使う受け持ち (異常の検知の `distance` は実験と一式を作るので要る) |
+| `infer` | 要る. `training` は, 既製のモデルをそのまま使う受け持ちなら偽, 他は真 (場所で登録する一式を前提にする受け持ちを足すときは, ここで偽にする) |
+
+既製のモデルをそのまま使う受け持ちは `is_pretrained_part` (予測する, まとめる, 並べるのどれかで作り方 `method` が `pretrained`) で決める. 受け渡しの `inference.ready` が `None` でないことと, 骨組みの型 `skeleton_type` が `ready`, `group_ready`, `search` のどれかであることは, この関数と同じ受け持ちを選ぶ (テストで突き合わせる).
+
 | 段階 | 値 | 使い方 |
 | --- | --- | --- |
 | データの分析 (ML-EDA, ML-Fathom) | `target`, `task`, `time_column`, `series_by`, `split` (予測と, 分類と回帰で時刻の順で分ける列 (`ml.split_time_column`) があれば `time`, 相手をまとめる列があれば `group`, 分類は `stratified`, 他は `random`. レシピの下書きの分割と同じ. 時刻の列は `time_column` で渡し, 学習に使わない列にしてもよい), `group_column` (相手をまとめる列. 時刻の順でも渡し, ML-EDA が分割をまたぐ重なりを知らせる), `min_lag` (過去の値の列に使ってよい最も小さいずらし幅. 予測だけ), `known` (学習に使ってよい列), `drop` (`unknown` と `forbidden` の列と, 今のやり方の列 (`action.current` の `column`). 今のやり方は決めることの結果で予測の時点では分からず, 学習に入れると答えが漏れるため. 利用者が `known` に入れた場合は落とさず, 確かめが注意を出す) | 読み込みの日時の列 (`load_data` の `time_column`. 系列を分ける列が複数あると ML-EDA は日時の列を推定できない), レシピの目的の列, タスク, 分割, 除く列 |
@@ -738,6 +750,7 @@ pip で入らないものを含む外の道具 (ROS2, MuJoCo, CUDA) は, 要る�
 | モデルの作成・選定 (ML-ModelControl, ML-CreateArchitecture) | `task`, `outputs` (回帰と予測は 1, 分類はクラスの数. 分からなければ空), `role`, `target_kind`, `example` (受け持ちに合う雛形. 下の「モデルの作成・選定の雛形」) | 出力の大きさ, 始めに開く定義 (ML-ModelControl の `load_example` の名前) |
 | 学習・評価 (ML-Found, ML-Dashboard) | `metric`, `monitor` (`valid/<指標>`. RMSE はバッチの平均で書けないので, 並びの同じ `valid/mse`. その他は `valid/<名前>`), `mode` (`min` か `max`), `role`, `target_kind` | config の `trainer.monitor` と `trainer.mode` (骨組みはそのまま書く. 骨組みの外の学習も同じ値を使う) |
 | 推論 (ML-Inference, ML-Provide) | `decision` (損得と制約. 選ぶと振り分けには `ml.positive` を `positive` として足す. 今のやり方 (`action.current`) が列なら, たどり直しで比べる `current` として足す. ただし量の型は今ある量 (`stock`) が無いか 0 の場合だけ (ML-Inference の量の `current` は今ある量に足した量, 問題の設定の列は置いた量なので, 今ある量があると意味が違う). k 期前と平均は列の名前でないので `current` には入れず, 推論の段階が問題の設定の今のやり方 (`action.current`) から ML-Inference の `current_from_baseline` で同じ値の列を作る (骨組みの今のやり方との比べ, データの候補の今のやり方の損と同じ数え方: k 期前は同じ系列のちょうど k 期前の行, 平均は k 期前から今の期の前まで)), `conclusion` (系列を分ける最初の列でまとめる `group_by`. 無ければ空), `horizon` (何期先まで), `guard` (守る指標. 下の「守る指標の受け渡し」), `ready` (既製のモデルをそのまま使う予測, まとめると並べるだけ. `library`, `model`, `weights`, `sha256` (決めていなければ `None`). 他は `None`) | 一式の既定値 (`make_bundle` の `decision` と `conclusion`), たどり直しで数える守る指標 (ML-Inference の `backtest` の `guard`), 何段も先の予測, 既製のモデルの一式づくり (`make_ready_bundle` の引数. 既製の埋め込みの群分けは埋め込みの一式づくり). ML-Provide は一式につないだ問題の設定から推論の既定値を読む |
+| 段階ごとの要否 | `needs` (`stage_needs` と同じ値. 上の表) | 殻の段階の進みの要らない (`skip`) と, 推論の前提が足りない (`blocked`) の判定 |
 | 要る機能 | `requires` (機能の名前の並び. 上の「要る機能」) | 画面のカード (ML-Pathfinder, ML-Dashboard が ML-Found の `describe_requirements` で入れ方を出す) |
 | 書き出したプロジェクト | `project` (`path`. 記録が無ければ `None`), データの分析の `project_dataset`, モデルの作成・選定の `project_model_spec` (どれも `project` の記録の絶対パス. 無ければ `None`) | データの分析の書き出し先, モデルの定義の置き場, 学習のプロジェクト (写さずにそのまま使う) |
 | 並べる | `rank` (並べるで学習するときだけ. `user`, `item`, `time`, `reaction`, `shown`, `presentation` (列の名前. 反応の強さ, 見せただけの印と提示は答えていなければ `None`), `k` (並べる件数. 整数). 他は `None`) | 骨組みの config の `rank` と同じ値 |
