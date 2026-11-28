@@ -88,10 +88,10 @@ def test_stage_needs_parts() -> None:
           "distance"}, [True, False, True, True], True),
         ({f"{PART}.target.kind": "anomaly", f"{PART}.anomaly.score":
           "autoencoder"}, [True, True, True, True], True),
-        # 異常の検知でない問題の distance は無視
+        # 異常の検知でない問題の distance の無視
         ({f"{PART}.anomaly.score": "distance"},
          [True, True, True, True], True),
-        # 方策でない (autonomous が偽か未回答) と data は要る
+        # 方策でない (autonomous が偽か未回答) 問題の data の要否
         ({f"{PART}.role": "effect", f"{PART}.autonomous": False},
          [True, True, True, True], True),
         ({f"{PART}.role": "effect"}, [True, True, True, True], True),
@@ -120,12 +120,12 @@ def test_stage_needs_without_handoff() -> None:
     # 答えていない: 全て要る
     assert stage_needs(new_problem("x")) == needs_of([True] * 4, True)
 
-    # 使わない・答えていない問題の handoff は誤り
+    # 使わない・答えていない問題の handoff の誤り
     for problem in (off, new_problem("x")):
         with pytest.raises(ValueError):
             handoff(problem)
 
-    # 確かめに error が残る: handoff は誤りで, 要否は返す
+    # 確かめに error が残る問題の handoff の誤りと要否
     broken = with_answers(example_problem("総菜の作る量"),
                           {f"{PART}.target.kind": "anomaly"})
     assert any(item["level"] == "error" for item in check(broken))
@@ -182,7 +182,7 @@ def test_pretrained_part_forms_agree() -> None:
                                       f"{PART}.method": method,
                                       f"{PART}.target.kind": kind})
         by_pretrained = is_pretrained_part(problem)
-        # ready_of は is_pretrained_part を使うので構造上同じ式
+        # ready_of は is_pretrained_part を使う構造上同じ式
         by_ready = ready_of(problem) is not None
         by_type = skeleton_type(problem) in ("ready", "group_ready",
                                              "search")
