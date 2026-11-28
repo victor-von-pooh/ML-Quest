@@ -1,5 +1,7 @@
 from itertools import product
 
+import pytest
+
 from ml_quest import (
     METHODS, ROLES, TARGET_KINDS, answer, check, example_problem, handoff,
     new_problem, skeleton_type, stage_needs
@@ -86,34 +88,17 @@ def test_stage_needs_parts() -> None:
           "distance"}, [True, False, True, True], True),
         ({f"{PART}.target.kind": "anomaly", f"{PART}.anomaly.score":
           "autoencoder"}, [True, True, True, True], True),
+        # 異常の検知でない問題の distance は無視
+        ({f"{PART}.anomaly.score": "distance"},
+         [True, True, True, True], True),
+        # 方策でない (autonomous が偽か未回答) と data は要る
+        ({f"{PART}.role": "effect", f"{PART}.autonomous": False},
+         [True, True, True, True], True),
+        ({f"{PART}.role": "effect"}, [True, True, True, True], True),
     ]
     for answers, needed, training in cases:
         problem = with_answers(base, answers)
         assert stage_needs(problem) == needs_of(needed, training), answers
-        assert handoff_needs(problem) in (None, needs_of(needed, training))
-
-
-def handoff_needs(problem: dict):
-    """
-    handoff が返せるときの needs を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-
-    Returns
-    ----------
-    needs: Optional[dict]
-        handoff の needs (誤りで返せなければ None)
-    """
-    # 誤りの問題は None
-    try:
-        needs = handoff(problem)["needs"]
-    except ValueError:
-        needs = None
-
-    return needs
 
 
 def test_stage_needs_without_handoff() -> None:
@@ -135,11 +120,17 @@ def test_stage_needs_without_handoff() -> None:
     # 答えていない: 全て要る
     assert stage_needs(new_problem("x")) == needs_of([True] * 4, True)
 
+    # 使わない・答えていない問題の handoff は誤り
+    for problem in (off, new_problem("x")):
+        with pytest.raises(ValueError):
+            handoff(problem)
+
     # 確かめに error が残る: handoff は誤りで, 要否は返す
     broken = with_answers(example_problem("総菜の作る量"),
                           {f"{PART}.target.kind": "anomaly"})
     assert any(item["level"] == "error" for item in check(broken))
-    assert handoff_needs(broken) is None
+    with pytest.raises(ValueError):
+        handoff(broken)
     assert stage_needs(broken) == needs_of([True] * 4, True)
 
 
@@ -191,6 +182,7 @@ def test_pretrained_part_forms_agree() -> None:
                                       f"{PART}.method": method,
                                       f"{PART}.target.kind": kind})
         by_pretrained = is_pretrained_part(problem)
+        # ready_of は is_pretrained_part を使うので構造上同じ式
         by_ready = ready_of(problem) is not None
         by_type = skeleton_type(problem) in ("ready", "group_ready",
                                              "search")

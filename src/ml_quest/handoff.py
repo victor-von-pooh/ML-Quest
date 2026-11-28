@@ -273,19 +273,24 @@ def stage_needs(problem: dict) -> dict:
     needs: dict
         data, model, train, infer ごとの {"needed": bool}. infer は学習を
         要するか training も持つ (偽なら実験が無くても一式を作れる)
+
+    Raises
+    ----------
+    ValueError
+        版が読めない問題の設定 (handoff と同じ)
     """
-    # 機械学習を使わないなら全て要らない. 答えていなければ全て要る
+    # 使わない問題と答えていない問題の要否
     problem = upgrade_problem(problem)
     use = get_value(problem, "ml.use")
     if use is not True:
         needed = use is not False
-        return {"data": {"needed": needed}, "model": {"needed": needed},
-                "train": {"needed": needed},
-                "infer": {"needed": needed, "training": needed}}
+        needs: dict[str, dict] = {
+            "data": {"needed": needed}, "model": {"needed": needed},
+            "train": {"needed": needed},
+            "infer": {"needed": needed, "training": needed}}
+        return needs
 
-    # 既製のモデルをそのまま使う受け持ちは, データの分析, モデルの作成,
-    # 学習を通らず, 実験を介さずに一式を作れる. 方策はデータの分析が要らず,
-    # 異常の検知の距離は実験と一式を作るのでモデルだけが要らない
+    # 既製のモデルの受け持ち, 方策, 異常の検知の距離で要らない段階
     pretrained = is_pretrained_part(problem)
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"

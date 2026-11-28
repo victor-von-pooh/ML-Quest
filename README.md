@@ -17,7 +17,7 @@
 | 相手 | 使うもの |
 | --- | --- |
 | [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder) (問題の設定) | 問い (`questions`, `answer`), 確かめ (`check`), 要約 (`describe`), データの候補 (`attach_data`, `inspect_data`), 損得の値の幅 (`decision_sensitivity`), 骨組みの書き出し (`make_project`, `record_project`), 見本 (`example_problem`) |
-| ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), 段階ごとの要否 (`stage_needs`. `handoff` の `needs` も同じ), レシピの下書きと書き戻し (`recipe_from`, `apply_recipe`), 群の選び方の書き戻し (`apply_group`) |
+| ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), レシピの下書きと書き戻し (`recipe_from`, `apply_recipe`), 群の選び方の書き戻し (`apply_group`) |
 | ML-CreateArchitecture (モデルの作成・選定) | モデルの作成・選定の受け渡しの値 (出力の大きさ, 受け持ちに合う雛形 `example`. `model_example` でも求まる), 学習のプロジェクトのモデルの定義の置き場 |
 | ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (骨組みの外の学習でも使う監視する指標と向き), 要る機能, 書き出した学習のプロジェクト |
 | ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 書き出した学習のプロジェクトの記録 (`project_of`), 要る問いの答え (`active_value`) |
@@ -52,7 +52,7 @@ for item in check(problem):
 
 # 課題から行動までの要約, 後ろの段階ごとの値
 print("\n".join(describe(problem)))
-stages = handoff(problem)   # part, data, model (雛形の名前 example も), training (監視する指標 monitor と向き mode), inference (たどり直しで数える守る指標 guard も. 数える量は counted) と, 要る機能 (requires), 方策の守り (policy), 並べるの反応の表の列と件数 (rank), まとめるの群を作る列, 群の数と安定性の数え方 (group), 効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方 (uplift. 決め方は T-learner か S-learner で, 既定は T-learner. 推論の意思決定は効果の上位から配る判断 {"type": "treat", "budget": ...}), 値段を変える判断の値段, 売れた数, 原価, 商品の id の列と予測に使う列 (price. 推論の意思決定は利益が最も大きい値段を選ぶ判断 {"type": "price", "candidates": [...], "max_change": ...}), 時間をまたぐ量の判断の商品の id, 日付, 売れた数, 在庫の数の列, 先の期間の日数と学ぶ水準 (demand. 推論の意思決定は損の比で発注の数を決める判断 {"type": "order", "shortage_cost": ..., "holding_cost": ..., "max_order": ...}), プロジェクト (project)
+stages = handoff(problem)   # part, data, model (雛形の名前 example も), training (監視する指標 monitor と向き mode), inference (たどり直しで数える守る指標 guard も. 数える量は counted) と, 要る機能 (requires), 段階ごとの要否 (needs. `stage_needs` と同じ), 方策の守り (policy), 並べるの反応の表の列と件数 (rank), まとめるの群を作る列, 群の数と安定性の数え方 (group), 効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方 (uplift. 決め方は T-learner か S-learner で, 既定は T-learner. 推論の意思決定は効果の上位から配る判断 {"type": "treat", "budget": ...}), 値段を変える判断の値段, 売れた数, 原価, 商品の id の列と予測に使う列 (price. 推論の意思決定は利益が最も大きい値段を選ぶ判断 {"type": "price", "candidates": [...], "max_change": ...}), 時間をまたぐ量の判断の商品の id, 日付, 売れた数, 在庫の数の列, 先の期間の日数と学ぶ水準 (demand. 推論の意思決定は損の比で発注の数を決める判断 {"type": "order", "shortage_cost": ..., "holding_cost": ..., "max_order": ...}), プロジェクト (project)
 
 # 学習のプロジェクト (ML-Found の骨組み) の書き出しと, その場所の記録 (データセットとモデルの定義の置き場も) の保存
 save_problem(problem, "/work/problem.yaml")
