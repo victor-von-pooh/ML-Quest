@@ -747,7 +747,8 @@ def ready_group_message(problem: dict) -> Optional[str]:
     message = None
     if output != "cluster":
         message = ("既製の埋め込みの群分けの骨組みは出力の形が「群」の場合"
-                   f"だけです (今は{choice_label(OUTPUTS, output, problem)})")
+                   f"だけです (今は{choice_label(OUTPUTS, output, problem)}). "
+                   "出力の形を「群」にしてください")
     elif source and loader != "image_folder":
         message = ("既製の埋め込みの群分けの骨組みは写真のディレクトリを"
                    f"群に分けます (入れたデータ {Path(str(source)).name} は"

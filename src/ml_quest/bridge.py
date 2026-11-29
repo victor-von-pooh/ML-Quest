@@ -1255,7 +1255,7 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
         conflicts.append(finding(
             "warning", "data.export",
             "検証用の分割がありません. 骨組みの学習は検証用の分割が無いと"
-            "止まります"
+            "止まります. 検証用の割合を 0 より大きくしてください"
         ))
     if method == "group" and not settings["groups"]:
         conflicts.append(finding(

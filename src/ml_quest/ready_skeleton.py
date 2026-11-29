@@ -310,11 +310,13 @@ def ready_message(problem: dict) -> Optional[str]:
     elif kind not in (None, "column"):
         message = ("既製のモデルをそのまま使う骨組みは正解の種類が"
                    f"{label_of(TARGET_KINDS, 'column')}の場合だけです (今は"
-                   f"{label_of(TARGET_KINDS, kind)}. 今は画像の分類だけ)")
+                   f"{label_of(TARGET_KINDS, kind)}. 今は画像の分類だけ). "
+                   "正解の種類を表の列にしてください")
     elif output not in (None, "class"):
         message = ("既製のモデルをそのまま使う骨組みは出力の形が"
                    f"{label_of(OUTPUTS, 'class')}の場合だけです (今は"
-                   f"{label_of(OUTPUTS, output)}. 今は画像の分類だけ)")
+                   f"{label_of(OUTPUTS, output)}. 今は画像の分類だけ). "
+                   "出力の形をクラスにしてください")
 
     return message
 

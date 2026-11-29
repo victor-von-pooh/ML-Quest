@@ -100,7 +100,7 @@ def import_eda() -> Any:
         import ml_eda
     except ImportError as error:
         raise ValueError(
-            "データを読むには ML-EDA が要ります (ml-quest[data] で入れる)"
+            "データを読むには ML-EDA が要ります (ml-quest[data] で入れてください)"
         ) from error
     module = ml_eda
 
@@ -323,7 +323,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     if copied == location:
         return copied
     if location.is_dir() and copy_to.is_relative_to(location):
-        raise ValueError("写し先が元のディレクトリの中です")
+        raise ValueError("写し先が元のディレクトリの中です. 外のディレクトリを選んでください")
 
     # 空きの確かめ. 他と重ならない一時の名前に写してから置き換え (途中で
     # 失敗しても前の写しが残る. リンクは指す先を写し, 元から独立)
@@ -967,7 +967,7 @@ def copy_place(
         return place
     root = target.resolve()
     if location == root:
-        raise ValueError("写し先そのものはデータにできません")
+        raise ValueError("写し先そのものはデータにできません. 中のファイルかディレクトリを選んでください")
     if location.is_relative_to(root):
         place = (location, None)
         return place
@@ -1399,7 +1399,7 @@ def data_findings(
         found.append(finding(
             "warning", f"{PART}.target.column",
             f"目的の列 {target} がデータにありません. 目的の列に関わる候補"
-            "は出せません"
+            "は出せません. 列の名前を答え直してください"
         ))
     elif target and positive:
         values = class_values(data.frame[target])
@@ -1709,12 +1709,12 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
         reason = "目的の列がデータに無いので, 今のやり方の損は求めません"
     elif kind == "select":
         reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
-                  "今のやり方の得は求めません (試して確かめる)")
+                  "今のやり方の得は求めません (試して確かめます)")
     elif current["type"] != "column" and (
         not time or time not in frame.columns or not interval
     ):
         reason = ("k 期前と平均は時刻の列で数えるので, 時刻の列が要ります "
-                  "(無ければ今のやり方の値の列で書く)")
+                  "(無ければ今のやり方の値の列で書いてください)")
     elif current["type"] == "column" and current.get("column") not in (
         frame.columns
     ):

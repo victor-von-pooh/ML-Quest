@@ -809,7 +809,8 @@ def search_message(problem: dict) -> Optional[str]:
     message = None
     if output != "ranking":
         message = ("似た写真を探す骨組みは出力の形が「順位」の場合だけです "
-                   f"(今は{choice_label(OUTPUTS, output, problem)})")
+                   f"(今は{choice_label(OUTPUTS, output, problem)}). "
+                   "出力の形を「順位」にしてください")
     elif source and loader != "image_folder":
         message = ("似た写真を探す骨組みは写真のディレクトリから索引を作り"
                    f"ます (入れたデータ {Path(str(source)).name} は画像の"

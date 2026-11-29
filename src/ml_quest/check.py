@@ -443,21 +443,21 @@ def check_task(problem: dict) -> list[dict]:
     series = active_value(problem, f"{PART}.series_by") or []
     if time_column and time_column == target:
         found.append(finding("error", f"{PART}.time_column",
-                             "時刻の列が目的の列と同じです"))
+                             "時刻の列が目的の列と同じです. 別の列を選んでください"))
     if time_column and time_column in series:
         found.append(finding("error", f"{PART}.series_by",
-                             "系列を分ける列に時刻の列が入っています"))
+                             "系列を分ける列に時刻の列が入っています. 外してください"))
     if target and target in series:
         found.append(finding("error", f"{PART}.series_by",
-                             "系列を分ける列に目的の列が入っています"))
+                             "系列を分ける列に目的の列が入っています. 外してください"))
     split_time = active_value(problem, f"{PART}.split_time_column")
     if split_time and split_time == target:
         found.append(finding("error", f"{PART}.split_time_column",
-                             "時刻の順で分ける列が目的の列です"))
+                             "時刻の順で分ける列が目的の列です. 別の列を選んでください"))
     group = active_value(problem, f"{PART}.group_column")
     if group and group in (target, time_column, split_time):
         found.append(finding("error", f"{PART}.group_column",
-                             "相手をまとめる列が目的の列か時刻の列です"))
+                             "相手をまとめる列が目的の列か時刻の列です. 別の列を選んでください"))
 
     # 何期先までと, 何期前まで分かるか (1 以上の整数)
     for key, name in ((f"{PART}.horizon", "何期先まで"),
@@ -537,7 +537,7 @@ def check_information(problem: dict) -> list[dict]:
             "error", "information.known",
             f"目的の列 {target} が予測の時点で分かる列に入っています. 分かる"
             "なら予測は要りません (過去の値はデータの分析で作るので, 目的の列"
-            "そのものは入れない)"
+            "そのものは入れません)"
         ))
     for key, others in (("information.unknown", unknown),
                         ("information.forbidden", forbidden)):
@@ -545,12 +545,14 @@ def check_information(problem: dict) -> list[dict]:
         if both:
             found.append(finding(
                 "error", key,
-                f"{', '.join(both)} が分かる列と使わない列の両方にあります"
+                f"{', '.join(both)} が分かる列と使わない列の両方にあります. "
+                "どちらか一方にしてください"
             ))
     if time_column and time_column in unknown + forbidden:
         found.append(finding(
             "error", f"{PART}.time_column",
-            "時刻の列が使わない列に入っています (時刻は予測の時点で分かる)"
+            "時刻の列が使わない列に入っています. 時刻は予測の時点で分かる列に"
+            "入れてください"
         ))
 
     # 決めていない列 (目的, 時刻, 系列の列は除く)
@@ -978,7 +980,7 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
                              "今のやり方での指標の値は有限の数にしてください"))
     elif value < 0:
         found.append(finding("error", key,
-                             "今のやり方での指標の値が負です"))
+                             "今のやり方での指標の値が負です. 0 以上の数にしてください"))
     elif metric in RATE_NAMES and value > 1:
         found.append(finding(
             "error", key,

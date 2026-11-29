@@ -1195,11 +1195,13 @@ def generate_message(problem: dict) -> Optional[str]:
     message = None
     if output != "image":
         message = ("画像の生成の骨組みは出力の形が「画像」の場合だけです (今"
-                   f"は{choice_label(OUTPUTS, output, problem)})")
+                   f"は{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「画像」にしてください")
     elif metric not in ("loss", "fid", "other"):
         message = (f"画像の生成の骨組みは最良を選ぶ指標が{loss}か{fid}の"
                    "場合だけです (今は"
-                   f"{choice_label(METRICS, metric, problem)})")
+                   f"{choice_label(METRICS, metric, problem)})"
+                   ". 最良を選ぶ指標を損失か FID にしてください")
     elif source and loader != "image_folder":
         message = ("画像の生成の骨組みは画像のディレクトリのデータで学びます"
                    f" (入れたデータ {Path(str(source)).name} は画像のディレクト"
@@ -1236,11 +1238,13 @@ def table_message(problem: dict) -> Optional[str]:
     message = None
     if output != "table":
         message = ("表の生成の骨組みは出力の形が「表 (合成のデータ)」の場合"
-                   f"だけです (今は{choice_label(OUTPUTS, output, problem)})")
+                   f"だけです (今は{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「表 (合成のデータ)」にしてください")
     elif metric not in ("loss", "column_distance", "other"):
         message = (f"表の生成の骨組みは最良を選ぶ指標が{loss}か{distance}の"
                    "場合だけです (今は"
-                   f"{choice_label(METRICS, metric, problem)})")
+                   f"{choice_label(METRICS, metric, problem)})"
+                   ". 最良を選ぶ指標を損失か列ごとの分布の近さにしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("表の生成の骨組みは表のデータで学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
@@ -1274,7 +1278,8 @@ def rank_message(problem: dict) -> Optional[str]:
     message = None
     if output != "ranking":
         message = ("並べるの骨組みは出力の形が「順位」の場合だけです (今"
-                   f"は{choice_label(OUTPUTS, output, problem)})")
+                   f"は{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「順位」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("並べるの骨組みは反応の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
@@ -1309,7 +1314,8 @@ def group_message(problem: dict) -> Optional[str]:
     message = None
     if output != "cluster":
         message = ("まとめるの骨組みは出力の形が「群」の場合だけです (今"
-                   f"は{choice_label(OUTPUTS, output, problem)})")
+                   f"は{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「群」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("まとめるの骨組みは 1 行が 1 つの対象の表で群を作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
@@ -1344,7 +1350,8 @@ def anomaly_message(problem: dict) -> Optional[str]:
     if output != "value":
         message = ("異常の検知の骨組みは出力の形が「値」(行ごとの異常の"
                    "度合い) の場合だけです (今は"
-                   f"{choice_label(OUTPUTS, output, problem)})")
+                   f"{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「値」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("異常の検知の骨組みは正常の行が多い表で度合いを作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
@@ -1380,7 +1387,8 @@ def uplift_message(problem: dict) -> Optional[str]:
     if output != "effect":
         message = ("効果の見積もりの骨組みは出力の形が「行動ごとの差」の"
                    "場合だけです (今は"
-                   f"{choice_label(OUTPUTS, output, problem)})")
+                   f"{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「行動ごとの差」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("効果の見積もりの骨組みは過去に行動した記録の表で効果を"
                    f"見積もります (入れたデータ {Path(str(source)).name} は表"
@@ -1416,7 +1424,8 @@ def price_message(problem: dict) -> Optional[str]:
     if output != "effect":
         message = ("値段を変える判断の骨組みは出力の形が「行動ごとの差」の"
                    "場合だけです (今は"
-                   f"{choice_label(OUTPUTS, output, problem)})")
+                   f"{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「行動ごとの差」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("値段を変える判断の骨組みは試しに値段を変えた売れ行きの"
                    f"記録の表で学びます (入れたデータ {Path(str(source)).name}"
@@ -1451,7 +1460,8 @@ def demand_message(problem: dict) -> Optional[str]:
     if output != "distribution":
         message = ("時間をまたぐ量の判断の骨組みは出力の形が「分布」の場合"
                    "だけです (今は"
-                   f"{choice_label(OUTPUTS, output, problem)})")
+                   f"{choice_label(OUTPUTS, output, problem)})"
+                   ". 出力の形を「分布」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("時間をまたぐ量の判断の骨組みは商品ごとの日ごとの売れた"
                    f"数の記録の表で学びます (入れたデータ "
@@ -1492,7 +1502,8 @@ def policy_message(problem: dict) -> Optional[str]:
             f"{choice_label(METRICS, 'reward', problem)}か"
             f"{choice_label(METRICS, 'loss', problem)}の場合だけです (今は"
             f"{choice_label(METRICS, metric, problem)}. 方策の報酬は評価の"
-            "エピソードの報酬の和の平均, 損失はその符号を反転した値です)"
+            "エピソードの報酬の和の平均, 損失はその符号を反転した値です). "
+            "最良を選ぶ指標を報酬か損失にしてください"
         )
 
     return message
