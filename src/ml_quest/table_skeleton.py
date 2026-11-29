@@ -1465,7 +1465,7 @@ def table_readme(
         + origin_note, "",
         "1. **データの分析** (ML-EDA): 表のファイルを ML-EDA で"
         "読み, 目的の列の無いレシピ (`task: none`. `recipe_from` の雛形) で"
-        "このディレクトリの `" + dataset + "` に書き出す. 検証用の分割は"
+        "このフォルダの `" + dataset + "` に書き出す. 検証用の分割は"
         "必ず作る. 書き出した列を全て作るので, ID のような列 (行ごとに違う"
         "値) と作らない列は `drop_columns` で落とし, 欠損は `impute` (埋める)"
         " か `drop_missing` (行を落とす) で無くす (欠損のある表, 値の種類が "
@@ -1473,7 +1473,7 @@ def table_readme(
         "(`sample`, `status`, `prediction` など) の列では `train.py` が"
         "止まる). 標準化とワン"
         "ホットは `train.py` が学習用の分割から決めるので, レシピには足さない"
-        + (f". 入れた表はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"

@@ -1181,15 +1181,15 @@ def generate_readme(
         " 入れる (config の `requires` の機能. 足りなければ学習の前に入れ方を"
         "示して止まる. ML-ModelControl と ML-Inference は定義を置くと使う)."
         + origin_note, "",
-        "1. **データの分析** (ML-EDA): 画像のディレクトリを "
+        "1. **データの分析** (ML-EDA): 画像のフォルダを "
         "ML-EDA の `image_folder` で読み, 目的の列の無いレシピ (`task: none`."
-        " `recipe_from` の雛形) でこのディレクトリの `" + dataset + "` に"
+        " `recipe_from` の雛形) でこのフォルダの `" + dataset + "` に"
         "書き出す. 検証用の分割は必ず作る. 画像の大きさがそろわないなら, "
         "中身の手順 (`item_steps`) に `resize` (`width`, `height`) を足して"
         "そろえる. チャンネルの数 (灰色と色付き) がそろわないなら, "
         "`grayscale` (1 チャンネル) か `rgb` (3 チャンネル) を足してそろえる"
         " (どちらもそろわないまま ML-EDA は書き出さない)"
-        + (f". 入れた画像はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた画像はこのフォルダの `{raw}` に写した" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"

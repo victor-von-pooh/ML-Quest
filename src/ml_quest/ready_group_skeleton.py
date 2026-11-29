@@ -750,10 +750,10 @@ def ready_group_message(problem: dict) -> Optional[str]:
                    f"だけです (今は{choice_label(OUTPUTS, output, problem)}). "
                    "出力の形を「群」にしてください")
     elif source and loader != "image_folder":
-        message = ("既製の埋め込みの群分けの骨組みは写真のディレクトリを"
+        message = ("既製の埋め込みの群分けの骨組みは写真のフォルダを"
                    f"群に分けます (入れたデータ {Path(str(source)).name} は"
-                   "画像のディレクトリとして読んでいません). 写真のディレ"
-                   "クトリを入れてください")
+                   "画像のフォルダとして読んでいません). 写真のフォルダ"
+                   "を入れてください")
 
     return message
 
@@ -906,10 +906,10 @@ def ready_group_readme(
         "ML-Inference (ML-EDA と PyTorch も入る) と, torchvision の重みを"
         "読む ML-ModelControl の追加の依存 (`ml-modelcontrol[torchvision]`)"
         " を入れる.", "",
-        "1. **写真**: 群に分ける写真のディレクトリを config の "
+        "1. **写真**: 群に分ける写真のフォルダを config の "
         f"`data.photos` の場所 (`{photos}`) に置く (ML-EDA の画像の読み込み"
         "で読む. 読めない写真は除く)"
-        + (f". 入れた写真はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた写真はこのフォルダの `{raw}` に写した" if raw
            else ""),
         "2. **群分けと一式づくり** (ML-Inference): `python bundle.py`. "
         f"config (`{READY_CONFIG}`) の `ready` の既製のモデル (出どころ "
@@ -933,7 +933,7 @@ def ready_group_readme(
         "(版 10. 群の中心から遠い行の閾値を持てば版 17) を作り, 写真を割り"
         "当て直して成果物の割り当てと比べる",
         "3. **推論** (ML-Inference): 作った一式を推論の段階で"
-        "登録し, 写真のファイルかディレクトリを渡すと, 写真ごとに最も近い群"
+        "登録し, 写真のファイルかフォルダを渡すと, 写真ごとに最も近い群"
         "の番号 `group` とその中心までの距離 `distance` が返り, 群の要約と"
         "群の中心に近い写真も返る. 一式を作るときに重みのライセンスの注意が"
         "出たら, 使ってよいかを確かめる",

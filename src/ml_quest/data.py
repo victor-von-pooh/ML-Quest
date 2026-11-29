@@ -323,7 +323,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     if copied == location:
         return copied
     if location.is_dir() and copy_to.is_relative_to(location):
-        raise ValueError("写し先が元のディレクトリの中です. 外のディレクトリを選んでください")
+        raise ValueError("写し先が元のフォルダの中です. 外のフォルダを選んでください")
 
     # 空きの確かめ. 他と重ならない一時の名前に写してから置き換え (途中で
     # 失敗しても前の写しが残る. リンクは指す先を写し, 元から独立)
@@ -967,7 +967,7 @@ def copy_place(
         return place
     root = target.resolve()
     if location == root:
-        raise ValueError("写し先そのものはデータにできません. 中のファイルかディレクトリを選んでください")
+        raise ValueError("写し先そのものはデータにできません. 中のファイルかフォルダを選んでください")
     if location.is_relative_to(root):
         place = (location, None)
         return place

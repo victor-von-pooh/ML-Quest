@@ -1612,7 +1612,7 @@ def demand_readme(
         "は発注を決める日の順の `time`. 骨組みは数の列だけを読むので, 欠けた"
         "値は `impute` か `drop_missing` で無くし, 種類の列は `one_hot` に"
         "する"
-        + (f". 入れた表はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
            else ""),
     ]
 

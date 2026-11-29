@@ -1190,7 +1190,7 @@ def location_message(problem: dict, key: str) -> Optional[str]:
     message = None
     if value is not None and not isinstance(value, str):
         name = "元のデータの場所" if key == "data.origin" else "データの場所"
-        message = (f"{name}はファイルかディレクトリの場所を文字で書いて"
+        message = (f"{name}はファイルかフォルダの場所を文字で書いて"
                    f"ください (今は {value!r})")
 
     return message

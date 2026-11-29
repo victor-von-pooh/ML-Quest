@@ -1479,7 +1479,7 @@ def price_readme(
         "列の偏りを確かめる). 分割は値段の段で層を作る `stratified`. 骨組みは"
         "数の列だけを読むので, 欠けた値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
-        + (f". 入れた表はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
            else ""),
     ]
 
