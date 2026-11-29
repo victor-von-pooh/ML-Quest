@@ -661,7 +661,7 @@ def report(
               f"{row['ndcg_at_k']:.4f} (縮めた画素 "
               f"{row['ndcg_at_k_baseline']:.4f})")
     else:
-        print("写真に種類のディレクトリが無いので評価は無し. 一式で問いの写真"
+        print("写真に種類のフォルダが無いので評価は無し. 一式で問いの写真"
               "を推論し, 並んだ写真と近さを見て確かめる")
     if sha256:
         print(f"重みの hash (SHA-256): {sha256}")

@@ -1840,7 +1840,7 @@ def place_text(value: Optional[str], name: str) -> str:
     Returns
     ----------
     text: str
-        JSON の文字列か, 選んでいなければ <入力のディレクトリ> の印
+        JSON の文字列か, 選んでいなければ <入力のフォルダ> の印
     """
     # 選んでいないディレクトリを null と書かない
     text = (json.dumps(value, ensure_ascii=False) if value
