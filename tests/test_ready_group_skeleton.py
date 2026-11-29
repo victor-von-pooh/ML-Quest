@@ -339,7 +339,7 @@ def test_ready_group_errors(tmp_path: Path) -> None:
     ranking = answer(example_problem(EXAMPLE), f"{PART}.role", "rank")
     ranking = answer(ranking, f"{PART}.output", "ranking")
     for problem, words in (
-        (table, "画像のディレクトリとして読んでいません"),
+        (table, "画像のフォルダとして読んでいません"),
         (ranking, "「近い順に上位 K 件を返す」"),
     ):
         message = project_error(problem)
