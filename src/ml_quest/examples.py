@@ -166,9 +166,9 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.positive", "circle"),
         (f"{PART}.baseline", "担当が 1 枚ずつ見て分ける"),
         (f"{PART}.consumer", "human"),
-        ("information.known", ["path", "width", "height", "channels",
-                               "mode", "format", "bytes"]),
-        ("information.forbidden", ["digest"]),
+        ("information.known", ["width", "height", "channels", "mode",
+                               "format", "bytes"]),
+        ("information.forbidden", ["path", "digest"]),
         ("action.decision", {"type": "select", "value": 24000,
                              "cost": 1500, "effect": 0.2, "budget": 300}),
         ("issue.guard.counted", "none"),
@@ -230,19 +230,21 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.uplift.outcome_kind", "binary"),
         (f"{PART}.uplift.id", "customer_id"),
         (f"{PART}.uplift.columns", ["age", "visits", "region"]),
-        (f"{PART}.uplift.k", "0.3"),
+        (f"{PART}.uplift.learner", "t_learner"),
+        (f"{PART}.uplift.k", 0.3),
         (f"{PART}.evaluation.metric", "qini"),
         (f"{PART}.evaluation.link", "効果の順が当たるほど, 配る数の上限の"
                                     "中で増える購入が多い"),
-        ("action.decision", {"type": "treat", "budget": "300"}),
+        ("action.decision", {"type": "treat", "budget": 300}),
+        ("information.known", ["age", "visits", "region"]),
+        ("information.forbidden", ["used"]),
         ("verification.method", "trial"),
         ("verification.trial", "顧客を 2 つに分け, 片方だけに効果の上位から"
                                "配る"),
         ("verification.success", "効果の上位から配った側の購入が, 無作為に"
                                  "配った側より多い"),
         ("operation.review", "月に 1 回"),
-        ("operation.stop", "2 回続けて差が出ないか, 配った数が上限を超えたら"
-                           "止める"),
+        ("operation.stop", "配ったクーポンの数が 300 枚を超えたら止める"),
     ],
     "写真の仕分け (既製のモデル)": [
         ("issue.owner", "写真の整理の担当"),

@@ -55,8 +55,7 @@ def test_examples_are_consistent() -> None:
     assert any("当たりの価値 24,000" in s and "件数の上限 300" in s
                for s in summary)
 
-    # 全ての見本 (8 つ)
-    assert len(EXAMPLES) == 8
+    # 全ての見本
     for name in EXAMPLES:
         problem = example_problem(name)
         assert levels(problem)["error"] == [], name
@@ -82,19 +81,26 @@ def test_examples_make_project(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 書き出せ, 学習のスクリプトか一式づくりのスクリプトが Python として読める
-    for number, name in enumerate(EXAMPLES):
-        problem = example_problem(name)
-        if not get_value(problem, "ml.use"):
-            continue
+    # 見本ごとに書き出すスクリプト (既製のモデルは学習せず一式を作る)
+    scripts = {
+        "総菜の作る量": "train.py", "解約の引き止め": "train.py",
+        "図形の写真の仕分け (学習する)": "train.py",
+        "クーポンを配る相手 (効果を見積もる)": "train.py",
+        "写真の仕分け (既製のモデル)": "bundle.py",
+        "商品の写真の群分け (既製の埋め込み)": "bundle.py",
+        "似た商品の写真を探す (既製の埋め込み)": "bundle.py",
+    }
+    exit_only = "問い合わせの振り分け (機械学習を使わない)"
+    assert set(EXAMPLES) == {*scripts, exit_only}
+    for number, (name, script) in enumerate(scripts.items()):
         project = tmp_path / str(number)
-        written = make_project(problem, project)
-        assert "problem.yaml" in written and "README.md" in written, name
-        for script in ("train.py", "bundle.py"):
-            if (project / script).exists():
-                source = (project / script).read_text("utf-8")
-                ast.parse(source)
-                assert max(len(line) for line in source.splitlines()) <= 79
+        written = make_project(example_problem(name), project)
+        assert "problem.yaml" in written and script in written, name
+        source = (project / script).read_text("utf-8")
+        ast.parse(source)
+        assert max(len(line) for line in source.splitlines()) <= 79, name
+    with pytest.raises(ValueError):
+        make_project(example_problem(exit_only), tmp_path / "exit")
 
 
 def test_wording_is_not_business_only() -> None:
