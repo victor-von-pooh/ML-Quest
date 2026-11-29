@@ -83,14 +83,14 @@ def test_examples_make_project(tmp_path: Path) -> None:
     """
     # 見本ごとに書き出すスクリプト (既製のモデルは学習せず一式を作る)
     scripts = {
-        "総菜の作る量": "train.py", "解約の引き止め": "train.py",
-        "図形の写真の仕分け (学習する)": "train.py",
-        "クーポンを配る相手 (効果を見積もる)": "train.py",
+        "総菜を作る量": "train.py", "解約の引き止め": "train.py",
+        "図形の写真の仕分け (自分で学習)": "train.py",
+        "クーポンを配る相手 (効果の見積もり)": "train.py",
         "写真の仕分け (既製のモデル)": "bundle.py",
         "商品の写真の群分け (既製の埋め込み)": "bundle.py",
         "似た商品の写真を探す (既製の埋め込み)": "bundle.py",
     }
-    exit_only = "問い合わせの振り分け (機械学習を使わない)"
+    exit_only = "問い合わせの振り分け (機械学習なし)"
     assert set(EXAMPLES) == {*scripts, exit_only}
     for number, (name, script) in enumerate(scripts.items()):
         project = tmp_path / str(number)
@@ -128,7 +128,7 @@ def test_wording_is_not_business_only() -> None:
             assert word not in text, text
 
     # 指標のつながりが空の警告
-    problem = answer(example_problem("総菜の作る量"),
+    problem = answer(example_problem("総菜を作る量"),
                      "ml.parts.0.evaluation.link", "")
     messages = [item["message"] for item in check(problem)
                 if item["id"] == "ml.parts.0.evaluation.link"]
@@ -232,7 +232,7 @@ def test_check_finds_inconsistencies() -> None:
     None
     """
     # 量を決めるのに分類, 目的の列を分かる列に, 目指す値の向きが逆
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem = answer(problem, "ml.parts.0.task", "classification")
     problem = answer(problem, "information.known",
                      ["sales", "promo", "customers"])
@@ -265,7 +265,7 @@ def test_check_finds_inconsistencies() -> None:
     # 機械学習を使わない出口 (課題, 分解, 決めること, 理由だけ)
     exit_only = new_problem("出口")
     for key, value in EXAMPLES[
-        "問い合わせの振り分け (機械学習を使わない)"
+        "問い合わせの振り分け (機械学習なし)"
     ]:
         exit_only = answer(exit_only, key, value)
     assert levels(exit_only)["error"] == []
@@ -298,7 +298,7 @@ def test_handoff_values() -> None:
     None
     """
     # 予測: 時刻の順の分割, 分からない列を除く, 量の意思決定
-    stages = handoff(example_problem("総菜の作る量"))
+    stages = handoff(example_problem("総菜を作る量"))
     assert stages["data"]["split"] == "time"
     assert stages["data"]["drop"] == ["customers"]
     assert stages["training"] == {"metric": "mae", "monitor": "valid/mae",
@@ -351,7 +351,7 @@ def test_handoff_current() -> None:
     assert any(step.get("op") == "drop_columns"
                and "contacted" in step["columns"]
                for step in recipe_from(column)["recipe"]["steps"])
-    sozai = example_problem("総菜の作る量")
+    sozai = example_problem("総菜を作る量")
     weekly = answer(sozai, "action.current", {"type": "lag", "periods": 7})
     assert "current" not in handoff(weekly)["inference"]["decision"]
 
@@ -390,7 +390,7 @@ def test_save_and_load(tmp_path: Path) -> None:
     None
     """
     # ディレクトリへの書き込みと, 更新の時刻だけの変化
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     saved = save_problem(problem, tmp_path)
     loaded = load_problem(tmp_path)
     assert loaded == saved
@@ -444,7 +444,7 @@ def test_make_project(tmp_path: Path) -> None:
     None
     """
     # 予測と分類の 2 つ
-    for name in ("総菜の作る量", "解約の引き止め"):
+    for name in ("総菜を作る量", "解約の引き止め"):
         problem = example_problem(name)
         project = tmp_path / name
         written = make_project(problem, project)
@@ -470,7 +470,7 @@ def test_make_project(tmp_path: Path) -> None:
         assert stages["data"]["target"] in readme
 
     # 学習の指標の名前と, 推論の一式の既定値
-    script = (tmp_path / "総菜の作る量" / "train.py").read_text("utf-8")
+    script = (tmp_path / "総菜を作る量" / "train.py").read_text("utf-8")
     assert '"mae": error.abs().mean()' in script
     assert '"under_cost": 200' in script
     assert "target_scale={\"center\": center" in script
@@ -480,13 +480,13 @@ def test_make_project(tmp_path: Path) -> None:
 
     # 既にあれば上書きしない. 渡せない問題の設定は誤り
     with pytest.raises(ValueError, match="既にあります"):
-        make_project(example_problem("総菜の作る量"),
-                     tmp_path / "総菜の作る量")
-    make_project(example_problem("総菜の作る量"), tmp_path / "総菜の作る量",
+        make_project(example_problem("総菜を作る量"),
+                     tmp_path / "総菜を作る量")
+    make_project(example_problem("総菜を作る量"), tmp_path / "総菜を作る量",
                  overwrite=True)
     with pytest.raises(ValueError, match="渡すもの"):
         make_project(example_problem(
-            "問い合わせの振り分け (機械学習を使わない)"
+            "問い合わせの振り分け (機械学習なし)"
         ), tmp_path / "x")
 
 
@@ -505,7 +505,7 @@ def test_review_fixes(tmp_path: Path) -> None:
     None
     """
     # 形の崩れは例外でなく error
-    broken = example_problem("総菜の作る量")
+    broken = example_problem("総菜を作る量")
     broken["action"]["decision"] = {"type": "foo"}
     broken["ml"]["parts"][0]["series_by"] = "store"
     broken["decomposition"] = ["文字"]
@@ -515,7 +515,7 @@ def test_review_fixes(tmp_path: Path) -> None:
     assert is_ready(broken) is False
 
     # タスクを変えると, 時刻と系列の古い答えは受け渡さない
-    regression = answer(example_problem("総菜の作る量"), "ml.parts.0.task",
+    regression = answer(example_problem("総菜を作る量"), "ml.parts.0.task",
                         "regression")
     stages = handoff(regression)
     assert stages["data"]["time_column"] is None
@@ -527,14 +527,14 @@ def test_review_fixes(tmp_path: Path) -> None:
     assert items["verification.backtest"]["applies"] is False
 
     # 列を答え直した後に残った古い名前は error
-    narrowed = answer(example_problem("総菜の作る量"),
+    narrowed = answer(example_problem("総菜を作る量"),
                       "information.columns", ["date", "x"])
     found = levels(narrowed)
     assert {"ml.parts.0.target.column", "information.known",
             "ml.parts.0.series_by"} <= set(found["error"])
 
     # 損得の値: 数の文字列は数, 列の名前は使えるデータの列から
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     cases = {"1e3": 1000, "+5": 5, " 12 ": 12, "1,200": 1200}
     for text, number in cases.items():
         decided = answer(problem, "action.decision", {
@@ -587,7 +587,7 @@ def test_monitor_and_config(tmp_path: Path) -> None:
     None
     """
     # RMSE はバッチの平均で書けないので, 二乗誤差を監視
-    rmse = answer(example_problem("総菜の作る量"), "ml.parts.0.evaluation.metric",
+    rmse = answer(example_problem("総菜を作る量"), "ml.parts.0.evaluation.metric",
                   "rmse")
     assert handoff(rmse)["training"]["monitor"] == "valid/mse"
     make_project(rmse, tmp_path / "rmse")
@@ -605,7 +605,7 @@ def test_monitor_and_config(tmp_path: Path) -> None:
     assert config["trainer"]["monitor_tiebreak"] == "valid/loss"
 
     # 日本語の目的の列は実験の名前に残す
-    japanese = answer(example_problem("総菜の作る量"), "information.columns",
+    japanese = answer(example_problem("総菜を作る量"), "information.columns",
                       ["date", "store", "item", "売上", "temperature_forecast",
                        "promo", "customers"])
     japanese = answer(japanese, "ml.parts.0.target.column", "売上")
@@ -661,7 +661,7 @@ def test_scalar_shapes_and_blocked_paths(tmp_path: Path) -> None:
                        ("part", {"target": {"column": {"a": 1}}}),
                        ("part", {"target": "sales"}),
                        ("action", {"decision": {"type": ["quantity"]}})):
-        broken = example_problem("総菜の作る量")
+        broken = example_problem("総菜を作る量")
         place = broken["ml"]["parts"][0] if key == "part" else broken[key]
         place.update(value)
         assert levels(broken)["error"], key
@@ -674,7 +674,7 @@ def test_scalar_shapes_and_blocked_paths(tmp_path: Path) -> None:
     # 書き出し先の configs がファイルなら, 何も書かずに誤り
     (tmp_path / "configs").write_text("x", encoding="utf-8")
     with pytest.raises(ValueError, match="邪魔"):
-        make_project(example_problem("総菜の作る量"), tmp_path,
+        make_project(example_problem("総菜を作る量"), tmp_path,
                      overwrite=True)
     assert not (tmp_path / "README.md").exists()
 
@@ -693,7 +693,7 @@ def test_available_lag() -> None:
     None
     """
     # 見本は前の日の 17 時に決めるので 2
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     assert handoff(problem)["data"]["min_lag"] == 2
     missing = answer(problem, "ml.parts.0.available_lag", None)
     assert "ml.parts.0.available_lag" in levels(missing)["error"]
@@ -776,7 +776,7 @@ def test_guard_metric() -> None:
     None
     """
     # 名前を書くまで向きと線は要らない
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     needed = {item["id"]: item["applies"] for item in questions(problem)}
     assert needed["issue.guard.name"] and not needed["issue.guard.line"]
     problem = answer(problem, "issue.guard.name", "品切れした品と日の割合")
@@ -840,7 +840,7 @@ def test_guard_counted() -> None:
     None
     """
     # 守る指標を書くまで問わない. 選択肢は量を決める型の量と指さない
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     item = {item["id"]: item for item in questions(problem)}
     assert not item["issue.guard.counted"]["applies"]
     problem = answer(problem, "issue.guard.name", "品切れした品と日の割合")
@@ -957,7 +957,7 @@ def test_output_use() -> None:
     None
     """
     # 後段に渡すときだけ後段の問いが要り, 書かなければ見直し
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     needed = {item["id"]: item["applies"] for item in questions(problem)}
     assert needed["ml.parts.0.consumer"]
     assert not needed["ml.parts.0.downstream"]
@@ -1072,7 +1072,7 @@ def test_group_column() -> None:
     assert (split["method"], split["column"]) == ("group", "member_id")
 
     # 時系列は時刻の順のまま, 列は渡す (重なりを知らせるため)
-    sozai = answer(example_problem("総菜の作る量"), "ml.parts.0.group_column",
+    sozai = answer(example_problem("総菜を作る量"), "ml.parts.0.group_column",
                    "store")
     split = recipe_from(sozai)["recipe"]["split"]
     assert (split["method"], split["column"]) == ("time", "store")
@@ -1156,7 +1156,7 @@ def test_group_time_and_stratified_group() -> None:
     None
     """
     # 時系列の予測で相手ごとと時刻の順は, 偽の警告にならない
-    sozai = answer(example_problem("総菜の作る量"), "ml.parts.0.group_column",
+    sozai = answer(example_problem("総菜を作る量"), "ml.parts.0.group_column",
                    "store")
     recipe = recipe_from(sozai)["recipe"]
     timed = dict(recipe, split={**recipe["split"], "method": "group_time"})

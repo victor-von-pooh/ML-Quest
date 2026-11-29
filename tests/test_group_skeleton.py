@@ -323,7 +323,7 @@ def test_group_handoff() -> None:
     assert handoff(answer(problem, f"{PART}.group.k", 4.0))["group"]["k"] == 4
 
     # 他の受け持ちと, 既製のモデルをそのまま使うまとめるでは None
-    assert handoff(example_problem("総菜の作る量"))["group"] is None
+    assert handoff(example_problem("総菜を作る量"))["group"] is None
     ready = answer(problem, f"{PART}.method", "pretrained")
     for key, value in (("library", "torchvision"), ("model", "resnet18"),
                        ("weights", "IMAGENET1K_V1")):
@@ -469,7 +469,7 @@ def test_apply_group_refuses() -> None:
 
     # まとめるでない受け持ちと, レシピの書き戻しの誤り
     with pytest.raises(ValueError, match="まとめるで学習する"):
-        apply_group(example_problem("総菜の作る量"), {"k": 4})
+        apply_group(example_problem("総菜を作る量"), {"k": 4})
     with pytest.raises(ValueError):
         apply_recipe(problem, {"target": "spend"})
 

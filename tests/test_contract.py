@@ -94,7 +94,7 @@ def problem_of(kind: str, extra: Optional[dict] = None) -> dict:
         問題の設定 (列の予測の見本から答えを変えたもの)
     """
     # 見本への答えの書き込み
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     for key, value in {**ANSWERS[kind], **(extra or {})}.items():
         problem = answer(problem, key, value)
 

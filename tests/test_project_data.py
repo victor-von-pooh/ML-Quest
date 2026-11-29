@@ -68,7 +68,7 @@ def test_copy_and_project(tmp_path: Path) -> None:
     # 写し先に写り, 元の場所も残る
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
-    problem = attach_data(example_problem("総菜の作る量"), path,
+    problem = attach_data(example_problem("総菜を作る量"), path,
                           copy_to=tmp_path / "copy")
     copied = Path(get_value(problem, "data.source"))
     assert copied.name == "sozai.csv"
@@ -100,7 +100,7 @@ def test_current_practice(tmp_path: Path) -> None:
     """
     # 曜日で決まる売れた数なので, 7 日前と同じなら損は 0
     pytest.importorskip("ml_eda")
-    problem = attach_data(example_problem("総菜の作る量"),
+    problem = attach_data(example_problem("総菜を作る量"),
                           daily_csv(tmp_path))
     weekly = answer(problem, "action.current", {"type": "lag",
                                                 "periods": 7})
@@ -191,7 +191,7 @@ def test_recipe_read_options(tmp_path: Path) -> None:
     frame = pd.read_csv(path)
     frame.to_csv(path, sep=";", encoding="cp932", index=False)
     options = {"sep": ";", "encoding": "cp932"}
-    problem = attach_data(example_problem("総菜の作る量"), path,
+    problem = attach_data(example_problem("総菜を作る量"), path,
                           options=options)
     assert get_value(problem, "data.options") == options
     load = recipe_from(problem)["load"]
@@ -219,7 +219,7 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
     # 雛形: 除く列, 系列ごとの 2 期前, 時刻の順の分割
     eda = pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
-    problem = attach_data(example_problem("総菜の作る量"), path)
+    problem = attach_data(example_problem("総菜を作る量"), path)
     start = recipe_from(problem)
     recipe = start["recipe"]
     assert recipe["target"] == "sales" and recipe["task"] == "forecasting"
@@ -292,7 +292,7 @@ def test_make_project_data_checks(tmp_path: Path) -> None:
     """
     # 既にあるデータは上書きしない. data がファイルなら何も書かない
     pytest.importorskip("ml_eda")
-    problem = attach_data(example_problem("総菜の作る量"),
+    problem = attach_data(example_problem("総菜を作る量"),
                           daily_csv(tmp_path))
     project = tmp_path / "project"
     (project / "data").mkdir(parents=True)
@@ -333,7 +333,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
     # 直すところが無ければ, 今のまま書き出し, README に節を書かない
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
-    problem = attach_data(example_problem("総菜の作る量"), path)
+    problem = attach_data(example_problem("総菜を作る量"), path)
     assert open_errors(problem) == []
     make_project(problem, tmp_path / "clean")
     readme = (tmp_path / "clean" / "README.md").read_text("utf-8")
@@ -374,7 +374,7 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
     None
     """
     # 組める error: 受け渡しは止まり, 書き出しは指定すれば通る
-    problem = answer(example_problem("総菜の作る量"),
+    problem = answer(example_problem("総菜を作る量"),
                      "verification.success", None)
     with pytest.raises(ValueError, match="直すところ"):
         handoff(problem)
@@ -538,7 +538,7 @@ def test_exportable_script(tmp_path: Path, case: str) -> None:
     None
     """
     # 手で書いた値も含めて直接入れ, 組める error だけが残る
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     for key, value in EXPORTABLE_CASES[case]:
         if key == "action.decision":
             problem["action"]["decision"] = value
@@ -590,7 +590,7 @@ def test_data_decision_error(tmp_path: Path) -> None:
     None
     """
     # 問題の設定の確かめには error が無く, 受け渡しの値は作れる
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     handoff(problem)
     inspected = {"key": inspect_key(problem), "findings": [
         {"level": "error", "id": "action.decision",
@@ -625,7 +625,7 @@ def test_inspect_key_directory(tmp_path: Path) -> None:
     folder = tmp_path / "images" / "circle"
     folder.mkdir(parents=True)
     (folder / "a.png").write_bytes(b"a")
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["data"] = {"source": str(tmp_path / "images"),
                        "loader": "image_folder"}
     before = inspect_key(problem)
@@ -787,7 +787,7 @@ def test_data_stat_vanished_and_many(
     assert [row[0] for row in stat[:-1]] == ["a.png", "f00.png", "f01.png"]
     assert stat[-1] == 4
     assert STAT_CALLS == ["a.png", "f00.png", "f01.png", "f02.png"]
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["data"] = {"source": str(folder), "loader": "image_folder"}
     before = inspect_key(problem)
     (folder / "f10.png").write_bytes(b"xx")
@@ -808,7 +808,7 @@ def test_unanswered_use() -> None:
     None
     """
     # 答えていないときと, 使わないと答えたとき
-    problem = answer(example_problem("総菜の作る量"), "ml.use", None)
+    problem = answer(example_problem("総菜を作る量"), "ml.use", None)
     assert "「機械学習を使いますか」に答えてください" in str(
         project_error(problem)
     )
@@ -830,14 +830,14 @@ def test_amount_finite() -> None:
     """
     # 手で書いた非数と無限大
     for value in (float("nan"), float("inf")):
-        problem = example_problem("総菜の作る量")
+        problem = example_problem("総菜を作る量")
         problem["action"]["decision"]["under_cost"] = value
         messages = [item["message"] for item in check(problem)
                     if item["level"] == "error"]
         assert any("有限の数" in message for message in messages)
 
     # 手で書いた真偽値は, 要約に Python の名前で出さない
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["action"]["decision"]["under_cost"] = True
     summary = " ".join(describe(problem))
     assert "true (数でない値)" in summary and "True" not in summary
@@ -860,7 +860,7 @@ def test_copy_rules(tmp_path: Path) -> None:
     # 相対パスの写し先と, 読めないファイルの写しの後始末
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     with pytest.raises(ValueError, match="絶対パス"):
         attach_data(problem, path, copy_to="relative")
     broken = tmp_path / "broken.xlsx"
@@ -897,7 +897,7 @@ def test_current_practice_calendar(tmp_path: Path) -> None:
     ]
     path = tmp_path / "holiday.csv"
     pd.DataFrame(rows).to_csv(path, index=False)
-    problem = attach_data(example_problem("総菜の作る量"), path)
+    problem = attach_data(example_problem("総菜を作る量"), path)
     assert get_value(problem, "data.interval_seconds") == 86400
     weekly = answer(problem, "action.current", {"type": "lag", "periods": 7})
     found = inspect_data(weekly)["baseline"]
@@ -934,7 +934,7 @@ def test_copy_again(tmp_path: Path) -> None:
     store.mkdir()
     (store / "problem.yaml").write_text("keep", encoding="utf-8")
     copies = store / "data"
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     try:
         parent = attach_data(problem, tmp_path / "src" / "d1" / "..",
                              copy_to=copies)
@@ -999,7 +999,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
     copies.mkdir()
     (copies / "mine.txt").write_text("keep", encoding="utf-8")
     (copies / "own").mkdir()
-    problem = attach_data(example_problem("総菜の作る量"), path,
+    problem = attach_data(example_problem("総菜を作る量"), path,
                           copy_to=copies)
     prune_copies(copies, None)
     assert (copies / "mine.txt").is_file() and (copies / "own").is_dir()
@@ -1030,7 +1030,7 @@ def test_recipe_target_dropped() -> None:
     None
     """
     # 目的の列を客数に変え, 前の目的の列 (売れた数) の過去の値を使う
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     recipe = {
         "format_version": 1, "target": "customers", "task": "forecasting",
         "steps": [
@@ -1084,7 +1084,7 @@ def test_record_project(tmp_path: Path) -> None:
     None
     """
     # 記録は config の data.dataset と model.spec から (元は変えない)
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     project = tmp_path / "project"
     make_project(problem, project)
     recorded = record_project(problem, project)
@@ -1138,12 +1138,12 @@ def test_config_requires(tmp_path: Path) -> None:
     None
     """
     # 列の予測は 3 つのライブラリ. GPU が要れば cuda も
-    make_project(example_problem("総菜の作る量"), tmp_path / "a")
+    make_project(example_problem("総菜を作る量"), tmp_path / "a")
     config = yaml.safe_load(
         (tmp_path / "a/configs/default/train.yaml").read_text("utf-8")
     )
     assert config["requires"] == ["eda", "modelcontrol", "inference"]
-    gpu = answer(example_problem("総菜の作る量"), "ml.gpu", True)
+    gpu = answer(example_problem("総菜を作る量"), "ml.gpu", True)
     make_project(gpu, tmp_path / "b")
     config = yaml.safe_load(
         (tmp_path / "b/configs/default/train.yaml").read_text("utf-8")
@@ -1177,7 +1177,7 @@ def test_requires_in_ml_found(tmp_path: Path) -> None:
     assert not missing, f"ML-Found の登録簿に無い機能: {missing}"
 
     # 入っていない機能 (ROS2) を足した骨組みは学習の前に止まる
-    problem = answer(example_problem("総菜の作る量"), "ml.gpu", None)
+    problem = answer(example_problem("総菜を作る量"), "ml.gpu", None)
     project = tmp_path / "project"
     make_project(problem, project)
     path = project / "configs" / "default" / "train.yaml"
@@ -1205,7 +1205,7 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
     """
     # 書いていない: 印 (TODO) でなく理由の注記
     project = tmp_path / "plain"
-    make_project(example_problem("総菜の作る量"), project)
+    make_project(example_problem("総菜を作る量"), project)
     script = (project / "train.py").read_text("utf-8")
     assert "TODO" not in script and "compare_baseline" not in script
     assert "今のやり方をデータで書いていない" in script
@@ -1219,7 +1219,7 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
     # 書いてデータを入れた: 予測は k 期前, 回帰は列
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
-    lag = attach_data(example_problem("総菜の作る量"), path)
+    lag = attach_data(example_problem("総菜を作る量"), path)
     lag = answer(lag, "action.current", {"type": "lag", "periods": 7})
     column = answer(lag, "information.unknown", ["customers"])
     column = answer(column, "ml.parts.0.task", "regression")
@@ -1278,7 +1278,7 @@ def test_problem_origin(tmp_path: Path) -> None:
     None
     """
     # 元のディレクトリを渡しても, 中の problem.yaml の絶対パス
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     store = tmp_path / "problems" / "one"
     save_problem(problem, store / "problem.yaml")
     assert problem_origin(problem) is None
@@ -1340,7 +1340,7 @@ def test_data_location_type(tmp_path: Path, key: str, value: Any) -> None:
     None
     """
     # 手で書いた場所 (元の場所の誤りでは, 写しは文字)
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["data"] = {"source": str(tmp_path / "missing.csv"),
                        "loader": "csv"}
     problem["data"][key] = value
@@ -1387,7 +1387,7 @@ def test_data_not_dict(tmp_path: Path, value: Any) -> None:
     None
     """
     # 形の誤り (他の確かめはしない)
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["data"] = value
     found = [item for item in check(problem) if item["level"] == "error"]
     assert [item["id"] for item in found] == ["data"]
@@ -1432,7 +1432,7 @@ def test_public_copy_name_and_key(tmp_path: Path) -> None:
     pytest.importorskip("ml_eda")
     source = tmp_path / "sales.csv"
     source.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
-    problem = attach_data(example_problem("総菜の作る量"), str(source),
+    problem = attach_data(example_problem("総菜を作る量"), str(source),
                           copy_to=str(tmp_path / "copies"))
     copied = Path(problem["data"]["source"])
     assert ml_quest.COPY_NAME.fullmatch(copied.parent.name)

@@ -46,7 +46,7 @@ def generate_problem() -> dict:
         は入れていない)
     """
     # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
         problem["action"].pop(key, None)

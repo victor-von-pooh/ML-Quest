@@ -48,7 +48,7 @@ def rank_problem() -> dict:
         答えた問題の設定 (データは入れていない)
     """
     # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
         problem["action"].pop(key, None)
@@ -256,7 +256,7 @@ def test_rank_questions() -> None:
     assert shown[f"{PART}.rank.reaction"]["required"] is False
 
     # 列の予測と, 既製のモデルをそのまま使う並べるでは問わない
-    for other in (example_problem("総菜の作る量"),
+    for other in (example_problem("総菜を作る量"),
                   answer(problem, f"{PART}.method", "pretrained")):
         asked = {item["id"] for item in questions(other)
                   if item["applies"]}
@@ -327,7 +327,7 @@ def test_rank_handoff() -> None:
     assert handoff(plain)["rank"]["reaction"] is None
 
     # 列の予測では None
-    assert handoff(example_problem("総菜の作る量"))["rank"] is None
+    assert handoff(example_problem("総菜を作る量"))["rank"] is None
 
 
 def test_rank_errors(tmp_path: Path) -> None:

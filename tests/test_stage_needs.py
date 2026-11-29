@@ -72,7 +72,7 @@ def test_stage_needs_parts() -> None:
     ----------
     None
     """
-    base = example_problem("総菜の作る量")
+    base = example_problem("総菜を作る量")
     cases = [
         ({}, [True, True, True, True], True),
         ({f"{PART}.target.kind": "mask"}, [True, True, True, True], True),
@@ -114,7 +114,7 @@ def test_stage_needs_without_handoff() -> None:
     None
     """
     # 使わない: 全て要らない
-    off = example_problem("問い合わせの振り分け (機械学習を使わない)")
+    off = example_problem("問い合わせの振り分け (機械学習なし)")
     assert stage_needs(off) == needs_of([False] * 4, False)
 
     # 答えていない: 全て要る
@@ -126,7 +126,7 @@ def test_stage_needs_without_handoff() -> None:
             handoff(problem)
 
     # 確かめに error が残る問題の handoff の誤りと要否
-    broken = with_answers(example_problem("総菜の作る量"),
+    broken = with_answers(example_problem("総菜を作る量"),
                           {f"{PART}.target.kind": "anomaly"})
     assert any(item["level"] == "error" for item in check(broken))
     with pytest.raises(ValueError):
@@ -147,7 +147,7 @@ def test_handoff_needs() -> None:
     None
     """
     # 見本のうち機械学習を使うもの
-    for name in ("総菜の作る量", "解約の引き止め",
+    for name in ("総菜を作る量", "解約の引き止め",
                  "写真の仕分け (既製のモデル)",
                  "商品の写真の群分け (既製の埋め込み)",
                  "似た商品の写真を探す (既製の埋め込み)"):
@@ -169,7 +169,7 @@ def test_pretrained_part_forms_agree() -> None:
     None
     """
     # 受け持ち, 作り方, 正解の種類の全ての組 (機械学習を使う問題で)
-    base = example_problem("総菜の作る量")
+    base = example_problem("総菜を作る量")
     roles = [item["value"] if isinstance(item, dict) else item
              for item in ROLES]
     methods = [item["value"] if isinstance(item, dict) else item

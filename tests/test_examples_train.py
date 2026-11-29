@@ -16,8 +16,8 @@ from test_content_skeleton import TRAINING, model_spec  # noqa: E402
 from test_uplift_skeleton import SHORT, only_run, run_script  # noqa: E402
 
 # 見本の名前
-SHAPES = "図形の写真の仕分け (学習する)"
-COUPONS = "クーポンを配る相手 (効果を見積もる)"
+SHAPES = "図形の写真の仕分け (自分で学習)"
+COUPONS = "クーポンを配る相手 (効果の見積もり)"
 
 # 図形の 1 クラスの枚数と画像の大きさ, クーポンの記録の行の数
 COUNT = 30

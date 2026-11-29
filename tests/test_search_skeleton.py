@@ -257,7 +257,7 @@ def test_search_questions() -> None:
                    for item in found), (decision, found)
 
     # 列の予測に検索の判断は書けない
-    column = example_problem("総菜の作る量")
+    column = example_problem("総菜を作る量")
     found = check(answer(column, "action.decision",
                          {"type": "search", "k": 3}))
     assert any("似た写真を探す" in item["message"] for item in found)

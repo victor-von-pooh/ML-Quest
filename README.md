@@ -41,7 +41,7 @@ from ml_quest import (
 )
 
 # 問いの順に答える (questions で問いの並びと, 今要るかが分かる)
-problem = new_problem("総菜の作る量")
+problem = new_problem("総菜を作る量")
 problem = answer(problem, "issue.owner", "店長")
 problem = answer(problem, "issue.pain", "総菜の廃棄が多く, 夕方には品切れも出る")
 # ... (問いの全ては docs/DESIGN.md の「問題の設定の形」)
@@ -118,12 +118,12 @@ from ml_quest import FEATURES, required_features
 required_features(problem)   # 例: ["rl", "mujoco"]
 ```
 
-見本の問題の設定 (架空の課題) は `example_problem` で作れる. 量を決める予測 (総菜の作る量), 対象を選ぶ分類 (解約の引き止め), 学習する画像の分類 (図形の写真の仕分け. 丸と四角. 仕分けの結果をそのまま使い, 意思決定は「しない」), 今ある記録から効果を見積もる (クーポンを配る相手. 配る上限は 100 枚 (見本の値)), 既製のモデルをそのまま使う画像の分類 (写真の仕分け. torchvision の ResNet18), 既製のモデルの埋め込みを使う写真の群分け (商品の写真の群分け) と似た写真の検索 (似た商品の写真を探す), 機械学習を使わない出口 (問い合わせの振り分け). `EXAMPLES` のキーが見本の名前.
+見本の問題の設定 (架空の課題) は `example_problem` で作れる. 量を決める予測 (総菜を作る量), 対象を選ぶ分類 (解約の引き止め), 学習する画像の分類 (図形の写真の仕分け. 丸と四角. 仕分けの結果をそのまま使い, 意思決定は「しない」), 今ある記録から効果を見積もる (クーポンを配る相手. 配る上限は 100 枚 (見本の値)), 既製のモデルをそのまま使う画像の分類 (写真の仕分け. torchvision の ResNet18), 既製のモデルの埋め込みを使う写真の群分け (商品の写真の群分け) と似た写真の検索 (似た商品の写真を探す), 機械学習を使わない出口 (問い合わせの振り分け). `EXAMPLES` のキーが見本の名前.
 
 ```python
 from ml_quest import EXAMPLES, example_problem
 
-problem = example_problem("総菜の作る量")
+problem = example_problem("総菜を作る量")
 ```
 
 書き出した骨組みの README に, 次にすること (データの分析で選ぶ値, モデルの入力の形と出力の大きさ, 学習の起動, 推論の一式の登録) が書かれる. 学習のスクリプトは ML-EDA, ML-ModelControl, ML-Found, ML-Inference を使い, config の `requires` にその名前 (ML-Found の登録簿の `eda`, `modelcontrol`, `inference`. 画像の生成で最良を選ぶ指標が FID なら `fid` も) を書くので, ML-Found が学習の前に足りないものと入れ方を示す. 問題の設定に今のやり方をデータで書いてデータを入れていれば, 学習のスクリプトは検証用とテスト用で今のやり方と比べた評価の表 (`evaluations/baseline_valid.json` など) を書く. 今のやり方をデータの上で作れない画像, 文, 音声, 画像の領域と点群では, 今のやり方での指標の値 (`ml.parts.0.evaluation.current`. 人の目視や今の仕組みでの値を, 分かれば答える. 数え方と単位はモデルの値と同じに) を, テスト用の分割のモデルの値と並べて `evaluations/baseline_test.json` に書く (別のデータで数えた値との比べで目安).

@@ -423,7 +423,7 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
     assert {item["id"]: item["applies"]
             for item in questions(loss)}[key] is False
     table = {item["id"]: item["applies"]
-             for item in questions(example_problem("総菜の作る量"))}
+             for item in questions(example_problem("総菜を作る量"))}
     assert table[key] is False
 
     # 割合の指標は 0 から 1 で, 負と 1 を超える値は誤り
@@ -494,7 +494,7 @@ def test_content_questions(tmp_path: Path, kind: str) -> None:
     assert items["information.known"]["applies"] is False
     assert [f for f in check(problem) if f["level"] == "error"] == []
     table = {item["id"]: item for item in questions(
-        example_problem("総菜の作る量")
+        example_problem("総菜を作る量")
     )}
     assert table["information.known"]["applies"] is True
 

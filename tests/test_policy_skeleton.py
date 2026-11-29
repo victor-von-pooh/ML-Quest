@@ -48,7 +48,7 @@ def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
         効果を見積もるで方策, シミュレータで集める問題の設定
     """
     # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
         problem["action"].pop(key, None)
