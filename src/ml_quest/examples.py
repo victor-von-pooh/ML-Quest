@@ -127,7 +127,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("operation.stop", "2 か月続けて差が出ないか, 引き止めの連絡への"
                            "苦情が月 5 件を超えたら止める"),
     ],
-    "図形の写真の仕分け (自分で学習)": [
+    "図形の写真の仕分け (自前の学習)": [
         ("issue.owner", "部品の検査の担当"),
         ("issue.pain", "検査の写真に写る部品の形を人が見て仕分けていて, "
                        "見落としと時間がかさむ"),
@@ -236,8 +236,8 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("verification.method", "trial"),
         ("verification.trial", "顧客を 2 つに分け, 片方だけに効果の上位から"
                                "配る"),
-        ("verification.success", "効果の上位から配った側の購入が無作為に"
-                                 "配った側より多い"),
+        ("verification.success", "効果の上位から配った側は, 無作為に"
+                                 "配った側より購入が多い"),
         ("operation.review", "月に 1 回"),
         ("operation.stop", "配ったクーポンの数が 100 枚を超えたら止める"),
     ],

@@ -1022,7 +1022,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "周期を合わせた日数). 1 以上の整数. 無ければ空のまま (7 日)"},
     {"id": f"{PART}.demand.levels", "section": 5, "kind": "numbers",
      "required": False, "when": DEMAND,
-     "title": "学ぶ分位点の水準はどれですか",
+     "title": "学ぶ分位点の水準は何ですか",
      "help": "先の期間の需要の分布のどの点を学ぶか (0 より大きく 1 より小さい"
              "数の並び. 0.9 は 9 割の日でこれより少ない数). 発注に使う水準 "
              "τ (品切れの損を品切れの損と売れ残りの損の和で割った値) と 0.5 (予測の"
@@ -1150,7 +1150,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False,
      "when": [*COLUMN_TARGET, {"id": "action.decision.type",
                         "in": ["quantity", "select", "triage"]}],
-     "choices": BASELINE_TYPES, "title": "今のやり方をデータで書くとどうなりますか",
+     "choices": BASELINE_TYPES, "title": "今のやり方をデータでどう書きますか",
      "help": "1 の「今のやり方」を, データの上の決まりにする. 量なら k 期前と同じ"
              " (前の週の同じ曜日なら 7) か, 直前の k 期の平均か, 今のやり方の"
              "値の列. 選ぶと振り分けなら, 行動したかの列. 書くと, データから"
@@ -1180,7 +1180,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "空のまま"},
     {"id": f"{PART}.policy.action_limits", "section": 7, "kind": "text",
      "required": True, "when": AUTONOMOUS,
-     "title": "行動の上限はいくつですか (守り)",
+     "title": "行動の範囲はどこまでですか (守り)",
      "help": "方策が出してよい行動の範囲. 書き出す方策は行動をこの範囲に"
              "収める. 例: 各関節の速さは毎秒 0.5 rad まで, 選んでよいのは"
              "左右と止まるだけ"},
@@ -1242,7 +1242,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "顧客の何割かに当たるかで決める. 例: 3 割に配れるなら 0.3"},
     {"id": f"{PART}.evaluation.current", "section": 8, "kind": "number",
      "required": False, "when": REPORTED_BASELINE,
-     "title": "今のやり方 (人の目視や今の仕組み) で, この指標は幾つですか "
+     "title": "今のやり方 (人の目視や今の仕組み) で, この指標はいくつですか "
               "(分かれば)", "title_metric": True,
      "help": "画像や文, 領域, 点群の問題では, 今のやり方の結果を 1 件ずつ並べ"
              "られないので, ここに答えた値を学習したモデルのテスト用の値と並べ"

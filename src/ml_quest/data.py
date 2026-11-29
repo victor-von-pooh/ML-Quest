@@ -1388,7 +1388,7 @@ def data_findings(
     if answered and answered != columns:
         found.append(finding(
             "warning", "information.columns",
-            "使えるデータの列が入れたデータの列と違います "
+            "使えるデータの列が, 入れたデータの列と違います "
             "(データを入れ直すか, 列を答え直してください)"
         ))
 

@@ -1461,7 +1461,7 @@ def demand_message(problem: dict) -> Optional[str]:
         message = ("時間をまたぐ量の判断の骨組みは出力の形が「分布」の場合"
                    "だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
-                   ". 出力の形を「分布」にしてください")
+                   ". 出力の形を「分布 (分位点, 区間)」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("時間をまたぐ量の判断の骨組みは商品ごとの日ごとの売れた"
                    f"数の記録の表で学びます (入れたデータ "

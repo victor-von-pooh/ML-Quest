@@ -316,7 +316,7 @@ def ready_message(problem: dict) -> Optional[str]:
         message = ("既製のモデルをそのまま使う骨組みは出力の形が"
                    f"{label_of(OUTPUTS, 'class')}の場合だけです (今は"
                    f"{label_of(OUTPUTS, output)}. 今は画像の分類だけ). "
-                   "出力の形をクラスにしてください")
+                   "出力の形を「クラス」にしてください")
 
     return message
 

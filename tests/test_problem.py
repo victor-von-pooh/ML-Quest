@@ -84,7 +84,7 @@ def test_examples_make_project(tmp_path: Path) -> None:
     # 見本ごとに書き出すスクリプト (既製のモデルは学習せず一式を作る)
     scripts = {
         "総菜を作る量": "train.py", "解約の引き止め": "train.py",
-        "図形の写真の仕分け (自分で学習)": "train.py",
+        "図形の写真の仕分け (自前の学習)": "train.py",
         "クーポンを配る相手 (効果の見積もり)": "train.py",
         "写真の仕分け (既製のモデル)": "bundle.py",
         "商品の写真の群分け (既製の埋め込み)": "bundle.py",
