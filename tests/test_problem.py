@@ -55,7 +55,8 @@ def test_examples_are_consistent() -> None:
     assert any("当たりの価値 24,000" in s and "件数の上限 300" in s
                for s in summary)
 
-    # 5 つの見本
+    # 全ての見本 (8 つ)
+    assert len(EXAMPLES) == 8
     for name in EXAMPLES:
         problem = example_problem(name)
         assert levels(problem)["error"] == [], name
@@ -66,6 +67,34 @@ def test_examples_are_consistent() -> None:
         )
     with pytest.raises(ValueError, match="見本"):
         example_problem("無い見本")
+
+
+def test_examples_make_project(tmp_path: Path) -> None:
+    """
+    機械学習を使う全ての見本から, 骨組みが書き出せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 書き出せ, 学習のスクリプトか一式づくりのスクリプトが Python として読める
+    for number, name in enumerate(EXAMPLES):
+        problem = example_problem(name)
+        if not get_value(problem, "ml.use"):
+            continue
+        project = tmp_path / str(number)
+        written = make_project(problem, project)
+        assert "problem.yaml" in written and "README.md" in written, name
+        for script in ("train.py", "bundle.py"):
+            if (project / script).exists():
+                source = (project / script).read_text("utf-8")
+                ast.parse(source)
+                assert max(len(line) for line in source.splitlines()) <= 79
 
 
 def test_wording_is_not_business_only() -> None:

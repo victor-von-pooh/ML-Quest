@@ -4,6 +4,7 @@ from ml_quest.problem import answer, new_problem
 from ml_quest.questions import PART
 
 # 見本の答え (架空の課題. 問いの順). 量を決める予測, 対象を選ぶ分類,
+# 学習する画像の分類, 今ある記録から効果を見積もる,
 # 既製のモデルをそのまま使う画像の分類, 既製の埋め込みの写真の群分け,
 # 既製の埋め込みで似た写真を探す, 機械学習を使わない出口
 EXAMPLES: dict[str, list[tuple[str, Any]]] = {
@@ -125,6 +126,123 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("operation.review", "月に 1 回"),
         ("operation.stop", "2 か月続けて差が出ないか, 引き止めの連絡への"
                            "苦情が月 5 件を超えたら止める"),
+    ],
+    "図形の写真の仕分け (学習する)": [
+        ("issue.owner", "部品の検査の担当"),
+        ("issue.pain", "検査の写真に写る部品の形を人が見て仕分けていて, "
+                       "見落としと時間がかさむ"),
+        ("issue.current", "担当が写真を 1 枚ずつ見て, 丸と四角に分ける"),
+        ("issue.kpi.name", "仕分けの間違いの件数"),
+        ("issue.kpi.unit", "件 / 月"),
+        ("issue.kpi.better", "lower"),
+        ("issue.kpi.current", 50),
+        ("issue.kpi.target", 10),
+        ("decomposition", [
+            {"cause": "形の見分けを人の目だけに頼っている",
+             "lever": "写真から形を当てるモデルを学習し, 人は確かめるだけ"
+                      "にする", "ml": True},
+            {"cause": "写真の撮り方がそろっていない",
+             "lever": "撮る位置と明るさの決まりを作る", "ml": False},
+        ]),
+        ("action.what", "写真の仕分け先"),
+        ("action.who", "部品の検査の担当"),
+        ("action.when", "写真が届いたとき"),
+        ("ml.use", True),
+        ("ml.reason", "形の見分けは画素の並びで決まり, 規則では書けない. "
+                      "正解を付けた写真が貯まっているので学習できる"),
+        (f"{PART}.role", "predict"),
+        (f"{PART}.unit", "row"),
+        (f"{PART}.output", "class"),
+        (f"{PART}.target.source", "column"),
+        (f"{PART}.method", "scratch"),
+        (f"{PART}.target.kind", "column"),
+        (f"{PART}.what", "写真に写る形が丸か四角か"),
+        (f"{PART}.item", "画像 1 枚"),
+        ("information.columns", ["path", "label", "width", "height",
+                                 "channels", "mode", "format", "bytes",
+                                 "digest"]),
+        (f"{PART}.task", "classification"),
+        (f"{PART}.target.column", "label"),
+        (f"{PART}.positive", "circle"),
+        (f"{PART}.baseline", "担当が 1 枚ずつ見て分ける"),
+        (f"{PART}.consumer", "human"),
+        ("information.known", ["path", "width", "height", "channels",
+                               "mode", "format", "bytes"]),
+        ("information.forbidden", ["digest"]),
+        ("action.decision", {"type": "select", "value": 24000,
+                             "cost": 1500, "effect": 0.2, "budget": 300}),
+        ("issue.guard.counted", "none"),
+        ("action.basis", "見直し 1 枚の人件費 1,500 円. 間違いを 1 件防ぐ"
+                         "と 24,000 円の手戻りが減る. 防げる割合は前の年の"
+                         "試しから 2 割"),
+        (f"{PART}.evaluation.metric", "loss"),
+        (f"{PART}.evaluation.link", "確率が当たるほど, 担当が見直す写真を"
+                                    "正しく選べる"),
+        ("verification.method", "trial"),
+        ("verification.trial", "1 か月, 候補を見ながら仕分ける"),
+        ("verification.success", "仕分けの間違いが月 10 件以下になる"),
+        ("operation.review", "月に 1 回"),
+        ("operation.stop", "間違いが今のやり方より増えたら止める"),
+    ],
+    "クーポンを配る相手 (効果を見積もる)": [
+        ("issue.owner", "販促の担当"),
+        ("issue.pain", "クーポンを全員に配っていて, 費用の割に売上が"
+                       "増えない"),
+        ("issue.current", "会員の全員にクーポンを配る"),
+        ("issue.kpi.name", "クーポンで増えた購入の件数"),
+        ("issue.kpi.unit", "件 / 回"),
+        ("issue.kpi.better", "higher"),
+        ("issue.kpi.current", 60),
+        ("issue.kpi.target", 90),
+        ("issue.guard.name", "配ったクーポンの数"),
+        ("issue.guard.unit", "枚 / 回"),
+        ("issue.guard.better", "lower"),
+        ("issue.guard.line", 300),
+        ("issue.guard.measure", "1 回に配ったクーポンの数を数える"),
+        ("decomposition", [
+            {"cause": "クーポンで買う顧客と, 配らなくても買う顧客を"
+                      "区別していない",
+             "lever": "顧客ごとにクーポンで買う確率の上がり幅を見積もり, "
+                      "上がり幅の大きい顧客に配る", "ml": True},
+            {"cause": "クーポンの割引が大きすぎる",
+             "lever": "割引の率を見直す", "ml": False},
+        ]),
+        ("action.what", "クーポンを配る顧客"),
+        ("action.who", "販促の担当"),
+        ("action.when", "毎月 1 日"),
+        ("ml.use", True),
+        ("ml.reason", "1 回に配れるのは 300 枚までで, 誰に配るかを選ぶ"
+                      "必要がある. 無作為に配った記録が貯まっている"),
+        (f"{PART}.role", "effect"),
+        (f"{PART}.unit", "row"),
+        (f"{PART}.output", "effect"),
+        (f"{PART}.target.source", "intervention"),
+        (f"{PART}.method", "scratch"),
+        (f"{PART}.autonomous", False),
+        (f"{PART}.collect", "log"),
+        (f"{PART}.what", "クーポンで買う確率がどれだけ上がるか"),
+        (f"{PART}.item", "顧客ごとの 1 行"),
+        ("information.columns", ["customer_id", "age", "visits", "region",
+                                 "coupon", "used", "purchased"]),
+        (f"{PART}.baseline", "全員に配る"),
+        (f"{PART}.uplift.treatment", "coupon"),
+        (f"{PART}.uplift.outcome", "purchased"),
+        (f"{PART}.uplift.outcome_kind", "binary"),
+        (f"{PART}.uplift.id", "customer_id"),
+        (f"{PART}.uplift.columns", ["age", "visits", "region"]),
+        (f"{PART}.uplift.k", "0.3"),
+        (f"{PART}.evaluation.metric", "qini"),
+        (f"{PART}.evaluation.link", "効果の順が当たるほど, 配る数の上限の"
+                                    "中で増える購入が多い"),
+        ("action.decision", {"type": "treat", "budget": "300"}),
+        ("verification.method", "trial"),
+        ("verification.trial", "顧客を 2 つに分け, 片方だけに効果の上位から"
+                               "配る"),
+        ("verification.success", "効果の上位から配った側の購入が, 無作為に"
+                                 "配った側より多い"),
+        ("operation.review", "月に 1 回"),
+        ("operation.stop", "2 回続けて差が出ないか, 配った数が上限を超えたら"
+                           "止める"),
     ],
     "写真の仕分け (既製のモデル)": [
         ("issue.owner", "写真の整理の担当"),

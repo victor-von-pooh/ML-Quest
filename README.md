@@ -118,7 +118,7 @@ from ml_quest import FEATURES, required_features
 required_features(problem)   # 例: ["rl", "mujoco"]
 ```
 
-見本の問題の設定 (架空の課題) は `example_problem` で作れる. 量を決める予測 (総菜の作る量), 対象を選ぶ分類 (解約の引き止め), 既製のモデルをそのまま使う画像の分類 (写真の仕分け. torchvision の ResNet18), 既製のモデルの埋め込みを使う写真の群分け (商品の写真の群分け. torchvision の ResNet18), 機械学習を使わない出口 (問い合わせの振り分け) の 5 つ.
+見本の問題の設定 (架空の課題) は `example_problem` で作れる. 量を決める予測 (総菜の作る量), 対象を選ぶ分類 (解約の引き止め), 学習する画像の分類 (図形の写真の仕分け. 丸と四角), 今ある記録から効果を見積もる (クーポンを配る相手), 既製のモデルをそのまま使う画像の分類 (写真の仕分け. torchvision の ResNet18), 既製のモデルの埋め込みを使う写真の群分け (商品の写真の群分け) と似た写真の検索 (似た商品の写真を探す), 機械学習を使わない出口 (問い合わせの振り分け) の 8 つ. `EXAMPLES` のキーが見本の名前.
 
 ```python
 from ml_quest import EXAMPLES, example_problem
