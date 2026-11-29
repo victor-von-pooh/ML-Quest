@@ -17,7 +17,7 @@ from ml_quest.problem import active_value, set_value
 # 版 1 の問題の設定 (版 1 の全ての項目と, 知らない項目)
 V1_TEXT = """
 format_version: 1
-name: 総菜の作る量
+name: 総菜を作る量
 created_at: "2026-11-17T21:30:00+09:00"
 updated_at: "2026-11-17T21:45:00+09:00"
 issue:
@@ -149,7 +149,7 @@ def role_problem(role: str, answers: list) -> dict:
         問題の設定
     """
     # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
         problem["action"].pop(key, None)
@@ -267,7 +267,7 @@ def test_column_handoff_unchanged() -> None:
     None
     """
     # 見本の時系列の予測 (版 1 のときの値)
-    stages = handoff(example_problem("総菜の作る量"))
+    stages = handoff(example_problem("総菜を作る量"))
     assert stages["data"] == {
         "target": "sales", "task": "forecasting", "time_column": "date",
         "series_by": ["store", "item"], "split": "time",
@@ -395,7 +395,7 @@ def test_model_example() -> None:
     assert handoff(tuned)["model"]["example"] is None
     for role in ("generate", "effect"):
         assert model_example(role_problem(role, ROLE_ANSWERS[role])) is None
-    assert model_example(example_problem("総菜の作る量")) is None
+    assert model_example(example_problem("総菜を作る量")) is None
 
     # 版 1 の問題の設定も読む (列の予測なので None)
     assert model_example(v1_problem()) is None
@@ -471,7 +471,7 @@ def test_each_role_checks() -> None:
     # 受け持ちを答えるまで型ごとの問いは出ず, 知らない値は形の誤り
     fresh = answer(new_problem("試し"), "ml.use", True)
     assert "ml.parts.0.role" in errors_of(fresh)
-    broken = example_problem("総菜の作る量")
+    broken = example_problem("総菜を作る量")
     broken["ml"]["parts"][0]["role"] = "translate"
     assert errors_of(broken) == ["ml.parts.0.role"]
 
@@ -489,7 +489,7 @@ def test_one_part_only() -> None:
     None
     """
     # 2 つの受け持ち
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"].append(copy.deepcopy(problem["ml"]["parts"][0]))
     found = check(problem)
     assert [item["id"] for item in found] == ["ml.parts"]
@@ -500,7 +500,7 @@ def test_one_part_only() -> None:
     # 並びでない受け持ちと, 辞書でない指標
     problem["ml"]["parts"] = {"role": "predict"}
     assert errors_of(problem) == ["ml.parts"]
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"][0]["evaluation"] = "rmse"
     assert errors_of(problem) == ["ml.parts.0.evaluation"]
 
@@ -575,7 +575,7 @@ def test_newer_version_stops(tmp_path: Path) -> None:
     None
     """
     # 読み込み, 確かめ, 受け渡し, 答え
-    newer = example_problem("総菜の作る量")
+    newer = example_problem("総菜を作る量")
     newer["format_version"] = 3
     path = tmp_path / "problem.yaml"
     path.write_text(yaml.safe_dump(newer, allow_unicode=True),
@@ -641,14 +641,14 @@ def test_review_fixes() -> None:
     assert get_value(upgrade_problem(mixed), "ml.parts.0.unit") == "window"
 
     # 版 2 の版 1 の場所の指標は, 書く場所の知らせ
-    misplaced = example_problem("総菜の作る量")
+    misplaced = example_problem("総菜を作る量")
     misplaced["evaluation"] = {"metric": "mae"}
     message = check(misplaced)[0]["message"]
     assert "版 2 では" in message and "知らない" not in message
 
     # 1 以上の整数でない版は誤り
     for version in ("2", 2.0, True, 0, None):
-        bad_version = example_problem("総菜の作る量")
+        bad_version = example_problem("総菜を作る量")
         bad_version["format_version"] = version
         assert [item["id"] for item in check(bad_version)] == [
             "format_version"
@@ -657,7 +657,7 @@ def test_review_fixes() -> None:
             upgrade_problem(bad_version)
 
     # 列の予測の出力の形はクラスか値か分布
-    shaped = answer(example_problem("総菜の作る量"), "ml.parts.0.output",
+    shaped = answer(example_problem("総菜を作る量"), "ml.parts.0.output",
                     "shape")
     assert "ml.parts.0.output" in errors_of(shaped)
 
@@ -676,7 +676,7 @@ def test_project_error() -> None:
     None
     """
     # 列の予測は書き出せる (版 1 も)
-    assert project_error(example_problem("総菜の作る量")) is None
+    assert project_error(example_problem("総菜を作る量")) is None
     assert project_error(v1_problem()) is None
 
     # 列の予測でない受け持ち, その他の指標, 渡せない問題の設定
@@ -684,7 +684,7 @@ def test_project_error() -> None:
                    "ml.parts.0.evaluation.metric", "other")
     other = answer(other, "ml.parts.0.evaluation.name", "f1")
     other = answer(other, "ml.parts.0.evaluation.better", "higher")
-    plain = example_problem("総菜の作る量")
+    plain = example_problem("総菜を作る量")
     plain["ml"]["parts"][0]["role"] = "translate"
     for problem, words in (
         (role_problem("effect", ROLE_ANSWERS["effect"]), "表の列"),
@@ -718,7 +718,7 @@ def test_screen_names() -> None:
     assert {"time", "group", "random", "stratified"} <= names
     assert set(SPLIT_METHODS) <= names
     assert all(item["label"] for item in SPLITS)
-    for name in ("総菜の作る量", "解約の引き止め"):
+    for name in ("総菜を作る量", "解約の引き止め"):
         assert handoff(example_problem(name))["data"]["split"] in names
 
     # 今のやり方の書き方: 問いの選択肢として, 答えた意思決定の型に使える
@@ -727,7 +727,7 @@ def test_screen_names() -> None:
         "lag", "mean", "column"
     ]
     items = {item["id"]: item
-             for item in questions(example_problem("総菜の作る量"))}
+             for item in questions(example_problem("総菜を作る量"))}
     choices = items["action.current"]["choices"]
     assert [choice["value"] for choice in choices] == ["lag", "mean",
                                                        "column"]
@@ -738,7 +738,7 @@ def test_screen_names() -> None:
     assert [choice["value"] for choice in choices] == ["column"]
     assert choices[0]["fields"][0]["key"] == "column"
     with pytest.raises(ValueError, match="lag, mean, column"):
-        answer(example_problem("総菜の作る量"), "action.current",
+        answer(example_problem("総菜を作る量"), "action.current",
                {"type": "median", "periods": 3})
 
 
@@ -769,7 +769,7 @@ def test_screen_names_exported() -> None:
     assert ml_quest.active_value is problem_module.active_value
 
     # 記録の無い問題の設定の場所は None, 意思決定は型の文
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     assert ml_quest.project_of(problem) == {
         "path": None, "dataset": None, "model_spec": None
     }
@@ -780,7 +780,7 @@ def test_screen_names_exported() -> None:
 
 
 def test_answer_version_ignores_records_and_changes_with_answers() -> None:
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     before = copy.deepcopy(problem)
     base = answer_version(problem)
     assert len(base) == 64
@@ -818,7 +818,7 @@ def test_answer_version_same_for_v1_and_v2() -> None:
 
 
 def test_answer_version_same_for_make_project_copy(tmp_path) -> None:
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     make_project(problem, tmp_path / "project",
                  origin=tmp_path / "problem.yaml", accept_errors=True)
     copied = load_problem(tmp_path / "project" / "problem.yaml")

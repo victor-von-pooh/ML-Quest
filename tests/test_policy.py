@@ -33,7 +33,7 @@ def effect_problem() -> dict:
         問題の設定 (方策かどうかは答えていない)
     """
     # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
         problem["action"].pop(key, None)
@@ -111,7 +111,7 @@ def test_effect_without_new_answers() -> None:
     assert stages["requires"] == [] and stages["policy"] is None
 
     # 列の予測の見本も, 要る機能は空で方策の守りは None
-    sample = handoff(example_problem("総菜の作る量"))
+    sample = handoff(example_problem("総菜を作る量"))
     assert sample["requires"] == [] and sample["policy"] is None
     assert set(sample) == {"part", "data", "model", "training",
                            "inference", "requires", "needs", "policy",
@@ -253,7 +253,7 @@ def test_policy_questions() -> None:
     """
     # 列の予測では要らない
     items = {item["id"]: item
-             for item in questions(example_problem("総菜の作る量"))}
+             for item in questions(example_problem("総菜を作る量"))}
     assert not items[f"{PART}.autonomous"]["applies"]
     assert not items[f"{PART}.collect"]["applies"]
     assert items["ml.gpu"]["applies"]
@@ -318,7 +318,7 @@ def test_policy_reward_metric() -> None:
     uplift = answer(effect_problem(), f"{PART}.autonomous", False)
     assert "reward" not in metric_choices(uplift)
     assert "reward" in metric_choices(effect_problem())
-    assert "reward" not in metric_choices(example_problem("総菜の作る量"))
+    assert "reward" not in metric_choices(example_problem("総菜を作る量"))
 
     # 方策で選ぶと誤りが無く, valid/reward を max で監視する
     problem = answer(policy_problem(), f"{PART}.evaluation.metric",

@@ -169,7 +169,7 @@ def handoff_source(problem: dict) -> str:
         データの場所
     """
     # 渡せるように, 見本の残りの答えを重ねる
-    full = example_problem("総菜の作る量")
+    full = example_problem("総菜を作る量")
     full["data"] = problem["data"]
     source = handoff(full)["data"]["source"]["source"]
 

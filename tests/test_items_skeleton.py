@@ -85,7 +85,7 @@ def kind_problem(kind: str) -> dict:
         問題の設定
     """
     # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
         problem["action"].pop(key, None)
@@ -660,7 +660,7 @@ def test_items_mismatch(tmp_path: Path) -> None:
 
     # 列の予測はデータセットを見ない (読めない dataset.yaml でも止まらない)
     # ただし版 2 を入れると, 分析の確かめで使えないと知らせる
-    column = attach_data(example_problem("総菜の作る量"), str(paths["mask"]))
+    column = attach_data(example_problem("総菜を作る量"), str(paths["mask"]))
     assert project_error(column) is None
     found = inspect_data(column)
     assert any(item["level"] == "error" and "列の予測" in item["message"]
@@ -668,7 +668,7 @@ def test_items_mismatch(tmp_path: Path) -> None:
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / "dataset.yaml").write_text("[: 壊れた", encoding="utf-8")
-    assert project_error(answer(example_problem("総菜の作る量"),
+    assert project_error(answer(example_problem("総菜を作る量"),
                                 "data.source", str(broken))) is None
 
     # 版 1 のデータセットを入れたファイルの組の受け持ちも書き出せない
@@ -696,7 +696,7 @@ def test_experiment_name_quoted(tmp_path: Path) -> None:
     None
     """
     # 列の予測とファイルの組の両方
-    for problem, folder in ((example_problem("総菜の作る量"), "column"),
+    for problem, folder in ((example_problem("総菜を作る量"), "column"),
                             (kind_problem("mask"), "mask")):
         for name in ("null", "true", "123"):
             project = tmp_path / folder / name

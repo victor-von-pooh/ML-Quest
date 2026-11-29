@@ -1325,9 +1325,9 @@ def read_columns(path: Union[str, Path]) -> list[str]:
             f"parquet は pyarrow): {error}"
         ) from error
     except pd.errors.EmptyDataError as error:
-        raise ValueError(f"{path.name} は空です") from error
+        raise ValueError(f"{path.name} は空です. 中身のあるファイルを選んでください") from error
     if not columns:
-        raise ValueError(f"{path.name} に列がありません")
+        raise ValueError(f"{path.name} に列がありません. 1 行目に列の名前のあるファイルを選んでください")
     repeated = sorted({name for name in columns if columns.count(name) > 1})
     if repeated:
         raise ValueError(

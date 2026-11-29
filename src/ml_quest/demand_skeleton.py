@@ -453,7 +453,7 @@ def check_config(cfg: Any) -> Optional[str]:
     ) or any(a >= b for a, b in zip(levels, levels[1:])) or (
         MEDIAN not in levels
     ):
-        message = ("config の demand.levels は, 0 より大きく 1 より小さい数"
+        message = ("config の demand.levels は 0 より大きく 1 より小さい数"
                    "を小さい順に重ねずに並べ, 0.5 を含めてください")
     elif not all(is_number(order.get(key)) and order.get(key) > 0
                  for key in ("shortage_cost", "holding_cost")):
@@ -1669,7 +1669,7 @@ def demand_readme(
         "記録の商品ごとに最も遅い日を発注を決める日とし, 先の期間の需要の"
         "分位点から在庫を引いて, 上限の中で発注する "
         f"({rule}. 受け渡しの推論の意思決定 "
-        "`{type: order, shortage_cost, holding_cost, max_order}` は, "
+        "`{type: order, shortage_cost, holding_cost, max_order}` は "
         "ML-Inference の需要の一式が読む形). 在庫が 0 の日の売れた数は需要"
         "より少ないので, 品切れの多い商品の分位点は少なめに出る. 実際の損"
         "は発注の後の売れた数で確かめる",

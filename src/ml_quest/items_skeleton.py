@@ -439,7 +439,7 @@ def make_trainer(
     _, names, foreground, unnamed = class_table(dataset)
     if unnamed:
         experiment.logger.warning(
-            f"名前の無い領域の値 {unnamed} は, 損失と IoU から除きます"
+            f"名前の無い領域の値 {unnamed} は損失と IoU から除きます"
         )
     trainer = MaskTrainer(model, experiment, names, foreground)
 

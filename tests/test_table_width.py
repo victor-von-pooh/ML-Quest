@@ -196,7 +196,7 @@ def test_table_encoding(tmp_path: Path) -> None:
     None
     """
     # 表の生成でなければ求めない (データセットも読まない)
-    assert table_encoding(example_problem("総菜の作る量"),
+    assert table_encoding(example_problem("総菜を作る量"),
                           tmp_path / "none") is None
 
     # 案内どおりに書き出したデータセット (数の列 3, 種類の値 3 と 2)

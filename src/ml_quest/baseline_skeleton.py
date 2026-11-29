@@ -609,7 +609,7 @@ def baseline_reason(
         current["type"] != "column"
         or active_value(problem, f"{PART}.positive") is None
     ):
-        reason = ("分類は, 当たりのクラス (positive) と, 当たりのクラスに"
+        reason = ("分類は当たりのクラス (positive) と, 当たりのクラスに"
                   "回したかの列で書いた今のやり方だけと比べる")
 
     return reason

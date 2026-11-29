@@ -303,18 +303,20 @@ def ready_message(problem: dict) -> Optional[str]:
     output = active_value(problem, f"{PART}.output")
     message = None
     if role != "predict":
-        message = ("既製のモデルをそのまま使う骨組みは, 受け持ちが予測する, "
+        message = ("既製のモデルをそのまま使う骨組みは受け持ちが予測する, "
                    "まとめるか並べるの場合だけです (作り方を学習するものに"
                    "するか, 受け持ちを予測する, まとめるか並べるにして"
                    "ください)")
     elif kind not in (None, "column"):
-        message = ("既製のモデルをそのまま使う骨組みは, 正解の種類が"
+        message = ("既製のモデルをそのまま使う骨組みは正解の種類が"
                    f"{label_of(TARGET_KINDS, 'column')}の場合だけです (今は"
-                   f"{label_of(TARGET_KINDS, kind)}. 今は画像の分類だけ)")
+                   f"{label_of(TARGET_KINDS, kind)}. 今は画像の分類だけ). "
+                   "正解の種類を表の列にしてください")
     elif output not in (None, "class"):
-        message = ("既製のモデルをそのまま使う骨組みは, 出力の形が"
+        message = ("既製のモデルをそのまま使う骨組みは出力の形が"
                    f"{label_of(OUTPUTS, 'class')}の場合だけです (今は"
-                   f"{label_of(OUTPUTS, output)}. 今は画像の分類だけ)")
+                   f"{label_of(OUTPUTS, output)}. 今は画像の分類だけ). "
+                   "出力の形を「クラス」にしてください")
 
     return message
 

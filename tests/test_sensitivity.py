@@ -63,7 +63,7 @@ def test_quantity_rule() -> None:
     None
     """
     # 足りない損 200, 余る損 150 の水準と, 幅の両端を含む点
-    result = decision_sensitivity(example_problem("総菜の作る量"),
+    result = decision_sensitivity(example_problem("総菜を作る量"),
                                   {"under_cost": [100, 300],
                                    "over_cost": [50, 250]})
     assert result["type"] == "quantity"
@@ -89,7 +89,7 @@ def test_quantity_rule() -> None:
     assert any("たどり直し" in note for note in result["notes"])
 
     # 点の数
-    three = decision_sensitivity(example_problem("総菜の作る量"),
+    three = decision_sensitivity(example_problem("総菜を作る量"),
                                  {"under_cost": (100, 300)}, points=3)
     assert [point["value"] for point in three["fields"][0]["points"]] == [
         100, 200, 300
@@ -112,7 +112,7 @@ def test_quantity_current_loss(tmp_path: Path) -> None:
     """
     # 1 日前と同じ量を置く今のやり方
     pytest.importorskip("ml_eda")
-    problem = attach_data(example_problem("総菜の作る量"),
+    problem = attach_data(example_problem("総菜を作る量"),
                           daily_csv(tmp_path))
     problem = answer(problem, "action.current", {"type": "lag",
                                                  "periods": 1})
@@ -132,7 +132,7 @@ def test_quantity_current_loss(tmp_path: Path) -> None:
     losses = [point["loss"]["current"] for point in field["points"]]
     assert losses == sorted(losses) and losses[0] < losses[-1]
     assert field["swing"]["loss"] == pytest.approx(losses[-1] - losses[0])
-    assert "今のやり方の損は, 30 日あたり" in field["sentence"]
+    assert "今のやり方の損は 30 日あたり" in field["sentence"]
     assert "0.5 から 400" in field["sentence"]
 
 
@@ -244,7 +244,7 @@ def test_errors() -> None:
     None
     """
     # 意思決定しない, 直すところのある損得
-    problem = example_problem("総菜の作る量")
+    problem = example_problem("総菜を作る量")
     none = answer(problem, "action.decision", {"type": "none"})
     with pytest.raises(ValueError, match="意思決定にだけ"):
         decision_sensitivity(none, {"under_cost": [1, 2]})
@@ -269,14 +269,14 @@ def test_errors() -> None:
         with pytest.raises(ValueError, match="幅"):
             decision_sensitivity(problem, {"under_cost": bounds})
     with pytest.raises(ValueError, match=r"余ったときの損 \(over_cost\) の"
-                       "幅は, 下を上以下に"):
+                       "幅は下を上以下に"):
         decision_sensitivity(problem, {"over_cost": [2, 1]})
     with pytest.raises(ValueError, match=r"足りないときの損 \(under_cost\) "
-                       "の幅の 0 は, 0 より大きく"):
+                       "の幅の 0 は 0 より大きく"):
         decision_sensitivity(problem, {"under_cost": [0, 2]})
     churn = example_problem("解約の引き止め")
     with pytest.raises(ValueError, match=r"防げる割合 \(effect\) の幅の 1.5 "
-                       "は, 0 より大きく 1 以下"):
+                       "は 0 より大きく 1 以下"):
         decision_sensitivity(churn, {"effect": [0.5, 1.5]})
     with pytest.raises(ValueError, match=r"件数の上限 \(budget\) か費用の"
                        r"上限 \(budget_cost\) の 1 つだけ"):
@@ -285,7 +285,7 @@ def test_errors() -> None:
         **get_value(churn, "action.decision"), "effect_kind": "uplift",
         "effect": -0.1, "effect_goal": "reduce",
     })
-    with pytest.raises(ValueError, match=r"確率の差 \(effect\) の幅の 2 は, "
+    with pytest.raises(ValueError, match=r"確率の差 \(effect\) の幅の 2 は "
                        "-1 から 1"):
         decision_sensitivity(uplift, {"effect": [0.5, 2]})
 
@@ -317,7 +317,7 @@ def test_single_point() -> None:
     None
     """
     # 1 つの点と, 幅でない文
-    result = decision_sensitivity(example_problem("総菜の作る量"),
+    result = decision_sensitivity(example_problem("総菜を作る量"),
                                   {"under_cost": [300, 300]})
     field = result["fields"][0]
     assert [point["value"] for point in field["points"]] == [300]
@@ -350,7 +350,7 @@ def test_baseline_reference(tmp_path: Path) -> None:
     gap = frame["sales"][keep] - placed[keep]
     expected = float((200 * gap.clip(lower=0)
                       + 150 * (-gap).clip(lower=0)).sum())
-    problem = attach_data(example_problem("総菜の作る量"), path)
+    problem = attach_data(example_problem("総菜を作る量"), path)
     problem = answer(problem, "action.current", {"type": "lag",
                                                  "periods": 1})
     baseline = inspect_data(problem)["baseline"]
@@ -378,7 +378,7 @@ def test_missing_parts(tmp_path: Path) -> None:
     """
     # 使えるデータの列にはあるが, データに無い列で書いた損
     pytest.importorskip("ml_eda")
-    problem = attach_data(example_problem("総菜の作る量"),
+    problem = attach_data(example_problem("総菜を作る量"),
                           daily_csv(tmp_path))
     problem = answer(problem, "action.current", {"type": "lag",
                                                  "periods": 1})

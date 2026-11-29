@@ -8,7 +8,7 @@ from ml_quest.questions import PART
 # 既製のモデルをそのまま使う画像の分類, 既製の埋め込みの写真の群分け,
 # 既製の埋め込みで似た写真を探す, 機械学習を使わない出口
 EXAMPLES: dict[str, list[tuple[str, Any]]] = {
-    "総菜の作る量": [
+    "総菜を作る量": [
         ("issue.owner", "店長"),
         ("issue.pain", "総菜の廃棄が多く, 夕方には品切れも出る"),
         ("issue.current", "前の週の同じ曜日と同じ数を作る"),
@@ -127,7 +127,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("operation.stop", "2 か月続けて差が出ないか, 引き止めの連絡への"
                            "苦情が月 5 件を超えたら止める"),
     ],
-    "図形の写真の仕分け (学習する)": [
+    "図形の写真の仕分け (自前の学習)": [
         ("issue.owner", "部品の検査の担当"),
         ("issue.pain", "検査の写真に写る部品の形を人が見て仕分けていて, "
                        "見落としと時間がかさむ"),
@@ -179,7 +179,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("operation.review", "月に 1 回"),
         ("operation.stop", "間違いが今のやり方より増えたら止める"),
     ],
-    "クーポンを配る相手 (効果を見積もる)": [
+    "クーポンを配る相手 (効果の見積もり)": [
         ("issue.owner", "販促の担当"),
         ("issue.pain", "クーポンを全員に配っていて, 費用の割に売上が"
                        "増えない"),
@@ -236,8 +236,8 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("verification.method", "trial"),
         ("verification.trial", "顧客を 2 つに分け, 片方だけに効果の上位から"
                                "配る"),
-        ("verification.success", "効果の上位から配った側の購入が, 無作為に"
-                                 "配った側より多い"),
+        ("verification.success", "効果の上位から配った側は, 無作為に"
+                                 "配った側より購入が多い"),
         ("operation.review", "月に 1 回"),
         ("operation.stop", "配ったクーポンの数が 100 枚を超えたら止める"),
     ],
@@ -379,7 +379,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("operation.stop", "候補に似た商品が無いと担当が判断した件が半分を"
                            "超えたら止める"),
     ],
-    "問い合わせの振り分け (機械学習を使わない)": [
+    "問い合わせの振り分け (機械学習なし)": [
         ("issue.owner", "サポートの窓口"),
         ("issue.pain", "問い合わせを担当に回すのに時間がかかる"),
         ("issue.current", "受けた人が中身を読んで担当を決める"),

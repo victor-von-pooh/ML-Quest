@@ -91,7 +91,7 @@ EVALUATION_BETTER = {"recall_at_k": "higher", "ndcg": "higher"}
 
 # 見せただけの記録があるときの, 1 回の提示の中の順位の評価の説明と向き
 PRESENTATION_TEXT = (
-    " presentation_auc は, 選んだ品物と見せただけの品物の両方が学習用に"
+    " presentation_auc は選んだ品物と見せただけの品物の両方が学習用に"
     "いる{split}の提示 (presentations 回) ごとに, 選んだ品物を見せただけ"
     "の品物より上に並べた組の割合 (同じ点数は半分) の平均で, 大きいほど"
     "良い"
@@ -1843,7 +1843,7 @@ def shown_text(rank: dict) -> str:
     by = (f"利用者と提示 `{rank['presentation']}` の組"
           if rank["presentation"] else "利用者と時刻の組")
     text = (
-        f". 見せただけの印の列 `{rank['shown']}` が真の行は, 見せたが"
+        f". 見せただけの印の列 `{rank['shown']}` が真の行は見せたが"
         "選ばれなかった品物 (1 行が見せた品物 1 件. 選んだ行の印は偽か空)"
         " で, ML-EDA の `load_reactions` で読む. 見せただけの品物は同じ"
         f"提示 ({by}) の反応の負の例にし, 検証用とテスト用で 1 回の提示の"

@@ -1373,7 +1373,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "`metadata.model.spec`) が入り, ML-Inference の `load_policy(<policy/"
         ">)` (推論の段階の画面) がモデルを渡さずに定義から組み立てて読み, "
         "観測から守りを当てた行動を返す. 守りを数にしていない (`metadata` の "
-        "`guards_set` が false) 一式は, 範囲の守りが入っていない. "
+        "`guards_set` が false) 一式は範囲の守りが入っていない. "
         "実機での実行は道具の外で, 環境での結果は実機での結果と別に確かめる",
         "", "`train.py`, `model.py`"
         + (", `env.py`" if not policy["env_id"] else "")

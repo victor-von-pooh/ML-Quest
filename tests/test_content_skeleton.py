@@ -367,7 +367,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert "入れたデータが 1 件の中身で学ぶ画像, 文か音声" in script
     assert "答えて骨組みを書き出し直すと" not in script
     assert "evaluation.current" in script and "save_reported" not in script
-    hint = "8 の「今のやり方 (人の目視や今の仕組み) で, 正解率は幾つですか (分かれば)」"
+    hint = "8 の「今のやり方 (人の目視や今の仕組み) で, 正解率はいくつですか (分かれば)」"
     assert hint in readme and "BASELINE_REASON = (" in script
     assert "最良を選ぶ指標を" not in readme
     assert "logger.info(f\"今のやり方とは比べません: {BASELINE_REASON}" in (
@@ -423,7 +423,7 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
     assert {item["id"]: item["applies"]
             for item in questions(loss)}[key] is False
     table = {item["id"]: item["applies"]
-             for item in questions(example_problem("総菜の作る量"))}
+             for item in questions(example_problem("総菜を作る量"))}
     assert table[key] is False
 
     # 割合の指標は 0 から 1 で, 負と 1 を超える値は誤り
@@ -494,13 +494,13 @@ def test_content_questions(tmp_path: Path, kind: str) -> None:
     assert items["information.known"]["applies"] is False
     assert [f for f in check(problem) if f["level"] == "error"] == []
     table = {item["id"]: item for item in questions(
-        example_problem("総菜の作る量")
+        example_problem("総菜を作る量")
     )}
     assert table["information.known"]["applies"] is True
 
     # 題は最良を選ぶ指標の名前で
     title = items["ml.parts.0.evaluation.current"]["title"]
-    assert "正解率は幾つですか" in title and "この指標" not in title
+    assert "正解率はいくつですか" in title and "この指標" not in title
 
 
 @pytest.mark.parametrize("value", [85, -1, float("nan"), float("inf")])

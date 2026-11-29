@@ -803,7 +803,7 @@ def noise_inputs(spec: Optional[Path]) -> tuple:
              if isinstance(entry, dict) and entry.get("dtype") == "int64"]
     if len(entries) != 2 or len(times) != 1:
         raise ValueError(
-            "定義の入力は, 雑音を加えた行と時刻 (dtype: int64) の 2 つに"
+            "定義の入力は雑音を加えた行と時刻 (dtype: int64) の 2 つに"
             f"してください (今は {list(entries)})"
         )
     names = (next(name for name in entries if name != times[0]), times[0])
@@ -1515,7 +1515,7 @@ def table_readme(
         "作れる ML-Inference が要る. その `inference/` に行の数と種を渡すと, "
         "件ごとの `sample`, `seed`, `status`, `reason` と, 列の名前と値の"
         "表が返る (同じ種と行の数なら見本の表とほぼ同じ行. 整数と種類は "
-        "95% 以上, 数は 1e-3 以内で一致). 仮のモデル (`PlaceholderModel`) は"
+        "95 % 以上, 数は 1e-3 以内で一致). 仮のモデル (`PlaceholderModel`) は"
         "定義が無いので一式を作らない",
         "", "`train.py` の印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",

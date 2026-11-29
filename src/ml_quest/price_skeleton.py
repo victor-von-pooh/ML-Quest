@@ -408,7 +408,7 @@ def check_config(cfg: Any) -> Optional[str]:
     if not numbers or len(set(candidates)) != len(candidates) or (
         0 not in candidates
     ):
-        message = ("config の price.candidates は, -1 より大きい数 (今の値段"
+        message = ("config の price.candidates は -1 より大きい数 (今の値段"
                    "に対する変える割合) を重ねずに並べ, 0 を含めてください")
     elif isinstance(limit, bool) or not isinstance(limit, (int, float)) or (
         limit < 0
@@ -1535,9 +1535,9 @@ def price_readme(
         "`train.log` に書く. 仮のモデルでは作らない). 一式は新しい行の値段"
         "の列を今の値段とし, 候補の値段で売れた数を予測して, 上限の中で"
         f"利益が最も大きい値段を選ぶ ({rule}. 受け渡しの推論の意思決定 "
-        "`{type: price, candidates, max_change}` は, ML-Inference の値段の"
+        "`{type: price, candidates, max_change}` は ML-Inference の値段の"
         "一式が読む形). 選ぶ値段は見積もりで, 試しに値段を変えた記録を前提"
-        "にする. 値段を変えた効き目は, 値段を試して確かめる",
+        "にする. 値段を変えた効き目は値段を試して確かめる",
         "", "`train.py` の印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]

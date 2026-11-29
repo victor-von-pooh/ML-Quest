@@ -5,13 +5,13 @@ from ml_quest import (
 
 # 見本ごとの骨組みの型
 EXPECTED = {
-    "総菜の作る量": "column",
-    "図形の写真の仕分け (学習する)": "column",
-    "クーポンを配る相手 (効果を見積もる)": "uplift",
+    "総菜を作る量": "column",
+    "図形の写真の仕分け (自前の学習)": "column",
+    "クーポンを配る相手 (効果の見積もり)": "uplift",
     "写真の仕分け (既製のモデル)": "ready",
     "商品の写真の群分け (既製の埋め込み)": "group_ready",
     "似た商品の写真を探す (既製の埋め込み)": "search",
-    "問い合わせの振り分け (機械学習を使わない)": None,
+    "問い合わせの振り分け (機械学習なし)": None,
 }
 
 # 受け持ちの場所
@@ -52,7 +52,7 @@ def test_skeleton_type_answers() -> None:
     None
     """
     # 列の予測から, 正解の種類と受け持ちと作り方を変える
-    base = example_problem("総菜の作る量")
+    base = example_problem("総菜を作る量")
     cases = [
         ({f"{PART}.target.kind": "mask"}, "items"),
         ({f"{PART}.target.kind": "anomaly"}, "anomaly"),

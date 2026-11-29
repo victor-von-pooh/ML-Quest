@@ -100,7 +100,7 @@ def import_eda() -> Any:
         import ml_eda
     except ImportError as error:
         raise ValueError(
-            "データを読むには ML-EDA が要ります (ml-quest[data] で入れる)"
+            "データを読むには ML-EDA が要ります (ml-quest[data] で入れてください)"
         ) from error
     module = ml_eda
 
@@ -274,7 +274,7 @@ def items_message(problem: dict) -> Optional[str]:
     target = target if isinstance(target, dict) else {}
     message = None
     if isinstance(version, int) and version > max(ITEMS_VERSIONS):
-        message = (f"入れたデータセットの版 {version} は, この ML-Quest では"
+        message = (f"入れたデータセットの版 {version} はこの ML-Quest では"
                    "読めません (新しい ML-Quest を使ってください)")
     elif not is_items_version(version):
         message = (f"入れたデータセットの版が {version} です. 正解の種類が "
@@ -323,7 +323,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     if copied == location:
         return copied
     if location.is_dir() and copy_to.is_relative_to(location):
-        raise ValueError("写し先が元のディレクトリの中です")
+        raise ValueError("写し先が元のディレクトリの中です. 外のディレクトリを選んでください")
 
     # 空きの確かめ. 他と重ならない一時の名前に写してから置き換え (途中で
     # 失敗しても前の写しが残る. リンクは指す先を写し, 元から独立)
@@ -967,7 +967,7 @@ def copy_place(
         return place
     root = target.resolve()
     if location == root:
-        raise ValueError("写し先そのものはデータにできません")
+        raise ValueError("写し先そのものはデータにできません. 中のファイルかディレクトリを選んでください")
     if location.is_relative_to(root):
         place = (location, None)
         return place
@@ -1399,7 +1399,7 @@ def data_findings(
         found.append(finding(
             "warning", f"{PART}.target.column",
             f"目的の列 {target} がデータにありません. 目的の列に関わる候補"
-            "は出せません"
+            "は出せません. 列の名前を答え直してください"
         ))
     elif target and positive:
         values = class_values(data.frame[target])
@@ -1658,7 +1658,7 @@ def baseline_result(problem: dict, data: Any) -> Optional[dict]:
     days = period_days(parts, values.index)
     per_30 = total / days * 30 if days is not None and days >= 1 else None
     period = f"{days:,.0f} 日で" if days is not None else "データの全てで"
-    sentence = (f"今のやり方の損は, {period} {total:,.0f}"
+    sentence = (f"今のやり方の損は {period} {total:,.0f}"
                 + (f" (30 日あたり {per_30:,.0f})" if per_30 is not None
                    else "")
                 + f". {len(values):,} 行で求めた")
@@ -1708,13 +1708,13 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     if not target or target not in frame.columns:
         reason = "目的の列がデータに無いので, 今のやり方の損は求めません"
     elif kind == "select":
-        reason = ("対象を選ぶ行動は, 行動した行の結果が行動の後の値なので, "
-                  "今のやり方の得は求めません (試して確かめる)")
+        reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
+                  "今のやり方の得は求めません (試して確かめます)")
     elif current["type"] != "column" and (
         not time or time not in frame.columns or not interval
     ):
         reason = ("k 期前と平均は時刻の列で数えるので, 時刻の列が要ります "
-                  "(無ければ今のやり方の値の列で書く)")
+                  "(無ければ今のやり方の値の列で書いてください)")
     elif current["type"] == "column" and current.get("column") not in (
         frame.columns
     ):

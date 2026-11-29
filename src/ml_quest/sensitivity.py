@@ -147,7 +147,7 @@ def checked_decision(problem: dict) -> dict:
     if not isinstance(decision, dict) or (
         decision.get("type") not in SENSITIVITY_FIELDS
     ):
-        raise ValueError("損得の値の幅は, 量を決める, 対象を選ぶ, 振り分ける"
+        raise ValueError("損得の値の幅は量を決める, 対象を選ぶ, 振り分ける"
                          "の意思決定にだけ渡せます")
     errors = [item["message"] for item in check_decision(problem)
               if item["level"] == "error" and item["id"] == "action.decision"]
@@ -182,7 +182,7 @@ def checked_ranges(decision: dict, ranges: Any) -> dict:
     # 幅を渡せる項目と, 数で書いた項目
     kind = decision["type"]
     if not isinstance(ranges, dict) or not ranges:
-        raise ValueError("ranges は, 項目ごとの幅の辞書にしてください")
+        raise ValueError("ranges は項目ごとの幅の辞書にしてください")
     checked = {}
     for field, bounds in ranges.items():
         if field not in SENSITIVITY_FIELDS[kind]:
@@ -201,7 +201,7 @@ def checked_ranges(decision: dict, ranges: Any) -> dict:
                          ("budget_cost", "budget")):
         if field in checked and (other in checked
                                  or decision.get(other) is not None):
-            raise ValueError("対象を選ぶ行動の上限は, 件数の上限 (budget) "
+            raise ValueError("対象を選ぶ行動の上限は件数の上限 (budget) "
                              "か費用の上限 (budget_cost) の 1 つだけにして"
                              "ください")
 
@@ -236,10 +236,10 @@ def checked_bounds(decision: dict, field: str, bounds: Any) -> tuple:
     if not isinstance(bounds, (list, tuple)) or len(bounds) != 2 or not all(
         is_finite(value) for value in bounds
     ):
-        raise ValueError(f"{name} の幅は, 下と上の 2 つの数にしてください")
+        raise ValueError(f"{name} の幅は下と上の 2 つの数にしてください")
     low, high = bounds
     if low > high:
-        raise ValueError(f"{name} の幅は, 下を上以下にしてください")
+        raise ValueError(f"{name} の幅は下を上以下にしてください")
 
     # 両端が項目の範囲の中 (問題の設定の確かめと同じ決まり. 文は項目の
     # 名前で)
@@ -247,7 +247,7 @@ def checked_bounds(decision: dict, field: str, bounds: Any) -> tuple:
     for value in (low, high):
         found = uplift_range(value) if uplift else amount_range(field, value)
         if found:
-            raise ValueError(f"{name} の幅の {number_text(value)} は, "
+            raise ValueError(f"{name} の幅の {number_text(value)} は "
                              f"{range_text(field, uplift)}")
     checked = (low, high)
 
@@ -358,7 +358,7 @@ def data_parts(problem: dict, kind: str) -> tuple[Optional[dict], list]:
     """
     # 損を求める型で, 今のやり方を書き, 表のデータを入れた場合だけ読む
     if kind not in PLANS:
-        return None, ["対象を選ぶ行動は, 行動した行の結果が行動の後の値なので, "
+        return None, ["対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
                       "今のやり方の得は求めません (試して確かめる)"]
     if not active_value(problem, "action.current"):
         return None, ["今のやり方をデータで書いていないので, 今のやり方の損は"
@@ -659,7 +659,7 @@ def field_sentence(
         monthly = first["per_30_days"] is not None
         key = "per_30_days" if monthly else "loss"
         period = "30 日あたり" if monthly else f"{data['rows']:,} 行で"
-        lines.append(f"今のやり方の損は, {period} "
+        lines.append(f"今のやり方の損は {period} "
                      f"{first[key]['current']:,.0f} から "
                      f"{last[key]['current']:,.0f}")
     if "best" in first:
@@ -692,7 +692,7 @@ def best_text(points: list) -> str:
         return text
     pairs = [f"{number_text(point['value'])} では{PLAN_NAMES[point['best']]}"
              for point in points]
-    text = "最も損が小さいのは, " + ", ".join(pairs)
+    text = "最も損が小さいのは" + ", ".join(pairs)
 
     return text
 

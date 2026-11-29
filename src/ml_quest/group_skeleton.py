@@ -1649,7 +1649,7 @@ def group_readme(
         "の `PlaceholderModel` (印 TODO. 動くことを確かめるだけの小さな"
         "モデル) で学習する (config の `model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 行を無作為"
-        "に学習用と検証用 (config の `data.valid` の割合) に分ける. 学習は, "
+        "に学習用と検証用 (config の `data.valid` の割合) に分ける. 学習は"
         "群を作る列の一部 (config の `group.corruption` の割合. 種類の列は"
         "値ごとの 0 と 1 の列をまとめて) を他の行の値に置き換えた 2 通りの"
         "崩し方を, 同じ行どうしで近い埋め込みにする対照"

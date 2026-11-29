@@ -364,7 +364,7 @@ def check_issue(problem: dict) -> list[dict]:
         if wrong:
             found.append(finding(
                 "error", "issue.kpi.target",
-                "目指す値が, 指標の向きと逆です (小さいほど良い指標なら, "
+                "目指す値が指標の向きと逆です (小さいほど良い指標なら, "
                 "目指す値は今の値より小さくしてください)"
             ))
         elif target == current:
@@ -443,21 +443,21 @@ def check_task(problem: dict) -> list[dict]:
     series = active_value(problem, f"{PART}.series_by") or []
     if time_column and time_column == target:
         found.append(finding("error", f"{PART}.time_column",
-                             "時刻の列が目的の列と同じです"))
+                             "時刻の列が目的の列と同じです. 別の列を選んでください"))
     if time_column and time_column in series:
         found.append(finding("error", f"{PART}.series_by",
-                             "系列を分ける列に時刻の列が入っています"))
+                             "系列を分ける列に時刻の列が入っています. 外してください"))
     if target and target in series:
         found.append(finding("error", f"{PART}.series_by",
-                             "系列を分ける列に目的の列が入っています"))
+                             "系列を分ける列に目的の列が入っています. 外してください"))
     split_time = active_value(problem, f"{PART}.split_time_column")
     if split_time and split_time == target:
         found.append(finding("error", f"{PART}.split_time_column",
-                             "時刻の順で分ける列が目的の列です"))
+                             "時刻の順で分ける列が目的の列です. 別の列を選んでください"))
     group = active_value(problem, f"{PART}.group_column")
     if group and group in (target, time_column, split_time):
         found.append(finding("error", f"{PART}.group_column",
-                             "相手をまとめる列が目的の列か時刻の列です"))
+                             "相手をまとめる列が目的の列か時刻の列です. 別の列を選んでください"))
 
     # 何期先までと, 何期前まで分かるか (1 以上の整数)
     for key, name in ((f"{PART}.horizon", "何期先まで"),
@@ -537,7 +537,7 @@ def check_information(problem: dict) -> list[dict]:
             "error", "information.known",
             f"目的の列 {target} が予測の時点で分かる列に入っています. 分かる"
             "なら予測は要りません (過去の値はデータの分析で作るので, 目的の列"
-            "そのものは入れない)"
+            "そのものは入れません)"
         ))
     for key, others in (("information.unknown", unknown),
                         ("information.forbidden", forbidden)):
@@ -545,12 +545,14 @@ def check_information(problem: dict) -> list[dict]:
         if both:
             found.append(finding(
                 "error", key,
-                f"{', '.join(both)} が分かる列と使わない列の両方にあります"
+                f"{', '.join(both)} が分かる列と使わない列の両方にあります. "
+                "どちらか一方にしてください"
             ))
     if time_column and time_column in unknown + forbidden:
         found.append(finding(
             "error", f"{PART}.time_column",
-            "時刻の列が使わない列に入っています (時刻は予測の時点で分かる)"
+            "時刻の列が使わない列に入っています. 時刻は予測の時点で分かる列に"
+            "入れてください"
         ))
 
     # 決めていない列 (目的, 時刻, 系列の列は除く)
@@ -594,24 +596,24 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "order":
         found.append(finding(
             "error", "action.decision",
-            f"{DECISION_NAMES[kind]}判断は, 予測するで正解の種類が先の期間の"
-            "需要の受け持ちだけです. 列の予測の判断は, 量を決める, 対象を選ぶ"
+            f"{DECISION_NAMES[kind]}判断は予測するで正解の種類が先の期間の"
+            "需要の受け持ちだけです. 列の予測の判断は量を決める, 対象を選ぶ"
             ", 振り分けるのどれかにしてください"
         ))
         return found
     if kind == "search":
         found.append(finding(
             "error", "action.decision",
-            f"{DECISION_NAMES[kind]}判断は, 並べるで既製のモデルをそのまま"
-            "使う受け持ち (似た写真を探す) だけです. 列の予測の判断は, 量を"
+            f"{DECISION_NAMES[kind]}判断は並べるで既製のモデルをそのまま"
+            "使う受け持ち (似た写真を探す) だけです. 列の予測の判断は量を"
             "決める, 対象を選ぶ, 振り分けるのどれかにしてください"
         ))
         return found
     if kind in ("treat", "price"):
         found.append(finding(
             "error", "action.decision",
-            f"{DECISION_NAMES[kind]}判断は, 効果を見積もるで方策でなく, 今ある"
-            "記録から学ぶ受け持ちだけです. 予測を使う判断は, 量を決める, 対象"
+            f"{DECISION_NAMES[kind]}判断は効果を見積もるで方策でなく, 今ある"
+            "記録から学ぶ受け持ちだけです. 予測を使う判断は量を決める, 対象"
             "を選ぶ, 振り分けるのどれかにしてください"
         ))
         return found
@@ -640,7 +642,7 @@ def check_decision(problem: dict) -> list[dict]:
     if current.get("type") in ("lag", "mean") and kind != "quantity":
         found.append(finding(
             "error", "action.current",
-            f"{DECISION_NAMES[kind]}の今のやり方は, 行動したかの列で書いて"
+            f"{DECISION_NAMES[kind]}の今のやり方は行動したかの列で書いて"
             "ください (k 期前と平均は量を決める行動だけ)"
         ))
     if current.get("type") == "column":
@@ -657,7 +659,7 @@ def check_decision(problem: dict) -> list[dict]:
             found.append(finding(
                 "info", "action.current",
                 "今ある量があるので, 今のやり方の列 (置いた量) は推論の"
-                "たどり直しには渡しません (推論の段階の今のやり方は, 今ある"
+                "たどり直しには渡しません (推論の段階の今のやり方は今ある"
                 "量に足した量のため)"
             ))
 
@@ -843,7 +845,7 @@ def option_findings(decision: dict) -> list[dict]:
     elif not uplift and decision.get("effect_goal") not in (None, ""):
         found.append(finding(
             "error", "action.decision",
-            "向き (effect_goal) は, 効果を確率の差 (effect_kind: uplift) で"
+            "向き (effect_goal) は効果を確率の差 (effect_kind: uplift) で"
             "書いたときだけ書いてください"
         ))
 
@@ -978,7 +980,7 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
                              "今のやり方での指標の値は有限の数にしてください"))
     elif value < 0:
         found.append(finding("error", key,
-                             "今のやり方での指標の値が負です"))
+                             "今のやり方での指標の値が負です. 0 以上の数にしてください"))
     elif metric in RATE_NAMES and value > 1:
         found.append(finding(
             "error", key,
@@ -1179,7 +1181,7 @@ def location_message(problem: dict, key: str) -> Optional[str]:
         value = problem.get("data") if isinstance(problem, dict) else None
         message = None
         if value is not None and not isinstance(value, dict):
-            message = ("手元のデータの項目は, 場所と読み方の組 (辞書) で"
+            message = ("手元のデータの項目は場所と読み方の組 (辞書) で"
                        f"書いてください (今は {value!r})")
         return message
 
@@ -1188,7 +1190,7 @@ def location_message(problem: dict, key: str) -> Optional[str]:
     message = None
     if value is not None and not isinstance(value, str):
         name = "元のデータの場所" if key == "data.origin" else "データの場所"
-        message = (f"{name}は, ファイルかディレクトリの場所を文字で書いて"
+        message = (f"{name}はファイルかディレクトリの場所を文字で書いて"
                    f"ください (今は {value!r})")
 
     return message
@@ -2121,7 +2123,7 @@ def price_findings(problem: dict) -> list[dict]:
     elif not ratios or not numbers or any(value <= -1 for value in ratios):
         found.append(finding(
             "error", "action.decision",
-            "値段の候補 (candidates) は, -1 より大きい数 (今の値段に対する"
+            "値段の候補 (candidates) は -1 より大きい数 (今の値段に対する"
             "変える割合. 1 割上げるなら 0.1) の並びにしてください"
         ))
     elif len(set(ratios)) != len(ratios) or 0 not in ratios:
@@ -2361,7 +2363,7 @@ def demand_periods(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.demand.levels",
-            "学ぶ分位点の水準は, 0 より大きく 1 より小さい数の並びにして"
+            "学ぶ分位点の水準は 0 より大きく 1 より小さい数の並びにして"
             "ください (9 割の点なら 0.9)"
         ))
     elif len(set(levels)) != len(levels):
@@ -2677,7 +2679,7 @@ def check_guard(problem: dict) -> list[dict]:
     if name.strip() == str(get_value(problem, "issue.kpi.name") or "").strip():
         found.append(finding(
             "warning", "issue.guard.name",
-            "守る指標が, 解けたと言える指標と同じです. 良くしたい数字と引き"
+            "守る指標が解けたと言える指標と同じです. 良くしたい数字と引き"
             "換えに悪くなりうる別の数字を書いてください"
         ))
     line = active_value(problem, "issue.guard.line")
@@ -2699,7 +2701,7 @@ def check_guard(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "info", "verification.success",
-            f"守る指標 ({name.strip()}) が, 成功の基準 (9) にも止める条件 "
+            f"守る指標 ({name.strip()}) が成功の基準 (9) にも止める条件 "
             "(10) にもありません. 守る線を割ったら成功と言わない, 止める, "
             "と書いておくと, 良くしたい数字だけを追わずに済みます"
         ))
@@ -2734,7 +2736,7 @@ def check_guard_counted(problem: dict, line: Any) -> list[dict]:
     if counted not in counts:
         found.append(finding(
             "error", "issue.guard.counted",
-            f"守る指標が数える量の {counted} は, "
+            f"守る指標が数える量の {counted} は"
             f"{DECISION_NAMES.get(str(kind), kind)}意思決定では数えられません. "
             "選び直してください"
         ))

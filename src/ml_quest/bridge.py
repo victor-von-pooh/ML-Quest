@@ -99,7 +99,7 @@ def require_column_part(problem: dict, purpose: str) -> None:
         and not is_demand_part(problem)
     ):
         raise ValueError(
-            f"{purpose}は, 予測するで正解の種類が表の列, 画像の領域, 点群, "
+            f"{purpose}は予測するで正解の種類が表の列, 画像の領域, 点群, "
             "異常, 先の期間の需要の場合と, 作るで正解の種類が画像か表の場合と, 効果を見積もる"
             "で今ある記録から効果を見積もるか値段を選ぶ場合だけです (他の受け"
             "持ちと正解の種類はまだ扱えません)"
@@ -710,7 +710,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
         choices.append({
             "column": old_target, "options": ["drop", "known"],
             "message": f"{old_target} は前の目的の列で, レシピで使っています. "
-                       "予測したい値そのものは, ふつう予測の時点では分かり"
+                       "予測したい値そのものはふつう予測の時点では分かり"
                        "ません (過去の値は過去の値の手順で使えます). レシピ"
                        "で落としますか, 予測の時点で分かる列にしますか",
         })
@@ -1162,7 +1162,7 @@ def checked_steps(function: str, item_steps: Any) -> Optional[dict]:
             if not isinstance(step, dict) or not isinstance(
                 step.get("op"), str
             ):
-                raise ValueError(f"中身の手順の {name} の手順は, 文字の op "
+                raise ValueError(f"中身の手順の {name} の手順は文字の op "
                                  "を持つ辞書にしてください")
         if value:
             steps[name] = copy.deepcopy(value)
@@ -1255,7 +1255,7 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
         conflicts.append(finding(
             "warning", "data.export",
             "検証用の分割がありません. 骨組みの学習は検証用の分割が無いと"
-            "止まります"
+            "止まります. 検証用の割合を 0 より大きくしてください"
         ))
     if method == "group" and not settings["groups"]:
         conflicts.append(finding(
@@ -1325,7 +1325,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if group != written:
         conflicts.append(finding(
             "warning", f"{PART}.group_column",
-            f"相手をまとめる列が, 問題では {group or 'なし'}, レシピの"
+            f"相手をまとめる列が問題では {group or 'なし'}, レシピの"
             f"分割では {written or 'なし'} です (どちらかに合わせてください)"
         ))
     if active_value(problem, f"{PART}.split_time_column") and method and (
@@ -1354,7 +1354,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             else f"{PART}.split_time_column",
             "分割が相手ごとと時刻の順 (group_time) です. 後から現れた相手を"
             "検証用とテスト用にしますが, 相手の中の行の時刻は分割をまたいで"
-            "重なりえます (長く続く相手の後半の行が, 検証用の相手の行より"
+            "重なりえます (長く続く相手の後半の行が検証用の相手の行より"
             "後の時刻になることがあります)"
         ))
 
@@ -1497,7 +1497,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
         raise ValueError(
-            "群の選び方の書き戻しは, まとめるで学習する受け持ちか既製の埋め"
+            "群の選び方の書き戻しはまとめるで学習する受け持ちか既製の埋め"
             "込みの群分けの場合だけです"
         )
     chosen = checked_group(group)
