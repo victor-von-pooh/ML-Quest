@@ -274,7 +274,7 @@ def items_message(problem: dict) -> Optional[str]:
     target = target if isinstance(target, dict) else {}
     message = None
     if isinstance(version, int) and version > max(ITEMS_VERSIONS):
-        message = (f"入れたデータセットの版 {version} は, この ML-Quest では"
+        message = (f"入れたデータセットの版 {version} はこの ML-Quest では"
                    "読めません (新しい ML-Quest を使ってください)")
     elif not is_items_version(version):
         message = (f"入れたデータセットの版が {version} です. 正解の種類が "
@@ -1388,7 +1388,7 @@ def data_findings(
     if answered and answered != columns:
         found.append(finding(
             "warning", "information.columns",
-            "使えるデータの列が, 入れたデータの列と違います "
+            "使えるデータの列が入れたデータの列と違います "
             "(データを入れ直すか, 列を答え直してください)"
         ))
 
@@ -1658,7 +1658,7 @@ def baseline_result(problem: dict, data: Any) -> Optional[dict]:
     days = period_days(parts, values.index)
     per_30 = total / days * 30 if days is not None and days >= 1 else None
     period = f"{days:,.0f} 日で" if days is not None else "データの全てで"
-    sentence = (f"今のやり方の損は, {period} {total:,.0f}"
+    sentence = (f"今のやり方の損は {period} {total:,.0f}"
                 + (f" (30 日あたり {per_30:,.0f})" if per_30 is not None
                    else "")
                 + f". {len(values):,} 行で求めた")
@@ -1708,7 +1708,7 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     if not target or target not in frame.columns:
         reason = "目的の列がデータに無いので, 今のやり方の損は求めません"
     elif kind == "select":
-        reason = ("対象を選ぶ行動は, 行動した行の結果が行動の後の値なので, "
+        reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
                   "今のやり方の得は求めません (試して確かめる)")
     elif current["type"] != "column" and (
         not time or time not in frame.columns or not interval

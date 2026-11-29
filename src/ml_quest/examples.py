@@ -236,7 +236,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("verification.method", "trial"),
         ("verification.trial", "顧客を 2 つに分け, 片方だけに効果の上位から"
                                "配る"),
-        ("verification.success", "効果の上位から配った側の購入が, 無作為に"
+        ("verification.success", "効果の上位から配った側の購入が無作為に"
                                  "配った側より多い"),
         ("operation.review", "月に 1 回"),
         ("operation.stop", "配ったクーポンの数が 100 枚を超えたら止める"),

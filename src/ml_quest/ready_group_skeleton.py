@@ -746,10 +746,10 @@ def ready_group_message(problem: dict) -> Optional[str]:
     source = get_value(problem, "data.source")
     message = None
     if output != "cluster":
-        message = ("既製の埋め込みの群分けの骨組みは, 出力の形が「群」の場合"
+        message = ("既製の埋め込みの群分けの骨組みは出力の形が「群」の場合"
                    f"だけです (今は{choice_label(OUTPUTS, output, problem)})")
     elif source and loader != "image_folder":
-        message = ("既製の埋め込みの群分けの骨組みは, 写真のディレクトリを"
+        message = ("既製の埋め込みの群分けの骨組みは写真のディレクトリを"
                    f"群に分けます (入れたデータ {Path(str(source)).name} は"
                    "画像のディレクトリとして読んでいません). 写真のディレ"
                    "クトリを入れてください")
@@ -920,7 +920,7 @@ def ready_group_readme(
         "分類の最後の層の手前の出力で埋め込む. 写真を無作為に学習用と検証用"
         " (config の `data.valid` の割合) に分け, 学習用の写真の埋め込みで "
         f"k-means の {k} つの群 (config の `group.k`) の中心を決め, 全ての"
-        "写真を割り当てる. 群の安定性は, 作り直した群と元の群の一致 (調整"
+        "写真を割り当てる. 群の安定性は作り直した群と元の群の一致 (調整"
         f"ランド指数. {method}. config の `group.stability` と "
         "`group.repeats` の回数) とシルエット係数で数え, 写真を縮めた画素を"
         "そのまま k-means で分けた群と並べる. 成果物は `outputs.groups` "

@@ -132,7 +132,7 @@ def test_quantity_current_loss(tmp_path: Path) -> None:
     losses = [point["loss"]["current"] for point in field["points"]]
     assert losses == sorted(losses) and losses[0] < losses[-1]
     assert field["swing"]["loss"] == pytest.approx(losses[-1] - losses[0])
-    assert "今のやり方の損は, 30 日あたり" in field["sentence"]
+    assert "今のやり方の損は 30 日あたり" in field["sentence"]
     assert "0.5 から 400" in field["sentence"]
 
 
@@ -269,14 +269,14 @@ def test_errors() -> None:
         with pytest.raises(ValueError, match="幅"):
             decision_sensitivity(problem, {"under_cost": bounds})
     with pytest.raises(ValueError, match=r"余ったときの損 \(over_cost\) の"
-                       "幅は, 下を上以下に"):
+                       "幅は下を上以下に"):
         decision_sensitivity(problem, {"over_cost": [2, 1]})
     with pytest.raises(ValueError, match=r"足りないときの損 \(under_cost\) "
-                       "の幅の 0 は, 0 より大きく"):
+                       "の幅の 0 は 0 より大きく"):
         decision_sensitivity(problem, {"under_cost": [0, 2]})
     churn = example_problem("解約の引き止め")
     with pytest.raises(ValueError, match=r"防げる割合 \(effect\) の幅の 1.5 "
-                       "は, 0 より大きく 1 以下"):
+                       "は 0 より大きく 1 以下"):
         decision_sensitivity(churn, {"effect": [0.5, 1.5]})
     with pytest.raises(ValueError, match=r"件数の上限 \(budget\) か費用の"
                        r"上限 \(budget_cost\) の 1 つだけ"):
@@ -285,7 +285,7 @@ def test_errors() -> None:
         **get_value(churn, "action.decision"), "effect_kind": "uplift",
         "effect": -0.1, "effect_goal": "reduce",
     })
-    with pytest.raises(ValueError, match=r"確率の差 \(effect\) の幅の 2 は, "
+    with pytest.raises(ValueError, match=r"確率の差 \(effect\) の幅の 2 は "
                        "-1 から 1"):
         decision_sensitivity(uplift, {"effect": [0.5, 2]})
 

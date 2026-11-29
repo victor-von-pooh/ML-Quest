@@ -485,7 +485,7 @@ def noise_inputs(spec: Optional[Path]) -> tuple:
              if isinstance(entry, dict) and entry.get("dtype") == "int64"]
     if len(entries) != 2 or len(times) != 1:
         raise ValueError(
-            "定義の入力は, 雑音を加えた画像と時刻 (dtype: int64) の 2 つに"
+            "定義の入力は雑音を加えた画像と時刻 (dtype: int64) の 2 つに"
             f"してください (今は {list(entries)})"
         )
     names = (next(name for name in entries if name != times[0]), times[0])
@@ -1209,7 +1209,7 @@ def generate_readme(
         "ままで, 損失がほとんど動かない), 検証用の "
         f"`{monitor}` が最も良いモデルを選ぶ. "
         + (fid_text if fid else "損失 (`valid/loss`) は毎回同じ時刻と雑音で"
-           "数える. 作った画像の FID は, 最良を選ぶ指標に FID を選んで書き"
+           "数える. 作った画像の FID は最良を選ぶ指標に FID を選んで書き"
            "出したときだけ数える. ")
         + "結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, "
         "テスト用の分割があればテスト用の損失の `evaluations/`, 作った画像 "

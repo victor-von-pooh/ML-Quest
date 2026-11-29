@@ -803,7 +803,7 @@ def noise_inputs(spec: Optional[Path]) -> tuple:
              if isinstance(entry, dict) and entry.get("dtype") == "int64"]
     if len(entries) != 2 or len(times) != 1:
         raise ValueError(
-            "定義の入力は, 雑音を加えた行と時刻 (dtype: int64) の 2 つに"
+            "定義の入力は雑音を加えた行と時刻 (dtype: int64) の 2 つに"
             f"してください (今は {list(entries)})"
         )
     names = (next(name for name in entries if name != times[0]), times[0])
