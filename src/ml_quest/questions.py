@@ -742,7 +742,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": USES_ML, "choices": METHODS,
      "title": "どう作りますか (作り方)",
      "help": "規則と既製のモデルから試し, 足りなければ学習を足す. 学習しない"
-             "なら, モデルの作成と学習の段階を通らない. 例: 表の予測は一から"
+             "なら, モデルの作成・選定と学習・評価の段階を通らない. 例: 表の予測は一から"
              "学習, 少ない画像は既製の特徴の上に頭だけ"},
     {"id": f"{PART}.target.kind", "section": 5, "kind": "choice",
      "required": True,
@@ -1206,7 +1206,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False, "when": AUTONOMOUS,
      "title": "安全の違反を知らせる信号の名前は何ですか",
      "help": "シミュレータや記録が違反した歩に 0 より大きい値を入れる項目"
-             "の名前. 学習と評価で違反の数を数える. 無ければ空のまま (学習の"
+             "の名前. 学習・評価で違反の数を数える. 無ければ空のまま (学習の"
              "段階の既定は cost)"},
 
     # 8. 学習の指標
@@ -1214,7 +1214,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": TRAINED, "choices": METRICS,
      "title": "最も良いモデルを何で選びますか",
      "help": "検証用の分割で見て, 最も良いモデルを選ぶ指標 (学習の損失の"
-             "種類はモデルの作成と学習の段階で決める). 候補に無ければその他"},
+             "種類はモデルの作成・選定と学習・評価の段階で決める). 候補に無ければその他"},
     {"id": f"{PART}.evaluation.name", "section": 8, "kind": "text",
      "required": True,
      "when": [*TRAINED, {"id": f"{PART}.evaluation.metric",
