@@ -169,15 +169,10 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("information.known", ["width", "height", "channels", "mode",
                                "format", "bytes"]),
         ("information.forbidden", ["path", "digest"]),
-        ("action.decision", {"type": "select", "value": 24000,
-                             "cost": 1500, "effect": 0.2, "budget": 300}),
-        ("issue.guard.counted", "none"),
-        ("action.basis", "見直し 1 枚の人件費 1,500 円. 間違いを 1 件防ぐ"
-                         "と 24,000 円の手戻りが減る. 防げる割合は前の年の"
-                         "試しから 2 割"),
+        ("action.decision", {"type": "none"}),
         (f"{PART}.evaluation.metric", "loss"),
-        (f"{PART}.evaluation.link", "確率が当たるほど, 担当が見直す写真を"
-                                    "正しく選べる"),
+        (f"{PART}.evaluation.link", "確率が当たるほど, 仕分けの間違いが減り, "
+                                    "担当の見直しが減る"),
         ("verification.method", "trial"),
         ("verification.trial", "1 か月, 候補を見ながら仕分ける"),
         ("verification.success", "仕分けの間違いが月 10 件以下になる"),
@@ -197,7 +192,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("issue.guard.name", "配ったクーポンの数"),
         ("issue.guard.unit", "枚 / 回"),
         ("issue.guard.better", "lower"),
-        ("issue.guard.line", 300),
+        ("issue.guard.line", 100),
         ("issue.guard.measure", "1 回に配ったクーポンの数を数える"),
         ("decomposition", [
             {"cause": "クーポンで買う顧客と, 配らなくても買う顧客を"
@@ -211,7 +206,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.who", "販促の担当"),
         ("action.when", "毎月 1 日"),
         ("ml.use", True),
-        ("ml.reason", "1 回に配れるのは 300 枚までで, 誰に配るかを選ぶ"
+        ("ml.reason", "1 回に配れるのは 100 枚までで, 誰に配るかを選ぶ"
                       "必要がある. 無作為に配った記録が貯まっている"),
         (f"{PART}.role", "effect"),
         (f"{PART}.unit", "row"),
@@ -235,7 +230,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.evaluation.metric", "qini"),
         (f"{PART}.evaluation.link", "効果の順が当たるほど, 配る数の上限の"
                                     "中で増える購入が多い"),
-        ("action.decision", {"type": "treat", "budget": 300}),
+        ("action.decision", {"type": "treat", "budget": 100}),
         ("information.known", ["age", "visits", "region"]),
         ("information.forbidden", ["used"]),
         ("verification.method", "trial"),
@@ -244,7 +239,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("verification.success", "効果の上位から配った側の購入が, 無作為に"
                                  "配った側より多い"),
         ("operation.review", "月に 1 回"),
-        ("operation.stop", "配ったクーポンの数が 300 枚を超えたら止める"),
+        ("operation.stop", "配ったクーポンの数が 100 枚を超えたら止める"),
     ],
     "写真の仕分け (既製のモデル)": [
         ("issue.owner", "写真の整理の担当"),
