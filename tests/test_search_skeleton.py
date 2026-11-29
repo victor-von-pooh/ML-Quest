@@ -307,7 +307,7 @@ def test_search_errors(tmp_path: Path) -> None:
     table["data"] = {"source": str(tmp_path / "rows.csv"), "loader": "csv"}
     undecided = answer(example_problem(EXAMPLE), "action.decision", None)
     for problem, words in (
-        (table, "画像のディレクトリとして読んでいません"),
+        (table, "画像のフォルダとして読んでいません"),
         (undecided, "近い順に上位 K 件を返す"),
     ):
         message = project_error(problem)

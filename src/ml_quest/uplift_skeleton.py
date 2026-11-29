@@ -1407,7 +1407,7 @@ def uplift_readme(
         "`stratified` で, 全ての分割に処置の群と対照の群が入る. 骨組みは数"
         "の列だけを読むので, 欠けた値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
-        + (f". 入れた表はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
            else ""),
     ]
 

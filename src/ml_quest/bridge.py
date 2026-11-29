@@ -286,12 +286,12 @@ def pair_dirs(
     _, inputs, targets = EXPORTS[kind]
     dirs: tuple[Optional[str], Optional[str]] = (None, None)
     if not location:
-        notes.append("データが入っていないので, 入力と正解のディレクトリを"
+        notes.append("データが入っていないので, 入力と正解のフォルダを"
                      "選んでください")
         return dirs
     if source.get("loader") == ITEMS_LOADER:
         notes.append("入れたデータは書き出したデータセットです. 書き出し"
-                     "直すなら, 元の入力と正解のディレクトリを選んで"
+                     "直すなら, 元の入力と正解のフォルダを選んで"
                      "ください")
         return dirs
 
@@ -304,7 +304,7 @@ def pair_dirs(
         dirs = (str(place), str(place.parent / targets))
     else:
         dirs = (str(place), None)
-        notes.append("正解のディレクトリが分からないので選んでください (入力"
+        notes.append("正解のフォルダが分からないので選んでください (入力"
                      "は入れたデータの場所にしました)")
 
     return dirs

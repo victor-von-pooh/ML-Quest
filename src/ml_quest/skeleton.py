@@ -981,9 +981,9 @@ def project_readme(
         "入れられる. `python train.py` も足りなければ入れ方を示して止まる.",
         "",
         "1. **データの分析** (コードなら ML-EDA の `export_dat"
-        "aset`): データを読み, 次の値でレシピを作り, このディレクトリ"
+        "aset`): データを読み, 次の値でレシピを作り, このフォルダ"
         "の `outputs/dataset` に書き出す. 検証用の分割は必ず作る"
-        + (f". データはこのディレクトリの `data/{Path(source).name}` に写した"
+        + (f". データはこのフォルダの `data/{Path(source).name}` に写した"
            if source and Path(source).exists() else ""),
         f"    - 目的の列: `{data['target']}`, タスク: `{data['task']}`, "
         f"分割: {split}",
@@ -1203,9 +1203,9 @@ def generate_message(problem: dict) -> Optional[str]:
                    f"{choice_label(METRICS, metric, problem)})"
                    ". 最良を選ぶ指標を損失か FID にしてください")
     elif source and loader != "image_folder":
-        message = ("画像の生成の骨組みは画像のディレクトリのデータで学びます"
-                   f" (入れたデータ {Path(str(source)).name} は画像のディレクト"
-                   "リとして読んでいません). 画像を並べたディレクトリを入れて"
+        message = ("画像の生成の骨組みは画像のフォルダのデータで学びます"
+                   f" (入れたデータ {Path(str(source)).name} は画像のフォルダ"
+                   "として読んでいません). 画像を並べたフォルダを入れて"
                    "ください")
 
     return message
@@ -2114,7 +2114,7 @@ def make_project(
     } | {str(path / name) for name in files if (path / name).is_dir()})
     if blocked:
         raise ValueError(
-            f"{', '.join(blocked)} がディレクトリかファイルとして邪魔をして"
+            f"{', '.join(blocked)} がフォルダかファイルとして邪魔をして"
             "いるので書き出せません"
         )
     for relative, text in files.items():

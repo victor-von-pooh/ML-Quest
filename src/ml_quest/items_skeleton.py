@@ -1450,10 +1450,10 @@ REPORTED_CALLS = {
                     '\n    save_reported(experiment, "chamfer", value)'),
 }
 EXPORTERS = {
-    "mask": ("export_image_masks", "画像のディレクトリ, 領域のディレクトリ",
+    "mask": ("export_image_masks", "画像のフォルダ, 領域のフォルダ",
              ", classes=<値から名前の辞書>"),
     "point_cloud": ("export_capture_clouds",
-                    "撮影のディレクトリ, 点群のディレクトリ",
+                    "撮影のフォルダ, 点群のフォルダ",
                     ", cloud_units=<点群の単位>"),
 }
 
@@ -1720,8 +1720,8 @@ def items_readme(
         lines.append(
             f"1. **データの分析** (コードなら ML-EDA の `{function}`): "
             f"`{function}({inputs}, \"{dataset}\"{extra}{origin})` で, この"
-            "ディレクトリの `" + dataset + "` に書き出す. 検証用の分割は必ず"
-            "作る" + (f". 入れたデータはこのディレクトリの `{raw}` に写した"
+            "フォルダの `" + dataset + "` に書き出す. 検証用の分割は必ず"
+            "作る" + (f". 入れたデータはこのフォルダの `{raw}` に写した"
                       if raw else "")
         )
     if info is None:
@@ -1840,11 +1840,11 @@ def place_text(value: Optional[str], name: str) -> str:
     Returns
     ----------
     text: str
-        JSON の文字列か, 選んでいなければ <入力のディレクトリ> の印
+        JSON の文字列か, 選んでいなければ <入力のフォルダ> の印
     """
     # 選んでいないディレクトリを null と書かない
     text = (json.dumps(value, ensure_ascii=False) if value
-            else f"<{name}のディレクトリ>")
+            else f"<{name}のフォルダ>")
 
     return text
 

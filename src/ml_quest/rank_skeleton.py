@@ -1771,7 +1771,7 @@ def rank_readme(
         "除いて) 読まない. 利用者, 品物か時刻の"
         "欠けた行は除く. 読み方は問題の手元のデータの読み方 (ML-EDA "
         "の `load_data`)" + shown_text(rank)
-        + (f". 入れた表はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"

@@ -661,7 +661,7 @@ def report(
               f"{row['ndcg_at_k']:.4f} (縮めた画素 "
               f"{row['ndcg_at_k_baseline']:.4f})")
     else:
-        print("写真に種類のディレクトリが無いので評価は無し. 一式で問いの写真"
+        print("写真に種類のフォルダが無いので評価は無し. 一式で問いの写真"
               "を推論し, 並んだ写真と近さを見て確かめる")
     if sha256:
         print(f"重みの hash (SHA-256): {sha256}")
@@ -812,9 +812,9 @@ def search_message(problem: dict) -> Optional[str]:
                    f"(今は{choice_label(OUTPUTS, output, problem)}). "
                    "出力の形を「順位」にしてください")
     elif source and loader != "image_folder":
-        message = ("似た写真を探す骨組みは写真のディレクトリから索引を作り"
+        message = ("似た写真を探す骨組みは写真のフォルダから索引を作り"
                    f"ます (入れたデータ {Path(str(source)).name} は画像の"
-                   "ディレクトリとして読んでいません). 写真のディレクトリを"
+                   "フォルダとして読んでいません). 写真のフォルダを"
                    "入れてください")
     elif not isinstance(decision, dict) or (
         decision.get("type") != "search" or k is None
@@ -994,10 +994,10 @@ def search_readme(
         "ML-Inference (ML-EDA と PyTorch も入る) と, torchvision の重みを"
         "読む ML-ModelControl の追加の依存 (`ml-modelcontrol[torchvision]`)"
         " を入れる.", "",
-        "1. **写真**: 索引にする写真のディレクトリを config の `data.photos`"
+        "1. **写真**: 索引にする写真のフォルダを config の `data.photos`"
         f" の場所 (`{photos}`) に置く (ML-EDA の画像の読み込みで読む. 読め"
         "ない写真は除く). `<種類>/<写真>` の形なら, 種類を評価の正解に使う"
-        + (f". 入れた写真はこのディレクトリの `{raw}` に写した" if raw
+        + (f". 入れた写真はこのフォルダの `{raw}` に写した" if raw
            else ""),
         "2. **索引と評価と一式づくり** (ML-Inference): `python bundle.py`. "
         f"config (`{READY_CONFIG}`) の `ready` の既製のモデル (出どころ "
@@ -1018,7 +1018,7 @@ def search_readme(
         "`evaluations/search_valid.json`) に残る. 続けて `bundle.path` (`"
         + READY_BUNDLE + "`) に ML-Inference の検索の一式 (版 15) を作る",
         "3. **推論** (ML-Inference): 作った一式を推論の段階で"
-        "登録し, 問いの写真のファイルかディレクトリを渡すと, 問いごとに索引"
+        "登録し, 問いの写真のファイルかフォルダを渡すと, 問いごとに索引"
         f"の写真から見た目の近い順に {k} 件 (場所, 種類, 余弦の近さ) と, 1 "
         f"件の問いの待ち時間が返る. {guard}. 一式を作るときに重みのライセンス"
         "の注意が出たら, 使ってよいかを確かめる",

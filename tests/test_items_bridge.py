@@ -121,7 +121,7 @@ def test_draft_dirs_from_data(tmp_path: Path, kind: str) -> None:
     assert (start["export"]["inputs"], start["export"]["targets"]) == (
         str(alone), None
     )
-    assert any("正解のディレクトリ" in note for note in start["notes"])
+    assert any("正解のフォルダ" in note for note in start["notes"])
 
 
 def test_apply_export_round_trip() -> None:

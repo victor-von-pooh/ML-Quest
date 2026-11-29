@@ -305,7 +305,7 @@ def test_generate_errors(tmp_path: Path) -> None:
     # 画像のディレクトリでないデータ, 画像でない出力の形
     table = generate_problem()
     table["data"] = {"source": str(tmp_path / "a.csv"), "loader": "csv"}
-    cases = [(table, "画像のディレクトリとして読んでいません")]
+    cases = [(table, "画像のフォルダとして読んでいません")]
     text = answer(generate_problem(), f"{PART}.target.kind", "text")
     text = answer(text, f"{PART}.output", "text")
     text = answer(text, f"{PART}.evaluation.metric", "loss")
