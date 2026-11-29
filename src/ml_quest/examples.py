@@ -171,7 +171,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("information.forbidden", ["path", "digest"]),
         ("action.decision", {"type": "none"}),
         (f"{PART}.evaluation.metric", "loss"),
-        (f"{PART}.evaluation.link", "確率が当たるほど, 仕分けの間違いが減り, "
+        (f"{PART}.evaluation.link", "確率の当たりがよいほど, 仕分けの間違いと"
                                     "担当の見直しが減る"),
         ("verification.method", "trial"),
         ("verification.trial", "1 か月, 候補を見ながら仕分ける"),
