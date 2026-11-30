@@ -212,7 +212,7 @@ def save_trivial(
     experiment: Experiment
         実験 (evaluations/ に書く)
     y_train: torch.Tensor
-        学習用の分割の目的の値 (平均は center で渡す)
+        分類とそろえるための引数 (使わない. 学習用の平均は center)
     center: float
         目的の値の中心 (学習用の平均. いつも返す値)
     scale: float
@@ -345,7 +345,7 @@ def save_trivial(
     ----------
     None
     """
-    # 一番多い答えは学習用の分割だけから決める (同じ数なら番号の小さい方)
+    # 学習用の分割だけから決める一番多い答え (同じ数なら番号の小さい方)
     split = "test" if "test" in dataset.frames else "valid"
     answer = int(torch.bincount(y_train).argmax())
     classes = dataset.info.get("classes") or []
@@ -863,7 +863,7 @@ def training_script(
         eda_names=("Dataset, load_data, load_dataset" if task ==
                    "classification" else "STEPS, Dataset, load_data, "
                    "load_dataset") if compare else "Dataset, load_dataset",
-        # 結果の良し悪しの判定の表をいつも書くので save_evaluation も
+        # 結果の良し悪しの判定の表をいつも書くための save_evaluation
         found_names=("Experiment, Trainer, load_project_config, "
                      "save_evaluation,\n    start_experiment"),
     )

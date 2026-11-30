@@ -86,8 +86,9 @@ def member_problem(root: Path, task: str) -> dict:
     return problem
 
 
-def train_project(problem: dict, project: Path, test: float,
-                  extra: list[str]) -> Path:
+def train_project(
+    problem: dict, project: Path, test: float, extra: list[str]
+) -> Path:
     """
     骨組みを書き出し, データセットと全結合 1 層の定義を置いて学習する関数
 
@@ -107,7 +108,7 @@ def train_project(problem: dict, project: Path, test: float,
     run: Path
         実験のディレクトリ
     """
-    # 回帰は対象を選ぶ意思決定と合わないが, 書き出しはできる
+    # 回帰は対象を選ぶ意思決定と合わないので, それでも書き出す指定
     eda = pytest.importorskip("ml_eda")
     make_project(problem, project, accept_errors=True)
     start = recipe_from(problem)
@@ -146,7 +147,7 @@ def train_project(problem: dict, project: Path, test: float,
     return runs[0]
 
 
-def trained_model(run: Path) -> object:
+def trained_model(run: Path) -> "torch.nn.Module":
     """
     実験のモデルの定義のコピーと学習の後の重みから, モデルを組み立てる関数
 
@@ -223,14 +224,14 @@ def test_trivial_classification(tmp_path: Path) -> None:
     run = train_project(problem, tmp_path / "project", 0.15,
                         ["trainer.epochs=2"])
 
-    # 列は分類の 4 つで, テスト用の分割だけを書く
+    # 分類の 4 つの列と, テスト用の分割だけの表
     table = read_trivial(run, "test")
     assert table["columns"] == ["rows", "correct", "trivial_correct",
                                 "trivial_answer"]
     assert not (run / "evaluations" / "trivial_valid.json").exists()
     row = table["rows"][0]
 
-    # 一番多い答えは学習用から決め, 数はテスト用の行で数え直した値と合う
+    # 学習用から決めた一番多い答えと, テスト用の行で数え直した値との一致
     dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
     _, y_train = dataset.tensors("train")
     number = int(torch.bincount(y_train).argmax())
@@ -277,14 +278,14 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     run = train_project(problem, tmp_path / "project", 0.0,
                         ["trainer.epochs=20", "optimizer.params.lr=0.05"])
 
-    # 列は回帰の 4 つで, 検証用の分割だけを書く
+    # 回帰の 4 つの列と, 検証用の分割だけの表
     table = read_trivial(run, "valid")
     assert table["columns"] == ["rows", "better_rows", "worse_rows",
                                 "trivial_answer"]
     assert not (run / "evaluations" / "trivial_test.json").exists()
     row = table["rows"][0]
 
-    # 平均は学習用から決め, 数は検証用の行で数え直した値と合う
+    # 学習用から決めた平均と, 検証用の行で数え直した値との一致
     dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
     _, y_train = dataset.tensors("train")
     center, scale = y_train.mean().item(), y_train.std().item()
@@ -298,5 +299,5 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     assert row["better_rows"] == int((error < trivial).sum())
     assert row["worse_rows"] == int((error > trivial).sum())
 
-    # 料金は学べるので, 平均より誤差の小さい行が多い
+    # 料金は学べるので, 平均より誤差の小さい行の方が多い見込み
     assert row["better_rows"] > row["worse_rows"]
