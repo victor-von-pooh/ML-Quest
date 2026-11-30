@@ -82,7 +82,7 @@ READY_TEXTS = [f"{PART}.ready.{name}" for name in (
 )]
 
 # 並べるの, 反応の表の列の名前の項目 (利用者, 品物, 時刻, 反応の強さ,
-# 見せただけの印, 提示)
+# 表示だけのフラグ, 提示)
 RANK_COLUMNS = [f"{PART}.rank.{name}" for name in (
     "user", "item", "time", "reaction", "shown", "presentation"
 )]
@@ -114,7 +114,7 @@ DEMAND_TAKEN = ("demand", "demand_previous")
 
 # 並べるの列の項目の, 文の中の呼び方
 RANK_TITLES = dict(zip(RANK_COLUMNS, ("利用者の列", "品物の列", "時刻の列",
-                                      "反応の強さの列", "見せただけの印の列",
+                                      "反応の強さの列", "表示だけのフラグの列",
                                       "提示の列")))
 
 # はいかいいえで答える項目
@@ -1483,7 +1483,7 @@ def check_rank(problem: dict) -> list[dict]:
             found.append(finding(
                 "error", key,
                 f"{name} は{RANK_TITLES[chosen[name]]}と同じ列です. 利用者, "
-                "品物, 時刻, 反応の強さ, 見せただけの印, 提示は別の列にして"
+                "品物, 時刻, 反応の強さ, 表示だけのフラグ, 提示は別の列にして"
                 "ください"
             ))
         else:

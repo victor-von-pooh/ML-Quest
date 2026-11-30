@@ -19,7 +19,7 @@ READY_BUNDLE = "outputs/inference"
 READY_SETTINGS = '''
 def read_config(path: Path) -> dict:
     """
-    一式づくりの設定を読む関数
+    推論の一式づくりの設定を読む関数
 
     Parameters
     ----------
@@ -46,12 +46,12 @@ def read_config(path: Path) -> dict:
 
 def ready_values(config: dict) -> dict:
     """
-    config の ready から, 一式づくりに渡す値を取り出す関数
+    config の ready から, 推論の一式づくりに渡す値を取り出す関数
 
     Parameters
     ----------
     config: dict
-        一式づくりの設定
+        推論の一式づくりの設定
 
     Returns
     ----------
@@ -80,18 +80,18 @@ def ready_values(config: dict) -> dict:
 
 def bundle_settings(config: dict) -> tuple[Path, Optional[str], bool]:
     """
-    config の bundle から, 一式を作る場所, 名前, 置き換えるかを読む関数
+    config の bundle から, 推論の一式を作る場所, 名前, 置き換えるかを読む関数
 
     Parameters
     ----------
     config: dict
-        一式づくりの設定
+        推論の一式づくりの設定
 
     Returns
     ----------
     settings: tuple[Path, Optional[str], bool]
-        一式のディレクトリ (プロジェクトのディレクトリから), 名前 (None
-        はディレクトリの名前), 前に作った一式を置き換えるか
+        推論の一式のディレクトリ (プロジェクトのディレクトリから), 名前 (None
+        はディレクトリの名前), 前に作った推論の一式を置き換えるか
     """
     # 場所の既定は outputs/inference
     raw = config.get("bundle")
@@ -108,7 +108,7 @@ def bundle_settings(config: dict) -> tuple[Path, Optional[str], bool]:
 # make_ready_bundle に渡す. 答えの文字は JSON の文字列で埋め込み
 READY_SCRIPT_TEXT = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの推論の
-一式を作るスクリプト
+推論の一式を作るスクリプト
 
 学習はしない. config の ready の値 (出どころ, モデルの名前, 重みの名前と
 hash) を ML-Inference の make_ready_bundle に渡し, 推論の一式を作る
@@ -120,7 +120,7 @@ from typing import Any, Callable, Optional
 
 import yaml
 
-# このプロジェクトのディレクトリと, 一式づくりの設定の場所
+# このプロジェクトのディレクトリと, 推論の一式づくりの設定の場所
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG = PROJECT_DIR / $config
 
@@ -128,7 +128,7 @@ CONFIG = PROJECT_DIR / $config
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# 一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
+# 推論の一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
@@ -172,14 +172,14 @@ def load_maker() -> Callable:
 
 def report(info: dict, place: Path, pinned: Optional[str]) -> None:
     """
-    作った一式の, 種類の数, 重みの hash, 注意を表示する関数
+    作った推論の一式の, 種類の数, 重みの hash, 注意を表示する関数
 
     Parameters
     ----------
     info: dict
         make_ready_bundle が返した inference.yaml の中身
     place: Path
-        一式のディレクトリ
+        推論の一式のディレクトリ
     pinned: Optional[str]
         config に決めておいた hash (無ければ None)
 
@@ -193,7 +193,7 @@ def report(info: dict, place: Path, pinned: Optional[str]) -> None:
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
     ready = info.get("ready") or {}
-    print(f"問題: {PROBLEM_NAME}. 一式を作りました: {place}")
+    print(f"問題: {PROBLEM_NAME}. 推論の一式を作りました: {place}")
     if PREDICT:
         print(f"出すもの: {PREDICT}")
     print(f"既製のモデル: {ready.get('library')} の {ready.get('model')} "
@@ -219,7 +219,7 @@ def main() -> None:
     ----------
     None
     """
-    # 設定と, 一式づくりに渡す値
+    # 設定と, 推論の一式づくりに渡す値
     config = read_config(CONFIG)
     ready = ready_values(config)
     place, name, overwrite = bundle_settings(config)
@@ -228,7 +228,7 @@ def main() -> None:
         print("config の conclusion は辞書か null にしてください")
         sys.exit(1)
 
-    # ML-Inference の一式づくり (重みは一式に写さず, 使うときに出どころ
+    # ML-Inference の一式づくり (重みは推論の一式にコピーせず, 使うときに出どころ
     # から読む. 初回は取りに行く)
     maker = load_maker()
     try:
@@ -238,10 +238,10 @@ def main() -> None:
             conclusion=conclusion, overwrite=overwrite
         )
     except (FileExistsError, ValueError) as error:
-        print(f"一式を作れません: {error}")
+        print(f"推論の一式を作れません: {error}")
         sys.exit(1)
 
-    # 作った一式の要約
+    # 作った推論の一式の要約
     report(info, place, ready["sha256"])
 
 
@@ -254,14 +254,14 @@ READY_CONFIG_TEXT = Template('''# 既製のモデルの推論の一式づくり�
 # 骨組み). bundle.py が読み, ML-Inference の make_ready_bundle に渡す.
 # 学習はしない
 
-# 一式づくりに渡す値 (問題の既製のモデルの答え)
+# 推論の一式づくりに渡す値 (問題の既製のモデルの答え)
 ready:
   # 出どころ (ML-Inference の READY_LIBRARIES の名前)
   library: $library
   # 出どころでのモデルの名前
   model: $model
   # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 一式にはその版の名前を残す (既定が変わると別の重みに
+  # 既定の重みを使い, 推論の一式にはその版の名前を残す (既定が変わると別の重みに
   # なるので, 決まった重みを使うなら版まで書く)
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
@@ -269,11 +269,11 @@ ready:
   sha256: $sha256
 
 bundle:
-  # 一式を作るディレクトリ (プロジェクトのディレクトリから)
+  # 推論の一式を作るディレクトリ (プロジェクトのディレクトリから)
   path: $path
-  # 一式の名前 (null はディレクトリの名前)
+  # 推論の一式の名前 (null はディレクトリの名前)
   name: $name
-  # 前に作った一式を置き換えるか
+  # 前に作った推論の一式を置き換えるか
   overwrite: false
 
 # 結論の決め方の既定値 (ML-Inference の結論. 例: {min_confidence: 0.6}.
@@ -467,7 +467,7 @@ def ready_readme(problem: dict, stages: dict, raw: Optional[str]) -> str:
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, 既製の"
              "モデルをそのまま使う骨組み (学習しない. ML-Inference の推論の"
-             "一式を作る).", "", "## 課題から行動まで", ""]
+             "推論の一式を作る).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
     # 1 から 2. 一式づくりと推論
@@ -478,25 +478,25 @@ def ready_readme(problem: dict, stages: dict, raw: Optional[str]) -> str:
               "書くと, 次から同じ重みに固定できる")
     lines += [
         "", "## 次にすること", "",
-        "データの分析, モデルの作成・選定, 学習・評価の段階は通らない. 一式を作る環境"
+        "データの分析, モデルの作成・選定, 学習・評価の段階は通らない. 推論の一式を作る環境"
         "には ML-Inference と, torchvision の重みを読む ML-ModelControl の"
         "追加の依存 (`ml-modelcontrol[torchvision]`) を入れる.", "",
-        "1. **一式づくり** (ML-Inference): `python bundle.py`. config "
+        "1. **推論の一式づくり** (ML-Inference): `python bundle.py`. config "
         f"(`{READY_CONFIG}`) の `ready` の値 (出どころ `{ready['library']}`, "
         f"モデル `{ready['model']}`, 重み `{ready['weights']}`) を "
         "`make_ready_bundle` に渡し, `bundle.path` (`" + READY_BUNDLE
-        + "`) に推論の一式 (版 6) を作る. 重みは一式に写さず, 使うときに"
-        "出どころから読む (初回は取りに行き, PyTorch の置き場 "
+        + "`) に推論の一式 (版 6) を作る. 重みは推論の一式にコピーせず, 使うときに"
+        "出どころから読む (初回は取りに行き, PyTorch の保存場所 "
         "`torch.hub.get_dir()` の `checkpoints` に置く. ネットワークを使え"
         f"ない場所では, そこに重みのファイルを置く). {pinned}. 種類の名前"
         "の表と前処理は重みの説明から読む",
-        "2. **推論** (ML-Inference): 作った一式を推論の段階で"
+        "2. **推論** (ML-Inference): 作った推論の一式を推論の段階で"
         "登録し, 画像のファイルかフォルダを渡すと, 種類の名前と確信の"
         "度合いが返る"
-        + (f" (入れたデータはこのフォルダの `{raw}` に写した)" if raw
+        + (f" (入れたデータはこのフォルダの `{raw}` にコピーした)" if raw
            else "")
-        + ". 一式を作るときに重みのライセンスの注意が出たら, 使ってよいか"
-        "を確かめる. 比べる正解が無いので, 当たり具合は確かめ方 (9 の節) "
+        + ". 推論の一式を作るときに重みのライセンスの注意が出たら, 使ってよいか"
+        "を確かめる. 比べる正解が無いので, 当たり具合は確認方法 (9 の節) "
         "で別に確かめる",
         "", "問題の既製のモデルの答えを変えたら, 書き出し直すか "
         "config を手で直す.", "",

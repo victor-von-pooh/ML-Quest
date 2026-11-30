@@ -49,7 +49,7 @@ import torch
 from torch import nn
 import yaml
 
-# このプロジェクトのディレクトリと, 一式づくりの設定の場所
+# このプロジェクトのディレクトリと, 推論の一式づくりの設定の場所
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG = PROJECT_DIR / $config
 
@@ -57,7 +57,7 @@ CONFIG = PROJECT_DIR / $config
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# 一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
+# 推論の一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
@@ -99,7 +99,7 @@ def search_settings(config: dict) -> SimpleNamespace:
     Parameters
     ----------
     config: dict
-        一式づくりの設定
+        推論の一式づくりの設定
 
     Returns
     ----------
@@ -148,7 +148,7 @@ def output_places(config: dict) -> tuple[Path, Path]:
     Parameters
     ----------
     config: dict
-        一式づくりの設定
+        推論の一式づくりの設定
 
     Returns
     ----------
@@ -392,7 +392,7 @@ def top_items(
     top: list[list[int]]
         問いごとの, 近い順の索引の写真の番号
     """
-    # 一式と同じ float32 の値の, 長さで割った点の内積と, 安定な並べ替え
+    # 推論の一式と同じ float32 の値の, 長さで割った点の内積と, 安定な並べ替え
     unit = unit_rows(points.astype(np.float32).astype(np.float64))
     similarity = unit[queries] @ unit[index].T
     top = []
@@ -602,22 +602,22 @@ def build_bundle(
     libraries: SimpleNamespace
         load_libraries の関数
     settings: tuple
-        bundle_settings の結果 (一式の場所, 名前, 置き換えるか)
+        bundle_settings の結果 (推論の一式の場所, 名前, 置き換えるか)
     artifacts: Path
         成果物のディレクトリ
 
     Returns
     ----------
     info: dict
-        一式の inference.yaml の中身 (作れなければ理由を示して止まる)
+        推論の一式の inference.yaml の中身 (作れなければ理由を示して止まる)
     """
-    # 重みの扱い (一式には写さず, 使うときに出どころからの読み込み)
+    # 重みの扱い (推論の一式にはコピーせず, 使うときに出どころからの読み込み)
     place, name, overwrite = settings
     try:
         info = libraries.make_search_bundle(place, artifacts, name=name,
                                             overwrite=overwrite)
     except (FileExistsError, ValueError) as error:
-        print(f"一式を作れません: {error}")
+        print(f"推論の一式を作れません: {error}")
         sys.exit(1)
 
     return info
@@ -627,14 +627,14 @@ def report(
     info: dict, place: Path, row: Optional[dict], pinned: Optional[str]
 ) -> None:
     """
-    評価と, 作った一式の索引の数, 版, 注意を表示する関数
+    評価と, 作った推論の一式の索引の数, 版, 注意を表示する関数
 
     Parameters
     ----------
     info: dict
         make_search_bundle が返した inference.yaml の中身
     place: Path
-        一式のディレクトリ
+        推論の一式のディレクトリ
     row: Optional[dict]
         評価の行 (種類が無ければ None)
     pinned: Optional[str]
@@ -648,7 +648,7 @@ def report(
     search = info.get("search") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
-    print(f"問題: {PROBLEM_NAME}. 一式を作りました: {place} (版 "
+    print(f"問題: {PROBLEM_NAME}. 推論の一式を作りました: {place} (版 "
           f"{info.get('format_version')})")
     if PREDICT:
         print(f"探すもの: {PREDICT}")
@@ -661,7 +661,7 @@ def report(
               f"{row['ndcg_at_k']:.4f} (縮めた画素 "
               f"{row['ndcg_at_k_baseline']:.4f})")
     else:
-        print("写真に種類のフォルダが無いので評価は無し. 一式で問いの写真"
+        print("写真に種類のフォルダが無いので評価は無し. 推論の一式で問いの写真"
               "を推論し, 並んだ写真と近さを見て確かめる")
     if sha256:
         print(f"重みの hash (SHA-256): {sha256}")
@@ -685,7 +685,7 @@ def main() -> None:
     ----------
     None
     """
-    # 設定と写真の場所 (無ければ置き場の案内)
+    # 設定と写真の場所 (無ければ保存場所の案内)
     config = read_config(CONFIG)
     ready = ready_values(config)
     cfg = search_settings(config)
@@ -746,7 +746,7 @@ ready:
   # 出力を埋め込みにする)
   model: $model
   # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 成果物と一式にはその版の名前を残す
+  # 既定の重みを使い, 成果物と推論の一式にはその版の名前を残す
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
   # 比べずに作り, 求めた hash を表示する
@@ -778,9 +778,9 @@ outputs:
 bundle:
   # 検索の一式を作るディレクトリ (プロジェクトのディレクトリから)
   path: $path
-  # 一式の名前 (null はディレクトリの名前)
+  # 推論の一式の名前 (null はディレクトリの名前)
   name: $name
-  # 前に作った一式を置き換えるか
+  # 前に作った推論の一式を置き換えるか
   overwrite: false
 ''')
 
@@ -997,14 +997,14 @@ def search_readme(
         "1. **写真**: 索引にする写真のフォルダを config の `data.photos`"
         f" の場所 (`{photos}`) に置く (ML-EDA の画像の読み込みで読む. 読め"
         "ない写真は除く). `<種類>/<写真>` の形なら, 種類を評価の正解に使う"
-        + (f". 入れた写真はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた写真はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
-        "2. **索引と評価と一式づくり** (ML-Inference): `python bundle.py`. "
+        "2. **索引と評価と推論の一式づくり** (ML-Inference): `python bundle.py`. "
         f"config (`{READY_CONFIG}`) の `ready` の既製のモデル (出どころ "
         f"`{ready['library']}`, モデル `{ready['model']}`, 重み "
         f"`{ready['weights']}`) の埋め込みの一式を `outputs.embedder` に作り"
-        " (重みは一式に写さず出どころから読む. 初回は取りに行き, PyTorch の"
-        "置き場 `torch.hub.get_dir()` の `checkpoints` に置く. ネットワーク"
+        " (重みは推論の一式にコピーせず出どころから読む. 初回は取りに行き, PyTorch の"
+        "保存場所 `torch.hub.get_dir()` の `checkpoints` に置く. ネットワーク"
         f"を使えない場所では, そこに重みのファイルを置く. {pinned}), 写真を"
         "分類の最後の層の手前の出力で埋め込む. 写真を無作為に索引と検証用の"
         "問い (config の `data.valid` の割合. 種類ごとに分け, 1 枚しか無い"
@@ -1017,10 +1017,10 @@ def search_readme(
         "`search_embeddings.npy`, 種類があれば評価の "
         "`evaluations/search_valid.json`) に残る. 続けて `bundle.path` (`"
         + READY_BUNDLE + "`) に ML-Inference の検索の一式 (版 15) を作る",
-        "3. **推論** (ML-Inference): 作った一式を推論の段階で"
+        "3. **推論** (ML-Inference): 作った推論の一式を推論の段階で"
         "登録し, 問いの写真のファイルかフォルダを渡すと, 問いごとに索引"
         f"の写真から見た目の近い順に {k} 件 (場所, 種類, 余弦の近さ) と, 1 "
-        f"件の問いの待ち時間が返る. {guard}. 一式を作るときに重みのライセンス"
+        f"件の問いの待ち時間が返る. {guard}. 推論の一式を作るときに重みのライセンス"
         "の注意が出たら, 使ってよいかを確かめる",
         "", "返す件数を変えるなら config の `search.k` を変えて動かし直す. 問題"
         "の既製のモデルの答えを変えたら, 書き出し直すか config を手で"

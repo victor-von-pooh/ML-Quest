@@ -246,7 +246,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
 
     # 推論: 定義を置けば学習の後に一式, 仮のモデルは作らない
     assert f"出力の形 `{kind}`" in readme and "`inference/`" in readme
-    assert "一式を作らない" in readme
+    assert "推論の一式を作らない" in readme
     assert "make_inference" in script and "bundle_items" in script
 
     # 見本: 検証用の数件を save_sample で
@@ -581,7 +581,7 @@ def check_bundle(project: Path, kind: str) -> None:
     assert source["model_spec"]["status"] == "link"
     assert not (runs[0].parent / "model_spec.yaml").exists()
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
-    assert "モデルの定義を実験に写せなかったので" in log
+    assert "モデルの定義を実験にコピーできなかったので" in log
     assert (runs[0] / "model_spec.yaml").is_file()
 
 

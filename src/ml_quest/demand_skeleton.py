@@ -34,7 +34,7 @@ DEMAND_HEAD = '''"""
 比から決まる水準 τ の分位点から在庫の数を引いた数を, 上限の中で商品ごとに
 発注して, その評価 (0.5 の分位点の誤差, 分位点の損失, 発注の数の損と前の
 期間と同じ数の発注の比べ), 推論の段階が読む成果物と推論の一式を残す骨組み
-なので, 印 (TODO) の所を書き足す
+なので, 目印 (TODO) の所を書き足す
 """
 from decimal import Decimal
 import json
@@ -87,7 +87,7 @@ ORDERS_FILE = "demand_orders.csv"
 ESTIMATOR_FILE = "demand_estimator.json"
 
 # 成果物の版 (demand_estimator.json の format_version. demand_orders.csv
-# の列もこの版に従う) と, 実験に写す前処理のレシピ (ML-EDA の当てはめた値を
+# の列もこの版に従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
 # 含む recipe.yaml) の名前
 ESTIMATOR_VERSION = 1
 RECIPE_FILE = "demand_recipe.yaml"
@@ -537,7 +537,7 @@ def spec_errors(spec: Optional[Path], width: int, levels: int) -> list[str]:
     errors: list[str]
         誤りの文 (定義が無いか誤りが無ければ空)
     """
-    # ML-ModelControl の確かめ (定義の無いうちは読み込み無し. 読めない
+    # ML-ModelControl の確認 (定義の無いうちは読み込み無し. 読めない
     # 定義も例外でなく誤りの文)
     if spec is None:
         return []
@@ -589,30 +589,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -982,7 +982,7 @@ def choose_orders(
     found: dict
         held (在庫の数. 列が無ければ 0), quantile (τ の分位点), order (0
         から上限の間の整数の発注の数), capped (上限を超える数を上限で切った
-        印), baseline (前の期間の合計から在庫の数を引いて四捨五入し, 0 から
+        目印), baseline (前の期間の合計から在庫の数を引いて四捨五入し, 0 から
         上限の間に収めた数)
     """
     # τ の分位点から在庫を引いた数の切り捨てと切り上げ (0 より下は 0) の
@@ -1125,7 +1125,7 @@ def write_results(
     dataset: Dataset
         ML-EDA の需要の記録の表 (列の名前, 期間, 学習用の分割の要約)
     path: Path
-        需要の記録の表のディレクトリ (recipe.yaml を写す)
+        需要の記録の表のディレクトリ (recipe.yaml をコピーする)
     splits: dict
         read_splits の結果
     chosen: dict
@@ -1159,7 +1159,7 @@ def write_results(
     pd.concat(tables, ignore_index=True).to_csv(run_dir / ORDERS_FILE,
                                                 index=False)
 
-    # 推論の段階が読む前処理のレシピの写しと需要の決め方 (新しい記録は
+    # 推論の段階が読む前処理のレシピのコピーと需要の決め方 (新しい記録は
     # レシピの前処理の後の features から)
     shutil.copy(path / "recipe.yaml", run_dir / RECIPE_FILE)
     train = info["splits"]["train"]
@@ -1191,7 +1191,7 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (元の表の場所, 一式の名前)
+        config (元の表の場所, 推論の一式の名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -1212,10 +1212,10 @@ def make_inference(
         )
         return
 
-    # 定義を写せなかった実験の一式の省略 (一式は実験に写した定義を読む)
+    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験に写せなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1321,7 +1321,7 @@ def main() -> None:
     tau = order_level(cfg)
     width = len(dataset.features)
 
-    # モデルの定義の確かめ (誤りなら出力先を作る前の停止)
+    # モデルの定義の確認 (誤りなら出力先を作る前の停止)
     spec = project_spec(cfg)
     errors = spec_errors(spec, width, len(levels))
     if errors:
@@ -1361,8 +1361,8 @@ def main() -> None:
         chosen[split] = {"values": values,
                          **choose_orders(values, part, levels, tau, cfg)}
 
-    # 実験だけで見直すための問題の設定の写し (元の問題の場所
-    # origin も. モデルの定義の写しは ML-Found の start_experiment)
+    # 実験だけで見直すための問題の設定のコピー (元の問題の場所
+    # origin も. モデルの定義のコピーは ML-Found の start_experiment)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     print(f"保存先: {run_dir}")
@@ -1416,7 +1416,7 @@ data:
   # ML-EDA の需要の記録の表 (task: demand. プロジェクトのディレクトリから.
   # 1 行が商品と発注を決める日)
   dataset: $dataset
-  # 入れた表の写し (プロジェクトのディレクトリから. 入れていなければ null)
+  # 入れた表のコピー (プロジェクトのディレクトリから. 入れていなければ null)
   source: $source
   # 行のバッチの大きさ
   batch_size: 128
@@ -1612,7 +1612,7 @@ def demand_readme(
         "は発注を決める日の順の `time`. 骨組みは数の列だけを読むので, 欠けた"
         "値は `impute` か `drop_missing` で無くし, 種類の列は `one_hot` に"
         "する"
-        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
     ]
 
@@ -1626,7 +1626,7 @@ def demand_readme(
         "期間の需要のまま). 学習に使う列の数は `train.log` の初めの行に出る"
         ". ML-ModelControl の同梱の例 `tabular_demand` の入力の幅を列の数に,"
         " 最後の全結合の出力の幅を水準の数に合わせて使える. 定義が無いうち"
-        "は, `train.py` の `PlaceholderModel` (印 TODO. 動くことを確かめる"
+        "は, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを確かめる"
         "だけの小さなモデル) で学習する (config の `model.placeholder: true`"
         " がその目印)"
     )
@@ -1650,7 +1650,7 @@ def demand_readme(
         "分位点の損失を `evaluations/demand_levels_<分割>.json` に書く. 結果"
         "は `outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習"
         "した重み `final_model.pt`, 商品ごとの発注の数 `demand_orders.csv`, "
-        "需要の決め方 `demand_estimator.json` と前処理のレシピの写し "
+        "需要の決め方 `demand_estimator.json` と前処理のレシピのコピー "
         "`demand_recipe.yaml`)"
     )
 
@@ -1661,11 +1661,11 @@ def demand_readme(
             f"{decision['max_order']}. config の `order`")
     lines += [
         "4. **推論** (ML-Inference): 学習の後に, 実験の需要の"
-        "決め方 `demand_estimator.json`, 前処理のレシピの写し "
-        "`demand_recipe.yaml`, 学習した重みと写した定義から, ML-Inference "
+        "決め方 `demand_estimator.json`, 前処理のレシピのコピー "
+        "`demand_recipe.yaml`, 学習した重みとコピーした定義から, ML-Inference "
         "の需要の一式を実験の `inference/` に作る (config の `data.source` "
-        "の元の表があれば, 一式の発注の数を実験の発注の数と比べて "
-        "`train.log` に書く. 仮のモデルでは作らない). 一式は新しい日ごとの"
+        "の元の表があれば, 推論の一式の発注の数を実験の発注の数と比べて "
+        "`train.log` に書く. 仮のモデルでは作らない). 推論の一式は新しい日ごとの"
         "記録の商品ごとに最も遅い日を発注を決める日とし, 先の期間の需要の"
         "分位点から在庫を引いて, 上限の中で発注する "
         f"({rule}. 受け渡しの推論の意思決定 "
@@ -1673,7 +1673,7 @@ def demand_readme(
         "ML-Inference の需要の一式が読む形). 在庫が 0 の日の売れた数は需要"
         "より少ないので, 品切れの多い商品の分位点は少なめに出る. 実際の損"
         "は発注の後の売れた数で確かめる",
-        "", "`train.py` の印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
+        "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)

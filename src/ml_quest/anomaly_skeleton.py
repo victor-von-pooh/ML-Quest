@@ -36,7 +36,7 @@ ANOMALY_HEAD = '''"""
 
 正常の行が多い表 (ML-EDA の異常の検知の表) の学習用の正常の行から, 自己
 符号化器の再構成の誤差か距離に基づく度合いを作り, 行ごとの異常の度合いと
-その評価, 推論の段階が読む成果物を残す骨組みなので, 印 (TODO) の所を書き
+その評価, 推論の段階が読む成果物を残す骨組みなので, 目印 (TODO) の所を書き
 足す
 """
 import json
@@ -94,7 +94,7 @@ SCORES_FILE = "anomaly_scores.csv"
 SCORER_FILE = "anomaly_scorer.json"
 
 # 成果物の版 (anomaly_scorer.json の format_version. anomaly_scores.csv の
-# 列もこの版に従う) と, 実験に写す前処理のレシピ (ML-EDA の当てはめた値を
+# 列もこの版に従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
 # 含む recipe.yaml) の名前
 SCORER_VERSION = 1
 RECIPE_FILE = "anomaly_recipe.yaml"
@@ -580,7 +580,7 @@ def check_splits(splits: dict, cfg: Any) -> Optional[str]:
         誤りの文 (無ければ None)
     """
     # 学習用の正常の行の数と, 検証の損失を数える検証用の正常の行と, 正解の
-    # 要る指標の検証用の異常の行の確かめ
+    # 要る指標の検証用の異常の行の確認
     message = None
     train = splits.get("train")
     if train is None or len(train["x"]) < 2:
@@ -640,7 +640,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     errors: list[str]
         誤りの文 (定義が無いか誤りが無ければ空)
     """
-    # ML-ModelControl の確かめ (定義の無いうちは読み込み無し. 読めない
+    # ML-ModelControl の確認 (定義の無いうちは読み込み無し. 読めない
     # 定義も例外でなく誤りの文)
     if spec is None:
         return []
@@ -679,30 +679,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -1039,7 +1039,7 @@ def write_results(
     run_dir: Path
         実験のディレクトリ
     dataset: Path
-        ML-EDA の異常の検知の表のディレクトリ (recipe.yaml を写す)
+        ML-EDA の異常の検知の表のディレクトリ (recipe.yaml をコピーする)
     splits: dict
         read_splits の結果
     found: dict
@@ -1071,7 +1071,7 @@ def write_results(
     pd.concat(tables, ignore_index=True).to_csv(run_dir / SCORES_FILE,
                                                 index=False)
 
-    # 推論の段階が読む前処理のレシピの写しと度合いの決め方 (新しい行は
+    # 推論の段階が読む前処理のレシピのコピーと度合いの決め方 (新しい行は
     # レシピの前処理の後の features から)
     shutil.copy(dataset / "recipe.yaml", run_dir / RECIPE_FILE)
     scorer = {
@@ -1102,7 +1102,7 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (度合いの決め方, 元の表の場所, 一式の名前)
+        config (度合いの決め方, 元の表の場所, 推論の一式の名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (自己符号化器. 無ければ None)
     run_dir: Path
@@ -1124,10 +1124,10 @@ def make_inference(
         )
         return
 
-    # 定義を写せなかった実験の一式の省略 (一式は実験に写した定義を読む)
+    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
     if autoencoder and experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験に写せなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1156,7 +1156,7 @@ def make_inference(
     except (ValueError, FileNotFoundError) as error:
         experiment.logger.warning(
             "成果物か定義が異常の度合いの一式の約束に合わないので, 推論の"
-            f"一式を作れません: {error}"
+            f"推論の一式を作れません: {error}"
         )
         return
     check = info["anomaly"]["check"]
@@ -1165,7 +1165,7 @@ def make_inference(
                 f"({check['rows']} 行. 差の最大 {check['max_diff']:.3g})")
     experiment.logger.info(
         f"推論の一式 (異常の度合い): {INFERENCE_DIR}/ ({compared}. 人の"
-        f"確かめに回す件数の上限 {info['decision']['capacity']}. 版 "
+        f"確認に回す件数の上限 {info['decision']['capacity']}. 版 "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
@@ -1224,7 +1224,7 @@ def main() -> None:
     features = list(dataset.features)
     width = len(features)
 
-    # モデルの定義の確かめ (自己符号化器だけ. 誤りなら出力先を作る前の
+    # モデルの定義の確認 (自己符号化器だけ. 誤りなら出力先を作る前の
     # 停止)
     autoencoder = cfg.anomaly.score == "autoencoder"
     spec = project_spec(cfg) if autoencoder else None
@@ -1269,8 +1269,8 @@ def main() -> None:
             parts = distance_parts(part["x"], distance)
             found[split] = {"parts": parts, "scores": parts.mean(axis=1)}
 
-    # 実験だけで見直すための問題の設定の写し (元の問題の場所
-    # origin も. モデルの定義の写しは ML-Found の start_experiment)
+    # 実験だけで見直すための問題の設定のコピー (元の問題の場所
+    # origin も. モデルの定義のコピーは ML-Found の start_experiment)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     print(f"保存先: {run_dir}")
@@ -1307,7 +1307,7 @@ data:
   # ML-EDA の異常の検知の表 (task: anomaly. プロジェクトのディレクトリから.
   # 学習用は正常の行だけ)
   dataset: $dataset
-  # 入れた表の写し (プロジェクトのディレクトリから. 推論の一式づくりが
+  # 入れた表のコピー (プロジェクトのディレクトリから. 推論の一式づくりが
   # 度合いを実験の度合いと比べる元の表. 入れていなければ null)
   source: $source
   # 行のバッチの大きさ
@@ -1319,7 +1319,7 @@ anomaly:
   score: $score
   # 評価の上位 K 件の K (既定は人が確かめる件数の上限)
   k: $k
-  # 人が 1 回に確かめる件数の上限 (度合いの上位から人の確かめに回す)
+  # 人が 1 回に確かめる件数の上限 (度合いの上位から人の確認に回す)
   capacity: $capacity
 $tail''')
 
@@ -1547,7 +1547,7 @@ def anomaly_readme(
         f"行の id は {key}. 学習用は正常の行だけで, 異常の行は検証用とテスト"
         "用に入る. 骨組みは数の列だけを読むので, 欠けた値は `impute` か "
         "`drop_missing` で無くし, 種類の列は `one_hot` にする"
-        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
     ]
 
@@ -1561,7 +1561,7 @@ def anomaly_readme(
             "再構成 `recon`. 学習に使う列の数は `train.log` の初めの行に"
             "出る. ML-ModelControl の同梱の例 `tabular_autoencoder` の入力と"
             "出力の幅を列の数に合わせて使える. 定義が無いうちは, `train.py` "
-            "の `PlaceholderModel` (印 TODO. 動くことを確かめるだけの小さな"
+            "の `PlaceholderModel` (目印 TODO. 動くことを確かめるだけの小さな"
             "モデル) で学習する (config の `model.placeholder: true` がその"
             "目印)"
         )
@@ -1600,25 +1600,25 @@ def anomaly_readme(
         + ("学習した重み `final_model.pt`, " if autoencoder
            else "中心と精度行列を持つ `final_model.pt`, ")
         + "行ごとの度合い `anomaly_scores.csv`, 度合いの決め方 "
-        "`anomaly_scorer.json` と前処理のレシピの写し `anomaly_recipe.yaml`)"
+        "`anomaly_scorer.json` と前処理のレシピのコピー `anomaly_recipe.yaml`)"
     )
 
     # 4. 推論
     lines += [
         "4. **推論** (ML-Inference): 学習の後に, 実験の度合いの"
-        "決め方 `anomaly_scorer.json` と前処理のレシピの写し "
+        "決め方 `anomaly_scorer.json` と前処理のレシピのコピー "
         "`anomaly_recipe.yaml` "
-        + ("と, 学習した重みと写した定義 " if autoencoder else "")
+        + ("と, 学習した重みとコピーした定義 " if autoencoder else "")
         + "から, ML-Inference の異常の度合いの一式を実験の `inference/` に"
-        "作る (config の `data.source` の元の表があれば, 一式の度合いを"
+        "作る (config の `data.source` の元の表があれば, 推論の一式の度合いを"
         "実験の度合いと比べて `train.log` に書く"
         + (". 仮のモデルでは作らない" if autoencoder else "")
-        + "). 一式は新しい行にレシピの前処理をかけて度合いを出す. 推論の 1 回"
+        + "). 推論の一式は新しい行にレシピの前処理をかけて度合いを出す. 推論の 1 回"
         "で, 度合いの高い順に人が確かめる件数の上限 "
         f"({anomaly['capacity']} 件. config の `anomaly.capacity`) まで人の"
-        "確かめに回す (受け渡しの推論の意思決定 `{type: triage, capacity}` "
+        "確認に回す (受け渡しの推論の意思決定 `{type: triage, capacity}` "
         "は ML-Inference の異常の度合いの一式が読む形)",
-        "", "`train.py` の印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
+        "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)

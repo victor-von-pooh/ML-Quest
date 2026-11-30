@@ -30,7 +30,7 @@ POLICY_MODEL = '''"""
 方策の頭 (観測から行動のスコアか平均) は ML-ModelControl の定義 (config の
 model.spec) から train.py が組み立てて渡す. このモデルは学習だけに使う価値の
 関数と, 連続の行動の対数の標準偏差を足す. 方策の一式には方策の頭の重みと
-定義だけを写す. 印 (TODO) の所を書き足す
+定義だけをコピーする. 目印 (TODO) の所を書き足す
 """
 import torch
 from torch import nn
@@ -109,7 +109,7 @@ POLICY_ENV = Template('''"""
 
 問題の設定で Gymnasium の環境の登録名を答えていないので, train.py はこの
 ProjectEnv で方策を学ぶ. 今は動くことを確かめるための小さな環境 (台の上の
-点を 0 に寄せる) なので, 印 (TODO) の所を実際の環境 (自作のシミュレータ,
+点を 0 に寄せる) なので, 目印 (TODO) の所を実際の環境 (自作のシミュレータ,
 実機とのつなぎ) に書き換える. 実機につなぐ場合は, 外れたときの損に気を
 付ける (学習は環境で行動を試す)
 """
@@ -212,7 +212,7 @@ POLICY_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 Gymnasium の形の環境で, 観測から行動を続けて選ぶ方策を学び, 問題の設定の
-守りと一緒に書き出して, 守りを当てたまま環境で確かめる骨組みなので, 印
+守りと一緒に書き出して, 守りを当てたまま環境で確かめる骨組みなので, 目印
 (TODO) の所を書き足す
 """
 import json
@@ -258,10 +258,10 @@ GUARDED_BETTER = {"reward": "higher", "fallback": "lower", "stop": "lower",
 # 学習の方法の名前
 ALGORITHMS = ("auto", "reinforce", "actor_critic")
 
-# 方策の一式に写すモデルの定義のファイルの名前 (metadata.model.spec)
+# 方策の一式にコピーするモデルの定義のファイルの名前 (metadata.model.spec)
 POLICY_SPEC = "model.yaml"
 
-# 守りの数が無いことの知らせ
+# 守りの数が無いことの通知
 NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書いていない"
              "ので, 外れたときの動きは観測やモデルの出力が読めないときだけ"
              "です. 問題の守り (ACTION_LIMITS と STOP) を観測と行動"
@@ -545,27 +545,27 @@ def model_file(
     spec: Path
         config の model.spec の, プロジェクトの定義
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Path
-        ML-Found が実験に写した定義 (学習を始めたときの定義). 写せなければ
+        ML-Found が実験にコピーした定義 (学習を始めたときの定義). コピーできなければ
         プロジェクトの定義
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. プロジェクトの
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. プロジェクトの
         定義なら None で, 定義のディレクトリ)
     """
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -773,7 +773,7 @@ def evaluate_guards(
     guards: dict, metadata: dict
 ) -> list[dict]:
     """
-    方策を守りと一緒に書き出し, 読み直して守りを当てたまま環境で動かす
+    方策を守りと一緒に書き出し, 読み込み直して守りを当てたまま環境で動かす
     関数
 
     Parameters
@@ -787,7 +787,7 @@ def evaluate_guards(
     experiment: Experiment
         実験 (policy/ に書き出し, train.log に記録)
     spec: Path
-        方策の頭を組み立てた定義 (一式に写し, 読み直しに使う)
+        方策の頭を組み立てた定義 (方策の一式にコピーし, 読み込み直しに使う)
     guards: dict
         守り
     metadata: dict
@@ -803,8 +803,8 @@ def evaluate_guards(
     from ml_modelcontrol import build_model
 
     # 実験の中の policy/ に方策の頭 (重みの名前が定義から組み立てたモデル
-    # と同じ) を書き出し, 定義を写す. 写した定義から組み立てた新しいモデル
-    # に読み直して (重みは一式から) 守りを当てたエピソードを動かす
+    # と同じ) を書き出し, 定義をコピーする. コピーした定義から組み立てた新しいモデル
+    # に読み込み直して (重みは方策の一式から) 守りを当てたエピソードを動かす
     place = Path(experiment.run_dir) / "policy"
     export_policy(place, model.actor, env.observation_space,
                   env.action_space, guards, metadata=metadata)
@@ -843,7 +843,7 @@ def main() -> None:
     ----------
     None
     """
-    # config. 学習の方法の名前の確かめ
+    # config. 学習の方法の名前の確認
     cfg, diff = load_project_config(str(PROJECT_DIR))
     if str(cfg.algorithm) not in ALGORITHMS:
         print(f"config の algorithm の {cfg.algorithm} は知らない方法です "
@@ -936,7 +936,7 @@ def main() -> None:
     trainer = Trainer(model, experiment, make_step(algorithm, cfg))
     trainer.fit(train_loader, valid_loader)
 
-    # 実験だけで見直せるように, 問題の設定の写し (元の問題の場所
+    # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
     # origin も残る)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
@@ -949,10 +949,10 @@ def main() -> None:
     print(f"保存先: {run_dir}")
     print(f"書き出す重み: {weights} (エポック {epoch})")
 
-    # 守りと一緒に方策の一式 (policy/) に書き出し, 読み直して守り付きで
+    # 守りと一緒に方策の一式 (policy/) に書き出し, 読み込み直して守り付きで
     # 動かした結果を守る指標の表に
     # metadata には, 守りを数にしたか (guards_set) と問題の守りの
-    # 文も残す (数が無いまま書き出した一式と分かるように)
+    # 文も残す (数が無いまま書き出した方策の一式と分かるように)
     metadata = {
         "env_id": cfg.env.id or None, "algorithm": algorithm,
         "epoch": epoch,
@@ -966,7 +966,7 @@ def main() -> None:
                            guards, metadata)
     save_evaluation(
         experiment, "guarded_episodes", rows, "environment",
-        description="書き出した方策を読み直し, 守りを当てて環境で動かした"
+        description="書き出した方策を読み込み直し, 守りを当てて環境で動かした"
         f"エピソード ({weights}). 1 行が 1 エピソードで, 歩ごとの守りの"
         "結果の数. 実機での結果は別に確かめる"
         + ("" if numbered else f". {NO_LIMITS}"),
@@ -1044,7 +1044,7 @@ loss:
 model:
   # 方策の頭 (観測から行動のスコアか平均) の ML-ModelControl の形のモデルの
   # 定義 (モデルの作成・選定の段階で組む). 無ければ train.py が観測と行動の
-  # 空間から既定の定義を書く. 方策の一式に写す
+  # 空間から既定の定義を書く. 方策の一式にコピーする
   spec: models/policy.yaml
   # spec のファイルが無いうちは train.py が既定の定義を書いて学習することの
   # 目印 (学習・評価の段階の学習の準備が読む. train.py は読まない)
@@ -1325,7 +1325,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "nfig の `env.id`). 学習用, 検証用, 守り付きの評価用に別々に作る"
         if policy["env_id"] else
         "1. **環境**: 問題に Gymnasium の環境の登録名が無いので, "
-        "自作の環境の雛形 `env.py` (`ProjectEnv`. 印 TODO) を書き出した. "
+        "自作の環境の雛形 `env.py` (`ProjectEnv`. 目印 TODO) を書き出した. "
         "今は動くことを確かめるだけの小さな環境なので, 観測と行動の空間, "
         "初めの状態, 動き, 報酬を実際の環境 (自作のシミュレータ, 実機との"
         "つなぎ) に書き換える. 実機につなぐなら, 学習は行動を試すので外れた"
@@ -1358,7 +1358,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         ". 定義は入力 (観測) と出力 (行動) を 1 つずつにし, (1, 観測の要素の"
         "数) の観測から (1, 行動の数) の出力を出す (違えば学習の前に止まる)"
         ". 価値の関数は `model.py` "
-        "の `PolicyNet` (印 TODO). 学習の方法は config "
+        "の `PolicyNet` (目印 TODO). 学習の方法は config "
         "の `algorithm` (`auto` は番号で選ぶ行動なら REINFORCE の "
         "`ReinforceStep`, 連続の行動なら `ActorCriticStep`). 検証用の "
         f"`{monitor}` ({MONITOR_NAMES.get(monitor, '問題で書いた指標')}"
@@ -1367,17 +1367,17 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "記録)",
         "4. **方策の一式と守り付きの評価** (ML-Inference): 学習"
         "の後に, 守りと一緒に実験の中の `policy/` に方策の一式を書き出し, "
-        "読み直して守りを当てたまま環境で動かした結果を守る指標の表 "
-        "`evaluations/guarded_episodes.json` に書く. 一式には方策の頭の重み"
-        "と定義の写し (`policy/model.yaml`. `policy.json` の "
+        "読み込み直して守りを当てたまま環境で動かした結果を守る指標の表 "
+        "`evaluations/guarded_episodes.json` に書く. 方策の一式には方策の頭の重み"
+        "と定義のコピー (`policy/model.yaml`. `policy.json` の "
         "`metadata.model.spec`) が入り, ML-Inference の `load_policy(<policy/"
         ">)` (推論の段階の画面) がモデルを渡さずに定義から組み立てて読み, "
         "観測から守りを当てた行動を返す. 守りを数にしていない (`metadata` の "
-        "`guards_set` が false) 一式は範囲の守りが入っていない. "
+        "`guards_set` が false) 方策の一式は範囲の守りが入っていない. "
         "実機での実行は道具の外で, 環境での結果は実機での結果と別に確かめる",
         "", "`train.py`, `model.py`"
         + (", `env.py`" if not policy["env_id"] else "")
-        + " の印 (TODO) の所は書き足す. 問題を変えたら, 書き出し直す"
+        + " の目印 (TODO) の所は書き足す. 問題を変えたら, 書き出し直す"
         "か手で直す.", "",
     ]
     text = "\n".join(lines)

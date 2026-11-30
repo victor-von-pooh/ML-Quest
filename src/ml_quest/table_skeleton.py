@@ -19,7 +19,7 @@ TABLE_HEAD = '''"""
 
 ML-EDA の表のデータセットで, 条件の無い拡散のモデル (数の列を標準化し,
 種類の列をワンホットにした行に雑音を加え, 加えた雑音を当てる) を学び,
-元の表に似た行を作る骨組みなので, 印 (TODO) の所を書き足す
+元の表に似た行を作る骨組みなので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -61,10 +61,10 @@ TARGET_KIND = "table"
 ORIGIN_TYPE = $origin_type
 
 # 推論の一式の出力の形 (ML-Inference の表の出力の雑音だけの一式. 列の
-# 符号化を一式に写し, 列の名前と値の表を返す)
+# 符号化を推論の一式にコピーし, 列の名前と値の表を返す)
 BUNDLE_FORM = "table"
 
-# 列の符号化の記録 (実験のディレクトリの中. 推論の一式に写す)
+# 列の符号化の記録 (実験のディレクトリの中. 推論の一式にコピーする)
 COLUMNS_FILE = "table_columns.json"
 
 # 検証用とテスト用の評価の名前 (evaluations/<名前>_<分割>.json), 説明,
@@ -875,30 +875,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -1012,7 +1012,7 @@ def save_samples(
     ----------
     None
     """
-    # 推論の一式と同じ種と回数で作り, CSV のファイルにして写す
+    # 推論の一式と同じ種と回数で作り, CSV のファイルにしてコピーする
     model = trainer.model.cpu().eval()
     made = generate_table(model, trainer.inputs, trainer.schedule,
                           trainer.columns, SAMPLES,
@@ -1088,7 +1088,7 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (一式の名前と ddim の設定)
+        config (推論の一式の名前と ddim の設定)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -1100,7 +1100,7 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
@@ -1109,8 +1109,8 @@ def make_inference(
         )
         return
 
-    # 学習と同じ雑音の予定の ddim で, データセットを持たない一式 (行の数
-    # と種で表を作る). 列の符号化は一式に写すので, 1 件の形は省く
+    # 学習と同じ雑音の予定の ddim で, データセットを持たない推論の一式 (行の数
+    # と種で表を作る). 列の符号化は推論の一式にコピーするので, 1 件の形は省く
     from ml_inference import make_bundle
     state, time = noise_inputs(spec)
     procedure = {
@@ -1190,7 +1190,7 @@ def main() -> None:
     x_train = encode_table(frames["train"], columns)
     x_valid = encode_table(frames["valid"], columns)
 
-    # 繰り返しの回数と, モデルの定義の確かめ (誤りなら出力先を作る前に
+    # 繰り返しの回数と, モデルの定義の確認 (誤りなら出力先を作る前に
     # 止まる)
     if not 1 <= cfg.diffusion.sample_steps <= cfg.diffusion.train_steps:
         print("config の diffusion.sample_steps は 1 から "
@@ -1252,8 +1252,8 @@ def main() -> None:
                                     frames["valid"], cfg)
     trainer.fit(train_loader, valid_loader)
 
-    # 実験だけで見直せるように, 問題の設定の写し (元の問題の場所
-    # origin も残る. モデルの定義は ML-Found が start_experiment で写す) と
+    # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
+    # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする) と
     # 列の符号化
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
@@ -1293,7 +1293,7 @@ def main() -> None:
         experiment.logger.warning(f"見本を書けません: {error}")
 
     # 実験の中に雑音だけの推論の一式 (ML-ModelControl の定義がある場合
-    # だけ. 上で書いた列の符号化を一式に写す)
+    # だけ. 上で書いた列の符号化を推論の一式にコピーする)
     make_inference(cfg, spec, run_dir, experiment)
 
 
@@ -1473,7 +1473,7 @@ def table_readme(
         "(`sample`, `status`, `prediction` など) の列では `train.py` が"
         "止まる). 標準化とワン"
         "ホットは `train.py` が学習用の分割から決めるので, レシピには足さない"
-        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
@@ -1483,7 +1483,7 @@ def table_readme(
         "`dtype: int64` の入力を時刻とみなす) の 2 つ, 出力は行と同じ形の"
         "加えた雑音の予測. ML-ModelControl の同梱の例 `diffusion_denoiser` "
         "の幅を合わせて使える. 定義が無いうちは, `train.py` の "
-        "`PlaceholderModel` (印 TODO. 動くことを確かめるだけの小さなモデル) "
+        "`PlaceholderModel` (目印 TODO. 動くことを確かめるだけの小さなモデル) "
         "で学習する (config の `model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 数の列は"
         "学習用の分割の平均と標準偏差で標準化し, 種類の列は学習用の分割の値"
@@ -1511,13 +1511,13 @@ def table_readme(
         "学習すると, `train.py` が学習の後に実験の中の `inference/` に"
         "雑音だけの推論の一式 (版 7. データセットを持たず, 行の数と種で"
         "作る. 手順は学習と同じ雑音の予定の `ddim`. 出力の形は `table` で, "
-        "列の符号化 `table_columns.json` を一式に写す) を作る. 版 7 の一式を"
+        "列の符号化 `table_columns.json` を推論の一式にコピーする) を作る. 版 7 の一式を"
         "作れる ML-Inference が要る. その `inference/` に行の数と種を渡すと, "
         "件ごとの `sample`, `seed`, `status`, `reason` と, 列の名前と値の"
         "表が返る (同じ種と行の数なら見本の表とほぼ同じ行. 整数と種類は "
         "95 % 以上, 数は 1e-3 以内で一致). 仮のモデル (`PlaceholderModel`) は"
-        "定義が無いので一式を作らない",
-        "", "`train.py` の印 (TODO) の所 (モデルなど) は書き足す. 問題を"
+        "定義が無いので推論の一式を作らない",
+        "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)

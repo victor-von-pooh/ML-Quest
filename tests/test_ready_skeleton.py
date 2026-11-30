@@ -290,7 +290,7 @@ def test_ready_script_calls_maker(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
     done, _ = run_bundle(project, FAKE_INFERENCE, tmp_path)
     assert done.returncode == 1
-    assert "一式を作れません" in done.stdout
+    assert "推論の一式を作れません" in done.stdout
 
     # 名前の無い config は直す所を示して止まる
     config["ready"]["model"] = ""
@@ -387,6 +387,6 @@ def test_ready_project_with_images(tmp_path: Path) -> None:
     written = make_project(problem, project)
     assert "data/photos" in written
     assert len(list((project / "data" / "photos").glob("*.png"))) == 3
-    assert "`data/photos` に写した" in (project / "README.md").read_text(
+    assert "`data/photos` にコピーした" in (project / "README.md").read_text(
         "utf-8"
     )
