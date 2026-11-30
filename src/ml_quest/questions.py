@@ -751,13 +751,15 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.ready.weights", "section": 5, "kind": "text",
      "required": True, "when": READY, "title": "重みの名前 (版) は何ですか",
      "help": "出どころでの学習済みの重みの名前. 名前ごとに重みが決まる. 例: IMAGENET1K_V1 (torchvision の I"
-             "mageNet で学んだ重み). DEFAULT と書くと, 推論の一式を作るときの出どころの既定の重みを使い, 推論の一式にはその版の名前"
+             "mageNet で学んだ重み). DEFAULT と書くと, 推論の一式を作るときの出どころの既定の重みを使い, "
+             "推論の一式にはその版の名前"
              " (IMAGENET1K_V1 など) を残します. 出どころの既定が変わると別の重みになるので, 決まった重みを使うなら版まで"
              "書きます"},
     {"id": f"{PART}.ready.sha256", "section": 5, "kind": "text",
      "required": False, "when": READY,
      "title": "重みの hash (SHA-256) は何ですか (決めておくなら)",
-     "help": "書くと, 推論の一式を作るときに読んだ重みの hash と比べ, 違えば作りません. 16 進の 64 文字. 分からなければ空のまま"
+     "help": "書くと, 推論の一式を作るときに読んだ重みの hash と比べ, 違えば作りません. "
+             "16 進の 64 文字. 分からなければ空のまま"
              " (推論の一式を作ると求めた hash が出るので, それを書くと次から同じ重みに固定できる)"},
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
@@ -801,8 +803,8 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "data.source", "section": 5, "kind": "source",
      "required": False, "when": USES_ML, "title": "手元のデータはどこにありますか",
      "help": "あれば入れると, 後の問いの答えの候補 (目的の列, 時刻の列, 漏れの疑いのある列など) と確認が出ます. 画面ではデータ"
-             "を問題の設定の保存場所にコピーする (元のファイルは変えない). 課題, 指標, 分解, 決めることはデータ無しで答える (データから考"
-             "え始めると, 何が予測できるかが先に立つため)"},
+             "を問題の設定の保存場所にコピーする (元のファイルは変えない). 課題, 指標, 分解, "
+             "決めることはデータ無しで答える (データから考え始めると, 何が予測できるかが先に立つため)"},
     {"id": "information.columns", "section": 5, "kind": "list",
      "required": True, "when": COLUMNS_ASKED, "title": "使えるデータの列はどれですか",
      "help": "データのファイルから読める (画面では「ファイルから読む」). 後の問いで, この中から目的の列と使ってよい列 (並べるなら, "
@@ -855,8 +857,8 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.group.k", "section": 5, "kind": "number",
      "required": True, "when": GROUP_ANY,
      "title": "いくつの群に分けますか",
-     "help": "2 以上の整数. 人が見分けて扱える数にします. 分からなければ 4 などで始め, 学習の段階 (既製の埋め込みでは推論の一式づくり)"
-             " で config の group.k を変えて, 群のまとまりと安定性を比べます"},
+     "help": "2 以上の整数. 人が見分けて扱える数にします. 分からなければ 4 などで始め, 学習の段階 "
+             "(既製の埋め込みでは推論の一式づくり) で config の group.k を変えて, 群のまとまりと安定性を比べます"},
     {"id": f"{PART}.group.stability", "section": 5, "kind": "choice",
      "required": True, "when": GROUP_ANY, "choices": GROUP_STABILITIES,
      "title": "群の安定性はどう作り直して数えますか",
@@ -866,8 +868,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True,
      "when": [*ANOMALY, {"id": f"{PART}.target.source", "equals": "few"}],
      "title": "異常の正解の列はどれですか",
-     "help": "異常の行は 1 か真, 正常の行は 0 か偽の列. 正解の無い行は空のまま (正常と見なす). 異常の行にだけ目印を付けた表でもよ"
-             "いです. 例: is_anomaly"},
+     "help": "異常の行は 1 か真, 正常の行は 0 か偽の列. 正解の無い行は空のまま (正常と見なす). "
+             "異常の行にだけ目印を付けた表でもよいです. 例: is_anomaly"},
     {"id": f"{PART}.anomaly.id", "section": 5, "kind": "column",
      "required": False, "when": ANOMALY,
      "title": "行の id の列はどれですか (あれば)",
