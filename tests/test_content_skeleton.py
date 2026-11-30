@@ -634,6 +634,18 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
                                "accuracy_baseline": "higher",
                                "accuracy_diff": "higher"}
     assert "別のデータで数えた値との比べで目安です" in log
+
+    # 結果の良し悪しの判定の数 (一番多い答えはクラスの名前. テスト用の
+    # 正解率と同じ当たりの数)
+    trivial = json.loads((runs[0].parent / "evaluations" /
+                          "trivial_test.json").read_text(encoding="utf-8"))
+    counts = trivial["rows"][0]
+    assert trivial["split"] == "test"
+    assert counts["trivial_answer"] in CLASSES[kind]
+    assert 0 < counts["trivial_correct"] < counts["rows"]
+    assert counts["correct"] / counts["rows"] == pytest.approx(
+        row["accuracy"]
+    )
     if kind == "image":
         check_spec_weights(project, place, inputs)
 

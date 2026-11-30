@@ -114,6 +114,9 @@ PREDICT = $predict
 # 推論の一式の意思決定と結論の既定値 (問題の損得と制約から)
 DECISION = $decision
 CONCLUSION = $conclusion
+
+# 結果の良し悪しの判定の表 (evaluations/trivial_<分割>.json) の分割の名前
+TRIVIAL_SPLITS = {"test": "テスト用", "valid": "検証用"}
 '''
 
 # 回帰と予測: 目的の値を標準化して学び, 元の単位の誤差を記録
@@ -189,6 +192,56 @@ def evaluate_test(
     error = pred - y
     value = $test_expression
     experiment.logger.info(f"テスト用の$test_label: {value.item():,.4f}")$reported
+
+
+def save_trivial(
+    model: nn.Module, dataset: Dataset, experiment: Experiment,
+    y_train: torch.Tensor, center: float, scale: float
+) -> None:
+    """
+    テスト用 (無ければ検証用) の分割で, モデルの絶対誤差が学習用の平均を
+    いつも返した場合より小さい行と大きい行の数を, 結果の良し悪しの判定の
+    表 (evaluations/trivial_<分割>.json) に書く関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習した後のモデル
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    y_train: torch.Tensor
+        学習用の分割の目的の値 (平均は center で渡す)
+    center: float
+        目的の値の中心 (学習用の平均. いつも返す値)
+    scale: float
+        目的の値の幅 (学習用の標準偏差)
+
+    Returns
+    ----------
+    None
+    """
+    # 平均は学習用の分割だけから決めた center (誤差が同じ行は数えない)
+    split = "test" if "test" in dataset.frames else "valid"
+    model = model.cpu().eval()
+    x, y = dataset.tensors(split)
+    with torch.no_grad():
+        pred = model(x).squeeze(-1) * scale + center
+    error = (pred - y).abs()
+    trivial = (center - y).abs()
+    row = {
+        "rows": int(y.shape[0]), "better_rows": int((error < trivial).sum()),
+        "worse_rows": int((error > trivial).sum()),
+        "trivial_answer": center,
+    }
+    label = TRIVIAL_SPLITS[split]
+    save_evaluation(
+        experiment, f"trivial_{split}", row, split,
+        description=f"{label}の分割で, モデルの絶対誤差が学習用の平均を"
+        "いつも返した場合より小さい行と大きい行の数 (結果の良し悪しの判定"
+        "に使う)"
+    )
 $baseline
 '''
 
@@ -262,6 +315,57 @@ def evaluate_test(
     with torch.no_grad():
         accuracy = (model(x).argmax(dim=1) == y).float().mean()
     experiment.logger.info(f"テスト用の正解率: {accuracy.item():.4f}")$reported
+
+
+def save_trivial(
+    model: nn.Module, dataset: Dataset, experiment: Experiment,
+    y_train: torch.Tensor, center: float, scale: float
+) -> None:
+    """
+    テスト用 (無ければ検証用) の分割で, モデルが当てた行の数と, 学習用で
+    一番多い答えをいつも返した場合に当たる行の数を, 結果の良し悪しの判定
+    の表 (evaluations/trivial_<分割>.json) に書く関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習した後のモデル
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    y_train: torch.Tensor
+        学習用の分割のクラスの番号
+    center: float
+        回帰とそろえるための引数 (使わない)
+    scale: float
+        回帰とそろえるための引数 (使わない)
+
+    Returns
+    ----------
+    None
+    """
+    # 一番多い答えは学習用の分割だけから決める (同じ数なら番号の小さい方)
+    split = "test" if "test" in dataset.frames else "valid"
+    answer = int(torch.bincount(y_train).argmax())
+    classes = dataset.info.get("classes") or []
+    model = model.cpu().eval()
+    x, y = dataset.tensors(split)
+    with torch.no_grad():
+        pred = model(x).argmax(dim=1)
+    row = {
+        "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
+        "trivial_correct": int((y == answer).sum()),
+        "trivial_answer": classes[answer] if answer < len(classes)
+        else answer,
+    }
+    label = TRIVIAL_SPLITS[split]
+    save_evaluation(
+        experiment, f"trivial_{split}", row, split,
+        description=f"{label}の分割で, モデルが当てた行の数と, 学習用で一番"
+        "多い答えをいつも返した場合に当たる行の数 (結果の良し悪しの判定に"
+        "使う)"
+    )
 $baseline
 '''
 
@@ -406,6 +510,10 @@ $scale_lines
     print(f"ベストモデルのエポック: {best_epoch}")
     print(f"ベストの {cfg.trainer.monitor}: {best_value}")
     evaluate_test(trainer.model, dataset, experiment, center, scale)
+
+    # いつも一番多い答えか平均を返す場合と比べる数 (結果の良し悪しの判定.
+    # 推論の一式づくりで止まっても残るように, 一式の前)
+    save_trivial(trainer.model, dataset, experiment, y_train, center, scale)
 $compare
     # 実験の中に推論の一式 (問題の設定の意思決定と結論を既定値に)
     info = make_bundle(
@@ -513,6 +621,14 @@ REGRESSION_METRICS = {
     "rmse": ("mse", "error.pow(2).mean()", "error.pow(2).mean().sqrt()",
              "二乗平均平方根誤差"),
 }
+
+# README の学習・評価の, 結果の良し悪しの判定の表の文
+TRIVIAL_SENTENCE = (
+    "テスト用 (無ければ検証用) の分割で, いつも同じ答え (分類は学習用で一番"
+    "多い答え, 回帰は学習用の平均) を返した場合と比べる数を "
+    "`evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く "
+    "(学習・評価の段階の画面が, 結果の良し悪しの判定に使う). "
+)
 
 # config の基準 (ML-Found のプロジェクトの形)
 CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
@@ -747,10 +863,9 @@ def training_script(
         eda_names=("Dataset, load_data, load_dataset" if task ==
                    "classification" else "STEPS, Dataset, load_data, "
                    "load_dataset") if compare else "Dataset, load_dataset",
+        # 結果の良し悪しの判定の表をいつも書くので save_evaluation も
         found_names=("Experiment, Trainer, load_project_config, "
-                     "save_evaluation,\n    start_experiment"
-                     if compare or call else "Experiment, Trainer, "
-                     "load_project_config, start_experiment"),
+                     "save_evaluation,\n    start_experiment"),
     )
 
     # タスクごとの step と評価
@@ -1035,7 +1150,7 @@ def project_readme(
         "(`python train.py trainer.epochs=10` のように「項目=値」で上書き"
         "できる). 結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残る. "
         f"検証用の `{stages['training']['monitor']}` が最も良いモデルを選ぶ. "
-        + compare,
+        + TRIVIAL_SENTENCE + compare,
         "4. **推論**: 実験の中の `inference/` を登録する. "
         + ("意思決定の既定値は付けない (損得と制約に直すところが残るため. 下"
            "の「書き出した時点で残っていた直すところ」)" if dropped else
