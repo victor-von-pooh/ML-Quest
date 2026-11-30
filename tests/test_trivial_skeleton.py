@@ -1,0 +1,303 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+from ml_quest import (
+    answer, attach_data, example_problem, make_project, project_error,
+    recipe_from, record_project
+)
+
+# 学習と推論の一式まで通すのに要るもの (CI の train のジョブで入れる)
+TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
+
+# 会員の表の行の数
+ROWS = 200
+
+
+def write_members(root: Path) -> Path:
+    """
+    解約の見本と同じ列の, 会員の表の CSV を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        書き出す場所
+
+    Returns
+    ----------
+    path: Path
+        CSV のファイル (問い合わせが 4 回以上なら解約し, 月の料金は続けた
+        月の数で決まる)
+    """
+    # 解約しない会員が多い表 (一番多い答えは no)
+    np = pytest.importorskip("numpy")
+    pd = pytest.importorskip("pandas")
+    rng = np.random.default_rng(0)
+    inquiries = rng.integers(0, 6, ROWS)
+    months = rng.integers(1, 40, ROWS)
+    frame = pd.DataFrame({
+        "member_id": range(ROWS), "plan": rng.choice(["a", "b"], ROWS),
+        "months": months, "inquiries": inquiries,
+        "monthly_fee": 1000 + 50 * months + rng.normal(0, 20, ROWS),
+        "churned": np.where(inquiries >= 4, "yes", "no"),
+    })
+    path = root / "members.csv"
+    frame.to_csv(path, index=False)
+
+    return path
+
+
+def member_problem(root: Path, task: str) -> dict:
+    """
+    解約の見本から, 会員の表を入れた分類か回帰の問題の設定を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        データとコピーを置く場所
+    task: str
+        classification (解約するか) か regression (月の料金)
+
+    Returns
+    ----------
+    problem: dict
+        データを入れた問題の設定
+    """
+    # 回帰は目的の列を月の料金にし, 平均絶対誤差で監視
+    problem = attach_data(example_problem("解約の引き止め"),
+                          str(write_members(root)),
+                          copy_to=str(root / "copies"))
+    if task == "regression":
+        answers = [
+            ("ml.parts.0.task", "regression"),
+            ("ml.parts.0.target.column", "monthly_fee"),
+            ("information.known", ["plan", "months", "inquiries",
+                                   "churned"]),
+            ("ml.parts.0.evaluation.metric", "mae"),
+        ]
+        for key, value in answers:
+            problem = answer(problem, key, value)
+    assert project_error(problem) is None
+
+    return problem
+
+
+def train_project(
+    problem: dict, project: Path, test: float, extra: list[str]
+) -> Path:
+    """
+    骨組みを書き出し, データセットと全結合 1 層の定義を置いて学習する関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定
+    project: Path
+        書き出す場所
+    test: float
+        テスト用の分割の割合 (0 ならテスト用の分割を作らない)
+    extra: list[str]
+        学習のスクリプトに渡す「項目=値」
+
+    Returns
+    ----------
+    run: Path
+        実験のディレクトリ
+    """
+    # 回帰は対象を選ぶ意思決定と合わないので, それでも書き出す指定
+    eda = pytest.importorskip("ml_eda")
+    make_project(problem, project, accept_errors=True)
+    start = recipe_from(problem)
+    recipe = start["recipe"]
+    recipe["split"]["test"] = test
+    recipe["steps"][0]["columns"] += [
+        name for name in ("plan", "churned") if name != recipe["target"]
+    ]
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    places = record_project(problem, project)["project"]
+    eda.export_dataset(data, recipe, Path(places["dataset"]))
+    inputs = eda.model_inputs(Path(places["dataset"]))
+    shape = [2, *inputs["inputs"][0]["shape"][1:]]
+    spec = {
+        "format_version": 1, "name": "linear",
+        "inputs": {"x": {"shape": shape}},
+        "nodes": {"head": {"unit": "nn.Linear", "inputs": "x",
+                           "params": {"in_features": shape[1],
+                                      "out_features": inputs["outputs"]}}},
+        "outputs": {"y": "head"},
+    }
+    Path(places["model_spec"]).write_text(yaml.safe_dump(spec),
+                                          encoding="utf-8")
+
+    # 短い学習 (別のプロセスで)
+    done = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu", *extra],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    runs = sorted((project / "outputs").glob("*/*/*"))
+    assert len(runs) == 1
+
+    return runs[0]
+
+
+def trained_model(run: Path) -> "torch.nn.Module":
+    """
+    実験のモデルの定義のコピーと学習の後の重みから, モデルを組み立てる関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    model: torch.nn.Module
+        学習の後のモデル (評価の状態)
+    """
+    # final_model.pt は学習の後のモデルの重み
+    import torch
+    from ml_modelcontrol import build_model
+
+    model = build_model(run / "model_spec.yaml")
+    model.load_state_dict(torch.load(run / "final_model.pt",
+                                     weights_only=True))
+    model = model.eval()
+
+    return model
+
+
+def read_trivial(run: Path, split: str) -> dict:
+    """
+    実験の結果の良し悪しの判定の表を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+    split: str
+        test か valid
+
+    Returns
+    ----------
+    table: dict
+        evaluations/trivial_<分割>.json の中身 (1 行だけで, 分割が合う)
+    """
+    # ML-Found の評価の形の 1 行の表
+    table = json.loads((run / "evaluations" / f"trivial_{split}.json")
+                       .read_text(encoding="utf-8"))
+    assert table["name"] == f"trivial_{split}"
+    assert table["split"] == split and table["kind"] == "table"
+    assert len(table["rows"]) == 1
+
+    return table
+
+
+def test_trivial_classification(tmp_path: Path) -> None:
+    """
+    表の分類の骨組みが, テスト用の分割で当てた数と, 学習用で一番多い答え
+    で当たる数を書くことを確かめる関数 (PyTorch と段階のライブラリが無け
+    れば飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 2 エポックの学習
+    for name in TRAINING:
+        pytest.importorskip(name)
+    import torch
+    from ml_eda import load_dataset
+
+    problem = member_problem(tmp_path, "classification")
+    run = train_project(problem, tmp_path / "project", 0.15,
+                        ["trainer.epochs=2"])
+
+    # 分類の 4 つの列と, テスト用の分割だけの表
+    table = read_trivial(run, "test")
+    assert table["columns"] == ["rows", "correct", "trivial_correct",
+                                "trivial_answer"]
+    assert not (run / "evaluations" / "trivial_valid.json").exists()
+    row = table["rows"][0]
+
+    # 学習用から決めた一番多い答えと, テスト用の行で数え直した値との一致
+    dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
+    _, y_train = dataset.tensors("train")
+    number = int(torch.bincount(y_train).argmax())
+    assert dataset.info["classes"][number] == "no"
+    x, y = dataset.tensors("test")
+    with torch.no_grad():
+        pred = trained_model(run)(x).argmax(dim=1)
+    assert row == {"rows": len(y), "correct": int((pred == y).sum()),
+                   "trivial_correct": int((y == number).sum()),
+                   "trivial_answer": "no"}
+    assert 0 < row["trivial_correct"] < row["rows"]
+
+    # 学習の記録のテスト用の正解率と同じ当たりの数, README の案内
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert f"テスト用の正解率: {row['correct'] / row['rows']:.4f}" in log
+    readme = (tmp_path / "project" / "README.md").read_text(
+        encoding="utf-8"
+    )
+    assert "`evaluations/trivial_test.json`" in readme
+
+
+def test_trivial_regression_valid(tmp_path: Path) -> None:
+    """
+    テスト用の分割の無い表の回帰の骨組みが, 検証用の分割で, 学習用の平均
+    より誤差が小さい行と大きい行の数を書くことを確かめる関数 (PyTorch と
+    段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 続けた月の数で決まる料金を, 短く学べる程度の学習
+    for name in TRAINING:
+        pytest.importorskip(name)
+    import torch
+    from ml_eda import load_dataset
+
+    problem = member_problem(tmp_path, "regression")
+    run = train_project(problem, tmp_path / "project", 0.0,
+                        ["trainer.epochs=20", "optimizer.params.lr=0.05"])
+
+    # 回帰の 4 つの列と, 検証用の分割だけの表
+    table = read_trivial(run, "valid")
+    assert table["columns"] == ["rows", "better_rows", "worse_rows",
+                                "trivial_answer"]
+    assert not (run / "evaluations" / "trivial_test.json").exists()
+    row = table["rows"][0]
+
+    # 学習用から決めた平均と, 検証用の行で数え直した値との一致
+    dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
+    _, y_train = dataset.tensors("train")
+    center, scale = y_train.mean().item(), y_train.std().item()
+    assert row["trivial_answer"] == pytest.approx(center)
+    x, y = dataset.tensors("valid")
+    with torch.no_grad():
+        pred = trained_model(run)(x).squeeze(-1) * scale + center
+    error = (pred - y).abs()
+    trivial = (center - y).abs()
+    assert row["rows"] == len(y)
+    assert row["better_rows"] == int((error < trivial).sum())
+    assert row["worse_rows"] == int((error > trivial).sum())
+
+    # 料金は学べるので, 平均より誤差の小さい行の方が多い見込み
+    assert row["better_rows"] > row["worse_rows"]
