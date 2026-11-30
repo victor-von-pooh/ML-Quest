@@ -1155,7 +1155,7 @@ def make_inference(
         )
     except (ValueError, FileNotFoundError) as error:
         experiment.logger.warning(
-            "成果物か定義が異常の度合いの一式の約束に合わないので, 推論の"
+            "成果物か定義が異常の度合いの一式の約束に合わないので, "
             f"推論の一式を作れません: {error}"
         )
         return

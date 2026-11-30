@@ -107,7 +107,7 @@ def bundle_settings(config: dict) -> tuple[Path, Optional[str], bool]:
 # 一式を作るスクリプト. 学習はせず, config の ready の値を ML-Inference の
 # make_ready_bundle に渡す. 答えの文字は JSON の文字列で埋め込み
 READY_SCRIPT_TEXT = '''"""
-問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの推論の
+問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの
 推論の一式を作るスクリプト
 
 学習はしない. config の ready の値 (出どころ, モデルの名前, 重みの名前と
@@ -466,7 +466,7 @@ def ready_readme(problem: dict, stages: dict, raw: Optional[str]) -> str:
     ready = stages["inference"]["ready"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, 既製の"
-             "モデルをそのまま使う骨組み (学習しない. ML-Inference の推論の"
+             "モデルをそのまま使う骨組み (学習しない. ML-Inference の"
              "推論の一式を作る).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
