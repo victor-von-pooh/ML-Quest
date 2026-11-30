@@ -23,8 +23,8 @@ RANK_HEAD = '''"""
 
 利用者と品物の反応の表で, 2 塔のモデル (利用者と品物を別の塔で埋め込みに
 し, 内積を点数にする) を学び, 利用者ごとに上位 K の品物を並べて Recall@K
-と NDCG で確かめる骨組みなので, 印 (TODO) の所を書き足す. 見せただけの印の
-列があれば, 見せただけの品物を負の例にし, 1 回の提示の中の順位も確かめる
+と NDCG で確かめる骨組みなので, 目印 (TODO) の所を書き足す. 表示だけのフラグの
+列があれば, 表示だけの品物を負の例にし, 1 回の提示の中の順位も確かめる
 """
 import json
 import math
@@ -89,10 +89,10 @@ EVALUATION_TEXT = (
 )
 EVALUATION_BETTER = {"recall_at_k": "higher", "ndcg": "higher"}
 
-# 見せただけの記録があるときの, 1 回の提示の中の順位の評価の説明と向き
+# 表示だけの記録があるときの, 1 回の提示の中の順位の評価の説明と向き
 PRESENTATION_TEXT = (
-    " presentation_auc は選んだ品物と見せただけの品物の両方が学習用に"
-    "いる{split}の提示 (presentations 回) ごとに, 選んだ品物を見せただけ"
+    " presentation_auc は選んだ品物と表示だけの品物の両方が学習用に"
+    "いる{split}の提示 (presentations 回) ごとに, 選んだ品物を表示だけ"
     "の品物より上に並べた組の割合 (同じ点数は半分) の平均で, 大きいほど"
     "良い"
 )
@@ -180,7 +180,7 @@ class RankTrainer(Trainer):
         Parameters
         ----------
         batch: tuple
-            (利用者の番号, 品物の番号) か, 見せただけの記録があれば
+            (利用者の番号, 品物の番号) か, 表示だけの記録があれば
             (利用者の番号, 品物の番号, 負の例の品物の番号. 無ければ -1)
         phase: str
             train, valid, train_eval のどれか
@@ -235,7 +235,7 @@ def negative_scores(
     negatives: torch.Tensor, sizes: tuple
 ) -> torch.Tensor:
     """
-    バッチの品物の後ろに見せただけの品物の列を足した点数の表を返す関数
+    バッチの品物の後ろに表示だけの品物の列を足した点数の表を返す関数
 
     Parameters
     ----------
@@ -246,7 +246,7 @@ def negative_scores(
     items: torch.Tensor
         (件数,) の正解の品物の番号
     negatives: torch.Tensor
-        (負の例の数,) の見せただけの品物の番号
+        (負の例の数,) の表示だけの品物の番号
     sizes: tuple
         (利用者の数, 品物の数)
 
@@ -569,7 +569,7 @@ def read_reactions(path: Path, cfg: Any) -> tuple[pd.DataFrame, list[str]]:
         user, item, time の列 (欠けた行と, 反応の強さが 0 以下か数でない
         行は除く. 時刻の順)
     notes: list[str]
-        除いた行の知らせ
+        除いた行の通知
 
     Raises
     ----------
@@ -623,7 +623,7 @@ def read_shown(
     path: Path, cfg: Any
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
     """
-    見せただけの印の列のある反応の表を, ML-EDA の load_reactions で読む
+    表示だけのフラグの列のある反応の表を, ML-EDA の load_reactions で読む
     関数
 
     Parameters
@@ -639,16 +639,16 @@ def read_shown(
         選んだ反応の user, item, time と提示の key (利用者と, 提示の列か
         時刻の組) の列 (時刻の順)
     shown: pd.DataFrame
-        見せただけの記録の user, item, time, key の列 (時刻の順)
+        表示だけの記録の user, item, time, key の列 (時刻の順)
     notes: list[str]
-        除いた行の知らせ
+        除いた行の通知
 
     Raises
     ----------
     ValueError
-        ML-EDA の load_reactions の誤り (列が無い, 印を読めないなど)
+        ML-EDA の load_reactions の誤り (列が無い, フラグを読めないなど)
     """
-    # ML-EDA と同じ除く行の決まり (選んだ行と重なる見せただけの行の除外も)
+    # ML-EDA と同じ除く行の決まり (選んだ行と重なる表示だけの行の除外も)
     read = load_reactions(
         path, cfg.rank.user, cfg.rank.item, cfg.rank.time, cfg.rank.reaction,
         LOADER, shown=cfg.rank.shown,
@@ -687,7 +687,7 @@ def cut_times(reactions: pd.DataFrame, cfg: Any) -> tuple:
     ValueError
         割合の誤り
     """
-    # 割合の確かめ
+    # 割合の確認
     valid, test = cfg.data.valid, cfg.data.test
     if not (0 < valid < 1 and 0 <= test < 1 and valid + test < 1):
         raise ValueError("config の data.valid は 0 より大きく, data.test "
@@ -711,7 +711,7 @@ def split_by_cuts(frame: pd.DataFrame, cuts: tuple) -> dict:
     Parameters
     ----------
     frame: pd.DataFrame
-        time の列のある表 (反応か見せただけの記録)
+        time の列のある表 (反応か表示だけの記録)
     cuts: tuple
         cut_times の検証用とテスト用の始まりの時刻
 
@@ -740,12 +740,12 @@ def split_shown(
     shown: pd.DataFrame, splits: dict, cuts: tuple
 ) -> tuple[dict, int]:
     """
-    見せただけの記録を, 同じ提示の選んだ行の分割に合わせて分ける関数
+    表示だけの記録を, 同じ提示の選んだ行の分割に合わせて分ける関数
 
     Parameters
     ----------
     shown: pd.DataFrame
-        見せただけの記録 (time と key の列. 時刻の順)
+        表示だけの記録 (time と key の列. 時刻の順)
     splits: dict
         反応の分割 (split_by_time の結果. key の列がある)
     cuts: tuple
@@ -754,7 +754,7 @@ def split_shown(
     Returns
     ----------
     parts: dict
-        反応と同じ分割の名前から見せただけの記録の表. 選んだ行のある提示
+        反応と同じ分割の名前から表示だけの記録の表. 選んだ行のある提示
         の行はその提示の選んだ行の最初の分割に, 無い提示の行は自分の時刻
         の分割に入れる
     moved: int
@@ -870,7 +870,7 @@ def attach_negatives(
     frame: pd.DataFrame, shown: pd.DataFrame, seed: int
 ) -> pd.DataFrame:
     """
-    選んだ反応の行ごとに, 同じ提示の見せただけの品物を 1 つ負の例に選ぶ
+    選んだ反応の行ごとに, 同じ提示の表示だけの品物を 1 つ負の例に選ぶ
     関数
 
     Parameters
@@ -878,17 +878,17 @@ def attach_negatives(
     frame: pd.DataFrame
         選んだ反応 (番号と key)
     shown: pd.DataFrame
-        同じ分割の見せただけの記録 (番号と key)
+        同じ分割の表示だけの記録 (番号と key)
     seed: int
         負の例を選ぶ乱数の種
 
     Returns
     ----------
     paired: pd.DataFrame
-        user, item と negative (負の例の品物の番号. 同じ提示に見せただけの
+        user, item と negative (負の例の品物の番号. 同じ提示に表示だけの
         品物が無ければ -1) の列
     """
-    # 提示ごとの見せただけの品物から, 決まった種で 1 つ
+    # 提示ごとの表示だけの品物から, 決まった種で 1 つ
     rng = np.random.default_rng(seed)
     pool: dict = {}
     for key, item in zip(shown["key"], shown["item"]):
@@ -903,22 +903,22 @@ def attach_negatives(
 
 def presentation_pairs(frame: pd.DataFrame, shown: pd.DataFrame) -> list:
     """
-    分割の提示ごとに, 選んだ品物と見せただけの品物の番号をまとめる関数
+    分割の提示ごとに, 選んだ品物と表示だけの品物の番号をまとめる関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         分割の選んだ反応 (番号と key)
     shown: pd.DataFrame
-        分割の見せただけの記録 (番号と key)
+        分割の表示だけの記録 (番号と key)
 
     Returns
     ----------
     pairs: list
-        (利用者の番号, 選んだ品物の番号の並び, 見せただけの品物の番号の
+        (利用者の番号, 選んだ品物の番号の並び, 表示だけの品物の番号の
         並び) の並び (両方がある提示だけ. key を文字にした順)
     """
-    # 提示ごとの選んだ品物と見せただけの品物 (学習用にいるものだけ)
+    # 提示ごとの選んだ品物と表示だけの品物 (学習用にいるものだけ)
     chosen: dict = {}
     for key, user, item in zip(frame["key"], frame["user"], frame["item"]):
         chosen.setdefault(key, (int(user), set()))[1].add(int(item))
@@ -935,7 +935,7 @@ def presentation_pairs(frame: pd.DataFrame, shown: pd.DataFrame) -> list:
 
 def presentation_auc(scores: dict, pairs: list) -> float:
     """
-    提示ごとに, 選んだ品物を見せただけの品物より上に並べた組の割合を
+    提示ごとに, 選んだ品物を表示だけの品物より上に並べた組の割合を
     平均する関数
 
     Parameters
@@ -951,7 +951,7 @@ def presentation_auc(scores: dict, pairs: list) -> float:
         提示ごとの割合 (同じ点数は半分) の平均 (提示が無ければ nan.
         骨組みは提示のある分割だけで呼ぶ)
     """
-    # 選んだ品物と見せただけの品物の全ての組の比べ
+    # 選んだ品物と表示だけの品物の全ての組の比べ
     values = []
     for user, chosen, others in pairs:
         row = scores[user]
@@ -1077,30 +1077,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -1151,7 +1151,7 @@ def pair_loader(
     Parameters
     ----------
     frame: pd.DataFrame
-        反応 (番号. 見せただけの記録があれば negative の列も)
+        反応 (番号. 表示だけの記録があれば negative の列も)
     batch_size: int
         バッチの大きさ
     shuffle: bool
@@ -1162,7 +1162,7 @@ def pair_loader(
     loader: DataLoader
         (利用者の番号, 品物の番号) か, 負の例の番号も足したバッチ
     """
-    # 番号は int64 (見せただけの記録があれば負の例の番号も)
+    # 番号は int64 (表示だけの記録があれば負の例の番号も)
     columns = [name for name in ("user", "item", "negative")
                if name in frame]
     pairs = TensorDataset(*[torch.tensor(frame[name].to_numpy())
@@ -1177,7 +1177,7 @@ def evaluate_split(
     cfg: Any, experiment: Experiment, pairs: Optional[list] = None
 ) -> dict:
     """
-    学習した後の重みで, 分割の Recall@K と NDCG (見せただけの記録があれば
+    学習した後の重みで, 分割の Recall@K と NDCG (表示だけの記録があれば
     提示の中の順位も) を人気順と並べて数える関数
 
     Parameters
@@ -1195,13 +1195,13 @@ def evaluate_split(
     experiment: Experiment
         実験 (train.log に記録する)
     pairs: Optional[list] = None
-        見せただけの記録があれば, 分割の presentation_pairs (無ければ
+        表示だけの記録があれば, 分割の presentation_pairs (無ければ
         None)
 
     Returns
     ----------
     row: dict
-        users (数えた利用者の数), k, recall_at_k, ndcg と, 見せただけの
+        users (数えた利用者の数), k, recall_at_k, ndcg と, 表示だけの
         記録があれば presentations と presentation_auc. それぞれの人気順の
         _baseline と, 差の _diff
     """
@@ -1235,7 +1235,7 @@ def evaluate_split(
     )
     if pairs is not None and not pairs:
         experiment.logger.info(
-            f"{split} に, 選んだ品物と見せただけの品物の両方が学習用にいる"
+            f"{split} に, 選んだ品物と表示だけの品物の両方が学習用にいる"
             "提示が無いので, 提示の中の順位は数えません"
         )
     if pairs:
@@ -1327,7 +1327,7 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (一式の名前, 上位の件数と反応の表の列)
+        config (推論の一式の名前, 上位の件数と反応の表の列)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -1339,7 +1339,7 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
@@ -1348,16 +1348,16 @@ def make_inference(
         )
         return
 
-    # 一式は品物の埋め込みを索引にするので, 埋め込みの出力が要る.
+    # 推論の一式は品物の埋め込みを索引にするので, 埋め込みの出力が要る.
     # ML-Inference も作る前に確かめるが, 骨組みは score だけの定義でも
-    # 学べるので, 誤りの警告でなく知らせの 1 行にするため先に見る
+    # 学べるので, 誤りの警告でなく通知の 1 行にするため先に見る
     loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
     missing = [name for name in (USER_EMBEDDING, ITEM_EMBEDDING)
                if name not in (loaded.get("outputs") or {})]
     if missing:
         experiment.logger.info(
             f"定義の出力に {' と '.join(missing)} が無いので, 推論の一式を"
-            "作りません. 一式は品物の埋め込みを索引にし, 利用者の埋め込みとの"
+            "作りません. 推論の一式は品物の埋め込みを索引にし, 利用者の埋め込みとの"
             "内積で並べます"
         )
         return
@@ -1402,7 +1402,7 @@ def main() -> None:
     ----------
     None
     """
-    # config と反応の表 (無ければ置き場の案内)
+    # config と反応の表 (無ければ保存場所の案内)
     cfg, diff = load_project_config(str(PROJECT_DIR))
     path = PROJECT_DIR / cfg.data.dataset
     if not path.is_file():
@@ -1416,8 +1416,8 @@ def main() -> None:
               f"{cfg.rank.k})")
         sys.exit(1)
 
-    # 利用者, 品物, 時刻の列にそろえ, 時刻の順に分ける (見せただけの印の
-    # 列があれば, 見せただけの記録も同じ時刻で分ける)
+    # 利用者, 品物, 時刻の列にそろえ, 時刻の順に分ける (表示だけのフラグの
+    # 列があれば, 表示だけの記録も同じ時刻で分ける)
     shown = None
     try:
         if cfg.rank.get("shown"):
@@ -1444,7 +1444,7 @@ def main() -> None:
               " data.valid を大きくしてください")
         sys.exit(1)
 
-    # 見せただけの記録の負の例と, 提示の中の順位を数える組
+    # 表示だけの記録の負の例と, 提示の中の順位を数える組
     pairs: dict = {}
     if shown is not None:
         shown_splits, moved = split_shown(shown, splits,
@@ -1458,7 +1458,7 @@ def main() -> None:
                                            cfg.experiment.seed)
                     for name, frame in numbered.items()}
 
-    # モデルの定義の確かめ (誤りなら出力先を作る前に止まる)
+    # モデルの定義の確認 (誤りなら出力先を作る前に止まる)
     spec = project_spec(cfg)
     errors = spec_errors(spec, sizes)
     if errors:
@@ -1485,7 +1485,7 @@ def main() -> None:
         experiment.logger.info(note)
     if shown is not None:
         experiment.logger.info(
-            "見せただけの記録: "
+            "表示だけの記録: "
             + ", ".join(f"{name} {len(frame)} 行"
                         for name, frame in shown_splits.items())
             + f" (選んだ行と同じ提示の分割に合わせた行 {moved} 行)"
@@ -1515,8 +1515,8 @@ def main() -> None:
     trainer = RankTrainer(model, experiment, sizes, targets["valid"], cfg)
     trainer.fit(train_loader, valid_loader)
 
-    # 実験だけで見直せるように, 問題の設定の写し (元の問題の場所
-    # origin も残る. モデルの定義は ML-Found が start_experiment で写す) と
+    # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
+    # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする) と
     # 利用者と品物の番号の表
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
@@ -1555,7 +1555,7 @@ def main() -> None:
         )
 
     # 実験の中に並べるの推論の一式 (ML-ModelControl の定義がある場合だけ.
-    # 上で書いた番号の表を一式に写す)
+    # 上で書いた番号の表を推論の一式にコピーする)
     make_inference(cfg, spec, run_dir, experiment)
 
 
@@ -1603,7 +1603,7 @@ rank:
   item: $item
   time: $time
   reaction: $reaction
-  # 見せただけの印の列 (真の行は見せたが選ばれなかった品物で, 負の例と
+  # 表示だけのフラグの列 (真の行は見せたが選ばれなかった品物で, 負の例と
   # 提示の中の順位の評価に使う. null なら選んだ反応だけ) と, 提示の列
   # (null なら利用者と時刻の組を 1 回の提示とみなす)
   shown: $shown
@@ -1767,11 +1767,11 @@ def rank_readme(
         "1. **データ**: 反応の表 (1 行が 1 つの反応) を config の "
         f"`data.dataset` の場所 (`{dataset}`) に置く. 列は利用者 "
         f"`{rank['user']}`, 品物 `{rank['item']}`, 時刻 `{rank['time']}` "
-        f"(数か日時) で, {reaction}. 他の列は (見せただけの印と提示の列を"
+        f"(数か日時) で, {reaction}. 他の列は (表示だけのフラグと提示の列を"
         "除いて) 読まない. 利用者, 品物か時刻の"
         "欠けた行は除く. 読み方は問題の手元のデータの読み方 (ML-EDA "
         "の `load_data`)" + shown_text(rank)
-        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
@@ -1782,7 +1782,7 @@ def rank_readme(
         "反応にいる数で, `train.log` の初めの行に出る. ML-ModelControl の"
         "同梱の例 `two_tower_retrieval` の入力の大きさと 1 段目の全結合の "
         "`in_features` を利用者と品物の数に合わせて使える. 定義が無いうちは, "
-        "`train.py` の `PlaceholderModel` (印 TODO. 動くことを確かめるだけの"
+        "`train.py` の `PlaceholderModel` (目印 TODO. 動くことを確かめるだけの"
         "小さなモデル) で学習する (config の `model.placeholder: true` が"
         "その目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 反応を"
@@ -1807,14 +1807,14 @@ def rank_readme(
         "並べるの推論の一式 (版 8. 番号の表と品物の埋め込みの索引を持ち, "
         f"上位の件数の既定は `rank.k` の {rank['k']}, 反応の表の列は "
         "config の `rank` の列) を作る. 版 8 の一式を作れる ML-Inference が"
-        "要る. 一式を作るには, 定義の出力に利用者の埋め込み "
+        "要る. 推論の一式を作るには, 定義の出力に利用者の埋め込み "
         "`user_embedding` と品物の埋め込み `item_embedding` も持ち, 点数が"
         "その内積の定数倍であること (同梱の例 `two_tower_retrieval` の形)."
         " その `inference/` に利用者の値の並びを渡すと, 利用者と順位ごとの "
         "`user`, `rank`, `item`, `score` の表が返る (前に反応した品物の表を"
-        "渡すと除く). 仮のモデル (`PlaceholderModel`) は定義が無いので一式を"
+        "渡すと除く). 仮のモデル (`PlaceholderModel`) は定義が無いので推論の一式を"
         "作らない",
-        "", "`train.py` の印 (TODO) の所 (モデルなど) は書き足す. 問題を"
+        "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)
@@ -1824,7 +1824,7 @@ def rank_readme(
 
 def shown_text(rank: dict) -> str:
     """
-    README のデータの案内に足す, 見せただけの記録の文を作る関数
+    README のデータの案内に足す, 表示だけの記録の文を作る関数
 
     Parameters
     ----------
@@ -1834,20 +1834,20 @@ def shown_text(rank: dict) -> str:
     Returns
     ----------
     text: str
-        見せただけの印の列があれば, 読み方と使い方の文 (無ければ空)
+        表示だけのフラグの列があれば, 読み方と使い方の文 (無ければ空)
     """
-    # 印の列が無ければ選んだ反応だけ
+    # フラグの列が無ければ選んだ反応だけ
     if not rank["shown"]:
         text = ""
         return text
     by = (f"利用者と提示 `{rank['presentation']}` の組"
           if rank["presentation"] else "利用者と時刻の組")
     text = (
-        f". 見せただけの印の列 `{rank['shown']}` が真の行は見せたが"
-        "選ばれなかった品物 (1 行が見せた品物 1 件. 選んだ行の印は偽か空)"
-        " で, ML-EDA の `load_reactions` で読む. 見せただけの品物は同じ"
+        f". 表示だけのフラグの列 `{rank['shown']}` が真の行は見せたが"
+        "選ばれなかった品物 (1 行が見せた品物 1 件. 選んだ行のフラグは偽か空)"
+        " で, ML-EDA の `load_reactions` で読む. 表示だけの品物は同じ"
         f"提示 ({by}) の反応の負の例にし, 検証用とテスト用で 1 回の提示の"
-        "中の順位 (`presentation_auc`. 選んだ品物を見せただけの品物より"
+        "中の順位 (`presentation_auc`. 選んだ品物を表示だけの品物より"
         "上に並べた組の割合) を人気順と並べて評価の表に足す"
     )
 

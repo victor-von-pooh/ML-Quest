@@ -178,7 +178,7 @@ def evaluate_test(
     ----------
     None
     """
-    # テスト用の分割が無い場合は知らせだけ
+    # テスト用の分割が無い場合は通知だけ
     if "test" not in dataset.frames:
         experiment.logger.info("テスト用の分割が無いので, 評価$no_test")
         return
@@ -253,7 +253,7 @@ def evaluate_test(
     ----------
     None
     """
-    # テスト用の分割が無い場合は知らせだけ
+    # テスト用の分割が無い場合は通知だけ
     if "test" not in dataset.frames:
         experiment.logger.info("テスト用の分割が無いので, 評価$no_test")
         return
@@ -302,27 +302,27 @@ def model_file(
     spec: Path
         config の model.spec の, プロジェクトの定義
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Path
-        ML-Found が実験に写した定義 (学習を始めたときの定義で, source.yaml
-        の sha256 と同じ中身). 写せなければプロジェクトの定義
+        ML-Found が実験にコピーした定義 (学習を始めたときの定義で, source.yaml
+        の sha256 と同じ中身). コピーできなければプロジェクトの定義
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. プロジェクトの
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. プロジェクトの
         定義なら None で, 定義のディレクトリ)
     """
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -384,7 +384,7 @@ $scale_lines
         batch_size=cfg.data.batch_size
     )
 
-    # 実験に写したモデルの定義からの組み立てと学習
+    # 実験にコピーしたモデルの定義からの組み立てと学習
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     spec, base_dir = model_file(spec, experiment)
     model = build_model(spec, seed=cfg.experiment.seed, base_dir=base_dir)
@@ -394,8 +394,8 @@ $scale_lines
     trainer = Trainer(model, experiment, Step(scale))
     trainer.fit(train_loader, valid_loader)
 
-    # 実験だけで見直せるように, 問題の設定の写し (元の問題の場所
-    # origin も残る. モデルの定義は ML-Found が start_experiment で写す)
+    # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
+    # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
@@ -705,7 +705,7 @@ def training_script(
     call = ""
     if reason is None and data_file is not None:
         baseline = baseline_code(problem, stages, data_file, literal)
-        compare = ("\n    # 今のやり方との比べ (一式づくりで止まっても表が残る"
+        compare = ("\n    # 今のやり方との比べ (推論の一式づくりで止まっても表が残る"
                    "ように, 推論の一式の前.\n    # 比べられなくても止めない)"
                    "\n    compare_baseline(trainer.model, dataset, "
                    "experiment, center, scale)\n")
@@ -983,7 +983,7 @@ def project_readme(
         "1. **データの分析** (コードなら ML-EDA の `export_dat"
         "aset`): データを読み, 次の値でレシピを作り, このフォルダ"
         "の `outputs/dataset` に書き出す. 検証用の分割は必ず作る"
-        + (f". データはこのフォルダの `data/{Path(source).name}` に写した"
+        + (f". データはこのフォルダの `data/{Path(source).name}` にコピーした"
            if source and Path(source).exists() else ""),
         f"    - 目的の列: `{data['target']}`, タスク: `{data['task']}`, "
         f"分割: {split}",
@@ -1586,7 +1586,7 @@ def errors_message(errors: list[dict]) -> str:
     # 初めの 3 つと残りの数
     shown = " / ".join(item["message"] for item in errors[:3])
     rest = f" (ほか {len(errors) - 3} 件)" if len(errors) > 3 else ""
-    message = (f"確かめに直すところが残っています: {shown}{rest}. 直して"
+    message = (f"確認に直すところが残っています: {shown}{rest}. 直して"
                "から書き出すか, 残ったまま書き出すなら accept_errors=True "
                "を渡してください (README に一覧を残す)")
 
@@ -1618,13 +1618,13 @@ def errors_section(
     if not errors:
         return ""
     lines = ["", "## 書き出した時点で残っていた直すところ", "",
-             "問題と入れたデータの確かめで直すところ (error) が残った"
+             "問題と入れたデータの確認で直すところ (error) が残った"
              "まま, 「それでも書き出す」と指定して書き出した. 学習が失敗したり"
              "結果がおかしかったりしたときは, まずこれを見る. 直したら書き出し"
              "直す. 直すまで, 推論の段階で問題につなげない"
-             + (" (推論の段階に渡す値は問題の確かめの直すところが残る"
+             + (" (推論の段階に渡す値は問題の確認の直すところが残る"
                 "と作れないため)." if checked else
-                " (入れたデータの確かめの直すところは推論の段階に渡す値を作る"
+                " (入れたデータの確認の直すところは推論の段階に渡す値を作る"
                 "ときには確かめないので, つなぐと同じ誤りのまま使われるため)."
                 )]
     if dropped:
@@ -1999,7 +1999,7 @@ def origin_file(origin: Union[str, Path], path: Path) -> str:
         target = target / "problem.yaml"
     if target == (path / "problem.yaml").resolve():
         raise ValueError(
-            f"{target} は書き出す学習のプロジェクトの写しです. 元の問題の場所"
+            f"{target} は書き出す学習のプロジェクトのコピーです. 元の問題の場所"
             "を渡してください"
         )
     place = str(target)

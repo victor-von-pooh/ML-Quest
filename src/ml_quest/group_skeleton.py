@@ -37,7 +37,7 @@ GROUP_HEAD = '''"""
 
 1 行が 1 つの対象の表で, 行の特徴から埋め込みを作る符号化器を対照学習
 (同じ行の 2 通りの崩し方の埋め込みを近づける) で学び, 埋め込みを k-means
-で群に分けて, 群の安定性と群の要約を残す骨組みなので, 印 (TODO) の所を
+で群に分けて, 群の安定性と群の要約を残す骨組みなので, 目印 (TODO) の所を
 書き足す
 """
 import json
@@ -934,7 +934,7 @@ def split_rows(count: int, cfg: Any) -> tuple[np.ndarray, np.ndarray]:
     ValueError
         割合の誤りと, 検証用が 2 行より少ないか学習用が群の数より少ない場合
     """
-    # 割合の確かめ
+    # 割合の確認
     if not 0 < cfg.data.valid < 1:
         raise ValueError("config の data.valid は 0 より大きく 1 より小さく"
                          "してください")
@@ -1030,30 +1030,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -1198,11 +1198,11 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (一式の名前)
+        config (推論の一式の名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     path: Path
-        学習に使った表のファイル (一式が割り当て直して確かめる)
+        学習に使った表のファイル (推論の一式が割り当て直して確かめる)
     run_dir: Path
         実験のディレクトリ (評価の表, 割り当て, 列の符号化と群の中心を
         書いた後)
@@ -1213,7 +1213,7 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
@@ -1222,10 +1222,10 @@ def make_inference(
         )
         return
 
-    # 一式は実験に写した定義を読むので, 写せなかった実験は一式にしない
+    # 推論の一式は実験にコピーした定義を読むので, コピーできなかった実験は推論の一式にしない
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験に写せなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1271,7 +1271,7 @@ def main() -> None:
     ----------
     None
     """
-    # config と表 (無ければ置き場の案内)
+    # config と表 (無ければ保存場所の案内)
     cfg, diff = load_project_config(str(PROJECT_DIR))
     path = PROJECT_DIR / cfg.data.dataset
     if not path.is_file():
@@ -1301,7 +1301,7 @@ def main() -> None:
               "列の番号を feature_columns に足してください")
         sys.exit(1)
 
-    # モデルの定義の確かめ (誤りなら出力先を作る前に止まる)
+    # モデルの定義の確認 (誤りなら出力先を作る前に止まる)
     spec = project_spec(cfg)
     errors = spec_errors(spec, width)
     if errors:
@@ -1346,8 +1346,8 @@ def main() -> None:
                            torch.tensor(columns), cfg)
     trainer.fit(train_loader, valid_loader)
 
-    # 実験だけで見直せるように, 問題の設定の写し (元の問題の場所
-    # origin も残る. モデルの定義は ML-Found が start_experiment で写す)
+    # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
+    # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
@@ -1636,7 +1636,7 @@ def group_readme(
         "1 の列 (欠けた値も 1 つの値) にする (標準化は学習用の行, 種類の"
         "値の一覧は全ての行で決める). 読み方は"
         "問題の手元のデータの読み方 (ML-EDA の `load_data`)"
-        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
@@ -1646,7 +1646,7 @@ def group_readme(
         "は `train.log` の初めの行に出る. ML-ModelControl の同梱の例 "
         "`contrastive_encoder` の入力の大きさと 1 段目の全結合の "
         "`in_features` を幅に合わせて使える. 定義が無いうちは, `train.py` "
-        "の `PlaceholderModel` (印 TODO. 動くことを確かめるだけの小さな"
+        "の `PlaceholderModel` (目印 TODO. 動くことを確かめるだけの小さな"
         "モデル) で学習する (config の `model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 行を無作為"
         "に学習用と検証用 (config の `data.valid` の割合) に分ける. 学習は"
@@ -1675,8 +1675,8 @@ def group_readme(
         "持つ) を作り, 学習の表を割り当て直して実験の割り当てと比べる. "
         "推論の段階でその `inference/` を登録する. 新しい行の表を推論すると,"
         " 行ごとに最も近い群の番号 `group` とその中心までの距離 `distance` "
-        "が返り, 群の要約も返る. 仮のモデルでは一式を作らない",
-        "", "`train.py` の印 (TODO) の所 (モデル, 特徴, 崩し方) は書き足す. "
+        "が返り, 群の要約も返る. 仮のモデルでは推論の一式を作らない",
+        "", "`train.py` の目印 (TODO) の所 (モデル, 特徴, 崩し方) は書き足す. "
         "問題を変えたら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)

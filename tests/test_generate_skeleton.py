@@ -489,7 +489,7 @@ def test_generate_fid_monitor(tmp_path: Path) -> None:
     assert "COUNT_FID = True" in script
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("`valid/fid`", "pytorch-fid", "fid.features: pixels",
-                  "小さな画像の確かめ用"):
+                  "小さな画像の確認用"):
         assert words in readme, words
     export(problem, project)
 

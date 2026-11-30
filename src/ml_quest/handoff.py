@@ -654,7 +654,7 @@ def rank_of(problem: dict) -> Optional[dict]:
     ----------
     rank: Optional[dict]
         user, item, time, reaction, shown, presentation (列の名前. 反応の
-        強さ, 見せただけの印と提示は答えていなければ None), k (並べる件数.
+        強さ, 表示だけのフラグと提示は答えていなければ None), k (並べる件数.
         整数) (並べるで学習しなければ None)
     """
     # 並べるで学習するときだけ (要らなくなった問いの古い答えは除外)

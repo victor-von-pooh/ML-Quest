@@ -23,7 +23,7 @@ ITEMS_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 ML-EDA のファイルの組のデータセット (版 2 か版 3) で学習する骨組みなので,
-印 (TODO) の所を書き足す
+目印 (TODO) の所を書き足す
 """
 from pathlib import Path
 import shutil
@@ -931,7 +931,7 @@ def bundle_items(dataset: ItemDataset, cfg: object) -> dict:
     ----------
     items: dict
         入力と正解の項目の名前, 扱い方 (撮影は深度から点に), 点の数と,
-        検証用の分割と同じ乱数の種 (一式の確かめが学習の記録と合うように)
+        検証用の分割と同じ乱数の種 (推論の一式の確認が学習の記録と合うように)
     """
     # 検証用の分割の種は make_datasets と同じ (分割の順の番号を足す)
     names = entry_names(dataset)
@@ -1197,32 +1197,32 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義 (学習を始めたときの定義で, source.yaml
-        の sha256 と同じ中身). 写せなければプロジェクトの定義. 定義が無け
+        ML-Found が実験にコピーした定義 (学習を始めたときの定義で, source.yaml
+        の sha256 と同じ中身). コピーできなければプロジェクトの定義. 定義が無け
         れば None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None で,
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None で,
         定義のディレクトリ)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -1275,7 +1275,7 @@ def make_inference(
     Parameters
     ----------
     cfg: object
-        config (一式の名前と 1 件の扱い)
+        config (推論の一式の名前と 1 件の扱い)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     path: Path
@@ -1291,7 +1291,7 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
@@ -1300,7 +1300,7 @@ def make_inference(
         )
         return
 
-    # 学習と同じ 1 件の扱いで一式を作り, 検証用の分割の評価を記録と比べる
+    # 学習と同じ 1 件の扱いで推論の一式を作り, 検証用の分割の評価を記録と比べる
     from ml_inference import make_bundle
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
@@ -1395,8 +1395,8 @@ def main() -> None:
     trainer = make_trainer(model, experiment, dataset)
     trainer.fit(loaders["train"], loaders["valid"])
 
-    # 実験だけで見直せるように, 問題の設定の写し (元の問題の場所
-    # origin も残る. モデルの定義は ML-Found が start_experiment で写す)
+    # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
+    # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
@@ -1645,7 +1645,7 @@ def origin_lines(problem: dict, info: Optional[dict]) -> list[str]:
         lines.append(
             f"入れたデータセットの `target.origin`: `{origin.get('type')}`"
             + (f" ({origin['name']})" if origin.get("name") else "")
-            + ". 学習のスクリプトが `task.yaml` に写す."
+            + ". 学習のスクリプトが `task.yaml` にコピーする."
         )
     if source == "process" and isinstance(origin, dict) and (
         origin.get("type") != "process"
@@ -1710,8 +1710,8 @@ def items_readme(
               "ML-Inference は定義を置くと使う).", ""]
     if info is not None:
         lines.append(f"1. **データ**: 入れた版 {info.get('format_version')} "
-                     f"のデータセットを `{dataset}` に写した. 学習はこれを"
-                     "読む. 書き出し直したら写し直す")
+                     f"のデータセットを `{dataset}` にコピーした. 学習はこれを"
+                     "読む. 書き出し直したらコピーし直す")
         lines += [f"    - 書き出しでかけた中身の手順 ({name}): "
                   f"{describe_steps(steps)}. ファイルはかけた後なので学習は"
                   "そのまま読む. 推論でも新しい 1 件に同じ手順をかける"
@@ -1721,7 +1721,7 @@ def items_readme(
             f"1. **データの分析** (コードなら ML-EDA の `{function}`): "
             f"`{function}({inputs}, \"{dataset}\"{extra}{origin})` で, この"
             "フォルダの `" + dataset + "` に書き出す. 検証用の分割は必ず"
-            "作る" + (f". 入れたデータはこのフォルダの `{raw}` に写した"
+            "作る" + (f". 入れたデータはこのフォルダの `{raw}` にコピーした"
                       if raw else "")
         )
     if info is None:
@@ -1739,7 +1739,7 @@ def items_readme(
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
         " (`models/model.yaml`) に保存する. 定義が無いうちは, `train.py` の "
-        "`PlaceholderModel` (印 TODO. 動くことを確かめるだけの小さなモデル)"
+        "`PlaceholderModel` (目印 TODO. 動くことを確かめるだけの小さなモデル)"
         " で学習する (config の `model.placeholder: true` がその目印で, "
         "学習・評価の段階の学習の準備は定義が無いことを知らせるだけにする)"
         + (". 入力は (バッチ, チャンネル, 高さ, 幅) の 0 から 1 の画像, 出力は"
@@ -1768,13 +1768,13 @@ def items_readme(
         "の扱いは学習と同じもの "
         + ("(選ぶ点の数と検証用の分割と同じ乱数の種)" if kind ==
            "point_cloud" else "(クラスの番号ごとの領域の値)")
-        + "を一式に書くので, 一式の確かめ (`train.log` の「推論の一式」) が"
+        + "を推論の一式に書くので, 推論の一式の確認 (`train.log` の「推論の一式」) が"
         "学習の記録と合う. 推論の段階でその `inference/` を登録し, 新しい"
         + ("撮影を推論すると, 元の撮影の座標の点群が返る (学習と同じ正規化"
            "を推論でかけて戻す)" if kind == "point_cloud" else
            "画像を推論すると, データセットと同じ領域の値の画像が返る")
-        + ". 仮のモデル (`PlaceholderModel`) は定義が無いので一式を作らない",
-        "", "`train.py` の印 (TODO) の所 (モデルなど) は書き足す. 問題を"
+        + ". 仮のモデル (`PlaceholderModel`) は定義が無いので推論の一式を作らない",
+        "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)

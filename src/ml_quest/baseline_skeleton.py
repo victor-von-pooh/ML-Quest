@@ -22,7 +22,7 @@ DEFAULT_NAME = "今のやり方"
 BASELINE = '''
 
 # 比べる相手 (今のやり方). 問題の設定の今のやり方 (action.current) を,
-# プロジェクトに写した元のデータの上で作り, 検証用とテスト用で学習した
+# プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
 # モデルと同じ行で比べる
 BASELINE_NAME = $name
 CURRENT = $current
@@ -159,7 +159,7 @@ def compare_baseline(
         return
 
     # 元のデータと, 行ごとの今のやり方と目的の値, 分割ごとの行のそろえ
-    # (作れなければ知らせだけ. 学習と推論の一式は済んでいる)
+    # (作れなければ通知だけ. 学習と推論の一式は済んでいる)
     try:
         data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
         frame = data.frame.reset_index(drop=True)

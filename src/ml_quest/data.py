@@ -318,12 +318,12 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     location = location.resolve()
     copy_to = copy_to.resolve()
     if not location.name:
-        raise ValueError(f"{location} は写せません")
+        raise ValueError(f"{location} はコピーできません")
     copied = copy_to / location.name
     if copied == location:
         return copied
     if location.is_dir() and copy_to.is_relative_to(location):
-        raise ValueError("写し先が元のフォルダの中です. 外のフォルダを選んでください")
+        raise ValueError("コピー先が元のフォルダの中です. 外のフォルダを選んでください")
 
     # 空きの確かめ. 他と重ならない一時の名前に写してから置き換え (途中で
     # 失敗しても前の写しが残る. リンクは指す先を写し, 元から独立)
@@ -332,7 +332,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     free = shutil.disk_usage(copy_to).free
     if needed > free:
         raise ValueError(
-            f"写すのに {needed:,} バイト要りますが, 空きは {free:,} バイト"
+            f"コピーするのに {needed:,} バイト要りますが, 空きは {free:,} バイト"
             "です"
         )
     temporary = copy_to / f".{location.name}.{uuid.uuid4().hex}.copying"
@@ -670,7 +670,7 @@ def attach_data(
     location = Path(path).expanduser()
     target = Path(copy_to).expanduser() if copy_to is not None else None
     if not location.is_absolute() or (target and not target.is_absolute()):
-        raise ValueError(f"{path} と写し先は絶対パスで書いてください")
+        raise ValueError(f"{path} とコピー先は絶対パスで書いてください")
     location = location.resolve()
     copied, fresh = copy_place(problem, location, target)
     try:
@@ -967,7 +967,7 @@ def copy_place(
         return place
     root = target.resolve()
     if location == root:
-        raise ValueError("写し先そのものはデータにできません. 中のファイルかフォルダを選んでください")
+        raise ValueError("コピー先そのものはデータにできません. 中のファイルかフォルダを選んでください")
     if location.is_relative_to(root):
         place = (location, None)
         return place
@@ -1381,7 +1381,7 @@ def data_findings(
         found.append(finding(
             "warning", "data.source",
             "データを入れた後にファイルが変わりました. 入れ直すと, 使える"
-            "データの列も読み直します"
+            "データの列も読み込み直します"
         ))
     columns = [str(name) for name in data.frame.columns]
     answered = get_value(problem, "information.columns") or []

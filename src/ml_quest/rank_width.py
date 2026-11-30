@@ -183,8 +183,8 @@ def rank_encoding(
     ----------
     encoding: Optional[dict]
         users (学習用の利用者の数), items (学習用の品物の数), rows (分割の
-        名前から反応の行の数), notes (除いた行の知らせ). 見せただけの印の
-        列があれば, 印が偽の行 (選んだ反応) だけで数える. 並べるで学習
+        名前から反応の行の数), notes (除いた行の知らせ). 表示だけのフラグの
+        列があれば, フラグが偽の行 (選んだ反応) だけで数える. 並べるで学習
         しなければ None. 数は学習用の分割だけで決まるので, 検証用に正解の
         ある利用者がいなくても止まらない (骨組みの train.py は学習の前に
         止まる)
@@ -214,7 +214,7 @@ def rank_encoding(
                for key in ("user", "item", "time", "reaction", "shown",
                            "presentation")}
 
-    # 見せただけの印の列があれば, ML-EDA の load_reactions で選んだ反応を
+    # 表示だけのフラグの列があれば, ML-EDA の load_reactions で選んだ反応を
     # 読む (骨組みの train.py と同じ). 無ければ列のそろえ
     if columns["shown"]:
         read = import_eda().load_reactions(

@@ -46,7 +46,7 @@ import torch
 from torch import nn
 import yaml
 
-# このプロジェクトのディレクトリと, 一式づくりの設定の場所
+# このプロジェクトのディレクトリと, 推論の一式づくりの設定の場所
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG = PROJECT_DIR / $config
 
@@ -54,7 +54,7 @@ CONFIG = PROJECT_DIR / $config
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# 一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
+# 推論の一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
@@ -120,7 +120,7 @@ def group_settings(config: dict) -> SimpleNamespace:
     Parameters
     ----------
     config: dict
-        一式づくりの設定
+        推論の一式づくりの設定
 
     Returns
     ----------
@@ -128,7 +128,7 @@ def group_settings(config: dict) -> SimpleNamespace:
         experiment.seed, data.photos と data.valid, group (k, stability と
         GROUP_DEFAULTS の値). 誤りなら直す所を示して止まる
     """
-    # 問わない値は既定のまま. 群の設定の確かめはまとめるの骨組みと同じ
+    # 問わない値は既定のまま. 群の設定の確認はまとめるの骨組みと同じ
     data = config.get("data") if isinstance(config.get("data"), dict) else {}
     group = (config.get("group") if isinstance(config.get("group"), dict)
              else {})
@@ -178,7 +178,7 @@ def output_places(config: dict) -> tuple[Path, Path]:
     Parameters
     ----------
     config: dict
-        一式づくりの設定
+        推論の一式づくりの設定
 
     Returns
     ----------
@@ -532,7 +532,7 @@ def build_bundle(
     libraries: SimpleNamespace
         load_libraries の関数
     settings: tuple
-        bundle_settings の結果 (一式の場所, 名前, 置き換えるか)
+        bundle_settings の結果 (推論の一式の場所, 名前, 置き換えるか)
     artifacts: Path
         成果物のディレクトリ
     photos: Path
@@ -541,16 +541,16 @@ def build_bundle(
     Returns
     ----------
     info: dict
-        一式の inference.yaml の中身 (作れなければ理由を示して止まる)
+        推論の一式の inference.yaml の中身 (作れなければ理由を示して止まる)
     """
-    # 重みの扱い (一式には写さず, 使うときに出どころからの読み込み)
+    # 重みの扱い (推論の一式にはコピーせず, 使うときに出どころからの読み込み)
     place, name, overwrite = settings
     try:
         info = libraries.make_group_bundle(place, artifacts, name=name,
                                            data=str(photos),
                                            overwrite=overwrite)
     except (FileExistsError, ValueError) as error:
-        print(f"一式を作れません: {error}")
+        print(f"推論の一式を作れません: {error}")
         sys.exit(1)
 
     return info
@@ -560,7 +560,7 @@ def report(
     info: dict, place: Path, scores: dict, base: dict, pinned: Optional[str]
 ) -> None:
     """
-    群の安定性と, 作った一式の群の数, 割り当て直しの一致, 注意を表示する
+    群の安定性と, 作った推論の一式の群の数, 割り当て直しの一致, 注意を表示する
     関数
 
     Parameters
@@ -568,7 +568,7 @@ def report(
     info: dict
         make_group_bundle が返した inference.yaml の中身
     place: Path
-        一式のディレクトリ
+        推論の一式のディレクトリ
     scores: dict
         埋め込みの群の ari, ari_min, silhouette
     base: dict
@@ -585,7 +585,7 @@ def report(
     check = group.get("check") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
-    print(f"問題: {PROBLEM_NAME}. 一式を作りました: {place} (版 "
+    print(f"問題: {PROBLEM_NAME}. 推論の一式を作りました: {place} (版 "
           f"{info.get('format_version')})")
     if PREDICT:
         print(f"まとめるもの: {PREDICT}")
@@ -616,7 +616,7 @@ def main() -> None:
     ----------
     None
     """
-    # 設定と写真の場所 (無ければ置き場の案内)
+    # 設定と写真の場所 (無ければ保存場所の案内)
     config = read_config(CONFIG)
     ready = ready_values(config)
     cfg = group_settings(config)
@@ -679,7 +679,7 @@ ready:
   # 出力を埋め込みにする)
   model: $model
   # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 成果物と一式にはその版の名前を残す
+  # 既定の重みを使い, 成果物と推論の一式にはその版の名前を残す
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
   # 比べずに作り, 求めた hash を表示する
@@ -718,9 +718,9 @@ outputs:
 bundle:
   # 群分けの一式を作るディレクトリ (プロジェクトのディレクトリから)
   path: $path
-  # 一式の名前 (null はディレクトリの名前)
+  # 推論の一式の名前 (null はディレクトリの名前)
   name: $name
-  # 前に作った一式を置き換えるか
+  # 前に作った推論の一式を置き換えるか
   overwrite: false
 ''')
 
@@ -909,14 +909,14 @@ def ready_group_readme(
         "1. **写真**: 群に分ける写真のフォルダを config の "
         f"`data.photos` の場所 (`{photos}`) に置く (ML-EDA の画像の読み込み"
         "で読む. 読めない写真は除く)"
-        + (f". 入れた写真はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた写真はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
-        "2. **群分けと一式づくり** (ML-Inference): `python bundle.py`. "
+        "2. **群分けと推論の一式づくり** (ML-Inference): `python bundle.py`. "
         f"config (`{READY_CONFIG}`) の `ready` の既製のモデル (出どころ "
         f"`{ready['library']}`, モデル `{ready['model']}`, 重み "
         f"`{ready['weights']}`) の埋め込みの一式を `outputs.embedder` に作り"
-        " (重みは一式に写さず出どころから読む. 初回は取りに行き, PyTorch の"
-        "置き場 `torch.hub.get_dir()` の `checkpoints` に置く. ネットワーク"
+        " (重みは推論の一式にコピーせず出どころから読む. 初回は取りに行き, PyTorch の"
+        "保存場所 `torch.hub.get_dir()` の `checkpoints` に置く. ネットワーク"
         f"を使えない場所では, そこに重みのファイルを置く. {pinned}), 写真を"
         "分類の最後の層の手前の出力で埋め込む. 写真を無作為に学習用と検証用"
         " (config の `data.valid` の割合) に分け, 学習用の写真の埋め込みで "
@@ -932,10 +932,10 @@ def ready_group_readme(
         + READY_BUNDLE + "`) に ML-Inference の既製の埋め込みの群分けの一式 "
         "(版 10. 群の中心から遠い行の閾値を持てば版 17) を作り, 写真を割り"
         "当て直して成果物の割り当てと比べる",
-        "3. **推論** (ML-Inference): 作った一式を推論の段階で"
+        "3. **推論** (ML-Inference): 作った推論の一式を推論の段階で"
         "登録し, 写真のファイルかフォルダを渡すと, 写真ごとに最も近い群"
         "の番号 `group` とその中心までの距離 `distance` が返り, 群の要約と"
-        "群の中心に近い写真も返る. 一式を作るときに重みのライセンスの注意が"
+        "群の中心に近い写真も返る. 推論の一式を作るときに重みのライセンスの注意が"
         "出たら, 使ってよいかを確かめる",
         "", "群の数を変えるなら config の `group.k` を変えて動かし直し, 群の"
         "まとまりと安定性を比べる. 問題の既製のモデルの答えを変えたら,"

@@ -35,7 +35,7 @@ UPLIFT_HEAD = '''"""
 $learner_doc
 を学び, 行ごとの効果 (処置したときの結果 − しないときの結果) とその評価
 (Qini の曲線と係数, 上位 K 割の効果の差), 推論の段階が読む成果物を残す
-骨組みなので, 印 (TODO) の所を書き足す
+骨組みなので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -95,7 +95,7 @@ EFFECTS_FILE = "uplift_effects.csv"
 ESTIMATOR_FILE = "uplift_estimator.json"
 
 # 成果物の版 (uplift_estimator.json の format_version. uplift_effects.csv
-# の列もこの版に従う) と, 実験に写す前処理のレシピ (ML-EDA の当てはめた値を
+# の列もこの版に従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
 # 含む recipe.yaml) の名前
 ESTIMATOR_VERSION = 1
 RECIPE_FILE = "uplift_recipe.yaml"
@@ -526,7 +526,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     errors: list[str]
         誤りの文 (定義が無いか誤りが無ければ空)
     """
-    # ML-ModelControl の確かめ (定義の無いうちは読み込み無し. 読めない
+    # ML-ModelControl の確認 (定義の無いうちは読み込み無し. 読めない
     # 定義も例外でなく誤りの文)
     if spec is None:
         return []
@@ -570,30 +570,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -903,7 +903,7 @@ def write_results(
     run_dir: Path
         実験のディレクトリ
     dataset: Path
-        ML-EDA の介入の記録の表のディレクトリ (recipe.yaml を写す)
+        ML-EDA の介入の記録の表のディレクトリ (recipe.yaml をコピーする)
     splits: dict
         read_splits の結果
     found: dict
@@ -941,7 +941,7 @@ def write_results(
     pd.concat(tables, ignore_index=True).to_csv(run_dir / EFFECTS_FILE,
                                                 index=False)
 
-    # 推論の段階が読む前処理のレシピの写しと効果の決め方 (新しい行は
+    # 推論の段階が読む前処理のレシピのコピーと効果の決め方 (新しい行は
     # レシピの前処理の後の features から)
     shutil.copy(dataset / "recipe.yaml", run_dir / RECIPE_FILE)
     budget = cfg.uplift.get("budget")
@@ -974,7 +974,7 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (元の表の場所, 一式の名前)
+        config (元の表の場所, 推論の一式の名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -995,10 +995,10 @@ def make_inference(
         )
         return
 
-    # 定義を写せなかった実験の一式の省略 (一式は実験に写した定義を読む)
+    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験に写せなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1105,7 +1105,7 @@ def main() -> None:
     outcome = str(dataset.info["uplift"]["outcome"])
     effect = {"outcome": outcome, "scale": effect_scale(splits, outcome)}
 
-    # モデルの定義の確かめ (誤りなら出力先を作る前の停止)
+    # モデルの定義の確認 (誤りなら出力先を作る前の停止)
     spec = project_spec(cfg)
     errors = spec_errors(spec, input_width(width))
     if errors:
@@ -1137,8 +1137,8 @@ def main() -> None:
                              cfg.data.batch_size)
              for split, part in splits.items()}
 
-    # 実験だけで見直すための問題の設定の写し (元の問題の場所
-    # origin も. モデルの定義の写しは ML-Found の start_experiment)
+    # 実験だけで見直すための問題の設定のコピー (元の問題の場所
+    # origin も. モデルの定義のコピーは ML-Found の start_experiment)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     print(f"保存先: {run_dir}")
@@ -1190,7 +1190,7 @@ data:
   # ML-EDA の介入の記録の表 (task: uplift. プロジェクトのディレクトリから.
   # 全ての分割に処置の群と対照の群がある)
   dataset: $dataset
-  # 入れた表の写し (プロジェクトのディレクトリから. 入れていなければ null)
+  # 入れた表のコピー (プロジェクトのディレクトリから. 入れていなければ null)
   source: $source
   # 行のバッチの大きさ
   batch_size: 128
@@ -1407,7 +1407,7 @@ def uplift_readme(
         "`stratified` で, 全ての分割に処置の群と対照の群が入る. 骨組みは数"
         "の列だけを読むので, 欠けた値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
-        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
     ]
 
@@ -1429,7 +1429,7 @@ def uplift_readme(
         "出る. ML-ModelControl の同梱の例 "
         f"`{MODEL_NAMES[uplift['learner']]}`"
         " の入力の幅をモデルの入力の幅に合わせて使える. 定義が無い"
-        "うちは, `train.py` の `PlaceholderModel` (印 TODO. 動くことを確か"
+        "うちは, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを確か"
         "めるだけの小さなモデル) で学習する (config の "
         "`model.placeholder: true` がその目印)"
     )
@@ -1459,7 +1459,7 @@ def uplift_readme(
         "`evaluations/qini_curve_<分割>.json` に書く. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
         "重み `final_model.pt`, 行ごとの効果 `uplift_effects.csv`, 効果の"
-        "決め方 `uplift_estimator.json` と前処理のレシピの写し "
+        "決め方 `uplift_estimator.json` と前処理のレシピのコピー "
         "`uplift_recipe.yaml`)"
     )
 
@@ -1467,23 +1467,23 @@ def uplift_readme(
     budget = (f"{decision['budget']} 件. config の `uplift.budget`"
               if decision else "損得と制約に直すところが残っているので空")
     version = (
-        "版 18. 一式の `uplift.output` に結果の予測 `outcome` の名前を持"
+        "版 18. 推論の一式の `uplift.output` に結果の予測 `outcome` の名前を持"
         "ち, 処置の列を 1 と 0 にした予測の差を効果にする" if single else
-        "版 12. 一式の `uplift` に `treated` と `control` の名前を持つ"
+        "版 12. 推論の一式の `uplift` に `treated` と `control` の名前を持つ"
     )
     lines += [
         "4. **推論** (ML-Inference): 学習の後に, 実験の効果の"
-        "決め方 `uplift_estimator.json`, 前処理のレシピの写し "
-        "`uplift_recipe.yaml`, 学習した重みと写した定義から, ML-Inference "
+        "決め方 `uplift_estimator.json`, 前処理のレシピのコピー "
+        "`uplift_recipe.yaml`, 学習した重みとコピーした定義から, ML-Inference "
         f"の効果の一式 ({version}) を実験の `inference/` に作る (config の "
-        "`data.source` の元の表があれば, 一式の効果を実験の効果と比べて "
-        "`train.log` に書く. 仮のモデルでは作らない). 一式は新しい行に"
+        "`data.source` の元の表があれば, 推論の一式の効果を実験の効果と比べて "
+        "`train.log` に書く. 仮のモデルでは作らない). 推論の一式は新しい行に"
         "レシピの前処理をかけて効果を出す. 推論の 1 回で, 効果の高い順に"
         f"配る数の上限 ({budget}) まで配る (受け渡しの推論の意思決定 "
         "`{type: treat, budget}` は ML-Inference の効果の一式が読む形). "
         "効果は見積もりで, 無作為に配った記録を前提にする. 配った効果は"
         "配る相手を無作為に分けて試して確かめる",
-        "", "`train.py` の印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
+        "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)

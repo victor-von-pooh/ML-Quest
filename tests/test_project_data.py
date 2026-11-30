@@ -1005,7 +1005,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
     assert (copies / "mine.txt").is_file() and (copies / "own").is_dir()
     with pytest.raises(ValueError, match="絶対パス"):
         prune_copies(copies, "relative.csv")
-    with pytest.raises(ValueError, match="写し先そのもの"):
+    with pytest.raises(ValueError, match="コピー先そのもの"):
         attach_data(problem, copies, copy_to=copies)
 
     # 写し先の中の別のファイルは元の場所を持たない
@@ -1312,7 +1312,7 @@ def test_problem_origin(tmp_path: Path) -> None:
     # 崩した値と相対パスは無いものとして扱う. 自分を指す場所と空は誤り
     assert problem_origin(dict(copied, origin="rel/problem.yaml")) is None
     assert problem_origin(dict(copied, origin=3)) is None
-    with pytest.raises(ValueError, match="写しです"):
+    with pytest.raises(ValueError, match="コピーです"):
         make_project(problem, tmp_path / "self", origin=tmp_path / "self")
     with pytest.raises(ValueError, match="空です"):
         make_project(problem, tmp_path / "empty", origin=" ")

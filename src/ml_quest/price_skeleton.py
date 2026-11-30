@@ -33,7 +33,7 @@ PRICE_HEAD = '''"""
 入力の最後の列に入れて売れた数を学び, 商品ごとに値段の候補の中で上限を
 超えない, 利益 ((値段 − 原価) × 予測した数) が最も大きい値段を選んで, その
 評価 (売れた数の誤差, 値段の弾力性, 見込みの利益の比べ), 推論の段階が読む
-成果物と推論の一式を残す骨組みなので, 印 (TODO) の所を書き足す
+成果物と推論の一式を残す骨組みなので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -86,7 +86,7 @@ CHOICES_FILE = "price_choices.csv"
 ESTIMATOR_FILE = "price_estimator.json"
 
 # 成果物の版 (price_estimator.json の format_version. price_choices.csv
-# の列もこの版に従う) と, 実験に写す前処理のレシピ (ML-EDA の当てはめた値を
+# の列もこの版に従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
 # 含む recipe.yaml) の名前
 ESTIMATOR_VERSION = 1
 RECIPE_FILE = "price_recipe.yaml"
@@ -486,7 +486,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     errors: list[str]
         誤りの文 (定義が無いか誤りが無ければ空)
     """
-    # ML-ModelControl の確かめ (定義の無いうちは読み込み無し. 読めない
+    # ML-ModelControl の確認 (定義の無いうちは読み込み無し. 読めない
     # 定義も例外でなく誤りの文)
     if spec is None:
         return []
@@ -526,30 +526,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -1002,7 +1002,7 @@ def write_results(
     run_dir: Path
         実験のディレクトリ
     dataset: Path
-        ML-EDA の値段を変えた記録の表のディレクトリ (recipe.yaml を写す)
+        ML-EDA の値段を変えた記録の表のディレクトリ (recipe.yaml をコピーする)
     chosen: dict
         分割の名前から choose_prices の結果
     info: dict
@@ -1040,7 +1040,7 @@ def write_results(
     pd.concat(tables, ignore_index=True).to_csv(run_dir / CHOICES_FILE,
                                                 index=False)
 
-    # 推論の段階が読む前処理のレシピの写しと値段の決め方 (新しい行は
+    # 推論の段階が読む前処理のレシピのコピーと値段の決め方 (新しい行は
     # レシピの前処理の後の features から. 値段の列は最後)
     shutil.copy(dataset / "recipe.yaml", run_dir / RECIPE_FILE)
     train = chosen["train"]
@@ -1073,7 +1073,7 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (元の表の場所, 一式の名前)
+        config (元の表の場所, 推論の一式の名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -1094,10 +1094,10 @@ def make_inference(
         )
         return
 
-    # 定義を写せなかった実験の一式の省略 (一式は実験に写した定義を読む)
+    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験に写せなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1203,7 +1203,7 @@ def main() -> None:
     width = len(features)
     scale = units_scale(splits)
 
-    # モデルの定義の確かめ (誤りなら出力先を作る前の停止)
+    # モデルの定義の確認 (誤りなら出力先を作る前の停止)
     spec = project_spec(cfg)
     errors = spec_errors(spec, width)
     if errors:
@@ -1233,8 +1233,8 @@ def main() -> None:
                                    current[split], cfg)
               for split, part in splits.items()}
 
-    # 実験だけで見直すための問題の設定の写し (元の問題の場所
-    # origin も. モデルの定義の写しは ML-Found の start_experiment)
+    # 実験だけで見直すための問題の設定のコピー (元の問題の場所
+    # origin も. モデルの定義のコピーは ML-Found の start_experiment)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     print(f"保存先: {run_dir}")
@@ -1296,7 +1296,7 @@ data:
   # ML-EDA の値段を変えた記録の表 (task: price. プロジェクトのディレクトリ
   # から. 学習に使う列の最後が値段の列)
   dataset: $dataset
-  # 入れた表の写し (プロジェクトのディレクトリから. 入れていなければ null)
+  # 入れた表のコピー (プロジェクトのディレクトリから. 入れていなければ null)
   source: $source
   # 行のバッチの大きさ
   batch_size: 128
@@ -1479,7 +1479,7 @@ def price_readme(
         "列の偏りを確かめる). 分割は値段の段で層を作る `stratified`. 骨組みは"
         "数の列だけを読むので, 欠けた値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
-        + (f". 入れた表はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
     ]
 
@@ -1493,7 +1493,7 @@ def price_readme(
         "ならないよう最後に softplus をかける). 学習に"
         "使う列の数は `train.log` の初めの行に出る. ML-ModelControl の同梱"
         "の例 `tabular_price` の入力の幅を列の数に合わせて使える. 定義が無い"
-        "うちは, `train.py` の `PlaceholderModel` (印 TODO. 動くことを確か"
+        "うちは, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを確か"
         "めるだけの小さなモデル) で学習する (config の "
         "`model.placeholder: true` がその目印)"
     )
@@ -1518,7 +1518,7 @@ def price_readme(
         "利益の比べを `evaluations/price_<分割>.json` に書く. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
         "重み `final_model.pt`, 商品ごとの選んだ値段 `price_choices.csv`, "
-        "値段の決め方 `price_estimator.json` と前処理のレシピの写し "
+        "値段の決め方 `price_estimator.json` と前処理のレシピのコピー "
         "`price_recipe.yaml`)"
     )
 
@@ -1528,17 +1528,17 @@ def price_readme(
             f"{decision['max_change']}. config の `price`")
     lines += [
         "4. **推論** (ML-Inference): 学習の後に, 実験の値段の"
-        "決め方 `price_estimator.json`, 前処理のレシピの写し "
-        "`price_recipe.yaml`, 学習した重みと写した定義から, ML-Inference "
+        "決め方 `price_estimator.json`, 前処理のレシピのコピー "
+        "`price_recipe.yaml`, 学習した重みとコピーした定義から, ML-Inference "
         "の値段の一式を実験の `inference/` に作る (config の `data.source` "
-        "の元の表があれば, 一式の選んだ値段を実験の選んだ値段と比べて "
-        "`train.log` に書く. 仮のモデルでは作らない). 一式は新しい行の値段"
+        "の元の表があれば, 推論の一式の選んだ値段を実験の選んだ値段と比べて "
+        "`train.log` に書く. 仮のモデルでは作らない). 推論の一式は新しい行の値段"
         "の列を今の値段とし, 候補の値段で売れた数を予測して, 上限の中で"
         f"利益が最も大きい値段を選ぶ ({rule}. 受け渡しの推論の意思決定 "
         "`{type: price, candidates, max_change}` は ML-Inference の値段の"
-        "一式が読む形). 選ぶ値段は見積もりで, 試しに値段を変えた記録を前提"
+        "推論の一式が読む形). 選ぶ値段は見積もりで, 試しに値段を変えた記録を前提"
         "にする. 値段を変えた効き目は値段を試して確かめる",
-        "", "`train.py` の印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
+        "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)

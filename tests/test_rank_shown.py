@@ -20,13 +20,13 @@ from test_rank_skeleton import (  # noqa: E402
 SHOWS = 800
 PER_SHOW = 5
 
-# 見せただけの記録のある反応の表の列
+# 表示だけの記録のある反応の表の列
 COLUMNS = ["member", "item_id", "ts", "qty", "shown_only", "pid"]
 
 
 def shown_problem(presentation: bool = True) -> dict:
     """
-    見せただけの印の列 (と提示の列) に答えた並べるの問題の設定を作る関数
+    表示だけのフラグの列 (と提示の列) に答えた並べるの問題の設定を作る関数
 
     Parameters
     ----------
@@ -49,7 +49,7 @@ def shown_problem(presentation: bool = True) -> dict:
 
 def write_shown(root: Path) -> Path:
     """
-    提示ごとに 1 件を選び, 残りを見せただけにした合成の反応の表を作る関数
+    提示ごとに 1 件を選び, 残りを表示だけにした合成の反応の表を作る関数
 
     Parameters
     ----------
@@ -61,7 +61,7 @@ def write_shown(root: Path) -> Path:
     path: Path
         CSV のファイル (member, item_id, ts, qty, shown_only, pid)
     """
-    # 利用者は番号を 4 で割った余りのまとまりの品物を選び, 見せただけの
+    # 利用者は番号を 4 で割った余りのまとまりの品物を選び, 表示だけの
     # 品物は他のまとまりから. 選んだ行の印は空
     np = pytest.importorskip("numpy")
     pd = pytest.importorskip("pandas")
@@ -110,7 +110,7 @@ def negative_rows(log: str) -> dict:
 
 def test_shown_questions() -> None:
     """
-    見せただけの印と提示の列の問いが任意で, 受け渡しと確かめに入ることを
+    表示だけのフラグと提示の列の問いが任意で, 受け渡しと確かめに入ることを
     確かめる関数
 
     Parameters
@@ -143,7 +143,7 @@ def test_shown_questions() -> None:
 
 def test_shown_training(tmp_path: Path) -> None:
     """
-    見せただけの記録のある表で, 骨組みが見せただけの品物を負の例にし,
+    表示だけの記録のある表で, 骨組みが表示だけの品物を負の例にし,
     1 回の提示の中の順位を人気順と並べて評価し, 学習の前に求めた数と
     train.log の数が合うことを確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
@@ -175,7 +175,7 @@ def test_shown_training(tmp_path: Path) -> None:
         assert words in readme, words
     run, _ = train(project)
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "見せただけの記録: train" in log and "学習の負の例: train" in log
+    assert "表示だけの記録: train" in log and "学習の負の例: train" in log
     assert negative_rows(log)["train"] > 0
     assert "の提示の中の順位" in log
 
@@ -244,7 +244,7 @@ def test_shown_by_time(tmp_path: Path) -> None:
                        .read_text(encoding="utf-8"))
     assert table["rows"][0]["presentations"] > 0
 
-    # 印に答えなければ, 見せただけの行も反応の強さの決まりで読む (今どおり)
+    # 印に答えなければ, 表示だけの行も反応の強さの決まりで読む (今どおり)
     plain = answer(rank_problem(), "information.columns", COLUMNS)
     plain = attach_data(plain, str(source),
                         copy_to=str(tmp_path / "plain"))
@@ -266,7 +266,7 @@ def test_shown_functions(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 番号にした反応と見せただけの記録 (提示 a は 2 件, b は無し)
+    # 番号にした反応と表示だけの記録 (提示 a は 2 件, b は無し)
     module = script_module(tmp_path)
     pd = pytest.importorskip("pandas")
     np = pytest.importorskip("numpy")
@@ -276,13 +276,13 @@ def test_shown_functions(tmp_path: Path) -> None:
     shown = pd.DataFrame({"user": [0, 0, 0], "item": [2, 3, 0],
                           "key": [("u0", 1)] * 3})
 
-    # 見せただけの品物が無い提示の行は -1, 同じ種で同じ負の例
+    # 表示だけの品物が無い提示の行は -1, 同じ種で同じ負の例
     paired = module.attach_negatives(frame, shown, 0)
     assert paired["negative"].iloc[1] == -1
     assert paired["negative"].iloc[0] in (0, 2, 3)
     assert paired.equals(module.attach_negatives(frame, shown, 0))
 
-    # 提示の組は選んだ品物と同じ品物を見せただけから除く
+    # 提示の組は選んだ品物と同じ品物を表示だけから除く
     pairs = module.presentation_pairs(frame, shown)
     assert pairs == [(0, [0], [2, 3])]
 
@@ -305,7 +305,7 @@ def test_shown_functions(tmp_path: Path) -> None:
 
 def test_shown_split(tmp_path: Path) -> None:
     """
-    見せただけの記録を, 同じ提示の選んだ行の分割に合わせ, 選んだ行の無い
+    表示だけの記録を, 同じ提示の選んだ行の分割に合わせ, 選んだ行の無い
     提示の行は自分の時刻で分けることを確かめる関数 (PyTorch と段階の
     ライブラリが無ければ飛ばす)
 

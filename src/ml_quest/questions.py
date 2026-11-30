@@ -10,7 +10,7 @@ SECTIONS = {
     6: "予測の時点で使える情報",
     7: "損得と制約",
     8: "学習で見る指標",
-    9: "効果の確かめ方",
+    9: "効果の確認方法",
     10: "運用",
 }
 
@@ -275,7 +275,7 @@ TARGET_SOURCES = [
     {"value": "files", "label": "対のファイル (入力ごとの正解のファイル)"},
     {"value": "self", "label": "自分自身 (隠して当てる, 元に戻す)"},
     {"value": "none", "label": "無い"},
-    {"value": "few", "label": "少し (確かめの組だけ)"},
+    {"value": "few", "label": "少し (確認の組だけ)"},
     {"value": "process", "label": "今の処理の出力 (シミュレーション, 今の"
      "計算)"},
     {"value": "objective", "label": "目的の式 (方程式の残差, 再描画の誤差)"},
@@ -672,7 +672,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "0 から 1 で 0.05)"},
     {"id": "issue.guard.measure", "section": 2, "kind": "text",
      "required": False, "when": HAS_GUARD, "title": "どう測りますか",
-     "help": "確かめ (9) と運用 (10) で同じ測り方を使います. 例: 閉店の 2 時間前に棚が空の品と日を数える"},
+     "help": "確認 (9) と運用 (10) で同じ測り方を使います. 例: 閉店の 2 時間前に棚が空の品と日を数える"},
 
     # 3. 分解
     {"id": "decomposition", "section": 3, "kind": "levers",
@@ -716,7 +716,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.target.source", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": TARGET_SOURCES,
      "title": "正解は誰が, いつ, どう確定させますか (正解の出どころ)",
-     "help": "確かめ方と, 漏れの型がほぼこれで決まります. 例: データの列にある, 今の処理で作れる, 無い"},
+     "help": "確認方法と, 漏れの型がほぼこれで決まります. 例: データの列にある, 今の処理で作れる, 無い"},
     {"id": f"{PART}.target.process.name", "section": 5, "kind": "text",
      "required": True,
      "when": [USES_ML, {"id": f"{PART}.target.source",
@@ -751,14 +751,16 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.ready.weights", "section": 5, "kind": "text",
      "required": True, "when": READY, "title": "重みの名前 (版) は何ですか",
      "help": "出どころでの学習済みの重みの名前. 名前ごとに重みが決まる. 例: IMAGENET1K_V1 (torchvision の I"
-             "mageNet で学んだ重み). DEFAULT と書くと, 一式を作るときの出どころの既定の重みを使い, 一式にはその版の名前"
+             "mageNet で学んだ重み). DEFAULT と書くと, 推論の一式を作るときの出どころの既定の重みを使い, "
+             "推論の一式にはその版の名前"
              " (IMAGENET1K_V1 など) を残します. 出どころの既定が変わると別の重みになるので, 決まった重みを使うなら版まで"
              "書きます"},
     {"id": f"{PART}.ready.sha256", "section": 5, "kind": "text",
      "required": False, "when": READY,
      "title": "重みの hash (SHA-256) は何ですか (決めておくなら)",
-     "help": "書くと, 一式を作るときに読んだ重みの hash と比べ, 違えば作りません. 16 進の 64 文字. 分からなければ空のまま"
-             " (一式を作ると求めた hash が出るので, それを書くと次から同じ重みに固定できる)"},
+     "help": "書くと, 推論の一式を作るときに読んだ重みの hash と比べ, 違えば作りません. "
+             "16 進の 64 文字. 分からなければ空のまま"
+             " (推論の一式を作ると求めた hash が出るので, それを書くと次から同じ重みに固定できる)"},
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために, 何が分かればよいか. 文で. 例: 作る量"
@@ -800,9 +802,9 @@ QUESTIONS: list[dict[str, Any]] = [
              ")"},
     {"id": "data.source", "section": 5, "kind": "source",
      "required": False, "when": USES_ML, "title": "手元のデータはどこにありますか",
-     "help": "あれば入れると, 後の問いの答えの候補 (目的の列, 時刻の列, 漏れの疑いのある列など) と確かめが出ます. 画面ではデータ"
-             "を問題の設定の置き場に写す (元のファイルは変えない). 課題, 指標, 分解, 決めることはデータ無しで答える (データから考"
-             "え始めると, 何が予測できるかが先に立つため)"},
+     "help": "あれば入れると, 後の問いの答えの候補 (目的の列, 時刻の列, 漏れの疑いのある列など) と確認が出ます. 画面ではデータ"
+             "を問題の設定の保存場所にコピーする (元のファイルは変えない). 課題, 指標, 分解, "
+             "決めることはデータ無しで答える (データから考え始めると, 何が予測できるかが先に立つため)"},
     {"id": "information.columns", "section": 5, "kind": "list",
      "required": True, "when": COLUMNS_ASKED, "title": "使えるデータの列はどれですか",
      "help": "データのファイルから読める (画面では「ファイルから読む」). 後の問いで, この中から目的の列と使ってよい列 (並べるなら, "
@@ -818,7 +820,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.rank.time", "section": 5, "kind": "column",
      "required": True, "when": RANK, "title": "反応の時刻の列はどれですか",
      "help": "反応を時刻の順に並べ, 古い反応で学び, 新しい反応で確かめる "
-             "(無作為に分けると, 先の反応を学習に使って確かめが甘くなる). "
+             "(無作為に分けると, 先の反応を学習に使って確認が甘くなる). "
              "数か日時の列"},
     {"id": f"{PART}.rank.reaction", "section": 5, "kind": "column",
      "required": False, "when": RANK,
@@ -827,9 +829,9 @@ QUESTIONS: list[dict[str, Any]] = [
              "反応を 1, 他を 0 にした列を作ってから選びます. 無ければ空のまま (全ての行を反応とみなす)"},
     {"id": f"{PART}.rank.shown", "section": 5, "kind": "column",
      "required": False, "when": RANK,
-     "title": "見せただけの印の列はどれですか (あれば)",
+     "title": "表示だけのフラグの列はどれですか (あれば)",
      "help": "利用者に見せたが選ばれなかった品物の行に真 (true か 1) を付けた列. 選んだ行は偽 (false か 0) か空のまま"
-             ". 1 行が見せた品物 1 件で, 選んだ反応と見せただけの記録を 1 つの表に置きます. あれば, 見せただけの品物を学習の負"
+             ". 1 行が見せた品物 1 件で, 選んだ反応と表示だけの記録を 1 つの表に置きます. あれば, 表示だけの品物を学習の負"
              "の例にし, 1 回の提示の中で選んだ品物を上に並べられたかも確かめます. 無ければ空のまま (選んだ反応だけで学ぶ). 例: s"
              "hown_only"},
     {"id": f"{PART}.rank.presentation", "section": 5, "kind": "column",
@@ -855,8 +857,8 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.group.k", "section": 5, "kind": "number",
      "required": True, "when": GROUP_ANY,
      "title": "いくつの群に分けますか",
-     "help": "2 以上の整数. 人が見分けて扱える数にします. 分からなければ 4 などで始め, 学習の段階 (既製の埋め込みでは一式づくり)"
-             " で config の group.k を変えて, 群のまとまりと安定性を比べます"},
+     "help": "2 以上の整数. 人が見分けて扱える数にします. 分からなければ 4 などで始め, 学習の段階 "
+             "(既製の埋め込みでは推論の一式づくり) で config の group.k を変えて, 群のまとまりと安定性を比べます"},
     {"id": f"{PART}.group.stability", "section": 5, "kind": "choice",
      "required": True, "when": GROUP_ANY, "choices": GROUP_STABILITIES,
      "title": "群の安定性はどう作り直して数えますか",
@@ -866,8 +868,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True,
      "when": [*ANOMALY, {"id": f"{PART}.target.source", "equals": "few"}],
      "title": "異常の正解の列はどれですか",
-     "help": "異常の行は 1 か真, 正常の行は 0 か偽の列. 正解の無い行は空のまま (正常と見なす). 異常の行にだけ印を付けた表でもよ"
-             "いです. 例: is_anomaly"},
+     "help": "異常の行は 1 か真, 正常の行は 0 か偽の列. 正解の無い行は空のまま (正常と見なす). "
+             "異常の行にだけ目印を付けた表でもよいです. 例: is_anomaly"},
     {"id": f"{PART}.anomaly.id", "section": 5, "kind": "column",
      "required": False, "when": ANOMALY,
      "title": "行の id の列はどれですか (あれば)",
@@ -990,7 +992,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.group_column", "section": 5, "kind": "column",
      "required": False, "when": COLUMN_TARGET,
      "title": "同じ相手の行をまとめる列はどれですか (分割をまたがせない)",
-     "help": "1 人の会員, 1 台の機械に行が何行もあるとき, 学習と確かめに同じ相手が入ると, 確かめが甘くなる (覚えた相手を当てるだけ"
+     "help": "1 人の会員, 1 台の機械に行が何行もあるとき, 学習と確認に同じ相手が入ると, 確認が甘くなる (覚えた相手を当てるだけ"
              "になる). 書くと, データの分析の段階で相手ごとに分けます. 例: member_id. 無ければ空のまま"},
     {"id": f"{PART}.positive", "section": 5, "kind": "text",
      "required": False,
@@ -1010,7 +1012,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "時刻の順で分けて確かめるなら, その時刻の列はどれですか",
      "help": "使うときは過去から先を当てるなら (今月の申し込みで来月の解約を"
              "当てるなど), 先の期間を検証用とテスト用に残すと, 使うときの当たり"
-             "具合に近い確かめになる (無作為に分けると, 先の様子を学習に使って"
+             "具合に近い確認になる (無作為に分けると, 先の様子を学習に使って"
              "甘くなる). 時刻の列を学習に使わない列にしてもよい (分けるのにだけ"
              "使う). 無ければ空のまま"},
     {"id": f"{PART}.series_by", "section": 5, "kind": "columns",
@@ -1038,7 +1040,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.consumer", "section": 5, "kind": "choice",
      "required": False, "when": USES_ML, "choices": CONSUMERS,
      "title": "出力を誰が (何が) 使いますか",
-     "help": "使い道で, 確かめ方と要る精度が変わります. 人が見るなら説明, 自動で決めるなら損得 (7 の節), 後段に渡すなら後段が求め"
+     "help": "使い道で, 確認方法と要る精度が変わります. 人が見るなら説明, 自動で決めるなら損得 (7 の節), 後段に渡すなら後段が求め"
              "る形と精度"},
     {"id": f"{PART}.downstream", "section": 5, "kind": "text",
      "required": False, "when": [USES_ML, DOWNSTREAM],
@@ -1085,7 +1087,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (守る指標)",
-     "help": "推論の 1 回 (1 日分の記録など) で, 度合いの高い順に人の確かめに回す件数の上限 (1 以上の整数). これを超えて回す"
+     "help": "推論の 1 回 (1 日分の記録など) で, 度合いの高い順に人の確認に回す件数の上限 (1 以上の整数). これを超えて回す"
              "と確かめきれません. 評価の上位 K 件の適合率もこの K で数えます. 例: 20"},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,

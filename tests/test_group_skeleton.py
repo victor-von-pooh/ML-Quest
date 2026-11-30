@@ -531,7 +531,7 @@ def test_group_project(tmp_path: Path) -> None:
                   "contrastive_encoder", "調整ランド指数",
                   "group_stability.json", "group_summary.json",
                   "group_assignments.csv", "inference/", "推論の段階",
-                  "仮のモデルでは一式を作らない",
+                  "仮のモデルでは推論の一式を作らない",
                   "種を変えて作り直す"):
         assert words in readme, words
     assert "守る指標" not in readme
@@ -898,7 +898,7 @@ def check_bundle_skips(project: Path, run: Path, root: Path) -> None:
     assert "仮のモデル (PlaceholderModel)" in info[-1]
     spec = project / "models" / "model.yaml"
     names["make_inference"](cfg, spec, dataset, copied, experiment)
-    assert "定義を実験に写せなかった" in info[-1]
+    assert "定義を実験にコピーできなかった" in info[-1]
     assert not copied.exists()
 
     # 埋め込みの出力の無い定義は, ML-Inference の誤りを警告に残す

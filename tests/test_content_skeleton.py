@@ -621,7 +621,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     assert yaml.safe_load((runs[0] / "model_spec.yaml").read_bytes()) == (
         yaml.safe_load(copied)
     )
-    assert "写せなかった" not in log
+    assert "コピーできなかった" not in log
 
     # 答えた今のやり方での指標の値と, テスト用の正解率を並べた表
     table = json.loads((runs[0].parent / "evaluations" / "baseline_test.json")

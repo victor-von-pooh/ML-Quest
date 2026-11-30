@@ -24,7 +24,7 @@ GENERATE_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 ML-EDA の画像のデータセットで, 条件の無い拡散のモデル (雑音を加えた画像
-から加えた雑音を当てる) を学ぶ骨組みなので, 印 (TODO) の所を書き足す
+から加えた雑音を当てる) を学ぶ骨組みなので, 目印 (TODO) の所を書き足す
 """
 import math
 from pathlib import Path
@@ -557,30 +557,30 @@ def spec_file(
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     experiment: Experiment
-        実験 (ML-Found が実験に写した定義の場所 model_spec_path と, 写した
+        実験 (ML-Found が実験にコピーした定義の場所 model_spec_path と, コピーした
         元の定義 model_spec_source)
 
     Returns
     ----------
     path: Optional[Path]
-        ML-Found が実験に写した定義. 写せなければプロジェクトの定義. 定義
+        ML-Found が実験にコピーした定義. コピーできなければプロジェクトの定義. 定義
         が無ければ None
     base_dir: Optional[Path]
-        相対の参照の起点 (写しなら元の定義のディレクトリ. 他は None)
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. 他は None)
     """
     # 定義が無いうちは仮のモデル
     if spec is None:
         return None, None
 
-    # 写しの相対の参照は元の定義の場所から (写しの隣には重みが無い)
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # 写しが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を知らせて, プロジェクトの定義
     experiment.logger.warning(
-        "モデルの定義を実験に写せなかったので, 学習のプロジェクトの定義から"
+        "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
     )
     path = spec
@@ -738,7 +738,7 @@ def make_inference(
     Parameters
     ----------
     cfg: Any
-        config (一式の名前と ddim の設定)
+        config (推論の一式の名前と ddim の設定)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     shape: list
@@ -752,7 +752,7 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
@@ -761,7 +761,7 @@ def make_inference(
         )
         return
 
-    # 学習と同じ雑音の予定の ddim で, データセットを持たない一式 (件数と
+    # 学習と同じ雑音の予定の ddim で, データセットを持たない推論の一式 (件数と
     # 種で作る)
     from ml_inference import make_bundle
     state, time = noise_inputs(spec)
@@ -826,7 +826,7 @@ def main() -> None:
               "の割合を大きくして書き出してください")
         sys.exit(1)
 
-    # 繰り返しの回数と, モデルの定義の確かめ (誤りなら出力先を作る前に
+    # 繰り返しの回数と, モデルの定義の確認 (誤りなら出力先を作る前に
     # 止まる)
     if not 1 <= cfg.diffusion.sample_steps <= cfg.diffusion.train_steps:
         print("config の diffusion.sample_steps は 1 から "
@@ -890,8 +890,8 @@ def main() -> None:
                                make_schedule(cfg), x_valid, cfg)
     trainer.fit(train_loader, valid_loader)
 
-    # 実験だけで見直せるように, 問題の設定の写し (元の問題の場所
-    # origin も残る. モデルの定義は ML-Found が start_experiment で写す)
+    # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
+    # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする)
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
@@ -998,7 +998,7 @@ fid:
   # の画像との FID を数える. 特徴は inception (pytorch-fid の学習済みの
   # Inception. 初めて使うときに重み (約 91 MB) を取る) か pixels (画素を
   # そのまま並べたもの. 重みを取らずに動くことを確かめるだけで, 他の FID
-  # と比べられない. 画素の次元の共分散を求めるので, 小さな画像の確かめ用)
+  # と比べられない. 画素の次元の共分散を求めるので, 小さな画像の確認用)
   features: inception
   # Inception の特徴の次元 (64, 192, 768, 2048. 論文などの FID と比べる
   # のは 2048). FID は件数で偏るので, 比べる FID は同じ件数で数える
@@ -1169,11 +1169,11 @@ def generate_readme(
         "に残す. FID の特徴は ML-Found の追加の依存 `fid` (pytorch-fid) の "
         "Inception で, 初めて使うときに学習済みの重み (約 91 MB) を取る "
         "(ネットワークの無い計算機には, 一度取った PyTorch のキャッシュを"
-        "写す). FID は件数で偏るので, 比べる FID は同じ件数で数え, 件数は"
+        "コピーする). FID は件数で偏るので, 比べる FID は同じ件数で数え, 件数は"
         "特徴の次元 (`fid.dims`. 既定 2048) より多くする (少ないと目安に"
         "とどまる). `fid.features: pixels` は画素をそのまま特徴にして重みを"
         "取らずに動くことを確かめるだけのもので, 画素の次元の共分散を求める"
-        "ので小さな画像の確かめ用 (大きな画像では重い). "
+        "ので小さな画像の確認用 (大きな画像では重い). "
     )
     lines += [
         "", "## 次にすること", "",
@@ -1189,7 +1189,7 @@ def generate_readme(
         "そろえる. チャンネルの数 (灰色と色付き) がそろわないなら, "
         "`grayscale` (1 チャンネル) か `rgb` (3 チャンネル) を足してそろえる"
         " (どちらもそろわないまま ML-EDA は書き出さない)"
-        + (f". 入れた画像はこのフォルダの `{raw}` に写した" if raw
+        + (f". 入れた画像はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
@@ -1197,7 +1197,7 @@ def generate_readme(
         "チャンネル, 高さ, 幅) の float32) と時刻 ((バッチ,) の int64. "
         "`dtype: int64` の入力を時刻とみなす) の 2 つ, 出力は画像と同じ形の"
         "加えた雑音の予測. 時刻の埋め込みは `op.SinusoidalEmbedding`. 定義"
-        "が無いうちは, `train.py` の `PlaceholderModel` (印 TODO. 動くことを"
+        "が無いうちは, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを"
         "確かめるだけの小さなモデル) で学習する (config の "
         "`model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 画像は"
@@ -1221,8 +1221,8 @@ def generate_readme(
         "画像を作る. 手順は学習と同じ雑音の予定の `ddim`) を作る. 推論の段階でその"
         " `inference/` を登録し, 件数と種を渡すと画像が返る (値は"
         "データセットと同じ 0 から 1 の尺度で, 外に出ることもある). 仮の"
-        "モデル (`PlaceholderModel`) は定義が無いので一式を作らない",
-        "", "`train.py` の印 (TODO) の所 (モデルなど) は書き足す. 問題を"
+        "モデル (`PlaceholderModel`) は定義が無いので推論の一式を作らない",
+        "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]
     text = "\n".join(lines)
