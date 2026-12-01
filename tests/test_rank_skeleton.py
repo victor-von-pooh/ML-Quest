@@ -535,7 +535,7 @@ def test_rank_training(tmp_path: Path) -> None:
     # 学習の前に求めた数と分割の行の数が, train.log の初めの行と同じ
     dataset = record_project(problem, project)["project"]["dataset"]
     encoding = rank_encoding(problem, dataset)
-    assert (f"利用者の数: {encoding['users']}, アイテムの数: "
+    assert (f"利用者の数: {encoding['users']}, 品物の数: "
             f"{encoding['items']}. 反応: " + ", ".join(
                 f"{name} {rows} 行"
                 for name, rows in encoding["rows"].items())) in log

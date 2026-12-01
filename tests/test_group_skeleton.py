@@ -648,7 +648,7 @@ def test_group_functions(tmp_path: Path) -> None:
     )
     frame, ids = names["read_rows"](path, plain)
     assert list(frame.columns) == ["spend"] and ids.tolist() == ["x", "y"]
-    for change, words in (({"columns": ["spend", "id"]}, "グループ分けに使う列 id"),
+    for change, words in (({"columns": ["spend", "id"]}, "群を作る列 id"),
                           ({"id": "split"}, "行を見分ける列 split")):
         changed = omegaconf.OmegaConf.merge(plain, {"group": change})
         with pytest.raises(ValueError, match=words):
