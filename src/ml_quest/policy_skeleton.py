@@ -1368,7 +1368,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "4. **方策パッケージと安全上の制約を付けた評価** (ML-Inference): 学習"
         "の後に, 安全上の制約と一緒に実験の中の `policy/` に方策パッケージを書き出し, "
         "読み込み直して安全上の制約を当てたまま環境で動かした結果をガードレール指標の表 "
-        "`evaluations/guarded_episodes.json` に書く. 方策パッケージには方策の頭の重み"
+        "`evaluations/guarded_episodes.json` に書く. 方策パッケージには方策ヘッドの重み"
         "と定義のコピー (`policy/model.yaml`. `policy.json` の "
         "`metadata.model.spec`) が入り, ML-Inference の `load_policy(<policy/"
         ">)` (推論の段階の画面) がモデルを渡さずに定義から組み立てて読み, "

@@ -130,7 +130,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
     "図形の写真の仕分け (自前の学習)": [
         ("issue.owner", "部品の検査の担当"),
         ("issue.pain", "検査の写真に写る部品の形を人が見て仕分けていて, "
-                       "見削除しと時間がかさむ"),
+                       "見落としと時間がかさむ"),
         ("issue.current", "担当が写真を 1 枚ずつ見て, 丸と四角に分ける"),
         ("issue.kpi.name", "仕分けの間違いの件数"),
         ("issue.kpi.unit", "件 / 月"),

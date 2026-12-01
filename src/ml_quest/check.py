@@ -944,8 +944,8 @@ def check_evaluation(problem: dict) -> list[dict]:
     if decision.get("type") == "select" and method == "backtest":
         found.append(finding(
             "warning", "verification.method",
-            "対象を選ぶ行動 (引き止めなど) の効果は, 過去のデータでたどり直す"
-            "だけでは分かりません. 実際に試すことも考えてください"
+            "対象を選ぶ行動 (引き止めなど) の効果は, バックテストだけでは"
+            "分かりません. 実際に試すことも考えてください"
         ))
     if not get_value(problem, "operation.stop"):
         found.append(finding(

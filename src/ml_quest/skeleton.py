@@ -1084,7 +1084,7 @@ def project_readme(
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
     # 次にすること (受け渡しの値を各段階で選ぶ)
-    split = {"time": "時刻の順 (予測期間を検証用とテスト用に)",
+    split = {"time": "時刻の順 (後の期間を検証用とテスト用に)",
              "group": f"相手ごと (`{data.get('group_column')}` の同じ値を"
                       "同じ分割に)",
              "stratified": "層別 (クラスの割合をそろえて)"}.get(

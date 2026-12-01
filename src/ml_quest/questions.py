@@ -936,7 +936,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "決めた記録では, 値段の効き方を取り違える). 売れ行きの予測の入力の最後の列になります. 例: price"},
     {"id": f"{PART}.price.units", "section": 5, "kind": "column",
      "required": True, "when": PRICE, "title": "販売数の列はどれですか",
-     "help": "その値段で販売数の列 (0 以上の数). 予測する値. 例: units"},
+     "help": "その値段での販売数の列 (0 以上の数). 予測する値. 例: units"},
     {"id": f"{PART}.price.cost", "section": 5, "kind": "column",
      "required": False, "when": PRICE, "title": "原価の列はどれですか (あれば)",
      "help": "商品 1 つを仕入れるか作るのにかかる値段の列 (0 以上の数). 利益"
@@ -966,7 +966,7 @@ QUESTIONS: list[dict[str, Any]] = [
              ". 例: date"},
     {"id": f"{PART}.demand.units", "section": 5, "kind": "column",
      "required": True, "when": DEMAND, "title": "日ごとの販売数の列はどれですか",
-     "help": "その日に販売数の列 (0 以上の数). 予測期間の合計が予測する値で, 過去の販売数はずらした列にして予測に使います. 売れ"
+     "help": "その日の販売数の列 (0 以上の数). 予測期間の合計が予測する値で, 過去の販売数はずらした列にして予測に使います. 売れ"
              "なかった日は 0 の行を書く (記録の無い日は合計を作らない). 例: units"},
     {"id": f"{PART}.demand.stock", "section": 5, "kind": "column",
      "required": False, "when": DEMAND, "title": "在庫の数の列はどれですか (あれば)",
@@ -1024,7 +1024,7 @@ QUESTIONS: list[dict[str, Any]] = [
                "in": ["classification", "regression"]}],
      "title": "時刻の順で分けて確かめるなら, その時刻の列はどれですか",
      "help": "使うときは過去から先を当てるなら (今月の申し込みで来月の解約を"
-             "当てるなど), 予測期間を検証用とテスト用に残すと, 使うときの当たり"
+             "当てるなど), 後の期間を検証用とテスト用に残すと, 使うときの当たり"
              "具合に近い確認になる (無作為に分けると, 先の様子を学習に使って"
              "甘くなる). 時刻の列を学習に使わない列にしてもよい (分けるのにだけ"
              "使う). 無ければ空のまま"},
@@ -1206,9 +1206,9 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "verification.method", "section": 9, "kind": "choice",
      "required": True, "when": USES_ML,
      "choices": [
-         {"value": "backtest", "label": "過去のデータでたどり直す"},
+         {"value": "backtest", "label": "過去のデータでバックテストする"},
          {"value": "trial", "label": "実際に試す"},
-         {"value": "both", "label": "両方 (バックテストてから試す)"},
+         {"value": "both", "label": "両方 (バックテストしてから試す)"},
      ],
      "title": "効果をどう確かめますか",
      "help": "行動が結果を変える判断 (引き止めなど) は, 過去のデータからは効果が分からないので, 試すことが必要です"},
@@ -1216,7 +1216,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True,
      "when": [USES_ML,
               {"id": "verification.method", "in": ["backtest", "both"]}],
-     "title": "どの期間でバックテストますか", "help": "例: 過去 3 か月"},
+     "title": "どの期間でバックテストしますか", "help": "例: 過去 3 か月"},
     {"id": "verification.trial", "section": 9, "kind": "text",
      "required": True,
      "when": [USES_ML,

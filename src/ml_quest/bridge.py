@@ -1340,7 +1340,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if task == "forecasting" and method and method not in TIME_SPLITS:
         conflicts.append(finding(
             "warning", f"{PART}.task",
-            f"時系列の予測なのに, 分割が {method} です (予測期間で確かめる"
+            f"時系列の予測なのに, 分割が {method} です (後の期間で確かめる"
             "には時刻の順か, 相手ごとと時刻の順)"
         ))
 
