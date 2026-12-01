@@ -571,7 +571,7 @@ def test_table_training(tmp_path: Path) -> None:
     assert task["dataset"] == {"path": "outputs/dataset", "name": name,
                                "format_version": 1}
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "学んだデータそのものが正解" in log
+    assert "学習したデータそのものが正解" in log
 
     # 雑音だけの一式 (版 7): 学習と同じ雑音の予定の ddim で, 列の符号化を
     # 写した表の出力

@@ -634,7 +634,7 @@ def test_generate_training(tmp_path: Path) -> None:
     assert task["dataset"] == {"path": "outputs/dataset", "name": name,
                                "format_version": 1}
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "学んだデータそのものが正解" in log
+    assert "学習したデータそのものが正解" in log
     assert "EMA" in log and "テスト用の損失" in log
     assert "作るもの: 丸の画像" in log and "予測すること" not in log
     table = json.loads((run / "evaluations" / "test_loss.json")
