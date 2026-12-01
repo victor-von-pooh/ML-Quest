@@ -1068,7 +1068,7 @@ $stop_comment
   observation_low: null
   observation_high: null
   # 外れたときの動き (stop, handover, action. 問題の答え) と, action
-  # の場合の行動 (番号で選ぶ行動なら必要な)$fallback_comment
+  # の場合の行動 (番号で選ぶ行動なら必要)$fallback_comment
   fallback: $fallback
   fallback_action: $fallback_action
 ''')

@@ -427,7 +427,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
     any(find_spec(name) is None for name in (
         "torch", "PIL", "ml_eda", "ml_modelcontrol", "ml_inference"
     )),
-    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要な"
+    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要"
 )
 def test_search_run(tmp_path: Path) -> None:
     """
@@ -447,7 +447,7 @@ def test_search_run(tmp_path: Path) -> None:
     import numpy as np
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
-        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要な")
+        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要")
 
     # 作り物の出どころで書き出して動かす
     fake = tmp_path / "fake"
@@ -540,7 +540,7 @@ def test_search_run(tmp_path: Path) -> None:
     any(find_spec(name) is None for name in (
         "torch", "PIL", "ml_eda", "ml_modelcontrol", "ml_inference"
     )),
-    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要な"
+    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要"
 )
 def test_search_run_without_labels(tmp_path: Path) -> None:
     """
@@ -559,7 +559,7 @@ def test_search_run_without_labels(tmp_path: Path) -> None:
     # 版 15 の一式を作れる ML-Inference
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
-        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要な")
+        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要")
 
     # 種類のディレクトリの無い写真で動かす
     fake = tmp_path / "fake"

@@ -817,7 +817,7 @@ def main() -> None:
         sys.exit(1)
 
     # 画像 (データセットの 0 から 1 の値のまま学ぶ. 作る画像も同じ尺度).
-    # FID は共分散を求めるので, 数えるなら検証用の画像が 2 件以上必要な
+    # FID は共分散を求めるので, 数えるなら検証用の画像が 2 件以上必要
     x_train = dataset.tensors("train")[0]
     x_valid = dataset.tensors("valid")[0]
     shape = list(x_train.shape[1:])

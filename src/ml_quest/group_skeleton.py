@@ -1012,8 +1012,8 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     entry = inputs.get(FEATURE_INPUT)
     shape = entry.get("shape") if isinstance(entry, dict) else None
     if isinstance(shape, list) and shape and shape[-1] != width:
-        errors.append(f"入力 {FEATURE_INPUT} の最後の次元の大きさをエンコードした行の"
-                      f"幅 {width} にしてください (今は {shape[-1]})")
+        errors.append(f"入力 {FEATURE_INPUT} の最後の次元の大きさをエンコード後の"
+                      f"列数 {width} にしてください (今は {shape[-1]})")
 
     return errors
 
@@ -1296,8 +1296,8 @@ def main() -> None:
     width = features.shape[1]
     columns = feature_columns(encoding)
     if len(columns) != width:
-        print(f"特徴ごとの元の列の番号 ({len(columns)} 個) がエンコードした行の"
-              f"幅 ({width}) と合いません. encode_rows に足した特徴の元の"
+        print(f"特徴ごとの元の列の番号 ({len(columns)} 個) がエンコード後の"
+              f"列数 ({width}) と合いません. encode_rows に足した特徴の元の"
               "列の番号を feature_columns に足してください")
         sys.exit(1)
 
@@ -1641,7 +1641,7 @@ def group_readme(
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
         " (`models/model.yaml`) に保存する. 入力は行の特徴 `x` ((件数, エンコード"
-        "した行の幅) の float32) の 1 つ, 出力に埋め込み `embedding` と, "
+        "後の列数) の float32) の 1 つ, 出力に埋め込み `embedding` と, "
         "全ての組の類似度の表 `similarity` ((件数, 件数)). エンコード後の列数"
         "は `train.log` の初めの行に出る. ML-ModelControl の同梱の例 "
         "`contrastive_encoder` の入力の大きさと 1 段目の全結合の "
