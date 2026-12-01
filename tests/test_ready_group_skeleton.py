@@ -204,7 +204,7 @@ def run_bundle(
 def test_ready_group_questions() -> None:
     """
     まとめるで既製のモデルをそのまま使うと答えると, 一式づくりに渡す値と
-    群の数と安定性の数え方を問い, 群を作る列と学習の指標を問わないことを
+    グループの数と安定性の求め方を問い, グループ分けに使う列と学習の指標を問わないことを
     確かめる関数
 
     Parameters
@@ -244,7 +244,7 @@ def test_ready_group_questions() -> None:
 
 def test_ready_group_handoff() -> None:
     """
-    既製の埋め込みの群分けの受け渡しと要約の文を確かめる関数
+    既製の埋め込みのグループ分けの受け渡しと要約の文を確かめる関数
 
     Parameters
     ----------
@@ -270,14 +270,14 @@ def test_ready_group_handoff() -> None:
     sentences = describe(example_problem(EXAMPLE))
     assert any(sentence.startswith("学習せずに使う既製のモデル: torchvision")
                for sentence in sentences)
-    assert ("まとめ方: 写真を既製のモデルの埋め込みで 4 つの群に分ける "
-            "(群の安定性は種を変えて作り直すときの一致で数える)") in sentences
+    assert ("まとめ方: 写真を既製のモデルの埋め込みで 4 つのグループに分ける "
+            "(グループの安定性は種を変えて作り直すときの一致で求める)") in sentences
 
 
 def test_ready_group_apply(tmp_path: Path) -> None:
     """
-    既製の埋め込みの群分けに群の数と数え方を書き戻すと, 答え, 確かめと
-    骨組みの config が選んだ値になり, 列の選び方と誤った値を断ることを
+    既製の埋め込みのグループ分けにグループの数と数え方を書き戻すと, 答え, 確かめと
+    雛形の config が選んだ値になり, 列の選び方と誤った値を断ることを
     確かめる関数
 
     Parameters
@@ -293,8 +293,8 @@ def test_ready_group_apply(tmp_path: Path) -> None:
     problem = example_problem(EXAMPLE)
     result = apply_group(problem, {"k": 6.0, "stability": "sample"})
     assert problem["ml"]["parts"][0]["group"]["k"] == 4
-    assert result["changes"] == ["群の数を 6 に書き戻した",
-                                 "群の安定性の数え方を sample に書き戻した"]
+    assert result["changes"] == ["グループの数を 6 に書き戻した",
+                                 "グループの安定性の求め方を sample に書き戻した"]
     updated = result["problem"]
     assert [item for item in check(updated) if item["level"] == "error"] == []
     assert handoff(updated)["group"] is None
@@ -310,9 +310,9 @@ def test_ready_group_apply(tmp_path: Path) -> None:
 
     # 列の選び方は無く, 群の数と数え方の誤りは断る
     for group, words in (
-        ({"columns": ["a"]}, "群を作る列がありません"),
+        ({"columns": ["a"]}, "グループ分けに使う列がありません"),
         ({"id": None, "k": 3}, "行を見分ける列がありません"),
-        ({"k": 1}, "2 以上の整数"), ({"k": None}, "群の数"),
+        ({"k": 1}, "2 以上の整数"), ({"k": None}, "グループの数"),
         ({"stability": "bootstrap"}, "stability"),
     ):
         with pytest.raises(ValueError, match=words):
@@ -321,7 +321,7 @@ def test_ready_group_apply(tmp_path: Path) -> None:
 
 def test_ready_group_errors(tmp_path: Path) -> None:
     """
-    既製の埋め込みの群分けで書き出せない場合が, make_project と同じ文に
+    既製の埋め込みのグループ分けで書き出せない場合が, make_project と同じ文に
     なることを確かめる関数
 
     Parameters
@@ -352,7 +352,7 @@ def test_ready_group_errors(tmp_path: Path) -> None:
 
 def test_ready_group_project(tmp_path: Path) -> None:
     """
-    見本から既製の埋め込みの群分けの骨組みを書き出し, ファイル, config,
+    見本から既製の埋め込みのグループ分けの雛形を書き出し, ファイル, config,
     README, スクリプトと記録を確かめる関数
 
     Parameters
@@ -395,7 +395,7 @@ def test_ready_group_project(tmp_path: Path) -> None:
         assert max(len(line) for line in text.splitlines()) <= 79, name
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "python bundle.py" in readme and "版 10" in readme
-    assert "写真を縮めた画素をそのまま k-means で分けた群" in script
+    assert "写真を縮めた画素をそのまま k-means で分けたグループ" in script
 
     # 記録はプロジェクトの場所だけ (データセットと定義は無い)
     recorded = record_project(problem, project)["project"]
@@ -439,7 +439,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, script], capture_output=True,
                           text=True, env=env, cwd=str(tmp_path))
     assert done.returncode == 1
-    assert "既製の埋め込みの群分けの一式 (版 10) を作れません" in done.stdout
+    assert "既製の埋め込みのグループ分けの推論パッケージ (版 10) を作れません" in done.stdout
 
     # config の群の設定の誤り
     path = project / "configs/default/bundle.yaml"
@@ -456,12 +456,12 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     any(find_spec(name) is None for name in (
         "torch", "PIL", "ml_eda", "ml_modelcontrol", "ml_inference"
     )),
-    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が要る"
+    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要"
 )
 def test_ready_group_run(tmp_path: Path) -> None:
     """
-    小さな作り物の出どころと写真で bundle.py を動かし, 群の割り当て, 群の
-    要約, 群の安定性と既製の埋め込みの群分けの一式ができることを確かめる
+    小さな作り物の出どころと写真で bundle.py を動かし, グループの割り当て, グループの
+    要約, グループの安定性と既製の埋め込みのグループ分けの一式ができることを確かめる
     関数
 
     Parameters
@@ -479,7 +479,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     import ml_inference
     from ml_eda import Data, describe_groups
     if ml_inference.BUNDLE_FORMAT_VERSION < 10:
-        pytest.fail("ML-Inference の版 10 の一式づくりが要る")
+        pytest.fail("ML-Inference の版 10 の推論パッケージづくりが必要")
 
     # 作り物の出どころで書き出して動かす
     fake = tmp_path / "fake"
@@ -518,7 +518,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     )
     row = stability["rows"][0]
     assert stability["baseline"] == (
-        "写真を縮めた画素をそのまま k-means で分けた群"
+        "写真を縮めた画素をそのまま k-means で分けたグループ"
     )
     assert stability["split"] == "all"
     assert stability["better"]["ari_diff"] == "higher"

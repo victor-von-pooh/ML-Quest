@@ -51,7 +51,7 @@ def write_raw(root: Path, kind: str) -> dict:
 @pytest.mark.parametrize("kind", ["mask", "point_cloud"])
 def test_draft_without_data(kind: str) -> None:
     """
-    データを入れていないファイルの組の受け持ちで, 書き出しの設定の下書きが
+    データを入れていないファイルの組の役割で, 書き出しの設定の下書きが
     出ることを確かめる関数
 
     Parameters
@@ -275,7 +275,7 @@ def test_apply_export_conflicts() -> None:
                           ({"groups": ["a"]}, "groups"),
                           ({"options": {"cloud_units": "meter"}},
                            "cloud_units"),
-                          ({"name": "x"}, "知らない鍵")):
+                          ({"name": "x"}, "知らないキー")):
         with pytest.raises(ValueError, match=words):
             apply_recipe(problem, {**copy.deepcopy(base), **change})
     with pytest.raises(ValueError, match="辞書"):
@@ -293,7 +293,7 @@ def test_apply_export_conflicts() -> None:
 @pytest.mark.parametrize("steps", [False, True])
 def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
     """
-    下書きで書き出し, 書き戻した問題の設定から骨組みがファイルの組の
+    下書きで書き出し, 書き戻した問題の設定から雛形がファイルの組の
     データセットを読むことを通しで確かめる関数
 
     Parameters

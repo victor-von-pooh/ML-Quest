@@ -22,7 +22,7 @@ ITEMS_LIBRARIES = ["eda", "modelcontrol", "inference"]
 ITEMS_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-ML-EDA のファイルの組のデータセット (版 2 か版 3) で学習する骨組みなので,
+ML-EDA のファイルの組のデータセット (版 2 か版 3) で学習する雛形なので,
 目印 (TODO) の所を書き足す
 """
 from pathlib import Path
@@ -448,7 +448,7 @@ def make_trainer(
 
 def bundle_items(dataset: ItemDataset, cfg: object) -> dict:
     """
-    推論の一式に書く, 学習と同じ 1 件の扱いを返す関数
+    推論パッケージに書く, 学習と同じ 1 件の扱いを返す関数
 
     Parameters
     ----------
@@ -918,7 +918,7 @@ def make_trainer(
 
 def bundle_items(dataset: ItemDataset, cfg: object) -> dict:
     """
-    推論の一式に書く, 学習と同じ 1 件の扱いを返す関数
+    推論パッケージに書く, 学習と同じ 1 件の扱いを返す関数
 
     Parameters
     ----------
@@ -931,7 +931,7 @@ def bundle_items(dataset: ItemDataset, cfg: object) -> dict:
     ----------
     items: dict
         入力と正解の項目の名前, 扱い方 (撮影は深度から点に), 点の数と,
-        検証用の分割と同じ乱数の種 (推論の一式の確認が学習の記録と合うように)
+        検証用の分割と同じ乱数の種 (推論パッケージの確認が学習の記録と合うように)
     """
     # 検証用の分割の種は make_datasets と同じ (分割の順の番号を足す)
     names = entry_names(dataset)
@@ -1270,12 +1270,12 @@ def make_inference(
     run_dir: Path, experiment: Experiment
 ) -> None:
     """
-    学習した重みから, 実験の中に ML-Inference の推論の一式を作る関数
+    学習した重みから, 実験の中に ML-Inference の推論パッケージを作る関数
 
     Parameters
     ----------
     cfg: object
-        config (推論の一式の名前と 1 件の扱い)
+        config (推論パッケージの名前と 1 件の扱い)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     path: Path
@@ -1291,16 +1291,16 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論パッケージにできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 学習と同じ 1 件の扱いで推論の一式を作り, 検証用の分割の評価を記録と比べる
+    # 学習と同じ 1 件の扱いで推論パッケージを作り, 検証用の分割の評価を記録と比べる
     from ml_inference import make_bundle
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
@@ -1309,24 +1309,24 @@ def make_inference(
     check = info["check"]
     if check and check["recorded"] is None:
         experiment.logger.info(
-            f"推論の一式: {check['split']} の {check['metric']} "
+            f"推論パッケージ: {check['split']} の {check['metric']} "
             f"{check['value']:,.4f} (学習の記録とは比べない. 監視した指標"
             "か最後の重みが違うため)"
         )
     elif check:
         experiment.logger.info(
-            f"推論の一式: {check['split']} の {check['metric']} "
+            f"推論パッケージ: {check['split']} の {check['metric']} "
             f"{check['value']:,.4f} (記録 {check['recorded']}, 合う: "
             f"{check['matches']})"
         )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
     """
     ML-EDA のファイルの組のデータセットで学習し, テスト用の評価, 見本と
-    推論の一式を残す関数
+    推論パッケージを残す関数
 
     Parameters
     ----------
@@ -1354,7 +1354,7 @@ def main() -> None:
               "ために, 検証用の割合を 0 より大きくして書き出してください")
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 正解の種類と出どころはデータセットから, 出力の
+    # 何の実験か (役割, 正解の種類と出どころはデータセットから, 出力の
     # 形, 何を出すか, 作り方は問題の設定から. 誤りは出力先を作る前に).
     # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     task = task_from_dataset(cfg.data.dataset, project_dir=str(PROJECT_DIR))
@@ -1428,7 +1428,7 @@ def main() -> None:
     except ValueError as error:
         experiment.logger.warning(f"見本を書けません: {error}")
 
-    # 実験の中に推論の一式 (ML-ModelControl の定義がある場合だけ)
+    # 実験の中に推論パッケージ (ML-ModelControl の定義がある場合だけ)
     make_inference(cfg, spec, path, dataset, run_dir, experiment)
 
 
@@ -1458,7 +1458,7 @@ EXPORTERS = {
 }
 
 # config の基準 (ML-Found のプロジェクトの形)
-ITEMS_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+ITEMS_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1543,7 +1543,7 @@ def items_script(
         reported = REPORTED_CALLS[kind]
         no_test = "せず, 答えた値とも並べません"
     else:
-        reason = ("ファイルの組の受け持ちには今のやり方をデータで書く問いが"
+        reason = ("ファイルの組の役割には今のやり方をデータで書く問いが"
                   "無いので, 今のやり方の値とは並べない. " + reported_hint(
                       problem, f"{metric} ({ITEMS_METRIC_NAMES[kind]})"
                   ))
@@ -1693,7 +1693,7 @@ def items_readme(
     # 筋道の要約と, 正解の出どころ
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (ML-EDA のファイルの組のデータセット"
+             "ML-Found の学習のプロジェクトの雛形 (ML-EDA のファイルの組のデータセット"
              "で学習する).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
     lines += origin_lines(problem, info)
@@ -1712,7 +1712,7 @@ def items_readme(
         lines.append(f"1. **データ**: 入れた版 {info.get('format_version')} "
                      f"のデータセットを `{dataset}` にコピーした. 学習はこれを"
                      "読む. 書き出し直したらコピーし直す")
-        lines += [f"    - 書き出しでかけた中身の手順 ({name}): "
+        lines += [f"    - 書き出しでかけた1 件ごとの前処理 ({name}): "
                   f"{describe_steps(steps)}. ファイルはかけた後なので学習は"
                   "そのまま読む. 推論でも新しい 1 件に同じ手順をかける"
                   for name, steps in entry_steps(info).items()]
@@ -1764,16 +1764,16 @@ def items_readme(
         )),
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を"
         "置いて学習すると, `train.py` が学習の後に実験の中の "
-        "`inference/` に推論の一式 (出力の形 `" + kind + "`) を作る. 1 件"
+        "`inference/` に推論パッケージ (出力の形 `" + kind + "`) を作る. 1 件"
         "の扱いは学習と同じもの "
         + ("(選ぶ点の数と検証用の分割と同じ乱数の種)" if kind ==
            "point_cloud" else "(クラスの番号ごとの領域の値)")
-        + "を推論の一式に書くので, 推論の一式の確認 (`train.log` の「推論の一式」) が"
+        + "を推論パッケージに書くので, 推論パッケージの確認 (`train.log` の「推論パッケージ」) が"
         "学習の記録と合う. 推論の段階でその `inference/` を登録し, 新しい"
         + ("撮影を推論すると, 元の撮影の座標の点群が返る (学習と同じ正規化"
            "を推論でかけて戻す)" if kind == "point_cloud" else
            "画像を推論すると, データセットと同じ領域の値の画像が返る")
-        + ". 仮のモデル (`PlaceholderModel`) は定義が無いので推論の一式を作らない",
+        + ". 仮のモデル (`PlaceholderModel`) は定義が無いので推論パッケージを作らない",
         "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]

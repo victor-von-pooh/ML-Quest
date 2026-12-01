@@ -79,7 +79,7 @@ def write_daily(root: Path) -> Path:
 
 def export_daily(problem: dict, project: Path) -> Path:
     """
-    データを入れた問題の設定のレシピの雛形で, 骨組みの場所に需要の記録の
+    データを入れた問題の設定のレシピの雛形で, 雛形の場所に需要の記録の
     表を書き出す関数
 
     Parameters
@@ -110,7 +110,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -203,7 +203,7 @@ def trained_run(
     tmp_path: Path, problem: dict, spec: bool, extra: tuple = ()
 ) -> Path:
     """
-    合成の表を入れた問題の設定から骨組みを書き出し, 需要の記録の表を書き
+    合成の表を入れた問題の設定から雛形を書き出し, 需要の記録の表を書き
     出して短く学ぶ関数
 
     Parameters
@@ -294,7 +294,7 @@ def place_spec(project: Path, levels: int) -> tuple[dict, Path]:
 
 def test_demand_project(tmp_path: Path) -> None:
     """
-    データを入れない時間をまたぐ量の判断の問題の設定から骨組みを書き出し,
+    データを入れない時間をまたぐ量の判断の問題の設定から雛形を書き出し,
     config, README, スクリプトを確かめ, データセットが無ければ案内して
     止まることを確かめる関数
 
@@ -373,7 +373,7 @@ def test_demand_project(tmp_path: Path) -> None:
 
 def test_demand_training(tmp_path: Path) -> None:
     """
-    商品ごとに曜日と水準の違う合成の表で, 時間をまたぐ量の判断の骨組みを
+    商品ごとに曜日と水準の違う合成の表で, 時間をまたぐ量の判断の雛形を
     仮のモデルで書き換えずに動かし, 評価, 商品ごとの発注の数と需要の決め方
     の成果物を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -393,10 +393,10 @@ def test_demand_training(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
     assert "予測: 先の 7 日の売れる数" in log
-    assert f"学習に使う列: {len(FEATURES)}. 先の期間: 7 日" in log
+    assert f"学習に使う列: {len(FEATURES)}. 予測期間: 7 日" in log
     assert "発注の水準 τ: 0.75" in log
     assert "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い" \
-        "ので, 推論の一式を作りません" in log
+        "ので, 推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびの 0.5 の分位点の誤差と分位点の損失
@@ -499,7 +499,7 @@ def test_demand_same_costs(tmp_path: Path) -> None:
 
 def test_demand_bundle(tmp_path: Path) -> None:
     """
-    ML-ModelControl の同梱の例 tabular_demand の定義で学び, 推論の一式の
+    ML-ModelControl の同梱の例 tabular_demand の定義で学び, 推論パッケージの
     発注の数が実験の発注の数と合い, 既定の判断が発注の判断であることを
     確かめる関数
 
@@ -532,7 +532,7 @@ def test_demand_bundle(tmp_path: Path) -> None:
     check = bundle.info["demand"]["check"]
     assert check["rows"] == len(read_orders(run))
     assert check["agreement"] == 1.0
-    assert "推論の一式 (需要): inference/ (発注の数の一致 100.0 % (" in log
+    assert "推論パッケージ (需要): inference/ (発注の数の一致 100.0 % (" in log
     assert "発注の数の上限 60. 版 14)" in log
     assert set(bundle.info["demand"]["evaluations"]) == {"valid", "test"}
 

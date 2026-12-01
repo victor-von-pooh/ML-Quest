@@ -35,7 +35,7 @@ def anomaly_problem(source: str = "few", score: str = "autoencoder") -> dict:
     source: str = "few"
         正解の出どころ (few か none)
     score: str = "autoencoder"
-        度合いの決め方
+        異常スコアの決め方
 
     Returns
     ----------
@@ -52,7 +52,7 @@ def anomaly_problem(source: str = "few", score: str = "autoencoder") -> dict:
     metric = "average_precision" if source == "few" else "loss"
     answers = [("role", "predict"), ("unit", "row"), ("output", "value"),
                ("target.source", source), ("method", "scratch"),
-               ("target.kind", "anomaly"), ("what", "機械の異常の度合い"),
+               ("target.kind", "anomaly"), ("what", "機械の異常スコア"),
                ("item", "1 回の計測"), ("baseline", "決まった値を超えたら"),
                ("anomaly.id", "reading_id"),
                ("anomaly.columns", ["temp", "vibration", "current"]),
@@ -110,7 +110,7 @@ def write_rows(root: Path, labeled: bool = True) -> Path:
 
 def export_rows(problem: dict, project: Path) -> Path:
     """
-    データを入れた問題の設定のレシピの雛形で, 骨組みの場所に異常の検知の表
+    データを入れた問題の設定のレシピの雛形で, 雛形の場所に異常の検知の表
     を書き出す関数
 
     Parameters
@@ -141,7 +141,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -258,7 +258,7 @@ def test_anomaly_questions() -> None:
 
     # 列と件数の上限と, 正解の出どころと出力の形の誤り
     for key, value, words in (
-        ("anomaly.columns", ["temp", "is_anomaly"], "度合いに使う列にも"),
+        ("anomaly.columns", ["temp", "is_anomaly"], "異常スコアに使う列にも"),
         ("anomaly.id", "is_anomaly", "異常の正解の列と同じ"),
         ("anomaly.capacity", 0, "1 以上の整数"),
         ("anomaly.capacity", 2.5, "1 以上の整数"),
@@ -275,7 +275,7 @@ def test_anomaly_questions() -> None:
     for name in ANOMALY_ASSIGNED:
         named = answer(answer(problem, "information.columns",
                               [*COLUMNS, name]), f"{PART}.anomaly.id", name)
-        assert any("行ごとの度合いの表の列" in item["message"]
+        assert any("行ごとの異常スコアの表の列" in item["message"]
                    for item in check(named) if item["level"] == "error"), name
     rowid = answer(answer(problem, "information.columns",
                           [*COLUMNS, "row_id"]), f"{PART}.anomaly.id", None)
@@ -395,7 +395,7 @@ def test_anomaly_recipe() -> None:
 
 def test_anomaly_project(tmp_path: Path) -> None:
     """
-    データを入れない異常の検知の問題の設定から骨組みを書き出し, config,
+    データを入れない異常の検知の問題の設定から雛形を書き出し, config,
     README, スクリプトを確かめ, データセットが無ければ案内して止まることを
     確かめる関数
 
@@ -474,9 +474,9 @@ def test_anomaly_project(tmp_path: Path) -> None:
 
 def test_anomaly_training(tmp_path: Path) -> None:
     """
-    正解が少しある異常の検知の骨組みを, 自己符号化器の仮のモデルと距離に
-    基づく度合いで書き換えずに動かし, 上位 K 件の適合率と PR-AUC, 行ごとの
-    度合い, 度合いの決め方の成果物を確かめる関数 (PyTorch と段階のライブ
+    正解が少しある異常の検知の雛形を, オートエンコーダーの仮のモデルと距離に
+    基づく異常スコアで書き換えずに動かし, 上位 K 件の適合率と PR-AUC, 行ごとの
+    異常スコア, 異常スコアの決め方の成果物を確かめる関数 (PyTorch と段階のライブ
     ラリが無ければ飛ばす)
 
     Parameters
@@ -502,12 +502,12 @@ def test_anomaly_training(tmp_path: Path) -> None:
     run = only_run(project)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "推論の一式を作りません" in log
+    assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
     config = yaml.safe_load((project / "configs" / "default" / "train.yaml")
                             .read_text(encoding="utf-8"))
     assert config["data"]["source"] == "data/readings.csv"
-    assert "異常の度合い: 機械の異常の度合い" in log
+    assert "異常スコア: 機械の異常スコア" in log
     assert "学習に使う列: 3" in log
 
     # 検証のたびの PR-AUC で最良を選ぶ
@@ -583,7 +583,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
 
 def test_anomaly_distance_without_valid(tmp_path: Path) -> None:
     """
-    検証用の割合を 0 にした表では, 距離に基づく度合いも出力先を作る前に
+    検証用の割合を 0 にした表では, 距離に基づく異常スコアも出力先を作る前に
     検証用の正常の行が無いことを案内して止まることを確かめる関数 (PyTorch
     と段階のライブラリが無ければ飛ばす)
 
@@ -623,7 +623,7 @@ def test_anomaly_distance_without_valid(tmp_path: Path) -> None:
 
 def check_distance_run(run: Path, project: Path, scorer: dict) -> None:
     """
-    距離に基づく度合いの実験が他の実験と同じ形で残り, 度合いと評価が
+    距離に基づく異常スコアの実験が他の実験と同じ形で残り, 異常スコアと評価が
     学習用の行から数え直した中心と精度行列の値と同じかを確かめる関数
 
     Parameters
@@ -695,7 +695,7 @@ def check_distance_run(run: Path, project: Path, scorer: dict) -> None:
 
 def test_anomaly_unlabeled(tmp_path: Path) -> None:
     """
-    正解の無い異常の検知の骨組みが, 度合いの分布と上位の行の要約を書く
+    正解の無い異常の検知の雛形が, 異常スコアの分布と上位の行の要約を書く
     ことと, ML-ModelControl の同梱の例の大きさを合わせた定義で学ぶことを
     確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -771,7 +771,7 @@ def test_anomaly_unlabeled(tmp_path: Path) -> None:
 
 def check_inference(run: Path, source: Path, rows: int) -> None:
     """
-    推論の一式の度合いが実験の度合いと同じかを確かめる関数
+    推論パッケージの異常スコアが実験の異常スコアと同じかを確かめる関数
 
     Parameters
     ----------
@@ -789,7 +789,7 @@ def check_inference(run: Path, source: Path, rows: int) -> None:
     # 一式づくりの比べと, 元の表を一式で推論した度合い
     inference = pytest.importorskip("ml_inference")
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (異常の度合い): inference/ (度合いの一致 100.0 %" in log
+    assert "推論パッケージ (異常スコア): inference/ (異常スコアの一致 100.0 %" in log
     bundle = inference.load_bundle(run / "inference")
     assert bundle.info["format_version"] == 11
     assert bundle.info["decision"] == {"type": "triage", "capacity": 5}
@@ -833,7 +833,7 @@ def load_script(project: Path) -> dict:
 
 def test_anomaly_functions(tmp_path: Path) -> None:
     """
-    書き出した train.py の, 距離に基づく度合いの式と ridge の境界と, 上位の
+    書き出した train.py の, 距離に基づく異常スコアの式と ridge の境界と, 上位の
     行の要約の列を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters

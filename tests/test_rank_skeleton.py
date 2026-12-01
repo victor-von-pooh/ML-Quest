@@ -35,7 +35,7 @@ SHORT = ["trainer.epochs=3", "experiment.device=cpu"]
 
 def rank_problem() -> dict:
     """
-    見本の課題から, 並べるの受け持ちの問題の設定を作る関数
+    見本の課題から, 並べるの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -72,7 +72,7 @@ def rank_problem() -> dict:
 
 def write_reactions(root: Path) -> Path:
     """
-    利用者のまとまりごとに好む品物のある, 合成の反応の表の CSV を作る関数
+    利用者のまとまりごとに好むアイテムのある, 合成の反応の表の CSV を作る関数
 
     Parameters
     ----------
@@ -129,14 +129,14 @@ def attached(root: Path) -> dict:
 def tower_spec(users: int, items: int) -> dict:
     """
     ML-ModelControl の同梱の例 two_tower_retrieval の入力の大きさを, 利用者
-    と品物の数に合わせた定義を作る関数
+    とアイテムの数に合わせた定義を作る関数
 
     Parameters
     ----------
     users: int
         利用者の数
     items: int
-        品物の数
+        アイテムの数
 
     Returns
     ----------
@@ -160,7 +160,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -184,7 +184,7 @@ def run_script(
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    骨組みで短く学習し, 実験のディレクトリを返す関数
+    雛形で短く学習し, 実験のディレクトリを返す関数
 
     Parameters
     ----------
@@ -233,7 +233,7 @@ def history_rows(run: Path) -> list[dict]:
 
 def test_rank_questions() -> None:
     """
-    並べるの問いが, 並べるで学習するときだけ出て, 足りない答えと食い違い
+    並べるの問いが, ランキングで学習するときだけ出て, 足りない答えと食い違い
     を確かめることを確かめる関数
 
     Parameters
@@ -361,7 +361,7 @@ def test_rank_errors(tmp_path: Path) -> None:
 
 def test_rank_project(tmp_path: Path) -> None:
     """
-    データを入れない並べるの問題の設定から骨組みを書き出し, config,
+    データを入れない並べるの問題の設定から雛形を書き出し, config,
     README, スクリプトが反応の表の置き場と列を指すことを確かめる関数
 
     Parameters
@@ -412,7 +412,7 @@ def test_rank_project(tmp_path: Path) -> None:
     for words in ("outputs/interactions.csv", "`member`", "`item_id`",
                   "`ts`", "`qty`", "two_tower_retrieval", "時刻の順",
                   "Recall@K", "NDCG", "ranking_test.json", "人気順",
-                  "rank_index.json", "並べるの推論の一式 (版 8",
+                  "rank_index.json", "ランキングの推論パッケージ (版 8",
                   "`user_embedding`", "`rank.k` の 10"):
         assert words in readme, words
 
@@ -453,9 +453,9 @@ def test_rank_placeholder(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
     assert "並べるもの: 会員ごとに勧める品" in log
-    assert f"利用者の数: {USERS}" in log and f"品物の数: {ITEMS}" in log
+    assert f"利用者の数: {USERS}" in log and f"アイテムの数: {ITEMS}" in log
     assert "反応の強さ (qty) が 0 以下か数でない" in log
-    assert "推論の一式を作りません" in log
+    assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびの NDCG で最良を選ぶ
@@ -494,7 +494,7 @@ def test_rank_placeholder(tmp_path: Path) -> None:
 
 def test_rank_training(tmp_path: Path) -> None:
     """
-    並べるの骨組みを書き換えずに, 同梱の例 two_tower_retrieval の大きさを
+    並べるの雛形を書き換えずに, 同梱の例 two_tower_retrieval の大きさを
     合わせた定義で学び, 並べるの一式で利用者ごとに上位 K 件を並べ,
     一式の Recall@K と NDCG がテスト用の評価と同じになることと, 大きさの
     合わない定義では出力先を作る前に止まることを確かめる関数 (PyTorch と
@@ -535,7 +535,7 @@ def test_rank_training(tmp_path: Path) -> None:
     # 学習の前に求めた数と分割の行の数が, train.log の初めの行と同じ
     dataset = record_project(problem, project)["project"]["dataset"]
     encoding = rank_encoding(problem, dataset)
-    assert (f"利用者の数: {encoding['users']}, 品物の数: "
+    assert (f"利用者の数: {encoding['users']}, アイテムの数: "
             f"{encoding['items']}. 反応: " + ", ".join(
                 f"{name} {rows} 行"
                 for name, rows in encoding["rows"].items())) in log
@@ -556,7 +556,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     run: Path
         実験のディレクトリ
     dataset: str
-        反応の表の場所 (骨組みが読んだ写し)
+        反応の表の場所 (雛形が読んだ写し)
     row: dict
         テスト用の評価の表の行
 
@@ -568,7 +568,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     from ml_inference import infer, predict, rank_metrics
     pd = pytest.importorskip("pandas")
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (並べる): inference/" in log
+    assert "推論パッケージ (ランキング): inference/" in log
     bundle = run / "inference"
     info = yaml.safe_load((bundle / "inference.yaml")
                           .read_text(encoding="utf-8"))
@@ -605,7 +605,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     result = infer(bundle, index["users"][:2], k=3)
     assert len(result["frame"]) == 6
     assert result["sentences"][0] == ("利用者 2 人のうち 2 人に, 上位 3 件の"
-                                      "品物を並べた")
+                                      "アイテムを並べた")
 
 
 class FixedScores:
@@ -651,19 +651,19 @@ class FixedScores:
 
     def __call__(self, user: object, item: object) -> object:
         """
-        ワンホットの利用者と品物の点数の表だけを返す関数 (2 塔でない定義)
+        ワンホットの利用者とアイテムの点数の表だけを返す関数 (2 塔でない定義)
 
         Parameters
         ----------
         user: object
             (利用者の件数, 利用者の数) のワンホット
         item: object
-            (品物の件数, 品物の数) のワンホット
+            (アイテムの件数, アイテムの数) のワンホット
 
         Returns
         ----------
         score: object
-            (利用者の件数, 品物の件数) の点数
+            (利用者の件数, アイテムの件数) の点数
         """
         # ワンホットで行と列を選ぶ
         score = user @ self.scores @ item.T
@@ -701,7 +701,7 @@ def script_module(root: Path) -> ModuleType:
 
 def test_rank_functions(tmp_path: Path) -> None:
     """
-    書き出した train.py の, 時刻の順の分割と Recall@K と NDCG の数え方を
+    書き出した train.py の, 時刻の順の分割と Recall@K と NDCG の求め方を
     確かめる関数
 
     Parameters
@@ -855,7 +855,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
     messages = Messages()
     experiment = SimpleNamespace(logger=messages)
     module.make_inference(cfg, None, run, experiment)
-    assert "推論の一式を作りません" in messages.lines["info"][-1]
+    assert "推論パッケージを作りません" in messages.lines["info"][-1]
     spec = tower_spec(4, 6)
     only = {**spec, "outputs": {"score": spec["outputs"]["score"]}}
     place = tmp_path / "only.yaml"
@@ -880,15 +880,15 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
     }), encoding="utf-8")
     module.make_inference(cfg, place, run, experiment)
     warning = messages.lines["warning"][-1]
-    assert warning.startswith("定義か設定が並べるの一式の約束に合わないので,"
-                              " 推論の一式を作れません: ")
+    assert warning.startswith("定義か設定がランキングの推論パッケージの約束に合わないので,"
+                              " 推論パッケージを作れません: ")
     assert "埋め込みの内積の正の定数倍になっていません" in warning
     assert not (run / "inference").exists()
 
 
 def test_rank_metrics_found(tmp_path: Path) -> None:
     """
-    書き出した骨組みの Recall@K と NDCG が, ML-Found の数え方 (正解の無い
+    書き出した雛形の Recall@K と NDCG が, ML-Found の求め方 (正解の無い
     利用者を数えない, 数える利用者がいなければ 0) と手で数えた値になる
     ことを確かめる関数
 

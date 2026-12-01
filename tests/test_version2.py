@@ -134,14 +134,14 @@ def errors_of(problem: dict) -> list[str]:
 
 def role_problem(role: str, answers: list) -> dict:
     """
-    見本の課題から, 受け持ちを入れ替えた問題の設定を作る関数
+    見本の課題から, 役割を入れ替えた問題の設定を作る関数
 
     Parameters
     ----------
     role: str
-        受け持ち
+        役割
     answers: list
-        受け持ちの中の場所と答えの並び
+        役割の中の場所と答えの並び
 
     Returns
     ----------
@@ -231,7 +231,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
 
 def test_legacy_names_on_version2() -> None:
     """
-    版 1 の名前で答えて読めること (後ろの段階の今の呼び方) を確かめる
+    版 1 の名前で答えて読めること (後続の段階の今の呼び方) を確かめる
     関数
 
     Parameters
@@ -255,7 +255,7 @@ def test_legacy_names_on_version2() -> None:
 
 def test_column_handoff_unchanged() -> None:
     """
-    列の予測の受け渡しが版 1 と同じ値で, 受け持ちと正解の種類が足される
+    列の予測の受け渡しが版 1 と同じ値で, 役割と正解の種類が足される
     ことを確かめる関数
 
     Parameters
@@ -302,7 +302,7 @@ def test_column_handoff_unchanged() -> None:
 
 def test_point_cloud_handoff() -> None:
     """
-    予測するで正解の種類が点群の受け持ちを, 確かめ, 渡せることを確かめる
+    予測するで正解の種類が点群の役割を, 確かめ, 渡せることを確かめる
     関数
 
     Parameters
@@ -354,7 +354,7 @@ def test_point_cloud_handoff() -> None:
 
 def test_model_example() -> None:
     """
-    モデルの作成の雛形の名前を, 一から学習する受け持ちにだけ渡すことを
+    モデルの作成の雛形の名前を, 一から学習する役割にだけ渡すことを
     確かめる関数
 
     Parameters
@@ -421,7 +421,7 @@ def test_model_examples_names() -> None:
 
 def test_each_role_checks() -> None:
     """
-    並べる, まとめる, 効果を見積もる, 作るの受け持ちが最小の答えで渡せ,
+    並べる, まとめる, 効果を見積もる, 作るの役割が最小の答えで渡せ,
     合わない答えを確かめることを確かめる関数
 
     Parameters
@@ -439,7 +439,7 @@ def test_each_role_checks() -> None:
         stages = handoff(problem)
         assert stages["training"]["role"] == role
         assert stages["part"]["role"] == role
-        assert "機械学習の受け持ち (" in " ".join(describe(problem))
+        assert "機械学習の役割 (" in " ".join(describe(problem))
 
     # 受け持ちに合わない出力の形, 正解の種類, 指標
     rank = role_problem("rank", ROLE_ANSWERS["rank"])
@@ -459,7 +459,7 @@ def test_each_role_checks() -> None:
         answer(rank, "ml.parts.0.output", "class")
     )}
     assert found["ml.parts.0.output"] == (
-        "「クラス」は受け持ち「並べる」に合いません"
+        "「クラス」は役割「ランキング」に合いません"
     )
     found = {item["id"]: item["message"] for item in check(
         answer(rank, "ml.parts.0.evaluation.metric", "mae")
@@ -478,7 +478,7 @@ def test_each_role_checks() -> None:
 
 def test_one_part_only() -> None:
     """
-    受け持ちが 2 つ以上なら, はっきりした誤りになることを確かめる関数
+    役割が 2 つ以上なら, はっきりした誤りになることを確かめる関数
 
     Parameters
     ----------
@@ -664,7 +664,7 @@ def test_review_fixes() -> None:
 
 def test_project_error() -> None:
     """
-    骨組みを書き出せない理由が, make_project の誤りの文と同じになることを
+    雛形を書き出せない理由が, make_project の誤りの文と同じになることを
     確かめる関数
 
     Parameters

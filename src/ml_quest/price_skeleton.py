@@ -30,10 +30,10 @@ PRICE_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 試しに値段を変えた売れ行きの記録 (ML-EDA の値段を変えた記録の表) で, 値段を
-入力の最後の列に入れて売れた数を学び, 商品ごとに値段の候補の中で上限を
+入力の最後の列に入れて販売数を学び, 商品ごとに値段の候補の中で上限を
 超えない, 利益 ((値段 − 原価) × 予測した数) が最も大きい値段を選んで, その
-評価 (売れた数の誤差, 値段の弾力性, 見込みの利益の比べ), 推論の段階が読む
-成果物と推論の一式を残す骨組みなので, 目印 (TODO) の所を書き足す
+評価 (販売数の誤差, 値段の弾力性, 見込みの利益の比べ), 推論の段階が読む
+成果物と推論パッケージを残す雛形なので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -62,21 +62,21 @@ PROJECT_DIR = Path(__file__).resolve().parent
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# task.yaml の受け持ち, 出力の形と作り方 (問題の設定の答え)
+# task.yaml の役割, 出力の形と作り方 (問題の設定の答え)
 ROLE = "effect"
 OUTPUT = "effect"
 METHOD = $method
 
-# 元の表の読み方 (問題の手元のデータの読み方. 推論の一式づくりが
+# 元の表の読み方 (問題の手元のデータの読み方. 推論パッケージの作成が
 # ML-EDA の load_data に渡す. None は ML-EDA の推定)
 LOADER = $loader
 OPTIONS = $options
 
-# 推論の一式を作る場所 (実験のディレクトリの中)
+# 推論パッケージを作る場所 (実験のディレクトリの中)
 INFERENCE_DIR = "inference"
 
 # モデルの入力と出力の名前 (ML-ModelControl の同梱の例 tabular_price と
-# 同じ) と, 出力の決まり (出力がそのまま売れた数. 最後に softplus)
+# 同じ) と, 出力の決まり (出力がそのまま販売数. 最後に softplus)
 FEATURE_INPUT = $feature_input
 UNITS_OUTPUT = $units_output
 LINK = "softplus"
@@ -104,12 +104,12 @@ MATCH_STEPS = 40
 # 評価の名前 (evaluations/<名前>_<分割>.json), 説明と向き
 EVALUATION = "price"
 EVALUATION_TEXT = (
-    "{split}の行 ({rows} 行. 商品 {products}) の, 記録の値段での売れた数の"
+    "{split}の行 ({rows} 行. 商品 {products}) の, 記録の値段での販売数の"
     "予測の誤差 (mae, rmse. 小さいほど良い) と, 商品ごとの今の値段 ({current}"
     ") で 1 % 上げたときに予測した数が何 % 変わるかの平均 (elasticity), "
     "値段の候補 {candidates} の中で変える幅の上限 {max_change} を超えない, "
     "見込みの利益が最も大きい値段を選んだときの見込みの利益 (商品ごとの 1 行"
-    "あたりの売れた数の予測から数えた, 1 行あたりの利益) の和 (profit) と, "
+    "あたりの販売数の予測から数えた, 1 行あたりの利益) の和 (profit) と, "
     "今の値段での和 (current_profit), その差 (profit_gain) と比 "
     "(profit_ratio. 大きいほど良い. 今の利益の和が 0 以下なら空). changed "
     "は値段を変える商品の数 ({weights})"
@@ -129,19 +129,19 @@ class PlaceholderModel(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(PlaceholderModel, self).__init__()
 
-        # 学習に使う列の数 (値段の列を含む), 隠れ層の幅と, 売れた数の目安
+        # 学習に使う列の数 (値段の列を含む), 隠れ層の幅と, 販売数の目安
         # を保存
         self.features = features
         self.width = width
         self.scale = scale
 
         # TODO: 課題に合うモデルに置き換える. 今は動くことを確かめるための,
-        # 全結合の層と, 負にならない売れた数の softplus
+        # 全結合の層と, 負にならない販売数の softplus
         self.units = nn.Sequential(nn.Linear(self.features, self.width),
                                    nn.ReLU(), nn.Linear(self.width, 1),
                                    nn.Softplus())
 
-        # 初めの出力を学習用の行の売れた数の平均に (softplus の逆の値の
+        # 初めの出力を学習用の行の販売数の平均に (softplus の逆の値の
         # 最後の層の偏り)
         with torch.no_grad():
             self.units[2].bias.fill_(
@@ -160,9 +160,9 @@ class PlaceholderModel(nn.Module):
         Returns
         ----------
         outputs: dict
-            units ((件数, 1) の売れた数の予測)
+            units ((件数, 1) の販売数の予測)
         """
-        # 売れた数の予測
+        # 販売数の予測
         outputs = {UNITS_OUTPUT: self.units(x)}
 
         return outputs
@@ -177,29 +177,29 @@ class PriceTrainer(Trainer):
         # 親クラスのコンストラクタを呼び出す
         super(PriceTrainer, self).__init__(model, experiment, None)
 
-        # 検証用の全ての行と, 損失で売れた数を割る値を保存
+        # 検証用の全ての行と, 損失で販売数を割る値を保存
         self.valid = valid
         self.scale = scale
         self.batch_size = cfg.data.batch_size
 
-        # 売れた数と予測を scale で割った値の二乗誤差
+        # 販売数と予測を scale で割った値の二乗誤差
         self.criterion = nn.MSELoss()
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 売れた数の予測の損失を求める関数
+        1 バッチ分の, 販売数の予測の損失を求める関数
 
         Parameters
         ----------
         batch: tuple
-            (行, 売れた数)
+            (行, 販売数)
         phase: str
             train, valid, train_eval のどれか
 
         Returns
         ----------
         outputs: dict
-            売れた数と予測を scale で割った値の二乗誤差の平均 (loss)
+            販売数と予測を scale で割った値の二乗誤差の平均 (loss)
         """
         # 学習のモデルと, 検証の評価のモデル (EMA があれば EMA)
         x, y = batch
@@ -211,7 +211,7 @@ class PriceTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の行の売れた数の平均絶対誤差を数える関数
+        検証のときに, 検証用の行の販売数の平均絶対誤差を数える関数
 
         Parameters
         ----------
@@ -221,10 +221,10 @@ class PriceTrainer(Trainer):
         Returns
         ----------
         metrics: dict
-            検証では mae (valid/mae として記録. 売れた数の単位. 小さいほど
+            検証では mae (valid/mae として記録. 販売数の単位. 小さいほど
             良い). 他は空
         """
-        # 検証用の全ての行の, 記録の値段での売れた数の予測
+        # 検証用の全ての行の, 記録の値段での販売数の予測
         if phase != "valid":
             return {}
         found = units_of(self.eval_model(), self.valid["x"],
@@ -236,7 +236,7 @@ class PriceTrainer(Trainer):
 
 def predict(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """
-    行を入力の名前でモデルに渡し, 売れた数の予測を返す関数
+    行を入力の名前でモデルに渡し, 販売数の予測を返す関数
 
     Parameters
     ----------
@@ -248,7 +248,7 @@ def predict(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
     Returns
     ----------
     units: torch.Tensor
-        (件数,) の売れた数の予測
+        (件数,) の販売数の予測
     """
     # 仮のモデルの辞書と, 出力が 1 つの定義のテンソル
     outputs = model(**{FEATURE_INPUT: x})
@@ -261,7 +261,7 @@ def predict(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 def units_of(model: nn.Module, x: Any, batch_size: int) -> np.ndarray:
     """
-    行ごとの売れた数の予測を, まとまりごとに求める関数
+    行ごとの販売数の予測を, まとまりごとに求める関数
 
     Parameters
     ----------
@@ -275,7 +275,7 @@ def units_of(model: nn.Module, x: Any, batch_size: int) -> np.ndarray:
     Returns
     ----------
     units: np.ndarray
-        (件数,) の float64 の売れた数の予測 (負の値は 0 に切る)
+        (件数,) の float64 の販売数の予測 (負の値は 0 に切る)
     """
     # 評価のモードへの切り替え (学習に戻すのは Trainer)
     x = torch.as_tensor(np.asarray(x, dtype=np.float32))
@@ -294,7 +294,7 @@ def units_of(model: nn.Module, x: Any, batch_size: int) -> np.ndarray:
 
 def read_splits(dataset: Dataset) -> dict:
     """
-    分割ごとの行, 売れた数, 元の値段, 原価, 商品の id, 行の id を読む関数
+    分割ごとの行, 販売数, 元の値段, 原価, 商品の id, 行の id を読む関数
 
     Parameters
     ----------
@@ -304,14 +304,14 @@ def read_splits(dataset: Dataset) -> dict:
     Returns
     ----------
     splits: dict
-        分割の名前から x (float32 の配列), y (売れた数の float64 の配列.
+        分割の名前から x (float32 の配列), y (販売数の float64 の配列.
         unlabeled は None), price (元の値段), cost (原価. 無ければ None),
         products (商品の id. 無ければ行の id), ids (行の id)
 
     Raises
     ----------
     ValueError
-        数でない学習に使う列か, 欠けた値がある場合
+        数でない学習に使う列か, 欠損値がある場合
     """
     # 学習に使う列 (数だけ. 種類の列の one_hot はデータの分析の段階)
     info = dataset.info["price"]
@@ -328,8 +328,8 @@ def read_splits(dataset: Dataset) -> dict:
         x = np.array(x, dtype=np.float32)
         if np.isnan(x).any():
             raise ValueError(
-                f"{split} の学習に使う列に欠けた値があります. レシピに "
-                "impute (埋める) か drop_missing (行を落とす) の手順を足して"
+                f"{split} の学習に使う列に欠損値があります. レシピに "
+                "impute (埋める) か drop_missing (行を削除する) の手順を足して"
                 "書き出し直してください"
             )
         frame = dataset.frames[split]
@@ -424,7 +424,7 @@ def check_config(cfg: Any) -> Optional[str]:
 
 def check_splits(splits: dict) -> Optional[str]:
     """
-    学習用と検証用の分割に, 売れた数の分かる行があるかを確かめる関数
+    学習用と検証用の分割に, 販売数の分かる行があるかを確かめる関数
 
     Parameters
     ----------
@@ -441,7 +441,7 @@ def check_splits(splits: dict) -> Optional[str]:
     for split, title in (("train", "学習用"), ("valid", "検証用")):
         part = splits.get(split)
         if part is None or part["y"] is None or len(part["y"]) == 0:
-            message = (f"{title}の分割に売れた数の分かる行がありません. 検証用"
+            message = (f"{title}の分割に販売数の分かる行がありません. 検証用"
                        "の割合を 0 より大きくして書き出し直してください")
             return message
 
@@ -496,7 +496,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     if errors:
         return errors
 
-    # 入力は行, 出力に売れた数の予測
+    # 入力は行, 出力に販売数の予測
     loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
     inputs = loaded.get("inputs") or {}
     if list(inputs) != [FEATURE_INPUT]:
@@ -507,7 +507,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     entry = inputs.get(FEATURE_INPUT)
     shape = entry.get("shape") if isinstance(entry, dict) else None
     if isinstance(shape, list) and shape and shape[-1] != width:
-        errors.append(f"入力 {FEATURE_INPUT} の最後の大きさを学習に使う列の"
+        errors.append(f"入力 {FEATURE_INPUT} の最後の次元の大きさを学習に使う列の"
                       f"数 {width} (値段の列を含む) にしてください (今は "
                       f"{shape[-1]})")
 
@@ -576,7 +576,7 @@ def make_model(
     base_dir: Optional[Path]
         定義の中の相対の参照の起点 (None なら定義のディレクトリ)
     scale: float
-        学習用の行の売れた数の平均 (仮のモデルの初めの出力)
+        学習用の行の販売数の平均 (仮のモデルの初めの出力)
 
     Returns
     ----------
@@ -599,7 +599,7 @@ def shifted_mean(
     model: nn.Module, layer: nn.Linear, x: torch.Tensor, shift: float
 ) -> float:
     """
-    最後の全結合の層の偏りを shift だけ動かしたときの, 売れた数の予測の平均を
+    最後の全結合の層の偏りを shift だけ動かしたときの, 販売数の予測の平均を
     求める関数
 
     Parameters
@@ -616,7 +616,7 @@ def shifted_mean(
     Returns
     ----------
     mean: float
-        売れた数の予測の平均 (偏りは元に戻す)
+        販売数の予測の平均 (偏りは元に戻す)
     """
     # 偏りを動かして予測し, 元に戻す
     with torch.no_grad():
@@ -629,7 +629,7 @@ def shifted_mean(
 
 def match_scale(model: nn.Module, x: np.ndarray, scale: float) -> bool:
     """
-    初めの売れた数の予測の平均を目安に合わせるよう, 最後の全結合の層の偏りを
+    初めの販売数の予測の平均を目安に合わせるよう, 最後の全結合の層の偏りを
     動かす関数
 
     Parameters
@@ -639,7 +639,7 @@ def match_scale(model: nn.Module, x: np.ndarray, scale: float) -> bool:
     x: np.ndarray
         (件数, 学習に使う列の数) の学習用の行
     scale: float
-        学習用の行の売れた数の平均
+        学習用の行の販売数の平均
 
     Returns
     ----------
@@ -689,7 +689,7 @@ def match_scale(model: nn.Module, x: np.ndarray, scale: float) -> bool:
 
 def units_scale(splits: dict) -> float:
     """
-    損失で売れた数と予測を割る値を求める関数
+    損失で販売数と予測を割る値を求める関数
 
     Parameters
     ----------
@@ -699,9 +699,9 @@ def units_scale(splits: dict) -> float:
     Returns
     ----------
     scale: float
-        学習用の行の売れた数の平均 (0 なら 1)
+        学習用の行の販売数の平均 (0 なら 1)
     """
-    # 売れた数の大きさで学習率を変えずに済むように
+    # 販売数の大きさで学習率を変えずに済むように
     mean = float(splits["train"]["y"].mean())
     scale = mean if mean > 0 else 1.0
 
@@ -710,7 +710,7 @@ def units_scale(splits: dict) -> float:
 
 def loader_of(part: dict, batch_size: int, shuffle: bool) -> DataLoader:
     """
-    分割の行と, 売れた数のまとまりを作る関数
+    分割の行と, 販売数のまとまりを作る関数
 
     Parameters
     ----------
@@ -724,9 +724,9 @@ def loader_of(part: dict, batch_size: int, shuffle: bool) -> DataLoader:
     Returns
     ----------
     loader: DataLoader
-        (行, 売れた数) のまとまり
+        (行, 販売数) のまとまり
     """
-    # 売れた数のままの正解 (scale で割るのは損失の中だけ)
+    # 販売数のままの正解 (scale で割るのは損失の中だけ)
     tensors = TensorDataset(
         torch.tensor(part["x"]),
         torch.tensor(part["y"], dtype=torch.float32)
@@ -741,14 +741,14 @@ def train_units(
     experiment: Experiment
 ) -> tuple[nn.Module, str, Any]:
     """
-    学習用の行で, 値段を入れた売れた数の予測を学ぶ関数
+    学習用の行で, 値段を入れた販売数の予測を学ぶ関数
 
     Parameters
     ----------
     splits: dict
         read_splits の結果
     scale: float
-        売れた数の戻し方
+        販売数の戻し方
     cfg: Any
         config
     spec: Optional[Path]
@@ -782,7 +782,7 @@ def train_units(
                        scale)
     if not match_scale(model, splits["train"]["x"], scale):
         experiment.logger.warning(
-            "初めの売れた数の予測の平均を学習用の行の売れた数の平均に合わせられませんでした "
+            "初めの販売数の予測の平均を学習用の行の販売数の平均に合わせられませんでした "
             "(偏りのある全結合の層が無いか, 偏りで予測が動かない). 学習が"
             "収まるまでに長くかかることがあります"
         )
@@ -849,7 +849,7 @@ def choose_prices(
     current: np.ndarray, cfg: Any
 ) -> dict:
     """
-    分割の商品ごとに, 候補の値段での売れた数を予測し, 弾力性と選んだ値段を
+    分割の商品ごとに, 候補の値段での販売数を予測し, 弾力性と選んだ値段を
     求める関数
 
     Parameters
@@ -887,7 +887,7 @@ def choose_prices(
         batch
     )
 
-    # 商品ごとの平均 (1 行あたりの売れた数) と, 今の値段と原価
+    # 商品ごとの平均 (1 行あたりの販売数) と, 今の値段と原価
     keys, means, rows = product_means(part["products"], units)
     _, raised, _ = product_means(part["products"], raised)
     _, prices, _ = product_means(part["products"], current)
@@ -951,7 +951,7 @@ def evaluate_splits(
     ----------
     None
     """
-    # 記録の値段での売れた数の誤差と, 弾力性と見込みの利益の比べ
+    # 記録の値段での販売数の誤差と, 弾力性と見込みの利益の比べ
     for split, title in SPLIT_NAMES.items():
         if split not in splits:
             continue
@@ -978,7 +978,7 @@ def evaluate_splits(
                  "max_change": cfg.price.max_change,
                  "weights": info["weights"]}
         experiment.logger.info(
-            f"{title}の売れた数の平均絶対誤差 {row['mae']:.4f}. 見込みの"
+            f"{title}の販売数の平均絶対誤差 {row['mae']:.4f}. 見込みの"
             f"利益 {row['profit']:.4g} (今の値段 {row['current_profit']:.4g}"
             f"). 値段を変える商品 {row['changed']} / {row['products']}"
         )
@@ -1011,7 +1011,7 @@ def write_results(
     cfg: Any
         config (値段の候補と上限)
     scale: float
-        損失で売れた数と予測を割った値 (学習用の行の売れた数の平均)
+        損失で販売数と予測を割った値 (学習用の行の販売数の平均)
 
     Returns
     ----------
@@ -1068,12 +1068,12 @@ def make_inference(
     cfg: Any, spec: Optional[Path], run_dir: Path, experiment: Experiment
 ) -> None:
     """
-    ML-Inference の値段の一式を, 実験の中の inference/ に作る関数
+    ML-Inference の値段の推論パッケージを, 実験の中の inference/ に作る関数
 
     Parameters
     ----------
     cfg: Any
-        config (元の表の場所, 推論の一式の名前)
+        config (元の表の場所, 推論パッケージの名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -1085,19 +1085,19 @@ def make_inference(
     ----------
     None
     """
-    # 定義が無い仮のモデルの一式の省略
+    # 定義が無い仮のモデルの推論パッケージの省略
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
+    # 定義をコピーできなかった実験の推論パッケージの省略 (推論パッケージは実験にコピーした定義を読む)
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論パッケージを作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1111,7 +1111,7 @@ def make_inference(
     if data is None:
         experiment.logger.info(
             f"元の表 (config の data.source: {cfg.data.source}) が無いので,"
-            " 推論の一式の選んだ値段を実験の選んだ値段と比べません"
+            " 推論パッケージの選んだ値段を実験の選んだ値段と比べません"
         )
 
     # 約束に合わない場合の ML-Inference の誤りの文の警告と, 学習の結果の
@@ -1126,7 +1126,7 @@ def make_inference(
         )
     except (ValueError, FileNotFoundError) as error:
         experiment.logger.warning(
-            "成果物か定義が値段の一式の約束に合わないので, 推論の一式を"
+            "成果物か定義が値段の推論パッケージの約束に合わないので, 推論パッケージを"
             f"作れません: {error}"
         )
         return
@@ -1138,12 +1138,12 @@ def make_inference(
                 f"{check['max_diff']:.3g})")
     decision = info["decision"]
     experiment.logger.info(
-        f"推論の一式 (値段): {INFERENCE_DIR}/ ({compared}. 候補 "
+        f"推論パッケージ (値段): {INFERENCE_DIR}/ ({compared}. 候補 "
         f"{decision['candidates']}, 変える幅の上限 "
         f"{decision['max_change']}. 版 {info['format_version']})"
     )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
@@ -1186,7 +1186,7 @@ def main() -> None:
               "書き出し直してください")
         sys.exit(1)
 
-    # 分割ごとの行, 売れた数, 値段, 原価, 商品 (数でない列と欠けた値で
+    # 分割ごとの行, 販売数, 値段, 原価, 商品 (数でない列と欠損値で
     # 停止) と, 商品ごとの今の値段
     try:
         splits = read_splits(dataset)
@@ -1212,7 +1212,7 @@ def main() -> None:
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 出力の形, 予測するもの, 作り方は問題の設定
+    # 何の実験か (役割, 出力の形, 予測するもの, 作り方は問題の設定
     # から)
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, {"role": ROLE, "output": OUTPUT,
@@ -1257,7 +1257,7 @@ def main() -> None:
         f"{ESTIMATOR_FILE} (変える幅の上限 {cfg.price.max_change})"
     )
 
-    # 成果物から ML-Inference の推論の一式
+    # 成果物から ML-Inference の推論パッケージ
     make_inference(cfg, spec, run_dir, experiment)
 
 
@@ -1266,7 +1266,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-PRICE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+PRICE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1281,8 +1281,8 @@ trainer:
   epochs: 100
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/mae は検証用の行の, 記録の値段での
-  # 売れた数の平均絶対誤差 (売れた数の単位). valid/loss は検証用の行の,
-  # 売れた数と予測を学習用の行の売れた数の平均で割った値の二乗誤差. どちらも
+  # 販売数の平均絶対誤差 (販売数の単位). valid/loss は検証用の行の,
+  # 販売数と予測を学習用の行の販売数の平均で割った値の二乗誤差. どちらも
   # 小さいほど良い)
   monitor: $monitor
   mode: $mode
@@ -1304,12 +1304,12 @@ data:
 price:
   # 値段の候補 (今の値段に対する変える割合の並び. 0 は今の値段)
   candidates: $candidates
-  # 値段を変える幅の上限 (変える割合の絶対値. 守る指標)
+  # 値段を変える幅の上限 (変える割合の絶対値. ガードレール指標)
   max_change: $max_change
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組んで, この
-  # 場所に保存する. 入力は行 x (最後の列が値段), 出力に売れた数の予測
+  # 場所に保存する. 入力は行 x (最後の列が値段), 出力に販売数の予測
   # units)
   spec: models/model.yaml
 $placeholder  # 仮のモデルの隠れ層の幅
@@ -1450,8 +1450,8 @@ def price_readme(
     decision = stages["inference"]["decision"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (試しに値段を変えた売れ行きの"
-             "記録で, 値段を入れて売れた数を学び, 商品ごとに利益が最も大きい"
+             "ML-Found の学習のプロジェクトの雛形 (試しに値段を変えた売れ行きの"
+             "記録で, 値段を入れて販売数を学び, 商品ごとに利益が最も大きい"
              "値段を選び, その評価と推論の段階が読む成果物を残す).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
@@ -1472,12 +1472,12 @@ def price_readme(
         "の表 (版 1 の `task: price`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
         "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
-        f"`export_dataset` を使う. 値段の列は `{price['price']}`, 売れた数の"
+        f"`export_dataset` を使う. 値段の列は `{price['price']}`, 販売数の"
         f"列は `{price['units']}`, {cost}, {product}, 予測に使う列は "
         f"{columns}. 値段は試しに変えた記録 (無作為に近い) を前提にする "
         "(ML-EDA の `describe_price` で, 商品ごとの試した値段と, 値段と他の"
-        "列の偏りを確かめる). 分割は値段の段で層を作る `stratified`. 骨組みは"
-        "数の列だけを読むので, 欠けた値は `impute` か `drop_missing` で無く"
+        "列の偏りを確かめる). 分割は値段の段で層を作る `stratified`. 雛形は"
+        "数の列だけを読むので, 欠損値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
@@ -1489,7 +1489,7 @@ def price_readme(
         ", config の `model.spec` の"
         "場所 (`models/model.yaml`) に保存する. 入力は行 `x` ((件数, 学習に"
         "使う列の数) の float32. 最後の列が前処理をかけた値段) の 1 つ, "
-        "出力に売れた数の予測 `units` ((件数, 1). 売れた数のまま. 負に"
+        "出力に販売数の予測 `units` ((件数, 1). 販売数のまま. 負に"
         "ならないよう最後に softplus をかける). 学習に"
         "使う列の数は `train.log` の初めの行に出る. ML-ModelControl の同梱"
         "の例 `tabular_price` の入力の幅を列の数に合わせて使える. 定義が無い"
@@ -1502,19 +1502,19 @@ def price_readme(
     monitor = stages["training"]["monitor"]
     lines.append(
         "3. **学習・評価** (ML-Found): `python train.py`. "
-        "売れた数と予測を, 学習用の行の売れた数の平均で割った値の二乗誤差を"
+        "販売数と予測を, 学習用の行の販売数の平均で割った値の二乗誤差を"
         "損失にして学び, "
-        "検証のたびに検証用の行の売れた数の平均絶対誤差を `valid/mae` に"
+        "検証のたびに検証用の行の販売数の平均絶対誤差を `valid/mae` に"
         f"記録する. 検証用の `{monitor}` が最も良いモデルを選ぶ. 学習の後に"
         ", 商品ごとの今の値段 ("
         + ("商品ごとの, 全ての分割の記録の値段の中央値" if price["product"]
            else "行の記録の値段")
         + ") に候補の割合 (config の `price.candidates`) をかけた値段で値段の"
-        "列だけを置き換えて売れた数を予測し (ML-EDA の `price_inputs`), "
+        "列だけを置き換えて販売数を予測し (ML-EDA の `price_inputs`), "
         "変える幅の上限 (config の `price.max_change`) を超えない候補の中で"
         "見込みの利益 ((値段 − 原価) × 予測した数) が最も大きい値段を選ぶ "
-        "(ML-Found の `profit_lift`). 検証用とテスト用の分割ごとに, 売れた"
-        "数の誤差, 値段の弾力性 (ML-Found の `price_elasticity`), 見込みの"
+        "(ML-Found の `profit_lift`). 検証用とテスト用の分割ごとに, 販売数"
+        "の誤差, 値段の弾力性 (ML-Found の `price_elasticity`), 見込みの"
         "利益の比べを `evaluations/price_<分割>.json` に書く. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
         "重み `final_model.pt`, 商品ごとの選んだ値段 `price_choices.csv`, "
@@ -1530,13 +1530,13 @@ def price_readme(
         "4. **推論** (ML-Inference): 学習の後に, 実験の値段の"
         "決め方 `price_estimator.json`, 前処理のレシピのコピー "
         "`price_recipe.yaml`, 学習した重みとコピーした定義から, ML-Inference "
-        "の値段の一式を実験の `inference/` に作る (config の `data.source` "
-        "の元の表があれば, 推論の一式の選んだ値段を実験の選んだ値段と比べて "
-        "`train.log` に書く. 仮のモデルでは作らない). 推論の一式は新しい行の値段"
-        "の列を今の値段とし, 候補の値段で売れた数を予測して, 上限の中で"
+        "の値段の推論パッケージを実験の `inference/` に作る (config の `data.source` "
+        "の元の表があれば, 推論パッケージの選んだ値段を実験の選んだ値段と比べて "
+        "`train.log` に書く. 仮のモデルでは作らない). 推論パッケージは新しい行の値段"
+        "の列を今の値段とし, 候補の値段で販売数を予測して, 上限の中で"
         f"利益が最も大きい値段を選ぶ ({rule}. 受け渡しの推論の意思決定 "
         "`{type: price, candidates, max_change}` は ML-Inference の値段の"
-        "推論の一式が読む形). 選ぶ値段は見積もりで, 試しに値段を変えた記録を前提"
+        "推論パッケージが読む形). 選ぶ値段は見積もりで, 試しに値段を変えた記録を前提"
         "にする. 値段を変えた効き目は値段を試して確かめる",
         "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",

@@ -20,7 +20,7 @@ TIME_DTYPE = "int64"
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
     "users": "学習用の利用者の数",
-    "items": "学習用の品物の数",
+    "items": "学習用のアイテムの数",
     "levels": "学ぶ水準の数",
     "observations": "観測の要素の数",
     "actions": "行動の数か次元の数",
@@ -113,14 +113,14 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
     """
     # 骨組みの型ごとの入力と出力 (他の出力も持てる)
     row = "行の特徴"
-    encoded = "符号化した行の幅"
+    encoded = "エンコード後の列数"
     if kind == "anomaly":
         inputs = [entry(FEATURE_INPUT, row, "features")]
         outputs = [entry(RECON_OUTPUT, "入力と同じ形の再構成", "features")]
     elif kind == "rank":
         inputs = [entry(USER_INPUT, "利用者の番号のワンホット", "users"),
-                  entry(ITEM_INPUT, "品物の番号のワンホット", "items")]
-        outputs = [entry(SCORE_OUTPUT, "利用者と品物の全ての組の点数の表")]
+                  entry(ITEM_INPUT, "アイテムの番号のワンホット", "items")]
+        outputs = [entry(SCORE_OUTPUT, "利用者とアイテムの全ての組の点数の表")]
     elif kind == "group":
         inputs = [entry(FEATURE_INPUT, row, "features", label=encoded)]
         outputs = [entry(EMBEDDING_OUTPUT, "行の埋め込み"),
@@ -139,7 +139,7 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
     elif kind == "price":
         inputs = [entry(FEATURE_INPUT, "行の特徴 (最後の列が値段)",
                         "features", label="特徴の列と値段の列の数")]
-        outputs = [entry(UNITS_OUTPUT, "売れた数の予測", size=1)]
+        outputs = [entry(UNITS_OUTPUT, "販売数の予測", size=1)]
     elif kind == "demand":
         inputs = [entry(FEATURE_INPUT, row, "features")]
         outputs = [entry(QUANTILES_OUTPUT, "水準の小さい順の分位点",
@@ -168,14 +168,14 @@ def free_contract(kind: str) -> Optional[dict]:
     # 生成は時刻を型で見分け, 方策は観測と行動を 1 つずつ (他の出力は
     # 持てない)
     time = entry(None, "時刻", dtype=TIME_DTYPE)
-    encoded = "符号化した行の幅"
+    encoded = "エンコード後の列数"
     if kind == "table":
-        inputs = [entry(None, "雑音を加えた行", "features", label=encoded),
+        inputs = [entry(None, "ノイズを加えた行", "features", label=encoded),
                   time]
-        outputs = [entry(None, "雑音の予測", "features", label=encoded)]
+        outputs = [entry(None, "ノイズの予測", "features", label=encoded)]
     elif kind == "generate":
-        inputs = [entry(None, "雑音を加えた画像"), time]
-        outputs = [entry(None, "雑音の予測")]
+        inputs = [entry(None, "ノイズを加えた画像"), time]
+        outputs = [entry(None, "ノイズの予測")]
     elif kind == "policy":
         inputs = [entry(None, "観測", "observations")]
         outputs = [entry(None, "行動", "actions")]
@@ -332,7 +332,7 @@ def width_findings(
         if shape[-1] != expected:
             found.append(finding(
                 "error", f"inputs.{name}",
-                f"入力 {name} の最後の大きさを{item['label']} {expected} に"
+                f"入力 {name} の最後の次元の大きさを{item['label']} {expected} に"
                 f"してください (今は {shape[-1]})"
             ))
 
@@ -376,7 +376,7 @@ def input_findings(contract: dict, inputs: dict, widths: dict) -> list[dict]:
         found += wrong
     else:
         found += [finding("error", f"inputs.{name}",
-                          f"入力 {name} は骨組みが渡さないので除いてください "
+                          f"入力 {name} は雛形が渡さないので除いてください "
                           f"(入力は {', '.join(names)})")
                   for name in rest]
 

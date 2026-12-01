@@ -33,7 +33,7 @@ def script_copies(root: Path) -> dict:
     Parameters
     ----------
     root: Path
-        骨組みを書き出す場所
+        雛形を書き出す場所
 
     Returns
     ----------
@@ -85,7 +85,7 @@ def copy_reactions(copies: dict, frame: pd.DataFrame, columns: dict) -> Any:
 
 def test_rank_matches_skeleton(tmp_path: Path) -> None:
     """
-    反応の表をそろえて分け, 番号を決める関数が, 並べるの骨組みの train.py
+    反応の表をそろえて分け, 番号を決める関数が, 並べるの雛形の train.py
     の写しと同じ結果と誤りになり, 分割の割合の既定が config と同じことを
     確かめる関数
 
@@ -162,7 +162,7 @@ def test_rank_matches_skeleton(tmp_path: Path) -> None:
 
 def test_rank_encoding(tmp_path: Path) -> None:
     """
-    並べるの問題の設定と反応の表から, 学習用の利用者と品物の数を求める
+    並べるの問題の設定と反応の表から, 学習用の利用者とアイテムの数を求める
     ことを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters

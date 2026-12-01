@@ -27,7 +27,7 @@ def script_copies(root: Path) -> dict:
     Parameters
     ----------
     root: Path
-        骨組みを書き出す場所
+        雛形を書き出す場所
 
     Returns
     ----------
@@ -129,7 +129,7 @@ def fake_eda(info: dict, frames: dict) -> SimpleNamespace:
 
 def test_encoding_matches_skeleton(tmp_path: Path) -> None:
     """
-    列の符号化の関数と定数が, 表の生成の骨組みの train.py の写しと同じ
+    列の符号化の関数と定数が, 表の生成の雛形の train.py の写しと同じ
     結果と誤りになることを確かめる関数
 
     Parameters
@@ -183,7 +183,7 @@ def test_encoding_matches_skeleton(tmp_path: Path) -> None:
 
 def test_table_encoding(tmp_path: Path) -> None:
     """
-    表の生成の問題の設定とデータセットから, 骨組みと同じ符号化した行の幅を
+    表の生成の問題の設定とデータセットから, 雛形と同じエンコード後の列数を
     求めることを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters
@@ -221,7 +221,7 @@ def test_table_encoding_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    骨組みが止まるデータセットで止まり, 検証用の分割が無いデータセットでは
+    雛形が止まるデータセットで止まり, 検証用の分割が無いデータセットでは
     止まらずに幅を返すことを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters
@@ -249,7 +249,7 @@ def test_table_encoding_stops(
     # 目的の列があるデータセットと, 欠損のある列
     place = write_dataset(tmp_path / "target", frame,
                           {"task": "regression", "target": "a"})
-    with pytest.raises(ValueError, match="目的の列"):
+    with pytest.raises(ValueError, match="目的変数"):
         table_encoding(problem, place)
     place = write_dataset(tmp_path / "missing", frame, {})
     with pytest.raises(ValueError, match="欠損のある列があります \\(a\\)"):

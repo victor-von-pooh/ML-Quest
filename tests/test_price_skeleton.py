@@ -75,7 +75,7 @@ def write_sales(root: Path) -> Path:
 
 def export_sales(problem: dict, project: Path) -> Path:
     """
-    データを入れた問題の設定のレシピの雛形で, 骨組みの場所に値段を変えた
+    データを入れた問題の設定のレシピの雛形で, 雛形の場所に値段を変えた
     記録の表を書き出す関数
 
     Parameters
@@ -106,7 +106,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -175,7 +175,7 @@ def read_evaluation(run: Path, name: str) -> dict:
 
 def test_price_project(tmp_path: Path) -> None:
     """
-    データを入れない値段を変える判断の問題の設定から骨組みを書き出し,
+    データを入れない値段を変える判断の問題の設定から雛形を書き出し,
     config, README, スクリプトを確かめ, データセットが無ければ案内して
     止まることを確かめる関数
 
@@ -251,7 +251,7 @@ def test_price_project(tmp_path: Path) -> None:
 
 def test_price_training(tmp_path: Path) -> None:
     """
-    特徴で弾力性の違う商品の合成の表で, 値段を変える判断の骨組みを仮の
+    特徴で弾力性の違う商品の合成の表で, 値段を変える判断の雛形を仮の
     モデルで書き換えずに動かし, 評価, 商品ごとの選んだ値段と値段の決め方の
     成果物を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -278,10 +278,10 @@ def test_price_training(tmp_path: Path) -> None:
     run = only_run(project)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "予測: 値段を変えたときの売れた数" in log
+    assert "予測: 値段を変えたときの販売数" in log
     assert "学習に使う列: 3 (最後が値段の列 price)" in log
     assert "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い" \
-        "ので, 推論の一式を作りません" in log
+        "ので, 推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびの売れた数の誤差
@@ -457,7 +457,7 @@ def check_bundle(run: Path) -> object:
 
 def test_price_rows_bundle(tmp_path: Path) -> None:
     """
-    商品の id の無い表を tabular_price の定義で学び, 推論の一式の選んだ
+    商品の id の無い表を tabular_price の定義で学び, 推論パッケージの選んだ
     値段が実験の選んだ値段の表と合うことを確かめる関数
 
     Parameters
@@ -493,7 +493,7 @@ def test_price_rows_bundle(tmp_path: Path) -> None:
     assert check["rows"] == PRODUCTS * RECORDS
     assert check["agreement"] == 1.0
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (値段): inference/ (選んだ値段の一致 100.0 % (" \
+    assert "推論パッケージ (値段): inference/ (選んだ値段の一致 100.0 % (" \
         f"{PRODUCTS * RECORDS} 件" in log
 
     # 元の表を一式で決めた値段と, 実験の選んだ値段の表の行ごとの比べ
@@ -544,7 +544,7 @@ def test_price_example_spec(tmp_path: Path) -> None:
     # ない)
     bundle = check_bundle(run)
     assert bundle.info["price"]["check"] is None
-    assert "推論の一式 (値段): inference/ (選んだ値段は比べず" in log
+    assert "推論パッケージ (値段): inference/ (選んだ値段は比べず" in log
 
     # 出力の無い定義の, 出力先を作る前の停止
     spec["outputs"] = {"count": "units_softplus"}

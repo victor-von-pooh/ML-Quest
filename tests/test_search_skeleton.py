@@ -320,7 +320,7 @@ def test_search_errors(tmp_path: Path) -> None:
 
 def test_search_project(tmp_path: Path) -> None:
     """
-    見本から似た写真を探す骨組みを書き出し, ファイル, config, README,
+    見本から似た写真を探す雛形を書き出し, ファイル, config, README,
     スクリプトと記録を確かめる関数
 
     Parameters
@@ -364,7 +364,7 @@ def test_search_project(tmp_path: Path) -> None:
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "python bundle.py" in readme and "版 15" in readme
     assert "待ち時間の上限 200 ms" in readme
-    assert "写真を縮めた画素をそのまま余弦の近さで並べたもの" in script
+    assert "写真を縮めた画素をそのままコサイン類似度で並べたもの" in script
 
     # 記録はプロジェクトの場所だけ (データセットと定義は無い)
     recorded = record_project(problem, project)["project"]
@@ -408,7 +408,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, script], capture_output=True,
                           text=True, env=env, cwd=str(tmp_path))
     assert done.returncode == 1
-    assert "検索の一式 (版 15) を作れません" in done.stdout
+    assert "検索の推論パッケージ (版 15) を作れません" in done.stdout
 
     # config の件数と上限の誤り
     path = project / "configs/default/bundle.yaml"
@@ -427,7 +427,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
     any(find_spec(name) is None for name in (
         "torch", "PIL", "ml_eda", "ml_modelcontrol", "ml_inference"
     )),
-    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が要る"
+    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要"
 )
 def test_search_run(tmp_path: Path) -> None:
     """
@@ -447,7 +447,7 @@ def test_search_run(tmp_path: Path) -> None:
     import numpy as np
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
-        pytest.fail("ML-Inference の版 15 の一式づくりが要る")
+        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要")
 
     # 作り物の出どころで書き出して動かす
     fake = tmp_path / "fake"
@@ -481,7 +481,7 @@ def test_search_run(tmp_path: Path) -> None:
     )
     row = evaluation["rows"][0]
     assert evaluation["baseline"] == (
-        "写真を縮めた画素をそのまま余弦の近さで並べたもの"
+        "写真を縮めた画素をそのままコサイン類似度で並べたもの"
     )
     assert evaluation["better"]["recall_at_k_diff"] == "higher"
     assert row["k"] == 3 and row["queries"] == len(COLORS)
@@ -540,7 +540,7 @@ def test_search_run(tmp_path: Path) -> None:
     any(find_spec(name) is None for name in (
         "torch", "PIL", "ml_eda", "ml_modelcontrol", "ml_inference"
     )),
-    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が要る"
+    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要"
 )
 def test_search_run_without_labels(tmp_path: Path) -> None:
     """
@@ -559,7 +559,7 @@ def test_search_run_without_labels(tmp_path: Path) -> None:
     # 版 15 の一式を作れる ML-Inference
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
-        pytest.fail("ML-Inference の版 15 の一式づくりが要る")
+        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要")
 
     # 種類のディレクトリの無い写真で動かす
     fake = tmp_path / "fake"

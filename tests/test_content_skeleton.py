@@ -175,7 +175,7 @@ def content_problem(kind: str, root: Path) -> dict:
 
 def export(problem: dict, project: Path, kind: str) -> dict:
     """
-    レシピの雛形 (文は vocabulary, 音声は fix_length を足す) で, 骨組みの
+    レシピの雛形 (文は vocabulary, 音声は fix_length を足す) で, 雛形の
     場所にデータセットを書き出す関数
 
     Parameters
@@ -321,7 +321,7 @@ def model_spec(kind: str, inputs: dict, vocabulary: int) -> dict:
 @pytest.mark.parametrize("kind", ["image", "text", "audio"])
 def test_content_project(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声の分類の問題の設定から, 中身で学ぶ案内の骨組みを書き出せ,
+    画像, 文, 音声の分類の問題の設定から, 中身で学ぶ案内の雛形を書き出せ,
     案内どおりにデータセットを書き出せることを確かめる関数
 
     Parameters
@@ -365,7 +365,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert "dataset.features" not in script
     assert "tuple(x_train.shape[1:])" in script
     assert "入れたデータが 1 件の中身で学ぶ画像, 文か音声" in script
-    assert "答えて骨組みを書き出し直すと" not in script
+    assert "答えて雛形を書き出し直すと" not in script
     assert "evaluation.current" in script and "save_reported" not in script
     hint = "8 の「今のやり方 (人の目視や今の仕組み) で, 正解率はいくつですか (分かれば)」"
     assert hint in readme and "BASELINE_REASON = (" in script
@@ -399,7 +399,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
 @pytest.mark.parametrize("kind", ["image", "text", "audio"])
 def test_content_reported(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声で今のやり方での指標の値を問い, 答えれば骨組みがテスト用の
+    画像, 文, 音声で今のやり方での指標の値を問い, 答えれば雛形がテスト用の
     値と並べることを確かめる関数
 
     Parameters
@@ -558,7 +558,7 @@ def test_content_predict_log(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["image", "text", "audio"])
 def test_content_training(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声の分類の骨組みで案内どおりに学習し, 推論の一式の確かめが
+    画像, 文, 音声の分類の雛形で案内どおりに学習し, 推論パッケージの確かめが
     学習の記録と合うことを確かめる関数 (PyTorch と段階のライブラリが無け
     れば飛ばす)
 

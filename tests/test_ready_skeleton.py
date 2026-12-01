@@ -290,7 +290,7 @@ def test_ready_script_calls_maker(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
     done, _ = run_bundle(project, FAKE_INFERENCE, tmp_path)
     assert done.returncode == 1
-    assert "推論の一式を作れません" in done.stdout
+    assert "推論パッケージを作れません" in done.stdout
 
     # 名前の無い config は直す所を示して止まる
     config["ready"]["model"] = ""
@@ -326,7 +326,7 @@ def test_ready_script_old_inference(tmp_path: Path) -> None:
 
 def test_ready_project_limits() -> None:
     """
-    既製のモデルの骨組みを書き出せない受け持ち, 正解の種類, 出力の形を
+    既製のモデルの雛形を書き出せない役割, 正解の種類, 出力の形を
     確かめる関数
 
     Parameters
@@ -349,7 +349,7 @@ def test_ready_project_limits() -> None:
     generate = answer(ready_problem(), f"{PART}.role", "generate")
     generate = answer(generate, f"{PART}.output", "image")
     generate = answer(generate, f"{PART}.target.kind", "image")
-    assert "予測する, まとめるか並べるの場合だけ" in project_error(generate)
+    assert "予測する, まとめるかランキングの場合だけ" in project_error(generate)
 
 
 def test_ready_project_with_images(tmp_path: Path) -> None:

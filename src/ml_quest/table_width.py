@@ -76,11 +76,11 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
                 or str(name).endswith(RESERVED_SUFFIX)]
     if reserved:
         raise ValueError(
-            f"列 {', '.join(reserved)} の名前は推論の一式の予測の表の列と"
+            f"列 {', '.join(reserved)} の名前は推論パッケージの予測の表の列と"
             f"重なります ({', '.join(RESERVED_COLUMNS)} と, "
             f"{' か '.join(RESERVED_PREFIXES)} で始まる名前, "
             f"「{RESERVED_SUFFIX}」で終わる名前は使えません). レシピの "
-            "drop_columns で落とすか, 元の表の列の名前を変えて書き出し直して"
+            "drop_columns で削除するか, 元の表の列の名前を変えて書き出し直して"
             "ください"
         )
 
@@ -104,7 +104,7 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
             raise ValueError(
                 f"種類の列 {name} の値の種類が {len(categories)} で, 上限 "
                 f"{MAX_CATEGORIES} より多いです. ID のような列なら, レシピ"
-                "の drop_columns で落として書き出し直してください"
+                "の drop_columns で削除して書き出し直してください"
             )
         columns.append({"name": str(name), "type": "category",
                         "categories": categories})
@@ -204,8 +204,8 @@ def table_encoding(
         )
     if dataset.target is not None:
         raise ValueError(
-            f"{location} には目的の列 ({dataset.target}) があります. 目的の"
-            "列の無いレシピ (task: none) で書き出してください"
+            f"{location} には目的変数 ({dataset.target}) があります. 目的変数"
+            "の無いレシピ (task: none) で書き出してください"
         )
     if "train" not in dataset.frames:
         raise ValueError(f"{location} に学習用の分割がありません")
@@ -218,7 +218,7 @@ def table_encoding(
     if missing:
         raise ValueError(
             f"欠損のある列があります ({', '.join(missing)}). レシピに "
-            "impute (埋める) か drop_missing (行を落とす) の手順を足して"
+            "impute (埋める) か drop_missing (行を削除する) の手順を足して"
             "書き出し直してください"
         )
 

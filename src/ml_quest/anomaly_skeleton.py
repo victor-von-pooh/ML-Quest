@@ -35,8 +35,8 @@ ANOMALY_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 正常の行が多い表 (ML-EDA の異常の検知の表) の学習用の正常の行から, 自己
-符号化器の再構成の誤差か距離に基づく度合いを作り, 行ごとの異常の度合いと
-その評価, 推論の段階が読む成果物を残す骨組みなので, 目印 (TODO) の所を書き
+エンコーダーの再構成の誤差か距離に基づく異常スコアを作り, 行ごとの異常スコアと
+その評価, 推論の段階が読む成果物を残す雛形なので, 目印 (TODO) の所を書き
 足す
 """
 import json
@@ -61,24 +61,24 @@ from ml_found import (
 # このプロジェクトのディレクトリ (ML-Found のプロジェクト)
 PROJECT_DIR = Path(__file__).resolve().parent
 
-# 問題の名前と, 度合いを出すもの
+# 問題の名前と, 異常スコアを出すもの
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# task.yaml の受け持ち, 出力の形と作り方 (問題の設定の答え)
+# task.yaml の役割, 出力の形と作り方 (問題の設定の答え)
 ROLE = "predict"
 OUTPUT = "value"
 METHOD = $method
 
-# 元の表の読み方 (問題の手元のデータの読み方. 推論の一式づくりが
+# 元の表の読み方 (問題の手元のデータの読み方. 推論パッケージの作成が
 # ML-EDA の load_data に渡す. None は ML-EDA の推定)
 LOADER = $loader
 OPTIONS = $options
 
-# 推論の一式を作る場所 (実験のディレクトリの中)
+# 推論パッケージを作る場所 (実験のディレクトリの中)
 INFERENCE_DIR = "inference"
 
-# 度合いの決め方の名前
+# 異常スコアの決め方の名前
 SCORE_NAMES = $score_names
 
 # モデルの入力と出力の名前 (ML-ModelControl の同梱の例 tabular_autoencoder
@@ -86,10 +86,10 @@ SCORE_NAMES = $score_names
 FEATURE_INPUT = $feature_input
 RECON_OUTPUT = $recon_output
 
-# 正解の要る最良を選ぶ指標 (検証用に異常の行が無いと数えられない)
+# 正解の必要な最良を選ぶ指標 (検証用に異常の行が無いと数えられない)
 LABEL_METRICS = ("precision_at_k", "average_precision")
 
-# 行ごとの度合いと, 度合いの決め方 (実験のディレクトリの中)
+# 行ごとの異常スコアと, 異常スコアの決め方 (実験のディレクトリの中)
 SCORES_FILE = "anomaly_scores.csv"
 SCORER_FILE = "anomaly_scorer.json"
 
@@ -99,13 +99,13 @@ SCORER_FILE = "anomaly_scorer.json"
 SCORER_VERSION = 1
 RECIPE_FILE = "anomaly_recipe.yaml"
 
-# 行ごとの度合いの表と上位の行の要約の, 行の id の列にできない名前
+# 行ごとの異常スコアの表と上位の行の要約の, 行の id の列にできない名前
 ASSIGNED_COLUMNS = $assigned_columns
 
 # 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向き
 EVALUATION = "anomaly"
 EVALUATION_TEXT = (
-    "{split}の行 ({rows} 行, 異常 {anomalies} 行) の度合い ({score}) の, "
+    "{split}の行 ({rows} 行, 異常 {anomalies} 行) の異常スコア ({score}) の, "
     "上位 K 件 (K = {k}. 人が 1 回に確かめる件数の上限は {capacity}) の"
     "適合率 precision_at_k と PR-AUC average_precision ({weights}). 大きい"
     "ほど良い. 異常の割合が小さいと上位 K 件の適合率は低く出る"
@@ -114,19 +114,19 @@ EVALUATION_BETTER = {"precision_at_k": "higher",
                      "average_precision": "higher"}
 DISTRIBUTION = "anomaly_scores"
 DISTRIBUTION_TEXT = (
-    "{split}の行 ({rows} 行. 異常の正解が無い) の度合い ({score}) の分布 "
-    "(quantile の分位点の度合い score. {weights})"
+    "{split}の行 ({rows} 行. 異常の正解が無い) の異常スコア ({score}) の分布 "
+    "(quantile の分位点の異常スコア score. {weights})"
 )
 TOP = "anomaly_top"
 TOP_TEXT = (
-    "{split}の行 (異常の正解が無い) の, 度合い ({score}) の高い順の上位 "
-    "{k} 行 (人が 1 回に確かめる件数の上限は {capacity}). column は度合い"
+    "{split}の行 (異常の正解が無い) の, 異常スコア ({score}) の高い順の上位 "
+    "{k} 行 (人が 1 回に確かめる件数の上限は {capacity}). column は異常スコア"
     "のうち最も大きい分の列, column_share はその割合 ({weights})"
 )
 
 # 評価する分割の名前
 SPLIT_NAMES = {"valid": "検証用", "test": "テスト用",
-               "unlabeled": "正解の欠けた"}
+               "unlabeled": "正解が欠損した"}
 '''
 
 # 自己符号化器と距離の部品, Trainer, 度合いと評価, 学習の流れ
@@ -142,7 +142,7 @@ class PlaceholderModel(nn.Module):
         self.width = width
 
         # TODO: 課題に合うモデルに置き換える. 今は動くことを確かめるための,
-        # 全結合で縮めて戻す小さな自己符号化器
+        # 全結合で縮めて戻す小さなオートエンコーダー
         self.encoder = nn.Linear(self.features, self.width)
         self.decoder = nn.Linear(self.width, self.features)
 
@@ -211,7 +211,7 @@ class AnomalyTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の行の度合いの上位 K 件の適合率と PR-AUC を
+        検証のときに, 検証用の行の異常スコアの上位 K 件の適合率と PR-AUC を
         数える関数
 
         Parameters
@@ -226,7 +226,7 @@ class AnomalyTrainer(Trainer):
             average_precision (valid/<名前> として記録. 大きいほど良い).
             他は空
         """
-        # 検証用の全ての行 (正常と異常) の度合い
+        # 検証用の全ての行 (正常と異常) の異常スコア
         if phase != "valid" or not self.valid_y.any():
             return {}
         scores = self.valid_parts().mean(axis=1)
@@ -248,7 +248,7 @@ class AnomalyTrainer(Trainer):
         Returns
         ----------
         parts: np.ndarray
-            (検証用の行の数, 学習に使う列の数) の float64 (行の平均が度合い)
+            (検証用の行の数, 学習に使う列の数) の float64 (行の平均が異常スコア)
         """
         # 評価のモデル (EMA があれば EMA) の再構成
         parts = autoencoder_parts(self.eval_model(), self.valid_x,
@@ -281,7 +281,7 @@ class DistanceModel(nn.Module):
         ----------
         parts: torch.Tensor
             (件数, 学習に使う列の数) の float64 の 0 以上の値 (行の平均が
-            度合い. distance_parts と同じ式)
+            異常スコア. distance_parts と同じ式)
         """
         # 対称にした精度行列の固有値の平方根での組み直しと, 白色化した差の
         # 二乗
@@ -297,7 +297,7 @@ class DistanceModel(nn.Module):
 class DistanceTrainer(AnomalyTrainer):
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 距離に基づく度合いの平均を求める関数
+        1 バッチ分の, 距離に基づく異常スコアの平均を求める関数
 
         Parameters
         ----------
@@ -309,9 +309,9 @@ class DistanceTrainer(AnomalyTrainer):
         Returns
         ----------
         outputs: dict
-            度合いの平均 (loss)
+            異常スコアの平均 (loss)
         """
-        # 行ごとの度合い (列ごとの分の平均) の平均
+        # 行ごとの異常スコア (列ごとの分の平均) の平均
         (x,) = batch
         outputs = {"loss": self.eval_model()(x).mean()}
 
@@ -328,7 +328,7 @@ class DistanceTrainer(AnomalyTrainer):
         Returns
         ----------
         parts: np.ndarray
-            (検証用の行の数, 学習に使う列の数) の float64 (行の平均が度合い)
+            (検証用の行の数, 学習に使う列の数) の float64 (行の平均が異常スコア)
         """
         # バッファのあるデバイスでの順伝播
         model = self.eval_model()
@@ -346,7 +346,7 @@ def reconstruct(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
     Parameters
     ----------
     model: nn.Module
-        自己符号化器
+        オートエンコーダー
     x: torch.Tensor
         (件数, 学習に使う列の数) の行の特徴
 
@@ -372,7 +372,7 @@ def autoencoder_parts(
     Parameters
     ----------
     model: nn.Module
-        自己符号化器
+        オートエンコーダー
     x: torch.Tensor
         (件数, 学習に使う列の数) の行の特徴
     batch_size: int
@@ -381,7 +381,7 @@ def autoencoder_parts(
     Returns
     ----------
     parts: np.ndarray
-        (件数, 学習に使う列の数) の float64 (行の平均が度合い)
+        (件数, 学習に使う列の数) の float64 (行の平均が異常スコア)
     """
     # 評価のモードへの切り替え (学習に戻すのは Trainer)
     device = next(model.parameters()).device
@@ -491,7 +491,7 @@ def read_splits(dataset: Dataset) -> dict:
     Raises
     ----------
     ValueError
-        数でない学習に使う列か, 欠けた値がある場合
+        数でない学習に使う列か, 欠損値がある場合
     """
     # 学習に使う列は数だけ (種類の列はデータの分析の段階で one_hot に)
     key = dataset.info["anomaly"]["id"]
@@ -509,8 +509,8 @@ def read_splits(dataset: Dataset) -> dict:
         x = np.array(x, dtype=np.float32)
         if np.isnan(x).any():
             raise ValueError(
-                f"{split} の学習に使う列に欠けた値があります. レシピに "
-                "impute (埋める) か drop_missing (行を落とす) の手順を足して"
+                f"{split} の学習に使う列に欠損値があります. レシピに "
+                "impute (埋める) か drop_missing (行を削除する) の手順を足して"
                 "書き出し直してください"
             )
         labels = (np.zeros(len(x), dtype=np.int64) if y is None
@@ -557,7 +557,7 @@ def check_config(cfg: Any) -> Optional[str]:
     ):
         message = "config の anomaly.ridge は 0 より大きい数にしてください"
     elif anomaly.score == "autoencoder" and "model" not in cfg:
-        message = ("config に model がありません. 度合いの決め方を変えた"
+        message = ("config に model がありません. 異常スコアの決め方を変えた"
                    "なら, 問題から書き出し直してください")
 
     return message
@@ -565,14 +565,14 @@ def check_config(cfg: Any) -> Optional[str]:
 
 def check_splits(splits: dict, cfg: Any) -> Optional[str]:
     """
-    分割の行の数と, 最良を選ぶ指標に要る検証用の行を確かめる関数
+    分割の行の数と, 最良を選ぶ指標に必要な検証用の行を確かめる関数
 
     Parameters
     ----------
     splits: dict
         read_splits の結果
     cfg: Any
-        config (度合いの決め方と監視する指標)
+        config (異常スコアの決め方と監視する指標)
 
     Returns
     ----------
@@ -580,11 +580,11 @@ def check_splits(splits: dict, cfg: Any) -> Optional[str]:
         誤りの文 (無ければ None)
     """
     # 学習用の正常の行の数と, 検証の損失を数える検証用の正常の行と, 正解の
-    # 要る指標の検証用の異常の行の確認
+    # 必要な指標の検証用の異常の行の確認
     message = None
     train = splits.get("train")
     if train is None or len(train["x"]) < 2:
-        message = ("学習用の行が 2 行より少ないので, 度合いを作れません. 行を"
+        message = ("学習用の行が 2 行より少ないので, 異常スコアを作れません. 行を"
                    "足すか, 検証用とテスト用の割合を見直して書き出し直して"
                    "ください")
         return message
@@ -661,7 +661,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     entry = inputs.get(FEATURE_INPUT)
     shape = entry.get("shape") if isinstance(entry, dict) else None
     if isinstance(shape, list) and shape and shape[-1] != width:
-        errors.append(f"入力 {FEATURE_INPUT} の最後の大きさを学習に使う列の"
+        errors.append(f"入力 {FEATURE_INPUT} の最後の次元の大きさを学習に使う列の"
                       f"数 {width} にしてください (今は {shape[-1]})")
 
     return errors
@@ -785,7 +785,7 @@ def train_autoencoder(
     splits: dict, cfg: Any, spec: Optional[Path], experiment: Experiment
 ) -> tuple[nn.Module, str, Any]:
     """
-    学習用の正常の行で自己符号化器を学ぶ関数
+    学習用の正常の行でオートエンコーダーを学ぶ関数
 
     Parameters
     ----------
@@ -869,17 +869,17 @@ def validate_distance(
 
 def normal_summary(scores: np.ndarray) -> dict:
     """
-    学習用の正常の行の度合いの分布をまとめる関数
+    学習用の正常の行の異常スコアの分布をまとめる関数
 
     Parameters
     ----------
     scores: np.ndarray
-        学習用の行の度合い
+        学習用の行の異常スコア
 
     Returns
     ----------
     summary: dict
-        rows, mean, p50, p90, p95, p99, max (度合いの読み方の目安)
+        rows, mean, p50, p90, p95, p99, max (異常スコアの読み方の目安)
     """
     # 分位点は線形の補間
     summary = {"rows": int(len(scores)), "mean": float(scores.mean())}
@@ -892,12 +892,12 @@ def normal_summary(scores: np.ndarray) -> dict:
 
 def distribution_rows(scores: np.ndarray) -> list[dict]:
     """
-    度合いの分布の曲線 (0 から 1 の 0.05 刻みの分位点) の行を作る関数
+    異常スコアの分布の曲線 (0 から 1 の 0.05 刻みの分位点) の行を作る関数
 
     Parameters
     ----------
     scores: np.ndarray
-        分割の行の度合い
+        分割の行の異常スコア
 
     Returns
     ----------
@@ -917,16 +917,16 @@ def top_rows(
     features: list, k: int
 ) -> list[dict]:
     """
-    度合いの高い順の上位 K 行の要約を作る関数
+    異常スコアの高い順の上位 K 行の要約を作る関数
 
     Parameters
     ----------
     part: dict
         分割の ids
     scores: np.ndarray
-        分割の行の度合い
+        分割の行の異常スコア
     parts: np.ndarray
-        分割の行ごと, 列ごとの度合いの分
+        分割の行ごと, 列ごとの異常スコアの分
     key: str
         行の id の列の名前
     features: list
@@ -938,9 +938,9 @@ def top_rows(
     ----------
     rows: list[dict]
         rank, 行の id, score, column (最も大きい分の列), column_share
-        (度合いのうちその列の分の割合)
+        (異常スコアのうちその列の分の割合)
     """
-    # 度合いの高い順 (同じ度合いは前の行からの安定な並べ替え)
+    # 異常スコアの高い順 (同じ異常スコアは前の行からの安定な並べ替え)
     order = np.argsort(-scores, kind="stable")[:k]
     rows = []
     for rank, index in enumerate(order, 1):
@@ -962,7 +962,7 @@ def evaluate_splits(
     experiment: Experiment, splits: dict, found: dict, info: dict, cfg: Any
 ) -> None:
     """
-    学習用の他の分割ごとに, 度合いの評価を evaluations/ に書く関数
+    学習用の他の分割ごとに, 異常スコアの評価を evaluations/ に書く関数
 
     Parameters
     ----------
@@ -981,7 +981,7 @@ def evaluate_splits(
     ----------
     None
     """
-    # 異常の行があれば上位 K 件の適合率と PR-AUC, 無ければ度合いの分布と
+    # 異常の行があれば上位 K 件の適合率と PR-AUC, 無ければ異常スコアの分布と
     # 上位の行の要約
     k = cfg.anomaly.k
     for split, title in SPLIT_NAMES.items():
@@ -1010,7 +1010,7 @@ def evaluate_splits(
             )
             continue
         experiment.logger.info(
-            f"{title}の行に異常の正解が無いので, 度合いの分布と上位 {k} 行"
+            f"{title}の行に異常の正解が無いので, 異常スコアの分布と上位 {k} 行"
             "の要約を書きます"
         )
         save_evaluation(
@@ -1031,7 +1031,7 @@ def write_results(
     distance: Optional[dict], labeled: bool, cfg: Any
 ) -> None:
     """
-    行ごとの度合い, 度合いの決め方と前処理のレシピを実験のディレクトリに
+    行ごとの異常スコア, 異常スコアの決め方と前処理のレシピを実験のディレクトリに
     書く関数
 
     Parameters
@@ -1047,17 +1047,17 @@ def write_results(
     info: dict
         id (行の id の列), features
     distance: Optional[dict]
-        距離の中心と精度行列 (自己符号化器は None)
+        距離の中心と精度行列 (オートエンコーダーは None)
     labeled: bool
         データセットに異常の正解の列があるか
     cfg: Any
-        config (度合いの決め方, K と件数の上限)
+        config (異常スコアの決め方, K と件数の上限)
 
     Returns
     ----------
     None
     """
-    # 行の id, 分割, 度合い, 正解の表 (正解の無い表と unlabeled の正解は空欄)
+    # 行の id, 分割, 異常スコア, 正解の表 (正解の無い表と unlabeled の正解は空欄)
     tables = []
     for split, part in splits.items():
         known = labeled and split != "unlabeled"
@@ -1071,7 +1071,7 @@ def write_results(
     pd.concat(tables, ignore_index=True).to_csv(run_dir / SCORES_FILE,
                                                 index=False)
 
-    # 推論の段階が読む前処理のレシピのコピーと度合いの決め方 (新しい行は
+    # 推論の段階が読む前処理のレシピのコピーと異常スコアの決め方 (新しい行は
     # レシピの前処理の後の features から)
     shutil.copy(dataset / "recipe.yaml", run_dir / RECIPE_FILE)
     scorer = {
@@ -1097,16 +1097,16 @@ def make_inference(
     cfg: Any, spec: Optional[Path], run_dir: Path, experiment: Experiment
 ) -> None:
     """
-    ML-Inference の異常の度合いの一式を, 実験の中の inference/ に作る関数
+    ML-Inference の異常スコアの推論パッケージを, 実験の中の inference/ に作る関数
 
     Parameters
     ----------
     cfg: Any
-        config (度合いの決め方, 元の表の場所, 推論の一式の名前)
+        config (異常スコアの決め方, 元の表の場所, 推論パッケージの名前)
     spec: Optional[Path]
-        ML-ModelControl の定義のファイル (自己符号化器. 無ければ None)
+        ML-ModelControl の定義のファイル (オートエンコーダー. 無ければ None)
     run_dir: Path
-        実験のディレクトリ (行ごとの度合いと度合いの決め方を書いた後)
+        実験のディレクトリ (行ごとの異常スコアと異常スコアの決め方を書いた後)
     experiment: Experiment
         実験 (train.log に記録する)
 
@@ -1114,25 +1114,25 @@ def make_inference(
     ----------
     None
     """
-    # 定義が無い仮のモデルの一式の省略
+    # 定義が無い仮のモデルの推論パッケージの省略
     autoencoder = cfg.anomaly.score == "autoencoder"
     if autoencoder and spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
+    # 定義をコピーできなかった実験の推論パッケージの省略 (推論パッケージは実験にコピーした定義を読む)
     if autoencoder and experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論パッケージを作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
 
-    # 元の表 (config の data.source) との度合いの比べ (元の表が無ければ
+    # 元の表 (config の data.source) との異常スコアの比べ (元の表が無ければ
     # 省略)
     data = None
     if cfg.data.source:
@@ -1141,7 +1141,7 @@ def make_inference(
     if data is None:
         experiment.logger.info(
             f"元の表 (config の data.source: {cfg.data.source}) が無いので,"
-            " 推論の一式の度合いを実験の度合いと比べません"
+            " 推論パッケージの異常スコアを実験の異常スコアと比べません"
         )
 
     # 約束に合わない場合の ML-Inference の誤りの文の警告と, 学習の結果の
@@ -1155,26 +1155,26 @@ def make_inference(
         )
     except (ValueError, FileNotFoundError) as error:
         experiment.logger.warning(
-            "成果物か定義が異常の度合いの一式の約束に合わないので, "
-            f"推論の一式を作れません: {error}"
+            "成果物か定義が異常スコアの推論パッケージの約束に合わないので, "
+            f"推論パッケージを作れません: {error}"
         )
         return
     check = info["anomaly"]["check"]
-    compared = ("度合いは比べず" if check is None
-                else f"度合いの一致 {check['agreement'] * 100:.1f} % "
+    compared = ("異常スコアは比べず" if check is None
+                else f"異常スコアの一致 {check['agreement'] * 100:.1f} % "
                 f"({check['rows']} 行. 差の最大 {check['max_diff']:.3g})")
     experiment.logger.info(
-        f"推論の一式 (異常の度合い): {INFERENCE_DIR}/ ({compared}. 人の"
+        f"推論パッケージ (異常スコア): {INFERENCE_DIR}/ ({compared}. 人の"
         f"確認に回す件数の上限 {info['decision']['capacity']}. 版 "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
     """
-    学習用の正常の行から度合いの決め方を作り, 行ごとの度合いと評価と成果物
+    学習用の正常の行から異常スコアの決め方を作り, 行ごとの異常スコアと評価と成果物
     を残す関数
 
     Parameters
@@ -1206,12 +1206,12 @@ def main() -> None:
         sys.exit(1)
     key = str(dataset.info["anomaly"]["id"])
     if key in ASSIGNED_COLUMNS:
-        print(f"行の id の列 {key} は行ごとの度合いの表の列 ("
+        print(f"行の id の列 {key} は行ごとの異常スコアの表の列 ("
               f"{', '.join(ASSIGNED_COLUMNS)}) と同じ名前です. 名前を変えて"
               "書き出し直してください")
         sys.exit(1)
 
-    # 分割ごとの行の特徴, 正解, 行の id (数でない列と欠けた値で停止)
+    # 分割ごとの行の特徴, 正解, 行の id (数でない列と欠損値で停止)
     try:
         splits = read_splits(dataset)
     except ValueError as error:
@@ -1224,7 +1224,7 @@ def main() -> None:
     features = list(dataset.features)
     width = len(features)
 
-    # モデルの定義の確認 (自己符号化器だけ. 誤りなら出力先を作る前の
+    # モデルの定義の確認 (オートエンコーダーだけ. 誤りなら出力先を作る前の
     # 停止)
     autoencoder = cfg.anomaly.score == "autoencoder"
     spec = project_spec(cfg) if autoencoder else None
@@ -1235,7 +1235,7 @@ def main() -> None:
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 出力の形, 度合いを出すもの, 作り方は問題の
+    # 何の実験か (役割, 出力の形, 異常スコアを出すもの, 作り方は問題の
     # 設定から)
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, {"role": ROLE, "output": OUTPUT,
@@ -1244,13 +1244,13 @@ def main() -> None:
                        f"{part['anomalies']} 行)"
                        for split, part in splits.items())
     experiment.logger.info(
-        f"問題: {PROBLEM_NAME}. ${predict_log}度合いの決め方: "
+        f"問題: {PROBLEM_NAME}. ${predict_log}異常スコアの決め方: "
         f"{SCORE_NAMES[cfg.anomaly.score]}. 行: {counts}. 学習に使う列: "
         f"{width}. K: {cfg.anomaly.k}"
     )
 
-    # 度合いの決め方 (自己符号化器は学習, 距離は中心と精度行列をバッファに
-    # 持つモデルの検証) と, 全ての分割の行ごと, 列ごとの度合いの分
+    # 異常スコアの決め方 (オートエンコーダーは学習, 距離は中心と精度行列をバッファに
+    # 持つモデルの検証) と, 全ての分割の行ごと, 列ごとの異常スコアの分
     distance = None
     if autoencoder:
         model, weights, epoch = train_autoencoder(splits, cfg, spec,
@@ -1275,7 +1275,7 @@ def main() -> None:
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     print(f"保存先: {run_dir}")
 
-    # 度合いの評価の evaluations/ への書き出しと, 行ごとの度合いと決め方の
+    # 異常スコアの評価の evaluations/ への書き出しと, 行ごとの異常スコアと決め方の
     # 実験への書き出し
     info = {"id": key, "features": features, "weights": weights,
             "epoch": epoch, "score": SCORE_NAMES[cfg.anomaly.score]}
@@ -1283,11 +1283,11 @@ def main() -> None:
     write_results(run_dir, path, splits, found, info, distance,
                   dataset.target is not None, cfg)
     experiment.logger.info(
-        f"行ごとの度合い: {SCORES_FILE}. 度合いの決め方: {SCORER_FILE} "
+        f"行ごとの異常スコア: {SCORES_FILE}. 異常スコアの決め方: {SCORER_FILE} "
         f"(人が 1 回に確かめる件数の上限 {cfg.anomaly.capacity})"
     )
 
-    # 成果物から ML-Inference の推論の一式
+    # 成果物から ML-Inference の推論パッケージ
     make_inference(cfg, spec, run_dir, experiment)
 
 
@@ -1296,7 +1296,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-ANOMALY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+ANOMALY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1307,19 +1307,19 @@ data:
   # ML-EDA の異常の検知の表 (task: anomaly. プロジェクトのディレクトリから.
   # 学習用は正常の行だけ)
   dataset: $dataset
-  # 入れた表のコピー (プロジェクトのディレクトリから. 推論の一式づくりが
-  # 度合いを実験の度合いと比べる元の表. 入れていなければ null)
+  # 入れた表のコピー (プロジェクトのディレクトリから. 推論パッケージの作成が
+  # 異常スコアを実験の異常スコアと比べる元の表. 入れていなければ null)
   source: $source
   # 行のバッチの大きさ
   batch_size: 128
 
 anomaly:
-  # 度合いの決め方 (autoencoder は自己符号化器の再構成の誤差, distance は
+  # 異常スコアの決め方 (autoencoder はオートエンコーダーの再構成の誤差, distance は
   # 学習用の正常の行の中心からの距離)
   score: $score
   # 評価の上位 K 件の K (既定は人が確かめる件数の上限)
   k: $k
-  # 人が 1 回に確かめる件数の上限 (度合いの上位から人の確認に回す)
+  # 人が 1 回に確かめる件数の上限 (異常スコアの上位から人の確認に回す)
   capacity: $capacity
 $tail''')
 
@@ -1335,7 +1335,7 @@ trainer:
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/loss は検証用の正常の行の再構成の
   # 誤差で, 小さいほど良い. valid/average_precision と
-  # valid/precision_at_k は検証用の行の度合いの PR-AUC と上位 K 件の適合率
+  # valid/precision_at_k は検証用の行の異常スコアの PR-AUC と上位 K 件の適合率
   # で, 大きいほど良い)
   monitor: $monitor
   mode: $mode
@@ -1360,7 +1360,7 @@ ANOMALY_DEVICE = """  # 中心と精度行列を float64 のバッファに持�
 # モデルの扱い. 学習しないので Optimizer の設定は書かない)
 ANOMALY_CHECKING = """
 trainer:
-  # 中心と精度行列は学習しないので, 検証用の正常の行の度合いの平均の
+  # 中心と精度行列は学習しないので, 検証用の正常の行の異常スコアの平均の
   # 1 回だけの検証
   epochs: 1
   monitor: valid/loss
@@ -1406,7 +1406,7 @@ def anomaly_script(problem: dict, literal: Callable) -> str:
         ) + "]",
     )
     # train.log の初めの行の度合いを出すもの (空なら省略)
-    made = ("異常の度合い: {PREDICT}. "
+    made = ("異常スコア: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
     script = head + Template(ANOMALY_MAIN).substitute(predict_log=made)
 
@@ -1518,15 +1518,15 @@ def anomaly_readme(
     names = {item["value"]: item["label"] for item in ANOMALY_SCORES}
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (正常の行が多い表の, 行ごとの"
-             "異常の度合いを作り, 度合いの評価と推論の段階が読む成果物を"
+             "ML-Found の学習のプロジェクトの雛形 (正常の行が多い表の, 行ごとの"
+             "異常スコアを作り, 異常スコアの評価と推論の段階が読む成果物を"
              "残す).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
     # 1. データ (ML-EDA の異常の検知の表)
     columns = ", ".join(f"`{name}`" for name in anomaly["columns"])
-    label = (f"異常の正解の列は `{anomaly['label']}` (正解の欠けた行は"
+    label = (f"異常の正解の列は `{anomaly['label']}` (正解の欠損のある行は"
              "正常と見なす `split.unlabeled: normal`)" if anomaly["label"]
              else "異常の正解は無い (全ての行を正常と見なす)")
     key = (f"`{anomaly['id']}`" if anomaly["id"]
@@ -1543,9 +1543,9 @@ def anomaly_readme(
         "(版 1 の `task: anomaly`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
         "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
-        f"`export_dataset` を使う. 度合いに使う列は {columns}, {label}, "
+        f"`export_dataset` を使う. 異常スコアに使う列は {columns}, {label}, "
         f"行の id は {key}. 学習用は正常の行だけで, 異常の行は検証用とテスト"
-        "用に入る. 骨組みは数の列だけを読むので, 欠けた値は `impute` か "
+        "用に入る. 雛形は数の列だけを読むので, 欠損値は `impute` か "
         "`drop_missing` で無くし, 種類の列は `one_hot` にする"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
@@ -1567,7 +1567,7 @@ def anomaly_readme(
         )
     else:
         lines.append(
-            "2. **モデルの作成・選定**: 要らない (距離に基づく度合いは学習用の"
+            "2. **モデルの作成・選定**: 不要な (距離に基づく異常スコアは学習用の"
             "正常の行の中心と精度行列を数えるだけで, モデルの定義を使わない)"
         )
 
@@ -1576,48 +1576,48 @@ def anomaly_readme(
     k = anomaly["k"]
     how = (
         "`python train.py`. 学習用の正常の行の再構成と入力の二乗誤差で"
-        "自己符号化器を学び, 検証用の正常の行の損失と, 検証用に異常の行が"
-        "あれば度合いの上位 K 件の適合率と PR-AUC を数える. 検証用の "
+        "オートエンコーダーを学び, 検証用の正常の行の損失と, 検証用に異常の行が"
+        "あれば異常スコアの上位 K 件の適合率と PR-AUC を数える. 検証用の "
         f"`{monitor}` が最も良いモデルを選ぶ"
         if autoencoder else
         "`python train.py`. 学習用の正常の行の平均 (中心) と, 共分散の"
         "対角に config の `anomaly.ridge` を足した行列の逆 (精度行列) を"
         "数え, それをバッファに持つ学習するパラメータの無いモデルで, "
-        "検証用の正常の行の度合いの平均 (`valid/loss`) と, 検証用に異常の"
-        "行があれば度合いの上位 K 件の適合率と PR-AUC を 1 回数える (学習"
+        "検証用の正常の行の異常スコアの平均 (`valid/loss`) と, 検証用に異常の"
+        "行があれば異常スコアの上位 K 件の適合率と PR-AUC を 1 回数える (学習"
         "の繰り返しは無い)"
     )
     lines.append(
-        f"3. **学習・評価** (ML-Found): {how}. 度合いは "
+        f"3. **学習・評価** (ML-Found): {how}. 異常スコアは "
         f"{names[anomaly['score']]}で, 大きいほど異常. 学習の後に, 検証用, "
-        "テスト用と正解の欠けた行の分割ごとに, 異常の行があれば上位 K 件 "
+        "テスト用と正解の欠損のある行の分割ごとに, 異常の行があれば上位 K 件 "
         f"(K = {k}. config の `anomaly.k`. 既定は人が確かめる件数の上限) の"
         "適合率と PR-AUC を `evaluations/anomaly_<分割>.json` に, 無ければ"
-        "度合いの分布 (`evaluations/anomaly_scores_<分割>.json`) と上位 K "
-        "行の要約 (`evaluations/anomaly_top_<分割>.json`. 行の id, 度合い,"
+        "異常スコアの分布 (`evaluations/anomaly_scores_<分割>.json`) と上位 K "
+        "行の要約 (`evaluations/anomaly_top_<分割>.json`. 行の id, 異常スコア,"
         " 最も外れた列) を書く. 結果は `outputs/<実験の名前>/<日付>/<時刻>/` "
         "に残る (`task.yaml`, 状態 `run.json`, 指標 `history.csv`, "
         + ("学習した重み `final_model.pt`, " if autoencoder
            else "中心と精度行列を持つ `final_model.pt`, ")
-        + "行ごとの度合い `anomaly_scores.csv`, 度合いの決め方 "
+        + "行ごとの異常スコア `anomaly_scores.csv`, 異常スコアの決め方 "
         "`anomaly_scorer.json` と前処理のレシピのコピー `anomaly_recipe.yaml`)"
     )
 
     # 4. 推論
     lines += [
-        "4. **推論** (ML-Inference): 学習の後に, 実験の度合いの"
+        "4. **推論** (ML-Inference): 学習の後に, 実験の異常スコアの"
         "決め方 `anomaly_scorer.json` と前処理のレシピのコピー "
         "`anomaly_recipe.yaml` "
         + ("と, 学習した重みとコピーした定義 " if autoencoder else "")
-        + "から, ML-Inference の異常の度合いの一式を実験の `inference/` に"
-        "作る (config の `data.source` の元の表があれば, 推論の一式の度合いを"
-        "実験の度合いと比べて `train.log` に書く"
+        + "から, ML-Inference の異常スコアの推論パッケージを実験の `inference/` に"
+        "作る (config の `data.source` の元の表があれば, 推論パッケージの異常スコアを"
+        "実験の異常スコアと比べて `train.log` に書く"
         + (". 仮のモデルでは作らない" if autoencoder else "")
-        + "). 推論の一式は新しい行にレシピの前処理をかけて度合いを出す. 推論の 1 回"
-        "で, 度合いの高い順に人が確かめる件数の上限 "
+        + "). 推論パッケージは新しい行にレシピの前処理をかけて異常スコアを出す. 推論の 1 回"
+        "で, 異常スコアの高い順に人が確かめる件数の上限 "
         f"({anomaly['capacity']} 件. config の `anomaly.capacity`) まで人の"
         "確認に回す (受け渡しの推論の意思決定 `{type: triage, capacity}` "
-        "は ML-Inference の異常の度合いの一式が読む形)",
+        "は ML-Inference の異常スコアの推論パッケージが読む形)",
         "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]

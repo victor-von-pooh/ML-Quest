@@ -38,7 +38,7 @@ WIDTH = 8
 
 def table_problem() -> dict:
     """
-    見本の課題から, 表の生成の受け持ちの問題の設定を作る関数
+    見本の課題から, 表の生成の役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -124,7 +124,7 @@ def attached(root: Path) -> dict:
 
 def export(problem: dict, project: Path) -> Path:
     """
-    レシピの雛形で, 骨組みの場所にデータセットを書き出す関数
+    レシピの雛形で, 雛形の場所にデータセットを書き出す関数
 
     Parameters
     ----------
@@ -152,7 +152,7 @@ def export(problem: dict, project: Path) -> Path:
 
 def denoiser_spec() -> dict:
     """
-    ML-ModelControl の同梱の例 diffusion_denoiser の幅を, 符号化した行の幅
+    ML-ModelControl の同梱の例 diffusion_denoiser の幅を, エンコード後の列数
     に合わせた定義を作る関数
 
     Parameters
@@ -162,7 +162,7 @@ def denoiser_spec() -> dict:
     Returns
     ----------
     spec: dict
-        雑音を加えた行と時刻から雑音を当てる全結合の定義
+        ノイズを加えた行と時刻からノイズを当てる全結合の定義
     """
     # 同梱の例の入力と出力の幅を書き換え
     spec_module = pytest.importorskip("ml_modelcontrol.spec")
@@ -177,7 +177,7 @@ def denoiser_spec() -> dict:
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -300,7 +300,7 @@ def test_table_errors(tmp_path: Path) -> None:
 
 def test_table_recipe() -> None:
     """
-    表の生成のレシピの雛形が目的の列の無い無作為の分割で, 書き戻すと
+    表の生成のレシピの雛形が目的変数の無い無作為の分割で, 書き戻すと
     そのまま返り, 食い違いを知らせることを確かめる関数
 
     Parameters
@@ -358,7 +358,7 @@ def test_table_loaders() -> None:
 
 def test_table_project(tmp_path: Path) -> None:
     """
-    表を入れた表の生成の問題の設定から骨組みを書き出し, 案内どおりに
+    表を入れた表の生成の問題の設定から雛形を書き出し, 案内どおりに
     データセットを書き出せることを確かめる関数
 
     Parameters
@@ -440,8 +440,8 @@ def test_table_placeholder(tmp_path: Path) -> None:
     run, stdout = train(project)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "推論の一式を作りません" in log
-    assert f"符号化した行の幅: {WIDTH}" in log
+    assert "推論パッケージを作りません" in log
+    assert f"エンコード後の列数: {WIDTH}" in log
     assert "作るもの: 顧客の表に似た行" in log
     assert not (run / "inference").exists()
 
@@ -517,7 +517,7 @@ def test_table_old_found(tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 1, done.stderr[-2000:]
-    assert ("この骨組みは正解の出どころ self を持つ ML-Found が要ります. "
+    assert ("この雛形は正解の出どころ self を持つ ML-Found が必要です. "
             "ML-Found を git の main に上げてから学習し直してください"
             in done.stdout)
     assert not (project / "outputs").exists() or not any(
@@ -527,8 +527,8 @@ def test_table_old_found(tmp_path: Path) -> None:
 
 def test_table_training(tmp_path: Path) -> None:
     """
-    表の生成の骨組みを書き換えずに同梱の例の幅を合わせた定義で学び, 雑音
-    だけの推論の一式の返す表が見本の表とほぼ同じになることを確かめる関数
+    表の生成の雛形を書き換えずに同梱の例の幅を合わせた定義で学び, ノイズ
+    だけの推論パッケージの返す表が見本の表とほぼ同じになることを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters
@@ -571,7 +571,7 @@ def test_table_training(tmp_path: Path) -> None:
     assert task["dataset"] == {"path": "outputs/dataset", "name": name,
                                "format_version": 1}
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "学んだデータそのものが正解" in log
+    assert "学習したデータそのものが正解" in log
 
     # 雑音だけの一式 (版 7): 学習と同じ雑音の予定の ddim で, 列の符号化を
     # 写した表の出力
@@ -615,7 +615,7 @@ def script_module(root: Path) -> ModuleType:
     Parameters
     ----------
     root: Path
-        骨組みを書き出す場所
+        雛形を書き出す場所
 
     Returns
     ----------
@@ -637,7 +637,7 @@ def script_module(root: Path) -> ModuleType:
 
 def test_table_functions(tmp_path: Path) -> None:
     """
-    骨組みの列の符号化と分布の近さの関数を, 小さな表と手計算で確かめる関数
+    雛形の列の符号化と分布の近さの関数を, 小さな表と手計算で確かめる関数
     (PyTorch, ML-EDA, ML-Found が無ければ飛ばす)
 
     Parameters

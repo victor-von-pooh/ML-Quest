@@ -100,7 +100,7 @@ def import_eda() -> Any:
         import ml_eda
     except ImportError as error:
         raise ValueError(
-            "データを読むには ML-EDA が要ります (ml-quest[data] で入れてください)"
+            "データを読むには ML-EDA が必要です (ml-quest[data] で入れてください)"
         ) from error
     module = ml_eda
 
@@ -278,12 +278,12 @@ def items_message(problem: dict) -> Optional[str]:
                    "読めません (新しい ML-Quest を使ってください)")
     elif not is_items_version(version):
         message = (f"入れたデータセットの版が {version} です. 正解の種類が "
-                   f"{kind} の受け持ちには, ML-EDA の版 2 か版 3 のデータ"
+                   f"{kind} の役割には, ML-EDA の版 2 か版 3 のデータ"
                    "セット (export_image_masks か export_capture_clouds の"
                    "書き出し) を入れてください")
     elif info.get("role") != role or target.get("kind") != kind:
-        message = (f"入れたデータセットは受け持ち {info.get('role')}, 正解の"
-                   f"種類 {target.get('kind')} ですが, 問題は受け持ち "
+        message = (f"入れたデータセットは役割 {info.get('role')}, 正解の"
+                   f"種類 {target.get('kind')} ですが, 問題は役割 "
                    f"{role}, 正解の種類 {kind} です (データを入れ直すか, "
                    "答えを直してください)")
 
@@ -332,7 +332,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     free = shutil.disk_usage(copy_to).free
     if needed > free:
         raise ValueError(
-            f"コピーするのに {needed:,} バイト要りますが, 空きは {free:,} バイト"
+            f"コピーするのに {needed:,} バイト必要ですが, 空きは {free:,} バイト"
             "です"
         )
     temporary = copy_to / f".{location.name}.{uuid.uuid4().hex}.copying"
@@ -854,7 +854,7 @@ def items_overview(problem: dict, location: str) -> dict:
     if steps:
         findings.append(finding(
             "info", "data.source",
-            "書き出しでかけた中身の手順: " + ". ".join(
+            "書き出しでかけた1 件ごとの前処理: " + ". ".join(
                 f"{name}: {describe_steps(value)}"
                 for name, value in steps.items()
             ) + " (推論でも新しい 1 件に同じ手順をかける)"
@@ -863,8 +863,8 @@ def items_overview(problem: dict, location: str) -> dict:
     # 受け持ちに合うか (列の予測には使えないことも) と, 検証用の分割
     message = items_message(problem)
     if is_column_part(problem):
-        message = ("ファイルの組のデータセットは列の予測には使えません (受け"
-                   "持ちと正解の種類を答え直すか, 表のデータを入れてくださ"
+        message = ("ファイルの組のデータセットは列の予測には使えません (役割"
+                   "と正解の種類を答え直すか, 表のデータを入れてくださ"
                    "い)")
     if message is not None:
         findings.append(finding("error", "data.source", message))
@@ -1227,13 +1227,13 @@ def suggestions_of(
             guess = "forecasting"
         if guess in ("classification", "regression", "forecasting"):
             items.append(suggestion(
-                f"{PART}.task", [guess], "目的の列の型と, データが時系列か"
+                f"{PART}.task", [guess], "目的変数の型と, データが時系列か"
             ))
     if task == "classification" and target and target in data.frame.columns:
         values = class_values(data.frame[target])
         if 0 < len(values) <= CLASS_UNIQUE:
             items.append(suggestion(f"{PART}.positive", values,
-                                    "目的の列の値 (多い順)"))
+                                    "目的変数の値 (多い順)"))
 
     # 時刻の列, 系列を分ける列, 使ってはいけない列
     if times:
@@ -1306,8 +1306,8 @@ def binary_message(
     ) and len(values) != 2:
         message = (
             f"{DECISION_NAMES[kind]}意思決定は 2 クラスの分類にだけ使えます"
-            f" (目的の列の値は {len(values)} 種類: "
-            f"{', '.join(values[:10])}). 目的の列を 2 つの値 (当たりと, それ"
+            f" (目的変数の値は {len(values)} 種類: "
+            f"{', '.join(values[:10])}). 目的変数を 2 つの値 (当たりと, それ"
             "以外) にまとめた列に答え直すか, 意思決定を「意思決定しない (人"
             "が予測を見て決める)」にしてください"
         )
@@ -1398,7 +1398,7 @@ def data_findings(
     if target and target not in columns:
         found.append(finding(
             "warning", f"{PART}.target.column",
-            f"目的の列 {target} がデータにありません. 目的の列に関わる候補"
+            f"目的変数 {target} がデータにありません. 目的変数に関わる候補"
             "は出せません. 列の名前を答え直してください"
         ))
     elif target and positive:
@@ -1406,7 +1406,7 @@ def data_findings(
         if label_text(number_or_text(positive)) not in values:
             found.append(finding(
                 "warning", f"{PART}.positive",
-                f"当たりのクラス {positive} が目的の列 {target} の値に"
+                f"当たりのクラス {positive} が目的変数 {target} の値に"
                 f"ありません (値: {', '.join(values[:10])})"
             ))
         guess = (profiled.get("target") or {}).get("task")
@@ -1419,7 +1419,7 @@ def data_findings(
         ):
             found.append(finding(
                 "info", f"{PART}.task",
-                f"目的の列 {target} は種類の少ない値なので, 分類とも読めます"
+                f"目的変数 {target} は種類の少ない値なので, 分類とも読めます"
                 " (量を決めるなら回帰か時系列の予測のまま)"
             ))
 
@@ -1436,7 +1436,7 @@ def data_findings(
                 continue
             found.append(finding(
                 "warning", "information.unknown",
-                f"{', '.join(names)} は目的の列とほぼ同じ動きです. 予測の"
+                f"{', '.join(names)} は目的変数とほぼ同じ動きです. 予測の"
                 "時点で分からないなら, 分からない列に入れてください (分かる"
                 "なら使ってよい)"
             ))
@@ -1706,14 +1706,14 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     positive = active_value(problem, f"{PART}.positive")
     reason = None
     if not target or target not in frame.columns:
-        reason = "目的の列がデータに無いので, 今のやり方の損は求めません"
+        reason = "目的変数がデータに無いので, 今のやり方の損は求めません"
     elif kind == "select":
         reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
                   "今のやり方の得は求めません (試して確かめます)")
     elif current["type"] != "column" and (
         not time or time not in frame.columns or not interval
     ):
-        reason = ("k 期前と平均は時刻の列で数えるので, 時刻の列が要ります "
+        reason = ("k 期前と平均は時刻の列で数えるので, 時刻の列が必要です "
                   "(無ければ今のやり方の値の列で書いてください)")
     elif current["type"] == "column" and current.get("column") not in (
         frame.columns

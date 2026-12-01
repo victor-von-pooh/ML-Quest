@@ -6,7 +6,7 @@ SECTIONS = {
     2: "解けたと言える指標",
     3: "課題の分解",
     4: "決めること",
-    5: "機械学習の受け持ち",
+    5: "機械学習の役割",
     6: "予測の時点で使える情報",
     7: "損得と制約",
     8: "学習で見る指標",
@@ -48,7 +48,7 @@ ANOMALY = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
 
 # 異常の検知の度合いの決め方
 ANOMALY_SCORES = [
-    {"value": "autoencoder", "label": "正常の行だけで学ぶ自己符号化器の再構成"
+    {"value": "autoencoder", "label": "正常の行だけで学ぶオートエンコーダーの再構成"
      "の誤差 (行ごとの二乗誤差の平均)"},
     {"value": "distance", "label": "学習用の正常の行の中心からの距離 "
      "(Mahalanobis 距離. 学習しない)"},
@@ -118,7 +118,7 @@ UPLIFT_OUTCOMES = [
 # 効果の見積もりの効果の決め方 (答えなければ t_learner. 名前は成果物の
 # learner と同じ)
 UPLIFT_LEARNERS = [
-    {"value": "t_learner", "label": "処置の群と対照の群で 2 つの予測を別々"
+    {"value": "t_learner", "label": "処置群と対照群で 2 つの予測を別々"
      "に学ぶ (T-learner)"},
     {"value": "s_learner", "label": "処置の列を入力の終わりに足して 1 つの"
      "予測で学ぶ (S-learner)"},
@@ -174,9 +174,9 @@ GUARD_COUNTS = {
     "quantity": {
         "shortage_rate": {"description": "足りなかった行の割合",
                           "better": "lower"},
-        "shortage": {"description": "足りなかった量の合計 (目的の列の単位)",
+        "shortage": {"description": "足りなかった量の合計 (目的変数の列の単位)",
                      "better": "lower"},
-        "surplus": {"description": "余った量の合計 (目的の列の単位)",
+        "surplus": {"description": "余った量の合計 (目的変数の列の単位)",
                     "better": "lower"},
     },
     "select": {
@@ -234,10 +234,10 @@ ROLES = [
      ". 値, クラス, 領域, 3D の形, 異常も)"},
     {"value": "generate", "label": "作る (正解が 1 つに決まらない中身. 文章"
      "の下書き, 画像, 合成データ)"},
-    {"value": "rank", "label": "並べる (多くの候補から要求に合うものを順に."
+    {"value": "rank", "label": "ランキング (多くの候補から, 要求に合うものを順に並べる."
      " 推薦, 検索)"},
-    {"value": "group", "label": "まとめる (正解の無いデータを, 人が分かる"
-     "まとまりに. 顧客の群分け)"},
+    {"value": "group", "label": "クラスタリング (正解の無いデータを, "
+     "人が解釈できるグループに分ける. 顧客のグループ分け)"},
     {"value": "effect", "label": "効果を見積もる (行動したときとしないとき"
      "の差. 誰に行動するか)"},
 ]
@@ -265,7 +265,7 @@ OUTPUTS = [
     {"value": "image", "label": "画像", "roles": ["generate"]},
     {"value": "table", "label": "表 (合成のデータ)", "roles": ["generate"]},
     {"value": "ranking", "label": "順位", "roles": ["rank"]},
-    {"value": "cluster", "label": "群", "roles": ["group"]},
+    {"value": "cluster", "label": "グループ", "roles": ["group"]},
     {"value": "effect", "label": "行動ごとの差", "roles": ["effect"]},
 ]
 
@@ -297,8 +297,8 @@ TARGET_KINDS = [
     {"value": "table", "label": "表 (合成のデータ)", "roles": ["generate"]},
     {"value": "anomaly", "label": "異常か正常か (正常の行が多い表. 正解は"
      "無いか少しだけ)", "roles": ["predict"]},
-    {"value": "demand", "label": "先の期間の需要 (商品ごとの日ごとの売れた"
-     "数の記録から, 先の期間の売れる数の合計を分位点で)",
+    {"value": "demand", "label": "予測期間の需要 (商品ごとの日ごとの販売数"
+     "の記録から, 予測期間の売れる数の合計を分位点で)",
      "roles": ["predict"]},
 ]
 
@@ -354,7 +354,7 @@ DECIDED = [{"any": [{"all": COLUMN_TARGET}, {"all": LOGGED},
 
 # 群の安定性の数え方 (作り直し方)
 GROUP_STABILITIES = [
-    {"value": "seed", "label": "種を変えて作り直す (同じ行で, 群の中心の"
+    {"value": "seed", "label": "種を変えて作り直す (同じ行で, グループの中心の"
      "初めの置き方を変える)"},
     {"value": "sample", "label": "標本を変えて作り直す (行の 8 割を引き"
      "直す)"},
@@ -448,7 +448,7 @@ DECISION_TYPES = [
      "fits": [{"role": "effect", "policy": False, "varied": ["treat"]}],
      "fields": [
          {"key": "budget", "required": True,
-          "label": "配る数の上限 (守る指標. 1 以上の整数)"},
+          "label": "配る数の上限 (ガードレール指標. 1 以上の整数)"},
      ]},
     {"value": "price", "label": "利益が最も大きい値段を選ぶ (商品ごとの値段)",
      "fits": [{"role": "effect", "policy": False, "varied": ["price"]}],
@@ -457,11 +457,11 @@ DECISION_TYPES = [
           "label": "値段の候補 (今の値段に対する変える割合の並び. 0 を含む. "
                    "1 割上げるなら 0.1)"},
          {"key": "max_change", "required": True,
-          "label": "値段を変える幅の上限 (守る指標. 変える割合の絶対値. "
+          "label": "値段を変える幅の上限 (ガードレール指標. 変える割合の絶対値. "
                    "1 割までなら 0.1)"},
      ]},
-    {"value": "order", "label": "損の比で発注の数を決める (商品ごとの先の"
-     "期間の発注)",
+    {"value": "order", "label": "損の比で発注の数を決める (商品ごとの予測期間"
+     "の発注)",
      "fits": [{"role": "predict", "kinds": ["demand"]}], "fields": [
          {"key": "shortage_cost", "required": True,
           "label": "1 つ足りないときの損 (売り逃した利益など. 商品 1 つ"
@@ -470,16 +470,16 @@ DECISION_TYPES = [
           "label": "1 つ余ったときの損 (捨てる原価か持ち越す費用. 同じお金"
                    "の単位の正の数)"},
          {"key": "max_order", "required": True,
-          "label": "発注の数の上限 (守る指標. 置き場所の上限. 0 以上の数)"},
+          "label": "発注の数の上限 (ガードレール指標. 置き場所の上限. 0 以上の数)"},
      ]},
-    {"value": "search", "label": "近い順に上位 K 件を返す (問いの写真に似た"
+    {"value": "search", "label": "近い順に上位 K 件を返す (クエリの写真に似た"
      "写真)",
      "fits": [{"role": "rank", "methods": ["pretrained"]}], "fields": [
          {"key": "k", "required": True,
           "label": "問いごとに返す件数 K (1 以上の整数. Recall@K と NDCG@K "
                    "もこの K で数える)"},
          {"key": "max_latency_ms", "required": False,
-          "label": "1 件の問いの待ち時間の上限 (守る指標. ミリ秒の正の数. "
+          "label": "1 件のクエリの待ち時間の上限 (ガードレール指標. ミリ秒の正の数. "
                    "任意)"},
      ]},
 ]
@@ -550,10 +550,10 @@ METRICS = [
      "の近さ (数の列は KS 統計量, 種類の列は全変動距離の列の平均. 小さい"
      "ほど良い)", "better": "lower",
      "fits": [{"role": "generate", "kinds": ["table"]}]},
-    {"value": "average_precision", "label": "度合いの順の異常の当たり (PR-AUC"
+    {"value": "average_precision", "label": "異常スコアの順の異常の当たり (PR-AUC"
      ". 大きいほど良い)", "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "precision_at_k", "label": "度合いの上位 K 件 (人が確かめる"
+    {"value": "precision_at_k", "label": "異常スコアの上位 K 件 (人が確かめる"
      "件数の上限) のうち異常の割合 (上位 K 件の適合率. 大きいほど良い)",
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
@@ -561,7 +561,7 @@ METRICS = [
      ". 大きいほど良い)", "better": "higher", "fits": [{"role": "rank"}]},
     {"value": "ndcg", "label": "順位の良さ (NDCG. 大きいほど良い)",
      "better": "higher", "fits": [{"role": "rank"}]},
-    {"value": "silhouette", "label": "群のまとまり (シルエット係数. 大きい"
+    {"value": "silhouette", "label": "グループのまとまり (シルエット係数. 大きい"
      "ほど良い)", "better": "higher", "fits": [{"role": "group"}]},
     {"value": "qini", "label": "効果の順の当たり (Qini 係数. 大きいほど"
      "良い)", "better": "higher",
@@ -648,19 +648,19 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "例: 今の 2 割減"},
     {"id": "issue.guard.name", "section": 2, "kind": "text",
      "required": False, "when": GUARD_ASKED,
-     "title": "引き換えに悪くしてはいけない数字はありますか (守る指標)",
+     "title": "引き換えに悪くしてはいけない数字はありますか (ガードレール指標)",
      "help": "良くしたい数字を追うと悪くなりうる数字. 例: 廃棄を減らすと"
              "増えうる品切れ, 引き止めの連絡への苦情, 確かめる件数を減らす"
              "と増えうる見逃し. 時間のかかる今の処理を速くするなら, 今の処理"
              "と同じ結果になる割合. 無ければ空のまま"},
     {"id": "issue.guard.unit", "section": 2, "kind": "text",
      "required": False, "when": HAS_GUARD, "title": "その数字の単位は何ですか",
-     "help": "例: 件 / 月. たどり直しで割合の量 (7) を数えるなら, 値と線"
+     "help": "例: 件 / 月. バックテストで割合の量 (7) を数えるなら, 値と線"
              "は 0 から 1 なので, 空のままか「割合 (0 から 1)」と書く (% と"
              "書くと線の 0.05 が 0.05 % に見える)"},
     {"id": "issue.guard.better", "section": 2, "kind": "choice",
      "required": True, "when": HAS_GUARD,
-     "title": "守る指標は小さいほど良いですか, 大きいほど良いですか",
+     "title": "ガードレール指標は小さいほど良いですか, 大きいほど良いですか",
      "choices": [{"value": "lower", "label": "小さいほど良い"},
                  {"value": "higher", "label": "大きいほど良い"}],
      "help": "向き. 守る線をどちら側に割ると困るかが決まります"},
@@ -668,7 +668,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": HAS_GUARD,
      "title": "どこまでなら許せますか (守る線)",
      "help": "これを割ったら, 良くしたい数字が良くなっても失敗とする値. "
-             "例: 品切れは今と同じ 5 % まで (たどり直しで割合の量を数えるなら, "
+             "例: 品切れは今と同じ 5 % まで (バックテストで割合の量を数えるなら, "
              "0 から 1 で 0.05)"},
     {"id": "issue.guard.measure", "section": 2, "kind": "text",
      "required": False, "when": HAS_GUARD, "title": "どう測りますか",
@@ -702,9 +702,12 @@ QUESTIONS: list[dict[str, Any]] = [
              "代わりに何をするか"},
     {"id": f"{PART}.role", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": ROLES,
-     "title": "機械学習は何を受け持ちますか",
-     "help": "課題から見た, 機械学習の最後の出力. 正解が 1 つに決まるなら予測する (訳や要約のように多くの答えが許されるなら作る). "
-             "今の時間のかかる処理を速くするなら, 予測するか作るで, 正解の出どころを今の処理の出力にします. 今は 1 つだけ書ける"},
+     "title": "機械学習はどの役割を担いますか",
+     "help": "課題から見た, 機械学習の最後の出力. 正解が 1 つに決まるなら"
+             "「予測する」(訳や要約のように多くの答えが許されるなら「作る」)"
+             ". 時間のかかる今の処理を速くするなら, 「予測する」か「作る」を"
+             "選び, 正解の出どころを今の処理の出力にします. 今は 1 つだけ"
+             "書けます"},
     {"id": f"{PART}.unit", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": UNITS, "title": "1 件の単位は何ですか",
      "help": "データの書き出しの形, 推論の出力の形, 分割の単位が決まります. 例: 表の 1 行, 1 回の撮影 (まとまり), 画像と正"
@@ -712,7 +715,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.output", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": OUTPUTS,
      "title": "出力の形は何ですか",
-     "help": "推論の一式, 結論と意思決定, 要る精度の決め方が変わります"},
+     "help": "推論パッケージ, 結論と意思決定, 必要な精度の決め方が変わります"},
     {"id": f"{PART}.target.source", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": TARGET_SOURCES,
      "title": "正解は誰が, いつ, どう確定させますか (正解の出どころ)",
@@ -739,7 +742,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [USES_ML, {"id": f"{PART}.role",
                         "in": ["predict", "generate"]}],
      "choices": TARGET_KINDS, "title": "正解 (出力) の種類は何ですか",
-     "help": "表の列なら, 続けて目的の列とタスクを問います"},
+     "help": "表の列なら, 続けて目的変数とタスクを問います"},
     {"id": f"{PART}.ready.library", "section": 5, "kind": "choice",
      "required": True, "when": READY, "choices": READY_LIBRARIES,
      "title": "既製のモデルはどこのものですか (出どころ)",
@@ -751,16 +754,16 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.ready.weights", "section": 5, "kind": "text",
      "required": True, "when": READY, "title": "重みの名前 (版) は何ですか",
      "help": "出どころでの学習済みの重みの名前. 名前ごとに重みが決まる. 例: IMAGENET1K_V1 (torchvision の I"
-             "mageNet で学んだ重み). DEFAULT と書くと, 推論の一式を作るときの出どころの既定の重みを使い, "
-             "推論の一式にはその版の名前"
+             "mageNet で学んだ重み). DEFAULT と書くと, 推論パッケージを作るときの出どころの既定の重みを使い, "
+             "推論パッケージにはその版の名前"
              " (IMAGENET1K_V1 など) を残します. 出どころの既定が変わると別の重みになるので, 決まった重みを使うなら版まで"
              "書きます"},
     {"id": f"{PART}.ready.sha256", "section": 5, "kind": "text",
      "required": False, "when": READY,
      "title": "重みの hash (SHA-256) は何ですか (決めておくなら)",
-     "help": "書くと, 推論の一式を作るときに読んだ重みの hash と比べ, 違えば作りません. "
+     "help": "書くと, 推論パッケージを作るときに読んだ重みの hash と比べ, 違えば作りません. "
              "16 進の 64 文字. 分からなければ空のまま"
-             " (推論の一式を作ると求めた hash が出るので, それを書くと次から同じ重みに固定できる)"},
+             " (推論パッケージを作ると求めた hash が出るので, それを書くと次から同じ重みに固定できる)"},
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために, 何が分かればよいか. 文で. 例: 作る量"
@@ -771,52 +774,55 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.autonomous", "section": 5, "kind": "boolean",
      "required": False, "when": EFFECT,
      "title": "機械学習が続けて自分で行動を選びますか (方策)",
-     "help": "はい: 機械の動かし方のように, 観測を見て次の行動を次々に決める (人は 1 回ごとに確かめない). 守りを問う. いいえ: "
-             "誰に行動するかを選び, 人や決まりが行動します"},
+     "help": "はい: 機械の動かし方のように, 観測を見て次の行動を次々に決め"
+             "ます (人は 1 回ごとに確認しない). 安全上の制約も問います. "
+             "いいえ: 誰に行動するかを選び, 人や決まりが行動します"},
     {"id": f"{PART}.collect", "section": 5, "kind": "choice",
      "required": False, "when": EFFECT, "choices": COLLECTS,
      "title": "行動の結果のデータはどう集めますか",
-     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) の道具が要ります. 実際に試すなら, 外れたときの損に気を付けます"},
+     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) の道具が必要です. 実際に試すなら, 外れたときの損に気を付けます"},
     {"id": f"{PART}.varied", "section": 5, "kind": "choice",
      "required": False, "when": LOGGED, "choices": VARIED,
      "title": "記録で変えたのは配ったかですか, 値段ですか",
      "help": "配ったか (クーポンを配った行と配らなかった行) なら, 顧客ごとの効果を見積もり, 効果の高い順に配ります. 値段 (試しに値"
-             "段を変えた売れ行き) なら, 値段を入力に入れて売れた数を予測し, 商品ごとに候補の中で利益が最も大きい値段を選びます. 答えな"
+             "段を変えた売れ行き) なら, 値段を入力に入れて販売数を予測し, 商品ごとに候補の中で利益が最も大きい値段を選びます. 答えな"
              "ければ配ったか"},
     {"id": f"{PART}.simulator", "section": 5, "kind": "choice",
      "required": True,
      "when": [*EFFECT, {"id": f"{PART}.collect", "equals": "simulator"}],
      "choices": SIMULATORS, "title": "どのシミュレータを使いますか",
-     "help": "MuJoCo は pip で入るが, 描画には OpenGL が要ります"},
+     "help": "MuJoCo は pip で入るが, 描画には OpenGL が必要です"},
     {"id": f"{PART}.env_id", "section": 5, "kind": "text",
      "required": False,
      "when": [*AUTONOMOUS, {"none": [{"id": f"{PART}.collect",
                                       "equals": "log"}]}],
      "title": "Gymnasium の環境の登録名は何ですか (あれば)",
      "help": "例: CartPole-v1, Pendulum-v1. 答えると, 書き出す学習のスクリプトがその環境で方策を学びます. 自分"
-             "で作る環境 (実機とのつなぎ, 自作のシミュレータ) なら空のまま. 骨組みに環境の雛形 (env.py) を書き出します"},
+             "で作る環境 (実機とのつなぎ, 自作のシミュレータ) なら空のまま. 学習のプロジェクトに, 環境の雛形 (env.py) も書"
+             "き出します"},
     {"id": f"{PART}.ros2", "section": 5, "kind": "boolean",
      "required": False, "when": AUTONOMOUS,
      "title": "機械を ROS2 で動かしますか",
-     "help": "ROS2 は pip では入らないので, 公式の手順で先に入れます. 実機で動かすのは道具の外 (方策と守りを書き出すところまで"
-             ")"},
+     "help": "ROS2 は pip では入らないので, 公式の手順で先に入れます. 実機"
+             "で動かすのはこのシステムの範囲外です (方策と安全上の制約を書き"
+             "出すところまでを扱います)"},
     {"id": "data.source", "section": 5, "kind": "source",
      "required": False, "when": USES_ML, "title": "手元のデータはどこにありますか",
-     "help": "あれば入れると, 後の問いの答えの候補 (目的の列, 時刻の列, 漏れの疑いのある列など) と確認が出ます. 画面ではデータ"
+     "help": "あれば入れると, 後の問いの答えの候補 (目的変数, 時刻の列, 漏れの疑いのある列など) と確認が出ます. 画面ではデータ"
              "を問題の設定の保存場所にコピーする (元のファイルは変えない). 課題, 指標, 分解, "
              "決めることはデータ無しで答える (データから考え始めると, 何が予測できるかが先に立つため)"},
     {"id": "information.columns", "section": 5, "kind": "list",
      "required": True, "when": COLUMNS_ASKED, "title": "使えるデータの列はどれですか",
-     "help": "データのファイルから読める (画面では「ファイルから読む」). 後の問いで, この中から目的の列と使ってよい列 (並べるなら, "
-             "利用者, 品物, 時刻の列) を選びます"},
+     "help": "データのファイルから読める (画面では「ファイルから読む」). 後の問いで, この中から目的変数と使ってよい列 (並べるなら, "
+             "利用者, アイテム, 時刻の列) を選びます"},
     {"id": f"{PART}.rank.user", "section": 5, "kind": "column",
      "required": True, "when": RANK, "title": "利用者の列はどれですか",
-     "help": "反応 (利用者が品物を買った, 見たなど) の表 (1 行が 1 つの"
-             "反応) の, 反応した利用者の列. 利用者ごとに品物を並べる. 例: "
+     "help": "反応 (利用者がアイテムを買った, 見たなど) の表 (1 行が 1 つの"
+             "反応) の, 反応した利用者の列. 利用者ごとにアイテムを並べる. 例: "
              "member_id"},
     {"id": f"{PART}.rank.item", "section": 5, "kind": "column",
-     "required": True, "when": RANK, "title": "品物の列はどれですか",
-     "help": "反応の表の, 反応された品物の列. 例: item_id"},
+     "required": True, "when": RANK, "title": "アイテムの列はどれですか",
+     "help": "反応の表の, 反応されたアイテムの列. 例: item_id"},
     {"id": f"{PART}.rank.time", "section": 5, "kind": "column",
      "required": True, "when": RANK, "title": "反応の時刻の列はどれですか",
      "help": "反応を時刻の順に並べ, 古い反応で学び, 新しい反応で確かめる "
@@ -830,40 +836,45 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.rank.shown", "section": 5, "kind": "column",
      "required": False, "when": RANK,
      "title": "表示だけのフラグの列はどれですか (あれば)",
-     "help": "利用者に見せたが選ばれなかった品物の行に真 (true か 1) を付けた列. 選んだ行は偽 (false か 0) か空のまま"
-             ". 1 行が見せた品物 1 件で, 選んだ反応と表示だけの記録を 1 つの表に置きます. あれば, 表示だけの品物を学習の負"
-             "の例にし, 1 回の提示の中で選んだ品物を上に並べられたかも確かめます. 無ければ空のまま (選んだ反応だけで学ぶ). 例: s"
-             "hown_only"},
+     "help": "利用者に見せたが選ばれなかったアイテムの行に真 (true か 1) を付けた列. 選んだ行は偽 (false か 0) か空の"
+             "まま. 1 行が見せたアイテム 1 件で, 選んだ反応と表示だけの記録を 1 つの表に置きます. あれば, 表示だけのアイテムを"
+             "学習の負の例にし, 1 回の提示の中で選んだアイテムを上に並べられたかも確かめます. 無ければ空のまま (選んだ反応だけで学ぶ)"
+             ". 例: shown_only"},
     {"id": f"{PART}.rank.presentation", "section": 5, "kind": "column",
      "required": False,
      "when": [*RANK, {"id": f"{PART}.rank.shown", "filled": True}],
      "title": "提示の列はどれですか (あれば)",
-     "help": "1 回の提示 (1 度に見せた品物の並び) の ID の列. 同じ利用者と提示の行を 1 回の提示とみなします. 無ければ空のま"
-             "ま (同じ利用者と時刻の行を 1 回の提示とみなします. 選んだ行の時刻が見せた時刻より後になる表では, 提示の列を選ぶ). 提"
-             "示の欠けた行は選んだ行も除きます. 例: impression_id"},
+     "help": "1 回の提示 (1 度に見せたアイテムの並び) の ID の列. 同じ利用者と提示の行を 1 回の提示とみなします. 無ければ空"
+             "のまま (同じ利用者と時刻の行を 1 回の提示とみなします. 選んだ行の時刻が見せた時刻より後になる表では, 提示の列を選ぶ)."
+             " 提示の欠損のある行は選んだ行も除きます. 例: impression_id"},
     {"id": f"{PART}.rank.k", "section": 5, "kind": "number",
      "required": True, "when": RANK,
      "title": "利用者ごとに上位何件を並べますか (K)",
-     "help": "並べる品物の数 (1 以上の整数). Recall@K と NDCG もこの K で数えます. 例: 10"},
+     "help": "並べるアイテムの数 (1 以上の整数). Recall@K と NDCG もこの K で数えます. 例: 10"},
     {"id": f"{PART}.group.columns", "section": 5, "kind": "columns",
-     "required": True, "when": GROUP, "title": "群を作るのに使う列はどれですか",
-     "help": "1 行が 1 つの対象 (顧客など) の表の, 群を作るのに使う列. 数の列は標準化し, 他の列は値ごとに 0 と 1 の列にし"
+     "required": True, "when": GROUP, "title": "グループ分けに使う列はどれですか",
+     "help": "1 行が 1 つの対象 (顧客など) の表で, グループ分けに使う列. "
+             "数値の列は標準化し, 他の列は値ごとに 0 と 1 の列にし"
              "て使います. ID や名前のように行ごとに違う列は入れません. group, rows, share, stability, i"
              "d, split の名前の列は使えません"},
     {"id": f"{PART}.group.id", "section": 5, "kind": "column",
      "required": False, "when": GROUP, "title": "行を見分ける列はどれですか (あれば)",
-     "help": "群の割り当ての表に, 行の番号の代わりに書く列. 群を作るのには使わない. group, split の名前の列は使えません. "
-             "例: customer_id"},
+     "help": "グループの割り当ての表に, 行の番号の代わりに書く列. "
+             "グループ分けには使いません. group, split という名前の列は"
+             "使えません. 例: customer_id"},
     {"id": f"{PART}.group.k", "section": 5, "kind": "number",
      "required": True, "when": GROUP_ANY,
-     "title": "いくつの群に分けますか",
-     "help": "2 以上の整数. 人が見分けて扱える数にします. 分からなければ 4 などで始め, 学習の段階 "
-             "(既製の埋め込みでは推論の一式づくり) で config の group.k を変えて, 群のまとまりと安定性を比べます"},
+     "title": "いくつのグループに分けますか",
+     "help": "2 以上の整数. 人が見分けて扱える数にします. 分からなければ "
+             "4 などで始めます. その後, 学習の段階 (既製の埋め込みでは推論"
+             "パッケージの作成) で config の group.k を変え, グループの"
+             "まとまりと安定性を比べます"},
     {"id": f"{PART}.group.stability", "section": 5, "kind": "choice",
      "required": True, "when": GROUP_ANY, "choices": GROUP_STABILITIES,
-     "title": "群の安定性はどう作り直して数えますか",
-     "help": "作り直した群と元の群の一致 (調整ランド指数. 1 は同じ群, 0 は偶然と同じ) を数えます. 作り直すと変わる群は人が解釈し"
-             "ても当てになりません"},
+     "title": "グループの安定性はどう作り直して数えますか",
+     "help": "作り直したグループと元のグループの一致度 (調整ランド指数. "
+             "1 は同じグループ, 0 は偶然と同じ) を求めます. 作り直すと変わる"
+             "グループは, 人が解釈しても当てになりません"},
     {"id": f"{PART}.anomaly.label", "section": 5, "kind": "column",
      "required": True,
      "when": [*ANOMALY, {"id": f"{PART}.target.source", "equals": "few"}],
@@ -873,17 +884,17 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.anomaly.id", "section": 5, "kind": "column",
      "required": False, "when": ANOMALY,
      "title": "行の id の列はどれですか (あれば)",
-     "help": "人が確かめた結果の記録が 1 行を指すための列. 欠けも同じ値も無い列. 度合いには使わない. split, score, an"
-             "omaly, rank, column, column_share の名前の列は使えません. 無ければ空のまま (行の位置で指す"
-             "). 例: reading_id"},
+     "help": "人が確かめた結果の記録が 1 行を指すための列. 欠損も同じ値も無い列. 異常スコアには使わない. split, score, "
+             "anomaly, rank, column, column_share の名前の列は使えません. 無ければ空のまま (行の位置で"
+             "指す). 例: reading_id"},
     {"id": f"{PART}.anomaly.columns", "section": 5, "kind": "columns",
      "required": True, "when": ANOMALY,
-     "title": "異常の度合いを出すのに使う列はどれですか",
+     "title": "異常スコアを出すのに使う列はどれですか",
      "help": "正常の行の値の組み合わせから外れたかを見る列 (センサの値, 取引の額など). 正解の列と行の id の列は入れません"},
     {"id": f"{PART}.anomaly.score", "section": 5, "kind": "choice",
      "required": True, "when": ANOMALY, "choices": ANOMALY_SCORES,
-     "title": "異常の度合いをどう出しますか",
-     "help": "自己符号化器は正常の行だけで行を縮めて戻すことを学び, うまく"
+     "title": "異常スコアをどう出しますか",
+     "help": "オートエンコーダーは正常の行だけで行を縮めて戻すことを学び, うまく"
              "戻せない行ほど異常とする (列の組み合わせの複雑な外れも見る). "
              "距離は学習用の正常の行の中心と散らばりから, 遠い行ほど異常と"
              "する (学習しないので速く, 列の少ない表で始めやすい)"},
@@ -894,7 +905,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "では効果を取り違える). 例: coupon"},
     {"id": f"{PART}.uplift.outcome", "section": 5, "kind": "column",
      "required": True, "when": UPLIFT, "title": "結果の列はどれですか",
-     "help": "行動の後の結果の列 (買ったか, 買った額). 処置の群と対照の群の"
+     "help": "行動の後の結果の列 (買ったか, 買った額). 処置群と対照群の"
              "この列の差が効果. 例: purchased"},
     {"id": f"{PART}.uplift.outcome_kind", "section": 5, "kind": "choice",
      "required": True, "when": UPLIFT, "choices": UPLIFT_OUTCOMES,
@@ -903,7 +914,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.uplift.id", "section": 5, "kind": "column",
      "required": False, "when": UPLIFT,
      "title": "行の id の列はどれですか (あれば)",
-     "help": "行ごとの効果の表と配る判断が 1 行 (顧客) を指すための列. 欠けも同じ値も無い列. 効果の見積もりには使いません. spl"
+     "help": "行ごとの効果の表と配る判断が 1 行 (顧客) を指すための列. 欠損も同じ値も無い列. 効果の見積もりには使いません. spl"
              "it, effect, treated, control, treatment, outcome の名前の列は使えません. 無け"
              "れば空のまま (行の位置で指す). 例: customer_id"},
     {"id": f"{PART}.uplift.columns", "section": 5, "kind": "columns",
@@ -914,20 +925,22 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.uplift.learner", "section": 5, "kind": "choice",
      "required": False, "when": UPLIFT, "choices": UPLIFT_LEARNERS,
      "title": "効果をどう学びますか (答えなければ 2 つの予測)",
-     "help": "2 つの予測は処置の群と対照の群の結果を別々に学び, 差を効果にします. 1 つの予測は処置の列 (1 か 0) を入力の終わり"
-             "に足して学び, 処置を 1 にした予測から 0 にした予測を引いて効果にする (片方の群の行が少なく, 2 つの予測が揺れる記録"
-             "で合うことがある)"},
+     "help": "2 つの予測では, 処置群と対照群の結果を別々に学習し, 差を"
+             "効果にします. 1 つの予測では, 処置の列 (1 か 0) を入力の終わ"
+             "りに足して学習し, 処置を 1 にした予測から 0 にした予測を引い"
+             "て効果にします (処置群か対照群の行が少なく, 2 つの予測が揺れる記録"
+             "に向くことがあります)"},
     {"id": f"{PART}.price.price", "section": 5, "kind": "column",
      "required": True, "when": PRICE, "title": "値段の列はどれですか",
      "help": "売ったときの値段の列 (0 より大きい数). 試しに値段を変えた記録 (無作為に近い) を前提にする (売れ行きに合わせて値段を"
              "決めた記録では, 値段の効き方を取り違える). 売れ行きの予測の入力の最後の列になります. 例: price"},
     {"id": f"{PART}.price.units", "section": 5, "kind": "column",
-     "required": True, "when": PRICE, "title": "売れた数の列はどれですか",
-     "help": "その値段で売れた数の列 (0 以上の数). 予測する値. 例: units"},
+     "required": True, "when": PRICE, "title": "販売数の列はどれですか",
+     "help": "その値段での販売数の列 (0 以上の数). 予測する値. 例: units"},
     {"id": f"{PART}.price.cost", "section": 5, "kind": "column",
      "required": False, "when": PRICE, "title": "原価の列はどれですか (あれば)",
      "help": "商品 1 つを仕入れるか作るのにかかる値段の列 (0 以上の数). 利益"
-             "は (値段 − 原価) × 売れた数. 無ければ空のまま (原価を 0 とし, "
+             "は (値段 − 原価) × 販売数. 無ければ空のまま (原価を 0 とし, "
              "売上で選ぶ). 予測の入力には入れない. 例: unit_cost"},
     {"id": f"{PART}.price.product", "section": 5, "kind": "column",
      "required": False, "when": PRICE, "title": "商品の id の列はどれですか (あれば)",
@@ -935,12 +948,12 @@ QUESTIONS: list[dict[str, Any]] = [
              "のまま (行ごとに選び, 今の値段はその行の値段). 予測の入力には入れない. 例: product_id"},
     {"id": f"{PART}.price.id", "section": 5, "kind": "column",
      "required": False, "when": PRICE, "title": "行の id の列はどれですか (あれば)",
-     "help": "記録の 1 行を指す列. 欠けも同じ値も無い列. 予測には使わない. "
+     "help": "記録の 1 行を指す列. 欠損も同じ値も無い列. 予測には使わない. "
              "無ければ空のまま (行の位置で指す). 例: record_id"},
     {"id": f"{PART}.price.columns", "section": 5, "kind": "columns",
      "required": True, "when": PRICE,
      "title": "売れ行きの予測に使う列はどれですか (値段の列の他)",
-     "help": "値段を決める前に分かっている商品の特徴の列 (種類, 曜日など). 値段の列, 売れた数の列, 原価の列, 商品の id の列,"
+     "help": "値段を決める前に分かっている商品の特徴の列 (種類, 曜日など). 値段の列, 販売数の列, 原価の列, 商品の id の列,"
              " 行の id の列と, 売れた後に決まる列 (残った数など) は入れません"},
     {"id": f"{PART}.demand.product", "section": 5, "kind": "column",
      "required": True, "when": DEMAND, "title": "商品の id の列はどれですか",
@@ -952,32 +965,32 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "記録の日 (日ごと. 時刻は書かない). 同じ商品の同じ日の行は 1 行にまとめます. 曜日などはデータの分析の段階で列にします"
              ". 例: date"},
     {"id": f"{PART}.demand.units", "section": 5, "kind": "column",
-     "required": True, "when": DEMAND, "title": "日ごとの売れた数の列はどれですか",
-     "help": "その日に売れた数の列 (0 以上の数). 先の期間の合計が予測する値で, 過去の売れた数はずらした列にして予測に使います. 売れ"
+     "required": True, "when": DEMAND, "title": "日ごとの販売数の列はどれですか",
+     "help": "その日の販売数の列 (0 以上の数). 予測期間の合計が予測する値で, 過去の販売数はずらした列にして予測に使います. 売れ"
              "なかった日は 0 の行を書く (記録の無い日は合計を作らない). 例: units"},
     {"id": f"{PART}.demand.stock", "section": 5, "kind": "column",
      "required": False, "when": DEMAND, "title": "在庫の数の列はどれですか (あれば)",
-     "help": "その日の始めの在庫の数 (0 以上の数). 発注の数は先の期間の需要の分位点から在庫の数を引いた数にします. 予測の入力には入れ"
+     "help": "その日の始めの在庫の数 (0 以上の数). 発注の数は予測期間の需要の分位点から在庫の数を引いた数にします. 予測の入力には入れ"
              "ない. 無ければ空のまま (在庫を 0 として発注する). 例: stock"},
     {"id": f"{PART}.demand.id", "section": 5, "kind": "column",
      "required": False, "when": DEMAND, "title": "行の id の列はどれですか (あれば)",
-     "help": "記録の 1 行を指す列. 欠けも同じ値も無い列. 予測には使わない. "
+     "help": "記録の 1 行を指す列. 欠損も同じ値も無い列. 予測には使わない. "
              "無ければ空のまま (行の位置で指す). 例: record_id"},
     {"id": f"{PART}.demand.columns", "section": 5, "kind": "columns",
      "required": False, "when": DEMAND,
      "title": "需要の予測に使う商品の特徴の列はどれですか (あれば)",
-     "help": "発注を決める前に分かっている商品の特徴の列 (種類, 大きさなど). 過去の売れた数と曜日はデータの分析の段階で列にするので入れ"
-             "ません. 商品の id, 日付, 売れた数, 在庫の数, 行の id の列と, 売れた後に決まる列 (捨てた数など) は入れませ"
+     "help": "発注を決める前に分かっている商品の特徴の列 (種類, 大きさなど). 過去の販売数と曜日はデータの分析の段階で列にするので入れ"
+             "ません. 商品の id, 日付, 販売数, 在庫の数, 行の id の列と, 売れた後に決まる列 (捨てた数など) は入れませ"
              "ん. 無ければ空のまま"},
     {"id": f"{PART}.demand.horizon", "section": 5, "kind": "number",
      "required": False, "when": DEMAND,
-     "title": "何日先までの需要の合計を予測しますか (先の期間の日数)",
+     "title": "何日先までの需要の合計を予測しますか (予測期間の日数)",
      "help": "発注してから次の発注で届くまでの日数 (届くまでの日数と発注の"
              "周期を合わせた日数). 1 以上の整数. 無ければ空のまま (7 日)"},
     {"id": f"{PART}.demand.levels", "section": 5, "kind": "numbers",
      "required": False, "when": DEMAND,
      "title": "学ぶ分位点の水準は何ですか",
-     "help": "先の期間の需要の分布のどの点を学ぶか (0 より大きく 1 より小さい数の並び. 0.9 は 9 割の日でこれより少ない数). "
+     "help": "予測期間の需要の分布のどの点を学ぶか (0 より大きく 1 より小さい数の並び. 0.9 は 9 割の日でこれより少ない数). "
              "発注に使う水準 τ (品切れの損を品切れの損と売れ残りの損の和で割った値) と 0.5 (予測の誤差を数える点) は答えに無くて"
              "も足し, 同じ水準は 1 つにまとめます. 無ければ空のまま (0.1, 0.25, 0.5, 0.75, 0.9)"},
     {"id": f"{PART}.task", "section": 5, "kind": "choice", "required": True,
@@ -987,7 +1000,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "予測, 対象を選ぶか振り分けるなら分類"},
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
-     "when": COLUMN_TARGET, "title": "目的の列はどれですか",
+     "when": COLUMN_TARGET, "title": "目的変数はどれですか",
      "help": "予測する値の列"},
     {"id": f"{PART}.group_column", "section": 5, "kind": "column",
      "required": False, "when": COLUMN_TARGET,
@@ -1011,7 +1024,7 @@ QUESTIONS: list[dict[str, Any]] = [
                "in": ["classification", "regression"]}],
      "title": "時刻の順で分けて確かめるなら, その時刻の列はどれですか",
      "help": "使うときは過去から先を当てるなら (今月の申し込みで来月の解約を"
-             "当てるなど), 先の期間を検証用とテスト用に残すと, 使うときの当たり"
+             "当てるなど), 後の期間を検証用とテスト用に残すと, 使うときの当たり"
              "具合に近い確認になる (無作為に分けると, 先の様子を学習に使って"
              "甘くなる). 時刻の列を学習に使わない列にしてもよい (分けるのにだけ"
              "使う). 無ければ空のまま"},
@@ -1025,7 +1038,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
      "title": "決める時点 (4 の「いつ決めますか」) で, 目的の値は何期前の"
               "分まで分かっていますか",
-     "help": "過去の値の列に使ってよい, 最も新しい値. 例: 前の日の 17 時に翌日の量を決めるなら, 前の日の売れた数はまだ確定しないの"
+     "help": "過去の値の列に使ってよい, 最も新しい値. 例: 前の日の 17 時に翌日の量を決めるなら, 前の日の販売数はまだ確定しないの"
              "で 2 (2 日前まで). 前の日が締まってから決めるなら 1. 分からない値を学習に使うと, 学習のときだけ当たり, 使うとき"
              "に外れます"},
     {"id": f"{PART}.horizon", "section": 5, "kind": "number",
@@ -1036,32 +1049,35 @@ QUESTIONS: list[dict[str, Any]] = [
              "の時点で分かる列も変わります"},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
-     "help": "機械学習が要るかは素朴なやり方より良いかで決まります. 多くは1 の「今のやり方」と同じ. 例: 前の週の同じ曜日と同じ数"},
+     "help": "機械学習が必要かは素朴なやり方より良いかで決まります. 多くは1 の「今のやり方」と同じ. 例: 前の週の同じ曜日と同じ数"},
     {"id": f"{PART}.consumer", "section": 5, "kind": "choice",
      "required": False, "when": USES_ML, "choices": CONSUMERS,
      "title": "出力を誰が (何が) 使いますか",
-     "help": "使い道で, 確認方法と要る精度が変わります. 人が見るなら説明, 自動で決めるなら損得 (7 の節), 後段に渡すなら後段が求め"
-             "る形と精度"},
+     "help": "使い道によって, 確認方法と必要な精度が変わります. 人が見るな"
+             "ら説明, 自動で決めるなら損得 (7 の節), 後段に渡すなら後段が"
+             "求める形と精度が大事です"},
     {"id": f"{PART}.downstream", "section": 5, "kind": "text",
      "required": False, "when": [USES_ML, DOWNSTREAM],
      "title": "後段は何で, 出力に何を求めますか",
-     "help": "形, 単位, 要る精度. 評価は後段の結果で見る (予測の誤差が小さくても後段の判定が変わることがある). 例: 点群から寸法を"
-             "測る決まり. 1 mm の差が分かる精度が要ります"},
+     "help": "形, 単位, 必要な精度. 評価は後段の結果で見ます (予測の誤差が"
+             "小さくても, 後段の判定が変わることがあるため). 例: 点群から"
+             "寸法を測る決まり. 1 mm の差が分かる精度が必要です"},
 
     # 6. 使える情報
     {"id": "information.known", "section": 6, "kind": "columns",
      "required": True, "when": [*COLUMN_TARGET, {"none": CONTENT_DATA}],
      "title": "予測の時点で分かっている列はどれですか",
      "help": "学習に使ってよい列. 予測の時点で分からない列 (当日の客数など)で学習すると, 学習のときだけ当たり, 使うときに当たりません"
-             ". 目的の列そのものは入れない (過去の値はデータの分析で作る)"},
+             ". 目的変数そのものは入れない (過去の値はデータの分析で作る)"},
     {"id": "information.unknown", "section": 6, "kind": "columns",
      "required": False, "when": COLUMN_TARGET,
      "title": "予測の時点では分からない列はどれですか",
      "help": "学習に使わない列 (当日の客数など. 予測のときに分からない)"},
     {"id": "data.missing", "section": 6, "kind": "list", "required": False,
-     "when": USES_ML, "title": "要るのに手元に無いデータは何ですか",
-     "help": "課題を解くのに要るが, まだ集めていないデータ. 例: 天気予報の記録. 要るデータが無いなら, まずデータを集めることが答えに"
-             "なることもあります"},
+     "when": USES_ML, "title": "必要なのに手元に無いデータは何ですか",
+     "help": "課題を解くのに必要だが, まだ集めていないデータ. 例: 天気予報"
+             "の記録. 必要なデータが無いなら, まずデータを集めることが答え"
+             "になることもあります"},
     {"id": "information.forbidden", "section": 6, "kind": "columns",
      "required": False, "when": COLUMN_TARGET,
      "title": "分かっていても使ってはいけない列はどれですか",
@@ -1076,19 +1092,19 @@ QUESTIONS: list[dict[str, Any]] = [
              "当たり 1 件の価値, 行動 1 件の費用, 行動で防げる割合 (仮定), "
              "件数か費用の上限. 振り分ける: 見逃しの損と空振りの損, 回せる件数"
              ". 人が予測を見て決めるなら「意思決定しない」. 効果の上位から"
-             "配る: 配る数の上限 (守る指標. 1 回に配れる数. 効果の高い順に"
+             "配る: 配る数の上限 (ガードレール指標. 1 回に配れる数. 効果の高い順に"
              "上限まで配る). 利益が最も大きい値段を選ぶ: 値段の候補 (今の値段"
              "に対する変える割合の並び. 0 を含む) と, 値段を変える幅の上限 "
-             "(守る指標. 上限を超える候補は選ばない). 損の比で発注の数を決め"
+             "(ガードレール指標. 上限を超える候補は選ばない). 損の比で発注の数を決め"
              "る: 1 つ足りないときの損と 1 つ余ったときの損 (同じお金の単位) "
-             "と, 発注の数の上限 (守る指標. 置き場所の上限). 近い順に上位 K "
-             "件を返す: 問いごとに返す件数 K と, 1 件の問いの待ち時間の上限 "
-             "(守る指標. ミリ秒. 任意)"},
+             "と, 発注の数の上限 (ガードレール指標. 置き場所の上限). 近い順に上位 K "
+             "件を返す: 問いごとに返す件数 K と, 1 件のクエリの待ち時間の上限 "
+             "(ガードレール指標. ミリ秒. 任意)"},
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
-     "title": "人が 1 回に確かめられる件数の上限はいくつですか (守る指標)",
-     "help": "推論の 1 回 (1 日分の記録など) で, 度合いの高い順に人の確認に回す件数の上限 (1 以上の整数). これを超えて回す"
-             "と確かめきれません. 評価の上位 K 件の適合率もこの K で数えます. 例: 20"},
+     "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
+     "help": "推論の 1 回 (1 日分の記録など) で, 異常スコアの高い順に人の確認に回す件数の上限 (1 以上の整数). これを超えて回"
+             "すと確認しきれません. 評価の上位 K 件の適合率もこの K で数えます. 例: 20"},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": "action.decision.type",
@@ -1099,10 +1115,11 @@ QUESTIONS: list[dict[str, Any]] = [
              "候補) が出ます"},
     {"id": "issue.guard.counted", "section": 7, "kind": "choice",
      "required": False, "when": COUNTABLE_GUARD, "choices": GUARD_COUNTED,
-     "title": "守る指標はたどり直しで数えられる量のどれに当たりますか",
-     "help": "たどり直しは過去のデータで, 予測から決めた行動をなぞり直すこと. 当たる量を選ぶと, 推論の段階のたどり直しがその行動でその量"
-             "を数え, 守る線と一緒に出します. 当たる量が無ければ「指さない」(課題の場で数える). 割合の量は 0 から 1 で数えるので"
-             ", 守る線 (2) も 0 から 1 で書く (5 % なら 0.05)"},
+     "title": "ガードレール指標は, バックテストで数えられる量の"
+              "どれに当たりますか",
+     "help": "バックテストは過去のデータで, 予測から決めた行動をなぞり直すこと. 当たる量を選ぶと, 推論の段階のバックテストがその行動でそ"
+             "の量を数え, 守る線と一緒に出します. 当たる量が無ければ「指さない」(課題の場で数える). 割合の量は 0 から 1 で数える"
+             "ので, 守る線 (2) も 0 から 1 で書く (5 % なら 0.05)"},
     {"id": "action.basis", "section": 7, "kind": "text", "required": False,
      "when": COLUMN_TARGET, "title": "損得の値の根拠は何ですか",
      "help": "例: 欠品は粗利 200 円, 廃棄は原価 150 円. 根拠の無い値では, 意思決定はもっともらしいだけになります"},
@@ -1112,12 +1129,12 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "1 行に 1 つ. 作り方 (既製のモデル, 外のサービス) を選ぶ前に決めます. 例: データを社外に出せない, 商用で使える"
              "ライセンスだけ, 1 件 1 秒以内に返す, 手元の計算機で動く"},
     {"id": "ml.gpu", "section": 7, "kind": "boolean", "required": False,
-     "when": USES_ML, "title": "GPU (CUDA) が要りますか",
-     "help": "画像, 文, 大きなモデルの学習は, 多くの場合要ります. NVIDIA のドライバと CUDA 付きの PyTorch を先に"
+     "when": USES_ML, "title": "GPU (CUDA) が必要ですか",
+     "help": "画像, 文, 大きなモデルの学習は, 多くの場合必要です. NVIDIA のドライバと CUDA 付きの PyTorch を先に"
              "入れます. 分からなければ空のまま"},
     {"id": f"{PART}.policy.action_limits", "section": 7, "kind": "text",
      "required": True, "when": AUTONOMOUS,
-     "title": "行動の範囲はどこまでですか (守り)",
+     "title": "行動の範囲はどこまでですか (安全上の制約)",
      "help": "方策が出してよい行動の範囲. 書き出す方策は行動をこの範囲に収めます. 例: 各関節の速さは毎秒 0.5 rad まで, 選んで"
              "よいのは左右と止まるだけ"},
     {"id": f"{PART}.policy.stop", "section": 7, "kind": "text",
@@ -1172,7 +1189,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.uplift.k", "section": 8, "kind": "number",
      "required": True, "when": UPLIFT,
      "title": "評価で見る上位の割合 K はいくつですか (0 より大きく 1 以下)",
-     "help": "効果の見積もりの高い順の上位 K 割の行で, 処置の群と対照の群の結果の平均の差 (上位 K 割の効果の差) を数えます. 配る"
+     "help": "効果の見積もりの高い順の上位 K 割の行で, 処置群と対照群の結果の平均の差 (上位 K 割の効果の差) を数えます. 配る"
              "数の上限が顧客の何割かに当たるかで決めます. 例: 3 割に配れるなら 0.3"},
     {"id": f"{PART}.evaluation.current", "section": 8, "kind": "number",
      "required": False, "when": REPORTED_BASELINE,
@@ -1189,17 +1206,17 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "verification.method", "section": 9, "kind": "choice",
      "required": True, "when": USES_ML,
      "choices": [
-         {"value": "backtest", "label": "過去のデータでたどり直す"},
+         {"value": "backtest", "label": "過去のデータでバックテストする"},
          {"value": "trial", "label": "実際に試す"},
-         {"value": "both", "label": "両方 (たどり直してから試す)"},
+         {"value": "both", "label": "両方 (バックテストしてから試す)"},
      ],
      "title": "効果をどう確かめますか",
-     "help": "行動が結果を変える判断 (引き止めなど) は, 過去のデータからは効果が分からないので, 試すことが要ります"},
+     "help": "行動が結果を変える判断 (引き止めなど) は, 過去のデータからは効果が分からないので, 試すことが必要です"},
     {"id": "verification.backtest", "section": 9, "kind": "text",
      "required": True,
      "when": [USES_ML,
               {"id": "verification.method", "in": ["backtest", "both"]}],
-     "title": "どの期間でたどり直しますか", "help": "例: 過去 3 か月"},
+     "title": "どの期間でバックテストしますか", "help": "例: 過去 3 か月"},
     {"id": "verification.trial", "section": 9, "kind": "text",
      "required": True,
      "when": [USES_ML,
@@ -1224,16 +1241,16 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "例: 本部"},
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
      "required": True, "when": AUTONOMOUS,
-     "title": "方策を使ってよいかと, 守りの範囲は誰が決めますか",
+     "title": "方策を使ってよいかと, 安全上の制約の範囲は誰が決めますか",
      "help": "人が決めるのは 1 回 1 回の行動ではなく, 方策を使ってよいかと"
-             "守り (行動の上限, 止める条件, 外れたときの動き) の範囲. 例: "
+             "安全上の制約 (行動の上限, 止める条件, 外れたときの動き) の範囲. 例: "
              "設備の責任者"},
     {"id": "operation.stop", "section": 10, "kind": "text",
      "required": False, "when": USES_ML, "title": "どうなったら止めますか",
      "help": "例: 損が今のやり方より悪い月が 2 回続いたら"},
     {"id": "operation.remeasure", "section": 10, "kind": "text",
      "required": False, "when": USES_ML,
-     "title": "予測の外れ方をいつ確かめ直しますか",
+     "title": "予測の外れ方をいつ確認し直しますか",
      "help": "外れ方は時間とともに変わります. 例: 月に 1 回, 前の月の実績で"},
 ]
 

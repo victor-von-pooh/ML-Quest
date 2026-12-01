@@ -62,7 +62,7 @@ def with_answers(problem: dict, answers: dict) -> dict:
 
 def test_stage_needs_parts() -> None:
     """
-    受け持ちごとの要否を確かめる関数
+    役割ごとの要否を確かめる関数
 
     Parameters
     ----------
@@ -157,8 +157,8 @@ def test_handoff_needs() -> None:
 
 def test_pretrained_part_forms_agree() -> None:
     """
-    既製のモデルをそのまま使う受け持ちの 3 つの式が同じ問題を選ぶことを
-    受け持ちの全ての組で確かめる関数
+    既製のモデルをそのまま使う役割の 3 つの式が同じ問題を選ぶことを
+    役割の全ての組で確かめる関数
 
     Parameters
     ----------

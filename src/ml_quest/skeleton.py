@@ -86,7 +86,7 @@ from ml_quest.uplift_skeleton import (
 HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-骨組みなので, 問題に合わせて書き足す
+雛形なので, 問題に合わせて書き足す
 """
 from pathlib import Path
 import shutil
@@ -111,7 +111,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# 推論の一式の意思決定と結論の既定値 (問題の損得と制約から)
+# 推論パッケージの意思決定と結論の既定値 (問題の損得と制約から)
 DECISION = $decision
 CONCLUSION = $conclusion
 
@@ -437,7 +437,7 @@ def model_file(
 
 def main() -> None:
     """
-    データセットとモデルの定義から学習し, 推論の一式を作る関数
+    データセットとモデルの定義から学習し, 推論パッケージを作る関数
 
     Parameters
     ----------
@@ -512,10 +512,10 @@ $scale_lines
     evaluate_test(trainer.model, dataset, experiment, center, scale)
 
     # いつも一番多い答えか平均を返す場合と比べる数 (結果の良し悪しの判定.
-    # 推論の一式づくりで止まっても残るように, 一式の前)
+    # 推論パッケージの作成で止まっても残るように, 推論パッケージの前)
     save_trivial(trainer.model, dataset, experiment, y_train, center, scale)
 $compare
-    # 実験の中に推論の一式 (問題の設定の意思決定と結論を既定値に)
+    # 実験の中に推論パッケージ (問題の設定の意思決定と結論を既定値に)
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
         target_scale=$target_scale, conclusion=CONCLUSION,
@@ -524,13 +524,13 @@ $compare
     check = info["check"]
     if check and check["recorded"] is None:
         experiment.logger.info(
-            f"推論の一式: {check['split']} の {check['metric']} "
+            f"推論パッケージ: {check['split']} の {check['metric']} "
             f"{check['value']:,.4f} (監視した指標が accuracy か mae でない"
             "ので, 学習の記録とは比べない)"
         )
     elif check:
         experiment.logger.info(
-            f"推論の一式: {check['split']} の {check['metric']} "
+            f"推論パッケージ: {check['split']} の {check['metric']} "
             f"{check['value']:,.4f} (記録 {check['recorded']}, 合う: "
             f"{check['matches']})"
         )
@@ -543,7 +543,7 @@ if __name__ == "__main__":
 # 損得と制約に直すところが残り, 意思決定の既定値を付けないことの記録
 DECISION_LOG = (
     "\n    experiment.logger.info(\n        \"問題の損得と制約に直す"
-    "ところが残るので, 意思決定の\"\n        \"既定値は付けずに推論の一式を作り"
+    "ところが残るので, 意思決定の\"\n        \"既定値は付けずに推論パッケージを作り"
     "ました\"\n    )"
 )
 
@@ -565,24 +565,24 @@ INPUTS_LOG = {
 CONTENT_DATA = {
     "image": ("学ぶのは 1 件の画像の中身で, 読み込みが作る表の列 (`path`, "
               "`width`, `height` など) は学習に使わない. 画像の大きさがそろ"
-              "わないなら, レシピの中身の手順 (`item_steps`) に `resize` "
+              "わないなら, レシピの1 件ごとの前処理 (`item_steps`) に `resize` "
               "(`width`, `height`) を足してそろえる (そろわないまま ML-EDA は"
               "書き出さない)"),
     "text": ("学ぶのは 1 件の文の中身で, 読み込みが作る表の列 (`file`, "
-             "`length`, `words` など) は学習に使わない. 文はレシピの中身の"
-             "手順 (`item_steps`) の `vocabulary` で語の番号の並びにする "
+             "`length`, `words` など) は学習に使わない. 文はレシピの1 件ごとの前処理"
+             " (`item_steps`) の `vocabulary` で語の番号の並びにする "
              "(例 `[{op: vocabulary, length: 64}]`. `length` は 1 件の長さ,"
              " `max_tokens` は語彙の上限. 無いと ML-EDA が書き出さない)"),
     "audio": ("学ぶのは 1 件の音声の中身で, 読み込みが作る表の列 (`path`, "
               "`sample_rate`, `duration` など) は学習に使わない. 標本化の"
-              "周波数, チャンネルの数, 長さがそろわないなら, レシピの中身の"
-              "手順 (`item_steps`) に `resample` (`rate`), `mix_channels` "
+              "周波数, チャンネルの数, 長さがそろわないなら, レシピの1 件ごとの前処理"
+              " (`item_steps`) に `resample` (`rate`), `mix_channels` "
               "(`channels`), `fix_length` (`seconds`) をこの順に足してそろ"
               "える (例 `[{op: resample, rate: 16000}, {op: mix_channels, "
               "channels: 1}, {op: fix_length, seconds: 1.0}]`. そろわない"
               "まま ML-EDA は書き出さない). 読めない件 (`error` の列に理由"
               "のある件) は表の手順 `filter_rows` で除く. WAVE の他の形式 "
-              "(FLAC, MP3, Ogg, AIFF) を読むには soundfile が要る (ML-EDA "
+              "(FLAC, MP3, Ogg, AIFF) を読むには soundfile が必要な (ML-EDA "
               "の追加の依存 `ml-eda[audio]`. `ml-quest[data]` でも入る)"),
 }
 
@@ -631,7 +631,7 @@ TRIVIAL_SENTENCE = (
 )
 
 # config の基準 (ML-Found のプロジェクトの形)
-CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -821,8 +821,8 @@ def training_script(
     call = ""
     if reason is None and data_file is not None:
         baseline = baseline_code(problem, stages, data_file, literal)
-        compare = ("\n    # 今のやり方との比べ (推論の一式づくりで止まっても表が残る"
-                   "ように, 推論の一式の前.\n    # 比べられなくても止めない)"
+        compare = ("\n    # 今のやり方との比べ (推論パッケージの作成で止まっても表が残る"
+                   "ように, 推論パッケージの前.\n    # 比べられなくても止めない)"
                    "\n    compare_baseline(trainer.model, dataset, "
                    "experiment, center, scale)\n")
     elif reported is not None:
@@ -981,7 +981,7 @@ def requires_text(libraries: list[str], stages: dict) -> str:
     """
     # 読み込むライブラリと問題の設定から要る機能 (同じ名前は 1 回)
     names = list(dict.fromkeys([*libraries, *stages["requires"]]))
-    text = ("# 学習に要る機能 (ML-Found の登録簿の名前). 学習の前に確かめ, "
+    text = ("# 学習に必要な機能 (ML-Found の登録簿の名前). 学習の前に確かめ, "
             "足りなければ\n# 入れ方を示して止まる\n"
             f"requires: [{', '.join(names)}]\n")
 
@@ -1080,18 +1080,18 @@ def project_readme(
     source = (data.get("source") or {}).get("source")
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み.", "", "## 課題から行動まで", ""]
+             "ML-Found の学習のプロジェクトの雛形.", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
     # 次にすること (受け渡しの値を各段階で選ぶ)
-    split = {"time": "時刻の順 (先の期間を検証用とテスト用に)",
+    split = {"time": "時刻の順 (後の期間を検証用とテスト用に)",
              "group": f"相手ごと (`{data.get('group_column')}` の同じ値を"
                       "同じ分割に)",
              "stratified": "層別 (クラスの割合をそろえて)"}.get(
                  data["split"], "無作為")
     lines += [
         "", "## 次にすること", "",
-        "学習に要るもの (ML-Found と, `configs/default/train.yaml` の "
+        "学習に必要なもの (ML-Found と, `configs/default/train.yaml` の "
         "`requires` に書いた機能) は, 学習・評価の段階の「学習の準備」で確かめて"
         "入れられる. `python train.py` も足りなければ入れ方を示して止まる.",
         "",
@@ -1100,7 +1100,7 @@ def project_readme(
         "の `outputs/dataset` に書き出す. 検証用の分割は必ず作る"
         + (f". データはこのフォルダの `data/{Path(source).name}` にコピーした"
            if source and Path(source).exists() else ""),
-        f"    - 目的の列: `{data['target']}`, タスク: `{data['task']}`, "
+        f"    - 目的変数: `{data['target']}`, タスク: `{data['task']}`, "
         f"分割: {split}",
     ]
     if data["time_column"]:
@@ -1246,9 +1246,9 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
         not generate and not policy and not rank and not group
         and not anomaly and not uplift and not price and not demand
     ):
-        message = ("骨組みを書き出せるのは予測するで正解の種類が表の列, "
-                   "画像の領域, 点群, 異常, 先の期間の需要の場合と, 作るで正解の種類が画像か表の場合"
-                   "と, 並べるとまとめるの場合と, 効果を見積もるで続けて行動を"
+        message = ("雛形を書き出せるのは予測するで正解の種類が表の列, "
+                   "画像の領域, 点群, 異常, 予測期間の需要の場合と, 作るで正解の種類が画像か表の場合"
+                   "と, 並べるとクラスタリングの場合と, 効果を見積もるで続けて行動を"
                    "選ぶ方策か今ある記録から効果を見積もるか値段を選ぶ場合と, "
                    "予測するで"
                    "既製のモデルをそのまま使う画像の分類の場合だけです (方策で"
@@ -1273,7 +1273,7 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
 
     # 骨組みが記録できる指標だけ
     if active_value(upgraded, f"{PART}.evaluation.metric") == "other":
-        message = ("最良を選ぶ指標がその他の場合は, 骨組みを書き出せません "
+        message = ("最良を選ぶ指標がその他の場合は, 雛形を書き出せません "
                    "(学習のスクリプトがその指標の求め方を知らないため). 候補"
                    "の指標 (「検証用の分割での損失」など) で書き出し, その"
                    "指標は学習のスクリプトに足して記録してください")
@@ -1309,16 +1309,16 @@ def generate_message(problem: dict) -> Optional[str]:
     fid = choice_label(METRICS, "fid", problem)
     message = None
     if output != "image":
-        message = ("画像の生成の骨組みは出力の形が「画像」の場合だけです (今"
+        message = ("画像の生成の雛形は出力の形が「画像」の場合だけです (今"
                    f"は{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「画像」にしてください")
     elif metric not in ("loss", "fid", "other"):
-        message = (f"画像の生成の骨組みは最良を選ぶ指標が{loss}か{fid}の"
+        message = (f"画像の生成の雛形は最良を選ぶ指標が{loss}か{fid}の"
                    "場合だけです (今は"
                    f"{choice_label(METRICS, metric, problem)})"
                    ". 最良を選ぶ指標を損失か FID にしてください")
     elif source and loader != "image_folder":
-        message = ("画像の生成の骨組みは画像のフォルダのデータで学びます"
+        message = ("画像の生成の雛形は画像のフォルダのデータで学びます"
                    f" (入れたデータ {Path(str(source)).name} は画像のフォルダ"
                    "として読んでいません). 画像を並べたフォルダを入れて"
                    "ください")
@@ -1352,16 +1352,16 @@ def table_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "table":
-        message = ("表の生成の骨組みは出力の形が「表 (合成のデータ)」の場合"
+        message = ("表の生成の雛形は出力の形が「表 (合成のデータ)」の場合"
                    f"だけです (今は{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「表 (合成のデータ)」にしてください")
     elif metric not in ("loss", "column_distance", "other"):
-        message = (f"表の生成の骨組みは最良を選ぶ指標が{loss}か{distance}の"
+        message = (f"表の生成の雛形は最良を選ぶ指標が{loss}か{distance}の"
                    "場合だけです (今は"
                    f"{choice_label(METRICS, metric, problem)})"
                    ". 最良を選ぶ指標を損失か列ごとの分布の近さにしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("表の生成の骨組みは表のデータで学びます (入れたデータ "
+        message = ("表の生成の雛形は表のデータで学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
                    "表のファイル (CSV, Parquet, Excel など) を入れてください")
 
@@ -1392,13 +1392,13 @@ def rank_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "ranking":
-        message = ("並べるの骨組みは出力の形が「順位」の場合だけです (今"
+        message = ("ランキングの雛形は出力の形が「順位」の場合だけです (今"
                    f"は{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「順位」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("並べるの骨組みは反応の表で学びます (入れたデータ "
+        message = ("ランキングの雛形は反応の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
-                   "利用者, 品物, 時刻の列を持つ表のファイル (CSV, Parquet "
+                   "利用者, アイテム, 時刻の列を持つ表のファイル (CSV, Parquet "
                    "など) を入れてください")
 
     return message
@@ -1428,13 +1428,13 @@ def group_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "cluster":
-        message = ("まとめるの骨組みは出力の形が「群」の場合だけです (今"
+        message = ("クラスタリングの雛形は出力の形が「グループ」の場合だけです (今"
                    f"は{choice_label(OUTPUTS, output, problem)})"
-                   ". 出力の形を「群」にしてください")
+                   ". 出力の形を「グループ」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("まとめるの骨組みは 1 行が 1 つの対象の表で群を作ります "
+        message = ("クラスタリングの雛形は 1 行が 1 つの対象の表でグループを作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
-                   "いません). 群を作る列を持つ表のファイル (CSV, Parquet "
+                   "いません). グループを作る列を持つ表のファイル (CSV, Parquet "
                    "など) を入れてください")
 
     return message
@@ -1463,14 +1463,14 @@ def anomaly_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "value":
-        message = ("異常の検知の骨組みは出力の形が「値」(行ごとの異常の"
-                   "度合い) の場合だけです (今は"
+        message = ("異常の検知の雛形は出力の形が「値」(行ごとの異常の"
+                   "異常スコア) の場合だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「値」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("異常の検知の骨組みは正常の行が多い表で度合いを作ります "
+        message = ("異常の検知の雛形は正常の行が多い表で異常スコアを作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
-                   "いません). 度合いに使う列を持つ表のファイル (CSV, Parquet "
+                   "いません). 異常スコアに使う列を持つ表のファイル (CSV, Parquet "
                    "など) を入れてください")
 
     return message
@@ -1500,12 +1500,12 @@ def uplift_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "effect":
-        message = ("効果の見積もりの骨組みは出力の形が「行動ごとの差」の"
+        message = ("効果の見積もりの雛形は出力の形が「行動ごとの差」の"
                    "場合だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「行動ごとの差」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("効果の見積もりの骨組みは過去に行動した記録の表で効果を"
+        message = ("効果の見積もりの雛形は過去に行動した記録の表で効果を"
                    f"見積もります (入れたデータ {Path(str(source)).name} は表"
                    "として読んでいません). 処置の列と結果の列を持つ表のファイル"
                    " (CSV, Parquet など) を入れてください")
@@ -1537,14 +1537,14 @@ def price_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "effect":
-        message = ("値段を変える判断の骨組みは出力の形が「行動ごとの差」の"
+        message = ("値段を変える判断の雛形は出力の形が「行動ごとの差」の"
                    "場合だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「行動ごとの差」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("値段を変える判断の骨組みは試しに値段を変えた売れ行きの"
+        message = ("値段を変える判断の雛形は試しに値段を変えた売れ行きの"
                    f"記録の表で学びます (入れたデータ {Path(str(source)).name}"
-                   " は表として読んでいません). 値段の列と売れた数の列を持つ表"
+                   " は表として読んでいません). 値段の列と販売数の列を持つ表"
                    "のファイル (CSV, Parquet など) を入れてください")
 
     return message
@@ -1573,15 +1573,15 @@ def demand_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "distribution":
-        message = ("時間をまたぐ量の判断の骨組みは出力の形が「分布」の場合"
+        message = ("時間をまたぐ量の判断の雛形は出力の形が「分布」の場合"
                    "だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「分布 (分位点, 区間)」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("時間をまたぐ量の判断の骨組みは商品ごとの日ごとの売れた"
-                   f"数の記録の表で学びます (入れたデータ "
+        message = ("時間をまたぐ量の判断の雛形は商品ごとの日ごとの販売数"
+                   f"の記録の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
-                   "商品の id, 日付, 売れた数の列を持つ表のファイル (CSV, "
+                   "商品の id, 日付, 販売数の列を持つ表のファイル (CSV, "
                    "Parquet など) を入れてください")
 
     return message
@@ -1608,12 +1608,12 @@ def policy_message(problem: dict) -> Optional[str]:
     metric = active_value(problem, f"{PART}.evaluation.metric")
     message = None
     if collect == "log":
-        message = ("方策の骨組みは環境で行動を試して学びます. 今ある記録"
-                   "から方策を学ぶ骨組みはまだありません (行動の結果の集め方"
+        message = ("方策の雛形は環境で行動を試して学びます. 今ある記録"
+                   "から方策を学ぶ雛形はまだありません (行動の結果の集め方"
                    "を, 実際に試すかシミュレータにしてください)")
     elif metric not in ("reward", "loss", "other"):
         message = (
-            "方策の骨組みは最良を選ぶ指標が"
+            "方策の雛形は最良を選ぶ指標が"
             f"{choice_label(METRICS, 'reward', problem)}か"
             f"{choice_label(METRICS, 'loss', problem)}の場合だけです (今は"
             f"{choice_label(METRICS, metric, problem)}. 方策の報酬は評価の"
@@ -1745,7 +1745,7 @@ def errors_section(
     if dropped:
         lines.append("")
         lines.append("損得と制約 (`action.decision`) に直すところが残るので, "
-                     "`train.py` は意思決定の既定値を付けずに推論の一式を作る "
+                     "`train.py` は意思決定の既定値を付けずに推論パッケージを作る "
                      "(`train.log` にもそう書く).")
     lines.append("")
     lines += [f"- `{item['id']}`: {' '.join(str(item['message']).split())}"

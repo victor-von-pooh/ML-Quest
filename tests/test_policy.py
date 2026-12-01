@@ -21,7 +21,7 @@ GUARDS = [("policy.action_limits", "各関節の速さは毎秒 0.5 rad まで")
 
 def effect_problem() -> dict:
     """
-    見本の課題から, 効果を見積もるの受け持ちの問題の設定を作る関数
+    見本の課題から, 効果を見積もるの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -178,7 +178,7 @@ def test_policy_guards_handoff() -> None:
 
 def test_required_features() -> None:
     """
-    要る機能が答えから決まり, 要らなくなった問いの古い答えを使わない
+    必要な機能が答えから決まり, 要らなくなった問いの古い答えを使わない
     ことを確かめる関数
 
     Parameters
@@ -240,7 +240,7 @@ def test_required_features() -> None:
 
 def test_policy_questions() -> None:
     """
-    方策の問いが効果を見積もるの受け持ちだけで要り, 選択肢を持つこと
+    方策の問いが効果を見積もるの役割だけで要り, 選択肢を持つこと
     を確かめる関数
 
     Parameters
@@ -460,7 +460,7 @@ def test_env_id() -> None:
 
 def test_describe_and_version(tmp_path: Path) -> None:
     """
-    要約に守りと要る機能が出て, 版を上げずに読み書きできることを確かめる
+    要約に守りと必要な機能が出て, 版を上げずに読み書きできることを確かめる
     関数
 
     Parameters
@@ -475,10 +475,10 @@ def test_describe_and_version(tmp_path: Path) -> None:
     # 要約
     problem = policy_problem()
     sentences = describe(problem)
-    assert any(text.startswith("方策の守り: 行動の上限 各関節")
+    assert any(text.startswith("方策の安全上の制約: 行動の上限 各関節")
                and "元の制御" in text and "決める人 設備の責任者" in text
                for text in sentences)
-    assert "要る機能: rl, mujoco" in sentences
+    assert "必要な機能: rl, mujoco" in sentences
 
     # 版は 2 のまま, 読み直しても同じ
     assert FORMAT_VERSION == 2
@@ -491,7 +491,7 @@ def test_describe_and_version(tmp_path: Path) -> None:
 
 def test_features_match_ml_found() -> None:
     """
-    要る機能の名前が ML-Found の登録簿にあることを確かめる関数
+    必要な機能の名前が ML-Found の登録簿にあることを確かめる関数
 
     ML-Found が入っていなければ飛ばす
 

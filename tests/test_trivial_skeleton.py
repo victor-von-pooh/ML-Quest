@@ -90,7 +90,7 @@ def train_project(
     problem: dict, project: Path, test: float, extra: list[str]
 ) -> Path:
     """
-    骨組みを書き出し, データセットと全結合 1 層の定義を置いて学習する関数
+    雛形を書き出し, データセットと全結合 1 層の定義を置いて学習する関数
 
     Parameters
     ----------
@@ -201,7 +201,7 @@ def read_trivial(run: Path, split: str) -> dict:
 
 def test_trivial_classification(tmp_path: Path) -> None:
     """
-    表の分類の骨組みが, テスト用の分割で当てた数と, 学習用で一番多い答え
+    表の分類の雛形が, テスト用の分割で当てた数と, 学習用で一番多い答え
     で当たる数を書くことを確かめる関数 (PyTorch と段階のライブラリが無け
     れば飛ばす)
 
@@ -255,7 +255,7 @@ def test_trivial_classification(tmp_path: Path) -> None:
 
 def test_trivial_regression_valid(tmp_path: Path) -> None:
     """
-    テスト用の分割の無い表の回帰の骨組みが, 検証用の分割で, 学習用の平均
+    テスト用の分割の無い表の回帰の雛形が, 検証用の分割で, 学習用の平均
     より誤差が小さい行と大きい行の数を書くことを確かめる関数 (PyTorch と
     段階のライブラリが無ければ飛ばす)
 

@@ -35,9 +35,9 @@ GROUP_PLACEHOLDER = """  # spec のファイルが無いうちは train.py の�
 GROUP_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-1 行が 1 つの対象の表で, 行の特徴から埋め込みを作る符号化器を対照学習
+1 行が 1 つの対象の表で, 行の特徴から埋め込みを作るエンコーダーを対照学習
 (同じ行の 2 通りの崩し方の埋め込みを近づける) で学び, 埋め込みを k-means
-で群に分けて, 群の安定性と群の要約を残す骨組みなので, 目印 (TODO) の所を
+でグループに分けて, グループの安定性とグループの要約を残す雛形なので, 目印 (TODO) の所を
 書き足す
 """
 import json
@@ -66,7 +66,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# task.yaml の受け持ち, 出力の形と作り方 (問題の設定の答え)
+# task.yaml の役割, 出力の形と作り方 (問題の設定の答え)
 ROLE = "group"
 OUTPUT = "cluster"
 METHOD = $method
@@ -82,30 +82,30 @@ FEATURE_INPUT = $feature_input
 EMBEDDING_OUTPUT = $embedding_output
 SIMILARITY_OUTPUT = $similarity_output
 
-# 種類の列の, 欠けた値の呼び方
+# 種類の列の, 欠損値の呼び方
 MISSING = "(欠損)"
 
-# 群を作る列にできない名前 (群の要約の鍵と, ML-EDA の 1 件の決まった鍵.
-# ML-EDA の群の要約が受け付けない名前と同じ) と, 行を見分ける列にできない
-# 名前 (群の割り当ての表の他の列)
+# グループを作る列にできない名前 (グループの要約のキーと, ML-EDA の 1 件の決まったキー.
+# ML-EDA のグループの要約が受け付けない名前と同じ) と, 行を見分ける列にできない
+# 名前 (グループの割り当ての表の他の列)
 TAKEN_COLUMNS = $taken_columns
 ASSIGNED_COLUMNS = $assigned_columns
 
-# 群の安定性の数え方の名前
+# グループの安定性の数え方の名前
 STABILITY_NAMES = {"seed": "種を変えて作り直す",
                    "sample": "標本を変えて作り直す"}
 
-# 行ごとの群の割り当てと, 列の符号化と群の中心 (実験のディレクトリの中)
+# 行ごとのグループの割り当てと, 列のエンコードとグループの中心 (実験のディレクトリの中)
 ASSIGNMENT_FILE = "group_assignments.csv"
 CENTERS_FILE = "group_centers.json"
 
-# 群の安定性と群の要約の評価の名前 (evaluations/<名前>.json), 説明, 向き
+# グループの安定性とグループの要約の評価の名前 (evaluations/<名前>.json), 説明, 向き
 STABILITY = "group_stability"
 STABILITY_TEXT = (
-    "全ての行の群と, 学習用の行で作り直した群 ({method}, {repeats} 回) の"
+    "全ての行のグループと, 学習用の行で作り直したグループ ({method}, {repeats} 回) の"
     "一致 "
-    "(調整ランド指数 ari の平均と最も低い値 ari_min. 1 は同じ群, 0 は偶然"
-    "と同じ) と, 全ての行のシルエット係数 (群のまとまり. それぞれの群を"
+    "(調整ランド指数 ari の平均と最も低い値 ari_min. 1 は同じグループ, 0 は偶然"
+    "と同じ) と, 全ての行のシルエット係数 (グループのまとまり. それぞれのグループを"
     "作った空間で数える) ({weights}). _baseline は列の特徴をそのまま "
     "k-means で分けた値, _diff はモデル − そのままで, 大きいほど良い"
 )
@@ -113,15 +113,15 @@ STABILITY_BETTER = {"ari": "higher", "ari_min": "higher",
                     "silhouette": "higher"}
 SUMMARY = "group_summary"
 SUMMARY_TEXT = (
-    "群ごとの行の数 (rows), 割合 (share), 作り直したときの群の一致 "
-    "(stability. 作り直した群のうち最も重なる群との Jaccard 係数の平均) と,"
-    " 群を作った列の, 数の列は平均, 種類の列は最も多い値と割合 ({weights}."
+    "グループごとの行の数 (rows), 割合 (share), 作り直したときのグループの一致 "
+    "(stability. 作り直したグループのうち最も重なるグループとの Jaccard 係数の平均) と,"
+    " グループを作った列の, 数の列は平均, 種類の列は最も多い値と割合 ({weights}."
     " 最後の行は全ての行)"
 )
 SUMMARY_BETTER = {"stability": "higher"}
 
 # 比べる相手の名前
-BASELINE_NAME = "列の特徴をそのまま k-means で分けた群"
+BASELINE_NAME = "列の特徴をそのまま k-means で分けたグループ"
 '''
 
 # k-means, シルエット係数, 調整ランド指数, 群ごとの安定性, 群の安定性の作り直し,
@@ -130,19 +130,19 @@ BASELINE_NAME = "列の特徴をそのまま k-means で分けた群"
 GROUP_CLUSTER = '''
 def assign(points: np.ndarray, centers: np.ndarray) -> np.ndarray:
     """
-    点を最も近い群の中心に割り当てる関数
+    点を最も近いグループの中心に割り当てる関数
 
     Parameters
     ----------
     points: np.ndarray
         (件数, 幅) の点
     centers: np.ndarray
-        (群の数, 幅) の群の中心
+        (グループの数, 幅) のグループの中心
 
     Returns
     ----------
     labels: np.ndarray
-        (件数,) の群の番号
+        (件数,) のグループの番号
     """
     # 二乗距離を内積で求める
     points = np.asarray(points, dtype=np.float64)
@@ -158,15 +158,15 @@ def kmeans(
     inits: int = 1
 ) -> np.ndarray:
     """
-    中心の置き方を変えて k-means を繰り返し, 群の中心までの二乗距離の和が
-    最も小さい群の中心を返す関数
+    中心の置き方を変えて k-means を繰り返し, グループの中心までの二乗距離の和が
+    最も小さいグループの中心を返す関数
 
     Parameters
     ----------
     points: np.ndarray
         (件数, 幅) の点
     k: int
-        群の数
+        グループの数
     rng: np.random.Generator
         中心の初めの置き方の乱数
     iterations: int
@@ -177,7 +177,7 @@ def kmeans(
     Returns
     ----------
     centers: np.ndarray
-        (群の数, 幅) の群の中心
+        (グループの数, 幅) のグループの中心
     """
     # 悪い置き方から始めた局所解を避ける
     points = np.asarray(points, dtype=np.float64)
@@ -195,14 +195,14 @@ def kmeans_once(
     points: np.ndarray, k: int, rng: np.random.Generator, iterations: int
 ) -> np.ndarray:
     """
-    k-means++ で中心を置き, Lloyd 法で群の中心を求める関数
+    k-means++ で中心を置き, Lloyd 法でグループの中心を求める関数
 
     Parameters
     ----------
     points: np.ndarray
         (件数, 幅) の点
     k: int
-        群の数
+        グループの数
     rng: np.random.Generator
         中心の初めの置き方の乱数
     iterations: int
@@ -211,7 +211,7 @@ def kmeans_once(
     Returns
     ----------
     centers: np.ndarray
-        (群の数, 幅) の群の中心 (点の無い群の中心は動かさない)
+        (グループの数, 幅) のグループの中心 (点の無いグループの中心は動かさない)
     """
     # k-means++ (近い中心から遠い点ほど選ばれやすい)
     points = np.asarray(points, dtype=np.float64)
@@ -226,7 +226,7 @@ def kmeans_once(
         closest = np.minimum(closest, ((points - points[index]) ** 2).sum(1))
     centers = np.stack(chosen)
 
-    # 割り当てと群の平均を, 中心が動かなくなるまで
+    # 割り当てとグループの平均を, 中心が動かなくなるまで
     for _ in range(iterations):
         labels = assign(points, centers)
         moved = centers.copy()
@@ -246,14 +246,14 @@ def silhouette(
     rng: np.random.Generator
 ) -> float:
     """
-    群のシルエット係数 (群のまとまり) を数える関数
+    グループのシルエット係数 (グループのまとまり) を数える関数
 
     Parameters
     ----------
     points: np.ndarray
         (件数, 幅) の点
     labels: np.ndarray
-        (件数,) の群の番号
+        (件数,) のグループの番号
     size: int
         数える点の数の上限 (多ければ無作為に選ぶ. 距離の表が点の数の二乗の
         大きさのため)
@@ -263,8 +263,8 @@ def silhouette(
     Returns
     ----------
     score: float
-        -1 から 1 (大きいほど群がまとまり, 他の群と離れている. 群が 1 つ
-        なら 0. 1 点だけの群の点は 0)
+        -1 から 1 (大きいほどグループがまとまり, 他のグループと離れている. グループが 1 つ
+        なら 0. 1 点だけのグループの点は 0)
     """
     # 点を選び, 全ての組の距離
     points = np.asarray(points, dtype=np.float64)
@@ -279,7 +279,7 @@ def silhouette(
         squared[:, None] - 2 * points @ points.T + squared[None, :], 0.0
     ))
 
-    # 自分の群の他の点までの平均 a と, 最も近い他の群の点までの平均 b
+    # 自分のグループの他の点までの平均 a と, 最も近い他のグループの点までの平均 b
     member = labels[:, None] == groups[None, :]
     sums = distance @ member
     counts = member.sum(0)
@@ -298,21 +298,21 @@ def silhouette(
 
 def adjusted_rand(first: np.ndarray, second: np.ndarray) -> float:
     """
-    2 つの群の割り当ての一致 (調整ランド指数) を数える関数
+    2 つのグループの割り当ての一致 (調整ランド指数) を数える関数
 
     Parameters
     ----------
     first: np.ndarray
-        (件数,) の群の番号
+        (件数,) のグループの番号
     second: np.ndarray
-        (件数,) の群の番号 (番号の付け方は first と違ってよい)
+        (件数,) のグループの番号 (番号の付け方は first と違ってよい)
 
     Returns
     ----------
     score: float
-        1 は同じ群, 0 は偶然と同じ (負もある)
+        1 は同じグループ, 0 は偶然と同じ (負もある)
     """
-    # 群の組の表からの, 同じ群に入る組の数え上げ
+    # グループの組の表からの, 同じグループに入る組の数え上げ
     first = np.unique(first, return_inverse=True)[1]
     second = np.unique(second, return_inverse=True)[1]
     table = np.zeros((first.max() + 1, second.max() + 1))
@@ -334,23 +334,23 @@ def group_jaccard(
     labels: np.ndarray, again: np.ndarray, k: int
 ) -> np.ndarray:
     """
-    群ごとに, 作り直した群のうち最も重なる群との Jaccard 係数を数える関数
+    グループごとに, 作り直したグループのうち最も重なるグループとの Jaccard 係数を数える関数
 
     Parameters
     ----------
     labels: np.ndarray
-        (件数,) の元の群の番号
+        (件数,) の元のグループの番号
     again: np.ndarray
-        (件数,) の作り直した群の番号
+        (件数,) の作り直したグループの番号
     k: int
-        群の数
+        グループの数
 
     Returns
     ----------
     scores: np.ndarray
-        (群の数,) の 0 から 1 (行の無い群は NaN)
+        (グループの数,) の 0 から 1 (行の無いグループは NaN)
     """
-    # 元の群と作り直した群の, 共通の行と合わせた行の数の比の最も大きい値
+    # 元のグループと作り直したグループの, 共通の行と合わせた行の数の比の最も大きい値
     scores = np.full(k, np.nan)
     for group in range(k):
         members = labels == group
@@ -369,7 +369,7 @@ def stability(
     points: np.ndarray, train: np.ndarray, labels: np.ndarray, cfg: Any
 ) -> dict:
     """
-    学習用の行で群を作り直し, 全ての行の群との一致を数える関数
+    学習用の行でグループを作り直し, 全ての行のグループとの一致を数える関数
 
     Parameters
     ----------
@@ -378,7 +378,7 @@ def stability(
     train: np.ndarray
         学習用の行の番号
     labels: np.ndarray
-        (全ての行の数,) の元の群の番号
+        (全ての行の数,) の元のグループの番号
     cfg: Any
         config (group.stability, repeats, fraction, k, iterations と
         乱数の種)
@@ -386,8 +386,8 @@ def stability(
     Returns
     ----------
     found: dict
-        ari (調整ランド指数の平均), ari_min (最も低い値), jaccard (群ごと
-        の Jaccard 係数の平均. 行の無い群は NaN)
+        ari (調整ランド指数の平均), ari_min (最も低い値), jaccard (グループごと
+        の Jaccard 係数の平均. 行の無いグループは NaN)
     """
     # 作り直すたびに別の種. 標本を変えるなら学習用の行の一部を引き直す
     scores, overlaps = [], []
@@ -415,17 +415,17 @@ def stability(
 
 def compare_row(found: dict, base: dict, cfg: Any) -> dict:
     """
-    群の安定性とまとまりを, 比べる相手 (埋め込む前の値をそのまま分けた
-    群) と並べた 1 行にする関数
+    グループの安定性とまとまりを, 比べる相手 (埋め込む前の値をそのまま分けた
+    グループ) と並べた 1 行にする関数
 
     Parameters
     ----------
     found: dict
-        埋め込みの群の ari, ari_min, silhouette
+        埋め込みのグループの ari, ari_min, silhouette
     base: dict
-        比べる相手の群の ari, ari_min, silhouette
+        比べる相手のグループの ari, ari_min, silhouette
     cfg: Any
-        config (群の数と安定性の数え方)
+        config (グループの数と安定性の数え方)
 
     Returns
     ----------
@@ -445,7 +445,7 @@ def compare_row(found: dict, base: dict, cfg: Any) -> dict:
 
 def check_config(cfg: Any) -> Optional[str]:
     """
-    config の群の設定の誤りを返す関数
+    config のグループの設定の誤りを返す関数
 
     Parameters
     ----------
@@ -457,7 +457,7 @@ def check_config(cfg: Any) -> Optional[str]:
     message: Optional[str]
         誤りの文 (無ければ None)
     """
-    # 群の数は 2 以上の整数, 作り直しは 1 回以上, 数え方は名前の中から
+    # グループの数は 2 以上の整数, 作り直しは 1 回以上, 数え方は名前の中から
     group = cfg.group
     message = None
     if not isinstance(group.k, int) or isinstance(group.k, bool) or (
@@ -488,12 +488,12 @@ class PlaceholderModel(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(PlaceholderModel, self).__init__()
 
-        # 符号化した行の幅と, 埋め込みの幅を保存
+        # エンコード後の列数と, 埋め込みの幅を保存
         self.features = features
         self.width = width
 
         # TODO: 課題に合うモデルに置き換える. 今は動くことを確かめるための,
-        # 全結合 2 段の符号化器
+        # 全結合 2 段のエンコーダー
         self.fc1 = nn.Linear(self.features, self.width * 2)
         self.fc2 = nn.Linear(self.width * 2, self.width)
 
@@ -507,7 +507,7 @@ class PlaceholderModel(nn.Module):
         Parameters
         ----------
         x: torch.Tensor
-            (件数, 符号化した行の幅) の行の特徴
+            (件数, エンコード後の列数) の行の特徴
 
         Returns
         ----------
@@ -533,8 +533,8 @@ class GroupTrainer(Trainer):
         # step_fn は None)
         super(GroupTrainer, self).__init__(model, experiment, None)
 
-        # 学習用と検証用の行の特徴 (崩すときに値を借りる行と, 群を作る行),
-        # 特徴ごとの元の列の番号, 群の設定, 埋め込みを求めるまとまりの
+        # 学習用と検証用の行の特徴 (崩すときに値を借りる行と, グループを作る行),
+        # 特徴ごとの元の列の番号, グループの設定, 埋め込みを求めるまとまりの
         # 大きさ, 乱数の種を保存
         self.features = features
         self.valid = valid
@@ -603,7 +603,7 @@ class GroupTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の行の埋め込みの群のシルエット係数を数える関数
+        検証のときに, 検証用の行の埋め込みのグループのシルエット係数を数える関数
 
         Parameters
         ----------
@@ -616,7 +616,7 @@ class GroupTrainer(Trainer):
             検証なら silhouette (valid/silhouette として記録. 大きいほど
             良い). 他は空
         """
-        # 学習用の行の埋め込みによる群の中心と, 検証用の行の割り当て
+        # 学習用の行の埋め込みによるグループの中心と, 検証用の行の割り当て
         if phase != "valid":
             return {}
         model = self.eval_model()
@@ -637,16 +637,16 @@ def corrupt(
     generator: Optional[torch.Generator]
 ) -> torch.Tensor:
     """
-    群を作る列の一部を, 他の行の同じ列の値に置き換えて崩す関数
+    グループを作る列の一部を, 他の行の同じ列の値に置き換えて崩す関数
 
     Parameters
     ----------
     x: torch.Tensor
-        (件数, 符号化した行の幅) の行の特徴
+        (件数, エンコード後の列数) の行の特徴
     pool: torch.Tensor
         値を借りる行の特徴 (学習用の行)
     columns: torch.Tensor
-        (符号化した行の幅,) の, 特徴ごとの元の列の番号 (feature_columns)
+        (エンコード後の列数,) の, 特徴ごとの元の列の番号 (feature_columns)
     rate: float
         置き換える列の割合
     generator: Optional[torch.Generator]
@@ -657,7 +657,7 @@ def corrupt(
     view: torch.Tensor
         崩した行の特徴 (x と同じデバイス)
     """
-    # TODO: 課題に合う崩し方 (数の列に雑音を足すなど) に置き換えられる.
+    # TODO: 課題に合う崩し方 (数の列にノイズを足すなど) に置き換えられる.
     # 元の列ごとの, 学習用の無作為な行の値による置き換え (種類の列の 0 と 1
     # の列の組は同じ行から借り, どの行にも無い組を作らない)
     count = int(columns.max()) + 1
@@ -679,9 +679,9 @@ def encode(model: nn.Module, x: torch.Tensor) -> Any:
     Parameters
     ----------
     model: nn.Module
-        符号化器
+        エンコーダー
     x: torch.Tensor
-        (件数, 符号化した行の幅) の行の特徴
+        (件数, エンコード後の列数) の行の特徴
 
     Returns
     ----------
@@ -701,9 +701,9 @@ def embed(model: nn.Module, x: torch.Tensor, batch_size: int) -> np.ndarray:
     Parameters
     ----------
     model: nn.Module
-        符号化器
+        エンコーダー
     x: torch.Tensor
-        (件数, 符号化した行の幅) の行の特徴
+        (件数, エンコード後の列数) の行の特徴
     batch_size: int
         1 回に渡す行の数
 
@@ -728,7 +728,7 @@ def embed(model: nn.Module, x: torch.Tensor, batch_size: int) -> np.ndarray:
 
 def category_text(value: Any) -> str:
     """
-    種類の列の値を, 符号化に使う文字にする関数
+    種類の列の値を, エンコードに使う文字にする関数
 
     Parameters
     ----------
@@ -738,9 +738,9 @@ def category_text(value: Any) -> str:
     Returns
     ----------
     text: str
-        文字 (欠けた値は MISSING)
+        文字 (欠損値は MISSING)
     """
-    # 欠けた値も 1 つの種類にする
+    # 欠損値も 1 つの種類にする
     text = MISSING if pd.isna(value) else str(value)
 
     return text
@@ -748,7 +748,7 @@ def category_text(value: Any) -> str:
 
 def is_number(column: pd.Series) -> bool:
     """
-    列を数の列として符号化するかを返す関数
+    列を数の列としてエンコードするかを返す関数
 
     Parameters
     ----------
@@ -769,12 +769,12 @@ def is_number(column: pd.Series) -> bool:
 
 def make_encoding(frame: pd.DataFrame, train: np.ndarray) -> dict:
     """
-    列の符号化を決める関数
+    列のエンコードを決める関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        全ての行の, 群を作る列
+        全ての行の, グループを作る列
     train: np.ndarray
         学習用の行の位置 (数の列の標準化に使う)
 
@@ -783,7 +783,7 @@ def make_encoding(frame: pd.DataFrame, train: np.ndarray) -> dict:
     encoding: dict
         numeric (数の列ごとの学習用の行の mean と std. 標準化する) と
         categories (種類の列ごとの値の並び. 全ての行で初めて出た順. 値ごと
-        に 0 と 1 の列にする. 幅を分割に依らず ML-EDA の群の要約の width
+        に 0 と 1 の列にする. 幅を分割に依らず ML-EDA のグループの要約の width
         とそろえる)
     """
     # 散らばりの無い数の列は 1 で割る
@@ -807,19 +807,19 @@ def make_encoding(frame: pd.DataFrame, train: np.ndarray) -> dict:
 
 def encode_rows(frame: pd.DataFrame, encoding: dict) -> np.ndarray:
     """
-    行を, 列の符号化で数の並びにする関数
+    行を, 列のエンコードで数の並びにする関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        群を作る列
+        グループを作る列
     encoding: dict
-        make_encoding の符号化
+        make_encoding のエンコード
 
     Returns
     ----------
     features: np.ndarray
-        (行の数, 符号化した行の幅) の float32 (数の列は標準化して欠けた
+        (行の数, エンコード後の列数) の float32 (数の列は標準化して欠損した
         値は 0, 種類の列は値ごとの 0 と 1. 一覧に無い値は全て 0)
     """
     # TODO: 課題に合う特徴 (比の列, 対数など) を足せる
@@ -837,17 +837,17 @@ def encode_rows(frame: pd.DataFrame, encoding: dict) -> np.ndarray:
 
 def feature_columns(encoding: dict) -> np.ndarray:
     """
-    符号化した行の特徴ごとの, 元の列の番号を返す関数
+    エンコードした行の特徴ごとの, 元の列の番号を返す関数
 
     Parameters
     ----------
     encoding: dict
-        make_encoding の符号化
+        make_encoding のエンコード
 
     Returns
     ----------
     columns: np.ndarray
-        (符号化した行の幅,) の int64 (encode_rows と同じ並び. 数の列は 1 つ,
+        (エンコード後の列数,) の int64 (encode_rows と同じ並び. 数の列は 1 つ,
         種類の列は値の数だけ同じ番号)
     """
     # TODO: encode_rows に特徴を足したら, 足した特徴の元の列の番号も足す
@@ -863,7 +863,7 @@ def read_rows(
     path: Path, cfg: Any
 ) -> tuple[pd.DataFrame, Optional[pd.Series]]:
     """
-    群を作る表を読み, 群を作る列と行を見分ける列を取り出す関数
+    グループを作る表を読み, グループを作る列と行を見分ける列を取り出す関数
 
     Parameters
     ----------
@@ -875,20 +875,20 @@ def read_rows(
     Returns
     ----------
     frame: pd.DataFrame
-        群を作る列
+        グループを作る列
     ids: Optional[pd.Series]
         行を見分ける列 (答えていなければ None)
 
     Raises
     ----------
     ValueError
-        列が無い場合と, 群を作る列か行を見分ける列が決まった名前の場合
+        列が無い場合と, グループを作る列か行を見分ける列が決まった名前の場合
     """
     # 問題の設定の読み方で読み, 答えた列があるか
     table = load_data(path, loader=LOADER, **OPTIONS).frame
     names = list(cfg.group.columns or [])
     if not names:
-        raise ValueError("config の group.columns に群を作る列を書いて"
+        raise ValueError("config の group.columns にグループを作る列を書いて"
                          "ください")
     wanted = names + ([cfg.group.id] if cfg.group.id else [])
     missing = [name for name in wanted if name not in table.columns]
@@ -897,11 +897,11 @@ def read_rows(
                          "ません. config の group の列の名前を直してください")
     taken = [str(name) for name in names if str(name) in TAKEN_COLUMNS]
     if taken:
-        raise ValueError(f"群を作る列 {', '.join(taken)} は群の要約か 1 件の"
-                         f"鍵 ({', '.join(TAKEN_COLUMNS)}) と同じ名前です. "
+        raise ValueError(f"グループを作る列 {', '.join(taken)} はグループの要約か 1 件の"
+                         f"キー ({', '.join(TAKEN_COLUMNS)}) と同じ名前です. "
                          "名前を変えた列を作ってから選んでください")
     if cfg.group.id and str(cfg.group.id) in ASSIGNED_COLUMNS:
-        raise ValueError(f"行を見分ける列 {cfg.group.id} は群の割り当ての表"
+        raise ValueError(f"行を見分ける列 {cfg.group.id} はグループの割り当ての表"
                          f"の列 ({', '.join(ASSIGNED_COLUMNS)}) と同じ名前"
                          "です. 名前を変えた列を作ってから選んでください")
     frame = table[names].reset_index(drop=True)
@@ -932,7 +932,7 @@ def split_rows(count: int, cfg: Any) -> tuple[np.ndarray, np.ndarray]:
     Raises
     ----------
     ValueError
-        割合の誤りと, 検証用が 2 行より少ないか学習用が群の数より少ない場合
+        割合の誤りと, 検証用が 2 行より少ないか学習用がグループの数より少ない場合
     """
     # 割合の確認
     if not 0 < cfg.data.valid < 1:
@@ -945,7 +945,7 @@ def split_rows(count: int, cfg: Any) -> tuple[np.ndarray, np.ndarray]:
     valid, train = np.sort(order[:size]), np.sort(order[size:])
     if len(valid) < 2 or len(train) < cfg.group.k:
         raise ValueError(f"行が少なく ({count} 行), 検証用が 2 行以上と, "
-                         f"学習用が群の数 ({cfg.group.k}) 以上になりません. "
+                         f"学習用がグループの数 ({cfg.group.k}) 以上になりません. "
                          "行を足すか, config の data.valid か group.k を見直"
                          "してください")
 
@@ -983,7 +983,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     width: int
-        符号化した行の幅
+        エンコード後の列数
 
     Returns
     ----------
@@ -1012,8 +1012,8 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     entry = inputs.get(FEATURE_INPUT)
     shape = entry.get("shape") if isinstance(entry, dict) else None
     if isinstance(shape, list) and shape and shape[-1] != width:
-        errors.append(f"入力 {FEATURE_INPUT} の最後の大きさを符号化した行の"
-                      f"幅 {width} にしてください (今は {shape[-1]})")
+        errors.append(f"入力 {FEATURE_INPUT} の最後の次元の大きさをエンコード後の"
+                      f"列数 {width} にしてください (今は {shape[-1]})")
 
     return errors
 
@@ -1071,7 +1071,7 @@ def make_model(
     Parameters
     ----------
     width: int
-        符号化した行の幅
+        エンコード後の列数
     cfg: Any
         config (仮のモデルの埋め込みの幅と乱数の種)
     spec: Optional[Path]
@@ -1099,25 +1099,25 @@ def summary_rows(
     frame: pd.DataFrame, labels: np.ndarray, jaccard: np.ndarray, k: int
 ) -> list[dict]:
     """
-    群ごとの行の数, 割合, 安定性と, 群を作った列の要約を作る関数
+    グループごとの行の数, 割合, 安定性と, グループを作った列の要約を作る関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        全ての行の, 群を作る列 (元の値)
+        全ての行の, グループを作る列 (元の値)
     labels: np.ndarray
-        (全ての行の数,) の群の番号
+        (全ての行の数,) のグループの番号
     jaccard: np.ndarray
-        (群の数,) の群ごとの Jaccard 係数の平均
+        (グループの数,) のグループごとの Jaccard 係数の平均
     k: int
-        群の数
+        グループの数
 
     Returns
     ----------
     rows: list[dict]
-        群の番号の順の行と, 最後に全ての行 (group は「全体」)
+        グループの番号の順の行と, 最後に全ての行 (group は「全体」)
     """
-    # 数の列は平均, 種類の列は最も多い値と割合 (行の無い群は None)
+    # 数の列は平均, 種類の列は最も多い値と割合 (行の無いグループは None)
     rows = []
     for group in [*range(k), None]:
         part = frame if group is None else frame[labels == group]
@@ -1148,7 +1148,7 @@ def write_results(
     valid: np.ndarray, encoding: dict, centers: np.ndarray, cfg: Any
 ) -> None:
     """
-    行ごとの群の割り当てと, 列の符号化と群の中心を実験のディレクトリに書く
+    行ごとのグループの割り当てと, 列のエンコードとグループの中心を実験のディレクトリに書く
     関数
 
     Parameters
@@ -1158,21 +1158,21 @@ def write_results(
     ids: Optional[pd.Series]
         行を見分ける列 (無ければ行の番号)
     labels: np.ndarray
-        (全ての行の数,) の群の番号
+        (全ての行の数,) のグループの番号
     valid: np.ndarray
         検証用の行の番号
     encoding: dict
-        列の符号化
+        列のエンコード
     centers: np.ndarray
-        (群の数, 埋め込みの幅) の群の中心
+        (グループの数, 埋め込みの幅) のグループの中心
     cfg: Any
-        config (群の数)
+        config (グループの数)
 
     Returns
     ----------
     None
     """
-    # 行の番号か行を見分ける列, 群, 分割
+    # 行の番号か行を見分ける列, グループ, 分割
     split = np.full(len(labels), "train", dtype=object)
     split[valid] = "valid"
     key = str(cfg.group.id) if ids is not None else "row"
@@ -1181,7 +1181,7 @@ def write_results(
                           "group": labels, "split": split})
     table.to_csv(run_dir / ASSIGNMENT_FILE, index=False)
 
-    # 群の中心は埋め込みの空間 (学習した重みで行を埋め込んで割り当てる)
+    # グループの中心は埋め込みの空間 (学習した重みで行を埋め込んで割り当てる)
     text = json.dumps({"k": int(cfg.group.k), "encoding": encoding,
                        "centers": centers.tolist()},
                       ensure_ascii=False, indent=2, default=str)
@@ -1193,18 +1193,18 @@ def make_inference(
     experiment: Experiment
 ) -> None:
     """
-    ML-Inference の群分けの一式を, 実験の中の inference/ に作る関数
+    ML-Inference のグループ分けの推論パッケージを, 実験の中の inference/ に作る関数
 
     Parameters
     ----------
     cfg: Any
-        config (推論の一式の名前)
+        config (推論パッケージの名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     path: Path
-        学習に使った表のファイル (推論の一式が割り当て直して確かめる)
+        学習に使った表のファイル (推論パッケージが割り当て直して確かめる)
     run_dir: Path
-        実験のディレクトリ (評価の表, 割り当て, 列の符号化と群の中心を
+        実験のディレクトリ (評価の表, 割り当て, 列のエンコードとグループの中心を
         書いた後)
     experiment: Experiment
         実験 (train.log に記録する)
@@ -1213,25 +1213,25 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論パッケージにできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 推論の一式は実験にコピーした定義を読むので, コピーできなかった実験は推論の一式にしない
+    # 推論パッケージは実験にコピーした定義を読むので, コピーできなかった実験は推論パッケージにしない
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論パッケージを作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
 
     # 学習の表と読み方を渡し, 割り当て直しを実験の割り当てと比べる. 定義
-    # か成果物が約束に合わないか欠けるときは, ML-Inference の誤りの文を
+    # か成果物が約束に合わないか足りないときは, ML-Inference の誤りの文を
     # そのまま残し, 学習の結果は残す
     from ml_inference import make_group_bundle
     options = {**OPTIONS, **({"loader": LOADER} if LOADER else {})}
@@ -1242,7 +1242,7 @@ def make_inference(
         )
     except (ValueError, FileNotFoundError) as error:
         experiment.logger.warning(
-            "定義か成果物が群分けの一式の約束に合わないので, 推論の一式を"
+            "定義か成果物がグループ分けの推論パッケージの約束に合わないので, 推論パッケージを"
             f"作れません: {error}"
         )
         return
@@ -1251,17 +1251,17 @@ def make_inference(
     agreement = ("割り当て直しは比べず" if check is None
                  else f"割り当て直しの一致 {check['agreement'] * 100:.1f} %")
     experiment.logger.info(
-        f"推論の一式 (まとめる): inference/ (群 {group['k']} 個, 学習の "
+        f"推論パッケージ (クラスタリング): inference/ (グループ {group['k']} 個, 学習の "
         f"{group['rows']} 行. {agreement}. 版 {info['format_version']})"
     )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
     """
-    表の行の符号化器を対照学習で学び, 埋め込みを群に分けて, 群の安定性と
-    群の要約を残す関数
+    表の行のエンコーダーを対照学習で学び, 埋め込みをグループに分けて, グループの安定性と
+    グループの要約を残す関数
 
     Parameters
     ----------
@@ -1276,14 +1276,14 @@ def main() -> None:
     path = PROJECT_DIR / cfg.data.dataset
     if not path.is_file():
         print(f"{path} がありません. README の「次にすること」の 1 で, "
-              "群を作る表を置いてください")
+              "グループを作る表を置いてください")
         sys.exit(1)
     message = check_config(cfg)
     if message:
         print(message)
         sys.exit(1)
 
-    # 群を作る列を読み, 無作為に分け, 符号化をかける (種類の値は全ての行,
+    # グループを作る列を読み, 無作為に分け, エンコードをかける (種類の値は全ての行,
     # 標準化は学習用の行で決める)
     try:
         frame, ids = read_rows(path, cfg)
@@ -1296,8 +1296,8 @@ def main() -> None:
     width = features.shape[1]
     columns = feature_columns(encoding)
     if len(columns) != width:
-        print(f"特徴ごとの元の列の番号 ({len(columns)} 個) が符号化した行の"
-              f"幅 ({width}) と合いません. encode_rows に足した特徴の元の"
+        print(f"特徴ごとの元の列の番号 ({len(columns)} 個) がエンコード後の"
+              f"列数 ({width}) と合いません. encode_rows に足した特徴の元の"
               "列の番号を feature_columns に足してください")
         sys.exit(1)
 
@@ -1310,22 +1310,22 @@ def main() -> None:
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 出力の形, まとめるもの, 作り方は問題の設定から).
+    # 何の実験か (役割, 出力の形, まとめるもの, 作り方は問題の設定から).
     # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, {"role": ROLE, "output": OUTPUT,
                             "what": PREDICT, "method": METHOD})
 
-    # 行の数, 列の数, 符号化した行の幅, 群の数
+    # 行の数, 列の数, エンコード後の列数, グループの数
     experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}行: train {len(train)} 行, "
         f"valid {len(valid)} 行. 列: 数 {len(encoding['numeric'])}, 種類 "
-        f"{len(encoding['categories'])} (符号化した行の幅: {width}). 群の"
+        f"{len(encoding['categories'])} (エンコード後の列数: {width}). グループの"
         f"数: {cfg.group.k}"
     )
     train_x = torch.tensor(features[train])
     valid_x = torch.tensor(features[valid])
-    # 最後のバッチが 1 行だけなら落とす (対照学習の負例が無いため)
+    # 最後のバッチが 1 行だけなら削除する (対照学習の負例が無いため)
     train_loader = DataLoader(
         TensorDataset(train_x), batch_size=cfg.data.batch_size, shuffle=True,
         drop_last=len(train_x) % cfg.data.batch_size == 1
@@ -1362,7 +1362,7 @@ def main() -> None:
         print(f"ベストの {cfg.trainer.monitor}: "
               f"{trainer.checkpoint.best_value}")
 
-    # 全ての行の埋め込みを, 学習用の行で決めた群の中心に割り当てる
+    # 全ての行の埋め込みを, 学習用の行で決めたグループの中心に割り当てる
     model = trainer.model.cpu().eval()
     points = embed(model, torch.tensor(features), cfg.data.batch_size)
     rng = np.random.default_rng(cfg.experiment.seed)
@@ -1373,7 +1373,7 @@ def main() -> None:
     pick = np.random.default_rng(cfg.experiment.seed)
     found["silhouette"] = silhouette(points, labels, cfg.group.sample, pick)
 
-    # 比べる相手: 符号化した列の特徴をそのまま同じ k-means で分けた群
+    # 比べる相手: エンコードした列の特徴をそのまま同じ k-means で分けたグループ
     plain = features.astype(np.float64)
     rng = np.random.default_rng(cfg.experiment.seed)
     plain_labels = assign(plain, kmeans(plain[train], cfg.group.k, rng,
@@ -1384,15 +1384,15 @@ def main() -> None:
     base["silhouette"] = silhouette(plain, plain_labels, cfg.group.sample,
                                     pick)
 
-    # 群の安定性と群の要約を evaluations/ へ, 割り当てと中心を実験へ
+    # グループの安定性とグループの要約を evaluations/ へ, 割り当てと中心を実験へ
     method = STABILITY_NAMES[cfg.group.stability]
     experiment.logger.info(
-        f"群の安定性 ({method}, {cfg.group.repeats} 回): 一致 (ari) "
+        f"グループの安定性 ({method}, {cfg.group.repeats} 回): 一致 (ari) "
         f"{found['ari']:.4f} (列の特徴をそのまま {base['ari']:.4f}), "
         f"シルエット係数 {found['silhouette']:.4f}"
     )
     experiment.logger.info(
-        "群ごとの行の数: " + ", ".join(
+        "グループごとの行の数: " + ", ".join(
             f"{group} {int((labels == group).sum())} 行"
             for group in range(cfg.group.k)
         )
@@ -1412,7 +1412,7 @@ def main() -> None:
     )
     write_results(run_dir, ids, labels, valid, encoding, centers, cfg)
 
-    # 定義があれば, 群分けの一式 (新しい行を最も近い群に割り当てる)
+    # 定義があれば, グループ分けの推論パッケージ (新しい行を最も近いグループに割り当てる)
     make_inference(cfg, spec, path, run_dir, experiment)
 
 
@@ -1421,7 +1421,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-GROUP_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+GROUP_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1436,14 +1436,14 @@ trainer:
   epochs: 30
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/silhouette は検証用の行の埋め込みの
-  # 群のシルエット係数で, 大きいほど良い. valid/loss は検証用の行の対照学習の
+  # グループのシルエット係数で, 大きいほど良い. valid/loss は検証用の行の対照学習の
   # 損失で, 小さいほど良い)
   monitor: $monitor
   mode: $mode
 
 # プロジェクト固有の設定
 data:
-  # 群を作る表 (1 行が 1 つの対象. プロジェクトのディレクトリから.
+  # グループを作る表 (1 行が 1 つの対象. プロジェクトのディレクトリから.
   # 問題の手元のデータの読み方で読む)
   dataset: $dataset
   # 行のバッチの大きさ (バッチの中の他の行が対照学習の負例)
@@ -1452,22 +1452,22 @@ data:
   valid: $valid
 
 group:
-  # 群を作る列 (数の列は標準化, 他の列は値ごとに 0 と 1 の列) と, 行を
-  # 見分ける列 (群の割り当ての表に書く. null なら行の番号)
+  # グループを作る列 (数の列は標準化, 他の列は値ごとに 0 と 1 の列) と, 行を
+  # 見分ける列 (グループの割り当ての表に書く. null なら行の番号)
   columns: $columns
   id: $id
-  # 群の数
+  # グループの数
   k: $k
-  # 群の安定性の数え方 (seed は種を変えて, sample は学習用の行の fraction
+  # グループの安定性の数え方 (seed は種を変えて, sample は学習用の行の fraction
   # の割合を引き直して, repeats 回作り直す)
   stability: $stability
   repeats: 5
   fraction: 0.8
-  # k-means (Lloyd 法) の繰り返しの上限と, 中心の置き方を変える回数 (群の
+  # k-means (Lloyd 法) の繰り返しの上限と, 中心の置き方を変える回数 (グループの
   # 中心までの二乗距離の和が最も小さいものを使う)
   iterations: 100
   inits: 5
-  # 対照学習で崩す (他の行の値に置き換える) 群を作る列の割合 (種類の列は
+  # 対照学習で崩す (他の行の値に置き換える) グループを作る列の割合 (種類の列は
   # 値ごとの 0 と 1 の列をまとめて置き換える)
   corruption: 0.3
   # シルエット係数を数える行の数の上限 (多ければ無作為に選ぶ)
@@ -1612,8 +1612,8 @@ def group_readme(
     group = stages["group"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (1 行が 1 つの対象の表で, 行の"
-             "埋め込みを学び, 群に分けて, 群の安定性と群の要約を残す).", "",
+             "ML-Found の学習のプロジェクトの雛形 (1 行が 1 つの対象の表で, 行の"
+             "埋め込みを学び, グループに分けて, グループの安定性とグループの要約を残す).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
@@ -1622,7 +1622,7 @@ def group_readme(
     columns = ", ".join(f"`{name}`" for name in group["columns"])
     names = {item["value"]: item["label"] for item in GROUP_STABILITIES}
     method = names.get(str(group["stability"]), str(group["stability"]))
-    key = (f"行を見分ける列 `{group['id']}` (群の割り当ての表に書く)"
+    key = (f"行を見分ける列 `{group['id']}` (グループの割り当ての表に書く)"
            if group["id"] else "行の番号")
     lines += [
         "", "## 次にすること", "",
@@ -1630,19 +1630,19 @@ def group_readme(
         " 入れる (config の `requires` の機能. 足りなければ学習の前に入れ方を"
         "示して止まる. ML-ModelControl と ML-Inference は定義を置くと使う).", "",
         "1. **データ**: 1 行が 1 つの対象 (顧客など) の表を config の "
-        f"`data.dataset` の場所 (`{dataset}`) に置く. 群を作る列は {columns}"
-        " (config の `group.columns`) で, 他の列は読まない (群の割り当てには"
-        f"{key}). 数の列は標準化して欠けた値を 0 に, 他の列は値ごとに 0 と "
-        "1 の列 (欠けた値も 1 つの値) にする (標準化は学習用の行, 種類の"
+        f"`data.dataset` の場所 (`{dataset}`) に置く. グループを作る列は {columns}"
+        " (config の `group.columns`) で, 他の列は読まない (グループの割り当てには"
+        f"{key}). 数の列は標準化して欠損値を 0 に, 他の列は値ごとに 0 と "
+        "1 の列 (欠損値も 1 つの値) にする (標準化は学習用の行, 種類の"
         "値の一覧は全ての行で決める). 読み方は"
         "問題の手元のデータの読み方 (ML-EDA の `load_data`)"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
-        " (`models/model.yaml`) に保存する. 入力は行の特徴 `x` ((件数, 符号"
-        "化した行の幅) の float32) の 1 つ, 出力に埋め込み `embedding` と, "
-        "全ての組の類似度の表 `similarity` ((件数, 件数)). 符号化した行の幅"
+        " (`models/model.yaml`) に保存する. 入力は行の特徴 `x` ((件数, エンコード"
+        "後の列数) の float32) の 1 つ, 出力に埋め込み `embedding` と, "
+        "全ての組の類似度の表 `similarity` ((件数, 件数)). エンコード後の列数"
         "は `train.log` の初めの行に出る. ML-ModelControl の同梱の例 "
         "`contrastive_encoder` の入力の大きさと 1 段目の全結合の "
         "`in_features` を幅に合わせて使える. 定義が無いうちは, `train.py` "
@@ -1650,32 +1650,32 @@ def group_readme(
         "モデル) で学習する (config の `model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 行を無作為"
         "に学習用と検証用 (config の `data.valid` の割合) に分ける. 学習は"
-        "群を作る列の一部 (config の `group.corruption` の割合. 種類の列は"
+        "グループを作る列の一部 (config の `group.corruption` の割合. 種類の列は"
         "値ごとの 0 と 1 の列をまとめて) を他の行の値に置き換えた 2 通りの"
         "崩し方を, 同じ行どうしで近い埋め込みにする対照"
         "学習 (バッチの中の他の行と比べる交差エントロピー). 検証のたびに, "
-        f"学習用の行の埋め込みを k-means で {group['k']} つの群 (config の "
-        "`group.k`) に分け, 検証用の行を割り当てたシルエット係数 (群の"
+        f"学習用の行の埋め込みを k-means で {group['k']} つのグループ (config の "
+        "`group.k`) に分け, 検証用の行を割り当てたシルエット係数 (グループの"
         f"まとまり) を数える. 検証用の `{monitor}` が最も良いモデルを選ぶ. "
-        "学習の後に, 全ての行の埋め込みを群に割り当て, 群の安定性を数える ("
+        "学習の後に, 全ての行の埋め込みをグループに割り当て, グループの安定性を数える ("
         f"{method}. config の `group.stability` と `group.repeats` の回数. "
-        "作り直した群と元の群の一致を調整ランド指数で数える). 結果は "
+        "作り直したグループと元のグループの一致を調整ランド指数で数える). 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
-        "重み `final_model.pt`, 群の安定性の "
+        "重み `final_model.pt`, グループの安定性の "
         "`evaluations/group_stability.json` (調整ランド指数の平均 `ari` と"
         "最も低い値 `ari_min`, シルエット係数 `silhouette` と, 列の特徴を"
-        "そのまま k-means で分けた `_baseline` と差 `_diff`), 群の要約の "
-        "`evaluations/group_summary.json` (群ごとの行の数, 割合, 群ごとの"
+        "そのまま k-means で分けた `_baseline` と差 `_diff`), グループの要約の "
+        "`evaluations/group_summary.json` (グループごとの行の数, 割合, グループごとの"
         "安定性 `stability` と, 数の列の平均, 種類の列の最も多い値. 最後の"
-        "行は全ての行), 行ごとの群の割り当て `group_assignments.csv`, 列の"
-        "符号化と群の中心 `group_centers.json`)",
+        "行は全ての行), 行ごとのグループの割り当て `group_assignments.csv`, 列の"
+        "エンコードとグループの中心 `group_centers.json`)",
         "4. **推論** (ML-Inference): 定義を置いて学習すると, "
         "`train.py` が学習の後に実験の中の `inference/` に ML-Inference の"
-        "群分けの一式 (列の符号化と群の中心, 学習の群の安定性と群の要約を"
+        "グループ分けの推論パッケージ (列のエンコードとグループの中心, 学習のグループの安定性とグループの要約を"
         "持つ) を作り, 学習の表を割り当て直して実験の割り当てと比べる. "
         "推論の段階でその `inference/` を登録する. 新しい行の表を推論すると,"
-        " 行ごとに最も近い群の番号 `group` とその中心までの距離 `distance` "
-        "が返り, 群の要約も返る. 仮のモデルでは推論の一式を作らない",
+        " 行ごとに最も近いグループの番号 `group` とその中心までの距離 `distance` "
+        "が返り, グループの要約も返る. 仮のモデルでは推論パッケージを作らない",
         "", "`train.py` の目印 (TODO) の所 (モデル, 特徴, 崩し方) は書き足す. "
         "問題を変えたら, 書き出し直すか手で直す.", "",
     ]

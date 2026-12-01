@@ -53,7 +53,7 @@ def daily_csv(tmp_path: Path) -> Path:
 
 def test_copy_and_project(tmp_path: Path) -> None:
     """
-    データを写して入れると写した場所を使い, 骨組みのプロジェクトにも
+    データを写して入れると写した場所を使い, 雛形のプロジェクトにも
     写すことを確かめる関数
 
     Parameters
@@ -278,7 +278,7 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
 
 def test_make_project_data_checks(tmp_path: Path) -> None:
     """
-    骨組みを書き出すとき, データの写しも上書きの確かめに入り, 写した問題の
+    雛形を書き出すとき, データの写しも上書きの確かめに入り, 写した問題の
     設定がプロジェクトのデータを指すことを確かめる関数
 
     Parameters
@@ -360,8 +360,8 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
 
 def test_make_project_check_errors(tmp_path: Path) -> None:
     """
-    問題の設定の確かめの error のうち, 骨組みを組めるもの (確かめ方, 損得
-    など) は「それでも書き出す」で書き出せ, 組めないもの (目的の列など) は
+    問題の設定の確かめの error のうち, 雛形を組めるもの (確かめ方, 損得
+    など) は「それでも書き出す」で書き出せ, 組めないもの (目的変数など) は
     止まることと, 覚えておいた分析の結果を渡せることを確かめる関数
 
     Parameters
@@ -476,7 +476,7 @@ BLOCKING_IDS = {
 
 def test_exportable_ids() -> None:
     """
-    全ての問いの項目の場所が, 骨組みを組める error か組めない error かの
+    全ての問いの項目の場所が, 雛形を組める error か組めない error かの
     どちらかに決まっていることを確かめる関数
 
     Parameters
@@ -522,7 +522,7 @@ EXPORTABLE_CASES = {
 @pytest.mark.parametrize("case", sorted(EXPORTABLE_CASES))
 def test_exportable_script(tmp_path: Path, case: str) -> None:
     """
-    骨組みを組める error の種類ごとに, 「それでも書き出す」で書いた
+    雛形を組める error の種類ごとに, 「それでも書き出す」で書いた
     train.py の定数が Python の値として読め, 損得と制約の error では
     意思決定の既定値を付けないことを確かめる関数
 
@@ -563,7 +563,7 @@ def test_exportable_script(tmp_path: Path, case: str) -> None:
         ast.literal_eval(constants[name])
     dropped = case.startswith("decision")
     assert (ast.literal_eval(constants["DECISION"]) is None) == dropped
-    assert ("既定値は付けずに推論の一式" in script) == dropped
+    assert ("既定値は付けずに推論パッケージ" in script) == dropped
     readme = (tmp_path / "project" / "README.md").read_text("utf-8")
     assert ("意思決定の既定値を付けずに" in readme) == dropped
 
@@ -1018,7 +1018,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
 
 def test_recipe_target_dropped() -> None:
     """
-    目的の列を落とすレシピを誤りにし, 前の目的の列を落とすと選ぶと最後の
+    目的変数を落とすレシピを誤りにし, 前の目的変数を落とすと選ぶと最後の
     手順で落とすことを確かめる関数
 
     Parameters
@@ -1125,8 +1125,8 @@ def test_record_project(tmp_path: Path) -> None:
 
 def test_config_requires(tmp_path: Path) -> None:
     """
-    骨組みの config の requires に, 学習のスクリプトが読み込むライブラリと
-    問題の設定から要る機能が入ることを確かめる関数
+    雛形の config の requires に, 学習のスクリプトが読み込むライブラリと
+    問題の設定から必要な機能が入ることを確かめる関数
 
     Parameters
     ----------
@@ -1154,7 +1154,7 @@ def test_config_requires(tmp_path: Path) -> None:
 
 def test_requires_in_ml_found(tmp_path: Path) -> None:
     """
-    骨組みの requires の名前が ML-Found の登録簿にあり, 足りない機能が
+    雛形の requires の名前が ML-Found の登録簿にあり, 足りない機能が
     あれば学習の前に入れ方を示して止まることを確かめる関数
 
     ML-Found が入っていなければ飛ばす

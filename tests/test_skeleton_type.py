@@ -20,7 +20,7 @@ PART = "ml.parts.0"
 
 def test_skeleton_type_examples() -> None:
     """
-    見本の問題の設定の骨組みの型が, 書き出す骨組みと合うことを確かめる関数
+    見本の問題の設定の雛形の型が, 書き出す雛形と合うことを確かめる関数
 
     Parameters
     ----------
@@ -41,7 +41,7 @@ def test_skeleton_type_examples() -> None:
 
 def test_skeleton_type_answers() -> None:
     """
-    受け持ち, 作り方, 正解の種類の答えで型が変わることを確かめる関数
+    役割, 作り方, 正解の種類の答えで型が変わることを確かめる関数
 
     Parameters
     ----------

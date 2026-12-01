@@ -178,7 +178,7 @@ def train(project: Path, *overrides: str) -> None:
 @pytest.mark.parametrize("kind", ["mask", "point_cloud"])
 def test_items_project(tmp_path: Path, kind: str) -> None:
     """
-    データを入れずに, ファイルの組の骨組みを書き出せることを確かめる関数
+    データを入れずに, ファイルの組の雛形を書き出せることを確かめる関数
 
     Parameters
     ----------
@@ -246,7 +246,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
 
     # 推論: 定義を置けば学習の後に一式, 仮のモデルは作らない
     assert f"出力の形 `{kind}`" in readme and "`inference/`" in readme
-    assert "推論の一式を作らない" in readme
+    assert "推論パッケージを作らない" in readme
     assert "make_inference" in script and "bundle_items" in script
 
     # 見本: 検証用の数件を save_sample で
@@ -278,7 +278,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
 
 def test_items_refused() -> None:
     """
-    書き出せない受け持ちと指標の誤りが, make_project と同じ文になることを
+    書き出せない役割と指標の誤りが, make_project と同じ文になることを
     確かめる関数
 
     Parameters
@@ -311,7 +311,7 @@ def test_items_refused() -> None:
 
 def test_items_with_data(tmp_path: Path) -> None:
     """
-    版 2 のデータセットを入れ, 骨組みに写して学習まで通ることを確かめる
+    版 2 のデータセットを入れ, 雛形に写して学習まで通ることを確かめる
     関数 (ML-Found と PyTorch が無ければ学習は飛ばす)
 
     Parameters
@@ -393,7 +393,7 @@ def test_items_with_data(tmp_path: Path) -> None:
 def test_items_version3(tmp_path: Path) -> None:
     """
     中身の手順をかけた版 3 のデータセットを版 2 と同じく入れ, 手順を見せ,
-    骨組みに写して学習まで通ることを確かめる関数 (ML-Found と PyTorch が
+    雛形に写して学習まで通ることを確かめる関数 (ML-Found と PyTorch が
     無ければ学習は飛ばす)
 
     Parameters
@@ -420,7 +420,7 @@ def test_items_version3(tmp_path: Path) -> None:
         ]
         assert "ML-EDA の版 3" in found["findings"][0]["message"]
         message = found["findings"][1]["message"]
-        assert "中身の手順" in message
+        assert "1 件ごとの前処理" in message
         assert all(f"{name}: " in message for name in KIND_STEPS[kind])
         assert project_error(problem) is None
 
@@ -511,7 +511,7 @@ def check_reported(run: Path, key: str, value: float) -> None:
 
 def check_bundle(project: Path, kind: str) -> None:
     """
-    モデルの定義を書いて学習し, 推論の一式の確かめが学習の記録と合うことを
+    モデルの定義を書いて学習し, 推論パッケージの確かめが学習の記録と合うことを
     確かめる関数 (ML-Inference が無ければ飛ばす)
 
     Parameters
@@ -635,7 +635,7 @@ def check_samples(run: Path, kind: str) -> None:
 
 def test_items_mismatch(tmp_path: Path) -> None:
     """
-    受け持ちに合わないデータセットを入れると書き出せないことを確かめる
+    役割に合わないデータセットを入れると書き出せないことを確かめる
     関数
 
     Parameters

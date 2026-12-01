@@ -26,11 +26,11 @@ READY_GROUP_ARTIFACTS = "outputs/groups"
 # 既定値). 答えの文字は JSON の文字列で埋め込み
 READY_GROUP_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの埋め込み
-で写真を群に分け, 推論の一式を作るスクリプト
+で写真をグループに分け, 推論パッケージを作るスクリプト
 
 学習はしない. config の ready の既製のモデルの分類の最後の層の手前の出力で
-写真を埋め込み, k-means で群に分けて群の安定性と群の要約を残し,
-ML-Inference の既製の埋め込みの群分けの一式を作る
+写真を埋め込み, k-means でグループに分けてグループの安定性とグループの要約を残し,
+ML-Inference の既製の埋め込みのグループ分けの推論パッケージを作る
 """
 from datetime import datetime, timezone
 import importlib
@@ -46,7 +46,7 @@ import torch
 from torch import nn
 import yaml
 
-# このプロジェクトのディレクトリと, 推論の一式づくりの設定の場所
+# このプロジェクトのディレクトリと, 推論パッケージの作成の設定の場所
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG = PROJECT_DIR / $config
 
@@ -54,11 +54,11 @@ CONFIG = PROJECT_DIR / $config
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# 推論の一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
+# 推論パッケージの作成に渡す, 必要な名前 (config の ready. sha256 は任意)
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
-# (既製の埋め込みの群分けの一式は ML-Inference の推論の一式の版 10 から)
+# (既製の埋め込みのグループ分けの推論パッケージは ML-Inference の推論パッケージの版 10 から)
 INSTALL = (
     "pip install \\"ml-inference @ git+https://github.com/victor-von-pooh/"
     "ML-Inference.git\\" \\"ml-modelcontrol[torchvision] @ git+https://"
@@ -66,7 +66,7 @@ INSTALL = (
 )
 GROUP_VERSION = 10
 
-# 群の安定性の数え方の名前
+# グループの安定性の数え方の名前
 STABILITY_NAMES = {"seed": "種を変えて作り直す",
                    "sample": "標本を変えて作り直す"}
 
@@ -74,24 +74,24 @@ STABILITY_NAMES = {"seed": "種を変えて作り直す",
 GROUP_DEFAULTS = {"repeats": 5, "fraction": 0.8, "iterations": 100,
                   "inits": 5, "sample": 2000}
 
-# 成果物の名前 (ML-Inference の既製の埋め込みの群分けの一式が読む)
+# 成果物の名前 (ML-Inference の既製の埋め込みのグループ分けの推論パッケージが読む)
 ASSIGNMENT_FILE = "group_assignments.csv"
 CENTERS_FILE = "group_centers.json"
 EVALUATIONS_DIR = "evaluations"
 
-# 群の要約の列 (画像の読み込みの表の画素の数)
+# グループの要約の列 (画像の読み込みの表の画素の数)
 SUMMARY_COLUMNS = ["width", "height"]
 
 # 比べる相手の, チャンネルごとに縮めた写真の辺
 PIXELS = 8
 
-# 群の安定性と群の要約の評価の名前 (evaluations/<名前>.json), 説明, 向き
+# グループの安定性とグループの要約の評価の名前 (evaluations/<名前>.json), 説明, 向き
 STABILITY = "group_stability"
 STABILITY_TEXT = (
-    "全ての写真の群と, 学習用の写真で作り直した群 ({method}, {repeats} 回) "
-    "の一致 (調整ランド指数 ari の平均と最も低い値 ari_min. 1 は同じ群, 0 "
-    "は偶然と同じ) と, 全ての写真のシルエット係数 (群のまとまり. それぞれの"
-    "群を作った空間で数える) (既製のモデル {model} の埋め込み). _baseline "
+    "全ての写真のグループと, 学習用の写真で作り直したグループ ({method}, {repeats} 回) "
+    "の一致 (調整ランド指数 ari の平均と最も低い値 ari_min. 1 は同じグループ, 0 "
+    "は偶然と同じ) と, 全ての写真のシルエット係数 (グループのまとまり. それぞれの"
+    "グループを作った空間で数える) (既製のモデル {model} の埋め込み). _baseline "
     "は写真を縮めた画素をそのまま k-means で分けた値, _diff は埋め込み − "
     "そのままで, 大きいほど良い"
 )
@@ -99,15 +99,15 @@ STABILITY_BETTER = {"ari": "higher", "ari_min": "higher",
                     "silhouette": "higher"}
 SUMMARY = "group_summary"
 SUMMARY_TEXT = (
-    "群ごとの写真の数 (rows), 割合 (share), 作り直したときの群の一致 "
-    "(stability. 作り直した群のうち最も重なる群との Jaccard 係数の平均) と,"
+    "グループごとの写真の数 (rows), 割合 (share), 作り直したときのグループの一致 "
+    "(stability. 作り直したグループのうち最も重なるグループとの Jaccard 係数の平均) と,"
     " 写真の幅と高さの平均 (既製のモデル {model} の埋め込み. 最後の行は全て"
     "の写真)"
 )
 SUMMARY_BETTER = {"stability": "higher"}
 
 # 比べる相手の名前
-BASELINE_NAME = "写真を縮めた画素をそのまま k-means で分けた群"
+BASELINE_NAME = "写真を縮めた画素をそのまま k-means で分けたグループ"
 '''
 
 # 群分けの設定の読み方, ライブラリ, 埋め込み, 成果物と一式づくりの流れ
@@ -115,12 +115,12 @@ READY_GROUP_MAIN = '''
 
 def group_settings(config: dict) -> SimpleNamespace:
     """
-    config の seed, data と group から, 分け方と群の設定を読む関数
+    config の seed, data と group から, 分け方とグループの設定を読む関数
 
     Parameters
     ----------
     config: dict
-        推論の一式づくりの設定
+        推論パッケージの作成の設定
 
     Returns
     ----------
@@ -128,7 +128,7 @@ def group_settings(config: dict) -> SimpleNamespace:
         experiment.seed, data.photos と data.valid, group (k, stability と
         GROUP_DEFAULTS の値). 誤りなら直す所を示して止まる
     """
-    # 問わない値は既定のまま. 群の設定の確認はまとめるの骨組みと同じ
+    # 問わない値は既定のまま. グループの設定の確認はクラスタリングの雛形と同じ
     data = config.get("data") if isinstance(config.get("data"), dict) else {}
     group = (config.get("group") if isinstance(config.get("group"), dict)
              else {})
@@ -173,17 +173,17 @@ def group_settings(config: dict) -> SimpleNamespace:
 
 def output_places(config: dict) -> tuple[Path, Path]:
     """
-    config の outputs から, 埋め込みの一式と成果物の場所を読む関数
+    config の outputs から, 埋め込みの推論パッケージと成果物の場所を読む関数
 
     Parameters
     ----------
     config: dict
-        推論の一式づくりの設定
+        推論パッケージの作成の設定
 
     Returns
     ----------
     places: tuple[Path, Path]
-        埋め込みの一式と成果物のディレクトリ (プロジェクトのディレクトリ
+        埋め込みの推論パッケージと成果物のディレクトリ (プロジェクトのディレクトリ
         から)
     """
     # 既定は outputs/embedder と outputs/groups
@@ -197,7 +197,7 @@ def output_places(config: dict) -> tuple[Path, Path]:
 
 def load_libraries() -> SimpleNamespace:
     """
-    ML-Inference と ML-EDA の, 群分けに使う関数を読み込む関数
+    ML-Inference と ML-EDA の, グループ分けに使う関数を読み込む関数
 
     Parameters
     ----------
@@ -209,7 +209,7 @@ def load_libraries() -> SimpleNamespace:
         make_ready_bundle, predict, read_images, make_group_bundle, Data,
         describe_groups (無ければ入れ方を示して止まる)
     """
-    # 入っていないか, 既製の埋め込みの群分けの一式を作れない古い
+    # 入っていないか, 既製の埋め込みのグループ分けの推論パッケージを作れない古い
     # ML-Inference
     try:
         inference = importlib.import_module("ml_inference")
@@ -220,7 +220,7 @@ def load_libraries() -> SimpleNamespace:
         sys.exit(1)
     version = getattr(inference, "BUNDLE_FORMAT_VERSION", 0)
     if not isinstance(version, int) or version < GROUP_VERSION:
-        print("この ML-Inference は既製の埋め込みの群分けの一式 (版 "
+        print("この ML-Inference は既製の埋め込みのグループ分けの推論パッケージ (版 "
               f"{GROUP_VERSION}) を作れません. 新しくしてください:\\n"
               f"{INSTALL}")
         sys.exit(1)
@@ -269,7 +269,7 @@ def embed_photos(
     libraries: SimpleNamespace, ready: dict, place: Path, photos: Path
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, dict]:
     """
-    埋め込みの一式を作り, 写真を埋め込みと縮めた画素にする関数
+    埋め込みの推論パッケージを作り, 写真を埋め込みと縮めた画素にする関数
 
     Parameters
     ----------
@@ -278,18 +278,18 @@ def embed_photos(
     ready: dict
         config の ready (ready_values の結果)
     place: Path
-        埋め込みの一式のディレクトリ (いつも置き換える)
+        埋め込みの推論パッケージのディレクトリ (いつも置き換える)
     photos: Path
-        群に分ける写真のディレクトリ
+        グループに分ける写真のディレクトリ
 
     Returns
     ----------
     found: tuple[pd.DataFrame, np.ndarray, np.ndarray, dict]
         読めた写真の読み込みの表 (path, width, height など. 添字は 0
         から), (枚数, 埋め込みの幅) の埋め込み, (枚数, 192) の縮めた画素,
-        埋め込みの一式の inference.yaml の中身
+        埋め込みの推論パッケージの inference.yaml の中身
     """
-    # 既製のモデルの埋め込みの一式 (重みの出どころからの読み込み. 初回は
+    # 既製のモデルの埋め込みの推論パッケージ (重みの出どころからの読み込み. 初回は
     # 取得)
     try:
         info = libraries.make_ready_bundle(
@@ -348,7 +348,7 @@ def split_photos(count: int, cfg: Any) -> tuple[np.ndarray, np.ndarray]:
     valid, train = np.sort(order[:size]), np.sort(order[size:])
     if len(valid) < 2 or len(train) < cfg.group.k:
         print(f"読めた写真が少なく ({count} 枚), 検証用が 2 枚以上と, 学習用"
-              f"が群の数 ({cfg.group.k}) 以上になりません. 写真を足すか, "
+              f"がグループの数 ({cfg.group.k}) 以上になりません. 写真を足すか, "
               "config の data.valid か group.k を見直してください")
         sys.exit(1)
 
@@ -359,7 +359,7 @@ def make_groups(
     points: np.ndarray, train: np.ndarray, cfg: Any
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     """
-    学習用の写真で群の中心を決め, 全ての写真を割り当てて, 群の安定性と
+    学習用の写真でグループの中心を決め, 全ての写真を割り当てて, グループの安定性と
     まとまりを数える関数
 
     Parameters
@@ -374,10 +374,10 @@ def make_groups(
     Returns
     ----------
     found: tuple[np.ndarray, np.ndarray, dict]
-        (枚数,) の群の番号, (群の数, 幅) の群の中心, ari, ari_min,
+        (枚数,) のグループの番号, (グループの数, 幅) のグループの中心, ari, ari_min,
         jaccard と silhouette
     """
-    # まとめるで学習する骨組みと同じ k-means と作り直し
+    # まとめるで学習する雛形と同じ k-means と作り直し
     rng = np.random.default_rng(cfg.experiment.seed)
     centers = kmeans(points[train], cfg.group.k, rng, cfg.group.iterations,
                      cfg.group.inits)
@@ -395,7 +395,7 @@ def summary_rows(
     jaccard: np.ndarray
 ) -> list[dict]:
     """
-    ML-EDA の群の要約に, 群ごとの安定性を入れる関数
+    ML-EDA のグループの要約に, グループごとの安定性を入れる関数
 
     Parameters
     ----------
@@ -404,14 +404,14 @@ def summary_rows(
     frame: pd.DataFrame
         読めた写真の読み込みの表
     labels: np.ndarray
-        (枚数,) の群の番号
+        (枚数,) のグループの番号
     jaccard: np.ndarray
-        (群の数,) の群ごとの Jaccard 係数の平均 (写真の無い群は NaN)
+        (グループの数,) のグループごとの Jaccard 係数の平均 (写真の無いグループは NaN)
 
     Returns
     ----------
     rows: list[dict]
-        群の番号の順の行と, 最後に全ての写真の行 (group は「全体」)
+        グループの番号の順の行と, 最後に全ての写真の行 (group は「全体」)
     """
     # 列は写真の幅と高さ. 全体の行の安定性は None
     table = libraries.Data(kind="table",
@@ -453,7 +453,7 @@ def save_table(
     ----------
     None
     """
-    # 列は行の鍵の順, 向きは表にある列だけ
+    # 列は行のキーの順, 向きは表にある列だけ
     columns = list(dict.fromkeys(key for row in rows for key in row))
     directions = {
         column: direction for key, direction in better.items()
@@ -477,7 +477,7 @@ def write_artifacts(
     centers: np.ndarray, info: dict, cfg: Any
 ) -> None:
     """
-    写真ごとの群の割り当てと, 既製のモデルと群の中心を成果物に書く関数
+    写真ごとのグループの割り当てと, 既製のモデルとグループの中心を成果物に書く関数
 
     Parameters
     ----------
@@ -486,21 +486,21 @@ def write_artifacts(
     frame: pd.DataFrame
         読めた写真の読み込みの表
     labels: np.ndarray
-        (枚数,) の群の番号
+        (枚数,) のグループの番号
     valid: np.ndarray
         検証用の写真の番号
     centers: np.ndarray
-        (群の数, 埋め込みの幅) の群の中心
+        (グループの数, 埋め込みの幅) のグループの中心
     info: dict
-        埋め込みの一式の inference.yaml の中身
+        埋め込みの推論パッケージの inference.yaml の中身
     cfg: Any
-        group_settings の設定 (群の数)
+        group_settings の設定 (グループの数)
 
     Returns
     ----------
     None
     """
-    # 写真の場所, 群, 分割
+    # 写真の場所, グループ, 分割
     place.mkdir(parents=True, exist_ok=True)
     split = np.full(len(labels), "train", dtype=object)
     split[valid] = "valid"
@@ -525,32 +525,32 @@ def build_bundle(
     photos: Path
 ) -> dict:
     """
-    成果物と写真から, 既製の埋め込みの群分けの一式を作る関数
+    成果物と写真から, 既製の埋め込みのグループ分けの推論パッケージを作る関数
 
     Parameters
     ----------
     libraries: SimpleNamespace
         load_libraries の関数
     settings: tuple
-        bundle_settings の結果 (推論の一式の場所, 名前, 置き換えるか)
+        bundle_settings の結果 (推論パッケージの場所, 名前, 置き換えるか)
     artifacts: Path
         成果物のディレクトリ
     photos: Path
-        群に分けた写真のディレクトリ (割り当て直して確かめる)
+        グループに分けた写真のディレクトリ (割り当て直して確かめる)
 
     Returns
     ----------
     info: dict
-        推論の一式の inference.yaml の中身 (作れなければ理由を示して止まる)
+        推論パッケージの inference.yaml の中身 (作れなければ理由を示して止まる)
     """
-    # 重みの扱い (推論の一式にはコピーせず, 使うときに出どころからの読み込み)
+    # 重みの扱い (推論パッケージにはコピーせず, 使うときに出どころからの読み込み)
     place, name, overwrite = settings
     try:
         info = libraries.make_group_bundle(place, artifacts, name=name,
                                            data=str(photos),
                                            overwrite=overwrite)
     except (FileExistsError, ValueError) as error:
-        print(f"推論の一式を作れません: {error}")
+        print(f"推論パッケージを作れません: {error}")
         sys.exit(1)
 
     return info
@@ -560,7 +560,7 @@ def report(
     info: dict, place: Path, scores: dict, base: dict, pinned: Optional[str]
 ) -> None:
     """
-    群の安定性と, 作った推論の一式の群の数, 割り当て直しの一致, 注意を表示する
+    グループの安定性と, 作った推論パッケージのグループの数, 割り当て直しの一致, 注意を表示する
     関数
 
     Parameters
@@ -568,11 +568,11 @@ def report(
     info: dict
         make_group_bundle が返した inference.yaml の中身
     place: Path
-        推論の一式のディレクトリ
+        推論パッケージのディレクトリ
     scores: dict
-        埋め込みの群の ari, ari_min, silhouette
+        埋め込みのグループの ari, ari_min, silhouette
     base: dict
-        縮めた画素の群の ari, ari_min, silhouette
+        縮めた画素のグループの ari, ari_min, silhouette
     pinned: Optional[str]
         config に決めておいた hash (無ければ None)
 
@@ -580,18 +580,18 @@ def report(
     ----------
     None
     """
-    # 群の数, 写真の数, 一致と版 (hash を決めていなければ書き戻す案内)
+    # グループの数, 写真の数, 一致と版 (hash を決めていなければ書き戻す案内)
     group = info.get("group") or {}
     check = group.get("check") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
-    print(f"問題: {PROBLEM_NAME}. 推論の一式を作りました: {place} (版 "
+    print(f"問題: {PROBLEM_NAME}. 推論パッケージを作りました: {place} (版 "
           f"{info.get('format_version')})")
     if PREDICT:
         print(f"まとめるもの: {PREDICT}")
-    print(f"群の数: {group.get('k')}, 写真: {group.get('rows')} 枚. 割り当て"
+    print(f"グループの数: {group.get('k')}, 写真: {group.get('rows')} 枚. 割り当て"
           f"直しの一致: {check.get('agreement')}")
-    print(f"群の安定性: 一致 (ari) {scores['ari']:.4f} (縮めた画素 "
+    print(f"グループの安定性: 一致 (ari) {scores['ari']:.4f} (縮めた画素 "
           f"{base['ari']:.4f}), シルエット係数 {scores['silhouette']:.4f} "
           f"(縮めた画素 {base['silhouette']:.4f})")
     if sha256:
@@ -605,7 +605,7 @@ def report(
 
 def main() -> None:
     """
-    config の既製のモデルの埋め込みで写真を群に分け, 群分けの一式を作る
+    config の既製のモデルの埋め込みで写真をグループに分け, グループ分けの推論パッケージを作る
     関数
 
     Parameters
@@ -625,7 +625,7 @@ def main() -> None:
     photos = PROJECT_DIR / str(cfg.data.photos or "outputs/photos")
     if not photos.is_dir():
         print(f"{photos} がありません. README の「次にすること」の 1 で, "
-              "群に分ける写真を置いてください")
+              "グループに分ける写真を置いてください")
         sys.exit(1)
 
     # 写真の埋め込みと縮めた画素, 無作為な分け方
@@ -634,13 +634,13 @@ def main() -> None:
                                                photos)
     train, valid = split_photos(len(frame), cfg)
     print(f"写真: train {len(train)} 枚, valid {len(valid)} 枚. 埋め込みの"
-          f"幅: {points.shape[1]}. 群の数: {cfg.group.k}")
+          f"幅: {points.shape[1]}. グループの数: {cfg.group.k}")
 
-    # 埋め込みの群と, 比べる相手の縮めた画素の群
+    # 埋め込みのグループと, 比べる相手の縮めた画素のグループ
     labels, centers, scores = make_groups(points, train, cfg)
     _, _, base = make_groups(pixels, train, cfg)
 
-    # 群の安定性と群の要約, 割り当てと群の中心を成果物へ
+    # グループの安定性とグループの要約, 割り当てとグループの中心を成果物へ
     method = STABILITY_NAMES[cfg.group.stability]
     model = f"{info['ready']['library']} の {info['ready']['model']}"
     save_table(
@@ -658,7 +658,7 @@ def main() -> None:
     write_artifacts(artifacts, frame, labels, valid, centers, info, cfg)
     print(f"成果物: {artifacts}")
 
-    # 既製の埋め込みの群分けの一式 (新しい写真を最も近い群に割り当てる)
+    # 既製の埋め込みのグループ分けの推論パッケージ (新しい写真を最も近いグループに割り当てる)
     bundle = build_bundle(libraries, settings, artifacts, photos)
     report(bundle, settings[0], scores, base, ready["sha256"])
 
@@ -668,8 +668,8 @@ if __name__ == "__main__":
 '''
 
 # 群分けと一式づくりの設定
-READY_GROUP_CONFIG = Template('''# 既製のモデルの埋め込みで写真を群に分け, 推論の一式を作る設定 (ML-Quest が
-# 問題から書き出した骨組み). bundle.py が読む. 学習はしない
+READY_GROUP_CONFIG = Template('''# 既製のモデルの埋め込みで写真をグループに分け, 推論パッケージを作る設定
+# (ML-Quest が問題から書き出した雛形). bundle.py が読む. 学習はしない
 
 # 埋め込みに使う既製のモデル (問題の既製のモデルの答え)
 ready:
@@ -679,7 +679,7 @@ ready:
   # 出力を埋め込みにする)
   model: $model
   # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 成果物と推論の一式にはその版の名前を残す
+  # 既定の重みを使い, 成果物と推論パッケージにはその版の名前を残す
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
   # 比べずに作り, 求めた hash を表示する
@@ -689,20 +689,20 @@ ready:
 seed: 0
 
 data:
-  # 群に分ける写真のディレクトリ (プロジェクトのディレクトリから)
+  # グループに分ける写真のディレクトリ (プロジェクトのディレクトリから)
   photos: $photos
   # 無作為に分ける, 検証用の写真の割合
   valid: $valid
 
 group:
-  # 群の数
+  # グループの数
   k: $k
-  # 群の安定性の数え方 (seed は種を変えて, sample は学習用の写真の fraction
+  # グループの安定性の数え方 (seed は種を変えて, sample は学習用の写真の fraction
   # の割合を引き直して, repeats 回作り直す)
   stability: $stability
   repeats: 5
   fraction: 0.8
-  # k-means (Lloyd 法) の繰り返しの上限と, 中心の置き方を変える回数 (群の
+  # k-means (Lloyd 法) の繰り返しの上限と, 中心の置き方を変える回数 (グループの
   # 中心までの二乗距離の和が最も小さいものを使う)
   iterations: 100
   inits: 5
@@ -710,17 +710,17 @@ group:
   sample: 2000
 
 outputs:
-  # 埋め込みの一式 (動かすたびに作り直す) と, 成果物 (群の中心, 割り当て,
+  # 埋め込みの推論パッケージ (動かすたびに作り直す) と, 成果物 (グループの中心, 割り当て,
   # 評価の表) のディレクトリ (プロジェクトのディレクトリから)
   embedder: $embedder
   groups: $groups
 
 bundle:
-  # 群分けの一式を作るディレクトリ (プロジェクトのディレクトリから)
+  # グループ分けの推論パッケージを作るディレクトリ (プロジェクトのディレクトリから)
   path: $path
-  # 推論の一式の名前 (null はディレクトリの名前)
+  # 推論パッケージの名前 (null はディレクトリの名前)
   name: $name
-  # 前に作った推論の一式を置き換えるか
+  # 前に作った推論パッケージを置き換えるか
   overwrite: false
 ''')
 
@@ -746,12 +746,12 @@ def ready_group_message(problem: dict) -> Optional[str]:
     source = get_value(problem, "data.source")
     message = None
     if output != "cluster":
-        message = ("既製の埋め込みの群分けの骨組みは出力の形が「群」の場合"
+        message = ("既製の埋め込みのグループ分けの雛形は出力の形が「グループ」の場合"
                    f"だけです (今は{choice_label(OUTPUTS, output, problem)}). "
-                   "出力の形を「群」にしてください")
+                   "出力の形を「グループ」にしてください")
     elif source and loader != "image_folder":
-        message = ("既製の埋め込みの群分けの骨組みは写真のフォルダを"
-                   f"群に分けます (入れたデータ {Path(str(source)).name} は"
+        message = ("既製の埋め込みのグループ分けの雛形は写真のフォルダを"
+                   f"グループに分けます (入れたデータ {Path(str(source)).name} は"
                    "画像のフォルダとして読んでいません). 写真のフォルダ"
                    "を入れてください")
 
@@ -885,8 +885,8 @@ def ready_group_readme(
     ready = stages["inference"]["ready"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, 既製の"
-             "モデルの埋め込みで写真を群に分ける骨組み (学習しない. 群の安定"
-             "性と群の要約を残し, ML-Inference の推論の一式を作る).", "",
+             "モデルの埋め込みで写真をグループに分ける雛形 (学習しない. グループの安定"
+             "性とグループの要約を残し, ML-Inference の推論パッケージを作る).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
@@ -906,38 +906,38 @@ def ready_group_readme(
         "ML-Inference (ML-EDA と PyTorch も入る) と, torchvision の重みを"
         "読む ML-ModelControl の追加の依存 (`ml-modelcontrol[torchvision]`)"
         " を入れる.", "",
-        "1. **写真**: 群に分ける写真のフォルダを config の "
+        "1. **写真**: グループに分ける写真のフォルダを config の "
         f"`data.photos` の場所 (`{photos}`) に置く (ML-EDA の画像の読み込み"
         "で読む. 読めない写真は除く)"
         + (f". 入れた写真はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
-        "2. **群分けと推論の一式づくり** (ML-Inference): `python bundle.py`. "
+        "2. **グループ分けと推論パッケージの作成** (ML-Inference): `python bundle.py`. "
         f"config (`{READY_CONFIG}`) の `ready` の既製のモデル (出どころ "
         f"`{ready['library']}`, モデル `{ready['model']}`, 重み "
-        f"`{ready['weights']}`) の埋め込みの一式を `outputs.embedder` に作り"
-        " (重みは推論の一式にコピーせず出どころから読む. 初回は取りに行き, PyTorch の"
+        f"`{ready['weights']}`) の埋め込みの推論パッケージを `outputs.embedder` に作り"
+        " (重みは推論パッケージにコピーせず出どころから読む. 初回は取りに行き, PyTorch の"
         "保存場所 `torch.hub.get_dir()` の `checkpoints` に置く. ネットワーク"
         f"を使えない場所では, そこに重みのファイルを置く. {pinned}), 写真を"
         "分類の最後の層の手前の出力で埋め込む. 写真を無作為に学習用と検証用"
         " (config の `data.valid` の割合) に分け, 学習用の写真の埋め込みで "
-        f"k-means の {k} つの群 (config の `group.k`) の中心を決め, 全ての"
-        "写真を割り当てる. 群の安定性は作り直した群と元の群の一致 (調整"
+        f"k-means の {k} つのグループ (config の `group.k`) の中心を決め, 全ての"
+        "写真を割り当てる. グループの安定性は作り直したグループと元のグループの一致 (調整"
         f"ランド指数. {method}. config の `group.stability` と "
         "`group.repeats` の回数) とシルエット係数で数え, 写真を縮めた画素を"
-        "そのまま k-means で分けた群と並べる. 成果物は `outputs.groups` "
-        "(群の中心と既製のモデルの `group_centers.json`, 写真ごとの群の割り"
-        "当て `group_assignments.csv`, 群の安定性の "
-        "`evaluations/group_stability.json`, 写真の幅と高さの群の要約の "
+        "そのまま k-means で分けたグループと並べる. 成果物は `outputs.groups` "
+        "(グループの中心と既製のモデルの `group_centers.json`, 写真ごとのグループの割り"
+        "当て `group_assignments.csv`, グループの安定性の "
+        "`evaluations/group_stability.json`, 写真の幅と高さのグループの要約の "
         "`evaluations/group_summary.json`) に残る. 続けて `bundle.path` (`"
-        + READY_BUNDLE + "`) に ML-Inference の既製の埋め込みの群分けの一式 "
-        "(版 10. 群の中心から遠い行の閾値を持てば版 17) を作り, 写真を割り"
+        + READY_BUNDLE + "`) に ML-Inference の既製の埋め込みのグループ分けの推論パッケージ "
+        "(版 10. グループの中心から遠い行の閾値を持てば版 17) を作り, 写真を割り"
         "当て直して成果物の割り当てと比べる",
-        "3. **推論** (ML-Inference): 作った推論の一式を推論の段階で"
-        "登録し, 写真のファイルかフォルダを渡すと, 写真ごとに最も近い群"
-        "の番号 `group` とその中心までの距離 `distance` が返り, 群の要約と"
-        "群の中心に近い写真も返る. 推論の一式を作るときに重みのライセンスの注意が"
+        "3. **推論** (ML-Inference): 作った推論パッケージを推論の段階で"
+        "登録し, 写真のファイルかフォルダを渡すと, 写真ごとに最も近いグループ"
+        "の番号 `group` とその中心までの距離 `distance` が返り, グループの要約と"
+        "グループの中心に近い写真も返る. 推論パッケージを作るときに重みのライセンスの注意が"
         "出たら, 使ってよいかを確かめる",
-        "", "群の数を変えるなら config の `group.k` を変えて動かし直し, 群の"
+        "", "グループの数を変えるなら config の `group.k` を変えて動かし直し, グループの"
         "まとまりと安定性を比べる. 問題の既製のモデルの答えを変えたら,"
         " 書き出し直すか config を手で直す.", "",
     ]

@@ -28,11 +28,11 @@ SEARCH_VALID = 0.2
 # 決まる既定値). 答えの文字は JSON の文字列で埋め込み
 SEARCH_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの埋め込み
-で写真の索引を作り, 似た写真を探す推論の一式を作るスクリプト
+で写真の索引を作り, 似た写真を探す推論パッケージを作るスクリプト
 
 学習はしない. config の ready の既製のモデルの分類の最後の層の手前の出力で
-写真を埋め込み, 索引 (登録した写真) と検証用の問いに分けて, 余弦の近さの
-上位 K 件の Recall@K と NDCG@K を数え, ML-Inference の検索の一式を作る
+写真を埋め込み, 索引 (登録した写真) と検証用のクエリに分けて, コサイン類似度の
+上位 K 件の Recall@K と NDCG@K を数え, ML-Inference の検索の推論パッケージを作る
 """
 from datetime import datetime, timezone
 import importlib
@@ -49,7 +49,7 @@ import torch
 from torch import nn
 import yaml
 
-# このプロジェクトのディレクトリと, 推論の一式づくりの設定の場所
+# このプロジェクトのディレクトリと, 推論パッケージの作成の設定の場所
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG = PROJECT_DIR / $config
 
@@ -57,11 +57,11 @@ CONFIG = PROJECT_DIR / $config
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# 推論の一式づくりに渡す, 要る名前 (config の ready. sha256 は任意)
+# 推論パッケージの作成に渡す, 必要な名前 (config の ready. sha256 は任意)
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
-# (検索の一式は ML-Inference の推論の一式の版 15 から)
+# (検索の推論パッケージは ML-Inference の推論パッケージの版 15 から)
 INSTALL = (
     "pip install \\"ml-inference @ git+https://github.com/victor-von-pooh/"
     "ML-Inference.git\\" \\"ml-modelcontrol[torchvision] @ git+https://"
@@ -69,7 +69,7 @@ INSTALL = (
 )
 SEARCH_VERSION = 15
 
-# 成果物の名前 (ML-Inference の検索の一式が読む)
+# 成果物の名前 (ML-Inference の検索の推論パッケージが読む)
 INDEX_FILE = "search_index.json"
 EMBEDDINGS_FILE = "search_embeddings.npy"
 EVALUATIONS_DIR = "evaluations"
@@ -80,13 +80,13 @@ PIXELS = 8
 
 # 評価の説明, 向き, 比べる相手の名前
 EVALUATION_TEXT = (
-    "検証用の問いの写真ごとに, 索引の写真を余弦の近さで上位 {k} 件並べ, 問い"
+    "検証用のクエリの写真ごとに, 索引の写真をコサイン類似度で上位 {k} 件並べ, 問い"
     "と同じ種類の索引の写真を正解にした Recall@K と NDCG@K の, 問いの平均 "
     "(既製のモデル {model} の埋め込み). _baseline は写真を縮めた画素をその"
     "まま並べた値, _diff は埋め込み − そのままで, 大きいほど良い"
 )
 EVALUATION_BETTER = {"recall_at_k": "higher", "ndcg_at_k": "higher"}
-BASELINE_NAME = "写真を縮めた画素をそのまま余弦の近さで並べたもの"
+BASELINE_NAME = "写真を縮めた画素をそのままコサイン類似度で並べたもの"
 '''
 
 # 設定の読み方, ライブラリ, 埋め込み, 分け方, 評価, 成果物と一式づくり
@@ -99,7 +99,7 @@ def search_settings(config: dict) -> SimpleNamespace:
     Parameters
     ----------
     config: dict
-        推論の一式づくりの設定
+        推論パッケージの作成の設定
 
     Returns
     ----------
@@ -143,17 +143,17 @@ def search_settings(config: dict) -> SimpleNamespace:
 
 def output_places(config: dict) -> tuple[Path, Path]:
     """
-    config の outputs から, 埋め込みの一式と成果物の場所を読む関数
+    config の outputs から, 埋め込みの推論パッケージと成果物の場所を読む関数
 
     Parameters
     ----------
     config: dict
-        推論の一式づくりの設定
+        推論パッケージの作成の設定
 
     Returns
     ----------
     places: tuple[Path, Path]
-        埋め込みの一式と成果物のディレクトリ (プロジェクトのディレクトリ
+        埋め込みの推論パッケージと成果物のディレクトリ (プロジェクトのディレクトリ
         から)
     """
     # 既定は outputs/embedder と outputs/search
@@ -167,7 +167,7 @@ def output_places(config: dict) -> tuple[Path, Path]:
 
 def load_libraries() -> SimpleNamespace:
     """
-    ML-Inference の, 埋め込みと検索の一式づくりに使う関数を読み込む関数
+    ML-Inference の, 埋め込みと検索の推論パッケージづくりに使う関数を読み込む関数
 
     Parameters
     ----------
@@ -179,7 +179,7 @@ def load_libraries() -> SimpleNamespace:
         make_ready_bundle, predict, read_images, make_search_bundle (無けれ
         ば入れ方を示して止まる)
     """
-    # 入っていないか, 検索の一式を作れない古い ML-Inference
+    # 入っていないか, 検索の推論パッケージを作れない古い ML-Inference
     try:
         inference = importlib.import_module("ml_inference")
     except ImportError as error:
@@ -188,7 +188,7 @@ def load_libraries() -> SimpleNamespace:
         sys.exit(1)
     version = getattr(inference, "BUNDLE_FORMAT_VERSION", 0)
     if not isinstance(version, int) or version < SEARCH_VERSION:
-        print(f"この ML-Inference は検索の一式 (版 {SEARCH_VERSION}) を作れ"
+        print(f"この ML-Inference は検索の推論パッケージ (版 {SEARCH_VERSION}) を作れ"
               f"ません. 新しくしてください:\\n{INSTALL}")
         sys.exit(1)
     ready = importlib.import_module("ml_inference.ready")
@@ -235,7 +235,7 @@ def embed_photos(
     libraries: SimpleNamespace, ready: dict, place: Path, photos: Path
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, dict]:
     """
-    埋め込みの一式を作り, 写真を埋め込みと縮めた画素にする関数
+    埋め込みの推論パッケージを作り, 写真を埋め込みと縮めた画素にする関数
 
     Parameters
     ----------
@@ -244,7 +244,7 @@ def embed_photos(
     ready: dict
         config の ready (ready_values の結果)
     place: Path
-        埋め込みの一式のディレクトリ (いつも置き換える)
+        埋め込みの推論パッケージのディレクトリ (いつも置き換える)
     photos: Path
         写真のディレクトリ
 
@@ -253,9 +253,9 @@ def embed_photos(
     found: tuple[pd.DataFrame, np.ndarray, np.ndarray, dict]
         読めた写真の読み込みの表 (path, digest と, 種類のディレクトリなら
         label. 添字は 0 から), (枚数, 埋め込みの幅) の埋め込み, (枚数,
-        192) の縮めた画素, 埋め込みの一式の inference.yaml の中身
+        192) の縮めた画素, 埋め込みの推論パッケージの inference.yaml の中身
     """
-    # 既製のモデルの埋め込みの一式 (重みの出どころからの読み込み. 初回は
+    # 既製のモデルの埋め込みの推論パッケージ (重みの出どころからの読み込み. 初回は
     # 取得)
     try:
         info = libraries.make_ready_bundle(
@@ -297,7 +297,7 @@ def split_photos(
     labels: Optional[list], count: int, cfg: Any
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    写真を無作為に索引と検証用の問いに分ける関数
+    写真を無作為に索引と検証用のクエリに分ける関数
 
     種類があれば種類ごとに分け, 1 枚しか無い種類は索引に入れる. 種類が
     無ければ評価が無いので, 全ての写真を索引にする
@@ -316,7 +316,7 @@ def split_photos(
     index: np.ndarray
         索引の写真の番号 (小さい順)
     queries: np.ndarray
-        検証用の問いの写真の番号 (小さい順. 種類が無ければ空)
+        検証用のクエリの写真の番号 (小さい順. 種類が無ければ空)
     """
     # 種類が無ければ全てが索引
     if labels is None:
@@ -335,7 +335,7 @@ def split_photos(
     queries_array = np.sort(np.array(queries, dtype=np.int64))
     index = np.setdiff1d(np.arange(len(names)), queries_array)
     if len(queries_array) < 1 or len(index) < 1:
-        print(f"読めた写真が少なく ({len(names)} 枚), 索引と検証用の問いが"
+        print(f"読めた写真が少なく ({len(names)} 枚), 索引と検証用のクエリが"
               "それぞれ 1 枚以上になりません. 写真を足すか, config の "
               "data.valid を見直してください")
         sys.exit(1)
@@ -357,7 +357,7 @@ def unit_rows(points: np.ndarray) -> np.ndarray:
     unit: np.ndarray
         長さ 1 の点
     """
-    # 余弦の近さは長さで割った点の内積
+    # コサイン類似度は長さで割った点の内積
     norm = np.linalg.norm(points, axis=1, keepdims=True)
     unit = points / np.where(norm > 0, norm, 1.0)
 
@@ -369,9 +369,9 @@ def top_items(
     digests: list, k: int
 ) -> list[list[int]]:
     """
-    問いごとに, 余弦の近さで近い索引の写真を上位 K 件並べる関数
+    問いごとに, コサイン類似度で近い索引の写真を上位 K 件並べる関数
 
-    ML-Inference の検索の一式の並べ方と同じ (同じ近さなら索引の並びの前の
+    ML-Inference の検索の推論パッケージの並べ方と同じ (同じ近さなら索引の並びの前の
     写真が先. 問いと中身が同じ写真は除く)
 
     Parameters
@@ -381,7 +381,7 @@ def top_items(
     index: np.ndarray
         索引の写真の番号
     queries: np.ndarray
-        問いの写真の番号
+        クエリの写真の番号
     digests: list
         写真ごとのファイルの hash
     k: int
@@ -392,7 +392,7 @@ def top_items(
     top: list[list[int]]
         問いごとの, 近い順の索引の写真の番号
     """
-    # 推論の一式と同じ float32 の値の, 長さで割った点の内積と, 安定な並べ替え
+    # 推論パッケージと同じ float32 の値の, 長さで割った点の内積と, 安定な並べ替え
     unit = unit_rows(points.astype(np.float32).astype(np.float64))
     similarity = unit[queries] @ unit[index].T
     top = []
@@ -454,7 +454,7 @@ def evaluate(
     queries: np.ndarray, frame: pd.DataFrame, k: int
 ) -> dict:
     """
-    埋め込みと縮めた画素の, 検証用の問いの Recall@K と NDCG@K を数える関数
+    埋め込みと縮めた画素の, 検証用のクエリの Recall@K と NDCG@K を数える関数
 
     Parameters
     ----------
@@ -465,7 +465,7 @@ def evaluate(
     index: np.ndarray
         索引の写真の番号
     queries: np.ndarray
-        問いの写真の番号
+        クエリの写真の番号
     frame: pd.DataFrame
         読めた写真の読み込みの表 (label と digest)
     k: int
@@ -523,7 +523,7 @@ def save_table(
     ----------
     None
     """
-    # 列は行の鍵の順, 向きは表にある列だけ
+    # 列は行のキーの順, 向きは表にある列だけ
     columns = list(dict.fromkeys(key for row in rows for key in row))
     directions = {
         column: direction for key, direction in better.items()
@@ -562,7 +562,7 @@ def write_index(
     photos: Path
         写真のディレクトリ
     info: dict
-        埋め込みの一式の inference.yaml の中身
+        埋め込みの推論パッケージの inference.yaml の中身
     cfg: Any
         search_settings の設定
     labeled: bool
@@ -595,29 +595,29 @@ def build_bundle(
     libraries: SimpleNamespace, settings: tuple, artifacts: Path
 ) -> dict:
     """
-    成果物から, 検索の一式を作る関数
+    成果物から, 検索の推論パッケージを作る関数
 
     Parameters
     ----------
     libraries: SimpleNamespace
         load_libraries の関数
     settings: tuple
-        bundle_settings の結果 (推論の一式の場所, 名前, 置き換えるか)
+        bundle_settings の結果 (推論パッケージの場所, 名前, 置き換えるか)
     artifacts: Path
         成果物のディレクトリ
 
     Returns
     ----------
     info: dict
-        推論の一式の inference.yaml の中身 (作れなければ理由を示して止まる)
+        推論パッケージの inference.yaml の中身 (作れなければ理由を示して止まる)
     """
-    # 重みの扱い (推論の一式にはコピーせず, 使うときに出どころからの読み込み)
+    # 重みの扱い (推論パッケージにはコピーせず, 使うときに出どころからの読み込み)
     place, name, overwrite = settings
     try:
         info = libraries.make_search_bundle(place, artifacts, name=name,
                                             overwrite=overwrite)
     except (FileExistsError, ValueError) as error:
-        print(f"推論の一式を作れません: {error}")
+        print(f"推論パッケージを作れません: {error}")
         sys.exit(1)
 
     return info
@@ -627,14 +627,14 @@ def report(
     info: dict, place: Path, row: Optional[dict], pinned: Optional[str]
 ) -> None:
     """
-    評価と, 作った推論の一式の索引の数, 版, 注意を表示する関数
+    評価と, 作った推論パッケージの索引の数, 版, 注意を表示する関数
 
     Parameters
     ----------
     info: dict
         make_search_bundle が返した inference.yaml の中身
     place: Path
-        推論の一式のディレクトリ
+        推論パッケージのディレクトリ
     row: Optional[dict]
         評価の行 (種類が無ければ None)
     pinned: Optional[str]
@@ -648,20 +648,20 @@ def report(
     search = info.get("search") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
-    print(f"問題: {PROBLEM_NAME}. 推論の一式を作りました: {place} (版 "
+    print(f"問題: {PROBLEM_NAME}. 推論パッケージを作りました: {place} (版 "
           f"{info.get('format_version')})")
     if PREDICT:
         print(f"探すもの: {PREDICT}")
     print(f"索引の写真: {search.get('items')} 枚. 返す件数: {search.get('k')}"
           f". 待ち時間の上限: {search.get('max_latency_ms')} ms")
     if row is not None:
-        print(f"検証用の問い {row['queries']} 枚: Recall@K "
+        print(f"検証用のクエリ {row['queries']} 枚: Recall@K "
               f"{row['recall_at_k']:.4f} (縮めた画素 "
               f"{row['recall_at_k_baseline']:.4f}), NDCG@K "
               f"{row['ndcg_at_k']:.4f} (縮めた画素 "
               f"{row['ndcg_at_k_baseline']:.4f})")
     else:
-        print("写真に種類のフォルダが無いので評価は無し. 推論の一式で問いの写真"
+        print("写真に種類のフォルダが無いので評価は無し. 推論パッケージでクエリの写真"
               "を推論し, 並んだ写真と近さを見て確かめる")
     if sha256:
         print(f"重みの hash (SHA-256): {sha256}")
@@ -674,7 +674,7 @@ def report(
 
 def main() -> None:
     """
-    config の既製のモデルの埋め込みで索引と評価を作り, 検索の一式を作る
+    config の既製のモデルの埋め込みで索引と評価を作り, 検索の推論パッケージを作る
     関数
 
     Parameters
@@ -706,7 +706,7 @@ def main() -> None:
         frame["label"].astype(str).tolist() if labeled else None, len(frame),
         cfg
     )
-    print(f"写真: 索引 {len(index)} 枚, 検証用の問い {len(queries)} 枚. "
+    print(f"写真: 索引 {len(index)} 枚, 検証用のクエリ {len(queries)} 枚. "
           f"埋め込みの幅: {points.shape[1]}. 返す件数: {cfg.k}")
 
     # 種類があれば, 埋め込みと縮めた画素の Recall@K と NDCG@K
@@ -724,7 +724,7 @@ def main() -> None:
     write_index(artifacts, frame, points, index, photos, info, cfg, labeled)
     print(f"成果物: {artifacts}")
 
-    # 検索の一式 (問いの写真に近い索引の写真を上位 K 件返す)
+    # 検索の推論パッケージ (クエリの写真に近い索引の写真を上位 K 件返す)
     bundle = build_bundle(libraries, settings, artifacts)
     report(bundle, settings[0], row, ready["sha256"])
 
@@ -734,8 +734,8 @@ if __name__ == "__main__":
 '''
 
 # 索引と一式づくりの設定
-SEARCH_CONFIG = Template('''# 既製のモデルの埋め込みで写真の索引を作り, 似た写真を探す推論の一式を作る
-# 設定 (ML-Quest が問題から書き出した骨組み). bundle.py が読む. 学習は
+SEARCH_CONFIG = Template('''# 既製のモデルの埋め込みで写真の索引を作り, 似た写真を探す推論パッケージを作る
+# 設定 (ML-Quest が問題から書き出した雛形). bundle.py が読む. 学習は
 # しない
 
 # 埋め込みに使う既製のモデル (問題の既製のモデルの答え)
@@ -746,7 +746,7 @@ ready:
   # 出力を埋め込みにする)
   model: $model
   # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 成果物と推論の一式にはその版の名前を残す
+  # 既定の重みを使い, 成果物と推論パッケージにはその版の名前を残す
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
   # 比べずに作り, 求めた hash を表示する
@@ -759,28 +759,28 @@ data:
   # 写真のディレクトリ (プロジェクトのディレクトリから. <種類>/<写真> の形
   # なら種類を評価の正解に使う)
   photos: $photos
-  # 無作為に分ける, 検証用の問いにする写真の割合 (種類ごと. 1 枚しか無い
+  # 無作為に分ける, 検証用のクエリにする写真の割合 (種類ごと. 1 枚しか無い
   # 種類は索引に入れる)
   valid: $valid
 
 search:
   # 問いごとに返す件数 K (Recall@K と NDCG@K もこの K で数える)
   k: $k
-  # 1 件の問いの待ち時間の上限 (守る指標. ミリ秒. null は上限無し)
+  # 1 件のクエリの待ち時間の上限 (ガードレール指標. ミリ秒. null は上限無し)
   max_latency_ms: $max_latency_ms
 
 outputs:
-  # 埋め込みの一式 (動かすたびに作り直す) と, 成果物 (索引の説明と埋め込み,
+  # 埋め込みの推論パッケージ (動かすたびに作り直す) と, 成果物 (索引の説明と埋め込み,
   # 評価の表) のディレクトリ (プロジェクトのディレクトリから)
   embedder: $embedder
   search: $search
 
 bundle:
-  # 検索の一式を作るディレクトリ (プロジェクトのディレクトリから)
+  # 検索の推論パッケージを作るディレクトリ (プロジェクトのディレクトリから)
   path: $path
-  # 推論の一式の名前 (null はディレクトリの名前)
+  # 推論パッケージの名前 (null はディレクトリの名前)
   name: $name
-  # 前に作った推論の一式を置き換えるか
+  # 前に作った推論パッケージを置き換えるか
   overwrite: false
 ''')
 
@@ -808,18 +808,18 @@ def search_message(problem: dict) -> Optional[str]:
     k = decision.get("k") if isinstance(decision, dict) else None
     message = None
     if output != "ranking":
-        message = ("似た写真を探す骨組みは出力の形が「順位」の場合だけです "
+        message = ("似た写真を探す雛形は出力の形が「順位」の場合だけです "
                    f"(今は{choice_label(OUTPUTS, output, problem)}). "
                    "出力の形を「順位」にしてください")
     elif source and loader != "image_folder":
-        message = ("似た写真を探す骨組みは写真のフォルダから索引を作り"
+        message = ("似た写真を探す雛形は写真のフォルダから索引を作り"
                    f"ます (入れたデータ {Path(str(source)).name} は画像の"
                    "フォルダとして読んでいません). 写真のフォルダを"
                    "入れてください")
     elif not isinstance(decision, dict) or (
         decision.get("type") != "search" or k is None
     ):
-        message = ("似た写真を探す骨組みには, 7 の損得と制約で「近い順に上位"
+        message = ("似た写真を探す雛形には, 7 の損得と制約で「近い順に上位"
                    " K 件を返す」と返す件数 K を答えてください")
 
     return message
@@ -973,8 +973,8 @@ def search_readme(
     limit = decision.get("max_latency_ms")
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, 既製の"
-             "モデルの埋め込みで似た写真を探す骨組み (学習しない. 索引と評価"
-             "を残し, ML-Inference の推論の一式を作る).", "",
+             "モデルの埋め込みで似た写真を探す雛形 (学習しない. 索引と評価"
+             "を残し, ML-Inference の推論パッケージを作る).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
@@ -985,7 +985,7 @@ def search_readme(
               "それを config の `ready.sha256` と問題の重みの hash に"
               "書くと, 次から同じ重みに固定できる")
     guard = (f"待ち時間の上限 {limit} ms (config の `search.max_latency_ms`."
-             " 守る指標) を超えた問いの数を知らせる" if limit is not None
+             " ガードレール指標) を超えた問いの数を知らせる" if limit is not None
              else "待ち時間の上限は決めていない (config の "
              "`search.max_latency_ms` に書くと, 超えた問いの数を知らせる)")
     lines += [
@@ -999,28 +999,28 @@ def search_readme(
         "ない写真は除く). `<種類>/<写真>` の形なら, 種類を評価の正解に使う"
         + (f". 入れた写真はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
-        "2. **索引と評価と推論の一式づくり** (ML-Inference): `python bundle.py`. "
+        "2. **索引と評価と推論パッケージの作成** (ML-Inference): `python bundle.py`. "
         f"config (`{READY_CONFIG}`) の `ready` の既製のモデル (出どころ "
         f"`{ready['library']}`, モデル `{ready['model']}`, 重み "
-        f"`{ready['weights']}`) の埋め込みの一式を `outputs.embedder` に作り"
-        " (重みは推論の一式にコピーせず出どころから読む. 初回は取りに行き, PyTorch の"
+        f"`{ready['weights']}`) の埋め込みの推論パッケージを `outputs.embedder` に作り"
+        " (重みは推論パッケージにコピーせず出どころから読む. 初回は取りに行き, PyTorch の"
         "保存場所 `torch.hub.get_dir()` の `checkpoints` に置く. ネットワーク"
         f"を使えない場所では, そこに重みのファイルを置く. {pinned}), 写真を"
         "分類の最後の層の手前の出力で埋め込む. 写真を無作為に索引と検証用の"
         "問い (config の `data.valid` の割合. 種類ごとに分け, 1 枚しか無い"
         "種類は索引に入れる. 種類が無ければ全ての写真を索引にする) に分ける."
         " 種類があれば, 問いごとに索引の写真を"
-        f"余弦の近さで上位 {k} 件 (config の `search.k`) 並べ, 問いと同じ"
+        f"コサイン類似度で上位 {k} 件 (config の `search.k`) 並べ, 問いと同じ"
         "種類の写真を正解にした Recall@K と NDCG@K を数え, 写真を縮めた画素を"
         "そのまま並べた値と比べる. 成果物は `outputs.search` (既製のモデル"
         "と索引の写真の並びの `search_index.json`, 索引の埋め込みの "
         "`search_embeddings.npy`, 種類があれば評価の "
         "`evaluations/search_valid.json`) に残る. 続けて `bundle.path` (`"
-        + READY_BUNDLE + "`) に ML-Inference の検索の一式 (版 15) を作る",
-        "3. **推論** (ML-Inference): 作った推論の一式を推論の段階で"
-        "登録し, 問いの写真のファイルかフォルダを渡すと, 問いごとに索引"
-        f"の写真から見た目の近い順に {k} 件 (場所, 種類, 余弦の近さ) と, 1 "
-        f"件の問いの待ち時間が返る. {guard}. 推論の一式を作るときに重みのライセンス"
+        + READY_BUNDLE + "`) に ML-Inference の検索の推論パッケージ (版 15) を作る",
+        "3. **推論** (ML-Inference): 作った推論パッケージを推論の段階で"
+        "登録し, クエリの写真のファイルかフォルダを渡すと, 問いごとに索引"
+        f"の写真から見た目の近い順に {k} 件 (場所, 種類, コサイン類似度) と, 1 "
+        f"件の問いの待ち時間が返る. {guard}. 推論パッケージを作るときに重みのライセンス"
         "の注意が出たら, 使ってよいかを確かめる",
         "", "返す件数を変えるなら config の `search.k` を変えて動かし直す. 問題"
         "の既製のモデルの答えを変えたら, 書き出し直すか config を手で"
