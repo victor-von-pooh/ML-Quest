@@ -393,10 +393,10 @@ def test_demand_training(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
     assert "予測: 先の 7 日の売れる数" in log
-    assert f"学習に使う列: {len(FEATURES)}. 先の期間: 7 日" in log
+    assert f"学習に使う列: {len(FEATURES)}. 予測期間: 7 日" in log
     assert "発注の水準 τ: 0.75" in log
     assert "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い" \
-        "ので, 推論の一式を作りません" in log
+        "ので, 推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびの 0.5 の分位点の誤差と分位点の損失
@@ -532,7 +532,7 @@ def test_demand_bundle(tmp_path: Path) -> None:
     check = bundle.info["demand"]["check"]
     assert check["rows"] == len(read_orders(run))
     assert check["agreement"] == 1.0
-    assert "推論の一式 (需要): inference/ (発注の数の一致 100.0 % (" in log
+    assert "推論パッケージ (需要): inference/ (発注の数の一致 100.0 % (" in log
     assert "発注の数の上限 60. 版 14)" in log
     assert set(bundle.info["demand"]["evaluations"]) == {"valid", "test"}
 

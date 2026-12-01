@@ -45,7 +45,7 @@ def price_problem() -> dict:
                ("target.source", "intervention"), ("method", "scratch"),
                ("autonomous", False), ("collect", "log"),
                ("varied", "price"),
-               ("what", "値段を変えたときの売れた数"),
+               ("what", "値段を変えたときの販売数"),
                ("item", "商品と日ごとの 1 行"),
                ("baseline", "今の値段のまま"),
                ("price.price", "price"), ("price.units", "units"),
@@ -54,7 +54,7 @@ def price_problem() -> dict:
                ("price.id", "record_id"),
                ("price.columns", ["category", "weekday"]),
                ("evaluation.metric", "mae"),
-               ("evaluation.link", "売れた数の外れが小さいほど選ぶ値段の"
+               ("evaluation.link", "販売数の外れが小さいほど選ぶ値段の"
                 "利益の見込みが当たる")]
     for key, value in answers:
         problem = answer(problem, f"{PART}.{key}", value)

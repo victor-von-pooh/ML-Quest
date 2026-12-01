@@ -35,7 +35,7 @@ UPLIFT_HEAD = '''"""
 $learner_doc
 を学び, 行ごとの効果 (処置したときの結果 − しないときの結果) とその評価
 (Qini の曲線と係数, 上位 K 割の効果の差), 推論の段階が読む成果物を残す
-骨組みなので, 目印 (TODO) の所を書き足す
+雛形なので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -64,7 +64,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# task.yaml の受け持ち, 出力の形と作り方 (問題の設定の答え)
+# task.yaml の役割, 出力の形と作り方 (問題の設定の答え)
 ROLE = "effect"
 OUTPUT = "effect"
 METHOD = $method
@@ -72,17 +72,17 @@ METHOD = $method
 # 結果の種類の名前
 OUTCOME_NAMES = $outcome_names
 
-# 元の表の読み方 (問題の手元のデータの読み方. 推論の一式づくりが
+# 元の表の読み方 (問題の手元のデータの読み方. 推論パッケージの作成が
 # ML-EDA の load_data に渡す. None は ML-EDA の推定)
 LOADER = $loader
 OPTIONS = $options
 
-# 推論の一式を作る場所 (実験のディレクトリの中)
+# 推論パッケージを作る場所 (実験のディレクトリの中)
 INFERENCE_DIR = "inference"
 
 # モデルの入力と出力の名前 (ML-ModelControl の同梱の例 tabular_uplift と
-# tabular_uplift_s と同じ) と, 効果の決め方の名前 (t_learner は処置の群と
-# 対照の群の 2 つの予測, s_learner は処置の列を入力の最後に足した 1 つの
+# tabular_uplift_s と同じ) と, 効果の決め方の名前 (t_learner は処置群と
+# 対照群の 2 つの予測, s_learner は処置の列を入力の最後に足した 1 つの
 # 予測)
 FEATURE_INPUT = $feature_input
 TREATED_OUTPUT = $treated_output
@@ -107,9 +107,9 @@ ASSIGNED_COLUMNS = $assigned_columns
 # 残す点の数の目安
 EVALUATION = "uplift"
 EVALUATION_TEXT = (
-    "{split}の行 ({rows} 行. 処置の群 {treated} 行, 対照の群 {control} 行) "
+    "{split}の行 ({rows} 行. 処置群 {treated} 行, 対照群 {control} 行) "
     "の効果の見積もり ({outcome}) の, Qini の係数 qini と上位 {percent} % "
-    "(K = {k}) の処置の群と対照の群の結果の平均の差 uplift_at_k ("
+    "(K = {k}) の処置群と対照群の結果の平均の差 uplift_at_k ("
     "{weights}). "
     "大きいほど良い. effect は分割の全ての行の結果の平均の差 (無作為に配った"
     "場合), estimated は見積もりの平均. 配る数の上限は {budget}"
@@ -118,7 +118,7 @@ EVALUATION_BETTER = {"qini": "higher", "uplift_at_k": "higher"}
 CURVE = "qini_curve"
 CURVE_TEXT = (
     "{split}の行の Qini の曲線 (fraction は効果の見積もりの高い順の上位の"
-    "行の割合, qini は処置で増えた結果 (対照の群の数を処置の群に合わせた"
+    "行の割合, qini は処置で増えた結果 (対照群の数を処置群に合わせた"
     "結果の和の差), random は無作為に配った場合の直線. {weights})"
 )
 CURVE_POINTS = 101
@@ -140,7 +140,7 @@ class PlaceholderModel(nn.Module):
         self.width = width
 
         # TODO: 課題に合うモデルに置き換える. 今は動くことを確かめるための,
-        # 全結合の枝 (t_learner は重みを共有しない処置の群と対照の群の 2 つ,
+        # 全結合の枝 (t_learner は重みを共有しない処置群と対照群の 2 つ,
         # s_learner は処置の列を足した入力の 1 つ)
         names = ([OUTCOME_OUTPUT] if LEARNER == "s_learner"
                  else [TREATED_OUTPUT, CONTROL_OUTPUT])
@@ -196,7 +196,7 @@ class UpliftTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 行の群の予測の損失を求める関数
+        1 バッチ分の, 行のグループの予測の損失を求める関数
 
         Parameters
         ----------
@@ -208,7 +208,7 @@ class UpliftTrainer(Trainer):
         Returns
         ----------
         outputs: dict
-            処置の群の行は処置したとき, 対照の群の行はしないときの予測の
+            処置群の行は処置したとき, 対照群の行はしないときの予測の
             損失の平均 (loss. s_learner では行の処置の値を入れた予測の
             損失)
         """
@@ -256,7 +256,7 @@ def predict(
     Parameters
     ----------
     model: nn.Module
-        効果のモデル (t_learner は 2 つの群の予測, s_learner は処置の列を
+        効果のモデル (t_learner は 2 つのグループの予測, s_learner は処置の列を
         入力の最後に足した 1 つの予測)
     x: torch.Tensor
         (件数, 学習に使う列の数) の行の特徴 (処置の列は入れない)
@@ -307,7 +307,7 @@ def predict_chosen(
     Returns
     ----------
     chosen: torch.Tensor
-        (件数,) の予測 (処置の群の行は処置したとき, 対照の群の行はしない
+        (件数,) の予測 (処置群の行は処置したとき, 対照群の行はしない
         とき. 0 と 1 ならロジット, 量なら標準化した値)
     """
     # t_learner は 2 つの出力から行の処置の方
@@ -330,7 +330,7 @@ def estimate(
     model: nn.Module, x: torch.Tensor, effect: dict, batch_size: int
 ) -> dict:
     """
-    行ごとの 2 つの群の予測と効果を, まとまりごとに求める関数
+    行ごとの 2 つのグループの予測と効果を, まとまりごとに求める関数
 
     Parameters
     ----------
@@ -394,7 +394,7 @@ def read_splits(dataset: Dataset) -> dict:
     Raises
     ----------
     ValueError
-        数でない学習に使う列か, 欠けた値がある場合
+        数でない学習に使う列か, 欠損値がある場合
     """
     # 学習に使う列 (数だけ. 種類の列の one_hot はデータの分析の段階)
     key = dataset.info["uplift"]["id"]
@@ -411,8 +411,8 @@ def read_splits(dataset: Dataset) -> dict:
         x = np.array(x, dtype=np.float32)
         if np.isnan(x).any():
             raise ValueError(
-                f"{split} の学習に使う列に欠けた値があります. レシピに "
-                "impute (埋める) か drop_missing (行を落とす) の手順を足して"
+                f"{split} の学習に使う列に欠損値があります. レシピに "
+                "impute (埋める) か drop_missing (行を削除する) の手順を足して"
                 "書き出し直してください"
             )
         splits[split] = {
@@ -461,7 +461,7 @@ def check_config(cfg: Any) -> Optional[str]:
 
 def check_splits(splits: dict) -> Optional[str]:
     """
-    学習用と検証用の分割に, 処置の群と対照の群があるかを確かめる関数
+    学習用と検証用の分割に, 処置群と対照群があるかを確かめる関数
 
     Parameters
     ----------
@@ -479,7 +479,7 @@ def check_splits(splits: dict) -> Optional[str]:
         part = splits.get(split)
         groups = set() if part is None else set(part["t"].tolist())
         if part is None or part["y"] is None or groups != {0, 1}:
-            message = (f"{title}の分割に処置の群と対照の群の両方がありません. "
+            message = (f"{title}の分割に処置群と対照群の両方がありません. "
                        "検証用の割合を 0 より大きくし, stratified の分割で"
                        "書き出し直してください")
             return message
@@ -536,7 +536,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     if errors:
         return errors
 
-    # 入力は行の特徴, 出力に 2 つの群の予測 (s_learner は結果の予測)
+    # 入力は行の特徴, 出力に 2 つのグループの予測 (s_learner は結果の予測)
     loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
     inputs = loaded.get("inputs") or {}
     if list(inputs) != [FEATURE_INPUT]:
@@ -552,7 +552,7 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     label = ("学習に使う列の数と処置の列の 1 の和" if LEARNER == "s_learner"
              else "学習に使う列の数")
     if isinstance(shape, list) and shape and shape[-1] != width:
-        errors.append(f"入力 {FEATURE_INPUT} の最後の大きさを{label} "
+        errors.append(f"入力 {FEATURE_INPUT} の最後の次元の大きさを{label} "
                       f"{width} にしてください (今は {shape[-1]})")
 
     return errors
@@ -818,7 +818,7 @@ def finite(value: float) -> Optional[float]:
     number: Optional[float]
         有限ならその値, nan と無限大は None
     """
-    # 上位に片方の群が無い場合の nan
+    # 上位に処置群か対照群が無い場合の nan
     number = float(value) if math.isfinite(value) else None
 
     return number
@@ -871,7 +871,7 @@ def evaluate_splits(
                  "outcome": info["outcome"],
                  "weights": info["weights"],
                  "budget": cfg.uplift.get("budget")}
-        lift = ("無し (上位に片方の群が無い)" if row["uplift_at_k"] is None
+        lift = ("無し (上位に処置群か対照群が無い)" if row["uplift_at_k"] is None
                 else f"{row['uplift_at_k']:.4f}")
         experiment.logger.info(
             f"{title}の Qini の係数 {row['qini']:.4f}, 上位 {k * 100:g} % の"
@@ -919,7 +919,7 @@ def write_results(
     ----------
     None
     """
-    # 行の id, 分割, 効果, 2 つの群の予測, 処置, 結果の表 (unlabeled の
+    # 行の id, 分割, 効果, 2 つのグループの予測, 処置, 結果の表 (unlabeled の
     # 結果は空欄)
     tables = []
     binary = effect["outcome"] == "binary"
@@ -969,12 +969,12 @@ def make_inference(
     cfg: Any, spec: Optional[Path], run_dir: Path, experiment: Experiment
 ) -> None:
     """
-    ML-Inference の効果の一式を, 実験の中の inference/ に作る関数
+    ML-Inference の効果の推論パッケージを, 実験の中の inference/ に作る関数
 
     Parameters
     ----------
     cfg: Any
-        config (元の表の場所, 推論の一式の名前)
+        config (元の表の場所, 推論パッケージの名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -986,19 +986,19 @@ def make_inference(
     ----------
     None
     """
-    # 定義が無い仮のモデルの一式の省略
+    # 定義が無い仮のモデルの推論パッケージの省略
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
+    # 定義をコピーできなかった実験の推論パッケージの省略 (推論パッケージは実験にコピーした定義を読む)
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論パッケージを作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1012,7 +1012,7 @@ def make_inference(
     if data is None:
         experiment.logger.info(
             f"元の表 (config の data.source: {cfg.data.source}) が無いので,"
-            " 推論の一式の効果を実験の効果と比べません"
+            " 推論パッケージの効果を実験の効果と比べません"
         )
 
     # 約束に合わない場合の ML-Inference の誤りの文の警告と, 学習の結果の
@@ -1025,14 +1025,14 @@ def make_inference(
             data=data, options=options if data is not None else None
         )
     except (ValueError, FileNotFoundError) as error:
-        # s_learner の一式 (版 18) を読めない古い ML-Inference の案内
+        # s_learner の推論パッケージ (版 18) を読めない古い ML-Inference の案内
         upgrade = (
-            " (s_learner の一式は推論の一式の版 18 で, 古い ML-Inference "
+            " (s_learner の推論パッケージは推論パッケージの版 18 で, 古い ML-Inference "
             "は読めません. ML-Inference が古ければ, git の main に上げて"
             "ください)" if LEARNER == "s_learner" else ""
         )
         experiment.logger.warning(
-            "成果物か定義が効果の一式の約束に合わないので, 推論の一式を"
+            "成果物か定義が効果の推論パッケージの約束に合わないので, 推論パッケージを"
             f"作れません: {error}{upgrade}"
         )
         return
@@ -1044,11 +1044,11 @@ def make_inference(
     budget = ("配る数の上限は無し" if decision is None
               else f"配る数の上限 {decision['budget']}")
     experiment.logger.info(
-        f"推論の一式 (効果): {INFERENCE_DIR}/ ({compared}. {budget}. 版 "
+        f"推論パッケージ (効果): {INFERENCE_DIR}/ ({compared}. {budget}. 版 "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
@@ -1090,7 +1090,7 @@ def main() -> None:
               "書き出し直してください")
         sys.exit(1)
 
-    # 分割ごとの行の特徴, 処置, 結果, 行の id (数でない列と欠けた値で停止)
+    # 分割ごとの行の特徴, 処置, 結果, 行の id (数でない列と欠損値で停止)
     try:
         splits = read_splits(dataset)
     except ValueError as error:
@@ -1114,7 +1114,7 @@ def main() -> None:
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 出力の形, 効果を見積もるもの, 作り方は問題の
+    # 何の実験か (役割, 出力の形, 効果を見積もるもの, 作り方は問題の
     # 設定から)
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, {"role": ROLE, "output": OUTPUT,
@@ -1155,7 +1155,7 @@ def main() -> None:
         f"(配る数の上限 {cfg.uplift.get('budget')})"
     )
 
-    # 成果物から ML-Inference の推論の一式
+    # 成果物から ML-Inference の推論パッケージ
     make_inference(cfg, spec, run_dir, experiment)
 
 
@@ -1164,7 +1164,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-UPLIFT_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+UPLIFT_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1179,8 +1179,8 @@ trainer:
   epochs: 30
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/qini は検証用の行の効果の見積もり
-  # の Qini の係数で, 大きいほど良い. valid/loss は検証用の行の, 処置の群の
-  # 行は処置したとき, 対照の群の行はしないときの予測の損失で, 小さいほど
+  # の Qini の係数で, 大きいほど良い. valid/loss は検証用の行の, 処置群の
+  # 行は処置したとき, 対照群の行はしないときの予測の損失で, 小さいほど
   # 良い)
   monitor: $monitor
   mode: $mode
@@ -1188,7 +1188,7 @@ $tiebreak
 # プロジェクト固有の設定
 data:
   # ML-EDA の介入の記録の表 (task: uplift. プロジェクトのディレクトリから.
-  # 全ての分割に処置の群と対照の群がある)
+  # 全ての分割に処置群と対照群がある)
   dataset: $dataset
   # 入れた表のコピー (プロジェクトのディレクトリから. 入れていなければ null)
   source: $source
@@ -1198,7 +1198,7 @@ data:
 uplift:
   # 評価の上位 K 割の K (効果の見積もりの高い順の上位の行の割合)
   k: $k
-  # 配る数の上限 (推論の段階が効果の高い順に上限まで配る. 守る指標)
+  # 配る数の上限 (推論の段階が効果の高い順に上限まで配る. ガードレール指標)
   budget: $budget
 
 model:
@@ -1211,7 +1211,7 @@ $placeholder  # 仮のモデルの隠れ層の幅
 
 # 効果の決め方ごとの, 学習のスクリプトの説明で学ぶ予測
 LEARNER_DOCS = {
-    "t_learner": "処置の群と対照の群の結果の 2 つの予測 (T-learner)",
+    "t_learner": "処置群と対照群の結果の 2 つの予測 (T-learner)",
     "s_learner": "処置の列を入力の終わりに足した結果の 1 つの予測 "
                  "(S-learner)",
 }
@@ -1379,7 +1379,7 @@ def uplift_readme(
     single = uplift["learner"] == "s_learner"
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (無作為に配った記録の表で, "
+             "ML-Found の学習のプロジェクトの雛形 (無作為に配った記録の表で, "
              "顧客ごとの効果を見積もり, 効果の評価と推論の段階が読む成果物を"
              "残す).", "",
              "## 課題から行動まで", ""]
@@ -1402,10 +1402,10 @@ def uplift_readme(
         f"`export_dataset` を使う. 処置の列は `{uplift['treatment']}`, 結果"
         f"の列は `{uplift['outcome']}` ({names[uplift['outcome_kind']]}), "
         f"見積もりに使う列は {columns}, 行の id は {key}. 処置は無作為に"
-        "配った記録を前提にする (ML-EDA の `describe_uplift` で群の釣り合い"
+        "配った記録を前提にする (ML-EDA の `describe_uplift` で処置群と対照群のバランス"
         "と, 配った後に決まる列を確かめる). 分割は処置で層を作る "
-        "`stratified` で, 全ての分割に処置の群と対照の群が入る. 骨組みは数"
-        "の列だけを読むので, 欠けた値は `impute` か `drop_missing` で無く"
+        "`stratified` で, 全ての分割に処置群と対照群が入る. 雛形は数"
+        "の列だけを読むので, 欠損値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
@@ -1438,7 +1438,7 @@ def uplift_readme(
     monitor = stages["training"]["monitor"]
     learn = (
         "全ての行で, 行の処置の値を入れた `outcome` に損失" if single else
-        "処置の群の行は `treated`, 対照の群の行は `control` だけに損失"
+        "処置群の行は `treated`, 対照群の行は `control` だけに損失"
     )
     difference = (
         "処置の列を 1 にした `outcome` から 0 にした `outcome` を引いた値"
@@ -1454,7 +1454,7 @@ def uplift_readme(
         ". 学習の後に, 検証用とテスト用の分割ごとに, Qini の係数と上位 K "
         f"割 (K = {uplift['k']} で上位 {uplift['k'] * 100:g} %. config の "
         "`uplift.k`) の効果の差 (上位の行"
-        "の処置の群と対照の群の結果の平均の差) を "
+        "の処置群と対照群の結果の平均の差) を "
         "`evaluations/uplift_<分割>.json` に, Qini の曲線を "
         "`evaluations/qini_curve_<分割>.json` に書く. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
@@ -1467,20 +1467,20 @@ def uplift_readme(
     budget = (f"{decision['budget']} 件. config の `uplift.budget`"
               if decision else "損得と制約に直すところが残っているので空")
     version = (
-        "版 18. 推論の一式の `uplift.output` に結果の予測 `outcome` の名前を持"
+        "版 18. 推論パッケージの `uplift.output` に結果の予測 `outcome` の名前を持"
         "ち, 処置の列を 1 と 0 にした予測の差を効果にする" if single else
-        "版 12. 推論の一式の `uplift` に `treated` と `control` の名前を持つ"
+        "版 12. 推論パッケージの `uplift` に `treated` と `control` の名前を持つ"
     )
     lines += [
         "4. **推論** (ML-Inference): 学習の後に, 実験の効果の"
         "決め方 `uplift_estimator.json`, 前処理のレシピのコピー "
         "`uplift_recipe.yaml`, 学習した重みとコピーした定義から, ML-Inference "
-        f"の効果の一式 ({version}) を実験の `inference/` に作る (config の "
-        "`data.source` の元の表があれば, 推論の一式の効果を実験の効果と比べて "
-        "`train.log` に書く. 仮のモデルでは作らない). 推論の一式は新しい行に"
+        f"の効果の推論パッケージ ({version}) を実験の `inference/` に作る (config の "
+        "`data.source` の元の表があれば, 推論パッケージの効果を実験の効果と比べて "
+        "`train.log` に書く. 仮のモデルでは作らない). 推論パッケージは新しい行に"
         "レシピの前処理をかけて効果を出す. 推論の 1 回で, 効果の高い順に"
         f"配る数の上限 ({budget}) まで配る (受け渡しの推論の意思決定 "
-        "`{type: treat, budget}` は ML-Inference の効果の一式が読む形). "
+        "`{type: treat, budget}` は ML-Inference の効果の推論パッケージが読む形). "
         "効果は見積もりで, 無作為に配った記録を前提にする. 配った効果は"
         "配る相手を無作為に分けて試して確かめる",
         "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"

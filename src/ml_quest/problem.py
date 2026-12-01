@@ -1154,7 +1154,7 @@ def normalize_value(value: Any) -> Any:
         for key, item in value.items():
             name = str(key)
             if name in normalized:
-                raise ValueError(f"鍵 {name} が str にすると重なります")
+                raise ValueError(f"キー {name} が str にすると重なります")
             normalized[name] = normalize_value(item)
         return normalized
     if isinstance(value, (list, tuple)):

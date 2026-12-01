@@ -130,7 +130,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
     "図形の写真の仕分け (自前の学習)": [
         ("issue.owner", "部品の検査の担当"),
         ("issue.pain", "検査の写真に写る部品の形を人が見て仕分けていて, "
-                       "見落としと時間がかさむ"),
+                       "見削除しと時間がかさむ"),
         ("issue.current", "担当が写真を 1 枚ずつ見て, 丸と四角に分ける"),
         ("issue.kpi.name", "仕分けの間違いの件数"),
         ("issue.kpi.unit", "件 / 月"),
@@ -365,8 +365,8 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.ready.weights", "IMAGENET1K_V1"),
         (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
                                  "92f331f675d0c63038f0ba"),
-        (f"{PART}.what", "問いの写真に見た目の近い商品の写真"),
-        (f"{PART}.item", "問いの写真 1 枚"),
+        (f"{PART}.what", "クエリの写真に見た目の近い商品の写真"),
+        (f"{PART}.item", "クエリの写真 1 枚"),
         (f"{PART}.baseline", "担当が商品の一覧を見比べて探す"),
         (f"{PART}.consumer", "human"),
         ("action.decision", {"type": "search", "k": 5,

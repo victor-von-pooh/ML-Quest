@@ -23,8 +23,8 @@ FID_MONITOR = "valid/fid"
 GENERATE_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-ML-EDA の画像のデータセットで, 条件の無い拡散のモデル (雑音を加えた画像
-から加えた雑音を当てる) を学ぶ骨組みなので, 目印 (TODO) の所を書き足す
+ML-EDA の画像のデータセットで, 条件の無い拡散のモデル (ノイズを加えた画像
+から加えたノイズを当てる) を学ぶ雛形なので, 目印 (TODO) の所を書き足す
 """
 import math
 from pathlib import Path
@@ -51,7 +51,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# task.yaml の受け持ち, 出力の形と作り方 (問題の設定の答え)
+# task.yaml の役割, 出力の形と作り方 (問題の設定の答え)
 ROLE = "generate"
 OUTPUT = "image"
 METHOD = $method
@@ -63,8 +63,8 @@ ORIGIN_TYPE = $origin_type
 
 # テスト用の評価の名前, 説明, 指標の向き (evaluations/<名前>.json)
 EVALUATION = "test_loss"
-EVALUATION_TEXT = ("テスト用の分割の雑音の予測の損失 ({weights}. 時刻と雑音"
-                   "は決まった乱数で選ぶ. 加えた雑音との平均二乗誤差)")
+EVALUATION_TEXT = ("テスト用の分割のノイズの予測の損失 ({weights}. 時刻とノイズ"
+                   "は決まった乱数で選ぶ. 加えたノイズとの平均二乗誤差)")
 EVALUATION_BETTER = {"loss": "lower"}
 
 # 学習の後に作る見本の件数と, 見比べる検証用の本物の画像の件数
@@ -107,14 +107,14 @@ class PlaceholderModel(nn.Module):
         Parameters
         ----------
         x: torch.Tensor
-            (バッチ, チャンネル, 高さ, 幅) の雑音を加えた画像
+            (バッチ, チャンネル, 高さ, 幅) のノイズを加えた画像
         t: torch.Tensor
             (バッチ,) の時刻 (0 から学習の時刻の数 - 1 の整数)
 
         Returns
         ----------
         noise: torch.Tensor
-            (バッチ, チャンネル, 高さ, 幅) の加えた雑音の予測
+            (バッチ, チャンネル, 高さ, 幅) の加えたノイズの予測
         """
         # 時刻の正弦波の埋め込みを, 1 段目の畳み込みの後の各チャンネルに足す
         emb = self.time_fc(time_embedding(t, self.width))
@@ -156,8 +156,8 @@ class DiffusionTrainer(Trainer):
         # step_fn は None)
         super(DiffusionTrainer, self).__init__(model, experiment, None)
 
-        # モデルの入力の名前 (雑音を加えた画像, 時刻), 時刻ごとの累積の
-        # alpha, 損失関数, 検証の乱数の種と, 検証で毎回同じ時刻と雑音を引く
+        # モデルの入力の名前 (ノイズを加えた画像, 時刻), 時刻ごとの累積の
+        # alpha, 損失関数, 検証の乱数の種と, 検証で毎回同じ時刻とノイズを引く
         # 乱数の生成器を保存
         self.inputs = inputs
         self.schedule = schedule
@@ -194,13 +194,13 @@ class DiffusionTrainer(Trainer):
         ----------
         None
         """
-        # 検証の損失をエポックの間で同じ時刻と雑音で比べるため
+        # 検証の損失をエポックの間で同じ時刻とノイズで比べるため
         if phase == "valid":
             self.generator.manual_seed(self.seed)
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の雑音の予測の損失を求める関数
+        1 バッチ分のノイズの予測の損失を求める関数
 
         Parameters
         ----------
@@ -212,9 +212,9 @@ class DiffusionTrainer(Trainer):
         Returns
         ----------
         outputs: dict
-            加えた雑音との平均二乗誤差 (loss)
+            加えたノイズとの平均二乗誤差 (loss)
         """
-        # 学習は全体の乱数, 検証は決まった乱数で時刻と雑音を選ぶ. 学習は
+        # 学習は全体の乱数, 検証は決まった乱数で時刻とノイズを選ぶ. 学習は
         # 学習しているモデル, 検証は評価のモデル (EMA があれば EMA)
         x0 = batch[0]
         generator = self.generator if phase == "valid" else None
@@ -251,7 +251,7 @@ class DiffusionTrainer(Trainer):
                 self.fid.update_real(images)
 
         # 作った画像は毎回入れ替える. 見本と同じ種と回数で本物と同じ件数を
-        # 作り (始まりの雑音が同じなのでエポックの間で比べられる), FID が
+        # 作り (始まりのノイズが同じなのでエポックの間で比べられる), FID が
         # 受け取る 0 から 1 に収める
         self.fid.reset_fake()
         noise = start_noise(list(self.real.shape[1:]), len(self.real),
@@ -295,7 +295,7 @@ def time_embedding(t: torch.Tensor, width: int) -> torch.Tensor:
 
 def make_schedule(cfg: Any) -> torch.Tensor:
     """
-    線形の雑音の予定から, 時刻ごとの累積の alpha を求める関数
+    線形のノイズの予定から, 時刻ごとの累積の alpha を求める関数
 
     Parameters
     ----------
@@ -307,7 +307,7 @@ def make_schedule(cfg: Any) -> torch.Tensor:
     schedule: torch.Tensor
         (学習の時刻の数,) の累積の alpha (ML-Inference の ddim と同じ予定)
     """
-    # 1 - beta の累積の積 (推論の一式の ddim の設定と同じ値を使う)
+    # 1 - beta の累積の積 (推論パッケージの ddim の設定と同じ値を使う)
     betas = torch.linspace(
         cfg.diffusion.beta_start, cfg.diffusion.beta_end,
         cfg.diffusion.train_steps, dtype=torch.float64
@@ -321,23 +321,23 @@ def call_model(
     model: nn.Module, inputs: tuple, x: torch.Tensor, t: torch.Tensor
 ) -> torch.Tensor:
     """
-    雑音を加えた画像と時刻を, 入力の名前でモデルに渡す関数
+    ノイズを加えた画像と時刻を, 入力の名前でモデルに渡す関数
 
     Parameters
     ----------
     model: nn.Module
-        雑音を当てるモデル
+        ノイズを当てるモデル
     inputs: tuple
-        (雑音を加えた画像の入力の名前, 時刻の入力の名前)
+        (ノイズを加えた画像の入力の名前, 時刻の入力の名前)
     x: torch.Tensor
-        雑音を加えた画像
+        ノイズを加えた画像
     t: torch.Tensor
         (バッチ,) の時刻
 
     Returns
     ----------
     noise: torch.Tensor
-        加えた雑音の予測 (形は x と同じ)
+        加えたノイズの予測 (形は x と同じ)
     """
     # ML-ModelControl の定義の入力の名前か, 仮のモデルの引数の名前
     noise = model(**{inputs[0]: x, inputs[1]: t})
@@ -350,27 +350,27 @@ def noise_loss(
     x0: torch.Tensor, generator: Optional[torch.Generator]
 ) -> torch.Tensor:
     """
-    時刻と雑音を選んで画像に雑音を加え, 加えた雑音を当てた誤差を求める関数
+    時刻とノイズを選んで画像にノイズを加え, 加えたノイズを当てた誤差を求める関数
 
     Parameters
     ----------
     model: nn.Module
-        雑音を当てるモデル
+        ノイズを当てるモデル
     inputs: tuple
-        モデルの入力の名前 (雑音を加えた画像, 時刻)
+        モデルの入力の名前 (ノイズを加えた画像, 時刻)
     schedule: torch.Tensor
         時刻ごとの累積の alpha
     x0: torch.Tensor
         (バッチ, チャンネル, 高さ, 幅) の元の画像 (データセットの値のまま)
     generator: Optional[torch.Generator]
-        時刻と雑音を選ぶ乱数 (None なら全体の乱数)
+        時刻とノイズを選ぶ乱数 (None なら全体の乱数)
 
     Returns
     ----------
     loss: torch.Tensor
-        予測した雑音と加えた雑音の平均二乗誤差
+        予測したノイズと加えたノイズの平均二乗誤差
     """
-    # 時刻ごとの混ぜ方で, 元の画像と雑音を一度に混ぜる
+    # 時刻ごとの混ぜ方で, 元の画像とノイズを一度に混ぜる
     count = len(x0)
     t = torch.randint(0, len(schedule), (count,), generator=generator)
     noise = torch.randn(x0.shape, generator=generator)
@@ -384,7 +384,7 @@ def noise_loss(
 
 def start_noise(shape: list, count: int, seed: int) -> torch.Tensor:
     """
-    作る画像の始まりの雑音を引く関数
+    作る画像の始まりのノイズを引く関数
 
     Parameters
     ----------
@@ -393,14 +393,14 @@ def start_noise(shape: list, count: int, seed: int) -> torch.Tensor:
     count: int
         作る件数
     seed: int
-        始まりの雑音の乱数の種
+        始まりのノイズの乱数の種
 
     Returns
     ----------
     noise: torch.Tensor
-        (件数, チャンネル, 高さ, 幅) の cpu の雑音
+        (件数, チャンネル, 高さ, 幅) の cpu のノイズ
     """
-    # 推論の一式と同じく, 種の生成器から 1 件ずつ引く (先頭の件は件数に
+    # 推論パッケージと同じく, 種の生成器から 1 件ずつ引く (先頭の件は件数に
     # よらず同じ)
     generator = torch.Generator().manual_seed(seed)
     noise = torch.cat([torch.randn((1, *shape), generator=generator)
@@ -415,18 +415,18 @@ def sample(
     noise: torch.Tensor, steps: int
 ) -> torch.Tensor:
     """
-    雑音から DDIM のサンプリング (決まった道) で画像を作る関数
+    ノイズから DDIM のサンプリング (決まった道) で画像を作る関数
 
     Parameters
     ----------
     model: nn.Module
-        雑音を当てるモデル
+        ノイズを当てるモデル
     inputs: tuple
         モデルの入力の名前
     schedule: torch.Tensor
         時刻ごとの累積の alpha
     noise: torch.Tensor
-        (件数, チャンネル, 高さ, 幅) の始まりの雑音 (start_noise)
+        (件数, チャンネル, 高さ, 幅) の始まりのノイズ (start_noise)
     steps: int
         繰り返しの回数 (学習の時刻の数以下)
 
@@ -436,8 +436,8 @@ def sample(
         (件数, チャンネル, 高さ, 幅) の作った画像 (モデルのデバイス.
         データセットの値の尺度)
     """
-    # 雑音をモデルのデバイスへ. 間引いた時刻 (大きい順) で, 見積もった元の
-    # 画像から 1 つ前の時刻へ (推論の一式の ddim の eta 0 と同じ道)
+    # ノイズをモデルのデバイスへ. 間引いた時刻 (大きい順) で, 見積もった元の
+    # 画像から 1 つ前の時刻へ (推論パッケージの ddim の eta 0 と同じ道)
     model.eval()
     device = next(model.parameters(), torch.empty(0)).device
     x = noise.to(device)
@@ -458,7 +458,7 @@ def sample(
 
 def noise_inputs(spec: Optional[Path]) -> tuple:
     """
-    モデルの入力の名前 (雑音を加えた画像, 時刻) を決める関数
+    モデルの入力の名前 (ノイズを加えた画像, 時刻) を決める関数
 
     Parameters
     ----------
@@ -468,7 +468,7 @@ def noise_inputs(spec: Optional[Path]) -> tuple:
     Returns
     ----------
     names: tuple
-        (雑音を加えた画像の入力, 時刻の入力). 定義では dtype が int64 の
+        (ノイズを加えた画像の入力, 時刻の入力). 定義では dtype が int64 の
         入力が時刻, もう 1 つが画像
 
     Raises
@@ -485,7 +485,7 @@ def noise_inputs(spec: Optional[Path]) -> tuple:
              if isinstance(entry, dict) and entry.get("dtype") == "int64"]
     if len(entries) != 2 or len(times) != 1:
         raise ValueError(
-            "定義の入力は雑音を加えた画像と時刻 (dtype: int64) の 2 つに"
+            "定義の入力はノイズを加えた画像と時刻 (dtype: int64) の 2 つに"
             f"してください (今は {list(entries)})"
         )
     names = (next(name for name in entries if name != times[0]), times[0])
@@ -627,7 +627,7 @@ def evaluate_test(
     experiment: Experiment
 ) -> list[dict]:
     """
-    テスト用の分割の雑音の予測の損失を記録する関数
+    テスト用の分割のノイズの予測の損失を記録する関数
 
     Parameters
     ----------
@@ -686,7 +686,7 @@ def save_samples(
     ----------
     None
     """
-    # 推論の一式と同じ種と回数で作り, 0 から 1 に収めて画像に
+    # 推論パッケージと同じ種と回数で作り, 0 から 1 に収めて画像に
     model = trainer.model.cpu().eval()
     noise = start_noise(shape, SAMPLES, cfg.diffusion.sample_seed)
     images = sample(model, trainer.inputs, trainer.schedule, noise,
@@ -720,8 +720,8 @@ def origin_error() -> Optional[str]:
     message = None
     if ORIGIN_TYPE not in getattr(found_task, "ORIGIN_TYPES", ()):
         message = (
-            f"この骨組みは正解の出どころ {ORIGIN_TYPE} を持つ ML-Found が"
-            "要ります. ML-Found を git の main に上げてから学習し直して"
+            f"この雛形は正解の出どころ {ORIGIN_TYPE} を持つ ML-Found が"
+            "必要です. ML-Found を git の main に上げてから学習し直して"
             "ください"
         )
 
@@ -733,12 +733,12 @@ def make_inference(
     experiment: Experiment
 ) -> None:
     """
-    学習した重みから, 実験の中に ML-Inference の雑音だけの一式を作る関数
+    学習した重みから, 実験の中に ML-Inference のノイズだけの推論パッケージを作る関数
 
     Parameters
     ----------
     cfg: Any
-        config (推論の一式の名前と ddim の設定)
+        config (推論パッケージの名前と ddim の設定)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     shape: list
@@ -752,16 +752,16 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論パッケージにできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 学習と同じ雑音の予定の ddim で, データセットを持たない推論の一式 (件数と
+    # 学習と同じノイズの予定の ddim で, データセットを持たない推論パッケージ (件数と
     # 種で作る)
     from ml_inference import make_bundle
     state, time = noise_inputs(spec)
@@ -779,17 +779,17 @@ def make_inference(
         name=cfg.experiment.name
     )
     experiment.logger.info(
-        "推論の一式 (雑音だけ): inference/ (件数と種で画像を作る. 版 "
+        "推論パッケージ (ノイズだけ): inference/ (件数と種で画像を作る. 版 "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
     """
     ML-EDA の画像のデータセットで拡散のモデルを学習し, テスト用の評価, 見本
-    と推論の一式を残す関数
+    と推論パッケージを残す関数
 
     Parameters
     ----------
@@ -817,7 +817,7 @@ def main() -> None:
         sys.exit(1)
 
     # 画像 (データセットの 0 から 1 の値のまま学ぶ. 作る画像も同じ尺度).
-    # FID は共分散を求めるので, 数えるなら検証用の画像が 2 件以上要る
+    # FID は共分散を求めるので, 数えるなら検証用の画像が 2 件以上必要な
     x_train = dataset.tensors("train")[0]
     x_valid = dataset.tensors("valid")[0]
     shape = list(x_train.shape[1:])
@@ -851,9 +851,9 @@ def main() -> None:
         print(origin)
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 出力の形, 作るもの, 作り方は問題の設定から.
+    # 何の実験か (役割, 出力の形, 作るもの, 作り方は問題の設定から.
     # 学習に使ったデータセットは場所と dataset.yaml の名前と版 (load_dataset
-    # が読む版 1). 版 1 は受け持ちと出どころを持たず, パスで渡すと ML-Found
+    # が読む版 1). 版 1 は役割と出どころを持たず, パスで渡すと ML-Found
     # が止まるので辞書で渡す).
     # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
@@ -923,7 +923,7 @@ def main() -> None:
     except ValueError as error:
         experiment.logger.warning(f"見本を書けません: {error}")
 
-    # 実験の中に雑音だけの推論の一式 (ML-ModelControl の定義がある場合
+    # 実験の中にノイズだけの推論パッケージ (ML-ModelControl の定義がある場合
     # だけ)
     make_inference(cfg, spec, shape, run_dir, experiment)
 
@@ -933,7 +933,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-GENERATE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+GENERATE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -947,8 +947,8 @@ optimizer:
 trainer:
   epochs: 30
   grad_clip_norm: 1.0
-  # 問題の「最良を選ぶ指標」(valid/loss は雑音の予測の損失. 検証は
-  # 毎回同じ時刻と雑音で数える. valid/fid は作った画像の FID. どちらも
+  # 問題の「最良を選ぶ指標」(valid/loss はノイズの予測の損失. 検証は
+  # 毎回同じ時刻とノイズで数える. valid/fid は作った画像の FID. どちらも
   # 小さいほど良い)
   monitor: $monitor
   mode: $mode
@@ -966,7 +966,7 @@ data:
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組んで, この
-  # 場所に保存する. 入力は雑音を加えた画像と int64 の時刻の 2 つ)
+  # 場所に保存する. 入力はノイズを加えた画像と int64 の時刻の 2 つ)
   spec: models/model.yaml
   # spec のファイルが無いうちは train.py の仮のモデルで学習することの目印
   # (学習・評価の段階の学習の準備が読む. train.py は読まず, 仮のモデルを使うか
@@ -976,13 +976,13 @@ model:
   width: 32
 
 diffusion:
-  # 線形の雑音の予定 (学習の時刻の数と beta の始まりと終わり). train.py が
-  # 同じ値を推論の一式の ddim に書く
+  # 線形のノイズの予定 (学習の時刻の数と beta の始まりと終わり). train.py が
+  # 同じ値を推論パッケージの ddim に書く
   train_steps: 1000
   beta_start: 0.0001
   beta_end: 0.02
-  # 見本と推論の一式の ddim の繰り返しの回数 (1 から train_steps) と,
-  # 始まりの雑音の乱数の種
+  # 見本と推論パッケージの ddim の繰り返しの回数 (1 から train_steps) と,
+  # 始まりのノイズの乱数の種
   sample_steps: 50
   sample_seed: 0
 $fid_section''')
@@ -1047,7 +1047,7 @@ def origin_readme(problem: dict) -> str:
     note = ""
     if generation_origin(problem) == "self":
         note = (" ML-Found は task.yaml の正解の出どころ `self` を持つもの "
-                "(git の main) が要る (古ければ学習の前に上げ方を示して"
+                "(git の main) が必要な (古ければ学習の前に上げ方を示して"
                 "止まる).")
 
     return note
@@ -1153,7 +1153,7 @@ def generate_readme(
     # 筋道の要約
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (ML-EDA の画像のデータセットで, "
+             "ML-Found の学習のプロジェクトの雛形 (ML-EDA の画像のデータセットで, "
              "条件の無い拡散のモデルを学ぶ).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
@@ -1163,7 +1163,7 @@ def generate_readme(
     fid = monitor == FID_MONITOR
     fid_text = (
         "検証は `trainer.valid_every_n_epochs` (既定 5) ごとと最後のエポック"
-        "で, 損失 (`valid/loss`. 毎回同じ時刻と雑音で数える) と, 見本と同じ"
+        "で, 損失 (`valid/loss`. 毎回同じ時刻とノイズで数える) と, 見本と同じ"
         "種と回数で検証用の画像と同じ件数を作った FID (`valid/fid`. 作った"
         "画像と検証用の画像の分布の近さ. 小さいほど良い) を `history.csv` "
         "に残す. FID の特徴は ML-Found の追加の依存 `fid` (pytorch-fid) の "
@@ -1182,10 +1182,10 @@ def generate_readme(
         "示して止まる. ML-ModelControl と ML-Inference は定義を置くと使う)."
         + origin_note, "",
         "1. **データの分析** (ML-EDA): 画像のフォルダを "
-        "ML-EDA の `image_folder` で読み, 目的の列の無いレシピ (`task: none`."
+        "ML-EDA の `image_folder` で読み, 目的変数の無いレシピ (`task: none`."
         " `recipe_from` の雛形) でこのフォルダの `" + dataset + "` に"
         "書き出す. 検証用の分割は必ず作る. 画像の大きさがそろわないなら, "
-        "中身の手順 (`item_steps`) に `resize` (`width`, `height`) を足して"
+        "1 件ごとの前処理 (`item_steps`) に `resize` (`width`, `height`) を足して"
         "そろえる. チャンネルの数 (灰色と色付き) がそろわないなら, "
         "`grayscale` (1 チャンネル) か `rgb` (3 チャンネル) を足してそろえる"
         " (どちらもそろわないまま ML-EDA は書き出さない)"
@@ -1193,22 +1193,22 @@ def generate_readme(
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
-        " (`models/model.yaml`) に保存する. 入力は雑音を加えた画像 ((バッチ, "
+        " (`models/model.yaml`) に保存する. 入力はノイズを加えた画像 ((バッチ, "
         "チャンネル, 高さ, 幅) の float32) と時刻 ((バッチ,) の int64. "
         "`dtype: int64` の入力を時刻とみなす) の 2 つ, 出力は画像と同じ形の"
-        "加えた雑音の予測. 時刻の埋め込みは `op.SinusoidalEmbedding`. 定義"
+        "加えたノイズの予測. 時刻の埋め込みは `op.SinusoidalEmbedding`. 定義"
         "が無いうちは, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを"
         "確かめるだけの小さなモデル) で学習する (config の "
         "`model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 画像は"
-        "データセットの 0 から 1 の値のまま, 線形の雑音の予定 (config の "
-        "`diffusion`) で雑音を加え, 加えた雑音を当てる (平均二乗誤差). "
+        "データセットの 0 から 1 の値のまま, 線形のノイズの予定 (config の "
+        "`diffusion`) でノイズを加え, 加えたノイズを当てる (平均二乗誤差). "
         "重みの指数移動平均 (`trainer.ema.decay`. 既定 0.995) の重みで検証"
         "し (更新の回数 (エポック数 × 1 エポックのバッチ数) が "
         "1 / (1 - decay) より十分多くなるようにする. 少ないと初めの重みの"
         "ままで, 損失がほとんど動かない), 検証用の "
         f"`{monitor}` が最も良いモデルを選ぶ. "
-        + (fid_text if fid else "損失 (`valid/loss`) は毎回同じ時刻と雑音で"
+        + (fid_text if fid else "損失 (`valid/loss`) は毎回同じ時刻とノイズで"
            "数える. 作った画像の FID は最良を選ぶ指標に FID を選んで書き"
            "出したときだけ数える. ")
         + "結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, "
@@ -1217,11 +1217,11 @@ def generate_readme(
         "FID は今のやり方で数えられないので, 今のやり方とは比べない",
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を"
         "置いて学習すると, `train.py` が学習の後に実験の中の `inference/` "
-        "に雑音だけの推論の一式 (版 5. データセットを持たず, 件数と種で"
-        "画像を作る. 手順は学習と同じ雑音の予定の `ddim`) を作る. 推論の段階でその"
+        "にノイズだけの推論パッケージ (版 5. データセットを持たず, 件数と種で"
+        "画像を作る. 手順は学習と同じノイズの予定の `ddim`) を作る. 推論の段階でその"
         " `inference/` を登録し, 件数と種を渡すと画像が返る (値は"
         "データセットと同じ 0 から 1 の尺度で, 外に出ることもある). 仮の"
-        "モデル (`PlaceholderModel`) は定義が無いので推論の一式を作らない",
+        "モデル (`PlaceholderModel`) は定義が無いので推論パッケージを作らない",
         "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]

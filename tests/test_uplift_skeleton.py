@@ -284,7 +284,7 @@ def test_uplift_training(tmp_path: Path, kind: str) -> None:
     assert "効果: クーポンで買う確率がどれだけ上がるか" in log
     assert "学習に使う列: 2" in log
     assert "検証用の Qini の係数" in log and "上位 30 % の効果の差" in log
-    assert "推論の一式を作りません" in log
+    assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびの Qini の係数での最良の選択
@@ -423,7 +423,7 @@ def check_inference(
     inference = pytest.importorskip("ml_inference")
     pd = pytest.importorskip("pandas")
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (効果): inference/ (効果の一致 100.0 %" in log
+    assert "推論パッケージ (効果): inference/ (効果の一致 100.0 %" in log
     version = 18 if learner == "s_learner" else 12
     assert f"配る数の上限 50. 版 {version}" in log
     bundle = inference.load_bundle(run / "inference")

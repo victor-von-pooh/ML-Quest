@@ -395,7 +395,7 @@ def test_ready_group_project(tmp_path: Path) -> None:
         assert max(len(line) for line in text.splitlines()) <= 79, name
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "python bundle.py" in readme and "版 10" in readme
-    assert "写真を縮めた画素をそのまま k-means で分けた群" in script
+    assert "写真を縮めた画素をそのまま k-means で分けたグループ" in script
 
     # 記録はプロジェクトの場所だけ (データセットと定義は無い)
     recorded = record_project(problem, project)["project"]
@@ -439,7 +439,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, script], capture_output=True,
                           text=True, env=env, cwd=str(tmp_path))
     assert done.returncode == 1
-    assert "既製の埋め込みの群分けの一式 (版 10) を作れません" in done.stdout
+    assert "既製の埋め込みのグループ分けの推論パッケージ (版 10) を作れません" in done.stdout
 
     # config の群の設定の誤り
     path = project / "configs/default/bundle.yaml"
@@ -456,7 +456,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     any(find_spec(name) is None for name in (
         "torch", "PIL", "ml_eda", "ml_modelcontrol", "ml_inference"
     )),
-    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が要る"
+    reason="PyTorch, Pillow, ML-EDA, ML-ModelControl, ML-Inference が必要な"
 )
 def test_ready_group_run(tmp_path: Path) -> None:
     """
@@ -479,7 +479,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     import ml_inference
     from ml_eda import Data, describe_groups
     if ml_inference.BUNDLE_FORMAT_VERSION < 10:
-        pytest.fail("ML-Inference の版 10 の一式づくりが要る")
+        pytest.fail("ML-Inference の版 10 の推論パッケージづくりが必要な")
 
     # 作り物の出どころで書き出して動かす
     fake = tmp_path / "fake"
@@ -518,7 +518,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     )
     row = stability["rows"][0]
     assert stability["baseline"] == (
-        "写真を縮めた画素をそのまま k-means で分けた群"
+        "写真を縮めた画素をそのまま k-means で分けたグループ"
     )
     assert stability["split"] == "all"
     assert stability["better"]["ari_diff"] == "higher"

@@ -412,7 +412,7 @@ def test_rank_project(tmp_path: Path) -> None:
     for words in ("outputs/interactions.csv", "`member`", "`item_id`",
                   "`ts`", "`qty`", "two_tower_retrieval", "時刻の順",
                   "Recall@K", "NDCG", "ranking_test.json", "人気順",
-                  "rank_index.json", "並べるの推論の一式 (版 8",
+                  "rank_index.json", "ランキングの推論パッケージ (版 8",
                   "`user_embedding`", "`rank.k` の 10"):
         assert words in readme, words
 
@@ -453,9 +453,9 @@ def test_rank_placeholder(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
     assert "並べるもの: 会員ごとに勧める品" in log
-    assert f"利用者の数: {USERS}" in log and f"品物の数: {ITEMS}" in log
+    assert f"利用者の数: {USERS}" in log and f"アイテムの数: {ITEMS}" in log
     assert "反応の強さ (qty) が 0 以下か数でない" in log
-    assert "推論の一式を作りません" in log
+    assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびの NDCG で最良を選ぶ
@@ -535,7 +535,7 @@ def test_rank_training(tmp_path: Path) -> None:
     # 学習の前に求めた数と分割の行の数が, train.log の初めの行と同じ
     dataset = record_project(problem, project)["project"]["dataset"]
     encoding = rank_encoding(problem, dataset)
-    assert (f"利用者の数: {encoding['users']}, 品物の数: "
+    assert (f"利用者の数: {encoding['users']}, アイテムの数: "
             f"{encoding['items']}. 反応: " + ", ".join(
                 f"{name} {rows} 行"
                 for name, rows in encoding["rows"].items())) in log
@@ -568,7 +568,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     from ml_inference import infer, predict, rank_metrics
     pd = pytest.importorskip("pandas")
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (並べる): inference/" in log
+    assert "推論パッケージ (ランキング): inference/" in log
     bundle = run / "inference"
     info = yaml.safe_load((bundle / "inference.yaml")
                           .read_text(encoding="utf-8"))
@@ -855,7 +855,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
     messages = Messages()
     experiment = SimpleNamespace(logger=messages)
     module.make_inference(cfg, None, run, experiment)
-    assert "推論の一式を作りません" in messages.lines["info"][-1]
+    assert "推論パッケージを作りません" in messages.lines["info"][-1]
     spec = tower_spec(4, 6)
     only = {**spec, "outputs": {"score": spec["outputs"]["score"]}}
     place = tmp_path / "only.yaml"
@@ -880,8 +880,8 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
     }), encoding="utf-8")
     module.make_inference(cfg, place, run, experiment)
     warning = messages.lines["warning"][-1]
-    assert warning.startswith("定義か設定が並べるの一式の約束に合わないので,"
-                              " 推論の一式を作れません: ")
+    assert warning.startswith("定義か設定がランキングの推論パッケージの約束に合わないので,"
+                              " 推論パッケージを作れません: ")
     assert "埋め込みの内積の正の定数倍になっていません" in warning
     assert not (run / "inference").exists()
 

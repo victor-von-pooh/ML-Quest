@@ -580,7 +580,7 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
         "actor_critic" if env_id == "Pendulum-v1" else "reinforce"
     )
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "守り付きの評価" in log and "数で書いていない" in log
+    assert "安全上の制約を付けた評価" in log and "数で書いていない" in log
     assert "方策が出すもの: 押す向きを選ぶ方策" in log
     assert "予測すること" not in log
 

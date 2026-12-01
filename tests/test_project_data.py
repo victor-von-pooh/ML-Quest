@@ -563,7 +563,7 @@ def test_exportable_script(tmp_path: Path, case: str) -> None:
         ast.literal_eval(constants[name])
     dropped = case.startswith("decision")
     assert (ast.literal_eval(constants["DECISION"]) is None) == dropped
-    assert ("既定値は付けずに推論の一式" in script) == dropped
+    assert ("既定値は付けずに推論パッケージ" in script) == dropped
     readme = (tmp_path / "project" / "README.md").read_text("utf-8")
     assert ("意思決定の既定値を付けずに" in readme) == dropped
 

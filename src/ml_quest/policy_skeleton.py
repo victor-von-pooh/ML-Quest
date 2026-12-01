@@ -25,11 +25,11 @@ MONITOR_NAMES = {
 
 # 方策のモデル (定義から組み立てた方策の頭と, 価値の関数)
 POLICY_MODEL = '''"""
-方策のモデル (ML-Quest が問題の設定から書き出した骨組み)
+方策のモデル (ML-Quest が問題の設定から書き出した雛形)
 
 方策の頭 (観測から行動のスコアか平均) は ML-ModelControl の定義 (config の
 model.spec) から train.py が組み立てて渡す. このモデルは学習だけに使う価値の
-関数と, 連続の行動の対数の標準偏差を足す. 方策の一式には方策の頭の重みと
+関数と, 連続の行動の対数の標準偏差を足す. 方策パッケージには方策の頭の重みと
 定義だけをコピーする. 目印 (TODO) の所を書き足す
 """
 import torch
@@ -105,7 +105,7 @@ class PolicyNet(nn.Module):
 
 # 自作の環境の雛形 (環境の登録名を答えていない場合)
 POLICY_ENV = Template('''"""
-自作の環境の雛形 (ML-Quest が問題の設定から書き出した骨組み)
+自作の環境の雛形 (ML-Quest が問題の設定から書き出した雛形)
 
 問題の設定で Gymnasium の環境の登録名を答えていないので, train.py はこの
 ProjectEnv で方策を学ぶ. 今は動くことを確かめるための小さな環境 (台の上の
@@ -129,7 +129,7 @@ class ProjectEnv(gymnasium.Env):
         # 親クラスのコンストラクタを呼び出す
         super(ProjectEnv, self).__init__()
 
-        # 1 エピソードの歩数の上限を保存
+        # 1 エピソードのステップ数の上限を保存
         self.max_steps = max_steps
 
         # TODO: 課題の観測と行動の空間に直す. 今は観測が (位置, 速さ),
@@ -139,7 +139,7 @@ class ProjectEnv(gymnasium.Env):
         )
         self.action_space = spaces.Discrete(3)
 
-        # 今の状態と歩数
+        # 今の状態とステップ数
         self.state = np.zeros(2, dtype=np.float32)
         self.steps = 0
 
@@ -183,7 +183,7 @@ class ProjectEnv(gymnasium.Env):
         Returns
         ----------
         result: tuple[np.ndarray, float, bool, bool, dict]
-            観測, 報酬, 終了 (台から落ちた), 打ち切り (歩数の上限), info
+            観測, 報酬, 終了 (台から落ちた), 打ち切り (ステップ数の上限), info
             (安全の違反の信号)
         """
         # TODO: 課題の動きと報酬に直す. 今は押した向きに速さが変わり, 台の
@@ -212,7 +212,7 @@ POLICY_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 Gymnasium の形の環境で, 観測から行動を続けて選ぶ方策を学び, 問題の設定の
-守りと一緒に書き出して, 守りを当てたまま環境で確かめる骨組みなので, 目印
+安全上の制約と一緒に書き出して, 安全上の制約を当てたまま環境で確かめる雛形なので, 目印
 (TODO) の所を書き足す
 """
 import json
@@ -238,33 +238,33 @@ PREDICT = $predict
 # task.yaml の作り方 (問題の設定の答え)
 METHOD = $method
 
-# 方策を使ってよいかと守りの範囲を決める人 (問題の設定の答え)
+# 方策を使ってよいかと安全上の制約の範囲を決める人 (問題の設定の答え)
 APPROVER = $approver
 
-# 問題の守りの文 (行動の上限と止める条件. config の guards に数で
+# 問題の安全上の制約の文 (行動の上限と止める条件. config の guards に数で
 # 書く元)
 ACTION_LIMITS = $action_limits
 STOP = $stop
 
-# 守りの結果の種類 (ML-Found の evaluate_policy の列) と, 行動を返さずに
+# 安全上の制約の結果の種類 (ML-Found の evaluate_policy の列) と, 行動を返さずに
 # エピソードを終える結果
 STATUSES = ("ok", "clipped", "fallback", "stop", "handover")
 STOP_STATUSES = ("stop", "handover")
 
-# 守る指標の表の列ごとの向き
+# ガードレール指標の表の列ごとの向き
 GUARDED_BETTER = {"reward": "higher", "fallback": "lower", "stop": "lower",
                   "handover": "lower"}
 
 # 学習の方法の名前
 ALGORITHMS = ("auto", "reinforce", "actor_critic")
 
-# 方策の一式にコピーするモデルの定義のファイルの名前 (metadata.model.spec)
+# 方策パッケージにコピーするモデルの定義のファイルの名前 (metadata.model.spec)
 POLICY_SPEC = "model.yaml"
 
-# 守りの数が無いことの通知
+# 安全上の制約の数が無いことの通知
 NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書いていない"
              "ので, 外れたときの動きは観測やモデルの出力が読めないときだけ"
-             "です. 問題の守り (ACTION_LIMITS と STOP) を観測と行動"
+             "です. 問題の安全上の制約 (ACTION_LIMITS と STOP) を観測と行動"
              "の空間に合わせて数にしてください")
 '''
 
@@ -286,7 +286,7 @@ def make_environment(cfg: Any) -> Any:
     env: Any
         Gymnasium の形の環境
     """
-    # 追加の依存 rl が要る関数なので, 確認の後に関数の中で読み込み
+    # 追加の依存 rl が必要な関数なので, 確認の後に関数の中で読み込み
     from ml_found.rl import make_env
 
     # 登録名があれば Gymnasium から, 無ければ自作の環境
@@ -458,7 +458,7 @@ def definition_errors(spec: Path, args: dict) -> list[str]:
     errors: list[str]
         誤りの文 (無ければ空)
     """
-    # 追加の依存 modelcontrol が要るので, 関数の中で読み込み
+    # 追加の依存 modelcontrol が必要なので, 関数の中で読み込み
     import torch
     from ml_modelcontrol import build_model, load_spec, validate
 
@@ -468,7 +468,7 @@ def definition_errors(spec: Path, args: dict) -> list[str]:
     if errors:
         return errors
 
-    # 方策の一式の読む側の決まり (観測の入力と行動の出力を 1 つずつ)
+    # 方策パッケージの読む側の決まり (観測の入力と行動の出力を 1 つずつ)
     definition = load_spec(spec)
     if len(definition["inputs"]) != 1 or len(definition["outputs"]) != 1:
         errors.append("入力 (観測) と出力 (行動) を 1 つずつにしてください")
@@ -621,7 +621,7 @@ def make_step(algorithm: str, cfg: Any) -> Any:
     step: Any
         ML-Found の ReinforceStep か ActorCriticStep
     """
-    # 追加の依存 rl が要るので, 関数の中で読み込み
+    # 追加の依存 rl が必要なので, 関数の中で読み込み
     from ml_found.rl import ActorCriticStep, ReinforceStep
 
     if algorithm == "actor_critic":
@@ -638,7 +638,7 @@ def make_step(algorithm: str, cfg: Any) -> Any:
 
 def optional_list(value: Any) -> Optional[list]:
     """
-    config の並びを, 守りに渡す並びにする関数
+    config の並びを, 安全上の制約に渡す並びにする関数
 
     Parameters
     ----------
@@ -658,7 +658,7 @@ def optional_list(value: Any) -> Optional[list]:
 
 def build_guards(env: Any, cfg: Any) -> dict:
     """
-    config の守りから, 方策の一式に書く守りを作る関数
+    config の安全上の制約から, 方策パッケージに書く安全上の制約を作る関数
 
     Parameters
     ----------
@@ -670,9 +670,9 @@ def build_guards(env: Any, cfg: Any) -> dict:
     Returns
     ----------
     guards: dict
-        ML-Found の make_guards の守り
+        ML-Found の make_guards の安全上の制約
     """
-    # 追加の依存 rl が要るので, 関数の中で読み込み
+    # 追加の依存 rl が必要なので, 関数の中で読み込み
     from ml_found.rl import make_guards
 
     setting = cfg.guards
@@ -694,12 +694,12 @@ def build_guards(env: Any, cfg: Any) -> dict:
 
 def guards_numbered(guards: dict) -> bool:
     """
-    守りに数の範囲が 1 つでもあるかを返す関数
+    安全上の制約に数の範囲が 1 つでもあるかを返す関数
 
     Parameters
     ----------
     guards: dict
-        make_guards の守り
+        make_guards の安全上の制約
 
     Returns
     ----------
@@ -717,17 +717,17 @@ def guards_numbered(guards: dict) -> bool:
 
 def describe_guards(guards: dict) -> str:
     """
-    守りを 1 行の文にする関数 (評価の表と train.log のため)
+    安全上の制約を 1 行の文にする関数 (評価の表と train.log のため)
 
     Parameters
     ----------
     guards: dict
-        make_guards の守り
+        make_guards の安全上の制約
 
     Returns
     ----------
     text: str
-        守りの項目と値 (JSON の書き方. 制限なしは null)
+        安全上の制約の項目と値 (JSON の書き方. 制限なしは null)
     """
     # 外れたときの動きと, 他の項目
     fallback = guards["fallback"]
@@ -753,8 +753,8 @@ def summarize(rows: list[dict]) -> dict:
     Returns
     ----------
     summary: dict
-        reward (報酬の和の平均), steps (歩数の合計), stopped (stop か
-        handover で終えたエピソードの数), 守りの結果ごとの数の合計
+        reward (報酬の和の平均), steps (ステップ数の合計), stopped (stop か
+        handover で終えたエピソードの数), 安全上の制約の結果ごとの数の合計
     """
     # エピソードの平均と合計
     summary = {
@@ -773,7 +773,7 @@ def evaluate_guards(
     guards: dict, metadata: dict
 ) -> list[dict]:
     """
-    方策を守りと一緒に書き出し, 読み込み直して守りを当てたまま環境で動かす
+    方策を安全上の制約と一緒に書き出し, 読み込み直して安全上の制約を当てたまま環境で動かす
     関数
 
     Parameters
@@ -781,30 +781,30 @@ def evaluate_guards(
     model: Any
         学習した後の方策
     env: Any
-        守り付きの評価の環境 (観測と行動の空間もここから)
+        安全上の制約を付けた評価の環境 (観測と行動の空間もここから)
     cfg: Any
         config (evaluation)
     experiment: Experiment
         実験 (policy/ に書き出し, train.log に記録)
     spec: Path
-        方策の頭を組み立てた定義 (方策の一式にコピーし, 読み込み直しに使う)
+        方策の頭を組み立てた定義 (方策パッケージにコピーし, 読み込み直しに使う)
     guards: dict
-        守り
+        安全上の制約
     metadata: dict
-        方策の一式の metadata
+        方策パッケージの metadata
 
     Returns
     ----------
     rows: list[dict]
         エピソードごとの evaluate_policy の行 (guards の文を足す)
     """
-    # 追加の依存 rl が要るので, 関数の中で読み込み
+    # 追加の依存 rl が必要なので, 関数の中で読み込み
     from ml_found.rl import evaluate_policy, export_policy, load_policy
     from ml_modelcontrol import build_model
 
     # 実験の中の policy/ に方策の頭 (重みの名前が定義から組み立てたモデル
     # と同じ) を書き出し, 定義をコピーする. コピーした定義から組み立てた新しいモデル
-    # に読み込み直して (重みは方策の一式から) 守りを当てたエピソードを動かす
+    # に読み込み直して (重みは方策パッケージから) 安全上の制約を当てたエピソードを動かす
     place = Path(experiment.run_dir) / "policy"
     export_policy(place, model.actor, env.observation_space,
                   env.action_space, guards, metadata=metadata)
@@ -821,7 +821,7 @@ def evaluate_guards(
     rows = [{"guards": text, **row} for row in episodes]
     summary = summarize(episodes)
     message = (
-        f"守り付きの評価: 報酬の和の平均 {summary['reward']:.2f}, 歩数 "
+        f"安全上の制約を付けた評価: 報酬の和の平均 {summary['reward']:.2f}, ステップ数 "
         f"{summary['steps']}, 止めたエピソード {summary['stopped']}, "
         + ", ".join(f"{status} {summary[status]}" for status in STATUSES)
     )
@@ -833,7 +833,7 @@ def evaluate_guards(
 
 def main() -> None:
     """
-    環境で方策を学び, 守りと一緒に書き出して守り付きで確かめる関数
+    環境で方策を学び, 安全上の制約と一緒に書き出して安全上の制約付きで確かめる関数
 
     Parameters
     ----------
@@ -850,8 +850,8 @@ def main() -> None:
               f"({', '.join(ALGORITHMS)} のどれかにしてください)")
         sys.exit(1)
 
-    # 学習用, 検証用, 守り付きの評価用の環境は別に作る. 守りも学習の前に
-    # 作る. Gymnasium が足りないか守りが誤りなら, 出力先を作る前に止める
+    # 学習用, 検証用, 安全上の制約を付けた評価用の環境は別に作る. 安全上の制約も学習の前に
+    # 作る. Gymnasium が足りないか安全上の制約が誤りなら, 出力先を作る前に止める
     try:
         require("rl")
         train_env = make_environment(cfg)
@@ -860,7 +860,7 @@ def main() -> None:
     except MissingRequirementError as error:
         print(error)
         sys.exit(1)
-    # 空間を先に確かめる (扱えない空間を守りの誤りと取り違えないように)
+    # 空間を先に確かめる (扱えない空間を安全上の制約の誤りと取り違えないように)
     try:
         args = model_args(train_env, cfg)
     except ValueError as error:
@@ -895,7 +895,7 @@ def main() -> None:
         print(error)
         sys.exit(1)
 
-    # 何の実験か. 方策は受け持ちでは効果を見積もる (effect), 出力の形は
+    # 何の実験か. 方策は役割では効果を見積もる (effect), 出力の形は
     # 行動 (action), 正解の出どころは環境の報酬 (environment)
     write_task(experiment, {
         "role": "effect", "output": "action", "what": PREDICT,
@@ -905,7 +905,7 @@ def main() -> None:
     })
     experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}環境: {name}, 行動の空間: "
-        f"{space_kind(train_env)}, 学習の方法: {algorithm}, 守り: "
+        f"{space_kind(train_env)}, 学習の方法: {algorithm}, 安全上の制約: "
         f"{describe_guards(guards)}"
     )
     if not numbered:
@@ -949,10 +949,10 @@ def main() -> None:
     print(f"保存先: {run_dir}")
     print(f"書き出す重み: {weights} (エポック {epoch})")
 
-    # 守りと一緒に方策の一式 (policy/) に書き出し, 読み込み直して守り付きで
-    # 動かした結果を守る指標の表に
-    # metadata には, 守りを数にしたか (guards_set) と問題の守りの
-    # 文も残す (数が無いまま書き出した方策の一式と分かるように)
+    # 安全上の制約と一緒に方策パッケージ (policy/) に書き出し, 読み込み直して安全上の制約付きで
+    # 動かした結果をガードレール指標の表に
+    # metadata には, 安全上の制約を数にしたか (guards_set) と問題の安全上の制約の
+    # 文も残す (数が無いまま書き出した方策パッケージと分かるように)
     metadata = {
         "env_id": cfg.env.id or None, "algorithm": algorithm,
         "epoch": epoch,
@@ -966,15 +966,15 @@ def main() -> None:
                            guards, metadata)
     save_evaluation(
         experiment, "guarded_episodes", rows, "environment",
-        description="書き出した方策を読み込み直し, 守りを当てて環境で動かした"
-        f"エピソード ({weights}). 1 行が 1 エピソードで, 歩ごとの守りの"
+        description="書き出した方策を読み込み直し, 安全上の制約を当てて環境で動かした"
+        f"エピソード ({weights}). 1 行が 1 エピソードで, 歩ごとの安全上の制約の"
         "結果の数. 実機での結果は別に確かめる"
         + ("" if numbered else f". {NO_LIMITS}"),
         guard=True, epoch=epoch, better=GUARDED_BETTER
     )
     for env in (train_env, valid_env, guard_env):
         env.close()
-    print(f"方策の一式: {run_dir / 'policy'} (使ってよいかと守りの範囲は "
+    print(f"方策パッケージ: {run_dir / 'policy'} (使ってよいかと安全上の制約の範囲は "
           f"{APPROVER or '承認する人'} が決める)")
 
 
@@ -983,7 +983,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-POLICY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+POLICY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1011,7 +1011,7 @@ env:
   # Gymnasium の環境の登録名 (問題の答え). null なら env.py の
   # ProjectEnv
   id: $env_id
-  # 検証 (評価のエピソード) の乱数の種と, 1 エピソードの歩数の上限 (null
+  # 検証 (評価のエピソード) の乱数の種と, 1 エピソードのステップ数の上限 (null
   # なら環境の上限)
   valid_seed: 10000
   max_episode_steps: null
@@ -1031,7 +1031,7 @@ rollout:
 evaluation:
   # 学習中の検証のエピソード数
   episodes: 10
-  # 書き出した方策を守り付きで動かすエピソード数と乱数の種
+  # 書き出した方策を安全上の制約付きで動かすエピソード数と乱数の種
   guarded_episodes: 10
   guarded_seed: 20000
 
@@ -1044,7 +1044,7 @@ loss:
 model:
   # 方策の頭 (観測から行動のスコアか平均) の ML-ModelControl の形のモデルの
   # 定義 (モデルの作成・選定の段階で組む). 無ければ train.py が観測と行動の
-  # 空間から既定の定義を書く. 方策の一式にコピーする
+  # 空間から既定の定義を書く. 方策パッケージにコピーする
   spec: models/policy.yaml
   # spec のファイルが無いうちは train.py が既定の定義を書いて学習することの
   # 目印 (学習・評価の段階の学習の準備が読む. train.py は読まない)
@@ -1056,7 +1056,7 @@ model:
 # 安全の違反を知らせる info の名前 (問題の答え. 無ければ cost)
 safety_key: $safety_key
 
-# 書き出す方策の守り (policy/). 範囲は$approver決めて承認する. 問題の
+# 書き出す方策の安全上の制約 (policy/). 範囲は$approver決めて承認する. 問題の
 # 設定の答えは文なので, 観測と行動の空間 (要素の並び) に合わせて数の並び
 # にする (null は制限なし)
 guards:
@@ -1068,7 +1068,7 @@ $stop_comment
   observation_low: null
   observation_high: null
   # 外れたときの動き (stop, handover, action. 問題の答え) と, action
-  # の場合の行動 (番号で選ぶ行動なら要る)$fallback_comment
+  # の場合の行動 (番号で選ぶ行動なら必要な)$fallback_comment
   fallback: $fallback
   fallback_action: $fallback_action
 ''')
@@ -1315,14 +1315,14 @@ def policy_readme(problem: dict, stages: dict) -> str:
     names = {item["value"]: item["label"] for item in FALLBACKS}
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (Gymnasium の形の環境で方策を"
-             "学び, 守りと一緒に書き出す).", "", "## 課題から行動まで", ""]
+             "ML-Found の学習のプロジェクトの雛形 (Gymnasium の形の環境で方策を"
+             "学び, 安全上の制約と一緒に書き出す).", "", "## 課題から行動まで", ""]
     lines += [f"- {one_line(sentence)}" for sentence in describe(problem)]
 
     # 1 から 4. 環境, 守り, 学習, 推論
     environment = (
         f"1. **環境**: Gymnasium の `{policy['env_id']}` (問題の答え. co"
-        "nfig の `env.id`). 学習用, 検証用, 守り付きの評価用に別々に作る"
+        "nfig の `env.id`). 学習用, 検証用, 安全上の制約を付けた評価用に別々に作る"
         if policy["env_id"] else
         "1. **環境**: 問題に Gymnasium の環境の登録名が無いので, "
         "自作の環境の雛形 `env.py` (`ProjectEnv`. 目印 TODO) を書き出した. "
@@ -1340,7 +1340,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "で足りなければ入れ方を示して止まる). データの分析の段階は無い (行動の結果は環境とのやり取りで集める).",
         "",
         environment,
-        "2. **守り**: config の `guards` に, 問題の守り (文) を観測と"
+        "2. **安全上の制約**: config の `guards` に, 問題の安全上の制約 (文) を観測と"
         "行動の空間に合わせた数の並びで書く (行動の上限: "
         f"{one_line(policy['action_limits']) or '答えなし'}. 止める条件: "
         f"{one_line(policy['stop']) or '答えなし'}). 外れたときの動きは "
@@ -1365,15 +1365,15 @@ def policy_readme(problem: dict, stages: dict) -> str:
         ") が最も良いモデルを選ぶ. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習の"
         "記録)",
-        "4. **方策の一式と守り付きの評価** (ML-Inference): 学習"
-        "の後に, 守りと一緒に実験の中の `policy/` に方策の一式を書き出し, "
-        "読み込み直して守りを当てたまま環境で動かした結果を守る指標の表 "
-        "`evaluations/guarded_episodes.json` に書く. 方策の一式には方策の頭の重み"
+        "4. **方策パッケージと安全上の制約を付けた評価** (ML-Inference): 学習"
+        "の後に, 安全上の制約と一緒に実験の中の `policy/` に方策パッケージを書き出し, "
+        "読み込み直して安全上の制約を当てたまま環境で動かした結果をガードレール指標の表 "
+        "`evaluations/guarded_episodes.json` に書く. 方策パッケージには方策の頭の重み"
         "と定義のコピー (`policy/model.yaml`. `policy.json` の "
         "`metadata.model.spec`) が入り, ML-Inference の `load_policy(<policy/"
         ">)` (推論の段階の画面) がモデルを渡さずに定義から組み立てて読み, "
-        "観測から守りを当てた行動を返す. 守りを数にしていない (`metadata` の "
-        "`guards_set` が false) 方策の一式は範囲の守りが入っていない. "
+        "観測から安全上の制約を当てた行動を返す. 安全上の制約を数にしていない (`metadata` の "
+        "`guards_set` が false) 方策パッケージは範囲の安全上の制約が入っていない. "
         "実機での実行は道具の外で, 環境での結果は実機での結果と別に確かめる",
         "", "`train.py`, `model.py`"
         + (", `env.py`" if not policy["env_id"] else "")

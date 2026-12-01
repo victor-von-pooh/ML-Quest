@@ -854,7 +854,7 @@ def items_overview(problem: dict, location: str) -> dict:
     if steps:
         findings.append(finding(
             "info", "data.source",
-            "書き出しでかけた中身の手順: " + ". ".join(
+            "書き出しでかけた1 件ごとの前処理: " + ". ".join(
                 f"{name}: {describe_steps(value)}"
                 for name, value in steps.items()
             ) + " (推論でも新しい 1 件に同じ手順をかける)"
@@ -863,8 +863,8 @@ def items_overview(problem: dict, location: str) -> dict:
     # 受け持ちに合うか (列の予測には使えないことも) と, 検証用の分割
     message = items_message(problem)
     if is_column_part(problem):
-        message = ("ファイルの組のデータセットは列の予測には使えません (受け"
-                   "持ちと正解の種類を答え直すか, 表のデータを入れてくださ"
+        message = ("ファイルの組のデータセットは列の予測には使えません (役割"
+                   "と正解の種類を答え直すか, 表のデータを入れてくださ"
                    "い)")
     if message is not None:
         findings.append(finding("error", "data.source", message))

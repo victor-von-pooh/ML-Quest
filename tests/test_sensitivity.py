@@ -86,7 +86,7 @@ def test_quantity_rule() -> None:
     assert result["data"] is None
     assert "loss" not in result["base"]
     assert any("データで書いていない" in note for note in result["notes"])
-    assert any("たどり直し" in note for note in result["notes"])
+    assert any("バックテスト" in note for note in result["notes"])
 
     # 点の数
     three = decision_sensitivity(example_problem("総菜を作る量"),

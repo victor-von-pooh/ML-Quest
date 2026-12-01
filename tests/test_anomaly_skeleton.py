@@ -52,7 +52,7 @@ def anomaly_problem(source: str = "few", score: str = "autoencoder") -> dict:
     metric = "average_precision" if source == "few" else "loss"
     answers = [("role", "predict"), ("unit", "row"), ("output", "value"),
                ("target.source", source), ("method", "scratch"),
-               ("target.kind", "anomaly"), ("what", "機械の異常の度合い"),
+               ("target.kind", "anomaly"), ("what", "機械の異常スコア"),
                ("item", "1 回の計測"), ("baseline", "決まった値を超えたら"),
                ("anomaly.id", "reading_id"),
                ("anomaly.columns", ["temp", "vibration", "current"]),
@@ -502,12 +502,12 @@ def test_anomaly_training(tmp_path: Path) -> None:
     run = only_run(project)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "推論の一式を作りません" in log
+    assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
     config = yaml.safe_load((project / "configs" / "default" / "train.yaml")
                             .read_text(encoding="utf-8"))
     assert config["data"]["source"] == "data/readings.csv"
-    assert "異常の度合い: 機械の異常の度合い" in log
+    assert "異常スコア: 機械の異常スコア" in log
     assert "学習に使う列: 3" in log
 
     # 検証のたびの PR-AUC で最良を選ぶ
@@ -789,7 +789,7 @@ def check_inference(run: Path, source: Path, rows: int) -> None:
     # 一式づくりの比べと, 元の表を一式で推論した度合い
     inference = pytest.importorskip("ml_inference")
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (異常の度合い): inference/ (度合いの一致 100.0 %" in log
+    assert "推論パッケージ (異常スコア): inference/ (異常スコアの一致 100.0 %" in log
     bundle = inference.load_bundle(run / "inference")
     assert bundle.info["format_version"] == 11
     assert bundle.info["decision"] == {"type": "triage", "capacity": 5}

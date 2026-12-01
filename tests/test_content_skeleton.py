@@ -365,7 +365,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert "dataset.features" not in script
     assert "tuple(x_train.shape[1:])" in script
     assert "入れたデータが 1 件の中身で学ぶ画像, 文か音声" in script
-    assert "答えて骨組みを書き出し直すと" not in script
+    assert "答えて雛形を書き出し直すと" not in script
     assert "evaluation.current" in script and "save_reported" not in script
     hint = "8 の「今のやり方 (人の目視や今の仕組み) で, 正解率はいくつですか (分かれば)」"
     assert hint in readme and "BASELINE_REASON = (" in script

@@ -238,7 +238,7 @@ def test_group_questions() -> None:
         taken = answer(taken, f"{PART}.group.columns", ["spend", name])
         found = [item for item in check(taken) if item["level"] == "error"]
         assert [item["id"] for item in found] == [f"{PART}.group.columns"]
-        assert f"グループ分けに使う列 {name} はグループの要約か 1 件の鍵" in (
+        assert f"グループ分けに使う列 {name} はグループの要約か 1 件のキー" in (
             found[0]["message"]
         )
     unknown = json.loads(json.dumps(problem))
@@ -468,7 +468,7 @@ def test_apply_group_refuses() -> None:
     ]
 
     # まとめるでない受け持ちと, レシピの書き戻しの誤り
-    with pytest.raises(ValueError, match="「クラスタリング」で学習する"):
+    with pytest.raises(ValueError, match="「クラスタリング」の役割で"):
         apply_group(example_problem("総菜を作る量"), {"k": 4})
     with pytest.raises(ValueError):
         apply_recipe(problem, {"target": "spend"})
@@ -531,17 +531,17 @@ def test_group_project(tmp_path: Path) -> None:
                   "contrastive_encoder", "調整ランド指数",
                   "group_stability.json", "group_summary.json",
                   "group_assignments.csv", "inference/", "推論の段階",
-                  "仮のモデルでは推論の一式を作らない",
+                  "仮のモデルでは推論パッケージを作らない",
                   "種を変えて作り直す"):
         assert words in readme, words
-    assert "守る指標" not in readme
+    assert "ガードレール指標" not in readme
 
     # 表が無ければ, 置き場を案内して止まる
     for name in ("torch", "ml_eda", "ml_found"):
         pytest.importorskip(name)
     done = run_script(project)
     assert done.returncode == 1
-    assert "群を作る表を置いてください" in done.stdout
+    assert "グループを作る表を置いてください" in done.stdout
 
 
 def test_group_functions(tmp_path: Path) -> None:
@@ -648,7 +648,7 @@ def test_group_functions(tmp_path: Path) -> None:
     )
     frame, ids = names["read_rows"](path, plain)
     assert list(frame.columns) == ["spend"] and ids.tolist() == ["x", "y"]
-    for change, words in (({"columns": ["spend", "id"]}, "群を作る列 id"),
+    for change, words in (({"columns": ["spend", "id"]}, "グループを作る列 id"),
                           ({"id": "split"}, "行を見分ける列 split")):
         changed = omegaconf.OmegaConf.merge(plain, {"group": change})
         with pytest.raises(ValueError, match=words):
@@ -689,8 +689,8 @@ def test_group_training(tmp_path: Path) -> None:
     assert "仮のモデル (PlaceholderModel) で学習します" in log
     assert "まとめるもの: 顧客のグループ" in log
     assert "train 192 行, valid 48 行" in log
-    assert "符号化した行の幅: 5" in log
-    assert "推論の一式を作りません" in log
+    assert "エンコード後の列数: 5" in log
+    assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびのシルエット係数で最良を選ぶ
@@ -704,7 +704,7 @@ def test_group_training(tmp_path: Path) -> None:
     table = json.loads((run / "evaluations" / "group_stability.json")
                        .read_text(encoding="utf-8"))
     assert table["split"] == "all"
-    assert table["baseline"] == "列の特徴をそのまま k-means で分けた群"
+    assert table["baseline"] == "列の特徴をそのまま k-means で分けたグループ"
     assert table["better"]["ari"] == "higher"
     row = table["rows"][0]
     assert (row["k"], row["method"], row["repeats"]) == (3, "seed", 3)
@@ -784,7 +784,7 @@ def test_group_training(tmp_path: Path) -> None:
                      encoding="utf-8")
     done = run_script(wrong)
     assert done.returncode == 1
-    assert "符号化した行の幅 5" in done.stdout
+    assert "エンコード後の列数 5" in done.stdout
     assert not (wrong / "outputs").exists()
 
     # 大きさを合わせた定義で学び, 実験に定義が写る
@@ -830,7 +830,7 @@ def check_bundle(run: Path, dataset: Path) -> None:
     pytest.importorskip("ml_inference")
     from ml_inference import group_summary, predict
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (まとめる): inference/" in log
+    assert "推論パッケージ (クラスタリング): inference/" in log
     assert "割り当て直しの一致 100.0 %" in log
     bundle = run / "inference"
     info = yaml.safe_load((bundle / "inference.yaml")
@@ -912,7 +912,7 @@ def check_bundle_skips(project: Path, run: Path, root: Path) -> None:
     experiment.model_spec_path = str(copied / "model_spec.yaml")
     names["make_inference"](cfg, spec, dataset, copied, experiment)
     assert warning[-1].startswith(
-        "定義か成果物が群分けの一式の約束に合わないので, 推論の一式を"
+        "定義か成果物がグループ分けの推論パッケージの約束に合わないので, 推論パッケージを"
         "作れません: "
     )
     assert "embedding" in warning[-1]

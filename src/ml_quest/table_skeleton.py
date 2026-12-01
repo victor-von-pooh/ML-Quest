@@ -18,8 +18,8 @@ TABLE_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 ML-EDA の表のデータセットで, 条件の無い拡散のモデル (数の列を標準化し,
-種類の列をワンホットにした行に雑音を加え, 加えた雑音を当てる) を学び,
-元の表に似た行を作る骨組みなので, 目印 (TODO) の所を書き足す
+種類の列をワンホットにした行にノイズを加え, 加えたノイズを当てる) を学び,
+元の表に似た行を作る雛形なので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -50,7 +50,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# task.yaml の受け持ち, 出力の形と作り方 (問題の設定の答え)
+# task.yaml の役割, 出力の形と作り方 (問題の設定の答え)
 ROLE = "generate"
 OUTPUT = "table"
 METHOD = $method
@@ -60,11 +60,11 @@ METHOD = $method
 TARGET_KIND = "table"
 ORIGIN_TYPE = $origin_type
 
-# 推論の一式の出力の形 (ML-Inference の表の出力の雑音だけの一式. 列の
-# 符号化を推論の一式にコピーし, 列の名前と値の表を返す)
+# 推論パッケージの出力の形 (ML-Inference の表の出力のノイズだけの推論パッケージ. 列の
+# エンコードを推論パッケージにコピーし, 列の名前と値の表を返す)
 BUNDLE_FORM = "table"
 
-# 列の符号化の記録 (実験のディレクトリの中. 推論の一式にコピーする)
+# 列のエンコードの記録 (実験のディレクトリの中. 推論パッケージにコピーする)
 COLUMNS_FILE = "table_columns.json"
 
 # 検証用とテスト用の評価の名前 (evaluations/<名前>_<分割>.json), 説明,
@@ -84,8 +84,8 @@ MEAN_ROW = "(全ての列の平均)"
 # 種類の列の値の種類の上限 (超える列は ID のような列とみなして止まる)
 MAX_CATEGORIES = 100
 
-# 推論の一式の予測の表の列と重なる列の名前, 頭と終わり (ML-Inference の
-# 表の出力の一式が使えない名前. 学習の前に止まる)
+# 推論パッケージの予測の表の列と重なる列の名前, 頭と終わり (ML-Inference の
+# 表の出力の推論パッケージが使えない名前. 学習の前に止まる)
 RESERVED_COLUMNS = ("sample", "seed", "status", "reason", "decision",
                     "output", "artifact", "tokens", "prediction",
                     "confidence")
@@ -104,7 +104,7 @@ class PlaceholderModel(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(PlaceholderModel, self).__init__()
 
-        # 符号化した行の幅と, 中の幅を保存
+        # エンコード後の列数と, 中の幅を保存
         self.columns = columns
         self.width = width
 
@@ -125,14 +125,14 @@ class PlaceholderModel(nn.Module):
         Parameters
         ----------
         x: torch.Tensor
-            (バッチ, 幅) の雑音を加えた行
+            (バッチ, 幅) のノイズを加えた行
         t: torch.Tensor
             (バッチ,) の時刻 (0 から学習の時刻の数 - 1 の整数)
 
         Returns
         ----------
         noise: torch.Tensor
-            (バッチ, 幅) の加えた雑音の予測
+            (バッチ, 幅) の加えたノイズの予測
         """
         # 時刻の正弦波の埋め込みを, 1 段目の全結合の後に足す
         emb = self.time_fc(time_embedding(t, self.width))
@@ -152,15 +152,15 @@ class TableDiffusionTrainer(Trainer):
         # step_fn は None)
         super(TableDiffusionTrainer, self).__init__(model, experiment, None)
 
-        # モデルの入力の名前 (雑音を加えた行, 時刻), 時刻ごとの累積の
-        # alpha, 検証の乱数の種と, 検証で毎回同じ時刻と雑音を引く乱数の
+        # モデルの入力の名前 (ノイズを加えた行, 時刻), 時刻ごとの累積の
+        # alpha, 検証の乱数の種と, 検証で毎回同じ時刻とノイズを引く乱数の
         # 生成器を保存
         self.inputs = inputs
         self.schedule = schedule
         self.seed = cfg.experiment.seed
         self.generator = torch.Generator()
 
-        # 列の符号化, 分布の近さを比べる検証用の本物の表, 作る繰り返しの
+        # 列のエンコード, 分布の近さを比べる検証用の本物の表, 作る繰り返しの
         # 回数と種, バッチの大きさを保存
         self.columns = columns
         self.real = real
@@ -181,27 +181,27 @@ class TableDiffusionTrainer(Trainer):
         ----------
         None
         """
-        # 検証の損失をエポックの間で同じ時刻と雑音で比べるため
+        # 検証の損失をエポックの間で同じ時刻とノイズで比べるため
         if phase == "valid":
             self.generator.manual_seed(self.seed)
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の雑音の予測の損失を求める関数
+        1 バッチ分のノイズの予測の損失を求める関数
 
         Parameters
         ----------
         batch: tuple
-            (符号化した行,)
+            (エンコードした行,)
         phase: str
             train, valid, train_eval のどれか
 
         Returns
         ----------
         outputs: dict
-            加えた雑音との平均二乗誤差 (loss)
+            加えたノイズとの平均二乗誤差 (loss)
         """
-        # 学習は全体の乱数, 検証は決まった乱数で時刻と雑音を選ぶ. 学習は
+        # 学習は全体の乱数, 検証は決まった乱数で時刻とノイズを選ぶ. 学習は
         # 学習しているモデル, 検証は評価のモデル (EMA があれば EMA)
         x0 = batch[0]
         generator = self.generator if phase == "valid" else None
@@ -227,7 +227,7 @@ class TableDiffusionTrainer(Trainer):
             検証なら column_distance (valid/column_distance として記録.
             小さいほど良い). 他は空
         """
-        # 見本と同じ種と回数で本物と同じ行の数を作る (始まりの雑音が同じ
+        # 見本と同じ種と回数で本物と同じ行の数を作る (始まりのノイズが同じ
         # なのでエポックの間で比べられる)
         if phase != "valid":
             return {}
@@ -270,7 +270,7 @@ def time_embedding(t: torch.Tensor, width: int) -> torch.Tensor:
 
 def make_schedule(cfg: Any) -> torch.Tensor:
     """
-    線形の雑音の予定から, 時刻ごとの累積の alpha を求める関数
+    線形のノイズの予定から, 時刻ごとの累積の alpha を求める関数
 
     Parameters
     ----------
@@ -282,7 +282,7 @@ def make_schedule(cfg: Any) -> torch.Tensor:
     schedule: torch.Tensor
         (学習の時刻の数,) の累積の alpha (ML-Inference の ddim と同じ予定)
     """
-    # 1 - beta の累積の積 (推論の一式の ddim の設定と同じ値を使う)
+    # 1 - beta の累積の積 (推論パッケージの ddim の設定と同じ値を使う)
     betas = torch.linspace(
         cfg.diffusion.beta_start, cfg.diffusion.beta_end,
         cfg.diffusion.train_steps, dtype=torch.float64
@@ -296,23 +296,23 @@ def call_model(
     model: nn.Module, inputs: tuple, x: torch.Tensor, t: torch.Tensor
 ) -> torch.Tensor:
     """
-    雑音を加えた行と時刻を, 入力の名前でモデルに渡す関数
+    ノイズを加えた行と時刻を, 入力の名前でモデルに渡す関数
 
     Parameters
     ----------
     model: nn.Module
-        雑音を当てるモデル
+        ノイズを当てるモデル
     inputs: tuple
-        (雑音を加えた行の入力の名前, 時刻の入力の名前)
+        (ノイズを加えた行の入力の名前, 時刻の入力の名前)
     x: torch.Tensor
-        雑音を加えた行
+        ノイズを加えた行
     t: torch.Tensor
         (バッチ,) の時刻
 
     Returns
     ----------
     noise: torch.Tensor
-        加えた雑音の予測 (形は x と同じ)
+        加えたノイズの予測 (形は x と同じ)
     """
     # ML-ModelControl の定義の入力の名前か, 仮のモデルの引数の名前
     noise = model(**{inputs[0]: x, inputs[1]: t})
@@ -325,27 +325,27 @@ def noise_loss(
     x0: torch.Tensor, generator: Optional[torch.Generator]
 ) -> torch.Tensor:
     """
-    時刻と雑音を選んで行に雑音を加え, 加えた雑音を当てた誤差を求める関数
+    時刻とノイズを選んで行にノイズを加え, 加えたノイズを当てた誤差を求める関数
 
     Parameters
     ----------
     model: nn.Module
-        雑音を当てるモデル
+        ノイズを当てるモデル
     inputs: tuple
-        モデルの入力の名前 (雑音を加えた行, 時刻)
+        モデルの入力の名前 (ノイズを加えた行, 時刻)
     schedule: torch.Tensor
         時刻ごとの累積の alpha
     x0: torch.Tensor
-        (バッチ, 幅) の符号化した行
+        (バッチ, 幅) のエンコードした行
     generator: Optional[torch.Generator]
-        時刻と雑音を選ぶ乱数 (None なら全体の乱数)
+        時刻とノイズを選ぶ乱数 (None なら全体の乱数)
 
     Returns
     ----------
     loss: torch.Tensor
-        予測した雑音と加えた雑音の平均二乗誤差
+        予測したノイズと加えたノイズの平均二乗誤差
     """
-    # 時刻ごとの混ぜ方で, 元の行と雑音を一度に混ぜる
+    # 時刻ごとの混ぜ方で, 元の行とノイズを一度に混ぜる
     count = len(x0)
     t = torch.randint(0, len(schedule), (count,), generator=generator)
     noise = torch.randn(x0.shape, generator=generator)
@@ -359,23 +359,23 @@ def noise_loss(
 
 def start_noise(width: int, count: int, seed: int) -> torch.Tensor:
     """
-    作る行の始まりの雑音を引く関数
+    作る行の始まりのノイズを引く関数
 
     Parameters
     ----------
     width: int
-        符号化した行の幅
+        エンコード後の列数
     count: int
         作る行の数
     seed: int
-        始まりの雑音の乱数の種
+        始まりのノイズの乱数の種
 
     Returns
     ----------
     noise: torch.Tensor
-        (行の数, 幅) の cpu の雑音
+        (行の数, 幅) の cpu のノイズ
     """
-    # 推論の一式と同じく, 種の生成器から 1 行ずつ引く (先頭の行は行の数に
+    # 推論パッケージと同じく, 種の生成器から 1 行ずつ引く (先頭の行は行の数に
     # よらず同じ)
     generator = torch.Generator().manual_seed(seed)
     noise = torch.cat([torch.randn((1, width), generator=generator)
@@ -390,28 +390,28 @@ def sample(
     noise: torch.Tensor, steps: int
 ) -> torch.Tensor:
     """
-    雑音から DDIM のサンプリング (決まった道) で行を作る関数
+    ノイズから DDIM のサンプリング (決まった道) で行を作る関数
 
     Parameters
     ----------
     model: nn.Module
-        雑音を当てるモデル
+        ノイズを当てるモデル
     inputs: tuple
         モデルの入力の名前
     schedule: torch.Tensor
         時刻ごとの累積の alpha
     noise: torch.Tensor
-        (行の数, 幅) の始まりの雑音 (start_noise)
+        (行の数, 幅) の始まりのノイズ (start_noise)
     steps: int
         繰り返しの回数 (学習の時刻の数以下)
 
     Returns
     ----------
     x: torch.Tensor
-        (行の数, 幅) の作った符号化した行 (モデルのデバイス)
+        (行の数, 幅) の作ったエンコードした行 (モデルのデバイス)
     """
-    # 雑音をモデルのデバイスへ. 間引いた時刻 (大きい順) で, 見積もった元の
-    # 行から 1 つ前の時刻へ (推論の一式の ddim の eta 0 と同じ道)
+    # ノイズをモデルのデバイスへ. 間引いた時刻 (大きい順) で, 見積もった元の
+    # 行から 1 つ前の時刻へ (推論パッケージの ddim の eta 0 と同じ道)
     model.eval()
     device = next(model.parameters(), torch.empty(0)).device
     x = noise.to(device)
@@ -432,7 +432,7 @@ def sample(
 
 def table_columns(frame: pd.DataFrame) -> list[dict]:
     """
-    学習用の表から, 列ごとの符号化 (数の列の標準化と, 種類の列のワンホット)
+    学習用の表から, 列ごとのエンコード (数の列の標準化と, 種類の列のワンホット)
     を決める関数
 
     Parameters
@@ -449,21 +449,21 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
     Raises
     ----------
     ValueError
-        推論の一式の予測の表の列と重なる名前の列がある場合と, 種類の列の
+        推論パッケージの予測の表の列と重なる名前の列がある場合と, 種類の列の
         値の種類が MAX_CATEGORIES より多い場合
     """
-    # 推論の一式の予測の表の列と重なる名前
+    # 推論パッケージの予測の表の列と重なる名前
     reserved = [str(name) for name in frame.columns
                 if str(name) in RESERVED_COLUMNS
                 or str(name).startswith(RESERVED_PREFIXES)
                 or str(name).endswith(RESERVED_SUFFIX)]
     if reserved:
         raise ValueError(
-            f"列 {', '.join(reserved)} の名前は推論の一式の予測の表の列と"
+            f"列 {', '.join(reserved)} の名前は推論パッケージの予測の表の列と"
             f"重なります ({', '.join(RESERVED_COLUMNS)} と, "
             f"{' か '.join(RESERVED_PREFIXES)} で始まる名前, "
             f"「{RESERVED_SUFFIX}」で終わる名前は使えません). レシピの "
-            "drop_columns で落とすか, 元の表の列の名前を変えて書き出し直して"
+            "drop_columns で削除するか, 元の表の列の名前を変えて書き出し直して"
             "ください"
         )
 
@@ -487,7 +487,7 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
             raise ValueError(
                 f"種類の列 {name} の値の種類が {len(categories)} で, 上限 "
                 f"{MAX_CATEGORIES} より多いです. ID のような列なら, レシピ"
-                "の drop_columns で落として書き出し直してください"
+                "の drop_columns で削除して書き出し直してください"
             )
         columns.append({"name": str(name), "type": "category",
                         "categories": categories})
@@ -497,12 +497,12 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
 
 def encoded_width(columns: list[dict]) -> int:
     """
-    符号化した行の幅を求める関数
+    エンコード後の列数を求める関数
 
     Parameters
     ----------
     columns: list[dict]
-        列ごとの符号化 (table_columns)
+        列ごとのエンコード (table_columns)
 
     Returns
     ----------
@@ -518,14 +518,14 @@ def encoded_width(columns: list[dict]) -> int:
 
 def encode_table(frame: pd.DataFrame, columns: list[dict]) -> torch.Tensor:
     """
-    表を符号化した行にする関数
+    表をエンコードした行にする関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         表 (列は columns の名前を全て持つ)
     columns: list[dict]
-        列ごとの符号化 (table_columns)
+        列ごとのエンコード (table_columns)
 
     Returns
     ----------
@@ -552,14 +552,14 @@ def encode_table(frame: pd.DataFrame, columns: list[dict]) -> torch.Tensor:
 
 def decode_table(x: torch.Tensor, columns: list[dict]) -> pd.DataFrame:
     """
-    符号化した行を表に戻す関数
+    エンコードした行を表に戻す関数
 
     Parameters
     ----------
     x: torch.Tensor
-        (行の数, 幅) の符号化した行
+        (行の数, 幅) のエンコードした行
     columns: list[dict]
-        列ごとの符号化 (table_columns)
+        列ごとのエンコード (table_columns)
 
     Returns
     ----------
@@ -663,7 +663,7 @@ def column_distances(
     made: pd.DataFrame
         作った表
     columns: list[dict]
-        列ごとの符号化 (table_columns)
+        列ごとのエンコード (table_columns)
 
     Returns
     ----------
@@ -715,22 +715,22 @@ def generate_table(
     columns: list[dict], count: int, seed: int, steps: int, batch_size: int
 ) -> pd.DataFrame:
     """
-    雑音から行を作り, 表に戻す関数
+    ノイズから行を作り, 表に戻す関数
 
     Parameters
     ----------
     model: nn.Module
-        雑音を当てるモデル
+        ノイズを当てるモデル
     inputs: tuple
         モデルの入力の名前
     schedule: torch.Tensor
         時刻ごとの累積の alpha
     columns: list[dict]
-        列ごとの符号化 (table_columns)
+        列ごとのエンコード (table_columns)
     count: int
         作る行の数
     seed: int
-        始まりの雑音の乱数の種
+        始まりのノイズの乱数の種
     steps: int
         DDIM の繰り返しの回数
     batch_size: int
@@ -739,9 +739,9 @@ def generate_table(
     Returns
     ----------
     frame: pd.DataFrame
-        作った表 (推論の一式に同じ種と行の数を渡すと同じ行)
+        作った表 (推論パッケージに同じ種と行の数を渡すと同じ行)
     """
-    # 始まりの雑音は全ての行の分を先に引き, バッチごとに作る
+    # 始まりのノイズは全ての行の分を先に引き, バッチごとに作る
     noise = start_noise(encoded_width(columns), count, seed)
     made = torch.cat([sample(model, inputs, schedule, chunk, steps).cpu()
                       for chunk in noise.split(batch_size)])
@@ -776,7 +776,7 @@ def missing_columns(frames: dict) -> list[str]:
 
 def noise_inputs(spec: Optional[Path]) -> tuple:
     """
-    モデルの入力の名前 (雑音を加えた行, 時刻) を決める関数
+    モデルの入力の名前 (ノイズを加えた行, 時刻) を決める関数
 
     Parameters
     ----------
@@ -786,7 +786,7 @@ def noise_inputs(spec: Optional[Path]) -> tuple:
     Returns
     ----------
     names: tuple
-        (雑音を加えた行の入力, 時刻の入力). 定義では dtype が int64 の
+        (ノイズを加えた行の入力, 時刻の入力). 定義では dtype が int64 の
         入力が時刻, もう 1 つが行
 
     Raises
@@ -803,7 +803,7 @@ def noise_inputs(spec: Optional[Path]) -> tuple:
              if isinstance(entry, dict) and entry.get("dtype") == "int64"]
     if len(entries) != 2 or len(times) != 1:
         raise ValueError(
-            "定義の入力は雑音を加えた行と時刻 (dtype: int64) の 2 つに"
+            "定義の入力はノイズを加えた行と時刻 (dtype: int64) の 2 つに"
             f"してください (今は {list(entries)})"
         )
     names = (next(name for name in entries if name != times[0]), times[0])
@@ -916,7 +916,7 @@ def make_model(
     Parameters
     ----------
     width: int
-        符号化した行の幅
+        エンコード後の列数
     cfg: Any
         config (仮のモデルの幅と乱数の種)
     spec: Optional[Path]
@@ -1012,7 +1012,7 @@ def save_samples(
     ----------
     None
     """
-    # 推論の一式と同じ種と回数で作り, CSV のファイルにしてコピーする
+    # 推論パッケージと同じ種と回数で作り, CSV のファイルにしてコピーする
     model = trainer.model.cpu().eval()
     made = generate_table(model, trainer.inputs, trainer.schedule,
                           trainer.columns, SAMPLES,
@@ -1033,14 +1033,14 @@ def save_samples(
 
 def write_columns(run_dir: Path, columns: list[dict]) -> None:
     """
-    列の符号化を実験のディレクトリに書く関数
+    列のエンコードを実験のディレクトリに書く関数
 
     Parameters
     ----------
     run_dir: Path
         実験のディレクトリ
     columns: list[dict]
-        列ごとの符号化 (table_columns)
+        列ごとのエンコード (table_columns)
 
     Returns
     ----------
@@ -1071,8 +1071,8 @@ def origin_error() -> Optional[str]:
     message = None
     if ORIGIN_TYPE not in getattr(found_task, "ORIGIN_TYPES", ()):
         message = (
-            f"この骨組みは正解の出どころ {ORIGIN_TYPE} を持つ ML-Found が"
-            "要ります. ML-Found を git の main に上げてから学習し直して"
+            f"この雛形は正解の出どころ {ORIGIN_TYPE} を持つ ML-Found が"
+            "必要です. ML-Found を git の main に上げてから学習し直して"
             "ください"
         )
 
@@ -1083,16 +1083,16 @@ def make_inference(
     cfg: Any, spec: Optional[Path], run_dir: Path, experiment: Experiment
 ) -> None:
     """
-    学習した重みから, 実験の中に ML-Inference の雑音だけの一式を作る関数
+    学習した重みから, 実験の中に ML-Inference のノイズだけの推論パッケージを作る関数
 
     Parameters
     ----------
     cfg: Any
-        config (推論の一式の名前と ddim の設定)
+        config (推論パッケージの名前と ddim の設定)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
-        実験のディレクトリ (列の符号化 COLUMNS_FILE を書いた後)
+        実験のディレクトリ (列のエンコード COLUMNS_FILE を書いた後)
     experiment: Experiment
         実験 (train.log に記録する)
 
@@ -1100,17 +1100,17 @@ def make_inference(
     ----------
     None
     """
-    # 仮のモデルは ML-ModelControl の定義が無いので推論の一式にできない
+    # 仮のモデルは ML-ModelControl の定義が無いので推論パッケージにできない
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 学習と同じ雑音の予定の ddim で, データセットを持たない推論の一式 (行の数
-    # と種で表を作る). 列の符号化は推論の一式にコピーするので, 1 件の形は省く
+    # 学習と同じノイズの予定の ddim で, データセットを持たない推論パッケージ (行の数
+    # と種で表を作る). 列のエンコードは推論パッケージにコピーするので, 1 件の形は省く
     from ml_inference import make_bundle
     state, time = noise_inputs(spec)
     procedure = {
@@ -1128,17 +1128,17 @@ def make_inference(
         procedure=procedure, name=cfg.experiment.name
     )
     experiment.logger.info(
-        "推論の一式 (雑音だけ): inference/ (行の数と種で, 列の名前と値の"
+        "推論パッケージ (ノイズだけ): inference/ (行の数と種で, 列の名前と値の"
         f"表を作る. 版 {info['format_version']})"
     )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
     """
     ML-EDA の表のデータセットで拡散のモデルを学習し, 検証用とテスト用の
-    分布の近さ, 見本と推論の一式を残す関数
+    分布の近さ, 見本と推論パッケージを残す関数
 
     Parameters
     ----------
@@ -1161,7 +1161,7 @@ def main() -> None:
               f"{dataset.info.get('kind')})")
         sys.exit(1)
     if dataset.target is not None:
-        print(f"{path} には目的の列 ({dataset.target}) があります. 目的の列"
+        print(f"{path} には目的変数 ({dataset.target}) があります. 目的変数"
               "の無いレシピ (task: none) で書き出してください")
         sys.exit(1)
     if "valid" not in dataset.frames:
@@ -1176,11 +1176,11 @@ def main() -> None:
     missing = missing_columns(frames)
     if missing:
         print(f"欠損のある列があります ({', '.join(missing)}). レシピに "
-              "impute (埋める) か drop_missing (行を落とす) の手順を足して"
+              "impute (埋める) か drop_missing (行を削除する) の手順を足して"
               "書き出し直してください")
         sys.exit(1)
 
-    # 列の符号化 (学習用の表から決める)
+    # 列のエンコード (学習用の表から決める)
     try:
         columns = table_columns(frames["train"])
     except ValueError as error:
@@ -1211,9 +1211,9 @@ def main() -> None:
         print(origin)
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 出力の形, 作るもの, 作り方は問題の設定から.
+    # 何の実験か (役割, 出力の形, 作るもの, 作り方は問題の設定から.
     # 学習に使ったデータセットは場所と dataset.yaml の名前と版 (load_dataset
-    # が読む版 1). 版 1 は受け持ちと出どころを持たず, パスで渡すと ML-Found
+    # が読む版 1). 版 1 は役割と出どころを持たず, パスで渡すと ML-Found
     # が止まるので辞書で渡す).
     # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
@@ -1225,11 +1225,11 @@ def main() -> None:
                     "format_version": dataset.info.get("format_version")},
     })
 
-    # 列の数, 符号化した行の幅, 行の数と学習と検証の loader
+    # 列の数, エンコード後の列数, 行の数と学習と検証の loader
     numbers = sum(column["type"] == "number" for column in columns)
     experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}列: 数の列 {numbers}, 種類の列 "
-        f"{len(columns) - numbers}. 符号化した行の幅: {width}. 学習用 "
+        f"{len(columns) - numbers}. エンコード後の列数: {width}. 学習用 "
         f"{len(x_train)} 行, 検証用 {len(x_valid)} 行"
     )
     train_loader = DataLoader(TensorDataset(x_train),
@@ -1254,7 +1254,7 @@ def main() -> None:
 
     # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
     # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする) と
-    # 列の符号化
+    # 列のエンコード
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     write_columns(run_dir, columns)
@@ -1292,8 +1292,8 @@ def main() -> None:
     except ValueError as error:
         experiment.logger.warning(f"見本を書けません: {error}")
 
-    # 実験の中に雑音だけの推論の一式 (ML-ModelControl の定義がある場合
-    # だけ. 上で書いた列の符号化を推論の一式にコピーする)
+    # 実験の中にノイズだけの推論パッケージ (ML-ModelControl の定義がある場合
+    # だけ. 上で書いた列のエンコードを推論パッケージにコピーする)
     make_inference(cfg, spec, run_dir, experiment)
 
 
@@ -1302,7 +1302,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-TABLE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+TABLE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1316,8 +1316,8 @@ optimizer:
 trainer:
   epochs: 100
   grad_clip_norm: 1.0
-  # 問題の「最良を選ぶ指標」(valid/loss は雑音の予測の損失. 検証は
-  # 毎回同じ時刻と雑音で数える. valid/column_distance は作った表と検証用の
+  # 問題の「最良を選ぶ指標」(valid/loss はノイズの予測の損失. 検証は
+  # 毎回同じ時刻とノイズで数える. valid/column_distance は作った表と検証用の
   # 表の列ごとの分布の近さ. どちらも小さいほど良い)
   monitor: $monitor
   mode: $mode
@@ -1335,7 +1335,7 @@ data:
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組んで, この
-  # 場所に保存する. 入力は雑音を加えた行と int64 の時刻の 2 つ)
+  # 場所に保存する. 入力はノイズを加えた行と int64 の時刻の 2 つ)
   spec: models/model.yaml
   # spec のファイルが無いうちは train.py の仮のモデルで学習することの目印
   # (学習・評価の段階の学習の準備が読む. train.py は読まず, 仮のモデルを使うか
@@ -1345,13 +1345,13 @@ model:
   width: 64
 
 diffusion:
-  # 線形の雑音の予定 (学習の時刻の数と beta の始まりと終わり). train.py が
-  # 同じ値を推論の一式の ddim に書く
+  # 線形のノイズの予定 (学習の時刻の数と beta の始まりと終わり). train.py が
+  # 同じ値を推論パッケージの ddim に書く
   train_steps: 1000
   beta_start: 0.0001
   beta_end: 0.02
-  # 見本, 分布の近さと推論の一式の ddim の繰り返しの回数 (1 から
-  # train_steps) と, 始まりの雑音の乱数の種
+  # 見本, 分布の近さと推論パッケージの ddim の繰り返しの回数 (1 から
+  # train_steps) と, 始まりのノイズの乱数の種
   sample_steps: 50
   sample_seed: 0
 ''')
@@ -1450,7 +1450,7 @@ def table_readme(
     # 筋道の要約
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (ML-EDA の表のデータセットで, "
+             "ML-Found の学習のプロジェクトの雛形 (ML-EDA の表のデータセットで, "
              "条件の無い拡散のモデルを学び, 元の表に似た行を作る).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
@@ -1464,12 +1464,12 @@ def table_readme(
         "示して止まる. ML-ModelControl と ML-Inference は定義を置くと使う)."
         + origin_note, "",
         "1. **データの分析** (ML-EDA): 表のファイルを ML-EDA で"
-        "読み, 目的の列の無いレシピ (`task: none`. `recipe_from` の雛形) で"
+        "読み, 目的変数の無いレシピ (`task: none`. `recipe_from` の雛形) で"
         "このフォルダの `" + dataset + "` に書き出す. 検証用の分割は"
         "必ず作る. 書き出した列を全て作るので, ID のような列 (行ごとに違う"
-        "値) と作らない列は `drop_columns` で落とし, 欠損は `impute` (埋める)"
-        " か `drop_missing` (行を落とす) で無くす (欠損のある表, 値の種類が "
-        "100 を超える種類の列と, 推論の一式の予測の表の列と重なる名前 "
+        "値) と作らない列は `drop_columns` で削除し, 欠損は `impute` (埋める)"
+        " か `drop_missing` (行を削除する) で無くす (欠損のある表, 値の種類が "
+        "100 を超える種類の列と, 推論パッケージの予測の表の列と重なる名前 "
         "(`sample`, `status`, `prediction` など) の列では `train.py` が"
         "止まる). 標準化とワン"
         "ホットは `train.py` が学習用の分割から決めるので, レシピには足さない"
@@ -1477,27 +1477,27 @@ def table_readme(
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
-        " (`models/model.yaml`) に保存する. 入力は雑音を加えた行 ((バッチ, "
+        " (`models/model.yaml`) に保存する. 入力はノイズを加えた行 ((バッチ, "
         "幅) の float32. 幅は数の列の数と種類の列の値の種類の数の和で, "
         "`train.log` の初めの行に出る) と時刻 ((バッチ,) の int64. "
         "`dtype: int64` の入力を時刻とみなす) の 2 つ, 出力は行と同じ形の"
-        "加えた雑音の予測. ML-ModelControl の同梱の例 `diffusion_denoiser` "
+        "加えたノイズの予測. ML-ModelControl の同梱の例 `diffusion_denoiser` "
         "の幅を合わせて使える. 定義が無いうちは, `train.py` の "
         "`PlaceholderModel` (目印 TODO. 動くことを確かめるだけの小さなモデル) "
         "で学習する (config の `model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 数の列は"
         "学習用の分割の平均と標準偏差で標準化し, 種類の列は学習用の分割の値"
-        "でワンホットにした行に, 線形の雑音の予定 (config の `diffusion`) で"
-        "雑音を加え, 加えた雑音を当てる (平均二乗誤差). 重みの指数移動平均 "
+        "でワンホットにした行に, 線形のノイズの予定 (config の `diffusion`) で"
+        "ノイズを加え, 加えたノイズを当てる (平均二乗誤差). 重みの指数移動平均 "
         "(`trainer.ema.decay`. 既定 0.995) の重みで検証し (更新の回数 "
         "(エポック数 × 1 エポックのバッチ数) が 1 / (1 - decay) より十分"
         "多くなるようにする), 検証のたびに, 見本と同じ種と回数で検証用と"
         "同じ行の数を作り, 列ごとの分布の近さ (`valid/column_distance`. 数の"
         "列は KS 統計量, 種類の列は全変動距離の, 列の平均. 0 から 1 で小さい"
-        "ほど良い) を数える. 損失 (`valid/loss`) は毎回同じ時刻と雑音で"
+        "ほど良い) を数える. 損失 (`valid/loss`) は毎回同じ時刻とノイズで"
         f"数える. 検証用の `{monitor}` が最も良いモデルを選ぶ. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 列の"
-        "符号化 `table_columns.json`, 検証用とテスト用 (あれば) の列ごとの"
+        "エンコード `table_columns.json`, 検証用とテスト用 (あれば) の列ごとの"
         "分布の近さ `evaluations/column_distance_valid.json` と "
         "`column_distance_test.json` (列ごとの `distance`, 数の列の "
         "Wasserstein 距離を学習用の標準偏差で割った `wasserstein`, 学習用の"
@@ -1509,14 +1509,14 @@ def table_readme(
         "比べない",
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を置いて"
         "学習すると, `train.py` が学習の後に実験の中の `inference/` に"
-        "雑音だけの推論の一式 (版 7. データセットを持たず, 行の数と種で"
-        "作る. 手順は学習と同じ雑音の予定の `ddim`. 出力の形は `table` で, "
-        "列の符号化 `table_columns.json` を推論の一式にコピーする) を作る. 版 7 の一式を"
-        "作れる ML-Inference が要る. その `inference/` に行の数と種を渡すと, "
+        "ノイズだけの推論パッケージ (版 7. データセットを持たず, 行の数と種で"
+        "作る. 手順は学習と同じノイズの予定の `ddim`. 出力の形は `table` で, "
+        "列のエンコード `table_columns.json` を推論パッケージにコピーする) を作る. 版 7 の推論パッケージを"
+        "作れる ML-Inference が必要な. その `inference/` に行の数と種を渡すと, "
         "件ごとの `sample`, `seed`, `status`, `reason` と, 列の名前と値の"
         "表が返る (同じ種と行の数なら見本の表とほぼ同じ行. 整数と種類は "
         "95 % 以上, 数は 1e-3 以内で一致). 仮のモデル (`PlaceholderModel`) は"
-        "定義が無いので推論の一式を作らない",
+        "定義が無いので推論パッケージを作らない",
         "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]

@@ -150,7 +150,7 @@ def compare_baseline(
     if not DATA_FILE.exists():
         reason = f"{DATA_FILE} がありません"
     elif dataset.target != TARGET:
-        reason = (f"データセットの目的の列 {dataset.target} が問題の "
+        reason = (f"データセットの目的変数 {dataset.target} が問題の "
                   f"{TARGET} と違います")
     elif not dataset.features:
         reason = "学習に使う列が無いので, 元のデータの行とそろえられません"
@@ -159,7 +159,7 @@ def compare_baseline(
         return
 
     # 元のデータと, 行ごとの今のやり方と目的の値, 分割ごとの行のそろえ
-    # (作れなければ通知だけ. 学習と推論の一式は済んでいる)
+    # (作れなければ通知だけ. 学習と推論パッケージは済んでいる)
     try:
         data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
         frame = data.frame.reset_index(drop=True)
@@ -181,7 +181,7 @@ def compare_baseline(
         if not bool(keep.any()):
             experiment.logger.info(
                 f"{split}: 今のやり方と比べられる行がありません (元のデータ"
-                "とデータセットの行がそろわないか, 今のやり方が欠けている)"
+                "とデータセットの行がそろわないか, 今のやり方の値が欠損している)"
             )
             continue
         x, y = dataset.tensors(split)
@@ -646,7 +646,7 @@ def baseline_note(
     name = active_value(problem, f"{PART}.baseline") or DEFAULT_NAME
     text = f"比べる相手 ({name}): {reason}ので, 今のやり方とは比べない"
     if retry:
-        text += (". 答えて骨組みを書き出し直すと, 検証用とテスト用で今のやり方"
+        text += (". 答えて雛形を書き出し直すと, 検証用とテスト用で今のやり方"
                  "と比べた評価の表 (evaluations/"
                  f"{EVALUATION_PREFIX}<分割>.json) を書く")
     else:

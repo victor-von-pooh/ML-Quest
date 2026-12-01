@@ -246,7 +246,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
 
     # 推論: 定義を置けば学習の後に一式, 仮のモデルは作らない
     assert f"出力の形 `{kind}`" in readme and "`inference/`" in readme
-    assert "推論の一式を作らない" in readme
+    assert "推論パッケージを作らない" in readme
     assert "make_inference" in script and "bundle_items" in script
 
     # 見本: 検証用の数件を save_sample で
@@ -420,7 +420,7 @@ def test_items_version3(tmp_path: Path) -> None:
         ]
         assert "ML-EDA の版 3" in found["findings"][0]["message"]
         message = found["findings"][1]["message"]
-        assert "中身の手順" in message
+        assert "1 件ごとの前処理" in message
         assert all(f"{name}: " in message for name in KIND_STEPS[kind])
         assert project_error(problem) is None
 

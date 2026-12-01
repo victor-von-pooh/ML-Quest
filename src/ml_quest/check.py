@@ -95,7 +95,7 @@ UPLIFT_COLUMNS = {f"{PART}.uplift.treatment": "処置の列",
 # 値段を変える判断の, 列の名前の項目 (値段, 売れた数, 原価, 商品の id,
 # 行の id) と文の中の呼び方
 PRICE_COLUMNS = {f"{PART}.price.price": "値段の列",
-                 f"{PART}.price.units": "売れた数の列",
+                 f"{PART}.price.units": "販売数の列",
                  f"{PART}.price.cost": "原価の列",
                  f"{PART}.price.product": "商品の id の列",
                  f"{PART}.price.id": "行の id の列"}
@@ -104,7 +104,7 @@ PRICE_COLUMNS = {f"{PART}.price.price": "値段の列",
 # の数, 行の id) と文の中の呼び方
 DEMAND_COLUMNS = {f"{PART}.demand.product": "商品の id の列",
                   f"{PART}.demand.date": "日付の列",
-                  f"{PART}.demand.units": "日ごとの売れた数の列",
+                  f"{PART}.demand.units": "日ごとの販売数の列",
                   f"{PART}.demand.stock": "在庫の数の列",
                   f"{PART}.demand.id": "行の id の列"}
 
@@ -596,8 +596,8 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "order":
         found.append(finding(
             "error", "action.decision",
-            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「予測する」の受け"
-            "持ちで, 正解の種類が先の期間の需要の場合だけです. "
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「予測する」の役割"
+            "で, 正解の種類が予測期間の需要の場合だけです. "
             "列の予測では, 「量を決める」「対象を選ぶ」「振り分け"
             "る」のどれかにしてください"
         ))
@@ -605,8 +605,8 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "search":
         found.append(finding(
             "error", "action.decision",
-            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「ランキング」の受け持"
-            "ちで, 既製のモデルをそのまま使う場合 (似た写真を探す) だけです. "
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「ランキング」の役割"
+            "で, 既製のモデルをそのまま使う場合 (似た写真を探す) だけです. "
             "列の予測では, 「量を決める」「対象を選ぶ」「振り分け"
             "る」のどれかにしてください"
         ))
@@ -662,7 +662,7 @@ def check_decision(problem: dict) -> list[dict]:
             found.append(finding(
                 "info", "action.current",
                 "今ある量があるので, 今のやり方の列 (置いた量) は推論の"
-                "たどり直しには渡しません (推論の段階の今のやり方は今ある"
+                "バックテストには渡しません (推論の段階の今のやり方は今ある"
                 "量に足した量のため)"
             ))
 
@@ -1404,7 +1404,7 @@ def search_findings(problem: dict) -> list[dict]:
         found.append(finding(
             "error", "action.decision",
             f"似た写真を探す場合, 判断は「{name}」(search) にしてください "
-            "(問いの写真ごとに, 登録した写真から見た目の近い順に K 件返す)"
+            "(クエリの写真ごとに, 登録した写真から見た目の近い順に K 件返す)"
         ))
         return found
 
@@ -1558,7 +1558,7 @@ def check_group(problem: dict) -> list[dict]:
     if taken:
         found.append(finding(
             "error", f"{PART}.group.columns",
-            f"グループ分けに使う列 {', '.join(taken)} はグループの要約か 1 件の鍵 ("
+            f"グループ分けに使う列 {', '.join(taken)} はグループの要約か 1 件のキー ("
             f"{', '.join(GROUP_TAKEN)}) と同じ名前です. 名前を変えた列を"
             "作ってから選んでください"
         ))
@@ -1989,7 +1989,7 @@ def check_price(problem: dict) -> list[dict]:
             "error", f"{PART}.target.source",
             "試しに値段を変えた記録から学ぶので, 正解の出どころは"
             f"{choice_label(TARGET_SOURCES, 'intervention')}にしてください "
-            "(値段の列と売れた数の列を持つ表)"
+            "(値段の列と販売数の列を持つ表)"
         ))
 
     # 列の答えと, 値段の判断の型, 候補, 上限
@@ -2232,14 +2232,14 @@ def check_demand(problem: dict) -> list[dict]:
     if source not in (None, "column"):
         found.append(finding(
             "error", f"{PART}.target.source",
-            "日ごとの売れた数の記録から先の期間の合計を学ぶので, 正解の出どころ"
+            "日ごとの販売数の記録から予測期間の合計を学ぶので, 正解の出どころ"
             f"は{choice_label(TARGET_SOURCES, 'column')}にしてください"
         ))
     output = active_value(problem, f"{PART}.output")
     if output not in (None, "distribution"):
         found.append(finding(
             "error", f"{PART}.output",
-            "正解の種類が先の期間の需要なので, 出力の形は"
+            "正解の種類が予測期間の需要なので, 出力の形は"
             f"{choice_label(OUTPUTS, 'distribution')} (水準ごとの分位点) に"
             f"してください (今は{choice_label(OUTPUTS, output)})"
         ))
@@ -2290,7 +2290,7 @@ def demand_columns(problem: dict) -> list[dict]:
             found.append(finding(
                 "error", item,
                 f"{name} は需要の予測に使う商品の特徴の列にもあります. {title}"
-                "は予測に使う列に入れません (過去の売れた数はデータの分析の"
+                "は予測に使う列に入れません (過去の販売数はデータの分析の"
                 "段階でずらした列にします)"
             ))
         same = [key for key, value in named.items() if value == name]
@@ -2324,7 +2324,7 @@ def demand_columns(problem: dict) -> list[dict]:
         found.append(finding(
             "error", "information.columns",
             f"使えるデータの列に {', '.join(taken)} があります. データの分析"
-            "の段階は先の期間と前の期間の売れた数の合計をこの名前の列に置く"
+            "の段階は予測期間と前の期間の販売数の合計をこの名前の列に置く"
             "ので, 名前を変えた列を作ってください"
         ))
 
@@ -2355,7 +2355,7 @@ def demand_periods(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.demand.horizon",
-            "先の期間の日数は 1 以上の整数にしてください"
+            "予測期間の日数は 1 以上の整数にしてください"
         ))
 
     # 水準は 0 より大きく 1 より小さい数の, 重ならない並び

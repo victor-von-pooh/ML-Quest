@@ -139,7 +139,7 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
     elif kind == "price":
         inputs = [entry(FEATURE_INPUT, "行の特徴 (最後の列が値段)",
                         "features", label="特徴の列と値段の列の数")]
-        outputs = [entry(UNITS_OUTPUT, "売れた数の予測", size=1)]
+        outputs = [entry(UNITS_OUTPUT, "販売数の予測", size=1)]
     elif kind == "demand":
         inputs = [entry(FEATURE_INPUT, row, "features")]
         outputs = [entry(QUANTILES_OUTPUT, "水準の小さい順の分位点",
@@ -332,7 +332,7 @@ def width_findings(
         if shape[-1] != expected:
             found.append(finding(
                 "error", f"inputs.{name}",
-                f"入力 {name} の最後の大きさを{item['label']} {expected} に"
+                f"入力 {name} の最後の次元の大きさを{item['label']} {expected} に"
                 f"してください (今は {shape[-1]})"
             ))
 

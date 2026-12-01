@@ -29,11 +29,11 @@ DEMAND_PLACEHOLDER = """  # spec のファイルが無いうちは train.py の�
 DEMAND_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-商品ごとの日ごとの売れた数の記録 (ML-EDA の需要の記録の表) で, 先の期間の
+商品ごとの日ごとの販売数の記録 (ML-EDA の需要の記録の表) で, 予測期間の
 需要 (売れる数の合計) を水準ごとの分位点で学び, 品切れの損と売れ残りの損の
 比から決まる水準 τ の分位点から在庫の数を引いた数を, 上限の中で商品ごとに
 発注して, その評価 (0.5 の分位点の誤差, 分位点の損失, 発注の数の損と前の
-期間と同じ数の発注の比べ), 推論の段階が読む成果物と推論の一式を残す骨組み
+期間と同じ数の発注の比べ), 推論の段階が読む成果物と推論パッケージを残す雛形
 なので, 目印 (TODO) の所を書き足す
 """
 from decimal import Decimal
@@ -64,17 +64,17 @@ PROJECT_DIR = Path(__file__).resolve().parent
 PROBLEM_NAME = $name
 PREDICT = $predict
 
-# task.yaml の受け持ち, 出力の形と作り方 (問題の設定の答え)
+# task.yaml の役割, 出力の形と作り方 (問題の設定の答え)
 ROLE = "predict"
 OUTPUT = "distribution"
 METHOD = $method
 
-# 元の表の読み方 (問題の手元のデータの読み方. 推論の一式づくりが
+# 元の表の読み方 (問題の手元のデータの読み方. 推論パッケージの作成が
 # ML-EDA の load_data に渡す. None は ML-EDA の推定)
 LOADER = $loader
 OPTIONS = $options
 
-# 推論の一式を作る場所 (実験のディレクトリの中)
+# 推論パッケージを作る場所 (実験のディレクトリの中)
 INFERENCE_DIR = "inference"
 
 # モデルの入力と出力の名前 (ML-ModelControl の同梱の例 tabular_demand と
@@ -139,7 +139,7 @@ class PlaceholderModel(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(PlaceholderModel, self).__init__()
 
-        # 学習に使う列の数, 隠れ層の幅, 水準の数と, 先の期間の需要の目安を
+        # 学習に使う列の数, 隠れ層の幅, 水準の数と, 予測期間の需要の目安を
         # 保存
         self.features = features
         self.width = width
@@ -204,12 +204,12 @@ class DemandTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 先の期間の需要の分位点の損失を求める関数
+        1 バッチ分の, 予測期間の需要の分位点の損失を求める関数
 
         Parameters
         ----------
         batch: tuple
-            (行, 先の期間の需要)
+            (行, 予測期間の需要)
         phase: str
             train, valid, train_eval のどれか
 
@@ -299,7 +299,7 @@ def quantiles_of(model: nn.Module, x: Any, batch_size: int) -> np.ndarray:
     ----------
     values: np.ndarray
         (件数, 水準の数) の float64 の分位点 (負の値は 0 に切り, 行ごとに
-        小さい順に並べ直す. ML-Inference の需要の一式と同じ)
+        小さい順に並べ直す. ML-Inference の需要の推論パッケージと同じ)
 
     Raises
     ----------
@@ -326,7 +326,7 @@ def quantiles_of(model: nn.Module, x: Any, batch_size: int) -> np.ndarray:
 
 def read_splits(dataset: Dataset) -> dict:
     """
-    分割ごとの行, 先の期間の需要, 前の期間の合計, 在庫の数, 商品の id,
+    分割ごとの行, 予測期間の需要, 前の期間の合計, 在庫の数, 商品の id,
     日付を読む関数
 
     Parameters
@@ -337,7 +337,7 @@ def read_splits(dataset: Dataset) -> dict:
     Returns
     ----------
     splits: dict
-        分割の名前から x (float32 の配列), y (先の期間の需要の float64 の
+        分割の名前から x (float32 の配列), y (予測期間の需要の float64 の
         配列. unlabeled は None), previous (前の期間の合計), stock (在庫の
         数. 在庫の数の列が無ければ None), products (商品の id), dates
         (発注を決める日)
@@ -345,7 +345,7 @@ def read_splits(dataset: Dataset) -> dict:
     Raises
     ----------
     ValueError
-        数でない学習に使う列か, 欠けた値がある場合
+        数でない学習に使う列か, 欠損値がある場合
     """
     # 学習に使う列 (数だけ. 種類の列の one_hot はデータの分析の段階)
     info = dataset.info["demand"]
@@ -362,8 +362,8 @@ def read_splits(dataset: Dataset) -> dict:
         x = np.array(x, dtype=np.float32)
         if np.isnan(x).any():
             raise ValueError(
-                f"{split} の学習に使う列に欠けた値があります. レシピに "
-                "impute (埋める) か drop_missing (行を落とす) の手順を足して"
+                f"{split} の学習に使う列に欠損値があります. レシピに "
+                "impute (埋める) か drop_missing (行を削除する) の手順を足して"
                 "書き出し直してください"
             )
         frame = dataset.frames[split]
@@ -472,7 +472,7 @@ def check_config(cfg: Any) -> Optional[str]:
 
 def check_splits(splits: dict) -> Optional[str]:
     """
-    学習用と検証用の分割に, 先の期間の需要の分かる行があるかを確かめる関数
+    学習用と検証用の分割に, 予測期間の需要の分かる行があるかを確かめる関数
 
     Parameters
     ----------
@@ -489,7 +489,7 @@ def check_splits(splits: dict) -> Optional[str]:
     for split, title in (("train", "学習用"), ("valid", "検証用")):
         part = splits.get(split)
         if part is None or part["y"] is None or len(part["y"]) == 0:
-            message = (f"{title}の分割に先の期間の需要の分かる行がありません. "
+            message = (f"{title}の分割に予測期間の需要の分かる行がありません. "
                        "記録の日数を増やすか, 検証用の割合を 0 より大きくして"
                        "書き出し直してください")
             return message
@@ -558,7 +558,7 @@ def spec_errors(spec: Optional[Path], width: int, levels: int) -> list[str]:
     entry = inputs.get(FEATURE_INPUT)
     shape = entry.get("shape") if isinstance(entry, dict) else None
     if isinstance(shape, list) and shape and shape[-1] != width:
-        errors.append(f"入力 {FEATURE_INPUT} の最後の大きさを学習に使う列の"
+        errors.append(f"入力 {FEATURE_INPUT} の最後の次元の大きさを学習に使う列の"
                       f"数 {width} にしてください (今は {shape[-1]})")
     if errors:
         return errors
@@ -641,7 +641,7 @@ def make_model(
     base_dir: Optional[Path]
         定義の中の相対の参照の起点 (None なら定義のディレクトリ)
     scale: float
-        学習用の行の先の期間の需要の平均 (初めの分位点の目安)
+        学習用の行の予測期間の需要の平均 (初めの分位点の目安)
 
     Returns
     ----------
@@ -704,7 +704,7 @@ def match_scale(model: nn.Module, x: np.ndarray, scale: float) -> bool:
     x: np.ndarray
         (件数, 学習に使う列の数) の学習用の行
     scale: float
-        学習用の行の先の期間の需要の平均
+        学習用の行の予測期間の需要の平均
 
     Returns
     ----------
@@ -764,7 +764,7 @@ def demand_scale(splits: dict) -> float:
     Returns
     ----------
     scale: float
-        学習用の行の先の期間の需要の平均 (0 なら 1)
+        学習用の行の予測期間の需要の平均 (0 なら 1)
     """
     # 初めの予測を需要の大きさに合わせ, 短い学習でも分位点に届くように
     mean = float(splits["train"]["y"].mean())
@@ -775,7 +775,7 @@ def demand_scale(splits: dict) -> float:
 
 def loader_of(part: dict, batch_size: int, shuffle: bool) -> DataLoader:
     """
-    分割の行と, 先の期間の需要のまとまりを作る関数
+    分割の行と, 予測期間の需要のまとまりを作る関数
 
     Parameters
     ----------
@@ -789,7 +789,7 @@ def loader_of(part: dict, batch_size: int, shuffle: bool) -> DataLoader:
     Returns
     ----------
     loader: DataLoader
-        (行, 先の期間の需要) のまとまり
+        (行, 予測期間の需要) のまとまり
     """
     # 需要のままの正解
     tensors = TensorDataset(
@@ -806,7 +806,7 @@ def train_demand(
     experiment: Experiment
 ) -> tuple[nn.Module, str, Any]:
     """
-    学習用の行で, 先の期間の需要の分位点を学ぶ関数
+    学習用の行で, 予測期間の需要の分位点を学ぶ関数
 
     Parameters
     ----------
@@ -1140,7 +1140,7 @@ def write_results(
     None
     """
     # 分割ごと発注を決める日の行ごとの, 在庫の数 (列が無ければ空), τ の
-    # 分位点, 発注の数, 前の期間と先の期間の合計 (分からなければ空)
+    # 分位点, 発注の数, 前の期間と予測期間の合計 (分からなければ空)
     info = dataset.info["demand"]
     tables = []
     for split, part in splits.items():
@@ -1186,12 +1186,12 @@ def make_inference(
     cfg: Any, spec: Optional[Path], run_dir: Path, experiment: Experiment
 ) -> None:
     """
-    ML-Inference の需要の一式を, 実験の中の inference/ に作る関数
+    ML-Inference の需要の推論パッケージを, 実験の中の inference/ に作る関数
 
     Parameters
     ----------
     cfg: Any
-        config (元の表の場所, 推論の一式の名前)
+        config (元の表の場所, 推論パッケージの名前)
     spec: Optional[Path]
         ML-ModelControl の定義のファイル (無ければ None)
     run_dir: Path
@@ -1203,19 +1203,19 @@ def make_inference(
     ----------
     None
     """
-    # 定義が無い仮のモデルの一式の省略
+    # 定義が無い仮のモデルの推論パッケージの省略
     if spec is None:
         experiment.logger.info(
             "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い"
-            "ので, 推論の一式を作りません. config の model.spec の場所に"
+            "ので, 推論パッケージを作りません. config の model.spec の場所に"
             "定義を置くと, 学習の後に作ります"
         )
         return
 
-    # 定義をコピーできなかった実験の一式の省略 (推論の一式は実験にコピーした定義を読む)
+    # 定義をコピーできなかった実験の推論パッケージの省略 (推論パッケージは実験にコピーした定義を読む)
     if experiment.model_spec_path is None:
         experiment.logger.info(
-            "モデルの定義を実験にコピーできなかったので, 推論の一式を作りません "
+            "モデルの定義を実験にコピーできなかったので, 推論パッケージを作りません "
             "(理由は source.yaml の model_spec の status)"
         )
         return
@@ -1229,7 +1229,7 @@ def make_inference(
     if data is None:
         experiment.logger.info(
             f"元の表 (config の data.source: {cfg.data.source}) が無いので,"
-            " 推論の一式の発注の数を実験の発注の数と比べません"
+            " 推論パッケージの発注の数を実験の発注の数と比べません"
         )
 
     # 約束に合わない場合の ML-Inference の誤りの文の警告と, 学習の結果の
@@ -1244,7 +1244,7 @@ def make_inference(
         )
     except (ValueError, FileNotFoundError) as error:
         experiment.logger.warning(
-            "成果物か定義が需要の一式の約束に合わないので, 推論の一式を"
+            "成果物か定義が需要の推論パッケージの約束に合わないので, 推論パッケージを"
             f"作れません: {error}"
         )
         return
@@ -1256,18 +1256,18 @@ def make_inference(
                 f"{check['max_diff']:.3g})")
     decision = info["decision"]
     experiment.logger.info(
-        f"推論の一式 (需要): {INFERENCE_DIR}/ ({compared}. 品切れの損 "
+        f"推論パッケージ (需要): {INFERENCE_DIR}/ ({compared}. 品切れの損 "
         f"{decision['shortage_cost']}, 売れ残りの損 "
         f"{decision['holding_cost']}, 発注の数の上限 "
         f"{decision['max_order']}. 版 {info['format_version']})"
     )
     for note in info["notes"]:
-        experiment.logger.warning(f"推論の一式の注意: {note}")
+        experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
 def main() -> None:
     """
-    需要の記録の表で先の期間の需要の分位点を学び, 商品ごとの発注の数と
+    需要の記録の表で予測期間の需要の分位点を学び, 商品ごとの発注の数と
     評価と成果物を残す関数
 
     Parameters
@@ -1307,7 +1307,7 @@ def main() -> None:
         sys.exit(1)
 
     # 分割ごとの行, 需要, 前の期間の合計, 在庫の数, 商品 (数でない列と
-    # 欠けた値で停止)
+    # 欠損値で停止)
     try:
         splits = read_splits(dataset)
     except ValueError as error:
@@ -1330,7 +1330,7 @@ def main() -> None:
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
 
-    # 何の実験か (受け持ち, 出力の形, 予測するもの, 作り方は問題の設定
+    # 何の実験か (役割, 出力の形, 予測するもの, 作り方は問題の設定
     # から)
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, {"role": ROLE, "output": OUTPUT,
@@ -1339,7 +1339,7 @@ def main() -> None:
                        for split, part in splits.items())
     experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}行: {counts}. 学習に使う列: "
-        f"{width}. 先の期間: {demand_info['horizon']} 日. 学ぶ水準: "
+        f"{width}. 予測期間: {demand_info['horizon']} 日. 学ぶ水準: "
         f"{levels}. 発注の水準 τ: {tau:.4g}. 発注の数の上限: "
         f"{cfg.order.max_order}"
     )
@@ -1378,7 +1378,7 @@ def main() -> None:
         f"{ESTIMATOR_FILE} (発注の数の上限 {cfg.order.max_order})"
     )
 
-    # 成果物から ML-Inference の推論の一式
+    # 成果物から ML-Inference の推論パッケージ
     make_inference(cfg, spec, run_dir, experiment)
 
 
@@ -1387,7 +1387,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-DEMAND_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した骨組み)
+DEMAND_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
 experiment:
   name: $experiment
@@ -1403,7 +1403,7 @@ trainer:
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/loss は検証用の行の, 学んだ水準の
   # 分位点の損失の平均. valid/mae は検証用の行の, 0.5 の分位点の平均絶対
-  # 誤差 (先の期間の需要の単位). どちらも小さいほど良い)
+  # 誤差 (予測期間の需要の単位). どちらも小さいほど良い)
   monitor: $monitor
   mode: $mode
   # 検証の指標 (monitor) が 10 エポック続けて良くならなければ止める
@@ -1431,7 +1431,7 @@ order:
   # 単位. 発注に使う水準 τ = shortage_cost / (shortage_cost + holding_cost))
   shortage_cost: $shortage_cost
   holding_cost: $holding_cost
-  # 発注の数の上限 (守る指標. 置き場所の上限)
+  # 発注の数の上限 (ガードレール指標. 置き場所の上限)
   max_order: $max_order
 
 model:
@@ -1579,8 +1579,8 @@ def demand_readme(
     decision = stages["inference"]["decision"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの骨組み (商品ごとの日ごとの売れた数の"
-             "記録で, 先の期間の需要の分位点を学び, 品切れの損と売れ残りの損"
+             "ML-Found の学習のプロジェクトの雛形 (商品ごとの日ごとの販売数の"
+             "記録で, 予測期間の需要の分位点を学び, 品切れの損と売れ残りの損"
              "の比から決まる水準の分位点から在庫を引いて商品ごとの発注の数を"
              "決め, その評価と推論の段階が読む成果物を残す).", "",
              "## 課題から行動まで", ""]
@@ -1602,14 +1602,14 @@ def demand_readme(
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
         "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
         f"`export_dataset` を使う. 商品の id の列は `{demand['product']}`, "
-        f"日付の列は `{demand['date']}`, 日ごとの売れた数の列は "
-        f"`{demand['units']}`, {stock}, 商品の特徴の列は {columns}, 先の期間"
+        f"日付の列は `{demand['date']}`, 日ごとの販売数の列は "
+        f"`{demand['units']}`, {stock}, 商品の特徴の列は {columns}, 予測期間"
         f"は {demand['horizon']} 日. 1 件は商品と発注を決める日の 1 行で, "
-        "正解は先の期間の売れた数の合計 (`demand`), 比べる相手は前の期間の"
-        "合計 (`demand_previous`). 過去の売れた数は `lag` でずらした列にし,"
+        "正解は予測期間の販売数の合計 (`demand`), 比べる相手は前の期間の"
+        "合計 (`demand_previous`). 過去の販売数は `lag` でずらした列にし,"
         " 曜日は `datetime_parts` で列にする (ML-EDA の `describe_demand` "
-        "で, 商品ごとの記録の日数, 抜けの日と在庫が 0 の日を確かめる). 分割"
-        "は発注を決める日の順の `time`. 骨組みは数の列だけを読むので, 欠けた"
+        "で, 商品ごとの記録の日数, 欠損の日と在庫が 0 の日を確かめる). 分割"
+        "は発注を決める日の順の `time`. 雛形は数の列だけを読むので, 欠損した"
         "値は `impute` か `drop_missing` で無くし, 種類の列は `one_hot` に"
         "する"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
@@ -1622,8 +1622,8 @@ def demand_readme(
         ", config の `model.spec` の"
         "場所 (`models/model.yaml`) に保存する. 入力は行 `x` ((件数, 学習に"
         "使う列の数) の float32) の 1 つ, 出力に水準の小さい順の分位点 "
-        f"`quantiles` ((件数, 学ぶ水準の数 {len(demand['levels'])}). 先の"
-        "期間の需要のまま). 学習に使う列の数は `train.log` の初めの行に出る"
+        f"`quantiles` ((件数, 学ぶ水準の数 {len(demand['levels'])}). 予測期間"
+        "の需要のまま). 学習に使う列の数は `train.log` の初めの行に出る"
         ". ML-ModelControl の同梱の例 `tabular_demand` の入力の幅を列の数に,"
         " 最後の全結合の出力の幅を水準の数に合わせて使える. 定義が無いうち"
         "は, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを確かめる"
@@ -1663,16 +1663,16 @@ def demand_readme(
         "4. **推論** (ML-Inference): 学習の後に, 実験の需要の"
         "決め方 `demand_estimator.json`, 前処理のレシピのコピー "
         "`demand_recipe.yaml`, 学習した重みとコピーした定義から, ML-Inference "
-        "の需要の一式を実験の `inference/` に作る (config の `data.source` "
-        "の元の表があれば, 推論の一式の発注の数を実験の発注の数と比べて "
-        "`train.log` に書く. 仮のモデルでは作らない). 推論の一式は新しい日ごとの"
-        "記録の商品ごとに最も遅い日を発注を決める日とし, 先の期間の需要の"
+        "の需要の推論パッケージを実験の `inference/` に作る (config の `data.source` "
+        "の元の表があれば, 推論パッケージの発注の数を実験の発注の数と比べて "
+        "`train.log` に書く. 仮のモデルでは作らない). 推論パッケージは新しい日ごとの"
+        "記録の商品ごとに最も遅い日を発注を決める日とし, 予測期間の需要の"
         "分位点から在庫を引いて, 上限の中で発注する "
         f"({rule}. 受け渡しの推論の意思決定 "
         "`{type: order, shortage_cost, holding_cost, max_order}` は "
-        "ML-Inference の需要の一式が読む形). 在庫が 0 の日の売れた数は需要"
+        "ML-Inference の需要の推論パッケージが読む形). 在庫が 0 の日の販売数は需要"
         "より少ないので, 品切れの多い商品の分位点は少なめに出る. 実際の損"
-        "は発注の後の売れた数で確かめる",
+        "は発注の後の販売数で確かめる",
         "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]

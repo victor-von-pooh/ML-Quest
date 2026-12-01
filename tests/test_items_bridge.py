@@ -275,7 +275,7 @@ def test_apply_export_conflicts() -> None:
                           ({"groups": ["a"]}, "groups"),
                           ({"options": {"cloud_units": "meter"}},
                            "cloud_units"),
-                          ({"name": "x"}, "知らない鍵")):
+                          ({"name": "x"}, "知らないキー")):
         with pytest.raises(ValueError, match=words):
             apply_recipe(problem, {**copy.deepcopy(base), **change})
     with pytest.raises(ValueError, match="辞書"):

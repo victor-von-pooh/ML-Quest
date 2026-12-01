@@ -445,7 +445,7 @@ def test_generate_placeholder(tmp_path: Path) -> None:
     run, _ = train(project)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "推論の一式を作りません" in log
+    assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
     assert (run / "evaluations" / "test_loss.json").is_file()
     assert (run / "samples" / "generated_0" / "final.png").is_file()
@@ -581,7 +581,7 @@ def test_generate_old_found(tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 1, done.stderr[-2000:]
-    assert ("この骨組みは正解の出どころ self を持つ ML-Found が要ります. "
+    assert ("この雛形は正解の出どころ self を持つ ML-Found が必要です. "
             "ML-Found を git の main に上げてから学習し直してください"
             in done.stdout)
     assert not (project / "outputs").exists() or not any(

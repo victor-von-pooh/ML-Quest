@@ -278,10 +278,10 @@ def test_price_training(tmp_path: Path) -> None:
     run = only_run(project)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "予測: 値段を変えたときの売れた数" in log
+    assert "予測: 値段を変えたときの販売数" in log
     assert "学習に使う列: 3 (最後が値段の列 price)" in log
     assert "仮のモデル (PlaceholderModel) は ML-ModelControl の定義が無い" \
-        "ので, 推論の一式を作りません" in log
+        "ので, 推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
     # 検証のたびの売れた数の誤差
@@ -493,7 +493,7 @@ def test_price_rows_bundle(tmp_path: Path) -> None:
     assert check["rows"] == PRODUCTS * RECORDS
     assert check["agreement"] == 1.0
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "推論の一式 (値段): inference/ (選んだ値段の一致 100.0 % (" \
+    assert "推論パッケージ (値段): inference/ (選んだ値段の一致 100.0 % (" \
         f"{PRODUCTS * RECORDS} 件" in log
 
     # 元の表を一式で決めた値段と, 実験の選んだ値段の表の行ごとの比べ
@@ -544,7 +544,7 @@ def test_price_example_spec(tmp_path: Path) -> None:
     # ない)
     bundle = check_bundle(run)
     assert bundle.info["price"]["check"] is None
-    assert "推論の一式 (値段): inference/ (選んだ値段は比べず" in log
+    assert "推論パッケージ (値段): inference/ (選んだ値段は比べず" in log
 
     # 出力の無い定義の, 出力先を作る前の停止
     spec["outputs"] = {"count": "units_softplus"}
