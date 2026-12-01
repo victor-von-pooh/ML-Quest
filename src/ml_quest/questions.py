@@ -703,8 +703,11 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.role", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": ROLES,
      "title": "機械学習は何を受け持ちますか",
-     "help": "課題から見た, 機械学習の最後の出力. 正解が 1 つに決まるなら予測する (訳や要約のように多くの答えが許されるなら作る). "
-             "今の時間のかかる処理を速くするなら, 予測するか作るで, 正解の出どころを今の処理の出力にします. 今は 1 つだけ書ける"},
+     "help": "課題から見た, 機械学習の最後の出力. 正解が 1 つに決まるなら"
+             "「予測する」(訳や要約のように多くの答えが許されるなら「作る」)"
+             ". 時間のかかる今の処理を速くするなら, 「予測する」か「作る」を"
+             "選び, 正解の出どころを今の処理の出力にします. 今は 1 つだけ"
+             "書けます"},
     {"id": f"{PART}.unit", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": UNITS, "title": "1 件の単位は何ですか",
      "help": "データの書き出しの形, 推論の出力の形, 分割の単位が決まります. 例: 表の 1 行, 1 回の撮影 (まとまり), 画像と正"
@@ -771,12 +774,13 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.autonomous", "section": 5, "kind": "boolean",
      "required": False, "when": EFFECT,
      "title": "機械学習が続けて自分で行動を選びますか (方策)",
-     "help": "はい: 機械の動かし方のように, 観測を見て次の行動を次々に決める (人は 1 回ごとに確かめない). 守りを問う. いいえ: "
-             "誰に行動するかを選び, 人や決まりが行動します"},
+     "help": "はい: 機械の動かし方のように, 観測を見て次の行動を次々に決め"
+             "ます (人は 1 回ごとに確認しない). 安全上の制約も問います. "
+             "いいえ: 誰に行動するかを選び, 人や決まりが行動します"},
     {"id": f"{PART}.collect", "section": 5, "kind": "choice",
      "required": False, "when": EFFECT, "choices": COLLECTS,
      "title": "行動の結果のデータはどう集めますか",
-     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) の道具が要ります. 実際に試すなら, 外れたときの損に気を付けます"},
+     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) の道具が必要です. 実際に試すなら, 外れたときの損に気を付けます"},
     {"id": f"{PART}.varied", "section": 5, "kind": "choice",
      "required": False, "when": LOGGED, "choices": VARIED,
      "title": "記録で変えたのは配ったかですか, 値段ですか",
@@ -787,7 +791,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True,
      "when": [*EFFECT, {"id": f"{PART}.collect", "equals": "simulator"}],
      "choices": SIMULATORS, "title": "どのシミュレータを使いますか",
-     "help": "MuJoCo は pip で入るが, 描画には OpenGL が要ります"},
+     "help": "MuJoCo は pip で入るが, 描画には OpenGL が必要です"},
     {"id": f"{PART}.env_id", "section": 5, "kind": "text",
      "required": False,
      "when": [*AUTONOMOUS, {"none": [{"id": f"{PART}.collect",
@@ -798,8 +802,9 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.ros2", "section": 5, "kind": "boolean",
      "required": False, "when": AUTONOMOUS,
      "title": "機械を ROS2 で動かしますか",
-     "help": "ROS2 は pip では入らないので, 公式の手順で先に入れます. 実機で動かすのは道具の外 (方策と守りを書き出すところまで"
-             ")"},
+     "help": "ROS2 は pip では入らないので, 公式の手順で先に入れます. 実機"
+             "で動かすのはこのシステムの範囲外です (方策と安全上の制約を書き"
+             "出すところまでを扱います)"},
     {"id": "data.source", "section": 5, "kind": "source",
      "required": False, "when": USES_ML, "title": "手元のデータはどこにありますか",
      "help": "あれば入れると, 後の問いの答えの候補 (目的変数, 時刻の列, 漏れの疑いのある列など) と確認が出ます. 画面ではデータ"
@@ -1122,12 +1127,12 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "1 行に 1 つ. 作り方 (既製のモデル, 外のサービス) を選ぶ前に決めます. 例: データを社外に出せない, 商用で使える"
              "ライセンスだけ, 1 件 1 秒以内に返す, 手元の計算機で動く"},
     {"id": "ml.gpu", "section": 7, "kind": "boolean", "required": False,
-     "when": USES_ML, "title": "GPU (CUDA) が要りますか",
-     "help": "画像, 文, 大きなモデルの学習は, 多くの場合要ります. NVIDIA のドライバと CUDA 付きの PyTorch を先に"
+     "when": USES_ML, "title": "GPU (CUDA) が必要ですか",
+     "help": "画像, 文, 大きなモデルの学習は, 多くの場合必要です. NVIDIA のドライバと CUDA 付きの PyTorch を先に"
              "入れます. 分からなければ空のまま"},
     {"id": f"{PART}.policy.action_limits", "section": 7, "kind": "text",
      "required": True, "when": AUTONOMOUS,
-     "title": "行動の範囲はどこまでですか (守り)",
+     "title": "行動の範囲はどこまでですか (安全上の制約)",
      "help": "方策が出してよい行動の範囲. 書き出す方策は行動をこの範囲に収めます. 例: 各関節の速さは毎秒 0.5 rad まで, 選んで"
              "よいのは左右と止まるだけ"},
     {"id": f"{PART}.policy.stop", "section": 7, "kind": "text",
@@ -1204,7 +1209,7 @@ QUESTIONS: list[dict[str, Any]] = [
          {"value": "both", "label": "両方 (たどり直してから試す)"},
      ],
      "title": "効果をどう確かめますか",
-     "help": "行動が結果を変える判断 (引き止めなど) は, 過去のデータからは効果が分からないので, 試すことが要ります"},
+     "help": "行動が結果を変える判断 (引き止めなど) は, 過去のデータからは効果が分からないので, 試すことが必要です"},
     {"id": "verification.backtest", "section": 9, "kind": "text",
      "required": True,
      "when": [USES_ML,
@@ -1234,9 +1239,9 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "例: 本部"},
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
      "required": True, "when": AUTONOMOUS,
-     "title": "方策を使ってよいかと, 守りの範囲は誰が決めますか",
+     "title": "方策を使ってよいかと, 安全上の制約の範囲は誰が決めますか",
      "help": "人が決めるのは 1 回 1 回の行動ではなく, 方策を使ってよいかと"
-             "守り (行動の上限, 止める条件, 外れたときの動き) の範囲. 例: "
+             "安全上の制約 (行動の上限, 止める条件, 外れたときの動き) の範囲. 例: "
              "設備の責任者"},
     {"id": "operation.stop", "section": 10, "kind": "text",
      "required": False, "when": USES_ML, "title": "どうなったら止めますか",

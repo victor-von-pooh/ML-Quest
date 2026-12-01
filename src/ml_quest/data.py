@@ -100,7 +100,7 @@ def import_eda() -> Any:
         import ml_eda
     except ImportError as error:
         raise ValueError(
-            "データを読むには ML-EDA が要ります (ml-quest[data] で入れてください)"
+            "データを読むには ML-EDA が必要です (ml-quest[data] で入れてください)"
         ) from error
     module = ml_eda
 
@@ -332,7 +332,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     free = shutil.disk_usage(copy_to).free
     if needed > free:
         raise ValueError(
-            f"コピーするのに {needed:,} バイト要りますが, 空きは {free:,} バイト"
+            f"コピーするのに {needed:,} バイト必要ですが, 空きは {free:,} バイト"
             "です"
         )
     temporary = copy_to / f".{location.name}.{uuid.uuid4().hex}.copying"
@@ -1713,7 +1713,7 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     elif current["type"] != "column" and (
         not time or time not in frame.columns or not interval
     ):
-        reason = ("k 期前と平均は時刻の列で数えるので, 時刻の列が要ります "
+        reason = ("k 期前と平均は時刻の列で数えるので, 時刻の列が必要です "
                   "(無ければ今のやり方の値の列で書いてください)")
     elif current["type"] == "column" and current.get("column") not in (
         frame.columns
