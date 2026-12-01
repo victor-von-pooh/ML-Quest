@@ -511,7 +511,7 @@ def check_reported(run: Path, key: str, value: float) -> None:
 
 def check_bundle(project: Path, kind: str) -> None:
     """
-    モデルの定義を書いて学習し, 推論の一式の確かめが学習の記録と合うことを
+    モデルの定義を書いて学習し, 推論パッケージの確かめが学習の記録と合うことを
     確かめる関数 (ML-Inference が無ければ飛ばす)
 
     Parameters

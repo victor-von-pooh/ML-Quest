@@ -300,7 +300,7 @@ def test_table_errors(tmp_path: Path) -> None:
 
 def test_table_recipe() -> None:
     """
-    表の生成のレシピの雛形が目的の列の無い無作為の分割で, 書き戻すと
+    表の生成のレシピの雛形が目的変数の無い無作為の分割で, 書き戻すと
     そのまま返り, 食い違いを知らせることを確かめる関数
 
     Parameters
@@ -528,7 +528,7 @@ def test_table_old_found(tmp_path: Path) -> None:
 def test_table_training(tmp_path: Path) -> None:
     """
     表の生成の骨組みを書き換えずに同梱の例の幅を合わせた定義で学び, 雑音
-    だけの推論の一式の返す表が見本の表とほぼ同じになることを確かめる関数
+    だけの推論パッケージの返す表が見本の表とほぼ同じになることを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters

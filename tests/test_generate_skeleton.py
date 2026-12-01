@@ -323,7 +323,7 @@ def test_generate_errors(tmp_path: Path) -> None:
 
 def test_generate_recipe() -> None:
     """
-    画像の生成のレシピの雛形が目的の列の無い無作為の分割で, 書き戻すと
+    画像の生成のレシピの雛形が目的変数の無い無作為の分割で, 書き戻すと
     そのまま返り, 食い違いを知らせることを確かめる関数
 
     Parameters
@@ -591,7 +591,7 @@ def test_generate_old_found(tmp_path: Path) -> None:
 
 def test_generate_training(tmp_path: Path) -> None:
     """
-    画像の生成の骨組みを書き換えずに学び, 雑音だけの推論の一式が見本と
+    画像の生成の骨組みを書き換えずに学び, 雑音だけの推論パッケージが見本と
     同じ画像を作ることを確かめる関数 (PyTorch と段階のライブラリが無ければ
     飛ばす)
 

@@ -457,7 +457,7 @@ def check_bundle(run: Path) -> object:
 
 def test_price_rows_bundle(tmp_path: Path) -> None:
     """
-    商品の id の無い表を tabular_price の定義で学び, 推論の一式の選んだ
+    商品の id の無い表を tabular_price の定義で学び, 推論パッケージの選んだ
     値段が実験の選んだ値段の表と合うことを確かめる関数
 
     Parameters

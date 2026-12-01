@@ -231,7 +231,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
 
 def test_legacy_names_on_version2() -> None:
     """
-    版 1 の名前で答えて読めること (後ろの段階の今の呼び方) を確かめる
+    版 1 の名前で答えて読めること (後続の段階の今の呼び方) を確かめる
     関数
 
     Parameters

@@ -403,7 +403,7 @@ def check_inference(
     run: Path, source: Path, learner: str = "t_learner"
 ) -> None:
     """
-    推論の一式の効果が実験の効果と同じで, 一式の既定の判断が配る判断かを
+    推論パッケージの効果が実験の効果と同じで, 一式の既定の判断が配る判断かを
     確かめる関数
 
     Parameters
@@ -649,7 +649,7 @@ def test_s_learner_training(tmp_path: Path, kind: str) -> None:
 def test_s_learner_example_spec(tmp_path: Path) -> None:
     """
     ML-ModelControl の同梱の例 tabular_uplift_s の入力の幅を, 学習に使う
-    列の数 + 処置の列の 1 に合わせた定義で学び, 版 18 の推論の一式を作り,
+    列の数 + 処置の列の 1 に合わせた定義で学び, 版 18 の推論パッケージを作り,
     合わない定義は出力先を作る前に止まることを確かめる関数
 
     Parameters

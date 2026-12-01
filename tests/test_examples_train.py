@@ -102,7 +102,7 @@ def write_coupons(root: Path) -> Path:
 
 def test_shapes_example_training(tmp_path: Path) -> None:
     """
-    図形の見本から書き出した骨組みで, 小さな画像で学習し, 推論の一式が
+    図形の見本から書き出した骨組みで, 小さな画像で学習し, 推論パッケージが
     作られ検証用の値が数えられることを確かめる関数 (PyTorch と段階のライブ
     ラリが無ければ飛ばす)
 

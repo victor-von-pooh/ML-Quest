@@ -249,7 +249,7 @@ def test_table_encoding_stops(
     # 目的の列があるデータセットと, 欠損のある列
     place = write_dataset(tmp_path / "target", frame,
                           {"task": "regression", "target": "a"})
-    with pytest.raises(ValueError, match="目的の列"):
+    with pytest.raises(ValueError, match="目的変数"):
         table_encoding(problem, place)
     place = write_dataset(tmp_path / "missing", frame, {})
     with pytest.raises(ValueError, match="欠損のある列があります \\(a\\)"):

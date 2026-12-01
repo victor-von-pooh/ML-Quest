@@ -558,7 +558,7 @@ def test_content_predict_log(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["image", "text", "audio"])
 def test_content_training(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声の分類の骨組みで案内どおりに学習し, 推論の一式の確かめが
+    画像, 文, 音声の分類の骨組みで案内どおりに学習し, 推論パッケージの確かめが
     学習の記録と合うことを確かめる関数 (PyTorch と段階のライブラリが無け
     れば飛ばす)
 

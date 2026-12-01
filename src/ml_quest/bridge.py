@@ -58,8 +58,8 @@ STEP_ENTRIES = {
 }
 
 # 群の選び方の鍵と, 変えた点の文に使う名前 (受け渡しの group と同じ鍵)
-GROUP_KEYS = {"columns": "群を作る列", "id": "行を見分ける列",
-              "k": "群の数", "stability": "群の安定性の数え方"}
+GROUP_KEYS = {"columns": "グループ分けに使う列", "id": "行を見分ける列",
+              "k": "グループの数", "stability": "グループの安定性の求め方"}
 
 
 def require_column_part(problem: dict, purpose: str) -> None:
@@ -697,7 +697,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
             names = [n for n in active_value(updated, key) or []
                      if n != target]
             updated = answer(updated, key, names or None)
-        changes.append(f"目的の列を {target} に書き戻した ({old_target} は"
+        changes.append(f"目的変数を {target} に書き戻した ({old_target} は"
                        "使ってよいかを決め直してください)")
 
     # 列の使い方と過去の値と分割の食い違い. 前の目的の列をレシピで使うなら,
@@ -709,7 +709,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     ):
         choices.append({
             "column": old_target, "options": ["drop", "known"],
-            "message": f"{old_target} は前の目的の列で, レシピで使っています. "
+            "message": f"{old_target} は前の目的変数で, レシピで使っています. "
                        "予測したい値そのものはふつう予測の時点では分かり"
                        "ません (過去の値は過去の値の手順で使えます). レシピ"
                        "で落としますか, 予測の時点で分かる列にしますか",
@@ -743,7 +743,7 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     if recipe.get("target") or recipe.get("task") not in (None, "none"):
         conflicts.append(finding(
             "error", "data.recipe",
-            "画像と表の生成は条件の無い生成なので, レシピに目的の列とタスク"
+            "画像と表の生成は条件の無い生成なので, レシピに目的変数とタスク"
             "を書かないでください (task: none)"
         ))
     split = recipe.get("split")
@@ -865,7 +865,7 @@ def apply_uplift(problem: dict, recipe: dict) -> dict:
         conflicts.append(finding(
             "error", "data.recipe",
             "効果の見積もりの分割は stratified にしてください (全ての分割に"
-            "処置の群と対照の群を置くため)"
+            "処置群と対照群を置くため)"
         ))
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
@@ -1289,7 +1289,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if target and target in dropped:
         conflicts.append(finding(
             "error", f"{PART}.target.column",
-            f"レシピが目的の列 {target} を落としています. 落とす手順から"
+            f"レシピが目的変数 {target} を落としています. 落とす手順から"
             "外してください"
         ))
     forbidden = [n for n in active_value(problem, "information.forbidden")
@@ -1497,16 +1497,16 @@ def apply_group(problem: dict, group: dict) -> dict:
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
         raise ValueError(
-            "群の選び方の書き戻しはまとめるで学習する受け持ちか既製の埋め"
-            "込みの群分けの場合だけです"
+            "グループの選び方を書き戻せるのは, 「クラスタリングする」で学習"
+            "する受け持ちか, 既製の埋め込みによるグループ分けの場合だけです"
         )
     chosen = checked_group(group)
     # 既製の埋め込みの群分けは写真を分けるので, 列の選び方を持たない
     listed = [GROUP_KEYS[key] for key in ("columns", "id") if key in chosen]
     if ready and listed:
         raise ValueError(
-            f"既製の埋め込みの群分けには{'と'.join(listed)}がありません ("
-            "書き戻せるのは群の数と群の安定性の数え方だけです)"
+            f"既製の埋め込みのグループ分けには{'と'.join(listed)}がありません ("
+            "書き戻せるのはグループの数とグループの安定性の求め方だけです)"
         )
 
     # 書いた鍵ごとに答え直し. 空の文字列と空の要素だけの並びも答えの形に
@@ -1532,7 +1532,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     errors = [item["message"] for item in checked
               if item["level"] == "error"]
     if errors:
-        raise ValueError("群の選び方を書き戻せません: " + " ".join(
+        raise ValueError("グループの選び方を書き戻せません: " + " ".join(
             message if message.endswith(".") else f"{message}."
             for message in errors
         ))
@@ -1568,11 +1568,11 @@ def checked_group(group: Any) -> dict:
     """
     # 辞書で, 知っている鍵だけ
     if not isinstance(group, dict):
-        raise ValueError("群の選び方は辞書で渡してください")
+        raise ValueError("グループの選び方は辞書で渡してください")
     unknown = [str(key) for key in group if key not in GROUP_KEYS]
     if unknown:
         raise ValueError(
-            f"群の選び方の {', '.join(unknown)} という鍵はありません ("
+            f"グループの選び方の {', '.join(unknown)} という鍵はありません ("
             f"{', '.join(GROUP_KEYS)} のどれか)"
         )
 
@@ -1580,7 +1580,7 @@ def checked_group(group: Any) -> dict:
     chosen = dict(group)
     k = chosen.get("k")
     if isinstance(k, bool):
-        raise ValueError("群の数は 2 以上の整数で答えてください")
+        raise ValueError("グループの数は 2 以上の整数で答えてください")
     if isinstance(k, float) and k.is_integer():
         chosen["k"] = int(k)
 

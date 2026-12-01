@@ -204,7 +204,7 @@ def table_encoding(
         )
     if dataset.target is not None:
         raise ValueError(
-            f"{location} には目的の列 ({dataset.target}) があります. 目的の"
+            f"{location} には目的変数 ({dataset.target}) があります. 目的の"
             "列の無いレシピ (task: none) で書き出してください"
         )
     if "train" not in dataset.frames:

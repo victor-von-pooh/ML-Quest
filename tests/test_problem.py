@@ -764,7 +764,7 @@ def test_uplift_decision() -> None:
 
 def test_guard_metric() -> None:
     """
-    守る指標を書くと続きの問いが要るようになり, 要約に出て, 成功の基準と
+    ガードレール指標を書くと続きの問いが要るようになり, 要約に出て, 成功の基準と
     止める条件へのつなぎを確かめることを確かめる関数
 
     Parameters
@@ -788,7 +788,7 @@ def test_guard_metric() -> None:
     problem = answer(problem, "issue.guard.better", "lower")
     problem = answer(problem, "issue.guard.line", 5)
     problem = answer(problem, "issue.guard.unit", "%")
-    assert any(text.startswith("守る指標: 品切れした品と日の割合")
+    assert any(text.startswith("ガードレール指標: 品切れした品と日の割合")
                and "5 を超えない" in text for text in describe(problem))
     problem = answer(problem, "operation.stop",
                      "品切れした品と日の割合が 5 % を超えたら止める")
@@ -805,7 +805,7 @@ def test_guard_metric() -> None:
     assert "issue.guard.name" in levels(same)["warning"]
     cleared = answer(problem, "issue.guard.name", None)
     assert levels(cleared)["error"] == []
-    assert not any(text.startswith("守る指標") for text in describe(cleared))
+    assert not any(text.startswith("ガードレール指標") for text in describe(cleared))
     assert handoff(cleared)["inference"]["guard"] is None
 
     # 見本の解約の引き止めは守る指標を持ち, 止める条件に入っている
@@ -828,8 +828,8 @@ def test_guard_metric() -> None:
 
 def test_guard_counted() -> None:
     """
-    守る指標がたどり直しで数える量を, 意思決定の型の量から選べ, 受け渡しの
-    推論の守る指標に入ることを確かめる関数
+    ガードレール指標がたどり直しで数える量を, 意思決定の型の量から選べ, 受け渡しの
+    推論のガードレール指標に入ることを確かめる関数
 
     Parameters
     ----------

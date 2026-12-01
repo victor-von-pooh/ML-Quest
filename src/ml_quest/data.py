@@ -1227,13 +1227,13 @@ def suggestions_of(
             guess = "forecasting"
         if guess in ("classification", "regression", "forecasting"):
             items.append(suggestion(
-                f"{PART}.task", [guess], "目的の列の型と, データが時系列か"
+                f"{PART}.task", [guess], "目的変数の型と, データが時系列か"
             ))
     if task == "classification" and target and target in data.frame.columns:
         values = class_values(data.frame[target])
         if 0 < len(values) <= CLASS_UNIQUE:
             items.append(suggestion(f"{PART}.positive", values,
-                                    "目的の列の値 (多い順)"))
+                                    "目的変数の値 (多い順)"))
 
     # 時刻の列, 系列を分ける列, 使ってはいけない列
     if times:
@@ -1306,8 +1306,8 @@ def binary_message(
     ) and len(values) != 2:
         message = (
             f"{DECISION_NAMES[kind]}意思決定は 2 クラスの分類にだけ使えます"
-            f" (目的の列の値は {len(values)} 種類: "
-            f"{', '.join(values[:10])}). 目的の列を 2 つの値 (当たりと, それ"
+            f" (目的変数の値は {len(values)} 種類: "
+            f"{', '.join(values[:10])}). 目的変数を 2 つの値 (当たりと, それ"
             "以外) にまとめた列に答え直すか, 意思決定を「意思決定しない (人"
             "が予測を見て決める)」にしてください"
         )
@@ -1398,7 +1398,7 @@ def data_findings(
     if target and target not in columns:
         found.append(finding(
             "warning", f"{PART}.target.column",
-            f"目的の列 {target} がデータにありません. 目的の列に関わる候補"
+            f"目的変数 {target} がデータにありません. 目的変数に関わる候補"
             "は出せません. 列の名前を答え直してください"
         ))
     elif target and positive:
@@ -1406,7 +1406,7 @@ def data_findings(
         if label_text(number_or_text(positive)) not in values:
             found.append(finding(
                 "warning", f"{PART}.positive",
-                f"当たりのクラス {positive} が目的の列 {target} の値に"
+                f"当たりのクラス {positive} が目的変数 {target} の値に"
                 f"ありません (値: {', '.join(values[:10])})"
             ))
         guess = (profiled.get("target") or {}).get("task")
@@ -1419,7 +1419,7 @@ def data_findings(
         ):
             found.append(finding(
                 "info", f"{PART}.task",
-                f"目的の列 {target} は種類の少ない値なので, 分類とも読めます"
+                f"目的変数 {target} は種類の少ない値なので, 分類とも読めます"
                 " (量を決めるなら回帰か時系列の予測のまま)"
             ))
 
@@ -1436,7 +1436,7 @@ def data_findings(
                 continue
             found.append(finding(
                 "warning", "information.unknown",
-                f"{', '.join(names)} は目的の列とほぼ同じ動きです. 予測の"
+                f"{', '.join(names)} は目的変数とほぼ同じ動きです. 予測の"
                 "時点で分からないなら, 分からない列に入れてください (分かる"
                 "なら使ってよい)"
             ))
@@ -1706,7 +1706,7 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     positive = active_value(problem, f"{PART}.positive")
     reason = None
     if not target or target not in frame.columns:
-        reason = "目的の列がデータに無いので, 今のやり方の損は求めません"
+        reason = "目的変数がデータに無いので, 今のやり方の損は求めません"
     elif kind == "select":
         reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
                   "今のやり方の得は求めません (試して確かめます)")

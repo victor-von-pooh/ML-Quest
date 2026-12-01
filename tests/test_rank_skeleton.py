@@ -701,7 +701,7 @@ def script_module(root: Path) -> ModuleType:
 
 def test_rank_functions(tmp_path: Path) -> None:
     """
-    書き出した train.py の, 時刻の順の分割と Recall@K と NDCG の数え方を
+    書き出した train.py の, 時刻の順の分割と Recall@K と NDCG の求め方を
     確かめる関数
 
     Parameters
@@ -888,7 +888,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
 
 def test_rank_metrics_found(tmp_path: Path) -> None:
     """
-    書き出した骨組みの Recall@K と NDCG が, ML-Found の数え方 (正解の無い
+    書き出した骨組みの Recall@K と NDCG が, ML-Found の求め方 (正解の無い
     利用者を数えない, 数える利用者がいなければ 0) と手で数えた値になる
     ことを確かめる関数
 

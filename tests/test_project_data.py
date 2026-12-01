@@ -361,7 +361,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
 def test_make_project_check_errors(tmp_path: Path) -> None:
     """
     問題の設定の確かめの error のうち, 骨組みを組めるもの (確かめ方, 損得
-    など) は「それでも書き出す」で書き出せ, 組めないもの (目的の列など) は
+    など) は「それでも書き出す」で書き出せ, 組めないもの (目的変数など) は
     止まることと, 覚えておいた分析の結果を渡せることを確かめる関数
 
     Parameters
@@ -1018,7 +1018,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
 
 def test_recipe_target_dropped() -> None:
     """
-    目的の列を落とすレシピを誤りにし, 前の目的の列を落とすと選ぶと最後の
+    目的変数を落とすレシピを誤りにし, 前の目的変数を落とすと選ぶと最後の
     手順で落とすことを確かめる関数
 
     Parameters
@@ -1126,7 +1126,7 @@ def test_record_project(tmp_path: Path) -> None:
 def test_config_requires(tmp_path: Path) -> None:
     """
     骨組みの config の requires に, 学習のスクリプトが読み込むライブラリと
-    問題の設定から要る機能が入ることを確かめる関数
+    問題の設定から必要な機能が入ることを確かめる関数
 
     Parameters
     ----------

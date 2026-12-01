@@ -478,7 +478,7 @@ def test_series_by_two_columns(tmp_path: Path) -> None:
 
 def test_decision_needs_two_classes(tmp_path: Path) -> None:
     """
-    対象を選ぶ意思決定の分類で, 目的の列の値が 2 種類でなければデータの
+    対象を選ぶ意思決定の分類で, 目的変数の値が 2 種類でなければデータの
     確かめが誤りにし, 2 種類なら誤りにしないことを確かめる関数
 
     Parameters

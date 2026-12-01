@@ -443,21 +443,21 @@ def check_task(problem: dict) -> list[dict]:
     series = active_value(problem, f"{PART}.series_by") or []
     if time_column and time_column == target:
         found.append(finding("error", f"{PART}.time_column",
-                             "時刻の列が目的の列と同じです. 別の列を選んでください"))
+                             "時刻の列が目的変数と同じです. 別の列を選んでください"))
     if time_column and time_column in series:
         found.append(finding("error", f"{PART}.series_by",
                              "系列を分ける列に時刻の列が入っています. 外してください"))
     if target and target in series:
         found.append(finding("error", f"{PART}.series_by",
-                             "系列を分ける列に目的の列が入っています. 外してください"))
+                             "系列を分ける列に目的変数が入っています. 外してください"))
     split_time = active_value(problem, f"{PART}.split_time_column")
     if split_time and split_time == target:
         found.append(finding("error", f"{PART}.split_time_column",
-                             "時刻の順で分ける列が目的の列です. 別の列を選んでください"))
+                             "時刻の順で分ける列が目的変数です. 別の列を選んでください"))
     group = active_value(problem, f"{PART}.group_column")
     if group and group in (target, time_column, split_time):
         found.append(finding("error", f"{PART}.group_column",
-                             "相手をまとめる列が目的の列か時刻の列です. 別の列を選んでください"))
+                             "相手をまとめる列が目的変数か時刻の列です. 別の列を選んでください"))
 
     # 何期先までと, 何期前まで分かるか (1 以上の整数)
     for key, name in ((f"{PART}.horizon", "何期先まで"),
@@ -535,8 +535,8 @@ def check_information(problem: dict) -> list[dict]:
     if target and target in known:
         found.append(finding(
             "error", "information.known",
-            f"目的の列 {target} が予測の時点で分かる列に入っています. 分かる"
-            "なら予測は要りません (過去の値はデータの分析で作るので, 目的の列"
+            f"目的変数 {target} が予測の時点で分かる列に入っています. 分かる"
+            "なら予測は要りません (過去の値はデータの分析で作るので, 目的変数"
             "そのものは入れません)"
         ))
     for key, others in (("information.unknown", unknown),
@@ -1555,7 +1555,7 @@ def check_group(problem: dict) -> list[dict]:
     if taken:
         found.append(finding(
             "error", f"{PART}.group.columns",
-            f"群を作る列 {', '.join(taken)} は群の要約か 1 件の鍵 ("
+            f"グループ分けに使う列 {', '.join(taken)} はグループの要約か 1 件の鍵 ("
             f"{', '.join(GROUP_TAKEN)}) と同じ名前です. 名前を変えた列を"
             "作ってから選んでください"
         ))
@@ -1567,13 +1567,13 @@ def check_group(problem: dict) -> list[dict]:
     elif name and name in used:
         found.append(finding(
             "error", key,
-            f"{name} は群を作るのに使う列にもあります. 行を見分ける列は群を"
+            f"{name} はグループ分けに使う列にもあります. 行を見分ける列はグループを"
             "作るのに使わないので, どちらかから外してください"
         ))
     if name in GROUP_ASSIGNED:
         found.append(finding(
             "error", key,
-            f"行を見分ける列 {name} は群の割り当ての表の列 ("
+            f"行を見分ける列 {name} はグループの割り当ての表の列 ("
             f"{', '.join(GROUP_ASSIGNED)}) と同じ名前です. 名前を変えた列を"
             "作ってから選んでください"
         ))
@@ -1604,7 +1604,7 @@ def check_group_k(problem: dict) -> list[dict]:
         or not float(k).is_integer() or k < 2
     ):
         found.append(finding("error", f"{PART}.group.k",
-                             "群の数は 2 以上の整数にしてください"))
+                             "グループの数は 2 以上の整数にしてください"))
 
     return found
 
@@ -2679,7 +2679,7 @@ def check_guard(problem: dict) -> list[dict]:
     if name.strip() == str(get_value(problem, "issue.kpi.name") or "").strip():
         found.append(finding(
             "warning", "issue.guard.name",
-            "守る指標が解けたと言える指標と同じです. 良くしたい数字と引き"
+            "ガードレール指標が解けたと言える指標と同じです. 良くしたい数字と引き"
             "換えに悪くなりうる別の数字を書いてください"
         ))
     line = active_value(problem, "issue.guard.line")
@@ -2692,7 +2692,7 @@ def check_guard(problem: dict) -> list[dict]:
         None, "lower", "higher"
     ):
         found.append(finding("error", "issue.guard.better",
-                             "守る指標の向きは lower か higher にしてください"))
+                             "ガードレール指標の向きは lower か higher にしてください"))
     found += check_guard_counted(problem, line)
     texts = [str(active_value(problem, key) or "")
              for key in ("verification.success", "operation.stop")]
@@ -2701,7 +2701,7 @@ def check_guard(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "info", "verification.success",
-            f"守る指標 ({name.strip()}) が成功の基準 (9) にも止める条件 "
+            f"ガードレール指標 ({name.strip()}) が成功の基準 (9) にも止める条件 "
             "(10) にもありません. 守る線を割ったら成功と言わない, 止める, "
             "と書いておくと, 良くしたい数字だけを追わずに済みます"
         ))
@@ -2736,7 +2736,7 @@ def check_guard_counted(problem: dict, line: Any) -> list[dict]:
     if counted not in counts:
         found.append(finding(
             "error", "issue.guard.counted",
-            f"守る指標が数える量の {counted} は"
+            f"ガードレール指標が数える量の {counted} は"
             f"{DECISION_NAMES.get(str(kind), kind)}意思決定では数えられません. "
             "選び直してください"
         ))
@@ -2746,7 +2746,7 @@ def check_guard_counted(problem: dict, line: Any) -> list[dict]:
     ):
         found.append(finding(
             "error", "issue.guard.line",
-            f"守る指標が数える量 ({counts[counted]['description']}) は 0 から"
+            f"ガードレール指標が数える量 ({counts[counted]['description']}) は 0 から"
             " 1 の割合なので, 守る線も 0 から 1 で書いてください (5 % なら "
             "0.05)"
         ))

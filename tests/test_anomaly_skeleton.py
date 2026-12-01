@@ -771,7 +771,7 @@ def test_anomaly_unlabeled(tmp_path: Path) -> None:
 
 def check_inference(run: Path, source: Path, rows: int) -> None:
     """
-    推論の一式の度合いが実験の度合いと同じかを確かめる関数
+    推論パッケージの度合いが実験の度合いと同じかを確かめる関数
 
     Parameters
     ----------

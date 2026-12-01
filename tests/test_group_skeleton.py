@@ -46,9 +46,9 @@ def group_problem() -> dict:
     Returns
     ----------
     problem: dict
-        まとめるで出力の形が群, 指標がシルエット係数で, 群を作る列, 群の数,
-        安定性の数え方に答えた問題の設定 (データは入れていない. 見本の
-        守る指標の答えは残す)
+        まとめるで出力の形がグループ, 指標がシルエット係数で, グループ分けに使う列, グループの数,
+        安定性の求め方に答えた問題の設定 (データは入れていない. 見本の
+        ガードレール指標の答えは残す)
     """
     # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
     problem = example_problem("解約の引き止め")
@@ -59,10 +59,10 @@ def group_problem() -> dict:
     for key, value in [("role", "group"), ("unit", "row"),
                        ("output", "cluster"), ("target.source", "none"),
                        ("method", "scratch"),
-                       ("what", "顧客の群"), ("item", "顧客 1 人"),
+                       ("what", "顧客のグループ"), ("item", "顧客 1 人"),
                        ("baseline", "今の区分 (地域)"),
                        ("evaluation.metric", "silhouette"),
-                       ("evaluation.link", "群ごとに連絡の仕方を変える"),
+                       ("evaluation.link", "グループごとに連絡の仕方を変える"),
                        ("group.columns", ["spend", "visits", "region"]),
                        ("group.id", "customer"), ("group.k", GROUPS),
                        ("group.stability", "seed")]:
@@ -73,7 +73,7 @@ def group_problem() -> dict:
 
 def write_rows(root: Path) -> Path:
     """
-    3 つのはっきりした群のある, 合成の顧客の表の CSV を作る関数
+    3 つのはっきりしたグループのある, 合成の顧客の表の CSV を作る関数
 
     Parameters
     ----------
@@ -160,7 +160,7 @@ def load_script(project: Path) -> dict:
 
 def test_group_questions() -> None:
     """
-    まとめるの問いが, まとめるで学習するときだけ出て, 守る指標の問いが
+    まとめるの問いが, まとめるで学習するときだけ出て, ガードレール指標の問いが
     出ず, 足りない答えと食い違いを確かめることを確かめる関数
 
     Parameters
@@ -193,7 +193,7 @@ def test_group_questions() -> None:
     assert problem["issue"]["guard"]["name"]
     assert not [item for item in check(problem)
                 if item["id"].startswith("issue.guard")]
-    assert not any(sentence.startswith("守る指標")
+    assert not any(sentence.startswith("ガードレール指標")
                    for sentence in describe(problem))
 
     # 機械学習を使わない場合と他の受け持ちでは守る指標を問い, 群の問いは
@@ -223,7 +223,7 @@ def test_group_questions() -> None:
     same = answer(problem, f"{PART}.group.id", "spend")
     found = [item for item in check(same) if item["level"] == "error"]
     assert [item["id"] for item in found] == [f"{PART}.group.id"]
-    assert "群を作るのに使う列にもあります" in found[0]["message"]
+    assert "グループ分けに使う列にもあります" in found[0]["message"]
 
     # 群の割り当ての表の列と同じ名前の行を見分ける列と, ML-EDA の群の要約
     # が受け付けない名前の群を作る列
@@ -232,13 +232,13 @@ def test_group_questions() -> None:
         taken = answer(taken, f"{PART}.group.id", name)
         found = [item for item in check(taken) if item["level"] == "error"]
         assert [item["id"] for item in found] == [f"{PART}.group.id"]
-        assert "群の割り当ての表の列" in found[0]["message"]
+        assert "グループの割り当ての表の列" in found[0]["message"]
     for name in ("group", "rows", "share", "stability", "id", "split"):
         taken = answer(problem, "information.columns", [*COLUMNS, name])
         taken = answer(taken, f"{PART}.group.columns", ["spend", name])
         found = [item for item in check(taken) if item["level"] == "error"]
         assert [item["id"] for item in found] == [f"{PART}.group.columns"]
-        assert f"群を作る列 {name} は群の要約か 1 件の鍵" in (
+        assert f"グループ分けに使う列 {name} はグループの要約か 1 件の鍵" in (
             found[0]["message"]
         )
     unknown = json.loads(json.dumps(problem))
@@ -264,7 +264,7 @@ def test_group_questions() -> None:
 
 def test_group_names_match_eda() -> None:
     """
-    群を作る列にできない名前が, ML-EDA の群の要約が受け付けない名前と同じ
+    グループ分けに使う列にできない名前が, ML-EDA のグループの要約が受け付けない名前と同じ
     ことを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters
@@ -284,8 +284,8 @@ def test_group_names_match_eda() -> None:
 
 def test_group_handoff() -> None:
     """
-    まとめるの問題の設定が渡せ, 分割は無作為で, 群を作る列, 群の数と安定性
-    の数え方が渡り, 守る指標と意思決定が None になることを確かめる関数
+    まとめるの問題の設定が渡せ, 分割は無作為で, グループ分けに使う列, グループの数と安定性
+    の求め方が渡り, ガードレール指標と意思決定が None になることを確かめる関数
 
     Parameters
     ----------
@@ -311,7 +311,7 @@ def test_group_handoff() -> None:
     assert stages["inference"]["guard"] is None
     assert stages["inference"]["decision"] is None
     assert stages["rank"] is None
-    assert any("3 つの群" in sentence and "種を変えて作り直す" in sentence
+    assert any("3 つのグループ" in sentence and "種を変えて作り直す" in sentence
                for sentence in describe(problem))
 
     # 損失でも書き出せる. 行を見分ける列は任意. 群の数は整数で渡る
@@ -363,7 +363,7 @@ def test_group_errors(tmp_path: Path) -> None:
 
 def test_apply_group(tmp_path: Path) -> None:
     """
-    群の選び方を書き戻すと, 答え, 確かめ, 受け渡しと骨組みの config が
+    グループの選び方を書き戻すと, 答え, 確かめ, 受け渡しと骨組みの config が
     選んだ値と同じになり, 変えた点の文が残ることを確かめる関数
 
     Parameters
@@ -388,9 +388,9 @@ def test_apply_group(tmp_path: Path) -> None:
         "stability": "sample",
     }
     assert result["changes"] == [
-        "群を作る列を visits, region に書き戻した",
-        "行を見分ける列を spend に書き戻した", "群の数を 5 に書き戻した",
-        "群の安定性の数え方を sample に書き戻した",
+        "グループ分けに使う列を visits, region に書き戻した",
+        "行を見分ける列を spend に書き戻した", "グループの数を 5 に書き戻した",
+        "グループの安定性の求め方を sample に書き戻した",
     ]
     assert [item for item in check(updated) if item["level"] == "error"] == []
     expected = {"columns": ["visits", "region"], "id": "spend", "k": 5,
@@ -413,14 +413,14 @@ def test_apply_group(tmp_path: Path) -> None:
     # 書き出したプロジェクトの記録があれば, 書き出し直しの案内を添える
     recorded = record_project(problem, tmp_path / "project")
     moved = apply_group(recorded, {"k": 4})
-    assert moved["changes"][0] == "群の数を 4 に書き戻した"
+    assert moved["changes"][0] == "グループの数を 4 に書き戻した"
     assert "書き出し直して" in moved["changes"][-1]
     assert apply_group(recorded, {"k": GROUPS})["changes"] == []
 
 
 def test_apply_group_refuses() -> None:
     """
-    群の選び方の形の誤りと, まとめるの確かめを通らない値と, まとめるで
+    グループの選び方の形の誤りと, まとめるの確かめを通らない値と, まとめるで
     学習しない受け持ちを断ることを確かめる関数
 
     Parameters
@@ -435,11 +435,11 @@ def test_apply_group_refuses() -> None:
     problem = group_problem()
     for group, words in (
         (["spend"], "辞書"), ({"size": 3}, "size"),
-        ({"columns": []}, "群を作る列"), ({"columns": [""]}, "群を作る列"),
-        ({"columns": ["", None]}, "群を作る列"), ({"k": None}, "群の数"),
-        ({"k": ""}, "群の数"), ({"k": "  "}, "群の数"),
-        ({"k": True}, "2 以上の整数"), ({"stability": ""}, "数え方"),
-        ({"stability": None}, "数え方"),
+        ({"columns": []}, "グループ分けに使う列"), ({"columns": [""]}, "グループ分けに使う列"),
+        ({"columns": ["", None]}, "グループ分けに使う列"), ({"k": None}, "グループの数"),
+        ({"k": ""}, "グループの数"), ({"k": "  "}, "グループの数"),
+        ({"k": True}, "2 以上の整数"), ({"stability": ""}, "求め方"),
+        ({"stability": None}, "求め方"),
         ({"stability": "bootstrap"}, "stability"),
         ({"columns": ["spend", "price"]}, "price"),
     ):
@@ -449,9 +449,9 @@ def test_apply_group_refuses() -> None:
     # まとめるの確かめ (決まった名前, 重なり, 群の数) を通らない値
     named = answer(problem, "information.columns", [*COLUMNS, *GROUP_TAKEN])
     for group, words in (
-        ({"columns": ["spend", "share"]}, "群の要約"),
+        ({"columns": ["spend", "share"]}, "グループの要約"),
         ({"id": "split"}, "割り当ての表"),
-        ({"id": "spend"}, "群を作るのに使う列にも"),
+        ({"id": "spend"}, "グループ分けに使う列にも"),
         ({"k": 1}, "2 以上の整数"), ({"k": 2.5}, "2 以上の整数"),
     ):
         with pytest.raises(ValueError, match=words):
@@ -468,7 +468,7 @@ def test_apply_group_refuses() -> None:
     ]
 
     # まとめるでない受け持ちと, レシピの書き戻しの誤り
-    with pytest.raises(ValueError, match="まとめるで学習する"):
+    with pytest.raises(ValueError, match="「クラスタリングする」で学習する"):
         apply_group(example_problem("総菜を作る量"), {"k": 4})
     with pytest.raises(ValueError):
         apply_recipe(problem, {"target": "spend"})
@@ -500,7 +500,7 @@ def test_group_project(tmp_path: Path) -> None:
     script = (project / "train.py").read_text(encoding="utf-8")
     ast.parse(script)
     assert 'ROLE = "group"' in script and 'OUTPUT = "cluster"' in script
-    assert 'PREDICT = "顧客の群"' in script
+    assert 'PREDICT = "顧客のグループ"' in script
     assert "PlaceholderModel" in script
     assert "make_group_bundle" in script and "guard" not in script
     assert all(len(line) <= 79 for line in script.splitlines())
@@ -546,7 +546,7 @@ def test_group_project(tmp_path: Path) -> None:
 
 def test_group_functions(tmp_path: Path) -> None:
     """
-    書き出した train.py の, k-means, 一致とまとまりの数え方, 列の符号化と
+    書き出した train.py の, k-means, 一致とまとまりの求め方, 列の符号化と
     崩し方, 行の分け方を確かめる関数 (PyTorch と段階のライブラリが無ければ
     飛ばす)
 
@@ -648,7 +648,7 @@ def test_group_functions(tmp_path: Path) -> None:
     )
     frame, ids = names["read_rows"](path, plain)
     assert list(frame.columns) == ["spend"] and ids.tolist() == ["x", "y"]
-    for change, words in (({"columns": ["spend", "id"]}, "群を作る列 id"),
+    for change, words in (({"columns": ["spend", "id"]}, "グループ分けに使う列 id"),
                           ({"id": "split"}, "行を見分ける列 split")):
         changed = omegaconf.OmegaConf.merge(plain, {"group": change})
         with pytest.raises(ValueError, match=words):
@@ -658,7 +658,7 @@ def test_group_functions(tmp_path: Path) -> None:
 def test_group_training(tmp_path: Path) -> None:
     """
     まとめるの骨組みを書き換えずに仮のモデルで学び, シルエット係数で最良を
-    選び, 群の安定性と群の要約, 群の割り当てを残すことと, 標本を変えて
+    選び, グループの安定性とグループの要約, グループの割り当てを残すことと, 標本を変えて
     数える場合と, 大きさの合わない定義で出力先を作る前に止まることを確かめ
     る関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -687,7 +687,7 @@ def test_group_training(tmp_path: Path) -> None:
     run = runs[0].parent
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "まとめるもの: 顧客の群" in log
+    assert "まとめるもの: 顧客のグループ" in log
     assert "train 192 行, valid 48 行" in log
     assert "符号化した行の幅: 5" in log
     assert "推論の一式を作りません" in log
@@ -810,8 +810,8 @@ def test_group_training(tmp_path: Path) -> None:
 
 def check_bundle(run: Path, dataset: Path) -> None:
     """
-    定義で学んだ実験の中に群分けの一式 (版 9) ができ, 学習の表の割り当て
-    直しと一式の推論の群と群の要約が, 実験の割り当てと群の要約と同じこと
+    定義で学んだ実験の中にグループ分けの一式 (版 9) ができ, 学習の表の割り当て
+    直しと一式の推論のグループとグループの要約が, 実験の割り当てとグループの要約と同じこと
     を確かめる関数 (ML-Inference が無ければ飛ばす)
 
     Parameters

@@ -499,7 +499,7 @@ def test_demand_same_costs(tmp_path: Path) -> None:
 
 def test_demand_bundle(tmp_path: Path) -> None:
     """
-    ML-ModelControl の同梱の例 tabular_demand の定義で学び, 推論の一式の
+    ML-ModelControl の同梱の例 tabular_demand の定義で学び, 推論パッケージの
     発注の数が実験の発注の数と合い, 既定の判断が発注の判断であることを
     確かめる関数
 

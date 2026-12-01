@@ -178,7 +178,7 @@ def test_policy_guards_handoff() -> None:
 
 def test_required_features() -> None:
     """
-    要る機能が答えから決まり, 要らなくなった問いの古い答えを使わない
+    必要な機能が答えから決まり, 要らなくなった問いの古い答えを使わない
     ことを確かめる関数
 
     Parameters
@@ -460,7 +460,7 @@ def test_env_id() -> None:
 
 def test_describe_and_version(tmp_path: Path) -> None:
     """
-    要約に守りと要る機能が出て, 版を上げずに読み書きできることを確かめる
+    要約に守りと必要な機能が出て, 版を上げずに読み書きできることを確かめる
     関数
 
     Parameters
@@ -478,7 +478,7 @@ def test_describe_and_version(tmp_path: Path) -> None:
     assert any(text.startswith("方策の守り: 行動の上限 各関節")
                and "元の制御" in text and "決める人 設備の責任者" in text
                for text in sentences)
-    assert "要る機能: rl, mujoco" in sentences
+    assert "必要な機能: rl, mujoco" in sentences
 
     # 版は 2 のまま, 読み直しても同じ
     assert FORMAT_VERSION == 2
@@ -491,7 +491,7 @@ def test_describe_and_version(tmp_path: Path) -> None:
 
 def test_features_match_ml_found() -> None:
     """
-    要る機能の名前が ML-Found の登録簿にあることを確かめる関数
+    必要な機能の名前が ML-Found の登録簿にあることを確かめる関数
 
     ML-Found が入っていなければ飛ばす
 

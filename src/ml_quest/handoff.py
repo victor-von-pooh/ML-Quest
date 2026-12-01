@@ -21,7 +21,7 @@ from ml_quest.questions import (
 from ml_quest.requirements import required_features
 
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
-NO_ML = "機械学習を使わない問題は後ろの段階に渡すものがありません"
+NO_ML = "機械学習を使わない問題は後続の段階に渡すものがありません"
 
 # 方策の守りの項目 (ML-Found の make_guards と safety_key に渡す答え)
 POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
@@ -1539,7 +1539,7 @@ def describe(problem: dict) -> list[str]:
         task = tasks.get(str(value(problem, f"{PART}.task")), "")
         target = value(problem, f"{PART}.target.column")
         details = [part for part in (
-            task, f"目的の列 {target}" if target else ""
+            task, f"目的変数 {target}" if target else ""
         ) if part]
         head = ("機械学習で予測すること" if predicts
                 else f"機械学習の受け持ち ({role})" if role
@@ -1588,9 +1588,9 @@ def describe(problem: dict) -> list[str]:
         method = stabilities.get(str(group["stability"]))
         sentences.append(
             f"まとめ方: {', '.join(map(str, group['columns']))} の列から"
-            + (f" {group['k']} つの群" if group["k"] else "群")
+            + (f" {group['k']} つのグループ" if group["k"] else "グループ")
             + "を作る"
-            + (f" (群の安定性は{method}ときの一致で数える)" if method
+            + (f" (グループの安定性は{method}ときの一致で数える)" if method
                else "")
         )
     if is_ready_group_part(problem):
@@ -1600,13 +1600,13 @@ def describe(problem: dict) -> list[str]:
         )
         sentences.append(
             "まとめ方: 写真を既製のモデルの埋め込みで"
-            + (f" {k} つの群" if k else "群") + "に分ける"
-            + (f" (群の安定性は{method}ときの一致で数える)" if method
+            + (f" {k} つのグループ" if k else "グループ") + "に分ける"
+            + (f" (グループの安定性は{method}ときの一致で数える)" if method
                else "")
         )
     features = required_features(problem)
     if features:
-        sentences.append("要る機能: " + ", ".join(features))
+        sentences.append("必要な機能: " + ", ".join(features))
     if value(problem, "verification.success"):
         sentences.append(
             f"成功の基準: {value(problem, 'verification.success')}"
@@ -1728,7 +1728,7 @@ def guard_text(guard: dict) -> str:
         parts.append(f"守る線 {number_text(line)}")
     if guard.get("measure"):
         parts.append(f"測り方: {guard['measure']}")
-    text = f"守る指標: {str(guard['name']).strip()}" + (
+    text = f"ガードレール指標: {str(guard['name']).strip()}" + (
         f" ({'. '.join(parts)})" if parts else ""
     )
 

@@ -297,7 +297,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("issue.kpi.target", 5),
         ("decomposition", [
             {"cause": "似た見た目の商品を人が全て見比べる",
-             "lever": "既製のモデルの埋め込みで写真を群に分け, 人は群を"
+             "lever": "既製のモデルの埋め込みで写真をグループに分け, 人はグループを"
                       "見て名前を付けるだけにする", "ml": True},
             {"cause": "棚の名前の付け方が決まっていない",
              "lever": "棚の名前の決まりを作る", "ml": False},
@@ -306,7 +306,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.who", "通販の売り場の担当"),
         ("action.when", "新しい商品の写真が届いたとき"),
         ("ml.use", True),
-        ("ml.reason", "見た目の似方は決まりで書けない. 正解の群は無いが, "
+        ("ml.reason", "見た目の似方は決まりで書けない. 正解のグループは無いが, "
                       "画像の分類の既製のモデルの埋め込みで似た写真が近く"
                       "なるので学習しない"),
         (f"{PART}.role", "group"),
@@ -321,15 +321,15 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
                                  "92f331f675d0c63038f0ba"),
         (f"{PART}.group.k", 4),
         (f"{PART}.group.stability", "seed"),
-        (f"{PART}.what", "見た目の似た商品の群"),
+        (f"{PART}.what", "見た目の似た商品のグループ"),
         (f"{PART}.item", "商品の写真 1 枚"),
         (f"{PART}.baseline", "担当が写真を見比べて手で分ける"),
         (f"{PART}.consumer", "human"),
         ("verification.method", "trial"),
-        ("verification.trial", "1 か月, 群を見ながら棚を作る"),
+        ("verification.trial", "1 か月, グループを見ながら棚を作る"),
         ("verification.success", "棚を作るのにかかる時間が月 5 時間になる"),
         ("operation.review", "月に 1 回"),
-        ("operation.stop", "群を見ても棚に使えないと担当が判断したら止める"),
+        ("operation.stop", "グループを見ても棚に使えないと担当が判断したら止める"),
     ],
     "似た商品の写真を探す (既製の埋め込み)": [
         ("issue.owner", "通販の売り場の担当"),
