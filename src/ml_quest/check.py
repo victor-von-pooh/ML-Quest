@@ -423,8 +423,8 @@ def check_task(problem: dict) -> list[dict]:
         allowed = "か".join(TASK_NAMES[t] for t in DECISION_TASKS[kind])
         found.append(finding(
             "error", "action.decision",
-            f"{DECISION_NAMES[kind]}には{allowed}のタスクが要ります "
-            f"(今は{TASK_NAMES[task]})"
+            f"「{DECISION_NAMES[kind]}」判断には, {allowed}のタスクが"
+            f"必要です (今は{TASK_NAMES[task]})"
         ))
 
     # 分類で行動を決めるなら当たりのクラス
@@ -433,8 +433,8 @@ def check_task(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.positive",
-            f"{DECISION_NAMES[kind]}には当たりのクラス (行動の対象) が要り"
-            "ます"
+            f"「{DECISION_NAMES[kind]}」判断には, 当たりのクラス (行動の"
+            "対象) が必要です"
         ))
 
     # 時刻の列と, 目的の列と系列の列の重なり
@@ -535,9 +535,9 @@ def check_information(problem: dict) -> list[dict]:
     if target and target in known:
         found.append(finding(
             "error", "information.known",
-            f"目的変数 {target} が予測の時点で分かる列に入っています. 分かる"
-            "なら予測は要りません (過去の値はデータの分析で作るので, 目的変数"
-            "そのものは入れません)"
+            f"目的変数 {target} が, 予測の時点で分かる列に入っています. "
+            "予測の時点で分かるなら, 予測は不要です (過去の値はデータの分析"
+            "の段階で作るので, 目的変数そのものは入れません)"
         ))
     for key, others in (("information.unknown", unknown),
                         ("information.forbidden", forbidden)):
@@ -596,25 +596,28 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "order":
         found.append(finding(
             "error", "action.decision",
-            f"{DECISION_NAMES[kind]}判断は予測するで正解の種類が先の期間の"
-            "需要の受け持ちだけです. 列の予測の判断は量を決める, 対象を選ぶ"
-            ", 振り分けるのどれかにしてください"
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「予測する」の受け"
+            "持ちで, 正解の種類が先の期間の需要の場合だけです. "
+            "列の予測では, 「量を決める」「対象を選ぶ」「振り分け"
+            "る」のどれかにしてください"
         ))
         return found
     if kind == "search":
         found.append(finding(
             "error", "action.decision",
-            f"{DECISION_NAMES[kind]}判断は並べるで既製のモデルをそのまま"
-            "使う受け持ち (似た写真を探す) だけです. 列の予測の判断は量を"
-            "決める, 対象を選ぶ, 振り分けるのどれかにしてください"
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「並べる」の受け持"
+            "ちで, 既製のモデルをそのまま使う場合 (似た写真を探す) だけです. "
+            "列の予測では, 「量を決める」「対象を選ぶ」「振り分け"
+            "る」のどれかにしてください"
         ))
         return found
     if kind in ("treat", "price"):
         found.append(finding(
             "error", "action.decision",
-            f"{DECISION_NAMES[kind]}判断は効果を見積もるで方策でなく, 今ある"
-            "記録から学ぶ受け持ちだけです. 予測を使う判断は量を決める, 対象"
-            "を選ぶ, 振り分けるのどれかにしてください"
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「効果を見積もる」"
+            "の受け持ちで, 方策ではなく今ある記録から学習する場合だけです. "
+            "予測を使う判断は, 「量を決める」「対象を選ぶ」「振り分ける」の"
+            "どれかにしてください"
         ))
         return found
     columns = active_value(problem, "information.columns") or []
@@ -1400,8 +1403,8 @@ def search_findings(problem: dict) -> list[dict]:
     if decision.get("type") != "search":
         found.append(finding(
             "error", "action.decision",
-            f"似た写真を探すの判断は「{name}」(search) にしてください (問い"
-            "の写真ごとに, 登録した写真から見た目の近い順に K 件返す)"
+            f"似た写真を探す場合, 判断は「{name}」(search) にしてください "
+            "(問いの写真ごとに, 登録した写真から見た目の近い順に K 件返す)"
         ))
         return found
 
@@ -1718,7 +1721,7 @@ def check_anomaly(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.anomaly.capacity",
-            "人が確かめる件数の上限は 1 以上の整数にしてください"
+            "人が確認する件数の上限は 1 以上の整数にしてください"
         ))
 
     return found
@@ -2105,8 +2108,9 @@ def price_findings(problem: dict) -> list[dict]:
     if decision.get("type") != "price":
         found.append(finding(
             "error", "action.decision",
-            f"値段を変える判断の判断は「{name}」(price) にしてください (商品"
-            "ごとに, 候補の中で上限を超えない, 利益が最も大きい値段を選ぶ)"
+            f"値段を変える判断では, 判断の型を「{name}」(price) にしてくださ"
+            "い (商品ごとに, 候補のうち上限を超えず利益が最も大きい値段を"
+            "選ぶ)"
         ))
         return found
 
@@ -2399,9 +2403,9 @@ def order_findings(problem: dict) -> list[dict]:
     if decision.get("type") != "order":
         found.append(finding(
             "error", "action.decision",
-            f"時間をまたぐ量の判断の判断は「{name}」(order) にしてください ("
-            "商品ごとに, 損の比から決まる水準の分位点から在庫を引いて, 上限"
-            "の中で発注する)"
+            f"時間をまたぐ量の判断では, 判断の型を「{name}」(order) にして"
+            "ください (商品ごとに, 損の比から決まる水準の分位点から在庫を"
+            "引き, 上限の中で発注する)"
         ))
         return found
 
@@ -2432,8 +2436,8 @@ def order_findings(problem: dict) -> list[dict]:
     elif not is_finite_number(limit) or limit < 0:
         found.append(finding(
             "error", "action.decision",
-            "発注の数の上限 (max_order) は 0 以上の数にしてください (守る"
-            "指標なので省けません)"
+            "発注の数の上限 (max_order) は 0 以上の数にしてください "
+            "(ガードレール指標なので省けません)"
         ))
     elif limit < 1:
         found.append(finding(
@@ -2643,7 +2647,8 @@ def check_consumer(problem: dict) -> list[dict]:
         found.append(finding(
             "warning", "action.decision",
             "予測を決まりで自動に決めるのに, 意思決定が「しない」です. "
-            "量, 選ぶ, 振り分けのどれかと損得を書いてください"
+            "「量を決める」「対象を選ぶ」「振り分ける」のどれかと, 損得を"
+            "書いてください"
         ))
     if consumer in ("system", "model") and not active_value(
         problem, f"{PART}.downstream"
@@ -2679,8 +2684,8 @@ def check_guard(problem: dict) -> list[dict]:
     if name.strip() == str(get_value(problem, "issue.kpi.name") or "").strip():
         found.append(finding(
             "warning", "issue.guard.name",
-            "ガードレール指標が解けたと言える指標と同じです. 良くしたい数字と引き"
-            "換えに悪くなりうる別の数字を書いてください"
+            "ガードレール指標が, 課題が解けたと言える指標と同じです. 良くし"
+            "たい数字と引き換えに悪くなりうる, 別の数字を書いてください"
         ))
     line = active_value(problem, "issue.guard.line")
     if line is not None and (

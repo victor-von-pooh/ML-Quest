@@ -475,7 +475,7 @@ def test_describe_and_version(tmp_path: Path) -> None:
     # 要約
     problem = policy_problem()
     sentences = describe(problem)
-    assert any(text.startswith("方策の守り: 行動の上限 各関節")
+    assert any(text.startswith("方策の安全上の制約: 行動の上限 各関節")
                and "元の制御" in text and "決める人 設備の責任者" in text
                for text in sentences)
     assert "必要な機能: rl, mujoco" in sentences

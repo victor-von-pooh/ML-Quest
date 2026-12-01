@@ -1590,7 +1590,7 @@ def describe(problem: dict) -> list[str]:
             f"まとめ方: {', '.join(map(str, group['columns']))} の列から"
             + (f" {group['k']} つのグループ" if group["k"] else "グループ")
             + "を作る"
-            + (f" (グループの安定性は{method}ときの一致で数える)" if method
+            + (f" (グループの安定性は{method}ときの一致で求める)" if method
                else "")
         )
     if is_ready_group_part(problem):
@@ -1601,7 +1601,7 @@ def describe(problem: dict) -> list[str]:
         sentences.append(
             "まとめ方: 写真を既製のモデルの埋め込みで"
             + (f" {k} つのグループ" if k else "グループ") + "に分ける"
-            + (f" (グループの安定性は{method}ときの一致で数える)" if method
+            + (f" (グループの安定性は{method}ときの一致で求める)" if method
                else "")
         )
     features = required_features(problem)
@@ -1652,7 +1652,7 @@ def policy_text(problem: dict) -> str:
     Returns
     ----------
     text: str
-        「方策の守り: 行動の上限 x. 止める条件 y. 外れたら z. 決める人 w」
+        「方策の安全上の制約: 行動の上限 x. 止める条件 y. 外れたら z. 決める人 w」
         の形 (答えた項目だけ)
     """
     # 答えた項目だけの並び (外れたときの動きは名前)
@@ -1671,7 +1671,7 @@ def policy_text(problem: dict) -> str:
     ]
     parts = [f"{name} {item}" for name, item in items
              if item is not None and item != ""]
-    text = "方策の守り: " + ". ".join(parts)
+    text = "方策の安全上の制約: " + ". ".join(parts)
 
     return text
 

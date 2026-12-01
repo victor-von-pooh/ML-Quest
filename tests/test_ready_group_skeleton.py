@@ -271,7 +271,7 @@ def test_ready_group_handoff() -> None:
     assert any(sentence.startswith("学習せずに使う既製のモデル: torchvision")
                for sentence in sentences)
     assert ("まとめ方: 写真を既製のモデルの埋め込みで 4 つのグループに分ける "
-            "(グループの安定性は種を変えて作り直すときの一致で数える)") in sentences
+            "(グループの安定性は種を変えて作り直すときの一致で求める)") in sentences
 
 
 def test_ready_group_apply(tmp_path: Path) -> None:
