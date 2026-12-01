@@ -71,7 +71,7 @@ def write_log(root: Path, kind: str = "binary") -> Path:
 
 def export_log(problem: dict, project: Path) -> Path:
     """
-    データを入れた問題の設定のレシピの雛形で, 骨組みの場所に介入の記録の
+    データを入れた問題の設定のレシピの雛形で, 雛形の場所に介入の記録の
     表を書き出す関数
 
     Parameters
@@ -102,7 +102,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -171,7 +171,7 @@ def read_evaluation(run: Path, name: str) -> dict:
 
 def test_uplift_project(tmp_path: Path) -> None:
     """
-    データを入れない効果の見積もりの問題の設定から骨組みを書き出し, config,
+    データを入れない効果の見積もりの問題の設定から雛形を書き出し, config,
     README, スクリプトを確かめ, データセットが無ければ案内して止まることを
     確かめる関数
 
@@ -251,7 +251,7 @@ def test_uplift_project(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["binary", "amount"])
 def test_uplift_training(tmp_path: Path, kind: str) -> None:
     """
-    特徴で効果の違う顧客の合成の表で, 効果の見積もりの骨組みを仮のモデルで
+    特徴で効果の違う顧客の合成の表で, 効果の見積もりの雛形を仮のモデルで
     書き換えずに動かし, 行ごとの効果, Qini の曲線と係数, 上位 K 割の効果の
     差, 効果の決め方の成果物を確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
@@ -549,7 +549,7 @@ def single_problem(kind: str = "binary") -> dict:
 
 def test_s_learner_project(tmp_path: Path) -> None:
     """
-    S-learner の問題の設定から書き出した骨組みの, スクリプト, config,
+    S-learner の問題の設定から書き出した雛形の, スクリプト, config,
     README の効果の決め方と入力と出力を確かめる関数
 
     Parameters
@@ -589,7 +589,7 @@ def test_s_learner_project(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["binary", "amount"])
 def test_s_learner_training(tmp_path: Path, kind: str) -> None:
     """
-    S-learner の骨組みを仮のモデルで書き換えずに動かし, 効果の評価と
+    S-learner の雛形を仮のモデルで書き換えずに動かし, 効果の評価と
     効果の決め方の成果物を確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
 

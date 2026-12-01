@@ -79,12 +79,12 @@ WIDTHS = {"features": 5, "users": 3, "items": 4, "observations": 5}
 
 def problem_of(kind: str, extra: Optional[dict] = None) -> dict:
     """
-    骨組みの型に合う問題の設定を作る関数
+    雛形の型に合う問題の設定を作る関数
 
     Parameters
     ----------
     kind: str
-        骨組みの型 (ANSWERS の鍵)
+        雛形の型 (ANSWERS の鍵)
     extra: Optional[dict] = None
         さらに書く答え
 
@@ -124,7 +124,7 @@ def ids_of(found: list[dict]) -> list[str]:
 
 def test_model_contract_every_type() -> None:
     """
-    骨組みの型ごとの約束の入力と出力の名前を確かめる関数
+    雛形の型ごとの約束の入力と出力の名前を確かめる関数
 
     Parameters
     ----------
@@ -244,7 +244,7 @@ def test_check_model_contract_matches() -> None:
 
 def test_check_model_contract_named() -> None:
     """
-    名前を決めた骨組みで, 名前と最後の大きさの食い違いを確かめる関数
+    名前を決めた雛形で, 名前と最後の大きさの食い違いを確かめる関数
 
     Parameters
     ----------
@@ -299,7 +299,7 @@ def test_check_model_contract_named() -> None:
 
 def test_check_model_contract_free() -> None:
     """
-    名前を問わない骨組みで, 数と型と最後の大きさの食い違いを確かめる関数
+    名前を問わない雛形で, 数と型と最後の大きさの食い違いを確かめる関数
 
     Parameters
     ----------

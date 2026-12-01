@@ -124,7 +124,7 @@ def attached(root: Path) -> dict:
 
 def export(problem: dict, project: Path) -> Path:
     """
-    レシピの雛形で, 骨組みの場所にデータセットを書き出す関数
+    レシピの雛形で, 雛形の場所にデータセットを書き出す関数
 
     Parameters
     ----------
@@ -177,7 +177,7 @@ def denoiser_spec() -> dict:
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -358,7 +358,7 @@ def test_table_loaders() -> None:
 
 def test_table_project(tmp_path: Path) -> None:
     """
-    表を入れた表の生成の問題の設定から骨組みを書き出し, 案内どおりに
+    表を入れた表の生成の問題の設定から雛形を書き出し, 案内どおりに
     データセットを書き出せることを確かめる関数
 
     Parameters
@@ -527,7 +527,7 @@ def test_table_old_found(tmp_path: Path) -> None:
 
 def test_table_training(tmp_path: Path) -> None:
     """
-    表の生成の骨組みを書き換えずに同梱の例の幅を合わせた定義で学び, ノイズ
+    表の生成の雛形を書き換えずに同梱の例の幅を合わせた定義で学び, ノイズ
     だけの推論パッケージの返す表が見本の表とほぼ同じになることを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -615,7 +615,7 @@ def script_module(root: Path) -> ModuleType:
     Parameters
     ----------
     root: Path
-        骨組みを書き出す場所
+        雛形を書き出す場所
 
     Returns
     ----------
@@ -637,7 +637,7 @@ def script_module(root: Path) -> ModuleType:
 
 def test_table_functions(tmp_path: Path) -> None:
     """
-    骨組みの列の符号化と分布の近さの関数を, 小さな表と手計算で確かめる関数
+    雛形の列の符号化と分布の近さの関数を, 小さな表と手計算で確かめる関数
     (PyTorch, ML-EDA, ML-Found が無ければ飛ばす)
 
     Parameters

@@ -9,7 +9,7 @@
 - **受け渡し**: 後続の段階 (データの分析, モデルの作成・選定, 学習・評価, 推論) が必要とする値, 必要な機能 (強化学習, MuJoCo, ROS2, CUDA), 方策の安全上の制約, 書き出した学習のプロジェクトの場所をまとめて返す
 - **データからの候補**: 手元のデータを渡すと, 答えの候補と, 今のやり方での損失 (指標の今の値の候補) を返す (ML-EDA を使う)
 - **損得の値の幅**: 損得と制約の値を幅の中で変えたとき, 次の値がどう変わるかを返す: 判断に使う値 (置く水準, 得になる確率の下限, 回すしきい値), 件数の上限, データで求めた今のやり方の損失
-- **骨組み**: 学習のプロジェクト ([ML-Found](https://github.com/victor-von-pooh/ML-Found) の骨組み. config, 学習のスクリプト, 比較対象との評価の表) を書き出す. 書き出せる課題は次の通り. 「定義を置けば」は, モデルの作成・選定の段階でモデルの定義を置いた場合を指す
+- **雛形**: 学習のプロジェクト ([ML-Found](https://github.com/victor-von-pooh/ML-Found) の雛形. config, 学習のスクリプト, 比較対象との評価の表) を書き出す. 書き出せる課題は次の通り. 「定義を置けば」は, モデルの作成・選定の段階でモデルの定義を置いた場合を指す
     - 列の予測 (表, 時系列, 画像, 文, 音声), 画像の領域と点群, 画像の生成, 表の生成 (合成データ)
     - 並べる: 利用者ごとに上位 K 件のアイテムを並べる. 定義を置けば, ML-Inference の, ランキングの課題の推論パッケージも作る
     - クラスタリング: 表の行をグループに分け, グループの安定性とグループの要約を出す. 定義を置けば, ML-Inference のクラスタリングの推論パッケージも作る
@@ -27,10 +27,10 @@
 
 | 相手 | 使うもの |
 | --- | --- |
-| [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder) (問題の設定) | 問い (`questions`, `answer`), 確認 (`check`), 要約 (`describe`), データの候補 (`attach_data`, `inspect_data`), 損得の値の幅 (`decision_sensitivity`), 骨組みの書き出し (`make_project`, `record_project`), 見本 (`example_problem`) |
+| [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder) (問題の設定) | 問い (`questions`, `answer`), 確認 (`check`), 要約 (`describe`), データの候補 (`attach_data`, `inspect_data`), 損得の値の幅 (`decision_sensitivity`), 雛形の書き出し (`make_project`, `record_project`), 見本 (`example_problem`) |
 | ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), レシピの下書きと書き戻し (`recipe_from`, `apply_recipe`), グループの選び方の書き戻し (`apply_group`) |
 | ML-CreateArchitecture (モデルの作成・選定) | モデルの作成・選定の受け渡しの値 (出力の大きさ, 役割に合う雛形 `example`. 雛形は `model_example` でも求まる), 学習のプロジェクトにおけるモデルの定義の保存場所 |
-| ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (骨組みを使わない学習でも使う, 監視する指標と向き), 必要な機能, 書き出した学習のプロジェクト |
+| ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (雛形を使わない学習でも使う, 監視する指標と向き), 必要な機能, 書き出した学習のプロジェクト |
 | ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 書き出した学習のプロジェクトの記録 (`project_of`), 有効な問いの答え (`active_value`) |
 
 このライブラリが依存するのは, データの候補を出すときに使う ML-EDA (任意) だけ. 書き出した学習のスクリプトは, ML-EDA, ML-ModelControl, ML-Found, ML-Inference を使う.
@@ -65,7 +65,7 @@ for item in check(problem):
 print("\n".join(describe(problem)))
 stages = handoff(problem)   # 中身は下の表
 
-# 学習のプロジェクト (ML-Found の骨組み) を書き出し, その場所の記録 (データセットとモデルの定義の保存場所も含む) を保存する
+# 学習のプロジェクト (ML-Found の雛形) を書き出し, その場所の記録 (データセットとモデルの定義の保存場所も含む) を保存する
 save_problem(problem, "/work/problem.yaml")
 make_project(problem, "/work/my_project", origin="/work/problem.yaml")   # コピーに元の場所 (origin) を残す
 problem = record_project(problem, "/work/my_project")
@@ -162,11 +162,11 @@ from ml_quest import EXAMPLES, example_problem
 problem = example_problem("総菜を作る量")
 ```
 
-書き出した骨組みの README には, 次にすること (データの分析で選ぶ値, モデルの入力の形と出力の大きさ, 学習の起動, 推論パッケージの登録) が書かれる. 学習のスクリプトは ML-EDA, ML-ModelControl, ML-Found, ML-Inference を使う. config の `requires` にはその名前 (ML-Found の登録簿の `eda`, `modelcontrol`, `inference`. 画像の生成で最良を選ぶ指標が FID なら `fid` も) を書くので, ML-Found が学習の前に, 足りないものと導入方法を示す.
+書き出した雛形の README には, 次にすること (データの分析で選ぶ値, モデルの入力の形と出力の大きさ, 学習の起動, 推論パッケージの登録) が書かれる. 学習のスクリプトは ML-EDA, ML-ModelControl, ML-Found, ML-Inference を使う. config の `requires` にはその名前 (ML-Found の登録簿の `eda`, `modelcontrol`, `inference`. 画像の生成で最良を選ぶ指標が FID なら `fid` も) を書くので, ML-Found が学習の前に, 足りないものと導入方法を示す.
 
 列の予測の分類と回帰では, 学習のスクリプトが結果の良し悪しを判定するための数を書く. テストデータ (無ければ検証データ) で, 常に同じ答え (分類は学習データの最頻値, 回帰は学習データの平均値) を返す場合と比べた数を, `evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く. 学習・評価の段階の画面 (ML-Dashboard) は, これを使って結果の良し悪しを判定する. 問題の設定に今のやり方をデータで書き, データを渡していれば, 学習のスクリプトは検証データとテストデータで今のやり方と比べた評価の表 (`evaluations/baseline_valid.json` など) を書く. 画像, 文, 音声, 画像の領域と点群では, 今のやり方をデータ上で再現できない. その場合は, 今のやり方での指標の値 (`ml.parts.0.evaluation.current`) を, テストデータでのモデルの値と並べて `evaluations/baseline_test.json` に書く. この値は, 人の目視や今の仕組みでの値が分かれば答えるもので, 求め方と単位はモデルの値に合わせる. 別のデータで求めた値との比較なので, 目安として使う.
 
-### 書き出せる骨組み
+### 書き出せる雛形
 
 - **列の予測**: 分類, 回帰, 時系列の予測. 表と時系列のほか, 画像, 文, 音声のデータの分類も書き出せる. 画像, 文, 音声では, README が 1 件ずつの中身で学習する案内になる
 - **画像の領域と点群** (「予測する」で, 正解の種類が画像の領域か点群): ML-EDA のファイルの組のデータセット (版 2 か, 中身の手順をかけた版 3. `export_image_masks`, `export_capture_clouds`) で学習する. 渡したデータセットをプロジェクトにコピーし, 仮のモデル (目印は TODO), 損失, 指標 (領域は交差エントロピーと IoU, 点群は Chamfer) を書く. config の `model.spec` は `models/model.yaml`. そこに ML-ModelControl の定義を置けば, そのモデルで学習し, 学習の後に ML-Inference の推論パッケージも実験の中に作る (定義を置くまでは仮のモデルで学習する). 学習の後に, 検証データの数件の入力, 予測, 正解を, ML-Found の見本 (`samples/`) に書く
@@ -179,17 +179,17 @@ problem = example_problem("総菜を作る量")
 
     ガードレール指標は問わない. 実験には, 学習した重み, 行ごとのグループの割り当て (`group_assignments.csv`), 列のエンコードとグループの中心 (`group_centers.json`) が残る. 定義を置けば, クラスタリングの推論パッケージ (版 9) も実験の中に作る. このパッケージは列のエンコード, グループの中心, 学習時のグループの安定性と要約を持ち, 新しい行を最も近いグループに割り当てて, グループの要約を返す (版 9 の推論パッケージを作れる ML-Inference が必要)
 - **続けて行動を選ぶ方策** (「効果を見積もる」で, 方策の役割): 答えた Gymnasium の環境の登録名 (無ければ, 書き出した自作の環境の雛形 `env.py`) を使い, ML-Found の強化学習で方策を学習する (`RolloutLoader` と, 番号で選ぶ行動なら `ReinforceStep`, 連続の行動なら `ActorCriticStep`). 方策は, 問題の設定の安全上の制約とともに方策パッケージ (`policy/`) に書き出し, 制約を当てたまま環境で確認する
-- **既製のモデルをそのまま使う画像の分類** (作り方が `pretrained`. 「予測する」で, 正解の種類が表の列, 出力の形がクラス): 学習しない骨組み. 問いで答えた出どころ (今は `torchvision`), モデルの名前, 重みの名前と hash (任意) を `configs/default/bundle.yaml` に書く. `python bundle.py` が ML-Inference の `make_ready_bundle` で推論パッケージ (版 6) を作る (ML-Inference と `ml-modelcontrol[torchvision]` が必要. hash を決めていなければ, 読んだ重みの hash を表示する)
-- **既製のモデルをそのまま使う写真のクラスタリング**: 学習しない骨組み. 既製のモデルの答え, グループの数, 安定性の求め方を `configs/default/bundle.yaml` に書く. `python bundle.py` は次の順に処理する: 写真のフォルダ (渡した写真は `data/` にコピーし, 渡していなければ `outputs/photos` に置く) を, 既製のモデルの分類の最後の層の手前の出力で埋め込む. k-means でグループに分ける. グループの安定性 (写真を縮小した画素をそのまま分けたグループと並べる), グループの要約 (写真の幅と高さ), グループの割り当てを `outputs/groups` に書く. ML-Inference の, 既製の埋め込みによるクラスタリングの推論パッケージ (版 10) を作る (版 10 の推論パッケージを作れる ML-Inference が必要)
-- **既製のモデルをそのまま使う似た写真の検索** (並べる): 学習しない骨組み. 既製のモデルの答えと, 検索の判断 (`action.decision` の `{"type": "search", "k": ..., "max_latency_ms": ...}`. 返す件数と, 1 件の問い合わせの待ち時間の上限) を `configs/default/bundle.yaml` に書く. `python bundle.py` は, 写真のフォルダを既製のモデルで埋め込み, 索引と検証用の問いに分ける. フォルダが `<種類>/<写真>` の形なら種類ごとに分け, 種類を正解にした Recall@K と NDCG@K を, 写真を縮小した画素をそのまま並べた場合と比べる. 索引と評価を `outputs/search` に書き, ML-Inference の検索の推論パッケージ (版 15) を作る (版 15 の推論パッケージを作れる ML-Inference が必要). 受け渡しでの推論の判断は, 件数だけを持つ検索の判断 (`{"type": "search", "k": ...}`)
+- **既製のモデルをそのまま使う画像の分類** (作り方が `pretrained`. 「予測する」で, 正解の種類が表の列, 出力の形がクラス): 学習しない雛形. 問いで答えた出どころ (今は `torchvision`), モデルの名前, 重みの名前と hash (任意) を `configs/default/bundle.yaml` に書く. `python bundle.py` が ML-Inference の `make_ready_bundle` で推論パッケージ (版 6) を作る (ML-Inference と `ml-modelcontrol[torchvision]` が必要. hash を決めていなければ, 読んだ重みの hash を表示する)
+- **既製のモデルをそのまま使う写真のクラスタリング**: 学習しない雛形. 既製のモデルの答え, グループの数, 安定性の求め方を `configs/default/bundle.yaml` に書く. `python bundle.py` は次の順に処理する: 写真のフォルダ (渡した写真は `data/` にコピーし, 渡していなければ `outputs/photos` に置く) を, 既製のモデルの分類の最後の層の手前の出力で埋め込む. k-means でグループに分ける. グループの安定性 (写真を縮小した画素をそのまま分けたグループと並べる), グループの要約 (写真の幅と高さ), グループの割り当てを `outputs/groups` に書く. ML-Inference の, 既製の埋め込みによるクラスタリングの推論パッケージ (版 10) を作る (版 10 の推論パッケージを作れる ML-Inference が必要)
+- **既製のモデルをそのまま使う似た写真の検索** (並べる): 学習しない雛形. 既製のモデルの答えと, 検索の判断 (`action.decision` の `{"type": "search", "k": ..., "max_latency_ms": ...}`. 返す件数と, 1 件の問い合わせの待ち時間の上限) を `configs/default/bundle.yaml` に書く. `python bundle.py` は, 写真のフォルダを既製のモデルで埋め込み, 索引と検証用の問いに分ける. フォルダが `<種類>/<写真>` の形なら種類ごとに分け, 種類を正解にした Recall@K と NDCG@K を, 写真を縮小した画素をそのまま並べた場合と比べる. 索引と評価を `outputs/search` に書き, ML-Inference の検索の推論パッケージ (版 15) を作る (版 15 の推論パッケージを作れる ML-Inference が必要). 受け渡しでの推論の判断は, 件数だけを持つ検索の判断 (`{"type": "search", "k": ...}`)
 - **異常検知** (「予測する」で, 正解の種類が異常. 正常な行が多く, 異常の正解が無いか少しだけある表): 次の答えから, ML-EDA の異常検知の表 (`task: anomaly`. `recipe_from` が雛形を返す) を読む学習のスクリプトを書き出す: 異常スコアに使う列, 異常の正解の列 (正解が少しある場合), 行の id の列, 異常スコアの決め方 (`ANOMALY_SCORES`), 人が 1 回に確認する件数の上限. 異常スコアの決め方は, 正常な行だけで学習するオートエンコーダーの再構成誤差 (`autoencoder`) か, 学習データの正常な行の中心からの距離 (`distance`). オートエンコーダーには, ML-ModelControl に同梱の例 `tabular_autoencoder` の大きさを合わせて使える (定義が無いうちは仮のモデル). 学習の後に, 分割ごとに評価を `evaluations/` に書く. 異常の行があれば上位 K 件 (K は件数の上限) の適合率と PR-AUC (ML-Found の `precision_at_k` と `average_precision`), 無ければ異常スコアの分布と上位の行の要約を書く. 実験には, 行ごとの異常スコア `anomaly_scores.csv`, 推論の段階が読む異常スコアの決め方 `anomaly_scorer.json` (版 `format_version` 1), 前処理のレシピのコピー `anomaly_recipe.yaml` を残す. また, ML-Inference の異常検知の推論パッケージを実験の `inference/` に作る (オートエンコーダーでは, 定義を置いた場合だけ). 渡した表で, 推論パッケージの異常スコアが実験の異常スコアと一致するかも確認する. 受け渡しでの推論の判断は, 件数の上限だけを持つ振り分け (`{"type": "triage", "capacity": ...}`. ML-Inference の異常検知の推論パッケージが読む形)
 - **効果の見積もり** (「効果を見積もる」で, 方策ではなく, 今ある記録 (`collect: log`) から効果を見積もる): 次の答えから, ML-EDA の介入の記録の表 (`task: uplift`. `recipe_from` が雛形を返す) を読む学習のスクリプトを書き出す: 処置の列, 結果の列と種類 (`UPLIFT_OUTCOMES`. 0 と 1 の `binary` か, 金額の `amount`), 行の id の列, 見積もりに使う列, 評価の上位 K 割の K, 割り当ての判断 (`action.decision` の `{"type": "treat", "budget": ...}`. 割り当てる数の上限). モデルは, 入力 `x` から, 処置したときの予測 `treated` と処置しないときの予測 `control` を出す定義. ML-ModelControl に同梱の例 `tabular_uplift` の大きさを合わせて使える (定義が無いうちは仮のモデル). 処置群の行は `treated` だけに, 対照群の行は `control` だけに損失を付けて学習し, 検証のたびに Qini 係数 (`valid/qini`) を求める. 学習の後に, 検証データとテストデータの分割ごとに, Qini 係数と上位 K 割での効果の差 (ML-Found の `qini_coefficient` と `uplift_at_k`) を `evaluations/uplift_<分割>.json` に, Qini 曲線 (`qini_curve`) を `evaluations/qini_curve_<分割>.json` に書く. 実験には, 行ごとの効果 `uplift_effects.csv`, 推論の段階が読む効果の決め方 `uplift_estimator.json` (版 `format_version` 1), 前処理のレシピのコピー `uplift_recipe.yaml` を残す. 定義を置けば, ML-Inference の `make_uplift_bundle` で効果の推論パッケージ (版 12) を実験の中の `inference/` に作る (渡した表があれば, 推論パッケージの効果を `uplift_effects.csv` と行の id で比べる)
 
 書き出せない理由は `project_error(problem)` で分かる.
 
-確認で見つかった直すべき所 (`error`) のうち, 骨組みは組めるものが残っていると, `make_project` は書き出さない. 該当するのは, 問題の設定の `check` が返す確認方法や損得などの `error` と, 渡したデータの確認 `inspect_data` が返す辞書の `findings` の `error`. 残ったまま書き出すなら, 「それでも書き出す」として `accept_errors=True` を渡す. そのときは, 書き出した時点で残っていた直すべき所の一覧を README の最後に書く. 残っているものは `open_errors(problem)` で分かる. 覚えておいた `inspect_data` の結果を `inspected` に渡せば, 分析し直さない (結果の目印 `key` が今の問題の設定とデータのものでなければ, 求め直す). 損得と制約に直すべき所が残る場合は, 意思決定の既定値を付けずに推論パッケージを作る骨組みにする. 書き出した後のレシピの下書き (`recipe_from`) も止まらず, 残っている直すべき所を `notes` に出す. 推論の段階に渡す値 (`handoff`) は, 直すまで作れない. 目的変数が無いなど, 骨組みを組めない `error` がある場合は, 指定しても書き出さない. 渡したデータの確認には ML-EDA が必要で, 無ければ「データを読めません」が直すべき所に入る (`ml-quest[data]` で入れると消える).
+確認で見つかった直すべき所 (`error`) のうち, 雛形は組めるものが残っていると, `make_project` は書き出さない. 該当するのは, 問題の設定の `check` が返す確認方法や損得などの `error` と, 渡したデータの確認 `inspect_data` が返す辞書の `findings` の `error`. 残ったまま書き出すなら, 「それでも書き出す」として `accept_errors=True` を渡す. そのときは, 書き出した時点で残っていた直すべき所の一覧を README の最後に書く. 残っているものは `open_errors(problem)` で分かる. 覚えておいた `inspect_data` の結果を `inspected` に渡せば, 分析し直さない (結果の目印 `key` が今の問題の設定とデータのものでなければ, 求め直す). 損得と制約に直すべき所が残る場合は, 意思決定の既定値を付けずに推論パッケージを作る雛形にする. 書き出した後のレシピの下書き (`recipe_from`) も止まらず, 残っている直すべき所を `notes` に出す. 推論の段階に渡す値 (`handoff`) は, 直すまで作れない. 目的変数が無いなど, 雛形を組めない `error` がある場合は, 指定しても書き出さない. 渡したデータの確認には ML-EDA が必要で, 無ければ「データを読めません」が直すべき所に入る (`ml-quest[data]` で入れると消える).
 
-骨組みの学習のスクリプトがモデルの定義に求める, 入力と出力の名前と, 入力の形の最後の次元 (骨組みの約束) は, `model_contract` で読める. モデルの作成の段階は, 定義を保存する前に `check_model_contract` で確認できる. 返すのは, 直す場所 `id` と文. 最後の次元の数はデータセットから求めて渡す. キーは, ML-ModelControl に同梱の例で書き換える引数と同じ名前. 約束の無い骨組み (列の予測, 画像の領域と点群, 既製のモデル, 異常検知の距離に基づく異常スコア) では, `None` と空を返す (詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「骨組みの約束」).
+雛形の学習のスクリプトがモデルの定義に求める, 入力と出力の名前と, 入力の形の最後の次元 (雛形の約束) は, `model_contract` で読める. モデルの作成の段階は, 定義を保存する前に `check_model_contract` で確認できる. 返すのは, 直す場所 `id` と文. 最後の次元の数はデータセットから求めて渡す. キーは, ML-ModelControl に同梱の例で書き換える引数と同じ名前. 約束の無い雛形 (列の予測, 画像の領域と点群, 既製のモデル, 異常検知の距離に基づく異常スコア) では, `None` と空を返す (詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「雛形の約束」).
 
 ```python
 from ml_quest import check_model_contract, model_contract

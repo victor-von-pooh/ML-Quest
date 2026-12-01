@@ -2045,7 +2045,7 @@ def price_columns(problem: dict) -> list[dict]:
             found.append(finding(
                 "error", item,
                 f"{name} は売れ行きの予測に使う列にもあります. {title}は予測に"
-                "使う列に入れません (値段の列は骨組みが入力の最後に足します)"
+                "使う列に入れません (値段の列は雛形が入力の最後に足します)"
             ))
         same = [key for key, value in named.items() if value == name]
         if same:

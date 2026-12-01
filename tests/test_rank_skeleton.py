@@ -160,7 +160,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -184,7 +184,7 @@ def run_script(
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    骨組みで短く学習し, 実験のディレクトリを返す関数
+    雛形で短く学習し, 実験のディレクトリを返す関数
 
     Parameters
     ----------
@@ -361,7 +361,7 @@ def test_rank_errors(tmp_path: Path) -> None:
 
 def test_rank_project(tmp_path: Path) -> None:
     """
-    データを入れない並べるの問題の設定から骨組みを書き出し, config,
+    データを入れない並べるの問題の設定から雛形を書き出し, config,
     README, スクリプトが反応の表の置き場と列を指すことを確かめる関数
 
     Parameters
@@ -494,7 +494,7 @@ def test_rank_placeholder(tmp_path: Path) -> None:
 
 def test_rank_training(tmp_path: Path) -> None:
     """
-    並べるの骨組みを書き換えずに, 同梱の例 two_tower_retrieval の大きさを
+    並べるの雛形を書き換えずに, 同梱の例 two_tower_retrieval の大きさを
     合わせた定義で学び, 並べるの一式で利用者ごとに上位 K 件を並べ,
     一式の Recall@K と NDCG がテスト用の評価と同じになることと, 大きさの
     合わない定義では出力先を作る前に止まることを確かめる関数 (PyTorch と
@@ -556,7 +556,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     run: Path
         実験のディレクトリ
     dataset: str
-        反応の表の場所 (骨組みが読んだ写し)
+        反応の表の場所 (雛形が読んだ写し)
     row: dict
         テスト用の評価の表の行
 
@@ -888,7 +888,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
 
 def test_rank_metrics_found(tmp_path: Path) -> None:
     """
-    書き出した骨組みの Recall@K と NDCG が, ML-Found の求め方 (正解の無い
+    書き出した雛形の Recall@K と NDCG が, ML-Found の求め方 (正解の無い
     利用者を数えない, 数える利用者がいなければ 0) と手で数えた値になる
     ことを確かめる関数
 

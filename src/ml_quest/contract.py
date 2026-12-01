@@ -376,7 +376,7 @@ def input_findings(contract: dict, inputs: dict, widths: dict) -> list[dict]:
         found += wrong
     else:
         found += [finding("error", f"inputs.{name}",
-                          f"入力 {name} は骨組みが渡さないので除いてください "
+                          f"入力 {name} は雛形が渡さないので除いてください "
                           f"(入力は {', '.join(names)})")
                   for name in rest]
 

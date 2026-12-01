@@ -178,7 +178,7 @@ def train(project: Path, *overrides: str) -> None:
 @pytest.mark.parametrize("kind", ["mask", "point_cloud"])
 def test_items_project(tmp_path: Path, kind: str) -> None:
     """
-    データを入れずに, ファイルの組の骨組みを書き出せることを確かめる関数
+    データを入れずに, ファイルの組の雛形を書き出せることを確かめる関数
 
     Parameters
     ----------
@@ -311,7 +311,7 @@ def test_items_refused() -> None:
 
 def test_items_with_data(tmp_path: Path) -> None:
     """
-    版 2 のデータセットを入れ, 骨組みに写して学習まで通ることを確かめる
+    版 2 のデータセットを入れ, 雛形に写して学習まで通ることを確かめる
     関数 (ML-Found と PyTorch が無ければ学習は飛ばす)
 
     Parameters
@@ -393,7 +393,7 @@ def test_items_with_data(tmp_path: Path) -> None:
 def test_items_version3(tmp_path: Path) -> None:
     """
     中身の手順をかけた版 3 のデータセットを版 2 と同じく入れ, 手順を見せ,
-    骨組みに写して学習まで通ることを確かめる関数 (ML-Found と PyTorch が
+    雛形に写して学習まで通ることを確かめる関数 (ML-Found と PyTorch が
     無ければ学習は飛ばす)
 
     Parameters

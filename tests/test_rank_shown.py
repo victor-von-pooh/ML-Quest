@@ -143,7 +143,7 @@ def test_shown_questions() -> None:
 
 def test_shown_training(tmp_path: Path) -> None:
     """
-    表示だけの記録のある表で, 骨組みが表示だけのアイテムを負の例にし,
+    表示だけの記録のある表で, 雛形が表示だけのアイテムを負の例にし,
     1 回の提示の中の順位を人気順と並べて評価し, 学習の前に求めた数と
     train.log の数が合うことを確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)

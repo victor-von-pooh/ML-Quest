@@ -69,7 +69,7 @@ def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
 
 def train(project: Path) -> Path:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -95,7 +95,7 @@ def train(project: Path) -> Path:
 def test_policy_project(tmp_path: Path) -> None:
     """
     環境の登録名を答えた方策の問題の設定から, Gymnasium の環境で学ぶ
-    骨組みを書き出せることを確かめる関数
+    雛形を書き出せることを確かめる関数
 
     Parameters
     ----------
@@ -161,7 +161,7 @@ def test_policy_project(tmp_path: Path) -> None:
 def test_policy_loss_metric(tmp_path: Path) -> None:
     """
     指標に損失 (loss) を選んだ古い方策の問題の設定も, 選択肢が強化学習の
-    言葉で, 今まで通り valid/loss を min で監視する骨組みを書き出せること
+    言葉で, 今まで通り valid/loss を min で監視する雛形を書き出せること
     を確かめる関数
 
     Parameters
@@ -239,7 +239,7 @@ def test_policy_env_template(tmp_path: Path) -> None:
 
 def test_policy_errors(tmp_path: Path) -> None:
     """
-    方策の骨組みを書き出せない場合が make_project と同じ文になり, レシピの
+    方策の雛形を書き出せない場合が make_project と同じ文になり, レシピの
     下書きが無いことを確かめる関数
 
     Parameters
@@ -525,7 +525,7 @@ def test_fallback_value() -> None:
 @pytest.mark.parametrize("env_id", ["CartPole-v1", "Pendulum-v1", None])
 def test_policy_training(tmp_path: Path, env_id: str) -> None:
     """
-    方策の骨組みを書き換えずに学び, 守りと一緒に書き出した方策パッケージを
+    方策の雛形を書き換えずに学び, 守りと一緒に書き出した方策パッケージを
     守り付きで確かめることを確かめる関数 (PyTorch, ML-Found, Gymnasium が
     無ければ飛ばす)
 

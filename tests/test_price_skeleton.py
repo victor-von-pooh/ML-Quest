@@ -75,7 +75,7 @@ def write_sales(root: Path) -> Path:
 
 def export_sales(problem: dict, project: Path) -> Path:
     """
-    データを入れた問題の設定のレシピの雛形で, 骨組みの場所に値段を変えた
+    データを入れた問題の設定のレシピの雛形で, 雛形の場所に値段を変えた
     記録の表を書き出す関数
 
     Parameters
@@ -106,7 +106,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -175,7 +175,7 @@ def read_evaluation(run: Path, name: str) -> dict:
 
 def test_price_project(tmp_path: Path) -> None:
     """
-    データを入れない値段を変える判断の問題の設定から骨組みを書き出し,
+    データを入れない値段を変える判断の問題の設定から雛形を書き出し,
     config, README, スクリプトを確かめ, データセットが無ければ案内して
     止まることを確かめる関数
 
@@ -251,7 +251,7 @@ def test_price_project(tmp_path: Path) -> None:
 
 def test_price_training(tmp_path: Path) -> None:
     """
-    特徴で弾力性の違う商品の合成の表で, 値段を変える判断の骨組みを仮の
+    特徴で弾力性の違う商品の合成の表で, 値段を変える判断の雛形を仮の
     モデルで書き換えずに動かし, 評価, 商品ごとの選んだ値段と値段の決め方の
     成果物を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 

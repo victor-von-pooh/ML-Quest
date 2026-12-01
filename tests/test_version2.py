@@ -664,7 +664,7 @@ def test_review_fixes() -> None:
 
 def test_project_error() -> None:
     """
-    骨組みを書き出せない理由が, make_project の誤りの文と同じになることを
+    雛形を書き出せない理由が, make_project の誤りの文と同じになることを
     確かめる関数
 
     Parameters

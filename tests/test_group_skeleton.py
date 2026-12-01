@@ -111,7 +111,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -363,7 +363,7 @@ def test_group_errors(tmp_path: Path) -> None:
 
 def test_apply_group(tmp_path: Path) -> None:
     """
-    グループの選び方を書き戻すと, 答え, 確かめ, 受け渡しと骨組みの config が
+    グループの選び方を書き戻すと, 答え, 確かめ, 受け渡しと雛形の config が
     選んだ値と同じになり, 変えた点の文が残ることを確かめる関数
 
     Parameters
@@ -476,7 +476,7 @@ def test_apply_group_refuses() -> None:
 
 def test_group_project(tmp_path: Path) -> None:
     """
-    データを入れないまとめるの問題の設定から骨組みを書き出し, config,
+    データを入れないまとめるの問題の設定から雛形を書き出し, config,
     README, スクリプトが表の置き場と列を指すことと, 表が無ければ案内して
     止まることを確かめる関数
 
@@ -657,7 +657,7 @@ def test_group_functions(tmp_path: Path) -> None:
 
 def test_group_training(tmp_path: Path) -> None:
     """
-    まとめるの骨組みを書き換えずに仮のモデルで学び, シルエット係数で最良を
+    まとめるの雛形を書き換えずに仮のモデルで学び, シルエット係数で最良を
     選び, グループの安定性とグループの要約, グループの割り当てを残すことと, 標本を変えて
     数える場合と, 大きさの合わない定義で出力先を作る前に止まることを確かめ
     る関数 (PyTorch と段階のライブラリが無ければ飛ばす)

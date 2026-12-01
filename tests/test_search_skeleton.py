@@ -320,7 +320,7 @@ def test_search_errors(tmp_path: Path) -> None:
 
 def test_search_project(tmp_path: Path) -> None:
     """
-    見本から似た写真を探す骨組みを書き出し, ファイル, config, README,
+    見本から似た写真を探す雛形を書き出し, ファイル, config, README,
     スクリプトと記録を確かめる関数
 
     Parameters

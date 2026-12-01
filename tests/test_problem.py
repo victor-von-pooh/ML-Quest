@@ -70,7 +70,7 @@ def test_examples_are_consistent() -> None:
 
 def test_examples_make_project(tmp_path: Path) -> None:
     """
-    機械学習を使う全ての見本から, 骨組みが書き出せることを確かめる関数
+    機械学習を使う全ての見本から, 雛形が書き出せることを確かめる関数
 
     Parameters
     ----------
@@ -431,7 +431,7 @@ def test_read_columns(tmp_path: Path) -> None:
 
 def test_make_project(tmp_path: Path) -> None:
     """
-    骨組みが ML-Found のプロジェクトの形で書き出され, 学習のスクリプトが
+    雛形が ML-Found のプロジェクトの形で書き出され, 学習のスクリプトが
     Python として読め, 79 文字以内であることを確かめる関数
 
     Parameters

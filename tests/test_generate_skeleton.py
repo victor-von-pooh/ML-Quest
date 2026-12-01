@@ -117,7 +117,7 @@ def attached(root: Path) -> dict:
 
 def export(problem: dict, project: Path) -> Path:
     """
-    レシピの雛形で, 骨組みの場所にデータセットを書き出す関数
+    レシピの雛形で, 雛形の場所にデータセットを書き出す関数
 
     Parameters
     ----------
@@ -186,7 +186,7 @@ def denoiser_spec() -> dict:
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    書き出した骨組みを書き換えずに, 別のプロセスで短く学習する関数
+    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -363,7 +363,7 @@ def test_generate_recipe() -> None:
 
 def test_generate_project(tmp_path: Path) -> None:
     """
-    画像のディレクトリを入れた画像の生成の問題の設定から骨組みを書き出し,
+    画像のディレクトリを入れた画像の生成の問題の設定から雛形を書き出し,
     案内どおりにデータセットを書き出せることを確かめる関数
 
     Parameters
@@ -458,7 +458,7 @@ def test_generate_placeholder(tmp_path: Path) -> None:
 
 def test_generate_fid_monitor(tmp_path: Path) -> None:
     """
-    FID を最良を選ぶ指標にした骨組みが, fid の機能と検証の間隔を書き,
+    FID を最良を選ぶ指標にした雛形が, fid の機能と検証の間隔を書き,
     検証するエポックの valid/fid で最良のモデルを選ぶことを確かめる関数
     (PyTorch と ML-Found が無ければ飛ばす)
 
@@ -591,7 +591,7 @@ def test_generate_old_found(tmp_path: Path) -> None:
 
 def test_generate_training(tmp_path: Path) -> None:
     """
-    画像の生成の骨組みを書き換えずに学び, ノイズだけの推論パッケージが見本と
+    画像の生成の雛形を書き換えずに学び, ノイズだけの推論パッケージが見本と
     同じ画像を作ることを確かめる関数 (PyTorch と段階のライブラリが無ければ
     飛ばす)
 

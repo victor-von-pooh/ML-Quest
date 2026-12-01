@@ -277,7 +277,7 @@ def test_ready_group_handoff() -> None:
 def test_ready_group_apply(tmp_path: Path) -> None:
     """
     既製の埋め込みのグループ分けにグループの数と数え方を書き戻すと, 答え, 確かめと
-    骨組みの config が選んだ値になり, 列の選び方と誤った値を断ることを
+    雛形の config が選んだ値になり, 列の選び方と誤った値を断ることを
     確かめる関数
 
     Parameters
@@ -352,7 +352,7 @@ def test_ready_group_errors(tmp_path: Path) -> None:
 
 def test_ready_group_project(tmp_path: Path) -> None:
     """
-    見本から既製の埋め込みのグループ分けの骨組みを書き出し, ファイル, config,
+    見本から既製の埋め込みのグループ分けの雛形を書き出し, ファイル, config,
     README, スクリプトと記録を確かめる関数
 
     Parameters

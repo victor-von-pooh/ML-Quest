@@ -415,7 +415,7 @@ def generate_recipe(kind: str, notes: list) -> dict:
         notes.append("書き出した列を全て作ります. ID のような列と作らない列"
                      "は drop_columns で落とし, 欠損は impute か "
                      "drop_missing で無くしてください (標準化とワンホットは"
-                     "骨組みがするので足しません)")
+                     "雛形がするので足しません)")
     else:
         notes.append("画像の大きさがそろわないなら, 中身の手順 (item_steps) "
                      "に resize (width, height) を足してください")
@@ -450,7 +450,7 @@ def anomaly_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("骨組みは数の列だけを読み, 欠けた値を読めません. 欠けた値"
+    notes.append("雛形は数の列だけを読み, 欠けた値を読めません. 欠けた値"
                  "は impute か drop_missing で無くし, 種類の列は one_hot で"
                  "数の列にしてください")
     split: dict[str, Any] = {"method": "random", "valid": VALID_RATIO,
@@ -491,7 +491,7 @@ def uplift_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("骨組みは数の列だけを読み, 欠けた値を読めません. 欠けた値"
+    notes.append("雛形は数の列だけを読み, 欠けた値を読めません. 欠けた値"
                  "は impute か drop_missing で無くし, 種類の列は one_hot で"
                  "数の列にしてください. 配った後に決まる列 (クーポンを使った"
                  "かなど) は drop_columns で落としてください")
@@ -533,7 +533,7 @@ def price_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("骨組みは数の列だけを読み, 欠けた値を読めません. 欠けた値"
+    notes.append("雛形は数の列だけを読み, 欠けた値を読めません. 欠けた値"
                  "は impute か drop_missing で無くし, 種類の列は one_hot で"
                  "数の列にしてください. 売れた後に決まる列 (残った数など) は"
                  " drop_columns で落としてください")
@@ -585,7 +585,7 @@ def demand_recipe(data: dict, notes: list) -> dict:
          "parts": ["weekday"]},
         {"op": "standardize", "columns": "auto"},
     ]
-    notes.append("骨組みは数の列だけを読み, 欠けた値を読めません. 欠けた値"
+    notes.append("雛形は数の列だけを読み, 欠けた値を読めません. 欠けた値"
                  "は impute か drop_missing で無くし, 種類の列は one_hot で"
                  "数の列にしてください. 売れた後に決まる列 (捨てた数など) は"
                  " drop_columns で落としてください")
@@ -752,7 +752,7 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 骨組みの学習は最も良いモデルを選べず"
+            "検証用の分割がありません. 雛形の学習は最も良いモデルを選べず"
             "止まるので, 検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -810,7 +810,7 @@ def apply_anomaly(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. オートエンコーダーの骨組みは最も良いモデル"
+            "検証用の分割がありません. オートエンコーダーの雛形は最も良いモデル"
             "を選べず止まるので, 検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -871,7 +871,7 @@ def apply_uplift(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 骨組みは最も良いモデルを選べず止まる"
+            "検証用の分割がありません. 雛形は最も良いモデルを選べず止まる"
             "ので, 検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -933,7 +933,7 @@ def apply_price(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 骨組みは最も良いモデルを選べず止まる"
+            "検証用の分割がありません. 雛形は最も良いモデルを選べず止まる"
             "ので, 検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -1004,7 +1004,7 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 骨組みは最も良いモデルを選べず止まる"
+            "検証用の分割がありません. 雛形は最も良いモデルを選べず止まる"
             "ので, 検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -1255,7 +1255,7 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
     if method == "none" or split.get("valid", 1) == 0:
         conflicts.append(finding(
             "warning", "data.export",
-            "検証用の分割がありません. 骨組みの学習は検証用の分割が無いと"
+            "検証用の分割がありません. 雛形の学習は検証用の分割が無いと"
             "止まります. 検証用の割合を 0 より大きくしてください"
         ))
     if method == "group" and not settings["groups"]:
@@ -1541,7 +1541,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     # 書き出した学習のプロジェクトの config は変わらないので書き出し直しの案内
     if changes and project_of(updated)["path"]:
         changes.append("書き出した学習のプロジェクトの config の group は変わらない"
-                       "ので, 骨組みを書き出し直してください")
+                       "ので, 雛形を書き出し直してください")
     result = {"problem": updated, "changes": changes, "conflicts": [],
               "choices": []}
 

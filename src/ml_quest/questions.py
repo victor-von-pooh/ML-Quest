@@ -798,7 +798,7 @@ QUESTIONS: list[dict[str, Any]] = [
                                       "equals": "log"}]}],
      "title": "Gymnasium の環境の登録名は何ですか (あれば)",
      "help": "例: CartPole-v1, Pendulum-v1. 答えると, 書き出す学習のスクリプトがその環境で方策を学びます. 自分"
-             "で作る環境 (実機とのつなぎ, 自作のシミュレータ) なら空のまま. 骨組みに環境の雛形 (env.py) を書き出します"},
+             "で作る環境 (実機とのつなぎ, 自作のシミュレータ) なら空のまま. 雛形に環境の雛形 (env.py) を書き出します"},
     {"id": f"{PART}.ros2", "section": 5, "kind": "boolean",
      "required": False, "when": AUTONOMOUS,
      "title": "機械を ROS2 で動かしますか",

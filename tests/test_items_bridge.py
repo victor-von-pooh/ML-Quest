@@ -293,7 +293,7 @@ def test_apply_export_conflicts() -> None:
 @pytest.mark.parametrize("steps", [False, True])
 def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
     """
-    下書きで書き出し, 書き戻した問題の設定から骨組みがファイルの組の
+    下書きで書き出し, 書き戻した問題の設定から雛形がファイルの組の
     データセットを読むことを通しで確かめる関数
 
     Parameters

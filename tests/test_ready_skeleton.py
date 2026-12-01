@@ -326,7 +326,7 @@ def test_ready_script_old_inference(tmp_path: Path) -> None:
 
 def test_ready_project_limits() -> None:
     """
-    既製のモデルの骨組みを書き出せない役割, 正解の種類, 出力の形を
+    既製のモデルの雛形を書き出せない役割, 正解の種類, 出力の形を
     確かめる関数
 
     Parameters
