@@ -278,7 +278,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
 
 def test_items_refused() -> None:
     """
-    書き出せない受け持ちと指標の誤りが, make_project と同じ文になることを
+    書き出せない役割と指標の誤りが, make_project と同じ文になることを
     確かめる関数
 
     Parameters
@@ -635,7 +635,7 @@ def check_samples(run: Path, kind: str) -> None:
 
 def test_items_mismatch(tmp_path: Path) -> None:
     """
-    受け持ちに合わないデータセットを入れると書き出せないことを確かめる
+    役割に合わないデータセットを入れると書き出せないことを確かめる
     関数
 
     Parameters

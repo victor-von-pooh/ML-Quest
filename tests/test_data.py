@@ -13,7 +13,7 @@ from ml_quest.examples import example_problem
 
 def column_problem(name: str) -> dict:
     """
-    機械学習を使い, 受け持ちを列の予測にした問題の設定を作る関数
+    機械学習を使い, 役割を列の予測にした問題の設定を作る関数
 
     Parameters
     ----------

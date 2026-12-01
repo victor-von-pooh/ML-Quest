@@ -1542,8 +1542,8 @@ def describe(problem: dict) -> list[str]:
             task, f"目的変数 {target}" if target else ""
         ) if part]
         head = ("機械学習で予測すること" if predicts
-                else f"機械学習の受け持ち ({role})" if role
-                else "機械学習の受け持ち")
+                else f"機械学習の役割 ({role})" if role
+                else "機械学習の役割")
         sentences.append(
             f"{head}: {what}"
             + (f" ({'. '.join(details)})" if details else "")
@@ -1575,7 +1575,7 @@ def describe(problem: dict) -> list[str]:
     rank = rank_of(problem)
     if rank and rank["user"] and rank["item"]:
         sentences.append(
-            f"並べ方: 利用者 ({rank['user']}) ごとに品物 ({rank['item']}) を"
+            f"並べ方: 利用者 ({rank['user']}) ごとにアイテム ({rank['item']}) を"
             + (f"上位 {rank['k']} 件" if rank["k"] else "上位から")
             + "並べる"
             + (f" (反応の時刻 {rank['time']} の順に分けて確かめる)"

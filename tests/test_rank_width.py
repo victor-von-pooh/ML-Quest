@@ -162,7 +162,7 @@ def test_rank_matches_skeleton(tmp_path: Path) -> None:
 
 def test_rank_encoding(tmp_path: Path) -> None:
     """
-    並べるの問題の設定と反応の表から, 学習用の利用者と品物の数を求める
+    並べるの問題の設定と反応の表から, 学習用の利用者とアイテムの数を求める
     ことを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters

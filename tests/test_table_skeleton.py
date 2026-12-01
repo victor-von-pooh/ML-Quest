@@ -38,7 +38,7 @@ WIDTH = 8
 
 def table_problem() -> dict:
     """
-    見本の課題から, 表の生成の受け持ちの問題の設定を作る関数
+    見本の課題から, 表の生成の役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -152,7 +152,7 @@ def export(problem: dict, project: Path) -> Path:
 
 def denoiser_spec() -> dict:
     """
-    ML-ModelControl の同梱の例 diffusion_denoiser の幅を, 符号化した行の幅
+    ML-ModelControl の同梱の例 diffusion_denoiser の幅を, エンコード後の列数
     に合わせた定義を作る関数
 
     Parameters
@@ -162,7 +162,7 @@ def denoiser_spec() -> dict:
     Returns
     ----------
     spec: dict
-        雑音を加えた行と時刻から雑音を当てる全結合の定義
+        ノイズを加えた行と時刻からノイズを当てる全結合の定義
     """
     # 同梱の例の入力と出力の幅を書き換え
     spec_module = pytest.importorskip("ml_modelcontrol.spec")
@@ -527,7 +527,7 @@ def test_table_old_found(tmp_path: Path) -> None:
 
 def test_table_training(tmp_path: Path) -> None:
     """
-    表の生成の骨組みを書き換えずに同梱の例の幅を合わせた定義で学び, 雑音
+    表の生成の骨組みを書き換えずに同梱の例の幅を合わせた定義で学び, ノイズ
     だけの推論パッケージの返す表が見本の表とほぼ同じになることを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 

@@ -183,7 +183,7 @@ def test_encoding_matches_skeleton(tmp_path: Path) -> None:
 
 def test_table_encoding(tmp_path: Path) -> None:
     """
-    表の生成の問題の設定とデータセットから, 骨組みと同じ符号化した行の幅を
+    表の生成の問題の設定とデータセットから, 骨組みと同じエンコード後の列数を
     求めることを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters

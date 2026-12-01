@@ -21,7 +21,7 @@ GUARDS = [("policy.action_limits", "各関節の速さは毎秒 0.5 rad まで")
 
 def effect_problem() -> dict:
     """
-    見本の課題から, 効果を見積もるの受け持ちの問題の設定を作る関数
+    見本の課題から, 効果を見積もるの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -240,7 +240,7 @@ def test_required_features() -> None:
 
 def test_policy_questions() -> None:
     """
-    方策の問いが効果を見積もるの受け持ちだけで要り, 選択肢を持つこと
+    方策の問いが効果を見積もるの役割だけで要り, 選択肢を持つこと
     を確かめる関数
 
     Parameters

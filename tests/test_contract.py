@@ -180,7 +180,7 @@ def test_model_contract_widths() -> None:
     rank = model_contract(problem_of("rank"))
     assert [item["width"] for item in rank["inputs"]] == ["users", "items"]
     group = model_contract(problem_of("group"))
-    assert group["inputs"][0]["label"] == "符号化した行の幅"
+    assert group["inputs"][0]["label"] == "エンコード後の列数"
 
     # 効果の見積もりと値段は列の数の言葉と, 出力の大きさ 1
     uplift = model_contract(problem_of("uplift"))
@@ -279,7 +279,7 @@ def test_check_model_contract_named() -> None:
             "outputs": {"score": "s"}}
     found = check_model_contract(rank, spec, WIDTHS)
     assert ids_of(found) == ["inputs.item"]
-    assert "学習用の品物の数 4" in found[0]["message"]
+    assert "学習用のアイテムの数 4" in found[0]["message"]
 
     # まとめると効果の見積もりの出力の片方が無い定義
     for kind, name in (("group", "similarity"), ("uplift", "control")):
@@ -325,7 +325,7 @@ def test_check_model_contract_free() -> None:
             "outputs": {"noise": "n", "extra": "e"}}
     found = check_model_contract(table, spec, WIDTHS)
     assert ids_of(found) == ["inputs.row", "outputs"]
-    assert "符号化した行の幅 5" in found[0]["message"]
+    assert "エンコード後の列数 5" in found[0]["message"]
 
     # 方策の観測の要素の数の違い (渡さなければ見ない)
     policy = problem_of("policy")

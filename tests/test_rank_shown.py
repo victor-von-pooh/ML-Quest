@@ -143,7 +143,7 @@ def test_shown_questions() -> None:
 
 def test_shown_training(tmp_path: Path) -> None:
     """
-    表示だけの記録のある表で, 骨組みが表示だけの品物を負の例にし,
+    表示だけの記録のある表で, 骨組みが表示だけのアイテムを負の例にし,
     1 回の提示の中の順位を人気順と並べて評価し, 学習の前に求めた数と
     train.log の数が合うことを確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
@@ -183,7 +183,7 @@ def test_shown_training(tmp_path: Path) -> None:
     dataset = record_project(problem, project)["project"]["dataset"]
     encoding = rank_encoding(problem, dataset)
     assert sum(encoding["rows"].values()) == SHOWS
-    assert (f"利用者の数: {encoding['users']}, 品物の数: "
+    assert (f"利用者の数: {encoding['users']}, アイテムの数: "
             f"{encoding['items']}. 反応: " + ", ".join(
                 f"{name} {rows} 行"
                 for name, rows in encoding["rows"].items())) in log

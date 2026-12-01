@@ -35,7 +35,7 @@ SHORT = ["trainer.epochs=3", "experiment.device=cpu"]
 
 def rank_problem() -> dict:
     """
-    見本の課題から, 並べるの受け持ちの問題の設定を作る関数
+    見本の課題から, 並べるの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -72,7 +72,7 @@ def rank_problem() -> dict:
 
 def write_reactions(root: Path) -> Path:
     """
-    利用者のまとまりごとに好む品物のある, 合成の反応の表の CSV を作る関数
+    利用者のまとまりごとに好むアイテムのある, 合成の反応の表の CSV を作る関数
 
     Parameters
     ----------
@@ -129,14 +129,14 @@ def attached(root: Path) -> dict:
 def tower_spec(users: int, items: int) -> dict:
     """
     ML-ModelControl の同梱の例 two_tower_retrieval の入力の大きさを, 利用者
-    と品物の数に合わせた定義を作る関数
+    とアイテムの数に合わせた定義を作る関数
 
     Parameters
     ----------
     users: int
         利用者の数
     items: int
-        品物の数
+        アイテムの数
 
     Returns
     ----------
@@ -233,7 +233,7 @@ def history_rows(run: Path) -> list[dict]:
 
 def test_rank_questions() -> None:
     """
-    並べるの問いが, 並べるで学習するときだけ出て, 足りない答えと食い違い
+    並べるの問いが, ランキングで学習するときだけ出て, 足りない答えと食い違い
     を確かめることを確かめる関数
 
     Parameters
@@ -535,7 +535,7 @@ def test_rank_training(tmp_path: Path) -> None:
     # 学習の前に求めた数と分割の行の数が, train.log の初めの行と同じ
     dataset = record_project(problem, project)["project"]["dataset"]
     encoding = rank_encoding(problem, dataset)
-    assert (f"利用者の数: {encoding['users']}, 品物の数: "
+    assert (f"利用者の数: {encoding['users']}, アイテムの数: "
             f"{encoding['items']}. 反応: " + ", ".join(
                 f"{name} {rows} 行"
                 for name, rows in encoding["rows"].items())) in log
@@ -605,7 +605,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     result = infer(bundle, index["users"][:2], k=3)
     assert len(result["frame"]) == 6
     assert result["sentences"][0] == ("利用者 2 人のうち 2 人に, 上位 3 件の"
-                                      "品物を並べた")
+                                      "アイテムを並べた")
 
 
 class FixedScores:
@@ -651,19 +651,19 @@ class FixedScores:
 
     def __call__(self, user: object, item: object) -> object:
         """
-        ワンホットの利用者と品物の点数の表だけを返す関数 (2 塔でない定義)
+        ワンホットの利用者とアイテムの点数の表だけを返す関数 (2 塔でない定義)
 
         Parameters
         ----------
         user: object
             (利用者の件数, 利用者の数) のワンホット
         item: object
-            (品物の件数, 品物の数) のワンホット
+            (アイテムの件数, アイテムの数) のワンホット
 
         Returns
         ----------
         score: object
-            (利用者の件数, 品物の件数) の点数
+            (利用者の件数, アイテムの件数) の点数
         """
         # ワンホットで行と列を選ぶ
         score = user @ self.scores @ item.T

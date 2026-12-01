@@ -102,7 +102,7 @@ def require_column_part(problem: dict, purpose: str) -> None:
             f"{purpose}を使えるのは, 次の場合だけです: 「予測する」で正解の"
             "種類が表の列, 画像の領域, 点群, 異常, 先の期間の需要の場合. "
             "「作る」で正解の種類が画像か表の場合. 「効果を見積もる」で, 今"
-            "ある記録から効果を見積もるか値段を選ぶ場合 (他の受け持ちと正解の"
+            "ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と正解の"
             "種類はまだ扱えません)"
         )
 
@@ -810,7 +810,7 @@ def apply_anomaly(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 自己符号化器の骨組みは最も良いモデル"
+            "検証用の分割がありません. オートエンコーダーの骨組みは最も良いモデル"
             "を選べず止まるので, 検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -1498,8 +1498,8 @@ def apply_group(problem: dict, group: dict) -> dict:
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
         raise ValueError(
-            "グループの選び方を書き戻せるのは, 「クラスタリングする」で学習"
-            "する受け持ちか, 既製の埋め込みによるグループ分けの場合だけです"
+            "グループの選び方を書き戻せるのは, 「クラスタリング」で学習"
+            "する役割か, 既製の埋め込みによるグループ分けの場合だけです"
         )
     chosen = checked_group(group)
     # 既製の埋め込みの群分けは写真を分けるので, 列の選び方を持たない

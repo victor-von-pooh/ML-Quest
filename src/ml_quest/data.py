@@ -278,12 +278,12 @@ def items_message(problem: dict) -> Optional[str]:
                    "読めません (新しい ML-Quest を使ってください)")
     elif not is_items_version(version):
         message = (f"入れたデータセットの版が {version} です. 正解の種類が "
-                   f"{kind} の受け持ちには, ML-EDA の版 2 か版 3 のデータ"
+                   f"{kind} の役割には, ML-EDA の版 2 か版 3 のデータ"
                    "セット (export_image_masks か export_capture_clouds の"
                    "書き出し) を入れてください")
     elif info.get("role") != role or target.get("kind") != kind:
-        message = (f"入れたデータセットは受け持ち {info.get('role')}, 正解の"
-                   f"種類 {target.get('kind')} ですが, 問題は受け持ち "
+        message = (f"入れたデータセットは役割 {info.get('role')}, 正解の"
+                   f"種類 {target.get('kind')} ですが, 問題は役割 "
                    f"{role}, 正解の種類 {kind} です (データを入れ直すか, "
                    "答えを直してください)")
 

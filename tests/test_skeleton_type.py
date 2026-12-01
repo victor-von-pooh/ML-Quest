@@ -41,7 +41,7 @@ def test_skeleton_type_examples() -> None:
 
 def test_skeleton_type_answers() -> None:
     """
-    受け持ち, 作り方, 正解の種類の答えで型が変わることを確かめる関数
+    役割, 作り方, 正解の種類の答えで型が変わることを確かめる関数
 
     Parameters
     ----------

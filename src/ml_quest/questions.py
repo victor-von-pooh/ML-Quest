@@ -6,7 +6,7 @@ SECTIONS = {
     2: "解けたと言える指標",
     3: "課題の分解",
     4: "決めること",
-    5: "機械学習の受け持ち",
+    5: "機械学習の役割",
     6: "予測の時点で使える情報",
     7: "損得と制約",
     8: "学習で見る指標",
@@ -48,7 +48,7 @@ ANOMALY = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
 
 # 異常の検知の度合いの決め方
 ANOMALY_SCORES = [
-    {"value": "autoencoder", "label": "正常の行だけで学ぶ自己符号化器の再構成"
+    {"value": "autoencoder", "label": "正常の行だけで学ぶオートエンコーダーの再構成"
      "の誤差 (行ごとの二乗誤差の平均)"},
     {"value": "distance", "label": "学習用の正常の行の中心からの距離 "
      "(Mahalanobis 距離. 学習しない)"},
@@ -234,9 +234,9 @@ ROLES = [
      ". 値, クラス, 領域, 3D の形, 異常も)"},
     {"value": "generate", "label": "作る (正解が 1 つに決まらない中身. 文章"
      "の下書き, 画像, 合成データ)"},
-    {"value": "rank", "label": "並べる (多くの候補から要求に合うものを順に."
+    {"value": "rank", "label": "ランキング (多くの候補から, 要求に合うものを順に並べる."
      " 推薦, 検索)"},
-    {"value": "group", "label": "クラスタリングする (正解の無いデータを, "
+    {"value": "group", "label": "クラスタリング (正解の無いデータを, "
      "人が解釈できるグループに分ける. 顧客のグループ分け)"},
     {"value": "effect", "label": "効果を見積もる (行動したときとしないとき"
      "の差. 誰に行動するか)"},
@@ -550,10 +550,10 @@ METRICS = [
      "の近さ (数の列は KS 統計量, 種類の列は全変動距離の列の平均. 小さい"
      "ほど良い)", "better": "lower",
      "fits": [{"role": "generate", "kinds": ["table"]}]},
-    {"value": "average_precision", "label": "度合いの順の異常の当たり (PR-AUC"
+    {"value": "average_precision", "label": "異常スコアの順の異常の当たり (PR-AUC"
      ". 大きいほど良い)", "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "precision_at_k", "label": "度合いの上位 K 件 (人が確かめる"
+    {"value": "precision_at_k", "label": "異常スコアの上位 K 件 (人が確かめる"
      "件数の上限) のうち異常の割合 (上位 K 件の適合率. 大きいほど良い)",
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
@@ -702,7 +702,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "代わりに何をするか"},
     {"id": f"{PART}.role", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": ROLES,
-     "title": "機械学習は何を受け持ちますか",
+     "title": "機械学習は何を役割ますか",
      "help": "課題から見た, 機械学習の最後の出力. 正解が 1 つに決まるなら"
              "「予測する」(訳や要約のように多くの答えが許されるなら「作る」)"
              ". 時間のかかる今の処理を速くするなら, 「予測する」か「作る」を"
@@ -813,15 +813,15 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "information.columns", "section": 5, "kind": "list",
      "required": True, "when": COLUMNS_ASKED, "title": "使えるデータの列はどれですか",
      "help": "データのファイルから読める (画面では「ファイルから読む」). 後の問いで, この中から目的変数と使ってよい列 (並べるなら, "
-             "利用者, 品物, 時刻の列) を選びます"},
+             "利用者, アイテム, 時刻の列) を選びます"},
     {"id": f"{PART}.rank.user", "section": 5, "kind": "column",
      "required": True, "when": RANK, "title": "利用者の列はどれですか",
-     "help": "反応 (利用者が品物を買った, 見たなど) の表 (1 行が 1 つの"
-             "反応) の, 反応した利用者の列. 利用者ごとに品物を並べる. 例: "
+     "help": "反応 (利用者がアイテムを買った, 見たなど) の表 (1 行が 1 つの"
+             "反応) の, 反応した利用者の列. 利用者ごとにアイテムを並べる. 例: "
              "member_id"},
     {"id": f"{PART}.rank.item", "section": 5, "kind": "column",
-     "required": True, "when": RANK, "title": "品物の列はどれですか",
-     "help": "反応の表の, 反応された品物の列. 例: item_id"},
+     "required": True, "when": RANK, "title": "アイテムの列はどれですか",
+     "help": "反応の表の, 反応されたアイテムの列. 例: item_id"},
     {"id": f"{PART}.rank.time", "section": 5, "kind": "column",
      "required": True, "when": RANK, "title": "反応の時刻の列はどれですか",
      "help": "反応を時刻の順に並べ, 古い反応で学び, 新しい反応で確かめる "
@@ -835,21 +835,21 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.rank.shown", "section": 5, "kind": "column",
      "required": False, "when": RANK,
      "title": "表示だけのフラグの列はどれですか (あれば)",
-     "help": "利用者に見せたが選ばれなかった品物の行に真 (true か 1) を付けた列. 選んだ行は偽 (false か 0) か空のまま"
-             ". 1 行が見せた品物 1 件で, 選んだ反応と表示だけの記録を 1 つの表に置きます. あれば, 表示だけの品物を学習の負"
-             "の例にし, 1 回の提示の中で選んだ品物を上に並べられたかも確かめます. 無ければ空のまま (選んだ反応だけで学ぶ). 例: s"
-             "hown_only"},
+     "help": "利用者に見せたが選ばれなかったアイテムの行に真 (true か 1) を付けた列. 選んだ行は偽 (false か 0) か空の"
+             "まま. 1 行が見せたアイテム 1 件で, 選んだ反応と表示だけの記録を 1 つの表に置きます. あれば, 表示だけのアイテムを"
+             "学習の負の例にし, 1 回の提示の中で選んだアイテムを上に並べられたかも確かめます. 無ければ空のまま (選んだ反応だけで学ぶ)"
+             ". 例: shown_only"},
     {"id": f"{PART}.rank.presentation", "section": 5, "kind": "column",
      "required": False,
      "when": [*RANK, {"id": f"{PART}.rank.shown", "filled": True}],
      "title": "提示の列はどれですか (あれば)",
-     "help": "1 回の提示 (1 度に見せた品物の並び) の ID の列. 同じ利用者と提示の行を 1 回の提示とみなします. 無ければ空のま"
-             "ま (同じ利用者と時刻の行を 1 回の提示とみなします. 選んだ行の時刻が見せた時刻より後になる表では, 提示の列を選ぶ). 提"
-             "示の欠けた行は選んだ行も除きます. 例: impression_id"},
+     "help": "1 回の提示 (1 度に見せたアイテムの並び) の ID の列. 同じ利用者と提示の行を 1 回の提示とみなします. 無ければ空"
+             "のまま (同じ利用者と時刻の行を 1 回の提示とみなします. 選んだ行の時刻が見せた時刻より後になる表では, 提示の列を選ぶ)."
+             " 提示の欠けた行は選んだ行も除きます. 例: impression_id"},
     {"id": f"{PART}.rank.k", "section": 5, "kind": "number",
      "required": True, "when": RANK,
      "title": "利用者ごとに上位何件を並べますか (K)",
-     "help": "並べる品物の数 (1 以上の整数). Recall@K と NDCG もこの K で数えます. 例: 10"},
+     "help": "並べるアイテムの数 (1 以上の整数). Recall@K と NDCG もこの K で数えます. 例: 10"},
     {"id": f"{PART}.group.columns", "section": 5, "kind": "columns",
      "required": True, "when": GROUP, "title": "グループ分けに使う列はどれですか",
      "help": "1 行が 1 つの対象 (顧客など) の表で, グループ分けに使う列. "
@@ -883,17 +883,17 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.anomaly.id", "section": 5, "kind": "column",
      "required": False, "when": ANOMALY,
      "title": "行の id の列はどれですか (あれば)",
-     "help": "人が確かめた結果の記録が 1 行を指すための列. 欠けも同じ値も無い列. 度合いには使わない. split, score, an"
-             "omaly, rank, column, column_share の名前の列は使えません. 無ければ空のまま (行の位置で指す"
-             "). 例: reading_id"},
+     "help": "人が確かめた結果の記録が 1 行を指すための列. 欠けも同じ値も無い列. 異常スコアには使わない. split, score, "
+             "anomaly, rank, column, column_share の名前の列は使えません. 無ければ空のまま (行の位置で"
+             "指す). 例: reading_id"},
     {"id": f"{PART}.anomaly.columns", "section": 5, "kind": "columns",
      "required": True, "when": ANOMALY,
-     "title": "異常の度合いを出すのに使う列はどれですか",
+     "title": "異常スコアを出すのに使う列はどれですか",
      "help": "正常の行の値の組み合わせから外れたかを見る列 (センサの値, 取引の額など). 正解の列と行の id の列は入れません"},
     {"id": f"{PART}.anomaly.score", "section": 5, "kind": "choice",
      "required": True, "when": ANOMALY, "choices": ANOMALY_SCORES,
-     "title": "異常の度合いをどう出しますか",
-     "help": "自己符号化器は正常の行だけで行を縮めて戻すことを学び, うまく"
+     "title": "異常スコアをどう出しますか",
+     "help": "オートエンコーダーは正常の行だけで行を縮めて戻すことを学び, うまく"
              "戻せない行ほど異常とする (列の組み合わせの複雑な外れも見る). "
              "距離は学習用の正常の行の中心と散らばりから, 遠い行ほど異常と"
              "する (学習しないので速く, 列の少ない表で始めやすい)"},
@@ -1102,8 +1102,8 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
-     "help": "推論の 1 回 (1 日分の記録など) で, 度合いの高い順に人の確認に回す件数の上限 (1 以上の整数). これを超えて回す"
-             "と確認しきれません. 評価の上位 K 件の適合率もこの K で数えます. 例: 20"},
+     "help": "推論の 1 回 (1 日分の記録など) で, 異常スコアの高い順に人の確認に回す件数の上限 (1 以上の整数). これを超えて回"
+             "すと確認しきれません. 評価の上位 K 件の適合率もこの K で数えます. 例: 20"},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": "action.decision.type",

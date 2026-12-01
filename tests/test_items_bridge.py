@@ -51,7 +51,7 @@ def write_raw(root: Path, kind: str) -> dict:
 @pytest.mark.parametrize("kind", ["mask", "point_cloud"])
 def test_draft_without_data(kind: str) -> None:
     """
-    データを入れていないファイルの組の受け持ちで, 書き出しの設定の下書きが
+    データを入れていないファイルの組の役割で, 書き出しの設定の下書きが
     出ることを確かめる関数
 
     Parameters

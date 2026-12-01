@@ -113,7 +113,7 @@ DEMAND_COLUMNS = {f"{PART}.demand.product": "商品の id の列",
 DEMAND_TAKEN = ("demand", "demand_previous")
 
 # 並べるの列の項目の, 文の中の呼び方
-RANK_TITLES = dict(zip(RANK_COLUMNS, ("利用者の列", "品物の列", "時刻の列",
+RANK_TITLES = dict(zip(RANK_COLUMNS, ("利用者の列", "アイテムの列", "時刻の列",
                                       "反応の強さの列", "表示だけのフラグの列",
                                       "提示の列")))
 
@@ -605,7 +605,7 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "search":
         found.append(finding(
             "error", "action.decision",
-            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「並べる」の受け持"
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「ランキング」の受け持"
             "ちで, 既製のモデルをそのまま使う場合 (似た写真を探す) だけです. "
             "列の予測では, 「量を決める」「対象を選ぶ」「振り分け"
             "る」のどれかにしてください"
@@ -615,7 +615,7 @@ def check_decision(problem: dict) -> list[dict]:
         found.append(finding(
             "error", "action.decision",
             f"「{DECISION_NAMES[kind]}」判断を使えるのは, 「効果を見積もる」"
-            "の受け持ちで, 方策ではなく今ある記録から学習する場合だけです. "
+            "の役割で, 方策ではなく今ある記録から学習する場合だけです. "
             "予測を使う判断は, 「量を決める」「対象を選ぶ」「振り分ける」の"
             "どれかにしてください"
         ))
@@ -912,7 +912,7 @@ def check_evaluation(problem: dict) -> list[dict]:
     if metric and not any(item["value"] == metric
                           and choice_fits(problem, item) for item in METRICS):
         where = TASK_NAMES.get(task, task) if task else (
-            "今の受け持ちと正解の種類"
+            "今の役割と正解の種類"
         )
         found.append(finding(
             "error", f"{PART}.evaluation.metric",
@@ -1486,7 +1486,7 @@ def check_rank(problem: dict) -> list[dict]:
             found.append(finding(
                 "error", key,
                 f"{name} は{RANK_TITLES[chosen[name]]}と同じ列です. 利用者, "
-                "品物, 時刻, 反応の強さ, 表示だけのフラグ, 提示は別の列にして"
+                "アイテム, 時刻, 反応の強さ, 表示だけのフラグ, 提示は別の列にして"
                 "ください"
             ))
         else:
@@ -1667,7 +1667,7 @@ def check_anomaly(problem: dict) -> list[dict]:
         found.append(finding(
             "error", f"{PART}.output",
             "正解の種類が異常なので, 出力の形は"
-            f"{choice_label(OUTPUTS, 'value')} (行ごとの異常の度合い) にして"
+            f"{choice_label(OUTPUTS, 'value')} (行ごとの異常スコア) にして"
             "ください (今は"
             f"{choice_label(OUTPUTS, output)})"
         ))
@@ -1691,8 +1691,8 @@ def check_anomaly(problem: dict) -> list[dict]:
         elif name and name in used:
             found.append(finding(
                 "error", item,
-                f"{name} は度合いに使う列にもあります. 正解の列と行の id の"
-                "列は度合いに使いません"
+                f"{name} は異常スコアに使う列にもあります. 正解の列と行の id の"
+                "列は異常スコアに使いません"
             ))
     if label and key and label == key:
         found.append(finding("error", f"{PART}.anomaly.id",
@@ -1701,7 +1701,7 @@ def check_anomaly(problem: dict) -> list[dict]:
     if key and key in ANOMALY_ASSIGNED:
         found.append(finding(
             "error", f"{PART}.anomaly.id",
-            f"行の id の列 {key} は行ごとの度合いの表の列 ("
+            f"行の id の列 {key} は行ごとの異常スコアの表の列 ("
             f"{', '.join(ANOMALY_ASSIGNED)}) と同じ名前です. 名前を変えた"
             "列を作ってから選んでください"
         ))
@@ -2510,11 +2510,11 @@ def check_parts(problem: dict) -> list[dict]:
         isinstance(part, dict) for part in parts
     ):
         found.append(finding("error", "ml.parts",
-                             "ml.parts は受け持ちの辞書の並びにしてください"))
+                             "ml.parts は役割の辞書の並びにしてください"))
     elif len(parts) > 1:
         found.append(finding(
             "error", "ml.parts",
-            f"受け持ちは今は 1 つだけ書けます (ml.parts に {len(parts)} つ"
+            f"役割は今は 1 つだけ書けます (ml.parts に {len(parts)} つ"
             "あります). 問題を分けるか, 1 つにしてください"
         ))
     else:
@@ -2553,7 +2553,7 @@ def check_part(problem: dict) -> list[dict]:
             role = get_value(problem, f"{PART}.role")
             found.append(finding(
                 "error", key,
-                f"{choice_label(choices, value)}は受け持ち"
+                f"{choice_label(choices, value)}は役割"
                 f"{choice_label(ROLES, role, short=True)}に合いません"
             ))
 

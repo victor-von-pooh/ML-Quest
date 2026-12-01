@@ -37,7 +37,7 @@ GUARD_IDS = ["issue.guard.name", "issue.guard.unit", "issue.guard.better",
 
 def group_problem() -> dict:
     """
-    見本の課題から, まとめるの受け持ちの問題の設定を作る関数
+    見本の課題から, まとめるの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -421,7 +421,7 @@ def test_apply_group(tmp_path: Path) -> None:
 def test_apply_group_refuses() -> None:
     """
     グループの選び方の形の誤りと, まとめるの確かめを通らない値と, まとめるで
-    学習しない受け持ちを断ることを確かめる関数
+    学習しない役割を断ることを確かめる関数
 
     Parameters
     ----------
@@ -468,7 +468,7 @@ def test_apply_group_refuses() -> None:
     ]
 
     # まとめるでない受け持ちと, レシピの書き戻しの誤り
-    with pytest.raises(ValueError, match="「クラスタリングする」で学習する"):
+    with pytest.raises(ValueError, match="「クラスタリング」で学習する"):
         apply_group(example_problem("総菜を作る量"), {"k": 4})
     with pytest.raises(ValueError):
         apply_recipe(problem, {"target": "spend"})

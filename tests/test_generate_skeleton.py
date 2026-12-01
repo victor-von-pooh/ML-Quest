@@ -33,7 +33,7 @@ FID_SHORT = ("fid.features=pixels", "trainer.valid_every_n_epochs=1")
 
 def generate_problem() -> dict:
     """
-    見本の課題から, 画像の生成の受け持ちの問題の設定を作る関数
+    見本の課題から, 画像の生成の役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -145,7 +145,7 @@ def export(problem: dict, project: Path) -> Path:
 
 def denoiser_spec() -> dict:
     """
-    雑音を加えた画像と時刻から雑音を当てる, ML-ModelControl の小さな定義を
+    ノイズを加えた画像と時刻からノイズを当てる, ML-ModelControl の小さな定義を
     作る関数
 
     Parameters
@@ -591,7 +591,7 @@ def test_generate_old_found(tmp_path: Path) -> None:
 
 def test_generate_training(tmp_path: Path) -> None:
     """
-    画像の生成の骨組みを書き換えずに学び, 雑音だけの推論パッケージが見本と
+    画像の生成の骨組みを書き換えずに学び, ノイズだけの推論パッケージが見本と
     同じ画像を作ることを確かめる関数 (PyTorch と段階のライブラリが無ければ
     飛ばす)
 

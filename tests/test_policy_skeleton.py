@@ -525,7 +525,7 @@ def test_fallback_value() -> None:
 @pytest.mark.parametrize("env_id", ["CartPole-v1", "Pendulum-v1", None])
 def test_policy_training(tmp_path: Path, env_id: str) -> None:
     """
-    方策の骨組みを書き換えずに学び, 守りと一緒に書き出した方策の推論パッケージを
+    方策の骨組みを書き換えずに学び, 守りと一緒に書き出した方策パッケージを
     守り付きで確かめることを確かめる関数 (PyTorch, ML-Found, Gymnasium が
     無ければ飛ばす)
 

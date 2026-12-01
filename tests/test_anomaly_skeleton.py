@@ -35,7 +35,7 @@ def anomaly_problem(source: str = "few", score: str = "autoencoder") -> dict:
     source: str = "few"
         正解の出どころ (few か none)
     score: str = "autoencoder"
-        度合いの決め方
+        異常スコアの決め方
 
     Returns
     ----------
@@ -258,7 +258,7 @@ def test_anomaly_questions() -> None:
 
     # 列と件数の上限と, 正解の出どころと出力の形の誤り
     for key, value, words in (
-        ("anomaly.columns", ["temp", "is_anomaly"], "度合いに使う列にも"),
+        ("anomaly.columns", ["temp", "is_anomaly"], "異常スコアに使う列にも"),
         ("anomaly.id", "is_anomaly", "異常の正解の列と同じ"),
         ("anomaly.capacity", 0, "1 以上の整数"),
         ("anomaly.capacity", 2.5, "1 以上の整数"),
@@ -275,7 +275,7 @@ def test_anomaly_questions() -> None:
     for name in ANOMALY_ASSIGNED:
         named = answer(answer(problem, "information.columns",
                               [*COLUMNS, name]), f"{PART}.anomaly.id", name)
-        assert any("行ごとの度合いの表の列" in item["message"]
+        assert any("行ごとの異常スコアの表の列" in item["message"]
                    for item in check(named) if item["level"] == "error"), name
     rowid = answer(answer(problem, "information.columns",
                           [*COLUMNS, "row_id"]), f"{PART}.anomaly.id", None)
@@ -474,9 +474,9 @@ def test_anomaly_project(tmp_path: Path) -> None:
 
 def test_anomaly_training(tmp_path: Path) -> None:
     """
-    正解が少しある異常の検知の骨組みを, 自己符号化器の仮のモデルと距離に
-    基づく度合いで書き換えずに動かし, 上位 K 件の適合率と PR-AUC, 行ごとの
-    度合い, 度合いの決め方の成果物を確かめる関数 (PyTorch と段階のライブ
+    正解が少しある異常の検知の骨組みを, オートエンコーダーの仮のモデルと距離に
+    基づく異常スコアで書き換えずに動かし, 上位 K 件の適合率と PR-AUC, 行ごとの
+    異常スコア, 異常スコアの決め方の成果物を確かめる関数 (PyTorch と段階のライブ
     ラリが無ければ飛ばす)
 
     Parameters
@@ -583,7 +583,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
 
 def test_anomaly_distance_without_valid(tmp_path: Path) -> None:
     """
-    検証用の割合を 0 にした表では, 距離に基づく度合いも出力先を作る前に
+    検証用の割合を 0 にした表では, 距離に基づく異常スコアも出力先を作る前に
     検証用の正常の行が無いことを案内して止まることを確かめる関数 (PyTorch
     と段階のライブラリが無ければ飛ばす)
 
@@ -623,7 +623,7 @@ def test_anomaly_distance_without_valid(tmp_path: Path) -> None:
 
 def check_distance_run(run: Path, project: Path, scorer: dict) -> None:
     """
-    距離に基づく度合いの実験が他の実験と同じ形で残り, 度合いと評価が
+    距離に基づく異常スコアの実験が他の実験と同じ形で残り, 異常スコアと評価が
     学習用の行から数え直した中心と精度行列の値と同じかを確かめる関数
 
     Parameters
@@ -695,7 +695,7 @@ def check_distance_run(run: Path, project: Path, scorer: dict) -> None:
 
 def test_anomaly_unlabeled(tmp_path: Path) -> None:
     """
-    正解の無い異常の検知の骨組みが, 度合いの分布と上位の行の要約を書く
+    正解の無い異常の検知の骨組みが, 異常スコアの分布と上位の行の要約を書く
     ことと, ML-ModelControl の同梱の例の大きさを合わせた定義で学ぶことを
     確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -771,7 +771,7 @@ def test_anomaly_unlabeled(tmp_path: Path) -> None:
 
 def check_inference(run: Path, source: Path, rows: int) -> None:
     """
-    推論パッケージの度合いが実験の度合いと同じかを確かめる関数
+    推論パッケージの異常スコアが実験の異常スコアと同じかを確かめる関数
 
     Parameters
     ----------
@@ -833,7 +833,7 @@ def load_script(project: Path) -> dict:
 
 def test_anomaly_functions(tmp_path: Path) -> None:
     """
-    書き出した train.py の, 距離に基づく度合いの式と ridge の境界と, 上位の
+    書き出した train.py の, 距離に基づく異常スコアの式と ridge の境界と, 上位の
     行の要約の列を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters
