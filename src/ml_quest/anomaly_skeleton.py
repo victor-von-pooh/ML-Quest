@@ -126,7 +126,7 @@ TOP_TEXT = (
 
 # 評価する分割の名前
 SPLIT_NAMES = {"valid": "検証用", "test": "テスト用",
-               "unlabeled": "正解が欠損した"}
+               "unlabeled": "正解なし"}
 '''
 
 # 自己符号化器と距離の部品, Trainer, 度合いと評価, 学習の流れ
