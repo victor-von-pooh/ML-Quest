@@ -605,7 +605,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     result = infer(bundle, index["users"][:2], k=3)
     assert len(result["frame"]) == 6
     assert result["sentences"][0] == ("利用者 2 人のうち 2 人に, 上位 3 件の"
-                                      "品物を並べた")
+                                      "アイテムを並べた")
 
 
 class FixedScores:

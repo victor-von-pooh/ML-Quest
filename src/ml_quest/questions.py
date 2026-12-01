@@ -174,9 +174,9 @@ GUARD_COUNTS = {
     "quantity": {
         "shortage_rate": {"description": "足りなかった行の割合",
                           "better": "lower"},
-        "shortage": {"description": "足りなかった量の合計 (目的の列の単位)",
+        "shortage": {"description": "足りなかった量の合計 (目的変数の列の単位)",
                      "better": "lower"},
-        "surplus": {"description": "余った量の合計 (目的の列の単位)",
+        "surplus": {"description": "余った量の合計 (目的変数の列の単位)",
                     "better": "lower"},
     },
     "select": {
