@@ -833,8 +833,8 @@ def load_script(project: Path) -> dict:
 
 def test_anomaly_functions(tmp_path: Path) -> None:
     """
-    書き出した train.py の, 距離に基づく異常スコアの式と ridge の境界と, 上位の
-    行の要約の列を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
+    書き出した train.py の, 分割の名前を入れた説明と, 距離に基づく異常スコアの
+    式と ridge の境界と, 上位の行の要約の列を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters
     ----------
@@ -850,6 +850,17 @@ def test_anomaly_functions(tmp_path: Path) -> None:
     project = tmp_path / "project"
     make_project(anomaly_problem(score="distance"), project)
     names = load_script(project)
+
+    # 分割の名前を入れた説明 (正解なしの行, 検証用の行, テスト用の行)
+    fill = {"rows": 1, "anomalies": 1, "score": "s", "k": 1, "capacity": 1,
+            "weights": "w"}
+    for title in names["SPLIT_NAMES"].values():
+        for text in ("EVALUATION_TEXT", "DISTRIBUTION_TEXT", "TOP_TEXT"):
+            assert names[text].format(split=title, **fill).startswith(
+                f"{title}の行"
+            )
+    assert names["SPLIT_NAMES"]["unlabeled"] == "正解なし"
+
     rng = np.random.default_rng(1)
     x = rng.normal(size=(40, 3)).astype(np.float32)
     distance = names["fit_distance"](x, 0.01)
