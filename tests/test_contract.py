@@ -3,8 +3,9 @@ from typing import Optional
 import pytest
 
 from ml_quest import (
-    SKELETON_TYPES, answer, check_model_contract, example_problem,
-    model_contract, model_example, new_problem, skeleton_type
+    COLUMN_MODEL_EXAMPLES, SKELETON_TYPES, answer, check_model_contract,
+    column_model_example, example_problem, model_contract, model_example,
+    new_problem, skeleton_type
 )
 
 # 受け持ちの場所
@@ -386,3 +387,47 @@ def test_contract_examples() -> None:
     assert "学習に使う列の数 + 1) 3" in found[0]["message"]
     other = modelcontrol.adapt_example("tabular_uplift", {"features": 3})
     assert ids_of(check_model_contract(single, other)) == ["outputs"]
+
+
+def test_column_model_example() -> None:
+    """
+    一から学習する列の予測の雛形が, 問題の設定の判定と入力の種類で決まり,
+    名前が ML-ModelControl の同梱の例にあることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 一から学習する列の予測の分類 (見本の解約の引き止め)
+    churn = example_problem("解約の引き止め")
+    assert column_model_example(churn, "table") == "mlp"
+    # 入力の種類で引く (画像の入力の分類は cnn_classifier). 求められなければ None
+    assert column_model_example(churn, "image") == "cnn_classifier"
+    assert column_model_example(churn, None) is None
+    assert column_model_example(churn, "text") is None
+    shapes = example_problem("図形の写真の仕分け (自前の学習)")
+    assert column_model_example(shapes, "image") == "cnn_classifier"
+    # 列の予測でない受け持ち, 既製のモデルを使う作り方は None
+    assert column_model_example(
+        example_problem("商品の写真のグループ分け (既製の埋め込み)"), "table"
+    ) is None
+    assert column_model_example(
+        example_problem("写真の仕分け (既製のモデル)"), "image"
+    ) is None
+    assert column_model_example(
+        example_problem("クーポンを配る相手 (効果の見積もり)"), "table"
+    ) is None
+    # 対応表のキー
+    assert set(COLUMN_MODEL_EXAMPLES) == {
+        ("image", "classification"), ("table", "classification"),
+        ("table", "regression"),
+    }
+
+    # 名前は ML-ModelControl の同梱の例 (入れていなければ飛ばす)
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    names = {item["name"] for item in modelcontrol.list_examples()}
+    assert set(COLUMN_MODEL_EXAMPLES.values()) <= names
