@@ -149,7 +149,7 @@ def test_handoff_needs() -> None:
     # 見本のうち機械学習を使うもの
     for name in ("総菜を作る量", "解約の引き止め",
                  "写真の仕分け (既製のモデル)",
-                 "商品の写真の群分け (既製の埋め込み)",
+                 "商品の写真のグループ分け (既製の埋め込み)",
                  "似た商品の写真を探す (既製の埋め込み)"):
         problem = example_problem(name)
         assert handoff(problem)["needs"] == stage_needs(problem), name

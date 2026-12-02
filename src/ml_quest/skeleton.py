@@ -1221,7 +1221,7 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
         return message, exportable
 
     # 既製のモデルをそのまま使う (学習しない) のは, 予測するの画像の分類
-    # と, まとめるの写真の群分けと, 並べるの似た写真を探すだけ (学習しない
+    # と, まとめるの写真のグループ分けと, 並べるの似た写真を探すだけ (学習しない
     # ので, 指標と入れたデータセットの確かめは無し)
     if active_value(upgraded, f"{PART}.method") == "pretrained":
         message = (ready_group_message(upgraded)

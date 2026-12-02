@@ -87,7 +87,7 @@ def test_examples_make_project(tmp_path: Path) -> None:
         "図形の写真の仕分け (自前の学習)": "train.py",
         "クーポンを配る相手 (効果の見積もり)": "train.py",
         "写真の仕分け (既製のモデル)": "bundle.py",
-        "商品の写真の群分け (既製の埋め込み)": "bundle.py",
+        "商品の写真のグループ分け (既製の埋め込み)": "bundle.py",
         "似た商品の写真を探す (既製の埋め込み)": "bundle.py",
     }
     exit_only = "問い合わせの振り分け (機械学習なし)"
