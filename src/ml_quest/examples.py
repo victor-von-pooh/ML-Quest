@@ -430,13 +430,17 @@ def example_problem(name: str) -> dict:
 
 def find_example(
     method: Optional[str], role: Optional[str] = "predict",
-    task: Optional[str] = None
+    task: Optional[str] = None, answers: Optional[dict[str, Any]] = None
 ) -> str:
     """
     答えが合う最初の見本の名前を返す関数
 
     見本の名前は変わることがあるので, 見本を使うテストや画面の通しのテストは,
     名前を写さずに作り方, 受け持ち, タスクの答えで見本を選ぶ
+
+    例: 機械学習を使わない見本は find_example(None, None),
+    一から学習する分類の見本は find_example("scratch", "predict",
+    "classification")
 
     Parameters
     ----------
@@ -446,6 +450,10 @@ def find_example(
         受け持ち (機械学習を使わない見本は None)
     task: Optional[str] = None
         列の予測のタスク (classification, forecasting など. 問わなければ None)
+    answers: Optional[dict[str, Any]] = None
+        問いの識別子と値の組. 作り方, 受け持ち, タスクが同じ見本を絞るとき
+        に足す (例: 解約の引き止めと図形の写真の仕分けは, 結果を使う相手の
+        答え `{f"{PART}.consumer": "human"}` で分かれる). 問わなければ None
 
     Returns
     ----------
@@ -466,5 +474,12 @@ def find_example(
             continue
         if task is not None and active_value(problem, f"{PART}.task") != task:
             continue
+        if any(
+            active_value(problem, key) != value
+            for key, value in (answers or {}).items()
+        ):
+            continue
         return name
-    raise LookupError(f"合う見本がありません: {method}, {role}, {task}")
+    raise LookupError(
+        f"合う見本がありません: {method}, {role}, {task}, {answers}"
+    )

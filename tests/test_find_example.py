@@ -39,6 +39,26 @@ def test_find_example_by_answers() -> None:
         find_example("scratch", task="classification")
     )
 
+    # 作り方, 受け持ち, タスクが同じ見本 (表の分類と画像の分類) は, 問いの
+    # 識別子と値の組で分かれる
+    table = find_example(
+        "scratch", "predict", "classification",
+        {f"{PART}.consumer": "rule"}
+    )
+    image = find_example(
+        "scratch", "predict", "classification",
+        {f"{PART}.consumer": "human"}
+    )
+    assert table != image
+    assert active_value(example_problem(table), f"{PART}.consumer") == "rule"
+    assert active_value(example_problem(image), f"{PART}.consumer") == "human"
+    # 答えの組が全て合うものだけ
+    with pytest.raises(LookupError):
+        find_example(
+            "scratch", "predict", "classification",
+            {f"{PART}.consumer": "human", f"{PART}.target.kind": "image"}
+        )
+
     # 合う見本が無ければ LookupError
     with pytest.raises(LookupError):
         find_example("finetune", "predict")
