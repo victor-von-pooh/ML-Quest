@@ -3,8 +3,9 @@ from typing import Optional
 import pytest
 
 from ml_quest import (
-    SKELETON_TYPES, answer, check_model_contract, example_problem,
-    model_contract, model_example, new_problem, skeleton_type
+    COLUMN_MODEL_EXAMPLES, SKELETON_TYPES, answer, check_model_contract,
+    column_model_example, example_problem, model_contract, model_example,
+    new_problem, skeleton_type
 )
 
 # 受け持ちの場所
@@ -386,3 +387,30 @@ def test_contract_examples() -> None:
     assert "学習に使う列の数 + 1) 3" in found[0]["message"]
     other = modelcontrol.adapt_example("tabular_uplift", {"features": 3})
     assert ids_of(check_model_contract(single, other)) == ["outputs"]
+
+
+def test_column_model_example() -> None:
+    """
+    一から学習する列の予測の雛形が, 入力の種類とタスクで決まり, 名前が
+    ML-ModelControl の同梱の例にあることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert column_model_example("image", "classification") == "cnn_classifier"
+    assert column_model_example("table", "classification") == "mlp"
+    assert column_model_example("table", "regression") == "mlp"
+    # 合う例が無い組は None
+    assert column_model_example("image", "regression") is None
+    assert column_model_example(None, "classification") is None
+    assert column_model_example("table", None) is None
+
+    # 名前は ML-ModelControl の同梱の例 (入れていなければ飛ばす)
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    names = {item["name"] for item in modelcontrol.list_examples()}
+    assert set(COLUMN_MODEL_EXAMPLES.values()) <= names

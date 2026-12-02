@@ -49,6 +49,15 @@ MODEL_EXAMPLES = {
     ("predict", "demand"): "tabular_demand",
 }
 
+# 一から学習する列の予測 (分類か回帰) の雛形 (ML-ModelControl の同梱の例の名前).
+# 入力が画像か表かは入れたデータセットで決まり, 問題の設定だけでは決まらないので,
+# MODEL_EXAMPLES には入れず, 入力の種類 (image, table) とタスクで引く
+COLUMN_MODEL_EXAMPLES = {
+    ("image", "classification"): "cnn_classifier",
+    ("table", "classification"): "mlp",
+    ("table", "regression"): "mlp",
+}
+
 # 選んで書く意思決定の項目 (値を名前にして文にする)
 OPTION_FIELDS = {
     field for options in DECISION_OPTIONS.values() for field in options
@@ -126,6 +135,34 @@ def model_example(problem: dict) -> Optional[str]:
         not is_price_part(problem)
     ):
         example = None
+
+    return example
+
+
+def column_model_example(
+    input_kind: Optional[str], task: Optional[str]
+) -> Optional[str]:
+    """
+    一から学習する列の予測 (分類か回帰) の, モデルの作成の雛形の名前を返す
+    関数
+
+    入力が画像か表かは入れたデータセットで決まるので, 受け取った入力の種類で
+    引く. 問題の設定が決める雛形は model_example
+
+    Parameters
+    ----------
+    input_kind: Optional[str]
+        データセットの入力の種類 (image: 4 次元の入力 1 つ, table: 2 次元の
+        入力 1 つ. 他と分からない場合は None)
+    task: Optional[str]
+        タスク (classification か regression. 他は None)
+
+    Returns
+    ----------
+    example: Optional[str]
+        同梱の例の名前 (COLUMN_MODEL_EXAMPLES. 合う例が無ければ None)
+    """
+    example = COLUMN_MODEL_EXAMPLES.get((input_kind, task))
 
     return example
 
