@@ -6,9 +6,10 @@ from ml_quest.contract import check_model_contract, model_contract
 from ml_quest.data import (
     COPY_NAME, attach_data, inspect_data, inspect_key, prune_copies
 )
-from ml_quest.examples import EXAMPLES, example_problem
+from ml_quest.examples import EXAMPLES, example_problem, find_example
 from ml_quest.handoff import (
-    COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES, column_model_example,
+    COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES, column_model_applies,
+    column_model_example,
     decision_text, describe, handoff, model_example, problem_origin,
     project_of, stage_needs
 )
@@ -46,7 +47,7 @@ __all__ = [
     "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED", "VERSION_EXCLUDED",
     "active_value", "answer", "answer_version", "apply_group",
     "apply_recipe", "attach_data", "check", "check_model_contract",
-    "column_model_example",
+    "column_model_applies", "column_model_example",
     "decision_sensitivity", "decision_text", "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_items_part", "is_ready", "load_problem", "make_project",

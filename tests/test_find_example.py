@@ -1,0 +1,46 @@
+import pytest
+
+from ml_quest import PART, active_value, example_problem, find_example
+
+
+def test_find_example_by_answers() -> None:
+    """
+    見本の名前を写さずに, 作り方と受け持ちとタスクの答えで見本を選べることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 選んだ見本の答えは, 指定したものと同じ
+    cases = [
+        ("scratch", "predict", "classification"),
+        ("scratch", "predict", "forecasting"),
+        ("pretrained", "predict", None),
+        ("pretrained", "group", None),
+        ("pretrained", "rank", None),
+        ("scratch", "effect", None),
+        (None, None, None),
+    ]
+    for method, role, task in cases:
+        problem = example_problem(find_example(method, role, task))
+        assert active_value(problem, f"{PART}.method") == method
+        assert active_value(problem, f"{PART}.role") == role
+        if task is not None:
+            assert active_value(problem, f"{PART}.task") == task
+
+    # 受け持ちの既定は予測する. 並びで最初に合うものを返す
+    assert find_example("scratch") == find_example("scratch", "predict")
+    assert find_example("scratch", "predict", "classification") == (
+        find_example("scratch", task="classification")
+    )
+
+    # 合う見本が無ければ LookupError
+    with pytest.raises(LookupError):
+        find_example("finetune", "predict")
+    with pytest.raises(LookupError):
+        find_example("scratch", "predict", "no_such_task")

@@ -1,6 +1,6 @@
-from typing import Any
+from typing import Any, Optional
 
-from ml_quest.problem import answer, new_problem
+from ml_quest.problem import active_value, answer, new_problem
 from ml_quest.questions import PART
 
 # 見本の答え (架空の課題. 問いの順). 量を決める予測, 対象を選ぶ分類,
@@ -426,3 +426,45 @@ def example_problem(name: str) -> dict:
         problem = answer(problem, key, value)
 
     return problem
+
+
+def find_example(
+    method: Optional[str], role: Optional[str] = "predict",
+    task: Optional[str] = None
+) -> str:
+    """
+    答えが合う最初の見本の名前を返す関数
+
+    見本の名前は変わることがあるので, 見本を使うテストや画面の通しのテストは,
+    名前を写さずに作り方, 受け持ち, タスクの答えで見本を選ぶ
+
+    Parameters
+    ----------
+    method: Optional[str]
+        作り方 (scratch, pretrained など. 機械学習を使わない見本は None)
+    role: Optional[str] = "predict"
+        受け持ち (機械学習を使わない見本は None)
+    task: Optional[str] = None
+        列の予測のタスク (classification, forecasting など. 問わなければ None)
+
+    Returns
+    ----------
+    name: str
+        見本の名前 (EXAMPLES の並びで最初に合うもの)
+
+    Raises
+    ----------
+    LookupError
+        合う見本が無い場合
+    """
+    # 作り方と受け持ちは一致 (無い見本は None), タスクは指定したときだけ比べる
+    for name in EXAMPLES:
+        problem = example_problem(name)
+        if active_value(problem, f"{PART}.method") != method:
+            continue
+        if active_value(problem, f"{PART}.role") != role:
+            continue
+        if task is not None and active_value(problem, f"{PART}.task") != task:
+            continue
+        return name
+    raise LookupError(f"合う見本がありません: {method}, {role}, {task}")

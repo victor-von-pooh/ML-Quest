@@ -4,8 +4,8 @@ import pytest
 
 from ml_quest import (
     COLUMN_MODEL_EXAMPLES, SKELETON_TYPES, answer, check_model_contract,
-    column_model_example, example_problem, model_contract, model_example,
-    new_problem, skeleton_type
+    column_model_applies, column_model_example, example_problem,
+    model_contract, model_example, new_problem, skeleton_type
 )
 
 # 受け持ちの場所
@@ -421,6 +421,20 @@ def test_column_model_example() -> None:
     assert column_model_example(
         example_problem("クーポンを配る相手 (効果の見積もり)"), "table"
     ) is None
+    # 当たるかだけを返す関数は, 入力の種類を問わず同じ判定
+    assert column_model_applies(churn) is True
+    assert column_model_applies(shapes) is True
+    assert column_model_applies(
+        example_problem("商品の写真のグループ分け (既製の埋め込み)")
+    ) is False
+    assert column_model_applies(
+        example_problem("写真の仕分け (既製のモデル)")
+    ) is False
+    assert column_model_applies(
+        example_problem("クーポンを配る相手 (効果の見積もり)")
+    ) is False
+    # 予測の期間がある予測は, 対応表のタスクにないので当たらない
+    assert column_model_applies(example_problem("総菜を作る量")) is False
     # 対応表のキー
     assert set(COLUMN_MODEL_EXAMPLES) == {
         ("image", "classification"), ("table", "classification"),

@@ -139,6 +139,38 @@ def model_example(problem: dict) -> Optional[str]:
     return example
 
 
+def column_model_applies(problem: dict) -> bool:
+    """
+    一から学習する列の予測 (分類か回帰) の雛形が, 問題の設定から当たるかを返す
+    関数
+
+    入力の種類 (画像か表) は入れたデータセットで決まるので, ここでは求めない.
+    当たるのは, 列の予測 (予測するで正解の種類が列) を一から学習し, タスクが
+    COLUMN_MODEL_EXAMPLES にあるとき
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (版 1 か版 2)
+
+    Returns
+    ----------
+    applies: bool
+        雛形が当たるか (入力の種類によって None になることはある)
+    """
+    # 同梱の例は学習前の定義なので, 一から学習するときだけ
+    problem = upgrade_problem(problem)
+    applies = (
+        is_column_part(problem)
+        and active_value(problem, f"{PART}.method") == "scratch"
+        and active_value(problem, f"{PART}.task") in {
+            task for _, task in COLUMN_MODEL_EXAMPLES
+        }
+    )
+
+    return applies
+
+
 def column_model_example(
     problem: dict, input_kind: Optional[str]
 ) -> Optional[str]:
@@ -146,9 +178,9 @@ def column_model_example(
     一から学習する列の予測 (分類か回帰) の, モデルの作成の雛形の名前を返す
     関数
 
-    問題の設定が決めること (一から学習する, 予測する, 正解の種類が列, タスクが
-    分類か回帰) を判定し, 入れたデータセットで決まる入力の種類 (画像か表)
-    は受け取って引く. 問題の設定だけで決まる雛形は model_example
+    問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
+    で決まる入力の種類 (画像か表) は受け取って引く. 問題の設定だけで決まる雛形
+    は model_example
 
     Parameters
     ----------
@@ -164,12 +196,9 @@ def column_model_example(
         同梱の例の名前 (COLUMN_MODEL_EXAMPLES. 一から学習する列の予測の
         分類か回帰でないか, 入力の種類に合う例が無ければ None)
     """
-    # 同梱の例は学習前の定義なので, 一から学習するときだけ
-    problem = upgrade_problem(problem)
     example = None
-    if (active_value(problem, f"{PART}.method") == "scratch"
-            and active_value(problem, f"{PART}.role") == "predict"
-            and active_value(problem, f"{PART}.target.kind") == "column"):
+    if column_model_applies(problem):
+        problem = upgrade_problem(problem)
         task = active_value(problem, f"{PART}.task")
         example = COLUMN_MODEL_EXAMPLES.get((input_kind, task))
 
