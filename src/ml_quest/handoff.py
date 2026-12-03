@@ -30,11 +30,11 @@ POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
 # 安全の違反の信号の名前の既定 (ML-Found の safety_key の既定)
 DEFAULT_SAFETY_KEY = "cost"
 
-# 一から学習する受け持ちと正解の種類ごとの, モデルの作成の雛形
+# 一から学習する役割と正解の種類ごとの, モデルの作成の雛形
 # (ML-ModelControl の同梱の例の名前. 並べる, まとめる, 効果を見積もるは
 # 正解の種類を問わないので None. 異常は度合いの決め方が自己符号化器の
 # ときだけ. 効果を見積もるは方策でない効果の見積もりのときだけで, 記録で
-# 変えたものが値段の値段を変える判断は正解の種類の代わりに price, 効果の
+# 変えたものが値段の価格の最適化は正解の種類の代わりに price, 効果の
 # 決め方が S-learner の効果の見積もりは s_learner)
 MODEL_EXAMPLES = {
     ("predict", "mask"): "unet_segmentation",
@@ -79,7 +79,7 @@ def decision_of(problem: dict) -> Optional[dict]:
         意思決定 (選ぶと振り分けには当たりのクラスを足す. 意思決定しない
         なら None)
     """
-    # 損得と制約はそのまま, 当たりのクラスは機械学習の受け持ちから
+    # 損得と制約はそのまま, 当たりのクラスは機械学習の役割から
     raw = active_value(problem, "action.decision")
     if not raw or raw.get("type") == "none":
         return None
@@ -100,19 +100,19 @@ def decision_of(problem: dict) -> Optional[dict]:
 
 def model_example(problem: dict) -> Optional[str]:
     """
-    受け持ちに合う, モデルの作成の雛形 (ML-ModelControl の同梱の例) の名前
+    役割に合う, モデルの作成の雛形 (ML-ModelControl の同梱の例) の名前
     を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 か版 2)
+        問題の設定 (バージョン 1 かバージョン 2)
 
     Returns
     ----------
     example: Optional[str]
         同梱の例の名前 (MODEL_EXAMPLES. 一から学習しないか, 合う例が無い
-        受け持ちは None)
+        役割は None)
     """
     # 同梱の例は学習前の定義なので, 一から学習するときだけ (要らなくなった
     # 問いの古い答えは除外)
@@ -151,7 +151,7 @@ def column_model_applies(problem: dict) -> bool:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 か版 2)
+        問題の設定 (バージョン 1 かバージョン 2)
 
     Returns
     ----------
@@ -185,7 +185,7 @@ def column_model_example(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 か版 2)
+        問題の設定 (バージョン 1 かバージョン 2)
     input_kind: Optional[str]
         データセットの入力の種類 (image: 4 次元の入力 1 つ, table: 2 次元の
         入力 1 つ. 求められないか他の形の場合は None)
@@ -299,27 +299,27 @@ def handoff(problem: dict) -> dict:
         data (データの分析), model (モデルの作成. 雛形の名前 example も),
         training (学習・評価), inference (推論. 既製のモデルをそのまま使う
         予測は ready に一式づくりに渡す値, 守る指標は guard) ごとの値と,
-        part (受け持ちの答え), requires (要る機能の名前), needs (段階ごとの
+        part (役割の答え), requires (要る機能の名前), needs (段階ごとの
         要否. stage_needs と同じ), policy (方策の
-        守り. 方策でなければ None), rank (並べるの反応の表の列と件数.
+        守り. 方策でなければ None), rank (ランキングの反応の表の列と件数.
         並べるで学習しなければ None), group (群を作る列, 群の数, 安定性の
         数え方. まとめるで学習しなければ None), anomaly (異常の検知の度合いの
         決め方, 列, 人が確かめる件数の上限. 異常の検知でなければ None),
         uplift (効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方.
-        効果の見積もりでなければ None), price (値段を変える判断の値段,
+        効果の見積もりでなければ None), price (価格の最適化の値段,
         売れた数, 原価, 商品の id, 行の id の列と予測に使う列. 値段を変える
-        判断でなければ None), demand (時間をまたぐ量の判断の商品の id, 日付, 売れた数,
+        判断でなければ None), demand (需要の予測と発注の商品の id, 日付, 売れた数,
         在庫の数, 行の id の列, 商品の特徴の列, 先の期間の日数と学ぶ水準.
-        時間をまたぐ量の判断でなければ None), project (書き出したプロジェクトの
+        需要の予測と発注でなければ None), project (書き出したプロジェクトの
         path. データセットとモデルの定義の場所は data の project_dataset
         と model の project_model_spec. 記録が無ければ None)
 
     Raises
     ----------
     ValueError
-        機械学習を使わない場合と, 確かめに error がある場合
+        機械学習を使わない場合と, 確認に error がある場合
     """
-    # 渡せる問題の設定か (版 1 は先に版 2 へ移行)
+    # 渡せる問題の設定か (バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
     if get_value(problem, "ml.use") is not True:
         raise ValueError(no_ml_message(problem))
@@ -335,7 +335,7 @@ def stage_needs(problem: dict) -> dict:
     """
     後ろの 4 つの段階ごとに, 要るかを問題の設定から決める関数
 
-    handoff が誤りを出す問題 (機械学習を使わないか答えていない, 確かめに
+    handoff がエラーを出す問題 (機械学習を使わないか答えていない, 確認に
     error が残る) でも返す. 決められない段階は要るとして返す
 
     Parameters
@@ -352,7 +352,7 @@ def stage_needs(problem: dict) -> dict:
     Raises
     ----------
     ValueError
-        版が読めない問題の設定 (handoff と同じ)
+        バージョンが読めない問題の設定 (handoff と同じ)
     """
     # 使わない問題と答えていない問題の要否
     problem = upgrade_problem(problem)
@@ -365,7 +365,7 @@ def stage_needs(problem: dict) -> dict:
             "infer": {"needed": needed, "training": needed}}
         return needs
 
-    # 既製のモデルの受け持ち, 方策, 異常の検知の距離で要らない段階
+    # 既製のモデルの役割, 方策, 異常の検知の距離で要らない段階
     pretrained = is_pretrained_part(problem)
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"
@@ -388,12 +388,12 @@ def no_ml_message(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. ml.use が true でないもの)
+        問題の設定 (バージョン 2. ml.use が true でないもの)
 
     Returns
     ----------
     message: str
-        誤りの文 (答えていなければ, 答えるよう知らせる)
+        エラーメッセージ (答えていなければ, 答えるよう知らせる)
     """
     # 答えていないか, 使わないと答えたか
     message = (NO_ML if get_value(problem, "ml.use") is False
@@ -406,7 +406,7 @@ def export_stages(
     problem: dict, found: Optional[list[dict]] = None
 ) -> tuple[dict, list[dict]]:
     """
-    骨組みを組めない error が無ければ, 確かめを除いた後ろの段階ごとの値と,
+    骨組みを組めない error が無ければ, 確認を除いた後ろの段階ごとの値と,
     残っている組める error を返す関数
 
     骨組みの書き出しと, データの分析の段階のレシピの下書きが使う (推論の
@@ -424,7 +424,7 @@ def export_stages(
     stages: dict
         handoff と同じ形の値
     exportable: list[dict]
-        骨組みを組める確かめの error (無ければ空)
+        骨組みを組める確認の error (無ければ空)
 
     Raises
     ----------
@@ -445,17 +445,17 @@ def export_stages(
 
 def errors_text(errors: list[dict]) -> str:
     """
-    問題の設定の確かめの error で渡せない理由の文を作る関数
+    問題の設定の確認の error で渡せない理由の文を作る関数
 
     Parameters
     ----------
     errors: list[dict]
-        確かめの error の並び (空でない)
+        確認の error の並び (空でない)
 
     Returns
     ----------
     message: str
-        誤りの文 (初めの 3 つ)
+        エラーメッセージ (初めの 3 つ)
     """
     # 初めの 3 つの文
     message = ("問題に直すところがあります: "
@@ -473,7 +473,7 @@ def build_stages(problem: dict) -> dict:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 機械学習を使い, 骨組みを組めない error が無い
+        問題の設定 (バージョン 2. 機械学習を使い, 骨組みを組めない error が無い
         もの)
 
     Returns
@@ -481,7 +481,7 @@ def build_stages(problem: dict) -> dict:
     stages: dict
         handoff と同じ形の値
     """
-    # 受け持ちの答えと, 最良を選ぶ指標 (その他は名前と向き)
+    # 役割の答えと, 最良を選ぶ指標 (その他は名前と向き)
     value = active_value
     part = part_of(problem)
     training = training_of(problem)
@@ -490,7 +490,7 @@ def build_stages(problem: dict) -> dict:
     if not is_column_part(problem):
         # 異常の検知の自己符号化器は入力と同じ幅を出す (ML-EDA の
         # model_inputs の outputs と同じく学習に使う列の数). 効果の見積もり
-        # は出力の頭ごとに 1, 値段を変える判断は売れた数の 1
+        # は出力の頭ごとに 1, 価格の最適化は売れた数の 1
         anomaly = anomaly_of(problem)
         uplift = uplift_of(problem)
         price = price_of(problem)
@@ -537,7 +537,7 @@ def build_stages(problem: dict) -> dict:
         }
         return stages
 
-    # 列の予測: 版 1 と同じ値に, 受け持ちと正解の種類を足す
+    # 列の予測: バージョン 1 と同じ値に, 役割と正解の種類を足す
     task = value(problem, f"{PART}.task")
     stages = {
         "part": part,
@@ -575,7 +575,7 @@ def project_of(problem: dict) -> dict:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -605,12 +605,12 @@ def problem_origin(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 か版 2)
+        問題の設定 (バージョン 1 かバージョン 2)
 
     Returns
     ----------
     origin: Optional[str]
-        元の problem.yaml の絶対パス (写しでないか, 文字の絶対パスでない
+        元の problem.yaml の絶対パス (コピーでないか, 文字の絶対パスでない
         値は None. ファイルがあるかは見ない)
     """
     # 手で崩した値は使わない (絶対パスの文字だけ)
@@ -623,12 +623,12 @@ def problem_origin(problem: dict) -> Optional[str]:
 
 def part_of(problem: dict) -> dict:
     """
-    受け持ちの型に依らない答えをまとめる関数
+    役割の型に依らない答えをまとめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -663,7 +663,7 @@ def ready_of(problem: dict) -> Optional[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -687,12 +687,12 @@ def ready_of(problem: dict) -> Optional[dict]:
 
 def policy_of(problem: dict) -> Optional[dict]:
     """
-    続けて行動を選ぶ方策の守りの答えをまとめる関数
+    強化学習の守りの答えをまとめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -718,12 +718,12 @@ def policy_of(problem: dict) -> Optional[dict]:
 
 def rank_of(problem: dict) -> Optional[dict]:
     """
-    並べるの反応の表の列と, 並べる件数をまとめる関数
+    ランキングの反応の表の列と, 並べる件数をまとめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -750,12 +750,12 @@ def rank_of(problem: dict) -> Optional[dict]:
 
 def rank_data(problem: dict) -> dict:
     """
-    並べるの受け持ちの, データの分析の段階に渡す分割と時刻の列を作る関数
+    ランキングの役割の, データの分析の段階に渡す分割と時刻の列を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -775,12 +775,12 @@ def rank_data(problem: dict) -> dict:
 
 def group_of(problem: dict) -> Optional[dict]:
     """
-    まとめるの群を作る列, 群の数と, 群の安定性の数え方をまとめる関数
+    クラスタリングの群を作る列, 群の数と, 群の安定性の数え方をまとめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -808,12 +808,12 @@ def group_of(problem: dict) -> Optional[dict]:
 
 def group_data(problem: dict) -> dict:
     """
-    まとめるの受け持ちの, データの分析の段階に渡す分割を作る関数
+    クラスタリングの役割の, データの分析の段階に渡す分割を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -837,7 +837,7 @@ def anomaly_of(problem: dict) -> Optional[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -893,7 +893,7 @@ def anomaly_data(problem: dict) -> dict:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -927,7 +927,7 @@ def anomaly_decision(problem: dict) -> Optional[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -951,7 +951,7 @@ def uplift_of(problem: dict) -> Optional[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -985,7 +985,7 @@ def uplift_learner(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1008,7 +1008,7 @@ def uplift_data(problem: dict) -> dict:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1043,7 +1043,7 @@ def treat_decision(problem: dict) -> Optional[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1064,23 +1064,23 @@ def treat_decision(problem: dict) -> Optional[dict]:
 
 def price_of(problem: dict) -> Optional[dict]:
     """
-    値段を変える判断の値段, 売れた数, 原価, 商品の id, 行の id の列と予測に
+    価格の最適化の値段, 売れた数, 原価, 商品の id, 行の id の列と予測に
     使う列をまとめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     price: Optional[dict]
         price (値段の列), units (売れた数の列), cost (原価の列), product
         (商品の id の列), id (行の id の列. 答えていない列は None),
-        columns (予測に使う列. 値段の列は含まない) (値段を変える判断で
+        columns (予測に使う列. 値段の列は含まない) (価格の最適化で
         なければ None)
     """
-    # 値段を変える判断のときだけ (要らなくなった問いの古い答えは除外)
+    # 価格の最適化のときだけ (要らなくなった問いの古い答えは除外)
     if not is_price_part(problem):
         return None
     price: dict[str, Any] = {
@@ -1096,19 +1096,19 @@ def price_of(problem: dict) -> Optional[dict]:
 
 def price_data(problem: dict) -> dict:
     """
-    値段を変える判断の, データの分析の段階に渡す値を作る関数
+    価格の最適化の, データの分析の段階に渡す値を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     data: dict
         target (売れた数の列), task (price), split (stratified), known
         (予測に使う列と, 最後に値段の列), drop (他の使えるデータの列), id,
-        price, cost, product, unlabeled (drop) (値段を変える判断でなければ
+        price, cost, product, unlabeled (drop) (価格の最適化でなければ
         空)
     """
     # ML-EDA の値段を変えた記録の表のレシピの値 (値段の列は学習に使う列の
@@ -1133,18 +1133,18 @@ def price_data(problem: dict) -> dict:
 
 def price_decision(problem: dict) -> Optional[dict]:
     """
-    値段を変える判断の, 推論の段階の値段の判断を作る関数
+    価格の最適化の, 推論の段階の値段の判断を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     decision: Optional[dict]
         type (price), candidates (今の値段に対する変える割合の並び),
-        max_change (変える幅の上限) だけの値段の判断 (値段を変える判断で
+        max_change (変える幅の上限) だけの値段の判断 (価格の最適化で
         ないか, 値段の判断でなければ None)
     """
     # 候補の中で上限を超えない, 利益が最も大きい値段を選ぶ判断
@@ -1166,13 +1166,13 @@ def price_decision(problem: dict) -> Optional[dict]:
 
 def demand_of(problem: dict) -> Optional[dict]:
     """
-    時間をまたぐ量の判断の列, 先の期間の日数と学ぶ分位点の水準をまとめる
+    需要の予測と発注の列, 先の期間の日数と学ぶ分位点の水準をまとめる
     関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1181,9 +1181,9 @@ def demand_of(problem: dict) -> Optional[dict]:
         列), stock (在庫の数の列), id (行の id の列. 答えていない列は
         None), columns (商品の特徴の列), horizon (先の期間の日数. 答えて
         いなければ 7), levels (学ぶ水準. 小さい順で, 0.5 と水準 τ を含む)
-        (時間をまたぐ量の判断でなければ None)
+        (需要の予測と発注でなければ None)
     """
-    # 時間をまたぐ量の判断のときだけ (要らなくなった問いの古い答えは除外)
+    # 需要の予測と発注のときだけ (要らなくなった問いの古い答えは除外)
     if not is_demand_part(problem):
         return None
     demand: dict[str, Any] = {
@@ -1231,12 +1231,12 @@ def order_level(decision: Any) -> Optional[float]:
 
 def learned_levels(problem: dict) -> list[float]:
     """
-    時間をまたぐ量の判断で学ぶ分位点の水準を決める関数
+    需要の予測と発注で学ぶ分位点の水準を決める関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 時間をまたぐ量の判断)
+        問題の設定 (バージョン 2. 需要の予測と発注)
 
     Returns
     ----------
@@ -1245,7 +1245,7 @@ def learned_levels(problem: dict) -> list[float]:
         書けていれば) を足し, 同じ水準を 1 つにまとめた小さい順の並び
     """
     # 品切れの損と売れ残りの損が同じなら τ は 0.5 で, 重ならないよう 1 つ
-    # にまとめる (ML-Found の PinballLoss は重なった水準を誤りにする)
+    # にまとめる (ML-Found の PinballLoss は重なった水準をエラーにする)
     answered = active_value(problem, f"{PART}.demand.levels")
     levels = {float(level) for level in (answered or DEMAND_LEVELS)}
     levels.add(0.5)
@@ -1259,19 +1259,19 @@ def learned_levels(problem: dict) -> list[float]:
 
 def demand_data(problem: dict) -> dict:
     """
-    時間をまたぐ量の判断の, データの分析の段階に渡す値を作る関数
+    需要の予測と発注の, データの分析の段階に渡す値を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     data: dict
         target (日ごとの売れた数の列), task (demand), split (time), known
         (商品の特徴の列), drop (他の使えるデータの列), id, product, date,
-        stock, horizon, unlabeled (drop) (時間をまたぐ量の判断でなければ
+        stock, horizon, unlabeled (drop) (需要の予測と発注でなければ
         空)
     """
     # ML-EDA の需要の記録の表のレシピの値 (過去の売れた数のずらしと曜日は
@@ -1297,18 +1297,18 @@ def demand_data(problem: dict) -> dict:
 
 def order_decision(problem: dict) -> Optional[dict]:
     """
-    時間をまたぐ量の判断の, 推論の段階の発注の判断を作る関数
+    需要の予測と発注の, 推論の段階の発注の判断を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     decision: Optional[dict]
         type (order), shortage_cost, holding_cost, max_order だけの発注の
-        判断 (時間をまたぐ量の判断でないか, 発注の判断でなければ None)
+        判断 (需要の予測と発注でないか, 発注の判断でなければ None)
     """
     # 損の比から決まる水準の分位点から在庫を引き, 上限の中で発注する判断
     raw = active_value(problem, "action.decision")
@@ -1326,12 +1326,12 @@ def order_decision(problem: dict) -> Optional[dict]:
 
 def search_decision(problem: dict) -> Optional[dict]:
     """
-    似た写真を探すの, 推論の段階の検索の判断を作る関数
+    似た写真を検索の, 推論の段階の検索の判断を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1360,7 +1360,7 @@ def training_of(problem: dict) -> dict:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1401,7 +1401,7 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     task: Optional[str]
         列の予測のタスク (列の予測でなければ None)
 
@@ -1439,21 +1439,21 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
 
 def items_data(problem: dict) -> dict:
     """
-    ファイルの組の受け持ちの, データの分析の段階に渡す分割とグループを作る
+    ファイルの組の役割の, データの分析の段階に渡す分割とグループを作る
     関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     data: dict
-        split と groups (書き戻した書き出しの設定から. ファイルの組の受け
+        split と groups (反映した書き出しの設定から. ファイルの組の受け
         持ちでなければ空)
     """
-    # 書き戻した設定が無ければ無作為 (辞書でない値は無いものとして)
+    # 反映した設定が無ければ無作為 (辞書でない値は無いものとして)
     data: dict = {}
     if not is_items_part(problem):
         return data
@@ -1474,17 +1474,17 @@ def items_data(problem: dict) -> dict:
 
 def generate_data(problem: dict) -> dict:
     """
-    画像か表の生成の受け持ちの, データの分析の段階に渡す分割を作る関数
+    画像か表の生成の役割の, データの分析の段階に渡す分割を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     data: dict
-        split (書き戻したレシピの split.method. 無ければ random. 画像か
+        split (反映したレシピの split.method. 無ければ random. 画像か
         表の生成でなければ空)
     """
     # 目的の列が無いので層別にも時刻の順にもしない
@@ -1532,7 +1532,7 @@ def drop_columns(problem: dict) -> list[str]:
     列 (今のやり方で行動したか, 置いた量) も落とす. 今のやり方は決める
     ことの結果なので, 予測の時点では分からず, 学習に入れると答えが漏れる
     ため (比べる相手としてだけ使う). 利用者が予測の時点で分かる列に
-    入れた場合は落とさない (確かめが注意を出す)
+    入れた場合は落とさない (確認が注意を出す)
 
     Parameters
     ----------
@@ -1576,7 +1576,7 @@ def describe(problem: dict) -> list[str]:
     sentences: list[str]
         要約の文 (答えた項目だけ)
     """
-    # 課題と指標 (要らなくなった問いの古い答えは使わない. 版 1 は先に版 2 へ移行)
+    # 課題と指標 (要らなくなった問いの古い答えは使わない. バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
     value = active_value
     sentences = []
@@ -1592,7 +1592,7 @@ def describe(problem: dict) -> list[str]:
     if isinstance(guard, dict) and value(problem, "issue.guard.name"):
         sentences.append(guard_text(guard))
 
-    # 決めること (予測より先) と機械学習の受け持ち
+    # 決めること (予測より先) と機械学習の役割
     if value(problem, "action.what"):
         sentences.append(
             f"{value(problem, 'action.who') or '誰か'}が"
@@ -1722,7 +1722,7 @@ def policy_text(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------

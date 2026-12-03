@@ -86,8 +86,8 @@ QUANTILES_OUTPUT = $quantiles_output
 ORDERS_FILE = "demand_orders.csv"
 ESTIMATOR_FILE = "demand_estimator.json"
 
-# 成果物の版 (demand_estimator.json の format_version. demand_orders.csv
-# の列もこの版に従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
+# 成果物のバージョン (demand_estimator.json の format_version. demand_orders.csv
+# の列もこのバージョンに従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
 # 含む recipe.yaml) の名前
 ESTIMATOR_VERSION = 1
 RECIPE_FILE = "demand_recipe.yaml"
@@ -429,7 +429,7 @@ def is_number(value: Any) -> bool:
 
 def check_config(cfg: Any) -> Optional[str]:
     """
-    config の学ぶ水準と発注の判断の設定の誤りを返す関数
+    config の学ぶ水準と発注の判断の設定のエラーを返す関数
 
     Parameters
     ----------
@@ -439,7 +439,7 @@ def check_config(cfg: Any) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (無ければ None)
+        エラーメッセージ (無ければ None)
     """
     # 水準は 0 より大きく 1 より小さい数の小さい順の並びで 0.5 を含む, 2 つ
     # の損は正の数, 上限は 0 以上の数
@@ -482,7 +482,7 @@ def check_splits(splits: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (無ければ None)
+        エラーメッセージ (無ければ None)
     """
     # 需要を学ぶ学習用と, 最も良いモデルを選ぶ検証用
     message = None
@@ -521,7 +521,7 @@ def project_spec(cfg: Any) -> Optional[Path]:
 
 def spec_errors(spec: Optional[Path], width: int, levels: int) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -535,10 +535,10 @@ def spec_errors(spec: Optional[Path], width: int, levels: int) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (定義が無いか誤りが無ければ空)
+        エラーメッセージ (定義が無いかエラーが無ければ空)
     """
     # ML-ModelControl の確認 (定義の無いうちは読み込み無し. 読めない
-    # 定義も例外でなく誤りの文)
+    # 定義も例外でなくエラーメッセージ)
     if spec is None:
         return []
     from ml_modelcontrol import build_model, validate
@@ -1232,7 +1232,7 @@ def make_inference(
             " 推論パッケージの発注の数を実験の発注の数と比べません"
         )
 
-    # 約束に合わない場合の ML-Inference の誤りの文の警告と, 学習の結果の
+    # 約束に合わない場合の ML-Inference のエラーメッセージの警告と, 学習の結果の
     # 保存
     from ml_inference import make_demand_bundle
 
@@ -1321,7 +1321,7 @@ def main() -> None:
     tau = order_level(cfg)
     width = len(dataset.features)
 
-    # モデルの定義の確認 (誤りなら出力先を作る前の停止)
+    # モデルの定義の確認 (エラーなら出力先を作る前の停止)
     spec = project_spec(cfg)
     errors = spec_errors(spec, width, len(levels))
     if errors:
@@ -1451,7 +1451,7 @@ def demand_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -1487,7 +1487,7 @@ def demand_config(
     spec_exists: bool = False, source: Optional[str] = None
 ) -> str:
     """
-    時間をまたぐ量の判断の config の基準を作る関数
+    需要の予測と発注の config の基準を作る関数
 
     Parameters
     ----------
@@ -1533,17 +1533,17 @@ def demand_config(
 
 def demand_name(problem: dict) -> str:
     """
-    時間をまたぐ量の判断の骨組みの, 実験の名前の元を返す関数
+    需要の予測と発注の骨組みの, 実験の名前の元を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     raw: str
-        日ごとの売れた数の列と受け持ち (units_demand など)
+        日ごとの売れた数の列と役割 (units_demand など)
     """
     # 目的の列とタスクの代わり
     raw = f"{active_value(problem, f'{PART}.demand.units')}_demand"
@@ -1555,12 +1555,12 @@ def demand_readme(
     problem: dict, stages: dict, dataset: str, raw: Optional[str]
 ) -> str:
     """
-    時間をまたぐ量の判断のプロジェクトの README を作る関数
+    需要の予測と発注のプロジェクトの README を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     dataset: str

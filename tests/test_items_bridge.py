@@ -126,7 +126,7 @@ def test_draft_dirs_from_data(tmp_path: Path, kind: str) -> None:
 
 def test_apply_export_round_trip() -> None:
     """
-    書き戻した書き出しの設定が, 下書きと受け渡しに使われることを確かめる
+    反映した書き出しの設定が, 下書きと受け渡しに使われることを確かめる
     関数
 
     Parameters
@@ -137,7 +137,7 @@ def test_apply_export_round_trip() -> None:
     ----------
     None
     """
-    # グループごとの分割とグループを書き戻す
+    # グループごとの分割とグループを反映する
     problem = kind_problem("mask")
     export = recipe_from(problem)["export"]
     export.update(inputs="/data/images", targets="/data/masks",
@@ -151,7 +151,7 @@ def test_apply_export_round_trip() -> None:
     assert "export" not in problem.get("data", {})
     assert written["information"] == problem["information"]
 
-    # 往復で同じ (知らせ無し). 受け渡しは書き戻した分割とグループ
+    # 往復で同じ (知らせ無し). 受け渡しは反映した分割とグループ
     again = recipe_from(written)
     assert again["notes"] == []
     assert again["export"] == written["data"]["export"]
@@ -165,7 +165,7 @@ def test_apply_export_round_trip() -> None:
     data = handoff(apply_recipe(problem, export)["problem"])["data"]
     assert data["split"] == "group"
 
-    # 正解の種類を変えたら, 書き戻した設定は使わず下書きに
+    # 正解の種類を変えたら, 反映した設定は使わず下書きに
     cloud = answer(written, "ml.parts.0.target.kind", "point_cloud")
     cloud = answer(cloud, "ml.parts.0.output", "shape")
     cloud = answer(cloud, "ml.parts.0.evaluation.metric", "chamfer")
@@ -177,7 +177,7 @@ def test_apply_export_round_trip() -> None:
 
 def test_apply_export_item_steps() -> None:
     """
-    書き出しの設定の中身の手順を書き戻し, 下書きに返し, 形の誤りを止める
+    書き出しの設定の中身の手順を反映し, 下書きに返し, 形のエラーを止める
     ことを確かめる関数
 
     Parameters
@@ -188,7 +188,7 @@ def test_apply_export_item_steps() -> None:
     ----------
     None
     """
-    # 項目ごとの手順を書き戻すと, 往復で同じ (変えた点に項目の名前)
+    # 項目ごとの手順を反映すると, 往復で同じ (変えた点に項目の名前)
     for kind in ("mask", "point_cloud"):
         problem = kind_problem(kind)
         export = recipe_from(problem)["export"]
@@ -210,7 +210,7 @@ def test_apply_export_item_steps() -> None:
         written = apply_recipe(problem, export)["problem"]
         assert "item_steps" not in written["data"]["export"]["options"]
 
-    # 形の誤り (領域と知らない項目, 並びでない, op の無い手順, 辞書でない)
+    # 形のエラー (領域と知らない項目, 並びでない, op の無い手順, 辞書でない)
     for steps, words in (({"mask": [{"op": "resize_mask"}]}, "image"),
                          ({"cloud": []}, "cloud"),
                          ({"image": {"op": "resize"}}, "並び"),
@@ -225,7 +225,7 @@ def test_apply_export_item_steps() -> None:
 
 def test_apply_export_conflicts() -> None:
     """
-    書き出しの設定の食い違いと形の誤りを確かめる関数
+    書き出しの設定の食い違いと形のエラーを確かめる関数
 
     Parameters
     ----------
@@ -269,7 +269,7 @@ def test_apply_export_conflicts() -> None:
             if item["level"] == "warning"
         ], split
 
-    # 形の誤りは止める
+    # 形のエラーは止める
     for change, words in (({"function": "export_dataset"}, "function"),
                           ({"inputs": 1}, "inputs"),
                           ({"groups": ["a"]}, "groups"),
@@ -281,7 +281,7 @@ def test_apply_export_conflicts() -> None:
     with pytest.raises(ValueError, match="辞書"):
         apply_recipe(problem, ["export_image_masks"])
 
-    # 列の予測でもファイルの組でもない受け持ちは止める
+    # 列の予測でもファイルの組でもない役割は止める
     text = answer(problem, "ml.parts.0.target.kind", "text")
     text = answer(text, "ml.parts.0.output", "text")
     text = answer(text, "ml.parts.0.evaluation.metric", "cer")
@@ -293,7 +293,7 @@ def test_apply_export_conflicts() -> None:
 @pytest.mark.parametrize("steps", [False, True])
 def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
     """
-    下書きで書き出し, 書き戻した問題の設定から雛形がファイルの組の
+    下書きで書き出し, 反映した問題の設定から雛形がファイルの組の
     データセットを読むことを通しで確かめる関数
 
     Parameters
@@ -303,7 +303,7 @@ def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
     kind: str
         正解の種類
     steps: bool
-        中身の手順を足して版 3 で書き出すか
+        中身の手順を足してバージョン 3 で書き出すか
 
     Returns
     ----------
@@ -329,7 +329,7 @@ def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
              split=export["split"], groups=export["groups"],
              origin=export["origin"], **export["options"])
 
-    # 書き戻し, 書き出し直した骨組みはそのデータセットを読む
+    # 反映し, 書き出し直した骨組みはそのデータセットを読む
     result = apply_recipe(problem, export)
     assert result["conflicts"] == []
     written = result["problem"]
@@ -347,7 +347,7 @@ def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
     assert "反映した設定" in readme and str(dirs["inputs"]) in readme
     assert ("item_steps=" in readme) == steps
 
-    # 書き戻した設定から同じ手順で作り直せる (問題の設定に手順が残る)
+    # 反映した設定から同じ手順で作り直せる (問題の設定に手順が残る)
     again = recipe_from(written)["export"]
     assert again["options"].get("item_steps") == (
         KIND_STEPS[kind] if steps else None
@@ -356,7 +356,7 @@ def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
 
 def test_export_split_handoff() -> None:
     """
-    正解の種類に合わない書き戻した書き出しの設定を, 受け渡しも recipe_from
+    正解の種類に合わない反映した書き出しの設定を, 受け渡しも recipe_from
     と同じく使わないことを確かめる関数
 
     Parameters
@@ -367,7 +367,7 @@ def test_export_split_handoff() -> None:
     ----------
     None
     """
-    # 点群の書き出しの設定を書き戻した領域の受け持ち
+    # 点群の書き出しの設定を反映した領域の役割
     problem = kind_problem("mask")
     export = {**recipe_from(problem)["export"],
               "function": "export_capture_clouds",
@@ -397,7 +397,7 @@ def test_export_dirs_follow_data(tmp_path: Path, kind: str) -> None:
     ----------
     None
     """
-    # 前の場所の下書きを書き戻す
+    # 前の場所の下書きを反映する
     old = write_raw(tmp_path / "old", kind)
     new = write_raw(tmp_path / "new", kind)
     problem = attach_data(kind_problem(kind), str(old["root"]))
@@ -428,8 +428,8 @@ def test_export_dirs_follow_data(tmp_path: Path, kind: str) -> None:
 
 def test_export_dirs_follow_copy(tmp_path: Path) -> None:
     """
-    写して入れたデータの元が変わり, 同じ元の場所を入れ直して新しい写しに
-    なると, 前の写しから下書きしたディレクトリが新しい写しのものに戻ること
+    写して入れたデータの元が変わり, 同じ元の場所を入れ直して新しいコピーに
+    なると, 前のコピーから下書きしたディレクトリが新しいコピーのものに戻ること
     を確かめる関数
 
     Parameters
@@ -441,7 +441,7 @@ def test_export_dirs_follow_copy(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 写して入れ, 下書きを書き戻す
+    # 写して入れ, 下書きを反映する
     raw = write_raw(tmp_path / "raw", "mask")
     store = str(tmp_path / "store")
     problem = attach_data(kind_problem("mask"), str(raw["root"]),
@@ -452,8 +452,8 @@ def test_export_dirs_follow_copy(tmp_path: Path) -> None:
     first = problem["data"]["source"]
     assert problem["data"]["export"]["inputs"].startswith(first)
 
-    # 元の画像を足して入れ直すと新しい写しになり, ディレクトリは新しい
-    # 写しから
+    # 元の画像を足して入れ直すと新しいコピーになり, ディレクトリは新しい
+    # コピーから
     extra = next(raw["inputs"].iterdir())
     (raw["inputs"] / f"copy_{extra.name}").write_bytes(extra.read_bytes())
     moved = attach_data(problem, str(raw["root"]), copy_to=store)

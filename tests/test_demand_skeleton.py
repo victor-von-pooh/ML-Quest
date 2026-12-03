@@ -13,7 +13,7 @@ from ml_quest import (
     record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の需要の記録の表の商品の数と日の数
@@ -29,7 +29,7 @@ FEATURES = ["category", "units_lag1", "units_lag7", "units_mean7",
 # 骨組みを書き換えずに短く学ぶ config の差分
 SHORT = ["trainer.epochs=8", "experiment.device=cpu"]
 
-# 時間をまたぐ量の判断の問題の設定の作り方 (tests/test_demand.py と同じ)
+# 需要の予測と発注の問題の設定の作り方 (tests/test_demand.py と同じ)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_demand import DECISION, demand_problem  # noqa: E402
 
@@ -294,7 +294,7 @@ def place_spec(project: Path, levels: int) -> tuple[dict, Path]:
 
 def test_demand_project(tmp_path: Path) -> None:
     """
-    データを入れない時間をまたぐ量の判断の問題の設定から雛形を書き出し,
+    データを入れない需要の予測と発注の問題の設定から雛形を書き出し,
     config, README, スクリプトを確かめ, データセットが無ければ案内して
     止まることを確かめる関数
 
@@ -373,7 +373,7 @@ def test_demand_project(tmp_path: Path) -> None:
 
 def test_demand_training(tmp_path: Path) -> None:
     """
-    商品ごとに曜日と水準の違う合成の表で, 時間をまたぐ量の判断の雛形を
+    商品ごとに曜日と水準の違う合成の表で, 需要の予測と発注の雛形を
     仮のモデルで書き換えずに動かし, 評価, 商品ごとの発注の数と需要の決め方
     の成果物を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -433,7 +433,7 @@ def test_demand_training(tmp_path: Path) -> None:
         assert float(row["quantile"]) >= 0 and row["demand"] != ""
         assert row["stock"] != "" and row["previous"] != ""
 
-    # 需要の決め方と前処理のレシピの写し
+    # 需要の決め方と前処理のレシピのコピー
     estimator = json.loads((run / "demand_estimator.json")
                            .read_text(encoding="utf-8"))
     assert estimator["format_version"] == 1
@@ -522,7 +522,7 @@ def test_demand_bundle(tmp_path: Path) -> None:
     assert "合わせられませんでした" not in log
     assert (run / "model_spec.yaml").is_file()
 
-    # 一式の版, 受け持ちと既定の判断と, 元の表での発注の数の比べ
+    # 一式のバージョン, 役割と既定の判断と, 元の表での発注の数の比べ
     import ml_inference
     bundle = ml_inference.load_bundle(run / "inference")
     assert bundle.info["format_version"] == 14

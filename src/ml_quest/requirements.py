@@ -19,7 +19,7 @@ def required_features(problem: dict) -> list[str]:
     """
     問題の設定の答えから, 要る機能の名前を返す関数
 
-    答えの途中でも返す (確かめの誤りがあっても, 画面が早めに入れ方の
+    答えの途中でも返す (確認のエラーがあっても, 画面が早めに入れ方の
     カードを出せるように)
 
     Parameters
@@ -36,9 +36,9 @@ def required_features(problem: dict) -> list[str]:
     Raises
     ----------
     ValueError
-        版が 1 以上の整数でないか, 知っている版より新しい場合
+        バージョンが 1 以上の整数でないか, 知っているバージョンより新しい場合
     """
-    # 版 1 は先に版 2 へ移行
+    # バージョン 1 は先にバージョン 2 へ移行
     problem = upgrade_problem(problem)
     value = active_value
 

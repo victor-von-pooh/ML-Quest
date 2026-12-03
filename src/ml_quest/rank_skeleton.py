@@ -646,7 +646,7 @@ def read_shown(
     Raises
     ----------
     ValueError
-        ML-EDA の load_reactions の誤り (列が無い, フラグを読めないなど)
+        ML-EDA の load_reactions のエラー (列が無い, フラグを読めないなど)
     """
     # ML-EDA と同じ除く行の決まり (選んだ行と重なる表示だけの行の除外も)
     read = load_reactions(
@@ -685,7 +685,7 @@ def cut_times(reactions: pd.DataFrame, cfg: Any) -> tuple:
     Raises
     ----------
     ValueError
-        割合の誤り
+        割合のエラー
     """
     # 割合の確認
     valid, test = cfg.data.valid, cfg.data.test
@@ -803,7 +803,7 @@ def split_by_time(reactions: pd.DataFrame, cfg: Any) -> dict:
     Raises
     ----------
     ValueError
-        割合の誤りと, 学習用か検証用が空になる場合
+        割合のエラーと, 学習用か検証用が空になる場合
     """
     # 切る時刻で分け, 学習用と検証用が空でないか
     splits = split_by_cuts(reactions, cut_times(reactions, cfg))
@@ -1021,7 +1021,7 @@ def project_spec(cfg: Any) -> Optional[Path]:
 
 def spec_errors(spec: Optional[Path], sizes: tuple) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -1033,9 +1033,9 @@ def spec_errors(spec: Optional[Path], sizes: tuple) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (定義が無いか誤りが無ければ空)
+        エラーメッセージ (定義が無いかエラーが無ければ空)
     """
-    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義も誤りと
+    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義もエラーと
     # して返る (例外にならない)
     if spec is None:
         return []
@@ -1350,7 +1350,7 @@ def make_inference(
 
     # 推論パッケージはアイテムの埋め込みを索引にするので, 埋め込みの出力が必要.
     # ML-Inference も作る前に確かめるが, 雛形は score だけの定義でも
-    # 学べるので, 誤りの警告でなく通知の 1 行にするため先に見る
+    # 学べるので, エラーの警告でなく通知の 1 行にするため先に見る
     loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
     missing = [name for name in (USER_EMBEDDING, ITEM_EMBEDDING)
                if name not in (loaded.get("outputs") or {})]
@@ -1363,8 +1363,8 @@ def make_inference(
         return
 
     # 上位の件数と反応の表の列は config の rank から. 定義か設定が約束に
-    # 合わない (点数が内積の定数倍でない, k や列の名前の誤りなど) ときは,
-    # ML-Inference の誤りの文をそのまま残し, 学習の結果は残す
+    # 合わない (点数が内積の定数倍でない, k や列の名前のエラーなど) ときは,
+    # ML-Inference のエラーメッセージをそのまま残し, 学習の結果は残す
     from ml_inference import make_rank_bundle
     columns = {"user": cfg.rank.user, "item": cfg.rank.item,
                "reaction": cfg.rank.reaction}
@@ -1458,7 +1458,7 @@ def main() -> None:
                                            cfg.experiment.seed)
                     for name, frame in numbered.items()}
 
-    # モデルの定義の確認 (誤りなら出力先を作る前に止まる)
+    # モデルの定義の確認 (エラーなら出力先を作る前に止まる)
     spec = project_spec(cfg)
     errors = spec_errors(spec, sizes)
     if errors:
@@ -1632,7 +1632,7 @@ def rank_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -1665,7 +1665,7 @@ def rank_config(
     experiment: str, stages: dict, dataset: str, requires: str
 ) -> str:
     """
-    並べるの config の基準を作る関数
+    ランキングの config の基準を作る関数
 
     Parameters
     ----------
@@ -1704,17 +1704,17 @@ def rank_config(
 
 def rank_name(problem: dict) -> str:
     """
-    並べるの骨組みの, 実験の名前の元を返す関数
+    ランキングの骨組みの, 実験の名前の元を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     raw: str
-        品物の列と受け持ち (item_id_rank など)
+        品物の列と役割 (item_id_rank など)
     """
     # 目的の列とタスクの代わり
     raw = f"{active_value(problem, f'{PART}.rank.item')}_rank"
@@ -1726,12 +1726,12 @@ def rank_readme(
     problem: dict, stages: dict, dataset: str, raw: Optional[str]
 ) -> str:
     """
-    並べるのプロジェクトの README を作る関数
+    ランキングのプロジェクトの README を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     dataset: str

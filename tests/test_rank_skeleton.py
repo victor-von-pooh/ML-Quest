@@ -18,7 +18,7 @@ from ml_quest import (
 )
 from ml_quest.handoff import model_example
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の反応の表の, 利用者, 品物, 行の数
@@ -35,7 +35,7 @@ SHORT = ["trainer.epochs=3", "experiment.device=cpu"]
 
 def rank_problem() -> dict:
     """
-    見本の課題から, 並べるの役割の問題の設定を作る関数
+    見本の課題から, ランキングの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -47,7 +47,7 @@ def rank_problem() -> dict:
         並べるで出力の形が順位, 指標が NDCG で, 反応の表の列と件数に
         答えた問題の設定 (データは入れていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -105,12 +105,12 @@ def write_reactions(root: Path) -> Path:
 
 def attached(root: Path) -> dict:
     """
-    反応の表を入れた並べるの問題の設定を作る関数
+    反応の表を入れたランキングの問題の設定を作る関数
 
     Parameters
     ----------
     root: Path
-        データと写しを置く場所
+        データとコピーを置く場所
 
     Returns
     ----------
@@ -233,7 +233,7 @@ def history_rows(run: Path) -> list[dict]:
 
 def test_rank_questions() -> None:
     """
-    並べるの問いが, ランキングで学習するときだけ出て, 足りない答えと食い違い
+    ランキングの問いが, ランキングで学習するときだけ出て, 足りない答えと食い違い
     を確かめることを確かめる関数
 
     Parameters
@@ -287,7 +287,7 @@ def test_rank_questions() -> None:
 
 def test_rank_handoff() -> None:
     """
-    並べるの問題の設定が渡せ, 分割は時刻の順で, 反応の表の列と件数が
+    ランキングの問題の設定が渡せ, 分割は時刻の順で, 反応の表の列と件数が
     渡り, モデルの作成の雛形が 2 塔の例になることを確かめる関数
 
     Parameters
@@ -298,7 +298,7 @@ def test_rank_handoff() -> None:
     ----------
     None
     """
-    # 誤りが無く, 書き出せる. 監視は valid/ndcg
+    # エラーが無く, 書き出せる. 監視は valid/ndcg
     problem = rank_problem()
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
@@ -361,8 +361,8 @@ def test_rank_errors(tmp_path: Path) -> None:
 
 def test_rank_project(tmp_path: Path) -> None:
     """
-    データを入れない並べるの問題の設定から雛形を書き出し, config,
-    README, スクリプトが反応の表の置き場と列を指すことを確かめる関数
+    データを入れないランキングの問題の設定から雛形を書き出し, config,
+    README, スクリプトが反応の表の保存場所と列を指すことを確かめる関数
 
     Parameters
     ----------
@@ -407,7 +407,7 @@ def test_rank_project(tmp_path: Path) -> None:
     place = record_project(problem, project)["project"]["dataset"]
     assert place == str((project / "outputs/interactions.csv").resolve())
 
-    # README: 反応の表の列, 2 塔の例, 時刻の順の分割, 指標, 並べるの一式
+    # README: 反応の表の列, 2 塔の例, 時刻の順の分割, 指標, ランキングの一式
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("outputs/interactions.csv", "`member`", "`item_id`",
                   "`ts`", "`qty`", "two_tower_retrieval", "時刻の順",
@@ -416,7 +416,7 @@ def test_rank_project(tmp_path: Path) -> None:
                   "`user_embedding`", "`rank.k` の 10"):
         assert words in readme, words
 
-    # 反応の表が無ければ, 置き場を案内して止まる
+    # 反応の表が無ければ, 保存場所を案内して止まる
     for name in ("torch", "ml_eda", "ml_found", "ml_inference"):
         pytest.importorskip(name)
     done = run_script(project)
@@ -494,8 +494,8 @@ def test_rank_placeholder(tmp_path: Path) -> None:
 
 def test_rank_training(tmp_path: Path) -> None:
     """
-    並べるの雛形を書き換えずに, 同梱の例 two_tower_retrieval の大きさを
-    合わせた定義で学び, 並べるの一式で利用者ごとに上位 K 件を並べ,
+    ランキングの雛形を書き換えずに, 同梱の例 two_tower_retrieval の大きさを
+    合わせた定義で学び, ランキングの一式で利用者ごとに上位 K 件を並べ,
     一式の Recall@K と NDCG がテスト用の評価と同じになることと, 大きさの
     合わない定義では出力先を作る前に止まることを確かめる関数 (PyTorch と
     段階のライブラリが無ければ飛ばす)
@@ -548,7 +548,7 @@ def test_rank_training(tmp_path: Path) -> None:
 
 def check_bundle(run: Path, dataset: str, row: dict) -> None:
     """
-    学習の後に作った並べるの一式で利用者ごとに上位 K 件を並べ, 一式の
+    学習の後に作ったランキングの一式で利用者ごとに上位 K 件を並べ, 一式の
     Recall@K と NDCG がテスト用の評価の表と同じになることを確かめる関数
 
     Parameters
@@ -556,7 +556,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     run: Path
         実験のディレクトリ
     dataset: str
-        反応の表の場所 (雛形が読んだ写し)
+        反応の表の場所 (雛形が読んだコピー)
     row: dict
         テスト用の評価の表の行
 
@@ -564,7 +564,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     ----------
     None
     """
-    # 一式は版 8 で, 番号の表と config の rank.k と列を持つ
+    # 一式はバージョン 8 で, 番号の表と config の rank.k と列を持つ
     from ml_inference import infer, predict, rank_metrics
     pd = pytest.importorskip("pandas")
     log = (run / "train.log").read_text(encoding="utf-8")
@@ -867,7 +867,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
     assert not (run / "inference").exists()
 
     # 点数が内積の定数倍でない定義 (点数に sigmoid を通したもの) は,
-    # ML-Inference の誤りを警告に残し, 一式を作らない
+    # ML-Inference のエラーを警告に残し, 一式を作らない
     squashed = json.loads(json.dumps(spec))
     squashed["nodes"]["squash"] = {"unit": "nn.Sigmoid", "inputs": "score"}
     squashed["outputs"]["score"] = "squash"

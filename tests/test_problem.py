@@ -17,7 +17,7 @@ from ml_quest.problem import DECISION_FIELDS, DECISION_OPTIONS
 
 def levels(problem: dict) -> dict[str, list[str]]:
     """
-    確かめを重さごとの項目の場所にまとめる関数
+    確認を重大度ごとの項目の場所にまとめる関数
 
     Parameters
     ----------
@@ -29,7 +29,7 @@ def levels(problem: dict) -> dict[str, list[str]]:
     found: dict[str, list[str]]
         error, warning, info ごとの項目の場所
     """
-    # 重さごと
+    # 重大度ごと
     found: dict[str, list[str]] = {"error": [], "warning": [], "info": []}
     for item in check(problem):
         found[item["level"]].append(item["id"])
@@ -39,7 +39,7 @@ def levels(problem: dict) -> dict[str, list[str]]:
 
 def test_examples_are_consistent() -> None:
     """
-    見本の問題の設定が, 確かめで error を出さず, 機械学習を使うものは
+    見本の問題の設定が, 確認で error を出さず, 機械学習を使うものは
     渡せることを確かめる関数
 
     Parameters
@@ -105,7 +105,7 @@ def test_examples_make_project(tmp_path: Path) -> None:
 
 def test_wording_is_not_business_only() -> None:
     """
-    問いと確かめの文が仕事に限る言葉 (業務, 実務, KPI) を使わず, 課題の
+    問いと確認の文が仕事に限る言葉 (業務, 実務, KPI) を使わず, 課題の
     指標と書くことを確かめる関数
 
     Parameters
@@ -179,7 +179,7 @@ def test_questions_and_answers() -> None:
     assert get_value(answer(updated, "issue.kpi.current", ""),
                      "issue.kpi.current") is None
 
-    # 形の誤り
+    # 形のエラー
     with pytest.raises(ValueError, match="という問い"):
         answer(problem, "no.such", 1)
     with pytest.raises(ValueError, match="数で"):
@@ -221,7 +221,7 @@ def test_decision_values() -> None:
 
 def test_check_finds_inconsistencies() -> None:
     """
-    答えの食い違いを確かめで見つけることを確かめる関数
+    答えの食い違いを確認で見つけることを確かめる関数
 
     Parameters
     ----------
@@ -247,7 +247,7 @@ def test_check_finds_inconsistencies() -> None:
     with pytest.raises(ValueError, match="直すところ"):
         handoff(problem)
 
-    # 損得の値の範囲と根拠, 選ぶ型の過去のデータだけの確かめ
+    # 損得の値の範囲と根拠, 選ぶ型の過去のデータだけの確認
     churn = example_problem("解約の引き止め")
     churn = answer(churn, "action.decision", {
         "type": "select", "value": 24000, "cost": 1500, "effect": 1.5,
@@ -377,7 +377,7 @@ def test_handoff_current() -> None:
 
 def test_save_and_load(tmp_path: Path) -> None:
     """
-    問題の設定を書いて読み直せることと, 新しい版を確かめで知らせることを
+    問題の設定を書いて読み直せることと, 新しいバージョンを確認で知らせることを
     確かめる関数
 
     Parameters
@@ -397,7 +397,7 @@ def test_save_and_load(tmp_path: Path) -> None:
     assert loaded["created_at"] == problem["created_at"]
     assert not list(tmp_path.glob(".*.tmp"))
 
-    # 版の無いファイルは誤り, 新しい版は知らせ
+    # バージョンの無いファイルはエラー, 新しいバージョンは知らせ
     (tmp_path / "bad.yaml").write_text("name: x\n", encoding="utf-8")
     with pytest.raises(ValueError, match="format_version"):
         load_problem(tmp_path / "bad.yaml")
@@ -478,7 +478,7 @@ def test_make_project(tmp_path: Path) -> None:
     assert '"accuracy": accuracy' in churn and "target_scale=None" in churn
     assert config["experiment"]["name"] == "churned_classification"
 
-    # 既にあれば上書きしない. 渡せない問題の設定は誤り
+    # 既にあれば上書きしない. 渡せない問題の設定はエラー
     with pytest.raises(ValueError, match="既にあります"):
         make_project(example_problem("総菜を作る量"),
                      tmp_path / "総菜を作る量")
@@ -629,7 +629,7 @@ def test_read_columns_edges(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 同じ名前の列と空のファイルは誤り
+    # 同じ名前の列と空のファイルはエラー
     (tmp_path / "dup.csv").write_text("a,a,b\n1,2,3\n", encoding="utf-8")
     with pytest.raises(ValueError, match="同じ名前"):
         read_columns(tmp_path / "dup.csv")
@@ -671,7 +671,7 @@ def test_scalar_shapes_and_blocked_paths(tmp_path: Path) -> None:
     text = answer(new_problem("文"), "issue.pain", " 一行目 \n\n\n 二行目 ")
     assert get_value(text, "issue.pain") == "一行目\n\n二行目"
 
-    # 書き出し先の configs がファイルなら, 何も書かずに誤り
+    # 書き出し先の configs がファイルなら, 何も書かずにエラー
     (tmp_path / "configs").write_text("x", encoding="utf-8")
     with pytest.raises(ValueError, match="邪魔"):
         make_project(example_problem("総菜を作る量"), tmp_path,
@@ -731,7 +731,7 @@ def test_uplift_decision() -> None:
                and "防げる割合" not in text for text in describe(problem))
     assert any("無作為" in item["message"] for item in check(problem))
 
-    # 向きの書き忘れ, 範囲の外, 防げる割合で向き, 知らない値は誤り
+    # 向きの書き忘れ, 範囲の外, 防げる割合で向き, 知らない値はエラー
     goalless = {key: value for key, value in decision.items()
                 if key != "effect_goal"}
     for wrong in (goalless, dict(decision, effect=1.5),
@@ -746,7 +746,7 @@ def test_uplift_decision() -> None:
                {"type": "triage", "miss_cost": 9, "false_alarm_cost": 1,
                 "effect_kind": "uplift"})
 
-    # 手で書いたファイル: 空の渡し方は既定, 並びの値と他の型の項目は誤り
+    # 手で書いたファイル: 空の渡し方は既定, 並びの値と他の型の項目はエラー
     raw = example_problem("解約の引き止め")
     raw["action"]["decision"] = dict(
         raw["action"]["decision"], effect_kind=""
@@ -818,7 +818,7 @@ def test_guard_metric() -> None:
         "counted": None,
     }
 
-    # 手で書いた数でない線と知らない向きは誤り
+    # 手で書いた数でない線と知らない向きはエラー
     raw = example_problem("解約の引き止め")
     raw["issue"]["guard"].update(line="abc", better="up")
     assert {"issue.guard.line", "issue.guard.better"} <= set(
@@ -865,14 +865,14 @@ def test_guard_counted() -> None:
     with pytest.raises(ValueError):
         answer(problem, "issue.guard.counted", "complaints")
 
-    # 割合の量の守る線は 0 から 1 (% のままは誤り)
+    # 割合の量の守る線は 0 から 1 (% のままはエラー)
     percent = answer(chosen, "issue.guard.line", 5)
     assert any("0.05" in item["message"] for item in check(percent)
                if item["id"] == "issue.guard.line")
     counts = answer(percent, "issue.guard.counted", "shortage")
     assert "issue.guard.line" not in levels(counts)["error"]
 
-    # 型を変えた後の古い量は誤りで, 受け渡しには渡さない
+    # 型を変えた後の古い量はエラーで, 受け渡しには渡さない
     raw = copy.deepcopy(chosen)
     raw["action"]["decision"] = {"type": "triage", "miss_cost": 9,
                                  "false_alarm_cost": 1}
@@ -897,7 +897,7 @@ def test_guard_counted() -> None:
     other = answer(churn, "issue.guard.counted", "selected")
     assert handoff(other)["inference"]["guard"]["counted"] == "selected"
 
-    # 手で書いた文字列でない答えは形の誤り
+    # 手で書いた文字列でない答えは形のエラー
     raw = copy.deepcopy(chosen)
     raw["issue"]["guard"]["counted"] = 1
     assert "issue.guard.counted" in levels(raw)["error"]
@@ -978,7 +978,7 @@ def test_output_use() -> None:
                in churn)
     assert "守る制約: 会員の情報を社外のサービスに出さない" in churn
 
-    # 手で書いた崩れた値は形の誤りで, 要約は落ちない
+    # 手で書いた崩れた値は形のエラーで, 要約は落ちない
     raw = example_problem("解約の引き止め")
     raw["ml"]["parts"][0]["consumer"] = ["rule"]
     raw["ml"]["constraints"] = "外に出さない"
@@ -993,7 +993,7 @@ def test_output_use() -> None:
 
 def test_decision_choices() -> None:
     """
-    意思決定の問いが, 型と型ごとの欄を選択肢で返し, 欄が確かめの項目と
+    意思決定の問いが, 型と型ごとの欄を選択肢で返し, 欄が確認の項目と
     合うことを確かめる関数
 
     Parameters
@@ -1006,7 +1006,7 @@ def test_decision_choices() -> None:
     """
     # 欄は型ごとの損得の項目と選んで書く項目のちょうど全て (列の予測は
     # 配る判断, 値段の判断, 発注の判断と検索の判断の他, 効果の見積もりは
-    # 配る判断だけ, 値段を変える判断は値段の判断だけ, 時間をまたぐ量の判断
+    # 配る判断だけ, 価格の最適化は値段の判断だけ, 需要の予測と発注
     # は発注の判断だけ, 似た写真を探すは検索の判断だけ)
     problem = example_problem("解約の引き止め")
     item = next(q for q in questions(problem) if q["id"] == "action.decision")
@@ -1077,13 +1077,13 @@ def test_group_column() -> None:
     split = recipe_from(sozai)["recipe"]["split"]
     assert (split["method"], split["column"]) == ("time", "store")
 
-    # 目的の列は誤り, 無い列は答えられない
+    # 目的の列はエラー, 無い列は答えられない
     wrong = answer(problem, "ml.parts.0.group_column", "churned")
     assert "ml.parts.0.group_column" in levels(wrong)["error"]
     with pytest.raises(ValueError, match="no_such"):
         answer(problem, "ml.parts.0.group_column", "no_such")
 
-    # 書き戻したレシピと相手の列が食い違えば知らせる
+    # 反映したレシピと相手の列が食い違えば知らせる
     saved = apply_recipe(example_problem("解約の引き止め"),
                          recipe_from(example_problem("解約の引き止め"))[
                              "recipe"])["problem"]
@@ -1108,7 +1108,7 @@ def test_split_time_column() -> None:
     ----------
     None
     """
-    # 申し込みの日で分ける (学習に使わない列にしても誤りにしない)
+    # 申し込みの日で分ける (学習に使わない列にしてもエラーにしない)
     problem = example_problem("解約の引き止め")
     columns = get_value(problem, "information.columns") + ["applied_at"]
     problem = answer(problem, "information.columns", columns)
@@ -1122,14 +1122,14 @@ def test_split_time_column() -> None:
     start = recipe_from(problem)
     assert start["recipe"]["split"]["method"] == "time"
 
-    # 書き戻したレシピが時刻の順でなければ知らせる
+    # 反映したレシピが時刻の順でなければ知らせる
     other = dict(start["recipe"], split={"method": "stratified"})
     result = apply_recipe(problem, other)
     assert "ml.parts.0.split_time_column" in [
         c["id"] for c in result["conflicts"]
     ]
 
-    # 目的の列は誤り
+    # 目的の列はエラー
     wrong = answer(problem, "ml.parts.0.split_time_column", "churned")
     assert "ml.parts.0.split_time_column" in levels(wrong)["error"]
     same = answer(problem, "ml.parts.0.group_column", "applied_at")
@@ -1144,7 +1144,7 @@ def test_split_time_column() -> None:
 def test_group_time_and_stratified_group() -> None:
     """
     ML-EDA のグループと時刻の組 (group_time) とグループの層化
-    (stratified_group) の分割を書き戻したとき, 時刻の順を守る分割として
+    (stratified_group) の分割を反映したとき, 時刻の順を守る分割として
     扱い, 列と分類の要るところだけを食い違いにすることを確かめる関数
 
     Parameters
@@ -1167,7 +1167,7 @@ def test_group_time_and_stratified_group() -> None:
     assert "重なりえます" in result["conflicts"][0]["message"]
     assert handoff(result["problem"])["data"]["split"] == "time"
 
-    # 時系列の予測で相手ごとの層別は誤り (と, 時刻の順でない警告)
+    # 時系列の予測で相手ごとの層別はエラー (と, 時刻の順でない警告)
     layered = dict(recipe, split={**recipe["split"],
                                   "method": "stratified_group"})
     found = {(c["level"], c["id"]) for c in apply_recipe(
@@ -1193,7 +1193,7 @@ def test_group_time_and_stratified_group() -> None:
         conflicts = apply_recipe(problem, written)["conflicts"]
         assert [c["id"] for c in conflicts] == ids, method
 
-    # 相手をまとめる列の無いグループの分割は誤り
+    # 相手をまとめる列の無いグループの分割はエラー
     plain = example_problem("解約の引き止め")
     recipe = recipe_from(plain)["recipe"]
     for method in ("group", "group_time", "stratified_group"):

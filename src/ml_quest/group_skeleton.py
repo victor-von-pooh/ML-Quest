@@ -125,7 +125,7 @@ BASELINE_NAME = "列の特徴をそのまま k-means で分けたグループ"
 '''
 
 # k-means, シルエット係数, 調整ランド指数, 群ごとの安定性, 群の安定性の作り直し,
-# 比べる相手と並べる行, 群の設定の確かめ (既製の埋め込みの群分けの骨組みも
+# 比べる相手と並べる行, 群の設定の確認 (既製の埋め込みの群分けの骨組みも
 # 同じ文を書き出す)
 GROUP_CLUSTER = '''
 def assign(points: np.ndarray, centers: np.ndarray) -> np.ndarray:
@@ -445,7 +445,7 @@ def compare_row(found: dict, base: dict, cfg: Any) -> dict:
 
 def check_config(cfg: Any) -> Optional[str]:
     """
-    config のグループの設定の誤りを返す関数
+    config のグループの設定のエラーを返す関数
 
     Parameters
     ----------
@@ -455,7 +455,7 @@ def check_config(cfg: Any) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (無ければ None)
+        エラーメッセージ (無ければ None)
     """
     # グループの数は 2 以上の整数, 作り直しは 1 回以上, 数え方は名前の中から
     group = cfg.group
@@ -932,7 +932,7 @@ def split_rows(count: int, cfg: Any) -> tuple[np.ndarray, np.ndarray]:
     Raises
     ----------
     ValueError
-        割合の誤りと, 検証用が 2 行より少ないか学習用がグループの数より少ない場合
+        割合のエラーと, 検証用が 2 行より少ないか学習用がグループの数より少ない場合
     """
     # 割合の確認
     if not 0 < cfg.data.valid < 1:
@@ -976,7 +976,7 @@ def project_spec(cfg: Any) -> Optional[Path]:
 
 def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -988,9 +988,9 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (定義が無いか誤りが無ければ空)
+        エラーメッセージ (定義が無いかエラーが無ければ空)
     """
-    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義も誤りと
+    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義もエラーと
     # して返る (例外にならない)
     if spec is None:
         return []
@@ -1231,7 +1231,7 @@ def make_inference(
         return
 
     # 学習の表と読み方を渡し, 割り当て直しを実験の割り当てと比べる. 定義
-    # か成果物が約束に合わないか足りないときは, ML-Inference の誤りの文を
+    # か成果物が約束に合わないか足りないときは, ML-Inference のエラーメッセージを
     # そのまま残し, 学習の結果は残す
     from ml_inference import make_group_bundle
     options = {**OPTIONS, **({"loader": LOADER} if LOADER else {})}
@@ -1301,7 +1301,7 @@ def main() -> None:
               "列の番号を feature_columns に足してください")
         sys.exit(1)
 
-    # モデルの定義の確認 (誤りなら出力先を作る前に止まる)
+    # モデルの定義の確認 (エラーなら出力先を作る前に止まる)
     spec = project_spec(cfg)
     errors = spec_errors(spec, width)
     if errors:
@@ -1490,7 +1490,7 @@ def group_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -1526,7 +1526,7 @@ def group_config(
     spec_exists: bool = False
 ) -> str:
     """
-    まとめるの config の基準を作る関数
+    クラスタリングの config の基準を作る関数
 
     Parameters
     ----------
@@ -1567,17 +1567,17 @@ def group_config(
 
 def group_name(problem: dict) -> str:
     """
-    まとめるの骨組みの, 実験の名前の元を返す関数
+    クラスタリングの骨組みの, 実験の名前の元を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     raw: str
-        群の数と受け持ち (group_4 など)
+        群の数と役割 (group_4 など)
     """
     # 目的の列とタスクの代わり
     raw = f"group_{active_value(problem, f'{PART}.group.k')}"
@@ -1589,12 +1589,12 @@ def group_readme(
     problem: dict, stages: dict, dataset: str, raw: Optional[str]
 ) -> str:
     """
-    まとめるのプロジェクトの README を作る関数
+    クラスタリングのプロジェクトの README を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     dataset: str

@@ -94,8 +94,8 @@ LEARNER = $learner
 EFFECTS_FILE = "uplift_effects.csv"
 ESTIMATOR_FILE = "uplift_estimator.json"
 
-# 成果物の版 (uplift_estimator.json の format_version. uplift_effects.csv
-# の列もこの版に従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
+# 成果物のバージョン (uplift_estimator.json の format_version. uplift_effects.csv
+# の列もこのバージョンに従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
 # 含む recipe.yaml) の名前
 ESTIMATOR_VERSION = 1
 RECIPE_FILE = "uplift_recipe.yaml"
@@ -426,7 +426,7 @@ def read_splits(dataset: Dataset) -> dict:
 
 def check_config(cfg: Any) -> Optional[str]:
     """
-    config の効果の見積もりの設定の誤りを返す関数
+    config の効果の見積もりの設定のエラーを返す関数
 
     Parameters
     ----------
@@ -436,7 +436,7 @@ def check_config(cfg: Any) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (無ければ None)
+        エラーメッセージ (無ければ None)
     """
     # K は 0 より大きく 1 以下, 配る数の上限は空か 1 以上の整数
     uplift = cfg.uplift
@@ -471,7 +471,7 @@ def check_splits(splits: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (無ければ None)
+        エラーメッセージ (無ければ None)
     """
     # 処置したときとしないときを学ぶ学習用と, 最も良いモデルを選ぶ検証用
     message = None
@@ -511,7 +511,7 @@ def project_spec(cfg: Any) -> Optional[Path]:
 
 def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -524,10 +524,10 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (定義が無いか誤りが無ければ空)
+        エラーメッセージ (定義が無いかエラーが無ければ空)
     """
     # ML-ModelControl の確認 (定義の無いうちは読み込み無し. 読めない
-    # 定義も例外でなく誤りの文)
+    # 定義も例外でなくエラーメッセージ)
     if spec is None:
         return []
     from ml_modelcontrol import validate
@@ -1015,7 +1015,7 @@ def make_inference(
             " 推論パッケージの効果を実験の効果と比べません"
         )
 
-    # 約束に合わない場合の ML-Inference の誤りの文の警告と, 学習の結果の
+    # 約束に合わない場合の ML-Inference のエラーメッセージの警告と, 学習の結果の
     # 保存
     from ml_inference import make_uplift_bundle
     options = {**OPTIONS, **({"loader": LOADER} if LOADER else {})}
@@ -1025,7 +1025,7 @@ def make_inference(
             data=data, options=options if data is not None else None
         )
     except (ValueError, FileNotFoundError) as error:
-        # s_learner の推論パッケージ (版 18) を読めない古い ML-Inference の案内
+        # s_learner の推論パッケージ (バージョン 18) を読めない古い ML-Inference の案内
         upgrade = (
             " (s_learner の推論パッケージは推論パッケージのバージョン 18 で, 古い ML-Inference "
             "は読めません. ML-Inference が古ければ, git の main に上げて"
@@ -1105,7 +1105,7 @@ def main() -> None:
     outcome = str(dataset.info["uplift"]["outcome"])
     effect = {"outcome": outcome, "scale": effect_scale(splits, outcome)}
 
-    # モデルの定義の確認 (誤りなら出力先を作る前の停止)
+    # モデルの定義の確認 (エラーなら出力先を作る前の停止)
     spec = project_spec(cfg)
     errors = spec_errors(spec, input_width(width))
     if errors:
@@ -1242,7 +1242,7 @@ def uplift_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -1336,12 +1336,12 @@ def uplift_name(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     raw: str
-        結果の列と受け持ち (purchased_uplift など)
+        結果の列と役割 (purchased_uplift など)
     """
     # 目的の列とタスクの代わり
     raw = f"{active_value(problem, f'{PART}.uplift.outcome')}_uplift"
@@ -1358,7 +1358,7 @@ def uplift_readme(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     dataset: str
@@ -1463,7 +1463,7 @@ def uplift_readme(
         "`uplift_recipe.yaml`)"
     )
 
-    # 4. 推論 (効果の一式の版は効果の決め方で変わる)
+    # 4. 推論 (効果の一式のバージョンは効果の決め方で変わる)
     budget = (f"{decision['budget']} 件. config の `uplift.budget`"
               if decision else "損得と制約に直すところが残っているので空")
     version = (

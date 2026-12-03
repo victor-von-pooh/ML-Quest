@@ -81,9 +81,9 @@ def decision_sensitivity(
     Raises
     ----------
     ValueError
-        意思決定が無いか崩れている, 幅を渡せない項目, 幅の誤り
+        意思決定が無いか崩れている, 幅を渡せない項目, 幅のエラー
     """
-    # 意思決定と幅の確かめ
+    # 意思決定と幅の確認
     problem = upgrade_problem(problem)
     decision = checked_decision(problem)
     kind = decision["type"]
@@ -142,7 +142,7 @@ def checked_decision(problem: dict) -> dict:
     ValueError
         意思決定が無い, 意思決定しない, 損得と制約に直すところがある
     """
-    # 型と, 損得と制約の確かめの誤り
+    # 型と, 損得と制約の確認のエラー
     decision = active_value(problem, "action.decision")
     if not isinstance(decision, dict) or (
         decision.get("type") not in SENSITIVITY_FIELDS
@@ -177,7 +177,7 @@ def checked_ranges(decision: dict, ranges: Any) -> dict:
     Raises
     ----------
     ValueError
-        幅を渡せない項目, 列で書いた項目, 幅の形と範囲の誤り
+        幅を渡せない項目, 列で書いた項目, 幅の形と範囲のエラー
     """
     # 幅を渡せる項目と, 数で書いた項目
     kind = decision["type"]
@@ -241,7 +241,7 @@ def checked_bounds(decision: dict, field: str, bounds: Any) -> tuple:
     if low > high:
         raise ValueError(f"{name} の幅は下を上以下にしてください")
 
-    # 両端が項目の範囲の中 (問題の設定の確かめと同じ決まり. 文は項目の
+    # 両端が項目の範囲の中 (問題の設定の確認と同じ決まり. 文は項目の
     # 名前で)
     uplift = field == "effect" and decision.get("effect_kind") == "uplift"
     for value in (low, high):
@@ -281,7 +281,7 @@ def field_label(decision: dict, field: str) -> str:
 
 def error_name(decision: dict, field: str) -> str:
     """
-    誤りの文に出す項目の名前を返す関数
+    エラーメッセージに出す項目の名前を返す関数
 
     Parameters
     ----------

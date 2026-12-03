@@ -9,7 +9,7 @@ from ml_quest import (
 from ml_quest.check import is_pretrained_part
 from ml_quest.handoff import ready_of
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 
@@ -103,7 +103,7 @@ def test_stage_needs_parts() -> None:
 
 def test_stage_needs_without_handoff() -> None:
     """
-    handoff が誤りを出す問題でも要否を返すことを確かめる関数
+    handoff がエラーを出す問題でも要否を返すことを確かめる関数
 
     Parameters
     ----------
@@ -120,12 +120,12 @@ def test_stage_needs_without_handoff() -> None:
     # 答えていない: 全て要る
     assert stage_needs(new_problem("x")) == needs_of([True] * 4, True)
 
-    # 使わない・答えていない問題の handoff の誤り
+    # 使わない・答えていない問題の handoff のエラー
     for problem in (off, new_problem("x")):
         with pytest.raises(ValueError):
             handoff(problem)
 
-    # 確かめに error が残る問題の handoff の誤りと要否
+    # 確認に error が残る問題の handoff のエラーと要否
     broken = with_answers(example_problem("総菜を作る量"),
                           {f"{PART}.target.kind": "anomaly"})
     assert any(item["level"] == "error" for item in check(broken))
@@ -168,7 +168,7 @@ def test_pretrained_part_forms_agree() -> None:
     ----------
     None
     """
-    # 受け持ち, 作り方, 正解の種類の全ての組 (機械学習を使う問題で)
+    # 役割, 作り方, 正解の種類の全ての組 (機械学習を使う問題で)
     base = example_problem("総菜を作る量")
     roles = [item["value"] if isinstance(item, dict) else item
              for item in ROLES]

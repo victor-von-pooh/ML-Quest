@@ -8,7 +8,7 @@ from ml_quest import (
     model_example, questions, recipe_from
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の需要の記録の表の列
@@ -35,7 +35,7 @@ def demand_problem() -> dict:
         予測するで正解の種類が先の期間の需要の, 列と発注の判断に答えた
         問題の設定 (データは入れていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("解約の引き止め")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -63,7 +63,7 @@ def demand_problem() -> dict:
 
 def errors_of(problem: dict) -> list[str]:
     """
-    確かめの error の項目の場所を返す関数
+    確認の error の項目の場所を返す関数
 
     Parameters
     ----------
@@ -83,7 +83,7 @@ def errors_of(problem: dict) -> list[str]:
 
 def test_demand_questions() -> None:
     """
-    時間をまたぐ量の判断で, 列, 期間, 水準と発注の判断の問いが要り, 列の
+    需要の予測と発注で, 列, 期間, 水準と発注の判断の問いが要り, 列の
     予測の問いが要らないことを確かめる関数
 
     Parameters
@@ -130,7 +130,7 @@ def test_demand_questions() -> None:
 
 def test_demand_answer() -> None:
     """
-    学ぶ水準の答えが数の並びになり, 形の誤りが ValueError になることを
+    学ぶ水準の答えが数の並びになり, 形のエラーが ValueError になることを
     確かめる関数
 
     Parameters
@@ -152,7 +152,7 @@ def test_demand_answer() -> None:
 
 def test_demand_check() -> None:
     """
-    時間をまたぐ量の判断の答えが確かめを通り, 合わない答えが error になる
+    需要の予測と発注の答えが確認を通り, 合わない答えが error になる
     ことを確かめる関数
 
     Parameters
@@ -202,7 +202,7 @@ def test_demand_check() -> None:
                          [*COLUMNS, name])
         assert "information.columns" in errors_of(problem), name
 
-    # 損と上限の形と, 他の型の誤り
+    # 損と上限の形と, 他の型のエラー
     for decision in ({**DECISION, "shortage_cost": 0},
                      {**DECISION, "holding_cost": -1},
                      {**DECISION, "holding_cost": "waste"},
@@ -224,7 +224,7 @@ def test_demand_check() -> None:
              if item["id"] == "action.decision"]
     assert [item["level"] for item in found] == ["warning"]
 
-    # 列の予測の発注の判断の誤り
+    # 列の予測の発注の判断のエラー
     column = answer(example_problem("解約の引き止め"), "action.decision",
                     DECISION)
     assert "action.decision" in errors_of(column)
@@ -232,7 +232,7 @@ def test_demand_check() -> None:
 
 def test_demand_handoff() -> None:
     """
-    時間をまたぐ量の判断の受け渡しに, 列, 期間, 学ぶ水準, 発注の判断, 雛形
+    需要の予測と発注の受け渡しに, 列, 期間, 学ぶ水準, 発注の判断, 雛形
     が同じ形で入ることを確かめる関数
 
     Parameters
@@ -326,7 +326,7 @@ def test_demand_levels() -> None:
 
 def test_demand_recipe() -> None:
     """
-    時間をまたぐ量の判断のレシピの雛形と書き戻しを確かめる関数
+    需要の予測と発注のレシピの雛形と反映を確かめる関数
 
     Parameters
     ----------
@@ -355,7 +355,7 @@ def test_demand_recipe() -> None:
     }
     assert any("one_hot" in note for note in start["notes"])
 
-    # 書き戻しの往復と, 答えと違う列, 期間と分割の食い違い
+    # 反映の往復と, 答えと違う列, 期間と分割の食い違い
     result = apply_recipe(demand_problem(), recipe)
     assert result["conflicts"] == [] and result["choices"] == []
     assert recipe_from(result["problem"])["recipe"] == recipe

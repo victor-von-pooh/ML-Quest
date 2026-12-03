@@ -61,7 +61,7 @@ PREDICT = $predict
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
-# (検索の推論パッケージは ML-Inference の推論パッケージの版 15 から)
+# (検索の推論パッケージは ML-Inference の推論パッケージのバージョン 15 から)
 INSTALL = (
     "pip install \\"ml-inference @ git+https://github.com/victor-von-pooh/"
     "ML-Inference.git\\" \\"ml-modelcontrol[torchvision] @ git+https://"
@@ -104,7 +104,7 @@ def search_settings(config: dict) -> SimpleNamespace:
     Returns
     ----------
     cfg: SimpleNamespace
-        seed, photos, valid, k, max_latency_ms. 誤りなら直す所を示して
+        seed, photos, valid, k, max_latency_ms. エラーなら直す所を示して
         止まる
     """
     # 種は整数, 割合は 0 から 1 の間, 件数は 1 以上の整数, 上限は正の数
@@ -572,7 +572,7 @@ def write_index(
     ----------
     None
     """
-    # 埋め込みを作った既製のモデル (版の決まった重みの名前と hash) と,
+    # 埋め込みを作った既製のモデル (バージョンの決まった重みの名前と hash) と,
     # 索引の写真の並び (場所, 種類, ファイルの hash)
     place.mkdir(parents=True, exist_ok=True)
     ready = info["ready"]
@@ -627,7 +627,7 @@ def report(
     info: dict, place: Path, row: Optional[dict], pinned: Optional[str]
 ) -> None:
     """
-    評価と, 作った推論パッケージの索引の数, 版, 注意を表示する関数
+    評価と, 作った推論パッケージの索引の数, バージョン, 注意を表示する関数
 
     Parameters
     ----------
@@ -644,7 +644,7 @@ def report(
     ----------
     None
     """
-    # 索引の数と件数, 評価 (hash を決めていなければ書き戻す案内)
+    # 索引の数と件数, 評価 (hash を決めていなければ書き込む案内)
     search = info.get("search") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
@@ -792,12 +792,12 @@ def search_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 並べるで, 作り方が既製のモデルをそのまま)
+        問題の設定 (バージョン 2. 並べるで, 作り方が既製のモデルをそのまま)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が順位でない, 入れたデータが画像のディレクトリ
+        エラーメッセージ (出力の形が順位でない, 入れたデータが画像のディレクトリ
         でない, 検索の判断の件数が無い. 書き出せるなら None)
     """
     # 写真のディレクトリを既製のモデルで埋め込み, 近い順に並べる
@@ -834,7 +834,7 @@ def search_name(stages: dict, problem: dict, name: Optional[str]) -> str:
     stages: dict
         受け渡し (inference.ready に一式づくりに渡す値)
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     name: Optional[str]
         指定した名前
 
@@ -885,7 +885,7 @@ def search_config(
     stages: dict
         受け渡し (inference.ready と検索の判断)
     problem: dict
-        問題の設定 (版 2. 待ち時間の上限)
+        問題の設定 (バージョン 2. 待ち時間の上限)
     name: Optional[str]
         一式の名前 (省略するとモデルの名前と件数から)
     photos: str
@@ -922,7 +922,7 @@ def search_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -952,7 +952,7 @@ def search_readme(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     photos: str

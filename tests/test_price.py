@@ -8,7 +8,7 @@ from ml_quest import (
     model_example, questions, recipe_from
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の値段を変えた記録の表の列
@@ -35,7 +35,7 @@ def price_problem() -> dict:
         効果を見積もるで方策でなく, 今ある記録で値段を変え, 列と値段の判断
         に答えた問題の設定 (データは入れていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("解約の引き止め")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -65,7 +65,7 @@ def price_problem() -> dict:
 
 def errors_of(problem: dict) -> list[str]:
     """
-    確かめの error の項目の場所を返す関数
+    確認の error の項目の場所を返す関数
 
     Parameters
     ----------
@@ -85,7 +85,7 @@ def errors_of(problem: dict) -> list[str]:
 
 def test_price_questions() -> None:
     """
-    値段を変える判断で, 列と値段の判断の問いが要り, 効果の見積もりの問いが
+    価格の最適化で, 列と値段の判断の問いが要り, 効果の見積もりの問いが
     要らないことを確かめる関数
 
     Parameters
@@ -139,7 +139,7 @@ def test_price_questions() -> None:
 
 def test_price_answer() -> None:
     """
-    値段の候補の答えが数の並びになり, 形の誤りが ValueError になることを
+    値段の候補の答えが数の並びになり, 形のエラーが ValueError になることを
     確かめる関数
 
     Parameters
@@ -166,7 +166,7 @@ def test_price_answer() -> None:
 
 def test_price_check() -> None:
     """
-    値段を変える判断の答えが確かめを通り, 合わない答えが error になることを
+    価格の最適化の答えが確認を通り, 合わない答えが error になることを
     確かめる関数
 
     Parameters
@@ -213,7 +213,7 @@ def test_price_check() -> None:
                      [*COLUMNS, "price_raw"])
     assert "information.columns" in errors_of(problem)
 
-    # 候補と上限の形と, 他の型の誤り
+    # 候補と上限の形と, 他の型のエラー
     for decision in ({**DECISION, "candidates": [0.1, 0.2]},
                      {**DECISION, "candidates": [0, 0.1, 0.1]},
                      {**DECISION, "candidates": [-1, 0]},
@@ -236,7 +236,7 @@ def test_price_check() -> None:
              if item["id"] == "action.decision"]
     assert [item["level"] for item in found] == ["warning"]
 
-    # 列の予測と効果の見積もりの値段の判断の誤り
+    # 列の予測と効果の見積もりの値段の判断のエラー
     column = answer(example_problem("解約の引き止め"), "action.decision",
                     DECISION)
     assert "action.decision" in errors_of(column)
@@ -246,7 +246,7 @@ def test_price_check() -> None:
 
 def test_price_handoff() -> None:
     """
-    値段を変える判断の受け渡しに, 列, 値段の判断, 雛形が同じ形で入ることを
+    価格の最適化の受け渡しに, 列, 値段の判断, 雛形が同じ形で入ることを
     確かめる関数
 
     Parameters
@@ -303,7 +303,7 @@ def test_price_handoff() -> None:
 
 def test_price_recipe() -> None:
     """
-    値段を変える判断のレシピの雛形と書き戻しを確かめる関数
+    価格の最適化のレシピの雛形と反映を確かめる関数
 
     Parameters
     ----------
@@ -327,7 +327,7 @@ def test_price_recipe() -> None:
     }
     assert any("one_hot" in note for note in start["notes"])
 
-    # 書き戻しの往復と, 答えと違う列と分割の食い違い
+    # 反映の往復と, 答えと違う列と分割の食い違い
     result = apply_recipe(price_problem(), recipe)
     assert result["conflicts"] == [] and result["choices"] == []
     assert recipe_from(result["problem"])["recipe"] == recipe

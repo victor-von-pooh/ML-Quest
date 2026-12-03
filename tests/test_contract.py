@@ -8,7 +8,7 @@ from ml_quest import (
     model_contract, model_example, new_problem, skeleton_type
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 骨組みの型ごとの, 列の予測の見本から変える答え
@@ -104,19 +104,19 @@ def problem_of(kind: str, extra: Optional[dict] = None) -> dict:
 
 def ids_of(found: list[dict]) -> list[str]:
     """
-    確かめの場所を並べる関数
+    確認の場所を並べる関数
 
     Parameters
     ----------
     found: list[dict]
-        確かめ
+        確認
 
     Returns
     ----------
     ids: list[str]
-        場所 (確かめの順)
+        場所 (確認の順)
     """
-    # 全て誤りの重さ
+    # 全てエラーの重大度
     assert all(item["level"] == "error" for item in found)
     ids = [item["id"] for item in found]
 
@@ -135,7 +135,7 @@ def test_model_contract_every_type() -> None:
     ----------
     None
     """
-    # 全ての型の確かめ
+    # 全ての型の確認
     assert set(ANSWERS) == set(SKELETON_TYPES) == set(NAMES)
     for kind, names in NAMES.items():
         problem = problem_of(kind)
@@ -222,7 +222,7 @@ def test_model_contract_widths() -> None:
 
 def test_check_model_contract_matches() -> None:
     """
-    約束に合う定義では確かめが空になることを確かめる関数
+    約束に合う定義では確認が空になることを確かめる関数
 
     Parameters
     ----------
@@ -238,7 +238,7 @@ def test_check_model_contract_matches() -> None:
         assert check_model_contract(problem, spec, WIDTHS) == [], kind
         assert check_model_contract(problem, spec) == [], kind
 
-    # 約束の無い骨組みは確かめ無し
+    # 約束の無い骨組みは確認無し
     assert check_model_contract(problem_of("column"), {}) == []
     assert check_model_contract(new_problem("x"), {}) == []
 
@@ -272,7 +272,7 @@ def test_check_model_contract_named() -> None:
                                    "5 にしてください (今は 4)")
     assert check_model_contract(problem, spec) == []
 
-    # 並べるの片方の入力の無い定義と, 品物の数の違い
+    # ランキングの片方の入力の無い定義と, 品物の数の違い
     rank = problem_of("rank")
     spec = {"inputs": {"user": {"shape": [8, 3]}}, "outputs": {"score": "s"}}
     assert ids_of(check_model_contract(rank, spec, WIDTHS)) == ["inputs"]
@@ -411,7 +411,7 @@ def test_column_model_example() -> None:
     assert column_model_example(churn, "text") is None
     shapes = example_problem("図形の写真の仕分け (自前の学習)")
     assert column_model_example(shapes, "image") == "cnn_classifier"
-    # 列の予測でない受け持ち, 既製のモデルを使う作り方は None
+    # 列の予測でない役割, 既製のモデルを使う作り方は None
     assert column_model_example(
         example_problem("商品の写真のグループ分け (既製の埋め込み)"), "table"
     ) is None

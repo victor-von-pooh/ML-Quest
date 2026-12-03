@@ -10,7 +10,7 @@ from ml_quest import (
     rank_encoding, record_project
 )
 
-# 並べるの問題の設定の作り方と短い学習 (tests/test_rank_skeleton.py と同じ)
+# ランキングの問題の設定の作り方と短い学習 (tests/test_rank_skeleton.py と同じ)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rank_skeleton import (  # noqa: E402
     ITEMS, PART, USERS, rank_problem, script_module, train
@@ -26,7 +26,7 @@ COLUMNS = ["member", "item_id", "ts", "qty", "shown_only", "pid"]
 
 def shown_problem(presentation: bool = True) -> dict:
     """
-    表示だけのフラグの列 (と提示の列) に答えた並べるの問題の設定を作る関数
+    表示だけのフラグの列 (と提示の列) に答えたランキングの問題の設定を作る関数
 
     Parameters
     ----------
@@ -36,9 +36,9 @@ def shown_problem(presentation: bool = True) -> dict:
     Returns
     ----------
     problem: dict
-        並べるの問題の設定 (データは入れていない)
+        ランキングの問題の設定 (データは入れていない)
     """
-    # 使えるデータの列に印と提示の列を足す
+    # 使えるデータの列に目印と提示の列を足す
     problem = answer(rank_problem(), "information.columns", COLUMNS)
     problem = answer(problem, f"{PART}.rank.shown", "shown_only")
     if presentation:
@@ -62,7 +62,7 @@ def write_shown(root: Path) -> Path:
         CSV のファイル (member, item_id, ts, qty, shown_only, pid)
     """
     # 利用者は番号を 4 で割った余りのまとまりの品物を選び, 表示だけの
-    # 品物は他のまとまりから. 選んだ行の印は空
+    # 品物は他のまとまりから. 選んだ行の目印は空
     np = pytest.importorskip("numpy")
     pd = pytest.importorskip("pandas")
     rng = np.random.default_rng(0)
@@ -110,7 +110,7 @@ def negative_rows(log: str) -> dict:
 
 def test_shown_questions() -> None:
     """
-    表示だけのフラグと提示の列の問いが任意で, 受け渡しと確かめに入ることを
+    表示だけのフラグと提示の列の問いが任意で, 受け渡しと確認に入ることを
     確かめる関数
 
     Parameters
@@ -121,7 +121,7 @@ def test_shown_questions() -> None:
     ----------
     None
     """
-    # 印の列は任意, 提示の列は印の列に答えたときだけ問う
+    # 目印の列は任意, 提示の列は目印の列に答えたときだけ問う
     items = {item["id"]: item for item in questions(rank_problem())}
     assert items[f"{PART}.rank.shown"]["applies"]
     assert not items[f"{PART}.rank.shown"]["required"]
@@ -135,7 +135,7 @@ def test_shown_questions() -> None:
     assert handoff(shown_problem(False))["rank"]["presentation"] is None
     assert handoff(rank_problem())["rank"]["shown"] is None
 
-    # 他の役割と同じ列は誤り
+    # 他の役割と同じ列はエラー
     same = answer(shown_problem(), f"{PART}.rank.presentation", "ts")
     found = [item["id"] for item in check(same) if item["level"] == "error"]
     assert f"{PART}.rank.presentation" in found
@@ -218,7 +218,7 @@ def test_shown_by_time(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 印の列だけに答えた問題の設定の, 学習の前の数
+    # 目印の列だけに答えた問題の設定の, 学習の前の数
     pytest.importorskip("ml_eda")
     source = write_shown(tmp_path / "raw")
     problem = attach_data(shown_problem(False), str(source),
@@ -244,7 +244,7 @@ def test_shown_by_time(tmp_path: Path) -> None:
                        .read_text(encoding="utf-8"))
     assert table["rows"][0]["presentations"] > 0
 
-    # 印に答えなければ, 表示だけの行も反応の強さの決まりで読む (今どおり)
+    # 目印に答えなければ, 表示だけの行も反応の強さの決まりで読む (今どおり)
     plain = answer(rank_problem(), "information.columns", COLUMNS)
     plain = attach_data(plain, str(source),
                         copy_to=str(tmp_path / "plain"))

@@ -13,13 +13,13 @@ from ml_quest import (
     make_project, project_error, questions, record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 見本の名前 (商品の写真を ResNet18 の埋め込みで 4 つの群に分ける)
 EXAMPLE = "商品の写真のグループ分け (既製の埋め込み)"
 
-# 小さな作り物の出どころ (チャンネルの平均を埋め込みにする 1 段の全結合.
+# 小さなダミーの出どころ (チャンネルの平均を埋め込みにする 1 段の全結合.
 # 本物の重みを取りに行かない). bundle.py を動かす前の読み込み
 FAKE_SOURCE = '''import torch
 from torch import nn
@@ -63,7 +63,7 @@ class TinyNet(nn.Module):
 
 def tiny_weights(model: str, weights: str) -> dict:
     """
-    作り物の出どころの重みの説明を返す関数
+    ダミーの出どころの重みの説明を返す関数
 
     Parameters
     ----------
@@ -97,7 +97,7 @@ register_unit(TinyNet, name="quest.TinyNet", overwrite=True)
 READY_LIBRARIES["test"] = tiny_weights
 '''
 
-# 作り物の出どころを読み込んでから bundle.py を動かすスクリプト
+# ダミーの出どころを読み込んでから bundle.py を動かすスクリプト
 RUNNER = '''import runpy
 import sys
 
@@ -108,7 +108,7 @@ sys.argv = [sys.argv[2]]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
-# 既製の埋め込みの群分けの一式を作れない古い ML-Inference の作り物
+# 既製の埋め込みの群分けの一式を作れない古い ML-Inference のダミー
 OLD_INFERENCE = "BUNDLE_FORMAT_VERSION = 9\n"
 
 # 写真の色 (赤, 緑, 青のチャンネル) と, 色ごとの枚数
@@ -147,7 +147,7 @@ def write_photos(folder: Path) -> Path:
 
 def tiny_project(project: Path) -> None:
     """
-    見本から書き出し, config の既製のモデルを作り物の出どころに替える関数
+    見本から書き出し, config の既製のモデルをダミーの出どころに替える関数
 
     Parameters
     ----------
@@ -159,7 +159,7 @@ def tiny_project(project: Path) -> None:
     None
     """
     # 出どころ, モデル, 重みの名前 (hash は決めない) と群の数は config の
-    # 差分だけ (骨組みは書き換えない. 作り物の出どころは問いの選択肢に無い)
+    # 差分だけ (骨組みは書き換えない. ダミーの出どころは問いの選択肢に無い)
     make_project(answer(example_problem(EXAMPLE), f"{PART}.group.k",
                         len(COLORS)), project)
     path = project / "configs/default/bundle.yaml"
@@ -174,7 +174,7 @@ def run_bundle(
     project: Path, tmp_path: Path, fake: Path
 ) -> subprocess.CompletedProcess:
     """
-    書き出した bundle.py を, 作り物の出どころを読み込んでから動かす関数
+    書き出した bundle.py を, ダミーの出どころを読み込んでから動かす関数
 
     Parameters
     ----------
@@ -183,7 +183,7 @@ def run_bundle(
     tmp_path: Path
         一時ディレクトリ
     fake: Path
-        作り物の出どころの fake_source.py を置いたディレクトリ
+        ダミーの出どころの fake_source.py を置いたディレクトリ
 
     Returns
     ----------
@@ -233,7 +233,7 @@ def test_ready_group_questions() -> None:
     assert applies[f"{PART}.ready.model"] is False
     assert applies[f"{PART}.group.columns"] is True
 
-    # 群の数と一式づくりの値の確かめ
+    # 群の数と一式づくりの値の確認
     for key, value in ((f"{PART}.group.k", 1), (f"{PART}.group.k", None),
                        (f"{PART}.ready.weights", None),
                        (f"{PART}.ready.sha256", "abc")):
@@ -276,7 +276,7 @@ def test_ready_group_handoff() -> None:
 
 def test_ready_group_apply(tmp_path: Path) -> None:
     """
-    既製の埋め込みのグループ分けにグループの数と数え方を書き戻すと, 答え, 確かめと
+    既製の埋め込みのグループ分けにグループの数と数え方を反映すると, 答え, 確認と
     雛形の config が選んだ値になり, 列の選び方と誤った値を断ることを
     確かめる関数
 
@@ -289,7 +289,7 @@ def test_ready_group_apply(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 群の数と数え方の書き戻し (元は変えない. 受け渡しの group は空のまま)
+    # 群の数と数え方の反映 (元は変えない. 受け渡しの group は空のまま)
     problem = example_problem(EXAMPLE)
     result = apply_group(problem, {"k": 6.0, "stability": "sample"})
     assert problem["ml"]["parts"][0]["group"]["k"] == 4
@@ -308,7 +308,7 @@ def test_ready_group_apply(tmp_path: Path) -> None:
     )
     assert apply_group(problem, {"k": 4})["changes"] == []
 
-    # 列の選び方は無く, 群の数と数え方の誤りは断る
+    # 列の選び方は無く, 群の数と数え方のエラーは断る
     for group, words in (
         ({"columns": ["a"]}, "グループ分けに使う列がありません"),
         ({"id": None, "k": 3}, "行を見分ける列がありません"),
@@ -424,13 +424,13 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     make_project(example_problem(EXAMPLE), project)
     script = str(project / "bundle.py")
 
-    # 写真の置き場の無い場合
+    # 写真の保存場所の無い場合
     done = subprocess.run([sys.executable, script], capture_output=True,
                           text=True, cwd=str(tmp_path))
     assert done.returncode == 1
     assert "outputs/photos がありません" in done.stdout
 
-    # 版 10 の一式を作れない ML-Inference
+    # バージョン 10 の一式を作れない ML-Inference
     write_photos(project / "outputs" / "photos")
     package = tmp_path / "fake" / "ml_inference"
     package.mkdir(parents=True)
@@ -441,7 +441,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     assert done.returncode == 1
     assert "既製の埋め込みのグループ分けの推論パッケージ (バージョン 10) を作れません" in done.stdout
 
-    # config の群の設定の誤り
+    # config の群の設定のエラー
     path = project / "configs/default/bundle.yaml"
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     config["group"]["k"] = 1
@@ -460,7 +460,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
 )
 def test_ready_group_run(tmp_path: Path) -> None:
     """
-    小さな作り物の出どころと写真で bundle.py を動かし, グループの割り当て, グループの
+    小さなダミーの出どころと写真で bundle.py を動かし, グループの割り当て, グループの
     要約, グループの安定性と既製の埋め込みのグループ分けの一式ができることを確かめる
     関数
 
@@ -473,7 +473,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 10 の一式を作れる ML-Inference
+    # バージョン 10 の一式を作れる ML-Inference
     import numpy as np
     import pandas as pd
     import ml_inference
@@ -481,7 +481,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     if ml_inference.BUNDLE_FORMAT_VERSION < 10:
         pytest.fail("ML-Inference のバージョン 10 の推論パッケージづくりが必要")
 
-    # 作り物の出どころで書き出して動かす
+    # ダミーの出どころで書き出して動かす
     fake = tmp_path / "fake"
     fake.mkdir()
     (fake / "fake_source.py").write_text(FAKE_SOURCE, encoding="utf-8")
@@ -543,7 +543,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
             key: value for key, value in wanted.items() if key != "stability"
         }
 
-    # 一式は版 10 (群の中心から遠い行の閾値を持てば版 17) で, 推論の群が
+    # 一式はバージョン 10 (群の中心から遠い行の閾値を持てばバージョン 17) で, 推論の群が
     # 割り当ての表と同じ
     bundle = project / "outputs" / "inference"
     info = yaml.safe_load((bundle / "inference.yaml").read_text())

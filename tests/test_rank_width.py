@@ -16,19 +16,19 @@ from ml_quest.rank_width import (
 
 from test_rank_skeleton import ITEMS, USERS, attached, rank_problem
 
-# 骨組みの train.py から写しを取り出す関数の名前
+# 骨組みの train.py からコピーを取り出す関数の名前
 COPIED_FUNCTIONS = ("read_reactions", "cut_times", "split_by_cuts",
                     "split_by_time", "make_index")
 
-# 写しを比べる反応の表の列の名前
+# コピーを比べる反応の表の列の名前
 COLUMNS = {"user": "member", "item": "item_id", "time": "ts",
            "reaction": "qty"}
 
 
 def script_copies(root: Path) -> dict:
     """
-    書き出した並べるの train.py から, 反応の表をそろえて分け, 番号を決める
-    関数の写しを取り出して読む関数 (PyTorch などの読み込みを通さない)
+    書き出したランキングの train.py から, 反応の表をそろえて分け, 番号を決める
+    関数のコピーを取り出して読む関数 (PyTorch などの読み込みを通さない)
 
     Parameters
     ----------
@@ -40,7 +40,7 @@ def script_copies(root: Path) -> dict:
     names: dict
         関数の名前から関数 (load_data は差し替えられる)
     """
-    # 写しの関数だけを集めて, pandas だけで動かす
+    # コピーの関数だけを集めて, pandas だけで動かす
     make_project(rank_problem(), root)
     tree = ast.parse((root / "train.py").read_text(encoding="utf-8"))
     nodes = [node for node in tree.body
@@ -57,12 +57,12 @@ def script_copies(root: Path) -> dict:
 
 def copy_reactions(copies: dict, frame: pd.DataFrame, columns: dict) -> Any:
     """
-    写しの read_reactions を, 決まった表を読む load_data で呼ぶ関数
+    コピーの read_reactions を, 決まった表を読む load_data で呼ぶ関数
 
     Parameters
     ----------
     copies: dict
-        script_copies の写し
+        script_copies のコピー
     frame: pd.DataFrame
         読んだことにする反応の表
     columns: dict
@@ -71,7 +71,7 @@ def copy_reactions(copies: dict, frame: pd.DataFrame, columns: dict) -> Any:
     Returns
     ----------
     result: Any
-        写しの read_reactions の結果
+        コピーの read_reactions の結果
     """
     # config の rank の列の名前の代わり
     copies["load_data"] = lambda path, loader, **options: SimpleNamespace(
@@ -85,8 +85,8 @@ def copy_reactions(copies: dict, frame: pd.DataFrame, columns: dict) -> Any:
 
 def test_rank_matches_skeleton(tmp_path: Path) -> None:
     """
-    反応の表をそろえて分け, 番号を決める関数が, 並べるの雛形の train.py
-    の写しと同じ結果と誤りになり, 分割の割合の既定が config と同じことを
+    反応の表をそろえて分け, 番号を決める関数が, ランキングの雛形の train.py
+    のコピーと同じ結果とエラーになり, 分割の割合の既定が config と同じことを
     確かめる関数
 
     Parameters
@@ -136,7 +136,7 @@ def test_rank_matches_skeleton(tmp_path: Path) -> None:
             copy_reactions(copies, frame, COLUMNS)
         assert str(ours.value) == str(theirs.value)
 
-    # 時刻の順の分割と番号 (テスト用の割合 0 も), 割合の誤りと空の分割
+    # 時刻の順の分割と番号 (テスト用の割合 0 も), 割合のエラーと空の分割
     reactions = pd.DataFrame({"user": list("abacbdcaeb"),
                               "item": list("xyzxwyzvxy"),
                               "time": [0, 1, 2, 3, 4, 5, 6, 6, 8, 9]})
@@ -162,7 +162,7 @@ def test_rank_matches_skeleton(tmp_path: Path) -> None:
 
 def test_rank_encoding(tmp_path: Path) -> None:
     """
-    並べるの問題の設定と反応の表から, 学習用の利用者とアイテムの数を求める
+    ランキングの問題の設定と反応の表から, 学習用の利用者とアイテムの数を求める
     ことを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters
@@ -194,7 +194,7 @@ def test_rank_encoding(tmp_path: Path) -> None:
     assert set(other["rows"]) == {"train", "valid"}
     assert other["rows"]["train"] < encoding["rows"]["train"]
 
-    # 反応の表の無い場所と, 割合の誤り
+    # 反応の表の無い場所と, 割合のエラー
     with pytest.raises(FileNotFoundError):
         rank_encoding(problem, tmp_path / "missing.csv")
     with pytest.raises(ValueError, match="data.valid"):

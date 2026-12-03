@@ -15,7 +15,7 @@ from ml_quest.skeleton import skeleton_type
 # 入力が雑音を加えた行か画像)
 TIME_DTYPE = "int64"
 
-# 最後の大きさの鍵ごとの説明 (骨組みの確かめの文と同じ言葉). 鍵は
+# 最後の大きさの鍵ごとの説明 (骨組みの確認の文と同じ言葉). 鍵は
 # ML-ModelControl の同梱の例の書き換える引数 (example_args) と同じ名前
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
@@ -102,7 +102,7 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     kind: str
         骨組みの型
 
@@ -194,7 +194,7 @@ def model_contract(problem: dict) -> Optional[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 は版 2 に移して見る)
+        問題の設定 (バージョン 1 はバージョン 2 に移して見る)
 
     Returns
     ----------
@@ -265,9 +265,9 @@ def free_names(
     matched: list[tuple[dict, str]]
         項目と当てた名前の組
     found: list[dict]
-        確かめ (数か型が合わない)
+        確認 (数か型が合わない)
     """
-    # 数が違う場合は当てずに誤り
+    # 数が違う場合は当てずにエラー
     texts = ", ".join(item["text"] for item in free)
     if len(rest) != len(free):
         found = [finding("error", "inputs",
@@ -318,7 +318,7 @@ def width_findings(
     Returns
     ----------
     found: list[dict]
-        確かめ (数の分からない鍵と形の無い入力は見ない)
+        確認 (数の分からない鍵と形の無い入力は見ない)
     """
     # 渡した数 (足す数を足す) を, 問題の設定か骨組みで決まる数より先に
     found = []
@@ -355,7 +355,7 @@ def input_findings(contract: dict, inputs: dict, widths: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 名前を決めた入力の有無
     named = [item for item in contract["inputs"] if item["name"]]
@@ -400,7 +400,7 @@ def output_findings(contract: dict, outputs: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (出力は形を持たないので, 名前と数だけ)
+        確認 (出力は形を持たないので, 名前と数だけ)
     """
     # 名前を決めた出力の有無と, 他の出力を持てない骨組みの数
     found = [finding("error", "outputs",
@@ -427,7 +427,7 @@ def check_model_contract(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 は版 2 に移して見る)
+        問題の設定 (バージョン 1 はバージョン 2 に移して見る)
     spec: Any
         ML-ModelControl の定義を読んだもの (辞書でなければ入力と出力が無い
         とみなす. inputs は名前から shape と
@@ -439,10 +439,10 @@ def check_model_contract(
     Returns
     ----------
     found: list[dict]
-        確かめ (level, id, message. level は error, id は直す場所. 約束が
+        確認 (level, id, message. level は error, id は直す場所. 約束が
         無ければ空)
     """
-    # 約束の無い骨組みは確かめ無し
+    # 約束の無い骨組みは確認無し
     contract = model_contract(problem)
     if contract is None:
         return []

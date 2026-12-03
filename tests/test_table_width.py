@@ -13,7 +13,7 @@ from ml_quest.table_width import (
 
 from test_table_skeleton import WIDTH, attached, export, table_problem
 
-# 骨組みの train.py から写しを取り出す関数と定数の名前
+# 骨組みの train.py からコピーを取り出す関数と定数の名前
 COPIED_FUNCTIONS = ("table_columns", "encoded_width", "missing_columns")
 COPIED_CONSTANTS = ("MAX_CATEGORIES", "RESERVED_COLUMNS",
                     "RESERVED_PREFIXES", "RESERVED_SUFFIX")
@@ -21,7 +21,7 @@ COPIED_CONSTANTS = ("MAX_CATEGORIES", "RESERVED_COLUMNS",
 
 def script_copies(root: Path) -> dict:
     """
-    書き出した表の生成の train.py から, 列の符号化の関数と定数の写しを
+    書き出した表の生成の train.py から, 列の符号化の関数と定数のコピーを
     取り出して読む関数 (PyTorch などの読み込みを通さない)
 
     Parameters
@@ -34,7 +34,7 @@ def script_copies(root: Path) -> dict:
     names: dict
         関数と定数の名前から値
     """
-    # 写しの関数と定数だけを集めて, pandas だけで動かす
+    # コピーの関数と定数だけを集めて, pandas だけで動かす
     make_project(table_problem(), root)
     tree = ast.parse((root / "train.py").read_text(encoding="utf-8"))
     nodes = [
@@ -129,8 +129,8 @@ def fake_eda(info: dict, frames: dict) -> SimpleNamespace:
 
 def test_encoding_matches_skeleton(tmp_path: Path) -> None:
     """
-    列の符号化の関数と定数が, 表の生成の雛形の train.py の写しと同じ
-    結果と誤りになることを確かめる関数
+    列の符号化の関数と定数が, 表の生成の雛形の train.py のコピーと同じ
+    結果とエラーになることを確かめる関数
 
     Parameters
     ----------

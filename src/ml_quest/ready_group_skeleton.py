@@ -58,7 +58,7 @@ PREDICT = $predict
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
-# (既製の埋め込みのグループ分けの推論パッケージは ML-Inference の推論パッケージの版 10 から)
+# (既製の埋め込みのグループ分けの推論パッケージは ML-Inference の推論パッケージのバージョン 10 から)
 INSTALL = (
     "pip install \\"ml-inference @ git+https://github.com/victor-von-pooh/"
     "ML-Inference.git\\" \\"ml-modelcontrol[torchvision] @ git+https://"
@@ -126,7 +126,7 @@ def group_settings(config: dict) -> SimpleNamespace:
     ----------
     cfg: SimpleNamespace
         experiment.seed, data.photos と data.valid, group (k, stability と
-        GROUP_DEFAULTS の値). 誤りなら直す所を示して止まる
+        GROUP_DEFAULTS の値). エラーなら直す所を示して止まる
     """
     # 問わない値は既定のまま. グループの設定の確認はクラスタリングの雛形と同じ
     data = config.get("data") if isinstance(config.get("data"), dict) else {}
@@ -508,7 +508,7 @@ def write_artifacts(
                   "split": split}).to_csv(place / ASSIGNMENT_FILE,
                                           index=False)
 
-    # 埋め込みを作った既製のモデル (版の決まった重みの名前と hash)
+    # 埋め込みを作った既製のモデル (バージョンの決まった重みの名前と hash)
     ready = info["ready"]
     sha256 = info["model"]["pretrained"][0]["sha256"]
     text = json.dumps({
@@ -580,7 +580,7 @@ def report(
     ----------
     None
     """
-    # グループの数, 写真の数, 一致と版 (hash を決めていなければ書き戻す案内)
+    # グループの数, 写真の数, 一致とバージョン (hash を決めていなければ書き込む案内)
     group = info.get("group") or {}
     check = group.get("check") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
@@ -732,12 +732,12 @@ def ready_group_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. まとめるで, 作り方が既製のモデルをそのまま)
+        問題の設定 (バージョン 2. まとめるで, 作り方が既製のモデルをそのまま)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が群でない, 入れたデータが画像のディレクトリ
+        エラーメッセージ (出力の形が群でない, 入れたデータが画像のディレクトリ
         でない. 書き出せるなら None)
     """
     # 写真のディレクトリを既製のモデルで埋め込む
@@ -767,7 +767,7 @@ def ready_group_name(stages: dict, problem: dict, name: Optional[str]) -> str:
     stages: dict
         受け渡し (inference.ready に一式づくりに渡す値)
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     name: Optional[str]
         指定した名前
 
@@ -797,7 +797,7 @@ def ready_group_config(
     stages: dict
         受け渡し (inference.ready に一式づくりに渡す値)
     problem: dict
-        問題の設定 (版 2. 群の数と安定性の数え方)
+        問題の設定 (バージョン 2. 群の数と安定性の数え方)
     name: Optional[str]
         一式の名前 (省略するとモデルの名前と群の数から)
     photos: str
@@ -836,7 +836,7 @@ def ready_group_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -846,7 +846,7 @@ def ready_group_script(problem: dict, literal: Callable) -> str:
         bundle.py の中身
     """
     # 頭, 設定の読み方 (既製のモデルの骨組みと同じ), k-means と安定性
-    # (まとめるの骨組みと同じ), 群分けと一式づくりの流れ
+    # (クラスタリングの骨組みと同じ), 群分けと一式づくりの流れ
     head = Template(READY_GROUP_HEAD).substitute(
         config=literal(READY_CONFIG),
         name=literal(str(problem.get("name", ""))),
@@ -867,7 +867,7 @@ def ready_group_readme(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     photos: str

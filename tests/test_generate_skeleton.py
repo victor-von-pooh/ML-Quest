@@ -13,7 +13,7 @@ from ml_quest import (
     make_project, project_error, recipe_from, record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の画像の件数と大きさ
@@ -45,7 +45,7 @@ def generate_problem() -> dict:
         作るで正解の種類と出力の形が画像, 指標が loss の問題の設定 (データ
         は入れていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -99,7 +99,7 @@ def attached(root: Path) -> dict:
     Parameters
     ----------
     root: Path
-        データと写しを置く場所
+        データとコピーを置く場所
 
     Returns
     ----------
@@ -248,7 +248,7 @@ def test_generate_handoff() -> None:
     ----------
     None
     """
-    # 誤りが無く, 書き出せる. 監視は valid/loss
+    # エラーが無く, 書き出せる. 監視は valid/loss
     problem = generate_problem()
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
@@ -323,7 +323,7 @@ def test_generate_errors(tmp_path: Path) -> None:
 
 def test_generate_recipe() -> None:
     """
-    画像の生成のレシピの雛形が目的変数の無い無作為の分割で, 書き戻すと
+    画像の生成のレシピの雛形が目的変数の無い無作為の分割で, 反映すると
     そのまま返り, 食い違いを知らせることを確かめる関数
 
     Parameters
@@ -345,7 +345,7 @@ def test_generate_recipe() -> None:
     }
     assert any("resize" in note for note in start["notes"])
 
-    # 書き戻すとそのまま返り, 受け渡しの分割にも出る
+    # 反映するとそのまま返り, 受け渡しの分割にも出る
     recipe = {**start["recipe"],
               "item_steps": [{"op": "resize", "width": 4, "height": 4}],
               "split": {"method": "none"}}
@@ -493,7 +493,7 @@ def test_generate_fid_monitor(tmp_path: Path) -> None:
         assert words in readme, words
     export(problem, project)
 
-    # FID の特徴の誤りは出力先を作る前に止まる
+    # FID の特徴のエラーは出力先を作る前に止まる
     done = subprocess.run([sys.executable, "train.py", "fid.features=vgg"],
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
@@ -620,7 +620,7 @@ def test_generate_training(tmp_path: Path) -> None:
     run, _ = train(project)
 
     # 何の実験か (正解は学んだ画像そのもので出どころは self, データセットは
-    # 書き出した場所と名前と版 1), EMA の重み, テスト用の損失
+    # 書き出した場所と名前とバージョン 1), EMA の重み, テスト用の損失
     task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
     assert (task["role"], task["output"], task["what"]) == (
         "generate", "image", "丸の画像"
@@ -649,7 +649,7 @@ def test_generate_training(tmp_path: Path) -> None:
     assert {f"generated_{i}" for i in range(8)} <= names
     assert "valid_0_real" in names
 
-    # 雑音だけの一式 (版 5): 学習と同じ雑音の予定の ddim
+    # 雑音だけの一式 (バージョン 5): 学習と同じ雑音の予定の ddim
     bundle_dir = run / "inference"
     info = yaml.safe_load((bundle_dir / "inference.yaml")
                           .read_text(encoding="utf-8"))

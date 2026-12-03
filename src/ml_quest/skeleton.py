@@ -374,7 +374,7 @@ MAIN = '''
 
 def spec_errors(spec: Path) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -384,10 +384,10 @@ def spec_errors(spec: Path) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (無ければ空. 外部の重みのファイルが読めるかは, 組み立てる
+        エラーメッセージ (無ければ空. 外部の重みのファイルが読めるかは, 組み立てる
         ときに分かる)
     """
-    # 読めない定義も誤りとして返る (例外にならない)
+    # 読めない定義もエラーとして返る (例外にならない)
     errors = [issue["message"] for issue in validate(spec)
               if issue["severity"] == "error"]
 
@@ -714,7 +714,7 @@ def expression(value: Any) -> str:
         式 (文字は JSON の文字列. 真偽値と None は Python の名前. 有限で
         ない数は float の式. 他の値は文字にする)
     """
-    # 型ごとの式 (JSON の true, null は Python では名前の誤りになるため)
+    # 型ごとの式 (JSON の true, null は Python では名前のエラーになるため)
     if value is None or isinstance(value, bool):
         text = repr(value)
     elif isinstance(value, int):
@@ -911,7 +911,7 @@ def content_hint(problem: dict, task: Optional[str]) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     task: Optional[str]
         タスク
 
@@ -942,10 +942,10 @@ def experiment_name(problem: dict, name: Optional[str]) -> str:
     ----------
     text: str
         文字と数字と _ と - だけの名前 (省略すると目的の列とタスクか,
-        正解の種類と受け持ちから. 日本語の列の名前も残す)
+        正解の種類と役割から. 日本語の列の名前も残す)
     """
     # 区切りや空白などのディレクトリに使いにくい文字の _ への置き換え.
-    # ファイルの組の既定は正解の種類と受け持ち
+    # ファイルの組の既定は正解の種類と役割
     target = active_value(problem, f"{PART}.target.column")
     task = active_value(problem, f"{PART}.task")
     default = (f"{target}_{task}" if is_column_part(problem)
@@ -1167,19 +1167,19 @@ def project_readme(
 
 def project_error(problem: dict) -> Optional[str]:
     """
-    骨組みを書き出せない理由を, make_project が出す誤りの文で返す関数
+    骨組みを書き出せない理由を, make_project が出すエラーメッセージで返す関数
 
     project_check の文だけ
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 も)
+        問題の設定 (バージョン 1 も)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (書き出せるなら None. 書き出し先のファイルは見ない)
+        エラーメッセージ (書き出せるなら None. 書き出し先のファイルは見ない)
     """
     # 骨組みを組めない理由の文だけ
     message = project_check(problem)[0]
@@ -1189,26 +1189,26 @@ def project_error(problem: dict) -> Optional[str]:
 
 def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
     """
-    骨組みを書き出せない理由と, 残っている組める確かめの error を返す関数
+    骨組みを書き出せない理由と, 残っている組める確認の error を返す関数
 
-    受け渡しの値を作れるか (骨組みを組めない確かめの error が無いか),
-    書き出せる受け持ちと正解の種類か, 指標がその他でないか, 入れたデータ
-    セットが受け持ちに合うか, の順に確かめる. 「それでも書き出す」と指定
+    受け渡しの値を作れるか (骨組みを組めない確認の error が無いか),
+    書き出せる役割と正解の種類か, 指標がその他でないか, 入れたデータ
+    セットが役割に合うか, の順に確かめる. 「それでも書き出す」と指定
     すれば書き出せる error (open_errors) は含めない
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 も)
+        問題の設定 (バージョン 1 も)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (書き出せるなら None. 書き出し先のファイルは見ない)
+        エラーメッセージ (書き出せるなら None. 書き出し先のファイルは見ない)
     exportable: list[dict]
-        骨組みを組める確かめの error (check は 1 回だけ求める)
+        骨組みを組める確認の error (check は 1 回だけ求める)
     """
-    # 受け渡しの値を作れるか (機械学習を使い, 骨組みを組めない確かめの
+    # 受け渡しの値を作れるか (機械学習を使い, 骨組みを組めない確認の
     # error が無い. 組める error は「それでも書き出す」と指定すれば書き出
     # せる). 渡せない理由は ValueError の文のまま
     message: Optional[str] = None
@@ -1220,9 +1220,9 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
         message = str(error)
         return message, exportable
 
-    # 既製のモデルをそのまま使う (学習しない) のは, 予測するの画像の分類
-    # と, まとめるの写真のグループ分けと, 並べるの似た写真を探すだけ (学習しない
-    # ので, 指標と入れたデータセットの確かめは無し)
+    # 既製のモデルをそのまま使う (学習しない) のは, 予測の画像の分類
+    # と, クラスタリングの写真のグループ分けと, ランキングの似た写真を探すだけ (学習しない
+    # ので, 指標と入れたデータセットの確認は無し)
     if active_value(upgraded, f"{PART}.method") == "pretrained":
         message = (ready_group_message(upgraded)
                    if is_ready_group_part(upgraded)
@@ -1231,8 +1231,8 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
                    else ready_message(upgraded))
         return message, exportable
 
-    # 列の予測と, 予測するの画像の領域と点群と異常と, 作るの画像と表と,
-    # 並べると, まとめると, 効果を見積もるの方策と今ある記録からの効果の
+    # 列の予測と, 予測の画像の領域と点群と異常と, 生成の画像と表と,
+    # 並べると, まとめると, 効果の見積もりの方策と今ある記録からの効果の
     # 見積もりだけ
     generate = is_generate_part(upgraded)
     policy = is_policy_part(upgraded)
@@ -1279,7 +1279,7 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
                    "指標は学習のスクリプトに足して記録してください")
         return message, exportable
 
-    # 入れたデータセットの版, 受け持ち, 正解の種類
+    # 入れたデータセットのバージョン, 役割, 正解の種類
     message = items_message(upgraded)
 
     return message, exportable
@@ -1292,12 +1292,12 @@ def generate_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 作るで正解の種類が画像)
+        問題の設定 (バージョン 2. 作るで正解の種類が画像)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が画像でない, 指標が損失か FID でない, 入れた
+        エラーメッセージ (出力の形が画像でない, 指標が損失か FID でない, 入れた
         データが画像のディレクトリでない. 書き出せるなら None)
     """
     # 条件の無い拡散のモデルで, 画像を作り, 損失か FID で選び, 画像を読む
@@ -1333,12 +1333,12 @@ def table_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 作るで正解の種類が表)
+        問題の設定 (バージョン 2. 作るで正解の種類が表)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が表でない, 指標が損失か列ごとの分布の近さで
+        エラーメッセージ (出力の形が表でない, 指標が損失か列ごとの分布の近さで
         ない, 入れたデータが表でない. 書き出せるなら None)
     """
     # 条件の無い拡散のモデルで, 表を作り, 損失か分布の近さで選び, 表を読む
@@ -1370,20 +1370,20 @@ def table_message(problem: dict) -> Optional[str]:
 
 def rank_message(problem: dict) -> Optional[str]:
     """
-    並べるの骨組みを書き出せない理由を返す関数
+    ランキングの骨組みを書き出せない理由を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 並べるで学習する)
+        問題の設定 (バージョン 2. 並べるで学習する)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が順位でない, 入れたデータが表でない. 書き出せる
+        エラーメッセージ (出力の形が順位でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
-    # 2 塔のモデルで順位を出し, 反応の表を読む. 指標は受け持ちの候補
+    # 2 塔のモデルで順位を出し, 反応の表を読む. 指標は役割の候補
     # (Recall@K, NDCG, 損失) が全て書ける
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
@@ -1406,20 +1406,20 @@ def rank_message(problem: dict) -> Optional[str]:
 
 def group_message(problem: dict) -> Optional[str]:
     """
-    まとめるの骨組みを書き出せない理由を返す関数
+    クラスタリングの骨組みを書き出せない理由を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. まとめるで学習する)
+        問題の設定 (バージョン 2. まとめるで学習する)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が群でない, 入れたデータが表でない. 書き出せる
+        エラーメッセージ (出力の形が群でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
-    # 1 行が 1 つの対象の表を読む. 指標は受け持ちの候補 (シルエット係数,
+    # 1 行が 1 つの対象の表を読む. 指標は役割の候補 (シルエット係数,
     # 損失) が全て書ける
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
@@ -1447,15 +1447,15 @@ def anomaly_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 異常の検知)
+        問題の設定 (バージョン 2. 異常の検知)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が値でない, 入れたデータが表でない. 書き出せる
+        エラーメッセージ (出力の形が値でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
-    # 異常の検知の表を読む. 指標は受け持ちの候補が全て書ける
+    # 異常の検知の表を読む. 指標は役割の候補が全て書ける
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
     options = get_value(problem, "data.options")
@@ -1483,15 +1483,15 @@ def uplift_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 効果の見積もり)
+        問題の設定 (バージョン 2. 効果の見積もり)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が行動ごとの差でない, 入れたデータが表でない.
+        エラーメッセージ (出力の形が行動ごとの差でない, 入れたデータが表でない.
         書き出せるなら None)
     """
-    # 介入の記録の表 (指標は Qini の係数か損失. 方策の報酬は確かめの
+    # 介入の記録の表 (指標は Qini の係数か損失. 方策の報酬は確認の
     # error)
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
@@ -1515,21 +1515,21 @@ def uplift_message(problem: dict) -> Optional[str]:
 
 def price_message(problem: dict) -> Optional[str]:
     """
-    値段を変える判断の骨組みを書き出せない理由を返す関数
+    価格の最適化の骨組みを書き出せない理由を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 値段を変える判断)
+        問題の設定 (バージョン 2. 価格の最適化)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が行動ごとの差でない, 入れたデータが表でない.
+        エラーメッセージ (出力の形が行動ごとの差でない, 入れたデータが表でない.
         書き出せるなら None)
     """
     # 値段を変えた記録の表 (指標は売れた数の誤差か損失. Qini と方策の報酬は
-    # 確かめの error)
+    # 確認の error)
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
     options = get_value(problem, "data.options")
@@ -1552,17 +1552,17 @@ def price_message(problem: dict) -> Optional[str]:
 
 def demand_message(problem: dict) -> Optional[str]:
     """
-    時間をまたぐ量の判断の骨組みを書き出せない理由を返す関数
+    需要の予測と発注の骨組みを書き出せない理由を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 時間をまたぐ量の判断)
+        問題の設定 (バージョン 2. 需要の予測と発注)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (出力の形が分布でない, 入れたデータが表でない. 書き出せる
+        エラーメッセージ (出力の形が分布でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
     # 需要の記録の表 (指標は 0.5 の分位点の誤差か損失)
@@ -1594,12 +1594,12 @@ def policy_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 効果を見積もるで方策)
+        問題の設定 (バージョン 2. 効果を見積もるで方策)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (今ある記録から学ぶ, 指標が報酬でも損失でもない. 書き出せる
+        エラーメッセージ (今ある記録から学ぶ, 指標が報酬でも損失でもない. 書き出せる
         なら None)
     """
     # 環境とやり取りして学び, 評価の報酬 (valid/reward. valid/loss はその
@@ -1628,15 +1628,15 @@ def open_errors(
     problem: dict, inspected: Optional[dict] = None
 ) -> list[dict]:
     """
-    「それでも書き出す」と指定すれば書き出せる確かめの error を返す関数
+    「それでも書き出す」と指定すれば書き出せる確認の error を返す関数
 
-    問題の設定の確かめ (check) の, 骨組みを組める error と, 入れたデータの
-    確かめ (inspect_data の findings) の error
+    問題の設定の確認 (check) の, 骨組みを組める error と, 入れたデータの
+    確認 (inspect_data の findings) の error
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 も)
+        問題の設定 (バージョン 1 も)
     inspected: Optional[dict] = None
         画面が覚えておいた inspect_data の結果 (省くか, 今の問題の設定と
         データから求めたものでなければ求め直す)
@@ -1644,10 +1644,10 @@ def open_errors(
     Returns
     ----------
     errors: list[dict]
-        check と同じ形の確かめの並び (問題の設定の確かめの後に, 入れた
-        データの確かめ)
+        check と同じ形の確認の並び (問題の設定の確認の後に, 入れた
+        データの確認)
     """
-    # 問題の設定の確かめの組める error と, 入れたデータの確かめの error
+    # 問題の設定の確認の組める error と, 入れたデータの確認の error
     errors = split_errors(problem)[1] + data_errors(problem, inspected)
 
     return errors
@@ -1655,20 +1655,20 @@ def open_errors(
 
 def data_errors(problem: dict, inspected: Optional[dict]) -> list[dict]:
     """
-    入れたデータの確かめ (inspect_data の findings) の error を返す関数
+    入れたデータの確認 (inspect_data の findings) の error を返す関数
 
     Parameters
     ----------
     problem: dict
         問題の設定
     inspected: Optional[dict]
-        覚えておいた inspect_data の結果 (印 key が今のものと同じで,
+        覚えておいた inspect_data の結果 (ハッシュ値 key が今のものと同じで,
         findings が辞書の並びのときだけ使う)
 
     Returns
     ----------
     errors: list[dict]
-        確かめの並び (データを入れていなければ空)
+        確認の並び (データを入れていなければ空)
     """
     # 古いか別の問題の設定の結果と, 形の崩れた結果の求め直し
     fresh = (
@@ -1686,17 +1686,17 @@ def data_errors(problem: dict, inspected: Optional[dict]) -> list[dict]:
 
 def errors_message(errors: list[dict]) -> str:
     """
-    残っている確かめの error で書き出さない理由の文を作る関数
+    残っている確認の error で書き出さない理由の文を作る関数
 
     Parameters
     ----------
     errors: list[dict]
-        確かめの error の並び (空でない)
+        確認の error の並び (空でない)
 
     Returns
     ----------
     message: str
-        誤りの文 (初めの 3 つと, 書き出すための手)
+        エラーメッセージ (初めの 3 つと, 書き出すための手)
     """
     # 初めの 3 つと残りの数
     shown = " / ".join(item["message"] for item in errors[:3])
@@ -1717,12 +1717,12 @@ def errors_section(
     Parameters
     ----------
     errors: list[dict]
-        確かめの error の並び
+        確認の error の並び
     dropped: bool = False
         損得と制約に直すところが残り, 意思決定の既定値を付けなかったか
     checked: bool = True
-        問題の設定の確かめ (check) の直すところが残るか (残れば推論の段階
-        に渡す値を作れない. 入れたデータの確かめだけなら作れる)
+        問題の設定の確認 (check) の直すところが残るか (残れば推論の段階
+        に渡す値を作れない. 入れたデータの確認だけなら作れる)
 
     Returns
     ----------
@@ -1762,14 +1762,14 @@ def skeleton_kind(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     kind: Optional[str]
         予測するで正解の種類が mask か point_cloud ならその種類, 他は None
     """
-    # 予測するの受け持ちだけ
+    # 予測の役割だけ
     kind = active_value(problem, f"{PART}.target.kind")
     if active_value(problem, f"{PART}.role") != "predict" or (
         kind not in ITEMS_KINDS
@@ -1790,21 +1790,21 @@ def skeleton_type(problem: dict) -> Optional[str]:
     """
     問題の設定から書き出す骨組みの型を返す関数
 
-    書き出しの組み立て (project_files) と同じ順で受け持ちを見分けるので,
+    書き出しの組み立て (project_files) と同じ順で役割を見分けるので,
     画面はこの名前だけで書き出す対話の説明を出し分けられる (決まりを写して
     持たずに済む)
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 は版 2 に移して見る)
+        問題の設定 (バージョン 1 はバージョン 2 に移して見る)
 
     Returns
     ----------
     kind: Optional[str]
         SKELETON_TYPES のどれか (機械学習を使わないなら None)
     """
-    # 機械学習を使う受け持ちだけ (要らない問いの古い答えは除外)
+    # 機械学習を使う役割だけ (要らない問いの古い答えは除外)
     upgraded = upgrade_problem(problem)
     if get_value(upgraded, "ml.use") is not True:
         return None
@@ -1837,12 +1837,12 @@ def project_files(
     spec_exists: bool = False
 ) -> dict:
     """
-    受け持ちに合う README, config の基準, 学習のスクリプトを作る関数
+    役割に合う README, config の基準, 学習のスクリプトを作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. データの場所はプロジェクトの写し)
+        問題の設定 (バージョン 2. データの場所はプロジェクトのコピー)
     stages: dict
         受け渡し
     name: Optional[str]
@@ -1854,7 +1854,7 @@ def project_files(
     dropped: bool = False
         損得と制約に直すところが残り, 意思決定の既定値を付けないか
     spec_exists: bool = False
-        書き出し先に定義 (models/model.yaml) が既にあるか (まとめるの
+        書き出し先に定義 (models/model.yaml) が既にあるか (クラスタリングの
         config に仮のモデルの目印を書かない)
 
     Returns
@@ -1866,7 +1866,7 @@ def project_files(
     """
     # 既製のモデルの埋め込みで写真を群に分ける (学習せず, 群と推論の一式
     # を作る. 入れた写真は data に写してそのまま読む. 入れていなければ
-    # 置き場の outputs/photos)
+    # 保存場所の outputs/photos)
     if is_search_part(problem):
         photos = data_file.as_posix() if data_file else SEARCH_PHOTOS
         files = {
@@ -1918,7 +1918,7 @@ def project_files(
         return files
 
     # 並べる (入れた反応の表は data に写してそのまま読む. 入れていなければ
-    # 置き場の outputs/interactions.csv)
+    # 保存場所の outputs/interactions.csv)
     if is_rank_part(problem):
         dataset = data_file.as_posix() if data_file else RANK_DATASET
         files = {
@@ -1935,7 +1935,7 @@ def project_files(
         return files
 
     # まとめる (入れた表は data に写してそのまま読む. 入れていなければ
-    # 置き場の outputs/rows.csv)
+    # 保存場所の outputs/rows.csv)
     if is_group_part(problem):
         dataset = data_file.as_posix() if data_file else GROUP_DATASET
         files = {
@@ -1986,7 +1986,7 @@ def project_files(
         }
         return files
 
-    # 値段を変える判断 (入れた表は data に写し, 値段を変えた記録の表は
+    # 価格の最適化 (入れた表は data に写し, 値段を変えた記録の表は
     # データの分析の段階が outputs/dataset に書き出す)
     if is_price_part(problem):
         files = {
@@ -2003,7 +2003,7 @@ def project_files(
         }
         return files
 
-    # 時間をまたぐ量の判断 (入れた表は data に写し, 需要の記録の表は
+    # 需要の予測と発注 (入れた表は data に写し, 需要の記録の表は
     # データの分析の段階が outputs/dataset に書き出す)
     if is_demand_part(problem):
         files = {
@@ -2068,7 +2068,7 @@ def project_files(
         }
         return files
 
-    # ファイルの組 (入れたデータがデータセットなら, その写しを読む)
+    # ファイルの組 (入れたデータがデータセットなら, そのコピーを読む)
     dataset = dataset_place(info, data_file)
     raw = data_file.as_posix() if data_file and info is None else None
     files = {
@@ -2105,7 +2105,7 @@ def origin_file(origin: Union[str, Path], path: Path) -> str:
         空の場合と, 書き出すプロジェクトの problem.yaml そのものの場合
     """
     # ディレクトリ (YAML のファイルの名前でない場所) なら中の
-    # problem.yaml. 写しが自分を指さないように
+    # problem.yaml. コピーが自分を指さないように
     if not str(origin).strip():
         raise ValueError("元の問題の場所が空です")
     target = Path(origin).expanduser().resolve()
@@ -2142,11 +2142,11 @@ def make_project(
     overwrite: bool = False
         既にあるファイルを上書きするか
     origin: Optional[Union[str, Path]] = None
-        元の問題の設定 (problem.yaml か, それを持つディレクトリ). 写しの
+        元の問題の設定 (problem.yaml か, それを持つディレクトリ). コピーの
         origin に絶対パスで残す (省略すると, 渡した問題の設定の origin を
         そのまま残す)
     accept_errors: bool = False
-        「それでも書き出す」. 書き出せる確かめの error (open_errors) が
+        「それでも書き出す」. 書き出せる確認の error (open_errors) が
         残ったまま書き出すか (書き出すなら README に一覧を残す)
     inspected: Optional[dict] = None
         同じ問題の設定の inspect_data の結果 (省くと求める)
@@ -2159,21 +2159,21 @@ def make_project(
     Raises
     ----------
     ValueError
-        渡せない問題の設定の場合, 書き出せない受け持ちか指標がその他の
-        場合, 入れたデータセットが受け持ちに合わない場合, 確かめの error
+        渡せない問題の設定の場合, 書き出せない役割か指標がその他の
+        場合, 入れたデータセットが役割に合わない場合, 確認の error
         (open_errors) が残り accept_errors でない場合, 上書きしない既に
-        あるファイルがある場合と, 元の場所が書き出す写しそのものの場合
+        あるファイルがある場合と, 元の場所が書き出すコピーそのものの場合
     """
-    # 書き出せるか (project_error と同じ決まり). 受け渡しの値 (版 1 は先に
-    # 版 2 へ移行). データはプロジェクトの data に写し, 写した問題の設定は
-    # その場所を指す. プロジェクトの記録は写しに持たせない (プロジェクトを
-    # 動かしても古い場所を指さないように). 元の問題の場所は写しの
+    # 書き出せるか (project_error と同じ決まり). 受け渡しの値 (バージョン 1 は先に
+    # バージョン 2 へ移行). データはプロジェクトの data に写し, 写した問題の設定は
+    # その場所を指す. プロジェクトの記録はコピーに持たせない (プロジェクトを
+    # 動かしても古い場所を指さないように). 元の問題の場所はコピーの
     # origin に (推論の段階が元の今の値を読めるように)
     error, exportable = project_check(problem)
     if error is not None:
         raise ValueError(error)
 
-    # 書き出せる確かめの error は「それでも書き出す」のときだけ残したまま.
+    # 書き出せる確認の error は「それでも書き出す」のときだけ残したまま.
     # 損得と制約の error が残れば, 推論の一式の既定値は無し (学習と一式が
     # 最後まで通るように)
     errors = exportable + data_errors(problem, inspected)
@@ -2214,7 +2214,7 @@ def make_project(
         files["configs/experiment/train.yaml"] = EXPERIMENT
     files["README.md"] += errors_section(errors, dropped, bool(exportable))
 
-    # 既にあるファイルと, ディレクトリを作れない場所の確かめ (全てを確かめ
+    # 既にあるファイルと, ディレクトリを作れない場所の確認 (全てを確認
     # てから書く. 途中で止まって一部だけが残らないように)
     names = [*files, *([str(data_file)] if data_file else [])]
     existing = [name for name in names if (path / name).exists()]
@@ -2239,7 +2239,7 @@ def make_project(
     (path / "models").mkdir(exist_ok=True)
     written = list(files)
 
-    # データを入れていれば, プロジェクトの data への写し (確かめの後)
+    # データを入れていれば, プロジェクトの data へのコピー (確認の後)
     if data_file is not None and isinstance(source, str):
         copy_data(Path(source), (path / "data").resolve())
         written.append(str(data_file))
@@ -2314,7 +2314,7 @@ def record_project(problem: dict, path: Union[str, Path]) -> dict:
     model = (loaded.get("model") if isinstance(loaded.get("model"), dict)
              else {})
 
-    # 版 1 は先に版 2 へ移行. 前の記録は置き換え
+    # バージョン 1 は先にバージョン 2 へ移行. 前の記録は置き換え
     updated = copy.deepcopy(upgrade_problem(problem))
     updated["project"] = {
         "path": str(place),

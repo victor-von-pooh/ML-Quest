@@ -15,10 +15,10 @@ from ml_quest.questions import (
     BASELINE_TYPES, BY_ID, METRIC_TITLES, PART, QUESTIONS, V1_METRICS
 )
 
-# 問題の設定の形の版
+# 問題の設定の形のバージョン
 FORMAT_VERSION = 2
 
-# 版 1 の場所と, 版 2 で移した先 (版 1 の名前でも読み書きできるように)
+# バージョン 1 の場所と, バージョン 2 で移した先 (バージョン 1 の名前でも読み書きできるように)
 LEGACY_KEYS = {
     "ml.predict": f"{PART}.what", "ml.row": f"{PART}.item",
     "ml.task": f"{PART}.task", "ml.target": f"{PART}.target.column",
@@ -129,9 +129,9 @@ def new_problem(name: str) -> dict:
     Returns
     ----------
     problem: dict
-        版と名前と時刻だけを持つ問題の設定
+        バージョンと名前と時刻だけを持つ問題の設定
     """
-    # 名前の空は誤り
+    # 名前の空はエラー
     if not str(name).strip():
         raise ValueError("問題の名前を書いてください")
     stamp = now_text()
@@ -157,7 +157,7 @@ def get_value(problem: dict, key: str) -> Any:
     value: Any
         値 (無ければ None)
     """
-    # 辞書の順のたどり (並びは番号で). 版 2 では版 1 の名前は移した先
+    # 辞書の順のたどり (並びは番号で). バージョン 2 ではバージョン 1 の名前は移した先
     key = current_key(problem, key)
     value: Any = problem
     for part in key.split("."):
@@ -175,7 +175,7 @@ def get_value(problem: dict, key: str) -> Any:
 
 def current_key(problem: Any, key: str) -> str:
     """
-    版 1 の項目の場所を, 版 2 の問題の設定での場所にする関数
+    バージョン 1 の項目の場所を, バージョン 2 の問題の設定での場所にする関数
 
     Parameters
     ----------
@@ -187,9 +187,9 @@ def current_key(problem: Any, key: str) -> str:
     Returns
     ----------
     resolved: str
-        版 2 の問題の設定で版 1 の名前なら移した先, 他はそのまま
+        バージョン 2 の問題の設定でバージョン 1 の名前なら移した先, 他はそのまま
     """
-    # 版 1 の問題の設定は版 1 の場所のまま
+    # バージョン 1 の問題の設定はバージョン 1 の場所のまま
     version = problem.get("format_version") if isinstance(
         problem, dict
     ) else None
@@ -219,8 +219,8 @@ def set_value(problem: dict, key: str, value: Any) -> None:
     ----------
     None
     """
-    # 消す場合は, 空になった親の辞書も消去. 次が番号なら並び (受け持ち).
-    # 版 2 では版 1 の名前は移した先
+    # 消す場合は, 空になった親の辞書も消去. 次が番号なら並び (役割).
+    # バージョン 2 ではバージョン 1 の名前は移した先
     parts = current_key(problem, key).split(".")
     if value is None:
         remove_value(problem, parts)
@@ -260,7 +260,7 @@ def child_of(node: Any, part: str, empty: Any) -> Any:
         並びの中で, 番号でない名前か, 辞書でない要素の場合
     """
     # 並びは番号まで空の辞書で伸長. 番号でない名前と, 手で書いた辞書で
-    # ない要素は誤り (黙って置き換えないため)
+    # ない要素はエラー (黙って置き換えないため)
     if isinstance(node, list):
         if not part.isdigit():
             raise ValueError(f"並びの中の {part} は番号ではありません")
@@ -382,7 +382,7 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
     Returns
     ----------
     choices: list[dict]
-        値と説明の並び (出力の形と指標は受け持ち, 正解の種類, タスクに合う
+        値と説明の並び (出力の形と指標は役割, 正解の種類, タスクに合う
         ものだけ. 同じ値は最初のもの)
     """
     # 今の答えに合う選択肢. 意思決定の型と今のやり方の書き方は欄も. 今の
@@ -410,7 +410,7 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
 
 def choice_fits(problem: dict, choice: dict) -> bool:
     """
-    選択肢が今の答え (受け持ち, 正解の種類, タスク, 正解の出どころ, 作り
+    選択肢が今の答え (役割, 正解の種類, タスク, 正解の出どころ, 作り
     方, 方策か) に合うかを返す関数
 
     Parameters
@@ -471,7 +471,7 @@ def active_value(problem: dict, key: str) -> Any:
     value: Any
         答え (要らない問いの古い答えは None)
     """
-    # タスクを変えた後の時刻の列などの除外 (版 1 は先に版 2 へ移行)
+    # タスクを変えた後の時刻の列などの除外 (バージョン 1 は先にバージョン 2 へ移行)
     if isinstance(problem, dict) and problem.get("format_version") == 1:
         problem = upgrade_problem(problem)
     key = current_key(problem, key)
@@ -487,7 +487,7 @@ def data_location(problem: dict) -> Optional[str]:
     """
     読むデータの場所を返す関数
 
-    写しが消えていれば元の場所 (data.origin) を使う
+    コピーが消えていれば元の場所 (data.origin) を使う
 
     Parameters
     ----------
@@ -499,8 +499,8 @@ def data_location(problem: dict) -> Optional[str]:
     location: Optional[str]
         データの場所 (データを入れていなければ None)
     """
-    # 写しが在ればそれ, 無ければ在る元の場所. 文字でない場所は無いもの
-    # として扱う (確かめが誤りにする)
+    # コピーが在ればそれ, 無ければ在る元の場所. 文字でない場所は無いもの
+    # として扱う (確認がエラーにする)
     location = active_value(problem, "data.source")
     origin = get_value(problem, "data.origin")
     location = location if isinstance(location, str) else None
@@ -551,7 +551,7 @@ def questions(problem: dict) -> list[dict]:
         choices) に,
         value, answered, applies を足したものの並び
     """
-    # 画面に出す順 (版 1 は先に版 2 へ移行)
+    # 画面に出す順 (バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
     items = []
     for question in QUESTIONS:
@@ -581,7 +581,7 @@ def clean_text(value: Any, key: str) -> Optional[str]:
     value: Any
         答え
     key: str
-        項目の場所 (誤りの文に使う)
+        項目の場所 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -654,7 +654,7 @@ def clean_names(value: Any, key: str) -> Optional[list[str]]:
     names: Optional[list[str]]
         並び (空なら None)
     """
-    # 並びでなければ誤り
+    # 並びでなければエラー
     if value is None:
         return None
     if not isinstance(value, (list, tuple)):
@@ -683,7 +683,7 @@ def clean_levers(value: Any) -> Optional[list[dict]]:
     levers: Optional[list[dict]]
         並び (要因も手も空の行は除く. 空なら None)
     """
-    # 1 行ずつの確かめ
+    # 1 行ずつの確認
     if value is None:
         return None
     if not isinstance(value, (list, tuple)):
@@ -815,7 +815,7 @@ def clean_amount(value: Any, key: str) -> Union[int, float, str, None]:
     amount: Union[int, float, str, None]
         数か列の名前 (空なら None)
     """
-    # 数として読めれば数, 読めない文字列は列の名前 (無限大と非数は誤り)
+    # 数として読めれば数, 読めない文字列は列の名前 (無限大と非数はエラー)
     try:
         amount: Union[int, float, str, None] = clean_number(value, key)
     except ValueError:
@@ -964,16 +964,16 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     problem: dict
         問題の設定
     key: str
-        問いの識別子 (項目の場所. 版 1 の名前も使える)
+        問いの識別子 (項目の場所. バージョン 1 の名前も使える)
     value: Any
         答え (None か空で答えを消す)
 
     Returns
     ----------
     updated: dict
-        答えを入れた問題の設定 (版 2)
+        答えを入れた問題の設定 (バージョン 2)
     """
-    # 版 1 は先に版 2 へ移行 (版 1 の名前の問いは移した先). 知らない問いは誤り
+    # バージョン 1 は先にバージョン 2 へ移行 (バージョン 1 の名前の問いは移した先). 知らない問いはエラー
     problem = upgrade_problem(problem)
     key = current_key(problem, key)
     if key not in BY_ID:
@@ -982,7 +982,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
 
-    # 最良を選ぶ指標に答えたら, 版 1 の場所に残した知らない指標は削除
+    # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
     stale = updated.get("evaluation")
     if key == f"{PART}.evaluation.metric" and isinstance(stale, dict):
         stale.pop("metric", None)
@@ -1009,12 +1009,12 @@ def load_problem(path: Union[str, Path]) -> dict:
     Returns
     ----------
     problem: dict
-        問題の設定 (版 1 は版 2 に移す. ファイルは変えない)
+        問題の設定 (バージョン 1 はバージョン 2 に移す. ファイルは変えない)
 
     Raises
     ----------
     ValueError
-        問題の設定のファイルでない場合と, 知っている版より新しい場合
+        問題の設定のファイルでない場合と, 知っているバージョンより新しい場合
     """
     # ディレクトリなら中の problem.yaml
     path = Path(path)
@@ -1039,9 +1039,9 @@ def load_problem(path: Union[str, Path]) -> dict:
 
 def upgrade_problem(problem: dict, name: str = "") -> dict:
     """
-    版 1 の問題の設定を版 2 に移す関数
+    バージョン 1 の問題の設定をバージョン 2 に移す関数
 
-    版 1 の値は全て移す. 版 1 が前提にしていた答え (列の予測, 1 件は行,
+    バージョン 1 の値は全て移す. バージョン 1 が前提にしていた答え (列の予測, 1 件は行,
     正解はデータの列, 一から学習) は埋める. 元は変えない
 
     Parameters
@@ -1049,19 +1049,19 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     problem: dict
         問題の設定
     name: str = ""
-        誤りの文に使うファイルの名前 (空なら名前を出さない)
+        エラーメッセージに使うファイルの名前 (空なら名前を出さない)
 
     Returns
     ----------
     upgraded: dict
-        版 2 の問題の設定 (版 2 なら受け取ったもの)
+        バージョン 2 の問題の設定 (バージョン 2 なら受け取ったもの)
 
     Raises
     ----------
     ValueError
-        版が 1 以上の整数でない場合と, 知っている版より新しい場合
+        バージョンが 1 以上の整数でない場合と, 知っているバージョンより新しい場合
     """
-    # 版 2 はそのまま, 版でない値と新しい版は読み込み無し (黙って読み違え
+    # バージョン 2 はそのまま, バージョンでない値と新しいバージョンは読み込み無し (黙って読み違え
     # ないように)
     message = version_message(problem, name)
     if message:
@@ -1071,8 +1071,8 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     upgraded = copy.deepcopy(problem)
     upgraded["format_version"] = FORMAT_VERSION
 
-    # 受け持ちの項目の取り出し (空の項目も元の場所から削除. 知らない項目は
-    # ml に残す). 版 1 の 4 つの他の指標は移さず, 版 1 の場所に残して確かめ
+    # 役割の項目の取り出し (空の項目も元の場所から削除. 知らない項目は
+    # ml に残す). バージョン 1 の 4 つの他の指標は移さず, バージョン 1 の場所に残して確認
     # で知らない指標に
     moved: dict = {}
     for old, new in LEGACY_KEYS.items():
@@ -1088,8 +1088,8 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     if not moved and not (isinstance(ml, dict) and ml.get("use") is True):
         return upgraded
 
-    # 版 1 に手で書いた受け持ちの並びが崩れていれば, 移さずに元のまま
-    # (確かめで形の誤り)
+    # バージョン 1 に手で書いた役割の並びが崩れていれば, 移さずに元のまま
+    # (確認で形のエラー)
     parts = ml.get("parts") if isinstance(ml, dict) else None
     if parts not in (None, []) and not (
         isinstance(parts, list) and isinstance(parts[0], dict)
@@ -1098,7 +1098,7 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
         upgraded["format_version"] = FORMAT_VERSION
         return upgraded
 
-    # 版 1 が前提にしていた答えと, 移した値
+    # バージョン 1 が前提にしていた答えと, 移した値
     task = moved.get(f"{PART}.task")
     defaults = {
         f"{PART}.role": "predict", f"{PART}.unit": "row",
@@ -1118,7 +1118,7 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     return upgraded
 
 
-# 答えの版から除く項目 (名前, 時刻, 場所の記録, データの場所, データの分析の
+# 答えのバージョンから除く項目 (名前, 時刻, 場所の記録, データの場所, データの分析の
 # 段階の書き出しの結果)
 VERSION_EXCLUDED = (
     "name", "created_at", "updated_at", "project", "origin",
@@ -1128,7 +1128,7 @@ VERSION_EXCLUDED = (
 
 def normalize_value(value: Any) -> Any:
     """
-    版を求める前に値を JSON にできる形へそろえる関数
+    バージョンを求める前に値を JSON にできる形へそろえる関数
 
     Parameters
     ----------
@@ -1175,23 +1175,23 @@ def normalize_value(value: Any) -> Any:
 
 def answer_version(problem: dict) -> str:
     """
-    問題の設定の答えだけの版 (中身の sha256) を返す関数
+    問題の設定の答えだけのバージョン (中身の sha256) を返す関数
 
-    版 2 に移してから VERSION_EXCLUDED の項目を除き, 鍵の順をそろえた
+    バージョン 2 に移してから VERSION_EXCLUDED の項目を除き, 鍵の順をそろえた
     JSON から求める. 名前や場所の記録, 時刻を変えても替わらず, 答えを
     変えると替わる
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 は先に版 2 へ移す. 元は変えない)
+        問題の設定 (バージョン 1 は先にバージョン 2 へ移す. 元は変えない)
 
     Returns
     ----------
     version: str
         sha256 の 16 進の文字列 (64 文字)
     """
-    # 除く項目の消去 (写しと元で同じ答えが同じ版になるように)
+    # 除く項目の消去 (コピーと元で同じ答えが同じバージョンになるように)
     content = copy.deepcopy(upgrade_problem(problem))
     for key in VERSION_EXCLUDED:
         remove_value(content, key.split("."))
@@ -1206,22 +1206,22 @@ def answer_version(problem: dict) -> str:
 
 def version_message(problem: Any, name: str) -> Optional[str]:
     """
-    問題の設定の版が読めないときの誤りの文を作る関数
+    問題の設定のバージョンが読めないときのエラーメッセージを作る関数
 
     Parameters
     ----------
     problem: Any
         問題の設定
     name: str
-        誤りの文に使う名前
+        エラーメッセージに使う名前
 
     Returns
     ----------
     message: Optional[str]
-        版が 1 以上の整数でないか, 知っている版より新しい場合の文 (読める
+        バージョンが 1 以上の整数でないか, 知っているバージョンより新しい場合の文 (読める
         なら None)
     """
-    # 真偽値と小数と文字列は版ではない
+    # 真偽値と小数と文字列はバージョンではない
     version = problem.get("format_version") if isinstance(
         problem, dict
     ) else None
@@ -1240,12 +1240,12 @@ def version_message(problem: Any, name: str) -> Optional[str]:
 
 def newer_message(version: int, name: str) -> str:
     """
-    知っている版より新しい問題の設定の誤りの文を作る関数
+    知っているバージョンより新しい問題の設定のエラーメッセージを作る関数
 
     Parameters
     ----------
     version: int
-        ファイルの版
+        ファイルのバージョン
     name: str
         ファイルの名前
 
@@ -1254,7 +1254,7 @@ def newer_message(version: int, name: str) -> str:
     message: str
         何をすればよいかの文
     """
-    # 読める版と, 直し方
+    # 読めるバージョンと, 直し方
     message = (
         f"新しいバージョン (format_version: {version}) の問題のファイルです"
         f"{f' ({name})' if name else ''}. "

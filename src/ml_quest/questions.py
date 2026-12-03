@@ -18,7 +18,7 @@ SECTIONS = {
 # 並びで, 全てを満たすときに必要
 USES_ML = {"id": "ml.use", "equals": True}
 
-# 受け持ちの場所 (今は 1 つだけ書ける. 問いの識別子は並びの番号を持つ)
+# 役割の場所 (今は 1 つだけ書ける. 問いの識別子は並びの番号を持つ)
 PART = "ml.parts.0"
 
 # 作り方が既製のモデルをそのまま (学習しない) か
@@ -59,7 +59,7 @@ ANOMALY_SCORES = [
 ANOMALY_ASSIGNED = ("split", "score", "anomaly", "rank", "column",
                     "column_share")
 
-# 効果を見積もるで, 続けて行動を選ぶ方策でなく, 今ある記録から学ぶ場合
+# 効果を見積もるで, 強化学習でなく, 今ある記録から学ぶ場合
 # だけの問い (記録で変えたもの. 既製のモデルをそのまま使う場合は骨組みが
 # 無いので含めない)
 LOGGED = [USES_ML, {"id": f"{PART}.role", "equals": "effect"},
@@ -83,27 +83,27 @@ PRICED = {"id": f"{PART}.varied", "equals": "price"}
 UPLIFT = [*LOGGED, {"none": [PRICED]}]
 
 # 今ある記録から, 商品ごとに利益が最も大きい値段を選ぶ場合だけの問い (以下
-# 「値段を変える判断」)
+# 「価格の最適化」)
 PRICE = [*LOGGED, PRICED]
 
-# 値段を変える判断の商品の id の列と行の id の列にできない名前 (商品ごとの
+# 価格の最適化の商品の id の列と行の id の列にできない名前 (商品ごとの
 # 選んだ値段の表の他の列と, ML-EDA の元の値段の列)
 PRICE_ASSIGNED = ("split", "rows", "current_price", "cost", "change",
                   "price", "profit", "current_profit", "elasticity",
                   "price_raw")
 
-# 予測するで, 正解の種類が先の期間の需要 (時間をまたぐ量の判断) の場合
+# 予測するで, 正解の種類が先の期間の需要 (需要の予測と発注) の場合
 # だけの問い. 既製のモデルをそのまま使う場合は骨組みが無いので含めない
 DEMAND = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
           {"id": f"{PART}.target.kind", "equals": "demand"},
           {"none": [PRETRAINED]}]
 
-# 時間をまたぐ量の判断の商品の id の列と日付の列にできない名前 (発注の数の
+# 需要の予測と発注の商品の id の列と日付の列にできない名前 (発注の数の
 # 表の他の列. ML-Inference の需要の一式が読む demand_orders.csv の列)
 DEMAND_ASSIGNED = ("split", "stock", "quantile", "order", "previous",
                    "demand")
 
-# 時間をまたぐ量の判断の, 学ぶ分位点の水準の既定 (答えなければこれに 0.5
+# 需要の予測と発注の, 学ぶ分位点の水準の既定 (答えなければこれに 0.5
 # と水準 τ を足す) と, 先の期間の日数の既定 (ML-EDA の horizon の既定)
 DEMAND_LEVELS = [0.1, 0.25, 0.5, 0.75, 0.9]
 DEMAND_HORIZON = 7
@@ -158,7 +158,7 @@ METRIC_TITLES = {"accuracy": "正解率", "mae": "平均絶対誤差",
                  "rmse": "二乗平均平方根誤差", "iou": "IoU",
                  "chamfer": "Chamfer 距離"}
 
-# 守る指標を問う場合 (まとめるの受け持ちでは要らない. 群は人が解釈して
+# 守る指標を問う場合 (クラスタリングの役割では要らない. 群は人が解釈して
 # 使い, 使われたかは運用の後に見るため)
 GUARD_ASKED = [{"any": [{"none": [USES_ML]},
                         {"none": [{"id": f"{PART}.role",
@@ -228,7 +228,7 @@ CONSUMERS = [
 # 後段のある使い道
 DOWNSTREAM = {"id": f"{PART}.consumer", "in": ["system", "model"]}
 
-# 受け持ち (課題から見た, 機械学習の最後の出力)
+# 役割 (課題から見た, 機械学習の最後の出力)
 ROLES = [
     {"value": "predict", "label": "予測する (正解が 1 つに決まるものを当てる"
      ". 値, クラス, 領域, 3D の形, 異常も)"},
@@ -252,7 +252,7 @@ UNITS = [
     {"value": "window", "label": "時間の窓"},
 ]
 
-# 出力の形 (roles は合う受け持ち)
+# 出力の形 (roles は合う役割)
 OUTPUTS = [
     {"value": "class", "label": "クラス", "roles": ["predict"]},
     {"value": "value", "label": "値", "roles": ["predict"]},
@@ -286,7 +286,7 @@ TARGET_SOURCES = [
     {"value": "instruction", "label": "指示 (プロンプト) と例"},
 ]
 
-# 正解の種類 (予測すると作るで問う. roles は合う受け持ち)
+# 正解の種類 (予測すると作るで問う. roles は合う役割)
 TARGET_KINDS = [
     {"value": "column", "label": "表の列 (クラスか値)", "roles": ["predict"]},
     {"value": "mask", "label": "画像の領域", "roles": ["predict"]},
@@ -319,7 +319,7 @@ READY_LIBRARIES = [
      "重み)"},
 ]
 
-# 効果を見積もるの受け持ちの場合だけの問い
+# 効果の見積もりの役割の場合だけの問い
 EFFECT = [USES_ML, {"id": f"{PART}.role", "equals": "effect"}]
 
 # 並べるで学習する場合だけの問い (反応の表の列と, 並べる件数). 既製の
@@ -332,12 +332,12 @@ RANK = [USES_ML, {"id": f"{PART}.role", "equals": "rank"},
 GROUP = [USES_ML, {"id": f"{PART}.role", "equals": "group"},
          {"none": [PRETRAINED]}]
 
-# まとめるの, 作り方に依らない問い (群の数と安定性の数え方. 既製の埋め込み
+# クラスタリングの, 作り方に依らない問い (群の数と安定性の数え方. 既製の埋め込み
 # の群分けも群の中心を作り直して数える)
 GROUP_ANY = [USES_ML, {"id": f"{PART}.role", "equals": "group"}]
 
 # 使えるデータの列を問う場合 (列の予測と異常の検知と, 並べるかまとめるで
-# 学習する場合と, 効果の見積もりと, 値段を変える判断)
+# 学習する場合と, 効果の見積もりと, 価格の最適化)
 COLUMNS_ASKED = [{"any": [
     {"all": [USES_ML, {"none": [PRETRAINED]},
              {"id": f"{PART}.role", "in": ["predict", "rank", "group"]},
@@ -348,7 +348,7 @@ COLUMNS_ASKED = [{"any": [
 ]}]
 
 # 意思決定の型と損得を問う場合 (列の予測と, 効果の見積もりと, 値段を変える
-# 判断と, 時間をまたぐ量の判断)
+# 判断と, 需要の予測と発注)
 DECIDED = [{"any": [{"all": COLUMN_TARGET}, {"all": LOGGED},
                     {"all": DEMAND}, {"all": SEARCH}]}]
 
@@ -367,7 +367,7 @@ GROUP_TAKEN = ("group", "rows", "share", "stability", "id", "split")
 # 行を見分ける列にできない名前 (群の割り当ての表の他の列)
 GROUP_ASSIGNED = ("group", "split")
 
-# 続けて行動を選ぶ方策の場合だけの問い (守りの問い)
+# 強化学習の場合だけの問い (守りの問い)
 AUTONOMOUS = [*EFFECT, {"id": f"{PART}.autonomous", "equals": True}]
 
 # 行動の結果の集め方 (online と simulator は試して集める)
@@ -393,7 +393,7 @@ FALLBACKS = [
 
 # 意思決定の型と, 型ごとの欄 (画面はこれだけで描く. 項目は ML-Inference の
 # 形. required は要る欄, choices は選んで書く欄, unset は選ばないときの意味,
-# when は他の欄の値で要るかが決まる欄. fits は合う受け持ち (方策でない効果の
+# when は他の欄の値で要るかが決まる欄. fits は合う役割 (方策でない効果の
 # 見積もりは配る判断だけ))
 DECISION_TYPES = [
     {"value": "quantity", "label": "量を決める (仕入れ, 補充, 人員)",
@@ -494,11 +494,11 @@ TASKS = [
      "label": "時系列の予測 (時刻の順に, 過去の値から先の値)"},
 ]
 
-# 最良のモデルを選ぶ指標. fits は合う受け持ち, 正解の種類, タスク, 正解の
+# 最良のモデルを選ぶ指標. fits は合う役割, 正解の種類, タスク, 正解の
 # 出どころの組の並び (kinds, tasks, sources が無ければ問わない). better は大きいほど良いか小さい
-# ほど良いか. tasks は版 1 の形 (列の予測のタスク). policy は続けて行動を
+# ほど良いか. tasks はバージョン 1 の形 (列の予測のタスク). policy は続けて行動を
 # 選ぶ方策 (方策かの答え) だけに合う目印. loss は 3 つ (分類の交差
-# エントロピーと, 他の受け持ちの損失と, 評価のエピソードの報酬の和の平均の符号を反転した値.
+# エントロピーと, 他の役割の損失と, 評価のエピソードの報酬の和の平均の符号を反転した値.
 # 監視する名前は同じ valid/loss なので値も同じ). 選択肢は questions の choices (今の答えで絞り, 同じ値は
 # 1 つ) の利用. reward は方策の既定なので, 方策の選択肢の先頭
 METRICS = [
@@ -605,7 +605,7 @@ SPLITS = [
     {"value": "none", "label": "分けない (全て学習用)", "grouped": False},
 ]
 
-# 版 1 のファイルで書ける指標
+# バージョン 1 のファイルで書ける指標
 V1_METRICS = ["accuracy", "loss", "mae", "rmse"]
 
 # 問いの並び (上から順)
@@ -691,7 +691,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "いつ決めますか",
      "help": "決める時点. 機械学習を使うなら予測の時点になり, 6 の節の「予測の時点で分かる列」を決めます. 例: 前の日の 17 時"},
 
-    # 5. 機械学習の受け持ち
+    # 5. 機械学習の役割
     {"id": "ml.use", "section": 5, "kind": "boolean", "required": True,
      "title": "機械学習を使いますか",
      "help": "分解した手のうち, 機械学習でしか手伝えないものがあるか. ルールや集計, 今のやり方の改善で足りるなら, 使わないで終えてよい"
