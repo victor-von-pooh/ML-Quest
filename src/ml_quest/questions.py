@@ -1237,7 +1237,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "どれくらいの頻度で見直しますか", "help": "例: 月に 1 回"},
     {"id": "operation.approver", "section": 10, "kind": "text",
      "required": False, "when": USES_ML,
-     "title": "変更 (予測の予測誤差の見積もりを新しい実績で直すなど) は誰が"
+     "title": "変更 (予測誤差の見積もりを新しい実績で直すなど) は誰が"
               "承認しますか",
      "help": "例: 本部"},
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
@@ -1251,7 +1251,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "例: 損が今のやり方より悪い月が 2 回続いたら"},
     {"id": "operation.remeasure", "section": 10, "kind": "text",
      "required": False, "when": USES_ML,
-     "title": "予測の予測誤差をいつ確認し直しますか",
+     "title": "予測誤差をいつ確認し直しますか",
      "help": "予測誤差は時間とともに変わります. 例: 月に 1 回, 前の月の実績で"},
 ]
 
