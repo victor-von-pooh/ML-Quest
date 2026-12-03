@@ -302,7 +302,7 @@ def test_column_handoff_unchanged() -> None:
 
 def test_point_cloud_handoff() -> None:
     """
-    予測で正解の種類が点群の役割を, 確かめ, 渡せることを確かめる
+    予測で正解の種類が点群の役割を確認し, 渡せることを確かめる
     関数
 
     Parameters
