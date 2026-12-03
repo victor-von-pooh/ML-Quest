@@ -756,8 +756,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "出どころでの学習済みの重みの名前. 名前ごとに重みが決まる. 例: IMAGENET1K_V1 (torchvision の I"
              "mageNet で学んだ重み). DEFAULT と書くと, 推論パッケージを作るときの出どころの既定の重みを使い, "
              "推論パッケージにはそのバージョンの名前"
-             " (IMAGENET1K_V1 など) を残します. 出どころの既定が変わると別の重みになるので, 決まった重みを使うならバージョンまで"
-             "書きます"},
+             " (IMAGENET1K_V1 など) を残します. 出どころの既定が変わると別の重みになるので, "
+             "決まった重みを使うならバージョンまで書きます"},
     {"id": f"{PART}.ready.sha256", "section": 5, "kind": "text",
      "required": False, "when": READY,
      "title": "重みの hash (SHA-256) は何ですか (決めておくなら)",
@@ -780,7 +780,8 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.collect", "section": 5, "kind": "choice",
      "required": False, "when": EFFECT, "choices": COLLECTS,
      "title": "行動の結果のデータはどう集めますか",
-     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) のツールが必要です. 実際に試すなら, 外れたときの損に気を付けます"},
+     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) のツールが"
+             "必要です. 実際に試すなら, 外れたときの損に気を付けます"},
     {"id": f"{PART}.varied", "section": 5, "kind": "choice",
      "required": False, "when": LOGGED, "choices": VARIED,
      "title": "記録で変えたのは配ったかですか, 値段ですか",
