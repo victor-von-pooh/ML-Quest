@@ -307,7 +307,7 @@ def test_make_project_data_checks(tmp_path: Path) -> None:
         make_project(problem, blocked)
     assert not (blocked / "README.md").exists()
 
-    # 写した問題の設定はプロジェクトのデータを指し, 元の場所を残す
+    # コピーした問題の設定はプロジェクトのデータを指し, 元の場所を残す
     make_project(problem, tmp_path / "fresh")
     copied = load_problem(tmp_path / "fresh")
     assert copied["data"]["source"] == str(
@@ -360,7 +360,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
 
 def test_make_project_check_errors(tmp_path: Path) -> None:
     """
-    問題の設定の確認の error のうち, 雛形を組めるもの (確かめ方, 損得
+    問題の設定の確認の error のうち, 雛形を組めるもの (確認の方法, 損得
     など) は「それでも書き出す」で書き出せ, 組めないもの (目的変数など) は
     止まることと, 覚えておいた分析の結果を渡せることを確かめる関数
 
@@ -1265,7 +1265,7 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
 
 def test_problem_origin(tmp_path: Path) -> None:
     """
-    写した問題の設定が元の場所を絶対パスで持ち, 書き出し直しても残り,
+    コピーした問題の設定が元の場所を絶対パスで持ち, 書き出し直しても残り,
     崩した値と自分を指す場所を受け付けないことを確かめる関数
 
     Parameters

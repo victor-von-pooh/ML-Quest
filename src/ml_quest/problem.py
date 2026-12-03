@@ -1004,7 +1004,7 @@ def load_problem(path: Union[str, Path]) -> dict:
     Parameters
     ----------
     path: Union[str, Path]
-        problem.yaml か, それを持つディレクトリ
+        problem.yaml か, それが入ったディレクトリ
 
     Returns
     ----------

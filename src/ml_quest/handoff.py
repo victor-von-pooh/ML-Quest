@@ -145,7 +145,7 @@ def column_model_applies(problem: dict) -> bool:
     関数
 
     入力の種類 (画像か表) は入れたデータセットで決まるので, ここでは求めない.
-    当たるのは, 列の予測 (予測するで正解の種類が列) を一から学習し, タスクが
+    当たるのは, 列の予測 (予測で正解の種類が列) を一から学習し, タスクが
     COLUMN_MODEL_EXAMPLES にあるとき
 
     Parameters
@@ -302,8 +302,8 @@ def handoff(problem: dict) -> dict:
         part (役割の答え), requires (要る機能の名前), needs (段階ごとの
         要否. stage_needs と同じ), policy (方策の
         守り. 方策でなければ None), rank (ランキングの反応の表の列と件数.
-        並べるで学習しなければ None), group (群を作る列, 群の数, 安定性の
-        数え方. まとめるで学習しなければ None), anomaly (異常の検知の度合いの
+        ランキングで学習しなければ None), group (群を作る列, 群の数, 安定性の
+        数え方. クラスタリングで学習しなければ None), anomaly (異常の検知の度合いの
         決め方, 列, 人が確かめる件数の上限. 異常の検知でなければ None),
         uplift (効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方.
         効果の見積もりでなければ None), price (価格の最適化の値段,
@@ -597,7 +597,7 @@ def project_of(problem: dict) -> dict:
 
 def problem_origin(problem: dict) -> Optional[str]:
     """
-    写した問題の設定から, 元の問題の設定のファイルの場所を読む関数
+    コピーした問題の設定から, 元の問題の設定のファイルの場所を読む関数
 
     make_project が骨組みのプロジェクトの problem.yaml に書き, 学習の
     スクリプトが実験に写すときもそのまま残る
@@ -672,7 +672,7 @@ def ready_of(problem: dict) -> Optional[dict]:
         いなければ None) (既製のモデルをそのまま使う予測, まとめるか並べる
         でなければ None. まとめると並べるは埋め込みの一式づくりに渡す)
     """
-    # 予測する, まとめるか並べるで既製のモデルをそのまま使うときだけ
+    # 予測する, クラスタリングかランキングで既製のモデルをそのまま使うときだけ
     # (要らなくなった問いの古い答えは除外)
     if not is_pretrained_part(problem):
         return None
@@ -730,9 +730,9 @@ def rank_of(problem: dict) -> Optional[dict]:
     rank: Optional[dict]
         user, item, time, reaction, shown, presentation (列の名前. 反応の
         強さ, 表示だけのフラグと提示は答えていなければ None), k (並べる件数.
-        整数) (並べるで学習しなければ None)
+        整数) (ランキングで学習しなければ None)
     """
-    # 並べるで学習するときだけ (要らなくなった問いの古い答えは除外)
+    # ランキングで学習するときだけ (要らなくなった問いの古い答えは除外)
     if not is_rank_part(problem):
         return None
     rank: dict[str, Any] = {
@@ -760,7 +760,7 @@ def rank_data(problem: dict) -> dict:
     Returns
     ----------
     data: dict
-        split (time. 時刻の順) と time_column (反応の時刻の列) (並べるで
+        split (time. 時刻の順) と time_column (反応の時刻の列) (ランキングで
         学習しなければ空)
     """
     # 骨組みは反応を時刻の順に分ける
@@ -787,9 +787,9 @@ def group_of(problem: dict) -> Optional[dict]:
     group: Optional[dict]
         columns (群を作る列の名前の並び), id (行を見分ける列. 答えて
         いなければ None), k (群の数. 整数), stability (seed か sample)
-        (まとめるで学習しなければ None)
+        (クラスタリングで学習しなければ None)
     """
-    # まとめるで学習するときだけ (要らなくなった問いの古い答えは除外)
+    # クラスタリングで学習するときだけ (要らなくなった問いの古い答えは除外)
     if not is_group_part(problem):
         return None
     k = active_value(problem, f"{PART}.group.k")
@@ -1336,7 +1336,7 @@ def search_decision(problem: dict) -> Optional[dict]:
     Returns
     ----------
     decision: Optional[dict]
-        type (search) と k だけの検索の判断 (似た写真を探すでないか, 検索
+        type (search) と k だけの検索の判断 (似た写真の検索でないか, 検索
         の判断でなければ None. 待ち時間の上限は骨組みの config で渡す)
     """
     # 問いごとに近い順に K 件を返す判断 (整数の値の小数は整数)

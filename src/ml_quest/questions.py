@@ -34,13 +34,13 @@ DISTANCE = [{"id": f"{PART}.role", "equals": "predict"},
 TRAINED = [USES_ML, {"none": [PRETRAINED]},
            {"any": [{"none": [item]} for item in DISTANCE]}]
 
-# 予測するで, 正解の種類が表の列 (列の予測) の場合だけの問い. 既製のモデル
+# 予測で, 正解の種類が表の列 (列の予測) の場合だけの問い. 既製のモデル
 # をそのまま使う場合は学習もデータの分析もしないので含めない
 COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
                  {"id": f"{PART}.target.kind", "equals": "column"},
                  {"none": [PRETRAINED]}]
 
-# 異常の検知 (予測するで, 正解の種類が異常) の場合だけの問い. 既製の
+# 異常の検知 (予測で, 正解の種類が異常) の場合だけの問い. 既製の
 # モデルをそのまま使う場合は骨組みが無いので含めない
 ANOMALY = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
            {"id": f"{PART}.target.kind", "equals": "anomaly"},
@@ -59,7 +59,7 @@ ANOMALY_SCORES = [
 ANOMALY_ASSIGNED = ("split", "score", "anomaly", "rank", "column",
                     "column_share")
 
-# 効果を見積もるで, 強化学習でなく, 今ある記録から学ぶ場合
+# 効果の見積もりで, 強化学習でなく, 今ある記録から学ぶ場合
 # だけの問い (記録で変えたもの. 既製のモデルをそのまま使う場合は骨組みが
 # 無いので含めない)
 LOGGED = [USES_ML, {"id": f"{PART}.role", "equals": "effect"},
@@ -92,7 +92,7 @@ PRICE_ASSIGNED = ("split", "rows", "current_price", "cost", "change",
                   "price", "profit", "current_profit", "elasticity",
                   "price_raw")
 
-# 予測するで, 正解の種類が先の期間の需要 (需要の予測と発注) の場合
+# 予測で, 正解の種類が先の期間の需要 (需要の予測と発注) の場合
 # だけの問い. 既製のモデルをそのまま使う場合は骨組みが無いので含めない
 DEMAND = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
           {"id": f"{PART}.target.kind", "equals": "demand"},
@@ -128,12 +128,12 @@ UPLIFT_LEARNERS = [
 UPLIFT_ASSIGNED = ("split", "effect", "treated", "control", "treatment",
                    "outcome")
 
-# 予測するかまとめるで, 既製のモデルをそのまま使う場合だけの問い (一式
+# 予測かクラスタリングで, 既製のモデルをそのまま使う場合だけの問い (一式
 # づくりに渡す値. まとめるは既製のモデルの埋め込みで群を作る)
 READY = [USES_ML, {"id": f"{PART}.role", "in": ["predict", "group", "rank"]},
          PRETRAINED]
 
-# 似た写真を探す (並べるで, 作り方が既製のモデルをそのまま) の場合だけの
+# 似た写真を探す (ランキングで, 作り方が既製のモデルをそのまま) の場合だけの
 # 問い (検索の判断)
 SEARCH = [USES_ML, {"id": f"{PART}.role", "equals": "rank"}, PRETRAINED]
 
@@ -286,7 +286,7 @@ TARGET_SOURCES = [
     {"value": "instruction", "label": "指示 (プロンプト) と例"},
 ]
 
-# 正解の種類 (予測すると作るで問う. roles は合う役割)
+# 正解の種類 (予測と生成で問う. roles は合う役割)
 TARGET_KINDS = [
     {"value": "column", "label": "表の列 (クラスか値)", "roles": ["predict"]},
     {"value": "mask", "label": "画像の領域", "roles": ["predict"]},
@@ -322,12 +322,12 @@ READY_LIBRARIES = [
 # 効果の見積もりの役割の場合だけの問い
 EFFECT = [USES_ML, {"id": f"{PART}.role", "equals": "effect"}]
 
-# 並べるで学習する場合だけの問い (反応の表の列と, 並べる件数). 既製の
+# ランキングで学習する場合だけの問い (反応の表の列と, 並べる件数). 既製の
 # モデルをそのまま使う場合は骨組みが無いので含めない
 RANK = [USES_ML, {"id": f"{PART}.role", "equals": "rank"},
         {"none": [PRETRAINED]}]
 
-# まとめるで学習する場合だけの問い (群を作る列, 群の数, 安定性の数え方).
+# クラスタリングで学習する場合だけの問い (群を作る列, 群の数, 安定性の数え方).
 # 既製のモデルをそのまま使う場合は骨組みが無いので含めない
 GROUP = [USES_ML, {"id": f"{PART}.role", "equals": "group"},
          {"none": [PRETRAINED]}]
@@ -336,7 +336,7 @@ GROUP = [USES_ML, {"id": f"{PART}.role", "equals": "group"},
 # の群分けも群の中心を作り直して数える)
 GROUP_ANY = [USES_ML, {"id": f"{PART}.role", "equals": "group"}]
 
-# 使えるデータの列を問う場合 (列の予測と異常の検知と, 並べるかまとめるで
+# 使えるデータの列を問う場合 (列の予測と異常の検知と, ランキングかクラスタリングで
 # 学習する場合と, 効果の見積もりと, 価格の最適化)
 COLUMNS_ASKED = [{"any": [
     {"all": [USES_ML, {"none": [PRETRAINED]},
@@ -1203,7 +1203,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "目的の値 (点群は座標) の単位. 2 の「今の値」は課題の指標 (円など)"
              "で, これとは別. 分からなければ空のまま"},
 
-    # 9. 確かめ方
+    # 9. 確認の方法
     {"id": "verification.method", "section": 9, "kind": "choice",
      "required": True, "when": USES_ML,
      "choices": [

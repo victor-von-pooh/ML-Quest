@@ -103,7 +103,7 @@ def test_draft_dirs_from_data(tmp_path: Path, kind: str) -> None:
     ----------
     None
     """
-    # 2 つのディレクトリを持つ場所と, 入力のディレクトリ (隣に正解)
+    # 2 つのディレクトリがある場所と, 入力のディレクトリ (隣に正解)
     dirs = write_raw(tmp_path / "raw", kind)
     for place in (dirs["root"], dirs["inputs"]):
         problem = attach_data(kind_problem(kind), str(place))

@@ -174,7 +174,7 @@ def test_rank_encoding(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 並べるでなければ求めない (反応の表も読まない)
+    # ランキングでなければ求めない (反応の表も読まない)
     assert rank_encoding(example_problem("総菜を作る量"),
                          tmp_path / "none.csv") is None
 

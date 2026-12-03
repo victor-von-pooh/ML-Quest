@@ -294,7 +294,7 @@ def ready_message(problem: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        エラーメッセージ (予測するでない, 正解の種類が表の列でない, 出力の形が
+        エラーメッセージ (予測でない, 正解の種類が表の列でない, 出力の形が
         クラスでない. 書き出せるなら None)
     """
     # 今の一式づくり (ML-Inference) は画像の分類だけ

@@ -25,7 +25,7 @@ def column_problem(name: str) -> dict:
     problem: dict
         問題の設定
     """
-    # 予測するで, 正解の種類が表の列
+    # 予測で, 正解の種類が表の列
     problem = answer(new_problem(name), "ml.use", True)
     problem = answer(problem, "ml.parts.0.role", "predict")
     problem = answer(problem, "ml.parts.0.target.kind", "column")

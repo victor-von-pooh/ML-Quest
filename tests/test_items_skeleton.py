@@ -71,7 +71,7 @@ SPECS = {
 
 def kind_problem(kind: str) -> dict:
     """
-    見本の課題から, 予測するで正解の種類がファイルの組の問題の設定を作る
+    見本の課題から, 予測で正解の種類がファイルの組の問題の設定を作る
     関数
 
     Parameters
@@ -341,7 +341,7 @@ def test_items_with_data(tmp_path: Path) -> None:
         assert [item["level"] for item in found["findings"]] == ["info"]
         assert project_error(problem) is None
 
-        # 骨組みはデータセットを data/ に写し, その場所を読む
+        # 骨組みはデータセットを data/ にコピーし, その場所を読む
         project = tmp_path / kind
         written = make_project(problem, project)
         assert f"data/{path.name}" in written

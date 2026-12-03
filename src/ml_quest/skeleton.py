@@ -1292,7 +1292,7 @@ def generate_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 作るで正解の種類が画像)
+        問題の設定 (バージョン 2. 生成で正解の種類が画像)
 
     Returns
     ----------
@@ -1333,7 +1333,7 @@ def table_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 作るで正解の種類が表)
+        問題の設定 (バージョン 2. 生成で正解の種類が表)
 
     Returns
     ----------
@@ -1375,7 +1375,7 @@ def rank_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 並べるで学習する)
+        問題の設定 (バージョン 2. ランキングで学習する)
 
     Returns
     ----------
@@ -1411,7 +1411,7 @@ def group_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. まとめるで学習する)
+        問題の設定 (バージョン 2. クラスタリングで学習する)
 
     Returns
     ----------
@@ -1594,7 +1594,7 @@ def policy_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 効果を見積もるで方策)
+        問題の設定 (バージョン 2. 効果の見積もりで方策)
 
     Returns
     ----------
@@ -1767,7 +1767,7 @@ def skeleton_kind(problem: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        予測するで正解の種類が mask か point_cloud ならその種類, 他は None
+        予測で正解の種類が mask か point_cloud ならその種類, 他は None
     """
     # 予測の役割だけ
     kind = active_value(problem, f"{PART}.target.kind")
@@ -1951,7 +1951,7 @@ def project_files(
         }
         return files
 
-    # 異常の検知 (入れた表は data に写し, 異常の検知の表はデータの分析の
+    # 異常の検知 (入れた表は data にコピーし, 異常の検知の表はデータの分析の
     # 段階が outputs/dataset に書き出す)
     if is_anomaly_part(problem):
         score = stages["anomaly"]["score"]
@@ -1969,7 +1969,7 @@ def project_files(
         }
         return files
 
-    # 効果の見積もり (入れた表は data に写し, 介入の記録の表はデータの分析の
+    # 効果の見積もり (入れた表は data にコピーし, 介入の記録の表はデータの分析の
     # 段階が outputs/dataset に書き出す)
     if is_uplift_part(problem):
         files = {
@@ -1986,7 +1986,7 @@ def project_files(
         }
         return files
 
-    # 価格の最適化 (入れた表は data に写し, 値段を変えた記録の表は
+    # 価格の最適化 (入れた表は data にコピーし, 値段を変えた記録の表は
     # データの分析の段階が outputs/dataset に書き出す)
     if is_price_part(problem):
         files = {
@@ -2003,7 +2003,7 @@ def project_files(
         }
         return files
 
-    # 需要の予測と発注 (入れた表は data に写し, 需要の記録の表は
+    # 需要の予測と発注 (入れた表は data にコピーし, 需要の記録の表は
     # データの分析の段階が outputs/dataset に書き出す)
     if is_demand_part(problem):
         files = {
@@ -2020,7 +2020,7 @@ def project_files(
         }
         return files
 
-    # 表の生成 (入れた表は data に写し, データセットはデータの分析の段階が
+    # 表の生成 (入れた表は data にコピーし, データセットはデータの分析の段階が
     # outputs/dataset に書き出す)
     table = active_value(problem, f"{PART}.target.kind") == "table"
     if is_generate_part(problem) and table:
@@ -2037,7 +2037,7 @@ def project_files(
         }
         return files
 
-    # 画像の生成 (入れた画像のディレクトリは data に写し, データセットは
+    # 画像の生成 (入れた画像のディレクトリは data にコピーし, データセットは
     # データの分析の段階が outputs/dataset に書き出す)
     if is_generate_part(problem):
         files = {
@@ -2090,7 +2090,7 @@ def origin_file(origin: Union[str, Path], path: Path) -> str:
     Parameters
     ----------
     origin: Union[str, Path]
-        元の problem.yaml か, それを持つディレクトリ
+        元の problem.yaml か, それが入ったディレクトリ
     path: Path
         書き出すプロジェクトのディレクトリ
 
@@ -2142,7 +2142,7 @@ def make_project(
     overwrite: bool = False
         既にあるファイルを上書きするか
     origin: Optional[Union[str, Path]] = None
-        元の問題の設定 (problem.yaml か, それを持つディレクトリ). コピーの
+        元の問題の設定 (problem.yaml か, それが入ったディレクトリ). コピーの
         origin に絶対パスで残す (省略すると, 渡した問題の設定の origin を
         そのまま残す)
     accept_errors: bool = False
@@ -2165,7 +2165,7 @@ def make_project(
         あるファイルがある場合と, 元の場所が書き出すコピーそのものの場合
     """
     # 書き出せるか (project_error と同じ決まり). 受け渡しの値 (バージョン 1 は先に
-    # バージョン 2 へ移行). データはプロジェクトの data に写し, 写した問題の設定は
+    # バージョン 2 へ移行). データはプロジェクトの data にコピーし, コピーした問題の設定は
     # その場所を指す. プロジェクトの記録はコピーに持たせない (プロジェクトを
     # 動かしても古い場所を指さないように). 元の問題の場所はコピーの
     # origin に (推論の段階が元の今の値を読めるように)

@@ -207,7 +207,7 @@ def run_bundle(
 
 def test_search_questions() -> None:
     """
-    並べるで既製のモデルをそのまま使うと答えると, 一式づくりに渡す値と
+    ランキングで既製のモデルをそのまま使うと答えると, 一式づくりに渡す値と
     検索の判断を問い, 反応の表の列と学習の指標を問わないことを確かめる
     関数
 
@@ -290,7 +290,7 @@ def test_search_handoff() -> None:
 
 def test_search_errors(tmp_path: Path) -> None:
     """
-    似た写真を探すで書き出せない場合が, make_project と同じ文になることを
+    似た写真の検索で書き出せない場合が, make_project と同じ文になることを
     確かめる関数
 
     Parameters

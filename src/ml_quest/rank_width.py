@@ -184,7 +184,7 @@ def rank_encoding(
     encoding: Optional[dict]
         users (学習用の利用者の数), items (学習用の品物の数), rows (分割の
         名前から反応の行の数), notes (除いた行の知らせ). 表示だけのフラグの
-        列があれば, フラグが偽の行 (選んだ反応) だけで数える. 並べるで学習
+        列があれば, フラグが偽の行 (選んだ反応) だけで数える. ランキングで学習
         しなければ None. 数は学習用の分割だけで決まるので, 検証用に正解の
         ある利用者がいなくても止まらない (骨組みの train.py は学習の前に
         止まる)
@@ -197,7 +197,7 @@ def rank_encoding(
     FileNotFoundError
         反応の表が無い場合
     """
-    # 並べるで学習しなければ求めない
+    # ランキングで学習しなければ求めない
     problem = upgrade_problem(problem)
     if not is_rank_part(problem):
         encoding = None

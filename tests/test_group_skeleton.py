@@ -46,7 +46,7 @@ def group_problem() -> dict:
     Returns
     ----------
     problem: dict
-        まとめるで出力の形がグループ, 指標がシルエット係数で, グループ分けに使う列, グループの数,
+        クラスタリングで出力の形がグループ, 指標がシルエット係数で, グループ分けに使う列, グループの数,
         安定性の求め方に答えた問題の設定 (データは入れていない. 見本の
         ガードレール指標の答えは残す)
     """
@@ -160,7 +160,7 @@ def load_script(project: Path) -> dict:
 
 def test_group_questions() -> None:
     """
-    クラスタリングの問いが, まとめるで学習するときだけ出て, ガードレール指標の問いが
+    クラスタリングの問いが, クラスタリングで学習するときだけ出て, ガードレール指標の問いが
     出ず, 足りない答えと食い違いを確かめることを確かめる関数
 
     Parameters
@@ -171,7 +171,7 @@ def test_group_questions() -> None:
     ----------
     None
     """
-    # まとめるでは使えるデータの列と群の問いを問い, 列の予測の問いと
+    # クラスタリングでは使えるデータの列と群の問いを問い, 列の予測の問いと
     # 守る指標の問いは問わない
     problem = group_problem()
     shown = {item["id"]: item for item in questions(problem)
@@ -322,7 +322,7 @@ def test_group_handoff() -> None:
     assert handoff(plain)["group"]["id"] is None
     assert handoff(answer(problem, f"{PART}.group.k", 4.0))["group"]["k"] == 4
 
-    # 他の役割と, 既製のモデルをそのまま使うまとめるでは None
+    # 他の役割と, 既製のモデルをそのまま使うクラスタリングでは None
     assert handoff(example_problem("総菜を作る量"))["group"] is None
     ready = answer(problem, f"{PART}.method", "pretrained")
     for key, value in (("library", "torchvision"), ("model", "resnet18"),
@@ -333,7 +333,7 @@ def test_group_handoff() -> None:
 
 def test_group_errors(tmp_path: Path) -> None:
     """
-    まとめるで書き出せない場合が, make_project と同じ文になることを確かめる
+    クラスタリングで書き出せない場合が, make_project と同じ文になることを確かめる
     関数
 
     Parameters
@@ -420,7 +420,7 @@ def test_apply_group(tmp_path: Path) -> None:
 
 def test_apply_group_refuses() -> None:
     """
-    グループの選び方の形のエラーと, クラスタリングの確認を通らない値と, まとめるで
+    グループの選び方の形のエラーと, クラスタリングの確認を通らない値と, クラスタリングで
     学習しない役割を断ることを確かめる関数
 
     Parameters
@@ -467,7 +467,7 @@ def test_apply_group_refuses() -> None:
         "spend", "visits"
     ]
 
-    # まとめるでない役割と, レシピの反映のエラー
+    # クラスタリングでない役割と, レシピの反映のエラー
     with pytest.raises(ValueError, match="「クラスタリング」の役割で"):
         apply_group(example_problem("総菜を作る量"), {"k": 4})
     with pytest.raises(ValueError):
