@@ -1421,7 +1421,7 @@ def test_public_copy_name_and_key(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 公開の口は中の名前と同じもの
+    # 公開の名前は中の名前と同じもの
     import ml_quest
 
     assert ml_quest.COPY_NAME is data_module.COPY_NAME

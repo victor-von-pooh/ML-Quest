@@ -265,7 +265,7 @@ def test_search_questions() -> None:
 
 def test_search_handoff() -> None:
     """
-    似た写真を検索の受け渡しと要約の文を確かめる関数
+    似た写真の検索の受け渡しと要約の文を確かめる関数
 
     Parameters
     ----------

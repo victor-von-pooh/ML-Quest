@@ -56,7 +56,7 @@ jobs:
   # 骨組みが使う段階のライブラリの main と, 方策の骨組みの Gymnasium と,
   # 画像の生成の骨組みの FID の pytorch-fid. FID の重みは取らない) と,
   # Excel の読み方のテスト (openpyxl). 上のジョブではこれらを入れないので
-  # 飛ばされる. 飛ばしたテストがあればエラーにする
+  # 飛ばされる. 飛ばしたテストがあれば失敗にする
   train:
     runs-on: ubuntu-latest
     steps:
@@ -77,11 +77,11 @@ jobs:
             "ml-inference @ git+https://github.com/victor-von-pooh/ML-Inference.git"
       # 足りない依存と, 学習のテストが黙って道を分ける名前 (find_spec で見る
       # ので SKIPPED にならない) が全て読めることの確認. ML-Inference の main が
-      # 新しい ML-EDA を要るようになったら, data の ML-EDA の固定を上げる
+      # 新しい ML-EDA を要るようになったら, data の ML-EDA の固定を更新する
       - run: |
           pip check
           python -c "import ml_found, ml_modelcontrol, ml_inference, ml_eda, torch, PIL, pyarrow, openpyxl, gymnasium, pytorch_fid"
-      # pipefail で pytest のエラーを止める
+      # pytest が失敗したらジョブを止める
       - shell: bash
         run: pytest -q -rs | tee pytest.log
       - name: 飛ばしたテストが無いことの確認

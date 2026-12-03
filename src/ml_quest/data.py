@@ -822,8 +822,8 @@ def items_overview(problem: dict, location: str) -> dict:
     ----------
     result: dict
         overview (表でないので None), suggestions (空), findings (バージョン,
-        件数, 正解の種類と出どころの info, バージョン 3 の中身の手順の info, 受け
-        持ちに合わなければ error)
+        件数, 正解の種類と出どころの info, バージョン 3 の中身の手順の info, 役割
+        に合わなければ error)
     """
     # 説明から件数, 分割, 正解の種類と出どころ (読めなければ error)
     try:

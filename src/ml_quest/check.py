@@ -487,7 +487,7 @@ def check_columns(problem: dict) -> list[dict]:
     found: list[dict]
         確認 (列を答え直した後に残った古い名前は error)
     """
-    # 使えるデータの列が無ければ確かめなし
+    # 使えるデータの列が無ければ確認なし
     found: list[dict] = []
     columns = active_value(problem, "information.columns") or []
     if not columns:
@@ -1015,8 +1015,8 @@ def check(problem: dict) -> list[dict]:
         found = [finding("error", "format_version", message)]
         return found
 
-    # バージョン 2 への移行の後, バージョン 1 の場所に残した知らない指標, 形の崩れと受け
-    # 持ちの数 (あれば他は確かめない), 答えの空, 筋道
+    # バージョン 2 への移行の後, バージョン 1 の場所に残した知らない指標, 形の崩れと役割
+    # の数 (あれば他は確かめない), 答えの空, 筋道
     problem = upgrade_problem(problem)
     shape = check_v1(problem) + check_parts(problem)
     if shape:
@@ -1381,7 +1381,7 @@ def is_search_part(problem: dict) -> bool:
 
 def search_findings(problem: dict) -> list[dict]:
     """
-    似た写真を検索の, 検索の判断の型, 件数と待ち時間の上限を確かめる関数
+    似た写真の検索の, 検索の判断の型, 件数と待ち時間の上限を確かめる関数
 
     Parameters
     ----------

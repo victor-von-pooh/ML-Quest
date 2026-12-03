@@ -307,8 +307,8 @@ def handoff(problem: dict) -> dict:
         決め方, 列, 人が確かめる件数の上限. 異常の検知でなければ None),
         uplift (効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方.
         効果の見積もりでなければ None), price (価格の最適化の値段,
-        売れた数, 原価, 商品の id, 行の id の列と予測に使う列. 値段を変える
-        判断でなければ None), demand (需要の予測と発注の商品の id, 日付, 売れた数,
+        売れた数, 原価, 商品の id, 行の id の列と予測に使う列. 価格の最適化
+        でなければ None), demand (需要の予測と発注の商品の id, 日付, 売れた数,
         在庫の数, 行の id の列, 商品の特徴の列, 先の期間の日数と学ぶ水準.
         需要の予測と発注でなければ None), project (書き出したプロジェクトの
         path. データセットとモデルの定義の場所は data の project_dataset
@@ -1326,7 +1326,7 @@ def order_decision(problem: dict) -> Optional[dict]:
 
 def search_decision(problem: dict) -> Optional[dict]:
     """
-    似た写真を検索の, 推論の段階の検索の判断を作る関数
+    似た写真の検索の, 推論の段階の検索の判断を作る関数
 
     Parameters
     ----------
@@ -1450,8 +1450,8 @@ def items_data(problem: dict) -> dict:
     Returns
     ----------
     data: dict
-        split と groups (反映した書き出しの設定から. ファイルの組の受け
-        持ちでなければ空)
+        split と groups (反映した書き出しの設定から. ファイルの組の役割
+        でなければ空)
     """
     # 反映した設定が無ければ無作為 (辞書でない値は無いものとして)
     data: dict = {}

@@ -421,7 +421,7 @@ def test_model_examples_names() -> None:
 
 def test_each_role_checks() -> None:
     """
-    並べる, まとめる, 効果を見積もる, 生成の役割が最小の答えで渡せ,
+    ランキング, クラスタリング, 効果の見積もり, 生成の役割が最小の答えで渡せ,
     合わない答えを確かめることを確かめる関数
 
     Parameters
@@ -757,7 +757,7 @@ def test_screen_names_exported() -> None:
     """
     import ml_quest
 
-    # 公開の口は中の名前と同じもの (ml_quest.handoff は関数なので, 中の
+    # 公開の名前は中の名前と同じもの (ml_quest.handoff は関数なので, 中の
     # モジュールは import_module で読む)
     assert {"active_value", "decision_text", "project_of"} <= set(
         ml_quest.__all__
