@@ -457,7 +457,7 @@ def test_anomaly_project(tmp_path: Path) -> None:
     assert config["anomaly"]["ridge"] == 0.001
     readme = (other / "README.md").read_text(encoding="utf-8")
     assert "モデルの定義を使わない" in readme
-    assert "中心と精度行列を持つ `final_model.pt`" in readme
+    assert "中心と精度行列がある `final_model.pt`" in readme
     assert "異常の正解は無い" in readme
 
     # 書き出せない出力の形

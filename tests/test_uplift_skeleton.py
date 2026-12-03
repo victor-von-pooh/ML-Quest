@@ -425,7 +425,7 @@ def check_inference(
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "推論パッケージ (効果): inference/ (効果の一致 100.0 %" in log
     version = 18 if learner == "s_learner" else 12
-    assert f"配る数の上限 50. 版 {version}" in log
+    assert f"配る数の上限 50. バージョン {version}" in log
     bundle = inference.load_bundle(run / "inference")
     assert bundle.info["format_version"] == version
     assert bundle.info["uplift"]["learner"] == learner
@@ -576,7 +576,7 @@ def test_s_learner_project(tmp_path: Path) -> None:
     assert all(len(line) <= 79 for line in config_text.splitlines())
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("tabular_uplift_s", "`outcome`", "学習に使う列の数 + 1",
-                  "版 18", "`uplift.output`", "50 件"):
+                  "バージョン 18", "`uplift.output`", "50 件"):
         assert words in readme, words
     assert "`treated`" not in readme
 

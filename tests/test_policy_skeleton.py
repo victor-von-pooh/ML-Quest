@@ -387,7 +387,7 @@ def test_policy_definition_errors(tmp_path: Path) -> None:
         done = subprocess.run([sys.executable, "train.py"], cwd=project,
                               capture_output=True, text=True, timeout=600)
         assert done.returncode == 1, done.stderr[-2000:]
-        assert "定義に誤りがあります" in done.stdout, done.stdout
+        assert "定義にエラーがあります" in done.stdout, done.stdout
         assert "「次にすること」の 3" in done.stdout
         assert words in done.stdout, done.stdout
         assert "Traceback" not in done.stderr

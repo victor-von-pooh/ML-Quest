@@ -64,8 +64,8 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("operation.review", "月に 1 回"),
         ("operation.approver", "本部"),
         ("operation.stop", "損が今のやり方より悪い月が 2 回続いたら止める"),
-        ("operation.remeasure", "月に 1 回, 前の月の実績で外れ方を確かめ, "
-                                "本部が承認したら書き戻す"),
+        ("operation.remeasure", "月に 1 回, 前の月の実績で予測誤差を確かめ, "
+                                "本部が承認したら反映する"),
     ],
     "解約の引き止め": [
         ("issue.owner", "会員サービスの担当"),

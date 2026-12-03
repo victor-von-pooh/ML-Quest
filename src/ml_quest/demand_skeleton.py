@@ -1259,7 +1259,7 @@ def make_inference(
         f"推論パッケージ (需要): {INFERENCE_DIR}/ ({compared}. 品切れの損 "
         f"{decision['shortage_cost']}, 売れ残りの損 "
         f"{decision['holding_cost']}, 発注の数の上限 "
-        f"{decision['max_order']}. 版 {info['format_version']})"
+        f"{decision['max_order']}. バージョン {info['format_version']})"
     )
     for note in info["notes"]:
         experiment.logger.warning(f"推論パッケージの注意: {note}")
@@ -1325,7 +1325,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec, width, len(levels))
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1431,7 +1431,7 @@ order:
   # 単位. 発注に使う水準 τ = shortage_cost / (shortage_cost + holding_cost))
   shortage_cost: $shortage_cost
   holding_cost: $holding_cost
-  # 発注の数の上限 (ガードレール指標. 置き場所の上限)
+  # 発注の数の上限 (ガードレール指標. 保管場所の上限)
   max_order: $max_order
 
 model:
@@ -1598,7 +1598,7 @@ def demand_readme(
         "を示して止まる. ML-ModelControl と ML-Inference は定義を置くと"
         "使う).", "",
         "1. **データの分析** (ML-EDA): ML-EDA の需要の記録の表 "
-        "(版 1 の `task: demand`) を config の `data.dataset` の場所 "
+        "(バージョン 1 の `task: demand`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
         "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
         f"`export_dataset` を使う. 商品の id の列は `{demand['product']}`, "

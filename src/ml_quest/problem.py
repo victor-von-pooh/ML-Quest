@@ -691,7 +691,7 @@ def clean_levers(value: Any) -> Optional[list[dict]]:
     levers = []
     for item in value:
         if not isinstance(item, dict):
-            raise ValueError("decomposition の 1 行は cause, lever, ml を持つ"
+            raise ValueError("decomposition の 1 行は cause, lever, ml がある"
                              "辞書にしてください")
         cause = clean_text(item.get("cause"), "decomposition の cause")
         lever = clean_text(item.get("lever"), "decomposition の lever")
@@ -1170,7 +1170,7 @@ def normalize_value(value: Any) -> Any:
         return int(value)
     if value is None or isinstance(value, (str, int, float)):
         return value
-    raise TypeError(f"{type(value).__name__} は版に使えない値です")
+    raise TypeError(f"{type(value).__name__} はバージョンに使えない値です")
 
 
 def answer_version(problem: dict) -> str:
@@ -1256,9 +1256,9 @@ def newer_message(version: int, name: str) -> str:
     """
     # 読める版と, 直し方
     message = (
-        f"新しい版 (format_version: {version}) の問題のファイルです"
+        f"新しいバージョン (format_version: {version}) の問題のファイルです"
         f"{f' ({name})' if name else ''}. "
-        f"この ML-Quest が読めるのは版 {FORMAT_VERSION} までです. ML-Quest "
+        f"この ML-Quest が読めるのはバージョン {FORMAT_VERSION} までです. ML-Quest "
         "を新しくしてください"
     )
 

@@ -274,11 +274,11 @@ def items_message(problem: dict) -> Optional[str]:
     target = target if isinstance(target, dict) else {}
     message = None
     if isinstance(version, int) and version > max(ITEMS_VERSIONS):
-        message = (f"入れたデータセットの版 {version} はこの ML-Quest では"
+        message = (f"入れたデータセットのバージョン {version} はこの ML-Quest では"
                    "読めません (新しい ML-Quest を使ってください)")
     elif not is_items_version(version):
-        message = (f"入れたデータセットの版が {version} です. 正解の種類が "
-                   f"{kind} の役割には, ML-EDA の版 2 か版 3 のデータ"
+        message = (f"入れたデータセットのバージョンが {version} です. 正解の種類が "
+                   f"{kind} の役割には, ML-EDA のバージョン 2 かバージョン 3 のデータ"
                    "セット (export_image_masks か export_capture_clouds の"
                    "書き出し) を入れてください")
     elif info.get("role") != role or target.get("kind") != kind:
@@ -844,7 +844,7 @@ def items_overview(problem: dict, location: str) -> dict:
                        if isinstance(value, dict))
     findings = [finding(
         "info", "data.source",
-        f"ML-EDA の版 {info.get('format_version')} のデータセット "
+        f"ML-EDA のバージョン {info.get('format_version')} のデータセット "
         f"{info.get('name')}: 正解の種類 "
         f"{target.get('kind')}, 分割 ({counts or 'なし'}), 正解の出どころ "
         f"{origin.get('type', 'unknown')}"

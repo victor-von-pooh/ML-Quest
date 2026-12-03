@@ -388,9 +388,9 @@ def test_apply_group(tmp_path: Path) -> None:
         "stability": "sample",
     }
     assert result["changes"] == [
-        "グループ分けに使う列を visits, region に書き戻した",
-        "行を見分ける列を spend に書き戻した", "グループの数を 5 に書き戻した",
-        "グループの安定性の求め方を sample に書き戻した",
+        "グループ分けに使う列を visits, region に反映した",
+        "行を見分ける列を spend に反映した", "グループの数を 5 に反映した",
+        "グループの安定性の求め方を sample に反映した",
     ]
     assert [item for item in check(updated) if item["level"] == "error"] == []
     expected = {"columns": ["visits", "region"], "id": "spend", "k": 5,
@@ -413,7 +413,7 @@ def test_apply_group(tmp_path: Path) -> None:
     # 書き出したプロジェクトの記録があれば, 書き出し直しの案内を添える
     recorded = record_project(problem, tmp_path / "project")
     moved = apply_group(recorded, {"k": 4})
-    assert moved["changes"][0] == "グループの数を 4 に書き戻した"
+    assert moved["changes"][0] == "グループの数を 4 に反映した"
     assert "書き出し直して" in moved["changes"][-1]
     assert apply_group(recorded, {"k": GROUPS})["changes"] == []
 

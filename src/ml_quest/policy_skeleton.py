@@ -523,7 +523,7 @@ def policy_definition(cfg: Any, args: dict) -> Optional[Path]:
         print(f"{spec} に観測と行動の空間から既定の定義を書きました")
     errors = definition_errors(spec, args)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」"
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」"
               "の 3 のとおり, モデルの作成・選定の段階で開いて直してください "
               "(ファイルを消すと次の学習で既定の定義を書き直します)")
         for message in errors:
@@ -1374,7 +1374,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         ">)` (推論の段階の画面) がモデルを渡さずに定義から組み立てて読み, "
         "観測から安全上の制約を当てた行動を返す. 安全上の制約を数にしていない (`metadata` の "
         "`guards_set` が false) 方策パッケージは範囲の安全上の制約が入っていない. "
-        "実機での実行は道具の外で, 環境での結果は実機での結果と別に確かめる",
+        "実機での実行はツールの外で, 環境での結果は実機での結果と別に確かめる",
         "", "`train.py`, `model.py`"
         + (", `env.py`" if not policy["env_id"] else "")
         + " の目印 (TODO) の所は書き足す. 問題を変えたら, 書き出し直す"

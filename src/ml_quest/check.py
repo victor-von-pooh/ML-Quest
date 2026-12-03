@@ -1821,7 +1821,7 @@ def check_uplift(problem: dict) -> list[dict]:
             "error", f"{PART}.target.source",
             "今ある記録から効果を見積もるので, 正解の出どころは"
             f"{choice_label(TARGET_SOURCES, 'intervention')}にしてください "
-            "(処置の列と結果の列を持つ表)"
+            "(処置の列と結果の列がある表)"
         ))
 
     # 列を答え直した後の古い名前と, 処置, 結果, 行の id の列の重なり
@@ -1989,7 +1989,7 @@ def check_price(problem: dict) -> list[dict]:
             "error", f"{PART}.target.source",
             "試しに値段を変えた記録から学ぶので, 正解の出どころは"
             f"{choice_label(TARGET_SOURCES, 'intervention')}にしてください "
-            "(値段の列と販売数の列を持つ表)"
+            "(値段の列と販売数の列がある表)"
         ))
 
     # 列の答えと, 値段の判断の型, 候補, 上限
@@ -2000,8 +2000,8 @@ def check_price(problem: dict) -> list[dict]:
     if active_value(problem, f"{PART}.evaluation.metric") == "reward":
         found.append(finding(
             "error", f"{PART}.evaluation.metric",
-            f"{choice_label(METRICS, 'reward')}は方策の指標です. 値段を変える"
-            f"判断なら{choice_label(METRICS, 'mae')}か損失にしてください"
+            f"{choice_label(METRICS, 'reward')}は方策の指標です. 価格の最適化"
+            f"なら{choice_label(METRICS, 'mae')}か損失にしてください"
         ))
 
     return found
@@ -2108,7 +2108,7 @@ def price_findings(problem: dict) -> list[dict]:
     if decision.get("type") != "price":
         found.append(finding(
             "error", "action.decision",
-            f"値段を変える判断では, 判断の型を「{name}」(price) にしてくださ"
+            f"価格の最適化では, 判断の型を「{name}」(price) にしてくださ"
             "い (商品ごとに, 候補のうち上限を超えず利益が最も大きい値段を"
             "選ぶ)"
         ))
@@ -2403,7 +2403,7 @@ def order_findings(problem: dict) -> list[dict]:
     if decision.get("type") != "order":
         found.append(finding(
             "error", "action.decision",
-            f"時間をまたぐ量の判断では, 判断の型を「{name}」(order) にして"
+            f"需要の予測と発注では, 判断の型を「{name}」(order) にして"
             "ください (商品ごとに, 損の比から決まる水準の分位点から在庫を"
             "引き, 上限の中で発注する)"
         ))
@@ -2442,7 +2442,7 @@ def order_findings(problem: dict) -> list[dict]:
     elif limit < 1:
         found.append(finding(
             "warning", "action.decision",
-            "発注の数の上限が 1 より小さいので, どの商品も発注しません. 置き"
+            "発注の数の上限が 1 より小さいので, どの商品も発注しません. 保管"
             "場所の上限を書いてください"
         ))
     found += option_findings(decision)
@@ -2473,14 +2473,14 @@ def check_v1(problem: dict) -> list[dict]:
     if metric in V1_METRICS:
         found.append(finding(
             "error", f"{PART}.evaluation.metric",
-            f"evaluation.metric の {metric} は版 1 の場所です. 版 2 では最良"
+            f"evaluation.metric の {metric} はバージョン 1 の場所です. バージョン 2 では最良"
             "を選ぶ指標を ml.parts.0.evaluation に書いてください"
         ))
     elif metric is not None:
         found.append(finding(
             "error", f"{PART}.evaluation.metric",
-            f"evaluation.metric の {metric} は知らない指標です (版 1 のファ"
-            f"イルで書けるのは {', '.join(V1_METRICS)}. 版 2 では "
+            f"evaluation.metric の {metric} は知らない指標です (バージョン 1 のファ"
+            f"イルで書けるのは {', '.join(V1_METRICS)}. バージョン 2 では "
             "ml.parts.0.evaluation に書く)"
         ))
 

@@ -381,7 +381,7 @@ def test_read_options_errors(tmp_path: Path) -> None:
     # 読めた読み込み (csv) に無い名前は, 使える設定を添えて誤り. 写しは消す
     pytest.importorskip("ml_eda")
     path = shop_csv(tmp_path)
-    problem = column_problem("誤り")
+    problem = column_problem("エラー")
     copies = tmp_path / "copies"
     with pytest.raises(ValueError, match="csv に無い読み方の設定です: "
                        "sheet .*sep"):

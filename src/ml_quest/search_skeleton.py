@@ -188,7 +188,7 @@ def load_libraries() -> SimpleNamespace:
         sys.exit(1)
     version = getattr(inference, "BUNDLE_FORMAT_VERSION", 0)
     if not isinstance(version, int) or version < SEARCH_VERSION:
-        print(f"この ML-Inference は検索の推論パッケージ (版 {SEARCH_VERSION}) を作れ"
+        print(f"この ML-Inference は検索の推論パッケージ (バージョン {SEARCH_VERSION}) を作れ"
               f"ません. 新しくしてください:\\n{INSTALL}")
         sys.exit(1)
     ready = importlib.import_module("ml_inference.ready")
@@ -271,7 +271,7 @@ def embed_photos(
         print(f"写真を埋め込めません: {error}")
         sys.exit(1)
     if list(frame["path"]) != list(result["path"]):
-        print("埋め込みと前処理の写真の並びが違います. ML-Inference を同じ版"
+        print("埋め込みと前処理の写真の並びが違います. ML-Inference を同じバージョン"
               "にそろえてください")
         sys.exit(1)
 
@@ -648,7 +648,7 @@ def report(
     search = info.get("search") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
-    print(f"問題: {PROBLEM_NAME}. 推論パッケージを作りました: {place} (版 "
+    print(f"問題: {PROBLEM_NAME}. 推論パッケージを作りました: {place} (バージョン "
           f"{info.get('format_version')})")
     if PREDICT:
         print(f"探すもの: {PREDICT}")
@@ -745,8 +745,8 @@ ready:
   # 出どころでのモデルの名前 (画像の分類のモデル. 分類の最後の層の手前の
   # 出力を埋め込みにする)
   model: $model
-  # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 成果物と推論パッケージにはその版の名前を残す
+  # 重みの名前 (バージョン. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
+  # 既定の重みを使い, 成果物と推論パッケージにはそのバージョンの名前を残す
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
   # 比べずに作り, 求めた hash を表示する
@@ -1016,7 +1016,7 @@ def search_readme(
         "と索引の写真の並びの `search_index.json`, 索引の埋め込みの "
         "`search_embeddings.npy`, 種類があれば評価の "
         "`evaluations/search_valid.json`) に残る. 続けて `bundle.path` (`"
-        + READY_BUNDLE + "`) に ML-Inference の検索の推論パッケージ (版 15) を作る",
+        + READY_BUNDLE + "`) に ML-Inference の検索の推論パッケージ (バージョン 15) を作る",
         "3. **推論** (ML-Inference): 作った推論パッケージを推論の段階で"
         "登録し, クエリの写真のファイルかフォルダを渡すと, 問いごとに索引"
         f"の写真から見た目の近い順に {k} 件 (場所, 種類, コサイン類似度) と, 1 "

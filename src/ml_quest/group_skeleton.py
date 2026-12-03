@@ -1252,7 +1252,7 @@ def make_inference(
                  else f"割り当て直しの一致 {check['agreement'] * 100:.1f} %")
     experiment.logger.info(
         f"推論パッケージ (クラスタリング): inference/ (グループ {group['k']} 個, 学習の "
-        f"{group['rows']} 行. {agreement}. 版 {info['format_version']})"
+        f"{group['rows']} 行. {agreement}. バージョン {info['format_version']})"
     )
     for note in info["notes"]:
         experiment.logger.warning(f"推論パッケージの注意: {note}")
@@ -1305,7 +1305,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec, width)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1671,8 +1671,8 @@ def group_readme(
         "エンコードとグループの中心 `group_centers.json`)",
         "4. **推論** (ML-Inference): 定義を置いて学習すると, "
         "`train.py` が学習の後に実験の中の `inference/` に ML-Inference の"
-        "グループ分けの推論パッケージ (列のエンコードとグループの中心, 学習のグループの安定性とグループの要約を"
-        "持つ) を作り, 学習の表を割り当て直して実験の割り当てと比べる. "
+        "グループ分けの推論パッケージ (列のエンコードとグループの中心, 学習のグループの安定性とグループの要約が"
+        "入ったもの) を作り, 学習の表を割り当て直して実験の割り当てと比べる. "
         "推論の段階でその `inference/` を登録する. 新しい行の表を推論すると,"
         " 行ごとに最も近いグループの番号 `group` とその中心までの距離 `distance` "
         "が返り, グループの要約も返る. 仮のモデルでは推論パッケージを作らない",

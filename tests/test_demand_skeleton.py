@@ -533,7 +533,7 @@ def test_demand_bundle(tmp_path: Path) -> None:
     assert check["rows"] == len(read_orders(run))
     assert check["agreement"] == 1.0
     assert "推論パッケージ (需要): inference/ (発注の数の一致 100.0 % (" in log
-    assert "発注の数の上限 60. 版 14)" in log
+    assert "発注の数の上限 60. バージョン 14)" in log
     assert set(bundle.info["demand"]["evaluations"]) == {"valid", "test"}
 
     # 一式の発注の数が 0 から上限の間

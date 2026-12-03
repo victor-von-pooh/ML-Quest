@@ -1071,7 +1071,7 @@ def origin_error() -> Optional[str]:
     message = None
     if ORIGIN_TYPE not in getattr(found_task, "ORIGIN_TYPES", ()):
         message = (
-            f"この雛形は正解の出どころ {ORIGIN_TYPE} を持つ ML-Found が"
+            f"この雛形は正解の出どころ {ORIGIN_TYPE} がある ML-Found が"
             "必要です. ML-Found を git の main に上げてから学習し直して"
             "ください"
         )
@@ -1129,7 +1129,7 @@ def make_inference(
     )
     experiment.logger.info(
         "推論パッケージ (ノイズだけ): inference/ (行の数と種で, 列の名前と値の"
-        f"表を作る. 版 {info['format_version']})"
+        f"表を作る. バージョン {info['format_version']})"
     )
     for note in info["notes"]:
         experiment.logger.warning(f"推論パッケージの注意: {note}")
@@ -1200,7 +1200,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1509,9 +1509,9 @@ def table_readme(
         "比べない",
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を置いて"
         "学習すると, `train.py` が学習の後に実験の中の `inference/` に"
-        "ノイズだけの推論パッケージ (版 7. データセットを持たず, 行の数と種で"
+        "ノイズだけの推論パッケージ (バージョン 7. データセットが無く, 行の数と種で"
         "作る. 手順は学習と同じノイズの予定の `ddim`. 出力の形は `table` で, "
-        "列のエンコード `table_columns.json` を推論パッケージにコピーする) を作る. 版 7 の推論パッケージを"
+        "列のエンコード `table_columns.json` を推論パッケージにコピーする) を作る. バージョン 7 の推論パッケージを"
         "作れる ML-Inference が必要. その `inference/` に行の数と種を渡すと, "
         "件ごとの `sample`, `seed`, `status`, `reason` と, 列の名前と値の"
         "表が返る (同じ種と行の数なら見本の表とほぼ同じ行. 整数と種類は "

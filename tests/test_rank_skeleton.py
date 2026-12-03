@@ -412,7 +412,7 @@ def test_rank_project(tmp_path: Path) -> None:
     for words in ("outputs/interactions.csv", "`member`", "`item_id`",
                   "`ts`", "`qty`", "two_tower_retrieval", "時刻の順",
                   "Recall@K", "NDCG", "ranking_test.json", "人気順",
-                  "rank_index.json", "ランキングの推論パッケージ (版 8",
+                  "rank_index.json", "ランキングの推論パッケージ (バージョン 8",
                   "`user_embedding`", "`rank.k` の 10"):
         assert words in readme, words
 

@@ -403,10 +403,10 @@ def test_table_project(tmp_path: Path) -> None:
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("task: none", "data/customers.csv", "drop_columns",
                   "int64", "diffusion_denoiser", "KS 統計量", "全変動距離",
-                  "Wasserstein", "column_distance_test.json", "版 7",
+                  "Wasserstein", "column_distance_test.json", "バージョン 7",
                   "`table`", "table_columns.json"):
         assert words in readme, words
-    assert "正解の出どころ `self` を持つもの" in readme
+    assert "正解の出どころ `self` があるもの" in readme
 
     # 案内どおりの書き出しで, 目的の列の無い表のデータセット
     place = export(problem, project)
@@ -517,7 +517,7 @@ def test_table_old_found(tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 1, done.stderr[-2000:]
-    assert ("この雛形は正解の出どころ self を持つ ML-Found が必要です. "
+    assert ("この雛形は正解の出どころ self がある ML-Found が必要です. "
             "ML-Found を git の main に上げてから学習し直してください"
             in done.stdout)
     assert not (project / "outputs").exists() or not any(

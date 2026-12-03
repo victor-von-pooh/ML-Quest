@@ -1383,7 +1383,7 @@ def make_inference(
     experiment.logger.info(
         f"推論パッケージ (ランキング): inference/ (利用者 {rank['users']} 人, アイテム "
         f"{rank['items']} 件の索引. 利用者ごとに上位 {rank['k']} 件を並べる. "
-        f"版 {info['format_version']})"
+        f"バージョン {info['format_version']})"
     )
     for note in info["notes"]:
         experiment.logger.warning(f"推論パッケージの注意: {note}")
@@ -1462,7 +1462,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec, sizes)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1788,7 +1788,7 @@ def rank_readme(
         "3. **学習・評価** (ML-Found): `python train.py`. 反応を"
         "時刻の順に並べ, 古い反応を学習用, 新しい反応を検証用とテスト用 "
         "(config の `data.valid` と `data.test` の行の割合. 同じ時刻の反応は"
-        "同じ分割) に分ける. 番号を持つのは学習用にいる利用者とアイテムだけで, "
+        "同じ分割) に分ける. 番号があるのは学習用にいる利用者とアイテムだけで, "
         "他の反応は数えない. 学習は対になった利用者とアイテムの点数を, バッチの"
         "中の他のアイテムと比べる交差エントロピー. 検証のたびに, 検証用の反応の"
         f"ある利用者ごとに上位 {rank['k']} 件 (config の `rank.k`) を並べ, "
@@ -1804,9 +1804,9 @@ def rank_readme(
         "(人気順) に並べた `_baseline` と差 `_diff`))",
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を置いて"
         "学習すると, `train.py` が学習の後に実験の中の `inference/` に"
-        "ランキングの推論パッケージ (版 8. 番号の表とアイテムの埋め込みの索引を持ち, "
+        "ランキングの推論パッケージ (バージョン 8. 番号の表とアイテムの埋め込みの索引があり, "
         f"上位の件数の既定は `rank.k` の {rank['k']}, 反応の表の列は "
-        "config の `rank` の列) を作る. 版 8 の推論パッケージを作れる ML-Inference が"
+        "config の `rank` の列) を作る. バージョン 8 の推論パッケージを作れる ML-Inference が"
         "必要. 推論パッケージを作るには, 定義の出力に利用者の埋め込み "
         "`user_embedding` とアイテムの埋め込み `item_embedding` も持ち, 点数が"
         "その内積の定数倍であること (同梱の例 `two_tower_retrieval` の形)."
