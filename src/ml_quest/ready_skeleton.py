@@ -260,9 +260,9 @@ ready:
   library: $library
   # 出どころでのモデルの名前
   model: $model
-  # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 推論パッケージにはその版の名前を残す (既定が変わると別の重みに
-  # なるので, 決まった重みを使うなら版まで書く)
+  # 重みの名前 (バージョン. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
+  # 既定の重みを使い, 推論パッケージにはそのバージョンの名前を残す (既定が変わると別の重みに
+  # なるので, 決まった重みを使うならバージョンまで書く)
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
   # 比べずに作り, 求めた hash を表示する
@@ -485,7 +485,7 @@ def ready_readme(problem: dict, stages: dict, raw: Optional[str]) -> str:
         f"(`{READY_CONFIG}`) の `ready` の値 (出どころ `{ready['library']}`, "
         f"モデル `{ready['model']}`, 重み `{ready['weights']}`) を "
         "`make_ready_bundle` に渡し, `bundle.path` (`" + READY_BUNDLE
-        + "`) に推論パッケージ (版 6) を作る. 重みは推論パッケージにコピーせず, 使うときに"
+        + "`) に推論パッケージ (バージョン 6) を作る. 重みは推論パッケージにコピーせず, 使うときに"
         "出どころから読む (初回は取りに行き, PyTorch の保存場所 "
         "`torch.hub.get_dir()` の `checkpoints` に置く. ネットワークを使え"
         f"ない場所では, そこに重みのファイルを置く). {pinned}. 種類の名前"

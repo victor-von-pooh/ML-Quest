@@ -352,7 +352,7 @@ def test_items_with_data(tmp_path: Path) -> None:
         compile((project / "train.py").read_text(encoding="utf-8"),
                 "train.py", "exec")
         readme = (project / "README.md").read_text(encoding="utf-8")
-        assert "入れた版 2 のデータセット" in readme
+        assert "入れたバージョン 2 のデータセット" in readme
         assert ("今のやり方での `iou` の値 (0.25." in readme) == (
             kind == "mask"
         )
@@ -418,7 +418,7 @@ def test_items_version3(tmp_path: Path) -> None:
         assert [item["level"] for item in found["findings"]] == [
             "info", "info"
         ]
-        assert "ML-EDA の版 3" in found["findings"][0]["message"]
+        assert "ML-EDA のバージョン 3" in found["findings"][0]["message"]
         message = found["findings"][1]["message"]
         assert "1 件ごとの前処理" in message
         assert all(f"{name}: " in message for name in KIND_STEPS[kind])
@@ -428,7 +428,7 @@ def test_items_version3(tmp_path: Path) -> None:
         project = tmp_path / kind
         make_project(problem, project)
         readme = (project / "README.md").read_text(encoding="utf-8")
-        assert "入れた版 3 のデータセット" in readme
+        assert "入れたバージョン 3 のデータセット" in readme
         assert "resize (width 12, height 12)" in readme
         if kind == "point_cloud":
             assert "sample_points (points 48, seed 0)" in readme
@@ -443,7 +443,7 @@ def test_items_version3(tmp_path: Path) -> None:
         assert task["target"]["kind"] == kind
         assert task["dataset"]["format_version"] == 3
         log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
-        assert "(版 3)" in log
+        assert "(バージョン 3)" in log
 
 
 def test_items_newer_version(tmp_path: Path) -> None:
@@ -473,7 +473,7 @@ def test_items_newer_version(tmp_path: Path) -> None:
     (newer / "dataset.yaml").write_text("format_version: true\n",
                                         encoding="utf-8")
     message = project_error(problem)
-    assert message is not None and "版が True" in message
+    assert message is not None and "バージョンが True" in message
 
 
 def check_reported(run: Path, key: str, value: float) -> None:
@@ -678,7 +678,7 @@ def test_items_mismatch(tmp_path: Path) -> None:
                                       encoding="utf-8")
     message = project_error(answer(kind_problem("mask"), "data.source",
                                    str(old)))
-    assert message is not None and "版が 1" in message
+    assert message is not None and "バージョンが 1" in message
 
 
 def test_experiment_name_quoted(tmp_path: Path) -> None:
@@ -814,7 +814,7 @@ def test_items_spec_weights(tmp_path: Path) -> None:
         cwd=project, capture_output=True, text=True, timeout=600
     )
     assert done.returncode == 1
-    assert "定義に誤りがあります" in done.stdout and "repeat" in done.stdout
+    assert "定義にエラーがあります" in done.stdout and "repeat" in done.stdout
     assert len(list((project / "outputs").glob("*/*/*"))) == 1
 
 

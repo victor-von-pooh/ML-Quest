@@ -1165,7 +1165,7 @@ def make_inference(
                 f"({check['rows']} 行. 差の最大 {check['max_diff']:.3g})")
     experiment.logger.info(
         f"推論パッケージ (異常スコア): {INFERENCE_DIR}/ ({compared}. 人の"
-        f"確認に回す件数の上限 {info['decision']['capacity']}. 版 "
+        f"確認に回す件数の上限 {info['decision']['capacity']}. バージョン "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
@@ -1230,7 +1230,7 @@ def main() -> None:
     spec = project_spec(cfg) if autoencoder else None
     errors = spec_errors(spec, width)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1540,7 +1540,7 @@ def anomaly_readme(
         + (". ML-ModelControl は定義を置くと使う)." if autoencoder
            else ")."), "",
         "1. **データの分析** (ML-EDA): ML-EDA の異常の検知の表 "
-        "(版 1 の `task: anomaly`) を config の `data.dataset` の場所 "
+        "(バージョン 1 の `task: anomaly`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
         "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
         f"`export_dataset` を使う. 異常スコアに使う列は {columns}, {label}, "
@@ -1598,7 +1598,7 @@ def anomaly_readme(
         " 最も外れた列) を書く. 結果は `outputs/<実験の名前>/<日付>/<時刻>/` "
         "に残る (`task.yaml`, 状態 `run.json`, 指標 `history.csv`, "
         + ("学習した重み `final_model.pt`, " if autoencoder
-           else "中心と精度行列を持つ `final_model.pt`, ")
+           else "中心と精度行列がある `final_model.pt`, ")
         + "行ごとの異常スコア `anomaly_scores.csv`, 異常スコアの決め方 "
         "`anomaly_scorer.json` と前処理のレシピのコピー `anomaly_recipe.yaml`)"
     )

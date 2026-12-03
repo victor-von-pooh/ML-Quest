@@ -580,16 +580,16 @@ def test_newer_version_stops(tmp_path: Path) -> None:
     path = tmp_path / "problem.yaml"
     path.write_text(yaml.safe_dump(newer, allow_unicode=True),
                     encoding="utf-8")
-    with pytest.raises(ValueError, match="新しい版"):
+    with pytest.raises(ValueError, match="新しいバージョン"):
         load_problem(path)
     found = check(newer)
     assert [(item["level"], item["id"]) for item in found] == [
         ("error", "format_version")
     ]
     assert not is_ready(newer)
-    with pytest.raises(ValueError, match="新しい版"):
+    with pytest.raises(ValueError, match="新しいバージョン"):
         handoff(newer)
-    with pytest.raises(ValueError, match="新しい版"):
+    with pytest.raises(ValueError, match="新しいバージョン"):
         answer(newer, "issue.owner", "誰か")
 
 
@@ -644,7 +644,7 @@ def test_review_fixes() -> None:
     misplaced = example_problem("総菜を作る量")
     misplaced["evaluation"] = {"metric": "mae"}
     message = check(misplaced)[0]["message"]
-    assert "版 2 では" in message and "知らない" not in message
+    assert "バージョン 2 では" in message and "知らない" not in message
 
     # 1 以上の整数でない版は誤り
     for version in ("2", 2.0, True, 0, None):

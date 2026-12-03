@@ -443,7 +443,7 @@ def check_bundle(run: Path) -> object:
     # 一式の版, 受け持ちと既定の判断 (ML-Inference が無ければ飛ばす)
     inference = pytest.importorskip("ml_inference")
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "変える幅の上限 0.1. 版 13)" in log
+    assert "変える幅の上限 0.1. バージョン 13)" in log
     bundle = inference.load_bundle(run / "inference")
     assert bundle.info["format_version"] == 13
     assert bundle.info["role"] == "effect"

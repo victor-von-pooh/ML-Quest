@@ -1140,7 +1140,7 @@ def make_inference(
     experiment.logger.info(
         f"推論パッケージ (値段): {INFERENCE_DIR}/ ({compared}. 候補 "
         f"{decision['candidates']}, 変える幅の上限 "
-        f"{decision['max_change']}. 版 {info['format_version']})"
+        f"{decision['max_change']}. バージョン {info['format_version']})"
     )
     for note in info["notes"]:
         experiment.logger.warning(f"推論パッケージの注意: {note}")
@@ -1207,7 +1207,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec, width)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1469,7 +1469,7 @@ def price_readme(
         "を示して止まる. ML-ModelControl と ML-Inference は定義を置くと"
         "使う).", "",
         "1. **データの分析** (ML-EDA): ML-EDA の値段を変えた記録"
-        "の表 (版 1 の `task: price`) を config の `data.dataset` の場所 "
+        "の表 (バージョン 1 の `task: price`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
         "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
         f"`export_dataset` を使う. 値段の列は `{price['price']}`, 販売数の"
@@ -1537,7 +1537,7 @@ def price_readme(
         f"利益が最も大きい値段を選ぶ ({rule}. 受け渡しの推論の意思決定 "
         "`{type: price, candidates, max_change}` は ML-Inference の値段の"
         "推論パッケージが読む形). 選ぶ値段は見積もりで, 試しに値段を変えた記録を前提"
-        "にする. 値段を変えた効き目は値段を試して確かめる",
+        "にする. 値段を変えた効果は値段を試して確かめる",
         "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]

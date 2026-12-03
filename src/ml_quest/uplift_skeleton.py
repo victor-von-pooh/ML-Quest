@@ -1027,7 +1027,7 @@ def make_inference(
     except (ValueError, FileNotFoundError) as error:
         # s_learner の推論パッケージ (版 18) を読めない古い ML-Inference の案内
         upgrade = (
-            " (s_learner の推論パッケージは推論パッケージの版 18 で, 古い ML-Inference "
+            " (s_learner の推論パッケージは推論パッケージのバージョン 18 で, 古い ML-Inference "
             "は読めません. ML-Inference が古ければ, git の main に上げて"
             "ください)" if LEARNER == "s_learner" else ""
         )
@@ -1044,7 +1044,7 @@ def make_inference(
     budget = ("配る数の上限は無し" if decision is None
               else f"配る数の上限 {decision['budget']}")
     experiment.logger.info(
-        f"推論パッケージ (効果): {INFERENCE_DIR}/ ({compared}. {budget}. 版 "
+        f"推論パッケージ (効果): {INFERENCE_DIR}/ ({compared}. {budget}. バージョン "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
@@ -1109,7 +1109,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec, input_width(width))
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1396,7 +1396,7 @@ def uplift_readme(
         "を示して止まる. ML-ModelControl と ML-Inference は定義を置くと"
         "使う).", "",
         "1. **データの分析** (ML-EDA): ML-EDA の介入の記録の表 "
-        "(版 1 の `task: uplift`) を config の `data.dataset` の場所 "
+        "(バージョン 1 の `task: uplift`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
         "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
         f"`export_dataset` を使う. 処置の列は `{uplift['treatment']}`, 結果"
@@ -1467,9 +1467,9 @@ def uplift_readme(
     budget = (f"{decision['budget']} 件. config の `uplift.budget`"
               if decision else "損得と制約に直すところが残っているので空")
     version = (
-        "版 18. 推論パッケージの `uplift.output` に結果の予測 `outcome` の名前を持"
+        "バージョン 18. 推論パッケージの `uplift.output` に結果の予測 `outcome` の名前を持"
         "ち, 処置の列を 1 と 0 にした予測の差を効果にする" if single else
-        "版 12. 推論パッケージの `uplift` に `treated` と `control` の名前を持つ"
+        "バージョン 12. 推論パッケージの `uplift` に `treated` と `control` の名前がある"
     )
     lines += [
         "4. **推論** (ML-Inference): 学習の後に, 実験の効果の"

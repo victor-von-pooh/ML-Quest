@@ -707,7 +707,7 @@ def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
         cwd=project, capture_output=True, text=True, timeout=600
     )
     assert done.returncode == 1
-    assert "定義に誤りがあります" in done.stdout and "repeat" in done.stdout
+    assert "定義にエラーがあります" in done.stdout and "repeat" in done.stdout
     assert set((project / "outputs").glob("*/*/*")) == before
 
     # 定義の場所が空なら, 型の例外でなく場所を書く案内で止まる

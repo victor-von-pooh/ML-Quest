@@ -1362,7 +1362,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1370,7 +1370,7 @@ def main() -> None:
     task = write_task(experiment, task)
     experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}データセット: "
-        f"{info['name']} (版 {info['format_version']}), 分割 "
+        f"{info['name']} (バージョン {info['format_version']}), 分割 "
         f"{info['splits']}"
     )
 
@@ -1709,7 +1709,7 @@ def items_readme(
               "れば学習の前に入れ方を示して止まる. ML-ModelControl と "
               "ML-Inference は定義を置くと使う).", ""]
     if info is not None:
-        lines.append(f"1. **データ**: 入れた版 {info.get('format_version')} "
+        lines.append(f"1. **データ**: 入れたバージョン {info.get('format_version')} "
                      f"のデータセットを `{dataset}` にコピーした. 学習はこれを"
                      "読む. 書き出し直したらコピーし直す")
         lines += [f"    - 書き出しでかけた1 件ごとの前処理 ({name}): "
@@ -1812,7 +1812,7 @@ def export_lines(problem: dict, dataset: str) -> list[str]:
     options = saved.get("options")
     steps = options.get("item_steps") if isinstance(options, dict) else None
     lines = [
-        "    - データの分析の段階で書き戻した設定: "
+        "    - データの分析の段階で反映した設定: "
         f"`{saved['function']}({place_text(saved.get('inputs'), '入力')}, "
         f"{place_text(saved.get('targets'), '正解')}, \"{dataset}\", "
         f"split={json.dumps(split, ensure_ascii=False)}"

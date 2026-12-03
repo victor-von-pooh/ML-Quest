@@ -242,7 +242,7 @@ def export_from(problem: dict, data: dict) -> dict:
             export["targets"] = export.get("targets") or targets
         return export
     if isinstance(saved, dict):
-        notes.append(f"書き戻した書き出しの設定 ({saved.get('function')}) は"
+        notes.append(f"反映した書き出しの設定 ({saved.get('function')}) は"
                      f"正解の種類 {kind} に合わないので, 下書きから始めます")
 
     # 下書き (ディレクトリ, 受け渡しの分割, 正解の出どころ)
@@ -664,7 +664,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     # 目的の列とタスク (新しい目的の列は列の使い方から外す. 版 1 は先に
     # 移す). ファイルの組の受け持ちは書き出しの設定
     updated = copy.deepcopy(upgrade_problem(problem))
-    require_column_part(updated, "レシピの書き戻し")
+    require_column_part(updated, "レシピの反映")
     if is_items_part(updated):
         result = apply_export(updated, recipe)
         return result
@@ -688,7 +688,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     task = recipe.get("task")
     if task and task != "none" and task != get_value(updated, f"{PART}.task"):
         updated = answer(updated, f"{PART}.task", task)
-        changes.append(f"タスクを {task} に書き戻した (後の問いを確かめて"
+        changes.append(f"タスクを {task} に反映した (後の問いを確かめて"
                        "ください)")
     target = recipe.get("target")
     if target and target != old_target:
@@ -698,7 +698,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
             names = [n for n in active_value(updated, key) or []
                      if n != target]
             updated = answer(updated, key, names or None)
-        changes.append(f"目的変数を {target} に書き戻した ({old_target} は"
+        changes.append(f"目的変数を {target} に反映した ({old_target} は"
                        "使ってよいかを決め直してください)")
 
     # 列の使い方と過去の値と分割の食い違い. 前の目的の列をレシピで使うなら,
@@ -904,7 +904,7 @@ def apply_price(problem: dict, recipe: dict) -> dict:
     if recipe.get("task") != "price":
         conflicts.append(finding(
             "error", "data.recipe",
-            "値段を変える判断のレシピのタスクは price にしてください (今は "
+            "価格の最適化のレシピのタスクは price にしてください (今は "
             f"{recipe.get('task')})"
         ))
     for key, name, title in (
@@ -927,7 +927,7 @@ def apply_price(problem: dict, recipe: dict) -> dict:
     if split.get("method") != "stratified":
         conflicts.append(finding(
             "error", "data.recipe",
-            "値段を変える判断の分割は stratified にしてください (値段の高い"
+            "価格の最適化の分割は stratified にしてください (値段の高い"
             "行と低い行を全ての分割に置くため)"
         ))
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
@@ -966,7 +966,7 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
     if recipe.get("task") != "demand":
         conflicts.append(finding(
             "error", "data.recipe",
-            "時間をまたぐ量の判断のレシピのタスクは demand にしてください (今"
+            "需要の予測と発注のレシピのタスクは demand にしてください (今"
             f"は {recipe.get('task')})"
         ))
     for key, name, title in (
@@ -998,7 +998,7 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
     if split.get("method") != "time":
         conflicts.append(finding(
             "error", "data.recipe",
-            "時間をまたぐ量の判断の分割は time にしてください (過去の発注を"
+            "需要の予測と発注の分割は time にしてください (過去の発注を"
             "決める日で学び, 先の日で測るため)"
         ))
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
@@ -1045,7 +1045,7 @@ def apply_export(problem: dict, export: dict) -> dict:
     result = {
         "problem": problem,
         "changes": [f"ファイルの組の書き出しの設定 ({settings['function']}"
-                    f"{named}) を書き戻した"],
+                    f"{named}) を反映した"],
         "conflicts": conflicts, "choices": [],
     }
 
@@ -1164,7 +1164,7 @@ def checked_steps(function: str, item_steps: Any) -> Optional[dict]:
                 step.get("op"), str
             ):
                 raise ValueError(f"1 件ごとの前処理の {name} の手順は文字の op "
-                                 "を持つ辞書にしてください")
+                                 "がある辞書にしてください")
         if value:
             steps[name] = copy.deepcopy(value)
     steps = steps or None
@@ -1498,7 +1498,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
         raise ValueError(
-            "グループの選び方を書き戻せるのは, 「クラスタリング」の役割で"
+            "グループの選び方を反映できるのは, 「クラスタリング」の役割で"
             "学習する場合か, 既製の埋め込みによるグループ分けの場合だけです"
         )
     chosen = checked_group(group)
@@ -1507,7 +1507,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     if ready and listed:
         raise ValueError(
             f"既製の埋め込みのグループ分けには{'と'.join(listed)}がありません ("
-            "書き戻せるのはグループの数とグループの安定性の求め方だけです)"
+            "反映できるのはグループの数とグループの安定性の求め方だけです)"
         )
 
     # 書いた鍵ごとに答え直し. 空の文字列と空の要素だけの並びも答えの形に
@@ -1526,14 +1526,14 @@ def apply_group(problem: dict, group: dict) -> dict:
             changes.append(f"{GROUP_KEYS[key]}を外した")
         else:
             shown = ", ".join(after) if key == "columns" else after
-            changes.append(f"{GROUP_KEYS[key]}を {shown} に書き戻した")
+            changes.append(f"{GROUP_KEYS[key]}を {shown} に反映した")
 
     # まとめるの確かめを通らなければ断る (元の問題の設定は変えない)
     checked = check_group_k(updated) if ready else check_group(updated)
     errors = [item["message"] for item in checked
               if item["level"] == "error"]
     if errors:
-        raise ValueError("グループの選び方を書き戻せません: " + " ".join(
+        raise ValueError("グループの選び方を反映できません: " + " ".join(
             message if message.endswith(".") else f"{message}."
             for message in errors
         ))

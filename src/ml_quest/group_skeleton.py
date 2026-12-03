@@ -1252,7 +1252,7 @@ def make_inference(
                  else f"割り当て直しの一致 {check['agreement'] * 100:.1f} %")
     experiment.logger.info(
         f"推論パッケージ (クラスタリング): inference/ (グループ {group['k']} 個, 学習の "
-        f"{group['rows']} 行. {agreement}. 版 {info['format_version']})"
+        f"{group['rows']} 行. {agreement}. バージョン {info['format_version']})"
     )
     for note in info["notes"]:
         experiment.logger.warning(f"推論パッケージの注意: {note}")
@@ -1305,7 +1305,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec, width)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)

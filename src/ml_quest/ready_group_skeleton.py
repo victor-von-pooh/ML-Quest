@@ -220,7 +220,7 @@ def load_libraries() -> SimpleNamespace:
         sys.exit(1)
     version = getattr(inference, "BUNDLE_FORMAT_VERSION", 0)
     if not isinstance(version, int) or version < GROUP_VERSION:
-        print("この ML-Inference は既製の埋め込みのグループ分けの推論パッケージ (版 "
+        print("この ML-Inference は既製の埋め込みのグループ分けの推論パッケージ (バージョン "
               f"{GROUP_VERSION}) を作れません. 新しくしてください:\\n"
               f"{INSTALL}")
         sys.exit(1)
@@ -305,7 +305,7 @@ def embed_photos(
         print(f"写真を埋め込めません: {error}")
         sys.exit(1)
     if list(frame["path"]) != list(result["path"]):
-        print("埋め込みと前処理の写真の並びが違います. ML-Inference を同じ版"
+        print("埋め込みと前処理の写真の並びが違います. ML-Inference を同じバージョン"
               "にそろえてください")
         sys.exit(1)
 
@@ -585,7 +585,7 @@ def report(
     check = group.get("check") or {}
     records = (info.get("model") or {}).get("pretrained") or [{}]
     sha256 = records[0].get("sha256")
-    print(f"問題: {PROBLEM_NAME}. 推論パッケージを作りました: {place} (版 "
+    print(f"問題: {PROBLEM_NAME}. 推論パッケージを作りました: {place} (バージョン "
           f"{info.get('format_version')})")
     if PREDICT:
         print(f"まとめるもの: {PREDICT}")
@@ -678,8 +678,8 @@ ready:
   # 出どころでのモデルの名前 (画像の分類のモデル. 分類の最後の層の手前の
   # 出力を埋め込みにする)
   model: $model
-  # 重みの名前 (版. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
-  # 既定の重みを使い, 成果物と推論パッケージにはその版の名前を残す
+  # 重みの名前 (バージョン. 名前ごとに重みが決まる). DEFAULT は作るときの出どころの
+  # 既定の重みを使い, 成果物と推論パッケージにはそのバージョンの名前を残す
   weights: $weights
   # 決めておいた重みの hash (SHA-256). 読んだ重みと違えば作らない. null は
   # 比べずに作り, 求めた hash を表示する
@@ -930,7 +930,7 @@ def ready_group_readme(
         "`evaluations/group_stability.json`, 写真の幅と高さのグループの要約の "
         "`evaluations/group_summary.json`) に残る. 続けて `bundle.path` (`"
         + READY_BUNDLE + "`) に ML-Inference の既製の埋め込みのグループ分けの推論パッケージ "
-        "(版 10. グループの中心から遠い行の閾値を持てば版 17) を作り, 写真を割り"
+        "(バージョン 10. グループの中心から遠い行の閾値を持てばバージョン 17) を作り, 写真を割り"
         "当て直して成果物の割り当てと比べる",
         "3. **推論** (ML-Inference): 作った推論パッケージを推論の段階で"
         "登録し, 写真のファイルかフォルダを渡すと, 写真ごとに最も近いグループ"

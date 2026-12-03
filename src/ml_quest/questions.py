@@ -381,7 +381,7 @@ COLLECTS = [
 SIMULATORS = [
     {"value": "mujoco", "label": "MuJoCo (物理のシミュレータ)"},
     {"value": "other", "label": "その他 (Gymnasium の環境, 自分で作った環境,"
-     " 他の道具)"},
+     " 他のツール)"},
 ]
 
 # 方策が守りを外れたときの動き (名前は ML-Found の make_guards の fallback)
@@ -470,7 +470,7 @@ DECISION_TYPES = [
           "label": "1 つ余ったときの損 (捨てる原価か持ち越す費用. 同じお金"
                    "の単位の正の数)"},
          {"key": "max_order", "required": True,
-          "label": "発注の数の上限 (ガードレール指標. 置き場所の上限. 0 以上の数)"},
+          "label": "発注の数の上限 (ガードレール指標. 保管場所の上限. 0 以上の数)"},
      ]},
     {"value": "search", "label": "近い順に上位 K 件を返す (クエリの写真に似た"
      "写真)",
@@ -725,7 +725,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [USES_ML, {"id": f"{PART}.target.source",
                         "equals": "process"}],
      "title": "正解を作る今の処理の名前は何ですか",
-     "help": "評価と結論で, その処理を超えられないことを示すために残します. 例: 今の計算の道具の名前と版"},
+     "help": "評価と結論で, その処理を超えられないことを示すために残します. 例: 今の計算のツールの名前とバージョン"},
     {"id": f"{PART}.target.process.settings", "section": 5, "kind": "text",
      "required": False,
      "when": [USES_ML, {"id": f"{PART}.target.source",
@@ -752,11 +752,11 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": READY, "title": "既製のモデルの名前は何ですか",
      "help": "出どころでのモデルの名前. 例: resnet18 (torchvision)"},
     {"id": f"{PART}.ready.weights", "section": 5, "kind": "text",
-     "required": True, "when": READY, "title": "重みの名前 (版) は何ですか",
+     "required": True, "when": READY, "title": "重みの名前 (バージョン) は何ですか",
      "help": "出どころでの学習済みの重みの名前. 名前ごとに重みが決まる. 例: IMAGENET1K_V1 (torchvision の I"
              "mageNet で学んだ重み). DEFAULT と書くと, 推論パッケージを作るときの出どころの既定の重みを使い, "
-             "推論パッケージにはその版の名前"
-             " (IMAGENET1K_V1 など) を残します. 出どころの既定が変わると別の重みになるので, 決まった重みを使うなら版まで"
+             "推論パッケージにはそのバージョンの名前"
+             " (IMAGENET1K_V1 など) を残します. 出どころの既定が変わると別の重みになるので, 決まった重みを使うならバージョンまで"
              "書きます"},
     {"id": f"{PART}.ready.sha256", "section": 5, "kind": "text",
      "required": False, "when": READY,
@@ -780,7 +780,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.collect", "section": 5, "kind": "choice",
      "required": False, "when": EFFECT, "choices": COLLECTS,
      "title": "行動の結果のデータはどう集めますか",
-     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) の道具が必要です. 実際に試すなら, 外れたときの損に気を付けます"},
+     "help": "試して集めるなら, 学習で環境とのやり取り (強化学習) のツールが必要です. 実際に試すなら, 外れたときの損に気を付けます"},
     {"id": f"{PART}.varied", "section": 5, "kind": "choice",
      "required": False, "when": LOGGED, "choices": VARIED,
      "title": "記録で変えたのは配ったかですか, 値段ですか",
@@ -933,7 +933,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.price.price", "section": 5, "kind": "column",
      "required": True, "when": PRICE, "title": "値段の列はどれですか",
      "help": "売ったときの値段の列 (0 より大きい数). 試しに値段を変えた記録 (無作為に近い) を前提にする (売れ行きに合わせて値段を"
-             "決めた記録では, 値段の効き方を取り違える). 売れ行きの予測の入力の最後の列になります. 例: price"},
+             "決めた記録では, 値段の影響を取り違える). 売れ行きの予測の入力の最後の列になります. 例: price"},
     {"id": f"{PART}.price.units", "section": 5, "kind": "column",
      "required": True, "when": PRICE, "title": "販売数の列はどれですか",
      "help": "その値段での販売数の列 (0 以上の数). 予測する値. 例: units"},
@@ -1097,7 +1097,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "に対する変える割合の並び. 0 を含む) と, 値段を変える幅の上限 "
              "(ガードレール指標. 上限を超える候補は選ばない). 損の比で発注の数を決め"
              "る: 1 つ足りないときの損と 1 つ余ったときの損 (同じお金の単位) "
-             "と, 発注の数の上限 (ガードレール指標. 置き場所の上限). 近い順に上位 K "
+             "と, 発注の数の上限 (ガードレール指標. 保管場所の上限). 近い順に上位 K "
              "件を返す: 問いごとに返す件数 K と, 1 件のクエリの待ち時間の上限 "
              "(ガードレール指標. ミリ秒. 任意)"},
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
@@ -1236,7 +1236,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "どれくらいの頻度で見直しますか", "help": "例: 月に 1 回"},
     {"id": "operation.approver", "section": 10, "kind": "text",
      "required": False, "when": USES_ML,
-     "title": "変更 (予測の外れ方の見積もりを新しい実績で直すなど) は誰が"
+     "title": "変更 (予測の予測誤差の見積もりを新しい実績で直すなど) は誰が"
               "承認しますか",
      "help": "例: 本部"},
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
@@ -1250,8 +1250,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "例: 損が今のやり方より悪い月が 2 回続いたら"},
     {"id": "operation.remeasure", "section": 10, "kind": "text",
      "required": False, "when": USES_ML,
-     "title": "予測の外れ方をいつ確認し直しますか",
-     "help": "外れ方は時間とともに変わります. 例: 月に 1 回, 前の月の実績で"},
+     "title": "予測の予測誤差をいつ確認し直しますか",
+     "help": "予測誤差は時間とともに変わります. 例: 月に 1 回, 前の月の実績で"},
 ]
 
 # 1 行の名前で答える文の問い (人や部署, 数字と単位, 処理と指標と環境と

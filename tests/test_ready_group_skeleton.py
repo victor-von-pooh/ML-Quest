@@ -293,8 +293,8 @@ def test_ready_group_apply(tmp_path: Path) -> None:
     problem = example_problem(EXAMPLE)
     result = apply_group(problem, {"k": 6.0, "stability": "sample"})
     assert problem["ml"]["parts"][0]["group"]["k"] == 4
-    assert result["changes"] == ["グループの数を 6 に書き戻した",
-                                 "グループの安定性の求め方を sample に書き戻した"]
+    assert result["changes"] == ["グループの数を 6 に反映した",
+                                 "グループの安定性の求め方を sample に反映した"]
     updated = result["problem"]
     assert [item for item in check(updated) if item["level"] == "error"] == []
     assert handoff(updated)["group"] is None
@@ -394,7 +394,7 @@ def test_ready_group_project(tmp_path: Path) -> None:
         text = (project / name).read_text(encoding="utf-8")
         assert max(len(line) for line in text.splitlines()) <= 79, name
     readme = (project / "README.md").read_text(encoding="utf-8")
-    assert "python bundle.py" in readme and "版 10" in readme
+    assert "python bundle.py" in readme and "バージョン 10" in readme
     assert "写真を縮めた画素をそのまま k-means で分けたグループ" in script
 
     # 記録はプロジェクトの場所だけ (データセットと定義は無い)
@@ -439,7 +439,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, script], capture_output=True,
                           text=True, env=env, cwd=str(tmp_path))
     assert done.returncode == 1
-    assert "既製の埋め込みのグループ分けの推論パッケージ (版 10) を作れません" in done.stdout
+    assert "既製の埋め込みのグループ分けの推論パッケージ (バージョン 10) を作れません" in done.stdout
 
     # config の群の設定の誤り
     path = project / "configs/default/bundle.yaml"
@@ -479,7 +479,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     import ml_inference
     from ml_eda import Data, describe_groups
     if ml_inference.BUNDLE_FORMAT_VERSION < 10:
-        pytest.fail("ML-Inference の版 10 の推論パッケージづくりが必要")
+        pytest.fail("ML-Inference のバージョン 10 の推論パッケージづくりが必要")
 
     # 作り物の出どころで書き出して動かす
     fake = tmp_path / "fake"

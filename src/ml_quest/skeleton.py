@@ -465,7 +465,7 @@ def main() -> None:
         sys.exit(1)
     errors = spec_errors(spec)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1398,7 +1398,7 @@ def rank_message(problem: dict) -> Optional[str]:
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("ランキングの雛形は反応の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
-                   "利用者, アイテム, 時刻の列を持つ表のファイル (CSV, Parquet "
+                   "利用者, アイテム, 時刻の列がある表のファイル (CSV, Parquet "
                    "など) を入れてください")
 
     return message
@@ -1434,7 +1434,7 @@ def group_message(problem: dict) -> Optional[str]:
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("クラスタリングの雛形は 1 行が 1 つの対象の表でグループを作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
-                   "いません). グループを作る列を持つ表のファイル (CSV, Parquet "
+                   "いません). グループを作る列がある表のファイル (CSV, Parquet "
                    "など) を入れてください")
 
     return message
@@ -1470,7 +1470,7 @@ def anomaly_message(problem: dict) -> Optional[str]:
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("異常の検知の雛形は正常の行が多い表で異常スコアを作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
-                   "いません). 異常スコアに使う列を持つ表のファイル (CSV, Parquet "
+                   "いません). 異常スコアに使う列がある表のファイル (CSV, Parquet "
                    "など) を入れてください")
 
     return message
@@ -1507,7 +1507,7 @@ def uplift_message(problem: dict) -> Optional[str]:
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("効果の見積もりの雛形は過去に行動した記録の表で効果を"
                    f"見積もります (入れたデータ {Path(str(source)).name} は表"
-                   "として読んでいません). 処置の列と結果の列を持つ表のファイル"
+                   "として読んでいません). 処置の列と結果の列がある表のファイル"
                    " (CSV, Parquet など) を入れてください")
 
     return message
@@ -1537,14 +1537,14 @@ def price_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "effect":
-        message = ("値段を変える判断の雛形は出力の形が「行動ごとの差」の"
+        message = ("価格の最適化の雛形は出力の形が「行動ごとの差」の"
                    "場合だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「行動ごとの差」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("値段を変える判断の雛形は試しに値段を変えた売れ行きの"
+        message = ("価格の最適化の雛形は試しに値段を変えた売れ行きの"
                    f"記録の表で学びます (入れたデータ {Path(str(source)).name}"
-                   " は表として読んでいません). 値段の列と販売数の列を持つ表"
+                   " は表として読んでいません). 値段の列と販売数の列がある表"
                    "のファイル (CSV, Parquet など) を入れてください")
 
     return message
@@ -1573,15 +1573,15 @@ def demand_message(problem: dict) -> Optional[str]:
     text = isinstance(options, dict) and options.get("text_column")
     message = None
     if output != "distribution":
-        message = ("時間をまたぐ量の判断の雛形は出力の形が「分布」の場合"
+        message = ("需要の予測と発注の雛形は出力の形が「分布」の場合"
                    "だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「分布 (分位点, 区間)」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
-        message = ("時間をまたぐ量の判断の雛形は商品ごとの日ごとの販売数"
+        message = ("需要の予測と発注の雛形は商品ごとの日ごとの販売数"
                    f"の記録の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
-                   "商品の id, 日付, 販売数の列を持つ表のファイル (CSV, "
+                   "商品の id, 日付, 販売数の列がある表のファイル (CSV, "
                    "Parquet など) を入れてください")
 
     return message
@@ -1740,7 +1740,7 @@ def errors_section(
              + (" (推論の段階に渡す値は問題の確認の直すところが残る"
                 "と作れないため)." if checked else
                 " (入れたデータの確認の直すところは推論の段階に渡す値を作る"
-                "ときには確かめないので, つなぐと同じ誤りのまま使われるため)."
+                "ときには確かめないので, つなぐと同じエラーのまま使われるため)."
                 )]
     if dropped:
         lines.append("")

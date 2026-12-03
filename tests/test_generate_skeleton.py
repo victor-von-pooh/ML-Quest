@@ -410,9 +410,9 @@ def test_generate_project(tmp_path: Path) -> None:
     # README: データの分析, モデルの入力, FID, 雑音だけの一式
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("task: none", "data/images", "int64", "FID を選んで",
-                  "版 5", "見本", "grayscale", "1 / (1 - decay)"):
+                  "バージョン 5", "見本", "grayscale", "1 / (1 - decay)"):
         assert words in readme, words
-    assert "正解の出どころ `self` を持つもの" in readme
+    assert "正解の出どころ `self` があるもの" in readme
 
     # 案内どおりの書き出しで, 目的の列の無い画像のデータセット
     place = export(problem, project)
@@ -581,7 +581,7 @@ def test_generate_old_found(tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 1, done.stderr[-2000:]
-    assert ("この雛形は正解の出どころ self を持つ ML-Found が必要です. "
+    assert ("この雛形は正解の出どころ self がある ML-Found が必要です. "
             "ML-Found を git の main に上げてから学習し直してください"
             in done.stdout)
     assert not (project / "outputs").exists() or not any(

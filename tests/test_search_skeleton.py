@@ -362,7 +362,7 @@ def test_search_project(tmp_path: Path) -> None:
         if name != "README.md":
             assert max(len(line) for line in text.splitlines()) <= 79, name
     readme = (project / "README.md").read_text(encoding="utf-8")
-    assert "python bundle.py" in readme and "版 15" in readme
+    assert "python bundle.py" in readme and "バージョン 15" in readme
     assert "待ち時間の上限 200 ms" in readme
     assert "写真を縮めた画素をそのままコサイン類似度で並べたもの" in script
 
@@ -408,7 +408,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, script], capture_output=True,
                           text=True, env=env, cwd=str(tmp_path))
     assert done.returncode == 1
-    assert "検索の推論パッケージ (版 15) を作れません" in done.stdout
+    assert "検索の推論パッケージ (バージョン 15) を作れません" in done.stdout
 
     # config の件数と上限の誤り
     path = project / "configs/default/bundle.yaml"
@@ -447,7 +447,7 @@ def test_search_run(tmp_path: Path) -> None:
     import numpy as np
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
-        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要")
+        pytest.fail("ML-Inference のバージョン 15 の推論パッケージづくりが必要")
 
     # 作り物の出どころで書き出して動かす
     fake = tmp_path / "fake"
@@ -559,7 +559,7 @@ def test_search_run_without_labels(tmp_path: Path) -> None:
     # 版 15 の一式を作れる ML-Inference
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
-        pytest.fail("ML-Inference の版 15 の推論パッケージづくりが必要")
+        pytest.fail("ML-Inference のバージョン 15 の推論パッケージづくりが必要")
 
     # 種類のディレクトリの無い写真で動かす
     fake = tmp_path / "fake"

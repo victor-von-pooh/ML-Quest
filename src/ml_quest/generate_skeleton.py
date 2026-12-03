@@ -720,7 +720,7 @@ def origin_error() -> Optional[str]:
     message = None
     if ORIGIN_TYPE not in getattr(found_task, "ORIGIN_TYPES", ()):
         message = (
-            f"この雛形は正解の出どころ {ORIGIN_TYPE} を持つ ML-Found が"
+            f"この雛形は正解の出どころ {ORIGIN_TYPE} がある ML-Found が"
             "必要です. ML-Found を git の main に上げてから学習し直して"
             "ください"
         )
@@ -779,7 +779,7 @@ def make_inference(
         name=cfg.experiment.name
     )
     experiment.logger.info(
-        "推論パッケージ (ノイズだけ): inference/ (件数と種で画像を作る. 版 "
+        "推論パッケージ (ノイズだけ): inference/ (件数と種で画像を作る. バージョン "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
@@ -840,7 +840,7 @@ def main() -> None:
     spec = project_spec(cfg)
     errors = spec_errors(spec)
     if errors:
-        print(f"{spec} の定義に誤りがあります. README の「次にすること」の "
+        print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
@@ -1046,7 +1046,7 @@ def origin_readme(problem: dict) -> str:
     # self は新しい ML-Found だけが持つ値
     note = ""
     if generation_origin(problem) == "self":
-        note = (" ML-Found は task.yaml の正解の出どころ `self` を持つもの "
+        note = (" ML-Found は task.yaml の正解の出どころ `self` があるもの "
                 "(git の main) が必要な (古ければ学習の前に上げ方を示して"
                 "止まる).")
 
@@ -1217,7 +1217,7 @@ def generate_readme(
         "FID は今のやり方で数えられないので, 今のやり方とは比べない",
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を"
         "置いて学習すると, `train.py` が学習の後に実験の中の `inference/` "
-        "にノイズだけの推論パッケージ (版 5. データセットを持たず, 件数と種で"
+        "にノイズだけの推論パッケージ (バージョン 5. データセットが無く, 件数と種で"
         "画像を作る. 手順は学習と同じノイズの予定の `ddim`) を作る. 推論の段階でその"
         " `inference/` を登録し, 件数と種を渡すと画像が返る (値は"
         "データセットと同じ 0 から 1 の尺度で, 外に出ることもある). 仮の"

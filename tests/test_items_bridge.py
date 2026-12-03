@@ -344,7 +344,7 @@ def test_export_into_project(tmp_path: Path, kind: str, steps: bool) -> None:
     assert items.info["target"]["origin"]["type"] == export["origin"]["type"]
     assert items.info["format_version"] == (3 if steps else 2)
     readme = (project / "README.md").read_text(encoding="utf-8")
-    assert "書き戻した設定" in readme and str(dirs["inputs"]) in readme
+    assert "反映した設定" in readme and str(dirs["inputs"]) in readme
     assert ("item_steps=" in readme) == steps
 
     # 書き戻した設定から同じ手順で作り直せる (問題の設定に手順が残る)
