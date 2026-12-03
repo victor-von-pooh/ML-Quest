@@ -13,13 +13,13 @@ from ml_quest import (
     project_error, questions, record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 見本の名前 (商品の写真に似た写真を ResNet18 の埋め込みで上位 5 件返す)
 EXAMPLE = "似た商品の写真を探す (既製の埋め込み)"
 
-# 小さな作り物の出どころ (チャンネルの平均を埋め込みにする 1 段の全結合.
+# 小さなダミーの出どころ (チャンネルの平均を埋め込みにする 1 段の全結合.
 # 本物の重みを取りに行かない). bundle.py を動かす前の読み込み
 FAKE_SOURCE = '''import torch
 from torch import nn
@@ -63,7 +63,7 @@ class TinyNet(nn.Module):
 
 def tiny_weights(model: str, weights: str) -> dict:
     """
-    作り物の出どころの重みの説明を返す関数
+    ダミーの出どころの重みの説明を返す関数
 
     Parameters
     ----------
@@ -97,7 +97,7 @@ register_unit(TinyNet, name="quest.TinyNet", overwrite=True)
 READY_LIBRARIES["test"] = tiny_weights
 '''
 
-# 作り物の出どころを読み込んでから bundle.py を動かすスクリプト
+# ダミーの出どころを読み込んでから bundle.py を動かすスクリプト
 RUNNER = '''import runpy
 import sys
 
@@ -108,7 +108,7 @@ sys.argv = [sys.argv[2]]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
-# 検索の一式を作れない古い ML-Inference の作り物
+# 検索の一式を作れない古い ML-Inference のダミー
 OLD_INFERENCE = "BUNDLE_FORMAT_VERSION = 14\n"
 
 # 写真の種類 (赤, 緑, 青のチャンネル) と, 種類ごとの枚数
@@ -151,7 +151,7 @@ def write_photos(folder: Path, labeled: bool = True) -> Path:
 
 def tiny_project(project: Path) -> None:
     """
-    見本から書き出し, config の既製のモデルを作り物の出どころに替える関数
+    見本から書き出し, config の既製のモデルをダミーの出どころに替える関数
 
     Parameters
     ----------
@@ -163,7 +163,7 @@ def tiny_project(project: Path) -> None:
     None
     """
     # 出どころ, モデル, 重みの名前 (hash は決めない) は config の差分だけ
-    # (骨組みは書き換えない. 作り物の出どころは問いの選択肢に無い)
+    # (骨組みは書き換えない. ダミーの出どころは問いの選択肢に無い)
     make_project(example_problem(EXAMPLE), project)
     path = project / "configs/default/bundle.yaml"
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -178,7 +178,7 @@ def run_bundle(
     project: Path, tmp_path: Path, fake: Path
 ) -> subprocess.CompletedProcess:
     """
-    書き出した bundle.py を, 作り物の出どころを読み込んでから動かす関数
+    書き出した bundle.py を, ダミーの出どころを読み込んでから動かす関数
 
     Parameters
     ----------
@@ -187,7 +187,7 @@ def run_bundle(
     tmp_path: Path
         一時ディレクトリ
     fake: Path
-        作り物の出どころの fake_source.py を置いたディレクトリ
+        ダミーの出どころの fake_source.py を置いたディレクトリ
 
     Returns
     ----------
@@ -219,7 +219,7 @@ def test_search_questions() -> None:
     ----------
     None
     """
-    # 見本は確かめの指摘無し
+    # 見本は確認の指摘無し
     problem = example_problem(EXAMPLE)
     assert [item for item in check(problem)
             if item["level"] != "info"] == []
@@ -242,7 +242,7 @@ def test_search_questions() -> None:
     assert applies["action.decision"] is False
     assert applies[f"{PART}.rank.user"] is True
 
-    # 検索の判断の確かめ (件数, 上限, 型)
+    # 検索の判断の確認 (件数, 上限, 型)
     for decision, words in (
         ({"type": "search"}, "k (問いごとに返す件数)"),
         ({"type": "search", "k": 0}, "1 以上の整数"),
@@ -265,7 +265,7 @@ def test_search_questions() -> None:
 
 def test_search_handoff() -> None:
     """
-    似た写真を探すの受け渡しと要約の文を確かめる関数
+    似た写真の検索の受け渡しと要約の文を確かめる関数
 
     Parameters
     ----------
@@ -375,7 +375,7 @@ def test_search_project(tmp_path: Path) -> None:
 def test_search_script_stops(tmp_path: Path) -> None:
     """
     書き出した bundle.py が, 写真が無い場合, 古い ML-Inference と config
-    の誤りで止まることを確かめる関数
+    のエラーで止まることを確かめる関数
 
     Parameters
     ----------
@@ -393,13 +393,13 @@ def test_search_script_stops(tmp_path: Path) -> None:
     make_project(example_problem(EXAMPLE), project)
     script = str(project / "bundle.py")
 
-    # 写真の置き場の無い場合
+    # 写真の保存場所の無い場合
     done = subprocess.run([sys.executable, script], capture_output=True,
                           text=True, cwd=str(tmp_path))
     assert done.returncode == 1
     assert "outputs/photos がありません" in done.stdout
 
-    # 版 15 の一式を作れない ML-Inference
+    # バージョン 15 の一式を作れない ML-Inference
     write_photos(project / "outputs" / "photos")
     package = tmp_path / "fake" / "ml_inference"
     package.mkdir(parents=True)
@@ -410,7 +410,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
     assert done.returncode == 1
     assert "検索の推論パッケージ (バージョン 15) を作れません" in done.stdout
 
-    # config の件数と上限の誤り
+    # config の件数と上限のエラー
     path = project / "configs/default/bundle.yaml"
     original = yaml.safe_load(path.read_text(encoding="utf-8"))
     for change, words in (({"k": 0}, "search.k は 1 以上の整数"),
@@ -431,7 +431,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
 )
 def test_search_run(tmp_path: Path) -> None:
     """
-    小さな作り物の出どころと種類のある写真で bundle.py を動かし, 索引, 評価,
+    小さなダミーの出どころと種類のある写真で bundle.py を動かし, 索引, 評価,
     検索の一式ができ, 一式の推論が評価と同じ数え方になることを確かめる関数
 
     Parameters
@@ -443,13 +443,13 @@ def test_search_run(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 15 の一式を作れる ML-Inference
+    # バージョン 15 の一式を作れる ML-Inference
     import numpy as np
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
         pytest.fail("ML-Inference のバージョン 15 の推論パッケージづくりが必要")
 
-    # 作り物の出どころで書き出して動かす
+    # ダミーの出どころで書き出して動かす
     fake = tmp_path / "fake"
     fake.mkdir()
     (fake / "fake_source.py").write_text(FAKE_SOURCE, encoding="utf-8")
@@ -490,7 +490,7 @@ def test_search_run(tmp_path: Path) -> None:
         row["recall_at_k"] - row["recall_at_k_baseline"]
     )
 
-    # 一式は版 15 で, 一式の推論の上位 K 件から ML-Found の関数で数えた
+    # 一式はバージョン 15 で, 一式の推論の上位 K 件から ML-Found の関数で数えた
     # 値が評価と同じ
     bundle = project / "outputs" / "inference"
     info = yaml.safe_load((bundle / "inference.yaml").read_text())
@@ -556,7 +556,7 @@ def test_search_run_without_labels(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 15 の一式を作れる ML-Inference
+    # バージョン 15 の一式を作れる ML-Inference
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
         pytest.fail("ML-Inference のバージョン 15 の推論パッケージづくりが必要")

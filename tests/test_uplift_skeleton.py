@@ -13,7 +13,7 @@ from ml_quest import (
     record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の介入の記録の表の行の数
@@ -386,7 +386,7 @@ def test_uplift_example_spec(tmp_path: Path) -> None:
     description = read_evaluation(run, "uplift_test")["description"]
     assert "上位 30 % (K = 0.3)" in description
 
-    # 定義のモデルの推論の一式の確かめ
+    # 定義のモデルの推論の一式の確認
     check_inference(run, source)
 
     # 出力が 1 つの定義の, 出力先を作る前の停止
@@ -413,7 +413,7 @@ def check_inference(
     source: Path
         元の表の CSV
     learner: str = "t_learner"
-        効果の決め方 (t_learner は版 12, s_learner は版 18)
+        効果の決め方 (t_learner はバージョン 12, s_learner はバージョン 18)
 
     Returns
     ----------
@@ -649,7 +649,7 @@ def test_s_learner_training(tmp_path: Path, kind: str) -> None:
 def test_s_learner_example_spec(tmp_path: Path) -> None:
     """
     ML-ModelControl の同梱の例 tabular_uplift_s の入力の幅を, 学習に使う
-    列の数 + 処置の列の 1 に合わせた定義で学び, 版 18 の推論パッケージを作り,
+    列の数 + 処置の列の 1 に合わせた定義で学び, バージョン 18 の推論パッケージを作り,
     合わない定義は出力先を作る前に止まることを確かめる関数
 
     Parameters
@@ -683,7 +683,7 @@ def test_s_learner_example_spec(tmp_path: Path) -> None:
     assert "仮のモデル" not in log
     assert read_evaluation(run, "uplift_test")["rows"][0]["qini"] > 0
 
-    # 1 つの予測の推論の一式の確かめ
+    # 1 つの予測の推論の一式の確認
     check_inference(run, source, "s_learner")
 
     # 特徴の列の数だけの入力の幅と, T-learner の出力の定義の停止

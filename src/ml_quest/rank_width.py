@@ -8,7 +8,7 @@ from ml_quest.data import import_eda
 from ml_quest.problem import active_value, get_value, upgrade_problem
 from ml_quest.questions import PART
 
-# 時刻の順に分ける, 検証用とテスト用の反応の行の割合の既定 (並べるの骨組み
+# 時刻の順に分ける, 検証用とテスト用の反応の行の割合の既定 (ランキングの骨組み
 # の config の data.valid と data.test と同じ値)
 RANK_VALID = 0.1
 RANK_TEST = 0.1
@@ -18,7 +18,7 @@ def read_reactions(
     frame: pd.DataFrame, columns: dict
 ) -> tuple[pd.DataFrame, list[str]]:
     """
-    読んだ反応の表を, 利用者, 品物, 時刻の列にそろえる関数 (並べるの骨組み
+    読んだ反応の表を, 利用者, 品物, 時刻の列にそろえる関数 (ランキングの骨組み
     の train.py の read_reactions と同じ決まり)
 
     Parameters
@@ -88,7 +88,7 @@ def split_by_time(
     reactions: pd.DataFrame, valid: float, test: float
 ) -> dict:
     """
-    反応を時刻の順に学習用, 検証用, テスト用に分ける関数 (並べるの骨組みの
+    反応を時刻の順に学習用, 検証用, テスト用に分ける関数 (ランキングの骨組みの
     train.py の split_by_time と同じ決まり)
 
     Parameters
@@ -109,9 +109,9 @@ def split_by_time(
     Raises
     ----------
     ValueError
-        割合の誤りと, 学習用か検証用が空になる場合
+        割合のエラーと, 学習用か検証用が空になる場合
     """
-    # 割合の確かめ
+    # 割合の確認
     if not (0 < valid < 1 and 0 <= test < 1 and valid + test < 1):
         raise ValueError("config の data.valid は 0 より大きく, data.test "
                          "は 0 以上で, 2 つの和は 1 より小さくしてください")
@@ -140,7 +140,7 @@ def split_by_time(
 
 def make_index(train: pd.DataFrame) -> dict:
     """
-    学習用の反応から, 利用者と品物の番号を決める関数 (並べるの骨組みの
+    学習用の反応から, 利用者と品物の番号を決める関数 (ランキングの骨組みの
     train.py の make_index と同じ決まり)
 
     Parameters
@@ -165,13 +165,13 @@ def rank_encoding(
     test: float = RANK_TEST
 ) -> Optional[dict]:
     """
-    並べるの問題の設定なら, 反応の表から学習用の利用者と品物の数 (2 塔の
+    ランキングの問題の設定なら, 反応の表から学習用の利用者と品物の数 (2 塔の
     モデルの入力 user と item の大きさ) を求める関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 か版 2)
+        問題の設定 (バージョン 1 かバージョン 2)
     location: Union[str, Path]
         反応の表のファイル (骨組みの config の data.dataset の場所)
     valid: float = RANK_VALID
@@ -193,7 +193,7 @@ def rank_encoding(
     ----------
     ValueError
         ML-EDA が無い場合, 反応の表の列が無いか時刻を読めない場合と, 割合
-        の誤りか, 時刻で分けると学習用か検証用が空になる場合
+        のエラーか, 時刻で分けると学習用か検証用が空になる場合
     FileNotFoundError
         反応の表が無い場合
     """

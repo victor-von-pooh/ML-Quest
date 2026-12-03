@@ -19,7 +19,7 @@ from ml_quest.questions import DEMAND_HORIZON, PART, SPLITS
 VALID_RATIO = 0.15
 TEST_RATIO = 0.15
 
-# 効果の見積もり, 値段を変える判断と時間をまたぐ量の判断のレシピの分割の
+# 効果の見積もり, 価格の最適化と需要の予測と発注のレシピの分割の
 # 割合の既定値 (2 つの群の差で数える Qini と, 商品ごとの利益と発注の損の
 # 比べの揺れを抑えるため, 他より多く検証用とテスト用に置く)
 UPLIFT_VALID_RATIO = 0.2
@@ -35,14 +35,14 @@ EXPORTS = {kind: (function, *PAIR_NAMES[kind])
 TIME_SPLITS = ("time", "group_time")
 GROUP_SPLITS = tuple(item["value"] for item in SPLITS if item["grouped"])
 
-# 書き出しの分割のしかた (ML-EDA の版 2 の書き出しの split の method.
+# 書き出しの分割のしかた (ML-EDA のバージョン 2 の書き出しの split の method.
 # レシピの分割と違い, 時刻と層化の分け方を持たない) と, 書いていない割合の
 # ML-EDA の既定
 SPLIT_METHODS = ("random", "group", "none")
 SPLIT_DEFAULTS = {"valid": 0.2, "test": 0.0}
 
 # 書き出しの設定の鍵と, 書き出しごとの他の引数 (中身の手順 item_steps を
-# 渡すと ML-EDA は版 3 で書く)
+# 渡すと ML-EDA はバージョン 3 で書く)
 EXPORT_KEYS = ("function", "inputs", "targets", "split", "groups", "origin",
                "options")
 EXPORT_OPTIONS = {
@@ -65,14 +65,14 @@ GROUP_KEYS = {"columns": "グループ分けに使う列", "id": "行を見分�
 def require_column_part(problem: dict, purpose: str) -> None:
     """
     列の予測, ファイルの組, 画像か表の生成, 異常の検知, 効果の見積もり,
-    値段を変える判断, 時間をまたぐ量の判断の受け持ちでなければ止める関数
+    価格の最適化, 需要の予測と発注の役割でなければ止める関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     purpose: str
-        誤りの文に使う, 何をしようとしたか
+        エラーメッセージに使う, 何をしようとしたか
 
     Returns
     ----------
@@ -81,13 +81,13 @@ def require_column_part(problem: dict, purpose: str) -> None:
     Raises
     ----------
     ValueError
-        方策の受け持ち (データの分析の段階を通らない) の場合と, 列の予測
+        方策の役割 (データの分析の段階を通らない) の場合と, 列の予測
         でも, ファイルの組でも, 画像か表の生成でも, 異常の検知でも, 効果の
-        見積もりでも, 値段を変える判断でも, 時間をまたぐ量の判断でもない
+        見積もりでも, 価格の最適化でも, 需要の予測と発注でもない
         場合
     """
     # 方策は環境とのやり取りで集めるので, データの分析の段階が無い. 他の
-    # 受け持ちのデータの約束は, データの分析の段階の版の上げの後
+    # 役割のデータの約束は, データの分析の段階のバージョンの更新の後
     if is_policy_part(problem):
         raise ValueError(
             f"{purpose}はありません. 方策は行動の結果を環境とのやり取りで集め"
@@ -111,7 +111,7 @@ def recipe_from(problem: dict) -> dict:
     """
     問題の設定から, ML-EDA のレシピの雛形とデータの読み方を作る関数
 
-    データの分析の段階で決めたレシピを書き戻していれば, それを返す
+    データの分析の段階で決めたレシピを反映していれば, それを返す
 
     Parameters
     ----------
@@ -122,18 +122,18 @@ def recipe_from(problem: dict) -> dict:
     ----------
     start: dict
         load (場所, 読み込みの種類と設定. データを入れていなければ None),
-        recipe (ML-EDA のレシピの形. ファイルの組の受け持ちでは None),
+        recipe (ML-EDA のレシピの形. ファイルの組の役割では None),
         export (ファイルの組の書き出しの設定. 列の予測では None),
         notes (知らせの文の並び)
 
     Raises
     ----------
     ValueError
-        骨組みを組めない確かめの error がある場合と, 列の予測でもファイル
-        の組の受け持ちでもない場合
+        骨組みを組めない確認の error がある場合と, 列の予測でもファイル
+        の組の役割でもない場合
     """
-    # 受け渡しの値 (骨組みを組めない error があれば誤り. 組める error は
-    # 骨組みの書き出しと同じく止めず, 知らせに. 版 1 は先に版 2 へ移行)
+    # 受け渡しの値 (骨組みを組めない error があればエラー. 組める error は
+    # 骨組みの書き出しと同じく止めず, 知らせに. バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
     stages, exportable = export_stages(problem)
     require_column_part(problem, "レシピの下書き")
@@ -147,7 +147,7 @@ def recipe_from(problem: dict) -> dict:
         return start
     notes = remaining
 
-    # 書き戻したレシピがあればそれ. 無ければ雛形 (除く列, 系列ごとの決める
+    # 反映したレシピがあればそれ. 無ければ雛形 (除く列, 系列ごとの決める
     # 時点で分かる最も新しい期の値, 分割)
     saved = get_value(problem, "data.recipe")
     if isinstance(saved, dict):
@@ -212,14 +212,14 @@ def load_of(data: dict) -> Optional[dict]:
 
 def export_from(problem: dict, data: dict) -> dict:
     """
-    ファイルの組の受け持ちの, 書き出しの設定を返す関数
+    ファイルの組の役割の, 書き出しの設定を返す関数
 
-    書き戻した設定があり, 書き出しが正解の種類に合えばそれを返す
+    反映した設定があり, 書き出しが正解の種類に合えばそれを返す
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. ファイルの組の受け持ち)
+        問題の設定 (バージョン 2. ファイルの組の役割)
     data: dict
         受け渡しのデータの分析の値
 
@@ -229,7 +229,7 @@ def export_from(problem: dict, data: dict) -> dict:
         書き出しの設定 (function, inputs, targets, split, groups, origin,
         options) と, 知らせの文の並び (notes)
     """
-    # 書き戻した設定 (書き出しが今の正解の種類に合う場合だけ)
+    # 反映した設定 (書き出しが今の正解の種類に合う場合だけ)
     kind = active_value(problem, f"{PART}.target.kind")
     function, _, _ = EXPORTS[kind]
     saved = get_value(problem, "data.export")
@@ -395,7 +395,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
 
 def generate_recipe(kind: str, notes: list) -> dict:
     """
-    画像か表の生成の受け持ちのレシピの雛形を作る関数
+    画像か表の生成の役割のレシピの雛形を作る関数
 
     Parameters
     ----------
@@ -511,12 +511,12 @@ def uplift_recipe(data: dict, notes: list) -> dict:
 
 def price_recipe(data: dict, notes: list) -> dict:
     """
-    値段を変える判断のレシピの雛形を作る関数
+    価格の最適化のレシピの雛形を作る関数
 
     Parameters
     ----------
     data: dict
-        受け渡しのデータの分析の値 (値段を変える判断)
+        受け渡しのデータの分析の値 (価格の最適化)
     notes: list
         知らせの文の並び (書き足す)
 
@@ -554,12 +554,12 @@ def price_recipe(data: dict, notes: list) -> dict:
 
 def demand_recipe(data: dict, notes: list) -> dict:
     """
-    時間をまたぐ量の判断のレシピの雛形を作る関数
+    需要の予測と発注のレシピの雛形を作る関数
 
     Parameters
     ----------
     data: dict
-        受け渡しのデータの分析の値 (時間をまたぐ量の判断)
+        受け渡しのデータの分析の値 (需要の予測と発注)
     notes: list
         知らせの文の並び (書き足す)
 
@@ -641,9 +641,9 @@ def recipe_columns(recipe: dict) -> tuple[set[str], int]:
 
 def apply_recipe(problem: dict, recipe: dict) -> dict:
     """
-    データの分析の段階で決めたレシピを問題の設定に書き戻す関数
+    データの分析の段階で決めたレシピを問題の設定に反映する関数
 
-    自動で書き戻すのは目的の列とタスクだけ. 列の使い方の食い違いは, 方針を
+    自動で反映するのは目的の列とタスクだけ. 列の使い方の食い違いは, 方針を
     黙って変えないように, 食い違いか利用者が選ぶ問いとして返す
 
     Parameters
@@ -651,18 +651,18 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     problem: dict
         問題の設定
     recipe: dict
-        ML-EDA のレシピ (ファイルの組の受け持ちでは書き出しの設定)
+        ML-EDA のレシピ (ファイルの組の役割では書き出しの設定)
 
     Returns
     ----------
     result: dict
-        problem (書き戻した問題の設定 (版 2). レシピも data.recipe に持つ.
+        problem (反映した問題の設定 (バージョン 2). レシピも data.recipe に持つ.
         書き出しの設定は data.export),
-        changes (変えた点の文), conflicts (確かめの形の食い違い),
+        changes (変えた点の文), conflicts (確認の形の食い違い),
         choices (列ごとの選ぶ問い. 分からない列をレシピで使った場合)
     """
-    # 目的の列とタスク (新しい目的の列は列の使い方から外す. 版 1 は先に
-    # 移す). ファイルの組の受け持ちは書き出しの設定
+    # 目的の列とタスク (新しい目的の列は列の使い方から外す. バージョン 1 は先に
+    # 移す). ファイルの組の役割は書き出しの設定
     updated = copy.deepcopy(upgrade_problem(problem))
     require_column_part(updated, "レシピの反映")
     if is_items_part(updated):
@@ -724,12 +724,12 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
 
 def apply_generate(problem: dict, recipe: dict) -> dict:
     """
-    画像か表の生成の受け持ちのレシピを問題の設定に書き戻す関数
+    画像か表の生成の役割のレシピを問題の設定に反映する関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 画像か表の生成の受け持ち. 写したもの)
+        問題の設定 (バージョン 2. 画像か表の生成の役割. 写したもの)
     recipe: dict
         ML-EDA のレシピ
 
@@ -764,12 +764,12 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
 
 def apply_anomaly(problem: dict, recipe: dict) -> dict:
     """
-    異常の検知のレシピを問題の設定に書き戻す関数
+    異常の検知のレシピを問題の設定に反映する関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 異常の検知. 写したもの)
+        問題の設定 (バージョン 2. 異常の検知. 写したもの)
     recipe: dict
         ML-EDA のレシピ
 
@@ -822,12 +822,12 @@ def apply_anomaly(problem: dict, recipe: dict) -> dict:
 
 def apply_uplift(problem: dict, recipe: dict) -> dict:
     """
-    効果の見積もりのレシピを問題の設定に書き戻す関数
+    効果の見積もりのレシピを問題の設定に反映する関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 効果の見積もり. 写したもの)
+        問題の設定 (バージョン 2. 効果の見積もり. 写したもの)
     recipe: dict
         ML-EDA のレシピ
 
@@ -838,7 +838,7 @@ def apply_uplift(problem: dict, recipe: dict) -> dict:
     """
     # タスク, 結果, 処置, 結果の種類と行の id の列は答えのまま (推論の段階
     # の行ごとの効果の表と配る判断が同じ列で行を指すため). 分割は ML-EDA の
-    # 効果を見積もるの stratified だけ
+    # 効果の見積もりの stratified だけ
     conflicts = []
     if recipe.get("task") != "uplift":
         conflicts.append(finding(
@@ -883,12 +883,12 @@ def apply_uplift(problem: dict, recipe: dict) -> dict:
 
 def apply_price(problem: dict, recipe: dict) -> dict:
     """
-    値段を変える判断のレシピを問題の設定に書き戻す関数
+    価格の最適化のレシピを問題の設定に反映する関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 値段を変える判断. 写したもの)
+        問題の設定 (バージョン 2. 価格の最適化. 写したもの)
     recipe: dict
         ML-EDA のレシピ
 
@@ -899,7 +899,7 @@ def apply_price(problem: dict, recipe: dict) -> dict:
     """
     # タスクと, 売れた数, 値段, 原価, 商品の id, 行の id の列は答えのまま
     # (推論の段階が同じ列で値段を変えて利益を数えるため). 分割は ML-EDA の
-    # 値段を変える判断の stratified だけ
+    # 価格の最適化の stratified だけ
     conflicts = []
     if recipe.get("task") != "price":
         conflicts.append(finding(
@@ -945,12 +945,12 @@ def apply_price(problem: dict, recipe: dict) -> dict:
 
 def apply_demand(problem: dict, recipe: dict) -> dict:
     """
-    時間をまたぐ量の判断のレシピを問題の設定に書き戻す関数
+    需要の予測と発注のレシピを問題の設定に反映する関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 時間をまたぐ量の判断. 写したもの)
+        問題の設定 (バージョン 2. 需要の予測と発注. 写したもの)
     recipe: dict
         ML-EDA のレシピ
 
@@ -1016,12 +1016,12 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
 
 def apply_export(problem: dict, export: dict) -> dict:
     """
-    ファイルの組の書き出しの設定を問題の設定に書き戻す関数
+    ファイルの組の書き出しの設定を問題の設定に反映する関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 写した後のもの. ファイルの組の受け持ち)
+        問題の設定 (バージョン 2. 写した後のもの. ファイルの組の役割)
     export: dict
         書き出しの設定
 
@@ -1034,7 +1034,7 @@ def apply_export(problem: dict, export: dict) -> dict:
     Raises
     ----------
     ValueError
-        設定の形の誤り
+        設定の形のエラー
     """
     # 形を確かめ, 書き出しと分割の食い違いを集めて持つ
     settings = checked_export(export)
@@ -1071,7 +1071,7 @@ def checked_export(export: Any) -> dict:
     ValueError
         辞書でない, 知らない鍵か書き出し, 辞書でない分割, グループ,
         正解の出どころ, 他の引数, 文字でないディレクトリ, 中身の手順の形の
-        誤りの場合
+        エラーの場合
     """
     # 鍵と書き出し
     if not isinstance(export, dict):
@@ -1117,7 +1117,7 @@ def checked_export(export: Any) -> dict:
 
 def checked_steps(function: str, item_steps: Any) -> Optional[dict]:
     """
-    書き出しの設定の中身の手順の形を確かめ, 写しを返す関数
+    書き出しの設定の中身の手順の形を確かめ, コピーを返す関数
 
     手順の名前と引数は ML-EDA が書き出すときに確かめる
 
@@ -1131,7 +1131,7 @@ def checked_steps(function: str, item_steps: Any) -> Optional[dict]:
     Returns
     ----------
     steps: Optional[dict]
-        手順の並びが空でない項目だけの写し (無ければ None)
+        手順の並びが空でない項目だけのコピー (無ければ None)
 
     Raises
     ----------
@@ -1201,14 +1201,14 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (ファイルの組の受け持ち)
+        問題の設定 (ファイルの組の役割)
     settings: dict
         書き出しの設定 (決まった形)
 
     Returns
     ----------
     conflicts: list[dict]
-        確かめの形の食い違い
+        確認の形の食い違い
     """
     # 書き出しと正解の種類
     kind = active_value(problem, f"{PART}.target.kind")
@@ -1221,7 +1221,7 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
             f"は {function} で書き出します"
         ))
 
-    # 分割のしかたと割合の形 (書き出しの時点で初めて誤りにならないように).
+    # 分割のしかたと割合の形 (書き出しの時点で初めてエラーにならないように).
     # 割合は ML-EDA と同じく, 書いていなければ既定 (検証用 0.2, テスト用 0)
     # で見る. 分けない (none) なら ML-EDA は割合を使わないので見ない
     split = settings["split"]
@@ -1281,9 +1281,9 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     Returns
     ----------
     result: tuple[list, list]
-        食い違い (確かめの形) と, 選ぶ問い (列, 選択肢, 文)
+        食い違い (確認の形) と, 選ぶ問い (列, 選択肢, 文)
     """
-    # 目的の列を落とす手順と, 使ってはいけない列を使う (書き換えずに誤り)
+    # 目的の列を落とす手順と, 使ってはいけない列を使う (書き換えずにエラー)
     dropped, smallest = recipe_columns(recipe)
     conflicts = []
     target = recipe.get("target")
@@ -1360,7 +1360,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
         ))
 
     # グループでまとめる分割の列と, 層化に要る分類 (ML-EDA が書き出しで
-    # 誤りにするものを, 書き戻しの時点で)
+    # エラーにするものを, 反映の時点で)
     if method in GROUP_SPLITS and not written:
         conflicts.append(finding(
             "error", f"{PART}.group_column",
@@ -1382,7 +1382,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
 
 def resolve_choice(problem: dict, column: str, option: str) -> dict:
     """
-    書き戻しの選ぶ問い (分からない列をレシピで使った) に答える関数
+    反映の選ぶ問い (分からない列をレシピで使った) に答える関数
 
     Parameters
     ----------
@@ -1398,7 +1398,7 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
     updated: dict
         答えた後の問題の設定
     """
-    # 分かる列に移すか, 書き戻したレシピから外す. 過去の値の手順はそのまま
+    # 分かる列に移すか, 反映したレシピから外す. 過去の値の手順はそのまま
     # (過去の値は分かる), 他の手順 (ワンホットなど) の対象から外し, 最後の
     # 落とす手順で元の列を落とす (前の手順が使っても失敗しないように)
     if option not in ("known", "drop"):
@@ -1464,16 +1464,16 @@ def without_column(steps: list, column: str) -> list:
 
 def apply_group(problem: dict, group: dict) -> dict:
     """
-    データの分析の段階で変えた群の選び方を問題の設定に書き戻す関数
+    データの分析の段階で変えた群の選び方を問題の設定に反映する関数
 
-    書いた鍵だけを ml.parts.<n>.group の答えに書き戻す. 書き戻した後の
-    問題の設定がまとめるの確かめを通らなければ断る. 既製の埋め込みの
-    群分けは群の数と群の安定性の数え方だけを書き戻す
+    書いた鍵だけを ml.parts.<n>.group の答えに反映する. 反映した後の
+    問題の設定がクラスタリングの確認を通らなければ断る. 既製の埋め込みの
+    群分けは群の数と群の安定性の数え方だけを反映する
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (まとめるで学習する受け持ちか, 既製の埋め込みの群分け)
+        問題の設定 (まとめるで学習する役割か, 既製の埋め込みの群分け)
     group: dict
         選び方 (columns, id, k, stability のうち変えるもの. 受け渡しの
         group と同じ形. id の None は行を見分ける列を外す. 既製の埋め込み
@@ -1482,18 +1482,18 @@ def apply_group(problem: dict, group: dict) -> dict:
     Returns
     ----------
     result: dict
-        problem (書き戻した問題の設定 (版 2)), changes (変えた点の文),
+        problem (反映した問題の設定 (バージョン 2)), changes (変えた点の文),
         conflicts と choices (いつも空)
 
     Raises
     ----------
     ValueError
-        まとめるで学習する受け持ちか既製の埋め込みの群分けでない場合,
+        まとめるで学習する役割か既製の埋め込みの群分けでない場合,
         既製の埋め込みの群分けで群を作る列か行を見分ける列を書いた場合,
-        選び方の形の誤り, 群を作る列, 群の数か数え方が空になる場合, 書き
-        戻した後の問題の設定にまとめるの確かめの error がある場合
+        選び方の形のエラー, 群を作る列, 群の数か数え方が空になる場合, 反映
+        した後の問題の設定にクラスタリングの確認の error がある場合
     """
-    # 受け持ちと選び方の形 (版 1 は先に移す)
+    # 役割と選び方の形 (バージョン 1 は先に移す)
     updated = copy.deepcopy(upgrade_problem(problem))
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
@@ -1528,7 +1528,7 @@ def apply_group(problem: dict, group: dict) -> dict:
             shown = ", ".join(after) if key == "columns" else after
             changes.append(f"{GROUP_KEYS[key]}を {shown} に反映した")
 
-    # まとめるの確かめを通らなければ断る (元の問題の設定は変えない)
+    # クラスタリングの確認を通らなければ断る (元の問題の設定は変えない)
     checked = check_group_k(updated) if ready else check_group(updated)
     errors = [item["message"] for item in checked
               if item["level"] == "error"]

@@ -26,19 +26,19 @@ ENCODING_SPLITS = ("train", "valid", "test")
 
 def is_table_generation(problem: dict) -> bool:
     """
-    受け持ちが表の生成 (作るで, 正解の種類が表) かを返す関数
+    役割が表の生成 (作るで, 正解の種類が表) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 か版 2)
+        問題の設定 (バージョン 1 かバージョン 2)
 
     Returns
     ----------
     table: bool
-        表の生成の受け持ちか (要らなくなった問いの古い答えは除外)
+        表の生成の役割か (要らなくなった問いの古い答えは除外)
     """
-    # 受け持ちと正解の種類の答え
+    # 役割と正解の種類の答え
     problem = upgrade_problem(problem)
     table = active_value(problem, f"{PART}.role") == "generate" and (
         active_value(problem, f"{PART}.target.kind") == "table"
@@ -168,7 +168,7 @@ def table_encoding(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 1 か版 2)
+        問題の設定 (バージョン 1 かバージョン 2)
     location: Union[str, Path]
         ML-EDA の表のデータセットのディレクトリ
 

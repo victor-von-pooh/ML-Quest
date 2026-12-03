@@ -93,8 +93,8 @@ LABEL_METRICS = ("precision_at_k", "average_precision")
 SCORES_FILE = "anomaly_scores.csv"
 SCORER_FILE = "anomaly_scorer.json"
 
-# 成果物の版 (anomaly_scorer.json の format_version. anomaly_scores.csv の
-# 列もこの版に従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
+# 成果物のバージョン (anomaly_scorer.json の format_version. anomaly_scores.csv の
+# 列もこのバージョンに従う) と, 実験にコピーする前処理のレシピ (ML-EDA の当てはめた値を
 # 含む recipe.yaml) の名前
 SCORER_VERSION = 1
 RECIPE_FILE = "anomaly_recipe.yaml"
@@ -525,7 +525,7 @@ def read_splits(dataset: Dataset) -> dict:
 
 def check_config(cfg: Any) -> Optional[str]:
     """
-    config の異常の検知の設定の誤りを返す関数
+    config の異常の検知の設定のエラーを返す関数
 
     Parameters
     ----------
@@ -535,7 +535,7 @@ def check_config(cfg: Any) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (無ければ None)
+        エラーメッセージ (無ければ None)
     """
     # 決め方は名前の中から, K と件数の上限は 1 以上の整数
     anomaly = cfg.anomaly
@@ -577,7 +577,7 @@ def check_splits(splits: dict, cfg: Any) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (無ければ None)
+        エラーメッセージ (無ければ None)
     """
     # 学習用の正常の行の数と, 検証の損失を数える検証用の正常の行と, 正解の
     # 必要な指標の検証用の異常の行の確認
@@ -626,7 +626,7 @@ def project_spec(cfg: Any) -> Optional[Path]:
 
 def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -638,10 +638,10 @@ def spec_errors(spec: Optional[Path], width: int) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (定義が無いか誤りが無ければ空)
+        エラーメッセージ (定義が無いかエラーが無ければ空)
     """
     # ML-ModelControl の確認 (定義の無いうちは読み込み無し. 読めない
-    # 定義も例外でなく誤りの文)
+    # 定義も例外でなくエラーメッセージ)
     if spec is None:
         return []
     from ml_modelcontrol import validate
@@ -1144,7 +1144,7 @@ def make_inference(
             " 推論パッケージの異常スコアを実験の異常スコアと比べません"
         )
 
-    # 約束に合わない場合の ML-Inference の誤りの文の警告と, 学習の結果の
+    # 約束に合わない場合の ML-Inference のエラーメッセージの警告と, 学習の結果の
     # 保存
     from ml_inference import make_anomaly_bundle
     options = {**OPTIONS, **({"loader": LOADER} if LOADER else {})}
@@ -1224,7 +1224,7 @@ def main() -> None:
     features = list(dataset.features)
     width = len(features)
 
-    # モデルの定義の確認 (オートエンコーダーだけ. 誤りなら出力先を作る前の
+    # モデルの定義の確認 (オートエンコーダーだけ. エラーなら出力先を作る前の
     # 停止)
     autoencoder = cfg.anomaly.score == "autoencoder"
     spec = project_spec(cfg) if autoencoder else None
@@ -1380,7 +1380,7 @@ def anomaly_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -1476,12 +1476,12 @@ def anomaly_name(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     raw: str
-        受け持ちと度合いの決め方 (anomaly_autoencoder など)
+        役割と度合いの決め方 (anomaly_autoencoder など)
     """
     # 目的の列とタスクの代わり
     raw = f"anomaly_{active_value(problem, f'{PART}.anomaly.score')}"
@@ -1498,7 +1498,7 @@ def anomaly_readme(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     dataset: str

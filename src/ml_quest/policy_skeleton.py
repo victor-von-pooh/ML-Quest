@@ -444,7 +444,7 @@ def default_definition(args: dict) -> dict:
 
 def definition_errors(spec: Path, args: dict) -> list[str]:
     """
-    方策の頭の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    方策の頭の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -456,13 +456,13 @@ def definition_errors(spec: Path, args: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (無ければ空)
+        エラーメッセージ (無ければ空)
     """
     # 追加の依存 modelcontrol が必要なので, 関数の中で読み込み
     import torch
     from ml_modelcontrol import build_model, load_spec, validate
 
-    # 読めない定義も誤りとして返る (例外にならない)
+    # 読めない定義もエラーとして返る (例外にならない)
     errors = [issue["message"] for issue in validate(spec)
               if issue["severity"] == "error"]
     if errors:
@@ -506,7 +506,7 @@ def policy_definition(cfg: Any, args: dict) -> Optional[Path]:
     Returns
     ----------
     spec: Optional[Path]
-        プロジェクトの定義 (誤りがあれば知らせて None)
+        プロジェクトの定義 (エラーがあれば知らせて None)
     """
     # 場所が空なら案内. 無ければ観測と行動の空間から既定の定義を書く
     # (ML-CreateArchitecture で開いて直せる)
@@ -851,7 +851,7 @@ def main() -> None:
         sys.exit(1)
 
     # 学習用, 検証用, 安全上の制約を付けた評価用の環境は別に作る. 安全上の制約も学習の前に
-    # 作る. Gymnasium が足りないか安全上の制約が誤りなら, 出力先を作る前に止める
+    # 作る. Gymnasium が足りないか安全上の制約がエラーなら, 出力先を作る前に止める
     try:
         require("rl")
         train_env = make_environment(cfg)
@@ -860,7 +860,7 @@ def main() -> None:
     except MissingRequirementError as error:
         print(error)
         sys.exit(1)
-    # 空間を先に確かめる (扱えない空間を安全上の制約の誤りと取り違えないように)
+    # 空間を先に確かめる (扱えない空間を安全上の制約のエラーと取り違えないように)
     try:
         args = model_args(train_env, cfg)
     except ValueError as error:
@@ -1165,7 +1165,7 @@ def policy_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -1229,7 +1229,7 @@ def policy_config(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     experiment: str
         実験の名前
     stages: dict
@@ -1280,7 +1280,7 @@ def policy_name(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1300,7 +1300,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
 

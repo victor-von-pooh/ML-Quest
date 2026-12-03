@@ -9,7 +9,7 @@ from ml_quest import (
     required_features, save_problem
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 方策の守りの答え
@@ -21,7 +21,7 @@ GUARDS = [("policy.action_limits", "各関節の速さは毎秒 0.5 rad まで")
 
 def effect_problem() -> dict:
     """
-    見本の課題から, 効果を見積もるの役割の問題の設定を作る関数
+    見本の課題から, 効果の見積もりの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -32,7 +32,7 @@ def effect_problem() -> dict:
     problem: dict
         問題の設定 (方策かどうかは答えていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -73,7 +73,7 @@ def policy_problem() -> dict:
 
 def errors_of(problem: dict) -> list[str]:
     """
-    確かめの error の項目の場所を返す関数
+    確認の error の項目の場所を返す関数
 
     Parameters
     ----------
@@ -93,7 +93,7 @@ def errors_of(problem: dict) -> list[str]:
 
 def test_effect_without_new_answers() -> None:
     """
-    方策と集め方に答えていない効果を見積もるのファイルが, 誤り無く
+    方策と集め方に答えていない効果の見積もりのファイルが, エラー無く
     渡せることを確かめる関数
 
     Parameters
@@ -104,7 +104,7 @@ def test_effect_without_new_answers() -> None:
     ----------
     None
     """
-    # 方策と集め方の問いは任意なので誤りにならず, 受け渡しは空と None
+    # 方策と集め方の問いは任意なのでエラーにならず, 受け渡しは空と None
     problem = effect_problem()
     assert is_ready(problem)
     stages = handoff(problem)
@@ -205,14 +205,14 @@ def test_required_features() -> None:
     problem = answer(problem, f"{PART}.simulator", "other")
     assert required_features(problem) == ["rl"]
 
-    # ROS2 は方策のときだけ, GPU は全ての受け持ちで
+    # ROS2 は方策のときだけ, GPU は全ての役割で
     problem = answer(problem, f"{PART}.ros2", True)
     assert required_features(problem) == ["rl"]
     problem = answer(problem, f"{PART}.autonomous", True)
     problem = answer(problem, "ml.gpu", True)
     assert required_features(problem) == ["rl", "ros2", "cuda"]
 
-    # 確かめに誤りがあっても返す (守りの答えが足りない)
+    # 確認にエラーがあっても返す (守りの答えが足りない)
     assert errors_of(problem)
     for key, value in GUARDS:
         problem = answer(problem, f"{PART}.{key}", value)
@@ -224,14 +224,14 @@ def test_required_features() -> None:
     simulated = answer(simulated, f"{PART}.collect", "log")
     assert required_features(simulated) == ["ros2", "cuda"]
 
-    # 受け持ちを変えると, 効果を見積もるの答えは使わない
+    # 役割を変えると, 効果の見積もりの答えは使わない
     problem = answer(problem, f"{PART}.role", "group")
     assert required_features(problem) == ["cuda"]
 
     # 機械学習を使わないなら何も要らない
     assert required_features(answer(problem, "ml.use", False)) == []
 
-    # 版 1 の問題の設定も読める
+    # バージョン 1 の問題の設定も読める
     old = {"format_version": 1, "ml": {"use": True}}
     assert required_features(old) == []
     old["ml"]["gpu"] = True
@@ -240,7 +240,7 @@ def test_required_features() -> None:
 
 def test_policy_questions() -> None:
     """
-    方策の問いが効果を見積もるの役割だけで要り, 選択肢を持つこと
+    方策の問いが効果の見積もりの役割だけで要り, 選択肢を持つこと
     を確かめる関数
 
     Parameters
@@ -271,7 +271,7 @@ def test_policy_questions() -> None:
     ]
     assert items[f"{PART}.policy.approver"]["section"] == 10
 
-    # 知らない値と形の誤り
+    # 知らない値と形のエラー
     with pytest.raises(ValueError):
         answer(policy_problem(), f"{PART}.policy.fallback", "retreat")
     with pytest.raises(ValueError):
@@ -320,7 +320,7 @@ def test_policy_reward_metric() -> None:
     assert "reward" in metric_choices(effect_problem())
     assert "reward" not in metric_choices(example_problem("総菜を作る量"))
 
-    # 方策で選ぶと誤りが無く, valid/reward を max で監視する
+    # 方策で選ぶとエラーが無く, valid/reward を max で監視する
     problem = answer(policy_problem(), f"{PART}.evaluation.metric",
                      "reward")
     errors = [item for item in check(problem) if item["level"] == "error"
@@ -329,7 +329,7 @@ def test_policy_reward_metric() -> None:
     training = handoff(problem)["training"]
     assert (training["monitor"], training["mode"]) == ("valid/reward", "max")
 
-    # 方策でなくなると合わない指標の誤り. 古い loss は今まで通り
+    # 方策でなくなると合わない指標のエラー. 古い loss は今まで通り
     stale = answer(problem, f"{PART}.autonomous", False)
     errors = [item for item in check(stale) if item["level"] == "error"
               and item["id"] == f"{PART}.evaluation.metric"]
@@ -451,7 +451,7 @@ def test_env_id() -> None:
     assert not errors_of(problem)
     assert handoff(problem)["policy"]["env_id"] == "CartPole-v1"
 
-    # 登録名の形でない名前は誤り (名前空間に . は使えない)
+    # 登録名の形でない名前はエラー (名前空間に . は使えない)
     for name in ("Cart Pole", "CartPole-v1;rm", "環境", "a/b/c",
                  "a.b/Env-v0"):
         problem = answer(policy_problem(), f"{PART}.env_id", name)
@@ -460,7 +460,7 @@ def test_env_id() -> None:
 
 def test_describe_and_version(tmp_path: Path) -> None:
     """
-    要約に守りと必要な機能が出て, 版を上げずに読み書きできることを確かめる
+    要約に守りと必要な機能が出て, バージョンを変えずに読み書きできることを確かめる
     関数
 
     Parameters
@@ -480,7 +480,7 @@ def test_describe_and_version(tmp_path: Path) -> None:
                for text in sentences)
     assert "必要な機能: rl, mujoco" in sentences
 
-    # 版は 2 のまま, 読み直しても同じ
+    # バージョンは 2 のまま, 読み直しても同じ
     assert FORMAT_VERSION == 2
     path = tmp_path / "problem.yaml"
     save_problem(problem, path)

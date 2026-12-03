@@ -13,7 +13,7 @@ from ml_quest import (
 )
 from ml_quest.policy_skeleton import fallback_value
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 学習と方策の一式まで通すのに要るもの (CI の train のジョブで入れる)
@@ -33,7 +33,7 @@ GUARDS = [("policy.action_limits", "左右に押すだけ"),
 
 def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
     """
-    見本の課題から, 続けて行動を選ぶ方策の問題の設定を作る関数
+    見本の課題から, 強化学習の問題の設定を作る関数
 
     Parameters
     ----------
@@ -47,7 +47,7 @@ def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
     problem: dict
         効果を見積もるで方策, シミュレータで集める問題の設定
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -106,7 +106,7 @@ def test_policy_project(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 誤りが無く, 書き出せる. 自作の環境の雛形は書かない
+    # エラーが無く, 書き出せる. 自作の環境の雛形は書かない
     problem = policy_problem("CartPole-v1")
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
@@ -186,7 +186,7 @@ def test_policy_loss_metric(tmp_path: Path) -> None:
                   if choice["value"] == "loss"]
         assert len(labels) == 1 and labels[0].startswith(words), labels
 
-    # 誤りが無く, 監視と README の説明が損失の向き
+    # エラーが無く, 監視と README の説明が損失の向き
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
     project = tmp_path / "project"
@@ -314,7 +314,7 @@ def test_policy_approver_lines(tmp_path: Path) -> None:
 
 def test_policy_config_errors(tmp_path: Path) -> None:
     """
-    学習の方法の名前, 決めた行動, 空の定義の場所の誤りが, 出力先を作る
+    学習の方法の名前, 決めた行動, 空の定義の場所のエラーが, 出力先を作る
     前に止まることを確かめる関数 (ML-Found と Gymnasium が無ければ飛ばす)
 
     Parameters
@@ -347,7 +347,7 @@ def test_policy_config_errors(tmp_path: Path) -> None:
 
 def test_policy_definition_errors(tmp_path: Path) -> None:
     """
-    方策の頭の定義の誤り (ノードと出力が無い, 出力が 2 つ, 行動の数と違う,
+    方策の頭の定義のエラー (ノードと出力が無い, 出力が 2 つ, 行動の数と違う,
     観測を入れられない) が, 出力先を作る前に止まることを確かめる関数 (ML-Found, ML-ModelControl,
     Gymnasium が無ければ飛ばす)
 
@@ -463,7 +463,7 @@ def test_policy_space_errors(tmp_path: Path, env_id: str) -> None:
 def test_policy_guards_numbers(tmp_path: Path) -> None:
     """
     守りに数を書くと, 守り付きの評価で clipped と fallback が数えられ,
-    一式に守りを数にした印が残ることを確かめる関数 (PyTorch, ML-Found,
+    一式に守りを数にした目印が残ることを確かめる関数 (PyTorch, ML-Found,
     Gymnasium が無ければ飛ばす)
 
     Parameters

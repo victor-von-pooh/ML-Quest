@@ -88,7 +88,7 @@ def ids_of(items: list[dict]) -> dict[str, list]:
 
 def test_attach_and_inspect(tmp_path: Path) -> None:
     """
-    データを入れると場所と読み方と列が入り, 答えの候補と確かめが出る
+    データを入れると場所と読み方と列が入り, 答えの候補と確認が出る
     ことを確かめる関数
 
     Parameters
@@ -123,7 +123,7 @@ def test_attach_and_inspect(tmp_path: Path) -> None:
     assert suggested["ml.parts.0.series_by"] == ["shop"]
     assert suggested["information.forbidden"] == ["row_id"]
 
-    # タスクを答えると目的の列は数だけ. 漏れの疑いは値でなく確かめ
+    # タスクを答えると目的の列は数だけ. 漏れの疑いは値でなく確認
     problem = answer(problem, "ml.parts.0.task", "forecasting")
     problem = answer(problem, "ml.parts.0.target.column", "sales")
     problem = answer(problem, "ml.parts.0.time_column", "date")
@@ -142,7 +142,7 @@ def test_attach_and_inspect(tmp_path: Path) -> None:
     assert found["overview"]["kind"] == "timeseries"
     assert handoff_source(problem) == str(path)
 
-    # 場所を変えると読み方は消え (同じ場所なら残る), 無いデータは誤り
+    # 場所を変えると読み方は消え (同じ場所なら残る), 無いデータはエラー
     same = answer(problem, "data.source", str(path))
     assert get_value(same, "data.loader") == "csv"
     moved = answer(problem, "data.source", str(tmp_path / "none.csv"))
@@ -220,7 +220,7 @@ def test_stale_time_column_and_file(tmp_path: Path) -> None:
 def test_classification_values(tmp_path: Path) -> None:
     """
     分類の当たりのクラスの候補と, 小数のラベルと, 値に無いクラスと, 少ない
-    行の確かめを確かめる関数
+    行の確認の結果を確かめる関数
 
     Parameters
     ----------
@@ -253,7 +253,7 @@ def test_classification_values(tmp_path: Path) -> None:
     assert any(f["id"] == "ml.parts.0.positive"
                for f in inspect_data(wrong)["findings"])
 
-    # データの問いは確かめ (check) の足りない答えにはならない (任意)
+    # データの問いは確認 (check) の足りない答えにはならない (任意)
     assert not any(f["id"] == "data.source" for f in check(problem))
 
 
@@ -366,7 +366,7 @@ def test_read_options_sheet(tmp_path: Path) -> None:
 
 def test_read_options_errors(tmp_path: Path) -> None:
     """
-    読み方の設定の誤り (読めた読み込みに無い名前, 時刻の列, 辞書でない,
+    読み方の設定のエラー (読めた読み込みに無い名前, 時刻の列, 辞書でない,
     ファイルの組のデータセット) を確かめる関数
 
     Parameters
@@ -378,7 +378,7 @@ def test_read_options_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 読めた読み込み (csv) に無い名前は, 使える設定を添えて誤り. 写しは消す
+    # 読めた読み込み (csv) に無い名前は, 使える設定を添えてエラー. コピーは消す
     pytest.importorskip("ml_eda")
     path = shop_csv(tmp_path)
     problem = column_problem("エラー")
@@ -407,8 +407,8 @@ def test_unreadable_and_missing_eda(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    読めないファイルを error の確かめにすることと, ML-EDA が無い場合の
-    誤りの文を確かめる関数
+    読めないファイルを error の確認にすることと, ML-EDA が無い場合の
+    エラーメッセージを確かめる関数
 
     Parameters
     ----------
@@ -479,7 +479,7 @@ def test_series_by_two_columns(tmp_path: Path) -> None:
 def test_decision_needs_two_classes(tmp_path: Path) -> None:
     """
     対象を選ぶ意思決定の分類で, 目的変数の値が 2 種類でなければデータの
-    確かめが誤りにし, 2 種類なら誤りにしないことを確かめる関数
+    確認がエラーにし, 2 種類ならエラーにしないことを確かめる関数
 
     Parameters
     ----------

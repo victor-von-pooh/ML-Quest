@@ -27,7 +27,7 @@ ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 
 # 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 課題, 分解,
-# 決めることの文, 確かめ方, 運用, 受け持ちの文の答えは, README の要約の文に
+# 決めることの文, 確かめ方, 運用, 役割の文の答えは, README の要約の文に
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
 # は推論の一式の既定値になるので, error が残るときは既定値を付けずに書き出す
 EXPORTABLE_ERRORS = (
@@ -44,19 +44,19 @@ RATE_NAMES = {"accuracy": "正解率", "iou": "IoU "}
 # 列の予測の出力の形
 COLUMN_OUTPUTS = ["class", "value", "distribution"]
 
-# 版 2 のデータセットで骨組みを書き出せる正解の種類 (予測するの受け持ち)
+# バージョン 2 のデータセットで骨組みを書き出せる正解の種類 (予測の役割)
 ITEMS_KINDS = ("mask", "point_cloud")
 
-# 条件の無い生成の骨組みのある, 作るの正解の種類 (画像と表)
+# 条件の無い生成の骨組みのある, 生成の正解の種類 (画像と表)
 GENERATE_KINDS = ("image", "table")
 
-# 受け持ちの中の, 辞書で書く項目
+# 役割の中の, 辞書で書く項目
 PART_DICTS = [f"{PART}.target", f"{PART}.target.process",
               f"{PART}.evaluation", f"{PART}.policy", f"{PART}.ready",
               f"{PART}.rank", f"{PART}.group", f"{PART}.anomaly",
               f"{PART}.uplift", f"{PART}.price", f"{PART}.demand"]
 
-# 受け持ちの, 選んで書く項目と選択肢 (手で書いたファイルの確かめ)
+# 役割の, 選んで書く項目と選択肢 (手で書いたファイルの確認)
 PART_CHOICES = {
     f"{PART}.role": ROLES, f"{PART}.unit": UNITS,
     f"{PART}.output": OUTPUTS, f"{PART}.target.source": TARGET_SOURCES,
@@ -81,7 +81,7 @@ READY_TEXTS = [f"{PART}.ready.{name}" for name in (
     "model", "weights", "sha256"
 )]
 
-# 並べるの, 反応の表の列の名前の項目 (利用者, 品物, 時刻, 反応の強さ,
+# ランキングの, 反応の表の列の名前の項目 (利用者, 品物, 時刻, 反応の強さ,
 # 表示だけのフラグ, 提示)
 RANK_COLUMNS = [f"{PART}.rank.{name}" for name in (
     "user", "item", "time", "reaction", "shown", "presentation"
@@ -92,7 +92,7 @@ UPLIFT_COLUMNS = {f"{PART}.uplift.treatment": "処置の列",
                   f"{PART}.uplift.outcome": "結果の列",
                   f"{PART}.uplift.id": "行の id の列"}
 
-# 値段を変える判断の, 列の名前の項目 (値段, 売れた数, 原価, 商品の id,
+# 価格の最適化の, 列の名前の項目 (値段, 売れた数, 原価, 商品の id,
 # 行の id) と文の中の呼び方
 PRICE_COLUMNS = {f"{PART}.price.price": "値段の列",
                  f"{PART}.price.units": "販売数の列",
@@ -100,7 +100,7 @@ PRICE_COLUMNS = {f"{PART}.price.price": "値段の列",
                  f"{PART}.price.product": "商品の id の列",
                  f"{PART}.price.id": "行の id の列"}
 
-# 時間をまたぐ量の判断の, 列の名前の項目 (商品の id, 日付, 売れた数, 在庫
+# 需要の予測と発注の, 列の名前の項目 (商品の id, 日付, 売れた数, 在庫
 # の数, 行の id) と文の中の呼び方
 DEMAND_COLUMNS = {f"{PART}.demand.product": "商品の id の列",
                   f"{PART}.demand.date": "日付の列",
@@ -112,7 +112,7 @@ DEMAND_COLUMNS = {f"{PART}.demand.product": "商品の id の列",
 # 前の期間の売れた数の合計)
 DEMAND_TAKEN = ("demand", "demand_previous")
 
-# 並べるの列の項目の, 文の中の呼び方
+# ランキングの列の項目の, 文の中の呼び方
 RANK_TITLES = dict(zip(RANK_COLUMNS, ("利用者の列", "アイテムの列", "時刻の列",
                                       "反応の強さの列", "表示だけのフラグの列",
                                       "提示の列")))
@@ -141,7 +141,7 @@ COLUMN_LISTS = ["information.columns", f"{PART}.series_by",
 
 def finding(level: str, key: str, message: str) -> dict:
     """
-    確かめの 1 件を作る関数
+    確認の 1 件を作る関数
 
     Parameters
     ----------
@@ -155,7 +155,7 @@ def finding(level: str, key: str, message: str) -> dict:
     Returns
     ----------
     item: dict
-        重さと場所と文
+        重大度と場所と文
     """
     # 画面と文書にそのままの形
     item = {"level": level, "id": key, "message": message}
@@ -177,7 +177,7 @@ def is_names(value: Any) -> bool:
     names: bool
         None か, 文字列だけの並びなら True
     """
-    # 手で書いた YAML の文字列 1 つなどは誤り
+    # 手で書いた YAML の文字列 1 つなどはエラー
     names = value is None or (
         isinstance(value, list) and all(isinstance(v, str) for v in value)
     )
@@ -221,7 +221,7 @@ def check_shape(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (error. 形が崩れていれば他の確かめはしない)
+        確認 (error. 形が崩れていれば他の確認はしない)
     """
     # 分解, タスク, 指標, 意思決定, 列の並び
     found = []
@@ -322,7 +322,7 @@ def check_missing(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (error. 機械学習を使わない出口では, 使うかまでの問いだけ)
+        確認 (error. 機械学習を使わない出口では, 使うかまでの問いだけ)
     """
     # 今の答えのもとで要る問いだけ
     found = []
@@ -350,7 +350,7 @@ def check_issue(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 目指す値の向き
     found = []
@@ -412,7 +412,7 @@ def check_task(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 行動の型に合うタスク
     found = []
@@ -485,9 +485,9 @@ def check_columns(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (列を答え直した後に残った古い名前は error)
+        確認 (列を答え直した後に残った古い名前は error)
     """
-    # 使えるデータの列が無ければ確かめなし
+    # 使えるデータの列が無ければ確認なし
     found: list[dict] = []
     columns = active_value(problem, "information.columns") or []
     if not columns:
@@ -522,7 +522,7 @@ def check_information(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 目的の列そのものを使う, 分かる列と使わない列の重なり
     found = []
@@ -585,7 +585,7 @@ def check_decision(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 型ごとの要る項目と, 数の値の範囲と, 列の名前
     found: list[dict] = []
@@ -706,7 +706,7 @@ def column_amount(field: str, value: str, columns: list[str]) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (列が無ければ error, あれば行ごとの値として読む知らせ)
+        確認 (列が無ければ error, あれば行ごとの値として読む知らせ)
     """
     # 使えるデータの列があれば, その中に
     if columns and value not in columns:
@@ -743,8 +743,8 @@ def is_finite(value: Any) -> bool:
 
 def range_text(field: str, uplift: bool = False) -> str:
     """
-    数で書いた損得と制約の項目の範囲を述べる文を返す関数 (確かめと損得の
-    値の幅の誤りの文で同じ範囲を使うため)
+    数で書いた損得と制約の項目の範囲を述べる文を返す関数 (確認と損得の
+    値の幅のエラーメッセージで同じ範囲を使うため)
 
     Parameters
     ----------
@@ -783,7 +783,7 @@ def uplift_range(value: Any) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (数でないか -1 から 1 の外は error)
+        確認 (数でないか -1 から 1 の外は error)
     """
     # 行動したとき − しないときの当たりの確率なので -1 から 1
     found = []
@@ -812,7 +812,7 @@ def option_findings(decision: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (知らない項目と値, 確率の差で向きが無い, 防げる割合で向きが
+        確認 (知らない項目と値, 確率の差で向きが無い, 防げる割合で向きが
         ある)
     """
     # 手で書いたファイルの知らない項目と値 (空は既定) と, 向きの有無
@@ -869,7 +869,7 @@ def amount_range(field: str, value: Any) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (範囲の外は error)
+        確認 (範囲の外は error)
     """
     # 効果は 0 から 1, 今ある量は 0 以上, 他は正
     found = []
@@ -903,9 +903,9 @@ def check_evaluation(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
-    # 指標が受け持ち, 正解の種類, タスクに合うか
+    # 指標が役割, 正解の種類, タスクに合うか
     found = []
     task = active_value(problem, f"{PART}.task")
     metric = active_value(problem, f"{PART}.evaluation.metric")
@@ -938,7 +938,7 @@ def check_evaluation(problem: dict) -> list[dict]:
             "課題が解けるとは限りません"
         ))
 
-    # 行動が結果を変える判断の, たどり直しだけの確かめ
+    # 行動が結果を変える判断の, たどり直しだけの確認
     decision = active_value(problem, "action.decision") or {}
     method = active_value(problem, "verification.method")
     if decision.get("type") == "select" and method == "backtest":
@@ -971,7 +971,7 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (数でない, 負, 割合の指標で 1 より大きい場合に error)
+        確認 (数でない, 負, 割合の指標で 1 より大きい場合に error)
     """
     # 割合の指標 (正解率と IoU) は 0 から 1, 誤差は 0 以上
     found: list[dict] = []
@@ -1006,17 +1006,17 @@ def check(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (level, id, message) の並び. error, warning, info の順
+        確認 (level, id, message) の並び. error, warning, info の順
     """
-    # 版でない値と新しい版は読み込み無し (読める項目だけを使うと黙って
+    # バージョンでない値と新しいバージョンは読み込み無し (読める項目だけを使うと黙って
     # 読み違えるため)
     message = version_message(problem, "")
     if message:
         found = [finding("error", "format_version", message)]
         return found
 
-    # 版 2 への移行の後, 版 1 の場所に残した知らない指標, 形の崩れと受け
-    # 持ちの数 (あれば他は確かめない), 答えの空, 筋道
+    # バージョン 2 への移行の後, バージョン 1 の場所に残した知らない指標, 形の崩れと役割
+    # の数 (あれば他は確かめない), 答えの空, 筋道
     problem = upgrade_problem(problem)
     shape = check_v1(problem) + check_parts(problem)
     if shape:
@@ -1083,7 +1083,7 @@ def split_errors(
     problem: dict, found: Optional[list[dict]] = None
 ) -> tuple[list[dict], list[dict]]:
     """
-    確かめの error を, 骨組みを組めないものと組めるものに分ける関数
+    確認の error を, 骨組みを組めないものと組めるものに分ける関数
 
     Parameters
     ----------
@@ -1096,11 +1096,11 @@ def split_errors(
     ----------
     blocking: list[dict]
         骨組みを組めない error (受け渡しの値の形か, 学習のスクリプトの組み
-        立てに使う答えの誤り. 版, 形の崩れ, 受け持ちの数の誤りは全て)
+        立てに使う答えのエラー. バージョン, 形の崩れ, 役割の数のエラーは全て)
     exportable: list[dict]
         骨組みを組める error (EXPORTABLE_ERRORS の項目の場所)
     """
-    # 版と形の誤りがあれば, 他の確かめをしていないので全てを組めないものに
+    # バージョンと形のエラーがあれば, 他の確認をしていないので全てを組めないものに
     found = check(problem) if found is None else found
     errors = [item for item in found if item["level"] == "error"]
     if version_message(problem, ""):
@@ -1117,19 +1117,19 @@ def split_errors(
 
 def is_column_part(problem: dict) -> bool:
     """
-    受け持ちが列の予測 (予測するで, 正解の種類が表の列) かを返す関数
+    役割が列の予測 (予測するで, 正解の種類が表の列) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     column: bool
         列の予測か (作り方が既製のモデルをそのままなら False)
     """
-    # 受け持ちと正解の種類の答え (要らない問いの古い答えは除外). 既製の
+    # 役割と正解の種類の答え (要らない問いの古い答えは除外). 既製の
     # モデルをそのまま使う場合は学習しないので除外
     column = active_value(problem, f"{PART}.role") == "predict" and (
         active_value(problem, f"{PART}.target.kind") == "column"
@@ -1140,20 +1140,20 @@ def is_column_part(problem: dict) -> bool:
 
 def is_items_part(problem: dict) -> bool:
     """
-    受け持ちがファイルの組 (予測するで, 正解の種類が画像の領域か点群) かを
+    役割がファイルの組 (予測するで, 正解の種類が画像の領域か点群) かを
     返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     items: bool
-        ファイルの組の受け持ちか
+        ファイルの組の役割か
     """
-    # 受け持ちと正解の種類の答え (要らない問いの古い答えは除外)
+    # 役割と正解の種類の答え (要らない問いの古い答えは除外)
     items = active_value(problem, f"{PART}.role") == "predict" and (
         active_value(problem, f"{PART}.target.kind") in ITEMS_KINDS
     )
@@ -1164,7 +1164,7 @@ def is_items_part(problem: dict) -> bool:
 def location_message(problem: dict, key: str) -> Optional[str]:
     """
     手元のデータ (data) と, その場所 (data.source か data.origin) の型の
-    誤りの文を返す関数
+    エラーメッセージを返す関数
 
     Parameters
     ----------
@@ -1176,7 +1176,7 @@ def location_message(problem: dict, key: str) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        data が辞書でない場合と, 場所が文字でない場合の誤りの文 (無いか
+        data が辞書でない場合と, 場所が文字でない場合のエラーメッセージ (無いか
         合っていれば None)
     """
     # 手で書いたファイルで, data が辞書でない (場所と読み方を持てない) 場合
@@ -1204,7 +1204,7 @@ def choice_label(
     short: bool = False
 ) -> str:
     """
-    選択肢の値を, 画面の選択肢と同じ言葉にする関数 (誤りの文のため)
+    選択肢の値を, 画面の選択肢と同じ言葉にする関数 (エラーメッセージのため)
 
     Parameters
     ----------
@@ -1216,7 +1216,7 @@ def choice_label(
         問題の設定 (渡すと, 同じ値の選択肢から今の答えに合うものを選ぶ.
         指標の loss のように同じ値が 2 つあるため)
     short: bool = False
-        説明の括弧の前だけにするか (受け持ちの名前など)
+        説明の括弧の前だけにするか (役割の名前など)
 
     Returns
     ----------
@@ -1239,21 +1239,21 @@ def choice_label(
 
 def is_pretrained_part(problem: dict) -> bool:
     """
-    受け持ちが既製のモデルをそのまま使う予測, まとめるか並べる (予測する,
+    役割が既製のモデルをそのまま使う予測, まとめるか並べる (予測する,
     まとめるか並べるで, 作り方が既製のモデルをそのまま) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     pretrained: bool
-        一式づくりに渡す値を問う受け持ちか (出力の形と正解の種類は問わ
+        一式づくりに渡す値を問う役割か (出力の形と正解の種類は問わ
         ない. 骨組みの書き出しが画像の分類か群か順位かを確かめる)
     """
-    # 受け持ちと作り方の答え (要らない問いの古い答えは除外)
+    # 役割と作り方の答え (要らない問いの古い答えは除外)
     pretrained = active_value(problem, f"{PART}.role") in (
         "predict", "group", "rank"
     ) and active_value(problem, f"{PART}.method") == "pretrained"
@@ -1263,21 +1263,21 @@ def is_pretrained_part(problem: dict) -> bool:
 
 def is_ready_group_part(problem: dict) -> bool:
     """
-    受け持ちが既製の埋め込みの群分け (まとめるで, 作り方が既製のモデルを
+    役割が既製の埋め込みの群分け (まとめるで, 作り方が既製のモデルを
     そのまま) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     group: bool
-        既製の埋め込みの群分けの骨組みを書き出す受け持ちか (出力の形は
+        既製の埋め込みの群分けの骨組みを書き出す役割か (出力の形は
         問わない. 骨組みの書き出しが群かを確かめる)
     """
-    # 受け持ちと作り方の答え (要らない問いの古い答えは除外)
+    # 役割と作り方の答え (要らない問いの古い答えは除外)
     group = active_value(problem, f"{PART}.role") == "group" and (
         active_value(problem, f"{PART}.method") == "pretrained"
     )
@@ -1292,7 +1292,7 @@ def sha256_of(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -1311,20 +1311,20 @@ def sha256_of(problem: dict) -> Optional[str]:
 
 def is_generate_part(problem: dict) -> bool:
     """
-    受け持ちが条件の無い生成 (作るで, 正解の種類が画像か表) かを返す関数
+    役割が条件の無い生成 (作るで, 正解の種類が画像か表) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     generate: bool
-        画像か表の生成の受け持ちか (出力の形は問わない. 骨組みの書き出しが
+        画像か表の生成の役割か (出力の形は問わない. 骨組みの書き出しが
         正解の種類と同じかを確かめる)
     """
-    # 受け持ちと正解の種類の答え (要らない問いの古い答えは除外)
+    # 役割と正解の種類の答え (要らない問いの古い答えは除外)
     generate = active_value(problem, f"{PART}.role") == "generate" and (
         active_value(problem, f"{PART}.target.kind") in GENERATE_KINDS
     )
@@ -1334,20 +1334,20 @@ def is_generate_part(problem: dict) -> bool:
 
 def is_policy_part(problem: dict) -> bool:
     """
-    受け持ちが続けて行動を選ぶ方策 (効果を見積もるで, 方策と答えた) かを
+    役割が強化学習 (効果を見積もるで, 方策と答えた) かを
     返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     policy: bool
-        方策の受け持ちか
+        方策の役割か
     """
-    # 受け持ちと方策かの答え (要らない問いの古い答えは除外)
+    # 役割と方策かの答え (要らない問いの古い答えは除外)
     policy = active_value(problem, f"{PART}.role") == "effect" and (
         active_value(problem, f"{PART}.autonomous") is True
     )
@@ -1357,21 +1357,21 @@ def is_policy_part(problem: dict) -> bool:
 
 def is_search_part(problem: dict) -> bool:
     """
-    受け持ちが似た写真を探す (並べるで, 作り方が既製のモデルをそのまま)
+    役割が似た写真を探す (並べるで, 作り方が既製のモデルをそのまま)
     かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     search: bool
-        似た写真を探す骨組みを書き出す受け持ちか (出力の形は問わない.
+        似た写真を探す骨組みを書き出す役割か (出力の形は問わない.
         骨組みの書き出しが順位かを確かめる)
     """
-    # 受け持ちと作り方の答え (要らない問いの古い答えは除外)
+    # 役割と作り方の答え (要らない問いの古い答えは除外)
     search = active_value(problem, f"{PART}.role") == "rank" and (
         active_value(problem, f"{PART}.method") == "pretrained"
     )
@@ -1381,17 +1381,17 @@ def is_search_part(problem: dict) -> bool:
 
 def search_findings(problem: dict) -> list[dict]:
     """
-    似た写真を探すの, 検索の判断の型, 件数と待ち時間の上限を確かめる関数
+    似た写真の検索の, 検索の判断の型, 件数と待ち時間の上限を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 並べるで, 既製のモデルをそのまま)
+        問題の設定 (バージョン 2. 並べるで, 既製のモデルをそのまま)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (検索の判断でない, 件数か上限の形の誤り, 書けない項目は
+        確認 (検索の判断でない, 件数か上限の形のエラー, 書けない項目は
         error)
     """
     # 型 (検索の判断だけ)
@@ -1434,21 +1434,21 @@ def search_findings(problem: dict) -> list[dict]:
 
 def is_rank_part(problem: dict) -> bool:
     """
-    受け持ちが学習して並べる (並べるで, 作り方が既製のモデルをそのままで
+    役割が学習して並べる (並べるで, 作り方が既製のモデルをそのままで
     ない) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     rank: bool
-        並べるの骨組みを書き出す受け持ちか (出力の形は問わない. 骨組みの
+        ランキングの骨組みを書き出す役割か (出力の形は問わない. 骨組みの
         書き出しが順位かを確かめる)
     """
-    # 受け持ちと作り方の答え (要らない問いの古い答えは除外)
+    # 役割と作り方の答え (要らない問いの古い答えは除外)
     rank = active_value(problem, f"{PART}.role") == "rank" and (
         active_value(problem, f"{PART}.method") != "pretrained"
     )
@@ -1458,17 +1458,17 @@ def is_rank_part(problem: dict) -> bool:
 
 def check_rank(problem: dict) -> list[dict]:
     """
-    並べるの反応の表の列と, 並べる件数を確かめる関数
+    ランキングの反応の表の列と, 並べる件数を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 並べるで学習する)
+        問題の設定 (バージョン 2. 並べるで学習する)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (使えるデータの列に無い列, 同じ列を 2 つに答えた, 件数が
+        確認 (使えるデータの列に無い列, 同じ列を 2 つに答えた, 件数が
         1 以上の整数でない, は error)
     """
     # 列を答え直した後の古い名前と, 同じ列の答え
@@ -1506,21 +1506,21 @@ def check_rank(problem: dict) -> list[dict]:
 
 def is_group_part(problem: dict) -> bool:
     """
-    受け持ちが学習してまとめる (まとめるで, 作り方が既製のモデルをそのまま
+    役割が学習してまとめる (まとめるで, 作り方が既製のモデルをそのまま
     でない) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     group: bool
-        群分けの骨組みを書き出す受け持ちか (出力の形は問わない. 骨組みの
+        群分けの骨組みを書き出す役割か (出力の形は問わない. 骨組みの
         書き出しが群かを確かめる)
     """
-    # 受け持ちと作り方の答え (要らない問いの古い答えは除外)
+    # 役割と作り方の答え (要らない問いの古い答えは除外)
     group = active_value(problem, f"{PART}.role") == "group" and (
         active_value(problem, f"{PART}.method") != "pretrained"
     )
@@ -1535,12 +1535,12 @@ def check_group(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. まとめるで学習する)
+        問題の設定 (バージョン 2. まとめるで学習する)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (使えるデータの列に無い列, 群を作る列と同じ行を見分ける列,
+        確認 (使えるデータの列に無い列, 群を作る列と同じ行を見分ける列,
         決まった名前の群を作る列と行を見分ける列, 群の数が 2 以上の整数で
         ない, は error)
     """
@@ -1592,12 +1592,12 @@ def check_group_k(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. まとめる)
+        問題の設定 (バージョン 2. まとめる)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (群の数が 2 以上の整数でない, は error)
+        確認 (群の数が 2 以上の整数でない, は error)
     """
     # 群の数は 2 以上の整数
     found: list[dict] = []
@@ -1614,21 +1614,21 @@ def check_group_k(problem: dict) -> list[dict]:
 
 def is_anomaly_part(problem: dict) -> bool:
     """
-    受け持ちが異常の検知 (予測するで, 正解の種類が異常. 作り方が既製の
+    役割が異常の検知 (予測するで, 正解の種類が異常. 作り方が既製の
     モデルをそのままでない) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     anomaly: bool
-        異常の検知の骨組みを書き出す受け持ちか (出力の形は問わない. 確かめ
+        異常の検知の骨組みを書き出す役割か (出力の形は問わない. 確認
         と骨組みの書き出しが度合いかを確かめる)
     """
-    # 受け持ち, 正解の種類と作り方の答え (要らない問いの古い答えは除外)
+    # 役割, 正解の種類と作り方の答え (要らない問いの古い答えは除外)
     anomaly = active_value(problem, f"{PART}.role") == "predict" and (
         active_value(problem, f"{PART}.target.kind") == "anomaly"
         and active_value(problem, f"{PART}.method") != "pretrained"
@@ -1644,12 +1644,12 @@ def check_anomaly(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 異常の検知)
+        問題の設定 (バージョン 2. 異常の検知)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (下の決まりに当たるものは全て error)
+        確認 (下の決まりに当たるものは全て error)
     """
     # 正解は無いか少しだけ, 出力の形は値 (行ごとの度合い)
     found: list[dict] = []
@@ -1729,20 +1729,20 @@ def check_anomaly(problem: dict) -> list[dict]:
 
 def is_uplift_part(problem: dict) -> bool:
     """
-    受け持ちが効果の見積もり (効果を見積もるで, 方策でなく, 今ある記録から
+    役割が効果の見積もり (効果を見積もるで, 方策でなく, 今ある記録から
     効果を見積もる. 作り方が既製のモデルをそのままでない) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     uplift: bool
-        効果の見積もりの骨組みを書き出す受け持ちか
+        効果の見積もりの骨組みを書き出す役割か
     """
-    # 記録で変えたものが値段でない, 今ある記録から学ぶ受け持ち
+    # 記録で変えたものが値段でない, 今ある記録から学ぶ役割
     uplift = is_logged_part(problem) and (
         active_value(problem, f"{PART}.varied") != "price"
     )
@@ -1752,20 +1752,20 @@ def is_uplift_part(problem: dict) -> bool:
 
 def is_logged_part(problem: dict) -> bool:
     """
-    受け持ちが, 効果を見積もるで方策でなく今ある記録から学ぶ (作り方が既製
+    役割が, 効果を見積もるで方策でなく今ある記録から学ぶ (作り方が既製
     のモデルをそのままでない) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     logged: bool
-        効果の見積もりか値段を変える判断か
+        効果の見積もりか価格の最適化か
     """
-    # 受け持ち, 方策か, 集め方と作り方の答え (要らない問いの古い答えは除外)
+    # 役割, 方策か, 集め方と作り方の答え (要らない問いの古い答えは除外)
     logged = active_value(problem, f"{PART}.role") == "effect" and (
         active_value(problem, f"{PART}.autonomous") is not True
         and active_value(problem, f"{PART}.collect") == "log"
@@ -1777,20 +1777,20 @@ def is_logged_part(problem: dict) -> bool:
 
 def is_price_part(problem: dict) -> bool:
     """
-    受け持ちが値段を変える判断 (今ある記録から学び, 記録で変えたものが
+    役割が価格の最適化 (今ある記録から学び, 記録で変えたものが
     値段) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     price: bool
-        値段を変える判断の骨組みを書き出す受け持ちか
+        価格の最適化の骨組みを書き出す役割か
     """
-    # 記録で変えたものが値段の, 今ある記録から学ぶ受け持ち
+    # 記録で変えたものが値段の, 今ある記録から学ぶ役割
     price = is_logged_part(problem) and (
         active_value(problem, f"{PART}.varied") == "price"
     )
@@ -1806,12 +1806,12 @@ def check_uplift(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 効果の見積もり)
+        問題の設定 (バージョン 2. 効果の見積もり)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (下の決まりに当たるものは全て error)
+        確認 (下の決まりに当たるものは全て error)
     """
     # 正解は介入の記録 (処置と結果の組)
     found: list[dict] = []
@@ -1861,12 +1861,12 @@ def treat_findings(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 効果の見積もり)
+        問題の設定 (バージョン 2. 効果の見積もり)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (配る判断でない, 配る数の上限が 1 以上の整数でない, 書けない
+        確認 (配る判断でない, 配る数の上限が 1 以上の整数でない, 書けない
         項目. どれも error)
     """
     # 型と上限 (型は配る判断だけ. 上限に列の名前は書けない)
@@ -1907,15 +1907,15 @@ def uplift_columns(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 効果の見積もり)
+        問題の設定 (バージョン 2. 効果の見積もり)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (使えるデータの列に無い, 見積もりに使う列と重なる, 処置,
+        確認 (使えるデータの列に無い, 見積もりに使う列と重なる, 処置,
         結果, 行の id の列が同じ, 行の id の列の名前の決まり. どれも error)
     """
-    # 使えるデータの列の一覧が無いときの, 列に無いかの確かめの省略
+    # 使えるデータの列の一覧が無いときの, 列に無いかの確認の省略
     found: list[dict] = []
     columns = active_value(problem, "information.columns") or []
     used = active_value(problem, f"{PART}.uplift.columns") or []
@@ -1969,17 +1969,17 @@ def uplift_columns(problem: dict) -> list[dict]:
 
 def check_price(problem: dict) -> list[dict]:
     """
-    値段を変える判断の正解の出どころ, 列, 値段の判断と指標を確かめる関数
+    価格の最適化の正解の出どころ, 列, 値段の判断と指標を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 値段を変える判断)
+        問題の設定 (バージョン 2. 価格の最適化)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (候補が全て上限を超える場合だけ warning, 他は error)
+        確認 (候補が全て上限を超える場合だけ warning, 他は error)
     """
     # 正解は試しに値段を変えた記録 (値段と売れた数の組)
     found: list[dict] = []
@@ -2009,21 +2009,21 @@ def check_price(problem: dict) -> list[dict]:
 
 def price_columns(problem: dict) -> list[dict]:
     """
-    値段を変える判断の列の答えを確かめる関数
+    価格の最適化の列の答えを確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 値段を変える判断)
+        問題の設定 (バージョン 2. 価格の最適化)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (使えるデータの列に無い, 予測に使う列と重なる, 列どうしが
+        確認 (使えるデータの列に無い, 予測に使う列と重なる, 列どうしが
         同じ, 商品の id と行の id の列の名前の決まり, ML-EDA の元の値段の
         列の名前. どれも error)
     """
-    # 使えるデータの列の一覧が無いときの, 列に無いかの確かめの省略
+    # 使えるデータの列の一覧が無いときの, 列に無いかの確認の省略
     found: list[dict] = []
     columns = active_value(problem, "information.columns") or []
     used = active_value(problem, f"{PART}.price.columns") or []
@@ -2086,17 +2086,17 @@ def price_columns(problem: dict) -> list[dict]:
 
 def price_findings(problem: dict) -> list[dict]:
     """
-    値段を変える判断の, 値段の判断の型, 候補と変える幅の上限を確かめる関数
+    価格の最適化の, 値段の判断の型, 候補と変える幅の上限を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 値段を変える判断)
+        問題の設定 (バージョン 2. 価格の最適化)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (値段の判断でない, 候補か上限の形の誤り, 書けない項目は
+        確認 (値段の判断でない, 候補か上限の形のエラー, 書けない項目は
         error. 今の値段の他の候補が全て上限を超える場合は warning)
     """
     # 型 (値段の判断だけ)
@@ -2188,21 +2188,21 @@ def is_finite_number(value: Any) -> bool:
 
 def is_demand_part(problem: dict) -> bool:
     """
-    受け持ちが時間をまたぐ量の判断 (予測するで, 正解の種類が先の期間の需要.
+    役割が需要の予測と発注 (予測するで, 正解の種類が先の期間の需要.
     作り方が既製のモデルをそのままでない) かを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     demand: bool
-        時間をまたぐ量の判断の骨組みを書き出す受け持ちか (出力の形は問わ
-        ない. 確かめと骨組みの書き出しが分布かを確かめる)
+        需要の予測と発注の骨組みを書き出す役割か (出力の形は問わ
+        ない. 確認と骨組みの書き出しが分布かを確かめる)
     """
-    # 受け持ち, 正解の種類と作り方の答え (要らない問いの古い答えは除外)
+    # 役割, 正解の種類と作り方の答え (要らない問いの古い答えは除外)
     demand = active_value(problem, f"{PART}.role") == "predict" and (
         active_value(problem, f"{PART}.target.kind") == "demand"
         and active_value(problem, f"{PART}.method") != "pretrained"
@@ -2213,18 +2213,18 @@ def is_demand_part(problem: dict) -> bool:
 
 def check_demand(problem: dict) -> list[dict]:
     """
-    時間をまたぐ量の判断の正解の出どころ, 出力の形, 列, 期間, 水準と発注の
+    需要の予測と発注の正解の出どころ, 出力の形, 列, 期間, 水準と発注の
     判断を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 時間をまたぐ量の判断)
+        問題の設定 (バージョン 2. 需要の予測と発注)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (発注の数の上限が 0 の場合だけ warning, 他は error)
+        確認 (発注の数の上限が 0 の場合だけ warning, 他は error)
     """
     # 正解は記録の売れた数の列, 出力の形は分布 (分位点)
     found: list[dict] = []
@@ -2254,21 +2254,21 @@ def check_demand(problem: dict) -> list[dict]:
 
 def demand_columns(problem: dict) -> list[dict]:
     """
-    時間をまたぐ量の判断の列の答えを確かめる関数
+    需要の予測と発注の列の答えを確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 時間をまたぐ量の判断)
+        問題の設定 (バージョン 2. 需要の予測と発注)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (使えるデータの列に無い, 予測に使う列と重なる, 列どうしが
+        確認 (使えるデータの列に無い, 予測に使う列と重なる, 列どうしが
         同じ, 商品の id と日付の列の名前の決まり, ML-EDA の足す列の名前.
         どれも error)
     """
-    # 使えるデータの列の一覧が無いときの, 列に無いかの確かめの省略
+    # 使えるデータの列の一覧が無いときの, 列に無いかの確認の省略
     found: list[dict] = []
     columns = active_value(problem, "information.columns") or []
     used = active_value(problem, f"{PART}.demand.columns") or []
@@ -2333,17 +2333,17 @@ def demand_columns(problem: dict) -> list[dict]:
 
 def demand_periods(problem: dict) -> list[dict]:
     """
-    時間をまたぐ量の判断の先の期間の日数と, 学ぶ分位点の水準を確かめる関数
+    需要の予測と発注の先の期間の日数と, 学ぶ分位点の水準を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 時間をまたぐ量の判断)
+        問題の設定 (バージョン 2. 需要の予測と発注)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (日数が 1 以上の整数でない, 水準が 0 より大きく 1 より小さい
+        確認 (日数が 1 以上の整数でない, 水準が 0 より大きく 1 より小さい
         数でないか重なる. どれも error)
     """
     # 先の期間の日数は 1 以上の整数
@@ -2381,17 +2381,17 @@ def demand_periods(problem: dict) -> list[dict]:
 
 def order_findings(problem: dict) -> list[dict]:
     """
-    時間をまたぐ量の判断の, 発注の判断の型, 損と上限を確かめる関数
+    需要の予測と発注の, 発注の判断の型, 損と上限を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 時間をまたぐ量の判断)
+        問題の設定 (バージョン 2. 需要の予測と発注)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (発注の判断でない, 損か上限の形の誤り, 書けない項目は
+        確認 (発注の判断でない, 損か上限の形のエラー, 書けない項目は
         error. 上限が 0 で何も発注しない場合は warning)
     """
     # 型 (発注の判断だけ)
@@ -2452,21 +2452,21 @@ def order_findings(problem: dict) -> list[dict]:
 
 def check_v1(problem: dict) -> list[dict]:
     """
-    版 1 のファイルに書いた, 4 つの他の指標を確かめる関数
+    バージョン 1 のファイルに書いた, 4 つの他の指標を確かめる関数
 
-    版 2 へ移すとき, 4 つの他の指標は移さず版 1 の場所に残す
+    バージョン 2 へ移すとき, 4 つの他の指標は移さずバージョン 1 の場所に残す
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (版 1 の場所に残った指標は error)
+        確認 (バージョン 1 の場所に残った指標は error)
     """
-    # その他と, 版 2 で足した指標は版 1 では知らない指標
+    # その他と, バージョン 2 で足した指標はバージョン 1 では知らない指標
     found = []
     stale = problem.get("evaluation")
     metric = stale.get("metric") if isinstance(stale, dict) else None
@@ -2489,17 +2489,17 @@ def check_v1(problem: dict) -> list[dict]:
 
 def check_parts(problem: dict) -> list[dict]:
     """
-    受け持ちの並びの形と数を確かめる関数
+    役割の並びの形と数を確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     found: list[dict]
-        確かめ (並びでない, 辞書でない, 2 つ以上は error)
+        確認 (並びでない, 辞書でない, 2 つ以上は error)
     """
     # 今は 1 つだけ (段どうしのつなぎを決めていないため)
     found: list[dict] = []
@@ -2530,19 +2530,19 @@ def check_parts(problem: dict) -> list[dict]:
 
 def check_part(problem: dict) -> list[dict]:
     """
-    受け持ちと, 出力の形, 正解の種類, タスクの食い違いを確かめる関数
+    役割と, 出力の形, 正解の種類, タスクの食い違いを確かめる関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
-    # 受け持ちに合わない出力の形と正解の種類 (選択肢に無い値)
+    # 役割に合わない出力の形と正解の種類 (選択肢に無い値)
     found = []
     for key, choices in ((f"{PART}.output", OUTPUTS),
                          (f"{PART}.target.kind", TARGET_KINDS)):
@@ -2608,7 +2608,7 @@ def env_id_of(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -2636,7 +2636,7 @@ def check_consumer(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 自動で決めるのに意思決定の無い場合と, 後段に渡すのに求めるものの無い場合
     found: list[dict] = []
@@ -2674,7 +2674,7 @@ def check_guard(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 解けたと言える指標と同じ名前と, 成功の基準と止める条件への書き忘れ
     found: list[dict] = []
@@ -2729,7 +2729,7 @@ def check_guard_counted(problem: dict, line: Any) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ
+        確認
     """
     # 型を変えた後の古い答えと, % のままの割合の線
     found: list[dict] = []

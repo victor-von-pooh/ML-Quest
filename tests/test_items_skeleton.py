@@ -84,7 +84,7 @@ def kind_problem(kind: str) -> dict:
     problem: dict
         問題の設定
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -99,7 +99,7 @@ def kind_problem(kind: str) -> dict:
     return problem
 
 
-# 正解の種類ごとの, 版 3 で書き出す中身の手順 (大きさを変え, 点を選ぶ)
+# 正解の種類ごとの, バージョン 3 で書き出す中身の手順 (大きさを変え, 点を選ぶ)
 KIND_STEPS = {
     "mask": {"image": [{"op": "resize", "width": 12, "height": 12}]},
     "point_cloud": {
@@ -118,7 +118,7 @@ def write_datasets(root: Path, steps: bool = False) -> dict:
     root: Path
         書き出す場所
     steps: bool
-        中身の手順をかけて版 3 で書くか (既定は版 2)
+        中身の手順をかけてバージョン 3 で書くか (既定はバージョン 2)
 
     Returns
     ----------
@@ -199,7 +199,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
     assert "train.py" in written
     script = (project / "train.py").read_text(encoding="utf-8")
 
-    # 定義は写さず, ML-Found の写しから組み立てる
+    # 定義は写さず, ML-Found のコピーから組み立てる
     assert '"model_spec.yaml"' not in script
     assert "experiment.model_spec_path" in script
     compile(script, "train.py", "exec")
@@ -278,7 +278,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
 
 def test_items_refused() -> None:
     """
-    書き出せない役割と指標の誤りが, make_project と同じ文になることを
+    書き出せない役割と指標のエラーが, make_project と同じ文になることを
     確かめる関数
 
     Parameters
@@ -289,7 +289,7 @@ def test_items_refused() -> None:
     ----------
     None
     """
-    # 作るの点群, その他の指標, 文の正解
+    # 生成の点群, その他の指標, 文の正解
     generate = answer(kind_problem("point_cloud"), "ml.parts.0.role",
                       "generate")
     generate = answer(generate, "ml.parts.0.output", "shape")
@@ -311,7 +311,7 @@ def test_items_refused() -> None:
 
 def test_items_with_data(tmp_path: Path) -> None:
     """
-    版 2 のデータセットを入れ, 雛形に写して学習まで通ることを確かめる
+    バージョン 2 のデータセットを入れ, 雛形に写して学習まで通ることを確かめる
     関数 (ML-Found と PyTorch が無ければ学習は飛ばす)
 
     Parameters
@@ -392,7 +392,7 @@ def test_items_with_data(tmp_path: Path) -> None:
 
 def test_items_version3(tmp_path: Path) -> None:
     """
-    中身の手順をかけた版 3 のデータセットを版 2 と同じく入れ, 手順を見せ,
+    中身の手順をかけたバージョン 3 のデータセットをバージョン 2 と同じく入れ, 手順を見せ,
     雛形に写して学習まで通ることを確かめる関数 (ML-Found と PyTorch が
     無ければ学習は飛ばす)
 
@@ -405,7 +405,7 @@ def test_items_version3(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 入れると読み方は items. 確かめは版と中身の手順の info だけ
+    # 入れると読み方は items. 確認はバージョンと中身の手順の info だけ
     paths = write_datasets(tmp_path / "datasets", steps=True)
     trainable = all(importlib.util.find_spec(name) for name in TRAINING)
     for kind, path in paths.items():
@@ -424,7 +424,7 @@ def test_items_version3(tmp_path: Path) -> None:
         assert all(f"{name}: " in message for name in KIND_STEPS[kind])
         assert project_error(problem) is None
 
-        # 骨組みは写した版 3 を読み, README に版と手順
+        # 骨組みは写したバージョン 3 を読み, README にバージョンと手順
         project = tmp_path / kind
         make_project(problem, project)
         readme = (project / "README.md").read_text(encoding="utf-8")
@@ -435,7 +435,7 @@ def test_items_version3(tmp_path: Path) -> None:
         if not trainable:
             continue
 
-        # 2 エポックの学習と, task.yaml のデータセットの版
+        # 2 エポックの学習と, task.yaml のデータセットのバージョン
         train(project)
         runs = sorted((project / "outputs").glob("*/*/*/task.yaml"))
         assert len(runs) == 1
@@ -448,7 +448,7 @@ def test_items_version3(tmp_path: Path) -> None:
 
 def test_items_newer_version(tmp_path: Path) -> None:
     """
-    知っているより新しい版のデータセットは, 読めないと止めることを
+    知っているより新しいバージョンのデータセットは, 読めないと止めることを
     確かめる関数
 
     Parameters
@@ -460,7 +460,7 @@ def test_items_newer_version(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 4 は新しい ML-Quest の案内. 真偽値の版は版の誤り
+    # バージョン 4 は新しい ML-Quest の案内. 真偽値のバージョンはバージョンのエラー
     newer = tmp_path / "newer"
     newer.mkdir()
     (newer / "dataset.yaml").write_text(
@@ -511,7 +511,7 @@ def check_reported(run: Path, key: str, value: float) -> None:
 
 def check_bundle(project: Path, kind: str) -> None:
     """
-    モデルの定義を書いて学習し, 推論パッケージの確かめが学習の記録と合うことを
+    モデルの定義を書いて学習し, 推論パッケージの確認が学習の記録と合うことを
     確かめる関数 (ML-Inference が無ければ飛ばす)
 
     Parameters
@@ -554,7 +554,7 @@ def check_bundle(project: Path, kind: str) -> None:
     ))
     assert (frame["status"] == "ok").all()
 
-    # 定義は ML-Found が写し (記録の sha256 と同じ中身), 一式も写しから
+    # 定義は ML-Found がコピー (記録の sha256 と同じ中身), 一式もコピーから
     run = runs[0].parent
     copied = (run / "model_spec.yaml").read_bytes()
     source = yaml.safe_load((run / "source.yaml").read_text("utf-8"))
@@ -601,7 +601,7 @@ def check_samples(run: Path, kind: str) -> None:
     ----------
     None
     """
-    # 一覧は版 2 で, 1 件に入力, 予測, 正解
+    # 一覧はバージョン 2 で, 1 件に入力, 予測, 正解
     index = json.loads((run / "samples" / "index.json")
                        .read_text(encoding="utf-8"))
     assert index["format_version"] == 2
@@ -659,7 +659,7 @@ def test_items_mismatch(tmp_path: Path) -> None:
     assert "error" in [item["level"] for item in found["findings"]]
 
     # 列の予測はデータセットを見ない (読めない dataset.yaml でも止まらない)
-    # ただし版 2 を入れると, 分析の確かめで使えないと知らせる
+    # ただしバージョン 2 を入れると, 分析の確認で使えないと知らせる
     column = attach_data(example_problem("総菜を作る量"), str(paths["mask"]))
     assert project_error(column) is None
     found = inspect_data(column)
@@ -671,7 +671,7 @@ def test_items_mismatch(tmp_path: Path) -> None:
     assert project_error(answer(example_problem("総菜を作る量"),
                                 "data.source", str(broken))) is None
 
-    # 版 1 のデータセットを入れたファイルの組の受け持ちも書き出せない
+    # バージョン 1 のデータセットを入れたファイルの組の役割も書き出せない
     old = tmp_path / "old"
     old.mkdir()
     (old / "dataset.yaml").write_text("format_version: 1\n",
@@ -754,8 +754,8 @@ def test_mask_background(tmp_path: Path) -> None:
 
 def test_items_spec_weights(tmp_path: Path) -> None:
     """
-    外部の重みを相対パスで持つ定義でも, ML-Found の写しから組み立てて
-    学習でき, 誤りのある定義は実験の出力先を作る前に止まることを確かめる
+    外部の重みを相対パスで持つ定義でも, ML-Found のコピーから組み立てて
+    学習でき, エラーのある定義は実験の出力先を作る前に止まることを確かめる
     関数
 
     Parameters
@@ -790,7 +790,7 @@ def test_items_spec_weights(tmp_path: Path) -> None:
         yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8"
     )
 
-    # 写しから組み立てて学習し, 推論の一式まで作る (重みは元の定義の場所
+    # コピーから組み立てて学習し, 推論の一式まで作る (重みは元の定義の場所
     # から辿る)
     done = subprocess.run(
         [sys.executable, "train.py", "trainer.epochs=2",
@@ -804,7 +804,7 @@ def test_items_spec_weights(tmp_path: Path) -> None:
     assert (runs[0].parent / "model_spec.yaml").is_file()
     assert (runs[0].parent / "inference" / "inference.yaml").is_file()
 
-    # 誤りのある定義は, 実験の出力先を作る前に止まる
+    # エラーのある定義は, 実験の出力先を作る前に止まる
     spec["nodes"]["conv1"] = dict(spec["nodes"]["conv1"], repeat=2)
     (models / "model.yaml").write_text(
         yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8"
@@ -885,7 +885,7 @@ def test_samples_checked_before_writing(tmp_path: Path) -> None:
     script = (project / "train.py").read_text(encoding="utf-8")
     assert "    return reason\n\n\ndef entry_names" in script
 
-    # 値の確かめ
+    # 値の確認
     assert module.sample_problem("mask", np.array([[0, 255]])) is None
     assert "255" in module.sample_problem("mask", np.array([[0, 300]]))
     assert module.sample_problem("mask", np.array([[0.5]])) is not None

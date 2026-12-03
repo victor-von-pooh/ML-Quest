@@ -65,7 +65,7 @@ def test_copy_and_project(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 写し先に写り, 元の場所も残る
+    # コピー先に写り, 元の場所も残る
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
     problem = attach_data(example_problem("総菜を作る量"), path,
@@ -120,7 +120,7 @@ def test_current_practice(tmp_path: Path) -> None:
     mean = answer(problem, "action.current", {"type": "mean", "periods": 7})
     assert inspect_data(mean)["baseline"]["rows"] == 4 * 39
 
-    # 答えの形の誤りと, 振り分けに k 期前は使えない
+    # 答えの形のエラーと, 振り分けに k 期前は使えない
     with pytest.raises(ValueError, match="1 以上"):
         answer(problem, "action.current", {"type": "lag", "periods": 0})
     with pytest.raises(ValueError, match="列にありません"):
@@ -205,7 +205,7 @@ def test_recipe_read_options(tmp_path: Path) -> None:
 def test_recipe_round_trip(tmp_path: Path) -> None:
     """
     問題の設定からのレシピの雛形が ML-EDA で書き出せ, データの分析で変えた
-    レシピを書き戻せることを確かめる関数
+    レシピを反映できることを確かめる関数
 
     Parameters
     ----------
@@ -253,10 +253,10 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
         "op": "drop_columns", "columns": ["customers"]
     }
 
-    # 書き戻したレシピは次の雛形になる (往復で同じ)
+    # 反映したレシピは次の雛形になる (往復で同じ)
     assert recipe_from(result["problem"])["recipe"] == changed
 
-    # 目的の列とタスクは書き戻し, 使ってはいけない列と漏れは食い違い
+    # 目的の列とタスクは反映し, 使ってはいけない列と漏れは食い違い
     other = dict(recipe, target="customers", steps=[
         {"op": "lag", "columns": ["customers"], "lags": [1],
          "by": ["store", "item"], "time": "date", "freq": "86400s"},
@@ -278,7 +278,7 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
 
 def test_make_project_data_checks(tmp_path: Path) -> None:
     """
-    雛形を書き出すとき, データの写しも上書きの確かめに入り, 写した問題の
+    雛形を書き出すとき, データのコピーも上書きの確認に入り, 写した問題の
     設定がプロジェクトのデータを指すことを確かめる関数
 
     Parameters
@@ -318,7 +318,7 @@ def test_make_project_data_checks(tmp_path: Path) -> None:
 
 def test_make_project_open_errors(tmp_path: Path) -> None:
     """
-    入れたデータの確かめに error が残ると, 確かめ (accept_errors) 無しでは
+    入れたデータの確認に error が残ると, 確認 (accept_errors) 無しでは
     書き出さず, 確かめて書き出すと README に一覧を残すことを確かめる関数
 
     Parameters
@@ -339,8 +339,8 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
     readme = (tmp_path / "clean" / "README.md").read_text("utf-8")
     assert "残っていた直すところ" not in readme
 
-    # 入れた後に消えたデータは, 問題の設定の確かめ (check) では分からず,
-    # 入れたデータの確かめの error
+    # 入れた後に消えたデータは, 問題の設定の確認 (check) では分からず,
+    # 入れたデータの確認の error
     path.unlink()
     errors = open_errors(problem)
     assert errors and all(item["level"] == "error" for item in errors)
@@ -360,7 +360,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
 
 def test_make_project_check_errors(tmp_path: Path) -> None:
     """
-    問題の設定の確かめの error のうち, 雛形を組めるもの (確かめ方, 損得
+    問題の設定の確認の error のうち, 雛形を組めるもの (確かめ方, 損得
     など) は「それでも書き出す」で書き出せ, 組めないもの (目的変数など) は
     止まることと, 覚えておいた分析の結果を渡せることを確かめる関数
 
@@ -415,8 +415,8 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
     assert not (tmp_path / "broken").exists()
 
 
-# 問いと確かめの項目の場所ごとの, 骨組みを組める error か (新しい問いや
-# 確かめの場所は, ここに足さないとテストが落ちる)
+# 問いと確認の項目の場所ごとの, 骨組みを組める error か (新しい問いや
+# 確認の場所は, ここに足さないとテストが落ちる)
 EXPORTABLE_IDS = {
     "issue.owner", "issue.pain", "issue.current", "issue.kpi.name",
     "issue.kpi.unit", "issue.kpi.current", "issue.kpi.target",
@@ -576,8 +576,8 @@ def test_exportable_script(tmp_path: Path, case: str) -> None:
 
 def test_data_decision_error(tmp_path: Path) -> None:
     """
-    入れたデータの確かめにだけ損得と制約の error が残ると, 意思決定の既定値
-    を付けず, README がデータの確かめの直すところとして書くことを確かめる
+    入れたデータの確認にだけ損得と制約の error が残ると, 意思決定の既定値
+    を付けず, README がデータの確認の直すところとして書くことを確かめる
     関数
 
     Parameters
@@ -589,7 +589,7 @@ def test_data_decision_error(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 問題の設定の確かめには error が無く, 受け渡しの値は作れる
+    # 問題の設定の確認には error が無く, 受け渡しの値は作れる
     problem = example_problem("総菜を作る量")
     handoff(problem)
     inspected = {"key": inspect_key(problem), "findings": [
@@ -609,7 +609,7 @@ def test_data_decision_error(tmp_path: Path) -> None:
 
 def test_inspect_key_directory(tmp_path: Path) -> None:
     """
-    分析の結果の印が, ディレクトリの中のファイルの変化でも変わることを
+    分析の結果のハッシュ値が, ディレクトリの中のファイルの変化でも変わることを
     確かめる関数
 
     Parameters
@@ -621,7 +621,7 @@ def test_inspect_key_directory(tmp_path: Path) -> None:
     ----------
     None
     """
-    # サブディレクトリの中のファイルを足すと印が変わる
+    # サブディレクトリの中のファイルを足すとハッシュ値が変わる
     folder = tmp_path / "images" / "circle"
     folder.mkdir(parents=True)
     (folder / "a.png").write_bytes(b"a")
@@ -681,7 +681,7 @@ class VanishingEntry:
 
     def stat(self) -> os.stat_result:
         """
-        大きさと時刻を返す関数 (消えた扱いなら誤り). 呼んだ数を数える
+        大きさと時刻を返す関数 (消えた扱いならエラー). 呼んだ数を数える
 
         Parameters
         ----------
@@ -692,7 +692,7 @@ class VanishingEntry:
         found: os.stat_result
             元の項目の値
         """
-        # 呼んだ数と, 消えた扱いの誤り
+        # 呼んだ数と, 消えた扱いのエラー
         STAT_CALLS.append(self.name)
         if self.vanish:
             raise FileNotFoundError(self.path)
@@ -734,7 +734,7 @@ class VanishingScan:
         Parameters
         ----------
         *args: object
-            誤りの情報 (使わない)
+            エラーの情報 (使わない)
 
         Returns
         ----------
@@ -753,7 +753,7 @@ def test_data_stat_vanished_and_many(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    データの印で, たどった後に消えたファイルを飛ばし, 上限を超えるファイル
+    データの目印で, たどった後に消えたファイルを飛ばし, 上限を超えるファイル
     は大きさと時刻を見ずに打ち切ることを確かめる関数
 
     Parameters
@@ -818,7 +818,7 @@ def test_unanswered_use() -> None:
 
 def test_amount_finite() -> None:
     """
-    損得の値の非数と無限大を誤りにすることを確かめる関数
+    損得の値の非数と無限大をエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -845,7 +845,7 @@ def test_amount_finite() -> None:
 
 def test_copy_rules(tmp_path: Path) -> None:
     """
-    写し先が相対パスか元のディレクトリの中なら誤りにし, 読めなければ写しを
+    コピー先が相対パスか元のディレクトリの中ならエラーにし, 読めなければコピーを
     残さないことを確かめる関数
 
     Parameters
@@ -857,7 +857,7 @@ def test_copy_rules(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 相対パスの写し先と, 読めないファイルの写しの後始末
+    # 相対パスのコピー先と, 読めないファイルのコピーの後始末
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
     problem = example_problem("総菜を作る量")
@@ -914,8 +914,8 @@ def test_current_practice_calendar(tmp_path: Path) -> None:
 
 def test_copy_again(tmp_path: Path) -> None:
     """
-    入れ直しで, 今の写しを壊さず, 古い写しを片付け, 中身の違う同じ名前の
-    ファイルを写し直すことを確かめる関数
+    入れ直しで, 今のコピーを壊さず, 古いコピーを片付け, 中身の違う同じ名前の
+    ファイルをコピーし直すことを確かめる関数
 
     Parameters
     ----------
@@ -926,7 +926,7 @@ def test_copy_again(tmp_path: Path) -> None:
     ----------
     None
     """
-    # .. で終わる場所は写し先の外に出ない
+    # .. で終わる場所はコピー先の外に出ない
     pytest.importorskip("ml_eda")
     (tmp_path / "src" / "d1").mkdir(parents=True)
     first = daily_csv(tmp_path / "src" / "d1")
@@ -945,7 +945,7 @@ def test_copy_again(tmp_path: Path) -> None:
         pass
     assert (store / "problem.yaml").read_text("utf-8") == "keep"
 
-    # 同じ名前の読めないファイルを入れ直しても, 今の写しは残る
+    # 同じ名前の読めないファイルを入れ直しても, 今のコピーは残る
     problem = attach_data(problem, first, copy_to=copies)
     current = Path(get_value(problem, "data.source"))
     broken = tmp_path / "d3" / "sozai.csv"
@@ -955,8 +955,8 @@ def test_copy_again(tmp_path: Path) -> None:
         attach_data(problem, broken, copy_to=copies)
     assert current.read_bytes() == first.read_bytes()
 
-    # 変わっていない同じファイルは写し直さない. 大きさと時刻が同じでも
-    # 別の場所のファイルは写し直す
+    # 変わっていない同じファイルはコピーし直さない. 大きさと時刻が同じでも
+    # 別の場所のファイルはコピーし直す
     again = attach_data(problem, first, copy_to=copies)
     assert get_value(again, "data.source") == str(current)
     other = tmp_path / "d2" / "sozai.csv"
@@ -969,7 +969,7 @@ def test_copy_again(tmp_path: Path) -> None:
         other.read_bytes()
     )
 
-    # 古い写しの片付けと, 写しが消えたら元の場所
+    # 古いコピーの片付けと, コピーが消えたら元の場所
     prune_copies(copies, get_value(moved, "data.source"))
     assert [p.name for p in copies.iterdir()] == [
         Path(get_value(moved, "data.source")).parent.name
@@ -980,7 +980,7 @@ def test_copy_again(tmp_path: Path) -> None:
 
 def test_prune_keeps_other_files(tmp_path: Path) -> None:
     """
-    片付けが写しでないファイルを消さず, 写し先の中の別のファイルを入れると
+    片付けがコピーでないファイルを消さず, コピー先の中の別のファイルを入れると
     前の元の場所を引き継がないことを確かめる関数
 
     Parameters
@@ -992,7 +992,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 写し先に利用者のファイルがある
+    # コピー先に利用者のファイルがある
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
     copies = tmp_path / "copies"
@@ -1008,7 +1008,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="コピー先そのもの"):
         attach_data(problem, copies, copy_to=copies)
 
-    # 写し先の中の別のファイルは元の場所を持たない
+    # コピー先の中の別のファイルは元の場所を持たない
     other = copies / "other.csv"
     other.write_bytes(path.read_bytes())
     inside = attach_data(problem, other, copy_to=copies)
@@ -1018,7 +1018,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
 
 def test_recipe_target_dropped() -> None:
     """
-    目的変数を落とすレシピを誤りにし, 前の目的変数を落とすと選ぶと最後の
+    目的変数を落とすレシピをエラーにし, 前の目的変数を落とすと選ぶと最後の
     手順で落とすことを確かめる関数
 
     Parameters
@@ -1072,7 +1072,7 @@ def test_recipe_target_dropped() -> None:
 def test_record_project(tmp_path: Path) -> None:
     """
     書き出したプロジェクトの記録が config の場所の絶対パスになり, 受け渡し
-    に出て, プロジェクトの写しには入らないことを確かめる関数
+    に出て, プロジェクトのコピーには入らないことを確かめる関数
 
     Parameters
     ----------
@@ -1107,14 +1107,14 @@ def test_record_project(tmp_path: Path) -> None:
     save_problem(recorded, tmp_path / "problem.yaml")
     assert handoff(load_problem(tmp_path / "problem.yaml")) == stages
 
-    # 書き出し直すと, プロジェクトの写しには記録を入れず, 記録は置き換え
+    # 書き出し直すと, プロジェクトのコピーには記録を入れず, 記録は置き換え
     other = tmp_path / "other"
     make_project(recorded, other)
     assert "project" not in load_problem(other)
     again = record_project(recorded, other)
     assert again["project"]["path"] == str(other.resolve())
 
-    # 崩した記録と相対パスは「記録が無い」. config が無ければ誤り
+    # 崩した記録と相対パスは「記録が無い」. config が無ければエラー
     broken = dict(recorded, project={"path": "rel", "dataset": 3})
     assert handoff(broken)["project"] == {"path": None}
     assert handoff(broken)["data"]["project_dataset"] is None
@@ -1203,7 +1203,7 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 書いていない: 印 (TODO) でなく理由の注記
+    # 書いていない: 目印 (TODO) でなく理由の注記
     project = tmp_path / "plain"
     make_project(example_problem("総菜を作る量"), project)
     script = (project / "train.py").read_text("utf-8")
@@ -1289,7 +1289,7 @@ def test_problem_origin(tmp_path: Path) -> None:
     assert problem_origin(copied) == original
     assert "origin" not in problem
 
-    # 写しから書き出し直すと元を指したまま. 渡せば置き換え
+    # コピーから書き出し直すと元を指したまま. 渡せば置き換え
     other = tmp_path / "other"
     make_project(copied, other)
     assert problem_origin(load_problem(other)) == original
@@ -1309,7 +1309,7 @@ def test_problem_origin(tmp_path: Path) -> None:
     # 元の問題の設定に記録しても, origin は入らない
     assert "origin" not in record_project(problem, project)
 
-    # 崩した値と相対パスは無いものとして扱う. 自分を指す場所と空は誤り
+    # 崩した値と相対パスは無いものとして扱う. 自分を指す場所と空はエラー
     assert problem_origin(dict(copied, origin="rel/problem.yaml")) is None
     assert problem_origin(dict(copied, origin=3)) is None
     with pytest.raises(ValueError, match="コピーです"):
@@ -1323,7 +1323,7 @@ def test_problem_origin(tmp_path: Path) -> None:
                                    {"path": "a.csv"}])
 def test_data_location_type(tmp_path: Path, key: str, value: Any) -> None:
     """
-    文字でないデータの場所が確かめの誤りになり, 分析と書き出しの関数が
+    文字でないデータの場所が確認のエラーになり, 分析と書き出しの関数が
     Python の型の例外で止まらないことを確かめる関数
 
     Parameters
@@ -1339,7 +1339,7 @@ def test_data_location_type(tmp_path: Path, key: str, value: Any) -> None:
     ----------
     None
     """
-    # 手で書いた場所 (元の場所の誤りでは, 写しは文字)
+    # 手で書いた場所 (元の場所のエラーでは, コピーは文字)
     problem = example_problem("総菜を作る量")
     problem["data"] = {"source": str(tmp_path / "missing.csv"),
                        "loader": "csv"}
@@ -1348,7 +1348,7 @@ def test_data_location_type(tmp_path: Path, key: str, value: Any) -> None:
     assert [item["id"] for item in found] == [f"data.{key}"]
     assert "場所を文字で" in found[0]["message"]
 
-    # 分析は誤りを返し, 受け渡しと書き出しは確かめの誤りの文で止まる
+    # 分析はエラーを返し, 受け渡しと書き出しは確認のエラーメッセージで止まる
     assert isinstance(inspect_key(problem), str)
     inspected = inspect_data(problem)
     assert [item["id"] for item in inspected["findings"]] == [f"data.{key}"]
@@ -1361,7 +1361,7 @@ def test_data_location_type(tmp_path: Path, key: str, value: Any) -> None:
             call()
     assert not (tmp_path / "project").exists()
 
-    # ファイルの組の受け持ちの下書きも同じ
+    # ファイルの組の役割の下書きも同じ
     items = answer(answer(problem, "ml.parts.0.target.kind", "mask"),
                    "ml.parts.0.output", "region")
     items = answer(items, "ml.parts.0.evaluation.metric", "iou")
@@ -1372,7 +1372,7 @@ def test_data_location_type(tmp_path: Path, key: str, value: Any) -> None:
 @pytest.mark.parametrize("value", ["/data/a.csv", ["a.csv"], 3, True])
 def test_data_not_dict(tmp_path: Path, value: Any) -> None:
     """
-    手元のデータの項目が辞書でない問題の設定が確かめの誤りになり, 分析と
+    手元のデータの項目が辞書でない問題の設定が確認のエラーになり, 分析と
     書き出しの関数が型の例外で止まらないことを確かめる関数
 
     Parameters
@@ -1386,14 +1386,14 @@ def test_data_not_dict(tmp_path: Path, value: Any) -> None:
     ----------
     None
     """
-    # 形の誤り (他の確かめはしない)
+    # 形のエラー (他の確認はしない)
     problem = example_problem("総菜を作る量")
     problem["data"] = value
     found = [item for item in check(problem) if item["level"] == "error"]
     assert [item["id"] for item in found] == ["data"]
     assert "辞書" in found[0]["message"]
 
-    # 分析は誤りを返し, 受け渡しと書き出しは確かめの誤りの文で止まる
+    # 分析はエラーを返し, 受け渡しと書き出しは確認のエラーメッセージで止まる
     assert isinstance(inspect_key(problem), str)
     assert [item["id"] for item in inspect_data(problem)["findings"]] == [
         "data"
@@ -1409,8 +1409,8 @@ def test_data_not_dict(tmp_path: Path, value: Any) -> None:
 
 def test_public_copy_name_and_key(tmp_path: Path) -> None:
     """
-    写しの名前の形 (COPY_NAME) と分析の結果の印 (inspect_key) が公開の口
-    から取れ, 写しと結果の印に合うことを確かめる関数
+    コピーの名前の形 (COPY_NAME) と分析の結果のハッシュ値 (inspect_key) が公開の名前
+    から取れ, コピーと結果のハッシュ値に合うことを確かめる関数
 
     Parameters
     ----------
@@ -1421,14 +1421,14 @@ def test_public_copy_name_and_key(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 公開の口は中の名前と同じもの
+    # 公開の名前は中の名前と同じもの
     import ml_quest
 
     assert ml_quest.COPY_NAME is data_module.COPY_NAME
     assert ml_quest.inspect_key is data_module.inspect_key
     assert {"COPY_NAME", "inspect_key"} <= set(ml_quest.__all__)
 
-    # 写しのサブディレクトリの名前は COPY_NAME の形で, 結果の key と同じ印
+    # コピーのサブディレクトリの名前は COPY_NAME の形で, 結果の key と同じハッシュ値
     pytest.importorskip("ml_eda")
     source = tmp_path / "sales.csv"
     source.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")

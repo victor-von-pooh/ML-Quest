@@ -16,7 +16,7 @@ from ml_quest import (
     questions, record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の表の, 群の数と群ごとの行の数
@@ -37,7 +37,7 @@ GUARD_IDS = ["issue.guard.name", "issue.guard.unit", "issue.guard.better",
 
 def group_problem() -> dict:
     """
-    見本の課題から, まとめるの役割の問題の設定を作る関数
+    見本の課題から, クラスタリングの役割の問題の設定を作る関数
 
     Parameters
     ----------
@@ -50,7 +50,7 @@ def group_problem() -> dict:
         安定性の求め方に答えた問題の設定 (データは入れていない. 見本の
         ガードレール指標の答えは残す)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("解約の引き止め")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -160,7 +160,7 @@ def load_script(project: Path) -> dict:
 
 def test_group_questions() -> None:
     """
-    まとめるの問いが, まとめるで学習するときだけ出て, ガードレール指標の問いが
+    クラスタリングの問いが, まとめるで学習するときだけ出て, ガードレール指標の問いが
     出ず, 足りない答えと食い違いを確かめることを確かめる関数
 
     Parameters
@@ -189,14 +189,14 @@ def test_group_questions() -> None:
         f"{PART}.group.columns"
     )
 
-    # 見本に残した守る指標の答えは使わない (確かめにも要約にも出ない)
+    # 見本に残した守る指標の答えは使わない (確認にも要約にも出ない)
     assert problem["issue"]["guard"]["name"]
     assert not [item for item in check(problem)
                 if item["id"].startswith("issue.guard")]
     assert not any(sentence.startswith("ガードレール指標")
                    for sentence in describe(problem))
 
-    # 機械学習を使わない場合と他の受け持ちでは守る指標を問い, 群の問いは
+    # 機械学習を使わない場合と他の役割では守る指標を問い, 群の問いは
     # 問わない
     for other in (example_problem("解約の引き止め"),
                   answer(problem, "ml.use", False),
@@ -284,7 +284,7 @@ def test_group_names_match_eda() -> None:
 
 def test_group_handoff() -> None:
     """
-    まとめるの問題の設定が渡せ, 分割は無作為で, グループ分けに使う列, グループの数と安定性
+    クラスタリングの問題の設定が渡せ, 分割は無作為で, グループ分けに使う列, グループの数と安定性
     の求め方が渡り, ガードレール指標と意思決定が None になることを確かめる関数
 
     Parameters
@@ -295,7 +295,7 @@ def test_group_handoff() -> None:
     ----------
     None
     """
-    # 誤りが無く, 書き出せる. 監視は valid/silhouette
+    # エラーが無く, 書き出せる. 監視は valid/silhouette
     problem = group_problem()
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
@@ -322,7 +322,7 @@ def test_group_handoff() -> None:
     assert handoff(plain)["group"]["id"] is None
     assert handoff(answer(problem, f"{PART}.group.k", 4.0))["group"]["k"] == 4
 
-    # 他の受け持ちと, 既製のモデルをそのまま使うまとめるでは None
+    # 他の役割と, 既製のモデルをそのまま使うまとめるでは None
     assert handoff(example_problem("総菜を作る量"))["group"] is None
     ready = answer(problem, f"{PART}.method", "pretrained")
     for key, value in (("library", "torchvision"), ("model", "resnet18"),
@@ -363,7 +363,7 @@ def test_group_errors(tmp_path: Path) -> None:
 
 def test_apply_group(tmp_path: Path) -> None:
     """
-    グループの選び方を書き戻すと, 答え, 確かめ, 受け渡しと雛形の config が
+    グループの選び方を反映すると, 答え, 確認, 受け渡しと雛形の config が
     選んだ値と同じになり, 変えた点の文が残ることを確かめる関数
 
     Parameters
@@ -375,7 +375,7 @@ def test_apply_group(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 全ての鍵を書き戻す (元は変えない. 群の数の 5.0 は 5)
+    # 全ての鍵を反映する (元は変えない. 群の数の 5.0 は 5)
     problem = group_problem()
     chosen = {"columns": ["visits", "region"], "id": "spend", "k": 5.0,
               "stability": "sample"}
@@ -420,7 +420,7 @@ def test_apply_group(tmp_path: Path) -> None:
 
 def test_apply_group_refuses() -> None:
     """
-    グループの選び方の形の誤りと, まとめるの確かめを通らない値と, まとめるで
+    グループの選び方の形のエラーと, クラスタリングの確認を通らない値と, まとめるで
     学習しない役割を断ることを確かめる関数
 
     Parameters
@@ -431,7 +431,7 @@ def test_apply_group_refuses() -> None:
     ----------
     None
     """
-    # 形の誤り
+    # 形のエラー
     problem = group_problem()
     for group, words in (
         (["spend"], "辞書"), ({"size": 3}, "size"),
@@ -446,7 +446,7 @@ def test_apply_group_refuses() -> None:
         with pytest.raises(ValueError, match=words):
             apply_group(problem, group)
 
-    # まとめるの確かめ (決まった名前, 重なり, 群の数) を通らない値
+    # クラスタリングの確認 (決まった名前, 重なり, 群の数) を通らない値
     named = answer(problem, "information.columns", [*COLUMNS, *GROUP_TAKEN])
     for group, words in (
         ({"columns": ["spend", "share"]}, "グループの要約"),
@@ -467,7 +467,7 @@ def test_apply_group_refuses() -> None:
         "spend", "visits"
     ]
 
-    # まとめるでない受け持ちと, レシピの書き戻しの誤り
+    # まとめるでない役割と, レシピの反映のエラー
     with pytest.raises(ValueError, match="「クラスタリング」の役割で"):
         apply_group(example_problem("総菜を作る量"), {"k": 4})
     with pytest.raises(ValueError):
@@ -476,8 +476,8 @@ def test_apply_group_refuses() -> None:
 
 def test_group_project(tmp_path: Path) -> None:
     """
-    データを入れないまとめるの問題の設定から雛形を書き出し, config,
-    README, スクリプトが表の置き場と列を指すことと, 表が無ければ案内して
+    データを入れないクラスタリングの問題の設定から雛形を書き出し, config,
+    README, スクリプトが表の保存場所と列を指すことと, 表が無ければ案内して
     止まることを確かめる関数
 
     Parameters
@@ -536,7 +536,7 @@ def test_group_project(tmp_path: Path) -> None:
         assert words in readme, words
     assert "ガードレール指標" not in readme
 
-    # 表が無ければ, 置き場を案内して止まる
+    # 表が無ければ, 保存場所を案内して止まる
     for name in ("torch", "ml_eda", "ml_found"):
         pytest.importorskip(name)
     done = run_script(project)
@@ -657,9 +657,9 @@ def test_group_functions(tmp_path: Path) -> None:
 
 def test_group_training(tmp_path: Path) -> None:
     """
-    まとめるの雛形を書き換えずに仮のモデルで学び, シルエット係数で最良を
+    クラスタリングの雛形を書き換えずに仮のモデルで学び, シルエット係数で最良を
     選び, グループの安定性とグループの要約, グループの割り当てを残すことと, 標本を変えて
-    数える場合と, 大きさの合わない定義で出力先を作る前に止まることを確かめ
+    数える場合と, 大きさの合わない定義で出力先を作る前に止まることを確認
     る関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters
@@ -810,7 +810,7 @@ def test_group_training(tmp_path: Path) -> None:
 
 def check_bundle(run: Path, dataset: Path) -> None:
     """
-    定義で学んだ実験の中にグループ分けの一式 (版 9) ができ, 学習の表の割り当て
+    定義で学んだ実験の中にグループ分けの一式 (バージョン 9) ができ, 学習の表の割り当て
     直しと一式の推論のグループとグループの要約が, 実験の割り当てとグループの要約と同じこと
     を確かめる関数 (ML-Inference が無ければ飛ばす)
 
@@ -825,7 +825,7 @@ def check_bundle(run: Path, dataset: Path) -> None:
     ----------
     None
     """
-    # 一式は版 9 (群の中心から遠い行の閾値を持てば版 16) で, 学習の表の
+    # 一式はバージョン 9 (群の中心から遠い行の閾値を持てばバージョン 16) で, 学習の表の
     # 割り当て直しが全て同じ
     pytest.importorskip("ml_inference")
     from ml_inference import group_summary, predict
@@ -901,7 +901,7 @@ def check_bundle_skips(project: Path, run: Path, root: Path) -> None:
     assert "定義を実験にコピーできなかった" in info[-1]
     assert not copied.exists()
 
-    # 埋め込みの出力の無い定義は, ML-Inference の誤りを警告に残す
+    # 埋め込みの出力の無い定義は, ML-Inference のエラーを警告に残す
     shutil.copytree(run, copied, ignore=shutil.ignore_patterns("inference"))
     written = yaml.safe_load((copied / "model_spec.yaml")
                              .read_text(encoding="utf-8"))
@@ -918,7 +918,7 @@ def check_bundle_skips(project: Path, run: Path, root: Path) -> None:
     assert "embedding" in warning[-1]
     assert not (copied / "inference").exists()
 
-    # 成果物の欠けた実験も, ML-Inference の誤りを警告に残す
+    # 成果物の欠けた実験も, ML-Inference のエラーを警告に残す
     lacking = root / "lacking"
     shutil.copytree(run, lacking, ignore=shutil.ignore_patterns("inference"))
     (lacking / "group_centers.json").unlink()

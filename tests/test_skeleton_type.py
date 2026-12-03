@@ -14,7 +14,7 @@ EXPECTED = {
     "問い合わせの振り分け (機械学習なし)": None,
 }
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 
@@ -51,7 +51,7 @@ def test_skeleton_type_answers() -> None:
     ----------
     None
     """
-    # 列の予測から, 正解の種類と受け持ちと作り方を変える
+    # 列の予測から, 正解の種類と役割と作り方を変える
     base = example_problem("総菜を作る量")
     cases = [
         ({f"{PART}.target.kind": "mask"}, "items"),

@@ -233,7 +233,7 @@ def test_triage_alternatives(tmp_path: Path) -> None:
 
 def test_errors() -> None:
     """
-    幅を渡せない意思決定, 項目, 幅の誤りで止まることを確かめる関数
+    幅を渡せない意思決定, 項目, 幅のエラーで止まることを確かめる関数
 
     Parameters
     ----------

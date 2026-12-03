@@ -56,7 +56,7 @@ jobs:
   # 骨組みが使う段階のライブラリの main と, 方策の骨組みの Gymnasium と,
   # 画像の生成の骨組みの FID の pytorch-fid. FID の重みは取らない) と,
   # Excel の読み方のテスト (openpyxl). 上のジョブではこれらを入れないので
-  # 飛ばされる. 飛ばしたテストがあれば誤りにする
+  # 飛ばされる. 飛ばしたテストがあれば失敗にする
   train:
     runs-on: ubuntu-latest
     steps:
@@ -66,7 +66,7 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: pyproject.toml
-      # ML-Inference の依存の ML-EDA は版を固定しない git の main で, data の
+      # ML-Inference の依存の ML-EDA はバージョンを固定しない git の main で, data の
       # 固定と同じ名前を 2 つの場所から入れられないので, 依存は入れずに入れる
       - run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
@@ -77,11 +77,11 @@ jobs:
             "ml-inference @ git+https://github.com/victor-von-pooh/ML-Inference.git"
       # 足りない依存と, 学習のテストが黙って道を分ける名前 (find_spec で見る
       # ので SKIPPED にならない) が全て読めることの確認. ML-Inference の main が
-      # 新しい ML-EDA を要るようになったら, data の ML-EDA の固定を上げる
+      # 新しい ML-EDA を要るようになったら, data の ML-EDA の固定を更新する
       - run: |
           pip check
           python -c "import ml_found, ml_modelcontrol, ml_inference, ml_eda, torch, PIL, pyarrow, openpyxl, gymnasium, pytorch_fid"
-      # pipefail で pytest の誤りを止める
+      # pytest が失敗したらジョブを止める
       - shell: bash
         run: pytest -q -rs | tee pytest.log
       - name: 飛ばしたテストが無いことの確認

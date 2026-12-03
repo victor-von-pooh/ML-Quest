@@ -17,7 +17,7 @@ from ml_quest import (
 from ml_quest.data import TABLE_LOADERS
 from ml_quest.handoff import model_example
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の表の行の数
@@ -50,7 +50,7 @@ def table_problem() -> dict:
         作るで正解の種類と出力の形が表, 指標が列ごとの分布の近さの問題の
         設定 (データは入れていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -106,7 +106,7 @@ def attached(root: Path) -> dict:
     Parameters
     ----------
     root: Path
-        データと写しを置く場所
+        データとコピーを置く場所
 
     Returns
     ----------
@@ -239,7 +239,7 @@ def test_table_handoff() -> None:
     ----------
     None
     """
-    # 誤りが無く, 書き出せる. 監視は valid/column_distance
+    # エラーが無く, 書き出せる. 監視は valid/column_distance
     problem = table_problem()
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
@@ -300,7 +300,7 @@ def test_table_errors(tmp_path: Path) -> None:
 
 def test_table_recipe() -> None:
     """
-    表の生成のレシピの雛形が目的変数の無い無作為の分割で, 書き戻すと
+    表の生成のレシピの雛形が目的変数の無い無作為の分割で, 反映すると
     そのまま返り, 食い違いを知らせることを確かめる関数
 
     Parameters
@@ -323,7 +323,7 @@ def test_table_recipe() -> None:
     assert any("drop_columns" in note for note in start["notes"])
     assert not any("resize" in note for note in start["notes"])
 
-    # 書き戻すとそのまま返り, 受け渡しの分割にも出る
+    # 反映するとそのまま返り, 受け渡しの分割にも出る
     recipe = {**start["recipe"],
               "steps": [{"op": "drop_columns", "columns": ["id"]}]}
     result = apply_recipe(problem, recipe)
@@ -557,7 +557,7 @@ def test_table_training(tmp_path: Path) -> None:
     run, _ = train(project)
 
     # 何の実験か (正解は学んだ表そのもので出どころは self, データセットは
-    # 書き出した場所と名前と版 1)
+    # 書き出した場所と名前とバージョン 1)
     task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
     assert (task["role"], task["output"], task["what"]) == (
         "generate", "table", "顧客の表に似た行"
@@ -573,7 +573,7 @@ def test_table_training(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "学習したデータそのものが正解" in log
 
-    # 雑音だけの一式 (版 7): 学習と同じ雑音の予定の ddim で, 列の符号化を
+    # 雑音だけの一式 (バージョン 7): 学習と同じ雑音の予定の ddim で, 列の符号化を
     # 写した表の出力
     bundle_dir = run / "inference"
     info = yaml.safe_load((bundle_dir / "inference.yaml")

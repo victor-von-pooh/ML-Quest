@@ -36,7 +36,7 @@ SERIES_UNIQUE = 50
 # 分類の目的の列の候補とする, 値の種類の上限
 CLASS_UNIQUE = 20
 
-# 問題の設定に関わる ML-EDA の気付き (重さはそのまま)
+# 問題の設定に関わる ML-EDA の気付き (重大度はそのまま)
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
     "irregular_interval",
@@ -54,12 +54,12 @@ PAIR_NAMES = {"mask": ("images", "masks"),
 EXPORT_FUNCTIONS = {"mask": "export_image_masks",
                     "point_cloud": "export_capture_clouds"}
 
-# 写しごとのサブディレクトリの名前 (16 進の桁数. 片付けはこの名前だけ)
+# コピーごとのサブディレクトリの名前 (16 進の桁数. 片付けはこの名前だけ)
 COPY_DIGITS = 12
 COPY_NAME = re.compile(f"[0-9a-f]{{{COPY_DIGITS}}}")
 
-# ML-EDA のファイルの組のデータセットの読み方の名前と, 読める版の組 (ML-EDA
-# の ITEMS_FORMAT_VERSIONS の写し. 版 3 は版 2 に中身の手順を足した版)
+# ML-EDA のファイルの組のデータセットの読み方の名前と, 読めるバージョンの組 (ML-EDA
+# の ITEMS_FORMAT_VERSIONS のコピー. バージョン 3 はバージョン 2 に中身の手順を足したバージョン)
 ITEMS_LOADER = "items"
 ITEMS_VERSIONS = (2, 3)
 
@@ -217,7 +217,7 @@ def dataset_info(location: Union[str, Path]) -> Optional[dict]:
     ValueError
         dataset.yaml が読めないか, 辞書でない場合
     """
-    # ML-EDA に頼らない YAML の直接の読み込み (版の確かめは呼ぶ側)
+    # ML-EDA に頼らない YAML の直接の読み込み (バージョンの確認は呼ぶ側)
     path = Path(location) / "dataset.yaml"
     if not path.is_file():
         info = None
@@ -234,24 +234,24 @@ def dataset_info(location: Union[str, Path]) -> Optional[dict]:
 
 def items_message(problem: dict) -> Optional[str]:
     """
-    入れたデータセットが受け持ちに合わない理由を返す関数
+    入れたデータセットが役割に合わない理由を返す関数
 
-    ファイルの組の受け持ち (予測するの mask と point_cloud) には, 受け持ち
-    と正解の種類が同じ版 2 か版 3 のデータセットだけが使える. 他の受け持ちでは
+    ファイルの組の役割 (予測の mask と point_cloud) には, 役割
+    と正解の種類が同じバージョン 2 かバージョン 3 のデータセットだけが使える. 他の役割では
     データセットを見ない (列の予測が dataset.yaml で止まらないように)
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     message: Optional[str]
-        合わない理由 (合うか, ファイルの組の受け持ちでないか, データセット
+        合わない理由 (合うか, ファイルの組の役割でないか, データセット
         を入れていなければ None)
     """
-    # ファイルの組の受け持ちで, データセットを入れた場合だけ (元のファイル
+    # ファイルの組の役割で, データセットを入れた場合だけ (元のファイル
     # は書き出す前)
     role = active_value(problem, f"{PART}.role")
     kind = active_value(problem, f"{PART}.target.kind")
@@ -268,7 +268,7 @@ def items_message(problem: dict) -> Optional[str]:
         message = None
         return message
 
-    # 版, 受け持ち, 正解の種類の比べ
+    # バージョン, 役割, 正解の種類の比べ
     version = info.get("format_version")
     target = info.get("target")
     target = target if isinstance(target, dict) else {}
@@ -292,14 +292,14 @@ def items_message(problem: dict) -> Optional[str]:
 
 def copy_data(location: Path, copy_to: Path) -> Path:
     """
-    データのファイルかディレクトリを, 写し先のディレクトリに写す関数
+    データのファイルかディレクトリを, コピー先のディレクトリに写す関数
 
     Parameters
     ----------
     location: Path
         元の場所
     copy_to: Path
-        写し先のディレクトリ (絶対パス. 無ければ作る. 同じ名前は置き換える)
+        コピー先のディレクトリ (絶対パス. 無ければ作る. 同じ名前は置き換える)
 
     Returns
     ----------
@@ -309,10 +309,10 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     Raises
     ----------
     ValueError
-        写し先が相対パスか, 元のディレクトリの中の場合, 元の場所に名前が
+        コピー先が相対パスか, 元のディレクトリの中の場合, 元の場所に名前が
         無い場合, 空きが足りない場合
     """
-    # 写し先の確かめ (相対パスと元のディレクトリの中は誤り. .. などは正規化)
+    # コピー先の確認 (相対パスと元のディレクトリの中はエラー. .. などは正規化)
     if not copy_to.is_absolute():
         raise ValueError(f"{copy_to} は絶対パスにしてください")
     location = location.resolve()
@@ -325,8 +325,8 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     if location.is_dir() and copy_to.is_relative_to(location):
         raise ValueError("コピー先が元のフォルダの中です. 外のフォルダを選んでください")
 
-    # 空きの確かめ. 他と重ならない一時の名前に写してから置き換え (途中で
-    # 失敗しても前の写しが残る. リンクは指す先を写し, 元から独立)
+    # 空きの確認. 他と重ならない一時の名前に写してから置き換え (途中で
+    # 失敗しても前のコピーが残る. リンクは指す先を写し, 元から独立)
     copy_to.mkdir(parents=True, exist_ok=True)
     needed = size_of(location)
     free = shutil.disk_usage(copy_to).free
@@ -400,14 +400,14 @@ def same_file(first: Path, second: Path) -> bool:
 
 def prune_copies(copy_to: Union[str, Path], keep: Optional[str]) -> None:
     """
-    写し先のディレクトリから, 今のデータの場所の写し以外を消す関数
+    コピー先のディレクトリから, 今のデータの場所のコピー以外を消す関数
 
     Parameters
     ----------
     copy_to: Union[str, Path]
-        attach_data に渡した写し先のディレクトリ
+        attach_data に渡したコピー先のディレクトリ
     keep: Optional[str]
-        残すデータの場所 (写し先の外か None なら全て消す)
+        残すデータの場所 (コピー先の外か None なら全て消す)
 
     Returns
     ----------
@@ -418,7 +418,7 @@ def prune_copies(copy_to: Union[str, Path], keep: Optional[str]) -> None:
     ValueError
         残す場所が相対パスの場合
     """
-    # attach_data が作った写しごとのサブディレクトリ (12 桁の 16 進の名前)
+    # attach_data が作ったコピーごとのサブディレクトリ (12 桁の 16 進の名前)
     # のうち, 今の場所を含むもの以外. 他のファイルは消さない
     root = Path(copy_to).expanduser()
     if keep and not Path(keep).expanduser().is_absolute():
@@ -498,7 +498,7 @@ def drafted_dirs(problem: dict) -> set[str]:
     Returns
     ----------
     places: set[str]
-        データの場所 (写しと元の場所) そのもの, その中の, と隣の, 入力と
+        データの場所 (コピーと元の場所) そのもの, その中の, と隣の, 入力と
         正解の名前のディレクトリ
     """
     # bridge.pair_dirs と同じ組み立て
@@ -532,7 +532,7 @@ def reset_export_dirs(problem: dict, updated: dict) -> None:
     None
     """
     # データの場所 (data.source) が変わらない入れ直しと, 利用者が選んだ他の
-    # ディレクトリは残す. 同じ元の場所でも, 新しい写しになれば下書きに戻す
+    # ディレクトリは残す. 同じ元の場所でも, 新しいコピーになれば下書きに戻す
     saved = get_value(updated, "data.export")
     if not isinstance(saved, dict) or get_value(
         updated, "data.source"
@@ -556,7 +556,7 @@ def given_options(options: Optional[dict]) -> dict:
     Returns
     ----------
     given: dict
-        読み方の設定の写し
+        読み方の設定のコピー
 
     Raises
     ----------
@@ -635,7 +635,7 @@ def attach_data(
     """
     手元のデータを読み, 場所と読み方と列の名前を入れる関数
 
-    元の問題の設定は変えない. 写し先を渡すとデータを写し, 写した場所を
+    元の問題の設定は変えない. コピー先を渡すとデータを写し, 写した場所を
     データの場所にする
 
     Parameters
@@ -645,7 +645,7 @@ def attach_data(
     path: Union[str, Path]
         データの場所 (絶対パス)
     copy_to: Optional[Union[str, Path]] = None
-        写し先のディレクトリ (絶対パス. None なら写さない)
+        コピー先のディレクトリ (絶対パス. None なら写さない)
     options: Optional[dict] = None
         ML-EDA の load_data に渡す読み方の設定 (区切り文字 sep, 文字
         コード encoding, Excel のシート sheet など. None なら ML-EDA の
@@ -661,10 +661,10 @@ def attach_data(
     ----------
     ValueError
         相対パスの場合, ML-EDA が無い場合, 読めない場合, 読み方の設定の
-        誤り (読めた読み込みに無い名前など) の場合
+        エラー (読めた読み込みに無い名前など) の場合
     """
-    # 絶対パスだけ. 写してから 1 回だけ読み, 読めなければ新しい写しを消す.
-    # 版 1 は先に版 2 へ移行
+    # 絶対パスだけ. 写してから 1 回だけ読み, 読めなければ新しいコピーを消す.
+    # バージョン 1 は先にバージョン 2 へ移行
     problem = upgrade_problem(problem)
     given = given_options(options)
     location = Path(path).expanduser()
@@ -716,7 +716,7 @@ def attach_data(
 
 def is_items_version(version: Any) -> bool:
     """
-    dataset.yaml の版がファイルの組の版 (2 か 3) かを返す関数
+    dataset.yaml のバージョンがファイルの組のバージョン (2 か 3) かを返す関数
 
     Parameters
     ----------
@@ -726,7 +726,7 @@ def is_items_version(version: Any) -> bool:
     Returns
     ----------
     items: bool
-        読める版の組にある整数か (真偽値は除く)
+        読めるバージョンの組にある整数か (真偽値は除く)
     """
     # True == 1 などの取り違えを除く
     items = (isinstance(version, int) and not isinstance(version, bool)
@@ -737,7 +737,7 @@ def is_items_version(version: Any) -> bool:
 
 def is_items(location: Path) -> bool:
     """
-    データの場所が ML-EDA のファイルの組のデータセット (版 2 か版 3) かを
+    データの場所が ML-EDA のファイルの組のデータセット (バージョン 2 かバージョン 3) かを
     返す関数
 
     Parameters
@@ -748,10 +748,10 @@ def is_items(location: Path) -> bool:
     Returns
     ----------
     items: bool
-        dataset.yaml の版が 2 か 3 のディレクトリか (読めない説明は False.
-        読むときに ML-EDA が誤りを出す)
+        dataset.yaml のバージョンが 2 か 3 のディレクトリか (読めない説明は False.
+        読むときに ML-EDA がエラーを出す)
     """
-    # 版 1 は ML-EDA の読み込みへ
+    # バージョン 1 は ML-EDA の読み込みへ
     try:
         info = dataset_info(location)
     except ValueError:
@@ -770,7 +770,7 @@ def attach_items(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     location: Path
         元の場所 (resolve 済み)
     copied: Optional[Path]
@@ -782,7 +782,7 @@ def attach_items(
         data (source, origin, loader, options, size, modified,
         interval_seconds) を入れた問題の設定 (列の名前は入れない)
     """
-    # 読めるかの確かめ (読めなければ ML-EDA の誤り)
+    # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location
     import_eda().load_items(place)
 
@@ -809,21 +809,21 @@ def attach_items(
 
 def items_overview(problem: dict, location: str) -> dict:
     """
-    入れたファイルの組のデータセットの概要と確かめを返す関数
+    入れたファイルの組のデータセットの概要と確認を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     location: str
         データセットの場所
 
     Returns
     ----------
     result: dict
-        overview (表でないので None), suggestions (空), findings (版,
-        件数, 正解の種類と出どころの info, 版 3 の中身の手順の info, 受け
-        持ちに合わなければ error)
+        overview (表でないので None), suggestions (空), findings (バージョン,
+        件数, 正解の種類と出どころの info, バージョン 3 の中身の手順の info, 役割
+        に合わなければ error)
     """
     # 説明から件数, 分割, 正解の種類と出どころ (読めなければ error)
     try:
@@ -860,7 +860,7 @@ def items_overview(problem: dict, location: str) -> dict:
             ) + " (推論でも新しい 1 件に同じ手順をかける)"
         ))
 
-    # 受け持ちに合うか (列の予測には使えないことも) と, 検証用の分割
+    # 役割に合うか (列の予測には使えないことも) と, 検証用の分割
     message = items_message(problem)
     if is_column_part(problem):
         message = ("ファイルの組のデータセットは列の予測には使えません (役割"
@@ -891,10 +891,10 @@ def entry_steps(info: dict) -> dict:
     Returns
     ----------
     steps: dict
-        項目の名前から手順の並び (版 3 で手順を持つ項目だけ. 辞書でない
+        項目の名前から手順の並び (バージョン 3 で手順を持つ項目だけ. 辞書でない
         手順は除く)
     """
-    # 版 3 の entries.<名前>.steps (版 2 は持たない)
+    # バージョン 3 の entries.<名前>.steps (バージョン 2 は持たない)
     entries = info.get("entries")
     entries = entries if isinstance(entries, dict) else {}
     steps = {}
@@ -938,8 +938,8 @@ def copy_place(
     """
     データを写す場所を決める関数
 
-    写しごとに別のサブディレクトリにするので, 入れ直しで読めなくても今の
-    写しは残る. 同じ元のファイルが変わっていなければ今の写しを使う
+    コピーごとに別のサブディレクトリにするので, 入れ直しで読めなくても今の
+    コピーは残る. 同じ元のファイルが変わっていなければ今のコピーを使う
 
     Parameters
     ----------
@@ -948,20 +948,20 @@ def copy_place(
     location: Path
         元の場所 (resolve 済み)
     target: Optional[Path]
-        写し先のディレクトリ (None なら写さない)
+        コピー先のディレクトリ (None なら写さない)
 
     Returns
     ----------
     place: tuple[Optional[Path], Optional[Path]]
-        使う今の写し (あれば) と, 新しく写すサブディレクトリ (写さないなら
+        使う今のコピー (あれば) と, 新しく写すサブディレクトリ (写さないなら
         None)
 
     Raises
     ----------
     ValueError
-        写し先そのものをデータにする場合
+        コピー先そのものをデータにする場合
     """
-    # 写さない, 写し先の中のデータ, 変わっていない同じ元のファイル
+    # 写さない, コピー先の中のデータ, 変わっていない同じ元のファイル
     if target is None:
         place: tuple[Optional[Path], Optional[Path]] = (None, None)
         return place
@@ -1190,7 +1190,7 @@ def suggestions_of(
     Returns
     ----------
     items: list[dict]
-        答えの候補の並び (値を入れてよいものだけ. 漏れの疑いは確かめで
+        答えの候補の並び (値を入れてよいものだけ. 漏れの疑いは確認で
         知らせる)
     """
     # 除く列 (ID のような列, 定数の列) と, 時刻の列
@@ -1279,7 +1279,7 @@ def binary_message(
 ) -> Optional[str]:
     """
     分類で答える意思決定 (対象を選ぶ, 振り分ける) が, 2 クラスでない目的
-    の列に付いていれば, その誤りの文を返す関数
+    の列に付いていれば, そのエラーメッセージを返す関数
 
     Parameters
     ----------
@@ -1293,7 +1293,7 @@ def binary_message(
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (食い違いが無ければ None)
+        エラーメッセージ (食い違いが無ければ None)
     """
     # 推論の段階 (ML-Inference) は, 分類で答える意思決定を 2 クラスの分類の
     # 一式にだけ使う. 学習の後まで分からないので, データで先に知らせる.
@@ -1360,7 +1360,7 @@ def data_findings(
     Returns
     ----------
     found: list[dict]
-        確かめ (error, warning と info)
+        確認 (error, warning と info)
     """
     # 時刻の列, 行の数, 入れた後のデータの変化
     found = []
@@ -1444,7 +1444,7 @@ def data_findings(
     # 何期先まで (データの間隔で数えた期の数との比べ)
     found += horizon_findings(problem, profiled)
 
-    # 問題の設定に関わる ML-EDA の気付き (重さはそのまま. 系列が並ぶ
+    # 問題の設定に関わる ML-EDA の気付き (重大度はそのまま. 系列が並ぶ
     # データの「同じ時刻」は間隔の乱れではないので除く)
     paneled = bool(active_value(problem, f"{PART}.series_by")) or any(
         item["id"] == f"{PART}.series_by" for item in suggestions
@@ -1498,7 +1498,7 @@ def horizon_findings(problem: dict, profiled: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確かめ (warning)
+        確認 (warning)
     """
     # データの間隔で数えた期の数 (予測の 1 期と間隔が違えば目安だけ)
     found: list[dict] = []
@@ -1835,9 +1835,9 @@ def period_days(parts: dict, index: pd.Index) -> Optional[float]:
 
 def inspect_data(problem: dict) -> Optional[dict]:
     """
-    入れたデータを読み直して分析し, 概要, 答えの候補, 確かめを返す関数
+    入れたデータを読み直して分析し, 概要, 答えの候補, 確認を返す関数
 
-    結果の key に, どの問題の設定とデータから求めたかの印 (inspect_key)
+    結果の key に, どの問題の設定とデータから求めたかのハッシュ値 (inspect_key)
     を入れる (覚えておいた結果が今のものかを確かめられるように)
 
     Parameters
@@ -1851,7 +1851,7 @@ def inspect_data(problem: dict) -> Optional[dict]:
         analyze_data の結果に key を足したもの (データを入れていなければ
         None)
     """
-    # 分析と, 求めた元の印
+    # 分析と, 求めた元のハッシュ値
     result = analyze_data(problem)
     if result is not None:
         result["key"] = inspect_key(problem)
@@ -1861,7 +1861,7 @@ def inspect_data(problem: dict) -> Optional[dict]:
 
 def inspect_key(problem: dict) -> str:
     """
-    inspect_data の結果が, どの問題の設定とデータから求めたかの印を返す
+    inspect_data の結果が, どの問題の設定とデータから求めたかのハッシュ値を返す
     関数
 
     Parameters
@@ -1893,7 +1893,7 @@ def inspect_key(problem: dict) -> str:
 
 def data_stat(location: Path) -> Optional[list]:
     """
-    データのファイルかディレクトリの, 大きさと更新の時刻の印を返す関数
+    データのファイルかディレクトリの, 大きさと更新の時刻の目印を返す関数
 
     Parameters
     ----------
@@ -1978,7 +1978,7 @@ def directory_entries(folder: Path, limit: int) -> tuple[list, list]:
 
 def analyze_data(problem: dict) -> Optional[dict]:
     """
-    入れたデータを読み直して分析し, 概要, 答えの候補, 確かめを返す関数
+    入れたデータを読み直して分析し, 概要, 答えの候補, 確認を返す関数
 
     Parameters
     ----------
@@ -1991,8 +1991,8 @@ def analyze_data(problem: dict) -> Optional[dict]:
         overview (行, 列, 種類, 時刻の範囲と間隔, 見本で分析したか),
         suggestions, findings (データを入れていなければ None)
     """
-    # 機械学習を使い, データを入れた場合だけ (版 1 は先に版 2 へ移行).
-    # 文字でない場所は読まずに確かめの誤りで返す
+    # 機械学習を使い, データを入れた場合だけ (バージョン 1 は先にバージョン 2 へ移行).
+    # 文字でない場所は読まずに確認のエラーで返す
     problem = upgrade_problem(problem)
     messages = [(key, location_message(problem, key))
                 for key in ("data", "data.source", "data.origin")]
@@ -2029,7 +2029,7 @@ def analyze_data(problem: dict) -> Optional[dict]:
         ]}
         return result
 
-    # 概要, 候補, 確かめ
+    # 概要, 候補, 確認
     series = profiled.get("timeseries") or {}
     summary = profiled["overview"]
     overview = {

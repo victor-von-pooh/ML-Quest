@@ -13,7 +13,7 @@ from ml_quest import (
     record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 見本の名前 (ResNet18 の画像の分類)
@@ -23,7 +23,7 @@ EXAMPLE = "写真の仕分け (既製のモデル)"
 SHA256 = ("8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef92f331f675d0c63038f0"
           "ba")
 
-# 作り物の ML-Inference (make_ready_bundle の口だけ. 受け取った値を記録の
+# ダミーの ML-Inference (make_ready_bundle の口だけ. 受け取った値を記録の
 # ファイルに書き, inference.yaml の中身の形を返す)
 FAKE_INFERENCE = '''import json
 import os
@@ -53,7 +53,7 @@ def make_ready_bundle(
     return info
 '''
 
-# 既製のモデルの一式を作れない古い ML-Inference の作り物
+# 既製のモデルの一式を作れない古い ML-Inference のダミー
 OLD_INFERENCE = "BUNDLE_FORMAT_VERSION = 5\n"
 
 
@@ -80,14 +80,14 @@ def run_bundle(
     project: Path, fake: str, tmp_path: Path
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """
-    書き出した bundle.py を, 作り物の ML-Inference で動かす関数
+    書き出した bundle.py を, ダミーの ML-Inference で動かす関数
 
     Parameters
     ----------
     project: Path
         書き出したプロジェクトのディレクトリ
     fake: str
-        作り物の ml_inference の __init__.py の中身
+        ダミーの ml_inference の __init__.py の中身
     tmp_path: Path
         一時ディレクトリ
 
@@ -96,7 +96,7 @@ def run_bundle(
     result: tuple[subprocess.CompletedProcess, Path]
         動かした結果と, 受け取った値の記録のファイル
     """
-    # 入っている ML-Inference より先に作り物を読む
+    # 入っている ML-Inference より先にダミーを読む
     package = tmp_path / "fake" / "ml_inference"
     package.mkdir(parents=True, exist_ok=True)
     (package / "__init__.py").write_text(fake, encoding="utf-8")
@@ -246,9 +246,9 @@ def test_ready_project(tmp_path: Path) -> None:
 def test_ready_script_calls_maker(tmp_path: Path) -> None:
     """
     書き出した bundle.py が, config の値を make_ready_bundle に渡すことを
-    作り物の ML-Inference で確かめる関数
+    ダミーの ML-Inference で確かめる関数
 
-    ML-Inference の版 6 (make_ready_bundle) が無くても動く
+    ML-Inference のバージョン 6 (make_ready_bundle) が無くても動く
 
     Parameters
     ----------
@@ -259,7 +259,7 @@ def test_ready_script_calls_maker(tmp_path: Path) -> None:
     ----------
     None
     """
-    # hash を決めていない一式 (求めた hash を書き戻す案内)
+    # hash を決めていない一式 (求めた hash を書き込む案内)
     project = tmp_path / "project"
     make_project(ready_problem(), project, name="写真 分け")
     done, calls = run_bundle(project, FAKE_INFERENCE, tmp_path)
@@ -314,7 +314,7 @@ def test_ready_script_old_inference(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 5 までの ML-Inference の作り物
+    # バージョン 5 までの ML-Inference のダミー
     project = tmp_path / "project"
     make_project(ready_problem(), project)
     done, calls = run_bundle(project, OLD_INFERENCE, tmp_path)
@@ -345,7 +345,7 @@ def test_ready_project_limits() -> None:
     mask = answer(mask, f"{PART}.output", "region")
     assert "「表の列」の場合だけ" in project_error(mask)
 
-    # 予測するとまとめるでない受け持ちの, 学習する骨組みも書き出さないこと
+    # 予測するとまとめるでない役割の, 学習する骨組みも書き出さないこと
     generate = answer(ready_problem(), f"{PART}.role", "generate")
     generate = answer(generate, f"{PART}.output", "image")
     generate = answer(generate, f"{PART}.target.kind", "image")
@@ -354,7 +354,7 @@ def test_ready_project_limits() -> None:
 
 def test_ready_project_with_images(tmp_path: Path) -> None:
     """
-    画像のディレクトリを入れた既製のモデルの問題の設定も, 確かめの error
+    画像のディレクトリを入れた既製のモデルの問題の設定も, 確認の error
     無しに書き出し, 画像をプロジェクトに写すことを確かめる関数
 
     ML-EDA と Pillow が入っていなければ飛ばす
@@ -379,7 +379,7 @@ def test_ready_project_with_images(tmp_path: Path) -> None:
     problem = attach_data(ready_problem(), str(source),
                           copy_to=str(tmp_path / "copies"))
 
-    # 入れたデータの確かめに error は無く, 写した画像を README で示す
+    # 入れたデータの確認に error は無く, 写した画像を README で示す
     found = inspect_data(problem)
     assert [item for item in (found or {}).get("findings", [])
             if item["level"] == "error"] == []

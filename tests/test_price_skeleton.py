@@ -13,7 +13,7 @@ from ml_quest import (
     record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の値段を変えた記録の表の商品の数と, 商品ごとの記録の数
@@ -24,7 +24,7 @@ RECORDS = 50
 SHORT = ["trainer.epochs=8", "optimizer.params.lr=0.01",
          "experiment.device=cpu"]
 
-# 値段を変える判断の問題の設定の作り方 (tests/test_price.py と同じ)
+# 価格の最適化の問題の設定の作り方 (tests/test_price.py と同じ)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_price import DECISION, price_problem  # noqa: E402
 
@@ -175,7 +175,7 @@ def read_evaluation(run: Path, name: str) -> dict:
 
 def test_price_project(tmp_path: Path) -> None:
     """
-    データを入れない値段を変える判断の問題の設定から雛形を書き出し,
+    データを入れない価格の最適化の問題の設定から雛形を書き出し,
     config, README, スクリプトを確かめ, データセットが無ければ案内して
     止まることを確かめる関数
 
@@ -251,7 +251,7 @@ def test_price_project(tmp_path: Path) -> None:
 
 def test_price_training(tmp_path: Path) -> None:
     """
-    特徴で弾力性の違う商品の合成の表で, 値段を変える判断の雛形を仮の
+    特徴で弾力性の違う商品の合成の表で, 価格の最適化の雛形を仮の
     モデルで書き換えずに動かし, 評価, 商品ごとの選んだ値段と値段の決め方の
     成果物を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -326,7 +326,7 @@ def test_price_training(tmp_path: Path) -> None:
             if int(row["product_id"][1:]) % 2 == 1]
     assert sum(elastic) / len(elastic) < sum(flat) / len(flat)
 
-    # 値段の決め方と前処理のレシピの写し
+    # 値段の決め方と前処理のレシピのコピー
     estimator = json.loads((run / "price_estimator.json")
                            .read_text(encoding="utf-8"))
     assert estimator["format_version"] == 1
@@ -440,7 +440,7 @@ def check_bundle(run: Path) -> object:
     bundle: object
         読み込んだ ML-Inference の一式
     """
-    # 一式の版, 受け持ちと既定の判断 (ML-Inference が無ければ飛ばす)
+    # 一式のバージョン, 役割と既定の判断 (ML-Inference が無ければ飛ばす)
     inference = pytest.importorskip("ml_inference")
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "変える幅の上限 0.1. バージョン 13)" in log

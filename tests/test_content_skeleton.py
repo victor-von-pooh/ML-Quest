@@ -144,7 +144,7 @@ def content_problem(kind: str, root: Path) -> dict:
     kind: str
         データの種類 (image, text か audio)
     root: Path
-        データと写しを置く場所
+        データとコピーを置く場所
 
     Returns
     ----------
@@ -335,7 +335,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     ----------
     None
     """
-    # 誤りの無い問題の設定から書き出せる
+    # エラーの無い問題の設定から書き出せる
     problem = content_problem(kind, tmp_path)
     assert [f for f in check(problem) if f["level"] == "error"] == []
     project = tmp_path / "project"
@@ -426,7 +426,7 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
              for item in questions(example_problem("総菜を作る量"))}
     assert table[key] is False
 
-    # 割合の指標は 0 から 1 で, 負と 1 を超える値は誤り
+    # 割合の指標は 0 から 1 で, 負と 1 を超える値はエラー
     for wrong in (85, -0.1):
         wrong_problem = answer(problem, key, wrong)
         found = check(wrong_problem)
@@ -487,7 +487,7 @@ def test_content_questions(tmp_path: Path, kind: str) -> None:
     ----------
     None
     """
-    # 表の列を学習に使わないので, 分かる列は要らない (答えなくても誤りなし)
+    # 表の列を学習に使わないので, 分かる列は要らない (答えなくてもエラーなし)
     problem = answer(content_problem(kind, tmp_path),
                      "information.known", None)
     items = {item["id"]: item for item in questions(problem)}
@@ -506,7 +506,7 @@ def test_content_questions(tmp_path: Path, kind: str) -> None:
 @pytest.mark.parametrize("value", [85, -1, float("nan"), float("inf")])
 def test_content_reported_wrong(tmp_path: Path, value: float) -> None:
     """
-    今のやり方での指標の値に誤りがあれば並べず, 理由をコメント, README,
+    今のやり方での指標の値にエラーがあれば並べず, 理由をコメント, README,
     train.log に書くことを確かめる関数
 
     Parameters
@@ -514,7 +514,7 @@ def test_content_reported_wrong(tmp_path: Path, value: float) -> None:
     tmp_path: Path
         一時ディレクトリ
     value: float
-        誤りのある値 (非数と無限大は手で書いたもの)
+        エラーのある値 (非数と無限大は手で書いたもの)
 
     Returns
     ----------
@@ -558,7 +558,7 @@ def test_content_predict_log(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["image", "text", "audio"])
 def test_content_training(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声の分類の雛形で案内どおりに学習し, 推論パッケージの確かめが
+    画像, 文, 音声の分類の雛形で案内どおりに学習し, 推論パッケージの確認が
     学習の記録と合うことを確かめる関数 (PyTorch と段階のライブラリが無け
     れば飛ばす)
 
@@ -598,7 +598,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     )
     assert done.returncode == 0, done.stderr[-2000:]
 
-    # 実験の中の一式: 確かめ (検証用の正解率. ML-Inference の名前は acc) が
+    # 実験の中の一式: 確認 (検証用の正解率. ML-Inference の名前は acc) が
     # 学習の記録と合う
     runs = sorted((project / "outputs").glob("*/*/*/inference"))
     assert len(runs) == 1
@@ -610,7 +610,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
     assert "1 件の" in log and "合う: True" in log
 
-    # 定義は ML-Found が写し (記録の sha256 と同じ中身), 一式も写しから
+    # 定義は ML-Found がコピー (記録の sha256 と同じ中身), 一式もコピーから
     copied = (runs[0].parent / "model_spec.yaml").read_bytes()
     source = yaml.safe_load((runs[0].parent / "source.yaml")
                             .read_text(encoding="utf-8"))
@@ -652,8 +652,8 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
 
 def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
     """
-    外部の重みを相対パスで持つ定義でも ML-Found の写しから組み立てて学習
-    でき, 誤りのある定義と空の定義の場所は実験の出力先を作る前に止まる
+    外部の重みを相対パスで持つ定義でも ML-Found のコピーから組み立てて学習
+    でき, エラーのある定義と空の定義の場所は実験の出力先を作る前に止まる
     ことを確かめる関数
 
     Parameters
@@ -669,7 +669,7 @@ def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
     ----------
     None
     """
-    # 定義の隣の重み (相対パス) を畳み込みに読む版 2 の定義
+    # 定義の隣の重み (相対パス) を畳み込みに読むバージョン 2 の定義
     import torch
     from torch import nn
 
@@ -697,7 +697,7 @@ def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
     assert (run / "evaluations" / "baseline_test.json").is_file()
     assert (run / "inference" / "inference.yaml").is_file()
 
-    # 誤りのある定義は, 実験の出力先を作る前に止まる
+    # エラーのある定義は, 実験の出力先を作る前に止まる
     spec["nodes"]["conv"]["repeat"] = 2
     place.write_text(yaml.safe_dump(spec, allow_unicode=True),
                      encoding="utf-8")

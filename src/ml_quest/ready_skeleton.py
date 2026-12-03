@@ -132,7 +132,7 @@ PREDICT = $predict
 READY_KEYS = ("library", "model", "weights")
 
 # ML-Inference と, torchvision の重みを読む ML-ModelControl の入れ方
-# (既製のモデルの推論パッケージは ML-Inference の推論パッケージの版 6 から)
+# (既製のモデルの推論パッケージは ML-Inference の推論パッケージのバージョン 6 から)
 INSTALL = (
     "pip install \\"ml-inference @ git+https://github.com/victor-von-pooh/"
     "ML-Inference.git\\" \\"ml-modelcontrol[torchvision] @ git+https://"
@@ -187,7 +187,7 @@ def report(info: dict, place: Path, pinned: Optional[str]) -> None:
     ----------
     None
     """
-    # 種類の名前の数と重みの hash (決めていなければ書き戻す案内)
+    # 種類の名前の数と重みの hash (決めていなければ書き込む案内)
     output = info.get("output") or {}
     classes = output.get("classes") or []
     records = (info.get("model") or {}).get("pretrained") or [{}]
@@ -289,12 +289,12 @@ def ready_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 作り方が既製のモデルをそのまま)
+        問題の設定 (バージョン 2. 作り方が既製のモデルをそのまま)
 
     Returns
     ----------
     message: Optional[str]
-        誤りの文 (予測するでない, 正解の種類が表の列でない, 出力の形が
+        エラーメッセージ (予測するでない, 正解の種類が表の列でない, 出力の形が
         クラスでない. 書き出せるなら None)
     """
     # 今の一式づくり (ML-Inference) は画像の分類だけ
@@ -424,7 +424,7 @@ def ready_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -450,7 +450,7 @@ def ready_readme(problem: dict, stages: dict, raw: Optional[str]) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     raw: Optional[str]

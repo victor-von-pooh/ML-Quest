@@ -8,7 +8,7 @@ from ml_quest import (
     model_example, questions, recipe_from
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の介入の記録の表の列
@@ -30,7 +30,7 @@ def uplift_problem(kind: str = "binary") -> dict:
         効果を見積もるで方策でなく, 今ある記録から集め, 列, 上位の割合,
         配る判断に答えた問題の設定 (データは入れていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("解約の引き止め")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -58,7 +58,7 @@ def uplift_problem(kind: str = "binary") -> dict:
 
 def errors_of(problem: dict) -> list[str]:
     """
-    確かめの error の項目の場所を返す関数
+    確認の error の項目の場所を返す関数
 
     Parameters
     ----------
@@ -126,7 +126,7 @@ def test_uplift_questions() -> None:
 
 def test_uplift_check() -> None:
     """
-    効果の見積もりの答えが確かめを通り, 合わない答えが error になることを
+    効果の見積もりの答えが確認を通り, 合わない答えが error になることを
     確かめる関数
 
     Parameters
@@ -177,7 +177,7 @@ def test_uplift_check() -> None:
     problem = answer(problem, f"{PART}.uplift.id", None)
     assert f"{PART}.uplift.id" in errors_of(problem)
 
-    # 配る数の上限の型と, 他の型と書けない項目の誤り
+    # 配る数の上限の型と, 他の型と書けない項目のエラー
     for decision in ({"type": "treat", "budget": 0},
                      {"type": "treat", "budget": 2.5},
                      {"type": "treat", "budget": "slots"},
@@ -190,7 +190,7 @@ def test_uplift_check() -> None:
     problem["action"]["decision"]["capacity"] = 3
     assert "action.decision" in errors_of(problem)
 
-    # 列の予測の配る判断の誤り
+    # 列の予測の配る判断のエラー
     column = answer(example_problem("解約の引き止め"), "action.decision",
                     {"type": "treat", "budget": 10})
     assert "action.decision" in errors_of(column)
@@ -273,7 +273,7 @@ def test_uplift_handoff() -> None:
 
 def test_uplift_recipe() -> None:
     """
-    効果の見積もりのレシピの雛形と書き戻しを確かめる関数
+    効果の見積もりのレシピの雛形と反映を確かめる関数
 
     Parameters
     ----------
@@ -296,7 +296,7 @@ def test_uplift_recipe() -> None:
     }
     assert any("one_hot" in note for note in start["notes"])
 
-    # 書き戻しの往復と, 答えと違う列と分割の食い違い
+    # 反映の往復と, 答えと違う列と分割の食い違い
     result = apply_recipe(uplift_problem(), recipe)
     assert result["conflicts"] == [] and result["choices"] == []
     assert recipe_from(result["problem"])["recipe"] == recipe

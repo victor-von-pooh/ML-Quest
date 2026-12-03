@@ -22,7 +22,7 @@ ITEMS_LIBRARIES = ["eda", "modelcontrol", "inference"]
 ITEMS_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-ML-EDA のファイルの組のデータセット (版 2 か版 3) で学習する雛形なので,
+ML-EDA のファイルの組のデータセット (バージョン 2 かバージョン 3) で学習する雛形なので,
 目印 (TODO) の所を書き足す
 """
 from pathlib import Path
@@ -1161,7 +1161,7 @@ def project_spec(cfg: object) -> Optional[Path]:
 
 def spec_errors(spec: Optional[Path]) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -1171,10 +1171,10 @@ def spec_errors(spec: Optional[Path]) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (定義が無いか誤りが無ければ空. 外部の重みのファイルが
+        エラーメッセージ (定義が無いかエラーが無ければ空. 外部の重みのファイルが
         読めるかは, 組み立てるときに分かる)
     """
-    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義も誤りと
+    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義もエラーと
     # して返る (例外にならない)
     if spec is None:
         return []
@@ -1355,7 +1355,7 @@ def main() -> None:
         sys.exit(1)
 
     # 何の実験か (役割, 正解の種類と出どころはデータセットから, 出力の
-    # 形, 何を出すか, 作り方は問題の設定から. 誤りは出力先を作る前に).
+    # 形, 何を出すか, 作り方は問題の設定から. エラーは出力先を作る前に).
     # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     task = task_from_dataset(cfg.data.dataset, project_dir=str(PROJECT_DIR))
     task.update({"output": OUTPUT, "what": PREDICT, "method": METHOD})
@@ -1512,7 +1512,7 @@ def items_script(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     kind: str
         正解の種類 (mask か point_cloud)
     literal: Callable
@@ -1616,7 +1616,7 @@ def origin_lines(problem: dict, info: Optional[dict]) -> list[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     info: Optional[dict]
         入れたデータセットの説明 (無ければ None)
 
@@ -1670,7 +1670,7 @@ def items_readme(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     kind: str
@@ -1784,19 +1784,19 @@ def items_readme(
 
 def export_lines(problem: dict, dataset: str) -> list[str]:
     """
-    書き戻した書き出しの設定を, README の案内の行にする関数
+    反映した書き出しの設定を, README の案内の行にする関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     dataset: str
         データセットの場所 (プロジェクトのディレクトリから)
 
     Returns
     ----------
     lines: list[str]
-        案内の行 (書き戻した設定が無ければ空)
+        案内の行 (反映した設定が無ければ空)
     """
     # 書き出しの関数と, ディレクトリ, 分割, グループの数
     # 書き出しが今の正解の種類に合う設定だけ (recipe_from と受け渡しと同じ)
@@ -1840,7 +1840,7 @@ def place_text(value: Optional[str], name: str) -> str:
     Returns
     ----------
     text: str
-        JSON の文字列か, 選んでいなければ <入力のフォルダ> の印
+        JSON の文字列か, 選んでいなければ <入力のフォルダ> の目印
     """
     # 選んでいないディレクトリを null と書かない
     text = (json.dumps(value, ensure_ascii=False) if value
@@ -1856,12 +1856,12 @@ def items_name(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     raw: str
-        正解の種類と受け持ち (mask_predict など)
+        正解の種類と役割 (mask_predict など)
     """
     # 目的の列とタスクの代わり
     raw = (f"{active_value(problem, f'{PART}.target.kind')}_"

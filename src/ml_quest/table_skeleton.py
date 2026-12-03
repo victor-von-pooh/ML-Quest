@@ -835,7 +835,7 @@ def project_spec(cfg: Any) -> Optional[Path]:
 
 def spec_errors(spec: Optional[Path]) -> list[str]:
     """
-    ML-ModelControl の定義の誤りを, 実験の出力先を作る前に確かめる関数
+    ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
     Parameters
     ----------
@@ -845,9 +845,9 @@ def spec_errors(spec: Optional[Path]) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの文 (定義が無いか誤りが無ければ空)
+        エラーメッセージ (定義が無いかエラーが無ければ空)
     """
-    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義も誤りと
+    # 定義の無いうちは ML-ModelControl を読まない. 読めない定義もエラーと
     # して返る (例外にならない). 入力の名前も確かめる
     if spec is None:
         return []
@@ -1067,7 +1067,7 @@ def origin_error() -> Optional[str]:
         書けない場合の文, 書ける場合は None
     """
     # 出どころ self を知らない古い ML-Found では write_task が分かりにくい
-    # 誤りで止まるので, 出力先を作る前に確かめる
+    # エラーで止まるので, 出力先を作る前に確かめる
     message = None
     if ORIGIN_TYPE not in getattr(found_task, "ORIGIN_TYPES", ()):
         message = (
@@ -1190,7 +1190,7 @@ def main() -> None:
     x_train = encode_table(frames["train"], columns)
     x_valid = encode_table(frames["valid"], columns)
 
-    # 繰り返しの回数と, モデルの定義の確認 (誤りなら出力先を作る前に
+    # 繰り返しの回数と, モデルの定義の確認 (エラーなら出力先を作る前に
     # 止まる)
     if not 1 <= cfg.diffusion.sample_steps <= cfg.diffusion.train_steps:
         print("config の diffusion.sample_steps は 1 から "
@@ -1212,8 +1212,8 @@ def main() -> None:
         sys.exit(1)
 
     # 何の実験か (役割, 出力の形, 作るもの, 作り方は問題の設定から.
-    # 学習に使ったデータセットは場所と dataset.yaml の名前と版 (load_dataset
-    # が読む版 1). 版 1 は役割と出どころを持たず, パスで渡すと ML-Found
+    # 学習に使ったデータセットは場所と dataset.yaml の名前とバージョン (load_dataset
+    # が読むバージョン 1). バージョン 1 は役割と出どころを持たず, パスで渡すと ML-Found
     # が止まるので辞書で渡す).
     # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
@@ -1364,7 +1364,7 @@ def table_script(problem: dict, literal: Callable) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     literal: Callable
         値を Python の式にする関数 (skeleton.literal)
 
@@ -1430,7 +1430,7 @@ def table_readme(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     dataset: str

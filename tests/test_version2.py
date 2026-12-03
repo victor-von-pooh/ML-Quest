@@ -14,7 +14,7 @@ from ml_quest import (
 )
 from ml_quest.problem import active_value, set_value
 
-# 版 1 の問題の設定 (版 1 の全ての項目と, 知らない項目)
+# バージョン 1 の問題の設定 (バージョン 1 の全ての項目と, 知らない項目)
 V1_TEXT = """
 format_version: 1
 name: 総菜を作る量
@@ -72,7 +72,7 @@ operation:
   stop: 損が悪い月が 2 回続いたら止める
 """
 
-# 受け持ちごとに, 型に依らない答えと最小の続く答え
+# 役割ごとに, 型に依らない答えと最小の続く答え
 ROLE_ANSWERS = {
     "generate": [("unit", "pair"), ("output", "image"),
                  ("target.source", "files"), ("method", "finetune"),
@@ -95,7 +95,7 @@ ROLE_ANSWERS = {
 
 def v1_problem() -> dict:
     """
-    版 1 の問題の設定を作る関数
+    バージョン 1 の問題の設定を作る関数
 
     Parameters
     ----------
@@ -104,7 +104,7 @@ def v1_problem() -> dict:
     Returns
     ----------
     problem: dict
-        版 1 の問題の設定
+        バージョン 1 の問題の設定
     """
     # YAML から
     problem = yaml.safe_load(V1_TEXT)
@@ -114,7 +114,7 @@ def v1_problem() -> dict:
 
 def errors_of(problem: dict) -> list[str]:
     """
-    確かめの error の項目の場所を返す関数
+    確認の error の項目の場所を返す関数
 
     Parameters
     ----------
@@ -148,7 +148,7 @@ def role_problem(role: str, answers: list) -> dict:
     problem: dict
         問題の設定
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -164,7 +164,7 @@ def role_problem(role: str, answers: list) -> dict:
 
 def test_upgrade_round_trip(tmp_path: Path) -> None:
     """
-    版 1 を版 2 に移すと全ての値が残り, 版 1 の名前で読め, ファイルの
+    バージョン 1 をバージョン 2 に移すと全ての値が残り, バージョン 1 の名前で読め, ファイルの
     読み書きでも同じになることを確かめる関数
 
     Parameters
@@ -176,7 +176,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 1 の全ての値が移した先にある (元は変えない)
+    # バージョン 1 の全ての値が移した先にある (元は変えない)
     old = v1_problem()
     kept = copy.deepcopy(old)
     new = upgrade_problem(old)
@@ -192,7 +192,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
     assert new["ml"]["constraints"] == ["データを社外に出さない"]
     assert "evaluation" not in new and "predict" not in new["ml"]
 
-    # 版 1 の前提の答えを埋め, 版 2 はそのまま
+    # バージョン 1 の前提の答えを埋め, バージョン 2 はそのまま
     part = new["ml"]["parts"][0]
     assert {key: part[key] for key in ("role", "unit", "output", "method")} \
         == {"role": "predict", "unit": "row", "output": "value",
@@ -203,7 +203,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
     assert check(old) == check(new)
     assert is_ready(new)
 
-    # ファイルの版 1 は読むと版 2, 書いて読み直しても同じ
+    # ファイルのバージョン 1 は読むとバージョン 2, 書いて読み直しても同じ
     path = tmp_path / "problem.yaml"
     path.write_text(V1_TEXT, encoding="utf-8")
     loaded = load_problem(path)
@@ -214,12 +214,12 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
         "format_version"
     ] == 1
 
-    # 機械学習を使わない版 1 は受け持ち無し
+    # 機械学習を使わないバージョン 1 は役割無し
     plain = {"format_version": 1, "name": "x", "created_at": "t",
              "ml": {"use": False, "reason": "規則で足りる"}}
     assert "parts" not in upgrade_problem(plain)["ml"]
 
-    # 空の版 1 の項目は残さず, 版 1 に手で書いた受け持ちは残す
+    # 空のバージョン 1 の項目は残さず, バージョン 1 に手で書いた役割は残す
     sparse = {"format_version": 1, "name": "x", "created_at": "t",
               "ml": {"use": True, "task": None, "positive": None,
                      "parts": [{"note": "手書き"}]}}
@@ -231,7 +231,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
 
 def test_legacy_names_on_version2() -> None:
     """
-    版 1 の名前で答えて読めること (後続の段階の今の呼び方) を確かめる
+    バージョン 1 の名前で答えて読めること (後続の段階の今の呼び方) を確かめる
     関数
 
     Parameters
@@ -242,7 +242,7 @@ def test_legacy_names_on_version2() -> None:
     ----------
     None
     """
-    # 版 1 の問題の設定への答えの後は版 2
+    # バージョン 1 の問題の設定への答えの後はバージョン 2
     problem = answer(v1_problem(), "ml.target", "promo")
     assert problem["format_version"] == 2
     assert get_value(problem, "ml.parts.0.target.column") == "promo"
@@ -255,7 +255,7 @@ def test_legacy_names_on_version2() -> None:
 
 def test_column_handoff_unchanged() -> None:
     """
-    列の予測の受け渡しが版 1 と同じ値で, 役割と正解の種類が足される
+    列の予測の受け渡しがバージョン 1 と同じ値で, 役割と正解の種類が足される
     ことを確かめる関数
 
     Parameters
@@ -266,7 +266,7 @@ def test_column_handoff_unchanged() -> None:
     ----------
     None
     """
-    # 見本の時系列の予測 (版 1 のときの値)
+    # 見本の時系列の予測 (バージョン 1 のときの値)
     stages = handoff(example_problem("総菜を作る量"))
     assert stages["data"] == {
         "target": "sales", "task": "forecasting", "time_column": "date",
@@ -293,7 +293,7 @@ def test_column_handoff_unchanged() -> None:
         "target_process": None, "method": "scratch",
     }
 
-    # 版 1 の見本の分類も同じ
+    # バージョン 1 の見本の分類も同じ
     churn = handoff(example_problem("解約の引き止め"))
     assert churn["data"]["split"] == "stratified"
     assert churn["model"]["outputs"] is None
@@ -389,7 +389,7 @@ def test_model_example() -> None:
         assert model_example(problem) == name
         assert handoff(problem)["model"]["example"] == name
 
-    # 一から学習しない場合, 合う雛形の無い受け持ち, 表の列は None
+    # 一から学習しない場合, 合う雛形の無い役割, 表の列は None
     tuned = answer(cases[0][0], "ml.parts.0.method", "finetune")
     assert model_example(tuned) is None
     assert handoff(tuned)["model"]["example"] is None
@@ -397,7 +397,7 @@ def test_model_example() -> None:
         assert model_example(role_problem(role, ROLE_ANSWERS[role])) is None
     assert model_example(example_problem("総菜を作る量")) is None
 
-    # 版 1 の問題の設定も読む (列の予測なので None)
+    # バージョン 1 の問題の設定も読む (列の予測なので None)
     assert model_example(v1_problem()) is None
 
 
@@ -421,7 +421,7 @@ def test_model_examples_names() -> None:
 
 def test_each_role_checks() -> None:
     """
-    並べる, まとめる, 効果を見積もる, 作るの役割が最小の答えで渡せ,
+    ランキング, クラスタリング, 効果の見積もり, 生成の役割が最小の答えで渡せ,
     合わない答えを確かめることを確かめる関数
 
     Parameters
@@ -432,7 +432,7 @@ def test_each_role_checks() -> None:
     ----------
     None
     """
-    # 受け持ちごとの候補の指標での受け渡し
+    # 役割ごとの候補の指標での受け渡し
     for role, answers in ROLE_ANSWERS.items():
         problem = role_problem(role, answers)
         assert errors_of(problem) == [], role
@@ -441,7 +441,7 @@ def test_each_role_checks() -> None:
         assert stages["part"]["role"] == role
         assert "機械学習の役割 (" in " ".join(describe(problem))
 
-    # 受け持ちに合わない出力の形, 正解の種類, 指標
+    # 役割に合わない出力の形, 正解の種類, 指標
     rank = role_problem("rank", ROLE_ANSWERS["rank"])
     assert "ml.parts.0.output" in errors_of(
         answer(rank, "ml.parts.0.output", "class")
@@ -454,7 +454,7 @@ def test_each_role_checks() -> None:
         answer(generate, "ml.parts.0.target.kind", "column")
     )
 
-    # 誤りの文は画面の選択肢と同じ言葉
+    # エラーメッセージは画面の選択肢と同じ言葉
     found = {item["id"]: item["message"] for item in check(
         answer(rank, "ml.parts.0.output", "class")
     )}
@@ -468,7 +468,7 @@ def test_each_role_checks() -> None:
         "ml.parts.0.evaluation.metric"
     ]
 
-    # 受け持ちを答えるまで型ごとの問いは出ず, 知らない値は形の誤り
+    # 役割を答えるまで型ごとの問いは出ず, 知らない値は形のエラー
     fresh = answer(new_problem("試し"), "ml.use", True)
     assert "ml.parts.0.role" in errors_of(fresh)
     broken = example_problem("総菜を作る量")
@@ -478,7 +478,7 @@ def test_each_role_checks() -> None:
 
 def test_one_part_only() -> None:
     """
-    役割が 2 つ以上なら, はっきりした誤りになることを確かめる関数
+    役割が 2 つ以上なら, はっきりしたエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -488,7 +488,7 @@ def test_one_part_only() -> None:
     ----------
     None
     """
-    # 2 つの受け持ち
+    # 2 つの役割
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"].append(copy.deepcopy(problem["ml"]["parts"][0]))
     found = check(problem)
@@ -497,7 +497,7 @@ def test_one_part_only() -> None:
     with pytest.raises(ValueError, match="1 つだけ"):
         handoff(problem)
 
-    # 並びでない受け持ちと, 辞書でない指標
+    # 並びでない役割と, 辞書でない指標
     problem["ml"]["parts"] = {"role": "predict"}
     assert errors_of(problem) == ["ml.parts"]
     problem = example_problem("総菜を作る量")
@@ -507,7 +507,7 @@ def test_one_part_only() -> None:
 
 def test_other_metric(tmp_path: Path) -> None:
     """
-    最良を選ぶ指標のその他が, 名前と向きで監視する指標として渡り, 版 1 の
+    最良を選ぶ指標のその他が, 名前と向きで監視する指標として渡り, バージョン 1 の
     ファイルでは知らない指標になることを確かめる関数
 
     Parameters
@@ -534,11 +534,11 @@ def test_other_metric(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="その他"):
         make_project(problem, Path("/nonexistent-ml-quest-project"))
 
-    # 空白と / のある名前は誤り
+    # 空白と / のある名前はエラー
     spaced = answer(problem, "ml.parts.0.evaluation.name", "f 1")
     assert "ml.parts.0.evaluation.name" in errors_of(spaced)
 
-    # 版 1 のファイルでは 4 つの他は知らない指標
+    # バージョン 1 のファイルでは 4 つの他は知らない指標
     for metric in ("other", "chamfer"):
         old = v1_problem()
         old["evaluation"]["metric"] = metric
@@ -548,7 +548,7 @@ def test_other_metric(tmp_path: Path) -> None:
         ]
         assert "知らない指標" in found[0]["message"]
 
-    # 読み込んだ版 1 のファイルでも同じで, 指標に答え直すと直る
+    # 読み込んだバージョン 1 のファイルでも同じで, 指標に答え直すと直る
     path = tmp_path / "problem.yaml"
     old = v1_problem()
     old["evaluation"]["metric"] = "other"
@@ -563,7 +563,7 @@ def test_other_metric(tmp_path: Path) -> None:
 
 def test_newer_version_stops(tmp_path: Path) -> None:
     """
-    知っている版より新しい問題の設定で, はっきり止まることを確かめる関数
+    知っているバージョンより新しい問題の設定で, はっきり止まることを確かめる関数
 
     Parameters
     ----------
@@ -574,7 +574,7 @@ def test_newer_version_stops(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 読み込み, 確かめ, 受け渡し, 答え
+    # 読み込み, 確認, 受け渡し, 答え
     newer = example_problem("総菜を作る量")
     newer["format_version"] = 3
     path = tmp_path / "problem.yaml"
@@ -595,8 +595,8 @@ def test_newer_version_stops(tmp_path: Path) -> None:
 
 def test_review_fixes() -> None:
     """
-    版 1 の dict の古い答え, その他の名前, 並びの書き込み, 版の値, 列の
-    予測の出力の形の確かめを確かめる関数
+    バージョン 1 の dict の古い答え, その他の名前, 並びの書き込み, バージョンの値, 列の
+    予測の出力の形の確認の結果を確かめる関数
 
     Parameters
     ----------
@@ -606,7 +606,7 @@ def test_review_fixes() -> None:
     ----------
     None
     """
-    # 版 1 の dict でも, 要らない問いの古い答えは active_value で除外
+    # バージョン 1 の dict でも, 要らない問いの古い答えは active_value で除外
     old = v1_problem()
     old["ml"].update(task="classification", positive="yes")
     assert active_value(old, "ml.time_column") is None
@@ -626,7 +626,7 @@ def test_review_fixes() -> None:
     back = answer(named, "ml.parts.0.evaluation.metric", "loss")
     assert handoff(back)["training"]["monitor"] == "valid/loss"
 
-    # 並びの番号でない名前と, 辞書でない受け持ちは誤り (黙って置き換えない)
+    # 並びの番号でない名前と, 辞書でない役割はエラー (黙って置き換えない)
     with pytest.raises(ValueError, match="番号で"):
         set_value(copy.deepcopy(problem), "ml.parts.x", 1)
     hand = copy.deepcopy(problem)
@@ -635,18 +635,18 @@ def test_review_fixes() -> None:
         answer(hand, "ml.parts.0.role", "rank")
     assert errors_of(hand) == ["ml.parts"]
 
-    # 版 1 に手で書いた受け持ちの答えは上書きしない
+    # バージョン 1 に手で書いた役割の答えは上書きしない
     mixed = v1_problem()
     mixed["ml"]["parts"] = [{"unit": "window"}]
     assert get_value(upgrade_problem(mixed), "ml.parts.0.unit") == "window"
 
-    # 版 2 の版 1 の場所の指標は, 書く場所の知らせ
+    # バージョン 2 のバージョン 1 の場所の指標は, 書く場所の知らせ
     misplaced = example_problem("総菜を作る量")
     misplaced["evaluation"] = {"metric": "mae"}
     message = check(misplaced)[0]["message"]
     assert "バージョン 2 では" in message and "知らない" not in message
 
-    # 1 以上の整数でない版は誤り
+    # 1 以上の整数でないバージョンはエラー
     for version in ("2", 2.0, True, 0, None):
         bad_version = example_problem("総菜を作る量")
         bad_version["format_version"] = version
@@ -664,7 +664,7 @@ def test_review_fixes() -> None:
 
 def test_project_error() -> None:
     """
-    雛形を書き出せない理由が, make_project の誤りの文と同じになることを
+    雛形を書き出せない理由が, make_project のエラーメッセージと同じになることを
     確かめる関数
 
     Parameters
@@ -675,11 +675,11 @@ def test_project_error() -> None:
     ----------
     None
     """
-    # 列の予測は書き出せる (版 1 も)
+    # 列の予測は書き出せる (バージョン 1 も)
     assert project_error(example_problem("総菜を作る量")) is None
     assert project_error(v1_problem()) is None
 
-    # 列の予測でない受け持ち, その他の指標, 渡せない問題の設定
+    # 列の予測でない役割, その他の指標, 渡せない問題の設定
     other = answer(example_problem("解約の引き止め"),
                    "ml.parts.0.evaluation.metric", "other")
     other = answer(other, "ml.parts.0.evaluation.name", "f1")
@@ -757,7 +757,7 @@ def test_screen_names_exported() -> None:
     """
     import ml_quest
 
-    # 公開の口は中の名前と同じもの (ml_quest.handoff は関数なので, 中の
+    # 公開の名前は中の名前と同じもの (ml_quest.handoff は関数なので, 中の
     # モジュールは import_module で読む)
     assert {"active_value", "decision_text", "project_of"} <= set(
         ml_quest.__all__
@@ -785,7 +785,7 @@ def test_answer_version_ignores_records_and_changes_with_answers() -> None:
     base = answer_version(problem)
     assert len(base) == 64
 
-    # 除く項目を変えても版は同じ
+    # 除く項目を変えてもバージョンは同じ
     other = copy.deepcopy(problem)
     other["name"] = "別の名前"
     other["created_at"] = "2020-01-01T00:00:00"
@@ -798,7 +798,7 @@ def test_answer_version_ignores_records_and_changes_with_answers() -> None:
     })
     assert answer_version(other) == base
 
-    # 答えを変えると版が替わる (目的の列, 課題の答え)
+    # 答えを変えるとバージョンが替わる (目的の列, 課題の答え)
     changed = answer(problem, "ml.parts.0.target.column", "promo")
     assert answer_version(changed) != base
     owner = answer(problem, "issue.owner", "別の人")

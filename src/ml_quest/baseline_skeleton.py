@@ -575,7 +575,7 @@ def baseline_reason(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     stages: dict
         受け渡し
     data_file: Optional[Path]
@@ -625,7 +625,7 @@ def baseline_note(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     reason: str
         比べない理由
     comment_lines: Callable
@@ -665,7 +665,7 @@ def baseline_code(
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 比べられるもの)
+        問題の設定 (バージョン 2. 比べられるもの)
     stages: dict
         受け渡し
     data_file: Path
@@ -718,14 +718,14 @@ def reported_value(problem: dict) -> Optional[float]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     value: Optional[float]
-        値 (問いが要らないか, 答えていないか, 誤りがあれば None)
+        値 (問いが要らないか, 答えていないか, エラーがあれば None)
     """
-    # 要る問いの, 確かめで誤りの無い答えだけ (有限でない数, 負, 割合の指標
+    # 要る問いの, 確認でエラーの無い答えだけ (有限でない数, 負, 割合の指標
     # で 1 を超える値は答えていない扱い)
     value = active_value(problem, KEY)
     if value is None or reported_error(problem) is not None:
@@ -743,17 +743,17 @@ def reported_hint(problem: dict, metrics: str) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
     metrics: str
         その骨組みで並べられる指標 (例: accuracy (正解率))
 
     Returns
     ----------
     hint: str
-        文 (句点なし. 答えた値に誤りがあればその直し方, 問いが要る指標
+        文 (句点なし. 答えた値にエラーがあればその直し方, 問いが要る指標
         なら問いの題, 他は指標の選び直しと問いの題)
     """
-    # 答えた値の誤り, 答える問い, 並べられる指標
+    # 答えた値のエラー, 答える問い, 並べられる指標
     error = reported_error(problem)
     title = f"8 の「{question_title(problem)}」({KEY}) "
     if error:
@@ -775,7 +775,7 @@ def question_title(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -791,19 +791,19 @@ def question_title(problem: dict) -> str:
 
 def reported_error(problem: dict) -> Optional[str]:
     """
-    答えた今のやり方での指標の値の誤りを返す関数
+    答えた今のやり方での指標の値のエラーを返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
     error: Optional[str]
-        確かめの文 (答えていないか, 誤りが無ければ None)
+        確認の文 (答えていないか, エラーが無ければ None)
     """
-    # 問いが要るときの答えだけを, 確かめと同じ決まりで
+    # 問いが要るときの答えだけを, 確認と同じ決まりで
     value = active_value(problem, KEY)
     metric = active_value(problem, f"{PART}.evaluation.metric")
     found = reported_range(metric, value)
@@ -819,7 +819,7 @@ def reported_label(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------
@@ -843,7 +843,7 @@ def reported_code(problem: dict, literal: Callable, metric: str) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 今のやり方での指標の値を答えたもの)
+        問題の設定 (バージョン 2. 今のやり方での指標の値を答えたもの)
     literal: Callable
         文字を Python の式にする関数 (skeleton.literal)
     metric: str
@@ -882,7 +882,7 @@ def reported_sentence(problem: dict, metric: str) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2. 今のやり方での指標の値を答えたもの)
+        問題の設定 (バージョン 2. 今のやり方での指標の値を答えたもの)
     metric: str
         並べる指標の名前
 
@@ -913,7 +913,7 @@ def predict_log(problem: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (版 2)
+        問題の設定 (バージョン 2)
 
     Returns
     ----------

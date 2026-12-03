@@ -14,7 +14,7 @@ from ml_quest import (
     questions, recipe_from, record_project
 )
 
-# 受け持ちの場所
+# 役割の場所
 PART = "ml.parts.0"
 
 # 合成の表の列と, 正常の行と異常の行の数
@@ -43,7 +43,7 @@ def anomaly_problem(source: str = "few", score: str = "autoencoder") -> dict:
         予測するで正解の種類が異常, 出力の形が値で, 列と件数の上限に
         答えた問題の設定 (データは入れていない)
     """
-    # 1 から 4 と 9, 10 は見本のまま, 受け持ちは作り直し
+    # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("解約の引き止め")
     problem["ml"]["parts"] = [{}]
     for key in ("decision", "basis", "current"):
@@ -77,7 +77,7 @@ def write_rows(root: Path, labeled: bool = True) -> Path:
     root: Path
         書き出す場所
     labeled: bool = True
-        異常の行にだけ印 (is_anomaly が 1. 正常の行は空) を付けるか
+        異常の行にだけ目印 (is_anomaly が 1. 正常の行は空) を付けるか
 
     Returns
     ----------
@@ -210,7 +210,7 @@ def read_evaluation(run: Path, name: str) -> dict:
 
 def test_anomaly_questions() -> None:
     """
-    異常の検知の問いと選択肢と, 確かめの誤りを確かめる関数
+    異常の検知の問いと選択肢と, 確認のエラーを確かめる関数
 
     Parameters
     ----------
@@ -220,7 +220,7 @@ def test_anomaly_questions() -> None:
     ----------
     None
     """
-    # 正解が少しある自己符号化器は全て答えて誤りが無い
+    # 正解が少しある自己符号化器は全て答えてエラーが無い
     problem = anomaly_problem()
     errors = [item for item in check(problem) if item["level"] == "error"]
     assert errors == []
@@ -256,7 +256,7 @@ def test_anomaly_questions() -> None:
     assert f"{PART}.evaluation.metric" not in needed
     assert [item for item in check(distance) if item["level"] == "error"] == []
 
-    # 列と件数の上限と, 正解の出どころと出力の形の誤り
+    # 列と件数の上限と, 正解の出どころと出力の形のエラー
     for key, value, words in (
         ("anomaly.columns", ["temp", "is_anomaly"], "異常スコアに使う列にも"),
         ("anomaly.id", "is_anomaly", "異常の正解の列と同じ"),
@@ -345,7 +345,7 @@ def test_anomaly_handoff() -> None:
 
 def test_anomaly_recipe() -> None:
     """
-    異常の検知のレシピの雛形と書き戻しを確かめる関数
+    異常の検知のレシピの雛形と反映を確かめる関数
 
     Parameters
     ----------
@@ -373,7 +373,7 @@ def test_anomaly_recipe() -> None:
     plain = recipe_from(anomaly_problem("none"))["recipe"]
     assert "target" not in plain and "unlabeled" not in plain["split"]
 
-    # 書き戻し: レシピを持ち, 答えと違う列と分割は食い違い
+    # 反映: レシピを持ち, 答えと違う列と分割は食い違い
     result = apply_recipe(problem, recipe)
     assert result["conflicts"] == [] and result["changes"] == []
     assert result["problem"]["data"]["recipe"] == recipe
@@ -576,7 +576,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
     assert len(scorer["distance"]["precision"]) == 3
     check_distance_run(run, other, scorer)
 
-    # 実験の中の推論の一式の度合いの確かめ
+    # 実験の中の推論の一式の度合いの確認
     check_inference(run, source, NORMAL + ANOMALIES)
 
 
@@ -765,7 +765,7 @@ def test_anomaly_unlabeled(tmp_path: Path) -> None:
     assert "PlaceholderModel" not in log
     assert (run / "model_spec.yaml").is_file()
 
-    # 定義のモデルの推論の一式の確かめ
+    # 定義のモデルの推論の一式の確認
     check_inference(run, source, NORMAL + ANOMALIES)
 
 
