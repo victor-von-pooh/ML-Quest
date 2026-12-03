@@ -2000,8 +2000,8 @@ def check_price(problem: dict) -> list[dict]:
     if active_value(problem, f"{PART}.evaluation.metric") == "reward":
         found.append(finding(
             "error", f"{PART}.evaluation.metric",
-            f"{choice_label(METRICS, 'reward')}は方策の指標です. 値段を変える"
-            f"判断なら{choice_label(METRICS, 'mae')}か損失にしてください"
+            f"{choice_label(METRICS, 'reward')}は方策の指標です. 価格の最適化"
+            f"なら{choice_label(METRICS, 'mae')}か損失にしてください"
         ))
 
     return found
@@ -2442,7 +2442,7 @@ def order_findings(problem: dict) -> list[dict]:
     elif limit < 1:
         found.append(finding(
             "warning", "action.decision",
-            "発注の数の上限が 1 より小さいので, どの商品も発注しません. 置き"
+            "発注の数の上限が 1 より小さいので, どの商品も発注しません. 保管"
             "場所の上限を書いてください"
         ))
     found += option_findings(decision)
