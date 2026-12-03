@@ -40,7 +40,7 @@ def anomaly_problem(source: str = "few", score: str = "autoencoder") -> dict:
     Returns
     ----------
     problem: dict
-        予測するで正解の種類が異常, 出力の形が値で, 列と件数の上限に
+        予測で正解の種類が異常, 出力の形が値で, 列と件数の上限に
         答えた問題の設定 (データは入れていない)
     """
     # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し

@@ -44,7 +44,7 @@ def rank_problem() -> dict:
     Returns
     ----------
     problem: dict
-        並べるで出力の形が順位, 指標が NDCG で, 反応の表の列と件数に
+        ランキングで出力の形が順位, 指標が NDCG で, 反応の表の列と件数に
         答えた問題の設定 (データは入れていない)
     """
     # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
@@ -244,7 +244,7 @@ def test_rank_questions() -> None:
     ----------
     None
     """
-    # 並べるでは使えるデータの列と反応の表の列と件数を問い, 列の予測の問い
+    # ランキングでは使えるデータの列と反応の表の列と件数を問い, 列の予測の問い
     # は問わない
     problem = rank_problem()
     shown = {item["id"]: item for item in questions(problem)
@@ -255,7 +255,7 @@ def test_rank_questions() -> None:
     assert f"{PART}.target.column" not in shown
     assert shown[f"{PART}.rank.reaction"]["required"] is False
 
-    # 列の予測と, 既製のモデルをそのまま使う並べるでは問わない
+    # 列の予測と, 既製のモデルをそのまま使うランキングでは問わない
     for other in (example_problem("総菜を作る量"),
                   answer(problem, f"{PART}.method", "pretrained")):
         asked = {item["id"] for item in questions(other)
@@ -332,7 +332,7 @@ def test_rank_handoff() -> None:
 
 def test_rank_errors(tmp_path: Path) -> None:
     """
-    並べるで書き出せない場合が, make_project と同じ文になることを確かめる
+    ランキングで書き出せない場合が, make_project と同じ文になることを確かめる
     関数
 
     Parameters

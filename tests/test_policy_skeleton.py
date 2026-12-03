@@ -45,7 +45,7 @@ def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
     Returns
     ----------
     problem: dict
-        効果を見積もるで方策, シミュレータで集める問題の設定
+        効果の見積もりで方策, シミュレータで集める問題の設定
     """
     # 1 から 4 と 9, 10 は見本のまま, 役割は作り直し
     problem = example_problem("総菜を作る量")

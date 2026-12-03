@@ -296,7 +296,7 @@ def pair_dirs(
                      "ください")
         return dirs
 
-    # 場所が 2 つのディレクトリを持つか, 入力のディレクトリで隣に正解が
+    # 場所に 2 つのディレクトリがあるか, 入力のディレクトリで隣に正解が
     # あればその 2 つ. 他は場所を入力に
     place = Path(location)
     if (place / inputs).is_dir() and (place / targets).is_dir():
@@ -1473,7 +1473,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     Parameters
     ----------
     problem: dict
-        問題の設定 (まとめるで学習する役割か, 既製の埋め込みの群分け)
+        問題の設定 (クラスタリングで学習する役割か, 既製の埋め込みの群分け)
     group: dict
         選び方 (columns, id, k, stability のうち変えるもの. 受け渡しの
         group と同じ形. id の None は行を見分ける列を外す. 既製の埋め込み
@@ -1488,7 +1488,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     Raises
     ----------
     ValueError
-        まとめるで学習する役割か既製の埋め込みの群分けでない場合,
+        クラスタリングで学習する役割か既製の埋め込みの群分けでない場合,
         既製の埋め込みの群分けで群を作る列か行を見分ける列を書いた場合,
         選び方の形のエラー, 群を作る列, 群の数か数え方が空になる場合, 反映
         した後の問題の設定にクラスタリングの確認の error がある場合

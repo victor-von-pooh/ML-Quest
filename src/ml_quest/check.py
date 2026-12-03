@@ -27,7 +27,7 @@ ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 
 # 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 課題, 分解,
-# 決めることの文, 確かめ方, 運用, 役割の文の答えは, README の要約の文に
+# 決めることの文, 確認の方法, 運用, 役割の文の答えは, README の要約の文に
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
 # は推論の一式の既定値になるので, error が残るときは既定値を付けずに書き出す
 EXPORTABLE_ERRORS = (
@@ -893,7 +893,7 @@ def amount_range(field: str, value: Any) -> list[dict]:
 
 def check_evaluation(problem: dict) -> list[dict]:
     """
-    学習の指標と確かめ方と運用を確かめる関数
+    学習の指標と確認の方法と運用を確かめる関数
 
     Parameters
     ----------
@@ -1117,7 +1117,7 @@ def split_errors(
 
 def is_column_part(problem: dict) -> bool:
     """
-    役割が列の予測 (予測するで, 正解の種類が表の列) かを返す関数
+    役割が列の予測 (予測で, 正解の種類が表の列) かを返す関数
 
     Parameters
     ----------
@@ -1140,7 +1140,7 @@ def is_column_part(problem: dict) -> bool:
 
 def is_items_part(problem: dict) -> bool:
     """
-    役割がファイルの組 (予測するで, 正解の種類が画像の領域か点群) かを
+    役割がファイルの組 (予測で, 正解の種類が画像の領域か点群) かを
     返す関数
 
     Parameters
@@ -1240,7 +1240,7 @@ def choice_label(
 def is_pretrained_part(problem: dict) -> bool:
     """
     役割が既製のモデルをそのまま使う予測, まとめるか並べる (予測する,
-    まとめるか並べるで, 作り方が既製のモデルをそのまま) かを返す関数
+    クラスタリングかランキングで, 作り方が既製のモデルをそのまま) かを返す関数
 
     Parameters
     ----------
@@ -1263,7 +1263,7 @@ def is_pretrained_part(problem: dict) -> bool:
 
 def is_ready_group_part(problem: dict) -> bool:
     """
-    役割が既製の埋め込みの群分け (まとめるで, 作り方が既製のモデルを
+    役割が既製の埋め込みの群分け (クラスタリングで, 作り方が既製のモデルを
     そのまま) かを返す関数
 
     Parameters
@@ -1311,7 +1311,7 @@ def sha256_of(problem: dict) -> Optional[str]:
 
 def is_generate_part(problem: dict) -> bool:
     """
-    役割が条件の無い生成 (作るで, 正解の種類が画像か表) かを返す関数
+    役割が条件の無い生成 (生成で, 正解の種類が画像か表) かを返す関数
 
     Parameters
     ----------
@@ -1334,7 +1334,7 @@ def is_generate_part(problem: dict) -> bool:
 
 def is_policy_part(problem: dict) -> bool:
     """
-    役割が強化学習 (効果を見積もるで, 方策と答えた) かを
+    役割が強化学習 (効果の見積もりで, 方策と答えた) かを
     返す関数
 
     Parameters
@@ -1357,7 +1357,7 @@ def is_policy_part(problem: dict) -> bool:
 
 def is_search_part(problem: dict) -> bool:
     """
-    役割が似た写真を探す (並べるで, 作り方が既製のモデルをそのまま)
+    役割が似た写真を探す (ランキングで, 作り方が既製のモデルをそのまま)
     かを返す関数
 
     Parameters
@@ -1386,7 +1386,7 @@ def search_findings(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 並べるで, 既製のモデルをそのまま)
+        問題の設定 (バージョン 2. ランキングで, 既製のモデルをそのまま)
 
     Returns
     ----------
@@ -1434,7 +1434,7 @@ def search_findings(problem: dict) -> list[dict]:
 
 def is_rank_part(problem: dict) -> bool:
     """
-    役割が学習して並べる (並べるで, 作り方が既製のモデルをそのままで
+    役割が学習して並べる (ランキングで, 作り方が既製のモデルをそのままで
     ない) かを返す関数
 
     Parameters
@@ -1463,7 +1463,7 @@ def check_rank(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 並べるで学習する)
+        問題の設定 (バージョン 2. ランキングで学習する)
 
     Returns
     ----------
@@ -1506,7 +1506,7 @@ def check_rank(problem: dict) -> list[dict]:
 
 def is_group_part(problem: dict) -> bool:
     """
-    役割が学習してまとめる (まとめるで, 作り方が既製のモデルをそのまま
+    役割が学習してまとめる (クラスタリングで, 作り方が既製のモデルをそのまま
     でない) かを返す関数
 
     Parameters
@@ -1535,7 +1535,7 @@ def check_group(problem: dict) -> list[dict]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. まとめるで学習する)
+        問題の設定 (バージョン 2. クラスタリングで学習する)
 
     Returns
     ----------
@@ -1614,7 +1614,7 @@ def check_group_k(problem: dict) -> list[dict]:
 
 def is_anomaly_part(problem: dict) -> bool:
     """
-    役割が異常の検知 (予測するで, 正解の種類が異常. 作り方が既製の
+    役割が異常の検知 (予測で, 正解の種類が異常. 作り方が既製の
     モデルをそのままでない) かを返す関数
 
     Parameters
@@ -1729,7 +1729,7 @@ def check_anomaly(problem: dict) -> list[dict]:
 
 def is_uplift_part(problem: dict) -> bool:
     """
-    役割が効果の見積もり (効果を見積もるで, 方策でなく, 今ある記録から
+    役割が効果の見積もり (効果の見積もりで, 方策でなく, 今ある記録から
     効果を見積もる. 作り方が既製のモデルをそのままでない) かを返す関数
 
     Parameters
@@ -1752,7 +1752,7 @@ def is_uplift_part(problem: dict) -> bool:
 
 def is_logged_part(problem: dict) -> bool:
     """
-    役割が, 効果を見積もるで方策でなく今ある記録から学ぶ (作り方が既製
+    役割が, 効果の見積もりで方策でなく今ある記録から学ぶ (作り方が既製
     のモデルをそのままでない) かを返す関数
 
     Parameters
@@ -2188,7 +2188,7 @@ def is_finite_number(value: Any) -> bool:
 
 def is_demand_part(problem: dict) -> bool:
     """
-    役割が需要の予測と発注 (予測するで, 正解の種類が先の期間の需要.
+    役割が需要の予測と発注 (予測で, 正解の種類が先の期間の需要.
     作り方が既製のモデルをそのままでない) かを返す関数
 
     Parameters
@@ -2664,7 +2664,7 @@ def check_consumer(problem: dict) -> list[dict]:
 
 def check_guard(problem: dict) -> list[dict]:
     """
-    守る指標と, 確かめ方と運用へのつなぎを確かめる関数
+    守る指標と, 確認の方法と運用へのつなぎを確かめる関数
 
     Parameters
     ----------

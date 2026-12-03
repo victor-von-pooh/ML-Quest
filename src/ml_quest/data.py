@@ -209,7 +209,7 @@ def dataset_info(location: Union[str, Path]) -> Optional[dict]:
     Returns
     ----------
     info: Optional[dict]
-        dataset.yaml の中身 (dataset.yaml を持つディレクトリでなければ
+        dataset.yaml の中身 (dataset.yaml が入ったディレクトリでなければ
         None)
 
     Raises
@@ -326,7 +326,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
         raise ValueError("コピー先が元のフォルダの中です. 外のフォルダを選んでください")
 
     # 空きの確認. 他と重ならない一時の名前に写してから置き換え (途中で
-    # 失敗しても前のコピーが残る. リンクは指す先を写し, 元から独立)
+    # 失敗しても前のコピーが残る. リンクは指す先をコピーし, 元から独立)
     copy_to.mkdir(parents=True, exist_ok=True)
     needed = size_of(location)
     free = shutil.disk_usage(copy_to).free
@@ -635,7 +635,7 @@ def attach_data(
     """
     手元のデータを読み, 場所と読み方と列の名前を入れる関数
 
-    元の問題の設定は変えない. コピー先を渡すとデータを写し, 写した場所を
+    元の問題の設定は変えない. コピー先を渡すとデータをコピーし, 写した場所を
     データの場所にする
 
     Parameters

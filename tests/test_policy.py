@@ -258,7 +258,7 @@ def test_policy_questions() -> None:
     assert not items[f"{PART}.collect"]["applies"]
     assert items["ml.gpu"]["applies"]
 
-    # 効果を見積もるで方策なら守りの問いが要る
+    # 効果の見積もりで方策なら守りの問いが要る
     items = {item["id"]: item for item in questions(policy_problem())}
     for key in ("autonomous", "collect", "simulator", "ros2",
                 "policy.action_limits", "policy.stop", "policy.fallback",

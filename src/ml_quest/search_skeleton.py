@@ -792,7 +792,7 @@ def search_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 並べるで, 作り方が既製のモデルをそのまま)
+        問題の設定 (バージョン 2. ランキングで, 作り方が既製のモデルをそのまま)
 
     Returns
     ----------

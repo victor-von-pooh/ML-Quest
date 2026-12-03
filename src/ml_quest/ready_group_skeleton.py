@@ -377,7 +377,7 @@ def make_groups(
         (枚数,) のグループの番号, (グループの数, 幅) のグループの中心, ari, ari_min,
         jaccard と silhouette
     """
-    # まとめるで学習する雛形と同じ k-means と作り直し
+    # クラスタリングで学習する雛形と同じ k-means と作り直し
     rng = np.random.default_rng(cfg.experiment.seed)
     centers = kmeans(points[train], cfg.group.k, rng, cfg.group.iterations,
                      cfg.group.inits)
@@ -732,7 +732,7 @@ def ready_group_message(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. まとめるで, 作り方が既製のモデルをそのまま)
+        問題の設定 (バージョン 2. クラスタリングで, 作り方が既製のモデルをそのまま)
 
     Returns
     ----------

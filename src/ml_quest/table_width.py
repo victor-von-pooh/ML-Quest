@@ -26,7 +26,7 @@ ENCODING_SPLITS = ("train", "valid", "test")
 
 def is_table_generation(problem: dict) -> bool:
     """
-    役割が表の生成 (作るで, 正解の種類が表) かを返す関数
+    役割が表の生成 (生成で, 正解の種類が表) かを返す関数
 
     Parameters
     ----------
