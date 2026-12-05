@@ -731,7 +731,10 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.target.source", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": TARGET_SOURCES,
      "title": "正解は誰が, いつ, どう確定させますか (正解の出どころ)",
-     "help": "確認方法と, 漏れの型がほぼこれで決まります. 例: データの列にある, 今の処理で作れる, 無い"},
+     "help": "出どころによって、確認で偏りとラベルの揺れの注意を出します (行動"
+             "の結果、介入の記録、人の判断)。今の処理なら処理の名前と設定を"
+             "問い、無いか少しなら異常の検知の決め方を問います。例: データの列"
+             "にある、今の処理で作れる、無い。"},
     {"id": f"{PART}.target.process.name", "section": 5, "kind": "text",
      "required": True,
      "when": [USES_ML, {"id": f"{PART}.target.source",
@@ -1015,6 +1018,13 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True,
      "when": COLUMN_TARGET, "title": "目的変数はどれですか",
      "help": "予測する値の列"},
+    {"id": f"{PART}.target.extra", "section": 5, "kind": "columns",
+     "required": False,
+     "when": [*COLUMN_TARGET, {"id": f"{PART}.task",
+                               "in": ["regression", "forecasting"]}],
+     "title": "目的変数の他にも、まとめて予測する列はありますか",
+     "help": "回帰と時系列の予測で、1 つのモデルでまとめて予測する他の数の列 (3 日後の降水量と気温など)。無ければ空のまま。これらの列は"
+             "予測の時点で分かっている列に入れません。正解が複数のときは、意思決定は「意思決定しない」だけを選べます"},
     {"id": f"{PART}.group_column", "section": 5, "kind": "column",
      "required": False, "when": COLUMN_TARGET,
      "title": "同じ相手の行をまとめる列はどれですか (分割をまたがせない)",
@@ -1069,23 +1079,26 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
      "title": "N 期先だけを当てますか、1〜N 期先を全て当てますか",
      "help": "N は上の「何期先」の答えです。N 期先だけなら、正解は N 期先の値の 1 つです。1〜N 期先の全てなら、正解は 1 期先か"
-             "ら N 期先までの N 個の値です (1 週間分の量をまとめて決めるなど)。1〜N 期先の全てを当てる学習は、まだできません"
-             "。"},
+             "ら N 期先までの N 個の値で、1 つのモデルでまとめて当てます (1 週間分の量をまとめて決めるなど)。正解が複数のときは、"
+             "意思決定は「意思決定しない」だけを選べます"},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
      "help": "機械学習が必要かは素朴なやり方より良いかで決まります. 多くは1 の「今のやり方」と同じ. 例: 前の週の同じ曜日と同じ数"},
     {"id": f"{PART}.consumer", "section": 5, "kind": "choice",
      "required": False, "when": USES_ML, "choices": CONSUMERS,
      "title": "出力を誰が (何が) 使いますか",
-     "help": "使い道によって, 確認方法と必要な精度が変わります. 人が見るな"
-             "ら説明, 自動で決めるなら損得 (7 の節), 後段に渡すなら後段が"
-             "求める形と精度が大事です"},
+     "help": "使い道で、確認で求める答えが変わります。決まりで自動に決める"
+             "なら、7 の節の損得と意思決定の型を求めます。後段に渡すなら、"
+             "後段が求める形と精度を次の問いで求めます。評価の指標は使い道で"
+             "変わらず、8 の節の最良を選ぶ指標で見ます。"},
     {"id": f"{PART}.downstream", "section": 5, "kind": "text",
      "required": False, "when": [USES_ML, DOWNSTREAM],
      "title": "後段は何で, 出力に何を求めますか",
-     "help": "形, 単位, 必要な精度. 評価は後段の結果で見ます (予測の誤差が"
-             "小さくても, 後段の判定が変わることがあるため). 例: 点群から"
-             "寸法を測る決まり. 1 mm の差が分かる精度が必要です"},
+     "help": "形、単位、必要な精度。筋道の要約と書き出す README に残します。"
+             "学習・評価の段階は機械学習の出力の指標だけを見て、後段の結果は"
+             "数えません。予測の誤差が小さくても後段の判定が変わることがある"
+             "ので、後段の結果は後段で確かめてください。例: 点群から寸法を測る"
+             "決まり。1 mm の差が分かる精度が必要です。"},
 
     # 6. 使える情報
     {"id": "information.known", "section": 6, "kind": "columns",
