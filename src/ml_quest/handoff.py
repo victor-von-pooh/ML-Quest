@@ -523,8 +523,8 @@ def build_stages(problem: dict) -> dict:
                                        or order_decision(problem)
                                        or search_decision(problem)),
                           "conclusion": {},
-                          "horizon": None, "guard": None,
-                          "ready": ready_of(problem)},
+                          "horizon": None, "horizon_mode": None,
+                          "guard": None, "ready": ready_of(problem)},
             "requires": required_features(problem),
             "needs": stage_needs(problem),
             "policy": policy_of(problem),
@@ -553,6 +553,7 @@ def build_stages(problem: dict) -> dict:
         "inference": {"decision": decision_of(problem),
                       "conclusion": conclusion_of(problem),
                       "horizon": value(problem, f"{PART}.horizon"),
+                      "horizon_mode": horizon_mode_of(problem, task),
                       "guard": guard_of(problem), "ready": None},
         "requires": required_features(problem),
         "needs": stage_needs(problem),
@@ -1395,6 +1396,31 @@ def training_of(problem: dict) -> dict:
     return training
 
 
+def horizon_mode_of(problem: dict, task: Optional[str]) -> Optional[str]:
+    """
+    時系列の予測の, 何期先の当て方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    task: Optional[str]
+        列の予測のタスク (列の予測でなければ None)
+
+    Returns
+    ----------
+    mode: Optional[str]
+        point (N 期先だけ) か range (1〜N 期先の全て). 答えていなければ
+        point. 時系列の予測でなければ None
+    """
+    # 時系列の予測だけ (要らなくなった問いの古い答えは除外)
+    if task != "forecasting":
+        return None
+    mode = active_value(problem, f"{PART}.horizon_mode") or "point"
+
+    return mode
+
+
 def column_data(problem: dict, task: Optional[str]) -> dict:
     """
     データの分析の段階に渡す値を作る関数
@@ -1427,6 +1453,8 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
         else "stratified" if task == "classification" else "random",
         "group_column": value(problem, f"{PART}.group_column"),
         "min_lag": value(problem, f"{PART}.available_lag"),
+        "horizon": value(problem, f"{PART}.horizon"),
+        "horizon_mode": horizon_mode_of(problem, task),
         "known": value(problem, "information.known") or [],
         "source": {"source": data_location(problem),
                    "loader": value(problem, "data.loader"),

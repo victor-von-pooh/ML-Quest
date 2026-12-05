@@ -10,9 +10,10 @@ from ml_quest.problem import (
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, COLLECTS, CONSUMERS, DEMAND_ASSIGNED,
     FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES, GROUP_TAKEN, GUARD_COUNTS,
-    METHODS, METRICS, NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS,
-    READY_LIBRARIES, ROLES, SIMULATORS, TARGET_KINDS, TARGET_SOURCES, UNITS,
-    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
+    HORIZON_MODES, METHODS, METRICS, NOT_COUNTED, OUTPUTS, PART,
+    PRICE_ASSIGNED, QUESTIONS, READY_LIBRARIES, ROLES, SIMULATORS,
+    TARGET_KINDS, TARGET_SOURCES, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
+    UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 
 # その他の指標の名前 (学習の記録の名前と曲線のファイルの名前)
@@ -68,7 +69,7 @@ PART_CHOICES = {
     f"{PART}.anomaly.score": ANOMALY_SCORES,
     f"{PART}.uplift.outcome_kind": UPLIFT_OUTCOMES,
     f"{PART}.uplift.learner": UPLIFT_LEARNERS,
-    f"{PART}.varied": VARIED,
+    f"{PART}.varied": VARIED, f"{PART}.horizon_mode": HORIZON_MODES,
 }
 
 # 方策の守りの, 文で書く項目
@@ -609,8 +610,8 @@ def check_task(problem: dict) -> list[dict]:
         found.append(finding("error", f"{PART}.group_column",
                              "相手をまとめる列が目的変数か時刻の列です. 別の列を選んでください"))
 
-    # 何期先までと, 何期前まで分かるか (1 以上の整数)
-    for key, name in ((f"{PART}.horizon", "何期先まで"),
+    # 何期先と, 何期前まで分かるか (1 以上の整数)
+    for key, name in ((f"{PART}.horizon", "何期先"),
                       (f"{PART}.available_lag", "何期前の分まで分かるか")):
         value = active_value(problem, key)
         if value is not None and not (
@@ -619,6 +620,48 @@ def check_task(problem: dict) -> list[dict]:
         ):
             found.append(finding("error", key,
                                  f"{name}は 1 以上の整数にしてください"))
+    found += horizon_mode_findings(problem)
+
+    return found
+
+
+def horizon_mode_findings(problem: dict) -> list[dict]:
+    """
+    時系列の予測の何期先の当て方と, 決める時点の値として使う列を確かめる
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (1〜N 期先の全ては error, 確定しないかもしれない列は info)
+    """
+    # 1〜N 期先の全てを当てる学習 (正解が複数の列) はまだ無い
+    found: list[dict] = []
+    if active_value(problem, f"{PART}.task") != "forecasting":
+        return found
+    if active_value(problem, f"{PART}.horizon_mode") == "range":
+        found.append(finding(
+            "error", f"{PART}.horizon_mode",
+            "1〜N 期先を全て当てる学習は、まだできません。N 期先だけを"
+            "当てる形にしてください。"
+        ))
+
+    # 目的の値が前の期までしか分からないのに, その行の値として使う列
+    lag = active_value(problem, f"{PART}.available_lag")
+    known = active_value(problem, "information.known") or []
+    if isinstance(lag, int) and lag >= 1 and known:
+        found.append(finding(
+            "info", "information.known",
+            f"目的の値は決める時点で {lag} 期前の分までしか分からないの"
+            f"に、{', '.join(map(str, known))} はその行 (決める時点) の値"
+            "として使います。その行の記録が決める時点で確定しない列なら、"
+            "使わない列にするか、データの分析で過去の値にずらしてください。"
+        ))
 
     return found
 

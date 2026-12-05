@@ -135,7 +135,7 @@ def test_attach_and_inspect(tmp_path: Path) -> None:
     assert "information.unknown" not in suggested
     by_id = {f["id"]: f for f in found["findings"]}
     assert "customers" in by_id["information.unknown"]["message"]
-    assert "期先までの予測" in by_id["ml.parts.0.horizon"]["message"]
+    assert "30 期先の予測" in by_id["ml.parts.0.horizon"]["message"]
     decided = answer(problem, "information.unknown", ["customers"])
     assert not any(f["id"] == "information.unknown"
                    for f in inspect_data(decided)["findings"])
