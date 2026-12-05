@@ -1468,7 +1468,6 @@ def main() -> None:
         sys.exit(1)
 
     # 何の実験か (役割, 出力の形, 並べるもの, 作り方は問題の設定から).
-    # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, {"role": ROLE, "output": OUTPUT,
                             "what": PREDICT, "method": METHOD})
