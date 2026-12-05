@@ -63,7 +63,7 @@ from ml_quest.rank_skeleton import (
 from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
-from ml_quest.questions import METRICS, OUTPUTS, PART
+from ml_quest.questions import METHODS, METRICS, OUTPUTS, PART
 from ml_quest.ready_group_skeleton import (
     READY_GROUP_PHOTOS, ready_group_config, ready_group_message,
     ready_group_readme, ready_group_script
@@ -102,7 +102,7 @@ from ml_found import (
     $found_names
 )
 from ml_inference import make_bundle
-from ml_modelcontrol import build_model, validate
+from ml_modelcontrol import $modelcontrol_names
 
 # このプロジェクトのディレクトリ (ML-Found のプロジェクト)
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -369,6 +369,189 @@ def save_trivial(
 $baseline
 '''
 
+# 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体)
+BASED_METHODS = ("head", "partial", "finetune")
+
+# 既製の重みを元に学ぶときの学習のスクリプトの関数 (既製の重みを読むノードと,
+# 作り方に合わせた学習するパラメータ)
+BASED_STEP = '''
+
+# 作り方 (既製の重みを元に学ぶ. head は頭だけ, partial は一部, finetune
+# は全体を学習する)
+METHOD = $method
+METHOD_LABEL = $label
+
+
+def based_nodes(spec: Path) -> list[str]:
+    """
+    定義の本体のノードのうち, 既製の重みを読むノードの名前を返す関数
+
+    外部の重み (weights) を書いたノードと, 部品の引数で学習済みの重みを
+    読むノード (tv.Model の weights, timm.Model の pretrained など). 部分
+    モデルの中のノードは見ない
+
+    Parameters
+    ----------
+    spec: Path
+        config の model.spec の, プロジェクトの定義
+
+    Returns
+    ----------
+    names: list[str]
+        ノードの名前 (定義に書いた順)
+    """
+    # 登録簿に無い部品 (部分モデルなど) は, 引数では重みを読まないもの
+    nodes = load_spec(spec).get("nodes") or {}
+    names = []
+    for name, node in nodes.items():
+        try:
+            info = pretrained_info(node.get("unit"),
+                                   node.get("params") or {}, fetch=False)
+        except (KeyError, TypeError, ValueError):
+            info = None
+        if node.get("weights") or info is not None:
+            names.append(name)
+
+    return names
+
+
+def param_children(module: nn.Module) -> list[tuple[str, nn.Module]]:
+    """
+    パラメータを持つ子の名前と子を返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        親
+
+    Returns
+    ----------
+    children: list[tuple[str, nn.Module]]
+        子の名前と子 (並びのまま)
+    """
+    children = [(name, child) for name, child in module.named_children()
+                if next(child.parameters(), None) is not None]
+
+    return children
+
+
+def open_names(model: nn.Module, based: list[str]) -> list[str]:
+    """
+    一部を微調整するときの, 既定の学習するパラメータの名前の接頭辞を返す関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        組み立てたモデル
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    names: list[str]
+        既製の重みを読むノードごとに, パラメータを持つ子のうち最後の 2 つ
+        (子が 1 つだけなら, その中へ下りる. 子が無ければノード全体)
+    """
+    # 子の名前は nodes.<ノード>.<子>. 部分モデルの nodes のような 1 つだけの
+    # 入れ物は下りる
+    names = []
+    for name in based:
+        prefix = f"nodes.{name}"
+        children = param_children(model.get_submodule(prefix))
+        while len(children) == 1:
+            prefix = f"{prefix}.{children[0][0]}"
+            children = param_children(children[0][1])
+        names += ([f"{prefix}.{child}" for child, _ in children[-2:]]
+                  or [prefix])
+
+    return names
+
+
+def set_trainable(
+    model: nn.Module, based: list[str], trainable: list[str]
+) -> dict:
+    """
+    作り方に合わせて, 学習するパラメータ (requires_grad) を決める関数
+
+    頭だけは既製の重みを読むノードを全て止め, 一部は名前の接頭辞に当たるもの
+    だけを学習し, 全体は定義の凍結も外す. 他のノード (頭) は定義のまま
+
+    Parameters
+    ----------
+    model: nn.Module
+        組み立てたモデル
+    based: list[str]
+        既製の重みを読むノードの名前
+    trainable: list[str]
+        一部を微調整するときの学習するパラメータの名前の接頭辞 (空なら
+        open_names)
+
+    Returns
+    ----------
+    result: dict
+        学習するパラメータの数 (trainable), 止めたパラメータの数 (frozen),
+        学習する名前の接頭辞 (opened. 一部を微調整するときだけ), どの
+        パラメータにも当たらない名前の接頭辞 (unmatched)
+    """
+    # 名前の接頭辞は, 同じ名前かその下の名前に当たる
+    opened = []
+    if METHOD == "partial":
+        opened = list(trainable) or open_names(model, based)
+    inside = tuple(f"nodes.{name}." for name in based)
+    used = set()
+    for key, param in model.named_parameters():
+        hits = [name for name in opened
+                if key == name or key.startswith(f"{name}.")]
+        used.update(hits)
+        if METHOD == "finetune":
+            param.requires_grad_(True)
+        elif key.startswith(inside):
+            param.requires_grad_(bool(hits))
+
+    # 学習するものと止めたものの数
+    total = sum(param.numel() for param in model.parameters())
+    learned = sum(param.numel() for param in model.parameters()
+                  if param.requires_grad)
+    result = {"trainable": learned, "frozen": total - learned,
+              "opened": opened,
+              "unmatched": [name for name in opened if name not in used]}
+
+    return result
+'''
+
+# 既製の重みを元に学ぶとき, 定義の確認の後 (出力先を作る前) に足す行
+BASED_CHECK = '''
+
+    # 既製の重みを読むノード (無ければ作り方に合わない)
+    based = based_nodes(spec)
+    if not based:
+        print(f"{spec} に既製の重みを読むノードがありません. 作り方が "
+              f"「{METHOD_LABEL}」なので, README の「次にすること」の 2 で, "
+              "既製の重みを読むノードを置いてください")
+        sys.exit(1)'''
+
+# 既製の重みを元に学ぶとき, 組み立ての後 (Trainer を作る前) に足す行
+BASED_APPLY = '''    # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
+    # 学習するものが無ければ止まる)
+    result = set_trainable(model, based,
+                           list(cfg.model.get("trainable") or []))
+    if result["unmatched"]:
+        print("config の model.trainable の名前に当たるパラメータがありま"
+              "せん: " + ", ".join(result["unmatched"]))
+        sys.exit(1)
+    if not result["trainable"]:
+        print("学習するパラメータがありません. 頭だけ学習するなら, 既製の重み"
+              "を読むノードの後ろに頭 (nn.Linear など) を置いてください")
+        sys.exit(1)
+    experiment.logger.info(
+        f"作り方: {METHOD_LABEL}. 既製の重みを読むノード: "
+        f"{', '.join(based)}. 学習するパラメータ {result['trainable']:,} 個, "
+        f"止めたパラメータ {result['frozen']:,} 個"
+        + (f". 学習する所: {', '.join(result['opened'])}"
+           if result["opened"] else "")
+    )
+'''
+
 # 学習の流れ (データセット, モデル, 学習, 評価, 推論の一式)
 MAIN = '''
 
@@ -468,7 +651,7 @@ def main() -> None:
         print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
-        sys.exit(1)
+        sys.exit(1)$based_check
     dataset = load_dataset(path)
     if "valid" not in dataset.frames:
         print("データセットに検証用の分割がありません. 最も良いモデルを選ぶ"
@@ -492,7 +675,7 @@ $scale_lines
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     spec, base_dir = model_file(spec, experiment)
     model = build_model(spec, seed=cfg.experiment.seed, base_dir=base_dir)
-    experiment.logger.info(
+$based_apply    experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}$inputs_log"
     )
     trainer = Trainer(model, experiment, Step(scale))
@@ -640,7 +823,7 @@ experiment:
 optimizer:
   name: Adam
   params:
-    lr: 0.001
+    lr: $lr
 
 trainer:
   epochs: 50
@@ -659,8 +842,15 @@ data:
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組む)
-  spec: models/model.yaml
+  spec: models/model.yaml$trainable
 ''')
+
+# 一部を微調整するときの, 学習するパラメータの名前の接頭辞
+TRAINABLE = """
+  # 既製の重みを読むノードのうち学習するパラメータの名前の接頭辞
+  # (nodes.<ノード>.<子> の形の並び. 空ならノードごとに, パラメータを持つ
+  # 子のうち最後の 2 つ)
+  trainable: []"""
 
 # 列の予測の学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の
 # 機能の名前 (ml_eda, ml_modelcontrol, ml_inference)
@@ -848,6 +1038,10 @@ def training_script(
         baseline = baseline_note(problem, str(reason), comment_lines)
         compare = ""
 
+    # 既製の重みを元に学ぶなら, 作り方の関数と行 (一から学習は足さない)
+    method = active_value(problem, f"{PART}.method")
+    based = method in BASED_METHODS
+
     # テスト用の分割が無いときの記録 (答えた値と並べるなら, それも)
     no_test = "せず, 答えた値とも並べません" if call else "しません"
 
@@ -866,6 +1060,10 @@ def training_script(
         # 結果の良し悪しの判定の表をいつも書くための save_evaluation
         found_names=("Experiment, Trainer, load_project_config, "
                      "save_evaluation,\n    start_experiment"),
+        modelcontrol_names=(
+            "(\n    build_model, load_spec, pretrained_info, validate\n)"
+            if based else "build_model, validate"
+        ),
     )
 
     # タスクごとの step と評価
@@ -897,10 +1095,36 @@ def training_script(
         target_scale=target_scale, compare=compare,
         inputs_log=INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
         else "", predict_log=predict_log(problem),
+        based_check=BASED_CHECK if based else "",
+        based_apply=BASED_APPLY if based else "",
     )
+    if based:
+        body += Template(BASED_STEP).substitute(
+            method=literal(method), label=literal(method_label(method))
+        )
     script = head + body + tail
 
     return script
+
+
+def method_label(method: str) -> str:
+    """
+    作り方の選択肢の名前を返す関数
+
+    Parameters
+    ----------
+    method: str
+        作り方 (METHODS の値)
+
+    Returns
+    ----------
+    label: str
+        選択肢の名前 (知らない値はそのまま)
+    """
+    label = next((item["label"] for item in METHODS
+                  if item["value"] == method), method)
+
+    return label
 
 
 def content_hint(problem: dict, task: Optional[str]) -> str:
@@ -1014,7 +1238,13 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
                 if training["metric"] == "accuracy" else "")
     note = (" (RMSE は二乗誤差で選ぶ. 並びは同じ)"
             if training["metric"] == "rmse" else "")
+
+    # 既製の重みを一部か全体で学び直すなら, 重みを大きく崩さない学習率
+    method = active_value(problem, f"{PART}.method")
     text = CONFIG.substitute(
+        lr="0.0001  # 既製の重みを大きく崩さないように小さく"
+        if method in ("partial", "finetune") else "0.001",
+        trainable=TRAINABLE if method == "partial" else "",
         experiment=json.dumps(experiment_name(problem, name),
                               ensure_ascii=False),
         monitor=training["monitor"], mode=training["mode"],
@@ -1153,6 +1383,7 @@ def project_readme(
         "2. **モデルの作成・選定**: 入力 1 つと出力 1 つの"
         f"モデルを組み, `models/model.yaml` に置く. {CONTENT_INPUTS[kind]}. "
         f"出力の大きさは {outputs}. 回帰の目的の値は train.py が標準化する",
+        *based_lines(problem),
         "3. **学習・評価** (ML-Found): `python train.py` "
         "(`python train.py trainer.epochs=10` のように「項目=値」で上書き"
         "できる). 結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残る. "
@@ -1170,6 +1401,48 @@ def project_readme(
     text = "\n".join(lines)
 
     return text
+
+
+def based_lines(problem: dict) -> list[str]:
+    """
+    README のモデルの作成・選定の, 既製の重みを元に学ぶ作り方の行を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    lines: list[str]
+        行 (既製の重みを元に学ばないなら空)
+    """
+    # 作り方ごとの学習する範囲
+    method = active_value(problem, f"{PART}.method")
+    if method not in BASED_METHODS:
+        return []
+    scope = {
+        "head": "既製の重みを読むノードを全て止め, 後ろの頭だけを学習する",
+        "partial": "既製の重みを読むノードのうち, config の "
+                   "`model.trainable` の名前の接頭辞に当たるパラメータと頭を学習"
+                   "する (空なら, ノードごとにパラメータを持つ子のうち最後の "
+                   "2 つ. `resnet18` なら `layer4` と `fc`)",
+        "finetune": "全てのパラメータを学習する (定義の凍結 `train: false` "
+                    "も外す)",
+    }[method]
+    lines = [
+        f"    - 作り方は「{method_label(method)}」. 既製の重みを読むノード "
+        "(部品の引数で学習済みの重みを読む `tv.Model` の `weights`, "
+        "`timm.Model` の `pretrained`, `hf.AutoModel` か, 外部の重み "
+        "`weights`) を置く. 画像の分類の例: `tv.Model` (`name: resnet18`, "
+        "`weights: IMAGENET1K_V1`, `num_classes` は空) の後ろに "
+        "`nn.Linear` (`in_features: 1000`, `out_features` はクラスの数)",
+        f"    - train.py は, {scope}. 既製の重みを読むノードが無ければ止まる. "
+        "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
+        "`eval_mode: true` を書く",
+    ]
+
+    return lines
 
 
 def project_error(problem: dict) -> Optional[str]:
@@ -1236,6 +1509,17 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
                    else search_message(upgraded)
                    if is_search_part(upgraded)
                    else ready_message(upgraded))
+        return message, exportable
+
+    # 既製の重みを元に学ぶ作り方は, 列の予測だけ (他の型の雛形は既製の
+    # 重みを読む形を持たないので, 黙って一から学習しないように)
+    method = active_value(upgraded, f"{PART}.method")
+    if method in BASED_METHODS and skeleton_type(upgraded) != "column":
+        message = (f"作り方が「{method_label(method)}」の雛形を書き出せるのは、"
+                   "予測するで正解の種類が表の列の場合だけです。この型の雛形"
+                   "は、既製のモデルの重みを読み、学習する範囲を決める形をまだ"
+                   "持たないためです。作り方を「一から学習」に変えると書き出"
+                   "せます。")
         return message, exportable
 
     # 列の予測と, 予測の画像の領域と点群と異常と, 生成の画像と表と,

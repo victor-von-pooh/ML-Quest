@@ -1215,7 +1215,6 @@ def main() -> None:
     # 学習に使ったデータセットは場所と dataset.yaml の名前とバージョン (load_dataset
     # が読むバージョン 1). バージョン 1 は役割と出どころを持たず, パスで渡すと ML-Found
     # が止まるので辞書で渡す).
-    # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, {
         "role": ROLE, "output": OUTPUT, "what": PREDICT,

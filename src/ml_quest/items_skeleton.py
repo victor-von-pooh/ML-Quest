@@ -1356,7 +1356,6 @@ def main() -> None:
 
     # 何の実験か (役割, 正解の種類と出どころはデータセットから, 出力の
     # 形, 何を出すか, 作り方は問題の設定から. エラーは出力先を作る前に).
-    # TODO: 既製のモデルを元にするなら, 元にした実験か重みを task["base"]
     task = task_from_dataset(cfg.data.dataset, project_dir=str(PROJECT_DIR))
     task.update({"output": OUTPUT, "what": PREDICT, "method": METHOD})
     spec = project_spec(cfg)
