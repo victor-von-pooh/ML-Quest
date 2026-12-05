@@ -1441,7 +1441,7 @@ def data_findings(
                 "なら使ってよい)"
             ))
 
-    # 何期先まで (データの間隔で数えた期の数との比べ)
+    # 何期先 (データの間隔で数えた期の数との比べ)
     found += horizon_findings(problem, profiled)
 
     # 問題の設定に関わる ML-EDA の気付き (重大度はそのまま. 系列が並ぶ
@@ -1486,7 +1486,7 @@ def number_or_text(text: str) -> Any:
 
 def horizon_findings(problem: dict, profiled: dict) -> list[dict]:
     """
-    何期先までがデータの期間に比べて長すぎないかを確かめる関数
+    何期先がデータの期間に比べて長すぎないかを確かめる関数
 
     Parameters
     ----------
@@ -1515,7 +1515,7 @@ def horizon_findings(problem: dict, profiled: dict) -> list[dict]:
         found.append(finding(
             "warning", f"{PART}.horizon",
             f"データは {interval / 86400:g} 日間隔で {periods:,.0f} 期分です."
-            f" {horizon} 期先までの予測を確かめるには短めです (先の長さの "
+            f" {horizon} 期先の予測を確かめるには短めです (先の長さの "
             "10 倍ほどあるとよい. 予測の 1 期とデータの間隔が違えば目安)"
         ))
 
