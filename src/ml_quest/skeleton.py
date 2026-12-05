@@ -200,12 +200,18 @@ def evaluate_test(
 
 def save_trivial(
     model: nn.Module, dataset: Dataset, experiment: Experiment,
-    y_train: torch.Tensor, center: float, scale: float
+    y_train: torch.Tensor, center: float, scale: float,
+    current: Optional[dict] = None
 ) -> None:
     """
-    テスト用 (無ければ検証用) の分割で, モデルの絶対誤差が学習用の平均を
-    いつも返した場合より小さい行と大きい行の数を, 結果の良し悪しの判定の
-    表 (evaluations/trivial_<分割>.json) に書く関数
+    テスト用 (無ければ検証用) の分割で, モデルの絶対誤差が比べる相手より
+    小さい行と大きい行の数を, 結果の良し悪しの判定の表 (evaluations/
+    trivial_<分割>.json. 1 行が 1 つの相手) に書く関数
+
+    相手は, 学習用の平均, 中央値, 最も多い値 (学習用の 1 割以上を占める
+    場合. 0 の多い値ではいつも 0) をいつも返す場合と, 問題の今のやり方
+    (比べられる場合). 0 の多い偏った値では平均と比べると良く見えるので,
+    手強い相手も並べる (ML-Dashboard は最も手強い相手で判定する)
 
     Parameters
     ----------
@@ -216,34 +222,66 @@ def save_trivial(
     experiment: Experiment
         実験 (evaluations/ に書く)
     y_train: torch.Tensor
-        分類とそろえるための引数 (使わない. 学習用の平均は center)
+        学習用の分割の目的の値
     center: float
-        目的の値の中心 (学習用の平均. いつも返す値)
+        目的の値の中心 (学習用の平均)
     scale: float
         目的の値の幅 (学習用の標準偏差)
+    current: Optional[dict] = None
+        今のやり方の名前 (name) と分割ごとの値 (splits). 今のやり方と比べる
+        部分が返す (元のデータの行とそろえられない行は欠損. 比べないなら
+        None)
 
     Returns
     ----------
     None
     """
-    # 平均は学習用の分割だけから決めた center (誤差が同じ行は数えない)
+    # 相手の値は学習用の分割だけから決める (同じ値の相手は 1 つにする)
     split = "test" if "test" in dataset.frames else "valid"
     model = model.cpu().eval()
     x, y = dataset.tensors(split)
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
     error = (pred - y).abs()
-    trivial = (center - y).abs()
-    row = {
-        "rows": int(y.shape[0]), "better_rows": int((error < trivial).sum()),
-        "worse_rows": int((error > trivial).sum()),
-        "trivial_answer": center,
-    }
+    known = y_train.double()
+    values, counts = torch.unique(known, return_counts=True)
+    rivals = [("平均", center), ("中央値", float(known.median()))]
+    if counts.numel() and int(counts.max()) >= 0.1 * known.numel():
+        rivals.append(("最も多い値", float(values[counts.argmax()])))
+    rows: list = []
+    seen: list = []
+    for label, answer in rivals:
+        if any(abs(answer - value) < 1e-9 for value in seen):
+            continue
+        seen.append(answer)
+        trivial = (answer - y).abs()
+        rows.append({
+            "rows": int(y.shape[0]),
+            "better_rows": int((error < trivial).sum()),
+            "worse_rows": int((error > trivial).sum()),
+            "trivial_answer": answer,
+            "trivial_name": f"いつも{label} ({answer:.4g}) を返す場合",
+        })
+
+    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    found = (current or {}).get("splits", {}).get(split)
+    if found is not None and bool(found.notna().any()):
+        keep = torch.tensor(found.notna().to_numpy())
+        base = torch.tensor(found[found.notna()].to_numpy(dtype="float64"))
+        trivial = (base - y[keep].double()).abs()
+        rows.append({
+            "rows": int(keep.sum()),
+            "better_rows": int((error[keep].double() < trivial).sum()),
+            "worse_rows": int((error[keep].double() > trivial).sum()),
+            "trivial_answer": None,
+            "trivial_name": f"今のやり方 ({current['name']})",
+        })
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
-        experiment, f"trivial_{split}", row, split,
-        description=f"{label}の分割で, モデルの絶対誤差が学習用の平均を"
-        "いつも返した場合より小さい行と大きい行の数 (結果の良し悪しの判定"
+        experiment, f"trivial_{split}", rows, split,
+        description=f"{label}の分割で, モデルの絶対誤差が比べる相手 (学習用"
+        "の平均, 中央値, 最も多い値をいつも返す場合と, 今のやり方) より"
+        "小さい行と大きい行の数. 1 行が 1 つの相手 (結果の良し悪しの判定"
         "に使う)"
     )
 $baseline
@@ -473,7 +511,8 @@ def evaluate_test(
 
 def save_trivial(
     model: nn.Module, dataset: Dataset, experiment: Experiment,
-    y_train: torch.Tensor, center: float, scale: float
+    y_train: torch.Tensor, center: float, scale: float,
+    current: Optional[dict] = None
 ) -> None:
     """
     テスト用 (無ければ検証用) の分割で, モデルが当てた行の数と, 学習用で
@@ -494,6 +533,9 @@ def save_trivial(
         回帰とそろえるための引数 (使わない)
     scale: float
         回帰とそろえるための引数 (使わない)
+    current: Optional[dict] = None
+        回帰とそろえるための引数 (使わない. 分類の今のやり方は
+        evaluations/baseline_<分割>.json で正解率を並べる)
 
     Returns
     ----------
@@ -877,10 +919,13 @@ $based_apply$width_check    experiment.logger.info(
     print(f"ベストの {cfg.trainer.monitor}: {best_value}")
     evaluate_test($point, dataset, experiment, center, scale)$interval_line
 
-    # いつも一番多い答えか平均を返す場合と比べる数 (結果の良し悪しの判定.
-    # 推論パッケージの作成で止まっても残るように, 推論パッケージの前)
-    save_trivial($point, dataset, experiment, y_train, center, scale)
 $compare
+    # いつも一番多い答えか平均などを返す場合と比べる数 (結果の良し悪しの
+    # 判定. 回帰は今のやり方も. 推論パッケージの作成で止まっても残るように,
+    # 推論パッケージの前)
+    save_trivial(
+        $point, dataset, experiment, y_train, center, scale, $current
+    )
     # 実験の中に推論パッケージ (問題の設定の意思決定と結論を既定値に)
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
@@ -991,7 +1036,8 @@ REGRESSION_METRICS = {
 # README の学習・評価の, 結果の良し悪しの判定の表の文
 TRIVIAL_SENTENCE = (
     "テスト用 (無ければ検証用) の分割で, いつも同じ答え (分類は学習用で一番"
-    "多い答え, 回帰は学習用の平均) を返した場合と比べる数を "
+    "多い答え, 回帰は学習用の平均, 中央値, 最も多い値) を返した場合と比べる"
+    "数を (回帰は今のやり方とも. 1 行が 1 つの相手) "
     "`evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く "
     "(学習・評価の段階の画面が, 結果の良し悪しの判定に使う). "
 )
@@ -1196,8 +1242,8 @@ def training_script(
         baseline = baseline_code(problem, stages, data_file, literal)
         compare = ("\n    # 今のやり方との比べ (推論パッケージの作成で止まっても表が残る"
                    "ように, 推論パッケージの前.\n    # 比べられなくても止めない)"
-                   "\n    compare_baseline(trainer.model, dataset, "
-                   "experiment, center, scale)\n")
+                   "\n    current = compare_baseline(\n        trainer.model, "
+                   "dataset, experiment, center, scale\n    )\n")
     elif reported is not None:
         # 1 件の中身で学ぶデータの, 答えた今のやり方での指標の値とテスト用の
         # 値の並べ (テスト用の分割が無ければ, 並べないことを train.log に)
@@ -1301,9 +1347,10 @@ def training_script(
         scaling=scaling, scale_lines=scale_lines,
         train_target=train_target, valid_target=valid_target,
         target_scale=target_scale,
-        compare=compare.replace("compare_baseline(trainer.model",
-                                "compare_baseline(point")
+        compare=compare.replace("compare_baseline(\n        trainer.model",
+                                "compare_baseline(\n        point")
         if distribution else compare,
+        current="current" if "compare_baseline" in compare else "None",
         inputs_log=INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
         else "", predict_log=predict_log(problem),
         based_check=BASED_CHECK if based else "",
