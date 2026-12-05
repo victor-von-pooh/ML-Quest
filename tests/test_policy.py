@@ -558,12 +558,12 @@ def test_describe_and_version(tmp_path: Path) -> None:
                for text in sentences)
     assert "必要な機能: rl, mujoco" in sentences
 
-    # バージョンは 2 のまま, 読み直しても同じ
-    assert FORMAT_VERSION == 2
+    # バージョンは 3, 読み直しても同じ
+    assert FORMAT_VERSION == 3
     path = tmp_path / "problem.yaml"
     save_problem(problem, path)
     loaded = load_problem(path)
-    assert loaded["format_version"] == 2
+    assert loaded["format_version"] == 3
     assert handoff(loaded) == handoff(problem)
 
 

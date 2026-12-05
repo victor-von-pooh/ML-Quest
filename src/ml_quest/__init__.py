@@ -8,10 +8,14 @@ from ml_quest.data import (
 )
 from ml_quest.examples import EXAMPLES, example_problem, find_example
 from ml_quest.handoff import (
-    COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES, column_model_applies,
+    COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES, chain_of, column_model_applies,
     column_model_example,
     decision_text, describe, handoff, model_example, problem_origin,
     project_of, stage_needs
+)
+from ml_quest.parts import (
+    add_part, is_chained, merge_part, part_outputs, part_problem,
+    remove_part
 )
 from ml_quest.problem import (
     FORMAT_VERSION, LEGACY_KEYS, VERSION_EXCLUDED, active_value, answer,
@@ -45,16 +49,19 @@ __all__ = [
     "ROLES", "SECTIONS", "SENSITIVITY_FIELDS", "SKELETON_TYPES", "SPLITS",
     "TARGET_KINDS", "TARGET_SOURCES", "TASKS", "UNITS", "UPLIFT_ASSIGNED",
     "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED", "VERSION_EXCLUDED",
-    "active_value", "answer", "answer_version", "apply_group",
-    "apply_recipe", "attach_data", "check", "check_model_contract",
+    "active_value", "add_part", "answer", "answer_version", "apply_group",
+    "apply_recipe", "attach_data", "chain_of", "check",
+    "check_model_contract",
     "column_model_applies", "column_model_example",
     "decision_sensitivity", "decision_text", "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
-    "is_items_part", "is_ready", "load_problem", "make_project",
+    "is_chained", "is_items_part", "is_ready", "load_problem",
+    "make_project", "merge_part",
     "model_contract", "model_example", "new_problem", "open_errors",
-    "problem_origin",
+    "part_outputs", "part_problem", "problem_origin",
     "project_error", "project_of", "prune_copies", "questions",
     "rank_encoding", "read_columns", "recipe_from", "record_project",
+    "remove_part",
     "required_features", "resolve_choice", "save_problem", "skeleton_type",
     "stage_needs", "table_encoding", "upgrade_problem"
 ]

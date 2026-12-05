@@ -326,16 +326,16 @@ ml:
 
 **受け渡し (段のつなぎ)**
 
-- `chain_of(problem)` は推論の段階のための段のつなぎを返す. 段が 1 つなら `None`
+- `chain_of(problem)` は推論の段階のための段のつなぎを返す. 段が 1 つなら `None`. 機械学習を使わない場合と, 確認に `error` がある場合はエラー (全ての段がそろってから推論するため)
 
 ```python
 {
     "parts": [                    # 段の順
-        {"id": "weather", "index": 0,
+        {"id": "weather", "index": 0, "final": False,    # 段の名前, 番号, 最後の段か
          "outputs": ["降水量", "平均気温", "平均湿度"],   # この段の出力の列
          "inputs": [],                                  # つなぎ (from と同じ形)
          "project": "/work/weather"},                   # 段の学習のプロジェクト (無ければ None)
-        {"id": "umbrella", "index": 1, "outputs": ["傘"],
+        {"id": "umbrella", "index": 1, "final": True, "outputs": ["傘"],
          "inputs": [{"part": "weather", "output": "降水量", "column": "降水量"}, ...],
          "project": None},
     ],
@@ -344,7 +344,8 @@ ml:
 }
 ```
 
-- `handoff(problem, part=...)` は, その段の `part_problem` の受け渡しに, 段のつなぎ `chain` (`chain_of` の値と, その段の名前 `part`) を足して返す. 段が 2 つ以上で `part` を省くとエラー
+- `handoff(problem, part=...)` は, その段の `part_problem` の受け渡しに, その段のつなぎ `chain` (`chain_of` の `parts` の 1 つと同じ形) を足して返す. 段が 2 つ以上で `part` を省くとエラー. 止める `error` は, その段の確認と課題に 1 つの答えの確認だけ (他の段が答えの途中でも, 答えた段から学習できるように)
+- `stage_needs`, `skeleton_type`, `project_error` も `part` に段を指定できる (`project_error` は段を選ばないと, 段を選ぶよう求める文を返す)
 - 推論の段階は, 段の順に段の推論パッケージを呼ぶ. 後ろの段の入力のうち, つなぎの列は前の段の出力を入れ, 他の列は利用者が入れた値を使う. 前の段の出力に無いつなぎの列や, どの段にも使われない出力があれば, 止めて知らせる (このライブラリの確認と同じ決まり). 最終の答えは, 最後の段の出力から `decision` で決める
 
 **雛形 (段ごと)**
@@ -694,6 +695,7 @@ pip で入らないものを含む外のツール (ROS2, MuJoCo, CUDA) は, 必�
 | `levers` | 要因と打てる手の並び (`decomposition`) |
 | `decision` | 意思決定の型と損得と制約 (ML-Inference の形). `choices` は型ごとに名前と欄 (`fields`: `key`, `label`, `required`, 数の並びで書く欄は `list: true`, 選んで書く欄は `choices` と選ばないときの意味 `unset`, 他の欄の値で必要かが決まる欄は `when`) があり, 画面はこれだけで描く |
 | `baseline` | 今のやり方をデータで書いたもの (`type` と `periods` か `column`. 下の「今のやり方をデータで書く」). `choices` は書き方の種類 (`BASELINE_TYPES`. 値, 説明, 欄 `fields`) のうち, 答えた意思決定の型に使えるものだけ (k 期前と平均は量を決めるだけ) |
+| `links` | 段のつなぎ (`part`, `output`, `column` の辞書の並び. 段に分けた問題の 2 段目から. 5 の節の「段に分けた問題」) |
 | `source` | データの場所 (絶対パス. `~` は展開する). 画面はファイルを選ばせて `attach_data` で入れる (`answer` で場所だけを答えると, 読み方と列の名前は入らない) |
 
 - 各問いは `id` (項目の場所), `section` (1 から 10), `title` (問い), `help` (なぜ問うか, 例), `required`, `kind`, `multiline` がある. `when` (条件の並び. 全てを満たすときに必要. 条件は, 項目の値が等しい `equals`, 並びに入る `in`, 答えたか `filled`, 中の条件のどれかを満たす `any` (例: データの読み込みが画像, 文か音声か, 正解の種類が画像の領域か点群か), 中の条件のどれも満たさない `none`, 中の条件の全てを満たす `all` (例: 列の予測か効果の見積もりか)) で, 今の答えのもとで必要かが決まる (機械学習を使う場合だけ, 役割ごと, 列の予測だけ, 分類だけ, 時系列の予測だけ, など)

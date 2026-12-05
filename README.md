@@ -21,6 +21,7 @@
     - 既製のモデルをそのまま使う画像の分類: 学習のスクリプトの代わりに, ML-Inference の既製のモデルの推論パッケージを作るスクリプトと config を書き出す
     - 既製のモデルの埋め込みを使う写真のクラスタリング: 写真を埋め込んで k-means でグループに分け, グループの安定性とグループの要約を出す. その後に, ML-Inference の既製の埋め込みによるクラスタリングの推論パッケージを作るスクリプトと config を書き出す
     - 既製のモデルの埋め込みで似た写真を探す (ランキング): 写真を埋め込み, 索引と検証用のクエリに分ける. コサイン類似度の上位 K 件で Recall@K と NDCG@K を求め, 写真を縮小した画素を使う場合と並べて出す. その後に, ML-Inference の検索の推論パッケージを作るスクリプトと config を書き出す
+- **段に分けた問題**: 1 回の予測で決まらない課題を, 1 つの問題の中で段に分けて解く. 例えば「3 日後に傘を持っていくか」は, 1 段目で 3 日後の降水量や気温を予測し, 2 段目でその状態から傘が要るかを決める. 前の段の出力の列を次の段の入力の列につなぎ, 学習のプロジェクトは段ごとに書き出す. 段をつないで最終の答えを出すのは推論の段階
 - **見本**: 架空の課題について, 問題の設定を作る. 見本は次の通り: 量を決める予測, 対象を選ぶ分類, 既製のモデルをそのまま使う画像の分類, 既製のモデルの埋め込みを使う写真のクラスタリング, 機械学習を使わない出口
 
 ## どのアプリから使われるか
@@ -144,6 +145,21 @@ result = apply_group(problem, {"columns": ["spend", "visits"], "k": 5})   # 渡�
 from ml_quest import FEATURES, required_features
 
 required_features(problem)   # 例: ["rl", "mujoco"]
+```
+
+段に分けるときは, 機械学習の役割を答えた後に `add_part` で段を足す. 段ごとの問いの識別子は段の番号を持つ (`ml.parts.1.task`, `ml.parts.1.information.known` など). 受け渡しと雛形の書き出しは段を選んで行う.
+
+```python
+from ml_quest import add_part, answer, chain_of, handoff, make_project
+
+problem = add_part(problem, "傘")           # 2 段目を足す
+problem = answer(problem, "ml.parts.1.from", [
+    {"part": "1 段目", "output": "降水量", "column": "降水量"},
+])                                           # 前の段の出力を入力につなぐ
+problem = answer(problem, "action.part", "傘")   # 最終の答えを決める段
+handoff(problem, "傘")                       # 段の受け渡しの値と段のつなぎ
+make_project(problem, "/work/umbrella", part="傘")   # 段の学習のプロジェクト
+chain_of(problem)                            # 推論の段階が段をつなぐための値
 ```
 
 見本の問題の設定 (架空の課題) は `example_problem` で作れる. `EXAMPLES` のキーが見本の名前. 見本は次の通り.

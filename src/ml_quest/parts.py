@@ -1,0 +1,547 @@
+import copy
+from typing import Any, Optional, Union
+
+# 段が 2 つ以上の問題で, 段の中に置く項目 (段が 1 つなら上に置く)
+PART_SECTIONS = ("data", "information", "project")
+
+# 最後の段でない段の取り出しで除く, 最終の答えだけに要る項目
+FINAL_ONLY = ("current", "basis")
+
+# 段の名前の無い段に付ける名前の形
+DEFAULT_NAME = "{number} 段目"
+
+
+def parts_of(problem: Any) -> list:
+    """
+    役割の並び (段) を返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+
+    Returns
+    ----------
+    parts: list
+        ml.parts (並びでなければ空の並び)
+    """
+    # 手で崩した値は空
+    ml = problem.get("ml") if isinstance(problem, dict) else None
+    parts = ml.get("parts") if isinstance(ml, dict) else None
+    parts = parts if isinstance(parts, list) else []
+
+    return parts
+
+
+def is_chained(problem: Any) -> bool:
+    """
+    段が 2 つ以上の問題かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+
+    Returns
+    ----------
+    chained: bool
+        役割の並びが 2 つ以上なら True
+    """
+    # 並びの数だけを見る (形は確認が見る)
+    chained = len(parts_of(problem)) > 1
+
+    return chained
+
+
+def part_name(problem: Any, index: int) -> str:
+    """
+    段の名前を返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    name: str
+        段の名前 (無ければ「1 段目」などの名前)
+    """
+    # 文字でない名前は番号から
+    part = parts_of(problem)[index]
+    value = part.get("id") if isinstance(part, dict) else None
+    name = (value.strip() if isinstance(value, str) and value.strip()
+            else DEFAULT_NAME.format(number=index + 1))
+
+    return name
+
+
+def part_index(problem: Any, part: Union[str, int]) -> int:
+    """
+    段の名前か番号から, 段の番号を返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    part: Union[str, int]
+        段の名前か番号
+
+    Returns
+    ----------
+    index: int
+        段の番号
+
+    Raises
+    ----------
+    ValueError
+        その段が無い場合
+    """
+    # 番号は並びの中, 名前は前後の空白を除いて同じもの
+    count = len(parts_of(problem))
+    if isinstance(part, int) and not isinstance(part, bool):
+        if 0 <= part < count:
+            return part
+        raise ValueError(f"{part} 番の段はありません。")
+    names = [part_name(problem, index) for index in range(count)]
+    name = part.strip() if isinstance(part, str) else part
+    if name not in names:
+        raise ValueError(f"「{part}」という段はありません。")
+    index = names.index(name)
+
+    return index
+
+
+def is_final(problem: Any, index: int) -> bool:
+    """
+    最後の段かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    final: bool
+        並びの最後なら True
+    """
+    # 最終の答えは最後の段から決める
+    final = index == len(parts_of(problem)) - 1
+
+    return final
+
+
+def part_problem(problem: dict, part: Union[str, int]) -> dict:
+    """
+    1 つの段だけを持つ問題の設定を返す関数
+
+    段の中の data, information, project を上へ出し, つなぎを除く.
+    最後の段でなければ意思決定を「意思決定しない」にする. 元は変えない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+    part: Union[str, int]
+        段の名前か番号
+
+    Returns
+    ----------
+    projected: dict
+        段が 1 つの問題の設定 (段が 1 つの問題はそのまま)
+
+    Raises
+    ----------
+    ValueError
+        その段が無い場合
+    """
+    # 段が 1 つの問題はそのまま
+    index = part_index(problem, part)
+    if not is_chained(problem):
+        return problem
+
+    # 段の答えを 1 つ目に, 段の中の項目を上へ
+    projected = copy.deepcopy(problem)
+    chosen = copy.deepcopy(parts_of(problem)[index])
+    if not isinstance(chosen, dict):
+        chosen = {}
+    chosen.pop("from", None)
+    for key in PART_SECTIONS:
+        projected.pop(key, None)
+        if key in chosen:
+            projected[key] = chosen.pop(key)
+    projected["ml"]["parts"] = [chosen]
+
+    # 最終の答えの段の名前は除き, 最後の段でなければ意思決定しない
+    action = projected.get("action")
+    if isinstance(action, dict):
+        action.pop("part", None)
+        if not is_final(problem, index):
+            action["decision"] = {"type": "none"}
+            for key in FINAL_ONLY:
+                action.pop(key, None)
+    guard = (projected.get("issue") or {}).get("guard") if isinstance(
+        projected.get("issue"), dict
+    ) else None
+    if isinstance(guard, dict) and not is_final(problem, index):
+        guard.pop("counted", None)
+
+    return projected
+
+
+def merge_part(
+    problem: dict, part: Union[str, int], projected: dict
+) -> dict:
+    """
+    part_problem で取り出した段を, 元の問題の設定に戻す関数
+
+    元は変えない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+    part: Union[str, int]
+        段の名前か番号
+    projected: dict
+        取り出して答えや反映をした, 段が 1 つの問題の設定
+
+    Returns
+    ----------
+    merged: dict
+        戻した問題の設定 (段が 1 つの問題は projected のコピー)
+
+    Raises
+    ----------
+    ValueError
+        その段が無い場合
+    """
+    # 段が 1 つの問題はそのまま
+    index = part_index(problem, part)
+    if not is_chained(problem):
+        merged = copy.deepcopy(projected)
+        return merged
+
+    # 段の答えと段の中の項目 (つなぎと段の名前は元のまま)
+    merged = copy.deepcopy(problem)
+    original = parts_of(problem)[index]
+    chosen = copy.deepcopy(parts_of(projected)[0]) if parts_of(
+        projected
+    ) else {}
+    for key in ("id", "from"):
+        chosen.pop(key, None)
+        if isinstance(original, dict) and key in original:
+            chosen[key] = copy.deepcopy(original[key])
+    for key in PART_SECTIONS:
+        if key in projected:
+            chosen[key] = copy.deepcopy(projected[key])
+    ordered = {key: chosen[key] for key in ("id", "from") if key in chosen}
+    merged["ml"]["parts"][index] = {**ordered, **chosen}
+
+    # 課題に 1 つの答えは最後の段からだけ (最終の答えの段の名前は元のまま)
+    if is_final(problem, index):
+        for key, value in projected.items():
+            if key in PART_SECTIONS or key == "ml":
+                continue
+            merged[key] = copy.deepcopy(value)
+        for key in [key for key in merged if key not in projected
+                    and key not in PART_SECTIONS and key != "ml"]:
+            merged.pop(key)
+        for key, value in projected.get("ml", {}).items():
+            if key != "parts":
+                merged["ml"][key] = copy.deepcopy(value)
+        for key in [key for key in merged["ml"]
+                    if key != "parts" and key not in projected.get("ml", {})]:
+            merged["ml"].pop(key)
+        stage = get_part(problem)
+        if stage is not None:
+            merged.setdefault("action", {})["part"] = stage
+
+    return merged
+
+
+def get_part(problem: dict) -> Optional[Any]:
+    """
+    最終の答えを決める段の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    name: Optional[Any]
+        action.part (無ければ None)
+    """
+    # 手で崩した値もそのまま (確認が見る)
+    action = problem.get("action")
+    name = action.get("part") if isinstance(action, dict) else None
+
+    return name
+
+
+def add_part(problem: dict, name: str) -> dict:
+    """
+    最後に段を足した問題の設定を返す関数
+
+    段が 1 つから 2 つになるときは, 上の data, information, project を
+    1 段目の中へ移す. 元は変えない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 機械学習の役割が 1 つ以上ある)
+    name: str
+        足す段の名前
+
+    Returns
+    ----------
+    updated: dict
+        段を足した問題の設定
+
+    Raises
+    ----------
+    ValueError
+        名前が空か, 既にある名前の場合と, 役割がまだ無い場合
+    """
+    # 名前の確かめ (前後の空白は除く)
+    name = name.strip() if isinstance(name, str) else ""
+    if not name:
+        raise ValueError("段の名前を書いてください。")
+    count = len(parts_of(problem))
+    if count == 0:
+        raise ValueError(
+            "機械学習の役割を答えてから段を足してください。"
+        )
+    if name in [part_name(problem, index) for index in range(count)]:
+        raise ValueError(f"「{name}」という段は既にあります。")
+
+    # 1 つから 2 つになるなら上の項目を 1 段目へ, 名前の無い段に名前
+    updated = copy.deepcopy(problem)
+    parts = updated["ml"]["parts"]
+    if count == 1:
+        first = parts[0] if isinstance(parts[0], dict) else {}
+        for key in PART_SECTIONS:
+            if key in updated:
+                first[key] = updated.pop(key)
+        parts[0] = first
+    for index, part in enumerate(parts):
+        if isinstance(part, dict) and not (
+            isinstance(part.get("id"), str) and part["id"].strip()
+        ):
+            parts[index] = {"id": part_name(problem, index), **{
+                key: value for key, value in part.items() if key != "id"
+            }}
+    parts.append({"id": name})
+
+    return updated
+
+
+def remove_part(problem: dict, part: Union[str, int]) -> dict:
+    """
+    段を消した問題の設定を返す関数
+
+    消した段を指すつなぎも消す. 段が 1 つに戻るときは, 段の中の data,
+    information, project を上へ戻し, action.part とつなぎを消す. 元は
+    変えない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+    part: Union[str, int]
+        段の名前か番号
+
+    Returns
+    ----------
+    updated: dict
+        段を消した問題の設定
+
+    Raises
+    ----------
+    ValueError
+        その段が無い場合と, 段が 1 つしか無い場合
+    """
+    # 1 つしか無い段は消さない (機械学習を使わないなら ml.use で答える)
+    index = part_index(problem, part)
+    if not is_chained(problem):
+        raise ValueError("段が 1 つしか無いので消せません。")
+    name = part_name(problem, index)
+    updated = copy.deepcopy(problem)
+    parts = updated["ml"]["parts"]
+    parts.pop(index)
+
+    # 消した段を指すつなぎと, 最終の答えの段の名前
+    for item in parts:
+        links = item.get("from") if isinstance(item, dict) else None
+        if isinstance(links, list):
+            kept = [link for link in links if not (
+                isinstance(link, dict) and link.get("part") == name
+            )]
+            if kept:
+                item["from"] = kept
+            else:
+                item.pop("from")
+    action = updated.get("action")
+    if isinstance(action, dict) and action.get("part") == name:
+        action.pop("part")
+
+    # 1 つに戻るなら段の中の項目を上へ
+    if len(parts) == 1 and isinstance(parts[0], dict):
+        for key in PART_SECTIONS:
+            if key in parts[0]:
+                updated[key] = parts[0].pop(key)
+        parts[0].pop("from", None)
+        if isinstance(action, dict):
+            action.pop("part", None)
+
+    return updated
+
+
+def require_single(problem: Any, purpose: str) -> None:
+    """
+    段が 2 つ以上の問題なら止める関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    purpose: str
+        何をしようとしたか (エラーの文に使う)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        段が 2 つ以上の場合 (黙って 1 段目だけを読まないように)
+    """
+    # 段ごとに取り出してから渡す
+    if is_chained(problem):
+        raise ValueError(
+            f"この問題は段に分けてあります。{purpose}は段ごとにするので、"
+            "part_problem で段を選んでから渡してください。"
+        )
+
+
+def part_key(index: int, key: str) -> str:
+    """
+    段が 1 つの問題での項目の場所を, 段に分けた問題での場所にする関数
+
+    Parameters
+    ----------
+    index: int
+        段の番号
+    key: str
+        段が 1 つの問題での場所 (ml.parts.0.task, information.known など)
+
+    Returns
+    ----------
+    moved: str
+        段の場所 (ml.parts.<番号>.task, ml.parts.<番号>.information.known.
+        段の項目でなければそのまま)
+    """
+    # 役割の答えと, 段の中に置く項目
+    moved = key
+    if key == "ml.parts.0" or key.startswith("ml.parts.0."):
+        moved = f"ml.parts.{index}{key[len('ml.parts.0'):]}"
+    elif key.split(".")[0] in PART_SECTIONS:
+        moved = f"ml.parts.{index}.{key}"
+
+    return moved
+
+
+def local_key(key: str) -> tuple[Optional[int], str]:
+    """
+    段に分けた問題での項目の場所を, 段の番号と段の中の場所に分ける関数
+
+    Parameters
+    ----------
+    key: str
+        段に分けた問題での場所
+
+    Returns
+    ----------
+    index: Optional[int]
+        段の番号 (段の項目でなければ None)
+    local: str
+        段が 1 つの問題での場所 (段の項目でなければそのまま)
+    """
+    # ml.parts.<番号>.<残り>. 残りが段の中に置く項目なら上へ
+    pieces = key.split(".")
+    if len(pieces) < 3 or pieces[:2] != ["ml", "parts"] or not (
+        pieces[2].isdigit()
+    ):
+        return None, key
+    index = int(pieces[2])
+    rest = pieces[3:]
+    if rest and rest[0] in PART_SECTIONS:
+        local = ".".join(rest)
+    else:
+        local = ".".join(["ml", "parts", "0", *rest])
+
+    return index, local
+
+
+def part_outputs(problem: Any, index: int) -> list[str]:
+    """
+    段の出力の列を返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    outputs: list[str]
+        目的変数とまとめて予測する列 (target.column と target.extra.
+        文字でない値は除く)
+    """
+    # 列の名前の決まる出力 (列の予測) だけ
+    part = parts_of(problem)[index]
+    target = part.get("target") if isinstance(part, dict) else None
+    target = target if isinstance(target, dict) else {}
+    extra = target.get("extra")
+    names = [target.get("column"),
+             *(extra if isinstance(extra, list) else [])]
+    outputs = []
+    for name in names:
+        if isinstance(name, str) and name.strip() and name not in outputs:
+            outputs.append(name)
+
+    return outputs
+
+
+def link_choices(problem: Any, index: int) -> list[dict]:
+    """
+    段のつなぎに選べる, 前の段の出力の列を返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    choices: list[dict]
+        前の段の名前 part と出力の列 output の並び (段の順)
+    """
+    # 前の段ごとの出力の列
+    choices = [{"part": part_name(problem, earlier), "output": output}
+               for earlier in range(index)
+               for output in part_outputs(problem, earlier)]
+
+    return choices

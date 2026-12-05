@@ -1,0 +1,478 @@
+import copy
+from pathlib import Path
+
+import pytest
+import yaml
+
+from ml_quest import (
+    FORMAT_VERSION, add_part, answer, answer_version, chain_of, check,
+    describe, example_problem, handoff, make_project, merge_part,
+    new_problem, part_outputs, part_problem, questions, recipe_from,
+    record_project, remove_part, required_features, skeleton_type,
+    stage_needs, upgrade_problem
+)
+from ml_quest.problem import set_value
+
+# 傘の課題の気象の記録の列
+COLUMNS = ["日付", "降水量", "平均気温", "平均湿度", "雲量", "傘"]
+
+# 課題に 1 つの答え
+COMMON = {
+    "issue.owner": "自分",
+    "issue.pain": "傘を持っていくかを毎回迷い, 濡れるか荷物が増える",
+    "issue.current": "前の日の天気予報を見て決める",
+    "issue.kpi.name": "傘の判断を外した日の割合",
+    "issue.kpi.better": "lower",
+    "decomposition": [{"cause": "3 日後の天気が分からない",
+                       "lever": "3 日後の状態から傘が要るかを決める",
+                       "ml": True}],
+    "action.what": "折り畳み傘を持っていくか",
+    "action.who": "自分",
+    "action.when": "3 日前の夜",
+    "ml.use": True,
+    "ml.reason": "3 日後の降水を今のやり方で追えない",
+    "verification.method": "backtest",
+    "verification.backtest": "過去 1 年で外れの割合を比べる",
+    "verification.success": "外れの割合が今のやり方より小さい",
+    "operation.review": "月に 1 回",
+    "operation.approver": "自分",
+    "operation.stop": "外れが増えたら止める",
+    "operation.remeasure": "月に 1 回",
+}
+
+# 1 段目 (3 日後の状態の時系列の予測) の答え
+WEATHER = {
+    "ml.parts.0.role": "predict", "ml.parts.0.unit": "row",
+    "ml.parts.0.output": "value", "ml.parts.0.target.source": "column",
+    "ml.parts.0.target.kind": "column", "ml.parts.0.method": "scratch",
+    "information.columns": COLUMNS,
+    "ml.parts.0.task": "forecasting",
+    "ml.parts.0.target.column": "降水量",
+    "ml.parts.0.target.extra": ["平均気温", "平均湿度"],
+    "ml.parts.0.time_column": "日付",
+    "ml.parts.0.available_lag": 1,
+    "ml.parts.0.horizon": 3,
+    "information.known": ["日付"],
+    "information.unknown": ["雲量", "傘"],
+    "ml.parts.0.what": "3 日後の降水量, 平均気温, 平均湿度",
+    "ml.parts.0.item": "日ごとの 1 行",
+    "ml.parts.0.baseline": "前の日と同じ",
+    "ml.parts.0.evaluation.metric": "mae",
+    "ml.parts.0.evaluation.link": "降水量の誤差が小さいほど判断が当たる",
+}
+
+# 2 段目 (傘が要るかの分類) の答え
+UMBRELLA = {
+    "ml.parts.1.role": "predict", "ml.parts.1.unit": "row",
+    "ml.parts.1.output": "class", "ml.parts.1.target.source": "column",
+    "ml.parts.1.target.kind": "column", "ml.parts.1.method": "scratch",
+    "ml.parts.1.information.columns": COLUMNS,
+    "ml.parts.1.task": "classification",
+    "ml.parts.1.target.column": "傘",
+    "ml.parts.1.positive": "要る",
+    "ml.parts.1.information.known": ["降水量", "平均気温", "平均湿度"],
+    "ml.parts.1.information.unknown": ["日付", "雲量"],
+    "ml.parts.1.from": [{"part": "天気", "output": name, "column": name}
+                        for name in ("降水量", "平均気温", "平均湿度")],
+    "ml.parts.1.what": "傘が要るか",
+    "ml.parts.1.item": "日ごとの 1 行",
+    "ml.parts.1.baseline": "予報で雨なら持っていく",
+    "ml.parts.1.evaluation.metric": "accuracy",
+    "ml.parts.1.evaluation.link": "判断の外れが減る",
+    "action.part": "傘",
+    "action.decision": {"type": "none"},
+}
+
+
+def weather_problem() -> dict:
+    """
+    傘の課題の 1 段目だけを答えた, 段が 1 つの問題の設定を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        段が 1 つの問題の設定
+    """
+    # 課題に 1 つの答えと 1 段目
+    problem = new_problem("傘を持っていくか")
+    for key, value in {**COMMON, **WEATHER}.items():
+        problem = answer(problem, key, value)
+
+    return problem
+
+
+def umbrella_problem() -> dict:
+    """
+    傘の課題を 2 つの段に分けて答えた問題の設定を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        段が 2 つの問題の設定 (確認に error が無い)
+    """
+    # 段を足し, 1 段目の名前を替えてから 2 段目に答える
+    problem = add_part(weather_problem(), "傘")
+    problem = answer(problem, "ml.parts.0.id", "天気")
+    for key, value in UMBRELLA.items():
+        problem = answer(problem, key, value)
+
+    return problem
+
+
+def errors_of(problem: dict) -> list[str]:
+    """
+    確認の error の項目の場所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    keys: list[str]
+        error の項目の場所の並び
+    """
+    # error だけ
+    keys = [item["id"] for item in check(problem)
+            if item["level"] == "error"]
+
+    return keys
+
+
+def test_version3_reads_version2() -> None:
+    """
+    バージョン 2 のファイルを段が 1 つのバージョン 3 として読み, 答えの
+    バージョンが変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # format_version だけが替わる
+    assert FORMAT_VERSION == 3
+    old = copy.deepcopy(example_problem("総菜を作る量"))
+    old["format_version"] = 2
+    new = upgrade_problem(old)
+    assert new["format_version"] == 3
+    assert {**new, "format_version": 2} == old
+    assert answer_version(old) == answer_version(new)
+
+    # 段が 1 つの問いには段の番号を足さない
+    assert all("part" not in item for item in questions(new))
+
+
+def test_add_and_remove_part() -> None:
+    """
+    段を足すと上の項目が 1 段目へ移り, 消すと戻ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 足す (名前の無い 1 段目は「1 段目」)
+    single = weather_problem()
+    chained = add_part(single, "傘")
+    assert "information" not in chained
+    first, second = chained["ml"]["parts"]
+    assert first["id"] == "1 段目"
+    assert first["information"] == single["information"]
+    assert second == {"id": "傘"}
+    with pytest.raises(ValueError, match="既にあります"):
+        add_part(chained, "傘")
+    with pytest.raises(ValueError, match="名前"):
+        add_part(chained, " ")
+
+    # 消すと元に戻る (1 段目の名前は残る)
+    back = remove_part(chained, "傘")
+    assert back["information"] == single["information"]
+    assert back["ml"]["parts"][0] == {"id": "1 段目",
+                                      **single["ml"]["parts"][0]}
+    with pytest.raises(ValueError, match="1 つしか"):
+        remove_part(back, 0)
+
+
+def test_part_problem_and_merge() -> None:
+    """
+    段の取り出しと戻しで, 段ごとの答えと課題に 1 つの答えが分かれることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 前の段は意思決定しない. 段の中の項目は上へ, つなぎは除く
+    problem = umbrella_problem()
+    weather = part_problem(problem, "天気")
+    assert weather["action"]["decision"] == {"type": "none"}
+    assert "part" not in weather["action"]
+    assert weather["information"]["known"] == ["日付"]
+    umbrella = part_problem(problem, 1)
+    assert "from" not in umbrella["ml"]["parts"][0]
+    assert umbrella["information"]["known"] == ["降水量", "平均気温",
+                                                "平均湿度"]
+    with pytest.raises(ValueError, match="ありません"):
+        part_problem(problem, "雨")
+
+    # 前の段の課題に 1 つの答えは戻さない. 最後の段からは戻す
+    changed = copy.deepcopy(weather)
+    changed["issue"]["owner"] = "誰か"
+    changed["ml"]["parts"][0]["what"] = "3 日後の状態"
+    merged = merge_part(problem, "天気", changed)
+    assert merged["issue"]["owner"] == "自分"
+    assert merged["ml"]["parts"][0]["what"] == "3 日後の状態"
+    assert merged["ml"]["parts"][0]["id"] == "天気"
+    changed = copy.deepcopy(umbrella)
+    changed["issue"]["owner"] = "誰か"
+    merged = merge_part(problem, "傘", changed)
+    assert merged["issue"]["owner"] == "誰か"
+    assert merged["action"]["part"] == "傘"
+    assert merged["ml"]["parts"][1]["from"] == problem["ml"]["parts"][1][
+        "from"
+    ]
+    assert merge_part(problem, "傘", umbrella) == problem
+
+
+def test_chained_questions() -> None:
+    """
+    段に分けた問題の問いが, 課題, 段ごと, 課題の残りの順に並ぶことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 段の名前, つなぎ, 最終の答えの段
+    items = questions(umbrella_problem())
+    ids = [item["id"] for item in items]
+    assert ids.index("ml.reason") < ids.index("ml.parts.0.id") < ids.index(
+        "ml.parts.0.task"
+    ) < ids.index("ml.parts.1.id") < ids.index("ml.parts.1.from") < (
+        ids.index("ml.parts.1.task")
+    ) < ids.index("action.part") < ids.index("action.decision")
+    assert "ml.parts.1.information.known" in ids
+    assert "information.known" not in ids
+    by_id = {item["id"]: item for item in items}
+    assert by_id["ml.parts.1.task"]["part"] == 1
+    assert by_id["issue.pain"]["part"] is None
+    assert by_id["ml.parts.1.from"]["choices"] == [
+        {"part": "天気", "output": name}
+        for name in ("降水量", "平均気温", "平均湿度")
+    ]
+    assert by_id["action.part"]["value"] == "傘"
+    assert by_id["ml.parts.1.from"]["answered"]
+    assert part_outputs(umbrella_problem(), 1) == ["傘"]
+
+
+def test_chained_answers() -> None:
+    """
+    段の場所の問いへの答えと, 段の名前の替え方を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 段の名前を替えると, つなぎと最終の答えの段も替わる
+    problem = answer(umbrella_problem(), "ml.parts.1.id", "傘の判断")
+    assert problem["action"]["part"] == "傘の判断"
+    problem = answer(problem, "ml.parts.0.id", "3 日後の天気")
+    assert {link["part"] for link in problem["ml"]["parts"][1]["from"]} == {
+        "3 日後の天気"
+    }
+    with pytest.raises(ValueError, match="既にあります"):
+        answer(problem, "ml.parts.1.id", "3 日後の天気")
+    with pytest.raises(ValueError, match="ありません"):
+        answer(problem, "action.part", "雨")
+
+    # 列は段の使える列から. 段ごとの問いを上の場所では答えない
+    with pytest.raises(ValueError, match="使えるデータの列"):
+        answer(problem, "ml.parts.1.target.column", "気圧")
+    with pytest.raises(ValueError, match="段ごとの問い"):
+        answer(problem, "information.known", ["降水量"])
+    with pytest.raises(ValueError, match="全て書いて"):
+        answer(problem, "ml.parts.1.from", [{"part": "3 日後の天気"}])
+    problem = answer(problem, "ml.parts.1.task", "regression")
+    assert problem["ml"]["parts"][1]["task"] == "regression"
+    assert problem["ml"]["parts"][0]["task"] == "forecasting"
+
+
+def test_chain_findings() -> None:
+    """
+    段の形, つなぎ, 最終の答えの段の確認を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 揃った問題は error 無し. 予測を受け取る段の知らせ
+    problem = umbrella_problem()
+    found = check(problem)
+    assert errors_of(problem) == []
+    assert any(item["level"] == "info" and item["id"] == "ml.parts.1.from"
+               for item in found)
+
+    # 段の形 (名前の重なり, 上に置いた項目)
+    broken = copy.deepcopy(problem)
+    broken["ml"]["parts"][1]["id"] = "天気"
+    assert errors_of(broken) == ["ml.parts.1.id"]
+    broken = copy.deepcopy(problem)
+    broken["information"] = {"columns": COLUMNS}
+    assert errors_of(broken) == ["information"]
+    single = weather_problem()
+    set_value(single, "action.part", "天気")
+    assert errors_of(single) == ["action.part"]
+
+    # つなぎ (知らない段, 出力に無い列, 使える列に無い列, 自分の出力, 重なり)
+    links = problem["ml"]["parts"][1]["from"]
+    cases = [
+        ({"part": "雨", "output": "降水量", "column": "降水量"}, "前の段"),
+        ({"part": "天気", "output": "雲量", "column": "降水量"}, "出力"),
+        ({"part": "天気", "output": "降水量", "column": "雲量"}, "known"),
+        ({"part": "天気", "output": "降水量", "column": "傘"}, "予測する列"),
+        (links[1], "2 つの出力"),
+    ]
+    for link, word in cases:
+        broken = copy.deepcopy(problem)
+        broken["ml"]["parts"][1]["from"] = [link, *links[1:]]
+        found = [item for item in check(broken)
+                 if item["level"] == "error"]
+        assert [item["id"] for item in found] == ["ml.parts.1.from"], word
+        assert word in found[0]["message"], word
+
+    # つなぎが無い, 使われない出力, 最終の答えの段
+    broken = copy.deepcopy(problem)
+    broken["ml"]["parts"][1].pop("from")
+    assert errors_of(broken) == ["ml.parts.1.from"]
+    broken = copy.deepcopy(problem)
+    broken["ml"]["parts"][1]["from"] = links[:1]
+    assert any(item["level"] == "warning" and item["id"] == (
+        "ml.parts.0.target"
+    ) and "平均気温" in item["message"] for item in check(broken))
+    broken["action"]["part"] = "天気"
+    assert "action.part" in errors_of(broken)
+    broken["action"].pop("part")
+    assert "action.part" in errors_of(broken)
+
+    # 段ごとの確認は段の場所と段の名前で
+    broken = copy.deepcopy(problem)
+    broken["ml"]["parts"][0].pop("horizon")
+    found = [item for item in check(broken) if item["level"] == "error"]
+    assert [item["id"] for item in found] == ["ml.parts.0.horizon"]
+    assert found[0]["message"].startswith("「天気」の段: ")
+
+
+def test_previous_part_must_predict_columns() -> None:
+    """
+    前の段に表の列を予測しない段を置くと error になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 段目をクラスタリングにすると出力の列が決まらない
+    problem = umbrella_problem()
+    problem["ml"]["parts"][0]["role"] = "group"
+    assert "ml.parts.0.role" in errors_of(problem)
+
+
+def test_chained_handoff(tmp_path: Path) -> None:
+    """
+    段ごとの受け渡し, 段のつなぎ, 段ごとの雛形の書き出しと記録を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 段を選ばなければ止まる (黙って 1 段目を読まない)
+    problem = umbrella_problem()
+    with pytest.raises(ValueError, match="段"):
+        handoff(problem)
+    for function in (recipe_from, required_features, stage_needs,
+                     skeleton_type):
+        with pytest.raises(ValueError, match="段に分けて"):
+            function(problem)
+
+    # 段ごとの受け渡しと段のつなぎ
+    weather = handoff(problem, "天気")
+    assert weather["chain"]["outputs"] == ["降水量", "平均気温", "平均湿度"]
+    assert weather["chain"]["final"] is False
+    assert weather["data"]["target"] == "降水量"
+    umbrella = handoff(problem, 1)
+    assert umbrella["chain"]["inputs"][0] == {
+        "part": "天気", "output": "降水量", "column": "降水量"
+    }
+    assert stage_needs(problem, "傘")["train"]["needed"]
+    assert skeleton_type(problem, "傘") == "column"
+    chain = chain_of(problem)
+    assert [item["id"] for item in chain["parts"]] == ["天気", "傘"]
+    assert chain["final"] == "傘"
+    assert chain["decision"] is None
+    assert chain_of(weather_problem()) is None
+    sentences = describe(problem)
+    assert "段: 天気 → 傘" in sentences
+    assert "「傘」の段の入力 降水量: 「天気」の段の出力 降水量" in sentences
+
+    # 段ごとの雛形 (コピーは段が 1 つで, 元の段の名前を持つ) と記録
+    origin = tmp_path / "problem.yaml"
+    for name in ("天気", "傘"):
+        path = tmp_path / name
+        make_project(problem, path, part=name, origin=origin)
+        copied = yaml.safe_load((path / "problem.yaml").read_text(
+            encoding="utf-8"
+        ))
+        assert copied["origin_part"] == name
+        assert len(copied["ml"]["parts"]) == 1
+        assert answer_version(copied) == answer_version(
+            part_problem(problem, name)
+        )
+        problem = record_project(problem, path, part=name)
+    assert "project" not in problem
+    assert [item["project"]["path"] for item in problem["ml"]["parts"]] == [
+        str((tmp_path / name).resolve()) for name in ("天気", "傘")
+    ]
+    assert [item["project"] for item in chain_of(problem)["parts"]] == [
+        str((tmp_path / name).resolve()) for name in ("天気", "傘")
+    ]
+    with pytest.raises(ValueError, match="段に分けて"):
+        make_project(problem, tmp_path / "all")

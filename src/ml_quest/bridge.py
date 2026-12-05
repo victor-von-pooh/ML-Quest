@@ -9,6 +9,7 @@ from ml_quest.check import (
 )
 from ml_quest.data import EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES
 from ml_quest.handoff import export_split, export_stages, project_of
+from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, data_location, get_value, set_value,
     upgrade_problem
@@ -137,6 +138,7 @@ def recipe_from(problem: dict) -> dict:
     """
     # 受け渡しの値 (骨組みを組めない error があればエラー. 組める error は
     # 骨組みの書き出しと同じく止めず, 知らせに. バージョン 1 は先にバージョン 2 へ移行)
+    require_single(problem, "レシピの下書き")
     problem = upgrade_problem(problem)
     stages, exportable = export_stages(problem)
     require_column_part(problem, "レシピの下書き")
@@ -691,6 +693,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     """
     # 目的の列とタスク (新しい目的の列は列の使い方から外す. バージョン 1 は先に
     # 移す). ファイルの組の役割は書き出しの設定
+    require_single(problem, "レシピの反映")
     updated = copy.deepcopy(upgrade_problem(problem))
     require_column_part(updated, "レシピの反映")
     if is_items_part(updated):
@@ -1522,6 +1525,7 @@ def apply_group(problem: dict, group: dict) -> dict:
         した後の問題の設定にクラスタリングの確認の error がある場合
     """
     # 役割と選び方の形 (バージョン 1 は先に移す)
+    require_single(problem, "グループの選び方の反映")
     updated = copy.deepcopy(upgrade_problem(problem))
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
