@@ -5,7 +5,9 @@ import sys
 import pytest
 import yaml
 
-from ml_quest import answer, handoff, make_project, recipe_from, record_project
+from ml_quest import (
+    answer, handoff, make_project, project_error, recipe_from, record_project
+)
 
 # 会員の表の作り方と学習に要るものは, 結果の良し悪しの判定のテストと同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -161,3 +163,29 @@ def test_distribution_training(tmp_path: Path) -> None:
     )
     assert done.returncode == 1
     assert "水準の数 3 と合いません" in done.stdout
+
+
+def test_distribution_needs_one_target(tmp_path: Path) -> None:
+    """
+    正解の列が複数のときに出力の形を分布にすると, 書き出す前に止めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # まとめて予測する列 (続けた月の数) を足す
+    pytest.importorskip("ml_eda")
+    problem = distribution_problem(tmp_path)
+    for key, value in (("ml.parts.0.target.extra", ["months"]),
+                       ("information.known", ["plan", "inquiries",
+                                              "churned"])):
+        problem = answer(problem, key, value)
+    message = project_error(problem)
+    assert message is not None
+    assert message.startswith("出力の形が分布の雛形を書き出せるのは")

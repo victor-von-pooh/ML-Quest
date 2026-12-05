@@ -171,6 +171,7 @@ TASK_NAMES = {"classification": "分類", "regression": "回帰",
 
 # 列の名前の並びの問い
 COLUMN_LISTS = ["information.columns", f"{PART}.series_by",
+                f"{PART}.target.extra",
                 "information.known", "information.unknown",
                 "information.forbidden", f"{PART}.group.columns",
                 f"{PART}.anomaly.columns", f"{PART}.uplift.columns",
@@ -621,6 +622,71 @@ def check_task(problem: dict) -> list[dict]:
             found.append(finding("error", key,
                                  f"{name}は 1 以上の整数にしてください"))
     found += horizon_mode_findings(problem)
+    found += target_findings(problem)
+
+    return found
+
+
+def target_findings(problem: dict) -> list[dict]:
+    """
+    正解の列が複数 (target.extra か 1〜N 期先の全て) のときの決まりを
+    確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (どれも error)
+    """
+    # 他の正解の列と, 1〜N 期先の全て
+    found: list[dict] = []
+    extra = active_value(problem, f"{PART}.target.extra") or []
+    ranged = active_value(problem, f"{PART}.horizon_mode") == "range"
+    if not extra and not ranged:
+        return found
+    key = f"{PART}.target.extra" if extra else f"{PART}.horizon_mode"
+
+    # 意思決定は「意思決定しない」だけ (複数の値で判断する形は決まって
+    # いない)
+    kind = get_value(problem, "action.decision.type")
+    if kind not in (None, "none"):
+        found.append(finding(
+            "error", key,
+            "正解が複数のときは、意思決定は「意思決定しない」だけを選べま"
+            "す。複数の値で判断する形はまだ決まっていません。正解を 1 つに"
+            "するか、意思決定を「意思決定しない」にしてください。"
+        ))
+    if extra and ranged:
+        found.append(finding(
+            "error", key,
+            "他の正解の列と「1〜N 期先を全て当てる」は一緒に選べません。"
+        ))
+
+    # 役割のある列と, 予測の時点で分かる列は正解にできない
+    roles = {active_value(problem, name) for name in (
+        f"{PART}.target.column", f"{PART}.time_column",
+        f"{PART}.group_column"
+    )} | set(active_value(problem, f"{PART}.series_by") or [])
+    taken = [name for name in extra if name in roles]
+    if taken:
+        found.append(finding(
+            "error", key,
+            f"{', '.join(taken)} は目的変数、時刻の列、系列を分ける列か、"
+            "相手をまとめる列です。他の正解の列から外してください。"
+        ))
+    known = active_value(problem, "information.known") or []
+    leaked = [name for name in extra if name in known]
+    if leaked:
+        found.append(finding(
+            "error", key,
+            f"{', '.join(leaked)} は予測の時点で分かっている列にも入って"
+            "います。同じ行の正解を学習に使うことになるので、どちらかから"
+            "外してください。"
+        ))
 
     return found
 
@@ -638,18 +704,12 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (1〜N 期先の全ては error, 確定しないかもしれない列は info)
+        確認 (確定しないかもしれない列は info)
     """
-    # 1〜N 期先の全てを当てる学習 (正解が複数の列) はまだ無い
+    # 時系列の予測だけ
     found: list[dict] = []
     if active_value(problem, f"{PART}.task") != "forecasting":
         return found
-    if active_value(problem, f"{PART}.horizon_mode") == "range":
-        found.append(finding(
-            "error", f"{PART}.horizon_mode",
-            "1〜N 期先を全て当てる学習は、まだできません。N 期先だけを"
-            "当てる形にしてください。"
-        ))
 
     # 目的の値が前の期までしか分からないのに, その行の値として使う列
     lag = active_value(problem, f"{PART}.available_lag")

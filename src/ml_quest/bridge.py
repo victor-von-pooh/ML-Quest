@@ -365,7 +365,8 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     # 時系列の過去の値 (時刻の間隔が分かれば時刻で, 分からなければ行で)
     if data["task"] == "forecasting":
         lag: dict[str, Any] = {
-            "op": "lag", "columns": [data["target"]],
+            "op": "lag",
+            "columns": list(data.get("targets") or [data["target"]]),
             "lags": [data["min_lag"] or 1], "by": list(data["series_by"]),
         }
         interval = get_value(problem, "data.interval_seconds")
@@ -382,6 +383,8 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
             "op": "lead", "horizon": data["horizon"] or 1,
             "by": list(data["series_by"]),
         }
+        if data.get("horizon_mode") == "range":
+            lead["mode"] = "range"
         if "time" in lag:
             lead.update(time=lag["time"], freq=lag["freq"])
         steps.append(lead)
@@ -403,6 +406,9 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         "format_version": 1, "target": data["target"], "task": data["task"],
         "steps": steps, "split": split,
     }
+    if data.get("targets"):
+        # 正解の列が複数 (ML-EDA の targets)
+        recipe["targets"] = list(data["targets"])
 
     return recipe
 

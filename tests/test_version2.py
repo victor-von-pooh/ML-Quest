@@ -272,7 +272,7 @@ def test_column_handoff_unchanged() -> None:
         "target": "sales", "task": "forecasting", "time_column": "date",
         "series_by": ["store", "item"], "split": "time",
         "group_column": None, "min_lag": 2, "horizon": 1,
-        "horizon_mode": "point",
+        "horizon_mode": "point", "targets": [],
         "known": ["store", "item", "temperature_forecast", "promo"],
         "source": None, "drop": ["customers"], "project_dataset": None,
     }

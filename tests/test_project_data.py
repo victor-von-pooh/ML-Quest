@@ -94,13 +94,19 @@ def test_recipe_horizon(tmp_path: Path) -> None:
         for note in prepared.notes if "届く" in note
     ) == 4 * (40 - 3 - 2)
 
-    # 1〜N 期先の全ては, まだ学習できないので確認で止める
+    # 1〜N 期先の全ては, 意思決定を「意思決定しない」にすると書き出せる
     ranged = answer(problem, "ml.parts.0.horizon_mode", "range")
     errors = [item for item in check(ranged) if item["level"] == "error"]
     assert [item["id"] for item in errors] == ["ml.parts.0.horizon_mode"]
-    assert "まだできません" in errors[0]["message"]
+    assert "意思決定しない" in errors[0]["message"]
     with pytest.raises(ValueError):
         recipe_from(ranged)
+    ranged = answer(ranged, "action.decision", {"type": "none"})
+    assert handoff(ranged)["model"]["outputs"] == 3
+    lead = recipe_from(ranged)["recipe"]["steps"][2]
+    assert lead["mode"] == "range" and lead["horizon"] == 3
+    prepared = eda.prepare(data, recipe_from(ranged)["recipe"])
+    assert prepared.targets == ["sales_lead1", "sales_lead2", "sales_lead3"]
 
     # 決める時点の値として使う列は, 確定しないかもしれないことを知らせる
     infos = {item["id"]: item["message"] for item in check(problem)
@@ -494,7 +500,7 @@ BLOCKING_IDS = {
     "format_version", "ml.parts", "ml.use", "ml.reason", "ml.gpu",
     "ml.parts.0.role", "ml.parts.0.unit", "ml.parts.0.output",
     "ml.parts.0.target.source", "ml.parts.0.target.process.name",
-    "ml.parts.0.horizon_mode",
+    "ml.parts.0.horizon_mode", "ml.parts.0.target.extra",
     "ml.parts.0.target.process.settings", "ml.parts.0.target.kind",
     "ml.parts.0.target.column", "ml.parts.0.method", "ml.parts.0.task",
     "ml.parts.0.positive", "ml.parts.0.group_column",

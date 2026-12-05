@@ -38,7 +38,7 @@ from ml_quest.group_skeleton import (
 )
 from ml_quest.handoff import (
     COLUMN_QUANTILES, build_stages, describe, export_stages,
-    is_column_distribution
+    is_column_distribution, target_count
 )
 from ml_quest.bridge import origin_of
 from ml_quest.items_skeleton import (
@@ -243,6 +243,27 @@ def save_trivial(
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
     error = (pred - y).abs()
+    if error.ndim == 2:
+        # 正解の列が複数なら, 相手は学習用の列ごとの平均だけで, 行ごとの
+        # 列の平均の誤差で比べる (評価の表の値は数か文字なので, 平均は
+        # 「, 」でつないだ文字)
+        trivial = (center - y).abs().mean(dim=1)
+        error = error.mean(dim=1)
+        answer = ", ".join(f"{value:.4g}" for value in center.tolist())
+        rows = [{
+            "rows": int(y.shape[0]),
+            "better_rows": int((error < trivial).sum()),
+            "worse_rows": int((error > trivial).sum()),
+            "trivial_answer": answer,
+            "trivial_name": f"いつも列ごとの平均 ({answer}) を返す場合",
+        }]
+        save_evaluation(
+            experiment, f"trivial_{split}", rows, split,
+            description=f"{TRIVIAL_SPLITS[split]}の分割で, モデルの絶対誤差"
+            "の行ごとの列の平均が, 学習用の列ごとの平均をいつも返す場合より"
+            "小さい行と大きい行の数 (結果の良し悪しの判定に使う)"
+        )
+        return
     known = y_train.double()
     values, counts = torch.unique(known, return_counts=True)
     rivals = [("平均", center), ("中央値", float(known.median()))]
@@ -1343,6 +1364,14 @@ def training_script(
         train_target = "(y_train - center) / scale"
         valid_target = "(y_valid - center) / scale"
         target_scale = '{"center": center, "scale": scale}'
+        if (stages["model"]["outputs"] or 1) > 1 and not distribution:
+            # 正解の列が複数なら列ごとに標準化 (推論パッケージには数の並び.
+            # 分布の出力の大きさは水準の数で, 正解の列は 1 つ)
+            scaling = "目的の値は正解の列ごとに学習用の平均と標準偏差で標準化"
+            scale_lines = ("    center, scale = y_train.mean(dim=0), "
+                           "y_train.std(dim=0)")
+            target_scale = ('{"center": center.tolist(), '
+                            '"scale": scale.tolist()}')
     tail = Template(MAIN).substitute(
         scaling=scaling, scale_lines=scale_lines,
         train_target=train_target, valid_target=valid_target,
@@ -1844,6 +1873,18 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
                    "は、既製のモデルの重みを読み、学習する範囲を決める形をまだ"
                    "持たないためです。作り方を「一から学習」に変えると書き出"
                    "せます。")
+        return message, exportable
+
+    # 分布 (分位点) を学ぶ雛形は正解の列が 1 つのときだけ (列ごとの水準の
+    # 出力をまだ持たないので, 黙って点の予測にしないように)
+    task = active_value(upgraded, f"{PART}.task")
+    if is_column_part(upgraded) and task in ("regression", "forecasting") and (
+        active_value(upgraded, f"{PART}.output") == "distribution"
+        and target_count(upgraded, task) > 1
+    ):
+        message = ("出力の形が分布の雛形を書き出せるのは、正解の列が 1 つの"
+                   "場合だけです。まとめて予測する列か 1〜N 期先の全てを"
+                   "選ぶなら、出力の形を「値」に変えると書き出せます。")
         return message, exportable
 
     # 列の予測と, 予測の画像の領域と点群と異常と, 生成の画像と表と,

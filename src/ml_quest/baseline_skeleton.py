@@ -645,6 +645,10 @@ def baseline_reason(
     if content_kind(stages) is not None:
         reason = ("入れたデータが 1 件の中身で学ぶ画像, 文か音声で, データ"
                   "セットに学習に使う列が無く, 元のデータの同じ行が分からない")
+    elif (stages["model"].get("outputs") or 1) > 1 and task != (
+        "classification"
+    ):
+        reason = "正解の列が複数で, 今のやり方は 1 つの値と比べる形の"
     elif not isinstance(current, dict) or "type" not in current:
         reason = ("問題に今のやり方をデータで書いていない (今のやり方"
                   "をデータで書く問い, action.current)")
