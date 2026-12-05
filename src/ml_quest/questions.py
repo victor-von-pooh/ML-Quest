@@ -728,7 +728,10 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.target.source", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": TARGET_SOURCES,
      "title": "正解は誰が, いつ, どう確定させますか (正解の出どころ)",
-     "help": "確認方法と, 漏れの型がほぼこれで決まります. 例: データの列にある, 今の処理で作れる, 無い"},
+     "help": "出どころによって、確認で偏りとラベルの揺れの注意を出します (行動"
+             "の結果、介入の記録、人の判断)。今の処理なら処理の名前と設定を"
+             "問い、無いか少しなら異常の検知の決め方を問います。例: データの列"
+             "にある、今の処理で作れる、無い。"},
     {"id": f"{PART}.target.process.name", "section": 5, "kind": "text",
      "required": True,
      "when": [USES_ML, {"id": f"{PART}.target.source",
