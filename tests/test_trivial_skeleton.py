@@ -543,6 +543,11 @@ def test_multi_target_regression(tmp_path: Path) -> None:
     run = train_project(problem, tmp_path / "project", 0.2,
                         ["trainer.epochs=5"])
 
+    # 列ごとの標準化の幅はモデルと同じ機器に置く (CI は CPU なので, Mac の
+    # GPU で止まらない書き方かを雛形の文で確かめる)
+    script = (tmp_path / "project" / "train.py").read_text(encoding="utf-8")
+    assert "torch.as_tensor(self.scale, device=pred.device)" in script
+
     # 推論パッケージは列ごとの標準化と列ごとの予測
     bundle = load_bundle(run / "inference")
     assert len(bundle.info["model"]["target_scale"]["center"]) == 2
