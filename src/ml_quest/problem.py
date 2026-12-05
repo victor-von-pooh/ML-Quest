@@ -479,6 +479,9 @@ def active_value(problem: dict, key: str) -> Any:
     # タスクを変えた後の時刻の列などの除外 (バージョン 1 は先にバージョン 2 へ移行)
     if isinstance(problem, dict) and problem.get("format_version") == 1:
         problem = upgrade_problem(problem)
+    if is_chained(problem):
+        value = chained_value(problem, key)
+        return value
     key = current_key(problem, key)
     question = BY_ID.get(key)
     value = get_value(problem, key)
@@ -627,7 +630,7 @@ def part_item(template: dict, index: int, problem: dict) -> dict:
     item.setdefault("choices", [])
     item["value"] = copy.deepcopy(value)
     item["answered"] = is_answered(value)
-    item["applies"] = True
+    item["applies"] = get_value(problem, "ml.use") is True
     item["part"] = index
 
     return item
@@ -1112,6 +1115,37 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     return updated
 
 
+def chained_value(problem: dict, key: str) -> Any:
+    """
+    段に分けた問題で, 問いが今の答えのもとで要る場合だけ答えを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    key: str
+        問いの識別子 (段の場所)
+
+    Returns
+    ----------
+    value: Any
+        答え (要らない問いの古い答えは None. 段の問いはその段の答え,
+        課題に 1 つの問いは最後の段の答えで決める)
+    """
+    # 段の名前, つなぎ, 最終の答えの段はそのまま
+    index, local = local_key(key)
+    count = len(parts_of(problem))
+    if key == "action.part" or local in (f"{PART}.id", f"{PART}.from") or (
+        index is not None and index >= count
+    ):
+        value = get_value(problem, key)
+        return value
+    chosen = count - 1 if index is None else index
+    value = active_value(part_problem(problem, chosen), local)
+
+    return value
+
+
 def chained_answer(problem: dict, key: str, value: Any) -> dict:
     """
     段に分けた問題の問いに答えて, 新しい問題の設定を返す関数
@@ -1144,11 +1178,19 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
         updated = part_name_answer(problem, index, value)
         return updated
     if index is not None and local == f"{PART}.from":
+        if index == 0:
+            raise ValueError("1 段目には前の段が無いので、つなぎは書けません。")
         updated = copy.deepcopy(problem)
         set_value(updated, key, clean_links(value, key))
         return updated
 
-    # 段ごとの問いは段から, 課題に 1 つの問いは最後の段から
+    # バージョン 1 の名前は段を決められない. 段ごとの問いは段から, 課題に
+    # 1 つの問いは最後の段から
+    if key in LEGACY_KEYS:
+        raise ValueError(
+            f"{key} はバージョン 1 の名前です。段に分けた問題では "
+            "ml.parts.<番号>. から始まる名前で答えてください。"
+        )
     chosen = count - 1 if index is None else index
     if index is None and is_part_item(local):
         raise ValueError(
@@ -1520,6 +1562,11 @@ def version_message(problem: Any, name: str) -> Optional[str]:
                    "が 1 以上の整数でありません)")
     elif version > FORMAT_VERSION:
         message = newer_message(version, name)
+    elif version < 3 and len(parts_of(problem)) > 1:
+        where = f" ({name})" if name else ""
+        message = (f"バージョン {version} の問題のファイル{where}には、機械学習の"
+                   "役割を 1 つだけ書けます。段に分けるなら format_version "
+                   "を 3 にしてください。")
 
     return message
 

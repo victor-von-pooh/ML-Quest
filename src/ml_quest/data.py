@@ -666,8 +666,8 @@ def attach_data(
     """
     # 絶対パスだけ. 写してから 1 回だけ読み, 読めなければ新しいコピーを消す.
     # バージョン 1 は先にバージョン 2 へ移行
-    require_single(problem, "データの読み込み")
     problem = upgrade_problem(problem)
+    require_single(problem, "データの読み込み")
     given = given_options(options)
     location = Path(path).expanduser()
     target = Path(copy_to).expanduser() if copy_to is not None else None
@@ -1854,7 +1854,7 @@ def inspect_data(problem: dict) -> Optional[dict]:
         None)
     """
     # 分析と, 求めた元のハッシュ値
-    require_single(problem, "データの候補")
+    require_single(upgrade_problem(problem), "データの候補")
     result = analyze_data(problem)
     if result is not None:
         result["key"] = inspect_key(problem)
@@ -1880,8 +1880,8 @@ def inspect_key(problem: dict) -> str:
         か, から作った 16 進の文字
     """
     # 分析に関わらない値を除いた答えと, データのファイルの値
-    require_single(problem, "データの候補")
     upgraded = upgrade_problem(problem)
+    require_single(upgraded, "データの候補")
     answers = {key: value for key, value in upgraded.items()
                if key not in ("created_at", "updated_at", "project",
                               "origin")}

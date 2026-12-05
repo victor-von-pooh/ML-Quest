@@ -40,8 +40,8 @@ def required_features(problem: dict) -> list[str]:
         バージョンが 1 以上の整数でないか, 知っているバージョンより新しい場合
     """
     # バージョン 1 は先にバージョン 2 へ移行
-    require_single(problem, "必要な機能の判定")
     problem = upgrade_problem(problem)
+    require_single(problem, "必要な機能の判定")
     value = active_value
 
     # 答えごとに要る機能

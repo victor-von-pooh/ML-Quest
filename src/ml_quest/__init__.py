@@ -10,7 +10,8 @@ from ml_quest.examples import EXAMPLES, example_problem, find_example
 from ml_quest.handoff import (
     COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES, chain_of, column_model_applies,
     column_model_example,
-    decision_text, describe, handoff, model_example, problem_origin,
+    decision_text, describe, handoff, model_example, origin_part,
+    problem_origin,
     project_of, stage_needs
 )
 from ml_quest.parts import (
@@ -58,7 +59,7 @@ __all__ = [
     "is_chained", "is_items_part", "is_ready", "load_problem",
     "make_project", "merge_part",
     "model_contract", "model_example", "new_problem", "open_errors",
-    "part_outputs", "part_problem", "problem_origin",
+    "origin_part", "part_outputs", "part_problem", "problem_origin",
     "project_error", "project_of", "prune_copies", "questions",
     "rank_encoding", "read_columns", "recipe_from", "record_project",
     "remove_part",

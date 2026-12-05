@@ -3247,7 +3247,9 @@ def chained_check(problem: dict) -> list[dict]:
                 found.append(finding(item["level"], part_key(index, key),
                                      f"「{name}」の段: {message}"))
             elif index == count - 1 and item not in found:
-                found.append(item)
+                found.append({**item, "message": item["message"].replace(
+                    f"{PART}.", f"ml.parts.{index}."
+                )})
 
     # つなぎと最終の答えの確認
     found += chain_findings(problem)
@@ -3306,6 +3308,12 @@ def chain_findings(problem: dict) -> list[dict]:
                 f"「{names[index]}」の段: 何期先までをまとめて当てる段は、"
                 "出力の列が期ごとに分かれるので前の段に置けません。"
             ))
+
+    # 1 段目のつなぎ (前の段が無い)
+    if parts_of(problem)[0].get("from") is not None:
+        found.append(finding("error", "ml.parts.0.from",
+                             f"「{names[0]}」の段: 1 段目には前の段が無いので"
+                             "、つなぎを消してください。"))
 
     # 段ごとのつなぎと, 使われない出力
     used: set = set()

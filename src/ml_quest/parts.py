@@ -153,17 +153,21 @@ def part_problem(problem: dict, part: Union[str, int]) -> dict:
     Returns
     ----------
     projected: dict
-        段が 1 つの問題の設定 (段が 1 つの問題はそのまま)
+        段が 1 つの問題の設定 (段が 1 つの問題はコピー)
 
     Raises
     ----------
     ValueError
         その段が無い場合
     """
-    # 段が 1 つの問題はそのまま
+    # 段が 1 つの問題はコピー (役割がまだ無ければ 0 番だけを受け付ける)
+    if not parts_of(problem) and part == 0:
+        projected = copy.deepcopy(problem)
+        return projected
     index = part_index(problem, part)
     if not is_chained(problem):
-        return problem
+        projected = copy.deepcopy(problem)
+        return projected
 
     # 段の答えを 1 つ目に, 段の中の項目を上へ
     projected = copy.deepcopy(problem)
@@ -398,6 +402,8 @@ def remove_part(problem: dict, part: Union[str, int]) -> dict:
             if key in parts[0]:
                 updated[key] = parts[0].pop(key)
         parts[0].pop("from", None)
+        if parts[0].get("id") == DEFAULT_NAME.format(number=1):
+            parts[0].pop("id")
         if isinstance(action, dict):
             action.pop("part", None)
 

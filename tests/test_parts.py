@@ -5,11 +5,12 @@ import pytest
 import yaml
 
 from ml_quest import (
-    FORMAT_VERSION, add_part, answer, answer_version, chain_of, check,
-    describe, example_problem, handoff, make_project, merge_part,
-    new_problem, part_outputs, part_problem, questions, recipe_from,
-    record_project, remove_part, required_features, skeleton_type,
-    stage_needs, upgrade_problem
+    FORMAT_VERSION, active_value, add_part, answer, answer_version,
+    chain_of, check, describe, example_problem, get_value, handoff,
+    make_project, merge_part, new_problem, origin_part, part_outputs,
+    part_problem, questions, recipe_from, record_project, remove_part,
+    required_features, resolve_choice, skeleton_type, stage_needs,
+    upgrade_problem
 )
 from ml_quest.problem import set_value
 
@@ -173,6 +174,10 @@ def test_version3_reads_version2() -> None:
     # 段が 1 つの問いには段の番号を足さない
     assert all("part" not in item for item in questions(new))
 
+    # バージョン 2 のファイルに段は 1 つだけ
+    old["ml"]["parts"].append({"id": "2 段目"})
+    assert errors_of(old) == ["format_version"]
+
 
 def test_add_and_remove_part() -> None:
     """
@@ -199,11 +204,10 @@ def test_add_and_remove_part() -> None:
     with pytest.raises(ValueError, match="名前"):
         add_part(chained, " ")
 
-    # 消すと元に戻る (1 段目の名前は残る)
+    # 消すと元に戻る (付けた名前も消え, 答えのバージョンも同じ)
     back = remove_part(chained, "傘")
-    assert back["information"] == single["information"]
-    assert back["ml"]["parts"][0] == {"id": "1 段目",
-                                      **single["ml"]["parts"][0]}
+    assert back == single
+    assert answer_version(back) == answer_version(single)
     with pytest.raises(ValueError, match="1 つしか"):
         remove_part(back, 0)
 
@@ -319,9 +323,23 @@ def test_chained_answers() -> None:
         answer(problem, "information.known", ["降水量"])
     with pytest.raises(ValueError, match="全て書いて"):
         answer(problem, "ml.parts.1.from", [{"part": "3 日後の天気"}])
+    with pytest.raises(ValueError, match="前の段が無い"):
+        answer(problem, "ml.parts.0.from", [])
+    with pytest.raises(ValueError, match="バージョン 1 の名前"):
+        answer(problem, "ml.task", "regression")
     problem = answer(problem, "ml.parts.1.task", "regression")
     assert problem["ml"]["parts"][1]["task"] == "regression"
     assert problem["ml"]["parts"][0]["task"] == "forecasting"
+
+    # 要らない問いの古い答えは段ごとに除く
+    set_value(problem, "ml.parts.1.time_column", "日付")
+    assert get_value(problem, "ml.parts.1.time_column") == "日付"
+    assert active_value(problem, "ml.parts.1.time_column") is None
+    assert active_value(problem, "ml.parts.0.time_column") == "日付"
+    assert active_value(problem, "ml.parts.1.information.known") == [
+        "降水量", "平均気温", "平均湿度"
+    ]
+    assert active_value(problem, "issue.owner") == "自分"
 
 
 def test_chain_findings() -> None:
@@ -342,6 +360,11 @@ def test_chain_findings() -> None:
     assert errors_of(problem) == []
     assert any(item["level"] == "info" and item["id"] == "ml.parts.1.from"
                for item in found)
+
+    # 1 段目のつなぎ
+    broken = copy.deepcopy(problem)
+    broken["ml"]["parts"][0]["from"] = problem["ml"]["parts"][1]["from"]
+    assert errors_of(broken) == ["ml.parts.0.from"]
 
     # 段の形 (名前の重なり, 上に置いた項目)
     broken = copy.deepcopy(problem)
@@ -432,6 +455,14 @@ def test_chained_handoff(tmp_path: Path) -> None:
                      skeleton_type):
         with pytest.raises(ValueError, match="段に分けて"):
             function(problem)
+    with pytest.raises(ValueError, match="段に分けて"):
+        resolve_choice(problem, "降水量", "drop")
+
+    # 他の段の形が崩れていれば, 段の受け渡しも止まる
+    broken = copy.deepcopy(problem)
+    broken["ml"]["parts"][1]["from"] = "bad"
+    with pytest.raises(ValueError, match="つなぎ"):
+        handoff(broken, 0)
 
     # 段ごとの受け渡しと段のつなぎ
     weather = handoff(problem, "天気")
@@ -461,7 +492,7 @@ def test_chained_handoff(tmp_path: Path) -> None:
         copied = yaml.safe_load((path / "problem.yaml").read_text(
             encoding="utf-8"
         ))
-        assert copied["origin_part"] == name
+        assert origin_part(copied) == name
         assert len(copied["ml"]["parts"]) == 1
         assert answer_version(copied) == answer_version(
             part_problem(problem, name)

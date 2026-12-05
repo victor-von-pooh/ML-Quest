@@ -5,10 +5,11 @@ from pathlib import PurePath
 from typing import Any, Optional, Union
 
 from ml_quest.check import (
-    check, env_id_of, is_anomaly_part, is_column_part, is_demand_part,
-    is_finite_number, is_generate_part, is_group_part, is_items_part,
-    is_pretrained_part, is_price_part, is_rank_part, is_ready_group_part,
-    is_search_part, is_uplift_part, sha256_of, split_errors
+    check, check_parts, env_id_of, is_anomaly_part, is_column_part,
+    is_demand_part, is_finite_number, is_generate_part, is_group_part,
+    is_items_part, is_pretrained_part, is_price_part, is_rank_part,
+    is_ready_group_part, is_search_part, is_uplift_part, sha256_of,
+    split_errors
 )
 from ml_quest.data import EXPORT_FUNCTIONS
 from ml_quest.parts import (
@@ -130,6 +131,9 @@ def model_example(problem: dict) -> Optional[str]:
         同梱の例の名前 (MODEL_EXAMPLES. 一から学習しないか, 合う例が無い
         役割は None)
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "モデルの作成・選定の雛形の名前")
+
     # 同梱の例は学習前の定義なので, 一から学習するときだけ (要らなくなった
     # 問いの古い答えは除外)
     problem = upgrade_problem(problem)
@@ -202,6 +206,9 @@ def column_model_applies(problem: dict) -> bool:
     applies: bool
         雛形が当たるか (入力の種類によって None になることはある)
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "モデルの作成・選定の雛形の名前")
+
     # 同梱の例は学習前の定義なので, 一から学習するときだけ
     problem = upgrade_problem(problem)
     applies = (
@@ -374,6 +381,8 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
     if is_chained(problem):
         stages = part_handoff(problem, part)
         return stages
+    if part is not None:
+        part_index(problem, part)
     errors = [item for item in check(problem) if item["level"] == "error"]
     if errors:
         raise ValueError(errors_text(errors))
@@ -411,8 +420,12 @@ def part_handoff(problem: dict, part: Optional[Union[str, int]]) -> dict:
             "段を選んでください。"
         )
     index = part_index(problem, part)
-    errors = [item for item in check(problem) if item["level"] == "error"
-              and part_of_key(str(item["id"])) in (None, index)]
+    found = check(problem)
+    errors = [item for item in found if item["level"] == "error"]
+    if check_parts(problem):
+        raise ValueError(errors_text(errors))
+    errors = [item for item in errors
+              if part_of_key(str(item["id"])) in (None, index)]
     if errors:
         raise ValueError(errors_text(errors))
 
@@ -823,6 +836,29 @@ def problem_origin(problem: dict) -> Optional[str]:
               and PurePath(value).is_absolute() else None)
 
     return origin
+
+
+def origin_part(problem: dict) -> Optional[str]:
+    """
+    学習のプロジェクトのコピーの, 元の段の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        コピーした問題の設定
+
+    Returns
+    ----------
+    name: Optional[str]
+        元の段の名前 (origin_part. 段に分けた問題から書き出したコピーで
+        なければ None). 推論の段階は元の問題 (problem_origin) からこの段を
+        part_problem で取り出して使う
+    """
+    # 手で崩した値は使わない (空でない文字だけ)
+    value = problem.get("origin_part") if isinstance(problem, dict) else None
+    name = value.strip() if isinstance(value, str) and value.strip() else None
+
+    return name
 
 
 def part_of(problem: dict) -> dict:
@@ -2034,6 +2070,12 @@ def chained_describe(problem: dict) -> list[str]:
             f"「{link.get('part')}」の段の出力 {link.get('output')}"
             for link in links if isinstance(link, dict)
         ]
+        if links:
+            sentences.append(
+                f"「{names[index]}」の段: 学習では本当の観測で学び、推論では"
+                "前の段の予測を受け取るので、結果は学習のときより悪くなる"
+                "ことがあります"
+            )
     sentences = [text for text in final
                  if text in common_texts(problem, final)] + sentences
 

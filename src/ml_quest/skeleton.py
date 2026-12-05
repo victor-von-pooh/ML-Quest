@@ -2358,6 +2358,9 @@ def open_errors(
         check と同じ形の確認の並び (問題の設定の確認の後に, 入れた
         データの確認)
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "残っている直すところの確認")
+
     # 問題の設定の確認の組める error と, 入れたデータの確認の error
     errors = split_errors(problem)[1] + data_errors(problem, inspected)
 
@@ -3061,6 +3064,8 @@ def record_project(
             require_single(updated, "学習のプロジェクトの記録")
         updated["ml"]["parts"][part_index(updated, part)]["project"] = record
     else:
+        if part is not None:
+            part_index(updated, part)
         updated["project"] = record
 
     return updated
