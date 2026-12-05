@@ -48,6 +48,8 @@ def test_distribution_files(tmp_path: Path) -> None:
     ----------
     None
     """
+    # データを入れるのに ML-EDA が要る
+    pytest.importorskip("ml_eda")
     problem = distribution_problem(tmp_path)
     assert handoff(problem)["model"]["outputs"] == 3
     project = tmp_path / "project"
@@ -77,6 +79,7 @@ def test_value_has_no_distribution(tmp_path: Path) -> None:
     ----------
     None
     """
+    pytest.importorskip("ml_eda")
     problem = answer(member_problem(tmp_path, "regression"),
                      "action.decision", {"type": "none"})
     assert handoff(problem)["model"]["outputs"] == 1
