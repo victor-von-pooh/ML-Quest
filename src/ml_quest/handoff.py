@@ -53,6 +53,10 @@ MODEL_EXAMPLES = {
 # 一から学習する列の予測 (分類か回帰) の雛形 (ML-ModelControl の同梱の例の名前).
 # 入力が画像か表かは入れたデータセットで決まり, 問題の設定だけでは決まらないので,
 # MODEL_EXAMPLES には入れず, 入力の種類 (image, table) とタスクで引く
+# 列の予測で出力の形が分布 (回帰と時系列) のときの, 学ぶ分位点の水準の既定
+# (小さい順. 0.5 は評価と推論の点に使う)
+COLUMN_QUANTILES = (0.1, 0.5, 0.9)
+
 COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "cnn_classifier",
     ("table", "classification"): "mlp",
@@ -138,6 +142,32 @@ def model_example(problem: dict) -> Optional[str]:
         example = None
 
     return example
+
+
+def is_column_distribution(problem: dict) -> bool:
+    """
+    列の予測で, 回帰か時系列の分布 (分位点) を学ぶかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 1 かバージョン 2)
+
+    Returns
+    ----------
+    distribution: bool
+        列の予測でタスクが回帰か時系列, 出力の形が分布なら True
+    """
+    problem = upgrade_problem(problem)
+    distribution = (
+        is_column_part(problem)
+        and active_value(problem, f"{PART}.task") in (
+            "regression", "forecasting"
+        )
+        and active_value(problem, f"{PART}.output") == "distribution"
+    )
+
+    return distribution
 
 
 def column_model_applies(problem: dict) -> bool:
@@ -545,7 +575,9 @@ def build_stages(problem: dict) -> dict:
         "data": {**column_data(problem, task),
                  "project_dataset": project["dataset"]},
         "model": {"task": task,
-                  "outputs": None if task == "classification" else 1,
+                  "outputs": None if task == "classification"
+                  else len(COLUMN_QUANTILES) if is_column_distribution(problem)
+                  else 1,
                   "role": part["role"], "target_kind": part["target_kind"],
                   "example": model_example(problem),
                   "project_model_spec": project["model_spec"]},

@@ -36,7 +36,10 @@ from ml_quest.group_skeleton import (
     GROUP_DATASET, GROUP_LIBRARIES, group_config, group_name, group_readme,
     group_script
 )
-from ml_quest.handoff import build_stages, describe, export_stages
+from ml_quest.handoff import (
+    COLUMN_QUANTILES, build_stages, describe, export_stages,
+    is_column_distribution
+)
 from ml_quest.items_skeleton import (
     ITEMS_LIBRARIES, dataset_place, items_config, items_name, items_readme,
     items_script
@@ -243,6 +246,156 @@ def save_trivial(
         "に使う)"
     )
 $baseline
+'''
+
+# 回帰と予測で出力の形が分布: 水準ごとの分位点を分位点の損失で学び, 0.5 の
+# 分位点で元の単位の誤差を記録. 評価と比べは 0.5 の分位点 (MedianModel) で,
+# 区間 (最も小さい水準から最も大きい水準まで) に入った割合も記録
+DISTRIBUTION_CLASSES = '''
+
+class Step:
+    def __init__(self, scale: float, quantiles: list[float]):
+        # 目的の値の標準化の幅と, 学ぶ分位点の水準 (小さい順)
+        self.scale = scale
+        self.levels = torch.tensor(quantiles)
+        self.middle = quantiles.index(0.5)
+
+    def __call__(self, model: nn.Module, batch: tuple, phase: str) -> dict:
+        \"\"\"
+        1 バッチ分の分位点の損失と, 0.5 の分位点の元の単位の誤差と, 区間に
+        入った割合を求める関数
+
+        Parameters
+        ----------
+        model: nn.Module
+            学習するモデル (出力は (件数, 水準の数))
+        batch: tuple
+            特徴量と標準化した目的の値
+        phase: str
+            train, valid, train_eval のどれか
+
+        Returns
+        ----------
+        outputs: dict
+            分位点の損失 (loss), 元の単位の$metric_label ($key), 区間に
+            入った割合 (coverage)
+        \"\"\"
+        # 水準ごとの分位点の損失 (pinball loss) の平均
+        x, y = batch
+        pred = model(x)
+        levels = self.levels.to(pred.device)
+        diff = y.unsqueeze(-1) - pred
+        loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
+
+        # 0.5 の分位点の誤差と, 区間に入った割合 (分位点の交差は並べ直す)
+        error = (pred[:, self.middle] - y) * self.scale
+        lower = pred.min(dim=-1).values
+        upper = pred.max(dim=-1).values
+        coverage = ((y >= lower) & (y <= upper)).float().mean()
+        outputs = {"loss": loss, "$key": $expression,
+                   "coverage": coverage}
+
+        return outputs
+
+
+class MedianModel(nn.Module):
+    def __init__(self, model: nn.Module, middle: int):
+        # 分位点を出すモデルと, 0.5 の分位点の番号
+        super().__init__()
+        self.model = model
+        self.middle = middle
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        \"\"\"
+        0.5 の分位点を (件数, 1) で返す関数 (評価と比べを点の予測と同じ形
+        で求めるため)
+
+        Parameters
+        ----------
+        x: torch.Tensor
+            特徴量
+
+        Returns
+        ----------
+        point: torch.Tensor
+            0.5 の分位点 (標準化した単位)
+        \"\"\"
+        point = self.model(x)[:, self.middle:self.middle + 1]
+
+        return point
+
+
+def quantile_problem(quantiles: list) -> Optional[str]:
+    \"\"\"
+    config の model.quantiles の水準を確かめる関数
+
+    Parameters
+    ----------
+    quantiles: list
+        水準
+
+    Returns
+    ----------
+    problem: Optional[str]
+        直す理由 (良ければ None)
+    \"\"\"
+    # 0 より大きく 1 より小さい数の, 重ならない小さい順の並びで 0.5 を含む
+    numbers = all(isinstance(level, (int, float))
+                  and not isinstance(level, bool) and 0 < level < 1
+                  for level in quantiles)
+    problem = None
+    if len(quantiles) < 2 or not numbers:
+        problem = ("config の model.quantiles は, 0 より大きく 1 より小さい"
+                   f"数を 2 つ以上並べてください (今は {quantiles})")
+    elif list(quantiles) != sorted(set(quantiles)) or 0.5 not in quantiles:
+        problem = ("config の model.quantiles は, 重ならない小さい順の並び"
+                   f"にし, 0.5 を含めてください (今は {quantiles})")
+
+    return problem
+
+
+def evaluate_interval(
+    model: nn.Module, dataset: Dataset, experiment: Experiment,
+    center: float, scale: float, quantiles: list[float]
+) -> None:
+    \"\"\"
+    テスト用の分割で, 正解が区間 (最も小さい水準から最も大きい水準の分位点
+    まで) に入った割合を記録する関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習した後のモデル (分位点を出す)
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (train.log に記録する)
+    center: float
+        目的の値の中心 (学習用の平均)
+    scale: float
+        目的の値の幅 (学習用の標準偏差)
+    quantiles: list[float]
+        学んだ水準
+
+    Returns
+    ----------
+    None
+    \"\"\"
+    # テスト用の分割が無ければ記録しない (検証用の値は学習の記録にある)
+    if "test" not in dataset.frames:
+        return
+    model = model.cpu().eval()
+    x, y = dataset.tensors("test")
+    with torch.no_grad():
+        pred = model(x)
+    lower = pred.min(dim=-1).values * scale + center
+    upper = pred.max(dim=-1).values * scale + center
+    inside = ((y >= lower) & (y <= upper)).float().mean().item()
+    experiment.logger.info(
+        f"テスト用の分割で, 正解が {quantiles[0]} から {quantiles[-1]} の"
+        f"分位点の区間に入った割合: {inside:.1%} (水準の差は "
+        f"{quantiles[-1] - quantiles[0]:.0%})"
+    )
 '''
 
 # 分類: 交差エントロピーで学び, 正解率を記録
@@ -552,6 +705,35 @@ BASED_APPLY = '''    # 作り方に合わせて学習するパラメータを決
     )
 '''
 
+# 出力の形が分布のとき, MAIN に足す行 (水準の確認, 出力の幅の確認, 評価に
+# 使う 0.5 の分位点, 区間の評価, 推論パッケージの出力の形)
+QUANTILE_CHECK = '''
+
+    # 学ぶ分位点の水準 (出力先を作る前に確かめる)
+    quantiles = list(cfg.model.get("quantiles") or [])
+    problem = quantile_problem(quantiles)
+    if problem is not None:
+        print(problem)
+        sys.exit(1)'''
+WIDTH_CHECK = '''    with torch.no_grad():
+        width = model.eval()(x_train[:2]).shape
+    model.train()
+    if len(width) != 2 or width[-1] != len(quantiles):
+        print(f"モデルの出力の形 {list(width)} が, 水準の数 {len(quantiles)} "
+              "と合いません. README の「次にすること」の 2 で, 出力の大きさを"
+              "水準の数にしてください")
+        sys.exit(1)
+'''
+POINT_LINE = '''
+
+    # 評価と比べは 0.5 の分位点 (点の予測と同じ形で求める)
+    point = MedianModel(trainer.model, quantiles.index(0.5))'''
+INTERVAL_LINE = '''
+    evaluate_interval(trainer.model, dataset, experiment, center, scale,
+                      quantiles)'''
+BUNDLE_FORM = ''',
+        form="distribution", output_options={"quantiles": quantiles}'''
+
 # 学習の流れ (データセット, モデル, 学習, 評価, 推論の一式)
 MAIN = '''
 
@@ -651,7 +833,7 @@ def main() -> None:
         print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
         print("\\n".join(f"- {message}" for message in errors))
-        sys.exit(1)$based_check
+        sys.exit(1)$based_check$quantile_check
     dataset = load_dataset(path)
     if "valid" not in dataset.frames:
         print("データセットに検証用の分割がありません. 最も良いモデルを選ぶ"
@@ -675,11 +857,11 @@ $scale_lines
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     spec, base_dir = model_file(spec, experiment)
     model = build_model(spec, seed=cfg.experiment.seed, base_dir=base_dir)
-$based_apply    experiment.logger.info(
+$based_apply$width_check    experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}$inputs_log"
     )
-    trainer = Trainer(model, experiment, Step(scale))
-    trainer.fit(train_loader, valid_loader)
+    trainer = Trainer(model, experiment, Step(scale$step_args))
+    trainer.fit(train_loader, valid_loader)$point_line
 
     # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
     # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする)
@@ -692,17 +874,17 @@ $based_apply    experiment.logger.info(
     print(f"保存先: {run_dir}")
     print(f"ベストモデルのエポック: {best_epoch}")
     print(f"ベストの {cfg.trainer.monitor}: {best_value}")
-    evaluate_test(trainer.model, dataset, experiment, center, scale)
+    evaluate_test($point, dataset, experiment, center, scale)$interval_line
 
     # いつも一番多い答えか平均を返す場合と比べる数 (結果の良し悪しの判定.
     # 推論パッケージの作成で止まっても残るように, 推論パッケージの前)
-    save_trivial(trainer.model, dataset, experiment, y_train, center, scale)
+    save_trivial($point, dataset, experiment, y_train, center, scale)
 $compare
     # 実験の中に推論パッケージ (問題の設定の意思決定と結論を既定値に)
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
         target_scale=$target_scale, conclusion=CONCLUSION,
-        decision=DECISION, name=cfg.experiment.name
+        decision=DECISION, name=cfg.experiment.name$bundle_form
     )$decision_log
     check = info["check"]
     if check and check["recorded"] is None:
@@ -842,7 +1024,7 @@ data:
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組む)
-  spec: models/model.yaml$trainable
+  spec: models/model.yaml$trainable$quantiles
 ''')
 
 # 一部を微調整するときの, 学習するパラメータの名前の接頭辞
@@ -1066,7 +1248,11 @@ def training_script(
         ),
     )
 
-    # タスクごとの step と評価
+    # タスクごとの step と評価 (回帰と予測で出力の形が分布なら, 分位点を
+    # 学ぶ step と 0.5 の分位点の評価)
+    distribution = task != "classification" and (
+        is_column_distribution(problem)
+    )
     if task == "classification":
         body = Template(CLASSIFICATION_STEP).substitute(
             baseline=baseline, reported=call, no_test=no_test
@@ -1077,7 +1263,12 @@ def training_script(
         target_scale = "None"
     else:
         key, expression, test_expression, label = REGRESSION_METRICS[metric]
-        body = Template(REGRESSION_STEP).substitute(
+        step = REGRESSION_STEP
+        if distribution:
+            step = DISTRIBUTION_CLASSES + REGRESSION_STEP[
+                REGRESSION_STEP.index("\n\ndef evaluate_test("):
+            ]
+        body = Template(step).substitute(
             key=key, expression=expression, metric_label=label
             if key == metric else "二乗誤差", test_expression=test_expression,
             test_label=label, baseline=baseline, reported=call,
@@ -1092,11 +1283,21 @@ def training_script(
     tail = Template(MAIN).substitute(
         scaling=scaling, scale_lines=scale_lines,
         train_target=train_target, valid_target=valid_target,
-        target_scale=target_scale, compare=compare,
+        target_scale=target_scale,
+        compare=compare.replace("compare_baseline(trainer.model",
+                                "compare_baseline(point")
+        if distribution else compare,
         inputs_log=INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
         else "", predict_log=predict_log(problem),
         based_check=BASED_CHECK if based else "",
         based_apply=BASED_APPLY if based else "",
+        quantile_check=QUANTILE_CHECK if distribution else "",
+        width_check=WIDTH_CHECK if distribution else "",
+        step_args=", quantiles" if distribution else "",
+        point_line=POINT_LINE if distribution else "",
+        point="point" if distribution else "trainer.model",
+        interval_line=INTERVAL_LINE if distribution else "",
+        bundle_form=BUNDLE_FORM if distribution else "",
     )
     if based:
         body += Template(BASED_STEP).substitute(
@@ -1245,6 +1446,12 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
         lr="0.0001  # 既製の重みを大きく崩さないように小さく"
         if method in ("partial", "finetune") else "0.001",
         trainable=TRAINABLE if method == "partial" else "",
+        quantiles=(
+            "\n  # 学ぶ分位点の水準 (0 より大きく 1 より小さい小さい順の並びで"
+            "\n  # 0.5 を含む. モデルの出力の大きさは水準の数)\n"
+            f"  quantiles: {list(COLUMN_QUANTILES)}"
+            if is_column_distribution(problem) else ""
+        ),
         experiment=json.dumps(experiment_name(problem, name),
                               ensure_ascii=False),
         monitor=training["monitor"], mode=training["mode"],
@@ -1360,6 +1567,17 @@ def project_readme(
     ]
     outputs = ("クラスの数 (softmax を付けない値)"
                if stages["model"]["outputs"] is None else "1")
+    if is_column_distribution(problem):
+        outputs = (
+            "分位点の水準の数 (config の `model.quantiles`. 既定は "
+            f"{', '.join(str(level) for level in COLUMN_QUANTILES)} の "
+            f"{len(COLUMN_QUANTILES)} つ. 水準の小さい順). train.py は"
+            "水準ごとの分位点を分位点の損失で学び, 評価と今のやり方との"
+            "比べは 0.5 の分位点で, テスト用の分割で区間 (最も小さい水準から"
+            "最も大きい水準まで) に入った割合も記録する. 推論パッケージは"
+            "出力の形を分布にし, 推論の結果に水準ごとの分位点 (`q:<水準>`) "
+            "を出す"
+        )
     horizon = stages["inference"].get("horizon")
     reason = baseline_reason(problem, stages, data_file)
     if reason is None:
