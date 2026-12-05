@@ -228,9 +228,9 @@ def test_uplift_handoff() -> None:
         "valid/qini", "max"
     )
 
-    # 推論の配る判断 (守る指標と結論は無し)
+    # 推論の配る判断 (守る指標は数えない形で渡し, 結論は無し)
     assert stages["inference"]["decision"] == {"type": "treat", "budget": 50}
-    assert stages["inference"]["guard"] is None
+    assert stages["inference"]["guard"]["counted"] is None
     assert stages["inference"]["conclusion"] == {}
     assert stages["uplift"] == {
         "treatment": "coupon", "outcome": "purchased",
