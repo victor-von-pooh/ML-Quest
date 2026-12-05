@@ -545,7 +545,8 @@ def build_stages(problem: dict) -> dict:
         "data": {**column_data(problem, task),
                  "project_dataset": project["dataset"]},
         "model": {"task": task,
-                  "outputs": None if task == "classification" else 1,
+                  "outputs": None if task == "classification"
+                  else target_count(problem, task),
                   "role": part["role"], "target_kind": part["target_kind"],
                   "example": model_example(problem),
                   "project_model_spec": project["model_spec"]},
@@ -1421,6 +1422,63 @@ def horizon_mode_of(problem: dict, task: Optional[str]) -> Optional[str]:
     return mode
 
 
+def targets_of(problem: dict, task: Optional[str]) -> list[str]:
+    """
+    正解の列が複数のときの, 正解の列の並びを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    task: Optional[str]
+        列の予測のタスク (列の予測でなければ None)
+
+    Returns
+    ----------
+    targets: list[str]
+        目的変数と他の正解の列 (target.extra を答えた回帰と時系列の予測
+        だけ. 他は空. 1〜N 期先の全ての正解の列は ML-EDA が作るので
+        入れない)
+    """
+    # 回帰と時系列の予測で, 他の正解の列を答えたときだけ
+    extra = active_value(problem, f"{PART}.target.extra") or []
+    if task not in ("regression", "forecasting") or not extra:
+        return []
+    targets = [active_value(problem, f"{PART}.target.column"), *extra]
+
+    return targets
+
+
+def target_count(problem: dict, task: Optional[str]) -> int:
+    """
+    回帰と時系列の予測でモデルが 1 件に出す値の数 (正解の列の数) を返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    task: Optional[str]
+        列の予測のタスク
+
+    Returns
+    ----------
+    count: int
+        他の正解の列があれば 1 + その数, 1〜N 期先の全てなら N, 他は 1
+    """
+    # 他の正解の列か, 1〜N 期先の全て
+    targets = targets_of(problem, task)
+    horizon = active_value(problem, f"{PART}.horizon")
+    if targets:
+        return len(targets)
+    if horizon_mode_of(problem, task) == "range" and isinstance(
+        horizon, int
+    ) and not isinstance(horizon, bool) and horizon >= 1:
+        return horizon
+
+    return 1
+
+
 def column_data(problem: dict, task: Optional[str]) -> dict:
     """
     データの分析の段階に渡す値を作る関数
@@ -1455,6 +1513,7 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
         "min_lag": value(problem, f"{PART}.available_lag"),
         "horizon": value(problem, f"{PART}.horizon"),
         "horizon_mode": horizon_mode_of(problem, task),
+        "targets": targets_of(problem, task),
         "known": value(problem, "information.known") or [],
         "source": {"source": data_location(problem),
                    "loader": value(problem, "data.loader"),
@@ -1582,10 +1641,13 @@ def drop_columns(problem: dict) -> list[str]:
     if (isinstance(current, dict) and current.get("type") == "column"
             and current.get("column") not in known):
         names = names + [current.get("column")]
-    target = value(problem, f"{PART}.target.column")
+    targets = [value(problem, f"{PART}.target.column"),
+               *(value(problem, f"{PART}.target.extra") or [])]
     drop = []
     for name in names:
-        if isinstance(name, str) and name != target and name not in drop:
+        if isinstance(name, str) and name not in targets and (
+            name not in drop
+        ):
             drop.append(name)
 
     return drop

@@ -240,6 +240,27 @@ def save_trivial(
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
     error = (pred - y).abs()
+    if error.ndim == 2:
+        # 正解の列が複数なら, 相手は学習用の列ごとの平均だけで, 行ごとの
+        # 列の平均の誤差で比べる (評価の表の値は数か文字なので, 平均は
+        # 「, 」でつないだ文字)
+        trivial = (center - y).abs().mean(dim=1)
+        error = error.mean(dim=1)
+        answer = ", ".join(f"{value:.4g}" for value in center.tolist())
+        rows = [{
+            "rows": int(y.shape[0]),
+            "better_rows": int((error < trivial).sum()),
+            "worse_rows": int((error > trivial).sum()),
+            "trivial_answer": answer,
+            "trivial_name": f"いつも列ごとの平均 ({answer}) を返す場合",
+        }]
+        save_evaluation(
+            experiment, f"trivial_{split}", rows, split,
+            description=f"{TRIVIAL_SPLITS[split]}の分割で, モデルの絶対誤差"
+            "の行ごとの列の平均が, 学習用の列ごとの平均をいつも返す場合より"
+            "小さい行と大きい行の数 (結果の良し悪しの判定に使う)"
+        )
+        return
     known = y_train.double()
     values, counts = torch.unique(known, return_counts=True)
     rivals = [("平均", center), ("中央値", float(known.median()))]
@@ -1152,6 +1173,13 @@ def training_script(
         train_target = "(y_train - center) / scale"
         valid_target = "(y_valid - center) / scale"
         target_scale = '{"center": center, "scale": scale}'
+        if (stages["model"]["outputs"] or 1) > 1:
+            # 正解の列が複数なら列ごとに標準化 (推論パッケージには数の並び)
+            scaling = "目的の値は正解の列ごとに学習用の平均と標準偏差で標準化"
+            scale_lines = ("    center, scale = y_train.mean(dim=0), "
+                           "y_train.std(dim=0)")
+            target_scale = ('{"center": center.tolist(), '
+                            '"scale": scale.tolist()}')
     tail = Template(MAIN).substitute(
         scaling=scaling, scale_lines=scale_lines,
         train_target=train_target, valid_target=valid_target,
