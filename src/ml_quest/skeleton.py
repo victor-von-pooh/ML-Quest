@@ -1347,6 +1347,13 @@ def project_readme(
             f"移動平均の gap は {data['min_lag']}). 決める時点で分からない値で"
             "学習すると, 学習のときだけ当たる"
         )
+    if data.get("horizon"):
+        lines.append(
+            f"    - 正解は {data['horizon']} 期先の目的の値にする (ML-EDA の"
+            f"正解を先へずらす手順 `lead` の horizon {data['horizon']}. 過去"
+            "の値の手順の後, 値を学ぶ手順より前に置く). 1 行は決める時点の"
+            "値から先の値を当てる形になる"
+        )
     kind = content_kind(stages)
     lines += column_lines(data) if kind is None else [
         f"    - {CONTENT_DATA[kind]}"
@@ -1386,8 +1393,8 @@ def project_readme(
         + ("意思決定の既定値は付けない (損得と制約に直すところが残るため. 下"
            "の「書き出した時点で残っていた直すところ」)" if dropped else
            "意思決定の既定値は問題の損得と制約")
-        + (f". {horizon} 期先まで予測するなら「何段も先まで予測する」を使う"
-           if horizon and horizon > 1 else ""),
+        + (f". 予測するのは, 決める時点の行から {horizon} 期先の値"
+           if horizon else ""),
         "", "`train.py` は出発点なので, 問題に合わせて書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]

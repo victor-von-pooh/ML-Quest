@@ -271,7 +271,8 @@ def test_column_handoff_unchanged() -> None:
     assert stages["data"] == {
         "target": "sales", "task": "forecasting", "time_column": "date",
         "series_by": ["store", "item"], "split": "time",
-        "group_column": None, "min_lag": 2,
+        "group_column": None, "min_lag": 2, "horizon": 1,
+        "horizon_mode": "point",
         "known": ["store", "item", "temperature_forecast", "promo"],
         "source": None, "drop": ["customers"], "project_dataset": None,
     }
@@ -284,8 +285,8 @@ def test_column_handoff_unchanged() -> None:
     assert stages["inference"] == {
         "decision": {"type": "quantity", "under_cost": 200,
                      "over_cost": 150},
-        "conclusion": {"group_by": "store"}, "horizon": 1, "guard": None,
-        "ready": None,
+        "conclusion": {"group_by": "store"}, "horizon": 1,
+        "horizon_mode": "point", "guard": None, "ready": None,
     }
     assert stages["part"] == {
         "role": "predict", "unit": "row", "output": "value",
@@ -339,8 +340,8 @@ def test_point_cloud_handoff() -> None:
     assert stages["data"]["split"] == "random"
     assert stages["data"]["groups"] is None
     assert stages["inference"] == {"decision": None, "conclusion": {},
-                                   "horizon": None, "guard": None,
-                                   "ready": None}
+                                   "horizon": None, "horizon_mode": None,
+                                   "guard": None, "ready": None}
     assert any("予測すること: 試しの出力" in text
                for text in describe(problem))
 
