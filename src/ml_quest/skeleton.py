@@ -230,10 +230,18 @@ def save_trivial(
         pred = model(x).squeeze(-1) * scale + center
     error = (pred - y).abs()
     trivial = (center - y).abs()
+    if error.ndim == 2:
+        # 正解の列が複数なら, 行ごとの列の平均の誤差で比べる
+        error, trivial = error.mean(dim=1), trivial.mean(dim=1)
     row = {
         "rows": int(y.shape[0]), "better_rows": int((error < trivial).sum()),
         "worse_rows": int((error > trivial).sum()),
-        "trivial_answer": center,
+        # 正解の列が複数なら, 列ごとの平均を「, 」でつないだ文字 (評価の
+        # 表の値は数か文字)
+        "trivial_answer": (
+            ", ".join(f"{value:.4g}" for value in center.tolist())
+            if torch.is_tensor(center) else center
+        ),
     }
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
@@ -1089,6 +1097,13 @@ def training_script(
         train_target = "(y_train - center) / scale"
         valid_target = "(y_valid - center) / scale"
         target_scale = '{"center": center, "scale": scale}'
+        if (stages["model"]["outputs"] or 1) > 1:
+            # 正解の列が複数なら列ごとに標準化 (推論パッケージには数の並び)
+            scaling = "目的の値は正解の列ごとに学習用の平均と標準偏差で標準化"
+            scale_lines = ("    center, scale = y_train.mean(dim=0), "
+                           "y_train.std(dim=0)")
+            target_scale = ('{"center": center.tolist(), '
+                            '"scale": scale.tolist()}')
     tail = Template(MAIN).substitute(
         scaling=scaling, scale_lines=scale_lines,
         train_target=train_target, valid_target=valid_target,

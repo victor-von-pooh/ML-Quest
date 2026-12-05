@@ -301,3 +301,53 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
 
     # 料金は学べるので, 平均より誤差の小さい行の方が多い見込み
     assert row["better_rows"] > row["worse_rows"]
+
+
+def test_multi_target_regression(tmp_path: Path) -> None:
+    """
+    目的変数の他にもまとめて予測する列を答えた回帰の雛形が, 正解の列ごと
+    に標準化して学び, 列ごとの予測を返す推論パッケージを作ることを確かめる
+    関数 (PyTorch と段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 月の料金と続けた月の数をまとめて予測 (意思決定しない)
+    for name in TRAINING:
+        pytest.importorskip(name)
+    from ml_inference import load_bundle, predict
+    from ml_quest import check, handoff
+
+    problem = member_problem(tmp_path, "regression")
+    for key, value in (("ml.parts.0.target.extra", ["months"]),
+                       ("information.known", ["plan", "inquiries",
+                                              "churned"])):
+        problem = answer(problem, key, value)
+    errors = [item["id"] for item in check(problem)
+              if item["level"] == "error"]
+    assert "ml.parts.0.target.extra" in errors
+    problem = answer(problem, "action.decision", {"type": "none"})
+    stages = handoff(problem)
+    assert stages["data"]["targets"] == ["monthly_fee", "months"]
+    assert stages["model"]["outputs"] == 2
+    assert recipe_from(problem)["recipe"]["targets"] == [
+        "monthly_fee", "months"
+    ]
+    run = train_project(problem, tmp_path / "project", 0.2,
+                        ["trainer.epochs=5"])
+
+    # 推論パッケージは列ごとの標準化と列ごとの予測
+    bundle = load_bundle(run / "inference")
+    assert len(bundle.info["model"]["target_scale"]["center"]) == 2
+    frame = predict(bundle, tmp_path / "members.csv")
+    assert {"prediction:monthly_fee", "prediction:months"} <= set(
+        frame.columns
+    )
+    row = read_trivial(run, "test")["rows"][0]
+    assert len(row["trivial_answer"].split(", ")) == 2

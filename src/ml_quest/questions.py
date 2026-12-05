@@ -1012,6 +1012,13 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True,
      "when": COLUMN_TARGET, "title": "目的変数はどれですか",
      "help": "予測する値の列"},
+    {"id": f"{PART}.target.extra", "section": 5, "kind": "columns",
+     "required": False,
+     "when": [*COLUMN_TARGET, {"id": f"{PART}.task",
+                               "in": ["regression", "forecasting"]}],
+     "title": "目的変数の他にも、まとめて予測する列はありますか",
+     "help": "回帰と時系列の予測で、1 つのモデルでまとめて予測する他の数の列 (3 日後の降水量と気温など)。無ければ空のまま。これらの列は"
+             "予測の時点で分かっている列に入れません。正解が複数のときは、意思決定は「意思決定しない」だけを選べます"},
     {"id": f"{PART}.group_column", "section": 5, "kind": "column",
      "required": False, "when": COLUMN_TARGET,
      "title": "同じ相手の行をまとめる列はどれですか (分割をまたがせない)",
@@ -1066,8 +1073,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
      "title": "N 期先だけを当てますか、1〜N 期先を全て当てますか",
      "help": "N は上の「何期先」の答えです。N 期先だけなら、正解は N 期先の値の 1 つです。1〜N 期先の全てなら、正解は 1 期先か"
-             "ら N 期先までの N 個の値です (1 週間分の量をまとめて決めるなど)。1〜N 期先の全てを当てる学習は、まだできません"
-             "。"},
+             "ら N 期先までの N 個の値で、1 つのモデルでまとめて当てます (1 週間分の量をまとめて決めるなど)。正解が複数のときは、"
+             "意思決定は「意思決定しない」だけを選べます"},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
      "help": "機械学習が必要かは素朴なやり方より良いかで決まります. 多くは1 の「今のやり方」と同じ. 例: 前の週の同じ曜日と同じ数"},
