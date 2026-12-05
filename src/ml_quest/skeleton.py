@@ -748,7 +748,7 @@ $compare
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
         target_scale=$target_scale, conclusion=CONCLUSION,
-        decision=DECISION, name=cfg.experiment.name
+        decision=DECISION, name=cfg.experiment.name$bundle_target
     )$decision_log
     check = info["check"]
     if check and check["recorded"] is None:
@@ -1161,6 +1161,9 @@ def training_script(
         else "", predict_log=predict_log(problem),
         based_check=BASED_CHECK if based else "",
         process_write=process_write,
+        # 推論パッケージにも正解の出どころを入れる (推論の結論が「その処理を
+        # 超えられない」と出す)
+        bundle_target=',\n        target=TASK["target"]' if process else "",
         based_apply=BASED_APPLY if based else "",
     )
     if based:
@@ -1412,8 +1415,9 @@ def project_readme(
     # task.yaml に書く)
     if process_task(problem) is not None:
         lines += origin_lines(problem, None)
-        lines.append("学習のスクリプトが処理の名前と設定を `task.yaml` に書く"
-                     "ので, 学習・評価の段階の画面にも同じ注意が出る.")
+        lines.append("学習のスクリプトが処理の名前と設定を `task.yaml` と推論"
+                     "パッケージに書くので, 学習・評価の段階の画面と推論の"
+                     "結論にも同じ注意が出る.")
 
     # 次にすること (受け渡しの値を各段階で選ぶ)
     split = {"time": "時刻の順 (後の期間を検証用とテスト用に)",
