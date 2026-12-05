@@ -73,7 +73,7 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     start = recipe_from(problem)
     recipe = start["recipe"]
     assert [step["op"] for step in recipe["steps"]] == [
-        "drop_columns", "lag", "lead"
+        "drop_columns", "lag", "lead", "drop_missing"
     ]
     assert recipe["steps"][2] == {
         "op": "lead", "horizon": 3, "by": ["store", "item"],
@@ -84,8 +84,8 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     # 3 日が落ち, 過去の値の無い最初の 2 日も落ちる
     data = eda.load_data(start["load"]["path"], loader=start["load"]["loader"],
                          **start["load"]["options"])
-    recipe["steps"].append({"op": "drop_missing"})
     prepared = eda.prepare(data, recipe)
+    assert not any("欠損" in note for note in prepared.notes)
     rows = pd.concat(prepared.frames.values())
     later = pd.to_datetime(rows["date"]) + pd.Timedelta(days=3)
     assert (rows["sales"] == 10 + later.dt.day_of_week).all()

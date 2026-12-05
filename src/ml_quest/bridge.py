@@ -386,6 +386,10 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
             lead.update(time=lag["time"], freq=lag["freq"])
         steps.append(lead)
 
+        # 過去の値の無い最初の行 (過去の値の列の欠損) を削除 (学習に使う
+        # 列に欠損を残さないため)
+        steps.append({"op": "drop_missing"})
+
     # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば相手
     # ごと, 分類は層別, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
     # を知らせる
