@@ -187,14 +187,14 @@ def read_trivial(run: Path, split: str) -> dict:
     Returns
     ----------
     table: dict
-        evaluations/trivial_<分割>.json の中身 (1 行だけで, 分割が合う)
+        evaluations/trivial_<分割>.json の中身 (1 行以上で, 分割が合う)
     """
-    # ML-Found の評価の形の 1 行の表
+    # ML-Found の評価の形の表 (1 行が 1 つの比べる相手)
     table = json.loads((run / "evaluations" / f"trivial_{split}.json")
                        .read_text(encoding="utf-8"))
     assert table["name"] == f"trivial_{split}"
     assert table["split"] == split and table["kind"] == "table"
-    assert len(table["rows"]) == 1
+    assert len(table["rows"]) >= 1
 
     return table
 
@@ -226,6 +226,7 @@ def test_trivial_classification(tmp_path: Path) -> None:
 
     # 分類の 4 つの列と, テスト用の分割だけの表
     table = read_trivial(run, "test")
+    assert len(table["rows"]) == 1
     assert table["columns"] == ["rows", "correct", "trivial_correct",
                                 "trivial_answer"]
     assert not (run / "evaluations" / "trivial_valid.json").exists()
@@ -278,18 +279,24 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     run = train_project(problem, tmp_path / "project", 0.0,
                         ["trainer.epochs=20", "optimizer.params.lr=0.05"])
 
-    # 回帰の 4 つの列と, 検証用の分割だけの表
+    # 回帰の 5 つの列と, 検証用の分割だけの表. 相手は平均と中央値 (料金は
+    # 同じ値が 1 割に届かないので, 最も多い値は並べない)
     table = read_trivial(run, "valid")
     assert table["columns"] == ["rows", "better_rows", "worse_rows",
-                                "trivial_answer"]
+                                "trivial_answer", "trivial_name"]
     assert not (run / "evaluations" / "trivial_test.json").exists()
-    row = table["rows"][0]
+    assert len(table["rows"]) == 2
+    row, median_row = table["rows"]
 
     # 学習用から決めた平均と, 検証用の行で数え直した値との一致
     dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
     _, y_train = dataset.tensors("train")
     center, scale = y_train.mean().item(), y_train.std().item()
     assert row["trivial_answer"] == pytest.approx(center)
+    assert row["trivial_name"] == f"いつも平均 ({center:.4g}) を返す場合"
+    median = float(y_train.double().median())
+    assert median_row["trivial_answer"] == pytest.approx(median)
+    assert median_row["trivial_name"].startswith("いつも中央値 (")
     x, y = dataset.tensors("valid")
     with torch.no_grad():
         pred = trained_model(run)(x).squeeze(-1) * scale + center
@@ -299,5 +306,86 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     assert row["better_rows"] == int((error < trivial).sum())
     assert row["worse_rows"] == int((error > trivial).sum())
 
+    assert median_row["better_rows"] == int(
+        (error < (median - y).abs()).sum()
+    )
+
     # 料金は学べるので, 平均より誤差の小さい行の方が多い見込み
     assert row["better_rows"] > row["worse_rows"]
+
+
+def test_trivial_forecast_rivals(tmp_path: Path) -> None:
+    """
+    何期先を当てる時系列の予測の雛形が, 平均, 中央値, 最も多い値と, 何期先
+    に合わせた今のやり方を比べる相手の行に書くことを確かめる関数 (PyTorch
+    と段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 曜日で決まる売れた数の 3 日先を当てる. 今のやり方は 1 期前と同じ
+    for name in TRAINING:
+        pytest.importorskip(name)
+    eda = pytest.importorskip("ml_eda")
+    from test_project_data import daily_csv
+
+    problem = answer(example_problem("総菜を作る量"), "ml.parts.0.horizon", 3)
+    problem = attach_data(problem, str(daily_csv(tmp_path)),
+                          copy_to=str(tmp_path / "copies"))
+    problem = answer(problem, "action.current", {"type": "lag",
+                                                 "periods": 1})
+    project = tmp_path / "project"
+    make_project(problem, project, accept_errors=True)
+    start = recipe_from(problem)
+    recipe = start["recipe"]
+    recipe["steps"].append({"op": "one_hot", "columns": ["store", "item"]})
+    recipe["split"]["test"] = 0.2
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    places = record_project(problem, project)["project"]
+    eda.export_dataset(data, recipe, Path(places["dataset"]))
+    inputs = eda.model_inputs(Path(places["dataset"]))
+    shape = [2, *inputs["inputs"][0]["shape"][1:]]
+    spec = {
+        "format_version": 1, "name": "linear",
+        "inputs": {"x": {"shape": shape}},
+        "nodes": {"head": {"unit": "nn.Linear", "inputs": "x",
+                           "params": {"in_features": shape[1],
+                                      "out_features": inputs["outputs"]}}},
+        "outputs": {"y": "head"},
+    }
+    Path(places["model_spec"]).write_text(yaml.safe_dump(spec),
+                                          encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=2"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    run = sorted((project / "outputs").glob("*/*/*"))[0]
+
+    # 相手は平均, 中央値, 最も多い値 (月曜の 10 が 1 割を超える) と今の
+    # やり方の 4 つ
+    table = read_trivial(run, "test")
+    names = [row["trivial_name"] for row in table["rows"]]
+    assert names[0].startswith("いつも平均 (")
+    assert names[1].startswith("いつも中央値 (")
+    assert names[2] == "いつも最も多い値 (10) を返す場合"
+    assert names[3].startswith("今のやり方 (")
+    rival = table["rows"][3]
+    assert rival["trivial_answer"] is None
+    assert rival["better_rows"] + rival["worse_rows"] <= rival["rows"]
+
+    # 3 日先を当てるので, 1 期前と同じは決める時点の値をそのまま答える.
+    # 曜日の差で誤差は 3 か 4 (1 日前の値なら 1 か 6 が混ざる)
+    baseline = json.loads((run / "evaluations" / "baseline_test.json")
+                          .read_text(encoding="utf-8"))["rows"][0]
+    assert baseline["rows"] == rival["rows"] > 0
+    assert 3 <= baseline["mae_baseline"] <= 4
