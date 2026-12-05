@@ -37,9 +37,10 @@ from ml_quest.group_skeleton import (
     group_script
 )
 from ml_quest.handoff import build_stages, describe, export_stages
+from ml_quest.bridge import origin_of
 from ml_quest.items_skeleton import (
     ITEMS_LIBRARIES, dataset_place, items_config, items_name, items_readme,
-    items_script
+    items_script, origin_lines
 )
 from ml_quest.policy_skeleton import (
     POLICY_LIBRARIES, POLICY_MODEL, policy_config, policy_env, policy_name,
@@ -113,7 +114,7 @@ PREDICT = $predict
 
 # 推論パッケージの意思決定と結論の既定値 (問題の損得と制約から)
 DECISION = $decision
-CONCLUSION = $conclusion
+CONCLUSION = $conclusion$process_task
 
 # 結果の良し悪しの判定の表 (evaluations/trivial_<分割>.json) の分割の名前
 TRIVIAL_SPLITS = {"test": "テスト用", "valid": "検証用"}
@@ -714,7 +715,7 @@ $scale_lines
     )
 
     # 実験にコピーしたモデルの定義からの組み立てと学習
-    experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
+    experiment = start_experiment(cfg, diff, str(PROJECT_DIR))$process_write
     spec, base_dir = model_file(spec, experiment)
     model = build_model(spec, seed=cfg.experiment.seed, base_dir=base_dir)
 $based_apply    experiment.logger.info(
@@ -1084,6 +1085,20 @@ def training_script(
         baseline = baseline_note(problem, str(reason), comment_lines)
         compare = ""
 
+    # 正解が今の処理の出力なら, 何との一致かを task.yaml に書く (評価の
+    # 画面と train.log が「その処理を超えられない」と出す)
+    process = process_task(problem)
+    process_task_text = (
+        "\n\n# 正解は今の処理の出力 (問題の設定の答え). task.yaml に書き, "
+        "指標がその処理との\n# 一致を測ることを評価に残す\n"
+        f"TASK = {literal(process)}" if process else ""
+    )
+    process_write = (
+        "\n\n    # 正解の出どころ (今の処理) を task.yaml に書く (指標はその"
+        "処理との一致を測り,\n    # その処理を超えられないことを評価に"
+        "残す)\n    write_task(experiment, TASK)" if process else ""
+    )
+
     # 既製の重みを元に学ぶなら, 作り方の関数と行 (一から学習は足さない)
     method = active_value(problem, f"{PART}.method")
     based = method in BASED_METHODS
@@ -1105,7 +1120,9 @@ def training_script(
                    "load_dataset") if compare else "Dataset, load_dataset",
         # 結果の良し悪しの判定の表をいつも書くための save_evaluation
         found_names=("Experiment, Trainer, load_project_config, "
-                     "save_evaluation,\n    start_experiment"),
+                     "save_evaluation,\n    start_experiment"
+                     + (", write_task" if process else "")),
+        process_task=process_task_text,
         modelcontrol_names=(
             "(\n    build_model, load_spec, pretrained_info, validate\n)"
             if based else "build_model, validate"
@@ -1143,6 +1160,7 @@ def training_script(
         inputs_log=INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
         else "", predict_log=predict_log(problem),
         based_check=BASED_CHECK if based else "",
+        process_write=process_write,
         based_apply=BASED_APPLY if based else "",
     )
     if based:
@@ -1152,6 +1170,36 @@ def training_script(
     script = head + body + tail
 
     return script
+
+
+def process_task(problem: dict) -> Optional[dict]:
+    """
+    正解が今の処理の出力のときの, task.yaml に書く何の実験かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    task: Optional[dict]
+        role, output, what, target (kind は column, origin は今の処理の
+        名前と設定. ML-EDA の origin_of と同じ形). 正解の出どころが今の
+        処理でなければ None
+    """
+    # 表のデータセットは正解の出どころを持たないので, 問題の設定の答えから
+    origin = origin_of(problem)
+    if origin["type"] != "process":
+        return None
+    task = {
+        "role": active_value(problem, f"{PART}.role"),
+        "output": active_value(problem, f"{PART}.output"),
+        "what": active_value(problem, f"{PART}.what"),
+        "target": {"kind": "column", "origin": origin},
+    }
+
+    return task
 
 
 def method_label(method: str) -> str:
@@ -1359,6 +1407,13 @@ def project_readme(
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
              "ML-Found の学習のプロジェクトの雛形.", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
+
+    # 正解が今の処理の出力なら, その処理を超えられないこと (train.py が
+    # task.yaml に書く)
+    if process_task(problem) is not None:
+        lines += origin_lines(problem, None)
+        lines.append("学習のスクリプトが処理の名前と設定を `task.yaml` に書く"
+                     "ので, 学習・評価の段階の画面にも同じ注意が出る.")
 
     # 次にすること (受け渡しの値を各段階で選ぶ)
     split = {"time": "時刻の順 (後の期間を検証用とテスト用に)",

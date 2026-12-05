@@ -314,6 +314,111 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     assert row["better_rows"] > row["worse_rows"]
 
 
+def process_problem(root: Path) -> dict:
+    """
+    月の料金を今の計算の処理の出力として予測する, 回帰の問題の設定を作る
+    関数
+
+    Parameters
+    ----------
+    root: Path
+        データとコピーを置く場所
+
+    Returns
+    ----------
+    problem: dict
+        正解の出どころが今の処理の問題の設定
+    """
+    # 今の処理の名前と設定を答える
+    problem = member_problem(root, "regression")
+    answers = [
+        ("ml.parts.0.target.source", "process"),
+        ("ml.parts.0.target.process.name", "料金の計算ツール 2.1"),
+        ("ml.parts.0.target.process.settings", "割引を含めない"),
+    ]
+    for key, value in answers:
+        problem = answer(problem, key, value)
+    assert project_error(problem) is None
+
+    return problem
+
+
+def test_process_origin_written(tmp_path: Path) -> None:
+    """
+    列の予測で正解が今の処理の出力なら, 雛形の README と学習のスクリプトに
+    処理の名前と設定を残し, そうでなければ残さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 今の処理: README に超えられない注意, train.py に task.yaml の書き込み
+    # (データを入れるのに ML-EDA が要る)
+    pytest.importorskip("ml_eda")
+    problem = process_problem(tmp_path)
+    project = tmp_path / "project"
+    make_project(problem, project, accept_errors=True)
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "## 正解の出どころ" in readme
+    assert "正解は今の処理 (料金の計算ツール 2.1. 設定: 割引を含めない)" in (
+        readme
+    )
+    assert "モデルはその処理を超えられない" in readme
+    script = (project / "train.py").read_text(encoding="utf-8")
+    compile(script, "train.py", "exec")
+    assert "write_task(experiment, TASK)" in script
+    assert '"type": "process"' in script
+    assert '"name": "料金の計算ツール 2.1"' in script
+
+    # 列にある正解では書かない (否定)
+    plain = tmp_path / "plain"
+    (tmp_path / "other").mkdir()
+    make_project(member_problem(tmp_path / "other", "regression"), plain,
+                 accept_errors=True)
+    assert "## 正解の出どころ" not in (plain / "README.md").read_text(
+        encoding="utf-8"
+    )
+    assert "write_task" not in (plain / "train.py").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_process_origin_training(tmp_path: Path) -> None:
+    """
+    列の予測で正解が今の処理の出力なら, 学習した実験の task.yaml に処理の
+    名前と設定が残り, train.log に超えられないことが出ることを確かめる関数
+    (PyTorch と段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 2 エポックの学習
+    for name in TRAINING:
+        pytest.importorskip(name)
+    run = train_project(process_problem(tmp_path), tmp_path / "project",
+                        0.15, ["trainer.epochs=2"])
+    task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
+    assert task["target"]["kind"] == "column"
+    assert task["target"]["origin"] == {
+        "type": "process", "name": "料金の計算ツール 2.1",
+        "settings": {"note": "割引を含めない"},
+    }
+    assert task["role"] == "predict"
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert "task.yaml を書きました" in log
+
+
 def test_trivial_forecast_rivals(tmp_path: Path) -> None:
     """
     何期先を当てる時系列の予測の雛形が, 平均, 中央値, 最も多い値と, 何期先

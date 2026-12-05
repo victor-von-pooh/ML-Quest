@@ -1242,3 +1242,37 @@ def test_split_names_match_ml_eda() -> None:
     # グループを使う分割の目印が, ML-EDA のグループの分割と同じ組
     grouped = {item["value"] for item in SPLITS if item["grouped"]}
     assert grouped == set(pipeline.GROUP_METHODS)
+
+
+def test_bundle_unit_needs_group_column() -> None:
+    """
+    1 件の単位がまとまりの列の予測で, まとまりを表す列を求め, 答えると分割が
+    まとまりごとになることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # まとまりで相手をまとめる列が無ければ, その問いに warning (肯定)
+    part = "ml.parts.0"
+    churn = example_problem("解約の引き止め")
+    assert get_value(churn, f"{part}.group_column") is None
+    assert f"{part}.group_column" not in levels(churn)["warning"]
+    bundle = answer(churn, f"{part}.unit", "bundle")
+    found = [item for item in check(bundle)
+             if item["id"] == f"{part}.group_column"]
+    assert [item["level"] for item in found] == ["warning"]
+    assert "「まとまり (1 回の撮影, 文書と添付)」と答えたので" in (
+        found[0]["message"]
+    )
+
+    # 列を答えると消え, 受け渡しの分割がまとまりごとになる
+    column = get_value(bundle, "information.columns")[0]
+    grouped = answer(bundle, f"{part}.group_column", column)
+    assert f"{part}.group_column" not in levels(grouped)["warning"]
+    assert handoff(grouped)["data"]["split"] == "group"
+    assert handoff(grouped)["data"]["group_column"] == column
+
+    # 時刻の順で分けるときは, 分割は時刻で決まるので求めない (否定)
+    timed = answer(bundle, f"{part}.split_time_column", column)
+    assert f"{part}.group_column" not in levels(timed)["warning"]
