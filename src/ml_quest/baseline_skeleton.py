@@ -35,6 +35,10 @@ TIME_COLUMN = $time_column
 INTERVAL_SECONDS = $interval
 POSITIVE = $positive
 
+# 正解を先へずらす手順 (時系列の予測のレシピの lead の引数. 無ければ None).
+# 今のやり方は決める時点までに分かる値で, horizon 期先の値を答える
+LEAD = $lead
+
 # 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
 # 列にも広げる)
 BETTER = $better
@@ -123,7 +127,7 @@ def matched_current(
 def compare_baseline(
     model: nn.Module, dataset: Dataset, experiment: Experiment,
     center: float, scale: float
-) -> None:
+) -> Optional[dict]:
     """
     検証用とテスト用で学習したモデルと今のやり方を同じ行で比べ, 評価の表
     (evaluations/baseline_<分割>.json) に書く関数
@@ -143,7 +147,9 @@ def compare_baseline(
 
     Returns
     ----------
-    None
+    current: Optional[dict]
+        今のやり方の名前 (name) と, 分割ごとの行の順の今のやり方の値
+        (splits. 結果の良し悪しの判定の表にも並べる). 比べなければ None
     """
     # 比べられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう)
     reason = None
@@ -156,7 +162,7 @@ def compare_baseline(
         reason = "学習に使う列が無いので, 元のデータの行とそろえられません"
     if reason:
         experiment.logger.info(f"今のやり方とは比べません: {reason}")
-        return
+        return None
 
     # 元のデータと, 行ごとの今のやり方と目的の値, 分割ごとの行のそろえ
     # (作れなければ通知だけ. 学習と推論パッケージは済んでいる)
@@ -172,7 +178,7 @@ def compare_baseline(
         }
     except (OSError, KeyError, ValueError, TypeError) as error:
         experiment.logger.info(f"今のやり方とは比べません: {error}")
-        return
+        return None
 
     # 分割ごとに, 今のやり方の分かる行だけで比べる
     model = model.cpu().eval()
@@ -199,7 +205,10 @@ def compare_baseline(
                 "行のうち) で求めた"
             )
         )
-        experiment.logger.info(f"{split} の今のやり方との比べ: {row}")'''
+        experiment.logger.info(f"{split} の今のやり方との比べ: {row}")
+    current = {"name": BASELINE_NAME, "splits": found_rows}
+
+    return current'''
 
 # 回帰と予測: 今のやり方の値は目的の値と同じ単位
 REGRESSION_VALUES = '''
@@ -222,10 +231,22 @@ def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
     """
     # 列はそのまま. k 期前と平均は ML-EDA の過去の値の手順を時刻でずらす
     # 扱い (休みで日が飛んでも暦の k 期前. 系列ごと)
+    # 何期先の値を当てる場合 (LEAD), 行 t の答えは horizon 期先の時刻の
+    # 値. 列は答えの時刻の行の値を引く. k 期前は, 答えの時刻の k 期前が
+    # 決める時点 t より後なら, 決める時点の値をそのまま答える (k 期前が
+    # まだ分からないため. k が horizon 以下なら t の値). 平均は決める時点
+    # で求めた値
     if CURRENT["type"] == "column":
         values = pd.to_numeric(frame[CURRENT["column"]], errors="coerce")
+        if LEAD:
+            values = led_values(frame, values)
         return values
     k = int(CURRENT["periods"])
+    if LEAD and CURRENT["type"] == "lag":
+        k = k - int(LEAD["horizon"])
+        if k <= 0:
+            values = pd.to_numeric(frame[TARGET], errors="coerce")
+            return values
     params = {"columns": [TARGET], "by": SERIES_BY, "time": TIME_COLUMN,
               "freq": f"{int(INTERVAL_SECONDS)}s", "match": "exact"}
     if CURRENT["type"] == "lag":
@@ -238,6 +259,35 @@ def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
     values = pd.to_numeric(shifted[name], errors="coerce")
 
     return values
+
+
+def led_values(frame: pd.DataFrame, values: pd.Series) -> pd.Series:
+    """
+    元のデータの行ごとに, horizon 期先の時刻の行の値を引く関数
+
+    データセットのレシピの正解を先へずらす手順 (lead) と同じ引数でずらす
+    (先の行が無ければ欠損)
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        元のデータ
+    values: pd.Series
+        元のデータの行ごとの値
+
+    Returns
+    ----------
+    led: pd.Series
+        行ごとの horizon 期先の値 (元のデータの行の順)
+    """
+    work = frame.copy()
+    work["__value__"] = values.to_numpy()
+    params = {**LEAD, "column": "__value__", "mode": "point"}
+    shifted = STEPS["lead"].apply(work, params, {})
+    led = shifted["__value__"].reindex(frame.index)
+    led = pd.to_numeric(led, errors="coerce")
+
+    return led
 
 
 def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
@@ -256,8 +306,10 @@ def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
     values: pd.Series
         目的の値 (数でない値は欠損)
     """
-    # 数の値
+    # 数の値 (何期先の値を当てる場合は, その期先の時刻の行の値)
     values = pd.to_numeric(frame[TARGET], errors="coerce")
+    if LEAD:
+        values = led_values(frame, values)
 
     return values
 
@@ -704,11 +756,36 @@ def baseline_code(
         time_column=literal(data["time_column"]),
         interval=python_value(get_value(problem, "data.interval_seconds")),
         positive=python_value(active_value(problem, f"{PART}.positive")),
+        lead=python_value(lead_params(recipe_from(problem))),
         values=values, prefix=EVALUATION_PREFIX,
         better=python_value({metric: metric_better(metric)}),
     )
 
     return code
+
+
+def lead_params(recipe: dict) -> Optional[dict]:
+    """
+    レシピの正解を先へずらす手順の引数を返す関数
+
+    Parameters
+    ----------
+    recipe: dict
+        recipe_from の結果 (recipe にレシピ)
+
+    Returns
+    ----------
+    params: Optional[dict]
+        lead の horizon, by, time, freq (無ければ None)
+    """
+    steps = (recipe.get("recipe") or {}).get("steps") or []
+    lead = next((step for step in steps if step.get("op") == "lead"), None)
+    if lead is None:
+        return None
+    params = {key: lead[key] for key in ("horizon", "by", "time", "freq")
+              if key in lead}
+
+    return params
 
 
 def reported_value(problem: dict) -> Optional[float]:
