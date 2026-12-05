@@ -376,6 +376,16 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
                          "ます (データを入れると時刻でずらせます)")
         steps.append(lag)
 
+        # 正解は何期先の値 (過去の値の列は今の目的の値から作るので, 先へ
+        # ずらすのはその後)
+        lead: dict[str, Any] = {
+            "op": "lead", "horizon": data["horizon"] or 1,
+            "by": list(data["series_by"]),
+        }
+        if "time" in lag:
+            lead.update(time=lag["time"], freq=lag["freq"])
+        steps.append(lead)
+
     # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば相手
     # ごと, 分類は層別, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
     # を知らせる

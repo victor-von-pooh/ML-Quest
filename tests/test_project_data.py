@@ -51,6 +51,63 @@ def daily_csv(tmp_path: Path) -> Path:
     return path
 
 
+def test_recipe_horizon(tmp_path: Path) -> None:
+    """
+    時系列の予測のレシピの雛形が, 過去の値の後に正解を何期先へずらす手順を
+    置き, 決める時点の行から何期先の値を当てる表になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 3 日先を当てる (系列ごと, 時刻でずらす)
+    eda = pytest.importorskip("ml_eda")
+    path = daily_csv(tmp_path)
+    problem = answer(example_problem("総菜を作る量"), "ml.parts.0.horizon", 3)
+    problem = attach_data(problem, path)
+    start = recipe_from(problem)
+    recipe = start["recipe"]
+    assert [step["op"] for step in recipe["steps"]] == [
+        "drop_columns", "lag", "lead"
+    ]
+    assert recipe["steps"][2] == {
+        "op": "lead", "horizon": 3, "by": ["store", "item"],
+        "time": "date", "freq": "86400s",
+    }
+
+    # 正解はどの行も 3 日後の売れた数 (曜日で決まる). 系列ごとに最後の
+    # 3 日が落ち, 過去の値の無い最初の 2 日も落ちる
+    data = eda.load_data(start["load"]["path"], loader=start["load"]["loader"],
+                         **start["load"]["options"])
+    recipe["steps"].append({"op": "drop_missing"})
+    prepared = eda.prepare(data, recipe)
+    rows = pd.concat(prepared.frames.values())
+    later = pd.to_datetime(rows["date"]) + pd.Timedelta(days=3)
+    assert (rows["sales"] == 10 + later.dt.day_of_week).all()
+    assert len(rows) + sum(
+        int(note.split("届く ")[1].split(" 行")[0])
+        for note in prepared.notes if "届く" in note
+    ) == 4 * (40 - 3 - 2)
+
+    # 1〜N 期先の全ては, まだ学習できないので確認で止める
+    ranged = answer(problem, "ml.parts.0.horizon_mode", "range")
+    errors = [item for item in check(ranged) if item["level"] == "error"]
+    assert [item["id"] for item in errors] == ["ml.parts.0.horizon_mode"]
+    assert "まだできません" in errors[0]["message"]
+    with pytest.raises(ValueError):
+        recipe_from(ranged)
+
+    # 決める時点の値として使う列は, 確定しないかもしれないことを知らせる
+    infos = {item["id"]: item["message"] for item in check(problem)
+             if item["level"] == "info"}
+    assert "その行 (決める時点) の値" in infos["information.known"]
+
+
 def test_copy_and_project(tmp_path: Path) -> None:
     """
     データを写して入れると写した場所を使い, 雛形のプロジェクトにも
@@ -437,6 +494,7 @@ BLOCKING_IDS = {
     "format_version", "ml.parts", "ml.use", "ml.reason", "ml.gpu",
     "ml.parts.0.role", "ml.parts.0.unit", "ml.parts.0.output",
     "ml.parts.0.target.source", "ml.parts.0.target.process.name",
+    "ml.parts.0.horizon_mode",
     "ml.parts.0.target.process.settings", "ml.parts.0.target.kind",
     "ml.parts.0.target.column", "ml.parts.0.method", "ml.parts.0.task",
     "ml.parts.0.positive", "ml.parts.0.group_column",
