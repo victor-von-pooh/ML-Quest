@@ -322,7 +322,8 @@ def test_anomaly_handoff() -> None:
     )
     inference = stages["inference"]
     assert inference["decision"] == {"type": "triage", "capacity": 5}
-    assert inference["guard"] is None and inference["ready"] is None
+    assert inference["guard"]["counted"] is None
+    assert inference["ready"] is None
     assert stages["group"] is None and stages["rank"] is None
 
     # 正解の無い距離に基づく度合い (使わない列は落とす)
