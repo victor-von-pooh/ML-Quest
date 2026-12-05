@@ -654,7 +654,7 @@ def check_unit(problem: dict) -> list[dict]:
         "warning", f"{PART}.group_column",
         f"1 件の単位を{label}と答えたので、まとまりを表す列 (撮影の番号"
         "など) をこの問いに答えてください。答えないと、同じまとまりの行が"
-        "学習用とテスト用に分かれ、確認が甘くなります"
+        "学習用とテスト用に分かれ、テスト用の評価が実際より良く出ます。"
     ))
 
     return found

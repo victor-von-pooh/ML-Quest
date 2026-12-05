@@ -714,7 +714,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "まとまりを表す列 (撮影の番号など) を「同じ相手の行をまとめる列」"
              "に答えてください。同じまとまりの行を、学習用とテスト用に分けずに"
              "同じ分割に入れます。例: 表の 1 行、1 回の撮影 (まとまり)、"
-             "画像と正解の領域 (対)"},
+             "画像と正解の領域 (対)。"},
     {"id": f"{PART}.output", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": OUTPUTS,
      "title": "出力の形は何ですか",
@@ -1013,7 +1013,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "確認に同じ相手が入ると、確認が甘くなる (覚えた相手を当てるだけに"
              "なる)。書くと、データの分析の段階で相手ごとに分けます。1 件の単位"
              "が「まとまり」なら、まとまりを表す列を書きます。例: member_id、"
-             "shot_id。無ければ空のまま"},
+             "shot_id。無ければ空のまま。"},
     {"id": f"{PART}.positive", "section": 5, "kind": "text",
      "required": False,
      "when": [*COLUMN_TARGET,
