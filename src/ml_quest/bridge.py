@@ -19,6 +19,9 @@ from ml_quest.questions import DEMAND_HORIZON, PART, SPLITS
 VALID_RATIO = 0.15
 TEST_RATIO = 0.15
 
+# 列の予測のレシピの下書きで, 最後に数の列を標準化するタスク
+STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
+
 # 効果の見積もり, 価格の最適化と需要の予測と発注のレシピの分割の
 # 割合の既定値 (2 つの群の差で数える Qini と, 商品ごとの利益と発注の損の
 # 比べの揺れを抑えるため, 他より多く検証用とテスト用に置く)
@@ -392,6 +395,11 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         # 過去の値の無い最初の行 (過去の値の列の欠損) を削除 (学習に使う
         # 列に欠損を残さないため)
         steps.append({"op": "drop_missing"})
+
+    # 数の列の標準化 (目的変数は ML-EDA が選ばない. 桁の大きい列を
+    # そのまま入れると, 雛形のモデルがうまく学習できないため)
+    if data["task"] in STANDARDIZED_TASKS:
+        steps.append({"op": "standardize", "columns": "auto"})
 
     # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば相手
     # ごと, 分類は層別, 他は無作為). 時刻の順でも相手の列を書くと, 重なり

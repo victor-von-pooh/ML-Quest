@@ -73,8 +73,9 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     start = recipe_from(problem)
     recipe = start["recipe"]
     assert [step["op"] for step in recipe["steps"]] == [
-        "drop_columns", "lag", "lead", "drop_missing"
+        "drop_columns", "lag", "lead", "drop_missing", "standardize"
     ]
+    assert recipe["steps"][-1] == {"op": "standardize", "columns": "auto"}
     assert recipe["steps"][2] == {
         "op": "lead", "horizon": 3, "by": ["store", "item"],
         "time": "date", "freq": "86400s",
@@ -89,6 +90,12 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     rows = pd.concat(prepared.frames.values())
     later = pd.to_datetime(rows["date"]) + pd.Timedelta(days=3)
     assert (rows["sales"] == 10 + later.dt.day_of_week).all()
+
+    # 標準化は学習に使う数の列 (過去の値の列など) にかかる. 目的変数は元の
+    # 単位のまま (上の確かめ)
+    train = prepared.frames["train"]
+    for name in ("sales_lag2", "temperature_forecast"):
+        assert abs(train[name].mean()) < 1e-6
     assert len(rows) + sum(
         int(note.split("届く ")[1].split(" 行")[0])
         for note in prepared.notes if "届く" in note
