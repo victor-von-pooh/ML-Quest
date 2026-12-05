@@ -8,13 +8,17 @@ from ml_quest import (
     handoff, is_ready, load_problem, new_problem, questions,
     required_features, save_problem
 )
+from ml_quest.check import GUARD_NAMES, guard_numbers
 
 # 役割の場所
 PART = "ml.parts.0"
 
-# 方策の守りの答え
-GUARDS = [("policy.action_limits", "各関節の速さは毎秒 0.5 rad まで"),
-          ("policy.stop", "腕の先が台の上 0 から 0.3 m を出たら"),
+# 方策の守りの答え (行動の範囲と止める条件は名前と数の並び)
+LIMITS = ("# 各関節の速さは毎秒 0.5 rad まで\n行動の下限: -0.5, -0.5\n"
+          "行動の上限: 0.5, 0.5")
+STOP = ("# 腕の先が台の上 0 から 0.3 m を出たら\n観測の下限: , 0\n"
+        "観測の上限: , 0.3")
+GUARDS = [("policy.action_limits", LIMITS), ("policy.stop", STOP),
           ("policy.fallback", "handover"),
           ("policy.approver", "設備の責任者")]
 
@@ -144,8 +148,7 @@ def test_policy_guards_handoff() -> None:
     assert is_ready(problem)
     stages = handoff(problem)
     assert stages["policy"] == {
-        "action_limits": "各関節の速さは毎秒 0.5 rad まで",
-        "stop": "腕の先が台の上 0 から 0.3 m を出たら",
+        "action_limits": LIMITS, "stop": STOP,
         "fallback": "handover", "fallback_action": None,
         "safety_key": "cost", "approver": "設備の責任者", "env_id": None,
     }
@@ -174,6 +177,81 @@ def test_policy_guards_handoff() -> None:
     assert is_ready(problem)
     assert handoff(problem)["policy"] is None
     assert problem["ml"]["parts"][0]["policy"]["fallback"] == "action"
+
+
+def test_policy_guard_numbers() -> None:
+    """
+    行動の範囲と止める条件の答えを数の並びとして読み, 読めない答えを
+    確認の error にすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 説明の行を除き, ; の区切り, 全角の区切り, 括弧, 空と null, make_guards
+    # の引数の名前を読む
+    limits = GUARD_NAMES[f"{PART}.policy.action_limits"]
+    stop = GUARD_NAMES[f"{PART}.policy.stop"]
+    assert guard_numbers(LIMITS, limits) == (
+        {"action_low": [-0.5, -0.5], "action_high": [0.5, 0.5]}, None
+    )
+    assert guard_numbers("選んでよい行動の番号: [0, 2]", limits) == (
+        {"allowed_actions": [0, 2]}, None
+    )
+    assert guard_numbers("action_low: -1, null\naction_high: 1, 2",
+                         limits) == (
+        {"action_low": [-1, None], "action_high": [1, 2]}, None
+    )
+    assert guard_numbers("observation_low：null，-1; observation_high: 2, 3",
+                         stop) == (
+        {"observation_low": [None, -1], "observation_high": [2, 3]}, None
+    )
+
+    # 読めない答え (理由の文を返す)
+    cases = [
+        ("各関節の速さは毎秒 0.5 rad まで", limits, "「名前: 値」の形"),
+        ("観測の下限: 0", limits,
+         "名前「観測の下限」はこの問いでは書けません (書けるのは「行動の下限」"
+         "「行動の上限」「選んでよい行動の番号」)"),
+        ("行動の下限: 1\naction_low: 2", limits, "「行動の下限」が 2 回"),
+        ("行動の下限: 1, 速い", limits, "行動の下限の値 速い は数ではありません"),
+        ("行動の下限: inf", limits, "有限の数ではありません"),
+        ("選んでよい行動の番号: 0.5", limits, "0 以上の整数ではありません"),
+        ("選んでよい行動の番号: 0,", limits, "(空) は数ではありません"),
+        ("行動の下限: , \n# 説明", limits, "数が 1 つもありません"),
+        ("選んでよい行動の番号: 0\n行動の上限: 1", limits, "一緒に書けません"),
+        ("観測の下限: 0, 0\n観測の上限: 1", stop,
+         "「観測の下限」と「観測の上限」の要素の数が違います"),
+        ("観測の下限: 2\n観測の上限: 1", stop, "より大きい"),
+    ]
+    for text, names, words in cases:
+        numbers, reason = guard_numbers(text, names)
+        assert numbers == {} and words in reason, (text, reason)
+
+    # 文だけの答えは確認の error で, 書き出す前に止まる
+    problem = answer(policy_problem(), f"{PART}.policy.action_limits",
+                     "左右に押すだけ")
+    problem = answer(problem, f"{PART}.policy.stop", "観測の下限: 1\n"
+                     "観測の上限: 0")
+    found = {item["id"]: item["message"] for item in check(problem)
+             if item["level"] == "error"}
+    assert "「左右に押すだけ」は「名前: 値」の形ではありません. 行動の範囲は数" \
+        in found[f"{PART}.policy.action_limits"]
+    assert "止める条件は数で書いてください" in found[f"{PART}.policy.stop"]
+    for message in found.values():
+        assert "action_" not in message and "observation_" not in message
+        assert "null" not in message
+    assert not is_ready(problem)
+    with pytest.raises(ValueError):
+        handoff(problem)
+
+    # 方策でなくなった古い答えは見ない
+    problem = answer(problem, f"{PART}.autonomous", False)
+    assert f"{PART}.policy.action_limits" not in errors_of(problem)
 
 
 def test_required_features() -> None:
@@ -475,7 +553,7 @@ def test_describe_and_version(tmp_path: Path) -> None:
     # 要約
     problem = policy_problem()
     sentences = describe(problem)
-    assert any(text.startswith("方策の安全上の制約: 行動の上限 各関節")
+    assert any(text.startswith("方策の安全上の制約: 行動の範囲 各関節")
                and "元の制御" in text and "決める人 設備の責任者" in text
                for text in sentences)
     assert "必要な機能: rl, mujoco" in sentences

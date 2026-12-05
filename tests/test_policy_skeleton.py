@@ -24,11 +24,25 @@ SHORT = ["trainer.epochs=2", "rollout.episodes=4", "rollout.batch_episodes=2",
          "evaluation.episodes=2", "evaluation.guarded_episodes=2",
          "env.max_episode_steps=30"]
 
-# 方策の守りの答え
-GUARDS = [("policy.action_limits", "左右に押すだけ"),
-          ("policy.stop", "台車が中心から 2 m を出たら"),
-          ("policy.fallback", "action"), ("policy.fallback_action", "0"),
+# 方策の守りの答え (行動の範囲と止める条件は環境ごと)
+GUARDS = [("policy.fallback", "action"), ("policy.fallback_action", "0"),
           ("policy.approver", "設備の責任者")]
+
+# 環境ごとの行動の範囲と止める条件の答え (CartPole は観測 4 と行動 2,
+# Pendulum は観測 3 と連続の行動 1, 自作の環境の雛形は観測 2 と行動 3)
+LIMITS = {
+    "CartPole-v1": ("# 左右に押すだけ\n選んでよい行動の番号: 0, 1",
+                    "# 台車が中心から 2 m を出たら\n"
+                    "観測の下限: -2, , ,\n"
+                    "観測の上限: 2, , ,"),
+    "Pendulum-v1": ("# 押す力は 2 まで\n行動の下限: -2\n行動の上限: 2",
+                    "# 速さが 8 を超えたら\n"
+                    "観測の下限: , , -8\n"
+                    "観測の上限: , , 8"),
+    None: ("# 左右に押すか止まるだけ\n選んでよい行動の番号: 0, 1, 2",
+           "# 台車が中心から 2 m を出たら\n観測の下限: -2,\n"
+           "観測の上限: 2,"),
+}
 
 
 def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
@@ -61,6 +75,9 @@ def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
                        ("autonomous", True), ("collect", "simulator"),
                        ("simulator", "other"), *GUARDS]:
         problem = answer(problem, f"{PART}.{key}", value)
+    limits, stop = LIMITS.get(env_id, LIMITS[None])
+    problem = answer(problem, f"{PART}.policy.action_limits", limits)
+    problem = answer(problem, f"{PART}.policy.stop", stop)
     if env_id is not None:
         problem = answer(problem, f"{PART}.env_id", env_id)
 
@@ -137,14 +154,17 @@ def test_policy_project(tmp_path: Path) -> None:
     assert config["algorithm"] == "auto"
     assert config["safety_key"] == "cost"
     assert config["guards"] == {
-        "action_low": None, "action_high": None, "allowed_actions": None,
-        "observation_low": None, "observation_high": None,
+        "action_low": None, "action_high": None, "allowed_actions": [0, 1],
+        "observation_low": [-2, None, None, None],
+        "observation_high": [2, None, None, None],
         "fallback": "action", "fallback_action": 0,
     }
     text = (project / "configs" / "default" / "train.yaml").read_text(
         encoding="utf-8"
     )
-    assert "左右に押すだけ" in text and "台車が中心から 2 m" in text
+    assert "行動の範囲 (問題): 左右に押すだけ (選んでよい行動の番号: 0, 1)" in text
+    assert "止める条件 (問題): 台車が中心から 2 m" in text
+    assert "TODO" not in text.split("guards:")[1].split("fallback:")[0]
 
     # README: 環境, 守り, 方策の一式
     readme = (project / "README.md").read_text(encoding="utf-8")
@@ -294,7 +314,8 @@ def test_policy_approver_lines(tmp_path: Path) -> None:
     problem = answer(policy_problem(), f"{PART}.policy.approver",
                      "設備の\nfallback: stop\n責任者")
     problem = answer(problem, f"{PART}.policy.stop",
-                     "2 m を出たら\nguards: null")
+                     "# 2 m を出たら\n# guards: null\n観測の下限: -2, "
+                     "null\n観測の上限: 2,")
     project = tmp_path / "project"
     make_project(problem, project)
     config = yaml.safe_load((project / "configs" / "default" / "train.yaml")
@@ -475,16 +496,20 @@ def test_policy_guards_numbers(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 選んでよい行動を 0 だけ, 棒の角度を狭く (外れたら決めた行動 0)
+    # 問題の設定で, 選んでよい行動を 0 だけ, 棒の角度を狭く答える (外れ
+    # たら決めた行動 0)
     for name in TRAINING:
         pytest.importorskip(name)
+    problem = answer(policy_problem("CartPole-v1"),
+                     f"{PART}.policy.action_limits", "選んでよい行動の番号: 0")
+    problem = answer(problem, f"{PART}.policy.stop",
+                     "観測の下限: , , -0.01,\n"
+                     "観測の上限: , , 0.01,")
     project = tmp_path / "project"
-    make_project(policy_problem("CartPole-v1"), project)
+    make_project(problem, project)
     done = subprocess.run(
-        [sys.executable, "train.py", *SHORT, "guards.allowed_actions=[0]",
-         "guards.observation_low=[null,null,-0.01,null]",
-         "guards.observation_high=[null,null,0.01,null]"],
-        cwd=project, capture_output=True, text=True, timeout=600
+        [sys.executable, "train.py", *SHORT], cwd=project,
+        capture_output=True, text=True, timeout=600
     )
     assert done.returncode == 0, done.stderr[-2000:]
     run = next((project / "outputs").glob("*/*/*/policy")).parent
@@ -499,6 +524,47 @@ def test_policy_guards_numbers(tmp_path: Path) -> None:
     assert "数で書いていない" not in table["description"]
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "数で書いていない" not in log
+
+
+def test_policy_guards_removed(tmp_path: Path) -> None:
+    """
+    config を手で直して守りの数を消すと, 止めずに学び, 守りを数にしていない
+    目印と通知が残ることを確かめる関数 (PyTorch, ML-Found, Gymnasium が
+    無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 範囲の項目を全て null にする差分
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(policy_problem("CartPole-v1"), project)
+    removed = [f"guards.{key}=null" for key in (
+        "action_low", "action_high", "allowed_actions", "observation_low",
+        "observation_high"
+    )]
+    done = subprocess.run(
+        [sys.executable, "train.py", *SHORT, *removed], cwd=project,
+        capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/policy")).parent
+    spec = json.loads((run / "policy" / "policy.json")
+                      .read_text(encoding="utf-8"))
+    assert spec["metadata"]["guards_set"] is False
+    table = json.loads((run / "evaluations" / "guarded_episodes.json")
+                       .read_text(encoding="utf-8"))
+    assert "数で書いていない" in table["description"]
+    assert "  " not in table["description"]
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert "数で書いていない" in log
 
 
 def test_fallback_value() -> None:
@@ -572,15 +638,14 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
     assert metadata["approver"] == "設備の責任者"
     assert metadata["env_id"] == env_id
     assert ("entry_point" in metadata) == (env_id is None)
-    assert metadata["guards_set"] is False
-    assert metadata["guards_text"] == {
-        "action_limits": "左右に押すだけ", "stop": "台車が中心から 2 m を出たら"
-    }
+    assert metadata["guards_set"] is True
+    limits, stop = LIMITS[env_id]
+    assert metadata["guards_text"] == {"action_limits": limits, "stop": stop}
     assert metadata["algorithm"] == (
         "actor_critic" if env_id == "Pendulum-v1" else "reinforce"
     )
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "安全上の制約を付けた評価" in log and "数で書いていない" in log
+    assert "安全上の制約を付けた評価" in log and "数で書いていない" not in log
     assert "方策が出すもの: 押す向きを選ぶ方策" in log
     assert "予測すること" not in log
 
@@ -588,7 +653,7 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
     table = json.loads((run / "evaluations" / "guarded_episodes.json")
                        .read_text(encoding="utf-8"))
     assert table["guard"] is True and table["split"] == "environment"
-    assert "数で書いていない" in table["description"]
+    assert "数で書いていない" not in table["description"]
     assert "  " not in table["description"]
     assert table["better"] == {"reward": "higher", "fallback": "lower",
                                "stop": "lower", "handover": "lower"}

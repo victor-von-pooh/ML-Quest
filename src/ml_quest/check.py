@@ -76,6 +76,43 @@ POLICY_TEXTS = [f"{PART}.policy.{name}" for name in (
     "action_limits", "stop", "safety_key", "approver"
 )] + [f"{PART}.env_id"]
 
+# 方策の安全上の制約の, 数で答える問いと書ける名前 (ML-Found の make_guards
+# の引数)
+GUARD_NAMES = {
+    f"{PART}.policy.action_limits": (
+        "action_low", "action_high", "allowed_actions"
+    ),
+    f"{PART}.policy.stop": ("observation_low", "observation_high"),
+}
+
+# 方策の安全上の制約の, 下限と上限の名前の組
+GUARD_PAIRS = (("action_low", "action_high"),
+               ("observation_low", "observation_high"))
+
+# 方策の安全上の制約の, 画面で書く名前 (config を手で書く人のため, 読む
+# ときは make_guards の引数の名前も受け付ける)
+GUARD_LABELS = {
+    "action_low": "行動の下限", "action_high": "行動の上限",
+    "allowed_actions": "選んでよい行動の番号",
+    "observation_low": "観測の下限", "observation_high": "観測の上限",
+}
+
+# 方策の安全上の制約の, 数で答えるよう求める文 (問いごと)
+GUARD_HELPS = {
+    f"{PART}.policy.action_limits": (
+        "行動の範囲は数で書いてください. 1 行に 1 つ「名前: 値」で, 連続の"
+        "行動は「行動の下限」と「行動の上限」(例: 行動の上限: 0.5, 0.5), "
+        "番号で選ぶ行動は「選んでよい行動の番号」(例: 選んでよい行動の番号:"
+        " 0, 1) に書きます. 説明は # で始まる行に書けます"
+    ),
+    f"{PART}.policy.stop": (
+        "止める条件は数で書いてください. 1 行に 1 つ「名前: 値」で, 観測の"
+        "要素ごとの下限を「観測の下限」に, 上限を「観測の上限」に書きます "
+        "(例: 観測の上限: , 2.4. 制限しない要素は, この例の 1 つ目のように"
+        "空にします). 説明は # で始まる行に書けます"
+    ),
+}
+
 # 既製のモデルの, 文で書く項目 (一式づくりに渡す名前と hash)
 READY_TEXTS = [f"{PART}.ready.{name}" for name in (
     "model", "weights", "sha256"
@@ -207,6 +244,119 @@ def is_action(value: Any) -> bool:
     )
 
     return fits
+
+
+def guard_values(name: str, body: str) -> tuple[list, Optional[str]]:
+    """
+    安全上の制約の 1 つの名前の値を, 数の並びとして読む関数
+
+    Parameters
+    ----------
+    name: str
+        make_guards の引数の名前
+    body: str
+        「名前: 値」の値 (, 区切り. 前後の [] は任意. 空と null は制限なし)
+
+    Returns
+    ----------
+    values: list
+        数か None (制限なし) の並び (読めなければ空)
+    reason: Optional[str]
+        読めない理由 (読めれば None)
+    """
+    # 前後の括弧を外し, , で区切って 1 つずつ読む (空と null は制限なし)
+    label = GUARD_LABELS[name]
+    body = body.strip()
+    if body.startswith("[") and body.endswith("]"):
+        body = body[1:-1]
+    values: list = []
+    for piece in (item.strip() for item in body.split(",")):
+        if piece in ("", "null") and name != "allowed_actions":
+            values.append(None)
+            continue
+        try:
+            number = float(piece)
+        except ValueError:
+            return [], f"{label}の値 {piece or '(空)'} は数ではありません"
+        if not math.isfinite(number):
+            return [], f"{label}の値 {piece} は有限の数ではありません"
+        if name == "allowed_actions" and (
+            not number.is_integer() or number < 0
+        ):
+            return [], (f"{label}の値 {piece} は 0 以上の整数では"
+                        "ありません")
+        values.append(int(number) if number.is_integer() else number)
+
+    return values, None
+
+
+def guard_numbers(
+    text: str, names: tuple[str, ...]
+) -> tuple[dict[str, list], Optional[str]]:
+    """
+    方策の安全上の制約の答えの文を, make_guards の引数の数の並びにする関数
+
+    Parameters
+    ----------
+    text: str
+        答えの文 (1 行か ; で区切った 1 つに「名前: 値」. 名前は
+        GUARD_LABELS の日本語か make_guards の引数. # で始まる行は説明)
+    names: tuple[str, ...]
+        書ける名前 (GUARD_NAMES の値)
+
+    Returns
+    ----------
+    numbers: dict[str, list]
+        名前ごとの数か None (制限なし) の並び (読めなければ空)
+    reason: Optional[str]
+        読めない理由 (読めれば None)
+    """
+    # 全角の区切りを半角にしてから, 1 つずつ「名前: 値」として読む
+    flat = text.translate(str.maketrans("：，；", ":,;"))
+    numbers: dict[str, list] = {}
+    for line in (item.strip() for item in re.split(r"[;\n]", flat)):
+        if not line or line.startswith("#"):
+            continue
+        written, colon, body = line.partition(":")
+        written = written.strip()
+        name = next((key for key in names
+                     if written in (key, GUARD_LABELS[key])), None)
+        if not colon:
+            return {}, f"「{line}」は「名前: 値」の形ではありません"
+        if name is None:
+            return {}, (f"名前「{written}」はこの問いでは書けません (書けるの"
+                        "は" + "".join(f"「{GUARD_LABELS[key]}」"
+                                       for key in names) + ")")
+        if name in numbers:
+            return {}, f"「{GUARD_LABELS[name]}」が 2 回あります"
+        values, reason = guard_values(name, body)
+        if reason is not None:
+            return {}, reason
+        numbers[name] = values
+
+    # 数が 1 つも無い答えと, 連続と番号の行動を一緒に書いた答え
+    if not any(value is not None for values in numbers.values()
+               for value in values):
+        return {}, "数が 1 つもありません"
+    if "allowed_actions" in numbers and (
+        "action_low" in numbers or "action_high" in numbers
+    ):
+        return {}, ("「選んでよい行動の番号」(番号で選ぶ行動) と「行動の"
+                    "下限」「行動の上限」(連続の行動) は一緒に書けません")
+
+    # 下限と上限の要素の数と向き
+    for low, high in GUARD_PAIRS:
+        if low not in numbers or high not in numbers:
+            continue
+        if len(numbers[low]) != len(numbers[high]):
+            return {}, (f"「{GUARD_LABELS[low]}」と「{GUARD_LABELS[high]}」"
+                        "の要素の数が違います")
+        if any(a is not None and b is not None and a > b
+               for a, b in zip(numbers[low], numbers[high])):
+            return {}, (f"「{GUARD_LABELS[low]}」が「{GUARD_LABELS[high]}」"
+                        "より大きい要素があります")
+
+    return numbers, None
 
 
 def check_shape(problem: dict) -> list[dict]:
@@ -1050,6 +1200,7 @@ def check(problem: dict) -> list[dict]:
         if is_search_part(problem):
             found += search_findings(problem)
         found += check_part(problem)
+        found += check_policy_guards(problem)
         found += check_evaluation(problem)
         found += check_consumer(problem)
     found = [item for level in ("error", "warning", "info")
@@ -2597,6 +2748,36 @@ def check_part(problem: dict) -> list[dict]:
         found.append(finding("warning", f"{PART}.output",
                              f"{TASK_NAMES[task]}なのに, 出力の形がクラス"
                              "です"))
+
+    return found
+
+
+def check_policy_guards(problem: dict) -> list[dict]:
+    """
+    方策の行動の範囲と止める条件が数で読めるかを確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (読めない答えは error. 空は足りない答えの確認に任せる)
+    """
+    # 文だけの答えでは書き出す方策に安全上の制約が入らないため
+    found: list[dict] = []
+    if not is_policy_part(problem):
+        return found
+    for key, names in GUARD_NAMES.items():
+        value = active_value(problem, key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        _, reason = guard_numbers(value, names)
+        if reason is not None:
+            found.append(finding("error", key,
+                                 f"{reason}. {GUARD_HELPS[key]}"))
 
     return found
 

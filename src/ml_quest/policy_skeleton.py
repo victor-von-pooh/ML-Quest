@@ -3,8 +3,8 @@ import math
 from string import Template
 from typing import Any, Callable, Optional
 
-from ml_quest.check import env_id_of
-from ml_quest.handoff import describe
+from ml_quest.check import GUARD_NAMES, env_id_of, guard_numbers
+from ml_quest.handoff import describe, limits_text
 from ml_quest.problem import active_value
 from ml_quest.questions import FALLBACKS, PART
 
@@ -241,8 +241,8 @@ METHOD = $method
 # 方策を使ってよいかと安全上の制約の範囲を決める人 (問題の設定の答え)
 APPROVER = $approver
 
-# 問題の安全上の制約の文 (行動の上限と止める条件. config の guards に数で
-# 書く元)
+# 問題の安全上の制約の答えの文 (行動の範囲と止める条件. config の guards
+# の値の元)
 ACTION_LIMITS = $action_limits
 STOP = $stop
 
@@ -264,8 +264,8 @@ POLICY_SPEC = "model.yaml"
 # 安全上の制約の数が無いことの通知
 NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書いていない"
              "ので, 外れたときの動きは観測やモデルの出力が読めないときだけ"
-             "です. 問題の安全上の制約 (ACTION_LIMITS と STOP) を観測と行動"
-             "の空間に合わせて数にしてください")
+             "です. 問題の安全上の制約 (ACTION_LIMITS と STOP) の数を "
+             "guards に書いてください")
 '''
 
 # 環境, 守り, 学習の流れ
@@ -1056,17 +1056,17 @@ model:
 # 安全の違反を知らせる info の名前 (問題の答え. 無ければ cost)
 safety_key: $safety_key
 
-# 書き出す方策の安全上の制約 (policy/). 範囲は$approver決めて承認する. 問題の
-# 設定の答えは文なので, 観測と行動の空間 (要素の並び) に合わせて数の並び
-# にする (null は制限なし)
+# 書き出す方策の安全上の制約 (policy/). 範囲は$approver決めて承認する. 値は
+# 問題の設定で答えた数の並び (null は制限なし). 要素の数は観測と行動の空間
+# に合わせる
 guards:
 $limits_comment
-  action_low: null
-  action_high: null
-  allowed_actions: null
+  action_low: $action_low
+  action_high: $action_high
+  allowed_actions: $allowed_actions
 $stop_comment
-  observation_low: null
-  observation_high: null
+  observation_low: $observation_low
+  observation_high: $observation_high
   # 外れたときの動き (stop, handover, action. 問題の答え) と, action
   # の場合の行動 (番号で選ぶ行動なら必要)$fallback_comment
   fallback: $fallback
@@ -1260,17 +1260,46 @@ def policy_config(
         env_id=json.dumps(policy["env_id"]) if policy["env_id"] else "null",
         safety_key=json.dumps(policy["safety_key"], ensure_ascii=False),
         approver=f" {one_line(approver)} が" if approver else "人が",
-        limits_comment=yaml_comment("行動の上限", policy["action_limits"])
-        + "\n  # TODO: 連続の行動は action_low と action_high, 番号で選ぶ"
-        "行動は allowed_actions",
-        stop_comment=yaml_comment("止める条件", policy["stop"])
-        + "\n  # TODO: 観測の要素ごとの範囲",
+        limits_comment=yaml_comment(
+            "行動の範囲", limits_text(policy["action_limits"])
+        ),
+        stop_comment=yaml_comment("止める条件", limits_text(policy["stop"])),
         fallback_comment=fallback_comment,
         fallback=policy["fallback"] or "stop",
         fallback_action=json.dumps(action) if action is not None else "null",
+        **guard_settings(policy),
     )
 
     return text
+
+
+def guard_settings(policy: dict) -> dict[str, str]:
+    """
+    問題の設定の行動の範囲と止める条件を, config の guards の値にする関数
+
+    Parameters
+    ----------
+    policy: dict
+        受け渡しの policy (action_limits と stop は答えの文)
+
+    Returns
+    ----------
+    settings: dict[str, str]
+        make_guards の範囲の引数の名前ごとの YAML の値 (答えに無い名前は
+        null)
+    """
+    # 確認で読めない答えは書き出す前に止まるので, 読めた数だけを書く
+    settings = {name: "null" for names in GUARD_NAMES.values()
+                for name in names}
+    for key, names in GUARD_NAMES.items():
+        text = policy[key.rsplit(".", 1)[-1]]
+        if not isinstance(text, str):
+            continue
+        numbers, _ = guard_numbers(text, names)
+        settings.update({name: json.dumps(values)
+                         for name, values in numbers.items()})
+
+    return settings
 
 
 def policy_name(problem: dict) -> str:
@@ -1340,10 +1369,11 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "で足りなければ入れ方を示して止まる). データの分析の段階は無い (行動の結果は環境とのやり取りで集める).",
         "",
         environment,
-        "2. **安全上の制約**: config の `guards` に, 問題の安全上の制約 (文) を観測と"
-        "行動の空間に合わせた数の並びで書く (行動の上限: "
-        f"{one_line(policy['action_limits']) or '答えなし'}. 止める条件: "
-        f"{one_line(policy['stop']) or '答えなし'}). 外れたときの動きは "
+        "2. **安全上の制約**: config の `guards` に, 問題の設定で答えた数の並び"
+        "を書いた (行動の範囲: "
+        f"{limits_text(policy['action_limits']) or '答えなし'}. 止める条件: "
+        f"{limits_text(policy['stop']) or '答えなし'}). 要素の数は観測と行動の"
+        "空間に合わせる (違えば学習の前に止まる). 外れたときの動きは "
         f"`{policy['fallback'] or 'stop'}` "
         f"({names.get(str(policy['fallback']), '止める')}). 範囲と方策を"
         f"使ってよいかは {approver} が決める. 安全の違反は環境が info の "

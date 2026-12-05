@@ -1,5 +1,6 @@
 from decimal import Decimal
 import math
+import re
 from pathlib import PurePath
 from typing import Any, Optional
 
@@ -1715,6 +1716,35 @@ def ready_text(ready: dict) -> str:
     return text
 
 
+def limits_text(text: Any) -> Optional[str]:
+    """
+    行動の範囲か止める条件の答えを, 説明と数の 1 行の文にする関数
+
+    Parameters
+    ----------
+    text: Any
+        答えの文 (# で始まる行は説明, 他の行と ; の区切りは「名前: 値」)
+
+    Returns
+    ----------
+    line: Optional[str]
+        「説明 (名前: 値; 名前: 値)」の形 (文でないか空なら None)
+    """
+    # 説明の行と数の行に分け, 改行と続く空白は 1 つの空白に
+    if not isinstance(text, str) or not text.strip():
+        return None
+    pieces = [" ".join(piece.split()) for piece in re.split(r"[;；\n]", text)]
+    notes = [piece.lstrip("#").strip() for piece in pieces
+             if piece.startswith("#")]
+    entries = [piece for piece in pieces
+               if piece and not piece.startswith("#")]
+    line = " ".join(note for note in notes if note)
+    if entries:
+        line = f"{line} ({'; '.join(entries)})".strip()
+
+    return line or None
+
+
 def policy_text(problem: dict) -> str:
     """
     方策の守りを文にする関数
@@ -1727,8 +1757,8 @@ def policy_text(problem: dict) -> str:
     Returns
     ----------
     text: str
-        「方策の安全上の制約: 行動の上限 x. 止める条件 y. 外れたら z. 決める人 w」
-        の形 (答えた項目だけ)
+        「方策の安全上の制約: 行動の範囲 x. 止める条件 y. 外れたら z. 決める人 w」
+        の形 (答えた項目だけ. 範囲と条件は limits_text の 1 行)
     """
     # 答えた項目だけの並び (外れたときの動きは名前)
     value = active_value
@@ -1736,8 +1766,9 @@ def policy_text(problem: dict) -> str:
     fallback = value(problem, f"{PART}.policy.fallback")
     action = value(problem, f"{PART}.policy.fallback_action")
     items = [
-        ("行動の上限", value(problem, f"{PART}.policy.action_limits")),
-        ("止める条件", value(problem, f"{PART}.policy.stop")),
+        ("行動の範囲",
+         limits_text(value(problem, f"{PART}.policy.action_limits"))),
+        ("止める条件", limits_text(value(problem, f"{PART}.policy.stop"))),
         ("外れたら", names.get(str(fallback), fallback)
          if fallback else None),
         ("その行動", action),
