@@ -623,6 +623,43 @@ def check_task(problem: dict) -> list[dict]:
     return found
 
 
+def check_unit(problem: dict) -> list[dict]:
+    """
+    1 件の単位がまとまりの列の予測で, まとまりを表す列が無いことを確かめる
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (まとまりなのに, 相手をまとめる列も時刻の順で分ける列も無く,
+        時系列の予測でもなければ warning. 同じまとまりの行が学習用と
+        テスト用に分かれうるため)
+    """
+    # 時刻の順で分けると, 分割は時刻で決まる (受け渡しの split と同じ)
+    found: list[dict] = []
+    if active_value(problem, f"{PART}.unit") != "bundle":
+        return found
+    if active_value(problem, f"{PART}.task") == "forecasting" or any(
+        active_value(problem, key)
+        for key in (f"{PART}.group_column", f"{PART}.split_time_column")
+    ):
+        return found
+    label = choice_label(UNITS, "bundle")
+    found.append(finding(
+        "warning", f"{PART}.group_column",
+        f"1 件の単位を{label}と答えたので、まとまりを表す列 (撮影の番号"
+        "など) をこの問いに答えてください。答えないと、同じまとまりの行が"
+        "学習用とテスト用に分かれ、確認が甘くなります"
+    ))
+
+    return found
+
+
 def check_columns(problem: dict) -> list[dict]:
     """
     答えた列の名前が, 使えるデータの列にあるかを確かめる関数
@@ -1181,6 +1218,7 @@ def check(problem: dict) -> list[dict]:
         if is_column_part(problem):
             found += check_task(problem)
             found += check_columns(problem)
+            found += check_unit(problem)
             found += check_information(problem)
             found += check_decision(problem)
         if is_rank_part(problem):
