@@ -374,6 +374,7 @@ def test_process_origin_written(tmp_path: Path) -> None:
     assert "write_task(experiment, TASK)" in script
     assert '"type": "process"' in script
     assert '"name": "料金の計算ツール 2.1"' in script
+    assert 'target=TASK["target"]' in script
 
     # 列にある正解では書かない (否定)
     plain = tmp_path / "plain"
@@ -383,9 +384,9 @@ def test_process_origin_written(tmp_path: Path) -> None:
     assert "## 正解の出どころ" not in (plain / "README.md").read_text(
         encoding="utf-8"
     )
-    assert "write_task" not in (plain / "train.py").read_text(
-        encoding="utf-8"
-    )
+    plain_script = (plain / "train.py").read_text(encoding="utf-8")
+    assert "write_task" not in plain_script
+    assert "target=" not in plain_script
 
 
 def test_process_origin_training(tmp_path: Path) -> None:
@@ -418,6 +419,13 @@ def test_process_origin_training(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "task.yaml を書きました" in log
 
+    # 推論パッケージにも同じ出どころが入り, 結論の文に超えられないことが出る
+    from ml_inference import load_bundle, origin_sentence, target_of
+    bundle = load_bundle(run / "inference")
+    assert target_of(bundle)["origin"] == task["target"]["origin"]
+    assert "その処理を超えられません" in str(
+        origin_sentence(target_of(bundle))
+    )
 
 def test_trivial_forecast_rivals(tmp_path: Path) -> None:
     """
