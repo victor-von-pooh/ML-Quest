@@ -666,6 +666,93 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
     return found
 
 
+def check_unit(problem: dict) -> list[dict]:
+    """
+    1 件の単位がまとまりの列の予測で, まとまりを表す列が無いことを確かめる
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (まとまりなのに, 相手をまとめる列も時刻の順で分ける列も無く,
+        時系列の予測でもなければ warning. 同じまとまりの行が学習用と
+        テスト用に分かれうるため)
+    """
+    # 時刻の順で分けると, 分割は時刻で決まる (受け渡しの split と同じ)
+    found: list[dict] = []
+    if active_value(problem, f"{PART}.unit") != "bundle":
+        return found
+    if active_value(problem, f"{PART}.task") == "forecasting" or any(
+        active_value(problem, key)
+        for key in (f"{PART}.group_column", f"{PART}.split_time_column")
+    ):
+        return found
+    label = choice_label(UNITS, "bundle")
+    found.append(finding(
+        "warning", f"{PART}.group_column",
+        f"1 件の単位を{label}と答えたので、まとまりを表す列 (撮影の番号"
+        "など) をこの問いに答えてください。答えないと、同じまとまりの行が"
+        "学習用とテスト用に分かれ、テスト用の評価が実際より良く出ます。"
+    ))
+
+    return found
+
+
+# 正解の出どころごとの, 偏りとラベルの揺れの注意と評価の読み方 (重大度と文.
+# 異常の検知の few と none, 今の処理, 生成の振り分けは型ごとの確認で見る)
+SOURCE_NOTES = {
+    "feedback": (
+        "warning",
+        "行動の結果 (見せたものにだけ反応) を正解にすると、見せなかったものには"
+        "正解がありません。学習もテスト用の評価も見せたものの中だけなので、"
+        "見せなかったものの当たり具合は分かりません。無作為に見せた記録で"
+        "確かめるか、試して確かめてください。"
+    ),
+    "intervention": (
+        "info",
+        "介入の記録から効果を見積もるときは、処置を無作為に割り当てた記録を"
+        "前提にします。担当者が選んだなど無作為でない割り当てでは、見積もりと"
+        "評価に割り当て方の偏りが入ります。"
+    ),
+    "human": (
+        "info",
+        "人が付けた正解は、付ける人によって揺れます。同じ件を 2 人で付けて"
+        "食い違う割合を確かめると、テスト用の評価が届く上限の目安になります。"
+    ),
+}
+
+
+def check_source(problem: dict) -> list[dict]:
+    """
+    正解の出どころごとに, 偏りとラベルの揺れの注意を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (行動の結果は warning, 介入の記録と人の判断は info. 他の
+        出どころでは空)
+    """
+    # 出どころごとの文 (SOURCE_NOTES)
+    found: list[dict] = []
+    note = SOURCE_NOTES.get(
+        str(active_value(problem, f"{PART}.target.source"))
+    )
+    if note is not None:
+        found.append(finding(note[0], f"{PART}.target.source", note[1]))
+
+    return found
+
+
 def check_columns(problem: dict) -> list[dict]:
     """
     答えた列の名前が, 使えるデータの列にあるかを確かめる関数
@@ -1224,6 +1311,7 @@ def check(problem: dict) -> list[dict]:
         if is_column_part(problem):
             found += check_task(problem)
             found += check_columns(problem)
+            found += check_unit(problem)
             found += check_information(problem)
             found += check_decision(problem)
         if is_rank_part(problem):
@@ -1243,6 +1331,7 @@ def check(problem: dict) -> list[dict]:
         if is_search_part(problem):
             found += search_findings(problem)
         found += check_part(problem)
+        found += check_source(problem)
         found += check_policy_guards(problem)
         found += check_evaluation(problem)
         found += check_consumer(problem)
