@@ -1136,14 +1136,19 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.policy.action_limits", "section": 7, "kind": "text",
      "required": True, "when": AUTONOMOUS,
      "title": "行動の範囲はどこまでですか (安全上の制約)",
-     "help": "方策が出してよい行動の範囲. 書き出す方策は行動をこの範囲に収めます. 例: 各関節の速さは毎秒 0.5 rad まで, 選んで"
-             "よいのは左右と止まるだけ"},
+     "help": "方策が出してよい行動の範囲を数で書きます. 書き出す方策は行動をこの範囲に収めます. 1 行に 1 つ「名前: 値」で, 連続の"
+             "行動は要素ごとの下限 action_low と上限 action_high, 番号で選ぶ行動は選んでよい番号 allowed_a"
+             "ctions. 値は , で区切り, 制限しない要素は null. # で始まる行は説明. 例: action_low: -0."
+             "5, -0.5 と action_high: 0.5, 0.5 (2 つの関節の速さを毎秒 0.5 rad まで), allow"
+             "ed_actions: 0, 1"},
     {"id": f"{PART}.policy.stop", "section": 7, "kind": "text",
      "required": True, "when": AUTONOMOUS,
      "title": "何がどの範囲を外れたら, その場で方策の出力を止めますか (止める"
               "条件)",
-     "help": "観測 (位置, 角度, 温度など) ごとの範囲. 外れたら下の「外れたときの動き」にします. 例: 腕の先が台の上 0 から 0"
-             ".3 m を出たら"},
+     "help": "観測 (位置, 角度, 温度など) の要素ごとの範囲を数で書きます. 外れたら下の「外れたときの動き」にします. 1 行に 1 "
+             "つ「名前: 値」で, 下限は observation_low, 上限は observation_high. 値は , で区切り,"
+             " 制限しない要素は null. # で始まる行は説明. 例: observation_low: null, 0 と observ"
+             "ation_high: null, 0.3 (2 つ目の要素の腕の先の高さが 0 から 0.3 m を出たら)"},
     {"id": f"{PART}.policy.fallback", "section": 7, "kind": "choice",
      "required": True, "when": AUTONOMOUS, "choices": FALLBACKS,
      "title": "外れたときは, どうしますか",
