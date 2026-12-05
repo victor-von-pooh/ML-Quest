@@ -1276,3 +1276,33 @@ def test_bundle_unit_needs_group_column() -> None:
     # 時刻の順で分けるときは, 分割は時刻で決まるので求めない (否定)
     timed = answer(bundle, f"{part}.split_time_column", column)
     assert f"{part}.group_column" not in levels(timed)["warning"]
+
+
+def test_target_source_notes() -> None:
+    """
+    正解の出どころごとに, 偏りとラベルの揺れの注意が出ることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 行動の結果は warning, 人の判断と介入の記録は info (肯定)
+    part = "ml.parts.0"
+    churn = example_problem("解約の引き止め")
+    expected = {"feedback": "warning", "human": "info",
+                "intervention": "info"}
+    for source, level in expected.items():
+        found = [item for item in check(answer(churn, f"{part}.target.source",
+                                               source))
+                 if item["id"] == f"{part}.target.source"]
+        assert [item["level"] for item in found] == [level], source
+        assert found[0]["message"].endswith("。")
+    feedback = check(answer(churn, f"{part}.target.source", "feedback"))
+    assert any("見せなかったものの当たり具合は分かりません" in item["message"]
+               for item in feedback)
+
+    # データの列では出さない (否定)
+    assert get_value(churn, f"{part}.target.source") == "column"
+    assert f"{part}.target.source" not in [
+        item["id"] for item in check(churn)
+    ]
