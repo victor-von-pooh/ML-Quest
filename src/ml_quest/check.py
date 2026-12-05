@@ -89,19 +89,27 @@ GUARD_NAMES = {
 GUARD_PAIRS = (("action_low", "action_high"),
                ("observation_low", "observation_high"))
 
+# 方策の安全上の制約の, 画面で書く名前 (config を手で書く人のため, 読む
+# ときは make_guards の引数の名前も受け付ける)
+GUARD_LABELS = {
+    "action_low": "行動の下限", "action_high": "行動の上限",
+    "allowed_actions": "選んでよい行動の番号",
+    "observation_low": "観測の下限", "observation_high": "観測の上限",
+}
+
 # 方策の安全上の制約の, 数で答えるよう求める文 (問いごと)
 GUARD_HELPS = {
     f"{PART}.policy.action_limits": (
         "行動の範囲は数で書いてください. 1 行に 1 つ「名前: 値」で, 連続の"
-        "行動は action_low と action_high (例: action_high: 0.5, 0.5), "
-        "番号で選ぶ行動は allowed_actions (例: allowed_actions: 0, 1) に"
-        "書きます. 説明は # で始まる行に書けます"
+        "行動は「行動の下限」と「行動の上限」(例: 行動の上限: 0.5, 0.5), "
+        "番号で選ぶ行動は「選んでよい行動の番号」(例: 選んでよい行動の番号:"
+        " 0, 1) に書きます. 説明は # で始まる行に書けます"
     ),
     f"{PART}.policy.stop": (
         "止める条件は数で書いてください. 1 行に 1 つ「名前: 値」で, 観測の"
-        "要素ごとの下限を observation_low に, 上限を observation_high に"
-        "書きます (例: observation_high: 2.4, null. 制限しない要素は "
-        "null). 説明は # で始まる行に書けます"
+        "要素ごとの下限を「観測の下限」に, 上限を「観測の上限」に書きます "
+        "(例: 観測の上限: , 2.4. 制限しない要素は, この例の 1 つ目のように"
+        "空にします). 説明は # で始まる行に書けます"
     ),
 }
 
@@ -247,7 +255,7 @@ def guard_values(name: str, body: str) -> tuple[list, Optional[str]]:
     name: str
         make_guards の引数の名前
     body: str
-        「名前: 値」の値 (, 区切り. 前後の [] は任意)
+        「名前: 値」の値 (, 区切り. 前後の [] は任意. 空と null は制限なし)
 
     Returns
     ----------
@@ -256,25 +264,26 @@ def guard_values(name: str, body: str) -> tuple[list, Optional[str]]:
     reason: Optional[str]
         読めない理由 (読めれば None)
     """
-    # 前後の括弧を外し, , で区切って 1 つずつ読む
+    # 前後の括弧を外し, , で区切って 1 つずつ読む (空と null は制限なし)
+    label = GUARD_LABELS[name]
     body = body.strip()
     if body.startswith("[") and body.endswith("]"):
         body = body[1:-1]
     values: list = []
     for piece in (item.strip() for item in body.split(",")):
-        if piece == "null" and name != "allowed_actions":
+        if piece in ("", "null") and name != "allowed_actions":
             values.append(None)
             continue
         try:
             number = float(piece)
         except ValueError:
-            return [], f"{name} の値 {piece or '(空)'} は数ではありません"
+            return [], f"{label}の値 {piece or '(空)'} は数ではありません"
         if not math.isfinite(number):
-            return [], f"{name} の値 {piece} は有限の数ではありません"
+            return [], f"{label}の値 {piece} は有限の数ではありません"
         if name == "allowed_actions" and (
             not number.is_integer() or number < 0
         ):
-            return [], (f"allowed_actions の値 {piece} は 0 以上の整数では"
+            return [], (f"{label}の値 {piece} は 0 以上の整数では"
                         "ありません")
         values.append(int(number) if number.is_integer() else number)
 
@@ -290,8 +299,8 @@ def guard_numbers(
     Parameters
     ----------
     text: str
-        答えの文 (1 行か ; で区切った 1 つに「名前: 値」. # で始まる行は
-        説明)
+        答えの文 (1 行か ; で区切った 1 つに「名前: 値」. 名前は
+        GUARD_LABELS の日本語か make_guards の引数. # で始まる行は説明)
     names: tuple[str, ...]
         書ける名前 (GUARD_NAMES の値)
 
@@ -308,15 +317,18 @@ def guard_numbers(
     for line in (item.strip() for item in re.split(r"[;\n]", flat)):
         if not line or line.startswith("#"):
             continue
-        name, colon, body = line.partition(":")
-        name = name.strip()
+        written, colon, body = line.partition(":")
+        written = written.strip()
+        name = next((key for key in names
+                     if written in (key, GUARD_LABELS[key])), None)
         if not colon:
             return {}, f"「{line}」は「名前: 値」の形ではありません"
-        if name not in names:
-            return {}, (f"名前 {name} はこの問いでは書けません (書けるのは "
-                        f"{', '.join(names)})")
+        if name is None:
+            return {}, (f"名前「{written}」はこの問いでは書けません (書けるの"
+                        "は" + "".join(f"「{GUARD_LABELS[key]}」"
+                                       for key in names) + ")")
         if name in numbers:
-            return {}, f"{name} が 2 回あります"
+            return {}, f"「{GUARD_LABELS[name]}」が 2 回あります"
         values, reason = guard_values(name, body)
         if reason is not None:
             return {}, reason
@@ -329,18 +341,20 @@ def guard_numbers(
     if "allowed_actions" in numbers and (
         "action_low" in numbers or "action_high" in numbers
     ):
-        return {}, ("allowed_actions (番号で選ぶ行動) と action_low, "
-                    "action_high (連続の行動) は一緒に書けません")
+        return {}, ("「選んでよい行動の番号」(番号で選ぶ行動) と「行動の"
+                    "下限」「行動の上限」(連続の行動) は一緒に書けません")
 
     # 下限と上限の要素の数と向き
     for low, high in GUARD_PAIRS:
         if low not in numbers or high not in numbers:
             continue
         if len(numbers[low]) != len(numbers[high]):
-            return {}, f"{low} と {high} の要素の数が違います"
+            return {}, (f"「{GUARD_LABELS[low]}」と「{GUARD_LABELS[high]}」"
+                        "の要素の数が違います")
         if any(a is not None and b is not None and a > b
                for a, b in zip(numbers[low], numbers[high])):
-            return {}, f"{low} が {high} より大きい要素があります"
+            return {}, (f"「{GUARD_LABELS[low]}」が「{GUARD_LABELS[high]}」"
+                        "より大きい要素があります")
 
     return numbers, None
 

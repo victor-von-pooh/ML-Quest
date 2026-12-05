@@ -14,10 +14,10 @@ from ml_quest.check import GUARD_NAMES, guard_numbers
 PART = "ml.parts.0"
 
 # 方策の守りの答え (行動の範囲と止める条件は名前と数の並び)
-LIMITS = ("# 各関節の速さは毎秒 0.5 rad まで\naction_low: -0.5, -0.5\n"
-          "action_high: 0.5, 0.5")
-STOP = ("# 腕の先が台の上 0 から 0.3 m を出たら\nobservation_low: null, 0\n"
-        "observation_high: null, 0.3")
+LIMITS = ("# 各関節の速さは毎秒 0.5 rad まで\n行動の下限: -0.5, -0.5\n"
+          "行動の上限: 0.5, 0.5")
+STOP = ("# 腕の先が台の上 0 から 0.3 m を出たら\n観測の下限: , 0\n"
+        "観測の上限: , 0.3")
 GUARDS = [("policy.action_limits", LIMITS), ("policy.stop", STOP),
           ("policy.fallback", "handover"),
           ("policy.approver", "設備の責任者")]
@@ -192,14 +192,19 @@ def test_policy_guard_numbers() -> None:
     ----------
     None
     """
-    # 説明の行を除き, ; の区切り, 全角の区切り, 括弧, null を読む
+    # 説明の行を除き, ; の区切り, 全角の区切り, 括弧, 空と null, make_guards
+    # の引数の名前を読む
     limits = GUARD_NAMES[f"{PART}.policy.action_limits"]
     stop = GUARD_NAMES[f"{PART}.policy.stop"]
     assert guard_numbers(LIMITS, limits) == (
         {"action_low": [-0.5, -0.5], "action_high": [0.5, 0.5]}, None
     )
-    assert guard_numbers("allowed_actions: [0, 2]", limits) == (
+    assert guard_numbers("選んでよい行動の番号: [0, 2]", limits) == (
         {"allowed_actions": [0, 2]}, None
+    )
+    assert guard_numbers("action_low: -1, null\naction_high: 1, 2",
+                         limits) == (
+        {"action_low": [-1, None], "action_high": [1, 2]}, None
     )
     assert guard_numbers("observation_low：null，-1; observation_high: 2, 3",
                          stop) == (
@@ -209,17 +214,19 @@ def test_policy_guard_numbers() -> None:
     # 読めない答え (理由の文を返す)
     cases = [
         ("各関節の速さは毎秒 0.5 rad まで", limits, "「名前: 値」の形"),
-        ("observation_low: 0", limits, "この問いでは書けません"),
-        ("action_low: 1\naction_low: 2", limits, "2 回あります"),
-        ("action_low: 1, 速い", limits, "数ではありません"),
-        ("action_low: inf", limits, "有限の数ではありません"),
-        ("allowed_actions: 0.5", limits, "0 以上の整数ではありません"),
-        ("allowed_actions: null", limits, "数ではありません"),
-        ("action_low: null\n# 説明", limits, "数が 1 つもありません"),
-        ("allowed_actions: 0\naction_high: 1", limits, "一緒に書けません"),
-        ("observation_low: 0, 0\nobservation_high: 1", stop,
-         "要素の数が違います"),
-        ("observation_low: 2\nobservation_high: 1", stop, "より大きい"),
+        ("観測の下限: 0", limits,
+         "名前「観測の下限」はこの問いでは書けません (書けるのは「行動の下限」"
+         "「行動の上限」「選んでよい行動の番号」)"),
+        ("行動の下限: 1\naction_low: 2", limits, "「行動の下限」が 2 回"),
+        ("行動の下限: 1, 速い", limits, "行動の下限の値 速い は数ではありません"),
+        ("行動の下限: inf", limits, "有限の数ではありません"),
+        ("選んでよい行動の番号: 0.5", limits, "0 以上の整数ではありません"),
+        ("選んでよい行動の番号: 0,", limits, "(空) は数ではありません"),
+        ("行動の下限: , \n# 説明", limits, "数が 1 つもありません"),
+        ("選んでよい行動の番号: 0\n行動の上限: 1", limits, "一緒に書けません"),
+        ("観測の下限: 0, 0\n観測の上限: 1", stop,
+         "「観測の下限」と「観測の上限」の要素の数が違います"),
+        ("観測の下限: 2\n観測の上限: 1", stop, "より大きい"),
     ]
     for text, names, words in cases:
         numbers, reason = guard_numbers(text, names)
@@ -228,13 +235,16 @@ def test_policy_guard_numbers() -> None:
     # 文だけの答えは確認の error で, 書き出す前に止まる
     problem = answer(policy_problem(), f"{PART}.policy.action_limits",
                      "左右に押すだけ")
-    problem = answer(problem, f"{PART}.policy.stop", "observation_low: 1\n"
-                     "observation_high: 0")
+    problem = answer(problem, f"{PART}.policy.stop", "観測の下限: 1\n"
+                     "観測の上限: 0")
     found = {item["id"]: item["message"] for item in check(problem)
              if item["level"] == "error"}
     assert "「左右に押すだけ」は「名前: 値」の形ではありません. 行動の範囲は数" \
         in found[f"{PART}.policy.action_limits"]
     assert "止める条件は数で書いてください" in found[f"{PART}.policy.stop"]
+    for message in found.values():
+        assert "action_" not in message and "observation_" not in message
+        assert "null" not in message
     assert not is_ready(problem)
     with pytest.raises(ValueError):
         handoff(problem)

@@ -31,17 +31,17 @@ GUARDS = [("policy.fallback", "action"), ("policy.fallback_action", "0"),
 # 環境ごとの行動の範囲と止める条件の答え (CartPole は観測 4 と行動 2,
 # Pendulum は観測 3 と連続の行動 1, 自作の環境の雛形は観測 2 と行動 3)
 LIMITS = {
-    "CartPole-v1": ("# 左右に押すだけ\nallowed_actions: 0, 1",
+    "CartPole-v1": ("# 左右に押すだけ\n選んでよい行動の番号: 0, 1",
                     "# 台車が中心から 2 m を出たら\n"
-                    "observation_low: -2, null, null, null\n"
-                    "observation_high: 2, null, null, null"),
-    "Pendulum-v1": ("# 押す力は 2 まで\naction_low: -2\naction_high: 2",
+                    "観測の下限: -2, , ,\n"
+                    "観測の上限: 2, , ,"),
+    "Pendulum-v1": ("# 押す力は 2 まで\n行動の下限: -2\n行動の上限: 2",
                     "# 速さが 8 を超えたら\n"
-                    "observation_low: null, null, -8\n"
-                    "observation_high: null, null, 8"),
-    None: ("# 左右に押すか止まるだけ\nallowed_actions: 0, 1, 2",
-           "# 台車が中心から 2 m を出たら\nobservation_low: -2, null\n"
-           "observation_high: 2, null"),
+                    "観測の下限: , , -8\n"
+                    "観測の上限: , , 8"),
+    None: ("# 左右に押すか止まるだけ\n選んでよい行動の番号: 0, 1, 2",
+           "# 台車が中心から 2 m を出たら\n観測の下限: -2,\n"
+           "観測の上限: 2,"),
 }
 
 
@@ -162,7 +162,7 @@ def test_policy_project(tmp_path: Path) -> None:
     text = (project / "configs" / "default" / "train.yaml").read_text(
         encoding="utf-8"
     )
-    assert "行動の範囲 (問題): 左右に押すだけ (allowed_actions: 0, 1)" in text
+    assert "行動の範囲 (問題): 左右に押すだけ (選んでよい行動の番号: 0, 1)" in text
     assert "止める条件 (問題): 台車が中心から 2 m" in text
     assert "TODO" not in text.split("guards:")[1].split("fallback:")[0]
 
@@ -314,8 +314,8 @@ def test_policy_approver_lines(tmp_path: Path) -> None:
     problem = answer(policy_problem(), f"{PART}.policy.approver",
                      "設備の\nfallback: stop\n責任者")
     problem = answer(problem, f"{PART}.policy.stop",
-                     "# 2 m を出たら\n# guards: null\nobservation_low: -2, "
-                     "null\nobservation_high: 2, null")
+                     "# 2 m を出たら\n# guards: null\n観測の下限: -2, "
+                     "null\n観測の上限: 2,")
     project = tmp_path / "project"
     make_project(problem, project)
     config = yaml.safe_load((project / "configs" / "default" / "train.yaml")
@@ -501,10 +501,10 @@ def test_policy_guards_numbers(tmp_path: Path) -> None:
     for name in TRAINING:
         pytest.importorskip(name)
     problem = answer(policy_problem("CartPole-v1"),
-                     f"{PART}.policy.action_limits", "allowed_actions: 0")
+                     f"{PART}.policy.action_limits", "選んでよい行動の番号: 0")
     problem = answer(problem, f"{PART}.policy.stop",
-                     "observation_low: null, null, -0.01, null\n"
-                     "observation_high: null, null, 0.01, null")
+                     "観測の下限: , , -0.01,\n"
+                     "観測の上限: , , 0.01,")
     project = tmp_path / "project"
     make_project(problem, project)
     done = subprocess.run(
