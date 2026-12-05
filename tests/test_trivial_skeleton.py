@@ -347,6 +347,8 @@ def test_process_origin_written(tmp_path: Path) -> None:
     None
     """
     # 今の処理: README に超えられない注意, train.py に task.yaml の書き込み
+    # (データを入れるのに ML-EDA が要る)
+    pytest.importorskip("ml_eda")
     problem = process_problem(tmp_path)
     project = tmp_path / "project"
     make_project(problem, project, accept_errors=True)
