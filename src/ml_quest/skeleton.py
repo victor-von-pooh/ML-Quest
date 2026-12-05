@@ -128,7 +128,7 @@ REGRESSION_STEP = '''
 
 class Step:
     def __init__(self, scale: float):
-        # 目的の値の標準化の幅を保存
+        # 目的の値の標準化の幅を保存 (正解の列が複数なら列ごとの幅の並び)
         self.scale = scale
 
     def __call__(self, model: nn.Module, batch: tuple, phase: str) -> dict:
@@ -155,7 +155,7 @@ class Step:
         pred = model(x).squeeze(-1)
         mse = nn.MSELoss()
         loss = mse(pred, y)
-        error = (pred - y) * self.scale
+        error = (pred - y) * torch.as_tensor(self.scale, device=pred.device)
         outputs = {"loss": loss, "$key": $expression}
 
         return outputs
