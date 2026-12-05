@@ -53,6 +53,13 @@ MODEL_EXAMPLES = {
 # 一から学習する列の予測 (分類か回帰) の雛形 (ML-ModelControl の同梱の例の名前).
 # 入力が画像か表かは入れたデータセットで決まり, 問題の設定だけでは決まらないので,
 # MODEL_EXAMPLES には入れず, 入力の種類 (image, table) とタスクで引く
+# 列の予測でない役割の, ガードレール指標を推論の段階で数えないことの文
+# (要約の文. ML-Pathfinder の画面に出る)
+GUARD_BY_USER = (
+    "ガードレール指標は推論の段階では数えません。確かめるのは利用者です "
+    "(確認と運用で、書いた測り方で測ります)。"
+)
+
 COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "cnn_classifier",
     ("table", "classification"): "mlp",
@@ -524,7 +531,8 @@ def build_stages(problem: dict) -> dict:
                                        or search_decision(problem)),
                           "conclusion": {},
                           "horizon": None, "horizon_mode": None,
-                          "guard": None, "ready": ready_of(problem)},
+                          "guard": guard_of(problem),
+                          "ready": ready_of(problem)},
             "requires": required_features(problem),
             "needs": stage_needs(problem),
             "policy": policy_of(problem),
@@ -1620,6 +1628,13 @@ def describe(problem: dict) -> list[str]:
     guard = value(problem, "issue.guard") or {}
     if isinstance(guard, dict) and value(problem, "issue.guard.name"):
         sentences.append(guard_text(guard))
+
+        # 列の予測でない役割は, 推論の段階で数えない (過去のデータをたどれる
+        # のは列の出力だけ)
+        if get_value(problem, "ml.use") is True and not is_column_part(
+            problem
+        ):
+            sentences.append(GUARD_BY_USER)
 
     # 決めること (予測より先) と機械学習の役割
     if value(problem, "action.what"):

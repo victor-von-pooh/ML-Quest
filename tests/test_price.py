@@ -278,9 +278,9 @@ def test_price_handoff() -> None:
         "valid/mae", "min"
     )
 
-    # 推論の値段の判断 (守る指標と結論は無し)
+    # 推論の値段の判断 (守る指標は数えない形で渡し, 結論は無し)
     assert stages["inference"]["decision"] == DECISION
-    assert stages["inference"]["guard"] is None
+    assert stages["inference"]["guard"]["counted"] is None
     assert stages["inference"]["conclusion"] == {}
     assert stages["price"] == {
         "price": "price", "units": "units", "cost": "unit_cost",

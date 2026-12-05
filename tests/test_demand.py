@@ -265,9 +265,9 @@ def test_demand_handoff() -> None:
         "valid/loss", "min"
     )
 
-    # 推論の発注の判断 (守る指標と結論は無し)
+    # 推論の発注の判断 (守る指標は数えない形で渡し, 結論は無し)
     assert stages["inference"]["decision"] == DECISION
-    assert stages["inference"]["guard"] is None
+    assert stages["inference"]["guard"]["counted"] is None
     assert stages["inference"]["conclusion"] == {}
     assert stages["demand"] == {
         "product": "product_id", "date": "date", "units": "units",
