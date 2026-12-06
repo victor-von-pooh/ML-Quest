@@ -131,6 +131,7 @@ def test_attach_and_inspect(tmp_path: Path) -> None:
     found = inspect_data(problem)
     suggested = ids_of(found["suggestions"])
     assert "shop" not in suggested["ml.parts.0.target.column"]
+    assert suggested["ml.parts.0.target.extra"] == ["customers", "promo"]
     assert "ml.parts.0.task" not in suggested
     assert "information.unknown" not in suggested
     by_id = {f["id"]: f for f in found["findings"]}

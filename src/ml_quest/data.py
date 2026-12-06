@@ -1222,6 +1222,19 @@ def suggestions_of(
             "列. ID のような列, 定数の列, 時刻と系列の列は除く)"
         ))
 
+    # まとめて予測する列 (回帰と時系列の予測. 数の列のうち, 目的変数と
+    # 目的の列の候補から除く列は除く)
+    if task in ("regression", "forecasting"):
+        extra = [name for name in target_candidates(
+            profiled, skip | set(times) | set(series), task
+        ) if name not in (target, time)]
+        if extra:
+            items.append(suggestion(
+                f"{PART}.target.extra", extra,
+                "数の列 (目的変数, ID のような列, 定数の列, 時刻と系列の列"
+                "は除く)"
+            ))
+
     # タスク (まだ答えていない場合だけ) と当たりのクラス
     if target and target in columns and not task:
         guess = (profiled.get("target") or {}).get("task")
