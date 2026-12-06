@@ -662,11 +662,6 @@ def test_trivial_forecast_multi_current(
     recipe = start["recipe"]
     recipe["steps"].append({"op": "one_hot", "columns": ["store", "item"]})
     recipe["split"]["test"] = 0.2
-    if case == "range":
-        # ML-EDA の standardize の auto は 1〜N 期先の正解の列も選んでしまう
-        # ので, ここでは使わない
-        recipe["steps"] = [step for step in recipe["steps"]
-                           if step["op"] != "standardize"]
     load = start["load"]
     data = eda.load_data(load["path"], loader=load["loader"],
                          **(load["options"] or {}))
