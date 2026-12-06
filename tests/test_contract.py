@@ -433,12 +433,15 @@ def test_column_model_example() -> None:
     assert column_model_applies(
         example_problem("クーポンを配る相手 (効果の見積もり)")
     ) is False
-    # 予測の期間がある予測は, 対応表のタスクにないので当たらない
-    assert column_model_applies(example_problem("総菜を作る量")) is False
+    # 時系列の予測は, 過去の値の列を並べた表なので全結合の雛形
+    forecast = example_problem("総菜を作る量")
+    assert column_model_applies(forecast) is True
+    assert column_model_example(forecast, "table") == "mlp"
+    assert column_model_example(forecast, "image") is None
     # 対応表のキー
     assert set(COLUMN_MODEL_EXAMPLES) == {
         ("image", "classification"), ("table", "classification"),
-        ("table", "regression"),
+        ("table", "regression"), ("table", "forecasting"),
     }
 
     # 名前は ML-ModelControl の同梱の例 (入れていなければ飛ばす)
