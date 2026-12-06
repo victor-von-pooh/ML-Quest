@@ -246,10 +246,11 @@ def save_trivial(
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
     error = (pred - y).abs()
+    found = (current or {}).get("splits", {}).get(split)
     if error.ndim == 2:
-        # 正解の列が複数なら, 相手は学習用の列ごとの平均だけで, 行ごとの
-        # 列の平均の誤差で比べる (評価の表の値は数か文字なので, 平均は
-        # 「, 」でつないだ文字)
+        # 正解の列が複数なら, 相手は学習用の列ごとの平均と, 列ごとに作った
+        # 今のやり方で, 行ごとの列の平均の誤差で比べる (評価の表の値は数か
+        # 文字なので, 平均は「, 」でつないだ文字)
         trivial = (center - y).abs().mean(dim=1)
         error = error.mean(dim=1)
         answer = ", ".join(f"{value:.4g}" for value in center.tolist())
@@ -260,11 +261,24 @@ def save_trivial(
             "trivial_answer": answer,
             "trivial_name": f"いつも列ごとの平均 ({answer}) を返す場合",
         }]
+        known = None if found is None else found.notna().all(axis=1)
+        if known is not None and bool(known.any()):
+            keep = torch.tensor(known.to_numpy())
+            base = torch.tensor(found[known].to_numpy(dtype="float64"))
+            trivial = (base - y[keep].double()).abs().mean(dim=1)
+            rows.append({
+                "rows": int(keep.sum()),
+                "better_rows": int((error[keep].double() < trivial).sum()),
+                "worse_rows": int((error[keep].double() > trivial).sum()),
+                "trivial_answer": None,
+                "trivial_name": f"今のやり方 ({current['name']})",
+            })
         save_evaluation(
             experiment, f"trivial_{split}", rows, split,
             description=f"{TRIVIAL_SPLITS[split]}の分割で, モデルの絶対誤差"
-            "の行ごとの列の平均が, 学習用の列ごとの平均をいつも返す場合より"
-            "小さい行と大きい行の数 (結果の良し悪しの判定に使う)"
+            "の行ごとの列の平均が, 比べる相手 (学習用の列ごとの平均をいつも"
+            "返す場合と, 今のやり方) より小さい行と大きい行の数. 1 行が 1 つ"
+            "の相手 (結果の良し悪しの判定に使う)"
         )
         return
     known = y_train.double()
@@ -288,7 +302,6 @@ def save_trivial(
         })
 
     # 今のやり方は, 元のデータの行とそろえられた行だけで数える
-    found = (current or {}).get("splits", {}).get(split)
     if found is not None and bool(found.notna().any()):
         keep = torch.tensor(found.notna().to_numpy())
         base = torch.tensor(found[found.notna()].to_numpy(dtype="float64"))
@@ -539,9 +552,10 @@ def save_trivial(
     current: Optional[dict] = None
 ) -> None:
     """
-    テスト用 (無ければ検証用) の分割で, モデルが当てた行の数と, 学習用で
-    一番多い答えをいつも返した場合に当たる行の数を, 結果の良し悪しの判定
-    の表 (evaluations/trivial_<分割>.json) に書く関数
+    テスト用 (無ければ検証用) の分割で, モデルが当てた行の数と, 比べる
+    相手 (学習用で一番多い答えをいつも返す場合と, 問題の今のやり方) が
+    当てた行の数を, 結果の良し悪しの判定の表 (evaluations/trivial_<分割>
+    .json. 1 行が 1 つの相手) に書く関数
 
     Parameters
     ----------
@@ -558,8 +572,9 @@ def save_trivial(
     scale: float
         回帰とそろえるための引数 (使わない)
     current: Optional[dict] = None
-        回帰とそろえるための引数 (使わない. 分類の今のやり方は
-        evaluations/baseline_<分割>.json で正解率を並べる)
+        今のやり方の名前 (name) と分割ごとの選んだクラスの番号 (splits).
+        今のやり方と比べる部分が返す (元のデータの行とそろえられない行は
+        欠損. 比べないなら None)
 
     Returns
     ----------
@@ -573,18 +588,31 @@ def save_trivial(
     x, y = dataset.tensors(split)
     with torch.no_grad():
         pred = model(x).argmax(dim=1)
-    row = {
+    rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
         "trivial_correct": int((y == answer).sum()),
         "trivial_answer": classes[answer] if answer < len(classes)
         else answer,
-    }
+    }]
+
+    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    found = (current or {}).get("splits", {}).get(split)
+    if found is not None and bool(found.notna().any()):
+        keep = torch.tensor(found.notna().to_numpy())
+        base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
+        rows.append({
+            "rows": int(keep.sum()),
+            "correct": int((pred[keep] == y[keep]).sum()),
+            "trivial_correct": int((base == y[keep]).sum()),
+            "trivial_answer": None,
+            "trivial_name": f"今のやり方 ({current['name']})",
+        })
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
-        experiment, f"trivial_{split}", row, split,
-        description=f"{label}の分割で, モデルが当てた行の数と, 学習用で一番"
-        "多い答えをいつも返した場合に当たる行の数 (結果の良し悪しの判定に"
-        "使う)"
+        experiment, f"trivial_{split}", rows, split,
+        description=f"{label}の分割で, モデルが当てた行の数と, 比べる相手 "
+        "(学習用で一番多い答えをいつも返す場合と, 今のやり方) が当てた行"
+        "の数. 1 行が 1 つの相手 (結果の良し悪しの判定に使う)"
     )
 $baseline
 '''
@@ -945,7 +973,7 @@ $based_apply$width_check    experiment.logger.info(
 
 $compare
     # いつも一番多い答えか平均などを返す場合と比べる数 (結果の良し悪しの
-    # 判定. 回帰は今のやり方も. 推論パッケージの作成で止まっても残るように,
+    # 判定. 今のやり方も. 推論パッケージの作成で止まっても残るように,
     # 推論パッケージの前)
     save_trivial(
         $point, dataset, experiment, y_train, center, scale, $current
@@ -1061,7 +1089,7 @@ REGRESSION_METRICS = {
 TRIVIAL_SENTENCE = (
     "テスト用 (無ければ検証用) の分割で, いつも同じ答え (分類は学習用で一番"
     "多い答え, 回帰は学習用の平均, 中央値, 最も多い値) を返した場合と比べる"
-    "数を (回帰は今のやり方とも. 1 行が 1 つの相手) "
+    "数を (今のやり方とも. 1 行が 1 つの相手) "
     "`evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く "
     "(学習・評価の段階の画面が, 結果の良し悪しの判定に使う). "
 )

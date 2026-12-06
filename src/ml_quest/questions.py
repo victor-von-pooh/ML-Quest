@@ -582,10 +582,11 @@ METRICS = [
 # 意思決定の型の欄と同じ形, decisions は使える意思決定の型
 BASELINE_TYPES = [
     {"value": "lag", "label": "k 期前と同じ (前の週の同じ曜日なら 7)",
-     "decisions": ["quantity"],
+     "decisions": ["quantity", "none"],
      "fields": [{"key": "periods", "label": "期の数 k (1 以上の整数)",
                  "required": True}]},
-    {"value": "mean", "label": "直前の k 期の平均", "decisions": ["quantity"],
+    {"value": "mean", "label": "直前の k 期の平均",
+     "decisions": ["quantity", "none"],
      "fields": [{"key": "periods", "label": "期の数 k (1 以上の整数)",
                  "required": True}]},
     {"value": "column", "label": "今のやり方の値の列 (置いた量, 行動したか)",
@@ -1166,7 +1167,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": "action.decision.type",
-                        "in": ["quantity", "select", "triage"]}],
+                        "in": ["quantity", "select", "triage", "none"]}],
      "choices": BASELINE_TYPES, "title": "今のやり方をデータでどう書きますか",
      "help": "1 の「今のやり方」を, データの上の決まりにします. 量なら k 期前と同じ (前の週の同じ曜日なら 7) か, 直前の k "
              "期の平均か, 今のやり方の値の列. 選ぶと振り分けなら, 行動したかの列. 書くと, データから今のやり方の損 (指標の今の値の"

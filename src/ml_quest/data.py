@@ -1722,6 +1722,9 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     reason = None
     if not target or target not in frame.columns:
         reason = "目的変数がデータに無いので, 今のやり方の損は求めません"
+    elif kind == "none":
+        reason = ("意思決定しないので, 今のやり方の損は求めません (学習の"
+                  "結果と比べる相手には使います)")
     elif kind == "select":
         reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
                   "今のやり方の得は求めません (試して確かめます)")

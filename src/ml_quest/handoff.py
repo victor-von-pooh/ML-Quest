@@ -765,7 +765,10 @@ def build_stages(problem: dict) -> dict:
                   "project_model_spec": project["model_spec"]},
         "training": training,
         "inference": {"decision": decision_of(problem),
-                      "conclusion": conclusion_of(problem),
+                      # 正解の列が複数の推論パッケージは結論の決め方を
+                      # 使えない (ML-Inference が断る)
+                      "conclusion": conclusion_of(problem)
+                      if target_count(problem, task) == 1 else {},
                       "horizon": value(problem, f"{PART}.horizon"),
                       "horizon_mode": horizon_mode_of(problem, task),
                       "guard": guard_of(problem), "ready": None},
