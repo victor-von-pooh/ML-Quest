@@ -360,6 +360,17 @@ def test_chain_findings() -> None:
     assert errors_of(problem) == []
     assert any(item["level"] == "info" and item["id"] == "ml.parts.1.from"
                for item in found)
+    assert not any("時点が混ざる" in item["message"] for item in found)
+
+    # つないだ列とつないでいない列を一緒に使うと, 時点が混ざる知らせ
+    mixed = answer(problem, "ml.parts.1.information.unknown", ["日付"])
+    mixed = answer(mixed, "ml.parts.1.information.known",
+                   ["降水量", "平均気温", "平均湿度", "雲量"])
+    infos = [item["message"] for item in check(mixed)
+             if item["level"] == "info" and item["id"] == "ml.parts.1.from"
+             and "時点が混ざる" in item["message"]]
+    assert len(infos) == 1
+    assert "3 期先の値" in infos[0] and "雲量 はその日" in infos[0]
 
     # 1 段目のつなぎ
     broken = copy.deepcopy(problem)
