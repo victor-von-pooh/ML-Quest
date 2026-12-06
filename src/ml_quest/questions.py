@@ -294,7 +294,8 @@ TARGET_SOURCES = [
 
 # 正解の種類 (予測と生成で問う. roles は合う役割)
 TARGET_KINDS = [
-    {"value": "column", "label": "表の列 (クラスか値)", "roles": ["predict"]},
+    {"value": "column", "label": "表の列 (クラスか値. 時刻をずらして作る先の"
+     "値も)", "roles": ["predict"]},
     {"value": "mask", "label": "画像の領域", "roles": ["predict"]},
     {"value": "point_cloud", "label": "点群",
      "roles": ["predict", "generate"]},
@@ -440,7 +441,8 @@ DECISION_TYPES = [
          {"key": "budget_cost", "required": False,
           "label": "費用の上限 (任意)"},
      ]},
-    {"value": "triage", "label": "振り分ける (人が確かめる, 再検査)",
+    {"value": "triage", "label": "振り分ける (当たりと見たものだけ行動する. "
+     "再検査, 傘を持つ)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": [
          {"key": "miss_cost", "required": True, "label": "当たりを見逃す損"},
          {"key": "false_alarm_cost", "required": True,
@@ -761,7 +763,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [USES_ML, {"id": f"{PART}.role",
                         "in": ["predict", "generate"]}],
      "choices": TARGET_KINDS, "title": "正解 (出力) の種類は何ですか",
-     "help": "表の列なら, 続けて目的変数とタスクを問います"},
+     "help": "表の列なら、続けて目的変数とタスクを問います。正解が表にまだ無"
+             "く、時刻をずらして作る値 (3 日後の降水量など) も「表の列」を選"
+             "びます。元の列 (降水量) を目的変数にして時系列の予測で何期先かを"
+             "答えると、データの分析の段階で先の値の列を作ります。"},
     {"id": f"{PART}.ready.library", "section": 5, "kind": "choice",
      "required": True, "when": READY, "choices": READY_LIBRARIES,
      "title": "既製のモデルはどこのものですか (出どころ)",
@@ -1077,7 +1082,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
      "title": "何期先を予測しますか",
      "help": "時刻の列の 1 つ分を 1 期として数えます。例: 3 日後だけを当てるなら 3、翌日なら 1。決める時点の行の値から、この期だ"
-             "け先の目的の値を当てるデータセットを作ります。先ほど外れやすくなります。"},
+             "け先の目的の値を当てるデータセットを作ります。先の期ほど外れやすくなります。"},
     {"id": f"{PART}.horizon_mode", "section": 5, "kind": "choice",
      "required": False, "choices": HORIZON_MODES,
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
@@ -1094,11 +1099,15 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "使い道で、確認で求める答えが変わります。決まりで自動に決める"
              "なら、7 の節の損得と意思決定の型を求めます。後段に渡すなら、"
              "後段が求める形と精度を次の問いで求めます。評価の指標は使い道で"
-             "変わらず、8 の節の最良を選ぶ指標で見ます。"},
+             "変わらず、8 の節の最良を選ぶ指標で見ます。出力を同じ問題の後ろの"
+             "段が使うなら、渡し方は後ろの段のつなぎで決まるので、ここは空の"
+             "ままにします。「後段の仕組み」と「後段の機械学習」は、この問題の"
+             "外に渡すときに選びます。"},
     {"id": f"{PART}.downstream", "section": 5, "kind": "text",
      "required": False, "when": [USES_ML, DOWNSTREAM],
      "title": "後段は何で, 出力に何を求めますか",
-     "help": "形、単位、必要な精度。筋道の要約と書き出す README に残します。"
+     "help": "この問題の外の後段の名前と、出力に求める形、単位、必要な精度。"
+             "筋道の要約と書き出す README に残します。"
              "学習・評価の段階は機械学習の出力の指標だけを見て、後段の結果は"
              "数えません。予測の誤差が小さくても後段の判定が変わることがある"
              "ので、後段の結果は後段で確かめてください。例: 点群から寸法を測る"
@@ -1136,7 +1145,11 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "量を決める: 1 単位足りないときの損と余ったときの損. 対象を選ぶ: "
              "当たり 1 件の価値, 行動 1 件の費用, 行動で防げる割合 (仮定), "
              "件数か費用の上限. 振り分ける: 見逃しの損と空振りの損, 回せる件数"
-             ". 人が予測を見て決めるなら「意思決定しない」. 効果の上位から"
+             " (例: 傘を持たずに濡れる損と, 持って行って使わない手間). 人が予測"
+             "を見て決めるなら「意思決定しない」. 出力を他の仕組みに渡すだけ"
+             "で, この問題では行動を決めない場合も「意思決定しない」. 段に分け"
+             "た問題では, 損得は最終の答えを決める段の出力に当てはめ, 前の段は"
+             "決めない. 効果の上位から"
              "配る: 配る数の上限 (ガードレール指標. 1 回に配れる数. 効果の高い順に"
              "上限まで配る). 利益が最も大きい値段を選ぶ: 値段の候補 (今の値段"
              "に対する変える割合の並び. 0 を含む) と, 値段を変える幅の上限 "
@@ -1265,7 +1278,11 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True,
      "when": [USES_ML,
               {"id": "verification.method", "in": ["backtest", "both"]}],
-     "title": "どの期間でバックテストしますか", "help": "例: 過去 3 か月"},
+     "title": "どの期間でバックテストしますか",
+     "help": "今のやり方と損を比べる過去の期間です。時刻の順で分けた最後の期"
+             "間 (テスト用) と同じでよければ、そう書きます。テスト用より長い"
+             "期間で比べたいときは、その期間を書きます。例: テスト用と同じ期間"
+             "、過去 3 か月"},
     {"id": "verification.trial", "section": 9, "kind": "text",
      "required": True,
      "when": [USES_ML,
