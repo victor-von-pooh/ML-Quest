@@ -3407,5 +3407,68 @@ def link_findings(
         "受け取ります。予測には外れがあるので、結果は学習のときより悪く"
         "なることがあります。"
     ))
+    found += mixed_time_findings(problem, index, names, links)
+
+    return found
+
+
+def mixed_time_findings(
+    problem: dict, index: int, names: list[str], links: list[dict]
+) -> list[dict]:
+    """
+    時系列の予測の段からつないだ列と, つないでいない列を一緒に入力に使う
+    段で, 入力の時点が混ざることを知らせる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号 (1 以上)
+    names: list[str]
+        段の名前の並び
+    links: list[dict]
+        この段のつなぎ (空でない)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (info が 1 件か, 空)
+    """
+    # 時系列の予測の段からつないだ列と, その段の何期先
+    found: list[dict] = []
+    linked: list[str] = []
+    horizons: list[str] = []
+    for link in links:
+        source = link["part"].strip()
+        if source not in names[:index]:
+            continue
+        before = part_problem(problem, names.index(source))
+        if active_value(before, f"{PART}.task") != "forecasting":
+            continue
+        linked.append(link["column"].strip())
+        horizon = active_value(before, f"{PART}.horizon")
+        if isinstance(horizon, int) and str(horizon) not in horizons:
+            horizons.append(str(horizon))
+    if not linked:
+        return found
+
+    # つないでいない使う列 (時刻の列は決める時点そのものなので除く)
+    projected = part_problem(problem, index)
+    time_column = active_value(projected, f"{PART}.time_column")
+    known = active_value(projected, "information.known") or []
+    own = [name for name in known
+           if name not in linked and name != time_column]
+    if not own:
+        return found
+    ahead = (f"前の段が予測した {', '.join(horizons)} 期先の値" if horizons
+             else "前の段が予測した先の時点の値")
+    found.append(finding(
+        "info", f"ml.parts.{index}.from",
+        f"「{names[index]}」の段: 前の段からつないだ {', '.join(linked)} は"
+        f"{ahead}で、つないでいない {', '.join(map(str, own))} はその日の"
+        "観測のままです。入力の時点が混ざるので、この組み合わせで当てたい"
+        "ことに合うか確かめてください。"
+    ))
 
     return found
