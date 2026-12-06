@@ -857,6 +857,41 @@ def check_columns(problem: dict) -> list[dict]:
     return found
 
 
+def undecided_columns(problem: dict) -> list[str]:
+    """
+    予測の時点で使ってよいか決めていない列を返す関数
+
+    データの列のうち, 分かる列, 分からない列, 使ってはいけない列の
+    どれにも入れていない列. 目的の列, まとめて予測する列, 時刻の列,
+    時刻の順で分ける列, 系列を分ける列は除く
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は part_problem で取り出した段)
+
+    Returns
+    ----------
+    undecided: list[str]
+        決めていない列 (データの列の順)
+    """
+    # 使い方の答えと, 役割のある列
+    value = active_value
+    columns = value(problem, "information.columns") or []
+    decided = ((value(problem, "information.known") or [])
+               + (value(problem, "information.unknown") or [])
+               + (value(problem, "information.forbidden") or []))
+    roles = {value(problem, f"{PART}.target.column"),
+             value(problem, f"{PART}.time_column"),
+             value(problem, f"{PART}.split_time_column"),
+             *(value(problem, f"{PART}.target.extra") or []),
+             *(value(problem, f"{PART}.series_by") or [])}
+    undecided = [name for name in columns
+                 if name not in decided and name not in roles]
+
+    return undecided
+
+
 def check_information(problem: dict) -> list[dict]:
     """
     予測の時点で使える列の食い違いを確かめる関数
@@ -875,7 +910,6 @@ def check_information(problem: dict) -> list[dict]:
     found = []
     target = active_value(problem, f"{PART}.target.column")
     time_column = active_value(problem, f"{PART}.time_column")
-    columns = active_value(problem, "information.columns") or []
     known = active_value(problem, "information.known") or []
     unknown = active_value(problem, "information.unknown") or []
     forbidden = active_value(problem, "information.forbidden") or []
@@ -903,13 +937,7 @@ def check_information(problem: dict) -> list[dict]:
         ))
 
     # 決めていない列 (目的, まとめて予測する, 時刻, 系列の列は除く)
-    roles = {target, time_column,
-             active_value(problem, f"{PART}.split_time_column"),
-             *(active_value(problem, f"{PART}.target.extra") or []),
-             *(active_value(problem, f"{PART}.series_by") or [])}
-    undecided = [name for name in columns
-                 if name not in known + unknown + forbidden
-                 and name not in roles]
+    undecided = undecided_columns(problem)
     if undecided and known:
         found.append(finding(
             "warning", "information.known",

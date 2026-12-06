@@ -6,12 +6,14 @@ import yaml
 
 from ml_quest import (
     FORMAT_VERSION, active_value, add_part, answer, answer_version,
+    apply_recipe,
     chain_of, check, describe, example_problem, get_value, handoff,
     make_project, merge_part, new_problem, origin_part, part_outputs,
     part_problem, questions, recipe_from, record_project, remove_part,
     required_features, resolve_choice, skeleton_type, stage_needs,
     upgrade_problem
 )
+from ml_quest.handoff import drop_columns
 from ml_quest.problem import set_value
 
 # 傘の課題の気象の記録の列
@@ -518,3 +520,42 @@ def test_chained_handoff(tmp_path: Path) -> None:
     ]
     with pytest.raises(ValueError, match="段に分けて"):
         make_project(problem, tmp_path / "all")
+
+
+def test_part_drops_undecided_columns() -> None:
+    """
+    段の分かる列に入れていない列を, 下書きで落として反映で問うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 2 段目の分からない列を消し, 分かる列だけを答えた形 (雲量と日付は
+    # 決めていない列)
+    problem = umbrella_problem()
+    problem = answer(problem, "ml.parts.1.information.unknown", None)
+    umbrella = handoff(problem, "傘")
+    assert umbrella["data"]["drop"] == ["日付", "雲量"]
+    projected = part_problem(problem, "傘")
+    recipe = recipe_from(projected)["recipe"]
+    assert recipe["steps"][0] == {"op": "drop_columns",
+                                  "columns": ["日付", "雲量"]}
+
+    # 決めていない列を使うレシピは, 段の列の使い方で問う
+    used = dict(recipe, steps=recipe["steps"][1:])
+    result = apply_recipe(projected, used)
+    assert [item["column"] for item in result["choices"]] == ["日付", "雲量"]
+    assert apply_recipe(projected, recipe)["choices"] == []
+    moved = resolve_choice(result["problem"], "雲量", "known")
+    assert "雲量" in get_value(moved, "information.known")
+    assert handoff(merge_part(problem, "傘", moved), "傘")["data"][
+        "drop"
+    ] == ["日付"]
+
+    # 分かる列を答えていなければ, 決めていない列は落とさない
+    unanswered = answer(projected, "information.known", None)
+    assert drop_columns(unanswered) == []
