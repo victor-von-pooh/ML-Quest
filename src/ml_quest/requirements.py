@@ -1,3 +1,4 @@
+from ml_quest.parts import require_single
 from ml_quest.problem import active_value, upgrade_problem
 from ml_quest.questions import PART
 
@@ -40,6 +41,7 @@ def required_features(problem: dict) -> list[str]:
     """
     # バージョン 1 は先にバージョン 2 へ移行
     problem = upgrade_problem(problem)
+    require_single(problem, "必要な機能の判定")
     value = active_value
 
     # 答えごとに要る機能

@@ -4,6 +4,7 @@ from typing import Optional, Union
 import pandas as pd
 
 from ml_quest.data import import_eda
+from ml_quest.parts import require_single
 from ml_quest.problem import active_value, upgrade_problem
 from ml_quest.questions import PART
 
@@ -189,6 +190,9 @@ def table_encoding(
     FileNotFoundError
         データセットの説明 (dataset.yaml) が無い場合
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "表の生成の列のエンコード")
+
     # 表の生成でなければ求めない
     if not is_table_generation(problem):
         encoding = None

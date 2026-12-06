@@ -57,6 +57,9 @@ from ml_quest.price_skeleton import (
     PRICE_DATASET, PRICE_LIBRARIES, price_config, price_name, price_readme,
     price_script
 )
+from ml_quest.parts import (
+    is_chained, part_index, part_name, part_problem, require_single
+)
 from ml_quest.problem import (
     active_value, data_location, get_value, set_value, upgrade_problem
 )
@@ -1798,7 +1801,9 @@ def based_lines(problem: dict) -> list[str]:
     return lines
 
 
-def project_error(problem: dict) -> Optional[str]:
+def project_error(
+    problem: dict, part: Optional[Union[str, int]] = None
+) -> Optional[str]:
     """
     骨組みを書き出せない理由を, make_project が出すエラーメッセージで返す関数
 
@@ -1808,16 +1813,66 @@ def project_error(problem: dict) -> Optional[str]:
     ----------
     problem: dict
         問題の設定 (バージョン 1 も)
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須. 省くと段を選ぶよう
+        求める文)
 
     Returns
     ----------
     message: Optional[str]
         エラーメッセージ (書き出せるなら None. 書き出し先のファイルは見ない)
     """
-    # 骨組みを組めない理由の文だけ
+    # 段に分けた問題は選んだ段. 骨組みを組めない理由の文だけ
+    try:
+        problem = select_part(problem, part)[0]
+    except ValueError as error:
+        return str(error)
     message = project_check(problem)[0]
 
     return message
+
+
+def select_part(
+    problem: dict, part: Optional[Union[str, int]]
+) -> tuple[dict, Optional[str]]:
+    """
+    段に分けた問題から, 書き出す段だけの問題の設定を取り出す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    part: Optional[Union[str, int]]
+        段の名前か番号
+
+    Returns
+    ----------
+    chosen: dict
+        段が 1 つの問題の設定 (段が 1 つの問題は受け取ったもの)
+    name: Optional[str]
+        段の名前 (段に分けた問題でなければ None)
+
+    Raises
+    ----------
+    ValueError
+        段に分けた問題で段を選ばない場合と, その段が無い場合
+    """
+    # 読めないバージョンは後の確認に任せる. 段が 1 つなら段を選ばない
+    try:
+        upgraded = upgrade_problem(problem)
+    except ValueError:
+        return problem, None
+    if not is_chained(upgraded):
+        if part is not None:
+            part_index(upgraded, part)
+        return problem, None
+    if part is None:
+        require_single(upgraded, "学習のプロジェクトの書き出し")
+    index = part_index(upgraded, part)
+    chosen = part_problem(upgraded, index)
+    name = part_name(upgraded, index)
+
+    return chosen, name
 
 
 def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
@@ -2303,6 +2358,9 @@ def open_errors(
         check と同じ形の確認の並び (問題の設定の確認の後に, 入れた
         データの確認)
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "残っている直すところの確認")
+
     # 問題の設定の確認の組める error と, 入れたデータの確認の error
     errors = split_errors(problem)[1] + data_errors(problem, inspected)
 
@@ -2442,7 +2500,9 @@ SKELETON_TYPES = (
 )
 
 
-def skeleton_type(problem: dict) -> Optional[str]:
+def skeleton_type(
+    problem: dict, part: Optional[Union[str, int]] = None
+) -> Optional[str]:
     """
     問題の設定から書き出す骨組みの型を返す関数
 
@@ -2453,15 +2513,21 @@ def skeleton_type(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 1 はバージョン 2 に移して見る)
+        問題の設定 (バージョン 1 とバージョン 2 はバージョン 3 に移して見る)
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須)
 
     Returns
     ----------
     kind: Optional[str]
         SKELETON_TYPES のどれか (機械学習を使わないなら None)
     """
-    # 機械学習を使う役割だけ (要らない問いの古い答えは除外)
+    # 段に分けた問題は選んだ段. 機械学習を使う役割だけ (要らない問いの
+    # 古い答えは除外)
     upgraded = upgrade_problem(problem)
+    if part is not None:
+        upgraded = part_problem(upgraded, part)
+    require_single(upgraded, "雛形の型の判定")
     if get_value(upgraded, "ml.use") is not True:
         return None
     role = active_value(upgraded, f"{PART}.role")
@@ -2781,7 +2847,8 @@ def origin_file(origin: Union[str, Path], path: Path) -> str:
 def make_project(
     problem: dict, path: Union[str, Path], name: Optional[str] = None,
     overwrite: bool = False, origin: Optional[Union[str, Path]] = None,
-    accept_errors: bool = False, inspected: Optional[dict] = None
+    accept_errors: bool = False, inspected: Optional[dict] = None,
+    part: Optional[Union[str, int]] = None
 ) -> list[str]:
     """
     問題の設定から, ML-Found の学習のプロジェクトの骨組みを書き出す関数
@@ -2805,7 +2872,11 @@ def make_project(
         「それでも書き出す」. 書き出せる確認の error (open_errors) が
         残ったまま書き出すか (書き出すなら README に一覧を残す)
     inspected: Optional[dict] = None
-        同じ問題の設定の inspect_data の結果 (省くと求める)
+        同じ問題の設定の inspect_data の結果 (省くと求める. 段に分けた
+        問題では, その段の part_problem の結果)
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須. その段だけの問題の
+        設定から書き出し, コピーの origin_part に段の名前を残す)
 
     Returns
     ----------
@@ -2824,7 +2895,9 @@ def make_project(
     # バージョン 2 へ移行). データはプロジェクトの data にコピーし, コピーした問題の設定は
     # その場所を指す. プロジェクトの記録はコピーに持たせない (プロジェクトを
     # 動かしても古い場所を指さないように). 元の問題の場所はコピーの
-    # origin に (推論の段階が元の今の値を読めるように)
+    # origin に (推論の段階が元の今の値を読めるように). 段に分けた問題は
+    # 選んだ段だけの問題の設定から
+    problem, chosen = select_part(problem, part)
     error, exportable = project_check(problem)
     if error is not None:
         raise ValueError(error)
@@ -2849,6 +2922,8 @@ def make_project(
     path = Path(path)
     if origin is not None:
         problem = {**problem, "origin": origin_file(origin, path)}
+    if chosen is not None:
+        problem = {**problem, "origin_part": chosen}
     source = data_location(problem)
     data_file = (Path("data") / Path(source).name
                  if isinstance(source, str) and Path(source).exists()
@@ -2927,7 +3002,10 @@ def project_place(path: Path, value: Any) -> Optional[str]:
     return place
 
 
-def record_project(problem: dict, path: Union[str, Path]) -> dict:
+def record_project(
+    problem: dict, path: Union[str, Path],
+    part: Optional[Union[str, int]] = None
+) -> dict:
     """
     書き出したプロジェクトの場所を, 問題の設定に記録する関数
 
@@ -2940,6 +3018,9 @@ def record_project(problem: dict, path: Union[str, Path]) -> dict:
         問題の設定
     path: Union[str, Path]
         make_project で書き出したプロジェクトのディレクトリ
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須. その段の中の project
+        に記録する)
 
     Returns
     ----------
@@ -2970,12 +3051,21 @@ def record_project(problem: dict, path: Union[str, Path]) -> dict:
     model = (loaded.get("model") if isinstance(loaded.get("model"), dict)
              else {})
 
-    # バージョン 1 は先にバージョン 2 へ移行. 前の記録は置き換え
+    # バージョン 1 とバージョン 2 は先にバージョン 3 へ移行. 前の記録は置き換え.
+    # 段に分けた問題は段の中へ
     updated = copy.deepcopy(upgrade_problem(problem))
-    updated["project"] = {
+    record = {
         "path": str(place),
         "dataset": project_place(place, data.get("dataset")),
         "model_spec": project_place(place, model.get("spec")),
     }
+    if is_chained(updated):
+        if part is None:
+            require_single(updated, "学習のプロジェクトの記録")
+        updated["ml"]["parts"][part_index(updated, part)]["project"] = record
+    else:
+        if part is not None:
+            part_index(updated, part)
+        updated["project"] = record
 
     return updated

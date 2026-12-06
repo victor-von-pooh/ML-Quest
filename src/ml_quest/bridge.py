@@ -9,6 +9,7 @@ from ml_quest.check import (
 )
 from ml_quest.data import EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES
 from ml_quest.handoff import export_split, export_stages, project_of
+from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, data_location, get_value, set_value,
     upgrade_problem
@@ -138,6 +139,7 @@ def recipe_from(problem: dict) -> dict:
     # 受け渡しの値 (骨組みを組めない error があればエラー. 組める error は
     # 骨組みの書き出しと同じく止めず, 知らせに. バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
+    require_single(problem, "レシピの下書き")
     stages, exportable = export_stages(problem)
     require_column_part(problem, "レシピの下書き")
     data = stages["data"]
@@ -692,6 +694,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     # 目的の列とタスク (新しい目的の列は列の使い方から外す. バージョン 1 は先に
     # 移す). ファイルの組の役割は書き出しの設定
     updated = copy.deepcopy(upgrade_problem(problem))
+    require_single(updated, "レシピの反映")
     require_column_part(updated, "レシピの反映")
     if is_items_part(updated):
         result = apply_export(updated, recipe)
@@ -1426,6 +1429,9 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
     updated: dict
         答えた後の問題の設定
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "反映の選ぶ問い")
+
     # 分かる列に移すか, 反映したレシピから外す. 過去の値の手順はそのまま
     # (過去の値は分かる), 他の手順 (ワンホットなど) の対象から外し, 最後の
     # 落とす手順で元の列を落とす (前の手順が使っても失敗しないように)
@@ -1523,6 +1529,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     """
     # 役割と選び方の形 (バージョン 1 は先に移す)
     updated = copy.deepcopy(upgrade_problem(problem))
+    require_single(updated, "グループの選び方の反映")
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
         raise ValueError(

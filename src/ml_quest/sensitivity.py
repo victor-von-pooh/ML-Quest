@@ -8,6 +8,7 @@ from ml_quest.check import (
 from ml_quest.data import (
     ITEMS_LOADER, loss_parts, parts_loss, period_days, read_data
 )
+from ml_quest.parts import require_single
 from ml_quest.problem import (
     FIELD_NAMES, active_value, data_location, get_value, upgrade_problem
 )
@@ -85,6 +86,7 @@ def decision_sensitivity(
     """
     # 意思決定と幅の確認
     problem = upgrade_problem(problem)
+    require_single(problem, "損得の幅の確かめ")
     decision = checked_decision(problem)
     kind = decision["type"]
     if not isinstance(points, int) or isinstance(points, bool) or not (

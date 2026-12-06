@@ -2,15 +2,20 @@ from decimal import Decimal
 import math
 import re
 from pathlib import PurePath
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from ml_quest.check import (
-    check, env_id_of, is_anomaly_part, is_column_part, is_demand_part,
-    is_finite_number, is_generate_part, is_group_part, is_items_part,
-    is_pretrained_part, is_price_part, is_rank_part, is_ready_group_part,
-    is_search_part, is_uplift_part, sha256_of, split_errors
+    check, check_parts, env_id_of, is_anomaly_part, is_column_part,
+    is_demand_part, is_finite_number, is_generate_part, is_group_part,
+    is_items_part, is_pretrained_part, is_price_part, is_rank_part,
+    is_ready_group_part, is_search_part, is_uplift_part, sha256_of,
+    split_errors
 )
 from ml_quest.data import EXPORT_FUNCTIONS
+from ml_quest.parts import (
+    is_chained, is_final, part_index, part_name, part_outputs, part_problem,
+    parts_of, require_single
+)
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, FIELD_NAMES, OPTION_NAMES,
     active_value, data_location, get_value, upgrade_problem
@@ -126,6 +131,9 @@ def model_example(problem: dict) -> Optional[str]:
         同梱の例の名前 (MODEL_EXAMPLES. 一から学習しないか, 合う例が無い
         役割は None)
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "モデルの作成・選定の雛形の名前")
+
     # 同梱の例は学習前の定義なので, 一から学習するときだけ (要らなくなった
     # 問いの古い答えは除外)
     problem = upgrade_problem(problem)
@@ -198,6 +206,9 @@ def column_model_applies(problem: dict) -> bool:
     applies: bool
         雛形が当たるか (入力の種類によって None になることはある)
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "モデルの作成・選定の雛形の名前")
+
     # 同梱の例は学習前の定義なので, 一から学習するときだけ
     problem = upgrade_problem(problem)
     applies = (
@@ -324,7 +335,7 @@ def text_or_none(text: Any) -> Optional[str]:
     return text
 
 
-def handoff(problem: dict) -> dict:
+def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
     """
     後ろの段階ごとに, 問題の設定から決まる値をまとめる関数
 
@@ -332,6 +343,8 @@ def handoff(problem: dict) -> dict:
     ----------
     problem: dict
         問題の設定
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須. 段が 1 つなら省く)
 
     Returns
     ----------
@@ -352,17 +365,24 @@ def handoff(problem: dict) -> dict:
         在庫の数, 行の id の列, 商品の特徴の列, 先の期間の日数と学ぶ水準.
         需要の予測と発注でなければ None), project (書き出したプロジェクトの
         path. データセットとモデルの定義の場所は data の project_dataset
-        と model の project_model_spec. 記録が無ければ None)
+        と model の project_model_spec. 記録が無ければ None). 段に分けた
+        問題では, 段のつなぎ chain (part, index, final, inputs, outputs) も
 
     Raises
     ----------
     ValueError
-        機械学習を使わない場合と, 確認に error がある場合
+        機械学習を使わない場合, 確認に error がある場合と, 段に分けた
+        問題で段を選ばない場合
     """
-    # 渡せる問題の設定か (バージョン 1 は先にバージョン 2 へ移行)
+    # 渡せる問題の設定か (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行)
     problem = upgrade_problem(problem)
     if get_value(problem, "ml.use") is not True:
         raise ValueError(no_ml_message(problem))
+    if is_chained(problem):
+        stages = part_handoff(problem, part)
+        return stages
+    if part is not None:
+        part_index(problem, part)
     errors = [item for item in check(problem) if item["level"] == "error"]
     if errors:
         raise ValueError(errors_text(errors))
@@ -371,7 +391,153 @@ def handoff(problem: dict) -> dict:
     return stages
 
 
-def stage_needs(problem: dict) -> dict:
+def part_handoff(problem: dict, part: Optional[Union[str, int]]) -> dict:
+    """
+    段に分けた問題の 1 つの段の受け渡しの値をまとめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 2 つ以上)
+    part: Optional[Union[str, int]]
+        段の名前か番号
+
+    Returns
+    ----------
+    stages: dict
+        段の受け渡しの値 (handoff と同じ形) に段のつなぎ chain を足したもの
+
+    Raises
+    ----------
+    ValueError
+        段を選ばない場合と, その段か課題に 1 つの答えの確認に error が
+        ある場合
+    """
+    # その段と課題に 1 つの答えの error (他の段の error では止めない)
+    if part is None:
+        raise ValueError(
+            "この問題は段に分けてあります。受け渡しの値は段ごとなので、"
+            "段を選んでください。"
+        )
+    index = part_index(problem, part)
+    found = check(problem)
+    errors = [item for item in found if item["level"] == "error"]
+    if check_parts(problem):
+        raise ValueError(errors_text(errors))
+    errors = [item for item in errors
+              if part_of_key(str(item["id"])) in (None, index)]
+    if errors:
+        raise ValueError(errors_text(errors))
+
+    # 段の受け渡しの値と, 段のつなぎ
+    stages = build_stages(part_problem(problem, index))
+    stages["chain"] = part_link(problem, index)
+
+    return stages
+
+
+def part_of_key(key: str) -> Optional[int]:
+    """
+    確認の項目の場所から段の番号を返す関数
+
+    Parameters
+    ----------
+    key: str
+        項目の場所
+
+    Returns
+    ----------
+    index: Optional[int]
+        段の番号 (段の項目でなければ None)
+    """
+    # ml.parts.<番号> とその下
+    pieces = key.split(".")
+    index = (int(pieces[2]) if len(pieces) > 2 and pieces[:2] == [
+        "ml", "parts"
+    ] and pieces[2].isdigit() else None)
+
+    return index
+
+
+def part_link(problem: dict, index: int) -> dict:
+    """
+    1 つの段のつなぎをまとめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    link: dict
+        id (段の名前), index, final (最後の段か), outputs (出力の列),
+        inputs (つなぎ. part, output, column の並び), project (書き出した
+        学習のプロジェクトの場所. 記録が無ければ None)
+    """
+    # つなぎは前後の空白を除いて
+    links = parts_of(problem)[index].get("from") or []
+    link = {
+        "id": part_name(problem, index), "index": index,
+        "final": is_final(problem, index),
+        "outputs": part_outputs(problem, index),
+        "inputs": [{name: str(item[name]).strip()
+                    for name in ("part", "output", "column")}
+                   for item in links],
+        "project": project_of(part_problem(problem, index))["path"],
+    }
+
+    return link
+
+
+def chain_of(problem: dict) -> Optional[dict]:
+    """
+    推論の段階のための, 段のつなぎをまとめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    chain: Optional[dict]
+        parts (段の順の part_link の並び), final (最終の答えを決める段の
+        名前), decision (最終の答えの意思決定. 最後の段の受け渡しの推論の
+        decision と同じ値). 段が 1 つなら None
+
+    Raises
+    ----------
+    ValueError
+        機械学習を使わない場合と, 確認に error がある場合
+    """
+    # 段が 1 つなら無し. 全ての段がそろっていること
+    problem = upgrade_problem(problem)
+    if not is_chained(problem):
+        return None
+    if get_value(problem, "ml.use") is not True:
+        raise ValueError(no_ml_message(problem))
+    errors = [item for item in check(problem) if item["level"] == "error"]
+    if errors:
+        raise ValueError(errors_text(errors))
+
+    # 段ごとのつなぎと, 最後の段の意思決定
+    count = len(parts_of(problem))
+    final = build_stages(part_problem(problem, count - 1))
+    chain = {
+        "parts": [part_link(problem, index) for index in range(count)],
+        "final": part_name(problem, count - 1),
+        "decision": final["inference"]["decision"],
+    }
+
+    return chain
+
+
+def stage_needs(
+    problem: dict, part: Optional[Union[str, int]] = None
+) -> dict:
     """
     後ろの 4 つの段階ごとに, 要るかを問題の設定から決める関数
 
@@ -382,6 +548,8 @@ def stage_needs(problem: dict) -> dict:
     ----------
     problem: dict
         問題の設定
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須)
 
     Returns
     ----------
@@ -392,10 +560,14 @@ def stage_needs(problem: dict) -> dict:
     Raises
     ----------
     ValueError
-        バージョンが読めない問題の設定 (handoff と同じ)
+        バージョンが読めない問題の設定 (handoff と同じ) と, 段に分けた
+        問題で段を選ばない場合
     """
-    # 使わない問題と答えていない問題の要否
+    # 段に分けた問題は選んだ段. 使わない問題と答えていない問題の要否
     problem = upgrade_problem(problem)
+    if part is not None:
+        problem = part_problem(problem, part)
+    require_single(problem, "段階ごとの要否")
     use = get_value(problem, "ml.use")
     if use is not True:
         needed = use is not False
@@ -628,6 +800,7 @@ def project_of(problem: dict) -> dict:
         None)
     """
     # 手で崩した値は使わない (絶対パスの文字だけ)
+    require_single(problem, "学習のプロジェクトの記録の読み込み")
     record = problem.get("project")
     record = record if isinstance(record, dict) else {}
     project = {
@@ -663,6 +836,29 @@ def problem_origin(problem: dict) -> Optional[str]:
               and PurePath(value).is_absolute() else None)
 
     return origin
+
+
+def origin_part(problem: dict) -> Optional[str]:
+    """
+    学習のプロジェクトのコピーの, 元の段の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        コピーした問題の設定
+
+    Returns
+    ----------
+    name: Optional[str]
+        元の段の名前 (origin_part. 段に分けた問題から書き出したコピーで
+        なければ None). 推論の段階は元の問題 (problem_origin) からこの段を
+        part_problem で取り出して使う
+    """
+    # 手で崩した値は使わない (空でない文字だけ)
+    value = problem.get("origin_part") if isinstance(problem, dict) else None
+    name = value.strip() if isinstance(value, str) and value.strip() else None
+
+    return name
 
 
 def part_of(problem: dict) -> dict:
@@ -1694,7 +1890,9 @@ def drop_columns(problem: dict) -> list[str]:
     return drop
 
 
-def describe(problem: dict) -> list[str]:
+def describe(
+    problem: dict, part: Optional[Union[str, int]] = None
+) -> list[str]:
     """
     問題の設定を, 課題から行動までの筋道の文にする関数
 
@@ -1702,14 +1900,25 @@ def describe(problem: dict) -> list[str]:
     ----------
     problem: dict
         問題の設定
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段に分けた問題で 1 つの段だけを要約するとき)
 
     Returns
     ----------
     sentences: list[str]
-        要約の文 (答えた項目だけ)
+        要約の文 (答えた項目だけ. 段に分けた問題で段を選ばなければ, 段
+        ごとの文に段の名前を付け, 段のつなぎの文を足す)
     """
-    # 課題と指標 (要らなくなった問いの古い答えは使わない. バージョン 1 は先にバージョン 2 へ移行)
+    # 段を選べばその段. 選ばなければ段ごと (バージョン 1 とバージョン 2 は先に
+    # バージョン 3 へ移行)
     problem = upgrade_problem(problem)
+    if part is not None:
+        problem = part_problem(problem, part)
+    if is_chained(problem):
+        sentences = chained_describe(problem)
+        return sentences
+
+    # 課題と指標 (要らなくなった問いの古い答えは使わない)
     value = active_value
     sentences = []
     if value(problem, "issue.pain"):
@@ -1827,6 +2036,74 @@ def describe(problem: dict) -> list[str]:
         )
 
     return sentences
+
+
+def chained_describe(problem: dict) -> list[str]:
+    """
+    段に分けた問題を, 段ごとの筋道の文にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 2 つ以上)
+
+    Returns
+    ----------
+    sentences: list[str]
+        最後の段の要約に, 前の段の要約 (最後の段と同じ文を除き, 段の名前を
+        付けた文) と段のつなぎの文を足したもの
+    """
+    # 課題に 1 つの文は最後の段の要約から
+    count = len(parts_of(problem))
+    final = describe(part_problem(problem, count - 1))
+    names = [part_name(problem, index) for index in range(count)]
+    sentences = [f"段: {' → '.join(names)}"]
+    for index in range(count):
+        own = describe(part_problem(problem, index))
+        sentences += [f"「{names[index]}」の段: {text}" for text in own
+                      if index == count - 1 and text not in common_texts(
+                          problem, final)
+                      or index < count - 1 and text not in final]
+        links = parts_of(problem)[index].get("from") or []
+        sentences += [
+            f"「{names[index]}」の段の入力 {link.get('column')}: "
+            f"「{link.get('part')}」の段の出力 {link.get('output')}"
+            for link in links if isinstance(link, dict)
+        ]
+        if links:
+            sentences.append(
+                f"「{names[index]}」の段: 学習では本当の観測で学び、推論では"
+                "前の段の予測を受け取るので、結果は学習のときより悪くなる"
+                "ことがあります"
+            )
+    sentences = [text for text in final
+                 if text in common_texts(problem, final)] + sentences
+
+    return sentences
+
+
+def common_texts(problem: dict, final: list[str]) -> list[str]:
+    """
+    最後の段の要約のうち, 前の段の要約にもある文 (課題に 1 つの文) を返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    final: list[str]
+        最後の段の要約
+
+    Returns
+    ----------
+    texts: list[str]
+        1 段目の要約にもある最後の段の要約の文
+    """
+    # 1 段目と最後の段に共通の文
+    first = describe(part_problem(problem, 0))
+    texts = [text for text in final if text in first]
+
+    return texts
 
 
 def ready_text(ready: dict) -> str:

@@ -181,7 +181,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
     kept = copy.deepcopy(old)
     new = upgrade_problem(old)
     assert old == kept
-    assert new["format_version"] == 2
+    assert new["format_version"] == 3
     for legacy, moved in LEGACY_KEYS.items():
         assert get_value(new, moved) == get_value(old, legacy), legacy
         assert get_value(new, legacy) == get_value(old, legacy), legacy
@@ -242,9 +242,9 @@ def test_legacy_names_on_version2() -> None:
     ----------
     None
     """
-    # バージョン 1 の問題の設定への答えの後はバージョン 2
+    # バージョン 1 の問題の設定への答えの後はバージョン 3
     problem = answer(v1_problem(), "ml.target", "promo")
-    assert problem["format_version"] == 2
+    assert problem["format_version"] == 3
     assert get_value(problem, "ml.parts.0.target.column") == "promo"
     assert get_value(problem, "ml.target") == "promo"
     problem = answer(problem, "evaluation.metric", "rmse")
@@ -477,9 +477,10 @@ def test_each_role_checks() -> None:
     assert errors_of(broken) == ["ml.parts.0.role"]
 
 
-def test_one_part_only() -> None:
+def test_parts_shape() -> None:
     """
-    役割が 2 つ以上なら, はっきりしたエラーになることを確かめる関数
+    名前の無い段と崩れた役割の並びが, はっきりしたエラーになることを確かめる
+    関数
 
     Parameters
     ----------
@@ -489,13 +490,14 @@ def test_one_part_only() -> None:
     ----------
     None
     """
-    # 2 つの役割
+    # 名前の無い 2 つの段と, 上に置いたままの使える列
     problem = example_problem("総菜を作る量")
     problem["ml"]["parts"].append(copy.deepcopy(problem["ml"]["parts"][0]))
     found = check(problem)
-    assert [item["id"] for item in found] == ["ml.parts"]
-    assert "1 つだけ" in found[0]["message"]
-    with pytest.raises(ValueError, match="1 つだけ"):
+    assert [item["id"] for item in found] == [
+        "ml.parts.0.id", "ml.parts.1.id", "information"
+    ]
+    with pytest.raises(ValueError, match="段"):
         handoff(problem)
 
     # 並びでない役割と, 辞書でない指標
@@ -577,7 +579,7 @@ def test_newer_version_stops(tmp_path: Path) -> None:
     """
     # 読み込み, 確認, 受け渡し, 答え
     newer = example_problem("総菜を作る量")
-    newer["format_version"] = 3
+    newer["format_version"] = 4
     path = tmp_path / "problem.yaml"
     path.write_text(yaml.safe_dump(newer, allow_unicode=True),
                     encoding="utf-8")

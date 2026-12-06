@@ -2,10 +2,14 @@ import math
 import re
 from typing import Any, Optional
 
+from ml_quest.parts import (
+    PART_SECTIONS, is_chained, part_key, part_name, part_outputs,
+    part_problem, parts_of
+)
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS,
     active_value, applies, choice_fits, get_value, is_answered,
-    upgrade_problem, version_message
+    is_part_item, upgrade_problem, version_message
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, COLLECTS, CONSUMERS, DEMAND_ASSIGNED,
@@ -1361,6 +1365,9 @@ def check(problem: dict) -> list[dict]:
     shape = check_v1(problem) + check_parts(problem)
     if shape:
         return shape
+    if is_chained(problem):
+        found = chained_check(problem)
+        return found
     shape = check_shape(problem)
     if shape:
         return shape
@@ -2842,9 +2849,9 @@ def check_parts(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (並びでない, 辞書でない, 2 つ以上は error)
+        確認 (並びでない, 辞書でない, 段の形の崩れは error)
     """
-    # 今は 1 つだけ (段どうしのつなぎを決めていないため)
+    # 段が 2 つ以上なら段の形, 1 つならつなぎが無いこと
     found: list[dict] = []
     parts = get_value(problem, "ml.parts")
     if parts is None:
@@ -2855,12 +2862,14 @@ def check_parts(problem: dict) -> list[dict]:
         found.append(finding("error", "ml.parts",
                              "ml.parts は役割の辞書の並びにしてください"))
     elif len(parts) > 1:
-        found.append(finding(
-            "error", "ml.parts",
-            f"役割は今は 1 つだけ書けます (ml.parts に {len(parts)} つ"
-            "あります). 問題を分けるか, 1 つにしてください"
-        ))
+        found += chain_shape(problem)
     else:
+        found += [
+            finding("error", key, f"{key} は段が 2 つ以上のときだけ書けます。"
+                    "段が 1 つなら消してください。")
+            for key in ("ml.parts.0.from", "action.part")
+            if get_value(problem, key) is not None
+        ]
         found += [
             finding("error", key, f"{key} は辞書にしてください")
             for key in PART_DICTS
@@ -3152,3 +3161,251 @@ def is_ready(problem: dict) -> bool:
     )
 
     return ready
+
+
+def chain_shape(problem: dict) -> list[dict]:
+    """
+    段に分けた問題の, 段の形の崩れを一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 2 つ以上)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (error. 崩れていれば他の確認はしない)
+    """
+    # 段の名前 (空, 文字でない, 重なる)
+    found = []
+    seen: list[str] = []
+    for index, part in enumerate(parts_of(problem)):
+        key = f"ml.parts.{index}.id"
+        name = part.get("id")
+        if not (isinstance(name, str) and name.strip()):
+            found.append(finding("error", key, "段が 2 つ以上なら、段ごとに"
+                                 "名前を書いてください。"))
+        elif name.strip() in seen:
+            found.append(finding("error", key, f"段の名前「{name.strip()}」"
+                                 "が重なっています。"))
+        else:
+            seen.append(name.strip())
+
+        # つなぎ (3 つの項目が文字の辞書の並び)
+        links = part.get("from")
+        if links is not None and not (isinstance(links, list) and all(
+            isinstance(link, dict) and all(
+                isinstance(link.get(item), str)
+                for item in ("part", "output", "column")
+            ) for link in links
+        )):
+            found.append(finding(
+                "error", f"ml.parts.{index}.from",
+                "つなぎは、前の段の名前 (part)、前の段の出力の列 (output)、"
+                "この段の入力の列 (column) の組の並びにしてください。"
+            ))
+
+    # 段の中に置く項目と最終の答えの段の名前
+    found += [finding("error", key, f"段が 2 つ以上なら、{key} は段の中 "
+                      f"(ml.parts.<番号>.{key}) に書いてください。")
+              for key in PART_SECTIONS if key in problem]
+    final = get_value(problem, "action.part")
+    if final is not None and not isinstance(final, str):
+        found.append(finding("error", "action.part",
+                             "action.part は段の名前にしてください。"))
+
+    return found
+
+
+def chained_check(problem: dict) -> list[dict]:
+    """
+    段に分けた問題の確認を, 段ごとの確認とつなぎの確認から作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 2 つ以上. 形は確かめた後)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (level, id, message) の並び. error, warning, info の順
+    """
+    # 段ごとの確認 (項目の場所を段の場所に, 文の頭に段の名前). 課題に
+    # 1 つの答えの確認は最後の段から
+    count = len(parts_of(problem))
+    found = []
+    for index in range(count):
+        name = part_name(problem, index)
+        for item in check(part_problem(problem, index)):
+            key = str(item["id"])
+            if is_part_item(key) or key == PART:
+                message = item["message"].replace(
+                    f"{PART}.", f"ml.parts.{index}."
+                )
+                found.append(finding(item["level"], part_key(index, key),
+                                     f"「{name}」の段: {message}"))
+            elif index == count - 1 and item not in found:
+                found.append({**item, "message": item["message"].replace(
+                    f"{PART}.", f"ml.parts.{index}."
+                )})
+
+    # つなぎと最終の答えの確認
+    found += chain_findings(problem)
+    found = [item for level in ("error", "warning", "info")
+             for item in found if item["level"] == level]
+
+    return found
+
+
+def chain_findings(problem: dict) -> list[dict]:
+    """
+    段のつなぎと最終の答えを決める段の食い違いを一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 2 つ以上. 形は確かめた後)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認の並び
+    """
+    # 最終の答えを決める段 (空, 知らない段, 最後の段でない)
+    count = len(parts_of(problem))
+    names = [part_name(problem, index) for index in range(count)]
+    found = []
+    final = get_value(problem, "action.part")
+    if get_value(problem, "ml.use") is not True:
+        return found
+    if not is_answered(final):
+        found.append(finding("error", "action.part",
+                             "最終の答えをどの段の出力から決めるかを選んで"
+                             "ください。"))
+    elif final.strip() not in names:
+        found.append(finding("error", "action.part",
+                             f"「{final}」という段はありません。"))
+    elif final.strip() != names[-1]:
+        found.append(finding("error", "action.part",
+                             "最終の答えは最後の段の出力から決めます。"
+                             f"最後の段「{names[-1]}」を選ぶか、段の順を"
+                             "直してください。"))
+
+    # 前の段に置ける役割 (列の予測で, 何期先の当て方が range でない)
+    for index in range(count - 1):
+        projected = part_problem(problem, index)
+        if not is_column_part(projected):
+            found.append(finding(
+                "error", f"ml.parts.{index}.role",
+                f"「{names[index]}」の段: 前の段に置けるのは、表の列を予測"
+                "する段だけです (出力の列の名前が決まるため)。"
+            ))
+        elif active_value(projected, f"{PART}.horizon_mode") == "range":
+            found.append(finding(
+                "error", f"ml.parts.{index}.horizon_mode",
+                f"「{names[index]}」の段: 何期先までをまとめて当てる段は、"
+                "出力の列が期ごとに分かれるので前の段に置けません。"
+            ))
+
+    # 1 段目のつなぎ (前の段が無い)
+    if parts_of(problem)[0].get("from") is not None:
+        found.append(finding("error", "ml.parts.0.from",
+                             f"「{names[0]}」の段: 1 段目には前の段が無いので"
+                             "、つなぎを消してください。"))
+
+    # 段ごとのつなぎと, 使われない出力
+    used: set = set()
+    for index in range(1, count):
+        found += link_findings(problem, index, names, used)
+    for index in range(count - 1):
+        unused = [output for output in part_outputs(problem, index)
+                  if (names[index], output) not in used]
+        if unused:
+            found.append(finding(
+                "warning", f"ml.parts.{index}.target",
+                f"「{names[index]}」の段の出力 {', '.join(unused)} は、"
+                "後ろのどの段の入力にもつないでいません。"
+            ))
+
+    return found
+
+
+def link_findings(
+    problem: dict, index: int, names: list[str], used: set
+) -> list[dict]:
+    """
+    1 つの段のつなぎの食い違いを一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号 (1 以上)
+    names: list[str]
+        段の名前の並び
+    used: set
+        使われた前の段の出力 (段の名前と列の組. 書き足す)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認の並び
+    """
+    # つなぎが無い段は前の段と切れている
+    key = f"ml.parts.{index}.from"
+    name = names[index]
+    links = get_value(problem, key) or []
+    if not links:
+        found = [finding("error", key,
+                         f"「{name}」の段: 前の段の出力のどれを入力に使うか"
+                         "を選んでください。")]
+        return found
+
+    # 前の段の出力, この段の使える列, 重なり
+    projected = part_problem(problem, index)
+    known = active_value(projected, "information.known") or []
+    own = part_outputs(problem, index)
+    found = []
+    columns: list[str] = []
+    for link in links:
+        source, output, column = (link["part"].strip(),
+                                  link["output"].strip(),
+                                  link["column"].strip())
+        if source not in names[:index]:
+            found.append(finding("error", key, (
+                f"「{name}」の段: 「{source}」はこの段より前の段に"
+                "ありません。"
+            )))
+            continue
+        used.add((source, output))
+        if output not in part_outputs(problem, names.index(source)):
+            found.append(finding("error", key, (
+                f"「{name}」の段: {output} は「{source}」の段の出力に"
+                "ありません。"
+            )))
+        if column in own:
+            found.append(finding("error", key, (
+                f"「{name}」の段: {column} はこの段で予測する列なので、"
+                "入力にできません。"
+            )))
+        elif column not in known:
+            found.append(finding("error", key, (
+                f"「{name}」の段: {column} をこの段の予測の時点で分かる"
+                "列 (known) にも入れてください。"
+            )))
+        if column in columns:
+            found.append(finding("error", key, (
+                f"「{name}」の段: {column} に 2 つの出力をつないでいます。"
+            )))
+        columns.append(column)
+    found.append(finding(
+        "info", key,
+        f"「{name}」の段は、学習では本当の観測で学び、推論では前の段の予測を"
+        "受け取ります。予測には外れがあるので、結果は学習のときより悪く"
+        "なることがあります。"
+    ))
+
+    return found

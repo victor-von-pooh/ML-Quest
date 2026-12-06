@@ -5,6 +5,7 @@ import pandas as pd
 
 from ml_quest.check import is_rank_part
 from ml_quest.data import import_eda
+from ml_quest.parts import require_single
 from ml_quest.problem import active_value, get_value, upgrade_problem
 from ml_quest.questions import PART
 
@@ -197,6 +198,9 @@ def rank_encoding(
     FileNotFoundError
         反応の表が無い場合
     """
+    # 段に分けた問題は段を選んでから
+    require_single(problem, "ランキングの入力の大きさ")
+
     # ランキングで学習しなければ求めない
     problem = upgrade_problem(problem)
     if not is_rank_part(problem):

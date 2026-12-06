@@ -11,12 +11,17 @@ import uuid
 import pandas as pd
 import yaml
 
+from ml_quest.parts import (
+    PART_SECTIONS, is_chained, link_choices, local_key, merge_part,
+    part_index, part_key, part_name, part_problem, parts_of
+)
 from ml_quest.questions import (
-    BASELINE_TYPES, BY_ID, METRIC_TITLES, PART, QUESTIONS, V1_METRICS
+    BASELINE_TYPES, BY_ID, FINAL_PART_QUESTION, METRIC_TITLES, PART,
+    PART_LINKS_QUESTION, PART_NAME_QUESTION, QUESTIONS, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 # バージョン 1 の場所と, バージョン 2 で移した先 (バージョン 1 の名前でも読み書きできるように)
 LEGACY_KEYS = {
@@ -474,6 +479,9 @@ def active_value(problem: dict, key: str) -> Any:
     # タスクを変えた後の時刻の列などの除外 (バージョン 1 は先にバージョン 2 へ移行)
     if isinstance(problem, dict) and problem.get("format_version") == 1:
         problem = upgrade_problem(problem)
+    if is_chained(problem):
+        value = chained_value(problem, key)
+        return value
     key = current_key(problem, key)
     question = BY_ID.get(key)
     value = get_value(problem, key)
@@ -551,8 +559,12 @@ def questions(problem: dict) -> list[dict]:
         choices) に,
         value, answered, applies を足したものの並び
     """
-    # 画面に出す順 (バージョン 1 は先にバージョン 2 へ移行)
+    # 画面に出す順 (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行).
+    # 段に分けた問題は段ごとに
     problem = upgrade_problem(problem)
+    if is_chained(problem):
+        items = chained_questions(problem)
+        return items
     items = []
     for question in QUESTIONS:
         value = get_value(problem, question["id"])
@@ -568,6 +580,109 @@ def questions(problem: dict) -> list[dict]:
         item["answered"] = is_answered(value)
         item["applies"] = applies(problem, question)
         items.append(item)
+
+    return items
+
+
+def is_part_item(key: str) -> bool:
+    """
+    段が 1 つの問題の問いの識別子が, 段ごとの問いかを返す関数
+
+    Parameters
+    ----------
+    key: str
+        問いの識別子
+
+    Returns
+    ----------
+    own: bool
+        役割の答えか, 段の中に置く項目 (data, information) なら True
+    """
+    # 役割の場所と段の中の項目
+    own = key.startswith(f"{PART}.") or key.split(".")[0] in PART_SECTIONS
+
+    return own
+
+
+def part_item(template: dict, index: int, problem: dict) -> dict:
+    """
+    段に分けた問題だけの問いを, 段の場所と今の答えで作る関数
+
+    Parameters
+    ----------
+    template: dict
+        問いの雛形 (PART_NAME_QUESTION など)
+    index: int
+        段の番号 (段に依らない問いは None)
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    item: dict
+        問い (段の場所の識別子, 今の答え, 答えたか, 要るか, 段の番号)
+    """
+    # 識別子の番号を段の番号に
+    item = copy.deepcopy(template)
+    if index is not None:
+        item["id"] = part_key(index, item["id"])
+    value = get_value(problem, item["id"])
+    item.setdefault("choices", [])
+    item["value"] = copy.deepcopy(value)
+    item["answered"] = is_answered(value)
+    item["applies"] = get_value(problem, "ml.use") is True
+    item["part"] = index
+
+    return item
+
+
+def chained_questions(problem: dict) -> list[dict]:
+    """
+    段に分けた問題の問いの並びを返す関数
+
+    課題に 1 つの問いの前半, 段ごとの問い, 課題に 1 つの問いの後半の順
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 2 つ以上)
+
+    Returns
+    ----------
+    items: list[dict]
+        問い (questions と同じ形に段の番号 part を足したもの)
+    """
+    # 課題に 1 つの問いは最後の段の答えで決める. 機械学習を使うかまでが前半
+    count = len(parts_of(problem))
+    final = part_problem(problem, count - 1)
+    common = [{**item, "part": None} for item in questions(final)
+              if not is_part_item(item["id"])]
+    early = [item for item in common
+             if item["section"] <= 4 or item["id"] in ("ml.use", "ml.reason")]
+    late = [item for item in common if item not in early]
+
+    # 段ごとの問い (段の名前, 2 段目からはつなぎ, 段の問い)
+    middle = []
+    for index in range(count):
+        middle.append(part_item(PART_NAME_QUESTION, index, problem))
+        if index > 0:
+            links = part_item(PART_LINKS_QUESTION, index, problem)
+            links["choices"] = link_choices(problem, index)
+            middle.append(links)
+        middle += [{**item, "id": part_key(index, item["id"]),
+                    "part": index}
+                   for item in questions(part_problem(problem, index))
+                   if is_part_item(item["id"])]
+
+    # 最終の答えを決める段は損得の前
+    names = [part_name(problem, index) for index in range(count)]
+    final_part = part_item(FINAL_PART_QUESTION, None, problem)
+    final_part["choices"] = [{"value": name, "label": name}
+                             for name in names]
+    place = next((number for number, item in enumerate(late)
+                  if item["section"] >= 7), len(late))
+    late.insert(place, final_part)
+    items = early + middle + late
 
     return items
 
@@ -975,6 +1090,9 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     """
     # バージョン 1 は先にバージョン 2 へ移行 (バージョン 1 の名前の問いは移した先). 知らない問いはエラー
     problem = upgrade_problem(problem)
+    if is_chained(problem):
+        updated = chained_answer(problem, key, value)
+        return updated
     key = current_key(problem, key)
     if key not in BY_ID:
         raise ValueError(f"{key} という問いはありません")
@@ -995,6 +1113,204 @@ def answer(problem: dict, key: str, value: Any) -> dict:
             set_value(updated, f"data.{name}", None)
 
     return updated
+
+
+def chained_value(problem: dict, key: str) -> Any:
+    """
+    段に分けた問題で, 問いが今の答えのもとで要る場合だけ答えを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    key: str
+        問いの識別子 (段の場所)
+
+    Returns
+    ----------
+    value: Any
+        答え (要らない問いの古い答えは None. 段の問いはその段の答え,
+        課題に 1 つの問いは最後の段の答えで決める)
+    """
+    # 段の名前, つなぎ, 最終の答えの段はそのまま
+    index, local = local_key(key)
+    count = len(parts_of(problem))
+    if key == "action.part" or local in (f"{PART}.id", f"{PART}.from") or (
+        index is not None and index >= count
+    ):
+        value = get_value(problem, key)
+        return value
+    chosen = count - 1 if index is None else index
+    value = active_value(part_problem(problem, chosen), local)
+
+    return value
+
+
+def chained_answer(problem: dict, key: str, value: Any) -> dict:
+    """
+    段に分けた問題の問いに答えて, 新しい問題の設定を返す関数
+
+    段ごとの問いは段を取り出して答えてから戻す. 元は変えない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 2 つ以上)
+    key: str
+        問いの識別子 (段の場所)
+    value: Any
+        答え (None か空で答えを消す)
+
+    Returns
+    ----------
+    updated: dict
+        答えを入れた問題の設定
+    """
+    # 最終の答えを決める段と, 段の名前とつなぎ
+    count = len(parts_of(problem))
+    index, local = local_key(key)
+    if key == "action.part":
+        updated = final_part_answer(problem, value)
+        return updated
+    if index is not None and index >= count:
+        raise ValueError(f"{key} という問いはありません")
+    if index is not None and local == f"{PART}.id":
+        updated = part_name_answer(problem, index, value)
+        return updated
+    if index is not None and local == f"{PART}.from":
+        if index == 0:
+            raise ValueError("1 段目には前の段が無いので、つなぎは書けません。")
+        updated = copy.deepcopy(problem)
+        set_value(updated, key, clean_links(value, key))
+        return updated
+
+    # バージョン 1 の名前は段を決められない. 段ごとの問いは段から, 課題に
+    # 1 つの問いは最後の段から
+    if key in LEGACY_KEYS:
+        raise ValueError(
+            f"{key} はバージョン 1 の名前です。段に分けた問題では "
+            "ml.parts.<番号>. から始まる名前で答えてください。"
+        )
+    chosen = count - 1 if index is None else index
+    if index is None and is_part_item(local):
+        raise ValueError(
+            f"{key} は段ごとの問いです。ml.parts.<番号>.{key} で答えて"
+            "ください。"
+        )
+    projected = answer(part_problem(problem, chosen), local, value)
+    updated = merge_part(problem, chosen, projected)
+
+    return updated
+
+
+def final_part_answer(problem: dict, value: Any) -> dict:
+    """
+    最終の答えを決める段の答えを入れる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    value: Any
+        段の名前 (None か空で答えを消す)
+
+    Returns
+    ----------
+    updated: dict
+        答えを入れた問題の設定
+    """
+    # 段の名前のどれか
+    value = clean_text(value, "action.part")
+    names = [part_name(problem, index)
+             for index in range(len(parts_of(problem)))]
+    if value is not None and value not in names:
+        raise ValueError(f"「{value}」という段はありません。")
+    updated = copy.deepcopy(problem)
+    set_value(updated, "action.part", value)
+
+    return updated
+
+
+def part_name_answer(problem: dict, index: int, value: Any) -> dict:
+    """
+    段の名前の答えを入れ, その段を指す名前も替える関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号
+    value: Any
+        段の名前
+
+    Returns
+    ----------
+    updated: dict
+        答えを入れた問題の設定 (つなぎと最終の答えの段の名前も新しい名前)
+    """
+    # 空と重なる名前は断る (段が 2 つ以上なら名前は必須)
+    name = clean_text(value, f"ml.parts.{index}.id")
+    name = " ".join(name.split()) if name else None
+    if name is None:
+        raise ValueError("段の名前を書いてください。")
+    others = [part_name(problem, other)
+              for other in range(len(parts_of(problem))) if other != index]
+    if name in others:
+        raise ValueError(f"「{name}」という段は既にあります。")
+
+    # 古い名前を指すつなぎと最終の答えの段
+    old = part_name(problem, index)
+    updated = copy.deepcopy(problem)
+    set_value(updated, f"ml.parts.{index}.id", name)
+    for part in parts_of(updated):
+        links = part.get("from") if isinstance(part, dict) else None
+        for link in links if isinstance(links, list) else []:
+            if isinstance(link, dict) and link.get("part") == old:
+                link["part"] = name
+    if get_value(updated, "action.part") == old:
+        set_value(updated, "action.part", name)
+
+    return updated
+
+
+def clean_links(value: Any, key: str) -> Optional[list[dict]]:
+    """
+    段のつなぎの答えを確かめ, 入れる形にする関数
+
+    Parameters
+    ----------
+    value: Any
+        part, output, column の辞書の並び
+    key: str
+        問いの識別子 (エラーの文に使う)
+
+    Returns
+    ----------
+    links: Optional[list[dict]]
+        前後の空白を除いたつなぎの並び (空なら None)
+    """
+    # 3 つの項目が全て空でない文字
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError(f"{key} は前の段の出力と入力の列の組の並びにして"
+                         "ください。")
+    links = []
+    for item in value:
+        names = [item.get(name) if isinstance(item, dict) else None
+                 for name in ("part", "output", "column")]
+        if not all(isinstance(name, str) and name.strip()
+                   for name in names):
+            raise ValueError(
+                f"{key} の組は、前の段の名前 (part)、前の段の出力の列 "
+                "(output)、この段の入力の列 (column) を全て書いてください。"
+            )
+        links.append(dict(zip(("part", "output", "column"),
+                              [str(name).strip() for name in names])))
+    links = links or None
+
+    return links
 
 
 def load_problem(path: Union[str, Path]) -> dict:
@@ -1039,8 +1355,9 @@ def load_problem(path: Union[str, Path]) -> dict:
 
 def upgrade_problem(problem: dict, name: str = "") -> dict:
     """
-    バージョン 1 の問題の設定をバージョン 2 に移す関数
+    バージョン 1 とバージョン 2 の問題の設定をバージョン 3 に移す関数
 
+    バージョン 2 は format_version だけを替える (段が 1 つのバージョン 3).
     バージョン 1 の値は全て移す. バージョン 1 が前提にしていた答え (列の予測, 1 件は行,
     正解はデータの列, 一から学習) は埋める. 元は変えない
 
@@ -1054,7 +1371,7 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     Returns
     ----------
     upgraded: dict
-        バージョン 2 の問題の設定 (バージョン 2 なら受け取ったもの)
+        バージョン 3 の問題の設定 (バージョン 3 なら受け取ったもの)
 
     Raises
     ----------
@@ -1066,10 +1383,12 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     message = version_message(problem, name)
     if message:
         raise ValueError(message)
-    if problem["format_version"] != 1:
+    if problem["format_version"] == FORMAT_VERSION:
         return problem
     upgraded = copy.deepcopy(problem)
     upgraded["format_version"] = FORMAT_VERSION
+    if problem["format_version"] == 2:
+        return upgraded
 
     # 役割の項目の取り出し (空の項目も元の場所から削除. 知らない項目は
     # ml に残す). バージョン 1 の 4 つの他の指標は移さず, バージョン 1 の場所に残して確認
@@ -1121,7 +1440,7 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
 # 答えのバージョンから除く項目 (名前, 時刻, 場所の記録, データの場所, データの分析の
 # 段階の書き出しの結果)
 VERSION_EXCLUDED = (
-    "name", "created_at", "updated_at", "project", "origin",
+    "name", "created_at", "updated_at", "project", "origin", "origin_part",
     "data.source", "data.origin", "data.recipe", "data.export"
 )
 
@@ -1196,6 +1515,15 @@ def answer_version(problem: dict) -> str:
     for key in VERSION_EXCLUDED:
         remove_value(content, key.split("."))
 
+    # 段の中の場所の記録とデータの場所も除く. 段が 1 つの問題はバージョン 2
+    # として (移す前と同じバージョンに)
+    for part in parts_of(content):
+        for key in VERSION_EXCLUDED:
+            if isinstance(part, dict) and key.split(".")[0] in PART_SECTIONS:
+                remove_value(part, key.split("."))
+    if not is_chained(content):
+        content["format_version"] = 2
+
     # 値の正規化と, 鍵の順をそろえた文字列の sha256
     text = json.dumps(normalize_value(content), sort_keys=True,
                       ensure_ascii=False, separators=(",", ":"))
@@ -1234,6 +1562,11 @@ def version_message(problem: Any, name: str) -> Optional[str]:
                    "が 1 以上の整数でありません)")
     elif version > FORMAT_VERSION:
         message = newer_message(version, name)
+    elif version < 3 and len(parts_of(problem)) > 1:
+        where = f" ({name})" if name else ""
+        message = (f"バージョン {version} の問題のファイル{where}には、機械学習の"
+                   "役割を 1 つだけ書けます。段に分けるなら format_version "
+                   "を 3 にしてください。")
 
     return message
 

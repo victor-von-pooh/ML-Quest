@@ -686,8 +686,12 @@ QUESTIONS: list[dict[str, Any]] = [
     # 3. 分解
     {"id": "decomposition", "section": 3, "kind": "levers",
      "required": True, "title": "課題を生んでいる要因と, 打てる手は何ですか",
-     "help": "要因ごとに打てる手を書き, その手を機械学習で手伝えるかを選びます. 機械学習で手伝わない手も書く (比べるため). 例: 作る"
-             "量が勘で決まる → 作る量を予測から決める (機械学習で手伝う)"},
+     "help": "要因ごとに打てる手を書き、その手を機械学習で手伝えるかを選びます。"
+             "機械学習で手伝わない手も書きます (比べるため)。例: 作る量が勘で"
+             "決まる → 作る量を予測から決める (機械学習で手伝う)。手伝う手が 1 "
+             "回の予測で決まらないなら、段に分けて解けます (例: 3 日後の天気の"
+             "状態を予測し、その状態から傘が要るかを決める)。段は機械学習の役割"
+             "を答えた後に「段を足す」で足します。"},
 
     # 4. 決めること (機械学習を使うかに関わらず, 課題を解くために決めること)
     {"id": "action.what", "section": 4, "kind": "text", "required": True,
@@ -1319,3 +1323,28 @@ for question in QUESTIONS:
 
 # 問いの識別子から問い
 BY_ID = {question["id"]: question for question in QUESTIONS}
+
+# 段に分けた問題だけの問い (段の名前, つなぎ, 最終の答えを決める段). 識別子の
+# 番号は段ごとに替え, 選択肢は段の答えから作る
+PART_NAME_QUESTION: dict[str, Any] = {
+    "id": "ml.parts.0.id", "section": 5, "kind": "text", "required": True,
+    "multiline": False, "title": "この段の名前は何ですか",
+    "help": "段を見分ける名前です。問題の中で重ならない名前にします。"
+            "例: 3 日後の天気、傘",
+}
+PART_LINKS_QUESTION: dict[str, Any] = {
+    "id": "ml.parts.0.from", "section": 5, "kind": "links", "required": True,
+    "multiline": False,
+    "title": "前の段の出力のどれを、この段の入力に使いますか",
+    "help": "前の段の出力の列と、この段の入力の列を組にします。入力の列は、"
+            "この段の予測の時点で分かる列にも入れます。学習では本当の観測で"
+            "学び、推論では前の段の予測を受け取るので、結果は学習のときより"
+            "悪くなることがあります。例: 3 日後の天気の段の降水量を、この段の"
+            "降水量に入れる",
+}
+FINAL_PART_QUESTION: dict[str, Any] = {
+    "id": "action.part", "section": 7, "kind": "choice", "required": True,
+    "multiline": False, "title": "最終の答えは、どの段の出力から決めますか",
+    "help": "決めることの損得は、この段の出力に当てはめます。最後の段を"
+            "選びます (前の段の出力は次の段が使うため)。",
+}
