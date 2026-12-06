@@ -5,7 +5,8 @@ from typing import Any, Optional
 from ml_quest.check import (
     check_group, check_group_k, finding, is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part, is_items_part,
-    is_policy_part, is_price_part, is_ready_group_part, is_uplift_part
+    is_policy_part, is_price_part, is_ready_group_part, is_uplift_part,
+    undecided_columns
 )
 from ml_quest.data import EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES
 from ml_quest.handoff import export_split, export_stages, project_of
@@ -689,7 +690,8 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
         problem (反映した問題の設定 (バージョン 2). レシピも data.recipe に持つ.
         書き出しの設定は data.export),
         changes (変えた点の文), conflicts (確認の形の食い違い),
-        choices (列ごとの選ぶ問い. 分からない列をレシピで使った場合)
+        choices (列ごとの選ぶ問い. 分からない列か, 分かる列を答えたのに
+        決めていない列をレシピで使った場合)
     """
     # 目的の列とタスク (新しい目的の列は列の使い方から外す. バージョン 1 は先に
     # 移す). ファイルの組の役割は書き出しの設定
@@ -739,6 +741,8 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     if target and old_target and target != old_target and (
         old_target not in dropped
     ):
+        choices = [item for item in choices
+                   if item["column"] != old_target]
         choices.append({
             "column": old_target, "options": ["drop", "known"],
             "message": f"{old_target} は前の目的変数で, レシピで使っています. "
@@ -1342,6 +1346,19 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
         for name in active_value(problem, "information.unknown") or []
         if name not in dropped
     ]
+
+    # 分かる列を答えたのに決めていない列を使う (下書きは落とすので, 使う
+    # なら分かる列に移す. 相手をまとめる列は分割に使うので除く)
+    group = active_value(problem, f"{PART}.group_column")
+    if active_value(problem, "information.known"):
+        choices += [
+            {"column": name, "options": ["known", "drop"],
+             "message": f"{name} は予測の時点で使ってよいか決めていない列"
+                        "ですが, レシピで使っています. 分かる列に移しますか, "
+                        "レシピで削除しますか"}
+            for name in undecided_columns(problem)
+            if name not in dropped and name != group
+        ]
 
     # 決める時点で分からない期の値と, 時系列の分割
     min_lag = active_value(problem, f"{PART}.available_lag")
