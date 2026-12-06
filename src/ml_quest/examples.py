@@ -3,7 +3,8 @@ from typing import Any, Optional
 from ml_quest.problem import active_value, answer, new_problem
 from ml_quest.questions import PART
 
-# 見本の答え (架空の課題. 問いの順). 量を決める予測, 対象を選ぶ分類,
+# 問題の例の答え (架空の課題. 問いの順). テストと画面の E2E テストで使う.
+# 量を決める予測, 対象を選ぶ分類,
 # 学習する画像の分類, 今ある記録から効果を見積もる,
 # 既製のモデルをそのまま使う画像の分類, 既製の埋め込みの写真のグループ分け,
 # 既製の埋め込みで似た写真を探す, 機械学習を使わない出口
@@ -406,12 +407,12 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
 
 def example_problem(name: str) -> dict:
     """
-    見本の問題の設定を作る関数
+    問題の例 (テストと例のための架空の課題) の問題の設定を作る関数
 
     Parameters
     ----------
     name: str
-        見本の名前 (EXAMPLES のキー)
+        問題の例の名前 (EXAMPLES のキー)
 
     Returns
     ----------
@@ -420,7 +421,7 @@ def example_problem(name: str) -> dict:
     """
     # 問いの順の答え
     if name not in EXAMPLES:
-        raise ValueError(f"{name} という見本はありません")
+        raise ValueError(f"{name} という問題の例はありません")
     problem = new_problem(name)
     for key, value in EXAMPLES[name]:
         problem = answer(problem, key, value)
@@ -433,39 +434,39 @@ def find_example(
     task: Optional[str] = None, answers: Optional[dict[str, Any]] = None
 ) -> str:
     """
-    答えが合う最初の見本の名前を返す関数
+    答えが合う最初の問題の例の名前を返す関数
 
-    見本の名前は変わることがあるので, 見本を使うテストや画面の E2E テストは,
-    名前を写さずに作り方, 役割, タスクの答えで見本を選ぶ
+    問題の例の名前は変わることがあるので, 問題の例を使うテストや画面の E2E
+    テストは, 名前を写さずに作り方, 役割, タスクの答えで問題の例を選ぶ
 
-    例: 機械学習を使わない見本は find_example(None, None),
-    一から学習する分類の見本は find_example("scratch", "predict",
+    例: 機械学習を使わない問題の例は find_example(None, None),
+    一から学習する分類の問題の例は find_example("scratch", "predict",
     "classification")
 
     Parameters
     ----------
     method: Optional[str]
-        作り方 (scratch, pretrained など. 機械学習を使わない見本は None)
+        作り方 (scratch, pretrained など. 機械学習を使わない問題の例は None)
     role: Optional[str] = "predict"
-        役割 (機械学習を使わない見本は None)
+        役割 (機械学習を使わない問題の例は None)
     task: Optional[str] = None
         列の予測のタスク (classification, forecasting など. 問わなければ None)
     answers: Optional[dict[str, Any]] = None
-        問いの識別子と値の組. 作り方, 役割, タスクが同じ見本を絞るとき
+        問いの識別子と値の組. 作り方, 役割, タスクが同じ問題の例を絞るとき
         に足す (例: 解約の引き止めと図形の写真の仕分けは, 結果を使う相手の
         答え `{f"{PART}.consumer": "human"}` で分かれる). 問わなければ None
 
     Returns
     ----------
     name: str
-        見本の名前 (EXAMPLES の並びで最初に合うもの)
+        問題の例の名前 (EXAMPLES の並びで最初に合うもの)
 
     Raises
     ----------
     LookupError
-        合う見本が無い場合
+        合う問題の例が無い場合
     """
-    # 作り方と役割は一致 (無い見本は None), タスクは指定したときだけ比べる
+    # 作り方と役割は一致 (無い問題の例は None), タスクは指定したときだけ比べる
     for name in EXAMPLES:
         problem = example_problem(name)
         if active_value(problem, f"{PART}.method") != method:
@@ -481,5 +482,5 @@ def find_example(
             continue
         return name
     raise LookupError(
-        f"合う見本がありません: {method}, {role}, {task}, {answers}"
+        f"合う問題の例がありません: {method}, {role}, {task}, {answers}"
     )
