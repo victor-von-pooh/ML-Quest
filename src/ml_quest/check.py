@@ -1016,9 +1016,12 @@ def check_decision(problem: dict) -> list[dict]:
         found += amount_range(field, value)
     found += option_findings(decision)
 
-    # 今のやり方の書き方と行動の型 (k 期前と平均は量だけ)
+    # 今のやり方の書き方と行動の型 (k 期前と平均は量と, 意思決定しない
+    # 予測だけ)
     current = active_value(problem, "action.current") or {}
-    if current.get("type") in ("lag", "mean") and kind != "quantity":
+    if current.get("type") in ("lag", "mean") and kind not in (
+        "quantity", "none"
+    ):
         found.append(finding(
             "error", "action.current",
             f"{DECISION_NAMES[kind]}の今のやり方は行動したかの列で書いて"

@@ -39,6 +39,11 @@ POSITIVE = $positive
 # 今のやり方は決める時点までに分かる値で, horizon 期先の値を答える
 LEAD = $lead
 
+# まとめて予測する正解の列 (データセットの targets. 1 つなら空) と, 1〜N 期先
+# の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列ごとに作る
+TARGETS = $targets
+RANGE = $range
+
 # 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
 # 列にも広げる)
 BETTER = $better
@@ -88,38 +93,48 @@ def matched_current(
         分割の名前
     frame: pd.DataFrame
         元のデータ
-    current: pd.Series
-        元のデータの行ごとの今のやり方の値
-    target: pd.Series
-        元のデータの行ごとの目的の値 (分類はクラスの番号)
+    current: pd.Series | pd.DataFrame
+        元のデータの行ごとの今のやり方の値 (正解の列が複数なら列ごと)
+    target: pd.Series | pd.DataFrame
+        元のデータの行ごとの目的の値 (分類はクラスの番号. 正解の列が
+        複数なら列ごと)
 
     Returns
     ----------
-    found: pd.Series
+    found: pd.Series | pd.DataFrame
         分割の行の順の今のやり方の値 (見つからない行と, 同じ値の行で
-        今のやり方が違う行は欠損)
+        今のやり方が違う行は欠損. 正解の列が複数なら列ごと)
     """
     # 元のデータの前処理した値 (データセットに時刻の列が残っていれば時刻も)
     # と, 同じ値の行で 1 つに決まる今のやり方
-    columns = [*dataset.features, TARGET]
+    names = TARGETS or [TARGET]
+    targets = target.to_frame(TARGET) if target.ndim == 1 else target
+    columns = [*dataset.features, *names]
     raw = dataset.transform(frame)
-    raw[TARGET] = target.to_numpy()
+    for name in names:
+        raw[name] = targets[name].to_numpy()
     if TIME_COLUMN in dataset.frames[split] and TIME_COLUMN in frame:
         columns.append(TIME_COLUMN)
         raw[TIME_COLUMN] = pd.to_datetime(frame[TIME_COLUMN]).to_numpy()
     raw = row_keys(raw, columns)
-    raw["__current__"] = current.to_numpy()
-    grouped = raw.dropna().groupby(columns)["__current__"]
-    table = pd.DataFrame({"count": grouped.nunique(),
-                          "__current__": grouped.first()})
-    table = table[table["count"] == 1].drop(columns="count").reset_index()
+    values = (current.to_frame("__current__") if current.ndim == 1
+              else current.add_prefix("__current__"))
+    picked = list(values.columns)
+    for name in picked:
+        raw[name] = values[name].to_numpy()
+    grouped = raw.dropna().groupby(columns)[picked]
+    single = grouped.nunique().max(axis=1) == 1
+    table = grouped.first()[single].reset_index()
 
     # 分割の行の順に引く (left の merge は左の並びのまま)
     rows = dataset.frames[split].copy()
     if TIME_COLUMN in columns:
         rows[TIME_COLUMN] = pd.to_datetime(rows[TIME_COLUMN])
     rows = row_keys(rows, columns)
-    found = rows.merge(table, on=columns, how="left")["__current__"]
+    found = rows.merge(table, on=columns, how="left")[picked]
+    if current.ndim == 1:
+        return found["__current__"]
+    found.columns = list(current.columns)
 
     return found
 
@@ -151,13 +166,19 @@ def compare_baseline(
         今のやり方の名前 (name) と, 分割ごとの行の順の今のやり方の値
         (splits. 結果の良し悪しの判定の表にも並べる). 比べなければ None
     """
-    # 比べられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう)
+    # 比べられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう.
+    # 正解の列が 1 つのデータセットの targets は空かその列だけ)
+    targets = list(dataset.targets or [])
+    targets = targets if len(targets) > 1 else []
     reason = None
     if not DATA_FILE.exists():
         reason = f"{DATA_FILE} がありません"
-    elif dataset.target != TARGET:
+    elif dataset.target != (TARGETS or [TARGET])[0]:
         reason = (f"データセットの目的変数 {dataset.target} が問題の "
-                  f"{TARGET} と違います")
+                  f"{(TARGETS or [TARGET])[0]} と違います")
+    elif targets != TARGETS:
+        reason = (f"データセットの正解の列 {dataset.targets} が問題の "
+                  f"{TARGETS} と違います")
     elif not dataset.features:
         reason = "学習に使う列が無いので, 元のデータの行とそろえられません"
     if reason:
@@ -183,7 +204,9 @@ def compare_baseline(
     # 分割ごとに, 今のやり方の分かる行だけで比べる
     model = model.cpu().eval()
     for split, found in found_rows.items():
-        keep = torch.tensor(found.notna().to_numpy())
+        # 正解の列が複数なら, 全ての列の今のやり方が分かる行
+        known = found.notna() if found.ndim == 1 else found.notna().all(1)
+        keep = torch.tensor(known.to_numpy())
         if not bool(keep.any()):
             experiment.logger.info(
                 f"{split}: 今のやり方と比べられる行がありません (元のデータ"
@@ -193,7 +216,7 @@ def compare_baseline(
         x, y = dataset.tensors(split)
         with torch.no_grad():
             output = model(x[keep])
-        base = torch.tensor(found[found.notna()].to_numpy(dtype="float64"))
+        base = torch.tensor(found[known].to_numpy(dtype="float64"))
         row = {"rows": int(keep.sum()), "split_rows": len(found),
                **scores(output, y[keep], base, center, scale)}
         save_evaluation(
@@ -213,7 +236,9 @@ def compare_baseline(
 # 回帰と予測: 今のやり方の値は目的の値と同じ単位
 REGRESSION_VALUES = '''
 
-def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
+def current_values(
+    frame: pd.DataFrame, classes: list
+) -> pd.Series | pd.DataFrame:
     """
     元のデータの行ごとに, 今のやり方の値を作る関数
 
@@ -223,6 +248,45 @@ def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
         元のデータ
     classes: list
         分類とそろえるための引数 (使わない)
+
+    Returns
+    ----------
+    values: pd.Series | pd.DataFrame
+        今のやり方の値 (前の期の値が無い行は欠損. 正解の列が複数なら
+        TARGETS の列ごと)
+    """
+    # 正解の列が 1 つならその値. 1〜N 期先の全ては k 番目の列を k 期先と
+    # して, まとめて予測する列はそれぞれの列で作る
+    if not TARGETS:
+        values = column_current(frame, TARGET, LEAD)
+        return values
+    if RANGE:
+        values = pd.DataFrame({
+            name: column_current(frame, TARGET, {**LEAD, "horizon": shift})
+            for shift, name in enumerate(TARGETS, start=1)
+        })
+        return values
+    values = pd.DataFrame({name: column_current(frame, name, LEAD)
+                           for name in TARGETS})
+
+    return values
+
+
+def column_current(
+    frame: pd.DataFrame, target: str, lead: Optional[dict]
+) -> pd.Series:
+    """
+    元のデータの行ごとに, 1 つの正解の列の今のやり方の値を作る関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        元のデータ
+    target: str
+        今のやり方の値を作る目的の列 (k 期前と平均で使う)
+    lead: Optional[dict]
+        正解を先へずらす手順の引数 (horizon はその列の何期先. 無ければ
+        None)
 
     Returns
     ----------
@@ -238,30 +302,32 @@ def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
     # で求めた値
     if CURRENT["type"] == "column":
         values = pd.to_numeric(frame[CURRENT["column"]], errors="coerce")
-        if LEAD:
-            values = led_values(frame, values)
+        if lead:
+            values = led_values(frame, values, lead)
         return values
     k = int(CURRENT["periods"])
-    if LEAD and CURRENT["type"] == "lag":
-        k = k - int(LEAD["horizon"])
+    if lead and CURRENT["type"] == "lag":
+        k = k - int(lead["horizon"])
         if k <= 0:
-            values = pd.to_numeric(frame[TARGET], errors="coerce")
+            values = pd.to_numeric(frame[target], errors="coerce")
             return values
-    params = {"columns": [TARGET], "by": SERIES_BY, "time": TIME_COLUMN,
+    params = {"columns": [target], "by": SERIES_BY, "time": TIME_COLUMN,
               "freq": f"{int(INTERVAL_SECONDS)}s", "match": "exact"}
     if CURRENT["type"] == "lag":
         params["lags"] = [k]
-        name = f"{TARGET}_lag{k}"
+        name = f"{target}_lag{k}"
     else:
         params.update(lags=[], windows=[k])
-        name = f"{TARGET}_mean{k}"
+        name = f"{target}_mean{k}"
     shifted = STEPS["lag"].apply(frame, params, {})
     values = pd.to_numeric(shifted[name], errors="coerce")
 
     return values
 
 
-def led_values(frame: pd.DataFrame, values: pd.Series) -> pd.Series:
+def led_values(
+    frame: pd.DataFrame, values: pd.Series, lead: dict
+) -> pd.Series:
     """
     元のデータの行ごとに, horizon 期先の時刻の行の値を引く関数
 
@@ -274,6 +340,8 @@ def led_values(frame: pd.DataFrame, values: pd.Series) -> pd.Series:
         元のデータ
     values: pd.Series
         元のデータの行ごとの値
+    lead: dict
+        正解を先へずらす手順の引数 (horizon, by, time, freq)
 
     Returns
     ----------
@@ -282,7 +350,7 @@ def led_values(frame: pd.DataFrame, values: pd.Series) -> pd.Series:
     """
     work = frame.copy()
     work["__value__"] = values.to_numpy()
-    params = {**LEAD, "column": "__value__", "mode": "point"}
+    params = {**lead, "column": "__value__", "mode": "point"}
     shifted = STEPS["lead"].apply(work, params, {})
     led = shifted["__value__"].reindex(frame.index)
     led = pd.to_numeric(led, errors="coerce")
@@ -290,7 +358,9 @@ def led_values(frame: pd.DataFrame, values: pd.Series) -> pd.Series:
     return led
 
 
-def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
+def target_values(
+    frame: pd.DataFrame, classes: list
+) -> pd.Series | pd.DataFrame:
     """
     元のデータの行ごとの目的の値を返す関数
 
@@ -303,13 +373,25 @@ def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
 
     Returns
     ----------
-    values: pd.Series
-        目的の値 (数でない値は欠損)
+    values: pd.Series | pd.DataFrame
+        目的の値 (数でない値は欠損. 正解の列が複数なら TARGETS の列ごと)
     """
-    # 数の値 (何期先の値を当てる場合は, その期先の時刻の行の値)
-    values = pd.to_numeric(frame[TARGET], errors="coerce")
-    if LEAD:
-        values = led_values(frame, values)
+    # 数の値 (何期先の値を当てる場合は, その期先の時刻の行の値. 1〜N 期先
+    # の全ては k 番目の列が k 期先)
+    def led(name: str, lead: Optional[dict]) -> pd.Series:
+        values = pd.to_numeric(frame[name], errors="coerce")
+        return led_values(frame, values, lead) if lead else values
+
+    if not TARGETS:
+        values = led(TARGET, LEAD)
+        return values
+    if RANGE:
+        values = pd.DataFrame({
+            name: led(TARGET, {**LEAD, "horizon": shift})
+            for shift, name in enumerate(TARGETS, start=1)
+        })
+        return values
+    values = pd.DataFrame({name: led(name, LEAD) for name in TARGETS})
 
     return values
 
@@ -645,13 +727,12 @@ def baseline_reason(
     if content_kind(stages) is not None:
         reason = ("入れたデータが 1 件の中身で学ぶ画像, 文か音声で, データ"
                   "セットに学習に使う列が無く, 元のデータの同じ行が分からない")
-    elif (stages["model"].get("outputs") or 1) > 1 and task != (
-        "classification"
-    ):
-        reason = "正解の列が複数で, 今のやり方は 1 つの値と比べる形の"
     elif not isinstance(current, dict) or "type" not in current:
         reason = ("問題に今のやり方をデータで書いていない (今のやり方"
                   "をデータで書く問い, action.current)")
+    elif stages["data"].get("targets") and current["type"] == "column":
+        reason = ("まとめて予測する列があり, 今のやり方の値の列からは正解の"
+                  "列ごとの値を作れない")
     elif data_file is None:
         reason = "問題に手元のデータを入れていない"
 
@@ -761,11 +842,44 @@ def baseline_code(
         interval=python_value(get_value(problem, "data.interval_seconds")),
         positive=python_value(active_value(problem, f"{PART}.positive")),
         lead=python_value(lead_params(recipe_from(problem))),
+        targets=python_value(target_names(data)),
+        range=python_value(data.get("horizon_mode") == "range"
+                           and not data.get("targets")),
         values=values, prefix=EVALUATION_PREFIX,
         better=python_value({metric: metric_better(metric)}),
     )
 
     return code
+
+
+def target_names(data: dict) -> list[str]:
+    """
+    データセットの正解の列の並びを返す関数 (ML-EDA の Dataset.targets と
+    同じ並び)
+
+    Parameters
+    ----------
+    data: dict
+        受け渡しのデータの分析の値
+
+    Returns
+    ----------
+    names: list[str]
+        まとめて予測する列 (targets) か, 1〜N 期先の全ての列
+        (<目的の列>_lead<k>). 正解の列が 1 つなら空
+    """
+    # range の lead が作る列の名前は ML-EDA の lead_labels と同じ
+    if data.get("targets"):
+        names = list(data["targets"])
+        return names
+    horizon = data.get("horizon") or 1
+    if data.get("horizon_mode") == "range" and isinstance(horizon, int):
+        names = [f"{data['target']}_lead{shift}"
+                 for shift in range(1, horizon + 1)]
+        return names
+    names = []
+
+    return names
 
 
 def lead_params(recipe: dict) -> Optional[dict]:

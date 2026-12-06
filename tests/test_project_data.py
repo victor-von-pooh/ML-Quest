@@ -13,7 +13,9 @@ from ml_quest import (
     make_project, open_errors, problem_origin, project_error, prune_copies,
     recipe_from, record_project, resolve_choice, save_problem
 )
+from ml_quest.baseline_skeleton import baseline_reason
 from ml_quest.check import is_exportable
+from ml_quest.problem import choices_of
 from ml_quest import data as data_module
 from ml_quest.data import data_stat, inspect_key
 
@@ -1333,6 +1335,58 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
     script = (tmp_path / "churn" / "train.py").read_text("utf-8")
     assert "手元のデータを入れていない" in script
     assert "compare_baseline" not in script
+
+
+def test_baseline_without_decision(tmp_path: Path) -> None:
+    """
+    意思決定しない予測でも k 期前と平均で今のやり方を書けて, 正解の列が
+    複数なら正解の列ごとに比べ, 列で書いた今のやり方とは比べないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1〜3 期先の全てを当てる予測. 書き方の候補は k 期前と平均だけ
+    pytest.importorskip("ml_eda")
+    problem = attach_data(example_problem("総菜を作る量"), daily_csv(tmp_path))
+    problem = answer(problem, "ml.parts.0.horizon", 3)
+    problem = answer(problem, "ml.parts.0.horizon_mode", "range")
+    problem = answer(problem, "action.decision", {"type": "none"})
+    question = next(item for item in QUESTIONS
+                    if item["id"] == "action.current")
+    assert [choice["value"] for choice in choices_of(problem, question)] == [
+        "lag", "mean"
+    ]
+    lag = answer(problem, "action.current", {"type": "lag", "periods": 1})
+    assert "action.current" not in [
+        item["id"] for item in check(lag) if item["level"] == "error"
+    ]
+    finding = inspect_data(lag)["findings"]
+    assert any("意思決定しないので" in item["message"] for item in finding
+               if item["id"] == "action.current")
+    make_project(lag, tmp_path / "range", accept_errors=True)
+    script = (tmp_path / "range" / "train.py").read_text("utf-8")
+    assert "current = compare_baseline(" in script
+    assert "TARGETS = ['sales_lead1', 'sales_lead2', 'sales_lead3']" in script
+    assert "RANGE = True" in script
+
+    # まとめて予測する列があり, 今のやり方を列で書けば比べない (列の値は
+    # 1 つで, 正解の列ごとに作れないため)
+    extra = answer(problem, "ml.parts.0.horizon_mode", "point")
+    extra = answer(extra, "ml.parts.0.target.extra", ["customers"])
+    extra = answer(extra, "action.current", {"type": "column",
+                                             "column": "promo"})
+    stages = handoff(extra)
+    assert stages["data"]["targets"] == ["sales", "customers"]
+    reason = baseline_reason(extra, stages, Path("data/sozai.csv"))
+    assert reason is not None and "まとめて予測する列があり" in reason
+
 
 
 def test_problem_origin(tmp_path: Path) -> None:

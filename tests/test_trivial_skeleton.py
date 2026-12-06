@@ -18,7 +18,7 @@ TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
 ROWS = 200
 
 
-def write_members(root: Path) -> Path:
+def write_members(root: Path, called: bool = False) -> Path:
     """
     解約の見本と同じ列の, 会員の表の CSV を作る関数
 
@@ -26,6 +26,9 @@ def write_members(root: Path) -> Path:
     ----------
     root: Path
         書き出す場所
+    called: bool = False
+        引き止めの電話をしたかの列 (called. 問い合わせが 3 回以上なら
+        電話した) を足すか
 
     Returns
     ----------
@@ -45,13 +48,15 @@ def write_members(root: Path) -> Path:
         "monthly_fee": 1000 + 50 * months + rng.normal(0, 20, ROWS),
         "churned": np.where(inquiries >= 4, "yes", "no"),
     })
+    if called:
+        frame["called"] = np.where(inquiries >= 3, "yes", "no")
     path = root / "members.csv"
     frame.to_csv(path, index=False)
 
     return path
 
 
-def member_problem(root: Path, task: str) -> dict:
+def member_problem(root: Path, task: str, called: bool = False) -> dict:
     """
     解約の見本から, 会員の表を入れた分類か回帰の問題の設定を作る関数
 
@@ -61,6 +66,8 @@ def member_problem(root: Path, task: str) -> dict:
         データとコピーを置く場所
     task: str
         classification (解約するか) か regression (月の料金)
+    called: bool = False
+        引き止めの電話をしたかの列を足すか (write_members)
 
     Returns
     ----------
@@ -69,7 +76,7 @@ def member_problem(root: Path, task: str) -> dict:
     """
     # 回帰は目的の列を月の料金にし, 平均絶対誤差で監視
     problem = attach_data(example_problem("解約の引き止め"),
-                          str(write_members(root)),
+                          str(write_members(root, called)),
                           copy_to=str(root / "copies"))
     if task == "regression":
         answers = [
@@ -557,3 +564,149 @@ def test_multi_target_regression(tmp_path: Path) -> None:
     )
     row = read_trivial(run, "test")["rows"][0]
     assert len(row["trivial_answer"].split(", ")) == 2
+
+
+def test_trivial_classification_current(tmp_path: Path) -> None:
+    """
+    今のやり方を電話したかの列で書いた分類の雛形が, 結果の良し悪しの判定
+    の表の 2 行目に今のやり方を置くことを確かめる関数 (PyTorch と段階の
+    ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 問い合わせが 3 回以上なら電話する今のやり方 (3 回の会員は外れる)
+    for name in TRAINING:
+        pytest.importorskip(name)
+    problem = member_problem(tmp_path, "classification", called=True)
+    problem = answer(problem, "action.current", {"type": "column",
+                                                 "column": "called"})
+    run = train_project(problem, tmp_path / "project", 0.2,
+                        ["trainer.epochs=2"])
+
+    # 1 行目は一番多い答え, 2 行目は今のやり方で, 当たりの数は行の数以下
+    table = read_trivial(run, "test")
+    assert len(table["rows"]) == 2
+    first, current = table["rows"]
+    assert first["trivial_answer"] == "no"
+    assert current["trivial_name"].startswith("今のやり方 (")
+    assert current["trivial_answer"] is None
+    assert 0 < current["rows"] <= first["rows"]
+    assert current["correct"] <= current["rows"]
+    assert 0 < current["trivial_correct"] < current["rows"]
+
+    # 正解率の比べの表と同じ行で数える
+    baseline = json.loads((run / "evaluations" / "baseline_test.json")
+                          .read_text(encoding="utf-8"))["rows"][0]
+    assert baseline["rows"] == current["rows"]
+    assert baseline["accuracy_baseline"] == pytest.approx(
+        current["trivial_correct"] / current["rows"]
+    )
+
+
+@pytest.mark.parametrize("case, low, high", [
+    ("range", 2.0, 3.5), ("extra", 5.5, 8.5),
+])
+def test_trivial_forecast_multi_current(
+    tmp_path: Path, case: str, low: float, high: float
+) -> None:
+    """
+    複数の値をまとめて当てる時系列の予測の雛形が, 正解の列ごとに作った今の
+    やり方を比べる相手の行と比べの表に書くことを確かめる関数 (PyTorch と
+    段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        range (1〜3 期先の全て) か extra (3 期先の売れた数と客数)
+    low: float
+        比べの表の今のやり方の平均絶対誤差の下限
+    high: float
+        比べの表の今のやり方の平均絶対誤差の上限
+
+    Returns
+    ----------
+    None
+    """
+    # 曜日で決まる売れた数. 今のやり方は「今日と同じ」(1 期前と同じ)
+    for name in TRAINING:
+        pytest.importorskip(name)
+    eda = pytest.importorskip("ml_eda")
+    from test_project_data import daily_csv
+
+    problem = example_problem("総菜を作る量")
+    answers: list = [("ml.parts.0.horizon", 3),
+                     ("action.decision", {"type": "none"})]
+    if case == "range":
+        answers.append(("ml.parts.0.horizon_mode", "range"))
+    else:
+        answers += [("ml.parts.0.target.extra", ["customers"]),
+                    ("information.unknown", None)]
+    for key, value in answers:
+        problem = answer(problem, key, value)
+    problem = attach_data(problem, str(daily_csv(tmp_path)),
+                          copy_to=str(tmp_path / "copies"))
+    problem = answer(problem, "action.current", {"type": "lag",
+                                                 "periods": 1})
+    project = tmp_path / "project"
+    make_project(problem, project, accept_errors=True)
+    start = recipe_from(problem)
+    recipe = start["recipe"]
+    recipe["steps"].append({"op": "one_hot", "columns": ["store", "item"]})
+    recipe["split"]["test"] = 0.2
+    if case == "range":
+        # ML-EDA の standardize の auto は 1〜N 期先の正解の列も選んでしまう
+        # ので, ここでは使わない
+        recipe["steps"] = [step for step in recipe["steps"]
+                           if step["op"] != "standardize"]
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    places = record_project(problem, project)["project"]
+    eda.export_dataset(data, recipe, Path(places["dataset"]))
+    inputs = eda.model_inputs(Path(places["dataset"]))
+    outputs = inputs["outputs"]
+    assert outputs == (3 if case == "range" else 2)
+    shape = [2, *inputs["inputs"][0]["shape"][1:]]
+    spec = {
+        "format_version": 1, "name": "linear",
+        "inputs": {"x": {"shape": shape}},
+        "nodes": {"head": {"unit": "nn.Linear", "inputs": "x",
+                           "params": {"in_features": shape[1],
+                                      "out_features": outputs}}},
+        "outputs": {"y": "head"},
+    }
+    Path(places["model_spec"]).write_text(yaml.safe_dump(spec),
+                                          encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=2"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    run = sorted((project / "outputs").glob("*/*/*"))[0]
+
+    # 相手は列ごとの平均と今のやり方の 2 つ
+    table = read_trivial(run, "test")
+    names = [row["trivial_name"] for row in table["rows"]]
+    assert names[0].startswith("いつも列ごとの平均 (")
+    assert names[1].startswith("今のやり方 (")
+    rival = table["rows"][1]
+    assert rival["trivial_answer"] is None
+    assert rival["better_rows"] + rival["worse_rows"] <= rival["rows"]
+
+    # どの列も今日の値を答えるので, 誤差は曜日の差. range は 1, 2, 3 日後
+    # で平均 12/7, 20/7, 24/7 の平均の 8/3 ほど. extra は 3 日後の 24/7 と,
+    # 客数 (売れた数の 3 倍) の 72/7 の平均の 48/7 ほど
+    baseline = json.loads((run / "evaluations" / "baseline_test.json")
+                          .read_text(encoding="utf-8"))["rows"][0]
+    assert baseline["rows"] == rival["rows"] > 0
+    assert low <= baseline["mae_baseline"] <= high
