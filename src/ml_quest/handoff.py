@@ -66,13 +66,16 @@ GUARD_BY_USER = (
 # (小さい順. 0.5 は評価と推論の点に使う)
 COLUMN_QUANTILES = (0.1, 0.5, 0.9)
 
-# 一から学習する列の予測 (分類か回帰) の雛形 (ML-ModelControl の同梱の例の名前).
-# 入力が画像か表かは入れたデータセットで決まり, 問題の設定だけでは決まらないので,
-# MODEL_EXAMPLES には入れず, 入力の種類 (image, table) とタスクで引く
+# 一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形 (ML-ModelControl の
+# 同梱の例の名前). 入力が画像か表かは入れたデータセットで決まり, 問題の設定だけ
+# では決まらないので, MODEL_EXAMPLES には入れず, 入力の種類 (image, table) と
+# タスクで引く. 時系列の予測のデータセットは, 決める時点の行に過去の値の列を
+# 並べた表なので, 表の回帰と同じ全結合の雛形にする
 COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "cnn_classifier",
     ("table", "classification"): "mlp",
     ("table", "regression"): "mlp",
+    ("table", "forecasting"): "mlp",
 }
 
 # 選んで書く意思決定の項目 (値を名前にして文にする)
@@ -189,8 +192,8 @@ def is_column_distribution(problem: dict) -> bool:
 
 def column_model_applies(problem: dict) -> bool:
     """
-    一から学習する列の予測 (分類か回帰) の雛形が, 問題の設定から当たるかを返す
-    関数
+    一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形が, 問題の設定から
+    当たるかを返す関数
 
     入力の種類 (画像か表) は入れたデータセットで決まるので, ここでは求めない.
     当たるのは, 列の予測 (予測で正解の種類が列) を一から学習し, タスクが
@@ -226,8 +229,8 @@ def column_model_example(
     problem: dict, input_kind: Optional[str]
 ) -> Optional[str]:
     """
-    一から学習する列の予測 (分類か回帰) の, モデルの作成の雛形の名前を返す
-    関数
+    一から学習する列の予測 (分類, 回帰, 時系列の予測) の, モデルの作成の雛形の
+    名前を返す関数
 
     問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
     で決まる入力の種類 (画像か表) は受け取って引く. 問題の設定だけで決まる雛形
@@ -245,7 +248,7 @@ def column_model_example(
     ----------
     example: Optional[str]
         同梱の例の名前 (COLUMN_MODEL_EXAMPLES. 一から学習する列の予測の
-        分類か回帰でないか, 入力の種類に合う例が無ければ None)
+        分類, 回帰, 時系列の予測でないか, 入力の種類に合う例が無ければ None)
     """
     example = None
     if column_model_applies(problem):
