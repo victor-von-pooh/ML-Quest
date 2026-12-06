@@ -705,6 +705,40 @@ def test_available_lag() -> None:
     assert handoff(regression)["data"]["min_lag"] is None
 
 
+def test_known_without_roles() -> None:
+    """
+    決める時点の値として使う列の知らせに時刻の列を入れず, まとめて予測する
+    列を決めていない列として知らせないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 時刻の列を使う列に入れても, 知らせに時刻の列は出ない
+    problem = example_problem("総菜を作る量")
+    problem = answer(problem, "information.known",
+                     ["date", "store", "item", "promo"])
+    problem = answer(problem, "action.decision", {"type": "none"})
+    infos = {item["id"]: item["message"] for item in check(problem)
+             if item["level"] == "info"}
+    assert "date" not in infos["information.known"]
+    assert "promo" in infos["information.known"]
+    only_time = answer(problem, "information.known", ["date"])
+    assert "information.known" not in levels(only_time)["info"]
+
+    # まとめて予測する列は, 使う列にも使わない列にも入れなくてよい
+    extra = answer(problem, "ml.parts.0.target.extra",
+                   ["temperature_forecast"])
+    warnings = [item["message"] for item in check(extra)
+                if item["level"] == "warning"
+                and item["id"] == "information.known"]
+    assert not any("temperature_forecast" in text for text in warnings)
+
+
 def test_uplift_decision() -> None:
     """
     対象を選ぶ型の効果を確率の差 (uplift) で書けて, 向きと範囲を確かめ,

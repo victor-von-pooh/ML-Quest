@@ -716,8 +716,11 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
         return found
 
     # 目的の値が前の期までしか分からないのに, その行の値として使う列
+    # (時刻の列は決める時点の値そのものなので除く)
     lag = active_value(problem, f"{PART}.available_lag")
-    known = active_value(problem, "information.known") or []
+    time_column = active_value(problem, f"{PART}.time_column")
+    known = [name for name in active_value(problem, "information.known")
+             or [] if name != time_column]
     if isinstance(lag, int) and lag >= 1 and known:
         found.append(finding(
             "info", "information.known",
@@ -899,9 +902,10 @@ def check_information(problem: dict) -> list[dict]:
             "入れてください"
         ))
 
-    # 決めていない列 (目的, 時刻, 系列の列は除く)
+    # 決めていない列 (目的, まとめて予測する, 時刻, 系列の列は除く)
     roles = {target, time_column,
              active_value(problem, f"{PART}.split_time_column"),
+             *(active_value(problem, f"{PART}.target.extra") or []),
              *(active_value(problem, f"{PART}.series_by") or [])}
     undecided = [name for name in columns
                  if name not in known + unknown + forbidden
