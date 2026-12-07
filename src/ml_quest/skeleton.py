@@ -58,7 +58,8 @@ from ml_quest.price_skeleton import (
     price_script
 )
 from ml_quest.parts import (
-    is_chained, part_index, part_name, part_problem, require_single
+    chained_key, is_chained, part_index, part_name, part_problem,
+    require_single
 )
 from ml_quest.problem import (
     active_value, data_location, get_value, set_value, upgrade_problem
@@ -1285,7 +1286,7 @@ def comment_lines(text: str, indent: str = "    ") -> str:
 
 def training_script(
     problem: dict, stages: dict, data_file: Optional[Path] = None,
-    dropped: bool = False
+    dropped: bool = False, current_key: str = "action.current"
 ) -> str:
     """
     問題の設定から学習のスクリプトを作る関数
@@ -1301,6 +1302,9 @@ def training_script(
     dropped: bool = False
         損得と制約に直すところが残り, 意思決定の既定値を付けないか (train.log
         にそう書く)
+    current_key: str = "action.current"
+        比べる相手を答える場所 (段に分けた問題の最後でない段は
+        ml.parts.<番号>.current. 比べない理由の文に書く)
 
     Returns
     ----------
@@ -1312,7 +1316,7 @@ def training_script(
     metric = stages["training"]["metric"]
     inference = stages["inference"]
     kind = content_kind(stages)
-    reason = baseline_reason(problem, stages, data_file)
+    reason = baseline_reason(problem, stages, data_file, current_key)
     reported = reported_value(problem) if kind is not None else None
     call = ""
     if reason is None and data_file is not None:
@@ -1677,7 +1681,7 @@ def column_lines(data: dict) -> list[str]:
 
 def project_readme(
     problem: dict, stages: dict, data_file: Optional[Path] = None,
-    dropped: bool = False
+    dropped: bool = False, current_key: str = "action.current"
 ) -> str:
     """
     プロジェクトの README (課題の要約と次にすること) を作る関数
@@ -1692,6 +1696,9 @@ def project_readme(
         プロジェクトに写すデータ (プロジェクトからの相対. 無ければ None)
     dropped: bool = False
         損得と制約に直すところが残り, 意思決定の既定値を付けないか
+    current_key: str = "action.current"
+        比べる相手を答える場所 (段に分けた問題の最後でない段は
+        ml.parts.<番号>.current. 比べない理由の文に書く)
 
     Returns
     ----------
@@ -1773,7 +1780,7 @@ def project_readme(
             "を出す"
         )
     horizon = stages["inference"].get("horizon")
-    reason = baseline_reason(problem, stages, data_file)
+    reason = baseline_reason(problem, stages, data_file, current_key)
     if reason is None:
         compare = (
             "今のやり方との比べを, 検証用とテスト用の評価の表 "
@@ -2612,7 +2619,7 @@ def skeleton_type(
 def project_files(
     problem: dict, stages: dict, name: Optional[str],
     data_file: Optional[Path], info: Optional[dict], dropped: bool = False,
-    spec_exists: bool = False
+    spec_exists: bool = False, current_key: str = "action.current"
 ) -> dict:
     """
     役割に合う README, config の基準, 学習のスクリプトを作る関数
@@ -2634,6 +2641,9 @@ def project_files(
     spec_exists: bool = False
         書き出し先に定義 (models/model.yaml) が既にあるか (クラスタリングの
         config に仮のモデルの目印を書かない)
+    current_key: str = "action.current"
+        比べる相手を答える場所 (段に分けた問題の最後でない段は
+        ml.parts.<番号>.current. 比べない理由の文に書く)
 
     Returns
     ----------
@@ -2839,10 +2849,10 @@ def project_files(
     if kind is None:
         files = {
             "README.md": project_readme(problem, stages, data_file,
-                                        dropped),
+                                        dropped, current_key),
             "configs/default/train.yaml": config_text(problem, stages, name),
             "train.py": training_script(problem, stages, data_file,
-                                        dropped),
+                                        dropped, current_key),
         }
         return files
 
@@ -2952,8 +2962,16 @@ def make_project(
     # その場所を指す. プロジェクトの記録はコピーに持たせない (プロジェクトを
     # 動かしても古い場所を指さないように). 元の問題の場所はコピーの
     # origin に (推論の段階が元の今の値を読めるように). 段に分けた問題は
-    # 選んだ段だけの問題の設定から
+    # 選んだ段だけの問題の設定から (最後でない段の比べる相手は段の中に
+    # 答えるので, 比べない理由の文にはその場所を書く)
+    whole = problem
     problem, chosen = select_part(problem, part)
+    current_key = "action.current"
+    if chosen is not None:
+        whole = upgrade_problem(whole)
+        current_key = chained_key(
+            whole, part_index(whole, chosen), current_key
+        )
     error, exportable = project_check(problem)
     if error is not None:
         raise ValueError(error)
@@ -2995,7 +3013,8 @@ def make_project(
         "problem.yaml": yaml.safe_dump(problem, allow_unicode=True,
                                        sort_keys=False),
         **project_files(problem, stages, name, data_file, info, dropped,
-                        (path / "models" / "model.yaml").is_file()),
+                        (path / "models" / "model.yaml").is_file(),
+                        current_key),
     }
     if stages["inference"].get("ready") is None:
         files["configs/experiment/train.yaml"] = EXPERIMENT
