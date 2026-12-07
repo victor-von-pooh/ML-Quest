@@ -367,7 +367,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert "入れたデータが 1 件の中身で学ぶ画像, 文か音声" in script
     assert "答えて雛形を書き出し直すと" not in script
     assert "evaluation.current" in script and "save_reported" not in script
-    hint = "8 の「今のやり方 (人の目視や今の仕組み) で, 正解率はいくつですか (分かれば)」"
+    hint = "8 の「今のやり方 (人の目視や今の仕組み) で、正解率はいくつですか (分かれば)」"
     assert hint in readme and "BASELINE_REASON = (" in script
     assert "最良を選ぶ指標を" not in readme
     assert "logger.info(f\"今のやり方とは比べません: {BASELINE_REASON}" in (

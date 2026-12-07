@@ -126,7 +126,7 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
         outputs = [entry(EMBEDDING_OUTPUT, "行の埋め込み"),
                    entry(SIMILARITY_OUTPUT, "全ての組の類似度の表")]
     elif kind == "uplift" and uplift_learner(problem) == "s_learner":
-        inputs = [entry(FEATURE_INPUT, "行の特徴と, 最後の列の処置 (1 か 0)",
+        inputs = [entry(FEATURE_INPUT, "行の特徴と、最後の列の処置 (1 か 0)",
                         "features",
                         label="特徴の列と処置の列の数 (学習に使う列の数 + 1)",
                         offset=1)]
@@ -268,7 +268,7 @@ def free_names(
         確認 (数か型が合わない)
     """
     # 数が違う場合は当てずにエラー
-    texts = ", ".join(item["text"] for item in free)
+    texts = "、".join(item["text"] for item in free)
     if len(rest) != len(free):
         found = [finding("error", "inputs",
                          f"定義の入力を {len(free)} つ ({texts}) にして"
@@ -377,7 +377,7 @@ def input_findings(contract: dict, inputs: dict, widths: dict) -> list[dict]:
     else:
         found += [finding("error", f"inputs.{name}",
                           f"入力 {name} は雛形が渡さないので除いてください "
-                          f"(入力は {', '.join(names)})")
+                          f"(入力は {'、'.join(names)})")
                   for name in rest]
 
     # 形の最後の大きさ
@@ -410,7 +410,7 @@ def output_findings(contract: dict, outputs: dict) -> list[dict]:
              if item["name"] and item["name"] not in outputs]
     count = len(contract["outputs"])
     if not contract["extra_outputs"] and len(outputs) != count:
-        texts = ", ".join(item["text"] for item in contract["outputs"])
+        texts = "、".join(item["text"] for item in contract["outputs"])
         found.append(finding("error", "outputs",
                              f"定義の出力を {count} つ ({texts}) にして"
                              f"ください (今は {list(outputs)})"))

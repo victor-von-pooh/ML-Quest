@@ -388,7 +388,7 @@ def test_apply_group(tmp_path: Path) -> None:
         "stability": "sample",
     }
     assert result["changes"] == [
-        "グループ分けに使う列を visits, region に反映した",
+        "グループ分けに使う列を visits、region に反映した",
         "行を見分ける列を spend に反映した", "グループの数を 5 に反映した",
         "グループの安定性の求め方を sample に反映した",
     ]

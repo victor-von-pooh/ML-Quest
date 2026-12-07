@@ -269,7 +269,7 @@ def test_check_model_contract_named() -> None:
     found = check_model_contract(problem, spec, WIDTHS)
     assert ids_of(found) == ["inputs.x"]
     assert found[0]["message"] == ("入力 x の最後の次元の大きさを学習に使う列の数 "
-                                   "5 にしてください (今は 4)")
+                                   "5 にしてください (今は 4)。")
     assert check_model_contract(problem, spec) == []
 
     # ランキングの片方の入力の無い定義と, 品物の数の違い

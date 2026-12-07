@@ -47,9 +47,9 @@ PLANS = {"quantity": ("current",), "triage": ("current", "none", "all")}
 
 # 予測が無いと求まらないものの知らせ
 PREDICTION_NOTE = (
-    "行動の件数と量そのものは予測 (確率や予測誤差) が無いと求まりません. "
-    "ここで求めるのは決め方の値と, データの上の今のやり方の損です. 学習の"
-    "後に, 推論の段階のバックテストで今のやり方との差を確かめてください"
+    "行動の件数と量そのものは予測 (確率や予測誤差) が無いと求まりません。"
+    "ここで求めるのは決め方の値と、データの上の今のやり方の損です。学習の"
+    "後に、推論の段階のバックテストで今のやり方との差を確かめてください"
 )
 
 
@@ -101,8 +101,8 @@ def decision_sensitivity(
     parts, notes = data_parts(problem, kind)
     rule = rule_name(decision)
     if rule_value(decision) is None:
-        notes.append(f"列で書いた値 (行ごとの値) があるので, {rule}は行ごと"
-                     "に違います. 決め方の値は求めません")
+        notes.append(f"列で書いた値 (行ごとの値) があるので、{rule}は行ごと"
+                     "に違います。決め方の値は求めません")
     notes.append(PREDICTION_NOTE)
     data = None
     if parts is not None:
@@ -149,7 +149,7 @@ def checked_decision(problem: dict) -> dict:
     if not isinstance(decision, dict) or (
         decision.get("type") not in SENSITIVITY_FIELDS
     ):
-        raise ValueError("損得の値の幅は量を決める, 対象を選ぶ, 振り分ける"
+        raise ValueError("損得の値の幅は量を決める、対象を選ぶ、振り分ける"
                          "の意思決定にだけ渡せます")
     errors = [item["message"] for item in check_decision(problem)
               if item["level"] == "error" and item["id"] == "action.decision"]
@@ -188,13 +188,13 @@ def checked_ranges(decision: dict, ranges: Any) -> dict:
     checked = {}
     for field, bounds in ranges.items():
         if field not in SENSITIVITY_FIELDS[kind]:
-            names = ", ".join(error_name(decision, name)
+            names = "、".join(error_name(decision, name)
                               for name in SENSITIVITY_FIELDS[kind])
             raise ValueError(f"{error_name(decision, field)} には幅を渡せ"
                              f"ません (渡せるのは {names})")
         if isinstance(decision.get(field), str):
             raise ValueError(f"{error_name(decision, field)} は列 "
-                             f"{decision[field]} の行ごとの値なので, 幅を"
+                             f"{decision[field]} の行ごとの値なので、幅を"
                              "渡せません")
         checked[field] = checked_bounds(decision, field, bounds)
 
@@ -360,20 +360,20 @@ def data_parts(problem: dict, kind: str) -> tuple[Optional[dict], list]:
     """
     # 損を求める型で, 今のやり方を書き, 表のデータを入れた場合だけ読む
     if kind not in PLANS:
-        return None, ["対象を選ぶ行動は行動した行の結果が行動の後の値なので, "
+        return None, ["対象を選ぶ行動は行動した行の結果が行動の後の値なので、"
                       "今のやり方の得は求めません (試して確かめる)"]
     if not active_value(problem, "action.current"):
-        return None, ["今のやり方をデータで書いていないので, 今のやり方の損は"
+        return None, ["今のやり方をデータで書いていないので、今のやり方の損は"
                       "求めません"]
     if any(location_message(problem, key) is not None
            for key in ("data", "data.source", "data.origin")):
-        return None, ["手元のデータの場所が崩れているので, 今のやり方の損は"
+        return None, ["手元のデータの場所が崩れているので、今のやり方の損は"
                       "求めません"]
     source = data_location(problem)
     if not source:
-        return None, ["データを入れていないので, 今のやり方の損は求めません"]
+        return None, ["データを入れていないので、今のやり方の損は求めません"]
     if get_value(problem, "data.loader") == ITEMS_LOADER:
-        return None, ["ファイルの組のデータセットでは, 今のやり方の損は求め"
+        return None, ["ファイルの組のデータセットでは、今のやり方の損は求め"
                       "ません"]
     try:
         data, _ = read_data(
@@ -382,7 +382,7 @@ def data_parts(problem: dict, kind: str) -> tuple[Optional[dict], list]:
             active_value(problem, f"{PART}.time_column")
         )
     except Exception as error:
-        return None, [f"データを読めないので, 今のやり方の損は求めません: "
+        return None, [f"データを読めないので、今のやり方の損は求めません: "
                       f"{error}"]
 
     # 部品 (求められなければ理由)
@@ -642,7 +642,7 @@ def field_sentence(
     span = (number_text(first["value"]) if len(points) == 1 else
             f"{number_text(first['value'])} から "
             f"{number_text(last['value'])}")
-    head = f"{label}を {span} に変えると (他の値は今のまま), "
+    head = f"{label}を {span} に変えると (他の値は今のまま)、"
     lines = []
     if first["rule"] is not None:
         lines.append(f"{rule_name(decision)}は {first['rule']:.2f} から "
@@ -650,8 +650,8 @@ def field_sentence(
     stops = [number_text(point["value"]) for point in points
              if point.get("acts") is False]
     if stops:
-        lines.append(f"{label}が {', '.join(stops)} では, 確率が 1 でも得に"
-                     "ならず, どの対象も選ばない")
+        lines.append(f"{label}が {'、'.join(stops)} では、確率が 1 でも得に"
+                     "ならず、どの対象も選ばない")
     if first.get("limit") != last.get("limit"):
         lines.append(f"件数の上限は {limit_text(first.get('limit'))} から "
                      f"{limit_text(last.get('limit'))}")
@@ -668,7 +668,7 @@ def field_sentence(
         lines.append(best_text(points))
     if not lines:
         lines.append("決め方の値も今のやり方の損も求めない")
-    sentence = head + ". ".join(lines)
+    sentence = head + "。".join(lines)
 
     return sentence
 
@@ -690,11 +690,11 @@ def best_text(points: list) -> str:
     # 値ごとの最も損の小さいやり方 (変わらなければ 1 つ)
     plans = [point["best"] for point in points]
     if len(set(plans)) == 1:
-        text = f"どの値でも, 最も損が小さいのは{PLAN_NAMES[plans[0]]}"
+        text = f"どの値でも、最も損が小さいのは{PLAN_NAMES[plans[0]]}"
         return text
     pairs = [f"{number_text(point['value'])} では{PLAN_NAMES[point['best']]}"
              for point in points]
-    text = "最も損が小さいのは" + ", ".join(pairs)
+    text = "最も損が小さいのは" + "、".join(pairs)
 
     return text
 

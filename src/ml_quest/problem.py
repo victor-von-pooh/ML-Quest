@@ -276,12 +276,12 @@ def child_of(node: Any, part: str, empty: Any) -> Any:
             node.append({})
         if empty is not None and not isinstance(node[index], type(empty)):
             raise ValueError(
-                f"並びの {index} 番目が辞書でないので, 答えを入れられません"
+                f"並びの {index} 番目が辞書でないので、答えを入れられません"
             )
         child = node[index]
         return child
     if isinstance(node.get(part), list) and isinstance(empty, dict):
-        raise ValueError(f"{part} は並びなので, 次は番号で書いてください")
+        raise ValueError(f"{part} は並びなので、次は番号で書いてください")
     if not isinstance(node.get(part), type(empty)):
         node[part] = empty
     child = node[part]
@@ -814,7 +814,7 @@ def clean_levers(value: Any) -> Optional[list[dict]]:
     levers = []
     for item in value:
         if not isinstance(item, dict):
-            raise ValueError("decomposition の 1 行は cause, lever, ml がある"
+            raise ValueError("decomposition の 1 行は cause、lever、ml がある"
                              "辞書にしてください")
         cause = clean_text(item.get("cause"), "decomposition の cause")
         lever = clean_text(item.get("lever"), "decomposition の lever")
@@ -852,7 +852,7 @@ def clean_decision(value: Any) -> Optional[dict]:
     if kind not in DECISION_FIELDS:
         raise ValueError(
             "action.decision の type は "
-            f"{', '.join(DECISION_FIELDS)} のどれかにしてください"
+            f"{'、'.join(DECISION_FIELDS)} のどれかにしてください"
         )
     options = DECISION_OPTIONS.get(kind, {})
     unknown = sorted(
@@ -860,7 +860,7 @@ def clean_decision(value: Any) -> Optional[dict]:
     )
     if unknown:
         raise ValueError(
-            f"{DECISION_NAMES[kind]} には {', '.join(unknown)} を書けません"
+            f"{DECISION_NAMES[kind]} には {'、'.join(unknown)} を書けません"
         )
     decision: dict = {"type": kind}
     for field in DECISION_FIELDS[kind]:
@@ -879,7 +879,7 @@ def clean_decision(value: Any) -> Optional[dict]:
             continue
         if item not in choices:
             raise ValueError(
-                f"action.decision の {field} は {', '.join(choices)} の"
+                f"action.decision の {field} は {'、'.join(choices)} の"
                 "どれかにしてください"
             )
         decision[field] = item
@@ -974,7 +974,7 @@ def clean_baseline(problem: dict, value: Any) -> Optional[dict]:
     if not isinstance(value, dict) or value.get("type") not in [
         item["value"] for item in BASELINE_TYPES
     ]:
-        names = ", ".join(item["value"] for item in BASELINE_TYPES)
+        names = "、".join(item["value"] for item in BASELINE_TYPES)
         raise ValueError(f"action.current の type は {names} のどれかにして"
                          "ください")
     kind = value["type"]
@@ -1037,7 +1037,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         allowed = [choice["value"] for choice in question["choices"]]
         if value is not None and value not in allowed:
             raise ValueError(
-                f"{key} は {', '.join(allowed)} のどれかにしてください"
+                f"{key} は {'、'.join(allowed)} のどれかにしてください"
             )
         return value
     if kind == "levers":
@@ -1070,7 +1070,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         missing = [name for name in names if name not in columns]
         if missing:
             raise ValueError(
-                f"{key} の {', '.join(missing)} は使えるデータの列にありません"
+                f"{key} の {'、'.join(missing)} は使えるデータの列にありません"
             )
 
     return cleaned
@@ -1197,7 +1197,7 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
     if key in LEGACY_KEYS:
         raise ValueError(
             f"{key} はバージョン 1 の名前です。段に分けた問題では "
-            "ml.parts.<番号>. から始まる名前で答えてください。"
+            "ml.parts.<番号>。から始まる名前で答えてください。"
         )
     chosen = count - 1 if index is None else index
     if index is not None and local == "action.current" and is_final(
@@ -1547,6 +1547,26 @@ def answer_version(problem: dict) -> str:
     return version
 
 
+def closed(text: str) -> str:
+    """
+    画面に出す文を「。」で閉じる関数
+
+    Parameters
+    ----------
+    text: str
+        文
+
+    Returns
+    ----------
+    sentence: str
+        末尾が「。」の文 (空の文と, 既に「。」で閉じた文はそのまま)
+    """
+    # 空の文に句点だけを残さない
+    sentence = text if not text or text.endswith("。") else text + "。"
+
+    return sentence
+
+
 def version_message(problem: Any, name: str) -> Optional[str]:
     """
     問題の設定のバージョンが読めないときのエラーメッセージを作る関数
@@ -1605,8 +1625,8 @@ def newer_message(version: int, name: str) -> str:
     # 読めるバージョンと, 直し方
     message = (
         f"新しいバージョン (format_version: {version}) の問題のファイルです"
-        f"{f' ({name})' if name else ''}. "
-        f"この ML-Quest が読めるのはバージョン {FORMAT_VERSION} までです. ML-Quest "
+        f"{f' ({name})' if name else ''}。"
+        f"この ML-Quest が読めるのはバージョン {FORMAT_VERSION} までです。ML-Quest "
         "を新しくしてください"
     )
 
@@ -1669,17 +1689,17 @@ def read_columns(path: Union[str, Path]) -> list[str]:
         columns = header_of(path, suffix)
     except ImportError as error:
         raise ValueError(
-            f"{path.name} を読むライブラリがありません (Excel は openpyxl, "
+            f"{path.name} を読むライブラリがありません (Excel は openpyxl、"
             f"parquet は pyarrow): {error}"
         ) from error
     except pd.errors.EmptyDataError as error:
-        raise ValueError(f"{path.name} は空です. 中身のあるファイルを選んでください") from error
+        raise ValueError(f"{path.name} は空です。中身のあるファイルを選んでください") from error
     if not columns:
-        raise ValueError(f"{path.name} に列がありません. 1 行目に列の名前のあるファイルを選んでください")
+        raise ValueError(f"{path.name} に列がありません。1 行目に列の名前のあるファイルを選んでください")
     repeated = sorted({name for name in columns if columns.count(name) > 1})
     if repeated:
         raise ValueError(
-            f"{path.name} に同じ名前の列があります: {', '.join(repeated)}"
+            f"{path.name} に同じ名前の列があります: {'、'.join(repeated)}"
         )
 
     return columns
@@ -1716,7 +1736,7 @@ def header_of(path: Path, suffix: str) -> list[str]:
         columns = csv_header(path, "\t" if suffix == ".tsv" else ",")
     else:
         raise ValueError(
-            f"{path.name} の列を読めません (csv, tsv, Excel, parquet)"
+            f"{path.name} の列を読めません (csv、tsv、Excel、parquet)"
         )
 
     return columns

@@ -77,7 +77,7 @@ def test_quantity_rule() -> None:
     assert over["swing"]["rule"] > under["swing"]["rule"]
     assert under["swing"]["loss"] is None
     assert (
-        "足りないときの損を 100 から 300 に変えると (他の値は今のまま), "
+        "足りないときの損を 100 から 300 に変えると (他の値は今のまま)、"
         "置く分位点の水準は 0.40 から 0.67"
     ) in under["sentence"]
     assert "0.40 から 0.67" in under["sentence"]
@@ -228,7 +228,7 @@ def test_triage_alternatives(tmp_path: Path) -> None:
     assert [point["limit"] for point in capacity["points"]] == [
         10, 20, 30, 40, 50
     ]
-    assert "どの値でも, 最も損が小さいのは全てを回す" in capacity["sentence"]
+    assert "どの値でも、最も損が小さいのは全てを回す" in capacity["sentence"]
 
 
 def test_errors() -> None:
@@ -257,7 +257,7 @@ def test_errors() -> None:
     # 幅を渡せない項目, 列で書いた項目, 幅の形と範囲, 点の数
     with pytest.raises(ValueError, match=r"今ある量 \(stock\) には幅を渡"
                        r"せません \(渡せるのは 足りないときの損 "
-                       r"\(under_cost\), 余ったときの損 \(over_cost\)\)"):
+                       r"\(under_cost\)、余ったときの損 \(over_cost\)\)"):
         decision_sensitivity(problem, {"stock": [0, 10]})
     rows = answer(problem, "action.decision", {
         "type": "quantity", "under_cost": "promo", "over_cost": 150,
@@ -323,7 +323,7 @@ def test_single_point() -> None:
     assert [point["value"] for point in field["points"]] == [300]
     assert field["swing"]["rule"] == 0
     assert field["sentence"].startswith(
-        "足りないときの損を 300 に変えると (他の値は今のまま), "
+        "足りないときの損を 300 に変えると (他の値は今のまま)、"
     )
 
 

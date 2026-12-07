@@ -285,7 +285,7 @@ def test_apply_export_conflicts() -> None:
     text = answer(problem, "ml.parts.0.target.kind", "text")
     text = answer(text, "ml.parts.0.output", "text")
     text = answer(text, "ml.parts.0.evaluation.metric", "cer")
-    with pytest.raises(ValueError, match="画像の領域, 点群"):
+    with pytest.raises(ValueError, match="画像の領域、点群"):
         recipe_from(text)
 
 

@@ -95,8 +95,8 @@ def require_column_part(problem: dict, purpose: str) -> None:
     # 役割のデータの約束は, データの分析の段階のバージョンの更新の後
     if is_policy_part(problem):
         raise ValueError(
-            f"{purpose}はありません. 方策は行動の結果を環境とのやり取りで集め"
-            "るので, データの分析の段階 (レシピ) を通りません"
+            f"{purpose}はありません。方策は行動の結果を環境とのやり取りで集め"
+            "るので、データの分析の段階 (レシピ) を通りません"
         )
     if not is_column_part(problem) and not is_items_part(problem) and (
         not is_generate_part(problem) and not is_anomaly_part(problem)
@@ -104,9 +104,9 @@ def require_column_part(problem: dict, purpose: str) -> None:
         and not is_demand_part(problem)
     ):
         raise ValueError(
-            f"{purpose}を使えるのは, 次の場合だけです: 「予測する」で正解の"
-            "種類が表の列, 画像の領域, 点群, 異常, 予測期間の需要の場合. "
-            "「作る」で正解の種類が画像か表の場合. 「効果を見積もる」で, 今"
+            f"{purpose}を使えるのは、次の場合だけです: 「予測する」で正解の"
+            "種類が表の列、画像の領域、点群、異常、予測期間の需要の場合。"
+            "「作る」で正解の種類が画像か表の場合。「効果を見積もる」で、今"
             "ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と正解の"
             "種類はまだ扱えません)"
         )
@@ -249,7 +249,7 @@ def export_from(problem: dict, data: dict) -> dict:
         return export
     if isinstance(saved, dict):
         notes.append(f"反映した書き出しの設定 ({saved.get('function')}) は"
-                     f"正解の種類 {kind} に合わないので, 下書きから始めます")
+                     f"正解の種類 {kind} に合わないので、下書きから始めます")
 
     # 下書き (ディレクトリ, 受け渡しの分割, 正解の出どころ)
     inputs, targets = pair_dirs(problem, kind, data, notes)
@@ -293,12 +293,12 @@ def pair_dirs(
     _, inputs, targets = EXPORTS[kind]
     dirs: tuple[Optional[str], Optional[str]] = (None, None)
     if not location:
-        notes.append("データが入っていないので, 入力と正解のフォルダを"
+        notes.append("データが入っていないので、入力と正解のフォルダを"
                      "選んでください")
         return dirs
     if source.get("loader") == ITEMS_LOADER:
-        notes.append("入れたデータは書き出したデータセットです. 書き出し"
-                     "直すなら, 元の入力と正解のフォルダを選んで"
+        notes.append("入れたデータは書き出したデータセットです。書き出し"
+                     "直すなら、元の入力と正解のフォルダを選んで"
                      "ください")
         return dirs
 
@@ -379,7 +379,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         if data["time_column"] and interval:
             lag.update(time=data["time_column"], freq=f"{int(interval)}s")
         else:
-            notes.append("時刻の間隔が分からないので, 過去の値は行でずらし"
+            notes.append("時刻の間隔が分からないので、過去の値は行でずらし"
                          "ます (データを入れると時刻でずらせます)")
         steps.append(lag)
 
@@ -443,12 +443,12 @@ def generate_recipe(kind: str, notes: list) -> dict:
     # 条件の無い生成なので目的の列もタスクも無い. 画像の大きさと, 表の
     # 落とす列と欠損の扱いはデータの分析で決める
     if kind == "table":
-        notes.append("書き出した列を全て作ります. ID のような列と作らない列"
-                     "は drop_columns で削除し, 欠損は impute か "
+        notes.append("書き出した列を全て作ります。ID のような列と作らない列"
+                     "は drop_columns で削除し、欠損は impute か "
                      "drop_missing で無くしてください (標準化とワンホットは"
                      "雛形がするので足しません)")
     else:
-        notes.append("画像の大きさがそろわないなら, 1 件ごとの前処理 (item_steps) "
+        notes.append("画像の大きさがそろわないなら、1 件ごとの前処理 (item_steps) "
                      "に resize (width, height) を足してください")
     split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
              "seed": 0}
@@ -481,8 +481,8 @@ def anomaly_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("雛形は数の列だけを読み, 欠損値を読めません. 欠損値"
-                 "は impute か drop_missing で無くし, 種類の列は one_hot で"
+    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
+                 "は impute か drop_missing で無くし、種類の列は one_hot で"
                  "数の列にしてください")
     split: dict[str, Any] = {"method": "random", "valid": VALID_RATIO,
                              "test": TEST_RATIO, "seed": 0}
@@ -522,9 +522,9 @@ def uplift_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("雛形は数の列だけを読み, 欠損値を読めません. 欠損値"
-                 "は impute か drop_missing で無くし, 種類の列は one_hot で"
-                 "数の列にしてください. 配った後に決まる列 (クーポンを使った"
+    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
+                 "は impute か drop_missing で無くし、種類の列は one_hot で"
+                 "数の列にしてください。配った後に決まる列 (クーポンを使った"
                  "かなど) は drop_columns で削除してください")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "uplift", "target": data["target"],
@@ -564,9 +564,9 @@ def price_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("雛形は数の列だけを読み, 欠損値を読めません. 欠損値"
-                 "は impute か drop_missing で無くし, 種類の列は one_hot で"
-                 "数の列にしてください. 売れた後に決まる列 (残った数など) は"
+    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
+                 "は impute か drop_missing で無くし、種類の列は one_hot で"
+                 "数の列にしてください。売れた後に決まる列 (残った数など) は"
                  " drop_columns で削除してください")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "price", "target": data["target"],
@@ -616,9 +616,9 @@ def demand_recipe(data: dict, notes: list) -> dict:
          "parts": ["weekday"]},
         {"op": "standardize", "columns": "auto"},
     ]
-    notes.append("雛形は数の列だけを読み, 欠損値を読めません. 欠損値"
-                 "は impute か drop_missing で無くし, 種類の列は one_hot で"
-                 "数の列にしてください. 売れた後に決まる列 (捨てた数など) は"
+    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
+                 "は impute か drop_missing で無くし、種類の列は one_hot で"
+                 "数の列にしてください。売れた後に決まる列 (捨てた数など) は"
                  " drop_columns で削除してください")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "demand", "target": data["target"],
@@ -745,10 +745,10 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
                    if item["column"] != old_target]
         choices.append({
             "column": old_target, "options": ["drop", "known"],
-            "message": f"{old_target} は前の目的変数で, レシピで使っています. "
+            "message": f"{old_target} は前の目的変数で、レシピで使っています。"
                        "予測したい値そのものはふつう予測の時点では分かり"
-                       "ません (過去の値は過去の値の手順で使えます). レシピ"
-                       "で削除しますか, 予測の時点で分かる列にしますか",
+                       "ません (過去の値は過去の値の手順で使えます)。レシピ"
+                       "で削除しますか、予測の時点で分かる列にしますか",
         })
     set_value(updated, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": updated, "changes": changes,
@@ -779,7 +779,7 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     if recipe.get("target") or recipe.get("task") not in (None, "none"):
         conflicts.append(finding(
             "error", "data.recipe",
-            "画像と表の生成は条件の無い生成なので, レシピに目的変数とタスク"
+            "画像と表の生成は条件の無い生成なので、レシピに目的変数とタスク"
             "を書かないでください (task: none)"
         ))
     split = recipe.get("split")
@@ -787,8 +787,8 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 雛形の学習は最も良いモデルを選べず"
-            "止まるので, 検証用の割合を 0 より大きくしてください"
+            "検証用の分割がありません。雛形の学習は最も良いモデルを選べず"
+            "止まるので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
@@ -831,7 +831,7 @@ def apply_anomaly(problem: dict, recipe: dict) -> dict:
             conflicts.append(finding(
                 "error", "data.recipe",
                 f"レシピの {key} ({recipe.get(key)}) が答えた{title} ("
-                f"{answered}) と違います. 問題の答えに合わせるか, 答え"
+                f"{answered}) と違います。問題の答えに合わせるか、答え"
                 "を直してください"
             ))
     split = recipe.get("split")
@@ -845,8 +845,8 @@ def apply_anomaly(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. オートエンコーダーの雛形は最も良いモデル"
-            "を選べず止まるので, 検証用の割合を 0 より大きくしてください"
+            "検証用の分割がありません。オートエンコーダーの雛形は最も良いモデル"
+            "を選べず止まるので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
@@ -892,7 +892,7 @@ def apply_uplift(problem: dict, recipe: dict) -> dict:
             conflicts.append(finding(
                 "error", "data.recipe",
                 f"レシピの {key} ({recipe.get(key)}) が答えた{title} ("
-                f"{answered}) と違います. 問題の答えに合わせるか, 答え"
+                f"{answered}) と違います。問題の答えに合わせるか、答え"
                 "を直してください"
             ))
     split = recipe.get("split")
@@ -906,8 +906,8 @@ def apply_uplift(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 雛形は最も良いモデルを選べず止まる"
-            "ので, 検証用の割合を 0 より大きくしてください"
+            "検証用の分割がありません。雛形は最も良いモデルを選べず止まる"
+            "ので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
@@ -954,7 +954,7 @@ def apply_price(problem: dict, recipe: dict) -> dict:
             conflicts.append(finding(
                 "error", "data.recipe",
                 f"レシピの {key} ({recipe.get(key)}) が答えた{title} ("
-                f"{answered}) と違います. 問題の答えに合わせるか, 答え"
+                f"{answered}) と違います。問題の答えに合わせるか、答え"
                 "を直してください"
             ))
     split = recipe.get("split")
@@ -968,8 +968,8 @@ def apply_price(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 雛形は最も良いモデルを選べず止まる"
-            "ので, 検証用の割合を 0 より大きくしてください"
+            "検証用の分割がありません。雛形は最も良いモデルを選べず止まる"
+            "ので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
@@ -1016,7 +1016,7 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
             conflicts.append(finding(
                 "error", "data.recipe",
                 f"レシピの {key} ({recipe.get(key)}) が答えた{title} ("
-                f"{answered}) と違います. 問題の答えに合わせるか, 答え"
+                f"{answered}) と違います。問題の答えに合わせるか、答え"
                 "を直してください"
             ))
     answered = active_value(problem, f"{PART}.demand.horizon")
@@ -1025,8 +1025,8 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
         conflicts.append(finding(
             "error", "data.recipe",
             f"レシピの horizon ({recipe.get('horizon', DEMAND_HORIZON)}) が"
-            f"答えた予測期間の日数 ({answered}) と違います. 問題の答え"
-            "に合わせるか, 答えを直してください"
+            f"答えた予測期間の日数 ({answered}) と違います。問題の答え"
+            "に合わせるか、答えを直してください"
         ))
     split = recipe.get("split")
     split = split if isinstance(split, dict) else {}
@@ -1034,13 +1034,13 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
         conflicts.append(finding(
             "error", "data.recipe",
             "需要の予測と発注の分割は time にしてください (過去の発注を"
-            "決める日で学び, 先の日で測るため)"
+            "決める日で学び、先の日で測るため)"
         ))
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません. 雛形は最も良いモデルを選べず止まる"
-            "ので, 検証用の割合を 0 より大きくしてください"
+            "検証用の分割がありません。雛形は最も良いモデルを選べず止まる"
+            "ので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
@@ -1076,7 +1076,7 @@ def apply_export(problem: dict, export: dict) -> dict:
     conflicts = export_conflicts(problem, settings)
     set_value(problem, "data.export", settings)
     steps = settings["options"].get("item_steps") or {}
-    named = (f". 1 件ごとの前処理は {', '.join(steps)}" if steps else "")
+    named = (f"。1 件ごとの前処理は {'、'.join(steps)}" if steps else "")
     result = {
         "problem": problem,
         "changes": [f"ファイルの組の書き出しの設定 ({settings['function']}"
@@ -1113,12 +1113,12 @@ def checked_export(export: Any) -> dict:
         raise ValueError("書き出しの設定は辞書にしてください")
     unknown = sorted(str(key) for key in export if key not in EXPORT_KEYS)
     if unknown:
-        raise ValueError(f"書き出しの設定の {', '.join(unknown)} は知らない"
+        raise ValueError(f"書き出しの設定の {'、'.join(unknown)} は知らない"
                          "キーです")
     function = export.get("function")
     if function not in EXPORT_OPTIONS:
         raise ValueError("書き出しの設定の function は "
-                         f"{', '.join(EXPORT_OPTIONS)} のどれかにしてください")
+                         f"{'、'.join(EXPORT_OPTIONS)} のどれかにしてください")
 
     # ディレクトリ, 分割, グループ, 正解の出どころ, 他の引数
     for key in ("inputs", "targets"):
@@ -1131,7 +1131,7 @@ def checked_export(export: Any) -> dict:
     extra = sorted(str(key) for key in options
                    if key not in EXPORT_OPTIONS[function])
     if extra:
-        raise ValueError(f"{function} の引数に {', '.join(extra)} はあり"
+        raise ValueError(f"{function} の引数に {'、'.join(extra)} はあり"
                          "ません")
     steps = checked_steps(function, options.pop("item_steps", None))
     if steps:
@@ -1185,7 +1185,7 @@ def checked_steps(function: str, item_steps: Any) -> Optional[dict]:
     unknown = sorted(str(key) for key in item_steps if key not in names)
     if unknown:
         raise ValueError(f"{function} の1 件ごとの前処理を渡せる項目は "
-                         f"{', '.join(names)} です ({', '.join(unknown)} "
+                         f"{'、'.join(names)} です ({'、'.join(unknown)} "
                          "には渡せません)")
 
     # 項目ごとの並びと, 手順ごとの op
@@ -1252,7 +1252,7 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
     if settings["function"] != function:
         conflicts.append(finding(
             "error", f"{PART}.target.kind",
-            f"書き出しが {settings['function']} ですが, 正解の種類 {kind} "
+            f"書き出しが {settings['function']} ですが、正解の種類 {kind} "
             f"は {function} で書き出します"
         ))
 
@@ -1264,7 +1264,7 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
     if method is not None and method not in SPLIT_METHODS:
         conflicts.append(finding(
             "error", "data.export",
-            f"分割のしかた {method} は {', '.join(SPLIT_METHODS)} のどれかに"
+            f"分割のしかた {method} は {'、'.join(SPLIT_METHODS)} のどれかに"
             "してください"
         ))
     ratios = {key: split.get(key, default)
@@ -1280,8 +1280,8 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
         conflicts.append(finding(
             "error", "data.export",
             "検証用とテスト用の割合の和は 1 未満にしてください (今は "
-            f"{ratios['valid']} と {ratios['test']}. 書いていない割合は "
-            "ML-EDA の既定の検証用 0.2, テスト用 0. 学習用が残らないため)"
+            f"{ratios['valid']} と {ratios['test']}。書いていない割合は "
+            "ML-EDA の既定の検証用 0.2、テスト用 0。学習用が残らないため)"
         ))
 
     # 検証用の分割と, グループごとの分割のグループ (ML-EDA の既定の割合は
@@ -1290,13 +1290,13 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
     if method == "none" or split.get("valid", 1) == 0:
         conflicts.append(finding(
             "warning", "data.export",
-            "検証用の分割がありません. 雛形の学習は検証用の分割が無いと"
-            "止まります. 検証用の割合を 0 より大きくしてください"
+            "検証用の分割がありません。雛形の学習は検証用の分割が無いと"
+            "止まります。検証用の割合を 0 より大きくしてください"
         ))
     if method == "group" and not settings["groups"]:
         conflicts.append(finding(
             "error", "data.export",
-            "グループごとに分けるのに, グループがありません"
+            "グループごとに分けるのに、グループがありません"
         ))
 
     return conflicts
@@ -1325,7 +1325,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if target and target in dropped:
         conflicts.append(finding(
             "error", f"{PART}.target.column",
-            f"レシピが目的変数 {target} を削除しています. 削除する手順から"
+            f"レシピが目的変数 {target} を削除しています。削除する手順から"
             "外してください"
         ))
     forbidden = [n for n in active_value(problem, "information.forbidden")
@@ -1333,16 +1333,16 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if forbidden:
         conflicts.append(finding(
             "error", "information.forbidden",
-            f"レシピが使ってはいけない列 {', '.join(forbidden)} を使って"
-            "います. レシピで削除するか, 問題で使ってよいと決め直して"
+            f"レシピが使ってはいけない列 {'、'.join(forbidden)} を使って"
+            "います。レシピで削除するか、問題で使ってよいと決め直して"
             "ください"
         ))
 
     # 分からない列を使う (分かる列に移すか, レシピで落とすかを選ぶ)
     choices = [
         {"column": name, "options": ["known", "drop"],
-         "message": f"{name} は予測の時点で分からない列ですが, レシピで使って"
-                    "います. 分かる列に移しますか, レシピで削除しますか"}
+         "message": f"{name} は予測の時点で分からない列ですが、レシピで使って"
+                    "います。分かる列に移しますか、レシピで削除しますか"}
         for name in active_value(problem, "information.unknown") or []
         if name not in dropped
     ]
@@ -1354,7 +1354,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
         choices += [
             {"column": name, "options": ["known", "drop"],
              "message": f"{name} は予測の時点で使ってよいか決めていない列"
-                        "ですが, レシピで使っています. 分かる列に移しますか, "
+                        "ですが、レシピで使っています。分かる列に移しますか、"
                         "レシピで削除しますか"}
             for name in undecided_columns(problem)
             if name not in dropped and name != group
@@ -1365,7 +1365,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if min_lag and smallest and smallest < min_lag:
         conflicts.append(finding(
             "warning", f"{PART}.available_lag",
-            f"レシピの過去の値が {smallest} 期前から始まっていますが, 決める"
+            f"レシピの過去の値が {smallest} 期前から始まっていますが、決める"
             f"時点で分かるのは {min_lag} 期前からです (漏れになります)"
         ))
     method = (recipe.get("split") or {}).get("method")
@@ -1374,7 +1374,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if group != written:
         conflicts.append(finding(
             "warning", f"{PART}.group_column",
-            f"相手をまとめる列が問題では {group or 'なし'}, レシピの"
+            f"相手をまとめる列が問題では {group or 'なし'}、レシピの"
             f"分割では {written or 'なし'} です (どちらかに合わせてください)"
         ))
     if active_value(problem, f"{PART}.split_time_column") and method and (
@@ -1382,14 +1382,14 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     ):
         conflicts.append(finding(
             "warning", f"{PART}.split_time_column",
-            f"時刻の順で分けて確かめると決めたのに, 分割が {method} です"
+            f"時刻の順で分けて確かめると決めたのに、分割が {method} です"
         ))
     task = active_value(problem, f"{PART}.task")
     if task == "forecasting" and method and method not in TIME_SPLITS:
         conflicts.append(finding(
             "warning", f"{PART}.task",
-            f"時系列の予測なのに, 分割が {method} です (後の期間で確かめる"
-            "には時刻の順か, 相手ごとと時刻の順)"
+            f"時系列の予測なのに、分割が {method} です (後の期間で確かめる"
+            "には時刻の順か、相手ごとと時刻の順)"
         ))
 
     # 相手ごとと時刻の順は, 相手が現れた順を守るが, 長く続く相手の後半の
@@ -1401,8 +1401,8 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
         conflicts.append(finding(
             "info", f"{PART}.task" if task == "forecasting"
             else f"{PART}.split_time_column",
-            "分割が相手ごとと時刻の順 (group_time) です. 後から現れた相手を"
-            "検証用とテスト用にしますが, 相手の中の行の時刻は分割をまたいで"
+            "分割が相手ごとと時刻の順 (group_time) です。後から現れた相手を"
+            "検証用とテスト用にしますが、相手の中の行の時刻は分割をまたいで"
             "重なりえます (長く続く相手の後半の行が検証用の相手の行より"
             "後の時刻になることがあります)"
         ))
@@ -1412,15 +1412,15 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     if method in GROUP_SPLITS and not written:
         conflicts.append(finding(
             "error", f"{PART}.group_column",
-            f"分割が {method} なのに, 相手をまとめる列 (split.column) が"
+            f"分割が {method} なのに、相手をまとめる列 (split.column) が"
             "ありません"
         ))
     if method == "stratified_group" and task in ("regression",
                                                  "forecasting"):
         conflicts.append(finding(
             "error", f"{PART}.task",
-            "相手ごとの層別 (stratified_group) は分類だけです. 回帰と時系列"
-            "の予測では, 相手ごと (group) か相手ごとと時刻の順 (group_time)"
+            "相手ごとの層別 (stratified_group) は分類だけです。回帰と時系列"
+            "の予測では、相手ごと (group) か相手ごとと時刻の順 (group_time)"
             " にしてください"
         ))
     result = (conflicts, choices)
@@ -1550,8 +1550,8 @@ def apply_group(problem: dict, group: dict) -> dict:
     ready = is_ready_group_part(updated)
     if not is_group_part(updated) and not ready:
         raise ValueError(
-            "グループの選び方を反映できるのは, 「クラスタリング」の役割で"
-            "学習する場合か, 既製の埋め込みによるグループ分けの場合だけです"
+            "グループの選び方を反映できるのは、「クラスタリング」の役割で"
+            "学習する場合か、既製の埋め込みによるグループ分けの場合だけです"
         )
     chosen = checked_group(group)
     # 既製の埋め込みの群分けは写真を分けるので, 列の選び方を持たない
@@ -1577,7 +1577,7 @@ def apply_group(problem: dict, group: dict) -> dict:
         if after is None:
             changes.append(f"{GROUP_KEYS[key]}を外した")
         else:
-            shown = ", ".join(after) if key == "columns" else after
+            shown = "、".join(after) if key == "columns" else after
             changes.append(f"{GROUP_KEYS[key]}を {shown} に反映した")
 
     # クラスタリングの確認を通らなければ断る (元の問題の設定は変えない)
@@ -1593,7 +1593,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     # 書き出した学習のプロジェクトの config は変わらないので書き出し直しの案内
     if changes and project_of(updated)["path"]:
         changes.append("書き出した学習のプロジェクトの config の group は変わらない"
-                       "ので, 雛形を書き出し直してください")
+                       "ので、雛形を書き出し直してください")
     result = {"problem": updated, "changes": changes, "conflicts": [],
               "choices": []}
 
@@ -1625,8 +1625,8 @@ def checked_group(group: Any) -> dict:
     unknown = [str(key) for key in group if key not in GROUP_KEYS]
     if unknown:
         raise ValueError(
-            f"グループの選び方の {', '.join(unknown)} というキーはありません ("
-            f"{', '.join(GROUP_KEYS)} のどれか)"
+            f"グループの選び方の {'、'.join(unknown)} というキーはありません ("
+            f"{'、'.join(GROUP_KEYS)} のどれか)"
         )
 
     # 群の数は真偽値でない整数 (要る答えの空は答えた後に見る)

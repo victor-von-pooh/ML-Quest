@@ -246,7 +246,7 @@ def test_uplift_handoff() -> None:
     assert decision_text({"type": "treat", "budget": 50}) == (
         "意思決定: 効果の上位から配る (配る数の上限 50)"
     )
-    assert "意思決定: 効果の上位から配る (配る数の上限 50)" in describe(
+    assert "意思決定: 効果の上位から配る (配る数の上限 50)。" in describe(
         uplift_problem()
     )
 

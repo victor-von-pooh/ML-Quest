@@ -460,7 +460,7 @@ def test_each_role_checks() -> None:
         answer(rank, "ml.parts.0.output", "class")
     )}
     assert found["ml.parts.0.output"] == (
-        "「クラス」は役割「ランキング」に合いません"
+        "「クラス」は役割「ランキング」に合いません。"
     )
     found = {item["id"]: item["message"] for item in check(
         answer(rank, "ml.parts.0.evaluation.metric", "mae")
@@ -740,7 +740,7 @@ def test_screen_names() -> None:
     choices = items["action.current"]["choices"]
     assert [choice["value"] for choice in choices] == ["column"]
     assert choices[0]["fields"][0]["key"] == "column"
-    with pytest.raises(ValueError, match="lag, mean, column"):
+    with pytest.raises(ValueError, match="lag、mean、column"):
         answer(example_problem("総菜を作る量"), "action.current",
                {"type": "median", "periods": 3})
 
