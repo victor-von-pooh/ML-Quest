@@ -153,9 +153,10 @@ def checked_decision(problem: dict) -> dict:
                          "の意思決定にだけ渡せます")
     errors = [item["message"] for item in check_decision(problem)
               if item["level"] == "error" and item["id"] == "action.decision"]
+    # 確認の文は「。」で閉じているので, そのまま続ける
     if errors:
         raise ValueError("損得と制約に直すところがあります: "
-                         + " / ".join(errors))
+                         + "".join(errors))
 
     return decision
 

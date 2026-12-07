@@ -676,9 +676,9 @@ def errors_text(errors: list[dict]) -> str:
     message: str
         エラーメッセージ (初めの 3 つ)
     """
-    # 初めの 3 つの文
+    # 初めの 3 つの文 (確認の文は「。」で閉じているので, そのまま続ける)
     message = ("問題に直すところがあります: "
-               + " / ".join(item["message"] for item in errors[:3]))
+               + "".join(item["message"] for item in errors[:3]))
 
     return message
 

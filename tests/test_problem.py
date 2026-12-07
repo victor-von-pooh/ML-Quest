@@ -244,8 +244,12 @@ def test_check_finds_inconsistencies() -> None:
     assert "issue.kpi.target" in found["error"]
     assert "ml.parts.0.evaluation.metric" in found["error"]
     assert is_ready(problem) is False
-    with pytest.raises(ValueError, match="直すところ"):
+    with pytest.raises(ValueError, match="直すところ") as raised:
         handoff(problem)
+
+    # 確認の文は「。」で閉じているので, 区切りを足さずに続ける
+    assert "。 / " not in str(raised.value)
+    assert str(raised.value).endswith("。")
 
     # 損得の値の範囲と根拠, 選ぶ型の過去のデータだけの確認
     churn = example_problem("解約の引き止め")
