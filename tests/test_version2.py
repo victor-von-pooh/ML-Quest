@@ -274,7 +274,8 @@ def test_column_handoff_unchanged() -> None:
         "group_column": None, "min_lag": 2, "horizon": 1,
         "horizon_mode": "point", "targets": [],
         "known": ["store", "item", "temperature_forecast", "promo"],
-        "source": None, "drop": ["customers"], "project_dataset": None,
+        "source": None, "content_kind": None, "drop": ["customers"],
+        "project_dataset": None,
     }
     assert stages["model"] == {"task": "forecasting", "outputs": 1,
                                "role": "predict", "target_kind": "column",

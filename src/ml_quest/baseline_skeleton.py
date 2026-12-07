@@ -590,7 +590,8 @@ def scores(
     return result
 '''
 
-# 今のやり方をデータの上で作れない骨組み (画像, 文, 音声, 画像の領域と点群)
+# 今のやり方をデータの上で作れない骨組み (画像, 文, 音声, 点群, 画像の領域と
+# 点群の正解)
 # で, 答えた今のやり方での指標の値とテスト用の値を並べる部分
 REPORTED = '''
 
@@ -729,8 +730,9 @@ def baseline_reason(
     task = stages["data"]["task"]
     reason: Optional[str] = None
     if content_kind(stages) is not None:
-        reason = ("入れたデータが 1 件の中身で学ぶ画像, 文か音声で, データ"
-                  "セットに学習に使う列が無く, 元のデータの同じ行が分からない")
+        reason = ("入れたデータが 1 件の中身で学ぶ画像, 文, 音声か点群で, "
+                  "データセットに学習に使う列が無く, 元のデータの同じ行が"
+                  "分からない")
     elif not isinstance(current, dict) or "type" not in current:
         reason = (
             "問題に今のやり方をデータで書いていない (今のやり方をデータで"
@@ -776,8 +778,8 @@ def baseline_note(
     comment_lines: Callable
         文を 1 行ずつのコメントにする関数 (skeleton.comment_lines)
     retry: bool = True
-        答えて書き出し直せば比べることを書くか (画像, 文, 音声では False で,
-        代わりに hint を書く)
+        答えて書き出し直せば比べることを書くか (画像, 文, 音声, 点群では
+        False で, 代わりに hint を書く)
     hint: str = ""
         retry でないときに書く, 今のやり方での指標の値を答えれば並べる
         ことの文 (reported_hint)

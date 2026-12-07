@@ -17,9 +17,9 @@ from ml_quest.parts import (
     parts_of
 )
 from ml_quest.questions import (
-    BASELINE_TYPES, BY_ID, FINAL_PART_QUESTION, METRIC_TITLES, PART,
-    PART_CURRENT_TEXTS, PART_LINKS_QUESTION, PART_NAME_QUESTION, QUESTIONS,
-    V1_METRICS
+    BASELINE_TYPES, BY_ID, CONTENT_LOADERS, FINAL_PART_QUESTION,
+    METRIC_TITLES, PART, PART_CURRENT_TEXTS, PART_LINKS_QUESTION,
+    PART_NAME_QUESTION, QUESTIONS, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -351,11 +351,15 @@ def applies(problem: dict, question: dict) -> bool:
     """
     # 条件の並びの全てで, 項目の値が等しいか, 並びに入るか, 答えたか.
     # any はその中のどれかを満たすか, none はどれも満たさないか, all は
-    # その中の全てを満たすか
+    # その中の全てを満たすか. content は入力の種類が決まるか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
     needed = True
     for condition in conditions:
+        if "content" in condition:
+            found = content_kind_of(problem) is not None
+            needed = needed and found == condition["content"]
+            continue
         if "all" in condition:
             needed = needed and applies(problem, {"when": condition["all"]})
             continue
@@ -491,6 +495,48 @@ def active_value(problem: dict, key: str) -> Any:
         value = None
 
     return value
+
+
+def content_kind_of(problem: dict) -> Optional[str]:
+    """
+    入れたデータが 1 件の中身で学ぶ種類なら, その入力の種類を返す関数
+
+    問いの条件, 受け渡し, 学習のスクリプトの雛形は, 全てこの値で入力の
+    種類を決める
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    kind: Optional[str]
+        image (画像), text (文), audio (音声) か pointcloud (点群). 表と
+        時系列と, データを入れていなければ None
+    """
+    # 読み込みの名前と, 表の中の文の列を文として読む設定
+    loader = get_value(problem, "data.loader")
+    options = get_value(problem, "data.options")
+    kind = CONTENT_LOADERS.get(loader) if isinstance(loader, str) else None
+    if kind is None and isinstance(options, dict) and (
+        options.get("text_column")
+    ):
+        kind = "text"
+    if kind is not None:
+        return kind
+
+    # 表で, 学習に使ってよい列が目的の列でない文の列 1 つだけなら, 文として
+    # 読む (データの分析の段階も同じ答えから文として読む)
+    texts = get_value(problem, "data.text_columns")
+    known = active_value(problem, "information.known")
+    target = active_value(problem, f"{PART}.target.column")
+    if isinstance(texts, list) and isinstance(known, list) and (
+        len(known) == 1 and known[0] != target and known[0] in texts
+    ):
+        kind = "text"
+
+    return kind
 
 
 def data_location(problem: dict) -> Optional[str]:
