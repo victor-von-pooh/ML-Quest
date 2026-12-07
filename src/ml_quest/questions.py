@@ -1173,9 +1173,9 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "action.terms.action", "section": 7, "kind": "text",
      "required": False, "when": TERMS_WHEN,
      "title": "決めた行動を、どう言い表しますか",
-     "help": "結論の文「12 人のうち 7 人に連絡する」の「連絡する」に当たる"
-             "言葉です。空のままなら「12 件のうち 7 件を選ぶ」の形です。"
-             "例: 連絡する、発注する、確認する。"},
+     "help": "結論の文「12 人のうち 7 人に連絡する」の「に連絡する」に当たる"
+             "言葉を、助詞から書きます。空のままなら「12 件のうち 7 件を選ぶ」"
+             "の形です。例: に連絡する、を発注する、に傘を持っていく。"},
     {"id": "action.terms.unit", "section": 7, "kind": "text",
      "required": False, "when": TERMS_WHEN,
      "title": "行動の対象を、何で数えますか",
