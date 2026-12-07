@@ -93,10 +93,10 @@ STABILITY_TEXT = (
     "は偶然と同じ) と、全ての写真のシルエット係数 (グループのまとまり。それぞれの"
     "グループを作った空間で数える) (既製のモデル {model} の埋め込み)。_baseline "
     "は写真を縮めた画素をそのまま k-means で分けた値、_diff は埋め込み − "
-    "そのままで、大きいほど良い"
+    "そのままで、大きいほど良い。"
 )
 STABILITY_BETTER = {"ari": "higher", "ari_min": "higher",
-                    "silhouette": "higher。"}
+                    "silhouette": "higher"}
 SUMMARY = "group_summary"
 SUMMARY_TEXT = (
     "グループごとの写真の数 (rows)、割合 (share)、作り直したときのグループの一致 "

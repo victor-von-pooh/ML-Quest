@@ -110,11 +110,11 @@ EVALUATION_TEXT = (
     "、前の期間と同じ数を発注したときの損の和 (baseline_cost)、その差 "
     "(order_cost_saving。大きいほど良い) と比 (order_cost_ratio。小さいほど"
     "良い。前の期間の損が 0 なら空)。capped は上限で切った行の数 "
-    "({weights})"
+    "({weights})。"
 )
 EVALUATION_BETTER = {"mae": "lower", "pinball_loss": "lower",
                      "order_cost": "lower", "baseline_cost": "lower",
-                     "order_cost_saving": "higher。",
+                     "order_cost_saving": "higher",
                      "order_cost_ratio": "lower"}
 
 # 水準ごとの分位点の損失の評価の名前と説明

@@ -112,10 +112,10 @@ EVALUATION_TEXT = (
     "(K = {k}) の処置群と対照群の結果の平均の差 uplift_at_k ("
     "{weights})。"
     "大きいほど良い。effect は分割の全ての行の結果の平均の差 (無作為に配った"
-    "場合)、estimated は見積もりの平均。配る数の上限は {budget}"
+    "場合)、estimated は見積もりの平均。配る数の上限は {budget}。"
 )
 EVALUATION_BETTER = {"qini": "higher", "uplift_at_k": "higher"}
-CURVE = "qini_curve。"
+CURVE = "qini_curve"
 CURVE_TEXT = (
     "{split}の行の Qini の曲線 (fraction は効果の見積もりの高い順の上位の"
     "行の割合、qini は処置で増えた結果 (対照群の数を処置群に合わせた"

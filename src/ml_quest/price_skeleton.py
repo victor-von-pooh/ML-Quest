@@ -112,10 +112,10 @@ EVALUATION_TEXT = (
     "あたりの販売数の予測から数えた、1 行あたりの利益) の和 (profit) と、"
     "今の値段での和 (current_profit)、その差 (profit_gain) と比 "
     "(profit_ratio。大きいほど良い。今の利益の和が 0 以下なら空)。changed "
-    "は値段を変える商品の数 ({weights})"
+    "は値段を変える商品の数 ({weights})。"
 )
 EVALUATION_BETTER = {"mae": "lower", "rmse": "lower",
-                     "profit_gain": "higher", "profit_ratio": "higher。"}
+                     "profit_gain": "higher", "profit_ratio": "higher"}
 
 # 評価する分割の名前
 SPLIT_NAMES = {"valid": "検証用", "test": "テスト用"}

@@ -228,7 +228,7 @@ def compare_baseline(
                 "行のうち) で求めた。"
             )
         )
-        experiment.logger.info(f"{split} の今のやり方との比べ: {row}")
+        experiment.logger.info(f"{split} の今のやり方との比較: {row}")
     current = {"name": BASELINE_NAME, "splits": found_rows}
 
     return current'''

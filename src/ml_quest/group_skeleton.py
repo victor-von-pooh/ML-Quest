@@ -107,10 +107,10 @@ STABILITY_TEXT = (
     "(調整ランド指数 ari の平均と最も低い値 ari_min。1 は同じグループ、0 は偶然"
     "と同じ) と、全ての行のシルエット係数 (グループのまとまり。それぞれのグループを"
     "作った空間で数える) ({weights})。_baseline は列の特徴をそのまま "
-    "k-means で分けた値、_diff はモデル − そのままで、大きいほど良い"
+    "k-means で分けた値、_diff はモデル − そのままで、大きいほど良い。"
 )
 STABILITY_BETTER = {"ari": "higher", "ari_min": "higher",
-                    "silhouette": "higher。"}
+                    "silhouette": "higher"}
 SUMMARY = "group_summary"
 SUMMARY_TEXT = (
     "グループごとの行の数 (rows)、割合 (share)、作り直したときのグループの一致 "
