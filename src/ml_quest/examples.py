@@ -421,7 +421,7 @@ def example_problem(name: str) -> dict:
     """
     # 問いの順の答え
     if name not in EXAMPLES:
-        raise ValueError(f"{name} という問題の例はありません")
+        raise ValueError(f"{name} という問題の例はありません。")
     problem = new_problem(name)
     for key, value in EXAMPLES[name]:
         problem = answer(problem, key, value)
@@ -482,5 +482,5 @@ def find_example(
             continue
         return name
     raise LookupError(
-        f"合う問題の例がありません: {method}, {role}, {task}, {answers}"
+        f"{method}、{role}、{task}、{answers} に合う問題の例がありません。"
     )

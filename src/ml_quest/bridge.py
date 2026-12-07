@@ -96,7 +96,7 @@ def require_column_part(problem: dict, purpose: str) -> None:
     if is_policy_part(problem):
         raise ValueError(
             f"{purpose}はありません。方策は行動の結果を環境とのやり取りで集め"
-            "るので、データの分析の段階 (レシピ) を通りません"
+            "るので、データの分析の段階 (レシピ) を通りません。"
         )
     if not is_column_part(problem) and not is_items_part(problem) and (
         not is_generate_part(problem) and not is_anomaly_part(problem)
@@ -108,7 +108,7 @@ def require_column_part(problem: dict, purpose: str) -> None:
             "種類が表の列、画像の領域、点群、異常、予測期間の需要の場合。"
             "「作る」で正解の種類が画像か表の場合。「効果を見積もる」で、今"
             "ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と正解の"
-            "種類はまだ扱えません)"
+            "種類はまだ扱えません)。"
         )
 
 
@@ -249,7 +249,7 @@ def export_from(problem: dict, data: dict) -> dict:
         return export
     if isinstance(saved, dict):
         notes.append(f"反映した書き出しの設定 ({saved.get('function')}) は"
-                     f"正解の種類 {kind} に合わないので、下書きから始めます")
+                     f"正解の種類 {kind} に合わないので、下書きから始めます。")
 
     # 下書き (ディレクトリ, 受け渡しの分割, 正解の出どころ)
     inputs, targets = pair_dirs(problem, kind, data, notes)
@@ -294,12 +294,12 @@ def pair_dirs(
     dirs: tuple[Optional[str], Optional[str]] = (None, None)
     if not location:
         notes.append("データが入っていないので、入力と正解のフォルダを"
-                     "選んでください")
+                     "選んでください。")
         return dirs
     if source.get("loader") == ITEMS_LOADER:
         notes.append("入れたデータは書き出したデータセットです。書き出し"
                      "直すなら、元の入力と正解のフォルダを選んで"
-                     "ください")
+                     "ください。")
         return dirs
 
     # 場所に 2 つのディレクトリがあるか, 入力のディレクトリで隣に正解が
@@ -312,7 +312,7 @@ def pair_dirs(
     else:
         dirs = (str(place), None)
         notes.append("正解のフォルダが分からないので選んでください (入力"
-                     "は入れたデータの場所にしました)")
+                     "は入れたデータの場所にしました)。")
 
     return dirs
 
@@ -380,7 +380,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
             lag.update(time=data["time_column"], freq=f"{int(interval)}s")
         else:
             notes.append("時刻の間隔が分からないので、過去の値は行でずらし"
-                         "ます (データを入れると時刻でずらせます)")
+                         "ます (データを入れると時刻でずらせます)。")
         steps.append(lag)
 
         # 正解は何期先の値 (過去の値の列は今の目的の値から作るので, 先へ
@@ -446,10 +446,10 @@ def generate_recipe(kind: str, notes: list) -> dict:
         notes.append("書き出した列を全て作ります。ID のような列と作らない列"
                      "は drop_columns で削除し、欠損は impute か "
                      "drop_missing で無くしてください (標準化とワンホットは"
-                     "雛形がするので足しません)")
+                     "雛形がするので足しません)。")
     else:
         notes.append("画像の大きさがそろわないなら、1 件ごとの前処理 (item_steps) "
-                     "に resize (width, height) を足してください")
+                     "に resize (width, height) を足してください。")
     split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
              "seed": 0}
     recipe = {"format_version": 1, "task": "none", "steps": [],
@@ -483,7 +483,7 @@ def anomaly_recipe(data: dict, notes: list) -> dict:
     steps.append({"op": "standardize", "columns": "auto"})
     notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
                  "は impute か drop_missing で無くし、種類の列は one_hot で"
-                 "数の列にしてください")
+                 "数の列にしてください。")
     split: dict[str, Any] = {"method": "random", "valid": VALID_RATIO,
                              "test": TEST_RATIO, "seed": 0}
     if data["unlabeled"]:
@@ -525,7 +525,7 @@ def uplift_recipe(data: dict, notes: list) -> dict:
     notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
                  "は impute か drop_missing で無くし、種類の列は one_hot で"
                  "数の列にしてください。配った後に決まる列 (クーポンを使った"
-                 "かなど) は drop_columns で削除してください")
+                 "かなど) は drop_columns で削除してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "uplift", "target": data["target"],
         "treatment": data["treatment"], "outcome": data["outcome_kind"],
@@ -567,7 +567,7 @@ def price_recipe(data: dict, notes: list) -> dict:
     notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
                  "は impute か drop_missing で無くし、種類の列は one_hot で"
                  "数の列にしてください。売れた後に決まる列 (残った数など) は"
-                 " drop_columns で削除してください")
+                 " drop_columns で削除してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "price", "target": data["target"],
         "price": data["price"],
@@ -619,7 +619,7 @@ def demand_recipe(data: dict, notes: list) -> dict:
     notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
                  "は impute か drop_missing で無くし、種類の列は one_hot で"
                  "数の列にしてください。売れた後に決まる列 (捨てた数など) は"
-                 " drop_columns で削除してください")
+                 " drop_columns で削除してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "demand", "target": data["target"],
         "product": data["product"], "date": data["date"],
@@ -1110,29 +1110,29 @@ def checked_export(export: Any) -> dict:
     """
     # 鍵と書き出し
     if not isinstance(export, dict):
-        raise ValueError("書き出しの設定は辞書にしてください")
+        raise ValueError("書き出しの設定は辞書にしてください。")
     unknown = sorted(str(key) for key in export if key not in EXPORT_KEYS)
     if unknown:
         raise ValueError(f"書き出しの設定の {'、'.join(unknown)} は知らない"
-                         "キーです")
+                         "キーです。")
     function = export.get("function")
     if function not in EXPORT_OPTIONS:
         raise ValueError("書き出しの設定の function は "
-                         f"{'、'.join(EXPORT_OPTIONS)} のどれかにしてください")
+                         f"{'、'.join(EXPORT_OPTIONS)} のどれかにしてください。")
 
     # ディレクトリ, 分割, グループ, 正解の出どころ, 他の引数
     for key in ("inputs", "targets"):
         if export.get(key) is not None and not isinstance(export[key], str):
-            raise ValueError(f"書き出しの設定の {key} は文字にしてください")
+            raise ValueError(f"書き出しの設定の {key} は文字にしてください。")
     for key in ("split", "groups", "origin", "options"):
         if export.get(key) is not None and not isinstance(export[key], dict):
-            raise ValueError(f"書き出しの設定の {key} は辞書にしてください")
+            raise ValueError(f"書き出しの設定の {key} は辞書にしてください。")
     options = dict(export.get("options") or {})
     extra = sorted(str(key) for key in options
                    if key not in EXPORT_OPTIONS[function])
     if extra:
         raise ValueError(f"{function} の引数に {'、'.join(extra)} はあり"
-                         "ません")
+                         "ません。")
     steps = checked_steps(function, options.pop("item_steps", None))
     if steps:
         options["item_steps"] = steps
@@ -1180,26 +1180,26 @@ def checked_steps(function: str, item_steps: Any) -> Optional[dict]:
         return steps
     if not isinstance(item_steps, dict):
         raise ValueError("1 件ごとの前処理 (item_steps) は項目の名前から手順の"
-                         "並びの辞書にしてください")
+                         "並びの辞書にしてください。")
     names = STEP_ENTRIES[function]
     unknown = sorted(str(key) for key in item_steps if key not in names)
     if unknown:
         raise ValueError(f"{function} の1 件ごとの前処理を渡せる項目は "
                          f"{'、'.join(names)} です ({'、'.join(unknown)} "
-                         "には渡せません)")
+                         "には渡せません)。")
 
     # 項目ごとの並びと, 手順ごとの op
     steps = {}
     for name, value in item_steps.items():
         if not isinstance(value, list):
             raise ValueError(f"1 件ごとの前処理の {name} は手順の並びにしてくだ"
-                             "さい")
+                             "さい。")
         for step in value:
             if not isinstance(step, dict) or not isinstance(
                 step.get("op"), str
             ):
                 raise ValueError(f"1 件ごとの前処理の {name} の手順は文字の op "
-                                 "がある辞書にしてください")
+                                 "がある辞書にしてください。")
         if value:
             steps[name] = copy.deepcopy(value)
     steps = steps or None
@@ -1453,7 +1453,7 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
     # (過去の値は分かる), 他の手順 (ワンホットなど) の対象から外し, 最後の
     # 落とす手順で元の列を落とす (前の手順が使っても失敗しないように)
     if option not in ("known", "drop"):
-        raise ValueError("option は known か drop にしてください")
+        raise ValueError("option は known か drop にしてください。")
     updated = copy.deepcopy(upgrade_problem(problem))
     if option == "known":
         unknown = [n for n in active_value(updated, "information.unknown")
@@ -1551,7 +1551,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     if not is_group_part(updated) and not ready:
         raise ValueError(
             "グループの選び方を反映できるのは、「クラスタリング」の役割で"
-            "学習する場合か、既製の埋め込みによるグループ分けの場合だけです"
+            "学習する場合か、既製の埋め込みによるグループ分けの場合だけです。"
         )
     chosen = checked_group(group)
     # 既製の埋め込みの群分けは写真を分けるので, 列の選び方を持たない
@@ -1559,7 +1559,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     if ready and listed:
         raise ValueError(
             f"既製の埋め込みのグループ分けには{'と'.join(listed)}がありません ("
-            "反映できるのはグループの数とグループの安定性の求め方だけです)"
+            "反映できるのはグループの数とグループの安定性の求め方だけです)。"
         )
 
     # 書いた鍵ごとに答え直し. 空の文字列と空の要素だけの並びも答えの形に
@@ -1571,7 +1571,7 @@ def apply_group(problem: dict, group: dict) -> dict:
         updated = answer(updated, place, value)
         after = active_value(updated, place)
         if after is None and key != "id":
-            raise ValueError(f"{GROUP_KEYS[key]}を空にはできません")
+            raise ValueError(f"{GROUP_KEYS[key]}を空にはできません。")
         if after == before:
             continue
         if after is None:
@@ -1621,19 +1621,19 @@ def checked_group(group: Any) -> dict:
     """
     # 辞書で, 知っている鍵だけ
     if not isinstance(group, dict):
-        raise ValueError("グループの選び方は辞書で渡してください")
+        raise ValueError("グループの選び方は辞書で渡してください。")
     unknown = [str(key) for key in group if key not in GROUP_KEYS]
     if unknown:
         raise ValueError(
             f"グループの選び方の {'、'.join(unknown)} というキーはありません ("
-            f"{'、'.join(GROUP_KEYS)} のどれか)"
+            f"{'、'.join(GROUP_KEYS)} のどれか)。"
         )
 
     # 群の数は真偽値でない整数 (要る答えの空は答えた後に見る)
     chosen = dict(group)
     k = chosen.get("k")
     if isinstance(k, bool):
-        raise ValueError("グループの数は 2 以上の整数で答えてください")
+        raise ValueError("グループの数は 2 以上の整数で答えてください。")
     if isinstance(k, float) and k.is_integer():
         chosen["k"] = int(k)
 

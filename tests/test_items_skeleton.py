@@ -420,7 +420,7 @@ def test_items_version3(tmp_path: Path) -> None:
         ]
         assert "ML-EDA のバージョン 3" in found["findings"][0]["message"]
         message = found["findings"][1]["message"]
-        assert "1 件ごとの前処理" in message
+        assert "1 件ごとにかけた前処理" in message
         assert all(f"{name}: " in message for name in KIND_STEPS[kind])
         assert project_error(problem) is None
 

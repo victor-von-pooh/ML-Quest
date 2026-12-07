@@ -3533,7 +3533,7 @@ def mixed_time_findings(
            if name not in linked and name != time_column]
     if not own:
         return found
-    ahead = (f"前の段が予測した {', '.join(horizons)} 期先の値" if horizons
+    ahead = (f"前の段が予測した {'、'.join(horizons)} 期先の値" if horizons
              else "前の段が予測した先の時点の値")
     found.append(finding(
         "info", f"ml.parts.{index}.from",
