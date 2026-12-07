@@ -12,6 +12,7 @@ from ml_quest import (
     answer, check, describe, example_problem, handoff, make_project,
     project_error, questions, record_project
 )
+from forced import force_decision
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -251,7 +252,7 @@ def test_search_questions() -> None:
         ({"type": "order", "shortage_cost": 1, "holding_cost": 1,
           "max_order": 1}, "(search) にしてください"),
     ):
-        found = check(answer(problem, "action.decision", decision))
+        found = check(force_decision(problem, decision))
         assert any(item["id"] == "action.decision"
                    and item["level"] == "error" and words in item["message"]
                    for item in found), (decision, found)

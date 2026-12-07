@@ -61,6 +61,32 @@ DECISION_FIELDS = {
 # 意思決定の型ごとの, 数の並びで書く項目 (値段の候補の変える割合)
 DECISION_LISTS = {"price": ("candidates",)}
 
+# 意思決定の項目ごとの下限 (件数の項目は整数. 列の名前で書いた項目は範囲を
+# 見ない). 効果は書き方で変わるので別 (decision_range の効果の範囲)
+DECISION_MINIMUMS = {
+    "under_cost": 0, "over_cost": 0, "stock": 0, "step": 0, "value": 0,
+    "cost": 0, "budget": 0, "budget_cost": 0, "miss_cost": 0,
+    "false_alarm_cost": 0, "capacity": 0, "max_change": 0,
+    "shortage_cost": 0, "holding_cost": 0, "max_order": 0, "k": 1,
+    "max_latency_ms": 0,
+}
+DECISION_INTEGERS = ("budget", "capacity", "k")
+
+# 範囲のエラーの文に出す項目の日本語の名前 (表に無い項目は英名だけ).
+# ML-Provide の決め方を試す画面と, 確認 (check) の文の名前に合わせる
+DECISION_LABELS = {
+    "under_cost": "1 単位足りないときの損",
+    "over_cost": "1 単位余ったときの損", "stock": "今ある量",
+    "step": "量の刻み", "value": "当たり 1 件の価値",
+    "cost": "1 件への行動の費用", "effect": "行動の効果",
+    "budget": "行動する件数の上限", "budget_cost": "費用の上限",
+    "miss_cost": "当たりを見逃す損", "false_alarm_cost": "外れを回す損",
+    "capacity": "回せる件数の上限", "candidates": "値段の候補",
+    "max_change": "値段を変える幅の上限", "shortage_cost": "品切れの損",
+    "holding_cost": "売れ残りの損", "max_order": "発注の数の上限",
+    "k": "返す件数", "max_latency_ms": "待ち時間の上限",
+}
+
 # 意思決定の型ごとの, 選んで書く項目と選択肢 (ML-Inference の形). 対象を
 # 選ぶ型の効果の渡し方 (share は防げる割合, uplift は 行動したとき − しない
 # ときの当たりの確率) と, uplift の向き (当たりを減らしたいか増やしたいか)
@@ -909,16 +935,7 @@ def clean_decision(value: Any) -> Optional[dict]:
             f"{DECISION_NAMES[kind]} には {'、'.join(unknown)} を書けません"
         )
     decision: dict = {"type": kind}
-    for field in DECISION_FIELDS[kind]:
-        item = value.get(field)
-        if field in DECISION_LISTS.get(kind, ()):
-            ratios = clean_ratios(item, f"action.decision の {field}")
-            if ratios is not None:
-                decision[field] = ratios
-            continue
-        decision_value = clean_amount(item, f"action.decision の {field}")
-        if decision_value is not None:
-            decision[field] = decision_value
+    chosen = {}
     for field, choices in options.items():
         item = value.get(field)
         if item is None or item == "":
@@ -928,9 +945,101 @@ def clean_decision(value: Any) -> Optional[dict]:
                 f"action.decision の {field} は {'、'.join(choices)} の"
                 "どれかにしてください"
             )
-        decision[field] = item
+        chosen[field] = item
+    for field in DECISION_FIELDS[kind]:
+        item = value.get(field)
+        if field in DECISION_LISTS.get(kind, ()):
+            ratios = clean_ratios(item, f"action.decision の {field}")
+            if ratios is not None:
+                if any(ratio <= -1 for ratio in ratios):
+                    raise ValueError(
+                        f"{decision_label(kind, field)} は全て -1 より"
+                        "大きい数にしてください"
+                    )
+                decision[field] = ratios
+            continue
+        decision_value = clean_amount(item, f"action.decision の {field}")
+        if decision_value is not None:
+            check_decision_range(field, decision_value, value)
+            decision[field] = decision_value
+    decision.update(chosen)
 
     return decision
+
+
+def decision_label(kind: str, field: str) -> str:
+    """
+    意思決定の項目を, 日本語の名前に英名を添えた形にする関数
+
+    Parameters
+    ----------
+    kind: str
+        意思決定の型
+    field: str
+        項目の名前
+
+    Returns
+    ----------
+    label: str
+        「日本語の名前 (英名)」(日本語の名前が無ければ英名だけ)
+    """
+    # 配る型の件数は配る数の上限
+    name = DECISION_LABELS.get(field)
+    if kind == "treat" and field == "budget":
+        name = "配る数の上限"
+    label = f"{name} ({field})" if name else field
+
+    return label
+
+
+def check_decision_range(field: str, number: Any, value: dict) -> None:
+    """
+    意思決定の数の項目が範囲の中にあるかを確かめる関数
+
+    列の名前で書いた項目は見ない. 範囲は 0 を含めて緩く決め, 0 や 1 の
+    端が使えるかは問題の設定の確認 (check) が決める
+
+    Parameters
+    ----------
+    field: str
+        項目の名前
+    number: Any
+        確かめた後の値 (数か列の名前)
+    value: dict
+        答えの意思決定 (効果の渡し方を見る)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        数が範囲の外か, 件数が整数でない場合
+    """
+    # 効果は割合なら 0 から 1, 確率の差なら -1 から 1. 他は下限だけ
+    if isinstance(number, str):
+        return
+    name = decision_label(value["type"], field)
+    if field == "effect":
+        low = -1 if value.get("effect_kind") == "uplift" else 0
+        if not low <= number <= 1:
+            raise ValueError(
+                f"{name} は {low} から 1 の間の数にしてください "
+                f"(今は {number})"
+            )
+        return
+    low = DECISION_MINIMUMS.get(field)
+    if low is None:
+        return
+    if field in DECISION_INTEGERS and not float(number).is_integer():
+        raise ValueError(
+            f"{name} は整数にしてください (今は {number})"
+        )
+    if number < low:
+        raise ValueError(
+            f"{name} は {low} 以上にしてください (今は {number})"
+        )
 
 
 def clean_ratios(value: Any, key: str) -> Optional[list]:

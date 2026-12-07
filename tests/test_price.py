@@ -7,6 +7,7 @@ from ml_quest import (
     attach_data, check, decision_text, describe, example_problem, handoff,
     model_example, questions, recipe_from
 )
+from forced import force_decision
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -220,7 +221,7 @@ def test_price_check() -> None:
                      {**DECISION, "max_change": -0.1},
                      {"type": "price", "candidates": [0, 0.1]},
                      {"type": "treat", "budget": 10}):
-        problem = answer(price_problem(), "action.decision", decision)
+        problem = force_decision(price_problem(), decision)
         assert "action.decision" in errors_of(problem), decision
     problem = price_problem()
     problem["ml"]["parts"][0]["price"]["cost"] = "missing"

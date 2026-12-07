@@ -7,6 +7,7 @@ from ml_quest import (
     check, decision_text, describe, example_problem, handoff,
     model_example, questions, recipe_from
 )
+from forced import force_decision
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -184,7 +185,7 @@ def test_uplift_check() -> None:
                      {"type": "treat"},
                      {"type": "select", "value": 1, "cost": 1,
                       "effect": 0.1}):
-        problem = answer(uplift_problem(), "action.decision", decision)
+        problem = force_decision(uplift_problem(), decision)
         assert "action.decision" in errors_of(problem), decision
     problem = uplift_problem()
     problem["action"]["decision"]["capacity"] = 3
