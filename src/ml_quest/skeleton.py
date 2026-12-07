@@ -2475,11 +2475,11 @@ def errors_message(errors: list[dict]) -> str:
     message: str
         エラーメッセージ (初めの 3 つと, 書き出すための手)
     """
-    # 初めの 3 つと残りの数
-    shown = " / ".join(item["message"] for item in errors[:3])
-    rest = f" (ほか {len(errors) - 3} 件)" if len(errors) > 3 else ""
-    message = (f"確認に直すところが残っています: {shown}{rest}. 直して"
-               "から書き出すか, 残ったまま書き出すなら accept_errors=True "
+    # 初めの 3 つと残りの数 (確認の文は「。」で閉じているので, そのまま続ける)
+    shown = "".join(item["message"] for item in errors[:3])
+    rest = f"ほかに {len(errors) - 3} 件あります。" if len(errors) > 3 else ""
+    message = (f"確認に直すところが残っています: {shown}{rest}直して"
+               "から書き出すか、残ったまま書き出すなら accept_errors=True "
                "を渡してください (README に一覧を残す)")
 
     return message
