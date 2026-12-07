@@ -1025,9 +1025,9 @@ pip で入らないものを含む外のツール (ROS2, MuJoCo, CUDA) は, 必�
 
 - 入口は `verdict_of(evaluations)`. 評価は `name`, `split`, `kind`, `rows`, `total_rows` を持つもの (`Evaluation` か, 同じ属性を持つ呼ぶ側のモデル) の並びで渡す. 返す `Verdict` の文 (`title`, `text`, `chance`, `reason`) は, 呼ぶ側が作り直さずにそのまま画面に出す. 呼ぶ側が持つのは, 判定を応答や画面に入れる形だけ (評価のファイルは `read_verdict(run_dir)` が読むので, 場所, 大きさの上限, リンクの扱いは呼ぶ側に写さない)
 - 文はこのライブラリが持つ. 判定の文は画面の文 (敬体の「です・ます」, 句読点は「、」「。」で, 文を「。」で閉じる. 見出しは句点を付けない) で, ML-Dashboard と ML-Provide のどちらも同じ文を出すため. 呼ぶ側が文体を変えたければ, 文を作り直さず `level`, `split`, `rows`, `p_value` の値から自分の文を作る. 画面の他の文 (要約など) の文体は呼ぶ側が決める
-- **評価のファイルの読み方** (`verdict_files.py`): `read_verdict(run_dir)` は `evaluations/` から判定に使う名前 (`trivial_test`, `trivial_valid`. 大文字と小文字を区別しない) のファイルだけを読み, `verdict_of` に渡して `Verdict` を返す. 評価の無い実験は `NOT_RECORDED`, 調べられない場所と深すぎる入れ子などの思わないエラーは `UNREADABLE`. 読み方は次の決まりを全て守る (ML-Dashboard の評価のタブも, 同じモジュールの関数 (`read_plain_file`, `open_plain_dir`, `evaluation_problem` など) で読む)
-    - `evaluations/` とファイルはリンクを辿らず (`O_NOFOLLOW`), 待たずに (`O_NONBLOCK`) 開き, 開いたものが普通のファイルかを確かめてから読む (確かめてから読むまでの間に, リンクや FIFO に置き換えられても外を読まず止まらないため). `dir_fd` を使えない環境 (Windows など) では, `lstat` で確かめたファイルと開いたファイルのデバイスと i-node を比べる
-    - 1 つのファイルは `MAX_EVALUATION_BYTES` (20 MiB. ML-Found の同名の値と同じ. このライブラリは ML-Found に依存しないので値を写す) まで. 超えるファイルは飛ばす
+- **評価のファイルの読み方** (`verdict_files.py`): `read_verdict(run_dir)` は `evaluations/` から判定に使う名前 (`trivial_test`, `trivial_valid`. 大文字と小文字を区別しない) のファイルだけを読み, `verdict_of` に渡して `Verdict` を返す. 評価の無い実験は `NOT_RECORDED`, 調べられない場所と深すぎる入れ子などの予期しないエラーは `UNREADABLE`. 読み方は次の決まりを全て守る (ML-Dashboard の評価のタブも, 同じモジュールの関数 (`read_plain_file`, `open_plain_dir`, `evaluation_problem` など) で読む)
+    - `evaluations/` とファイルはリンクを辿らず (`O_NOFOLLOW`), 待たずに (`O_NONBLOCK`) 開き, 開いたものが普通のファイルかを確かめてから読む (確かめてから読むまでの間に, リンクや FIFO に替わっても, 外のファイルを読まず, 読み込みで待ち続けないようにするため). `dir_fd` を使えない環境 (Windows など) では, `lstat` で確かめたファイルと開いたファイルのデバイスと i-node を比べる
+    - 1 つのファイルは `MAX_EVALUATION_BYTES` (20 MiB. ML-Found の同名の値と同じ. このライブラリは ML-Found に依存しないので値をコピーする) まで. 超えるファイルは飛ばす
     - 一時ファイル (`.` で始まる) とディレクトリは数えず, ファイルの名前の順に読む. 壊れた JSON, 辞書でない JSON, 形 (名前, 列, 行) か名前 (中の `name` がファイルの名前と同じで, 英数字と `_ . @ -` だけ) の合わないファイルは飛ばす. 悪いファイルだけが残れば `NOT_RECORDED` と同じ
     - 評価の表は列だけに絞り, 行は先頭の 2000 行まで残す (`total_rows` は元の行の数)
 - **読む処理の置き場所**: 判定の表を書く雛形と判定の計算がこのライブラリにあるので, 読む処理もここに置く (表の形と読み方の決まりが同じ所で変わる). ML-Found は torch と NumPy に依存し, 推論の段階の ML-Provide が持ちたくない. ML-Found の `load_evaluations` は名前と形を確かめず, 読めなかったファイルの理由も返さない. ML-Dashboard と ML-Provide に別々に持つと, 安全の決まりを直すときに片方が古くなる

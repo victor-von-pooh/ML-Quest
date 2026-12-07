@@ -123,7 +123,7 @@ def test_bad_file_is_skipped(tmp_path: Path, content: str) -> None:
     ----------
     None
     """
-    # 壊れた検証用と赤のテスト用は, テスト用で赤
+    # 検証用が壊れていても, テスト用が赤なら赤と判定する
     run_dir = tmp_path / "run"
     write_evaluation(run_dir, "trivial_test", [BAD_ROW])
     valid = run_dir / "evaluations" / "trivial_valid.json"
@@ -240,7 +240,7 @@ def test_unexpected_error_is_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    読む途中の思わないエラー (RecursionError など) を判定できないにする
+    読む途中の予期しないエラー (RecursionError など) を判定できないにする
     ことを確かめる関数
 
     Parameters
@@ -333,12 +333,12 @@ def test_read_plain_file_swapped(
 
     def swapped(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
         """
-        求めたパスの代わりに other.json を開く関数
+        渡されたパスの代わりに other.json を開く関数
 
         Parameters
         ----------
         path: Any
-            求めたパス (使わない)
+            渡されたパス (使わない)
         flags: int
             開く旗
         *args: Any
@@ -442,3 +442,42 @@ def test_evaluation_problem(tmp_path: Path) -> None:
         assert evaluation_problem(other_folder, "metrics", upper) == (
             "中の name がファイルの名前と違います"
         )
+
+
+def test_skipped_names_and_order(tmp_path: Path) -> None:
+    """
+    一時ファイル (. で始まる) と, 判定に使う名前のディレクトリを飛ばし,
+    名前の順に読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_valid", [BAD_ROW], "valid")
+    folder = run_dir / "evaluations"
+
+    # 一時ファイルは, 中身が正しくても読まない
+    temp = write_evaluation(run_dir, "trivial_test", [BAD_ROW])
+    temp.rename(folder / ".trivial_test.json")
+    assert read_verdict(run_dir).split == "valid"
+
+    # 判定に使う名前のディレクトリは読まない
+    (folder / "trivial_test.json").mkdir()
+    assert read_verdict(run_dir).split == "valid"
+    assert [
+        path.name for path in verdict_files.verdict_file_paths(folder)
+    ] == ["trivial_valid.json"]
+
+    # 名前の順 (大文字と小文字だけが違うファイルも並びが決まる)
+    (folder / "trivial_test.json").rmdir()
+    write_evaluation(run_dir, "trivial_test", [BAD_ROW])
+    paths = verdict_files.verdict_file_paths(folder)
+    assert [path.name for path in paths] == sorted(
+        path.name for path in paths
+    ) == ["trivial_test.json", "trivial_valid.json"]
