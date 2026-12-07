@@ -6,7 +6,7 @@ from ml_quest.questions import PART
 # (describe_requirements) の名前と同じ (ML-Found には依存しないので,
 # 名前が登録簿にあるかはテストで確認)
 FEATURES = [
-    {"value": "rl", "label": "強化学習 (環境とのやり取り. Gymnasium)"},
+    {"value": "rl", "label": "強化学習 (環境とのやり取り。Gymnasium)"},
     {"value": "mujoco", "label": "MuJoCo (物理のシミュレータ)"},
     {"value": "ros2", "label": "ROS2 (機械とのやり取り)"},
     {"value": "cuda", "label": "CUDA (GPU で学習)"},

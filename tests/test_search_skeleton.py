@@ -284,8 +284,8 @@ def test_search_handoff() -> None:
     assert stages["training"]["monitor"] is None
     assert stages["part"]["method"] == "pretrained"
     sentences = describe(example_problem(EXAMPLE))
-    assert ("意思決定: 近い順に上位 K 件を返す (返す件数 5, 待ち時間の上限 "
-            "(ms) 200)") in sentences
+    assert ("意思決定: 近い順に上位 K 件を返す (返す件数 5、待ち時間の上限 "
+            "(ms) 200)。") in sentences
 
 
 def test_search_errors(tmp_path: Path) -> None:

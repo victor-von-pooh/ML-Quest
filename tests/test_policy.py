@@ -510,7 +510,7 @@ def test_env_id() -> None:
         problem = answer(policy_problem(), f"{PART}.env_id", name)
         assert not errors_of(problem), name
         assert handoff(problem)["policy"]["env_id"] == name
-    assert "方策を学ぶ環境: Gymnasium の my_package.envs:Arm-v0" in (
+    assert "方策を学ぶ環境: Gymnasium の my_package.envs:Arm-v0。" in (
         describe(problem)
     )
     problem = answer(problem, f"{PART}.collect", "log")
@@ -556,7 +556,7 @@ def test_describe_and_version(tmp_path: Path) -> None:
     assert any(text.startswith("方策の安全上の制約: 行動の範囲 各関節")
                and "元の制御" in text and "決める人 設備の責任者" in text
                for text in sentences)
-    assert "必要な機能: rl, mujoco" in sentences
+    assert "必要な機能: rl、mujoco。" in sentences
 
     # バージョンは 3, 読み直しても同じ
     assert FORMAT_VERSION == 3

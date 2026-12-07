@@ -18,7 +18,7 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, FIELD_NAMES, OPTION_NAMES,
-    active_value, data_location, get_value, upgrade_problem
+    active_value, closed, data_location, get_value, upgrade_problem
 )
 from ml_quest.questions import (
     CONSUMERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS, GROUP_STABILITIES,
@@ -1933,7 +1933,7 @@ def describe(
         problem = part_problem(problem, part)
     if is_chained(problem):
         sentences = chained_describe(problem)
-        return sentences
+        return [closed(text) for text in sentences]
 
     # 課題と指標 (要らなくなった問いの古い答えは使わない)
     value = active_value
@@ -1969,7 +1969,7 @@ def describe(
         reason = value(problem, "ml.reason")
         sentences.append("機械学習は使わない" + (f": {reason}" if reason
                                                  else ""))
-        return sentences
+        return [closed(text) for text in sentences]
     what = value(problem, f"{PART}.what")
     predicts = value(problem, f"{PART}.role") in (None, "predict")
     if what:
@@ -1986,7 +1986,7 @@ def describe(
                 else "機械学習の役割")
         sentences.append(
             f"{head}: {what}"
-            + (f" ({'. '.join(details)})" if details else "")
+            + (f" ({'。'.join(details)})" if details else "")
         )
     consumer = value(problem, f"{PART}.consumer")
     names = {item["value"]: item["label"] for item in CONSUMERS}
@@ -1994,14 +1994,14 @@ def describe(
         downstream = value(problem, f"{PART}.downstream")
         sentences.append(
             f"{'予測' if predicts else '出力'}の使い道: {names[consumer]}"
-            + (f". 後段が求めるもの: {downstream}" if downstream else "")
+            + (f"。後段が求めるもの: {downstream}" if downstream else "")
         )
     decision = value(problem, "action.decision")
     if isinstance(decision, dict) and decision.get("type") in DECISION_NAMES:
         sentences.append(decision_text(decision))
     constraints = value(problem, "ml.constraints")
     if isinstance(constraints, list) and constraints:
-        sentences.append("守る制約: " + ", ".join(map(str, constraints)))
+        sentences.append("守る制約: " + "、".join(map(str, constraints)))
     if value(problem, f"{PART}.autonomous") is True and isinstance(
         value(problem, f"{PART}.policy"), dict
     ):
@@ -2027,7 +2027,7 @@ def describe(
     if group and group["columns"]:
         method = stabilities.get(str(group["stability"]))
         sentences.append(
-            f"まとめ方: {', '.join(map(str, group['columns']))} の列から"
+            f"まとめ方: {'、'.join(map(str, group['columns']))} の列から"
             + (f" {group['k']} つのグループ" if group["k"] else "グループ")
             + "を作る"
             + (f" (グループの安定性は{method}ときの一致で求める)" if method
@@ -2046,13 +2046,13 @@ def describe(
         )
     features = required_features(problem)
     if features:
-        sentences.append("必要な機能: " + ", ".join(features))
+        sentences.append("必要な機能: " + "、".join(features))
     if value(problem, "verification.success"):
         sentences.append(
             f"成功の基準: {value(problem, 'verification.success')}"
         )
 
-    return sentences
+    return [closed(text) for text in sentences]
 
 
 def chained_describe(problem: dict) -> list[str]:
@@ -2140,7 +2140,7 @@ def ready_text(ready: dict) -> str:
     # 出どころ, モデル, 重み, hash の答えた部分
     where = f"{ready['library']} の " if ready["library"] else ""
     weights = f" (重み {ready['weights']})" if ready["weights"] else ""
-    sha256 = (f". 重みの hash {ready['sha256'][:12]}…" if ready["sha256"]
+    sha256 = (f"。重みの hash {ready['sha256'][:12]}…" if ready["sha256"]
               else "")
     text = (f"学習せずに使う既製のモデル: {where}{ready['model']}{weights}"
             f"{sha256}")
@@ -2209,7 +2209,7 @@ def policy_text(problem: dict) -> str:
     ]
     parts = [f"{name} {item}" for name, item in items
              if item is not None and item != ""]
-    text = "方策の安全上の制約: " + ". ".join(parts)
+    text = "方策の安全上の制約: " + "。".join(parts)
 
     return text
 
@@ -2267,7 +2267,7 @@ def guard_text(guard: dict) -> str:
     if guard.get("measure"):
         parts.append(f"測り方: {guard['measure']}")
     text = f"ガードレール指標: {str(guard['name']).strip()}" + (
-        f" ({'. '.join(parts)})" if parts else ""
+        f" ({'。'.join(parts)})" if parts else ""
     )
 
     return text
@@ -2299,7 +2299,7 @@ def kpi_text(kpi: dict) -> str:
         parts.append("小さいほど良い" if kpi["better"] == "lower"
                      else "大きいほど良い")
     text = f"解けたと言える指標: {kpi['name']}" + (
-        f" ({'. '.join(parts)})" if parts else ""
+        f" ({'。'.join(parts)})" if parts else ""
     )
 
     return text
@@ -2385,7 +2385,7 @@ def decision_text(decision: dict) -> str:
         for key, value in decision.items() if key != "type"
     ]
     text = f"意思決定: {DECISION_NAMES[decision['type']]}" + (
-        f" ({', '.join(items)})" if items else ""
+        f" ({'、'.join(items)})" if items else ""
     )
 
     return text

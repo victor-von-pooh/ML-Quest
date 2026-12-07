@@ -278,10 +278,10 @@ def test_demand_handoff() -> None:
     assert stages["requires"] == []
 
     # 要約の文
-    text = ("意思決定: 損の比で発注の数を決める (品切れの損 3, 売れ残りの損 "
-            "1, 発注の数の上限 60)")
+    text = ("意思決定: 損の比で発注の数を決める (品切れの損 3、売れ残りの損 "
+            "1、発注の数の上限 60)")
     assert decision_text(DECISION) == text
-    assert text in describe(demand_problem())
+    assert text + "。" in describe(demand_problem())
 
     # 一から学習しない場合の雛形無し
     tuned = answer(demand_problem(), f"{PART}.method", "finetune")

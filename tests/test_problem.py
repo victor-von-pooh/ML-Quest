@@ -62,7 +62,7 @@ def test_examples_are_consistent() -> None:
         uses = get_value(problem, "ml.use")
         assert is_ready(problem) is uses
         assert describe(problem)[0].endswith(
-            get_value(problem, "issue.pain")
+            get_value(problem, "issue.pain") + "。"
         )
     with pytest.raises(ValueError, match="見本"):
         example_problem("無い見本")
@@ -848,7 +848,7 @@ def test_guard_metric() -> None:
     assert handoff(churn)["inference"]["guard"] == {
         "name": "引き止めの連絡への苦情", "unit": "件 / 月",
         "better": "lower", "line": 5,
-        "measure": "窓口に届いた, 連絡についての苦情を数える",
+        "measure": "窓口に届いた、連絡についての苦情を数える",
         "counted": None,
     }
 
@@ -1010,7 +1010,7 @@ def test_output_use() -> None:
     churn = describe(example_problem("解約の引き止め"))
     assert any(text.startswith("予測の使い道: 決まりで自動に") for text
                in churn)
-    assert "守る制約: 会員の情報を社外のサービスに出さない" in churn
+    assert "守る制約: 会員の情報を社外のサービスに出さない。" in churn
 
     # 手で書いた崩れた値は形のエラーで, 要約は落ちない
     raw = example_problem("解約の引き止め")
@@ -1296,7 +1296,7 @@ def test_bundle_unit_needs_group_column() -> None:
     found = [item for item in check(bundle)
              if item["id"] == f"{part}.group_column"]
     assert [item["level"] for item in found] == ["warning"]
-    assert "「まとまり (1 回の撮影, 文書と添付)」と答えたので" in (
+    assert "「まとまり (1 回の撮影、文書と添付)」と答えたので" in (
         found[0]["message"]
     )
 

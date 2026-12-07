@@ -292,9 +292,9 @@ def test_price_handoff() -> None:
 
     # 要約の文
     text = ("意思決定: 利益が最も大きい値段を選ぶ (値段の候補 [-0.1, 0, 0.1, "
-            "0.2], 値段を変える幅の上限 0.1)")
+            "0.2]、値段を変える幅の上限 0.1)")
     assert decision_text(DECISION) == text
-    assert text in describe(price_problem())
+    assert text + "。" in describe(price_problem())
 
     # 一から学習しない場合の雛形無し
     tuned = answer(price_problem(), f"{PART}.method", "finetune")

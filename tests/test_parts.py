@@ -497,8 +497,8 @@ def test_chained_handoff(tmp_path: Path) -> None:
     assert chain["decision"] is None
     assert chain_of(weather_problem()) is None
     sentences = describe(problem)
-    assert "段: 天気 → 傘" in sentences
-    assert "「傘」の段の入力 降水量: 「天気」の段の出力 降水量" in sentences
+    assert "段: 天気 → 傘。" in sentences
+    assert "「傘」の段の入力 降水量: 「天気」の段の出力 降水量。" in sentences
 
     # 段ごとの雛形 (コピーは段が 1 つで, 元の段の名前を持つ) と記録
     origin = tmp_path / "problem.yaml"
