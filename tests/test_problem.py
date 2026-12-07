@@ -13,6 +13,7 @@ from ml_quest import (
     save_problem
 )
 from ml_quest.problem import DECISION_FIELDS, DECISION_OPTIONS
+from forced import force_decision
 
 
 def levels(problem: dict) -> dict[str, list[str]]:
@@ -253,7 +254,7 @@ def test_check_finds_inconsistencies() -> None:
 
     # 損得の値の範囲と根拠, 選ぶ型の過去のデータだけの確認
     churn = example_problem("解約の引き止め")
-    churn = answer(churn, "action.decision", {
+    churn = force_decision(churn, {
         "type": "select", "value": 24000, "cost": 1500, "effect": 1.5,
     })
     churn = answer(churn, "action.basis", None)
@@ -775,7 +776,7 @@ def test_uplift_decision() -> None:
     for wrong in (goalless, dict(decision, effect=1.5),
                   dict(decision, effect_kind="share", effect=0.2)):
         assert "action.decision" in levels(
-            answer(problem, "action.decision", wrong)
+            force_decision(problem, wrong)
         )["error"]
     with pytest.raises(ValueError, match="effect_kind"):
         answer(problem, "action.decision", dict(decision, effect_kind="x"))

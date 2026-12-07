@@ -7,6 +7,7 @@ from ml_quest import (
     attach_data, check, decision_text, describe, example_problem, handoff,
     model_example, questions, recipe_from
 )
+from forced import force_decision
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -211,7 +212,7 @@ def test_demand_check() -> None:
                       "holding_cost": 1},
                      {"type": "quantity", "under_cost": 3,
                       "over_cost": 1}):
-        problem = answer(demand_problem(), "action.decision", decision)
+        problem = force_decision(demand_problem(), decision)
         assert "action.decision" in errors_of(problem), decision
     problem = demand_problem()
     problem["action"]["decision"]["budget"] = 3

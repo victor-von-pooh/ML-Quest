@@ -12,6 +12,7 @@ from ml_quest import (
     answer, attach_data, make_project, project_error, recipe_from,
     record_project
 )
+from forced import force_decision
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -228,8 +229,7 @@ def test_price_project(tmp_path: Path) -> None:
         assert words in readme, words
 
     # 損得と制約の直すところを残した場合の空の候補
-    broken = answer(problem, "action.decision",
-                    {**DECISION, "max_change": -1})
+    broken = force_decision(problem, {**DECISION, "max_change": -1})
     with pytest.raises(ValueError, match="accept_errors"):
         make_project(broken, tmp_path / "broken")
     make_project(broken, tmp_path / "broken", accept_errors=True)
