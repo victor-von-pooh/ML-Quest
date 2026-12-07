@@ -67,12 +67,15 @@ GUARD_BY_USER = (
 COLUMN_QUANTILES = (0.1, 0.5, 0.9)
 
 # 一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形 (ML-ModelControl の
-# 同梱の例の名前). 入力が画像か表かは入れたデータセットで決まり, 問題の設定だけ
-# では決まらないので, MODEL_EXAMPLES には入れず, 入力の種類 (image, table) と
-# タスクで引く. 時系列の予測のデータセットは, 決める時点の行に過去の値の列を
-# 並べた表なので, 表の回帰と同じ全結合の雛形にする
+# 同梱の例の名前). 入力が画像, 文, 表のどれかは入れたデータセットで決まり, 問題
+# の設定だけでは決まらないので, MODEL_EXAMPLES には入れず, 入力の種類 (image,
+# text, table) とタスクで引く. 文の分類は単語の番号を埋め込みと LSTM で読む
+# 雛形 (全結合では単語の番号の整数を読めず, 学習で止まるため). 時系列の予測の
+# データセットは, 決める時点の行に過去の値の列を並べた表なので, 表の回帰と同じ
+# 全結合の雛形にする
 COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "cnn_classifier",
+    ("text", "classification"): "lstm_classifier",
     ("table", "classification"): "mlp",
     ("table", "regression"): "mlp",
     ("table", "forecasting"): "mlp",
@@ -195,7 +198,7 @@ def column_model_applies(problem: dict) -> bool:
     一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形が, 問題の設定から
     当たるかを返す関数
 
-    入力の種類 (画像か表) は入れたデータセットで決まるので, ここでは求めない.
+    入力の種類 (画像, 文, 表) は入れたデータセットで決まるので, ここでは求めない.
     当たるのは, 列の予測 (予測で正解の種類が列) を一から学習し, タスクが
     COLUMN_MODEL_EXAMPLES にあるとき
 
@@ -233,7 +236,7 @@ def column_model_example(
     名前を返す関数
 
     問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
-    で決まる入力の種類 (画像か表) は受け取って引く. 問題の設定だけで決まる雛形
+    で決まる入力の種類 (画像, 文, 表) は受け取って引く. 問題の設定だけで決まる雛形
     は model_example
 
     Parameters
@@ -241,8 +244,9 @@ def column_model_example(
     problem: dict
         問題の設定 (バージョン 1 かバージョン 2)
     input_kind: Optional[str]
-        データセットの入力の種類 (image: 4 次元の入力 1 つ, table: 2 次元の
-        入力 1 つ. 求められないか他の形の場合は None)
+        データセットの入力の種類 (image: 4 次元の入力 1 つ, text: 語彙の
+        大きさを持つ 2 次元の入力 1 つ, table: 他の 2 次元の入力 1 つ. 求め
+        られないか他の形の場合は None)
 
     Returns
     ----------
