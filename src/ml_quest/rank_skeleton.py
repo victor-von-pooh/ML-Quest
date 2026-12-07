@@ -81,20 +81,20 @@ INDEX_FILE = "rank_index.json"
 # 指標の向き
 EVALUATION = "ranking"
 EVALUATION_TEXT = (
-    "{split}の反応で数えた, 利用者ごとの上位 {k} 件の Recall@K と NDCG "
-    "({weights}. 前の分割で反応したアイテムは並べない. 前の分割で反応して"
-    "いないアイテムに{split}で反応した, 学習用にいる利用者だけを数える). "
-    "_baseline は学習用の反応の多い順 (人気順) に並べた値, _diff は"
-    "モデル − 人気順で, 大きいほど良い"
+    "{split}の反応で数えた、利用者ごとの上位 {k} 件の Recall@K と NDCG "
+    "({weights}。前の分割で反応したアイテムは並べない。前の分割で反応して"
+    "いないアイテムに{split}で反応した、学習用にいる利用者だけを数える)。"
+    "_baseline は学習用の反応の多い順 (人気順) に並べた値、_diff は"
+    "モデル − 人気順で、大きいほど良い。"
 )
 EVALUATION_BETTER = {"recall_at_k": "higher", "ndcg": "higher"}
 
 # 表示だけの記録があるときの, 1 回の提示の中の順位の評価の説明と向き
 PRESENTATION_TEXT = (
-    " presentation_auc は選んだアイテムと表示だけのアイテムの両方が学習用に"
-    "いる{split}の提示 (presentations 回) ごとに, 選んだアイテムを表示だけ"
-    "のアイテムより上に並べた組の割合 (同じ点数は半分) の平均で, 大きいほど"
-    "良い"
+    "presentation_auc は選んだアイテムと表示だけのアイテムの両方が学習用に"
+    "いる{split}の提示 (presentations 回) ごとに、選んだアイテムを表示だけ"
+    "のアイテムより上に並べた組の割合 (同じ点数は半分) の平均で、大きいほど"
+    "良い。"
 )
 PRESENTATION_BETTER = {"presentation_auc": "higher"}
 
@@ -584,9 +584,9 @@ def read_reactions(path: Path, cfg: Any) -> tuple[pd.DataFrame, list[str]]:
         names["reaction"] = cfg.rank.reaction
     missing = [name for name in names.values() if name not in frame.columns]
     if missing:
-        raise ValueError(f"反応の表に {', '.join(map(str, missing))} の列が"
-                         "ありません. config の rank の列の名前を直して"
-                         "ください")
+        raise ValueError(f"反応の表に {'、'.join(map(str, missing))} の列が"
+                         "ありません。config の rank の列の名前を直して"
+                         "ください。")
     reactions = frame[list(names.values())].copy()
     reactions.columns = list(names)
 
@@ -596,7 +596,7 @@ def read_reactions(path: Path, cfg: Any) -> tuple[pd.DataFrame, list[str]]:
         parsed = pd.to_datetime(time, errors="coerce")
         if parsed.notna().sum() == 0 and time.notna().any():
             raise ValueError(f"時刻の列 {cfg.rank.time} を数か日時として"
-                             "読めません")
+                             "読めません。")
         reactions["time"] = parsed
 
     # 欠損のある行と, 反応の強さが 0 以下の行を除く
@@ -604,14 +604,14 @@ def read_reactions(path: Path, cfg: Any) -> tuple[pd.DataFrame, list[str]]:
     before = len(reactions)
     reactions = reactions.dropna(subset=["user", "item", "time"])
     if len(reactions) < before:
-        notes.append(f"利用者, アイテムか時刻が欠損した {before - len(reactions)} "
-                     "行を除きました")
+        notes.append(f"利用者、アイテムか時刻が欠損した {before - len(reactions)} "
+                     "行を除きました。")
     if "reaction" in reactions:
         strength = pd.to_numeric(reactions["reaction"], errors="coerce")
         kept = strength > 0
         if (~kept).any():
             notes.append(f"反応の強さ ({cfg.rank.reaction}) が 0 以下か数で"
-                         f"ない {int((~kept).sum())} 行を除きました")
+                         f"ない {int((~kept).sum())} 行を除きました。")
         reactions = reactions[kept]
     reactions = reactions.sort_values("time", kind="stable")
     reactions = reactions[["user", "item", "time"]].reset_index(drop=True)
@@ -690,8 +690,8 @@ def cut_times(reactions: pd.DataFrame, cfg: Any) -> tuple:
     # 割合の確認
     valid, test = cfg.data.valid, cfg.data.test
     if not (0 < valid < 1 and 0 <= test < 1 and valid + test < 1):
-        raise ValueError("config の data.valid は 0 より大きく, data.test "
-                         "は 0 以上で, 2 つの和は 1 より小さくしてください")
+        raise ValueError("config の data.valid は 0 より大きく、data.test "
+                         "は 0 以上で、2 つの和は 1 より小さくしてください。")
 
     # 切る時刻 (その時刻から先が次の分割)
     times = reactions["time"]
@@ -809,8 +809,8 @@ def split_by_time(reactions: pd.DataFrame, cfg: Any) -> dict:
     splits = split_by_cuts(reactions, cut_times(reactions, cfg))
     if splits["train"].empty or splits["valid"].empty:
         raise ValueError("時刻で分けると学習用か検証用の反応が空になります "
-                         "(同じ時刻の反応が多いか, 反応が少ない). config の "
-                         "data.valid と data.test を見直してください")
+                         "(同じ時刻の反応が多いか、反応が少ないため)。config の "
+                         "data.valid と data.test を見直してください。")
 
     return splits
 

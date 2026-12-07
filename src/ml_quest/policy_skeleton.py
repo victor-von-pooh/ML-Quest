@@ -263,9 +263,9 @@ POLICY_SPEC = "model.yaml"
 
 # 安全上の制約の数が無いことの通知
 NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書いていない"
-             "ので, 外れたときの動きは観測やモデルの出力が読めないときだけ"
-             "です. 問題の安全上の制約 (ACTION_LIMITS と STOP) の数を "
-             "guards に書いてください")
+             "ので、外れたときの動きは観測やモデルの出力が読めないときだけ"
+             "です。問題の安全上の制約 (ACTION_LIMITS と STOP) の数を "
+             "guards に書いてください。")
 '''
 
 # 環境, 守り, 学習の流れ
@@ -966,10 +966,10 @@ def main() -> None:
                            guards, metadata)
     save_evaluation(
         experiment, "guarded_episodes", rows, "environment",
-        description="書き出した方策を読み込み直し, 安全上の制約を当てて環境で動かした"
-        f"エピソード ({weights}). 1 行が 1 エピソードで, 歩ごとの安全上の制約の"
-        "結果の数. 実機での結果は別に確かめる"
-        + ("" if numbered else f". {NO_LIMITS}"),
+        description="書き出した方策を読み込み直し、安全上の制約を当てて環境で動かした"
+        f"エピソード ({weights})。1 行が 1 エピソードで、歩ごとの安全上の制約の"
+        "結果の数。実機での結果は別に確かめる。"
+        + ("" if numbered else NO_LIMITS),
         guard=True, epoch=epoch, better=GUARDED_BETTER
     )
     for env in (train_env, valid_env, guard_env):

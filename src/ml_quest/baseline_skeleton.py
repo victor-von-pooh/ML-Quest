@@ -223,12 +223,12 @@ def compare_baseline(
             experiment, f"$prefix{split}", row, split=split,
             baseline=BASELINE_NAME, better=BETTER,
             description=(
-                f"今のやり方 ({BASELINE_NAME}. 書き方 {CURRENT}) との比べ. "
+                f"今のやり方 ({BASELINE_NAME}。書き方 {CURRENT}) との比較。"
                 f"元のデータの同じ行が分かる {row['rows']} 行 ({len(found)} "
-                "行のうち) で求めた"
+                "行のうち) で求めた。"
             )
         )
-        experiment.logger.info(f"{split} の今のやり方との比べ: {row}")
+        experiment.logger.info(f"{split} の今のやり方との比較: {row}")
     current = {"name": BASELINE_NAME, "splits": found_rows}
 
     return current'''
@@ -638,7 +638,7 @@ def save_reported(experiment: Experiment, key: str, value: float) -> None:
     experiment.logger.info(
         f"テスト用の{METRIC_NAME} ({METRIC_COUNTING}): モデル {value:.4f}, "
         f"{BASELINE_NAME} (答えた値) {BASELINE_VALUE:.4f}. 別のデータで"
-        "数えた値との比べで目安です"
+        "数えた値との比較なので, 目安です"
     )
 '''
 
@@ -1063,11 +1063,11 @@ def reported_code(problem: dict, literal: Callable, metric: str) -> str:
     name = active_value(problem, f"{PART}.baseline") or DEFAULT_NAME
     better = "大きい" if metric_better(metric) == "higher" else "小さい"
     text = (f"{reported_label(problem)} の値は問題で答えた値 ("
-            f"{PART}.evaluation.current) で, モデルの値はテスト用の分割で"
+            f"{PART}.evaluation.current) で、モデルの値はテスト用の分割で"
             f"求めた{METRIC_TITLES[metric]} ({REPORTED_METRICS[metric]})"
-            f". 差 ({metric}_diff) はモデル"
-            f" − 今のやり方で, {metric} は{better}ほど良い. 別のデータで"
-            "数えた値との比べで目安です")
+            f"。差 ({metric}_diff) はモデル"
+            f" − 今のやり方で、{metric} は{better}ほど良い。別のデータで"
+            "数えた値との比較なので、目安です。")
     code = Template(REPORTED).substitute(
         name=literal(str(name)),
         value=python_value(reported_value(problem)),
@@ -1140,7 +1140,7 @@ def reported_sentence(problem: dict, metric: str) -> str:
         f"テスト用の分割のモデルの{METRIC_TITLES[metric]} ("
         f"{REPORTED_METRICS[metric]}) を評価の"
         f"表 (`evaluations/{EVALUATION_PREFIX}test.json`) に並べる (別の"
-        "データで数えた値との比べで目安です. テスト用の分割が無ければ並べず"
+        "データで数えた値との比較なので, 目安です. テスト用の分割が無ければ並べず"
         ", `train.log` に書く)"
     )
 

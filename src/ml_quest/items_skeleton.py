@@ -65,8 +65,8 @@ SAMPLES = 3
 MASK_PART = '''
 # テスト用の評価の名前, 説明, 指標の向き (evaluations/<名前>.json)
 EVALUATION = "test_iou"
-EVALUATION_TEXT = ("テスト用の分割のクラスごとの IoU ({weights}). mean は"
-                   "背景 (値 0) を除いた平均. 予測にも正解にも無いクラスは 1")
+EVALUATION_TEXT = ("テスト用の分割のクラスごとの IoU ({weights})。mean は"
+                   "背景 (値 0) を除いた平均。予測にも正解にも無いクラスは 1。")
 EVALUATION_BETTER = {"iou": "higher"}
 
 
@@ -575,8 +575,8 @@ $baseline_comment
 CLOUD_PART = '''
 # テスト用の評価の名前, 説明, 指標の向き (evaluations/<名前>.json)
 EVALUATION = "test_chamfer"
-EVALUATION_TEXT = ("テスト用の分割の Chamfer 距離 ({weights}. 単位は"
-                   "データセットのまま)")
+EVALUATION_TEXT = ("テスト用の分割の Chamfer 距離 ({weights}。単位は"
+                   "データセットのまま)。")
 EVALUATION_BETTER = {"chamfer": "lower"}
 
 

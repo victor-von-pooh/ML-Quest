@@ -88,21 +88,21 @@ PIXELS = 8
 # グループの安定性とグループの要約の評価の名前 (evaluations/<名前>.json), 説明, 向き
 STABILITY = "group_stability"
 STABILITY_TEXT = (
-    "全ての写真のグループと, 学習用の写真で作り直したグループ ({method}, {repeats} 回) "
-    "の一致 (調整ランド指数 ari の平均と最も低い値 ari_min. 1 は同じグループ, 0 "
-    "は偶然と同じ) と, 全ての写真のシルエット係数 (グループのまとまり. それぞれの"
-    "グループを作った空間で数える) (既製のモデル {model} の埋め込み). _baseline "
-    "は写真を縮めた画素をそのまま k-means で分けた値, _diff は埋め込み − "
-    "そのままで, 大きいほど良い"
+    "全ての写真のグループと、学習用の写真で作り直したグループ ({method}、{repeats} 回) "
+    "の一致 (調整ランド指数 ari の平均と最も低い値 ari_min。1 は同じグループ、0 "
+    "は偶然と同じ) と、全ての写真のシルエット係数 (グループのまとまり。それぞれの"
+    "グループを作った空間で数える) (既製のモデル {model} の埋め込み)。_baseline "
+    "は写真を縮めた画素をそのまま k-means で分けた値、_diff は埋め込み − "
+    "そのままで、大きいほど良い。"
 )
 STABILITY_BETTER = {"ari": "higher", "ari_min": "higher",
                     "silhouette": "higher"}
 SUMMARY = "group_summary"
 SUMMARY_TEXT = (
-    "グループごとの写真の数 (rows), 割合 (share), 作り直したときのグループの一致 "
-    "(stability. 作り直したグループのうち最も重なるグループとの Jaccard 係数の平均) と,"
-    " 写真の幅と高さの平均 (既製のモデル {model} の埋め込み. 最後の行は全て"
-    "の写真)"
+    "グループごとの写真の数 (rows)、割合 (share)、作り直したときのグループの一致 "
+    "(stability。作り直したグループのうち最も重なるグループとの Jaccard 係数の平均) と、"
+    "写真の幅と高さの平均 (既製のモデル {model} の埋め込み。最後の行は全て"
+    "の写真)。"
 )
 SUMMARY_BETTER = {"stability": "higher"}
 

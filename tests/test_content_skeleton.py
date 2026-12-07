@@ -555,7 +555,7 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
     assert "((" not in readme and "値 (正解率 (" not in readme
     assert ("今のやり方での `accuracy` の値 (0.75. "
             "`ml.parts.0.evaluation.current`)") in readme
-    assert "別のデータで数えた値との比べで目安です" in readme
+    assert "別のデータで数えた値との比較なので, 目安です" in readme
 
 
 @pytest.mark.parametrize("kind", ["image", "audio", "pointcloud"])
@@ -725,7 +725,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     assert table["better"] == {"accuracy": "higher",
                                "accuracy_baseline": "higher",
                                "accuracy_diff": "higher"}
-    assert "別のデータで数えた値との比べで目安です" in log
+    assert "別のデータで数えた値との比較なので, 目安です" in log
 
     # 結果の良し悪しの判定の数 (一番多い答えはクラスの名前. テスト用の
     # 正解率と同じ当たりの数)

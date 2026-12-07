@@ -77,12 +77,12 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
                 or str(name).endswith(RESERVED_SUFFIX)]
     if reserved:
         raise ValueError(
-            f"列 {', '.join(reserved)} の名前は推論パッケージの予測の表の列と"
-            f"重なります ({', '.join(RESERVED_COLUMNS)} と, "
-            f"{' か '.join(RESERVED_PREFIXES)} で始まる名前, "
-            f"「{RESERVED_SUFFIX}」で終わる名前は使えません). レシピの "
-            "drop_columns で削除するか, 元の表の列の名前を変えて書き出し直して"
-            "ください"
+            f"列 {'、'.join(reserved)} の名前は推論パッケージの予測の表の列と"
+            f"重なります ({'、'.join(RESERVED_COLUMNS)} と、"
+            f"{' か '.join(RESERVED_PREFIXES)} で始まる名前、"
+            f"「{RESERVED_SUFFIX}」で終わる名前は使えません)。レシピの "
+            "drop_columns で削除するか、元の表の列の名前を変えて書き出し直して"
+            "ください。"
         )
 
     # 真偽値と数でない列は種類の列. 標準偏差が 0 の列は 1 で割る
@@ -103,9 +103,9 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
         categories = sorted(pd.unique(values).tolist(), key=str)
         if len(categories) > MAX_CATEGORIES:
             raise ValueError(
-                f"種類の列 {name} の値の種類が {len(categories)} で, 上限 "
-                f"{MAX_CATEGORIES} より多いです. ID のような列なら, レシピ"
-                "の drop_columns で削除して書き出し直してください"
+                f"種類の列 {name} の値の種類が {len(categories)} で、上限 "
+                f"{MAX_CATEGORIES} より多いです。ID のような列なら、レシピ"
+                "の drop_columns で削除して書き出し直してください。"
             )
         columns.append({"name": str(name), "type": "category",
                         "categories": categories})
@@ -204,15 +204,15 @@ def table_encoding(
     if dataset.info.get("kind") != "table":
         raise ValueError(
             f"{location} は表のデータセットではありません (種類 "
-            f"{dataset.info.get('kind')})"
+            f"{dataset.info.get('kind')})。"
         )
     if dataset.target is not None:
         raise ValueError(
-            f"{location} には目的変数 ({dataset.target}) があります. 目的変数"
-            "の無いレシピ (task: none) で書き出してください"
+            f"{location} には目的変数 ({dataset.target}) があります。目的変数"
+            "の無いレシピ (task: none) で書き出してください。"
         )
     if "train" not in dataset.frames:
-        raise ValueError(f"{location} に学習用の分割がありません")
+        raise ValueError(f"{location} に学習用の分割がありません。")
 
     # 分割ごとの学習に使う列 (骨組みと同じく, どの分割の欠損でも止まる)
     frames = {split: frame[list(dataset.features)]
@@ -221,9 +221,9 @@ def table_encoding(
     missing = missing_columns(frames)
     if missing:
         raise ValueError(
-            f"欠損のある列があります ({', '.join(missing)}). レシピに "
+            f"欠損のある列があります ({'、'.join(missing)})。レシピに "
             "impute (埋める) か drop_missing (行を削除する) の手順を足して"
-            "書き出し直してください"
+            "書き出し直してください。"
         )
 
     # 学習用の表から決めた符号化と幅

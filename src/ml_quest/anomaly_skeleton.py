@@ -105,23 +105,23 @@ ASSIGNED_COLUMNS = $assigned_columns
 # 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向き
 EVALUATION = "anomaly"
 EVALUATION_TEXT = (
-    "{split}の行 ({rows} 行, 異常 {anomalies} 行) の異常スコア ({score}) の, "
-    "上位 K 件 (K = {k}. 人が 1 回に確かめる件数の上限は {capacity}) の"
-    "適合率 precision_at_k と PR-AUC average_precision ({weights}). 大きい"
-    "ほど良い. 異常の割合が小さいと上位 K 件の適合率は低く出る"
+    "{split}の行 ({rows} 行、異常 {anomalies} 行) の異常スコア ({score}) の、"
+    "上位 K 件 (K = {k}。人が 1 回に確かめる件数の上限は {capacity}) の"
+    "適合率 precision_at_k と PR-AUC average_precision ({weights})。大きい"
+    "ほど良い。異常の割合が小さいと上位 K 件の適合率は低く出る。"
 )
 EVALUATION_BETTER = {"precision_at_k": "higher",
                      "average_precision": "higher"}
 DISTRIBUTION = "anomaly_scores"
 DISTRIBUTION_TEXT = (
-    "{split}の行 ({rows} 行. 異常の正解が無い) の異常スコア ({score}) の分布 "
-    "(quantile の分位点の異常スコア score. {weights})"
+    "{split}の行 ({rows} 行。異常の正解が無い) の異常スコア ({score}) の分布 "
+    "(quantile の分位点の異常スコア score。{weights})。"
 )
 TOP = "anomaly_top"
 TOP_TEXT = (
-    "{split}の行 (異常の正解が無い) の, 異常スコア ({score}) の高い順の上位 "
-    "{k} 行 (人が 1 回に確かめる件数の上限は {capacity}). column は異常スコア"
-    "のうち最も大きい分の列, column_share はその割合 ({weights})"
+    "{split}の行 (異常の正解が無い) の、異常スコア ({score}) の高い順の上位 "
+    "{k} 行 (人が 1 回に確かめる件数の上限は {capacity})。column は異常スコア"
+    "のうち最も大きい分の列、column_share はその割合 ({weights})。"
 )
 
 # 評価する分割の名前

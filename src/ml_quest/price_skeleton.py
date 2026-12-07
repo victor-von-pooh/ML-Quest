@@ -104,15 +104,15 @@ MATCH_STEPS = 40
 # 評価の名前 (evaluations/<名前>_<分割>.json), 説明と向き
 EVALUATION = "price"
 EVALUATION_TEXT = (
-    "{split}の行 ({rows} 行. 商品 {products}) の, 記録の値段での販売数の"
-    "予測の誤差 (mae, rmse. 小さいほど良い) と, 商品ごとの今の値段 ({current}"
-    ") で 1 % 上げたときに予測した数が何 % 変わるかの平均 (elasticity), "
-    "値段の候補 {candidates} の中で変える幅の上限 {max_change} を超えない, "
+    "{split}の行 ({rows} 行。商品 {products}) の、記録の値段での販売数の"
+    "予測の誤差 (mae、rmse。小さいほど良い) と、商品ごとの今の値段 ({current}"
+    ") で 1 % 上げたときに予測した数が何 % 変わるかの平均 (elasticity)、"
+    "値段の候補 {candidates} の中で変える幅の上限 {max_change} を超えない、"
     "見込みの利益が最も大きい値段を選んだときの見込みの利益 (商品ごとの 1 行"
-    "あたりの販売数の予測から数えた, 1 行あたりの利益) の和 (profit) と, "
-    "今の値段での和 (current_profit), その差 (profit_gain) と比 "
-    "(profit_ratio. 大きいほど良い. 今の利益の和が 0 以下なら空). changed "
-    "は値段を変える商品の数 ({weights})"
+    "あたりの販売数の予測から数えた、1 行あたりの利益) の和 (profit) と、"
+    "今の値段での和 (current_profit)、その差 (profit_gain) と比 "
+    "(profit_ratio。大きいほど良い。今の利益の和が 0 以下なら空)。changed "
+    "は値段を変える商品の数 ({weights})。"
 )
 EVALUATION_BETTER = {"mae": "lower", "rmse": "lower",
                      "profit_gain": "higher", "profit_ratio": "higher"}
