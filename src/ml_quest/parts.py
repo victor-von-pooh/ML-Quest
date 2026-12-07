@@ -7,6 +7,9 @@ PART_SECTIONS = ("data", "information", "project")
 # 最後の段でない段の取り出しで除く, 最終の答えだけに要る項目
 FINAL_ONLY = ("current", "basis")
 
+# 最後でない段の比べる相手を書く, 段の中の項目 (取り出すと action.current)
+PART_CURRENT = "current"
+
 # 段の名前の無い段に付ける名前の形
 DEFAULT_NAME = "{number} 段目"
 
@@ -141,7 +144,8 @@ def part_problem(problem: dict, part: Union[str, int]) -> dict:
     1 つの段だけを持つ問題の設定を返す関数
 
     段の中の data, information, project を上へ出し, つなぎを除く.
-    最後の段でなければ意思決定を「意思決定しない」にする. 元は変えない
+    最後の段でなければ意思決定を「意思決定しない」にし, 段の比べる相手
+    (current) を action.current に置く. 元は変えない
 
     Parameters
     ----------
@@ -175,20 +179,28 @@ def part_problem(problem: dict, part: Union[str, int]) -> dict:
     if not isinstance(chosen, dict):
         chosen = {}
     chosen.pop("from", None)
+    current = chosen.pop(PART_CURRENT, None)
     for key in PART_SECTIONS:
         projected.pop(key, None)
         if key in chosen:
             projected[key] = chosen.pop(key)
     projected["ml"]["parts"] = [chosen]
 
-    # 最終の答えの段の名前は除き, 最後の段でなければ意思決定しない
+    # 最終の答えの段の名前は除き, 最後の段でなければ意思決定しない (比べる
+    # 相手は段の答え)
     action = projected.get("action")
+    if not is_final(problem, index) and current is not None and not (
+        isinstance(action, dict)
+    ):
+        action = projected["action"] = {}
     if isinstance(action, dict):
         action.pop("part", None)
         if not is_final(problem, index):
             action["decision"] = {"type": "none"}
             for key in FINAL_ONLY:
                 action.pop(key, None)
+            if current is not None:
+                action["current"] = current
     guard = (projected.get("issue") or {}).get("guard") if isinstance(
         projected.get("issue"), dict
     ) else None
@@ -204,6 +216,7 @@ def merge_part(
     """
     part_problem で取り出した段を, 元の問題の設定に戻す関数
 
+    最後でない段では, action.current を段の比べる相手 (current) に戻す.
     元は変えない
 
     Parameters
@@ -244,6 +257,16 @@ def merge_part(
     for key in PART_SECTIONS:
         if key in projected:
             chosen[key] = copy.deepcopy(projected[key])
+    # 段の比べる相手は, 最後でない段なら action.current から (最後の段は元の
+    # まま. 確認が知らせる)
+    chosen.pop(PART_CURRENT, None)
+    if is_final(problem, index):
+        source = original
+    else:
+        source = projected.get("action")
+    current = source.get(PART_CURRENT) if isinstance(source, dict) else None
+    if current is not None:
+        chosen[PART_CURRENT] = copy.deepcopy(current)
     ordered = {key: chosen[key] for key in ("id", "from") if key in chosen}
     merged["ml"]["parts"][index] = {**ordered, **chosen}
 
@@ -351,9 +374,10 @@ def remove_part(problem: dict, part: Union[str, int]) -> dict:
     """
     段を消した問題の設定を返す関数
 
-    消した段を指すつなぎも消す. 段が 1 つに戻るときは, 段の中の data,
-    information, project を上へ戻し, action.part とつなぎを消す. 元は
-    変えない
+    消した段を指すつなぎも消す. 最後になった段の比べる相手 (current) は,
+    action.current が空ならそこへ移し, 空でなければ消す. 段が 1 つに戻る
+    ときは, 段の中の data, information, project を上へ戻し, action.part と
+    つなぎを消す. 元は変えない
 
     Parameters
     ----------
@@ -395,6 +419,17 @@ def remove_part(problem: dict, part: Union[str, int]) -> dict:
     action = updated.get("action")
     if isinstance(action, dict) and action.get("part") == name:
         action.pop("part")
+
+    # 最後になった段の比べる相手は, 今のやり方が空ならそこへ (最後の段の比べ
+    # る相手は action.current に書く)
+    last = parts[-1]
+    current = last.pop(PART_CURRENT, None) if isinstance(last, dict) else None
+    if current is not None and not (
+        isinstance(action, dict) and action.get("current") is not None
+    ):
+        if not isinstance(action, dict):
+            action = updated["action"] = {}
+        action["current"] = current
 
     # 1 つに戻るなら段の中の項目を上へ
     if len(parts) == 1 and isinstance(parts[0], dict):
@@ -465,6 +500,37 @@ def part_key(index: int, key: str) -> str:
     return moved
 
 
+def chained_key(problem: Any, index: int, key: str) -> str:
+    """
+    段を取り出した問題での項目の場所を, 段に分けた問題での場所にする関数
+
+    part_key に加えて, 最後でない段の action.current を段の比べる相手に
+    する
+
+    Parameters
+    ----------
+    problem: Any
+        段に分けた問題の設定
+    index: int
+        段の番号
+    key: str
+        part_problem で取り出した問題での場所
+
+    Returns
+    ----------
+    moved: str
+        段に分けた問題での場所 (最後でない段の action.current は
+        ml.parts.<番号>.current)
+    """
+    # 最後でない段の今のやり方は段の比べる相手 (最後の段は課題に 1 つ)
+    if key == "action.current" and not is_final(problem, index):
+        moved = f"ml.parts.{index}.{PART_CURRENT}"
+        return moved
+    moved = part_key(index, key)
+
+    return moved
+
+
 def local_key(key: str) -> tuple[Optional[int], str]:
     """
     段に分けた問題での項目の場所を, 段の番号と段の中の場所に分ける関数
@@ -479,9 +545,11 @@ def local_key(key: str) -> tuple[Optional[int], str]:
     index: Optional[int]
         段の番号 (段の項目でなければ None)
     local: str
-        段が 1 つの問題での場所 (段の項目でなければそのまま)
+        段が 1 つの問題での場所 (段の比べる相手は action.current. 段の
+        項目でなければそのまま)
     """
-    # ml.parts.<番号>.<残り>. 残りが段の中に置く項目なら上へ
+    # ml.parts.<番号>.<残り>. 残りが段の中に置く項目なら上へ, 段の比べる
+    # 相手なら取り出した段の action.current
     pieces = key.split(".")
     if len(pieces) < 3 or pieces[:2] != ["ml", "parts"] or not (
         pieces[2].isdigit()
@@ -491,6 +559,8 @@ def local_key(key: str) -> tuple[Optional[int], str]:
     rest = pieces[3:]
     if rest and rest[0] in PART_SECTIONS:
         local = ".".join(rest)
+    elif rest == [PART_CURRENT]:
+        local = "action.current"
     else:
         local = ".".join(["ml", "parts", "0", *rest])
 

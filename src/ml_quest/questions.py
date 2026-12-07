@@ -1360,6 +1360,15 @@ PART_LINKS_QUESTION: dict[str, Any] = {
             "悪くなることがあります。例: 3 日後の天気の段の降水量を、この段の"
             "降水量に入れる",
 }
+# 最後でない段の比べる相手の問い (ml.parts.<番号>.current) の題と説明. 種類,
+# 選ぶもの, 要るかは, その段を取り出した問題の action.current の問いと同じ
+PART_CURRENT_TEXTS: dict[str, str] = {
+    "title": "この段の予測は、データの上の何と比べますか",
+    "help": "学習した結果と比べる相手を、データの上の決まりで書きます。この段は"
+            "意思決定しないので、損得は数えずに比べるだけです。k 期前と同じ、"
+            "直前の k 期の平均、比べる値の列のどれかで書きます。例: 「3 日後も"
+            "今日と同じ」は、k 期前と同じで k を 3 にします",
+}
 FINAL_PART_QUESTION: dict[str, Any] = {
     "id": "action.part", "section": 7, "kind": "choice", "required": True,
     "multiline": False, "title": "最終の答えは、どの段の出力から決めますか",

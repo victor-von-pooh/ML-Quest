@@ -12,12 +12,14 @@ import pandas as pd
 import yaml
 
 from ml_quest.parts import (
-    PART_SECTIONS, is_chained, link_choices, local_key, merge_part,
-    part_index, part_key, part_name, part_problem, parts_of
+    PART_SECTIONS, chained_key, is_chained, is_final, link_choices,
+    local_key, merge_part, part_index, part_key, part_name, part_problem,
+    parts_of
 )
 from ml_quest.questions import (
     BASELINE_TYPES, BY_ID, FINAL_PART_QUESTION, METRIC_TITLES, PART,
-    PART_LINKS_QUESTION, PART_NAME_QUESTION, QUESTIONS, V1_METRICS
+    PART_CURRENT_TEXTS, PART_LINKS_QUESTION, PART_NAME_QUESTION, QUESTIONS,
+    V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -661,7 +663,8 @@ def chained_questions(problem: dict) -> list[dict]:
              if item["section"] <= 4 or item["id"] in ("ml.use", "ml.reason")]
     late = [item for item in common if item not in early]
 
-    # 段ごとの問い (段の名前, 2 段目からはつなぎ, 段の問い)
+    # 段ごとの問い (段の名前, 2 段目からはつなぎ, 段の問い, 最後でない段は
+    # 比べる相手)
     middle = []
     for index in range(count):
         middle.append(part_item(PART_NAME_QUESTION, index, problem))
@@ -669,10 +672,15 @@ def chained_questions(problem: dict) -> list[dict]:
             links = part_item(PART_LINKS_QUESTION, index, problem)
             links["choices"] = link_choices(problem, index)
             middle.append(links)
+        own = questions(part_problem(problem, index))
         middle += [{**item, "id": part_key(index, item["id"]),
                     "part": index}
-                   for item in questions(part_problem(problem, index))
-                   if is_part_item(item["id"])]
+                   for item in own if is_part_item(item["id"])]
+        if index < count - 1:
+            middle += [{**item, **PART_CURRENT_TEXTS,
+                        "id": chained_key(problem, index, item["id"]),
+                        "part": index}
+                       for item in own if item["id"] == "action.current"]
 
     # 最終の答えを決める段は損得の前
     names = [part_name(problem, index) for index in range(count)]
@@ -1192,6 +1200,13 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
             "ml.parts.<番号>. から始まる名前で答えてください。"
         )
     chosen = count - 1 if index is None else index
+    if index is not None and local == "action.current" and is_final(
+        problem, index
+    ):
+        raise ValueError(
+            "最後の段の比べる相手は、今のやり方 (action.current) で答えて"
+            "ください。"
+        )
     if index is None and is_part_item(local):
         raise ValueError(
             f"{key} は段ごとの問いです。ml.parts.<番号>.{key} で答えて"

@@ -3,8 +3,8 @@ import re
 from typing import Any, Optional
 
 from ml_quest.parts import (
-    PART_SECTIONS, is_chained, part_key, part_name, part_outputs,
-    part_problem, parts_of
+    PART_CURRENT, PART_SECTIONS, chained_key, is_chained, part_key,
+    part_name, part_outputs, part_problem, parts_of
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS,
@@ -3268,14 +3268,20 @@ def chained_check(problem: dict) -> list[dict]:
         確認 (level, id, message) の並び. error, warning, info の順
     """
     # 段ごとの確認 (項目の場所を段の場所に, 文の頭に段の名前). 課題に
-    # 1 つの答えの確認は最後の段から
+    # 1 つの答えの確認は最後の段から. 最後でない段の action.current は段の
+    # 比べる相手
     count = len(parts_of(problem))
     found = []
     for index in range(count):
         name = part_name(problem, index)
         for item in check(part_problem(problem, index)):
             key = str(item["id"])
-            if is_part_item(key) or key == PART:
+            if key == "action.current" and index < count - 1:
+                found.append(finding(
+                    item["level"], chained_key(problem, index, key),
+                    f"「{name}」の段: {item['message']}"
+                ))
+            elif is_part_item(key) or key == PART:
                 message = item["message"].replace(
                     f"{PART}.", f"ml.parts.{index}."
                 )
@@ -3343,6 +3349,16 @@ def chain_findings(problem: dict) -> list[dict]:
                 f"「{names[index]}」の段: 何期先までをまとめて当てる段は、"
                 "出力の列が期ごとに分かれるので前の段に置けません。"
             ))
+
+    # 最後の段の比べる相手 (action.current に書く)
+    if isinstance(parts_of(problem)[-1], dict) and (
+        parts_of(problem)[-1].get(PART_CURRENT) is not None
+    ):
+        found.append(finding(
+            "warning", f"ml.parts.{count - 1}.{PART_CURRENT}",
+            f"「{names[-1]}」の段: 最後の段の比べる相手は今のやり方 "
+            "(action.current) に書くので、この段の current は使いません。"
+        ))
 
     # 1 段目のつなぎ (前の段が無い)
     if parts_of(problem)[0].get("from") is not None:

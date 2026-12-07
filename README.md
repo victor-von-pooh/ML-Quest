@@ -147,7 +147,7 @@ from ml_quest import FEATURES, required_features
 required_features(problem)   # 例: ["rl", "mujoco"]
 ```
 
-段に分けるときは, 機械学習の役割を答えた後に `add_part` で段を足す. 段ごとの問いの識別子は段の番号を持つ (`ml.parts.1.task`, `ml.parts.1.information.known` など). 受け渡しと雛形の書き出しは段を選んで行う.
+段に分けるときは, 機械学習の役割を答えた後に `add_part` で段を足す. 段ごとの問いの識別子は段の番号を持つ (`ml.parts.1.task`, `ml.parts.1.information.known` など). 受け渡しと雛形の書き出しは段を選んで行う. 最後でない段は意思決定しないので, 学習の結果と比べる相手を段ごとに `ml.parts.<番号>.current` に書く (書き方は `action.current` と同じ). 段の雛形はそれと比べる.
 
 ```python
 from ml_quest import add_part, answer, chain_of, handoff, make_project
@@ -156,6 +156,8 @@ problem = add_part(problem, "傘")           # 2 段目を足す
 problem = answer(problem, "ml.parts.1.from", [
     {"part": "1 段目", "output": "降水量", "column": "降水量"},
 ])                                           # 前の段の出力を入力につなぐ
+problem = answer(problem, "ml.parts.0.current", {"type": "lag", "periods": 3})
+                                             # 1 段目の比べる相手 (3 日後も今日と同じ)
 problem = answer(problem, "action.part", "傘")   # 最終の答えを決める段
 handoff(problem, "傘")                       # 段の受け渡しの値と段のつなぎ
 make_project(problem, "/work/umbrella", part="傘")   # 段の学習のプロジェクト
