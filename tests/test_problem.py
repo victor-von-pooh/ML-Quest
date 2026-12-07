@@ -187,7 +187,7 @@ def test_questions_and_answers() -> None:
         answer(problem, "issue.kpi.current", "たくさん")
     with pytest.raises(ValueError, match="どれか"):
         answer(problem, "ml.parts.0.task", "clustering")
-    with pytest.raises(ValueError, match="はいかいいえ"):
+    with pytest.raises(ValueError, match="「はい」か「いいえ」"):
         answer(problem, "ml.use", "yes")
     with pytest.raises(ValueError, match="書けません"):
         answer(problem, "action.decision",

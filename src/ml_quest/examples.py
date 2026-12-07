@@ -482,5 +482,5 @@ def find_example(
             continue
         return name
     raise LookupError(
-        f"合う問題の例がありません: {method}、{role}、{task}、{answers}。"
+        f"{method}、{role}、{task}、{answers} に合う問題の例がありません。"
     )

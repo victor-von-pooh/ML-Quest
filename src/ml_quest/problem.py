@@ -1186,7 +1186,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         return cleaned
     if kind == "boolean":
         if value is not None and not isinstance(value, bool):
-            raise ValueError(f"{key} ははいかいいえで答えてください。")
+            raise ValueError(f"{key} は「はい」か「いいえ」で答えてください。")
         return value
     if kind == "choice":
         allowed = [choice["value"] for choice in question["choices"]]
@@ -1643,7 +1643,7 @@ def normalize_value(value: Any) -> Any:
         for key, item in value.items():
             name = str(key)
             if name in normalized:
-                raise ValueError(f"キー {name} が str にすると重なります。")
+                raise ValueError(f"キー {name} は、str にすると別のキーと同じになります。")
             normalized[name] = normalize_value(item)
         return normalized
     if isinstance(value, (list, tuple)):

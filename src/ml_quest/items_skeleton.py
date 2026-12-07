@@ -1712,7 +1712,7 @@ def items_readme(
                      f"のデータセットを `{dataset}` にコピーした. 学習はこれを"
                      "読む. 書き出し直したらコピーし直す")
         lines += [f"    - 書き出しでかけた1 件ごとの前処理 ({name}): "
-                  f"{describe_steps(steps)}. ファイルはかけた後なので学習は"
+                  f"{describe_steps(steps, ", ")}. ファイルはかけた後なので学習は"
                   "そのまま読む. 推論でも新しい 1 件に同じ手順をかける"
                   for name, steps in entry_steps(info).items()]
     else:

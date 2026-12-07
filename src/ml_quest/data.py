@@ -894,7 +894,7 @@ def items_overview(problem: dict, location: str) -> dict:
         findings.append(finding(
             "info", "data.source",
             "書き出しで 1 件ごとにかけた前処理: " + "。".join(
-                f"{name}: {describe_steps(value).replace(', ', '、')}"
+                f"{name}: {describe_steps(value)}"
                 for name, value in steps.items()
             ) + " (推論でも新しい 1 件に同じ手順をかける)"
         ))
@@ -946,7 +946,7 @@ def entry_steps(info: dict) -> dict:
     return steps
 
 
-def describe_steps(steps: list) -> str:
+def describe_steps(steps: list, separator: str = "、") -> str:
     """
     中身の手順の並びを, 人が読む文にする関数
 
@@ -954,16 +954,18 @@ def describe_steps(steps: list) -> str:
     ----------
     steps: list
         手順の並び ({op: resize, width: 64, height: 64} など)
+    separator: str
+        1 つの手順の引数の区切り (画面の文は「、」, 文書は「, 」)
 
     Returns
     ----------
     text: str
-        resize (width 64, height 64), grayscale のような文
+        resize (width 64、height 64)、grayscale のような文
     """
     # 手順の名前と引数をかける順に
     parts = []
     for step in steps:
-        values = ", ".join(f"{key} {value}" for key, value in step.items()
+        values = separator.join(f"{key} {value}" for key, value in step.items()
                            if key != "op")
         parts.append(f"{step.get('op')}" + (f" ({values})" if values else ""))
     text = "、".join(parts)
@@ -1758,25 +1760,25 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     positive = active_value(problem, f"{PART}.positive")
     reason = None
     if not target or target not in frame.columns:
-        reason = "目的変数がデータに無いので、今のやり方の損は求めません"
+        reason = "目的変数がデータに無いので、今のやり方の損は求めません。"
     elif kind == "none":
         reason = ("意思決定しないので、今のやり方の損は求めません (学習の"
-                  "結果と比べる相手には使います)")
+                  "結果と比べる相手には使います)。")
     elif kind == "select":
         reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので、"
-                  "今のやり方の得は求めません (試して確かめます)")
+                  "今のやり方の得は求めません (試して確かめます)。")
     elif current["type"] != "column" and (
         not time or time not in frame.columns or not interval
     ):
         reason = ("k 期前と平均は時刻の列で数えるので、時刻の列が必要です "
-                  "(無ければ今のやり方の値の列で書いてください)")
+                  "(無ければ今のやり方の値の列で書いてください)。")
     elif current["type"] == "column" and current.get("column") not in (
         frame.columns
     ):
-        reason = f"今のやり方の列 {current.get('column')} がデータにありません"
+        reason = f"今のやり方の列 {current.get('column')} がデータにありません。"
     elif kind == "triage" and positive is None:
         reason = ("振り分けの当たりのクラスが決まっていないので、今のやり方の"
-                  "損は求めません")
+                  "損は求めません。")
     elif kind not in ("quantity", "triage"):
         reason = "今のやり方の損を求められる行がありません。"
     if reason:
