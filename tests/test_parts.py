@@ -1,12 +1,13 @@
 import copy
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import yaml
 
 from ml_quest import (
     FORMAT_VERSION, active_value, add_part, answer, answer_version,
-    apply_recipe,
+    apply_recipe, attach_data,
     chain_of, check, describe, example_problem, get_value, handoff,
     make_project, merge_part, new_problem, origin_part, part_outputs,
     part_problem, questions, recipe_from, record_project, remove_part,
@@ -14,7 +15,9 @@ from ml_quest import (
     upgrade_problem
 )
 from ml_quest.handoff import drop_columns
+from ml_quest.parts import chained_key
 from ml_quest.problem import set_value
+from ml_quest.questions import PART_CURRENT_TEXTS
 
 # 傘の課題の気象の記録の列
 COLUMNS = ["日付", "降水量", "平均気温", "平均湿度", "雲量", "傘"]
@@ -520,6 +523,101 @@ def test_chained_handoff(tmp_path: Path) -> None:
     ]
     with pytest.raises(ValueError, match="段に分けて"):
         make_project(problem, tmp_path / "all")
+
+
+def test_part_current(tmp_path: Path) -> None:
+    """
+    最後でない段の比べる相手を問い, 段の中に書き, 取り出した段では
+    action.current として雛形が比べることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 最後でない段だけに問いがあり, 種類は action.current と同じ
+    problem = umbrella_problem()
+    items = {item["id"]: item for item in questions(problem)}
+    asked = items["ml.parts.0.current"]
+    assert asked["kind"] == "baseline" and asked["part"] == 0
+    assert asked["applies"] and not asked["answered"]
+    assert asked["title"] == PART_CURRENT_TEXTS["title"]
+    assert asked["choices"] == items["action.current"]["choices"]
+    assert "ml.parts.1.current" not in items
+
+    # 答えは段の中に入り, 課題の今のやり方とは別
+    today = {"type": "lag", "periods": 3}
+    problem = answer(problem, "ml.parts.0.current", today)
+    assert problem["ml"]["parts"][0]["current"] == today
+    assert get_value(problem, "action.current") is None
+    assert active_value(problem, "ml.parts.0.current") == today
+    final = {"type": "column", "column": "雲量"}
+    problem = answer(problem, "action.current", final)
+    assert problem["ml"]["parts"][0]["current"] == today
+    with pytest.raises(ValueError, match="最後の段"):
+        answer(problem, "ml.parts.1.current", today)
+
+    # 取り出すと段の答えが action.current. 他の問いに答えても残る
+    assert part_problem(problem, "天気")["action"]["current"] == today
+    assert "current" not in part_problem(problem, "天気")["ml"]["parts"][0]
+    assert part_problem(problem, "傘")["action"]["current"] == final
+    problem = answer(problem, "ml.parts.0.baseline", "今日と同じ")
+    assert problem["ml"]["parts"][0]["current"] == today
+    merged = merge_part(problem, 0, part_problem(problem, 0))
+    assert merged == problem
+
+    # 段の比べる相手の確認は段の場所に, 最後の段の current は使わない
+    assert chained_key(problem, 0, "action.current") == "ml.parts.0.current"
+    assert chained_key(problem, 1, "action.current") == "action.current"
+    assert chained_key(problem, 0, "information.known") == (
+        "ml.parts.0.information.known"
+    )
+    misused = answer(problem, "ml.parts.0.current",
+                     {"type": "column", "column": "日付"})
+    found = [item for item in check(misused)
+             if item["id"] == "ml.parts.0.current"]
+    assert found and found[0]["message"].startswith("「天気」の段: ")
+    assert not any(item["id"] == "ml.parts.1.current"
+                   for item in check(problem))
+    stray = copy.deepcopy(problem)
+    stray["ml"]["parts"][1]["current"] = today
+    assert any(item["id"] == "ml.parts.1.current"
+               and item["level"] == "warning" for item in check(stray))
+
+    # 段を消して最後になった段の比べる相手は, 課題の今のやり方が空なら
+    # そこへ移す
+    single = remove_part(answer(problem, "action.current", None), "傘")
+    assert single["action"]["current"] == today
+    assert "current" not in single["ml"]["parts"][0]
+    kept = remove_part(problem, "傘")
+    assert kept["action"]["current"] == final
+    assert "current" not in kept["ml"]["parts"][0]
+
+    # 段の雛形のコピーは action.current を持ち, データがあれば比べる (データ
+    # を読む ML-EDA が無ければ飛ばす)
+    pytest.importorskip("ml_eda")
+    source = tmp_path / "weather.csv"
+    frame = {name: [float(day % 5) for day in range(40)]
+             for name in COLUMNS[1:]}
+    frame["日付"] = pd.date_range("2025-01-01", periods=40).strftime(
+        "%Y-%m-%d"
+    )
+    frame["傘"] = ["要る" if day % 2 else "要らない" for day in range(40)]
+    pd.DataFrame(frame)[COLUMNS].to_csv(source, index=False)
+    weather = attach_data(part_problem(problem, 0), str(source))
+    problem = merge_part(problem, 0, weather)
+    path = tmp_path / "天気"
+    make_project(problem, path, part="天気", accept_errors=True)
+    copied = yaml.safe_load((path / "problem.yaml").read_text(
+        encoding="utf-8"
+    ))
+    assert copied["action"]["current"] == today
+    script = (path / "train.py").read_text(encoding="utf-8")
+    assert "CURRENT = {'type': 'lag', 'periods': 3}" in script
 
 
 def test_part_drops_undecided_columns() -> None:
