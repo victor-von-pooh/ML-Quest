@@ -36,7 +36,7 @@ def decide(value):
     {"type": "search", "k": 3, "max_latency_ms": -1},
 ])
 def test_out_of_range_is_refused(value):
-    with pytest.raises(ValueError, match="action.decision"):
+    with pytest.raises(ValueError, match=r"\([a-z_]+\) は"):
         decide(value)
 
 
@@ -44,11 +44,25 @@ def test_message_tells_range_and_value():
     with pytest.raises(ValueError) as error:
         decide({"type": "select", "value": 1, "cost": 1, "effect": 1.5})
     assert str(error.value) == (
-        "action.decision の effect は 0 から 1 にしてください (今は 1.5)"
+        "行動の効果 (effect) は 0 から 1 の間の数にしてください (今は 1.5)"
+    )
+    with pytest.raises(ValueError) as error:
+        decide({"type": "select", "value": 1, "cost": 1, "effect": 0.5,
+                "effect_kind": "uplift", "effect_goal": "raise",
+                "budget_cost": -2})
+    assert str(error.value) == (
+        "費用の上限 (budget_cost) は 0 以上にしてください (今は -2)"
+    )
+    with pytest.raises(ValueError) as error:
+        decide({"type": "price", "candidates": [0, -1], "max_change": 0.1})
+    assert str(error.value) == (
+        "値段の候補 (candidates) は全て -1 より大きい数にしてください"
     )
     with pytest.raises(ValueError) as error:
         decide({"type": "treat", "budget": 2.5})
-    assert "整数にしてください (今は 2.5)" in str(error.value)
+    assert str(error.value) == (
+        "配る数の上限 (budget) は整数にしてください (今は 2.5)"
+    )
 
 
 @pytest.mark.parametrize("value", [

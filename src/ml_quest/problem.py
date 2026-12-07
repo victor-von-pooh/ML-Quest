@@ -72,6 +72,21 @@ DECISION_MINIMUMS = {
 }
 DECISION_INTEGERS = ("budget", "capacity", "k")
 
+# 範囲のエラーの文に出す項目の日本語の名前 (表に無い項目は英名だけ).
+# ML-Provide の決め方を試す画面と, 確認 (check) の文の名前に合わせる
+DECISION_LABELS = {
+    "under_cost": "1 単位足りないときの損",
+    "over_cost": "1 単位余ったときの損", "stock": "今ある量",
+    "step": "量の刻み", "value": "当たり 1 件の価値",
+    "cost": "1 件への行動の費用", "effect": "行動の効果",
+    "budget": "行動する件数の上限", "budget_cost": "費用の上限",
+    "miss_cost": "当たりを見逃す損", "false_alarm_cost": "外れを回す損",
+    "capacity": "回せる件数の上限", "candidates": "値段の候補",
+    "max_change": "値段を変える幅の上限", "shortage_cost": "品切れの損",
+    "holding_cost": "売れ残りの損", "max_order": "発注の数の上限",
+    "k": "返す件数", "max_latency_ms": "待ち時間の上限",
+}
+
 # 意思決定の型ごとの, 選んで書く項目と選択肢 (ML-Inference の形). 対象を
 # 選ぶ型の効果の渡し方 (share は防げる割合, uplift は 行動したとき − しない
 # ときの当たりの確率) と, uplift の向き (当たりを減らしたいか増やしたいか)
@@ -938,8 +953,8 @@ def clean_decision(value: Any) -> Optional[dict]:
             if ratios is not None:
                 if any(ratio <= -1 for ratio in ratios):
                     raise ValueError(
-                        f"action.decision の {field} は全て -1 より大きく"
-                        "してください"
+                        f"{decision_label(kind, field)} は全て -1 より"
+                        "大きい数にしてください"
                     )
                 decision[field] = ratios
             continue
@@ -950,6 +965,31 @@ def clean_decision(value: Any) -> Optional[dict]:
     decision.update(chosen)
 
     return decision
+
+
+def decision_label(kind: str, field: str) -> str:
+    """
+    意思決定の項目を, 日本語の名前に英名を添えた形にする関数
+
+    Parameters
+    ----------
+    kind: str
+        意思決定の型
+    field: str
+        項目の名前
+
+    Returns
+    ----------
+    label: str
+        「日本語の名前 (英名)」(日本語の名前が無ければ英名だけ)
+    """
+    # 配る型の件数は配る数の上限
+    name = DECISION_LABELS.get(field)
+    if kind == "treat" and field == "budget":
+        name = "配る数の上限"
+    label = f"{name} ({field})" if name else field
+
+    return label
 
 
 def check_decision_range(field: str, number: Any, value: dict) -> None:
@@ -980,12 +1020,13 @@ def check_decision_range(field: str, number: Any, value: dict) -> None:
     # 効果は割合なら 0 から 1, 確率の差なら -1 から 1. 他は下限だけ
     if isinstance(number, str):
         return
-    name = f"action.decision の {field}"
+    name = decision_label(value["type"], field)
     if field == "effect":
         low = -1 if value.get("effect_kind") == "uplift" else 0
         if not low <= number <= 1:
             raise ValueError(
-                f"{name} は {low} から 1 にしてください (今は {number})"
+                f"{name} は {low} から 1 の間の数にしてください "
+                f"(今は {number})"
             )
         return
     low = DECISION_MINIMUMS.get(field)
