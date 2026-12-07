@@ -725,7 +725,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     assert table["better"] == {"accuracy": "higher",
                                "accuracy_baseline": "higher",
                                "accuracy_diff": "higher"}
-    assert "別のデータで数えた値との比べで目安です" in log
+    assert "別のデータで数えた値との比較なので、目安です。" in log
 
     # 結果の良し悪しの判定の数 (一番多い答えはクラスの名前. テスト用の
     # 正解率と同じ当たりの数)

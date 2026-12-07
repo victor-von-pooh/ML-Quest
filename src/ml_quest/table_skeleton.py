@@ -70,12 +70,12 @@ COLUMNS_FILE = "table_columns.json"
 # 検証用とテスト用の評価の名前 (evaluations/<名前>_<分割>.json), 説明,
 # 指標の向き
 EVALUATION = "column_distance"
-EVALUATION_TEXT = ("作った表と{split}の本物の表の列ごとの分布の近さ ({weights}. "
-                   "本物と同じ行の数を見本と同じ種で作る. distance は数の列が "
-                   "KS 統計量, 種類の列が全変動距離で, 0 から 1. wasserstein "
-                   "は数の列の Wasserstein 距離を学習用の標準偏差で割った値. "
-                   "train_distance は学習用の本物との distance で, 同じ分布の"
-                   "行の数の違いから出る目安)")
+EVALUATION_TEXT = ("作った表と{split}の本物の表の列ごとの分布の近さ ({weights}。"
+                   "本物と同じ行の数を見本と同じ種で作る。distance は数の列が "
+                   "KS 統計量、種類の列が全変動距離で、0 から 1。wasserstein "
+                   "は数の列の Wasserstein 距離を学習用の標準偏差で割った値。"
+                   "train_distance は学習用の本物との distance で、同じ分布の"
+                   "行の数の違いから出る目安)。")
 EVALUATION_BETTER = {"distance": "lower", "wasserstein": "lower"}
 
 # 全ての列の平均の行の名前
@@ -459,12 +459,12 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
                 or str(name).endswith(RESERVED_SUFFIX)]
     if reserved:
         raise ValueError(
-            f"列 {', '.join(reserved)} の名前は推論パッケージの予測の表の列と"
-            f"重なります ({', '.join(RESERVED_COLUMNS)} と, "
-            f"{' か '.join(RESERVED_PREFIXES)} で始まる名前, "
-            f"「{RESERVED_SUFFIX}」で終わる名前は使えません). レシピの "
-            "drop_columns で削除するか, 元の表の列の名前を変えて書き出し直して"
-            "ください"
+            f"列 {'、'.join(reserved)} の名前は推論パッケージの予測の表の列と"
+            f"重なります ({'、'.join(RESERVED_COLUMNS)} と、"
+            f"{' か '.join(RESERVED_PREFIXES)} で始まる名前、"
+            f"「{RESERVED_SUFFIX}」で終わる名前は使えません)。レシピの "
+            "drop_columns で削除するか、元の表の列の名前を変えて書き出し直して"
+            "ください。"
         )
 
     # 真偽値と数でない列は種類の列. 標準偏差が 0 の列は 1 で割る
@@ -485,9 +485,9 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
         categories = sorted(pd.unique(values).tolist(), key=str)
         if len(categories) > MAX_CATEGORIES:
             raise ValueError(
-                f"種類の列 {name} の値の種類が {len(categories)} で, 上限 "
-                f"{MAX_CATEGORIES} より多いです. ID のような列なら, レシピ"
-                "の drop_columns で削除して書き出し直してください"
+                f"種類の列 {name} の値の種類が {len(categories)} で、上限 "
+                f"{MAX_CATEGORIES} より多いです。ID のような列なら、レシピ"
+                "の drop_columns で削除して書き出し直してください。"
             )
         columns.append({"name": str(name), "type": "category",
                         "categories": categories})

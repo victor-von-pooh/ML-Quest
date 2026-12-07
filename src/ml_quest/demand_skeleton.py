@@ -101,26 +101,26 @@ MEDIAN = 0.5
 # 評価の名前 (evaluations/<名前>_<分割>.json), 説明と向き
 EVALUATION = "demand"
 EVALUATION_TEXT = (
-    "{split}の発注を決める日の行 ({rows} 行. 商品 {products}) の, 先の "
-    "{horizon} 日の需要の 0.5 の分位点の平均絶対誤差 (mae), 学んだ水準 "
-    "{levels} の分位点の損失の平均 (pinball_loss) と, 水準 τ = {level} の"
-    "分位点から在庫の数を引き, 0 から上限 {max_order} の間の整数にした発注"
-    "の数での実際の損の和 (order_cost. 品切れの損 {shortage} × 足りない数 "
-    "+ 売れ残りの損 {holding} × 余った数. 売れる数は在庫の数 + 発注の数) と"
-    ", 前の期間と同じ数を発注したときの損の和 (baseline_cost), その差 "
-    "(order_cost_saving. 大きいほど良い) と比 (order_cost_ratio. 小さいほど"
-    "良い. 前の期間の損が 0 なら空). capped は上限で切った行の数 "
+    "{split}の発注を決める日の行 ({rows} 行。商品 {products}) の、先の "
+    "{horizon} 日の需要の 0.5 の分位点の平均絶対誤差 (mae)、学んだ水準 "
+    "{levels} の分位点の損失の平均 (pinball_loss) と、水準 τ = {level} の"
+    "分位点から在庫の数を引き、0 から上限 {max_order} の間の整数にした発注"
+    "の数での実際の損の和 (order_cost。品切れの損 {shortage} × 足りない数 "
+    "+ 売れ残りの損 {holding} × 余った数。売れる数は在庫の数 + 発注の数) と"
+    "、前の期間と同じ数を発注したときの損の和 (baseline_cost)、その差 "
+    "(order_cost_saving。大きいほど良い) と比 (order_cost_ratio。小さいほど"
+    "良い。前の期間の損が 0 なら空)。capped は上限で切った行の数 "
     "({weights})"
 )
 EVALUATION_BETTER = {"mae": "lower", "pinball_loss": "lower",
                      "order_cost": "lower", "baseline_cost": "lower",
-                     "order_cost_saving": "higher",
+                     "order_cost_saving": "higher。",
                      "order_cost_ratio": "lower"}
 
 # 水準ごとの分位点の損失の評価の名前と説明
 LEVELS_EVALUATION = "demand_levels"
-LEVELS_TEXT = ("{split}の発注を決める日の行の, 学んだ水準ごとの分位点の損失 "
-               "(小さいほど良い. {weights})")
+LEVELS_TEXT = ("{split}の発注を決める日の行の、学んだ水準ごとの分位点の損失 "
+               "(小さいほど良い。{weights})。")
 
 # 評価する分割の名前
 SPLIT_NAMES = {"valid": "検証用", "test": "テスト用"}

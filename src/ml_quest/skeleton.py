@@ -277,10 +277,10 @@ def save_trivial(
             })
         save_evaluation(
             experiment, f"trivial_{split}", rows, split,
-            description=f"{TRIVIAL_SPLITS[split]}の分割で, モデルの絶対誤差"
-            "の行ごとの列の平均が, 比べる相手 (学習用の列ごとの平均をいつも"
-            "返す場合と, 今のやり方) より小さい行と大きい行の数. 1 行が 1 つ"
-            "の相手 (結果の良し悪しの判定に使う)"
+            description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの絶対誤差"
+            "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均をいつも"
+            "返す場合と、今のやり方) より小さい行と大きい行の数。1 行が 1 つ"
+            "の相手 (結果の良し悪しの判定に使う)。"
         )
         return
     known = y_train.double()
@@ -330,11 +330,11 @@ def save_trivial(
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
-        description=f"{label}の分割で, モデルの絶対誤差が比べる相手 (学習用"
-        "の平均, 中央値, 最も多い値をいつも返す場合と, 今のやり方) より"
-        "小さい行と大きい行の数. 問題で答えた今のやり方の誤差は, モデルの"
-        "誤差 (error) と並べる. 1 行が 1 つの相手 (結果の良し悪しの判定"
-        "に使う)"
+        description=f"{label}の分割で、モデルの絶対誤差が比べる相手 (学習用"
+        "の平均、中央値、最も多い値をいつも返す場合と、今のやり方) より"
+        "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
+        "誤差 (error) と並べる。1 行が 1 つの相手 (結果の良し悪しの判定"
+        "に使う)。"
     )
 $baseline
 '''
@@ -635,10 +635,10 @@ def save_trivial(
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
-        description=f"{label}の分割で, モデルが当てた行の数と, 比べる相手 "
-        "(学習用で一番多い答えをいつも返す場合と, 今のやり方) が当てた行"
-        "の数. 問題で答えた今のやり方の正解率は trivial_rate. 1 行が 1 つ"
-        "の相手 (結果の良し悪しの判定に使う)"
+        description=f"{label}の分割で、モデルが当てた行の数と、比べる相手 "
+        "(学習用で一番多い答えをいつも返す場合と、今のやり方) が当てた行"
+        "の数。問題で答えた今のやり方の正解率は trivial_rate。1 行が 1 つ"
+        "の相手 (結果の良し悪しの判定に使う)。"
     )
 $baseline
 '''

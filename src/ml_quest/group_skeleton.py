@@ -102,21 +102,21 @@ CENTERS_FILE = "group_centers.json"
 # グループの安定性とグループの要約の評価の名前 (evaluations/<名前>.json), 説明, 向き
 STABILITY = "group_stability"
 STABILITY_TEXT = (
-    "全ての行のグループと, 学習用の行で作り直したグループ ({method}, {repeats} 回) の"
+    "全ての行のグループと、学習用の行で作り直したグループ ({method}、{repeats} 回) の"
     "一致 "
-    "(調整ランド指数 ari の平均と最も低い値 ari_min. 1 は同じグループ, 0 は偶然"
-    "と同じ) と, 全ての行のシルエット係数 (グループのまとまり. それぞれのグループを"
-    "作った空間で数える) ({weights}). _baseline は列の特徴をそのまま "
-    "k-means で分けた値, _diff はモデル − そのままで, 大きいほど良い"
+    "(調整ランド指数 ari の平均と最も低い値 ari_min。1 は同じグループ、0 は偶然"
+    "と同じ) と、全ての行のシルエット係数 (グループのまとまり。それぞれのグループを"
+    "作った空間で数える) ({weights})。_baseline は列の特徴をそのまま "
+    "k-means で分けた値、_diff はモデル − そのままで、大きいほど良い"
 )
 STABILITY_BETTER = {"ari": "higher", "ari_min": "higher",
-                    "silhouette": "higher"}
+                    "silhouette": "higher。"}
 SUMMARY = "group_summary"
 SUMMARY_TEXT = (
-    "グループごとの行の数 (rows), 割合 (share), 作り直したときのグループの一致 "
-    "(stability. 作り直したグループのうち最も重なるグループとの Jaccard 係数の平均) と,"
-    " グループを作った列の, 数の列は平均, 種類の列は最も多い値と割合 ({weights}."
-    " 最後の行は全ての行)"
+    "グループごとの行の数 (rows)、割合 (share)、作り直したときのグループの一致 "
+    "(stability。作り直したグループのうち最も重なるグループとの Jaccard 係数の平均) と、"
+    "グループを作った列の、数の列は平均、種類の列は最も多い値と割合 ({weights}。"
+    " 最後の行は全ての行)。"
 )
 SUMMARY_BETTER = {"stability": "higher"}
 

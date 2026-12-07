@@ -63,8 +63,8 @@ ORIGIN_TYPE = $origin_type
 
 # テスト用の評価の名前, 説明, 指標の向き (evaluations/<名前>.json)
 EVALUATION = "test_loss"
-EVALUATION_TEXT = ("テスト用の分割のノイズの予測の損失 ({weights}. 時刻とノイズ"
-                   "は決まった乱数で選ぶ. 加えたノイズとの平均二乗誤差)")
+EVALUATION_TEXT = ("テスト用の分割のノイズの予測の損失 ({weights}。時刻とノイズ"
+                   "は決まった乱数で選ぶ。加えたノイズとの平均二乗誤差)。")
 EVALUATION_BETTER = {"loss": "lower"}
 
 # 学習の後に作る見本の件数と, 見比べる検証用の本物の画像の件数

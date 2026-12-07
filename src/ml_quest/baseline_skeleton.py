@@ -223,9 +223,9 @@ def compare_baseline(
             experiment, f"$prefix{split}", row, split=split,
             baseline=BASELINE_NAME, better=BETTER,
             description=(
-                f"今のやり方 ({BASELINE_NAME}. 書き方 {CURRENT}) との比べ. "
+                f"今のやり方 ({BASELINE_NAME}。書き方 {CURRENT}) との比較。"
                 f"元のデータの同じ行が分かる {row['rows']} 行 ({len(found)} "
-                "行のうち) で求めた"
+                "行のうち) で求めた。"
             )
         )
         experiment.logger.info(f"{split} の今のやり方との比べ: {row}")
@@ -1063,11 +1063,11 @@ def reported_code(problem: dict, literal: Callable, metric: str) -> str:
     name = active_value(problem, f"{PART}.baseline") or DEFAULT_NAME
     better = "大きい" if metric_better(metric) == "higher" else "小さい"
     text = (f"{reported_label(problem)} の値は問題で答えた値 ("
-            f"{PART}.evaluation.current) で, モデルの値はテスト用の分割で"
+            f"{PART}.evaluation.current) で、モデルの値はテスト用の分割で"
             f"求めた{METRIC_TITLES[metric]} ({REPORTED_METRICS[metric]})"
-            f". 差 ({metric}_diff) はモデル"
-            f" − 今のやり方で, {metric} は{better}ほど良い. 別のデータで"
-            "数えた値との比べで目安です")
+            f"。差 ({metric}_diff) はモデル"
+            f" − 今のやり方で、{metric} は{better}ほど良い。別のデータで"
+            "数えた値との比較なので、目安です。")
     code = Template(REPORTED).substitute(
         name=literal(str(name)),
         value=python_value(reported_value(problem)),

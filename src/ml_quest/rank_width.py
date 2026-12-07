@@ -50,9 +50,9 @@ def read_reactions(
         names["reaction"] = columns["reaction"]
     missing = [name for name in names.values() if name not in frame.columns]
     if missing:
-        raise ValueError(f"反応の表に {', '.join(map(str, missing))} の列が"
-                         "ありません. config の rank の列の名前を直して"
-                         "ください")
+        raise ValueError(f"反応の表に {'、'.join(map(str, missing))} の列が"
+                         "ありません。config の rank の列の名前を直して"
+                         "ください。")
     reactions = frame[list(names.values())].copy()
     reactions.columns = list(names)
 
@@ -62,7 +62,7 @@ def read_reactions(
         parsed = pd.to_datetime(time, errors="coerce")
         if parsed.notna().sum() == 0 and time.notna().any():
             raise ValueError(f"時刻の列 {columns['time']} を数か日時として"
-                             "読めません")
+                             "読めません。")
         reactions["time"] = parsed
 
     # 欠けた行と, 反応の強さが 0 以下の行を除く
@@ -70,14 +70,14 @@ def read_reactions(
     before = len(reactions)
     reactions = reactions.dropna(subset=["user", "item", "time"])
     if len(reactions) < before:
-        notes.append(f"利用者, アイテムか時刻が欠損した {before - len(reactions)} "
-                     "行を除きました")
+        notes.append(f"利用者、アイテムか時刻が欠損した {before - len(reactions)} "
+                     "行を除きました。")
     if "reaction" in reactions:
         strength = pd.to_numeric(reactions["reaction"], errors="coerce")
         kept = strength > 0
         if (~kept).any():
             notes.append(f"反応の強さ ({columns['reaction']}) が 0 以下か数"
-                         f"でない {int((~kept).sum())} 行を除きました")
+                         f"でない {int((~kept).sum())} 行を除きました。")
         reactions = reactions[kept]
     reactions = reactions.sort_values("time", kind="stable")
     reactions = reactions[["user", "item", "time"]].reset_index(drop=True)
@@ -114,8 +114,8 @@ def split_by_time(
     """
     # 割合の確認
     if not (0 < valid < 1 and 0 <= test < 1 and valid + test < 1):
-        raise ValueError("config の data.valid は 0 より大きく, data.test "
-                         "は 0 以上で, 2 つの和は 1 より小さくしてください")
+        raise ValueError("config の data.valid は 0 より大きく、data.test "
+                         "は 0 以上で、2 つの和は 1 より小さくしてください。")
 
     # 切る時刻 (その時刻から先が次の分割)
     times = reactions["time"]
@@ -131,8 +131,8 @@ def split_by_time(
         splits["valid"] = reactions[times >= valid_from]
     if splits["train"].empty or splits["valid"].empty:
         raise ValueError("時刻で分けると学習用か検証用の反応が空になります "
-                         "(同じ時刻の反応が多いか, 反応が少ない). config の "
-                         "data.valid と data.test を見直してください")
+                         "(同じ時刻の反応が多いか、反応が少ないため)。config の "
+                         "data.valid と data.test を見直してください。")
     splits = {name: frame.reset_index(drop=True)
               for name, frame in splits.items()}
 
@@ -210,7 +210,7 @@ def rank_encoding(
     # 問題の手元のデータの読み方で読む (骨組みの LOADER と OPTIONS)
     path = Path(location).expanduser()
     if not path.is_file():
-        raise FileNotFoundError(f"反応の表 {path} がありません")
+        raise FileNotFoundError(f"反応の表 {path} がありません。")
     options = get_value(problem, "data.options")
     options = options if isinstance(options, dict) else {}
     loader = get_value(problem, "data.loader")
