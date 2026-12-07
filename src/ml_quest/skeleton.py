@@ -15,8 +15,8 @@ from ml_quest.anomaly_skeleton import (
 )
 from ml_quest.baseline_skeleton import (
     EVALUATION_PREFIX, baseline_code, baseline_note, baseline_reason,
-    predict_log, reported_code, reported_hint, reported_sentence,
-    reported_value
+    predict_log, reported_code, reported_current, reported_hint,
+    reported_sentence, reported_value
 )
 from ml_quest.check import (
     choice_label, is_anomaly_part, is_column_part, is_demand_part,
@@ -232,8 +232,9 @@ def save_trivial(
         目的の値の幅 (学習用の標準偏差)
     current: Optional[dict] = None
         今のやり方の名前 (name) と分割ごとの値 (splits). 今のやり方と比べる
-        部分が返す (元のデータの行とそろえられない行は欠損. 比べないなら
-        None)
+        部分が返す (元のデータの行とそろえられない行は欠損). 問題で答えた
+        今のやり方の値と並べるなら, 名前 (name), 値 (reported), 指標
+        (metric) と指標の画面の名前 (metric_name). 比べないなら None
 
     Returns
     ----------
@@ -313,12 +314,25 @@ def save_trivial(
             "trivial_answer": None,
             "trivial_name": f"今のやり方 ({current['name']})",
         })
+
+    # 問題で答えた今のやり方の誤差 (別のデータで数えた値. テスト用だけ)
+    reported = (current or {}).get("reported")
+    if reported is not None and split == "test":
+        value = (error.mean() if current["metric"] == "mae"
+                 else error.pow(2).mean().sqrt())
+        rows.append({
+            "rows": int(y.shape[0]), "error": float(value),
+            "trivial_error": float(reported),
+            "error_name": current["metric_name"],
+            "trivial_name": current["name"],
+        })
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で, モデルの絶対誤差が比べる相手 (学習用"
         "の平均, 中央値, 最も多い値をいつも返す場合と, 今のやり方) より"
-        "小さい行と大きい行の数. 1 行が 1 つの相手 (結果の良し悪しの判定"
+        "小さい行と大きい行の数. 問題で答えた今のやり方の誤差は, モデルの"
+        "誤差 (error) と並べる. 1 行が 1 つの相手 (結果の良し悪しの判定"
         "に使う)"
     )
 $baseline
@@ -574,7 +588,8 @@ def save_trivial(
     current: Optional[dict] = None
         今のやり方の名前 (name) と分割ごとの選んだクラスの番号 (splits).
         今のやり方と比べる部分が返す (元のデータの行とそろえられない行は
-        欠損. 比べないなら None)
+        欠損). 問題で答えた今のやり方の正解率と並べるなら, 名前 (name) と
+        値 (reported). 比べないなら None
 
     Returns
     ----------
@@ -607,12 +622,22 @@ def save_trivial(
             "trivial_answer": None,
             "trivial_name": f"今のやり方 ({current['name']})",
         })
+
+    # 問題で答えた今のやり方の正解率 (別のデータで数えた値. テスト用だけ)
+    reported = (current or {}).get("reported")
+    if reported is not None and split == "test":
+        rows.append({
+            "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
+            "trivial_rate": float(reported), "trivial_answer": None,
+            "trivial_name": current["name"],
+        })
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で, モデルが当てた行の数と, 比べる相手 "
         "(学習用で一番多い答えをいつも返す場合と, 今のやり方) が当てた行"
-        "の数. 1 行が 1 つの相手 (結果の良し悪しの判定に使う)"
+        "の数. 問題で答えた今のやり方の正解率は trivial_rate. 1 行が 1 つ"
+        "の相手 (結果の良し悪しの判定に使う)"
     )
 $baseline
 '''
@@ -1302,6 +1327,7 @@ def training_script(
         key = "accuracy" if task == "classification" else metric
         value = "accuracy" if task == "classification" else "value"
         baseline = "\n\n" + reported_code(problem, literal, key)
+        baseline += reported_current(problem, literal, key)
         call = ("\n\n    # 答えた今のやり方での指標の値と並べる\n    "
                 f'save_reported(experiment, "{key}", {value}.item())')
         compare = ""
@@ -1410,7 +1436,9 @@ def training_script(
         compare=compare.replace("compare_baseline(\n        trainer.model",
                                 "compare_baseline(\n        point")
         if distribution else compare,
-        current="current" if "compare_baseline" in compare else "None",
+        current="current" if "compare_baseline" in compare else (
+            "REPORTED" if call else "None"
+        ),
         inputs_log=INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
         else "", predict_log=predict_log(problem),
         based_check=BASED_CHECK if based else "",

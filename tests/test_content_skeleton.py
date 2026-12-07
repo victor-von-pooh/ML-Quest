@@ -454,6 +454,9 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
     assert "今のやり方 (今のやり方)" not in script
     assert "テスト用の分割が無いので, 評価せず, 答えた値とも並べません" in script
     assert "save_evaluation" in script and "compare_baseline" not in script
+    # 答えた値は結果の良し悪しの判定の相手にもする
+    assert '"reported": BASELINE_VALUE' in script
+    assert "y_train, center, scale, REPORTED\n" in script
     text = next(ast.literal_eval(node.value) for node in ast.parse(
         script
     ).body if isinstance(node, ast.Assign)
@@ -645,6 +648,14 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     assert 0 < counts["trivial_correct"] < counts["rows"]
     assert counts["correct"] / counts["rows"] == pytest.approx(
         row["accuracy"]
+    )
+
+    # 答えた今のやり方の正解率も判定の相手 (別のデータで数えた正解率)
+    reported = trivial["rows"][1]
+    assert reported["trivial_rate"] == 0.5
+    assert reported["trivial_name"].startswith("今のやり方")
+    assert (reported["rows"], reported["correct"]) == (
+        counts["rows"], counts["correct"]
     )
     if kind == "image":
         check_spec_weights(project, place, inputs)

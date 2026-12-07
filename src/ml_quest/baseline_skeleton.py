@@ -1070,6 +1070,42 @@ def reported_code(problem: dict, literal: Callable, metric: str) -> str:
     return code
 
 
+def reported_current(problem: dict, literal: Callable, metric: str) -> str:
+    """
+    答えた今のやり方の値を, 結果の良し悪しの判定の表 (trivial_test) の
+    相手にも入れるための定数の行を作る関数
+
+    判定が今のやり方を見ないと, 今のやり方に負けたモデルでも, いつも一番
+    多い答えに勝てば良いと出て, 利用者が誤った結論を信じるため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2. 今のやり方での指標の値を答えたもの)
+    literal: Callable
+        文字を Python の式にする関数 (skeleton.literal)
+    metric: str
+        並べる指標の名前 (accuracy, mae か rmse)
+
+    Returns
+    ----------
+    code: str
+        前に空行を 2 つ置いた, 定数 REPORTED の行
+    """
+    # 相手の呼び方, 答えた値, 指標と画面の名前 (save_trivial が読む)
+    code = (
+        "\n\n# 結果の良し悪しの判定の相手にも入れる, 答えた今のやり方の値\n"
+        "REPORTED = {\n"
+        f"    \"name\": {literal(reported_label(problem))},\n"
+        "    \"reported\": BASELINE_VALUE,\n"
+        f"    \"metric\": {literal(metric)},\n"
+        f"    \"metric_name\": {literal(METRIC_TITLES[metric])},\n"
+        "}"
+    )
+
+    return code
+
+
 def reported_sentence(problem: dict, metric: str) -> str:
     """
     README の, 答えた今のやり方での指標の値と並べることの文を作る関数
