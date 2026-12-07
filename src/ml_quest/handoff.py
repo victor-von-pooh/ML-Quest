@@ -326,6 +326,32 @@ def guard_of(problem: dict) -> Optional[dict]:
     return guard
 
 
+def terms_of(problem: dict) -> Optional[dict]:
+    """
+    問題の設定から, 結論の文に使う言葉を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は最終の答えを決める段を取り出したもの)
+
+    Returns
+    ----------
+    terms: Optional[dict]
+        action (行動の言い方), unit (数える単位). 答えていない項目は
+        None で, どちらも答えていなければ全体が None
+    """
+    # 意思決定の無い問題や不要になった問いの古い答えは使わない
+    terms = {
+        key: text_or_none(active_value(problem, f"action.terms.{key}"))
+        for key in ("action", "unit")
+    }
+    if all(text is None for text in terms.values()):
+        return None
+
+    return terms
+
+
 def text_or_none(text: Any) -> Optional[str]:
     """
     答えの文の前後の空白を除き, 空か文でなければ None を返す関数
@@ -747,6 +773,7 @@ def build_stages(problem: dict) -> dict:
                           "conclusion": {},
                           "horizon": None, "horizon_mode": None,
                           "guard": guard_of(problem),
+                          "terms": terms_of(problem),
                           "ready": ready_of(problem)},
             "requires": required_features(problem),
             "needs": stage_needs(problem),
@@ -782,7 +809,8 @@ def build_stages(problem: dict) -> dict:
                       if target_count(problem, task) == 1 else {},
                       "horizon": value(problem, f"{PART}.horizon"),
                       "horizon_mode": horizon_mode_of(problem, task),
-                      "guard": guard_of(problem), "ready": None},
+                      "guard": guard_of(problem),
+                      "terms": terms_of(problem), "ready": None},
         "requires": required_features(problem),
         "needs": stage_needs(problem),
         "policy": policy_of(problem),

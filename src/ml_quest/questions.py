@@ -365,6 +365,11 @@ COLUMNS_ASKED = [{"any": [
 DECIDED = [{"any": [{"all": COLUMN_TARGET}, {"all": LOGGED},
                     {"all": DEMAND}, {"all": SEARCH}]}]
 
+# 結論の文に使う言葉を問う場合 (意思決定がある問題. 意思決定しないと
+# 答えた問題には問わない)
+TERMS_WHEN = [*DECIDED, {"none": [{"id": "action.decision.type",
+                                   "equals": "none"}]}]
+
 # 群の安定性の数え方 (作り直し方)
 GROUP_STABILITIES = [
     {"value": "seed", "label": "種を変えて作り直す (同じ行で、グループの中心の"
@@ -1165,6 +1170,18 @@ QUESTIONS: list[dict[str, Any]] = [
              "と、発注の数の上限 (ガードレール指標。保管場所の上限)。近い順に上位 K "
              "件を返す: 問いごとに返す件数 K と、1 件のクエリの待ち時間の上限 "
              "(ガードレール指標。ミリ秒。任意)。"},
+    {"id": "action.terms.action", "section": 7, "kind": "text",
+     "required": False, "when": TERMS_WHEN,
+     "title": "決めた行動を、どう言い表しますか",
+     "help": "結論の文で、行動する件を「n 人のうち m 人に連絡する」のように書"
+             "くための言い方です。「何に」の後ろに続く動詞を書きます。空のま"
+             "までもよく、そのときは「n 件のうち m 件を選ぶ」の形のままです。"
+             "例: 連絡する、発注する、確認する。"},
+    {"id": "action.terms.unit", "section": 7, "kind": "text",
+     "required": False, "when": TERMS_WHEN,
+     "title": "行動の対象を、何で数えますか",
+     "help": "行動の対象を数える言い方です。結論の文は、行動の言い方と両方が"
+             "あるときだけ使います。例: 人、台、品、枚。"},
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
@@ -1333,6 +1350,7 @@ QUESTIONS: list[dict[str, Any]] = [
 ONE_LINE = {
     "issue.owner", "issue.kpi.name", "issue.kpi.unit", "issue.guard.name",
     "issue.guard.unit", "action.who", "action.when",
+    "action.terms.action", "action.terms.unit",
     f"{PART}.target.process.name", f"{PART}.env_id", f"{PART}.positive",
     f"{PART}.baseline", f"{PART}.policy.fallback_action",
     f"{PART}.policy.safety_key", f"{PART}.policy.approver",

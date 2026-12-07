@@ -287,7 +287,8 @@ def test_column_handoff_unchanged() -> None:
         "decision": {"type": "quantity", "under_cost": 200,
                      "over_cost": 150},
         "conclusion": {"group_by": "store"}, "horizon": 1,
-        "horizon_mode": "point", "guard": None, "ready": None,
+        "horizon_mode": "point", "guard": None, "terms": None,
+        "ready": None,
     }
     assert stages["part"] == {
         "role": "predict", "unit": "row", "output": "value",
@@ -342,7 +343,8 @@ def test_point_cloud_handoff() -> None:
     assert stages["data"]["groups"] is None
     assert stages["inference"] == {"decision": None, "conclusion": {},
                                    "horizon": None, "horizon_mode": None,
-                                   "guard": None, "ready": None}
+                                   "guard": None, "terms": None,
+                                   "ready": None}
     assert any("予測すること: 試しの出力" in text
                for text in describe(problem))
 
