@@ -44,24 +44,24 @@ def test_message_tells_range_and_value():
     with pytest.raises(ValueError) as error:
         decide({"type": "select", "value": 1, "cost": 1, "effect": 1.5})
     assert str(error.value) == (
-        "行動の効果 (effect) は 0 から 1 の間の数にしてください (今は 1.5)"
+        "行動の効果 (effect) は 0 から 1 の間の数にしてください (今は 1.5)。"
     )
     with pytest.raises(ValueError) as error:
         decide({"type": "select", "value": 1, "cost": 1, "effect": 0.5,
                 "effect_kind": "uplift", "effect_goal": "raise",
                 "budget_cost": -2})
     assert str(error.value) == (
-        "費用の上限 (budget_cost) は 0 以上にしてください (今は -2)"
+        "費用の上限 (budget_cost) は 0 以上にしてください (今は -2)。"
     )
     with pytest.raises(ValueError) as error:
         decide({"type": "price", "candidates": [0, -1], "max_change": 0.1})
     assert str(error.value) == (
-        "値段の候補 (candidates) は全て -1 より大きい数にしてください"
+        "値段の候補 (candidates) は全て -1 より大きい数にしてください。"
     )
     with pytest.raises(ValueError) as error:
         decide({"type": "treat", "budget": 2.5})
     assert str(error.value) == (
-        "配る数の上限 (budget) は整数にしてください (今は 2.5)"
+        "配る数の上限 (budget) は整数にしてください (今は 2.5)。"
     )
 
 
