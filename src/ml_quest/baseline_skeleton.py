@@ -638,7 +638,7 @@ def save_reported(experiment: Experiment, key: str, value: float) -> None:
     experiment.logger.info(
         f"テスト用の{METRIC_NAME} ({METRIC_COUNTING}): モデル {value:.4f}, "
         f"{BASELINE_NAME} (答えた値) {BASELINE_VALUE:.4f}. 別のデータで"
-        "数えた値との比べで目安です"
+        "数えた値との比較なので, 目安です"
     )
 '''
 
@@ -1140,7 +1140,7 @@ def reported_sentence(problem: dict, metric: str) -> str:
         f"テスト用の分割のモデルの{METRIC_TITLES[metric]} ("
         f"{REPORTED_METRICS[metric]}) を評価の"
         f"表 (`evaluations/{EVALUATION_PREFIX}test.json`) に並べる (別の"
-        "データで数えた値との比べで目安です. テスト用の分割が無ければ並べず"
+        "データで数えた値との比較なので, 目安です. テスト用の分割が無ければ並べず"
         ", `train.log` に書く)"
     )
 
