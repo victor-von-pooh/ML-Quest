@@ -730,6 +730,26 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
             "使わない列にするか、データの分析で過去の値にずらしてください。"
         ))
 
+    # 比べる相手の k 期前は答えの時刻から数える. 決める時点で分かるのは
+    # 何期先と何期前の和より前の値だけ (足りなければ, 相手だけがまだ分から
+    # ない値を使う)
+    horizon = active_value(problem, f"{PART}.horizon")
+    current = active_value(problem, "action.current") or {}
+    periods = current.get("periods") if isinstance(current, dict) else None
+    if (
+        current.get("type") == "lag"
+        and all(isinstance(value, int) and not isinstance(value, bool)
+                and value >= 1 for value in (lag, horizon, periods))
+        and periods < horizon + lag
+    ):
+        found.append(finding(
+            "warning", "action.current",
+            f"比べる相手の「{periods} 期前と同じ」は、決める時点でまだ分から"
+            f"ない値を使います。何期先が {horizon}、何期前の分まで分かるか"
+            f"が {lag} なので、k を {horizon + lag} 以上にすると、決める時点"
+            "で分かる値だけと比べられます。"
+        ))
+
     return found
 
 

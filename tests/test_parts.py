@@ -658,6 +658,34 @@ def test_part_current_reason(tmp_path: Path) -> None:
         assert "action.current" not in flat, name
 
 
+def test_part_current_known() -> None:
+    """
+    段の比べる相手の k 期前が, 決める時点でまだ分からない値を使うときに
+    確認が知らせることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 3 期先を当て 1 期前まで分かるので, k が 3 なら相手だけが決める時点で
+    # 分からない値を使い, 4 なら分かる値だけになる
+    problem = umbrella_problem()
+    early = answer(problem, "ml.parts.0.current",
+                   {"type": "lag", "periods": 3})
+    found = [item for item in check(early)
+             if item["id"] == "ml.parts.0.current"]
+    assert [item["level"] for item in found] == ["warning"]
+    assert "k を 4 以上" in found[0]["message"]
+    fair = answer(problem, "ml.parts.0.current",
+                  {"type": "lag", "periods": 4})
+    assert not any(item["id"] == "ml.parts.0.current"
+                   for item in check(fair))
+
+
 def test_part_drops_undecided_columns() -> None:
     """
     段の分かる列に入れていない列を, 下書きで落として反映で問うことを確かめる関数
