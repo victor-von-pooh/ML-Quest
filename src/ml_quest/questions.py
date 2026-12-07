@@ -1173,15 +1173,14 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "action.terms.action", "section": 7, "kind": "text",
      "required": False, "when": TERMS_WHEN,
      "title": "決めた行動を、どう言い表しますか",
-     "help": "結論の文で、行動する件を「n 人のうち m 人に連絡する」のように書"
-             "くための言い方です。「何に」の後ろに続く動詞を書きます。空のま"
-             "までもよく、そのときは「n 件のうち m 件を選ぶ」の形のままです。"
+     "help": "結論の文「12 人のうち 7 人に連絡する」の「連絡する」に当たる"
+             "言葉です。空のままなら「12 件のうち 7 件を選ぶ」の形です。"
              "例: 連絡する、発注する、確認する。"},
     {"id": "action.terms.unit", "section": 7, "kind": "text",
      "required": False, "when": TERMS_WHEN,
      "title": "行動の対象を、何で数えますか",
-     "help": "行動の対象を数える言い方です。結論の文は、行動の言い方と両方が"
-             "あるときだけ使います。例: 人、台、品、枚。"},
+     "help": "行動の対象を数える言い方です。行動の言い方も答えたときだけ使"
+             "います。例: 人、台、品、枚。"},
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",

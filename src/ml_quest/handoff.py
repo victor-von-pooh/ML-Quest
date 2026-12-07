@@ -338,7 +338,7 @@ def terms_of(problem: dict) -> Optional[dict]:
     Returns
     ----------
     terms: Optional[dict]
-        action (行動の言い方), unit (数える単位). 答えていない項目は
+        action (行動の言い方), unit (数え方). 答えていない項目は
         None で, どちらも答えていなければ全体が None
     """
     # 意思決定の無い問題や不要になった問いの古い答えは使わない
