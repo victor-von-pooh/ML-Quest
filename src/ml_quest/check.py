@@ -37,7 +37,8 @@ SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 # は推論の一式の既定値になるので, error が残るときは既定値を付けずに書き出す
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
-    "action.basis", "action.decision", "verification", "operation",
+    "action.basis", "action.decision", "action.terms", "verification",
+    "operation",
     "ml.constraints", f"{PART}.what", f"{PART}.item", f"{PART}.baseline",
     f"{PART}.consumer", f"{PART}.downstream", f"{PART}.evaluation.link",
     f"{PART}.evaluation.current"
