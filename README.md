@@ -31,8 +31,8 @@
 | [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder) (問題の設定) | 問い (`questions`, `answer`), 確認 (`check`), 要約 (`describe`), データの候補 (`attach_data`, `inspect_data`), 損得の値の幅 (`decision_sensitivity`), 雛形の書き出し (`make_project`, `record_project`), 問題の例 (`example_problem`. テストで使う) |
 | ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), レシピの下書きと反映し (`recipe_from`, `apply_recipe`), グループの選び方の反映 (`apply_group`) |
 | ML-CreateArchitecture (モデルの作成・選定) | モデルの作成・選定の受け渡しの値 (出力の大きさ, 役割に合う雛形 `example`. 雛形は `model_example` でも求まる), 学習のプロジェクトにおけるモデルの定義の保存場所 |
-| ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (雛形を使わない学習でも使う, 監視する指標と向き), 必要な機能, 書き出した学習のプロジェクト |
-| ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 書き出した学習のプロジェクトの記録 (`project_of`), 有効な問いの答え (`active_value`) |
+| ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (雛形を使わない学習でも使う, 監視する指標と向き), 必要な機能, 書き出した学習のプロジェクト, 結果の良し悪しの判定 (`ml_quest.verdict`) |
+| ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 結果の良し悪しの判定 (`ml_quest.verdict`), 書き出した学習のプロジェクトの記録 (`project_of`), 有効な問いの答え (`active_value`) |
 
 このライブラリが依存するのは, データの候補を出すときに使う ML-EDA (任意) だけ. 書き出した学習のスクリプトは, ML-EDA, ML-ModelControl, ML-Found, ML-Inference を使う.
 
@@ -182,7 +182,7 @@ problem = example_problem("総菜を作る量")
 
 書き出した雛形の README には, 次にすること (データの分析で選ぶ値, モデルの入力の形と出力の大きさ, 学習の起動, 推論パッケージの登録) が書かれる. 学習のスクリプトは ML-EDA, ML-ModelControl, ML-Found, ML-Inference を使う. config の `requires` にはその名前 (ML-Found の登録簿の `eda`, `modelcontrol`, `inference`. 画像の生成で最良を選ぶ指標が FID なら `fid` も) を書くので, ML-Found が学習の前に, 足りないものと導入方法を示す.
 
-列の予測の分類と回帰では, 学習のスクリプトが結果の良し悪しを判定するための数を書く. テストデータ (無ければ検証データ) で, 常に同じ答え (分類は学習データの最頻値, 回帰は学習データの平均値, 中央値, 最も多い値) を返す場合と, 今のやり方とも比べた数を, `evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く. 学習・評価の段階の画面 (ML-Dashboard) は, これを使って結果の良し悪しを判定する. 問題の設定に今のやり方をデータで書き, データを渡していれば, 学習のスクリプトは検証データとテストデータで今のやり方と比べた評価の表 (`evaluations/baseline_valid.json` など) を書く. 画像, 文, 音声, 画像の領域と点群では, 今のやり方をデータ上で再現できない. その場合は, 今のやり方での指標の値 (`ml.parts.0.evaluation.current`) を, テストデータでのモデルの値と並べて `evaluations/baseline_test.json` に書く. この値は, 人の目視や今の仕組みでの値が分かれば答えるもので, 求め方と単位はモデルの値に合わせる. 別のデータで求めた値との比較なので, 目安として使う. この値は結果の良し悪しの判定の相手にもなる (`trivial_test.json` の最後の行).
+列の予測の分類と回帰では, 学習のスクリプトが結果の良し悪しを判定するための数を書く. テストデータ (無ければ検証データ) で, 常に同じ答え (分類は学習データの最頻値, 回帰は学習データの平均値, 中央値, 最も多い値) を返す場合と, 今のやり方とも比べた数を, `evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く. 学習・評価の段階 (ML-Dashboard) と推論の段階 (ML-Provide) は, これを `ml_quest.verdict` に渡して結果の良し悪しを判定する. 問題の設定に今のやり方をデータで書き, データを渡していれば, 学習のスクリプトは検証データとテストデータで今のやり方と比べた評価の表 (`evaluations/baseline_valid.json` など) を書く. 画像, 文, 音声, 画像の領域と点群では, 今のやり方をデータ上で再現できない. その場合は, 今のやり方での指標の値 (`ml.parts.0.evaluation.current`) を, テストデータでのモデルの値と並べて `evaluations/baseline_test.json` に書く. この値は, 人の目視や今の仕組みでの値が分かれば答えるもので, 求め方と単位はモデルの値に合わせる. 別のデータで求めた値との比較なので, 目安として使う. この値は結果の良し悪しの判定の相手にもなる (`trivial_test.json` の最後の行).
 
 ### 書き出せる雛形
 
