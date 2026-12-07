@@ -20,8 +20,8 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     FORMAT_VERSION, LEGACY_KEYS, VERSION_EXCLUDED, active_value, answer,
-    answer_version, get_value, load_problem, new_problem, questions,
-    read_columns, save_problem, upgrade_problem
+    answer_version, content_kind_of, get_value, load_problem, new_problem,
+    questions, read_columns, save_problem, upgrade_problem
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASELINE_TYPES, DEMAND_ASSIGNED,
@@ -53,7 +53,7 @@ __all__ = [
     "active_value", "add_part", "answer", "answer_version", "apply_group",
     "apply_recipe", "attach_data", "chain_of", "check",
     "check_model_contract",
-    "column_model_applies", "column_model_example",
+    "column_model_applies", "column_model_example", "content_kind_of",
     "decision_sensitivity", "decision_text", "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_chained", "is_items_part", "is_ready", "load_problem",

@@ -18,7 +18,8 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, FIELD_NAMES, OPTION_NAMES,
-    active_value, closed, data_location, get_value, upgrade_problem
+    active_value, closed, content_kind_of, data_location, get_value,
+    upgrade_problem
 )
 from ml_quest.questions import (
     CONSUMERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS, GROUP_STABILITIES,
@@ -67,15 +68,17 @@ GUARD_BY_USER = (
 COLUMN_QUANTILES = (0.1, 0.5, 0.9)
 
 # 一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形 (ML-ModelControl の
-# 同梱の例の名前). 入力が画像, 文, 表のどれかは入れたデータセットで決まり, 問題
-# の設定だけでは決まらないので, MODEL_EXAMPLES には入れず, 入力の種類 (image,
-# text, table) とタスクで引く. 文の分類は単語の番号を埋め込みと LSTM で読む
+# 同梱の例の名前). 入力が画像, 文, 点群, 表のどれかは入れたデータセットで決まり,
+# 問題の設定だけでは決まらないので, MODEL_EXAMPLES には入れず, 入力の種類
+# (image, text, pointcloud, table) とタスクで引く. 点群の分類は点ごとの全結合
+# と最大値のまとめで読む雛形. 文の分類は単語の番号を埋め込みと LSTM で読む
 # 雛形 (全結合では単語の番号の整数を読めず, 学習で止まるため). 時系列の予測の
 # データセットは, 決める時点の行に過去の値の列を並べた表なので, 表の回帰と同じ
 # 全結合の雛形にする
 COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "cnn_classifier",
     ("text", "classification"): "lstm_classifier",
+    ("pointcloud", "classification"): "point_cloud_classifier",
     ("table", "classification"): "mlp",
     ("table", "regression"): "mlp",
     ("table", "forecasting"): "mlp",
@@ -198,7 +201,7 @@ def column_model_applies(problem: dict) -> bool:
     一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形が, 問題の設定から
     当たるかを返す関数
 
-    入力の種類 (画像, 文, 表) は入れたデータセットで決まるので, ここでは求めない.
+    入力の種類 (画像, 文, 点群, 表) は入れたデータセットで決まるので, ここでは求めない.
     当たるのは, 列の予測 (予測で正解の種類が列) を一から学習し, タスクが
     COLUMN_MODEL_EXAMPLES にあるとき
 
@@ -245,8 +248,9 @@ def column_model_example(
         問題の設定 (バージョン 1 かバージョン 2)
     input_kind: Optional[str]
         データセットの入力の種類 (image: 4 次元の入力 1 つ, text: 語彙の
-        大きさを持つ 2 次元の入力 1 つ, table: 他の 2 次元の入力 1 つ. 求め
-        られないか他の形の場合は None)
+        大きさを持つ 2 次元の入力 1 つ, pointcloud: (点の数, 3) の 3 次元の
+        入力 1 つ, table: 他の 2 次元の入力 1 つ. 求められないか他の形の
+        場合は None)
 
     Returns
     ----------
@@ -1741,7 +1745,7 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
     ----------
     data: dict
         目的の列, タスク, 分割, 使う列と除く列 (列の予測でなければ同じ
-        名前の空の値) と, データの場所と読み方
+        名前の空の値) と, データの場所と読み方と入力の種類
     """
     # 要らなくなった問いの古い答えは除外
     value = active_value
@@ -1766,6 +1770,7 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
                    "loader": value(problem, "data.loader"),
                    "options": value(problem, "data.options")}
         if value(problem, "data.source") else None,
+        "content_kind": content_kind_of(problem),
         "drop": drop_columns(problem),
     }
 

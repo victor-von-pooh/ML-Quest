@@ -11,15 +11,21 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, attach_data, check, example_problem, make_project, open_errors,
-    project_error, questions, recipe_from, record_project
+    answer, attach_data, check, example_problem, handoff, make_project,
+    open_errors, project_error, questions, recipe_from, record_project
 )
-from ml_quest.data import CONTENT_LOADERS, content_kind
-from ml_quest.questions import REPORTED_BASELINE
+from ml_quest.data import content_kind
+from ml_quest.problem import content_kind_of
+from ml_quest.questions import CONTENT_DATA, CONTENT_LOADERS
 
-# 画像, 文, 音声の 2 クラスの合成のデータの, クラスの名前と当たりのクラス
+# 画像, 文, 音声, 点群と, 文の列を持つ表の 2 クラスの合成のデータの, クラスの
+# 名前と当たりのクラス
 CLASSES = {"image": ["circle", "square"], "text": ["good", "bad"],
-           "audio": ["low", "high"]}
+           "audio": ["low", "high"], "pointcloud": ["ball", "box"],
+           "text_table": ["good", "bad"]}
+
+# 点群の 1 件の点の数
+POINTS = 32
 
 # 文のクラスごとの語 (クラスで語を分け, 学習できるように)
 WORDS = {"good": ["great", "nice", "love", "happy"],
@@ -134,15 +140,76 @@ def write_audio(root: Path) -> Path:
     return path
 
 
+def write_clouds(root: Path) -> Path:
+    """
+    球の面と立方体の面の点を置いた, 2 クラスの点群のディレクトリを作る関数
+
+    Parameters
+    ----------
+    root: Path
+        書き出す場所
+
+    Returns
+    ----------
+    path: Path
+        <クラス>/<点群>.xyz のディレクトリ (1 行が 1 点の x y z)
+    """
+    # 乱数で向きを決め, 球は半径 1 に, 立方体は最も大きい座標を 1 にそろえる
+    path = root / "clouds"
+    generator = np.random.default_rng(0)
+    for name in CLASSES["pointcloud"]:
+        (path / name).mkdir(parents=True)
+        for index in range(COUNT):
+            points = generator.normal(size=(POINTS, 3))
+            norm = (np.linalg.norm(points, axis=1) if name == "ball"
+                    else np.abs(points).max(axis=1))
+            points = points / norm[:, None] * (1 + index / COUNT)
+            lines = [" ".join(f"{value:.4f}" for value in point)
+                     for point in points]
+            (path / name / f"{index}.xyz").write_text(
+                "\n".join(lines) + "\n", encoding="utf-8"
+            )
+
+    return path
+
+
+def write_text_table(root: Path) -> Path:
+    """
+    目的の列 label と文の列 text の, 2 クラスの表を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        書き出す場所
+
+    Returns
+    ----------
+    path: Path
+        CSV のファイル
+    """
+    # クラスの語を入れた長めの文 (ML-EDA が文の列と見る長さ)
+    rows = ["label,text"]
+    for name in CLASSES["text_table"]:
+        words = WORDS[name]
+        for index in range(COUNT):
+            rows.append(f"{name},this movie is {words[index % 4]} and "
+                        f"{words[(index + 1) % 4]} for message {index}")
+    path = root / "messages.csv"
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    return path
+
+
 def content_problem(kind: str, root: Path) -> dict:
     """
-    見本の課題から, 画像, 文か音声の分類の問題の設定を作り, データを入れる
-    関数
+    見本の課題から, 画像, 文, 音声, 点群か文の列を持つ表の分類の問題の設定
+    を作り, データを入れる関数
 
     Parameters
     ----------
     kind: str
-        データの種類 (image, text か audio)
+        データの種類 (image, text, audio, pointcloud か text_table. 表は
+        学習に使ってよい列を文の列だけにする)
     root: Path
         データとコピーを置く場所
 
@@ -154,7 +221,8 @@ def content_problem(kind: str, root: Path) -> dict:
     # ML-EDA の読み込みの列から, 目的の列と分かる列を答える
     eda = pytest.importorskip("ml_eda")
     writers = {"image": write_images, "text": write_texts,
-               "audio": write_audio}
+               "audio": write_audio, "pointcloud": write_clouds,
+               "text_table": write_text_table}
     source = writers[kind](root)
     columns = [str(name) for name in eda.load_data(source).frame.columns]
     problem = example_problem("解約の引き止め")
@@ -162,7 +230,8 @@ def content_problem(kind: str, root: Path) -> dict:
         ("information.columns", columns),
         ("ml.parts.0.target.column", "label"),
         ("ml.parts.0.positive", CLASSES[kind][0]),
-        ("information.known", [name for name in columns if name != "label"]),
+        ("information.known", ["text"] if kind == "text_table"
+         else [name for name in columns if name != "label"]),
         ("information.forbidden", []),
         ("ml.parts.0.evaluation.metric", "accuracy"),
     ]
@@ -203,6 +272,9 @@ def export(problem: dict, project: Path, kind: str) -> dict:
         recipe["item_steps"] = [{"op": "vocabulary", "length": LENGTH}]
     if kind == "audio":
         recipe["item_steps"] = [{"op": "fix_length", "seconds": SECONDS}]
+    if kind == "pointcloud":
+        recipe["item_steps"] = [{"op": "sample_points", "points": POINTS},
+                                {"op": "normalize_cloud"}]
     load = start["load"]
     data = eda.load_data(load["path"], loader=load["loader"],
                          **(load["options"] or {}))
@@ -255,11 +327,18 @@ def model_spec(kind: str, inputs: dict, vocabulary: int) -> dict:
     ----------
     spec: dict
         画像は畳み込み, 文は埋め込みの平均, 音声は 1 次元の畳み込みの小さな
-        モデルの定義
+        モデルの定義. 点群は ML-ModelControl の雛形 point_cloud_classifier
+        の点の数とクラスの数を書き換えた定義
     """
     # 入力の形の 1 つ目 (件数) を 2 にした例
     shape = [2, *inputs["inputs"][0]["shape"][1:]]
     classes = inputs["outputs"]
+    if kind == "pointcloud":
+        modelcontrol = pytest.importorskip("ml_modelcontrol")
+        spec = modelcontrol.adapt_example(
+            "point_cloud_classifier", {"points": shape[1], "classes": classes}
+        )
+        return spec
     if kind == "image":
         spec = {
             "format_version": 1, "name": "image_classifier",
@@ -318,10 +397,10 @@ def model_spec(kind: str, inputs: dict, vocabulary: int) -> dict:
     return spec
 
 
-@pytest.mark.parametrize("kind", ["image", "text", "audio"])
+@pytest.mark.parametrize("kind", ["image", "text", "audio", "pointcloud"])
 def test_content_project(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声の分類の問題の設定から, 中身で学ぶ案内の雛形を書き出せ,
+    画像, 文, 音声, 点群の分類の問題の設定から, 中身で学ぶ案内の雛形を書き出せ,
     案内どおりにデータセットを書き出せることを確かめる関数
 
     Parameters
@@ -351,10 +430,12 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert ("`num_embeddings`" in readme) == (kind == "text")
     assert ("`fix_length`" in readme) == (kind == "audio")
     assert ("`ml-eda[audio]`" in readme) == (kind == "audio")
+    assert ("`sample_points`" in readme) == (kind == "pointcloud")
     assert "学習に使う列の数 (`dataset.yaml`" not in readme
     shape = {"image": "`[None, チャンネル, 高さ, 幅]` の float32",
              "text": "`[None, 長さ]` の int64",
-             "audio": "`[None, チャンネル, 標本の数]` の float32"}[kind]
+             "audio": "`[None, チャンネル, 標本の数]` の float32",
+             "pointcloud": "`[None, 点の数, 3]` の float32"}[kind]
     assert shape in readme
     assert "今のやり方とは比べない (入れたデータが 1 件の中身で学ぶ" in readme
 
@@ -364,7 +445,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert max(len(line) for line in script.splitlines()) <= 79
     assert "dataset.features" not in script
     assert "tuple(x_train.shape[1:])" in script
-    assert "入れたデータが 1 件の中身で学ぶ画像, 文か音声" in script
+    assert "入れたデータが 1 件の中身で学ぶ画像, 文, 音声か点群" in script
     assert "答えて雛形を書き出し直すと" not in script
     assert "evaluation.current" in script and "save_reported" not in script
     hint = "8 の「今のやり方 (人の目視や今の仕組み) で、正解率はいくつですか (分かれば)」"
@@ -385,7 +466,8 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert inputs["outputs"] == 2
     expected = {"image": ([None, 3, SIZE, SIZE], "float32"),
                 "text": ([None, LENGTH], "int64"),
-                "audio": ([None, 1, round(RATE * SECONDS)], "float32")}[kind]
+                "audio": ([None, 1, round(RATE * SECONDS)], "float32"),
+                "pointcloud": ([None, POINTS, 3], "float32")}[kind]
     assert (inputs["inputs"][0]["shape"],
             inputs["inputs"][0]["dtype"]) == expected
     if kind == "text":
@@ -396,10 +478,13 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
         assert inputs["inputs"][0]["vocabulary"] == size
 
 
-@pytest.mark.parametrize("kind", ["image", "text", "audio"])
+@pytest.mark.parametrize(
+    "kind", ["image", "text", "audio", "pointcloud", "text_table"]
+)
 def test_content_reported(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声で今のやり方での指標の値を問い, 答えれば雛形がテスト用の
+    画像, 文, 音声, 点群と, 文の列だけを学習に使う表で, 今のやり方での指標
+    の値を問い, 答えれば雛形がテスト用の
     値と並べることを確かめる関数
 
     Parameters
@@ -413,8 +498,8 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
     ----------
     None
     """
-    # 画像, 文, 音声で, 比べられる指標のときだけ問う (表の課題と loss は問わ
-    # ない)
+    # 1 件の中身で学ぶデータで, 比べられる指標のときだけ問う (表の課題と
+    # loss は問わない)
     key = "ml.parts.0.evaluation.current"
     problem = content_problem(kind, tmp_path)
     applies = {item["id"]: item["applies"] for item in questions(problem)}
@@ -473,10 +558,10 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
     assert "別のデータで数えた値との比べで目安です" in readme
 
 
-@pytest.mark.parametrize("kind", ["image", "audio"])
+@pytest.mark.parametrize("kind", ["image", "audio", "pointcloud"])
 def test_content_questions(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声では予測の時点で分かる列を問わず, 今のやり方での指標の値
+    画像, 文, 音声, 点群では予測の時点で分かる列を問わず, 今のやり方での指標の値
     の問いの題が指標を名指すことを確かめる関数
 
     Parameters
@@ -558,10 +643,10 @@ def test_content_predict_log(tmp_path: Path) -> None:
     assert "予測すること: {PREDICT}" not in script
 
 
-@pytest.mark.parametrize("kind", ["image", "text", "audio"])
+@pytest.mark.parametrize("kind", ["image", "text", "audio", "pointcloud"])
 def test_content_training(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声の分類の雛形で案内どおりに学習し, 推論パッケージの確認が
+    画像, 文, 音声, 点群の分類の雛形で案内どおりに学習し, 推論パッケージの確認が
     学習の記録と合うことを確かめる関数 (PyTorch と段階のライブラリが無け
     れば飛ばす)
 
@@ -588,10 +673,14 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
         inputs["inputs"][0]["vocabulary"] if kind == "text" else 0
     )
     place = Path(record_project(problem, project)["project"]["model_spec"])
-    place.write_text(
-        yaml.safe_dump(model_spec(kind, inputs, vocabulary),
-                       allow_unicode=True), encoding="utf-8"
-    )
+    spec = model_spec(kind, inputs, vocabulary)
+    if kind == "pointcloud":
+        # 雛形はモデルの作成・選定の段階と同じく ML-ModelControl で保存する
+        # (書ける最も低いバージョンにそろう)
+        pytest.importorskip("ml_modelcontrol").dump_spec(spec, place)
+    else:
+        place.write_text(yaml.safe_dump(spec, allow_unicode=True),
+                         encoding="utf-8")
 
     # 2 エポックの学習 (別のプロセスで)
     done = subprocess.run(
@@ -735,9 +824,9 @@ def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
 
 def test_content_loaders() -> None:
     """
-    写して持つ画像, 文, 音声の読み込みの名前が, ML-EDA の読み込みの登録簿
-    の kind と合い, 表の中の文の列も文とすることを確かめる関数 (ML-EDA が
-    無ければ登録簿との突き合わせだけ飛ばす)
+    写して持つ画像, 文, 音声, 点群の読み込みの名前が, ML-EDA の読み込みの
+    登録簿の kind と合い, 表の中の文の列も文とすることを確かめる関数 (ML-EDA
+    が無ければ登録簿との突き合わせだけ飛ばす)
 
     Parameters
     ----------
@@ -752,35 +841,70 @@ def test_content_loaders() -> None:
         ({"loader": "image_folder"}, "image"),
         ({"loader": "text_lines"}, "text"),
         ({"loader": "audio_folder"}, "audio"),
+        ({"loader": "pointcloud"}, "pointcloud"),
         ({"loader": "csv"}, None),
         ({"loader": "csv", "options": {"text_column": "review"}}, "text"),
     ]
     for source, expected in sources:
-        assert content_kind({"data": {"source": source}}) == expected
+        problem = answer(example_problem("解約の引き止め"), "data.source",
+                         "/data/x")
+        problem["data"].update(source)
+        assert content_kind_of(problem) == expected
+    assert content_kind_of(example_problem("解約の引き止め")) is None
+    assert content_kind({"data": {"content_kind": "text"}}) == "text"
     assert content_kind({"data": {}}) is None
 
-    # ML-EDA の登録簿で kind が画像, 文か音声の読み込みと, 写した対応が同じ
+    # 学習に使ってよい列の答えを見る条件には, 写した読み込みの名前を全て使う
+    assert sorted(CONTENT_DATA[0]["in"]) == sorted(CONTENT_LOADERS)
+
+    # ML-EDA の登録簿で kind が画像, 文, 音声か点群の読み込みと, 写した対応
+    # が同じ
     eda = pytest.importorskip("ml_eda")
     kinds = {
         name: loader.kind for name, loader in eda.LOADERS.items()
-        if getattr(loader, "kind", None) in ("image", "text", "audio")
+        if getattr(loader, "kind", None) in (
+            "image", "text", "audio", "pointcloud"
+        )
     }
     assert kinds == CONTENT_LOADERS
 
 
-def test_reported_loaders() -> None:
+def test_text_table_kind(tmp_path: Path) -> None:
     """
-    今のやり方での指標の値の問いが, 写して持つ画像, 文, 音声の読み込みの
-    名前と同じ名前で要るかを決めることを確かめる関数
+    文の列を持つ表は, 学習に使ってよい列が文の列 1 つだけのときに文とし,
+    問い, 受け渡し, 雛形が同じ答えを見ることを確かめる関数
 
     Parameters
     ----------
-    None
+    tmp_path: Path
+        一時ディレクトリ
 
     Returns
     ----------
     None
     """
-    # 問いの条件の読み込みの名前 (any の 1 つ目)
-    names = REPORTED_BASELINE[-1]["any"][0]["in"]
-    assert sorted(names) == sorted(CONTENT_LOADERS)
+    # データを入れたときに文の列を記録し, 文の列だけなら文
+    key = "ml.parts.0.evaluation.current"
+    problem = content_problem("text_table", tmp_path)
+    assert problem["data"]["text_columns"] == ["text"]
+    assert content_kind_of(problem) == "text"
+    assert handoff(problem)["data"]["content_kind"] == "text"
+    applies = {item["id"]: item["applies"] for item in questions(problem)}
+    assert applies[key] is True and applies["information.known"] is True
+
+    # 他の列も使うか, 目的の列か, 文の列でなければ表のまま
+    for known in (["text", "label"], ["label"], []):
+        other = answer(problem, "information.known", known)
+        assert content_kind_of(other) is None
+        assert {item["id"]: item["applies"]
+                for item in questions(other)}[key] is False
+
+    # 雛形は答えた値を判定の相手にし, 学ぶのは 1 件の文の中身と書く
+    problem = answer(problem, key, 0.8)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    script = (project / "train.py").read_text(encoding="utf-8")
+    assert "BASELINE_VALUE = 0.8" in script
+    assert '"reported": BASELINE_VALUE' in script
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "学ぶのは 1 件の文の中身" in readme

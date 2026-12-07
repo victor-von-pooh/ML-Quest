@@ -143,18 +143,24 @@ READY = [USES_ML, {"id": f"{PART}.role", "in": ["predict", "group", "rank"]},
 # 問い (検索の判断)
 SEARCH = [USES_ML, {"id": f"{PART}.role", "equals": "rank"}, PRETRAINED]
 
-# 入れたデータが画像, 文か音声 (1 件の中身で学ぶ) の場合と, 骨組みが今の
-# やり方の結果を 1 件ずつ並べられない場合 (画像, 文か音声の列の予測と, 画像
-# の領域と点群). 読み込みの名前は data.CONTENT_LOADERS と同じ (食い違いは
-# テストで確かめる)
-CONTENT_DATA = [{"id": "data.loader",
-                 "in": ["image_folder", "text_lines", "audio_folder"]},
+# 1 件の中身で学ぶデータの, ML-EDA の読み込みの名前と入力の種類 (ML-EDA の
+# kind. 食い違いはテストで確かめる)
+CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
+                   "audio_folder": "audio", "pointcloud": "pointcloud"}
+
+# 読み方だけで 1 件の中身で学ぶと決まるデータ (画像, 文, 音声, 点群の読み込み
+# と, 表の中の文の列を文として読む設定). 学習に使ってよい列は問わない
+CONTENT_DATA = [{"id": "data.loader", "in": list(CONTENT_LOADERS)},
                 {"id": "data.options.text_column", "filled": True}]
+
+# 骨組みが今のやり方の結果を 1 件ずつ並べられない場合 (入力の種類が決まる
+# 列の予測と, 画像の領域と点群). 入力の種類は problem.content_kind_of が
+# 決め, 表の中の文の列 1 つだけを学習に使う場合も含む
 REPORTED_BASELINE = [
     *TRAINED, {"id": f"{PART}.role", "equals": "predict"},
     {"id": f"{PART}.evaluation.metric",
      "in": ["accuracy", "mae", "rmse", "iou", "chamfer"]},
-    {"any": [*CONTENT_DATA,
+    {"any": [{"content": True},
              {"id": f"{PART}.target.kind", "in": ["mask", "point_cloud"]}]},
 ]
 

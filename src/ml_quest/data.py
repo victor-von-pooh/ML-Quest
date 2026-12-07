@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -63,10 +64,6 @@ COPY_NAME = re.compile(f"[0-9a-f]{{{COPY_DIGITS}}}")
 # の ITEMS_FORMAT_VERSIONS のコピー. バージョン 3 はバージョン 2 に中身の手順を足したバージョン)
 ITEMS_LOADER = "items"
 ITEMS_VERSIONS = (2, 3)
-
-# 1 件の中身で学ぶデータの, ML-EDA の読み込みの名前と種類 (ML-EDA の kind)
-CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
-                   "audio_folder": "audio"}
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -175,27 +172,63 @@ def source_of(data: Any) -> dict:
 
 def content_kind(stages: dict) -> Optional[str]:
     """
-    入れたデータが 1 件の中身で学ぶ種類なら, その種類を返す関数
+    受け渡しの入力の種類を返す関数
 
     Parameters
     ----------
     stages: dict
-        受け渡し (データの分析の source の loader から決める)
+        受け渡し (データの分析の content_kind. 問題の設定の
+        problem.content_kind_of と同じ値)
 
     Returns
     ----------
     kind: Optional[str]
-        image (画像), text (文) か audio (音声). 表と時系列と, データを
-        入れていなければ None
+        image (画像), text (文), audio (音声) か pointcloud (点群). 表と
+        時系列と, データを入れていなければ None
     """
-    # 入れたデータの読み込みの名前. 表の中の文の列 (text_column) で読んだ
-    # ものも ML-EDA では文
-    source = stages["data"].get("source") or {}
-    kind = CONTENT_LOADERS.get(source.get("loader"))
-    if kind is None and (source.get("options") or {}).get("text_column"):
-        kind = "text"
+    kind = stages["data"].get("content_kind")
 
     return kind
+
+
+def text_columns_of(eda: Any, data: Any) -> list[str]:
+    """
+    表のデータの, ML-EDA が文と見る列の名前を返す関数
+
+    Parameters
+    ----------
+    eda: Any
+        ML-EDA
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    names: list[str]
+        文の列の名前 (表と時系列でないか, 文字の列が無ければ空)
+    """
+    # 文字の列だけを, ML-EDA の分析と同じ型の推定で見る (データの分析の段階
+    # が文として読むかを決めるのと同じ推定)
+    names: list[str] = []
+    if data.kind not in ROW_KINDS:
+        return names
+    frame = data.frame
+    picked = [name for name in frame.columns
+              if not pd.api.types.is_numeric_dtype(frame[name])
+              and not pd.api.types.is_bool_dtype(frame[name])
+              and not pd.api.types.is_datetime64_any_dtype(frame[name])]
+    if not picked:
+        return names
+    single = dataclasses.replace(data, kind="table", frame=frame[picked],
+                                 roles={})
+    try:
+        columns = eda.profile(single)["columns"]
+    except (ValueError, TypeError, KeyError):
+        return names
+    names = [str(name) for name, info in columns.items()
+             if isinstance(info, dict) and info.get("type") == "text"]
+
+    return names
 
 
 def dataset_info(location: Union[str, Path]) -> Optional[dict]:
@@ -656,7 +689,8 @@ def attach_data(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds) と information.columns を入れた問題の設定
+        interval_seconds, text_columns) と information.columns を入れた
+        問題の設定
 
     Raises
     ----------
@@ -706,6 +740,8 @@ def attach_data(
     set_value(updated, "data.origin", origin)
     for key, value in source_of(data).items():
         set_value(updated, f"data.{key}", copy.deepcopy(value))
+    set_value(updated, "data.text_columns",
+              text_columns_of(import_eda(), data) or None)
     time = active_value(problem, f"{PART}.time_column") or data.roles.get(
         "time"
     )
@@ -782,7 +818,8 @@ def attach_items(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds) を入れた問題の設定 (列の名前は入れない)
+        interval_seconds, text_columns) を入れた問題の設定 (列の名前は
+        入れない)
     """
     # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location
@@ -801,7 +838,7 @@ def attach_items(
         "origin": origin, "loader": ITEMS_LOADER, "options": None,
         "size": size_of(place),
         "modified": (place / "dataset.yaml").stat().st_mtime,
-        "interval_seconds": None,
+        "interval_seconds": None, "text_columns": None,
     }
     for key, value in values.items():
         set_value(updated, f"data.{key}", value)

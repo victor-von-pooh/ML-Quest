@@ -408,8 +408,12 @@ def test_column_model_example() -> None:
     # 入力の種類で引く (画像の入力の分類は cnn_classifier). 求められなければ None
     assert column_model_example(churn, "image") == "cnn_classifier"
     assert column_model_example(churn, None) is None
-    # 文の入力の分類は lstm_classifier
+    # 文の入力の分類は lstm_classifier, 点群の入力の分類は
+    # point_cloud_classifier
     assert column_model_example(churn, "text") == "lstm_classifier"
+    assert column_model_example(
+        churn, "pointcloud"
+    ) == "point_cloud_classifier"
     shapes = example_problem("図形の写真の仕分け (自前の学習)")
     assert column_model_example(shapes, "image") == "cnn_classifier"
     # 列の予測でない役割, 既製のモデルを使う作り方は None
@@ -443,7 +447,8 @@ def test_column_model_example() -> None:
     # 対応表のキー
     assert set(COLUMN_MODEL_EXAMPLES) == {
         ("image", "classification"), ("text", "classification"),
-        ("table", "classification"), ("table", "regression"),
+        ("pointcloud", "classification"), ("table", "classification"),
+        ("table", "regression"),
         ("table", "forecasting"),
     }
 

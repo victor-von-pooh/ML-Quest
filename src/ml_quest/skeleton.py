@@ -1036,8 +1036,8 @@ DECISION_LOG = (
     "ました\"\n    )"
 )
 
-# 学習の記録の入力の文 (表と時系列は学習に使う列, 画像, 文, 音声は 1 件の
-# 形)
+# 学習の記録の入力の文 (表と時系列は学習に使う列, 画像, 文, 音声, 点群は
+# 1 件の形)
 INPUTS_LOG = {
     None: ('学習に使う列 "\n        f"{len(dataset.features)}: '
            '{dataset.features}'),
@@ -1047,10 +1047,12 @@ INPUTS_LOG = {
              'f"{tuple(x_train.shape[1:])}'),
     "audio": ('1 件の音声の形 (チャンネル, 標本の数): "\n        '
               'f"{tuple(x_train.shape[1:])}'),
+    "pointcloud": ('1 件の点群の形 (点の数, 3): "\n        '
+                   'f"{tuple(x_train.shape[1:])}'),
 }
 
-# README のデータの分析の, 画像, 文, 音声で学ぶもの (表の列でなく 1 件の
-# 中身)
+# README のデータの分析の, 画像, 文, 音声, 点群で学ぶもの (表の列でなく
+# 1 件の中身)
 CONTENT_DATA = {
     "image": ("学ぶのは 1 件の画像の中身で, 読み込みが作る表の列 (`path`, "
               "`width`, `height` など) は学習に使わない. 画像の大きさがそろ"
@@ -1073,6 +1075,13 @@ CONTENT_DATA = {
               "のある件) は表の手順 `filter_rows` で除く. WAVE の他の形式 "
               "(FLAC, MP3, Ogg, AIFF) を読むには soundfile が必要な (ML-EDA "
               "の追加の依存 `ml-eda[audio]`. `ml-quest[data]` でも入る)"),
+    "pointcloud": ("学ぶのは 1 件の点群の中身で, 読み込みが作る表の列 (`path`, "
+                   "`points`, `x_extent` など) は学習に使わない. 点の数がそろ"
+                   "わないなら, レシピの1 件ごとの前処理 (`item_steps`) に "
+                   "`sample_points` (`points`) を足してそろえる (例 `[{op: "
+                   "sample_points, points: 1024}, {op: normalize_cloud}]`. "
+                   "`normalize_cloud` は中心を原点にし大きさをそろえる. そろ"
+                   "わないまま ML-EDA は書き出さない)"),
 }
 
 # README のモデルの作成の, 入力の形の案内 (データの種類ごと. None は表と
@@ -1101,6 +1110,10 @@ CONTENT_INPUTS = {
               "`dtype`). 音声は `[None, チャンネル, 標本の数]` の float32 "
               "(値は -1 から 1 ほど. 標本の数は周波数 × 秒. 学習に使う列の"
               "数ではない)"),
+    "pointcloud": ("入力の形は書き出したデータセットから決まる (ML-EDA の "
+                   "`model_inputs(<データセット>)` の `inputs` の `shape` と "
+                   "`dtype`). 点群は `[None, 点の数, 3]` の float32 (点ごとの"
+                   "座標. 学習に使う列の数ではない)"),
 }
 
 # 回帰と予測の指標 (step の名前, step の式, テスト用の式, 名前)
