@@ -98,7 +98,7 @@ def import_eda() -> Any:
         import ml_eda
     except ImportError as error:
         raise ValueError(
-            "データを読むには ML-EDA が必要です (ml-quest[data] で入れてください)"
+            "データを読むには ML-EDA が必要です (ml-quest[data] で入れてください)。"
         ) from error
     module = ml_eda
 
@@ -261,7 +261,7 @@ def dataset_info(location: Union[str, Path]) -> Optional[dict]:
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} を読めません: {error}") from error
     if not isinstance(info, dict):
-        raise ValueError(f"{path} の中身が辞書ではありません")
+        raise ValueError(f"{path} の中身が辞書ではありません。")
 
     return info
 
@@ -348,16 +348,16 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     """
     # コピー先の確認 (相対パスと元のディレクトリの中はエラー. .. などは正規化)
     if not copy_to.is_absolute():
-        raise ValueError(f"{copy_to} は絶対パスにしてください")
+        raise ValueError(f"{copy_to} は絶対パスにしてください。")
     location = location.resolve()
     copy_to = copy_to.resolve()
     if not location.name:
-        raise ValueError(f"{location} はコピーできません")
+        raise ValueError(f"{location} はコピーできません。")
     copied = copy_to / location.name
     if copied == location:
         return copied
     if location.is_dir() and copy_to.is_relative_to(location):
-        raise ValueError("コピー先が元のフォルダの中です。外のフォルダを選んでください")
+        raise ValueError("コピー先が元のフォルダの中です。外のフォルダを選んでください。")
 
     # 空きの確認. 他と重ならない一時の名前に写してから置き換え (途中で
     # 失敗しても前のコピーが残る. リンクは指す先をコピーし, 元から独立)
@@ -367,7 +367,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     if needed > free:
         raise ValueError(
             f"コピーするのに {needed:,} バイト必要ですが、空きは {free:,} バイト"
-            "です"
+            "です。"
         )
     temporary = copy_to / f".{location.name}.{uuid.uuid4().hex}.copying"
     try:
@@ -456,7 +456,7 @@ def prune_copies(copy_to: Union[str, Path], keep: Optional[str]) -> None:
     # のうち, 今の場所を含むもの以外. 他のファイルは消さない
     root = Path(copy_to).expanduser()
     if keep and not Path(keep).expanduser().is_absolute():
-        raise ValueError(f"{keep} は絶対パスにしてください")
+        raise ValueError(f"{keep} は絶対パスにしてください。")
     if not root.is_dir():
         return
     kept = Path(keep).expanduser().resolve() if keep else None
@@ -602,14 +602,14 @@ def given_options(options: Optional[dict]) -> dict:
     if options is None:
         return {}
     if not isinstance(options, dict):
-        raise ValueError("読み方の設定は名前から値の辞書で渡してください")
+        raise ValueError("読み方の設定は名前から値の辞書で渡してください。")
     if not all(isinstance(key, str) for key in options):
-        raise ValueError("読み方の設定の名前は文字で書いてください")
+        raise ValueError("読み方の設定の名前は文字で書いてください。")
     volatile = sorted(VOLATILE_OPTIONS & set(options))
     if volatile:
         raise ValueError(
             f"読み方の設定に {'、'.join(volatile)} は渡せません (時刻の列は"
-            f"問い {PART}.time_column で答えてください)"
+            f"問い {PART}.time_column で答えてください)。"
         )
     try:
         yaml.safe_dump(options)
@@ -657,7 +657,7 @@ def check_options(eda: Any, data: Any, given: dict) -> None:
         usable = "、".join(sorted(known - VOLATILE_OPTIONS)) or "無し"
         raise ValueError(
             f"読み込み {loader} に無い読み方の設定です: {'、'.join(unknown)} "
-            f"(使える設定: {usable})"
+            f"(使える設定: {usable})。"
         )
 
 
@@ -706,7 +706,7 @@ def attach_data(
     location = Path(path).expanduser()
     target = Path(copy_to).expanduser() if copy_to is not None else None
     if not location.is_absolute() or (target and not target.is_absolute()):
-        raise ValueError(f"{path} とコピー先は絶対パスで書いてください")
+        raise ValueError(f"{path} とコピー先は絶対パスで書いてください。")
     location = location.resolve()
     copied, fresh = copy_place(problem, location, target)
     try:
@@ -715,7 +715,7 @@ def attach_data(
         if is_items(copied or location):
             if given:
                 raise ValueError(
-                    "ファイルの組のデータセットには読み方の設定を渡せません"
+                    "ファイルの組のデータセットには読み方の設定を渡せません。"
                 )
             updated = attach_items(problem, location, copied)
             return updated
@@ -893,7 +893,7 @@ def items_overview(problem: dict, location: str) -> dict:
     if steps:
         findings.append(finding(
             "info", "data.source",
-            "書き出しでかけた1 件ごとの前処理: " + "。".join(
+            "書き出しで 1 件ごとにかけた前処理: " + "。".join(
                 f"{name}: {describe_steps(value)}"
                 for name, value in steps.items()
             ) + " (推論でも新しい 1 件に同じ手順をかける)"
@@ -946,7 +946,7 @@ def entry_steps(info: dict) -> dict:
     return steps
 
 
-def describe_steps(steps: list) -> str:
+def describe_steps(steps: list, separator: str = "、") -> str:
     """
     中身の手順の並びを, 人が読む文にする関数
 
@@ -954,16 +954,18 @@ def describe_steps(steps: list) -> str:
     ----------
     steps: list
         手順の並び ({op: resize, width: 64, height: 64} など)
+    separator: str
+        1 つの手順の引数の区切り (画面の文は「、」, 文書は「, 」)
 
     Returns
     ----------
     text: str
-        resize (width 64, height 64), grayscale のような文
+        resize (width 64、height 64)、grayscale のような文
     """
     # 手順の名前と引数をかける順に
     parts = []
     for step in steps:
-        values = ", ".join(f"{key} {value}" for key, value in step.items()
+        values = separator.join(f"{key} {value}" for key, value in step.items()
                            if key != "op")
         parts.append(f"{step.get('op')}" + (f" ({values})" if values else ""))
     text = "、".join(parts)
@@ -1006,7 +1008,7 @@ def copy_place(
         return place
     root = target.resolve()
     if location == root:
-        raise ValueError("コピー先そのものはデータにできません。中のファイルかフォルダを選んでください")
+        raise ValueError("コピー先そのものはデータにできません。中のファイルかフォルダを選んでください。")
     if location.is_relative_to(root):
         place = (location, None)
         return place
@@ -1359,7 +1361,7 @@ def binary_message(
         message = (
             f"{DECISION_NAMES[kind]}意思決定は 2 クラスの分類にだけ使えます"
             f" (目的変数の値は {len(values)} 種類: "
-            f"{', '.join(values[:10])})。目的変数を 2 つの値 (当たりと、それ"
+            f"{'、'.join(values[:10])})。目的変数を 2 つの値 (当たりと、それ"
             "以外) にまとめた列に答え直すか、意思決定を「意思決定しない (人"
             "が予測を見て決める)」にしてください"
         )
@@ -1459,7 +1461,7 @@ def data_findings(
             found.append(finding(
                 "warning", f"{PART}.positive",
                 f"当たりのクラス {positive} が目的変数 {target} の値に"
-                f"ありません (値: {', '.join(values[:10])})"
+                f"ありません (値: {'、'.join(values[:10])})。"
             ))
         guess = (profiled.get("target") or {}).get("task")
         task = active_value(problem, f"{PART}.task")
@@ -1703,7 +1705,7 @@ def baseline_result(problem: dict, data: Any) -> Optional[dict]:
     except (KeyError, ValueError, TypeError) as error:
         return {"reason": f"今のやり方の損を求められません: {error}"}
     if values.empty:
-        return {"reason": "今のやり方の損を求められる行がありません"}
+        return {"reason": "今のやり方の損を求められる行がありません。"}
 
     # 期間と 30 日あたり
     total = float(values.sum())
@@ -1758,27 +1760,27 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     positive = active_value(problem, f"{PART}.positive")
     reason = None
     if not target or target not in frame.columns:
-        reason = "目的変数がデータに無いので、今のやり方の損は求めません"
+        reason = "目的変数がデータに無いので、今のやり方の損は求めません。"
     elif kind == "none":
         reason = ("意思決定しないので、今のやり方の損は求めません (学習の"
-                  "結果と比べる相手には使います)")
+                  "結果と比べる相手には使います)。")
     elif kind == "select":
         reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので、"
-                  "今のやり方の得は求めません (試して確かめます)")
+                  "今のやり方の得は求めません (試して確かめます)。")
     elif current["type"] != "column" and (
         not time or time not in frame.columns or not interval
     ):
         reason = ("k 期前と平均は時刻の列で数えるので、時刻の列が必要です "
-                  "(無ければ今のやり方の値の列で書いてください)")
+                  "(無ければ今のやり方の値の列で書いてください)。")
     elif current["type"] == "column" and current.get("column") not in (
         frame.columns
     ):
-        reason = f"今のやり方の列 {current.get('column')} がデータにありません"
+        reason = f"今のやり方の列 {current.get('column')} がデータにありません。"
     elif kind == "triage" and positive is None:
         reason = ("振り分けの当たりのクラスが決まっていないので、今のやり方の"
-                  "損は求めません")
+                  "損は求めません。")
     elif kind not in ("quantity", "triage"):
-        reason = "今のやり方の損を求められる行がありません"
+        reason = "今のやり方の損を求められる行がありません。"
     if reason:
         return {"reason": reason}
 

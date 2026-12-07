@@ -166,7 +166,7 @@ def new_problem(name: str) -> dict:
     """
     # 名前の空はエラー
     if not str(name).strip():
-        raise ValueError("問題の名前を書いてください")
+        raise ValueError("問題の名前を書いてください。")
     stamp = now_text()
     problem = {"format_version": FORMAT_VERSION, "name": str(name).strip(),
                "created_at": stamp, "updated_at": stamp}
@@ -296,18 +296,18 @@ def child_of(node: Any, part: str, empty: Any) -> Any:
     # ない要素はエラー (黙って置き換えないため)
     if isinstance(node, list):
         if not part.isdigit():
-            raise ValueError(f"並びの中の {part} は番号ではありません")
+            raise ValueError(f"並びの中の {part} は番号ではありません。")
         index = int(part)
         while len(node) <= index:
             node.append({})
         if empty is not None and not isinstance(node[index], type(empty)):
             raise ValueError(
-                f"並びの {index} 番目が辞書でないので、答えを入れられません"
+                f"並びの {index} 番目が辞書でないので、答えを入れられません。"
             )
         child = node[index]
         return child
     if isinstance(node.get(part), list) and isinstance(empty, dict):
-        raise ValueError(f"{part} は並びなので、次は番号で書いてください")
+        raise ValueError(f"{part} は並びなので、次は番号で書いてください。")
     if not isinstance(node.get(part), type(empty)):
         node[part] = empty
     child = node[part]
@@ -787,7 +787,7 @@ def clean_text(value: Any, key: str) -> Optional[str]:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
-        raise ValueError(f"{key} は文で答えてください")
+        raise ValueError(f"{key} は文で答えてください。")
     # 行ごとの前後の空白と, 続く空の行を除く (改行は残す)
     lines = [" ".join(line.split()) for line in str(value).splitlines()]
     text = "\n".join(line for index, line in enumerate(lines)
@@ -820,13 +820,13 @@ def clean_number(value: Any, key: str) -> Optional[Union[int, float]]:
     if isinstance(value, bool) or text.lower() in NOT_NUMBERS or (
         "," in text and not GROUPED_NUMBER.match(text)
     ):
-        raise ValueError(f"{key} は有限の数で答えてください")
+        raise ValueError(f"{key} は有限の数で答えてください。")
     try:
         number: Union[int, float] = float(text.replace(",", ""))
     except ValueError:
-        raise ValueError(f"{key} は数で答えてください") from None
+        raise ValueError(f"{key} は数で答えてください。") from None
     if number != number or abs(number) == float("inf"):
-        raise ValueError(f"{key} は有限の数で答えてください")
+        raise ValueError(f"{key} は有限の数で答えてください。")
     if float(number).is_integer():
         number = int(number)
 
@@ -853,7 +853,7 @@ def clean_names(value: Any, key: str) -> Optional[list[str]]:
     if value is None:
         return None
     if not isinstance(value, (list, tuple)):
-        raise ValueError(f"{key} は並びで答えてください")
+        raise ValueError(f"{key} は並びで答えてください。")
     names: list[str] = []
     for item in value:
         text = clean_text(item, key)
@@ -882,19 +882,19 @@ def clean_levers(value: Any) -> Optional[list[dict]]:
     if value is None:
         return None
     if not isinstance(value, (list, tuple)):
-        raise ValueError("decomposition は要因と手の並びで答えてください")
+        raise ValueError("decomposition は要因と手の並びで答えてください。")
     levers = []
     for item in value:
         if not isinstance(item, dict):
             raise ValueError("decomposition の 1 行は cause、lever、ml がある"
-                             "辞書にしてください")
+                             "辞書にしてください。")
         cause = clean_text(item.get("cause"), "decomposition の cause")
         lever = clean_text(item.get("lever"), "decomposition の lever")
         if not cause and not lever:
             continue
         ml = item.get("ml", False)
         if not isinstance(ml, bool):
-            raise ValueError("decomposition の ml は真偽値にしてください")
+            raise ValueError("decomposition の ml は真偽値にしてください。")
         levers.append({"cause": cause or "", "lever": lever or "", "ml": ml})
     cleaned = levers or None
 
@@ -919,12 +919,12 @@ def clean_decision(value: Any) -> Optional[dict]:
     if value is None:
         return None
     if not isinstance(value, dict):
-        raise ValueError("action.decision は辞書で答えてください")
+        raise ValueError("action.decision は辞書で答えてください。")
     kind = value.get("type")
     if kind not in DECISION_FIELDS:
         raise ValueError(
             "action.decision の type は "
-            f"{'、'.join(DECISION_FIELDS)} のどれかにしてください"
+            f"{'、'.join(DECISION_FIELDS)} のどれかにしてください。"
         )
     options = DECISION_OPTIONS.get(kind, {})
     unknown = sorted(
@@ -932,7 +932,7 @@ def clean_decision(value: Any) -> Optional[dict]:
     )
     if unknown:
         raise ValueError(
-            f"{DECISION_NAMES[kind]} には {'、'.join(unknown)} を書けません"
+            f"{DECISION_NAMES[kind]} には {'、'.join(unknown)} を書けません。"
         )
     decision: dict = {"type": kind}
     chosen = {}
@@ -943,7 +943,7 @@ def clean_decision(value: Any) -> Optional[dict]:
         if item not in choices:
             raise ValueError(
                 f"action.decision の {field} は {'、'.join(choices)} の"
-                "どれかにしてください"
+                "どれかにしてください。"
             )
         chosen[field] = item
     for field in DECISION_FIELDS[kind]:
@@ -954,7 +954,7 @@ def clean_decision(value: Any) -> Optional[dict]:
                 if any(ratio <= -1 for ratio in ratios):
                     raise ValueError(
                         f"{decision_label(kind, field)} は全て -1 より"
-                        "大きい数にしてください"
+                        "大きい数にしてください。"
                     )
                 decision[field] = ratios
             continue
@@ -1026,7 +1026,7 @@ def check_decision_range(field: str, number: Any, value: dict) -> None:
         if not low <= number <= 1:
             raise ValueError(
                 f"{name} は {low} から 1 の間の数にしてください "
-                f"(今は {number})"
+                f"(今は {number})。"
             )
         return
     low = DECISION_MINIMUMS.get(field)
@@ -1034,11 +1034,11 @@ def check_decision_range(field: str, number: Any, value: dict) -> None:
         return
     if field in DECISION_INTEGERS and not float(number).is_integer():
         raise ValueError(
-            f"{name} は整数にしてください (今は {number})"
+            f"{name} は整数にしてください (今は {number})。"
         )
     if number < low:
         raise ValueError(
-            f"{name} は {low} 以上にしてください (今は {number})"
+            f"{name} は {low} 以上にしてください (今は {number})。"
         )
 
 
@@ -1064,12 +1064,12 @@ def clean_ratios(value: Any, key: str) -> Optional[list]:
         return None
     items = value.split(",") if isinstance(value, str) else value
     if not isinstance(items, (list, tuple)):
-        raise ValueError(f"{key} は数の並びで答えてください")
+        raise ValueError(f"{key} は数の並びで答えてください。")
     ratios = []
     for item in items:
         number = clean_number(item, key)
         if number is None:
-            raise ValueError(f"{key} に空の要素があります")
+            raise ValueError(f"{key} に空の要素があります。")
         ratios.append(number)
     if not ratios:
         return None
@@ -1131,20 +1131,20 @@ def clean_baseline(problem: dict, value: Any) -> Optional[dict]:
     ]:
         names = "、".join(item["value"] for item in BASELINE_TYPES)
         raise ValueError(f"action.current の type は {names} のどれかにして"
-                         "ください")
+                         "ください。")
     kind = value["type"]
     if kind == "column":
         column = clean_text(value.get("column"), "action.current の column")
         columns = get_value(problem, "information.columns") or []
         if not column:
-            raise ValueError("今のやり方の列を書いてください")
+            raise ValueError("今のやり方の列を書いてください。")
         if columns and column not in columns:
-            raise ValueError(f"{column} は使えるデータの列にありません")
+            raise ValueError(f"{column} は使えるデータの列にありません。")
         baseline: dict = {"type": kind, "column": column}
         return baseline
     periods = clean_number(value.get("periods"), "action.current の periods")
     if not isinstance(periods, int) or periods < 1:
-        raise ValueError("期の数は 1 以上の整数にしてください")
+        raise ValueError("期の数は 1 以上の整数にしてください。")
     baseline = {"type": kind, "periods": periods}
 
     return baseline
@@ -1186,13 +1186,13 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         return cleaned
     if kind == "boolean":
         if value is not None and not isinstance(value, bool):
-            raise ValueError(f"{key} ははいかいいえで答えてください")
+            raise ValueError(f"{key} は「はい」か「いいえ」で答えてください。")
         return value
     if kind == "choice":
         allowed = [choice["value"] for choice in question["choices"]]
         if value is not None and value not in allowed:
             raise ValueError(
-                f"{key} は {'、'.join(allowed)} のどれかにしてください"
+                f"{key} は {'、'.join(allowed)} のどれかにしてください。"
             )
         return value
     if kind == "levers":
@@ -1209,7 +1209,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         if cleaned is not None:
             location = Path(cleaned).expanduser()
             if not location.is_absolute():
-                raise ValueError(f"{key} は絶対パスで答えてください")
+                raise ValueError(f"{key} は絶対パスで答えてください。")
             cleaned = str(location)
         return cleaned
     if kind == "column":
@@ -1225,7 +1225,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         missing = [name for name in names if name not in columns]
         if missing:
             raise ValueError(
-                f"{key} の {'、'.join(missing)} は使えるデータの列にありません"
+                f"{key} の {'、'.join(missing)} は使えるデータの列にありません。"
             )
 
     return cleaned
@@ -1258,7 +1258,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         return updated
     key = current_key(problem, key)
     if key not in BY_ID:
-        raise ValueError(f"{key} という問いはありません")
+        raise ValueError(f"{key} という問いはありません。")
     cleaned = clean_answer(problem, BY_ID[key], value)
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
@@ -1336,7 +1336,7 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
         updated = final_part_answer(problem, value)
         return updated
     if index is not None and index >= count:
-        raise ValueError(f"{key} という問いはありません")
+        raise ValueError(f"{key} という問いはありません。")
     if index is not None and local == f"{PART}.id":
         updated = part_name_answer(problem, index, value)
         return updated
@@ -1516,7 +1516,7 @@ def load_problem(path: Union[str, Path]) -> dict:
     ):
         raise ValueError(
             f"{path.name} は問題のファイルではありません "
-            "(format_version がありません)"
+            "(format_version がありません)。"
         )
     problem = upgrade_problem(problem, str(path.name))
 
@@ -1643,7 +1643,7 @@ def normalize_value(value: Any) -> Any:
         for key, item in value.items():
             name = str(key)
             if name in normalized:
-                raise ValueError(f"キー {name} が str にすると重なります")
+                raise ValueError(f"キー {name} は、str にすると別のキーと同じになります。")
             normalized[name] = normalize_value(item)
         return normalized
     if isinstance(value, (list, tuple)):
@@ -1659,7 +1659,7 @@ def normalize_value(value: Any) -> Any:
         return int(value)
     if value is None or isinstance(value, (str, int, float)):
         return value
-    raise TypeError(f"{type(value).__name__} はバージョンに使えない値です")
+    raise TypeError(f"{type(value).__name__} はバージョンに使えない値です。")
 
 
 def answer_version(problem: dict) -> str:
@@ -1848,13 +1848,13 @@ def read_columns(path: Union[str, Path]) -> list[str]:
             f"parquet は pyarrow): {error}"
         ) from error
     except pd.errors.EmptyDataError as error:
-        raise ValueError(f"{path.name} は空です。中身のあるファイルを選んでください") from error
+        raise ValueError(f"{path.name} は空です。中身のあるファイルを選んでください。") from error
     if not columns:
-        raise ValueError(f"{path.name} に列がありません。1 行目に列の名前のあるファイルを選んでください")
+        raise ValueError(f"{path.name} に列がありません。1 行目に列の名前のあるファイルを選んでください。")
     repeated = sorted({name for name in columns if columns.count(name) > 1})
     if repeated:
         raise ValueError(
-            f"{path.name} に同じ名前の列があります: {'、'.join(repeated)}"
+            f"{path.name} に同じ名前の列があります: {'、'.join(repeated)}。"
         )
 
     return columns
@@ -1891,7 +1891,7 @@ def header_of(path: Path, suffix: str) -> list[str]:
         columns = csv_header(path, "\t" if suffix == ".tsv" else ",")
     else:
         raise ValueError(
-            f"{path.name} の列を読めません (csv、tsv、Excel、parquet)"
+            f"{path.name} の列を読めません (csv、tsv、Excel、parquet)。"
         )
 
     return columns
