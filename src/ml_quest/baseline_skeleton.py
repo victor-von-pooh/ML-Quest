@@ -701,7 +701,8 @@ def python_value(value: Any) -> str:
 
 
 def baseline_reason(
-    problem: dict, stages: dict, data_file: Optional[Path]
+    problem: dict, stages: dict, data_file: Optional[Path],
+    current_key: str = "action.current"
 ) -> Optional[str]:
     """
     学習のスクリプトで今のやり方と比べられない理由を返す関数
@@ -714,6 +715,9 @@ def baseline_reason(
         受け渡し
     data_file: Optional[Path]
         プロジェクトに写すデータ (無ければ None)
+    current_key: str = "action.current"
+        比べる相手を答える場所 (段に分けた問題の最後でない段は
+        ml.parts.<番号>.current. 答えていない理由の文に書く)
 
     Returns
     ----------
@@ -728,8 +732,12 @@ def baseline_reason(
         reason = ("入れたデータが 1 件の中身で学ぶ画像, 文か音声で, データ"
                   "セットに学習に使う列が無く, 元のデータの同じ行が分からない")
     elif not isinstance(current, dict) or "type" not in current:
-        reason = ("問題に今のやり方をデータで書いていない (今のやり方"
-                  "をデータで書く問い, action.current)")
+        reason = (
+            "問題に今のやり方をデータで書いていない (今のやり方をデータで"
+            "書く問い, action.current)" if current_key == "action.current"
+            else "問題にこの段の比べる相手をデータで書いていない (この段の"
+            f"予測をデータの上の何と比べるかの問い, {current_key})"
+        )
     elif stages["data"].get("targets") and current["type"] == "column":
         reason = ("まとめて予測する列があり, 今のやり方の値の列からは正解の"
                   "列ごとの値を作れない")

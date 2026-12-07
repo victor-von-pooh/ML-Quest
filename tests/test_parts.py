@@ -620,6 +620,44 @@ def test_part_current(tmp_path: Path) -> None:
     assert "CURRENT = {'type': 'lag', 'periods': 3}" in script
 
 
+def test_part_current_reason(tmp_path: Path) -> None:
+    """
+    最後でない段で比べる相手に答えていないとき, 比べない理由の文が段の
+    比べる相手の場所を指すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 段目の比べる相手に答えずに書き出すと, 理由は ml.parts.0.current を
+    # 指し, action.current を指さない (データを読む ML-EDA が無ければ飛ばす)
+    pytest.importorskip("ml_eda")
+    source = tmp_path / "weather.csv"
+    frame = {name: [float(day % 5) for day in range(40)]
+             for name in COLUMNS[1:]}
+    frame["日付"] = pd.date_range("2025-01-01", periods=40).strftime(
+        "%Y-%m-%d"
+    )
+    frame["傘"] = ["要る" if day % 2 else "要らない" for day in range(40)]
+    pd.DataFrame(frame)[COLUMNS].to_csv(source, index=False)
+    problem = umbrella_problem()
+    problem = merge_part(
+        problem, 0, attach_data(part_problem(problem, 0), str(source))
+    )
+    path = tmp_path / "天気"
+    make_project(problem, path, part="天気", accept_errors=True)
+    for name in ["train.py", "README.md"]:
+        text = (path / name).read_text(encoding="utf-8")
+        flat = text.replace("\n", "").replace("#", "").replace(" ", "")
+        assert "ml.parts.0.current" in flat, name
+        assert "action.current" not in flat, name
+
+
 def test_part_drops_undecided_columns() -> None:
     """
     段の分かる列に入れていない列を, 下書きで落として反映で問うことを確かめる関数
