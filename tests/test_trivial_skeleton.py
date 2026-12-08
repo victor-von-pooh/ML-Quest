@@ -285,8 +285,8 @@ def test_outcomes_positive_written(
     ----------
     None
     """
-    # 解約の見本の当たりのクラスを変える (データは入れない. 答えていない
-    # なら, 当たりのクラスの要らない意思決定に)
+    # 解約の見本の当たりのクラスを変える (データは入れない). 当たりのクラス
+    # が決まっていないときは, 当たりのクラスが要らない意思決定にする
     problem = example_problem("解約の引き止め")
     problem["ml"]["parts"][0]["positive"] = positive
     if positive is None:
@@ -296,6 +296,7 @@ def test_outcomes_positive_written(
     compile(script, "train.py", "exec")
     assert f"POSITIVE_CLASS = {written}\n" in script
     assert "save_outcomes(experiment, split, pred, y, classes)" in script
+    assert "見逃しと空振りの表は書きません" in script
     assert "save_target_errors" not in script
     assert all(len(line) <= 79 for line in script.splitlines())
 

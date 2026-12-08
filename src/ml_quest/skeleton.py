@@ -357,11 +357,11 @@ def save_target_errors(
     split: str
         評価した分割 (test か valid)
     pred: torch.Tensor
-        元の単位の予測 (行の数か, 行の数と正解の列の数の形)
+        元の単位の予測 (形は (行の数,) か (行の数, 正解の列の数))
     y: torch.Tensor
         正解 (pred と同じ形)
     center: float
-        学習用の平均 (正解の列が複数なら列ごとの平均の並び)
+        学習用の平均 (正解の列が複数なら列ごとの平均の tensor)
 
     Returns
     ----------
@@ -372,6 +372,7 @@ def save_target_errors(
         return
 
     # 1 列も (行の数, 1) にそろえ, 列の名前はデータセットの正解の列の順
+    # (名前の数が列の数と違えば「列 1」「列 2」の順)
     pred = pred.reshape(y.shape[0], -1)
     y = y.reshape(y.shape[0], -1)
     means = torch.as_tensor(center, dtype=y.dtype).reshape(-1)
@@ -700,8 +701,8 @@ def save_trivial(
     )
 
 
-# 当たりのクラス (問題の設定の答え. 整数の値の小数は整数の形の文字. 答えて
-# いなければ None)
+# 当たりのクラス (問題の設定で決まっていなければ None. 整数で表せる値
+# (1.0 など) は整数の形の文字 (1) にする)
 POSITIVE_CLASS = $positive
 
 
@@ -720,9 +721,9 @@ def save_outcomes(
     split: str
         評価した分割 (test か valid)
     pred: torch.Tensor
-        モデルの答えのクラスの番号 (予測の最も大きいクラス)
+        モデルの答えのクラス番号 (予測が最も大きいクラス)
     y: torch.Tensor
-        正解のクラスの番号
+        正解のクラス番号
     classes: list
         データセットのクラス (番号の順)
 
@@ -730,14 +731,19 @@ def save_outcomes(
     ----------
     None
     """
-    # 当たりのクラスの番号 (2 クラスで, クラスにある場合だけ書く)
+    # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書く (2 クラス
+    # なのに当たりのクラスが無ければ, 書かない理由を train.log に)
     names = [
         str(int(value)) if isinstance(value, float) and value.is_integer()
         else str(value) for value in classes
     ]
-    if POSITIVE_CLASS is None or len(names) != 2 or (
-        POSITIVE_CLASS not in names
-    ):
+    if POSITIVE_CLASS is None or len(names) != 2 or y.shape[0] == 0:
+        return
+    if POSITIVE_CLASS not in names:
+        experiment.logger.info(
+            f"当たりのクラス {POSITIVE_CLASS} がクラス {names} に無いので, "
+            "見逃しと空振りの表は書きません"
+        )
         return
     number = names.index(POSITIVE_CLASS)
 
@@ -753,10 +759,10 @@ def save_outcomes(
     save_evaluation(
         experiment, f"outcomes_{split}", [row], split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
-        f"({POSITIVE_CLASS}) についての正解と答えの組ごとの行の数。hit は"
-        "正解も答えも当たりのクラス、miss は正解だけが当たりのクラス (見逃し)"
-        "、false_alarm は答えだけが当たりのクラス (空振り)、pass はどちらも"
-        "当たりのクラスでない行。"
+        f"({POSITIVE_CLASS}) について、正解と答えの組み合わせごとに数えた"
+        "行の数。hit は正解も答えも当たりのクラス、miss は正解だけが当たり"
+        "のクラス (見逃し)、false_alarm は答えだけが当たりのクラス (空振り)"
+        "、pass はどちらも当たりのクラスでない行。"
     )
 $baseline
 '''
