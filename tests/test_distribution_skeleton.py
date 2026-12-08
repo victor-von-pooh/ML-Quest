@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -147,6 +148,14 @@ def test_distribution_training(tmp_path: Path) -> None:
     assert len(runs) == 1
     log = (runs[0] / "train.log").read_text(encoding="utf-8")
     assert "分位点の区間に入った割合" in log
+
+    # 列ごとのずれの表は 0.5 の分位点で数えた正解の列 1 つの 1 行
+    errors = json.loads(
+        (runs[0] / "evaluations" / "target_errors_test.json")
+        .read_text(encoding="utf-8")
+    )["rows"]
+    assert [item["column"] for item in errors] == ["monthly_fee"]
+    assert 0 <= errors[0]["mae"] and 0 < errors[0]["trivial_mae"]
 
     # 推論パッケージは分布で, 水準ごとの分位点の列を出す
     bundle = inference.load_bundle(str(runs[0] / "inference"))

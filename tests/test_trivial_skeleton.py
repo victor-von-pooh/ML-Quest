@@ -206,6 +206,100 @@ def read_trivial(run: Path, split: str) -> dict:
     return table
 
 
+def read_target_errors(run: Path, split: str) -> dict:
+    """
+    実験の列ごとのずれの表を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+    split: str
+        test か valid
+
+    Returns
+    ----------
+    table: dict
+        evaluations/target_errors_<分割>.json の中身 (分割と向きが合う)
+    """
+    # 1 行が 1 つの正解の列で, 誤差の列は小さいほど良い
+    table = json.loads(
+        (run / "evaluations" / f"target_errors_{split}.json")
+        .read_text(encoding="utf-8")
+    )
+    assert table["name"] == f"target_errors_{split}"
+    assert table["split"] == split and table["kind"] == "table"
+    assert table["better"] == {"mae": "lower", "trivial_mae": "lower"}
+
+    return table
+
+
+def read_outcomes(run: Path, split: str) -> dict:
+    """
+    実験の見逃しと空振りの表の 1 行を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+    split: str
+        test か valid
+
+    Returns
+    ----------
+    row: dict
+        evaluations/outcomes_<分割>.json の 1 行 (列の順も確かめる)
+    """
+    # 1 行だけの表
+    table = json.loads((run / "evaluations" / f"outcomes_{split}.json")
+                       .read_text(encoding="utf-8"))
+    assert table["name"] == f"outcomes_{split}"
+    assert table["split"] == split and table["kind"] == "table"
+    assert table["columns"] == ["rows", "hit", "miss", "false_alarm",
+                                "pass", "positive"]
+    assert len(table["rows"]) == 1
+
+    return table["rows"][0]
+
+
+@pytest.mark.parametrize("positive, written", [
+    ("yes", '"yes"'), (None, "None"), ("1.0", '"1"'),
+])
+def test_outcomes_positive_written(
+    tmp_path: Path, positive: object, written: str
+) -> None:
+    """
+    分類の雛形が, 問題の当たりのクラスを見逃しと空振りの表のために書き込む
+    ことを確かめる関数 (答えていなければ None, 1.0 は 1)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    positive: object
+        問題の当たりのクラスの答え
+    written: str
+        学習のスクリプトに書く値の式
+
+    Returns
+    ----------
+    None
+    """
+    # 解約の見本の当たりのクラスを変える (データは入れない. 答えていない
+    # なら, 当たりのクラスの要らない意思決定に)
+    problem = example_problem("解約の引き止め")
+    problem["ml"]["parts"][0]["positive"] = positive
+    if positive is None:
+        problem["action"]["decision"] = {"type": "none"}
+    make_project(problem, tmp_path, accept_errors=True)
+    script = (tmp_path / "train.py").read_text(encoding="utf-8")
+    compile(script, "train.py", "exec")
+    assert f"POSITIVE_CLASS = {written}\n" in script
+    assert "save_outcomes(experiment, split, pred, y, classes)" in script
+    assert "save_target_errors" not in script
+    assert all(len(line) <= 79 for line in script.splitlines())
+
+
 def test_trivial_classification(tmp_path: Path) -> None:
     """
     表の分類の雛形が, テスト用の分割で当てた数と, 学習用で一番多い答え
@@ -251,6 +345,20 @@ def test_trivial_classification(tmp_path: Path) -> None:
                    "trivial_correct": int((y == number).sum()),
                    "trivial_answer": "no"}
     assert 0 < row["trivial_correct"] < row["rows"]
+
+    # 当たりのクラス (yes) についての見逃しと空振りの表. 当たりの数は判定の
+    # 表と同じ
+    outcomes = read_outcomes(run, "test")
+    positive = dataset.info["classes"].index("yes")
+    actual, chosen = y == positive, pred == positive
+    assert outcomes == {
+        "rows": len(y), "hit": int((actual & chosen).sum()),
+        "miss": int((actual & ~chosen).sum()),
+        "false_alarm": int((~actual & chosen).sum()),
+        "pass": int((~actual & ~chosen).sum()), "positive": "yes",
+    }
+    assert outcomes["hit"] + outcomes["pass"] == row["correct"]
+    assert not (run / "evaluations" / "target_errors_test.json").exists()
 
     # 学習の記録のテスト用の正解率と同じ当たりの数, README の案内
     log = (run / "train.log").read_text(encoding="utf-8")
@@ -316,6 +424,18 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     assert median_row["better_rows"] == int(
         (error < (median - y).abs()).sum()
     )
+
+    # 列ごとのずれの表は正解の列 1 つの 1 行 (元の単位の平均絶対誤差)
+    errors = read_target_errors(run, "valid")
+    assert not (run / "evaluations" / "target_errors_test.json").exists()
+    assert not (run / "evaluations" / "outcomes_valid.json").exists()
+    assert errors["columns"] == ["column", "mae", "trivial_mae", "rows"]
+    assert errors["rows"] == [{
+        "column": "monthly_fee",
+        "mae": pytest.approx(float(error.mean()), rel=1e-5),
+        "trivial_mae": pytest.approx(float(trivial.mean()), rel=1e-5),
+        "rows": len(y),
+    }]
 
     # 料金は学べるので, 平均より誤差の小さい行の方が多い見込み
     assert row["better_rows"] > row["worse_rows"]
@@ -564,6 +684,26 @@ def test_multi_target_regression(tmp_path: Path) -> None:
     )
     row = read_trivial(run, "test")["rows"][0]
     assert len(row["trivial_answer"].split(", ")) == 2
+
+    # 列ごとのずれの表は正解の列の順に 1 行ずつ (元の単位で数え直した値)
+    import torch
+    from ml_eda import load_dataset
+
+    dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
+    _, y_train = dataset.tensors("train")
+    center, scale = y_train.mean(dim=0), y_train.std(dim=0)
+    x, y = dataset.tensors("test")
+    with torch.no_grad():
+        pred = trained_model(run)(x) * scale + center
+    mae = (pred - y).abs().mean(dim=0)
+    trivial = (center - y).abs().mean(dim=0)
+    errors = read_target_errors(run, "test")["rows"]
+    assert [item["column"] for item in errors] == ["monthly_fee", "months"]
+    for index, item in enumerate(errors):
+        assert item["mae"] == pytest.approx(float(mae[index]), rel=1e-5)
+        assert item["trivial_mae"] == pytest.approx(float(trivial[index]),
+                                                    rel=1e-5)
+        assert item["rows"] == len(y)
 
 
 def test_trivial_classification_current(tmp_path: Path) -> None:

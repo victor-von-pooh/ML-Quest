@@ -26,7 +26,7 @@ from ml_quest.check import (
 )
 from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
-    inspect_data, inspect_key, items_message
+    inspect_data, inspect_key, items_message, label_text, number_or_text
 )
 from ml_quest.generate_skeleton import (
     FID_LIBRARIES, FID_MONITOR, GENERATE_LIBRARIES, generate_config,
@@ -247,6 +247,7 @@ def save_trivial(
     x, y = dataset.tensors(split)
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
+    save_target_errors(dataset, experiment, split, pred, y, center)
     error = (pred - y).abs()
     found = (current or {}).get("splits", {}).get(split)
     if error.ndim == 2:
@@ -335,6 +336,62 @@ def save_trivial(
         "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
         "誤差 (error) と並べる。1 行が 1 つの相手 (結果の良し悪しの判定"
         "に使う)。"
+    )
+
+
+def save_target_errors(
+    dataset: Dataset, experiment: Experiment, split: str,
+    pred: torch.Tensor, y: torch.Tensor, center: float
+) -> None:
+    """
+    正解の列ごとに, モデルの元の単位の平均絶対誤差と, 学習用の平均を
+    いつも返す場合の平均絶対誤差を, 列ごとのずれの表 (evaluations/
+    target_errors_<分割>.json. 1 行が 1 つの正解の列) に書く関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (正解の列の名前)
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    split: str
+        評価した分割 (test か valid)
+    pred: torch.Tensor
+        元の単位の予測 (行の数か, 行の数と正解の列の数の形)
+    y: torch.Tensor
+        正解 (pred と同じ形)
+    center: float
+        学習用の平均 (正解の列が複数なら列ごとの平均の並び)
+
+    Returns
+    ----------
+    None
+    """
+    # 行が無ければ書かない (平均を求められないため)
+    if y.shape[0] == 0:
+        return
+
+    # 1 列も (行の数, 1) にそろえ, 列の名前はデータセットの正解の列の順
+    pred = pred.reshape(y.shape[0], -1)
+    y = y.reshape(y.shape[0], -1)
+    means = torch.as_tensor(center, dtype=y.dtype).reshape(-1)
+    names = list(dataset.targets)
+    if len(names) != y.shape[1]:
+        names = [f"列 {number + 1}" for number in range(y.shape[1])]
+    mae = (pred - y).abs().mean(dim=0)
+    trivial = (means - y).abs().mean(dim=0)
+    rows = [
+        {"column": name, "mae": float(mae[index]),
+         "trivial_mae": float(trivial[index]), "rows": int(y.shape[0])}
+        for index, name in enumerate(names)
+    ]
+    save_evaluation(
+        experiment, f"target_errors_{split}", rows, split,
+        better={"mae": "lower", "trivial_mae": "lower"},
+        description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの平均絶対誤差"
+        " (mae) を正解の列ごとに元の単位で数えた値。学習用の平均をいつも"
+        "返す場合の平均絶対誤差 (trivial_mae) と並べる。1 行が 1 つの正解の"
+        "列。"
     )
 $baseline
 '''
@@ -604,6 +661,7 @@ def save_trivial(
     x, y = dataset.tensors(split)
     with torch.no_grad():
         pred = model(x).argmax(dim=1)
+    save_outcomes(experiment, split, pred, y, classes)
     rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
         "trivial_correct": int((y == answer).sum()),
@@ -639,6 +697,66 @@ def save_trivial(
         "(学習用で一番多い答えをいつも返す場合と、今のやり方) が当てた行"
         "の数。問題で答えた今のやり方の正解率は trivial_rate。1 行が 1 つ"
         "の相手 (結果の良し悪しの判定に使う)。"
+    )
+
+
+# 当たりのクラス (問題の設定の答え. 整数の値の小数は整数の形の文字. 答えて
+# いなければ None)
+POSITIVE_CLASS = $positive
+
+
+def save_outcomes(
+    experiment: Experiment, split: str, pred: torch.Tensor,
+    y: torch.Tensor, classes: list
+) -> None:
+    """
+    2 クラスで当たりのクラスが分かるとき, 正解と答えの組ごとの行の数を,
+    見逃しと空振りの表 (evaluations/outcomes_<分割>.json. 1 行) に書く関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    split: str
+        評価した分割 (test か valid)
+    pred: torch.Tensor
+        モデルの答えのクラスの番号 (予測の最も大きいクラス)
+    y: torch.Tensor
+        正解のクラスの番号
+    classes: list
+        データセットのクラス (番号の順)
+
+    Returns
+    ----------
+    None
+    """
+    # 当たりのクラスの番号 (2 クラスで, クラスにある場合だけ書く)
+    names = [
+        str(int(value)) if isinstance(value, float) and value.is_integer()
+        else str(value) for value in classes
+    ]
+    if POSITIVE_CLASS is None or len(names) != 2 or (
+        POSITIVE_CLASS not in names
+    ):
+        return
+    number = names.index(POSITIVE_CLASS)
+
+    # 正解と答えが当たりのクラスかの 4 つの組の数
+    actual = y == number
+    chosen = pred == number
+    row = {
+        "rows": int(y.shape[0]), "hit": int((actual & chosen).sum()),
+        "miss": int((actual & ~chosen).sum()),
+        "false_alarm": int((~actual & chosen).sum()),
+        "pass": int((~actual & ~chosen).sum()), "positive": POSITIVE_CLASS,
+    }
+    save_evaluation(
+        experiment, f"outcomes_{split}", [row], split,
+        description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
+        f"({POSITIVE_CLASS}) についての正解と答えの組ごとの行の数。hit は"
+        "正解も答えも当たりのクラス、miss は正解だけが当たりのクラス (見逃し)"
+        "、false_alarm は答えだけが当たりのクラス (空振り)、pass はどちらも"
+        "当たりのクラスでない行。"
     )
 $baseline
 '''
@@ -1412,8 +1530,13 @@ def training_script(
         is_column_distribution(problem)
     )
     if task == "classification":
+        # 当たりのクラスは, 入れたデータの確認と同じく 1 と 1.0 を同じ文字に
+        positive = active_value(problem, f"{PART}.positive")
         body = Template(CLASSIFICATION_STEP).substitute(
-            baseline=baseline, reported=call, no_test=no_test
+            baseline=baseline, reported=call, no_test=no_test,
+            positive=literal(None if positive in (None, "") else label_text(
+                number_or_text(str(positive))
+            ))
         )
         scaling = "分類は番号のまま"
         scale_lines = "    center, scale = 0.0, 1.0"
