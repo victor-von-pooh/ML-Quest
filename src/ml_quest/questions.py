@@ -1358,10 +1358,22 @@ ONE_LINE = {
     f"{PART}.ready.model", f"{PART}.ready.weights", f"{PART}.ready.sha256",
 }
 
-# 答えの欄の形 (文の問いだけ multiline が真か偽. 他の種類の問いは偽)
+# 任意でも, 流れの中で一度は問う問い. 答えで後が変わるため (他の問いが
+# 出るか, 正解の列と段のつなぎ, 意思決定, 分割)
+ASKED = {
+    "issue.guard.name", f"{PART}.autonomous", f"{PART}.collect",
+    f"{PART}.varied", f"{PART}.rank.shown", f"{PART}.consumer",
+    f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
+    f"{PART}.group_column", f"{PART}.split_time_column",
+}
+
+# 答えの欄の形 (文の問いだけ multiline が真か偽. 他の種類の問いは偽) と,
+# 流れで問うか (任意の問いだけ ask が真か偽. 必須の問いは偽)
 for question in QUESTIONS:
     question["multiline"] = (question["kind"] == "text"
                              and question["id"] not in ONE_LINE)
+    question["ask"] = (not question["required"]
+                       and question["id"] in ASKED)
 
 # 問いの識別子から問い
 BY_ID = {question["id"]: question for question in QUESTIONS}
@@ -1370,13 +1382,14 @@ BY_ID = {question["id"]: question for question in QUESTIONS}
 # 番号は段ごとに替え, 選択肢は段の答えから作る
 PART_NAME_QUESTION: dict[str, Any] = {
     "id": "ml.parts.0.id", "section": 5, "kind": "text", "required": True,
-    "multiline": False, "title": "この段の名前は何ですか",
+    "multiline": False, "ask": False,
+    "title": "この段の名前は何ですか",
     "help": "段を見分ける名前です。問題の中で重ならない名前にします。"
             "例: 3 日後の天気、傘。",
 }
 PART_LINKS_QUESTION: dict[str, Any] = {
     "id": "ml.parts.0.from", "section": 5, "kind": "links", "required": True,
-    "multiline": False,
+    "multiline": False, "ask": False,
     "title": "前の段の出力のどれを、この段の入力に使いますか",
     "help": "前の段の出力の列と、この段の入力の列を組にします。入力の列は、"
             "この段の予測の時点で分かる列にも入れます。学習では本当の観測で"
@@ -1397,7 +1410,8 @@ PART_CURRENT_TEXTS: dict[str, str] = {
 }
 FINAL_PART_QUESTION: dict[str, Any] = {
     "id": "action.part", "section": 7, "kind": "choice", "required": True,
-    "multiline": False, "title": "最終の答えは、どの段の出力から決めますか",
+    "multiline": False, "ask": False,
+    "title": "最終の答えは、どの段の出力から決めますか",
     "help": "決めることの損得は、この段の出力に当てはめます。最後の段を"
             "選びます (前の段の出力は次の段が使うため)。",
 }

@@ -629,7 +629,7 @@ def questions(problem: dict) -> list[dict]:
     Returns
     ----------
     items: list[dict]
-        問い (id, section, kind, multiline, title, help, required,
+        問い (id, section, kind, multiline, ask, title, help, required,
         choices) に,
         value, answered, applies を足したものの並び
     """

@@ -297,6 +297,58 @@ def test_chained_questions() -> None:
     assert part_outputs(umbrella_problem(), 1) == ["傘"]
 
 
+def test_asked_questions() -> None:
+    """
+    答えで後が変わる任意の問いに, 流れで問う印 (ask) が付くことを確かめる
+    関数
+
+    他の問いの条件 (when) が見る任意の問いは, 全て印を持つ. 段に分けた問題
+    でも, 段ごとの問いに印が付く
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 印は全ての問いが真偽値で持ち, 真は任意の問いだけ
+    from ml_quest.questions import ASKED, QUESTIONS
+
+    assert all(isinstance(question["ask"], bool) for question in QUESTIONS)
+    by_id = {question["id"]: question for question in QUESTIONS}
+    assert all(not by_id[key]["required"] for key in ASKED)
+    assert {key for key, question in by_id.items()
+            if question["ask"]} == ASKED
+
+    # 他の問いの条件が見る任意の問いは, 全て流れで問う
+    seen: set[str] = set()
+
+    def walk(condition: object) -> None:
+        if isinstance(condition, list):
+            for item in condition:
+                walk(item)
+        elif isinstance(condition, dict):
+            if "id" in condition:
+                seen.add(condition["id"])
+            for key in ("any", "all", "none"):
+                walk(condition.get(key, []))
+
+    for question in QUESTIONS:
+        walk(question.get("when", []))
+    optional = {key for key in seen
+                if key in by_id and not by_id[key]["required"]}
+    assert optional <= ASKED, optional - ASKED
+
+    # 段に分けた問題の問いにも印が付く (段のつなぎに効く, まとめて予測する列)
+    items = {item["id"]: item for item in questions(umbrella_problem())}
+    assert all(isinstance(item["ask"], bool) for item in items.values())
+    assert items["ml.parts.0.target.extra"]["ask"] is True
+    assert items["ml.parts.1.id"]["ask"] is False
+    assert items["issue.pain"]["ask"] is False
+
+
 def test_chained_answers() -> None:
     """
     段の場所の問いへの答えと, 段の名前の替え方を確かめる関数
