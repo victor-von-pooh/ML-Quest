@@ -81,9 +81,9 @@ INDEX_FILE = "rank_index.json"
 # 指標の向き
 EVALUATION = "ranking"
 EVALUATION_TEXT = (
-    "{split}の反応で数えた、利用者ごとの上位 {k} 件の Recall@K と NDCG "
+    "{split}の反応で数えた、ユーザーごとの上位 {k} 件の Recall@K と NDCG "
     "({weights}。前の分割で反応したアイテムは並べない。前の分割で反応して"
-    "いないアイテムに{split}で反応した、学習用にいる利用者だけを数える)。"
+    "いないアイテムに{split}で反応した、学習用にいるユーザーだけを数える)。"
     "_baseline は学習用の反応の多い順 (人気順) に並べた値、_diff は"
     "モデル − 人気順で、大きいほど良い。"
 )
@@ -604,7 +604,7 @@ def read_reactions(path: Path, cfg: Any) -> tuple[pd.DataFrame, list[str]]:
     before = len(reactions)
     reactions = reactions.dropna(subset=["user", "item", "time"])
     if len(reactions) < before:
-        notes.append(f"利用者、アイテムか時刻が欠損した {before - len(reactions)} "
+        notes.append(f"ユーザー、アイテムか時刻が欠損した {before - len(reactions)} "
                      "行を除きました。")
     if "reaction" in reactions:
         strength = pd.to_numeric(reactions["reaction"], errors="coerce")
@@ -1052,9 +1052,9 @@ def spec_errors(spec: Optional[Path], sizes: tuple) -> list[str]:
         errors.append(f"定義の入力は {USER_INPUT} と {ITEM_INPUT} の 2 つに"
                       f"してください (今は {list(inputs)})")
     if SCORE_OUTPUT not in (loaded.get("outputs") or {}):
-        errors.append(f"定義の出力に, 利用者とアイテムの点数の表 {SCORE_OUTPUT} "
+        errors.append(f"定義の出力に, ユーザーとアイテムの点数の表 {SCORE_OUTPUT} "
                       "を入れてください")
-    for name, size, title in ((USER_INPUT, sizes[0], "利用者"),
+    for name, size, title in ((USER_INPUT, sizes[0], "ユーザー"),
                               (ITEM_INPUT, sizes[1], "アイテム")):
         entry = inputs.get(name)
         shape = entry.get("shape") if isinstance(entry, dict) else None
@@ -1357,7 +1357,7 @@ def make_inference(
     if missing:
         experiment.logger.info(
             f"定義の出力に {' と '.join(missing)} が無いので, 推論パッケージを"
-            "作りません. 推論パッケージはアイテムの埋め込みを索引にし, 利用者の埋め込みとの"
+            "作りません. 推論パッケージはアイテムの埋め込みを索引にし, ユーザーの埋め込みとの"
             "内積で並べます"
         )
         return
@@ -1381,8 +1381,8 @@ def make_inference(
         return
     rank = info["rank"]
     experiment.logger.info(
-        f"推論パッケージ (ランキング): inference/ (利用者 {rank['users']} 人, アイテム "
-        f"{rank['items']} 件の索引. 利用者ごとに上位 {rank['k']} 件を並べる. "
+        f"推論パッケージ (ランキング): inference/ (ユーザー {rank['users']} 人, アイテム "
+        f"{rank['items']} 件の索引. ユーザーごとに上位 {rank['k']} 件を並べる. "
         f"バージョン {info['format_version']})"
     )
     for note in info["notes"]:
@@ -1439,7 +1439,7 @@ def main() -> None:
         targets["test"] = rank_target(numbered["test"],
                                       [numbered["train"], numbered["valid"]])
     if numbered["valid"].empty or not targets["valid"]["users"]:
-        print("検証用の反応に, 学習用にいる利用者が前に反応していないアイテムへ"
+        print("検証用の反応に, 学習用にいるユーザーが前に反応していないアイテムへ"
               "反応した行がありません. 最も良いモデルを選ぶために, config の"
               " data.valid を大きくしてください")
         sys.exit(1)
@@ -1474,7 +1474,7 @@ def main() -> None:
 
     # 利用者とアイテムの数, 分割ごとの反応の数
     experiment.logger.info(
-        f"問題: {PROBLEM_NAME}. ${predict_log}利用者の数: {sizes[0]}, アイテムの"
+        f"問題: {PROBLEM_NAME}. ${predict_log}ユーザーの数: {sizes[0]}, アイテムの"
         f"数: {sizes[1]}. 反応: "
         + ", ".join(f"{name} {len(frame)} 行"
                     for name, frame in splits.items())
@@ -1496,7 +1496,7 @@ def main() -> None:
         dropped = len(frame) - len(numbered[name])
         if dropped:
             experiment.logger.info(
-                f"{name} の, 学習用にいない利用者かアイテムの {dropped} 行は"
+                f"{name} の, 学習用にいないユーザーかアイテムの {dropped} 行は"
                 "数えません"
             )
     train_loader = pair_loader(numbered["train"], cfg.data.batch_size, True)
@@ -1536,7 +1536,7 @@ def main() -> None:
     for split, title in (("valid", "検証用"), ("test", "テスト用")):
         if split not in targets or not targets[split]["users"]:
             experiment.logger.info(
-                f"{title}の正解のある利用者が無いので, {title}の Recall@K "
+                f"{title}の正解のあるユーザーが無いので, {title}の Recall@K "
                 "と NDCG は数えません"
             )
             continue
@@ -1748,8 +1748,8 @@ def rank_readme(
     rank = stages["rank"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (利用者とアイテムの反応の表で, "
-             "2 タワーモデルを学び, 利用者ごとに上位 K のアイテムを並べる).", "",
+             "ML-Found の学習のプロジェクトの雛形 (ユーザーとアイテムの反応の表で, "
+             "2 タワーモデルを学び, ユーザーごとに上位 K のアイテムを並べる).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
@@ -1764,52 +1764,52 @@ def rank_readme(
         " 入れる (config の `requires` の機能. 足りなければ学習の前に入れ方を"
         "示して止まる. ML-ModelControl と ML-Inference は定義を置くと使う).", "",
         "1. **データ**: 反応の表 (1 行が 1 つの反応) を config の "
-        f"`data.dataset` の場所 (`{dataset}`) に置く. 列は利用者 "
+        f"`data.dataset` の場所 (`{dataset}`) に置く. 列はユーザー "
         f"`{rank['user']}`, アイテム `{rank['item']}`, 時刻 `{rank['time']}` "
         f"(数か日時) で, {reaction}. 他の列は (表示だけのフラグと提示の列を"
-        "除いて) 読まない. 利用者, アイテムか時刻の"
+        "除いて) 読まない. ユーザー, アイテムか時刻の"
         "欠損のある行は除く. 読み方は問題の手元のデータの読み方 (ML-EDA "
         "の `load_data`)" + shown_text(rank)
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
         ", config の `model.spec` の場所"
-        " (`models/model.yaml`) に保存する. 入力は利用者の番号のワンホット "
-        "`user` ((件数, 利用者の数) の float32) とアイテムの番号のワンホット "
+        " (`models/model.yaml`) に保存する. 入力はユーザーの番号のワンホット "
+        "`user` ((件数, ユーザーの数) の float32) とアイテムの番号のワンホット "
         "`item` ((件数, アイテムの数)) の 2 つ, 出力に全ての組の点数の表 "
-        "`score` ((利用者の件数, アイテムの件数)). 利用者とアイテムの数は学習用の"
+        "`score` ((ユーザーの件数, アイテムの件数)). ユーザーとアイテムの数は学習用の"
         "反応にいる数で, `train.log` の初めの行に出る. ML-ModelControl の"
         "同梱の例 `two_tower_retrieval` の入力の大きさと 1 段目の全結合の "
-        "`in_features` を利用者とアイテムの数に合わせて使える. 定義が無いうちは, "
+        "`in_features` をユーザーとアイテムの数に合わせて使える. 定義が無いうちは, "
         "`train.py` の `PlaceholderModel` (目印 TODO. 動くことを確かめるだけの"
         "小さなモデル) で学習する (config の `model.placeholder: true` が"
         "その目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 反応を"
         "時刻の順に並べ, 古い反応を学習用, 新しい反応を検証用とテスト用 "
         "(config の `data.valid` と `data.test` の行の割合. 同じ時刻の反応は"
-        "同じ分割) に分ける. 番号があるのは学習用にいる利用者とアイテムだけで, "
-        "他の反応は数えない. 学習は対になった利用者とアイテムの点数を, バッチの"
+        "同じ分割) に分ける. 番号があるのは学習用にいるユーザーとアイテムだけで, "
+        "他の反応は数えない. 学習は対になったユーザーとアイテムの点数を, バッチの"
         "中の他のアイテムと比べる交差エントロピー. 検証のたびに, 検証用の反応の"
-        f"ある利用者ごとに上位 {rank['k']} 件 (config の `rank.k`) を並べ, "
+        f"あるユーザーごとに上位 {rank['k']} 件 (config の `rank.k`) を並べ, "
         "Recall@K (検証用で新しく反応したアイテムのうち上位 K 件に入った割合) と"
-        " NDCG (上位 K 件の順位の良さ) を利用者で平均して数える (前の分割で"
+        " NDCG (上位 K 件の順位の良さ) をユーザーで平均して数える (前の分割で"
         "反応したアイテムは並べず, 正解にもしない). 検証用の "
         f"`{monitor}` が最も良いモデルを選ぶ. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
-        "重み `final_model.pt`, 利用者とアイテムの番号の表 `rank_index.json` "
+        "重み `final_model.pt`, ユーザーとアイテムの番号の表 `rank_index.json` "
         "(重みの番号の順の元の値), 検証用とテスト用 (あれば) の "
         "`evaluations/ranking_valid.json` と `ranking_test.json` (数えた"
-        "利用者の数, K, `recall_at_k`, `ndcg` と, 学習用の反応の多い順 "
+        "ユーザーの数, K, `recall_at_k`, `ndcg` と, 学習用の反応の多い順 "
         "(人気順) に並べた `_baseline` と差 `_diff`))",
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を置いて"
         "学習すると, `train.py` が学習の後に実験の中の `inference/` に"
         "ランキングの推論パッケージ (バージョン 8. 番号の表とアイテムの埋め込みの索引があり, "
         f"上位の件数の既定は `rank.k` の {rank['k']}, 反応の表の列は "
         "config の `rank` の列) を作る. バージョン 8 の推論パッケージを作れる ML-Inference が"
-        "必要. 推論パッケージを作るには, 定義の出力に利用者の埋め込み "
+        "必要. 推論パッケージを作るには, 定義の出力にユーザーの埋め込み "
         "`user_embedding` とアイテムの埋め込み `item_embedding` も持ち, 点数が"
         "その内積の定数倍であること (同梱の例 `two_tower_retrieval` の形)."
-        " その `inference/` に利用者の値の並びを渡すと, 利用者と順位ごとの "
+        " その `inference/` にユーザーの値の並びを渡すと, ユーザーと順位ごとの "
         "`user`, `rank`, `item`, `score` の表が返る (前に反応したアイテムの表を"
         "渡すと除く). 仮のモデル (`PlaceholderModel`) は定義が無いので推論パッケージを"
         "作らない",
@@ -1839,8 +1839,8 @@ def shown_text(rank: dict) -> str:
     if not rank["shown"]:
         text = ""
         return text
-    by = (f"利用者と提示 `{rank['presentation']}` の組"
-          if rank["presentation"] else "利用者と時刻の組")
+    by = (f"ユーザーと提示 `{rank['presentation']}` の組"
+          if rank["presentation"] else "ユーザーと時刻の組")
     text = (
         f". 表示だけのフラグの列 `{rank['shown']}` が真の行は見せたが"
         "選ばれなかったアイテム (1 行が見せたアイテム 1 件. 選んだ行のフラグは偽か空)"

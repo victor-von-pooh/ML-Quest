@@ -86,7 +86,7 @@ def decision_sensitivity(
     """
     # 意思決定と幅の確認
     problem = upgrade_problem(problem)
-    require_single(problem, "損得の幅の確かめ")
+    require_single(problem, "損得の幅の確認")
     decision = checked_decision(problem)
     kind = decision["type"]
     if not isinstance(points, int) or isinstance(points, bool) or not (

@@ -2314,7 +2314,7 @@ def rank_message(problem: dict) -> Optional[str]:
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("ランキングの雛形は反応の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
-                   "利用者, アイテム, 時刻の列がある表のファイル (CSV, Parquet "
+                   "ユーザー、アイテム、時刻の列がある表のファイル (CSV, Parquet "
                    "など) を入れてください")
 
     return message

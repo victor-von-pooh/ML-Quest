@@ -674,7 +674,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "と増えうる見逃し。時間のかかる今の処理を速くするなら、今の処理"
              "と同じ結果になる割合。推論の段階で守れているかを数えるのは、"
              "表の列を予測する役割のバックテストだけです。他の役割では、"
-             "確かめるのは利用者です (確認と運用で測ります)。無ければ空の"
+             "確かめるのはユーザーです (確認と運用で測ります)。無ければ空の"
              "ままにします。"},
     {"id": "issue.guard.unit", "section": 2, "kind": "text",
      "required": False, "when": HAS_GUARD, "title": "その数字の単位は何ですか",
@@ -851,11 +851,11 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "information.columns", "section": 5, "kind": "list",
      "required": True, "when": COLUMNS_ASKED, "title": "使えるデータの列はどれですか",
      "help": "データのファイルから読める (画面では「ファイルから読む」)。後の問いで、この中から目的変数と使ってよい列 (並べるなら、"
-             "利用者、アイテム、時刻の列) を選びます。"},
+             "ユーザー、アイテム、時刻の列) を選びます。"},
     {"id": f"{PART}.rank.user", "section": 5, "kind": "column",
-     "required": True, "when": RANK, "title": "利用者の列はどれですか",
-     "help": "反応 (利用者がアイテムを買った、見たなど) の表 (1 行が 1 つの"
-             "反応) の、反応した利用者の列。利用者ごとにアイテムを並べる。例: "
+     "required": True, "when": RANK, "title": "ユーザーの列はどれですか",
+     "help": "反応 (ユーザーがアイテムを買った、見たなど) の表 (1 行が 1 つの"
+             "反応) の、反応したユーザーの列。ユーザーごとにアイテムを並べる。例: "
              "member_id。"},
     {"id": f"{PART}.rank.item", "section": 5, "kind": "column",
      "required": True, "when": RANK, "title": "アイテムの列はどれですか",
@@ -873,7 +873,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.rank.shown", "section": 5, "kind": "column",
      "required": False, "when": RANK,
      "title": "表示だけのフラグの列はどれですか (あれば)",
-     "help": "利用者に見せたが選ばれなかったアイテムの行に真 (true か 1) を付けた列。選んだ行は偽 (false か 0) か空の"
+     "help": "ユーザーに見せたが選ばれなかったアイテムの行に真 (true か 1) を付けた列。選んだ行は偽 (false か 0) か空の"
              "まま。1 行が見せたアイテム 1 件で、選んだ反応と表示だけの記録を 1 つの表に置きます。あれば、表示だけのアイテムを"
              "学習の負の例にし、1 回の提示の中で選んだアイテムを上に並べられたかも確かめます。無ければ空のまま (選んだ反応だけで学ぶ)"
              "。例: shown_only。"},
@@ -881,12 +881,12 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False,
      "when": [*RANK, {"id": f"{PART}.rank.shown", "filled": True}],
      "title": "提示の列はどれですか (あれば)",
-     "help": "1 回の提示 (1 度に見せたアイテムの並び) の ID の列。同じ利用者と提示の行を 1 回の提示とみなします。無ければ空"
-             "のまま (同じ利用者と時刻の行を 1 回の提示とみなします。選んだ行の時刻が見せた時刻より後になる表では、提示の列を選ぶ)。"
+     "help": "1 回の提示 (1 度に見せたアイテムの並び) の ID の列。同じユーザーと提示の行を 1 回の提示とみなします。無ければ空"
+             "のまま (同じユーザーと時刻の行を 1 回の提示とみなします。選んだ行の時刻が見せた時刻より後になる表では、提示の列を選ぶ)。"
              "提示の欠損のある行は選んだ行も除きます。例: impression_id。"},
     {"id": f"{PART}.rank.k", "section": 5, "kind": "number",
      "required": True, "when": RANK,
-     "title": "利用者ごとに上位何件を並べますか (K)",
+     "title": "ユーザーごとに上位何件を並べますか (K)",
      "help": "並べるアイテムの数 (1 以上の整数)。Recall@K と NDCG もこの K で数えます。例: 10。"},
     {"id": f"{PART}.group.columns", "section": 5, "kind": "columns",
      "required": True, "when": GROUP, "title": "グループ分けに使う列はどれですか",

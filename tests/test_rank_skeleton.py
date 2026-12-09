@@ -270,7 +270,7 @@ def test_rank_questions() -> None:
     same = answer(problem, f"{PART}.rank.item", "member")
     found = [item for item in check(same) if item["level"] == "error"]
     assert [item["id"] for item in found] == [f"{PART}.rank.item"]
-    assert "利用者の列と同じ列" in found[0]["message"]
+    assert "ユーザーの列と同じ列" in found[0]["message"]
     for k in (0, 2.5, -1):
         wrong = answer(problem, f"{PART}.rank.k", k)
         assert f"{PART}.rank.k" in [
@@ -453,7 +453,7 @@ def test_rank_placeholder(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
     assert "並べるもの: 会員ごとに勧める品" in log
-    assert f"利用者の数: {USERS}" in log and f"アイテムの数: {ITEMS}" in log
+    assert f"ユーザーの数: {USERS}" in log and f"アイテムの数: {ITEMS}" in log
     assert "反応の強さ (qty) が 0 以下か数でない" in log
     assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
@@ -521,7 +521,7 @@ def test_rank_training(tmp_path: Path) -> None:
                      encoding="utf-8")
     done = run_script(project)
     assert done.returncode == 1
-    assert f"利用者の数 {USERS}" in done.stdout
+    assert f"ユーザーの数 {USERS}" in done.stdout
     assert not (project / "outputs").exists()
 
     # 大きさを合わせた定義で学び, 実験に定義が写る
@@ -535,7 +535,7 @@ def test_rank_training(tmp_path: Path) -> None:
     # 学習の前に求めた数と分割の行の数が, train.log の初めの行と同じ
     dataset = record_project(problem, project)["project"]["dataset"]
     encoding = rank_encoding(problem, dataset)
-    assert (f"利用者の数: {encoding['users']}, アイテムの数: "
+    assert (f"ユーザーの数: {encoding['users']}, アイテムの数: "
             f"{encoding['items']}. 反応: " + ", ".join(
                 f"{name} {rows} 行"
                 for name, rows in encoding["rows"].items())) in log
@@ -604,8 +604,9 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     # k を変えて並べ, 結論は利用者の人数だけ
     result = infer(bundle, index["users"][:2], k=3)
     assert len(result["frame"]) == 6
-    assert result["sentences"][0] == ("利用者 2 人のうち 2 人に、上位 3 件の"
-                                      "アイテムを並べた。")
+    # 呼び名は ML-Inference の main で変わりうるので, 人数と件数だけを見る
+    assert result["sentences"][0].endswith(" 2 人のうち 2 人に、上位 3 件の"
+                                           "アイテムを並べた。")
 
 
 class FixedScores:

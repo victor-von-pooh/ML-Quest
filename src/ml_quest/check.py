@@ -156,7 +156,7 @@ DEMAND_COLUMNS = {f"{PART}.demand.product": "商品の id の列",
 DEMAND_TAKEN = ("demand", "demand_previous")
 
 # ランキングの列の項目の, 文の中の呼び方
-RANK_TITLES = dict(zip(RANK_COLUMNS, ("利用者の列", "アイテムの列", "時刻の列",
+RANK_TITLES = dict(zip(RANK_COLUMNS, ("ユーザーの列", "アイテムの列", "時刻の列",
                                       "反応の強さの列", "表示だけのフラグの列",
                                       "提示の列")))
 
@@ -1894,7 +1894,7 @@ def check_rank(problem: dict) -> list[dict]:
         elif name in chosen:
             found.append(finding(
                 "error", key,
-                f"{name} は{RANK_TITLES[chosen[name]]}と同じ列です。利用者、"
+                f"{name} は{RANK_TITLES[chosen[name]]}と同じ列です。ユーザー、"
                 "アイテム、時刻、反応の強さ、表示だけのフラグ、提示は別の列にして"
                 "ください"
             ))
