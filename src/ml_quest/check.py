@@ -3377,8 +3377,9 @@ def chain_findings(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "warning", f"ml.parts.{count - 1}.{PART_CURRENT}",
-            f"「{names[-1]}」の段: 最後の段の比べる相手は今のやり方 "
-            "(action.current) に書くので、この段の current は使いません。"
+            f"「{names[-1]}」の段: 最後の段の比べる相手は「今のやり方を"
+            "データでどう書きますか」で答えるので、この段に書いた比べる"
+            "相手は使いません。"
         ))
 
     # 1 段目のつなぎ (前の段が無い)
@@ -3436,9 +3437,10 @@ def link_findings(
                          "を選んでください。")]
         return found
 
-    # 前の段の出力, この段の使える列, 重なり
+    # 前の段の出力, この段の使える列, 重なり (つないだ列は part_problem が
+    # この段の分かる列に足すので, 分かる列には選ばせない)
     projected = part_problem(problem, index)
-    known = active_value(projected, "information.known") or []
+    usable = active_value(projected, "information.columns") or []
     own = part_outputs(problem, index)
     found = []
     columns: list[str] = []
@@ -3463,10 +3465,11 @@ def link_findings(
                 f"「{name}」の段: {column} はこの段で予測する列なので、"
                 "入力にできません。"
             )))
-        elif column not in known:
+        elif usable and column not in usable:
             found.append(finding("error", key, (
-                f"「{name}」の段: {column} をこの段の予測の時点で分かる"
-                "列 (known) にも入れてください。"
+                f"「{name}」の段: {column} はこの段の使えるデータの列に"
+                "ありません。前の段の出力を入れる列は、この段のデータの列"
+                "から選んでください。"
             )))
         if column in columns:
             found.append(finding("error", key, (

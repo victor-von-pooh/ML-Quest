@@ -186,6 +186,16 @@ def part_problem(problem: dict, part: Union[str, int]) -> dict:
             projected[key] = chosen.pop(key)
     projected["ml"]["parts"] = [chosen]
 
+    # 前の段からつないだ列は, この段の予測の時点で分かる列 (推論では前の段の
+    # 予測を受け取る). 画面で選び直させないように, ここで足す
+    linked = linked_columns(problem, index)
+    information = projected.setdefault("information", {}) if linked else None
+    if isinstance(information, dict):
+        given = information.get("known")
+        known = list(given) if isinstance(given, list) else []
+        information["known"] = known + [name for name in linked
+                                        if name not in known]
+
     # 最終の答えの段の名前は除き, 最後の段でなければ意思決定しない (比べる
     # 相手は段の答え)
     action = projected.get("action")
@@ -257,6 +267,7 @@ def merge_part(
     for key in PART_SECTIONS:
         if key in projected:
             chosen[key] = copy.deepcopy(projected[key])
+    drop_linked_known(chosen, original, linked_columns(problem, index))
     # 段の比べる相手は, 最後でない段なら action.current から (最後の段は元の
     # まま. 確認が知らせる)
     chosen.pop(PART_CURRENT, None)
@@ -290,6 +301,94 @@ def merge_part(
             merged.setdefault("action", {})["part"] = stage
 
     return merged
+
+
+def linked_columns(problem: Any, index: int) -> list[str]:
+    """
+    段のつなぎで, 前の段の出力を入れるこの段の列を返す関数
+
+    この段で予測する列と, この段の使える列 (答えてあれば) に無い列は除く
+    (どちらも確認がつなぎの error にする). 1 段目のつなぎは見ない (前の段が
+    無いので, 確認が error にする)
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    columns: list[str]
+        入力の列 (前後の空白を除き, 重ならない. つなぎが無ければ空)
+    """
+    # 手で崩したつなぎと列の名前は除く
+    part = parts_of(problem)[index]
+    links = part.get("from") if isinstance(part, dict) and index else None
+    information = part.get("information") if isinstance(part, dict) else None
+    given = (information.get("columns") if isinstance(information, dict)
+             else None)
+    usable = given if isinstance(given, list) and given else None
+    own = part_outputs(problem, index)
+    columns: list[str] = []
+    for link in links if isinstance(links, list) else []:
+        name = link.get("column") if isinstance(link, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            continue
+        name = name.strip()
+        if name in own or name in columns or (
+            usable is not None and name not in usable
+        ):
+            continue
+        columns.append(name)
+
+    return columns
+
+
+def drop_linked_known(chosen: dict, original: Any, linked: list[str]) -> None:
+    """
+    part_problem が分かる列に足したつなぎの列を, 戻す段の答えから除く関数
+
+    元の段の分かる列に初めからあった列は残す (つなぎを消した後も, ユーザーが
+    選んだ答えとして残るように). chosen を書き換える
+
+    Parameters
+    ----------
+    chosen: dict
+        戻す段の答え
+    original: Any
+        元の段の答え
+    linked: list[str]
+        つなぎの列 (linked_columns)
+
+    Returns
+    ----------
+    None
+    """
+    # つなぎが無いか, 分かる列が並びでなければそのまま
+    information = chosen.get("information")
+    if not linked or not isinstance(information, dict) or not isinstance(
+        information.get("known"), list
+    ):
+        return
+    before = original.get("information") if isinstance(
+        original, dict
+    ) else None
+    had = isinstance(before, dict) and "known" in before
+    kept = before.get("known") if had and isinstance(before, dict) else None
+    kept = kept if isinstance(kept, list) else []
+    known = [name for name in information["known"]
+             if name not in linked or name in kept]
+
+    # 元に無かった項目は, 空になれば作らない
+    if known or had:
+        information["known"] = known
+    else:
+        information.pop("known")
+    if not information and not (isinstance(original, dict)
+                                and "information" in original):
+        chosen.pop("information")
 
 
 def get_part(problem: dict) -> Optional[Any]:

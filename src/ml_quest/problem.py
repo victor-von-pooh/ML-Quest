@@ -1364,8 +1364,8 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
         problem, index
     ):
         raise ValueError(
-            "最後の段の比べる相手は、今のやり方 (action.current) で答えて"
-            "ください。"
+            "最後の段の比べる相手は、「今のやり方をデータでどう書きますか」"
+            "で答えてください。"
         )
     if index is None and is_part_item(local):
         raise ValueError(
@@ -1478,8 +1478,8 @@ def clean_links(value: Any, key: str) -> Optional[list[dict]]:
         if not all(isinstance(name, str) and name.strip()
                    for name in names):
             raise ValueError(
-                f"{key} の組は、前の段の名前 (part)、前の段の出力の列 "
-                "(output)、この段の入力の列 (column) を全て書いてください。"
+                f"{key} の組は、前の段の名前、前の段の出力の列、この段の"
+                "入力の列を全て書いてください。"
             )
         links.append(dict(zip(("part", "output", "column"),
                               [str(name).strip() for name in names])))
