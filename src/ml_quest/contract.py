@@ -19,7 +19,7 @@ TIME_DTYPE = "int64"
 # ML-ModelControl の同梱の例の書き換える引数 (example_args) と同じ名前
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
-    "users": "学習用の利用者の数",
+    "users": "学習用のユーザーの数",
     "items": "学習用のアイテムの数",
     "levels": "学ぶ水準の数",
     "observations": "観測の要素の数",
@@ -118,9 +118,9 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
         inputs = [entry(FEATURE_INPUT, row, "features")]
         outputs = [entry(RECON_OUTPUT, "入力と同じ形の再構成", "features")]
     elif kind == "rank":
-        inputs = [entry(USER_INPUT, "利用者の番号のワンホット", "users"),
+        inputs = [entry(USER_INPUT, "ユーザーの番号のワンホット", "users"),
                   entry(ITEM_INPUT, "アイテムの番号のワンホット", "items")]
-        outputs = [entry(SCORE_OUTPUT, "利用者とアイテムの全ての組の点数の表")]
+        outputs = [entry(SCORE_OUTPUT, "ユーザーとアイテムの全ての組の点数の表")]
     elif kind == "group":
         inputs = [entry(FEATURE_INPUT, row, "features", label=encoded)]
         outputs = [entry(EMBEDDING_OUTPUT, "行の埋め込み"),

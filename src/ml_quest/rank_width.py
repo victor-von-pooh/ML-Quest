@@ -70,7 +70,7 @@ def read_reactions(
     before = len(reactions)
     reactions = reactions.dropna(subset=["user", "item", "time"])
     if len(reactions) < before:
-        notes.append(f"利用者、アイテムか時刻が欠損した {before - len(reactions)} "
+        notes.append(f"ユーザー、アイテムか時刻が欠損した {before - len(reactions)} "
                      "行を除きました。")
     if "reaction" in reactions:
         strength = pd.to_numeric(reactions["reaction"], errors="coerce")

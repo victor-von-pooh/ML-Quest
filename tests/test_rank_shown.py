@@ -183,7 +183,7 @@ def test_shown_training(tmp_path: Path) -> None:
     dataset = record_project(problem, project)["project"]["dataset"]
     encoding = rank_encoding(problem, dataset)
     assert sum(encoding["rows"].values()) == SHOWS
-    assert (f"利用者の数: {encoding['users']}, アイテムの数: "
+    assert (f"ユーザーの数: {encoding['users']}, アイテムの数: "
             f"{encoding['items']}. 反応: " + ", ".join(
                 f"{name} {rows} 行"
                 for name, rows in encoding["rows"].items())) in log

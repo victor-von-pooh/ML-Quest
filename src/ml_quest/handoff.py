@@ -59,7 +59,7 @@ MODEL_EXAMPLES = {
 # 列の予測でない役割の, ガードレール指標を推論の段階で数えないことの文
 # (要約の文. ML-Pathfinder の画面に出る)
 GUARD_BY_USER = (
-    "ガードレール指標は推論の段階では数えません。確かめるのは利用者です "
+    "ガードレール指標は推論の段階では数えません。確かめるのはユーザーです "
     "(確認と運用で、書いた測り方で測ります)。"
 )
 
@@ -2048,7 +2048,7 @@ def describe(
     rank = rank_of(problem)
     if rank and rank["user"] and rank["item"]:
         sentences.append(
-            f"並べ方: 利用者 ({rank['user']}) ごとにアイテム ({rank['item']}) を"
+            f"並べ方: ユーザー ({rank['user']}) ごとにアイテム ({rank['item']}) を"
             + (f"上位 {rank['k']} 件" if rank["k"] else "上位から")
             + "並べる"
             + (f" (反応の時刻 {rank['time']} の順に分けて確かめる)"
