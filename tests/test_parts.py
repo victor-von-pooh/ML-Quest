@@ -17,7 +17,7 @@ from ml_quest import (
 from ml_quest.handoff import drop_columns
 from ml_quest.parts import chained_key
 from ml_quest.problem import set_value
-from ml_quest.questions import PART_CURRENT_TEXTS
+from ml_quest.questions import PART, PART_CURRENT_TEXTS
 
 # 傘の課題の気象の記録の列
 COLUMNS = ["日付", "降水量", "平均気温", "平均湿度", "雲量", "傘"]
@@ -295,6 +295,83 @@ def test_chained_questions() -> None:
     assert by_id["action.part"]["value"] == "傘"
     assert by_id["ml.parts.1.from"]["answered"]
     assert part_outputs(umbrella_problem(), 1) == ["傘"]
+
+
+def test_asked_questions() -> None:
+    """
+    飛ばすと後の結果が変わる任意の問いに, 流れで問う印 (ask) が付くことを
+    確かめる関数
+
+    正解の列と段のつなぎ, 意思決定, データの分け方を変える任意の問いだけが
+    印を持つ. 段に分けた問題でも, 段ごとの問いに印が付く. 当たりのクラスは,
+    行動を決めない意思決定を答えた後だけ印が外れる (ask_when で外れる場合).
+    7 の意思決定にまだ答えていなければ印が付く
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 印は全ての問いが真偽値で持ち, 真は組の問いだけ
+    from ml_quest.questions import ASKED, QUESTIONS
+
+    assert all(isinstance(question["ask"], bool) for question in QUESTIONS)
+    by_id = {question["id"]: question for question in QUESTIONS}
+    assert ASKED == {
+        f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
+        f"{PART}.split_time_column", f"{PART}.group_column",
+    }
+    assert all(not by_id[key]["required"] for key in ASKED)
+    assert {key for key, question in by_id.items()
+            if question["ask"]} == ASKED
+
+    # 他の問いを出すかどうかにしか関わらない問いには付けない
+    for key in ("issue.guard.name", f"{PART}.consumer",
+                f"{PART}.autonomous", f"{PART}.collect"):
+        assert by_id[key]["ask"] is False, key
+
+    # 段に分けた問題の問いにも印が付く (段のつなぎに効く, まとめて予測する列)
+    items = {item["id"]: item for item in questions(umbrella_problem())}
+    assert all(isinstance(item["ask"], bool) for item in items.values())
+    assert items["ml.parts.0.target.extra"]["ask"] is True
+    assert items["ml.parts.1.split_time_column"]["ask"] is True
+    assert items["ml.parts.1.group_column"]["ask"] is True
+    assert items["ml.parts.1.id"]["ask"] is False
+    assert items["issue.pain"]["ask"] is False
+
+    # 当たりのクラスは, 行動を決めないと答えた分類では問わない (問いは
+    # 出たまま. 最後でない段も意思決定しないので問わない)
+    assert items["ml.parts.1.positive"]["applies"] is True
+    assert items["ml.parts.1.positive"]["ask"] is False
+    assert "ask_when" not in items["ml.parts.1.positive"]
+
+    # 振り分けると答えると, 最後の段の当たりのクラスだけを問う
+    problem = answer(umbrella_problem(), "action.decision", {
+        "type": "triage", "miss_cost": 10, "false_alarm_cost": 1,
+    })
+    items = {item["id"]: item for item in questions(problem)}
+    assert items["ml.parts.1.positive"]["ask"] is True
+
+    # 段が 1 つの問題で, 7 にまだ答えていなければ問う (5 は 7 より先に
+    # 答えるので, 答えるまで問わないと, 後で振り分けると答えても戻らない)
+    single = answer(part_problem(problem, 1), "action.decision", None)
+    assert get_value(single, "action.decision") is None
+    items = {item["id"]: item for item in questions(single)}
+    assert items[f"{PART}.positive"]["ask"] is True
+
+    # 行動を決めないと答えたら問わず, 振り分けると答えたら問う
+    single = answer(single, "action.decision", {"type": "none"})
+    items = {item["id"]: item for item in questions(single)}
+    assert items[f"{PART}.positive"]["applies"] is True
+    assert items[f"{PART}.positive"]["ask"] is False
+    single = answer(single, "action.decision", {
+        "type": "triage", "miss_cost": 10, "false_alarm_cost": 1,
+    })
+    items = {item["id"]: item for item in questions(single)}
+    assert items[f"{PART}.positive"]["ask"] is True
 
 
 def test_chained_answers() -> None:

@@ -1058,6 +1058,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False,
      "when": [*COLUMN_TARGET,
               {"id": f"{PART}.task", "equals": "classification"}],
+     "ask_when": [{"any": [
+         {"id": "action.decision.type", "filled": False},
+         {"id": "action.decision.type", "in": ["select", "triage"]},
+     ]}],
      "title": "当たりのクラスはどれですか (2 クラスの分類で行動を決める場合)",
      "help": "行動の対象になるクラス。例: 解約、不良。"},
     {"id": f"{PART}.time_column", "section": 5, "kind": "column",
@@ -1358,10 +1362,25 @@ ONE_LINE = {
     f"{PART}.ready.model", f"{PART}.ready.weights", f"{PART}.ready.sha256",
 }
 
-# 答えの欄の形 (文の問いだけ multiline が真か偽. 他の種類の問いは偽)
+# 任意でも, 流れの中で一度は問う問い. 飛ばすと, 使う人が気付かないまま
+# 後の結果 (正解の列と段のつなぎ, 意思決定, データの分け方) が変わるため.
+# 他の問いを出すかどうかにしか関わらない問いは, 飛ばしても後の問いが
+# 出ないだけなので含めない (問う回数を増やさないため). ask_when のある
+# 問いは, その条件を満たすときだけ問う (当たりのクラスは, 7 で行動を
+# 決めない意思決定を答えた後は問わない. 学習の見逃しと空振りの表が
+# 出ないだけのため. 7 は 5 より後に答えるので, まだ答えていなければ問う)
+ASKED = {
+    f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
+    f"{PART}.split_time_column", f"{PART}.group_column",
+}
+
+# 答えの欄の形 (文の問いだけ multiline が真か偽. 他の種類の問いは偽) と,
+# 流れで問うか (任意の問いだけ ask が真か偽. 必須の問いは偽)
 for question in QUESTIONS:
     question["multiline"] = (question["kind"] == "text"
                              and question["id"] not in ONE_LINE)
+    question["ask"] = (not question["required"]
+                       and question["id"] in ASKED)
 
 # 問いの識別子から問い
 BY_ID = {question["id"]: question for question in QUESTIONS}
@@ -1370,13 +1389,14 @@ BY_ID = {question["id"]: question for question in QUESTIONS}
 # 番号は段ごとに替え, 選択肢は段の答えから作る
 PART_NAME_QUESTION: dict[str, Any] = {
     "id": "ml.parts.0.id", "section": 5, "kind": "text", "required": True,
-    "multiline": False, "title": "この段の名前は何ですか",
+    "multiline": False, "ask": False,
+    "title": "この段の名前は何ですか",
     "help": "段を見分ける名前です。問題の中で重ならない名前にします。"
             "例: 3 日後の天気、傘。",
 }
 PART_LINKS_QUESTION: dict[str, Any] = {
     "id": "ml.parts.0.from", "section": 5, "kind": "links", "required": True,
-    "multiline": False,
+    "multiline": False, "ask": False,
     "title": "前の段の出力のどれを、この段の入力に使いますか",
     "help": "前の段の出力の列と、この段の入力の列を組にします。入力の列は、"
             "この段の予測の時点で分かる列にも入れます。学習では本当の観測で"
@@ -1397,7 +1417,8 @@ PART_CURRENT_TEXTS: dict[str, str] = {
 }
 FINAL_PART_QUESTION: dict[str, Any] = {
     "id": "action.part", "section": 7, "kind": "choice", "required": True,
-    "multiline": False, "title": "最終の答えは、どの段の出力から決めますか",
+    "multiline": False, "ask": False,
+    "title": "最終の答えは、どの段の出力から決めますか",
     "help": "決めることの損得は、この段の出力に当てはめます。最後の段を"
             "選びます (前の段の出力は次の段が使うため)。",
 }
