@@ -17,7 +17,7 @@ from ml_quest import (
 from ml_quest.handoff import drop_columns
 from ml_quest.parts import chained_key
 from ml_quest.problem import set_value
-from ml_quest.questions import PART_CURRENT_TEXTS
+from ml_quest.questions import PART, PART_CURRENT_TEXTS
 
 # 傘の課題の気象の記録の列
 COLUMNS = ["日付", "降水量", "平均気温", "平均湿度", "雲量", "傘"]
@@ -299,11 +299,11 @@ def test_chained_questions() -> None:
 
 def test_asked_questions() -> None:
     """
-    答えで後が変わる任意の問いに, 流れで問う印 (ask) が付くことを確かめる
-    関数
+    飛ばすと後の結果が変わる任意の問いに, 流れで問う印 (ask) が付くことを
+    確かめる関数
 
-    他の問いの条件 (when) が見る任意の問いは, 全て印を持つ. 段に分けた問題
-    でも, 段ごとの問いに印が付く
+    正解の列と段のつなぎ, 意思決定, データの分け方を変える任意の問いだけが
+    印を持つ. 段に分けた問題でも, 段ごとの問いに印が付く
 
     Parameters
     ----------
@@ -313,38 +313,29 @@ def test_asked_questions() -> None:
     ----------
     None
     """
-    # 印は全ての問いが真偽値で持ち, 真は任意の問いだけ
+    # 印は全ての問いが真偽値で持ち, 真は組の問いだけ
     from ml_quest.questions import ASKED, QUESTIONS
 
     assert all(isinstance(question["ask"], bool) for question in QUESTIONS)
     by_id = {question["id"]: question for question in QUESTIONS}
+    assert ASKED == {
+        f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
+        f"{PART}.split_time_column", f"{PART}.group_column",
+    }
     assert all(not by_id[key]["required"] for key in ASKED)
     assert {key for key, question in by_id.items()
             if question["ask"]} == ASKED
 
-    # 他の問いの条件が見る任意の問いは, 全て流れで問う
-    seen: set[str] = set()
-
-    def walk(condition: object) -> None:
-        if isinstance(condition, list):
-            for item in condition:
-                walk(item)
-        elif isinstance(condition, dict):
-            if "id" in condition:
-                seen.add(condition["id"])
-            for key in ("any", "all", "none"):
-                walk(condition.get(key, []))
-
-    for question in QUESTIONS:
-        walk(question.get("when", []))
-    optional = {key for key in seen
-                if key in by_id and not by_id[key]["required"]}
-    assert optional <= ASKED, optional - ASKED
+    # 他の問いが出るかにしか効かない問いには付けない
+    for key in ("issue.guard.name", f"{PART}.consumer",
+                f"{PART}.autonomous", f"{PART}.collect"):
+        assert by_id[key]["ask"] is False, key
 
     # 段に分けた問題の問いにも印が付く (段のつなぎに効く, まとめて予測する列)
     items = {item["id"]: item for item in questions(umbrella_problem())}
     assert all(isinstance(item["ask"], bool) for item in items.values())
     assert items["ml.parts.0.target.extra"]["ask"] is True
+    assert items["ml.parts.1.positive"]["ask"] is True
     assert items["ml.parts.1.id"]["ask"] is False
     assert items["issue.pain"]["ask"] is False
 

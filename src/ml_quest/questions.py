@@ -1358,13 +1358,13 @@ ONE_LINE = {
     f"{PART}.ready.model", f"{PART}.ready.weights", f"{PART}.ready.sha256",
 }
 
-# 任意でも, 流れの中で一度は問う問い. 答えで後が変わるため (他の問いが
-# 出るか, 正解の列と段のつなぎ, 意思決定, 分割)
+# 任意でも, 流れの中で一度は問う問い. 飛ばすと, 使う人が気付かないまま
+# 後の結果 (正解の列と段のつなぎ, 意思決定, データの分け方) が変わるため.
+# 他の問いが出るかにしか効かない問いは, 飛ばしても後の問いが出ないだけ
+# なので含めない (問う回数を増やさないため)
 ASKED = {
-    "issue.guard.name", f"{PART}.autonomous", f"{PART}.collect",
-    f"{PART}.varied", f"{PART}.rank.shown", f"{PART}.consumer",
     f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
-    f"{PART}.group_column", f"{PART}.split_time_column",
+    f"{PART}.split_time_column", f"{PART}.group_column",
 }
 
 # 答えの欄の形 (文の問いだけ multiline が真か偽. 他の種類の問いは偽) と,
