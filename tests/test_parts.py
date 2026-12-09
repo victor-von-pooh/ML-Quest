@@ -475,7 +475,8 @@ def test_chain_findings() -> None:
     cases = [
         ({"part": "雨", "output": "降水量", "column": "降水量"}, "前の段"),
         ({"part": "天気", "output": "雲量", "column": "降水量"}, "出力"),
-        ({"part": "天気", "output": "降水量", "column": "雲量"}, "known"),
+        ({"part": "天気", "output": "降水量", "column": "風速"},
+         "使えるデータの列"),
         ({"part": "天気", "output": "降水量", "column": "傘"}, "予測する列"),
         (links[1], "2 つの出力"),
     ]
@@ -507,6 +508,110 @@ def test_chain_findings() -> None:
     found = [item for item in check(broken) if item["level"] == "error"]
     assert [item["id"] for item in found] == ["ml.parts.0.horizon"]
     assert found[0]["message"].startswith("「天気」の段: ")
+
+
+def test_linked_columns_are_known() -> None:
+    """
+    つないだ列を, 分かる列に選ばなくてもその段の分かる列として扱い,
+    戻すときは元の答えに足さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 分かる列を答えていない段でも, つないだ列は分かる列で, error は無い
+    problem = umbrella_problem()
+    problem = answer(problem, "ml.parts.1.information.known", None)
+    assert "known" not in problem["ml"]["parts"][1]["information"]
+    assert active_value(problem, "ml.parts.1.information.known") == [
+        "降水量", "平均気温", "平均湿度"
+    ]
+    assert errors_of(problem) == []
+    assert not any("known" in item["message"] for item in check(problem))
+    assert handoff(problem, "傘")["data"]["known"] == [
+        "降水量", "平均気温", "平均湿度"
+    ]
+
+    # 足した列は戻さない. 元から選んでいた列と, ほかに選んだ列は残す
+    umbrella = part_problem(problem, "傘")
+    assert merge_part(problem, "傘", umbrella) == problem
+    chosen = answer(problem, "ml.parts.1.information.known",
+                    ["降水量", "雲量"])
+    assert chosen["ml"]["parts"][1]["information"]["known"] == ["雲量"]
+    full = umbrella_problem()
+    assert full["ml"]["parts"][1]["information"]["known"] == [
+        "降水量", "平均気温", "平均湿度"
+    ]
+    assert merge_part(full, "傘", part_problem(full, "傘")) == full
+
+    # 前の段の分かる列には足さない. 予測する列と使えない列は足さない
+    assert part_problem(problem, "天気")["information"]["known"] == ["日付"]
+    broken = copy.deepcopy(problem)
+    broken["ml"]["parts"][1]["from"] = [
+        {"part": "天気", "output": "降水量", "column": "傘"},
+        {"part": "天気", "output": "平均気温", "column": "風速"},
+        {"part": "天気", "output": "平均湿度", "column": " 平均湿度 "},
+    ]
+    assert part_problem(broken, "傘")["information"]["known"] == [
+        "平均湿度"
+    ]
+
+    # 使える列を答えていなければ, つないだ列を全て足す
+    empty = copy.deepcopy(problem)
+    empty["ml"]["parts"][1]["information"].pop("columns")
+    assert part_problem(empty, "傘")["information"]["known"] == [
+        "降水量", "平均気温", "平均湿度"
+    ]
+
+    # つなぎを消すと, つないでいた列は分かる列から消える (つないだ後に
+    # 選んだ列も保存しないので, 選び直す)
+    chosen = answer(problem, "ml.parts.1.information.known",
+                    ["降水量", "平均気温", "平均湿度"])
+    unlinked = answer(chosen, "ml.parts.1.from", [
+        {"part": "天気", "output": "降水量", "column": "降水量"}
+    ])
+    assert active_value(unlinked, "ml.parts.1.information.known") == [
+        "降水量"
+    ]
+
+
+def test_linked_column_in_unused() -> None:
+    """
+    つないだ列が使わない列にもあるとき, つないだ列の文で外すよう知らせる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 分からない列と使ってはいけない列の問いごとに 1 件. 一般の「両方に
+    # あります」は出さない
+    problem = umbrella_problem()
+    problem = answer(problem, "ml.parts.1.information.known", None)
+    problem = answer(problem, "ml.parts.1.information.unknown",
+                     ["日付", "雲量", "降水量", "平均気温"])
+    problem = answer(problem, "ml.parts.1.information.forbidden",
+                     ["平均湿度"])
+    found = [item for item in check(problem) if item["level"] == "error"]
+    assert [item["id"] for item in found] == [
+        "ml.parts.1.information.unknown",
+        "ml.parts.1.information.forbidden",
+    ]
+    assert found[0]["message"] == (
+        "「傘」の段: 降水量、平均気温 は前の段からつないだ列なので、予測する"
+        "ときに分かっている列になります。使わない列から外してください。"
+    )
+    assert "平均湿度 は前の段から" in found[1]["message"]
+    assert not any("両方にあります" in item["message"]
+                   for item in check(problem))
 
 
 def test_previous_part_must_predict_columns() -> None:

@@ -3,8 +3,8 @@ import re
 from typing import Any, Optional
 
 from ml_quest.parts import (
-    PART_CURRENT, PART_SECTIONS, chained_key, is_chained, part_key,
-    part_name, part_outputs, part_problem, parts_of
+    PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
+    part_key, part_name, part_outputs, part_problem, parts_of
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS,
@@ -181,6 +181,9 @@ COLUMN_LISTS = ["information.columns", f"{PART}.series_by",
                 "information.forbidden", f"{PART}.group.columns",
                 f"{PART}.anomaly.columns", f"{PART}.uplift.columns",
                 f"{PART}.price.columns", f"{PART}.demand.columns"]
+
+# 使わない列の問い (information の下. 分からない列と使ってはいけない列)
+UNUSED_KEYS = ("unknown", "forbidden")
 
 
 def finding(level: str, key: str, message: str) -> dict:
@@ -3295,7 +3298,7 @@ def chained_check(problem: dict) -> list[dict]:
     found = []
     for index in range(count):
         name = part_name(problem, index)
-        for item in check(part_problem(problem, index)):
+        for item in check(unlinked_unused(problem, index)):
             key = str(item["id"])
             if key == "action.current" and index < count - 1:
                 found.append(finding(
@@ -3377,8 +3380,9 @@ def chain_findings(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "warning", f"ml.parts.{count - 1}.{PART_CURRENT}",
-            f"「{names[-1]}」の段: 最後の段の比べる相手は今のやり方 "
-            "(action.current) に書くので、この段の current は使いません。"
+            f"「{names[-1]}」の段: 最後の段の比べる相手は「今のやり方を"
+            "データでどう書きますか」で答えるので、この段に書いた比べる"
+            "相手は使いません。"
         ))
 
     # 1 段目のつなぎ (前の段が無い)
@@ -3436,9 +3440,10 @@ def link_findings(
                          "を選んでください。")]
         return found
 
-    # 前の段の出力, この段の使える列, 重なり
+    # 前の段の出力, この段の使える列, 重なり (つないだ列は part_problem が
+    # この段の分かる列に足すので, 分かる列には選ばせない)
     projected = part_problem(problem, index)
-    known = active_value(projected, "information.known") or []
+    usable = active_value(projected, "information.columns") or []
     own = part_outputs(problem, index)
     found = []
     columns: list[str] = []
@@ -3463,16 +3468,18 @@ def link_findings(
                 f"「{name}」の段: {column} はこの段で予測する列なので、"
                 "入力にできません。"
             )))
-        elif column not in known:
+        elif usable and column not in usable:
             found.append(finding("error", key, (
-                f"「{name}」の段: {column} をこの段の予測の時点で分かる"
-                "列 (known) にも入れてください。"
+                f"「{name}」の段: {column} は「使えるデータの列」に"
+                "ありません。前の段の出力を入れる列は、「使えるデータの列」"
+                "から選んでください。"
             )))
         if column in columns:
             found.append(finding("error", key, (
                 f"「{name}」の段: {column} に 2 つの出力をつないでいます。"
             )))
         columns.append(column)
+    found += linked_unused_findings(problem, index, name)
     found.append(finding(
         "info", key,
         f"「{name}」の段は、学習では本当の観測で学び、推論では前の段の予測を"
@@ -3480,6 +3487,79 @@ def link_findings(
         "なることがあります。"
     ))
     found += mixed_time_findings(problem, index, names, links)
+
+    return found
+
+
+def unlinked_unused(problem: dict, index: int) -> dict:
+    """
+    段の確認に渡す, 1 つの段だけを持つ問題の設定を返す関数
+
+    つないだ列を使わない列 (分からない列, 使ってはいけない列) から除く.
+    part_problem はつないだ列を分かる列に足すので, そのままでは「両方に
+    あります」になる. つないだ列の重なりは linked_unused_findings が
+    つないだ列の文で知らせる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    projected: dict
+        段が 1 つの問題の設定 (確認だけに使う)
+    """
+    # 使わない列の並びからつないだ列を除く
+    projected = part_problem(problem, index)
+    linked = linked_columns(problem, index)
+    information = projected.get("information")
+    if linked and isinstance(information, dict):
+        for key in UNUSED_KEYS:
+            names = information.get(key)
+            if isinstance(names, list):
+                information[key] = [name for name in names
+                                    if name not in linked]
+
+    return projected
+
+
+def linked_unused_findings(
+    problem: dict, index: int, name: str
+) -> list[dict]:
+    """
+    つないだ列が使わない列にもある段を知らせる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号
+    name: str
+        段の名前
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (使わない列の問いごとに error が 1 件か, 空)
+    """
+    # 分からない列と使ってはいけない列の問いごと
+    found: list[dict] = []
+    projected = part_problem(problem, index)
+    linked = linked_columns(problem, index)
+    for key in UNUSED_KEYS:
+        names = active_value(projected, f"information.{key}") or []
+        both = [column for column in linked if column in names]
+        if both:
+            found.append(finding(
+                "error", f"ml.parts.{index}.information.{key}",
+                f"「{name}」の段: {'、'.join(both)} は前の段からつないだ列"
+                "なので、予測するときに分かっている列になります。使わない列"
+                "から外してください。"
+            ))
 
     return found
 
