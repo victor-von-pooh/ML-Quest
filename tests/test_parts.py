@@ -327,7 +327,7 @@ def test_asked_questions() -> None:
     assert {key for key, question in by_id.items()
             if question["ask"]} == ASKED
 
-    # 他の問いが出るかにしか効かない問いには付けない
+    # 他の問いを出すかどうかにしか関わらない問いには付けない
     for key in ("issue.guard.name", f"{PART}.consumer",
                 f"{PART}.autonomous", f"{PART}.collect"):
         assert by_id[key]["ask"] is False, key
