@@ -303,7 +303,8 @@ def test_asked_questions() -> None:
     確かめる関数
 
     正解の列と段のつなぎ, 意思決定, データの分け方を変える任意の問いだけが
-    印を持つ. 段に分けた問題でも, 段ごとの問いに印が付く
+    印を持つ. 段に分けた問題でも, 段ごとの問いに印が付く. 当たりのクラスは,
+    対象を選ぶか振り分けると答えたときだけ印が付く (when で出ない場合)
 
     Parameters
     ----------
@@ -335,9 +336,34 @@ def test_asked_questions() -> None:
     items = {item["id"]: item for item in questions(umbrella_problem())}
     assert all(isinstance(item["ask"], bool) for item in items.values())
     assert items["ml.parts.0.target.extra"]["ask"] is True
-    assert items["ml.parts.1.positive"]["ask"] is True
+    assert items["ml.parts.1.split_time_column"]["ask"] is True
+    assert items["ml.parts.1.group_column"]["ask"] is True
     assert items["ml.parts.1.id"]["ask"] is False
     assert items["issue.pain"]["ask"] is False
+
+    # 当たりのクラスは, 意思決定しない分類では問わない (問いは出たまま)
+    assert items["ml.parts.1.positive"]["applies"] is True
+    assert items["ml.parts.1.positive"]["ask"] is False
+    assert "ask_when" not in items["ml.parts.1.positive"]
+
+    # 振り分けると答えると, 最後の段の当たりのクラスだけを問う
+    problem = answer(umbrella_problem(), "action.decision", {
+        "type": "triage", "miss_cost": 10, "false_alarm_cost": 1,
+    })
+    items = {item["id"]: item for item in questions(problem)}
+    assert items["ml.parts.1.positive"]["ask"] is True
+
+    # 段が 1 つの問題でも, 対象を選ぶか振り分けるときだけ問う
+    single = answer(part_problem(problem, 1), "action.decision",
+                    {"type": "none"})
+    items = {item["id"]: item for item in questions(single)}
+    assert items[f"{PART}.positive"]["applies"] is True
+    assert items[f"{PART}.positive"]["ask"] is False
+    single = answer(single, "action.decision", {
+        "type": "triage", "miss_cost": 10, "false_alarm_cost": 1,
+    })
+    items = {item["id"]: item for item in questions(single)}
+    assert items[f"{PART}.positive"]["ask"] is True
 
 
 def test_chained_answers() -> None:

@@ -643,7 +643,8 @@ def questions(problem: dict) -> list[dict]:
     for question in QUESTIONS:
         value = get_value(problem, question["id"])
         item = {key: item for key, item in question.items()
-                if key not in ("when", "choices", "title_metric")}
+                if key not in ("when", "ask_when", "choices",
+                               "title_metric")}
         metric = METRIC_TITLES.get(str(get_value(
             problem, f"{PART}.evaluation.metric"
         )))
@@ -653,6 +654,10 @@ def questions(problem: dict) -> list[dict]:
         item["value"] = copy.deepcopy(value)
         item["answered"] = is_answered(value)
         item["applies"] = applies(problem, question)
+        # 流れで問う印は, ask_when の条件を満たすときだけ残す
+        item["ask"] = question["ask"] and applies(
+            problem, {"when": question.get("ask_when")}
+        )
         items.append(item)
 
     return items

@@ -1058,6 +1058,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False,
      "when": [*COLUMN_TARGET,
               {"id": f"{PART}.task", "equals": "classification"}],
+     "ask_when": [{"id": "action.decision.type",
+                   "in": ["select", "triage"]}],
      "title": "当たりのクラスはどれですか (2 クラスの分類で行動を決める場合)",
      "help": "行動の対象になるクラス。例: 解約、不良。"},
     {"id": f"{PART}.time_column", "section": 5, "kind": "column",
@@ -1361,7 +1363,10 @@ ONE_LINE = {
 # 任意でも, 流れの中で一度は問う問い. 飛ばすと, 使う人が気付かないまま
 # 後の結果 (正解の列と段のつなぎ, 意思決定, データの分け方) が変わるため.
 # 他の問いが出るかにしか効かない問いは, 飛ばしても後の問いが出ないだけ
-# なので含めない (問う回数を増やさないため)
+# なので含めない (問う回数を増やさないため). ask_when のある問いは, その
+# 条件を満たすときだけ問う (当たりのクラスは, 7 で対象を選ぶか振り分けると
+# 答えたときだけ. 意思決定しない分類では, 学習の見逃しと空振りの表が
+# 出ないだけなので問わない)
 ASKED = {
     f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
     f"{PART}.split_time_column", f"{PART}.group_column",
