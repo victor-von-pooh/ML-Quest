@@ -1478,7 +1478,7 @@ def clean_links(value: Any, key: str) -> Optional[list[dict]]:
         if not all(isinstance(name, str) and name.strip()
                    for name in names):
             raise ValueError(
-                f"{key} の組は、前の段の名前、前の段の出力の列、この段の"
+                "段のつなぎの組は、前の段の名前、前の段の出力の列、この段の"
                 "入力の列を全て書いてください。"
             )
         links.append(dict(zip(("part", "output", "column"),

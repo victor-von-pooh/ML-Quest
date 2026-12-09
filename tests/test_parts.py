@@ -560,6 +560,59 @@ def test_linked_columns_are_known() -> None:
         "平均湿度"
     ]
 
+    # 使える列を答えていなければ, つないだ列を全て足す
+    empty = copy.deepcopy(problem)
+    empty["ml"]["parts"][1]["information"].pop("columns")
+    assert part_problem(empty, "傘")["information"]["known"] == [
+        "降水量", "平均気温", "平均湿度"
+    ]
+
+    # つなぎを消すと, つないでいた列は分かる列から消える (つないだ後に
+    # 選んだ列も保存しないので, 選び直す)
+    chosen = answer(problem, "ml.parts.1.information.known",
+                    ["降水量", "平均気温", "平均湿度"])
+    unlinked = answer(chosen, "ml.parts.1.from", [
+        {"part": "天気", "output": "降水量", "column": "降水量"}
+    ])
+    assert active_value(unlinked, "ml.parts.1.information.known") == [
+        "降水量"
+    ]
+
+
+def test_linked_column_in_unused() -> None:
+    """
+    つないだ列が使わない列にもあるとき, つないだ列の文で外すよう知らせる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 分からない列と使ってはいけない列の問いごとに 1 件. 一般の「両方に
+    # あります」は出さない
+    problem = umbrella_problem()
+    problem = answer(problem, "ml.parts.1.information.known", None)
+    problem = answer(problem, "ml.parts.1.information.unknown",
+                     ["日付", "雲量", "降水量", "平均気温"])
+    problem = answer(problem, "ml.parts.1.information.forbidden",
+                     ["平均湿度"])
+    found = [item for item in check(problem) if item["level"] == "error"]
+    assert [item["id"] for item in found] == [
+        "ml.parts.1.information.unknown",
+        "ml.parts.1.information.forbidden",
+    ]
+    assert found[0]["message"] == (
+        "「傘」の段: 降水量、平均気温 は前の段からつないだ列なので、予測する"
+        "ときに分かっている列になります。使わない列から外してください。"
+    )
+    assert "平均湿度 は前の段から" in found[1]["message"]
+    assert not any("両方にあります" in item["message"]
+                   for item in check(problem))
+
 
 def test_previous_part_must_predict_columns() -> None:
     """
