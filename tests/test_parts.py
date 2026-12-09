@@ -304,7 +304,8 @@ def test_asked_questions() -> None:
 
     正解の列と段のつなぎ, 意思決定, データの分け方を変える任意の問いだけが
     印を持つ. 段に分けた問題でも, 段ごとの問いに印が付く. 当たりのクラスは,
-    対象を選ぶか振り分けると答えたときだけ印が付く (when で出ない場合)
+    行動を決めない意思決定を答えた後だけ印が外れる (ask_when で外れる場合).
+    7 の意思決定にまだ答えていなければ印が付く
 
     Parameters
     ----------
@@ -341,7 +342,8 @@ def test_asked_questions() -> None:
     assert items["ml.parts.1.id"]["ask"] is False
     assert items["issue.pain"]["ask"] is False
 
-    # 当たりのクラスは, 意思決定しない分類では問わない (問いは出たまま)
+    # 当たりのクラスは, 行動を決めないと答えた分類では問わない (問いは
+    # 出たまま. 最後でない段も意思決定しないので問わない)
     assert items["ml.parts.1.positive"]["applies"] is True
     assert items["ml.parts.1.positive"]["ask"] is False
     assert "ask_when" not in items["ml.parts.1.positive"]
@@ -353,9 +355,15 @@ def test_asked_questions() -> None:
     items = {item["id"]: item for item in questions(problem)}
     assert items["ml.parts.1.positive"]["ask"] is True
 
-    # 段が 1 つの問題でも, 対象を選ぶか振り分けるときだけ問う
-    single = answer(part_problem(problem, 1), "action.decision",
-                    {"type": "none"})
+    # 段が 1 つの問題で, 7 にまだ答えていなければ問う (5 は 7 より先に
+    # 答えるので, 答えるまで問わないと, 後で振り分けると答えても戻らない)
+    single = answer(part_problem(problem, 1), "action.decision", None)
+    assert get_value(single, "action.decision") is None
+    items = {item["id"]: item for item in questions(single)}
+    assert items[f"{PART}.positive"]["ask"] is True
+
+    # 行動を決めないと答えたら問わず, 振り分けると答えたら問う
+    single = answer(single, "action.decision", {"type": "none"})
     items = {item["id"]: item for item in questions(single)}
     assert items[f"{PART}.positive"]["applies"] is True
     assert items[f"{PART}.positive"]["ask"] is False

@@ -1058,8 +1058,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False,
      "when": [*COLUMN_TARGET,
               {"id": f"{PART}.task", "equals": "classification"}],
-     "ask_when": [{"id": "action.decision.type",
-                   "in": ["select", "triage"]}],
+     "ask_when": [{"any": [
+         {"id": "action.decision.type", "filled": False},
+         {"id": "action.decision.type", "in": ["select", "triage"]},
+     ]}],
      "title": "当たりのクラスはどれですか (2 クラスの分類で行動を決める場合)",
      "help": "行動の対象になるクラス。例: 解約、不良。"},
     {"id": f"{PART}.time_column", "section": 5, "kind": "column",
@@ -1364,9 +1366,9 @@ ONE_LINE = {
 # 後の結果 (正解の列と段のつなぎ, 意思決定, データの分け方) が変わるため.
 # 他の問いを出すかどうかにしか関わらない問いは, 飛ばしても後の問いが
 # 出ないだけなので含めない (問う回数を増やさないため). ask_when のある
-# 問いは, その条件を満たすときだけ問う (当たりのクラスは, 7 で対象を
-# 選ぶか振り分けると答えたときだけ. 意思決定しない分類では, 学習の
-# 見逃しと空振りの表が出ないだけなので問わない)
+# 問いは, その条件を満たすときだけ問う (当たりのクラスは, 7 で行動を
+# 決めない意思決定を答えた後は問わない. 学習の見逃しと空振りの表が
+# 出ないだけのため. 7 は 5 より後に答えるので, まだ答えていなければ問う)
 ASKED = {
     f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
     f"{PART}.split_time_column", f"{PART}.group_column",
