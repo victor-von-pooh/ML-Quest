@@ -497,7 +497,7 @@ EXPORTABLE_IDS = {
     "issue.guard.counted",
     "decomposition", "action.who", "action.when", "action.what",
     "action.decision", "action.basis", "action.terms.action",
-    "action.terms.unit", "ml.constraints",
+    "action.terms.unit", "action.terms.loss_unit", "ml.constraints",
     "ml.parts.0.what", "ml.parts.0.item", "ml.parts.0.baseline",
     "ml.parts.0.consumer", "ml.parts.0.downstream",
     "ml.parts.0.evaluation.link", "ml.parts.0.evaluation.current",

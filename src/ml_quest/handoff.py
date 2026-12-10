@@ -338,13 +338,13 @@ def terms_of(problem: dict) -> Optional[dict]:
     Returns
     ----------
     terms: Optional[dict]
-        action (行動の言い方), unit (数え方). 答えていない項目は
-        None で, どちらも答えていなければ全体が None
+        action (行動の言い方), unit (数え方), loss_unit (損の単位).
+        答えていない項目は None で, どれも答えていなければ全体が None
     """
     # 意思決定の無い問題や不要になった問いの古い答えは使わない
     terms = {
         key: text_or_none(active_value(problem, f"action.terms.{key}"))
-        for key in ("action", "unit")
+        for key in ("action", "unit", "loss_unit")
     }
     if all(text is None for text in terms.values()):
         return None

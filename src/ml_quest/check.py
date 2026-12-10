@@ -16,8 +16,8 @@ from ml_quest.questions import (
     FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES, GROUP_TAKEN, GUARD_COUNTS,
     HORIZON_MODES, METHODS, METRICS, NOT_COUNTED, OUTPUTS, PART,
     PRICE_ASSIGNED, QUESTIONS, READY_LIBRARIES, ROLES, SIMULATORS,
-    TARGET_KINDS, TARGET_SOURCES, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
-    UPLIFT_OUTCOMES, V1_METRICS, VARIED
+    TARGET_KINDS, TARGET_SOURCES, TERMS_PARTICLES, UNITS, UPLIFT_ASSIGNED,
+    UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 
 # その他の指標の名前 (学習の記録の名前と曲線のファイルの名前)
@@ -43,6 +43,21 @@ EXPORTABLE_ERRORS = (
     f"{PART}.consumer", f"{PART}.downstream", f"{PART}.evaluation.link",
     f"{PART}.evaluation.current"
 )
+
+# 結論の文に使う言葉が空のときの確認の文 (対象を選ぶと振り分ける. 推論の
+# 段階が結論と見込みの損を課題の言葉で書けないため)
+TERMS_MISSING = {
+    "action": "決めた行動の言い方が空です。結論が「150 件のうち 30 件を{verb}"
+              "」のような決まった文になり、何をするかが伝わりません。「を"
+              "読む」「に連絡する」のように書いてください",
+    "unit": "行動の対象の数え方が空です。結論の数が「件」のままになり、何を"
+            "数えたかが伝わりません。「本」「人」のように書いてください",
+    "loss_unit": "損得の値の単位が空です。見込みの損が数だけになり、何の量"
+                 "かが伝わりません。「分」「円」のように書いてください",
+}
+
+# 結論の文が決まった文になるときの動詞 (推論の段階の既定)
+TERMS_VERBS = {"select": "選ぶ", "triage": "回す"}
 
 # 0 から 1 の割合の指標の, 画面の呼び方
 RATE_NAMES = {"accuracy": "正解率", "iou": "IoU "}
@@ -1093,6 +1108,51 @@ def check_decision(problem: dict) -> list[dict]:
     return found
 
 
+def check_terms(problem: dict) -> list[dict]:
+    """
+    結論の文に使う言葉 (行動の言い方, 数え方, 損の単位) を確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認
+    """
+    # 対象を選ぶと振り分けるは, 結論が件数と見込みの損の文になるので, 空の
+    # 言葉を見直してもらう
+    found: list[dict] = []
+    decision = active_value(problem, "action.decision") or {}
+    kind = decision.get("type") if isinstance(decision, dict) else None
+    if kind in TERMS_VERBS:
+        for key, message in TERMS_MISSING.items():
+            text = active_value(problem, f"action.terms.{key}")
+            if not (isinstance(text, str) and text.strip()):
+                found.append(finding(
+                    "warning", f"action.terms.{key}",
+                    message.format(verb=TERMS_VERBS[kind])
+                ))
+
+    # 助詞から始まらない行動の言い方 (推論の段階が頭に「に」を足すと
+    # 「30 件に読む」のように崩れる)
+    action = active_value(problem, "action.terms.action")
+    if isinstance(action, str) and action.strip() and (
+        action.strip()[0] not in TERMS_PARTICLES
+    ):
+        found.append(finding(
+            "warning", "action.terms.action",
+            f"行動の言い方「{action.strip()}」が助詞から始まっていません。"
+            "推論の段階が頭に「に」を足すので、「30 件に読む」のように結論"
+            "の文が崩れることがあります。「を読む」のように、助詞 (に、を、"
+            "へ、で、と、の) から書いてください"
+        ))
+
+    return found
+
+
 def column_amount(field: str, value: str, columns: list[str]) -> list[dict]:
     """
     列の名前で書いた損得の値を確かめる関数
@@ -1461,6 +1521,7 @@ def check(problem: dict) -> list[dict]:
         found += check_policy_guards(problem)
         found += check_evaluation(problem)
         found += check_consumer(problem)
+        found += check_terms(problem)
     found = [item for level in ("error", "warning", "info")
              for item in found if item["level"] == level]
 
