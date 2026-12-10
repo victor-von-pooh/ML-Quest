@@ -7,8 +7,8 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, attach_data, example_problem, make_project, project_error,
-    recipe_from, record_project
+    answer, attach_data, decision_threshold, example_problem, make_project,
+    project_error, recipe_from, record_project
 )
 
 # 学習と推論の一式まで通すのに要るもの (CI の train のジョブで入れる)
@@ -256,21 +256,23 @@ def read_outcomes(run: Path, split: str) -> dict:
     assert table["name"] == f"outcomes_{split}"
     assert table["split"] == split and table["kind"] == "table"
     assert table["columns"] == ["rows", "hit", "miss", "false_alarm",
-                                "pass", "positive"]
+                                "pass", "positive", "threshold"]
     assert len(table["rows"]) == 1
 
     return table["rows"][0]
 
 
-@pytest.mark.parametrize("positive, written", [
-    ("yes", '"yes"'), (None, "None"), ("1.0", '"1"'),
+@pytest.mark.parametrize("positive, written, threshold", [
+    ("yes", '"yes"', "0.3125"), (None, "None", "None"),
+    ("1.0", '"1"', "0.3125"),
 ])
 def test_outcomes_positive_written(
-    tmp_path: Path, positive: object, written: str
+    tmp_path: Path, positive: object, written: str, threshold: str
 ) -> None:
     """
-    分類の雛形が, 問題の当たりのクラスを見逃しと空振りの表のために書き込む
-    ことを確かめる関数 (答えていなければ None, 1.0 は 1)
+    分類の雛形が, 問題の当たりのクラスと損得から決めた境目を, 見逃しと空振り
+    の表のために書き込むことを確かめる関数 (答えていなければ None, 1.0 は
+    1. 対象を選ぶ型の境目は等しい確率で行動しない)
 
     Parameters
     ----------
@@ -280,6 +282,8 @@ def test_outcomes_positive_written(
         問題の当たりのクラスの答え
     written: str
         学習のスクリプトに書く値の式
+    threshold: str
+        学習のスクリプトに書く境目の式
 
     Returns
     ----------
@@ -295,9 +299,53 @@ def test_outcomes_positive_written(
     script = (tmp_path / "train.py").read_text(encoding="utf-8")
     compile(script, "train.py", "exec")
     assert f"POSITIVE_CLASS = {written}\n" in script
-    assert "save_outcomes(experiment, split, pred, y, classes)" in script
+    assert f"THRESHOLD = {threshold}\n" in script
+    assert "THRESHOLD_INCLUSIVE = False\n" in script
+    assert ("save_outcomes(experiment, split, pred, probability, y, "
+            "classes)") in script
     assert "見逃しと空振りの表は書きません" in script
     assert "save_target_errors" not in script
+    assert all(len(line) <= 79 for line in script.splitlines())
+
+
+@pytest.mark.parametrize("decision, threshold, inclusive", [
+    ({"type": "triage", "miss_cost": 5, "false_alarm_cost": 1},
+     "0.16666666666666666", "True"),
+    ({"type": "triage", "miss_cost": "miss", "false_alarm_cost": 1},
+     "None", "False"),
+    ({"type": "none"}, "None", "False"),
+])
+def test_outcomes_threshold_written(
+    tmp_path: Path, decision: dict, threshold: str, inclusive: str
+) -> None:
+    """
+    分類の雛形の見逃しと空振りの表の境目が, 推論の段階と同じ損の比から決まる
+    ことを確かめる関数 (振り分けは境目と等しい確率で回す. 損を列の名前で
+    書いた場合と, 意思決定しない場合は境目を書かない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    decision: dict
+        問題の意思決定
+    threshold: str
+        学習のスクリプトに書く境目の式
+    inclusive: str
+        学習のスクリプトに書く, 境目と等しい確率で行動するかの式
+
+    Returns
+    ----------
+    None
+    """
+    # 解約の見本の意思決定を変える (データは入れない)
+    problem = example_problem("解約の引き止め")
+    problem["action"]["decision"] = decision
+    make_project(problem, tmp_path, accept_errors=True)
+    script = (tmp_path / "train.py").read_text(encoding="utf-8")
+    compile(script, "train.py", "exec")
+    assert f"THRESHOLD = {threshold}\n" in script
+    assert f"THRESHOLD_INCLUSIVE = {inclusive}\n" in script
     assert all(len(line) <= 79 for line in script.splitlines())
 
 
@@ -341,24 +389,28 @@ def test_trivial_classification(tmp_path: Path) -> None:
     assert dataset.info["classes"][number] == "no"
     x, y = dataset.tensors("test")
     with torch.no_grad():
-        pred = trained_model(run)(x).argmax(dim=1)
+        output = trained_model(run)(x)
+    pred = output.argmax(dim=1)
     assert row == {"rows": len(y), "correct": int((pred == y).sum()),
                    "trivial_correct": int((y == number).sum()),
                    "trivial_answer": "no"}
     assert 0 < row["trivial_correct"] < row["rows"]
 
-    # 当たりのクラス (yes) についての見逃しと空振りの表. 当たりの数は判定の
-    # 表と同じ
+    # 当たりのクラス (yes) についての見逃しと空振りの表. 答えは問題の損得
+    # から決めた境目 (1500 / (24000 × 0.2)) より大きい確率の行
     outcomes = read_outcomes(run, "test")
     positive = dataset.info["classes"].index("yes")
-    actual, chosen = y == positive, pred == positive
+    threshold = decision_threshold(problem["action"]["decision"])["value"]
+    assert threshold == 0.3125
+    probability = torch.nn.Softmax(dim=1)(output)[:, positive]
+    actual, chosen = y == positive, probability > threshold
     assert outcomes == {
         "rows": len(y), "hit": int((actual & chosen).sum()),
         "miss": int((actual & ~chosen).sum()),
         "false_alarm": int((~actual & chosen).sum()),
         "pass": int((~actual & ~chosen).sum()), "positive": "yes",
+        "threshold": threshold,
     }
-    assert outcomes["hit"] + outcomes["pass"] == row["correct"]
     assert not (run / "evaluations" / "target_errors_test.json").exists()
 
     # 学習の記録のテスト用の正解率と同じ当たりの数, README の案内

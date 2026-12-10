@@ -31,8 +31,8 @@
 | [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder) (問題の設定) | 問い (`questions`, `answer`), 確認 (`check`), 要約 (`describe`), データの候補 (`attach_data`, `inspect_data`), 損得の値の幅 (`decision_sensitivity`), 雛形の書き出し (`make_project`, `record_project`), 問題の例 (`example_problem`. テストで使う) |
 | ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), レシピの下書きと反映し (`recipe_from`, `apply_recipe`), グループの選び方の反映 (`apply_group`) |
 | ML-CreateArchitecture (モデルの作成・選定) | モデルの作成・選定の受け渡しの値 (出力の大きさ, 役割に合う雛形 `example`. 雛形は `model_example` でも求まる), 学習のプロジェクトにおけるモデルの定義の保存場所 |
-| ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (雛形を使わない学習でも使う, 監視する指標と向き), 必要な機能, 書き出した学習のプロジェクト, 結果の良し悪しの判定 (`ml_quest.verdict`) |
-| ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 結果の良し悪しの判定 (`ml_quest.verdict`), 書き出した学習のプロジェクトの記録 (`project_of`), 有効な問いの答え (`active_value`) |
+| ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (雛形を使わない学習でも使う, 監視する指標と向き), 必要な機能, 書き出した学習のプロジェクト, 結果の良し悪しの判定 (`ml_quest.verdict`), 意思決定の境目 (`decision_threshold`. 見逃しと空振りの表の `threshold` と同じ値) |
+| ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 結果の良し悪しの判定 (`ml_quest.verdict`), 書き出した学習のプロジェクトの記録 (`project_of`), 有効な問いの答え (`active_value`), 意思決定の当てはめ方 (行動するかを決める境目 `decision_threshold` と, 結論が最新の答えかまとめて振り分けた結果か `conclusion_scope`) |
 
 このライブラリが依存するのは, データの候補を出すときに使う ML-EDA (任意) だけ. 書き出した学習のスクリプトは, ML-EDA, ML-ModelControl, ML-Found, ML-Inference を使う.
 

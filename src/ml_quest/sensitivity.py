@@ -1,6 +1,7 @@
 import math
 from typing import Any, Optional
 
+from ml_quest.apply import THRESHOLD_NAMES, decision_threshold
 from ml_quest.check import (
     amount_range, check_decision, is_finite, location_message, range_text,
     uplift_range
@@ -30,13 +31,9 @@ MAX_POINTS = 21
 # 件数の項目 (幅の点を整数にそろえる)
 COUNT_FIELDS = ("budget", "capacity")
 
-# 決め方の値の名前 (型ごと. 対象を選ぶ型は効果の渡し方ごと)
-RULE_NAMES = {
-    "quantity": "置く分位点の水準",
-    "share": "得になる当たりの確率の下限",
-    "uplift": "得になる確率の差の大きさの下限",
-    "triage": "回す確率のしきい値",
-}
+# 決め方の値の名前 (型ごと. 対象を選ぶ型は効果の渡し方ごと. 当てはめ方の
+# 境目の名前と同じ)
+RULE_NAMES = THRESHOLD_NAMES
 
 # 振り分けのやり方の名前 (今のやり方と, 予測の要らない素朴なやり方)
 PLAN_NAMES = {"current": "今のやり方", "none": "どれも回さない",
@@ -428,7 +425,7 @@ def rule_name(decision: dict) -> str:
 
 def rule_value(decision: dict) -> Optional[float]:
     """
-    損得の値から決め方の値を求める関数 (ML-Inference の決め方と同じ式)
+    損得の値から決め方の値を求める関数 (境目の decision_threshold の値)
 
     Parameters
     ----------
@@ -441,30 +438,11 @@ def rule_value(decision: dict) -> Optional[float]:
         量は under / (under + over) (丸めない水準. ML-Inference は百分位
         に丸めて分位点を選ぶ), 対象を選ぶは cost / (value × effect)
         (確率の差は cost / value), 振り分けは false_alarm / (miss +
-        false_alarm). 列で書いた値があれば None
+        false_alarm). 列で書いた値があるか, 境目が決まらなければ None
     """
-    # 使う値が全て数のときだけ (確率の差は効果を使わない)
-    kind = decision["type"]
-    uplift = decision.get("effect_kind") == "uplift"
-    names = {"quantity": ("under_cost", "over_cost"),
-             "select": ("value", "cost") if uplift else (
-                 "value", "cost", "effect"
-             ),
-             "triage": ("miss_cost", "false_alarm_cost")}[kind]
-    if not all(is_finite(decision.get(name)) for name in names):
-        return None
-    if kind == "quantity":
-        under, over = decision["under_cost"], decision["over_cost"]
-        value = under / (under + over)
-        return value
-    if kind == "triage":
-        miss, alarm = decision["miss_cost"], decision["false_alarm_cost"]
-        value = alarm / (miss + alarm)
-        return value
-    worth = decision["value"]
-    if not uplift:
-        worth *= decision["effect"]
-    value = decision["cost"] / worth
+    # 当てはめ方の境目と同じ値
+    threshold = decision_threshold(decision)
+    value = None if threshold is None else threshold["value"]
 
     return value
 

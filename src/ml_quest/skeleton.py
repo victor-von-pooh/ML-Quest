@@ -13,6 +13,7 @@ from ml_quest.anomaly_skeleton import (
     ANOMALY_DATASET, ANOMALY_LIBRARIES, anomaly_config, anomaly_name,
     anomaly_readme, anomaly_script
 )
+from ml_quest.apply import decision_threshold
 from ml_quest.baseline_skeleton import (
     EVALUATION_PREFIX, baseline_code, baseline_note, baseline_reason,
     predict_log, reported_code, reported_current, reported_hint,
@@ -661,8 +662,10 @@ def save_trivial(
     model = model.cpu().eval()
     x, y = dataset.tensors(split)
     with torch.no_grad():
-        pred = model(x).argmax(dim=1)
-    save_outcomes(experiment, split, pred, y, classes)
+        output = model(x)
+    pred = output.argmax(dim=1)
+    probability = nn.Softmax(dim=1)(output)
+    save_outcomes(experiment, split, pred, probability, y, classes)
     rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
         "trivial_correct": int((y == answer).sum()),
@@ -705,14 +708,23 @@ def save_trivial(
 # (1.0 など) は整数の形の文字 (1) にする)
 POSITIVE_CLASS = $positive
 
+# 問題の損得から決めた, 当たりのクラスの確率の境目 (ML-Quest の
+# decision_threshold. 推論の段階が行動を決める境目と同じ). 境目と同じ確率で
+# 行動するか. 境目が決まらなければ None で, 予測が最も大きいクラスで数える
+THRESHOLD = $threshold
+THRESHOLD_INCLUSIVE = $inclusive
+
 
 def save_outcomes(
     experiment: Experiment, split: str, pred: torch.Tensor,
-    y: torch.Tensor, classes: list
+    probability: torch.Tensor, y: torch.Tensor, classes: list
 ) -> None:
     """
     2 クラスで当たりのクラスが分かるとき, 正解と答えの組ごとの行の数を,
     見逃しと空振りの表 (evaluations/outcomes_<分割>.json. 1 行) に書く関数
+
+    答えは, 問題の損得から決めた境目 (THRESHOLD) があれば当たりのクラスの
+    確率と境目で決め, 無ければ予測が最も大きいクラスにする
 
     Parameters
     ----------
@@ -722,6 +734,8 @@ def save_outcomes(
         評価した分割 (test か valid)
     pred: torch.Tensor
         モデルの答えのクラス番号 (予測が最も大きいクラス)
+    probability: torch.Tensor
+        クラスごとの確率 (行の数, クラスの数)
     y: torch.Tensor
         正解のクラス番号
     classes: list
@@ -747,22 +761,36 @@ def save_outcomes(
         return
     number = names.index(POSITIVE_CLASS)
 
-    # 正解と答えが当たりのクラスかの 4 つの組の数
+    # 答え (境目があれば当たりのクラスの確率と境目で)
     actual = y == number
-    chosen = pred == number
+    if THRESHOLD is None:
+        chosen = pred == number
+        rule = "予測が最も大きいクラスを答えとした"
+    else:
+        positive = probability[:, number]
+        chosen = positive >= THRESHOLD if THRESHOLD_INCLUSIVE else (
+            positive > THRESHOLD
+        )
+        rule = (f"当たりのクラスの確率が {THRESHOLD:.1%} "
+                f"{'以上' if THRESHOLD_INCLUSIVE else 'より大きい'}行を"
+                "当たりのクラスと答えた (問題の損得から決めた境目)")
+
+    # 正解と答えが当たりのクラスかの 4 つの組の数
     row = {
         "rows": int(y.shape[0]), "hit": int((actual & chosen).sum()),
         "miss": int((actual & ~chosen).sum()),
         "false_alarm": int((~actual & chosen).sum()),
         "pass": int((~actual & ~chosen).sum()), "positive": POSITIVE_CLASS,
+        "threshold": THRESHOLD,
     }
     save_evaluation(
         experiment, f"outcomes_{split}", [row], split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
         f"({POSITIVE_CLASS}) について、正解と答えの組み合わせごとに数えた"
-        "行の数。hit は正解も答えも当たりのクラス、miss は正解だけが当たり"
-        "のクラス (見逃し)、false_alarm は答えだけが当たりのクラス (空振り)"
-        "、pass はどちらも当たりのクラスでない行。"
+        f"行の数。{rule}。hit は正解も答えも当たりのクラス、miss は正解だけ"
+        "が当たりのクラス (見逃し)、false_alarm は答えだけが当たりのクラス "
+        "(空振り)、pass はどちらも当たりのクラスでない行。threshold は答え"
+        "を決めた確率の境目 (無ければ null)。"
     )
 $baseline
 '''
@@ -1304,6 +1332,31 @@ COLUMN_LIBRARIES = ["eda", "modelcontrol", "inference"]
 EXPERIMENT = "# 普段使う差分 (書かなければ基準のまま)\n{}\n"
 
 
+def outcome_threshold(decision: Optional[dict]) -> Optional[dict]:
+    """
+    見逃しと空振りの表の答えを決める, 当たりのクラスの確率の境目を返す関数
+
+    Parameters
+    ----------
+    decision: Optional[dict]
+        受け渡しの推論の意思決定 (損得と制約に直すところが残れば None)
+
+    Returns
+    ----------
+    threshold: Optional[dict]
+        decision_threshold の境目 (比べる値が当たりの確率で, 当たりのクラス
+        が決まっているときだけ. 他は None)
+    """
+    # 推論の段階に渡す意思決定と同じ値から (崩れた損得は使わない)
+    threshold = decision_threshold(decision)
+    if threshold is None or threshold["measure"] != "probability" or (
+        decision.get("positive") in (None, "")
+    ):
+        return None
+
+    return threshold
+
+
 def literal(value: Any) -> str:
     """
     値を, 学習のスクリプトに書ける Python の式にする関数
@@ -1538,11 +1591,18 @@ def training_script(
     if task == "classification":
         # 当たりのクラスは, 入れたデータの確認と同じく 1 と 1.0 を同じ文字に
         positive = active_value(problem, f"{PART}.positive")
+        threshold = outcome_threshold(inference["decision"])
         body = Template(CLASSIFICATION_STEP).substitute(
             baseline=baseline, reported=call, no_test=no_test,
             positive=literal(None if positive in (None, "") else label_text(
                 number_or_text(str(positive))
-            ))
+            )),
+            threshold=literal(None if threshold is None else (
+                threshold["value"]
+            )),
+            inclusive=literal(
+                threshold is not None and threshold["inclusive"]
+            )
         )
         scaling = "分類は番号のまま"
         scale_lines = "    center, scale = 0.0, 1.0"
