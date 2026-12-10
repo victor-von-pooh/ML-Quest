@@ -191,10 +191,14 @@ def test_terms_warnings() -> None:
     ----------
     None
     """
-    # 見本は答えていないので, 3 つの問いをそれぞれ指す見直す (選ぶの既定の
-    # 動詞)
+    # 見本は全て答えてあるので, 言葉の確認は無い
     problem = example_problem(CHURN)
     assert problem["action"]["decision"]["type"] == "select"
+    assert terms_findings(problem) == []
+
+    # 空にすると, 3 つの問いをそれぞれ指す見直す (選ぶの既定の動詞)
+    for key in TERMS_KEYS:
+        problem = answer(problem, key, "")
     found = terms_findings(problem)
     assert {item["id"] for item in found} == set(TERMS_KEYS)
     assert all(item["level"] == "warning" for item in found)
