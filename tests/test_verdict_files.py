@@ -14,6 +14,7 @@ import pytest
 from ml_quest import verdict_files
 from ml_quest.verdict import BAD_SHAPE, NOT_RECORDED, UNREADABLE
 from ml_quest.verdict_files import (
+    MAX_COMPARE_FILES,
     MAX_EVALUATION_BYTES,
     evaluation_problem,
     read_plain_file,
@@ -481,3 +482,96 @@ def test_skipped_names_and_order(tmp_path: Path) -> None:
     assert [path.name for path in paths] == sorted(
         path.name for path in paths
     ) == ["trivial_test.json", "trivial_valid.json"]
+
+
+def test_read_verdict_from_diff_table(tmp_path: Path) -> None:
+    """
+    trivial_<分割> の評価が無い実験は, 比べる相手との差の表を読んで判定し,
+    大きいファイルは読まないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    path = write_evaluation(run_dir, "group_stability", [{
+        "ari": 0.9, "ari_baseline": 0.8, "ari_diff": 0.1
+    }], "all")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["baseline"] = "列の特徴をそのまま k-means で分けたグループ"
+    data["better"] = {"ari": "higher", "other": "higher", "ari_diff": "up"}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    verdict = read_verdict(run_dir)
+    assert verdict.level == "good" and verdict.split == "all"
+    assert verdict.text == (
+        "全てのデータで数えたグループの一致 (調整ランド指数) は 0.9 で、列の特徴を"
+        "そのまま k-means で分けたグループ (0.8) より良い値でした。"
+    )
+
+    # 説明の長い 1 行の表も, 評価のタブと同じ上限までは読む
+    data["description"] = "x" * (1024 * 1024)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert read_verdict(run_dir).level == "good"
+
+    # 上限を超える大きさのファイルは読まない
+    data["description"] = "x" * MAX_EVALUATION_BYTES
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert read_verdict(run_dir).reason == NOT_RECORDED
+
+
+def test_compare_files_cached_and_limited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    差の表を探すときは, 変わっていないファイルを読み直さず, 名前の順に
+    先頭の MAX_COMPARE_FILES 個だけを見ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        読んだ回数を数えるため
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    path = write_evaluation(run_dir, "group_stability", [{
+        "ari": 0.9, "ari_baseline": 0.8, "ari_diff": 0.1
+    }], "all")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["better"] = {"ari_diff": "higher"}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    calls: list[str] = []
+    original = verdict_files.load_evaluations
+
+    def counted(folder: Path, files: list[Path], *args: Any,
+                **kwargs: Any) -> Any:
+        calls.extend(file.name for file in files)
+        return original(folder, files, *args, **kwargs)
+
+    monkeypatch.setattr(verdict_files, "load_evaluations", counted)
+
+    # 2 回目は読み直さない. 書き換えると読み直す
+    assert read_verdict(run_dir).level == "good"
+    assert read_verdict(run_dir).level == "good"
+    assert calls == ["group_stability.json"]
+    data["rows"][0]["ari_diff"] = -0.1
+    data["rows"][0]["ari"] = 0.7
+    path.write_text(json.dumps(data) + " " * 8, encoding="utf-8")
+    assert read_verdict(run_dir).level == "bad"
+    assert calls == ["group_stability.json"] * 2
+
+    # 名前の順で先頭の MAX_COMPARE_FILES 個より後ろの差の表は見ない
+    for index in range(MAX_COMPARE_FILES):
+        write_evaluation(run_dir, f"a{index:03d}", [{"x": 1}], "all")
+    calls.clear()
+    assert read_verdict(run_dir).reason == NOT_RECORDED
+    assert "group_stability.json" not in calls
