@@ -703,6 +703,54 @@ def test_project_error() -> None:
         assert str(raised.value) == message
 
 
+def test_project_error_without_label() -> None:
+    """
+    予測するの役割で正解の出どころが無いと, 書き出す前に理由とどうすれば
+    よいかを返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 列の予測と点群の予測は, 正解の出どころが無いと書き出せない
+    unlabeled = example_problem("総菜を作る量")
+    unlabeled["ml"]["parts"][0]["target"]["source"] = "none"
+    cloud = copy.deepcopy(unlabeled)
+    cloud["ml"]["parts"][0]["target"]["kind"] = "point_cloud"
+    cloud["ml"]["parts"][0]["evaluation"]["metric"] = "chamfer"
+    head = "正解の出どころが「無い」なので、予測するモデルを学習できません。"
+    expected = {
+        id(unlabeled): head + (
+            "正解があるなら、正解の出どころを選び直してください。正解が無い"
+            "なら、機械学習の役割を「クラスタリング」にすると、正解の無い"
+            "データをグループに分けられます。"
+        ),
+        # 点群は表でないので, クラスタリングでなく正解の用意を書く
+        id(cloud): head + (
+            "点群を予測するには、撮影ごとに正解の点群が要ります。用意できる"
+            "なら、正解の出どころを「対のファイル」にしてください。"
+        ),
+    }
+    for problem in (unlabeled, cloud):
+        assert project_error(problem) == expected[id(problem)]
+        with pytest.raises(ValueError) as raised:
+            make_project(problem, Path("/nonexistent-ml-quest-project"))
+        assert str(raised.value) == expected[id(problem)]
+
+    # 異常の検知は正解が無くても学ぶ. 出どころに答えていなければ, この
+    # 理由では止めない (答えていない問いは確認が出す)
+    anomaly = copy.deepcopy(unlabeled)
+    anomaly["ml"]["parts"][0]["target"]["kind"] = "anomaly"
+    unanswered = example_problem("総菜を作る量")
+    unanswered["ml"]["parts"][0]["target"].pop("source", None)
+    for problem in (anomaly, unanswered):
+        assert "学習できません" not in (project_error(problem) or "")
+
+
 def test_screen_names() -> None:
     """
     画面が写していた名前 (受け渡しの分割の名前, 今のやり方の書き方の名前)
