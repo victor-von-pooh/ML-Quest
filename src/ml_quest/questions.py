@@ -746,11 +746,12 @@ QUESTIONS: list[dict[str, Any]] = [
              "書けます。"},
     {"id": f"{PART}.unit", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": UNITS, "title": "1 件の単位は何ですか",
-     "help": "1 件が何かを記録します。表の列の予測で「まとまり」を選んだら、"
-             "まとまりを表す列 (撮影の番号など) を「同じ相手の行をまとめる列」"
-             "に答えてください。同じまとまりの行を、学習用とテスト用に分けずに"
-             "同じ分割に入れます。例: 表の 1 行、1 回の撮影 (まとまり)、"
-             "画像と正解の領域 (対)。"},
+     "help": "学習のときも推論のときも、モデルが 1 回に受け取るデータの形を"
+             "選びます。例: 表の 1 行、1 回の撮影 (まとまり)、画像と正解の"
+             "領域 (対)。表の列の予測で「まとまり」を選んだら、まとまりを"
+             "表す列 (撮影の番号など) を「同じ相手の行をまとめる列」に答えて"
+             "ください。同じまとまりの行を、学習用とテスト用に分けずに同じ側"
+             " (学習用かテスト用のどちらか一方) に入れます。"},
     {"id": f"{PART}.output", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": OUTPUTS,
      "title": "出力の形は何ですか",
@@ -813,9 +814,11 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
              "を決めるために、翌日の品ごとの売れる数。"},
-    {"id": f"{PART}.item", "section": 5, "kind": "text", "required": True,
-     "when": USES_ML, "title": "1 件は何ですか",
-     "help": "出力の単位。例: 店、品、日ごとの 1 行。"},
+    {"id": f"{PART}.item", "section": 5, "kind": "text", "required": False,
+     "when": USES_ML, "title": "1 件は、この課題では具体的に何ですか",
+     "help": "「1 件の単位」で選んだ 1 件が、この課題では何にあたるかを"
+             "書いてください。例: 店、品、日ごとの 1 行。書かなくても先へ"
+             "進めます。ほかの画面では使いません。"},
     {"id": f"{PART}.autonomous", "section": 5, "kind": "boolean",
      "required": False, "when": EFFECT,
      "title": "機械学習が続けて自分で行動を選びますか (方策)",
