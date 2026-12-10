@@ -1,3 +1,6 @@
+from ml_quest.apply import (
+    SCOPE_NAMES, THRESHOLD_NAMES, conclusion_scope, decision_threshold
+)
 from ml_quest.bridge import (
     apply_group, apply_recipe, recipe_from, resolve_choice
 )
@@ -47,14 +50,17 @@ __all__ = [
     "GROUP_ASSIGNED", "GROUP_TAKEN", "GUARD_COUNTS", "LEGACY_KEYS",
     "METHODS", "METRICS", "MODEL_EXAMPLES", "OUTPUTS", "PART",
     "PRICE_ASSIGNED", "QUESTIONS",
-    "ROLES", "SECTIONS", "SENSITIVITY_FIELDS", "SKELETON_TYPES", "SPLITS",
-    "TARGET_KINDS", "TARGET_SOURCES", "TASKS", "UNITS", "UPLIFT_ASSIGNED",
+    "ROLES", "SCOPE_NAMES", "SECTIONS", "SENSITIVITY_FIELDS",
+    "SKELETON_TYPES", "SPLITS", "TARGET_KINDS", "TARGET_SOURCES", "TASKS",
+    "THRESHOLD_NAMES", "UNITS", "UPLIFT_ASSIGNED",
     "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED", "VERSION_EXCLUDED",
     "active_value", "add_part", "answer", "answer_version", "apply_group",
     "apply_recipe", "attach_data", "chain_of", "check",
     "check_model_contract",
-    "column_model_applies", "column_model_example", "content_kind_of",
-    "decision_sensitivity", "decision_text", "describe", "example_problem",
+    "column_model_applies", "column_model_example", "conclusion_scope",
+    "content_kind_of",
+    "decision_sensitivity", "decision_text", "decision_threshold",
+    "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_chained", "is_items_part", "is_ready", "load_problem",
     "make_project", "merge_part",

@@ -1,12 +1,12 @@
-from decimal import Decimal
 import math
 import re
 from pathlib import PurePath
 from typing import Any, Optional, Union
 
+from ml_quest.apply import decision_threshold
 from ml_quest.check import (
     check, check_parts, env_id_of, is_anomaly_part, is_column_part,
-    is_demand_part, is_finite_number, is_generate_part, is_group_part,
+    is_demand_part, is_generate_part, is_group_part,
     is_items_part, is_pretrained_part, is_price_part, is_rank_part,
     is_ready_group_part, is_search_part, is_uplift_part, sha256_of,
     split_errors, undecided_columns
@@ -1482,35 +1482,6 @@ def demand_of(problem: dict) -> Optional[dict]:
     return demand
 
 
-def order_level(decision: Any) -> Optional[float]:
-    """
-    発注の判断の品切れの損と売れ残りの損から, 発注に使う水準 τ を求める
-    関数
-
-    Parameters
-    ----------
-    decision: Any
-        意思決定 (action.decision)
-
-    Returns
-    ----------
-    tau: Optional[float]
-        τ = shortage_cost / (shortage_cost + holding_cost) (10 進の表記
-        どおりに求めた値. 発注の判断でないか, 損が正の数でなければ None)
-    """
-    # 2 つの損が正の数の発注の判断だけ (10 進の表記どおり. ML-Inference の
-    # 水準の求め方と同じ)
-    if not isinstance(decision, dict) or decision.get("type") != "order":
-        return None
-    costs = [decision.get(key) for key in ("shortage_cost", "holding_cost")]
-    if not all(is_finite_number(value) and value > 0 for value in costs):
-        return None
-    shortage, holding = (Decimal(str(value)) for value in costs)
-    tau = float(shortage / (shortage + holding))
-
-    return tau
-
-
 def learned_levels(problem: dict) -> list[float]:
     """
     需要の予測と発注で学ぶ分位点の水準を決める関数
@@ -1531,9 +1502,9 @@ def learned_levels(problem: dict) -> list[float]:
     answered = active_value(problem, f"{PART}.demand.levels")
     levels = {float(level) for level in (answered or DEMAND_LEVELS)}
     levels.add(0.5)
-    tau = order_level(active_value(problem, "action.decision"))
-    if tau is not None:
-        levels.add(tau)
+    threshold = decision_threshold(active_value(problem, "action.decision"))
+    if threshold is not None and threshold["type"] == "order":
+        levels.add(threshold["value"])
     levels = sorted(levels)
 
     return levels
