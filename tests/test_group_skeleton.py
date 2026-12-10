@@ -739,6 +739,11 @@ def test_group_training(tmp_path: Path) -> None:
     assert list(centers["encoding"]["numeric"]) == ["spend", "visits"]
     task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
     assert (task["role"], task["output"]) == ("group", "cluster")
+    # 正解を使わずに学ぶので, 出どころは none (それを知らない古い ML-Found
+    # では既定の unknown)
+    from ml_found.experiment import task as found_task
+    expected = "none" if "none" in found_task.ORIGIN_TYPES else "unknown"
+    assert task["target"]["origin"]["type"] == expected
 
     # 群の要約の行は, ML-EDA の群の要約 (割り当てた群を labels で渡す) の
     # 行と, 安定性の他は同じ鍵, 順, 値

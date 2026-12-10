@@ -58,6 +58,7 @@ from ml_found import (
     Experiment, Trainer, load_project_config, save_evaluation,
     start_experiment, write_task
 )
+from ml_found.experiment import task as found_task
 
 # このプロジェクトのディレクトリ (ML-Found のプロジェクト)
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -70,6 +71,10 @@ PREDICT = $predict
 ROLE = "group"
 OUTPUT = "cluster"
 METHOD = $method
+
+# task.yaml の正解の出どころ. クラスタリングは正解を使わずに学ぶので none
+# (正解が無い). 書かないと既定の unknown (分からない) になる
+ORIGIN_TYPE = "none"
 
 # 表の読み方 (問題の手元のデータの読み方. ML-EDA の load_data に
 # 渡す. None は ML-EDA の推定)
@@ -1258,6 +1263,29 @@ def make_inference(
         experiment.logger.warning(f"推論パッケージの注意: {note}")
 
 
+def task_info() -> dict:
+    """
+    task.yaml に書く何の実験か (役割, 出力の形, まとめるもの, 作り方と
+    正解の出どころ) を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    task: dict
+        write_task に渡す辞書. 出どころ none を知らない古い ML-Found では,
+        出どころを書かない (既定の unknown になるが, 学習は止めない)
+    """
+    task: dict = {"role": ROLE, "output": OUTPUT, "what": PREDICT,
+                  "method": METHOD}
+    if ORIGIN_TYPE in getattr(found_task, "ORIGIN_TYPES", ()):
+        task["target"] = {"origin": {"type": ORIGIN_TYPE}}
+
+    return task
+
+
 def main() -> None:
     """
     表の行のエンコーダーを対照学習で学び, 埋め込みをグループに分けて, グループの安定性と
@@ -1312,8 +1340,7 @@ def main() -> None:
 
     # 何の実験か (役割, 出力の形, まとめるもの, 作り方は問題の設定から).
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
-    write_task(experiment, {"role": ROLE, "output": OUTPUT,
-                            "what": PREDICT, "method": METHOD})
+    write_task(experiment, task_info())
 
     # 行の数, 列の数, エンコード後の列数, グループの数
     experiment.logger.info(
