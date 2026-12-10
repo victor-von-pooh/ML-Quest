@@ -72,7 +72,9 @@ from ml_quest.rank_skeleton import (
 from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
-from ml_quest.questions import METHODS, METRICS, OUTPUTS, PART
+from ml_quest.questions import (
+    METHODS, METRICS, OUTPUTS, PART, ROLES, TARGET_SOURCES
+)
 from ml_quest.ready_group_skeleton import (
     READY_GROUP_PHOTOS, ready_group_config, ready_group_message,
     ready_group_readme, ready_group_script
@@ -2184,6 +2186,12 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
                    else ready_message(upgraded))
         return message, exportable
 
+    # 予測するの役割は正解を見て学ぶので, 正解の出どころが無いと学習
+    # できない (正解が無いか少しで学ぶ異常の検知は除く)
+    message = unlabeled_message(upgraded)
+    if message is not None:
+        return message, exportable
+
     # 既製の重みを元に学ぶ作り方は, 列の予測だけ (他の型の雛形は既製の
     # 重みを読む形を持たないので, 黙って一から学習しないように)
     method = active_value(upgraded, f"{PART}.method")
@@ -2259,6 +2267,55 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
     message = items_message(upgraded)
 
     return message, exportable
+
+
+# 正解の出どころが無いときに, 学習に要る正解 (表でない正解の種類だけ.
+# クラスタリングに進めないので, 用意する物を書く)
+UNLABELED_PAIRS = {
+    "point_cloud": "点群を予測するには、撮影ごとに正解の点群",
+    "mask": "画像の領域を予測するには、画像ごとに正解の領域",
+}
+
+
+def unlabeled_message(problem: dict) -> Optional[str]:
+    """
+    予測するの役割で, 正解の出どころが無いために書き出せない理由を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2. 既製のモデルをそのまま使う場合は除いた後)
+
+    Returns
+    ----------
+    message: Optional[str]
+        エラーメッセージ (予測するで正解の種類が異常でなく, 正解の出どころ
+        が無い場合. 他は None)
+    """
+    # 答えていない問いは見ない
+    if active_value(problem, f"{PART}.role") != "predict" or (
+        active_value(problem, f"{PART}.target.kind") == "anomaly"
+        or active_value(problem, f"{PART}.target.source") != "none"
+    ):
+        return None
+    none = choice_label(TARGET_SOURCES, "none")
+    message = f"正解の出どころが{none}なので、予測するモデルを学習できません。"
+    kind = active_value(problem, f"{PART}.target.kind")
+    if kind in UNLABELED_PAIRS:
+        # 点群と画像の領域は表でないので, クラスタリングには進めない.
+        # 入力ごとの正解のファイルを用意する道だけを書く
+        files = choice_label(TARGET_SOURCES, "files", short=True)
+        message += (f"{UNLABELED_PAIRS[kind]}が要ります。用意できるなら、"
+                    f"正解の出どころを{files}にしてください。")
+    elif kind in (None, "column"):
+        group = choice_label(ROLES, "group", short=True)
+        message += ("正解があるなら、正解の出どころを選び直してください。正解が"
+                    f"無いなら、機械学習の役割を{group}にすると、正解の無い"
+                    "データをグループに分けられます。")
+    else:
+        message += "正解があるなら、正解の出どころを選び直してください。"
+
+    return message
 
 
 def generate_message(problem: dict) -> Optional[str]:
