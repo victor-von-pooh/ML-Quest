@@ -544,6 +544,46 @@ def test_group_project(tmp_path: Path) -> None:
     assert "グループを作る表を置いてください" in done.stdout
 
 
+def test_group_task_info(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    書き出した train.py の task_info が, ML-Found が none を知っていれば
+    正解の出どころ none を書き, 知らない古い ML-Found では書かないことを
+    確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        ML-Found の出どころの一覧を差し替える
+
+    Returns
+    ----------
+    None
+    """
+    # 骨組みを書き出して読む
+    project = tmp_path / "project"
+    make_project(group_problem(), project)
+    names = load_script(project)
+    base = {"role": "group", "output": "cluster"}
+
+    # none を知っている ML-Found: 出どころ none を書く
+    known = SimpleNamespace(ORIGIN_TYPES=("process", "none", "unknown"))
+    monkeypatch.setitem(names, "found_task", known)
+    info = names["task_info"]()
+    assert {key: info[key] for key in base} == base
+    assert info["target"] == {"origin": {"type": "none"}}
+
+    # none を知らない古い ML-Found: 出どころを書かない
+    old = SimpleNamespace(ORIGIN_TYPES=("process", "unknown"))
+    monkeypatch.setitem(names, "found_task", old)
+    info = names["task_info"]()
+    assert {key: info[key] for key in base} == base
+    assert "target" not in info
+
+
 def test_group_functions(tmp_path: Path) -> None:
     """
     書き出した train.py の, k-means, 一致とまとまりの求め方, 列の符号化と
@@ -739,6 +779,13 @@ def test_group_training(tmp_path: Path) -> None:
     assert list(centers["encoding"]["numeric"]) == ["spend", "visits"]
     task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
     assert (task["role"], task["output"]) == ("group", "cluster")
+    # 正解を使わずに学ぶので, 出どころは none. none を知らない古い ML-Found
+    # では出どころを書かない (target の鍵ごと無い)
+    from ml_found.experiment import task as found_task
+    if "none" in found_task.ORIGIN_TYPES:
+        assert task["target"]["origin"]["type"] == "none"
+    else:
+        assert task.get("target") is None
 
     # 群の要約の行は, ML-EDA の群の要約 (割り当てた群を labels で渡す) の
     # 行と, 安定性の他は同じ鍵, 順, 値
