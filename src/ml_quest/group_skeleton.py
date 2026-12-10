@@ -1265,7 +1265,7 @@ def make_inference(
 
 def task_info() -> dict:
     """
-    task.yaml に書く何の実験か (役割, 出力の形, まとめるもの, 作り方と
+    task.yaml に書く何の実験か (役割, 出力の形, まとめるもの, 作り方,
     正解の出どころ) を返す関数
 
     Parameters
