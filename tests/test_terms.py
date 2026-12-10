@@ -14,7 +14,7 @@ TRIAGE = {"type": "triage", "miss_cost": 9, "false_alarm_cost": 1,
 # 対象を選ぶ意思決定がある見本 (解約しそうな会員に連絡する)
 CHURN = "解約の引き止め"
 
-# 結論の文に使う言葉の問いの識別子
+# 結論の文に使う言葉を聞く問いの識別子
 TERMS_KEYS = ("action.terms.action", "action.terms.unit",
               "action.terms.loss_unit")
 
@@ -180,8 +180,8 @@ def test_loss_unit_applies() -> None:
 
 def test_terms_warnings() -> None:
     """
-    対象を選ぶと振り分けるで, 結論の文に使う言葉が空なら見直す (warning)
-    を出し, 答えれば消えることを確かめる関数
+    対象を選ぶか振り分ける意思決定で, 結論の文に使う言葉が空なら確認
+    (warning) を出し, 答えれば消えることを確かめる関数
 
     Parameters
     ----------
@@ -196,22 +196,20 @@ def test_terms_warnings() -> None:
     assert problem["action"]["decision"]["type"] == "select"
     assert terms_findings(problem) == []
 
-    # 空にすると, 3 つの問いをそれぞれ指す見直す (選ぶの既定の動詞)
+    # 空にすると, 3 つの問いをそれぞれ指す確認 (warning) を出す
     for key in TERMS_KEYS:
         problem = answer(problem, key, "")
     found = terms_findings(problem)
     assert {item["id"] for item in found} == set(TERMS_KEYS)
     assert all(item["level"] == "warning" for item in found)
-    assert "30 件を選ぶ" in found[0]["message"]
 
-    # 振り分けるでも同じ (既定の動詞は回す). 空白だけの答えも空
+    # 振り分けるでも同じ. 空白だけの答えも空とみなす
     problem = answer(problem, "action.decision", {
         "type": "triage", "miss_cost": 10, "false_alarm_cost": 1,
         "capacity": 30})
     problem = answer(problem, "action.terms.unit", "  ")
     found = terms_findings(problem)
     assert {item["id"] for item in found} == set(TERMS_KEYS)
-    assert any("30 件を回す" in item["message"] for item in found)
 
     # 答えれば消える (「の」から始まる言い方も助詞から書いたことになる)
     problem = answer(problem, "action.terms.action", "の要旨を読む")
@@ -219,14 +217,15 @@ def test_terms_warnings() -> None:
     problem = answer(problem, "action.terms.loss_unit", "分")
     assert terms_findings(problem) == []
 
-    # 量を決める型は, 空でも見直すを出さない (結論が件数の文でないため)
+    # 量を決める型は, 空でも確認 (warning) を出さない (結論が件数の文で
+    # ないため)
     assert terms_findings(example_problem(DISHES)) == []
 
 
 def test_terms_particle() -> None:
     """
-    行動の言い方が助詞から始まらなければ見直す (warning) を出すことを
-    確かめる関数
+    対象を選ぶか振り分ける意思決定で, 行動の言い方が助詞から始まらなけれ
+    ば確認 (warning) を出し, 他の型では出さないことを確かめる関数
 
     Parameters
     ----------
@@ -236,11 +235,11 @@ def test_terms_particle() -> None:
     ----------
     None
     """
-    # 頭に書ける助詞の組 (「の要旨を読む」の「の」を含む)
+    # 頭に書ける助詞の組. 「の要旨を読む」と書けるように「の」を含む
     assert set(TERMS_PARTICLES) == set("にをへでとの")
 
-    # 助詞の無い言い方は, 量を決める型でも見直す
-    problem = answer(example_problem(DISHES), "action.terms.action", "読む")
+    # 対象を選ぶ型で, 助詞の無い言い方には確認 (warning) を出す
+    problem = answer(example_problem(CHURN), "action.terms.action", "読む")
     found = terms_findings(problem)
     assert [item["id"] for item in found] == ["action.terms.action"]
     assert found[0]["level"] == "warning"
@@ -251,11 +250,17 @@ def test_terms_particle() -> None:
         problem = answer(problem, "action.terms.action", text)
         assert terms_findings(problem) == []
 
+    # 量を決める型は, 助詞の無い言い方でも空でも出さない
+    for text in ("発注する", "読む", ""):
+        problem = answer(example_problem(DISHES), "action.terms.action",
+                         text)
+        assert terms_findings(problem) == []
+
 
 def test_terms_warnings_chained() -> None:
     """
     段に分けた問題でも, 最終の答えを決める段の振り分けに対して, 問題に
-    1 つの言葉の問いを指す見直すを出すことを確かめる関数
+    1 つの言葉の問いを指す確認 (warning) を出すことを確かめる関数
 
     Parameters
     ----------
@@ -265,7 +270,7 @@ def test_terms_warnings_chained() -> None:
     ----------
     None
     """
-    # 言葉の問いは段の場所でなく問題の action を指し, 1 回だけ出る
+    # 確認は段の場所でなく問題の action を指し, 1 回だけ出る
     problem = answer(umbrella_problem(), "action.decision", TRIAGE)
     found = terms_findings(problem)
     assert sorted(item["id"] for item in found) == sorted(TERMS_KEYS)

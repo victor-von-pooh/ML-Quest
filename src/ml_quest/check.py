@@ -44,20 +44,21 @@ EXPORTABLE_ERRORS = (
     f"{PART}.evaluation.current"
 )
 
-# 結論の文に使う言葉が空のときの確認の文 (対象を選ぶと振り分ける. 推論の
-# 段階が結論と見込みの損を課題の言葉で書けないため)
+# 結論の文に使う言葉が空のとき, 確認に出す文. 対象を選ぶか振り分けるで出す
+# (推論の段階が, 結論と見込みの損を問題の言葉で書けないため). 文の末尾の
+# 「。」は finding が付ける
 TERMS_MISSING = {
-    "action": "決めた行動の言い方が空です。結論が「150 件のうち 30 件を{verb}"
-              "」のような決まった文になり、何をするかが伝わりません。「を"
-              "読む」「に連絡する」のように書いてください",
-    "unit": "行動の対象の数え方が空です。結論の数が「件」のままになり、何を"
-            "数えたかが伝わりません。「本」「人」のように書いてください",
+    "action": "決めた行動の言い方が空です。「150 件のうち 30 件」のように、"
+              "何をする数かが分からない結論になります。「を読む」「に連絡す"
+              "る」のように書いてください",
+    "unit": "行動の対象の数え方が空です。結論の数え方が「件」のままになり、"
+            "何を数えたかが伝わりません。「本」「人」のように書いてください",
     "loss_unit": "損得の値の単位が空です。見込みの損が数だけになり、何の量"
                  "かが伝わりません。「分」「円」のように書いてください",
 }
 
-# 結論の文が決まった文になるときの動詞 (推論の段階の既定)
-TERMS_VERBS = {"select": "選ぶ", "triage": "回す"}
+# 結論の文に使う言葉を確かめる意思決定の型 (対象を選ぶか振り分ける)
+TERMS_KINDS = ("select", "triage")
 
 # 0 から 1 の割合の指標の, 画面の呼び方
 RATE_NAMES = {"accuracy": "正解率", "iou": "IoU "}
@@ -1122,19 +1123,21 @@ def check_terms(problem: dict) -> list[dict]:
     found: list[dict]
         確認
     """
-    # 対象を選ぶと振り分けるは, 結論が件数と見込みの損の文になるので, 空の
-    # 言葉を見直してもらう
+    # 対象を選ぶか振り分けるは, 結論が件数と見込みの損の文になる. 空の言葉
+    # と, 助詞から始まらない行動の言い方を見直してもらう. 他の型は見ない
+    # (助詞の無い言い方もそのまま使う読む側があるため)
     found: list[dict] = []
     decision = active_value(problem, "action.decision") or {}
     kind = decision.get("type") if isinstance(decision, dict) else None
-    if kind in TERMS_VERBS:
-        for key, message in TERMS_MISSING.items():
-            text = active_value(problem, f"action.terms.{key}")
-            if not (isinstance(text, str) and text.strip()):
-                found.append(finding(
-                    "warning", f"action.terms.{key}",
-                    message.format(verb=TERMS_VERBS[kind])
-                ))
+    if kind not in TERMS_KINDS:
+        return found
+    for key, message in TERMS_MISSING.items():
+        text = active_value(problem, f"action.terms.{key}")
+        if not (isinstance(text, str) and text.strip()):
+            found.append(finding(
+                "warning", f"action.terms.{key}",
+                message
+            ))
 
     # 助詞から始まらない行動の言い方 (推論の段階が頭に「に」を足すと
     # 「30 件に読む」のように崩れる)
@@ -1145,9 +1148,9 @@ def check_terms(problem: dict) -> list[dict]:
         found.append(finding(
             "warning", "action.terms.action",
             f"行動の言い方「{action.strip()}」が助詞から始まっていません。"
-            "推論の段階が頭に「に」を足すので、「30 件に読む」のように結論"
-            "の文が崩れることがあります。「を読む」のように、助詞 (に、を、"
-            "へ、で、と、の) から書いてください"
+            "結論の文を作るとき、頭に「に」を足すので、「30 件に読む」のよ"
+            "うに崩れることがあります。「を読む」のように、助詞 (に、を、へ"
+            "、で、と、の) から書いてください"
         ))
 
     return found
