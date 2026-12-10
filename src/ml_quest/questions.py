@@ -370,6 +370,15 @@ DECIDED = [{"any": [{"all": COLUMN_TARGET}, {"all": LOGGED},
 TERMS_WHEN = [*DECIDED, {"none": [{"id": "action.decision.type",
                                    "equals": "none"}]}]
 
+# 損の単位を問う場合 (損得の値がある意思決定の型)
+LOSS_UNIT_WHEN = [*DECIDED, {"id": "action.decision.type",
+                             "in": ["quantity", "select", "triage",
+                                    "order"]}]
+
+# 行動の言い方の頭に書く助詞. 例えば「30 本を読む」の「を」. 「の」は,
+# 「30 本の要旨を読む」のように, 数の後ろに目的語を続ける言い方
+TERMS_PARTICLES = "にをへでとの"
+
 # 群の安定性の数え方 (作り直し方)
 GROUP_STABILITIES = [
     {"value": "seed", "label": "種を変えて作り直す (同じ行で、グループの中心の"
@@ -1178,15 +1187,24 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "action.terms.action", "section": 7, "kind": "text",
      "required": False, "when": TERMS_WHEN,
      "title": "決めた行動を、どう言い表しますか",
-     "help": "結論の文は「12 人のうち 7 人に連絡する」の形になります。"
-             "「に連絡する」のように、助詞から書きます。空のままなら「12 件"
-             "のうち 7 件を選ぶ」の形です。例: に連絡する、を発注する、に傘"
-             "を持っていく。"},
+     "help": "結論の文は「150 本のうち 30 本を読む」の形になります。"
+             "「を読む」のように、助詞 (に、を、へ、で、と、の) から書きま"
+             "す。空のままだと「150 件のうち 30 件を選ぶ」のような決まった"
+             "形になり、何をするかが伝わりません。例: を読む、の要旨を読む"
+             "、に連絡する、を発注する。"},
     {"id": "action.terms.unit", "section": 7, "kind": "text",
      "required": False, "when": TERMS_WHEN,
      "title": "行動の対象を、何で数えますか",
-     "help": "行動の対象を数える言い方です。行動の言い方も答えたときだけ使"
-             "います。例: 人、台、品、枚。"},
+     "help": "行動の対象を数える言い方です。結論の文の「150 本のうち 30 本"
+             "」の「本」に当たります。行動の言い方も答えたときだけ使います。"
+             "例: 本、人、台、品。"},
+    {"id": "action.terms.loss_unit", "section": 7, "kind": "text",
+     "required": False, "when": LOSS_UNIT_WHEN,
+     "title": "損得の値は、何の単位ですか",
+     "help": "意思決定に書いた損得の値 (見逃しの損、行動 1 件の費用など) "
+             "の単位です。結論の文の「見込みの損は 86.5 分」の「分」に当た"
+             "ります。空のままだと、見込みの損が数だけになり、何の量かが伝"
+             "わりません。例: 円、分。"},
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
@@ -1355,7 +1373,7 @@ QUESTIONS: list[dict[str, Any]] = [
 ONE_LINE = {
     "issue.owner", "issue.kpi.name", "issue.kpi.unit", "issue.guard.name",
     "issue.guard.unit", "action.who", "action.when",
-    "action.terms.action", "action.terms.unit",
+    "action.terms.action", "action.terms.unit", "action.terms.loss_unit",
     f"{PART}.target.process.name", f"{PART}.env_id", f"{PART}.positive",
     f"{PART}.baseline", f"{PART}.policy.fallback_action",
     f"{PART}.policy.safety_key", f"{PART}.policy.approver",
