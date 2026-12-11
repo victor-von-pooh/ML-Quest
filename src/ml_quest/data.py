@@ -761,7 +761,7 @@ def refuse_unreadable(location: Path, options: dict) -> None:
     コピーの前に, 読める読み込みが無い場所を止める関数
 
     大きな圧縮ファイルなどを, コピーし終えるまで待ってから読めないと分かる
-    ことを避けるため. ファイルの組のデータセットは別に確かめるので見ない
+    ことを避けるため. ファイルの組のデータセットは別に確認するので見ない
 
     Parameters
     ----------
@@ -790,7 +790,7 @@ def refuse_unreadable(location: Path, options: dict) -> None:
             return
     except OSError:
         return
-    eda.load_data(location)
+    eda.load_data(location, **options)
 
 
 def is_items_version(version: Any) -> bool:
