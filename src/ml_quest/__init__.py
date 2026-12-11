@@ -22,8 +22,9 @@ from ml_quest.parts import (
     remove_part
 )
 from ml_quest.problem import (
-    FORMAT_VERSION, LEGACY_KEYS, VERSION_EXCLUDED, active_value, answer,
-    answer_version, content_kind_of, get_value, load_problem, new_problem,
+    DATASET_EXCLUDED, DATASET_PART_EXCLUDED, FORMAT_VERSION, LEGACY_KEYS,
+    VERSION_EXCLUDED, active_value, answer, answer_version, content_kind_of,
+    dataset_answer_version, get_value, load_problem, new_problem,
     questions, read_columns, save_problem, upgrade_problem
 )
 from ml_quest.questions import (
@@ -44,8 +45,9 @@ from ml_quest.table_width import table_encoding
 
 __all__ = [
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASELINE_TYPES",
-    "COLUMN_MODEL_EXAMPLES", "COPY_NAME",
-    "DEMAND_ASSIGNED", "DEMAND_LEVELS", "EXAMPLES", "FEATURES",
+    "COLUMN_MODEL_EXAMPLES", "COPY_NAME", "DATASET_EXCLUDED",
+    "DATASET_PART_EXCLUDED", "DEMAND_ASSIGNED", "DEMAND_LEVELS", "EXAMPLES",
+    "FEATURES",
     "FORMAT_VERSION",
     "GROUP_ASSIGNED", "GROUP_TAKEN", "GUARD_COUNTS", "LEGACY_KEYS",
     "METHODS", "METRICS", "MODEL_EXAMPLES", "OUTPUTS", "PART",
@@ -58,7 +60,7 @@ __all__ = [
     "apply_recipe", "attach_data", "chain_of", "check",
     "check_model_contract",
     "column_model_applies", "column_model_example", "conclusion_scope",
-    "content_kind_of",
+    "content_kind_of", "dataset_answer_version",
     "decision_sensitivity", "decision_text", "decision_threshold",
     "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",

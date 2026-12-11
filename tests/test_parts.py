@@ -8,7 +8,8 @@ import yaml
 from ml_quest import (
     FORMAT_VERSION, active_value, add_part, answer, answer_version,
     apply_recipe, attach_data,
-    chain_of, check, describe, example_problem, get_value, handoff,
+    chain_of, check, dataset_answer_version, describe, example_problem,
+    get_value, handoff,
     make_project, merge_part, new_problem, origin_part, part_outputs,
     part_problem, questions, recipe_from, record_project, remove_part,
     required_features, resolve_choice, skeleton_type, stage_needs,
@@ -182,6 +183,37 @@ def test_version3_reads_version2() -> None:
     # バージョン 2 のファイルに段は 1 つだけ
     old["ml"]["parts"].append({"id": "2 段目"})
     assert errors_of(old) == ["format_version"]
+
+
+def test_dataset_answer_version_of_parts() -> None:
+    """
+    段に分けた問題でも, データセットに効く答えのバージョンが段の中の
+    評価の指標と説明の文で替わらず, 段の列の役割で替わることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 段の中の評価の指標, 説明の文, 当たりのクラスでは替わらない
+    problem = umbrella_problem()
+    base = dataset_answer_version(problem)
+    for key, value in (("ml.parts.1.evaluation.metric", "f1"),
+                       ("ml.parts.1.what", "別の説明"),
+                       ("ml.parts.1.positive", "要らない")):
+        changed = copy.deepcopy(problem)
+        set_value(changed, key, value)
+        assert answer_version(changed) != answer_version(problem)
+        assert dataset_answer_version(changed) == base
+
+    # 段の列の役割では替わる
+    changed = copy.deepcopy(problem)
+    set_value(changed, "ml.parts.1.information.known", ["降水量"])
+    assert dataset_answer_version(changed) != base
 
 
 def test_add_and_remove_part() -> None:
