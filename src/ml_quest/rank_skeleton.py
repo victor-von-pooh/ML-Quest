@@ -21,8 +21,8 @@ RANK_DATASET = "outputs/interactions.csv"
 RANK_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-利用者とアイテムの反応の表で, 2 タワーモデル (利用者とアイテムを別の塔で埋め込みに
-し, 内積を点数にする) を学び, 利用者ごとに上位 K のアイテムを並べて Recall@K
+ユーザーとアイテムの反応の表で, 2 タワーモデル (ユーザーとアイテムを別の塔で埋め込みに
+し, 内積を点数にする) を学び, ユーザーごとに上位 K のアイテムを並べて Recall@K
 と NDCG で確かめる雛形なので, 目印 (TODO) の所を書き足す. 表示だけのフラグの
 列があれば, 表示だけのアイテムを負の例にし, 1 回の提示の中の順位も確かめる
 """
@@ -69,12 +69,12 @@ USER_INPUT = $user_input
 ITEM_INPUT = $item_input
 SCORE_OUTPUT = $score_output
 
-# 埋め込みの出力の名前 (両方があれば, 点数を利用者とアイテムの埋め込みの内積
+# 埋め込みの出力の名前 (両方があれば, 点数をユーザーとアイテムの埋め込みの内積
 # で求める. アイテムの埋め込みは 1 度だけ作る)
 USER_EMBEDDING = "user_embedding"
 ITEM_EMBEDDING = "item_embedding"
 
-# 利用者とアイテムの番号の表 (実験のディレクトリの中. 重みの行と列の順)
+# ユーザーとアイテムの番号の表 (実験のディレクトリの中. 重みの行と列の順)
 INDEX_FILE = "rank_index.json"
 
 # 検証用とテスト用の評価の名前 (evaluations/<名前>_<分割>.json), 説明,
@@ -110,12 +110,12 @@ class PlaceholderModel(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(PlaceholderModel, self).__init__()
 
-        # 利用者とアイテムの数と, 埋め込みの幅を保存
+        # ユーザーとアイテムの数と, 埋め込みの幅を保存
         self.users = users
         self.items = items
         self.width = width
 
-        # TODO: 課題に合うモデル (利用者とアイテムの他の列の特徴を足すなど) に
+        # TODO: 課題に合うモデル (ユーザーとアイテムの他の列の特徴を足すなど) に
         # 置き換える. 今は動くことを確かめるための, 番号のワンホットから
         # 埋め込みを作る全結合 2 段の塔 2 つ
         self.user_fc1 = nn.Linear(self.users, self.width)
@@ -133,14 +133,14 @@ class PlaceholderModel(nn.Module):
         Parameters
         ----------
         user: torch.Tensor
-            (利用者の件数, 利用者の数) の番号のワンホット
+            (ユーザーの件数, ユーザーの数) の番号のワンホット
         item: torch.Tensor
             (アイテムの件数, アイテムの数) の番号のワンホット
 
         Returns
         ----------
         outputs: dict
-            score ((利用者の件数, アイテムの件数) の点数. 正規化した内積の 20
+            score ((ユーザーの件数, アイテムの件数) の点数. 正規化した内積の 20
             倍), user_embedding, item_embedding
         """
         # 塔ごとの埋め込みを L2 正規化し, 全ての組の内積を温度 0.05 で割る
@@ -163,8 +163,8 @@ class RankTrainer(Trainer):
         # step_fn は None)
         super(RankTrainer, self).__init__(model, experiment, None)
 
-        # 利用者とアイテムの数, 検証用の並べる相手 (利用者ごとの正解と除く
-        # アイテム), 上位の件数, 点数を数える利用者のまとまりの大きさを保存
+        # ユーザーとアイテムの数, 検証用の並べる相手 (ユーザーごとの正解と除く
+        # アイテム), 上位の件数, 点数を数えるユーザーのまとまりの大きさを保存
         self.sizes = sizes
         self.valid = valid
         self.k = cfg.rank.k
@@ -175,13 +175,13 @@ class RankTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 対になった利用者とアイテムの損失を求める関数
+        1 バッチ分の, 対になったユーザーとアイテムの損失を求める関数
 
         Parameters
         ----------
         batch: tuple
-            (利用者の番号, アイテムの番号) か, 表示だけの記録があれば
-            (利用者の番号, アイテムの番号, 負の例のアイテムの番号. 無ければ -1)
+            (ユーザーの番号, アイテムの番号) か, 表示だけの記録があれば
+            (ユーザーの番号, アイテムの番号, 負の例のアイテムの番号. 無ければ -1)
         phase: str
             train, valid, train_eval のどれか
 
@@ -207,7 +207,7 @@ class RankTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 利用者ごとの上位 K 件の Recall@K と NDCG を数える関数
+        検証のときに, ユーザーごとの上位 K 件の Recall@K と NDCG を数える関数
 
         Parameters
         ----------
@@ -220,7 +220,7 @@ class RankTrainer(Trainer):
             検証なら recall_at_k と ndcg (valid/recall_at_k, valid/ndcg
             として記録. 大きいほど良い). 他は空
         """
-        # 検証用の正解のある利用者の点数から並べる
+        # 検証用の正解のあるユーザーの点数から並べる
         if phase != "valid":
             return {}
         top = top_items(self.eval_model(), self.valid, self.sizes, self.k,
@@ -242,13 +242,13 @@ def negative_scores(
     model: nn.Module
         2 タワーモデル
     users: torch.Tensor
-        (件数,) の利用者の番号
+        (件数,) のユーザーの番号
     items: torch.Tensor
         (件数,) の正解のアイテムの番号
     negatives: torch.Tensor
         (負の例の数,) の表示だけのアイテムの番号
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
 
     Returns
     ----------
@@ -293,23 +293,23 @@ def pair_scores(
     model: nn.Module, users: torch.Tensor, items: torch.Tensor, sizes: tuple
 ) -> torch.Tensor:
     """
-    利用者とアイテムの番号を, 入力の名前でモデルに渡して点数の表を返す関数
+    ユーザーとアイテムの番号を, 入力の名前でモデルに渡して点数の表を返す関数
 
     Parameters
     ----------
     model: nn.Module
         2 タワーモデル
     users: torch.Tensor
-        (利用者の件数,) の利用者の番号
+        (ユーザーの件数,) のユーザーの番号
     items: torch.Tensor
         (アイテムの件数,) のアイテムの番号
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
 
     Returns
     ----------
     score: torch.Tensor
-        (利用者の件数, アイテムの件数) の点数
+        (ユーザーの件数, アイテムの件数) の点数
     """
     # ML-ModelControl の定義の出力が複数なら出力の名前の辞書
     outputs = tower_outputs(model, users, items, sizes)
@@ -322,18 +322,18 @@ def tower_outputs(
     model: nn.Module, users: torch.Tensor, items: torch.Tensor, sizes: tuple
 ) -> Any:
     """
-    利用者とアイテムの番号を, 入力の名前でモデルに渡して出力を返す関数
+    ユーザーとアイテムの番号を, 入力の名前でモデルに渡して出力を返す関数
 
     Parameters
     ----------
     model: nn.Module
         2 タワーモデル
     users: torch.Tensor
-        (利用者の件数,) の利用者の番号
+        (ユーザーの件数,) のユーザーの番号
     items: torch.Tensor
         (アイテムの件数,) のアイテムの番号
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
 
     Returns
     ----------
@@ -358,7 +358,7 @@ def item_embeddings(
     model: nn.Module
         2 タワーモデル
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
     batch_size: int
         1 回に渡すアイテムの数
     device: Any
@@ -370,7 +370,7 @@ def item_embeddings(
         (アイテムの数, 埋め込みの幅). 出力に user_embedding と item_embedding
         の無い定義 (2 タワーでない) なら None
     """
-    # 利用者は 1 人だけ渡し, アイテムの塔の出力を集める
+    # ユーザーは 1 人だけ渡し, アイテムの塔の出力を集める
     user = torch.zeros(1, dtype=torch.int64, device=device)
     probe = tower_outputs(model, user, user, sizes)
     if not (isinstance(probe, dict) and USER_EMBEDDING in probe
@@ -391,16 +391,16 @@ def chunk_scores(
     items: Optional[torch.Tensor]
 ) -> torch.Tensor:
     """
-    利用者のまとまりの, 全てのアイテムの点数を求める関数
+    ユーザーのまとまりの, 全てのアイテムの点数を求める関数
 
     Parameters
     ----------
     model: nn.Module
         2 タワーモデル
     users: torch.Tensor
-        (まとまりの利用者の数,) の利用者の番号
+        (まとまりのユーザーの数,) のユーザーの番号
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
     batch_size: int
         2 タワーでない定義で, 1 回に渡すアイテムの数
     items: Optional[torch.Tensor]
@@ -409,9 +409,9 @@ def chunk_scores(
     Returns
     ----------
     scores: torch.Tensor
-        (まとまりの利用者の数, アイテムの数) の点数
+        (まとまりのユーザーの数, アイテムの数) の点数
     """
-    # 2 タワーなら利用者の埋め込みとアイテムの埋め込みの内積 (点数と同じ順)
+    # 2 タワーならユーザーの埋め込みとアイテムの埋め込みの内積 (点数と同じ順)
     if items is not None:
         one = torch.zeros(1, dtype=torch.int64, device=users.device)
         user = tower_outputs(model, users, one, sizes)[USER_EMBEDDING]
@@ -435,7 +435,7 @@ def top_items(
     model: nn.Module, target: dict, sizes: tuple, k: int, batch_size: int
 ) -> list[list[int]]:
     """
-    利用者のまとまりごとに点数を求め, 前の分割で反応したアイテムを除いて上位
+    ユーザーのまとまりごとに点数を求め, 前の分割で反応したアイテムを除いて上位
     K 件のアイテムを選ぶ関数
 
     Parameters
@@ -445,19 +445,19 @@ def top_items(
     target: dict
         rank_target の users と seen
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
     k: int
         上位の件数
     batch_size: int
-        1 回に点数を求める利用者 (と, 2 タワーでない定義のアイテム) の数
+        1 回に点数を求めるユーザー (と, 2 タワーでない定義のアイテム) の数
 
     Returns
     ----------
     top: list[list[int]]
-        利用者ごとの上位のアイテムの番号 (target の users の順. 全ての利用者
+        ユーザーごとの上位のアイテムの番号 (target の users の順. 全てのユーザー
         とアイテムの点数の表は持たない)
     """
-    # アイテムの埋め込みは 1 度だけ. 利用者のまとまりの点数は選んだら捨てる
+    # アイテムの埋め込みは 1 度だけ. ユーザーのまとまりの点数は選んだら捨てる
     device = next(model.parameters()).device
     users = target["users"]
     top: list[list[int]] = []
@@ -480,14 +480,14 @@ def top_items(
 
 def rank_metrics(top: list[list[int]], target: dict, k: int) -> dict:
     """
-    利用者ごとの上位 K 件のアイテムから, Recall@K と NDCG を数える関数
+    ユーザーごとの上位 K 件のアイテムから, Recall@K と NDCG を数える関数
 
     Parameters
     ----------
     top: list[list[int]]
-        利用者ごとの上位のアイテムの番号 (target の users の順)
+        ユーザーごとの上位のアイテムの番号 (target の users の順)
     target: dict
-        users (利用者の番号), relevant (利用者ごとの正解のアイテムの番号の
+        users (ユーザーの番号), relevant (ユーザーごとの正解のアイテムの番号の
         集合)
     k: int
         上位の件数
@@ -496,11 +496,11 @@ def rank_metrics(top: list[list[int]], target: dict, k: int) -> dict:
     ----------
     metrics: dict
         recall_at_k (上位 K 件に入った正解の数を正解の全数で割った値の,
-        利用者の平均) と ndcg (上位 K 件の NDCG の, 利用者の平均). 数え方は
-        ML-Found の recall_at_k と ndcg_at_k (正解の無い利用者は数えず,
-        数える利用者がいなければ 0)
+        ユーザーの平均) と ndcg (上位 K 件の NDCG の, ユーザーの平均). 数え方は
+        ML-Found の recall_at_k と ndcg_at_k (正解の無いユーザーは数えず,
+        数えるユーザーがいなければ 0)
     """
-    # 利用者ごとの正解のアイテム (番号の小さい順の並び) と, ML-Found の数え方
+    # ユーザーごとの正解のアイテム (番号の小さい順の並び) と, ML-Found の数え方
     relevant = [sorted(target["relevant"][user]) for user in target["users"]]
     metrics = {"recall_at_k": recall_at_k(top, relevant, k),
                "ndcg": ndcg_at_k(top, relevant, k)}
@@ -512,7 +512,7 @@ def popular_top(
     train: pd.DataFrame, target: dict, items: int, k: int
 ) -> list[list[int]]:
     """
-    学習用の反応の多い順 (人気順) に, 利用者ごとの上位 K 件を選ぶ関数
+    学習用の反応の多い順 (人気順) に, ユーザーごとの上位 K 件を選ぶ関数
 
     Parameters
     ----------
@@ -528,10 +528,10 @@ def popular_top(
     Returns
     ----------
     top: list[list[int]]
-        利用者ごとの上位のアイテムの番号 (target の users の順. 前の分割で
+        ユーザーごとの上位のアイテムの番号 (target の users の順. 前の分割で
         反応したアイテムは除く)
     """
-    # 全ての利用者で同じ 1 つの並び (同じ数なら番号の小さいアイテムが先) を
+    # 全てのユーザーで同じ 1 つの並び (同じ数なら番号の小さいアイテムが先) を
     # 前から見て, 除くアイテムを飛ばす
     counts = train["item"].value_counts().reindex(range(items), fill_value=0)
     ranked = pd.DataFrame({"item": range(items),
@@ -554,7 +554,7 @@ def popular_top(
 
 def read_reactions(path: Path, cfg: Any) -> tuple[pd.DataFrame, list[str]]:
     """
-    反応の表を読み, 利用者, アイテム, 時刻の列にそろえる関数
+    反応の表を読み, ユーザー, アイテム, 時刻の列にそろえる関数
 
     Parameters
     ----------
@@ -636,7 +636,7 @@ def read_shown(
     Returns
     ----------
     reactions: pd.DataFrame
-        選んだ反応の user, item, time と提示の key (利用者と, 提示の列か
+        選んだ反応の user, item, time と提示の key (ユーザーと, 提示の列か
         時刻の組) の列 (時刻の順)
     shown: pd.DataFrame
         表示だけの記録の user, item, time, key の列 (時刻の順)
@@ -817,7 +817,7 @@ def split_by_time(reactions: pd.DataFrame, cfg: Any) -> dict:
 
 def make_index(train: pd.DataFrame) -> dict:
     """
-    学習用の反応から, 利用者とアイテムの番号を決める関数
+    学習用の反応から, ユーザーとアイテムの番号を決める関数
 
     Parameters
     ----------
@@ -829,7 +829,7 @@ def make_index(train: pd.DataFrame) -> dict:
     index: dict
         users と items (番号の順の元の値. 学習用に初めて出た順)
     """
-    # 学習用にいない利用者とアイテムは番号を持たない
+    # 学習用にいないユーザーとアイテムは番号を持たない
     index = {"users": list(pd.unique(train["user"])),
              "items": list(pd.unique(train["item"]))}
 
@@ -838,7 +838,7 @@ def make_index(train: pd.DataFrame) -> dict:
 
 def to_numbers(frame: pd.DataFrame, index: dict) -> pd.DataFrame:
     """
-    反応の利用者とアイテムを番号にする関数
+    反応のユーザーとアイテムを番号にする関数
 
     Parameters
     ----------
@@ -851,7 +851,7 @@ def to_numbers(frame: pd.DataFrame, index: dict) -> pd.DataFrame:
     ----------
     numbered: pd.DataFrame
         user と item の番号の列と, 元の表にあれば提示の key の列 (学習用に
-        いない利用者かアイテムの行は除く)
+        いないユーザーかアイテムの行は除く)
     """
     # 番号の無い値は欠損にして除く
     users = {value: number for number, value in enumerate(index["users"])}
@@ -915,7 +915,7 @@ def presentation_pairs(frame: pd.DataFrame, shown: pd.DataFrame) -> list:
     Returns
     ----------
     pairs: list
-        (利用者の番号, 選んだアイテムの番号の並び, 表示だけのアイテムの番号の
+        (ユーザーの番号, 選んだアイテムの番号の並び, 表示だけのアイテムの番号の
         並び) の並び (両方がある提示だけ. key を文字にした順)
     """
     # 提示ごとの選んだアイテムと表示だけのアイテム (学習用にいるものだけ)
@@ -941,7 +941,7 @@ def presentation_auc(scores: dict, pairs: list) -> float:
     Parameters
     ----------
     scores: dict
-        利用者の番号から, 全てのアイテムの点数の配列
+        ユーザーの番号から, 全てのアイテムの点数の配列
     pairs: list
         presentation_pairs の並び
 
@@ -966,7 +966,7 @@ def presentation_auc(scores: dict, pairs: list) -> float:
 
 def rank_target(frame: pd.DataFrame, before: list[pd.DataFrame]) -> dict:
     """
-    分割の反応から, 利用者ごとの正解と並べないアイテムを作る関数
+    分割の反応から, ユーザーごとの正解と並べないアイテムを作る関数
 
     Parameters
     ----------
@@ -978,8 +978,8 @@ def rank_target(frame: pd.DataFrame, before: list[pd.DataFrame]) -> dict:
     Returns
     ----------
     target: dict
-        users (正解のある利用者の番号), relevant (利用者ごとの, 前の分割で
-        反応していないアイテムの集合), seen (利用者ごとの, 前の分割で反応した
+        users (正解のあるユーザーの番号), relevant (ユーザーごとの, 前の分割で
+        反応していないアイテムの集合), seen (ユーザーごとの, 前の分割で反応した
         アイテムの集合)
     """
     # 前の分割で反応したアイテムと, その分割で新しく反応したアイテム
@@ -1028,7 +1028,7 @@ def spec_errors(spec: Optional[Path], sizes: tuple) -> list[str]:
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
 
     Returns
     ----------
@@ -1045,7 +1045,7 @@ def spec_errors(spec: Optional[Path], sizes: tuple) -> list[str]:
     if errors:
         return errors
 
-    # 入力は利用者とアイテムのワンホット, 出力に点数
+    # 入力はユーザーとアイテムのワンホット, 出力に点数
     loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
     inputs = loaded.get("inputs") or {}
     if sorted(inputs) != sorted([USER_INPUT, ITEM_INPUT]):
@@ -1118,7 +1118,7 @@ def make_model(
     Parameters
     ----------
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
     cfg: Any
         config (仮のモデルの幅と乱数の種)
     spec: Optional[Path]
@@ -1146,7 +1146,7 @@ def pair_loader(
     frame: pd.DataFrame, batch_size: int, shuffle: bool
 ) -> DataLoader:
     """
-    対になった利用者とアイテムの番号の loader を作る関数
+    対になったユーザーとアイテムの番号の loader を作る関数
 
     Parameters
     ----------
@@ -1160,7 +1160,7 @@ def pair_loader(
     Returns
     ----------
     loader: DataLoader
-        (利用者の番号, アイテムの番号) か, 負の例の番号も足したバッチ
+        (ユーザーの番号, アイテムの番号) か, 負の例の番号も足したバッチ
     """
     # 番号は int64 (表示だけの記録があれば負の例の番号も)
     columns = [name for name in ("user", "item", "negative")
@@ -1191,7 +1191,7 @@ def evaluate_split(
     split: str
         分割の名前 (valid か test)
     cfg: Any
-        config (上位の件数と, 利用者のまとまりの大きさ)
+        config (上位の件数と, ユーザーのまとまりの大きさ)
     experiment: Experiment
         実験 (train.log に記録する)
     pairs: Optional[list] = None
@@ -1201,11 +1201,11 @@ def evaluate_split(
     Returns
     ----------
     row: dict
-        users (数えた利用者の数), k, recall_at_k, ndcg と, 表示だけの
+        users (数えたユーザーの数), k, recall_at_k, ndcg と, 表示だけの
         記録があれば presentations と presentation_auc. それぞれの人気順の
         _baseline と, 差の _diff
     """
-    # モデルと人気順で同じ利用者を並べる (前の分割のアイテムは除く)
+    # モデルと人気順で同じユーザーを並べる (前の分割のアイテムは除く)
     model = trainer.model.cpu().eval()
     top = top_items(model, target, trainer.sizes, cfg.rank.k,
                     cfg.data.batch_size)
@@ -1264,9 +1264,9 @@ def presentation_scores(
     pairs: list
         presentation_pairs の並び
     sizes: tuple
-        (利用者の数, アイテムの数)
+        (ユーザーの数, アイテムの数)
     batch_size: int
-        1 回に点数を求める利用者 (と, 2 タワーでない定義のアイテム) の数
+        1 回に点数を求めるユーザー (と, 2 タワーでない定義のアイテム) の数
 
     Returns
     ----------
@@ -1275,7 +1275,7 @@ def presentation_scores(
     popular: float
         学習用の反応の数を点数にした presentation_auc
     """
-    # 提示のある利用者ごとの, 全てのアイテムの点数
+    # 提示のあるユーザーごとの, 全てのアイテムの点数
     users = sorted({user for user, _, _ in pairs})
     scores: dict = {}
     model.eval()
@@ -1287,7 +1287,7 @@ def presentation_scores(
                                 batch_size, items)
             scores.update(zip(chunk, rows.numpy()))
 
-    # 人気順は全ての利用者で同じ点数
+    # 人気順は全てのユーザーで同じ点数
     counts = train["item"].value_counts().reindex(range(sizes[1]),
                                                    fill_value=0)
     counts = counts.to_numpy().astype(float)
@@ -1299,7 +1299,7 @@ def presentation_scores(
 
 def write_index(run_dir: Path, index: dict) -> None:
     """
-    利用者とアイテムの番号の表を実験のディレクトリに書く関数
+    ユーザーとアイテムの番号の表を実験のディレクトリに書く関数
 
     Parameters
     ----------
@@ -1416,7 +1416,7 @@ def main() -> None:
               f"{cfg.rank.k})")
         sys.exit(1)
 
-    # 利用者, アイテム, 時刻の列にそろえ, 時刻の順に分ける (表示だけのフラグの
+    # ユーザー, アイテム, 時刻の列にそろえ, 時刻の順に分ける (表示だけのフラグの
     # 列があれば, 表示だけの記録も同じ時刻で分ける)
     shown = None
     try:
@@ -1429,7 +1429,7 @@ def main() -> None:
         print(error)
         sys.exit(1)
 
-    # 番号 (学習用にいる利用者とアイテム) と, 検証用とテスト用の正解
+    # 番号 (学習用にいるユーザーとアイテム) と, 検証用とテスト用の正解
     index = make_index(splits["train"])
     sizes = (len(index["users"]), len(index["items"]))
     numbered = {name: to_numbers(frame, index)
@@ -1472,7 +1472,7 @@ def main() -> None:
     write_task(experiment, {"role": ROLE, "output": OUTPUT,
                             "what": PREDICT, "method": METHOD})
 
-    # 利用者とアイテムの数, 分割ごとの反応の数
+    # ユーザーとアイテムの数, 分割ごとの反応の数
     experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}ユーザーの数: {sizes[0]}, アイテムの"
         f"数: {sizes[1]}. 反応: "
@@ -1516,7 +1516,7 @@ def main() -> None:
 
     # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
     # origin も残る. モデルの定義は ML-Found が start_experiment でコピーする) と
-    # 利用者とアイテムの番号の表
+    # ユーザーとアイテムの番号の表
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     write_index(run_dir, index)
@@ -1596,7 +1596,7 @@ data:
   test: $test
 
 rank:
-  # 反応の表の, 利用者, アイテム, 時刻の列と, 反応の強さの列 (0 より大きい行
+  # 反応の表の, ユーザー, アイテム, 時刻の列と, 反応の強さの列 (0 より大きい行
   # だけを反応とみなす. null なら全ての行)
   user: $user
   item: $item
@@ -1604,15 +1604,15 @@ rank:
   reaction: $reaction
   # 表示だけのフラグの列 (真の行は見せたが選ばれなかったアイテムで, 負の例と
   # 提示の中の順位の評価に使う. null なら選んだ反応だけ) と, 提示の列
-  # (null なら利用者と時刻の組を 1 回の提示とみなす)
+  # (null ならユーザーと時刻の組を 1 回の提示とみなす)
   shown: $shown
   presentation: $presentation
-  # 利用者ごとに並べるアイテムの数 (Recall@K と NDCG の K)
+  # ユーザーごとに並べるアイテムの数 (Recall@K と NDCG の K)
   k: $k
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組んで, この
-  # 場所に保存する. 入力は利用者とアイテムの番号のワンホットの user と item,
+  # 場所に保存する. 入力はユーザーとアイテムの番号のワンホットの user と item,
   # 出力に点数の表 score)
   spec: models/model.yaml
   # spec のファイルが無いうちは train.py の仮のモデルで学習することの目印
