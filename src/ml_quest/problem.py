@@ -692,7 +692,7 @@ def part_item(template: dict, index: int, problem: dict) -> dict:
     template: dict
         問いの雛形 (PART_NAME_QUESTION など)
     index: int
-        段の番号 (段に依らない問いは None)
+        段の番号 (段に関係のない問いは None)
     problem: dict
         問題の設定
 

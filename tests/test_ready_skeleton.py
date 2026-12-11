@@ -53,7 +53,7 @@ def make_ready_bundle(
     return info
 '''
 
-# 既製のモデルの一式を作れない古い ML-Inference のダミー
+# 既製のモデルの推論パッケージを作れない古い ML-Inference のダミー
 OLD_INFERENCE = "BUNDLE_FORMAT_VERSION = 5\n"
 
 
@@ -114,7 +114,7 @@ def run_bundle(
 
 def test_ready_questions() -> None:
     """
-    既製のモデルをそのまま使うと答えると, 一式づくりに渡す値の問いが出て,
+    既製のモデルをそのまま使うと答えると, 推論パッケージ作りに渡す値の問いが出て,
     列の予測と学習の指標の問いが要らなくなることを確かめる関数
 
     Parameters
@@ -154,7 +154,7 @@ def test_ready_questions() -> None:
 
 def test_ready_handoff() -> None:
     """
-    受け渡しの推論の値に, 一式づくりに渡す値がそろうことを確かめる関数
+    受け渡しの推論の値に, 推論パッケージ作りに渡す値がそろうことを確かめる関数
 
     Parameters
     ----------
@@ -191,14 +191,14 @@ def test_ready_handoff() -> None:
     with pytest.raises(ValueError, match="64 文字"):
         handoff(wrong)
 
-    # 学習する作り方では一式づくりの値は無し
+    # 学習する作り方では推論パッケージ作りの値は無し
     trained = example_problem("解約の引き止め")
     assert handoff(trained)["inference"]["ready"] is None
 
 
 def test_ready_project(tmp_path: Path) -> None:
     """
-    既製のモデルの骨組みが, 学習のスクリプトの代わりに一式づくりの設定と
+    既製のモデルの骨組みが, 学習のスクリプトの代わりに推論パッケージ作りの設定と
     スクリプトを書き出すことを確かめる関数
 
     Parameters
@@ -259,7 +259,7 @@ def test_ready_script_calls_maker(tmp_path: Path) -> None:
     ----------
     None
     """
-    # hash を決めていない一式 (求めた hash を書き込む案内)
+    # hash を決めていない推論パッケージ (求めた hash を書き込む案内)
     project = tmp_path / "project"
     make_project(ready_problem(), project, name="写真 分け")
     done, calls = run_bundle(project, FAKE_INFERENCE, tmp_path)

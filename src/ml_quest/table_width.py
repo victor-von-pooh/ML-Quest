@@ -12,8 +12,8 @@ from ml_quest.questions import PART
 # 表の生成の骨組みの train.py の MAX_CATEGORIES と同じ値)
 MAX_CATEGORIES = 100
 
-# 推論の一式の予測の表の列と重なる列の名前, 頭と終わり (ML-Inference の
-# 表の出力の一式が使えない名前. 表の生成の骨組みの train.py と同じ組)
+# 推論パッケージの予測の表の列と重なる列の名前, 頭と終わり (ML-Inference の
+# 表の出力の推論パッケージが使えない名前. 表の生成の骨組みの train.py と同じ組)
 RESERVED_COLUMNS = ("sample", "seed", "status", "reason", "decision",
                     "output", "artifact", "tokens", "prediction",
                     "confidence")
@@ -67,10 +67,10 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
     Raises
     ----------
     ValueError
-        推論の一式の予測の表の列と重なる名前の列がある場合と, 種類の列の
+        推論パッケージの予測の表の列と重なる名前の列がある場合と, 種類の列の
         値の種類が MAX_CATEGORIES より多い場合
     """
-    # 推論の一式の予測の表の列と重なる名前
+    # 推論パッケージの予測の表の列と重なる名前
     reserved = [str(name) for name in frame.columns
                 if str(name) in RESERVED_COLUMNS
                 or str(name).startswith(RESERVED_PREFIXES)

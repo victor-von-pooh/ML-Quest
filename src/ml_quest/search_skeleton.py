@@ -16,7 +16,7 @@ from ml_quest.ready_skeleton import (
 # から)
 SEARCH_PHOTOS = "outputs/photos"
 
-# 埋め込みの一式と成果物のディレクトリの既定 (プロジェクトのディレクトリ
+# 埋め込みの推論パッケージと成果物のディレクトリの既定 (プロジェクトのディレクトリ
 # から)
 SEARCH_EMBEDDER = "outputs/embedder"
 SEARCH_ARTIFACTS = "outputs/search"
@@ -24,7 +24,7 @@ SEARCH_ARTIFACTS = "outputs/search"
 # 検証用の問いにする写真の割合の既定
 SEARCH_VALID = 0.2
 
-# 索引と評価を作り一式を作るスクリプトの頭 (読み込みと, 問題の設定から
+# 索引と評価を作り推論パッケージを作るスクリプトの頭 (読み込みと, 問題の設定から
 # 決まる既定値). 答えの文字は JSON の文字列で埋め込み
 SEARCH_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの埋め込み
@@ -89,7 +89,7 @@ EVALUATION_BETTER = {"recall_at_k": "higher", "ndcg_at_k": "higher"}
 BASELINE_NAME = "写真を縮めた画素をそのままコサイン類似度で並べたもの"
 '''
 
-# 設定の読み方, ライブラリ, 埋め込み, 分け方, 評価, 成果物と一式づくり
+# 設定の読み方, ライブラリ, 埋め込み, 分け方, 評価, 成果物と推論パッケージ作り
 SEARCH_MAIN = '''
 
 def search_settings(config: dict) -> SimpleNamespace:
@@ -733,7 +733,7 @@ if __name__ == "__main__":
     main()
 '''
 
-# 索引と一式づくりの設定
+# 索引と推論パッケージ作りの設定
 SEARCH_CONFIG = Template('''# 既製のモデルの埋め込みで写真の索引を作り, 似た写真を探す推論パッケージを作る
 # 設定 (ML-Quest が問題から書き出した雛形). bundle.py が読む. 学習は
 # しない
@@ -827,12 +827,12 @@ def search_message(problem: dict) -> Optional[str]:
 
 def search_name(stages: dict, problem: dict, name: Optional[str]) -> str:
     """
-    検索の一式の名前を決める関数
+    検索の推論パッケージの名前を決める関数
 
     Parameters
     ----------
     stages: dict
-        受け渡し (inference.ready に一式づくりに渡す値)
+        受け渡し (inference.ready に推論パッケージ作りに渡す値)
     problem: dict
         問題の設定 (バージョン 2)
     name: Optional[str]
@@ -887,7 +887,7 @@ def search_config(
     problem: dict
         問題の設定 (バージョン 2. 待ち時間の上限)
     name: Optional[str]
-        一式の名前 (省略するとモデルの名前と件数から)
+        推論パッケージの名前 (省略するとモデルの名前と件数から)
     photos: str
         写真のディレクトリ (プロジェクトのディレクトリから)
 
@@ -916,7 +916,7 @@ def search_config(
 
 def search_script(problem: dict, literal: Callable) -> str:
     """
-    問題の設定から, 既製の埋め込みで索引を作り検索の一式を作るスクリプトを
+    問題の設定から, 既製の埋め込みで索引を作り検索の推論パッケージを作るスクリプトを
     作る関数
 
     Parameters
@@ -931,7 +931,7 @@ def search_script(problem: dict, literal: Callable) -> str:
     script: str
         bundle.py の中身
     """
-    # 頭, 設定の読み方 (既製のモデルの骨組みと同じ), 索引と評価と一式
+    # 頭, 設定の読み方 (既製のモデルの骨組みと同じ), 索引と評価と推論パッケージ
     # づくりの流れ
     head = Template(SEARCH_HEAD).substitute(
         config=literal(READY_CONFIG),
@@ -978,7 +978,7 @@ def search_readme(
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
-    # 1 から 3. 写真, 索引と評価と一式づくり, 推論
+    # 1 から 3. 写真, 索引と評価と推論パッケージ作り, 推論
     pinned = (f"決めておいた hash (`{ready['sha256'][:12]}…`) と読んだ重み"
               "が違えば作らない" if ready["sha256"] else
               "hash を決めていないので比べずに作り, 求めた hash を表示する. "

@@ -42,7 +42,7 @@ PLAN_NAMES = {"current": "今のやり方", "none": "どれも回さない",
 # 型ごとの, データの上で損を求めるやり方
 PLANS = {"quantity": ("current",), "triage": ("current", "none", "all")}
 
-# 予測が無いと求まらないものの知らせ
+# 予測が無いと求まらないものの通知
 PREDICTION_NOTE = (
     "行動の件数と量そのものは予測 (確率や予測誤差) が無いと求まりません。"
     "ここで求めるのは決め方の値と、データの上の今のやり方の損です。学習の"
@@ -94,7 +94,7 @@ def decision_sensitivity(
     grids = {field: field_values(decision, field, bounds, points)
              for field, bounds in checked_ranges(decision, ranges).items()}
 
-    # データの上の今のやり方の損の部品と, 知らせ
+    # データの上の今のやり方の損の部品と, 通知
     parts, notes = data_parts(problem, kind)
     rule = rule_name(decision)
     if rule_value(decision) is None:
@@ -354,7 +354,7 @@ def data_parts(problem: dict, kind: str) -> tuple[Optional[dict], list]:
     Returns
     ----------
     result: tuple[Optional[dict], list]
-        loss_parts の部品 (求められなければ None) と, 求めない理由の知らせ
+        loss_parts の部品 (求められなければ None) と, 求めない理由の通知
     """
     # 損を求める型で, 今のやり方を書き, 表のデータを入れた場合だけ読む
     if kind not in PLANS:

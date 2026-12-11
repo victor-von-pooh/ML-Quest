@@ -427,7 +427,7 @@ def place_spec(project: Path) -> tuple[dict, Path]:
 
 def check_bundle(run: Path) -> object:
     """
-    実験の中に値段の一式ができ, 一式の既定の判断が値段の判断かを確かめる
+    実験の中に値段の推論パッケージができ, パッケージの既定の判断が値段の判断かを確かめる
     関数
 
     Parameters
@@ -438,9 +438,9 @@ def check_bundle(run: Path) -> object:
     Returns
     ----------
     bundle: object
-        読み込んだ ML-Inference の一式
+        読み込んだ ML-Inference の推論パッケージ
     """
-    # 一式のバージョン, 役割と既定の判断 (ML-Inference が無ければ飛ばす)
+    # 推論パッケージのバージョン, 役割と既定の判断 (ML-Inference が無ければ飛ばす)
     inference = pytest.importorskip("ml_inference")
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "変える幅の上限 0.1. バージョン 13)" in log
@@ -487,7 +487,7 @@ def test_price_rows_bundle(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     run = only_run(project)
 
-    # 一式づくりの比べ (全ての行が 1 つの分割の 1 行)
+    # 推論パッケージ作りの比べ (全ての行が 1 つの分割の 1 行)
     bundle = check_bundle(run)
     check = bundle.info["price"]["check"]
     assert check["rows"] == PRODUCTS * RECORDS
@@ -496,7 +496,7 @@ def test_price_rows_bundle(tmp_path: Path) -> None:
     assert "推論パッケージ (値段): inference/ (選んだ値段の一致 100.0 % (" \
         f"{PRODUCTS * RECORDS} 件" in log
 
-    # 元の表を一式で決めた値段と, 実験の選んだ値段の表の行ごとの比べ
+    # 元の表を推論パッケージで決めた値段と, 実験の選んだ値段の表の行ごとの比べ
     import ml_inference
     result = ml_inference.infer(bundle, source)
     found = result["frame"].set_index("record_id")["change"]
@@ -540,7 +540,7 @@ def test_price_example_spec(tmp_path: Path) -> None:
     row = read_evaluation(run, "price_test")["rows"][0]
     assert row["profit_gain"] >= 0
 
-    # 定義のモデルの推論の一式 (商品は分割をまたぐので選んだ値段は比べ
+    # 定義のモデルの推論パッケージ (商品は分割をまたぐので選んだ値段は比べ
     # ない)
     bundle = check_bundle(run)
     assert bundle.info["price"]["check"] is None

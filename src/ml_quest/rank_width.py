@@ -19,7 +19,7 @@ def read_reactions(
     frame: pd.DataFrame, columns: dict
 ) -> tuple[pd.DataFrame, list[str]]:
     """
-    読んだ反応の表を, 利用者, 品物, 時刻の列にそろえる関数 (ランキングの骨組み
+    読んだ反応の表を, ユーザー, 品物, 時刻の列にそろえる関数 (ランキングの骨組み
     の train.py の read_reactions と同じ決まり)
 
     Parameters
@@ -36,7 +36,7 @@ def read_reactions(
         user, item, time の列 (欠けた行と, 反応の強さが 0 以下か数でない
         行は除く. 時刻の順)
     notes: list[str]
-        除いた行の知らせ
+        除いた行の通知
 
     Raises
     ----------
@@ -141,7 +141,7 @@ def split_by_time(
 
 def make_index(train: pd.DataFrame) -> dict:
     """
-    学習用の反応から, 利用者と品物の番号を決める関数 (ランキングの骨組みの
+    学習用の反応から, ユーザーと品物の番号を決める関数 (ランキングの骨組みの
     train.py の make_index と同じ決まり)
 
     Parameters
@@ -154,7 +154,7 @@ def make_index(train: pd.DataFrame) -> dict:
     index: dict
         users と items (番号の順の元の値. 学習用に初めて出た順)
     """
-    # 学習用にいない利用者と品物は番号を持たない
+    # 学習用にいないユーザーと品物は番号を持たない
     index = {"users": list(pd.unique(train["user"])),
              "items": list(pd.unique(train["item"]))}
 
@@ -166,7 +166,7 @@ def rank_encoding(
     test: float = RANK_TEST
 ) -> Optional[dict]:
     """
-    ランキングの問題の設定なら, 反応の表から学習用の利用者と品物の数 (2 塔の
+    ランキングの問題の設定なら, 反応の表から学習用のユーザーと品物の数 (2 塔の
     モデルの入力 user と item の大きさ) を求める関数
 
     Parameters
@@ -183,11 +183,11 @@ def rank_encoding(
     Returns
     ----------
     encoding: Optional[dict]
-        users (学習用の利用者の数), items (学習用の品物の数), rows (分割の
-        名前から反応の行の数), notes (除いた行の知らせ). 表示だけのフラグの
+        users (学習用のユーザーの数), items (学習用の品物の数), rows (分割の
+        名前から反応の行の数), notes (除いた行の通知). 表示だけのフラグの
         列があれば, フラグが偽の行 (選んだ反応) だけで数える. ランキングで学習
         しなければ None. 数は学習用の分割だけで決まるので, 検証用に正解の
-        ある利用者がいなくても止まらない (骨組みの train.py は学習の前に
+        あるユーザーがいなくても止まらない (骨組みの train.py は学習の前に
         止まる)
 
     Raises
@@ -232,7 +232,7 @@ def rank_encoding(
         frame = import_eda().load_data(path, loader=loader, **options).frame
         reactions, notes = read_reactions(frame, columns)
 
-    # 時刻の順に分け, 学習用にいる利用者と品物に番号
+    # 時刻の順に分け, 学習用にいるユーザーと品物に番号
     splits = split_by_time(reactions, valid, test)
     index = make_index(splits["train"])
     encoding = {"users": len(index["users"]), "items": len(index["items"]),

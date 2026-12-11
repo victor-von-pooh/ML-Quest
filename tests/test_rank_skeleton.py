@@ -21,7 +21,7 @@ from ml_quest.handoff import model_example
 # 役割の場所
 PART = "ml.parts.0"
 
-# 合成の反応の表の, 利用者, 品物, 行の数
+# 合成の反応の表の, ユーザー, 品物, 行の数
 USERS = 60
 ITEMS = 40
 ROWS = 3000
@@ -72,7 +72,7 @@ def rank_problem() -> dict:
 
 def write_reactions(root: Path) -> Path:
     """
-    利用者のまとまりごとに好むアイテムのある, 合成の反応の表の CSV を作る関数
+    ユーザーのまとまりごとに好むアイテムのある, 合成の反応の表の CSV を作る関数
 
     Parameters
     ----------
@@ -84,7 +84,7 @@ def write_reactions(root: Path) -> Path:
     path: Path
         CSV のファイル (member, item_id, ts, qty)
     """
-    # 利用者は番号を 4 で割った余りのまとまりの品物に 8 割で反応する.
+    # ユーザーは番号を 4 で割った余りのまとまりの品物に 8 割で反応する.
     # 反応の強さ 0 の行は反応でない
     np = pytest.importorskip("numpy")
     pd = pytest.importorskip("pandas")
@@ -128,13 +128,13 @@ def attached(root: Path) -> dict:
 
 def tower_spec(users: int, items: int) -> dict:
     """
-    ML-ModelControl の同梱の例 two_tower_retrieval の入力の大きさを, 利用者
+    ML-ModelControl の同梱の例 two_tower_retrieval の入力の大きさを, ユーザー
     とアイテムの数に合わせた定義を作る関数
 
     Parameters
     ----------
     users: int
-        利用者の数
+        ユーザーの数
     items: int
         アイテムの数
 
@@ -407,7 +407,7 @@ def test_rank_project(tmp_path: Path) -> None:
     place = record_project(problem, project)["project"]["dataset"]
     assert place == str((project / "outputs/interactions.csv").resolve())
 
-    # README: 反応の表の列, 2 塔の例, 時刻の順の分割, 指標, ランキングの一式
+    # README: 反応の表の列, 2 塔の例, 時刻の順の分割, 指標, ランキングの推論パッケージ
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("outputs/interactions.csv", "`member`", "`item_id`",
                   "`ts`", "`qty`", "two_tower_retrieval", "時刻の順",
@@ -427,7 +427,7 @@ def test_rank_project(tmp_path: Path) -> None:
 def test_rank_placeholder(tmp_path: Path) -> None:
     """
     モデルの定義が無いうちは仮のモデルで学び, NDCG で最良を選び, 検証用と
-    テスト用の Recall@K と NDCG を人気順と並べて残し, 一式を作らないことを
+    テスト用の Recall@K と NDCG を人気順と並べて残し, 推論パッケージを作らないことを
     確かめる関数 (PyTorch と ML-Found が無ければ飛ばす)
 
     Parameters
@@ -485,7 +485,7 @@ def test_rank_placeholder(tmp_path: Path) -> None:
                        .read_text(encoding="utf-8"))
     assert valid["rows"][0]["ndcg"] == pytest.approx(max(values))
 
-    # 何の実験かと, 利用者と品物の番号の表
+    # 何の実験かと, ユーザーと品物の番号の表
     task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
     assert (task["role"], task["output"]) == ("rank", "ranking")
     index = json.loads((run / "rank_index.json").read_text(encoding="utf-8"))
@@ -495,8 +495,8 @@ def test_rank_placeholder(tmp_path: Path) -> None:
 def test_rank_training(tmp_path: Path) -> None:
     """
     ランキングの雛形を書き換えずに, 同梱の例 two_tower_retrieval の大きさを
-    合わせた定義で学び, ランキングの一式で利用者ごとに上位 K 件を並べ,
-    一式の Recall@K と NDCG がテスト用の評価と同じになることと, 大きさの
+    合わせた定義で学び, ランキングの推論パッケージでユーザーごとに上位 K 件を並べ,
+    推論パッケージの Recall@K と NDCG がテスト用の評価と同じになることと, 大きさの
     合わない定義では出力先を作る前に止まることを確かめる関数 (PyTorch と
     段階のライブラリが無ければ飛ばす)
 
@@ -548,7 +548,7 @@ def test_rank_training(tmp_path: Path) -> None:
 
 def check_bundle(run: Path, dataset: str, row: dict) -> None:
     """
-    学習の後に作ったランキングの一式で利用者ごとに上位 K 件を並べ, 一式の
+    学習の後に作ったランキングの推論パッケージでユーザーごとに上位 K 件を並べ, パッケージの
     Recall@K と NDCG がテスト用の評価の表と同じになることを確かめる関数
 
     Parameters
@@ -564,7 +564,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     ----------
     None
     """
-    # 一式はバージョン 8 で, 番号の表と config の rank.k と列を持つ
+    # 推論パッケージはバージョン 8 で, 番号の表と config の rank.k と列を持つ
     from ml_inference import infer, predict, rank_metrics
     pd = pytest.importorskip("pandas")
     log = (run / "train.log").read_text(encoding="utf-8")
@@ -586,7 +586,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     cut = kept["ts"].iloc[int(len(kept) * 0.9)]
     seen, truth = kept[kept["ts"] < cut], kept[kept["ts"] >= cut]
 
-    # 学習用にいる全ての利用者を並べ, 番号の表に無い利用者は飛ばす
+    # 学習用にいる全てのユーザーを並べ, 番号の表に無いユーザーは飛ばす
     index = json.loads((run / "rank_index.json").read_text(encoding="utf-8"))
     users = [*index["users"], "m_unknown"]
     ranked = predict(bundle, users, seen=seen)
@@ -601,7 +601,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     assert found["recall_at_k"] == pytest.approx(row["recall_at_k"])
     assert found["ndcg"] == pytest.approx(row["ndcg"])
 
-    # k を変えて並べ, 結論は利用者の人数だけ
+    # k を変えて並べ, 結論はユーザーの人数だけ
     result = infer(bundle, index["users"][:2], k=3)
     assert len(result["frame"]) == 6
     # 呼び名は ML-Inference の main で変わりうるので, 人数と件数だけを見る
@@ -611,7 +611,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
 
 class FixedScores:
     def __init__(self, scores: object):
-        # 利用者ごとの全ての品物の点数を保存
+        # ユーザーごとの全ての品物の点数を保存
         self.scores = scores
 
     def parameters(self) -> Iterator:
@@ -652,19 +652,19 @@ class FixedScores:
 
     def __call__(self, user: object, item: object) -> object:
         """
-        ワンホットの利用者とアイテムの点数の表だけを返す関数 (2 塔でない定義)
+        ワンホットのユーザーとアイテムの点数の表だけを返す関数 (2 塔でない定義)
 
         Parameters
         ----------
         user: object
-            (利用者の件数, 利用者の数) のワンホット
+            (ユーザーの件数, ユーザーの数) のワンホット
         item: object
             (アイテムの件数, アイテムの数) のワンホット
 
         Returns
         ----------
         score: object
-            (利用者の件数, アイテムの件数) の点数
+            (ユーザーの件数, アイテムの件数) の点数
         """
         # ワンホットで行と列を選ぶ
         score = user @ self.scores @ item.T
@@ -741,8 +741,8 @@ def test_rank_functions(tmp_path: Path) -> None:
     assert target["relevant"] == {0: {3}, 1: {3}}
     assert target["seen"] == {0: {0, 1, 2}, 1: {0}}
 
-    # 2 塔でない定義 (点数の表だけを返す) も, 利用者と品物をまとまりに
-    # 分けて除いてから選ぶ. 利用者 0 は品物 3 だけが残り, 利用者 1 は
+    # 2 塔でない定義 (点数の表だけを返す) も, ユーザーと品物をまとまりに
+    # 分けて除いてから選ぶ. ユーザー 0 は品物 3 だけが残り, ユーザー 1 は
     # 品物 0 を除いて 2, 3 の順
     scores = torch.tensor([[9.0, 8.0, 7.0, 1.0], [5.0, 0.0, 4.0, 3.0]])
     fixed = FixedScores(scores)
@@ -750,7 +750,7 @@ def test_rank_functions(tmp_path: Path) -> None:
     assert [items[:1] for items in top] == [[3], [2]]
     assert top[1] == [2, 3]
 
-    # 利用者 0 は品物 3 が 1 位, 利用者 1 は品物 3 が 2 位. Recall@2 は 1 と
+    # ユーザー 0 は品物 3 が 1 位, ユーザー 1 は品物 3 が 2 位. Recall@2 は 1 と
     # 1, NDCG は 1 と 1 / log2(3)
     metrics = module.rank_metrics(top, target, 2)
     assert metrics["recall_at_k"] == pytest.approx(1.0)
@@ -759,14 +759,14 @@ def test_rank_functions(tmp_path: Path) -> None:
     metrics = module.rank_metrics(top, target, 1)
     assert metrics["recall_at_k"] == pytest.approx(0.5)
 
-    # 正解が K より多い利用者の Recall@K の分母は正解の全数. NDCG は上から
+    # 正解が K より多いユーザーの Recall@K の分母は正解の全数. NDCG は上から
     # K 件の正解で 1
     many = {"users": [0], "relevant": {0: {0, 1, 2, 3}}, "seen": {}}
     metrics = module.rank_metrics([[0, 1]], many, 2)
     assert metrics["recall_at_k"] == pytest.approx(0.5)
     assert metrics["ndcg"] == pytest.approx(1.0)
 
-    # 人気順: 同じ数なら番号の小さい品物が先で, 利用者ごとに前の分割の品物
+    # 人気順: 同じ数なら番号の小さい品物が先で, ユーザーごとに前の分割の品物
     # を除く
     counts = pd.DataFrame({"user": [0] * 5, "item": [2, 2, 1, 3, 0]})
     popular = module.popular_top(counts, target, 4, 3)
@@ -792,7 +792,7 @@ class Messages:
 
     def info(self, text: str) -> None:
         """
-        知らせの文を残す関数
+        通知の文を残す関数
 
         Parameters
         ----------
@@ -803,7 +803,7 @@ class Messages:
         ----------
         None
         """
-        # 知らせの並びに足す
+        # 通知の並びに足す
         self.lines["info"].append(text)
 
     def warning(self, text: str) -> None:
@@ -825,7 +825,7 @@ class Messages:
 
 def test_rank_inference_skips(tmp_path: Path) -> None:
     """
-    書き出した train.py が, 仮のモデルと埋め込みの出力の無い定義では一式を
+    書き出した train.py が, 仮のモデルと埋め込みの出力の無い定義では推論パッケージを
     作らず, 点数が埋め込みの内積の定数倍でない定義では警告を残して止まらない
     ことを確かめる関数 (ML-ModelControl と ML-Inference が無ければ飛ばす)
 
@@ -868,7 +868,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
     assert not (run / "inference").exists()
 
     # 点数が内積の定数倍でない定義 (点数に sigmoid を通したもの) は,
-    # ML-Inference のエラーを警告に残し, 一式を作らない
+    # ML-Inference のエラーを警告に残し, 推論パッケージを作らない
     squashed = json.loads(json.dumps(spec))
     squashed["nodes"]["squash"] = {"unit": "nn.Sigmoid", "inputs": "score"}
     squashed["outputs"]["score"] = "squash"
@@ -890,7 +890,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
 def test_rank_metrics_found(tmp_path: Path) -> None:
     """
     書き出した雛形の Recall@K と NDCG が, ML-Found の求め方 (正解の無い
-    利用者を数えない, 数える利用者がいなければ 0) と手で数えた値になる
+    ユーザーを数えない, 数えるユーザーがいなければ 0) と手で数えた値になる
     ことを確かめる関数
 
     Parameters
@@ -902,7 +902,7 @@ def test_rank_metrics_found(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 利用者 0 は 2 件の正解のうち 1 位だけ当たり, 利用者 1 は正解が無い
+    # ユーザー 0 は 2 件の正解のうち 1 位だけ当たり, ユーザー 1 は正解が無い
     module = script_module(tmp_path)
     target = {"users": [0, 1, 2], "relevant": {0: {3, 9}, 1: set(),
                                                2: {5}}}
@@ -913,7 +913,7 @@ def test_rank_metrics_found(tmp_path: Path) -> None:
     assert found["recall_at_k"] == pytest.approx((0.5 + 1.0) / 2)
     assert found["ndcg"] == pytest.approx((ndcg_0 + ndcg_2) / 2)
 
-    # 数える利用者がいなければ 0
+    # 数えるユーザーがいなければ 0
     empty = module.rank_metrics([[1]], {"users": [1], "relevant": {1: set()}},
                                 1)
     assert empty == {"recall_at_k": 0.0, "ndcg": 0.0}

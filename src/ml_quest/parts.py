@@ -436,7 +436,7 @@ def add_part(problem: dict, name: str) -> dict:
     ValueError
         名前が空か, 既にある名前の場合と, 役割がまだ無い場合
     """
-    # 名前の確かめ (前後の空白は除く)
+    # 名前の確認 (前後の空白は除く)
     name = name.strip() if isinstance(name, str) else ""
     if not name:
         raise ValueError("段の名前を書いてください。")

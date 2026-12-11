@@ -12,7 +12,7 @@ from ml_quest.questions import FALLBACKS, PART
 # 方策の頭を定義から組み立てる ml_modelcontrol)
 POLICY_LIBRARIES = ["rl", "modelcontrol"]
 
-# 骨組みの方策の行動の空間 (ML-Found の RolloutLoader と方策の一式が扱える
+# 骨組みの方策の行動の空間 (ML-Found の RolloutLoader と方策パッケージが扱える
 # もの. 番号で選ぶ行動と連続の行動)
 SPACES = ("Discrete", "Box")
 
@@ -1088,7 +1088,7 @@ def one_line(text: Any) -> Optional[str]:
     line: Optional[str]
         1 行の文 (空なら None)
     """
-    # config のコメント, README の箇条, 一式の metadata を崩さないように
+    # config のコメント, README の箇条, 推論パッケージの metadata を崩さないように
     line = " ".join(str(text).split()) if text is not None else None
     line = line or None
 

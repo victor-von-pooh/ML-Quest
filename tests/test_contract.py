@@ -177,7 +177,7 @@ def test_model_contract_widths() -> None:
     assert anomaly["outputs"][0]["width"] == "features"
     assert anomaly["extra_outputs"]
 
-    # 並べるは利用者と品物の数, まとめるは符号化した行の幅
+    # 並べるはユーザーと品物の数, まとめるは符号化した行の幅
     rank = model_contract(problem_of("rank"))
     assert [item["width"] for item in rank["inputs"]] == ["users", "items"]
     group = model_contract(problem_of("group"))

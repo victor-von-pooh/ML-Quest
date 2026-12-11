@@ -1009,7 +1009,7 @@ INTERVAL_LINE = '''
 BUNDLE_FORM = ''',
         form="distribution", output_options={"quantiles": quantiles}'''
 
-# 学習の流れ (データセット, モデル, 学習, 評価, 推論の一式)
+# 学習の流れ (データセット, モデル, 学習, 評価, 推論パッケージ)
 MAIN = '''
 
 def spec_errors(spec: Path) -> list[str]:
@@ -2671,7 +2671,7 @@ def open_errors(
     problem: dict
         問題の設定 (バージョン 1 も)
     inspected: Optional[dict] = None
-        画面が覚えておいた inspect_data の結果 (省くか, 今の問題の設定と
+        画面がキャッシュした inspect_data の結果 (省くか, 今の問題の設定と
         データから求めたものでなければ求め直す)
 
     Returns
@@ -2698,7 +2698,7 @@ def data_errors(problem: dict, inspected: Optional[dict]) -> list[dict]:
     problem: dict
         問題の設定
     inspected: Optional[dict]
-        覚えておいた inspect_data の結果 (ハッシュ値 key が今のものと同じで,
+        キャッシュした inspect_data の結果 (ハッシュ値 key が今のものと同じで,
         findings が辞書の並びのときだけ使う)
 
     Returns
@@ -2911,7 +2911,7 @@ def project_files(
         モデルは configs/default/bundle.yaml と bundle.py. 方策は model.py
         と env.py も)
     """
-    # 既製のモデルの埋め込みで写真を群に分ける (学習せず, 群と推論の一式
+    # 既製のモデルの埋め込みで写真を群に分ける (学習せず, 群と推論パッケージ
     # を作る. 入れた写真は data に写してそのまま読む. 入れていなければ
     # 保存場所の outputs/photos)
     if is_search_part(problem):
@@ -2937,7 +2937,7 @@ def project_files(
         }
         return files
 
-    # 既製のモデルをそのまま使う (学習せず, 推論の一式だけを作る)
+    # 既製のモデルをそのまま使う (学習せず, 推論パッケージだけを作る)
     if stages["inference"].get("ready") is not None:
         files = {
             "README.md": ready_readme(
@@ -3186,7 +3186,7 @@ def make_project(
         プロジェクトのディレクトリ
     name: Optional[str] = None
         実験の名前 (省略すると目的の列とタスクから. 既製のモデルをそのまま
-        使う場合は一式の名前で, 省略するとモデルと重みの名前から)
+        使う場合は推論パッケージの名前で, 省略するとモデルと重みの名前から)
     overwrite: bool = False
         既にあるファイルを上書きするか
     origin: Optional[Union[str, Path]] = None
@@ -3236,7 +3236,7 @@ def make_project(
         raise ValueError(error)
 
     # 書き出せる確認の error は「それでも書き出す」のときだけ残したまま.
-    # 損得と制約の error が残れば, 推論の一式の既定値は無し (学習と一式が
+    # 損得と制約の error が残れば, 推論パッケージの既定値は無し (学習とパッケージが
     # 最後まで通るように)
     errors = exportable + data_errors(problem, inspected)
     if errors and not accept_errors:
@@ -3368,7 +3368,7 @@ def record_project(
         config が無いか読めない場合
     """
     # 書き出した config の data.dataset と model.spec (既製のモデルの
-    # 一式づくりの設定はどちらも持たない)
+    # 推論パッケージ作りの設定はどちらも持たない)
     place = Path(path).expanduser().resolve()
     config = place / "configs" / "default" / "train.yaml"
     if not config.exists() and (place / READY_CONFIG).is_file():

@@ -11,7 +11,7 @@ from ml_quest import (
     project_error, recipe_from, record_project
 )
 
-# 学習と推論の一式まで通すのに要るもの (CI の train のジョブで入れる)
+# 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
 
 # 会員の表の行の数

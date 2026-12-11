@@ -82,7 +82,7 @@ def test_examples_make_project(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 見本ごとに書き出すスクリプト (既製のモデルは学習せず一式を作る)
+    # 見本ごとに書き出すスクリプト (既製のモデルは学習せず推論パッケージを作る)
     scripts = {
         "総菜を作る量": "train.py", "解約の引き止め": "train.py",
         "図形の写真の仕分け (自前の学習)": "train.py",
@@ -402,7 +402,7 @@ def test_save_and_load(tmp_path: Path) -> None:
     assert loaded["created_at"] == problem["created_at"]
     assert not list(tmp_path.glob(".*.tmp"))
 
-    # バージョンの無いファイルはエラー, 新しいバージョンは知らせ
+    # バージョンの無いファイルはエラー, 新しいバージョンは通知
     (tmp_path / "bad.yaml").write_text("name: x\n", encoding="utf-8")
     with pytest.raises(ValueError, match="format_version"):
         load_problem(tmp_path / "bad.yaml")
@@ -474,7 +474,7 @@ def test_make_project(tmp_path: Path) -> None:
         readme = (project / "README.md").read_text(encoding="utf-8")
         assert stages["data"]["target"] in readme
 
-    # 学習の指標の名前と, 推論の一式の既定値
+    # 学習の指標の名前と, 推論パッケージの既定値
     script = (tmp_path / "総菜を作る量" / "train.py").read_text("utf-8")
     assert '"mae": error.abs().mean()' in script
     assert '"under_cost": 200' in script
@@ -712,7 +712,7 @@ def test_available_lag() -> None:
 
 def test_known_without_roles() -> None:
     """
-    決める時点の値として使う列の知らせに時刻の列を入れず, まとめて予測する
+    決める時点の値として使う列の通知に時刻の列を入れず, まとめて予測する
     列を決めていない列として知らせないことを確かめる関数
 
     Parameters
@@ -723,7 +723,7 @@ def test_known_without_roles() -> None:
     ----------
     None
     """
-    # 時刻の列を使う列に入れても, 知らせに時刻の列は出ない
+    # 時刻の列を使う列に入れても, 通知に時刻の列は出ない
     problem = example_problem("総菜を作る量")
     problem = answer(problem, "information.known",
                      ["date", "store", "item", "promo"])
@@ -823,7 +823,7 @@ def test_guard_metric() -> None:
     assert {"issue.guard.better", "issue.guard.line"} <= set(found["error"])
     assert "verification.success" in found["info"]
 
-    # 向きと線を書くと要約に出て, 止める条件に入れると知らせが消える
+    # 向きと線を書くと要約に出て, 止める条件に入れると通知が消える
     problem = answer(problem, "issue.guard.better", "lower")
     problem = answer(problem, "issue.guard.line", 5)
     problem = answer(problem, "issue.guard.unit", "%")
@@ -1185,7 +1185,7 @@ def test_split_time_column() -> None:
     same = answer(problem, "ml.parts.0.group_column", "applied_at")
     assert "ml.parts.0.group_column" in levels(same)["error"]
 
-    # 分けるのにだけ使う時刻の列は, 決めていない列の知らせに出さない
+    # 分けるのにだけ使う時刻の列は, 決めていない列の通知に出さない
     loose = answer(problem, "information.forbidden", forbidden or None)
     assert not any("applied_at" in item["message"]
                    for item in check(loose) if item["level"] == "warning")

@@ -34,7 +34,7 @@ SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 # 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 課題, 分解,
 # 決めることの文, 確認の方法, 運用, 役割の文の答えは, README の要約の文に
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
-# は推論の一式の既定値になるので, error が残るときは既定値を付けずに書き出す
+# は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
     "action.basis", "action.decision", "action.terms", "verification",
@@ -135,12 +135,12 @@ GUARD_HELPS = {
     ),
 }
 
-# 既製のモデルの, 文で書く項目 (一式づくりに渡す名前と hash)
+# 既製のモデルの, 文で書く項目 (推論パッケージ作りに渡す名前と hash)
 READY_TEXTS = [f"{PART}.ready.{name}" for name in (
     "model", "weights", "sha256"
 )]
 
-# ランキングの, 反応の表の列の名前の項目 (利用者, 品物, 時刻, 反応の強さ,
+# ランキングの, 反応の表の列の名前の項目 (ユーザー, 品物, 時刻, 反応の強さ,
 # 表示だけのフラグ, 提示)
 RANK_COLUMNS = [f"{PART}.rank.{name}" for name in (
     "user", "item", "time", "reaction", "shown", "presentation"
@@ -1172,7 +1172,7 @@ def column_amount(field: str, value: str, columns: list[str]) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (列が無ければ error, あれば行ごとの値として読む知らせ)
+        確認 (列が無ければ error, あれば行ごとの値として読む通知)
     """
     # 使えるデータの列があれば, その中に
     if columns and value not in columns:
@@ -1723,7 +1723,7 @@ def is_pretrained_part(problem: dict) -> bool:
     Returns
     ----------
     pretrained: bool
-        一式づくりに渡す値を問う役割か (出力の形と正解の種類は問わ
+        推論パッケージ作りに渡す値を問う役割か (出力の形と正解の種類は問わ
         ない. 骨組みの書き出しが画像の分類か群か順位かを確かめる)
     """
     # 役割と作り方の答え (要らない問いの古い答えは除外)
@@ -3042,7 +3042,7 @@ def check_part(problem: dict) -> list[dict]:
             "読み込むモジュールの module: を付けてよい) で書いてください"
         ))
 
-    # 既製のモデルの重みの hash の形 (一式づくりが読んだ重みと比べるため)
+    # 既製のモデルの重みの hash の形 (推論パッケージ作りが読んだ重みと比べるため)
     sha256 = sha256_of(problem)
     if sha256 is not None and not SHA256.fullmatch(sha256):
         found.append(finding(

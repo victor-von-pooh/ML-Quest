@@ -9,7 +9,7 @@ FEATURE_INPUT = "x"
 # 異常の検知の自己符号化器の再構成の出力
 RECON_OUTPUT = "recon"
 
-# ランキングの利用者と品物の番号のワンホットの入力と, 全ての組の点数の出力
+# ランキングのユーザーと品物の番号のワンホットの入力と, 全ての組の点数の出力
 USER_INPUT = "user"
 ITEM_INPUT = "item"
 SCORE_OUTPUT = "score"

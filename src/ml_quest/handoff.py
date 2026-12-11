@@ -388,7 +388,7 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
     stages: dict
         data (データの分析), model (モデルの作成. 雛形の名前 example も),
         training (学習・評価), inference (推論. 既製のモデルをそのまま使う
-        予測は ready に一式づくりに渡す値, 守る指標は guard) ごとの値と,
+        予測は ready に推論パッケージ作りに渡す値, 守る指標は guard) ごとの値と,
         part (役割の答え), requires (要る機能の名前), needs (段階ごとの
         要否. stage_needs と同じ), policy (方策の
         守り. 方策でなければ None), rank (ランキングの反応の表の列と件数.
@@ -592,7 +592,7 @@ def stage_needs(
     ----------
     needs: dict
         data, model, train, infer ごとの {"needed": bool}. infer は学習を
-        要するか training も持つ (偽なら実験が無くても一式を作れる)
+        要するか training も持つ (偽なら実験が無くても推論パッケージを作れる)
 
     Raises
     ----------
@@ -939,7 +939,7 @@ def part_of(problem: dict) -> dict:
 
 def ready_of(problem: dict) -> Optional[dict]:
     """
-    既製のモデルの一式づくり (ML-Inference の make_ready_bundle) に渡す値
+    既製のモデルの推論パッケージ作り (ML-Inference の make_ready_bundle) に渡す値
     をまとめる関数
 
     Parameters
@@ -952,7 +952,7 @@ def ready_of(problem: dict) -> Optional[dict]:
     ready: Optional[dict]
         library, model, weights (前後の空白を除いた名前), sha256 (決めて
         いなければ None) (既製のモデルをそのまま使う予測, まとめるか並べる
-        でなければ None. まとめると並べるは埋め込みの一式づくりに渡す)
+        でなければ None. まとめると並べるは埋め込みの推論パッケージ作りに渡す)
     """
     # 予測する, クラスタリングかランキングで既製のモデルをそのまま使うときだけ
     # (要らなくなった問いの古い答えは除外)
@@ -1870,7 +1870,7 @@ def drop_columns(problem: dict) -> list[str]:
     予測の時点で分からない列と使ってはいけない列に加えて, 今のやり方の
     列 (今のやり方で行動したか, 置いた量) も落とす. 今のやり方は決める
     ことの結果なので, 予測の時点では分からず, 学習に入れると答えが漏れる
-    ため (比べる相手としてだけ使う). 利用者が予測の時点で分かる列に
+    ため (比べる相手としてだけ使う). ユーザーが予測の時点で分かる列に
     入れた場合は落とさない (確認が注意を出す). 分かる列を答えたときは,
     使ってよいか決めていない列も落とす (分かる列は学習に使ってよい列
     なので, それ以外を使うと答えが漏れうるため. 相手をまとめる列は
@@ -2134,7 +2134,7 @@ def ready_text(ready: dict) -> str:
     Parameters
     ----------
     ready: dict
-        一式づくりに渡す値 (ready_of の結果. モデルの名前があるもの)
+        推論パッケージ作りに渡す値 (ready_of の結果. モデルの名前があるもの)
 
     Returns
     ----------

@@ -16,7 +16,7 @@ from ml_quest.policy_skeleton import fallback_value
 # 役割の場所
 PART = "ml.parts.0"
 
-# 学習と方策の一式まで通すのに要るもの (CI の train のジョブで入れる)
+# 学習と方策パッケージまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "gymnasium")
 
 # 骨組みを書き換えずに短く学ぶ config の差分 (少ないエピソードと歩数)
@@ -166,7 +166,7 @@ def test_policy_project(tmp_path: Path) -> None:
     assert "止める条件 (問題): 台車が中心から 2 m" in text
     assert "TODO" not in text.split("guards:")[1].split("fallback:")[0]
 
-    # README: 環境, 守り, 方策の一式
+    # README: 環境, 守り, 方策パッケージ
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("`CartPole-v1`", "設備の責任者", "policy/",
                   "`valid/reward` (評価のエピソードの報酬の和の平均. 大きい",
@@ -484,7 +484,7 @@ def test_policy_space_errors(tmp_path: Path, env_id: str) -> None:
 def test_policy_guards_numbers(tmp_path: Path) -> None:
     """
     守りに数を書くと, 守り付きの評価で clipped と fallback が数えられ,
-    一式に守りを数にした目印が残ることを確かめる関数 (PyTorch, ML-Found,
+    推論パッケージに守りを数にした目印が残ることを確かめる関数 (PyTorch, ML-Found,
     Gymnasium が無ければ飛ばす)
 
     Parameters
@@ -629,7 +629,7 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
     assert task["target"]["origin"]["type"] == "environment"
     assert task["target"]["origin"]["name"] == (env_id or "env:ProjectEnv")
 
-    # 方策の一式: 守り, 組み立て方, 学習の方法
+    # 方策パッケージ: 守り, 組み立て方, 学習の方法
     spec = json.loads((run / "policy" / "policy.json")
                       .read_text(encoding="utf-8"))
     assert spec["guards"]["fallback"]["kind"] == "action"
@@ -662,7 +662,7 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
         table["rows"][0]
     )
 
-    # 既定の定義をプロジェクトに書き, 一式には実験に写した定義を写す
+    # 既定の定義をプロジェクトに書き, 推論パッケージには実験に写した定義を写す
     definition = (project / "models" / "policy.yaml").read_bytes()
     assert (run / "model_spec.yaml").read_bytes() == definition
     assert (run / "policy" / "model.yaml").read_bytes() == definition

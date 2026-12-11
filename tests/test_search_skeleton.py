@@ -109,7 +109,7 @@ sys.argv = [sys.argv[2]]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
-# 検索の一式を作れない古い ML-Inference のダミー
+# 検索の推論パッケージを作れない古い ML-Inference のダミー
 OLD_INFERENCE = "BUNDLE_FORMAT_VERSION = 14\n"
 
 # 写真の種類 (赤, 緑, 青のチャンネル) と, 種類ごとの枚数
@@ -208,7 +208,7 @@ def run_bundle(
 
 def test_search_questions() -> None:
     """
-    ランキングで既製のモデルをそのまま使うと答えると, 一式づくりに渡す値と
+    ランキングで既製のモデルをそのまま使うと答えると, 推論パッケージ作りに渡す値と
     検索の判断を問い, 反応の表の列と学習の指標を問わないことを確かめる
     関数
 
@@ -236,7 +236,7 @@ def test_search_questions() -> None:
     names = [c["value"] for c in choices["action.decision"]["choices"]]
     assert names == ["search"]
 
-    # 学習する作り方では一式づくりの値と検索の判断を問わず, 反応の表を問う
+    # 学習する作り方では推論パッケージ作りの値と検索の判断を問わず, 反応の表を問う
     trained = answer(problem, f"{PART}.method", "scratch")
     applies = {item["id"]: item["applies"] for item in questions(trained)}
     assert applies[f"{PART}.ready.model"] is False
@@ -276,7 +276,7 @@ def test_search_handoff() -> None:
     ----------
     None
     """
-    # 一式づくりの値は推論の ready, 判断は件数だけ, 学習の値は空
+    # 推論パッケージ作りの値は推論の ready, 判断は件数だけ, 学習の値は空
     stages = handoff(example_problem(EXAMPLE))
     assert stages["inference"]["ready"]["model"] == "resnet18"
     assert stages["inference"]["decision"] == {"type": "search", "k": 5}
@@ -400,7 +400,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
     assert done.returncode == 1
     assert "outputs/photos がありません" in done.stdout
 
-    # バージョン 15 の一式を作れない ML-Inference
+    # バージョン 15 の推論パッケージを作れない ML-Inference
     write_photos(project / "outputs" / "photos")
     package = tmp_path / "fake" / "ml_inference"
     package.mkdir(parents=True)
@@ -433,7 +433,7 @@ def test_search_script_stops(tmp_path: Path) -> None:
 def test_search_run(tmp_path: Path) -> None:
     """
     小さなダミーの出どころと種類のある写真で bundle.py を動かし, 索引, 評価,
-    検索の一式ができ, 一式の推論が評価と同じ数え方になることを確かめる関数
+    検索の推論パッケージができ, パッケージの推論が評価と同じ数え方になることを確かめる関数
 
     Parameters
     ----------
@@ -444,7 +444,7 @@ def test_search_run(tmp_path: Path) -> None:
     ----------
     None
     """
-    # バージョン 15 の一式を作れる ML-Inference
+    # バージョン 15 の推論パッケージを作れる ML-Inference
     import numpy as np
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
@@ -491,7 +491,7 @@ def test_search_run(tmp_path: Path) -> None:
         row["recall_at_k"] - row["recall_at_k_baseline"]
     )
 
-    # 一式はバージョン 15 で, 一式の推論の上位 K 件から ML-Found の関数で数えた
+    # 推論パッケージはバージョン 15 で, パッケージの推論の上位 K 件から ML-Found の関数で数えた
     # 値が評価と同じ
     bundle = project / "outputs" / "inference"
     info = yaml.safe_load((bundle / "inference.yaml").read_text())
@@ -546,7 +546,7 @@ def test_search_run(tmp_path: Path) -> None:
 def test_search_run_without_labels(tmp_path: Path) -> None:
     """
     種類の無い写真では, 全ての読めた写真を索引にし, 評価を書かずに検索の
-    一式を作ることを確かめる関数
+    推論パッケージを作ることを確かめる関数
 
     Parameters
     ----------
@@ -557,7 +557,7 @@ def test_search_run_without_labels(tmp_path: Path) -> None:
     ----------
     None
     """
-    # バージョン 15 の一式を作れる ML-Inference
+    # バージョン 15 の推論パッケージを作れる ML-Inference
     import ml_inference
     if ml_inference.BUNDLE_FORMAT_VERSION < 15:
         pytest.fail("ML-Inference のバージョン 15 の推論パッケージづくりが必要")

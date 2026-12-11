@@ -23,7 +23,7 @@ PART = "ml.parts.0"
 # 合成の表の行の数
 ROWS = 120
 
-# 学習と推論の一式まで通すのに要るもの (CI の train のジョブで入れる)
+# 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
 
 # 骨組みを書き換えずに短く学ぶ config の差分 (少ない時刻と繰り返し)
@@ -399,7 +399,7 @@ def test_table_project(tmp_path: Path) -> None:
     assert config["model"]["placeholder"] is True
     assert config["diffusion"]["train_steps"] == 1000
 
-    # README: データの分析, モデルの入力, 分布の近さ, 雑音だけの一式
+    # README: データの分析, モデルの入力, 分布の近さ, 雑音だけの推論パッケージ
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("task: none", "data/customers.csv", "drop_columns",
                   "int64", "diffusion_denoiser", "KS 統計量", "全変動距離",
@@ -418,7 +418,7 @@ def test_table_project(tmp_path: Path) -> None:
 def test_table_placeholder(tmp_path: Path) -> None:
     """
     モデルの定義が無いうちは仮のモデルで学び, 分布の近さで最良を選び,
-    検証用とテスト用の評価と見本を残し, 一式を作らないことを確かめる関数
+    検証用とテスト用の評価と見本を残し, 推論パッケージを作らないことを確かめる関数
     (PyTorch と ML-Found が無ければ飛ばす)
 
     Parameters
@@ -573,7 +573,7 @@ def test_table_training(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "学習したデータそのものが正解" in log
 
-    # 雑音だけの一式 (バージョン 7): 学習と同じ雑音の予定の ddim で, 列の符号化を
+    # 雑音だけの推論パッケージ (バージョン 7): 学習と同じ雑音の予定の ddim で, 列の符号化を
     # 写した表の出力
     bundle_dir = run / "inference"
     info = yaml.safe_load((bundle_dir / "inference.yaml")
@@ -589,7 +589,7 @@ def test_table_training(tmp_path: Path) -> None:
     assert info["procedure"]["steps"] == 5
     assert info["procedure"]["options"]["train_steps"] == 50
 
-    # 一式の表は, 同じ種の見本の表とほぼ同じ
+    # 推論パッケージの表は, 同じ種の見本の表とほぼ同じ
     frame = predict(load_bundle(bundle_dir), {"count": 100, "seed": 0})
     assert list(frame.columns) == ["sample", "seed", "status", "reason",
                                    *COLUMNS]
@@ -669,7 +669,7 @@ def test_table_functions(tmp_path: Path) -> None:
     )
     assert unseen[0, 2:].tolist() == [0.0, 0.0]
 
-    # 推論の一式の予測の表の列と重なる名前の列は止まる
+    # 推論パッケージの予測の表の列と重なる名前の列は止まる
     for name in ("status", "p:a", "q:b", "age (入力)"):
         with pytest.raises(ValueError, match="「列の削除」の手順で消"):
             module.table_columns(pd.DataFrame({name: [1.0], "ok": [2.0]}))

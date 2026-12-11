@@ -7,14 +7,14 @@ from ml_quest.handoff import describe
 from ml_quest.problem import active_value
 from ml_quest.questions import OUTPUTS, PART, TARGET_KINDS
 
-# 一式づくりの設定とスクリプトの場所 (プロジェクトのディレクトリから)
+# 推論パッケージ作りの設定とスクリプトの場所 (プロジェクトのディレクトリから)
 READY_CONFIG = "configs/default/bundle.yaml"
 READY_SCRIPT = "bundle.py"
 
-# 一式を作るディレクトリの既定 (プロジェクトのディレクトリから)
+# 推論パッケージを作るディレクトリの既定 (プロジェクトのディレクトリから)
 READY_BUNDLE = "outputs/inference"
 
-# 一式づくりの設定を読む関数 (既製の埋め込みの群分けの骨組みも同じ文を
+# 推論パッケージ作りの設定を読む関数 (既製の埋め込みの群分けの骨組みも同じ文を
 # 書き出す)
 READY_SETTINGS = '''
 def read_config(path: Path) -> dict:
@@ -104,7 +104,7 @@ def bundle_settings(config: dict) -> tuple[Path, Optional[str], bool]:
     return settings
 '''
 
-# 一式を作るスクリプト. 学習はせず, config の ready の値を ML-Inference の
+# 推論パッケージを作るスクリプト. 学習はせず, config の ready の値を ML-Inference の
 # make_ready_bundle に渡す. 答えの文字は JSON の文字列で埋め込み
 READY_SCRIPT_TEXT = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの
@@ -249,7 +249,7 @@ if __name__ == "__main__":
     main()
 '''
 
-# 一式づくりの設定
+# 推論パッケージ作りの設定
 READY_CONFIG_TEXT = Template('''# 既製のモデルの推論パッケージの作成の設定 (ML-Quest が問題から書き出した
 # 雛形). bundle.py が読み, ML-Inference の make_ready_bundle に渡す.
 # 学習はしない
@@ -297,7 +297,7 @@ def ready_message(problem: dict) -> Optional[str]:
         エラーメッセージ (予測でない, 正解の種類が表の列でない, 出力の形が
         クラスでない. 書き出せるなら None)
     """
-    # 今の一式づくり (ML-Inference) は画像の分類だけ
+    # 今の推論パッケージ作り (ML-Inference) は画像の分類だけ
     role = active_value(problem, f"{PART}.role")
     kind = active_value(problem, f"{PART}.target.kind")
     output = active_value(problem, f"{PART}.output")
@@ -347,12 +347,12 @@ def label_of(choices: list[dict], value: Optional[str]) -> str:
 
 def ready_name(stages: dict, name: Optional[str]) -> str:
     """
-    一式の名前を決める関数
+    推論パッケージの名前を決める関数
 
     Parameters
     ----------
     stages: dict
-        受け渡し (inference.ready に一式づくりに渡す値)
+        受け渡し (inference.ready に推論パッケージ作りに渡す値)
     name: Optional[str]
         指定した名前
 
@@ -371,14 +371,14 @@ def ready_name(stages: dict, name: Optional[str]) -> str:
 
 def ready_config(stages: dict, name: Optional[str]) -> str:
     """
-    既製のモデルの一式づくりの設定を作る関数
+    既製のモデルの推論パッケージ作りの設定を作る関数
 
     Parameters
     ----------
     stages: dict
-        受け渡し (inference.ready に一式づくりに渡す値)
+        受け渡し (inference.ready に推論パッケージ作りに渡す値)
     name: Optional[str]
-        一式の名前 (省略するとモデルと重みの名前から)
+        推論パッケージの名前 (省略するとモデルと重みの名前から)
 
     Returns
     ----------
@@ -419,7 +419,7 @@ def yaml_value(value: Optional[str]) -> str:
 
 def ready_script(problem: dict, literal: Callable) -> str:
     """
-    問題の設定から, 既製のモデルの一式を作るスクリプトを作る関数
+    問題の設定から, 既製のモデルの推論パッケージを作るスクリプトを作る関数
 
     Parameters
     ----------
@@ -470,7 +470,7 @@ def ready_readme(problem: dict, stages: dict, raw: Optional[str]) -> str:
              "推論パッケージを作る).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
-    # 1 から 2. 一式づくりと推論
+    # 1 から 2. 推論パッケージ作りと推論
     pinned = (f"決めておいた hash (`{ready['sha256'][:12]}…`) と読んだ重み"
               "が違えば作らない" if ready["sha256"] else
               "hash を決めていないので比べずに作り, 求めた hash を表示する. "

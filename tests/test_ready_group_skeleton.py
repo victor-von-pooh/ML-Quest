@@ -108,7 +108,7 @@ sys.argv = [sys.argv[2]]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
-# 既製の埋め込みの群分けの一式を作れない古い ML-Inference のダミー
+# 既製の埋め込みの群分けの推論パッケージを作れない古い ML-Inference のダミー
 OLD_INFERENCE = "BUNDLE_FORMAT_VERSION = 9\n"
 
 # 写真の色 (赤, 緑, 青のチャンネル) と, 色ごとの枚数
@@ -203,7 +203,7 @@ def run_bundle(
 
 def test_ready_group_questions() -> None:
     """
-    クラスタリングで既製のモデルをそのまま使うと答えると, 一式づくりに渡す値と
+    クラスタリングで既製のモデルをそのまま使うと答えると, 推論パッケージ作りに渡す値と
     グループの数と安定性の求め方を問い, グループ分けに使う列と学習の指標を問わないことを
     確かめる関数
 
@@ -227,13 +227,13 @@ def test_ready_group_questions() -> None:
                 "information.columns", f"{PART}.evaluation.metric"):
         assert applies[key] is False, key
 
-    # 学習する作り方では一式づくりの値を問わず, 群を作る列を問う
+    # 学習する作り方では推論パッケージ作りの値を問わず, 群を作る列を問う
     trained = answer(problem, f"{PART}.method", "scratch")
     applies = {item["id"]: item["applies"] for item in questions(trained)}
     assert applies[f"{PART}.ready.model"] is False
     assert applies[f"{PART}.group.columns"] is True
 
-    # 群の数と一式づくりの値の確認
+    # 群の数と推論パッケージ作りの値の確認
     for key, value in ((f"{PART}.group.k", 1), (f"{PART}.group.k", None),
                        (f"{PART}.ready.weights", None),
                        (f"{PART}.ready.sha256", "abc")):
@@ -254,7 +254,7 @@ def test_ready_group_handoff() -> None:
     ----------
     None
     """
-    # 一式づくりの値は推論の ready, 学習とデータの分析と群の値は空
+    # 推論パッケージ作りの値は推論の ready, 学習とデータの分析と群の値は空
     stages = handoff(example_problem(EXAMPLE))
     assert stages["inference"]["ready"] == {
         "library": "torchvision", "model": "resnet18",
@@ -430,7 +430,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
     assert done.returncode == 1
     assert "outputs/photos がありません" in done.stdout
 
-    # バージョン 10 の一式を作れない ML-Inference
+    # バージョン 10 の推論パッケージを作れない ML-Inference
     write_photos(project / "outputs" / "photos")
     package = tmp_path / "fake" / "ml_inference"
     package.mkdir(parents=True)
@@ -461,7 +461,7 @@ def test_ready_group_script_stops(tmp_path: Path) -> None:
 def test_ready_group_run(tmp_path: Path) -> None:
     """
     小さなダミーの出どころと写真で bundle.py を動かし, グループの割り当て, グループの
-    要約, グループの安定性と既製の埋め込みのグループ分けの一式ができることを確かめる
+    要約, グループの安定性と既製の埋め込みのグループ分けの推論パッケージができることを確かめる
     関数
 
     Parameters
@@ -473,7 +473,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
     ----------
     None
     """
-    # バージョン 10 の一式を作れる ML-Inference
+    # バージョン 10 の推論パッケージを作れる ML-Inference
     import numpy as np
     import pandas as pd
     import ml_inference
@@ -543,7 +543,7 @@ def test_ready_group_run(tmp_path: Path) -> None:
             key: value for key, value in wanted.items() if key != "stability"
         }
 
-    # 一式はバージョン 10 (群の中心から遠い行の閾値を持てばバージョン 17) で, 推論の群が
+    # 推論パッケージはバージョン 10 (群の中心から遠い行の閾値を持てばバージョン 17) で, 推論の群が
     # 割り当ての表と同じ
     bundle = project / "outputs" / "inference"
     info = yaml.safe_load((bundle / "inference.yaml").read_text())

@@ -346,7 +346,7 @@ def test_group_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 表でないデータと, 一式づくりの値を答えていない既製のモデルをそのまま
+    # 表でないデータと, 推論パッケージ作りの値を答えていない既製のモデルをそのまま
     # 使うまとめる
     images = group_problem()
     images["data"] = {"source": str(tmp_path / "images"),
@@ -526,7 +526,7 @@ def test_group_project(tmp_path: Path) -> None:
     place = record_project(problem, project)["project"]["dataset"]
     assert place == str((project / "outputs/rows.csv").resolve())
 
-    # README: 表の列, 例, 安定性, 群の要約, 群分けの一式
+    # README: 表の列, 例, 安定性, 群の要約, 群分けの推論パッケージ
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("outputs/rows.csv", "`spend`", "`region`", "`customer`",
                   "contrastive_encoder", "調整ランド指数",
@@ -877,8 +877,8 @@ def test_group_training(tmp_path: Path) -> None:
 
 def check_bundle(run: Path, dataset: Path) -> None:
     """
-    定義で学んだ実験の中にグループ分けの一式 (バージョン 9) ができ, 学習の表の割り当て
-    直しと一式の推論のグループとグループの要約が, 実験の割り当てとグループの要約と同じこと
+    定義で学んだ実験の中にグループ分けの推論パッケージ (バージョン 9) ができ, 学習の表の割り当て
+    直しと推論パッケージの推論のグループとグループの要約が, 実験の割り当てとグループの要約と同じこと
     を確かめる関数 (ML-Inference が無ければ飛ばす)
 
     Parameters
@@ -892,7 +892,7 @@ def check_bundle(run: Path, dataset: Path) -> None:
     ----------
     None
     """
-    # 一式はバージョン 9 (群の中心から遠い行の閾値を持てばバージョン 16) で, 学習の表の
+    # 推論パッケージはバージョン 9 (群の中心から遠い行の閾値を持てばバージョン 16) で, 学習の表の
     # 割り当て直しが全て同じ
     pytest.importorskip("ml_inference")
     from ml_inference import group_summary, predict
@@ -909,7 +909,7 @@ def check_bundle(run: Path, dataset: Path) -> None:
     assert group["columns"] == ["spend", "visits", "region"]
     assert group["check"] == {"rows": 240, "agreement": 1.0}
 
-    # 一式の推論の群は実験の割り当てと同じで, 群の要約も同じ
+    # 推論パッケージの推論の群は実験の割り当てと同じで, 群の要約も同じ
     with open(run / "group_assignments.csv", encoding="utf-8",
               newline="") as file:
         assigned = {row["customer"]: int(row["group"])
@@ -929,7 +929,7 @@ def check_bundle(run: Path, dataset: Path) -> None:
 
 def check_bundle_skips(project: Path, run: Path, root: Path) -> None:
     """
-    書き出した train.py が, 仮のモデルと定義を写せなかった実験では一式を
+    書き出した train.py が, 仮のモデルと定義を写せなかった実験では推論パッケージを
     作らず, 埋め込みの出力の無い定義と成果物の欠けた実験では警告を残して
     止まらないことを確かめる関数
 
@@ -946,7 +946,7 @@ def check_bundle_skips(project: Path, run: Path, root: Path) -> None:
     ----------
     None
     """
-    # 知らせと警告の文を残す記録
+    # 通知と警告の文を残す記録
     from omegaconf import OmegaConf
     names = load_script(project)
     info: list = []

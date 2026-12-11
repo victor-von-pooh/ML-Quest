@@ -577,7 +577,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
     assert len(scorer["distance"]["precision"]) == 3
     check_distance_run(run, other, scorer)
 
-    # 実験の中の推論の一式の度合いの確認
+    # 実験の中の推論パッケージの度合いの確認
     check_inference(run, source, NORMAL + ANOMALIES)
 
 
@@ -766,7 +766,7 @@ def test_anomaly_unlabeled(tmp_path: Path) -> None:
     assert "PlaceholderModel" not in log
     assert (run / "model_spec.yaml").is_file()
 
-    # 定義のモデルの推論の一式の確認
+    # 定義のモデルの推論パッケージの確認
     check_inference(run, source, NORMAL + ANOMALIES)
 
 
@@ -787,7 +787,7 @@ def check_inference(run: Path, source: Path, rows: int) -> None:
     ----------
     None
     """
-    # 一式づくりの比べと, 元の表を一式で推論した度合い
+    # 推論パッケージ作りの比べと, 元の表をパッケージで推論した度合い
     inference = pytest.importorskip("ml_inference")
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "推論パッケージ (異常スコア): inference/ (異常スコアの一致 100.0 %" in log
