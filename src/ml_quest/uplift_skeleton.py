@@ -404,15 +404,15 @@ def read_splits(dataset: Dataset) -> dict:
             x, y = dataset.arrays(split)
         except (TypeError, ValueError) as error:
             raise ValueError(
-                f"{split} の学習に使う列に数でない列があります. レシピに "
-                "one_hot の手順を足して書き出し直してください "
+                f"{split} の学習に使う列に数でない列があります. レシピに"
+                "「ワンホットエンコード」の手順を足して書き出し直してください "
                 f"({error})"
             ) from error
         x = np.array(x, dtype=np.float32)
         if np.isnan(x).any():
             raise ValueError(
-                f"{split} の学習に使う列に欠損値があります. レシピに "
-                "impute (埋める) か drop_missing (行を削除する) の手順を足して"
+                f"{split} の学習に使う列に欠損値があります. レシピに"
+                "「欠損の補完」か「欠損のある行の削除」の手順を足して"
                 "書き出し直してください"
             )
         splits[split] = {

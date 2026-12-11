@@ -671,12 +671,12 @@ def test_table_functions(tmp_path: Path) -> None:
 
     # 推論の一式の予測の表の列と重なる名前の列は止まる
     for name in ("status", "p:a", "q:b", "age (入力)"):
-        with pytest.raises(ValueError, match="drop_columns"):
+        with pytest.raises(ValueError, match="「列の削除」の手順で消"):
             module.table_columns(pd.DataFrame({name: [1.0], "ok": [2.0]}))
 
     # 種類の値が上限を超える列は止まる
     many = pd.DataFrame({"id": [f"u{i}" for i in range(101)]})
-    with pytest.raises(ValueError, match="drop_columns"):
+    with pytest.raises(ValueError, match="「列の削除」の手順で消"):
         module.table_columns(many)
 
     # 欠損のある列を分割をまたいで集める

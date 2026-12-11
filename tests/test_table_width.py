@@ -166,7 +166,7 @@ def test_encoding_matches_skeleton(tmp_path: Path) -> None:
     stops += [pd.DataFrame({name: [1.0], "ok": [2.0]})
               for name in ("status", "p:a", "q:b", "age (入力)")]
     for frame in stops:
-        with pytest.raises(ValueError, match="drop_columns") as ours:
+        with pytest.raises(ValueError, match="「列の削除」の手順で消") as ours:
             table_columns(frame)
         with pytest.raises(ValueError) as theirs:
             copies["table_columns"](frame)
