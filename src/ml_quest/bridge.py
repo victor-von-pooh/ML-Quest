@@ -62,6 +62,14 @@ STEP_ENTRIES = {
     "export_capture_clouds": ("capture", "cloud"),
 }
 
+# 欠損値と種類の列は雛形が読めない. その列を直す手順を勧める通知. 手順
+# の名前は ML-Fathom の画面と同じ日本語 (ユーザーはデータの分析の画面で
+# 読み, その名前で手順の一覧を探す)
+MISSING_NOTE = ("雛形は数の列だけを読むので、欠損値を読めません。欠損値は"
+                "「欠損の補完」か「欠損のある行の削除」の手順で無くして"
+                "ください。種類の列は「ワンホットエンコード」の手順で数の列"
+                "にしてください。")
+
 # 群の選び方の鍵と, 変えた点の文に使う名前 (受け渡しの group と同じ鍵)
 GROUP_KEYS = {"columns": "グループ分けに使う列", "id": "行を見分ける列",
               "k": "グループの数", "stability": "グループの安定性の求め方"}
@@ -451,12 +459,12 @@ def generate_recipe(kind: str, notes: list) -> dict:
     # 落とす列と欠損の扱いはデータの分析で決める
     if kind == "table":
         notes.append("書き出した列を全て作ります。ID のような列と作らない列"
-                     "は drop_columns で削除し、欠損は impute か "
-                     "drop_missing で無くしてください (標準化とワンホットは"
-                     "雛形がするので足しません)。")
+                     "は「列の削除」の手順で消し、欠損は「欠損の補完」か"
+                     "「欠損のある行の削除」の手順で無くしてください (標準化"
+                     "とワンホットエンコードは雛形がするので足しません)。")
     else:
-        notes.append("画像の大きさがそろわないなら、1 件ごとの前処理 (item_steps) "
-                     "に resize (width, height) を足してください。")
+        notes.append("画像の大きさがそろわないなら、1 件ごとの前処理に"
+                     "「画像のリサイズ」を足して幅と高さを決めてください。")
     split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
              "seed": 0}
     recipe = {"format_version": 1, "task": "none", "steps": [],
@@ -488,9 +496,7 @@ def anomaly_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
-                 "は impute か drop_missing で無くし、種類の列は one_hot で"
-                 "数の列にしてください。")
+    notes.append(MISSING_NOTE)
     split: dict[str, Any] = {"method": "random", "valid": VALID_RATIO,
                              "test": TEST_RATIO, "seed": 0}
     if data["unlabeled"]:
@@ -529,10 +535,8 @@ def uplift_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
-                 "は impute か drop_missing で無くし、種類の列は one_hot で"
-                 "数の列にしてください。配った後に決まる列 (クーポンを使った"
-                 "かなど) は drop_columns で削除してください。")
+    notes.append(MISSING_NOTE + "配った後に決まる列 (クーポンを使ったか"
+                 "など) は「列の削除」の手順で消してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "uplift", "target": data["target"],
         "treatment": data["treatment"], "outcome": data["outcome_kind"],
@@ -571,10 +575,8 @@ def price_recipe(data: dict, notes: list) -> dict:
     if data["drop"]:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
-    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
-                 "は impute か drop_missing で無くし、種類の列は one_hot で"
-                 "数の列にしてください。売れた後に決まる列 (残った数など) は"
-                 " drop_columns で削除してください。")
+    notes.append(MISSING_NOTE + "売れた後に決まる列 (残った数など) は"
+                 "「列の削除」の手順で消してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "price", "target": data["target"],
         "price": data["price"],
@@ -623,10 +625,8 @@ def demand_recipe(data: dict, notes: list) -> dict:
          "parts": ["weekday"]},
         {"op": "standardize", "columns": "auto"},
     ]
-    notes.append("雛形は数の列だけを読み、欠損値を読めません。欠損値"
-                 "は impute か drop_missing で無くし、種類の列は one_hot で"
-                 "数の列にしてください。売れた後に決まる列 (捨てた数など) は"
-                 " drop_columns で削除してください。")
+    notes.append(MISSING_NOTE + "売れた後に決まる列 (捨てた数など) は"
+                 "「列の削除」の手順で消してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "demand", "target": data["target"],
         "product": data["product"], "date": data["date"],

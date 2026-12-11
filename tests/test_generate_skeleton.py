@@ -343,7 +343,7 @@ def test_generate_recipe() -> None:
         "split": {"method": "random", "valid": 0.15, "test": 0.15,
                   "seed": 0},
     }
-    assert any("resize" in note for note in start["notes"])
+    assert any("「画像のリサイズ」" in note for note in start["notes"])
 
     # 反映するとそのまま返り, 受け渡しの分割にも出る
     recipe = {**start["recipe"],

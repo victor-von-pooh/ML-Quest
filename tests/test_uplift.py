@@ -295,7 +295,7 @@ def test_uplift_recipe() -> None:
         "split": {"method": "stratified", "valid": 0.2, "test": 0.2,
                   "seed": 0, "unlabeled": "drop"},
     }
-    assert any("one_hot" in note for note in start["notes"])
+    assert any("「ワンホットエンコード」" in note for note in start["notes"])
 
     # 反映の往復と, 答えと違う列と分割の食い違い
     result = apply_recipe(uplift_problem(), recipe)
