@@ -22,6 +22,23 @@ from ml_quest.verdict_files import (
 )
 
 
+@pytest.fixture(autouse=True)
+def clear_compare_cache() -> None:
+    """
+    テストごとに差の表のキャッシュを空にする関数 (前のテストの結果を使わない
+    ため)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    verdict_files.COMPARE_CACHE.clear()
+
+
 def write_evaluation(
     run_dir: Path, name: str, rows: list[dict[str, Any]],
     split: str = "test"
@@ -568,6 +585,18 @@ def test_compare_files_cached_and_limited(
     path.write_text(json.dumps(data) + " " * 8, encoding="utf-8")
     assert read_verdict(run_dir).level == "bad"
     assert calls == ["group_stability.json"] * 2
+
+    # 同じ大きさで書き換え, 更新の時刻 (mtime) を戻しても読み直す (ctime)
+    before = path.stat()
+    old = path.read_text(encoding="utf-8")
+    data["rows"][0]["ari_diff"] = 0.1
+    data["rows"][0]["ari"] = 0.9
+    new = json.dumps(data)
+    path.write_text(new + " " * (len(old) - len(new)), encoding="utf-8")
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert path.stat().st_size == before.st_size
+    assert read_verdict(run_dir).level == "good"
+    assert calls == ["group_stability.json"] * 3
 
     # 名前の順で先頭の MAX_COMPARE_FILES 個より後ろの差の表は見ない
     for index in range(MAX_COMPARE_FILES):

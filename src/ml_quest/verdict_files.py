@@ -46,11 +46,15 @@ MAX_EVALUATION_BYTES = 20 * 1024 * 1024
 MAX_COMPARE_FILES = 64
 
 # 差の表を探して読んだ結果のキャッシュ. キーはファイルの場所, デバイス,
-# i-node, 大きさ, 更新の時刻と, 大文字と小文字だけが違う名前が他にあるか.
+# i-node, 大きさ, 更新の時刻 (mtime と ctime) と, 大文字と小文字だけが違う
+# 名前が他にあるか.
 # 値は 1 行の表の評価か None (差の表になれないファイル). 変わっていない
 # ファイルを進捗の GET のたびに読み直さないため. 上限を超えたら空にする
 COMPARE_CACHE: dict[tuple[Any, ...], Optional[Evaluation]] = {}
 MAX_COMPARE_CACHE = 1024
+
+# キャッシュに無いことを表す値 (値の None は「差の表になれない」の意味)
+MISSING = object()
 
 # 1 つの評価で残す行の上限 (多い場合は先頭だけ)
 MAX_EVALUATION_ROWS = 2000
@@ -519,16 +523,20 @@ def compare_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
         except OSError:
             continue
         key = (str(path), found.st_dev, found.st_ino, found.st_size,
-               found.st_mtime_ns, folded[path.name.casefold()] > 1)
-        if key not in COMPARE_CACHE:
+               found.st_mtime_ns, found.st_ctime_ns,
+               folded[path.name.casefold()] > 1)
+        # 1 回だけ引いてローカル変数で使う (引いた後に別のスレッドが空に
+        # しても KeyError にならないように)
+        cached = COMPARE_CACHE.get(key, MISSING)
+        if cached is MISSING:
             loaded = load_evaluations(folder, [path], names=names)
-            if len(COMPARE_CACHE) >= MAX_COMPARE_CACHE:
-                COMPARE_CACHE.clear()
-            COMPARE_CACHE[key] = next((
+            cached = next((
                 evaluation for evaluation in loaded
                 if evaluation.kind == "table" and evaluation.total_rows == 1
             ), None)
-        cached = COMPARE_CACHE[key]
+            if len(COMPARE_CACHE) >= MAX_COMPARE_CACHE:
+                COMPARE_CACHE.clear()
+            COMPARE_CACHE[key] = cached
         if cached is not None:
             evaluations.append(cached)
 

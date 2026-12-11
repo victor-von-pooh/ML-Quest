@@ -110,8 +110,8 @@ METRIC_LABELS = {
     "ari_min": "グループの一致の最も低い値",
     "silhouette": "シルエット係数",
     "recall_at_k": "上位 K 件に正解が入る割合 (Recall@K)",
-    "ndcg": "順位の良さ (NDCG)",
-    "ndcg_at_k": "順位の良さ (NDCG)",
+    "ndcg": "正解を上位に並べられた度合い (NDCG)",
+    "ndcg_at_k": "正解を上位に並べられた度合い (NDCG)",
     "presentation_auc": "選んだ物を表示だけの物より上に並べた割合 (AUC)",
     "accuracy": "正解率",
 }
