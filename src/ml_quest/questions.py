@@ -1151,6 +1151,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "をつないだ列は自動でここに入ります。"},
     {"id": "information.unknown", "section": 6, "kind": "columns",
      "required": False, "when": COLUMN_TARGET,
+     "ask_when": [{"none": CONTENT_DATA}],
      "title": "予測の時点では分からない列はどれですか",
      "help": "学習に使わない列 (当日の客数など。予測のときに分からない)。"},
     {"id": "data.missing", "section": 6, "kind": "list", "required": False,
@@ -1382,7 +1383,10 @@ ONE_LINE = {
 }
 
 # 任意でも, 流れの中で一度は問う問い. 飛ばすと, 使う人が気付かないまま
-# 後の結果 (正解の列と段のつなぎ, 意思決定, データの分け方) が変わるため.
+# 後の結果 (正解の列と段のつなぎ, 意思決定, データの分け方, 確認) が変わる
+# ため. 予測の時点では分からない列は, 分かる列と組で全ての列を振り分ける
+# 問い. 飛ばすと残りの列が決めていない列になり, 最後の確認で見直しになる
+# (画像や文書のデータは分かる列を問わないので, 分からない列も問わない).
 # 他の問いを出すかどうかにしか関わらない問いは, 飛ばしても後の問いが
 # 出ないだけなので含めない (問う回数を増やさないため). ask_when のある
 # 問いは, その条件を満たすときだけ問う (当たりのクラスは, 7 で行動を
@@ -1391,6 +1395,7 @@ ONE_LINE = {
 ASKED = {
     f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
     f"{PART}.split_time_column", f"{PART}.group_column",
+    "information.unknown",
 }
 
 # 答えの欄の形 (文の問いだけ multiline が真か偽. 他の種類の問いは偽) と,
