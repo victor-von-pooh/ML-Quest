@@ -365,6 +365,29 @@ def test_read_options_sheet(tmp_path: Path) -> None:
     assert inspect_data(problem)["overview"]["rows"] == 20
 
 
+def test_unreadable_not_copied(tmp_path: Path) -> None:
+    """
+    読める読み込みが無い場所は, 写す前に止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 圧縮ファイルは読めない. 理由は ML-EDA の文で, コピー先には何も写さない
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "images.zip"
+    path.write_bytes(b"PK\x05\x06" + b"\0" * 18)
+    copies = tmp_path / "copies"
+    with pytest.raises(ValueError, match="images.zip"):
+        attach_data(column_problem("圧縮"), path, copy_to=copies)
+    assert not copies.exists() or not list(copies.rglob("*"))
+
+
 def test_read_options_errors(tmp_path: Path) -> None:
     """
     読み方の設定のエラー (読めた読み込みに無い名前, 時刻の列, 辞書でない,
