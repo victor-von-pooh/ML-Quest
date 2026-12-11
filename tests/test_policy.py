@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 
 from ml_quest import (
-    FEATURES, FORMAT_VERSION, answer, check, describe, example_problem,
-    handoff, is_ready, load_problem, model_answer_version, new_problem,
-    questions, required_features, save_problem, stage_needs
+    FEATURES, FORMAT_VERSION, add_part, answer, check, describe,
+    example_problem, handoff, is_ready, load_problem, model_answer_version,
+    new_problem, questions, required_features, save_problem, stage_needs
 )
 from ml_quest.check import GUARD_NAMES, guard_numbers
 
@@ -587,8 +587,9 @@ def test_model_answer_version_ignores_other_answers() -> None:
 
 def test_model_answer_version_changes_with_shape() -> None:
     """
-    モデルの定義の形に効く答えのバージョンが, 環境と, 安全上の制約の
-    要素の数と種類で替わることを確かめる関数
+    モデルの定義の形に効く答えのバージョンが, 環境と方策かで替わり,
+    自作の環境では安全上の制約の要素の数と種類でも替わることを確かめる
+    関数
 
     Parameters
     ----------
@@ -598,7 +599,7 @@ def test_model_answer_version_changes_with_shape() -> None:
     ----------
     None
     """
-    # 環境の登録名 (答えない場合と前後の空白は同じ扱い)
+    # 環境の登録名 (前後の空白は除き, 空白だけは答えていない扱い)
     problem = answer(policy_problem(), f"{PART}.env_id", "Pendulum-v1")
     base = model_answer_version(problem)
     spaced = copy.deepcopy(problem)
@@ -610,27 +611,77 @@ def test_model_answer_version_changes_with_shape() -> None:
         policy_problem()
     )
 
-    # 環境, 行動と観測の要素の数, 連続と番号の行動, 方策かで替わる
-    changed = [
-        answer(problem, f"{PART}.env_id", "CartPole-v1"),
-        answer(problem, f"{PART}.env_id", None),
-        answer(problem, f"{PART}.policy.action_limits",
-               "行動の下限: -0.5\n行動の上限: 0.5"),
-        answer(problem, f"{PART}.policy.stop",
-               "観測の下限: , 0, 1\n観測の上限: , 0.3, 2"),
-        answer(problem, f"{PART}.policy.action_limits",
-               "選んでよい行動の番号: 0, 1"),
-        answer(problem, f"{PART}.autonomous", False),
-    ]
-    for item in changed:
+    # 環境と方策かで替わる
+    for item in (answer(problem, f"{PART}.env_id", "CartPole-v1"),
+                 answer(problem, f"{PART}.env_id", None),
+                 answer(problem, f"{PART}.autonomous", False)):
         assert model_answer_version(item) != base
 
+    # 登録名があれば, 制約の要素の数と種類では替わらない (大きさは環境が
+    # 決めるため)
+    resized = [
+        ("policy.action_limits", "行動の下限: -0.5\n行動の上限: 0.5"),
+        ("policy.stop", "観測の下限: , 0, 1\n観測の上限: , 0.3, 2"),
+        ("policy.action_limits", "選んでよい行動の番号: 0, 1"),
+    ]
+    for key, value in resized:
+        assert model_answer_version(
+            answer(problem, f"{PART}.{key}", value)
+        ) == base
+
+    # 自作の環境では, 制約の要素の数と種類で替わり, 数の値では替わらない
+    own = policy_problem()
+    own_base = model_answer_version(own)
+    for key, value in resized:
+        assert model_answer_version(
+            answer(own, f"{PART}.{key}", value)
+        ) != own_base
+    tightened = answer(own, f"{PART}.policy.action_limits",
+                       "行動の下限: -0.2, -0.3\n行動の上限: 0.2, 0.3")
+    assert model_answer_version(tightened) == own_base
+
     # 番号で選ぶ行動は, 選んでよい番号を変えても替わらない
-    picked = answer(problem, f"{PART}.policy.action_limits",
+    picked = answer(own, f"{PART}.policy.action_limits",
                     "選んでよい行動の番号: 0, 1")
-    more = answer(problem, f"{PART}.policy.action_limits",
+    more = answer(own, f"{PART}.policy.action_limits",
                   "選んでよい行動の番号: 0, 1, 2")
     assert model_answer_version(picked) == model_answer_version(more)
+
+    # 制約に答えていなくても求められる
+    unanswered = copy.deepcopy(own)
+    del unanswered["ml"]["parts"][0]["policy"]
+    assert len(model_answer_version(unanswered)) == 64
+
+
+def test_model_answer_version_of_parts() -> None:
+    """
+    段に分けた問題では段を選び, 他の段の変化では替わらないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 段を選ばなければ止まり, 段が 1 つの問題と同じ答えなら同じ
+    single = answer(policy_problem(), f"{PART}.env_id", "Pendulum-v1")
+    chained = add_part(single, "次の段")
+    with pytest.raises(ValueError):
+        model_answer_version(chained)
+    base = model_answer_version(chained, 0)
+    assert base == model_answer_version(single)
+
+    # 段を足しても, 他の段を変えても替わらず, 選んだ段の環境で替わる
+    assert model_answer_version(add_part(chained, "3 段目"), 0) == base
+    other = copy.deepcopy(chained)
+    other["ml"]["parts"][1]["what"] = "別の出力"
+    assert model_answer_version(other, 0) == base
+    changed = copy.deepcopy(chained)
+    changed["ml"]["parts"][0]["env_id"] = "CartPole-v1"
+    assert model_answer_version(changed, 0) != base
 
 
 def test_describe_and_version(tmp_path: Path) -> None:

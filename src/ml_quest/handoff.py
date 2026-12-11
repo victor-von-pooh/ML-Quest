@@ -38,8 +38,8 @@ POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
 # 安全の違反の信号の名前の既定 (ML-Found の safety_key の既定)
 DEFAULT_SAFETY_KEY = "cost"
 
-# モデルの定義の形に効く答えのバージョンに入れる, 方策の安全上の制約の
-# 答え (要素の数だけを入れる)
+# モデルの定義の形に効く答えのバージョンに, 自作の環境で要素の数だけを
+# 入れる方策の安全上の制約の答え
 MODEL_GUARD_KEYS = ("action_limits", "stop")
 
 # 一から学習する役割と正解の種類ごとの, モデルの作成の雛形
@@ -1003,32 +1003,42 @@ def policy_of(problem: dict) -> Optional[dict]:
     return policy
 
 
-def model_answer_version(problem: dict) -> str:
+def model_answer_version(
+    problem: dict, part: Optional[Union[str, int]] = None
+) -> str:
     """
     データセットの要らない問題で, 問題の設定の答えのうちモデルの定義の形に
     効くものだけのバージョン (中身の sha256) を返す関数
 
     dataset_answer_version と違い, 入れる答えを決めた一覧で持つ. 方策の
     定義の形は観測と行動の大きさで決まり, その大きさは環境が決めるため.
-    段ごとに, 方策か, 環境の登録名, 行動の範囲と止める条件の名前ごとの
-    要素の数を入れる. 損得の値, 評価の指標, 安全上の制約の数の値を
-    変えても替わらない
+    方策か, 環境の登録名を入れる. 登録名を答えていなければ, 行動の範囲と
+    止める条件の名前ごとの要素の数も入れる. 損得の値, 評価の指標, 安全上の
+    制約の数の値を変えても替わらない
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 1 は先にバージョン 2 へ移す. 元は変えない)
+        問題の設定 (古いバージョンは先に今のバージョンへ移す. 元は変えない)
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須)
 
     Returns
     ----------
     version: str
         sha256 の 16 進の文字列 (64 文字)
+
+    Raises
+    ----------
+    ValueError
+        段に分けた問題で段を選ばない場合と, その段が無い場合
     """
-    # 段ごとの形に効く答え (段が 1 つの問題は 0 番の段だけ)
-    upgraded = upgrade_problem(problem)
-    shapes = [model_shape(part_problem(upgraded, index))
-              for index in range(max(len(parts_of(upgraded)), 1))]
-    version = content_version(shapes)
+    # 選んだ段だけ (他の段の変化で古いと出ないように)
+    problem = upgrade_problem(problem)
+    if part is not None:
+        problem = part_problem(problem, part)
+    require_single(problem, "モデルの定義の形に効く答えのバージョン")
+    version = content_version(model_shape(problem))
 
     return version
 
@@ -1040,22 +1050,25 @@ def model_shape(problem: dict) -> dict:
     Parameters
     ----------
     problem: dict
-        段が 1 つの問題の設定 (バージョン 2)
+        段が 1 つの問題の設定 (今のバージョン)
 
     Returns
     ----------
     shape: dict
-        policy (方策か). 方策なら env_id と, 安全上の制約の答えごとの
-        名前と要素の数 (番号で選ぶ行動は数を持たず None. 読めない答えは
-        文のまま)
+        policy (方策か). 方策なら env_id. 登録名を答えていなければ, 安全上の
+        制約の答えごとの名前と要素の数も持つ (番号で選ぶ行動は数を持たず
+        None. 読めない答えは文のまま)
     """
-    # 方策でない段は形に効く答えが無い (データセットの目印で比べる)
+    # 方策でない段の形は決まった値 (データセットの目印で比べるため)
     policy = policy_of(problem)
     if policy is None:
         return {"policy": False}
     shape: dict = {"policy": True, "env_id": policy["env_id"]}
+    if policy["env_id"] is not None:
+        return shape
 
-    # 要素の数だけを入れる. 選んでよい行動の番号の数は行動の数と違う
+    # 自作の環境の大きさの手掛かりとして, 制約の要素の数だけ. 選んでよい
+    # 行動の番号は名前だけ (選んでよい番号の数は行動の数と別のため)
     for key in MODEL_GUARD_KEYS:
         text = policy[key]
         if not isinstance(text, str):
