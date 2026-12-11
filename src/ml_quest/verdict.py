@@ -11,7 +11,7 @@ total_rows を持つもの (Evaluation か同じ属性のもの) で渡す
 """
 
 import math
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Optional, Protocol, Sequence
 
 # 判定 (good: 緑, unclear: 黄, bad: 赤, unknown: 灰)
@@ -80,6 +80,10 @@ class Evaluation:
     kind: str
     rows: list[dict[str, Any]]
     total_rows: int
+    columns: list[str] = field(default_factory=list)
+    better: dict[str, str] = field(default_factory=dict)
+    baseline: Optional[str] = None
+    guard: bool = False
 
 
 # 判定の数を書く評価の名前と分割 (使う順. 学習用の分割は使わないこと)
@@ -89,6 +93,34 @@ VERDICT_EVALUATIONS: tuple[tuple[str, str], ...] = (
 
 # 分割の画面の名前
 SPLIT_LABELS = {"test": "テスト用", "valid": "検証用"}
+
+# 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
+# (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
+DIFF_SPLITS: tuple[tuple[str, str], ...] = (
+    ("test", "テスト用"), ("all", "全てのデータ"), ("valid", "検証用")
+)
+
+# 比べる相手との差の列の終わりと, 差を 0 とみなす幅
+DIFF_SUFFIX = "_diff"
+DIFF_TOLERANCE = 1e-12
+
+# 差の表の指標の画面の名前 (無い指標は列の名前のまま)
+METRIC_LABELS = {
+    "ari": "グループの一致 (調整ランド指数)",
+    "ari_min": "グループの一致の最も低い値",
+    "silhouette": "シルエット係数",
+    "recall_at_k": "上位 K 件に正解が入る割合 (Recall@K)",
+    "ndcg": "正解を上位に並べられた度合い (NDCG)",
+    "ndcg_at_k": "正解を上位に並べられた度合い (NDCG)",
+    "presentation_auc": "選んだ物を表示だけの物より上に並べた割合 (AUC)",
+    "accuracy": "正解率",
+}
+
+# 差の表で判定したときの偶然の見込みの文
+DIFF_CHANCE = (
+    "差を出したのは 1 つの結果だけなので、この差が偶然で起きる見込みは"
+    "求めていません。"
+)
 
 # 偶然とは言いにくいとする片側の確率の境
 SIGNIFICANCE = 0.05
@@ -705,8 +737,8 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
     ----------
     verdict: Verdict
         テスト用 (無ければ検証用) の trivial_<分割> の行 (1 行が 1 つの
-        比べる相手) のうち, 最も手強い相手との判定. どちらも無ければ判定
-        できない
+        比べる相手) のうち, 最も手強い相手との判定. どちらも無ければ
+        比べる相手との差の表 (diff_verdict) の判定
     """
     # 名前と分割の合う評価を, テスト用を先に探す
     by_name = {evaluation.name: evaluation for evaluation in evaluations}
@@ -720,6 +752,179 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
         ):
             return unknown(BAD_SHAPE)
         return hardest(evaluation.rows, split)
+    verdict = diff_verdict(evaluations)
+
+    return verdict
+
+
+def diff_columns(evaluation: EvaluationLike) -> list[tuple[str, str]]:
+    """
+    評価の表から, 向きを書いた比べる相手との差の列を集める関数
+
+    Parameters
+    ----------
+    evaluation: EvaluationLike
+        評価 (columns と better を持たなければ空として読む)
+
+    Returns
+    ----------
+    metrics: list[tuple[str, str]]
+        (<指標>, 向き) の並び (列の順). 向きは better の <指標>_diff,
+        <指標>, <指標>_baseline の順に書いたもの (higher か lower)
+    """
+    columns = list(getattr(evaluation, "columns", None) or [])
+    better = getattr(evaluation, "better", None) or {}
+    metrics: list[tuple[str, str]] = []
+    for column in columns:
+        metric = column[:-len(DIFF_SUFFIX)]
+        if not column.endswith(DIFF_SUFFIX) or not metric:
+            continue
+        if metric not in columns:
+            continue
+        direction = next((
+            better.get(name) for name in (
+                column, metric, f"{metric}_baseline"
+            ) if better.get(name) in ("higher", "lower")
+        ), None)
+        if direction is not None:
+            metrics.append((metric, direction))
+
+    return metrics
+
+
+def finite_of(row: dict[str, Any], column: str) -> Optional[float]:
+    """
+    評価の行から有限の数 (負も含む) を取り出す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行
+    column: str
+        列の名前
+
+    Returns
+    ----------
+    number: Optional[float]
+        有限の数. 他 (真偽値, nan, 無限大, 無い) は None
+    """
+    value = row.get(column)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number):
+        return None
+
+    return number
+
+
+def judge_diffs(
+    row: dict[str, Any], metrics: list[tuple[str, str]], split: str,
+    where: str, rival: Optional[str]
+) -> Verdict:
+    """
+    比べる相手との差の表の 1 行を, 指標ごとの差の向きで判定する関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行 (<指標>, <指標>_baseline, <指標>_diff)
+    metrics: list[tuple[str, str]]
+        (<指標>, 向き) の並び
+    split: str
+        使った分割 (test, all か valid)
+    where: str
+        分割の文の名前 (「テスト用」など)
+    rival: Optional[str]
+        比べる相手の名前 (表の baseline. 無ければ「比べる相手」)
+
+    Returns
+    ----------
+    verdict: Verdict
+        最も悪い指標の判定 (p_value と rows は None). 使える指標が無ければ
+        判定できない
+    """
+    name = rival.strip() if isinstance(rival, str) and rival.strip() else (
+        "比べる相手"
+    )
+    levels: list[VerdictLevel] = []
+    lines: list[str] = []
+    for metric, direction in metrics:
+        diff = finite_of(row, f"{metric}{DIFF_SUFFIX}")
+        value = finite_of(row, metric)
+        if diff is None or value is None:
+            continue
+        base = finite_of(row, f"{metric}_baseline")
+        shown = f" ({base:.4g}) " if base is not None else ""
+        label = METRIC_LABELS.get(metric, metric)
+        # 括弧か英数字で終わる名前は, 助詞の前に空白を置く
+        if label[-1].isascii():
+            label += " "
+        if label[0].isascii():
+            label = " " + label
+        if abs(diff) <= DIFF_TOLERANCE:
+            level: VerdictLevel = "unclear"
+            side = "と同じでした"
+        elif (diff > 0) == (direction == "higher"):
+            level = "good"
+            side = "より良い値でした"
+        else:
+            level = "bad"
+            side = "より悪い値でした"
+        levels.append(level)
+        lines.append(
+            f"{where}で数えた{label}は {value:.4g} で、{name}{shown}{side}。"
+        )
+    if not levels:
+        return unknown(BAD_SHAPE)
+
+    # 最も悪い指標の判定 (良く見える指標だけで判定しないため)
+    worst: VerdictLevel = next(
+        level for level in ("bad", "unclear", "good") if level in levels
+    )
+    title = REPORTED_BAD_TITLE if worst == "bad" else TITLES[worst]
+    verdict = Verdict(
+        level=worst, title=title, text="".join(lines), chance=DIFF_CHANCE,
+        split=split
+    )
+
+    return verdict
+
+
+def diff_verdict(evaluations: Sequence[EvaluationLike]) -> Verdict:
+    """
+    trivial_<分割> の表が無い実験を, 比べる相手との差の表で判定する関数
+
+    Parameters
+    ----------
+    evaluations: Sequence[EvaluationLike]
+        実験の評価
+
+    Returns
+    ----------
+    verdict: Verdict
+        テスト用, 全ての行, 検証用の順に, 守る指標でない 1 行の表で向きを
+        書いた差の列を持つ最初の表 (同じ分割では名前の順) の判定. 無ければ
+        記録していない
+    """
+    ordered = sorted(evaluations, key=lambda evaluation: evaluation.name)
+    for split, where in DIFF_SPLITS:
+        for evaluation in ordered:
+            if (
+                evaluation.split != split or evaluation.kind != "table"
+                or getattr(evaluation, "guard", False)
+                or evaluation.total_rows != 1 or len(evaluation.rows) != 1
+            ):
+                continue
+            metrics = diff_columns(evaluation)
+            if metrics:
+                return judge_diffs(
+                    evaluation.rows[0], metrics, split, where,
+                    getattr(evaluation, "baseline", None)
+                )
     verdict = unknown(NOT_RECORDED)
 
     return verdict

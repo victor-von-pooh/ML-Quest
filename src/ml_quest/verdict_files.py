@@ -1,5 +1,6 @@
 """
-実験のディレクトリの評価のファイル (evaluations/trivial_<分割>.json) を読んで,
+実験のディレクトリの評価のファイル (evaluations/trivial_<分割>.json. 無ければ
+比べる相手との差の表) を読んで,
 結果の良し悪しを判定する
 
 判定の計算と文は ml_quest.verdict が持ち, ここは評価のファイルを安全に読んで
@@ -18,6 +19,7 @@ import math
 import os
 import re
 import stat
+from collections import Counter
 from pathlib import Path
 from typing import Any, Optional
 
@@ -37,6 +39,22 @@ EVALUATIONS_DIR = "evaluations"
 # 読む評価のファイルの大きさの上限 (ML-Found の MAX_EVALUATION_BYTES と同じ値.
 # このライブラリは ML-Found に依存しないので値をコピーする)
 MAX_EVALUATION_BYTES = 20 * 1024 * 1024
+
+# trivial_<分割> の表が無いときに, 比べる相手との差の表を探して読む評価の
+# ファイルの数の上限 (名前の順に先頭から). 進捗の GET のたびに evaluations/
+# の全てを見ないため. ML-Quest の雛形が書く評価は数個なので足りる
+MAX_COMPARE_FILES = 64
+
+# 差の表を探して読んだ結果のキャッシュ. キーはファイルの場所, デバイス,
+# i-node, 大きさ, 更新の時刻 (mtime と ctime) と, 大文字と小文字だけが違う
+# 名前が他にあるか.
+# 値は 1 行の表の評価か None (差の表になれないファイル). 変わっていない
+# ファイルを進捗の GET のたびに読み直さないため. 上限を超えたら空にする
+COMPARE_CACHE: dict[tuple[Any, ...], Optional[Evaluation]] = {}
+MAX_COMPARE_CACHE = 1024
+
+# キャッシュに無いことを表す値 (値の None は「差の表になれない」の意味)
+MISSING = object()
 
 # 1 つの評価で残す行の上限 (多い場合は先頭だけ)
 MAX_EVALUATION_ROWS = 2000
@@ -222,9 +240,17 @@ def to_evaluation(data: dict[str, Any]) -> Evaluation:
         {column: to_cell(row.get(column)) for column in columns}
         for row in rows[:MAX_EVALUATION_ROWS]
     ]
+    # 向きは表にある列の higher か lower だけ (他の欄は無視する)
+    raw_better = data.get("better")
+    better = {
+        column: value for column, value in raw_better.items()
+        if column in columns and value in ("higher", "lower")
+    } if isinstance(raw_better, dict) else {}
     evaluation = Evaluation(
         name=data["name"], split=text_or_none(data.get("split")),
-        kind=kind, rows=kept, total_rows=len(rows)
+        kind=kind, rows=kept, total_rows=len(rows), columns=list(columns),
+        better=better, baseline=text_or_none(data.get("baseline")),
+        guard=data.get("guard") is True
     )
 
     return evaluation
@@ -364,7 +390,7 @@ def read_plain_file(
     return content
 
 
-def verdict_file_paths(folder: Path) -> list[Path]:
+def verdict_file_paths(folder: Path, every: bool = False) -> list[Path]:
     """
     evaluations/ から判定に使う名前の評価のファイルを集める関数
 
@@ -372,6 +398,9 @@ def verdict_file_paths(folder: Path) -> list[Path]:
     ----------
     folder: Path
         evaluations/
+    every: bool = False
+        真なら名前で絞らず全ての評価のファイル (比べる相手との差の表を
+        探すため)
 
     Returns
     ----------
@@ -386,7 +415,7 @@ def verdict_file_paths(folder: Path) -> list[Path]:
     names = {f"{name}.json".casefold() for name, _ in VERDICT_EVALUATIONS}
     files = sorted(
         path for path in folder.glob("*.json")
-        if path.name.casefold() in names
+        if (every or path.name.casefold() in names)
         and not path.name.startswith(".")
         and (path.is_symlink() or not path.is_dir())
     )
@@ -394,7 +423,10 @@ def verdict_file_paths(folder: Path) -> list[Path]:
     return files
 
 
-def load_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
+def load_evaluations(
+    folder: Path, files: list[Path], limit: int = MAX_EVALUATION_BYTES,
+    names: Optional[set[str]] = None
+) -> list[Evaluation]:
     """
     評価のファイルを読み, 読めて形と名前の合うものだけを返す関数
 
@@ -408,6 +440,11 @@ def load_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
         evaluations/
     files: list[Path]
         verdict_file_paths が集めたファイル
+    limit: int = MAX_EVALUATION_BYTES
+        1 つのファイルの大きさの上限 (超えるファイルは飛ばす)
+    names: Optional[set[str]] = None
+        evaluations/ にあるファイルの名前 (大文字と小文字だけが違う name
+        を見分けるため. None なら files の名前)
 
     Returns
     ----------
@@ -422,11 +459,12 @@ def load_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     identity = dir_identity(folder) if dir_fd is None else None
     if dir_fd is None and (can_use_dir_fd() or identity is None):
         return evaluations
-    names = {path.name for path in files}
+    if names is None:
+        names = {path.name for path in files}
     try:
         for path in files:
             content = (
-                read_plain_file(path, dir_fd, MAX_EVALUATION_BYTES)
+                read_plain_file(path, dir_fd, limit)
                 if dir_fd is not None or dir_identity(folder) == identity
                 else None
             )
@@ -455,10 +493,60 @@ def load_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     return evaluations
 
 
+def compare_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
+    """
+    比べる相手との差の表になれる評価 (1 行の表) を集める関数
+
+    名前の順に先頭の MAX_COMPARE_FILES 個だけを見る. 読んだ結果は
+    COMPARE_CACHE に残し, 変わっていないファイルは読み直さない. 大きさの
+    上限は MAX_EVALUATION_BYTES (ML-Dashboard の評価のタブと同じ. 違うと,
+    実験の画面は判定を出すのに進捗は灰になる)
+
+    Parameters
+    ----------
+    folder: Path
+        evaluations/
+    files: list[Path]
+        verdict_file_paths(folder, every=True) が集めたファイル
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        ファイルの名前の順の, 1 行の表の評価
+    """
+    names = {path.name for path in files}
+    folded = Counter(name.casefold() for name in names)
+    evaluations: list[Evaluation] = []
+    for path in files[:MAX_COMPARE_FILES]:
+        try:
+            found = path.lstat()
+        except OSError:
+            continue
+        key = (str(path), found.st_dev, found.st_ino, found.st_size,
+               found.st_mtime_ns, found.st_ctime_ns,
+               folded[path.name.casefold()] > 1)
+        # 1 回だけ引いてローカル変数で使う (引いた後に別のスレッドが空に
+        # しても KeyError にならないように)
+        cached = COMPARE_CACHE.get(key, MISSING)
+        if cached is MISSING:
+            loaded = load_evaluations(folder, [path], names=names)
+            cached = next((
+                evaluation for evaluation in loaded
+                if evaluation.kind == "table" and evaluation.total_rows == 1
+            ), None)
+            if len(COMPARE_CACHE) >= MAX_COMPARE_CACHE:
+                COMPARE_CACHE.clear()
+            COMPARE_CACHE[key] = cached
+        if cached is not None:
+            evaluations.append(cached)
+
+    return evaluations
+
+
 def read_verdict(run_dir: Path) -> Verdict:
     """
-    実験の評価のファイル (evaluations/trivial_<分割>.json) だけを読んで
-    結果の良し悪しを判定する関数
+    実験の評価のファイル (evaluations/trivial_<分割>.json. 無ければ
+    比べる相手との差の表) を読んで結果の良し悪しを判定する関数
 
     Parameters
     ----------
@@ -469,15 +557,20 @@ def read_verdict(run_dir: Path) -> Verdict:
     ----------
     verdict: Verdict
         読めて形の合う評価で判定した結果. 悪いファイルは飛ばし, 判定に
-        使う名前のファイルが無ければ記録していない. 調べられない場所と
+        使う名前のファイルが無ければ記録していない. 調べられない場所や,
         深すぎる入れ子などの予期しないエラーは判定できない
     """
     folder = run_dir / EVALUATIONS_DIR
     try:
         files = verdict_file_paths(folder)
-        if not files:
-            return unknown(NOT_RECORDED)
-        evaluations = load_evaluations(folder, files)
+        if files:
+            evaluations = load_evaluations(folder, files)
+        else:
+            # 比べる相手との差の表を探す (数を絞り, キャッシュを使う)
+            files = verdict_file_paths(folder, every=True)
+            if not files:
+                return unknown(NOT_RECORDED)
+            evaluations = compare_evaluations(folder, files)
     except (OSError, ValueError, RecursionError):
         return unknown(UNREADABLE)
     verdict = verdict_of(evaluations)

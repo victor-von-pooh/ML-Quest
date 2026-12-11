@@ -15,6 +15,7 @@ from ml_quest import (
     describe, example_problem, handoff, make_project, project_error,
     questions, record_project
 )
+from ml_quest.verdict_files import read_verdict
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -754,6 +755,25 @@ def test_group_training(tmp_path: Path) -> None:
         )
     assert row["ari_min"] <= row["ari"] <= 1
     assert row["ari_baseline"] > 0.9
+
+    # 結果の良し悪しは, この差の表で判定する. 見出しは最も悪い指標の判定
+    # (評価のタブは列ごとに良い・悪いを色分けし, 文は指標ごとに出す)
+    tones = []
+    for name in ("ari", "ari_min", "silhouette"):
+        better = (table["better"].get(f"{name}_diff")
+                  or table["better"][name])
+        diff = row[f"{name}_diff"]
+        tones.append("unclear" if abs(diff) <= 1e-12 else "good" if (
+            diff > 0 if better == "higher" else diff < 0
+        ) else "bad")
+    expected = next(level for level in ("bad", "unclear", "good")
+                    if level in tones)
+    verdict = read_verdict(run)
+    assert verdict.level == expected, (tones, verdict.text)
+    assert verdict.split == "all"
+    for label in ("グループの一致 (調整ランド指数)",
+                  "グループの一致の最も低い値", "シルエット係数"):
+        assert f"全てのデータで数えた{label}" in (verdict.text or "")
 
     # 群の要約: 群ごとの行の数と割合と全体の行
     summary = json.loads((run / "evaluations" / "group_summary.json")

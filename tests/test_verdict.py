@@ -465,3 +465,136 @@ def test_duck_typed_evaluation() -> None:
 
     # 評価が無ければ記録していない灰
     assert verdict_of([]).reason == NOT_RECORDED
+
+
+def stability(
+    rows: list[dict[str, Any]], split: str = "all",
+    better: Any = None, guard: bool = False, name: str = "group_stability"
+) -> Evaluation:
+    """
+    比べる相手との差の表 (グループ分けの安定性の形) の評価を作る関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        表の行
+    split: str = "all"
+        分割
+    better: Any = None
+        列ごとの向き (None なら ari と silhouette が大きいほど良い)
+    guard: bool = False
+        守る指標の表か
+    name: str = "group_stability"
+        評価の名前
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        表の評価
+    """
+    evaluation = Evaluation(
+        name=name, split=split, kind="table", rows=rows,
+        total_rows=len(rows), columns=list(rows[0]) if rows else [],
+        better=(
+            {"ari": "higher", "silhouette": "higher"} if better is None
+            else better
+        ),
+        baseline="列の特徴をそのまま k-means で分けたグループ", guard=guard
+    )
+
+    return evaluation
+
+
+# グループ分けの安定性の行 (ari は相手より良く, シルエット係数は悪い)
+STABILITY_ROW = {
+    "k": 6, "ari": 0.9, "ari_baseline": 0.8, "ari_diff": 0.1,
+    "silhouette": 0.208, "silhouette_baseline": 0.3,
+    "silhouette_diff": -0.092,
+}
+
+
+def test_verdict_from_diff_table() -> None:
+    """
+    trivial_<分割> の表が無い実験を, 比べる相手との差の表で判定し,
+    最も悪い指標の判定と指標ごとの文を返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 つでも悪い指標があれば赤 (良く見える指標だけで判定しない)
+    verdict = verdict_of([stability([STABILITY_ROW])])
+    assert verdict.level == "bad" and verdict.split == "all"
+    assert verdict.title == "比べる相手を下回りました"
+    assert verdict.text == (
+        "全てのデータで数えたグループの一致 (調整ランド指数) は 0.9 で、列の"
+        "特徴をそのまま k-means で分けたグループ (0.8) より良い値でした。"
+        "全てのデータで数えたシルエット係数は 0.208 で、列の特徴をそのまま "
+        "k-means で分けたグループ (0.3) より悪い値でした。"
+    )
+    assert verdict.chance == (
+        "差を出したのは 1 つの結果だけなので、この差が偶然で起きる見込みは"
+        "求めていません。"
+    )
+    assert verdict.p_value is None and verdict.rows is None
+
+    # 全て良い向きなら緑, 差が無い指標があれば黄
+    good = {**STABILITY_ROW, "silhouette_diff": 0.05}
+    assert verdict_of([stability([good])]).level == "good"
+    same = {**good, "ari_diff": 0.0}
+    assert verdict_of([stability([same])]).level == "unclear"
+
+    # 小さいほど良い指標は負の差が良い. 向きは <指標>_diff を先に見る
+    lower = {"error": 1.0, "error_baseline": 2.0, "error_diff": -1.0}
+    found = verdict_of([stability([lower], "test", {"error_diff": "lower"})])
+    assert found.level == "good" and found.split == "test"
+    assert found.text.startswith("テスト用で数えた error は 1 で、")
+
+    # 向きを書いていない差の列は使わない (名前から推し量らない)
+    assert verdict_of(
+        [stability([STABILITY_ROW], better={})]
+    ).reason == NOT_RECORDED
+    assert verdict_of(
+        [stability([STABILITY_ROW], better={"ari": "up"})]
+    ).reason == NOT_RECORDED
+
+    # 守る指標の表, 2 行の表, 学習用の分割は使わない
+    assert verdict_of(
+        [stability([STABILITY_ROW], guard=True)]
+    ).reason == NOT_RECORDED
+    assert verdict_of(
+        [stability([STABILITY_ROW, STABILITY_ROW])]
+    ).reason == NOT_RECORDED
+    assert verdict_of(
+        [stability([STABILITY_ROW], "train")]
+    ).reason == NOT_RECORDED
+
+    # 値が数でなければ判定しない
+    broken = {**STABILITY_ROW, "ari_diff": None, "silhouette": "x"}
+    assert verdict_of([stability([broken])]).reason == BAD_SHAPE
+
+    # テスト用を全ての行より先に使う
+    test_row = {"ari": 0.5, "ari_baseline": 0.9, "ari_diff": -0.4}
+    found = verdict_of([
+        stability([good]), stability([test_row], "test", name="z_test")
+    ])
+    assert found.level == "bad" and found.split == "test"
+
+    # trivial_<分割> の表があれば, そちらだけで判定する
+    trivial = table(
+        "trivial_test", "test",
+        [{"rows": 120, "correct": 102, "trivial_correct": 90}]
+    )
+    found = verdict_of([trivial, stability([STABILITY_ROW])])
+    assert found.level == "good" and found.split == "test"
+
+    # columns と better を持たない別の型の評価は, 差の表として読まない
+    plain = SimpleNamespace(
+        name="group_stability", split="all", kind="table",
+        rows=[STABILITY_ROW], total_rows=1
+    )
+    assert verdict_of([plain]).reason == NOT_RECORDED
