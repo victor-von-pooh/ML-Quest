@@ -9,6 +9,7 @@ from ml_quest import (
     answer, attach_data, check, get_value, handoff, inspect_data, new_problem
 )
 from ml_quest.examples import example_problem
+from test_items_skeleton import kind_problem
 
 
 def column_problem(name: str) -> dict:
@@ -364,6 +365,109 @@ def test_read_options_sheet(tmp_path: Path) -> None:
     assert get_value(problem, "data.options") == {"sheet": "売上"}
     assert inspect_data(problem)["overview"]["rows"] == 20
 
+
+def test_unreadable_not_copied(tmp_path: Path) -> None:
+    """
+    読める読み込みが無い場所は, コピーの前に止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 圧縮ファイルは読めない. 理由は ML-EDA の文で, コピー先には何もコピーしない
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "images.zip"
+    path.write_bytes(b"PK\x05\x06" + b"\0" * 18)
+    copies = tmp_path / "copies"
+    with pytest.raises(ValueError, match="images.zip"):
+        attach_data(column_problem("圧縮"), path, copy_to=copies)
+    assert not copies.exists() or not list(copies.rglob("*"))
+
+
+def test_unreadable_folder_not_copied(tmp_path: Path) -> None:
+    """
+    読めるファイルの無いフォルダは, コピーの前に止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 文書だけのフォルダは読めない. 理由は ML-EDA の文で, 何もコピーしない
+    pytest.importorskip("ml_eda")
+    folder = tmp_path / "papers"
+    folder.mkdir()
+    (folder / "paper.pdf").write_bytes(b"%PDF-1.4\n")
+    copies = tmp_path / "copies"
+    with pytest.raises(ValueError, match="papers"):
+        attach_data(column_problem("文書"), folder, copy_to=copies)
+    assert not copies.exists() or not list(copies.rglob("*"))
+
+
+def test_readable_copied(tmp_path: Path) -> None:
+    """
+    普通の CSV と画像のフォルダは, コピーの前の判定で止めずにコピーする
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 読み方の設定を渡した CSV も, 画像のフォルダも, コピー先から読む
+    pytest.importorskip("ml_eda")
+    copies = tmp_path / "copies"
+    problem = attach_data(column_problem("表"), shop_csv(tmp_path),
+                          copy_to=copies, options={"sep": ","})
+    assert Path(problem["data"]["source"]).is_relative_to(copies)
+    pytest.importorskip("PIL")
+    synthetic = pytest.importorskip("ml_eda.synthetic")
+    synthetic.write_image_masks(tmp_path / "raw", count=8, size=(16, 16))
+    problem = attach_data(column_problem("画像"), tmp_path / "raw" / "images",
+                          copy_to=copies)
+    assert Path(problem["data"]["source"]).is_relative_to(copies)
+
+
+def test_items_copied(tmp_path: Path) -> None:
+    """
+    ファイルの組のデータセットは, コピーの前の判定で止めずにコピーする
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 画像と領域の対を書き出したデータセットを, コピーして入れる
+    pytest.importorskip("PIL")
+    eda = pytest.importorskip("ml_eda")
+    synthetic = pytest.importorskip("ml_eda.synthetic")
+    written = synthetic.write_image_masks(tmp_path / "raw", count=8,
+                                          size=(16, 16))
+    items = tmp_path / "items"
+    eda.export_image_masks(written["images"], written["masks"], items)
+    copies = tmp_path / "copies"
+    problem = attach_data(kind_problem("mask"), items, copy_to=copies)
+    source = Path(problem["data"]["source"])
+    assert source.is_relative_to(copies)
+    assert (source / "dataset.yaml").is_file()
 
 def test_read_options_errors(tmp_path: Path) -> None:
     """

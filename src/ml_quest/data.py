@@ -698,7 +698,8 @@ def attach_data(
         相対パスの場合, ML-EDA が無い場合, 読めない場合, 読み方の設定の
         エラー (読めた読み込みに無い名前など) の場合
     """
-    # 絶対パスだけ. 写してから 1 回だけ読み, 読めなければ新しいコピーを消す.
+    # 絶対パスだけ. コピーの前に読める読み込みがあるかを判定し, コピーしてから
+    # 1 回だけ読み, 読めなければ新しいコピーを消す.
     # バージョン 1 は先にバージョン 2 へ移行
     problem = upgrade_problem(problem)
     require_single(problem, "データの読み込み")
@@ -709,6 +710,9 @@ def attach_data(
         raise ValueError(f"{path} とコピー先は絶対パスで書いてください。")
     location = location.resolve()
     copied, fresh = copy_place(problem, location, target)
+    # コピー先が元のフォルダの中のときは, コピーのときのエラーを先に出す
+    if fresh is not None and not fresh.is_relative_to(location):
+        refuse_unreadable(location, given)
     try:
         if fresh is not None:
             copied = copy_data(location, fresh)
@@ -750,6 +754,43 @@ def attach_data(
     updated = answer(updated, "information.columns", columns)
 
     return updated
+
+
+def refuse_unreadable(location: Path, options: dict) -> None:
+    """
+    コピーの前に, 読める読み込みが無い場所を止める関数
+
+    大きな圧縮ファイルなどを, コピーし終えるまで待ってから読めないと分かる
+    ことを避けるため. ファイルの組のデータセットは別に確認するので見ない
+
+    Parameters
+    ----------
+    location: Path
+        元の場所 (resolve 済み)
+    options: dict
+        ML-EDA の読み込みの設定 (推定に使うものだけ ML-EDA が使う)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        読める読み込みが無い場合 (理由と直し方は ML-EDA の文)
+    """
+    # 候補が無ければ, ML-EDA の読み込みに理由と直し方の文のエラーを出させる
+    # (load_data は候補が無ければ必ず ValueError にする)
+    if is_items(location):
+        return
+    # 無い場所や調べられない場所は, コピーのときのエラーに任せる
+    eda = import_eda()
+    try:
+        if eda.detect(location, **options):
+            return
+    except OSError:
+        return
+    eda.load_data(location, **options)
 
 
 def is_items_version(version: Any) -> bool:
