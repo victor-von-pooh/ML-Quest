@@ -261,7 +261,7 @@ UNITS = [
     {"value": "pair", "label": "対 (入力と正解のファイル)"},
     {"value": "query", "label": "要求と候補の組"},
     {"value": "collection", "label": "集まり (文書の束)"},
-    {"value": "window", "label": "時間の窓"},
+    {"value": "window", "label": "まとめる期間"},
 ]
 
 # 出力の形 (roles は合う役割)
