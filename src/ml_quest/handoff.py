@@ -5,7 +5,8 @@ from typing import Any, Optional, Union
 
 from ml_quest.apply import decision_threshold
 from ml_quest.check import (
-    check, check_parts, env_id_of, is_anomaly_part, is_column_part,
+    GUARD_NAMES, check, check_parts, env_id_of, guard_numbers,
+    is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part,
     is_items_part, is_pretrained_part, is_price_part, is_rank_part,
     is_ready_group_part, is_search_part, is_uplift_part, sha256_of,
@@ -18,8 +19,8 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, FIELD_NAMES, OPTION_NAMES,
-    active_value, closed, content_kind_of, data_location, get_value,
-    upgrade_problem
+    active_value, closed, content_kind_of, content_version, data_location,
+    get_value, upgrade_problem
 )
 from ml_quest.questions import (
     CONSUMERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS, GROUP_STABILITIES,
@@ -36,6 +37,10 @@ POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
 
 # 安全の違反の信号の名前の既定 (ML-Found の safety_key の既定)
 DEFAULT_SAFETY_KEY = "cost"
+
+# モデルの定義の形に効く答えのバージョンに入れる, 方策の安全上の制約の
+# 答え (要素の数だけを入れる)
+MODEL_GUARD_KEYS = ("action_limits", "stop")
 
 # 一から学習する役割と正解の種類ごとの, モデルの作成の雛形
 # (ML-ModelControl の同梱の例の名前. 並べる, まとめる, 効果を見積もるは
@@ -996,6 +1001,75 @@ def policy_of(problem: dict) -> Optional[dict]:
     policy["safety_key"] = policy["safety_key"] or DEFAULT_SAFETY_KEY
 
     return policy
+
+
+def model_answer_version(problem: dict) -> str:
+    """
+    データセットの要らない問題で, 問題の設定の答えのうちモデルの定義の形に
+    効くものだけのバージョン (中身の sha256) を返す関数
+
+    dataset_answer_version と違い, 入れる答えを決めた一覧で持つ. 方策の
+    定義の形は観測と行動の大きさで決まり, その大きさは環境が決めるため.
+    段ごとに, 方策か, 環境の登録名, 行動の範囲と止める条件の名前ごとの
+    要素の数を入れる. 損得の値, 評価の指標, 安全上の制約の数の値を
+    変えても替わらない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 1 は先にバージョン 2 へ移す. 元は変えない)
+
+    Returns
+    ----------
+    version: str
+        sha256 の 16 進の文字列 (64 文字)
+    """
+    # 段ごとの形に効く答え (段が 1 つの問題は 0 番の段だけ)
+    upgraded = upgrade_problem(problem)
+    shapes = [model_shape(part_problem(upgraded, index))
+              for index in range(max(len(parts_of(upgraded)), 1))]
+    version = content_version(shapes)
+
+    return version
+
+
+def model_shape(problem: dict) -> dict:
+    """
+    1 つの段のモデルの定義の形に効く答えをまとめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        段が 1 つの問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    shape: dict
+        policy (方策か). 方策なら env_id と, 安全上の制約の答えごとの
+        名前と要素の数 (番号で選ぶ行動は数を持たず None. 読めない答えは
+        文のまま)
+    """
+    # 方策でない段は形に効く答えが無い (データセットの目印で比べる)
+    policy = policy_of(problem)
+    if policy is None:
+        return {"policy": False}
+    shape: dict = {"policy": True, "env_id": policy["env_id"]}
+
+    # 要素の数だけを入れる. 選んでよい行動の番号の数は行動の数と違う
+    for key in MODEL_GUARD_KEYS:
+        text = policy[key]
+        if not isinstance(text, str):
+            shape[key] = text
+            continue
+        numbers, reason = guard_numbers(
+            text, GUARD_NAMES[f"{PART}.policy.{key}"]
+        )
+        shape[key] = text if reason is not None else {
+            name: None if name == "allowed_actions" else len(values)
+            for name, values in numbers.items()
+        }
+
+    return shape
 
 
 def rank_of(problem: dict) -> Optional[dict]:
