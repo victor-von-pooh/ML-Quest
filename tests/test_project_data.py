@@ -642,7 +642,7 @@ def test_exportable_script(tmp_path: Path, case: str) -> None:
     readme = (tmp_path / "project" / "README.md").read_text("utf-8")
     assert ("意思決定の既定値を付けずに" in readme) == dropped
 
-    # データの分析の段階のレシピの下書きは止めず, 通知に
+    # データの分析の段階のレシピの下書きは止めずに通知を出す
     start = recipe_from(problem)
     assert any("直すところが残っています" in note for note in start["notes"])
     with pytest.raises(ValueError):

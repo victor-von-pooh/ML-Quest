@@ -146,7 +146,7 @@ def recipe_from(problem: dict) -> dict:
         の組の役割でもない場合
     """
     # 受け渡しの値 (骨組みを組めない error があればエラー. 組める error は
-    # 骨組みの書き出しと同じく止めず, 通知に. バージョン 1 は先にバージョン 2 へ移行)
+    # 骨組みの書き出しと同じく止めずに通知を出す. バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
     require_single(problem, "レシピの下書き")
     stages, exportable = export_stages(problem)

@@ -909,7 +909,7 @@ def check_bundle(run: Path, dataset: Path) -> None:
     assert group["columns"] == ["spend", "visits", "region"]
     assert group["check"] == {"rows": 240, "agreement": 1.0}
 
-    # 推論パッケージの推論の群は実験の割り当てと同じで, 群の要約も同じ
+    # 推論パッケージの群は, 実験の割り当てと同じで, 群の要約も同じ
     with open(run / "group_assignments.csv", encoding="utf-8",
               newline="") as file:
         assigned = {row["customer"]: int(row["group"])
