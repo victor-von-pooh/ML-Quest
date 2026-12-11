@@ -469,6 +469,7 @@ def test_items_copied(tmp_path: Path) -> None:
     assert source.is_relative_to(copies)
     assert (source / "dataset.yaml").is_file()
 
+
 def test_read_options_errors(tmp_path: Path) -> None:
     """
     読み方の設定のエラー (読めた読み込みに無い名前, 時刻の列, 辞書でない,
