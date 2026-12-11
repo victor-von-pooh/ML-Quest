@@ -32,7 +32,7 @@ DEMAND_HEAD = '''"""
 商品ごとの日ごとの販売数の記録 (ML-EDA の需要の記録の表) で, 予測期間の
 需要 (売れる数の合計) を水準ごとの分位点で学び, 品切れの損と売れ残りの損の
 比から決まる水準 τ の分位点から在庫の数を引いた数を, 上限の中で商品ごとに
-発注して, その評価 (0.5 の分位点の誤差, 分位点の損失, 発注の数の損と前の
+発注して, その評価 (0.5 の分位点の誤差, pinball loss, 発注の数の損と前の
 期間と同じ数の発注の比べ), 推論の段階が読む成果物と推論パッケージを残す雛形
 なので, 目印 (TODO) の所を書き足す
 """
@@ -102,8 +102,8 @@ MEDIAN = 0.5
 EVALUATION = "demand"
 EVALUATION_TEXT = (
     "{split}の発注を決める日の行 ({rows} 行。商品 {products}) の、先の "
-    "{horizon} 日の需要の 0.5 の分位点の平均絶対誤差 (mae)、学んだ水準 "
-    "{levels} の分位点の損失の平均 (pinball_loss) と、水準 τ = {level} の"
+    "{horizon} 日の需要の 0.5 の分位点の MAE (mae)、学んだ水準 "
+    "{levels} の pinball loss の平均 (pinball_loss) と、水準 τ = {level} の"
     "分位点から在庫の数を引き、0 から上限 {max_order} の間の整数にした発注"
     "の数での実際の損の和 (order_cost。品切れの損 {shortage} × 足りない数 "
     "+ 売れ残りの損 {holding} × 余った数。売れる数は在庫の数 + 発注の数) と"
@@ -117,9 +117,9 @@ EVALUATION_BETTER = {"mae": "lower", "pinball_loss": "lower",
                      "order_cost_saving": "higher",
                      "order_cost_ratio": "lower"}
 
-# 水準ごとの分位点の損失の評価の名前と説明
+# 水準ごとの pinball loss の評価の名前と説明
 LEVELS_EVALUATION = "demand_levels"
-LEVELS_TEXT = ("{split}の発注を決める日の行の、学んだ水準ごとの分位点の損失 "
+LEVELS_TEXT = ("{split}の発注を決める日の行の、学んだ水準ごとの pinball loss "
                "(小さいほど良い。{weights})。")
 
 # 評価する分割の名前
@@ -199,12 +199,12 @@ class DemandTrainer(Trainer):
         self.levels = levels
         self.batch_size = cfg.data.batch_size
 
-        # 水準ごとの分位点の損失の平均 (ML-Found の pinball_loss と同じ数え方)
+        # 水準ごとの pinball loss の平均 (ML-Found の pinball_loss と同じ数え方)
         self.criterion = PinballLoss(levels)
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 予測期間の需要の分位点の損失を求める関数
+        1 バッチ分の, 予測期間の需要の pinball loss を求める関数
 
         Parameters
         ----------
@@ -216,7 +216,7 @@ class DemandTrainer(Trainer):
         Returns
         ----------
         outputs: dict
-            水準と行の分位点の損失の平均 (loss)
+            水準と行の pinball loss の平均 (loss)
         """
         # 学習のモデルと, 検証の評価のモデル (EMA があれば EMA)
         x, y = batch
@@ -227,7 +227,7 @@ class DemandTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の行の 0.5 の分位点の誤差と分位点の損失を数える
+        検証のときに, 検証用の行の 0.5 の分位点の誤差と pinball loss を数える
         関数
 
         Parameters
@@ -238,7 +238,7 @@ class DemandTrainer(Trainer):
         Returns
         ----------
         metrics: dict
-            検証では mae (0.5 の分位点の平均絶対誤差. 需要の単位) と
+            検証では mae (0.5 の分位点の MAE. 需要の単位) と
             pinball_loss (valid/mae, valid/pinball_loss として記録. 小さい
             ほど良い). 他は空
         """
@@ -1057,7 +1057,7 @@ def evaluate_splits(
     ----------
     None
     """
-    # 0.5 の分位点の誤差, 分位点の損失と, 実際の需要での発注の数の損
+    # 0.5 の分位点の誤差, pinball loss と, 実際の需要での発注の数の損
     # (売れる数は在庫の数 + 発注の数)
     for split, title in SPLIT_NAMES.items():
         part = splits.get(split)
@@ -1093,8 +1093,8 @@ def evaluate_splits(
                  "holding": cfg.order.holding_cost,
                  "weights": info["weights"]}
         experiment.logger.info(
-            f"{title}の 0.5 の分位点の平均絶対誤差 {row['mae']:.4f}, 分位点"
-            f"の損失 {row['pinball_loss']:.4f}. 発注の数の損 "
+            f"{title}の 0.5 の分位点の MAE {row['mae']:.4f}, "
+            f"pinball loss {row['pinball_loss']:.4f}. 発注の数の損 "
             f"{row['order_cost']:.4g} (前の期間と同じ数の発注 "
             f"{row['baseline_cost']:.4g}). 上限で切った行 {row['capped']}"
         )
@@ -1402,8 +1402,8 @@ trainer:
   epochs: 100
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/loss は検証用の行の, 学んだ水準の
-  # 分位点の損失の平均. valid/mae は検証用の行の, 0.5 の分位点の平均絶対
-  # 誤差 (予測期間の需要の単位). どちらも小さいほど良い)
+  # pinball loss の平均. valid/mae は検証用の行の, 0.5 の分位点の MAE
+  # (予測期間の需要の単位). どちらも小さいほど良い)
   monitor: $monitor
   mode: $mode
   # 検証の指標 (monitor) が 10 エポック続けて良くならなければ止める
@@ -1636,18 +1636,18 @@ def demand_readme(
     lines.append(
         "3. **学習・評価** (ML-Found): `python train.py`. "
         f"学ぶ水準 {demand['levels']} (config の `demand.levels`. 発注に使う"
-        "水準 τ と 0.5 を含み, 同じ水準は 1 つにまとめる) の分位点の損失を, "
-        "学習の損失 (ML-Found の `PinballLoss`) にして学び, 検証のたびに検証"
-        "用の行の 0.5 の分位点の平均絶対誤差を `valid/mae` に, 分位点の損失 "
+        "水準 τ と 0.5 を含み, 同じ水準は 1 つにまとめる) の pinball loss を, "
+        "学習の loss (ML-Found の `PinballLoss`) にして学び, 検証のたびに検証"
+        "用の行の 0.5 の分位点の MAE を `valid/mae` に, pinball loss "
         "(ML-Found の `pinball_loss`) を `valid/pinball_loss` に記録する. "
         f"検証用の `{monitor}` が最も良いモデルを選ぶ. 学習の後に, 発注を"
         "決める日の行ごとに, 水準 τ (config の `order` の品切れの損 / (品切"
         "れの損 + 売れ残りの損)) の分位点から在庫の数を引き, 0 から上限 "
         "(config の `order.max_order`) の間の整数で発注の数を決める. 検証用"
-        "とテスト用の分割ごとに, 0.5 の分位点の誤差, 分位点の損失, 実際の"
+        "とテスト用の分割ごとに, 0.5 の分位点の誤差, pinball loss, 実際の"
         "需要での発注の数の損と前の期間と同じ数の発注の損の比べ (ML-Found "
         "の `order_cost`) を `evaluations/demand_<分割>.json` に, 水準ごとの"
-        "分位点の損失を `evaluations/demand_levels_<分割>.json` に書く. 結果"
+        "pinball loss を `evaluations/demand_levels_<分割>.json` に書く. 結果"
         "は `outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習"
         "した重み `final_model.pt`, 商品ごとの発注の数 `demand_orders.csv`, "
         "需要の決め方 `demand_estimator.json` と前処理のレシピのコピー "

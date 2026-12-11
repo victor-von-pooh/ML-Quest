@@ -177,7 +177,7 @@ class PriceTrainer(Trainer):
         # 親クラスのコンストラクタを呼び出す
         super(PriceTrainer, self).__init__(model, experiment, None)
 
-        # 検証用の全ての行と, 損失で販売数を割る値を保存
+        # 検証用の全ての行と, loss で販売数を割る値を保存
         self.valid = valid
         self.scale = scale
         self.batch_size = cfg.data.batch_size
@@ -187,7 +187,7 @@ class PriceTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 販売数の予測の損失を求める関数
+        1 バッチ分の, 販売数の予測の loss を求める関数
 
         Parameters
         ----------
@@ -211,7 +211,7 @@ class PriceTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の行の販売数の平均絶対誤差を数える関数
+        検証のときに, 検証用の行の販売数の MAE を数える関数
 
         Parameters
         ----------
@@ -689,7 +689,7 @@ def match_scale(model: nn.Module, x: np.ndarray, scale: float) -> bool:
 
 def units_scale(splits: dict) -> float:
     """
-    損失で販売数と予測を割る値を求める関数
+    loss で販売数と予測を割る値を求める関数
 
     Parameters
     ----------
@@ -726,7 +726,7 @@ def loader_of(part: dict, batch_size: int, shuffle: bool) -> DataLoader:
     loader: DataLoader
         (行, 販売数) のまとまり
     """
-    # 販売数のままの正解 (scale で割るのは損失の中だけ)
+    # 販売数のままの正解 (scale で割るのは loss の中だけ)
     tensors = TensorDataset(
         torch.tensor(part["x"]),
         torch.tensor(part["y"], dtype=torch.float32)
@@ -978,7 +978,7 @@ def evaluate_splits(
                  "max_change": cfg.price.max_change,
                  "weights": info["weights"]}
         experiment.logger.info(
-            f"{title}の販売数の平均絶対誤差 {row['mae']:.4f}. 見込みの"
+            f"{title}の販売数の MAE {row['mae']:.4f}. 見込みの"
             f"利益 {row['profit']:.4g} (今の値段 {row['current_profit']:.4g}"
             f"). 値段を変える商品 {row['changed']} / {row['products']}"
         )
@@ -1011,7 +1011,7 @@ def write_results(
     cfg: Any
         config (値段の候補と上限)
     scale: float
-        損失で販売数と予測を割った値 (学習用の行の販売数の平均)
+        loss で販売数と予測を割った値 (学習用の行の販売数の平均)
 
     Returns
     ----------
@@ -1281,7 +1281,7 @@ trainer:
   epochs: 100
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/mae は検証用の行の, 記録の値段での
-  # 販売数の平均絶対誤差 (販売数の単位). valid/loss は検証用の行の,
+  # 販売数の MAE (販売数の単位). valid/loss は検証用の行の,
   # 販売数と予測を学習用の行の販売数の平均で割った値の二乗誤差. どちらも
   # 小さいほど良い)
   monitor: $monitor
@@ -1503,8 +1503,8 @@ def price_readme(
     lines.append(
         "3. **学習・評価** (ML-Found): `python train.py`. "
         "販売数と予測を, 学習用の行の販売数の平均で割った値の二乗誤差を"
-        "損失にして学び, "
-        "検証のたびに検証用の行の販売数の平均絶対誤差を `valid/mae` に"
+        "loss にして学び, "
+        "検証のたびに検証用の行の販売数の MAE を `valid/mae` に"
         f"記録する. 検証用の `{monitor}` が最も良いモデルを選ぶ. 学習の後に"
         ", 商品ごとの今の値段 ("
         + ("商品ごとの, 全ての分割の記録の値段の中央値" if price["product"]

@@ -133,7 +133,7 @@ def test_classification_levels() -> None:
     assert bad.level == "bad"
     assert bad.title == "比べる相手を明らかに下回りました"
     assert bad.text == (
-        "検証用の 12 行で正解率 41.7% (5/12)。同じ 12 行で、いつも「no」と答えるだけで "
+        "検証用の 12 行で accuracy 41.7% (5/12)。同じ 12 行で、いつも「no」と答えるだけで "
         "75.0% 当たります。"
     )
     assert bad.chance == "この差が偶然で起きる見込み: 50 回に 1 回ほど。"
@@ -143,7 +143,7 @@ def test_classification_levels() -> None:
     unclear = judge_classification(12, 8, 9, "test", "no")
     assert unclear.level == "unclear"
     assert unclear.text == (
-        "テスト用の 12 行で正解率 66.7% (8/12)。同じ 12 行で、いつも「no」と答える場合は "
+        "テスト用の 12 行で accuracy 66.7% (8/12)。同じ 12 行で、いつも「no」と答える場合は "
         "75.0% です。"
     )
     assert unclear.chance == "この差が偶然で起きる見込み: 3 回に 1 回ほど。"
@@ -152,7 +152,7 @@ def test_classification_levels() -> None:
     good = judge_classification(120, 102, 90, "test")
     assert good.level == "good"
     assert good.text == (
-        "テスト用の 120 行で正解率 85.0% (102/120)。同じ 120 行で、いつも一番多い答えを"
+        "テスト用の 120 行で accuracy 85.0% (102/120)。同じ 120 行で、いつも一番多い答えを"
         "返す場合 (75.0%) を上回りました。"
     )
 
@@ -404,7 +404,7 @@ def test_verdict_reported_rival() -> None:
     verdict = verdict_of([table("trivial_test", "test", rows)])
     assert verdict.level == "bad"
     assert verdict.text == (
-        "テスト用の 45 行で正解率 64.4% (29/45)。今のやり方でも 97.0% "
+        "テスト用の 45 行で accuracy 64.4% (29/45)。今のやり方でも 97.0% "
         "当たります。今のやり方の値は別のデータで数えたので、目安です。"
         "比べた 2 つの相手のうち、最も手強い相手と比べた結果です。"
     )
@@ -424,7 +424,7 @@ def test_verdict_reported_rival() -> None:
     rows = [
         {"rows": 50, "better_rows": 40, "worse_rows": 10},
         {"rows": 50, "error": 12.0, "trivial_error": 8.0,
-         "error_name": "平均絶対誤差", "trivial_name": "今のやり方"},
+         "error_name": "MAE", "trivial_name": "今のやり方"},
     ]
     verdict = verdict_of([table("trivial_test", "test", rows)])
     assert verdict.level == "bad"
@@ -432,7 +432,7 @@ def test_verdict_reported_rival() -> None:
     assert verdict.p_value is None
     assert verdict.text is not None
     assert verdict.text.startswith(
-        "テスト用の 50 行で平均絶対誤差 12。今のやり方 (8) より小さく"
+        "テスト用の 50 行で MAE 12。今のやり方 (8) より小さく"
         "なっていません。"
     )
     rows[1]["error"] = 5.0

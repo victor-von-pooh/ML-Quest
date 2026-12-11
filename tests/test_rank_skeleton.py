@@ -317,7 +317,7 @@ def test_rank_handoff() -> None:
     assert stages["inference"]["decision"] is None
     assert any("上位 10 件" in sentence for sentence in describe(problem))
 
-    # Recall@K と損失でも書き出せる. 反応の強さは任意
+    # Recall@K と loss でも書き出せる. 反応の強さは任意
     recall = answer(problem, f"{PART}.evaluation.metric", "recall_at_k")
     assert project_error(recall) is None
     assert handoff(recall)["training"]["monitor"] == "valid/recall_at_k"

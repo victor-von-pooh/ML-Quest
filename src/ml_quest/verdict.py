@@ -113,7 +113,7 @@ METRIC_LABELS = {
     "ndcg": "正解を上位に並べられた度合い (NDCG)",
     "ndcg_at_k": "正解を上位に並べられた度合い (NDCG)",
     "presentation_auc": "選んだ物を表示だけの物より上に並べた割合 (AUC)",
-    "accuracy": "正解率",
+    "accuracy": "accuracy",
 }
 
 # 差の表で判定したときの偶然の見込みの文
@@ -422,7 +422,7 @@ def judge_classification(
     name: Optional[str] = None, rate: Optional[float] = None
 ) -> Verdict:
     """
-    分類の正解率を, いつも一番多い答えを返す場合と比べて判定する関数
+    分類の accuracy を, いつも一番多い答えを返す場合と比べて判定する関数
 
     Parameters
     ----------
@@ -440,7 +440,7 @@ def judge_classification(
         比べる相手の名前 (「今のやり方 (前の日と同じ)」のような, 「は」
         「より」の前に置く名詞の句. 無ければ一番多い答えの文)
     rate: Optional[float] = None
-        別のデータで数えた相手の正解率 (0 以上 1 以下. 与えれば k0 の
+        別のデータで数えた相手の accuracy (0 以上 1 以下. 与えれば k0 の
         代わりに使い, 文に目安であることを足す)
 
     Returns
@@ -455,21 +455,21 @@ def judge_classification(
     if n > MAX_ROWS:
         return unknown(TOO_LARGE)
 
-    # 相手の正解率 p0 に対する当たりの数の片側の確率
+    # 相手の accuracy p0 に対する当たりの数の片側の確率
     p0 = k0 / n if rate is None else rate
     upper, lower = binomial_tails(k, n, p0)
     level = level_of(upper, lower)
     p_value = upper if k >= n * p0 else lower
 
     # 数を入れた 1 文
-    where = f"{SPLIT_LABELS[split]}の {n:,} 行で正解率 {k / n:.1%} ({k}/{n})。"
+    where = f"{SPLIT_LABELS[split]}の {n:,} 行で accuracy {k / n:.1%} ({k}/{n})。"
     shown = f"{p0:.1%}"
     if answer is not None:
         always = f"いつも「{answer}」と答える"
     else:
         always = "いつも一番多い答えを返す"
     # 相手の値も同じ行で数えたときは「同じ 225 行で、」と添える (モデルの
-    # 正解率と同じデータの数だと分かるように. 呼ぶ側が別のデータの数と
+    # accuracy と同じデータの数だと分かるように. 呼ぶ側が別のデータの数と
     # 並べて出すため). 別のデータで数えた値 (rate) には添えない
     if rate is None:
         where += f"同じ {n:,} 行で、"
@@ -590,10 +590,12 @@ def judge_reported_error(
     # 誤差の大小と, 数を入れた文
     level: VerdictLevel = "bad" if error >= trivial_error else "good"
     label = error_name or "誤差"
+    # 英字の名前 (MAE など) は前に空白を入れる
+    spaced = f" {label}" if label[:1].isascii() else label
     rival = name or "今のやり方"
     side = "なっていません" if level == "bad" else "なりました"
     text = (
-        f"{SPLIT_LABELS[split]}の {n:,} 行で{label} {error:.4g}。"
+        f"{SPLIT_LABELS[split]}の {n:,} 行で{spaced} {error:.4g}。"
         f"{rival} ({trivial_error:.4g}) より小さく{side}。{REPORTED_NOTE}"
     )
     title = REPORTED_BAD_TITLE if level == "bad" else TITLES[level]
@@ -691,7 +693,7 @@ def verdict_from_row(row: dict[str, Any], split: str) -> Verdict:
     if n is None:
         return unknown(BAD_SHAPE)
 
-    # 分類で, 相手の正解率を別のデータで数えた値
+    # 分類で, 相手の accuracy を別のデータで数えた値
     if "trivial_rate" in row:
         k = count_of(row, "correct")
         rate = number_of(row, "trivial_rate")

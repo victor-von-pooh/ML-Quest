@@ -175,7 +175,7 @@ class RankTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 対になったユーザーとアイテムの損失を求める関数
+        1 バッチ分の, 対になったユーザーとアイテムの loss を求める関数
 
         Parameters
         ----------

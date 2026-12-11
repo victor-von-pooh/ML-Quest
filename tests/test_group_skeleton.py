@@ -315,7 +315,7 @@ def test_group_handoff() -> None:
     assert any("3 つのグループ" in sentence and "種を変えて作り直す" in sentence
                for sentence in describe(problem))
 
-    # 損失でも書き出せる. 行を見分ける列は任意. 群の数は整数で渡る
+    # loss でも書き出せる. 行を見分ける列は任意. 群の数は整数で渡る
     loss = answer(problem, f"{PART}.evaluation.metric", "loss")
     assert project_error(loss) is None
     assert handoff(loss)["training"]["mode"] == "min"

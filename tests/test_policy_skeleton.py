@@ -180,7 +180,7 @@ def test_policy_project(tmp_path: Path) -> None:
 
 def test_policy_loss_metric(tmp_path: Path) -> None:
     """
-    指標に損失 (loss) を選んだ古い方策の問題の設定も, 選択肢が強化学習の
+    指標に loss を選んだ古い方策の問題の設定も, 選択肢が強化学習の
     言葉で, 今まで通り valid/loss を min で監視する雛形を書き出せること
     を確かめる関数
 
@@ -193,11 +193,11 @@ def test_policy_loss_metric(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 指標の選択肢の loss は強化学習の言葉で 1 つ (方策でなければ損失)
+    # 指標の選択肢の loss は強化学習の言葉で 1 つ (方策でなければ loss)
     problem = policy_problem("CartPole-v1", metric="loss")
     for value, words in ((True, "評価のエピソードの報酬の和の平均の符号を"
                                 "反転した値"),
-                         (False, "検証用の分割での損失")):
+                         (False, "検証用の分割での loss")):
         items = {item["id"]: item for item in questions(
             answer(problem, f"{PART}.autonomous", value)
         )}
@@ -206,7 +206,7 @@ def test_policy_loss_metric(tmp_path: Path) -> None:
                   if choice["value"] == "loss"]
         assert len(labels) == 1 and labels[0].startswith(words), labels
 
-    # エラーが無く, 監視と README の説明が損失の向き
+    # エラーが無く, 監視と README の説明が loss の向き
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
     project = tmp_path / "project"
@@ -280,7 +280,7 @@ def test_policy_errors(tmp_path: Path) -> None:
     assert "「評価のエピソードの報酬の和の平均の符号を反転した値" in (
         project_error(qini)
     )
-    assert "検証用の分割での損失" not in project_error(qini)
+    assert "検証用の分割での loss" not in project_error(qini)
     assert "今は「効果の順の当たり (Qini" in project_error(qini)
     for problem, words in ((logged, "今ある記録"), (qini, "Qini"),
                            (uplift, "まだ扱えません")):

@@ -649,7 +649,9 @@ def questions(problem: dict) -> list[dict]:
             problem, f"{PART}.evaluation.metric"
         )))
         if question.get("title_metric") and metric:
-            item["title"] = item["title"].replace("この指標", metric)
+            # 英字で終わる名前 (accuracy など) は後ろに空白を入れる
+            spaced = f"{metric} " if metric[-1:].isascii() else metric
+            item["title"] = item["title"].replace("この指標", spaced)
         item["choices"] = choices_of(problem, question)
         item["value"] = copy.deepcopy(value)
         item["answered"] = is_answered(value)

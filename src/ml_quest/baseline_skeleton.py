@@ -401,7 +401,7 @@ def scores(
     center: float, scale: float
 ) -> dict:
     """
-    モデルと今のやり方の${label}と, その差を求める関数
+    モデルと今のやり方の ${label} と, その差を求める関数
 
     Parameters
     ----------
@@ -560,7 +560,7 @@ def scores(
     center: float, scale: float
 ) -> dict:
     """
-    モデルと今のやり方の正解率と, その差を求める関数
+    モデルと今のやり方の accuracy と, その差を求める関数
 
     Parameters
     ----------
@@ -581,7 +581,7 @@ def scores(
         accuracy (モデル), accuracy_baseline (今のやり方), accuracy_diff
         (モデル - 今のやり方. 正ならモデルが良い)
     """
-    # 正解率
+    # accuracy
     model_value = (output.argmax(dim=1) == y).float().mean().item()
     base_value = (current.long() == y).float().mean().item()
     result = {"accuracy": model_value, "accuracy_baseline": base_value,
@@ -636,7 +636,7 @@ def save_reported(experiment: Experiment, key: str, value: float) -> None:
                     baseline=BASELINE_NAME, better=BETTER,
                     description=REPORTED_TEXT)
     experiment.logger.info(
-        f"テスト用の{METRIC_NAME} ({METRIC_COUNTING}): モデル {value:.4f}, "
+        f"テスト用の {METRIC_NAME} ({METRIC_COUNTING}): モデル {value:.4f}, "
         f"{BASELINE_NAME} (答えた値) {BASELINE_VALUE:.4f}. 別のデータで"
         "数えた値との比較なので, 目安です"
     )
@@ -655,8 +655,8 @@ REPORTED_METRICS = {
 
 # 回帰と予測の指標 (名前, 式, 名前の文)
 METRIC_EXPRESSIONS = {
-    "mae": ("error.abs().mean()", "平均絶対誤差"),
-    "rmse": ("error.pow(2).mean().sqrt()", "二乗平均平方根誤差"),
+    "mae": ("error.abs().mean()", "MAE"),
+    "rmse": ("error.pow(2).mean().sqrt()", "RMSE"),
 }
 
 
@@ -825,7 +825,7 @@ def baseline_code(
     code: str
         定数, 今のやり方の値, 行のそろえ, 比べる関数
     """
-    # 今のやり方の値と比べ方 (タスクごと. 分類は正解率で比べる)
+    # 今のやり方の値と比べ方 (タスクごと. 分類は accuracy で比べる)
     data = stages["data"]
     metric = stages["training"]["metric"]
     if data["task"] == "classification":
@@ -950,7 +950,7 @@ def reported_hint(problem: dict, metrics: str) -> str:
     problem: dict
         問題の設定 (バージョン 2)
     metrics: str
-        その骨組みで並べられる指標 (例: accuracy (正解率))
+        その骨組みで並べられる指標 (例: accuracy)
 
     Returns
     ----------
@@ -1064,7 +1064,7 @@ def reported_code(problem: dict, literal: Callable, metric: str) -> str:
     better = "大きい" if metric_better(metric) == "higher" else "小さい"
     text = (f"{reported_label(problem)} の値は問題で答えた値 ("
             f"{PART}.evaluation.current) で、モデルの値はテスト用の分割で"
-            f"求めた{METRIC_TITLES[metric]} ({REPORTED_METRICS[metric]})"
+            f"求めた {METRIC_TITLES[metric]} ({REPORTED_METRICS[metric]})"
             f"。差 ({metric}_diff) はモデル"
             f" − 今のやり方で、{metric} は{better}ほど良い。別のデータで"
             "数えた値との比較なので、目安です。")
@@ -1137,7 +1137,7 @@ def reported_sentence(problem: dict, metric: str) -> str:
     sentence = (
         "今のやり方とは同じ件で比べず, 問題で答えた今のやり方での "
         f"`{metric}` の値 ({value:g}. `{PART}.evaluation.current`) と, "
-        f"テスト用の分割のモデルの{METRIC_TITLES[metric]} ("
+        f"テスト用の分割のモデルの {METRIC_TITLES[metric]} ("
         f"{REPORTED_METRICS[metric]}) を評価の"
         f"表 (`evaluations/{EVALUATION_PREFIX}test.json`) に並べる (別の"
         "データで数えた値との比較なので, 目安です. テスト用の分割が無ければ並べず"

@@ -469,7 +469,7 @@ def test_each_role_checks() -> None:
     found = {item["id"]: item["message"] for item in check(
         answer(rank, "ml.parts.0.evaluation.metric", "mae")
     )}
-    assert "指標「外れの大きさの平均 (平均絶対誤差" in found[
+    assert "指標「外れの大きさの平均 (MAE" in found[
         "ml.parts.0.evaluation.metric"
     ]
 

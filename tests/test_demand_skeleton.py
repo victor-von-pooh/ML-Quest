@@ -399,14 +399,14 @@ def test_demand_training(tmp_path: Path) -> None:
         "ので, 推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
-    # 検証のたびの 0.5 の分位点の誤差と分位点の損失
+    # 検証のたびの 0.5 の分位点の誤差と pinball loss
     with open(run / "history.csv", encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == 8
     assert all(row["valid/mae"] not in ("", None) for row in rows)
     assert all(row["valid/pinball_loss"] not in ("", None) for row in rows)
 
-    # 検証用とテスト用の誤差, 分位点の損失, 発注の数の損の比べ
+    # 検証用とテスト用の誤差, pinball loss, 発注の数の損の比べ
     for split in ("valid", "test"):
         table = read_evaluation(run, f"demand_{split}")
         assert table["split"] == split

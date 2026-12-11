@@ -237,7 +237,7 @@ def history_rows(run: Path) -> list[dict]:
 
 def test_generate_handoff() -> None:
     """
-    画像の生成の問題の設定が渡せ, 分割は無作為で, 損失の監視になることを
+    画像の生成の問題の設定が渡せ, 分割は無作為で, loss の監視になることを
     確かめる関数
 
     Parameters
@@ -450,7 +450,7 @@ def test_generate_placeholder(tmp_path: Path) -> None:
     assert (run / "evaluations" / "test_loss.json").is_file()
     assert (run / "samples" / "generated_0" / "final.png").is_file()
 
-    # 損失で選ぶので FID は数えない (毎エポック検証)
+    # loss で選ぶので FID は数えない (毎エポック検証)
     rows = history_rows(run)
     assert len(rows) == 2 and all(row["valid/loss"] for row in rows)
     assert "valid/fid" not in rows[0]
@@ -620,7 +620,7 @@ def test_generate_training(tmp_path: Path) -> None:
     run, _ = train(project)
 
     # 何の実験か (正解は学んだ画像そのもので出どころは self, データセットは
-    # 書き出した場所と名前とバージョン 1), EMA の重み, テスト用の損失
+    # 書き出した場所と名前とバージョン 1), EMA の重み, テスト用の loss
     task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
     assert (task["role"], task["output"], task["what"]) == (
         "generate", "image", "丸の画像"
@@ -635,7 +635,7 @@ def test_generate_training(tmp_path: Path) -> None:
                                "format_version": 1}
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "学習したデータそのものが正解" in log
-    assert "EMA" in log and "テスト用の損失" in log
+    assert "EMA" in log and "テスト用の loss" in log
     assert "作るもの: 丸の画像" in log and "予測すること" not in log
     table = json.loads((run / "evaluations" / "test_loss.json")
                        .read_text(encoding="utf-8"))

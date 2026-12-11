@@ -187,7 +187,7 @@ class UpliftTrainer(Trainer):
         self.k = cfg.uplift.k
         self.batch_size = cfg.data.batch_size
 
-        # 行ごとの損失 (0 と 1 はロジットの二値の交差エントロピー, 量は
+        # 行ごとの loss (0 と 1 はロジットの二値の交差エントロピー, 量は
         # 標準化した値の二乗誤差)
         self.criterion = (
             nn.BCEWithLogitsLoss(reduction="none")
@@ -196,7 +196,7 @@ class UpliftTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 行のグループの予測の損失を求める関数
+        1 バッチ分の, 行のグループの予測の loss を求める関数
 
         Parameters
         ----------
@@ -209,8 +209,8 @@ class UpliftTrainer(Trainer):
         ----------
         outputs: dict
             処置群の行は処置したとき, 対照群の行はしないときの予測の
-            損失の平均 (loss. s_learner では行の処置の値を入れた予測の
-            損失)
+            loss の平均 (loss. s_learner では行の処置の値を入れた予測の
+            loss)
         """
         # 学習のモデルと, 検証の評価のモデル (EMA があれば EMA)
         x, treatment, y = batch
@@ -1180,7 +1180,7 @@ trainer:
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/qini は検証用の行の効果の見積もり
   # の Qini の係数で, 大きいほど良い. valid/loss は検証用の行の, 処置群の
-  # 行は処置したとき, 対照群の行はしないときの予測の損失で, 小さいほど
+  # 行は処置したとき, 対照群の行はしないときの予測の loss で, 小さいほど
   # 良い)
   monitor: $monitor
   mode: $mode
@@ -1437,8 +1437,8 @@ def uplift_readme(
     # 3. 学習と評価
     monitor = stages["training"]["monitor"]
     learn = (
-        "全ての行で, 行の処置の値を入れた `outcome` に損失" if single else
-        "処置群の行は `treated`, 対照群の行は `control` だけに損失"
+        "全ての行で, 行の処置の値を入れた `outcome` に loss" if single else
+        "処置群の行は `treated`, 対照群の行は `control` だけに loss"
     )
     difference = (
         "処置の列を 1 にした `outcome` から 0 にした `outcome` を引いた値"

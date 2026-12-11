@@ -63,7 +63,7 @@ ORIGIN_TYPE = $origin_type
 
 # テスト用の評価の名前, 説明, 指標の向き (evaluations/<名前>.json)
 EVALUATION = "test_loss"
-EVALUATION_TEXT = ("テスト用の分割のノイズの予測の損失 ({weights}。時刻とノイズ"
+EVALUATION_TEXT = ("テスト用の分割のノイズの予測の loss ({weights}。時刻とノイズ"
                    "は決まった乱数で選ぶ。加えたノイズとの平均二乗誤差)。")
 EVALUATION_BETTER = {"loss": "lower"}
 
@@ -157,7 +157,7 @@ class DiffusionTrainer(Trainer):
         super(DiffusionTrainer, self).__init__(model, experiment, None)
 
         # モデルの入力の名前 (ノイズを加えた画像, 時刻), 時刻ごとの累積の
-        # alpha, 損失関数, 検証の乱数の種と, 検証で毎回同じ時刻とノイズを引く
+        # alpha, loss 関数, 検証の乱数の種と, 検証で毎回同じ時刻とノイズを引く
         # 乱数の生成器を保存
         self.inputs = inputs
         self.schedule = schedule
@@ -194,13 +194,13 @@ class DiffusionTrainer(Trainer):
         ----------
         None
         """
-        # 検証の損失をエポックの間で同じ時刻とノイズで比べるため
+        # 検証の loss をエポックの間で同じ時刻とノイズで比べるため
         if phase == "valid":
             self.generator.manual_seed(self.seed)
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分のノイズの予測の損失を求める関数
+        1 バッチ分のノイズの予測の loss を求める関数
 
         Parameters
         ----------
@@ -627,7 +627,7 @@ def evaluate_test(
     experiment: Experiment
 ) -> list[dict]:
     """
-    テスト用の分割のノイズの予測の損失を記録する関数
+    テスト用の分割のノイズの予測の loss を記録する関数
 
     Parameters
     ----------
@@ -656,7 +656,7 @@ def evaluate_test(
                               generator)
             total += loss.item() * len(x0)
     rows = [{"loss": total / len(x_test), "rows": len(x_test)}]
-    experiment.logger.info(f"テスト用の損失: {rows[0]['loss']:.4f}")
+    experiment.logger.info(f"テスト用の loss: {rows[0]['loss']:.4f}")
 
     return rows
 
@@ -905,7 +905,7 @@ def main() -> None:
         print(f"ベストの {cfg.trainer.monitor}: "
               f"{trainer.checkpoint.best_value}")
 
-    # テスト用の分割があれば, 学習した後の重みの損失を evaluations/ へ保存
+    # テスト用の分割があれば, 学習した後の重みの loss を evaluations/ へ保存
     if "test" in dataset.frames:
         rows = evaluate_test(trainer, dataset.tensors("test")[0], cfg,
                              experiment)
@@ -946,7 +946,7 @@ optimizer:
 trainer:
   epochs: 30
   grad_clip_norm: 1.0
-  # 問題の「最良を選ぶ指標」(valid/loss はノイズの予測の損失. 検証は
+  # 問題の「最良を選ぶ指標」(valid/loss はノイズの予測の loss. 検証は
   # 毎回同じ時刻とノイズで数える. valid/fid は作った画像の FID. どちらも
   # 小さいほど良い)
   monitor: $monitor
@@ -1162,7 +1162,7 @@ def generate_readme(
     fid = monitor == FID_MONITOR
     fid_text = (
         "検証は `trainer.valid_every_n_epochs` (既定 5) ごとと最後のエポック"
-        "で, 損失 (`valid/loss`. 毎回同じ時刻とノイズで数える) と, 見本と同じ"
+        "で, loss (`valid/loss`. 毎回同じ時刻とノイズで数える) と, 見本と同じ"
         "種と回数で検証用の画像と同じ件数を作った FID (`valid/fid`. 作った"
         "画像と検証用の画像の分布の近さ. 小さいほど良い) を `history.csv` "
         "に残す. FID の特徴は ML-Found の追加の依存 `fid` (pytorch-fid) の "
@@ -1205,14 +1205,14 @@ def generate_readme(
         "重みの指数移動平均 (`trainer.ema.decay`. 既定 0.995) の重みで検証"
         "し (更新の回数 (エポック数 × 1 エポックのバッチ数) が "
         "1 / (1 - decay) より十分多くなるようにする. 少ないと初めの重みの"
-        "ままで, 損失がほとんど動かない), 検証用の "
+        "ままで, loss がほとんど動かない), 検証用の "
         f"`{monitor}` が最も良いモデルを選ぶ. "
-        + (fid_text if fid else "損失 (`valid/loss`) は毎回同じ時刻とノイズで"
+        + (fid_text if fid else "loss (`valid/loss`) は毎回同じ時刻とノイズで"
            "数える. 作った画像の FID は最良を選ぶ指標に FID を選んで書き"
            "出したときだけ数える. ")
         + "結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, "
-        "テスト用の分割があればテスト用の損失の `evaluations/`, 作った画像 "
-        "8 件と見比べる検証用の本物の画像 4 件の見本 `samples/`). 損失と "
+        "テスト用の分割があればテスト用の loss の `evaluations/`, 作った画像 "
+        "8 件と見比べる検証用の本物の画像 4 件の見本 `samples/`). loss と "
         "FID は今のやり方で数えられないので, 今のやり方とは比べない",
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を"
         "置いて学習すると, `train.py` が学習の後に実験の中の `inference/` "
