@@ -462,8 +462,8 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
             f"列 {'、'.join(reserved)} の名前は推論パッケージの予測の表の列と"
             f"重なります ({'、'.join(RESERVED_COLUMNS)} と、"
             f"{' か '.join(RESERVED_PREFIXES)} で始まる名前、"
-            f"「{RESERVED_SUFFIX}」で終わる名前は使えません)。レシピの "
-            "drop_columns で削除するか、元の表の列の名前を変えて書き出し直して"
+            f"「{RESERVED_SUFFIX}」で終わる名前は使えません)。レシピの"
+            "「列の削除」の手順で消すか、元の表の列の名前を変えて書き出し直して"
             "ください。"
         )
 
@@ -487,7 +487,7 @@ def table_columns(frame: pd.DataFrame) -> list[dict]:
             raise ValueError(
                 f"種類の列 {name} の値の種類が {len(categories)} で、上限 "
                 f"{MAX_CATEGORIES} より多いです。ID のような列なら、レシピ"
-                "の drop_columns で削除して書き出し直してください。"
+                "の「列の削除」の手順で消して書き出し直してください。"
             )
         columns.append({"name": str(name), "type": "category",
                         "categories": categories})
@@ -1175,8 +1175,8 @@ def main() -> None:
               if split in ("train", "valid", "test")}
     missing = missing_columns(frames)
     if missing:
-        print(f"欠損のある列があります ({', '.join(missing)}). レシピに "
-              "impute (埋める) か drop_missing (行を削除する) の手順を足して"
+        print(f"欠損のある列があります ({', '.join(missing)}). レシピに"
+              "「欠損の補完」か「欠損のある行の削除」の手順を足して"
               "書き出し直してください")
         sys.exit(1)
 
