@@ -1620,6 +1620,24 @@ VERSION_EXCLUDED = (
 )
 
 
+# データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
+# データセットを作るときに読まない答え (課題, 打てる手, 意思決定と損得,
+# 確かめ方, 運用, 理由と制約, 手元に無いデータ)
+DATASET_EXCLUDED = (
+    "issue", "decomposition", "action", "verification", "operation",
+    "ml.reason", "ml.constraints", "ml.gpu", "data.missing"
+)
+
+# 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 既製のモデル, 方策と
+# 環境, 評価の指標, 比べる相手と使う側, 当たりのクラス, 学習と評価の設定)
+DATASET_PART_EXCLUDED = (
+    "id", "current", "what", "item", "ready", "policy", "simulator",
+    "env_id", "ros2", "evaluation", "baseline", "consumer", "downstream",
+    "positive", "rank.k", "group.k", "group.stability", "uplift.k",
+    "uplift.learner", "anomaly.score", "anomaly.capacity", "demand.levels"
+)
+
+
 def normalize_value(value: Any) -> Any:
     """
     バージョンを求める前に値を JSON にできる形へそろえる関数
@@ -1685,17 +1703,74 @@ def answer_version(problem: dict) -> str:
     version: str
         sha256 の 16 進の文字列 (64 文字)
     """
+    # 除く項目は VERSION_EXCLUDED だけ
+    version = version_without(problem, VERSION_EXCLUDED, ())
+
+    return version
+
+
+def dataset_answer_version(problem: dict) -> str:
+    """
+    問題の設定の答えのうち, データセットに効くものだけのバージョン (中身の
+    sha256) を返す関数
+
+    answer_version の除く項目に加えて, DATASET_EXCLUDED と, 段の中の
+    DATASET_PART_EXCLUDED を除く. 損得の値, 意思決定, 結論の決め方を変えても
+    替わらず, 目的変数, タスク, 列の役割, 分け方を変えると替わる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 1 は先にバージョン 2 へ移す. 元は変えない)
+
+    Returns
+    ----------
+    version: str
+        sha256 の 16 進の文字列 (64 文字)
+    """
+    # 答えのバージョンの除く項目と, データセットに効かない項目
+    version = version_without(
+        problem, VERSION_EXCLUDED + DATASET_EXCLUDED, DATASET_PART_EXCLUDED
+    )
+
+    return version
+
+
+def version_without(
+    problem: dict, excluded: tuple[str, ...], part_excluded: tuple[str, ...]
+) -> str:
+    """
+    問題の設定から項目を除いた中身の sha256 を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (元は変えない)
+    excluded: tuple[str, ...]
+        除く項目の場所 (段の中に置く節の項目は, 段の中からも除く)
+    part_excluded: tuple[str, ...]
+        段の中だけで除く項目の場所 (段の中からの場所)
+
+    Returns
+    ----------
+    version: str
+        sha256 の 16 進の文字列 (64 文字)
+    """
     # 除く項目の消去 (コピーと元で同じ答えが同じバージョンになるように)
     content = copy.deepcopy(upgrade_problem(problem))
-    for key in VERSION_EXCLUDED:
+    for key in excluded:
         remove_value(content, key.split("."))
 
     # 段の中の場所の記録とデータの場所も除く. 段が 1 つの問題はバージョン 2
     # として (移す前と同じバージョンに)
     for part in parts_of(content):
-        for key in VERSION_EXCLUDED:
-            if isinstance(part, dict) and key.split(".")[0] in PART_SECTIONS:
+        if not isinstance(part, dict):
+            continue
+        for key in excluded:
+            if key.split(".")[0] in PART_SECTIONS:
                 remove_value(part, key.split("."))
+        for key in part_excluded:
+            remove_value(part, key.split("."))
     if not is_chained(content):
         content["format_version"] = 2
 

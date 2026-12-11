@@ -7,7 +7,8 @@ import pytest
 import yaml
 
 from ml_quest import (
-    LEGACY_KEYS, MODEL_EXAMPLES, answer, answer_version, check, describe,
+    LEGACY_KEYS, MODEL_EXAMPLES, answer, answer_version, check,
+    dataset_answer_version, describe,
     example_problem, get_value, handoff, is_ready, load_problem,
     make_project, model_example, new_problem, project_error, questions,
     recipe_from, save_problem, upgrade_problem
@@ -860,6 +861,68 @@ def test_answer_version_ignores_records_and_changes_with_answers() -> None:
 
     # 元は変えない
     assert problem == before
+
+
+def test_dataset_answer_version_ignores_decisions() -> None:
+    problem = example_problem("総菜を作る量")
+    before = copy.deepcopy(problem)
+    base = dataset_answer_version(problem)
+    assert len(base) == 64 and base != answer_version(problem)
+
+    # 損得の値, 結論で比べる今のやり方, 意思決定, 課題, 評価の指標を変えても
+    # 同じ
+    unchanged = [
+        answer(problem, "action.decision",
+               {"type": "quantity", "under_cost": 300, "over_cost": 100}),
+        answer(problem, "action.current", {"type": "lag", "periods": 7}),
+        answer(problem, "action.basis", "別の根拠"),
+        answer(problem, "action.what", "別の行動"),
+        answer(problem, "issue.owner", "別の人"),
+        answer(problem, "verification.method", "backtest"),
+        answer(problem, "operation.review", "毎月"),
+        answer(problem, "ml.parts.0.evaluation.metric", "rmse"),
+        answer(problem, "ml.parts.0.baseline", "別の比べる相手"),
+        answer(problem, "ml.parts.0.what", "別の説明"),
+    ]
+    for changed in unchanged:
+        assert answer_version(changed) != answer_version(problem)
+        assert dataset_answer_version(changed) == base
+
+    # 名前, 時刻, 場所の記録, データの場所も answer_version と同じく除く
+    other = copy.deepcopy(problem)
+    other["name"] = "別の名前"
+    other["project"] = {"path": "/somewhere"}
+    other.setdefault("data", {}).update({"source": "a.csv", "origin": "b.csv"})
+    assert dataset_answer_version(other) == base
+
+    # 元は変えない
+    assert problem == before
+
+
+def test_dataset_answer_version_changes_with_dataset_answers() -> None:
+    problem = example_problem("総菜を作る量")
+    base = dataset_answer_version(problem)
+
+    # 目的変数, タスク, 列の役割, 分け方を変えると替わる
+    changed = [
+        answer(problem, "ml.parts.0.target.column", "customers"),
+        answer(problem, "ml.parts.0.task", "regression"),
+        answer(problem, "information.known",
+               ["store", "item", "temperature_forecast"]),
+        answer(problem, "information.forbidden", ["promo"]),
+        answer(problem, "ml.parts.0.group_column", "store"),
+        answer(problem, "ml.parts.0.split_time_column", "date"),
+        answer(problem, "ml.parts.0.series_by", ["store"]),
+    ]
+    for item in changed:
+        assert dataset_answer_version(item) != base
+
+
+def test_dataset_answer_version_same_for_v1_and_v2() -> None:
+    v1 = yaml.safe_load(V1_TEXT)
+    assert dataset_answer_version(v1) == dataset_answer_version(
+        upgrade_problem(v1)
+    )
 
 
 def test_answer_version_same_for_v1_and_v2() -> None:
