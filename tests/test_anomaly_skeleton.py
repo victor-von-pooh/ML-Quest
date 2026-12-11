@@ -370,7 +370,7 @@ def test_anomaly_recipe() -> None:
     assert recipe["split"] == {"method": "random", "valid": 0.15,
                                "test": 0.15, "seed": 0,
                                "unlabeled": "normal"}
-    assert any("one_hot" in note for note in start["notes"])
+    assert any("「ワンホットエンコード」" in note for note in start["notes"])
     plain = recipe_from(anomaly_problem("none"))["recipe"]
     assert "target" not in plain and "unlabeled" not in plain["split"]
 
