@@ -333,6 +333,12 @@ def test_asked_questions() -> None:
                 f"{PART}.autonomous", f"{PART}.collect"):
         assert by_id[key]["ask"] is False, key
 
+    # 1 件を具体的に書いたメモは, 「1 件の単位」と同じことを 2 回聞かないよう
+    # に任意で, 流れでも問わない
+    assert by_id[f"{PART}.item"]["required"] is False
+    assert by_id[f"{PART}.item"]["ask"] is False
+    assert by_id[f"{PART}.unit"]["required"] is True
+
     # 段に分けた問題の問いにも印が付く (段のつなぎに効く, まとめて予測する列)
     items = {item["id"]: item for item in questions(umbrella_problem())}
     assert all(isinstance(item["ask"], bool) for item in items.values())

@@ -498,7 +498,7 @@ EXPORTABLE_IDS = {
     "decomposition", "action.who", "action.when", "action.what",
     "action.decision", "action.basis", "action.terms.action",
     "action.terms.unit", "action.terms.loss_unit", "ml.constraints",
-    "ml.parts.0.what", "ml.parts.0.item", "ml.parts.0.baseline",
+    "ml.parts.0.what", "ml.parts.0.baseline",
     "ml.parts.0.consumer", "ml.parts.0.downstream",
     "ml.parts.0.evaluation.link", "ml.parts.0.evaluation.current",
     "verification.method",
@@ -508,7 +508,8 @@ EXPORTABLE_IDS = {
 }
 BLOCKING_IDS = {
     "format_version", "ml.parts", "ml.use", "ml.reason", "ml.gpu",
-    "ml.parts.0.role", "ml.parts.0.unit", "ml.parts.0.output",
+    "ml.parts.0.role", "ml.parts.0.unit", "ml.parts.0.item",
+    "ml.parts.0.output",
     "ml.parts.0.target.source", "ml.parts.0.target.process.name",
     "ml.parts.0.horizon_mode", "ml.parts.0.target.extra",
     "ml.parts.0.target.process.settings", "ml.parts.0.target.kind",
