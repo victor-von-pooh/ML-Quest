@@ -468,6 +468,11 @@ def judge_classification(
         always = f"いつも「{answer}」と答える"
     else:
         always = "いつも一番多い答えを返す"
+    # 相手の値も同じ行で数えたときは「同じ 225 行で、」と添える (モデルの
+    # 正解率と同じデータの数だと分かるように. 呼ぶ側が別のデータの数と
+    # 並べて出すため). 別のデータで数えた値 (rate) には添えない
+    if rate is None:
+        where += f"同じ {n:,} 行で、"
     if name is not None:
         if level == "good":
             text = f"{where}{name} ({shown}) を上回りました。"

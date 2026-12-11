@@ -133,7 +133,7 @@ def test_classification_levels() -> None:
     assert bad.level == "bad"
     assert bad.title == "比べる相手を明らかに下回りました"
     assert bad.text == (
-        "検証用の 12 行で正解率 41.7% (5/12)。いつも「no」と答えるだけで "
+        "検証用の 12 行で正解率 41.7% (5/12)。同じ 12 行で、いつも「no」と答えるだけで "
         "75.0% 当たります。"
     )
     assert bad.chance == "この差が偶然で起きる見込み: 50 回に 1 回ほど。"
@@ -143,7 +143,7 @@ def test_classification_levels() -> None:
     unclear = judge_classification(12, 8, 9, "test", "no")
     assert unclear.level == "unclear"
     assert unclear.text == (
-        "テスト用の 12 行で正解率 66.7% (8/12)。いつも「no」と答える場合は "
+        "テスト用の 12 行で正解率 66.7% (8/12)。同じ 12 行で、いつも「no」と答える場合は "
         "75.0% です。"
     )
     assert unclear.chance == "この差が偶然で起きる見込み: 3 回に 1 回ほど。"
@@ -152,7 +152,7 @@ def test_classification_levels() -> None:
     good = judge_classification(120, 102, 90, "test")
     assert good.level == "good"
     assert good.text == (
-        "テスト用の 120 行で正解率 85.0% (102/120)。いつも一番多い答えを"
+        "テスト用の 120 行で正解率 85.0% (102/120)。同じ 120 行で、いつも一番多い答えを"
         "返す場合 (75.0%) を上回りました。"
     )
 
@@ -208,6 +208,8 @@ def test_regression_levels() -> None:
         "テスト用の 22 行のうち、いつも平均 (12.3) を返す場合より誤差が"
         "小さい行が 15 行、大きい行が 5 行でした。"
     )
+    # 回帰の文は 1 文で行の数を言うので「同じ N 行で、」を付けない
+    assert "同じ" not in good.text
     assert judge_regression(20, 5, 15, "valid").level == "bad"
     assert judge_regression(20, 10, 10, "valid").level == "unclear"
 
@@ -363,7 +365,10 @@ def test_verdict_hardest_rival() -> None:
     ]
     verdict = verdict_of([table("trivial_test", "test", rows)])
     assert verdict.level == "unclear"
-    assert "今のやり方 (前の日と同じ)は 88.0% です。" in (verdict.text or "")
+    # 同じ行で数えた相手は, 名前があっても同じ行の数だと添える
+    assert "同じ 100 行で、今のやり方 (前の日と同じ)は 88.0% です。" in (
+        verdict.text or ""
+    )
 
     # 判定できない行は飛ばし, 1 つしか判定できなければ数を添えない
     rows = [{"rows": 12}, {"rows": 20, "better_rows": 15, "worse_rows": 5}]
@@ -412,6 +417,8 @@ def test_verdict_reported_rival() -> None:
     assert verdict.level == "good"
     assert verdict.text is not None
     assert verdict.text.endswith("目安です。")
+    # 相手の値は別のデータで数えたので「同じ 200 行で、」を付けない
+    assert "同じ" not in verdict.text
 
     # 回帰: 誤差の大小だけで決め, 確率は求めない
     rows = [
