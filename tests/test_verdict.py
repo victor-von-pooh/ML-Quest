@@ -538,7 +538,7 @@ def test_verdict_from_diff_table() -> None:
     assert verdict.level == "bad" and verdict.split == "all"
     assert verdict.title == "比べる相手を下回りました"
     assert verdict.text == (
-        "全てのデータで数えたグループの一致 (調整ランド指数) は 0.9 で、列の"
+        "全てのデータで数えた調整ランド指数 (ARI) は 0.9 で、列の"
         "特徴をそのまま k-means で分けたグループ (0.8) より良い値でした。"
         "全てのデータで数えたシルエット係数は 0.208 で、列の特徴をそのまま "
         "k-means で分けたグループ (0.3) より悪い値でした。"

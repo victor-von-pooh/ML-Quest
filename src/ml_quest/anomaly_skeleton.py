@@ -108,7 +108,7 @@ EVALUATION_TEXT = (
     "{split}の行 ({rows} 行、異常 {anomalies} 行) の異常スコア ({score}) の、"
     "上位 K 件 (K = {k}。人が 1 回に確かめる件数の上限は {capacity}) の"
     " precision (precision_at_k) と PR-AUC (average_precision)。どちらも大きい"
-    "ほど良い。数えた重みは{weights}。異常の割合が小さいと上位 K 件の "
+    "ほど良い。評価したのは{weights}。異常の割合が小さいと上位 K 件の "
     "precision は低く出る。"
 )
 EVALUATION_BETTER = {"precision_at_k": "higher",

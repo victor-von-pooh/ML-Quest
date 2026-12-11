@@ -106,13 +106,13 @@ DIFF_TOLERANCE = 1e-12
 
 # 差の表の指標の画面の名前 (無い指標は列の名前のまま)
 METRIC_LABELS = {
-    "ari": "グループの一致 (調整ランド指数)",
-    "ari_min": "グループの一致の最も低い値",
+    "ari": "調整ランド指数 (ARI)",
+    "ari_min": "調整ランド指数 (ARI) の最も低い値",
     "silhouette": "シルエット係数",
-    "recall_at_k": "上位 K 件に正解が入る割合 (Recall@K)",
-    "ndcg": "正解を上位に並べられた度合い (NDCG)",
-    "ndcg_at_k": "正解を上位に並べられた度合い (NDCG)",
-    "presentation_auc": "選んだ物を表示だけの物より上に並べた割合 (AUC)",
+    "recall_at_k": "Recall@K",
+    "ndcg": "NDCG",
+    "ndcg_at_k": "NDCG",
+    "presentation_auc": "AUC (選んだ物を表示だけの物より上に並べた割合)",
     "accuracy": "accuracy",
 }
 

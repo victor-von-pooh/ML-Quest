@@ -771,8 +771,8 @@ def test_group_training(tmp_path: Path) -> None:
     verdict = read_verdict(run)
     assert verdict.level == expected, (tones, verdict.text)
     assert verdict.split == "all"
-    for label in ("グループの一致 (調整ランド指数)",
-                  "グループの一致の最も低い値", "シルエット係数"):
+    for label in ("調整ランド指数 (ARI)",
+                  "調整ランド指数 (ARI) の最も低い値", "シルエット係数"):
         assert f"全てのデータで数えた{label}" in (verdict.text or "")
 
     # 群の要約: 群ごとの行の数と割合と全体の行
