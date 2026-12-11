@@ -62,11 +62,13 @@ STEP_ENTRIES = {
     "export_capture_clouds": ("capture", "cloud"),
 }
 
-# 雛形が読めない欠損値と種類の列を直す手順を勧める通知. 手順の名前は
-# ML-Fathom の画面と同じ日本語 (ユーザーはデータの分析の画面で読む)
-MISSING_NOTE = ("雛形は数の列だけを読み、欠損値を読めません。欠損値は"
-                "「欠損の補完」か「欠損のある行の削除」で無くし、種類の列は"
-                "「ワンホットエンコード」で数の列にしてください。")
+# 欠損値と種類の列は雛形が読めない. その列を直す手順を勧める通知. 手順
+# の名前は ML-Fathom の画面と同じ日本語 (ユーザーはデータの分析の画面で
+# 読み, その名前で手順の一覧を探す)
+MISSING_NOTE = ("雛形は数の列だけを読むので、欠損値を読めません。欠損値は"
+                "「欠損の補完」か「欠損のある行の削除」の手順で無くして"
+                "ください。種類の列は「ワンホットエンコード」の手順で数の列"
+                "にしてください。")
 
 # 群の選び方の鍵と, 変えた点の文に使う名前 (受け渡しの group と同じ鍵)
 GROUP_KEYS = {"columns": "グループ分けに使う列", "id": "行を見分ける列",
@@ -457,9 +459,9 @@ def generate_recipe(kind: str, notes: list) -> dict:
     # 落とす列と欠損の扱いはデータの分析で決める
     if kind == "table":
         notes.append("書き出した列を全て作ります。ID のような列と作らない列"
-                     "は「列の削除」で除き、欠損は「欠損の補完」か「欠損の"
-                     "ある行の削除」で無くしてください (標準化とワンホット"
-                     "エンコードは雛形がするので足しません)。")
+                     "は「列の削除」の手順で消し、欠損は「欠損の補完」か"
+                     "「欠損のある行の削除」の手順で無くしてください (標準化"
+                     "とワンホットエンコードは雛形がするので足しません)。")
     else:
         notes.append("画像の大きさがそろわないなら、1 件ごとの前処理に"
                      "「画像のリサイズ」を足して幅と高さを決めてください。")
@@ -534,7 +536,7 @@ def uplift_recipe(data: dict, notes: list) -> dict:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
     notes.append(MISSING_NOTE + "配った後に決まる列 (クーポンを使ったか"
-                 "など) は「列の削除」で除いてください。")
+                 "など) は「列の削除」の手順で消してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "uplift", "target": data["target"],
         "treatment": data["treatment"], "outcome": data["outcome_kind"],
@@ -574,7 +576,7 @@ def price_recipe(data: dict, notes: list) -> dict:
         steps.append({"op": "drop_columns", "columns": list(data["drop"])})
     steps.append({"op": "standardize", "columns": "auto"})
     notes.append(MISSING_NOTE + "売れた後に決まる列 (残った数など) は"
-                 "「列の削除」で除いてください。")
+                 "「列の削除」の手順で消してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "price", "target": data["target"],
         "price": data["price"],
@@ -624,7 +626,7 @@ def demand_recipe(data: dict, notes: list) -> dict:
         {"op": "standardize", "columns": "auto"},
     ]
     notes.append(MISSING_NOTE + "売れた後に決まる列 (捨てた数など) は"
-                 "「列の削除」で除いてください。")
+                 "「列の削除」の手順で消してください。")
     recipe: dict[str, Any] = {
         "format_version": 1, "task": "demand", "target": data["target"],
         "product": data["product"], "date": data["date"],
