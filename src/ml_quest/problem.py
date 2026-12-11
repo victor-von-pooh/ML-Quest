@@ -1773,7 +1773,25 @@ def version_without(
             remove_value(part, key.split("."))
     if not is_chained(content):
         content["format_version"] = 2
+    version = content_version(content)
 
+    return version
+
+
+def content_version(content: Any) -> str:
+    """
+    値をそろえて, 鍵の順をそろえた JSON の sha256 を返す関数
+
+    Parameters
+    ----------
+    content: Any
+        バージョンを求める値 (normalize_value でそろえられる値)
+
+    Returns
+    ----------
+    version: str
+        sha256 の 16 進の文字列 (64 文字)
+    """
     # 値の正規化と, 鍵の順をそろえた文字列の sha256
     text = json.dumps(normalize_value(content), sort_keys=True,
                       ensure_ascii=False, separators=(",", ":"))

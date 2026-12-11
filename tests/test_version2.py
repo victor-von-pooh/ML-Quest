@@ -8,7 +8,7 @@ import yaml
 
 from ml_quest import (
     LEGACY_KEYS, MODEL_EXAMPLES, answer, answer_version, check,
-    dataset_answer_version, describe,
+    dataset_answer_version, describe, model_answer_version,
     example_problem, get_value, handoff, is_ready, load_problem,
     make_project, model_example, new_problem, project_error, questions,
     recipe_from, save_problem, upgrade_problem
@@ -921,6 +921,9 @@ def test_dataset_answer_version_changes_with_dataset_answers() -> None:
 def test_dataset_answer_version_same_for_v1_and_v2() -> None:
     v1 = yaml.safe_load(V1_TEXT)
     assert dataset_answer_version(v1) == dataset_answer_version(
+        upgrade_problem(v1)
+    )
+    assert model_answer_version(v1) == model_answer_version(
         upgrade_problem(v1)
     )
 
