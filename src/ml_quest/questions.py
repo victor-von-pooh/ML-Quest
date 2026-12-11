@@ -166,8 +166,8 @@ REPORTED_BASELINE = [
 
 # 問いの題で名指す, 最良を選ぶ指標の短い名前 (title_metric の問いの
 # 「この指標」を置き換える)
-METRIC_TITLES = {"accuracy": "正解率", "mae": "平均絶対誤差",
-                 "rmse": "二乗平均平方根誤差", "iou": "IoU",
+METRIC_TITLES = {"accuracy": "accuracy", "mae": "MAE",
+                 "rmse": "RMSE", "iou": "IoU",
                  "chamfer": "Chamfer 距離"}
 
 # 守る指標を問う場合 (クラスタリングの役割では要らない. 群は人が解釈して
@@ -526,73 +526,70 @@ TASKS = [
 # 出どころの組の並び (kinds, tasks, sources が無ければ問わない). better は大きいほど良いか小さい
 # ほど良いか. tasks はバージョン 1 の形 (列の予測のタスク). policy は強化学習
 # (方策かの答え) だけに合う目印. loss は 3 つ (分類の交差
-# エントロピーと, 他の役割の損失と, 評価のエピソードの報酬の和の平均の符号を反転した値.
+# エントロピーと, 他の役割の loss と, 評価のエピソードの報酬の和の平均の符号を反転した値.
 # 監視する名前は同じ valid/loss なので値も同じ). 選択肢は questions の choices (今の答えで絞り, 同じ値は
 # 1 つ) の利用. reward は方策の既定なので, 方策の選択肢の先頭
 METRICS = [
-    {"value": "accuracy", "label": "当たった割合 (正解率。大きいほど良い)",
+    {"value": "accuracy", "label": "accuracy (大きいほど良い)",
      "tasks": ["classification"], "better": "higher",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
-    {"value": "loss", "label": "確率の当たり具合 (交差エントロピー。小さい"
-     "ほど良い。確率で行動を決めるなら)", "tasks": ["classification"],
+    {"value": "loss", "label": "cross-entropy loss (小さいほど良い。確率で"
+     "行動を決めるなら)", "tasks": ["classification"],
      "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
-    {"value": "mae", "label": "外れの大きさの平均 (平均絶対誤差。小さいほど"
-     "良い)", "tasks": ["regression", "forecasting"], "better": "lower",
+    {"value": "mae", "label": "MAE (小さいほど良い)",
+     "tasks": ["regression", "forecasting"], "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]},
               {"role": "effect", "policy": False, "varied": ["price"]},
               {"role": "predict", "kinds": ["demand"]}]},
-    {"value": "rmse", "label": "大きな外れを重く見た外れ (二乗平均平方根誤差"
-     "。小さいほど良い)", "tasks": ["regression", "forecasting"],
+    {"value": "rmse", "label": "RMSE (小さいほど良い)",
+     "tasks": ["regression", "forecasting"],
      "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]}]},
-    {"value": "reward", "label": "評価のエピソードの報酬の和の平均 (大きい"
-     "ほど良い。方策の既定)", "better": "higher",
+    {"value": "reward", "label": "報酬 (評価のエピソードの報酬の和の平均。"
+     "大きいほど良い。方策の既定)", "better": "higher",
      "fits": [{"role": "effect", "policy": True}]},
-    {"value": "loss", "label": "検証用の分割での損失 (小さいほど良い)",
+    {"value": "loss", "label": "loss (検証用の分割。小さいほど良い)",
      "better": "lower",
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
                          "demand"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
               {"role": "effect", "policy": False}]},
-    {"value": "loss", "label": "評価のエピソードの報酬の和の平均の符号を"
-     "反転した値 (小さいほど良い)", "better": "lower",
+    {"value": "loss", "label": "loss (評価のエピソードの報酬の和の平均の"
+     "符号を反転した値。小さいほど良い)", "better": "lower",
      "fits": [{"role": "effect", "policy": True}]},
-    {"value": "iou", "label": "領域の重なり (IoU。大きいほど良い)",
+    {"value": "iou", "label": "IoU (大きいほど良い)",
      "better": "higher", "fits": [{"role": "predict", "kinds": ["mask"]}]},
-    {"value": "chamfer", "label": "点群どうしの近さ (Chamfer 距離。小さい"
-     "ほど良い)", "better": "lower",
+    {"value": "chamfer", "label": "Chamfer 距離 (小さいほど良い)", "better": "lower",
      "fits": [{"role": "predict", "kinds": ["point_cloud"]},
               {"role": "generate", "kinds": ["point_cloud"]}]},
-    {"value": "cer", "label": "文字の誤り率 (CER。小さいほど良い)",
+    {"value": "cer", "label": "CER (小さいほど良い)",
      "better": "lower", "fits": [{"role": "predict", "kinds": ["text"]}]},
-    {"value": "fid", "label": "作った画像と本物の分布の近さ (FID。小さい"
-     "ほど良い)", "better": "lower",
+    {"value": "fid", "label": "FID (小さいほど良い)", "better": "lower",
      "fits": [{"role": "generate", "kinds": ["image"]}]},
     {"value": "column_distance", "label": "作った表と本物の表の列ごとの分布"
      "の近さ (数の列は KS 統計量、種類の列は全変動距離の列の平均。小さい"
      "ほど良い)", "better": "lower",
      "fits": [{"role": "generate", "kinds": ["table"]}]},
-    {"value": "average_precision", "label": "異常スコアの順の異常の当たり (PR-AUC"
-     "。大きいほど良い)", "better": "higher",
-     "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "precision_at_k", "label": "異常スコアの上位 K 件 (人が確かめる"
-     "件数の上限) のうち異常の割合 (上位 K 件の適合率。大きいほど良い)",
+    {"value": "average_precision", "label": "PR-AUC (大きいほど良い)",
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "recall_at_k", "label": "上位 K 件に正解が入る割合 (Recall@K"
-     "。大きいほど良い)", "better": "higher", "fits": [{"role": "rank"}]},
-    {"value": "ndcg", "label": "順位の良さ (NDCG。大きいほど良い)",
+    {"value": "precision_at_k", "label": "Precision@K (K は人が確かめる件数"
+     "の上限。大きいほど良い)",
+     "better": "higher",
+     "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
+    {"value": "recall_at_k", "label": "Recall@K (大きいほど良い)",
      "better": "higher", "fits": [{"role": "rank"}]},
-    {"value": "silhouette", "label": "グループのまとまり (シルエット係数。大きい"
-     "ほど良い)", "better": "higher", "fits": [{"role": "group"}]},
-    {"value": "qini", "label": "効果の順の当たり (Qini 係数。大きいほど"
-     "良い)", "better": "higher",
+    {"value": "ndcg", "label": "NDCG (大きいほど良い)",
+     "better": "higher", "fits": [{"role": "rank"}]},
+    {"value": "silhouette", "label": "シルエット係数 (大きいほど良い)",
+     "better": "higher", "fits": [{"role": "group"}]},
+    {"value": "qini", "label": "Qini 係数 (大きいほど良い)", "better": "higher",
      "fits": [{"role": "effect", "varied": ["treat"]}]},
     {"value": "other", "label": "その他 (名前と、大きいほど良いか小さい"
      "ほど良いかを書く)", "better": None, "fits": [{}]},
@@ -1212,7 +1209,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
      "help": "推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に人の確認に回す件数の上限 (1 以上の整数)。これを超えて回"
-             "すと確認しきれません。評価の上位 K 件の適合率もこの K で数えます。例: 20。"},
+             "すと確認しきれません。評価の上位 K 件の precision もこの K で数えます。例: 20。"},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": "action.decision.type",
@@ -1277,7 +1274,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.evaluation.metric", "section": 8, "kind": "choice",
      "required": True, "when": TRAINED, "choices": METRICS,
      "title": "最も良いモデルを何で選びますか",
-     "help": "検証用の分割で見て、最も良いモデルを選ぶ指標 (学習の損失の"
+     "help": "検証用の分割で見て、最も良いモデルを選ぶ指標 (学習の loss の"
              "種類はモデルの作成・選定と学習・評価の段階で決める)。候補に無ければその他。"},
     {"id": f"{PART}.evaluation.name", "section": 8, "kind": "text",
      "required": True,
@@ -1310,7 +1307,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "画像や文、領域、点群の問題では、今のやり方の結果を 1 件ずつ並べ"
              "られないので、ここに答えた値を学習したモデルのテスト用の値と並べ"
              "ます。数えた件が違うので目安です。例: 人が目で見て分けると 100 "
-             "件中 85 件当たる → 0.85。割合 (正解率、IoU) は 0 から 1、誤差は"
+             "件中 85 件当たる → 0.85。割合 (accuracy、IoU) は 0 から 1、誤差は"
              "目的の値 (点群は座標) の単位。2 の「今の値」は課題の指標 (円など)"
              "で、これとは別。分からなければ空のまま。"},
 

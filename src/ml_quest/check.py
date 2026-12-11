@@ -61,7 +61,7 @@ TERMS_MISSING = {
 TERMS_KINDS = ("select", "triage")
 
 # 0 から 1 の割合の指標の, 画面の呼び方
-RATE_NAMES = {"accuracy": "正解率", "iou": "IoU "}
+RATE_NAMES = {"accuracy": "accuracy ", "iou": "IoU "}
 
 # 列の予測の出力の形
 COLUMN_OUTPUTS = ["class", "value", "distribution"]
@@ -1439,7 +1439,7 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
     found: list[dict]
         確認 (数でない, 負, 割合の指標で 1 より大きい場合に error)
     """
-    # 割合の指標 (正解率と IoU) は 0 から 1, 誤差は 0 以上
+    # 割合の指標 (accuracy と IoU) は 0 から 1, 誤差は 0 以上
     found: list[dict] = []
     key = f"{PART}.evaluation.current"
     if value is None:
@@ -2321,7 +2321,7 @@ def check_uplift(problem: dict) -> list[dict]:
             "error", f"{PART}.evaluation.metric",
             f"{choice_label(METRICS, 'reward')}は方策の指標です。今ある"
             f"記録から効果を見積もるなら{choice_label(METRICS, 'qini')}か"
-            "損失にしてください"
+            " loss にしてください"
         ))
 
     return found
@@ -2474,7 +2474,7 @@ def check_price(problem: dict) -> list[dict]:
         found.append(finding(
             "error", f"{PART}.evaluation.metric",
             f"{choice_label(METRICS, 'reward')}は方策の指標です。価格の最適化"
-            f"なら{choice_label(METRICS, 'mae')}か損失にしてください"
+            f"なら{choice_label(METRICS, 'mae')}か loss にしてください"
         ))
 
     return found

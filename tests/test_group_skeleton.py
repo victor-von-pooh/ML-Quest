@@ -315,7 +315,7 @@ def test_group_handoff() -> None:
     assert any("3 つのグループ" in sentence and "種を変えて作り直す" in sentence
                for sentence in describe(problem))
 
-    # 損失でも書き出せる. 行を見分ける列は任意. 群の数は整数で渡る
+    # loss でも書き出せる. 行を見分ける列は任意. 群の数は整数で渡る
     loss = answer(problem, f"{PART}.evaluation.metric", "loss")
     assert project_error(loss) is None
     assert handoff(loss)["training"]["mode"] == "min"
@@ -771,8 +771,8 @@ def test_group_training(tmp_path: Path) -> None:
     verdict = read_verdict(run)
     assert verdict.level == expected, (tones, verdict.text)
     assert verdict.split == "all"
-    for label in ("グループの一致 (調整ランド指数)",
-                  "グループの一致の最も低い値", "シルエット係数"):
+    for label in ("調整ランド指数 (ARI)",
+                  "調整ランド指数 (ARI) の最も低い値", "シルエット係数"):
         assert f"全てのデータで数えた{label}" in (verdict.text or "")
 
     # 群の要約: 群ごとの行の数と割合と全体の行

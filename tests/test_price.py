@@ -118,7 +118,7 @@ def test_price_questions() -> None:
     ]
     assert fields[0]["list"] is True
 
-    # 指標は売れた数の誤差と損失 (Qini は無し)
+    # 指標は売れた数の誤差と loss (Qini は無し)
     metrics = [c["value"]
                for c in items[f"{PART}.evaluation.metric"]["choices"]]
     assert "mae" in metrics and "loss" in metrics

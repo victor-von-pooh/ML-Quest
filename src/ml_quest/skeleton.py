@@ -140,7 +140,7 @@ class Step:
 
     def __call__(self, model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の損失と, 元の単位の誤差を求める関数
+        1 バッチ分の loss と, 元の単位の誤差を求める関数
 
         Parameters
         ----------
@@ -154,7 +154,7 @@ class Step:
         Returns
         ----------
         outputs: dict
-            二乗誤差 (損失) と, 元の単位の$metric_label ($key)
+            二乗誤差 (loss) と, 元の単位の$metric_label ($key)
         """
         # 標準化した値で学び, 元の単位に直した誤差の記録 (バッチの平均で
         # 書ける指標だけ. RMSE はエポック全体の二乗誤差から求める)
@@ -347,8 +347,8 @@ def save_target_errors(
     pred: torch.Tensor, y: torch.Tensor, center: float
 ) -> None:
     """
-    正解の列ごとに, モデルの元の単位の平均絶対誤差と, 学習用の平均を
-    いつも返す場合の平均絶対誤差を, 列ごとのずれの表 (evaluations/
+    正解の列ごとに, モデルの元の単位の MAE と, 学習用の平均を
+    いつも返す場合の MAE を, 列ごとのずれの表 (evaluations/
     target_errors_<分割>.json. 1 行が 1 つの正解の列) に書く関数
 
     Parameters
@@ -392,15 +392,15 @@ def save_target_errors(
     save_evaluation(
         experiment, f"target_errors_{split}", rows, split,
         better={"mae": "lower", "trivial_mae": "lower"},
-        description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの平均絶対誤差"
+        description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの MAE"
         " (mae) を正解の列ごとに元の単位で数えた値。学習用の平均をいつも"
-        "返す場合の平均絶対誤差 (trivial_mae) と並べる。1 行が 1 つの正解の"
+        "返す場合の MAE (trivial_mae) と並べる。1 行が 1 つの正解の"
         "列。"
     )
 $baseline
 '''
 
-# 回帰と予測で出力の形が分布: 水準ごとの分位点を分位点の損失で学び, 0.5 の
+# 回帰と予測で出力の形が分布: 水準ごとの分位点を pinball loss で学び, 0.5 の
 # 分位点で元の単位の誤差を記録. 評価と比べは 0.5 の分位点 (MedianModel) で,
 # 区間 (最も小さい水準から最も大きい水準まで) に入った割合も記録
 DISTRIBUTION_CLASSES = '''
@@ -414,7 +414,7 @@ class Step:
 
     def __call__(self, model: nn.Module, batch: tuple, phase: str) -> dict:
         \"\"\"
-        1 バッチ分の分位点の損失と, 0.5 の分位点の元の単位の誤差と, 区間に
+        1 バッチ分の pinball loss と, 0.5 の分位点の元の単位の誤差と, 区間に
         入った割合を求める関数
 
         Parameters
@@ -429,10 +429,10 @@ class Step:
         Returns
         ----------
         outputs: dict
-            分位点の損失 (loss), 元の単位の$metric_label ($key), 区間に
+            pinball loss (loss), 元の単位の$metric_label ($key), 区間に
             入った割合 (coverage)
         \"\"\"
-        # 水準ごとの分位点の損失 (pinball loss) の平均
+        # 水準ごとの pinball loss の平均
         x, y = batch
         pred = model(x)
         levels = self.levels.to(pred.device)
@@ -550,7 +550,7 @@ def evaluate_interval(
     )
 '''
 
-# 分類: 交差エントロピーで学び, 正解率を記録
+# 分類: 交差エントロピーで学び, accuracy を記録
 CLASSIFICATION_STEP = '''
 
 class Step:
@@ -560,7 +560,7 @@ class Step:
 
     def __call__(self, model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の交差エントロピーと正解率を求める関数
+        1 バッチ分の交差エントロピーと accuracy を求める関数
 
         Parameters
         ----------
@@ -574,7 +574,7 @@ class Step:
         Returns
         ----------
         outputs: dict
-            交差エントロピー (loss) と正解率 (accuracy)
+            交差エントロピー (loss) と accuracy
         """
         # クラスの番号との交差エントロピー
         x, y = batch
@@ -592,7 +592,7 @@ def evaluate_test(
     center: float, scale: float
 ) -> None:
     """
-    テスト用の分割の正解率を記録する関数
+    テスト用の分割の accuracy を記録する関数
 
     Parameters
     ----------
@@ -619,7 +619,7 @@ def evaluate_test(
     x, y = dataset.tensors("test")
     with torch.no_grad():
         accuracy = (model(x).argmax(dim=1) == y).float().mean()
-    experiment.logger.info(f"テスト用の正解率: {accuracy.item():.4f}")$reported
+    experiment.logger.info(f"テスト用の accuracy: {accuracy.item():.4f}")$reported
 
 
 def save_trivial(
@@ -650,7 +650,7 @@ def save_trivial(
     current: Optional[dict] = None
         今のやり方の名前 (name) と分割ごとの選んだクラスの番号 (splits).
         今のやり方と比べる部分が返す (元のデータの行とそろえられない行は
-        欠損). 問題で答えた今のやり方の正解率と並べるなら, 名前 (name) と
+        欠損). 問題で答えた今のやり方の accuracy と並べるなら, 名前 (name) と
         値 (reported). 比べないなら None
 
     Returns
@@ -688,7 +688,7 @@ def save_trivial(
             "trivial_name": f"今のやり方 ({current['name']})",
         })
 
-    # 問題で答えた今のやり方の正解率 (別のデータで数えた値. テスト用だけ)
+    # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)
     reported = (current or {}).get("reported")
     if reported is not None and split == "test":
         rows.append({
@@ -701,7 +701,7 @@ def save_trivial(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルが当てた行の数と、比べる相手 "
         "(学習用で一番多い答えをいつも返す場合と、今のやり方) が当てた行"
-        "の数。問題で答えた今のやり方の正解率は trivial_rate。1 行が 1 つ"
+        "の数。問題で答えた今のやり方の accuracy は trivial_rate。1 行が 1 つ"
         "の相手 (結果の良し悪しの判定に使う)。"
     )
 
@@ -1273,9 +1273,9 @@ CONTENT_INPUTS = {
 # 回帰と予測の指標 (step の名前, step の式, テスト用の式, 名前)
 REGRESSION_METRICS = {
     "mae": ("mae", "error.abs().mean()", "error.abs().mean()",
-            "平均絶対誤差"),
+            "MAE"),
     "rmse": ("mse", "error.pow(2).mean()", "error.pow(2).mean().sqrt()",
-             "二乗平均平方根誤差"),
+             "RMSE"),
 }
 
 # README の学習・評価の, 結果の良し悪しの判定の表の文
@@ -1617,10 +1617,13 @@ def training_script(
             step = DISTRIBUTION_CLASSES + REGRESSION_STEP[
                 REGRESSION_STEP.index("\n\ndef evaluate_test("):
             ]
+        # 英字の名前 (MAE など) だけ, 前に空白を入れる
+        metric_label = label if key == metric else "二乗誤差"
         body = Template(step).substitute(
-            key=key, expression=expression, metric_label=label
-            if key == metric else "二乗誤差", test_expression=test_expression,
-            test_label=label, baseline=baseline, reported=call,
+            key=key, expression=expression,
+            metric_label=spaced_name(metric_label),
+            test_expression=test_expression,
+            test_label=spaced_name(label), baseline=baseline, reported=call,
             no_test=no_test
         )
         scaling = "目的の値は学習用の平均と標準偏差で標準化"
@@ -1737,13 +1740,30 @@ def content_hint(problem: dict, task: Optional[str]) -> str:
     Returns
     ----------
     hint: str
-        文 (分類は正解率, 回帰と予測は誤差の指標と並べる)
+        文 (分類は accuracy, 回帰と予測は誤差の指標と並べる)
     """
     # 骨組みのテスト用の評価が求める指標
-    hint = reported_hint(problem, "accuracy (正解率)" if task ==
+    hint = reported_hint(problem, "accuracy" if task ==
                          "classification" else "mae か rmse")
 
     return hint
+
+
+def spaced_name(name: str) -> str:
+    """
+    日本語の後ろに置く指標の名前に, 英字で始まるときだけ空白を足す関数
+
+    Parameters
+    ----------
+    name: str
+        指標の名前 (MAE, 二乗誤差 など)
+
+    Returns
+    ----------
+    spaced: str
+        英字で始まれば前に半角の空白を足した名前
+    """
+    return f" {name}" if name[:1].isascii() else name
 
 
 def experiment_name(problem: dict, name: Optional[str]) -> str:
@@ -1825,9 +1845,9 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
     text: str
         configs/default/train.yaml の中身
     """
-    # 正解率は同じ値を取りやすいので, 同じ値なら損失で比較
+    # accuracy は同じ値を取りやすいので, 同じ値なら loss で比較
     training = stages["training"]
-    tiebreak = ("\n  # 正解率が同じなら損失で比べる\n"
+    tiebreak = ("\n  # accuracy が同じなら loss で比べる\n"
                 "  monitor_tiebreak: valid/loss\n"
                 "  monitor_tiebreak_mode: min"
                 if training["metric"] == "accuracy" else "")
@@ -1977,7 +1997,7 @@ def project_readme(
             "分位点の水準の数 (config の `model.quantiles`. 既定は "
             f"{', '.join(str(level) for level in COLUMN_QUANTILES)} の "
             f"{len(COLUMN_QUANTILES)} つ. 水準の小さい順). train.py は"
-            "水準ごとの分位点を分位点の損失で学び, 評価と今のやり方との"
+            "水準ごとの分位点を pinball loss で学び, 評価と今のやり方との"
             "比べは 0.5 の分位点で, テスト用の分割で区間 (最も小さい水準から"
             "最も大きい水準まで) に入った割合も記録する. 推論パッケージは"
             "出力の形を分布にし, 推論の結果に水準ごとの分位点 (`q:<水準>`) "
@@ -2259,7 +2279,7 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
     if active_value(upgraded, f"{PART}.evaluation.metric") == "other":
         message = ("最良を選ぶ指標がその他の場合は, 雛形を書き出せません "
                    "(学習のスクリプトがその指標の求め方を知らないため). 候補"
-                   "の指標 (「検証用の分割での損失」など) で書き出し, その"
+                   "の指標 (loss など) で書き出し, その"
                    "指標は学習のスクリプトに足して記録してください")
         return message, exportable
 
@@ -2330,10 +2350,10 @@ def generate_message(problem: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        エラーメッセージ (出力の形が画像でない, 指標が損失か FID でない, 入れた
+        エラーメッセージ (出力の形が画像でない, 指標が loss か FID でない, 入れた
         データが画像のディレクトリでない. 書き出せるなら None)
     """
-    # 条件の無い拡散のモデルで, 画像を作り, 損失か FID で選び, 画像を読む
+    # 条件の無い拡散のモデルで, 画像を作り, loss か FID で選び, 画像を読む
     output = active_value(problem, f"{PART}.output")
     metric = active_value(problem, f"{PART}.evaluation.metric")
     loader = active_value(problem, "data.loader")
@@ -2349,7 +2369,7 @@ def generate_message(problem: dict) -> Optional[str]:
         message = (f"画像の生成の雛形は最良を選ぶ指標が{loss}か{fid}の"
                    "場合だけです (今は"
                    f"{choice_label(METRICS, metric, problem)})"
-                   ". 最良を選ぶ指標を損失か FID にしてください")
+                   ". 最良を選ぶ指標を loss か FID にしてください")
     elif source and loader != "image_folder":
         message = ("画像の生成の雛形は画像のフォルダのデータで学びます"
                    f" (入れたデータ {Path(str(source)).name} は画像のフォルダ"
@@ -2371,10 +2391,10 @@ def table_message(problem: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        エラーメッセージ (出力の形が表でない, 指標が損失か列ごとの分布の近さで
+        エラーメッセージ (出力の形が表でない, 指標が loss か列ごとの分布の近さで
         ない, 入れたデータが表でない. 書き出せるなら None)
     """
-    # 条件の無い拡散のモデルで, 表を作り, 損失か分布の近さで選び, 表を読む
+    # 条件の無い拡散のモデルで, 表を作り, loss か分布の近さで選び, 表を読む
     output = active_value(problem, f"{PART}.output")
     metric = active_value(problem, f"{PART}.evaluation.metric")
     loader = active_value(problem, "data.loader")
@@ -2392,7 +2412,7 @@ def table_message(problem: dict) -> Optional[str]:
         message = (f"表の生成の雛形は最良を選ぶ指標が{loss}か{distance}の"
                    "場合だけです (今は"
                    f"{choice_label(METRICS, metric, problem)})"
-                   ". 最良を選ぶ指標を損失か列ごとの分布の近さにしてください")
+                   ". 最良を選ぶ指標を loss か列ごとの分布の近さにしてください")
     elif source and (loader not in TABLE_LOADERS or text):
         message = ("表の生成の雛形は表のデータで学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
@@ -2417,7 +2437,7 @@ def rank_message(problem: dict) -> Optional[str]:
         なら None)
     """
     # 2 塔のモデルで順位を出し, 反応の表を読む. 指標は役割の候補
-    # (Recall@K, NDCG, 損失) が全て書ける
+    # (Recall@K, NDCG, loss) が全て書ける
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
     options = get_value(problem, "data.options")
@@ -2453,7 +2473,7 @@ def group_message(problem: dict) -> Optional[str]:
         なら None)
     """
     # 1 行が 1 つの対象の表を読む. 指標は役割の候補 (シルエット係数,
-    # 損失) が全て書ける
+    # loss) が全て書ける
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
     options = get_value(problem, "data.options")
@@ -2524,7 +2544,7 @@ def uplift_message(problem: dict) -> Optional[str]:
         エラーメッセージ (出力の形が行動ごとの差でない, 入れたデータが表でない.
         書き出せるなら None)
     """
-    # 介入の記録の表 (指標は Qini の係数か損失. 方策の報酬は確認の
+    # 介入の記録の表 (指標は Qini の係数か loss. 方策の報酬は確認の
     # error)
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
@@ -2561,7 +2581,7 @@ def price_message(problem: dict) -> Optional[str]:
         エラーメッセージ (出力の形が行動ごとの差でない, 入れたデータが表でない.
         書き出せるなら None)
     """
-    # 値段を変えた記録の表 (指標は売れた数の誤差か損失. Qini と方策の報酬は
+    # 値段を変えた記録の表 (指標は売れた数の誤差か loss. Qini と方策の報酬は
     # 確認の error)
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
@@ -2598,7 +2618,7 @@ def demand_message(problem: dict) -> Optional[str]:
         エラーメッセージ (出力の形が分布でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
-    # 需要の記録の表 (指標は 0.5 の分位点の誤差か損失)
+    # 需要の記録の表 (指標は 0.5 の分位点の誤差か loss)
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
     options = get_value(problem, "data.options")
@@ -2632,7 +2652,7 @@ def policy_message(problem: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        エラーメッセージ (今ある記録から学ぶ, 指標が報酬でも損失でもない. 書き出せる
+        エラーメッセージ (今ある記録から学ぶ, 指標が報酬でも loss でもない. 書き出せる
         なら None)
     """
     # 環境とやり取りして学び, 評価の報酬 (valid/reward. valid/loss はその
@@ -2650,8 +2670,8 @@ def policy_message(problem: dict) -> Optional[str]:
             f"{choice_label(METRICS, 'reward', problem)}か"
             f"{choice_label(METRICS, 'loss', problem)}の場合だけです (今は"
             f"{choice_label(METRICS, metric, problem)}. 方策の報酬は評価の"
-            "エピソードの報酬の和の平均, 損失はその符号を反転した値です). "
-            "最良を選ぶ指標を報酬か損失にしてください"
+            "エピソードの報酬の和の平均, loss はその符号を反転した値です). "
+            "最良を選ぶ指標を報酬か loss にしてください"
         )
 
     return message

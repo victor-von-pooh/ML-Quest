@@ -181,13 +181,13 @@ class TableDiffusionTrainer(Trainer):
         ----------
         None
         """
-        # 検証の損失をエポックの間で同じ時刻とノイズで比べるため
+        # 検証の loss をエポックの間で同じ時刻とノイズで比べるため
         if phase == "valid":
             self.generator.manual_seed(self.seed)
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分のノイズの予測の損失を求める関数
+        1 バッチ分のノイズの予測の loss を求める関数
 
         Parameters
         ----------
@@ -1315,7 +1315,7 @@ optimizer:
 trainer:
   epochs: 100
   grad_clip_norm: 1.0
-  # 問題の「最良を選ぶ指標」(valid/loss はノイズの予測の損失. 検証は
+  # 問題の「最良を選ぶ指標」(valid/loss はノイズの予測の loss. 検証は
   # 毎回同じ時刻とノイズで数える. valid/column_distance は作った表と検証用の
   # 表の列ごとの分布の近さ. どちらも小さいほど良い)
   monitor: $monitor
@@ -1493,7 +1493,7 @@ def table_readme(
         "多くなるようにする), 検証のたびに, 見本と同じ種と回数で検証用と"
         "同じ行の数を作り, 列ごとの分布の近さ (`valid/column_distance`. 数の"
         "列は KS 統計量, 種類の列は全変動距離の, 列の平均. 0 から 1 で小さい"
-        "ほど良い) を数える. 損失 (`valid/loss`) は毎回同じ時刻とノイズで"
+        "ほど良い) を数える. loss (`valid/loss`) は毎回同じ時刻とノイズで"
         f"数える. 検証用の `{monitor}` が最も良いモデルを選ぶ. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 列の"
         "エンコード `table_columns.json`, 検証用とテスト用 (あれば) の列ごとの"

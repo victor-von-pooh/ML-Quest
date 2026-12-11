@@ -565,13 +565,13 @@ class GroupTrainer(Trainer):
         ----------
         None
         """
-        # 検証は同じ種の乱数 (損失をエポックの間で比べられるように)
+        # 検証は同じ種の乱数 (loss をエポックの間で比べられるように)
         self.generator = (torch.Generator().manual_seed(self.seed)
                           if phase != "train" else None)
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の, 対照学習の損失を求める関数
+        1 バッチ分の, 対照学習の loss を求める関数
 
         Parameters
         ----------
@@ -1463,7 +1463,7 @@ trainer:
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/silhouette は検証用の行の埋め込みの
   # グループのシルエット係数で, 大きいほど良い. valid/loss は検証用の行の対照学習の
-  # 損失で, 小さいほど良い)
+  # loss で, 小さいほど良い)
   monitor: $monitor
   mode: $mode
 

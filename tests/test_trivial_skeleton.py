@@ -74,7 +74,7 @@ def member_problem(root: Path, task: str, called: bool = False) -> dict:
     problem: dict
         データを入れた問題の設定
     """
-    # 回帰は目的の列を月の料金にし, 平均絶対誤差で監視
+    # 回帰は目的の列を月の料金にし, MAE で監視
     problem = attach_data(example_problem("解約の引き止め"),
                           str(write_members(root, called)),
                           copy_to=str(root / "copies"))
@@ -413,9 +413,9 @@ def test_trivial_classification(tmp_path: Path) -> None:
     }
     assert not (run / "evaluations" / "target_errors_test.json").exists()
 
-    # 学習の記録のテスト用の正解率と同じ当たりの数, README の案内
+    # 学習の記録のテスト用の accuracy と同じ当たりの数, README の案内
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert f"テスト用の正解率: {row['correct'] / row['rows']:.4f}" in log
+    assert f"テスト用の accuracy: {row['correct'] / row['rows']:.4f}" in log
     readme = (tmp_path / "project" / "README.md").read_text(
         encoding="utf-8"
     )
@@ -478,7 +478,7 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
         (error < (median - y).abs()).sum()
     )
 
-    # 列ごとのずれの表は正解の列 1 つの 1 行 (元の単位の平均絶対誤差)
+    # 列ごとのずれの表は正解の列 1 つの 1 行 (元の単位の MAE)
     errors = read_target_errors(run, "valid")
     assert not (run / "evaluations" / "target_errors_test.json").exists()
     assert not (run / "evaluations" / "outcomes_valid.json").exists()
@@ -794,7 +794,7 @@ def test_trivial_classification_current(tmp_path: Path) -> None:
     assert current["correct"] <= current["rows"]
     assert 0 < current["trivial_correct"] < current["rows"]
 
-    # 正解率の比べの表と同じ行で数える
+    # accuracy の比べの表と同じ行で数える
     baseline = json.loads((run / "evaluations" / "baseline_test.json")
                           .read_text(encoding="utf-8"))["rows"][0]
     assert baseline["rows"] == current["rows"]
@@ -821,9 +821,9 @@ def test_trivial_forecast_multi_current(
     case: str
         range (1〜3 期先の全て) か extra (3 期先の売れた数と客数)
     low: float
-        比べの表の今のやり方の平均絶対誤差の下限
+        比べの表の今のやり方の MAE の下限
     high: float
-        比べの表の今のやり方の平均絶対誤差の上限
+        比べの表の今のやり方の MAE の上限
 
     Returns
     ----------

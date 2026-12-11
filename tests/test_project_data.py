@@ -1322,7 +1322,7 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
         tmp_path / "lag" / "train.py"
     ).read_text("utf-8")
 
-    # 評価の表に, 最良を選ぶ指標の向きを書く (分類は正解率で比べる)
+    # 評価の表に, 最良を選ぶ指標の向きを書く (分類は accuracy で比べる)
     assert "BETTER = {'mae': 'lower'}" in (
         tmp_path / "lag" / "train.py"
     ).read_text("utf-8")

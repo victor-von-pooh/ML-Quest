@@ -319,7 +319,7 @@ def test_handoff_values() -> None:
     assert stages["training"]["mode"] == "min"
     assert stages["inference"]["decision"]["positive"] == "yes"
 
-    # 正解率は大きいほど良い. 意思決定しないなら None
+    # accuracy は大きいほど良い. 意思決定しないなら None
     problem = answer(example_problem("解約の引き止め"),
                      "ml.parts.0.evaluation.metric", "accuracy")
     problem = answer(problem, "action.decision", {"type": "none"})
@@ -579,7 +579,7 @@ def test_review_fixes(tmp_path: Path) -> None:
 
 def test_monitor_and_config(tmp_path: Path) -> None:
     """
-    RMSE は二乗誤差で選び, 正解率は損失で同じ値を比べる config になることを
+    RMSE は二乗誤差で選び, accuracy は loss で同じ値を比べる config になることを
     確かめる関数
 
     Parameters
@@ -600,7 +600,7 @@ def test_monitor_and_config(tmp_path: Path) -> None:
     assert '"mse": error.pow(2).mean()' in script
     assert "error.pow(2).mean().sqrt()" in script
 
-    # 正解率は同じ値を取りやすい
+    # accuracy は同じ値を取りやすい
     accuracy = answer(example_problem("解約の引き止め"),
                       "ml.parts.0.evaluation.metric", "accuracy")
     make_project(accuracy, tmp_path / "acc")

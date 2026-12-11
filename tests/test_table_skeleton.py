@@ -253,7 +253,7 @@ def test_table_handoff() -> None:
     assert model_example(problem) == "diffusion_denoiser"
     assert stages["inference"]["decision"] is None
 
-    # 損失でも書き出せる. 分布の近さは画像の生成には合わない
+    # loss でも書き出せる. 分布の近さは画像の生成には合わない
     loss = answer(problem, f"{PART}.evaluation.metric", "loss")
     assert project_error(loss) is None
     assert handoff(loss)["training"]["monitor"] == "valid/loss"

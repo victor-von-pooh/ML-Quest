@@ -217,7 +217,7 @@ def test_uplift_project(tmp_path: Path) -> None:
                   "50 件", "stratified", "inference/", "上位 30 %"):
         assert words in readme, words
 
-    # 損失で選ぶ場合の並んだときの指標の無いことと, 損得と制約の直す
+    # loss で選ぶ場合の並んだときの指標の無いことと, 損得と制約の直す
     # ところを残した場合の空の配る数の上限
     loss = answer(problem, f"{PART}.evaluation.metric", "loss")
     make_project(loss, tmp_path / "loss")

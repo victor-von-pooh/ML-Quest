@@ -53,7 +53,7 @@ def demand_problem() -> dict:
                ("demand.id", "record_id"),
                ("demand.columns", ["category"]),
                ("evaluation.metric", "loss"),
-               ("evaluation.link", "分位点の損失が小さいほど発注の数の損の"
+               ("evaluation.link", "pinball loss が小さいほど発注の数の損の"
                 "見込みが当たる")]
     for key, value in answers:
         problem = answer(problem, f"{PART}.{key}", value)
@@ -116,7 +116,7 @@ def test_demand_questions() -> None:
         ("shortage_cost", True), ("holding_cost", True), ("max_order", True)
     ]
 
-    # 指標は 0.5 の分位点の誤差と損失
+    # 指標は 0.5 の分位点の誤差と loss
     metrics = [c["value"]
                for c in items[f"{PART}.evaluation.metric"]["choices"]]
     assert "mae" in metrics and "loss" in metrics
@@ -257,7 +257,7 @@ def test_demand_handoff() -> None:
         "record_id", "product_id", "date", "stock", 7, "drop"
     )
 
-    # 水準の数を出す雛形と, 分位点の損失を最小にする学習
+    # 水準の数を出す雛形と, pinball loss を最小にする学習
     assert stages["model"]["example"] == "tabular_demand"
     assert model_example(demand_problem()) == "tabular_demand"
     assert MODEL_EXAMPLES[("predict", "demand")] == "tabular_demand"

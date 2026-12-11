@@ -175,7 +175,7 @@ class MaskTrainer(Trainer):
         # step_fn は None)
         super(MaskTrainer, self).__init__(model, experiment, None)
 
-        # クラスの名前, 背景でないクラスの番号, 損失関数 (知らない値の -1 は
+        # クラスの名前, 背景でないクラスの番号, loss 関数 (知らない値の -1 は
         # 除く) と, エポックごとの重なり, 和, 正解の画素数を保存
         self.names = names
         self.foreground = foreground
@@ -201,7 +201,7 @@ class MaskTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の損失を求め, 重なりと和の画素数を貯める関数
+        1 バッチ分の loss を求め, 重なりと和の画素数を貯める関数
 
         Parameters
         ----------
@@ -215,7 +215,7 @@ class MaskTrainer(Trainer):
         outputs: dict
             画素ごとの交差エントロピー (loss)
         """
-        # 画素ごとの分類の損失と, IoU のための画素数の貯め置き
+        # 画素ごとの分類の loss と, IoU のための画素数の貯め置き
         x, y = batch
         logits = self.model(x)
         loss = self.ce(logits, y)
@@ -288,7 +288,7 @@ def class_table(
     names = {int(item["value"]): str(item["name"]) for item in classes}
 
     # 名前の無い値 0 は背景のクラスとして追加 (除くと正解が全て背景の外に
-    # なり, 損失 0, IoU 1 の見かけだけの学習になるため)
+    # なり, loss 0, IoU 1 の見かけだけの学習になるため)
     if 0 in values and 0 not in names:
         names[0] = "background"
     if len(names) < 2:
@@ -419,7 +419,7 @@ def make_trainer(
     model: nn.Module, experiment: Experiment, dataset: ItemDataset
 ) -> Trainer:
     """
-    損失と指標を持つ Trainer を作る関数
+    loss と指標を持つ Trainer を作る関数
 
     Parameters
     ----------
@@ -439,7 +439,7 @@ def make_trainer(
     _, names, foreground, unnamed = class_table(dataset)
     if unnamed:
         experiment.logger.warning(
-            f"名前の無い領域の値 {unnamed} は損失と IoU から除きます"
+            f"名前の無い領域の値 {unnamed} は loss と IoU から除きます"
         )
     trainer = MaskTrainer(model, experiment, names, foreground)
 
@@ -694,7 +694,7 @@ class CloudTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の Chamfer の損失と, 学習以外で Chamfer 距離を求める関数
+        1 バッチ分の Chamfer の loss と, 学習以外で Chamfer 距離を求める関数
 
         Parameters
         ----------
@@ -709,7 +709,7 @@ class CloudTrainer(Trainer):
             2 乗の距離の Chamfer (loss), バッチの件数と, 学習以外では
             距離の Chamfer (chamfer. ML-Found が件数の重みで平均)
         """
-        # 予測と, 2 乗の距離の Chamfer (学習の損失). 検証の段階は
+        # 予測と, 2 乗の距離の Chamfer (学習の loss). 検証の段階は
         # trainer.valid_every_n_epochs ごとと最後のエポックだけ
         x, y = batch
         predicted = self.model(x)
@@ -736,7 +736,7 @@ def chamfer(
     target: torch.Tensor
         (バッチ, 正解の点の数, 3)
     squared: bool
-        最も近い点までの距離を 2 乗するか (学習の損失は 2 乗)
+        最も近い点までの距離を 2 乗するか (学習の loss は 2 乗)
 
     Returns
     ----------
@@ -894,7 +894,7 @@ def make_trainer(
     model: nn.Module, experiment: Experiment, dataset: ItemDataset
 ) -> Trainer:
     """
-    損失と指標を持つ Trainer を作る関数
+    loss と指標を持つ Trainer を作る関数
 
     Parameters
     ----------
@@ -1744,7 +1744,7 @@ def items_readme(
         + (". 入力は (バッチ, チャンネル, 高さ, 幅) の 0 から 1 の画像, 出力は"
            " (バッチ, クラス数, 高さ, 幅) のスコア. クラスは `dataset.yaml` の"
            " `classes` (無ければ `values`). 名前の無い値 0 は背景 "
-           "(`background`) のクラスとして足し, 他の名前の無い値は損失と IoU "
+           "(`background`) のクラスとして足し, 他の名前の無い値は loss と IoU "
            "から除いて `train.log` に警告を出す" if kind == "mask" else
            ". 入力は (バッチ, 点の数, 3) の点, 出力は (バッチ, 点の数, 3) の"
            "点"),

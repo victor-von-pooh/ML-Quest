@@ -239,7 +239,7 @@ def test_anomaly_questions() -> None:
     assert ANOMALY_ASSIGNED == ("split", "score", "anomaly", "rank",
                                 "column", "column_share")
 
-    # 正解が無いと正解の列を問わず, 指標は損失だけ
+    # 正解が無いと正解の列を問わず, 指標は loss だけ
     plain = anomaly_problem("none")
     needed = {item["id"] for item in questions(plain) if item["applies"]}
     assert f"{PART}.anomaly.label" not in needed
@@ -476,7 +476,7 @@ def test_anomaly_project(tmp_path: Path) -> None:
 def test_anomaly_training(tmp_path: Path) -> None:
     """
     正解が少しある異常の検知の雛形を, オートエンコーダーの仮のモデルと距離に
-    基づく異常スコアで書き換えずに動かし, 上位 K 件の適合率と PR-AUC, 行ごとの
+    基づく異常スコアで書き換えずに動かし, 上位 K 件の precision と PR-AUC, 行ごとの
     異常スコア, 異常スコアの決め方の成果物を確かめる関数 (PyTorch と段階のライブ
     ラリが無ければ飛ばす)
 
@@ -518,7 +518,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
     assert len(values) == 3 and all(0 <= value <= 1 for value in values)
     assert "valid/precision_at_k" in rows[0]
 
-    # 検証用とテスト用の上位 K 件の適合率と PR-AUC
+    # 検証用とテスト用の上位 K 件の precision と PR-AUC
     for split in ("valid", "test"):
         table = read_evaluation(run, f"anomaly_{split}")
         assert table["split"] == split
@@ -616,7 +616,7 @@ def test_anomaly_distance_without_valid(tmp_path: Path) -> None:
     place = Path(record_project(problem, project)["project"]["dataset"])
     eda.export_dataset(data, recipe, place)
 
-    # 検証の損失を数えられないので, 実験のディレクトリを作らずに停止
+    # 検証の loss を数えられないので, 実験のディレクトリを作らずに停止
     done = run_script(project)
     assert done.returncode == 1
     assert "検証用の正常の行がありません" in done.stdout
@@ -709,7 +709,7 @@ def test_anomaly_unlabeled(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 正解の無い表を, 損失で選ぶ自己符号化器で
+    # 正解の無い表を, loss で選ぶ自己符号化器で
     for name in ("torch", "ml_eda", "ml_found"):
         pytest.importorskip(name)
     source = write_rows(tmp_path / "raw", labeled=False)

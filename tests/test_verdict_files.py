@@ -105,7 +105,7 @@ def test_read_verdict(tmp_path: Path) -> None:
     verdict = read_verdict(run_dir)
     assert verdict.level == "bad" and verdict.split == "valid"
     assert verdict.text == (
-        "検証用の 12 行で正解率 41.7% (5/12)。同じ 12 行で、いつも「no」と答えるだけで "
+        "検証用の 12 行で、accuracy は 41.7% (5/12) でした。同じ 12 行で、いつも「no」と答えるだけで "
         "75.0% 当たります。"
     )
     write_evaluation(
@@ -526,7 +526,7 @@ def test_read_verdict_from_diff_table(tmp_path: Path) -> None:
     verdict = read_verdict(run_dir)
     assert verdict.level == "good" and verdict.split == "all"
     assert verdict.text == (
-        "全てのデータで数えたグループの一致 (調整ランド指数) は 0.9 で、列の特徴を"
+        "全てのデータで数えた調整ランド指数 (ARI) は 0.9 で、列の特徴を"
         "そのまま k-means で分けたグループ (0.8) より良い値でした。"
     )
 

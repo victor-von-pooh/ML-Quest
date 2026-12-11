@@ -216,7 +216,7 @@ def content_problem(kind: str, root: Path) -> dict:
     Returns
     ----------
     problem: dict
-        データを入れた問題の設定 (比べられる指標の正解率で監視)
+        データを入れた問題の設定 (比べられる指標の accuracy で監視)
     """
     # ML-EDA の読み込みの列から, 目的の列と分かる列を答える
     eda = pytest.importorskip("ml_eda")
@@ -448,7 +448,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert "入れたデータが 1 件の中身で学ぶ画像, 文, 音声か点群" in script
     assert "答えて雛形を書き出し直すと" not in script
     assert "evaluation.current" in script and "save_reported" not in script
-    hint = "8 の「今のやり方 (人の目視や今の仕組み) で、正解率はいくつですか (分かれば)」"
+    hint = "8 の「今のやり方 (人の目視や今の仕組み) で、accuracy はいくつですか (分かれば)」"
     assert hint in readme and "BASELINE_REASON = (" in script
     assert "最良を選ぶ指標を" not in readme
     assert "logger.info(f\"今のやり方とは比べません: {BASELINE_REASON}" in (
@@ -521,7 +521,7 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
         # 骨組みは組めるので, 「それでも書き出す」の対象
         assert project_error(wrong_problem) is None
         assert [item["id"] for item in open_errors(wrong_problem)] == [key]
-    assert "正解率は 0 から 1" in check(answer(problem, key, 85))[0]["message"]
+    assert "accuracy は 0 から 1" in check(answer(problem, key, 85))[0]["message"]
     problem = answer(problem, key, 0.75)
     assert [f for f in check(problem) if f["level"] == "error"] == []
 
@@ -548,11 +548,11 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
         and getattr(node.targets[0], "id", "") == "REPORTED_TEXT")
     assert "差 (accuracy_diff) はモデル − 今のやり方" in text
     assert "大きいほど良い" in text and "今のやり方 (問い合わせ" in text
-    assert "正解率 (テスト用の件のうち当たった割合" in text
-    assert "METRIC_NAME = \"正解率\"" in script
+    assert "accuracy (テスト用の件のうち当たった割合" in text
+    assert "METRIC_NAME = \"accuracy\"" in script
     readme = (project / "README.md").read_text(encoding="utf-8")
-    assert "モデルの正解率 (テスト用の件のうち当たった割合" in readme
-    assert "((" not in readme and "値 (正解率 (" not in readme
+    assert "モデルの accuracy (テスト用の件のうち当たった割合" in readme
+    assert "((" not in readme and "値 (accuracy (" not in readme
     assert ("今のやり方での `accuracy` の値 (0.75. "
             "`ml.parts.0.evaluation.current`)") in readme
     assert "別のデータで数えた値との比較なので, 目安です" in readme
@@ -588,7 +588,7 @@ def test_content_questions(tmp_path: Path, kind: str) -> None:
 
     # 題は最良を選ぶ指標の名前で
     title = items["ml.parts.0.evaluation.current"]["title"]
-    assert "正解率はいくつですか" in title and "この指標" not in title
+    assert "accuracy はいくつですか" in title and "この指標" not in title
 
 
 @pytest.mark.parametrize("value", [85, -1, float("nan"), float("inf")])
@@ -690,7 +690,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     )
     assert done.returncode == 0, done.stderr[-2000:]
 
-    # 実験の中の推論パッケージ: 確認 (検証用の正解率. ML-Inference の名前は acc) が
+    # 実験の中の推論パッケージ: 確認 (検証用の accuracy. ML-Inference の名前は acc) が
     # 学習の記録と合う
     runs = sorted((project / "outputs").glob("*/*/*/inference"))
     assert len(runs) == 1
@@ -715,7 +715,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     )
     assert "コピーできなかった" not in log
 
-    # 答えた今のやり方での指標の値と, テスト用の正解率を並べた表
+    # 答えた今のやり方での指標の値と, テスト用の accuracy を並べた表
     table = json.loads((runs[0].parent / "evaluations" / "baseline_test.json")
                        .read_text(encoding="utf-8"))
     assert table["split"] == "test" and "目安" in table["description"]
@@ -728,7 +728,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     assert "別のデータで数えた値との比較なので, 目安です" in log
 
     # 結果の良し悪しの判定の数 (一番多い答えはクラスの名前. テスト用の
-    # 正解率と同じ当たりの数)
+    # accuracy と同じ当たりの数)
     trivial = json.loads((runs[0].parent / "evaluations" /
                           "trivial_test.json").read_text(encoding="utf-8"))
     counts = trivial["rows"][0]
@@ -739,7 +739,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
         row["accuracy"]
     )
 
-    # 答えた今のやり方の正解率も判定の相手 (別のデータで数えた正解率)
+    # 答えた今のやり方の accuracy も判定の相手 (別のデータで数えた accuracy)
     reported = trivial["rows"][1]
     assert reported["trivial_rate"] == 0.5
     assert reported["trivial_name"].startswith("今のやり方")
