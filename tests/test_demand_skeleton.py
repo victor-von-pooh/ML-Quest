@@ -522,7 +522,7 @@ def test_demand_bundle(tmp_path: Path) -> None:
     assert "合わせられませんでした" not in log
     assert (run / "model_spec.yaml").is_file()
 
-    # 一式のバージョン, 役割と既定の判断と, 元の表での発注の数の比べ
+    # 推論パッケージのバージョン, 役割と既定の判断と, 元の表での発注の数の比べ
     import ml_inference
     bundle = ml_inference.load_bundle(run / "inference")
     assert bundle.info["format_version"] == 14
@@ -536,7 +536,7 @@ def test_demand_bundle(tmp_path: Path) -> None:
     assert "発注の数の上限 60. バージョン 14)" in log
     assert set(bundle.info["demand"]["evaluations"]) == {"valid", "test"}
 
-    # 一式の発注の数が 0 から上限の間
+    # 推論パッケージの発注の数が 0 から上限の間
     source = tmp_path / "project" / "data" / "daily.csv"
     result = ml_inference.infer(bundle, source)
     orders = result["frame"]["order"].dropna()

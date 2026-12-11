@@ -474,7 +474,7 @@ def test_chain_findings() -> None:
     ----------
     None
     """
-    # 揃った問題は error 無し. 予測を受け取る段の知らせ
+    # 揃った問題は error 無し. 予測を受け取る段の通知
     problem = umbrella_problem()
     found = check(problem)
     assert errors_of(problem) == []
@@ -482,7 +482,7 @@ def test_chain_findings() -> None:
                for item in found)
     assert not any("時点が混ざる" in item["message"] for item in found)
 
-    # つないだ列とつないでいない列を一緒に使うと, 時点が混ざる知らせ
+    # つないだ列とつないでいない列を一緒に使うと, 時点が混ざる通知
     mixed = answer(problem, "ml.parts.1.information.unknown", ["日付"])
     mixed = answer(mixed, "ml.parts.1.information.known",
                    ["降水量", "平均気温", "平均湿度", "雲量"])

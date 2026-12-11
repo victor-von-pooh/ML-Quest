@@ -17,12 +17,12 @@ from ml_quest.ready_skeleton import (
 # ディレクトリから)
 READY_GROUP_PHOTOS = "outputs/photos"
 
-# 埋め込みの一式と成果物のディレクトリの既定 (プロジェクトのディレクトリ
+# 埋め込みの推論パッケージと成果物のディレクトリの既定 (プロジェクトのディレクトリ
 # から)
 READY_GROUP_EMBEDDER = "outputs/embedder"
 READY_GROUP_ARTIFACTS = "outputs/groups"
 
-# 群に分けて一式を作るスクリプトの頭 (読み込みと, 問題の設定から決まる
+# 群に分けて推論パッケージを作るスクリプトの頭 (読み込みと, 問題の設定から決まる
 # 既定値). 答えの文字は JSON の文字列で埋め込み
 READY_GROUP_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した, 既製のモデルの埋め込み
@@ -110,7 +110,7 @@ SUMMARY_BETTER = {"stability": "higher"}
 BASELINE_NAME = "写真を縮めた画素をそのまま k-means で分けたグループ"
 '''
 
-# 群分けの設定の読み方, ライブラリ, 埋め込み, 成果物と一式づくりの流れ
+# 群分けの設定の読み方, ライブラリ, 埋め込み, 成果物と推論パッケージ作りの流れ
 READY_GROUP_MAIN = '''
 
 def group_settings(config: dict) -> SimpleNamespace:
@@ -667,7 +667,7 @@ if __name__ == "__main__":
     main()
 '''
 
-# 群分けと一式づくりの設定
+# 群分けと推論パッケージ作りの設定
 READY_GROUP_CONFIG = Template('''# 既製のモデルの埋め込みで写真をグループに分け, 推論パッケージを作る設定
 # (ML-Quest が問題から書き出した雛形). bundle.py が読む. 学習はしない
 
@@ -760,12 +760,12 @@ def ready_group_message(problem: dict) -> Optional[str]:
 
 def ready_group_name(stages: dict, problem: dict, name: Optional[str]) -> str:
     """
-    既製の埋め込みの群分けの一式の名前を決める関数
+    既製の埋め込みの群分けの推論パッケージの名前を決める関数
 
     Parameters
     ----------
     stages: dict
-        受け渡し (inference.ready に一式づくりに渡す値)
+        受け渡し (inference.ready に推論パッケージ作りに渡す値)
     problem: dict
         問題の設定 (バージョン 2)
     name: Optional[str]
@@ -795,11 +795,11 @@ def ready_group_config(
     Parameters
     ----------
     stages: dict
-        受け渡し (inference.ready に一式づくりに渡す値)
+        受け渡し (inference.ready に推論パッケージ作りに渡す値)
     problem: dict
         問題の設定 (バージョン 2. 群の数と安定性の数え方)
     name: Optional[str]
-        一式の名前 (省略するとモデルの名前と群の数から)
+        推論パッケージの名前 (省略するとモデルの名前と群の数から)
     photos: str
         群に分ける写真のディレクトリ (プロジェクトのディレクトリから)
 
@@ -830,7 +830,7 @@ def ready_group_config(
 
 def ready_group_script(problem: dict, literal: Callable) -> str:
     """
-    問題の設定から, 既製の埋め込みで写真を群に分けて一式を作るスクリプト
+    問題の設定から, 既製の埋め込みで写真を群に分けて推論パッケージを作るスクリプト
     を作る関数
 
     Parameters
@@ -846,7 +846,7 @@ def ready_group_script(problem: dict, literal: Callable) -> str:
         bundle.py の中身
     """
     # 頭, 設定の読み方 (既製のモデルの骨組みと同じ), k-means と安定性
-    # (クラスタリングの骨組みと同じ), 群分けと一式づくりの流れ
+    # (クラスタリングの骨組みと同じ), 群分けと推論パッケージ作りの流れ
     head = Template(READY_GROUP_HEAD).substitute(
         config=literal(READY_CONFIG),
         name=literal(str(problem.get("name", ""))),
@@ -890,7 +890,7 @@ def ready_group_readme(
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
-    # 1 から 3. 写真, 群分けと一式づくり, 推論
+    # 1 から 3. 写真, 群分けと推論パッケージ作り, 推論
     k = active_value(problem, f"{PART}.group.k")
     names = {item["value"]: item["label"] for item in GROUP_STABILITIES}
     stability = active_value(problem, f"{PART}.group.stability")

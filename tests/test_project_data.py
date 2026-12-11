@@ -94,7 +94,7 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     assert (rows["sales"] == 10 + later.dt.day_of_week).all()
 
     # 標準化は学習に使う数の列 (過去の値の列など) にかかる. 目的変数は元の
-    # 単位のまま (上の確かめ)
+    # 単位のまま (上の確認)
     train = prepared.frames["train"]
     for name in ("sales_lag2", "temperature_forecast"):
         assert abs(train[name].mean()) < 1e-6
@@ -188,7 +188,7 @@ def test_current_practice(tmp_path: Path) -> None:
     assert suggested["issue.kpi.current"] == [
         f"{found['baseline']['per_30_days']:.0f}"
     ]
-    # 平均は ML-EDA と同じく, 窓に値が 1 つでもあれば求める
+    # 平均は ML-EDA と同じく, ウィンドウに値が 1 つでもあれば求める
     mean = answer(problem, "action.current", {"type": "mean", "periods": 7})
     assert inspect_data(mean)["baseline"]["rows"] == 4 * 39
 
@@ -434,7 +434,7 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
     """
     問題の設定の確認の error のうち, 雛形を組めるもの (確認の方法, 損得
     など) は「それでも書き出す」で書き出せ, 組めないもの (目的変数など) は
-    止まることと, 覚えておいた分析の結果を渡せることを確かめる関数
+    止まることと, キャッシュした分析の結果を渡せることを確かめる関数
 
     Parameters
     ----------
@@ -459,7 +459,7 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
     readme = (tmp_path / "accepted" / "README.md").read_text("utf-8")
     assert "- `verification.success`: " in readme
 
-    # 覚えておいた分析の結果 (改行のある文も 1 行の箇条に)
+    # キャッシュした分析の結果 (改行のある文も 1 行の箇条に)
     inspected = {"key": inspect_key(problem), "findings": [
         {"level": "error", "id": "data.source", "message": "読めない\n行"},
         {"level": "warning", "id": "data.source", "message": "少ない"},
@@ -642,7 +642,7 @@ def test_exportable_script(tmp_path: Path, case: str) -> None:
     readme = (tmp_path / "project" / "README.md").read_text("utf-8")
     assert ("意思決定の既定値を付けずに" in readme) == dropped
 
-    # データの分析の段階のレシピの下書きは止めず, 知らせに
+    # データの分析の段階のレシピの下書きは止めずに通知を出す
     start = recipe_from(problem)
     assert any("直すところが残っています" in note for note in start["notes"])
     with pytest.raises(ValueError):
@@ -1067,7 +1067,7 @@ def test_prune_keeps_other_files(tmp_path: Path) -> None:
     ----------
     None
     """
-    # コピー先に利用者のファイルがある
+    # コピー先にユーザーのファイルがある
     pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
     copies = tmp_path / "copies"
@@ -1310,7 +1310,7 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
         assert {"current_values", "matched_current",
                 "compare_baseline"} <= names
         assert "current = compare_baseline(" in script
-        # 一式づくりで止まっても比べの表が残るように, 一式の前に比べる.
+        # 推論パッケージ作りで止まっても比べの表が残るように, パッケージの前に比べる.
         # 判定の表にも今のやり方を並べるので, 判定の表より前に比べる
         assert script.index("current = compare_baseline(") < (
             script.index("experiment, y_train, center, scale, current")

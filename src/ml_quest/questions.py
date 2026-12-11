@@ -105,7 +105,7 @@ DEMAND = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
           {"none": [PRETRAINED]}]
 
 # 需要の予測と発注の商品の id の列と日付の列にできない名前 (発注の数の
-# 表の他の列. ML-Inference の需要の一式が読む demand_orders.csv の列)
+# 表の他の列. ML-Inference の需要の推論パッケージが読む demand_orders.csv の列)
 DEMAND_ASSIGNED = ("split", "stock", "quantile", "order", "previous",
                    "demand")
 
@@ -134,7 +134,7 @@ UPLIFT_LEARNERS = [
 UPLIFT_ASSIGNED = ("split", "effect", "treated", "control", "treatment",
                    "outcome")
 
-# 予測かクラスタリングで, 既製のモデルをそのまま使う場合だけの問い (一式
+# 予測かクラスタリングで, 既製のモデルをそのまま使う場合だけの問い (推論パッケージ
 # づくりに渡す値. まとめるは既製のモデルの埋め込みで群を作る)
 READY = [USES_ML, {"id": f"{PART}.role", "in": ["predict", "group", "rank"]},
          PRETRAINED]

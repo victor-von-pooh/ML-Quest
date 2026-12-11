@@ -151,7 +151,7 @@ def test_apply_export_round_trip() -> None:
     assert "export" not in problem.get("data", {})
     assert written["information"] == problem["information"]
 
-    # 往復で同じ (知らせ無し). 受け渡しは反映した分割とグループ
+    # 往復で同じ (通知無し). 受け渡しは反映した分割とグループ
     again = recipe_from(written)
     assert again["notes"] == []
     assert again["export"] == written["data"]["export"]
@@ -414,7 +414,7 @@ def test_export_dirs_follow_data(tmp_path: Path, kind: str) -> None:
     assert start["targets"] == str(new["targets"])
     assert start["split"] == export["split"]
 
-    # 同じ場所の入れ直しと, 利用者が選んだ他のディレクトリは変えない
+    # 同じ場所の入れ直しと, ユーザーが選んだ他のディレクトリは変えない
     again = attach_data(problem, str(old["root"]))
     assert again["data"]["export"]["inputs"] == str(old["inputs"])
     chosen = tmp_path / "chosen"

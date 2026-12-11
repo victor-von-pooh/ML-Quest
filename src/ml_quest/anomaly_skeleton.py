@@ -9,7 +9,7 @@ from ml_quest.questions import ANOMALY_ASSIGNED, ANOMALY_SCORES, PART
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
 # (データセットは ML-EDA で読む. 自己符号化器は config の model.spec の
-# 定義を置くと ML-ModelControl の読み込み. 推論の一式は ML-Inference)
+# 定義を置くと ML-ModelControl の読み込み. 推論パッケージは ML-Inference)
 ANOMALY_LIBRARIES = {"autoencoder": ["eda", "modelcontrol", "inference"],
                      "distance": ["eda", "inference"]}
 

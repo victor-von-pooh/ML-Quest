@@ -144,7 +144,7 @@ def test_shapes_example_training(tmp_path: Path) -> None:
         encoding="utf-8"
     )
 
-    # 骨組みを書き換えずに短く学び, 一式で検証用の値が数えられる
+    # 骨組みを書き換えずに短く学び, 推論パッケージで検証用の値が数えられる
     done = subprocess.run(
         [sys.executable, "train.py", "trainer.epochs=3",
          "experiment.device=cpu"],

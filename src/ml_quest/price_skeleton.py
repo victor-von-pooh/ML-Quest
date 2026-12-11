@@ -9,7 +9,7 @@ from ml_quest.questions import PART, PRICE_ASSIGNED
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
 # (データセットは ML-EDA で読む. config の model.spec の定義を置くと
-# ML-ModelControl の読み込みと, ML-Inference の推論の一式)
+# ML-ModelControl の読み込みと, ML-Inference の推論パッケージ)
 PRICE_LIBRARIES = ["eda", "modelcontrol", "inference"]
 
 # データの分析の段階が書き出す, 値段を変えた記録の表の場所 (プロジェクトの

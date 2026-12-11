@@ -41,7 +41,7 @@ RATE = 8000
 PITCHES = {"low": 220.0, "high": 1760.0}
 SECONDS = 0.1
 
-# 学習と推論の一式まで通すのに要るもの (CI の train のジョブで入れる)
+# 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
 
 
@@ -690,7 +690,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     )
     assert done.returncode == 0, done.stderr[-2000:]
 
-    # 実験の中の一式: 確認 (検証用の正解率. ML-Inference の名前は acc) が
+    # 実験の中の推論パッケージ: 確認 (検証用の正解率. ML-Inference の名前は acc) が
     # 学習の記録と合う
     runs = sorted((project / "outputs").glob("*/*/*/inference"))
     assert len(runs) == 1
@@ -702,7 +702,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
     assert "1 件の" in log and "合う: True" in log
 
-    # 定義は ML-Found がコピー (記録の sha256 と同じ中身), 一式もコピーから
+    # 定義は ML-Found がコピー (記録の sha256 と同じ中身), 推論パッケージもコピーから
     copied = (runs[0].parent / "model_spec.yaml").read_bytes()
     source = yaml.safe_load((runs[0].parent / "source.yaml")
                             .read_text(encoding="utf-8"))
@@ -789,7 +789,7 @@ def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
         cwd=project, capture_output=True, text=True, timeout=600
     )
 
-    # 学習, 評価の表, 推論の一式まで済む
+    # 学習, 評価の表, 推論パッケージまで済む
     assert done.returncode == 0, done.stderr[-2000:]
     runs = set((project / "outputs").glob("*/*/*")) - before
     assert len(runs) == 1

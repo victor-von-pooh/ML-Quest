@@ -162,7 +162,7 @@ def test_rank_matches_skeleton(tmp_path: Path) -> None:
 
 def test_rank_encoding(tmp_path: Path) -> None:
     """
-    ランキングの問題の設定と反応の表から, 学習用の利用者とアイテムの数を求める
+    ランキングの問題の設定と反応の表から, 学習用のユーザーとアイテムの数を求める
     ことを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters
@@ -178,7 +178,7 @@ def test_rank_encoding(tmp_path: Path) -> None:
     assert rank_encoding(example_problem("総菜を作る量"),
                          tmp_path / "none.csv") is None
 
-    # 書き出したプロジェクトに写した反応の表 (全ての利用者と品物が学習用
+    # 書き出したプロジェクトに写した反応の表 (全てのユーザーと品物が学習用
     # にいる)
     problem = attached(tmp_path)
     project = tmp_path / "project"

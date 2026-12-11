@@ -647,7 +647,7 @@ def test_review_fixes() -> None:
     mixed["ml"]["parts"] = [{"unit": "window"}]
     assert get_value(upgrade_problem(mixed), "ml.parts.0.unit") == "window"
 
-    # バージョン 2 のバージョン 1 の場所の指標は, 書く場所の知らせ
+    # バージョン 2 のバージョン 1 の場所の指標は, 書く場所の通知
     misplaced = example_problem("総菜を作る量")
     misplaced["evaluation"] = {"metric": "mae"}
     message = check(misplaced)[0]["message"]

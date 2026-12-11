@@ -126,7 +126,7 @@ def read_data(
     Returns
     ----------
     result: tuple[Any, Optional[str]]
-        ML-EDA の Data と, 時刻の列の知らせ (答えた列が無い場合など)
+        ML-EDA の Data と, 時刻の列の通知 (答えた列が無い場合など)
     """
     # まず推定で読み (系列を分ける列も推定する), 時刻の列が答えと違えば
     # 答えた列を日時の列に指定して読み直し
@@ -565,7 +565,7 @@ def reset_export_dirs(problem: dict, updated: dict) -> None:
     ----------
     None
     """
-    # データの場所 (data.source) が変わらない入れ直しと, 利用者が選んだ他の
+    # データの場所 (data.source) が変わらない入れ直しと, ユーザーが選んだ他の
     # ディレクトリは残す. 同じ元の場所でも, 新しいコピーになれば下書きに戻す
     saved = get_value(updated, "data.export")
     if not isinstance(saved, dict) or get_value(
@@ -1350,7 +1350,7 @@ def binary_message(
         エラーメッセージ (食い違いが無ければ None)
     """
     # 推論の段階 (ML-Inference) は, 分類で答える意思決定を 2 クラスの分類の
-    # 一式にだけ使う. 学習の後まで分からないので, データで先に知らせる.
+    # 推論パッケージにだけ使う. 学習の後まで分からないので, データで先に知らせる.
     # 意思決定しない (none) は推論の段階に渡らない
     message: Optional[str] = None
     decision = active_value(problem, "action.decision")
@@ -1407,7 +1407,7 @@ def data_findings(
     data: Any
         ML-EDA の Data
     note: Optional[str]
-        時刻の列の知らせ
+        時刻の列の通知
     suggestions: list[dict]
         答えの候補 (系列の候補があるか)
 
@@ -1895,7 +1895,7 @@ def inspect_data(problem: dict) -> Optional[dict]:
     入れたデータを読み直して分析し, 概要, 答えの候補, 確認を返す関数
 
     結果の key に, どの問題の設定とデータから求めたかのハッシュ値 (inspect_key)
-    を入れる (覚えておいた結果が今のものかを確かめられるように)
+    を入れる (キャッシュした結果が今のものかを確かめられるように)
 
     Parameters
     ----------

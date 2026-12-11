@@ -137,7 +137,7 @@ def recipe_from(problem: dict) -> dict:
         load (場所, 読み込みの種類と設定. データを入れていなければ None),
         recipe (ML-EDA のレシピの形. ファイルの組の役割では None),
         export (ファイルの組の書き出しの設定. 列の予測では None),
-        notes (知らせの文の並び)
+        notes (通知の文の並び)
 
     Raises
     ----------
@@ -146,7 +146,7 @@ def recipe_from(problem: dict) -> dict:
         の組の役割でもない場合
     """
     # 受け渡しの値 (骨組みを組めない error があればエラー. 組める error は
-    # 骨組みの書き出しと同じく止めず, 知らせに. バージョン 1 は先にバージョン 2 へ移行)
+    # 骨組みの書き出しと同じく止めずに通知を出す. バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
     require_single(problem, "レシピの下書き")
     stages, exportable = export_stages(problem)
@@ -241,7 +241,7 @@ def export_from(problem: dict, data: dict) -> dict:
     ----------
     export: dict
         書き出しの設定 (function, inputs, targets, split, groups, origin,
-        options) と, 知らせの文の並び (notes)
+        options) と, 通知の文の並び (notes)
     """
     # 反映した設定 (書き出しが今の正解の種類に合う場合だけ)
     kind = active_value(problem, f"{PART}.target.kind")
@@ -287,7 +287,7 @@ def pair_dirs(
     data: dict
         受け渡しのデータの分析の値
     notes: list
-        知らせの文の並び (書き足す)
+        通知の文の並び (書き足す)
 
     Returns
     ----------
@@ -364,7 +364,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     data: dict
         受け渡しのデータの分析の値
     notes: list
-        知らせの文の並び (書き足す)
+        通知の文の並び (書き足す)
 
     Returns
     ----------
@@ -448,7 +448,7 @@ def generate_recipe(kind: str, notes: list) -> dict:
     kind: str
         正解の種類 (image か table)
     notes: list
-        知らせの文の並び (書き足す)
+        通知の文の並び (書き足す)
 
     Returns
     ----------
@@ -482,7 +482,7 @@ def anomaly_recipe(data: dict, notes: list) -> dict:
     data: dict
         受け渡しのデータの分析の値 (異常の検知)
     notes: list
-        知らせの文の並び (書き足す)
+        通知の文の並び (書き足す)
 
     Returns
     ----------
@@ -520,7 +520,7 @@ def uplift_recipe(data: dict, notes: list) -> dict:
     data: dict
         受け渡しのデータの分析の値 (効果の見積もり)
     notes: list
-        知らせの文の並び (書き足す)
+        通知の文の並び (書き足す)
 
     Returns
     ----------
@@ -560,7 +560,7 @@ def price_recipe(data: dict, notes: list) -> dict:
     data: dict
         受け渡しのデータの分析の値 (価格の最適化)
     notes: list
-        知らせの文の並び (書き足す)
+        通知の文の並び (書き足す)
 
     Returns
     ----------
@@ -601,7 +601,7 @@ def demand_recipe(data: dict, notes: list) -> dict:
     data: dict
         受け渡しのデータの分析の値 (需要の予測と発注)
     notes: list
-        知らせの文の並び (書き足す)
+        通知の文の並び (書き足す)
 
     Returns
     ----------
@@ -682,7 +682,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     データの分析の段階で決めたレシピを問題の設定に反映する関数
 
     自動で反映するのは目的の列とタスクだけ. 列の使い方の食い違いは, 方針を
-    黙って変えないように, 食い違いか利用者が選ぶ問いとして返す
+    黙って変えないように, 食い違いかユーザーが選ぶ問いとして返す
 
     Parameters
     ----------

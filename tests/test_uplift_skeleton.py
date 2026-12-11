@@ -386,7 +386,7 @@ def test_uplift_example_spec(tmp_path: Path) -> None:
     description = read_evaluation(run, "uplift_test")["description"]
     assert "上位 30 % (K = 0.3)" in description
 
-    # 定義のモデルの推論の一式の確認
+    # 定義のモデルの推論パッケージの確認
     check_inference(run, source)
 
     # 出力が 1 つの定義の, 出力先を作る前の停止
@@ -403,7 +403,7 @@ def check_inference(
     run: Path, source: Path, learner: str = "t_learner"
 ) -> None:
     """
-    推論パッケージの効果が実験の効果と同じで, 一式の既定の判断が配る判断かを
+    推論パッケージの効果が実験の効果と同じで, パッケージの既定の判断が配る判断かを
     確かめる関数
 
     Parameters
@@ -419,7 +419,7 @@ def check_inference(
     ----------
     None
     """
-    # 一式づくりの比べと, 元の表を一式で推論した効果
+    # 推論パッケージ作りの比べと, 元の表をパッケージで推論した効果
     inference = pytest.importorskip("ml_inference")
     pd = pytest.importorskip("pandas")
     log = (run / "train.log").read_text(encoding="utf-8")
@@ -683,7 +683,7 @@ def test_s_learner_example_spec(tmp_path: Path) -> None:
     assert "仮のモデル" not in log
     assert read_evaluation(run, "uplift_test")["rows"][0]["qini"] > 0
 
-    # 1 つの予測の推論の一式の確認
+    # 1 つの予測の推論パッケージの確認
     check_inference(run, source, "s_learner")
 
     # 特徴の列の数だけの入力の幅と, T-learner の出力の定義の停止

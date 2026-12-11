@@ -61,7 +61,7 @@ def write_shown(root: Path) -> Path:
     path: Path
         CSV のファイル (member, item_id, ts, qty, shown_only, pid)
     """
-    # 利用者は番号を 4 で割った余りのまとまりの品物を選び, 表示だけの
+    # ユーザーは番号を 4 で割った余りのまとまりの品物を選び, 表示だけの
     # 品物は他のまとまりから. 選んだ行の目印は空
     np = pytest.importorskip("numpy")
     pd = pytest.importorskip("pandas")
@@ -206,7 +206,7 @@ def test_shown_training(tmp_path: Path) -> None:
 
 def test_shown_by_time(tmp_path: Path) -> None:
     """
-    提示の列が無いときに, 利用者と時刻の組を 1 回の提示として読み, 選んだ
+    提示の列が無いときに, ユーザーと時刻の組を 1 回の提示として読み, 選んだ
     反応だけを数えることを確かめる関数 (ML-EDA が無ければ飛ばす)
 
     Parameters
@@ -226,7 +226,7 @@ def test_shown_by_time(tmp_path: Path) -> None:
     encoding = rank_encoding(problem, source)
     assert sum(encoding["rows"].values()) == SHOWS
 
-    # 提示の列無しで最後まで学び, 利用者と時刻の組で負の例と評価 (同じ
+    # 提示の列無しで最後まで学び, ユーザーと時刻の組で負の例と評価 (同じ
     # 提示の行は同じ時刻なので, 分割に合わせて動かす行は無い)
     for name in ("torch", "ml_found"):
         pytest.importorskip(name)

@@ -11,7 +11,7 @@ from ml_quest.questions import PART, UPLIFT_ASSIGNED, UPLIFT_OUTCOMES
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
 # (データセットは ML-EDA で読む. config の model.spec の定義を置くと
-# ML-ModelControl の読み込みと, ML-Inference の推論の一式)
+# ML-ModelControl の読み込みと, ML-Inference の推論パッケージ)
 UPLIFT_LIBRARIES = ["eda", "modelcontrol", "inference"]
 
 # データの分析の段階が書き出す, 介入の記録の表の場所 (プロジェクトの
@@ -1463,7 +1463,7 @@ def uplift_readme(
         "`uplift_recipe.yaml`)"
     )
 
-    # 4. 推論 (効果の一式のバージョンは効果の決め方で変わる)
+    # 4. 推論 (効果の推論パッケージのバージョンは効果の決め方で変わる)
     budget = (f"{decision['budget']} 件. config の `uplift.budget`"
               if decision else "損得と制約に直すところが残っているので空")
     version = (

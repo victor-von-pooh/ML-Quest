@@ -28,7 +28,7 @@ KIND_ANSWERS = {
                     ("evaluation.metric", "chamfer")],
 }
 
-# 学習まで通すのに要るもの (無ければ学習は飛ばす) と, 推論の一式まで通す
+# 学習まで通すのに要るもの (無ければ学習は飛ばす) と, 推論パッケージまで通す
 # のに要るもの
 TRAINING = ("ml_found", "torch")
 BUNDLING = ("ml_inference", "ml_modelcontrol")
@@ -244,7 +244,7 @@ def test_items_project(tmp_path: Path, kind: str) -> None:
     assert function in readme
     assert ("超えられない" in readme) == (kind == "mask")
 
-    # 推論: 定義を置けば学習の後に一式, 仮のモデルは作らない
+    # 推論: 定義を置けば学習の後に推論パッケージ, 仮のモデルは作らない
     assert f"出力の形 `{kind}`" in readme and "`inference/`" in readme
     assert "推論パッケージを作らない" in readme
     assert "make_inference" in script and "bundle_items" in script
@@ -323,7 +323,7 @@ def test_items_with_data(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 入れると読み方は items, 列は変えず, 概要は空で件数の知らせ
+    # 入れると読み方は items, 列は変えず, 概要は空で件数の通知
     paths = write_datasets(tmp_path / "datasets")
     trainable = all(importlib.util.find_spec(name) for name in TRAINING)
     for kind, path in paths.items():
@@ -539,7 +539,7 @@ def check_bundle(project: Path, kind: str) -> None:
         shutil.rmtree(run)
     train(project)
 
-    # 実験の中の一式と, 記録との比べ (検証用の分割と同じ扱い)
+    # 実験の中の推論パッケージと, 記録との比べ (検証用の分割と同じ扱い)
     runs = sorted((project / "outputs").glob("*/*/*/inference"))
     assert len(runs) == 1
     info = yaml.safe_load((runs[0] / "inference.yaml")
@@ -554,7 +554,7 @@ def check_bundle(project: Path, kind: str) -> None:
     ))
     assert (frame["status"] == "ok").all()
 
-    # 定義は ML-Found がコピー (記録の sha256 と同じ中身), 一式もコピーから
+    # 定義は ML-Found がコピー (記録の sha256 と同じ中身), 推論パッケージもコピーから
     run = runs[0].parent
     copied = (run / "model_spec.yaml").read_bytes()
     source = yaml.safe_load((run / "source.yaml").read_text("utf-8"))
@@ -790,7 +790,7 @@ def test_items_spec_weights(tmp_path: Path) -> None:
         yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8"
     )
 
-    # コピーから組み立てて学習し, 推論の一式まで作る (重みは元の定義の場所
+    # コピーから組み立てて学習し, 推論パッケージまで作る (重みは元の定義の場所
     # から辿る)
     done = subprocess.run(
         [sys.executable, "train.py", "trainer.epochs=2",

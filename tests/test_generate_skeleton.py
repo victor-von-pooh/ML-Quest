@@ -20,7 +20,7 @@ PART = "ml.parts.0"
 COUNT = 24
 SIZE = 8
 
-# 学習と推論の一式まで通すのに要るもの (CI の train のジョブで入れる)
+# 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
 
 # 骨組みを書き換えずに短く学ぶ config の差分 (少ない時刻と繰り返し)
@@ -407,7 +407,7 @@ def test_generate_project(tmp_path: Path) -> None:
     assert config["model"]["placeholder"] is True
     assert config["diffusion"]["train_steps"] == 1000
 
-    # README: データの分析, モデルの入力, FID, 雑音だけの一式
+    # README: データの分析, モデルの入力, FID, 雑音だけの推論パッケージ
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("task: none", "data/images", "int64", "FID を選んで",
                   "バージョン 5", "見本", "grayscale", "1 / (1 - decay)"):
@@ -423,7 +423,7 @@ def test_generate_project(tmp_path: Path) -> None:
 
 def test_generate_placeholder(tmp_path: Path) -> None:
     """
-    モデルの定義が無いうちは仮のモデルで学び, 見本と評価を残し, 一式を作ら
+    モデルの定義が無いうちは仮のモデルで学び, 見本と評価を残し, 推論パッケージを作ら
     ないことを確かめる関数 (PyTorch と ML-Found が無ければ飛ばす)
 
     Parameters
@@ -649,7 +649,7 @@ def test_generate_training(tmp_path: Path) -> None:
     assert {f"generated_{i}" for i in range(8)} <= names
     assert "valid_0_real" in names
 
-    # 雑音だけの一式 (バージョン 5): 学習と同じ雑音の予定の ddim
+    # 雑音だけの推論パッケージ (バージョン 5): 学習と同じ雑音の予定の ddim
     bundle_dir = run / "inference"
     info = yaml.safe_load((bundle_dir / "inference.yaml")
                           .read_text(encoding="utf-8"))
@@ -662,7 +662,7 @@ def test_generate_training(tmp_path: Path) -> None:
     assert info["procedure"]["steps"] == 5
     assert info["procedure"]["options"]["train_steps"] == 50
 
-    # 一式で作った画像は, 同じ種の見本と同じ (見本は 0 から 1 に収めた PNG)
+    # 推論パッケージで作った画像は, 同じ種の見本と同じ (見本は 0 から 1 に収めた PNG)
     frame = predict(load_bundle(bundle_dir), {"count": 8, "seed": 0})
     assert list(frame["status"]) == ["ok"] * 8
     for number in range(8):
