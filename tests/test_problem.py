@@ -1160,6 +1160,8 @@ def test_split_time_column() -> None:
     assert (data["split"], data["time_column"]) == ("time", "applied_at")
     start = recipe_from(problem)
     assert start["recipe"]["split"]["method"] == "time"
+    # 時系列として読まない読み方でも分けられるように, 時刻の列を分割に書く
+    assert start["recipe"]["split"]["time"] == "applied_at"
 
     # 反映したレシピが時刻の順でなければ知らせる
     other = dict(start["recipe"], split={"method": "stratified"})
