@@ -195,9 +195,9 @@ def test_policy_loss_metric(tmp_path: Path) -> None:
     """
     # 指標の選択肢の loss は強化学習の言葉で 1 つ (方策でなければ loss)
     problem = policy_problem("CartPole-v1", metric="loss")
-    for value, words in ((True, "評価のエピソードの報酬の和の平均の符号を"
-                                "反転した値"),
-                         (False, "検証用の分割での loss")):
+    for value, words in ((True, "loss (評価のエピソードの報酬の和の平均"
+                                "の符号を反転した値"),
+                         (False, "loss (検証用の分割")):
         items = {item["id"]: item for item in questions(
             answer(problem, f"{PART}.autonomous", value)
         )}
@@ -276,12 +276,12 @@ def test_policy_errors(tmp_path: Path) -> None:
     qini = answer(policy_problem(), f"{PART}.evaluation.metric", "qini")
     uplift = answer(policy_problem(metric="loss"), f"{PART}.autonomous",
                     False)
-    assert "「評価のエピソードの報酬の和の平均" in project_error(qini)
-    assert "「評価のエピソードの報酬の和の平均の符号を反転した値" in (
+    assert "「報酬 (評価のエピソードの報酬の和の平均" in project_error(qini)
+    assert "「loss (評価のエピソードの報酬の和の平均の符号を反転した値" in (
         project_error(qini)
     )
-    assert "検証用の分割での loss" not in project_error(qini)
-    assert "今は「効果の順の当たり (Qini" in project_error(qini)
+    assert "「loss (検証用の分割" not in project_error(qini)
+    assert "今は「Qini 係数" in project_error(qini)
     for problem, words in ((logged, "今ある記録"), (qini, "Qini"),
                            (uplift, "まだ扱えません")):
         message = project_error(problem)

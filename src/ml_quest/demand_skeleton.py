@@ -1647,7 +1647,7 @@ def demand_readme(
         "とテスト用の分割ごとに, 0.5 の分位点の誤差, pinball loss, 実際の"
         "需要での発注の数の損と前の期間と同じ数の発注の損の比べ (ML-Found "
         "の `order_cost`) を `evaluations/demand_<分割>.json` に, 水準ごとの"
-        "pinball loss を `evaluations/demand_levels_<分割>.json` に書く. 結果"
+        " pinball loss を `evaluations/demand_levels_<分割>.json` に書く. 結果"
         "は `outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習"
         "した重み `final_model.pt`, 商品ごとの発注の数 `demand_orders.csv`, "
         "需要の決め方 `demand_estimator.json` と前処理のレシピのコピー "

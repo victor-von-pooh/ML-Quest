@@ -2321,7 +2321,7 @@ def check_uplift(problem: dict) -> list[dict]:
             "error", f"{PART}.evaluation.metric",
             f"{choice_label(METRICS, 'reward')}は方策の指標です。今ある"
             f"記録から効果を見積もるなら{choice_label(METRICS, 'qini')}か"
-            "loss にしてください"
+            " loss にしてください"
         ))
 
     return found

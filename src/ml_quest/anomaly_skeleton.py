@@ -107,8 +107,9 @@ EVALUATION = "anomaly"
 EVALUATION_TEXT = (
     "{split}の行 ({rows} 行、異常 {anomalies} 行) の異常スコア ({score}) の、"
     "上位 K 件 (K = {k}。人が 1 回に確かめる件数の上限は {capacity}) の"
-    "precision precision_at_k と PR-AUC average_precision ({weights})。大きい"
-    "ほど良い。異常の割合が小さいと上位 K 件の precision は低く出る。"
+    " precision (precision_at_k) と PR-AUC (average_precision)。どちらも大きい"
+    "ほど良い。数えた重みは{weights}。異常の割合が小さいと上位 K 件の "
+    "precision は低く出る。"
 )
 EVALUATION_BETTER = {"precision_at_k": "higher",
                      "average_precision": "higher"}
@@ -1592,7 +1593,7 @@ def anomaly_readme(
         f"{names[anomaly['score']]}で, 大きいほど異常. 学習の後に, 検証用, "
         "テスト用と正解の欠損のある行の分割ごとに, 異常の行があれば上位 K 件 "
         f"(K = {k}. config の `anomaly.k`. 既定は人が確かめる件数の上限) の"
-        "precision と PR-AUC を `evaluations/anomaly_<分割>.json` に, 無ければ"
+        " precision と PR-AUC を `evaluations/anomaly_<分割>.json` に, 無ければ"
         "異常スコアの分布 (`evaluations/anomaly_scores_<分割>.json`) と上位 K "
         "行の要約 (`evaluations/anomaly_top_<分割>.json`. 行の id, 異常スコア,"
         " 最も外れた列) を書く. 結果は `outputs/<実験の名前>/<日付>/<時刻>/` "

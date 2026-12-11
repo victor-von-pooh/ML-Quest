@@ -530,69 +530,66 @@ TASKS = [
 # 監視する名前は同じ valid/loss なので値も同じ). 選択肢は questions の choices (今の答えで絞り, 同じ値は
 # 1 つ) の利用. reward は方策の既定なので, 方策の選択肢の先頭
 METRICS = [
-    {"value": "accuracy", "label": "当たった割合 (accuracy。大きいほど良い)",
+    {"value": "accuracy", "label": "accuracy (大きいほど良い)",
      "tasks": ["classification"], "better": "higher",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
-    {"value": "loss", "label": "確率の当たり具合 (交差エントロピー。小さい"
-     "ほど良い。確率で行動を決めるなら)", "tasks": ["classification"],
+    {"value": "loss", "label": "cross-entropy loss (小さいほど良い。確率で"
+     "行動を決めるなら)", "tasks": ["classification"],
      "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
-    {"value": "mae", "label": "外れの大きさの平均 (MAE。小さいほど"
-     "良い)", "tasks": ["regression", "forecasting"], "better": "lower",
+    {"value": "mae", "label": "MAE (小さいほど良い)",
+     "tasks": ["regression", "forecasting"], "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]},
               {"role": "effect", "policy": False, "varied": ["price"]},
               {"role": "predict", "kinds": ["demand"]}]},
-    {"value": "rmse", "label": "大きな外れを重く見た外れ (RMSE。小さいほど"
-     "良い)", "tasks": ["regression", "forecasting"],
+    {"value": "rmse", "label": "RMSE (小さいほど良い)",
+     "tasks": ["regression", "forecasting"],
      "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]}]},
-    {"value": "reward", "label": "評価のエピソードの報酬の和の平均 (大きい"
-     "ほど良い。方策の既定)", "better": "higher",
+    {"value": "reward", "label": "報酬 (評価のエピソードの報酬の和の平均。"
+     "大きいほど良い。方策の既定)", "better": "higher",
      "fits": [{"role": "effect", "policy": True}]},
-    {"value": "loss", "label": "検証用の分割での loss (小さいほど良い)",
+    {"value": "loss", "label": "loss (検証用の分割。小さいほど良い)",
      "better": "lower",
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
                          "demand"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
               {"role": "effect", "policy": False}]},
-    {"value": "loss", "label": "評価のエピソードの報酬の和の平均の符号を"
-     "反転した値 (小さいほど良い)", "better": "lower",
+    {"value": "loss", "label": "loss (評価のエピソードの報酬の和の平均の"
+     "符号を反転した値。小さいほど良い)", "better": "lower",
      "fits": [{"role": "effect", "policy": True}]},
-    {"value": "iou", "label": "領域の重なり (IoU。大きいほど良い)",
+    {"value": "iou", "label": "IoU (大きいほど良い)",
      "better": "higher", "fits": [{"role": "predict", "kinds": ["mask"]}]},
-    {"value": "chamfer", "label": "点群どうしの近さ (Chamfer 距離。小さい"
-     "ほど良い)", "better": "lower",
+    {"value": "chamfer", "label": "Chamfer 距離 (小さいほど良い)", "better": "lower",
      "fits": [{"role": "predict", "kinds": ["point_cloud"]},
               {"role": "generate", "kinds": ["point_cloud"]}]},
-    {"value": "cer", "label": "文字の誤り率 (CER。小さいほど良い)",
+    {"value": "cer", "label": "CER (小さいほど良い)",
      "better": "lower", "fits": [{"role": "predict", "kinds": ["text"]}]},
-    {"value": "fid", "label": "作った画像と本物の分布の近さ (FID。小さい"
-     "ほど良い)", "better": "lower",
+    {"value": "fid", "label": "FID (小さいほど良い)", "better": "lower",
      "fits": [{"role": "generate", "kinds": ["image"]}]},
     {"value": "column_distance", "label": "作った表と本物の表の列ごとの分布"
      "の近さ (数の列は KS 統計量、種類の列は全変動距離の列の平均。小さい"
      "ほど良い)", "better": "lower",
      "fits": [{"role": "generate", "kinds": ["table"]}]},
-    {"value": "average_precision", "label": "異常スコアの順の異常の当たり (PR-AUC"
-     "。大きいほど良い)", "better": "higher",
-     "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "precision_at_k", "label": "異常スコアの上位 K 件 (人が確かめる"
-     "件数の上限) のうち異常の割合 (上位 K 件の precision。大きいほど良い)",
+    {"value": "average_precision", "label": "PR-AUC (大きいほど良い)",
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "recall_at_k", "label": "上位 K 件に正解が入る割合 (Recall@K"
-     "。大きいほど良い)", "better": "higher", "fits": [{"role": "rank"}]},
-    {"value": "ndcg", "label": "順位の良さ (NDCG。大きいほど良い)",
+    {"value": "precision_at_k", "label": "Precision@K (K は人が確かめる件数"
+     "の上限。大きいほど良い)",
+     "better": "higher",
+     "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
+    {"value": "recall_at_k", "label": "Recall@K (大きいほど良い)",
      "better": "higher", "fits": [{"role": "rank"}]},
-    {"value": "silhouette", "label": "グループのまとまり (シルエット係数。大きい"
-     "ほど良い)", "better": "higher", "fits": [{"role": "group"}]},
-    {"value": "qini", "label": "効果の順の当たり (Qini 係数。大きいほど"
-     "良い)", "better": "higher",
+    {"value": "ndcg", "label": "NDCG (大きいほど良い)",
+     "better": "higher", "fits": [{"role": "rank"}]},
+    {"value": "silhouette", "label": "シルエット係数 (大きいほど良い)",
+     "better": "higher", "fits": [{"role": "group"}]},
+    {"value": "qini", "label": "Qini 係数 (大きいほど良い)", "better": "higher",
      "fits": [{"role": "effect", "varied": ["treat"]}]},
     {"value": "other", "label": "その他 (名前と、大きいほど良いか小さい"
      "ほど良いかを書く)", "better": None, "fits": [{}]},

@@ -462,7 +462,8 @@ def judge_classification(
     p_value = upper if k >= n * p0 else lower
 
     # 数を入れた 1 文
-    where = f"{SPLIT_LABELS[split]}の {n:,} 行で accuracy {k / n:.1%} ({k}/{n})。"
+    where = (f"{SPLIT_LABELS[split]}の {n:,} 行で、accuracy は "
+             f"{k / n:.1%} ({k}/{n}) でした。")
     shown = f"{p0:.1%}"
     if answer is not None:
         always = f"いつも「{answer}」と答える"
@@ -590,12 +591,12 @@ def judge_reported_error(
     # 誤差の大小と, 数を入れた文
     level: VerdictLevel = "bad" if error >= trivial_error else "good"
     label = error_name or "誤差"
-    # 英字の名前 (MAE など) は前に空白を入れる
-    spaced = f" {label}" if label[:1].isascii() else label
+    # 英字の名前 (MAE など) は後ろに空白を入れる
+    spaced = f"{label} " if label[-1:].isascii() else label
     rival = name or "今のやり方"
     side = "なっていません" if level == "bad" else "なりました"
     text = (
-        f"{SPLIT_LABELS[split]}の {n:,} 行で{spaced} {error:.4g}。"
+        f"{SPLIT_LABELS[split]}の {n:,} 行で、{spaced}は {error:.4g} でした。"
         f"{rival} ({trivial_error:.4g}) より小さく{side}。{REPORTED_NOTE}"
     )
     title = REPORTED_BAD_TITLE if level == "bad" else TITLES[level]

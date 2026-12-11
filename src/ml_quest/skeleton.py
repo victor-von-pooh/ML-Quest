@@ -154,7 +154,7 @@ class Step:
         Returns
         ----------
         outputs: dict
-            二乗誤差 (loss) と, 元の単位の $metric_label ($key)
+            二乗誤差 (loss) と, 元の単位の$metric_label ($key)
         """
         # 標準化した値で学び, 元の単位に直した誤差の記録 (バッチの平均で
         # 書ける指標だけ. RMSE はエポック全体の二乗誤差から求める)
@@ -202,7 +202,7 @@ def evaluate_test(
         pred = model(x).squeeze(-1) * scale + center
     error = pred - y
     value = $test_expression
-    experiment.logger.info(f"テスト用の $test_label: {value.item():,.4f}")$reported
+    experiment.logger.info(f"テスト用の$test_label: {value.item():,.4f}")$reported
 
 
 def save_trivial(
@@ -429,7 +429,7 @@ class Step:
         Returns
         ----------
         outputs: dict
-            pinball loss (loss), 元の単位の $metric_label ($key), 区間に
+            pinball loss (loss), 元の単位の$metric_label ($key), 区間に
             入った割合 (coverage)
         \"\"\"
         # 水準ごとの pinball loss の平均
@@ -1617,10 +1617,13 @@ def training_script(
             step = DISTRIBUTION_CLASSES + REGRESSION_STEP[
                 REGRESSION_STEP.index("\n\ndef evaluate_test("):
             ]
+        # 英字の名前 (MAE など) だけ, 前に空白を入れる
+        metric_label = label if key == metric else "二乗誤差"
         body = Template(step).substitute(
-            key=key, expression=expression, metric_label=label
-            if key == metric else "二乗誤差", test_expression=test_expression,
-            test_label=label, baseline=baseline, reported=call,
+            key=key, expression=expression,
+            metric_label=spaced_name(metric_label),
+            test_expression=test_expression,
+            test_label=spaced_name(label), baseline=baseline, reported=call,
             no_test=no_test
         )
         scaling = "目的の値は学習用の平均と標準偏差で標準化"
@@ -1744,6 +1747,23 @@ def content_hint(problem: dict, task: Optional[str]) -> str:
                          "classification" else "mae か rmse")
 
     return hint
+
+
+def spaced_name(name: str) -> str:
+    """
+    日本語の後ろに置く指標の名前に, 英字で始まるときだけ空白を足す関数
+
+    Parameters
+    ----------
+    name: str
+        指標の名前 (MAE, 二乗誤差 など)
+
+    Returns
+    ----------
+    spaced: str
+        英字で始まれば前に半角の空白を足した名前
+    """
+    return f" {name}" if name[:1].isascii() else name
 
 
 def experiment_name(problem: dict, name: Optional[str]) -> str:
@@ -2259,7 +2279,7 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
     if active_value(upgraded, f"{PART}.evaluation.metric") == "other":
         message = ("最良を選ぶ指標がその他の場合は, 雛形を書き出せません "
                    "(学習のスクリプトがその指標の求め方を知らないため). 候補"
-                   "の指標 (「検証用の分割での loss」など) で書き出し, その"
+                   "の指標 (loss など) で書き出し, その"
                    "指標は学習のスクリプトに足して記録してください")
         return message, exportable
 

@@ -105,7 +105,7 @@ def test_read_verdict(tmp_path: Path) -> None:
     verdict = read_verdict(run_dir)
     assert verdict.level == "bad" and verdict.split == "valid"
     assert verdict.text == (
-        "検証用の 12 行で accuracy 41.7% (5/12)。同じ 12 行で、いつも「no」と答えるだけで "
+        "検証用の 12 行で、accuracy は 41.7% (5/12) でした。同じ 12 行で、いつも「no」と答えるだけで "
         "75.0% 当たります。"
     )
     write_evaluation(

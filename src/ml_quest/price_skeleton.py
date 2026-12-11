@@ -1503,7 +1503,7 @@ def price_readme(
     lines.append(
         "3. **学習・評価** (ML-Found): `python train.py`. "
         "販売数と予測を, 学習用の行の販売数の平均で割った値の二乗誤差を"
-        "loss にして学び, "
+        " loss にして学び, "
         "検証のたびに検証用の行の販売数の MAE を `valid/mae` に"
         f"記録する. 検証用の `{monitor}` が最も良いモデルを選ぶ. 学習の後に"
         ", 商品ごとの今の値段 ("
