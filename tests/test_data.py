@@ -367,7 +367,7 @@ def test_read_options_sheet(tmp_path: Path) -> None:
 
 def test_unreadable_not_copied(tmp_path: Path) -> None:
     """
-    読める読み込みが無い場所は, 写す前に止めることを確かめる関数
+    読める読み込みが無い場所は, コピーの前に止めることを確かめる関数
 
     Parameters
     ----------
@@ -378,7 +378,7 @@ def test_unreadable_not_copied(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 圧縮ファイルは読めない. 理由は ML-EDA の文で, コピー先には何も写さない
+    # 圧縮ファイルは読めない. 理由は ML-EDA の文で, コピー先には何もコピーしない
     pytest.importorskip("ml_eda")
     path = tmp_path / "images.zip"
     path.write_bytes(b"PK\x05\x06" + b"\0" * 18)
