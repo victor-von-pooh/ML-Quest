@@ -1136,7 +1136,7 @@ def test_group_column() -> None:
 
 def test_split_time_column() -> None:
     """
-    分類でも時刻の順で分けて確かめる列を書くと, 時刻の順の分割と時刻の列を
+    分類でも時刻の順で分けて確認する列を書くと, 時刻の順の分割と時刻の列を
     渡すことを確かめる関数
 
     Parameters
@@ -1160,6 +1160,17 @@ def test_split_time_column() -> None:
     assert (data["split"], data["time_column"]) == ("time", "applied_at")
     start = recipe_from(problem)
     assert start["recipe"]["split"]["method"] == "time"
+    # 時系列として読まない読み方でも分けられるように, 時刻の列を分割の設定
+    # (split) に書く
+    assert start["recipe"]["split"]["time"] == "applied_at"
+    # 時刻の順で分ける列を答えていない分類と, 時系列の予測には書かない
+    # (時系列の予測は時系列として読み, 読み方の時刻の列で分ける)
+    plain = recipe_from(example_problem("解約の引き止め"))["recipe"]
+    assert "time" not in plain["split"]
+    forecast = example_problem("総菜を作る量")
+    assert handoff(forecast)["data"]["time_column"]
+    split = recipe_from(forecast)["recipe"]["split"]
+    assert split["method"] == "time" and "time" not in split
 
     # 反映したレシピが時刻の順でなければ知らせる
     other = dict(start["recipe"], split={"method": "stratified"})

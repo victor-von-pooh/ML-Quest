@@ -413,6 +413,13 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
                              "test": TEST_RATIO, "seed": 0}
     if group:
         split["column"] = group
+    if method == "time" and data["task"] != "forecasting" and (
+        data.get("time_column")
+    ):
+        # 時系列の予測でない分類と回帰は, 時系列として読まなくても時刻の
+        # 順に分けられるように, 時刻の列を分割の設定 (split) に書く (ML-EDA
+        # の split.time)
+        split["time"] = data["time_column"]
     recipe = {
         "format_version": 1, "target": data["target"], "task": data["task"],
         "steps": steps, "split": split,
