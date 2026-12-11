@@ -355,6 +355,7 @@ def test_asked_questions() -> None:
     assert ASKED == {
         f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
         f"{PART}.split_time_column", f"{PART}.group_column",
+        "information.unknown",
     }
     assert all(not by_id[key]["required"] for key in ASKED)
     assert {key for key, question in by_id.items()
@@ -379,6 +380,11 @@ def test_asked_questions() -> None:
     assert items["ml.parts.1.group_column"]["ask"] is True
     assert items["ml.parts.1.id"]["ask"] is False
     assert items["issue.pain"]["ask"] is False
+
+    # 予測の時点では分からない列は, 分かる列と組で問う. 使ってはいけない
+    # 列は問わない
+    assert items["ml.parts.1.information.unknown"]["ask"] is True
+    assert items["ml.parts.1.information.forbidden"]["ask"] is False
 
     # 当たりのクラスは, 行動を決めないと答えた分類では問わない (問いは
     # 出たまま. 最後でない段も意思決定しないので問わない)
@@ -410,6 +416,14 @@ def test_asked_questions() -> None:
     })
     items = {item["id"]: item for item in questions(single)}
     assert items[f"{PART}.positive"]["ask"] is True
+
+    # 分からない列は, 画像のデータでは分かる列を問わないので問わない
+    assert items["information.unknown"]["ask"] is True
+    image = answer(single, "data.source", "/data/x")
+    image["data"]["loader"] = "image_folder"
+    items = {item["id"]: item for item in questions(image)}
+    assert items["information.known"]["applies"] is False
+    assert items["information.unknown"]["ask"] is False
 
 
 def test_chained_answers() -> None:
