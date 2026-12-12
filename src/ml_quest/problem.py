@@ -1768,6 +1768,12 @@ def version_without(
     for key in excluded:
         remove_value(content, key.split("."))
 
+    # type だけの段 (役割に答える前に型を書いた段) の番号. 除いた後に落とす
+    typed_only = [
+        index for index, part in enumerate(parts_of(content))
+        if isinstance(part, dict) and list(part) == [PART_TYPE]
+    ]
+
     # 段の中の場所の記録とデータの場所も除く. 段が 1 つの問題はバージョン 2
     # として (移す前と同じバージョンに)
     for part in parts_of(content):
@@ -1778,7 +1784,7 @@ def version_without(
                 remove_value(part, key.split("."))
         for key in (PART_TYPE, *part_excluded):
             remove_value(part, key.split("."))
-    drop_empty_parts(content)
+    drop_typed_parts(content, typed_only)
     if not is_chained(content):
         content["format_version"] = 2
     version = content_version(content)
@@ -1786,29 +1792,36 @@ def version_without(
     return version
 
 
-def drop_empty_parts(content: Any) -> None:
+def drop_typed_parts(content: Any, typed_only: list[int]) -> None:
     """
-    項目を除いた後に空になった段と, 空になった ml を消す関数
+    type だけを持っていた段を消す関数
 
-    役割に答える前に段の型だけを書いた問題 (type だけの段) を, 段の無い
-    問題と同じバージョンにするため
+    役割に答える前に段の型だけを書いた問題を, 段の無い問題と同じバージョン
+    にするため. 元から空の段と, 他の項目を除いて空になった段は残す. 消した
+    結果で段の並びが空になれば並びを, ml が空になれば ml も消す
 
     Parameters
     ----------
     content: Any
-        問題の設定のコピー (書き換える)
+        問題の設定のコピー (書き換える. type は除いた後)
+    typed_only: list[int]
+        type だけを持っていた段の番号
 
     Returns
     ----------
     None
     """
-    # 空の段の除外と, 空になった並びと ml の消去
-    ml = content.get("ml") if isinstance(content, dict) else None
-    if not isinstance(ml, dict) or not isinstance(ml.get("parts"), list):
+    # type だけの段が無ければ何もしない
+    if not typed_only:
         return
-    ml["parts"] = [part for part in ml["parts"] if part != {}]
-    if not ml["parts"]:
-        ml.pop("parts")
+
+    # その段の除外と, 空になった並びと ml の消去
+    ml = content["ml"]
+    ml["parts"] = [part for index, part in enumerate(ml["parts"])
+                   if index not in typed_only]
+    if ml["parts"]:
+        return
+    ml.pop("parts")
     if not ml:
         content.pop("ml")
 

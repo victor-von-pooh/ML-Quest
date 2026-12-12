@@ -2,6 +2,7 @@ import copy
 
 import pytest
 
+import ml_quest.problem as problem_module
 from ml_quest import (
     EXAMPLES, PART_TYPES, active_value, add_part, answer, answer_version,
     apply_type, check, dataset_answer_version, example_problem, get_value,
@@ -466,3 +467,86 @@ def test_version1_problem() -> None:
     assert get_value(manual, "ml.parts.0.task") == "forecasting"
     typed = apply_type(problem, 0, "forecasting")
     assert part_type(typed, 0)["value"] == "forecasting"
+
+
+def versions(problem: dict) -> tuple[str, str]:
+    """
+    答えのバージョンとデータセットに効く答えのバージョンを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    pair: tuple[str, str]
+        answer_version と dataset_answer_version の組
+    """
+    # 2 つのバージョン
+    pair = (answer_version(problem), dataset_answer_version(problem))
+
+    return pair
+
+
+def untyped_problems() -> list[dict]:
+    """
+    type の無い, 空の段や空の ml を持つ問題の設定を並べる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problems: list[dict]
+        元から空の段, 空の ml, 空の段の並び, id だけの段を持つ問題
+    """
+    # 元から空の段 (1 つだけ, 最後, 機械学習を使わない)
+    single = new_problem("空の段")
+    single["ml"] = {"parts": [{}]}
+    tail = example_problem("総菜を作る量")
+    tail["ml"]["parts"].append({})
+    unused = new_problem("使わない")
+    unused["ml"] = {"use": False, "parts": [{}]}
+
+    # 空の ml と空の段の並び
+    empty_ml = new_problem("空の ml")
+    empty_ml["ml"] = {}
+    no_parts = new_problem("空の並び")
+    no_parts["ml"] = {"parts": []}
+
+    # 段が 3 つで, 2 段目と 3 段目は id だけ (段を足して答える前)
+    three = add_part(weather_problem(), "傘")
+    three["ml"]["parts"].append({"id": "3 段目"})
+    problems = [single, tail, unused, empty_ml, no_parts, three]
+
+    return problems
+
+
+def test_drop_keeps_untyped_versions(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    type の無い問題では, type だけの段を落とす処理の前と後で, 答えの
+    バージョンが同じであることを確認する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        落とす処理を止めるため
+
+    Returns
+    ----------
+    None
+    """
+    # 落とす処理を止めたときのバージョン
+    problems = untyped_problems()
+    monkeypatch.setattr(problem_module, "drop_typed_parts",
+                        lambda content, typed_only: None)
+    before = [versions(problem) for problem in problems]
+    monkeypatch.undo()
+
+    # 落とす処理があっても同じ
+    after = [versions(problem) for problem in problems]
+    assert after == before
