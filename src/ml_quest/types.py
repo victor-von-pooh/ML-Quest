@@ -22,36 +22,37 @@ TYPE_DEFINITIONS = [
                  "target.source": "column", "method": "scratch",
                  "target.kind": "column", "task": "forecasting"}},
     {"value": "classification", "label": "クラス分類",
-     "description": "表の行を、決まったクラスのどれかに分ける。2 クラス分類と"
-     "多クラス分類の両方を含み、画像をフォルダの名前でクラス分けした表も含む。",
+     "description": "表の行を、決まったクラスのどれかに分ける。2 クラス分類にも"
+     "多クラス分類にも使える。画像をフォルダの名前でクラス分けした表でも"
+     "使える。",
      "former": True,
      "answers": {"role": "predict", "unit": "row", "output": "class",
                  "target.source": "column", "method": "scratch",
                  "target.kind": "column", "task": "classification"}},
     {"value": "uplift", "label": "アップリフトモデリング",
-     "description": "無作為に割り付けたデータから、介入を受けたときと受けない"
-     "ときの結果の差 (効果) を行ごとに見積もる。",
+     "description": "無作為に割り付けたデータから、処置の効果を行ごとに"
+     "見積もる。効果は、処置を受けたときと受けないときの結果の差。",
      "former": False,
      "answers": {"role": "effect", "unit": "row", "output": "effect",
                  "target.source": "intervention", "method": "scratch",
                  "autonomous": False, "collect": "log"}},
-    {"value": "ready_classification", "label": "既製のモデルで画像分類",
+    {"value": "ready_classification", "label": "既製のモデルによる画像分類",
      "description": "学習済みの画像分類のモデルを、学習せずにそのまま使う。",
      "former": False, "unshown": ("target.kind",),
      "answers": {"role": "predict", "unit": "row", "output": "class",
                  "target.source": "none", "method": "pretrained",
                  "target.kind": "column", "ready.library": "torchvision"}},
     {"value": "ready_clustering",
-     "label": "既製の埋め込みで画像のクラスタリング",
-     "description": "既製のモデルの埋め込みで、写真を見た目の近いグループに"
-     "分ける。学習しない。",
+     "label": "既製のモデルの埋め込みによる画像のクラスタリング",
+     "description": "見た目の近い画像をグループに分ける。学習しない。",
      "former": False,
      "answers": {"role": "group", "unit": "row", "output": "cluster",
                  "target.source": "none", "method": "pretrained",
                  "ready.library": "torchvision"}},
-    {"value": "ready_search", "label": "既製の埋め込みで類似画像検索",
-     "description": "既製のモデルの埋め込みで、クエリの写真に見た目の近い写真を"
-     "上位 K 件返す。学習しない。",
+    {"value": "ready_search",
+     "label": "既製のモデルの埋め込みによる類似画像検索",
+     "description": "クエリの画像に見た目の近い画像を、上位 K 件返す。"
+     "学習しない。",
      "former": False,
      "answers": {"role": "rank", "unit": "query", "output": "ranking",
                  "target.source": "none", "method": "pretrained",

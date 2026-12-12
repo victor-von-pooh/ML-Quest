@@ -403,16 +403,16 @@ ml:
 
 5 の節の頭の問い (役割, 1 件の単位, 出力の形, 正解の出どころ, 作り方, 正解の種類) とタスクの答えは, ほとんどの課題でいくつかの決まった組み合わせになる. 段の型は, このよくある組み合わせに名前を付けたもの. 段ごとに型を 1 つ選ぶと, その型の答えがまとめて入り, 残りはその型で要る問いだけになる. 7 問ほどを 1 つずつ選ぶと, 選択肢を読むのに時間がかかり, 選んだ組み合わせが合っているかも最後まで分からないため.
 
-型の名前は機械学習の文献で使う言い方 (「時系列予測」「クラス分類」など) にする. 使う人は文献を読む人で, 組み合わせを文献の名前で覚えているため.
+型の名前は機械学習の文献で使う言い方 (「時系列予測」「クラス分類」など) にする. 使う人は文献を読む人で, 組み合わせを文献の名前で覚えているため. 既製のモデルの型は, 前提を「既製のモデルによる」「既製のモデルの埋め込みによる」で添える. 名前なので「。」で閉じない.
 
 | 値 (`value`) | 名前 | 説明 | 入れる答え | 型で残る問い (5 の節) | 見本 |
 | --- | --- | --- | --- | --- | --- |
 | `forecasting` | 時系列予測 | 時刻の順に並んだ過去の値から, 表の列の将来の値を予測する | `role: predict`, `unit: row`, `output: value`, `target.source: column`, `method: scratch`, `target.kind: column`, `task: forecasting` | 何を出すか, 手元のデータと使える列, 目的変数とまとめて予測する列, 同じ相手の行をまとめる列, 時刻の列, 系列を分ける列, 何期前まで分かるか, 何期先か, 何期先の当て方, 比べる相手, 使い道 | 総菜を作る量, 傘の 1 段目 |
-| `classification` | クラス分類 | 表の行を, 決まったクラスのどれかに分ける. 2 クラス分類と多クラス分類の両方を含む. 画像のフォルダを読んだ表も含む | `role: predict`, `unit: row`, `output: class`, `target.source: column`, `method: scratch`, `target.kind: column`, `task: classification` | 何を出すか, 手元のデータと使える列, 目的変数, 当たりのクラス, 同じ相手の行をまとめる列, 時刻の順で分ける列, 比べる相手, 使い道 | 解約の引き止め, 図形の写真の仕分け, 傘の 2 段目 |
-| `uplift` | アップリフトモデリング | 無作為に配った記録から, 行動したときとしないときの差 (効果) を行ごとに見積もる | `role: effect`, `unit: row`, `output: effect`, `target.source: intervention`, `method: scratch`, `autonomous: false`, `collect: log` | 何を出すか, 手元のデータと使える列, 処置の列, 結果の列と種類, 行の id の列, 見積もりに使う列, 効果の学び方, 比べる相手, 使い道 | クーポンを配る相手 |
-| `ready_classification` | 既製のモデルで画像分類 | 学習済みの画像分類のモデルを, 学習せずにそのまま使う | `role: predict`, `unit: row`, `output: class`, `target.source: none`, `method: pretrained`, `target.kind: column`, `ready.library: torchvision` | 既製のモデルの名前と重みと hash, 何を出すか, 手元のデータ, 比べる相手, 使い道 | 写真の仕分け (既製のモデル) |
-| `ready_clustering` | 既製の埋め込みで画像のクラスタリング | 既製のモデルの埋め込みで, 写真を見た目の近いグループに分ける. 学習しない | `role: group`, `unit: row`, `output: cluster`, `target.source: none`, `method: pretrained`, `ready.library: torchvision` | 既製のモデルの名前と重みと hash, 何を出すか, 手元のデータ, グループの数, グループの安定性の数え方, 比べる相手, 使い道 | 商品の写真のグループ分け |
-| `ready_search` | 既製の埋め込みで類似画像検索 | 既製のモデルの埋め込みで, クエリの写真に見た目の近い写真を上位 K 件返す. 学習しない | `role: rank`, `unit: query`, `output: ranking`, `target.source: none`, `method: pretrained`, `ready.library: torchvision` | 既製のモデルの名前と重みと hash, 何を出すか, 手元のデータ, 比べる相手, 使い道 (検索の判断は 7 の節) | 似た商品の写真を探す |
+| `classification` | クラス分類 | 表の行を, 決まったクラスのどれかに分ける. 2 クラス分類にも多クラス分類にも使える. 画像をフォルダの名前でクラス分けした表でも使える | `role: predict`, `unit: row`, `output: class`, `target.source: column`, `method: scratch`, `target.kind: column`, `task: classification` | 何を出すか, 手元のデータと使える列, 目的変数, 当たりのクラス, 同じ相手の行をまとめる列, 時刻の順で分ける列, 比べる相手, 使い道 | 解約の引き止め, 図形の写真の仕分け, 傘の 2 段目 |
+| `uplift` | アップリフトモデリング | 無作為に割り付けたデータから, 処置の効果を行ごとに見積もる. 効果は, 処置を受けたときと受けないときの結果の差 | `role: effect`, `unit: row`, `output: effect`, `target.source: intervention`, `method: scratch`, `autonomous: false`, `collect: log` | 何を出すか, 手元のデータと使える列, 処置の列, 結果の列と種類, 行の id の列, 見積もりに使う列, 効果の学び方, 比べる相手, 使い道 | クーポンを配る相手 |
+| `ready_classification` | 既製のモデルによる画像分類 | 学習済みの画像分類のモデルを, 学習せずにそのまま使う | `role: predict`, `unit: row`, `output: class`, `target.source: none`, `method: pretrained`, `target.kind: column`, `ready.library: torchvision` | 既製のモデルの名前と重みと hash, 何を出すか, 手元のデータ, 比べる相手, 使い道 | 写真の仕分け (既製のモデル) |
+| `ready_clustering` | 既製のモデルの埋め込みによる画像のクラスタリング | 見た目の近い画像をグループに分ける. 学習しない | `role: group`, `unit: row`, `output: cluster`, `target.source: none`, `method: pretrained`, `ready.library: torchvision` | 既製のモデルの名前と重みと hash, 何を出すか, 手元のデータ, グループの数, グループの安定性の数え方, 比べる相手, 使い道 | 商品の写真のグループ分け |
+| `ready_search` | 既製のモデルの埋め込みによる類似画像検索 | クエリの画像に見た目の近い画像を, 上位 K 件返す. 学習しない | `role: rank`, `unit: query`, `output: ranking`, `target.source: none`, `method: pretrained`, `ready.library: torchvision` | 既製のモデルの名前と重みと hash, 何を出すか, 手元のデータ, 比べる相手, 使い道 (検索の判断は 7 の節) | 似た商品の写真を探す |
 
 - 入れる答えの場所は段の中 (`ml.parts.<番号>.` の下). 型で残る問いは, 型を入れた後の `questions` の `applies` で決まる. 表の「型で残る問い」の列は, その例を書いたもの. 1 件を具体的に書いたメモ (`item`. 任意) はどの型でも残る
 - 型の一覧は, 見本の問題 (`EXAMPLES` の機械学習を使う問題と, 傘の 2 段) を全て表せるように決めた. 見本の答えは型の答えと全て同じで, 型を入れても確認に `error` は出ない. 型に無い組み合わせ (回帰, 異常の検知, 需要の予測と発注, 価格の最適化, ランキングの学習, 生成, 方策など) は, 今までどおり 1 つずつ答える. 型を足すのは, 同じ組み合わせが見本の課題かユーザーの課題で繰り返し出たとき
