@@ -20,7 +20,7 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, FIELD_NAMES, OPTION_NAMES,
     active_value, closed, content_kind_of, content_version, data_location,
-    get_value, upgrade_problem
+    get_value, inline, upgrade_problem
 )
 from ml_quest.questions import (
     CONSUMERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS, GROUP_STABILITIES,
@@ -2026,8 +2026,9 @@ def describe(
         sentences = chained_describe(problem)
         return [closed(text) for text in sentences]
 
-    # 課題と指標 (要らなくなった問いの古い答えは使わない)
-    value = active_value
+    # 課題と指標 (要らなくなった問いの古い答えは使わない. 答えは文の途中に
+    # 埋め込むので, 末尾の「。」を外す)
+    value = inline_value
     sentences = []
     if value(problem, "issue.pain"):
         owner = value(problem, "issue.owner") or "誰か"
@@ -2092,7 +2093,9 @@ def describe(
         sentences.append(decision_text(decision))
     constraints = value(problem, "ml.constraints")
     if isinstance(constraints, list) and constraints:
-        sentences.append("守る制約: " + "、".join(map(str, constraints)))
+        sentences.append("守る制約: " + "、".join(
+            str(inline(item)) for item in constraints
+        ))
     if value(problem, f"{PART}.autonomous") is True and isinstance(
         value(problem, f"{PART}.policy"), dict
     ):
@@ -2144,6 +2147,28 @@ def describe(
         )
 
     return [closed(text) for text in sentences]
+
+
+def inline_value(problem: dict, key: str) -> Any:
+    """
+    要約の文の途中に埋め込む答えを, 末尾の「。」を外して返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+
+    Returns
+    ----------
+    value: Any
+        答え (要らない問いの古い答えは None. 文なら末尾の「。」を外す)
+    """
+    # 今の答えのもとで要る答えだけ
+    value = inline(active_value(problem, key))
+
+    return value
 
 
 def chained_describe(problem: dict) -> list[str]:
@@ -2228,7 +2253,8 @@ def ready_text(ready: dict) -> str:
     text: str
         要約の文 (hash は頭の 12 文字)
     """
-    # 出どころ, モデル, 重み, hash の答えた部分
+    # 出どころ, モデル, 重み, hash の答えた部分 (答えの末尾の「。」は外す)
+    ready = {key: inline(item) for key, item in ready.items()}
     where = f"{ready['library']} の " if ready["library"] else ""
     weights = f" (重み {ready['weights']})" if ready["weights"] else ""
     sha256 = (f"。重みの hash {ready['sha256'][:12]}…" if ready["sha256"]
@@ -2261,7 +2287,7 @@ def limits_text(text: Any) -> Optional[str]:
              if piece.startswith("#")]
     entries = [piece for piece in pieces
                if piece and not piece.startswith("#")]
-    line = " ".join(note for note in notes if note)
+    line = inline(" ".join(note for note in notes if note))
     if entries:
         line = f"{line} ({'; '.join(entries)})".strip()
 
@@ -2283,8 +2309,8 @@ def policy_text(problem: dict) -> str:
         「方策の安全上の制約: 行動の範囲 x. 止める条件 y. 外れたら z. 決める人 w」
         の形 (答えた項目だけ. 範囲と条件は limits_text の 1 行)
     """
-    # 答えた項目だけの並び (外れたときの動きは名前)
-    value = active_value
+    # 答えた項目だけの並び (外れたときの動きは名前. 答えの末尾の「。」は外す)
+    value = inline_value
     names = {item["value"]: item["label"] for item in FALLBACKS}
     fallback = value(problem, f"{PART}.policy.fallback")
     action = value(problem, f"{PART}.policy.fallback_action")
@@ -2345,6 +2371,7 @@ def guard_text(guard: dict) -> str:
         「守る指標: 名前 (単位. x を超えない. 測り方)」の形
     """
     # 分かる値だけの並び (線の向きは指標の向きから)
+    guard = {key: inline(item) for key, item in guard.items()}
     parts = []
     if guard.get("unit"):
         parts.append(str(guard["unit"]))
@@ -2379,6 +2406,7 @@ def kpi_text(kpi: dict) -> str:
         「指標: 名前 (単位. 今 x → 目指す y. 小さいほど良い)」の形
     """
     # 分かる値だけの並び
+    kpi = {key: inline(item) for key, item in kpi.items()}
     parts = []
     if kpi.get("unit"):
         parts.append(str(kpi["unit"]))

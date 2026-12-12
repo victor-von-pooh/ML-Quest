@@ -1824,6 +1824,28 @@ def closed(text: str) -> str:
     return sentence
 
 
+def inline(value: Any) -> Any:
+    """
+    文の途中に埋め込む答えから, 末尾の「。」を外す関数
+
+    Parameters
+    ----------
+    value: Any
+        答え (文字列でなければそのまま返す)
+
+    Returns
+    ----------
+    text: Any
+        末尾の「。」と空白を外した文 (文の途中の「。」は残す)
+    """
+    # 「私。の課題」や「回。。今」にしない
+    if not isinstance(value, str):
+        return value
+    text = value.rstrip().rstrip("。").rstrip()
+
+    return text
+
+
 def version_message(problem: Any, name: str) -> Optional[str]:
     """
     問題の設定のバージョンが読めないときのエラーメッセージを作る関数
