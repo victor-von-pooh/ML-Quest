@@ -2020,7 +2020,13 @@ def describe(
     # 段を選べばその段. 選ばなければ段ごと (バージョン 1 とバージョン 2 は先に
     # バージョン 3 へ移行)
     problem = upgrade_problem(problem)
+    passes = False
     if part is not None:
+        # 最後でない段の出力は次の段が使う (意思決定は part_problem が
+        # 「意思決定しない」にする)
+        passes = is_chained(problem) and not is_final(
+            problem, part_index(problem, part)
+        )
         problem = part_problem(problem, part)
     if is_chained(problem):
         sentences = chained_describe(problem)
@@ -2087,7 +2093,7 @@ def describe(
     decision = value(problem, "action.decision")
     if isinstance(decision, dict) and decision.get("type") in DECISION_NAMES:
         sentences.append(decision_text(decision) if decision["type"] != "none"
-                         else none_text(consumer, predicts))
+                         else none_text(consumer, predicts, passes))
     constraints = value(problem, "ml.constraints")
     if isinstance(constraints, list) and constraints:
         sentences.append("守る制約: " + "、".join(
@@ -2215,11 +2221,11 @@ def chained_describe(problem: dict) -> list[str]:
     """
     # 課題に 1 つの文は最後の段の要約から
     count = len(parts_of(problem))
-    final = describe(part_problem(problem, count - 1))
+    final = describe(problem, count - 1)
     names = [part_name(problem, index) for index in range(count)]
     sentences = [f"段: {' → '.join(names)}"]
     for index in range(count):
-        own = describe(part_problem(problem, index))
+        own = describe(problem, index)
         sentences += [f"「{names[index]}」の段: {text}" for text in own
                       if index == count - 1 and text not in common_texts(
                           problem, final)
@@ -2260,7 +2266,7 @@ def common_texts(problem: dict, final: list[str]) -> list[str]:
         1 段目の要約にもある最後の段の要約の文
     """
     # 1 段目と最後の段に共通の文
-    first = describe(part_problem(problem, 0))
+    first = describe(problem, 0)
     texts = [text for text in final if text in first]
 
     return texts
@@ -2500,9 +2506,9 @@ def yaml_name(value: Any) -> str:
     return name
 
 
-def none_text(consumer: Any, predicts: bool) -> str:
+def none_text(consumer: Any, predicts: bool, passes: bool = False) -> str:
     """
-    意思決定しない問題の意思決定を, 何が起きるかの分かる文にする関数
+    意思決定しない問題の意思決定を, 何が起きるかが分かる文にする関数
 
     Parameters
     ----------
@@ -2510,22 +2516,28 @@ def none_text(consumer: Any, predicts: bool) -> str:
         予測の使い道 (CONSUMERS の値. 答えていなければ None)
     predicts: bool
         役割が予測か (予測でなければ「出力」と呼ぶ)
+    passes: bool = False
+        段に分けた問題の最後でない段か (出力は次の段が使う)
 
     Returns
     ----------
     text: str
-        「意思決定: なし (予測を人が見て決める)」の形
+        「意思決定: なし (人が予測を見て決める)」の形 (使い道を答えて
+        いなければ括弧を付けない)
     """
-    # 型の名前 (意思決定しない) を繰り返さず, 使い道から何が起きるかを書く
+    # 型の名前 (意思決定しない) を繰り返さず, 使い道から何が起きるかを書く.
+    # 最後でない段は使い道によらず次の段に渡す
     output = "予測" if predicts else "出力"
     reasons = {
-        "rule": "決まりで決めるための損得をまだ書いていない",
-        "system": f"{output}を後段の仕組みに渡す",
-        "model": f"{output}を後段の機械学習に渡す",
+        "human": f"人が{output}を見て決める",
+        "rule": "決まりで決める損得が未入力",
+        "system": f"{output}を次の仕組みに渡す",
+        "model": f"{output}を次の機械学習に渡す",
         "deliver": f"{output}をそのまま届ける",
     }
-    reason = reasons.get(str(consumer), f"{output}を人が見て決める")
-    text = f"意思決定: なし ({reason})"
+    reason = (f"{output}を次の段に渡す" if passes
+              else reasons.get(str(consumer)))
+    text = "意思決定: なし" + (f" ({reason})" if reason else "")
 
     return text
 
