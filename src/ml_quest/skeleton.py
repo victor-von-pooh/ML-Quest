@@ -63,7 +63,8 @@ from ml_quest.parts import (
     require_single
 )
 from ml_quest.problem import (
-    active_value, data_location, get_value, set_value, upgrade_problem
+    active_value, data_location, get_value, questions, set_value,
+    upgrade_problem
 )
 from ml_quest.rank_skeleton import (
     RANK_DATASET, RANK_LIBRARIES, rank_config, rank_name, rank_readme,
@@ -1183,6 +1184,13 @@ if __name__ == "__main__":
     main()
 '''
 
+# README の推論の手順で, 意思決定の既定値を付けない理由と, 一覧の節の名前.
+# 損得と制約に答えていないだけなら, 書き出すときに後の方に置き換える
+DROPPED_FIX = ("(損得と制約に直すところが残るため. README の「書き出した時点で"
+               "残っていた直すところ」の節)")
+DROPPED_TODO = ("(損得と制約に答えていないため. README の「書き出した時点で"
+                "まだ答えていない問い」の節)")
+
 # 損得と制約に直すところが残り, 意思決定の既定値を付けないことの記録
 DECISION_LOG = (
     "\n    experiment.logger.info(\n        \"問題の損得と制約に直す"
@@ -2033,8 +2041,7 @@ def project_readme(
         f"検証用の `{stages['training']['monitor']}` が最も良いモデルを選ぶ. "
         + TRIVIAL_SENTENCE + compare,
         "4. **推論**: 実験の中の `inference/` を登録する. "
-        + ("意思決定の既定値は付けない (損得と制約に直すところが残るため. 下"
-           "の「書き出した時点で残っていた直すところ」)" if dropped else
+        + (f"意思決定の既定値は付けない {DROPPED_FIX}" if dropped else
            "意思決定の既定値は問題の損得と制約")
         + (f". 予測するのは, 決める時点の行から {horizon} 期先の値"
            if horizon else ""),
@@ -2764,11 +2771,34 @@ def errors_message(errors: list[dict]) -> str:
     return message
 
 
+def is_decision_id(key: Any) -> bool:
+    """
+    確認の項目の場所が, 損得と制約 (action.decision) の中かを返す関数
+
+    Parameters
+    ----------
+    key: Any
+        確認の項目の場所
+
+    Returns
+    ----------
+    inside: bool
+        action.decision か, その下の場所なら真
+    """
+    # action.decision とその下
+    text = str(key)
+    inside = text == "action.decision" or text.startswith("action.decision.")
+
+    return inside
+
+
 def errors_section(
-    errors: list[dict], dropped: bool = False, checked: bool = True
+    errors: list[dict], dropped: bool = False, checked: bool = True,
+    todo: Optional[dict[str, str]] = None
 ) -> str:
     """
-    README の, 書き出した時点で残っていた直すところの節を作る関数
+    README の, まだ答えていない問いの節と, 残っていた直すところの節を作る
+    関数
 
     Parameters
     ----------
@@ -2779,34 +2809,58 @@ def errors_section(
     checked: bool = True
         問題の設定の確認 (check) の直すところが残るか (残れば推論の段階
         に渡す値を作れない. 入れたデータの確認だけなら作れる)
+    todo: Optional[dict[str, str]] = None
+        まだ答えていない問いの ID から題への辞書 (これに付いた error
+        は直すところと呼ばずに別の節に書く)
 
     Returns
     ----------
     text: str
-        Markdown の節 (残っていなければ空)
+        Markdown の節 (どちらも残っていなければ空. 無い方の節は書かない)
     """
-    # 無ければ節は無し
-    if not errors:
-        return ""
-    lines = ["", "## 書き出した時点で残っていた直すところ", "",
-             "問題と入れたデータの確認で直すところ (error) が残った"
-             "まま, 「それでも書き出す」と指定して書き出した. 学習が失敗したり"
-             "結果がおかしかったりしたときは, まずこれを見る. 直したら書き出し"
-             "直す. 直すまで, 推論の段階で問題につなげない"
-             + (" (推論の段階に渡す値は問題の確認の直すところが残る"
-                "と作れないため)." if checked else
-                " (入れたデータの確認の直すところは推論の段階に渡す値を作る"
-                "ときには確かめないので, つなぐと同じエラーのまま使われるため)."
-                )]
-    if dropped:
+    # まだ答えていない問いは問いごとに 1 行, 残りは直すところ
+    todo = todo or {}
+    unanswered = list(dict.fromkeys(
+        item["id"] for item in errors if item["id"] in todo
+    ))
+    rest = [item for item in errors if item["id"] not in todo]
+    decision_rest = dropped and any(
+        is_decision_id(item["id"]) for item in rest
+    )
+    lines = []
+    if unanswered:
+        lines += ["", "## 書き出した時点でまだ答えていない問い", "",
+                  "まだ答えていない問いが残ったまま, 「それでも書き出す」と"
+                  "指定して書き出した. 答えたら書き出し直す. 答えるまで, "
+                  "推論の段階で問題につなげない (推論の段階に渡す値は, 答えて"
+                  "いない問いが残ると作れないため).", ""]
+        lines += [f"- 「{todo[key]}」(`{key}`)" for key in unanswered]
+    if dropped and not decision_rest:
+        lines += ["", "損得と制約 (`action.decision`) に答えていないので, "
+                  "`train.py` は意思決定の既定値を付けずに推論パッケージを"
+                  "作る (`train.log` にもそう書く)."]
+    if rest:
+        lines += ["", "## 書き出した時点で残っていた直すところ", "",
+                  "問題と入れたデータの確認で直すところ (error) が残った"
+                  "まま, 「それでも書き出す」と指定して書き出した. 学習が失敗"
+                  "したり結果がおかしかったりしたときは, まずこれを見る. 直し"
+                  "たら書き出し直す. 直すまで, 推論の段階で問題につなげない"
+                  + (" (推論の段階に渡す値は問題の確認の直すところが残る"
+                     "と作れないため)." if checked else
+                     " (入れたデータの確認の直すところは推論の段階に渡す値を"
+                     "作るときには確かめないので, つなぐと同じエラーのまま"
+                     "使われるため).")]
+    if decision_rest:
+        lines += ["", "損得と制約 (`action.decision`) に直すところが残るので, "
+                  "`train.py` は意思決定の既定値を付けずに推論パッケージを作る"
+                  " (`train.log` にもそう書く)."]
+    if rest:
         lines.append("")
-        lines.append("損得と制約 (`action.decision`) に直すところが残るので, "
-                     "`train.py` は意思決定の既定値を付けずに推論パッケージを作る "
-                     "(`train.log` にもそう書く).")
-    lines.append("")
-    lines += [f"- `{item['id']}`: {' '.join(str(item['message']).split())}"
-              for item in errors]
-    text = "\n".join(lines) + "\n"
+        lines += [
+            f"- `{item['id']}`: {' '.join(str(item['message']).split())}"
+            for item in rest
+        ]
+    text = "\n".join(lines) + "\n" if lines else ""
 
     return text
 
@@ -3261,14 +3315,14 @@ def make_project(
     errors = exportable + data_errors(problem, inspected)
     if errors and not accept_errors:
         raise ValueError(errors_message(errors))
+    todo = {item["id"]: item["title"] for item in questions(problem)
+            if item["required"] and item["applies"] and not item["answered"]}
     problem = upgrade_problem(problem)
     if "project" in problem:
         problem = {key: value for key, value in problem.items()
                    if key != "project"}
     stages = build_stages(problem)
-    dropped = any(item["id"] == "action.decision"
-                  or str(item["id"]).startswith("action.decision.")
-                  for item in errors)
+    dropped = any(is_decision_id(item["id"]) for item in errors)
     if dropped:
         stages = copy.deepcopy(stages)
         stages["inference"]["decision"] = None
@@ -3297,7 +3351,15 @@ def make_project(
     }
     if stages["inference"].get("ready") is None:
         files["configs/experiment/train.yaml"] = EXPERIMENT
-    files["README.md"] += errors_section(errors, dropped, bool(exportable))
+    files["README.md"] += errors_section(
+        errors, dropped, any(item["id"] not in todo for item in exportable),
+        todo
+    )
+    if dropped and not any(is_decision_id(item["id"])
+                           and item["id"] not in todo for item in errors):
+        files["README.md"] = files["README.md"].replace(
+            DROPPED_FIX, DROPPED_TODO
+        )
 
     # 既にあるファイルと, ディレクトリを作れない場所の確認 (全てを確認
     # てから書く. 途中で止まって一部だけが残らないように)

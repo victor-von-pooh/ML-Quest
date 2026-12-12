@@ -16,6 +16,7 @@ from ml_quest import (
 from ml_quest.baseline_skeleton import baseline_reason
 from ml_quest.check import is_exportable
 from ml_quest.problem import choices_of
+from ml_quest.skeleton import errors_section
 from ml_quest import data as data_module
 from ml_quest.data import data_stat, inspect_key
 
@@ -410,6 +411,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
     make_project(problem, tmp_path / "clean")
     readme = (tmp_path / "clean" / "README.md").read_text("utf-8")
     assert "残っていた直すところ" not in readme
+    assert "まだ答えていない問い" not in readme
 
     # 入れた後に消えたデータは, 問題の設定の確認 (check) では分からず,
     # 入れたデータの確認の error
@@ -426,6 +428,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
     readme = (tmp_path / "accepted" / "README.md").read_text("utf-8")
     section = readme.split("## 書き出した時点で残っていた直すところ")[1]
     assert "\n## " not in section
+    assert "まだ答えていない問い" not in readme
     for item in errors:
         assert f"- `{item['id']}`: {item['message']}" in section
 
@@ -457,7 +460,14 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
         make_project(problem, tmp_path / "blocked")
     make_project(problem, tmp_path / "accepted", accept_errors=True)
     readme = (tmp_path / "accepted" / "README.md").read_text("utf-8")
-    assert "- `verification.success`: " in readme
+
+    # 答えを消しただけの問いは, 直すところと呼ばずに別の節に題で書く
+    title = next(item["title"] for item in QUESTIONS
+                 if item["id"] == "verification.success")
+    section = readme.split("## 書き出した時点でまだ答えていない問い")[1]
+    assert f"- 「{title}」(`verification.success`)" in section
+    assert "\n## " not in section
+    assert "直すところ" not in section
 
     # キャッシュした分析の結果 (改行のある文も 1 行の箇条に)
     inspected = {"key": inspect_key(problem), "findings": [
@@ -470,7 +480,12 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
     make_project(problem, tmp_path / "given", accept_errors=True,
                  inspected=inspected)
     readme = (tmp_path / "given" / "README.md").read_text("utf-8")
-    assert "- `data.source`: 読めない 行\n" in readme
+    unanswered, fixes = readme.split(
+        "## 書き出した時点でまだ答えていない問い"
+    )[1].split("## 書き出した時点で残っていた直すところ")
+    assert "`verification.success`" in unanswered
+    assert "- `data.source`: 読めない 行\n" in fixes
+    assert "verification.success" not in fixes
     assert "少ない" not in readme
     assert "推論の段階で問題につなげない" in readme
 
@@ -1565,3 +1580,59 @@ def test_public_copy_name_and_key(tmp_path: Path) -> None:
     copied = Path(problem["data"]["source"])
     assert ml_quest.COPY_NAME.fullmatch(copied.parent.name)
     assert inspect_data(problem)["key"] == ml_quest.inspect_key(problem)
+
+
+def test_errors_section_splits_unanswered() -> None:
+    """
+    README の最後の節が, まだ答えていない問いと直すところを別の節に書き,
+    無い方の節を書かないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 直すところだけなら, まだ答えていない問いの節は無い
+    fix = {"level": "error", "id": "data.source", "message": "読めない"}
+    todo_item = {"level": "error", "id": "issue.owner", "message": "答えて"}
+    todo = {"issue.owner": "誰の課題ですか"}
+    only_fix = errors_section([fix], checked=False, todo=todo)
+    assert "## 書き出した時点で残っていた直すところ" in only_fix
+    assert "まだ答えていない問い" not in only_fix
+
+    # 答えていない問いだけなら, 直すところの節は無い (1 問に 1 行)
+    only_todo = errors_section([todo_item, todo_item], todo=todo)
+    assert "## 書き出した時点でまだ答えていない問い" in only_todo
+    assert "直すところ" not in only_todo
+    assert only_todo.count("- 「誰の課題ですか」(`issue.owner`)") == 1
+
+    # 両方なら 2 つの節. 無ければ空
+    both = errors_section([todo_item, fix], todo=todo)
+    assert both.index("まだ答えていない問い") < both.index("直すところ")
+    assert errors_section([], todo=todo) == ""
+
+
+def test_make_project_unanswered_decision(tmp_path: Path) -> None:
+    """
+    損得と制約に答えていないだけなら, README の推論の文が, 直すところで
+    なく, まだ答えていない問いの節を指すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 答えを消しただけの損得と制約
+    problem = answer(example_problem("総菜を作る量"), "action.decision", None)
+    make_project(problem, tmp_path / "out", accept_errors=True)
+    readme = (tmp_path / "out" / "README.md").read_text("utf-8")
+    assert "損得と制約に答えていないため. README の「書き出した時点で" \
+        "まだ答えていない問い」の節" in readme
+    assert "直すところ" not in readme
