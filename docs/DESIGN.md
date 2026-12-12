@@ -141,7 +141,7 @@ issue:                            # 1. 課題
     measure: 閉店の 2 時間前に棚が空の品と日を数える
     counted: shortage_rate        #    バックテストで数える量 (任意. 7 で問う. none は指さない)
 
-decomposition:                    # 3. 課題の分解 (要因と打てる手)
+decomposition:                    # 3. 課題の分解 (要因と打ち手)
   - cause: 作る量が勘で決まる
     lever: 作る量を売れる数の予測から決める
     ml: true                      #    機械学習で手伝う手か
@@ -759,7 +759,7 @@ pip で入らないものを含む外のツール (ROS2, MuJoCo, CUDA) は, 必�
 | `column` | データの列の名前の 1 つ (`information.columns` から) |
 | `columns` | データの列の名前の並び |
 | `list` | 文の並び |
-| `levers` | 要因と打てる手の並び (`decomposition`) |
+| `levers` | 要因と打ち手の並び (`decomposition`) |
 | `decision` | 意思決定の型と損得と制約 (ML-Inference の形). `choices` は型ごとに名前と欄 (`fields`: `key`, `label`, `required`, 数の並びで書く欄は `list: true`, 選んで書く欄は `choices` と選ばないときの意味 `unset`, 他の欄の値で必要かが決まる欄は `when`) があり, 画面はこれだけで描く |
 | `baseline` | 今のやり方をデータで書いたもの (`type` と `periods` か `column`. 下の「今のやり方をデータで書く」). `choices` は書き方の種類 (`BASELINE_TYPES`. 値, 説明, 欄 `fields`) のうち, 答えた意思決定の型に使えるものだけ (k 期前と平均は量を決めると意思決定しないだけ) |
 | `links` | 段のつなぎ (`part`, `output`, `column` の辞書の並び. 段に分けた問題の 2 段目から. 5 の節の「段に分けた問題」) |

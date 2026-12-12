@@ -875,7 +875,7 @@ def clean_names(value: Any, key: str) -> Optional[list[str]]:
 
 def clean_levers(value: Any) -> Optional[list[dict]]:
     """
-    要因と打てる手の並びの答えを確かめて返す関数
+    要因と打ち手の並びの答えを確かめて返す関数
 
     Parameters
     ----------
@@ -1625,7 +1625,7 @@ VERSION_EXCLUDED = (
 
 
 # データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
-# データセットを作るときに読まない答え (課題, 打てる手, 意思決定と損得,
+# データセットを作るときに読まない答え (課題, 打ち手, 意思決定と損得,
 # 確かめ方, 運用, 理由と制約, 手元に無いデータ)
 DATASET_EXCLUDED = (
     "issue", "decomposition", "action", "verification", "operation",
