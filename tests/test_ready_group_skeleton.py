@@ -313,7 +313,7 @@ def test_ready_group_apply(tmp_path: Path) -> None:
         ({"columns": ["a"]}, "グループ分けに使う列がありません"),
         ({"id": None, "k": 3}, "行を見分ける列がありません"),
         ({"k": 1}, "2 以上の整数"), ({"k": None}, "グループの数"),
-        ({"stability": "bootstrap"}, "stability"),
+        ({"stability": "bootstrap"}, "安定性"),
     ):
         with pytest.raises(ValueError, match=words):
             apply_group(problem, group)

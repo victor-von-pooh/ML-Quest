@@ -441,7 +441,7 @@ def test_apply_group_refuses() -> None:
         ({"k": ""}, "グループの数"), ({"k": "  "}, "グループの数"),
         ({"k": True}, "2 以上の整数"), ({"stability": ""}, "求め方"),
         ({"stability": None}, "求め方"),
-        ({"stability": "bootstrap"}, "stability"),
+        ({"stability": "bootstrap"}, "安定性"),
         ({"columns": ["spend", "price"]}, "price"),
     ):
         with pytest.raises(ValueError, match=words):
