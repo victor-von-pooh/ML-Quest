@@ -1841,7 +1841,7 @@ def inline(value: Any) -> Any:
     # 「私。の課題」や「回。。今」にしない
     if not isinstance(value, str):
         return value
-    text = value.rstrip().rstrip("。").rstrip()
+    text = re.sub(r"[。\s]+$", "", value)
 
     return text
 
