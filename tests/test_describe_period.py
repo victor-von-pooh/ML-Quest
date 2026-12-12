@@ -63,7 +63,7 @@ def test_describe_drops_answer_period() -> None:
     assert summary[0].startswith("私の課題: ")
     assert any("(回。今 400。" in text for text in summary)
     assert any("測り方: 苦情を数える)。" in text for text in summary)
-    assert any("前の日の 17 時に" in text for text in summary)
+    assert any("決める時点 前の日の 17 時)" in text for text in summary)
     assert "成功の基準: 解約が減る。" in summary
     assert broken(summary) == []
 

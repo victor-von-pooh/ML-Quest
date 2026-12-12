@@ -2051,11 +2051,7 @@ def describe(
 
     # 決めること (予測より先) と機械学習の役割
     if value(problem, "action.what"):
-        sentences.append(
-            f"{value(problem, 'action.who') or '誰か'}が"
-            f"{value(problem, 'action.when') or 'いつか'}に"
-            f"{value(problem, 'action.what')}を決める"
-        )
+        sentences.append(action_text(problem))
     uses = value(problem, "ml.use")
     if uses is False:
         reason = value(problem, "ml.reason")
@@ -2147,6 +2143,36 @@ def describe(
         )
 
     return [closed(text) for text in sentences]
+
+
+def action_text(problem: dict) -> str:
+    """
+    決めることを, 答えの形に依らず崩れない文にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (決めること action.what を答えたもの)
+
+    Returns
+    ----------
+    text: str
+        「決めること: 何 (決める人 誰、決める時点 いつ)」の形 (答えた項目
+        だけ)
+    """
+    # 答えを助詞でつながず, 項目の名前の後ろに置く (「〜するを決める」に
+    # しない)
+    items = [
+        f"{name} {inline_value(problem, key)}"
+        for name, key in (("決める人", "action.who"),
+                          ("決める時点", "action.when"))
+        if inline_value(problem, key)
+    ]
+    text = f"決めること: {inline_value(problem, 'action.what')}" + (
+        f" ({'、'.join(items)})" if items else ""
+    )
+
+    return text
 
 
 def inline_value(problem: dict, key: str) -> Any:
