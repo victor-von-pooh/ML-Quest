@@ -1623,6 +1623,9 @@ VERSION_EXCLUDED = (
     "data.source", "data.origin", "data.recipe", "data.export"
 )
 
+# 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)
+PART_TYPE = "type"
+
 
 # データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
 # データセットを作るときに読まない答え (課題, 打ち手, 意思決定と損得,
@@ -1765,6 +1768,12 @@ def version_without(
     for key in excluded:
         remove_value(content, key.split("."))
 
+    # type だけの段 (役割に答える前に型を書いた段) の番号. 除いた後に落とす
+    typed_only = [
+        index for index, part in enumerate(parts_of(content))
+        if isinstance(part, dict) and list(part) == [PART_TYPE]
+    ]
+
     # 段の中の場所の記録とデータの場所も除く. 段が 1 つの問題はバージョン 2
     # として (移す前と同じバージョンに)
     for part in parts_of(content):
@@ -1773,13 +1782,48 @@ def version_without(
         for key in excluded:
             if key.split(".")[0] in PART_SECTIONS:
                 remove_value(part, key.split("."))
-        for key in part_excluded:
+        for key in (PART_TYPE, *part_excluded):
             remove_value(part, key.split("."))
+    drop_typed_parts(content, typed_only)
     if not is_chained(content):
         content["format_version"] = 2
     version = content_version(content)
 
     return version
+
+
+def drop_typed_parts(content: Any, typed_only: list[int]) -> None:
+    """
+    type だけを持っていた段を消す関数
+
+    役割に答える前に段の型だけを書いた問題を, 段の無い問題と同じバージョン
+    にするため. 元から空の段と, 他の項目を除いて空になった段は残す. 消した
+    結果で段の並びが空になれば並びを, ml が空になれば ml も消す
+
+    Parameters
+    ----------
+    content: Any
+        問題の設定のコピー (書き換える. type は除いた後)
+    typed_only: list[int]
+        type だけを持っていた段の番号
+
+    Returns
+    ----------
+    None
+    """
+    # type だけの段が無ければ何もしない
+    if not typed_only:
+        return
+
+    # その段の除外と, 空になった並びと ml の消去
+    ml = content["ml"]
+    ml["parts"] = [part for index, part in enumerate(ml["parts"])
+                   if index not in typed_only]
+    if ml["parts"]:
+        return
+    ml.pop("parts")
+    if not ml:
+        content.pop("ml")
 
 
 def content_version(content: Any) -> str:
