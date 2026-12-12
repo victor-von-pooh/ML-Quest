@@ -7,6 +7,7 @@ from ml_quest import (
     attach_data, check, decision_text, describe, example_problem, handoff,
     model_example, questions, recipe_from
 )
+from ml_quest.questions import BY_ID
 from forced import force_decision
 
 # 役割の場所
@@ -149,6 +150,15 @@ def test_demand_answer() -> None:
     for levels in ("a, 0.5", [0.5, None], 3):
         with pytest.raises(ValueError):
             answer(demand_problem(), f"{PART}.demand.levels", levels)
+
+    # エラーの文は問いの識別子でなく問いの題で項目を指す
+    title = BY_ID[f"{PART}.demand.levels"]["title"]
+    with pytest.raises(ValueError) as error:
+        answer(demand_problem(), f"{PART}.demand.levels", "0.1, 0.9, ")
+    assert str(error.value) == f"「{title}」に空の要素があります。"
+    with pytest.raises(ValueError, match=f"「{title}」は数で") as error:
+        answer(demand_problem(), f"{PART}.demand.levels", "a, 0.5")
+    assert PART not in str(error.value)
 
 
 def test_demand_check() -> None:

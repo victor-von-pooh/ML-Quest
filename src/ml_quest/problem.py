@@ -785,7 +785,7 @@ def clean_text(value: Any, key: str) -> Optional[str]:
     value: Any
         答え
     key: str
-        項目の場所 (エラーメッセージに使う)
+        エラーの文で項目を指す名前 (「」で囲んだ問いの題など)
 
     Returns
     ----------
@@ -796,7 +796,7 @@ def clean_text(value: Any, key: str) -> Optional[str]:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
-        raise ValueError(f"{key} は文で答えてください。")
+        raise ValueError(f"{key}は文で答えてください。")
     # 行ごとの前後の空白と, 続く空の行を除く (改行は残す)
     lines = [" ".join(line.split()) for line in str(value).splitlines()]
     text = "\n".join(line for index, line in enumerate(lines)
@@ -815,7 +815,7 @@ def clean_number(value: Any, key: str) -> Optional[Union[int, float]]:
     value: Any
         答え (数か, 数として読める文字列)
     key: str
-        項目の場所
+        エラーの文で項目を指す名前 (「」で囲んだ問いの題など)
 
     Returns
     ----------
@@ -829,13 +829,13 @@ def clean_number(value: Any, key: str) -> Optional[Union[int, float]]:
     if isinstance(value, bool) or text.lower() in NOT_NUMBERS or (
         "," in text and not GROUPED_NUMBER.match(text)
     ):
-        raise ValueError(f"{key} は有限の数で答えてください。")
+        raise ValueError(f"{key}は有限の数で答えてください。")
     try:
         number: Union[int, float] = float(text.replace(",", ""))
     except ValueError:
-        raise ValueError(f"{key} は数で答えてください。") from None
+        raise ValueError(f"{key}は数で答えてください。") from None
     if number != number or abs(number) == float("inf"):
-        raise ValueError(f"{key} は有限の数で答えてください。")
+        raise ValueError(f"{key}は有限の数で答えてください。")
     if float(number).is_integer():
         number = int(number)
 
@@ -851,7 +851,7 @@ def clean_names(value: Any, key: str) -> Optional[list[str]]:
     value: Any
         答え (文字列の並び)
     key: str
-        項目の場所
+        エラーの文で項目を指す名前 (「」で囲んだ問いの題など)
 
     Returns
     ----------
@@ -862,7 +862,7 @@ def clean_names(value: Any, key: str) -> Optional[list[str]]:
     if value is None:
         return None
     if not isinstance(value, (list, tuple)):
-        raise ValueError(f"{key} は並びで答えてください。")
+        raise ValueError(f"{key}は並びで答えてください。")
     names: list[str] = []
     for item in value:
         text = clean_text(item, key)
@@ -897,8 +897,8 @@ def clean_levers(value: Any) -> Optional[list[dict]]:
         if not isinstance(item, dict):
             raise ValueError("decomposition の 1 行は cause、lever、ml がある"
                              "辞書にしてください。")
-        cause = clean_text(item.get("cause"), "decomposition の cause")
-        lever = clean_text(item.get("lever"), "decomposition の lever")
+        cause = clean_text(item.get("cause"), "「要因」")
+        lever = clean_text(item.get("lever"), "「手」")
         if not cause and not lever:
             continue
         ml = item.get("ml", False)
@@ -958,7 +958,7 @@ def clean_decision(value: Any) -> Optional[dict]:
     for field in DECISION_FIELDS[kind]:
         item = value.get(field)
         if field in DECISION_LISTS.get(kind, ()):
-            ratios = clean_ratios(item, f"action.decision の {field}")
+            ratios = clean_ratios(item, f"「{decision_label(kind, field)}」")
             if ratios is not None:
                 if any(ratio <= -1 for ratio in ratios):
                     raise ValueError(
@@ -967,7 +967,7 @@ def clean_decision(value: Any) -> Optional[dict]:
                     )
                 decision[field] = ratios
             continue
-        decision_value = clean_amount(item, f"action.decision の {field}")
+        decision_value = clean_amount(item, f"「{decision_label(kind, field)}」")
         if decision_value is not None:
             check_decision_range(field, decision_value, value)
             decision[field] = decision_value
@@ -1061,7 +1061,7 @@ def clean_ratios(value: Any, key: str) -> Optional[list]:
     value: Any
         答え (数の並びか, カンマで区切った数の文字列)
     key: str
-        項目の場所
+        エラーの文で項目を指す名前 (「」で囲んだ問いの題など)
 
     Returns
     ----------
@@ -1073,12 +1073,12 @@ def clean_ratios(value: Any, key: str) -> Optional[list]:
         return None
     items = value.split(",") if isinstance(value, str) else value
     if not isinstance(items, (list, tuple)):
-        raise ValueError(f"{key} は数の並びで答えてください。")
+        raise ValueError(f"{key}は数の並びで答えてください。")
     ratios = []
     for item in items:
         number = clean_number(item, key)
         if number is None:
-            raise ValueError(f"{key} に空の要素があります。")
+            raise ValueError(f"{key}に空の要素があります。")
         ratios.append(number)
     if not ratios:
         return None
@@ -1095,7 +1095,7 @@ def clean_amount(value: Any, key: str) -> Union[int, float, str, None]:
     value: Any
         答え (数, 数として読める文字列, 列の名前)
     key: str
-        項目の場所
+        エラーの文で項目を指す名前 (「」で囲んだ問いの題など)
 
     Returns
     ----------
@@ -1143,7 +1143,7 @@ def clean_baseline(problem: dict, value: Any) -> Optional[dict]:
                          "ください。")
     kind = value["type"]
     if kind == "column":
-        column = clean_text(value.get("column"), "action.current の column")
+        column = clean_text(value.get("column"), "「今のやり方の列」")
         columns = get_value(problem, "information.columns") or []
         if not column:
             raise ValueError("今のやり方の列を書いてください。")
@@ -1151,7 +1151,7 @@ def clean_baseline(problem: dict, value: Any) -> Optional[dict]:
             raise ValueError(f"{column} は使えるデータの列にありません。")
         baseline: dict = {"type": kind, "column": column}
         return baseline
-    periods = clean_number(value.get("periods"), "action.current の periods")
+    periods = clean_number(value.get("periods"), "「期の数」")
     if not isinstance(periods, int) or periods < 1:
         raise ValueError("期の数は 1 以上の整数にしてください。")
     baseline = {"type": kind, "periods": periods}
@@ -1177,8 +1177,8 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
     cleaned: Any
         入れる値 (空なら None)
     """
-    # 種類ごとの形 (空の文字列は答えの消去)
-    key, kind = question["id"], question["kind"]
+    # 種類ごとの形 (空の文字列は答えの消去). エラーの文は識別子でなく問いの題
+    key, kind = f"「{question['title']}」", question["kind"]
     if isinstance(value, str) and not value.strip() and kind != "text":
         value = None
     cleaned: Any
@@ -1195,13 +1195,13 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         return cleaned
     if kind == "boolean":
         if value is not None and not isinstance(value, bool):
-            raise ValueError(f"{key} は「はい」か「いいえ」で答えてください。")
+            raise ValueError(f"{key}は「はい」か「いいえ」で答えてください。")
         return value
     if kind == "choice":
         allowed = [choice["value"] for choice in question["choices"]]
         if value is not None and value not in allowed:
             raise ValueError(
-                f"{key} は {'、'.join(allowed)} のどれかにしてください。"
+                f"{key}は {'、'.join(allowed)} のどれかにしてください。"
             )
         return value
     if kind == "levers":
@@ -1218,7 +1218,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         if cleaned is not None:
             location = Path(cleaned).expanduser()
             if not location.is_absolute():
-                raise ValueError(f"{key} は絶対パスで答えてください。")
+                raise ValueError(f"{key}は絶対パスで答えてください。")
             cleaned = str(location)
         return cleaned
     if kind == "column":
@@ -1234,7 +1234,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         missing = [name for name in names if name not in columns]
         if missing:
             raise ValueError(
-                f"{key} の {'、'.join(missing)} は使えるデータの列にありません。"
+                f"{key}の {'、'.join(missing)} は使えるデータの列にありません。"
             )
 
     return cleaned
@@ -1353,7 +1353,8 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
         if index == 0:
             raise ValueError("1 段目には前の段が無いので、つなぎは書けません。")
         updated = copy.deepcopy(problem)
-        set_value(updated, key, clean_links(value, key))
+        label = f"「{PART_LINKS_QUESTION['title']}」"
+        set_value(updated, key, clean_links(value, label))
         return updated
 
     # バージョン 1 の名前は段を決められない. 段ごとの問いは段から, 課題に
@@ -1399,7 +1400,7 @@ def final_part_answer(problem: dict, value: Any) -> dict:
         答えを入れた問題の設定
     """
     # 段の名前のどれか
-    value = clean_text(value, "action.part")
+    value = clean_text(value, f"「{FINAL_PART_QUESTION['title']}」")
     names = [part_name(problem, index)
              for index in range(len(parts_of(problem)))]
     if value is not None and value not in names:
@@ -1429,7 +1430,7 @@ def part_name_answer(problem: dict, index: int, value: Any) -> dict:
         答えを入れた問題の設定 (つなぎと最終の答えの段の名前も新しい名前)
     """
     # 空と重なる名前は断る (段が 2 つ以上なら名前は必須)
-    name = clean_text(value, f"ml.parts.{index}.id")
+    name = clean_text(value, f"「{PART_NAME_QUESTION['title']}」")
     name = " ".join(name.split()) if name else None
     if name is None:
         raise ValueError("段の名前を書いてください。")
@@ -1462,7 +1463,7 @@ def clean_links(value: Any, key: str) -> Optional[list[dict]]:
     value: Any
         part, output, column の辞書の並び
     key: str
-        問いの識別子 (エラーの文に使う)
+        エラーの文で項目を指す名前 (「」で囲んだ問いの題)
 
     Returns
     ----------
@@ -1473,7 +1474,7 @@ def clean_links(value: Any, key: str) -> Optional[list[dict]]:
     if value is None:
         return None
     if not isinstance(value, list):
-        raise ValueError(f"{key} は前の段の出力と入力の列の組の並びにして"
+        raise ValueError(f"{key}は前の段の出力と入力の列の組の並びにして"
                          "ください。")
     links = []
     for item in value:
