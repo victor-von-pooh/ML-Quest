@@ -2074,7 +2074,7 @@ def describe(
                 else "機械学習の役割")
         sentences.append(
             f"{head}: {what}"
-            + (f" ({'。'.join(details)})" if details else "")
+            + (f" ({'、'.join(details)})" if details else "")
         )
     consumer = value(problem, f"{PART}.consumer")
     names = {item["value"]: item["label"] for item in CONSUMERS}
@@ -2086,7 +2086,8 @@ def describe(
         )
     decision = value(problem, "action.decision")
     if isinstance(decision, dict) and decision.get("type") in DECISION_NAMES:
-        sentences.append(decision_text(decision))
+        sentences.append(decision_text(decision) if decision["type"] != "none"
+                         else none_text(consumer, predicts))
     constraints = value(problem, "ml.constraints")
     if isinstance(constraints, list) and constraints:
         sentences.append("守る制約: " + "、".join(
@@ -2394,7 +2395,7 @@ def guard_text(guard: dict) -> str:
     Returns
     ----------
     text: str
-        「守る指標: 名前 (単位. x を超えない. 測り方)」の形
+        「守る指標: 名前 (単位、x を超えない、測り方)」の形
     """
     # 分かる値だけの並び (線の向きは指標の向きから)
     guard = {key: inline(item) for key, item in guard.items()}
@@ -2411,7 +2412,7 @@ def guard_text(guard: dict) -> str:
     if guard.get("measure"):
         parts.append(f"測り方: {guard['measure']}")
     text = f"ガードレール指標: {str(guard['name']).strip()}" + (
-        f" ({'。'.join(parts)})" if parts else ""
+        f" ({'、'.join(parts)})" if parts else ""
     )
 
     return text
@@ -2429,7 +2430,7 @@ def kpi_text(kpi: dict) -> str:
     Returns
     ----------
     text: str
-        「指標: 名前 (単位. 今 x → 目指す y. 小さいほど良い)」の形
+        「指標: 名前 (単位、今 x、目指す y、小さいほど良い)」の形
     """
     # 分かる値だけの並び
     kpi = {key: inline(item) for key, item in kpi.items()}
@@ -2444,7 +2445,7 @@ def kpi_text(kpi: dict) -> str:
         parts.append("小さいほど良い" if kpi["better"] == "lower"
                      else "大きいほど良い")
     text = f"解けたと言える指標: {kpi['name']}" + (
-        f" ({'。'.join(parts)})" if parts else ""
+        f" ({'、'.join(parts)})" if parts else ""
     )
 
     return text
@@ -2497,6 +2498,36 @@ def yaml_name(value: Any) -> str:
     name = {True: "true", False: "false"}.get(value, "null")
 
     return name
+
+
+def none_text(consumer: Any, predicts: bool) -> str:
+    """
+    意思決定しない問題の意思決定を, 何が起きるかの分かる文にする関数
+
+    Parameters
+    ----------
+    consumer: Any
+        予測の使い道 (CONSUMERS の値. 答えていなければ None)
+    predicts: bool
+        役割が予測か (予測でなければ「出力」と呼ぶ)
+
+    Returns
+    ----------
+    text: str
+        「意思決定: なし (予測を人が見て決める)」の形
+    """
+    # 型の名前 (意思決定しない) を繰り返さず, 使い道から何が起きるかを書く
+    output = "予測" if predicts else "出力"
+    reasons = {
+        "rule": "決まりで決めるための損得をまだ書いていない",
+        "system": f"{output}を後段の仕組みに渡す",
+        "model": f"{output}を後段の機械学習に渡す",
+        "deliver": f"{output}をそのまま届ける",
+    }
+    reason = reasons.get(str(consumer), f"{output}を人が見て決める")
+    text = f"意思決定: なし ({reason})"
+
+    return text
 
 
 def decision_text(decision: dict) -> str:

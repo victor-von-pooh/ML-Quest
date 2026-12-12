@@ -1,5 +1,9 @@
+import re
+
 from ml_quest import answer, describe, example_problem
+from ml_quest.examples import EXAMPLES
 from ml_quest.problem import inline
+from ml_quest.questions import PART
 from test_parts import umbrella_problem
 
 
@@ -61,7 +65,7 @@ def test_describe_drops_answer_period() -> None:
     problem = answer(problem, "verification.success", "解約が減る。")
     summary = describe(problem)
     assert summary[0].startswith("私の課題: ")
-    assert any("(回。今 400。" in text for text in summary)
+    assert any("(回、今 400、" in text for text in summary)
     assert any("測り方: 苦情を数える)。" in text for text in summary)
     assert any("決める時点 前の日の 17 時)" in text for text in summary)
     assert "成功の基準: 解約が減る。" in summary
@@ -115,3 +119,34 @@ def test_describe_drops_period_in_parts() -> None:
         summary
     )
     assert broken(summary) == []
+
+
+def test_describe_lists_without_period() -> None:
+    """
+    見本の問題の要約で, 括弧の中の並びに「。」が入らず, 意思決定しない
+    問題の意思決定の文で同じ語が重ならないことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 括弧の中は「、」でつなぐ (12/12 のテストで出た「(件 / 月。今 50。」)
+    for name in EXAMPLES:
+        for text in describe(example_problem(name)):
+            assert re.search(r"\([^()]*。[^()]*\)", text) is None, text
+    summary = describe(example_problem("図形の写真の仕分け (自前の学習)"))
+    assert ("解けたと言える指標: 仕分けの間違いの件数 (件 / 月、今 50、"
+            "目指す 10、小さいほど良い)。") in summary
+
+    # 意思決定しない問題は, 使い道から何が起きるかを書く
+    assert "意思決定: なし (予測を人が見て決める)。" in summary
+    for consumer, reason in (("system", "予測を後段の仕組みに渡す"),
+                             ("model", "予測を後段の機械学習に渡す"),
+                             ("deliver", "予測をそのまま届ける")):
+        texts = describe(answer(
+            example_problem("図形の写真の仕分け (自前の学習)"),
+            f"{PART}.consumer", consumer
+        ))
+        assert f"意思決定: なし ({reason})。" in texts
+    assert not any("意思決定しない" in text
+                   for text in describe(umbrella_problem()))
