@@ -1,5 +1,9 @@
+import re
+
 from ml_quest import answer, describe, example_problem
+from ml_quest.examples import EXAMPLES
 from ml_quest.problem import inline
+from ml_quest.questions import PART
 from test_parts import umbrella_problem
 
 
@@ -61,7 +65,7 @@ def test_describe_drops_answer_period() -> None:
     problem = answer(problem, "verification.success", "解約が減る。")
     summary = describe(problem)
     assert summary[0].startswith("私の課題: ")
-    assert any("(回。今 400。" in text for text in summary)
+    assert any("(回、今 400、" in text for text in summary)
     assert any("測り方: 苦情を数える)。" in text for text in summary)
     assert any("決める時点 前の日の 17 時)" in text for text in summary)
     assert "成功の基準: 解約が減る。" in summary
@@ -115,3 +119,58 @@ def test_describe_drops_period_in_parts() -> None:
         summary
     )
     assert broken(summary) == []
+
+
+def test_describe_lists_without_period() -> None:
+    """
+    見本の問題の要約で, 括弧の中の並びに「。」が入らないことを確かめる
+    関数. 意思決定しない問題の意思決定の文で, 同じ語が繰り返されない
+    ことも確かめる
+
+    Returns
+    ----------
+    None
+    """
+    # 括弧の中は「、」でつなぐ
+    for name in EXAMPLES:
+        for text in describe(example_problem(name)):
+            assert re.search(r"\([^()]*。[^()]*\)", text) is None, text
+    shapes = example_problem("図形の写真の仕分け (自前の学習)")
+    summary = describe(shapes)
+    assert ("解けたと言える指標: 仕分けの間違いの件数 (件 / 月、今 50、"
+            "目指す 10、小さいほど良い)。") in summary
+
+    # 意思決定しない問題は, 使い道から何が起きるかを書く (全ての使い道)
+    assert "意思決定: なし (人が予測を見て決める)。" in summary
+    for consumer, reason in (("human", "人が予測を見て決める"),
+                             ("rule", "決まりで決める損得が未入力"),
+                             ("system", "予測を次の仕組みに渡す"),
+                             ("model", "予測を次の機械学習に渡す"),
+                             ("deliver", "予測をそのまま届ける")):
+        texts = describe(answer(shapes, f"{PART}.consumer", consumer))
+        assert f"意思決定: なし ({reason})。" in texts
+
+    # 使い道を答えていなければ, 括弧を付けない
+    texts = describe(answer(shapes, f"{PART}.consumer", None))
+    assert "意思決定: なし。" in texts
+
+
+def test_describe_none_in_parts() -> None:
+    """
+    段に分けた問題で, 最後でない段の意思決定の文が, 出力を次の段に渡す
+    と書くことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 使い道を答えても, 最後でない段の出力は次の段が使う
+    problem = umbrella_problem()
+    problem = answer(problem, "ml.parts.0.consumer", "human")
+    problem = answer(problem, "ml.parts.1.consumer", "human")
+    summary = describe(problem)
+    assert "「天気」の段: 意思決定: なし (予測を次の段に渡す)。" in summary
+    assert "「傘」の段: 意思決定: なし (人が予測を見て決める)。" in summary
+    assert not any("意思決定しない" in text for text in summary)
+    assert "意思決定: なし (予測を次の段に渡す)。" in describe(problem, 0)
+    assert "意思決定: なし (人が予測を見て決める)。" in describe(problem, 1)
