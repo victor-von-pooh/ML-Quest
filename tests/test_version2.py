@@ -792,7 +792,7 @@ def test_screen_names() -> None:
     choices = items["action.current"]["choices"]
     assert [choice["value"] for choice in choices] == ["column"]
     assert choices[0]["fields"][0]["key"] == "column"
-    with pytest.raises(ValueError, match="lag、mean、column"):
+    with pytest.raises(ValueError, match="選択肢から選んで"):
         answer(example_problem("総菜を作る量"), "action.current",
                {"type": "median", "periods": 3})
 

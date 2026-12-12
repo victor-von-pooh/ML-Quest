@@ -1,5 +1,6 @@
 import ast
 import copy
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -185,7 +186,7 @@ def test_questions_and_answers() -> None:
         answer(problem, "no.such", 1)
     with pytest.raises(ValueError, match="数で"):
         answer(problem, "issue.kpi.current", "たくさん")
-    with pytest.raises(ValueError, match="どれか"):
+    with pytest.raises(ValueError, match="選択肢から選んで"):
         answer(problem, "ml.parts.0.task", "clustering")
     with pytest.raises(ValueError, match="「はい」か「いいえ」"):
         answer(problem, "ml.use", "yes")
@@ -778,7 +779,7 @@ def test_uplift_decision() -> None:
         assert "action.decision" in levels(
             force_decision(problem, wrong)
         )["error"]
-    with pytest.raises(ValueError, match="effect_kind"):
+    with pytest.raises(ValueError, match="「効果の渡し方」"):
         answer(problem, "action.decision", dict(decision, effect_kind="x"))
     with pytest.raises(ValueError, match="書けません"):
         answer(problem, "action.decision",
@@ -1356,3 +1357,55 @@ def test_target_source_notes() -> None:
     assert f"{part}.target.source" not in [
         item["id"] for item in check(churn)
     ]
+
+
+# 答えの種類ごとの, 確認を通らない答え (問いの ID, 答え)
+BAD_ANSWERS = [
+    ("issue.owner", ["a"]), ("issue.kpi.better", "upward"),
+    ("issue.kpi.current", "abc"), ("issue.kpi.current", "inf"),
+    ("ml.use", "yes"), ("data.source", "data.csv"),
+    ("information.columns", "a"), ("ml.parts.0.rank.user", ["a"]),
+    ("ml.parts.0.group.columns", "a"),
+    ("ml.parts.0.demand.levels", "0.1, , 0.9"),
+    ("ml.parts.0.demand.levels", 3), ("ml.parts.0.available_lag", "x"),
+    ("decomposition", "a"), ("decomposition", ["a"]),
+    ("decomposition", [{"cause": "a", "lever": "b", "ml": "yes"}]),
+    ("action.current", {"type": "median"}),
+    ("action.current", {"type": "lag", "periods": "x"}),
+    ("action.current", {"type": "lag", "periods": 0}),
+    ("action.current", {"type": "column", "column": ""}),
+    ("action.decision", "a"), ("action.decision", {"type": "other"}),
+    ("action.decision", {"type": "order", "over_cost": 1}),
+    ("action.decision", {"type": "select", "effect_kind": "other"}),
+    ("action.decision", {"type": "select", "value": "1,2"}),
+    ("action.decision", {"type": "select", "effect": 2}),
+    ("action.decision", {"type": "price", "candidates": "0.1, "}),
+    ("action.decision", {"type": "price", "candidates": [-2]}),
+]
+
+
+@pytest.mark.parametrize("key, value", BAD_ANSWERS)
+def test_answer_error_names_title(key: str, value: object) -> None:
+    """
+    答えのエラーの文が, 問いの ID や英名でなく「」で囲んだ問いの題か
+    項目の日本語の名前で欄を指し, 「」を重ねないことを確かめる関数
+
+    Parameters
+    ----------
+    key: str
+        問いの ID
+    value: object
+        確認を通らない答え
+
+    Returns
+    ----------
+    None
+    """
+    # 画面の文に ID と英名 (小文字の語) が出ない
+    with pytest.raises(ValueError) as error:
+        answer(new_problem("文"), key, value)
+    message = str(error.value)
+    assert message.startswith("「"), message
+    assert key not in message and "ml.parts" not in message, message
+    assert not re.search(r"[a-z]{2,}", message), message
+    assert "「「" not in message and "」」" not in message, message

@@ -101,6 +101,11 @@ OPTION_NAMES = {
     "reduce": "当たりを減らす", "raise": "当たりを増やす",
 }
 
+# エラーの文に出す問いの題 (損得と制約, 今のやり方, 要因と打ち手)
+DECISION_TITLE = BY_ID["action.decision"]["title"]
+CURRENT_TITLE = BY_ID["action.current"]["title"]
+LEVERS_TITLE = BY_ID["decomposition"]["title"]
+
 # 桁区切りのカンマ付きの数 (1,200,000 など)
 GROUPED_NUMBER = re.compile(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$")
 
@@ -891,19 +896,21 @@ def clean_levers(value: Any) -> Optional[list[dict]]:
     if value is None:
         return None
     if not isinstance(value, (list, tuple)):
-        raise ValueError("decomposition は要因と手の並びで答えてください。")
+        raise ValueError(f"{quoted(LEVERS_TITLE)}は要因と打ち手の並びで"
+                         "答えてください。")
     levers = []
     for item in value:
         if not isinstance(item, dict):
-            raise ValueError("decomposition の 1 行は cause、lever、ml がある"
-                             "辞書にしてください。")
+            raise ValueError(f"{quoted(LEVERS_TITLE)}の 1 行は、要因、打ち手、"
+                             "機械学習で手伝うかを持つ形にしてください。")
         cause = clean_text(item.get("cause"), "「要因」")
-        lever = clean_text(item.get("lever"), "「手」")
+        lever = clean_text(item.get("lever"), "「打ち手」")
         if not cause and not lever:
             continue
         ml = item.get("ml", False)
         if not isinstance(ml, bool):
-            raise ValueError("decomposition の ml は真偽値にしてください。")
+            raise ValueError("「機械学習で手伝うか」は「はい」か「いいえ」で"
+                             "答えてください。")
         levers.append({"cause": cause or "", "lever": lever or "", "ml": ml})
     cleaned = levers or None
 
@@ -928,20 +935,22 @@ def clean_decision(value: Any) -> Optional[dict]:
     if value is None:
         return None
     if not isinstance(value, dict):
-        raise ValueError("action.decision は辞書で答えてください。")
+        raise ValueError(
+            f"{quoted(DECISION_TITLE)}は辞書で答えてください。"
+        )
     kind = value.get("type")
     if kind not in DECISION_FIELDS:
         raise ValueError(
-            "action.decision の type は "
-            f"{'、'.join(DECISION_FIELDS)} のどれかにしてください。"
+            f"{quoted(DECISION_TITLE)}の型は選択肢から選んでください。"
         )
     options = DECISION_OPTIONS.get(kind, {})
     unknown = sorted(
         set(value) - {"type"} - set(DECISION_FIELDS[kind]) - set(options)
     )
     if unknown:
+        names = "、".join(decision_name(kind, field) for field in unknown)
         raise ValueError(
-            f"{DECISION_NAMES[kind]} には {'、'.join(unknown)} を書けません。"
+            f"{quoted(DECISION_NAMES[kind])}には{names}を書けません。"
         )
     decision: dict = {"type": kind}
     chosen = {}
@@ -951,23 +960,22 @@ def clean_decision(value: Any) -> Optional[dict]:
             continue
         if item not in choices:
             raise ValueError(
-                f"action.decision の {field} は {'、'.join(choices)} の"
-                "どれかにしてください。"
+                f"{decision_name(kind, field)}は選択肢から選んでください。"
             )
         chosen[field] = item
     for field in DECISION_FIELDS[kind]:
         item = value.get(field)
         if field in DECISION_LISTS.get(kind, ()):
-            ratios = clean_ratios(item, f"「{decision_label(kind, field)}」")
+            ratios = clean_ratios(item, decision_name(kind, field))
             if ratios is not None:
                 if any(ratio <= -1 for ratio in ratios):
                     raise ValueError(
-                        f"{decision_label(kind, field)} は全て -1 より"
+                        f"{decision_name(kind, field)}は全て -1 より"
                         "大きい数にしてください。"
                     )
                 decision[field] = ratios
             continue
-        decision_value = clean_amount(item, f"「{decision_label(kind, field)}」")
+        decision_value = clean_amount(item, decision_name(kind, field))
         if decision_value is not None:
             check_decision_range(field, decision_value, value)
             decision[field] = decision_value
@@ -976,9 +984,30 @@ def clean_decision(value: Any) -> Optional[dict]:
     return decision
 
 
-def decision_label(kind: str, field: str) -> str:
+def quoted(title: str) -> str:
     """
-    意思決定の項目を, 日本語の名前に英名を添えた形にする関数
+    エラーの文で項目を指す名前を「」で囲む関数
+
+    Parameters
+    ----------
+    title: str
+        問いの題か項目の日本語の名前
+
+    Returns
+    ----------
+    text: str
+        「」で囲んだ名前 (中の「」は『』にして重ねない)
+    """
+    # 中の「」を『』に
+    inner = title.replace("「", "『").replace("」", "』")
+    text = f"「{inner}」"
+
+    return text
+
+
+def decision_name(kind: str, field: str) -> str:
+    """
+    意思決定の項目を, エラーの文に出す日本語の名前にする関数
 
     Parameters
     ----------
@@ -989,16 +1018,17 @@ def decision_label(kind: str, field: str) -> str:
 
     Returns
     ----------
-    label: str
-        「日本語の名前 (英名)」(日本語の名前が無ければ英名だけ)
+    name: str
+        「」で囲んだ日本語の名前 (表に無い項目は要約の名前, それも無ければ
+        英名)
     """
     # 配る型の件数は配る数の上限
-    name = DECISION_LABELS.get(field)
+    label = DECISION_LABELS.get(field) or FIELD_NAMES.get(field) or field
     if kind == "treat" and field == "budget":
-        name = "配る数の上限"
-    label = f"{name} ({field})" if name else field
+        label = "配る数の上限"
+    name = quoted(label)
 
-    return label
+    return name
 
 
 def check_decision_range(field: str, number: Any, value: dict) -> None:
@@ -1029,12 +1059,12 @@ def check_decision_range(field: str, number: Any, value: dict) -> None:
     # 効果は割合なら 0 から 1, 確率の差なら -1 から 1. 他は下限だけ
     if isinstance(number, str):
         return
-    name = decision_label(value["type"], field)
+    name = decision_name(value["type"], field)
     if field == "effect":
         low = -1 if value.get("effect_kind") == "uplift" else 0
         if not low <= number <= 1:
             raise ValueError(
-                f"{name} は {low} から 1 の間の数にしてください "
+                f"{name}は {low} から 1 の間の数にしてください "
                 f"(今は {number})。"
             )
         return
@@ -1043,11 +1073,11 @@ def check_decision_range(field: str, number: Any, value: dict) -> None:
         return
     if field in DECISION_INTEGERS and not float(number).is_integer():
         raise ValueError(
-            f"{name} は整数にしてください (今は {number})。"
+            f"{name}は整数にしてください (今は {number})。"
         )
     if number < low:
         raise ValueError(
-            f"{name} は {low} 以上にしてください (今は {number})。"
+            f"{name}は {low} 以上にしてください (今は {number})。"
         )
 
 
@@ -1138,22 +1168,21 @@ def clean_baseline(problem: dict, value: Any) -> Optional[dict]:
     if not isinstance(value, dict) or value.get("type") not in [
         item["value"] for item in BASELINE_TYPES
     ]:
-        names = "、".join(item["value"] for item in BASELINE_TYPES)
-        raise ValueError(f"action.current の type は {names} のどれかにして"
+        raise ValueError(f"{quoted(CURRENT_TITLE)}は選択肢から選んで"
                          "ください。")
     kind = value["type"]
     if kind == "column":
         column = clean_text(value.get("column"), "「今のやり方の列」")
         columns = get_value(problem, "information.columns") or []
         if not column:
-            raise ValueError("今のやり方の列を書いてください。")
+            raise ValueError("「今のやり方の列」を書いてください。")
         if columns and column not in columns:
             raise ValueError(f"{column} は使えるデータの列にありません。")
         baseline: dict = {"type": kind, "column": column}
         return baseline
     periods = clean_number(value.get("periods"), "「期の数」")
     if not isinstance(periods, int) or periods < 1:
-        raise ValueError("期の数は 1 以上の整数にしてください。")
+        raise ValueError("「期の数」は 1 以上の整数にしてください。")
     baseline = {"type": kind, "periods": periods}
 
     return baseline
@@ -1178,7 +1207,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         入れる値 (空なら None)
     """
     # 種類ごとの形 (空の文字列は答えの消去). エラーの文は識別子でなく問いの題
-    key, kind = f"「{question['title']}」", question["kind"]
+    key, kind = quoted(question["title"]), question["kind"]
     if isinstance(value, str) and not value.strip() and kind != "text":
         value = None
     cleaned: Any
@@ -1200,9 +1229,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
     if kind == "choice":
         allowed = [choice["value"] for choice in question["choices"]]
         if value is not None and value not in allowed:
-            raise ValueError(
-                f"{key}は {'、'.join(allowed)} のどれかにしてください。"
-            )
+            raise ValueError(f"{key}は選択肢から選んでください。")
         return value
     if kind == "levers":
         cleaned = clean_levers(value)
@@ -1353,7 +1380,7 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
         if index == 0:
             raise ValueError("1 段目には前の段が無いので、つなぎは書けません。")
         updated = copy.deepcopy(problem)
-        label = f"「{PART_LINKS_QUESTION['title']}」"
+        label = quoted(PART_LINKS_QUESTION["title"])
         set_value(updated, key, clean_links(value, label))
         return updated
 
@@ -1400,7 +1427,7 @@ def final_part_answer(problem: dict, value: Any) -> dict:
         答えを入れた問題の設定
     """
     # 段の名前のどれか
-    value = clean_text(value, f"「{FINAL_PART_QUESTION['title']}」")
+    value = clean_text(value, quoted(FINAL_PART_QUESTION["title"]))
     names = [part_name(problem, index)
              for index in range(len(parts_of(problem)))]
     if value is not None and value not in names:
@@ -1430,10 +1457,10 @@ def part_name_answer(problem: dict, index: int, value: Any) -> dict:
         答えを入れた問題の設定 (つなぎと最終の答えの段の名前も新しい名前)
     """
     # 空と重なる名前は断る (段が 2 つ以上なら名前は必須)
-    name = clean_text(value, f"「{PART_NAME_QUESTION['title']}」")
+    name = clean_text(value, quoted(PART_NAME_QUESTION["title"]))
     name = " ".join(name.split()) if name else None
     if name is None:
-        raise ValueError("段の名前を書いてください。")
+        raise ValueError("「段の名前」を書いてください。")
     others = [part_name(problem, other)
               for other in range(len(parts_of(problem))) if other != index]
     if name in others:

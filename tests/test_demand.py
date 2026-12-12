@@ -151,7 +151,7 @@ def test_demand_answer() -> None:
         with pytest.raises(ValueError):
             answer(demand_problem(), f"{PART}.demand.levels", levels)
 
-    # エラーの文は問いの識別子でなく問いの題で項目を指す
+    # エラーの文は問いの ID でなく問いの題で項目を指す
     title = BY_ID[f"{PART}.demand.levels"]["title"]
     with pytest.raises(ValueError) as error:
         answer(demand_problem(), f"{PART}.demand.levels", "0.1, 0.9, ")
