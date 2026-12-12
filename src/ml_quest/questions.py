@@ -1158,7 +1158,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "過去の値にずらしてください。段に分けた問題では、前の段の出力"
              "をつないだ列は自動でここに入ります。"},
     {"id": "information.unknown", "section": 6, "kind": "columns",
-     "required": False, "when": COLUMN_TARGET,
+     "required": False, "when": [*COLUMN_TARGET, {"none": CONTENT_FILES}],
      "ask_when": [{"none": CONTENT_DATA}],
      "title": "予測の時点では分からない列はどれですか",
      "help": "学習に使わない列 (当日の客数など。予測のときに分からない)。"},
