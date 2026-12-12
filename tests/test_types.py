@@ -149,7 +149,7 @@ def test_former_part_offers_two_types() -> None:
     assert last == [item["value"] for item in PART_TYPES]
 
     # 前の段で選べない型はエラー
-    with pytest.raises(ValueError, match="後ろに段がある段"):
+    with pytest.raises(ValueError, match="次の段がある段"):
         apply_type(problem, 0, "uplift")
 
 
@@ -174,10 +174,13 @@ def test_changing_type_keeps_other_answers() -> None:
                 "action.decision", "ml.parts.0.evaluation.metric"):
         assert get_value(changed, key) == get_value(problem, key), key
 
-    # 時系列予測に戻すと, 型の外の答えはそのまま
+    assert part_type(changed, 0)["changed"] == []
+
+    # 時系列予測に戻すと, 型の外の答えはそのままで, 答えも元と同じ
     back = apply_type(changed, 0, "forecasting")
     assert errors_of(back) == []
     assert get_value(back, "ml.parts.0.horizon") == 1
+    assert answer_version(back) == answer_version(problem)
 
 
 def test_changed_answer_marks_type() -> None:
@@ -258,8 +261,55 @@ def test_type_before_role() -> None:
     # 他の番号と知らない型はエラー
     with pytest.raises(ValueError):
         apply_type(problem, 1, "uplift")
+    with pytest.raises(ValueError):
+        part_type(problem, True)
+    with pytest.raises(ValueError):
+        part_types(problem, "1 段目")
     with pytest.raises(ValueError, match="型はありません"):
         apply_type(problem, 0, "regression")
+    with pytest.raises(ValueError, match="型はありません"):
+        apply_type(problem, 0, ["uplift"])  # type: ignore[arg-type]
+
+
+def test_type_before_ml_use() -> None:
+    """
+    機械学習を使うと答える前に型を選んでも, 型から外れた問いが出ず,
+    元の問題を書き換えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 新しい問題にそのまま型を入れる
+    problem = new_problem("新しい問題")
+    before = copy.deepcopy(problem)
+    typed = apply_type(problem, 0, "classification")
+    assert problem == before
+    state = part_type(typed, 0)
+    assert state["value"] == "classification"
+    assert state["changed"] == []
+
+
+def test_former_flags() -> None:
+    """
+    前の段に置ける型が, 時系列予測とクラス分類だけであることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # former が真の型
+    former = [item["value"] for item in PART_TYPES if item["former"]]
+    assert former == ["forecasting", "classification"]
 
 
 def test_type_survives_parts() -> None:

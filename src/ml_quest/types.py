@@ -2,7 +2,7 @@ import copy
 from typing import Any, Optional
 
 from ml_quest.parts import parts_of, part_index
-from ml_quest.problem import PART_TYPE, active_value, answer
+from ml_quest.problem import PART_TYPE, answer, get_value
 from ml_quest.questions import (
     COLLECTS, METHODS, OUTPUTS, READY_LIBRARIES, ROLES, TARGET_KINDS,
     TARGET_SOURCES, TASKS, UNITS
@@ -212,13 +212,13 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
         return updated
 
     # 知らない型と, その段で選べない型
-    if value not in TYPES_BY_VALUE:
+    if not isinstance(value, str) or value not in TYPES_BY_VALUE:
         raise ValueError(f"「{value}」という型はありません。")
     allowed = [item["value"] for item in part_types(problem, index)]
     if value not in allowed:
         raise ValueError(
-            f"「{TYPES_BY_VALUE[value]['label']}」は、後ろに段がある段では"
-            "選べません。表の列を予測する型を選んでください。"
+            f"「{TYPES_BY_VALUE[value]['label']}」は、次の段がある段では"
+            "選べません。時系列予測かクラス分類を選んでください。"
         )
 
     # 型の答えを順に入れてから型の値
@@ -248,7 +248,7 @@ def with_type(problem: dict, index: int, value: str) -> dict:
     updated: dict
         type を書いた問題の設定
     """
-    # 段が無ければ 1 段目を作ってから書く
+    # 段が無ければ 1 段目を作ってから type の書き込み
     updated = copy.deepcopy(problem)
     ml = updated.get("ml")
     if not isinstance(ml, dict):
@@ -282,9 +282,9 @@ def matches(problem: dict, index: int, item: dict) -> bool:
     same: bool
         全ての答えが型の答えと同じなら True
     """
-    # 要らない問いの古い答えは無いものとして比べる
+    # ファイルにある答えとの比較 (機械学習を使うと答える前も同じ)
     same = all(
-        active_value(problem, f"ml.parts.{index}.{key}") == value
+        get_value(problem, f"ml.parts.{index}.{key}") == value
         for key, value in item["answers"].items()
     )
 
@@ -339,7 +339,7 @@ def part_type(problem: dict, part: int) -> dict:
     for key, value in item["answers"].items():
         name = f"ml.parts.{index}.{key}"
         state["keys"].append(name)
-        if active_value(problem, name) != value:
+        if get_value(problem, name) != value:
             state["changed"].append(name)
 
     return state
