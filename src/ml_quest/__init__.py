@@ -43,6 +43,7 @@ from ml_quest.skeleton import (
     skeleton_type
 )
 from ml_quest.table_width import table_encoding
+from ml_quest.types import PART_TYPES, apply_type, part_type, part_types
 
 __all__ = [
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASELINE_TYPES",
@@ -51,14 +52,14 @@ __all__ = [
     "FEATURES",
     "FORMAT_VERSION",
     "GROUP_ASSIGNED", "GROUP_TAKEN", "GUARD_COUNTS", "LEGACY_KEYS",
-    "METHODS", "METRICS", "MODEL_EXAMPLES", "OUTPUTS", "PART",
+    "METHODS", "METRICS", "MODEL_EXAMPLES", "OUTPUTS", "PART", "PART_TYPES",
     "PRICE_ASSIGNED", "QUESTIONS",
     "ROLES", "SCOPE_NAMES", "SECTIONS", "SENSITIVITY_FIELDS",
     "SKELETON_TYPES", "SPLITS", "TARGET_KINDS", "TARGET_SOURCES", "TASKS",
     "TERMS_PARTICLES", "THRESHOLD_NAMES", "UNITS", "UPLIFT_ASSIGNED",
     "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED", "VERSION_EXCLUDED",
     "active_value", "add_part", "answer", "answer_version", "apply_group",
-    "apply_recipe", "attach_data", "chain_of", "check",
+    "apply_recipe", "apply_type", "attach_data", "chain_of", "check",
     "check_model_contract",
     "column_model_applies", "column_model_example", "conclusion_scope",
     "content_kind_of", "dataset_answer_version",
@@ -69,7 +70,8 @@ __all__ = [
     "make_project", "merge_part",
     "model_answer_version", "model_contract", "model_example",
     "new_problem", "open_errors",
-    "origin_part", "part_outputs", "part_problem", "problem_origin",
+    "origin_part", "part_outputs", "part_problem", "part_type",
+    "part_types", "problem_origin",
     "project_error", "project_of", "prune_copies", "questions",
     "rank_encoding", "read_columns", "recipe_from", "record_project",
     "remove_part",

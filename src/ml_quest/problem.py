@@ -1623,6 +1623,9 @@ VERSION_EXCLUDED = (
     "data.source", "data.origin", "data.recipe", "data.export"
 )
 
+# 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)
+PART_TYPE = "type"
+
 
 # データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
 # データセットを作るときに読まない答え (課題, 打ち手, 意思決定と損得,
@@ -1773,7 +1776,7 @@ def version_without(
         for key in excluded:
             if key.split(".")[0] in PART_SECTIONS:
                 remove_value(part, key.split("."))
-        for key in part_excluded:
+        for key in (PART_TYPE, *part_excluded):
             remove_value(part, key.split("."))
     if not is_chained(content):
         content["format_version"] = 2
