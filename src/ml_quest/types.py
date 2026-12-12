@@ -2,7 +2,7 @@ import copy
 from typing import Any, Optional
 
 from ml_quest.parts import parts_of, part_index
-from ml_quest.problem import PART_TYPE, answer, get_value
+from ml_quest.problem import PART_TYPE, answer, get_value, upgrade_problem
 from ml_quest.questions import (
     COLLECTS, METHODS, OUTPUTS, READY_LIBRARIES, ROLES, TARGET_KINDS,
     TARGET_SOURCES, TASKS, UNITS
@@ -12,7 +12,8 @@ from ml_quest.questions import (
 MANUAL = "manual"
 
 # 段の型の定義 (画面に出す順). answers は段の中の場所から値への辞書で,
-# 入れる順 (役割が先). former は後ろに段がある段 (前の段) に置けるか
+# 入れる順 (役割が先). former は後ろに段がある段 (前の段) に置けるか.
+# unshown はカードの一覧に出さない答え
 TYPE_DEFINITIONS = [
     {"value": "forecasting", "label": "時系列予測",
      "description": "時刻の順に並んだ過去の値から、表の列の将来の値を予測する。",
@@ -22,21 +23,21 @@ TYPE_DEFINITIONS = [
                  "target.kind": "column", "task": "forecasting"}},
     {"value": "classification", "label": "クラス分類",
      "description": "表の行を、決まったクラスのどれかに分ける。2 クラス分類と"
-     "多クラス分類の両方を含み、画像のフォルダを読んだ表も含む。",
+     "多クラス分類の両方を含み、画像をフォルダの名前でクラス分けした表も含む。",
      "former": True,
      "answers": {"role": "predict", "unit": "row", "output": "class",
                  "target.source": "column", "method": "scratch",
                  "target.kind": "column", "task": "classification"}},
     {"value": "uplift", "label": "アップリフトモデリング",
-     "description": "無作為に配った記録から、行動したときとしないときの差 "
-     "(効果) を行ごとに見積もる。",
+     "description": "無作為に割り付けたデータから、介入を受けたときと受けない"
+     "ときの結果の差 (効果) を行ごとに見積もる。",
      "former": False,
      "answers": {"role": "effect", "unit": "row", "output": "effect",
                  "target.source": "intervention", "method": "scratch",
                  "autonomous": False, "collect": "log"}},
     {"value": "ready_classification", "label": "既製のモデルで画像分類",
      "description": "学習済みの画像分類のモデルを、学習せずにそのまま使う。",
-     "former": False,
+     "former": False, "unshown": ("target.kind",),
      "answers": {"role": "predict", "unit": "row", "output": "class",
                  "target.source": "none", "method": "pretrained",
                  "target.kind": "column", "ready.library": "torchvision"}},
@@ -67,8 +68,13 @@ SHOWN_NAMES = {
     "ready.library": ("既製のモデルの出どころ", READY_LIBRARIES),
 }
 
-# はいかいいえの答えの言葉
-SHOWN_FLAGS = {"autonomous": ("方策", {True: "使う", False: "使わない"})}
+# はい/いいえの問いの言葉
+SHOWN_FLAGS = {
+    "autonomous": ("行動", {True: "機械が続けて決める", False: "人が決める"})
+}
+
+# 正解を使わない型の, 正解の出どころの言葉
+NO_TARGET = "正解: 使わない"
 
 
 def shown_text(key: str, value: Any) -> str:
@@ -102,14 +108,40 @@ def shown_text(key: str, value: Any) -> str:
     return text
 
 
-# 段の型の並び (定義に, カードに出す一覧 shown を足したもの)
-PART_TYPES = [
-    {**item, "shown": [shown_text(key, value)
-                       for key, value in item["answers"].items()]}
-    for item in TYPE_DEFINITIONS
-]
+def shown_list(item: dict) -> list[str]:
+    """
+    型の定義から, カードに出す答えの一覧を作る関数
 
-# 型の値から型
+    Parameters
+    ----------
+    item: dict
+        TYPE_DEFINITIONS の 1 つ
+
+    Returns
+    ----------
+    shown: list[str]
+        「役割: 予測する」の形の文の並び (入れる答えの順)
+    """
+    # 出さない答えの除外と, 問題の種類と正解の出どころの言い換え
+    shown = []
+    for key, value in item["answers"].items():
+        if key in item.get("unshown", ()):
+            continue
+        if key == "task":
+            shown.append(f"問題の種類: {item['label']}")
+        elif key == "target.source" and value == "none":
+            shown.append(NO_TARGET)
+        else:
+            shown.append(shown_text(key, value))
+
+    return shown
+
+
+# 段の型の並び (定義に, カードに出す一覧 shown を足したもの)
+PART_TYPES = [{**item, "shown": shown_list(item)}
+              for item in TYPE_DEFINITIONS]
+
+# 型の値から, 型の定義 (PART_TYPES の 1 つ) を引く辞書
 TYPES_BY_VALUE = {item["value"]: item for item in PART_TYPES}
 
 
@@ -138,7 +170,7 @@ def type_index(problem: Any, part: int) -> int:
     """
     # 番号だけ. 段が無い問題の 0 は役割を答える前の 1 段目
     if not isinstance(part, int) or isinstance(part, bool):
-        raise ValueError(f"段の番号は整数で指定してください ({part!r})。")
+        raise ValueError(f"段の番号は整数で指定してください ({part})。")
     if not parts_of(problem) and part == 0:
         return part
     index = part_index(problem, part)
@@ -162,7 +194,7 @@ def part_types(problem: dict, part: int) -> list[dict]:
     Returns
     ----------
     types: list[dict]
-        PART_TYPES の辞書のコピーの並び (画面に出す順)
+        PART_TYPES の項目をコピーした並び (画面に出す順)
 
     Raises
     ----------
@@ -170,6 +202,7 @@ def part_types(problem: dict, part: int) -> list[dict]:
         その段が無い場合
     """
     # 最後の段でなければ前の段に置ける型だけ
+    problem = upgrade_problem(problem)
     index = type_index(problem, part)
     former = index < len(parts_of(problem)) - 1
     types = [copy.deepcopy(item) for item in PART_TYPES
@@ -206,6 +239,7 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
         知らない型, その段で選べない型, その段が無い場合
     """
     # 型を外すなら type だけを manual に
+    problem = upgrade_problem(problem)
     index = type_index(problem, part)
     if value is None:
         updated = with_type(problem, index, MANUAL)
@@ -217,7 +251,7 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
     allowed = [item["value"] for item in part_types(problem, index)]
     if value not in allowed:
         raise ValueError(
-            f"「{TYPES_BY_VALUE[value]['label']}」は、次の段がある段では"
+            f"「{TYPES_BY_VALUE[value]['label']}」は、後ろに段がある段では"
             "選べません。時系列予測かクラス分類を選んでください。"
         )
 
@@ -258,7 +292,7 @@ def with_type(problem: dict, index: int, value: str) -> dict:
         ml["parts"] = [{}]
     target = ml["parts"][index]
     if not isinstance(target, dict):
-        raise ValueError(f"{index} 番の段の形が辞書ではありません。")
+        raise ValueError(f"{index} 番の段の中身が正しくありません。")
     target[PART_TYPE] = value
 
     return updated
@@ -293,7 +327,7 @@ def matches(problem: dict, index: int, item: dict) -> bool:
 
 def part_type(problem: dict, part: int) -> dict:
     """
-    段で選んでいる型と, 型から外れた答えを返す関数
+    段で選んでいる型と, 型から外れた問いを返す関数
 
     Parameters
     ----------
@@ -307,7 +341,8 @@ def part_type(problem: dict, part: int) -> dict:
     state: dict
         value (型の値か None), chosen (type に型の値を書いてあるか),
         manual (type が manual か), keys (型が答えを入れる問いの識別子),
-        changed (keys のうち今の答えが型の答えと違うもの)
+        changed (keys のうち, ファイルにある答え (get_value) が型の答えと
+        違う問い. 型から外れた問い)
 
     Raises
     ----------
@@ -315,6 +350,7 @@ def part_type(problem: dict, part: int) -> dict:
         その段が無い場合
     """
     # 段の中の type. 段が無い問題は type も答えも無い段
+    problem = upgrade_problem(problem)
     index = type_index(problem, part)
     parts = parts_of(problem)
     stored = parts[index].get(PART_TYPE) if (

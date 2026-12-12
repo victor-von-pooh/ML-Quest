@@ -1778,11 +1778,39 @@ def version_without(
                 remove_value(part, key.split("."))
         for key in (PART_TYPE, *part_excluded):
             remove_value(part, key.split("."))
+    drop_empty_parts(content)
     if not is_chained(content):
         content["format_version"] = 2
     version = content_version(content)
 
     return version
+
+
+def drop_empty_parts(content: Any) -> None:
+    """
+    項目を除いた後に空になった段と, 空になった ml を消す関数
+
+    役割に答える前に段の型だけを書いた問題 (type だけの段) を, 段の無い
+    問題と同じバージョンにするため
+
+    Parameters
+    ----------
+    content: Any
+        問題の設定のコピー (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    # 空の段の除外と, 空になった並びと ml の消去
+    ml = content.get("ml") if isinstance(content, dict) else None
+    if not isinstance(ml, dict) or not isinstance(ml.get("parts"), list):
+        return
+    ml["parts"] = [part for part in ml["parts"] if part != {}]
+    if not ml["parts"]:
+        ml.pop("parts")
+    if not ml:
+        content.pop("ml")
 
 
 def content_version(content: Any) -> str:

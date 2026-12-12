@@ -5,9 +5,11 @@ import pytest
 from ml_quest import (
     EXAMPLES, PART_TYPES, active_value, add_part, answer, answer_version,
     apply_type, check, dataset_answer_version, example_problem, get_value,
-    merge_part, new_problem, part_problem, part_type, part_types
+    merge_part, new_problem, part_problem, part_type, part_types,
+    remove_part, upgrade_problem
 )
 from test_parts import umbrella_problem, weather_problem
+from test_version2 import v1_problem
 
 # 機械学習を使う見本の問題の名前と, 表せる型
 EXAMPLE_TYPES = {
@@ -44,8 +46,8 @@ def errors_of(problem: dict) -> list[str]:
 
 def test_examples_have_types() -> None:
     """
-    機械学習を使う見本の問題が全て型の表にあり, 型が無い段として答えから
-    その型になることを確かめる関数
+    機械学習を使う見本の問題が全て型の並びにあり, 型が無い段として答えを
+    見ると, その型になることを確認する関数
 
     Parameters
     ----------
@@ -149,8 +151,12 @@ def test_former_part_offers_two_types() -> None:
     assert last == [item["value"] for item in PART_TYPES]
 
     # 前の段で選べない型はエラー
-    with pytest.raises(ValueError, match="次の段がある段"):
+    with pytest.raises(ValueError) as caught:
         apply_type(problem, 0, "uplift")
+    assert str(caught.value) == (
+        "「アップリフトモデリング」は、後ろに段がある段では選べません。"
+        "時系列予測かクラス分類を選んでください。"
+    )
 
 
 def test_changing_type_keeps_other_answers() -> None:
@@ -354,9 +360,109 @@ def test_shown_texts() -> None:
     assert types["forecasting"]["shown"] == [
         "役割: 予測する", "1 件の単位: 行", "出力の形: 値",
         "正解の出どころ: データの列", "作り方: 一から学習",
-        "正解の種類: 表の列", "問題の種類: 時系列の予測",
+        "正解の種類: 表の列", "問題の種類: 時系列予測",
     ]
-    assert "方策: 使わない" in types["uplift"]["shown"]
+    assert "行動: 人が決める" in types["uplift"]["shown"]
+
+    # 正解を使わない型は「正解: 使わない」. 画像分類は正解の種類を出さない
+    ready = types["ready_classification"]["shown"]
+    assert "正解: 使わない" in ready
+    assert not any(text.startswith("正解の種類") for text in ready)
+    assert "target.kind" in types["ready_classification"]["answers"]
     for item in types.values():
-        assert len(item["shown"]) == len(item["answers"])
         assert item["description"].endswith("。")
+        assert not any(text.startswith("正解の出どころ: 無い")
+                       for text in item["shown"])
+
+
+def test_chained_versions_ignore_type() -> None:
+    """
+    段が 2 つ以上の問題でも, type が答えのバージョンに効かず, 2 段目を
+    1 つずつ答える形にできることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 段ごとに型を入れても, 2 段目を manual にしてもバージョンは同じ
+    problem = umbrella_problem()
+    typed = apply_type(problem, 0, "forecasting")
+    typed = apply_type(typed, 1, "classification")
+    assert answer_version(typed) == answer_version(problem)
+    manual = apply_type(typed, 1, None)
+    assert get_value(manual, "ml.parts.1.type") == "manual"
+    assert part_type(manual, 1)["manual"] is True
+    assert answer_version(manual) == answer_version(problem)
+    assert dataset_answer_version(manual) == dataset_answer_version(
+        problem
+    )
+
+
+def test_type_survives_remove_part() -> None:
+    """
+    段を消して段が 1 つに戻っても, 残った段の type が残ることを確認する
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 2 段目を消す
+    typed = apply_type(umbrella_problem(), 0, "forecasting")
+    single = remove_part(typed, 1)
+    assert get_value(single, "ml.parts.0.type") == "forecasting"
+    assert part_type(single, 0)["chosen"] is True
+
+
+def test_manual_before_role_keeps_version() -> None:
+    """
+    役割に答える前の問題を 1 つずつ答える形にしても, 答えのバージョンが
+    替わらないことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 機械学習を使うと答える前と後
+    for problem in (new_problem("a"),
+                    answer(new_problem("a"), "ml.use", True)):
+        manual = apply_type(problem, 0, None)
+        assert answer_version(manual) == answer_version(problem)
+        assert dataset_answer_version(manual) == dataset_answer_version(
+            problem
+        )
+
+
+def test_version1_problem() -> None:
+    """
+    バージョン 1 の問題でも, 今のバージョンへ移してから型を返し, 入れる
+    ことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 移した後と同じ型
+    problem = v1_problem()
+    assert part_type(problem, 0) == part_type(upgrade_problem(problem), 0)
+    manual = apply_type(problem, 0, None)
+    assert get_value(manual, "ml.parts.0.type") == "manual"
+    assert get_value(manual, "ml.parts.0.task") == "forecasting"
+    typed = apply_type(problem, 0, "forecasting")
+    assert part_type(typed, 0)["value"] == "forecasting"
