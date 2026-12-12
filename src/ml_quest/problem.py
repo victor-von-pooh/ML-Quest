@@ -875,7 +875,7 @@ def clean_names(value: Any, key: str) -> Optional[list[str]]:
 
 def clean_levers(value: Any) -> Optional[list[dict]]:
     """
-    要因と打ち手の並びの答えを確かめて返す関数
+    要因と打ち手の並びの答えを確認して返す関数
 
     Parameters
     ----------
