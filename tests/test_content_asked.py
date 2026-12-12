@@ -61,7 +61,6 @@ def test_table_still_asks_columns() -> None:
     assert asked(text) == {key: True for key in COLUMN_ASKED}
 
 
-
 def unknown_applies(problem: dict) -> bool:
     """
     予測の時点では分からない列の問いが要るかを返す関数
