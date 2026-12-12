@@ -10,7 +10,7 @@ def test_describe_action_with_verb() -> None:
     ----------
     None
     """
-    # 12/12 のテストで出た「〜を意思決定するを決める」
+    # 答えが動詞で終わっても崩れないことを見る
     problem = example_problem("解約の引き止め")
     problem = answer(problem, "action.who", "私")
     problem = answer(problem, "action.when", "予測直後。")

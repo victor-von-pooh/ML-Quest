@@ -2147,7 +2147,7 @@ def describe(
 
 def action_text(problem: dict) -> str:
     """
-    決めることを, 答えの形に依らず崩れない文にする関数
+    決めることを, 答えの形によらず崩れない文にする関数
 
     Parameters
     ----------
