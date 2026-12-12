@@ -457,7 +457,14 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
         make_project(problem, tmp_path / "blocked")
     make_project(problem, tmp_path / "accepted", accept_errors=True)
     readme = (tmp_path / "accepted" / "README.md").read_text("utf-8")
-    assert "- `verification.success`: " in readme
+
+    # 答えを消しただけの問いは, 直すところと呼ばずに別の節に題で書く
+    title = next(item["title"] for item in QUESTIONS
+                 if item["id"] == "verification.success")
+    section = readme.split("## 書き出した時点でまだ答えていない問い")[1]
+    assert f"- {title} (`verification.success`)" in section
+    assert "\n## " not in section
+    assert "直すところ" not in section
 
     # キャッシュした分析の結果 (改行のある文も 1 行の箇条に)
     inspected = {"key": inspect_key(problem), "findings": [
@@ -470,7 +477,12 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
     make_project(problem, tmp_path / "given", accept_errors=True,
                  inspected=inspected)
     readme = (tmp_path / "given" / "README.md").read_text("utf-8")
-    assert "- `data.source`: 読めない 行\n" in readme
+    unanswered, fixes = readme.split(
+        "## 書き出した時点でまだ答えていない問い"
+    )[1].split("## 書き出した時点で残っていた直すところ")
+    assert "`verification.success`" in unanswered
+    assert "- `data.source`: 読めない 行\n" in fixes
+    assert "verification.success" not in fixes
     assert "少ない" not in readme
     assert "推論の段階で問題につなげない" in readme
 
