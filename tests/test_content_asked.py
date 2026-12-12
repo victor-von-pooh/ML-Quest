@@ -28,8 +28,8 @@ def asked(problem: dict) -> dict[str, bool]:
 
 def test_image_folder_does_not_ask_columns() -> None:
     """
-    画像の分類の見本でファイルの読み込みを選ぶと, 相手をまとめる列と時刻
-    の順で分ける列を流れで問わないことを確かめる関数
+    画像の分類の見本を表のまま読むときは 2 つの問いを流れで問い, 4 種類の
+    ファイルの読み込みのどれを選んでも問わないことを確かめる関数
 
     Returns
     ----------
