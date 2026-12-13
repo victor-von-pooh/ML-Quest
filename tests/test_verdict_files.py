@@ -727,12 +727,19 @@ METRIC_CASES = {
 }
 
 
+# 選んだ指標の行を足した表の判定 (accuracy は足す前と同じ判定)
+METRIC_LEVELS = {
+    "regression": "bad", "reported_regression": "bad",
+    "classification": None, "reported_classification": None,
+    "loss": "good", "multi_regression": "bad",
+}
+
+
 @pytest.mark.parametrize("case", sorted(METRIC_CASES))
-def test_metric_rows_keep_verdict(tmp_path: Path, case: str) -> None:
+def test_metric_rows_verdict(tmp_path: Path, case: str) -> None:
     """
-    選んだ指標で正解の列ごとに比べる行を足した表でも, 今の判定が足す前の
-    表と同じになることを確かめる関数 (足した行は今の判定の数を持たないので
-    判定に使わない)
+    選んだ指標で正解の列ごとに比べる行を足した表を, ファイルから読んで
+    列ごとに判定することを確かめる関数 (accuracy は足す前の判定のまま)
 
     Parameters
     ----------
@@ -751,8 +758,15 @@ def test_metric_rows_keep_verdict(tmp_path: Path, case: str) -> None:
     after = tmp_path / "after"
     write_evaluation(before, "trivial_test", saved_rows(old))
     write_evaluation(after, "trivial_test", saved_rows(old + added))
-
-    # 判定の色, 文, 確率, 行の数の全てが同じで, 判定できている
     expected = read_verdict(before)
+    verdict = read_verdict(after)
     assert expected.level != "unknown"
-    assert read_verdict(after).to_dict() == expected.to_dict()
+    assert expected.columns == ()
+    assert verdict.columns != ()
+
+    # accuracy は判定の色, 文, 確率が足す前と同じで, 他は列ごとの判定
+    level = METRIC_LEVELS[case]
+    if level is None:
+        assert verdict.to_dict() | {"columns": []} == expected.to_dict()
+    else:
+        assert verdict.level == level

@@ -1,0 +1,506 @@
+"""
+問題の設定で選んだ指標で, 正解の列ごとに決める判定のテスト
+"""
+
+import math
+from typing import Any, Optional
+
+import pytest
+
+from ml_quest.verdict import (
+    Evaluation,
+    Verdict,
+    normal_tails,
+    skill_of,
+    verdict_of,
+)
+
+
+def judge(rows: list[dict[str, Any]]) -> Verdict:
+    """
+    評価のファイルを読んだときと同じく, 他の行にだけある列を None で
+    埋めた表で判定する関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        表の行
+
+    Returns
+    ----------
+    verdict: Verdict
+        テスト用の trivial_test の表の判定
+    """
+    # 列は全ての行の列を出た順に並べたもの (ML-Found の save_evaluation)
+    columns: list[str] = []
+    for row in rows:
+        columns += [column for column in row if column not in columns]
+    filled = [{column: row.get(column) for column in columns}
+              for row in rows]
+    evaluation = Evaluation(
+        name="trivial_test", split="test", kind="table", rows=filled,
+        total_rows=len(filled), columns=columns
+    )
+    verdict = verdict_of([evaluation])
+
+    return verdict
+
+
+def metric_row(
+    column: str, value: float, rival: float, name: str,
+    sd: Optional[float], rows: int = 547, metric: str = "mae",
+    label: str = "MAE"
+) -> dict[str, Any]:
+    """
+    選んだ指標で比べた評価の 1 行を作る関数
+
+    Parameters
+    ----------
+    column: str
+        正解の列の名前
+    value: float
+        モデルの値
+    rival: float
+        相手の値
+    name: str
+        相手の名前
+    sd: Optional[float]
+        行ごとの差の標準偏差 (None なら問題で答えた今のやり方の行)
+    rows: int = 547
+        行の数
+    metric: str = "mae"
+        指標
+    label: str = "MAE"
+        指標の画面の名前
+
+    Returns
+    ----------
+    row: dict[str, Any]
+        評価の 1 行 (差の平均はモデル - 相手)
+    """
+    row = {
+        "metric": metric, "metric_name": label, "column": column,
+        "value": value, "trivial_value": rival,
+        "diff_mean": None if sd is None else value - rival,
+        "diff_sd": sd, "rows": rows, "trivial_name": name,
+    }
+
+    return row
+
+
+def umbrella_rows() -> list[dict[str, Any]]:
+    """
+    傘の課題の 1 段目に近い表 (3 列の回帰. temp_mean は今のやり方と差が
+    無く, pressure は平均との差が小さい) を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    rows: list[dict[str, Any]]
+        metric の無い行 (列をまとめた誤差の符号検定) と, MAE の行
+    """
+    # temp_mean の今のやり方との差は, 片側の確率が 0.088 になる標準偏差
+    current = "今のやり方 (前の日と同じ)"
+    temp_sd = 0.072 * math.sqrt(547) / 1.3532
+    rows = [
+        {"rows": 547, "better_rows": 420, "worse_rows": 127,
+         "trivial_answer": "15.1, 70.2, 1013",
+         "trivial_name": "いつも列ごとの平均 (15.1, 70.2, 1013) を返す場合"},
+        {"rows": 547, "better_rows": 350, "worse_rows": 197,
+         "trivial_answer": None, "trivial_name": current},
+        metric_row("temp_mean", 2.514, 7.812, "いつも平均 (15.1) を返す場合",
+                   4.0),
+        metric_row("temp_mean", 2.514, 7.5, "いつも中央値 (15.3) を返す場合",
+                   4.0),
+        metric_row("temp_mean", 2.514, 2.442, current, temp_sd),
+        metric_row("humidity", 9.474, 12.28, "いつも平均 (70.2) を返す場合",
+                   8.0),
+        metric_row("humidity", 9.474, 12.18, current, 8.0),
+        metric_row("pressure", 4.865, 5.352, "いつも平均 (1013) を返す場合",
+                   2.0),
+        metric_row("pressure", 4.865, 6.26, current, 2.0),
+    ]
+
+    return rows
+
+
+def test_umbrella_first_stage() -> None:
+    """
+    傘の課題の 1 段目に近い表で, 全体が黄になり, 列ごとの結果が正しい
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    verdict = judge(umbrella_rows())
+    assert verdict.level == "unclear"
+    assert verdict.title == "比べる相手と差があるとは言えません"
+    assert verdict.text == (
+        "テスト用の 547 行で、問題の設定で選んだ MAE を列ごとに比べました。"
+        "temp_mean は、今のやり方 (前の日と同じ) と差があるとは言えません。"
+    )
+    assert verdict.chance == "temp_mean の差が偶然で起きる見込み: 10 回に 1 回ほど。"
+    assert verdict.p_value == pytest.approx(0.088, abs=1e-3)
+    assert verdict.rows == 547
+
+    # 列ごとの結果 (相手は差の割合が最も小さい相手)
+    temp, humidity, pressure = verdict.columns
+    assert (temp.column, temp.level, temp.small) == (
+        "temp_mean", "unclear", False
+    )
+    assert temp.trivial_name == "今のやり方 (前の日と同じ)"
+    assert temp.skill == pytest.approx(1 - 2.514 / 2.442)
+    assert (humidity.level, humidity.small) == ("good", False)
+    assert humidity.trivial_value == 12.18
+    assert humidity.skill == pytest.approx(0.222, abs=1e-3)
+    assert (pressure.level, pressure.small) == ("good", True)
+    assert pressure.trivial_name == "いつも平均 (1013) を返す場合"
+    assert pressure.skill == pytest.approx(0.091, abs=1e-3)
+    assert pressure.metric_name == "MAE"
+
+    # 応答の辞書では列ごとの結果は並び
+    data = verdict.to_dict()
+    assert isinstance(data["columns"], list)
+    assert data["columns"][2]["small"] is True
+
+
+def test_all_columns_good_and_bad_column() -> None:
+    """
+    全ての列が緑のときと, 1 つの列が赤のときの判定と文を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 全て緑 (差が小さい列があっても全体は緑. 文に出す列は確率の大きい列)
+    rows = [row for row in umbrella_rows() if row.get("column") != "temp_mean"]
+    verdict = judge(rows)
+    assert verdict.level == "good"
+    assert verdict.text is not None
+    assert verdict.text.endswith("列ごとの結果は次のとおりです。")
+    assert verdict.chance is not None
+    assert verdict.chance.startswith("pressure の差が")
+
+    # 1 つの列が相手を明らかに下回れば, 全体は赤
+    rows = umbrella_rows()
+    rows[4] = metric_row("temp_mean", 3.0, 2.442, "今のやり方 (前の日と同じ)",
+                         1.0)
+    verdict = judge(rows)
+    assert verdict.level == "bad"
+    assert verdict.title == "比べる相手を明らかに下回りました"
+    assert verdict.text is not None
+    assert "temp_mean は、今のやり方 (前の日と同じ) より悪い値です。" in (
+        verdict.text
+    )
+    assert verdict.columns[0].small is False
+
+
+def test_loss_classification() -> None:
+    """
+    cross-entropy loss を選んだ分類を, accuracy でなく loss で判定する
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    name = "いつも学習用の割合 (no 70.8%、yes 29.2%) で答える場合"
+    rows = [
+        {"rows": 548, "correct": 477, "trivial_correct": 414,
+         "trivial_answer": "no"},
+        {**metric_row("umbrella", 0.297, 0.562, name, 0.5, rows=548,
+                      metric="loss", label="cross-entropy loss"),
+         "correct": 477},
+    ]
+    verdict = judge(rows)
+    assert verdict.level == "good"
+    assert verdict.text == (
+        "テスト用の 548 行で、問題の設定で選んだ cross-entropy loss は 0.297"
+        " でした。同じ 548 行で、この値は、いつも学習用の割合 (no 70.8%、"
+        "yes 29.2%) で答える場合の 0.562 より良い値です。"
+    )
+    assert verdict.chance == "この差が偶然で起きる見込み: 1000 回に 1 回もない。"
+    (column,) = verdict.columns
+    assert column.skill == pytest.approx(1 - 0.297 / 0.562)
+    assert column.small is False
+
+    # accuracy で勝っていても, loss が相手と変わらなければ黄
+    rows[1] = {**metric_row("umbrella", 0.56, 0.562, name, 0.5, rows=548,
+                            metric="loss", label="cross-entropy loss"),
+               "correct": 477}
+    verdict = judge(rows)
+    assert verdict.level == "unclear"
+    assert verdict.text is not None
+    assert verdict.text.endswith(
+        f"{name}は 0.562 で、差があるとは言えません。"
+    )
+
+
+def test_accuracy_classification_keeps_binomial() -> None:
+    """
+    accuracy を選んだ分類は, 今の二項分布の判定のままで, 列ごとの結果
+    だけが足されることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    plain = [{"rows": 120, "correct": 102, "trivial_correct": 90,
+              "trivial_answer": "no"}]
+    added = [{**metric_row("label", 0.85, 0.75, "いつも「no」と答える場合",
+                           0.4, rows=120, metric="accuracy",
+                           label="accuracy"), "correct": 102}]
+    before = judge(plain)
+    after = judge(plain + added)
+    assert (after.level, after.title, after.text, after.chance) == (
+        before.level, before.title, before.text, before.chance
+    )
+    assert before.columns == ()
+    (column,) = after.columns
+    assert column.level == before.level == "good"
+    # 誤り率で 1 - 0.15 / 0.25 = 0.4
+    assert column.skill == pytest.approx(0.4)
+    assert column.small is False
+    assert column.p_value == before.p_value
+
+
+def test_few_rows_fall_back_to_sign_test() -> None:
+    """
+    行が 30 行未満なら, 今の符号検定で判定することを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    plain = [{"rows": 20, "better_rows": 15, "worse_rows": 5,
+              "trivial_answer": 3.2}]
+    added = [metric_row("y", 1.0, 3.0, "いつも平均 (3.2) を返す場合", 0.5,
+                        rows=20)]
+    before = judge(plain)
+    after = judge(plain + added)
+    assert after == before
+    assert after.text is not None
+    assert "誤差が小さい行が 15 行" in after.text
+
+
+def test_old_table_unchanged_and_reported_rows() -> None:
+    """
+    指標の無い前の表の判定が変わらず, 問題で答えた今のやり方の行で
+    同じ行の相手を飛ばさないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 前の表: 列が None で埋まっても, 平均の行を飛ばさずに判定する
+    rows: list[dict[str, Any]] = [
+        {"rows": 50, "better_rows": 26, "worse_rows": 24,
+         "trivial_answer": 3.0},
+        {"rows": 50, "error": 5.0, "trivial_error": 8.0,
+         "error_name": "MAE", "trivial_name": "今のやり方"},
+    ]
+    verdict = judge(rows)
+    assert verdict.level == "unclear"
+    assert verdict.columns == ()
+
+    # 選んだ指標の行: 問題で答えた今のやり方に勝っても, 平均との判定が残る
+    plain = [{"rows": 100, "better_rows": 60, "worse_rows": 40}]
+    mean = metric_row("y", 2.0, 2.05, "いつも平均 (3) を返す場合", 2.0,
+                      rows=100)
+    reported = metric_row("y", 2.0, 4.0, "今のやり方", None, rows=100)
+    verdict = judge(plain + [mean, reported])
+    assert verdict.level == "unclear"
+    assert verdict.columns[0].trivial_name == "いつも平均 (3) を返す場合"
+
+    # 問題で答えた今のやり方に負ければ赤 (確率は求めず目安と書く)
+    reported = metric_row("y", 2.0, 1.5, "今のやり方", None, rows=100)
+    verdict = judge(plain + [mean, reported])
+    assert verdict.level == "bad"
+    assert verdict.title == "比べる相手を下回りました"
+    assert verdict.p_value is None
+    assert verdict.text == (
+        "テスト用の 100 行で、問題の設定で選んだ MAE は 2 でした。"
+        "今のやり方 (1.5) より悪い値です。今のやり方の値は別のデータで"
+        "数えたので、目安です。"
+    )
+
+    # 同じ値なら「同じ値です」
+    reported = metric_row("y", 2.0, 2.0, "今のやり方", None, rows=100)
+    verdict = judge(plain + [mean, reported])
+    assert verdict.level == "bad"
+    assert verdict.text is not None
+    assert "今のやり方 (2) と同じ値です。" in verdict.text
+    assert verdict.chance is not None
+    assert verdict.chance.startswith("別のデータで数えた値との比較")
+
+
+def test_skill_and_tails() -> None:
+    """
+    差の割合と, 差の平均の片側の確率の計算を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert skill_of("mae", 1.0, 4.0) == pytest.approx(0.75)
+    assert skill_of("accuracy", 0.9, 0.8) == pytest.approx(0.5)
+    assert skill_of("mae", 0.0, 0.0) == 0.0
+    assert skill_of("mae", 1.0, 0.0) is None
+    upper, lower = normal_tails(-1.0, 10.0, 100)
+    assert upper == pytest.approx(0.1587, abs=1e-4)
+    assert upper + lower == pytest.approx(1.0)
+    assert normal_tails(0.0, 0.0, 50) == (0.5, 0.5)
+    assert normal_tails(-0.1, 0.0, 50) == (0.0, 1.0)
+
+
+def test_accuracy_rival_matches_overall() -> None:
+    """
+    accuracy の列の相手が, 全体の判定を決めた相手 (上回る側の片側の確率
+    が最も大きい相手) と同じであることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 差の割合は一番多い答えが小さいが, 確率は今のやり方 (n = 30) が大きい
+    plain = [
+        {"rows": 1000, "correct": 800, "trivial_correct": 780,
+         "trivial_answer": "no"},
+        {"rows": 30, "correct": 28, "trivial_correct": 25,
+         "trivial_name": "今のやり方 (天気予報)"},
+    ]
+    added = [
+        {**metric_row("label", 0.8, 0.78, "いつも「no」と答える場合", 0.4,
+                      rows=1000, metric="accuracy", label="accuracy"),
+         "correct": 800},
+        {**metric_row("label", 28 / 30, 25 / 30, "今のやり方 (天気予報)",
+                      0.4, rows=30, metric="accuracy", label="accuracy"),
+         "correct": 28},
+    ]
+    before = judge(plain)
+    after = judge(plain + added)
+    assert after.level == before.level == "unclear"
+    assert before.text is not None
+    assert "今のやり方 (天気予報)" in before.text
+    (column,) = after.columns
+    assert column.trivial_name == "今のやり方 (天気予報)"
+    assert column.level == "unclear"
+
+
+def test_plain_reported_loss_marks_column() -> None:
+    """
+    metric の無い行の問題で答えた今のやり方に負けて全体が赤になったとき,
+    列の結果でも負けたことが分かることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [
+        {"rows": 100, "better_rows": 80, "worse_rows": 20,
+         "trivial_answer": 3.0},
+        {"rows": 100, "error": 2.5, "trivial_error": 2.0,
+         "error_name": "RMSE", "trivial_name": "今のやり方"},
+        metric_row("y", 2.0, 4.0, "いつも平均 (3) を返す場合", 1.0,
+                   rows=100),
+    ]
+    verdict = judge(rows)
+    assert verdict.level == "bad"
+    assert verdict.title == "比べる相手を下回りました"
+    (column,) = verdict.columns
+    assert (column.column, column.level, column.metric_name) == (
+        "y", "bad", "RMSE"
+    )
+    assert (column.value, column.trivial_value) == (2.5, 2.0)
+    assert column.trivial_name == "今のやり方"
+    assert column.p_value is None
+
+    # 分類で今のやり方の accuracy に負けたときも, 列の p_value は None
+    rows = [
+        {"rows": 548, "correct": 450, "trivial_correct": 414,
+         "trivial_answer": "no"},
+        {"rows": 548, "correct": 450, "trivial_rate": 0.86,
+         "trivial_name": "今のやり方"},
+        {**metric_row("umbrella", 0.3, 0.56, "いつも学習用の割合で答える場合",
+                      0.5, rows=548, metric="loss",
+                      label="cross-entropy loss"), "correct": 450},
+    ]
+    verdict = judge(rows)
+    assert verdict.level == "bad"
+    assert verdict.p_value is not None
+    (column,) = verdict.columns
+    assert (column.metric, column.level) == ("accuracy", "bad")
+    assert column.p_value is None
+
+
+def test_broken_diff_and_small_with_reported() -> None:
+    """
+    差の値が壊れた行を飛ばすことと, 勝った問題で答えた今のやり方との
+    差の割合も「差が小さい」の印に使うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    plain = [{"rows": 100, "better_rows": 80, "worse_rows": 20}]
+    mean = metric_row("y", 2.0, 4.0, "いつも平均 (3) を返す場合", 1.0,
+                      rows=100)
+
+    # 差が文字の行は, 問題で答えた今のやり方の行として扱わずに飛ばす
+    broken = {**metric_row("y", 2.0, 1.0, "今のやり方 (前の日)", 1.0,
+                           rows=100), "diff_mean": "nan"}
+    verdict = judge(plain + [mean, broken])
+    assert verdict.level == "good"
+    assert verdict.columns[0].trivial_name == "いつも平均 (3) を返す場合"
+
+    # 今のやり方に 1% しか勝っていなければ, 判定は緑のまま印が付く
+    reported = metric_row("y", 2.0, 2.02, "今のやり方", None, rows=100)
+    verdict = judge(plain + [mean, reported])
+    assert verdict.level == "good"
+    (column,) = verdict.columns
+    assert column.small is True
+    assert column.skill == pytest.approx(0.5)
