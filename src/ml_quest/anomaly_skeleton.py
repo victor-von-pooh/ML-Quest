@@ -1001,7 +1001,8 @@ def evaluate_splits(
                    "average_precision": average_precision(scores,
                                                           part["y"])}
             experiment.logger.info(
-                f"{title}の上位 {k} 件の precision {row['precision_at_k']:.4f}, "
+                f"{title} (上位 {k} 件): Precision@K "
+                f"{row['precision_at_k']:.4f}, "
                 f"PR-AUC {row['average_precision']:.4f}"
             )
             save_evaluation(

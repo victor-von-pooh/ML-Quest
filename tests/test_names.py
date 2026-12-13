@@ -67,7 +67,8 @@ METRIC_PATTERNS = {
     "recall_at_k": r"(?<![A-Za-z])Recall(?:@\w+)?",
     "ndcg": r"(?<![A-Za-z])NDCG(?:@\w+)?",
     "ndcg_at_k": r"(?<![A-Za-z])NDCG(?:@\w+)?",
-    "precision_at_k": r"(?<![A-Za-z])Precision@\w+|上位 K 件の\s*precision",
+    "precision_at_k": (r"(?<![A-Za-z])Precision@\w+"
+                       r"|上位 \S+ 件の\s*precision"),
     "qini": r"Qini\s*の?\s*係数",
     "ari": r"調整ランド指数(?: \(ARI\))? ?の平均",
     "iou": r"(?<![A-Za-z])IoU(?![A-Za-z])",
