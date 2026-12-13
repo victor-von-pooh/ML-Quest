@@ -105,7 +105,7 @@ def test_read_verdict(tmp_path: Path) -> None:
     verdict = read_verdict(run_dir)
     assert verdict.level == "bad" and verdict.split == "valid"
     assert verdict.text == (
-        "検証用の 12 行で、accuracy は 41.7% (5/12) でした。同じ 12 行で、いつも「no」と答えるだけで "
+        "検証用の 12 行で、accuracy は 41.7% (5/12) でした。同じ 12 行で、常に「no」を返すモデルでも "
         "75.0% 当たります。"
     )
     write_evaluation(
@@ -669,10 +669,10 @@ def metric_rows(
 METRIC_CASES = {
     "regression": (
         [{"rows": 547, "better_rows": 350, "worse_rows": 197,
-          "trivial_answer": 15.2, "trivial_name": "いつも平均 (15.2) を返す場合"},
+          "trivial_answer": 15.2, "trivial_name": "常に平均値 (15.2) を返すモデル"},
          {"rows": 547, "better_rows": 300, "worse_rows": 247,
           "trivial_answer": 15.0,
-          "trivial_name": "いつも中央値 (15) を返す場合"},
+          "trivial_name": "常に中央値 (15) を返すモデル"},
          {"rows": 540, "better_rows": 260, "worse_rows": 270,
           "trivial_answer": None, "trivial_name": "今のやり方 (前の日と同じ)"}],
         metric_rows("mae", "MAE", [(2.514, 7.812, 547), (2.514, 7.7, 547),
@@ -680,7 +680,7 @@ METRIC_CASES = {
     ),
     "reported_regression": (
         [{"rows": 40, "better_rows": 30, "worse_rows": 10,
-          "trivial_answer": 3.0, "trivial_name": "いつも平均 (3) を返す場合"},
+          "trivial_answer": 3.0, "trivial_name": "常に平均値 (3) を返すモデル"},
          {"rows": 40, "error": 1.2, "trivial_error": 1.0,
           "error_name": "MAE", "trivial_name": "今のやり方"}],
         metric_rows("mae", "MAE", [(1.2, 2.0, 40)], {})
@@ -716,7 +716,7 @@ METRIC_CASES = {
     "multi_regression": (
         [{"rows": 547, "better_rows": 350, "worse_rows": 197,
           "trivial_answer": "15.2, 70.1, 1013",
-          "trivial_name": "いつも列ごとの平均 (15.2, 70.1, 1013) を返す場合"},
+          "trivial_name": "常に列ごとの平均値 (15.2, 70.1, 1013) を返すモデル"},
          {"rows": 547, "better_rows": 351, "worse_rows": 196,
           "trivial_answer": None, "trivial_name": "今のやり方 (前の日と同じ)"}],
         metric_rows("mae", "MAE", [(2.514, 7.812, 547), (2.514, 2.442, 547),

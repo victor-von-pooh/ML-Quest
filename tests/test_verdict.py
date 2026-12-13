@@ -133,7 +133,7 @@ def test_classification_levels() -> None:
     assert bad.level == "bad"
     assert bad.title == "比べる相手を明らかに下回りました"
     assert bad.text == (
-        "検証用の 12 行で、accuracy は 41.7% (5/12) でした。同じ 12 行で、いつも「no」と答えるだけで "
+        "検証用の 12 行で、accuracy は 41.7% (5/12) でした。同じ 12 行で、常に「no」を返すモデルでも "
         "75.0% 当たります。"
     )
     assert bad.chance == "この差が偶然で起きる見込み: 50 回に 1 回ほど。"
@@ -143,7 +143,7 @@ def test_classification_levels() -> None:
     unclear = judge_classification(12, 8, 9, "test", "no")
     assert unclear.level == "unclear"
     assert unclear.text == (
-        "テスト用の 12 行で、accuracy は 66.7% (8/12) でした。同じ 12 行で、いつも「no」と答える場合は "
+        "テスト用の 12 行で、accuracy は 66.7% (8/12) でした。同じ 12 行で、常に「no」を返すモデルは "
         "75.0% です。"
     )
     assert unclear.chance == "この差が偶然で起きる見込み: 3 回に 1 回ほど。"
@@ -152,8 +152,8 @@ def test_classification_levels() -> None:
     good = judge_classification(120, 102, 90, "test")
     assert good.level == "good"
     assert good.text == (
-        "テスト用の 120 行で、accuracy は 85.0% (102/120) でした。同じ 120 行で、いつも一番多い答えを"
-        "返す場合 (75.0%) を上回りました。"
+        "テスト用の 120 行で、accuracy は 85.0% (102/120) でした。同じ 120 行で、常に最頻値を返すモデル"
+        " (75.0%) を上回りました。"
     )
 
 
@@ -205,7 +205,7 @@ def test_regression_levels() -> None:
     good = judge_regression(22, 15, 5, "test", "12.3")
     assert good.level == "good"
     assert good.text == (
-        "テスト用の 22 行のうち、いつも平均 (12.3) を返す場合より誤差が"
+        "テスト用の 22 行のうち、常に平均値 (12.3) を返すモデルより誤差が"
         "小さい行が 15 行、大きい行が 5 行でした。"
     )
     # 回帰の文は 1 文で行の数を言うので「同じ N 行で、」を付けない
@@ -342,14 +342,14 @@ def test_verdict_hardest_rival() -> None:
         {"rows": 400, "better_rows": 300, "worse_rows": 100,
          "trivial_answer": 4.615},
         {"rows": 400, "better_rows": 120, "worse_rows": 260,
-         "trivial_answer": 0.0, "trivial_name": "いつも 0 を返す場合"},
+         "trivial_answer": 0.0, "trivial_name": "常に 0 を返すモデル"},
         {"rows": 400, "better_rows": 150, "worse_rows": 200,
          "trivial_answer": 0.5,
-         "trivial_name": "いつも中央値 (0.5) を返す場合"},
+         "trivial_name": "常に中央値 (0.5) を返すモデル"},
     ]
     verdict = verdict_of([table("trivial_test", "test", rows)])
     assert verdict.level == "bad"
-    assert "のうち、いつも 0 を返す場合より誤差が小さい行が 120 行" in (
+    assert "のうち、常に 0 を返すモデルより誤差が小さい行が 120 行" in (
         verdict.text or ""
     )
     assert "比べた 3 つの相手のうち、最も手強い相手と比べた結果です。" in (
