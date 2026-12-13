@@ -1672,7 +1672,7 @@ TRIVIAL_METRIC_NAMES = {
 # 指標ごとの, 結果の良し悪しの判定の表の説明に書く行ごとの差の呼び方
 # (RMSE の差は RMSE の差でなく二乗誤差の差)
 ROW_DIFFS = {
-    "mae": "絶対誤差の差", "rmse": "二乗誤差の差 (RMSE の差ではない)",
+    "mae": "絶対誤差の差", "rmse": "二乗誤差の差",
     "loss": "-log p (p は正解のクラスの確率) の差",
     "accuracy": "当たりを 1、外れを 0 にした差",
 }
@@ -2110,6 +2110,7 @@ def metric_constants(metric: Optional[str]) -> str:
         "モデルと比べる相手を比べた結果です。判定にはまだ使いません。"
         f"差はモデル − 相手で、行ごとの{ROW_DIFFS[metric]}の平均と標準"
         "偏差です。"
+        + ("RMSE の差とは違います。" if metric == "rmse" else "")
     )
     code = (
         "\n\n# 問題の設定で選んだ指標と画面の名前 (結果の良し悪しの判定の"
