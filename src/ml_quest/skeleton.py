@@ -286,8 +286,9 @@ def save_trivial(
             experiment, f"trivial_{split}", rows, split,
             description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの絶対誤差"
             "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均をいつも"
-            "返す場合と、今のやり方) より小さい行と大きい行の数。1 行が 1 つ"
-            f"の相手 (結果の良し悪しの判定に使う)。{METRIC_NOTE}"
+            "返す場合と、今のやり方) より小さい行と大きい行の数。結果の良し"
+            "悪しの判定に使うのは、指標の無い行 (1 行が 1 つの相手) だけ。"
+            f"{METRIC_NOTE}"
         )
         return
     known = y_train.double()
@@ -342,8 +343,8 @@ def save_trivial(
         description=f"{label}の分割で、モデルの絶対誤差が比べる相手 (学習用"
         "の平均、中央値、最も多い値をいつも返す場合と、今のやり方) より"
         "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
-        "誤差 (error) と並べる。1 行が 1 つの相手 (結果の良し悪しの判定"
-        f"に使う)。{METRIC_NOTE}"
+        "誤差 (error) と並べる。結果の良し悪しの判定に使うのは、指標の"
+        f"無い行 (1 行が 1 つの相手) だけ。{METRIC_NOTE}"
     )
 
 
@@ -406,8 +407,8 @@ $baseline
 '''
 
 # 列の予測の共通: 問題の設定で選んだ指標で, 正解の列ごとに比べる相手と
-# 比べた行を作る関数 (結果の良し悪しの判定の表に足す. 頭の定数は
-# training_script が書く)
+# 比べた行を作る関数 (結果の良し悪しの判定の表に足す. スクリプトの先頭の
+# 定数は training_script が書く)
 METRIC_COMMON = '''
 
 def column_names(dataset: Dataset, count: int) -> list[str]:
@@ -572,7 +573,7 @@ def column_rivals(known: torch.Tensor, mean: float) -> list:
         (呼び方, 返す値) の並び. 平均, 中央値, 最も多い値 (学習用の 1 割
         以上を占める場合) の順で, 同じ値の相手は 1 つにする
     """
-    # 0 の多い値ではいつも 0 の方が手強いので, 最も多い値も並べる
+    # 0 が多い値では, いつも 0 と答える相手が手強いので, 最も多い値も並べる
     known = known.double()
     values, counts = torch.unique(known, return_counts=True)
     found = [("平均", mean), ("中央値", float(known.median()))]
@@ -617,7 +618,7 @@ def regression_metric_rows(
         (比べられる場合), 問題で答えた今のやり方 (テスト用で, 正解の列が
         1 つの場合) の順の行. 指標が MAE と RMSE でなければ空
     """
-    # 1 列も (行の数, 1) にそろえる
+    # 1 列でも (行の数, 1) の形にそろえる
     rows: list = []
     if TRIVIAL_METRIC not in ("mae", "rmse") or y.shape[0] == 0:
         return rows
@@ -669,7 +670,7 @@ CLASSIFICATION_METRIC_ROWS = '''
 
 def share_text(share: torch.Tensor, classes: list) -> str:
     """
-    学習用のクラスの割合を, 比べる相手の名前に入れる文字にする関数
+    学習用のクラスの割合から, 比べる相手の名前に入れる文字列を作る関数
 
     Parameters
     ----------
@@ -724,8 +725,9 @@ def classification_metric_rows(
     rows: list
         cross-entropy loss はいつも学習用の割合で答える場合の 1 行.
         accuracy は一番多い答え, 今のやり方 (比べられる場合), 問題で答えた
-        今のやり方 (テスト用だけ) の順の行. どの行にも, 判定の表の他の行と
-        同じ当てた数 (correct) を添える. 指標がどちらでもなければ空
+        今のやり方 (テスト用だけ) の順の行. どの行にも, 今の行 (列を
+        まとめて数えた行) と同じ当てた数 (correct) を添える. 指標が
+        どちらでもなければ空
     """
     # 正解の列の名前と, 予測の最も大きいクラス
     rows: list = []
@@ -1077,8 +1079,9 @@ def save_trivial(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルが当てた行の数と、比べる相手 "
         "(学習用で一番多い答えをいつも返す場合と、今のやり方) が当てた行"
-        "の数。問題で答えた今のやり方の accuracy は trivial_rate。1 行が 1 つ"
-        f"の相手 (結果の良し悪しの判定に使う)。{METRIC_NOTE}"
+        "の数。問題で答えた今のやり方の accuracy は trivial_rate。結果の良し"
+        "悪しの判定に使うのは、指標の無い行 (1 行が 1 つの相手) だけ。"
+        f"{METRIC_NOTE}"
     )
 
 
@@ -1666,6 +1669,14 @@ TRIVIAL_METRIC_NAMES = {
     ),
 }
 
+# 指標ごとの, 結果の良し悪しの判定の表の説明に書く行ごとの差の呼び方
+# (RMSE の差は RMSE の差でなく二乗誤差の差)
+ROW_DIFFS = {
+    "mae": "絶対誤差の差", "rmse": "二乗誤差の差 (RMSE の差ではない)",
+    "loss": "-log p (p は正解のクラスの確率) の差",
+    "accuracy": "当たりを 1、外れを 0 にした差",
+}
+
 # 回帰と予測の指標 (step の名前, step の式, テスト用の式, 名前)
 REGRESSION_METRICS = {
     "mae": ("mae", "error.abs().mean()", "error.abs().mean()",
@@ -2078,8 +2089,7 @@ def training_script(
 
 def metric_constants(metric: Optional[str]) -> str:
     """
-    学習のスクリプトの, 結果の良し悪しの判定の表に列ごとに比べる指標の
-    定数の行を作る関数
+    学習のスクリプトに書く, 列ごとに比べる指標の定数の行を作る関数
 
     Parameters
     ----------
@@ -2096,10 +2106,10 @@ def metric_constants(metric: Optional[str]) -> str:
     # 画面の名前は ML-Quest の指標の名前 (訳さない)
     name = TRIVIAL_METRIC_NAMES.get(metric or "")
     note = "" if name is None else (
-        f"metric のある行は、問題の設定で選んだ {name} で正解の列ごとに"
-        "比べた値。value はモデルの値、trivial_value は相手の値、"
-        "diff_mean と diff_sd は行ごとの差 (モデル − 相手) の平均と標準"
-        "偏差。"
+        f"指標のある行は、問題の設定で選んだ {name} で、正解の列ごとに"
+        "モデルと比べる相手を比べた結果です。判定にはまだ使いません。"
+        f"差はモデル − 相手で、行ごとの{ROW_DIFFS[metric]}の平均と標準"
+        "偏差です。"
     )
     code = (
         "\n\n# 問題の設定で選んだ指標と画面の名前 (結果の良し悪しの判定の"

@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -872,8 +873,9 @@ def test_multi_target_regression(tmp_path: Path) -> None:
                                                     rel=1e-5)
         assert item["rows"] == len(y)
 
-    # 問題の設定で選んだ RMSE の行は, 正解の列ごとに平均, 中央値 (最も多い
-    # 値は続けた月の数だけ並びうる) の順. 値は二乗誤差の平均の平方根
+    # 問題の設定で選んだ RMSE の行は, 正解の列ごとに平均, 中央値の順.
+    # 続けた月の数 (months) は同じ値が多いので, 最も多い値の行も続くこと
+    # がある. 値は二乗誤差の平均の平方根
     added = read_metric_rows(run, "test")
     assert {item["metric"] for item in added} == {"rmse"}
     assert {item["metric_name"] for item in added} == {"RMSE"}
@@ -942,7 +944,8 @@ def test_trivial_classification_current(tmp_path: Path) -> None:
     )
 
     # 問題の設定で選んだ accuracy の行は, 今の 2 行と同じ行で数えた値.
-    # 行ごとの差は当たりの差 (1, 0, -1) で, 平均は accuracy の差
+    # 行ごとの差は, 当たりを 1, 外れを 0 にした差 (1, 0, -1) で, 平均は
+    # accuracy の差
     added = read_metric_rows(run, "test")
     assert [item["trivial_name"] for item in added] == [
         "いつも「no」と答える場合", current["trivial_name"]
@@ -1058,7 +1061,8 @@ def test_trivial_forecast_multi_current(
     assert low <= baseline["mae_baseline"] <= high
 
     # 問題の設定で選んだ MAE の行は, 正解の列ごとに, いつも同じ値を返す
-    # 相手の後に今のやり方. 今のやり方の MAE の列の平均は比べの表と同じ
+    # 相手の後に今のやり方. 今のやり方の MAE の列の平均は, 今のやり方と
+    # 比べた表 (baseline_test.json) の値と同じ
     added = read_metric_rows(run, "test")
     columns = list(dict.fromkeys(item["column"] for item in added))
     assert len(columns) == outputs
@@ -1077,3 +1081,52 @@ def test_trivial_forecast_multi_current(
     assert sum(currents) / len(currents) == pytest.approx(
         baseline["mae_baseline"], rel=1e-5
     )
+
+
+def test_loss_unseen_class_finite() -> None:
+    """
+    学習用に無いクラスが評価の行にあっても, cross-entropy loss の比べる
+    相手の値が有限になる (割合の下限 1e-12) ことを確かめる関数 (PyTorch
+    が無ければ飛ばす)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 雛形の関数だけを読み込む (データセットは名前とクラスだけの代わり)
+    torch = pytest.importorskip("torch")
+    from types import SimpleNamespace
+    from typing import Optional
+
+    from ml_quest.skeleton import CLASSIFICATION_METRIC_ROWS, METRIC_COMMON
+
+    space = {"torch": torch, "nn": torch.nn, "Optional": Optional,
+             "Dataset": SimpleNamespace, "TRIVIAL_METRIC": "loss",
+             "TRIVIAL_METRIC_NAME": "cross-entropy loss"}
+    exec(METRIC_COMMON + CLASSIFICATION_METRIC_ROWS, space)
+    dataset = SimpleNamespace(target="weather", targets=[],
+                              info={"classes": ["晴れ", "雨", "雪"]})
+
+    # 学習用は晴れと雨だけで, 評価の行に雪 (番号 2) がある
+    y_train = torch.tensor([0, 0, 0, 1])
+    y = torch.tensor([0, 1, 2])
+    output = torch.tensor([[2.0, 0.5, 0.1], [0.3, 1.5, 0.2],
+                           [0.1, 0.2, 1.0]])
+    rows = space["classification_metric_rows"](dataset, "test", output, y,
+                                               y_train, None)
+
+    # 雪の行の -log p は -log 1e-12 (約 27.6) で, 値はどれも有限
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["trivial_name"] == (
+        "いつも学習用の割合 (晴れ 75.0%、雨 25.0%、雪 0.0%) で答える場合"
+    )
+    rival = (-math.log(0.75) - math.log(0.25) - math.log(1e-12)) / 3
+    assert row["trivial_value"] == pytest.approx(rival)
+    for key in ("value", "trivial_value", "diff_mean", "diff_sd"):
+        assert math.isfinite(row[key])
+    assert row["rows"] == 3 and row["correct"] == 3
