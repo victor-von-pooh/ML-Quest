@@ -187,7 +187,8 @@ DECISION_TASKS = {
     "triage": ["classification"],
 }
 
-# 問題の設定の task に書けるタスク (列の予測のタスク. 名前は TASK_NAMES)
+# 問題の設定の task に書けるタスク (列の予測のタスク. 名前は TASK_NAMES
+# から読む)
 PART_TASKS = [item["value"] for item in TASKS]
 
 # 列の名前の並びの問い
