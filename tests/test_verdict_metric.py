@@ -8,8 +8,11 @@ from typing import Any, Optional
 import pytest
 
 from ml_quest.verdict import (
+    COLUMN_LABELS,
+    SMALL_SKILL,
     Evaluation,
     Verdict,
+    column_label,
     normal_tails,
     skill_of,
     verdict_of,
@@ -170,6 +173,11 @@ def test_umbrella_first_stage() -> None:
     data = verdict.to_dict()
     assert isinstance(data["columns"], list)
     assert data["columns"][2]["small"] is True
+
+    # 列ごとに画面に出す語も持つ (差が小さい列は差の割合を付ける)
+    assert [column["label"] for column in data["columns"]] == [
+        "差がはっきりしない", "上回る", "差が小さい (9%)"
+    ]
 
 
 def test_all_columns_good_and_bad_column() -> None:
@@ -504,3 +512,42 @@ def test_broken_diff_and_small_with_reported() -> None:
     (column,) = verdict.columns
     assert column.small is True
     assert column.skill == pytest.approx(0.5)
+    # 表の相手との割合は境以上なので, 語に割合を付けない
+    assert column.label() == "差が小さい"
+
+
+def test_column_label() -> None:
+    """
+    列ごとの判定の語を, 判定, 差が小さいか, 差の割合から決めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 判定ごとの語. 知らない判定は「判定できない」
+    assert [column_label(level, False, 0.5) for level in COLUMN_LABELS] == [
+        "上回る", "差がはっきりしない", "下回る", "判定できない"
+    ]
+    assert column_label("other", False, None) == "判定できない"
+    assert column_label(None, None, None) == "判定できない"
+
+    # 緑で差が小さい列は割合を四捨五入して付ける (画面の Math.round と同じ)
+    assert column_label("good", True, 0.125) == "差が小さい (13%)"
+    assert column_label("good", True, 0.004) == "差が小さい (0%)"
+    assert column_label("good", True, -0.05) == "差が小さい (-5%)"
+
+    # 割合が境以上か, 数でないときは割合を付けない
+    assert column_label("good", True, SMALL_SKILL) == "差が小さい"
+    assert column_label("good", True, None) == "差が小さい"
+    assert column_label("good", True, "0.1") == "差が小さい"
+    assert column_label("good", True, True) == "差が小さい"
+    assert column_label("good", True, math.nan) == "差が小さい"
+
+    # 緑でないか, small が True でなければ判定の語のまま
+    assert column_label("unclear", True, 0.1) == "差がはっきりしない"
+    assert column_label("good", "true", 0.1) == "上回る"
