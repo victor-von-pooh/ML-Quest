@@ -74,7 +74,7 @@ from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
 from ml_quest.questions import (
-    METHODS, METRICS, OUTPUTS, PART, ROLES, TARGET_SOURCES
+    METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES, TARGET_SOURCES
 )
 from ml_quest.ready_group_skeleton import (
     READY_GROUP_PHOTOS, ready_group_config, ready_group_message,
@@ -280,12 +280,14 @@ def save_trivial(
                 "trivial_answer": None,
                 "trivial_name": f"今のやり方 ({current['name']})",
             })
+        rows += regression_metric_rows(dataset, split, pred, y, y_train,
+                                       center, current)
         save_evaluation(
             experiment, f"trivial_{split}", rows, split,
             description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの絶対誤差"
             "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均をいつも"
             "返す場合と、今のやり方) より小さい行と大きい行の数。1 行が 1 つ"
-            "の相手 (結果の良し悪しの判定に使う)。"
+            f"の相手 (結果の良し悪しの判定に使う)。{METRIC_NOTE}"
         )
         return
     known = y_train.double()
@@ -332,6 +334,8 @@ def save_trivial(
             "error_name": current["metric_name"],
             "trivial_name": current["name"],
         })
+    rows += regression_metric_rows(dataset, split, pred, y, y_train,
+                                   center, current)
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
@@ -339,7 +343,7 @@ def save_trivial(
         "の平均、中央値、最も多い値をいつも返す場合と、今のやり方) より"
         "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
         "誤差 (error) と並べる。1 行が 1 つの相手 (結果の良し悪しの判定"
-        "に使う)。"
+        f"に使う)。{METRIC_NOTE}"
     )
 
 
@@ -399,6 +403,375 @@ def save_target_errors(
         "列。"
     )
 $baseline
+'''
+
+# 列の予測の共通: 問題の設定で選んだ指標で, 正解の列ごとに比べる相手と
+# 比べた行を作る関数 (結果の良し悪しの判定の表に足す. 頭の定数は
+# training_script が書く)
+METRIC_COMMON = '''
+
+def column_names(dataset: Dataset, count: int) -> list[str]:
+    """
+    正解の列の名前を, モデルの出力の列の順に返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    count: int
+        正解の列の数
+
+    Returns
+    ----------
+    names: list[str]
+        データセットの正解の列の順の名前. 名前の数が列の数と違えば
+        「列 1」「列 2」の順
+    """
+    # 正解の列が 1 つなら target, 複数なら targets
+    names = list(dataset.targets or [dataset.target])
+    if len(names) != count:
+        names = [f"列 {number + 1}" for number in range(count)]
+
+    return names
+
+
+def metric_value(values: torch.Tensor) -> float:
+    """
+    行ごとの指標の値から, 問題の設定で選んだ指標の値を求める関数
+
+    Parameters
+    ----------
+    values: torch.Tensor
+        行ごとの値 (絶対誤差, 二乗誤差, -log p か, 当たりなら 1)
+
+    Returns
+    ----------
+    value: float
+        平均 (RMSE は二乗誤差の平均の平方根)
+    """
+    # RMSE だけ平方根
+    mean = values.double().mean()
+    value = float(mean.sqrt() if TRIVIAL_METRIC == "rmse" else mean)
+
+    return value
+
+
+def metric_row(
+    model_rows: torch.Tensor, rival_rows: torch.Tensor, column: str,
+    rival: str
+) -> dict:
+    """
+    モデルと比べる相手の行ごとの値から, 評価の表の 1 行 (正解の列 ×
+    比べる相手) を作る関数
+
+    Parameters
+    ----------
+    model_rows: torch.Tensor
+        モデルの行ごとの値 (絶対誤差, 二乗誤差, -log p か, 当たりなら 1)
+    rival_rows: torch.Tensor
+        比べる相手の行ごとの値 (model_rows と同じ行)
+    column: str
+        正解の列の名前
+    rival: str
+        比べる相手の名前
+
+    Returns
+    ----------
+    row: dict
+        指標, 列, モデルと相手の値, 行ごとの差 (モデル - 相手) の平均と
+        標準偏差 (1 行なら None), 行の数, 相手の名前
+    """
+    # 行ごとの差は, モデル - 相手
+    diff = model_rows.double() - rival_rows.double()
+    row = {
+        "metric": TRIVIAL_METRIC, "metric_name": TRIVIAL_METRIC_NAME,
+        "column": column, "value": metric_value(model_rows),
+        "trivial_value": metric_value(rival_rows),
+        "diff_mean": float(diff.mean()),
+        "diff_sd": float(diff.std()) if diff.numel() > 1 else None,
+        "rows": int(diff.numel()), "trivial_name": rival,
+    }
+
+    return row
+
+
+def reported_row(
+    model_rows: torch.Tensor, reported: float, column: str, rival: str
+) -> dict:
+    """
+    問題で答えた今のやり方の値 (別のデータで数えた値) と比べる, 評価の表の
+    1 行を作る関数
+
+    Parameters
+    ----------
+    model_rows: torch.Tensor
+        モデルの行ごとの値
+    reported: float
+        問題で答えた今のやり方の値
+    column: str
+        正解の列の名前
+    rival: str
+        比べる相手の名前
+
+    Returns
+    ----------
+    row: dict
+        metric_row と同じ列. 行ごとの差は求められないので None
+    """
+    # 同じ行の相手の値が無いので, 差の平均と標準偏差は None
+    row = {
+        "metric": TRIVIAL_METRIC, "metric_name": TRIVIAL_METRIC_NAME,
+        "column": column, "value": metric_value(model_rows),
+        "trivial_value": float(reported), "diff_mean": None,
+        "diff_sd": None, "rows": int(model_rows.numel()),
+        "trivial_name": rival,
+    }
+
+    return row
+'''
+
+# 回帰と予測: 正解の列ごとに, 選んだ指標 (MAE か RMSE) で比べる相手と
+# 比べた行を作る関数
+REGRESSION_METRIC_ROWS = '''
+
+def row_errors(error: torch.Tensor) -> torch.Tensor:
+    """
+    元の単位の誤差から, 選んだ指標の行ごとの値を求める関数
+
+    Parameters
+    ----------
+    error: torch.Tensor
+        予測 - 正解
+
+    Returns
+    ----------
+    values: torch.Tensor
+        MAE なら絶対誤差, RMSE なら二乗誤差
+    """
+    # RMSE は二乗誤差の平均から求めるので, 行ごとは二乗誤差
+    error = error.double()
+    values = error.pow(2) if TRIVIAL_METRIC == "rmse" else error.abs()
+
+    return values
+
+
+def column_rivals(known: torch.Tensor, mean: float) -> list:
+    """
+    学習用の 1 つの列から, いつも同じ値を返す比べる相手を決める関数
+
+    Parameters
+    ----------
+    known: torch.Tensor
+        学習用の分割の 1 つの列の値
+    mean: float
+        その列の学習用の平均
+
+    Returns
+    ----------
+    rivals: list
+        (呼び方, 返す値) の並び. 平均, 中央値, 最も多い値 (学習用の 1 割
+        以上を占める場合) の順で, 同じ値の相手は 1 つにする
+    """
+    # 0 の多い値ではいつも 0 の方が手強いので, 最も多い値も並べる
+    known = known.double()
+    values, counts = torch.unique(known, return_counts=True)
+    found = [("平均", mean), ("中央値", float(known.median()))]
+    if counts.numel() and int(counts.max()) >= 0.1 * known.numel():
+        found.append(("最も多い値", float(values[counts.argmax()])))
+    rivals: list = []
+    for label, answer in found:
+        if all(abs(answer - value) >= 1e-9 for _, value in rivals):
+            rivals.append((label, answer))
+
+    return rivals
+
+
+def regression_metric_rows(
+    dataset: Dataset, split: str, pred: torch.Tensor, y: torch.Tensor,
+    y_train: torch.Tensor, center: float, current: Optional[dict]
+) -> list:
+    """
+    正解の列ごとに, 選んだ指標で比べる相手と比べた評価の表の行を作る関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (正解の列の名前)
+    split: str
+        評価した分割 (test か valid)
+    pred: torch.Tensor
+        元の単位の予測 (形は (行の数,) か (行の数, 正解の列の数))
+    y: torch.Tensor
+        正解 (pred と同じ形)
+    y_train: torch.Tensor
+        学習用の分割の目的の値
+    center: float
+        学習用の平均 (正解の列が複数なら列ごとの平均の tensor)
+    current: Optional[dict]
+        save_trivial の current
+
+    Returns
+    ----------
+    rows: list
+        正解の列ごとに, 学習用の平均, 中央値, 最も多い値, 今のやり方
+        (比べられる場合), 問題で答えた今のやり方 (テスト用で, 正解の列が
+        1 つの場合) の順の行. 指標が MAE と RMSE でなければ空
+    """
+    # 1 列も (行の数, 1) にそろえる
+    rows: list = []
+    if TRIVIAL_METRIC not in ("mae", "rmse") or y.shape[0] == 0:
+        return rows
+    pred = pred.reshape(y.shape[0], -1).double()
+    y = y.reshape(y.shape[0], -1).double()
+    known = y_train.reshape(y_train.shape[0], -1).double()
+    means = torch.as_tensor(center, dtype=torch.float64).reshape(-1)
+    found = (current or {}).get("splits", {}).get(split)
+    names = column_names(dataset, y.shape[1])
+
+    # 列ごとに, いつも同じ値を返す相手と今のやり方
+    for index, column in enumerate(names):
+        model_rows = row_errors(pred[:, index] - y[:, index])
+        for label, answer in column_rivals(known[:, index],
+                                           float(means[index])):
+            rows.append(metric_row(
+                model_rows, row_errors(answer - y[:, index]), column,
+                f"いつも{label} ({answer:.4g}) を返す場合"
+            ))
+        base = None
+        if found is not None:
+            base = found if found.ndim == 1 else found.iloc[:, index]
+        # 今のやり方は, その列の値が分かる行だけで比べる
+        if base is not None and bool(base.notna().any()):
+            keep = torch.tensor(base.notna().to_numpy())
+            values = torch.tensor(base[base.notna()].to_numpy(
+                dtype="float64"
+            ))
+            rows.append(metric_row(
+                model_rows[keep], row_errors(values - y[keep, index]),
+                column, f"今のやり方 ({current['name']})"
+            ))
+
+    # 問題で答えた今のやり方の値 (別のデータで数えた値. テスト用だけ)
+    reported = (current or {}).get("reported")
+    if (reported is not None and split == "test" and len(names) == 1
+            and current.get("metric") == TRIVIAL_METRIC):
+        rows.append(reported_row(
+            row_errors(pred[:, 0] - y[:, 0]), reported, names[0],
+            current["name"]
+        ))
+
+    return rows
+'''
+
+# 分類: 選んだ指標 (accuracy か cross-entropy loss) で比べる相手と比べた
+# 行を作る関数
+CLASSIFICATION_METRIC_ROWS = '''
+
+def share_text(share: torch.Tensor, classes: list) -> str:
+    """
+    学習用のクラスの割合を, 比べる相手の名前に入れる文字にする関数
+
+    Parameters
+    ----------
+    share: torch.Tensor
+        クラスの番号の順の学習用の割合
+    classes: list
+        クラスの名前 (データセットの説明の classes)
+
+    Returns
+    ----------
+    text: str
+        「 (no 70.8%、yes 29.2%) 」の形 (前後に空白). クラスが 5 つ以上
+        なら空
+    """
+    # クラスが多いと名前が長くなるので, 4 つまで
+    text = ""
+    if share.numel() <= 4:
+        parts = [
+            f"{classes[index] if index < len(classes) else index} "
+            f"{float(value):.1%}" for index, value in enumerate(share)
+        ]
+        text = f" ({'、'.join(parts)}) "
+
+    return text
+
+
+def classification_metric_rows(
+    dataset: Dataset, split: str, output: torch.Tensor, y: torch.Tensor,
+    y_train: torch.Tensor, current: Optional[dict]
+) -> list:
+    """
+    正解の列について, 選んだ指標で比べる相手と比べた評価の表の行を作る
+    関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (正解の列の名前とクラスの名前)
+    split: str
+        評価した分割 (test か valid)
+    output: torch.Tensor
+        モデルの出力 (行の数, クラスの数)
+    y: torch.Tensor
+        正解のクラスの番号
+    y_train: torch.Tensor
+        学習用の分割のクラスの番号
+    current: Optional[dict]
+        save_trivial の current
+
+    Returns
+    ----------
+    rows: list
+        cross-entropy loss はいつも学習用の割合で答える場合の 1 行.
+        accuracy は一番多い答え, 今のやり方 (比べられる場合), 問題で答えた
+        今のやり方 (テスト用だけ) の順の行. どの行にも, 判定の表の他の行と
+        同じ当てた数 (correct) を添える. 指標がどちらでもなければ空
+    """
+    # 正解の列の名前と, 予測の最も大きいクラス
+    rows: list = []
+    if TRIVIAL_METRIC not in ("accuracy", "loss") or y.shape[0] == 0:
+        return rows
+    column = column_names(dataset, 1)[0]
+    classes = dataset.info.get("classes") or []
+    pred = output.argmax(dim=1)
+    correct = int((pred == y).sum())
+
+    # cross-entropy loss: いつも学習用の割合で答える場合と比べる (学習用に
+    # 無いクラスの割合は, -log p が無限大にならない小さい値)
+    if TRIVIAL_METRIC == "loss":
+        counts = torch.bincount(y_train, minlength=output.shape[1])
+        share = counts.double() / counts.sum()
+        ce = nn.CrossEntropyLoss(reduction="none")
+        row = metric_row(
+            ce(output.double(), y), -share.clamp_min(1e-12).log()[y],
+            column, f"いつも学習用の割合{share_text(share, classes)}で"
+            "答える場合"
+        )
+        rows.append({**row, "correct": correct})
+        return rows
+
+    # accuracy: 一番多い答えと今のやり方 (そろえられた行だけ)
+    hits = (pred == y).double()
+    answer = int(torch.bincount(y_train).argmax())
+    label = classes[answer] if answer < len(classes) else answer
+    row = metric_row(hits, (y == answer).double(), column,
+                     f"いつも「{label}」と答える場合")
+    rows.append({**row, "correct": correct})
+    found = (current or {}).get("splits", {}).get(split)
+    if found is not None and bool(found.notna().any()):
+        keep = torch.tensor(found.notna().to_numpy())
+        base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
+        row = metric_row(hits[keep], (base == y[keep]).double(), column,
+                         f"今のやり方 ({current['name']})")
+        rows.append({**row, "correct": int(hits[keep].sum())})
+
+    # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)
+    reported = (current or {}).get("reported")
+    if reported is not None and split == "test":
+        row = reported_row(hits, reported, column, current["name"])
+        rows.append({**row, "correct": correct})
+
+    return rows
 '''
 
 # 回帰と予測で出力の形が分布: 水準ごとの分位点を pinball loss で学び, 0.5 の
@@ -697,13 +1070,15 @@ def save_trivial(
             "trivial_rate": float(reported), "trivial_answer": None,
             "trivial_name": current["name"],
         })
+    rows += classification_metric_rows(dataset, split, output, y, y_train,
+                                       current)
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルが当てた行の数と、比べる相手 "
         "(学習用で一番多い答えをいつも返す場合と、今のやり方) が当てた行"
         "の数。問題で答えた今のやり方の accuracy は trivial_rate。1 行が 1 つ"
-        "の相手 (結果の良し悪しの判定に使う)。"
+        f"の相手 (結果の良し悪しの判定に使う)。{METRIC_NOTE}"
     )
 
 
@@ -1278,6 +1653,19 @@ CONTENT_INPUTS = {
                    "座標. 学習に使う列の数ではない)"),
 }
 
+# 結果の良し悪しの判定の表に列ごとに比べる指標の画面の名前 (ML-Quest の
+# 指標の名前. 分類の loss は選択肢の括弧の前)
+TRIVIAL_METRIC_NAMES = {
+    "mae": METRIC_TITLES["mae"], "rmse": METRIC_TITLES["rmse"],
+    "accuracy": METRIC_TITLES["accuracy"],
+    "loss": next(
+        item["label"].split(" (")[0] for item in METRICS
+        if item["value"] == "loss" and "classification" in item.get(
+            "tasks", []
+        )
+    ),
+}
+
 # 回帰と予測の指標 (step の名前, step の式, テスト用の式, 名前)
 REGRESSION_METRICS = {
     "mae": ("mae", "error.abs().mean()", "error.abs().mean()",
@@ -1292,7 +1680,9 @@ TRIVIAL_SENTENCE = (
     "多い答え, 回帰は学習用の平均, 中央値, 最も多い値) を返した場合と比べる"
     "数を (今のやり方とも. 1 行が 1 つの相手) "
     "`evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く "
-    "(学習・評価の段階の画面が, 結果の良し悪しの判定に使う). "
+    "(学習・評価の段階の画面が, 結果の良し悪しの判定に使う). 同じ表に, "
+    "問題の設定で選んだ指標で正解の列ごとに相手と比べた値も足す (1 行が"
+    "正解の列と相手の組). "
 )
 
 # config の基準 (ML-Found のプロジェクトの形)
@@ -1678,9 +2068,48 @@ def training_script(
         body += Template(BASED_STEP).substitute(
             method=literal(method), label=literal(method_label(method))
         )
-    script = head + body + tail
+    rows = (CLASSIFICATION_METRIC_ROWS if task == "classification"
+            else REGRESSION_METRIC_ROWS)
+    script = head + metric_constants(metric) + METRIC_COMMON + rows + body
+    script += tail
 
     return script
+
+
+def metric_constants(metric: Optional[str]) -> str:
+    """
+    学習のスクリプトの, 結果の良し悪しの判定の表に列ごとに比べる指標の
+    定数の行を作る関数
+
+    Parameters
+    ----------
+    metric: Optional[str]
+        問題の設定で選んだ指標 (受け渡しの training.metric)
+
+    Returns
+    ----------
+    code: str
+        前に空行を 2 つ, 後に空行を 1 つ置いた, TRIVIAL_METRIC,
+        TRIVIAL_METRIC_NAME, METRIC_NOTE の行. 列の予測で比べられる指標
+        (mae, rmse, loss, accuracy) でなければ, どれも None か空
+    """
+    # 画面の名前は ML-Quest の指標の名前 (訳さない)
+    name = TRIVIAL_METRIC_NAMES.get(metric or "")
+    note = "" if name is None else (
+        f"metric のある行は、問題の設定で選んだ {name} で正解の列ごとに"
+        "比べた値。value はモデルの値、trivial_value は相手の値、"
+        "diff_mean と diff_sd は行ごとの差 (モデル − 相手) の平均と標準"
+        "偏差。"
+    )
+    code = (
+        "\n\n# 問題の設定で選んだ指標と画面の名前 (結果の良し悪しの判定の"
+        "表に, 正解の\n# 列ごとにこの指標で比べる相手と比べた行を足す)\n"
+        f"TRIVIAL_METRIC = {literal(metric if name else None)}\n"
+        f"TRIVIAL_METRIC_NAME = {literal(name)}\n"
+        f"METRIC_NOTE = {literal(note)}\n"
+    )
+
+    return code
 
 
 def process_task(problem: dict) -> Optional[dict]:

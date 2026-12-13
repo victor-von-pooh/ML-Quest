@@ -604,3 +604,155 @@ def test_compare_files_cached_and_limited(
     calls.clear()
     assert read_verdict(run_dir).reason == NOT_RECORDED
     assert "group_stability.json" not in calls
+
+
+def saved_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    ML-Found の save_evaluation と同じく, 全ての行に全ての列を持たせる関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        表の行 (行ごとに列が違ってよい)
+
+    Returns
+    ----------
+    saved: list[dict[str, Any]]
+        最初に現れた順の列を全て持ち, 無い値は None の行
+    """
+    columns: list[str] = []
+    for row in rows:
+        columns += [column for column in row if column not in columns]
+    saved = [{column: row.get(column) for column in columns}
+             for row in rows]
+
+    return saved
+
+
+def metric_rows(
+    metric: str, name: str, values: list[tuple[float, float, int]],
+    extra: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """
+    選んだ指標で正解の列ごとに比べる行 (雛形が足す行) を作る関数
+
+    Parameters
+    ----------
+    metric: str
+        指標 (mae, rmse, loss, accuracy)
+    name: str
+        指標の画面の名前
+    values: list[tuple[float, float, int]]
+        (モデルの値, 相手の値, 行の数) の並び. 1 つが 1 つの相手
+    extra: dict[str, Any]
+        行に足す値 (分類の correct など)
+
+    Returns
+    ----------
+    rows: list[dict[str, Any]]
+        正解の列 × 比べる相手の行
+    """
+    rows = [
+        {"metric": metric, "metric_name": name, "column": "temp_mean",
+         "value": value, "trivial_value": trivial,
+         "diff_mean": value - trivial, "diff_sd": 1.0, "rows": count,
+         "trivial_name": f"相手 {index}", **extra}
+        for index, (value, trivial, count) in enumerate(values)
+    ]
+
+    return rows
+
+
+# 今の表の行と, 選んだ指標で比べる行. 回帰 (平均, 中央値, 今のやり方),
+# 回帰で答えた今のやり方, 分類 (一番多い答え, 今のやり方), 分類で答えた
+# 今のやり方, cross-entropy loss の分類, 正解の列が複数の回帰
+METRIC_CASES = {
+    "regression": (
+        [{"rows": 547, "better_rows": 350, "worse_rows": 197,
+          "trivial_answer": 15.2, "trivial_name": "いつも平均 (15.2) を返す場合"},
+         {"rows": 547, "better_rows": 300, "worse_rows": 247,
+          "trivial_answer": 15.0,
+          "trivial_name": "いつも中央値 (15) を返す場合"},
+         {"rows": 540, "better_rows": 260, "worse_rows": 270,
+          "trivial_answer": None, "trivial_name": "今のやり方 (前の日と同じ)"}],
+        metric_rows("mae", "MAE", [(2.514, 7.812, 547), (2.514, 7.7, 547),
+                                   (2.52, 2.442, 540)], {}),
+    ),
+    "reported_regression": (
+        [{"rows": 40, "better_rows": 30, "worse_rows": 10,
+          "trivial_answer": 3.0, "trivial_name": "いつも平均 (3) を返す場合"},
+         {"rows": 40, "error": 1.2, "trivial_error": 1.0,
+          "error_name": "MAE", "trivial_name": "今のやり方"}],
+        metric_rows("mae", "MAE", [(1.2, 2.0, 40)], {})
+        + [{"metric": "mae", "metric_name": "MAE", "column": "y",
+            "value": 1.2, "trivial_value": 1.0, "diff_mean": None,
+            "diff_sd": None, "rows": 40, "trivial_name": "今のやり方"}],
+    ),
+    "classification": (
+        [{"rows": 548, "correct": 477, "trivial_correct": 414,
+          "trivial_answer": "no"},
+         {"rows": 500, "correct": 430, "trivial_correct": 420,
+          "trivial_answer": None, "trivial_name": "今のやり方 (天気予報)"}],
+        metric_rows("accuracy", "accuracy",
+                    [(477 / 548, 414 / 548, 548)], {"correct": 477})
+        + metric_rows("accuracy", "accuracy",
+                      [(430 / 500, 420 / 500, 500)], {"correct": 430}),
+    ),
+    "reported_classification": (
+        [{"rows": 548, "correct": 477, "trivial_correct": 414,
+          "trivial_answer": "no"},
+         {"rows": 548, "correct": 477, "trivial_rate": 0.8,
+          "trivial_answer": None, "trivial_name": "今のやり方"}],
+        metric_rows("accuracy", "accuracy",
+                    [(477 / 548, 414 / 548, 548), (477 / 548, 0.8, 548)],
+                    {"correct": 477}),
+    ),
+    "loss": (
+        [{"rows": 548, "correct": 477, "trivial_correct": 414,
+          "trivial_answer": "no"}],
+        metric_rows("loss", "cross-entropy loss", [(0.297, 0.562, 548)],
+                    {"correct": 477}),
+    ),
+    "multi_regression": (
+        [{"rows": 547, "better_rows": 350, "worse_rows": 197,
+          "trivial_answer": "15.2, 70.1, 1013",
+          "trivial_name": "いつも列ごとの平均 (15.2, 70.1, 1013) を返す場合"},
+         {"rows": 547, "better_rows": 351, "worse_rows": 196,
+          "trivial_answer": None, "trivial_name": "今のやり方 (前の日と同じ)"}],
+        metric_rows("mae", "MAE", [(2.514, 7.812, 547), (2.514, 2.442, 547),
+                                   (9.474, 12.28, 547), (9.474, 12.18, 547),
+                                   (4.865, 5.352, 547), (4.865, 6.26, 547)],
+                    {}),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(METRIC_CASES))
+def test_metric_rows_keep_verdict(tmp_path: Path, case: str) -> None:
+    """
+    選んだ指標で正解の列ごとに比べる行を足した表でも, 今の判定が足す前の
+    表と同じになることを確かめる関数 (足した行は今の判定の数を持たないので
+    判定に使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        METRIC_CASES の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 足す前の表と, 足した後の表 (save_evaluation と同じく全ての列を持つ)
+    old, added = METRIC_CASES[case]
+    before = tmp_path / "before"
+    after = tmp_path / "after"
+    write_evaluation(before, "trivial_test", saved_rows(old))
+    write_evaluation(after, "trivial_test", saved_rows(old + added))
+
+    # 判定の色, 文, 確率, 行の数の全てが同じで, 判定できている
+    expected = read_verdict(before)
+    assert expected.level != "unknown"
+    assert read_verdict(after).to_dict() == expected.to_dict()
