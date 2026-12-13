@@ -43,6 +43,23 @@ class ColumnVerdict:
     p_value: Optional[float]
     rows: int
 
+    def label(self) -> str:
+        """
+        列の判定を画面に出す語にする関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        label: str
+            column_label の語
+        """
+        label = column_label(self.level, self.small, self.skill)
+
+        return label
+
 
 @dataclass(frozen=True)
 class Verdict:
@@ -78,9 +95,12 @@ class Verdict:
         data: dict[str, Any]
             項目の名前から値
         """
-        # 列ごとの結果は JSON の配列にする並び
+        # 列ごとの結果は JSON の配列にする並び. 列ごとに画面に出す語も足す
         data = asdict(self)
-        data["columns"] = list(data["columns"])
+        data["columns"] = [
+            {**column, "label": verdict.label()}
+            for column, verdict in zip(data["columns"], self.columns)
+        ]
 
         return data
 
@@ -153,6 +173,14 @@ MIN_METRIC_ROWS = 30
 
 # 緑の列に「差が小さい」の印を付ける差の割合の境
 SMALL_SKILL = 0.2
+
+# 列ごとの判定の語と, 緑で差が小さい列の語 (学習・評価の段階の列の表と,
+# 推論の段階の結論の画面で同じ語にするため. 呼ぶ側は写さずにここから読む)
+COLUMN_LABELS: dict[str, str] = {
+    "good": "上回る", "unclear": "差がはっきりしない", "bad": "下回る",
+    "unknown": "判定できない",
+}
+SMALL_LABEL = "差が小さい"
 
 # 「N 回に 1 回ほど」の N の候補と, これを超えると「もない」とする回数
 CHANCE_STEPS = (1, 2, 3, 5, 10, 20, 50, 100, 1000)
@@ -1161,6 +1189,48 @@ def metric_rows_of(rows: list[dict[str, Any]]) -> list[MetricRow]:
             found.append(entry)
 
     return found
+
+
+def column_label(level: Any, small: Any, skill: Any) -> str:
+    """
+    列ごとの判定を画面に出す語にする関数
+
+    応答の辞書の値 (保存した判定を読み直したものを含む) でも呼べるよう,
+    引数の型は確認してから使う
+
+    Parameters
+    ----------
+    level: Any
+        列の判定 (good, unclear, bad, unknown. 他の値は unknown とみなす)
+    small: Any
+        差が小さいか (True のときだけ差が小さいとみなす)
+    skill: Any
+        判定に使った相手との差の割合 (数でなければ割合を出さない)
+
+    Returns
+    ----------
+    label: str
+        緑で差が小さい列は「差が小さい (12%)」. 差の割合が SMALL_SKILL
+        以上なら (問題で答えた今のやり方との差で小さいとしたとき)
+        割合を付けない「差が小さい」. 他は COLUMN_LABELS の語
+    """
+    if level == "good" and small is True:
+        number = (
+            float(skill)
+            if isinstance(skill, (int, float)) and not isinstance(skill, bool)
+            else math.nan
+        )
+        # 表の相手との割合が境以上のときに割合を出すと, 「差が小さい
+        # (35%)」のように境と食い違うため, 割合を付けない
+        label = (
+            f"{SMALL_LABEL} ({math.floor(number * 100 + 0.5)}%)"
+            if math.isfinite(number) and number < SMALL_SKILL
+            else SMALL_LABEL
+        )
+    else:
+        label = COLUMN_LABELS.get(str(level), COLUMN_LABELS["unknown"])
+
+    return label
 
 
 def skill_of(metric: str, value: float, trivial: float) -> Optional[float]:
