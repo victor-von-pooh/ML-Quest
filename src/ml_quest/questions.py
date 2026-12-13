@@ -157,8 +157,8 @@ CONTENT_DATA = [{"id": "data.loader", "in": list(CONTENT_LOADERS)},
 # 文の列を文として読む設定は, 表の列があるので含めない
 CONTENT_FILES = [{"id": "data.loader", "in": list(CONTENT_LOADERS)}]
 
-# ファイルの読み込みの一覧の, ID のような列 (ファイルの場所と中身のハッシュ.
-# ML-EDA の読み込みの列の名前). 使ってはいけない列を問わない代わりに,
+# ファイル一覧にある, ID のような列 (ファイルの場所と中身のハッシュ.
+# ML-EDA が読み込むときの列の名前). 使ってはいけない列を問わない代わりに,
 # 受け渡しの drop に自動で入れる
 FILE_ID_COLUMNS = ("path", "file", "digest")
 

@@ -4,13 +4,34 @@ import sys
 import pytest
 
 from ml_quest import (
-    answer, attach_data, example_problem, handoff, inspect_data, questions
+    answer, attach_data, check, example_problem, handoff, inspect_data,
+    questions
 )
 from ml_quest.questions import CONTENT_LOADERS
 
 # 図形の画像の置き方は, 見本の学習のテストと同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_examples_train import write_shapes  # noqa: E402
+
+
+def shapes_table() -> dict:
+    """
+    図形の写真の仕分けの見本を, 読み込みの名前を外して表のまま読む形にする
+    関数 (ファイル一覧の列を予測の時点で分かる列に答える)
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    # 見本は画像のフォルダとして読むので, 読み込みの名前を外す
+    problem = example_problem("図形の写真の仕分け (自前の学習)")
+    problem["data"]["loader"] = None
+    problem = answer(problem, "information.known",
+                     ["width", "height", "channels", "mode", "format",
+                      "bytes"])
+
+    return problem
 
 # 表の列のあるデータでだけ流れで問う 2 つの問い
 COLUMN_ASKED = ("ml.parts.0.group_column", "ml.parts.0.split_time_column")
@@ -47,7 +68,7 @@ def test_image_folder_does_not_ask_columns() -> None:
     None
     """
     # 表のままなら問い, 画像などのファイルの読み込みなら問わない
-    problem = example_problem("図形の写真の仕分け (自前の学習)")
+    problem = shapes_table()
     assert asked(problem) == {key: True for key in COLUMN_ASKED}
     for loader in CONTENT_LOADERS:
         files = answer(problem, "data.source", "/data/x")
@@ -103,7 +124,7 @@ def test_file_loaders_hide_unknown_columns() -> None:
     None
     """
     # 表のままなら出し, 4 種類のファイルの読み込みなら出さない
-    problem = example_problem("図形の写真の仕分け (自前の学習)")
+    problem = shapes_table()
     assert unknown_applies(problem)
     for loader in CONTENT_LOADERS:
         files = answer(problem, "data.source", "/data/x")
@@ -140,15 +161,15 @@ def forbidden_applies(problem: dict) -> bool:
 
 def test_file_loaders_hide_forbidden_columns() -> None:
     """
-    使ってはいけない列の問いを, ファイルの読み込みでは出さず, 表と表の中の
-    文の列を読む問題では出すことを確かめる関数
+    使ってはいけない列の問いを, ファイルの読み込みでは出さず, 表の問題と,
+    表の中の文の列を読む問題では出すことを確かめる関数
 
     Returns
     ----------
     None
     """
     # 表のままなら出し, 4 種類のファイルの読み込みなら出さない
-    problem = example_problem("図形の写真の仕分け (自前の学習)")
+    problem = shapes_table()
     assert forbidden_applies(problem)
     for loader in CONTENT_LOADERS:
         files = answer(problem, "data.source", "/data/x")
@@ -192,8 +213,9 @@ def test_file_loaders_drop_id_columns() -> None:
 
     # 表として読むなら自動では入れず, 使ってはいけない列の答えと決めて
     # いない列 (path) を入れる
-    table = answer(problem, "information.forbidden", ["digest"])
+    table = answer(shapes_table(), "data.source", "/data/shapes.csv")
     table["data"]["loader"] = "csv"
+    table = answer(table, "information.forbidden", ["digest"])
     assert handoff(table)["data"]["drop"] == ["digest", "path"]
 
 
@@ -223,3 +245,20 @@ def test_image_folder_suggests_no_forbidden(tmp_path: Path) -> None:
     ids = {item["id"] for item in found["suggestions"]}
     assert "information.forbidden" not in ids
     assert handoff(problem)["data"]["drop"] == ["path", "digest"]
+
+
+def test_image_example_opens_clean() -> None:
+    """
+    図形の写真の仕分けの見本を, データを入れる前に開いた直後から, 確認が
+    空で, 使ってはいけない列の問いも出ないことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 見本は画像のフォルダとして読む形で開く
+    problem = example_problem("図形の写真の仕分け (自前の学習)")
+    assert problem["data"]["loader"] == "image_folder"
+    assert check(problem) == []
+    assert not forbidden_applies(problem)
+    assert not unknown_applies(problem)
