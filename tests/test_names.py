@@ -71,7 +71,7 @@ METRIC_PATTERNS = {
     "qini": r"Qini\s*の?\s*係数",
     "ari": r"調整ランド指数(?: \(ARI\))?",
     "iou": r"(?<![A-Za-z])IoU(?![A-Za-z])",
-    # 学習の loss の 2 乗の Chamfer は指標ではないので除く
+    # loss にある 2 乗の Chamfer は指標ではないので除く
     "chamfer": r"(?<!2 乗の )(?<!2 乗の距離の )Chamfer(?: 距離)?(?! の loss)",
     "average_precision": r"PR-AUC|(?<![A-Za-z_])average precision",
     "silhouette": r"シルエット(?:の)?係数",
@@ -179,8 +179,9 @@ def test_part_task_check_ignores_other_tasks():
 
 def test_eda_task_names_match():
     """
-    ML-EDA の正解を先へずらせないタスクの名前 (ML-EDA は ML-Quest に依存
-    しないのでコピーを持つ) は, 表の名前と同じ (ML-EDA が無ければ飛ばす)
+    目的変数を先へずらす手順 (lead) を使えないタスクの名前 (ML-EDA の
+    NO_LEAD_TASK_NAMES) が, 表の名前と同じことを確かめる. ML-EDA は
+    ML-Quest に依存しないので名前のコピーを持つ. ML-EDA が無ければ飛ばす
     """
     pipeline = pytest.importorskip("ml_eda.pipeline")
     for task, name in pipeline.NO_LEAD_TASK_NAMES.items():
