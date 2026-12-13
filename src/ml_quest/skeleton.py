@@ -557,7 +557,7 @@ def row_errors(error: torch.Tensor) -> torch.Tensor:
 
 def column_rivals(known: torch.Tensor, mean: float) -> list:
     """
-    学習用の 1 つの列から, 常に同じ値を返す比べる相手を決める関数
+    学習用の 1 つの列から, 常に同じ値を返すモデル (比べる相手) を決める関数
 
     Parameters
     ----------
@@ -572,7 +572,7 @@ def column_rivals(known: torch.Tensor, mean: float) -> list:
         (呼び方, 返す値) の並び. 平均値, 中央値, 最頻値 (学習用の 1 割
         以上を占める場合) の順で, 同じ値の相手は 1 つにする
     """
-    # 0 が多い値では, 常に 0 を返す相手が手強いので, 最頻値も並べる
+    # 0 が多い値では, 常に 0 を返すモデルが手強いので, 最頻値も並べる
     known = known.double()
     values, counts = torch.unique(known, return_counts=True)
     found = [("平均値", mean), ("中央値", float(known.median()))]
