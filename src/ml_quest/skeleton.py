@@ -286,9 +286,8 @@ def save_trivial(
             experiment, f"trivial_{split}", rows, split,
             description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの絶対誤差"
             "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均をいつも"
-            "返す場合と、今のやり方) より小さい行と大きい行の数。結果の良し"
-            "悪しの判定に使うのは、指標の無い行 (1 行が 1 つの相手) だけ。"
-            f"{METRIC_NOTE}"
+            "返す場合と、今のやり方) より小さい行と大きい行の数。指標の無い"
+            f"行は、1 行が 1 つの相手です。{METRIC_NOTE}"
         )
         return
     known = y_train.double()
@@ -343,8 +342,8 @@ def save_trivial(
         description=f"{label}の分割で、モデルの絶対誤差が比べる相手 (学習用"
         "の平均、中央値、最も多い値をいつも返す場合と、今のやり方) より"
         "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
-        "誤差 (error) と並べる。結果の良し悪しの判定に使うのは、指標の"
-        f"無い行 (1 行が 1 つの相手) だけ。{METRIC_NOTE}"
+        "誤差 (error) と並べる。指標の無い行は、1 行が 1 つの相手です。"
+        f"{METRIC_NOTE}"
     )
 
 
@@ -1079,9 +1078,8 @@ def save_trivial(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルが当てた行の数と、比べる相手 "
         "(学習用で一番多い答えをいつも返す場合と、今のやり方) が当てた行"
-        "の数。問題で答えた今のやり方の accuracy は trivial_rate。結果の良し"
-        "悪しの判定に使うのは、指標の無い行 (1 行が 1 つの相手) だけ。"
-        f"{METRIC_NOTE}"
+        "の数。問題で答えた今のやり方の accuracy は trivial_rate。指標の"
+        f"無い行は、1 行が 1 つの相手です。{METRIC_NOTE}"
     )
 
 
@@ -2107,7 +2105,7 @@ def metric_constants(metric: Optional[str]) -> str:
     name = TRIVIAL_METRIC_NAMES.get(metric or "")
     note = "" if name is None else (
         f"指標のある行は、問題の設定で選んだ {name} で、モデルと相手を"
-        "正解の列ごとに比べた結果です。判定にはまだ使いません。"
+        "正解の列ごとに比べた結果です。"
         f"差はモデル − 相手で、行ごとの {ROW_DIFFS[metric]} の平均と標準"
         "偏差です。"
         + ("RMSE の差とは違います。" if metric == "rmse" else "")
