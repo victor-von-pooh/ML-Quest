@@ -1,6 +1,8 @@
 from typing import Any, Optional
 
-from ml_quest.problem import active_value, answer, new_problem
+from ml_quest.problem import (
+    active_value, answer, new_problem, set_value
+)
 from ml_quest.questions import PART
 
 # 問題の例の答え (架空の課題. 問いの順). テストと画面の E2E テストで使う.
@@ -170,9 +172,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.positive", "circle"),
         (f"{PART}.baseline", "担当が 1 枚ずつ見て分ける"),
         (f"{PART}.consumer", "human"),
-        ("information.known", ["width", "height", "channels", "mode",
-                               "format", "bytes"]),
-        ("information.forbidden", ["path", "digest"]),
         ("action.decision", {"type": "none"}),
         (f"{PART}.evaluation.metric", "loss"),
         (f"{PART}.evaluation.link", "確率の当たりがよいほど、仕分けの間違いと"
@@ -407,6 +406,11 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
     ],
 }
 
+# データを入れる前から読み込みの名前を持つ問題の例 (ML-EDA の読み込みの名前).
+# 画像の問題の例は, 開いた直後から画像のフォルダとして扱い, ファイル一覧の
+# 列を問わない
+EXAMPLE_LOADERS = {"図形の写真の仕分け (自前の学習)": "image_folder"}
+
 
 def example_problem(name: str) -> dict:
     """
@@ -428,6 +432,8 @@ def example_problem(name: str) -> dict:
     problem = new_problem(name)
     for key, value in EXAMPLES[name]:
         problem = answer(problem, key, value)
+    if name in EXAMPLE_LOADERS:
+        set_value(problem, "data.loader", EXAMPLE_LOADERS[name])
 
     return problem
 

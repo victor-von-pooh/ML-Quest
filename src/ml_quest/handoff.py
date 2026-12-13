@@ -23,8 +23,9 @@ from ml_quest.problem import (
     get_value, inline, upgrade_problem
 )
 from ml_quest.questions import (
-    CONSUMERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS, GROUP_STABILITIES,
-    GUARD_COUNTS, METRICS, PART, ROLES, TASKS
+    CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS,
+    FILE_ID_COLUMNS, GROUP_STABILITIES, GUARD_COUNTS, METRICS, PART, ROLES,
+    TASKS
 )
 from ml_quest.requirements import required_features
 
@@ -1961,7 +1962,10 @@ def drop_columns(problem: dict) -> list[str]:
     入れた場合は落とさない (確認が注意を出す). 分かる列を答えたときは,
     使ってよいか決めていない列も落とす (分かる列は学習に使ってよい列
     なので, それ以外を使うと答えが漏れうるため. 相手をまとめる列は
-    分割に使うので残す)
+    分割に使うので残す). 画像, 文, 音声, 点群のファイルの読み込みでは,
+    ファイル一覧の ID のような列 (FILE_ID_COLUMNS) も落とす (使っては
+    いけない列を問わないため. 予測の時点で分かる列も問わないので, 分かる
+    列の答えに関わらず落とす)
 
     Parameters
     ----------
@@ -1973,7 +1977,8 @@ def drop_columns(problem: dict) -> list[str]:
     drop: list[str]
         落とす列 (重ならない. 目的の列は含めない)
     """
-    # 分からない列, 使ってはいけない列, 今のやり方の列, 決めていない列の順
+    # 分からない列, 使ってはいけない列, 今のやり方の列, 決めていない列,
+    # ファイル一覧の ID のような列の順
     value = active_value
     names = ((value(problem, "information.unknown") or [])
              + (value(problem, "information.forbidden") or []))
@@ -1986,6 +1991,11 @@ def drop_columns(problem: dict) -> list[str]:
         group = value(problem, f"{PART}.group_column")
         names = names + [name for name in undecided_columns(problem)
                          if name != group]
+    loader = get_value(problem, "data.loader")
+    if isinstance(loader, str) and loader in CONTENT_LOADERS:
+        columns = value(problem, "information.columns") or []
+        names = names + [name for name in columns
+                         if name in FILE_ID_COLUMNS]
     targets = [value(problem, f"{PART}.target.column"),
                *(value(problem, f"{PART}.target.extra") or [])]
     drop = []
