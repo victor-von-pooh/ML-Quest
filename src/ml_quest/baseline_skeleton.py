@@ -6,6 +6,7 @@ from typing import Any, Callable, Optional
 from ml_quest.bridge import recipe_from
 from ml_quest.check import reported_range
 from ml_quest.data import content_kind
+from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value, applies, get_value, questions
 from ml_quest.questions import BY_ID, METRICS, METRIC_TITLES, PART
 
@@ -655,8 +656,8 @@ REPORTED_METRICS = {
 
 # 回帰と予測の指標 (名前, 式, 名前の文)
 METRIC_EXPRESSIONS = {
-    "mae": ("error.abs().mean()", "MAE"),
-    "rmse": ("error.pow(2).mean().sqrt()", "RMSE"),
+    "mae": ("error.abs().mean()", METRIC_NAMES["mae"]),
+    "rmse": ("error.pow(2).mean().sqrt()", METRIC_NAMES["rmse"]),
 }
 
 

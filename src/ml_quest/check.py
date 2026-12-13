@@ -2,6 +2,7 @@ import math
 import re
 from typing import Any, Optional
 
+from ml_quest.names import TASK_NAMES
 from ml_quest.parts import (
     PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
     part_key, part_name, part_outputs, part_problem, parts_of
@@ -16,8 +17,8 @@ from ml_quest.questions import (
     FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES, GROUP_TAKEN, GUARD_COUNTS,
     HORIZON_MODES, METHODS, METRICS, NOT_COUNTED, OUTPUTS, PART,
     PRICE_ASSIGNED, QUESTIONS, READY_LIBRARIES, ROLES, SIMULATORS,
-    TARGET_KINDS, TARGET_SOURCES, TERMS_PARTICLES, UNITS, UPLIFT_ASSIGNED,
-    UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
+    TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
+    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 
 # その他の指標の名前 (学習の記録の名前と曲線のファイルの名前)
@@ -186,9 +187,8 @@ DECISION_TASKS = {
     "triage": ["classification"],
 }
 
-# タスクの名前
-TASK_NAMES = {"classification": "分類", "regression": "回帰",
-              "forecasting": "時系列の予測"}
+# 問題の設定の task に書けるタスク (列の予測のタスク. 名前は TASK_NAMES)
+PART_TASKS = [item["value"] for item in TASKS]
 
 # 列の名前の並びの問い
 COLUMN_LISTS = ["information.columns", f"{PART}.series_by",
@@ -439,7 +439,7 @@ def check_shape(problem: dict) -> list[dict]:
         found.append(finding("error", "ml.constraints",
                              "ml.constraints は文の並びにしてください"))
     task = get_value(problem, f"{PART}.task")
-    if isinstance(task, str) and task not in TASK_NAMES:
+    if isinstance(task, str) and task not in PART_TASKS:
         found.append(finding("error", f"{PART}.task",
                              f"タスクの {task} は知らないタスクです"))
     metric = get_value(problem, f"{PART}.evaluation.metric")

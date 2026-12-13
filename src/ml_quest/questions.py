@@ -1,5 +1,7 @@
 from typing import Any
 
+from ml_quest.names import METRIC_NAMES, TASK_NAMES
+
 # 問題の設定の 10 の節 (上から順に決める. 各節は次の節の根拠)
 SECTIONS = {
     1: "課題",
@@ -175,9 +177,8 @@ REPORTED_BASELINE = [
 
 # 問いの題で名指す, 最良を選ぶ指標の短い名前 (title_metric の問いの
 # 「この指標」を置き換える)
-METRIC_TITLES = {"accuracy": "accuracy", "mae": "MAE",
-                 "rmse": "RMSE", "iou": "IoU",
-                 "chamfer": "Chamfer 距離"}
+METRIC_TITLES = {metric: METRIC_NAMES[metric]
+                 for metric in ("accuracy", "mae", "rmse", "iou", "chamfer")}
 
 # 守る指標を問う場合 (クラスタリングの役割では要らない. 群は人が解釈して
 # 使い, 使われたかは運用の後に見るため)
@@ -524,12 +525,35 @@ DECISION_TYPES = [
 # タスクの選択肢
 TASKS = [
     {"value": "classification",
-     "label": "分類 (どれに当たるか。解約するか、不良か)"},
+     "label": f"{TASK_NAMES['classification']} (どれに当たるか。解約するか、"
+     "不良か)"},
     {"value": "regression",
-     "label": "回帰 (値。時刻の順に関係なく、行ごとの値)"},
+     "label": f"{TASK_NAMES['regression']} (値。時刻の順に関係なく、行ごとの"
+     "値)"},
     {"value": "forecasting",
-     "label": "時系列の予測 (時刻の順に、過去の値から先の値)"},
+     "label": f"{TASK_NAMES['forecasting']} (時刻の順に、過去の値から先の"
+     "値)"},
 ]
+
+
+def metric_label(metric: str, note: str) -> str:
+    """
+    最良を選ぶ指標の選択肢の文を作る
+
+    Parameters
+    ----------
+    metric : str
+        指標の値 (METRIC_NAMES のキー)
+    note : str
+        名前の後ろの括弧に入れる説明 (良い向きなど)
+
+    Returns
+    -------
+    str
+        「<指標の名前> (<説明>)」の文
+    """
+    return f"{METRIC_NAMES[metric]} ({note})"
+
 
 # 最良のモデルを選ぶ指標. fits は合う役割, 正解の種類, タスク, 正解の
 # 出どころの組の並び (kinds, tasks, sources が無ければ問わない). better は大きいほど良いか小さい
@@ -539,66 +563,83 @@ TASKS = [
 # 監視する名前は同じ valid/loss なので値も同じ). 選択肢は questions の choices (今の答えで絞り, 同じ値は
 # 1 つ) の利用. reward は方策の既定なので, 方策の選択肢の先頭
 METRICS = [
-    {"value": "accuracy", "label": "accuracy (大きいほど良い)",
+    {"value": "accuracy", "label": metric_label("accuracy", "大きいほど良い"),
      "tasks": ["classification"], "better": "higher",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
-    {"value": "loss", "label": "cross-entropy loss (小さいほど良い。確率で"
-     "行動を決めるなら)", "tasks": ["classification"],
+    {"value": "loss", "label": "cross-entropy " + metric_label(
+         "loss", "小さいほど良い。確率で行動を決めるなら"
+     ), "tasks": ["classification"],
      "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
-    {"value": "mae", "label": "MAE (小さいほど良い)",
+    {"value": "mae", "label": metric_label("mae", "小さいほど良い"),
      "tasks": ["regression", "forecasting"], "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]},
               {"role": "effect", "policy": False, "varied": ["price"]},
               {"role": "predict", "kinds": ["demand"]}]},
-    {"value": "rmse", "label": "RMSE (小さいほど良い)",
+    {"value": "rmse", "label": metric_label("rmse", "小さいほど良い"),
      "tasks": ["regression", "forecasting"],
      "better": "lower",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]}]},
-    {"value": "reward", "label": "報酬 (評価のエピソードの報酬の和の平均。"
-     "大きいほど良い。方策の既定)", "better": "higher",
+    {"value": "reward", "label": metric_label(
+         "reward", "評価のエピソードの報酬の和の平均。大きいほど良い。"
+         "方策の既定"
+     ), "better": "higher",
      "fits": [{"role": "effect", "policy": True}]},
-    {"value": "loss", "label": "loss (検証用の分割。小さいほど良い)",
+    {"value": "loss", "label": metric_label(
+         "loss", "検証用の分割。小さいほど良い"
+     ),
      "better": "lower",
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
                          "demand"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
               {"role": "effect", "policy": False}]},
-    {"value": "loss", "label": "loss (評価のエピソードの報酬の和の平均の"
-     "符号を反転した値。小さいほど良い)", "better": "lower",
+    {"value": "loss", "label": metric_label(
+         "loss", "評価のエピソードの報酬の和の平均の符号を反転した値。"
+         "小さいほど良い"
+     ), "better": "lower",
      "fits": [{"role": "effect", "policy": True}]},
-    {"value": "iou", "label": "IoU (大きいほど良い)",
+    {"value": "iou", "label": metric_label("iou", "大きいほど良い"),
      "better": "higher", "fits": [{"role": "predict", "kinds": ["mask"]}]},
-    {"value": "chamfer", "label": "Chamfer 距離 (小さいほど良い)", "better": "lower",
+    {"value": "chamfer", "label": metric_label(
+         "chamfer", "小さいほど良い"
+     ), "better": "lower",
      "fits": [{"role": "predict", "kinds": ["point_cloud"]},
               {"role": "generate", "kinds": ["point_cloud"]}]},
-    {"value": "cer", "label": "CER (小さいほど良い)",
+    {"value": "cer", "label": metric_label("cer", "小さいほど良い"),
      "better": "lower", "fits": [{"role": "predict", "kinds": ["text"]}]},
-    {"value": "fid", "label": "FID (小さいほど良い)", "better": "lower",
+    {"value": "fid", "label": metric_label("fid", "小さいほど良い"),
+     "better": "lower",
      "fits": [{"role": "generate", "kinds": ["image"]}]},
-    {"value": "column_distance", "label": "作った表と本物の表の列ごとの分布"
-     "の近さ (数の列は KS 統計量、種類の列は全変動距離の列の平均。小さい"
-     "ほど良い)", "better": "lower",
+    {"value": "column_distance", "label": metric_label(
+         "column_distance", "数の列は KS 統計量、種類の列は全変動距離の列"
+         "の平均。小さいほど良い"
+     ), "better": "lower",
      "fits": [{"role": "generate", "kinds": ["table"]}]},
-    {"value": "average_precision", "label": "PR-AUC (大きいほど良い)",
+    {"value": "average_precision", "label": metric_label(
+         "average_precision", "大きいほど良い"
+     ),
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "precision_at_k", "label": "Precision@K (K は人が確かめる件数"
-     "の上限。大きいほど良い)",
+    {"value": "precision_at_k", "label": metric_label(
+         "precision_at_k", "K は人が確かめる件数の上限。大きいほど良い"
+     ),
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
-    {"value": "recall_at_k", "label": "Recall@K (大きいほど良い)",
+    {"value": "recall_at_k", "label": metric_label("recall_at_k", "大きいほど良い"),
      "better": "higher", "fits": [{"role": "rank"}]},
-    {"value": "ndcg", "label": "NDCG (大きいほど良い)",
+    {"value": "ndcg", "label": metric_label("ndcg", "大きいほど良い"),
      "better": "higher", "fits": [{"role": "rank"}]},
-    {"value": "silhouette", "label": "シルエット係数 (大きいほど良い)",
+    {"value": "silhouette", "label": metric_label(
+         "silhouette", "大きいほど良い"
+     ),
      "better": "higher", "fits": [{"role": "group"}]},
-    {"value": "qini", "label": "Qini 係数 (大きいほど良い)", "better": "higher",
+    {"value": "qini", "label": metric_label("qini", "大きいほど良い"),
+     "better": "higher",
      "fits": [{"role": "effect", "varied": ["treat"]}]},
     {"value": "other", "label": "その他 (名前と、大きいほど良いか小さい"
      "ほど良いかを書く)", "better": None, "fits": [{}]},
