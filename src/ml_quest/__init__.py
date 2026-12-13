@@ -43,6 +43,7 @@ from ml_quest.skeleton import (
     skeleton_type
 )
 from ml_quest.table_width import table_encoding
+from ml_quest.terms import negate, verb_of
 from ml_quest.types import PART_TYPES, apply_type, part_type, part_types
 
 __all__ = [
@@ -69,12 +70,12 @@ __all__ = [
     "is_chained", "is_items_part", "is_ready", "load_problem",
     "make_project", "merge_part",
     "model_answer_version", "model_contract", "model_example",
-    "new_problem", "open_errors",
+    "negate", "new_problem", "open_errors",
     "origin_part", "part_outputs", "part_problem", "part_type",
     "part_types", "problem_origin",
     "project_error", "project_of", "prune_copies", "questions",
     "rank_encoding", "read_columns", "recipe_from", "record_project",
     "remove_part",
     "required_features", "resolve_choice", "save_problem", "skeleton_type",
-    "stage_needs", "table_encoding", "upgrade_problem"
+    "stage_needs", "table_encoding", "upgrade_problem", "verb_of"
 ]
