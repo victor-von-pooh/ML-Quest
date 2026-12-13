@@ -2106,9 +2106,9 @@ def metric_constants(metric: Optional[str]) -> str:
     # 画面の名前は ML-Quest の指標の名前 (訳さない)
     name = TRIVIAL_METRIC_NAMES.get(metric or "")
     note = "" if name is None else (
-        f"指標のある行は、問題の設定で選んだ {name} で、正解の列ごとに"
-        "モデルと比べる相手を比べた結果です。判定にはまだ使いません。"
-        f"差はモデル − 相手で、行ごとの{ROW_DIFFS[metric]}の平均と標準"
+        f"指標のある行は、問題の設定で選んだ {name} で、モデルと相手を"
+        "正解の列ごとに比べた結果です。判定にはまだ使いません。"
+        f"差はモデル − 相手で、行ごとの {ROW_DIFFS[metric]} の平均と標準"
         "偏差です。"
         + ("RMSE の差とは違います。" if metric == "rmse" else "")
     )
