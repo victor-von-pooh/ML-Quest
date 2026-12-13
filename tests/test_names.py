@@ -69,7 +69,7 @@ METRIC_PATTERNS = {
     "ndcg_at_k": r"(?<![A-Za-z])NDCG(?:@\w+)?",
     "precision_at_k": r"(?<![A-Za-z])Precision@\w+|上位 K 件の\s*precision",
     "qini": r"Qini\s*の?\s*係数",
-    "ari": r"調整ランド指数(?: \(ARI\))?",
+    "ari": r"調整ランド指数(?: \(ARI\))? ?の平均",
     "iou": r"(?<![A-Za-z])IoU(?![A-Za-z])",
     # loss にある 2 乗の Chamfer は指標ではないので除く
     "chamfer": r"(?<!2 乗の )(?<!2 乗の距離の )Chamfer(?: 距離)?(?! の loss)",

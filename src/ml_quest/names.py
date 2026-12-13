@@ -38,7 +38,7 @@ METRIC_NAMES = {
     "ndcg": "NDCG",
     "ndcg_at_k": "NDCG@K",
     "silhouette": "シルエット係数",
-    "ari": "調整ランド指数 (ARI)",
+    "ari": "調整ランド指数 (ARI) の平均",
     "ari_min": "調整ランド指数 (ARI) の最も低い値",
     "qini": "Qini 係数",
     "uplift_at_k": "上位 K 割の効果の差",
