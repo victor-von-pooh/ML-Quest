@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,10 @@ TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
 
 # 会員の表の行の数
 ROWS = 200
+
+# 選んだ指標で正解の列ごとに比べる行だけが持つ列
+METRIC_COLUMNS = ("metric", "metric_name", "column", "value",
+                  "trivial_value", "diff_mean", "diff_sd")
 
 
 def write_members(root: Path, called: bool = False) -> Path:
@@ -180,9 +185,9 @@ def trained_model(run: Path) -> "torch.nn.Module":
     return model
 
 
-def read_trivial(run: Path, split: str) -> dict:
+def read_saved_trivial(run: Path, split: str) -> dict:
     """
-    実験の結果の良し悪しの判定の表を読む関数
+    実験の結果の良し悪しの判定の表を, 書いたままの形で読む関数
 
     Parameters
     ----------
@@ -196,7 +201,7 @@ def read_trivial(run: Path, split: str) -> dict:
     table: dict
         evaluations/trivial_<分割>.json の中身 (1 行以上で, 分割が合う)
     """
-    # ML-Found の評価の形の表 (1 行が 1 つの比べる相手)
+    # ML-Found の評価の形の表 (全ての行が全ての列を持つ)
     table = json.loads((run / "evaluations" / f"trivial_{split}.json")
                        .read_text(encoding="utf-8"))
     assert table["name"] == f"trivial_{split}"
@@ -204,6 +209,74 @@ def read_trivial(run: Path, split: str) -> dict:
     assert len(table["rows"]) >= 1
 
     return table
+
+
+def read_trivial(run: Path, split: str) -> dict:
+    """
+    実験の結果の良し悪しの判定の表のうち, 今の判定が読む行と列を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+    split: str
+        test か valid
+
+    Returns
+    ----------
+    table: dict
+        evaluations/trivial_<分割>.json の中身から, 選んだ指標で比べる行
+        (metric のある行) を除き, その行だけが持つ列を除いた表 (1 行以上)
+    """
+    # 選んだ指標で比べる行は, 今の行より後ろに置く
+    table = read_saved_trivial(run, split)
+    old = [row for row in table["rows"] if row.get("metric") is None]
+    added = table["rows"][len(old):]
+    assert old and all(row.get("metric") is not None for row in added)
+
+    # 今の行で値の無い列と, 足した行の列は除く
+    columns = [
+        column for column in table["columns"]
+        if column not in METRIC_COLUMNS
+        and any(row[column] is not None for row in old)
+    ]
+    table["columns"] = columns
+    table["rows"] = [{column: row[column] for column in columns}
+                     for row in old]
+
+    return table
+
+
+def read_metric_rows(run: Path, split: str) -> list[dict]:
+    """
+    実験の結果の良し悪しの判定の表から, 選んだ指標で比べる行を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+    split: str
+        test か valid
+
+    Returns
+    ----------
+    rows: list[dict]
+        metric のある行 (表の順. 足した行の列と, rows と correct だけ)
+    """
+    # 今の行の値 (better_rows など) は足した行では None
+    table = read_saved_trivial(run, split)
+    rows = [
+        {column: row[column] for column in table["columns"]
+         if column in METRIC_COLUMNS or column in ("rows", "correct")
+         or column == "trivial_name"}
+        for row in table["rows"] if row.get("metric") is not None
+    ]
+    for row in table["rows"]:
+        if row.get("metric") is not None:
+            assert row.get("better_rows") is None
+            assert row.get("trivial_correct") is None
+
+    return rows
 
 
 def read_target_errors(run: Path, split: str) -> dict:
@@ -396,6 +469,30 @@ def test_trivial_classification(tmp_path: Path) -> None:
                    "trivial_answer": "no"}
     assert 0 < row["trivial_correct"] < row["rows"]
 
+    # 問題の設定で選んだ cross-entropy loss の行は, いつも学習用の割合で
+    # 答える場合の 1 行 (行ごとの -log p で数え直した値)
+    counts = torch.bincount(y_train, minlength=2).double()
+    share = counts / counts.sum()
+    model_rows = torch.nn.CrossEntropyLoss(reduction="none")(
+        output.double(), y
+    )
+    rival_rows = -share.log()[y]
+    diff = model_rows - rival_rows
+    names = dataset.info["classes"]
+    assert read_metric_rows(run, "test") == [{
+        "metric": "loss", "metric_name": "cross-entropy loss",
+        "column": "churned",
+        "value": pytest.approx(float(model_rows.mean()), rel=1e-5),
+        "trivial_value": pytest.approx(float(rival_rows.mean()), rel=1e-5),
+        "diff_mean": pytest.approx(float(diff.mean()), rel=1e-5),
+        "diff_sd": pytest.approx(float(diff.std()), rel=1e-5),
+        "rows": len(y), "trivial_name": (
+            f"いつも学習用の割合 ({names[0]} {float(share[0]):.1%}、"
+            f"{names[1]} {float(share[1]):.1%}) で答える場合"
+        ),
+        "correct": row["correct"],
+    }]
+
     # 当たりのクラス (yes) についての見逃しと空振りの表. 答えは問題の損得
     # から決めた境目 (1500 / (24000 × 0.2)) より大きい確率の行
     outcomes = read_outcomes(run, "test")
@@ -492,6 +589,23 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
 
     # 料金は学べるので, 平均より誤差の小さい行の方が多い見込み
     assert row["better_rows"] > row["worse_rows"]
+
+    # 問題の設定で選んだ MAE の行は, 正解の列 1 つ × 平均と中央値
+    added = read_metric_rows(run, "valid")
+    assert [item["trivial_name"] for item in added] == [
+        row["trivial_name"], median_row["trivial_name"]
+    ]
+    for item, always in zip(added, (center, median)):
+        rival = (always - y.double()).abs()
+        diff = error.double() - rival
+        assert item == {
+            "metric": "mae", "metric_name": "MAE", "column": "monthly_fee",
+            "value": pytest.approx(float(error.mean()), rel=1e-5),
+            "trivial_value": pytest.approx(float(rival.mean()), rel=1e-5),
+            "diff_mean": pytest.approx(float(diff.mean()), rel=1e-4),
+            "diff_sd": pytest.approx(float(diff.std()), rel=1e-4),
+            "rows": len(y), "trivial_name": item["trivial_name"],
+        }
 
 
 def process_problem(root: Path) -> dict:
@@ -708,7 +822,8 @@ def test_multi_target_regression(tmp_path: Path) -> None:
     problem = member_problem(tmp_path, "regression")
     for key, value in (("ml.parts.0.target.extra", ["months"]),
                        ("information.known", ["plan", "inquiries",
-                                              "churned"])):
+                                              "churned"]),
+                       ("ml.parts.0.evaluation.metric", "rmse")):
         problem = answer(problem, key, value)
     errors = [item["id"] for item in check(problem)
               if item["level"] == "error"]
@@ -758,6 +873,31 @@ def test_multi_target_regression(tmp_path: Path) -> None:
                                                     rel=1e-5)
         assert item["rows"] == len(y)
 
+    # 問題の設定で選んだ RMSE の行は, 正解の列ごとに平均, 中央値の順.
+    # 続けた月の数 (months) は同じ値が多いので, 最も多い値の行も続くこと
+    # がある. 値は二乗誤差の平均の平方根
+    added = read_metric_rows(run, "test")
+    assert {item["metric"] for item in added} == {"rmse"}
+    assert {item["metric_name"] for item in added} == {"RMSE"}
+    assert [item["column"] for item in added][:2] == ["monthly_fee"] * 2
+    assert added[-1]["column"] == "months"
+    for item in added:
+        index = ["monthly_fee", "months"].index(item["column"])
+        squared = (pred[:, index] - y[:, index]).double().pow(2)
+        assert item["value"] == pytest.approx(
+            float(squared.mean().sqrt()), rel=1e-4
+        )
+        assert item["rows"] == len(y)
+    first = added[0]
+    assert first["trivial_name"].startswith("いつも平均 (")
+    rival = (center[0] - y[:, 0]).double().pow(2)
+    assert first["trivial_value"] == pytest.approx(
+        float(rival.mean().sqrt()), rel=1e-4
+    )
+    diff = (pred[:, 0] - y[:, 0]).double().pow(2) - rival
+    assert first["diff_mean"] == pytest.approx(float(diff.mean()), rel=1e-3)
+    assert first["diff_sd"] == pytest.approx(float(diff.std()), rel=1e-3)
+
 
 def test_trivial_classification_current(tmp_path: Path) -> None:
     """
@@ -780,6 +920,7 @@ def test_trivial_classification_current(tmp_path: Path) -> None:
     problem = member_problem(tmp_path, "classification", called=True)
     problem = answer(problem, "action.current", {"type": "column",
                                                  "column": "called"})
+    problem = answer(problem, "ml.parts.0.evaluation.metric", "accuracy")
     run = train_project(problem, tmp_path / "project", 0.2,
                         ["trainer.epochs=2"])
 
@@ -801,6 +942,26 @@ def test_trivial_classification_current(tmp_path: Path) -> None:
     assert baseline["accuracy_baseline"] == pytest.approx(
         current["trivial_correct"] / current["rows"]
     )
+
+    # 問題の設定で選んだ accuracy の行は, 今の 2 行と同じ行で数えた値.
+    # 行ごとの差は, 当たりを 1, 外れを 0 にした差 (1, 0, -1) で, 平均は
+    # accuracy の差
+    added = read_metric_rows(run, "test")
+    assert [item["trivial_name"] for item in added] == [
+        "いつも「no」と答える場合", current["trivial_name"]
+    ]
+    for item, old in zip(added, (first, current)):
+        value = old["correct"] / old["rows"]
+        trivial = old["trivial_correct"] / old["rows"]
+        assert item["metric"] == "accuracy"
+        assert item["metric_name"] == "accuracy"
+        assert item["column"] == "churned"
+        assert (item["rows"], item["correct"]) == (old["rows"],
+                                                   old["correct"])
+        assert item["value"] == pytest.approx(value)
+        assert item["trivial_value"] == pytest.approx(trivial)
+        assert item["diff_mean"] == pytest.approx(value - trivial)
+        assert item["diff_sd"] >= 0
 
 
 @pytest.mark.parametrize("case, low, high", [
@@ -898,3 +1059,74 @@ def test_trivial_forecast_multi_current(
                           .read_text(encoding="utf-8"))["rows"][0]
     assert baseline["rows"] == rival["rows"] > 0
     assert low <= baseline["mae_baseline"] <= high
+
+    # 問題の設定で選んだ MAE の行は, 正解の列ごとに, いつも同じ値を返す
+    # 相手の後に今のやり方. 今のやり方の MAE の列の平均は, 今のやり方と
+    # 比べた表 (baseline_test.json) の値と同じ
+    added = read_metric_rows(run, "test")
+    columns = list(dict.fromkeys(item["column"] for item in added))
+    assert len(columns) == outputs
+    currents = []
+    for column in columns:
+        group = [item for item in added if item["column"] == column]
+        assert group[0]["trivial_name"].startswith("いつも平均 (")
+        assert group[-1]["trivial_name"] == rival["trivial_name"]
+        assert {item["metric"] for item in group} == {"mae"}
+        assert len({item["value"] for item in group[:-1]}) == 1
+        for item in group:
+            assert item["diff_mean"] == pytest.approx(
+                item["value"] - item["trivial_value"], abs=1e-6
+            )
+        currents.append(group[-1]["trivial_value"])
+    assert sum(currents) / len(currents) == pytest.approx(
+        baseline["mae_baseline"], rel=1e-5
+    )
+
+
+def test_loss_unseen_class_finite() -> None:
+    """
+    学習用に無いクラスが評価の行にあっても, cross-entropy loss の比べる
+    相手の値が有限になる (割合の下限 1e-12) ことを確かめる関数 (PyTorch
+    が無ければ飛ばす)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 雛形の関数だけを読み込む (データセットは名前とクラスだけの代わり)
+    torch = pytest.importorskip("torch")
+    from types import SimpleNamespace
+    from typing import Optional
+
+    from ml_quest.skeleton import CLASSIFICATION_METRIC_ROWS, METRIC_COMMON
+
+    space = {"torch": torch, "nn": torch.nn, "Optional": Optional,
+             "Dataset": SimpleNamespace, "TRIVIAL_METRIC": "loss",
+             "TRIVIAL_METRIC_NAME": "cross-entropy loss"}
+    exec(METRIC_COMMON + CLASSIFICATION_METRIC_ROWS, space)
+    dataset = SimpleNamespace(target="weather", targets=[],
+                              info={"classes": ["晴れ", "雨", "雪"]})
+
+    # 学習用は晴れと雨だけで, 評価の行に雪 (番号 2) がある
+    y_train = torch.tensor([0, 0, 0, 1])
+    y = torch.tensor([0, 1, 2])
+    output = torch.tensor([[2.0, 0.5, 0.1], [0.3, 1.5, 0.2],
+                           [0.1, 0.2, 1.0]])
+    rows = space["classification_metric_rows"](dataset, "test", output, y,
+                                               y_train, None)
+
+    # 雪の行の -log p は -log 1e-12 (約 27.6) で, 値はどれも有限
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["trivial_name"] == (
+        "いつも学習用の割合 (晴れ 75.0%、雨 25.0%、雪 0.0%) で答える場合"
+    )
+    rival = (-math.log(0.75) - math.log(0.25) - math.log(1e-12)) / 3
+    assert row["trivial_value"] == pytest.approx(rival)
+    for key in ("value", "trivial_value", "diff_mean", "diff_sd"):
+        assert math.isfinite(row[key])
+    assert row["rows"] == 3 and row["correct"] == 3
