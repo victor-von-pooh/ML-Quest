@@ -469,8 +469,8 @@ def test_trivial_classification(tmp_path: Path) -> None:
                    "trivial_answer": "no"}
     assert 0 < row["trivial_correct"] < row["rows"]
 
-    # 問題の設定で選んだ cross-entropy loss の行は, いつも学習用の割合で
-    # 答える場合の 1 行 (行ごとの -log p で数え直した値)
+    # 問題の設定で選んだ cross-entropy loss の行は, 常に学習用の割合を
+    # 返すモデルの 1 行 (行ごとの -log p で数え直した値)
     counts = torch.bincount(y_train, minlength=2).double()
     share = counts / counts.sum()
     model_rows = torch.nn.CrossEntropyLoss(reduction="none")(
@@ -487,8 +487,8 @@ def test_trivial_classification(tmp_path: Path) -> None:
         "diff_mean": pytest.approx(float(diff.mean()), rel=1e-5),
         "diff_sd": pytest.approx(float(diff.std()), rel=1e-5),
         "rows": len(y), "trivial_name": (
-            f"いつも学習用の割合 ({names[0]} {float(share[0]):.1%}、"
-            f"{names[1]} {float(share[1]):.1%}) で答える場合"
+            f"常に学習用の割合 ({names[0]} {float(share[0]):.1%}、"
+            f"{names[1]} {float(share[1]):.1%}) を返すモデル"
         ),
         "correct": row["correct"],
     }]
@@ -558,10 +558,10 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     _, y_train = dataset.tensors("train")
     center, scale = y_train.mean().item(), y_train.std().item()
     assert row["trivial_answer"] == pytest.approx(center)
-    assert row["trivial_name"] == f"いつも平均 ({center:.4g}) を返す場合"
+    assert row["trivial_name"] == f"常に平均値 ({center:.4g}) を返すモデル"
     median = float(y_train.double().median())
     assert median_row["trivial_answer"] == pytest.approx(median)
-    assert median_row["trivial_name"].startswith("いつも中央値 (")
+    assert median_row["trivial_name"].startswith("常に中央値 (")
     x, y = dataset.tensors("valid")
     with torch.no_grad():
         pred = trained_model(run)(x).squeeze(-1) * scale + center
@@ -782,9 +782,9 @@ def test_trivial_forecast_rivals(tmp_path: Path) -> None:
     # やり方の 4 つ
     table = read_trivial(run, "test")
     names = [row["trivial_name"] for row in table["rows"]]
-    assert names[0].startswith("いつも平均 (")
-    assert names[1].startswith("いつも中央値 (")
-    assert names[2] == "いつも最も多い値 (10) を返す場合"
+    assert names[0].startswith("常に平均値 (")
+    assert names[1].startswith("常に中央値 (")
+    assert names[2] == "常に最頻値 (10) を返すモデル"
     assert names[3].startswith("今のやり方 (")
     rival = table["rows"][3]
     assert rival["trivial_answer"] is None
@@ -889,7 +889,7 @@ def test_multi_target_regression(tmp_path: Path) -> None:
         )
         assert item["rows"] == len(y)
     first = added[0]
-    assert first["trivial_name"].startswith("いつも平均 (")
+    assert first["trivial_name"].startswith("常に平均値 (")
     rival = (center[0] - y[:, 0]).double().pow(2)
     assert first["trivial_value"] == pytest.approx(
         float(rival.mean().sqrt()), rel=1e-4
@@ -948,7 +948,7 @@ def test_trivial_classification_current(tmp_path: Path) -> None:
     # accuracy の差
     added = read_metric_rows(run, "test")
     assert [item["trivial_name"] for item in added] == [
-        "いつも「no」と答える場合", current["trivial_name"]
+        "常に「no」を返すモデル", current["trivial_name"]
     ]
     for item, old in zip(added, (first, current)):
         value = old["correct"] / old["rows"]
@@ -1046,7 +1046,7 @@ def test_trivial_forecast_multi_current(
     # 相手は列ごとの平均と今のやり方の 2 つ
     table = read_trivial(run, "test")
     names = [row["trivial_name"] for row in table["rows"]]
-    assert names[0].startswith("いつも列ごとの平均 (")
+    assert names[0].startswith("常に列ごとの平均値 (")
     assert names[1].startswith("今のやり方 (")
     rival = table["rows"][1]
     assert rival["trivial_answer"] is None
@@ -1060,7 +1060,7 @@ def test_trivial_forecast_multi_current(
     assert baseline["rows"] == rival["rows"] > 0
     assert low <= baseline["mae_baseline"] <= high
 
-    # 問題の設定で選んだ MAE の行は, 正解の列ごとに, いつも同じ値を返す
+    # 問題の設定で選んだ MAE の行は, 正解の列ごとに, 常に同じ値を返す
     # 相手の後に今のやり方. 今のやり方の MAE の列の平均は, 今のやり方と
     # 比べた表 (baseline_test.json) の値と同じ
     added = read_metric_rows(run, "test")
@@ -1069,7 +1069,7 @@ def test_trivial_forecast_multi_current(
     currents = []
     for column in columns:
         group = [item for item in added if item["column"] == column]
-        assert group[0]["trivial_name"].startswith("いつも平均 (")
+        assert group[0]["trivial_name"].startswith("常に平均値 (")
         assert group[-1]["trivial_name"] == rival["trivial_name"]
         assert {item["metric"] for item in group} == {"mae"}
         assert len({item["value"] for item in group[:-1]}) == 1
@@ -1123,7 +1123,7 @@ def test_loss_unseen_class_finite() -> None:
     assert len(rows) == 1
     row = rows[0]
     assert row["trivial_name"] == (
-        "いつも学習用の割合 (晴れ 75.0%、雨 25.0%、雪 0.0%) で答える場合"
+        "常に学習用の割合 (晴れ 75.0%、雨 25.0%、雪 0.0%) を返すモデル"
     )
     rival = (-math.log(0.75) - math.log(0.25) - math.log(1e-12)) / 3
     assert row["trivial_value"] == pytest.approx(rival)

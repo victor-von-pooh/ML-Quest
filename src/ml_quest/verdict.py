@@ -45,7 +45,7 @@ class ColumnVerdict:
 @dataclass(frozen=True)
 class Verdict:
     """
-    単純な答え (いつも一番多い答えか平均) と比べた判定
+    単純なモデル (常に最頻値か平均値を返すモデル) と比べた判定
 
     title は見出し, text は数を入れた 1 文, chance は偶然で起きる見込みの
     文 (判定できなければ text と chance は None で reason に理由). split は
@@ -188,8 +188,8 @@ REPORTED_BAD_TITLE = "比べる相手を下回りました"
 
 # 判定できない理由
 NOT_RECORDED = (
-    "この実験は判定に使う数 (評価の行の数と、いつも一番多い答えか平均を"
-    "返した場合と比べた数) を記録していません。"
+    "この実験は判定に使う数 (評価の行の数と、常に最頻値か平均値を"
+    "返すモデルと比べた数) を記録していません。"
 )
 BAD_SHAPE = "判定に使う数の形が違います。"
 NO_ROWS = "評価の行が 0 行です。"
@@ -465,7 +465,7 @@ def judge_classification(
     name: Optional[str] = None, rate: Optional[float] = None
 ) -> Verdict:
     """
-    分類の accuracy を, いつも一番多い答えを返す場合と比べて判定する関数
+    分類の accuracy を, 常に最頻値を返すモデルと比べて判定する関数
 
     Parameters
     ----------
@@ -474,14 +474,14 @@ def judge_classification(
     k: int
         モデルが当てた行の数
     k0: int
-        いつも一番多い答えを返した場合に当たる行の数
+        常に最頻値を返すモデルが当てる行の数
     split: str
         使った分割 (test か valid)
     answer: Optional[str] = None
-        一番多い答え (文に出す. 分からなければ None)
+        最頻値 (文に出す. 分からなければ None)
     name: Optional[str] = None
         比べる相手の名前 (「今のやり方 (前の日と同じ)」のような, 「は」
-        「より」の前に置く名詞の句. 無ければ一番多い答えの文)
+        「より」の前に置く名詞の句. 無ければ「常に「<最頻値>」を返すモデル」)
     rate: Optional[float] = None
         別のデータで数えた相手の accuracy (0 以上 1 以下. 与えれば k0 の
         代わりに使い, 文に目安であることを足す)
@@ -508,28 +508,20 @@ def judge_classification(
     where = (f"{SPLIT_LABELS[split]}の {n:,} 行で、accuracy は "
              f"{k / n:.1%} ({k}/{n}) でした。")
     shown = f"{p0:.1%}"
-    if answer is not None:
-        always = f"いつも「{answer}」と答える"
-    else:
-        always = "いつも一番多い答えを返す"
+    if name is None:
+        name = (f"常に「{answer}」を返すモデル" if answer is not None
+                else "常に最頻値を返すモデル")
     # 相手の値も同じ行で数えたときは「同じ 225 行で、」と添える (モデルの
     # accuracy と同じデータの数だと分かるように. 呼ぶ側が別のデータの数と
     # 並べて出すため). 別のデータで数えた値 (rate) には添えない
     if rate is None:
         where += f"同じ {n:,} 行で、"
-    if name is not None:
-        if level == "good":
-            text = f"{where}{name} ({shown}) を上回りました。"
-        elif level == "bad":
-            text = f"{where}{name}でも {shown} 当たります。"
-        else:
-            text = f"{where}{name}は {shown} です。"
-    elif level == "good":
-        text = f"{where}{always}場合 ({shown}) を上回りました。"
+    if level == "good":
+        text = f"{where}{name} ({shown}) を上回りました。"
     elif level == "bad":
-        text = f"{where}{always}だけで {shown} 当たります。"
+        text = f"{where}{name}でも {shown} 当たります。"
     else:
-        text = f"{where}{always}場合は {shown} です。"
+        text = f"{where}{name}は {shown} です。"
     if rate is not None:
         text += REPORTED_NOTE
     verdict = judged(level, text, p_value, split, n)
@@ -542,7 +534,7 @@ def judge_regression(
     answer: Optional[str] = None, name: Optional[str] = None
 ) -> Verdict:
     """
-    回帰の行ごとの絶対誤差を, いつも平均を返す場合と符号検定で比べて判定
+    回帰の行ごとの絶対誤差を, 常に平均値を返すモデルと符号検定で比べて判定
     する関数
 
     Parameters
@@ -550,7 +542,7 @@ def judge_regression(
     n: int
         評価の行の数
     better: int
-        モデルの絶対誤差が平均を返す場合より小さい行の数
+        モデルの絶対誤差が比べる相手より小さい行の数
     worse: int
         モデルの絶対誤差が大きい行の数
     split: str
@@ -558,8 +550,8 @@ def judge_regression(
     answer: Optional[str] = None
         学習用の平均 (文に出す. 分からなければ None)
     name: Optional[str] = None
-        比べる相手の名前 (「いつも中央値 (0) を返す場合」のような, 「より」
-        の前に置く名詞の句. 無ければいつも平均を返す場合)
+        比べる相手の名前 (「常に中央値 (0) を返すモデル」のような, 「より」
+        の前に置く名詞の句. 無ければ常に平均値を返すモデル)
 
     Returns
     ----------
@@ -583,8 +575,8 @@ def judge_regression(
     p_value = upper if better >= worse else lower
 
     # 数を入れた 1 文
-    mean = f"いつも平均 ({answer}) " if answer is not None else "いつも平均"
-    rival = name if name is not None else f"{mean}を返す場合"
+    mean = f"常に平均値 ({answer}) " if answer is not None else "常に平均値"
+    rival = name if name is not None else f"{mean}を返すモデル"
     text = (
         f"{SPLIT_LABELS[split]}の {n:,} 行のうち、{rival}より誤差が"
         f"小さい行が {better:,} 行、大きい行が {worse:,} 行でした。"
@@ -1047,7 +1039,7 @@ def hardest(rows: list[dict[str, Any]], split: str) -> Verdict:
     比べる相手ごとの行から, 最も手強い相手との判定を選ぶ関数
 
     モデルが相手を上回ったと言いにくい順 (上回る側の片側の確率が大きい順.
-    同じなら先の行) で選ぶ. 平均と比べると良く見えても, 中央値やいつも 0
+    同じなら先の行) で選ぶ. 平均と比べると良く見えても, 中央値や常に 0
     と比べると良くない偏った値で, 良く見える相手で判定しないため
 
     Parameters

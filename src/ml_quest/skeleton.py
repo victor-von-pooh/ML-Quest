@@ -216,8 +216,8 @@ def save_trivial(
     小さい行と大きい行の数を, 結果の良し悪しの判定の表 (evaluations/
     trivial_<分割>.json. 1 行が 1 つの相手) に書く関数
 
-    相手は, 学習用の平均, 中央値, 最も多い値 (学習用の 1 割以上を占める
-    場合. 0 の多い値ではいつも 0) をいつも返す場合と, 問題の今のやり方
+    相手は, 学習用の平均値, 中央値, 最頻値 (学習用の 1 割以上を占める
+    場合. 0 の多い値では 0) を常に返すモデルと, 問題の今のやり方
     (比べられる場合). 0 の多い偏った値では平均と比べると良く見えるので,
     手強い相手も並べる (ML-Dashboard は最も手強い相手で判定する)
 
@@ -266,7 +266,7 @@ def save_trivial(
             "better_rows": int((error < trivial).sum()),
             "worse_rows": int((error > trivial).sum()),
             "trivial_answer": answer,
-            "trivial_name": f"いつも列ごとの平均 ({answer}) を返す場合",
+            "trivial_name": f"常に列ごとの平均値 ({answer}) を返すモデル",
         }]
         known = None if found is None else found.notna().all(axis=1)
         if known is not None and bool(known.any()):
@@ -285,16 +285,16 @@ def save_trivial(
         save_evaluation(
             experiment, f"trivial_{split}", rows, split,
             description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの絶対誤差"
-            "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均をいつも"
-            "返す場合と、今のやり方) より小さい行と大きい行の数。指標の無い"
+            "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均値を常に"
+            "返すモデルと、今のやり方) より小さい行と大きい行の数。指標の無い"
             f"行は、1 行が 1 つの相手です。{METRIC_NOTE}"
         )
         return
     known = y_train.double()
     values, counts = torch.unique(known, return_counts=True)
-    rivals = [("平均", center), ("中央値", float(known.median()))]
+    rivals = [("平均値", center), ("中央値", float(known.median()))]
     if counts.numel() and int(counts.max()) >= 0.1 * known.numel():
-        rivals.append(("最も多い値", float(values[counts.argmax()])))
+        rivals.append(("最頻値", float(values[counts.argmax()])))
     rows: list = []
     seen: list = []
     for label, answer in rivals:
@@ -307,7 +307,7 @@ def save_trivial(
             "better_rows": int((error < trivial).sum()),
             "worse_rows": int((error > trivial).sum()),
             "trivial_answer": answer,
-            "trivial_name": f"いつも{label} ({answer:.4g}) を返す場合",
+            "trivial_name": f"常に{label} ({answer:.4g}) を返すモデル",
         })
 
     # 今のやり方は, 元のデータの行とそろえられた行だけで数える
@@ -340,7 +340,7 @@ def save_trivial(
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルの絶対誤差が比べる相手 (学習用"
-        "の平均、中央値、最も多い値をいつも返す場合と、今のやり方) より"
+        "の平均値、中央値、最頻値を常に返すモデルと、今のやり方) より"
         "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
         "誤差 (error) と並べる。指標の無い行は、1 行が 1 つの相手です。"
         f"{METRIC_NOTE}"
@@ -352,8 +352,8 @@ def save_target_errors(
     pred: torch.Tensor, y: torch.Tensor, center: float
 ) -> None:
     """
-    正解の列ごとに, モデルの元の単位の MAE と, 学習用の平均を
-    いつも返す場合の MAE を, 列ごとのずれの表 (evaluations/
+    正解の列ごとに, モデルの元の単位の MAE と, 学習用の平均値を
+    常に返すモデルの MAE を, 列ごとのずれの表 (evaluations/
     target_errors_<分割>.json. 1 行が 1 つの正解の列) に書く関数
 
     Parameters
@@ -398,8 +398,8 @@ def save_target_errors(
         experiment, f"target_errors_{split}", rows, split,
         better={"mae": "lower", "trivial_mae": "lower"},
         description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの MAE"
-        " (mae) を正解の列ごとに元の単位で数えた値。学習用の平均をいつも"
-        "返す場合の MAE (trivial_mae) と並べる。1 行が 1 つの正解の"
+        " (mae) を正解の列ごとに元の単位で数えた値。学習用の平均値を常に"
+        "返すモデルの MAE (trivial_mae) と並べる。1 行が 1 つの正解の"
         "列。"
     )
 $baseline
@@ -557,7 +557,7 @@ def row_errors(error: torch.Tensor) -> torch.Tensor:
 
 def column_rivals(known: torch.Tensor, mean: float) -> list:
     """
-    学習用の 1 つの列から, いつも同じ値を返す比べる相手を決める関数
+    学習用の 1 つの列から, 常に同じ値を返すモデル (比べる相手) を決める関数
 
     Parameters
     ----------
@@ -569,15 +569,15 @@ def column_rivals(known: torch.Tensor, mean: float) -> list:
     Returns
     ----------
     rivals: list
-        (呼び方, 返す値) の並び. 平均, 中央値, 最も多い値 (学習用の 1 割
+        (呼び方, 返す値) の並び. 平均値, 中央値, 最頻値 (学習用の 1 割
         以上を占める場合) の順で, 同じ値の相手は 1 つにする
     """
-    # 0 が多い値では, いつも 0 と答える相手が手強いので, 最も多い値も並べる
+    # 0 が多い値では, 常に 0 を返すモデルが手強いので, 最頻値も並べる
     known = known.double()
     values, counts = torch.unique(known, return_counts=True)
-    found = [("平均", mean), ("中央値", float(known.median()))]
+    found = [("平均値", mean), ("中央値", float(known.median()))]
     if counts.numel() and int(counts.max()) >= 0.1 * known.numel():
-        found.append(("最も多い値", float(values[counts.argmax()])))
+        found.append(("最頻値", float(values[counts.argmax()])))
     rivals: list = []
     for label, answer in found:
         if all(abs(answer - value) >= 1e-9 for _, value in rivals):
@@ -613,7 +613,7 @@ def regression_metric_rows(
     Returns
     ----------
     rows: list
-        正解の列ごとに, 学習用の平均, 中央値, 最も多い値, 今のやり方
+        正解の列ごとに, 学習用の平均値, 中央値, 最頻値, 今のやり方
         (比べられる場合), 問題で答えた今のやり方 (テスト用で, 正解の列が
         1 つの場合) の順の行. 指標が MAE と RMSE でなければ空
     """
@@ -628,14 +628,14 @@ def regression_metric_rows(
     found = (current or {}).get("splits", {}).get(split)
     names = column_names(dataset, y.shape[1])
 
-    # 列ごとに, いつも同じ値を返す相手と今のやり方
+    # 列ごとに, 常に同じ値を返す相手と今のやり方
     for index, column in enumerate(names):
         model_rows = row_errors(pred[:, index] - y[:, index])
         for label, answer in column_rivals(known[:, index],
                                            float(means[index])):
             rows.append(metric_row(
                 model_rows, row_errors(answer - y[:, index]), column,
-                f"いつも{label} ({answer:.4g}) を返す場合"
+                f"常に{label} ({answer:.4g}) を返すモデル"
             ))
         base = None
         if found is not None:
@@ -722,8 +722,8 @@ def classification_metric_rows(
     Returns
     ----------
     rows: list
-        cross-entropy loss はいつも学習用の割合で答える場合の 1 行.
-        accuracy は一番多い答え, 今のやり方 (比べられる場合), 問題で答えた
+        cross-entropy loss は常に学習用の割合を返すモデルの 1 行.
+        accuracy は最頻値, 今のやり方 (比べられる場合), 問題で答えた
         今のやり方 (テスト用だけ) の順の行. どの行にも, 今の行 (列を
         まとめて数えた行) と同じ当てた数 (correct) を添える. 指標が
         どちらでもなければ空
@@ -737,7 +737,7 @@ def classification_metric_rows(
     pred = output.argmax(dim=1)
     correct = int((pred == y).sum())
 
-    # cross-entropy loss: いつも学習用の割合で答える場合と比べる (学習用に
+    # cross-entropy loss: 常に学習用の割合を返すモデルと比べる (学習用に
     # 無いクラスの割合は, -log p が無限大にならない小さい値)
     if TRIVIAL_METRIC == "loss":
         counts = torch.bincount(y_train, minlength=output.shape[1])
@@ -745,18 +745,18 @@ def classification_metric_rows(
         ce = nn.CrossEntropyLoss(reduction="none")
         row = metric_row(
             ce(output.double(), y), -share.clamp_min(1e-12).log()[y],
-            column, f"いつも学習用の割合{share_text(share, classes)}で"
-            "答える場合"
+            column, f"常に学習用の割合{share_text(share, classes)}を"
+            "返すモデル"
         )
         rows.append({**row, "correct": correct})
         return rows
 
-    # accuracy: 一番多い答えと今のやり方 (そろえられた行だけ)
+    # accuracy: 最頻値と今のやり方 (そろえられた行だけ)
     hits = (pred == y).double()
     answer = int(torch.bincount(y_train).argmax())
     label = classes[answer] if answer < len(classes) else answer
     row = metric_row(hits, (y == answer).double(), column,
-                     f"いつも「{label}」と答える場合")
+                     f"常に「{label}」を返すモデル")
     rows.append({**row, "correct": correct})
     found = (current or {}).get("splits", {}).get(split)
     if found is not None and bool(found.notna().any()):
@@ -1004,7 +1004,7 @@ def save_trivial(
 ) -> None:
     """
     テスト用 (無ければ検証用) の分割で, モデルが当てた行の数と, 比べる
-    相手 (学習用で一番多い答えをいつも返す場合と, 問題の今のやり方) が
+    相手 (学習用の最頻値を常に返すモデルと, 問題の今のやり方) が
     当てた行の数を, 結果の良し悪しの判定の表 (evaluations/trivial_<分割>
     .json. 1 行が 1 つの相手) に書く関数
 
@@ -1032,7 +1032,7 @@ def save_trivial(
     ----------
     None
     """
-    # 学習用の分割だけから決める一番多い答え (同じ数なら番号の小さい方)
+    # 学習用の分割だけから決める最頻値 (同じ数なら番号の小さい方)
     split = "test" if "test" in dataset.frames else "valid"
     answer = int(torch.bincount(y_train).argmax())
     classes = dataset.info.get("classes") or []
@@ -1077,7 +1077,7 @@ def save_trivial(
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルが当てた行の数と、比べる相手 "
-        "(学習用で一番多い答えをいつも返す場合と、今のやり方) が当てた行"
+        "(学習用の最頻値を常に返すモデルと、今のやり方) が当てた行"
         "の数。問題で答えた今のやり方の accuracy は trivial_rate。指標の"
         f"無い行は、1 行が 1 つの相手です。{METRIC_NOTE}"
     )
@@ -1531,7 +1531,7 @@ $based_apply$width_check    experiment.logger.info(
     evaluate_test($point, dataset, experiment, center, scale)$interval_line
 
 $compare
-    # いつも一番多い答えか平均などを返す場合と比べる数 (結果の良し悪しの
+    # 常に最頻値か平均値などを返すモデルと比べる数 (結果の良し悪しの
     # 判定. 今のやり方も. 推論パッケージの作成で止まっても残るように,
     # 推論パッケージの前)
     save_trivial(
@@ -1687,8 +1687,8 @@ REGRESSION_METRICS = {
 
 # README の学習・評価の, 結果の良し悪しの判定の表の文
 TRIVIAL_SENTENCE = (
-    "テスト用 (無ければ検証用) の分割で, いつも同じ答え (分類は学習用で一番"
-    "多い答え, 回帰は学習用の平均, 中央値, 最も多い値) を返した場合と比べる"
+    "テスト用 (無ければ検証用) の分割で, 常に同じ答え (分類は学習用の"
+    "最頻値, 回帰は学習用の平均値, 中央値, 最頻値) を返すモデルと比べる"
     "数を (今のやり方とも. 1 行が 1 つの相手) "
     "`evaluations/trivial_test.json` (無ければ `trivial_valid.json`) に書く "
     "(学習・評価の段階の画面が, 結果の良し悪しの判定に使う). 同じ表に, "

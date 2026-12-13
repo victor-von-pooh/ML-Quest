@@ -108,18 +108,18 @@ def umbrella_rows() -> list[dict[str, Any]]:
     rows = [
         {"rows": 547, "better_rows": 420, "worse_rows": 127,
          "trivial_answer": "15.1, 70.2, 1013",
-         "trivial_name": "いつも列ごとの平均 (15.1, 70.2, 1013) を返す場合"},
+         "trivial_name": "常に列ごとの平均値 (15.1, 70.2, 1013) を返すモデル"},
         {"rows": 547, "better_rows": 350, "worse_rows": 197,
          "trivial_answer": None, "trivial_name": current},
-        metric_row("temp_mean", 2.514, 7.812, "いつも平均 (15.1) を返す場合",
+        metric_row("temp_mean", 2.514, 7.812, "常に平均値 (15.1) を返すモデル",
                    4.0),
-        metric_row("temp_mean", 2.514, 7.5, "いつも中央値 (15.3) を返す場合",
+        metric_row("temp_mean", 2.514, 7.5, "常に中央値 (15.3) を返すモデル",
                    4.0),
         metric_row("temp_mean", 2.514, 2.442, current, temp_sd),
-        metric_row("humidity", 9.474, 12.28, "いつも平均 (70.2) を返す場合",
+        metric_row("humidity", 9.474, 12.28, "常に平均値 (70.2) を返すモデル",
                    8.0),
         metric_row("humidity", 9.474, 12.18, current, 8.0),
-        metric_row("pressure", 4.865, 5.352, "いつも平均 (1013) を返す場合",
+        metric_row("pressure", 4.865, 5.352, "常に平均値 (1013) を返すモデル",
                    2.0),
         metric_row("pressure", 4.865, 6.26, current, 2.0),
     ]
@@ -162,7 +162,7 @@ def test_umbrella_first_stage() -> None:
     assert humidity.trivial_value == 12.18
     assert humidity.skill == pytest.approx(0.222, abs=1e-3)
     assert (pressure.level, pressure.small) == ("good", True)
-    assert pressure.trivial_name == "いつも平均 (1013) を返す場合"
+    assert pressure.trivial_name == "常に平均値 (1013) を返すモデル"
     assert pressure.skill == pytest.approx(0.091, abs=1e-3)
     assert pressure.metric_name == "MAE"
 
@@ -220,7 +220,7 @@ def test_loss_classification() -> None:
     ----------
     None
     """
-    name = "いつも学習用の割合 (no 70.8%、yes 29.2%) で答える場合"
+    name = "常に学習用の割合 (no 70.8%、yes 29.2%) を返すモデル"
     rows = [
         {"rows": 548, "correct": 477, "trivial_correct": 414,
          "trivial_answer": "no"},
@@ -232,8 +232,8 @@ def test_loss_classification() -> None:
     assert verdict.level == "good"
     assert verdict.text == (
         "テスト用の 548 行で、問題の設定で選んだ cross-entropy loss は 0.297"
-        " でした。同じ 548 行で、この値は、いつも学習用の割合 (no 70.8%、"
-        "yes 29.2%) で答える場合の 0.562 より良い値です。"
+        " でした。同じ 548 行で、この値は、常に学習用の割合 (no 70.8%、"
+        "yes 29.2%) を返すモデルの 0.562 より良い値です。"
     )
     assert verdict.chance == "この差が偶然で起きる見込み: 1000 回に 1 回もない。"
     (column,) = verdict.columns
@@ -267,7 +267,7 @@ def test_accuracy_classification_keeps_binomial() -> None:
     """
     plain = [{"rows": 120, "correct": 102, "trivial_correct": 90,
               "trivial_answer": "no"}]
-    added = [{**metric_row("label", 0.85, 0.75, "いつも「no」と答える場合",
+    added = [{**metric_row("label", 0.85, 0.75, "常に「no」を返すモデル",
                            0.4, rows=120, metric="accuracy",
                            label="accuracy"), "correct": 102}]
     before = judge(plain)
@@ -298,7 +298,7 @@ def test_few_rows_fall_back_to_sign_test() -> None:
     """
     plain = [{"rows": 20, "better_rows": 15, "worse_rows": 5,
               "trivial_answer": 3.2}]
-    added = [metric_row("y", 1.0, 3.0, "いつも平均 (3.2) を返す場合", 0.5,
+    added = [metric_row("y", 1.0, 3.0, "常に平均値 (3.2) を返すモデル", 0.5,
                         rows=20)]
     before = judge(plain)
     after = judge(plain + added)
@@ -333,12 +333,12 @@ def test_old_table_unchanged_and_reported_rows() -> None:
 
     # 選んだ指標の行: 問題で答えた今のやり方に勝っても, 平均との判定が残る
     plain = [{"rows": 100, "better_rows": 60, "worse_rows": 40}]
-    mean = metric_row("y", 2.0, 2.05, "いつも平均 (3) を返す場合", 2.0,
+    mean = metric_row("y", 2.0, 2.05, "常に平均値 (3) を返すモデル", 2.0,
                       rows=100)
     reported = metric_row("y", 2.0, 4.0, "今のやり方", None, rows=100)
     verdict = judge(plain + [mean, reported])
     assert verdict.level == "unclear"
-    assert verdict.columns[0].trivial_name == "いつも平均 (3) を返す場合"
+    assert verdict.columns[0].trivial_name == "常に平均値 (3) を返すモデル"
 
     # 問題で答えた今のやり方に負ければ赤 (確率は求めず目安と書く)
     reported = metric_row("y", 2.0, 1.5, "今のやり方", None, rows=100)
@@ -406,7 +406,7 @@ def test_accuracy_rival_matches_overall() -> None:
          "trivial_name": "今のやり方 (天気予報)"},
     ]
     added = [
-        {**metric_row("label", 0.8, 0.78, "いつも「no」と答える場合", 0.4,
+        {**metric_row("label", 0.8, 0.78, "常に「no」を返すモデル", 0.4,
                       rows=1000, metric="accuracy", label="accuracy"),
          "correct": 800},
         {**metric_row("label", 28 / 30, 25 / 30, "今のやり方 (天気予報)",
@@ -441,7 +441,7 @@ def test_plain_reported_loss_marks_column() -> None:
          "trivial_answer": 3.0},
         {"rows": 100, "error": 2.5, "trivial_error": 2.0,
          "error_name": "RMSE", "trivial_name": "今のやり方"},
-        metric_row("y", 2.0, 4.0, "いつも平均 (3) を返す場合", 1.0,
+        metric_row("y", 2.0, 4.0, "常に平均値 (3) を返すモデル", 1.0,
                    rows=100),
     ]
     verdict = judge(rows)
@@ -461,7 +461,7 @@ def test_plain_reported_loss_marks_column() -> None:
          "trivial_answer": "no"},
         {"rows": 548, "correct": 450, "trivial_rate": 0.86,
          "trivial_name": "今のやり方"},
-        {**metric_row("umbrella", 0.3, 0.56, "いつも学習用の割合で答える場合",
+        {**metric_row("umbrella", 0.3, 0.56, "常に学習用の割合を返すモデル",
                       0.5, rows=548, metric="loss",
                       label="cross-entropy loss"), "correct": 450},
     ]
@@ -487,7 +487,7 @@ def test_broken_diff_and_small_with_reported() -> None:
     None
     """
     plain = [{"rows": 100, "better_rows": 80, "worse_rows": 20}]
-    mean = metric_row("y", 2.0, 4.0, "いつも平均 (3) を返す場合", 1.0,
+    mean = metric_row("y", 2.0, 4.0, "常に平均値 (3) を返すモデル", 1.0,
                       rows=100)
 
     # 差が文字の行は, 問題で答えた今のやり方の行として扱わずに飛ばす
@@ -495,7 +495,7 @@ def test_broken_diff_and_small_with_reported() -> None:
                            rows=100), "diff_mean": "nan"}
     verdict = judge(plain + [mean, broken])
     assert verdict.level == "good"
-    assert verdict.columns[0].trivial_name == "いつも平均 (3) を返す場合"
+    assert verdict.columns[0].trivial_name == "常に平均値 (3) を返すモデル"
 
     # 今のやり方に 1% しか勝っていなければ, 判定は緑のまま印が付く
     reported = metric_row("y", 2.0, 2.02, "今のやり方", None, rows=100)
