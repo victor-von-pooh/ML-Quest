@@ -233,6 +233,9 @@ def test_based_stops_without_weights(tmp_path: Path) -> None:
     done = run_train(project)
     assert done.returncode == 1
     assert "既製の重みを読むノードがありません" in done.stdout
+    assert "モデルの作成・選定の段階で" in done.stdout
+    assert "問題の設定の段階で" in done.stdout
+    assert "README" not in done.stdout
     assert not list((project / "outputs").glob("*/*/*"))
 
     # 重みを読む定義で, 当たらない名前
