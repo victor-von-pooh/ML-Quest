@@ -157,6 +157,11 @@ CONTENT_DATA = [{"id": "data.loader", "in": list(CONTENT_LOADERS)},
 # 文の列を文として読む設定は, 表の列があるので含めない
 CONTENT_FILES = [{"id": "data.loader", "in": list(CONTENT_LOADERS)}]
 
+# ファイルの読み込みの一覧の, ID のような列 (ファイルの場所と中身のハッシュ.
+# ML-EDA の読み込みの列の名前). 使ってはいけない列を問わない代わりに,
+# 受け渡しの drop に自動で入れる
+FILE_ID_COLUMNS = ("path", "file", "digest")
+
 # 骨組みが今のやり方の結果を 1 件ずつ並べられない場合 (入力の種類が決まる
 # 列の予測と, 画像の領域と点群). 入力の種類は problem.content_kind_of が
 # 決め, 表の中の文の列 1 つだけを学習に使う場合も含む
@@ -1168,7 +1173,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "の記録。必要なデータが無いなら、まずデータを集めることが答え"
              "になることもあります。"},
     {"id": "information.forbidden", "section": 6, "kind": "columns",
-     "required": False, "when": COLUMN_TARGET,
+     "required": False, "when": [*COLUMN_TARGET, {"none": CONTENT_FILES}],
      "title": "分かっていても使ってはいけない列はどれですか",
      "help": "ID、個人を特定できる情報、使うと公平でない情報など。学習に"
              "使わない。"},

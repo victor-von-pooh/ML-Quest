@@ -172,7 +172,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.consumer", "human"),
         ("information.known", ["width", "height", "channels", "mode",
                                "format", "bytes"]),
-        ("information.forbidden", ["path", "digest"]),
         ("action.decision", {"type": "none"}),
         (f"{PART}.evaluation.metric", "loss"),
         (f"{PART}.evaluation.link", "確率の当たりがよいほど、仕分けの間違いと"
