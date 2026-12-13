@@ -6,7 +6,7 @@
 
 - **問い**: 決まった順の問いに答えて, `problem.yaml` を埋める. 問いは課題から始まり, 課題の分解, 決めること, 機械学習の役割, 損得と制約, 学習で見る指標, 効果の確認方法と続く. 機械学習が不要だと分かれば, そこで終える
 - **確認**: 答えどうしの食い違いと足りない答えを, `error`, `warning`, `info` の 3 段階で返す. 課題から行動までを要約した文も返す
-- **受け渡し**: 後続の段階 (データの分析, モデルの作成・選定, 学習・評価, 推論) が必要とする値, 必要な機能 (強化学習, MuJoCo, ROS2, CUDA), 方策の安全上の制約, 書き出した学習のプロジェクトの場所をまとめて返す
+- **受け渡し**: 後続の段階 (データの分析, モデルの作成・選定, 学習・評価, 推論) が必要とする値, 必要な機能 (強化学習, MuJoCo, ROS 2, CUDA), 方策の安全上の制約, 書き出した学習のプロジェクトの場所をまとめて返す
 - **データからの候補**: 手元のデータを渡すと, 答えの候補と, 今のやり方での損 (指標の今の値の候補) を返す (ML-EDA を使う)
 - **損得の値の幅**: 損得と制約の値を幅の中で変えたとき, 次の値がどう変わるかを返す: 判断に使う値 (置く水準, 得になる確率の下限, 回すしきい値), 件数の上限, データで求めた今のやり方の損
 - **雛形**: 学習のプロジェクト ([ML-Found](https://github.com/victor-von-pooh/ML-Found) の雛形. config, 学習のスクリプト, 比較対象との評価の表) を書き出す. 書き出せる課題は次の通り. 「定義を置けば」は, モデルの作成・選定の段階でモデルの定義を置いた場合を指す
@@ -29,7 +29,7 @@
 | 相手 | 使うもの |
 | --- | --- |
 | [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder) (問題の設定) | 問い (`questions`, `answer`), 確認 (`check`), 要約 (`describe`), データの候補 (`attach_data`, `inspect_data`), 損得の値の幅 (`decision_sensitivity`), 雛形の書き出し (`make_project`, `record_project`), 問題の例 (`example_problem`. テストで使う) |
-| ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), レシピの下書きと反映し (`recipe_from`, `apply_recipe`), グループの選び方の反映 (`apply_group`) |
+| ML-Fathom (データの分析) | データの分析の受け渡しの値 (`handoff`), レシピの下書きと反映 (`recipe_from`, `apply_recipe`), グループの選び方の反映 (`apply_group`) |
 | ML-CreateArchitecture (モデルの作成・選定) | モデルの作成・選定の受け渡しの値 (出力の大きさ, 役割に合う雛形 `example`. 雛形は `model_example` でも求まる), 学習のプロジェクトにおけるモデルの定義の保存場所 |
 | ML-Dashboard (学習・評価) | 学習・評価の受け渡しの値 (雛形を使わない学習でも使う, 監視する指標と向き), 必要な機能, 書き出した学習のプロジェクト, 結果の良し悪しの判定 (`ml_quest.verdict`), 意思決定の境目 (`decision_threshold`. 見逃しと空振りの表の `threshold` と同じ値) |
 | ML-Provide (推論) | 損得と制約 (文は `decision_text`), 今のやり方, 元の問題の設定の場所 (`problem_origin`), 結果の良し悪しの判定 (`ml_quest.verdict`), 書き出した学習のプロジェクトの記録 (`project_of`), 有効な問いの答え (`active_value`), 意思決定の当てはめ方 (行動するかを決める境目 `decision_threshold` と, 結論が最新の答えかまとめて振り分けた結果か `conclusion_scope`) |
@@ -139,7 +139,7 @@ result = apply_group(problem, {"columns": ["spend", "visits"], "k": 5})   # 渡�
 
 キーは `columns`, `id`, `k`, `stability` (受け渡しの `group` と同じ形). 反映した後の問題の設定が, クラスタリングの確認 (使えるデータの列, 列の名前の決まり `GROUP_TAKEN` と `GROUP_ASSIGNED`, グループの数) を通らなければ, 反映せずにエラー (`ValueError`) にする.
 
-必要な機能 (強化学習, MuJoCo, ROS2, CUDA) は, 答えの途中でも求められる. 名前は ML-Found の登録簿 (`describe_requirements`) と同じなので, 画面は導入方法のカードを早めに出せる.
+必要な機能 (強化学習, MuJoCo, ROS 2, CUDA) は, 答えの途中でも求められる. 名前は ML-Found の登録簿 (`describe_requirements`) と同じなので, 画面は導入方法のカードを早めに出せる.
 
 ```python
 from ml_quest import FEATURES, required_features
@@ -202,6 +202,8 @@ problem = example_problem("総菜を作る量")
 - **既製のモデルをそのまま使う似た写真の検索** (ランキング): 学習しない雛形. 既製のモデルの答えと, 検索の判断 (`action.decision` の `{"type": "search", "k": ..., "max_latency_ms": ...}`. 返す件数と, 1 件のクエリの待ち時間の上限) を `configs/default/bundle.yaml` に書く. `python bundle.py` は, 写真のフォルダを既製のモデルで埋め込み, 索引と検証用のクエリに分ける. フォルダが `<種類>/<写真>` の形なら種類ごとに分け, 種類を正解にした Recall@K と NDCG@K を, 写真を縮小した画素をそのまま並べた場合と比べる. 索引と評価を `outputs/search` に書き, ML-Inference の検索の推論パッケージ (バージョン 15) を作る (バージョン 15 の推論パッケージを作れる ML-Inference が必要). 受け渡しでの推論の判断は, 件数だけがある検索の判断 (`{"type": "search", "k": ...}`)
 - **異常検知** (「予測する」で, 正解の種類が異常. 正常な行が多く, 異常の正解が無いか少しだけある表): 次の答えから, ML-EDA の異常検知の表 (`task: anomaly`. `recipe_from` が雛形を返す) を読む学習のスクリプトを書き出す: 異常スコアに使う列, 異常の正解の列 (正解が少しある場合), 行の id の列, 異常スコアの決め方 (`ANOMALY_SCORES`), 人が 1 回に確認する件数の上限. 異常スコアの決め方は, 正常な行だけで学習するオートエンコーダーの再構成誤差 (`autoencoder`) か, 学習データの正常な行の中心からの距離 (`distance`). オートエンコーダーには, ML-ModelControl に同梱の例 `tabular_autoencoder` の大きさを合わせて使える (定義が無いうちは仮のモデル). 学習の後に, 分割ごとに評価を `evaluations/` に書く. 異常の行があれば上位 K 件 (K は件数の上限) の precision と PR-AUC (ML-Found の `precision_at_k` と `average_precision`), 無ければ異常スコアの分布と上位の行の要約を書く. 実験には, 行ごとの異常スコア `anomaly_scores.csv`, 推論の段階が読む異常スコアの決め方 `anomaly_scorer.json` (バージョン `format_version` 1), 前処理のレシピのコピー `anomaly_recipe.yaml` を残す. また, ML-Inference の異常検知の推論パッケージを実験の `inference/` に作る (オートエンコーダーでは, 定義を置いた場合だけ). 渡した表で, 推論パッケージの異常スコアが実験の異常スコアと一致するかも確認する. 受け渡しでの推論の判断は, 件数の上限だけがある振り分け (`{"type": "triage", "capacity": ...}`. ML-Inference の異常検知の推論パッケージが読む形)
 - **効果の見積もり** (「効果を見積もる」で, 方策ではなく, 今ある記録 (`collect: log`) から効果を見積もる): 次の答えから, ML-EDA の介入の記録の表 (`task: uplift`. `recipe_from` が雛形を返す) を読む学習のスクリプトを書き出す: 処置の列, 結果の列と種類 (`UPLIFT_OUTCOMES`. 0 と 1 の `binary` か, 金額の `amount`), 行の id の列, 見積もりに使う列, 評価の上位 K 割の K, 割り当ての判断 (`action.decision` の `{"type": "treat", "budget": ...}`. 割り当てる数の上限). モデルは, 入力 `x` から, 処置したときの予測 `treated` と処置しないときの予測 `control` を出す定義. ML-ModelControl に同梱の例 `tabular_uplift` の大きさを合わせて使える (定義が無いうちは仮のモデル). 処置群の行は `treated` だけに, 対照群の行は `control` だけに loss を付けて学習し, 検証のたびに Qini 係数 (`valid/qini`) を求める. 学習の後に, 検証データとテストデータの分割ごとに, Qini 係数と上位 K 割での効果の差 (ML-Found の `qini_coefficient` と `uplift_at_k`) を `evaluations/uplift_<分割>.json` に, Qini 曲線 (`qini_curve`) を `evaluations/qini_curve_<分割>.json` に書く. 実験には, 行ごとの効果 `uplift_effects.csv`, 推論の段階が読む効果の決め方 `uplift_estimator.json` (バージョン `format_version` 1), 前処理のレシピのコピー `uplift_recipe.yaml` を残す. 定義を置けば, ML-Inference の `make_uplift_bundle` で効果の推論パッケージ (バージョン 12) を実験の中の `inference/` に作る (渡した表があれば, 推論パッケージの効果を `uplift_effects.csv` と行の id で比べる)
+- **価格の最適化** (「効果を見積もる」で, 今ある記録で値段を変えた): ML-EDA の値段を変えた記録の表 (`task: price`. `recipe_from` が雛形を返す) を読み, 値段を入力の最後の列に入れて販売数を予測する学習のスクリプトを書き出す. モデルは, 入力 `x` から販売数の予測 `units` を出す定義. ML-ModelControl に同梱の例 `tabular_price` の大きさを合わせて使える (定義が無いうちは仮のモデル). 検証のたびに, 記録の値段での販売数の MAE (`valid/mae`) を求める. 学習の後に, 商品ごとに値段の候補 (今の値段に対する変える割合) のうち, 変える幅の上限を超えず見込みの利益が最も大きい値段を選ぶ. 検証データとテストデータの分割ごとに, 販売数の MAE と RMSE, 弾力性, 選んだ値段と今の値段での見込みの利益を `evaluations/price_<分割>.json` に書く. 実験には, 商品ごとの選んだ値段 `price_choices.csv`, 推論の段階が読む値段の決め方 `price_estimator.json`, 前処理のレシピのコピー `price_recipe.yaml` を残し, ML-Inference の `make_price_bundle` で値段の推論パッケージ (バージョン 13) を実験の中の `inference/` に作る. 受け渡しでの推論の判断は, 値段の候補と変える幅の上限 (`candidates`, `max_change`)
+- **需要の予測と発注** (「予測する」で, 正解の種類が予測期間の需要): ML-EDA の需要の記録の表 (`task: demand`. `recipe_from` が雛形を返す) を読み, 発注を決める日の行ごとに, 予測期間の需要を学ぶ水準の分位点で予測する学習のスクリプトを書き出す. モデルは, 入力 `x` から水準の小さい順の分位点 `quantiles` を出す定義. ML-ModelControl に同梱の例 `tabular_demand` の大きさを合わせて使える (定義が無いうちは仮のモデル). loss は ML-Found の `PinballLoss` で, 検証のたびに 0.5 の分位点の MAE と pinball loss (`valid/mae`, `valid/pinball_loss`) を求める. 学習の後に, 品切れの損と売れ残りの損の比から決まる水準 τ の分位点から在庫の数を引き, 上限の中で発注の数を決める. 検証データとテストデータの分割ごとに, MAE, pinball loss, 発注の数での損, 前の期間と同じ数を発注した場合の損を `evaluations/demand_<分割>.json` に書く. 実験には, 発注を決める日の行ごとの発注の数 `demand_orders.csv`, 推論の段階が読む需要の決め方 `demand_estimator.json`, 前処理のレシピのコピー `demand_recipe.yaml` を残し, ML-Inference の `make_demand_bundle` で需要の推論パッケージ (バージョン 14) を実験の中の `inference/` に作る. 受け渡しでの推論の判断は, 発注の判断の損と上限 (`shortage_cost`, `holding_cost`, `max_order`)
 
 書き出せない理由は `project_error(problem)` で分かる.
 
