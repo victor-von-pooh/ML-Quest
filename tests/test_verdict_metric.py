@@ -453,6 +453,24 @@ def test_plain_reported_loss_marks_column() -> None:
     )
     assert (column.value, column.trivial_value) == (2.5, 2.0)
     assert column.trivial_name == "今のやり方"
+    assert column.p_value is None
+
+    # 分類で今のやり方の accuracy に負けたときも, 列の p_value は None
+    rows = [
+        {"rows": 548, "correct": 450, "trivial_correct": 414,
+         "trivial_answer": "no"},
+        {"rows": 548, "correct": 450, "trivial_rate": 0.86,
+         "trivial_name": "今のやり方"},
+        {**metric_row("umbrella", 0.3, 0.56, "いつも学習用の割合で答える場合",
+                      0.5, rows=548, metric="loss",
+                      label="cross-entropy loss"), "correct": 450},
+    ]
+    verdict = judge(rows)
+    assert verdict.level == "bad"
+    assert verdict.p_value is not None
+    (column,) = verdict.columns
+    assert (column.metric, column.level) == ("accuracy", "bad")
+    assert column.p_value is None
 
 
 def test_broken_diff_and_small_with_reported() -> None:

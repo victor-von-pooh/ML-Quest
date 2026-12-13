@@ -1309,8 +1309,12 @@ def judge_column(
     # 緑で差の割合が小さい列の印 (勝った問題で答えた今のやり方との差の
     # 割合も含めて, 最も小さい差の割合で決める)
     skill = skill_of(chosen.metric, chosen.value, chosen.trivial_value)
-    least = min(skill_key(entry) for entry in [chosen] + reported)
-    small = level == "good" and least < SMALL_SKILL
+    # (差の割合を求められない行は除く)
+    skills = [
+        skill_key(entry) for entry in [chosen] + reported
+        if skill_key(entry) != -math.inf
+    ]
+    small = level == "good" and bool(skills) and min(skills) < SMALL_SKILL
     verdict = ColumnVerdict(
         column=chosen.column, metric=chosen.metric,
         metric_name=chosen.metric_name, value=chosen.value,
@@ -1636,7 +1640,8 @@ def reported_column(
     ----------
     column: ColumnVerdict
         今のやり方の指標 (回帰は error_name, 分類は accuracy) で比べた,
-        判定が赤の列の結果. 列の名前は, 列が 1 つならその列, 複数なら
+        判定が赤の列の結果 (別のデータとの比べなので p_value は None).
+        列の名前は, 列が 1 つならその列, 複数なら
         「全ての列」(行は列をまとめて数えた値のため)
     """
     # 分類は accuracy, 回帰は答えた指標 (MAE か RMSE) の値
@@ -1658,7 +1663,7 @@ def reported_column(
         metric=metric, metric_name=label, value=value,
         trivial_name=name or "今のやり方", trivial_value=trivial_value,
         skill=skill_of(metric, value, trivial_value), level="bad",
-        small=False, p_value=lost.p_value, rows=rows
+        small=False, p_value=None, rows=rows
     )
 
     return column
