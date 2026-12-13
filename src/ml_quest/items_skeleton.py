@@ -9,6 +9,7 @@ from ml_quest.baseline_skeleton import (
 )
 from ml_quest.data import EXPORT_FUNCTIONS, describe_steps, entry_steps
 from ml_quest.handoff import describe
+from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import PART
 
@@ -1439,7 +1440,8 @@ if __name__ == "__main__":
 PARTS = {"mask": MASK_PART, "point_cloud": CLOUD_PART}
 
 # 並べる指標の呼び方
-ITEMS_METRIC_NAMES = {"mask": "IoU", "point_cloud": "Chamfer 距離"}
+ITEMS_METRIC_NAMES = {"mask": METRIC_NAMES["iou"],
+                      "point_cloud": METRIC_NAMES["chamfer"]}
 
 # テスト用の評価で, 答えた今のやり方での指標の値と並べる呼び出し
 REPORTED_CALLS = {

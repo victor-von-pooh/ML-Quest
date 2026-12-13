@@ -14,6 +14,8 @@ import math
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Optional, Protocol, Sequence
 
+from ml_quest.names import METRIC_NAMES
+
 # 判定 (good: 緑, unclear: 黄, bad: 赤, unknown: 灰)
 VerdictLevel = Literal["good", "unclear", "bad", "unknown"]
 
@@ -131,18 +133,6 @@ DIFF_SPLITS: tuple[tuple[str, str], ...] = (
 # 比べる相手との差の列の終わりと, 差を 0 とみなす幅
 DIFF_SUFFIX = "_diff"
 DIFF_TOLERANCE = 1e-12
-
-# 差の表の指標の画面の名前 (無い指標は列の名前のまま)
-METRIC_LABELS = {
-    "ari": "調整ランド指数 (ARI)",
-    "ari_min": "調整ランド指数 (ARI) の最も低い値",
-    "silhouette": "シルエット係数",
-    "recall_at_k": "Recall@K",
-    "ndcg": "NDCG",
-    "ndcg_at_k": "NDCG",
-    "presentation_auc": "AUC (選んだ物を表示だけの物より上に並べた割合)",
-    "accuracy": "accuracy",
-}
 
 # 差の表で判定したときの偶然の見込みの文
 DIFF_CHANCE = (
@@ -926,7 +916,7 @@ def judge_diffs(
             continue
         base = finite_of(row, f"{metric}_baseline")
         shown = f" ({base:.4g}) " if base is not None else ""
-        label = METRIC_LABELS.get(metric, metric)
+        label = METRIC_NAMES.get(metric, metric)
         # 括弧か英数字で終わる名前は, 助詞の前に空白を置く
         if label[-1].isascii():
             label += " "
