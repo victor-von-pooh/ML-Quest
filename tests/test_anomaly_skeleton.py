@@ -476,7 +476,7 @@ def test_anomaly_project(tmp_path: Path) -> None:
 def test_anomaly_training(tmp_path: Path) -> None:
     """
     正解が少しある異常の検知の雛形を, オートエンコーダーの仮のモデルと距離に
-    基づく異常スコアで書き換えずに動かし, 上位 K 件の precision と PR-AUC, 行ごとの
+    基づく異常スコアで書き換えずに動かし, Precision@K と PR-AUC, 行ごとの
     異常スコア, 異常スコアの決め方の成果物を確かめる関数 (PyTorch と段階のライブ
     ラリが無ければ飛ばす)
 
@@ -518,7 +518,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
     assert len(values) == 3 and all(0 <= value <= 1 for value in values)
     assert "valid/precision_at_k" in rows[0]
 
-    # 検証用とテスト用の上位 K 件の precision と PR-AUC
+    # 検証用とテスト用の Precision@K と PR-AUC
     for split in ("valid", "test"):
         table = read_evaluation(run, f"anomaly_{split}")
         assert table["split"] == split

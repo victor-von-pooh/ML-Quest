@@ -283,17 +283,17 @@ def test_uplift_training(tmp_path: Path, kind: str) -> None:
     assert "仮のモデル (PlaceholderModel) で学習します" in log
     assert "効果: クーポンで買う確率がどれだけ上がるか" in log
     assert "学習に使う列: 2" in log
-    assert "検証用の Qini の係数" in log and "上位 30 % の効果の差" in log
+    assert "検証用の Qini 係数" in log and "上位 30 % の効果の差" in log
     assert "推論パッケージを作りません" in log
     assert not (run / "inference").exists()
 
-    # 検証のたびの Qini の係数での最良の選択
+    # 検証のたびの Qini 係数での最良の選択
     with open(run / "history.csv", encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == 8
     assert all(row["valid/qini"] not in ("", None) for row in rows)
 
-    # 検証用とテスト用の Qini の係数と上位 K 割の効果の差と曲線 (効果は
+    # 検証用とテスト用の Qini 係数と上位 K 割の効果の差と曲線 (効果は
     # visits で決まるので, 見積もりの順は無作為より良い)
     for split in ("valid", "test"):
         table = read_evaluation(run, f"uplift_{split}")

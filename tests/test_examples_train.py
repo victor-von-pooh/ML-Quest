@@ -197,7 +197,7 @@ def test_coupons_example_training(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     run = only_run(project)
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "検証用の Qini の係数" in log
+    assert "検証用の Qini 係数" in log
     assert (run / "uplift_effects.csv").is_file()
     assert (run / "uplift_estimator.json").is_file()
     assert (run / "evaluations" / "uplift_test.json").is_file()

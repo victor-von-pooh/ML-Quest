@@ -36,7 +36,7 @@ METRIC_NAMES = {
     "precision_at_k": "Precision@K",
     "recall_at_k": "Recall@K",
     "ndcg": "NDCG",
-    "ndcg_at_k": "NDCG",
+    "ndcg_at_k": "NDCG@K",
     "silhouette": "シルエット係数",
     "ari": "調整ランド指数 (ARI)",
     "ari_min": "調整ランド指数 (ARI) の最も低い値",

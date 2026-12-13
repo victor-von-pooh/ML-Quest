@@ -2991,7 +2991,7 @@ def uplift_message(problem: dict) -> Optional[str]:
         エラーメッセージ (出力の形が行動ごとの差でない, 入れたデータが表でない.
         書き出せるなら None)
     """
-    # 介入の記録の表 (指標は Qini の係数か loss. 方策の報酬は確認の
+    # 介入の記録の表 (指標は Qini 係数か loss. 方策の報酬は確認の
     # error)
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")

@@ -708,7 +708,7 @@ class CloudTrainer(Trainer):
         ----------
         outputs: dict
             2 乗の距離の Chamfer (loss), バッチの件数と, 学習以外では
-            距離の Chamfer (chamfer. ML-Found が件数の重みで平均)
+            Chamfer 距離 (chamfer. ML-Found が件数の重みで平均)
         """
         # 予測と, 2 乗の距離の Chamfer (学習の loss). 検証の段階は
         # trainer.valid_every_n_epochs ごとと最後のエポックだけ

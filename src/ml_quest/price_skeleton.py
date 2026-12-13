@@ -105,7 +105,7 @@ MATCH_STEPS = 40
 EVALUATION = "price"
 EVALUATION_TEXT = (
     "{split}の行 ({rows} 行。商品 {products}) の、記録の値段での販売数の"
-    "予測の誤差 (mae、rmse。小さいほど良い) と、商品ごとの今の値段 ({current}"
+    "予測の誤差 (MAE、RMSE。小さいほど良い) と、商品ごとの今の値段 ({current}"
     ") で 1 % 上げたときに予測した数が何 % 変わるかの平均 (elasticity)、"
     "値段の候補 {candidates} の中で変える幅の上限 {max_change} を超えない、"
     "見込みの利益が最も大きい値段を選んだときの見込みの利益 (商品ごとの 1 行"
