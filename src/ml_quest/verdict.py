@@ -330,7 +330,7 @@ def chance_text(p: float) -> str:
     return text
 
 
-def chance_line(p: float) -> str:
+def chance_line(p: float, column: Optional[str] = None) -> str:
     """
     判定に添える, この差が偶然で起きる見込みの文を作る関数
 
@@ -338,17 +338,21 @@ def chance_line(p: float) -> str:
     ----------
     p: float
         観た差の向きの片側の確率
+    column: Optional[str] = None
+        差を出した正解の列の名前 (列ごとに判定したとき. 無ければ「この差」)
 
     Returns
     ----------
     line: str
         p が 0.5 以上なら「この差は偶然でもよく起きます」, 他は
-        「この差が偶然で起きる見込み: N 回に 1 回ほど」
+        「この差が偶然で起きる見込み: N 回に 1 回ほど」. column を与えれば
+        「この差」の代わりに「<列> の差」
     """
     # 半分以上の確率は回数にせず, よく起きることの文 (「1 回に 1 回」を避ける)
+    subject = "この差" if column is None else f"{column} の差"
     if p >= OFTEN:
-        return "この差は偶然でもよく起きます。"
-    line = f"この差が偶然で起きる見込み: {chance_text(p)}。"
+        return f"{subject}は偶然でもよく起きます。"
+    line = f"{subject}が偶然で起きる見込み: {chance_text(p)}。"
 
     return line
 
@@ -1123,6 +1127,16 @@ def metric_row_of(row: dict[str, Any], metric: str) -> Optional[MetricRow]:
     if metric == "accuracy" and (value > 1 or trivial_value > 1):
         return None
 
+    # 差の列はあるのに値が壊れている行 (文字や nan) は, 問題で答えた今の
+    # やり方の行 (差が null) と見分けて飛ばす
+    diff_mean = finite_of(row, "diff_mean")
+    diff_sd = number_of(row, "diff_sd")
+    if (
+        (present(row, "diff_mean") and diff_mean is None)
+        or (present(row, "diff_sd") and diff_sd is None)
+    ):
+        return None
+
     # 名前は無ければ指標と「比べる相手」
     raw_label = row.get("metric_name")
     label = raw_label.strip() if isinstance(raw_label, str) else ""
@@ -1132,8 +1146,7 @@ def metric_row_of(row: dict[str, Any], metric: str) -> Optional[MetricRow]:
         column=column.strip(), metric=metric, metric_name=label or metric,
         value=value, trivial_name=name or "比べる相手",
         trivial_value=trivial_value, rows=rows,
-        diff_mean=finite_of(row, "diff_mean"),
-        diff_sd=number_of(row, "diff_sd")
+        diff_mean=diff_mean, diff_sd=diff_sd
     )
 
     return found
@@ -1293,9 +1306,11 @@ def judge_column(
     if lost is not None:
         chosen, level, p_value, upper = lost, "bad", None, 1.0
 
-    # 緑で差の割合が小さい列の印
+    # 緑で差の割合が小さい列の印 (勝った問題で答えた今のやり方との差の
+    # 割合も含めて, 最も小さい差の割合で決める)
     skill = skill_of(chosen.metric, chosen.value, chosen.trivial_value)
-    small = level == "good" and skill is not None and skill < SMALL_SKILL
+    least = min(skill_key(entry) for entry in [chosen] + reported)
+    small = level == "good" and least < SMALL_SKILL
     verdict = ColumnVerdict(
         column=chosen.column, metric=chosen.metric,
         metric_name=chosen.metric_name, value=chosen.value,
@@ -1371,6 +1386,31 @@ def particle_ready(name: str) -> str:
     return text
 
 
+def worse_text(name: str, value: float, trivial_value: float) -> str:
+    """
+    問題で答えた今のやり方と同じか負けたときの, 値の文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        相手の名前
+    value: float
+        モデルの値
+    trivial_value: float
+        相手の値
+
+    Returns
+    ----------
+    text: str
+        「<相手> (<値>) より悪い値です。」(同じ値なら「と同じ値です。」) に
+        目安であることの文を足した文
+    """
+    side = "と同じ値です。" if value == trivial_value else "より悪い値です。"
+    text = f"{name} ({trivial_value:.4g}) {side}{REPORTED_NOTE}"
+
+    return text
+
+
 def single_column_text(
     column: ColumnVerdict, count: int, split: str
 ) -> str:
@@ -1402,18 +1442,17 @@ def single_column_text(
 
     # 問題で答えた今のやり方に負けた列は, 目安であることを添える
     if column.p_value is None:
-        text += (
-            f"{column.trivial_name} ({shown}) より小さくなっていません。"
-            f"{REPORTED_NOTE}"
+        text += worse_text(
+            column.trivial_name, column.value, column.trivial_value
         )
         return text
 
-    # 相手の値の文 (選んだ指標は小さいほど良い)
+    # 相手の値の文
     text += f"同じ {column.rows:,} 行で、"
     if column.level == "good":
-        text += f"{rival}の {shown} より小さい値です。"
+        text += f"この値は、{rival}の {shown} より良い値です。"
     elif column.level == "bad":
-        text += f"{rival}の {shown} より大きい値です。"
+        text += f"この値は、{rival}の {shown} より悪い値です。"
     else:
         text += f"{rival}は {shown} で、差があるとは言えません。"
     if count > 1:
@@ -1440,7 +1479,8 @@ def many_columns_text(
     Returns
     ----------
     text: str
-        何で比べたかの文と, 緑でない列ごとの文 (全て緑ならその文)
+        何で比べたかの文と, 緑でない列ごとの文 (全て緑なら列ごとの結果を
+        見るように促す文)
     """
     label = spaced(columns[0].metric_name)
     text = (
@@ -1453,16 +1493,14 @@ def many_columns_text(
         if column.level == "good":
             continue
         if column.p_value is None:
-            lines.append(
-                f"{column.column} は、{column.trivial_name} "
-                f"({column.trivial_value:.4g}) "
-                f"を下回りました。{REPORTED_NOTE}"
-            )
+            lines.append(f"{column.column} は、" + worse_text(
+                column.trivial_name, column.value, column.trivial_value
+            ))
         elif column.level == "bad":
-            lines.append(f"{column.column} は、{rival}を明らかに下回りました。")
+            lines.append(f"{column.column} は、{rival}より悪い値です。")
         else:
             lines.append(f"{column.column} は、{rival}と差があるとは言えません。")
-    text += "".join(lines) or "全ての列で、最も手強い相手を上回りました。"
+    text += "".join(lines) or "列ごとの結果は次のとおりです。"
 
     return text
 
@@ -1506,15 +1544,36 @@ def metric_verdict(
         chance = REPORTED_CHANCE
     else:
         title = TITLES[worst]
-        chance = chance_line(shown.p_value)
-        if len(columns) > 1:
-            chance = f"{shown.column} の{chance[len('この'):]}"
+        chance = chance_line(
+            shown.p_value, shown.column if len(columns) > 1 else None
+        )
     verdict = Verdict(
         level=worst, title=title, text=text, chance=chance, split=split,
         rows=rows, p_value=shown.p_value, columns=tuple(columns)
     )
 
     return verdict
+
+
+def accuracy_upper(entry: MetricRow) -> float:
+    """
+    accuracy で比べた行の, モデルが相手を上回る側の片側の確率を返す関数
+
+    Parameters
+    ----------
+    entry: MetricRow
+        accuracy で比べた行
+
+    Returns
+    ----------
+    upper: float
+        当たりの数を二項分布 B(rows, 相手の accuracy) で比べた上回る側の
+        片側の確率 (metric の無い行の hardest と同じ決め方)
+    """
+    hits = min(entry.rows, max(0, round(entry.value * entry.rows)))
+    upper, _ = binomial_tails(hits, entry.rows, entry.trivial_value)
+
+    return upper
 
 
 def accuracy_columns(verdict: Verdict, entries: list[MetricRow]) -> Verdict:
@@ -1531,14 +1590,16 @@ def accuracy_columns(verdict: Verdict, entries: list[MetricRow]) -> Verdict:
     Returns
     ----------
     added: Verdict
-        列ごとに, 差の割合が最も小さい相手との値を足した判定. 列の判定と
-        確率は全体の判定と同じ. 判定できなければそのまま
+        列ごとに, 全体の判定と同じ決め方で選んだ最も手強い相手 (上回る側
+        の片側の確率が最も大きい相手. 同じなら先の行) との値を足した判定.
+        列の判定と確率は全体の判定と同じ. 判定できなければそのまま
     """
     if verdict.level == "unknown":
         return verdict
     columns: list[ColumnVerdict] = []
     for group in by_column(entries).values():
-        chosen = min(group, key=skill_key)
+        uppers = [accuracy_upper(entry) for entry in group]
+        chosen = group[uppers.index(max(uppers))]
         skill = skill_of(chosen.metric, chosen.value, chosen.trivial_value)
         columns.append(ColumnVerdict(
             column=chosen.column, metric=chosen.metric,
@@ -1553,6 +1614,54 @@ def accuracy_columns(verdict: Verdict, entries: list[MetricRow]) -> Verdict:
     added = replace(verdict, columns=tuple(columns))
 
     return added
+
+
+def reported_column(
+    row: dict[str, Any], lost: Verdict, columns: tuple[ColumnVerdict, ...]
+) -> ColumnVerdict:
+    """
+    metric の無い行の, 問題で答えた今のやり方に負けたことを表す列の結果
+    を作る関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        問題で答えた今のやり方の行 (trivial_error か trivial_rate)
+    lost: Verdict
+        その行の判定 (赤)
+    columns: tuple[ColumnVerdict, ...]
+        選んだ指標で列ごとに判定した結果 (1 つ以上)
+
+    Returns
+    ----------
+    column: ColumnVerdict
+        今のやり方の指標 (回帰は error_name, 分類は accuracy) で比べた,
+        判定が赤の列の結果. 列の名前は, 列が 1 つならその列, 複数なら
+        「全ての列」(行は列をまとめて数えた値のため)
+    """
+    # 分類は accuracy, 回帰は答えた指標 (MAE か RMSE) の値
+    rows = count_of(row, "rows") or 0
+    if present(row, "trivial_rate"):
+        metric = label = "accuracy"
+        value = (count_of(row, "correct") or 0) / max(rows, 1)
+        trivial_value = number_of(row, "trivial_rate") or 0.0
+    else:
+        raw = row.get("error_name")
+        label = raw.strip() if isinstance(raw, str) and raw.strip() else "誤差"
+        metric = label.lower() if label.lower() in ("mae", "rmse") else "error"
+        value = number_of(row, "error") or 0.0
+        trivial_value = number_of(row, "trivial_error") or 0.0
+    raw_name = row.get("trivial_name")
+    name = raw_name.strip() if isinstance(raw_name, str) else ""
+    column = ColumnVerdict(
+        column=columns[0].column if len(columns) == 1 else "全ての列",
+        metric=metric, metric_name=label, value=value,
+        trivial_name=name or "今のやり方", trivial_value=trivial_value,
+        skill=skill_of(metric, value, trivial_value), level="bad",
+        small=False, p_value=lost.p_value, rows=rows
+    )
+
+    return column
 
 
 def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
@@ -1571,11 +1680,11 @@ def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     verdict: Verdict
         問題の設定で選んだ指標 (mae, rmse, loss) の行があれば, 列ごとの
         判定のうち一番悪いもの (metric の無い行の問題で答えた今のやり方に
-        負けていれば, その赤の判定に列ごとの結果を足したもの). accuracy の
-        行は metric の無い行の判定に
-        列ごとの結果を足したもの. 他 (指標の行が無い, 差の平均のある行に
-        MIN_METRIC_ROWS 未満の行がある, 検定できる列が無い) は metric の
-        無い行の最も手強い相手との判定 (hardest)
+        負けていれば, その赤の判定に, 負けた列の結果を入れたもの).
+        accuracy の行は metric の無い行の判定に列ごとの結果を足したもの.
+        他 (指標の行が無い, 差の平均のある行に MIN_METRIC_ROWS 未満の行が
+        ある, 検定できる列が無い) は metric の無い行の最も手強い相手との
+        判定 (hardest)
     """
     # metric の無い行の判定 (前の表と, 選んだ指標で判定できない場合)
     plain = [row for row in rows if not present(row, "metric")]
@@ -1599,16 +1708,23 @@ def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     if not results:
         return old
     verdict = metric_verdict(results, split)
+    if verdict.level == "bad":
+        return verdict
 
     # metric の無い行の, 問題で答えた今のやり方に負けていれば, その赤の
-    # 判定 (選んだ指標と違う指標で答えた今のやり方は, 指標の行に無いため)
-    lost = next((
-        found for found in (
-            verdict_from_row(row, split) for row in plain
-            if present(row, "trivial_error") or present(row, "trivial_rate")
-        ) if found.level == "bad"
-    ), None)
-    if lost is not None and verdict.level != "bad":
-        verdict = replace(lost, columns=verdict.columns)
+    # 判定 (選んだ指標と違う指標で答えた今のやり方は, 指標の行に無いため).
+    # 負けたことは列の結果でも分かるようにする
+    for row in plain:
+        if not (present(row, "trivial_error") or present(row, "trivial_rate")):
+            continue
+        lost = verdict_from_row(row, split)
+        if lost.level != "bad":
+            continue
+        column = reported_column(row, lost, verdict.columns)
+        if len(verdict.columns) == 1:
+            columns = (column,)
+        else:
+            columns = verdict.columns + (column,)
+        return replace(lost, columns=columns)
 
     return verdict

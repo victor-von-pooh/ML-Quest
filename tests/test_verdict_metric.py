@@ -189,7 +189,7 @@ def test_all_columns_good_and_bad_column() -> None:
     verdict = judge(rows)
     assert verdict.level == "good"
     assert verdict.text is not None
-    assert verdict.text.endswith("全ての列で、最も手強い相手を上回りました。")
+    assert verdict.text.endswith("列ごとの結果は次のとおりです。")
     assert verdict.chance is not None
     assert verdict.chance.startswith("pressure の差が")
 
@@ -201,7 +201,7 @@ def test_all_columns_good_and_bad_column() -> None:
     assert verdict.level == "bad"
     assert verdict.title == "比べる相手を明らかに下回りました"
     assert verdict.text is not None
-    assert "temp_mean は、今のやり方 (前の日と同じ) を明らかに下回りました。" in (
+    assert "temp_mean は、今のやり方 (前の日と同じ) より悪い値です。" in (
         verdict.text
     )
     assert verdict.columns[0].small is False
@@ -232,8 +232,8 @@ def test_loss_classification() -> None:
     assert verdict.level == "good"
     assert verdict.text == (
         "テスト用の 548 行で、問題の設定で選んだ cross-entropy loss は 0.297"
-        " でした。同じ 548 行で、いつも学習用の割合 (no 70.8%、yes 29.2%) で"
-        "答える場合の 0.562 より小さい値です。"
+        " でした。同じ 548 行で、この値は、いつも学習用の割合 (no 70.8%、"
+        "yes 29.2%) で答える場合の 0.562 より良い値です。"
     )
     assert verdict.chance == "この差が偶然で起きる見込み: 1000 回に 1 回もない。"
     (column,) = verdict.columns
@@ -348,9 +348,16 @@ def test_old_table_unchanged_and_reported_rows() -> None:
     assert verdict.p_value is None
     assert verdict.text == (
         "テスト用の 100 行で、問題の設定で選んだ MAE は 2 でした。"
-        "今のやり方 (1.5) より小さくなっていません。今のやり方の値は別の"
-        "データで数えたので、目安です。"
+        "今のやり方 (1.5) より悪い値です。今のやり方の値は別のデータで"
+        "数えたので、目安です。"
     )
+
+    # 同じ値なら「同じ値です」
+    reported = metric_row("y", 2.0, 2.0, "今のやり方", None, rows=100)
+    verdict = judge(plain + [mean, reported])
+    assert verdict.level == "bad"
+    assert verdict.text is not None
+    assert "今のやり方 (2) と同じ値です。" in verdict.text
     assert verdict.chance is not None
     assert verdict.chance.startswith("別のデータで数えた値との比較")
 
@@ -376,3 +383,106 @@ def test_skill_and_tails() -> None:
     assert upper + lower == pytest.approx(1.0)
     assert normal_tails(0.0, 0.0, 50) == (0.5, 0.5)
     assert normal_tails(-0.1, 0.0, 50) == (0.0, 1.0)
+
+
+def test_accuracy_rival_matches_overall() -> None:
+    """
+    accuracy の列の相手が, 全体の判定を決めた相手 (上回る側の片側の確率
+    が最も大きい相手) と同じであることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 差の割合は一番多い答えが小さいが, 確率は今のやり方 (n = 30) が大きい
+    plain = [
+        {"rows": 1000, "correct": 800, "trivial_correct": 780,
+         "trivial_answer": "no"},
+        {"rows": 30, "correct": 28, "trivial_correct": 25,
+         "trivial_name": "今のやり方 (天気予報)"},
+    ]
+    added = [
+        {**metric_row("label", 0.8, 0.78, "いつも「no」と答える場合", 0.4,
+                      rows=1000, metric="accuracy", label="accuracy"),
+         "correct": 800},
+        {**metric_row("label", 28 / 30, 25 / 30, "今のやり方 (天気予報)",
+                      0.4, rows=30, metric="accuracy", label="accuracy"),
+         "correct": 28},
+    ]
+    before = judge(plain)
+    after = judge(plain + added)
+    assert after.level == before.level == "unclear"
+    assert before.text is not None
+    assert "今のやり方 (天気予報)" in before.text
+    (column,) = after.columns
+    assert column.trivial_name == "今のやり方 (天気予報)"
+    assert column.level == "unclear"
+
+
+def test_plain_reported_loss_marks_column() -> None:
+    """
+    metric の無い行の問題で答えた今のやり方に負けて全体が赤になったとき,
+    列の結果でも負けたことが分かることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [
+        {"rows": 100, "better_rows": 80, "worse_rows": 20,
+         "trivial_answer": 3.0},
+        {"rows": 100, "error": 2.5, "trivial_error": 2.0,
+         "error_name": "RMSE", "trivial_name": "今のやり方"},
+        metric_row("y", 2.0, 4.0, "いつも平均 (3) を返す場合", 1.0,
+                   rows=100),
+    ]
+    verdict = judge(rows)
+    assert verdict.level == "bad"
+    assert verdict.title == "比べる相手を下回りました"
+    (column,) = verdict.columns
+    assert (column.column, column.level, column.metric_name) == (
+        "y", "bad", "RMSE"
+    )
+    assert (column.value, column.trivial_value) == (2.5, 2.0)
+    assert column.trivial_name == "今のやり方"
+
+
+def test_broken_diff_and_small_with_reported() -> None:
+    """
+    差の値が壊れた行を飛ばすことと, 勝った問題で答えた今のやり方との
+    差の割合も「差が小さい」の印に使うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    plain = [{"rows": 100, "better_rows": 80, "worse_rows": 20}]
+    mean = metric_row("y", 2.0, 4.0, "いつも平均 (3) を返す場合", 1.0,
+                      rows=100)
+
+    # 差が文字の行は, 問題で答えた今のやり方の行として扱わずに飛ばす
+    broken = {**metric_row("y", 2.0, 1.0, "今のやり方 (前の日)", 1.0,
+                           rows=100), "diff_mean": "nan"}
+    verdict = judge(plain + [mean, broken])
+    assert verdict.level == "good"
+    assert verdict.columns[0].trivial_name == "いつも平均 (3) を返す場合"
+
+    # 今のやり方に 1% しか勝っていなければ, 判定は緑のまま印が付く
+    reported = metric_row("y", 2.0, 2.02, "今のやり方", None, rows=100)
+    verdict = judge(plain + [mean, reported])
+    assert verdict.level == "good"
+    (column,) = verdict.columns
+    assert column.small is True
+    assert column.skill == pytest.approx(0.5)
