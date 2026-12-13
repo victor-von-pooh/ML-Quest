@@ -970,9 +970,10 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.group.stability", "section": 5, "kind": "choice",
      "required": True, "when": GROUP_ANY, "choices": GROUP_STABILITIES,
      "title": "グループの安定性はどう作り直して数えますか",
-     "help": "作り直したグループと元のグループの一致度 (調整ランド指数。"
-             "1 は同じグループ、0 は偶然と同じ) を求めます。作り直すと変わる"
-             "グループは、人が解釈しても当てになりません。"},
+     "help": "作り直したグループと元のグループの一致度を、"
+             f"{METRIC_NAMES['ari']} で求めます (1 は同じグループ、0 は偶然"
+             "と同じ)。作り直すと変わるグループは、人が解釈しても当てに"
+             "なりません。"},
     {"id": f"{PART}.anomaly.label", "section": 5, "kind": "column",
      "required": True,
      "when": [*ANOMALY, {"id": f"{PART}.target.source", "equals": "few"}],
@@ -1264,7 +1265,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
      "help": "推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に人の確認に回す件数の上限 (1 以上の整数)。これを超えて回"
-             "すと確認しきれません。評価の上位 K 件の precision もこの K で数えます。例: 20。"},
+             "すと確認しきれません。評価の "
+             f"{METRIC_NAMES['precision_at_k']} もこの K で数えます。例: 20。"},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": "action.decision.type",

@@ -107,9 +107,9 @@ EVALUATION = "anomaly"
 EVALUATION_TEXT = (
     "{split}の行 ({rows} 行、異常 {anomalies} 行) の異常スコア ({score}) の、"
     "上位 K 件 (K = {k}。人が 1 回に確かめる件数の上限は {capacity}) の"
-    " precision (precision_at_k) と PR-AUC (average_precision)。どちらも大きい"
-    "ほど良い。評価したのは{weights}。異常の割合が小さいと上位 K 件の "
-    "precision は低く出る。"
+    " Precision@K (precision_at_k) と PR-AUC (average_precision)。どちらも大きい"
+    "ほど良い。評価したのは{weights}。異常の割合が小さいと "
+    "Precision@K は低く出る。"
 )
 EVALUATION_BETTER = {"precision_at_k": "higher",
                      "average_precision": "higher"}
@@ -212,7 +212,7 @@ class AnomalyTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の行の異常スコアの上位 K 件の precision と PR-AUC を
+        検証のときに, 検証用の行の異常スコアの Precision@K と PR-AUC を
         数える関数
 
         Parameters
@@ -767,7 +767,7 @@ def anomaly_loaders(
     valid_loader: DataLoader
         検証用の正常の行 (正解が 0 の行)
     valid: tuple[torch.Tensor, np.ndarray]
-        検証用の全ての行の特徴と正解 (上位 K 件の precision と PR-AUC)
+        検証用の全ての行の特徴と正解 (Precision@K と PR-AUC)
     """
     # 学習用 (正常の行だけ) と, 検証の loss を数える検証用の正常の行
     train_x = torch.tensor(splits["train"]["x"])
@@ -982,7 +982,7 @@ def evaluate_splits(
     ----------
     None
     """
-    # 異常の行があれば上位 K 件の precision と PR-AUC, 無ければ異常スコアの分布と
+    # 異常の行があれば Precision@K と PR-AUC, 無ければ異常スコアの分布と
     # 上位の行の要約
     k = cfg.anomaly.k
     for split, title in SPLIT_NAMES.items():
@@ -1336,7 +1336,7 @@ trainer:
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/loss は検証用の正常の行の再構成の
   # 誤差で, 小さいほど良い. valid/average_precision と
-  # valid/precision_at_k は検証用の行の異常スコアの PR-AUC と上位 K 件の precision
+  # valid/precision_at_k は検証用の行の異常スコアの PR-AUC と Precision@K
   # で, 大きいほど良い)
   monitor: $monitor
   mode: $mode
@@ -1578,14 +1578,14 @@ def anomaly_readme(
     how = (
         "`python train.py`. 学習用の正常の行の再構成と入力の二乗誤差で"
         "オートエンコーダーを学び, 検証用の正常の行の loss と, 検証用に異常の行が"
-        "あれば異常スコアの上位 K 件の precision と PR-AUC を数える. 検証用の "
+        "あれば異常スコアの Precision@K と PR-AUC を数える. 検証用の "
         f"`{monitor}` が最も良いモデルを選ぶ"
         if autoencoder else
         "`python train.py`. 学習用の正常の行の平均 (中心) と, 共分散の"
         "対角に config の `anomaly.ridge` を足した行列の逆 (精度行列) を"
         "数え, それをバッファに持つ学習するパラメータの無いモデルで, "
         "検証用の正常の行の異常スコアの平均 (`valid/loss`) と, 検証用に異常の"
-        "行があれば異常スコアの上位 K 件の precision と PR-AUC を 1 回数える (学習"
+        "行があれば異常スコアの Precision@K と PR-AUC を 1 回数える (学習"
         "の繰り返しは無い)"
     )
     lines.append(
@@ -1593,7 +1593,7 @@ def anomaly_readme(
         f"{names[anomaly['score']]}で, 大きいほど異常. 学習の後に, 検証用, "
         "テスト用と正解の欠損のある行の分割ごとに, 異常の行があれば上位 K 件 "
         f"(K = {k}. config の `anomaly.k`. 既定は人が確かめる件数の上限) の"
-        " precision と PR-AUC を `evaluations/anomaly_<分割>.json` に, 無ければ"
+        " Precision@K と PR-AUC を `evaluations/anomaly_<分割>.json` に, 無ければ"
         "異常スコアの分布 (`evaluations/anomaly_scores_<分割>.json`) と上位 K "
         "行の要約 (`evaluations/anomaly_top_<分割>.json`. 行の id, 異常スコア,"
         " 最も外れた列) を書く. 結果は `outputs/<実験の名前>/<日付>/<時刻>/` "

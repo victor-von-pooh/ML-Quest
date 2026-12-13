@@ -108,7 +108,7 @@ ASSIGNED_COLUMNS = $assigned_columns
 EVALUATION = "uplift"
 EVALUATION_TEXT = (
     "{split}の行 ({rows} 行。処置群 {treated} 行、対照群 {control} 行) "
-    "の効果の見積もり ({outcome}) の、Qini の係数 qini と上位 {percent} % "
+    "の効果の見積もり ({outcome}) の、Qini 係数 qini と上位 {percent} % "
     "(K = {k}) の処置群と対照群の結果の平均の差 uplift_at_k ("
     "{weights})。"
     "大きいほど良い。effect は分割の全ての行の結果の平均の差 (無作為に配った"
@@ -222,7 +222,7 @@ class UpliftTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の行の効果の見積もりの Qini の係数を数える関数
+        検証のときに, 検証用の行の効果の見積もりの Qini 係数を数える関数
 
         Parameters
         ----------
@@ -723,7 +723,7 @@ def train_uplift(
     epoch: Any
         評価する重みのエポック
     """
-    # 学習用と検証用のまとまり (検証の Qini の係数は検証用の全ての行で)
+    # 学習用と検証用のまとまり (検証の Qini 係数は検証用の全ての行で)
     train_loader = loader_of(splits["train"], effect, cfg.data.batch_size,
                              True)
     valid_loader = loader_of(splits["valid"], effect, cfg.data.batch_size,
@@ -847,7 +847,7 @@ def evaluate_splits(
     ----------
     None
     """
-    # Qini の係数と上位 K 割の効果の差の表と, Qini の曲線
+    # Qini 係数と上位 K 割の効果の差の表と, Qini の曲線
     k = cfg.uplift.k
     for split, title in SPLIT_NAMES.items():
         if split not in splits:
@@ -874,7 +874,7 @@ def evaluate_splits(
         lift = ("無し (上位に処置群か対照群が無い)" if row["uplift_at_k"] is None
                 else f"{row['uplift_at_k']:.4f}")
         experiment.logger.info(
-            f"{title}の Qini の係数 {row['qini']:.4f}, 上位 {k * 100:g} % の"
+            f"{title}の Qini 係数 {row['qini']:.4f}, 上位 {k * 100:g} % の"
             f"効果の差 {lift} (分割の全ての行の差 {row['effect']:.4f})"
         )
         save_evaluation(
@@ -1179,7 +1179,7 @@ trainer:
   epochs: 30
   grad_clip_norm: 1.0
   # 問題の「最良を選ぶ指標」(valid/qini は検証用の行の効果の見積もり
-  # の Qini の係数で, 大きいほど良い. valid/loss は検証用の行の, 処置群の
+  # の Qini 係数で, 大きいほど良い. valid/loss は検証用の行の, 処置群の
   # 行は処置したとき, 対照群の行はしないときの予測の loss で, 小さいほど
   # 良い)
   monitor: $monitor
@@ -1228,8 +1228,8 @@ MODEL_COMMENTS = {
 MODEL_NAMES = {"t_learner": "tabular_uplift",
                "s_learner": "tabular_uplift_s"}
 
-# Qini の係数が並んだときに比べる指標
-UPLIFT_TIEBREAK = """  # Qini の係数が並んだときに比べる指標
+# Qini 係数が並んだときに比べる指標
+UPLIFT_TIEBREAK = """  # Qini 係数が並んだときに比べる指標
   monitor_tiebreak: valid/loss
   monitor_tiebreak_mode: min
 """
@@ -1448,10 +1448,10 @@ def uplift_readme(
         f"3. **学習・評価** (ML-Found): `python train.py`. {learn} "
         "(0 と 1 はロジットの二値の交差エントロピー, 量は標準化した値の"
         "二乗誤差) を付けて学び, 検証のたびに検証用の行の効果の見積もりの "
-        f"Qini の係数を `valid/qini` に記録する. 検証用の `{monitor}` が最も"
+        f"Qini 係数を `valid/qini` に記録する. 検証用の `{monitor}` が最も"
         f"良いモデルを選ぶ. 行ごとの効果は{difference}"
         " (0 と 1 はシグモイドで確率にしてから. 量は元の単位に戻してから)"
-        ". 学習の後に, 検証用とテスト用の分割ごとに, Qini の係数と上位 K "
+        ". 学習の後に, 検証用とテスト用の分割ごとに, Qini 係数と上位 K "
         f"割 (K = {uplift['k']} で上位 {uplift['k'] * 100:g} %. config の "
         "`uplift.k`) の効果の差 (上位の行"
         "の処置群と対照群の結果の平均の差) を "

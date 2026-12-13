@@ -771,7 +771,7 @@ def test_group_training(tmp_path: Path) -> None:
     verdict = read_verdict(run)
     assert verdict.level == expected, (tones, verdict.text)
     assert verdict.split == "all"
-    for label in ("調整ランド指数 (ARI)",
+    for label in ("調整ランド指数 (ARI) の平均",
                   "調整ランド指数 (ARI) の最も低い値", "シルエット係数"):
         assert f"全てのデータで数えた{label}" in (verdict.text or "")
 

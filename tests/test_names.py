@@ -10,6 +10,8 @@ import importlib
 import re
 import sys
 
+import pytest
+
 import ml_quest
 from ml_quest import METRIC_NAMES, METRICS, TASK_NAMES, TASKS
 from ml_quest.names import METRIC_NAMES as NAMES_METRICS
@@ -30,23 +32,32 @@ SKELETON_TEXTS = [
     ("skeleton", "METRIC_COMMON", ("rmse",)),
     ("rank_skeleton", "RANK_HEAD", ("recall_at_k", "ndcg")),
     ("rank_skeleton", "RANK_MAIN", ("recall_at_k", "ndcg")),
-    ("search_skeleton", "SEARCH_HEAD", ("recall_at_k",)),
-    ("search_skeleton", "SEARCH_MAIN", ("recall_at_k",)),
+    ("search_skeleton", "SEARCH_HEAD", ("recall_at_k", "ndcg_at_k")),
+    ("search_skeleton", "SEARCH_MAIN", ("recall_at_k", "ndcg_at_k")),
+    ("price_skeleton", "PRICE_HEAD", ("mae", "rmse")),
     ("price_skeleton", "PRICE_MAIN", ("mae",)),
     ("demand_skeleton", "DEMAND_HEAD", ("mae",)),
     ("demand_skeleton", "DEMAND_MAIN", ("mae",)),
-    ("anomaly_skeleton", "ANOMALY_HEAD", ("average_precision",)),
-    ("anomaly_skeleton", "ANOMALY_MAIN", ("average_precision",)),
-    ("group_skeleton", "GROUP_HEAD", ("silhouette",)),
-    ("group_skeleton", "GROUP_CLUSTER", ("silhouette",)),
-    ("group_skeleton", "GROUP_MAIN", ("silhouette",)),
-    ("ready_group_skeleton", "GROUP_CLUSTER", ("silhouette",)),
-    ("ready_group_skeleton", "READY_GROUP_HEAD", ("silhouette",)),
+    ("anomaly_skeleton", "ANOMALY_HEAD",
+     ("average_precision", "precision_at_k")),
+    ("anomaly_skeleton", "ANOMALY_MAIN",
+     ("average_precision", "precision_at_k")),
+    ("group_skeleton", "GROUP_HEAD", ("silhouette", "ari")),
+    ("group_skeleton", "GROUP_CLUSTER", ("silhouette", "ari")),
+    ("group_skeleton", "GROUP_MAIN", ("silhouette", "ari")),
+    ("ready_group_skeleton", "GROUP_CLUSTER", ("silhouette", "ari")),
+    ("ready_group_skeleton", "READY_GROUP_HEAD", ("silhouette", "ari")),
     ("ready_group_skeleton", "READY_GROUP_MAIN", ("silhouette",)),
     ("generate_skeleton", "GENERATE_HEAD", ("fid",)),
     ("generate_skeleton", "GENERATE_MAIN", ("fid",)),
     ("generate_skeleton", "GENERATE_FID_EVERY", ("fid",)),
     ("generate_skeleton", "GENERATE_FID_CONFIG", ("fid",)),
+    ("uplift_skeleton", "UPLIFT_HEAD", ("qini",)),
+    ("uplift_skeleton", "UPLIFT_MAIN", ("qini",)),
+    ("uplift_skeleton", "UPLIFT_TIEBREAK", ("qini",)),
+    ("items_skeleton", "MASK_PART", ("iou",)),
+    ("items_skeleton", "CLOUD_PART", ("chamfer",)),
+    ("items_skeleton", "CLOUD_EVERY", ("chamfer",)),
 ]
 
 # 文の中の指標の名前の言い方 (表の名前と, 表と違う言い方の候補)
@@ -55,6 +66,13 @@ METRIC_PATTERNS = {
     "rmse": r"(?<![A-Za-z])RMSE(?![A-Za-z])",
     "recall_at_k": r"(?<![A-Za-z])Recall(?:@\w+)?",
     "ndcg": r"(?<![A-Za-z])NDCG(?:@\w+)?",
+    "ndcg_at_k": r"(?<![A-Za-z])NDCG(?:@\w+)?",
+    "precision_at_k": r"(?<![A-Za-z])Precision@\w+|上位 K 件の\s*precision",
+    "qini": r"Qini\s*の?\s*係数",
+    "ari": r"調整ランド指数(?: \(ARI\))? ?の平均",
+    "iou": r"(?<![A-Za-z])IoU(?![A-Za-z])",
+    # loss にある 2 乗の Chamfer は指標ではないので除く
+    "chamfer": r"(?<!2 乗の )(?<!2 乗の距離の )Chamfer(?: 距離)?(?! の loss)",
     "average_precision": r"PR-AUC|(?<![A-Za-z_])average precision",
     "silhouette": r"シルエット(?:の)?係数",
     "fid": r"(?<![A-Za-z_])FID(?![A-Za-z_])",
@@ -157,3 +175,14 @@ def test_part_task_check_ignores_other_tasks():
     """
     assert set(PART_TASKS) == {"classification", "regression", "forecasting"}
     assert set(PART_TASKS) < set(TASK_NAMES)
+
+
+def test_eda_task_names_match():
+    """
+    目的変数を先へずらす手順 (lead) を使えないタスクの名前 (ML-EDA の
+    NO_LEAD_TASK_NAMES) が, 表の名前と同じことを確かめる. ML-EDA は
+    ML-Quest に依存しないので名前のコピーを持つ. ML-EDA が無ければ飛ばす
+    """
+    pipeline = pytest.importorskip("ml_eda.pipeline")
+    for task, name in pipeline.NO_LEAD_TASK_NAMES.items():
+        assert TASK_NAMES[task] == name

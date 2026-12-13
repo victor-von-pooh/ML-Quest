@@ -109,7 +109,7 @@ STABILITY = "group_stability"
 STABILITY_TEXT = (
     "全ての行のグループと、学習用の行で作り直したグループ ({method}、{repeats} 回) の"
     "一致 "
-    "(調整ランド指数 ari の平均と最も低い値 ari_min。1 は同じグループ、0 は偶然"
+    "(調整ランド指数 (ARI) の平均 ari と最も低い値 ari_min。1 は同じグループ、0 は偶然"
     "と同じ) と、全ての行のシルエット係数 (グループのまとまり。それぞれのグループを"
     "作った空間で数える) ({weights})。_baseline は列の特徴をそのまま "
     "k-means で分けた値、_diff はモデル − そのままで、大きいほど良い。"
@@ -303,7 +303,7 @@ def silhouette(
 
 def adjusted_rand(first: np.ndarray, second: np.ndarray) -> float:
     """
-    2 つのグループの割り当ての一致 (調整ランド指数) を数える関数
+    2 つのグループの割り当ての一致を調整ランド指数 (ARI) で数える関数
 
     Parameters
     ----------
@@ -391,7 +391,7 @@ def stability(
     Returns
     ----------
     found: dict
-        ari (調整ランド指数の平均), ari_min (最も低い値), jaccard (グループごと
+        ari (調整ランド指数 (ARI) の平均), ari_min (最も低い値), jaccard (グループごと
         の Jaccard 係数の平均. 行の無いグループは NaN)
     """
     # 作り直すたびに別の種. 標本を変えるなら学習用の行の一部を引き直す
@@ -1685,10 +1685,10 @@ def group_readme(
         f"まとまり) を数える. 検証用の `{monitor}` が最も良いモデルを選ぶ. "
         "学習の後に, 全ての行の埋め込みをグループに割り当て, グループの安定性を数える ("
         f"{method}. config の `group.stability` と `group.repeats` の回数. "
-        "作り直したグループと元のグループの一致を調整ランド指数で数える). 結果は "
+        "作り直したグループと元のグループの一致を調整ランド指数 (ARI) で数える). 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
         "重み `final_model.pt`, グループの安定性の "
-        "`evaluations/group_stability.json` (調整ランド指数の平均 `ari` と"
+        "`evaluations/group_stability.json` (調整ランド指数 (ARI) の平均 `ari` と"
         "最も低い値 `ari_min`, シルエット係数 `silhouette` と, 列の特徴を"
         "そのまま k-means で分けた `_baseline` と差 `_diff`), グループの要約の "
         "`evaluations/group_summary.json` (グループごとの行の数, 割合, グループごとの"
