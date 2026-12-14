@@ -1,5 +1,5 @@
 """
-タスク, 指標, 役割の名前の表 (names.py) を確認するテスト
+タスク, 指標, 役割, 出力の形の名前の表 (names.py) を確認するテスト
 
 問いの選択肢と判定の文が, この表の名前を使うことを確かめる. 学習の
 スクリプトの雛形 (書き出すもの) の文にコピーした名前が, この表と同じ
@@ -14,9 +14,11 @@ import pytest
 
 import ml_quest
 from ml_quest import (
-    METRIC_NAMES, METRICS, ROLE_NAMES, ROLES, TASK_NAMES, TASKS
+    METRIC_NAMES, METRICS, OUTPUT_NAMES, OUTPUTS, ROLE_NAMES, ROLES,
+    TASK_NAMES, TASKS
 )
 from ml_quest.names import METRIC_NAMES as NAMES_METRICS
+from ml_quest.names import OUTPUT_NAMES as NAMES_OUTPUTS
 from ml_quest.names import ROLE_NAMES as NAMES_ROLES
 from ml_quest.names import TASK_NAMES as NAMES_TASKS
 from ml_quest.check import PART_TASKS
@@ -90,9 +92,11 @@ def test_package_exports_names():
     assert TASK_NAMES is NAMES_TASKS
     assert METRIC_NAMES is NAMES_METRICS
     assert ROLE_NAMES is NAMES_ROLES
+    assert OUTPUT_NAMES is NAMES_OUTPUTS
     assert "TASK_NAMES" in ml_quest.__all__
     assert "METRIC_NAMES" in ml_quest.__all__
     assert "ROLE_NAMES" in ml_quest.__all__
+    assert "OUTPUT_NAMES" in ml_quest.__all__
 
 
 def test_uplift_task_name():
@@ -117,6 +121,18 @@ def test_role_choices_use_role_names():
     assert [item["value"] for item in ROLES] == list(ROLE_NAMES)
     for item in ROLES:
         assert item["label"].startswith(f"{ROLE_NAMES[item['value']]} (")
+
+
+def test_output_choices_use_output_names():
+    """
+    出力の形の選択肢は, 表の名前か, 表の名前の後ろに括弧で説明を添えた
+    文. 表のキーは選択肢の値と, 方策の雛形が書く action
+    """
+    values = [item["value"] for item in OUTPUTS]
+    assert values + ["action"] == list(OUTPUT_NAMES)
+    for item in OUTPUTS:
+        name = OUTPUT_NAMES[item["value"]]
+        assert item["label"] == name or item["label"].startswith(f"{name} (")
 
 
 def test_metric_choices_use_metric_names():

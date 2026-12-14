@@ -1,6 +1,8 @@
 from typing import Any
 
-from ml_quest.names import METRIC_NAMES, ROLE_NAMES, TASK_NAMES
+from ml_quest.names import (
+    METRIC_NAMES, OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES
+)
 
 # 問題の設定の 10 の節 (上から順に決める. 各節は次の節の根拠)
 SECTIONS = {
@@ -276,19 +278,23 @@ UNITS = [
 
 # 出力の形 (roles は合う役割)
 OUTPUTS = [
-    {"value": "class", "label": "クラス", "roles": ["predict"]},
-    {"value": "value", "label": "値", "roles": ["predict"]},
-    {"value": "distribution", "label": "分布 (分位点、区間)",
+    {"value": "class", "label": OUTPUT_NAMES["class"], "roles": ["predict"]},
+    {"value": "value", "label": OUTPUT_NAMES["value"], "roles": ["predict"]},
+    {"value": "distribution",
+     "label": f"{OUTPUT_NAMES['distribution']} (分位点、区間)",
      "roles": ["predict"]},
-    {"value": "region", "label": "位置や領域", "roles": ["predict"]},
-    {"value": "shape", "label": "3D の形 (点群、メッシュ)",
+    {"value": "region", "label": OUTPUT_NAMES["region"],
+     "roles": ["predict"]},
+    {"value": "shape", "label": f"{OUTPUT_NAMES['shape']} (点群、メッシュ)",
      "roles": ["predict", "generate"]},
-    {"value": "text", "label": "文", "roles": ["predict", "generate"]},
-    {"value": "image", "label": "画像", "roles": ["generate"]},
-    {"value": "table", "label": "表 (合成のデータ)", "roles": ["generate"]},
-    {"value": "ranking", "label": "順位", "roles": ["rank"]},
-    {"value": "cluster", "label": "グループ", "roles": ["group"]},
-    {"value": "effect", "label": "行動ごとの差", "roles": ["effect"]},
+    {"value": "text", "label": OUTPUT_NAMES["text"],
+     "roles": ["predict", "generate"]},
+    {"value": "image", "label": OUTPUT_NAMES["image"], "roles": ["generate"]},
+    {"value": "table", "label": f"{OUTPUT_NAMES['table']} (合成のデータ)",
+     "roles": ["generate"]},
+    {"value": "ranking", "label": OUTPUT_NAMES["ranking"], "roles": ["rank"]},
+    {"value": "cluster", "label": OUTPUT_NAMES["cluster"], "roles": ["group"]},
+    {"value": "effect", "label": OUTPUT_NAMES["effect"], "roles": ["effect"]},
 ]
 
 # 正解の出どころ
