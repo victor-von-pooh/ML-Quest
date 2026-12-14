@@ -1,6 +1,6 @@
 from typing import Any
 
-from ml_quest.names import METRIC_NAMES, TASK_NAMES
+from ml_quest.names import METRIC_NAMES, ROLE_NAMES, TASK_NAMES
 
 # 問題の設定の 10 の節 (上から順に決める. 各節は次の節の根拠)
 SECTIONS = {
@@ -252,16 +252,16 @@ DOWNSTREAM = {"id": f"{PART}.consumer", "in": ["system", "model"]}
 
 # 役割 (課題から見た, 機械学習の最後の出力)
 ROLES = [
-    {"value": "predict", "label": "予測する (正解が 1 つに決まるものを当てる"
-     "。値、クラス、領域、3D の形、異常も)"},
-    {"value": "generate", "label": "作る (正解が 1 つに決まらない中身。文章"
-     "の下書き、画像、合成データ)"},
-    {"value": "rank", "label": "ランキング (多くの候補から、要求に合うものを順に並べる。"
-     "推薦、検索)"},
-    {"value": "group", "label": "クラスタリング (正解の無いデータを、"
+    {"value": "predict", "label": f"{ROLE_NAMES['predict']} (正解が 1 つに"
+     "決まるものを当てる。値、クラス、領域、3D の形、異常も)"},
+    {"value": "generate", "label": f"{ROLE_NAMES['generate']} (正解が 1 つに"
+     "決まらない中身。文章の下書き、画像、合成データ)"},
+    {"value": "rank", "label": f"{ROLE_NAMES['rank']} (多くの候補から、要求に"
+     "合うものを順に並べる。推薦、検索)"},
+    {"value": "group", "label": f"{ROLE_NAMES['group']} (正解の無いデータを、"
      "人が解釈できるグループに分ける。顧客のグループ分け)"},
-    {"value": "effect", "label": "効果を見積もる (行動したときとしないとき"
-     "の差。誰に行動するか)"},
+    {"value": "effect", "label": f"{ROLE_NAMES['effect']} (行動したときと"
+     "しないときの差。誰に行動するか)"},
 ]
 
 # 1 件の単位

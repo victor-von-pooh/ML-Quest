@@ -13,6 +13,7 @@ from ml_quest.check import (
     split_errors, undecided_columns
 )
 from ml_quest.data import EXPORT_FUNCTIONS
+from ml_quest.names import ROLE_NAMES
 from ml_quest.parts import (
     is_chained, is_final, part_index, part_name, part_outputs, part_problem,
     parts_of, require_single
@@ -24,8 +25,7 @@ from ml_quest.problem import (
 )
 from ml_quest.questions import (
     CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS,
-    FILE_ID_COLUMNS, GROUP_STABILITIES, GUARD_COUNTS, METRICS, PART, ROLES,
-    TASKS
+    FILE_ID_COLUMNS, GROUP_STABILITIES, GUARD_COUNTS, METRICS, PART, TASKS
 )
 from ml_quest.requirements import required_features
 
@@ -2077,9 +2077,8 @@ def describe(
     what = value(problem, f"{PART}.what")
     predicts = value(problem, f"{PART}.role") in (None, "predict")
     if what:
-        roles = {item["value"]: item["label"].split(" ")[0] for item in ROLES}
         tasks = {item["value"]: item["label"].split(" ")[0] for item in TASKS}
-        role = roles.get(str(value(problem, f"{PART}.role")), "")
+        role = ROLE_NAMES.get(str(value(problem, f"{PART}.role")), "")
         task = tasks.get(str(value(problem, f"{PART}.task")), "")
         target = value(problem, f"{PART}.target.column")
         details = [part for part in (

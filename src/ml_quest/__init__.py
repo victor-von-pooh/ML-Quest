@@ -18,7 +18,7 @@ from ml_quest.handoff import (
     problem_origin,
     project_of, stage_needs
 )
-from ml_quest.names import METRIC_NAMES, TASK_NAMES
+from ml_quest.names import METRIC_NAMES, ROLE_NAMES, TASK_NAMES
 from ml_quest.parts import (
     add_part, is_chained, merge_part, part_outputs, part_problem,
     remove_part
@@ -57,7 +57,7 @@ __all__ = [
     "METHODS", "METRIC_NAMES", "METRICS", "MODEL_EXAMPLES", "OUTPUTS",
     "PART", "PART_TYPES",
     "PRICE_ASSIGNED", "QUESTIONS",
-    "ROLES", "SCOPE_NAMES", "SECTIONS", "SENSITIVITY_FIELDS",
+    "ROLE_NAMES", "ROLES", "SCOPE_NAMES", "SECTIONS", "SENSITIVITY_FIELDS",
     "SKELETON_TYPES", "SPLITS", "TARGET_KINDS", "TARGET_SOURCES",
     "TASK_NAMES", "TASKS",
     "TERMS_PARTICLES", "THRESHOLD_NAMES", "UNITS", "UPLIFT_ASSIGNED",

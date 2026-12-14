@@ -1,5 +1,5 @@
 """
-タスクと指標の名前の表 (names.py) を確認するテスト
+タスク, 指標, 役割の名前の表 (names.py) を確認するテスト
 
 問いの選択肢と判定の文が, この表の名前を使うことを確かめる. 学習の
 スクリプトの雛形 (書き出すもの) の文にコピーした名前が, この表と同じ
@@ -13,8 +13,11 @@ import sys
 import pytest
 
 import ml_quest
-from ml_quest import METRIC_NAMES, METRICS, TASK_NAMES, TASKS
+from ml_quest import (
+    METRIC_NAMES, METRICS, ROLE_NAMES, ROLES, TASK_NAMES, TASKS
+)
 from ml_quest.names import METRIC_NAMES as NAMES_METRICS
+from ml_quest.names import ROLE_NAMES as NAMES_ROLES
 from ml_quest.names import TASK_NAMES as NAMES_TASKS
 from ml_quest.check import PART_TASKS
 from ml_quest.verdict import judge_diffs
@@ -86,8 +89,10 @@ def test_package_exports_names():
     """
     assert TASK_NAMES is NAMES_TASKS
     assert METRIC_NAMES is NAMES_METRICS
+    assert ROLE_NAMES is NAMES_ROLES
     assert "TASK_NAMES" in ml_quest.__all__
     assert "METRIC_NAMES" in ml_quest.__all__
+    assert "ROLE_NAMES" in ml_quest.__all__
 
 
 def test_uplift_task_name():
@@ -103,6 +108,15 @@ def test_task_choices_use_task_names():
     """
     for item in TASKS:
         assert item["label"].startswith(f"{TASK_NAMES[item['value']]} (")
+
+
+def test_role_choices_use_role_names():
+    """
+    役割の選択肢は, 表の名前で始まり, 表のキーと選択肢の値が同じ
+    """
+    assert [item["value"] for item in ROLES] == list(ROLE_NAMES)
+    for item in ROLES:
+        assert item["label"].startswith(f"{ROLE_NAMES[item['value']]} (")
 
 
 def test_metric_choices_use_metric_names():
