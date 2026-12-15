@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from ml_quest import (
-    ANOMALY_ASSIGNED, answer, apply_recipe, attach_data, check,
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, answer, apply_recipe, attach_data, check,
     example_problem, handoff, make_project, model_example, project_error,
     questions, recipe_from, record_project
 )
@@ -919,3 +919,29 @@ def test_anomaly_functions(tmp_path: Path) -> None:
                        "column": "vibration",
                        "column_share": pytest.approx(0.8)}
     assert set(names["ASSIGNED_COLUMNS"]) == set(ANOMALY_ASSIGNED)
+
+
+def test_score_labels_use_inference_names() -> None:
+    """
+    異常スコアの決め方の選択肢の文が, 推論の段階 (ML-Inference の
+    SCORE_NAMES) の名前を含むことを確かめる関数
+
+    問題の設定の画面と推論の段階で, 同じ決め方を同じ名前で読むため
+    (「再構成誤差」のように文献で普通に使う言い方)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    inference = pytest.importorskip("ml_inference")
+
+    for item in ANOMALY_SCORES:
+        name = inference.SCORE_NAMES[item["value"]]
+        assert name in item["label"], item["value"]
+    assert set(inference.SCORE_NAMES) == {
+        item["value"] for item in ANOMALY_SCORES
+    }
