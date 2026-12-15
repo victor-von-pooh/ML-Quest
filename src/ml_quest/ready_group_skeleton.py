@@ -7,6 +7,7 @@ from typing import Callable, Optional
 from ml_quest.check import choice_label
 from ml_quest.group_skeleton import GROUP_CLUSTER, GROUP_VALID
 from ml_quest.handoff import describe
+from ml_quest.names import GROUP_STABILITY_NAMES
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import GROUP_STABILITIES, OUTPUTS, PART
 from ml_quest.ready_skeleton import (
@@ -67,8 +68,7 @@ INSTALL = (
 GROUP_VERSION = 10
 
 # グループの安定性の数え方の名前
-STABILITY_NAMES = {"seed": "種を変えて作り直す",
-                   "sample": "標本を変えて作り直す"}
+STABILITY_NAMES = $stability_names
 
 # config の group の, 問題の設定で問わない値の既定
 GROUP_DEFAULTS = {"repeats": 5, "fraction": 0.8, "iterations": 100,
@@ -851,6 +851,7 @@ def ready_group_script(problem: dict, literal: Callable) -> str:
         config=literal(READY_CONFIG),
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),
+        stability_names=literal(GROUP_STABILITY_NAMES),
     )
     script = (head + "\n" + READY_SETTINGS + "\n" + GROUP_CLUSTER
               + READY_GROUP_MAIN)

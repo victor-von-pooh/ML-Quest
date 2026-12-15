@@ -11,6 +11,9 @@ import uuid
 import pandas as pd
 import yaml
 
+from ml_quest.names import (
+    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES
+)
 from ml_quest.parts import (
     PART_SECTIONS, chained_key, is_chained, is_final, link_choices,
     local_key, merge_part, part_index, part_key, part_name, part_problem,
@@ -72,21 +75,6 @@ DECISION_MINIMUMS = {
 }
 DECISION_INTEGERS = ("budget", "capacity", "k")
 
-# 範囲のエラーの文に出す項目の日本語の名前 (表に無い項目は英名だけ).
-# ML-Provide の決め方を試す画面と, 確認 (check) の文の名前に合わせる
-DECISION_LABELS = {
-    "under_cost": "1 単位足りないときの損",
-    "over_cost": "1 単位余ったときの損", "stock": "今ある量",
-    "step": "量の刻み", "value": "当たり 1 件の価値",
-    "cost": "1 件への行動の費用", "effect": "行動の効果",
-    "budget": "行動する件数の上限", "budget_cost": "費用の上限",
-    "miss_cost": "当たりを見逃す損", "false_alarm_cost": "外れを回す損",
-    "capacity": "回せる件数の上限", "candidates": "値段の候補",
-    "max_change": "値段を変える幅の上限", "shortage_cost": "品切れの損",
-    "holding_cost": "売れ残りの損", "max_order": "発注の数の上限",
-    "k": "返す件数", "max_latency_ms": "待ち時間の上限",
-}
-
 # 意思決定の型ごとの, 選んで書く項目と選択肢 (ML-Inference の形). 対象を
 # 選ぶ型の効果の渡し方 (share は防げる割合, uplift は 行動したとき − しない
 # ときの当たりの確率) と, uplift の向き (当たりを減らしたいか増やしたいか)
@@ -96,10 +84,7 @@ DECISION_OPTIONS = {
 }
 
 # 選んで書く項目の値の名前 (要約の文に使う)
-OPTION_NAMES = {
-    "share": "防げる割合", "uplift": "確率の差",
-    "reduce": "当たりを減らす", "raise": "当たりを増やす",
-}
+OPTION_NAMES = DECISION_OPTION_NAMES
 
 # エラーの文に出す問いの題 (損得と制約, 今のやり方, 要因と打ち手)
 DECISION_TITLE = BY_ID["action.decision"]["title"]
@@ -111,20 +96,6 @@ GROUPED_NUMBER = re.compile(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$")
 
 # 数として読まない文字 (無限大と非数)
 NOT_NUMBERS = {"nan", "inf", "+inf", "-inf", "infinity", "-infinity"}
-
-# 損得と制約の項目の名前 (要約の文に使う)
-FIELD_NAMES = {
-    "under_cost": "足りないときの損", "over_cost": "余ったときの損",
-    "stock": "今ある量", "step": "量の刻み", "value": "当たりの価値",
-    "cost": "行動の費用", "effect": "防げる割合", "budget": "件数の上限",
-    "budget_cost": "費用の上限", "miss_cost": "見逃しの損",
-    "false_alarm_cost": "空振りの損", "capacity": "回せる件数の上限",
-    "positive": "当たりのクラス", "effect_kind": "効果の渡し方",
-    "effect_goal": "向き", "candidates": "値段の候補",
-    "max_change": "変える幅の上限", "shortage_cost": "品切れの損",
-    "holding_cost": "売れ残りの損", "max_order": "発注の数の上限",
-    "k": "返す件数", "max_latency_ms": "待ち時間の上限 (ms)",
-}
 
 # 意思決定の型の名前
 DECISION_NAMES = {
@@ -1019,13 +990,13 @@ def decision_name(kind: str, field: str) -> str:
     Returns
     ----------
     name: str
-        「」で囲んだ日本語の名前 (表に無い項目は要約の名前, それも無ければ
-        英名)
+        「」で囲んだ日本語の名前 (DECISION_FIELD_NAMES の名前. 型で名前の
+        変わる欄は型の名前. 表に無ければ英名)
     """
-    # 配る型の件数は配る数の上限
-    label = DECISION_LABELS.get(field) or FIELD_NAMES.get(field) or field
-    if kind == "treat" and field == "budget":
-        label = "配る数の上限"
+    # 型で名前の変わる欄 (配る型の件数は配る数の上限) は型の名前
+    label = DECISION_TYPE_FIELD_NAMES.get(kind, {}).get(
+        field, DECISION_FIELD_NAMES.get(field, field)
+    )
     name = quoted(label)
 
     return name

@@ -6,6 +6,7 @@
 ことも確かめる
 """
 
+import ast
 import importlib
 import re
 import sys
@@ -253,3 +254,145 @@ def test_eda_task_names_match():
     pipeline = pytest.importorskip("ml_eda.pipeline")
     for task, name in pipeline.NO_LEAD_TASK_NAMES.items():
         assert TASK_NAMES[task] == name
+
+
+def test_package_exports_new_names():
+    """
+    作り方, 効果の見積もり, 群の安定性, 意思決定の欄, 評価の名前の表を
+    パッケージから読める
+    """
+    for name in ("METHOD_NAMES", "UPLIFT_OUTCOME_NAMES", "EFFECT_UNIT_NAMES",
+                 "UPLIFT_LEARNER_NAMES", "GROUP_STABILITY_NAMES",
+                 "DECISION_FIELD_NAMES", "DECISION_TYPE_FIELD_NAMES",
+                 "DECISION_OPTION_NAMES", "EVALUATION_TITLES",
+                 "EVALUATION_COLUMN_NAMES"):
+        assert name in ml_quest.__all__
+        assert isinstance(getattr(ml_quest, name), dict)
+
+
+def test_choices_use_new_names():
+    """
+    作り方, 結果の種類, 効果の決め方, 群の安定性の選択肢は, 名前の表の
+    名前を使う (作り方, 結果の種類, 群の安定性は名前で始め, 効果の決め方
+    は括弧に名前を入れる)
+    """
+    starts = [
+        (QUESTIONS_MODULE.METHODS, ml_quest.METHOD_NAMES),
+        (QUESTIONS_MODULE.UPLIFT_OUTCOMES, ml_quest.UPLIFT_OUTCOME_NAMES),
+        (QUESTIONS_MODULE.GROUP_STABILITIES, ml_quest.GROUP_STABILITY_NAMES),
+    ]
+    for choices, names in starts:
+        assert [item["value"] for item in choices] == list(names)
+        for item in choices:
+            name = names[item["value"]]
+            assert item["label"] == name or item["label"].startswith(
+                f"{name} ("
+            )
+    learners = QUESTIONS_MODULE.UPLIFT_LEARNERS
+    assert [item["value"] for item in learners] == list(
+        ml_quest.UPLIFT_LEARNER_NAMES
+    )
+    for item in learners:
+        name = ml_quest.UPLIFT_LEARNER_NAMES[item["value"]]
+        assert item["label"].endswith(f"({name})")
+    for item in QUESTIONS_MODULE.UPLIFT_OUTCOMES:
+        assert ml_quest.EFFECT_UNIT_NAMES[item["value"]] in item["label"]
+
+
+def test_decision_fields_use_names():
+    """
+    意思決定の欄の題は, 欄の名前 (型で変わる欄は型の名前) で始める
+    """
+    from ml_quest.questions import DECISION_TYPES
+
+    for kind in DECISION_TYPES:
+        typed = ml_quest.DECISION_TYPE_FIELD_NAMES.get(kind["value"], {})
+        for field in kind["fields"]:
+            name = typed.get(
+                field["key"], ml_quest.DECISION_FIELD_NAMES[field["key"]]
+            )
+            assert field["label"] == name or field["label"].startswith(
+                f"{name} ("
+            ), field
+
+
+def test_decision_field_name():
+    """
+    要約の文の欄の名前は, 型の名前, 効果の渡し方の名前, 欄の名前の順に
+    引く
+    """
+    name = ml_quest.decision_field_name
+    assert name({"type": "treat"}, "budget") == "配る数の上限"
+    assert name({"type": "select"}, "budget") == "行動する件数の上限"
+    assert name({"type": "select"}, "effect") == "防げる割合"
+    assert name({"type": "select", "effect_kind": "uplift"},
+                "effect") == "確率の差"
+    assert name({"type": "triage"}, "miss_cost") == "当たりを見逃す損"
+    assert name({"type": "select"}, "other") == "other"
+
+
+def test_level_names():
+    """
+    判定の短い名前とバッジの名前は全ての判定にあり, 列ごとの判定の語は
+    短い名前と同じ表
+    """
+    from typing import get_args
+
+    from ml_quest.verdict import (
+        COLUMN_LABELS, LEVEL_BADGES, LEVEL_NAMES, VerdictLevel
+    )
+
+    assert set(LEVEL_NAMES) == set(get_args(VerdictLevel))
+    assert set(LEVEL_BADGES) == set(get_args(VerdictLevel))
+    assert COLUMN_LABELS is LEVEL_NAMES
+    assert LEVEL_NAMES["unclear"] == "差がはっきりしない"
+
+
+def test_evaluation_kind():
+    """
+    評価の名前から種類を引ける (分割の付く評価は分割を除く)
+    """
+    from ml_quest import (
+        EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, evaluation_kind
+    )
+
+    assert evaluation_kind("group_summary") == "group_summary"
+    assert evaluation_kind("current_untested") == "current_untested"
+    assert evaluation_kind("anomaly_top_test") == "anomaly_top"
+    assert evaluation_kind("anomaly_valid") == "anomaly"
+    assert evaluation_kind("demand_levels_test") == "demand_levels"
+    assert evaluation_kind("trivial_valid") == "trivial"
+    assert evaluation_kind("trivial") is None
+    assert evaluation_kind("other_test") is None
+    for kind in EVALUATION_TITLES:
+        assert kind in EVALUATION_COLUMN_NAMES
+
+
+def test_inference_split_names_match():
+    """
+    ML-Quest の判定と雛形の生成側が持つ分割の名前は, ML-Inference の
+    SPLIT_NAMES と同じ (ML-Quest は ML-Inference に依存できないので,
+    両方を入れた環境で確かめる)
+    """
+    inference = pytest.importorskip("ml_inference")
+    from ml_quest import skeleton, verdict
+
+    splits = inference.SPLIT_NAMES
+    for split, title in verdict.SPLIT_LABELS.items():
+        assert splits[split] == title
+    for split, title in verdict.DIFF_SPLITS:
+        if split != "all":
+            assert splits[split] == title
+    # 雛形の頭 (書き出す学習のスクリプト) の判定の表の分割の名前
+    found = re.search(r"^TRIVIAL_SPLITS = (\{.*\})$", skeleton.HEAD, re.M)
+    assert found is not None
+    for split, title in ast.literal_eval(found.group(1)).items():
+        assert splits[split] == title
+
+
+def test_inference_stability_names_match():
+    """
+    ML-Inference の群の安定性の名前は GROUP_STABILITY_NAMES と同じ
+    """
+    grouping = pytest.importorskip("ml_inference.grouping")
+    assert grouping.STABILITY_NAMES == ml_quest.GROUP_STABILITY_NAMES

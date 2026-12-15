@@ -13,19 +13,21 @@ from ml_quest.check import (
     split_errors, undecided_columns
 )
 from ml_quest.data import EXPORT_FUNCTIONS
-from ml_quest.names import ROLE_NAMES
+from ml_quest.names import (
+    GROUP_STABILITY_NAMES, ROLE_NAMES, decision_field_name
+)
 from ml_quest.parts import (
     is_chained, is_final, part_index, part_name, part_outputs, part_problem,
     parts_of, require_single
 )
 from ml_quest.problem import (
-    DECISION_NAMES, DECISION_OPTIONS, FIELD_NAMES, OPTION_NAMES,
+    DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
     active_value, closed, content_kind_of, content_version, data_location,
     get_value, inline, upgrade_problem
 )
 from ml_quest.questions import (
     CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS,
-    FILE_ID_COLUMNS, GROUP_STABILITIES, GUARD_COUNTS, METRICS, PART, TASKS
+    FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
 )
 from ml_quest.requirements import required_features
 
@@ -2128,10 +2130,8 @@ def describe(
                if rank["time"] else "")
         )
     group = group_of(problem)
-    stabilities = {item["value"]: item["label"].split(" ")[0]
-                   for item in GROUP_STABILITIES}
     if group and group["columns"]:
-        method = stabilities.get(str(group["stability"]))
+        method = GROUP_STABILITY_NAMES.get(str(group["stability"]))
         sentences.append(
             f"まとめ方: {'、'.join(map(str, group['columns']))} の列から"
             + (f" {group['k']} つのグループ" if group["k"] else "グループ")
@@ -2141,7 +2141,7 @@ def describe(
         )
     if is_ready_group_part(problem):
         k = value(problem, f"{PART}.group.k")
-        method = stabilities.get(
+        method = GROUP_STABILITY_NAMES.get(
             str(value(problem, f"{PART}.group.stability"))
         )
         sentences.append(
@@ -2551,6 +2551,10 @@ def none_text(consumer: Any, predicts: bool, passes: bool = False) -> str:
     return text
 
 
+# 要約の文で値の後ろに付ける単位 (意思決定の項目から単位)
+FIELD_UNITS = {"max_latency_ms": "ms"}
+
+
 def decision_text(decision: dict) -> str:
     """
     意思決定の型と損得を文にする関数
@@ -2567,18 +2571,12 @@ def decision_text(decision: dict) -> str:
     """
     # 型の名前と, 項目の名前と値 (数は桁区切り. 選んだ値は名前. 確率の差
     # で書いた効果は防げる割合と呼ばない)
-    names = dict(FIELD_NAMES)
-    if decision.get("effect_kind") == "uplift":
-        names["effect"] = "確率の差"
-    if decision.get("type") == "treat":
-        names["budget"] = "配る数の上限"
-    if decision.get("type") == "price":
-        names["max_change"] = "値段を変える幅の上限"
+    # 単位のある項目は値の後ろに単位
     items: list[Any] = [
-        f"{names.get(key, key)} " + number_text(
+        f"{decision_field_name(decision, key)} " + number_text(
             OPTION_NAMES.get(value, value)
             if key in OPTION_FIELDS and isinstance(value, str) else value
-        )
+        ) + (f" {FIELD_UNITS[key]}" if key in FIELD_UNITS else "")
         for key, value in decision.items() if key != "type"
     ]
     text = f"意思決定: {DECISION_NAMES[decision['type']]}" + (

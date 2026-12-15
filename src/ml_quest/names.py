@@ -1,7 +1,8 @@
-# タスク, 指標, 役割, 出力の形の画面の名前. 全ての段階の画面と文は, この
-# 表の名前でタスク, 指標, 役割, 出力の形を呼ぶ (他のリポジトリはコピー
-# せずにここから読む). 学習のスクリプトの雛形 (書き出すもの) は ML-Quest
-# を読めないので, 雛形の文に書いた名前はテストでこの表と同じかを確かめる
+# 問題の設定の値 (タスク, 指標, 役割, 出力の形, 作り方, 意思決定の欄など)
+# の画面の名前. 全ての段階の画面と文は, この表の名前で値を呼ぶ (他の
+# リポジトリはコピーせずにここから読む). 学習のスクリプトの雛形 (書き出す
+# もの) は ML-Quest を読めないので, 雛形の文に書いた名前は, 書き出すときに
+# この表から入れるか, テストでこの表と同じかを確かめる
 
 # タスク (問題の設定の task, 受け渡しのデータの分析の task, 推論パッケージの
 # 種類のうちタスクに当たるもの) の名前
@@ -74,3 +75,114 @@ METRIC_NAMES = {
     "uplift_at_k": "上位 K 割の効果の差",
     "presentation_auc": "AUC (選んだ物を表示だけの物より上に並べた割合)",
 }
+
+# 作り方 (問題の設定の method. 学習のプロジェクトの task.yaml の method も
+# 同じ値) の名前. 問いの選択肢 (METHODS) は, 説明があればこの名前の後ろに
+# 括弧で添える
+METHOD_NAMES = {
+    "rule": "規則",
+    "pretrained": "既製のモデルをそのまま",
+    "head": "既製の特徴の上に頭だけ学習",
+    "partial": "一部を微調整",
+    "finetune": "全体を微調整",
+    "scratch": "一から学習",
+}
+
+# 効果の見積もりの結果の種類 (問題の設定の uplift.outcome_kind) の名前と,
+# 種類ごとの効果の単位. 問いの選択肢 (UPLIFT_OUTCOMES) は, この名前の
+# 後ろに括弧で説明と単位を添える
+UPLIFT_OUTCOME_NAMES = {
+    "binary": "起きたか",
+    "amount": "量",
+}
+EFFECT_UNIT_NAMES = {
+    "binary": "確率の差",
+    "amount": "値の差",
+}
+
+# 効果の見積もりの効果の決め方 (問題の設定の uplift.learner と, 推論
+# パッケージの learner) の名前. 文献の呼び方のまま訳さない. 問いの選択肢
+# (UPLIFT_LEARNERS) は, 説明の後ろに括弧でこの名前を添える
+UPLIFT_LEARNER_NAMES = {
+    "t_learner": "T-learner",
+    "s_learner": "S-learner",
+}
+
+# 群の安定性の数え方 (問題の設定の group.stability と, 学習のスクリプトと
+# 推論パッケージの stability の method) の名前. 問いの選択肢
+# (GROUP_STABILITIES) は, この名前の後ろに括弧で説明を添える
+GROUP_STABILITY_NAMES = {
+    "seed": "種を変えて作り直す",
+    "sample": "標本を変えて作り直す",
+}
+
+# 意思決定の欄 (問題の設定の action.decision の項目. ML-Inference の意思
+# 決定の形の項目も同じ値) の名前. 問いの欄 (DECISION_TYPES の fields) は,
+# この名前の後ろに括弧で説明を添える. 型によって名前の変わる欄は
+# DECISION_TYPE_FIELD_NAMES に置く
+DECISION_FIELD_NAMES = {
+    "under_cost": "1 単位足りないときの損",
+    "over_cost": "1 単位余ったときの損",
+    "stock": "今ある量",
+    "step": "量の刻み",
+    "value": "当たり 1 件の価値",
+    "cost": "行動 1 件の費用",
+    "effect_kind": "効果の渡し方",
+    "effect": "行動の効果",
+    "effect_goal": "効果の向き",
+    "budget": "行動する件数の上限",
+    "budget_cost": "費用の上限",
+    "miss_cost": "当たりを見逃す損",
+    "false_alarm_cost": "外れを回す損",
+    "capacity": "回せる件数の上限",
+    "positive": "当たりのクラス",
+    "candidates": "値段の候補",
+    "max_change": "値段を変える幅の上限",
+    "shortage_cost": "品切れの損",
+    "holding_cost": "売れ残りの損",
+    "max_order": "発注の数の上限",
+    "k": "返す件数",
+    "max_latency_ms": "待ち時間の上限",
+}
+
+# 意思決定の型ごとに名前の変わる欄 (効果の上位から配る型の件数は配る数)
+DECISION_TYPE_FIELD_NAMES = {
+    "treat": {"budget": "配る数の上限"},
+}
+
+# 意思決定の欄の選んで書く値 (効果の渡し方 effect_kind と, uplift の向き
+# effect_goal) の名前. 要約の文の効果の欄は, 渡し方の名前で呼ぶ
+DECISION_OPTION_NAMES = {
+    "share": "防げる割合",
+    "uplift": "確率の差",
+    "reduce": "当たりを減らす",
+    "raise": "当たりを増やす",
+}
+
+
+def decision_field_name(decision: dict, field: str) -> str:
+    """
+    意思決定の欄を要約の文に出す名前にする関数
+
+    Parameters
+    ----------
+    decision: dict
+        意思決定 (type と, 書いた項目)
+    field: str
+        欄 (意思決定の項目)
+
+    Returns
+    ----------
+    name: str
+        型で名前の変わる欄は型の名前. 効果は渡し方の名前 (既定は防げる
+        割合). 他は DECISION_FIELD_NAMES の名前 (表に無い欄はそのまま)
+    """
+    typed = DECISION_TYPE_FIELD_NAMES.get(str(decision.get("type")), {})
+    if field in typed:
+        return typed[field]
+    if field == "effect":
+        kind = str(decision.get("effect_kind") or "share")
+        return DECISION_OPTION_NAMES.get(kind, DECISION_FIELD_NAMES[field])
+    name = DECISION_FIELD_NAMES.get(field, field)
+
+    return name

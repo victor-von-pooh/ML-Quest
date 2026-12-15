@@ -256,8 +256,9 @@ def test_errors() -> None:
 
     # 幅を渡せない項目, 列で書いた項目, 幅の形と範囲, 点の数
     with pytest.raises(ValueError, match=r"今ある量 \(stock\) には幅を渡"
-                       r"せません \(渡せるのは 足りないときの損 "
-                       r"\(under_cost\)、余ったときの損 \(over_cost\)\)"):
+                       r"せません \(渡せるのは 1 単位足りないときの損 "
+                       r"\(under_cost\)、1 単位余ったときの損 "
+                       r"\(over_cost\)\)"):
         decision_sensitivity(problem, {"stock": [0, 10]})
     rows = answer(problem, "action.decision", {
         "type": "quantity", "under_cost": "promo", "over_cost": 150,
@@ -323,7 +324,7 @@ def test_single_point() -> None:
     assert [point["value"] for point in field["points"]] == [300]
     assert field["swing"]["rule"] == 0
     assert field["sentence"].startswith(
-        "足りないときの損を 300 に変えると (他の値は今のまま)、"
+        "1 単位足りないときの損を 300 に変えると (他の値は今のまま)、"
     )
 
 

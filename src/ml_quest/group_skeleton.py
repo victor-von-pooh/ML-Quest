@@ -3,6 +3,7 @@ from string import Template
 from typing import Callable, Optional
 
 from ml_quest.handoff import describe
+from ml_quest.names import GROUP_STABILITY_NAMES
 from ml_quest.model_names import (
     EMBEDDING_OUTPUT, FEATURE_INPUT, SIMILARITY_OUTPUT
 )
@@ -97,8 +98,7 @@ TAKEN_COLUMNS = $taken_columns
 ASSIGNED_COLUMNS = $assigned_columns
 
 # グループの安定性の数え方の名前
-STABILITY_NAMES = {"seed": "種を変えて作り直す",
-                   "sample": "標本を変えて作り直す"}
+STABILITY_NAMES = $stability_names
 
 # 行ごとのグループの割り当てと, 列のエンコードとグループの中心 (実験のディレクトリの中)
 ASSIGNMENT_FILE = "group_assignments.csv"
@@ -1538,6 +1538,7 @@ def group_script(problem: dict, literal: Callable) -> str:
         options=literal(options if isinstance(options, dict) else {}),
         taken_columns=literal(list(GROUP_TAKEN)),
         assigned_columns=literal(list(GROUP_ASSIGNED)),
+        stability_names=literal(GROUP_STABILITY_NAMES),
     )
     # train.log の初めの行のまとめるもの (空なら省く)
     made = ("まとめるもの: {PREDICT}. "

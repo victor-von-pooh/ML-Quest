@@ -18,8 +18,14 @@ from ml_quest.handoff import (
     problem_origin,
     project_of, stage_needs
 )
+from ml_quest.evaluation_names import (
+    EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, evaluation_kind
+)
 from ml_quest.names import (
-    METRIC_NAMES, OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES
+    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
+    EFFECT_UNIT_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES, METRIC_NAMES,
+    OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES, UPLIFT_LEARNER_NAMES,
+    UPLIFT_OUTCOME_NAMES, decision_field_name
 )
 from ml_quest.parts import (
     add_part, is_chained, merge_part, part_outputs, part_problem,
@@ -50,6 +56,11 @@ from ml_quest.terms import negate, verb_of
 from ml_quest.types import PART_TYPES, apply_type, part_type, part_types
 
 __all__ = [
+    "DECISION_FIELD_NAMES", "DECISION_OPTION_NAMES",
+    "DECISION_TYPE_FIELD_NAMES", "EFFECT_UNIT_NAMES",
+    "EVALUATION_COLUMN_NAMES", "EVALUATION_TITLES", "GROUP_STABILITY_NAMES",
+    "METHOD_NAMES", "UPLIFT_LEARNER_NAMES", "UPLIFT_OUTCOME_NAMES",
+    "decision_field_name", "evaluation_kind",
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASELINE_TYPES",
     "COLUMN_MODEL_EXAMPLES", "COPY_NAME", "DATASET_EXCLUDED",
     "DATASET_PART_EXCLUDED", "DEMAND_ASSIGNED", "DEMAND_LEVELS", "EXAMPLES",

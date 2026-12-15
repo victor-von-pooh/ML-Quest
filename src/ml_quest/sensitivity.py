@@ -10,8 +10,9 @@ from ml_quest.data import (
     ITEMS_LOADER, loss_parts, parts_loss, period_days, read_data
 )
 from ml_quest.parts import require_single
+from ml_quest.names import decision_field_name
 from ml_quest.problem import (
-    FIELD_NAMES, active_value, data_location, get_value, upgrade_problem
+    active_value, data_location, get_value, upgrade_problem
 )
 from ml_quest.questions import PART
 
@@ -272,9 +273,7 @@ def field_label(decision: dict, field: str) -> str:
         知らない項目は鍵のまま)
     """
     # 効果は渡し方ごと
-    if field == "effect" and decision.get("effect_kind") == "uplift":
-        return "確率の差"
-    label = FIELD_NAMES.get(field, field)
+    label = decision_field_name(decision, field)
 
     return label
 
