@@ -1,6 +1,8 @@
 from typing import Any
 
-from ml_quest.names import METRIC_NAMES, TASK_NAMES
+from ml_quest.names import (
+    METRIC_NAMES, OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES
+)
 
 # 問題の設定の 10 の節 (上から順に決める. 各節は次の節の根拠)
 SECTIONS = {
@@ -252,16 +254,16 @@ DOWNSTREAM = {"id": f"{PART}.consumer", "in": ["system", "model"]}
 
 # 役割 (課題から見た, 機械学習の最後の出力)
 ROLES = [
-    {"value": "predict", "label": "予測する (正解が 1 つに決まるものを当てる"
-     "。値、クラス、領域、3D の形、異常も)"},
-    {"value": "generate", "label": "作る (正解が 1 つに決まらない中身。文章"
-     "の下書き、画像、合成データ)"},
-    {"value": "rank", "label": "ランキング (多くの候補から、要求に合うものを順に並べる。"
-     "推薦、検索)"},
-    {"value": "group", "label": "クラスタリング (正解の無いデータを、"
+    {"value": "predict", "label": f"{ROLE_NAMES['predict']} (正解が 1 つに"
+     "決まるものを当てる。値、クラス、領域、3D の形、異常も)"},
+    {"value": "generate", "label": f"{ROLE_NAMES['generate']} (正解が 1 つに"
+     "決まらない中身。文章の下書き、画像、合成データ)"},
+    {"value": "rank", "label": f"{ROLE_NAMES['rank']} (多くの候補から、要求に"
+     "合うものを順に並べる。推薦、検索)"},
+    {"value": "group", "label": f"{ROLE_NAMES['group']} (正解の無いデータを、"
      "人が解釈できるグループに分ける。顧客のグループ分け)"},
-    {"value": "effect", "label": "効果を見積もる (行動したときとしないとき"
-     "の差。誰に行動するか)"},
+    {"value": "effect", "label": f"{ROLE_NAMES['effect']} (行動したときと"
+     "しないときの差。誰に行動するか)"},
 ]
 
 # 1 件の単位
@@ -276,19 +278,23 @@ UNITS = [
 
 # 出力の形 (roles は合う役割)
 OUTPUTS = [
-    {"value": "class", "label": "クラス", "roles": ["predict"]},
-    {"value": "value", "label": "値", "roles": ["predict"]},
-    {"value": "distribution", "label": "分布 (分位点、区間)",
+    {"value": "class", "label": OUTPUT_NAMES["class"], "roles": ["predict"]},
+    {"value": "value", "label": OUTPUT_NAMES["value"], "roles": ["predict"]},
+    {"value": "distribution",
+     "label": f"{OUTPUT_NAMES['distribution']} (分位点、区間)",
      "roles": ["predict"]},
-    {"value": "region", "label": "位置や領域", "roles": ["predict"]},
-    {"value": "shape", "label": "3D の形 (点群、メッシュ)",
+    {"value": "region", "label": OUTPUT_NAMES["region"],
+     "roles": ["predict"]},
+    {"value": "shape", "label": f"{OUTPUT_NAMES['shape']} (点群、メッシュ)",
      "roles": ["predict", "generate"]},
-    {"value": "text", "label": "文", "roles": ["predict", "generate"]},
-    {"value": "image", "label": "画像", "roles": ["generate"]},
-    {"value": "table", "label": "表 (合成のデータ)", "roles": ["generate"]},
-    {"value": "ranking", "label": "順位", "roles": ["rank"]},
-    {"value": "cluster", "label": "グループ", "roles": ["group"]},
-    {"value": "effect", "label": "行動ごとの差", "roles": ["effect"]},
+    {"value": "text", "label": OUTPUT_NAMES["text"],
+     "roles": ["predict", "generate"]},
+    {"value": "image", "label": OUTPUT_NAMES["image"], "roles": ["generate"]},
+    {"value": "table", "label": f"{OUTPUT_NAMES['table']} (合成のデータ)",
+     "roles": ["generate"]},
+    {"value": "ranking", "label": OUTPUT_NAMES["ranking"], "roles": ["rank"]},
+    {"value": "cluster", "label": OUTPUT_NAMES["cluster"], "roles": ["group"]},
+    {"value": "effect", "label": OUTPUT_NAMES["effect"], "roles": ["effect"]},
 ]
 
 # 正解の出どころ
@@ -788,8 +794,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": USES_ML, "choices": ROLES,
      "title": "機械学習はどの役割を担いますか",
      "help": "課題から見た、機械学習の最後の出力。正解が 1 つに決まるなら"
-             "「予測する」(訳や要約のように多くの答えが許されるなら「作る」)"
-             "。時間のかかる今の処理を速くするなら、「予測する」か「作る」を"
+             "「予測する」(訳や要約のように多くの答えが許されるなら「生成する」)"
+             "。時間のかかる今の処理を速くするなら、「予測する」か「生成する」を"
              "選び、正解の出どころを今の処理の出力にします。1 つの段に書ける"
              "役割は 1 つです。役割が 2 つ以上あるなら、上の「段を足す」を"
              "押して段を増やし、段ごとに答えます。"},

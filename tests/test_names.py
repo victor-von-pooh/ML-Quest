@@ -1,5 +1,5 @@
 """
-タスクと指標の名前の表 (names.py) を確認するテスト
+タスク, 指標, 役割, 出力の形の名前の表 (names.py) を確認するテスト
 
 問いの選択肢と判定の文が, この表の名前を使うことを確かめる. 学習の
 スクリプトの雛形 (書き出すもの) の文にコピーした名前が, この表と同じ
@@ -13,8 +13,13 @@ import sys
 import pytest
 
 import ml_quest
-from ml_quest import METRIC_NAMES, METRICS, TASK_NAMES, TASKS
+from ml_quest import (
+    METRIC_NAMES, METRICS, OUTPUT_NAMES, OUTPUTS, ROLE_NAMES, ROLES,
+    TASK_NAMES, TASKS
+)
 from ml_quest.names import METRIC_NAMES as NAMES_METRICS
+from ml_quest.names import OUTPUT_NAMES as NAMES_OUTPUTS
+from ml_quest.names import ROLE_NAMES as NAMES_ROLES
 from ml_quest.names import TASK_NAMES as NAMES_TASKS
 from ml_quest.check import PART_TASKS
 from ml_quest.verdict import judge_diffs
@@ -86,8 +91,12 @@ def test_package_exports_names():
     """
     assert TASK_NAMES is NAMES_TASKS
     assert METRIC_NAMES is NAMES_METRICS
+    assert ROLE_NAMES is NAMES_ROLES
+    assert OUTPUT_NAMES is NAMES_OUTPUTS
     assert "TASK_NAMES" in ml_quest.__all__
     assert "METRIC_NAMES" in ml_quest.__all__
+    assert "ROLE_NAMES" in ml_quest.__all__
+    assert "OUTPUT_NAMES" in ml_quest.__all__
 
 
 def test_uplift_task_name():
@@ -103,6 +112,63 @@ def test_task_choices_use_task_names():
     """
     for item in TASKS:
         assert item["label"].startswith(f"{TASK_NAMES[item['value']]} (")
+
+
+def test_role_choices_use_role_names():
+    """
+    役割の選択肢は, 表の名前で始まり, 表のキーと選択肢の値が同じ
+    """
+    assert [item["value"] for item in ROLES] == list(ROLE_NAMES)
+    for item in ROLES:
+        assert item["label"].startswith(f"{ROLE_NAMES[item['value']]} (")
+
+
+def test_output_choices_use_output_names():
+    """
+    出力の形の選択肢は, 表の名前か, 表の名前の後ろに括弧で説明を添えた
+    文. 表のキーは選択肢の値と, 方策の雛形が書く action
+    """
+    values = [item["value"] for item in OUTPUTS]
+    assert values + ["action"] == list(OUTPUT_NAMES)
+    for item in OUTPUTS:
+        name = OUTPUT_NAMES[item["value"]]
+        assert item["label"] == name or item["label"].startswith(f"{name} (")
+
+
+# 役割と出力の形の選択肢の全文 (問題の設定の段階の画面に出る文. 表から
+# 作る形に変えても, 文が変わらないことを守る)
+ROLE_LABELS = {
+    "predict": "予測する (正解が 1 つに決まるものを当てる。値、クラス、"
+               "領域、3D の形、異常も)",
+    "generate": "生成する (正解が 1 つに決まらない中身。文章の下書き、"
+                "画像、合成データ)",
+    "rank": "ランキング (多くの候補から、要求に合うものを順に並べる。推薦、"
+            "検索)",
+    "group": "クラスタリング (正解の無いデータを、人が解釈できるグループに"
+             "分ける。顧客のグループ分け)",
+    "effect": "効果を見積もる (行動したときとしないときの差。誰に行動するか)",
+}
+OUTPUT_LABELS = {
+    "class": "クラス",
+    "value": "値",
+    "distribution": "分布 (分位点、区間)",
+    "region": "位置や領域",
+    "shape": "3D の形 (点群、メッシュ)",
+    "text": "文",
+    "image": "画像",
+    "table": "表 (合成のデータ)",
+    "ranking": "順位",
+    "cluster": "グループ",
+    "effect": "行動ごとの差",
+}
+
+
+def test_role_and_output_choice_texts():
+    """
+    役割と出力の形の選択肢の全文が, 決めた文のまま
+    """
+    assert {item["value"]: item["label"] for item in ROLES} == ROLE_LABELS
+    assert {item["value"]: item["label"] for item in OUTPUTS} == OUTPUT_LABELS
 
 
 def test_metric_choices_use_metric_names():
