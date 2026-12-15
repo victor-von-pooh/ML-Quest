@@ -119,7 +119,7 @@ import gymnasium
 from gymnasium import spaces
 import numpy as np
 
-# 安全の違反を知らせる info の名前 (問題の設定の答え. 学習と評価で違反の
+# 安全の違反を通知する info の名前 (問題の設定の答え. 学習と評価で違反の
 # 数を数える)
 SAFETY_KEY = $safety_key
 
@@ -199,7 +199,7 @@ class ProjectEnv(gymnasium.Env):
         reward = -10.0 if terminated else 1.0 - 0.25 * abs(position)
         truncated = self.steps >= self.max_steps
 
-        # 台の端に近い (位置の絶対値 1.5 より外) 歩を安全の違反として知らせる
+        # 台の端に近い (位置の絶対値 1.5 より外) 歩を安全の違反として通知する
         info = {SAFETY_KEY: 1.0 if abs(position) > 1.5 else 0.0}
         result = (self.state.copy(), reward, terminated, truncated, info)
 
@@ -506,7 +506,7 @@ def policy_definition(cfg: Any, args: dict) -> Optional[Path]:
     Returns
     ----------
     spec: Optional[Path]
-        プロジェクトの定義 (エラーがあれば知らせて None)
+        プロジェクトの定義 (エラーがあれば通知して None)
     """
     # 場所が空なら案内. 無ければ観測と行動の空間から既定の定義を書く
     # (ML-CreateArchitecture で開いて直せる)
@@ -563,7 +563,7 @@ def model_file(
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # コピーが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を通知して, プロジェクトの定義
     experiment.logger.warning(
         "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
@@ -1053,7 +1053,7 @@ model:
   # の頭の大きさは変わらない. 価値の関数だけ)
   hidden_dim: 64
 
-# 安全の違反を知らせる info の名前 (問題の答え. 無ければ cost)
+# 安全の違反を通知する info の名前 (問題の答え. 無ければ cost)
 safety_key: $safety_key
 
 # 書き出す方策の安全上の制約 (policy/). 範囲は$approver決めて承認する. 値は

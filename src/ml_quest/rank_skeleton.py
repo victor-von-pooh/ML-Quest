@@ -1098,7 +1098,7 @@ def spec_file(
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # コピーが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を通知して, プロジェクトの定義
     experiment.logger.warning(
         "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"

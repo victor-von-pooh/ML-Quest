@@ -985,9 +985,9 @@ def search_readme(
               "それを config の `ready.sha256` と問題の重みの hash に"
               "書くと, 次から同じ重みに固定できる")
     guard = (f"待ち時間の上限 {limit} ms (config の `search.max_latency_ms`."
-             " ガードレール指標) を超えた問いの数を知らせる" if limit is not None
+             " ガードレール指標) を超えた問いの数を通知する" if limit is not None
              else "待ち時間の上限は決めていない (config の "
-             "`search.max_latency_ms` に書くと, 超えた問いの数を知らせる)")
+             "`search.max_latency_ms` に書くと, 超えた問いの数を通知する)")
     lines += [
         "", "## 次にすること", "",
         "データの分析, モデルの作成・選定, 学習・評価の段階は通らない. 動かす環境には "

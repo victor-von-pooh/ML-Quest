@@ -1273,7 +1273,7 @@ def suggestions_of(
     ----------
     items: list[dict]
         答えの候補の並び (値を入れてよいものだけ. 漏れの疑いは確認で
-        知らせる)
+        通知する)
     """
     # 除く列 (ID のような列, 定数の列) と, 時刻の列
     flagged = flagged_columns(profiled)
@@ -1391,7 +1391,7 @@ def binary_message(
         エラーメッセージ (食い違いが無ければ None)
     """
     # 推論の段階 (ML-Inference) は, 分類で答える意思決定を 2 クラスの分類の
-    # 推論パッケージにだけ使う. 学習の後まで分からないので, データで先に知らせる.
+    # 推論パッケージにだけ使う. 学習の後まで分からないので, データで先に通知する.
     # 意思決定しない (none) は推論の段階に渡らない
     message: Optional[str] = None
     decision = active_value(problem, "action.decision")

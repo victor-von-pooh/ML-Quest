@@ -566,7 +566,7 @@ def check_bundle(project: Path, kind: str) -> None:
         yaml.safe_load(copied)
     )
 
-    # 写せない定義 (リンク) は, プロジェクトの定義から組み立てて知らせる
+    # 写せない定義 (リンク) は, プロジェクトの定義から組み立てて通知する
     if kind != "mask":
         return
     (models / "real.yaml").write_bytes((models / "model.yaml").read_bytes())
@@ -659,7 +659,7 @@ def test_items_mismatch(tmp_path: Path) -> None:
     assert "error" in [item["level"] for item in found["findings"]]
 
     # 列の予測はデータセットを見ない (読めない dataset.yaml でも止まらない)
-    # ただしバージョン 2 を入れると, 分析の確認で使えないと知らせる
+    # ただしバージョン 2 を入れると, 分析の確認で使えないと通知する
     column = attach_data(example_problem("総菜を作る量"), str(paths["mask"]))
     assert project_error(column) is None
     found = inspect_data(column)

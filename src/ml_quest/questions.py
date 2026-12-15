@@ -1329,7 +1329,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "る)。量で決める行動なら、空のときは全ての量を 0 にします。"},
     {"id": f"{PART}.policy.safety_key", "section": 7, "kind": "text",
      "required": False, "when": AUTONOMOUS,
-     "title": "安全の違反を知らせる信号の名前は何ですか",
+     "title": "安全の違反を通知する信号の名前は何ですか",
      "help": "シミュレータや記録が違反した歩に 0 より大きい値を入れる項目の名前。学習・評価で違反の数を数えます。無ければ空のまま (学"
              "習の段階の既定は cost)。"},
 

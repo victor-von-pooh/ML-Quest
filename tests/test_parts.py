@@ -633,7 +633,7 @@ def test_linked_columns_are_known() -> None:
 
 def test_linked_column_in_unused() -> None:
     """
-    つないだ列が使わない列にもあるとき, つないだ列の文で外すよう知らせる
+    つないだ列が使わない列にもあるとき, つないだ列の文で外すよう通知する
     ことを確かめる関数
 
     Parameters
@@ -895,7 +895,7 @@ def test_part_current_reason(tmp_path: Path) -> None:
 def test_part_current_known() -> None:
     """
     段の比べる相手の k 期前が, 決める時点でまだ分からない値を使うときに
-    確認が知らせることを確かめる関数
+    確認が通知することを確かめる関数
 
     Parameters
     ----------

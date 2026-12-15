@@ -3563,7 +3563,7 @@ def unlinked_unused(problem: dict, index: int) -> dict:
     つないだ列を使わない列 (分からない列, 使ってはいけない列) から除く.
     part_problem はつないだ列を分かる列に足すので, そのままでは「両方に
     あります」になる. つないだ列の重なりは linked_unused_findings が
-    つないだ列の文で知らせる
+    つないだ列の文で通知する
 
     Parameters
     ----------
@@ -3595,7 +3595,7 @@ def linked_unused_findings(
     problem: dict, index: int, name: str
 ) -> list[dict]:
     """
-    つないだ列が使わない列にもある段を知らせる関数
+    つないだ列が使わない列にもある段を通知する関数
 
     Parameters
     ----------
@@ -3634,7 +3634,7 @@ def mixed_time_findings(
 ) -> list[dict]:
     """
     時系列の予測の段からつないだ列と, つないでいない列を一緒に入力に使う
-    段で, 入力の時点が混ざることを知らせる関数
+    段で, 入力の時点が混ざることを通知する関数
 
     Parameters
     ----------

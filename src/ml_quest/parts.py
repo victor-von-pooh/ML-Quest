@@ -269,7 +269,7 @@ def merge_part(
             chosen[key] = copy.deepcopy(projected[key])
     drop_linked_known(chosen, original, linked_columns(problem, index))
     # 段の比べる相手は, 最後でない段なら action.current から (最後の段は元の
-    # まま. 確認が知らせる)
+    # まま. 確認が通知する)
     chosen.pop(PART_CURRENT, None)
     if is_final(problem, index):
         source = original

@@ -648,7 +648,7 @@ def no_ml_message(problem: dict) -> str:
     Returns
     ----------
     message: str
-        エラーメッセージ (答えていなければ, 答えるよう知らせる)
+        エラーメッセージ (答えていなければ, 答えるよう通知する)
     """
     # 答えていないか, 使わないと答えたか
     message = (NO_ML if get_value(problem, "ml.use") is False

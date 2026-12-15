@@ -383,7 +383,7 @@ def test_handoff_current() -> None:
 
 def test_save_and_load(tmp_path: Path) -> None:
     """
-    問題の設定を書いて読み直せることと, 新しいバージョンを確認で知らせることを
+    問題の設定を書いて読み直せることと, 新しいバージョンを確認で通知することを
     確かめる関数
 
     Parameters
@@ -714,7 +714,7 @@ def test_available_lag() -> None:
 def test_known_without_roles() -> None:
     """
     決める時点の値として使う列の通知に時刻の列を入れず, まとめて予測する
-    列を決めていない列として知らせないことを確かめる関数
+    列を決めていない列として通知しないことを確かめる関数
 
     Parameters
     ----------
@@ -1111,7 +1111,7 @@ def test_group_column() -> None:
     split = recipe_from(problem)["recipe"]["split"]
     assert (split["method"], split["column"]) == ("group", "member_id")
 
-    # 時系列は時刻の順のまま, 列は渡す (重なりを知らせるため)
+    # 時系列は時刻の順のまま, 列は渡す (重なりを通知するため)
     sozai = answer(example_problem("総菜を作る量"), "ml.parts.0.group_column",
                    "store")
     split = recipe_from(sozai)["recipe"]["split"]
@@ -1123,7 +1123,7 @@ def test_group_column() -> None:
     with pytest.raises(ValueError, match="no_such"):
         answer(problem, "ml.parts.0.group_column", "no_such")
 
-    # 反映したレシピと相手の列が食い違えば知らせる
+    # 反映したレシピと相手の列が食い違えば通知する
     saved = apply_recipe(example_problem("解約の引き止め"),
                          recipe_from(example_problem("解約の引き止め"))[
                              "recipe"])["problem"]
@@ -1173,7 +1173,7 @@ def test_split_time_column() -> None:
     split = recipe_from(forecast)["recipe"]["split"]
     assert split["method"] == "time" and "time" not in split
 
-    # 反映したレシピが時刻の順でなければ知らせる
+    # 反映したレシピが時刻の順でなければ通知する
     other = dict(start["recipe"], split={"method": "stratified"})
     result = apply_recipe(problem, other)
     assert "ml.parts.0.split_time_column" in [

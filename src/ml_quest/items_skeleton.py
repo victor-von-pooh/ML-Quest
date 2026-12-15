@@ -1221,7 +1221,7 @@ def spec_file(
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # コピーが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を通知して, プロジェクトの定義
     experiment.logger.warning(
         "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"
@@ -1742,7 +1742,7 @@ def items_readme(
         " (`models/model.yaml`) に保存する. 定義が無いうちは, `train.py` の "
         "`PlaceholderModel` (目印 TODO. 動くことを確かめるだけの小さなモデル)"
         " で学習する (config の `model.placeholder: true` がその目印で, "
-        "学習・評価の段階の学習の準備は定義が無いことを知らせるだけにする)"
+        "学習・評価の段階の学習の準備は定義が無いことを通知するだけにする)"
         + (". 入力は (バッチ, チャンネル, 高さ, 幅) の 0 から 1 の画像, 出力は"
            " (バッチ, クラス数, 高さ, 幅) のスコア. クラスは `dataset.yaml` の"
            " `classes` (無ければ `values`). 名前の無い値 0 は背景 "
