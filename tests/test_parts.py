@@ -891,6 +891,12 @@ def test_part_current_reason(tmp_path: Path) -> None:
         assert "ml.parts.0.current" in flat, name
         assert "action.current" not in flat, name
 
+    # 判定の文に足す問いも, 段の比べる相手の問い
+    script = (path / "train.py").read_text(encoding="utf-8")
+    assert "\nUNTESTED = {" in script
+    title = PART_CURRENT_TEXTS["title"]
+    assert f'"question": "{title}"' in script
+
 
 def test_part_current_known() -> None:
     """

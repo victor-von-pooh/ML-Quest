@@ -8,7 +8,9 @@ from ml_quest.check import reported_range
 from ml_quest.data import content_kind
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value, applies, get_value, questions
-from ml_quest.questions import BY_ID, METRICS, METRIC_TITLES, PART
+from ml_quest.questions import (
+    BY_ID, METRICS, METRIC_TITLES, PART, PART_CURRENT_TEXTS
+)
 
 # 比べる相手の評価の名前の頭 (evaluations/baseline_<分割>.json)
 EVALUATION_PREFIX = "baseline_"
@@ -802,6 +804,63 @@ def baseline_note(
     note = "\n" + comment_lines(text, indent="")
 
     return note
+
+
+def untested_code(
+    problem: dict, stages: dict, reason: str, literal: Callable,
+    current_key: str = "action.current"
+) -> str:
+    """
+    今のやり方と比べなかったことを, 結果の良し悪しの判定の文に足すための
+    定数の行を作る関数
+
+    判定は学習用のデータから作った, 常に同じ値を返すモデルとだけ比べるので, 何も足さないと,
+    ユーザーは問題の設定で答えた比べる相手 (前の日と同じ, など) に勝ったと
+    誤解するため. 学習のスクリプトの save_trivial が, この定数を
+    evaluations/current_untested.json に書き, ml_quest.verdict が読む
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    stages: dict
+        受け渡し
+    reason: str
+        比べない理由 (baseline_reason)
+    literal: Callable
+        文字を Python の式にする関数 (skeleton.literal)
+    current_key: str = "action.current"
+        比べる相手を答える場所 (段に分けた問題の最後でない段は
+        ml.parts.<番号>.current)
+
+    Returns
+    ----------
+    code: str
+        前に空行を 2 つ置いた, 定数 UNTESTED の行
+    """
+    # 問題の設定で答えた比べる相手の名前と, 答えると比べられる問いの題 (データを
+    # 書く問いに答えていないときで, その問いが出る問題だけ)
+    name = active_value(problem, f"{PART}.baseline")
+    current = active_value(problem, "action.current")
+    question = ""
+    if (content_kind(stages) is None
+            and not (isinstance(current, dict) and "type" in current)
+            and applies(problem, BY_ID["action.current"])):
+        question = (BY_ID["action.current"]["title"]
+                    if current_key == "action.current"
+                    else PART_CURRENT_TEXTS["title"])
+    code = (
+        "\n\n# 結果の良し悪しの判定の文に足す, 今のやり方と比べなかったこと "
+        "(問題の設定で答えた\n# 比べる相手, 答えると比べられる問い, 理由. "
+        "save_trivial が評価の表に書く)\n"
+        "UNTESTED = {\"untested\": {\n"
+        f"    \"name\": {literal(name if isinstance(name, str) else '')},\n"
+        f"    \"question\": {literal(question)},\n"
+        f"    \"reason\": {literal(reason)},\n"
+        "}}"
+    )
+
+    return code
 
 
 def baseline_code(

@@ -144,6 +144,26 @@ VERDICT_EVALUATIONS: tuple[tuple[str, str], ...] = (
 # 分割の画面の名前
 SPLIT_LABELS = {"test": "テスト用", "valid": "検証用"}
 
+# 今のやり方と比べなかったことを書く評価の名前 (学習のスクリプトが, 判定の表
+# と同じ分割で書く. 1 行で, 列は name, question, reason). 判定の文に, 何と
+# 比べたかと, 問題の設定で答えた比べる相手とは比べていないことを足すため.
+# 足さないと, 常に中央値を返すモデルに勝っただけで, ユーザーは自分が書いた
+# 相手 (前の日と同じ, など) に勝ったと誤解する
+UNTESTED_EVALUATION = "current_untested"
+
+# 今のやり方と比べなかったときに判定の文に足す文 (順に, 何と比べたか,
+# 問題の設定で答えた比べる相手の名前の入る文, 答えると比べられる問いの入る文と,
+# その文の相手の言い方)
+UNTESTED_COMPARED = (
+    "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+    "比べています。"
+)
+UNTESTED_NAMED = "問題の設定で答えた比べる相手「{name}」とは比べていません。"
+UNTESTED_QUESTION = (
+    "{rival}とも比べるには、「{question}」に答えて学習し直してください。"
+)
+UNTESTED_RIVALS = ("その相手", "データの上の決まりで書いた相手")
+
 # 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
 # (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
 DIFF_SPLITS: tuple[tuple[str, str], ...] = (
@@ -822,7 +842,8 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
     ----------
     verdict: Verdict
         テスト用 (無ければ検証用) の trivial_<分割> の表の判定
-        (table_verdict). どちらも無ければ比べる相手との差の表
+        (table_verdict. 今のやり方と比べなかったことの評価があれば, 文に
+        untested_note を足す). どちらも無ければ比べる相手との差の表
         (diff_verdict) の判定
     """
     # 名前と分割の合う評価を, テスト用を先に探す
@@ -836,10 +857,61 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
             or len(evaluation.rows) != evaluation.total_rows
         ):
             return unknown(BAD_SHAPE)
-        return table_verdict(evaluation.rows, split)
+        verdict = table_verdict(evaluation.rows, split)
+        note = untested_note(by_name.get(UNTESTED_EVALUATION), split)
+        if note and verdict.level != "unknown" and verdict.text:
+            verdict = replace(verdict, text=verdict.text + note)
+        return verdict
     verdict = diff_verdict(evaluations)
 
     return verdict
+
+
+def untested_note(
+    evaluation: Optional[EvaluationLike], split: str
+) -> Optional[str]:
+    """
+    今のやり方と比べなかったことの評価から, 判定の文に足す文を作る関数
+
+    Parameters
+    ----------
+    evaluation: Optional[EvaluationLike]
+        current_untested の評価 (無ければ None)
+    split: str
+        判定に使った分割 (評価の分割が違えば足さない)
+
+    Returns
+    ----------
+    note: Optional[str]
+        何と比べたかの文. 問題の設定で答えた比べる相手の名前 (name) があれば,
+        その相手とは比べていないことの文. 答えると比べられる問い
+        (question) があれば, その問いに答えてから学習し直すことの文.
+        評価が無いか, 分割か形が合わなければ None
+    """
+    # 1 行の表で, 判定と同じ分割のものだけを使う
+    if (
+        evaluation is None or evaluation.kind != "table"
+        or evaluation.split != split or not isinstance(evaluation.rows, list)
+        or len(evaluation.rows) != 1 or not isinstance(evaluation.rows[0],
+                                                       dict)
+    ):
+        return None
+    row = evaluation.rows[0]
+    name, question = (
+        value.strip() if isinstance(value, str) else ""
+        for value in (row.get("name"), row.get("question"))
+    )
+
+    # 何と比べたか, 答えた相手とは比べていないこと, 答えると比べる問い
+    note = UNTESTED_COMPARED
+    if name:
+        note += UNTESTED_NAMED.format(name=name)
+    if question:
+        note += UNTESTED_QUESTION.format(
+            question=question, rival=UNTESTED_RIVALS[0 if name else 1]
+        )
+
+    return note
 
 
 def diff_columns(evaluation: EvaluationLike) -> list[tuple[str, str]]:

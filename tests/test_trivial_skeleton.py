@@ -11,6 +11,8 @@ from ml_quest import (
     answer, attach_data, decision_threshold, example_problem, make_project,
     project_error, recipe_from, record_project
 )
+from ml_quest.problem import active_value
+from ml_quest.verdict_files import read_verdict
 
 # 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
@@ -455,6 +457,15 @@ def test_trivial_classification(tmp_path: Path) -> None:
     assert not (run / "evaluations" / "trivial_valid.json").exists()
     row = table["rows"][0]
 
+    # 分類でも, 今のやり方と比べなかったことを同じ分割で書く
+    untested = json.loads((run / "evaluations" / "current_untested.json")
+                          .read_text(encoding="utf-8"))
+    assert untested["split"] == "test"
+    assert untested["rows"][0]["name"] == active_value(
+        problem, "ml.parts.0.baseline"
+    )
+    assert untested["rows"][0]["reason"]
+
     # 学習用から決めた一番多い答えと, テスト用の行で数え直した値との一致
     dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
     _, y_train = dataset.tensors("train")
@@ -606,6 +617,26 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
             "diff_sd": pytest.approx(float(diff.std()), rel=1e-4),
             "rows": len(y), "trivial_name": item["trivial_name"],
         }
+
+    # 今のやり方をデータで書いていないので, 比べなかったことを判定の表と
+    # 同じ分割で書き, 判定の文に足す
+    untested = json.loads((run / "evaluations" / "current_untested.json")
+                          .read_text(encoding="utf-8"))
+    assert untested["split"] == "valid"
+    assert untested["rows"] == [{
+        "name": active_value(problem, "ml.parts.0.baseline"),
+        "question": "今のやり方をデータでどう書きますか",
+        "reason": untested["rows"][0]["reason"],
+    }]
+    assert "action.current" in untested["rows"][0]["reason"]
+    text = read_verdict(run).text
+    assert text is not None and text.endswith(
+        "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+        "比べています。問題の設定で答えた比べる相手「"
+        f"{untested['rows'][0]['name']}」とは比べていません。その相手とも"
+        "比べるには、「今のやり方をデータでどう書きますか」に答えて学習し"
+        "直してください。"
+    )
 
 
 def process_problem(root: Path) -> dict:
@@ -796,6 +827,9 @@ def test_trivial_forecast_rivals(tmp_path: Path) -> None:
                           .read_text(encoding="utf-8"))["rows"][0]
     assert baseline["rows"] == rival["rows"] > 0
     assert 3 <= baseline["mae_baseline"] <= 4
+
+    # 今のやり方と比べたので, 比べなかったことは書かない
+    assert not (run / "evaluations" / "current_untested.json").exists()
 
 
 def test_multi_target_regression(tmp_path: Path) -> None:
