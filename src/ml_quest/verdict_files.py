@@ -26,6 +26,7 @@ from typing import Any, Optional
 from ml_quest.verdict import (
     NOT_RECORDED,
     UNREADABLE,
+    UNTESTED_EVALUATION,
     VERDICT_EVALUATIONS,
     Evaluation,
     Verdict,
@@ -405,7 +406,9 @@ def verdict_file_paths(folder: Path, every: bool = False) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        trivial_test.json と trivial_valid.json (大文字と小文字を区別しない.
+        trivial_test.json と trivial_valid.json と, 今のやり方と比べなかった
+        ことの current_untested.json (current_untested.json だけなら空.
+        大文字と小文字を区別しない.
         一時ファイルとディレクトリを除く. リンクは読まずに飛ばすため含める).
         evaluations/ が無いか, リンクなら空
     """
@@ -413,12 +416,18 @@ def verdict_file_paths(folder: Path, every: bool = False) -> list[Path]:
     if folder.is_symlink() or not folder.is_dir():
         return files
     names = {f"{name}.json".casefold() for name, _ in VERDICT_EVALUATIONS}
+    names.add(f"{UNTESTED_EVALUATION}.json".casefold())
     files = sorted(
         path for path in folder.glob("*.json")
         if (every or path.name.casefold() in names)
         and not path.name.startswith(".")
         and (path.is_symlink() or not path.is_dir())
     )
+
+    # 今のやり方と比べなかったことの評価だけでは判定しない (差の表を探す)
+    untested = f"{UNTESTED_EVALUATION}.json".casefold()
+    if not every and all(path.name.casefold() == untested for path in files):
+        files = []
 
     return files
 

@@ -17,7 +17,7 @@ from ml_quest.apply import decision_threshold
 from ml_quest.baseline_skeleton import (
     EVALUATION_PREFIX, baseline_code, baseline_note, baseline_reason,
     predict_log, reported_code, reported_current, reported_hint,
-    reported_sentence, reported_value
+    reported_sentence, reported_value, untested_code
 )
 from ml_quest.check import (
     choice_label, is_anomaly_part, is_column_part, is_demand_part,
@@ -239,7 +239,8 @@ def save_trivial(
         今のやり方の名前 (name) と分割ごとの値 (splits). 今のやり方と比べる
         部分が返す (元のデータの行とそろえられない行は欠損). 問題で答えた
         今のやり方の値と並べるなら, 名前 (name), 値 (reported), 指標
-        (metric) と指標の画面の名前 (metric_name). 比べないなら None
+        (metric) と指標の画面の名前 (metric_name). 比べないなら, 比べ
+        なかったこと (untested. save_untested が書く)
 
     Returns
     ----------
@@ -252,6 +253,7 @@ def save_trivial(
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
     save_target_errors(dataset, experiment, split, pred, y, center)
+    save_untested(experiment, split, current)
     error = (pred - y).abs()
     found = (current or {}).get("splits", {}).get(split)
     if error.ndim == 2:
@@ -409,6 +411,41 @@ $baseline
 # 比べた行を作る関数 (結果の良し悪しの判定の表に足す. スクリプトの先頭の
 # 定数は training_script が書く)
 METRIC_COMMON = '''
+
+def save_untested(
+    experiment: "Experiment", split: str, current: "Optional[dict]"
+) -> None:
+    """
+    今のやり方と比べなかったことを, 判定の表と同じ分割の評価
+    (evaluations/current_untested.json. 1 行) に書く関数
+
+    ML-Quest の判定が読み, 何と比べたかと, 問題の設定で答えた比べる相手
+    とは比べていないことを判定の文に足す
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    split: str
+        判定の表の分割 (test か valid)
+    current: Optional[dict]
+        save_trivial の current. 比べなかったときだけ untested (問題で
+        答えた比べる相手の名前 name, 答えると比べられる問い question,
+        理由 reason) を持つ
+
+    Returns
+    ----------
+    None
+    """
+    untested = (current or {}).get("untested")
+    if untested is None:
+        return
+    save_evaluation(
+        experiment, "current_untested", [untested], split,
+        description="今のやり方と比べなかったこと。name は問題の設定で答えた"
+        "比べる相手、question は答えると比べられる問い、reason は理由です。"
+    )
+
 
 def column_names(dataset: Dataset, count: int) -> list[str]:
     """
@@ -1026,7 +1063,8 @@ def save_trivial(
         今のやり方の名前 (name) と分割ごとの選んだクラスの番号 (splits).
         今のやり方と比べる部分が返す (元のデータの行とそろえられない行は
         欠損). 問題で答えた今のやり方の accuracy と並べるなら, 名前 (name) と
-        値 (reported). 比べないなら None
+        値 (reported). 比べないなら, 比べなかったこと (untested.
+        save_untested が書く)
 
     Returns
     ----------
@@ -1043,6 +1081,7 @@ def save_trivial(
     pred = output.argmax(dim=1)
     probability = nn.Softmax(dim=1)(output)
     save_outcomes(experiment, split, pred, probability, y, classes)
+    save_untested(experiment, split, current)
     rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
         "trivial_correct": int((y == answer).sum()),
@@ -1944,10 +1983,14 @@ def training_script(
                                         retry=False, hint=hint)
         baseline += ("\n\n# 今のやり方と比べない理由 (train.log に書く)\n"
                      f"BASELINE_REASON = {literal(f'{reason}. {hint}')}")
+        baseline += untested_code(problem, stages, str(reason), literal,
+                                  current_key)
         compare = ("\n    # 今のやり方と比べない理由\n    experiment.logger."
                    "info(f\"今のやり方とは比べません: {BASELINE_REASON}\")\n")
     else:
         baseline = baseline_note(problem, str(reason), comment_lines)
+        baseline += untested_code(problem, stages, str(reason), literal,
+                                  current_key)
         compare = ""
 
     # 正解が今の処理の出力なら, 何との一致かを task.yaml に書く (評価の
@@ -2057,7 +2100,7 @@ def training_script(
                                 "compare_baseline(\n        point")
         if distribution else compare,
         current="current" if "compare_baseline" in compare else (
-            "REPORTED" if call else "None"
+            "REPORTED" if call else "UNTESTED"
         ),
         inputs_log=INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
         else "", predict_log=predict_log(problem),

@@ -11,6 +11,8 @@ from ml_quest import (
     answer, attach_data, decision_threshold, example_problem, make_project,
     project_error, recipe_from, record_project
 )
+from ml_quest.problem import active_value
+from ml_quest.verdict_files import read_verdict
 
 # 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
@@ -607,6 +609,26 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
             "rows": len(y), "trivial_name": item["trivial_name"],
         }
 
+    # 今のやり方をデータで書いていないので, 比べなかったことを判定の表と
+    # 同じ分割で書き, 判定の文に足す
+    untested = json.loads((run / "evaluations" / "current_untested.json")
+                          .read_text(encoding="utf-8"))
+    assert untested["split"] == "valid"
+    assert untested["rows"] == [{
+        "name": active_value(problem, "ml.parts.0.baseline"),
+        "question": "今のやり方をデータでどう書きますか",
+        "reason": untested["rows"][0]["reason"],
+    }]
+    assert "action.current" in untested["rows"][0]["reason"]
+    text = read_verdict(run).text
+    assert text is not None and text.endswith(
+        "この判定の比べる相手は、学習用のデータから作った、常に同じ値を返す"
+        "モデルです。問題の設定で答えた比べる相手「"
+        f"{untested['rows'][0]['name']}」とは比べていません。「今のやり方を"
+        "データでどう書きますか」に答えてから学習し直すと、その相手とも"
+        "比べます。"
+    )
+
 
 def process_problem(root: Path) -> dict:
     """
@@ -796,6 +818,9 @@ def test_trivial_forecast_rivals(tmp_path: Path) -> None:
                           .read_text(encoding="utf-8"))["rows"][0]
     assert baseline["rows"] == rival["rows"] > 0
     assert 3 <= baseline["mae_baseline"] <= 4
+
+    # 今のやり方と比べたので, 比べなかったことは書かない
+    assert not (run / "evaluations" / "current_untested.json").exists()
 
 
 def test_multi_target_regression(tmp_path: Path) -> None:

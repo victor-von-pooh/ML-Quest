@@ -770,3 +770,78 @@ def test_metric_rows_verdict(tmp_path: Path, case: str) -> None:
         assert verdict.to_dict() | {"columns": []} == expected.to_dict()
     else:
         assert verdict.level == level
+
+
+@pytest.mark.parametrize(("name", "question", "note"), [
+    ("3 日後も前の日と同じ", "この段の予測は、データの上の何と比べますか",
+     "この判定の比べる相手は、学習用のデータから作った、常に同じ値を返す"
+     "モデルです。問題の設定で答えた比べる相手「3 日後も前の日と同じ」とは"
+     "比べていません。「この段の予測は、データの上の何と比べますか」に答えて"
+     "から学習し直すと、その相手とも比べます。"),
+    ("", "今のやり方をデータでどう書きますか",
+     "この判定の比べる相手は、学習用のデータから作った、常に同じ値を返す"
+     "モデルです。「今のやり方をデータでどう書きますか」に答えてから学習し"
+     "直すと、データの上の決まりで書いた相手とも比べます。"),
+    ("前の週の同じ曜日", "",
+     "この判定の比べる相手は、学習用のデータから作った、常に同じ値を返す"
+     "モデルです。問題の設定で答えた比べる相手「前の週の同じ曜日」とは"
+     "比べていません。"),
+])
+def test_untested_note(
+    tmp_path: Path, name: str, question: str, note: str
+) -> None:
+    """
+    今のやり方と比べなかったことの評価 (current_untested) があれば, 判定の
+    文に, 何と比べたかと, 問題で答えた比べる相手とは比べていないことを
+    足すことを確かめる関数 (名前が空なら名前の文を省き, 問いが空なら問いの
+    文を省く)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        問題で答えた比べる相手の名前
+    question: str
+        答えると比べられる問い
+    note: str
+        判定の文の後ろに足す文
+
+    Returns
+    ----------
+    None
+    """
+    # 足す前の文
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_valid", [BAD_ROW], "valid")
+    plain = read_verdict(run_dir).text
+    assert plain is not None
+
+    # 判定と同じ分割の評価なら足す
+    untested = [{"name": name, "question": question, "reason": "理由"}]
+    write_evaluation(run_dir, "current_untested", untested, "valid")
+    assert read_verdict(run_dir).text == plain + note
+
+    # 分割が違えば足さない
+    write_evaluation(run_dir, "current_untested", untested, "test")
+    assert read_verdict(run_dir).text == plain
+
+
+def test_untested_alone(tmp_path: Path) -> None:
+    """
+    今のやり方と比べなかったことの評価だけの実験は, 判定の表が無いので
+    差の表を探し, 無ければ記録していないとすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "current_untested",
+                     [{"name": "a", "question": "", "reason": "b"}])
+    assert read_verdict(run_dir).reason == NOT_RECORDED
