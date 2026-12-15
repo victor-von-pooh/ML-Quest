@@ -429,8 +429,8 @@ def save_untested(
     split: str
         判定の表の分割 (test か valid)
     current: Optional[dict]
-        save_trivial の current. 比べなかったときだけ untested (問題で
-        答えた比べる相手の名前 name, 答えると比べられる問い question,
+        save_trivial の current. 比べなかったときだけ untested (問題の
+        設定で答えた比べる相手の名前 name, 答えると比べられる問い question,
         理由 reason) を持つ
 
     Returns

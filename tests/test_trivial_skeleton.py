@@ -457,6 +457,15 @@ def test_trivial_classification(tmp_path: Path) -> None:
     assert not (run / "evaluations" / "trivial_valid.json").exists()
     row = table["rows"][0]
 
+    # 分類でも, 今のやり方と比べなかったことを同じ分割で書く
+    untested = json.loads((run / "evaluations" / "current_untested.json")
+                          .read_text(encoding="utf-8"))
+    assert untested["split"] == "test"
+    assert untested["rows"][0]["name"] == active_value(
+        problem, "ml.parts.0.baseline"
+    )
+    assert untested["rows"][0]["reason"]
+
     # 学習用から決めた一番多い答えと, テスト用の行で数え直した値との一致
     dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
     _, y_train = dataset.tensors("train")
@@ -622,11 +631,11 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     assert "action.current" in untested["rows"][0]["reason"]
     text = read_verdict(run).text
     assert text is not None and text.endswith(
-        "この判定の比べる相手は、学習用のデータから作った、常に同じ値を返す"
-        "モデルです。問題の設定で答えた比べる相手「"
-        f"{untested['rows'][0]['name']}」とは比べていません。「今のやり方を"
-        "データでどう書きますか」に答えてから学習し直すと、その相手とも"
-        "比べます。"
+        "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+        "比べています。問題の設定で答えた比べる相手「"
+        f"{untested['rows'][0]['name']}」とは比べていません。その相手とも"
+        "比べるには、「今のやり方をデータでどう書きますか」に答えて学習し"
+        "直してください。"
     )
 
 

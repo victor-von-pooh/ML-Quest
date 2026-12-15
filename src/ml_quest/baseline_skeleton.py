@@ -814,7 +814,7 @@ def untested_code(
     今のやり方と比べなかったことを, 結果の良し悪しの判定の文に足すための
     定数の行を作る関数
 
-    判定は学習用の値を常に返すモデルとだけ比べるので, 何も足さないと,
+    判定は学習用のデータから作った, 常に同じ値を返すモデルとだけ比べるので, 何も足さないと,
     ユーザーは問題の設定で答えた比べる相手 (前の日と同じ, など) に勝ったと
     誤解するため. 学習のスクリプトの save_trivial が, この定数を
     evaluations/current_untested.json に書き, ml_quest.verdict が読む
@@ -838,7 +838,7 @@ def untested_code(
     code: str
         前に空行を 2 つ置いた, 定数 UNTESTED の行
     """
-    # 問題で答えた比べる相手の名前と, 答えると比べられる問いの題 (データを
+    # 問題の設定で答えた比べる相手の名前と, 答えると比べられる問いの題 (データを
     # 書く問いに答えていないときで, その問いが出る問題だけ)
     name = active_value(problem, f"{PART}.baseline")
     current = active_value(problem, "action.current")
