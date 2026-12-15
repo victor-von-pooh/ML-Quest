@@ -414,7 +414,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
 
     # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば相手
     # ごと, 分類は層別, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
-    # を知らせる
+    # を通知する
     method = data["split"]
     group = data.get("group_column")
     split: dict[str, Any] = {"method": method, "valid": VALID_RATIO,

@@ -82,7 +82,7 @@ def test_quantity_rule() -> None:
     ) in under["sentence"]
     assert "0.40 から 0.67" in under["sentence"]
 
-    # データが無ければ損は求めず, 予測が無いと量が求まらないと知らせる
+    # データが無ければ損は求めず, 予測が無いと量が求まらないと通知する
     assert result["data"] is None
     assert "loss" not in result["base"]
     assert any("データで書いていない" in note for note in result["notes"])

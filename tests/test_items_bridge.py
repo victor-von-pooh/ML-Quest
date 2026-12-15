@@ -113,7 +113,7 @@ def test_draft_dirs_from_data(tmp_path: Path, kind: str) -> None:
         assert start["export"]["targets"] == str(dirs["targets"])
         assert start["notes"] == []
 
-    # 正解が隣に無い入力のディレクトリは, 入力だけ埋めて知らせる
+    # 正解が隣に無い入力のディレクトリは, 入力だけ埋めて通知する
     alone = tmp_path / "alone"
     dirs["inputs"].rename(alone)
     problem = attach_data(kind_problem(kind), str(alone))

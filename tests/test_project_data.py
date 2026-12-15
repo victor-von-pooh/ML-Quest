@@ -118,7 +118,7 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     prepared = eda.prepare(data, recipe_from(ranged)["recipe"])
     assert prepared.targets == ["sales_lead1", "sales_lead2", "sales_lead3"]
 
-    # 決める時点の値として使う列は, 確定しないかもしれないことを知らせる
+    # 決める時点の値として使う列は, 確定しないかもしれないことを通知する
     infos = {item["id"]: item["message"] for item in check(problem)
              if item["level"] == "info"}
     assert "その行 (決める時点) の値" in infos["information.known"]
@@ -886,7 +886,7 @@ def test_data_stat_vanished_and_many(
 
 def test_unanswered_use() -> None:
     """
-    機械学習を使うかに答えていない問題の設定は, 答えるよう知らせることを
+    機械学習を使うかに答えていない問題の設定は, 答えるよう伝えることを
     確かめる関数
 
     Parameters

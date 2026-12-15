@@ -506,7 +506,7 @@ def policy_definition(cfg: Any, args: dict) -> Optional[Path]:
     Returns
     ----------
     spec: Optional[Path]
-        プロジェクトの定義 (エラーがあれば知らせて None)
+        プロジェクトの定義 (エラーがあれば通知して None)
     """
     # 場所が空なら案内. 無ければ観測と行動の空間から既定の定義を書く
     # (ML-CreateArchitecture で開いて直せる)
@@ -563,7 +563,7 @@ def model_file(
         base_dir = Path(experiment.model_spec_source).parent
         return path, base_dir
 
-    # コピーが無ければ理由を知らせて, プロジェクトの定義
+    # コピーが無ければ理由を通知して, プロジェクトの定義
     experiment.logger.warning(
         "モデルの定義を実験にコピーできなかったので, 学習のプロジェクトの定義から"
         "組み立てます (理由は source.yaml の model_spec の status)"

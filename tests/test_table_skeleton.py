@@ -301,7 +301,7 @@ def test_table_errors(tmp_path: Path) -> None:
 def test_table_recipe() -> None:
     """
     表の生成のレシピの雛形が目的変数の無い無作為の分割で, 反映すると
-    そのまま返り, 食い違いを知らせることを確かめる関数
+    そのまま返り, 食い違いを通知することを確かめる関数
 
     Parameters
     ----------

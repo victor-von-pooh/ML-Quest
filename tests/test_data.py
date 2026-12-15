@@ -211,7 +211,7 @@ def test_stale_time_column_and_file(tmp_path: Path) -> None:
     assert not any(f["id"] == "ml.parts.0.time_column"
                    for f in inspect_data(regression)["findings"])
 
-    # 入れた後にファイルが変わると知らせ
+    # 入れた後にファイルが変わると通知する
     frame = pd.read_csv(path).rename(columns={"promo": "sale"})
     frame.to_csv(path, index=False)
     messages = [f["message"] for f in inspect_data(problem)["findings"]]
