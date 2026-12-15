@@ -712,7 +712,7 @@ QUESTIONS: list[dict[str, Any]] = [
     # 2. 指標
     {"id": "issue.kpi.name", "section": 2, "kind": "text",
      "required": True, "title": "何が変われば解けたと言えますか",
-     "help": "課題の数字。例: 廃棄と欠品の損、解約の件数 (仕事)。再構成の"
+     "help": "課題の数字。例: 廃棄と欠品の損、解約の件数 (仕事)。再構成"
              "誤差、1 件の処理時間 (研究)。続けて遊ぶ時間 (娯楽)。"},
     {"id": "issue.kpi.unit", "section": 2, "kind": "text",
      "required": False, "title": "その数字の単位は何ですか",

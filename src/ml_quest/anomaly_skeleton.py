@@ -1335,7 +1335,7 @@ optimizer:
 trainer:
   epochs: 30
   grad_clip_norm: 1.0
-  # 問題の「最良を選ぶ指標」(valid/loss は検証用の正常の行の再構成の
+  # 問題の「最良を選ぶ指標」(valid/loss は検証用の正常の行の再構成
   # 誤差で, 小さいほど良い. valid/average_precision と
   # valid/precision_at_k は検証用の行の異常スコアの PR-AUC と Precision@K
   # で, 大きいほど良い)
