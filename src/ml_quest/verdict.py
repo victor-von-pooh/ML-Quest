@@ -164,6 +164,14 @@ UNTESTED_QUESTION = (
 )
 UNTESTED_RIVALS = ("その相手", "データの上の決まりで書いた相手")
 
+# 今のやり方と比べなかったときの判定ごとの見出し (「比べる相手」のままだと,
+# 問題の設定で答えた比べる相手に勝ったと読めるため. 色は TITLES と同じ)
+UNTESTED_TITLES: dict[VerdictLevel, str] = {
+    "bad": "常に同じ値を返すモデルを明らかに下回りました",
+    "unclear": "常に同じ値を返すモデルと差があるとは言えません",
+    "good": "常に同じ値を返すモデルを上回りました",
+}
+
 # 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
 # (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
 DIFF_SPLITS: tuple[tuple[str, str], ...] = (
@@ -843,7 +851,8 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
     verdict: Verdict
         テスト用 (無ければ検証用) の trivial_<分割> の表の判定
         (table_verdict. 今のやり方と比べなかったことの評価があれば, 文に
-        untested_note を足す). どちらも無ければ比べる相手との差の表
+        untested_note を足し, 見出しを UNTESTED_TITLES にする). どちらも
+        無ければ比べる相手との差の表
         (diff_verdict) の判定
     """
     # 名前と分割の合う評価を, テスト用を先に探す
@@ -861,6 +870,10 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
         note = untested_note(by_name.get(UNTESTED_EVALUATION), split)
         if note and verdict.level != "unknown" and verdict.text:
             verdict = replace(verdict, text=verdict.text + note)
+            if verdict.title == TITLES[verdict.level]:
+                verdict = replace(
+                    verdict, title=UNTESTED_TITLES[verdict.level]
+                )
         return verdict
     verdict = diff_verdict(evaluations)
 

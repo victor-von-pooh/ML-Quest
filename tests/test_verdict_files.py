@@ -817,14 +817,58 @@ def test_untested_note(
     plain = read_verdict(run_dir).text
     assert plain is not None
 
-    # 判定と同じ分割の評価なら足す
+    # 判定と同じ分割の評価なら足し, 見出しも何と比べたかの言い方にする
     untested = [{"name": name, "question": question, "reason": "理由"}]
     write_evaluation(run_dir, "current_untested", untested, "valid")
     assert read_verdict(run_dir).text == plain + note
+    assert read_verdict(run_dir).title == (
+        "常に同じ値を返すモデルを明らかに下回りました"
+    )
 
     # 分割が違えば足さない
     write_evaluation(run_dir, "current_untested", untested, "test")
     assert read_verdict(run_dir).text == plain
+    assert read_verdict(run_dir).title == "比べる相手を明らかに下回りました"
+
+
+@pytest.mark.parametrize("row, level, title", [
+    ({"rows": 120, "correct": 102, "trivial_correct": 90,
+      "trivial_answer": "no"}, "good", "常に同じ値を返すモデルを上回りました"),
+    ({"rows": 12, "correct": 8, "trivial_correct": 9,
+      "trivial_answer": "no"}, "unclear",
+     "常に同じ値を返すモデルと差があるとは言えません"),
+])
+def test_untested_title(
+    tmp_path: Path, row: dict[str, Any], level: str, title: str
+) -> None:
+    """
+    今のやり方と比べなかった実験の緑と黄の見出しが, 「比べる相手」でなく
+    常に同じ値を返すモデルと比べたことを言い, 色は変えないことを確認する
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    row: dict[str, Any]
+        判定の表の 1 行
+    level: str
+        判定
+    title: str
+        見出し
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_test", [row], "test")
+    write_evaluation(run_dir, "current_untested", [
+        {"name": "店長の勘", "question": "", "reason": "理由"}
+    ], "test")
+    verdict = read_verdict(run_dir)
+    assert verdict.level == level
+    assert verdict.title == title
 
 
 def test_untested_alone(tmp_path: Path) -> None:
