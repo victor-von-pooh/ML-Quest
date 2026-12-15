@@ -236,7 +236,8 @@ def save_trivial(
     scale: float
         目的の値の幅 (学習用の標準偏差)
     current: Optional[dict] = None
-        今のやり方の名前 (name) と分割ごとの値 (splits). 今のやり方と比べる
+        今のやり方の名前 (name), 表に書く呼び方 (label. 「今のやり方」か
+        「今のやり方 (<名前>)」) と分割ごとの値 (splits). 今のやり方と比べる
         部分が返す (元のデータの行とそろえられない行は欠損). 問題で答えた
         今のやり方の値と並べるなら, 名前 (name), 値 (reported), 指標
         (metric) と指標の画面の名前 (metric_name). 比べないなら, 比べ
@@ -280,7 +281,7 @@ def save_trivial(
                 "better_rows": int((error[keep].double() < trivial).sum()),
                 "worse_rows": int((error[keep].double() > trivial).sum()),
                 "trivial_answer": None,
-                "trivial_name": f"今のやり方 ({current['name']})",
+                "trivial_name": current["label"],
             })
         rows += regression_metric_rows(dataset, split, pred, y, y_train,
                                        center, current)
@@ -322,7 +323,7 @@ def save_trivial(
             "better_rows": int((error[keep].double() < trivial).sum()),
             "worse_rows": int((error[keep].double() > trivial).sum()),
             "trivial_answer": None,
-            "trivial_name": f"今のやり方 ({current['name']})",
+            "trivial_name": current["label"],
         })
 
     # 問題で答えた今のやり方の誤差 (別のデータで数えた値. テスト用だけ)
@@ -685,7 +686,7 @@ def regression_metric_rows(
             ))
             rows.append(metric_row(
                 model_rows[keep], row_errors(values - y[keep, index]),
-                column, f"今のやり方 ({current['name']})"
+                column, current["label"]
             ))
 
     # 問題で答えた今のやり方の値 (別のデータで数えた値. テスト用だけ)
@@ -800,7 +801,7 @@ def classification_metric_rows(
         keep = torch.tensor(found.notna().to_numpy())
         base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
         row = metric_row(hits[keep], (base == y[keep]).double(), column,
-                         f"今のやり方 ({current['name']})")
+                         current["label"])
         rows.append({**row, "correct": int(hits[keep].sum())})
 
     # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)
@@ -1060,8 +1061,8 @@ def save_trivial(
     scale: float
         回帰とそろえるための引数 (使わない)
     current: Optional[dict] = None
-        今のやり方の名前 (name) と分割ごとの選んだクラスの番号 (splits).
-        今のやり方と比べる部分が返す (元のデータの行とそろえられない行は
+        今のやり方の名前 (name), 表に書く呼び方 (label) と分割ごとの選んだ
+        クラスの番号 (splits). 今のやり方と比べる部分が返す (元のデータの行とそろえられない行は
         欠損). 問題で答えた今のやり方の accuracy と並べるなら, 名前 (name) と
         値 (reported). 比べないなら, 比べなかったこと (untested.
         save_untested が書く)
@@ -1099,7 +1100,7 @@ def save_trivial(
             "correct": int((pred[keep] == y[keep]).sum()),
             "trivial_correct": int((base == y[keep]).sum()),
             "trivial_answer": None,
-            "trivial_name": f"今のやり方 ({current['name']})",
+            "trivial_name": current["label"],
         })
 
     # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)

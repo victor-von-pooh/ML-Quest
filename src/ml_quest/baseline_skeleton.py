@@ -28,6 +28,7 @@ BASELINE = '''
 # プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
 # モデルと同じ行で比べる
 BASELINE_NAME = $name
+BASELINE_LABEL = $label
 CURRENT = $current
 DATA_FILE = PROJECT_DIR / $data_file
 LOADER = $loader
@@ -166,8 +167,9 @@ def compare_baseline(
     Returns
     ----------
     current: Optional[dict]
-        今のやり方の名前 (name) と, 分割ごとの行の順の今のやり方の値
-        (splits. 結果の良し悪しの判定の表にも並べる). 比べなければ None
+        今のやり方の名前 (name), 判定の表に書く呼び方 (label) と, 分割
+        ごとの行の順の今のやり方の値 (splits. 結果の良し悪しの判定の表にも
+        並べる). 比べなければ None
     """
     # 比べられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう.
     # 正解の列が 1 つのデータセットの targets は空かその列だけ)
@@ -226,13 +228,14 @@ def compare_baseline(
             experiment, f"$prefix{split}", row, split=split,
             baseline=BASELINE_NAME, better=BETTER,
             description=(
-                f"今のやり方 ({BASELINE_NAME}。書き方 {CURRENT}) との比較。"
+                f"{BASELINE_LABEL} との比較 (書き方 {CURRENT})。"
                 f"元のデータの同じ行が分かる {row['rows']} 行 ({len(found)} "
                 "行のうち) で求めた。"
             )
         )
         experiment.logger.info(f"{split} の今のやり方との比較: {row}")
-    current = {"name": BASELINE_NAME, "splits": found_rows}
+    current = {"name": BASELINE_NAME, "label": BASELINE_LABEL,
+               "splits": found_rows}
 
     return current'''
 
@@ -924,7 +927,7 @@ def baseline_code(
     load = recipe_from(problem)["load"] or {}
     name = active_value(problem, f"{PART}.baseline") or DEFAULT_NAME
     code = Template(BASELINE).substitute(
-        name=literal(str(name)),
+        name=literal(str(name)), label=literal(reported_label(problem)),
         current=python_value(active_value(problem, "action.current")),
         data_file=literal(data_file.as_posix()),
         loader=literal(load.get("loader")),
