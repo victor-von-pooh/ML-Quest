@@ -35,7 +35,7 @@ ANOMALY_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 正常の行が多い表 (ML-EDA の異常の検知の表) の学習用の正常の行から, 自己
-エンコーダーの再構成の誤差か距離に基づく異常スコアを作り, 行ごとの異常スコアと
+エンコーダーの再構成誤差か距離に基づく異常スコアを作り, 行ごとの異常スコアと
 その評価, 推論の段階が読む成果物を残す雛形なので, 目印 (TODO) の所を書き
 足す
 """
@@ -1316,7 +1316,7 @@ data:
   batch_size: 128
 
 anomaly:
-  # 異常スコアの決め方 (autoencoder はオートエンコーダーの再構成の誤差, distance は
+  # 異常スコアの決め方 (autoencoder はオートエンコーダーの再構成誤差, distance は
   # 学習用の正常の行の中心からの距離)
   score: $score
   # 評価の上位 K 件の K (既定は人が確かめる件数の上限)
@@ -1335,7 +1335,7 @@ optimizer:
 trainer:
   epochs: 30
   grad_clip_norm: 1.0
-  # 問題の「最良を選ぶ指標」(valid/loss は検証用の正常の行の再構成の
+  # 問題の「最良を選ぶ指標」(valid/loss は検証用の正常の行の再構成
   # 誤差で, 小さいほど良い. valid/average_precision と
   # valid/precision_at_k は検証用の行の異常スコアの PR-AUC と Precision@K
   # で, 大きいほど良い)

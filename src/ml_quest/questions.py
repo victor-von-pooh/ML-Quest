@@ -53,7 +53,7 @@ ANOMALY = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
 # 異常の検知の度合いの決め方
 ANOMALY_SCORES = [
     {"value": "autoencoder", "label": "正常の行だけで学ぶオートエンコーダーの再構成"
-     "の誤差 (行ごとの二乗誤差の平均)"},
+     "誤差 (行ごとの二乗誤差の平均)"},
     {"value": "distance", "label": "学習用の正常の行の中心からの距離 "
      "(Mahalanobis 距離。学習しない)"},
 ]
@@ -712,7 +712,7 @@ QUESTIONS: list[dict[str, Any]] = [
     # 2. 指標
     {"id": "issue.kpi.name", "section": 2, "kind": "text",
      "required": True, "title": "何が変われば解けたと言えますか",
-     "help": "課題の数字。例: 廃棄と欠品の損、解約の件数 (仕事)。再構成の"
+     "help": "課題の数字。例: 廃棄と欠品の損、解約の件数 (仕事)。再構成"
              "誤差、1 件の処理時間 (研究)。続けて遊ぶ時間 (娯楽)。"},
     {"id": "issue.kpi.unit", "section": 2, "kind": "text",
      "required": False, "title": "その数字の単位は何ですか",
@@ -1405,7 +1405,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": USES_ML,
      "title": "どうなれば成功ですか",
      "help": "課題の指標で。例: 廃棄と欠品の損が今のやり方より 2 割少ない"
-             " (仕事)。再構成の誤差が今の手法より小さい (研究)。続けて"
+             " (仕事)。再構成誤差が今の手法より小さい (研究)。続けて"
              "遊ぶ時間が 1 割延びる (娯楽)。"},
 
     # 10. 運用
