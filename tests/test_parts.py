@@ -355,7 +355,7 @@ def test_asked_questions() -> None:
     assert ASKED == {
         f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
         f"{PART}.split_time_column", f"{PART}.group_column",
-        "information.unknown",
+        "information.unknown", "action.current",
     }
     assert all(not by_id[key]["required"] for key in ASKED)
     assert {key for key, question in by_id.items()
@@ -385,6 +385,23 @@ def test_asked_questions() -> None:
     # 列は問わない
     assert items["ml.parts.1.information.unknown"]["ask"] is True
     assert items["ml.parts.1.information.forbidden"]["ask"] is False
+
+    # 段の比べる相手は, 時系列の予測の段 (3 日後の天気) だけで問う. 最後の
+    # 段 (傘. 分類) の今のやり方は問わない
+    assert items["ml.parts.0.current"]["title"] == PART_CURRENT_TEXTS["title"]
+    assert items["ml.parts.0.current"]["required"] is False
+    assert items["ml.parts.0.current"]["ask"] is True
+    assert items["action.current"]["ask"] is False
+
+    # 段が 1 つの問題でも, 今のやり方をデータで書く問いは時系列の予測だけで
+    # 問う (回帰に変えると, 問いは出たまま流れでは問わない)
+    forecast = example_problem("総菜を作る量")
+    shown = {item["id"]: item for item in questions(forecast)}
+    assert shown["action.current"]["ask"] is True
+    regression = answer(forecast, f"{PART}.task", "regression")
+    shown = {item["id"]: item for item in questions(regression)}
+    assert shown["action.current"]["applies"] is True
+    assert shown["action.current"]["ask"] is False
 
     # 当たりのクラスは, 行動を決めないと答えた分類では問わない (問いは
     # 出たまま. 最後でない段も意思決定しないので問わない)
