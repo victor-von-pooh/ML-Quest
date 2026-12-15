@@ -152,8 +152,9 @@ def recipe_from(problem: dict) -> dict:
     stages, exportable = export_stages(problem)
     require_column_part(problem, "レシピの下書き")
     data = stages["data"]
-    remaining = [f"問題に直すところが残っています ({item['id']}): "
-                 f"{item['message']}" for item in exportable]
+    # 画面に出す文なので問いの id は入れない (message に問いの題がある)
+    remaining = [f"問題に直すところが残っています: {item['message']}"
+                 for item in exportable]
     if is_items_part(problem):
         start = {"load": load_of(data), "recipe": None,
                  "export": export_from(problem, data), "notes": []}

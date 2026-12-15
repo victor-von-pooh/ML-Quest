@@ -659,7 +659,14 @@ def test_exportable_script(tmp_path: Path, case: str) -> None:
 
     # データの分析の段階のレシピの下書きは止めずに通知を出す
     start = recipe_from(problem)
-    assert any("直すところが残っています" in note for note in start["notes"])
+    remaining = [
+        note for note in start["notes"] if "直すところが残っています" in note
+    ]
+    assert remaining
+    # 画面に出す文なので, 問いの id (「(action.decision)」など) を入れない
+    for note in remaining:
+        assert note.startswith("問題に直すところが残っています: ")
+        assert "(action." not in note and "(data." not in note
     with pytest.raises(ValueError):
         handoff(problem)
 
