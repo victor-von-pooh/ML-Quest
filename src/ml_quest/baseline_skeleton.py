@@ -806,6 +806,29 @@ def baseline_note(
     return note
 
 
+def screen_reason(reason: str) -> str:
+    """
+    今のやり方と比べない理由 (学習のスクリプトのコメントの文) を, 画面の文の
+    句読点 (「、」「。」) にする関数
+
+    ML-Dashboard の評価のタブが current_untested.json の reason をそのまま
+    出すので, 他の画面の文と句読点をそろえるため
+
+    Parameters
+    ----------
+    reason: str
+        比べない理由 (baseline_reason. 「, 」でつなぎ, 句点の無い文)
+
+    Returns
+    ----------
+    text: str
+        「, 」を「、」にし, 末尾を「。」で閉じた文
+    """
+    text = reason.replace(", ", "、").rstrip(". ") + "。"
+
+    return text
+
+
 def untested_code(
     problem: dict, stages: dict, reason: str, literal: Callable,
     current_key: str = "action.current"
@@ -826,7 +849,7 @@ def untested_code(
     stages: dict
         受け渡し
     reason: str
-        比べない理由 (baseline_reason)
+        比べない理由 (baseline_reason. 画面の文の句読点にして書く)
     literal: Callable
         文字を Python の式にする関数 (skeleton.literal)
     current_key: str = "action.current"
@@ -856,7 +879,7 @@ def untested_code(
         "UNTESTED = {\"untested\": {\n"
         f"    \"name\": {literal(name if isinstance(name, str) else '')},\n"
         f"    \"question\": {literal(question)},\n"
-        f"    \"reason\": {literal(reason)},\n"
+        f"    \"reason\": {literal(screen_reason(reason))},\n"
         "}}"
     )
 

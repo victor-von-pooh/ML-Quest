@@ -629,6 +629,7 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
         "reason": untested["rows"][0]["reason"],
     }]
     assert "action.current" in untested["rows"][0]["reason"]
+    assert untested["rows"][0]["reason"].endswith("、action.current)。")
     text = read_verdict(run).text
     assert text is not None and text.endswith(
         "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
