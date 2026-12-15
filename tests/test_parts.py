@@ -1,3 +1,4 @@
+import ast
 import copy
 from pathlib import Path
 
@@ -913,6 +914,20 @@ def test_part_current_reason(tmp_path: Path) -> None:
     assert "\nUNTESTED = {" in script
     title = PART_CURRENT_TEXTS["title"]
     assert f'"question": "{title}"' in script
+
+    # 比べなかった理由は画面の文の句読点で書き, コメントは「, 」のまま
+    found = next(
+        node.value for node in ast.parse(script).body
+        if isinstance(node, ast.Assign)
+        and getattr(node.targets[0], "id", None) == "UNTESTED"
+    )
+    reason = ast.literal_eval(found)["untested"]["reason"]
+    assert reason == (
+        "問題にこの段の比べる相手をデータで書いていない (この段の予測を"
+        "データの上の何と比べるかの問い、ml.parts.0.current)。"
+    )
+    flat = script.replace("\n#", "").replace(" ", "")
+    assert "の問い,ml.parts.0.current)ので,今のやり方とは比べない" in flat
 
 
 def test_part_current_known() -> None:
