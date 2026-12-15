@@ -119,7 +119,7 @@ import gymnasium
 from gymnasium import spaces
 import numpy as np
 
-# 安全の違反を通知する info の名前 (問題の設定の答え. 学習と評価で違反の
+# 安全の違反を知らせる info の名前 (問題の設定の答え. 学習と評価で違反の
 # 数を数える)
 SAFETY_KEY = $safety_key
 
@@ -199,7 +199,7 @@ class ProjectEnv(gymnasium.Env):
         reward = -10.0 if terminated else 1.0 - 0.25 * abs(position)
         truncated = self.steps >= self.max_steps
 
-        # 台の端に近い (位置の絶対値 1.5 より外) 歩を安全の違反として通知する
+        # 台の端に近い (位置の絶対値 1.5 より外) 歩を安全の違反として知らせる
         info = {SAFETY_KEY: 1.0 if abs(position) > 1.5 else 0.0}
         result = (self.state.copy(), reward, terminated, truncated, info)
 
@@ -1053,7 +1053,7 @@ model:
   # の頭の大きさは変わらない. 価値の関数だけ)
   hidden_dim: 64
 
-# 安全の違反を通知する info の名前 (問題の答え. 無ければ cost)
+# 安全の違反を知らせる info の名前 (問題の答え. 無ければ cost)
 safety_key: $safety_key
 
 # 書き出す方策の安全上の制約 (policy/). 範囲は$approver決めて承認する. 値は

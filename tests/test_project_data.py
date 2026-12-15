@@ -886,7 +886,7 @@ def test_data_stat_vanished_and_many(
 
 def test_unanswered_use() -> None:
     """
-    機械学習を使うかに答えていない問題の設定は, 答えるよう通知することを
+    機械学習を使うかに答えていない問題の設定は, 答えるよう伝えることを
     確かめる関数
 
     Parameters

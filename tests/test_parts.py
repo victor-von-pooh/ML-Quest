@@ -633,7 +633,7 @@ def test_linked_columns_are_known() -> None:
 
 def test_linked_column_in_unused() -> None:
     """
-    つないだ列が使わない列にもあるとき, つないだ列の文で外すよう通知する
+    つないだ列が使わない列にもあるとき, つないだ列の文で外すよう伝える
     ことを確かめる関数
 
     Parameters
