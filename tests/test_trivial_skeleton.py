@@ -11,7 +11,7 @@ from ml_quest import (
     answer, attach_data, decision_threshold, example_problem, make_project,
     project_error, recipe_from, record_project
 )
-from ml_quest.problem import active_value
+from ml_quest.problem import active_value, set_value
 from ml_quest.verdict_files import read_verdict
 
 # 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで入れる)
@@ -934,16 +934,20 @@ def test_multi_target_regression(tmp_path: Path) -> None:
     assert first["diff_sd"] == pytest.approx(float(diff.std()), rel=1e-3)
 
 
-def test_trivial_classification_current(tmp_path: Path) -> None:
+@pytest.mark.parametrize("named", [True, False])
+def test_trivial_classification_current(tmp_path: Path, named: bool) -> None:
     """
     今のやり方を電話したかの列で書いた分類の雛形が, 結果の良し悪しの判定
-    の表の 2 行目に今のやり方を置くことを確かめる関数 (PyTorch と段階の
-    ライブラリが無ければ飛ばす)
+    の表の 2 行目に今のやり方を置くことと, 相手の名前は比べる相手の名前を
+    答えれば「今のやり方 (<名前>)」, 答えなければ「今のやり方」にすることを
+    確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    named: bool
+        比べる相手の名前を答えるか
 
     Returns
     ----------
@@ -956,6 +960,12 @@ def test_trivial_classification_current(tmp_path: Path) -> None:
     problem = answer(problem, "action.current", {"type": "column",
                                                  "column": "called"})
     problem = answer(problem, "ml.parts.0.evaluation.metric", "accuracy")
+    named_as = active_value(problem, "ml.parts.0.baseline")
+    assert named_as
+    expected = f"今のやり方 ({named_as})"
+    if not named:
+        set_value(problem, "ml.parts.0.baseline", None)
+        expected = "今のやり方"
     run = train_project(problem, tmp_path / "project", 0.2,
                         ["trainer.epochs=2"])
 
@@ -964,7 +974,7 @@ def test_trivial_classification_current(tmp_path: Path) -> None:
     assert len(table["rows"]) == 2
     first, current = table["rows"]
     assert first["trivial_answer"] == "no"
-    assert current["trivial_name"].startswith("今のやり方 (")
+    assert current["trivial_name"] == expected
     assert current["trivial_answer"] is None
     assert 0 < current["rows"] <= first["rows"]
     assert current["correct"] <= current["rows"]
