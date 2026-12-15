@@ -135,6 +135,42 @@ def test_output_choices_use_output_names():
         assert item["label"] == name or item["label"].startswith(f"{name} (")
 
 
+# 役割と出力の形の選択肢の全文 (問題の設定の段階の画面に出る文. 表から
+# 作る形に変えても, 文が変わらないことを守る)
+ROLE_LABELS = {
+    "predict": "予測する (正解が 1 つに決まるものを当てる。値、クラス、"
+               "領域、3D の形、異常も)",
+    "generate": "生成する (正解が 1 つに決まらない中身。文章の下書き、"
+                "画像、合成データ)",
+    "rank": "ランキング (多くの候補から、要求に合うものを順に並べる。推薦、"
+            "検索)",
+    "group": "クラスタリング (正解の無いデータを、人が解釈できるグループに"
+             "分ける。顧客のグループ分け)",
+    "effect": "効果を見積もる (行動したときとしないときの差。誰に行動するか)",
+}
+OUTPUT_LABELS = {
+    "class": "クラス",
+    "value": "値",
+    "distribution": "分布 (分位点、区間)",
+    "region": "位置や領域",
+    "shape": "3D の形 (点群、メッシュ)",
+    "text": "文",
+    "image": "画像",
+    "table": "表 (合成のデータ)",
+    "ranking": "順位",
+    "cluster": "グループ",
+    "effect": "行動ごとの差",
+}
+
+
+def test_role_and_output_choice_texts():
+    """
+    役割と出力の形の選択肢の全文が, 決めた文のまま
+    """
+    assert {item["value"]: item["label"] for item in ROLES} == ROLE_LABELS
+    assert {item["value"]: item["label"] for item in OUTPUTS} == OUTPUT_LABELS
+
+
 def test_metric_choices_use_metric_names():
     """
     最良を選ぶ指標の選択肢は, 表の名前で始まる (分類の loss は
