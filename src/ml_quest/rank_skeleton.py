@@ -1533,7 +1533,11 @@ def main() -> None:
               f"{trainer.checkpoint.best_value}")
 
     # 検証用とテスト用 (あれば) の Recall@K と NDCG を evaluations/ へ保存
-    for split, title in (("valid", "検証用"), ("test", "テスト用")):
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    titles = [(name, SPLIT_NAMES[name])
+              for name in ("valid", "test")]
+    for split, title in titles:
         if split not in targets or not targets[split]["users"]:
             experiment.logger.info(
                 f"{title}の正解のあるユーザーが無いので, {title}の Recall@K "

@@ -54,7 +54,8 @@ def test_examples_are_consistent() -> None:
     """
     # 意思決定の文は項目の名前で
     summary = describe(example_problem("解約の引き止め"))
-    assert any("当たりの価値 24,000" in s and "件数の上限 300" in s
+    assert any("当たり 1 件の価値 24,000" in s
+               and "行動する件数の上限 300" in s
                for s in summary)
 
     # 全ての見本

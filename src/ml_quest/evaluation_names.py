@@ -1,0 +1,177 @@
+"""
+学習のスクリプトの雛形が書く評価 (evaluations/<名前>.json) の名前と列の名前
+
+評価の名前と列の名前は, このライブラリが書き出す雛形が決める. 画面
+(学習・評価の段階など) は写さずにここから読む. 列の説明の文は画面が持つ
+"""
+
+from typing import Optional
+
+from ml_quest.names import METRIC_NAMES
+
+# 名前の終わりに分割 (_test など. 分割の名前は _ を含まない) の付く評価
+SPLIT_EVALUATIONS = (
+    "trivial", "outcomes", "target_errors", "anomaly_scores", "anomaly_top",
+    "anomaly", "qini_curve", "uplift", "price", "demand_levels", "demand",
+)
+
+# 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
+EVALUATION_TITLES = {
+    "trivial": "比べる相手との比較",
+    "outcomes": "当たり、見逃し、空振りの数",
+    "target_errors": "予測する列ごとのずれ",
+    "current_untested": "問題の設定で答えた比べる相手と比べなかった理由",
+    "anomaly_scores": "異常スコアの分布",
+    "anomaly_top": "上位の行の要約",
+    "anomaly": (f"{METRIC_NAMES['precision_at_k']} と "
+                f"{METRIC_NAMES['average_precision']}"),
+    "qini_curve": "Qini の曲線",
+    "uplift": f"{METRIC_NAMES['qini']}と{METRIC_NAMES['uplift_at_k']}",
+    "price": "販売数の予測の誤差と見込みの利益",
+    "demand_levels": "水準ごとの pinball loss",
+    "demand": "需要の予測の誤差と発注の数の損",
+}
+
+# 評価の種類ごとの列の画面の名前 (同じ列の名前が評価で別の意味になるので,
+# 評価の種類ごとに持つ. 指標の列は METRIC_NAMES の名前)
+EVALUATION_COLUMN_NAMES = {
+    "group_stability": {
+        "k": "グループの数",
+        "method": "作り直し方",
+        "repeats": "作り直した回数",
+    },
+    "group_summary": {
+        "group": "グループ",
+        "rows": "行の数",
+        "share": "割合",
+        "stability": "安定性",
+    },
+    "trivial": {
+        "rows": "比べた行の数",
+        "correct": "モデルが当てた数",
+        "accuracy": METRIC_NAMES["accuracy"],
+        "trivial_correct": "比べる相手が当てた数",
+        "trivial_answer": "相手がいつも返す答え",
+        "trivial_name": "比べる相手",
+        "trivial_rate": f"相手の {METRIC_NAMES['accuracy']}",
+        "better_rows": "モデルのずれが小さい行の数",
+        "worse_rows": "モデルのずれが大きい行の数",
+        "error": "モデルのずれ",
+        "trivial_error": "相手のずれ",
+        "error_name": "ずれの数え方",
+        "metric": "比べた指標",
+        "metric_name": "指標の名前",
+        "column": "予測する列",
+        "value": "モデルの値",
+        "trivial_value": "相手の値",
+        "diff_mean": "差の平均",
+        "diff_sd": "差の標準偏差",
+    },
+    "outcomes": {
+        "rows": "行の数",
+        "hit": "当たり (要る)",
+        "miss": "見逃し",
+        "false_alarm": "空振り",
+        "pass": "当たり (要らない)",
+        "positive": "行動が要るクラス",
+    },
+    "target_errors": {
+        "column": "予測する列",
+        "mae": "平均のずれ",
+        "trivial_mae": "平均を答えた場合のずれ",
+        "rows": "行の数",
+    },
+    "current_untested": {
+        "name": "問題の設定で答えた比べる相手",
+        "question": "答えると比べられる問い",
+        "reason": "比べなかった理由",
+    },
+    "anomaly_scores": {
+        "quantile": "分位",
+        "score": "異常スコア",
+    },
+    "anomaly_top": {
+        "rank": "順位",
+        "score": "異常スコア",
+        "column": "最も外れた列",
+        "column_share": "その列が占める割合",
+    },
+    "anomaly": {
+        "rows": "行の数",
+        "anomalies": "異常の行の数",
+        "k": "上位の件数 K",
+        "precision_at_k": METRIC_NAMES["precision_at_k"],
+        "average_precision": METRIC_NAMES["average_precision"],
+    },
+    "qini_curve": {
+        "rows": "上位の行の数",
+        "fraction": "上位の行の割合",
+        "qini": "Qini の値",
+        "random": "ランダムに割り当てた場合の線",
+    },
+    "uplift": {
+        "rows": "行の数",
+        "treated": "処置群の行の数",
+        "control": "対照群の行の数",
+        "k": "上位の割合 K",
+        "qini": METRIC_NAMES["qini"],
+        "uplift_at_k": METRIC_NAMES["uplift_at_k"],
+        "effect": "全体の効果の差",
+        "estimated": "効果の見積もりの平均",
+    },
+    "price": {
+        "rows": "行の数",
+        "products": "商品の数",
+        "mae": f"販売数の {METRIC_NAMES['mae']}",
+        "rmse": f"販売数の {METRIC_NAMES['rmse']}",
+        "elasticity": "値段の弾力性の平均",
+        "elasticity_counted": "弾力性を数えた商品の数",
+        "profit": "選んだ値段での見込みの利益",
+        "current_profit": "今の値段での見込みの利益",
+        "profit_gain": "見込みの利益の差",
+        "profit_ratio": "見込みの利益の比",
+        "changed": "値段を変える商品の数",
+        "max_change": "値段を変える幅の上限",
+    },
+    "demand_levels": {
+        "level": "水準",
+        "loss": "pinball loss",
+    },
+    "demand": {
+        "rows": "行の数",
+        "products": "商品の数",
+        "mae": f"需要の {METRIC_NAMES['mae']}",
+        "pinball_loss": "pinball loss の平均",
+        "order_cost": "選んだ発注の数での損",
+        "baseline_cost": "前の期間と同じ数の発注での損",
+        "order_cost_saving": "発注の数の損の差",
+        "order_cost_ratio": "発注の数の損の比",
+        "capped": "上限に当たった行の数",
+        "level": "発注に使う水準 τ",
+        "max_order": "発注の数の上限",
+    },
+}
+
+
+def evaluation_kind(name: str) -> Optional[str]:
+    """
+    評価の名前から評価の種類を返す関数
+
+    Parameters
+    ----------
+    name: str
+        評価の名前 (group_summary, anomaly_top_test など)
+
+    Returns
+    ----------
+    kind: Optional[str]
+        EVALUATION_COLUMN_NAMES か EVALUATION_TITLES の鍵. 分割の付く評価は
+        終わりの分割を除いた名前. 知らない評価は None
+    """
+    # 名前のままの評価を先に, 次に終わりの分割を除いた名前
+    if name in EVALUATION_COLUMN_NAMES and name not in SPLIT_EVALUATIONS:
+        return name
+    head, _, split = name.rpartition("_")
+    kind = head if head in SPLIT_EVALUATIONS and split else None
+
+    return kind

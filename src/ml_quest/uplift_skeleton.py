@@ -123,8 +123,8 @@ CURVE_TEXT = (
 )
 CURVE_POINTS = 101
 
-# 評価する分割の名前
-SPLIT_NAMES = {"valid": "検証用", "test": "テスト用"}
+# 評価する分割 (名前は ML-Inference の SPLIT_NAMES)
+SPLITS = ("valid", "test")
 '''
 
 # 効果の予測の部品, Trainer, 効果と評価, 学習の流れ
@@ -475,7 +475,11 @@ def check_splits(splits: dict) -> Optional[str]:
     """
     # 処置したときとしないときを学ぶ学習用と, 最も良いモデルを選ぶ検証用
     message = None
-    for split, title in (("train", "学習用"), ("valid", "検証用")):
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    titles = [(name, SPLIT_NAMES[name])
+              for name in ("train", "valid")]
+    for split, title in titles:
         part = splits.get(split)
         groups = set() if part is None else set(part["t"].tolist())
         if part is None or part["y"] is None or groups != {0, 1}:
@@ -849,7 +853,9 @@ def evaluate_splits(
     """
     # Qini 係数と上位 K 割の効果の差の表と, Qini の曲線
     k = cfg.uplift.k
-    for split, title in SPLIT_NAMES.items():
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    for split, title in [(name, SPLIT_NAMES[name]) for name in SPLITS]:
         if split not in splits:
             continue
         part = splits[split]

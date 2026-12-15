@@ -117,8 +117,8 @@ EVALUATION_TEXT = (
 EVALUATION_BETTER = {"mae": "lower", "rmse": "lower",
                      "profit_gain": "higher", "profit_ratio": "higher"}
 
-# 評価する分割の名前
-SPLIT_NAMES = {"valid": "検証用", "test": "テスト用"}
+# 評価する分割 (名前は ML-Inference の SPLIT_NAMES)
+SPLITS = ("valid", "test")
 '''
 
 # 売れ行きの予測の部品, Trainer, 値段の選び方と評価, 学習の流れ
@@ -438,7 +438,11 @@ def check_splits(splits: dict) -> Optional[str]:
     """
     # 売れ行きを学ぶ学習用と, 最も良いモデルを選ぶ検証用
     message = None
-    for split, title in (("train", "学習用"), ("valid", "検証用")):
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    titles = [(name, SPLIT_NAMES[name])
+              for name in ("train", "valid")]
+    for split, title in titles:
         part = splits.get(split)
         if part is None or part["y"] is None or len(part["y"]) == 0:
             message = (f"{title}の分割に販売数の分かる行がありません. 検証用"
@@ -952,7 +956,9 @@ def evaluate_splits(
     None
     """
     # 記録の値段での販売数の誤差と, 弾力性と見込みの利益の比べ
-    for split, title in SPLIT_NAMES.items():
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    for split, title in [(name, SPLIT_NAMES[name]) for name in SPLITS]:
         if split not in splits:
             continue
         part = splits[split]

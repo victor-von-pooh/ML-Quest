@@ -16,7 +16,9 @@ from ml_quest.skeleton import skeleton_type
 TIME_DTYPE = "int64"
 
 # 最後の大きさの鍵ごとの説明 (骨組みの確認の文と同じ言葉). 鍵は
-# ML-ModelControl の同梱の例の書き換える引数 (example_args) と同じ名前
+# ML-ModelControl の同梱の例の書き換える引数 (example_args) と同じ名前で,
+# 名前は ML-ModelControl の ARG_NAMES の名前と同じ (ML-Quest は
+# ML-ModelControl に依存できないので, 両方を入れた環境のテストで確かめる)
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
     "users": "学習用のユーザーの数",

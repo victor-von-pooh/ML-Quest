@@ -125,9 +125,8 @@ TOP_TEXT = (
     "のうち最も大きい分の列、column_share はその割合 ({weights})。"
 )
 
-# 評価する分割の名前
-SPLIT_NAMES = {"valid": "検証用", "test": "テスト用",
-               "unlabeled": "正解なし"}
+# 評価する分割 (名前は ML-Inference の SPLIT_NAMES)
+SPLITS = ("valid", "test", "unlabeled")
 '''
 
 # 自己符号化器と距離の部品, Trainer, 度合いと評価, 学習の流れ
@@ -985,7 +984,9 @@ def evaluate_splits(
     # 異常の行があれば Precision@K と PR-AUC, 無ければ異常スコアの分布と
     # 上位の行の要約
     k = cfg.anomaly.k
-    for split, title in SPLIT_NAMES.items():
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    for split, title in [(name, SPLIT_NAMES[name]) for name in SPLITS]:
         if split not in splits:
             continue
         part = splits[split]

@@ -1,8 +1,14 @@
 from typing import Any
 
 from ml_quest.names import (
-    METRIC_NAMES, OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES
+    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
+    EFFECT_UNIT_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES, METRIC_NAMES,
+    OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES, UPLIFT_LEARNER_NAMES,
+    UPLIFT_OUTCOME_NAMES
 )
+
+# 意思決定の欄の名前 (問いの欄の題の頭に使う)
+FIELDS = DECISION_FIELD_NAMES
 
 # 問題の設定の 10 の節 (上から順に決める. 各節は次の節の根拠)
 SECTIONS = {
@@ -120,18 +126,19 @@ DEMAND_HORIZON = 7
 
 # 効果の見積もりの結果の種類 (ML-EDA の介入の記録の表の outcome)
 UPLIFT_OUTCOMES = [
-    {"value": "binary", "label": "起きたか (買ったかの 0 と 1。効果は確率の"
-     "差)"},
-    {"value": "amount", "label": "量 (買った額。効果は値の差)"},
+    {"value": "binary", "label": f"{UPLIFT_OUTCOME_NAMES['binary']} (買ったか"
+     f"の 0 と 1。効果は{EFFECT_UNIT_NAMES['binary']})"},
+    {"value": "amount", "label": f"{UPLIFT_OUTCOME_NAMES['amount']} (買った額。"
+     f"効果は{EFFECT_UNIT_NAMES['amount']})"},
 ]
 
 # 効果の見積もりの効果の決め方 (答えなければ t_learner. 名前は成果物の
 # learner と同じ)
 UPLIFT_LEARNERS = [
     {"value": "t_learner", "label": "処置群と対照群で 2 つの予測を別々"
-     "に学ぶ (T-learner)"},
+     f"に学ぶ ({UPLIFT_LEARNER_NAMES['t_learner']})"},
     {"value": "s_learner", "label": "処置の列を入力の終わりに足して 1 つの"
-     "予測で学ぶ (S-learner)"},
+     f"予測で学ぶ ({UPLIFT_LEARNER_NAMES['s_learner']})"},
 ]
 
 # 効果の見積もりの行の id の列にできない名前 (行ごとの効果の表の他の列)
@@ -333,13 +340,11 @@ TARGET_KINDS = [
 
 # 作り方
 METHODS = [
-    {"value": "rule", "label": "規則 (機械学習でない)"},
-    {"value": "pretrained", "label": "既製のモデルをそのまま (指示、例、"
-     "検索を足す)"},
-    {"value": "head", "label": "既製の特徴の上に頭だけ学習"},
-    {"value": "partial", "label": "一部を微調整"},
-    {"value": "finetune", "label": "全体を微調整"},
-    {"value": "scratch", "label": "一から学習"},
+    {"value": "rule", "label": f"{METHOD_NAMES['rule']} (機械学習でない)"},
+    {"value": "pretrained", "label": f"{METHOD_NAMES['pretrained']} (指示、"
+     "例、検索を足す)"},
+    *({"value": value, "label": METHOD_NAMES[value]}
+      for value in ("head", "partial", "finetune", "scratch")),
 ]
 
 # 既製のモデルの出どころ (ML-Inference の READY_LIBRARIES の名前)
@@ -397,10 +402,10 @@ TERMS_PARTICLES = "にをへでとの"
 
 # 群の安定性の数え方 (作り直し方)
 GROUP_STABILITIES = [
-    {"value": "seed", "label": "種を変えて作り直す (同じ行で、グループの中心の"
-     "初めの置き方を変える)"},
-    {"value": "sample", "label": "標本を変えて作り直す (行の 8 割を引き"
-     "直す)"},
+    {"value": "seed", "label": f"{GROUP_STABILITY_NAMES['seed']} (同じ行で、"
+     "グループの中心の初めの置き方を変える)"},
+    {"value": "sample", "label": f"{GROUP_STABILITY_NAMES['sample']} (行の "
+     "8 割を引き直す)"},
 ]
 
 # 群を作る列にできない名前 (群の要約の鍵と, ML-EDA の 1 件の決まった鍵.
@@ -442,49 +447,54 @@ DECISION_TYPES = [
     {"value": "quantity", "label": "量を決める (仕入れ、補充、人員)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": [
          {"key": "under_cost", "required": True,
-          "label": "1 単位足りないときの損 (欠品の粗利など)"},
+          "label": f"{FIELDS['under_cost']} (欠品の粗利など)"},
          {"key": "over_cost", "required": True,
-          "label": "1 単位余ったときの損 (捨てるなら原価など)"},
+          "label": f"{FIELDS['over_cost']} (捨てるなら原価など)"},
          {"key": "stock", "required": False,
-          "label": "今ある量 (任意。行ごとに違えば列の名前)"},
-         {"key": "step", "required": False, "label": "量の刻み (任意)"},
+          "label": f"{FIELDS['stock']} (任意。行ごとに違えば列の名前)"},
+         {"key": "step", "required": False,
+          "label": f"{FIELDS['step']} (任意)"},
      ]},
     {"value": "select", "label": "対象を選ぶ (引き止め、営業先)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": [
          {"key": "value", "required": True,
-          "label": "当たり 1 件の価値 (行ごとに違えば列の名前)"},
-         {"key": "cost", "required": True, "label": "行動 1 件の費用"},
+          "label": f"{FIELDS['value']} (行ごとに違えば列の名前)"},
+         {"key": "cost", "required": True, "label": FIELDS["cost"]},
          {"key": "effect_kind", "required": False,
-          "label": "効果の渡し方 (防げる割合か、行動したとき − しないとき"
-                   "の当たりの確率)",
+          "label": f"{FIELDS['effect_kind']} (防げる割合か、行動したとき − "
+                   "しないときの当たりの確率)",
           "choices": [
-              {"value": "share", "label": "防げる割合 (仮定)"},
-              {"value": "uplift", "label": "確率の差 (効果のモデル)"},
+              {"value": "share",
+               "label": f"{DECISION_OPTION_NAMES['share']} (仮定)"},
+              {"value": "uplift",
+               "label": f"{DECISION_OPTION_NAMES['uplift']} (効果のモデル)"},
           ],
           "unset": "既定 (防げる割合。仮定)"},
          {"key": "effect", "required": True,
-          "label": "効果 (割合は 0 から 1、確率の差は -1 から 1)"},
+          "label": f"{FIELDS['effect']} (割合は 0 から 1、確率の差は -1 から "
+                   "1)"},
          {"key": "effect_goal", "required": True,
-          "label": "当たりをどうしたいか (減らすなら差が負、増やすなら正が"
-                   "得)",
+          "label": f"{FIELDS['effect_goal']} (当たりを減らすなら差が負、"
+                   "増やすなら正が得)",
           "choices": [
               {"value": "reduce", "label": "減らしたい (解約など)"},
               {"value": "raise", "label": "増やしたい (成約など)"},
           ],
           "unset": "選ぶ",
           "when": {"key": "effect_kind", "equals": "uplift"}},
-         {"key": "budget", "required": False, "label": "件数の上限 (任意)"},
+         {"key": "budget", "required": False,
+          "label": f"{FIELDS['budget']} (任意)"},
          {"key": "budget_cost", "required": False,
-          "label": "費用の上限 (任意)"},
+          "label": f"{FIELDS['budget_cost']} (任意)"},
      ]},
     {"value": "triage", "label": "振り分ける (当たりと見たものだけ行動する。"
      "再検査、傘を持つ)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": [
-         {"key": "miss_cost", "required": True, "label": "当たりを見逃す損"},
+         {"key": "miss_cost", "required": True, "label": FIELDS["miss_cost"]},
          {"key": "false_alarm_cost", "required": True,
-          "label": "外れを回す損 (空振り)"},
+          "label": f"{FIELDS['false_alarm_cost']} (空振り)"},
          {"key": "capacity", "required": False,
-          "label": "回せる件数の上限 (任意)"},
+          "label": f"{FIELDS['capacity']} (任意)"},
      ]},
     {"value": "none", "label": "意思決定しない (人が予測を見て決める)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": []},
@@ -492,39 +502,41 @@ DECISION_TYPES = [
      "fits": [{"role": "effect", "policy": False, "varied": ["treat"]}],
      "fields": [
          {"key": "budget", "required": True,
-          "label": "配る数の上限 (ガードレール指標。1 以上の整数)"},
+          "label": f"{DECISION_TYPE_FIELD_NAMES['treat']['budget']} "
+                   "(ガードレール指標。1 以上の整数)"},
      ]},
     {"value": "price", "label": "利益が最も大きい値段を選ぶ (商品ごとの値段)",
      "fits": [{"role": "effect", "policy": False, "varied": ["price"]}],
      "fields": [
          {"key": "candidates", "required": True, "list": True,
-          "label": "値段の候補 (今の値段に対する変える割合の並び。0 を含む。"
-                   "1 割上げるなら 0.1)"},
+          "label": f"{FIELDS['candidates']} (今の値段に対する変える割合の"
+                   "並び。0 を含む。1 割上げるなら 0.1)"},
          {"key": "max_change", "required": True,
-          "label": "値段を変える幅の上限 (ガードレール指標。変える割合の絶対値。"
-                   "1 割までなら 0.1)"},
+          "label": f"{FIELDS['max_change']} (ガードレール指標。変える割合の"
+                   "絶対値。1 割までなら 0.1)"},
      ]},
     {"value": "order", "label": "損の比で発注の数を決める (商品ごとの予測期間"
      "の発注)",
      "fits": [{"role": "predict", "kinds": ["demand"]}], "fields": [
          {"key": "shortage_cost", "required": True,
-          "label": "1 つ足りないときの損 (売り逃した利益など。商品 1 つ"
-                   "あたりの正の数)"},
+          "label": f"{FIELDS['shortage_cost']} (1 つ足りないときの損。売り"
+                   "逃した利益など。商品 1 つあたりの正の数)"},
          {"key": "holding_cost", "required": True,
-          "label": "1 つ余ったときの損 (捨てる原価か持ち越す費用。同じお金"
-                   "の単位の正の数)"},
+          "label": f"{FIELDS['holding_cost']} (1 つ余ったときの損。捨てる"
+                   "原価か持ち越す費用。同じお金の単位の正の数)"},
          {"key": "max_order", "required": True,
-          "label": "発注の数の上限 (ガードレール指標。保管場所の上限。0 以上の数)"},
+          "label": f"{FIELDS['max_order']} (ガードレール指標。保管場所の"
+                   "上限。0 以上の数)"},
      ]},
     {"value": "search", "label": "近い順に上位 K 件を返す (クエリの写真に似た"
      "写真)",
      "fits": [{"role": "rank", "methods": ["pretrained"]}], "fields": [
          {"key": "k", "required": True,
-          "label": "問いごとに返す件数 K (1 以上の整数。Recall@K と NDCG@K "
-                   "もこの K で数える)"},
+          "label": f"{FIELDS['k']} (問いごとの K。1 以上の整数。Recall@K と "
+                   "NDCG@K もこの K で数える)"},
          {"key": "max_latency_ms", "required": False,
-          "label": "1 件のクエリの待ち時間の上限 (ガードレール指標。ミリ秒の正の数。"
-                   "任意)"},
+          "label": f"{FIELDS['max_latency_ms']} (1 件のクエリ。ガードレール"
+                   "指標。ミリ秒の正の数。任意)"},
      ]},
 ]
 

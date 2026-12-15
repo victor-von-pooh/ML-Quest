@@ -122,8 +122,8 @@ LEVELS_EVALUATION = "demand_levels"
 LEVELS_TEXT = ("{split}の発注を決める日の行の、学んだ水準ごとの pinball loss "
                "(小さいほど良い。{weights})。")
 
-# 評価する分割の名前
-SPLIT_NAMES = {"valid": "検証用", "test": "テスト用"}
+# 評価する分割 (名前は ML-Inference の SPLIT_NAMES)
+SPLITS = ("valid", "test")
 
 # 初めの予測の平均を合わせるときに数える行の数の目安と, 偏りの探索の回数
 MATCH_ROWS = 4096
@@ -486,7 +486,11 @@ def check_splits(splits: dict) -> Optional[str]:
     """
     # 需要を学ぶ学習用と, 最も良いモデルを選ぶ検証用
     message = None
-    for split, title in (("train", "学習用"), ("valid", "検証用")):
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    titles = [(name, SPLIT_NAMES[name])
+              for name in ("train", "valid")]
+    for split, title in titles:
         part = splits.get(split)
         if part is None or part["y"] is None or len(part["y"]) == 0:
             message = (f"{title}の分割に予測期間の需要の分かる行がありません. "
@@ -1059,7 +1063,9 @@ def evaluate_splits(
     """
     # 0.5 の分位点の誤差, pinball loss と, 実際の需要での発注の数の損
     # (売れる数は在庫の数 + 発注の数)
-    for split, title in SPLIT_NAMES.items():
+    # 分割の名前は ML-Inference の表から
+    from ml_inference import SPLIT_NAMES
+    for split, title in [(name, SPLIT_NAMES[name]) for name in SPLITS]:
         part = splits.get(split)
         if part is None or part["y"] is None or len(part["y"]) == 0:
             continue
