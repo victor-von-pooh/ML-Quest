@@ -19,7 +19,7 @@ SPLIT_EVALUATIONS = (
 # 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
 EVALUATION_TITLES = {
     "trivial": "比べる相手との比較",
-    "decision": "決めた損得で数えた損の差",
+    "decision": "問題の設定の損得で数えた差",
     "outcomes": "当たり、見逃し、空振りの数",
     "target_errors": "予測する列ごとのずれ",
     "current_untested": "問題の設定で答えた比べる相手と比べなかった理由",

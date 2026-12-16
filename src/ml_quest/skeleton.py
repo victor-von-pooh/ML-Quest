@@ -1136,8 +1136,9 @@ POSITIVE_CLASS = $positive
 THRESHOLD = $threshold
 THRESHOLD_INCLUSIVE = $inclusive
 
-# 問題で決めた損得 (振り分けるは見逃しと空振りの損, 対象を選ぶは価値, 効果,
-# 費用). 損の差の表 (evaluations/decision_<分割>.json) を書くのに使う.
+# 問題で決めた損得 (「振り分ける」は見逃しと空振りの損, 「対象を選ぶ」は
+# 価値, 効果, 費用). 損の差の表 (evaluations/decision_<分割>.json) を書く
+# のに使う.
 # 境目が決まらなければ None で, 損の差の表は書かない
 DECISION_COSTS = $costs
 
@@ -1258,8 +1259,8 @@ def act_rows(positive: torch.Tensor) -> torch.Tensor:
     Returns
     ----------
     chosen: torch.Tensor
-        行動する行の目印 (推論の段階と同じ境目. 振り分けるは境目以上,
-        対象を選ぶは境目より大きい確率)
+        行動する行の目印 (推論の段階と同じ境目. 「振り分ける」は境目以上,
+        「対象を選ぶ」は境目より大きい確率)
     """
     chosen = positive >= THRESHOLD if THRESHOLD_INCLUSIVE else (
         positive > THRESHOLD
@@ -1282,9 +1283,9 @@ def decision_losses(act: torch.Tensor, actual: torch.Tensor) -> torch.Tensor:
     Returns
     ----------
     values: torch.Tensor
-        振り分けるは損 (見逃しは見逃しの損, 空振りは空振りの損), 対象を
-        選ぶは得 (行動した行で, 価値 × 効果 × 当たりか − 費用. 行動しない
-        行は 0)
+        「振り分ける」は損 (見逃しは見逃しの損, 空振りは空振りの損),
+        「対象を選ぶ」は得 (行動した行で, 価値 × 効果 × 当たりか − 費用.
+        行動しない行は 0)
     """
     act, actual = act.double(), actual.double()
     if DECISION_COSTS["type"] == "triage":
@@ -1410,8 +1411,9 @@ def save_decision(
     kind = "損" if DECISION_COSTS["type"] == "triage" else "得"
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
-        description=f"{TRIVIAL_SPLITS[split]}の分割で、問題で決めた損得で"
-        f"数えた{kind}。value はモデルの答えどおりに行動した{kind}の合計、"
+        description=f"問題の設定で決めた損得で数えた{kind}の表です。"
+        f"{TRIVIAL_SPLITS[split]}の分割で数えました。value はモデルの答え"
+        f"どおりに行動した{kind}の合計、"
         f"trivial_value は相手の{kind}の合計。diff_mean と diff_sd は行ごと"
         "の差 (モデル − 相手) の平均と標準偏差、diff_counts は差の値と行の"
         "数の組。1 行が 1 つの相手です。"
@@ -2025,9 +2027,9 @@ def decision_costs(decision: Optional[dict]) -> Optional[dict]:
     Returns
     ----------
     costs: Optional[dict]
-        振り分けるは type, miss_cost, false_alarm_cost. 対象を選ぶ (効果は
-        防げる割合) は type, value, effect, cost. 見逃しと空振りの表の境目
-        (outcome_threshold) が決まらなければ None
+        「振り分ける」は type, miss_cost, false_alarm_cost. 「対象を選ぶ」
+        (効果は防げる割合) は type, value, effect, cost. 見逃しと空振りの
+        表の境目 (outcome_threshold) が決まらなければ None
     """
     # 境目が当たりの確率で決まる型だけ (損得は数. 列の名前なら境目が無い)
     if outcome_threshold(decision) is None or decision is None:

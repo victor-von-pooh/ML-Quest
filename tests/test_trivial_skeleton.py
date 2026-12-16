@@ -1246,7 +1246,8 @@ def test_decision_table_triage_current(tmp_path: Path) -> None:
     verdict = read_verdict(run)
     assert verdict.measure == "decision"
     assert verdict.level in ("good", "unclear", "bad")
-    assert verdict.text is not None and "決めた損得で数えた損は" in verdict.text
+    assert verdict.text is not None
+    assert verdict.text.startswith("問題の設定で決めた損得で数えると、")
 
 
 @pytest.mark.parametrize("case, low, high", [
