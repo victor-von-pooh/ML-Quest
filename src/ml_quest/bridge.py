@@ -15,7 +15,7 @@ from ml_quest.problem import (
     active_value, answer, data_location, get_value, set_value,
     upgrade_problem
 )
-from ml_quest.questions import DEMAND_HORIZON, PART, SPLITS
+from ml_quest.questions import DEMAND_HORIZON, PART, SPLIT_NAMES, SPLITS
 
 # レシピの分割の割合の既定値 (データの分析の段階で変えられる)
 VALID_RATIO = 0.15
@@ -413,8 +413,8 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     if data["task"] in STANDARDIZED_TASKS:
         steps.append({"op": "standardize", "columns": "auto"})
 
-    # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば相手
-    # ごと, 分類は層別, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
+    # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば
+    # グループごと, 分類は層化, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
     # を通知する
     method = data["split"]
     group = data.get("group_column")
@@ -1397,10 +1397,10 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
         conflicts.append(finding(
             "warning", f"{PART}.task",
             f"時系列の予測なのに、分割が {method} です (後の期間で確かめる"
-            "には時刻の順か、相手ごとと時刻の順)"
+            f"には{SPLIT_NAMES['time']}か、{SPLIT_NAMES['group_time']})"
         ))
 
-    # 相手ごとと時刻の順は, 相手が現れた順を守るが, 長く続く相手の後半の
+    # グループと時刻の組は, 相手が現れた順を守るが, 長く続く相手の後半の
     # 行は後から現れた相手の行より後の時刻になりうる (ML-EDA の決まり)
     timed = task == "forecasting" or active_value(
         problem, f"{PART}.split_time_column"
@@ -1409,7 +1409,8 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
         conflicts.append(finding(
             "info", f"{PART}.task" if task == "forecasting"
             else f"{PART}.split_time_column",
-            "分割が相手ごとと時刻の順 (group_time) です。後から現れた相手を"
+            f"分割が{SPLIT_NAMES['group_time']} (group_time) です。後から"
+            "現れた相手を"
             "検証用とテスト用にしますが、相手の中の行の時刻は分割をまたいで"
             "重なりえます (長く続く相手の後半の行が検証用の相手の行より"
             "後の時刻になることがあります)"
@@ -1427,9 +1428,10 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
                                                  "forecasting"):
         conflicts.append(finding(
             "error", f"{PART}.task",
-            "相手ごとの層別 (stratified_group) は分類だけです。回帰と時系列"
-            "の予測では、相手ごと (group) か相手ごとと時刻の順 (group_time)"
-            " にしてください"
+            f"{SPLIT_NAMES['stratified_group']} (stratified_group) は分類"
+            "だけです。回帰と時系列の予測では、"
+            f"{SPLIT_NAMES['group']} (group) か"
+            f"{SPLIT_NAMES['group_time']} (group_time) にしてください"
         ))
     result = (conflicts, choices)
 

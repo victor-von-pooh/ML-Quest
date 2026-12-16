@@ -396,3 +396,43 @@ def test_inference_stability_names_match():
     """
     grouping = pytest.importorskip("ml_inference.grouping")
     assert grouping.STABILITY_NAMES == ml_quest.GROUP_STABILITY_NAMES
+
+
+def test_eda_split_names_match():
+    """
+    分割のしかたの名前は ML-EDA の SPLIT_METHOD_NAMES と同じで, 選択肢の
+    名前はその名前で始まる (ML-Quest の中心は ML-EDA に依存しないので,
+    ML-EDA を入れた環境で確かめる)
+    """
+    from ml_quest.questions import SPLIT_NAMES, SPLITS
+
+    for item in SPLITS:
+        assert item["label"].startswith(SPLIT_NAMES[item["value"]])
+    names = pytest.importorskip("ml_eda.names")
+    assert SPLIT_NAMES == names.SPLIT_METHOD_NAMES
+
+
+def test_inference_fallback_names_match():
+    """
+    方策が守りを外れたときの動きの名前は ML-Inference の FALLBACK_NAMES と
+    同じで, 選択肢の名前はその名前で始まる
+    """
+    from ml_quest.questions import FALLBACK_NAMES, FALLBACKS
+
+    for item in FALLBACKS:
+        assert item["label"].startswith(FALLBACK_NAMES[item["value"]])
+    inference = pytest.importorskip("ml_inference")
+    assert FALLBACK_NAMES == inference.FALLBACK_NAMES
+
+
+def test_modelcontrol_width_names_match():
+    """
+    モデルの入力の大きさの名前は ML-ModelControl の ARG_NAMES と同じ
+    (ML-Quest は ML-ModelControl に依存できないので, 両方を入れた環境で
+    確かめる)
+    """
+    from ml_quest.contract import WIDTH_LABELS
+
+    templates = pytest.importorskip("ml_modelcontrol.templates")
+    for key, label in WIDTH_LABELS.items():
+        assert templates.ARG_NAMES[key] == label

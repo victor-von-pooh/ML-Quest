@@ -1092,7 +1092,7 @@ def test_decision_choices() -> None:
 
 def test_group_column() -> None:
     """
-    同じ相手の行をまとめる列を書くと, 分割を相手ごとにして渡し, 時系列
+    同じ相手の行をまとめる列を書くと, 分割をグループごとにして渡し, 時系列
     では時刻の順のまま列だけを渡すことを確かめる関数
 
     Parameters
@@ -1103,7 +1103,7 @@ def test_group_column() -> None:
     ----------
     None
     """
-    # 分類は相手ごとの分割に (レシピの下書きも)
+    # 分類はグループごとの分割に (レシピの下書きも)
     problem = answer(example_problem("解約の引き止め"), "ml.parts.0.group_column",
                      "member_id")
     assert levels(problem)["error"] == []
@@ -1207,7 +1207,7 @@ def test_group_time_and_stratified_group() -> None:
     ----------
     None
     """
-    # 時系列の予測で相手ごとと時刻の順は, 偽の警告にならない
+    # 時系列の予測でグループと時刻の組は, 偽の警告にならない
     sozai = answer(example_problem("総菜を作る量"), "ml.parts.0.group_column",
                    "store")
     recipe = recipe_from(sozai)["recipe"]
@@ -1219,7 +1219,7 @@ def test_group_time_and_stratified_group() -> None:
     assert "重なりえます" in result["conflicts"][0]["message"]
     assert handoff(result["problem"])["data"]["split"] == "time"
 
-    # 時系列の予測で相手ごとの層別はエラー (と, 時刻の順でない警告)
+    # 時系列の予測でグループの層化はエラー (と, 時刻の順でない警告)
     layered = dict(recipe, split={**recipe["split"],
                                   "method": "stratified_group"})
     found = {(c["level"], c["id"]) for c in apply_recipe(
@@ -1228,7 +1228,7 @@ def test_group_time_and_stratified_group() -> None:
     assert found == {("warning", "ml.parts.0.task"),
                      ("error", "ml.parts.0.task")}
 
-    # 分類で時刻の順を決めたなら group_time は警告しない. 層別は分類なら使える
+    # 分類で時刻の順を決めたなら group_time は警告しない. 層化は分類なら使える
     problem = example_problem("解約の引き止め")
     columns = get_value(problem, "information.columns") + ["applied_at"]
     problem = answer(problem, "information.columns", columns)
