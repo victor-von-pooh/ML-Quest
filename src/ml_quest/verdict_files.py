@@ -1,6 +1,6 @@
 """
-実験のディレクトリの評価のファイル (evaluations/trivial_<分割>.json. 無ければ
-比べる相手との差の表) を読んで,
+実験のディレクトリの評価のファイル (evaluations/trivial_<分割>.json と
+損の差の表 decision_<分割>.json. 無ければ比べる相手との差の表) を読んで,
 結果の良し悪しを判定する
 
 判定の計算と文は ml_quest.verdict が持ち, ここは評価のファイルを安全に読んで
@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.verdict import (
+    DECISION_EVALUATIONS,
     NOT_RECORDED,
     UNREADABLE,
     UNTESTED_EVALUATION,
@@ -406,7 +407,8 @@ def verdict_file_paths(folder: Path, every: bool = False) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        trivial_test.json と trivial_valid.json と, 今のやり方と比べなかった
+        trivial_test.json と trivial_valid.json と, 損の差の表の
+        decision_test.json と decision_valid.json と, 今のやり方と比べなかった
         ことの current_untested.json (current_untested.json だけなら空.
         大文字と小文字を区別しない.
         一時ファイルとディレクトリを除く. リンクは読まずに飛ばすため含める).
@@ -415,7 +417,10 @@ def verdict_file_paths(folder: Path, every: bool = False) -> list[Path]:
     files: list[Path] = []
     if folder.is_symlink() or not folder.is_dir():
         return files
-    names = {f"{name}.json".casefold() for name, _ in VERDICT_EVALUATIONS}
+    names = {
+        f"{name}.json".casefold()
+        for name, _ in VERDICT_EVALUATIONS + DECISION_EVALUATIONS
+    }
     names.add(f"{UNTESTED_EVALUATION}.json".casefold())
     files = sorted(
         path for path in folder.glob("*.json")
