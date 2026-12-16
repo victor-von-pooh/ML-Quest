@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from ml_quest import (
-    ANOMALY_ASSIGNED, ANOMALY_FIELD_NAMES, ANOMALY_SCORES, answer,
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, DECISION_FIELD_NAMES, answer,
     apply_recipe, attach_data, check, example_problem, handoff, make_project,
     model_example, project_error, questions, recipe_from, record_project
 )
@@ -441,7 +441,7 @@ def test_anomaly_project(tmp_path: Path) -> None:
                   "evaluations/anomaly_<分割>.json", "5 件"):
         assert words in readme, words
     # 件数の上限は, 説明, ログ, config の注, README で表の名前と同じに呼ぶ
-    name = ANOMALY_FIELD_NAMES["capacity"]
+    name = DECISION_FIELD_NAMES["capacity"]
     config_text = (project / "configs" / "default" / "train.yaml").read_text(
         encoding="utf-8"
     )

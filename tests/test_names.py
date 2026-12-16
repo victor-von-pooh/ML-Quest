@@ -265,8 +265,7 @@ def test_package_exports_new_names():
                  "UPLIFT_LEARNER_NAMES", "GROUP_STABILITY_NAMES",
                  "DECISION_FIELD_NAMES", "DECISION_TYPE_FIELD_NAMES",
                  "DECISION_OPTION_NAMES", "EVALUATION_TITLES",
-                 "EVALUATION_COLUMN_NAMES", "DECISION_TYPE_NAMES",
-                 "ANOMALY_FIELD_NAMES"):
+                 "EVALUATION_COLUMN_NAMES", "DECISION_TYPE_NAMES"):
         assert name in ml_quest.__all__
         assert isinstance(getattr(ml_quest, name), dict)
 
@@ -333,13 +332,14 @@ def test_decision_types_use_names():
 
 def test_anomaly_capacity_help_uses_name():
     """
-    異常の検知の件数の上限の問いの説明は, 欄の名前を使う
+    異常の検知の件数の上限の問いの説明は, 振り分けの意思決定の capacity の
+    欄の名前を使う (推論パッケージにはその欄として渡るため)
     """
     question = next(
         item for item in QUESTIONS_MODULE.QUESTIONS
         if item["id"].endswith("anomaly.capacity")
     )
-    assert ml_quest.ANOMALY_FIELD_NAMES["capacity"] in question["help"]
+    assert ml_quest.DECISION_FIELD_NAMES["capacity"] in question["help"]
 
 
 def test_decision_field_name():

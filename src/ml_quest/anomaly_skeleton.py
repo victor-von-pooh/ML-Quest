@@ -4,7 +4,7 @@ from typing import Callable, Optional
 
 from ml_quest.handoff import describe
 from ml_quest.model_names import FEATURE_INPUT, RECON_OUTPUT
-from ml_quest.names import ANOMALY_FIELD_NAMES
+from ml_quest.names import DECISION_FIELD_NAMES
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import ANOMALY_ASSIGNED, ANOMALY_SCORES, PART
 
@@ -22,9 +22,10 @@ ANOMALY_DATASET = "outputs/dataset"
 # anomaly.ridge)
 ANOMALY_RIDGE = 0.001
 
-# 件数の上限 (config の anomaly.capacity) の名前. 雛形が書く評価の説明,
-# train.log, config の注と README の文に入れる
-CAPACITY_NAME = ANOMALY_FIELD_NAMES["capacity"]
+# 件数の上限 (config の anomaly.capacity) の名前. 推論パッケージには振り分けの
+# 意思決定の capacity として渡るので, その欄の名前を使う. 雛形が書く評価の
+# 説明, train.log, config の注と README の文に入れる
+CAPACITY_NAME = DECISION_FIELD_NAMES["capacity"]
 
 # spec のファイルが無いときの, 仮のモデルで学習することの目印 (config の
 # model.placeholder)
@@ -1327,7 +1328,7 @@ anomaly:
   score: $score
   # 評価の上位 K 件の K (既定は${capacity_name})
   k: $k
-  # ${capacity_name} (推論の 1 回で異常スコアの高い順に回す)
+  # ${capacity_name} (人が 1 回に確認する件数. 異常スコアの高い順に回す)
   capacity: $capacity
 $tail''')
 
@@ -1627,7 +1628,8 @@ def anomaly_readme(
         + (". 仮のモデルでは作らない" if autoencoder else "")
         + "). 推論パッケージは新しい行にレシピの前処理をかけて異常スコアを出す. 推論の 1 回"
         f"で, 異常スコアの高い順に{CAPACITY_NAME} "
-        f"({anomaly['capacity']} 件. config の `anomaly.capacity`) まで人の"
+        f"({anomaly['capacity']} 件. 人が 1 回に確認する件数. config の "
+        "`anomaly.capacity`) まで人の"
         "確認に回す (受け渡しの推論の意思決定 `{type: triage, capacity}` "
         "は ML-Inference の異常スコアの推論パッケージが読む形)",
         "", "`train.py` の目印 (TODO) の所 (モデル) は書き足す. 問題を変えた"

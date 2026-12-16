@@ -1,7 +1,7 @@
 from typing import Any
 
 from ml_quest.names import (
-    ANOMALY_FIELD_NAMES, DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
+    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
     DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
     EFFECT_UNIT_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES, METRIC_NAMES,
     OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES, UPLIFT_LEARNER_NAMES,
@@ -1319,9 +1319,10 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
-     "help": "推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に"
-             f"{ANOMALY_FIELD_NAMES['capacity']} (1 以上の整数)。これを超えて回"
-             "すと確認しきれません。評価の "
+     "help": f"{FIELDS['capacity']} (人が 1 回に確認する件数) は、1 以上の"
+             "整数で書きます。推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に"
+             "この件数まで人の確認に回します。これを超えて回すと確認しきれ"
+             "ません。評価の "
              f"{METRIC_NAMES['precision_at_k']} もこの K で数えます。例: 20。"},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,

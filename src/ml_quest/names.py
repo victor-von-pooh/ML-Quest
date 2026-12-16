@@ -130,12 +130,6 @@ DECISION_TYPE_NAMES = {
     "search": "近い順に上位 K 件を返す",
 }
 
-# 異常の検知の設定 (問題の設定の anomaly の項目. 推論パッケージの項目も同じ
-# 値) の名前. capacity は推論の 1 回で人の確認に回す件数の上限
-ANOMALY_FIELD_NAMES = {
-    "capacity": "人の確認に回す件数の上限",
-}
-
 # 意思決定の欄 (問題の設定の action.decision の項目. ML-Inference の意思
 # 決定の形の項目も同じ値) の名前. 問いの欄 (DECISION_TYPES の fields) は,
 # この名前の後ろに括弧で説明を添える. 型によって名前の変わる欄は
