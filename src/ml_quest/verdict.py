@@ -30,7 +30,7 @@ class ColumnVerdict:
 
     skill は差の割合 (1 - モデルの値 / 相手の値. accuracy は誤り率で.
     求められなければ None), small は緑で差の割合が SMALL_SKILL 未満か,
-    p_value は観た差の向きの片側の確率 (検定しなければ None), rows は
+    p_value は実際の差の向きの片側の確率 (検定しなければ None), rows は
     相手の行の数
     """
 
@@ -71,7 +71,7 @@ class Verdict:
 
     title は見出し, text は数を入れた 1 文, chance は偶然で起きる見込みの
     文 (判定できなければ text と chance は None で reason に理由). split は
-    使った分割 (test か valid), p_value は観た差の向きの片側の確率.
+    使った分割 (test か valid), p_value は実際の差の向きの片側の確率.
     columns は選んだ指標で列ごとに判定した結果 (列ごとに判定しなければ空).
     measure は何で判定したか (損の差の表は decision, 他は metric).
     metric_verdict は損の差で判定したときの指標の判定 (他は None)
@@ -187,6 +187,18 @@ UNTESTED_TITLES: dict[VerdictLevel, str] = {
     "good": "常に同じ値を返すモデルを上回りました",
 }
 
+# 損の差で判定したときの, 今のやり方と比べなかったことの 1 つ目の文と
+# 見出し (損の差の相手は, 常に同じ値を返すモデルではなく, いつも行動する
+# 場合といつも行動しない場合のため. 色は TITLES と同じ)
+DECISION_UNTESTED_COMPARED = (
+    "この判定は、いつも同じ行動をとる場合とだけ比べています。"
+)
+DECISION_UNTESTED_TITLES: dict[VerdictLevel, str] = {
+    "bad": "いつも同じ行動をとる場合を明らかに下回りました",
+    "unclear": "いつも同じ行動をとる場合と差があるとは言えません",
+    "good": "いつも同じ行動をとる場合を上回りました",
+}
+
 # 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
 # (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
 DIFF_SPLITS: tuple[tuple[str, str], ...] = (
@@ -282,11 +294,11 @@ TOO_MANY_SUMS = (
     "行が少なく、損の差の値の種類が多すぎるので判定できません。"
 )
 
-# 並べ替え検定でたたみ込む和の種類の上限と, 1 回のたたみ込みで足す項の数の
-# 上限 (超えれば和の種類が多すぎるとみなし, 正規分布の近似にする. 進捗の
-# GET のたびに呼ばれても重くならないため)
+# 並べ替え検定でたたみ込む和の種類の上限と, たたみ込み全体で足す項の数の
+# 上限 (超えれば和の種類が多すぎるとみなし, 正規分布の近似にする. 判定は
+# 進捗の GET のたびに求め直すので, 1 回を 1 秒ほどに収めるため)
 MAX_SUMS = 100_000
-MAX_FLIP_TERMS = 10_000_000
+MAX_FLIP_TERMS = 2_000_000
 
 # 差の値を丸める小数の桁と, 二項分布の項を打ち切る先頭の項との比
 DIFF_DIGITS = 9
@@ -372,7 +384,7 @@ def binomial_tails(k: int, n: int, p: float) -> tuple[float, float]:
     Parameters
     ----------
     k: int
-        観た当たりの数 (0 以上 n 以下)
+        実際の当たりの数 (0 以上 n 以下)
     n: int
         試す数
     p: float
@@ -434,7 +446,7 @@ def chance_line(p: float, column: Optional[str] = None) -> str:
     Parameters
     ----------
     p: float
-        観た差の向きの片側の確率
+        実際の差の向きの片側の確率
     column: Optional[str] = None
         差を出した正解の列の名前 (列ごとに判定したとき. 無ければ「この差」)
 
@@ -511,7 +523,7 @@ def judged(
     text: str
         数を入れた 1 文
     p_value: float
-        観た差の向きの片側の確率
+        実際の差の向きの片側の確率
     split: str
         使った分割 (test か valid)
     rows: int
@@ -926,7 +938,7 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
         )
         if decision is None and metric is not None:
             return metric
-        verdict = decision_of(decision, split, metric)
+        verdict = decision_of(decision, by_name, split, metric)
         return verdict
     verdict = diff_verdict(evaluations)
 
@@ -961,18 +973,53 @@ def trivial_verdict(
         or len(evaluation.rows) != evaluation.total_rows
     ):
         return unknown(BAD_SHAPE)
-    verdict = table_verdict(evaluation.rows, split)
-    note = untested_note(by_name.get(UNTESTED_EVALUATION), split)
-    if note and verdict.level != "unknown" and verdict.text:
-        verdict = replace(verdict, text=verdict.text + note)
-        if verdict.title == TITLES[verdict.level]:
-            verdict = replace(verdict, title=UNTESTED_TITLES[verdict.level])
+    verdict = with_untested(
+        table_verdict(evaluation.rows, split), by_name, split,
+        UNTESTED_COMPARED, UNTESTED_TITLES
+    )
 
     return verdict
 
 
+def with_untested(
+    verdict: Verdict, by_name: dict[str, EvaluationLike], split: str,
+    compared: str, titles: dict[VerdictLevel, str]
+) -> Verdict:
+    """
+    今のやり方と比べなかったことの評価があれば, 判定の文と見出しを足す関数
+
+    Parameters
+    ----------
+    verdict: Verdict
+        判定
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価 (current_untested を探すため)
+    split: str
+        判定に使った分割
+    compared: str
+        何と比べたかの 1 つ目の文
+    titles: dict[VerdictLevel, str]
+        判定ごとの, 何と比べたかを言う見出し
+
+    Returns
+    ----------
+    added: Verdict
+        文に untested_note を足し, 見出しが TITLES のままなら titles の
+        見出しにした判定. 評価が無いか, 判定できなければそのまま
+    """
+    note = untested_note(by_name.get(UNTESTED_EVALUATION), split, compared)
+    added = verdict
+    if note and verdict.level != "unknown" and verdict.text:
+        added = replace(verdict, text=verdict.text + note)
+        if added.title == TITLES[added.level]:
+            added = replace(added, title=titles[added.level])
+
+    return added
+
+
 def decision_of(
-    evaluation: Optional[EvaluationLike], split: str,
+    evaluation: Optional[EvaluationLike],
+    by_name: dict[str, EvaluationLike], split: str,
     metric: Optional[Verdict]
 ) -> Verdict:
     """
@@ -983,6 +1030,8 @@ def decision_of(
     evaluation: Optional[EvaluationLike]
         decision_<分割> の評価 (無ければ None. 呼ぶ側は metric と両方を
         None にしない)
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価 (今のやり方と比べなかったことの評価を探すため)
     split: str
         使う分割 (test か valid)
     metric: Optional[Verdict]
@@ -993,7 +1042,9 @@ def decision_of(
     verdict: Verdict
         損の差の表の判定 (decision_verdict. 表の形が違えば判定できない)
         に, 指標の判定 (metric_verdict) と列ごとの結果 (columns) を入れた
-        もの. 損の差の表が無ければ指標の判定
+        もの. 今のやり方と比べなかったことの評価があれば, 損の差の判定用の
+        文と見出し (DECISION_UNTESTED_COMPARED, DECISION_UNTESTED_TITLES)
+        を付ける. 損の差の表が無ければ指標の判定
     """
     if evaluation is None:
         return metric if metric is not None else unknown(NOT_RECORDED)
@@ -1003,7 +1054,10 @@ def decision_of(
     ):
         verdict = replace(unknown(BAD_SHAPE), measure="decision")
     else:
-        verdict = decision_verdict(evaluation.rows, split)
+        verdict = with_untested(
+            decision_verdict(evaluation.rows, split), by_name, split,
+            DECISION_UNTESTED_COMPARED, DECISION_UNTESTED_TITLES
+        )
     verdict = replace(
         verdict, metric_verdict=metric,
         columns=metric.columns if metric is not None else ()
@@ -1013,7 +1067,8 @@ def decision_of(
 
 
 def untested_note(
-    evaluation: Optional[EvaluationLike], split: str
+    evaluation: Optional[EvaluationLike], split: str,
+    compared: str = UNTESTED_COMPARED
 ) -> Optional[str]:
     """
     今のやり方と比べなかったことの評価から, 判定の文に足す文を作る関数
@@ -1024,6 +1079,9 @@ def untested_note(
         current_untested の評価 (無ければ None)
     split: str
         判定に使った分割 (評価の分割が違えば足さない)
+    compared: str = UNTESTED_COMPARED
+        何と比べたかの 1 つ目の文 (損の差の判定は
+        DECISION_UNTESTED_COMPARED)
 
     Returns
     ----------
@@ -1048,7 +1106,7 @@ def untested_note(
     )
 
     # 何と比べたか, 答えた相手とは比べていないこと, 答えると比べる問い
-    note = UNTESTED_COMPARED
+    note = compared
     if name:
         note += UNTESTED_NAMED.format(name=name)
     if question:
@@ -2101,16 +2159,18 @@ def sign_flip_tails(
     Returns
     ----------
     tails: Optional[tuple[float, float]]
-        観た和以下の確率と観た和以上の確率. 和の種類が MAX_SUMS を超えるか,
-        たたみ込みの項が MAX_FLIP_TERMS を超えれば None
+        実際の和以下の確率と実際の和以上の確率. 和の種類が MAX_SUMS を
+        超えるか, たたみ込み全体で足す項が MAX_FLIP_TERMS を超えれば None
     """
     # 値の順に, 値ごとの和の分布をたたみ込む (差が 0 の行は和を変えない)
     sums: dict[float, float] = {0.0: 1.0}
+    work = 0
     for value, count in sorted(counts):
         if value == 0.0 or count == 0:
             continue
         terms = flip_terms(value, count)
-        if len(sums) * len(terms) > MAX_FLIP_TERMS:
+        work += len(sums) * len(terms)
+        if work > MAX_FLIP_TERMS:
             return None
         merged: dict[float, float] = {}
         for total, chance in sums.items():
@@ -2121,7 +2181,7 @@ def sign_flip_tails(
             return None
         sums = merged
 
-    # 観た和の両側 (浮動小数の丸めで観た和を落とさない幅を許す)
+    # 実際の和の両側 (浮動小数の丸めで実際の和を落とさない幅を許す)
     observed = sum(value * count for value, count in counts)
     margin = 1e-9 * sum(abs(value) * count for value, count in counts)
     below = sum(
@@ -2199,7 +2259,7 @@ def decision_tails(
     Returns
     ----------
     result: tuple[Optional[tuple[float, float, bool]], Optional[str]]
-        (良い向きの片側の確率, 悪い向きの片側の確率, 観た差が良い向きか
+        (良い向きの片側の確率, 悪い向きの片側の確率, 実際の差が良い向きか
         (差が 0 も含む)) と, 判定できない理由. 値ごとの数があれば並べ替え
         検定. 無いか和の種類が多すぎれば, MIN_METRIC_ROWS 行以上なら差の
         平均の正規分布の近似, 未満なら判定できない
@@ -2215,7 +2275,7 @@ def decision_tails(
         return None, BAD_SHAPE
     sign = 1.0 if better == "lower" else -1.0
 
-    # 値ごとの数があれば, 並べ替え検定 (損は観た和以下が良い向き)
+    # 値ごとの数があれば, 並べ替え検定 (損は実際の和以下が良い向き)
     if counts is not None:
         tails = sign_flip_tails(counts)
         if tails is not None:
@@ -2262,8 +2322,8 @@ def decision_line(
     Returns
     ----------
     text: str
-        「<数えた所> <N> <数え方>で、決めた損得で数えた損は <値> でした。」に
-        相手の値の文を続けた文
+        「問題の設定で決めた損得で数えると、<数えた所> <N> <数え方>の損は
+        <値> でした。」に相手の値の文を続けた文
     """
     # 数えた所, 数え方, 相手の名前 (無ければ分割の名前, 行, 比べる相手)
     where = text_of(row, "where") or f"{SPLIT_LABELS.get(split, split)}の"
@@ -2272,7 +2332,7 @@ def decision_line(
     noun, good_side, bad_side = DECISION_WORDS[better]
     count = f"{rows:,} {unit}"
     text = (
-        f"{where} {count}で、決めた損得で数えた{noun}は "
+        f"問題の設定で決めた損得で数えると、{where} {count}の{noun}は "
         f"{decision_amount(value)} でした。"
     )
 
@@ -2282,7 +2342,8 @@ def decision_line(
         text += f"{rival}の{noun}は {shown} で、差があるとは言えません。"
     else:
         side = good_side if level == "good" else bad_side
-        text += f"同じ {count}で、{rival}の{noun} {shown} より{side}値です。"
+        text += (f"同じ {count}で、{rival}の{noun}は {shown} で、"
+                 f"それより{side}値です。")
 
     return text
 
@@ -2378,8 +2439,8 @@ def decision_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     chosen = judged_rows[tails.index(max(tails))][0]
     if len(judged_rows) > 1:
         chosen = replace(
-            chosen, text=f"{chosen.text}比べた {len(judged_rows)} つの相手の"
-            "うち、最も手強い相手と比べた結果です。"
+            chosen, text=f"{chosen.text}比べた相手は {len(judged_rows)} つ"
+            "あり、この結果は最も手強い相手との比較です。"
         )
 
     return chosen

@@ -4,6 +4,7 @@
 
 import json
 import math
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -115,8 +116,9 @@ def test_eleven_days_is_unclear() -> None:
     assert round(verdict.p_value or 0.0, 2) == 0.43
     assert verdict.rows == 11
     assert verdict.text == (
-        "答え合わせできた 11 日で、決めた損得で数えた損は 10 でした。"
-        "いつも傘を持っていく場合の損は 8 で、差があるとは言えません。"
+        "問題の設定で決めた損得で数えると、答え合わせできた 11 日の損は 10 "
+        "でした。いつも傘を持っていく場合の損は 8 で、差があるとは言えま"
+        "せん。"
     )
     assert verdict.chance == "この差が偶然で起きる見込み: 2 回に 1 回ほど。"
 
@@ -132,9 +134,10 @@ def test_548_days_is_good() -> None:
     assert verdict.title == "比べる相手を上回りました"
     assert verdict.p_value is not None and verdict.p_value < 0.05
     assert verdict.text == (
-        "テスト用の 548 日で、決めた損得で数えた損は 174 でした。"
-        "同じ 548 日で、いつも傘を持っていく場合の損 414 より小さい値です。"
-        "比べた 2 つの相手のうち、最も手強い相手と比べた結果です。"
+        "問題の設定で決めた損得で数えると、テスト用の 548 日の損は 174 "
+        "でした。同じ 548 日で、いつも傘を持っていく場合の損は 414 で、"
+        "それより小さい値です。比べた相手は 2 つあり、この結果は最も手強い"
+        "相手との比較です。"
     )
 
 
@@ -151,9 +154,9 @@ def test_hardest_rival_decides() -> None:
         assert verdict.level == "unclear"
         assert verdict.rows == 11
         assert verdict.text is not None
-        assert verdict.text.startswith("テスト用の 11 日で")
+        assert "テスト用の 11 日の損は 10 でした。" in verdict.text
         assert verdict.text.endswith(
-            "比べた 2 つの相手のうち、最も手強い相手と比べた結果です。"
+            "比べた相手は 2 つあり、この結果は最も手強い相手との比較です。"
         )
 
 
@@ -169,8 +172,8 @@ def test_bad_against_rival() -> None:
 
     assert verdict.level == "bad"
     assert verdict.text == (
-        "検証用の 40 行で、決めた損得で数えた損は 60 でした。"
-        "同じ 40 行で、今のやり方の損 20 より大きい値です。"
+        "問題の設定で決めた損得で数えると、検証用の 40 行の損は 60 でした。"
+        "同じ 40 行で、今のやり方の損は 20 で、それより大きい値です。"
     )
 
 
@@ -188,8 +191,8 @@ def test_higher_reverses_direction() -> None:
 
     assert gained.level == "good"
     assert gained.text == (
-        "テスト用の 15 行で、決めた損得で数えた得は 30 でした。"
-        "同じ 15 行で、いつも配る場合の得 0 より大きい値です。"
+        "問題の設定で決めた損得で数えると、テスト用の 15 行の得は 30 でした。"
+        "同じ 15 行で、いつも配る場合の得は 0 で、それより大きい値です。"
     )
     assert lost.level == "bad"
     assert gained.p_value == lost.p_value
@@ -275,6 +278,30 @@ def test_counts_from_file_text() -> None:
     assert verdict.p_value == pytest.approx(0.431640625)
 
 
+def test_many_kinds_stay_fast() -> None:
+    """
+    値が 64 種類で 100 行ずつの表は, たたみ込みで足す項が上限を超えるので
+    並べ替え検定をやめ, 1 秒ほどで正規分布の近似で判定する (判定は進捗の
+    GET のたびに求め直すため)
+    """
+    counts = [[index + 1, 100] for index in range(64)]
+    rows = 64 * 100
+    row = {
+        "rows": rows, "value": 300, "trivial_value": 100,
+        "diff_mean": 32.5, "diff_sd": 18.5, "diff_counts": counts,
+        "better": "lower",
+    }
+    started = time.perf_counter()
+    tails = sign_flip_tails([(float(value), count)
+                             for value, count in counts])
+    verdict = decision_verdict([row], "test")
+    elapsed = time.perf_counter() - started
+
+    assert tails is None
+    assert verdict.level == "bad"
+    assert elapsed < 3.0
+
+
 def test_sign_flip_tails_symmetric() -> None:
     """
     並べ替え検定の確率: 差が全て同じ符号の n 行は, 片側が 2 の -n 乗
@@ -314,6 +341,34 @@ def test_verdict_of_uses_decision_table() -> None:
     assert plain.measure == "metric"
     assert plain.metric_verdict is None
     assert plain.to_dict()["metric_verdict"] is None
+
+
+def test_untested_note_on_decision() -> None:
+    """
+    今のやり方と比べなかったことの評価があれば, 損の差の判定の見出しと文
+    にも付く. 損の差の相手に合う言い方 (いつも同じ行動をとる場合) にし,
+    指標の判定には今までどおりの言い方で付ける
+    """
+    untested = evaluation("current_untested", [{
+        "name": "空を見て決める", "question": "", "reason": "列が無い",
+    }])
+    verdict = verdict_of([
+        evaluation("trivial_test", trivial_rows()),
+        evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY]), untested,
+    ])
+    metric = verdict.metric_verdict
+
+    assert verdict.level == "good"
+    assert verdict.title == "いつも同じ行動をとる場合を上回りました"
+    assert verdict.text is not None
+    assert verdict.text.endswith(
+        "この判定は、いつも同じ行動をとる場合とだけ比べています。"
+        "問題の設定で答えた比べる相手「空を見て決める」とは比べていません。"
+    )
+    assert metric is not None
+    assert metric.title == "常に同じ値を返すモデルを上回りました"
+    assert metric.text is not None
+    assert "常に同じ値を返すモデルとだけ比べています。" in metric.text
 
 
 def test_read_verdict_reads_decision_table(tmp_path: Path) -> None:
