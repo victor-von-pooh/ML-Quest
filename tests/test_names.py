@@ -513,3 +513,15 @@ def test_eda_time_column_name_match():
 
     names = pytest.importorskip("ml_eda.names")
     assert TIME_COLUMN_NAME == names.OPTION_NAMES["time_column"]
+
+
+def test_eda_horizon_name_match():
+    """
+    何期先の確認のエラーの文に出す名前は, ML-EDA の horizon の名前と同じ
+    (ML-Quest の中心は ML-EDA に依存しないので, ML-EDA を入れた環境で
+    確かめる)
+    """
+    from ml_quest.check import HORIZON_NAME
+
+    names = pytest.importorskip("ml_eda.names")
+    assert HORIZON_NAME == names.PARAM_NAMES["horizon"]

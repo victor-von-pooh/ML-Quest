@@ -45,6 +45,11 @@ EXPORTABLE_ERRORS = (
     f"{PART}.evaluation.current"
 )
 
+# 時系列の予測の何期先 (horizon) の名前. 持ち主は ML-EDA の PARAM_NAMES.
+# ML-Quest の中心は ML-EDA に依存しないのでコピーを置き, ML-EDA を入れた
+# 環境のテスト (tests/test_names.py) で同じことを確かめる
+HORIZON_NAME = "何期先"
+
 # 結論の文に使う言葉が空のとき, 確認に出す文. 対象を選ぶか振り分けるで出す
 # (推論の段階が, 結論と見込みの損を問題の言葉で書けないため). 文の末尾の
 # 「。」は finding が付ける
@@ -637,7 +642,7 @@ def check_task(problem: dict) -> list[dict]:
                              "相手をまとめる列が目的変数か時刻の列です。別の列を選んでください"))
 
     # 何期先と, 何期前まで分かるか (1 以上の整数)
-    for key, name in ((f"{PART}.horizon", "何期先"),
+    for key, name in ((f"{PART}.horizon", HORIZON_NAME),
                       (f"{PART}.available_lag", "何期前の分まで分かるか")):
         value = active_value(problem, key)
         if value is not None and not (
@@ -766,9 +771,9 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
         found.append(finding(
             "warning", "action.current",
             f"比べる相手の「{periods} 期前と同じ」は、決める時点でまだ分から"
-            f"ない値を使います。何期先が {horizon}、何期前の分まで分かるか"
-            f"が {lag} なので、k を {horizon + lag} 以上にすると、決める時点"
-            "で分かる値だけと比べられます。"
+            f"ない値を使います。{HORIZON_NAME}が {horizon}、何期前の分まで"
+            f"分かるかが {lag} なので、k を {horizon + lag} 以上にすると、"
+            "決める時点で分かる値だけと比べられます。"
         ))
 
     return found

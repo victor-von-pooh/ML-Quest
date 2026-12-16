@@ -6,7 +6,7 @@ from typing import Any, Callable, Optional
 from ml_quest.check import GUARD_NAMES, env_id_of, guard_numbers
 from ml_quest.handoff import describe, limits_text
 from ml_quest.problem import active_value
-from ml_quest.questions import FALLBACKS, PART
+from ml_quest.questions import FALLBACK_NAMES, FALLBACKS, PART
 
 # 学習のスクリプトが読み込む機能の, ML-Found の登録簿の名前 (Gymnasium と,
 # 方策の頭を定義から組み立てる ml_modelcontrol)
@@ -1375,7 +1375,8 @@ def policy_readme(problem: dict, stages: dict) -> str:
         f"{limits_text(policy['stop']) or '答えなし'}). 要素の数は観測と行動の"
         "空間に合わせる (違えば学習の前に止まる). 外れたときの動きは "
         f"`{policy['fallback'] or 'stop'}` "
-        f"({names.get(str(policy['fallback']), '止める')}). 範囲と方策を"
+        f"({names.get(str(policy['fallback']), FALLBACK_NAMES['stop'])}). "
+        "範囲と方策を"
         f"使ってよいかは {approver} が決める. 安全の違反は環境が info の "
         f"`{policy['safety_key']}` に 0 より大きい値を入れた歩で数える",
         "3. **学習・評価** (ML-Found): `python train.py`. 方策の"
