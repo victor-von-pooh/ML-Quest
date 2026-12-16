@@ -265,7 +265,8 @@ def test_package_exports_new_names():
                  "UPLIFT_LEARNER_NAMES", "GROUP_STABILITY_NAMES",
                  "DECISION_FIELD_NAMES", "DECISION_TYPE_FIELD_NAMES",
                  "DECISION_OPTION_NAMES", "EVALUATION_TITLES",
-                 "EVALUATION_COLUMN_NAMES"):
+                 "EVALUATION_COLUMN_NAMES", "DECISION_TYPE_NAMES",
+                 "ANOMALY_FIELD_NAMES"):
         assert name in ml_quest.__all__
         assert isinstance(getattr(ml_quest, name), dict)
 
@@ -314,6 +315,31 @@ def test_decision_fields_use_names():
             assert field["label"] == name or field["label"].startswith(
                 f"{name} ("
             ), field
+
+
+def test_decision_types_use_names():
+    """
+    意思決定の型の選択肢は, 型の名前で始め, 名前の表と同じ型を並べる
+    """
+    from ml_quest.questions import DECISION_TYPES
+
+    assert [kind["value"] for kind in DECISION_TYPES] == list(
+        ml_quest.DECISION_TYPE_NAMES
+    )
+    for kind in DECISION_TYPES:
+        name = ml_quest.DECISION_TYPE_NAMES[kind["value"]]
+        assert kind["label"].startswith(f"{name} ("), kind["label"]
+
+
+def test_anomaly_capacity_help_uses_name():
+    """
+    異常の検知の件数の上限の問いの説明は, 欄の名前を使う
+    """
+    question = next(
+        item for item in QUESTIONS_MODULE.QUESTIONS
+        if item["id"].endswith("anomaly.capacity")
+    )
+    assert ml_quest.ANOMALY_FIELD_NAMES["capacity"] in question["help"]
 
 
 def test_decision_field_name():

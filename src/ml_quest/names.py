@@ -116,6 +116,26 @@ GROUP_STABILITY_NAMES = {
     "sample": "標本を変えて作り直す",
 }
 
+# 意思決定の型 (問題の設定の action.decision.type. ML-Inference の意思決定の
+# 形の type も同じ値) の名前. 問いの選択肢 (DECISION_TYPES) は, この名前の
+# 後ろに括弧で例を添える
+DECISION_TYPE_NAMES = {
+    "quantity": "量を決める",
+    "select": "対象を選ぶ",
+    "triage": "振り分ける",
+    "none": "意思決定しない",
+    "treat": "効果の上位から配る",
+    "price": "利益が最も大きい値段を選ぶ",
+    "order": "損の比で発注の数を決める",
+    "search": "近い順に上位 K 件を返す",
+}
+
+# 異常の検知の設定 (問題の設定の anomaly の項目. 推論パッケージの項目も同じ
+# 値) の名前. capacity は推論の 1 回で人の確認に回す件数の上限
+ANOMALY_FIELD_NAMES = {
+    "capacity": "人の確認に回す件数の上限",
+}
+
 # 意思決定の欄 (問題の設定の action.decision の項目. ML-Inference の意思
 # 決定の形の項目も同じ値) の名前. 問いの欄 (DECISION_TYPES の fields) は,
 # この名前の後ろに括弧で説明を添える. 型によって名前の変わる欄は
