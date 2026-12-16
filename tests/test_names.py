@@ -503,6 +503,20 @@ def test_inference_cost_names_match():
         assert f"{key} ({name})" in errors
 
 
+def test_inference_triage_names_match():
+    """
+    ML-Inference の異常スコアの推論パッケージの振り分けの欄の名前は
+    DECISION_FIELD_NAMES の capacity と同じ (ML-Inference は ML-Quest に
+    依存できないのでコピーを持つ. 両方を入れた環境で, エラーの文に出る
+    名前も確かめる)
+    """
+    anomaly = pytest.importorskip("ml_inference.anomaly")
+    name = ml_quest.DECISION_FIELD_NAMES["capacity"]
+    assert anomaly.TRIAGE_NAMES["capacity"] == name
+    errors = " ".join(anomaly.check_anomaly_decision({"type": "triage"}))
+    assert f"capacity ({name}" in errors
+
+
 def test_eda_time_column_name_match():
     """
     時刻の列の候補の理由に出す名前は, ML-EDA の読み込みの設定
