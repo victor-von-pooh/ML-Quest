@@ -4,6 +4,7 @@ from typing import Callable, Optional
 
 from ml_quest.handoff import describe
 from ml_quest.model_names import FEATURE_INPUT, RECON_OUTPUT
+from ml_quest.names import ANOMALY_FIELD_NAMES
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import ANOMALY_ASSIGNED, ANOMALY_SCORES, PART
 
@@ -20,6 +21,10 @@ ANOMALY_DATASET = "outputs/dataset"
 # 距離に基づく度合いの, 共分散の対角に足す値の既定 (config の
 # anomaly.ridge)
 ANOMALY_RIDGE = 0.001
+
+# 件数の上限 (config の anomaly.capacity) の名前. 雛形が書く評価の説明,
+# train.log, config の注と README の文に入れる
+CAPACITY_NAME = ANOMALY_FIELD_NAMES["capacity"]
 
 # spec のファイルが無いときの, 仮のモデルで学習することの目印 (config の
 # model.placeholder)
@@ -106,7 +111,7 @@ ASSIGNED_COLUMNS = $assigned_columns
 EVALUATION = "anomaly"
 EVALUATION_TEXT = (
     "{split}の行 ({rows} 行、異常 {anomalies} 行) の異常スコア ({score}) の、"
-    "上位 K 件 (K = {k}。人が 1 回に確かめる件数の上限は {capacity}) の"
+    "上位 K 件 (K = {k}。${capacity_name}は {capacity}) の"
     " Precision@K (precision_at_k) と PR-AUC (average_precision)。どちらも大きい"
     "ほど良い。評価したのは{weights}。異常の割合が小さいと "
     "Precision@K は低く出る。"
@@ -121,7 +126,7 @@ DISTRIBUTION_TEXT = (
 TOP = "anomaly_top"
 TOP_TEXT = (
     "{split}の行 (異常の正解が無い) の、異常スコア ({score}) の高い順の上位 "
-    "{k} 行 (人が 1 回に確かめる件数の上限は {capacity})。column は異常スコア"
+    "{k} 行 (${capacity_name}は {capacity})。column は異常スコア"
     "のうち最も大きい分の列、column_share はその割合 ({weights})。"
 )
 
@@ -1167,8 +1172,8 @@ def make_inference(
                 else f"異常スコアの一致 {check['agreement'] * 100:.1f} % "
                 f"({check['rows']} 行. 差の最大 {check['max_diff']:.3g})")
     experiment.logger.info(
-        f"推論パッケージ (異常スコア): {INFERENCE_DIR}/ ({compared}. 人の"
-        f"確認に回す件数の上限 {info['decision']['capacity']}. バージョン "
+        f"推論パッケージ (異常スコア): {INFERENCE_DIR}/ ({compared}. "
+        f"${capacity_name} {info['decision']['capacity']}. バージョン "
         f"{info['format_version']})"
     )
     for note in info["notes"]:
@@ -1287,7 +1292,7 @@ def main() -> None:
                   dataset.target is not None, cfg)
     experiment.logger.info(
         f"行ごとの異常スコア: {SCORES_FILE}. 異常スコアの決め方: {SCORER_FILE} "
-        f"(人が 1 回に確かめる件数の上限 {cfg.anomaly.capacity})"
+        f"(${capacity_name} {cfg.anomaly.capacity})"
     )
 
     # 成果物から ML-Inference の推論パッケージ
@@ -1320,9 +1325,9 @@ anomaly:
   # 異常スコアの決め方 (autoencoder はオートエンコーダーの再構成誤差, distance は
   # 学習用の正常の行の中心からの距離)
   score: $score
-  # 評価の上位 K 件の K (既定は人が確かめる件数の上限)
+  # 評価の上位 K 件の K (既定は${capacity_name})
   k: $k
-  # 人が 1 回に確かめる件数の上限 (異常スコアの上位から人の確認に回す)
+  # ${capacity_name} (推論の 1 回で異常スコアの高い順に回す)
   capacity: $capacity
 $tail''')
 
@@ -1404,6 +1409,7 @@ def anomaly_script(problem: dict, literal: Callable) -> str:
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),
         method=literal(active_value(problem, f"{PART}.method")),
         score_names=literal(names),
+        capacity_name=CAPACITY_NAME,
         assigned_columns="[\n" + "".join(
             f"    {json.dumps(name)},\n" for name in ANOMALY_ASSIGNED
         ) + "]",
@@ -1411,7 +1417,9 @@ def anomaly_script(problem: dict, literal: Callable) -> str:
     # train.log の初めの行の度合いを出すもの (空なら省略)
     made = ("異常スコア: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
-    script = head + Template(ANOMALY_MAIN).substitute(predict_log=made)
+    script = head + Template(ANOMALY_MAIN).substitute(
+        predict_log=made, capacity_name=CAPACITY_NAME
+    )
 
     return script
 
@@ -1467,6 +1475,7 @@ def anomaly_config(
         source=json.dumps(source, ensure_ascii=False),
         score=json.dumps(anomaly["score"]), k=json.dumps(anomaly["k"]),
         capacity=json.dumps(anomaly["capacity"]), tail=tail,
+        capacity_name=CAPACITY_NAME,
     )
 
     return text
@@ -1594,7 +1603,7 @@ def anomaly_readme(
         f"3. **学習・評価** (ML-Found): {how}. 異常スコアは "
         f"{names[anomaly['score']]}で, 大きいほど異常. 学習の後に, 検証用, "
         "テスト用と正解の欠損のある行の分割ごとに, 異常の行があれば上位 K 件 "
-        f"(K = {k}. config の `anomaly.k`. 既定は人が確かめる件数の上限) の"
+        f"(K = {k}. config の `anomaly.k`. 既定は{CAPACITY_NAME}) の"
         " Precision@K と PR-AUC を `evaluations/anomaly_<分割>.json` に, 無ければ"
         "異常スコアの分布 (`evaluations/anomaly_scores_<分割>.json`) と上位 K "
         "行の要約 (`evaluations/anomaly_top_<分割>.json`. 行の id, 異常スコア,"
@@ -1617,7 +1626,7 @@ def anomaly_readme(
         "実験の異常スコアと比べて `train.log` に書く"
         + (". 仮のモデルでは作らない" if autoencoder else "")
         + "). 推論パッケージは新しい行にレシピの前処理をかけて異常スコアを出す. 推論の 1 回"
-        "で, 異常スコアの高い順に人が確かめる件数の上限 "
+        f"で, 異常スコアの高い順に{CAPACITY_NAME} "
         f"({anomaly['capacity']} 件. config の `anomaly.capacity`) まで人の"
         "確認に回す (受け渡しの推論の意思決定 `{type: triage, capacity}` "
         "は ML-Inference の異常スコアの推論パッケージが読む形)",
