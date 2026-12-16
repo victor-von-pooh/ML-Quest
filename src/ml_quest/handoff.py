@@ -402,7 +402,7 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
         守り. 方策でなければ None), rank (ランキングの反応の表の列と件数.
         ランキングで学習しなければ None), group (群を作る列, 群の数, 安定性の
         数え方. クラスタリングで学習しなければ None), anomaly (異常の検知の度合いの
-        決め方, 列, 人が確かめる件数の上限. 異常の検知でなければ None),
+        決め方, 列, 回せる件数の上限. 異常の検知でなければ None),
         uplift (効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方.
         効果の見積もりでなければ None), price (価格の最適化の値段,
         売れた数, 原価, 商品の id, 行の id の列と予測に使う列. 価格の最適化
@@ -1204,7 +1204,7 @@ def group_data(problem: dict) -> dict:
 
 def anomaly_of(problem: dict) -> Optional[dict]:
     """
-    異常の検知の度合いの決め方, 列と, 人が確かめる件数の上限をまとめる関数
+    異常の検知の度合いの決め方, 列と, 回せる件数の上限をまとめる関数
 
     Parameters
     ----------
@@ -1216,7 +1216,7 @@ def anomaly_of(problem: dict) -> Optional[dict]:
     anomaly: Optional[dict]
         score (autoencoder か distance), label (異常の正解の列. 無ければ
         None), id (行の id の列. 無ければ None), columns (度合いに使う列),
-        capacity (件数の上限. 整数), k (評価の K. capacity と同じ) (異常の
+        capacity (回せる件数の上限. 整数), k (評価の K. capacity と同じ) (異常の
         検知でなければ None)
     """
     # 異常の検知のときだけ (要らなくなった問いの古い答えは除外)
@@ -1304,7 +1304,7 @@ def anomaly_decision(problem: dict) -> Optional[dict]:
     Returns
     ----------
     decision: Optional[dict]
-        type (triage) と capacity (人が確かめる件数の上限) だけの振り分け
+        type (triage) と capacity (回せる件数の上限) だけの振り分け
         (異常の検知でなければ None)
     """
     # 度合いの上位から上限まで回す (損得の値と当たりのクラスは持たない)

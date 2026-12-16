@@ -2,7 +2,7 @@ import math
 import re
 from typing import Any, Optional
 
-from ml_quest.names import TASK_NAMES
+from ml_quest.names import DECISION_FIELD_NAMES, TASK_NAMES
 from ml_quest.parts import (
     PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
     part_key, part_name, part_outputs, part_problem, parts_of
@@ -2113,7 +2113,7 @@ def is_anomaly_part(problem: dict) -> bool:
 
 def check_anomaly(problem: dict) -> list[dict]:
     """
-    異常の検知の正解の出どころ, 出力の形, 列と件数の上限を確かめる関数
+    異常の検知の正解の出どころ, 出力の形, 列と回せる件数の上限を確かめる関数
 
     Parameters
     ----------
@@ -2186,7 +2186,7 @@ def check_anomaly(problem: dict) -> list[dict]:
             "位置を row_id の列にするので、行の id の列を答えてください"
         ))
 
-    # 人が確かめる件数の上限は 1 以上の整数
+    # 回せる件数の上限 (人が 1 回に確認する件数) は 1 以上の整数
     capacity = active_value(problem, f"{PART}.anomaly.capacity")
     if capacity is not None and (
         isinstance(capacity, bool) or not isinstance(capacity, (int, float))
@@ -2195,7 +2195,7 @@ def check_anomaly(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.anomaly.capacity",
-            "人が確認する件数の上限は 1 以上の整数にしてください"
+            f"{DECISION_FIELD_NAMES['capacity']}は 1 以上の整数にしてください"
         ))
 
     return found

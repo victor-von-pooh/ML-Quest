@@ -662,7 +662,7 @@ METRICS = [
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "precision_at_k", "label": metric_label(
-         "precision_at_k", "K は人が確かめる件数の上限。大きいほど良い"
+         "precision_at_k", f"K は{FIELDS['capacity']}。大きいほど良い"
      ),
      "better": "higher",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
@@ -1318,8 +1318,9 @@ QUESTIONS: list[dict[str, Any]] = [
              "わりません。例: 円、分。"},
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
-     "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
-     "help": f"{FIELDS['capacity']} (人が 1 回に確認する件数) は、1 以上の"
+     "title": f"{FIELDS['capacity']} (人が 1 回に確認する件数) はいくつ"
+              "ですか (ガードレール指標)",
+     "help": f"{FIELDS['capacity']}は、1 以上の"
              "整数で書きます。推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に"
              "この件数まで人の確認に回します。これを超えて回すと確認しきれ"
              "ません。評価の "

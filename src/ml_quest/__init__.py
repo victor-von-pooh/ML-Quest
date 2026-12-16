@@ -55,6 +55,7 @@ from ml_quest.skeleton import (
 from ml_quest.table_width import table_encoding
 from ml_quest.terms import negate, verb_of
 from ml_quest.types import PART_TYPES, apply_type, part_type, part_types
+from ml_quest.verdict import LEVEL_BADGES
 
 __all__ = [
     "DECISION_FIELD_NAMES", "DECISION_OPTION_NAMES",
@@ -68,6 +69,7 @@ __all__ = [
     "FEATURES",
     "FORMAT_VERSION",
     "GROUP_ASSIGNED", "GROUP_TAKEN", "GUARD_COUNTS", "LEGACY_KEYS",
+    "LEVEL_BADGES",
     "METHODS", "METRIC_NAMES", "METRICS", "MODEL_EXAMPLES", "OUTPUT_NAMES",
     "OUTPUTS",
     "PART", "PART_TYPES",
