@@ -436,3 +436,38 @@ def test_modelcontrol_width_names_match():
     templates = pytest.importorskip("ml_modelcontrol.templates")
     for key, label in WIDTH_LABELS.items():
         assert templates.ARG_NAMES[key] == label
+
+
+def test_inference_effect_names_match():
+    """
+    ML-Inference の効果の推論パッケージの効果の単位の名前は
+    EFFECT_UNIT_NAMES と同じ (ML-Inference は ML-Quest に依存できないので
+    コピーを持つ. 両方を入れた環境で確かめる)
+    """
+    uplift = pytest.importorskip("ml_inference.uplift")
+    assert uplift.EFFECT_NAMES == ml_quest.EFFECT_UNIT_NAMES
+
+
+def test_inference_cost_names_match():
+    """
+    ML-Inference の需要の推論パッケージがエラーの文に出す 2 つの損の名前は
+    DECISION_FIELD_NAMES と同じ (ML-Inference は ML-Quest に依存できない
+    のでコピーを持つ. 両方を入れた環境で, エラーの文に出る名前を確かめる)
+    """
+    demand = pytest.importorskip("ml_inference.demand")
+    errors = " ".join(demand.check_order_values({}, ""))
+    for key in ("shortage_cost", "holding_cost"):
+        name = ml_quest.DECISION_FIELD_NAMES[key]
+        assert f"{key} ({name})" in errors
+
+
+def test_eda_time_column_name_match():
+    """
+    時刻の列の候補の理由に出す名前は, ML-EDA の読み込みの設定
+    time_column の名前と同じ (ML-Quest の中心は ML-EDA に依存しないので,
+    ML-EDA を入れた環境で確かめる)
+    """
+    from ml_quest.data import TIME_COLUMN_NAME
+
+    names = pytest.importorskip("ml_eda.names")
+    assert TIME_COLUMN_NAME == names.OPTION_NAMES["time_column"]
