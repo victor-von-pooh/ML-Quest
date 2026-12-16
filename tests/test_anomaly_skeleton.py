@@ -9,10 +9,9 @@ import pytest
 import yaml
 
 from ml_quest import (
-    ANOMALY_ASSIGNED, ANOMALY_FIELD_NAMES, ANOMALY_SCORES, answer, apply_recipe,
-    attach_data, check,
-    example_problem, handoff, make_project, model_example, project_error,
-    questions, recipe_from, record_project
+    ANOMALY_ASSIGNED, ANOMALY_FIELD_NAMES, ANOMALY_SCORES, answer,
+    apply_recipe, attach_data, check, example_problem, handoff, make_project,
+    model_example, project_error, questions, recipe_from, record_project
 )
 
 # 役割の場所
