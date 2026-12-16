@@ -434,7 +434,7 @@ SIMULATORS = [
 
 # 方策が守りを外れたときの動きの名前 (値は ML-Found の make_guards の
 # fallback). 持ち主は ML-Inference の FALLBACK_NAMES. ML-Quest は
-# ML-Inference に依存できないので写しを置き, 両方を入れた環境のテストで
+# ML-Inference に依存できないのでコピーを置き, 両方を入れた環境のテストで
 # 同じことを確かめる
 FALLBACK_NAMES = {
     "stop": "止める",
@@ -693,7 +693,7 @@ BASELINE_TYPES = [
 
 # データの分析の分割のしかたの名前 (handoff の data.split. ML-EDA の split の
 # method). 持ち主は ML-EDA の SPLIT_METHOD_NAMES. ML-Quest の中心は ML-EDA に
-# 依存しないので写しを置き, ML-EDA を入れた環境のテストで同じことを確かめる
+# 依存しないのでコピーを置き, ML-EDA を入れた環境のテストで同じことを確かめる
 SPLIT_NAMES = {
     "random": "無作為",
     "stratified": "層化",
@@ -711,18 +711,18 @@ SPLITS = [
      "label": f"{SPLIT_NAMES['time']} (後ろの期間を検証用とテスト用に)",
      "grouped": False},
     {"value": "group",
-     "label": f"{SPLIT_NAMES['group']} (同じ相手の行は同じ分割に)",
+     "label": f"{SPLIT_NAMES['group']} (同じグループの行は同じ分割に)",
      "grouped": True},
     {"value": "random", "label": SPLIT_NAMES["random"], "grouped": False},
     {"value": "stratified",
      "label": f"{SPLIT_NAMES['stratified']} (クラスの割合をそろえて無作為に)",
      "grouped": False},
     {"value": "group_time",
-     "label": f"{SPLIT_NAMES['group_time']} (後から現れた相手を検証用と"
+     "label": f"{SPLIT_NAMES['group_time']} (後から現れたグループを検証用と"
               "テスト用に)",
      "grouped": True},
     {"value": "stratified_group",
-     "label": f"{SPLIT_NAMES['stratified_group']} (同じ相手の行は同じ分割に、"
+     "label": f"{SPLIT_NAMES['stratified_group']} (同じグループの行は同じ分割に、"
               "クラスの割合をそろえて。分類だけ)",
      "grouped": True},
     {"value": "none", "label": f"{SPLIT_NAMES['none']} (全て学習用)",

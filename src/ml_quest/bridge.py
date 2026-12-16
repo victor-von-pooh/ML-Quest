@@ -413,8 +413,8 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     if data["task"] in STANDARDIZED_TASKS:
         steps.append({"op": "standardize", "columns": "auto"})
 
-    # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば相手
-    # ごと, 分類は層別, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
+    # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば
+    # グループごと, 分類は層化, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
     # を通知する
     method = data["split"]
     group = data.get("group_column")
@@ -1397,7 +1397,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
         conflicts.append(finding(
             "warning", f"{PART}.task",
             f"時系列の予測なのに、分割が {method} です (後の期間で確かめる"
-            f"には{SPLIT_NAMES['time']}か{SPLIT_NAMES['group_time']})"
+            f"には{SPLIT_NAMES['time']}か、{SPLIT_NAMES['group_time']})"
         ))
 
     # グループと時刻の組は, 相手が現れた順を守るが, 長く続く相手の後半の
