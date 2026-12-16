@@ -9,9 +9,9 @@ import pytest
 import yaml
 
 from ml_quest import (
-    ANOMALY_ASSIGNED, ANOMALY_SCORES, answer, apply_recipe, attach_data, check,
-    example_problem, handoff, make_project, model_example, project_error,
-    questions, recipe_from, record_project
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, DECISION_FIELD_NAMES, answer,
+    apply_recipe, attach_data, check, example_problem, handoff, make_project,
+    model_example, project_error, questions, recipe_from, record_project
 )
 
 # 役割の場所
@@ -440,6 +440,15 @@ def test_anomaly_project(tmp_path: Path) -> None:
                   "anomaly_scorer.json", "anomaly_scores.csv",
                   "evaluations/anomaly_<分割>.json", "5 件"):
         assert words in readme, words
+    # 件数の上限は, 説明, ログ, config の注, README で表の名前と同じに呼ぶ
+    name = DECISION_FIELD_NAMES["capacity"]
+    config_text = (project / "configs" / "default" / "train.yaml").read_text(
+        encoding="utf-8"
+    )
+    assert script.count(name) >= 4 and name in config_text
+    assert f"既定は{name}" in readme and f"高い順に{name}" in readme
+    for text in (script, config_text, readme):
+        assert "確かめる件数の上限" not in text
     place = record_project(problem, project)["project"]["dataset"]
     assert place == str((project / "outputs/dataset").resolve())
 

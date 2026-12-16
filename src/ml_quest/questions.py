@@ -1,7 +1,8 @@
 from typing import Any
 
 from ml_quest.names import (
-    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
+    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
+    DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
     EFFECT_UNIT_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES, METRIC_NAMES,
     OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES, UPLIFT_LEARNER_NAMES,
     UPLIFT_OUTCOME_NAMES
@@ -455,7 +456,8 @@ FALLBACKS = [
 # when は他の欄の値で要るかが決まる欄. fits は合う役割 (方策でない効果の
 # 見積もりは配る判断だけ))
 DECISION_TYPES = [
-    {"value": "quantity", "label": "量を決める (仕入れ、補充、人員)",
+    {"value": "quantity",
+     "label": f"{DECISION_TYPE_NAMES['quantity']} (仕入れ、補充、人員)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": [
          {"key": "under_cost", "required": True,
           "label": f"{FIELDS['under_cost']} (欠品の粗利など)"},
@@ -466,7 +468,8 @@ DECISION_TYPES = [
          {"key": "step", "required": False,
           "label": f"{FIELDS['step']} (任意)"},
      ]},
-    {"value": "select", "label": "対象を選ぶ (引き止め、営業先)",
+    {"value": "select",
+     "label": f"{DECISION_TYPE_NAMES['select']} (引き止め、営業先)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": [
          {"key": "value", "required": True,
           "label": f"{FIELDS['value']} (行ごとに違えば列の名前)"},
@@ -498,8 +501,9 @@ DECISION_TYPES = [
          {"key": "budget_cost", "required": False,
           "label": f"{FIELDS['budget_cost']} (任意)"},
      ]},
-    {"value": "triage", "label": "振り分ける (当たりと見たものだけ行動する。"
-     "再検査、傘を持つ)",
+    {"value": "triage",
+     "label": f"{DECISION_TYPE_NAMES['triage']} (当たりと見たものだけ行動する。"
+              "再検査、傘を持つ)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": [
          {"key": "miss_cost", "required": True, "label": FIELDS["miss_cost"]},
          {"key": "false_alarm_cost", "required": True,
@@ -507,16 +511,19 @@ DECISION_TYPES = [
          {"key": "capacity", "required": False,
           "label": f"{FIELDS['capacity']} (任意)"},
      ]},
-    {"value": "none", "label": "意思決定しない (人が予測を見て決める)",
+    {"value": "none",
+     "label": f"{DECISION_TYPE_NAMES['none']} (人が予測を見て決める)",
      "fits": [{"role": "predict", "kinds": ["column"]}], "fields": []},
-    {"value": "treat", "label": "効果の上位から配る (クーポン、案内)",
+    {"value": "treat",
+     "label": f"{DECISION_TYPE_NAMES['treat']} (クーポン、案内)",
      "fits": [{"role": "effect", "policy": False, "varied": ["treat"]}],
      "fields": [
          {"key": "budget", "required": True,
           "label": f"{DECISION_TYPE_FIELD_NAMES['treat']['budget']} "
                    "(ガードレール指標。1 以上の整数)"},
      ]},
-    {"value": "price", "label": "利益が最も大きい値段を選ぶ (商品ごとの値段)",
+    {"value": "price",
+     "label": f"{DECISION_TYPE_NAMES['price']} (商品ごとの値段)",
      "fits": [{"role": "effect", "policy": False, "varied": ["price"]}],
      "fields": [
          {"key": "candidates", "required": True, "list": True,
@@ -526,8 +533,8 @@ DECISION_TYPES = [
           "label": f"{FIELDS['max_change']} (ガードレール指標。変える割合の"
                    "絶対値。1 割までなら 0.1)"},
      ]},
-    {"value": "order", "label": "損の比で発注の数を決める (商品ごとの予測期間"
-     "の発注)",
+    {"value": "order",
+     "label": f"{DECISION_TYPE_NAMES['order']} (商品ごとの予測期間の発注)",
      "fits": [{"role": "predict", "kinds": ["demand"]}], "fields": [
          {"key": "shortage_cost", "required": True,
           "label": f"{FIELDS['shortage_cost']} (1 つ足りないときの損。売り"
@@ -539,8 +546,8 @@ DECISION_TYPES = [
           "label": f"{FIELDS['max_order']} (ガードレール指標。保管場所の"
                    "上限。0 以上の数)"},
      ]},
-    {"value": "search", "label": "近い順に上位 K 件を返す (クエリの写真に似た"
-     "写真)",
+    {"value": "search",
+     "label": f"{DECISION_TYPE_NAMES['search']} (クエリの写真に似た写真)",
      "fits": [{"role": "rank", "methods": ["pretrained"]}], "fields": [
          {"key": "k", "required": True,
           "label": f"{FIELDS['k']} (問いごとの K。1 以上の整数。Recall@K と "
@@ -1312,8 +1319,10 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": "人が 1 回に確かめられる件数の上限はいくつですか (ガードレール指標)",
-     "help": "推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に人の確認に回す件数の上限 (1 以上の整数)。これを超えて回"
-             "すと確認しきれません。評価の "
+     "help": f"{FIELDS['capacity']} (人が 1 回に確認する件数) は、1 以上の"
+             "整数で書きます。推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に"
+             "この件数まで人の確認に回します。これを超えて回すと確認しきれ"
+             "ません。評価の "
              f"{METRIC_NAMES['precision_at_k']} もこの K で数えます。例: 20。"},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,
