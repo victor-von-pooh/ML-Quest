@@ -1072,12 +1072,13 @@ def clean_ratios(value: Any, key: str) -> Optional[list]:
     # 文字列はカンマで区切り, 並びの要素は数だけ (列の名前は書けない)
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
-    items = value.split(",") if isinstance(value, str) else value
+    listed = isinstance(value, str)
+    items = value.split(",") if listed else value
     if not isinstance(items, (list, tuple)):
         raise ValueError(f"{key}は数の並びで答えてください。")
     ratios = []
     for item in items:
-        number = clean_number(item, key)
+        number = ratio_number(item, key, listed)
         if number is None:
             raise ValueError(f"{key}に空の要素があります。")
         ratios.append(number)
@@ -1085,6 +1086,45 @@ def clean_ratios(value: Any, key: str) -> Optional[list]:
         return None
 
     return ratios
+
+
+def ratio_number(
+    item: Any, key: str, listed: bool
+) -> Optional[Union[int, float]]:
+    """
+    数の並びの 1 つの要素を数にする関数
+
+    Parameters
+    ----------
+    item: Any
+        要素 (数か, 数として読める文字列)
+    key: str
+        エラーの文で項目を指す名前 (「」で囲んだ問いの題など)
+    listed: bool
+        答えがカンマで区切った文字列か
+
+    Returns
+    ----------
+    number: Optional[Union[int, float]]
+        数 (空なら None)
+    """
+    # 文字列の答えで数として読めない要素は, 読点や全角のカンマ, 空白で区切った
+    # ことが多いので, 区切り方を添える (有限でない数などのエラーはそのまま)
+    try:
+        number = clean_number(item, key)
+    except ValueError:
+        if not listed:
+            raise
+        try:
+            float(str(item).strip())
+        except ValueError:
+            raise ValueError(
+                f"{key}は数を半角のカンマで区切って答えてください "
+                "(例: 0.1, 0.5)。"
+            ) from None
+        raise
+
+    return number
 
 
 def clean_amount(value: Any, key: str) -> Union[int, float, str, None]:
