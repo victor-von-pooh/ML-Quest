@@ -1,8 +1,11 @@
+import ast
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import sys
+from typing import Optional
 
 import pytest
 import yaml
@@ -337,6 +340,130 @@ def read_outcomes(run: Path, split: str) -> dict:
     return table["rows"][0]
 
 
+def read_decision(run: Path, split: str) -> list[dict]:
+    """
+    実験の損の差の表の行を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+    split: str
+        test か valid
+
+    Returns
+    ----------
+    rows: list[dict]
+        evaluations/decision_<分割>.json の行 (列の順も確かめる)
+    """
+    # 1 行が 1 つの相手
+    table = json.loads((run / "evaluations" / f"decision_{split}.json")
+                       .read_text(encoding="utf-8"))
+    assert table["name"] == f"decision_{split}"
+    assert table["split"] == split and table["kind"] == "table"
+    assert table["columns"] == [
+        "rows", "value", "trivial_name", "trivial_value", "diff_mean",
+        "diff_sd", "diff_counts", "better", "unit",
+    ]
+
+    return table["rows"]
+
+
+def expected_decision(
+    model: "torch.Tensor", rival: "torch.Tensor", name: str, better: str
+) -> dict:
+    """
+    行ごとの損得から, 損の差の表の 1 行に書くはずの値を数え直す関数
+
+    Parameters
+    ----------
+    model: torch.Tensor
+        行ごとの, モデルの答えどおりに行動した損得
+    rival: torch.Tensor
+        行ごとの, 相手の損得
+    name: str
+        相手の名前
+    better: str
+        損は lower, 得は higher
+
+    Returns
+    ----------
+    row: dict
+        表の 1 行 (diff_counts は読んだ並び. 解約の会員の表の数え方は人)
+    """
+    # 差の値ごとの行の数 (値は小数 9 桁に丸める)
+    diff = (model - rival).double()
+    counts: dict = {}
+    for value in diff.tolist():
+        key = round(value, 9)
+        counts[key] = counts.get(key, 0) + 1
+    row = {
+        "rows": len(diff), "value": pytest.approx(float(model.sum())),
+        "trivial_name": name,
+        "trivial_value": pytest.approx(float(rival.sum())),
+        "diff_mean": pytest.approx(float(diff.mean())),
+        "diff_sd": pytest.approx(float(diff.std())),
+        "diff_counts": [[pytest.approx(key), count]
+                        for key, count in sorted(counts.items())],
+        "better": better, "unit": "人",
+    }
+
+    return row
+
+
+def decision_values(
+    problem: dict, act: "torch.Tensor", actual: "torch.Tensor"
+) -> "torch.Tensor":
+    """
+    問題で決めた損得で, 行ごとの損 (振り分ける) か得 (対象を選ぶ) を
+    数え直す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    act: torch.Tensor
+        行動した行の目印
+    actual: torch.Tensor
+        正解が当たりのクラスの行の目印
+
+    Returns
+    ----------
+    values: torch.Tensor
+        行ごとの損か得
+    """
+    decision = problem["action"]["decision"]
+    act, actual = act.double(), actual.double()
+    if decision["type"] == "triage":
+        values = (decision["miss_cost"] * actual * (1 - act)
+                  + decision["false_alarm_cost"] * (1 - actual) * act)
+    else:
+        worth = decision["value"] * decision["effect"]
+        values = (worth * actual - decision["cost"]) * act
+
+    return values
+
+
+def decoded(rows: list[dict]) -> list[dict]:
+    """
+    損の差の表の行の diff_counts を, JSON の文字から並びに戻す関数
+
+    Parameters
+    ----------
+    rows: list[dict]
+        損の差の表の行
+
+    Returns
+    ----------
+    found: list[dict]
+        diff_counts を並びにした行
+    """
+    found = [dict(row, diff_counts=json.loads(row["diff_counts"]))
+             for row in rows]
+
+    return found
+
+
 @pytest.mark.parametrize("positive, written, threshold", [
     ("yes", '"yes"', "0.3125"), (None, "None", "None"),
     ("1.0", '"1"', "0.3125"),
@@ -383,15 +510,17 @@ def test_outcomes_positive_written(
     assert all(len(line) <= 79 for line in script.splitlines())
 
 
-@pytest.mark.parametrize("decision, threshold, inclusive", [
+@pytest.mark.parametrize("decision, threshold, inclusive, costs", [
     ({"type": "triage", "miss_cost": 5, "false_alarm_cost": 1},
-     "0.16666666666666666", "True"),
+     "0.16666666666666666", "True",
+     {"type": "triage", "miss_cost": 5.0, "false_alarm_cost": 1.0}),
     ({"type": "triage", "miss_cost": "miss", "false_alarm_cost": 1},
-     "None", "False"),
-    ({"type": "none"}, "None", "False"),
+     "None", "False", None),
+    ({"type": "none"}, "None", "False", None),
 ])
 def test_outcomes_threshold_written(
-    tmp_path: Path, decision: dict, threshold: str, inclusive: str
+    tmp_path: Path, decision: dict, threshold: str, inclusive: str,
+    costs: Optional[dict]
 ) -> None:
     """
     分類の雛形の見逃しと空振りの表の境目が, 推論の段階と同じ損の比から決まる
@@ -408,6 +537,9 @@ def test_outcomes_threshold_written(
         学習のスクリプトに書く境目の式
     inclusive: str
         学習のスクリプトに書く, 境目と等しい確率で行動するかの式
+    costs: Optional[dict]
+        学習のスクリプトに書く, 損の差の表に使う損得 (境目が決まらなければ
+        None で, 損の差の表を書かない)
 
     Returns
     ----------
@@ -421,6 +553,14 @@ def test_outcomes_threshold_written(
     compile(script, "train.py", "exec")
     assert f"THRESHOLD = {threshold}\n" in script
     assert f"THRESHOLD_INCLUSIVE = {inclusive}\n" in script
+    written = script.split("DECISION_COSTS = ", 1)[1].split("\n\n", 1)[0]
+    assert ast.literal_eval(written) == costs
+    # 「連絡をする」は行動しない言い方を作れないので「行動しない」
+    # (意思決定しない問題では行動の言い方を問わないので, 決まった名前)
+    if costs is not None:
+        assert ('ALWAYS_NAMES = ["いつも引き止めの連絡をする場合", '
+                '"いつも行動しない場合"]\n') in script
+        assert 'DECISION_UNIT = "人"\n' in script
     assert all(len(line) <= 79 for line in script.splitlines())
 
 
@@ -520,6 +660,27 @@ def test_trivial_classification(tmp_path: Path) -> None:
         "threshold": threshold,
     }
     assert not (run / "evaluations" / "target_errors_test.json").exists()
+
+    # 対象を選ぶ損得 (価値 24000, 効果 0.2, 費用 1500) で数えた得の差の
+    # 表. 相手はいつも連絡する場合と, いつも連絡しない場合 (「連絡をする」
+    # は行動しない言い方を作れないので「行動しない」)
+    model_gain = decision_values(problem, chosen, actual)
+    assert decoded(read_decision(run, "test")) == [
+        expected_decision(
+            model_gain,
+            decision_values(problem, torch.ones_like(actual), actual),
+            "いつも引き止めの連絡をする場合", "higher"
+        ),
+        expected_decision(
+            model_gain,
+            decision_values(problem, torch.zeros_like(actual), actual),
+            "いつも行動しない場合", "higher"
+        ),
+    ]
+    verdict = read_verdict(run)
+    assert verdict.measure == "decision"
+    assert verdict.metric_verdict is not None
+    assert verdict.metric_verdict.measure == "metric"
 
     # 学習の記録のテスト用の accuracy と同じ当たりの数, README の案内
     log = (run / "train.log").read_text(encoding="utf-8")
@@ -1007,6 +1168,86 @@ def test_trivial_classification_current(tmp_path: Path, named: bool) -> None:
         assert item["trivial_value"] == pytest.approx(trivial)
         assert item["diff_mean"] == pytest.approx(value - trivial)
         assert item["diff_sd"] >= 0
+
+
+def test_decision_table_triage_current(tmp_path: Path) -> None:
+    """
+    振り分ける損得の分類の雛形が, 損の差の表に, いつも行動する場合,
+    いつも行動しない場合, 今のやり方の 3 つの相手を書き, その数が学習した
+    モデルで数え直した値と合うことを確かめる関数 (PyTorch と段階のライブ
+    ラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 見逃しの損 5, 空振りの損 1 で, 今のやり方は電話したかの列
+    for name in TRAINING:
+        pytest.importorskip(name)
+    import torch
+    from ml_eda import load_dataset
+
+    problem = member_problem(tmp_path, "classification", called=True)
+    problem = answer(problem, "action.current", {"type": "column",
+                                                 "column": "called"})
+    problem["action"]["decision"] = {
+        "type": "triage", "miss_cost": 5, "false_alarm_cost": 1,
+    }
+    run = train_project(problem, tmp_path / "project", 0.2,
+                        ["trainer.epochs=2"])
+    script = (tmp_path / "project" / "train.py").read_text(encoding="utf-8")
+    assert '    "false_alarm_cost": 1.0\n' in script
+    # 今のやり方と比べる部分の関数と名前が重ならない
+    defined = re.findall(r"^def (\w+)\(", script, flags=re.MULTILINE)
+    assert len(defined) == len(set(defined))
+
+    # 答えは境目 (1 / (5 + 1)) 以上の確率で回す
+    dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
+    x, y = dataset.tensors("test")
+    with torch.no_grad():
+        output = trained_model(run)(x)
+    positive = dataset.info["classes"].index("yes")
+    probability = torch.nn.Softmax(dim=1)(output)[:, positive]
+    actual = y == positive
+    model_loss = decision_values(problem, probability >= 1 / 6, actual)
+    rows = decoded(read_decision(run, "test"))
+    assert rows[:2] == [
+        expected_decision(
+            model_loss,
+            decision_values(problem, torch.ones_like(actual), actual),
+            "いつも引き止めの連絡をする場合", "lower"
+        ),
+        expected_decision(
+            model_loss,
+            decision_values(problem, torch.zeros_like(actual), actual),
+            "いつも行動しない場合", "lower"
+        ),
+    ]
+
+    # 今のやり方は判定の表と同じ行 (元のデータの行とそろえられた行) で数える
+    current = read_trivial(run, "test")["rows"][1]
+    assert len(rows) == 3
+    assert rows[2]["trivial_name"] == current["trivial_name"]
+    assert rows[2]["rows"] == current["rows"]
+    assert rows[2]["better"] == "lower"
+    assert sum(count for _, count in rows[2]["diff_counts"]) == rows[2][
+        "rows"
+    ]
+    assert rows[2]["diff_mean"] == pytest.approx(
+        (rows[2]["value"] - rows[2]["trivial_value"]) / rows[2]["rows"]
+    )
+
+    # 判定は損の差の表で決める
+    verdict = read_verdict(run)
+    assert verdict.measure == "decision"
+    assert verdict.level in ("good", "unclear", "bad")
+    assert verdict.text is not None
+    assert verdict.text.startswith("問題の設定で決めた損得で数えると、")
 
 
 @pytest.mark.parametrize("case, low, high", [

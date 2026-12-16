@@ -11,13 +11,15 @@ from ml_quest.names import METRIC_NAMES
 
 # 名前の終わりに分割 (_test など. 分割の名前は _ を含まない) の付く評価
 SPLIT_EVALUATIONS = (
-    "trivial", "outcomes", "target_errors", "anomaly_scores", "anomaly_top",
-    "anomaly", "qini_curve", "uplift", "price", "demand_levels", "demand",
+    "trivial", "decision", "outcomes", "target_errors", "anomaly_scores",
+    "anomaly_top", "anomaly", "qini_curve", "uplift", "price",
+    "demand_levels", "demand",
 )
 
 # 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
 EVALUATION_TITLES = {
     "trivial": "比べる相手との比較",
+    "decision": "問題の設定の損得で数えた差",
     "outcomes": "当たり、見逃し、空振りの数",
     "target_errors": "予測する列ごとのずれ",
     "current_untested": "問題の設定で答えた比べる相手と比べなかった理由",
@@ -66,6 +68,17 @@ EVALUATION_COLUMN_NAMES = {
         "trivial_value": "相手の値",
         "diff_mean": "差の平均",
         "diff_sd": "差の標準偏差",
+    },
+    "decision": {
+        "rows": "数えた行の数",
+        "value": "モデルの答えどおりの損得",
+        "trivial_name": "比べる相手",
+        "trivial_value": "相手の損得",
+        "diff_mean": "差の平均",
+        "diff_sd": "差の標準偏差",
+        "diff_counts": "差の値ごとの行の数",
+        "better": "損得の向き",
+        "unit": "数え方",
     },
     "outcomes": {
         "rows": "行の数",

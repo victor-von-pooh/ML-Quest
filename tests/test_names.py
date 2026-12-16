@@ -404,6 +404,7 @@ def test_evaluation_kind():
     assert evaluation_kind("anomaly_valid") == "anomaly"
     assert evaluation_kind("demand_levels_test") == "demand_levels"
     assert evaluation_kind("trivial_valid") == "trivial"
+    assert evaluation_kind("decision_test") == "decision"
     assert evaluation_kind("trivial") is None
     assert evaluation_kind("other_test") is None
     for kind in EVALUATION_TITLES:
