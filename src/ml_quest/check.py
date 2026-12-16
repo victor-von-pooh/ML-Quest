@@ -2,7 +2,7 @@ import math
 import re
 from typing import Any, Optional
 
-from ml_quest.names import TASK_NAMES
+from ml_quest.names import DECISION_FIELD_NAMES, TASK_NAMES
 from ml_quest.parts import (
     PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
     part_key, part_name, part_outputs, part_problem, parts_of
@@ -44,6 +44,11 @@ EXPORTABLE_ERRORS = (
     f"{PART}.consumer", f"{PART}.downstream", f"{PART}.evaluation.link",
     f"{PART}.evaluation.current"
 )
+
+# 時系列の予測の何期先 (horizon) の名前. 持ち主は ML-EDA の PARAM_NAMES.
+# ML-Quest の中心は ML-EDA に依存しないのでコピーを置き, ML-EDA を入れた
+# 環境のテスト (tests/test_names.py) で同じことを確かめる
+HORIZON_NAME = "何期先"
 
 # 結論の文に使う言葉が空のとき, 確認に出す文. 対象を選ぶか振り分けるで出す
 # (推論の段階が, 結論と見込みの損を問題の言葉で書けないため). 文の末尾の
@@ -637,7 +642,7 @@ def check_task(problem: dict) -> list[dict]:
                              "相手をまとめる列が目的変数か時刻の列です。別の列を選んでください"))
 
     # 何期先と, 何期前まで分かるか (1 以上の整数)
-    for key, name in ((f"{PART}.horizon", "何期先"),
+    for key, name in ((f"{PART}.horizon", HORIZON_NAME),
                       (f"{PART}.available_lag", "何期前の分まで分かるか")):
         value = active_value(problem, key)
         if value is not None and not (
@@ -766,9 +771,9 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
         found.append(finding(
             "warning", "action.current",
             f"比べる相手の「{periods} 期前と同じ」は、決める時点でまだ分から"
-            f"ない値を使います。何期先が {horizon}、何期前の分まで分かるか"
-            f"が {lag} なので、k を {horizon + lag} 以上にすると、決める時点"
-            "で分かる値だけと比べられます。"
+            f"ない値を使います。{HORIZON_NAME}が {horizon}、何期前の分まで"
+            f"分かるかが {lag} なので、k を {horizon + lag} 以上にすると、"
+            "決める時点で分かる値だけと比べられます。"
         ))
 
     return found
@@ -2113,7 +2118,7 @@ def is_anomaly_part(problem: dict) -> bool:
 
 def check_anomaly(problem: dict) -> list[dict]:
     """
-    異常の検知の正解の出どころ, 出力の形, 列と件数の上限を確かめる関数
+    異常の検知の正解の出どころ, 出力の形, 列と回せる件数の上限を確かめる関数
 
     Parameters
     ----------
@@ -2186,7 +2191,7 @@ def check_anomaly(problem: dict) -> list[dict]:
             "位置を row_id の列にするので、行の id の列を答えてください"
         ))
 
-    # 人が確かめる件数の上限は 1 以上の整数
+    # 回せる件数の上限 (人が 1 回に確認する件数) は 1 以上の整数
     capacity = active_value(problem, f"{PART}.anomaly.capacity")
     if capacity is not None and (
         isinstance(capacity, bool) or not isinstance(capacity, (int, float))
@@ -2195,7 +2200,7 @@ def check_anomaly(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.anomaly.capacity",
-            "人が確認する件数の上限は 1 以上の整数にしてください"
+            f"{DECISION_FIELD_NAMES['capacity']}は 1 以上の整数にしてください"
         ))
 
     return found

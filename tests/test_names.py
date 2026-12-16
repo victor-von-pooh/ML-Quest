@@ -332,14 +332,27 @@ def test_decision_types_use_names():
 
 def test_anomaly_capacity_help_uses_name():
     """
-    異常の検知の件数の上限の問いの説明は, 振り分けの意思決定の capacity の
-    欄の名前を使う (推論パッケージにはその欄として渡るため)
+    異常の検知の件数の上限の問いの題と説明, Precision@K の選択肢は, 振り
+    分けの意思決定の capacity の欄の名前で呼ぶ (推論パッケージにはその欄
+    として渡るため)
     """
+    name = ml_quest.DECISION_FIELD_NAMES["capacity"]
     question = next(
         item for item in QUESTIONS_MODULE.QUESTIONS
         if item["id"].endswith("anomaly.capacity")
     )
-    assert ml_quest.DECISION_FIELD_NAMES["capacity"] in question["help"]
+    assert question["title"] == (
+        f"{name} (人が 1 回に確認する件数) はいくつですか (ガードレール指標)"
+    )
+    assert question["help"].startswith(f"{name}は、1 以上の整数で")
+    metric = next(item for item in QUESTIONS_MODULE.METRICS
+                  if item["value"] == "precision_at_k")
+    assert metric["label"] == f"Precision@K (K は{name}。大きいほど良い)"
+    # 古い呼び方は問いの文に残さない
+    for item in QUESTIONS_MODULE.QUESTIONS:
+        for text in (item.get("title", ""), item.get("help", "")):
+            assert "確かめる件数の上限" not in text
+            assert "確かめられる件数の上限" not in text
 
 
 def test_decision_field_name():
@@ -369,6 +382,9 @@ def test_level_names():
     )
 
     assert set(LEVEL_NAMES) == set(get_args(VerdictLevel))
+    # バッジの名前はパッケージからも読める (他の段階が写さずに読むため)
+    assert "LEVEL_BADGES" in ml_quest.__all__
+    assert ml_quest.LEVEL_BADGES is LEVEL_BADGES
     assert set(LEVEL_BADGES) == set(get_args(VerdictLevel))
     assert COLUMN_LABELS is LEVEL_NAMES
     assert LEVEL_NAMES["unclear"] == "差がはっきりしない"
@@ -487,6 +503,20 @@ def test_inference_cost_names_match():
         assert f"{key} ({name})" in errors
 
 
+def test_inference_triage_names_match():
+    """
+    ML-Inference の異常スコアの推論パッケージの振り分けの欄の名前は
+    DECISION_FIELD_NAMES の capacity と同じ (ML-Inference は ML-Quest に
+    依存できないのでコピーを持つ. 両方を入れた環境で, エラーの文に出る
+    名前も確かめる)
+    """
+    anomaly = pytest.importorskip("ml_inference.anomaly")
+    name = ml_quest.DECISION_FIELD_NAMES["capacity"]
+    assert anomaly.TRIAGE_NAMES["capacity"] == name
+    errors = " ".join(anomaly.check_anomaly_decision({"type": "triage"}))
+    assert f"capacity ({name}" in errors
+
+
 def test_eda_time_column_name_match():
     """
     時刻の列の候補の理由に出す名前は, ML-EDA の読み込みの設定
@@ -497,3 +527,15 @@ def test_eda_time_column_name_match():
 
     names = pytest.importorskip("ml_eda.names")
     assert TIME_COLUMN_NAME == names.OPTION_NAMES["time_column"]
+
+
+def test_eda_horizon_name_match():
+    """
+    何期先の確認のエラーの文に出す名前は, ML-EDA の horizon の名前と同じ
+    (ML-Quest の中心は ML-EDA に依存しないので, ML-EDA を入れた環境で
+    確かめる)
+    """
+    from ml_quest.check import HORIZON_NAME
+
+    names = pytest.importorskip("ml_eda.names")
+    assert HORIZON_NAME == names.PARAM_NAMES["horizon"]

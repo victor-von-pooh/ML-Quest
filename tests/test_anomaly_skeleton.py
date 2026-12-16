@@ -260,8 +260,10 @@ def test_anomaly_questions() -> None:
     for key, value, words in (
         ("anomaly.columns", ["temp", "is_anomaly"], "異常スコアに使う列にも"),
         ("anomaly.id", "is_anomaly", "異常の正解の列と同じ"),
-        ("anomaly.capacity", 0, "1 以上の整数"),
-        ("anomaly.capacity", 2.5, "1 以上の整数"),
+        ("anomaly.capacity", 0,
+         f"{DECISION_FIELD_NAMES['capacity']}は 1 以上の整数"),
+        ("anomaly.capacity", 2.5,
+         f"{DECISION_FIELD_NAMES['capacity']}は 1 以上の整数"),
         ("target.source", "column", "正解の出どころは"),
         ("output", "class", "出力の形は"),
     ):
