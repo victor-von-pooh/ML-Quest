@@ -89,6 +89,7 @@ from ml_quest.ready_skeleton import (
     READY_CONFIG, READY_SCRIPT, ready_config, ready_message, ready_readme,
     ready_script
 )
+from ml_quest.terms import negate, verb_of
 from ml_quest.uplift_skeleton import (
     UPLIFT_DATASET, UPLIFT_LIBRARIES, uplift_config, uplift_name,
     uplift_readme, uplift_script
@@ -1083,6 +1084,7 @@ def save_trivial(
     pred = output.argmax(dim=1)
     probability = nn.Softmax(dim=1)(output)
     save_outcomes(experiment, split, pred, probability, y, classes)
+    save_decision(experiment, split, probability, y, classes, current)
     save_untested(experiment, split, current)
     rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
@@ -1134,6 +1136,19 @@ POSITIVE_CLASS = $positive
 THRESHOLD = $threshold
 THRESHOLD_INCLUSIVE = $inclusive
 
+# 問題で決めた損得 (振り分けるは見逃しと空振りの損, 対象を選ぶは価値, 効果,
+# 費用). 損の差の表 (evaluations/decision_<分割>.json) を書くのに使う.
+# 境目が決まらなければ None で, 損の差の表は書かない
+DECISION_COSTS = $costs
+
+# 損の差の表の, いつも行動する相手といつも行動しない相手の名前と, 行の
+# 数え方 (問題で答えた行動の言い方と対象の数え方から. 無ければ None)
+ALWAYS_NAMES = $always
+DECISION_UNIT = $unit
+
+# 損の差の表に差の値ごとの行の数を書く, 値の種類の上限
+MAX_DIFF_KINDS = 64
+
 
 def save_outcomes(
     experiment: Experiment, split: str, pred: torch.Tensor,
@@ -1167,10 +1182,7 @@ def save_outcomes(
     """
     # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書く (2 クラス
     # なのに当たりのクラスが無ければ, 書かない理由を train.log に)
-    names = [
-        str(int(value)) if isinstance(value, float) and value.is_integer()
-        else str(value) for value in classes
-    ]
+    names = class_names(classes)
     if POSITIVE_CLASS is None or len(names) != 2 or y.shape[0] == 0:
         return
     if POSITIVE_CLASS not in names:
@@ -1187,10 +1199,7 @@ def save_outcomes(
         chosen = pred == number
         rule = "予測が最も大きいクラスを答えとした"
     else:
-        positive = probability[:, number]
-        chosen = positive >= THRESHOLD if THRESHOLD_INCLUSIVE else (
-            positive > THRESHOLD
-        )
+        chosen = act_rows(probability[:, number])
         rule = (f"当たりのクラスの確率が {THRESHOLD:.1%} "
                 f"{'以上' if THRESHOLD_INCLUSIVE else 'より大きい'}行を"
                 "当たりのクラスと答えた (問題の損得から決めた境目)")
@@ -1211,6 +1220,201 @@ def save_outcomes(
         "が当たりのクラス (見逃し)、false_alarm は答えだけが当たりのクラス "
         "(空振り)、pass はどちらも当たりのクラスでない行。threshold は答え"
         "を決めた確率の境目 (無ければ null)。"
+    )
+
+
+def class_names(classes: list) -> list[str]:
+    """
+    データセットのクラスを, 当たりのクラス (POSITIVE_CLASS) と比べる文字に
+    する関数
+
+    Parameters
+    ----------
+    classes: list
+        データセットのクラス (番号の順)
+
+    Returns
+    ----------
+    names: list[str]
+        クラスの文字 (整数で表せる値 (1.0 など) は整数の形の文字)
+    """
+    names = [
+        str(int(value)) if isinstance(value, float) and value.is_integer()
+        else str(value) for value in classes
+    ]
+
+    return names
+
+
+def act_rows(positive: torch.Tensor) -> torch.Tensor:
+    """
+    当たりのクラスの確率と境目 (THRESHOLD) から, 行動する行を決める関数
+
+    Parameters
+    ----------
+    positive: torch.Tensor
+        行ごとの当たりのクラスの確率
+
+    Returns
+    ----------
+    chosen: torch.Tensor
+        行動する行の目印 (推論の段階と同じ境目. 振り分けるは境目以上,
+        対象を選ぶは境目より大きい確率)
+    """
+    chosen = positive >= THRESHOLD if THRESHOLD_INCLUSIVE else (
+        positive > THRESHOLD
+    )
+
+    return chosen
+
+
+def decision_losses(act: torch.Tensor, actual: torch.Tensor) -> torch.Tensor:
+    """
+    行ごとに, 行動したかと正解から, 問題で決めた損得を求める関数
+
+    Parameters
+    ----------
+    act: torch.Tensor
+        行動した行の目印
+    actual: torch.Tensor
+        正解が当たりのクラスの行の目印
+
+    Returns
+    ----------
+    values: torch.Tensor
+        振り分けるは損 (見逃しは見逃しの損, 空振りは空振りの損), 対象を
+        選ぶは得 (行動した行で, 価値 × 効果 × 当たりか − 費用. 行動しない
+        行は 0)
+    """
+    act, actual = act.double(), actual.double()
+    if DECISION_COSTS["type"] == "triage":
+        values = (DECISION_COSTS["miss_cost"] * actual * (1 - act)
+                  + DECISION_COSTS["false_alarm_cost"] * (1 - actual) * act)
+    else:
+        worth = DECISION_COSTS["value"] * DECISION_COSTS["effect"]
+        values = (worth * actual - DECISION_COSTS["cost"]) * act
+
+    return values
+
+
+def decision_row(
+    model: torch.Tensor, rival: torch.Tensor, name: str
+) -> dict:
+    """
+    モデルの答えどおりの損得と, 相手の損得から, 損の差の表の 1 行を作る
+    関数
+
+    Parameters
+    ----------
+    model: torch.Tensor
+        行ごとの, モデルの答えどおりに行動した損得
+    rival: torch.Tensor
+        行ごとの, 相手の損得 (model と同じ行)
+    name: str
+        相手の名前
+
+    Returns
+    ----------
+    row: dict
+        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
+        (n − 1 で割る. 1 行なら None), diff_counts (差の値と行の数の組の
+        並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の種類が
+        MAX_DIFF_KINDS を超えれば None), better, unit
+    """
+    # 行ごとの差 (モデル − 相手) と, 差の値ごとの行の数
+    diff = model - rival
+    values, counts = torch.unique(torch.round(diff, decimals=9),
+                                  return_counts=True)
+    pairs = None
+    if values.numel() <= MAX_DIFF_KINDS:
+        # 評価の表の値は数か文字なので, 並びは JSON の文字にする
+        pairs = "[" + ", ".join(
+            f"[{float(value)!r}, {int(count)}]"
+            for value, count in zip(values, counts)
+        ) + "]"
+    row = {
+        "rows": int(diff.shape[0]), "value": float(model.sum()),
+        "trivial_name": name, "trivial_value": float(rival.sum()),
+        "diff_mean": float(diff.mean()),
+        "diff_sd": float(diff.std()) if diff.shape[0] > 1 else None,
+        "diff_counts": pairs,
+        "better": "lower" if DECISION_COSTS["type"] == "triage" else "higher",
+        "unit": DECISION_UNIT,
+    }
+
+    return row
+
+
+def save_decision(
+    experiment: Experiment, split: str, probability: torch.Tensor,
+    y: torch.Tensor, classes: list, current: Optional[dict]
+) -> None:
+    """
+    モデルの答えどおりに行動した損得と比べる相手の損得の差を, 損の差の
+    表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
+
+    行動は推論の段階と同じ境目 (THRESHOLD) で決める. 相手は, いつも行動
+    する場合, いつも行動しない場合と, 今のやり方 (比べられる場合. 元の
+    データの行とそろえられた行だけで数える). 損得が数で決まらないか, 2
+    クラスで当たりのクラスがクラスに無いか, 行が無ければ書かない
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    split: str
+        評価した分割 (test か valid)
+    probability: torch.Tensor
+        クラスごとの確率 (行の数, クラスの数)
+    y: torch.Tensor
+        正解のクラス番号
+    classes: list
+        データセットのクラス (番号の順)
+    current: Optional[dict]
+        今のやり方 (分割ごとの選んだクラスの番号 splits と, 表に書く呼び方
+        label)
+
+    Returns
+    ----------
+    None
+    """
+    # 損得と境目が決まり, 当たりのクラスがクラスにある場合だけ
+    names = class_names(classes)
+    if (
+        DECISION_COSTS is None or THRESHOLD is None or len(names) != 2
+        or POSITIVE_CLASS not in names or y.shape[0] == 0
+    ):
+        return
+    number = names.index(POSITIVE_CLASS)
+    actual = y == number
+    model = decision_losses(act_rows(probability[:, number]), actual)
+
+    # いつも行動する相手と, いつも行動しない相手
+    always, never = ALWAYS_NAMES
+    rows = [
+        decision_row(model, decision_losses(torch.ones_like(actual), actual),
+                     always),
+        decision_row(model, decision_losses(torch.zeros_like(actual),
+                                            actual), never),
+    ]
+
+    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    found = (current or {}).get("splits", {}).get(split)
+    if found is not None and bool(found.notna().any()):
+        keep = torch.tensor(found.notna().to_numpy())
+        base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
+        rows.append(decision_row(
+            model[keep], decision_losses(base == number, actual[keep]),
+            current["label"]
+        ))
+    kind = "損" if DECISION_COSTS["type"] == "triage" else "得"
+    save_evaluation(
+        experiment, f"decision_{split}", rows, split,
+        description=f"{TRIVIAL_SPLITS[split]}の分割で、問題で決めた損得で"
+        f"数えた{kind}。value はモデルの答えどおりに行動した{kind}の合計、"
+        f"trivial_value は相手の{kind}の合計。diff_mean と diff_sd は行ごと"
+        "の差 (モデル − 相手) の平均と標準偏差、diff_counts は差の値と行の"
+        "数の組。1 行が 1 つの相手です。"
     )
 $baseline
 '''
@@ -1809,6 +2013,89 @@ def outcome_threshold(decision: Optional[dict]) -> Optional[dict]:
     return threshold
 
 
+def decision_costs(decision: Optional[dict]) -> Optional[dict]:
+    """
+    分類の雛形が損の差の表を書くのに使う, 問題で決めた損得を返す関数
+
+    Parameters
+    ----------
+    decision: Optional[dict]
+        受け渡しの推論の意思決定 (損得と制約に直すところが残れば None)
+
+    Returns
+    ----------
+    costs: Optional[dict]
+        振り分けるは type, miss_cost, false_alarm_cost. 対象を選ぶ (効果は
+        防げる割合) は type, value, effect, cost. 見逃しと空振りの表の境目
+        (outcome_threshold) が決まらなければ None
+    """
+    # 境目が当たりの確率で決まる型だけ (損得は数. 列の名前なら境目が無い)
+    if outcome_threshold(decision) is None or decision is None:
+        return None
+    names = {
+        "triage": ("miss_cost", "false_alarm_cost"),
+        "select": ("value", "effect", "cost"),
+    }.get(str(decision.get("type")))
+    if names is None:
+        return None
+    costs = {"type": decision["type"]}
+    costs.update({name: float(decision[name]) for name in names})
+
+    return costs
+
+
+def always_names(problem: dict) -> tuple[str, str]:
+    """
+    損の差の表の, いつも行動する相手といつも行動しない相手の名前を返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    names: tuple[str, str]
+        行動の言い方 (action.terms.action) から作る「いつも<行動>場合」と
+        「いつも<行動しない>場合」. 言い方が無ければ「行動する」, 行動
+        しない言い方を作れなければ「行動しない」で作る
+    """
+    # 結論の文と同じ行動の言い方 (頭の助詞を除く)
+    action = active_value(problem, "action.terms.action")
+    verb = verb_of(action) if isinstance(action, str) else ""
+    negative = negate(verb) if verb else None
+    names = (f"いつも{verb or '行動する'}場合",
+             f"いつも{negative or '行動しない'}場合")
+
+    return names
+
+
+def decision_unit(problem: dict) -> Optional[str]:
+    """
+    損の差の表の, 行の数え方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    unit: Optional[str]
+        行動の対象の数え方 (action.terms.unit). 行動の言い方も答えたとき
+        だけ使う決まりなので, 言い方が無ければ None
+    """
+    action = active_value(problem, "action.terms.action")
+    unit = active_value(problem, "action.terms.unit")
+    if not (isinstance(action, str) and action.strip()):
+        return None
+    if not (isinstance(unit, str) and unit.strip()):
+        return None
+
+    return unit.strip()
+
+
 def literal(value: Any) -> str:
     """
     値を, 学習のスクリプトに書ける Python の式にする関数
@@ -2058,7 +2345,10 @@ def training_script(
             )),
             inclusive=literal(
                 threshold is not None and threshold["inclusive"]
-            )
+            ),
+            costs=literal(decision_costs(inference["decision"])),
+            always=literal(always_names(problem)),
+            unit=literal(decision_unit(problem))
         )
         scaling = "分類は番号のまま"
         scale_lines = "    center, scale = 0.0, 1.0"
