@@ -156,9 +156,24 @@ def test_demand_answer() -> None:
     with pytest.raises(ValueError) as error:
         answer(demand_problem(), f"{PART}.demand.levels", "0.1, 0.9, ")
     assert str(error.value) == f"「{title}」に空の要素があります。"
-    with pytest.raises(ValueError, match=f"「{title}」は数で") as error:
+    hint = (f"「{title}」は数を半角のカンマで区切って答えてください "
+            "(例: 0.1, 0.5)。")
+    # 半角のカンマで区切って数でない要素があるときは, 元の文のまま
+    with pytest.raises(ValueError) as error:
         answer(demand_problem(), f"{PART}.demand.levels", "a, 0.5")
+    assert str(error.value) != hint
+    assert str(error.value).startswith(f"「{title}」")
     assert PART not in str(error.value)
+
+    # 読点や全角のカンマで区切ると, 区切り方を添えた文になる
+    for levels in ("0.1、0.5、0.9", "0.1，0.5", "0.1 0.5"):
+        with pytest.raises(ValueError) as error:
+            answer(demand_problem(), f"{PART}.demand.levels", levels)
+        assert str(error.value) == hint
+
+    # 数として読めるが有限でない要素は, 元の文のまま
+    with pytest.raises(ValueError, match=f"「{title}」は有限の数で"):
+        answer(demand_problem(), f"{PART}.demand.levels", "0.1, inf")
 
 
 def test_demand_check() -> None:
