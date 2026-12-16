@@ -432,11 +432,22 @@ SIMULATORS = [
      "他のツール)"},
 ]
 
-# 方策が守りを外れたときの動き (名前は ML-Found の make_guards の fallback)
+# 方策が守りを外れたときの動きの名前 (値は ML-Found の make_guards の
+# fallback). 持ち主は ML-Inference の FALLBACK_NAMES. ML-Quest は
+# ML-Inference に依存できないので写しを置き, 両方を入れた環境のテストで
+# 同じことを確かめる
+FALLBACK_NAMES = {
+    "stop": "止める",
+    "handover": "元の制御に戻す",
+    "action": "決めた行動にする",
+}
+
+# 方策が守りを外れたときの動き
 FALLBACKS = [
-    {"value": "stop", "label": "その場で止める"},
-    {"value": "handover", "label": "元の制御 (今のやり方) に戻す"},
-    {"value": "action", "label": "決めた行動にする"},
+    {"value": "stop", "label": FALLBACK_NAMES["stop"]},
+    {"value": "handover",
+     "label": f"{FALLBACK_NAMES['handover']} (今のやり方)"},
+    {"value": "action", "label": FALLBACK_NAMES["action"]},
 ]
 
 # 意思決定の型と, 型ごとの欄 (画面はこれだけで描く. 項目は ML-Inference の
@@ -680,23 +691,42 @@ BASELINE_TYPES = [
                  "required": True}]},
 ]
 
-# 受け渡しのデータの分析の分割の名前 (handoff の data.split. ML-EDA の
-# split の method). grouped は相手をまとめる列の同じ値を同じ分割に入れるか
+# データの分析の分割のしかたの名前 (handoff の data.split. ML-EDA の split の
+# method). 持ち主は ML-EDA の SPLIT_METHOD_NAMES. ML-Quest の中心は ML-EDA に
+# 依存しないので写しを置き, ML-EDA を入れた環境のテストで同じことを確かめる
+SPLIT_NAMES = {
+    "random": "無作為",
+    "stratified": "層化",
+    "time": "時刻の順",
+    "group": "グループごと",
+    "group_time": "グループと時刻の組",
+    "stratified_group": "グループの層化",
+    "none": "分けない",
+}
+
+# 受け渡しのデータの分析の分割 (選択肢の名前は SPLIT_NAMES に説明を添えたもの).
+# grouped は相手をまとめる列の同じ値を同じ分割に入れるか
 SPLITS = [
-    {"value": "time", "label": "時刻の順 (後ろの期間を検証用とテスト用に)",
+    {"value": "time",
+     "label": f"{SPLIT_NAMES['time']} (後ろの期間を検証用とテスト用に)",
      "grouped": False},
-    {"value": "group", "label": "相手ごと (同じ相手は同じ分割に)",
+    {"value": "group",
+     "label": f"{SPLIT_NAMES['group']} (同じ相手の行は同じ分割に)",
      "grouped": True},
-    {"value": "random", "label": "無作為", "grouped": False},
-    {"value": "stratified", "label": "層別 (クラスの割合をそろえて無作為に)",
+    {"value": "random", "label": SPLIT_NAMES["random"], "grouped": False},
+    {"value": "stratified",
+     "label": f"{SPLIT_NAMES['stratified']} (クラスの割合をそろえて無作為に)",
      "grouped": False},
     {"value": "group_time",
-     "label": "相手ごとと時刻の順 (後から現れた相手を検証用とテスト用に)",
+     "label": f"{SPLIT_NAMES['group_time']} (後から現れた相手を検証用と"
+              "テスト用に)",
      "grouped": True},
     {"value": "stratified_group",
-     "label": "相手ごとの層別 (同じ相手は同じ分割に、クラスの割合をそろえて"
-     "。分類だけ)", "grouped": True},
-    {"value": "none", "label": "分けない (全て学習用)", "grouped": False},
+     "label": f"{SPLIT_NAMES['stratified_group']} (同じ相手の行は同じ分割に、"
+              "クラスの割合をそろえて。分類だけ)",
+     "grouped": True},
+    {"value": "none", "label": f"{SPLIT_NAMES['none']} (全て学習用)",
+     "grouped": False},
 ]
 
 # バージョン 1 のファイルで書ける指標

@@ -74,7 +74,8 @@ from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
 from ml_quest.questions import (
-    METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES, TARGET_SOURCES
+    METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES, SPLIT_NAMES,
+    TARGET_SOURCES
 )
 from ml_quest.ready_group_skeleton import (
     READY_GROUP_PHOTOS, ready_group_config, ready_group_message,
@@ -2438,11 +2439,12 @@ def project_readme(
                      "結論にも同じ注意が出る.")
 
     # 次にすること (受け渡しの値を各段階で選ぶ)
-    split = {"time": "時刻の順 (後の期間を検証用とテスト用に)",
-             "group": f"相手ごと (`{data.get('group_column')}` の同じ値を"
-                      "同じ分割に)",
-             "stratified": "層別 (クラスの割合をそろえて)"}.get(
-                 data["split"], "無作為")
+    split = {"time": f"{SPLIT_NAMES['time']} (後の期間を検証用とテスト用に)",
+             "group": f"{SPLIT_NAMES['group']} "
+                      f"(`{data.get('group_column')}` の同じ値を同じ分割に)",
+             "stratified": f"{SPLIT_NAMES['stratified']} "
+                           "(クラスの割合をそろえて)"}.get(
+                 data["split"], SPLIT_NAMES["random"])
     lines += [
         "", "## 次にすること", "",
         "学習に必要なもの (ML-Found と, `configs/default/train.yaml` の "
