@@ -94,6 +94,9 @@ LEVERS_TITLE = BY_ID["decomposition"]["title"]
 # 桁区切りのカンマ付きの数 (1,200,000 など)
 GROUPED_NUMBER = re.compile(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$")
 
+# 数の並びを半角のカンマ以外で区切った目印 (読点, 全角のカンマ, 空白)
+OTHER_SEPARATORS = re.compile(r"[、，\s]")
+
 # 数として読まない文字 (無限大と非数)
 NOT_NUMBERS = {"nan", "inf", "+inf", "-inf", "infinity", "-infinity"}
 
@@ -1108,15 +1111,17 @@ def ratio_number(
     number: Optional[Union[int, float]]
         数 (空なら None)
     """
-    # 文字列の答えで数として読めない要素は, 読点や全角のカンマ, 空白で区切った
-    # ことが多いので, 区切り方を添える (有限でない数などのエラーはそのまま)
+    # 文字列の答えで, 数として読めない要素に読点, 全角のカンマ, 空白が入って
+    # いれば, 半角のカンマ以外で区切ったので区切り方を添える (他のエラーは
+    # そのまま)
     try:
         number = clean_number(item, key)
     except ValueError:
-        if not listed:
+        text = str(item).strip()
+        if not listed or OTHER_SEPARATORS.search(text) is None:
             raise
         try:
-            float(str(item).strip())
+            float(text)
         except ValueError:
             raise ValueError(
                 f"{key}は数を半角のカンマで区切って答えてください "
