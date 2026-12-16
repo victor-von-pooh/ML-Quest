@@ -38,6 +38,12 @@ SERIES_UNIQUE = 50
 # 分類の目的の列の候補とする, 値の種類の上限
 CLASS_UNIQUE = 20
 
+# 時刻の列の候補の理由に出す, 読み込みの設定 time_column の名前. 持ち主は
+# ML-EDA の OPTION_NAMES. ML-Quest の中心は ML-EDA に依存しないのでコピーを
+# 置き, ML-EDA を入れた環境のテスト (tests/test_names.py) で同じことを
+# 確かめる
+TIME_COLUMN_NAME = "日時の列"
+
 # 問題の設定に関わる ML-EDA の気付き (重大度はそのまま)
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
@@ -1332,7 +1338,8 @@ def suggestions_of(
 
     # 時刻の列, 系列を分ける列, 使ってはいけない列
     if times:
-        items.append(suggestion(f"{PART}.time_column", times, "日時の列"))
+        items.append(suggestion(f"{PART}.time_column", times,
+                                TIME_COLUMN_NAME))
     if series:
         items.append(suggestion(
             f"{PART}.series_by", series,
