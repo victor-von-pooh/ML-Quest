@@ -999,6 +999,148 @@ def test_trivial_forecast_rivals(tmp_path: Path) -> None:
     assert not (run / "evaluations" / "current_untested.json").exists()
 
 
+def write_sales_slips(root: Path) -> Path:
+    """
+    1 日に 2 枚の売上の伝票があり, 売れなかった日の伝票が無い表の CSV を
+    作る関数
+
+    Parameters
+    ----------
+    root: Path
+        書き出す場所
+
+    Returns
+    ----------
+    path: Path
+        CSV のファイル (2 店 × 2 品の 40 日. 1 日の売れた数は曜日で決まり,
+        日曜は伝票が無い. 計画の列 plan は伝票ごとの売れた数と同じ値で,
+        客数の列 customers は売れた数の 3 倍)
+    """
+    # 伝票ごとに売れた数を 2 つに分ける (日ごとの合計は 10 + 曜日)
+    pd = pytest.importorskip("pandas")
+    rows = []
+    for day in pd.date_range("2025-01-01", periods=40):
+        if day.day_of_week == 6:
+            continue
+        for store in ("east", "west"):
+            for item in ("a", "b"):
+                sold = 10 + day.day_of_week
+                for part in (sold // 2, sold - sold // 2):
+                    rows.append({
+                        "date": day.strftime("%Y-%m-%d"), "store": store,
+                        "item": item, "sales": part, "plan": part,
+                        "temperature_forecast": 15.0, "promo": 0,
+                        "customers": part * 3,
+                    })
+    path = root / "source" / "slips.csv"
+    path.parent.mkdir()
+    pd.DataFrame(rows).to_csv(path, index=False)
+
+    return path
+
+
+@pytest.mark.parametrize("unshaped", [None, "aggregate_rows", "fill_dates"])
+def test_baseline_with_shaped_rows(
+    tmp_path: Path, unshaped: Optional[str]
+) -> None:
+    """
+    レシピの先頭に行の集計と, 記録の無い日の 0 埋めがある時系列の予測で,
+    整えた表の行で今のやり方と比べることを確かめる関数 (PyTorch と段階の
+    ライブラリが無ければ飛ばす). 今のやり方の列を集計しなければ比べず,
+    0 で埋めなければ足した日の行を比べる行から外す
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    unshaped: Optional[str]
+        今のやり方の列 plan を columns から外す手順 (None なら外さない)
+
+    Returns
+    ----------
+    None
+    """
+    # 伝票を日ごとに集計し, 日曜を 0 で埋めた売れた数の 3 日先を当てる.
+    # 今のやり方は計画の列 (集計と 0 埋めで売れた数と同じ値になる)
+    for name in TRAINING:
+        pytest.importorskip(name)
+    eda = pytest.importorskip("ml_eda")
+
+    problem = answer(example_problem("総菜を作る量"), "ml.parts.0.horizon", 3)
+    problem = attach_data(problem, str(write_sales_slips(tmp_path)),
+                          copy_to=str(tmp_path / "copies"))
+    set_value(problem, "data.interval_seconds", 86400)
+    problem = answer(problem, "action.current", {"type": "column",
+                                                 "column": "plan"})
+    project = tmp_path / "project"
+    make_project(problem, project, accept_errors=True)
+    start = recipe_from(problem)
+    recipe = start["recipe"]
+    shape = [
+        {"op": "aggregate_rows", "by": ["store", "item", "date"],
+         "time": "date", "columns": ["sales", "plan", "customers"],
+         "how": "sum"},
+        {"op": "fill_dates", "by": ["store", "item"], "time": "date",
+         "columns": ["sales", "plan", "customers"]},
+    ]
+    for step in shape:
+        if step["op"] == unshaped:
+            step["columns"] = ["sales", "customers"]
+    recipe["steps"] = [*shape, *recipe["steps"],
+                       {"op": "one_hot", "columns": ["store", "item"]}]
+    recipe["split"]["test"] = 0.2
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    places = record_project(problem, project)["project"]
+    eda.export_dataset(data, recipe, Path(places["dataset"]))
+    inputs = eda.model_inputs(Path(places["dataset"]))
+    size = [2, *inputs["inputs"][0]["shape"][1:]]
+    spec = {
+        "format_version": 1, "name": "linear",
+        "inputs": {"x": {"shape": size}},
+        "nodes": {"head": {"unit": "nn.Linear", "inputs": "x",
+                           "params": {"in_features": size[1],
+                                      "out_features": inputs["outputs"]}}},
+        "outputs": {"y": "head"},
+    }
+    Path(places["model_spec"]).write_text(yaml.safe_dump(spec),
+                                          encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=2"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    run = sorted((project / "outputs").glob("*/*/*"))[0]
+    log = (run / "train.log").read_text(encoding="utf-8")
+
+    # 集計しない計画は伝票ごとに値が違う (売れた数が奇数の日) ので比べない
+    if unshaped == "aggregate_rows":
+        assert ("今のやり方とは比べません: 今のやり方の列 plan が, 行の集計"
+                "で集計する列に入っておらず, まとめる行の中で値が違います "
+                "(集計する列に足すと比べます)") in log
+        assert not (run / "evaluations" / "baseline_test.json").exists()
+        return
+    assert "今のやり方とは比べません" not in log
+
+    # 整えた表の行で比べ, 計画は売れた数と同じなので誤差は 0 (元の伝票の
+    # 行の値を使うと, 行の数が合わないか, ずれた値になる). 0 で埋めない
+    # 計画は, 答えの日が足した日曜の行を外す (前の日の値で比べない. 分割
+    # によっては無い)
+    filled = "記録の無い日の 0 埋めで足した"
+    assert (filled in log) == (unshaped == "fill_dates")
+    counts = []
+    for split in ("valid", "test"):
+        path = run / "evaluations" / f"baseline_{split}.json"
+        baseline = json.loads(path.read_text(encoding="utf-8"))["rows"][0]
+        assert 0 < baseline["rows"] <= baseline["split_rows"]
+        assert baseline["mae_baseline"] == 0
+        counts.append(baseline["split_rows"] - baseline["rows"])
+    assert (sum(counts) > 0) == (unshaped == "fill_dates")
+    assert not (run / "evaluations" / "current_untested.json").exists()
+
+
 def test_multi_target_regression(tmp_path: Path) -> None:
     """
     目的変数の他にもまとめて予測する列を答えた回帰の雛形が, 正解の列ごと
