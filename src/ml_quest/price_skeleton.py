@@ -121,37 +121,38 @@ EVALUATION_BETTER = {"mae": "lower", "rmse": "lower",
 SPLITS = ("valid", "test")
 
 # 損の差の表 (evaluations/decision_<分割>.json) の相手の名前と説明, 判定に
-# 要る選んだ値段か今の値段の記録の行の数 (diff_counts の無い表の下限),
-# 差の値ごとの行の数を書く値の種類の上限
+# 要る選んだ値段か今の値段の記録の行の数 (diff_counts の無い表の下限)
 CURRENT_NAME = "今の値段のまま売る場合"
 DECISION_TEXT = (
     "問題の設定で決めた損得 (記録の値段と売れた数から数え直した利益) で"
-    "数えた差の表です。{split}の分割の行で、記録の値段が当たる候補の出る"
-    "割合の逆数で重みを付けて数えました。value は選んだ値段で売った場合の"
+    "数えた差の表です。{split}の分割の行で、記録の値段が当たる候補が"
+    "選ばれる確率の逆数で重みを付けて数えました。value は選んだ値段で売った"
+    "場合の"
     "利益の見積もり、trivial_value は今の値段のまま売る場合の利益の見積もり"
     "。diff_mean と diff_sd は行ごとの差 (モデル − 相手) の平均と標準偏差"
-    "、diff_counts は差の値と行の数の組。reason は判定できない理由です。"
+    "。reason は判定できない理由です。"
 )
 DECISION_MIN_ROWS = 30
-MAX_DIFF_KINDS = 64
 
 # 損の差の表で判定できない理由 (画面に出す文)
 NO_PRODUCT_REASON = (
     "商品の id の列が無いので、記録の値段を今の値段と比べられず、判定"
-    "できません。"
+    "できません。商品の id の列があるデータで、もう一度学習してください。"
 )
 BAD_PROFIT_REASON = (
     "記録の値段か売れた数に、利益を数えられない値 (0 以下の値段や負の売れた"
-    "数など) があるので判定できません。"
+    "数など) があるので判定できません。その行を直したデータで、もう一度"
+    "学習してください。"
 )
 FEW_PRODUCTS_REASON = (
-    "選んだ値段と今の値段の両方の記録がある商品が、{total} 商品のうち "
-    "{counted} 商品で、半分に満たないので判定できません。"
+    "選んだ値段と今の値段の記録がある商品は、{total} 商品のうち {counted} "
+    "商品でした。半分に満たないので判定できません。値段をいろいろに変えて"
+    "売った記録が多いデータで、もう一度学習してください。"
 )
 FEW_ROWS_REASON = (
-    "選んだ値段と今の値段の両方の記録がある {counted} 商品 ({total} "
-    "商品のうち) で、2 つの値段の記録が合わせて {rows} 行しかなく、"
-    "{least} 行に満たないので判定できません。"
+    "選んだ値段と今の値段の記録がある商品は、{total} 商品のうち {counted} "
+    "商品でした。その記録は合わせて {rows} 行で、{least} 行に満たないので"
+    "判定できません。記録がもっと多いデータで、もう一度学習してください。"
 )
 '''
 
@@ -1111,7 +1112,8 @@ def decision_row(
     rival: float
         今の値段のまま売る場合の利益の見積もり (判定できなければ nan)
     diff: Optional[np.ndarray]
-        行ごとの重みを掛けた差 (モデル − 相手. 判定できなければ None)
+        行ごとの重みを掛けた, 中心化した差の項 (モデル − 相手. 判定
+        できなければ None)
     where: Optional[str]
         数えた所の言い方 (数の前に置く句)
     reason: Optional[str]
@@ -1121,18 +1123,11 @@ def decision_row(
     ----------
     row: dict
         rows, value, trivial_name, trivial_value, diff_mean, diff_sd
-        (n − 1 で割る. 1 行以下なら None), diff_counts (差の値と行の数の
-        組の並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の
-        種類が MAX_DIFF_KINDS を超えれば None), better, unit, where,
-        reason
+        (n − 1 で割る. 1 行以下なら None), diff_counts (いつも None.
+        行ごとの差は 0 の周りで対称にならないので, 並べ替え検定に回さず
+        差の平均を正規分布で見る), better, unit, where, reason
     """
-    # 差の値ごとの行の数 (評価の表の値は数か文字なので, JSON の文字)
-    pairs = None
-    if diff is not None and len(diff):
-        values, counts = np.unique(np.round(diff, 9), return_counts=True)
-        if len(values) <= MAX_DIFF_KINDS:
-            pairs = json.dumps([[float(value), int(count)]
-                                for value, count in zip(values, counts)])
+    # 行ごとの差の平均と標準偏差
     known = diff is not None and len(diff) > 0
     row = {
         "rows": int(rows), "value": finite(model),
@@ -1140,7 +1135,7 @@ def decision_row(
         "diff_mean": float(diff.mean()) if known else None,
         "diff_sd": (float(diff.std(ddof=1))
                     if known and len(diff) > 1 else None),
-        "diff_counts": pairs, "better": "higher", "unit": None,
+        "diff_counts": None, "better": "higher", "unit": None,
         "where": where, "reason": reason,
     }
 
@@ -1198,36 +1193,44 @@ def profit_diffs(
         zero_rows = hit[index] == zero
         if not chosen_rows.any() or not zero_rows.any():
             continue
-        # 行ごとの値 (選んだ候補は 利益 ÷ 出る割合, 0 は −利益 ÷ 出る割合)
+        # 利益の見積もりの項 (利益 ÷ 選ばれる確率) と, 差の平均 (選んだ
+        # 値段の行の利益の平均 − 今の値段の行の利益の平均) の中心化した項
         share = len(index)
-        model = np.where(chosen_rows, profits[index] * share
-                         / chosen_rows.sum(), 0.0)
-        rival = np.where(zero_rows, profits[index] * share
-                         / zero_rows.sum(), 0.0)
-        counted.append((model, rival, chosen_rows | zero_rows))
+        profit = profits[index]
+        chosen_mean = profit[chosen_rows].mean()
+        zero_mean = profit[zero_rows].mean()
+        model = np.where(chosen_rows,
+                         profit * share / chosen_rows.sum(), 0.0)
+        rival = np.where(zero_rows, profit * share / zero_rows.sum(), 0.0)
+        diff = np.full(share, chosen_mean - zero_mean)
+        diff += np.where(chosen_rows, share / chosen_rows.sum()
+                         * (profit - chosen_mean), 0.0)
+        diff -= np.where(zero_rows, share / zero_rows.sum()
+                         * (profit - zero_mean), 0.0)
+        counted.append((model, rival, diff, chosen_rows | zero_rows))
 
     # 数えた商品が半分に満たないか, 選んだ値段と今の値段の行が少ない場合
-    where = (f"{title}の {total} 商品のうち、選んだ値段と今の値段の記録が"
-             f"ある {len(counted)} 商品の")
+    where = f"{title}の {total} 商品のうち比べられる {len(counted)} 商品の"
     if len(counted) * 2 < total or not counted:
         return decision_row(0, math.nan, math.nan, None, where,
                             FEW_PRODUCTS_REASON.format(
                                 total=total, counted=len(counted)))
-    used = int(sum(int(mask.sum()) for _, _, mask in counted))
+    used = int(sum(int(mask.sum()) for _, _, _, mask in counted))
     if used < DECISION_MIN_ROWS:
         return decision_row(0, math.nan, math.nan, None, where,
                             FEW_ROWS_REASON.format(
                                 total=total, counted=len(counted),
                                 rows=used, least=DECISION_MIN_ROWS))
 
-    # 商品の間で平均した差と同じ平均になる重み N / (P × m_p) を掛けた行の差
-    rows = int(sum(len(model) for model, _, _ in counted))
-    weights = [rows / (len(counted) * len(model))
-               for model, _, _ in counted]
-    model = np.concatenate([w * m for w, (m, _, _) in zip(weights, counted)])
-    rival = np.concatenate([w * r for w, (_, r, _) in zip(weights, counted)])
-    row = decision_row(rows, float(model.sum()), float(rival.sum()),
-                       model - rival, where, None)
+    # 商品の間で平均した差と同じ平均になる重み N / (P × m_p) を掛けた行の値
+    rows = int(sum(len(model) for model, _, _, _ in counted))
+    weights = [rows / (len(counted) * len(item[0])) for item in counted]
+    model, rival, diff = (
+        np.concatenate([w * item[k] for w, item in zip(weights, counted)])
+        for k in range(3)
+    )
+    row = decision_row(rows, float(model.sum()), float(rival.sum()), diff,
+                       where, None)
 
     return row
 

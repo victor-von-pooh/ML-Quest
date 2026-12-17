@@ -1,5 +1,6 @@
 import ast
 import csv
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -213,7 +214,7 @@ def expected_decision(project: Path, run: Path, split: str) -> dict:
         choices = [row for row in csv.DictReader(file)
                    if row["split"] == split]
 
-    # 候補は等間隔 (0.1) なので, 割合との差が 0.05 より小さい候補に当たる
+    # 割合との差が 0.05 より小さい候補 (候補は等間隔 0.1) に当たる行
     gains, chosen_means, rows = [], [], 0
     for choice in choices:
         mine = products == choice["product_id"]
@@ -241,6 +242,151 @@ def expected_decision(project: Path, run: Path, split: str) -> dict:
     }
 
     return expected
+
+
+def load_script(tmp_path: Path) -> object:
+    """
+    書き出した train.py を, 学習を始めずにモジュールとして読む関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    module: object
+        train.py のモジュール (main は呼ばない)
+    """
+    # 学習の流れは if __name__ == "__main__" の中なので, 読むだけ
+    for name in ("torch", "ml_eda", "ml_found"):
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(price_problem(), project)
+    spec = importlib.util.spec_from_file_location(
+        "price_train", project / "train.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    return module
+
+
+def synthetic_split(
+    rng: object, effect: float, products: int, records: int
+) -> tuple[dict, object, dict]:
+    """
+    値段を 0.9, 1.0, 1.1 倍に無作為に変えた合成の分割を作る関数
+
+    Parameters
+    ----------
+    rng: object
+        NumPy の乱数
+    effect: float
+        値段を 1 割上げたときに 1 行の売上が変わる割合の目安 (0 なら
+        売上は値段によらない)
+    products: int
+        商品の数
+    records: int
+        商品ごとの行の数
+
+    Returns
+    ----------
+    split: tuple[dict, object, dict]
+        read_splits の分割の値の形 (原価は無し), 行ごとの今の値段, 全ての
+        商品で 1 割上げる値段を選んだ choose_prices の結果の形
+    """
+    # 売れた数の平均は 10 × (1 + 割合) ^ (−1 + 10 × effect)
+    np = pytest.importorskip("numpy")
+    keys = np.array([f"p{i:02d}" for i in range(products)])
+    names = np.repeat(keys, records)
+    current = np.repeat(rng.uniform(50, 150, products), records)
+    ratio = rng.choice([-0.1, 0.0, 0.1], size=len(names))
+    units = rng.poisson(10 * (1 + ratio) ** (-1 + 10 * effect))
+    part = {"price": current * (1 + ratio), "y": units.astype(float),
+            "cost": None, "products": names}
+    found = {"keys": keys,
+             "lift": {"items": {"change": [0.1] * products}}}
+
+    return part, current, found
+
+
+def test_price_decision_power(tmp_path: Path) -> None:
+    """
+    損の差の表の検定が, 値段を上げると利益がはっきり増える記録では緑に
+    なり, 値段によらない記録では緑にも赤にもなりにくいことを確かめる関数
+    (PyTorch と段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 30 商品 × 20 行を 40 回. 中心化しない項では効果があっても黄になる
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+    from ml_quest.verdict import decision_verdict
+    script = load_script(tmp_path)
+    cfg = SimpleNamespace(price=SimpleNamespace(candidates=[-0.1, 0, 0.1]))
+    rng = np.random.default_rng(0)
+    levels = {}
+    for effect in (0.0, 0.2):
+        found = []
+        for _ in range(40):
+            part, current, chosen = synthetic_split(rng, effect, 30, 20)
+            row = script.profit_diffs(part, current, chosen, cfg, "テスト用")
+            assert row["reason"] is None and row["diff_counts"] is None
+            found.append(decision_verdict([row], "test").level)
+        levels[effect] = found
+    assert levels[0.2].count("good") >= 38, levels[0.2]
+    assert levels[0.2].count("bad") == 0
+    no_effect = levels[0.0]
+    assert no_effect.count("good") + no_effect.count("bad") <= 8, no_effect
+
+
+@pytest.mark.parametrize("products, records, expected", [
+    (10, 2, "選んだ値段と今の値段の記録がある商品は、10 商品のうち"),
+    (3, 5, "行に満たないので判定できません。"),
+])
+def test_price_decision_unknown(
+    tmp_path: Path, products: int, records: int, expected: str
+) -> None:
+    """
+    比べられる商品が半分に満たない記録と, 選んだ値段と今の値段の行が
+    30 行に満たない記録で, 理由を書いた灰になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    products: int
+        商品の数
+    records: int
+        商品ごとの行の数
+    expected: str
+        理由の文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    # 行の少ない商品は, 選んだ値段か今の値段の行が欠けやすい
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+    from ml_quest.verdict import decision_verdict
+    script = load_script(tmp_path)
+    cfg = SimpleNamespace(price=SimpleNamespace(candidates=[-0.1, 0, 0.1]))
+    part, current, found = synthetic_split(np.random.default_rng(3), 0.0,
+                                           products, records)
+    row = script.profit_diffs(part, current, found, cfg, "テスト用")
+    assert expected in row["reason"], row["reason"]
+    assert row["reason"].endswith("もう一度学習してください。")
+    verdict = decision_verdict([row], "test")
+    assert (verdict.level, verdict.reason) == ("unknown", row["reason"])
 
 
 def test_price_project(tmp_path: Path) -> None:
@@ -373,7 +519,7 @@ def test_price_training(tmp_path: Path) -> None:
         assert row["elasticity"] < 0, row
 
     # 記録の値段と売れた数から数え直した利益の差の表 (相手は今の値段の
-    # まま売る場合). 評価のタブの見出しに名前の無い列を書かない
+    # まま売る場合). 列は評価のタブの見出しに名前のある列だけ
     for split in ("valid", "test"):
         table = read_evaluation(run, f"decision_{split}")
         assert table["kind"] == "table" and table["split"] == split
@@ -388,14 +534,14 @@ def test_price_training(tmp_path: Path) -> None:
         assert row["trivial_value"] == pytest.approx(
             expected["trivial_value"], rel=1e-9
         )
-        assert row["diff_sd"] > 0
+        assert row["diff_sd"] > 0 and row["diff_counts"] is None
         assert (row["better"], row["trivial_name"]) == (
             "higher", "今の値段のまま売る場合"
         )
         assert row["where"] == (
             f"{'テスト用' if split == 'test' else '検証用'}の "
-            f"{expected['total']} 商品のうち、選んだ値段と今の値段の記録が"
-            f"ある {expected['products']} 商品の"
+            f"{expected['total']} 商品のうち比べられる "
+            f"{expected['products']} 商品の"
         )
 
     # 学習・評価の段階の判定は損の差の表で決まる
