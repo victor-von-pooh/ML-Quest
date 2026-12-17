@@ -115,7 +115,7 @@ from ml_eda import $eda_names
 from ml_found import (
     $found_names
 )
-from ml_inference import make_bundle
+from ml_inference import make_bundle$quantity_imports
 from ml_modelcontrol import $modelcontrol_names
 
 # このプロジェクトのディレクトリ (ML-Found のプロジェクト)
@@ -256,7 +256,7 @@ def save_trivial(
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
     save_target_errors(dataset, experiment, split, pred, y, center)
-    save_untested(experiment, split, current)
+    save_untested(experiment, split, current)$quantity
     error = (pred - y).abs()
     found = (current or {}).get("splits", {}).get(split)
     if error.ndim == 2:
@@ -866,11 +866,12 @@ class Step:
 
 
 class MedianModel(nn.Module):
-    def __init__(self, model: nn.Module, middle: int):
-        # 分位点を出すモデルと, 0.5 の分位点の番号
+    def __init__(self, model: nn.Module, levels: list[float]):
+        # 分位点を出すモデルと, 学んだ水準 (小さい順) と 0.5 の分位点の番号
         super().__init__()
         self.model = model
-        self.middle = middle
+        self.levels = list(levels)
+        self.middle = self.levels.index(0.5)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         \"\"\"
@@ -1147,9 +1148,6 @@ DECISION_COSTS = $costs
 ALWAYS_NAMES = $always
 DECISION_UNIT = $unit
 
-# 損の差の表に差の値ごとの行の数を書く, 値の種類の上限
-MAX_DIFF_KINDS = 64
-
 
 def save_outcomes(
     experiment: Experiment, split: str, pred: torch.Tensor,
@@ -1298,54 +1296,6 @@ def decision_losses(act: torch.Tensor, actual: torch.Tensor) -> torch.Tensor:
     return values
 
 
-def decision_row(
-    model: torch.Tensor, rival: torch.Tensor, name: str
-) -> dict:
-    """
-    モデルの答えどおりの損得と, 相手の損得から, 損の差の表の 1 行を作る
-    関数
-
-    Parameters
-    ----------
-    model: torch.Tensor
-        行ごとの, モデルの答えどおりに行動した損得
-    rival: torch.Tensor
-        行ごとの, 相手の損得 (model と同じ行)
-    name: str
-        相手の名前
-
-    Returns
-    ----------
-    row: dict
-        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
-        (n − 1 で割る. 1 行なら None), diff_counts (差の値と行の数の組の
-        並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の種類が
-        MAX_DIFF_KINDS を超えれば None), better, unit
-    """
-    # 行ごとの差 (モデル − 相手) と, 差の値ごとの行の数
-    diff = model - rival
-    values, counts = torch.unique(torch.round(diff, decimals=9),
-                                  return_counts=True)
-    pairs = None
-    if values.numel() <= MAX_DIFF_KINDS:
-        # 評価の表の値は数か文字なので, 並びは JSON の文字にする
-        pairs = "[" + ", ".join(
-            f"[{float(value)!r}, {int(count)}]"
-            for value, count in zip(values, counts)
-        ) + "]"
-    row = {
-        "rows": int(diff.shape[0]), "value": float(model.sum()),
-        "trivial_name": name, "trivial_value": float(rival.sum()),
-        "diff_mean": float(diff.mean()),
-        "diff_sd": float(diff.std()) if diff.shape[0] > 1 else None,
-        "diff_counts": pairs,
-        "better": "lower" if DECISION_COSTS["type"] == "triage" else "higher",
-        "unit": DECISION_UNIT,
-    }
-
-    return row
-
-
 def save_decision(
     experiment: Experiment, split: str, probability: torch.Tensor,
     y: torch.Tensor, classes: list, current: Optional[dict]
@@ -1392,11 +1342,12 @@ def save_decision(
 
     # いつも行動する相手と, いつも行動しない相手
     always, never = ALWAYS_NAMES
+    better = "lower" if DECISION_COSTS["type"] == "triage" else "higher"
     rows = [
         decision_row(model, decision_losses(torch.ones_like(actual), actual),
-                     always),
+                     always, better),
         decision_row(model, decision_losses(torch.zeros_like(actual),
-                                            actual), never),
+                                            actual), never, better),
     ]
 
     # 今のやり方は, 元のデータの行とそろえられた行だけで数える
@@ -1406,7 +1357,7 @@ def save_decision(
         base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
         rows.append(decision_row(
             model[keep], decision_losses(base == number, actual[keep]),
-            current["label"]
+            current["label"], better
         ))
     kind = "損" if DECISION_COSTS["type"] == "triage" else "得"
     save_evaluation(
@@ -1420,6 +1371,324 @@ def save_decision(
     )
 $baseline
 '''
+
+# 損の差の表の 1 行を作る関数 (分類の雛形と, 量を決める型の回帰の雛形
+# で使う. 数え方 DECISION_UNIT はそれぞれの雛形が書く)
+DECISION_ROW = '''
+
+# 損の差の表に差の値ごとの行の数を書く, 値の種類の上限
+MAX_DIFF_KINDS = 64
+
+
+def decision_row(
+    model: torch.Tensor, rival: torch.Tensor, name: str, better: str
+) -> dict:
+    """
+    モデルの答えどおりの損得と, 相手の損得から, 損の差の表の 1 行を作る
+    関数
+
+    Parameters
+    ----------
+    model: torch.Tensor
+        行ごとの, モデルの答えどおりに行動した損得
+    rival: torch.Tensor
+        行ごとの, 相手の損得 (model と同じ行)
+    name: str
+        相手の名前
+    better: str
+        損は lower, 得は higher
+
+    Returns
+    ----------
+    row: dict
+        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
+        (n − 1 で割る. 1 行なら None), diff_counts (差の値と行の数の組の
+        並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の種類が
+        MAX_DIFF_KINDS を超えれば None), better, unit
+    """
+    # 行ごとの差 (モデル − 相手) と, 差の値ごとの行の数
+    diff = model - rival
+    values, counts = torch.unique(torch.round(diff, decimals=9),
+                                  return_counts=True)
+    pairs = None
+    if values.numel() <= MAX_DIFF_KINDS:
+        # 評価の表の値は数か文字なので, 並びは JSON の文字にする
+        pairs = "[" + ", ".join(
+            f"[{float(value)!r}, {int(count)}]"
+            for value, count in zip(values, counts)
+        ) + "]"
+    row = {
+        "rows": int(diff.shape[0]), "value": float(model.sum()),
+        "trivial_name": name, "trivial_value": float(rival.sum()),
+        "diff_mean": float(diff.mean()),
+        "diff_sd": float(diff.std()) if diff.shape[0] > 1 else None,
+        "diff_counts": pairs,
+        "better": better,
+        "unit": DECISION_UNIT,
+    }
+
+    return row
+'''
+
+# 量を決める型の回帰の雛形: 推論の段階と同じ決め方で置く量を決め, 損の差の
+# 表を書く関数 (training_script が損得の定数を入れて body の後ろに足す)
+QUANTITY_STEP = '''
+
+# 問題で決めた量の損得 (1 単位足りないときの損 under_cost, 1 単位余った
+# ときの損 over_cost, 今ある量 stock, 量の刻み step). 損の差の表
+# (evaluations/decision_<分割>.json) を書くのに使う
+QUANTITY_COSTS = $costs
+
+# 損の差の表の行の数え方 (問題で答えた対象の数え方. 無ければ None)
+DECISION_UNIT = $unit
+
+
+def possible_values(
+    model: nn.Module, dataset: Dataset, x: torch.Tensor, center: float,
+    scale: float
+) -> np.ndarray:
+    """
+    行ごとのありうる実際の値 (1 % から 99 % の点) を, 推論の段階と同じ
+    やり方で求める関数
+
+    分布の雛形はモデルが出した水準ごとの分位点から求め, 他は予測と, 検証用
+    の分割で測った予測誤差の分位点から求める (ML-Inference が推論パッケージ
+    を作るときに測る予測誤差と同じ行と同じ関数)
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習した後のモデル (分布の雛形は 0.5 の分位点を返す MedianModel)
+    dataset: Dataset
+        ML-EDA のデータセット
+    x: torch.Tensor
+        量を決める行の特徴量
+    center: float
+        目的の値の中心 (学習用の平均)
+    scale: float
+        目的の値の幅 (学習用の標準偏差)
+
+    Returns
+    ----------
+    values: np.ndarray
+        (行の数, 99) のありうる実際の値
+    """
+    # 分布: 行ごとに小さい順に並べた分位点を, 1 % から 99 % で直線に補う
+    levels = getattr(model, "levels", None)
+    if levels is not None:
+        with torch.no_grad():
+            found = (model.model(x) * scale + center).double().numpy()
+        found = np.sort(found, axis=1)
+        grid = np.arange(1, 100) / 100
+        values = np.vstack([
+            np.interp(grid, np.asarray(levels, dtype=float), row)
+            for row in found
+        ]) if len(found) else np.zeros((0, len(grid)))
+        return values
+
+    # 点の予測: 検証用の分割の先頭の行で測った予測誤差の分位点
+    x_valid, y_valid = dataset.tensors("valid")
+    rows = min(len(y_valid), UNCERTAINTY_ROWS)
+    with torch.no_grad():
+        prediction = (model(x).squeeze(-1) * scale + center).double()
+        measured = (model(x_valid[:rows]).squeeze(-1) * scale
+                    + center).double()
+    quantiles = residual_quantiles(measured.numpy(),
+                                   y_valid[:rows].double().numpy())
+    kind = quantiles["kind"]
+    values = outcomes(prediction.numpy(), kind,
+                      np.asarray(quantiles[kind], dtype=float))
+
+    return values
+
+
+def placed_levels(possible: np.ndarray) -> np.ndarray:
+    """
+    ありうる実際の値から, 推論の段階と同じ決め方で置く量を決める関数
+
+    損の比 τ = under / (under + over) を百分位に丸めた点を目指し, 今ある
+    量に足す量を刻みにそろえる (ML-Inference の decide_quantity と同じ)
+
+    Parameters
+    ----------
+    possible: np.ndarray
+        (行の数, 99) のありうる実際の値
+
+    Returns
+    ----------
+    level: np.ndarray
+        行ごとの置いた量 (今ある量 + 足す量)
+    """
+    # 足りない損が 0 なら足さない
+    count = len(possible)
+    under = np.full(count, QUANTITY_COSTS["under_cost"])
+    over = np.full(count, QUANTITY_COSTS["over_cost"])
+    stock = np.full(count, QUANTITY_COSTS["stock"])
+    index = quantile_index()
+    tau = under / np.maximum(under + over, 1e-12)
+    goal = possible[np.arange(count), index]
+    action = best_amount(goal, stock, QUANTITY_COSTS["step"], possible,
+                         under, over)
+    action = np.where(tau <= 0, 0.0, action)
+    level = stock + action
+
+    return level
+
+
+def quantile_index() -> int:
+    """
+    置く量の目指す点 (1 % から 99 % の点の並びの番号) を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    index: int
+        損の比 τ を百分位に丸め, 1 % から 99 % に収めた点の番号 (0 から)
+    """
+    under = QUANTITY_COSTS["under_cost"]
+    over = QUANTITY_COSTS["over_cost"]
+    tau = under / max(under + over, 1e-12)
+    index = int(np.clip(np.round(tau * 100), 1, 99)) - 1
+
+    return index
+
+
+def rounded_level(value: np.ndarray) -> np.ndarray:
+    """
+    答えた量どおりに置く量を, 今ある量と刻みにそろえる関数
+
+    Parameters
+    ----------
+    value: np.ndarray
+        行ごとの答えた量
+
+    Returns
+    ----------
+    level: np.ndarray
+        今ある量 + 足す量 (答えた量から今ある量を引いた量を刻みで丸め, 0
+        より下は 0. ML-Inference の予測の値どおりに置くやり方と同じ)
+    """
+    stock = QUANTITY_COSTS["stock"]
+    step = QUANTITY_COSTS["step"]
+    level = stock + np.maximum(np.round((value - stock) / step) * step, 0)
+
+    return level
+
+
+def quantity_losses(level: np.ndarray, y: torch.Tensor) -> torch.Tensor:
+    """
+    置いた量と実際の値から, 行ごとの損を求める関数
+
+    Parameters
+    ----------
+    level: np.ndarray
+        行ごとの置いた量
+    y: torch.Tensor
+        行ごとの実際の値
+
+    Returns
+    ----------
+    values: torch.Tensor
+        行ごとの損 (足りない量 × under_cost + 余った量 × over_cost)
+    """
+    count = len(level)
+    values = torch.from_numpy(quantity_cost(
+        np.asarray(level, dtype=float), y.double().numpy(),
+        np.full(count, QUANTITY_COSTS["under_cost"]),
+        np.full(count, QUANTITY_COSTS["over_cost"])
+    ))
+
+    return values
+
+
+def save_quantity(
+    model: nn.Module, dataset: Dataset, experiment: Experiment, split: str,
+    y: torch.Tensor, y_train: torch.Tensor, center: float, scale: float,
+    current: Optional[dict]
+) -> None:
+    """
+    推論の段階と同じ決め方で置いた量の損と, 比べる相手の損の差を, 損の差
+    の表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
+
+    相手は, 常に学習用の分位点 (置く量の目指す点と同じ水準) を答える場合と,
+    今のやり方 (比べられる場合. 元のデータの行とそろえられた行だけで
+    数え, 今ある量より少なければ今ある量). 正解の列が複数か, 行が無ければ
+    書かない
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習した後のモデル
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    split: str
+        評価した分割 (test か valid)
+    y: torch.Tensor
+        分割の実際の値
+    y_train: torch.Tensor
+        学習用の分割の実際の値
+    center: float
+        目的の値の中心 (学習用の平均)
+    scale: float
+        目的の値の幅 (学習用の標準偏差)
+    current: Optional[dict]
+        今のやり方 (分割ごとの置いた量 splits と, 表に書く呼び方 label)
+
+    Returns
+    ----------
+    None
+    """
+    # 正解の列が 1 つで, 行がある場合だけ (推論の段階も量を決めない)
+    if y.ndim != 1 or y.shape[0] == 0:
+        return
+    x, _ = dataset.tensors(split)
+    model = model.cpu().eval()
+    level = placed_levels(possible_values(model, dataset, x, center, scale))
+    losses = quantity_losses(level, y)
+
+    # 常に学習用の分位点を答える相手 (目指す点と同じ水準)
+    percent = quantile_index() + 1
+    answer = float(np.percentile(y_train.double().numpy(), percent))
+    rival = rounded_level(np.full(len(level), answer))
+    rows = [decision_row(
+        losses, quantity_losses(rival, y),
+        f"常に学習用の {percent}% 点 ({answer:.4g}) を答える場合", "lower"
+    )]
+
+    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    found = (current or {}).get("splits", {}).get(split)
+    if found is not None and bool(found.notna().any()):
+        keep = torch.tensor(found.notna().to_numpy())
+        base = np.maximum(found[found.notna()].to_numpy(dtype="float64"),
+                          QUANTITY_COSTS["stock"])
+        rows.append(decision_row(
+            losses[keep], quantity_losses(base, y[keep]), current["label"],
+            "lower"
+        ))
+    save_evaluation(
+        experiment, f"decision_{split}", rows, split,
+        description="問題の設定で決めた損得で数えた損の表です。"
+        f"{TRIVIAL_SPLITS[split]}の分割で数えました。value はモデルの答え"
+        "から推論の段階と同じ決め方で置いた量の損の合計、trivial_value は"
+        "相手の損の合計。diff_mean と diff_sd は行ごとの差 (モデル − 相手) "
+        "の平均と標準偏差、diff_counts は差の値と行の数の組。1 行が 1 つの"
+        "相手です。"
+    )
+'''
+
+# 量の損の差の表を書く呼び出しと, そのための読み込み (ML-Inference の
+# 推論パッケージが予測誤差を測る関数と, 量を決める関数)
+QUANTITY_CALL = '''
+    save_quantity(model, dataset, experiment, split, y, y_train, center,
+                  scale, current)'''
+QUANTITY_IMPORTS = '''
+from ml_inference.decision import best_amount, outcomes, quantity_cost
+from ml_inference.uncertainty import UNCERTAINTY_ROWS, residual_quantiles'''
 
 # 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体)
 BASED_METHODS = ("head", "partial", "finetune")
@@ -1628,7 +1897,7 @@ WIDTH_CHECK = '''    with torch.no_grad():
 POINT_LINE = '''
 
     # 評価と比べは 0.5 の分位点 (点の予測と同じ形で求める)
-    point = MedianModel(trainer.model, quantiles.index(0.5))'''
+    point = MedianModel(trainer.model, quantiles)'''
 INTERVAL_LINE = '''
     evaluate_interval(trainer.model, dataset, experiment, center, scale,
                       quantiles)'''
@@ -2046,6 +2315,46 @@ def decision_costs(decision: Optional[dict]) -> Optional[dict]:
     return costs
 
 
+def quantity_costs(decision: Optional[dict]) -> Optional[dict]:
+    """
+    量を決める型の回帰の雛形が損の差の表を書くのに使う, 問題で決めた損得を
+    返す関数
+
+    Parameters
+    ----------
+    decision: Optional[dict]
+        受け渡しの推論の意思決定 (損得と制約に直すところが残れば None)
+
+    Returns
+    ----------
+    costs: Optional[dict]
+        under_cost, over_cost, stock (書かなければ 0), step (書かなければ
+        1). 量を決める型でないか, 損得, 今ある量, 刻みのどれかを列の名前で
+        書いたか (行ごとに値が変わる), 境目が決まらないか (損が 2 つとも 0),
+        刻みが 0 以下なら None
+    """
+    # 境目が分位点の水準で決まる量を決める型だけ (推論の段階と同じ値から)
+    threshold = decision_threshold(decision)
+    if threshold is None or decision is None or (
+        decision.get("type") != "quantity"
+    ):
+        return None
+    found = {"stock": 0.0, "step": 1.0}
+    for name in ("under_cost", "over_cost", "stock", "step"):
+        value = decision.get(name)
+        if value is None and name in found:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        found[name] = float(value)
+    if found["step"] <= 0:
+        return None
+    costs = {name: found[name]
+             for name in ("under_cost", "over_cost", "stock", "step")}
+
+    return costs
+
+
 def always_names(problem: dict) -> tuple[str, str]:
     """
     損の差の表の, いつも行動する相手といつも行動しない相手の名前を返す
@@ -2305,15 +2614,22 @@ def training_script(
     # テスト用の分割が無いときの記録 (答えた値と並べるなら, それも)
     no_test = "せず, 答えた値とも並べません" if call else "しません"
 
-    # 頭 (比べるときだけ pandas, 元のデータの読み込み, 評価の表の書き出し)
+    # 量を決める型で損得が数なら, 推論の段階と同じ決め方で置く量の損の差の
+    # 表を書く (回帰と予測だけ)
+    quantity = (quantity_costs(inference["decision"])
+                if task != "classification" else None)
+
+    # 頭 (比べるときだけ pandas, 元のデータの読み込み, 評価の表の書き出し.
+    # 量の損の差の表は numpy と ML-Inference の量の決め方)
     head = Template(HEAD).substitute(
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),
         decision=literal(inference["decision"]),
         conclusion=literal(inference["conclusion"]),
-        pandas=("\nimport numpy as np" if compare and task ==
-                "classification" else "")
+        pandas=("\nimport numpy as np" if (compare and task ==
+                "classification") or quantity is not None else "")
         + ("\nimport pandas as pd" if compare else ""),
+        quantity_imports=QUANTITY_IMPORTS if quantity is not None else "",
         eda_names=("Dataset, load_data, load_dataset" if task ==
                    "classification" else "STEPS, Dataset, load_data, "
                    "load_dataset") if compare else "Dataset, load_dataset",
@@ -2351,7 +2667,7 @@ def training_script(
             costs=literal(decision_costs(inference["decision"])),
             always=literal(always_names(problem)),
             unit=literal(decision_unit(problem))
-        )
+        ) + DECISION_ROW
         scaling = "分類は番号のまま"
         scale_lines = "    center, scale = 0.0, 1.0"
         train_target, valid_target = "y_train", "y_valid"
@@ -2370,8 +2686,13 @@ def training_script(
             metric_label=spaced_name(metric_label),
             test_expression=test_expression,
             test_label=spaced_name(label), baseline=baseline, reported=call,
-            no_test=no_test
+            no_test=no_test, quantity=QUANTITY_CALL if quantity is not None
+            else ""
         )
+        if quantity is not None:
+            body += DECISION_ROW + Template(QUANTITY_STEP).substitute(
+                costs=literal(quantity), unit=literal(decision_unit(problem))
+            )
         scaling = "目的の値は学習用の平均と標準偏差で標準化"
         scale_lines = ("    center, scale = y_train.mean().item(), "
                        "y_train.std().item()")
