@@ -1039,16 +1039,22 @@ def write_sales_slips(root: Path) -> Path:
     return path
 
 
-def test_baseline_with_shaped_rows(tmp_path: Path) -> None:
+@pytest.mark.parametrize("unshaped", [None, "aggregate_rows", "fill_dates"])
+def test_baseline_with_shaped_rows(
+    tmp_path: Path, unshaped: Optional[str]
+) -> None:
     """
-    レシピの先頭に行の集計と記録の無い日の 0 埋めの手順がある時系列の
-    予測の雛形が, 整えた表の行で今のやり方と比べることを確かめる関数
-    (PyTorch と段階のライブラリが無ければ飛ばす)
+    レシピの先頭に行の集計と, 記録の無い日の 0 埋めがある時系列の予測で,
+    整えた表の行で今のやり方と比べることを確かめる関数 (PyTorch と段階の
+    ライブラリが無ければ飛ばす). 今のやり方の列を集計しなければ比べず,
+    0 で埋めなければ足した日の行を比べから外す
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    unshaped: Optional[str]
+        今のやり方の列 plan を columns から外す手順 (None なら外さない)
 
     Returns
     ----------
@@ -1077,6 +1083,9 @@ def test_baseline_with_shaped_rows(tmp_path: Path) -> None:
         {"op": "fill_dates", "by": ["store", "item"], "time": "date",
          "columns": ["sales", "plan", "customers"]},
     ]
+    for step in shape:
+        if step["op"] == unshaped:
+            step["columns"] = ["sales", "customers"]
     recipe["steps"] = [*shape, *recipe["steps"],
                        {"op": "one_hot", "columns": ["store", "item"]}]
     recipe["split"]["test"] = 0.2
@@ -1105,15 +1114,29 @@ def test_baseline_with_shaped_rows(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr[-2000:]
     run = sorted((project / "outputs").glob("*/*/*"))[0]
     log = (run / "train.log").read_text(encoding="utf-8")
+
+    # 集計しない計画は伝票ごとに値が違う (売れた数が奇数の日) ので比べない
+    if unshaped == "aggregate_rows":
+        assert ("今のやり方とは比べません: 今のやり方の列 plan が行の集計の"
+                "集計する列に無く") in log
+        assert not (run / "evaluations" / "baseline_test.json").exists()
+        return
     assert "今のやり方とは比べません" not in log
 
-    # 整えた表の全ての行で比べ, 計画は売れた数と同じなので誤差は 0
-    # (元の伝票の行の値を使うと, 行の数が合わないか, ずれた値になる)
+    # 整えた表の行で比べ, 計画は売れた数と同じなので誤差は 0 (元の伝票の
+    # 行の値を使うと, 行の数が合わないか, ずれた値になる). 0 で埋めない
+    # 計画は, 答えの日が足した日曜の行を外す (前の日の値で比べない. 分割
+    # によっては無い)
+    filled = "記録の無い日の 0 埋めで足した"
+    assert (filled in log) == (unshaped == "fill_dates")
+    counts = []
     for split in ("valid", "test"):
         path = run / "evaluations" / f"baseline_{split}.json"
         baseline = json.loads(path.read_text(encoding="utf-8"))["rows"][0]
-        assert baseline["rows"] == baseline["split_rows"] > 0
+        assert 0 < baseline["rows"] <= baseline["split_rows"]
         assert baseline["mae_baseline"] == 0
+        counts.append(baseline["split_rows"] - baseline["rows"])
+    assert (sum(counts) > 0) == (unshaped == "fill_dates")
     assert not (run / "evaluations" / "current_untested.json").exists()
 
 
