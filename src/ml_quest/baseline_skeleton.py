@@ -21,36 +21,20 @@ KEY = f"{PART}.evaluation.current"
 # 比べる相手の名前を答えていない場合の名前
 DEFAULT_NAME = "今のやり方"
 
-# 今のやり方の値を作り, 検証用とテスト用で学習したモデルと比べる部分
-BASELINE = '''
+# 元のデータの行を, データセットの分割の行とそろえる部分 (今のやり方と比べる
+# 部分 BASELINE と, 損得を列の名前で書いた問題の損の差の表が使う)
+ALIGN = '''
 
-# 比べる相手 (今のやり方). 問題の設定の今のやり方 (action.current) を,
-# プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
-# モデルと同じ行で比べる
-BASELINE_NAME = $name
-BASELINE_LABEL = $label
-CURRENT = $current
+# プロジェクトにコピーした元のデータと読み方, 目的の列と時刻の列. 元の
+# データの行は, 前処理した学習に使う列と目的の値でデータセットの行とそろえる
 DATA_FILE = PROJECT_DIR / $data_file
 LOADER = $loader
 OPTIONS = $options
 TARGET = $target
-SERIES_BY = $series_by
 TIME_COLUMN = $time_column
-INTERVAL_SECONDS = $interval
-POSITIVE = $positive
 
-# 正解を先へずらす手順 (時系列の予測のレシピの lead の引数. 無ければ None).
-# 今のやり方は決める時点までに分かる値で, horizon 期先の値を答える
-LEAD = $lead
-
-# まとめて予測する正解の列 (データセットの targets. 1 つなら空) と, 1〜N 期先
-# の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列ごとに作る
+# まとめて予測する正解の列 (データセットの targets. 1 つなら空)
 TARGETS = $targets
-RANGE = $range
-
-# 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
-# 列にも広げる)
-BETTER = $better
 
 # 前処理した値を同じ行とみなす桁 (小数の誤差の除外)
 DIGITS = 6
@@ -58,7 +42,7 @@ DIGITS = 6
 # 表を整える手順 (ML-EDA の行の集計と記録の無い日の 0 埋め. レシピの先頭
 # にだけ置ける. 行の数が変わる)
 SHAPE_STEPS = ("aggregate_rows", "fill_dates")
-$values
+$target_code
 
 def shape_specs(dataset: Dataset) -> list[dict]:
     """
@@ -139,126 +123,6 @@ def day_keys(
 
     return keys
 
-
-def mixed_current(dataset: Dataset, frame: pd.DataFrame) -> Optional[str]:
-    """
-    列で書いた今のやり方が, 行の集計でまとめる行の中で違う値を持つかを
-    見る関数
-
-    集計する列に無い列は, まとめた行の最初の値になるので, 値が違えば
-    今のやり方の値が決まらない
-
-    Parameters
-    ----------
-    dataset: Dataset
-        ML-EDA のデータセット
-    frame: pd.DataFrame
-        元のデータ (整える前)
-
-    Returns
-    ----------
-    reason: Optional[str]
-        比べない理由 (比べられれば None)
-    """
-    # 列で書いた今のやり方が, まとめる列にも集計する列にも無い集計だけ
-    column = CURRENT.get("column") if CURRENT["type"] == "column" else None
-    if column is None or column not in frame:
-        return None
-    for spec in shape_specs(dataset):
-        by = name_list(spec.get("by"))
-        if spec["op"] != "aggregate_rows" or column in (
-            by + name_list(spec.get("columns"))
-        ) or not all(name in frame for name in by):
-            continue
-        keys = day_keys(frame, by, spec.get("time"))
-        keys["__current__"] = frame[column].to_numpy()
-        kinds = keys.groupby(by, dropna=False)["__current__"].nunique()
-        if bool((kinds > 1).any()):
-            reason = (
-                f"今のやり方の列 {column} が, 行の集計で集計する列に入って"
-                "おらず, まとめる行の中で値が違います (集計する列に足すと"
-                "比べます)"
-            )
-            return reason
-
-    return None
-
-
-def filled_rows(
-    dataset: Dataset, source: pd.DataFrame, shaped: pd.DataFrame
-) -> Optional[pd.Series]:
-    """
-    記録の無い日の 0 埋めで足した行のうち, 列で書いた今のやり方の値が
-    分からない行を見分ける関数
-
-    0 で埋める列に無い列は, 足した行で前の日の値になるので, 今のやり方
-    の値として使えない
-
-    Parameters
-    ----------
-    dataset: Dataset
-        ML-EDA のデータセット
-    source: pd.DataFrame
-        元のデータ (整える前)
-    shaped: pd.DataFrame
-        整えた表
-
-    Returns
-    ----------
-    added: Optional[pd.Series]
-        整えた表の行ごとの, 足した行か (整えた表の日付と系列が元の
-        データに無い行. 比べない行が無ければ None)
-    """
-    # 列で書いた今のやり方が, 0 で埋める列に無い 0 埋めだけ
-    column = CURRENT.get("column") if CURRENT["type"] == "column" else None
-    if column is None:
-        return None
-    added = pd.Series(False, index=shaped.index)
-    for spec in shape_specs(dataset):
-        time = spec.get("time")
-        if spec["op"] != "fill_dates" or not isinstance(time, str) or (
-            column in name_list(spec.get("columns"))
-        ):
-            continue
-        # 整えた表の日付と系列を, 元のデータと突き合わせ
-        by = [*name_list(spec.get("by")), time]
-        if not all(name in source and name in shaped for name in by):
-            continue
-        before = day_keys(source, by, time).drop_duplicates()
-        before["__kept__"] = True
-        after = day_keys(shaped, by, time)
-        kept = after.merge(before, on=by, how="left")["__kept__"]
-        added |= kept.isna().to_numpy()
-    if not bool(added.any()):
-        return None
-
-    return added
-
-
-def blanked(frame: pd.DataFrame, added: Optional[pd.Series]) -> pd.DataFrame:
-    """
-    足した行の今のやり方の列を欠損にした表を返す関数
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        整えた表
-    added: Optional[pd.Series]
-        行ごとの, 足した行か (filled_rows. None なら表のまま)
-
-    Returns
-    ----------
-    result: pd.DataFrame
-        今のやり方の列の足した行を欠損にした表
-    """
-    # 前処理にかける表は変えないので, コピーを直す
-    if added is None:
-        return frame
-    result = frame.copy()
-    column = CURRENT["column"]
-    result[column] = result[column].where(~added)
-
-    return result
 
 def shaped_frame(
     dataset: Dataset, frame: pd.DataFrame
@@ -379,6 +243,154 @@ def matched_current(
     found.columns = list(current.columns)
 
     return found
+'''
+
+# 今のやり方の値を作り, 検証用とテスト用で学習したモデルと比べる部分 (元の
+# データの行をそろえる部分 ALIGN の後ろに置く)
+BASELINE = '''
+
+# 比べる相手 (今のやり方). 問題の設定の今のやり方 (action.current) を,
+# プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
+# モデルと同じ行で比べる
+BASELINE_NAME = $name
+BASELINE_LABEL = $label
+CURRENT = $current
+SERIES_BY = $series_by
+INTERVAL_SECONDS = $interval
+POSITIVE = $positive
+
+# 正解を先へずらす手順 (時系列の予測のレシピの lead の引数. 無ければ None).
+# 今のやり方は決める時点までに分かる値で, horizon 期先の値を答える
+LEAD = $lead
+
+# 1〜N 期先の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列
+# ごとに作る
+RANGE = $range
+
+# 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
+# 列にも広げる)
+BETTER = $better
+$values
+
+def mixed_current(dataset: Dataset, frame: pd.DataFrame) -> Optional[str]:
+    """
+    列で書いた今のやり方が, 行の集計でまとめる行の中で違う値を持つかを
+    見る関数
+
+    集計する列に無い列は, まとめた行の最初の値になるので, 値が違えば
+    今のやり方の値が決まらない
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    frame: pd.DataFrame
+        元のデータ (整える前)
+
+    Returns
+    ----------
+    reason: Optional[str]
+        比べない理由 (比べられれば None)
+    """
+    # 列で書いた今のやり方が, まとめる列にも集計する列にも無い集計だけ
+    column = CURRENT.get("column") if CURRENT["type"] == "column" else None
+    if column is None or column not in frame:
+        return None
+    for spec in shape_specs(dataset):
+        by = name_list(spec.get("by"))
+        if spec["op"] != "aggregate_rows" or column in (
+            by + name_list(spec.get("columns"))
+        ) or not all(name in frame for name in by):
+            continue
+        keys = day_keys(frame, by, spec.get("time"))
+        keys["__current__"] = frame[column].to_numpy()
+        kinds = keys.groupby(by, dropna=False)["__current__"].nunique()
+        if bool((kinds > 1).any()):
+            reason = (
+                f"今のやり方の列 {column} が, 行の集計で集計する列に入って"
+                "おらず, まとめる行の中で値が違います (集計する列に足すと"
+                "比べます)"
+            )
+            return reason
+
+    return None
+
+
+def filled_rows(
+    dataset: Dataset, source: pd.DataFrame, shaped: pd.DataFrame
+) -> Optional[pd.Series]:
+    """
+    記録の無い日の 0 埋めで足した行のうち, 列で書いた今のやり方の値が
+    分からない行を見分ける関数
+
+    0 で埋める列に無い列は, 足した行で前の日の値になるので, 今のやり方
+    の値として使えない
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    source: pd.DataFrame
+        元のデータ (整える前)
+    shaped: pd.DataFrame
+        整えた表
+
+    Returns
+    ----------
+    added: Optional[pd.Series]
+        整えた表の行ごとの, 足した行か (整えた表の日付と系列が元の
+        データに無い行. 比べない行が無ければ None)
+    """
+    # 列で書いた今のやり方が, 0 で埋める列に無い 0 埋めだけ
+    column = CURRENT.get("column") if CURRENT["type"] == "column" else None
+    if column is None:
+        return None
+    added = pd.Series(False, index=shaped.index)
+    for spec in shape_specs(dataset):
+        time = spec.get("time")
+        if spec["op"] != "fill_dates" or not isinstance(time, str) or (
+            column in name_list(spec.get("columns"))
+        ):
+            continue
+        # 整えた表の日付と系列を, 元のデータと突き合わせ
+        by = [*name_list(spec.get("by")), time]
+        if not all(name in source and name in shaped for name in by):
+            continue
+        before = day_keys(source, by, time).drop_duplicates()
+        before["__kept__"] = True
+        after = day_keys(shaped, by, time)
+        kept = after.merge(before, on=by, how="left")["__kept__"]
+        added |= kept.isna().to_numpy()
+    if not bool(added.any()):
+        return None
+
+    return added
+
+
+def blanked(frame: pd.DataFrame, added: Optional[pd.Series]) -> pd.DataFrame:
+    """
+    足した行の今のやり方の列を欠損にした表を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        整えた表
+    added: Optional[pd.Series]
+        行ごとの, 足した行か (filled_rows. None なら表のまま)
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        今のやり方の列の足した行を欠損にした表
+    """
+    # 前処理にかける表は変えないので, コピーを直す
+    if added is None:
+        return frame
+    result = frame.copy()
+    column = CURRENT["column"]
+    result[column] = result[column].where(~added)
+
+    return result
 
 
 def compare_baseline(
@@ -695,8 +707,9 @@ def scores(
     return result
 '''
 
-# 分類: 今のやり方は当たりのクラスに回したか (行動したか) の列
-CLASSIFICATION_VALUES = '''
+# 分類: 元のデータの目的の値をクラスの番号にする部分 (元のデータの行を
+# そろえる部分 ALIGN に入れる)
+CLASSIFICATION_TARGET = '''
 
 def label_text(value: object) -> str:
     """
@@ -719,6 +732,33 @@ def label_text(value: object) -> str:
 
     return text
 
+
+def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
+    """
+    元のデータの行ごとのクラスの番号を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        元のデータ
+    classes: list
+        データセットのクラス (番号の順)
+
+    Returns
+    ----------
+    values: pd.Series
+        クラスの番号 (クラスに無い値は欠損)
+    """
+    # クラスの文字から番号
+    index = {label_text(value): number
+             for number, value in enumerate(classes)}
+    values = frame[TARGET].map(label_text).map(index).astype("float64")
+
+    return values
+'''
+
+# 分類: 今のやり方は当たりのクラスに回したか (行動したか) の列
+CLASSIFICATION_VALUES = '''
 
 def acted(column: pd.Series) -> pd.Series:
     """
@@ -787,30 +827,6 @@ def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
     values = pd.Series(float(1 - hit), index=frame.index).where(
         ~chosen, float(hit)
     ).where(known)
-
-    return values
-
-
-def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
-    """
-    元のデータの行ごとのクラスの番号を返す関数
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        元のデータ
-    classes: list
-        データセットのクラス (番号の順)
-
-    Returns
-    ----------
-    values: pd.Series
-        クラスの番号 (クラスに無い値は欠損)
-    """
-    # クラスの文字から番号
-    index = {label_text(value): number
-             for number, value in enumerate(classes)}
-    values = frame[TARGET].map(label_text).map(index).astype("float64")
 
     return values
 
@@ -1177,26 +1193,61 @@ def baseline_code(
             key=metric, expression=expression, label=label
         )
 
-    # 定数 (元のデータの読み方はデータの分析の段階と同じ)
-    load = recipe_from(problem)["load"] or {}
+    # 定数 (元のデータの読み方はデータの分析の段階と同じ). 行のそろえの後ろに
     name = active_value(problem, f"{PART}.baseline") or DEFAULT_NAME
-    code = Template(BASELINE).substitute(
+    code = align_code(problem, stages, data_file, literal)
+    code += Template(BASELINE).substitute(
         name=literal(str(name)), label=literal(reported_label(problem)),
         current=python_value(active_value(problem, "action.current")),
-        data_file=literal(data_file.as_posix()),
-        loader=literal(load.get("loader")),
-        options=python_value(load.get("options") or {}),
-        target=literal(data["target"]),
         series_by=python_value(list(data["series_by"])),
-        time_column=literal(data["time_column"]),
         interval=python_value(get_value(problem, "data.interval_seconds")),
         positive=python_value(active_value(problem, f"{PART}.positive")),
         lead=python_value(lead_params(recipe_from(problem))),
-        targets=python_value(target_names(data)),
         range=python_value(data.get("horizon_mode") == "range"
                            and not data.get("targets")),
         values=values, prefix=EVALUATION_PREFIX,
         better=python_value({metric: metric_better(metric)}),
+    )
+
+    return code
+
+
+def align_code(
+    problem: dict, stages: dict, data_file: Path, literal: Callable
+) -> str:
+    """
+    元のデータの行をデータセットの分割の行とそろえる部分の学習のスクリプト
+    を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    stages: dict
+        受け渡し
+    data_file: Path
+        プロジェクトに写すデータ (プロジェクトからの相対)
+    literal: Callable
+        文字を Python の式にする関数 (skeleton.literal)
+
+    Returns
+    ----------
+    code: str
+        元のデータの読み方と目的の列の定数, 表を整える手順と行のそろえの
+        関数 (分類は目的の値をクラスの番号にする関数も)
+    """
+    # 元のデータの読み方はデータの分析の段階と同じ
+    data = stages["data"]
+    load = recipe_from(problem)["load"] or {}
+    code = Template(ALIGN).substitute(
+        data_file=literal(data_file.as_posix()),
+        loader=literal(load.get("loader")),
+        options=python_value(load.get("options") or {}),
+        target=literal(data["target"]),
+        time_column=literal(data["time_column"]),
+        targets=python_value(target_names(data)),
+        target_code=CLASSIFICATION_TARGET
+        if data["task"] == "classification" else "",
     )
 
     return code
