@@ -135,9 +135,9 @@ def test_548_days_is_good() -> None:
     assert verdict.p_value is not None and verdict.p_value < 0.05
     assert verdict.text == (
         "問題の設定で決めた損得で数えると、テスト用の 548 日の損は 174 "
-        "でした。同じ 548 日で、いつも傘を持っていく場合の損は 414 で、"
-        "それより小さい値です。比べた相手は 2 つあり、この結果は最も手強い"
-        "相手との比較です。"
+        "でした。同じ 548 日で、いつも傘を持っていく場合の損は 414 でした。"
+        "モデルの答えどおりに行動した方が、損が小さくなります。比べた相手は"
+        " 2 つあり、この結果は最も手強い相手との比較です。"
     )
 
 
@@ -162,7 +162,7 @@ def test_hardest_rival_decides() -> None:
 
 def test_bad_against_rival() -> None:
     """
-    損が相手よりはっきり大きければ赤で, 「より大きい値です」の文になる
+    損が相手よりはっきり大きければ赤で, 「損が大きくなります」の文になる
     """
     row = {
         "rows": 40, "value": 60, "trivial_name": "今のやり方",
@@ -173,7 +173,8 @@ def test_bad_against_rival() -> None:
     assert verdict.level == "bad"
     assert verdict.text == (
         "問題の設定で決めた損得で数えると、検証用の 40 行の損は 60 でした。"
-        "同じ 40 行で、今のやり方の損は 20 で、それより大きい値です。"
+        "同じ 40 行で、今のやり方の損は 20 でした。モデルの答えどおりに行動"
+        "した方が、損が大きくなります。"
     )
 
 
@@ -192,9 +193,21 @@ def test_higher_reverses_direction() -> None:
     assert gained.level == "good"
     assert gained.text == (
         "問題の設定で決めた損得で数えると、テスト用の 15 行の得は 30 でした。"
-        "同じ 15 行で、いつも配る場合の得は 0 で、それより大きい値です。"
+        "同じ 15 行で、いつも配る場合の得は 0 でした。モデルの答えどおりに"
+        "行動した方が、得が大きくなります。"
     )
     assert lost.level == "bad"
+
+    # 得の表で相手より得がはっきり小さければ赤で, 「得が小さくなります」
+    worse = dict(row, value=0, trivial_value=30,
+                 diff_counts=[[-3, 10], [0, 5]])
+    smaller = decision_verdict([worse], "test")
+    assert smaller.level == "bad"
+    assert smaller.text is not None
+    assert smaller.text.endswith(
+        "同じ 15 行で、いつも配る場合の得は 30 でした。モデルの答えどおりに"
+        "行動した方が、得が小さくなります。"
+    )
     assert gained.p_value == lost.p_value
 
 

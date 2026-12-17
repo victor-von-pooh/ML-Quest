@@ -309,9 +309,10 @@ DIFF_DIGITS = 9
 FLIP_CUTOFF = 1e-20
 
 # 損の差の表の向きごとの, 損得の名前と, 良い向きと悪い向きの言い方
+# (「なります」の前に置く形)
 DECISION_WORDS: dict[str, tuple[str, str, str]] = {
-    "lower": ("損", "小さい", "大きい"),
-    "higher": ("得", "大きい", "小さい"),
+    "lower": ("損", "小さく", "大きく"),
+    "higher": ("得", "大きく", "小さく"),
 }
 
 
@@ -2329,7 +2330,9 @@ def decision_line(
     ----------
     text: str
         「問題の設定で決めた損得で数えると、<数えた所> <N> <数え方>の損は
-        <値> でした。」に相手の値の文を続けた文
+        <値> でした。」に相手の値の文を続けた文. 緑と赤は相手の値の文の
+        後に, 主語を「モデルの答えどおりに行動した方」と書いた比べた
+        結果の文を足し, どちらの損が小さいかを一通りに読めるようにする
     """
     # 数えた所, 数え方, 相手の名前 (無ければ分割の名前, 行, 比べる相手)
     where = text_of(row, "where") or f"{SPLIT_LABELS.get(split, split)}の"
@@ -2348,8 +2351,9 @@ def decision_line(
         text += f"{rival}の{noun}は {shown} で、差があるとは言えません。"
     else:
         side = good_side if level == "good" else bad_side
-        text += (f"同じ {count}で、{rival}の{noun}は {shown} で、"
-                 f"それより{side}値です。")
+        text += (f"同じ {count}で、{rival}の{noun}は {shown} でした。"
+                 f"モデルの答えどおりに行動した方が、{noun}が{side}"
+                 "なります。")
 
     return text
 
