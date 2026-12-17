@@ -444,7 +444,7 @@ def test_demand_training(tmp_path: Path) -> None:
         assert first["trivial_value"] == pytest.approx(row["baseline_cost"])
         assert first["rows"] == row["rows"]
         assert second["trivial_name"].startswith(
-            "常に学習用の需要の 0.75 の分位点 ("
+            "常に学習用データの需要の 75% 分位点 ("
         )
         assert second["value"] == pytest.approx(row["order_cost"])
         for item in (first, second):

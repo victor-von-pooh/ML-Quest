@@ -1445,7 +1445,7 @@ DECISION_UNIT = $unit
 
 def possible_values(
     model: nn.Module, dataset: Dataset, x: torch.Tensor, center: float,
-    scale: float
+    scale: float, distribution: bool
 ) -> np.ndarray:
     """
     行ごとのありうる実際の値 (1 % から 99 % の点) を, 推論の段階と同じ
@@ -1467,15 +1467,17 @@ def possible_values(
         目的の値の中心 (学習用の平均)
     scale: float
         目的の値の幅 (学習用の標準偏差)
+    distribution: bool
+        出力の形が分布の雛形か (model は MedianModel)
 
     Returns
     ----------
     values: np.ndarray
         (行の数, 99) のありうる実際の値
     """
-    # 分布: 行ごとに小さい順に並べた分位点を, 1 % から 99 % で直線に補う
-    levels = getattr(model, "levels", None)
-    if levels is not None:
+    # 分布: 行ごとに小さい順に並べた分位点の, 1 % から 99 % への直線の補い
+    if distribution:
+        levels = model.levels
         with torch.no_grad():
             found = (model.model(x) * scale + center).double().numpy()
         found = np.sort(found, axis=1)
@@ -1519,7 +1521,7 @@ def placed_levels(possible: np.ndarray) -> np.ndarray:
     level: np.ndarray
         行ごとの置いた量 (今ある量 + 足す量)
     """
-    # 足りない損が 0 なら足さない
+    # 足りない損が 0 なら足さない場合
     count = len(possible)
     under = np.full(count, QUANTITY_COSTS["under_cost"])
     over = np.full(count, QUANTITY_COSTS["over_cost"])
@@ -1607,7 +1609,7 @@ def quantity_losses(level: np.ndarray, y: torch.Tensor) -> torch.Tensor:
 def save_quantity(
     model: nn.Module, dataset: Dataset, experiment: Experiment, split: str,
     y: torch.Tensor, y_train: torch.Tensor, center: float, scale: float,
-    current: Optional[dict]
+    current: Optional[dict], distribution: bool
 ) -> None:
     """
     推論の段階と同じ決め方で置いた量の損と, 比べる相手の損の差を, 損の差
@@ -1638,6 +1640,8 @@ def save_quantity(
         目的の値の幅 (学習用の標準偏差)
     current: Optional[dict]
         今のやり方 (分割ごとの置いた量 splits と, 表に書く呼び方 label)
+    distribution: bool
+        出力の形が分布の雛形か (model は MedianModel)
 
     Returns
     ----------
@@ -1648,7 +1652,8 @@ def save_quantity(
         return
     x, _ = dataset.tensors(split)
     model = model.cpu().eval()
-    level = placed_levels(possible_values(model, dataset, x, center, scale))
+    level = placed_levels(possible_values(model, dataset, x, center, scale,
+                                          distribution))
     losses = quantity_losses(level, y)
 
     # 常に学習用の分位点を答える相手 (目指す点と同じ水準)
@@ -1657,10 +1662,11 @@ def save_quantity(
     rival = rounded_level(np.full(len(level), answer))
     rows = [decision_row(
         losses, quantity_losses(rival, y),
-        f"常に学習用の {percent}% 点 ({answer:.4g}) を答える場合", "lower"
+        f"常に学習用データの {percent}% 分位点 ({answer:.4g}) を答える場合",
+        "lower"
     )]
 
-    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    # 今のやり方 (元のデータの行とそろえられた行だけで数える)
     found = (current or {}).get("splits", {}).get(split)
     if found is not None and bool(found.notna().any()):
         keep = torch.tensor(found.notna().to_numpy())
@@ -1685,7 +1691,7 @@ def save_quantity(
 # 推論パッケージが予測誤差を測る関数と, 量を決める関数)
 QUANTITY_CALL = '''
     save_quantity(model, dataset, experiment, split, y, y_train, center,
-                  scale, current)'''
+                  scale, current, $distribution)'''
 QUANTITY_IMPORTS = '''
 from ml_inference.decision import best_amount, outcomes, quantity_cost
 from ml_inference.uncertainty import UNCERTAINTY_ROWS, residual_quantiles'''
@@ -2686,8 +2692,9 @@ def training_script(
             metric_label=spaced_name(metric_label),
             test_expression=test_expression,
             test_label=spaced_name(label), baseline=baseline, reported=call,
-            no_test=no_test, quantity=QUANTITY_CALL if quantity is not None
-            else ""
+            no_test=no_test, quantity=Template(QUANTITY_CALL).substitute(
+                distribution=literal(distribution)
+            ) if quantity is not None else ""
         )
         if quantity is not None:
             body += DECISION_ROW + Template(QUANTITY_STEP).substitute(

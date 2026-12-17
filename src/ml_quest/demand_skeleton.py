@@ -1245,8 +1245,8 @@ def save_decision(
             fixed = np.clip(np.floor(answer - held + 0.5), 0, top)
             rows.append(decision_row(
                 model, order_losses(actual, held + fixed, cfg),
-                f"常に学習用の需要の {tau:.4g} の分位点 ({answer:.4g}) を"
-                "答える場合"
+                f"常に学習用データの需要の {tau * 100:.4g}% 分位点 "
+                f"({answer:.4g}) を答える場合"
             ))
         save_evaluation(
             experiment, f"decision_{split}", rows, split,

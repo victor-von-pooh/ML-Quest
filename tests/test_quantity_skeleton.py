@@ -117,7 +117,7 @@ def test_decision_table_quantity(tmp_path: Path, form: str) -> None:
     assert first["rows"] == len(actual)
     assert first["value"] == pytest.approx(float(losses.sum()), rel=1e-6)
     assert first["trivial_name"] == (
-        f"常に学習用の 75% 点 ({answer_value:.4g}) を答える場合"
+        f"常に学習用データの 75% 分位点 ({answer_value:.4g}) を答える場合"
     )
     assert first["trivial_value"] == pytest.approx(
         float(rival_losses.sum()), rel=1e-9
