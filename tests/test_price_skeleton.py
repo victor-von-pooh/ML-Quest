@@ -12,6 +12,8 @@ from ml_quest import (
     answer, attach_data, make_project, project_error, recipe_from,
     record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
+from ml_quest.verdict_files import read_verdict
 from forced import force_decision
 
 # 役割の場所
@@ -174,6 +176,73 @@ def read_evaluation(run: Path, name: str) -> dict:
     return table
 
 
+def expected_decision(project: Path, run: Path, split: str) -> dict:
+    """
+    書き出した表と商品ごとの選んだ値段から, 損の差の表の数を数え直す関数
+
+    確率の逆数で重みを付けた商品ごとの差は, 選んだ値段に当たる行の利益の
+    平均と, 今の値段に当たる行の利益の平均の差になるので, その形で数える
+
+    Parameters
+    ----------
+    project: Path
+        プロジェクトのディレクトリ
+    run: Path
+        実験のディレクトリ
+    split: str
+        valid か test
+
+    Returns
+    ----------
+    expected: dict
+        rows (数えた商品の当たる行の数), products (数えた商品の数), total
+        (分割の商品の数), diff_mean, value, trivial_value
+    """
+    # 分割の行の値段, 売れた数, 原価, 商品と, 商品ごとの今の値段と選んだ割合
+    np = pytest.importorskip("numpy")
+    eda = pytest.importorskip("ml_eda")
+    dataset = eda.load_dataset(project / "outputs" / "dataset")
+    _, units = dataset.arrays(split)
+    price = np.asarray(dataset.price(split), dtype=float)
+    profit = (price - np.asarray(dataset.cost(split), dtype=float)) * (
+        np.asarray(units, dtype=float)
+    )
+    products = dataset.frames[split]["product_id"].astype(str).to_numpy()
+    with open(run / "price_choices.csv", encoding="utf-8",
+              newline="") as file:
+        choices = [row for row in csv.DictReader(file)
+                   if row["split"] == split]
+
+    # 候補は等間隔 (0.1) なので, 割合との差が 0.05 より小さい候補に当たる
+    gains, chosen_means, rows = [], [], 0
+    for choice in choices:
+        mine = products == choice["product_id"]
+        ratio = price[mine] / float(choice["current_price"]) - 1
+        hits = np.full(len(ratio), np.nan)
+        for value in (-0.1, 0.0, 0.1, 0.2):
+            hits[np.abs(ratio - value) < 0.05 - 1e-12] = value
+        near = ~np.isnan(hits)
+        picked = near & np.isclose(hits, float(choice["change"]))
+        zero = near & np.isclose(hits, 0.0)
+        if not picked.any() or not zero.any():
+            continue
+        chosen_mean = profit[mine][picked].mean()
+        gains.append(chosen_mean - profit[mine][zero].mean())
+        chosen_means.append(chosen_mean)
+        rows += int(near.sum())
+    counted = len(gains)
+    expected = {
+        "rows": rows, "products": counted, "total": len(choices),
+        "diff_mean": float(np.mean(gains)),
+        "value": rows / counted * float(np.sum(chosen_means)),
+        "trivial_value": rows / counted * float(
+            np.sum(chosen_means) - np.sum(gains)
+        ),
+    }
+
+    return expected
+
+
 def test_price_project(tmp_path: Path) -> None:
     """
     データを入れない価格の最適化の問題の設定から雛形を書き出し,
@@ -303,6 +372,40 @@ def test_price_training(tmp_path: Path) -> None:
         )
         assert row["elasticity"] < 0, row
 
+    # 記録の値段と売れた数から数え直した利益の差の表 (相手は今の値段の
+    # まま売る場合). 評価のタブの見出しに名前の無い列を書かない
+    for split in ("valid", "test"):
+        table = read_evaluation(run, f"decision_{split}")
+        assert table["kind"] == "table" and table["split"] == split
+        [row] = table["rows"]
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["decision"])
+        assert row["reason"] is None, row
+        expected = expected_decision(project, run, split)
+        assert row["rows"] == expected["rows"]
+        assert row["diff_mean"] == pytest.approx(expected["diff_mean"],
+                                                 rel=1e-9, abs=1e-9)
+        assert row["value"] == pytest.approx(expected["value"], rel=1e-9)
+        assert row["trivial_value"] == pytest.approx(
+            expected["trivial_value"], rel=1e-9
+        )
+        assert row["diff_sd"] > 0
+        assert (row["better"], row["trivial_name"]) == (
+            "higher", "今の値段のまま売る場合"
+        )
+        assert row["where"] == (
+            f"{'テスト用' if split == 'test' else '検証用'}の "
+            f"{expected['total']} 商品のうち、選んだ値段と今の値段の記録が"
+            f"ある {expected['products']} 商品の"
+        )
+
+    # 学習・評価の段階の判定は損の差の表で決まる
+    verdict = read_verdict(run)
+    assert verdict.measure == "decision" and verdict.split == "test"
+    assert verdict.level in ("good", "unclear", "bad")
+    assert verdict.text.startswith(
+        "問題の設定で決めた損得で数えると、テスト用の 30 商品のうち"
+    )
+
     # 商品ごとの選んだ値段 (今の値段は商品の記録の値段の中央値. 上限を
     # 超えず, 弾力性の大きい種類 0 ほど下げる)
     with open(run / "price_choices.csv", encoding="utf-8",
@@ -394,6 +497,15 @@ def test_price_rows(tmp_path: Path) -> None:
                            .read_text(encoding="utf-8"))
     assert (estimator["current"], estimator["cost"],
             estimator["product"]) == ("row", None, None)
+
+    # 商品の id が無いと, 記録の値段がいつも今の値段になるので灰と理由
+    for split in ("valid", "test"):
+        [row] = read_evaluation(run, f"decision_{split}")["rows"]
+        assert row["rows"] == 0 and row["value"] is None
+        assert "商品の id の列が無い" in row["reason"]
+    verdict = read_verdict(run)
+    assert (verdict.level, verdict.measure) == ("unknown", "decision")
+    assert "商品の id の列が無い" in verdict.reason
 
 
 def place_spec(project: Path) -> tuple[dict, Path]:

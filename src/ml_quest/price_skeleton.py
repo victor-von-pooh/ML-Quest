@@ -119,6 +119,40 @@ EVALUATION_BETTER = {"mae": "lower", "rmse": "lower",
 
 # 評価する分割 (名前は ML-Inference の SPLIT_NAMES)
 SPLITS = ("valid", "test")
+
+# 損の差の表 (evaluations/decision_<分割>.json) の相手の名前と説明, 判定に
+# 要る選んだ値段か今の値段の記録の行の数 (diff_counts の無い表の下限),
+# 差の値ごとの行の数を書く値の種類の上限
+CURRENT_NAME = "今の値段のまま売る場合"
+DECISION_TEXT = (
+    "問題の設定で決めた損得 (記録の値段と売れた数から数え直した利益) で"
+    "数えた差の表です。{split}の分割の行で、記録の値段が当たる候補の出る"
+    "割合の逆数で重みを付けて数えました。value は選んだ値段で売った場合の"
+    "利益の見積もり、trivial_value は今の値段のまま売る場合の利益の見積もり"
+    "。diff_mean と diff_sd は行ごとの差 (モデル − 相手) の平均と標準偏差"
+    "、diff_counts は差の値と行の数の組。reason は判定できない理由です。"
+)
+DECISION_MIN_ROWS = 30
+MAX_DIFF_KINDS = 64
+
+# 損の差の表で判定できない理由 (画面に出す文)
+NO_PRODUCT_REASON = (
+    "商品の id の列が無いので、記録の値段を今の値段と比べられず、判定"
+    "できません。"
+)
+BAD_PROFIT_REASON = (
+    "記録の値段か売れた数に、利益を数えられない値 (0 以下の値段や負の売れた"
+    "数など) があるので判定できません。"
+)
+FEW_PRODUCTS_REASON = (
+    "選んだ値段と今の値段の両方の記録がある商品が、{total} 商品のうち "
+    "{counted} 商品で、半分に満たないので判定できません。"
+)
+FEW_ROWS_REASON = (
+    "選んだ値段と今の値段の両方の記録がある {counted} 商品 ({total} "
+    "商品のうち) で、2 つの値段の記録が合わせて {rows} 行しかなく、"
+    "{least} 行に満たないので判定できません。"
+)
 '''
 
 # 売れ行きの予測の部品, Trainer, 値段の選び方と評価, 学習の流れ
@@ -995,6 +1029,265 @@ def evaluate_splits(
         )
 
 
+def hit_candidates(ratio: np.ndarray, candidates: list) -> np.ndarray:
+    """
+    行ごとの記録の値段の変える割合が当たる候補の番号を求める関数
+
+    Parameters
+    ----------
+    ratio: np.ndarray
+        行ごとの, 今の値段に対する記録の値段の変える割合
+    candidates: list
+        値段の候補 (config の順)
+
+    Returns
+    ----------
+    hit: np.ndarray
+        行ごとの当たる候補の config の順の番号 (当たらなければ -1). 候補
+        との差が隣の候補との間隔の半分より小さければ当たる. 端の候補は
+        隣がある側の間隔の半分を両側に使い, 候補が 1 つなら全て当たる
+    """
+    # 小さい順の候補と, 隣との間隔
+    order = sorted(range(len(candidates)),
+                   key=lambda j: float(candidates[j]))
+    values = np.array([float(candidates[j]) for j in order])
+    hit = np.full(len(ratio), -1, dtype=np.int64)
+    if len(values) == 1:
+        hit[:] = order[0]
+        return hit
+    gaps = np.diff(values)
+
+    # 候補より下は下の隣, 上は上の隣との間隔の半分 (端は内側の間隔)
+    for k, value in enumerate(values):
+        below = gaps[k - 1] if k > 0 else gaps[0]
+        above = gaps[k] if k < len(gaps) else gaps[-1]
+        inside = (ratio > value - below / 2) & (ratio < value + above / 2)
+        hit[inside] = order[k]
+
+    return hit
+
+
+def row_profits(part: dict) -> Optional[np.ndarray]:
+    """
+    行ごとの記録の値段と売れた数から, 行の利益を数える関数
+
+    見込みの利益と同じ ML-Found の profit_lift に, 候補を今の値段 (割合 0)
+    だけにして渡し, (値段 − 原価) × 売れた数の式を書き写さずに数える
+
+    Parameters
+    ----------
+    part: dict
+        read_splits の分割の値 (販売数の分かる分割)
+
+    Returns
+    ----------
+    profits: Optional[np.ndarray]
+        行ごとの利益. 値段が 0 以下, 売れた数が負など数えられなければ None
+    """
+    # 行ごとの記録の値段での, 売れた数の利益
+    try:
+        lift = profit_lift(part["price"], [0], part["y"][:, None],
+                           cost=part["cost"], max_change=0)
+    except ValueError:
+        return None
+    profits = np.asarray(lift["items"]["current_profit"], dtype=np.float64)
+
+    return profits
+
+
+def decision_row(
+    rows: int, model: float, rival: float, diff: Optional[np.ndarray],
+    where: Optional[str], reason: Optional[str]
+) -> dict:
+    """
+    損の差の表の 1 行 (相手は今の値段のまま売る場合) を作る関数
+
+    Parameters
+    ----------
+    rows: int
+        数えた行の数
+    model: float
+        選んだ値段で売った場合の利益の見積もり (判定できなければ nan)
+    rival: float
+        今の値段のまま売る場合の利益の見積もり (判定できなければ nan)
+    diff: Optional[np.ndarray]
+        行ごとの重みを掛けた差 (モデル − 相手. 判定できなければ None)
+    where: Optional[str]
+        数えた所の言い方 (数の前に置く句)
+    reason: Optional[str]
+        判定できない理由 (判定できれば None)
+
+    Returns
+    ----------
+    row: dict
+        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
+        (n − 1 で割る. 1 行以下なら None), diff_counts (差の値と行の数の
+        組の並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の
+        種類が MAX_DIFF_KINDS を超えれば None), better, unit, where,
+        reason
+    """
+    # 差の値ごとの行の数 (評価の表の値は数か文字なので, JSON の文字)
+    pairs = None
+    if diff is not None and len(diff):
+        values, counts = np.unique(np.round(diff, 9), return_counts=True)
+        if len(values) <= MAX_DIFF_KINDS:
+            pairs = json.dumps([[float(value), int(count)]
+                                for value, count in zip(values, counts)])
+    known = diff is not None and len(diff) > 0
+    row = {
+        "rows": int(rows), "value": finite(model),
+        "trivial_name": CURRENT_NAME, "trivial_value": finite(rival),
+        "diff_mean": float(diff.mean()) if known else None,
+        "diff_sd": (float(diff.std(ddof=1))
+                    if known and len(diff) > 1 else None),
+        "diff_counts": pairs, "better": "higher", "unit": None,
+        "where": where, "reason": reason,
+    }
+
+    return row
+
+
+def profit_diffs(
+    part: dict, current: np.ndarray, found: dict, cfg: Any, title: str
+) -> dict:
+    """
+    分割の行の記録の値段と売れた数から, 選んだ値段と今の値段の利益の差を
+    確率の逆数で重みを付けて数え, 損の差の表の 1 行にする関数
+
+    Parameters
+    ----------
+    part: dict
+        read_splits の分割の値 (販売数の分かる分割. 商品の id の列がある)
+    current: np.ndarray
+        行ごとの今の値段 (商品ごとの記録の値段の中央値)
+    found: dict
+        choose_prices の結果 (商品ごとの選んだ割合)
+    cfg: Any
+        config (値段の候補)
+    title: str
+        分割の名前 (テスト用など)
+
+    Returns
+    ----------
+    row: dict
+        decision_row の結果. 前提を満たさなければ理由 (reason) を書いた行
+    """
+    # 行の利益と, 行ごとの当たる候補 (今の値段に対する記録の値段の割合)
+    candidates = list(cfg.price.candidates)
+    values = np.array([float(value) for value in candidates])
+    zero = int(np.argmin(np.abs(values)))
+    total = len(found["keys"])
+    profits = row_profits(part)
+    if profits is None:
+        return decision_row(0, math.nan, math.nan, None, None,
+                            BAD_PROFIT_REASON)
+    hit = hit_candidates(part["price"] / current - 1, candidates)
+
+    # 商品ごとの行の番号 (商品は found の keys の順)
+    codes = pd.Index(found["keys"]).get_indexer(part["products"])
+    order = np.argsort(codes, kind="stable")
+    bounds = np.searchsorted(codes[order], np.arange(total + 1))
+
+    # 商品ごとに, 選んだ候補と 0 に当たる行が両方ある商品だけを数える
+    counted = []
+    for k, change in enumerate(found["lift"]["items"]["change"]):
+        index = order[bounds[k]:bounds[k + 1]]
+        index = index[hit[index] >= 0]
+        pick = int(np.argmin(np.abs(values - change)))
+        chosen_rows = hit[index] == pick
+        zero_rows = hit[index] == zero
+        if not chosen_rows.any() or not zero_rows.any():
+            continue
+        # 行ごとの値 (選んだ候補は 利益 ÷ 出る割合, 0 は −利益 ÷ 出る割合)
+        share = len(index)
+        model = np.where(chosen_rows, profits[index] * share
+                         / chosen_rows.sum(), 0.0)
+        rival = np.where(zero_rows, profits[index] * share
+                         / zero_rows.sum(), 0.0)
+        counted.append((model, rival, chosen_rows | zero_rows))
+
+    # 数えた商品が半分に満たないか, 選んだ値段と今の値段の行が少ない場合
+    where = (f"{title}の {total} 商品のうち、選んだ値段と今の値段の記録が"
+             f"ある {len(counted)} 商品の")
+    if len(counted) * 2 < total or not counted:
+        return decision_row(0, math.nan, math.nan, None, where,
+                            FEW_PRODUCTS_REASON.format(
+                                total=total, counted=len(counted)))
+    used = int(sum(int(mask.sum()) for _, _, mask in counted))
+    if used < DECISION_MIN_ROWS:
+        return decision_row(0, math.nan, math.nan, None, where,
+                            FEW_ROWS_REASON.format(
+                                total=total, counted=len(counted),
+                                rows=used, least=DECISION_MIN_ROWS))
+
+    # 商品の間で平均した差と同じ平均になる重み N / (P × m_p) を掛けた行の差
+    rows = int(sum(len(model) for model, _, _ in counted))
+    weights = [rows / (len(counted) * len(model))
+               for model, _, _ in counted]
+    model = np.concatenate([w * m for w, (m, _, _) in zip(weights, counted)])
+    rival = np.concatenate([w * r for w, (_, r, _) in zip(weights, counted)])
+    row = decision_row(rows, float(model.sum()), float(rival.sum()),
+                       model - rival, where, None)
+
+    return row
+
+
+def save_decision(
+    experiment: Experiment, splits: dict, chosen: dict, current: dict,
+    by_product: bool, cfg: Any
+) -> None:
+    """
+    検証用とテスト用の分割ごとに, 記録の値段と売れた数から数え直した
+    選んだ値段と今の値段の利益の差を, 損の差の表
+    (evaluations/decision_<分割>.json) に書く関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験
+    splits: dict
+        read_splits の結果
+    chosen: dict
+        分割の名前から choose_prices の結果
+    current: dict
+        分割の名前から行ごとの今の値段
+    by_product: bool
+        商品の id の列があるか (無ければ理由を書いた行)
+    cfg: Any
+        config (値段の候補)
+
+    Returns
+    ----------
+    None
+    """
+    # 販売数の分かる分割だけ (分割の名前は ML-Inference の表から)
+    from ml_inference import SPLIT_NAMES
+    for split in SPLITS:
+        part = splits.get(split)
+        if part is None or part["y"] is None or len(part["y"]) == 0:
+            continue
+        title = SPLIT_NAMES[split]
+        if by_product:
+            row = profit_diffs(part, current[split], chosen[split], cfg,
+                               title)
+        else:
+            row = decision_row(0, math.nan, math.nan, None, None,
+                               NO_PRODUCT_REASON)
+        if row["reason"]:
+            experiment.logger.info(
+                f"{title}の損の差の表は判定できません: {row['reason']}"
+            )
+        else:
+            experiment.logger.info(
+                f"{title}の利益の見積もり {row['value']:.4g} (今の値段 "
+                f"{row['trivial_value']:.4g}. {row['rows']} 行)"
+            )
+        save_evaluation(
+            experiment, f"decision_{split}", [row], split,
+            description=DECISION_TEXT.format(split=title)
+        )
+
+
 def write_results(
     run_dir: Path, dataset: Path, chosen: dict, info: dict, cfg: Any,
     scale: float
@@ -1257,6 +1550,7 @@ def main() -> None:
                      else "行の記録の値段")}
     evaluate_splits(experiment, splits, chosen, model,
                     {**info, "current": info["text"]}, cfg)
+    save_decision(experiment, splits, chosen, current, by_product, cfg)
     write_results(run_dir, path, chosen, info, cfg, scale)
     experiment.logger.info(
         f"商品ごとの選んだ値段: {CHOICES_FILE}. 値段の決め方: "
