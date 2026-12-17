@@ -130,6 +130,8 @@ EVALUATION_COLUMN_NAMES = {
         "diff_counts": "差の値ごとの行の数",
         "better": "損得の向き",
         "unit": "数え方",
+        "where": "数えた所",
+        "reason": "判定できない理由",
     },
     "outcomes": {
         "rows": "行の数",
