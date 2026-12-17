@@ -15,9 +15,9 @@ from ml_quest.anomaly_skeleton import (
 )
 from ml_quest.apply import decision_threshold
 from ml_quest.baseline_skeleton import (
-    EVALUATION_PREFIX, baseline_code, baseline_note, baseline_reason,
-    predict_log, reported_code, reported_current, reported_hint,
-    reported_sentence, reported_value, untested_code
+    EVALUATION_PREFIX, align_code, baseline_code, baseline_note,
+    baseline_reason, predict_log, reported_code, reported_current,
+    reported_hint, reported_sentence, reported_value, untested_code
 )
 from ml_quest.check import (
     choice_label, is_anomaly_part, is_column_part, is_demand_part,
@@ -1086,7 +1086,7 @@ def save_trivial(
     probability = nn.Softmax(dim=1)(output)
     save_outcomes(experiment, split, pred, probability, y, classes)
     save_decision(experiment, split, probability, y, classes, current)
-    save_untested(experiment, split, current)
+$column_decision    save_untested(experiment, split, current)
     rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
         "trivial_correct": int((y == answer).sum()),
@@ -1696,6 +1696,228 @@ QUANTITY_CALL = '''
 QUANTITY_IMPORTS = '''
 from ml_inference.decision import best_amount, outcomes, quantity_cost
 from ml_inference.uncertainty import UNCERTAINTY_ROWS, residual_quantiles'''
+
+# 損得を列の名前で書いた分類の雛形: 行ごとの損得の値を元のデータの同じ行から
+# 読み, 推論の段階と同じ関数で行動と損得を決めて, 損の差の表を書く関数
+# (training_script が body の後ろに足す. 行のそろえは ALIGN の関数)
+PAYOFF_STEP = '''
+
+# 損得を列の名前で書いた項目の列 (行ごとの値は, 元のデータの同じ行から読む)
+PAYOFF_COLUMNS = $columns
+
+# 損の差の表で使わない件数と費用の上限 (損得を数で書いた問題の表と同じ)
+PAYOFF_LIMITS = ("budget", "budget_cost", "capacity")
+
+
+def payoff_values(
+    dataset: Dataset, experiment: Experiment, split: str
+) -> Optional[pd.DataFrame]:
+    """
+    分割の行ごとに, 損得を書いた列の値を元のデータの同じ行から読む関数
+
+    元のデータにデータセットの前処理をかけ, 学習に使う列と目的の値が
+    そろう行を同じ行とみなす (今のやり方と比べる部分と同じそろえ方)
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (読めない理由を train.log に書く)
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    values: Optional[pd.DataFrame]
+        分割の行の順の損得の列の値 (欠損になるのは, 数にできない値,
+        そろえられない行, 同じ値の行で損得が違う行). 読めなければ None
+    """
+    # そろえられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう.
+    # 表を整える手順があると, まとめた行と足した行の損得が決まらない)
+    reason = None
+    if not DATA_FILE.exists():
+        reason = f"{DATA_FILE} がありません"
+    elif dataset.target != TARGET:
+        reason = (f"データセットの目的変数 {dataset.target} が問題の "
+                  f"{TARGET} と違います")
+    elif not dataset.features:
+        reason = "学習に使う列が無いので, 元のデータの行とそろえられません"
+    elif shape_specs(dataset):
+        reason = ("レシピに表を整える手順 (行の集計か記録の無い日の 0 埋め) "
+                  "があり, まとめた行と足した行の損得の値が決まりません")
+    if reason:
+        experiment.logger.info(f"損得の列で損の差の表は書きません: {reason}")
+        return None
+
+    # 元のデータの損得の列 (数にする) を, 分割の行とそろえる
+    try:
+        data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
+        frame = data.frame.reset_index(drop=True)
+        payoffs = frame[PAYOFF_COLUMNS].apply(pd.to_numeric, errors="coerce")
+        target = target_values(frame, dataset.info.get("classes") or [])
+        values = matched_current(dataset, split, frame, payoffs, target)
+    except (OSError, KeyError, ValueError, TypeError) as error:
+        experiment.logger.info(f"損得の列で損の差の表は書きません: {error}")
+        return None
+
+    return values
+
+
+def payoff_losses(
+    flag: np.ndarray, part: pd.DataFrame, decision: dict,
+    actual: np.ndarray
+) -> torch.Tensor:
+    """
+    行動したかと正解から, 行ごとの損得を推論の段階と同じ関数で求める関数
+
+    Parameters
+    ----------
+    flag: np.ndarray
+        行動した行の目印
+    part: pd.DataFrame
+        数える行の損得の列の値
+    decision: dict
+        意思決定の決め方
+    actual: np.ndarray
+        正解が当たりのクラスの行の目印
+
+    Returns
+    ----------
+    values: torch.Tensor
+        「振り分ける」は損 (見逃しは見逃しの損, 空振りは空振りの損),
+        「対象を選ぶ」は得 (行動した行で, 価値 × 効果 × 当たりか − 費用)
+    """
+    # ML-Inference の realized は得を正, 損を負で返す
+    found = realized(decision["type"], flag, part, decision, actual)
+    if decision["type"] == "triage":
+        found = -found
+    values = torch.from_numpy(np.asarray(found, dtype="float64"))
+
+    return values
+
+
+def save_column_decision(
+    dataset: Dataset, experiment: Experiment, split: str,
+    probability: torch.Tensor, y: torch.Tensor, classes: list,
+    current: Optional[dict]
+) -> None:
+    """
+    損得を列の名前で書いた問題で, 損の差の表 (evaluations/decision_<分割>
+    .json. 1 行が 1 つの相手) を書く関数
+
+    行ごとの損得で, モデルの答えどおりに行動した損得と, 相手の損得を数える.
+    差はその行ごとの差 (モデル − 相手). 行動と損得は推論の段階と同じ関数
+    (ML-Inference の decide_triage, decide_select と realized) で決める.
+    数えるのは, 損得の値が元のデータから分かり, 推論の段階が決める行
+    (amounts_of で欠けていない行) だけ. 相手は, いつも行動する場合,
+    いつも行動しない場合と, 今のやり方 (比べられる場合. 数えた行のうち元の
+    データの行とそろえられた行だけ)
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (evaluations/ と train.log に書く)
+    split: str
+        評価した分割 (test か valid)
+    probability: torch.Tensor
+        クラスごとの確率 (行の数, クラスの数)
+    y: torch.Tensor
+        正解のクラス番号
+    classes: list
+        データセットのクラス (番号の順)
+    current: Optional[dict]
+        今のやり方 (分割ごとの選んだクラスの番号 splits と, 表に書く呼び方
+        label)
+
+    Returns
+    ----------
+    None
+    """
+    # 2 クラスで当たりのクラスがクラスにあり, 損得の列の値が読める場合だけ
+    names = class_names(classes)
+    if len(names) != 2 or POSITIVE_CLASS not in names or y.shape[0] == 0:
+        return
+    found = payoff_values(dataset, experiment, split)
+    if found is None:
+        return
+
+    # 推論の段階が決める行 (損得が欠けておらず, 範囲の中の行)
+    decision = {key: value for key, value in DECISION.items()
+                if key not in PAYOFF_LIMITS}
+    number = names.index(POSITIVE_CLASS)
+    part = found.copy()
+    part[f"p:{decision['positive']}"] = (
+        probability[:, number].double().numpy()
+    )
+    _, missing = amounts_of(part, decision)
+    usable = ~missing
+    if not usable.any():
+        experiment.logger.info(
+            f"{split}: 損得の値が分かる行が無いので, 損の差の表は書きません"
+        )
+        return
+    part = part[usable].reset_index(drop=True)
+    actual = (y.numpy() == number)[usable]
+
+    # モデルの答えどおりの行動 (推論の段階と同じ行ごとの境目)
+    decide = decide_triage if decision["type"] == "triage" else decide_select
+    columns, _ = decide(None, part, decision, np.ones(len(part), dtype=bool))
+    act = columns["action"].astype(bool)
+    model = payoff_losses(act, part, decision, actual)
+
+    # いつも行動する相手と, いつも行動しない相手
+    always, never = ALWAYS_NAMES
+    better = "lower" if decision["type"] == "triage" else "higher"
+    every = np.ones(len(part), dtype=bool)
+    rows = [
+        decision_row(model, payoff_losses(every, part, decision, actual),
+                     always, better),
+        decision_row(model, payoff_losses(~every, part, decision, actual),
+                     never, better),
+    ]
+
+    # 今のやり方は, 数えた行のうち元のデータの行とそろえられた行だけで数える
+    base = (current or {}).get("splits", {}).get(split)
+    if base is not None:
+        base = base[usable].reset_index(drop=True)
+        keep = base.notna().to_numpy()
+        if keep.any():
+            chosen = base[keep].to_numpy(dtype="int64") == number
+            rows.append(decision_row(
+                model[torch.from_numpy(keep)],
+                payoff_losses(chosen, part[keep].reset_index(drop=True),
+                              decision, actual[keep]),
+                current["label"], better
+            ))
+    where = f"損得の値が分かる{TRIVIAL_SPLITS[split]}の"
+    for row in rows:
+        row["where"] = where
+    kind = "損" if decision["type"] == "triage" else "得"
+    save_evaluation(
+        experiment, f"decision_{split}", rows, split,
+        description=f"問題の設定で決めた損得で数えた{kind}の表です。"
+        f"{TRIVIAL_SPLITS[split]}の分割のうち、損得の列 "
+        f"({', '.join(PAYOFF_COLUMNS)}) の値が元のデータから分かる行で、"
+        "行ごとの損得で数えました。value はモデルの答えどおりに行動した"
+        f"{kind}の合計、trivial_value は相手の{kind}の合計。diff_mean と "
+        "diff_sd は行ごとの差 (モデル − 相手) の平均と標準偏差、"
+        "diff_counts は差の値と行の数の組。1 行が 1 つの相手です。"
+    )
+'''
+
+# 損得を列の名前で書いた問題の損の差の表を書く呼び出しと, そのための読み込み
+# (ML-Inference の推論の段階が行動と損得を決める関数)
+PAYOFF_CALL = (
+    "    save_column_decision(dataset, experiment, split, probability, y,\n"
+    "                         classes, current)\n"
+)
+PAYOFF_IMPORTS = '''
+from ml_inference.decision import (
+    amounts_of, decide_select, decide_triage, realized
+)'''
 
 # 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体)
 BASED_METHODS = ("head", "partial", "finetune")
@@ -2362,6 +2584,51 @@ def quantity_costs(decision: Optional[dict]) -> Optional[dict]:
     return costs
 
 
+def payoff_columns(decision: Optional[dict]) -> Optional[list[str]]:
+    """
+    分類の雛形が行ごとの損得で損の差の表を書くのに使う, 損得を書いた列の
+    名前を返す関数
+
+    Parameters
+    ----------
+    decision: Optional[dict]
+        受け渡しの推論の意思決定. 直す所が残っていて決まらないときは None
+
+    Returns
+    ----------
+    columns: Optional[list[str]]
+        損得を書いた列の名前 (書いた順. 同じ列は 1 つ). 「振り分ける」か
+        「対象を選ぶ」(効果は防げる割合) で, 当たりのクラスがあり, 損得の
+        どれかを列の名前で書いたときだけ返す. 損得を全て数で書いたときと,
+        条件に合わないときは None
+    """
+    # 当たりのクラスが無い問題と, 効果が uplift の問題は対象外 (損得を数で
+    # 書いた問題は decision_costs の表)
+    if not isinstance(decision, dict) or (
+        decision.get("positive") in (None, "")
+        or decision.get("effect_kind") == "uplift"
+    ):
+        return None
+    names = {
+        "triage": ("miss_cost", "false_alarm_cost"),
+        "select": ("value", "effect", "cost"),
+    }.get(str(decision.get("type")))
+    if names is None:
+        return None
+    columns: list[str] = []
+    for name in names:
+        value = decision.get(name)
+        if isinstance(value, str) and value.strip():
+            if value not in columns:
+                columns.append(value)
+        elif isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+    if not columns:
+        return None
+
+    return columns
+
+
 def always_names(problem: dict) -> tuple[str, str]:
     """
     損の差の表の, いつも行動する相手といつも行動しない相手の名前を返す
@@ -2626,20 +2893,30 @@ def training_script(
     quantity = (quantity_costs(inference["decision"])
                 if task != "classification" else None)
 
-    # 頭 (比べるときだけ pandas, 元のデータの読み込み, 評価の表の書き出し.
-    # 量の損の差の表は numpy と ML-Inference の量の決め方)
+    # 分類で損得を列の名前で書いたなら, 行ごとの損得の値を元のデータの同じ
+    # 行から読み, 推論の段階と同じ関数で損の差の表を書く (表のデータだけ)
+    payoffs = (payoff_columns(inference["decision"]) if task ==
+               "classification" and data_file is not None and kind is None
+               else None)
+    reads = bool(compare) or payoffs is not None
+
+    # 頭 (比べるときと損得の列を読むときだけ pandas と元のデータの読み込み.
+    # 量の損の差の表は numpy と ML-Inference の量の決め方, 損得の列の損の差の
+    # 表は ML-Inference の行動と損得の決め方)
     head = Template(HEAD).substitute(
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),
         decision=literal(inference["decision"]),
         conclusion=literal(inference["conclusion"]),
-        pandas=("\nimport numpy as np" if (compare and task ==
+        pandas=("\nimport numpy as np" if (reads and task ==
                 "classification") or quantity is not None else "")
-        + ("\nimport pandas as pd" if compare else ""),
-        quantity_imports=QUANTITY_IMPORTS if quantity is not None else "",
+        + ("\nimport pandas as pd" if reads else ""),
+        quantity_imports=QUANTITY_IMPORTS if quantity is not None else (
+            PAYOFF_IMPORTS if payoffs is not None else ""
+        ),
         eda_names=("Dataset, load_data, load_dataset" if task ==
                    "classification" else "STEPS, Dataset, load_data, "
-                   "load_dataset") if compare else "Dataset, load_dataset",
+                   "load_dataset") if reads else "Dataset, load_dataset",
         # 結果の良し悪しの判定の表をいつも書くための save_evaluation
         found_names=("Experiment, Trainer, load_project_config, "
                      "save_evaluation,\n    start_experiment"
@@ -2673,8 +2950,16 @@ def training_script(
             ),
             costs=literal(decision_costs(inference["decision"])),
             always=literal(always_names(problem)),
-            unit=literal(decision_unit(problem))
+            unit=literal(decision_unit(problem)),
+            column_decision=PAYOFF_CALL if payoffs is not None else ""
         ) + DECISION_ROW
+        if payoffs is not None:
+            # 行のそろえは, 今のやり方と比べる部分が無ければ足す
+            if not (reason is None and data_file is not None):
+                body += align_code(problem, stages, data_file, literal)
+            body += Template(PAYOFF_STEP).substitute(
+                columns=literal(payoffs)
+            )
         scaling = "分類は番号のまま"
         scale_lines = "    center, scale = 0.0, 1.0"
         train_target, valid_target = "y_train", "y_valid"
