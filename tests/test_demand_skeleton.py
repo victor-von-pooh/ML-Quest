@@ -9,8 +9,8 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, attach_data, make_project, project_error, recipe_from,
-    record_project
+    EVALUATION_COLUMN_NAMES, answer, attach_data, make_project, project_error,
+    recipe_from, record_project
 )
 from ml_quest.verdict_files import read_verdict
 from forced import force_decision
@@ -430,6 +430,8 @@ def test_demand_training(tmp_path: Path) -> None:
         assert row["order_cost_diff"] == pytest.approx(
             row["order_cost"] - row["order_cost_baseline"]
         )
+        # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["demand"])
 
     # 学習・評価の段階の判定は, テスト用の差の表で灰にならない (損が
     # 小さければ緑, 大きければ赤)
