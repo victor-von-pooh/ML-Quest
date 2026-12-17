@@ -13,6 +13,7 @@ from ml_quest import (
     answer, attach_data, example_problem, inspect_data, make_project,
     project_error, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 
 # 正解の種類ごとの, 型に依らない答えと最小の続く答え
 KIND_ANSWERS = {
@@ -500,6 +501,8 @@ def check_reported(run: Path, key: str, value: float) -> None:
     assert table["split"] == "test" and table["baseline"] == "今のやり方"
     assert "目安" in table["description"]
     row = table["rows"][0]
+    # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+    assert set(row) <= set(EVALUATION_COLUMN_NAMES["baseline"])
     assert row[f"{key}_baseline"] == value
     assert row[f"{key}_diff"] == pytest.approx(row[key] - value)
 

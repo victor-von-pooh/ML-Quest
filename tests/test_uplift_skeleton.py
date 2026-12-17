@@ -12,6 +12,7 @@ from ml_quest import (
     answer, attach_data, make_project, project_error, recipe_from,
     record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.verdict_files import read_verdict
 
 # 役割の場所
@@ -301,6 +302,8 @@ def test_uplift_training(tmp_path: Path, kind: str) -> None:
         assert table["split"] == split
         assert table["better"]["qini"] == "higher"
         row = table["rows"][0]
+        # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["uplift"])
         assert row["k"] == 0.3 and row["treated"] >= 1 and row["control"] >= 1
         assert row["qini"] > 0, row
         assert row["uplift_at_k"] > row["effect"], row

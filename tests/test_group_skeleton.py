@@ -15,6 +15,7 @@ from ml_quest import (
     describe, example_problem, handoff, make_project, project_error,
     questions, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.verdict_files import read_verdict
 
 # 役割の場所
@@ -748,6 +749,8 @@ def test_group_training(tmp_path: Path) -> None:
     assert table["baseline"] == "列の特徴をそのまま k-means で分けたグループ"
     assert table["better"]["ari"] == "higher"
     row = table["rows"][0]
+    # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+    assert set(row) <= set(EVALUATION_COLUMN_NAMES["group_stability"])
     assert (row["k"], row["method"], row["repeats"]) == (3, "seed", 3)
     for name in ("ari", "ari_min", "silhouette"):
         assert row[f"{name}_diff"] == pytest.approx(

@@ -16,6 +16,7 @@ from ml_quest import (
     answer, attach_data, check, describe, example_problem, handoff,
     make_project, project_error, questions, rank_encoding, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.handoff import model_example
 
 # 役割の場所
@@ -474,6 +475,8 @@ def test_rank_placeholder(tmp_path: Path) -> None:
         assert table["better"]["ndcg"] == "higher"
         assert table["better"]["recall_at_k_diff"] == "higher"
         row = table["rows"][0]
+        # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["ranking"])
         assert row["k"] == 10 and row["users"] > 0
         assert "presentation_auc" not in row
         for name in ("recall_at_k", "ndcg"):
