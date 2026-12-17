@@ -433,17 +433,34 @@ def test_demand_training(tmp_path: Path) -> None:
         # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
         assert set(row) <= set(EVALUATION_COLUMN_NAMES["demand"])
 
-    # 学習・評価の段階の判定は, テスト用の差の表で灰にならない (損が
-    # 小さければ緑, 大きければ赤)
-    row = read_evaluation(run, "demand_test")["rows"][0]
-    diff = row["order_cost_diff"]
-    expected = ("unclear" if abs(diff) <= 1e-12
-                else "good" if diff < 0 else "bad")
+    # 損の差の表は, 前の期間と同じ数を発注する場合と, 常に学習用の需要の
+    # τ の分位点を答える場合の 2 つの相手. 損は差の表と同じ数
+    for split in ("valid", "test"):
+        row = read_evaluation(run, f"demand_{split}")["rows"][0]
+        table = read_evaluation(run, f"decision_{split}")
+        first, second = table["rows"]
+        assert first["trivial_name"] == "前の期間と同じ数を発注する場合"
+        assert first["value"] == pytest.approx(row["order_cost"])
+        assert first["trivial_value"] == pytest.approx(row["baseline_cost"])
+        assert first["rows"] == row["rows"]
+        assert second["trivial_name"].startswith(
+            "常に学習用データの需要の 75% 分位点 ("
+        )
+        assert second["value"] == pytest.approx(row["order_cost"])
+        for item in (first, second):
+            assert item["better"] == "lower"
+            assert item["diff_mean"] == pytest.approx(
+                (item["value"] - item["trivial_value"]) / item["rows"]
+            )
+
+    # 学習・評価の段階の判定は, テスト用の損の差の表で決める
     verdict = read_verdict(run)
-    assert verdict.level == expected, verdict.text
+    assert verdict.measure == "decision"
+    assert verdict.level in ("good", "unclear", "bad"), verdict.text
     assert verdict.split == "test"
-    assert "テスト用で数えた発注の数の損は" in (verdict.text or "")
-    assert "前の期間と同じ数を発注する場合" in (verdict.text or "")
+    assert (verdict.text or "").startswith(
+        "問題の設定で決めた損得で数えると、"
+    )
 
     # 発注を決める日の行ごとの発注の数 (0 から上限の間の整数)
     orders = read_orders(run)

@@ -104,7 +104,8 @@ def member_problem(root: Path, task: str, called: bool = False) -> dict:
 
 
 def train_project(
-    problem: dict, project: Path, test: float, extra: list[str]
+    problem: dict, project: Path, test: float, extra: list[str],
+    outputs: Optional[int] = None
 ) -> Path:
     """
     雛形を書き出し, データセットと全結合 1 層の定義を置いて学習する関数
@@ -119,6 +120,9 @@ def train_project(
         テスト用の分割の割合 (0 ならテスト用の分割を作らない)
     extra: list[str]
         学習のスクリプトに渡す「項目=値」
+    outputs: Optional[int] = None
+        モデルの出力の大きさ (分布の雛形の水準の数. 省略はデータセットの
+        出力の大きさ)
 
     Returns
     ----------
@@ -146,7 +150,8 @@ def train_project(
         "inputs": {"x": {"shape": shape}},
         "nodes": {"head": {"unit": "nn.Linear", "inputs": "x",
                            "params": {"in_features": shape[1],
-                                      "out_features": inputs["outputs"]}}},
+                                      "out_features": outputs
+                                      or inputs["outputs"]}}},
         "outputs": {"y": "head"},
     }
     Path(places["model_spec"]).write_text(yaml.safe_dump(spec),

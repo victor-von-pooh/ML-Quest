@@ -127,6 +127,9 @@ LEVELS_TEXT = ("{split}の発注を決める日の行の、学んだ水準ごと
 # 評価する分割 (名前は ML-Inference の SPLIT_NAMES)
 SPLITS = ("valid", "test")
 
+# 損の差の表に差の値ごとの行の数を書く, 値の種類の上限
+MAX_DIFF_KINDS = 64
+
 # 初めの予測の平均を合わせるときに数える行の数の目安と, 偏りの探索の回数
 MATCH_ROWS = 4096
 MATCH_STEPS = 40
@@ -1121,6 +1124,141 @@ def evaluate_splits(
         )
 
 
+def decision_row(model: np.ndarray, rival: np.ndarray, name: str) -> dict:
+    """
+    行ごとの発注の数の損と相手の損から, 損の差の表の 1 行を作る関数
+
+    Parameters
+    ----------
+    model: np.ndarray
+        行ごとの, 選んだ発注の数での損
+    rival: np.ndarray
+        行ごとの, 相手の損 (model と同じ行)
+    name: str
+        相手の名前
+
+    Returns
+    ----------
+    row: dict
+        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
+        (n − 1 で割る. 1 行なら None), diff_counts (差の値と行の数の組の
+        並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の種類が
+        MAX_DIFF_KINDS を超えれば None), better, unit
+    """
+    # 行ごとの差 (モデル − 相手) と, 差の値ごとの行の数
+    diff = model - rival
+    values, counts = np.unique(np.round(diff, 9), return_counts=True)
+    pairs = None
+    if len(values) <= MAX_DIFF_KINDS:
+        # 評価の表の値は数か文字なので, 並びは JSON の文字にする
+        pairs = json.dumps([[float(value), int(count)]
+                            for value, count in zip(values, counts)])
+    row = {
+        "rows": int(len(diff)), "value": float(model.sum()),
+        "trivial_name": name, "trivial_value": float(rival.sum()),
+        "diff_mean": float(diff.mean()),
+        "diff_sd": float(diff.std(ddof=1)) if len(diff) > 1 else None,
+        "diff_counts": pairs, "better": "lower", "unit": None,
+    }
+
+    return row
+
+
+def order_losses(
+    actual: np.ndarray, supply: np.ndarray, cfg: Any
+) -> np.ndarray:
+    """
+    予測期間の実際の需要と売れる数から, 行ごとの損を求める関数
+
+    Parameters
+    ----------
+    actual: np.ndarray
+        行ごとの予測期間の実際の需要
+    supply: np.ndarray
+        行ごとの売れる数 (在庫の数 + 発注の数)
+    cfg: Any
+        config (品切れの損と売れ残りの損)
+
+    Returns
+    ----------
+    losses: np.ndarray
+        品切れの損 × 足りない数 + 売れ残りの損 × 余った数
+    """
+    shortage = float(cfg.order.shortage_cost)
+    holding = float(cfg.order.holding_cost)
+    losses = (shortage * np.clip(actual - supply, 0, None)
+              + holding * np.clip(supply - actual, 0, None))
+
+    return losses
+
+
+def save_decision(
+    experiment: Experiment, splits: dict, chosen: dict, tau: float,
+    cfg: Any
+) -> None:
+    """
+    検証用とテスト用の分割ごとに, 選んだ発注の数の損と比べる相手の損の
+    差を, 損の差の表 (evaluations/decision_<分割>.json. 1 行が 1 つの
+    相手) に書く関数
+
+    相手は, 前の期間と同じ数を発注する場合と, 常に学習用の需要の τ の
+    分位点を答える場合 (在庫の数を引き, 前の期間と同じ数の発注と同じく
+    0 から上限の間の整数にする)
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験
+    splits: dict
+        read_splits の結果
+    chosen: dict
+        分割の名前から, choose_orders の結果
+    tau: float
+        水準 τ
+    cfg: Any
+        config (損と上限)
+
+    Returns
+    ----------
+    None
+    """
+    # 学習用の需要の τ の分位点 (需要の分からない学習用なら相手に置かない)
+    from ml_inference import SPLIT_NAMES
+    known = splits.get("train", {}).get("y")
+    answer = None if known is None or len(known) == 0 else float(
+        np.quantile(known, tau)
+    )
+    top = math.floor(cfg.order.max_order)
+    for split in SPLITS:
+        part = splits.get(split)
+        if part is None or part["y"] is None or len(part["y"]) == 0:
+            continue
+        actual = part["y"]
+        found = chosen[split]
+        held = found["held"]
+        model = order_losses(actual, held + found["order"], cfg)
+        rows = [decision_row(
+            model, order_losses(actual, held + found["baseline"], cfg),
+            BASELINE_NAME
+        )]
+        if answer is not None:
+            fixed = np.clip(np.floor(answer - held + 0.5), 0, top)
+            rows.append(decision_row(
+                model, order_losses(actual, held + fixed, cfg),
+                f"常に学習用データの需要の {tau * 100:.4g}% 分位点 "
+                f"({answer:.4g}) を答える場合"
+            ))
+        save_evaluation(
+            experiment, f"decision_{split}", rows, split,
+            description="問題の設定で決めた損得で数えた損の表です。"
+            f"{SPLIT_NAMES[split]}の分割の発注を決める日の行で数えました。"
+            "value は選んだ発注の数での損の合計、trivial_value は相手の損の"
+            "合計。diff_mean と diff_sd は行ごとの差 (モデル − 相手) の平均"
+            "と標準偏差、diff_counts は差の値と行の数の組。1 行が 1 つの相手"
+            "です。"
+        )
+
+
 def write_results(
     run_dir: Path, dataset: Dataset, path: Path, splits: dict,
     chosen: dict, levels: list, cfg: Any
@@ -1383,6 +1521,7 @@ def main() -> None:
     info = {"weights": weights, "epoch": epoch, "tau": tau,
             "horizon": demand_info["horizon"]}
     evaluate_splits(experiment, splits, chosen, levels, info, cfg)
+    save_decision(experiment, splits, chosen, tau, cfg)
     write_results(run_dir, dataset, path, splits, chosen, levels, cfg)
     experiment.logger.info(
         f"商品ごとの発注の数: {ORDERS_FILE}. 需要の決め方: "
