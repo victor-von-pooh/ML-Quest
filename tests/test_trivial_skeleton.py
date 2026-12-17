@@ -345,7 +345,16 @@ def read_outcomes(run: Path, split: str) -> dict:
     return table["rows"][0]
 
 
-def read_decision(run: Path, split: str) -> list[dict]:
+# 損の差の表の列 (量を決める型は, 後ろに相手が常に答える値の列が付く)
+DECISION_COLUMNS = [
+    "rows", "value", "trivial_name", "trivial_value", "diff_mean",
+    "diff_sd", "diff_counts", "better", "unit",
+]
+
+
+def read_decision(
+    run: Path, split: str, columns: Optional[list[str]] = None
+) -> list[dict]:
     """
     実験の損の差の表の行を読む関数
 
@@ -355,6 +364,8 @@ def read_decision(run: Path, split: str) -> list[dict]:
         実験のディレクトリ
     split: str
         test か valid
+    columns: Optional[list[str]]
+        表の列の順 (省けば DECISION_COLUMNS)
 
     Returns
     ----------
@@ -366,10 +377,7 @@ def read_decision(run: Path, split: str) -> list[dict]:
                        .read_text(encoding="utf-8"))
     assert table["name"] == f"decision_{split}"
     assert table["split"] == split and table["kind"] == "table"
-    assert table["columns"] == [
-        "rows", "value", "trivial_name", "trivial_value", "diff_mean",
-        "diff_sd", "diff_counts", "better", "unit",
-    ]
+    assert table["columns"] == (columns or DECISION_COLUMNS)
 
     return table["rows"]
 

@@ -123,6 +123,7 @@ EVALUATION_COLUMN_NAMES = {
         "rows": "数えた行の数",
         "value": "モデルの答えどおりの損得",
         "trivial_name": "比べる相手",
+        "trivial_answer": "相手がいつも返す答え",
         "trivial_value": "相手の損得",
         "diff_mean": "差の平均",
         "diff_sd": "差の標準偏差",

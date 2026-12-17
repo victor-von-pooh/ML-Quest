@@ -5,13 +5,14 @@ import sys
 import pytest
 
 from ml_quest import answer
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.skeleton import quantity_costs
 from ml_quest.verdict_files import read_verdict
 
 # 会員の表の作り方と学習の呼び方は, 結果の良し悪しの判定のテストと同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_trivial_skeleton import (  # noqa: E402
-    TRAINING, member_problem, read_decision, train_project
+    DECISION_COLUMNS, TRAINING, member_problem, read_decision, train_project
 )
 
 # 量を決める損得 (足りない損 3, 余る損 1 で τ = 0.75. 刻みは 10)
@@ -108,7 +109,7 @@ def test_decision_table_quantity(tmp_path: Path, form: str) -> None:
               + np.maximum(level - actual, 0))
 
     # 1 行目は常に学習用の 75% 点を答える相手
-    rows = read_decision(run, "test")
+    rows = read_decision(run, "test", DECISION_COLUMNS + ["trivial_answer"])
     first = rows[0]
     answer_value = float(np.percentile(y_train.double().numpy(), 75))
     rival = 10 * np.maximum(np.round(answer_value / 10), 0)
@@ -119,6 +120,10 @@ def test_decision_table_quantity(tmp_path: Path, form: str) -> None:
     assert first["trivial_name"] == (
         f"常に学習用データの 75% 分位点 ({answer_value:.4g}) を答える場合"
     )
+    assert first["trivial_answer"] == pytest.approx(answer_value, rel=1e-12)
+    # 評価のタブの見出しに名前の無い列を書かない
+    for row in rows:
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["decision"])
     assert first["trivial_value"] == pytest.approx(
         float(rival_losses.sum()), rel=1e-9
     )
@@ -135,6 +140,7 @@ def test_decision_table_quantity(tmp_path: Path, form: str) -> None:
         assert len(rows) == 2
         assert rows[1]["trivial_name"].startswith("今のやり方")
         assert rows[1]["value"] == pytest.approx(first["value"], rel=1e-6)
+        assert rows[1]["trivial_answer"] is None
     else:
         assert len(rows) == 1
 
