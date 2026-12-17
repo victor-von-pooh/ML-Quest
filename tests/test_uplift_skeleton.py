@@ -12,6 +12,7 @@ from ml_quest import (
     answer, attach_data, make_project, project_error, recipe_from,
     record_project
 )
+from ml_quest.verdict_files import read_verdict
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -305,6 +306,19 @@ def test_uplift_training(tmp_path: Path, kind: str) -> None:
         assert row["uplift_at_k"] > row["effect"], row
         curve = read_evaluation(run, f"qini_curve_{split}")
         assert curve["kind"] == "curve" and curve["x"] == "fraction"
+
+        # 無作為に配る場合 (Qini 係数 0) との差
+        assert table["baseline"] == "無作為に配る場合"
+        assert table["better"]["qini_diff"] == "higher"
+        assert row["qini_baseline"] == 0
+        assert row["qini_diff"] == pytest.approx(row["qini"])
+
+    # 学習・評価の段階の判定は, テスト用の差の表で緑
+    verdict = read_verdict(run)
+    assert verdict.level == "good", verdict.text
+    assert verdict.split == "test"
+    assert "テスト用で数えた Qini 係数は" in (verdict.text or "")
+    assert "無作為に配る場合 (0) より良い値でした" in (verdict.text or "")
 
     # 行ごとの効果と効果の決め方
     with open(run / "uplift_effects.csv", encoding="utf-8",

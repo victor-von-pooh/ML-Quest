@@ -108,17 +108,20 @@ RECIPE_FILE = "anomaly_recipe.yaml"
 # 行ごとの異常スコアの表と上位の行の要約の, 行の id の列にできない名前
 ASSIGNED_COLUMNS = $assigned_columns
 
-# 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向き
+# 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向き, 比べる相手の名前
 EVALUATION = "anomaly"
 EVALUATION_TEXT = (
     "{split}の行 ({rows} 行、異常 {anomalies} 行) の異常スコア ({score}) の、"
     "上位 K 件 (K = {k}。${capacity_name}は {capacity}) の"
     " Precision@K (precision_at_k) と PR-AUC (average_precision)。どちらも大きい"
     "ほど良い。評価したのは{weights}。異常の割合が小さいと "
-    "Precision@K は低く出る。"
+    "Precision@K は低く出る。precision_at_k_baseline は無作為に K 件を選ぶ"
+    "場合の Precision@K (分割の中の異常の割合)、precision_at_k_diff は"
+    "モデル − 無作為で、大きいほど良い。"
 )
 EVALUATION_BETTER = {"precision_at_k": "higher",
                      "average_precision": "higher"}
+BASELINE_NAME = "無作為に K 件を選ぶ場合"
 DISTRIBUTION = "anomaly_scores"
 DISTRIBUTION_TEXT = (
     "{split}の行 ({rows} 行。異常の正解が無い) の異常スコア ({score}) の分布 "
@@ -1002,20 +1005,26 @@ def evaluate_splits(
                  "capacity": cfg.anomaly.capacity,
                  "weights": info["weights"]}
         if part["anomalies"]:
+            # 比べる相手は無作為に K 件を選ぶ場合 (Precision@K の期待値は
+            # 分割の中の異常の割合)
+            found_k = precision_at_k(scores, part["y"], k)
+            chance = float(np.mean(part["y"]))
             row = {"rows": len(scores), "anomalies": part["anomalies"],
-                   "k": k,
-                   "precision_at_k": precision_at_k(scores, part["y"], k),
+                   "k": k, "precision_at_k": found_k,
                    "average_precision": average_precision(scores,
-                                                          part["y"])}
+                                                          part["y"]),
+                   "precision_at_k_baseline": chance,
+                   "precision_at_k_diff": found_k - chance}
             experiment.logger.info(
                 f"{title} (上位 {k} 件): Precision@K "
-                f"{row['precision_at_k']:.4f}, "
-                f"PR-AUC {row['average_precision']:.4f}"
+                f"{row['precision_at_k']:.4f} (無作為に選ぶ場合 "
+                f"{chance:.4f}), PR-AUC {row['average_precision']:.4f}"
             )
             save_evaluation(
                 experiment, f"{EVALUATION}_{split}", row, split,
                 description=EVALUATION_TEXT.format(**names),
-                epoch=info["epoch"], better=EVALUATION_BETTER
+                baseline=BASELINE_NAME, epoch=info["epoch"],
+                better=EVALUATION_BETTER
             )
             continue
         experiment.logger.info(
@@ -1605,7 +1614,8 @@ def anomaly_readme(
         f"{names[anomaly['score']]}で, 大きいほど異常. 学習の後に, 検証用, "
         "テスト用と正解の欠損のある行の分割ごとに, 異常の行があれば上位 K 件 "
         f"(K = {k}. config の `anomaly.k`. 既定は{CAPACITY_NAME}) の"
-        " Precision@K と PR-AUC を `evaluations/anomaly_<分割>.json` に, 無ければ"
+        " Precision@K, PR-AUC と, 無作為に K 件を選ぶ場合との Precision@K の"
+        "差を `evaluations/anomaly_<分割>.json` に, 無ければ"
         "異常スコアの分布 (`evaluations/anomaly_scores_<分割>.json`) と上位 K "
         "行の要約 (`evaluations/anomaly_top_<分割>.json`. 行の id, 異常スコア,"
         " 最も外れた列) を書く. 結果は `outputs/<実験の名前>/<日付>/<時刻>/` "

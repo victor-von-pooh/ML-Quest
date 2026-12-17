@@ -103,8 +103,8 @@ RECIPE_FILE = "uplift_recipe.yaml"
 # 行ごとの効果の表の, 行の id の列にできない名前
 ASSIGNED_COLUMNS = $assigned_columns
 
-# 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向きと, Qini の曲線の
-# 残す点の数の目安
+# 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向き, 比べる相手の名前
+# と値 (無作為に配る場合の Qini 係数) と, Qini の曲線の残す点の数の目安
 EVALUATION = "uplift"
 EVALUATION_TEXT = (
     "{split}の行 ({rows} 行。処置群 {treated} 行、対照群 {control} 行) "
@@ -113,8 +113,12 @@ EVALUATION_TEXT = (
     "{weights})。"
     "大きいほど良い。effect は分割の全ての行の結果の平均の差 (無作為に配った"
     "場合)、estimated は見積もりの平均。配る数の上限は {budget}。"
+    "qini_baseline は無作為に配る場合の Qini 係数 (0)、qini_diff はモデル − "
+    "無作為で、大きいほど良い。"
 )
 EVALUATION_BETTER = {"qini": "higher", "uplift_at_k": "higher"}
+BASELINE_NAME = "無作為に配る場合"
+BASELINE_QINI = 0.0
 CURVE = "qini_curve"
 CURVE_TEXT = (
     "{split}の行の Qini の曲線 (fraction は効果の見積もりの高い順の上位の"
@@ -861,15 +865,18 @@ def evaluate_splits(
         part = splits[split]
         effects = found[split]["effect"]
         treated = part["t"] == 1
+        qini = qini_coefficient(effects, part["t"], part["y"])
         row = {
             "rows": len(effects), "treated": int(treated.sum()),
             "control": int((~treated).sum()), "k": k,
-            "qini": qini_coefficient(effects, part["t"], part["y"]),
+            "qini": qini,
             "uplift_at_k": finite(uplift_at_k(effects, part["t"],
                                               part["y"], k)),
             "effect": float(part["y"][treated].mean()
                             - part["y"][~treated].mean()),
             "estimated": float(effects.mean()),
+            "qini_baseline": BASELINE_QINI,
+            "qini_diff": qini - BASELINE_QINI,
         }
         names = {"split": title, "rows": row["rows"],
                  "treated": row["treated"], "control": row["control"],
@@ -886,7 +893,8 @@ def evaluate_splits(
         save_evaluation(
             experiment, f"{EVALUATION}_{split}", row, split,
             description=EVALUATION_TEXT.format(**names),
-            epoch=info["epoch"], better=EVALUATION_BETTER
+            baseline=BASELINE_NAME, epoch=info["epoch"],
+            better=EVALUATION_BETTER
         )
         save_evaluation(
             experiment, f"{CURVE}_{split}",
@@ -1460,8 +1468,8 @@ def uplift_readme(
         ". 学習の後に, 検証用とテスト用の分割ごとに, Qini 係数と上位 K "
         f"割 (K = {uplift['k']} で上位 {uplift['k'] * 100:g} %. config の "
         "`uplift.k`) の効果の差 (上位の行"
-        "の処置群と対照群の結果の平均の差) を "
-        "`evaluations/uplift_<分割>.json` に, Qini の曲線を "
+        "の処置群と対照群の結果の平均の差) と, 無作為に配る場合 (Qini 係数 0) "
+        "との Qini 係数の差を `evaluations/uplift_<分割>.json` に, Qini の曲線を "
         "`evaluations/qini_curve_<分割>.json` に書く. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習した"
         "重み `final_model.pt`, 行ごとの効果 `uplift_effects.csv`, 効果の"
