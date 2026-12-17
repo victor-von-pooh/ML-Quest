@@ -42,8 +42,14 @@ EVALUATION_TITLES = {
 # (ML-Dashboard の評価のタブの COMPARE_SUFFIXES と同じ言葉)
 COMPARE_WORDS = {"_baseline": "比べる相手の値", "_diff": "比べる相手との差"}
 
+# 名前が括弧で終わる指標の, 比べる相手の値と差の列に使う短い名前
+# (「AUC (…) (比べる相手との差)」と括弧が 2 つ続くと一度で読めないため)
+COMPARE_SHORT_NAMES = {"presentation_auc": "AUC"}
 
-def compared_names(*metrics: str) -> dict[str, str]:
+
+def compared_names(
+    *metrics: str, short: Optional[dict[str, str]] = None
+) -> dict[str, str]:
     """
     比べる相手との差の表の, 指標と <指標>_baseline と <指標>_diff の列の
     画面の名前を返す関数
@@ -52,6 +58,9 @@ def compared_names(*metrics: str) -> dict[str, str]:
     ----------
     *metrics: str
         指標の名前 (METRIC_NAMES の鍵)
+    short: Optional[dict[str, str]] = None
+        _baseline と _diff の列で, 指標の名前の代わりに使う短い名前
+        (無ければ COMPARE_SHORT_NAMES)
 
     Returns
     ----------
@@ -59,11 +68,14 @@ def compared_names(*metrics: str) -> dict[str, str]:
         列の名前と画面の名前 (指標の名前に「(比べる相手との差)」などを
         添える)
     """
+    # 括弧で終わる名前に括弧を続けないように, 添える列は短い名前で
+    short = COMPARE_SHORT_NAMES if short is None else short
     names = {}
     for metric in metrics:
         names[metric] = METRIC_NAMES[metric]
+        base = short.get(metric, METRIC_NAMES[metric])
         for suffix, word in COMPARE_WORDS.items():
-            names[f"{metric}{suffix}"] = f"{METRIC_NAMES[metric]} ({word})"
+            names[f"{metric}{suffix}"] = f"{base} ({word})"
 
     return names
 
