@@ -1047,7 +1047,7 @@ def test_baseline_with_shaped_rows(
     レシピの先頭に行の集計と, 記録の無い日の 0 埋めがある時系列の予測で,
     整えた表の行で今のやり方と比べることを確かめる関数 (PyTorch と段階の
     ライブラリが無ければ飛ばす). 今のやり方の列を集計しなければ比べず,
-    0 で埋めなければ足した日の行を比べから外す
+    0 で埋めなければ足した日の行を比べる行から外す
 
     Parameters
     ----------
@@ -1117,8 +1117,9 @@ def test_baseline_with_shaped_rows(
 
     # 集計しない計画は伝票ごとに値が違う (売れた数が奇数の日) ので比べない
     if unshaped == "aggregate_rows":
-        assert ("今のやり方とは比べません: 今のやり方の列 plan が行の集計の"
-                "集計する列に無く") in log
+        assert ("今のやり方とは比べません: 今のやり方の列 plan が, 行の集計"
+                "で集計する列に入っておらず, まとめる行の中で値が違います "
+                "(集計する列に足すと比べます)") in log
         assert not (run / "evaluations" / "baseline_test.json").exists()
         return
     assert "今のやり方とは比べません" not in log

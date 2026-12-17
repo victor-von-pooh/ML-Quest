@@ -74,7 +74,7 @@ def shape_specs(dataset: Dataset) -> list[dict]:
     specs: list[dict]
         表を整える手順の並び (無ければ空)
     """
-    # 最初の他の手順まで
+    # 表を整える手順でない手順の手前まで
     specs = []
     for spec in dataset.recipe.get("steps") or []:
         if not isinstance(spec, dict) or spec.get("op") not in SHAPE_STEPS:
@@ -86,7 +86,7 @@ def shape_specs(dataset: Dataset) -> list[dict]:
 
 def name_list(value: object) -> list[str]:
     """
-    手順の引数の列の名前 (1 つの名前か並び) を名前の並びにする関数
+    手順の引数に書いた列の名前 (1 つの名前か並び) を, 名前の並びにする関数
 
     Parameters
     ----------
@@ -98,7 +98,7 @@ def name_list(value: object) -> list[str]:
     names: list[str]
         列の名前の並び (書いていなければ空)
     """
-    # 1 つの名前は 1 つの並び
+    # 文字 1 つなら, 要素 1 つの並びにする
     if value is None:
         return []
     if isinstance(value, str):
@@ -175,8 +175,9 @@ def mixed_current(dataset: Dataset, frame: pd.DataFrame) -> Optional[str]:
         kinds = keys.groupby(by, dropna=False)["__current__"].nunique()
         if bool((kinds > 1).any()):
             reason = (
-                f"今のやり方の列 {column} が行の集計の集計する列に無く, "
-                "まとめる行の中で値が違います (集計する列に足すと比べます)"
+                f"今のやり方の列 {column} が, 行の集計で集計する列に入って"
+                "おらず, まとめる行の中で値が違います (集計する列に足すと"
+                "比べます)"
             )
             return reason
 
