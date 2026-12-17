@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from ml_quest import answer
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.skeleton import quantity_costs
 from ml_quest.verdict_files import read_verdict
 
@@ -120,6 +121,9 @@ def test_decision_table_quantity(tmp_path: Path, form: str) -> None:
         f"常に学習用データの 75% 分位点 ({answer_value:.4g}) を答える場合"
     )
     assert first["trivial_answer"] == pytest.approx(answer_value, rel=1e-12)
+    # 評価のタブの見出しに名前の無い列を書かない
+    for row in rows:
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["decision"])
     assert first["trivial_value"] == pytest.approx(
         float(rival_losses.sum()), rel=1e-9
     )
