@@ -1521,7 +1521,7 @@ def placed_levels(possible: np.ndarray) -> np.ndarray:
     level: np.ndarray
         行ごとの置いた量 (今ある量 + 足す量)
     """
-    # 足りない損が 0 なら足さない場合
+    # 足りない損が 0 の行は足さない
     count = len(possible)
     under = np.full(count, QUANTITY_COSTS["under_cost"])
     over = np.full(count, QUANTITY_COSTS["over_cost"])
