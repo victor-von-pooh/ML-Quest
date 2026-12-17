@@ -2,6 +2,7 @@
 判定の計算と文のテスト (ML-Dashboard と ML-Provide はこの判定を呼ぶ)
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -605,3 +606,83 @@ def test_verdict_from_diff_table() -> None:
         rows=[STABILITY_ROW], total_rows=1
     )
     assert verdict_of([plain]).reason == NOT_RECORDED
+
+
+def test_verdict_from_template_diff_tables() -> None:
+    """
+    効果の見積もり, 需要の予測と発注, 異常の検知の雛形が書く差の表で,
+    判定が灰にならず, 指標の向きと名前が文に出ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 効果: Qini 係数を無作為に配る場合 (0) と比べる
+    uplift = Evaluation(
+        name="uplift_test", split="test", kind="table",
+        rows=[{"rows": 300, "qini": 0.12, "uplift_at_k": 0.3,
+               "effect": 0.1, "qini_baseline": 0.0, "qini_diff": 0.12}],
+        total_rows=1,
+        columns=["rows", "qini", "uplift_at_k", "effect", "qini_baseline",
+                 "qini_diff"],
+        better={"qini": "higher", "qini_baseline": "higher",
+                "qini_diff": "higher", "uplift_at_k": "higher"},
+        baseline="無作為に配る場合"
+    )
+    found = verdict_of([uplift])
+    assert found.level == "good" and found.split == "test"
+    assert found.text == (
+        "テスト用で数えた Qini 係数は 0.12 で、無作為に配る場合 (0) より"
+        "良い値でした。"
+    )
+
+    # 需要: 発注の数の損は小さいほど良い. 差の列の無い指標 (mae) と,
+    # 推論パッケージが読む baseline_cost は判定に使わない
+    row = {"rows": 8, "mae": 4.5, "order_cost": 1200.0,
+           "baseline_cost": 1188.0, "order_cost_saving": -12.0,
+           "order_cost_baseline": 1188.0, "order_cost_diff": 12.0}
+    demand = Evaluation(
+        name="demand_test", split="test", kind="table", rows=[row],
+        total_rows=1, columns=list(row),
+        better={"mae": "lower", "order_cost": "lower",
+                "baseline_cost": "lower", "order_cost_saving": "higher",
+                "order_cost_baseline": "lower", "order_cost_diff": "lower"},
+        baseline="前の期間と同じ数を発注する場合"
+    )
+    found = verdict_of([demand])
+    assert found.level == "bad"
+    assert found.text == (
+        "テスト用で数えた発注の数の損は 1200 で、前の期間と同じ数を発注する"
+        "場合 (1188) より悪い値でした。"
+    )
+    cheaper = {**row, "order_cost": 900.0, "order_cost_diff": -288.0}
+    assert verdict_of(
+        [replace(demand, rows=[cheaper])]
+    ).level == "good"
+
+    # 異常: Precision@K を無作為に K 件を選ぶ場合 (異常の割合) と比べる
+    anomaly = Evaluation(
+        name="anomaly_test", split="test", kind="table",
+        rows=[{"rows": 100, "anomalies": 4, "k": 5,
+               "precision_at_k": 0.04, "average_precision": 0.3,
+               "precision_at_k_baseline": 0.04,
+               "precision_at_k_diff": 0.0}],
+        total_rows=1,
+        columns=["rows", "anomalies", "k", "precision_at_k",
+                 "average_precision", "precision_at_k_baseline",
+                 "precision_at_k_diff"],
+        better={"precision_at_k": "higher", "average_precision": "higher",
+                "precision_at_k_baseline": "higher",
+                "precision_at_k_diff": "higher"},
+        baseline="無作為に K 件を選ぶ場合"
+    )
+    found = verdict_of([anomaly])
+    assert found.level == "unclear"
+    assert found.text == (
+        "テスト用で数えた Precision@K は 0.04 で、無作為に K 件を選ぶ場合 "
+        "(0.04) と同じでした。"
+    )

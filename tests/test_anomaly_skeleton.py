@@ -13,6 +13,7 @@ from ml_quest import (
     apply_recipe, attach_data, check, example_problem, handoff, make_project,
     model_example, project_error, questions, recipe_from, record_project
 )
+from ml_quest.verdict_files import read_verdict
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -539,6 +540,27 @@ def test_anomaly_training(tmp_path: Path) -> None:
         assert 0 <= row["precision_at_k"] <= 1
         assert 0 <= row["average_precision"] <= 1
 
+        # 無作為に K 件を選ぶ場合 (分割の中の異常の割合) との差
+        assert table["baseline"] == "無作為に K 件を選ぶ場合"
+        assert table["better"]["precision_at_k_diff"] == "higher"
+        assert row["precision_at_k_baseline"] == pytest.approx(
+            row["anomalies"] / row["rows"]
+        )
+        assert row["precision_at_k_diff"] == pytest.approx(
+            row["precision_at_k"] - row["precision_at_k_baseline"]
+        )
+
+    # 学習・評価の段階の判定は, テスト用の差の表で灰にならない
+    row = read_evaluation(run, "anomaly_test")["rows"][0]
+    diff = row["precision_at_k_diff"]
+    expected = ("unclear" if abs(diff) <= 1e-12
+                else "good" if diff > 0 else "bad")
+    verdict = read_verdict(run)
+    assert verdict.level == expected, verdict.text
+    assert verdict.split == "test"
+    assert "テスト用で数えた Precision@K は" in (verdict.text or "")
+    assert "無作為に K 件を選ぶ場合" in (verdict.text or "")
+
     # 行ごとの度合いと, 度合いの決め方
     with open(run / "anomaly_scores.csv", encoding="utf-8",
               newline="") as file:
@@ -703,6 +725,14 @@ def check_distance_run(run: Path, project: Path, scorer: dict) -> None:
         assert row["average_precision"] == pytest.approx(
             found.average_precision(values, labels), rel=1e-12
         )
+        assert row["precision_at_k_baseline"] == pytest.approx(
+            labels.mean(), rel=1e-12
+        )
+
+    # 異常の行は外れているので, 距離に基づく異常スコアは無作為に選ぶ場合を
+    # 上回る (判定は緑)
+    verdict = read_verdict(run)
+    assert verdict.level == "good", verdict.text
 
 
 def test_anomaly_unlabeled(tmp_path: Path) -> None:

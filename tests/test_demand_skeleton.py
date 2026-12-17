@@ -12,6 +12,7 @@ from ml_quest import (
     answer, attach_data, make_project, project_error, recipe_from,
     record_project
 )
+from ml_quest.verdict_files import read_verdict
 from forced import force_decision
 
 # 役割の場所
@@ -421,6 +422,26 @@ def test_demand_training(tmp_path: Path) -> None:
         )
         levels = read_evaluation(run, f"demand_levels_{split}")["rows"]
         assert [item["level"] for item in levels] == LEVELS
+
+        # 前の期間と同じ数を発注する場合との差 (損は小さいほど良い)
+        assert table["baseline"] == "前の期間と同じ数を発注する場合"
+        assert table["better"]["order_cost_diff"] == "lower"
+        assert row["order_cost_baseline"] == row["baseline_cost"]
+        assert row["order_cost_diff"] == pytest.approx(
+            row["order_cost"] - row["order_cost_baseline"]
+        )
+
+    # 学習・評価の段階の判定は, テスト用の差の表で灰にならない (損が
+    # 小さければ緑, 大きければ赤)
+    row = read_evaluation(run, "demand_test")["rows"][0]
+    diff = row["order_cost_diff"]
+    expected = ("unclear" if abs(diff) <= 1e-12
+                else "good" if diff < 0 else "bad")
+    verdict = read_verdict(run)
+    assert verdict.level == expected, verdict.text
+    assert verdict.split == "test"
+    assert "テスト用で数えた発注の数の損は" in (verdict.text or "")
+    assert "前の期間と同じ数を発注する場合" in (verdict.text or "")
 
     # 発注を決める日の行ごとの発注の数 (0 から上限の間の整数)
     orders = read_orders(run)

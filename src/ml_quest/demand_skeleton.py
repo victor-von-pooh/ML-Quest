@@ -98,7 +98,7 @@ ASSIGNED_COLUMNS = $assigned_columns
 # 0.5 の分位点 (予測の点. 誤差を数える水準)
 MEDIAN = 0.5
 
-# 評価の名前 (evaluations/<名前>_<分割>.json), 説明と向き
+# 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向き, 比べる相手の名前
 EVALUATION = "demand"
 EVALUATION_TEXT = (
     "{split}の発注を決める日の行 ({rows} 行。商品 {products}) の、先の "
@@ -110,12 +110,14 @@ EVALUATION_TEXT = (
     "、前の期間と同じ数を発注したときの損の和 (baseline_cost)、その差 "
     "(order_cost_saving。大きいほど良い) と比 (order_cost_ratio。小さいほど"
     "良い。前の期間の損が 0 なら空)。capped は上限で切った行の数 "
-    "({weights})。"
+    "({weights})。order_cost_baseline は baseline_cost と同じ値、"
+    "order_cost_diff は order_cost − order_cost_baseline で、小さいほど良い。"
 )
 EVALUATION_BETTER = {"mae": "lower", "pinball_loss": "lower",
                      "order_cost": "lower", "baseline_cost": "lower",
                      "order_cost_saving": "higher",
                      "order_cost_ratio": "lower"}
+BASELINE_NAME = "前の期間と同じ数を発注する場合"
 
 # 水準ごとの pinball loss の評価の名前と説明
 LEVELS_EVALUATION = "demand_levels"
@@ -1090,6 +1092,8 @@ def evaluate_splits(
             "capped": int(found["capped"].sum()),
             "level": info["tau"],
             "max_order": float(cfg.order.max_order),
+            "order_cost_baseline": cost["baseline_total"],
+            "order_cost_diff": cost["total"] - cost["baseline_total"],
         }
         names = {"split": title, "rows": row["rows"],
                  "products": row["products"], "horizon": info["horizon"],
@@ -1107,7 +1111,8 @@ def evaluate_splits(
         save_evaluation(
             experiment, f"{EVALUATION}_{split}", row, split,
             description=EVALUATION_TEXT.format(**names),
-            epoch=info["epoch"], better=EVALUATION_BETTER
+            baseline=BASELINE_NAME, epoch=info["epoch"],
+            better=EVALUATION_BETTER
         )
         save_evaluation(
             experiment, f"{LEVELS_EVALUATION}_{split}", pinball["levels"],
