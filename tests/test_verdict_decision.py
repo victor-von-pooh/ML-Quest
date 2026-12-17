@@ -228,6 +228,28 @@ def test_small_table_without_counts_is_unknown() -> None:
     assert large.level == "good"
 
 
+def test_reason_from_writer_is_unknown() -> None:
+    """
+    書く側が判定できない理由 (reason) を書いた相手は, 数があっても理由の
+    まま灰になり, 他の相手があればその相手で判定することを確かめる関数
+    """
+    reason = "商品の id の列が無いので、判定できません。"
+    blank = {"rows": 0, "value": None, "trivial_value": None,
+             "better": "higher", "reason": reason}
+    numbers = dict(ALWAYS_CARRY, reason=reason)
+
+    for row in (blank, numbers):
+        verdict = decision_verdict([row], "test")
+        assert verdict.level == "unknown"
+        assert verdict.reason == reason
+        assert verdict.measure == "decision"
+    # 理由が空の相手は今までどおり判定し, 理由のある相手は数えない
+    assert decision_verdict([dict(ALWAYS_CARRY, reason=None)],
+                            "test").level == "good"
+    chosen = decision_verdict([blank, ALWAYS_CARRY], "test")
+    assert chosen.level == "good" and "比べた相手は" not in chosen.text
+
+
 def test_too_many_sums_is_unknown() -> None:
     """
     和の種類が多すぎる表は, 30 行未満なら灰で, 理由の文が値ごとの数の無い

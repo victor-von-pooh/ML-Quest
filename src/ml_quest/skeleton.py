@@ -1656,7 +1656,8 @@ def save_quantity(
                                           distribution))
     losses = quantity_losses(level, y)
 
-    # 常に学習用の分位点を答える相手 (目指す点と同じ水準)
+    # 常に学習用の分位点を答える相手 (目指す点と同じ水準. 答える値は
+    # trivial_answer に数のまま書く. 名前の値は有効数字 4 桁に丸まるため)
     percent = quantile_index() + 1
     answer = float(np.percentile(y_train.double().numpy(), percent))
     rival = rounded_level(np.full(len(level), answer))
@@ -1664,7 +1665,7 @@ def save_quantity(
         losses, quantity_losses(rival, y),
         f"常に学習用データの {percent}% 分位点 ({answer:.4g}) を答える場合",
         "lower"
-    )]
+    ) | {"trivial_answer": answer}]
 
     # 今のやり方 (元のデータの行とそろえられた行だけで数える)
     found = (current or {}).get("splits", {}).get(split)
@@ -1675,7 +1676,7 @@ def save_quantity(
         rows.append(decision_row(
             losses[keep], quantity_losses(base, y[keep]), current["label"],
             "lower"
-        ))
+        ) | {"trivial_answer": None})
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
         description="問題の設定で決めた損得で数えた損の表です。"

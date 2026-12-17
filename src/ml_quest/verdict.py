@@ -2368,7 +2368,7 @@ def judge_decision_row(
     ----------
     row: dict[str, Any]
         損の差の表の 1 行 (rows, value, trivial_value, better と, diff_counts
-        か diff_mean と diff_sd. 任意で trivial_name, unit, where)
+        か diff_mean と diff_sd. 任意で trivial_name, unit, where, reason)
     split: str
         使った分割 (test か valid)
 
@@ -2376,8 +2376,14 @@ def judge_decision_row(
     ----------
     result: tuple[Verdict, float]
         判定 (measure は decision) と, 良い向きの片側の確率 (判定できなければ
-        0)
+        0). 書く側が判定できない理由 (reason) を書いた行は, 他の列によらず
+        その理由で判定できない
     """
+    # 書く側が表の前提を満たさないと分かったときの理由
+    reason = text_of(row, "reason")
+    if reason is not None:
+        return replace(unknown(reason), measure="decision"), 0.0
+
     # 行の数, 損得の合計, 向きの形
     rows = count_of(row, "rows")
     value = finite_of(row, "value")
