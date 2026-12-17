@@ -13,6 +13,7 @@ from ml_quest import (
     apply_recipe, attach_data, check, example_problem, handoff, make_project,
     model_example, project_error, questions, recipe_from, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.verdict_files import read_verdict
 
 # 役割の場所
@@ -536,6 +537,8 @@ def test_anomaly_training(tmp_path: Path) -> None:
         assert table["split"] == split
         assert table["better"]["average_precision"] == "higher"
         row = table["rows"][0]
+        # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["anomaly"])
         assert row["k"] == 5 and row["anomalies"] >= 1
         assert 0 <= row["precision_at_k"] <= 1
         assert 0 <= row["average_precision"] <= 1

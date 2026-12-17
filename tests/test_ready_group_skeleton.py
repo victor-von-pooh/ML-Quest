@@ -12,6 +12,7 @@ from ml_quest import (
     answer, apply_group, check, describe, example_problem, handoff,
     make_project, project_error, questions, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -517,6 +518,8 @@ def test_ready_group_run(tmp_path: Path) -> None:
         (groups / "evaluations" / "group_stability.json").read_text()
     )
     row = stability["rows"][0]
+    # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+    assert set(row) <= set(EVALUATION_COLUMN_NAMES["group_stability"])
     assert stability["baseline"] == (
         "写真を縮めた画素をそのまま k-means で分けたグループ"
     )

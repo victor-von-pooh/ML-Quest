@@ -9,6 +9,7 @@ from ml_quest import (
     answer, attach_data, check, handoff, make_project, questions,
     rank_encoding, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 
 # ランキングの問題の設定の作り方と短い学習 (tests/test_rank_skeleton.py と同じ)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -194,6 +195,8 @@ def test_shown_training(tmp_path: Path) -> None:
         table = json.loads((run / "evaluations" / f"ranking_{split}.json")
                            .read_text(encoding="utf-8"))
         row = table["rows"][0]
+        # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+        assert set(row) <= set(EVALUATION_COLUMN_NAMES["ranking"])
         assert row["presentations"] > 0
         assert 0 <= row["presentation_auc"] <= 1
         assert row["presentation_auc_diff"] == pytest.approx(

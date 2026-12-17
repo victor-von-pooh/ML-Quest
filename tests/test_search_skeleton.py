@@ -12,6 +12,7 @@ from ml_quest import (
     answer, check, describe, example_problem, handoff, make_project,
     project_error, questions, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from forced import force_decision
 
 # 役割の場所
@@ -481,6 +482,8 @@ def test_search_run(tmp_path: Path) -> None:
         (artifacts / "evaluations" / "search_valid.json").read_text()
     )
     row = evaluation["rows"][0]
+    # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+    assert set(row) <= set(EVALUATION_COLUMN_NAMES["search"])
     assert evaluation["baseline"] == (
         "写真を縮めた画素をそのままコサイン類似度で並べたもの"
     )

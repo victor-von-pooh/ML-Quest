@@ -13,7 +13,7 @@ from ml_quest.names import METRIC_NAMES
 SPLIT_EVALUATIONS = (
     "trivial", "decision", "outcomes", "target_errors", "anomaly_scores",
     "anomaly_top", "anomaly", "qini_curve", "uplift", "price",
-    "demand_levels", "demand",
+    "demand_levels", "demand", "baseline", "ranking", "search",
 )
 
 # 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
@@ -32,19 +32,53 @@ EVALUATION_TITLES = {
     "price": "販売数の予測の誤差と見込みの利益",
     "demand_levels": "水準ごとの pinball loss",
     "demand": "需要の予測の誤差と発注の数の損",
+    "baseline": "今のやり方との比較",
+    "ranking": f"{METRIC_NAMES['recall_at_k']} と {METRIC_NAMES['ndcg']}",
+    "search": (f"{METRIC_NAMES['recall_at_k']} と "
+               f"{METRIC_NAMES['ndcg_at_k']}"),
 }
+
+# 比べる相手との差の表の列の終わりと, 指標の名前に添える言葉
+# (ML-Dashboard の評価のタブの COMPARE_SUFFIXES と同じ言葉)
+COMPARE_WORDS = {"_baseline": "比べる相手の値", "_diff": "比べる相手との差"}
+
+
+def compared_names(*metrics: str) -> dict[str, str]:
+    """
+    比べる相手との差の表の, 指標と <指標>_baseline と <指標>_diff の列の
+    画面の名前を返す関数
+
+    Parameters
+    ----------
+    *metrics: str
+        指標の名前 (METRIC_NAMES の鍵)
+
+    Returns
+    ----------
+    names: dict[str, str]
+        列の名前と画面の名前 (指標の名前に「(比べる相手との差)」などを
+        添える)
+    """
+    names = {}
+    for metric in metrics:
+        names[metric] = METRIC_NAMES[metric]
+        for suffix, word in COMPARE_WORDS.items():
+            names[f"{metric}{suffix}"] = f"{METRIC_NAMES[metric]} ({word})"
+
+    return names
+
 
 # 評価の種類ごとの列の画面の名前 (同じ列の名前が評価で別の意味になるので,
 # 評価の種類ごとに持つ. 指標の列は METRIC_NAMES の名前). 比べる相手との差の
-# 表の <指標>_baseline と <指標>_diff は, 指標が ML-Dashboard の METRIC_NOTES
-# (評価のタブで説明を添える指標) にあれば, 画面が指標の名前に
-# 「(比べる相手の値)」「(比べる相手との差)」を添えて作る. METRIC_NOTES に
-# 無い指標 (需要の order_cost) の 2 列は, 同じ形の名前をここに持つ
+# 表の <指標>_baseline と <指標>_diff の列も持ち, 名前は compared_names で
+# 指標の名前に「(比べる相手の値)」「(比べる相手との差)」を添える.
+# METRIC_NAMES に無い指標 (需要の order_cost) の 2 列は, 同じ形の名前を書く
 EVALUATION_COLUMN_NAMES = {
     "group_stability": {
         "k": "グループの数",
         "method": "作り直し方",
         "repeats": "作り直した回数",
+        **compared_names("ari", "ari_min", "silhouette"),
     },
     "group_summary": {
         "group": "グループ",
@@ -119,6 +153,7 @@ EVALUATION_COLUMN_NAMES = {
         "k": "上位の件数 K",
         "precision_at_k": METRIC_NAMES["precision_at_k"],
         "average_precision": METRIC_NAMES["average_precision"],
+        **compared_names("precision_at_k"),
     },
     "qini_curve": {
         "rows": "上位の行の数",
@@ -135,6 +170,7 @@ EVALUATION_COLUMN_NAMES = {
         "uplift_at_k": METRIC_NAMES["uplift_at_k"],
         "effect": "全体の効果の差",
         "estimated": "効果の見積もりの平均",
+        **compared_names("qini"),
     },
     "price": {
         "rows": "行の数",
@@ -168,6 +204,23 @@ EVALUATION_COLUMN_NAMES = {
         "max_order": "発注の数の上限",
         "order_cost_baseline": "前の期間と同じ数の発注での損 (比べる相手の値)",
         "order_cost_diff": "選んだ発注の数での損 (比べる相手との差)",
+    },
+    # 今のやり方との比べ (指標は問題の設定で選んだもの)
+    "baseline": {
+        "rows": "今のやり方と比べた行の数",
+        "split_rows": "分割の行の数",
+        **compared_names(*METRIC_NAMES),
+    },
+    "ranking": {
+        "users": "数えたユーザーの数",
+        "k": "上位の件数 K",
+        "presentations": "数えた提示の数",
+        **compared_names("recall_at_k", "ndcg", "presentation_auc"),
+    },
+    "search": {
+        "k": "上位の件数 K",
+        "queries": "クエリの写真の数",
+        **compared_names("recall_at_k", "ndcg_at_k"),
     },
 }
 

@@ -405,10 +405,30 @@ def test_evaluation_kind():
     assert evaluation_kind("demand_levels_test") == "demand_levels"
     assert evaluation_kind("trivial_valid") == "trivial"
     assert evaluation_kind("decision_test") == "decision"
+    assert evaluation_kind("baseline_valid") == "baseline"
+    assert evaluation_kind("ranking_test") == "ranking"
+    assert evaluation_kind("search_valid") == "search"
     assert evaluation_kind("trivial") is None
     assert evaluation_kind("other_test") is None
     for kind in EVALUATION_TITLES:
         assert kind in EVALUATION_COLUMN_NAMES
+
+
+def test_compared_column_names():
+    """
+    比べる相手との差の表の列は, 指標の名前に比べる相手の値か差を添えた名前
+    """
+    from ml_quest import EVALUATION_COLUMN_NAMES, METRIC_NAMES
+
+    ranking = EVALUATION_COLUMN_NAMES["ranking"]
+    assert ranking["ndcg"] == METRIC_NAMES["ndcg"]
+    assert ranking["ndcg_baseline"] == f"{METRIC_NAMES['ndcg']} (比べる相手の値)"
+    assert ranking["ndcg_diff"] == f"{METRIC_NAMES['ndcg']} (比べる相手との差)"
+    # 今のやり方との比べは, 問題の設定で選べる全ての指標の列に名前がある
+    baseline = EVALUATION_COLUMN_NAMES["baseline"]
+    for metric in METRIC_NAMES:
+        for column in (metric, f"{metric}_baseline", f"{metric}_diff"):
+            assert column in baseline
 
 
 def test_inference_split_names_match():

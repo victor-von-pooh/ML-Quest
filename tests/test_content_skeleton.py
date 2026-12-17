@@ -14,6 +14,7 @@ from ml_quest import (
     answer, attach_data, check, example_problem, handoff, make_project,
     open_errors, project_error, questions, recipe_from, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.data import content_kind
 from ml_quest.problem import content_kind_of
 from ml_quest.questions import CONTENT_DATA, CONTENT_LOADERS
@@ -720,6 +721,8 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
                        .read_text(encoding="utf-8"))
     assert table["split"] == "test" and "目安" in table["description"]
     row = table["rows"][0]
+    # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
+    assert set(row) <= set(EVALUATION_COLUMN_NAMES["baseline"])
     assert row["accuracy_baseline"] == 0.5
     assert row["accuracy_diff"] == pytest.approx(row["accuracy"] - 0.5)
     assert table["better"] == {"accuracy": "higher",
