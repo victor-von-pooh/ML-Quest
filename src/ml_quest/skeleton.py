@@ -1730,8 +1730,8 @@ def payoff_values(
     Returns
     ----------
     values: Optional[pd.DataFrame]
-        分割の行の順の損得の列の値 (数にできない値, そろえられない行と,
-        同じ値の行で損得が違う行は欠損). 読めなければ None
+        分割の行の順の損得の列の値 (欠損になるのは, 数にできない値,
+        そろえられない行, 同じ値の行で損得が違う行). 読めなければ None
     """
     # そろえられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう.
     # 表を整える手順があると, まとめた行と足した行の損得が決まらない)
@@ -1803,15 +1803,16 @@ def save_column_decision(
     current: Optional[dict]
 ) -> None:
     """
-    損得を列の名前で書いた問題で, モデルの答えどおりに行動した損得と比べる
-    相手の損得の差を, 行ごとの損得で数えて損の差の表 (evaluations/decision_
-    <分割>.json. 1 行が 1 つの相手) に書く関数
+    損得を列の名前で書いた問題で, 損の差の表 (evaluations/decision_<分割>
+    .json. 1 行が 1 つの相手) を書く関数
 
-    行動と損得は推論の段階と同じ関数 (ML-Inference の decide_triage,
-    decide_select と realized) で決める. 数えるのは, 損得の値が元のデータ
-    から分かり, 推論の段階が決める行 (amounts_of で欠けていない行) だけ.
-    相手は, いつも行動する場合, いつも行動しない場合と, 今のやり方 (比べ
-    られる場合. 数えた行のうち元のデータの行とそろえられた行だけ)
+    行ごとの損得で, モデルの答えどおりに行動した損得と, 相手の損得を数える.
+    差はその行ごとの差 (モデル − 相手). 行動と損得は推論の段階と同じ関数
+    (ML-Inference の decide_triage, decide_select と realized) で決める.
+    数えるのは, 損得の値が元のデータから分かり, 推論の段階が決める行
+    (amounts_of で欠けていない行) だけ. 相手は, いつも行動する場合,
+    いつも行動しない場合と, 今のやり方 (比べられる場合. 数えた行のうち元の
+    データの行とそろえられた行だけ)
 
     Parameters
     ----------
@@ -1909,9 +1910,10 @@ def save_column_decision(
 
 # 損得を列の名前で書いた問題の損の差の表を書く呼び出しと, そのための読み込み
 # (ML-Inference の推論の段階が行動と損得を決める関数)
-PAYOFF_CALL = '''    save_column_decision(dataset, experiment, split, probability, y,
-                         classes, current)
-'''
+PAYOFF_CALL = (
+    "    save_column_decision(dataset, experiment, split, probability, y,\n"
+    "                         classes, current)\n"
+)
 PAYOFF_IMPORTS = '''
 from ml_inference.decision import (
     amounts_of, decide_select, decide_triage, realized
@@ -2590,16 +2592,18 @@ def payoff_columns(decision: Optional[dict]) -> Optional[list[str]]:
     Parameters
     ----------
     decision: Optional[dict]
-        受け渡しの推論の意思決定 (損得と制約に直すところが残れば None)
+        受け渡しの推論の意思決定. 直す所が残っていて決まらないときは None
 
     Returns
     ----------
     columns: Optional[list[str]]
         損得を書いた列の名前 (書いた順. 同じ列は 1 つ). 「振り分ける」か
         「対象を選ぶ」(効果は防げる割合) で, 当たりのクラスがあり, 損得の
-        どれかを列の名前で書き, 他を数で書いた場合だけ. 他は None
+        どれかを列の名前で書いたときだけ返す. 損得を全て数で書いたときと,
+        条件に合わないときは None
     """
-    # 損得を数で書いた問題は decision_costs の表 (境目が 1 つに決まる)
+    # 当たりのクラスが無い問題と, 効果が uplift の問題は対象外 (損得を数で
+    # 書いた問題は decision_costs の表)
     if not isinstance(decision, dict) or (
         decision.get("positive") in (None, "")
         or decision.get("effect_kind") == "uplift"
