@@ -54,7 +54,41 @@ BETTER = $better
 
 # 前処理した値を同じ行とみなす桁 (小数の誤差の除外)
 DIGITS = 6
+
+# 表を整える手順 (ML-EDA の行の集計と記録の無い日の 0 埋め. レシピの先頭
+# にだけ置け, 行の数が変わる)
+SHAPE_STEPS = ("aggregate_rows", "fill_dates")
 $values
+
+def shaped_frame(
+    dataset: Dataset, frame: pd.DataFrame
+) -> tuple[pd.DataFrame, bool]:
+    """
+    元のデータに, レシピの先頭の表を整える手順をかける関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    frame: pd.DataFrame
+        元のデータ
+
+    Returns
+    ----------
+    shaped: tuple[pd.DataFrame, bool]
+        整えた表 (行の名前は 0 からの位置. 手順が無ければ元のデータ
+        のまま) と, 整えたか
+    """
+    # 手順の無いレシピは元のデータのまま (行の数は変わらない)
+    steps = dataset.recipe.get("steps") or []
+    first = steps[0] if steps and isinstance(steps[0], dict) else {}
+    if first.get("op") not in SHAPE_STEPS:
+        shaped = (frame, False)
+        return shaped
+    shaped = (dataset.shape(frame), True)
+
+    return shaped
+
 
 def row_keys(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     """
@@ -81,7 +115,7 @@ def row_keys(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
 
 def matched_current(
     dataset: Dataset, split: str, frame: pd.DataFrame,
-    current: pd.Series, target: pd.Series
+    current: pd.Series, target: pd.Series, shaped: bool = False
 ) -> pd.Series:
     """
     分割の行ごとに, 元のデータの同じ行の今のやり方の値を引く関数
@@ -96,12 +130,15 @@ def matched_current(
     split: str
         分割の名前
     frame: pd.DataFrame
-        元のデータ
+        元のデータ (表を整える手順があれば, shaped_frame で整えた表)
     current: pd.Series | pd.DataFrame
         元のデータの行ごとの今のやり方の値 (正解の列が複数なら列ごと)
     target: pd.Series | pd.DataFrame
         元のデータの行ごとの目的の値 (分類はクラスの番号. 正解の列が
         複数なら列ごと)
+    shaped: bool = False
+        frame が整えた表か (整えた表に表を整える手順をかけ直すと, 行の
+        数の集計などが数え直しになる)
 
     Returns
     ----------
@@ -114,7 +151,8 @@ def matched_current(
     names = TARGETS or [TARGET]
     targets = target.to_frame(TARGET) if target.ndim == 1 else target
     columns = [*dataset.features, *names]
-    raw = dataset.transform(frame)
+    raw = (dataset.transform(frame, shaped=True) if shaped
+           else dataset.transform(frame))
     for name in names:
         raw[name] = targets[name].to_numpy()
     if TIME_COLUMN in dataset.frames[split] and TIME_COLUMN in frame:
@@ -193,13 +231,18 @@ def compare_baseline(
     # 元のデータと, 行ごとの今のやり方と目的の値, 分割ごとの行のそろえ
     # (作れなければ通知だけ. 学習と推論パッケージは済んでいる)
     try:
+        # 表を整える手順があれば, 整えた表の行で今のやり方と目的の値を作る
         data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
-        frame = data.frame.reset_index(drop=True)
+        frame, shaped = shaped_frame(
+            dataset, data.frame.reset_index(drop=True)
+        )
         classes = dataset.info.get("classes") or []
         current = current_values(frame, classes)
         target = target_values(frame, classes)
         found_rows = {
-            split: matched_current(dataset, split, frame, current, target)
+            split: matched_current(
+                dataset, split, frame, current, target, shaped
+            )
             for split in ("valid", "test") if split in dataset.frames
         }
     except (OSError, KeyError, ValueError, TypeError) as error:
