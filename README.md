@@ -222,7 +222,6 @@ for item in check_model_contract(problem, spec, {"features": 12}):   # spec は 
 ## 文書
 
 - [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり, 他のリポジトリとの約束 (問題の設定の形とバージョン)
-- [TODO.md](TODO.md): まだやっていないこと (優先度の順)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 
