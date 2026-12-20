@@ -411,22 +411,20 @@ def test_demand_training(tmp_path: Path) -> None:
     for split in ("valid", "test"):
         table = read_evaluation(run, f"demand_{split}")
         assert table["split"] == split
-        assert table["better"]["order_cost_saving"] == "higher"
         row = table["rows"][0]
         assert row["products"] == PRODUCTS and row["max_order"] == 60
         assert row["level"] == 0.75
         assert row["mae"] >= 0 and row["pinball_loss"] >= 0
-        assert row["order_cost"] >= 0 and row["baseline_cost"] >= 0
-        assert row["order_cost_saving"] == pytest.approx(
-            row["baseline_cost"] - row["order_cost"]
-        )
+        assert row["order_cost"] >= 0 and row["order_cost_baseline"] >= 0
         levels = read_evaluation(run, f"demand_levels_{split}")["rows"]
         assert [item["level"] for item in levels] == LEVELS
 
         # 前の期間と同じ数を発注する場合との差 (損は小さいほど良い)
         assert table["baseline"] == "前の期間と同じ数を発注する場合"
         assert table["better"]["order_cost_diff"] == "lower"
-        assert row["order_cost_baseline"] == row["baseline_cost"]
+        # 同じ内容の列を 2 組書かない (baseline_cost と order_cost_saving は無い)
+        assert "baseline_cost" not in row
+        assert "order_cost_saving" not in row
         assert row["order_cost_diff"] == pytest.approx(
             row["order_cost"] - row["order_cost_baseline"]
         )
@@ -441,7 +439,9 @@ def test_demand_training(tmp_path: Path) -> None:
         first, second = table["rows"]
         assert first["trivial_name"] == "前の期間と同じ数を発注する場合"
         assert first["value"] == pytest.approx(row["order_cost"])
-        assert first["trivial_value"] == pytest.approx(row["baseline_cost"])
+        assert first["trivial_value"] == pytest.approx(
+            row["order_cost_baseline"]
+        )
         assert first["rows"] == row["rows"]
         assert second["trivial_name"].startswith(
             "常に学習用データの需要の 75% 分位点 ("
@@ -575,6 +575,16 @@ def test_demand_bundle(tmp_path: Path) -> None:
     assert "推論パッケージ (需要): inference/ (発注の数の一致 100.0 % (" in log
     assert "発注の数の上限 60. バージョン 14)" in log
     assert set(bundle.info["demand"]["evaluations"]) == {"valid", "test"}
+    # 評価の比べる相手の 1 組は, 推論パッケージの名前に読み替えてコピーされる
+    for split in ("valid", "test"):
+        row = read_evaluation(run, f"demand_{split}")["rows"][0]
+        copied = bundle.info["demand"]["evaluations"][split]
+        assert copied["baseline_cost"] == pytest.approx(
+            row["order_cost_baseline"]
+        )
+        assert copied["order_cost_saving"] == pytest.approx(
+            -row["order_cost_diff"]
+        )
 
     # 推論パッケージの発注の数が 0 から上限の間
     source = tmp_path / "project" / "data" / "daily.csv"

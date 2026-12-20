@@ -101,21 +101,20 @@ MEDIAN = 0.5
 # 評価の名前 (evaluations/<名前>_<分割>.json), 説明, 向き, 比べる相手の名前
 EVALUATION = "demand"
 EVALUATION_TEXT = (
-    "{split}の発注を決める日の行 ({rows} 行。商品 {products}) の、先の "
-    "{horizon} 日の需要の 0.5 の分位点の MAE (mae)、学んだ水準 "
-    "{levels} の pinball loss の平均 (pinball_loss) と、水準 τ = {level} の"
-    "分位点から在庫の数を引き、0 から上限 {max_order} の間の整数にした発注"
-    "の数での実際の損の和 (order_cost。品切れの損 {shortage} × 足りない数 "
-    "+ 売れ残りの損 {holding} × 余った数。売れる数は在庫の数 + 発注の数) と"
-    "、前の期間と同じ数を発注したときの損の和 (baseline_cost)、その差 "
-    "(order_cost_saving。大きいほど良い) と比 (order_cost_ratio。小さいほど"
-    "良い。前の期間の損が 0 なら空)。capped は上限で切った行の数 "
-    "({weights})。order_cost_baseline は baseline_cost と同じ値、"
-    "order_cost_diff は order_cost − order_cost_baseline で、小さいほど良い。"
+    "{split}の発注を決める日の行は {rows} 行 (商品 {products}) です。mae は"
+    "先の {horizon} 日の需要の 0.5 の分位点の MAE です。pinball_loss は学ん"
+    "だ水準 {levels} の pinball loss の平均です。order_cost は、水準 τ = "
+    "{level} の分位点から在庫の数を引き、0 から上限 {max_order} の間の整数"
+    "にした発注の数での実際の損の和です (品切れの損 {shortage} × 足りない数"
+    " + 売れ残りの損 {holding} × 余った数。売れる数は在庫の数 + 発注の数)。"
+    "前の期間と同じ数を発注したときの損の和は order_cost_baseline、その差 "
+    "(order_cost − order_cost_baseline) は order_cost_diff で、小さいほど良"
+    "い値です。order_cost_ratio は損の比で、小さいほど良く、前の期間の損が "
+    "0 なら空です。capped は上限で切った行の数です ({weights})。"
 )
 EVALUATION_BETTER = {"mae": "lower", "pinball_loss": "lower",
-                     "order_cost": "lower", "baseline_cost": "lower",
-                     "order_cost_saving": "higher",
+                     "order_cost": "lower", "order_cost_baseline": "lower",
+                     "order_cost_diff": "lower",
                      "order_cost_ratio": "lower"}
 BASELINE_NAME = "前の期間と同じ数を発注する場合"
 
@@ -1089,14 +1088,12 @@ def evaluate_splits(
             "rows": len(actual), "products": len(set(part["products"])),
             "mae": float(np.abs(middle - actual).mean()),
             "pinball_loss": pinball["mean"], "order_cost": cost["total"],
-            "baseline_cost": cost["baseline_total"],
-            "order_cost_saving": cost["saving"],
+            "order_cost_baseline": cost["baseline_total"],
+            "order_cost_diff": cost["total"] - cost["baseline_total"],
             "order_cost_ratio": finite(cost["ratio"]),
             "capped": int(found["capped"].sum()),
             "level": info["tau"],
             "max_order": float(cfg.order.max_order),
-            "order_cost_baseline": cost["baseline_total"],
-            "order_cost_diff": cost["total"] - cost["baseline_total"],
         }
         names = {"split": title, "rows": row["rows"],
                  "products": row["products"], "horizon": info["horizon"],
@@ -1109,7 +1106,7 @@ def evaluate_splits(
             f"{title}の 0.5 の分位点の MAE {row['mae']:.4f}, "
             f"pinball loss {row['pinball_loss']:.4f}. 発注の数の損 "
             f"{row['order_cost']:.4g} (前の期間と同じ数の発注 "
-            f"{row['baseline_cost']:.4g}). 上限で切った行 {row['capped']}"
+            f"{row['order_cost_baseline']:.4g}). 上限で切った行 {row['capped']}"
         )
         save_evaluation(
             experiment, f"{EVALUATION}_{split}", row, split,

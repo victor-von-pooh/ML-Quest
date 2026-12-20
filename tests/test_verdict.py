@@ -642,16 +642,14 @@ def test_verdict_from_template_diff_tables() -> None:
         "良い値でした。"
     )
 
-    # 需要: 発注の数の損は小さいほど良い. 差の列の無い指標 (mae) と,
-    # 推論パッケージが読む baseline_cost は判定に使わない
+    # 需要: 発注の数の損は小さいほど良い. 差の列の無い指標 (mae) は判定に
+    # 使わない
     row = {"rows": 8, "mae": 4.5, "order_cost": 1200.0,
-           "baseline_cost": 1188.0, "order_cost_saving": -12.0,
            "order_cost_baseline": 1188.0, "order_cost_diff": 12.0}
     demand = Evaluation(
         name="demand_test", split="test", kind="table", rows=[row],
         total_rows=1, columns=list(row),
         better={"mae": "lower", "order_cost": "lower",
-                "baseline_cost": "lower", "order_cost_saving": "higher",
                 "order_cost_baseline": "lower", "order_cost_diff": "lower"},
         baseline="前の期間と同じ数を発注する場合"
     )

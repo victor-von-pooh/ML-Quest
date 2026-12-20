@@ -211,8 +211,6 @@ EVALUATION_COLUMN_NAMES = {
         "products": "商品の数",
         "mae": f"需要の {METRIC_NAMES['mae']}",
         "pinball_loss": "pinball loss の平均",
-        "baseline_cost": "前の期間と同じ数の発注での損",
-        "order_cost_saving": "発注の数の損の差",
         "order_cost_ratio": "発注の数の損の比",
         "capped": "上限に当たった行の数",
         "level": "発注に使う水準 τ",
