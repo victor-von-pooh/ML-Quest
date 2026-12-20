@@ -1077,6 +1077,17 @@ def check_decision(problem: dict) -> list[dict]:
         found += amount_range(field, value)
     found += option_findings(decision)
 
+    # 位置を決めて動かす型は ML-Inference にまだ無いので, 推論の受け渡し
+    # に渡さない. 答えた項目のうち使われない物を, 答えたその場で伝える
+    if kind == "move":
+        found.append(finding(
+            "warning", "action.decision",
+            "失敗したときの損は、今は推論パッケージと結論の画面で使いません。"
+            "推論パッケージは「意思決定しない」と答えたときと同じ形になり"
+            "ます。成功とみなすずれの上限は、最良を選ぶ指標に「許容範囲に"
+            "入った割合」を選んだときだけ学習で使います"
+        ))
+
     # 今のやり方の書き方と行動の型 (k 期前と平均は量と, 意思決定しない
     # 予測だけ)
     current = active_value(problem, "action.current") or {}

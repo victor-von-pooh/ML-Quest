@@ -123,6 +123,42 @@ def test_position_metric_needs_move() -> None:
             if item["id"] == f"{PART}.evaluation.metric"] == ["error"]
 
 
+def test_move_unused_answers_warned() -> None:
+    """
+    位置を決めて動かす型では, 推論の段階で使わない項目と, 学習で上限を
+    使う場合を warning 1 つで伝えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 文に出す項目の名前は, 欄の名前と同じ
+    from ml_quest.questions import FIELDS
+
+    found = [item for item in check(move_regression())
+             if item["id"] == "action.decision"
+             and item["level"] == "warning"]
+    assert [item["message"] for item in found] == [
+        "失敗したときの損は、今は推論パッケージと結論の画面で使いません。"
+        "推論パッケージは「意思決定しない」と答えたときと同じ形になります。"
+        "成功とみなすずれの上限は、最良を選ぶ指標に「許容範囲に入った割合」"
+        "を選んだときだけ学習で使います。"
+    ]
+    assert FIELDS["failure_cost"] in found[0]["message"]
+    assert FIELDS["tolerance"] in found[0]["message"]
+
+    # 他の型では出さない
+    quantity = answer(move_regression(), "action.decision", {
+        "type": "quantity", "under_cost": 1, "over_cost": 1,
+    })
+    assert not any("失敗したときの損" in item["message"]
+                   for item in check(quantity))
+
+
 def test_tolerance_is_a_number(tmp_path: Path) -> None:
     """
     成功とみなすずれの上限は, 列の名前で書くと error にし, 許容範囲に
