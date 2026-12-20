@@ -85,6 +85,30 @@ def test_no_finding_until_varied() -> None:
     assert project_finding(problem) is None
 
 
+def test_online_effect_points_to_collect() -> None:
+    """
+    試して集める効果の見積もりでは, 役割でなく集め方を変える問いとして
+    返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 効果を見積もりたい人には, 役割より集め方を変えるほうが近い
+    problem = answered_until(
+        COUPON, "ml.parts.0.varied", {"ml.parts.0.collect": "online"}
+    )
+    item = project_finding(problem)
+    assert item is not None
+    assert item["id"] == "ml.parts.0.collect"
+    problem = answer(problem, "ml.parts.0.collect", "log")
+    assert project_finding(problem) is None
+
+
 def test_no_finding_while_type_open() -> None:
     """
     書き出す型を決める問いに答えていないうちは, 答えの組の理由を返さず,
@@ -195,8 +219,10 @@ def test_no_finding_for_chained() -> None:
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
 def test_early_finding_stays(name: str) -> None:
     """
-    答えの途中で返した理由が, 全ての答えを入れた後の書き出せない理由と
-    同じになることを確かめる関数 (後の答えで書き出せる組にならない)
+    作り方だけを見本と変えたとき, 答えの途中で返した理由が, 全ての答えを
+    入れた後の書き出せない理由と同じになることを確かめる関数 (後の答えで
+    書き出せる組にならない. 他の答えも変えると, 後で別の理由に替わることは
+    ある)
 
     見本ごとに, 作り方の全ての選択肢を試す
 

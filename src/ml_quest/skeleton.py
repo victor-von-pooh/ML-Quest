@@ -3759,8 +3759,8 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
 
     # 列の予測と, 予測の画像の領域と点群と異常と, 生成の画像と表と,
     # 並べると, まとめると, 効果の見積もりの方策と今ある記録からの効果の
-    # 見積もりだけ. 型を変えるのは, 正解の種類を問うなら正解の種類, 問わ
-    # ないなら役割
+    # 見積もりだけ. 型を変えるのは, 正解の種類を問うなら正解の種類, 効果
+    # の見積もりなら集め方, どちらでもないなら役割
     generate = is_generate_part(problem)
     policy = is_policy_part(problem)
     rank = is_rank_part(problem)
@@ -3774,7 +3774,11 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         and not anomaly and not uplift and not price and not demand
     ):
         kind = active_value(problem, f"{PART}.target.kind")
-        reason = (f"{PART}.role" if kind is None else f"{PART}.target.kind",
+        role = active_value(problem, f"{PART}.role")
+        key = (f"{PART}.target.kind" if kind is not None
+               else f"{PART}.collect" if role == "effect"
+               else f"{PART}.role")
+        reason = (key,
                   "雛形を書き出せるのは予測するで正解の種類が表の列, "
                   "画像の領域, 点群, 異常, 予測期間の需要の場合と, 作るで正解の種類が画像か表の場合"
                   "と, 並べるとクラスタリングの場合と, 効果を見積もるで強化学習"
