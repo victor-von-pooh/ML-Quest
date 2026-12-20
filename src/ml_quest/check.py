@@ -20,8 +20,9 @@ from ml_quest.questions import (
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
-    TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
-    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
+    SPLIT_NAMES, SPLITS, TARGET_KINDS, TARGET_SOURCES, TASKS,
+    TERMS_PARTICLES, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
+    UPLIFT_OUTCOMES, V1_METRICS, VARIED, VERIFICATIONS
 )
 
 # その他の指標の名前 (書き出すプロジェクトの README と config に残す)
@@ -1417,10 +1418,13 @@ def check_evaluation(problem: dict) -> list[dict]:
     # 行動が結果を変える判断の, たどり直しだけの確認
     decision = active_value(problem, "action.decision") or {}
     method = active_value(problem, "verification.method")
-    if decision.get("type") == "select" and method == "backtest":
+    if decision.get("type") == "select" and method in ("backtest",
+                                                       "holdout"):
+        way = ("バックテスト" if method == "backtest"
+               else "まとまりで確かめる方法")
         found.append(finding(
             "warning", "verification.method",
-            "対象を選ぶ行動 (引き止めなど) の効果は、バックテストだけでは"
+            f"対象を選ぶ行動 (引き止めなど) の効果は、{way}だけでは"
             "分かりません。実際に試すことも考えてください"
         ))
     if not get_value(problem, "operation.stop"):
@@ -1431,6 +1435,95 @@ def check_evaluation(problem: dict) -> list[dict]:
         ))
 
     return found
+
+
+def check_verification(problem: dict) -> list[dict]:
+    """
+    効果の確認の方法が, 入れたデータと, データの分析で決まった分割に合う
+    かを確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (入れたデータの種類で選べない方法は error. 古い答えは読める
+        まま残し, 選び直す所を出す. 方法に合わない分割は warning)
+    """
+    # 入れたデータの種類で選べない方法 (時刻の無いデータでの過去の期間と,
+    # 表形式のデータでのまとまり)
+    found: list[dict] = []
+    method = active_value(problem, "verification.method")
+    row = next((item for item in VERIFICATIONS if item["value"] == method),
+               None)
+    if row is None:
+        return found
+    if not choice_fits(problem, row):
+        kind = INPUT_NAMES.get(str(input_kind_of(problem)), "表")
+        if method in ("backtest", "both"):
+            message = (
+                f"入れたデータ ({kind}) には時刻が無いので、過去の期間で"
+                "バックテストできません。"
+                f"{choice_label(VERIFICATIONS, 'holdout')}方法か、実際に"
+                "試す方法を選び直してください。答えた期間は使いません"
+            )
+        else:
+            message = (
+                f"入れたデータ ({kind}) では、まとまりで確かめる方法は選べ"
+                "ません。過去のデータでバックテストする方法か、実際に試す"
+                "方法を選び直してください。同じ相手の行が何行もあるなら、5 "
+                "の「同じ相手の行をまとめる列」に書くと、データの分析で相手"
+                "ごとに分けます"
+            )
+        found.append(finding("error", "verification.method", message))
+        return found
+
+    # まとまりで確かめるのに, データの分析で決まった分割がまとまりごとで
+    # ない
+    split = reflected_split(problem)
+    grouped = [item["value"] for item in SPLITS if item["grouped"]]
+    if "split" in row and split is not None and split not in grouped:
+        found.append(finding(
+            "warning", "verification.method",
+            "学習に使わないまとまりで確かめると答えましたが、データの分析"
+            f"で決まった分割が{SPLIT_NAMES.get(split, split)}です。同じ"
+            "まとまりが学習用とテスト用にまたがり、評価が実際より良く出"
+            f"ます。データの分析で、分割を{SPLIT_NAMES[row['split']]}に"
+            "してください"
+        ))
+
+    return found
+
+
+def reflected_split(problem: dict) -> Optional[str]:
+    """
+    データの分析で決まった分割のしかたを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    method: Optional[str]
+        書き出しの設定 (data.export) かレシピ (data.recipe) の split の
+        method. どちらにも無ければ None
+    """
+    # 書き出しの設定を先に (ファイルの組の役割の分割はこちらにある)
+    method = None
+    for key in ("data.export", "data.recipe"):
+        saved = get_value(problem, key)
+        split = saved.get("split") if isinstance(saved, dict) else None
+        found = split.get("method") if isinstance(split, dict) else None
+        if isinstance(found, str) and found:
+            method = found
+            break
+
+    return method
 
 
 def stand_in_metric(problem: dict) -> Optional[str]:
@@ -1594,6 +1687,7 @@ def check(problem: dict) -> list[dict]:
         found += check_source(problem)
         found += check_policy_guards(problem)
         found += check_evaluation(problem)
+        found += check_verification(problem)
         found += check_consumer(problem)
         found += check_terms(problem)
     found = [item for level in ("error", "warning", "info")

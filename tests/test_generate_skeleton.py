@@ -59,6 +59,11 @@ def generate_problem() -> dict:
                        ("evaluation.link", "見本の画像で確かめる")]:
         problem = answer(problem, f"{PART}.{key}", value)
 
+    # 画像には時刻が無いので, 期間のバックテストでなくまとまりで確かめる
+    problem = answer(problem, "verification.method", "holdout_both")
+    problem = answer(problem, "verification.holdout",
+                     "別の日に描いた画像の集まり")
+
     return problem
 
 
