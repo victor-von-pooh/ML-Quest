@@ -331,7 +331,7 @@ def test_act_other_metric_names_loss() -> None:
 
     problem = act_problem()
     for key, value in (("evaluation.metric", "other"),
-                       ("evaluation.name", "success_rate"),
+                       ("evaluation.name", "place_rate"),
                        ("evaluation.better", "higher")):
         set_value(problem, f"{PART}.{key}", value)
     assert stand_in_metric(problem) == "loss"
@@ -339,9 +339,51 @@ def test_act_other_metric_names_loss() -> None:
                 if item["level"] == "warning"
                 and item["id"] == f"{PART}.evaluation.metric"]
     assert messages == [
-        "その他の指標 success_rate は書き出す学習のスクリプトが記録しない"
+        "その他の指標 place_rate は書き出す学習のスクリプトが記録しない"
         "ので、最良のモデルは候補の「loss」で選びます。成功の基準を "
-        "success_rate で書いていると、学習・評価と推論の段階ではその基準を"
+        "place_rate で書いていると、学習・評価と推論の段階ではその基準を"
         "満たしたかを判定できません。"
     ]
     assert "cross-entropy" not in messages[0]
+
+
+def test_act_success_rate() -> None:
+    """
+    観測から動作を決める役割では, 最良を選ぶ指標に成功率が出て, 雛形が
+    記録しない指標として代わりの loss で最良を選ぶことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    from ml_quest import (
+        METRIC_NAMES, metric_better, metric_note, metric_recorded
+    )
+    from ml_quest.check import stand_in_metric
+    from ml_quest.handoff import training_of
+
+    # 選択肢は表の順に loss, 成功率, その他. 名前, 向き, 意味の文は表から
+    problem = act_problem()
+    assert choice_values(problem, f"{PART}.evaluation.metric") == [
+        "loss", "success_rate", "other"
+    ]
+    assert METRIC_NAMES["success_rate"] == "成功率"
+    assert metric_better("success_rate") == "higher"
+    assert metric_note("success_rate", problem).endswith("0 から 1。")
+
+    # 雛形が無いので記録せず, 代わりの loss で監視して名前と向きを残す
+    set_value(problem, f"{PART}.evaluation.metric", "success_rate")
+    assert not metric_recorded(problem, "success_rate")
+    assert stand_in_metric(problem) == "loss"
+    assert training_of(problem)["other"] == {"name": "success_rate",
+                                             "better": "higher"}
+
+    # 他の役割の選択肢には出ない
+    column = example_problem("総菜を作る量")
+    assert "success_rate" not in choice_values(
+        column, f"{PART}.evaluation.metric"
+    )
