@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 
 from ml_quest import (
-    METRIC_ALIASES, METRIC_NAMES, METRIC_SHARED_NOTES, METRICS, PART,
-    answer, metric_note, new_problem
+    METRIC_ALIASES, METRIC_EXTRA_NOTES, METRIC_NAMES, METRIC_SHARED_NOTES,
+    METRICS, PART, add_part, answer, metric_note, new_problem, part_problem
 )
 
 
@@ -39,16 +39,33 @@ def problem_of(**answers: Any) -> dict:
 
 def test_every_metric_has_note():
     """
-    その他でない全ての行が意味の文を持ち, 画面の文の句読点 (、。) で書く.
-    その他は名前を利用者が書くので意味の文を持たない
+    その他でない全ての行と, 選べない指標の表が意味の文を持ち, 画面の文の
+    句読点 (、。) で書く. その他は名前を利用者が書くので意味の文を持たない
     """
-    for item in METRICS:
-        if item["value"] == "other":
-            assert item["note"] is None
+    notes = [(item["value"], item["note"]) for item in METRICS]
+    for value, note in notes + list(METRIC_EXTRA_NOTES.items()):
+        if value == "other":
+            assert note is None
             continue
-        note = item["note"]
-        assert isinstance(note, str) and note.endswith("。"), item["value"]
-        assert "," not in note and ". " not in note, item["value"]
+        assert isinstance(note, str) and note.endswith("。"), value
+        assert "," not in note and ". " not in note, value
+
+
+def test_every_named_metric_has_note():
+    """
+    名前の表 (METRIC_NAMES) の指標は, 別名を除いて全て意味の文を持つ.
+    選べる指標は METRICS に, 雛形が評価に書くだけの指標は
+    METRIC_EXTRA_NOTES に置き, 両方には置かない
+    """
+    values = {item["value"] for item in METRICS}
+    assert not values & set(METRIC_EXTRA_NOTES)
+    assert set(METRIC_EXTRA_NOTES) <= set(METRIC_NAMES)
+    for metric in METRIC_NAMES:
+        if metric in METRIC_ALIASES:
+            continue
+        assert metric_note(metric) is not None, metric
+        if metric not in values:
+            assert metric_note(metric) == METRIC_EXTRA_NOTES[metric]
 
 
 def test_note_does_not_repeat_direction():
@@ -102,11 +119,11 @@ def test_metric_aliases():
      "確率が低いほど大きくなります。"),
     # 方策は報酬の和の平均の符号を反転した値の行
     ({"role": "effect", "autonomous": True},
-     "評価のエピソードの報酬の和の平均の、符号を反転した値。"),
-    # 他の役割は検証用の分割の loss の行
+     "学習で小さくしていく値。評価では、エピソードの報酬の和の平均の符号を"
+     "反転した値を記録します。"),
+    # 他の役割の loss の行
     ({"role": "group"},
-     "検証用の分割で数えた、学習で小さくしていく値。何を数えるかは役割と"
-     "モデルで決まります。"),
+     "学習で小さくしていく値。何を数えるかは役割とモデルで決まります。"),
     # 方策かを答えていないと 2 つの行が合うので, どの行にも当てはまる文
     ({"role": "effect"}, METRIC_SHARED_NOTES["loss"]),
     # 合う行が無い (回帰の loss) ときも, どの行にも当てはまる文
@@ -144,3 +161,18 @@ def test_single_row_note_ignores_problem():
     iou = next(item["note"] for item in METRICS if item["value"] == "iou")
     problem = problem_of(role="group")
     assert metric_note("iou", problem) == iou
+
+
+def test_chained_problem_does_not_pick_part():
+    """
+    段が 2 つ以上の問題を丸ごと渡すと行を選ばず, どの行にも当てはまる文を
+    返す. 段を part_problem で取り出して渡すと, その段に合う行の文
+    """
+    classification = problem_of(role="predict", target__kind="column",
+                                task="classification")
+    chained = add_part(classification, "後の段")
+    assert metric_note("loss", chained) == METRIC_SHARED_NOTES["loss"]
+    first = part_problem(chained, 0)
+    assert metric_note("loss", first) == metric_note("loss",
+                                                     classification)
+    assert metric_note("loss", first) != METRIC_SHARED_NOTES["loss"]
