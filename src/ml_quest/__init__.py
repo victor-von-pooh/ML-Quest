@@ -24,8 +24,8 @@ from ml_quest.evaluation_names import (
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
     DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
-    EFFECT_UNIT_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES, METRIC_ALIASES,
-    METRIC_NAMES,
+    EFFECT_UNIT_NAMES, FIGURE_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES,
+    METRIC_ALIASES, METRIC_NAMES,
     OUTPUT_NAMES, RETIRED_METHODS, ROLE_NAMES, TASK_NAMES,
     UPLIFT_LEARNER_NAMES, UPLIFT_OUTCOME_NAMES, decision_field_name
 )
@@ -37,15 +37,15 @@ from ml_quest.problem import (
     DATASET_EXCLUDED, DATASET_PART_EXCLUDED, FORMAT_VERSION, LEGACY_KEYS,
     VERSION_EXCLUDED, active_value, answer, answer_version, content_kind_of,
     dataset_answer_version, get_value, load_problem, metric_better,
-    metric_note, metric_recorded,
+    metric_figures, metric_note, metric_range, metric_recorded,
     new_problem,
     questions, read_columns, save_problem, upgrade_problem
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASELINE_TYPES, DEMAND_ASSIGNED,
     DEMAND_LEVELS, GROUP_ASSIGNED, GROUP_TAKEN, GUARD_COUNTS, METHODS,
-    METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_SHARED_NOTES, METRICS,
-    OUTPUTS, PART,
+    METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
+    METRIC_SHARED_NOTES, METRICS, OUTPUTS, PART,
     PRICE_ASSIGNED, QUESTIONS,
     ROLES, SECTIONS,
     SPLITS, TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
@@ -77,8 +77,9 @@ __all__ = [
     "FORMAT_VERSION",
     "GROUP_ASSIGNED", "GROUP_TAKEN", "GUARD_COUNTS", "LEGACY_KEYS",
     "LEVEL_BADGES",
+    "FIGURE_NAMES",
     "METHODS", "METRIC_ALIASES", "METRIC_EXTRA_BETTER",
-    "METRIC_EXTRA_NOTES", "METRIC_NAMES",
+    "METRIC_EXTRA_NOTES", "METRIC_EXTRA_RANGES", "METRIC_NAMES",
     "METRIC_SHARED_NOTES",
     "METRICS", "MODEL_EXAMPLES", "OUTPUT_NAMES",
     "OUTPUTS",
@@ -99,7 +100,8 @@ __all__ = [
     "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_chained", "is_items_part", "is_ready", "load_problem",
-    "make_project", "merge_part", "metric_better", "metric_note",
+    "make_project", "merge_part", "metric_better", "metric_figures",
+    "metric_note", "metric_range",
     "metric_recorded",
     "model_answer_version", "model_contract", "model_example",
     "negate", "new_problem", "open_errors",

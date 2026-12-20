@@ -625,6 +625,12 @@ def metric_label(metric: str, note: str) -> str:
 # recorded: False は, 書き出す雛形がその組でこの指標を記録しない目印 (雛形
 # の無い組も含む. 選択肢には出し, 選ぶと代わりの指標で最良を選ぶ.
 # stand_in_metric).
+# range は指標の取りうる範囲 (low と high. 無ければ None). 今のやり方で
+# の指標の値の確認と, 結果を読む画面が使う. ceiling は, データによって
+# は high に届かない指標の, そのことを伝える文 (画面の文). figures は
+# 評価で出す図の名前の並び (FIGURE_NAMES のキー. 図を出さなければ空).
+# 同じ値の行 (loss) は行ごとに違ってよい (metric_range, metric_figures
+# は問題の設定に合う行から引く).
 # loss は 3 つ (分類の交差エントロピーと, 他の役割の loss と, 評価の
 # エピソードの報酬の和の平均の符号を反転した値. 監視する名前は同じ
 # valid/loss なので値も同じ. 意味の文は行ごとに違う). 選択肢は questions
@@ -633,6 +639,8 @@ def metric_label(metric: str, note: str) -> str:
 METRICS = [
     {"value": "accuracy", "label": metric_label("accuracy", "大きいほど良い"),
      "tasks": ["classification"], "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": ["roc", "pr", "confusion_matrix"],
      "note": "予測が正解と合った行の割合。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
@@ -640,12 +648,16 @@ METRICS = [
          "loss", "小さいほど良い。確率で行動を決めるなら"
      ), "tasks": ["classification"],
      "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": ["roc", "pr", "confusion_matrix"],
      "note": "交差エントロピー。予測した確率と正解のずれで、正解のクラス"
              "に付けた確率が低いほど大きくなります。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
     {"value": "mae", "label": metric_label("mae", "小さいほど良い"),
      "tasks": ["regression", "forecasting"], "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": ["predicted_actual", "residuals"],
      "note": "予測と正解の差の絶対値の平均。予測する値と同じ単位。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]},
@@ -654,6 +666,8 @@ METRICS = [
     {"value": "rmse", "label": metric_label("rmse", "小さいほど良い"),
      "tasks": ["regression", "forecasting"],
      "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": ["predicted_actual", "residuals"],
      "note": "予測と正解の差の 2 乗の平均の平方根。大きく外した行ほど重く"
              "数えます。予測する値と同じ単位。",
      "fits": [{"role": "predict", "kinds": ["column"],
@@ -662,12 +676,16 @@ METRICS = [
          "reward", "評価のエピソードの報酬の和の平均。大きいほど良い。"
          "方策の既定"
      ), "better": "higher",
+     "range": {"low": None, "high": None},
+     "figures": [],
      "note": "評価のエピソードごとに報酬を足し、エピソードで平均した値。",
      "fits": [{"role": "effect", "policy": True}]},
     {"value": "loss", "label": metric_label(
          "loss", "検証用の分割。小さいほど良い"
      ),
      "better": "lower",
+     "range": {"low": None, "high": None},
+     "figures": [],
      "note": "学習で小さくしていく値。何を数えるかは役割とモデルで"
              "決まります。",
      "fits": [{"role": "predict",
@@ -681,17 +699,23 @@ METRICS = [
          "loss", "評価のエピソードの報酬の和の平均の符号を反転した値。"
          "小さいほど良い"
      ), "better": "lower",
+     "range": {"low": None, "high": None},
+     "figures": [],
      "note": "学習で小さくしていく値。評価では、エピソードの報酬の和の"
              "平均の符号を反転した値を記録します。",
      "fits": [{"role": "effect", "policy": True}]},
     {"value": "iou", "label": metric_label("iou", "大きいほど良い"),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "予測した領域と正解の領域の重なりを、2 つを合わせた領域で"
              "割った値。背景を除くクラスで平均 (mIoU と同じ値)。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["mask"]}]},
     {"value": "chamfer", "label": metric_label(
          "chamfer", "小さいほど良い"
      ), "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": [],
      "note": "2 つの点群で、各点から相手の最も近い点までの距離を両向きで"
              "平均した値。データセットの座標の単位。",
      "fits": [{"role": "predict", "kinds": ["point_cloud"]},
@@ -699,11 +723,15 @@ METRICS = [
                "recorded": False}]},
     {"value": "cer", "label": metric_label("cer", "小さいほど良い"),
      "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": [],
      "note": "読み取った文を正解の文に直すのに要る文字の挿入、削除、"
              "置き換えの数を、正解の文字数で割った値。",
      "fits": [{"role": "predict", "kinds": ["text"], "recorded": False}]},
     {"value": "bleu", "label": metric_label("bleu", "大きいほど良い"),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "出力した文と正解の文で、1 語から 4 語の連なりが一致した割合"
              "を幾何平均し、正解より短い文を減点した値。0 から 1 (100 倍"
              "して書くことも多い)。",
@@ -713,6 +741,8 @@ METRICS = [
          "chrf", "語に分けずに数えるので日本語の文にも向く。大きいほど良い"
      ),
      "better": "higher",
+     "range": {"low": 0, "high": 100},
+     "figures": [],
      "note": "出力した文と正解の文で、文字の連なりが一致した割合から求めた"
              "F 値。0 から 100 (0 から 1 で書くこともある)。",
      "fits": [{"role": "predict", "kinds": ["text"], "recorded": False},
@@ -721,6 +751,8 @@ METRICS = [
          "pass_rate", "大きいほど良い"
      ),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "生成物のうち、課題で決めた要件 (構造として読めること、必要な"
              "要素と値があることなど) を全て満たしたものの割合。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["structured"],
@@ -729,6 +761,8 @@ METRICS = [
                "recorded": False}]},
     {"value": "miou", "label": metric_label("miou", "大きいほど良い"),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "クラスごとに、予測と正解が重なった画素か点の数を、どちらかに"
              "入った数で割り (IoU)、クラスで平均した値。画像の領域では、背景"
              " (値 0) を除いて平均し、IoU と同じ値。0 から 1。",
@@ -737,6 +771,8 @@ METRICS = [
                "recorded": False}]},
     {"value": "map", "label": metric_label("map", "大きいほど良い"),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "クラスごとに、recall を横軸、precision を縦軸にした曲線の"
              "下の面積 (AP) を求め、クラスで平均した値。曲線は、予測した"
              "箱を確信度の高い順に並べて求める。課題で決めた IoU (0.5 "
@@ -747,6 +783,8 @@ METRICS = [
          "position_error", "小さいほど良い"
      ),
      "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": [],
      "note": "予測した座標と正解の座標のユークリッド距離を、全ての予測で"
              "平均した値。座標の単位。",
      "fits": [{"role": "predict", "kinds": ["position"],
@@ -757,6 +795,8 @@ METRICS = [
          "within_tolerance", "許容範囲は課題で決める。大きいほど良い"
      ),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "予測した座標が許容範囲 (正解の座標から課題で決めた距離以内"
              "、または物の領域内) に入った割合。置く位置なら、指示どおりに"
              "置けた割合に当たる。0 から 1。",
@@ -768,18 +808,24 @@ METRICS = [
          "success_rate", "成功の条件は課題で決める。大きいほど良い"
      ),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "評価で動作させた試行のうち、課題で決めた成功の条件 (物を"
              "つかめた、目標の位置に置けたなど) を満たした試行の割合。0 "
              "から 1。",
      "fits": [{"role": "act", "kinds": ["action"], "recorded": False}]},
     {"value": "fid", "label": metric_label("fid", "小さいほど良い"),
      "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": [],
      "note": "作った画像と本物の画像の、特徴の分布の離れ具合。",
      "fits": [{"role": "generate", "kinds": ["image"]}]},
     {"value": "column_distance", "label": metric_label(
          "column_distance", "数の列は KS 統計量、種類の列は全変動距離の列"
          "の平均。小さいほど良い"
      ), "better": "lower",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "作った表と本物の表の分布の離れ具合を列ごとに数え、列で平均"
              "した値。数の列は KS 統計量、種類の列は全変動距離。0 から 1。",
      "fits": [{"role": "generate", "kinds": ["table"]}]},
@@ -787,6 +833,8 @@ METRICS = [
          "average_precision", "大きいほど良い"
      ),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": ["pr"],
      "note": "異常スコアの高い順に並べたときの、precision と recall の曲線"
              "の下の面積。average precision とも呼びます。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
@@ -794,15 +842,25 @@ METRICS = [
          "precision_at_k", f"K は{FIELDS['capacity']}。大きいほど良い"
      ),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "ceiling": "異常の行が K 件より少ないと、上位 K 件の全てを異常にはでき"
+                "ないので、1 に届きません。",
+     "figures": [],
      "note": "異常スコアの高い順の上位 K 件のうち、本当に異常だった行の割"
              "合。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "recall_at_k", "label": metric_label("recall_at_k", "大きいほど良い"),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "ceiling": "正解のアイテムが K 件より多い問いでは、上位 K 件に全ては"
+                "入らないので、1 に届きません。",
+     "figures": [],
      "note": "正解のアイテムのうち、上位 K 件に入った割合。",
      "fits": [{"role": "rank"}]},
     {"value": "ndcg", "label": metric_label("ndcg", "大きいほど良い"),
      "better": "higher",
+     "range": {"low": 0, "high": 1},
+     "figures": [],
      "note": "正解のアイテムを上に並べられたかを、下の順位ほど軽く数えた"
              "値。1 は理想の並び。",
      "fits": [{"role": "rank"}]},
@@ -810,10 +868,14 @@ METRICS = [
          "silhouette", "大きいほど良い"
      ),
      "better": "higher",
+     "range": {"low": -1, "high": 1},
+     "figures": [],
      "note": "グループのまとまりの良さ。-1 から 1。",
      "fits": [{"role": "group"}]},
     {"value": "qini", "label": metric_label("qini", "大きいほど良い"),
      "better": "higher",
+     "range": {"low": None, "high": None},
+     "figures": ["qini_curve"],
      "note": "効果の見積もりが高い順に並べたときの並びの良さ。1 は理想の"
              "並び、0 は無作為に配る場合と同じ。",
      "fits": [{"role": "effect", "policy": False, "varied": ["treat"]}]},
@@ -845,6 +907,16 @@ METRIC_EXTRA_NOTES = {
     "order_cost": "選んだ発注の数で出た損の合計。足りなかった数に品切れ 1 "
                   "個あたりの損を掛けた分と、余った数に売れ残り 1 個あたり"
                   "の損を掛けた分を足す。",
+}
+
+# METRIC_EXTRA_NOTES の指標の取りうる範囲 (METRICS の range と同じ形.
+# 結果を読む画面が, 選べる指標と同じく表から範囲を引くため)
+METRIC_EXTRA_RANGES = {
+    "ari": {"low": None, "high": 1}, "ari_min": {"low": None, "high": 1},
+    "ndcg_at_k": {"low": 0, "high": 1},
+    "uplift_at_k": {"low": None, "high": None},
+    "presentation_auc": {"low": 0, "high": 1},
+    "order_cost": {"low": 0, "high": None},
 }
 
 # METRIC_EXTRA_NOTES の指標の良い向き (higher か lower). 評価の better に

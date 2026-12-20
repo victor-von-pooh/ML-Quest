@@ -13,7 +13,7 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS,
     active_value, applies, choice_fits, closed, get_value, input_fits,
-    input_kind_of, is_answered, is_part_item, metric_recorded,
+    input_kind_of, is_answered, is_part_item, metric_range, metric_recorded,
     upgrade_problem, version_message
 )
 from ml_quest.questions import (
@@ -25,6 +25,7 @@ from ml_quest.questions import (
     TERMS_PARTICLES, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
     UPLIFT_OUTCOMES, V1_METRICS, VARIED, VERIFICATIONS
 )
+from ml_quest.verdict import spaced
 
 # その他の指標の名前 (書き出すプロジェクトの README と config に残す)
 METRIC_NAME = re.compile(r"[A-Za-z0-9_.@-]+")
@@ -67,9 +68,6 @@ TERMS_MISSING = {
 
 # 結論の文に使う言葉を確かめる意思決定の型 (対象を選ぶか振り分ける)
 TERMS_KINDS = ("select", "triage")
-
-# 0 から 1 の割合の指標の, 画面の呼び方
-RATE_NAMES = {"accuracy": "accuracy ", "iou": "IoU ", "miou": "mIoU "}
 
 # 列の予測の出力の形
 COLUMN_OUTPUTS = ["class", "value", "distribution"]
@@ -1712,9 +1710,10 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (数でない, 負, 割合の指標で 1 より大きい場合に error)
+        確認 (数でない場合と, 指標の表の範囲 (METRICS の range) を外れる
+        場合に error)
     """
-    # 割合の指標 (accuracy, IoU, mIoU) は 0 から 1, 誤差は 0 以上
+    # 範囲は指標の表から (割合の指標は 0 から 1, 誤差は 0 以上)
     found: list[dict] = []
     key = f"{PART}.evaluation.current"
     if value is None:
@@ -1722,15 +1721,27 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
     if not is_finite(value):
         found.append(finding("error", key,
                              "今のやり方での指標の値は有限の数にしてください"))
-    elif value < 0:
+        return found
+    bounds = (metric_range(metric) if isinstance(metric, str) else None) or {
+        "low": None, "high": None
+    }
+    low, high = bounds["low"], bounds["high"]
+    name = spaced(METRIC_NAMES.get(metric, str(metric))).lstrip()
+    if low == 0 and value < 0:
         found.append(finding("error", key,
                              "今のやり方での指標の値が負です。0 以上の数にしてください"))
-    elif metric in RATE_NAMES and value > 1:
+    elif low is not None and value < low:
+        found.append(finding("error", key,
+                             f"{name}は {low} 以上の値で書いてください"))
+    elif (low, high) == (0, 1) and value > 1:
         found.append(finding(
             "error", key,
-            f"{RATE_NAMES[metric]}は 0 から 1 の割合で書いてください (85 % "
+            f"{name}は 0 から 1 の割合で書いてください (85 % "
             "なら 0.85)"
         ))
+    elif high is not None and value > high:
+        found.append(finding("error", key,
+                             f"{name}は {high} 以下の値で書いてください"))
 
     return found
 

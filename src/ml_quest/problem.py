@@ -23,7 +23,8 @@ from ml_quest.parts import (
 from ml_quest.questions import (
     BASELINE_TYPES, BY_ID, CONTENT_LOADERS, FINAL_PART_QUESTION,
     INPUT_LOADERS,
-    METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_SHARED_NOTES,
+    METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
+    METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS,
     PART_LINKS_QUESTION,
@@ -595,6 +596,111 @@ def metric_better(metric: str) -> Optional[str]:
     )
 
     return better
+
+
+def metric_rows(metric: str, problem: Optional[dict]) -> list[dict]:
+    """
+    指標の値の行 (METRICS) のうち, 問題の設定に合う行を返す関数
+
+    合う行が無いとき (問題の設定が無い, 段が 2 つ以上ある, 合う行が無い)
+    は, その値の全ての行を返す (どの行にも当てはまる値を作るため)
+
+    Parameters
+    ----------
+    metric: str
+        指標の値 (METRICS の値か METRIC_ALIASES の別名)
+    problem: Optional[dict]
+        問題の設定 (段が 1 つのもの. 段が 2 つ以上なら行を選ばない)
+
+    Returns
+    ----------
+    rows: list[dict]
+        行の並び (表に無い値と other は空)
+    """
+    # 別名を値に読み替えた, 同じ値の行と, そのうち問題の設定に合う行
+    value = METRIC_ALIASES.get(metric, metric)
+    rows = [item for item in METRICS
+            if item["value"] == value and value != "other"]
+    single = problem is not None and len(parts_of(problem)) <= 1
+    fitting = [item for item in rows
+               if single and choice_fits(problem, item)]
+    rows = fitting or rows
+
+    return rows
+
+
+def metric_range(
+    metric: str, problem: Optional[dict] = None
+) -> Optional[dict]:
+    """
+    指標の取りうる範囲を表 (METRICS と METRIC_EXTRA_RANGES) から返す関数
+
+    同じ値の行 (loss) は, 問題の設定に合う行から引く. 合う行が 1 つに
+    決まらなければ, それらの行の範囲を全て含む範囲 (下限は最も小さい
+    値, 上限は最も大きい値. どれかの行に限りが無ければ None) を返す
+
+    Parameters
+    ----------
+    metric: str
+        指標の値 (METRICS の値, METRIC_ALIASES の別名か,
+        METRIC_EXTRA_RANGES の指標)
+    problem: Optional[dict] = None
+        問題の設定 (段が 1 つのもの. 段が 2 つ以上なら行を選ばない)
+
+    Returns
+    ----------
+    bounds: Optional[dict]
+        low (下限), high (上限), ceiling (データによっては上限に届かない
+        ことを伝える文. 無ければ None). 表に無い値と other は None
+    """
+    # 行が無ければ選べない指標の範囲
+    rows = metric_rows(metric, problem)
+    value = METRIC_ALIASES.get(metric, metric)
+    if not rows:
+        extra = METRIC_EXTRA_RANGES.get(value)
+        if extra is None:
+            return None
+        bounds: Optional[dict] = {**extra, "ceiling": None}
+        return bounds
+
+    # 行の範囲を全て含む範囲. 上限に届かない文は, 行で 1 つに決まるときだけ
+    lows = [item["range"]["low"] for item in rows]
+    highs = [item["range"]["high"] for item in rows]
+    ceilings = {item.get("ceiling") for item in rows}
+    bounds = {
+        "low": None if None in lows else min(lows),
+        "high": None if None in highs else max(highs),
+        "ceiling": next(iter(ceilings)) if len(ceilings) == 1 else None,
+    }
+
+    return bounds
+
+
+def metric_figures(metric: str, problem: Optional[dict] = None) -> list[str]:
+    """
+    指標の評価で出す図の名前の並びを表 (METRICS) から返す関数
+
+    同じ値の行 (loss) は, 問題の設定に合う行から引く. 合う行が 1 つに
+    決まらなければ, それらの全ての行にある図だけを返す
+
+    Parameters
+    ----------
+    metric: str
+        指標の値 (METRICS の値か METRIC_ALIASES の別名)
+    problem: Optional[dict] = None
+        問題の設定 (段が 1 つのもの. 段が 2 つ以上なら行を選ばない)
+
+    Returns
+    ----------
+    figures: list[str]
+        図の名前 (FIGURE_NAMES のキー) の並び. 表に無い値と other は空
+    """
+    # 先頭の行の並びのうち, 全ての行にある図
+    rows = metric_rows(metric, problem)
+    figures = [name for name in (rows[0]["figures"] if rows else [])
+               if all(name in item["figures"] for item in rows)]
+
+    return figures
 
 
 def metric_recorded(problem: dict, metric: str) -> bool:
