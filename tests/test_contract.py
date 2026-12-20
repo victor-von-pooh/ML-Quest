@@ -1,12 +1,16 @@
+from pathlib import Path
 from typing import Optional
 
 import pytest
+import yaml
 
 from ml_quest import (
     BASED_COLUMN_MODEL_EXAMPLES, COLUMN_MODEL_EXAMPLES, SKELETON_TYPES,
     answer, check_model_contract, column_model_applies, column_model_example,
-    example_problem, model_contract, model_example, new_problem, skeleton_type
+    example_problem, make_project, model_contract, model_example, new_problem,
+    skeleton_type
 )
+from ml_quest.frames import BUNDLE_FORMS, frame_of
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -495,3 +499,75 @@ def test_column_model_example() -> None:
     names = {item["name"] for item in modelcontrol.list_examples()}
     assert set(COLUMN_MODEL_EXAMPLES.values()) <= names
     assert set(BASED_COLUMN_MODEL_EXAMPLES.values()) <= names
+
+
+def test_model_contract_frame() -> None:
+    """
+    約束のある型ごとに, 枠の名前, 推論パッケージの出力の形, 1 件の出力の
+    大きさが約束に入ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 枠と出力の形は表の値で, 約束のある型は出力の形が 1 つ
+    for kind in SKELETON_TYPES:
+        contract = model_contract(problem_of(kind))
+        if contract is None:
+            continue
+        forms, per_item = BUNDLE_FORMS[kind]
+        assert contract["frame"] == frame_of(kind), kind
+        assert contract["form"] == forms[0], kind
+        assert len(forms) == 1, kind
+        assert contract["per_item"] == per_item, kind
+    assert model_contract(problem_of("policy"))["frame"] == "act"
+    assert model_contract(problem_of("price"))["form"] == "effect"
+
+
+def test_methods_keep_project(tmp_path: Path) -> None:
+    """
+    同じ問題で作り方を変えて書き出しても, 監視する指標, 比べる相手,
+    推論パッケージの作り方が揃うことを確かめる関数
+
+    既製の重みを元に学ぶ作り方は, 一から学習の学習のスクリプトに作り方の
+    行を足すだけで, 一から学習の行 (指標, 比べる相手, 推論パッケージ) は
+    全て残る. config は学習率と学習するパラメータの名前だけが違う
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 作り方ごとに書き出す
+    scripts = {}
+    configs = {}
+    for method in ("scratch", "head", "partial", "finetune"):
+        problem = answer(example_problem("総菜を作る量"), f"{PART}.method",
+                         method)
+        place = tmp_path / method
+        make_project(problem, place)
+        scripts[method] = (place / "train.py").read_text(encoding="utf-8")
+        configs[method] = yaml.safe_load(
+            (place / "configs/default/train.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+
+    # 一から学習の行は, 読み込む関数の行を除いて全て残る
+    base = {line for line in scripts["scratch"].splitlines()
+            if not line.startswith("from ml_modelcontrol import")}
+    for method, script in scripts.items():
+        assert base <= set(script.splitlines()), method
+        assert "make_bundle(" in script, method
+        for key in ("monitor", "mode"):
+            assert configs[method]["trainer"][key] == (
+                configs["scratch"]["trainer"][key]
+            ), method

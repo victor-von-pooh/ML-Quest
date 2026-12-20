@@ -276,3 +276,24 @@ def missing_part(axis: str, value: object) -> Optional[dict]:
         part = None
 
     return part
+
+# 今の型の, 推論パッケージの出力の形 (ML-Inference の FORM_NAMES の値) と
+# 1 件の出力の大きさ (推論パッケージが入力 1 件に返す出力の大きさ. 画面の
+# 文). 文書の「枠をまたいで揃える約束」の表と同じ
+BUNDLE_FORMS = {
+    "column": (("class", "value", "distribution"),
+               "class はクラスの数の確率、value は正解の列の数、"
+               "distribution は水準の数"),
+    "anomaly": (("value",), "異常スコア 1 つ"),
+    "demand": (("distribution",), "学ぶ水準の数"),
+    "items": (("mask", "point_cloud"),
+              "mask は画素ごとのクラス (高さ × 幅)、point_cloud は決まった"
+              "数の点の座標 (点の数 × 3)"),
+    "generate": (("image",), "画像 1 枚 (チャンネル × 高さ × 幅)"),
+    "table": (("table",), "表の 1 行"),
+    "rank": (("ranking",), "ユーザー 1 人に、上位の件数のアイテム"),
+    "group": (("cluster",), "グループの番号 1 つ"),
+    "uplift": (("effect",), "行動ごとの差 1 つ"),
+    "price": (("effect",), "値段の候補ごとの販売数"),
+    "policy": (("action",), "観測 1 つに行動 1 つ (行動の数か次元の数)"),
+}

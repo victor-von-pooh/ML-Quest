@@ -16,7 +16,7 @@ from ml_quest import (
     example_problem, skeleton_type
 )
 from ml_quest.frames import (
-    FRAMES, METHOD_PARTS, MISSING_PARTS, OUTPUT_PARTS, frame_of,
+    BUNDLE_FORMS, FRAMES, METHOD_PARTS, MISSING_PARTS, OUTPUT_PARTS, frame_of,
     method_fits, method_limited, method_part, missing_part
 )
 from ml_quest.names import METHOD_NAMES
@@ -288,3 +288,28 @@ def test_missing_parts_axes() -> None:
     assert method_fits("rule", "rank")
     assert UNWRITTEN == {value: (part["why"], part["detour"])
                          for value, part in MISSING_PARTS.items()}
+
+
+def test_bundle_forms_match_design() -> None:
+    """
+    今の型ごとの推論パッケージの出力の形と 1 件の出力の大きさが, 文書の
+    「枠をまたいで揃える約束」の表と同じことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 括弧の中の説明を除いた値と, 文書の句読点を画面の文にした大きさ
+    rows = design_rows("枠をまたいで揃える約束")
+    found = {}
+    for kind, forms, size in rows:
+        plain = re.sub(r" \([^)]*\)", "", forms)
+        text = size.replace("`", "").replace(", ", "、")
+        found[codes(kind)[0]] = (tuple(re.findall(r"`([^`]+)`", plain)),
+                                 text)
+    assert found == BUNDLE_FORMS
+    assert set(BUNDLE_FORMS) == set(SKELETON_TYPES)
