@@ -7,7 +7,8 @@ import yaml
 from ml_quest import (
     METHOD_NAMES, METHODS, add_part, answer, check, describe,
     example_problem, handoff, load_problem, make_project, new_problem,
-    project_error, project_finding, questions, save_problem, skeleton_type
+    RETIRED_METHODS, project_error, project_finding, questions,
+    save_problem, skeleton_type
 )
 from ml_quest.examples import EXAMPLES
 from ml_quest.problem import set_value
@@ -250,6 +251,7 @@ def test_methods_all_train() -> None:
     # 名前の表は古い答えのために選べない作り方の名前も持つ
     assert list(METHOD_NAMES) == ["rule", "pretrained", *values]
     assert METHOD_NAMES["pretrained"] == "既製のモデルをそのまま"
+    assert RETIRED_METHODS == ("rule", "pretrained")
     item = next(entry for entry in questions(example_problem("総菜を作る量"))
                 if entry["id"] == f"{PART}.method")
     assert [choice["value"] for choice in item["choices"]] == values

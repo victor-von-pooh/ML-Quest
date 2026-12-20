@@ -26,7 +26,6 @@ from ml_quest.problem import choice_fits
 from ml_quest.questions import METRIC_TITLES, REPORTED_BASELINE, TRAINED
 from ml_quest.skeleton import make_project
 from test_anomaly_skeleton import anomaly_problem
-from test_contract import problem_of
 from test_other_metric import CASES, with_other
 
 # 役割の場所
@@ -47,9 +46,6 @@ RECORDED = {
     "price": {"loss", "mae"},
     "policy": {"loss", "reward"},
 }
-
-# 学習しない雛形の型 (最良を選ぶ指標を問わない)
-UNTRAINED = ("search", "group_ready", "ready")
 
 # 型ごとの問題と代わりの指標 (その他の指標のテストの組と, 画像を読む
 # 列の予測)
@@ -253,8 +249,8 @@ def test_stand_in_recorded(
 
 def test_metric_types_covered() -> None:
     """
-    全ての雛形の型を確かめていることと, 学習しない型では指標を問わない
-    ことを確かめる関数
+    全ての雛形の型を確かめていることと, 異常の検知の距離に基づく度合い
+    では指標を問わないことを確かめる関数
 
     Parameters
     ----------
@@ -264,22 +260,17 @@ def test_metric_types_covered() -> None:
     ----------
     None
     """
-    # 学習する型は問題の組から全て見つかり, 学習しない型と合わせると
-    # 型の一覧に一致する
+    # 型は全て学習する. 問題の組から全て見つかり, 型の一覧に一致する
     found = {skeleton_type(make()) for _, make, _ in TYPE_CASES}
-    assert found == set(RECORDED)
-    assert set(RECORDED) | set(UNTRAINED) == set(SKELETON_TYPES)
+    assert found == set(RECORDED) == set(SKELETON_TYPES)
 
-    # 既製のモデルの型と, 異常の検知の距離に基づく度合いは指標を問わず,
-    # 受け渡しに指標が無い
-    untrained = [problem_of(kind) for kind in UNTRAINED]
-    untrained.append(anomaly_problem(score="distance"))
-    for problem in untrained:
-        asked = next(item for item in questions(problem)
-                     if item["id"] == f"{PART}.evaluation.metric")
-        assert not asked["applies"]
-        assert training_of(problem) == {"metric": None, "monitor": None,
-                                        "mode": None, "other": None}
+    # 異常の検知の距離に基づく度合いは指標を問わず, 受け渡しに指標が無い
+    problem = anomaly_problem(score="distance")
+    asked = next(item for item in questions(problem)
+                 if item["id"] == f"{PART}.evaluation.metric")
+    assert not asked["applies"]
+    assert training_of(problem) == {"metric": None, "monitor": None,
+                                    "mode": None, "other": None}
 
 
 def test_reported_metrics_fixed() -> None:
