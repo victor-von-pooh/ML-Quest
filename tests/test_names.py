@@ -567,3 +567,39 @@ def test_eda_horizon_name_match():
 
     names = pytest.importorskip("ml_eda.names")
     assert HORIZON_NAME == names.PARAM_NAMES["horizon"]
+
+
+def test_inference_metric_copy_match():
+    """
+    ML-Inference の METRIC_NAMES と ITEM_METRICS は, 指標の表の写し.
+    推論パッケージはこの対応で実験の記録と比べる. 監視する指標の名前は
+    表の指標か別名で, 別名と元の名前は同じ指標に対応する. 出力の形ごとの
+    指標は, 表でその形の予測に合う指標 (loss を除く) と同じ. 表でその形に
+    合う指標を足したら, ML-Inference にも対応を足すかを決めるために落ちる
+    (ML-Inference は ML-Quest に依存しないので, ML-Inference を入れた環境で
+    確かめる)
+    """
+    bundle = pytest.importorskip("ml_inference.bundle")
+    values = {row["value"] for row in METRICS}
+
+    # 監視する指標の名前は表の指標で, 別名と元の名前は同じ指標に対応する
+    compared = {}
+    for name, metric in bundle.METRIC_NAMES.items():
+        canonical = ml_quest.METRIC_ALIASES.get(name, name)
+        assert canonical in values, name
+        assert compared.setdefault(canonical, metric) == metric, name
+
+    # 比べる指標の別名も, 全て対応に入っている
+    for alias, canonical in ml_quest.METRIC_ALIASES.items():
+        if canonical in compared:
+            assert bundle.METRIC_NAMES.get(alias) == compared[canonical]
+
+    # 出力の形ごとの指標は, 表でその形の予測に合う指標
+    for kind, metric in bundle.ITEM_METRICS.items():
+        fitting = {
+            row["value"] for row in METRICS if row["value"] != "loss"
+            and any(fit.get("role") == "predict"
+                    and kind in fit.get("kinds", [])
+                    for fit in row.get("fits", []))
+        }
+        assert {compared.get(value) for value in fitting} == {metric}, kind
