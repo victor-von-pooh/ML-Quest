@@ -3,7 +3,8 @@ import re
 from typing import Any, Optional
 
 from ml_quest.names import (
-    DECISION_FIELD_NAMES, METHOD_NAMES, RETIRED_METHODS, TASK_NAMES
+    DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, RETIRED_METHODS,
+    TASK_NAMES
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
@@ -12,8 +13,8 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS,
     active_value, applies, choice_fits, closed, get_value, input_fits,
-    input_kind_of, is_answered, is_part_item, upgrade_problem,
-    version_message
+    input_kind_of, is_answered, is_part_item, metric_recorded,
+    upgrade_problem, version_message
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
@@ -1528,8 +1529,8 @@ def reflected_split(problem: dict) -> Optional[str]:
 
 def stand_in_metric(problem: dict) -> Optional[str]:
     """
-    最良を選ぶ指標がその他のときに, 最良のモデルを選ぶ代わりの指標を
-    返す関数
+    最良を選ぶ指標がその他か, 雛形が記録しない指標のときに, 最良の
+    モデルを選ぶ代わりの指標を返す関数
 
     Parameters
     ----------
@@ -1539,23 +1540,54 @@ def stand_in_metric(problem: dict) -> Optional[str]:
     Returns
     ----------
     metric: Optional[str]
-        今の答えに合う候補のうち, その他でない先頭の指標 (その他でなけ
-        れば None)
+        今の答えに合う候補のうち, その他でなく雛形が記録する先頭の指標
+        (無ければ loss. その他でなく, 雛形が記録する指標か, 指標を答えて
+        いなければ None)
     """
-    # 雛形はその他の指標を記録しないので, 型が必ず記録する候補の先頭
-    if active_value(problem, f"{PART}.evaluation.metric") != "other":
+    # 雛形はその他の指標と記録しない組の指標を記録しないので, 型が必ず
+    # 記録する候補の先頭. 今の答えに合わない指標は確認の error が伝える
+    chosen = active_value(problem, f"{PART}.evaluation.metric")
+    if chosen != "other" and not unrecorded_metric(problem):
         return None
     metric = next((item["value"] for item in METRICS
                    if item["value"] != "other"
-                   and choice_fits(problem, item)), "loss")
+                   and choice_fits(problem, item)
+                   and metric_recorded(problem, item["value"])), "loss")
+
+    return metric
+
+
+def unrecorded_metric(problem: dict) -> Optional[str]:
+    """
+    最良を選ぶ指標が, 今の答えに合う候補なのに雛形が記録しない指標なら,
+    その値を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    metric: Optional[str]
+        指標の値 (指標の表の行で recorded: False の組だけに合う指標. 他は
+        None)
+    """
+    # 今の答えに合う行があり, 合う組が全て記録しない指標だけ
+    metric = active_value(problem, f"{PART}.evaluation.metric")
+    if not isinstance(metric, str) or metric == "other" or not any(
+        item["value"] == metric and choice_fits(problem, item)
+        for item in METRICS
+    ) or metric_recorded(problem, metric):
+        return None
 
     return metric
 
 
 def other_metric_findings(problem: dict) -> list[dict]:
     """
-    最良を選ぶ指標がその他のときに, 記録されないことと代わりの指標を
-    伝える確認を作る関数
+    最良を選ぶ指標がその他か, 雛形が記録しない指標のときに, 記録され
+    ないことと代わりの指標を伝える確認を作る関数
 
     Parameters
     ----------
@@ -1565,10 +1597,24 @@ def other_metric_findings(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (warning. その他でないか, 名前が空か崩れていれば空)
+        確認 (warning. どちらでもないか, その他の名前が空か崩れていれば
+        空)
     """
-    # 書き出しは止めず, 成功の基準と見比べられるように
+    # 書き出しは止めず, 成功の基準と見比べられるように. 表の指標で
+    # 雛形が記録しないものは, 表の名前で同じことを伝える
     stand_in = stand_in_metric(problem)
+    unrecorded = unrecorded_metric(problem)
+    if unrecorded is not None and stand_in is not None:
+        label = choice_label(METRICS, stand_in, problem, short=True)
+        name = METRIC_NAMES[unrecorded]
+        found = [finding(
+            "warning", f"{PART}.evaluation.metric",
+            f"{name} は書き出す学習のスクリプトが記録しないので、最良の"
+            f"モデルは候補の{label}で選びます。成功の基準を {name} で書い"
+            "ていると、学習・評価と推論の段階ではその基準を満たしたかを"
+            "判定できません"
+        )]
+        return found
     name = active_value(problem, f"{PART}.evaluation.name")
     if stand_in is None or not isinstance(name, str) or (
         not METRIC_NAME.fullmatch(name) or name in (".", "..")

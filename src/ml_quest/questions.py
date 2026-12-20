@@ -596,6 +596,9 @@ def metric_label(metric: str, note: str) -> str:
 # ほど良いか. note は結果を読む画面に出す指標の意味の文 (何を数えるか.
 # 良い向きは better で画面が添えるので書かない). tasks はバージョン 1 の
 # 形 (列の予測のタスク). policy は強化学習 (方策かの答え) だけに合う目印.
+# recorded: False は, 書き出す雛形がその組でこの指標を記録しない目印 (雛形
+# の無い組も含む. 選択肢には出し, 選ぶと代わりの指標で最良を選ぶ.
+# stand_in_metric).
 # loss は 3 つ (分類の交差エントロピーと, 他の役割の loss と, 評価の
 # エピソードの報酬の和の平均の符号を反転した値. 監視する名前は同じ
 # valid/loss なので値も同じ. 意味の文は行ごとに違う). 選択肢は questions
@@ -643,7 +646,8 @@ METRICS = [
              "決まります。",
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
-                         "demand"]},
+                         "demand", "point_labels", "boxes", "position",
+                         "structured"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
               {"role": "effect", "policy": False}]},
     {"value": "loss", "label": metric_label(
@@ -664,12 +668,68 @@ METRICS = [
      "note": "2 つの点群で、各点から相手の最も近い点までの距離を両向きで"
              "平均した値。データセットの座標の単位。",
      "fits": [{"role": "predict", "kinds": ["point_cloud"]},
-              {"role": "generate", "kinds": ["point_cloud"]}]},
+              {"role": "generate", "kinds": ["point_cloud"],
+               "recorded": False}]},
     {"value": "cer", "label": metric_label("cer", "小さいほど良い"),
      "better": "lower",
      "note": "読み取った文を正解の文に直すのに要る文字の挿入、削除、"
              "置き換えの数を、正解の文字数で割った値。",
-     "fits": [{"role": "predict", "kinds": ["text"]}]},
+     "fits": [{"role": "predict", "kinds": ["text"], "recorded": False}]},
+    {"value": "bleu", "label": metric_label("bleu", "大きいほど良い"),
+     "better": "higher",
+     "note": "生成した文と正解の文で、1 語から 4 語の連なりが一致した割合"
+             "を幾何平均し、正解より短い文を減点した値。0 から 1 (100 倍"
+             "して書くことも多い)。",
+     "fits": [{"role": "predict", "kinds": ["text"], "recorded": False},
+              {"role": "generate", "kinds": ["text"], "recorded": False}]},
+    {"value": "chrf", "label": metric_label(
+         "chrf", "語に分けずに数えるので日本語の文にも向く。大きいほど良い"
+     ),
+     "better": "higher",
+     "note": "生成した文と正解の文で、文字の連なりが一致した割合から求めた"
+             "F 値。0 から 100。",
+     "fits": [{"role": "predict", "kinds": ["text"], "recorded": False},
+              {"role": "generate", "kinds": ["text"], "recorded": False}]},
+    {"value": "pass_rate", "label": metric_label(
+         "pass_rate", "大きいほど良い"
+     ),
+     "better": "higher",
+     "note": "生成物のうち、決めた要件 (構造として読めること、必要な要素と"
+             "値があることなど) を全て満たしたものの割合。0 から 1。",
+     "fits": [{"role": "predict", "kinds": ["structured"],
+               "recorded": False},
+              {"role": "generate", "kinds": ["structured"],
+               "recorded": False}]},
+    {"value": "miou", "label": metric_label("miou", "大きいほど良い"),
+     "better": "higher",
+     "note": "クラスごとに、予測と正解が重なった点の数を、どちらかに入った"
+             "点の数で割り (IoU)、クラスで平均した値。0 から 1。",
+     "fits": [{"role": "predict", "kinds": ["point_labels"],
+               "recorded": False}]},
+    {"value": "map", "label": metric_label("map", "大きいほど良い"),
+     "better": "higher",
+     "note": "クラスごとに、予測した箱を確信度の高い順に並べたときの "
+             "precision と recall の曲線の下の面積 (AP) を求め、クラスで"
+             "平均した値。正解の箱と決めた IoU (0.5 など) 以上で重なった箱"
+             "を当たりと数えます。0 から 1。",
+     "fits": [{"role": "predict", "kinds": ["boxes"], "recorded": False}]},
+    {"value": "position_error", "label": metric_label(
+         "position_error", "小さいほど良い"
+     ),
+     "better": "lower",
+     "note": "予測した座標と正解の座標のユークリッド距離の平均。座標の"
+             "単位。",
+     "fits": [{"role": "predict", "kinds": ["position"],
+               "recorded": False}]},
+    {"value": "within_tolerance", "label": metric_label(
+         "within_tolerance", "許容範囲は課題で決める。大きいほど良い"
+     ),
+     "better": "higher",
+     "note": "予測した座標が許容範囲 (正解の座標から決めた距離の内や、物の"
+             "領域の内) に入った割合。置く位置なら、指示どおりに置けた割合"
+             "にあたります。0 から 1。",
+     "fits": [{"role": "predict", "kinds": ["position"],
+               "recorded": False}]},
     {"value": "fid", "label": metric_label("fid", "小さいほど良い"),
      "better": "lower",
      "note": "作った画像と本物の画像の、特徴の分布の離れ具合。",
@@ -714,7 +774,7 @@ METRICS = [
      "better": "higher",
      "note": "効果の見積もりが高い順に並べたときの並びの良さ。1 は理想の"
              "並び、0 は無作為に配る場合と同じ。",
-     "fits": [{"role": "effect", "varied": ["treat"]}]},
+     "fits": [{"role": "effect", "policy": False, "varied": ["treat"]}]},
     {"value": "other", "label": "その他 (名前と、大きいほど良いか小さい"
      "ほど良いかを書く)", "better": None, "note": None, "fits": [{}]},
 ]

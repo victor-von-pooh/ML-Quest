@@ -4,7 +4,8 @@
 
 指標の表 (METRICS) に行を足したときに, 次の 2 つを見つけるためのテスト
 
-- 選べるのに雛形が記録しない指標
+- 選べるのに雛形が記録せず, 記録しない目印 (recorded: False) も無い
+  指標
 - 指標の名前で分かれる所 (REPORTED_BASELINE, METRIC_TITLES, 代わりの
   指標) の食い違い
 """
@@ -16,15 +17,15 @@ from typing import Callable
 import pytest
 
 from ml_quest import (
-    METRIC_NAMES, METRICS, SKELETON_TYPES, answer, example_problem,
-    get_value, project_error, questions, skeleton_type
+    METRIC_NAMES, METRICS, SKELETON_TYPES, answer, check, example_problem,
+    get_value, metric_recorded, project_error, questions, skeleton_type
 )
 from ml_quest.check import stand_in_metric
 from ml_quest.handoff import training_of
 from ml_quest.policy_skeleton import MONITOR_NAMES
-from ml_quest.problem import choice_fits
+from ml_quest.problem import choice_fits, set_value
 from ml_quest.questions import METRIC_TITLES, REPORTED_BASELINE, TRAINED
-from ml_quest.skeleton import make_project
+from ml_quest.skeleton import make_project, with_other_metric
 from test_anomaly_skeleton import anomaly_problem
 from test_other_metric import CASES, with_other
 
@@ -55,17 +56,18 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
      "accuracy"),
 ]
 
-# 選択肢に出るのに書き出せない組 (方策の問題は効果の向きを答えないので,
-# Qini 係数の行が外れず選択肢に出る). 指標の表を直す PR で外す
-UNEXPORTABLE = {("policy", "qini")}
-
-# 選択肢に出るのに, 書き出せる雛形が無い指標の行 (指標, 役割, 正解の
-# 種類) と理由. 確かめる組が無いので, ここに無い行が漏れたら落とす
+# 書き出せる雛形が無い役割と正解の種類の組と理由. 指標の表でこの組に
+# 合う行は, 確かめる組 (TYPE_CASES) に無くてよい. 雛形の無い組に合う
+# 行がここに無ければ, テストが落ちる
 NO_SKELETON = {
-    ("cer", "predict", "text"): "予測で正解の種類が文の雛形が無い",
-    ("loss", "predict", "text"): "予測で正解の種類が文の雛形が無い",
-    ("chamfer", "generate", "point_cloud"):
-        "生成で正解の種類が点群の雛形が無い",
+    ("predict", "text"): "文を予測する雛形が無い",
+    ("predict", "point_labels"): "点ごとのクラスを予測する雛形が無い",
+    ("predict", "boxes"): "バウンディングボックスを予測する雛形が無い",
+    ("predict", "position"): "座標を予測する雛形が無い",
+    ("predict", "structured"): "構造化された生成物を予測する雛形が無い",
+    ("generate", "text"): "文を生成する雛形が無い",
+    ("generate", "point_cloud"): "点群を生成する雛形が無い",
+    ("generate", "structured"): "構造化された生成物を生成する雛形が無い",
 }
 
 # 学習のスクリプトで検証の値を記録する辞書と, その鍵を取る正規表現
@@ -109,19 +111,16 @@ def metric_pairs() -> list:
     Returns
     ----------
     pairs: list
-        pytest.param (型の名前, 問題を作る関数, 指標). 書き出せない組は
-        xfail
+        pytest.param (型の名前, 問題を作る関数, 指標)
     """
-    # 書き出せない組は直したら気付けるように strict
+    # 雛形が記録しない組の指標は, 代わりの指標で選ぶので除く
     pairs = []
     for label, make, _ in TYPE_CASES:
-        for metric in fitting_metrics(make()):
-            marks = ([pytest.mark.xfail(
-                reason="選択肢に出るが書き出せない", strict=True,
-                raises=AssertionError
-            )] if (label, metric) in UNEXPORTABLE else [])
-            pairs.append(pytest.param(label, make, metric, marks=marks,
-                                      id=f"{label}-{metric}"))
+        problem = make()
+        for metric in fitting_metrics(problem):
+            if metric_recorded(problem, metric):
+                pairs.append(pytest.param(label, make, metric,
+                                          id=f"{label}-{metric}"))
 
     return pairs
 
@@ -305,8 +304,8 @@ def test_reported_metrics_fixed() -> None:
     assert all(METRIC_TITLES[metric] == METRIC_NAMES[metric]
                for metric in reported)
 
-    # 5 つの指標は, 今のやり方と比べる型 (列の予測とファイルの組) で
-    # 選べる
+    # 5 つの指標は, 今のやり方と比べる型 (列の予測の雛形と, 画像の領域
+    # と点群の雛形) で選べる
     selectable = {metric for label, make, _ in TYPE_CASES
                   if skeleton_type(make()) in ("column", "items")
                   for metric in fitting_metrics(make())}
@@ -315,8 +314,8 @@ def test_reported_metrics_fixed() -> None:
 
 def test_metric_rows_covered() -> None:
     """
-    選択肢に出る指標の行が, 確かめる組か, 雛形が無い行の一覧
-    (NO_SKELETON) のどちらかに入ることを確かめる関数
+    指標の表の行が合う役割と正解の種類の組が, 確かめる組か, 雛形が無い
+    組の一覧 (NO_SKELETON) のどちらかに入ることを確かめる関数
 
     Parameters
     ----------
@@ -326,28 +325,140 @@ def test_metric_rows_covered() -> None:
     ----------
     None
     """
-    # 確かめる組の指標, 役割, 正解の種類
+    # 確かめる組の役割と正解の種類
     covered = set()
     for _, make, _ in TYPE_CASES:
         problem = make()
-        role = get_value(problem, f"{PART}.role")
-        kind = get_value(problem, f"{PART}.target.kind")
-        covered |= {(metric, role, kind)
-                    for metric in fitting_metrics(problem)}
+        covered.add((get_value(problem, f"{PART}.role"),
+                     get_value(problem, f"{PART}.target.kind")))
 
-    # 指標の行が合う役割と正解の種類ごとに, 組と一覧のどちらか一方に
-    # だけある. 正解の種類で絞らない行は役割だけで見る. 一覧の行は全て
-    # 今の指標の表にある
+    # 行の組ごとに, 確かめる組と一覧のどちらか一方にだけある. 正解の
+    # 種類で絞らない組は役割だけで見る. 一覧の組は全て指標の表にある
     rows = set()
     for item in METRICS:
         for fit in item["fits"] if item["value"] != "other" else []:
-            rows |= {(item["value"], fit["role"], kind)
-                     for kind in fit.get("kinds", [None])}
-    for metric, role, kind in rows:
-        found = any(found_metric == metric and found_role == role
-                    and kind in (None, found_kind)
-                    for found_metric, found_role, found_kind in covered)
-        assert found != ((metric, role, kind) in NO_SKELETON), (
-            metric, role, kind
-        )
+            if "role" in fit:
+                rows |= {(fit["role"], kind)
+                         for kind in fit.get("kinds", [None])}
+    for role, kind in rows:
+        found = any(found_role == role and kind in (None, found_kind)
+                    for found_role, found_kind in covered)
+        assert found != ((role, kind) in NO_SKELETON), (role, kind)
     assert set(NO_SKELETON) <= rows
+
+
+def unrecorded_fits() -> list:
+    """
+    指標の表で雛形が記録しない組 (recorded: False) を並べる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    fits: list
+        pytest.param (指標, 役割, 正解の種類)
+    """
+    # 行と組の順
+    fits = [pytest.param(item["value"], fit["role"], kind,
+                         id=f"{item['value']}-{fit['role']}-{kind}")
+            for item in METRICS for fit in item["fits"]
+            if fit.get("recorded") is False for kind in fit["kinds"]]
+
+    return fits
+
+
+@pytest.mark.parametrize("metric, role, kind", unrecorded_fits())
+def test_unrecorded_metric_stands_in(metric: str, role: str,
+                                     kind: str) -> None:
+    """
+    雛形が記録しない指標を選ぶと, 選択肢には出て, 代わりの指標で最良を
+    選び, 記録されないことを受け渡しと確認で伝えることを確かめる関数
+
+    Parameters
+    ----------
+    metric: str
+        指標の値
+    role: str
+        役割
+    kind: str
+        正解の種類
+
+    Returns
+    ----------
+    None
+    """
+    # 役割と正解の種類を直に書いた問題 (雛形の無い組も含むので, 答えの
+    # 組を断らない書き方)
+    problem = example_problem("総菜を作る量")
+    for key, value in ((f"{PART}.role", role),
+                       (f"{PART}.target.kind", kind),
+                       (f"{PART}.evaluation.metric", metric)):
+        set_value(problem, key, value)
+    assert metric in fitting_metrics(problem)
+    assert not metric_recorded(problem, metric)
+
+    # 代わりの指標は, 今の答えに合い雛形が記録する先頭の指標. 受け渡し
+    # の other に表の値と向きを残す
+    stand_in = stand_in_metric(problem)
+    assert stand_in == "loss"
+    assert metric_recorded(problem, stand_in)
+    training = training_of(problem)
+    better = next(item["better"] for item in METRICS
+                  if item["value"] == metric)
+    assert training["metric"] == stand_in
+    assert training["monitor"] == f"valid/{stand_in}"
+    assert training["other"] == {"name": metric, "better": better}
+
+    # 確認は指標の問いに warning を 1 つ. 表の名前と記録されないこと
+    found = [item for item in check(problem)
+             if item["id"] == f"{PART}.evaluation.metric"]
+    assert [item["level"] for item in found] == ["warning"]
+    assert found[0]["message"].startswith(
+        f"{METRIC_NAMES[metric]} は書き出す学習のスクリプトが記録しない"
+    )
+
+
+def test_qini_not_for_policy() -> None:
+    """
+    方策の問題では Qini 係数が選択肢に出ないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 方策の候補は報酬と loss だけ
+    problem = next(make() for label, make, _ in TYPE_CASES
+                   if label == "policy")
+    assert fitting_metrics(problem) == ["reward", "loss"]
+
+
+def test_unrecorded_metric_readme() -> None:
+    """
+    雛形が記録しない表の指標は, 書き出したプロジェクトの README と config
+    で「雛形が記録しない指標」と呼ぶことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 受け渡しの other の名前が表の値なら, その他の指標と呼ばない
+    files = {"README.md": "# 見本\n",
+             "configs/default/train.yaml": "trainer:\n  monitor: valid/loss"}
+    training = {"metric": "loss", "monitor": "valid/loss", "mode": "min",
+                "other": {"name": "miou", "better": "higher"}}
+    written = with_other_metric(files, training)
+    assert "## 雛形が記録しない指標" in written["README.md"]
+    assert "その他の指標" not in written["README.md"]
+    assert "# 問題で選んだ雛形が記録しない指標 miou (大きいほど良い)" in (
+        written["configs/default/train.yaml"]
+    )

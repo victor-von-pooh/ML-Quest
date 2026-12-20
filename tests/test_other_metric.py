@@ -39,7 +39,7 @@ CASES: list[tuple[str, Callable[[], dict], str]] = [
 ]
 
 
-def with_other(problem: dict, name: str = "miou",
+def with_other(problem: dict, name: str = "f1",
                better: str = "higher") -> dict:
     """
     最良を選ぶ指標をその他にし, 名前と向きを答える関数
@@ -48,7 +48,7 @@ def with_other(problem: dict, name: str = "miou",
     ----------
     problem: dict
         問題の設定
-    name: str = "miou"
+    name: str = "f1"
         その他の指標の名前
     better: str = "higher"
         向き (lower か higher)
@@ -99,7 +99,7 @@ def test_other_metric_exported(
     assert training["monitor"] == f"valid/{stand_in}"
     assert training["mode"] == ("max" if stand_in in ("accuracy", "reward")
                                 else "min")
-    assert training["other"] == {"name": "miou", "better": "higher"}
+    assert training["other"] == {"name": "f1", "better": "higher"}
 
     # 確認は指標の問いに 1 つの warning で, 記録されないことと置き換えと
     # 判定できないこと
@@ -107,7 +107,7 @@ def test_other_metric_exported(
              if item["id"] == "ml.parts.0.evaluation.metric"]
     assert [item["level"] for item in found] == ["warning"]
     message = found[0]["message"]
-    for words in ("miou は書き出す学習のスクリプトが記録しないので",
+    for words in ("f1 は書き出す学習のスクリプトが記録しないので",
                   "で選びます", "判定できません"):
         assert words in message
 
@@ -116,13 +116,13 @@ def test_other_metric_exported(
     make_project(problem, project, accept_errors=True)
     readme = (project / "README.md").read_text("utf-8")
     assert "## その他の指標" in readme
-    assert "`miou` (大きいほど良い)" in readme
+    assert "`f1` (大きいほど良い)" in readme
     assert f"`{stand_in}` (`valid/{stand_in}`" in readme
     lines = (project / "configs" / "default" / "train.yaml").read_text(
         "utf-8"
     ).splitlines()
     place = lines.index(f"  monitor: valid/{stand_in}")
-    assert "その他の指標 miou (大きいほど良い)" in "\n".join(lines[:place])
+    assert "その他の指標 f1 (大きいほど良い)" in "\n".join(lines[:place])
     config = yaml.safe_load("\n".join(lines))
     assert config["trainer"]["monitor"] == f"valid/{stand_in}"
 

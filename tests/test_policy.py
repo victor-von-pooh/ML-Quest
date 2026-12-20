@@ -66,10 +66,11 @@ def policy_problem() -> dict:
     problem: dict
         問題の設定 (シミュレータで集める)
     """
-    # 方策, 集め方, 守り
+    # 方策, 集め方, 守り. 指標は方策の既定 (Qini 係数は方策に合わない)
     problem = effect_problem()
     for key, value in [("autonomous", True), ("collect", "simulator"),
-                       ("simulator", "mujoco"), *GUARDS]:
+                       ("simulator", "mujoco"), *GUARDS,
+                       ("evaluation.metric", "reward")]:
         problem = answer(problem, f"{PART}.{key}", value)
 
     return problem
@@ -172,8 +173,10 @@ def test_policy_guards_handoff() -> None:
     numbered["ml"]["parts"][0]["policy"]["fallback_action"] = [0.0, 0.5]
     assert is_ready(numbered)
 
-    # 方策でないと答え直すと守りは渡さない (答えはファイルに残る)
+    # 方策でないと答え直すと守りは渡さない (答えはファイルに残る). 指標は
+    # 方策でない効果の見積もりの Qini 係数に選び直す
     problem = answer(problem, f"{PART}.autonomous", False)
+    problem = answer(problem, f"{PART}.evaluation.metric", "qini")
     assert is_ready(problem)
     assert handoff(problem)["policy"] is None
     assert problem["ml"]["parts"][0]["policy"]["fallback"] == "action"
@@ -287,6 +290,7 @@ def test_required_features() -> None:
     problem = answer(problem, f"{PART}.ros2", True)
     assert required_features(problem) == ["rl"]
     problem = answer(problem, f"{PART}.autonomous", True)
+    problem = answer(problem, f"{PART}.evaluation.metric", "reward")
     problem = answer(problem, "ml.gpu", True)
     assert required_features(problem) == ["rl", "ros2", "cuda"]
 

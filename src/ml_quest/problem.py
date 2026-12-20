@@ -589,6 +589,40 @@ def metric_better(metric: str) -> Optional[str]:
     return better
 
 
+def metric_recorded(problem: dict, metric: str) -> bool:
+    """
+    書き出す雛形が, 今の答えでその指標を記録するかを返す関数
+
+    指標の表 (METRICS) の行のうち, 今の答えに合う組 (fits の 1 つ) に
+    recorded: False が無いものがあれば記録する. 結論の画面は, 記録しない
+    指標に「記録されない」と代わりの指標を添えるのに使う
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 1 つのもの. 段に分けた問題は part_problem で段を
+        取り出してから渡す)
+    metric: str
+        指標の値 (METRICS の値か METRIC_ALIASES の別名)
+
+    Returns
+    ----------
+    recorded: bool
+        記録するか (表に無い値と other は False)
+    """
+    # 組ごとに, 問いの選択肢と同じ絞り方で合うかを見る
+    value = METRIC_ALIASES.get(metric, metric)
+    recorded = any(
+        fit.get("recorded", True)
+        and choice_fits(problem, {**item, "fits": [fit]})
+        for item in METRICS
+        if item["value"] == value and value != "other"
+        for fit in item["fits"]
+    )
+
+    return recorded
+
+
 def active_value(problem: dict, key: str) -> Any:
     """
     問いが今の答えのもとで要る場合だけ, その答えを返す関数
