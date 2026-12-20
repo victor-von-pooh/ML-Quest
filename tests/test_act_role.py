@@ -305,6 +305,7 @@ def test_move_is_exported() -> None:
 
     problem = with_answers("総菜を作る量", {
         f"{PART}.task": "regression", "action.decision": MOVE,
+        f"{PART}.target.frame": "robot",
     })
     assert project_error(problem) is None
     assert handoff(problem)["inference"]["decision"] is None
