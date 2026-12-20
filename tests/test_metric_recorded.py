@@ -99,6 +99,7 @@ def move_problem() -> dict:
     problem = answer(problem, "action.decision",
                      {"type": "move", "tolerance": 0.02,
                       "failure_cost": 300})
+    problem = answer(problem, f"{PART}.target.frame", "robot")
 
     return problem
 

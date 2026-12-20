@@ -446,8 +446,8 @@ def choice_fits(problem: dict, choice: dict) -> bool:
     problem: dict
         問題の設定
     choice: dict
-        選択肢 (roles か fits を持てば絞る. roles を持つものは inputs でも
-        絞る. when を持てば, 問いの when と同じ条件で絞る)
+        選択肢 (roles か fits を持てば絞る. inputs を持てば入れたデータの
+        種類でも絞る. when を持てば, 問いの when と同じ条件で絞る)
 
     Returns
     ----------
@@ -478,6 +478,9 @@ def choice_fits(problem: dict, choice: dict) -> bool:
                 or answers["role"] in choice["roles"]) and (
             input_fits(problem, choice)
         )
+        return fits
+    if not input_fits(problem, choice):
+        fits = False
         return fits
     fits = "fits" not in choice or any(
         (answers["role"] is None or item.get("role") in (None,

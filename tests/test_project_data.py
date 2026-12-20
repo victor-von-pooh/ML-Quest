@@ -509,7 +509,7 @@ EXPORTABLE_IDS = {
     "issue.kpi.unit", "issue.kpi.current", "issue.kpi.target",
     "issue.kpi.better", "issue.guard.name", "issue.guard.unit",
     "issue.guard.better", "issue.guard.line", "issue.guard.measure",
-    "issue.guard.counted",
+    "issue.guard.counted", "ml.parts.0.target.frame",
     "decomposition", "action.who", "action.when", "action.what",
     "action.decision", "action.basis", "action.terms.action",
     "action.terms.unit", "action.terms.loss_unit", "ml.constraints",

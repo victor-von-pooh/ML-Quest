@@ -18,6 +18,7 @@ from ml_quest.problem import (
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
+    COORDINATE_FRAMES,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
@@ -38,14 +39,16 @@ ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 # 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 課題, 分解,
 # 決めることの文, 確認の方法, 運用, 役割の文の答えは, README の要約の文に
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
-# は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す
+# は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す.
+# 座標系は雛形が使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
+# の文が読む)
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
     "action.basis", "action.decision", "action.terms", "verification",
     "operation",
     "ml.constraints", f"{PART}.what", f"{PART}.baseline",
     f"{PART}.consumer", f"{PART}.downstream", f"{PART}.evaluation.link",
-    f"{PART}.evaluation.current"
+    f"{PART}.evaluation.current", f"{PART}.target.frame"
 )
 
 # 時系列の予測の何期先 (horizon) の名前. 持ち主は ML-EDA の PARAM_NAMES.
@@ -3206,7 +3209,7 @@ def retired_method_message(problem: dict) -> Optional[str]:
 
 def check_part(problem: dict) -> list[dict]:
     """
-    役割と, 出力の形, 正解の種類, タスクの食い違いを確かめる関数
+    役割と, 出力の形, 正解の種類, 座標系, タスクの食い違いを確かめる関数
 
     Parameters
     ----------
@@ -3218,25 +3221,29 @@ def check_part(problem: dict) -> list[dict]:
     found: list[dict]
         確認
     """
-    # 役割か入れたデータの種類に合わない出力の形と正解の種類 (選択肢に
-    # 無い値)
+    # 役割か入れたデータの種類に合わない出力の形, 正解の種類, 座標系
+    # (選択肢に無い値)
     found: list[dict] = []
     for key, choices in ((f"{PART}.output", OUTPUTS),
-                         (f"{PART}.target.kind", TARGET_KINDS)):
+                         (f"{PART}.target.kind", TARGET_KINDS),
+                         (f"{PART}.target.frame", COORDINATE_FRAMES)):
         value = active_value(problem, key)
         choice = next((item for item in choices if item["value"] == value),
                       None)
         if choice is None or choice_fits(problem, choice):
             continue
         if not input_fits(problem, choice):
+            # 座標系は当てる物ではないので, 選べないことだけを伝える
             fitting = "か".join(INPUT_NAMES[name]
                                for name in choice["inputs"])
+            given = INPUT_NAMES[input_kind_of(problem)]
+            reason = ("では選べません" if choices is COORDINATE_FRAMES
+                      else "からは当てられません")
             found.append(finding(
                 "error", key,
                 f"{choice_label(choices, value, short=True)}は、入れた"
-                f"データ ({INPUT_NAMES[input_kind_of(problem)]}) から"
-                f"は当てられません。{fitting}のデータを入れたときに選べ"
-                "ます"
+                f"データ ({given}) {reason}。{fitting}のデータを入れた"
+                "ときに選べます"
             ))
             continue
         role = get_value(problem, f"{PART}.role")

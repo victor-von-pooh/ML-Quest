@@ -1,7 +1,7 @@
 from typing import Any
 
 from ml_quest.names import (
-    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
+    COORDINATE_FRAME_NAMES, DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
     DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
     EFFECT_UNIT_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES, METRIC_NAMES,
     OUTPUT_NAMES, RETIRED_METHODS, ROLE_NAMES, TASK_NAMES,
@@ -44,6 +44,16 @@ TRAINED = [USES_ML, {"any": [{"none": [item]} for item in DISTANCE]}]
 # 予測で, 正解の種類が表の列 (列の予測) の場合だけの問い
 COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
                  {"id": f"{PART}.target.kind", "equals": "column"}]
+
+# 座標を当てる課題 (予測で, 正解の種類が座標か, 表の列の回帰で行動の
+# 型が位置を決めて動かす) の場合だけの問い
+POSITION_TARGET = [
+    USES_ML, {"id": f"{PART}.role", "equals": "predict"},
+    {"any": [{"id": f"{PART}.target.kind", "equals": "position"},
+             {"all": [{"id": f"{PART}.target.kind", "equals": "column"},
+                      {"id": f"{PART}.task", "equals": "regression"},
+                      {"id": "action.decision.type", "equals": "move"}]}]},
+]
 
 # 異常の検知 (予測で, 正解の種類が異常) の場合だけの問い
 ANOMALY = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
@@ -340,6 +350,24 @@ TARGET_SOURCES = [
      "方策の確率)"},
     {"value": "human", "label": "人の判断と好み"},
     {"value": "instruction", "label": "指示 (プロンプト) と例"},
+]
+
+# 座標系 (座標を当てる課題で問う. inputs は出力の形と同じく合う入力の
+# 種類. 中身のデータ (画像か点群) を直に入れて重ねる先が決まるときだけ
+# 絞る. 表は画素や点群の座標を列に持ちうるので, 全てを出す)
+COORDINATE_FRAMES = [
+    {"value": "pixel",
+     "label": f"{COORDINATE_FRAME_NAMES['pixel']} (左上が原点。右と下が"
+     "正)", "inputs": ["image", "capture", "table"]},
+    {"value": "normalized",
+     "label": f"{COORDINATE_FRAME_NAMES['normalized']} (正規化座標。左上"
+     "が原点。右と下が正)", "inputs": ["image", "capture", "table"]},
+    {"value": "robot",
+     "label": f"{COORDINATE_FRAME_NAMES['robot']} (ロボットの基準の位置が"
+     "原点。単位はデータのまま)"},
+    {"value": "pointcloud",
+     "label": f"{COORDINATE_FRAME_NAMES['pointcloud']} (点群と同じ原点と"
+     "単位)", "inputs": ["pointcloud", "capture", "table"]},
 ]
 
 # 正解の種類 (予測, 生成, 観測から動作を決める役割で問う. roles は合う
@@ -1427,6 +1455,16 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "目的変数の他にも、まとめて予測する列はありますか",
      "help": "回帰と時系列の予測で、1 つのモデルでまとめて予測する他の数の列 (3 日後の降水量と気温など)。無ければ空のまま。これらの列は"
              "予測の時点で分かっている列に入れません。正解が複数のときは、意思決定は「意思決定しない」だけを選べます。"},
+    {"id": f"{PART}.target.frame", "section": 5, "kind": "choice",
+     "required": True, "when": POSITION_TARGET, "choices": COORDINATE_FRAMES,
+     "title": "座標はどの座標系で書かれていますか",
+     "help": "正解の座標も、予測する座標も、同じ座標系で書きます。画像の"
+             "上の位置なら、画素の座標か、画像の幅と高さで割った 0 から 1 "
+             "の座標を選びます。アームを動かす位置なら、ロボットの座標を"
+             "選びます。点群の上の位置なら、入力の点群の座標を選びます。"
+             "表のデータの位置の列は、その列を書いた座標系を選びます。"
+             "この答えは、予測を入力に重ねて見る画面の描き方と、平均位置"
+             "誤差や許容範囲の単位に使われます。"},
     {"id": f"{PART}.group_column", "section": 5, "kind": "column",
      "required": False, "when": COLUMN_TARGET,
      "ask_when": [{"none": CONTENT_FILES}],

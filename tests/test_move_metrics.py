@@ -67,6 +67,7 @@ def move_regression(tolerance: float = 0.02) -> dict:
     problem = answer(problem, "action.decision",
                      {"type": "move", "tolerance": tolerance,
                       "failure_cost": 300})
+    problem = answer(problem, f"{PART}.target.frame", "robot")
 
     return problem
 
@@ -304,6 +305,7 @@ def test_position_metric_trains(tmp_path: Path, metric: str) -> None:
     problem = member_problem(tmp_path, "regression")
     problem = answer(problem, "action.decision",
                      {"type": "move", "tolerance": 1e9, "failure_cost": 1})
+    problem = answer(problem, f"{PART}.target.frame", "robot")
     problem = answer(problem, f"{PART}.evaluation.metric", metric)
     run = train_project(problem, tmp_path / "project", 0.2,
                         ["trainer.epochs=2"])
