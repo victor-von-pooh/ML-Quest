@@ -4,7 +4,7 @@ import pytest
 
 from ml_quest import (
     add_part, answer, check, example_problem, new_problem, project_error,
-    project_finding
+    project_finding, questions
 )
 from ml_quest.examples import EXAMPLES
 from ml_quest.handoff import export_stages
@@ -199,9 +199,10 @@ def test_finding_when_settled() -> None:
     assert project_finding(problem, check(problem)) == item
 
 
-def test_no_finding_for_chained() -> None:
+def test_finding_for_chained() -> None:
     """
-    段に分けた問題では返さないことを確かめる関数 (段ごとに見るため)
+    段に分けた問題では, 選んだ段の理由を段の問いの場所で返し, 段を選ば
+    なければ返さないことを確かめる関数
 
     Parameters
     ----------
@@ -211,9 +212,33 @@ def test_no_finding_for_chained() -> None:
     ----------
     None
     """
-    # 2 段目を足した問題
-    problem = add_part(example_problem("総菜を作る量"), "段2")
+    # 2 段目に 1 段目と同じ答えを入れ, 作り方だけを「既製のモデルをそのまま
+    # 使う」にする (出力の形が値なので書き出せない)
+    problem = add_part(example_problem("総菜を作る量"), "傘")
+    for key, value in EXAMPLES["総菜を作る量"]:
+        if key.startswith("ml.parts.0."):
+            moved = "ml.parts.1." + key[len("ml.parts.0."):]
+            problem = answer(problem, moved, value)
+    problem = answer(problem, "ml.parts.1.method", "pretrained")
     assert project_finding(problem) is None
+    assert project_finding(problem, part=0) is None
+    item = project_finding(problem, part=1)
+    message = project_error(problem, part=1)
+    assert item is not None and message is not None
+    assert item["level"] == "error" and item["id"] == "ml.parts.1.output"
+    assert item["message"] == f"「傘」の段: {message}。"
+    # 段の名前でも同じ. 場所は段に分けた問題の問いにある
+    assert project_finding(problem, part="傘") == item
+    assert item["id"] in {entry["id"] for entry in questions(problem)}
+    # 無い段はエラー. 段が 1 つの問題は 0 番を選んでも同じ
+    with pytest.raises(ValueError):
+        project_finding(problem, part=2)
+    single = example_problem("総菜を作る量")
+    single = answer(single, METHOD, "pretrained")
+    assert project_finding(single, part=0) == project_finding(single)
+    assert project_finding(single) is not None
+    with pytest.raises(ValueError):
+        project_finding(single, part=1)
 
 
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
