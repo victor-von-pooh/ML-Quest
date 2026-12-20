@@ -1,6 +1,7 @@
 from typing import Any, Optional
 
 from ml_quest.check import finding
+from ml_quest.frames import BUNDLE_FORMS, frame_of
 from ml_quest.handoff import learned_levels, uplift_learner
 from ml_quest.model_names import (
     CONTROL_OUTPUT, EMBEDDING_OUTPUT, FEATURE_INPUT, ITEM_INPUT,
@@ -203,7 +204,8 @@ def model_contract(problem: dict) -> Optional[dict]:
     contract: Optional[dict]
         skeleton (骨組みの型), inputs と outputs (name, dtype, width, size,
         label, text, offset の項目の並び), extra_outputs (約束に無い出力を持って
-        よいか). 約束の無い骨組み (定義を持たないか, 入力の形をデータ
+        よいか), frame (枠の名前), form (推論パッケージの出力の形),
+        per_item (1 件の出力の大きさの説明). 約束の無い骨組み (定義を持たないか, 入力の形をデータ
         セットの model_inputs で決める) と
         機械学習を使わない場合は None
     """
@@ -217,8 +219,15 @@ def model_contract(problem: dict) -> Optional[dict]:
     ):
         return None
 
-    # 名前を決めた骨組みか, 名前を問わない骨組み
+    # 名前を決めた骨組みか, 名前を問わない骨組み. 枠の名前, 推論
+    # パッケージの出力の形, 1 件の出力の大きさを足す (約束のある型は
+    # 出力の形が 1 つ)
     contract = named_contract(upgraded, kind) or free_contract(kind)
+    if contract is None:
+        return None
+    forms, per_item = BUNDLE_FORMS[kind]
+    contract.update({"frame": frame_of(kind), "form": forms[0],
+                     "per_item": per_item})
 
     return contract
 
