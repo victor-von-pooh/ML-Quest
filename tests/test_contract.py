@@ -3,9 +3,9 @@ from typing import Optional
 import pytest
 
 from ml_quest import (
-    COLUMN_MODEL_EXAMPLES, SKELETON_TYPES, answer, check_model_contract,
-    column_model_applies, column_model_example, example_problem,
-    model_contract, model_example, new_problem, skeleton_type
+    BASED_COLUMN_MODEL_EXAMPLES, COLUMN_MODEL_EXAMPLES, SKELETON_TYPES,
+    answer, check_model_contract, column_model_applies, column_model_example,
+    example_problem, model_contract, model_example, new_problem, skeleton_type
 )
 
 # 役割の場所
@@ -391,8 +391,8 @@ def test_contract_examples() -> None:
 
 def test_column_model_example() -> None:
     """
-    一から学習する列の予測の雛形が, 問題の設定の判定と入力の種類で決まり,
-    名前が ML-ModelControl の同梱の例にあることを確かめる関数
+    列の予測の雛形が, 問題の設定の判定 (作り方を含む) と入力の種類で
+    決まり, 名前が ML-ModelControl の同梱の例にあることを確かめる関数
 
     Parameters
     ----------
@@ -438,6 +438,21 @@ def test_column_model_example() -> None:
     assert column_model_applies(
         example_problem("クーポンを配る相手 (効果の見積もり)")
     ) is False
+    # 既製の重みを元に学ぶ作り方は, 既製の重みを読む部品を持つ雛形の表で
+    # 引く (画像の分類だけ. 文と表は無し)
+    for method in ("head", "partial", "finetune"):
+        based = example_problem("図形の写真の仕分け (自前の学習)")
+        based["ml"]["parts"][0]["method"] = method
+        assert column_model_applies(based) is True
+        assert column_model_example(
+            based, "image"
+        ) == "pretrained_image_classifier"
+        assert column_model_example(based, "text") is None
+        assert column_model_example(based, "table") is None
+    based_forecast = example_problem("総菜を作る量")
+    based_forecast["ml"]["parts"][0]["method"] = "head"
+    assert column_model_applies(based_forecast) is False
+    assert column_model_example(based_forecast, "table") is None
     # 時系列の予測は, 過去の値の列を並べた表なので全結合の雛形
     forecast = example_problem("総菜を作る量")
     assert column_model_applies(forecast) is True
@@ -452,7 +467,10 @@ def test_column_model_example() -> None:
         ("table", "forecasting"),
     }
 
+    assert set(BASED_COLUMN_MODEL_EXAMPLES) == {("image", "classification")}
+
     # 名前は ML-ModelControl の同梱の例 (入れていなければ飛ばす)
     modelcontrol = pytest.importorskip("ml_modelcontrol")
     names = {item["name"] for item in modelcontrol.list_examples()}
     assert set(COLUMN_MODEL_EXAMPLES.values()) <= names
+    assert set(BASED_COLUMN_MODEL_EXAMPLES.values()) <= names

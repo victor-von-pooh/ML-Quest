@@ -6,8 +6,8 @@ import pytest
 import yaml
 
 from ml_quest import (
-    attach_data, example_problem, make_project, project_error, recipe_from,
-    record_project
+    attach_data, column_model_example, example_problem, make_project,
+    project_error, recipe_from, record_project
 )
 
 # 図形の画像の置き方と学習の呼び方は, 見本の学習のテストと同じ
@@ -250,3 +250,68 @@ def test_based_stops_without_weights(tmp_path: Path) -> None:
     done = run_train(project, "model.trainable=[nodes.missing]")
     assert done.returncode == 1
     assert "nodes.missing" in done.stdout
+
+
+@pytest.mark.parametrize("method", ("head", "partial"))
+def test_based_example_trains(tmp_path: Path, method: str) -> None:
+    """
+    既製の重みの画像の分類の雛形 (ML-ModelControl の同梱の例) をデータに
+    合わせて置くと, 頭だけ学習と一部の微調整が推論パッケージまで通ることを
+    確かめる関数 (PyTorch, torchvision, 段階のライブラリが無ければ飛ばす.
+    既製の重みが手元に無ければ取得する)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    method: str
+        作り方
+
+    Returns
+    ----------
+    None
+    """
+    # 雛形は問題の設定と画像の入力から引く
+    for name in TRAINING:
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    models = pytest.importorskip("torchvision.models")
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    problem = example_problem(SHAPES)
+    problem["ml"]["parts"][0]["method"] = method
+    example = column_model_example(problem, "image")
+    assert example == "pretrained_image_classifier"
+
+    # 入力の形とクラスの数をデータセットに合わせる (モデルの作成・選定の
+    # 段階が画面で行うこと)
+    project, fitted = shapes_project(tmp_path, method)
+    spec = modelcontrol.load_example(example)
+    spec["inputs"]["image"]["shape"] = fitted["inputs"]["image"]["shape"]
+    classes = fitted["nodes"]["head"]["params"]["out_features"]
+    spec["nodes"]["head"]["params"]["out_features"] = classes
+    place = project / "models"
+    place.mkdir(parents=True, exist_ok=True)
+    modelcontrol.dump_spec(spec, place / "model.yaml")
+
+    # 1 エポックで推論パッケージまで
+    done = run_train(project, "trainer.epochs=1")
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    runs = sorted((project / "outputs").glob("*/*/*/final_model.pt"))
+    assert len(runs) == 1
+    assert list(runs[0].parent.glob("inference/inference.yaml"))
+    log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
+    assert "既製の重みを読むノード: backbone" in log
+
+    # 頭だけなら既製の重みは全て読んだまま. 一部なら最後の 2 つ (layer4 と
+    # fc) だけを学び, 前の層は読んだまま
+    final = torch.load(runs[0], weights_only=True)
+    base = models.get_model(
+        "resnet18", weights="IMAGENET1K_V1"
+    ).state_dict()
+    assert torch.equal(final["nodes.backbone.conv1.weight"],
+                       base["conv1.weight"])
+    changed = not torch.equal(final["nodes.backbone.fc.weight"],
+                              base["fc.weight"])
+    assert changed == (method == "partial")
+    if method == "partial":
+        assert "学習する所: nodes.backbone.layer4, nodes.backbone.fc" in log

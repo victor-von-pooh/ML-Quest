@@ -92,6 +92,19 @@ COLUMN_MODEL_EXAMPLES = {
     ("table", "forecasting"): "mlp",
 }
 
+# 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体)
+BASED_METHODS = ("head", "partial", "finetune")
+
+# 既製の重みを元に学ぶ列の予測の雛形 (ML-ModelControl の同梱の例の名前).
+# 学習のスクリプトは既製の重みを読むノードが無いと止まるので, 一から学習の
+# 雛形 (COLUMN_MODEL_EXAMPLES) とは分け, 既製の重みを読む部品を持つ例だけを
+# 置く. 引き方は COLUMN_MODEL_EXAMPLES と同じ. 文を読む既製のモデルは, 学習の
+# 入力 (データの分析の段階の単語の番号) が既製のモデルの語の分け方と合わない
+# ので置かない
+BASED_COLUMN_MODEL_EXAMPLES = {
+    ("image", "classification"): "pretrained_image_classifier",
+}
+
 # 選んで書く意思決定の項目 (値を名前にして文にする)
 OPTION_FIELDS = {
     field for options in DECISION_OPTIONS.values() for field in options
@@ -204,14 +217,39 @@ def is_column_distribution(problem: dict) -> bool:
     return distribution
 
 
+def column_examples(problem: dict) -> dict[tuple[str, str], str]:
+    """
+    列の予測の雛形の対応表を, 問題の設定の作り方で選ぶ関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3 に移したもの)
+
+    Returns
+    ----------
+    examples: dict[tuple[str, str], str]
+        一から学習なら COLUMN_MODEL_EXAMPLES, 既製の重みを元に学ぶなら
+        BASED_COLUMN_MODEL_EXAMPLES. 他の作り方は空
+    """
+    method = active_value(problem, f"{PART}.method")
+    examples = (COLUMN_MODEL_EXAMPLES if method == "scratch"
+                else BASED_COLUMN_MODEL_EXAMPLES if method in BASED_METHODS
+                else {})
+
+    return examples
+
+
 def column_model_applies(problem: dict) -> bool:
     """
-    一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形が, 問題の設定から
-    当たるかを返す関数
+    列の予測 (分類, 回帰, 時系列の予測) の雛形が, 問題の設定から当たるかを
+    返す関数
 
     入力の種類 (画像, 文, 点群, 表) は入れたデータセットで決まるので, ここでは求めない.
-    当たるのは, 列の予測 (予測で正解の種類が列) を一から学習し, タスクが
-    COLUMN_MODEL_EXAMPLES にあるとき
+    当たるのは, 列の予測 (予測で正解の種類が列) を一から学習するか既製の
+    重みを元に学び, タスクが作り方の対応表 (一から学習は
+    COLUMN_MODEL_EXAMPLES, 既製の重みは BASED_COLUMN_MODEL_EXAMPLES) にある
+    とき
 
     Parameters
     ----------
@@ -226,13 +264,12 @@ def column_model_applies(problem: dict) -> bool:
     # 段に分けた問題は段を選んでから
     require_single(problem, "モデルの作成・選定の雛形の名前")
 
-    # 同梱の例は学習前の定義なので, 一から学習するときだけ
+    # 作り方で対応表を選ぶ (既製のモデルをそのまま使う作り方などは無し)
     problem = upgrade_problem(problem)
     applies = (
         is_column_part(problem)
-        and active_value(problem, f"{PART}.method") == "scratch"
         and active_value(problem, f"{PART}.task") in {
-            task for _, task in COLUMN_MODEL_EXAMPLES
+            task for _, task in column_examples(problem)
         }
     )
 
@@ -243,12 +280,12 @@ def column_model_example(
     problem: dict, input_kind: Optional[str]
 ) -> Optional[str]:
     """
-    一から学習する列の予測 (分類, 回帰, 時系列の予測) の, モデルの作成の雛形の
-    名前を返す関数
+    一から学習するか既製の重みを元に学ぶ列の予測 (分類, 回帰, 時系列の予測)
+    の, モデルの作成の雛形の名前を返す関数
 
     問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
-    で決まる入力の種類 (画像, 文, 表) は受け取って引く. 問題の設定だけで決まる雛形
-    は model_example
+    で決まる入力の種類 (画像, 文, 表) は受け取って引く. 対応表は作り方で
+    選ぶ (column_examples). 問題の設定だけで決まる雛形は model_example
 
     Parameters
     ----------
@@ -263,14 +300,15 @@ def column_model_example(
     Returns
     ----------
     example: Optional[str]
-        同梱の例の名前 (COLUMN_MODEL_EXAMPLES. 一から学習する列の予測の
-        分類, 回帰, 時系列の予測でないか, 入力の種類に合う例が無ければ None)
+        同梱の例の名前 (一から学習なら COLUMN_MODEL_EXAMPLES, 既製の重みを
+        元に学ぶなら BASED_COLUMN_MODEL_EXAMPLES. 列の予測でないか, 作り方と
+        タスクと入力の種類に合う例が無ければ None)
     """
     example = None
     if column_model_applies(problem):
         problem = upgrade_problem(problem)
         task = active_value(problem, f"{PART}.task")
-        example = COLUMN_MODEL_EXAMPLES.get((input_kind, task))
+        example = column_examples(problem).get((input_kind, task))
 
     return example
 

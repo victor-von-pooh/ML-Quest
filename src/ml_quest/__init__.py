@@ -11,8 +11,8 @@ from ml_quest.data import (
 )
 from ml_quest.examples import EXAMPLES, example_problem, find_example
 from ml_quest.handoff import (
-    COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES, chain_of, column_model_applies,
-    column_model_example,
+    BASED_COLUMN_MODEL_EXAMPLES, COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES,
+    chain_of, column_model_applies, column_model_example,
     decision_text, describe, handoff, model_answer_version, model_example,
     origin_part,
     problem_origin,
@@ -63,7 +63,8 @@ __all__ = [
     "EVALUATION_COLUMN_NAMES", "EVALUATION_TITLES", "GROUP_STABILITY_NAMES",
     "METHOD_NAMES", "UPLIFT_LEARNER_NAMES", "UPLIFT_OUTCOME_NAMES",
     "decision_field_name", "evaluation_kind",
-    "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASELINE_TYPES",
+    "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASED_COLUMN_MODEL_EXAMPLES",
+    "BASELINE_TYPES",
     "COLUMN_MODEL_EXAMPLES", "COPY_NAME", "DATASET_EXCLUDED",
     "DATASET_PART_EXCLUDED", "DEMAND_ASSIGNED", "DEMAND_LEVELS", "EXAMPLES",
     "FEATURES",
