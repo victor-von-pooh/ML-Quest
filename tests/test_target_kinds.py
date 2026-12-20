@@ -1,7 +1,7 @@
 """
 正解の種類と出力の形の選択肢 (物体検出, 点群のセグメンテーション, 座標,
-構造を持つファイル) と, 入れたデータの種類による絞り方と, 雛形の無い組の
-書き出しの文を確かめるテスト
+構造を持つファイル), 入れたデータの種類による絞り方, 雛形の無い組を書き
+出すときの文を確認するテスト
 """
 
 import pytest
@@ -169,7 +169,7 @@ def test_column_position_suggests_regression() -> None:
     ("図形の写真の仕分け (自前の学習)",
      {f"{PART}.target.kind": "boxes", f"{PART}.output": "boxes"},
      "正解の種類が「バウンディングボックス」の雛形はまだありません。",
-     "正解の種類を「画像の領域」にすると"),
+     "出力の形を「領域」にすると、セグメンテーションの雛形"),
     ("総菜を作る量",
      {f"{PART}.target.kind": "point_labels", f"{PART}.output": "region"},
      "正解の種類が「点ごとのクラス」の雛形はまだありません。",
@@ -182,7 +182,7 @@ def test_column_position_suggests_regression() -> None:
      {f"{PART}.role": "generate", f"{PART}.target.kind": "structured",
       f"{PART}.output": "structured"},
      "正解の種類が「構造化された生成物」の雛形はまだありません。",
-     "正解の種類を「表の列」にすると、その値を当てる雛形"),
+     "「クラス」か「値」にすると、その値を当てる雛形"),
     ("総菜を作る量",
      {f"{PART}.target.kind": "text", f"{PART}.output": "position"},
      "出力の形が「座標」の雛形はまだありません。",
@@ -200,3 +200,44 @@ def test_unwritten_reason(
     assert "ためです。" in message
     assert detour in message
     assert message.endswith("。")
+
+
+@pytest.mark.parametrize("kind, name, changed", [
+    ("boxes", "図形の写真の仕分け (自前の学習)",
+     {"正解の種類": "画像の領域", "出力の形": "領域"}),
+    ("point_labels", "解約の引き止め",
+     {"正解の種類": "表の列", "出力の形": "クラス"}),
+    ("position", "総菜を作る量",
+     {"正解の種類": "表の列", "出力の形": "値"}),
+    ("structured", "解約の引き止め",
+     {"役割": "予測する", "正解の種類": "表の列", "出力の形": "クラス"}),
+])
+def test_detour_text_names_all_answers(
+    kind: str, name: str, changed: dict
+) -> None:
+    """
+    回り道の文は変える答えを全て書き, その答えにすると書き出せる (構造化
+    された生成物の出力の形は「クラス」か「値」で, クラスで確認する)
+    """
+    from ml_quest.questions import ROLES
+    from ml_quest.skeleton import UNWRITTEN
+
+    # 文に書いた答え (画面の選択肢の名前)
+    detour = UNWRITTEN[kind][1]
+    for title, label in changed.items():
+        assert f"{title}を「{label}」" in detour, (kind, title)
+
+    # 文に書いた名前を値に戻して答えると書き出せる
+    tables = {"役割": (f"{PART}.role", ROLES),
+              "正解の種類": (f"{PART}.target.kind", TARGET_KINDS),
+              "出力の形": (f"{PART}.output", OUTPUTS)}
+    problem = with_answers(name, {f"{PART}.target.kind": kind})
+    if kind == "structured":
+        set_value(problem, f"{PART}.role", "generate")
+    assert project_error(problem) is not None, kind
+    for title, label in changed.items():
+        key, choices = tables[title]
+        value = next(item["value"] for item in choices
+                     if item["label"].split(" (")[0] == label)
+        set_value(problem, key, value)
+    assert project_error(problem) is None, kind
