@@ -703,9 +703,8 @@ METRICS = [
     {"value": "miou", "label": metric_label("miou", "大きいほど良い"),
      "better": "higher",
      "note": "クラスごとに、予測と正解が重なった画素か点の数を、どちらかに"
-             "入った数で割り (IoU)、クラスで平均した値。画像の領域では背景 "
-             "(値 0) のクラスを除いて平均し、IoU と同じ値になります。0 から "
-             "1。",
+             "入った数で割り (IoU)、クラスで平均した値。画像の領域では、背景"
+             " (値 0) を除いて平均し、IoU と同じ値。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["mask"]},
               {"role": "predict", "kinds": ["point_labels"],
                "recorded": False}]},

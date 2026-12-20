@@ -14,6 +14,7 @@ from ml_quest import (
     answer, attach_data, example_problem, inspect_data, make_project,
     project_error, record_project
 )
+from ml_quest.check import reported_range
 from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 
 # 正解の種類ごとの, 型に依らない答えと最小の続く答え
@@ -803,6 +804,28 @@ def test_mask_miou(tmp_path: Path) -> None:
     assert [row["class"] for row in table["rows"]] == [
         "background", "circle", "square", "mean"
     ]
+
+
+def test_miou_reported_range() -> None:
+    """
+    今のやり方での指標の値で, mIoU も IoU と同じく 0 から 1 の割合として
+    確かめることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 を超える値はエラーで, 文は mIoU の名前. 0 から 1 は通す
+    key = "ml.parts.0.evaluation.current"
+    for metric, name in (("iou", "IoU"), ("miou", "mIoU")):
+        found = reported_range(metric, 85)
+        assert [item["id"] for item in found] == [key]
+        assert found[0]["message"].startswith(f"{name} は 0 から 1")
+        assert reported_range(metric, 0.85) == []
 
 
 def test_items_spec_weights(tmp_path: Path) -> None:

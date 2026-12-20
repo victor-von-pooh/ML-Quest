@@ -69,7 +69,7 @@ TERMS_MISSING = {
 TERMS_KINDS = ("select", "triage")
 
 # 0 から 1 の割合の指標の, 画面の呼び方
-RATE_NAMES = {"accuracy": "accuracy ", "iou": "IoU "}
+RATE_NAMES = {"accuracy": "accuracy ", "iou": "IoU ", "miou": "mIoU "}
 
 # 列の予測の出力の形
 COLUMN_OUTPUTS = ["class", "value", "distribution"]
@@ -1694,7 +1694,7 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
     found: list[dict]
         確認 (数でない, 負, 割合の指標で 1 より大きい場合に error)
     """
-    # 割合の指標 (accuracy と IoU) は 0 から 1, 誤差は 0 以上
+    # 割合の指標 (accuracy, IoU, mIoU) は 0 から 1, 誤差は 0 以上
     found: list[dict] = []
     key = f"{PART}.evaluation.current"
     if value is None:
