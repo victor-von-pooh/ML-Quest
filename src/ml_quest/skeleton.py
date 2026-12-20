@@ -3845,12 +3845,12 @@ UNWRITTEN = {
                  "入力の特徴の列と座標の列 (x、y など) を持つ表にして、正解の"
                  "種類を「表の列」、出力の形を「値」にすると、回帰の雛形を"
                  "書き出せます"),
-    "structured": ("構造を持つファイルを読み込む処理と、生成物が要件を満たす"
-                   "かを測る指標がまだ無い",
+    "structured": ("構造を持つファイルを読み込む処理がまだ無く、生成物が要件"
+                   "を満たした割合を記録する雛形もまだ無い",
                    "生成物から決まる値 (IFC の階数など) を列に持つ表を作り、"
                    "役割を「予測する」、正解の種類を「表の列」にして、出力の"
-                   "形を、その列が区分なら「クラス」、数なら「値」にすると、"
-                   "列を当てる雛形を書き出せます"),
+                   "形を、その列がカテゴリなら「クラス」、数なら「値」にする"
+                   "と、列を当てる雛形を書き出せます"),
 }
 
 
@@ -4532,9 +4532,12 @@ def with_other_metric(files: dict, training: dict) -> dict:
     )
     better = BETTER_WORDS.get(other["better"], other["better"])
     mode = BETTER_WORDS["higher" if training["mode"] == "max" else "lower"]
+    # 指標の表の指標で雛形が記録しないものは, その他と呼ばない
+    listed = name in {item["value"] for item in METRICS}
+    kind = "雛形が記録しない指標" if listed else "その他の指標"
     files["README.md"] += "\n".join([
-        "", "## その他の指標", "",
-        f"問題の設定では, 最良のモデルを選ぶ指標にその他の指標 `{name}` "
+        "", f"## {kind}", "",
+        f"問題の設定では, 最良のモデルを選ぶ指標に{kind} `{name}` "
         f"({better}) を選んだ. 書き出した学習のスクリプトはこの指標を記録"
         "しないので, 代わりに候補の指標 "
         f"`{metric}` (`{monitor}`. {mode}) で選ぶ. 成功の基準を `{name}` "
@@ -4550,7 +4553,7 @@ def with_other_metric(files: dict, training: dict) -> dict:
         place = next((index for index, line in enumerate(lines)
                       if line.startswith("  monitor: ")), None)
         if place is not None:
-            lines.insert(place, f"  # 問題で選んだその他の指標 {name} "
+            lines.insert(place, f"  # 問題で選んだ{kind} {name} "
                          f"({better}) は記録しないので, 候補の {metric} "
                          "で選ぶ")
             files[config] = "\n".join(lines)

@@ -37,7 +37,7 @@ from ml_quest.problem import (
     DATASET_EXCLUDED, DATASET_PART_EXCLUDED, FORMAT_VERSION, LEGACY_KEYS,
     VERSION_EXCLUDED, active_value, answer, answer_version, content_kind_of,
     dataset_answer_version, get_value, load_problem, metric_better,
-    metric_note,
+    metric_note, metric_recorded,
     new_problem,
     questions, read_columns, save_problem, upgrade_problem
 )
@@ -100,6 +100,7 @@ __all__ = [
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_chained", "is_items_part", "is_ready", "load_problem",
     "make_project", "merge_part", "metric_better", "metric_note",
+    "metric_recorded",
     "model_answer_version", "model_contract", "model_example",
     "negate", "new_problem", "open_errors",
     "origin_part", "part_outputs", "part_problem", "part_type",

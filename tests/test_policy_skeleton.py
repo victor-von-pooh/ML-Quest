@@ -279,12 +279,12 @@ def test_policy_errors(tmp_path: Path) -> None:
     qini = answer(policy_problem(), f"{PART}.evaluation.metric", "qini")
     uplift = answer(policy_problem(metric="loss"), f"{PART}.autonomous",
                     False)
-    assert "「報酬 (評価のエピソードの報酬の和の平均" in project_error(qini)
-    assert "「loss (評価のエピソードの報酬の和の平均の符号を反転した値" in (
-        project_error(qini)
-    )
-    assert "「loss (検証用の分割" not in project_error(qini)
-    assert "今は「Qini 係数" in project_error(qini)
+    # 方策に Qini 係数は合わないので, 確認の error の文で止まる. 文は
+    # 方策と答えたことと, 選び直す指標を書く
+    unfit = ("指標「Qini 係数」は方策の問題に合いません。「機械学習が続けて"
+             "自分で行動を選びますか (方策)」に「はい」と答えたので、最良"
+             "を選ぶ指標を「報酬」か「loss」に選び直してください")
+    assert unfit in project_error(qini)
     for problem, words in ((logged, "今ある記録"), (qini, "Qini"),
                            (uplift, "まだ扱えません")):
         message = project_error(problem)

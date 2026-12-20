@@ -18,7 +18,7 @@ PART = "ml.parts.0"
 # 足した正解の種類と出力の形と, 合う役割
 NEW_KINDS = {"boxes": ["predict"], "point_labels": ["predict"],
              "position": ["predict"], "structured": ["predict", "generate"]}
-# 回り道のテストの始めの出力の形 (正解の種類ごとに, 雛形の無い組)
+# 回り道のテストの最初の出力の形 (正解の種類ごとに, 雛形の無い組)
 STARTS = {"boxes": "boxes", "point_labels": "region",
           "position": "position", "structured": "structured"}
 NEW_OUTPUTS = {"boxes": ["predict"], "position": ["predict"],
@@ -219,9 +219,9 @@ def test_detour_text_names_all_answers(
     kind: str, name: str, changed: dict
 ) -> None:
     """
-    回り道の文は変える答えを全て書き, その答えにすると書き出せる (始めの
+    回り道の文は変える答えを全て書き, その答えにすると書き出せる (最初の
     問題は正解の種類と出力の形の両方を雛形の無い値にする. 構造化された
-    生成物の出力の形は列が区分ならクラスで, クラスで確認する)
+    生成物の出力の形は列がカテゴリならクラスで, クラスで確認する)
     """
     from ml_quest.questions import ROLES
     from ml_quest.skeleton import UNWRITTEN

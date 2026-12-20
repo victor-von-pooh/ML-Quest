@@ -9,7 +9,7 @@ from ml_quest.check import (
     is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part,
     is_items_part, is_price_part, is_rank_part, is_uplift_part,
-    split_errors, stand_in_metric, undecided_columns
+    split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.data import EXPORT_FUNCTIONS
 from ml_quest.names import (
@@ -1685,10 +1685,11 @@ def training_of(problem: dict) -> dict:
     Returns
     ----------
     training: dict
-        metric (その他は代わりの指標), monitor (valid/<指標>), mode
-        (min か max), other (その他なら書いた名前 name と向き better の
-        辞書. 他は None). 異常の検知の距離に基づく度合い (学習しない) の
-        場合は other の他も全て None
+        metric (その他と, 雛形が記録しない指標は代わりの指標), monitor
+        (valid/<指標>), mode (min か max), other (その他なら書いた名前
+        name と向き better の辞書. 雛形が記録しない指標なら, name は指標
+        の表の値で, better は表の向き. 他は None). 異常の検知の距離に
+        基づく度合い (学習しない) の場合は other の他も全て None
     """
     # 学習しない異常の検知の距離に基づく度合いは指標を問わない
     metric = active_value(problem, f"{PART}.evaluation.metric")
@@ -1703,11 +1704,19 @@ def training_of(problem: dict) -> dict:
     # その他は雛形が記録しないので, 名前と向きを残して代わりの指標で
     # 選ぶ. 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で
     # 選ぶ)
+    # 雛形が記録しない表の指標も同じく, 表の値と向きを残す (画面は
+    # METRIC_NAMES で名前を引く)
     other = None
+    unrecorded = unrecorded_metric(problem)
     if metric == "other":
         other = {"name": active_value(problem, f"{PART}.evaluation.name"),
                  "better": active_value(problem,
                                         f"{PART}.evaluation.better")}
+        metric = stand_in_metric(problem)
+    elif unrecorded is not None:
+        other = {"name": unrecorded,
+                 "better": next(item["better"] for item in METRICS
+                                if item["value"] == unrecorded)}
         metric = stand_in_metric(problem)
     better = next((item["better"] for item in METRICS
                    if item["value"] == metric), "lower")
