@@ -36,7 +36,7 @@ PART = "ml.parts.0"
 # 二乗誤差の mse で監視する)
 RECORDED = {
     "column": {"loss", "accuracy", "mae", "mse"},
-    "items": {"loss", "iou", "chamfer"},
+    "items": {"loss", "iou", "miou", "chamfer"},
     "anomaly": {"loss", "average_precision", "precision_at_k"},
     "demand": {"loss", "mae", "pinball_loss"},
     "generate": {"loss", "fid"},

@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import importlib.util
 import json
@@ -13,6 +14,7 @@ from ml_quest import (
     answer, attach_data, example_problem, inspect_data, make_project,
     project_error, record_project
 )
+from ml_quest.check import reported_range
 from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 
 # 正解の種類ごとの, 型に依らない答えと最小の続く答え
@@ -755,6 +757,75 @@ def test_mask_background(tmp_path: Path) -> None:
     assert foreground == [1]
     assert unnamed == [2]
     assert lookup.tolist() == [0, 1]
+
+
+def test_mask_miou(tmp_path: Path) -> None:
+    """
+    画像の領域で最良を選ぶ指標に mIoU を選ぶと, valid/miou で最良の
+    モデルを選び, 学習の記録に IoU と同じ値で残ることを確かめる関数
+    (ML-Found と PyTorch が無ければ学習は飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 監視は valid/miou で, 大きいほど良い
+    paths = write_datasets(tmp_path / "datasets")
+    problem = answer(kind_problem("mask"), "ml.parts.0.evaluation.metric",
+                     "miou")
+    problem = attach_data(problem, str(paths["mask"]))
+    assert project_error(problem) is None
+    project = tmp_path / "project"
+    make_project(problem, project)
+    config = yaml.safe_load((project / "configs/default/train.yaml")
+                            .read_text(encoding="utf-8"))
+    assert (config["trainer"]["monitor"], config["trainer"]["mode"]) == (
+        "valid/miou", "max"
+    )
+    for name in TRAINING:
+        pytest.importorskip(name)
+
+    # 検証の記録の mIoU は背景を除く IoU の平均と同じ値. クラスごとの IoU
+    # はテスト用の評価に行ごとに残る
+    train(project)
+    runs = sorted((project / "outputs").glob("*/*/*/history.csv"))
+    assert len(runs) == 1
+    with open(runs[0], encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert rows and all(row["valid/miou"] == row["valid/iou"] != ""
+                        for row in rows)
+    table = json.loads((runs[0].parent / "evaluations" / "test_iou.json")
+                       .read_text(encoding="utf-8"))
+    assert [row["class"] for row in table["rows"]] == [
+        "background", "circle", "square", "mean"
+    ]
+
+
+def test_miou_reported_range() -> None:
+    """
+    今のやり方での指標の値で, mIoU も IoU と同じく 0 から 1 の割合として
+    確かめることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 を超える値はエラーで, 文は mIoU の名前. 0 から 1 は通す
+    key = "ml.parts.0.evaluation.current"
+    for metric, name in (("iou", "IoU"), ("miou", "mIoU")):
+        found = reported_range(metric, 85)
+        assert [item["id"] for item in found] == [key]
+        assert found[0]["message"].startswith(f"{name} は 0 から 1")
+        assert reported_range(metric, 0.85) == []
 
 
 def test_items_spec_weights(tmp_path: Path) -> None:
