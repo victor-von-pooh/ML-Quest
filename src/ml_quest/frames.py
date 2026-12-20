@@ -1,0 +1,278 @@
+# 学習のプロジェクトの雛形の, 出力の形ごとの枠と, 枠に差せる部品の表
+# (docs/DESIGN.md の 14 の節の「軸, 枠, 部品」). 書き出せるかの決まり
+# (project_error) は, 作り方の部品と無い部品をこの表から引く. 値は問題の
+# 設定の値 (questions.py の ROLES, OUTPUTS, TARGET_KINDS, METHODS) と
+# 書き出す型の名前 (SKELETON_TYPES) をそのまま使う. 文書の表と同じかは
+# テストで確かめる
+from typing import Optional
+
+# 出力の形ごとの枠. label は文書の呼び方, role は役割, outputs は問題の
+# 設定の出力の形, kinds は正解の種類 (問わない役割は空), skeletons は枠に
+# 入る今の型, condition は条件の入力 (文, 画像, 表の列) を受けるか
+FRAMES = {
+    "column": {
+        "label": "列の予測", "role": "predict",
+        "outputs": ("class", "value", "distribution"),
+        "kinds": ("column", "anomaly", "demand"),
+        "skeletons": ("column", "anomaly", "demand"), "condition": False,
+    },
+    "items": {
+        "label": "画素と点群の出力", "role": "predict",
+        "outputs": ("region", "shape"), "kinds": ("mask", "point_cloud"),
+        "skeletons": ("items",), "condition": False,
+    },
+    "generate": {
+        "label": "生成", "role": "generate", "outputs": ("image", "table"),
+        "kinds": ("image", "table"), "skeletons": ("generate", "table"),
+        "condition": True,
+    },
+    "rank": {
+        "label": "ランキング", "role": "rank", "outputs": ("ranking",),
+        "kinds": (), "skeletons": ("rank",), "condition": False,
+    },
+    "group": {
+        "label": "クラスタリング", "role": "group", "outputs": ("cluster",),
+        "kinds": (), "skeletons": ("group",), "condition": False,
+    },
+    "effect": {
+        "label": "効果の見積もり", "role": "effect", "outputs": ("effect",),
+        "kinds": (), "skeletons": ("uplift", "price"), "condition": False,
+    },
+    "act": {
+        "label": "観測から動作を決める", "role": "act",
+        "outputs": ("action",), "kinds": ("action",),
+        "skeletons": ("policy",), "condition": False,
+    },
+}
+
+# 作り方の部品. methods は部品が受け持つ作り方, skeletons は部品を差せる
+# 今の型 (None は全ての型)
+METHOD_PARTS = {
+    "scratch": {"methods": ("scratch",), "skeletons": None},
+    "based": {"methods": ("head", "partial", "finetune"),
+              "skeletons": ("column",)},
+}
+
+# 作り方の部品を差せる型の, 止める文に書く呼び方 (画面の文)
+SKELETON_PLACES = {
+    "column": "予測するで正解の種類が表の列",
+}
+
+# 出力の形の部品. 部品の名前から, 枠, 問題の設定の出力の形, 正解の種類
+# (問わない役割は None), 部品を持つ今の型
+OUTPUT_PARTS = {
+    "クラス": ("column", "class", "column", ("column",)),
+    "値": ("column", "value", "column", ("column",)),
+    "分布 (分位点)": ("column", "distribution", "column", ("column",)),
+    "異常スコア": ("column", "value", "anomaly", ("anomaly",)),
+    "需要の分位点": ("column", "distribution", "demand", ("demand",)),
+    "領域": ("items", "region", "mask", ("items",)),
+    "点群": ("items", "shape", "point_cloud", ("items",)),
+    "画像のノイズの予測": ("generate", "image", "image", ("generate",)),
+    "表のノイズの予測": ("generate", "table", "table", ("table",)),
+    "順位 (2 塔の点数)": ("rank", "ranking", None, ("rank",)),
+    "グループ (埋め込み)": ("group", "cluster", None, ("group",)),
+    "行動ごとの差": ("effect", "effect", None, ("uplift", "price")),
+    "行動": ("act", "action", "action", ("policy",)),
+}
+
+# 無い部品のうち, 答えの値 1 つで止める部品 (選択肢には出すが, 差せる
+# 部品がまだ無い値). 値から, 部品を足す先の枠 (frame), 当たる軸 (role,
+# target.kind, output), 書き出せない理由, 今できる回り道. 回り道の文には
+# 変える答えを全て書く. 正解の種類と出力の形の同じ値は ML-Inference の
+# 出力の形と同じ名前 (ML-Inference に読み方が無く名前だけの形もある).
+# 他の無い部品 (値の組で止まるもの) は文書の表だけに置く. それらが止まる
+# 所は, 作り方の部品の制限 (METHOD_PARTS), 雛形の約束 (contract.py. 条件の
+# 入力とアイテムの中身), 既製の重みを読む例 (handoff.py の
+# BASED_COLUMN_MODEL_EXAMPLES) にある
+MISSING_PARTS = {
+    "act": {
+        "frame": "act", "axes": ("role",),
+        "why": "方策を学習する処理と、動作の列の正解を読む処理がまだ無い",
+        "detour": (
+            "模倣学習のデモンストレーションがあるなら、1 回の動作を 1 行に"
+            "した表にします。表には、観測の列 (指示の文など) と、つかむ位置"
+            "や置く位置の座標の列 (x、y など) を入れます。役割は「予測する」"
+            "、正解の種類は「表の列」、出力の形は「値」にすると、座標を当てる"
+            "回帰の雛形を書き出せます (決めた座標へは、今のロボットの制御で"
+            "アームを動かします)。環境を Python で書いて強化学習で学ぶ方策"
+            "なら、次のように変えます。役割は「効果を見積もる」、出力の形は"
+            "「行動ごとの差」、最良を選ぶ指標は「報酬」にします。「機械学習が"
+            "続けて自分で行動を選びますか」には「はい」、「行動の結果のデータ"
+            "はどう集めますか」には「シミュレータで試して集める」と答えます。"
+            "続いて出るシミュレータと安全上の制約の問いに答えると、方策の"
+            "雛形を書き出せます"
+        ),
+    },
+    "boxes": {
+        "frame": "items", "axes": ("target.kind", "output"),
+        "why": ("物体検出を学習する雛形と、バウンディングボックスの正解を"
+                "読む雛形がまだ無い"),
+        "detour": ("箱の中を塗った領域を正解にして、正解の種類を「画像の"
+                   "領域」、出力の形を「領域」にすると、セグメンテーションの"
+                   "雛形を書き出せます"),
+    },
+    "point_labels": {
+        "frame": "items", "axes": ("target.kind",),
+        "why": ("点群から点ごとのクラスを学習する雛形と、点ごとのクラスの"
+                "正解を読む雛形がまだ無い"),
+        "detour": ("点群を 1 点 1 行の表 (座標の列とクラスの列) にして、"
+                   "正解の種類を「表の列」、出力の形を「クラス」にすると、"
+                   "分類の雛形を書き出せます (1 点ずつ分類するので、周りの"
+                   "点の情報は使えません)"),
+    },
+    "position": {
+        "frame": "column", "axes": ("target.kind", "output"),
+        "why": "座標を学習する雛形と、座標の正解を読む雛形がまだ無い",
+        "detour": ("入力の特徴の列と座標の列 (x、y など) を持つ表にして、"
+                   "正解の種類を「表の列」、出力の形を「値」にすると、回帰の"
+                   "雛形を書き出せます"),
+    },
+    "structured": {
+        "frame": "generate", "axes": ("target.kind", "output"),
+        "why": ("構造を持つファイルを読み込む処理がまだ無く、生成物が要件"
+                "を満たした割合を記録する雛形もまだ無い"),
+        "detour": ("生成物から決まる値 (IFC の階数など) を列に持つ表を作り、"
+                   "役割を「予測する」、正解の種類を「表の列」にして、出力の"
+                   "形を、その列がカテゴリなら「クラス」、数なら「値」にする"
+                   "と、列を当てる雛形を書き出せます"),
+    },
+}
+
+
+def frame_of(skeleton: str) -> Optional[str]:
+    """
+    今の型が入る枠の名前を返す関数
+
+    Parameters
+    ----------
+    skeleton: str
+        書き出す型の名前 (SKELETON_TYPES のどれか)
+
+    Returns
+    ----------
+    frame: Optional[str]
+        枠の名前 (FRAMES のキー. どの枠にも無ければ None)
+    """
+    # 型は 1 つの枠にだけ入る
+    frame = next((name for name, item in FRAMES.items()
+                  if skeleton in item["skeletons"]), None)
+
+    return frame
+
+
+def method_part(method: str) -> Optional[str]:
+    """
+    作り方を受け持つ作り方の部品の名前を返す関数
+
+    Parameters
+    ----------
+    method: str
+        作り方 (METHODS の値)
+
+    Returns
+    ----------
+    part: Optional[str]
+        作り方の部品の名前 (METHOD_PARTS のキー. 受け持つ部品が無ければ
+        None)
+    """
+    # 作り方は 1 つの部品にだけ入る
+    part = next((name for name, item in METHOD_PARTS.items()
+                 if method in item["methods"]), None)
+
+    return part
+
+
+def method_limited(method: str) -> bool:
+    """
+    作り方の部品を差せる型が限られているかを返す関数
+
+    Parameters
+    ----------
+    method: str
+        作り方 (METHODS の値)
+
+    Returns
+    ----------
+    limited: bool
+        部品があり, 差せる型が全ての型でなければ True (型を見分けずに
+        済む作り方を先に除くため)
+    """
+    # 部品の無い作り方と, 全ての型に差せる部品は限られていない
+    part = method_part(method)
+    limited = part is not None and METHOD_PARTS[part]["skeletons"] is not None
+
+    return limited
+
+
+def method_fits(method: str, skeleton: str) -> bool:
+    """
+    作り方の部品を今の型に差せるかを返す関数
+
+    Parameters
+    ----------
+    method: str
+        作り方 (METHODS の値)
+    skeleton: str
+        書き出す型の名前
+
+    Returns
+    ----------
+    fits: bool
+        差せる場合は True (受け持つ部品の無い作り方は, ここでは止めない
+        ので True)
+    """
+    # 部品の無い作り方は確認の error が伝える
+    part = method_part(method)
+    if part is None:
+        return True
+    skeletons = METHOD_PARTS[part]["skeletons"]
+    fits = skeletons is None or skeleton in skeletons
+
+    return fits
+
+
+def method_places(method: str) -> str:
+    """
+    作り方の部品を差せる型の呼び方を, 止める文のためにつないで返す関数
+
+    Parameters
+    ----------
+    method: str
+        作り方 (部品の無い作り方と, 全ての型に差せる作り方は渡さない)
+
+    Returns
+    ----------
+    places: str
+        差せる型の呼び方 (SKELETON_PLACES) を「か」でつないだ言い方
+    """
+    # 表の順のまま
+    skeletons = METHOD_PARTS[method_part(method)]["skeletons"]
+    places = "か".join(SKELETON_PLACES[name] for name in skeletons)
+
+    return places
+
+
+def missing_part(axis: str, value: object) -> Optional[dict]:
+    """
+    軸の値に差せる部品が無ければ, その無い部品を返す関数
+
+    Parameters
+    ----------
+    axis: str
+        軸 (role, target.kind, output)
+    value: object
+        答えの値
+
+    Returns
+    ----------
+    part: Optional[dict]
+        MISSING_PARTS の中身 (axes, why, detour. 部品が無いのでなければ
+        None)
+    """
+    # 当たる軸の値だけ
+    part = MISSING_PARTS.get(value) if isinstance(value, str) else None
+    if part is not None and axis not in part["axes"]:
+        part = None
+
+    return part

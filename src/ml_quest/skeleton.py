@@ -29,6 +29,9 @@ from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
     inspect_data, inspect_key, items_message, label_text, number_or_text
 )
+from ml_quest.frames import (
+    MISSING_PARTS, method_fits, method_limited, method_places, missing_part
+)
 from ml_quest.generate_skeleton import (
     FID_LIBRARIES, FID_MONITOR, GENERATE_LIBRARIES, generate_config,
     generate_readme, generate_script
@@ -3838,12 +3841,15 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
                   "上限 (tolerance) を座標と同じ単位の正の数で書いてください。")
         return reason
 
-    # 既製の重みを元に学ぶ作り方は, 列の予測だけ (他の型の雛形は既製の
-    # 重みを読む形を持たないので, 黙って一から学習しないように)
-    if method in BASED_METHODS and skeleton_type(problem) != "column":
+    # 作り方の部品を差せる型だけ (既製の重みを元に学ぶ部品は列の予測
+    # だけ. 他の型の雛形は既製の重みを読む形を持たないので, 黙って一から
+    # 学習しないように. 差せる型は枠と部品の表から引く)
+    if isinstance(method, str) and method_limited(method) and (
+        not method_fits(method, skeleton_type(problem))
+    ):
         reason = (f"{PART}.method",
                   f"作り方が「{method_label(method)}」の雛形を書き出せるのは、"
-                  "予測するで正解の種類が表の列の場合だけです。この型の雛形"
+                  f"{method_places(method)}の場合だけです。この型の雛形"
                   "は、既製のモデルの重みを読み、学習する範囲を決める形をまだ"
                   "持たないためです。作り方を「一から学習」に変えると書き出"
                   "せます。")
@@ -3922,46 +3928,10 @@ UNLABELED_PAIRS = {
 }
 
 
-# 雛形の無い役割, 正解の種類, 出力の形 (正解の種類と出力の形の同じ値は
-# ML-Inference の出力の形と同じ名前. ML-Inference に読み方が無く名前だけの
-# 形もある) の, 書き出せない理由と今できる回り道. 回り道の文には変える答えを
-# 全て書く
-UNWRITTEN = {
-    "act": ("方策を学習する処理と、動作の列の正解を読む処理がまだ無い",
-            "模倣学習のデモンストレーションがあるなら、1 回の動作を 1 行に"
-            "した表にします。表には、観測の列 (指示の文など) と、つかむ位置"
-            "や置く位置の座標の列 (x、y など) を入れます。役割は「予測する」"
-            "、正解の種類は「表の列」、出力の形は「値」にすると、座標を当てる"
-            "回帰の雛形を書き出せます (決めた座標へは、今のロボットの制御で"
-            "アームを動かします)。環境を Python で書いて強化学習で学ぶ方策"
-            "なら、次のように変えます。役割は「効果を見積もる」、出力の形は"
-            "「行動ごとの差」、最良を選ぶ指標は「報酬」にします。「機械学習が"
-            "続けて自分で行動を選びますか」には「はい」、「行動の結果のデータ"
-            "はどう集めますか」には「シミュレータで試して集める」と答えます。"
-            "続いて出るシミュレータと安全上の制約の問いに答えると、方策の"
-            "雛形を書き出せます"),
-    "boxes": ("物体検出を学習する雛形と、バウンディングボックスの正解を読む"
-              "雛形がまだ無い",
-              "箱の中を塗った領域を正解にして、正解の種類を「画像の領域」、"
-              "出力の形を「領域」にすると、セグメンテーションの雛形を書き出せ"
-              "ます"),
-    "point_labels": ("点群から点ごとのクラスを学習する雛形と、点ごとのクラス"
-                     "の正解を読む雛形がまだ無い",
-                     "点群を 1 点 1 行の表 (座標の列とクラスの列) にして、"
-                     "正解の種類を「表の列」、出力の形を「クラス」にすると、"
-                     "分類の雛形を書き出せます (1 点ずつ分類するので、周りの"
-                     "点の情報は使えません)"),
-    "position": ("座標を学習する雛形と、座標の正解を読む雛形がまだ無い",
-                 "入力の特徴の列と座標の列 (x、y など) を持つ表にして、正解の"
-                 "種類を「表の列」、出力の形を「値」にすると、回帰の雛形を"
-                 "書き出せます"),
-    "structured": ("構造を持つファイルを読み込む処理がまだ無く、生成物が要件"
-                   "を満たした割合を記録する雛形もまだ無い",
-                   "生成物から決まる値 (IFC の階数など) を列に持つ表を作り、"
-                   "役割を「予測する」、正解の種類を「表の列」にして、出力の"
-                   "形を、その列がカテゴリなら「クラス」、数なら「値」にする"
-                   "と、列を当てる雛形を書き出せます"),
-}
+# 雛形の無い役割, 正解の種類, 出力の形の, 書き出せない理由と今できる
+# 回り道 (枠と部品の表の無い部品 MISSING_PARTS から引く)
+UNWRITTEN = {value: (part["why"], part["detour"])
+             for value, part in MISSING_PARTS.items()}
 
 
 def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
@@ -3990,9 +3960,10 @@ def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
         (f"{PART}.output", OUTPUTS, "出力の形",
          active_value(problem, f"{PART}.output")),
     ):
-        if value not in UNWRITTEN:
+        part = missing_part(key.removeprefix(f"{PART}."), value)
+        if part is None:
             continue
-        why, detour = UNWRITTEN[value]
+        why, detour = part["why"], part["detour"]
         label = choice_label(choices, value, short=True)
         reason = (key, f"{title}が{label}の雛形はまだありません。{why}"
                        f"ためです。{detour}。")
