@@ -123,10 +123,11 @@ def test_role_choices_use_role_names():
 def test_output_choices_use_output_names():
     """
     出力の形の選択肢は, 表の名前か, 表の名前の後ろに括弧で説明を添えた
-    文. 表のキーは選択肢の値と, 方策の雛形が書く action
+    文. 表のキーは選択肢の値と同じ並び (action は観測から動作を決める
+    役割の形で, 方策の雛形が書く値でもある)
     """
     values = [item["value"] for item in OUTPUTS]
-    assert values + ["action"] == list(OUTPUT_NAMES)
+    assert values == list(OUTPUT_NAMES)
     for item in OUTPUTS:
         name = OUTPUT_NAMES[item["value"]]
         assert item["label"] == name or item["label"].startswith(f"{name} (")
@@ -144,6 +145,9 @@ ROLE_LABELS = {
     "group": "クラスタリング (正解の無いデータを、人が解釈できるグループに"
              "分ける。顧客のグループ分け)",
     "effect": "効果を見積もる (行動したときとしないときの差。誰に行動するか)",
+    "act": "観測から動作を決める (画像、指示の文、センサーの値から次の動作"
+           "を決める方策。模倣学習、強化学習。例: アームのピックアンド"
+           "プレイス)",
 }
 OUTPUT_LABELS = {
     "class": "クラス",
@@ -160,6 +164,7 @@ OUTPUT_LABELS = {
     "ranking": "順位",
     "cluster": "グループ",
     "effect": "行動ごとの差",
+    "action": "行動 (次の動作か、先の数ステップ分の動作の列)",
 }
 
 

@@ -28,13 +28,15 @@ ROLE_NAMES = {
     "rank": "ランキング",
     "group": "クラスタリング",
     "effect": "効果を見積もる",
+    "act": "観測から動作を決める",
 }
 
 # 出力の形 (問題の設定の output と, 学習のプロジェクトの task.yaml の
-# output) の名前. action は方策の雛形が task.yaml に書く値で, 問いの
-# 選択肢には無い. 問いの選択肢 (OUTPUTS) は, 説明があればこの名前の
-# 後ろに括弧で添える. boxes, position, structured は ML-Inference の出力の
-# 形 (FORM_NAMES) と同じ値で, 同じ名前にする
+# output) の名前. action は, 問いの選択肢では観測から動作を決める役割の
+# 形で, 方策の雛形が task.yaml に書く値でもある. 問いの選択肢 (OUTPUTS)
+# は, 説明があればこの名前の後ろに括弧で添える. boxes, position,
+# structured, action は ML-Inference の出力の形 (FORM_NAMES) と同じ値で,
+# 同じ名前にする
 OUTPUT_NAMES = {
     "class": "クラス",
     "value": "値",
@@ -151,6 +153,7 @@ DECISION_TYPE_NAMES = {
     "quantity": "量を決める",
     "select": "対象を選ぶ",
     "triage": "振り分ける",
+    "move": "位置を決めて動かす",
     "none": "意思決定しない",
     "treat": "効果の上位から配る",
     "price": "利益が最も大きい値段を選ぶ",
@@ -185,6 +188,8 @@ DECISION_FIELD_NAMES = {
     "max_order": "発注の数の上限",
     "k": "返す件数",
     "max_latency_ms": "待ち時間の上限",
+    "tolerance": "成功とみなすずれの上限",
+    "failure_cost": "失敗したときの損",
 }
 
 # 意思決定の型ごとに名前の変わる欄 (効果の上位から配る型の件数は配る数)

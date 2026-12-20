@@ -74,8 +74,8 @@ from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
 from ml_quest.questions import (
-    METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES, SPLIT_NAMES,
-    TARGET_KINDS, TARGET_SOURCES
+    DECISION_TYPES, METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES,
+    SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES
 )
 from ml_quest.terms import negate, verb_of
 from ml_quest.uplift_skeleton import (
@@ -3827,9 +3827,27 @@ UNLABELED_PAIRS = {
 }
 
 
-# 雛形の無い正解の種類と出力の形 (同じ値は ML-Inference の名前だけの出力の
-# 形) の, 書き出せない理由と今できる回り道
+# 雛形の無い役割, 正解の種類, 出力の形, 意思決定の型 (正解の種類と出力の
+# 形の同じ値は ML-Inference の名前だけの出力の形) の, 書き出せない理由と
+# 今できる回り道. 回り道の文には変える答えを全て書く
 UNWRITTEN = {
+    "act": ("方策を学習する処理と、動作の列の正解を読む処理がまだ無い",
+            "模倣学習のデモンストレーションがあるなら、1 回の動作を 1 行に"
+            "した表にします。表には、観測の列 (指示の文など) と、つかむ位置"
+            "や置く位置の座標の列 (x、y など) を入れます。役割は「予測する」"
+            "、正解の種類は「表の列」、出力の形は「値」にすると、座標を当てる"
+            "回帰の雛形を書き出せます (決めた座標へは、今のロボットの制御で"
+            "アームを動かします)。環境を Python で書いて強化学習で学ぶ方策"
+            "なら、次のように変えます。役割は「効果を見積もる」、出力の形は"
+            "「行動ごとの差」、最良を選ぶ指標は「報酬」にします。「機械学習が"
+            "続けて自分で行動を選びますか」には「はい」、「行動の結果のデータ"
+            "はどう集めますか」には「シミュレータで試して集める」と答えます。"
+            "続いて出るシミュレータと安全上の制約の問いに答えると、方策の"
+            "雛形を書き出せます"),
+    "move": ("予測した座標へ動かす判断を、推論パッケージがまだ持たない",
+             "行動の損得と制約を「意思決定しない」にすると、座標を当てる回帰"
+             "の雛形を書き出せます (決めた座標へは、今のロボットの制御で"
+             "アームを動かします)"),
     "boxes": ("物体検出を学習する雛形と、バウンディングボックスの正解を読む"
               "雛形がまだ無い",
               "箱の中を塗った領域を正解にして、正解の種類を「画像の領域」、"
@@ -3856,7 +3874,8 @@ UNWRITTEN = {
 
 def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
-    雛形の無い正解の種類か出力の形のために, 書き出せない理由を返す関数
+    雛形の無い役割, 正解の種類, 出力の形, 意思決定の型のために, 書き出せ
+    ない理由を返す関数
 
     Parameters
     ----------
@@ -3866,17 +3885,23 @@ def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
     Returns
     ----------
     reason: Optional[tuple[str, str]]
-        正解の種類か出力の形の問いの識別子と, 理由と回り道のエラー
-        メッセージ (正解の種類を先に見る. どちらも UNWRITTEN に無ければ
+        問いの識別子と, 理由と回り道のエラーメッセージ (役割, 正解の種類,
+        出力の形, 意思決定の型の順に見る. どれも UNWRITTEN に無ければ
         None)
     """
-    # 正解の種類は予測と生成でだけ問う (要らない問いの古い答えは除外)
+    # 正解の種類は予測と生成と動作を決める役割でだけ問う (要らない問いの
+    # 古い答えは除外)
     reason = None
-    for key, choices, title in (
-        (f"{PART}.target.kind", TARGET_KINDS, "正解の種類"),
-        (f"{PART}.output", OUTPUTS, "出力の形"),
+    decision = active_value(problem, "action.decision")
+    kind = decision.get("type") if isinstance(decision, dict) else None
+    for key, choices, title, value in (
+        (f"{PART}.role", ROLES, "役割", active_value(problem, f"{PART}.role")),
+        (f"{PART}.target.kind", TARGET_KINDS, "正解の種類",
+         active_value(problem, f"{PART}.target.kind")),
+        (f"{PART}.output", OUTPUTS, "出力の形",
+         active_value(problem, f"{PART}.output")),
+        ("action.decision", DECISION_TYPES, "行動の損得と制約", kind),
     ):
-        value = active_value(problem, key)
         if value not in UNWRITTEN:
             continue
         why, detour = UNWRITTEN[value]

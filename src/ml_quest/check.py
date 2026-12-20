@@ -195,6 +195,7 @@ DECISION_TASKS = {
     "quantity": ["regression", "forecasting"],
     "select": ["classification"],
     "triage": ["classification"],
+    "move": ["regression"],
 }
 
 # 問題の設定の task に書けるタスク (列の予測のタスク. 名前は TASK_NAMES
