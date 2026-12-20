@@ -3607,7 +3607,8 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
 
 
 def project_finding(
-    problem: dict, found: Optional[list[dict]] = None
+    problem: dict, found: Optional[list[dict]] = None,
+    part: Optional[Union[str, int]] = None
 ) -> Optional[dict]:
     """
     答えの組で骨組みを書き出せない理由を, 確認の 1 件の形で返す関数
@@ -3620,20 +3621,32 @@ def project_finding(
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 1 も. 段に分けた問題は段を取り出した後)
+        問題の設定 (バージョン 1 も)
     found: Optional[list[dict]] = None
-        同じ問題の設定の check の結果 (省くと求める)
+        同じ問題の設定の check の結果 (省くと求める. 段を選んだときは,
+        取り出した段の check の結果)
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段に分けた問題で見る段. 段が 1 つの問題では
+        省いてよい)
 
     Returns
     ----------
     item: Optional[dict]
-        check と同じ形の error (答えの組で書き出せるか, 段に分けた問題
-        なら None)
+        check と同じ形の error (段に分けた問題では, 場所を段の問いの場所
+        ml.parts.<番号>.… にし, 文の頭に「「<段の名前>」の段: 」を付ける).
+        答えの組で書き出せるか, 段に分けた問題で段を選ばなければ None
     """
-    # 段に分けた問題は段ごとに見るので, ここでは見ない
-    upgraded = upgrade_problem(problem)
-    if is_chained(upgraded):
-        return None
+    # 段に分けた問題は, 選んだ段を取り出して見る (段を選ばなければ見ない)
+    whole = upgrade_problem(problem)
+    upgraded = whole
+    index: Optional[int] = None
+    if is_chained(whole):
+        if part is None:
+            return None
+        index = part_index(whole, part)
+        upgraded = part_problem(whole, index)
+    elif part is not None:
+        part_index(whole, part)
     if found is None:
         found = check(upgraded)
     try:
@@ -3642,7 +3655,15 @@ def project_finding(
     except ValueError:
         settled = False
     reason = pair_reason(upgraded, settled, found)
-    item = None if reason is None else finding("error", *reason)
+    if reason is None:
+        return None
+
+    # 段の問いの場所へ. 文の頭に段の名前 (段に分けた問題の check と同じ形)
+    key, message = reason
+    if index is not None:
+        key = chained_key(whole, index, key)
+        message = f"「{part_name(whole, index)}」の段: {message}"
+    item = finding("error", key, message)
 
     return item
 
