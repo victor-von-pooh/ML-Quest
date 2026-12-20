@@ -4,7 +4,7 @@ from typing import Any, Optional
 from ml_quest.parts import parts_of, part_index
 from ml_quest.problem import PART_TYPE, answer, get_value, upgrade_problem
 from ml_quest.questions import (
-    COLLECTS, METHODS, OUTPUTS, READY_LIBRARIES, ROLES, TARGET_KINDS,
+    COLLECTS, METHODS, OUTPUTS, ROLES, TARGET_KINDS,
     TARGET_SOURCES, TASKS, UNITS
 )
 
@@ -12,8 +12,7 @@ from ml_quest.questions import (
 MANUAL = "manual"
 
 # 段の型の定義 (画面に出す順). answers は段の中の場所から値への辞書で,
-# 入れる順 (役割が先). former は後ろに段がある段 (前の段) に置けるか.
-# unshown はカードの一覧に出さない答え
+# 入れる順 (役割が先). former は後ろに段がある段 (前の段) に置けるか
 TYPE_DEFINITIONS = [
     {"value": "forecasting", "label": "時系列予測",
      "description": "時刻の順に並んだ過去の値から、表の列の将来の値を予測する。",
@@ -36,27 +35,6 @@ TYPE_DEFINITIONS = [
      "answers": {"role": "effect", "unit": "row", "output": "effect",
                  "target.source": "intervention", "method": "scratch",
                  "autonomous": False, "collect": "log"}},
-    {"value": "ready_classification", "label": "既製のモデルによる画像分類",
-     "description": "学習済みの画像分類のモデルを、学習せずにそのまま使う。",
-     "former": False, "unshown": ("target.kind",),
-     "answers": {"role": "predict", "unit": "row", "output": "class",
-                 "target.source": "none", "method": "pretrained",
-                 "target.kind": "column", "ready.library": "torchvision"}},
-    {"value": "ready_clustering",
-     "label": "既製のモデルの埋め込みによる画像のクラスタリング",
-     "description": "見た目の近い画像をグループに分ける。学習しない。",
-     "former": False,
-     "answers": {"role": "group", "unit": "row", "output": "cluster",
-                 "target.source": "none", "method": "pretrained",
-                 "ready.library": "torchvision"}},
-    {"value": "ready_search",
-     "label": "既製のモデルの埋め込みによる類似画像検索",
-     "description": "クエリの画像に見た目の近い画像を、上位 K 件返す。"
-     "学習しない。",
-     "former": False,
-     "answers": {"role": "rank", "unit": "query", "output": "ranking",
-                 "target.source": "none", "method": "pretrained",
-                 "ready.library": "torchvision"}},
 ]
 
 # カードの一覧に出す問いの短い名前と選択肢 (答えの言葉は括弧の前まで)
@@ -66,16 +44,12 @@ SHOWN_NAMES = {
     "target.source": ("正解の出どころ", TARGET_SOURCES),
     "method": ("作り方", METHODS), "target.kind": ("正解の種類", TARGET_KINDS),
     "task": ("問題の種類", TASKS), "collect": ("結果の集め方", COLLECTS),
-    "ready.library": ("既製のモデルの出どころ", READY_LIBRARIES),
 }
 
 # はい/いいえの問いの言葉
 SHOWN_FLAGS = {
     "autonomous": ("行動", {True: "機械が続けて決める", False: "人が決める"})
 }
-
-# 正解を使わない型の, 正解の出どころの言葉
-NO_TARGET = "正解: 使わない"
 
 
 def shown_text(key: str, value: Any) -> str:
@@ -123,15 +97,11 @@ def shown_list(item: dict) -> list[str]:
     shown: list[str]
         「役割: 予測する」の形の文の並び (入れる答えの順)
     """
-    # 出さない答えの除外と, 問題の種類と正解の出どころの言い換え
+    # 問題の種類は型の名前で言い換え
     shown = []
     for key, value in item["answers"].items():
-        if key in item.get("unshown", ()):
-            continue
         if key == "task":
             shown.append(f"問題の種類: {item['label']}")
-        elif key == "target.source" and value == "none":
-            shown.append(NO_TARGET)
         else:
             shown.append(shown_text(key, value))
 

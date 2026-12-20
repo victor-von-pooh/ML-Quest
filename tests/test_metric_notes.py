@@ -180,6 +180,10 @@ def test_chained_problem_does_not_pick_part():
     assert metric_note("loss", first) != METRIC_SHARED_NOTES["loss"]
 
 
+# 雛形は書かず, ML-Inference の検索の推論パッケージの評価だけが書く指標
+INFERENCE_ONLY = ("ndcg_at_k",)
+
+
 def test_extra_better_matches_skeletons() -> None:
     """
     選べない指標の向きが, 全ての指標にあり, 雛形が評価に書く向きと同じ
@@ -195,9 +199,12 @@ def test_extra_better_matches_skeletons() -> None:
     skeletons = "".join(path.read_text(encoding="utf-8")
                         for path in source.glob("*_skeleton.py"))
     for metric, better in METRIC_EXTRA_BETTER.items():
-        assert f'"{metric}": "{better}"' in skeletons
         other = "lower" if better == "higher" else "higher"
         assert f'"{metric}": "{other}"' not in skeletons
+        # ML-Inference の検索の推論パッケージだけが評価に書く指標
+        if metric in INFERENCE_ONLY:
+            continue
+        assert f'"{metric}": "{better}"' in skeletons
 
 
 @pytest.mark.parametrize(("metric", "better"), [

@@ -2,7 +2,9 @@ import math
 import re
 from typing import Any, Optional
 
-from ml_quest.names import DECISION_FIELD_NAMES, TASK_NAMES
+from ml_quest.names import (
+    DECISION_FIELD_NAMES, METHOD_NAMES, RETIRED_METHODS, TASK_NAMES
+)
 from ml_quest.parts import (
     PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
     part_key, part_name, part_outputs, part_problem, parts_of
@@ -13,10 +15,10 @@ from ml_quest.problem import (
     is_part_item, upgrade_problem, version_message
 )
 from ml_quest.questions import (
-    ANOMALY_ASSIGNED, ANOMALY_SCORES, COLLECTS, CONSUMERS, DEMAND_ASSIGNED,
-    FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES, GROUP_TAKEN, GUARD_COUNTS,
-    HORIZON_MODES, METHODS, METRICS, NOT_COUNTED, OUTPUTS, PART,
-    PRICE_ASSIGNED, QUESTIONS, READY_LIBRARIES, ROLES, SIMULATORS,
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
+    DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
+    GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, METHODS, METRICS, NOT_COUNTED,
+    OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
@@ -28,9 +30,6 @@ METRIC_NAME = re.compile(r"[A-Za-z0-9_.@-]+")
 # "module:" と名前空間の "namespace/" は任意. 名前空間は Gymnasium と同じ
 # く英数字と _ と -)
 ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
-
-# 既製のモデルの重みの hash (SHA-256 の 16 進の 64 文字)
-SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 
 # 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 課題, 分解,
 # 決めることの文, 確認の方法, 運用, 役割の文の答えは, README の要約の文に
@@ -80,9 +79,9 @@ GENERATE_KINDS = ("image", "table")
 
 # 役割の中の, 辞書で書く項目
 PART_DICTS = [f"{PART}.target", f"{PART}.target.process",
-              f"{PART}.evaluation", f"{PART}.policy", f"{PART}.ready",
-              f"{PART}.rank", f"{PART}.group", f"{PART}.anomaly",
-              f"{PART}.uplift", f"{PART}.price", f"{PART}.demand"]
+              f"{PART}.evaluation", f"{PART}.policy", f"{PART}.rank",
+              f"{PART}.group", f"{PART}.anomaly", f"{PART}.uplift",
+              f"{PART}.price", f"{PART}.demand"]
 
 # 役割の, 選んで書く項目と選択肢 (手で書いたファイルの確認)
 PART_CHOICES = {
@@ -91,7 +90,6 @@ PART_CHOICES = {
     f"{PART}.target.kind": TARGET_KINDS, f"{PART}.method": METHODS,
     f"{PART}.collect": COLLECTS, f"{PART}.simulator": SIMULATORS,
     f"{PART}.policy.fallback": FALLBACKS,
-    f"{PART}.ready.library": READY_LIBRARIES,
     f"{PART}.group.stability": GROUP_STABILITIES,
     f"{PART}.anomaly.score": ANOMALY_SCORES,
     f"{PART}.uplift.outcome_kind": UPLIFT_OUTCOMES,
@@ -140,11 +138,6 @@ GUARD_HELPS = {
         "空にします)。説明は # で始まる行に書けます"
     ),
 }
-
-# 既製のモデルの, 文で書く項目 (推論パッケージ作りに渡す名前と hash)
-READY_TEXTS = [f"{PART}.ready.{name}" for name in (
-    "model", "weights", "sha256"
-)]
 
 # ランキングの, 反応の表の列の名前の項目 (ユーザー, 品物, 時刻, 反応の強さ,
 # 表示だけのフラグ, 提示)
@@ -406,7 +399,7 @@ def check_shape(problem: dict) -> list[dict]:
         確認 (error. 形が崩れていれば他の確認はしない)
     """
     # 分解, タスク, 指標, 意思決定, 列の並び
-    found = []
+    found: list[dict] = []
     levers = get_value(problem, "decomposition")
     if levers is not None and not (isinstance(levers, list) and all(
         isinstance(lever, dict) for lever in levers
@@ -422,7 +415,7 @@ def check_shape(problem: dict) -> list[dict]:
                 "issue.guard.name", "issue.guard.counted",
                 f"{PART}.evaluation.name",
                 f"{PART}.target.process.name", *PART_CHOICES,
-                *POLICY_TEXTS, *READY_TEXTS, *RANK_COLUMNS,
+                *POLICY_TEXTS, *RANK_COLUMNS,
                 f"{PART}.group.id", f"{PART}.anomaly.label",
                 f"{PART}.anomaly.id", *UPLIFT_COLUMNS, *PRICE_COLUMNS,
                 *DEMAND_COLUMNS):
@@ -456,6 +449,8 @@ def check_shape(problem: dict) -> list[dict]:
                              "です"))
     for key, choices in PART_CHOICES.items():
         value = get_value(problem, key)
+        if key == f"{PART}.method" and value in RETIRED_METHODS:
+            continue
         if isinstance(value, str) and value not in [
             item["value"] for item in choices
         ]:
@@ -507,7 +502,7 @@ def check_missing(problem: dict) -> list[dict]:
         確認 (error. 機械学習を使わない出口では, 使うかまでの問いだけ)
     """
     # 今の答えのもとで要る問いだけ
-    found = []
+    found: list[dict] = []
     for question in QUESTIONS:
         if not question["required"] or not applies(problem, question):
             continue
@@ -535,7 +530,7 @@ def check_issue(problem: dict) -> list[dict]:
         確認
     """
     # 目指す値の向き
-    found = []
+    found: list[dict] = []
     better = get_value(problem, "issue.kpi.better")
     current = get_value(problem, "issue.kpi.current")
     target = get_value(problem, "issue.kpi.target")
@@ -597,7 +592,7 @@ def check_task(problem: dict) -> list[dict]:
         確認
     """
     # 行動の型に合うタスク
-    found = []
+    found: list[dict] = []
     task = active_value(problem, f"{PART}.task")
     decision = active_value(problem, "action.decision") or {}
     kind = decision.get("type")
@@ -953,7 +948,7 @@ def check_information(problem: dict) -> list[dict]:
         確認
     """
     # 目的の列そのものを使う, 分かる列と使わない列の重なり
-    found = []
+    found: list[dict] = []
     target = active_value(problem, f"{PART}.target.column")
     time_column = active_value(problem, f"{PART}.time_column")
     known = active_value(problem, "information.known") or []
@@ -1027,8 +1022,7 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "search":
         found.append(finding(
             "error", "action.decision",
-            f"「{DECISION_NAMES[kind]}」判断を使えるのは、「ランキング」の役割"
-            "で、既製のモデルをそのまま使う場合 (似た写真を探す) だけです。"
+            f"「{DECISION_NAMES[kind]}」判断は、問題の設定では選べません。"
             "列の予測では、「量を決める」「対象を選ぶ」「振り分け"
             "る」のどれかにしてください"
         ))
@@ -1258,7 +1252,7 @@ def uplift_range(value: Any) -> list[dict]:
         確認 (数でないか -1 から 1 の外は error)
     """
     # 行動したとき − しないときの当たりの確率なので -1 から 1
-    found = []
+    found: list[dict] = []
     if not is_finite(value):
         found.append(finding("error", "action.decision",
                              "effect は有限の数か列の名前にしてください"))
@@ -1288,7 +1282,7 @@ def option_findings(decision: dict) -> list[dict]:
         ある)
     """
     # 手で書いたファイルの知らない項目と値 (空は既定) と, 向きの有無
-    found = []
+    found: list[dict] = []
     options = DECISION_OPTIONS.get(decision["type"], {})
     unknown = sorted(
         str(key) for key in decision
@@ -1344,7 +1338,7 @@ def amount_range(field: str, value: Any) -> list[dict]:
         確認 (範囲の外は error)
     """
     # 効果は 0 から 1, 今ある量は 0 以上, 他は正
-    found = []
+    found: list[dict] = []
     if not is_finite(value):
         found.append(finding("error", "action.decision",
                              f"{field} は有限の数か列の名前にしてください"))
@@ -1378,7 +1372,7 @@ def check_evaluation(problem: dict) -> list[dict]:
         確認
     """
     # 指標が役割, 正解の種類, タスクに合うか
-    found = []
+    found: list[dict] = []
     task = active_value(problem, f"{PART}.task")
     metric = active_value(problem, f"{PART}.evaluation.metric")
     if metric and not any(item["value"] == metric
@@ -1559,7 +1553,12 @@ def check(problem: dict) -> list[dict]:
     shape = check_shape(problem)
     if shape:
         return shape
-    found = check_missing(problem)
+    # 選べない作り方の案内は先頭 (古い答えでは, 学習しない作り方で問わ
+    # なかった問いが空のまま残るので, 受け渡しの文の初めの 3 件に入れる)
+    found: list[dict] = []
+    if get_value(problem, "ml.use") is True:
+        found += check_method(problem)
+    found += check_missing(problem)
     found += check_issue(problem)
     found += check_guard(problem)
     if get_value(problem, "ml.use") is True:
@@ -1573,8 +1572,6 @@ def check(problem: dict) -> list[dict]:
             found += check_rank(problem)
         if is_group_part(problem):
             found += check_group(problem)
-        if is_ready_group_part(problem):
-            found += check_group_k(problem)
         if is_anomaly_part(problem):
             found += check_anomaly(problem)
         if is_uplift_part(problem):
@@ -1583,8 +1580,6 @@ def check(problem: dict) -> list[dict]:
             found += check_price(problem)
         if is_demand_part(problem):
             found += check_demand(problem)
-        if is_search_part(problem):
-            found += search_findings(problem)
         found += check_part(problem)
         found += check_source(problem)
         found += check_policy_guards(problem)
@@ -1666,13 +1661,12 @@ def is_column_part(problem: dict) -> bool:
     Returns
     ----------
     column: bool
-        列の予測か (作り方が既製のモデルをそのままなら False)
+        列の予測か
     """
-    # 役割と正解の種類の答え (要らない問いの古い答えは除外). 既製の
-    # モデルをそのまま使う場合は学習しないので除外
+    # 役割と正解の種類の答え (要らない問いの古い答えは除外)
     column = active_value(problem, f"{PART}.role") == "predict" and (
         active_value(problem, f"{PART}.target.kind") == "column"
-    ) and active_value(problem, f"{PART}.method") != "pretrained"
+    )
 
     return column
 
@@ -1776,78 +1770,6 @@ def choice_label(
     return label
 
 
-def is_pretrained_part(problem: dict) -> bool:
-    """
-    役割が既製のモデルをそのまま使う予測, まとめるか並べる (予測する,
-    クラスタリングかランキングで, 作り方が既製のモデルをそのまま) かを返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (バージョン 2)
-
-    Returns
-    ----------
-    pretrained: bool
-        推論パッケージ作りに渡す値を問う役割か (出力の形と正解の種類は問わ
-        ない. 骨組みの書き出しが画像の分類か群か順位かを確かめる)
-    """
-    # 役割と作り方の答え (要らない問いの古い答えは除外)
-    pretrained = active_value(problem, f"{PART}.role") in (
-        "predict", "group", "rank"
-    ) and active_value(problem, f"{PART}.method") == "pretrained"
-
-    return pretrained
-
-
-def is_ready_group_part(problem: dict) -> bool:
-    """
-    役割が既製の埋め込みの群分け (クラスタリングで, 作り方が既製のモデルを
-    そのまま) かを返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (バージョン 2)
-
-    Returns
-    ----------
-    group: bool
-        既製の埋め込みの群分けの骨組みを書き出す役割か (出力の形は
-        問わない. 骨組みの書き出しが群かを確かめる)
-    """
-    # 役割と作り方の答え (要らない問いの古い答えは除外)
-    group = active_value(problem, f"{PART}.role") == "group" and (
-        active_value(problem, f"{PART}.method") == "pretrained"
-    )
-
-    return group
-
-
-def sha256_of(problem: dict) -> Optional[str]:
-    """
-    答えた既製のモデルの重みの hash を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (バージョン 2)
-
-    Returns
-    ----------
-    sha256: Optional[str]
-        前後の空白を除き小文字にした hash (要らない問いか, 答えていないか,
-        文字でないか, 空白だけの文字なら None)
-    """
-    # 手で書いた空の文字と空白だけの値も, 答えていない扱い. 大文字の 16 進
-    # は ML-Inference の記録 (小文字) と比べられるように小文字
-    value = active_value(problem, f"{PART}.ready.sha256")
-    sha256 = value.strip().lower() if isinstance(value, str) else None
-    sha256 = sha256 or None
-
-    return sha256
-
-
 def is_generate_part(problem: dict) -> bool:
     """
     役割が条件の無い生成 (生成で, 正解の種類が画像か表) かを返す関数
@@ -1894,87 +1816,9 @@ def is_policy_part(problem: dict) -> bool:
     return policy
 
 
-def is_search_part(problem: dict) -> bool:
-    """
-    役割が似た写真を探す (ランキングで, 作り方が既製のモデルをそのまま)
-    かを返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (バージョン 2)
-
-    Returns
-    ----------
-    search: bool
-        似た写真を探す骨組みを書き出す役割か (出力の形は問わない.
-        骨組みの書き出しが順位かを確かめる)
-    """
-    # 役割と作り方の答え (要らない問いの古い答えは除外)
-    search = active_value(problem, f"{PART}.role") == "rank" and (
-        active_value(problem, f"{PART}.method") == "pretrained"
-    )
-
-    return search
-
-
-def search_findings(problem: dict) -> list[dict]:
-    """
-    似た写真の検索の, 検索の判断の型, 件数と待ち時間の上限を確かめる関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (バージョン 2. ランキングで, 既製のモデルをそのまま)
-
-    Returns
-    ----------
-    found: list[dict]
-        確認 (検索の判断でない, 件数か上限の形のエラー, 書けない項目は
-        error)
-    """
-    # 型 (検索の判断だけ)
-    found: list[dict] = []
-    decision = active_value(problem, "action.decision")
-    if not isinstance(decision, dict):
-        return found
-    name = DECISION_NAMES["search"]
-    if decision.get("type") != "search":
-        found.append(finding(
-            "error", "action.decision",
-            f"似た写真を探す場合、判断は「{name}」(search) にしてください "
-            "(クエリの写真ごとに、登録した写真から見た目の近い順に K 件返す)"
-        ))
-        return found
-
-    # 件数は 1 以上の整数, 待ち時間の上限は正の数 (任意)
-    k = decision.get("k")
-    if k is None:
-        found.append(finding(
-            "error", "action.decision",
-            f"{name}判断の k (問いごとに返す件数) を書いてください"
-        ))
-    elif not is_finite_number(k) or not float(k).is_integer() or k < 1:
-        found.append(finding(
-            "error", "action.decision",
-            "返す件数 (k) は 1 以上の整数にしてください"
-        ))
-    limit = decision.get("max_latency_ms")
-    if limit is not None and (not is_finite_number(limit) or limit <= 0):
-        found.append(finding(
-            "error", "action.decision",
-            "待ち時間の上限 (max_latency_ms) はミリ秒の正の数にしてください"
-            " (無ければ空)"
-        ))
-    found += option_findings(decision)
-
-    return found
-
-
 def is_rank_part(problem: dict) -> bool:
     """
-    役割が学習して並べる (ランキングで, 作り方が既製のモデルをそのままで
-    ない) かを返す関数
+    役割が学習して並べる (ランキング) かを返す関数
 
     Parameters
     ----------
@@ -1987,10 +1831,8 @@ def is_rank_part(problem: dict) -> bool:
         ランキングの骨組みを書き出す役割か (出力の形は問わない. 骨組みの
         書き出しが順位かを確かめる)
     """
-    # 役割と作り方の答え (要らない問いの古い答えは除外)
-    rank = active_value(problem, f"{PART}.role") == "rank" and (
-        active_value(problem, f"{PART}.method") != "pretrained"
-    )
+    # 役割の答え (要らない問いの古い答えは除外)
+    rank = active_value(problem, f"{PART}.role") == "rank"
 
     return rank
 
@@ -2045,8 +1887,7 @@ def check_rank(problem: dict) -> list[dict]:
 
 def is_group_part(problem: dict) -> bool:
     """
-    役割が学習してまとめる (クラスタリングで, 作り方が既製のモデルをそのまま
-    でない) かを返す関数
+    役割が学習してまとめる (クラスタリング) かを返す関数
 
     Parameters
     ----------
@@ -2059,10 +1900,8 @@ def is_group_part(problem: dict) -> bool:
         群分けの骨組みを書き出す役割か (出力の形は問わない. 骨組みの
         書き出しが群かを確かめる)
     """
-    # 役割と作り方の答え (要らない問いの古い答えは除外)
-    group = active_value(problem, f"{PART}.role") == "group" and (
-        active_value(problem, f"{PART}.method") != "pretrained"
-    )
+    # 役割の答え (要らない問いの古い答えは除外)
+    group = active_value(problem, f"{PART}.role") == "group"
 
     return group
 
@@ -2153,8 +1992,7 @@ def check_group_k(problem: dict) -> list[dict]:
 
 def is_anomaly_part(problem: dict) -> bool:
     """
-    役割が異常の検知 (予測で, 正解の種類が異常. 作り方が既製の
-    モデルをそのままでない) かを返す関数
+    役割が異常の検知 (予測で, 正解の種類が異常) かを返す関数
 
     Parameters
     ----------
@@ -2167,10 +2005,9 @@ def is_anomaly_part(problem: dict) -> bool:
         異常の検知の骨組みを書き出す役割か (出力の形は問わない. 確認
         と骨組みの書き出しが度合いかを確かめる)
     """
-    # 役割, 正解の種類と作り方の答え (要らない問いの古い答えは除外)
+    # 役割と正解の種類の答え (要らない問いの古い答えは除外)
     anomaly = active_value(problem, f"{PART}.role") == "predict" and (
         active_value(problem, f"{PART}.target.kind") == "anomaly"
-        and active_value(problem, f"{PART}.method") != "pretrained"
     )
 
     return anomaly
@@ -2269,7 +2106,7 @@ def check_anomaly(problem: dict) -> list[dict]:
 def is_uplift_part(problem: dict) -> bool:
     """
     役割が効果の見積もり (効果の見積もりで, 方策でなく, 今ある記録から
-    効果を見積もる. 作り方が既製のモデルをそのままでない) かを返す関数
+    効果を見積もる) かを返す関数
 
     Parameters
     ----------
@@ -2291,8 +2128,7 @@ def is_uplift_part(problem: dict) -> bool:
 
 def is_logged_part(problem: dict) -> bool:
     """
-    役割が, 効果の見積もりで方策でなく今ある記録から学ぶ (作り方が既製
-    のモデルをそのままでない) かを返す関数
+    役割が, 効果の見積もりで方策でなく今ある記録から学ぶかを返す関数
 
     Parameters
     ----------
@@ -2304,11 +2140,10 @@ def is_logged_part(problem: dict) -> bool:
     logged: bool
         効果の見積もりか価格の最適化か
     """
-    # 役割, 方策か, 集め方と作り方の答え (要らない問いの古い答えは除外)
+    # 役割, 方策か, 集め方の答え (要らない問いの古い答えは除外)
     logged = active_value(problem, f"{PART}.role") == "effect" and (
         active_value(problem, f"{PART}.autonomous") is not True
         and active_value(problem, f"{PART}.collect") == "log"
-        and active_value(problem, f"{PART}.method") != "pretrained"
     )
 
     return logged
@@ -2727,8 +2562,8 @@ def is_finite_number(value: Any) -> bool:
 
 def is_demand_part(problem: dict) -> bool:
     """
-    役割が需要の予測と発注 (予測で, 正解の種類が先の期間の需要.
-    作り方が既製のモデルをそのままでない) かを返す関数
+    役割が需要の予測と発注 (予測で, 正解の種類が先の期間の需要) かを
+    返す関数
 
     Parameters
     ----------
@@ -2741,10 +2576,9 @@ def is_demand_part(problem: dict) -> bool:
         需要の予測と発注の骨組みを書き出す役割か (出力の形は問わ
         ない. 確認と骨組みの書き出しが分布かを確かめる)
     """
-    # 役割, 正解の種類と作り方の答え (要らない問いの古い答えは除外)
+    # 役割と正解の種類の答え (要らない問いの古い答えは除外)
     demand = active_value(problem, f"{PART}.role") == "predict" and (
         active_value(problem, f"{PART}.target.kind") == "demand"
-        and active_value(problem, f"{PART}.method") != "pretrained"
     )
 
     return demand
@@ -3006,7 +2840,7 @@ def check_v1(problem: dict) -> list[dict]:
         確認 (バージョン 1 の場所に残った指標は error)
     """
     # その他と, バージョン 2 で足した指標はバージョン 1 では知らない指標
-    found = []
+    found: list[dict] = []
     stale = problem.get("evaluation")
     metric = stale.get("metric") if isinstance(stale, dict) else None
     if metric in V1_METRICS:
@@ -3069,6 +2903,75 @@ def check_parts(problem: dict) -> list[dict]:
     return found
 
 
+def check_method(problem: dict) -> list[dict]:
+    """
+    古い問題の設定に残った, 選べない作り方 (学習しない作り方) の答えを
+    確かめる関数
+
+    答えは読めるまま残し, 別の作り方に読み替えない. 作り方を選び直す
+    までは書き出せない (雛形の型の判定も同じ文で止める)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (選べない作り方なら error 1 件)
+    """
+    # 選べない作り方の答えだけ
+    found: list[dict] = []
+    message = retired_method_message(problem)
+    if message is not None:
+        found.append(finding("error", f"{PART}.method", message))
+
+    return found
+
+
+def retired_method_message(problem: dict) -> Optional[str]:
+    """
+    作り方の答えが選べない作り方なら, 選び直すよう伝える文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    message: Optional[str]
+        選び直すよう伝える文 (選べる作り方か, 答えていなければ None)
+    """
+    # 規則は使わない出口か比べる相手へ. 既製のモデルは, 列の予測なら
+    # 重みを元に学ぶ作り方へ, 他の型は今書き出せる一から学習へ案内
+    method = active_value(problem, f"{PART}.method")
+    if method not in RETIRED_METHODS:
+        return None
+    message = (f"作り方の「{METHOD_NAMES[method]}」は選べなくなりました。"
+               "今の作り方の選択肢は、どれも学習する作り方です。作り方を"
+               "選び直してください。")
+    if method == "rule":
+        message += ("規則で足りると分かっているなら、「機械学習を使いますか」"
+                    "を「使わない」にしてください。規則と学習を比べたいなら、"
+                    "規則を「機械学習を使わない比べる相手」に書いて"
+                    "ください。")
+    elif is_column_part(problem):
+        message += ("既製のモデルを使うなら、その重みを元に学ぶ作り方 "
+                    f"({BASED_TEXT}) を選んでください。既製のモデルは、"
+                    "モデルの作成・選定の段階で選びます。ここで答えた既製の"
+                    "モデルの出どころ、名前、重みは使いません。")
+    else:
+        message += ("この役割で今書き出せるのは"
+                    f"「{METHOD_NAMES['scratch']}」だけです。"
+                    "作り方を選び直してください。"
+                    "ここで答えた既製のモデルの出どころ、名前、重みは"
+                    "使いません。")
+
+    return message
+
+
 def check_part(problem: dict) -> list[dict]:
     """
     役割と, 出力の形, 正解の種類, タスクの食い違いを確かめる関数
@@ -3084,7 +2987,7 @@ def check_part(problem: dict) -> list[dict]:
         確認
     """
     # 役割に合わない出力の形と正解の種類 (選択肢に無い値)
-    found = []
+    found: list[dict] = []
     for key, choices in ((f"{PART}.output", OUTPUTS),
                          (f"{PART}.target.kind", TARGET_KINDS)):
         value = active_value(problem, key)
@@ -3106,15 +3009,6 @@ def check_part(problem: dict) -> list[dict]:
             f"環境の登録名 {env_id} は Gymnasium の登録名の形 (CartPole-v1、"
             "ALE/Pong-v5 など。英数字と _ . -。前に名前空間の namespace/ と、"
             "読み込むモジュールの module: を付けてよい) で書いてください"
-        ))
-
-    # 既製のモデルの重みの hash の形 (推論パッケージ作りが読んだ重みと比べるため)
-    sha256 = sha256_of(problem)
-    if sha256 is not None and not SHA256.fullmatch(sha256):
-        found.append(finding(
-            "error", f"{PART}.ready.sha256",
-            f"重みの hash {sha256} は SHA-256 の 16 進の 64 文字で書いて"
-            "ください (分からなければ空のまま)"
         ))
 
     # 列の予測の正解の種類と出力の形 (表の列はクラスか値か分布)
@@ -3367,7 +3261,7 @@ def chain_shape(problem: dict) -> list[dict]:
         確認 (error. 崩れていれば他の確認はしない)
     """
     # 段の名前 (空, 文字でない, 重なる)
-    found = []
+    found: list[dict] = []
     seen: list[str] = []
     for index, part in enumerate(parts_of(problem)):
         key = f"ml.parts.{index}.id"
@@ -3425,7 +3319,7 @@ def chained_check(problem: dict) -> list[dict]:
     # 1 つの答えの確認は最後の段から. 最後でない段の action.current は段の
     # 比べる相手
     count = len(parts_of(problem))
-    found = []
+    found: list[dict] = []
     for index in range(count):
         name = part_name(problem, index)
         for item in check(unlinked_unused(problem, index)):
@@ -3471,7 +3365,7 @@ def chain_findings(problem: dict) -> list[dict]:
     # 最終の答えを決める段 (空, 知らない段, 最後の段でない)
     count = len(parts_of(problem))
     names = [part_name(problem, index) for index in range(count)]
-    found = []
+    found: list[dict] = []
     final = get_value(problem, "action.part")
     if get_value(problem, "ml.use") is not True:
         return found
@@ -3575,7 +3469,7 @@ def link_findings(
     projected = part_problem(problem, index)
     usable = active_value(projected, "information.columns") or []
     own = part_outputs(problem, index)
-    found = []
+    found: list[dict] = []
     columns: list[str] = []
     for link in links:
         source, output, column = (link["part"].strip(),

@@ -4,10 +4,9 @@ import pytest
 
 from ml_quest import (
     METHODS, ROLES, TARGET_KINDS, answer, check, example_problem, handoff,
-    new_problem, skeleton_type, stage_needs
+    new_problem, stage_needs
 )
-from ml_quest.check import is_pretrained_part
-from ml_quest.handoff import ready_of
+from ml_quest.problem import set_value
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -76,12 +75,6 @@ def test_stage_needs_parts() -> None:
     cases = [
         ({}, [True, True, True, True], True),
         ({f"{PART}.target.kind": "mask"}, [True, True, True, True], True),
-        ({f"{PART}.method": "pretrained", f"{PART}.target.kind": "mask"},
-         [False, False, False, True], False),
-        ({f"{PART}.role": "group", f"{PART}.method": "pretrained"},
-         [False, False, False, True], False),
-        ({f"{PART}.role": "rank", f"{PART}.method": "pretrained"},
-         [False, False, False, True], False),
         ({f"{PART}.role": "effect", f"{PART}.autonomous": True},
          [False, True, True, True], True),
         ({f"{PART}.target.kind": "anomaly", f"{PART}.anomaly.score":
@@ -148,17 +141,15 @@ def test_handoff_needs() -> None:
     """
     # 見本のうち機械学習を使うもの
     for name in ("総菜を作る量", "解約の引き止め",
-                 "写真の仕分け (既製のモデル)",
-                 "商品の写真のグループ分け (既製の埋め込み)",
-                 "似た商品の写真を探す (既製の埋め込み)"):
+                 "図形の写真の仕分け (自前の学習)"):
         problem = example_problem(name)
         assert handoff(problem)["needs"] == stage_needs(problem), name
 
 
-def test_pretrained_part_forms_agree() -> None:
+def test_every_method_trains() -> None:
     """
-    既製のモデルをそのまま使う役割の 3 つの式が同じ問題を選ぶことを
-    役割の全ての組で確かめる関数
+    機械学習を使う問題では, 役割, 作り方, 正解の種類のどの組でも推論が
+    学習を要することを確かめる関数
 
     Parameters
     ----------
@@ -170,22 +161,40 @@ def test_pretrained_part_forms_agree() -> None:
     """
     # 役割, 作り方, 正解の種類の全ての組 (機械学習を使う問題で)
     base = example_problem("総菜を作る量")
-    roles = [item["value"] if isinstance(item, dict) else item
-             for item in ROLES]
-    methods = [item["value"] if isinstance(item, dict) else item
-               for item in METHODS]
-    kinds = [item["value"] if isinstance(item, dict) else item
-             for item in TARGET_KINDS]
+    roles = [item["value"] for item in ROLES]
+    methods = [item["value"] for item in METHODS]
+    kinds = [item["value"] for item in TARGET_KINDS]
     assert roles and methods and kinds
     for role, method, kind in product(roles, methods, kinds):
         problem = with_answers(base, {f"{PART}.role": role,
                                       f"{PART}.method": method,
                                       f"{PART}.target.kind": kind})
-        by_pretrained = is_pretrained_part(problem)
-        # ready_of は is_pretrained_part を使う構造上同じ式
-        by_ready = ready_of(problem) is not None
-        by_type = skeleton_type(problem) in ("ready", "group_ready",
-                                             "search")
-        assert by_pretrained == by_ready == by_type, (role, method, kind)
-        assert (stage_needs(problem)["infer"]["training"]
-                is not by_pretrained)
+        needs = stage_needs(problem)
+        assert needs["infer"] == {"needed": True, "training": True}, (
+            role, method, kind
+        )
+        assert needs["train"]["needed"], (role, method, kind)
+
+
+def test_retired_method_needs() -> None:
+    """
+    選べない作り方 (規則と既製のモデルをそのまま) の答えが残った古い問題
+    でも, 段階を要らないとしないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 手で書いた古い答え (answer は選択肢に無い値を断るので直に書く)
+    for role in ("predict", "group", "rank"):
+        for method in ("rule", "pretrained"):
+            problem = with_answers(example_problem("総菜を作る量"),
+                                   {f"{PART}.role": role})
+            set_value(problem, f"{PART}.method", method)
+            assert stage_needs(problem) == needs_of([True] * 4, True), (
+                role, method
+            )

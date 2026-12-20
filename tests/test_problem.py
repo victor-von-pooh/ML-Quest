@@ -84,14 +84,11 @@ def test_examples_make_project(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 見本ごとに書き出すスクリプト (既製のモデルは学習せず推論パッケージを作る)
+    # 見本ごとに書き出すスクリプト (どの見本も学習する)
     scripts = {
         "総菜を作る量": "train.py", "解約の引き止め": "train.py",
         "図形の写真の仕分け (自前の学習)": "train.py",
         "クーポンを配る相手 (効果の見積もり)": "train.py",
-        "写真の仕分け (既製のモデル)": "bundle.py",
-        "商品の写真のグループ分け (既製の埋め込み)": "bundle.py",
-        "似た商品の写真を探す (既製の埋め込み)": "bundle.py",
     }
     exit_only = "問い合わせの振り分け (機械学習なし)"
     assert set(EXAMPLES) == {*scripts, exit_only}
@@ -1047,9 +1044,10 @@ def test_decision_choices() -> None:
     None
     """
     # 欄は型ごとの損得の項目と選んで書く項目のちょうど全て (列の予測は
-    # 配る判断, 値段の判断, 発注の判断と検索の判断の他, 効果の見積もりは
-    # 配る判断だけ, 価格の最適化は値段の判断だけ, 需要の予測と発注
-    # は発注の判断だけ, 似た写真を探すは検索の判断だけ)
+    # 配る判断, 値段の判断, 発注の判断の他, 効果の見積もりは配る判断だけ,
+    # 価格の最適化は値段の判断だけ, 需要の予測と発注は発注の判断だけ.
+    # ML-Inference の検索の推論パッケージの判断 (search) はどの役割でも
+    # 選べない)
     problem = example_problem("解約の引き止め")
     item = next(q for q in questions(problem) if q["id"] == "action.decision")
     kinds = {choice["value"]: choice for choice in item["choices"]}
@@ -1072,11 +1070,14 @@ def test_decision_choices() -> None:
     item = next(q for q in questions(problem) if q["id"] == "action.decision")
     kinds |= {choice["value"]: choice for choice in item["choices"]}
     assert [choice["value"] for choice in item["choices"]] == ["order"]
-    problem = example_problem("似た商品の写真を探す (既製の埋め込み)")
-    item = next(q for q in questions(problem) if q["id"] == "action.decision")
-    kinds |= {choice["value"]: choice for choice in item["choices"]}
-    assert [choice["value"] for choice in item["choices"]] == ["search"]
+    problem = answer(example_problem("解約の引き止め"), "ml.parts.0.role",
+                     "rank")
+    assert not any(q["applies"] for q in questions(problem)
+                   if q["id"] == "action.decision")
     for kind, required in DECISION_FIELDS.items():
+        if kind == "search":
+            assert kind not in kinds
+            continue
         fields = {field["key"]: field for field in kinds[kind]["fields"]}
         options = DECISION_OPTIONS.get(kind, {})
         assert set(fields) == set(required) | set(options)

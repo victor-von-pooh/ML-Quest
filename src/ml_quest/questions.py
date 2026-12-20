@@ -4,8 +4,8 @@ from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
     DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
     EFFECT_UNIT_NAMES, GROUP_STABILITY_NAMES, METHOD_NAMES, METRIC_NAMES,
-    OUTPUT_NAMES, ROLE_NAMES, TASK_NAMES, UPLIFT_LEARNER_NAMES,
-    UPLIFT_OUTCOME_NAMES
+    OUTPUT_NAMES, RETIRED_METHODS, ROLE_NAMES, TASK_NAMES,
+    UPLIFT_LEARNER_NAMES, UPLIFT_OUTCOME_NAMES
 )
 
 # 意思決定の欄の名前 (問いの欄の題の頭に使う)
@@ -32,30 +32,22 @@ USES_ML = {"id": "ml.use", "equals": True}
 # 役割の場所 (1 つの段に役割は 1 つ. 問いの識別子は並びの番号を持つ)
 PART = "ml.parts.0"
 
-# 作り方が既製のモデルをそのまま (学習しない) か
-PRETRAINED = {"id": f"{PART}.method", "equals": "pretrained"}
-
 # 異常の検知の, 度合いの決め方が距離 (学習しない) か
 DISTANCE = [{"id": f"{PART}.role", "equals": "predict"},
             {"id": f"{PART}.target.kind", "equals": "anomaly"},
             {"id": f"{PART}.anomaly.score", "equals": "distance"}]
 
-# 学習する場合だけの問い (最良を選ぶ指標). 既製のモデルをそのまま使う場合
-# と, 異常の検知の距離に基づく度合いは学習しない
-TRAINED = [USES_ML, {"none": [PRETRAINED]},
-           {"any": [{"none": [item]} for item in DISTANCE]}]
+# 学習する場合だけの問い (最良を選ぶ指標). 異常の検知の距離に基づく度合い
+# は学習しない
+TRAINED = [USES_ML, {"any": [{"none": [item]} for item in DISTANCE]}]
 
-# 予測で, 正解の種類が表の列 (列の予測) の場合だけの問い. 既製のモデル
-# をそのまま使う場合は学習もデータの分析もしないので含めない
+# 予測で, 正解の種類が表の列 (列の予測) の場合だけの問い
 COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
-                 {"id": f"{PART}.target.kind", "equals": "column"},
-                 {"none": [PRETRAINED]}]
+                 {"id": f"{PART}.target.kind", "equals": "column"}]
 
-# 異常の検知 (予測で, 正解の種類が異常) の場合だけの問い. 既製の
-# モデルをそのまま使う場合は骨組みが無いので含めない
+# 異常の検知 (予測で, 正解の種類が異常) の場合だけの問い
 ANOMALY = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
-           {"id": f"{PART}.target.kind", "equals": "anomaly"},
-           {"none": [PRETRAINED]}]
+           {"id": f"{PART}.target.kind", "equals": "anomaly"}]
 
 # 異常の検知の度合いの決め方
 ANOMALY_SCORES = [
@@ -71,12 +63,10 @@ ANOMALY_ASSIGNED = ("split", "score", "anomaly", "rank", "column",
                     "column_share")
 
 # 効果の見積もりで, 強化学習でなく, 今ある記録から学ぶ場合
-# だけの問い (記録で変えたもの. 既製のモデルをそのまま使う場合は骨組みが
-# 無いので含めない)
+# だけの問い (記録で変えたもの)
 LOGGED = [USES_ML, {"id": f"{PART}.role", "equals": "effect"},
           {"none": [{"id": f"{PART}.autonomous", "equals": True}]},
-          {"id": f"{PART}.collect", "equals": "log"},
-          {"none": [PRETRAINED]}]
+          {"id": f"{PART}.collect", "equals": "log"}]
 
 # 今ある記録で変えたもの (答えなければ配ったか)
 VARIED = [
@@ -110,10 +100,9 @@ PRICE_ASSIGNED = ("split", "rows", "current_price", "cost", "change",
                   "price_raw")
 
 # 予測で, 正解の種類が先の期間の需要 (需要の予測と発注) の場合
-# だけの問い. 既製のモデルをそのまま使う場合は骨組みが無いので含めない
+# だけの問い
 DEMAND = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
-          {"id": f"{PART}.target.kind", "equals": "demand"},
-          {"none": [PRETRAINED]}]
+          {"id": f"{PART}.target.kind", "equals": "demand"}]
 
 # 需要の予測と発注の商品の id の列と日付の列にできない名前 (発注の数の
 # 表の他の列. ML-Inference の需要の推論パッケージが読む demand_orders.csv の列)
@@ -145,15 +134,6 @@ UPLIFT_LEARNERS = [
 # 効果の見積もりの行の id の列にできない名前 (行ごとの効果の表の他の列)
 UPLIFT_ASSIGNED = ("split", "effect", "treated", "control", "treatment",
                    "outcome")
-
-# 予測かクラスタリングで, 既製のモデルをそのまま使う場合だけの問い (推論パッケージ
-# づくりに渡す値. まとめるは既製のモデルの埋め込みで群を作る)
-READY = [USES_ML, {"id": f"{PART}.role", "in": ["predict", "group", "rank"]},
-         PRETRAINED]
-
-# 似た写真を探す (ランキングで, 作り方が既製のモデルをそのまま) の場合だけの
-# 問い (検索の判断)
-SEARCH = [USES_ML, {"id": f"{PART}.role", "equals": "rank"}, PRETRAINED]
 
 # 1 件の中身で学ぶデータの, ML-EDA の読み込みの名前と入力の種類 (ML-EDA の
 # kind. 食い違いはテストで確かめる)
@@ -339,42 +319,29 @@ TARGET_KINDS = [
      "roles": ["predict"]},
 ]
 
-# 作り方
-METHODS = [
-    {"value": "rule", "label": f"{METHOD_NAMES['rule']} (機械学習でない)"},
-    {"value": "pretrained", "label": f"{METHOD_NAMES['pretrained']} (指示、"
-     "例、検索を足す)"},
-    *({"value": value, "label": METHOD_NAMES[value]}
-      for value in ("head", "partial", "finetune", "scratch")),
-]
+# 作り方 (どれも学習する. 既製のモデルは, 重みを元に学ぶ作り方で使う)
+METHODS = [{"value": value, "label": name}
+           for value, name in METHOD_NAMES.items()
+           if value not in RETIRED_METHODS]
 
-# 既製のモデルの出どころ (ML-Inference の READY_LIBRARIES の名前)
-READY_LIBRARIES = [
-    {"value": "torchvision", "label": "torchvision (画像の分類の学習済みの"
-     "重み)"},
-]
+# 既製のモデルの重みを元に学ぶ作り方と, 画面の文に並べる名前
+BASED_METHODS = ("head", "partial", "finetune")
+BASED_TEXT = "".join(f"「{METHOD_NAMES[value]}」"
+                      for value in BASED_METHODS)
 
 # 効果の見積もりの役割の場合だけの問い
 EFFECT = [USES_ML, {"id": f"{PART}.role", "equals": "effect"}]
 
-# ランキングで学習する場合だけの問い (反応の表の列と, 並べる件数). 既製の
-# モデルをそのまま使う場合は骨組みが無いので含めない
-RANK = [USES_ML, {"id": f"{PART}.role", "equals": "rank"},
-        {"none": [PRETRAINED]}]
+# ランキングの場合だけの問い (反応の表の列と, 並べる件数)
+RANK = [USES_ML, {"id": f"{PART}.role", "equals": "rank"}]
 
-# クラスタリングで学習する場合だけの問い (群を作る列, 群の数, 安定性の数え方).
-# 既製のモデルをそのまま使う場合は骨組みが無いので含めない
-GROUP = [USES_ML, {"id": f"{PART}.role", "equals": "group"},
-         {"none": [PRETRAINED]}]
-
-# クラスタリングの, 作り方に依らない問い (群の数と安定性の数え方. 既製の埋め込み
-# の群分けも群の中心を作り直して数える)
-GROUP_ANY = [USES_ML, {"id": f"{PART}.role", "equals": "group"}]
+# クラスタリングの場合だけの問い (群を作る列, 群の数, 安定性の数え方)
+GROUP = [USES_ML, {"id": f"{PART}.role", "equals": "group"}]
 
 # 使えるデータの列を問う場合 (列の予測と異常の検知と, ランキングかクラスタリングで
 # 学習する場合と, 効果の見積もりと, 価格の最適化)
 COLUMNS_ASKED = [{"any": [
-    {"all": [USES_ML, {"none": [PRETRAINED]},
+    {"all": [USES_ML,
              {"id": f"{PART}.role", "in": ["predict", "rank", "group"]},
              {"any": [{"id": f"{PART}.role", "in": ["rank", "group"]},
                       {"id": f"{PART}.target.kind",
@@ -385,7 +352,7 @@ COLUMNS_ASKED = [{"any": [
 # 意思決定の型と損得を問う場合 (列の予測と, 効果の見積もりと, 価格の最適化
 # と, 需要の予測と発注)
 DECIDED = [{"any": [{"all": COLUMN_TARGET}, {"all": LOGGED},
-                    {"all": DEMAND}, {"all": SEARCH}]}]
+                    {"all": DEMAND}]}]
 
 # 結論の文に使う言葉を問う場合 (意思決定がある問題. 意思決定しないと
 # 答えた問題には問わない)
@@ -545,16 +512,6 @@ DECISION_TYPES = [
          {"key": "max_order", "required": True,
           "label": f"{FIELDS['max_order']} (ガードレール指標。保管場所の"
                    "上限。0 以上の数)"},
-     ]},
-    {"value": "search",
-     "label": f"{DECISION_TYPE_NAMES['search']} (クエリの写真に似た写真)",
-     "fits": [{"role": "rank", "methods": ["pretrained"]}], "fields": [
-         {"key": "k", "required": True,
-          "label": f"{FIELDS['k']} (問いごとの K。1 以上の整数。Recall@K と "
-                   "NDCG@K もこの K で数える)"},
-         {"key": "max_latency_ms", "required": False,
-          "label": f"{FIELDS['max_latency_ms']} (1 件のクエリ。ガードレール"
-                   "指標。ミリ秒の正の数。任意)"},
      ]},
 ]
 
@@ -726,8 +683,9 @@ METRIC_SHARED_NOTES = {
             "変わります。",
 }
 
-# 最良を選ぶ指標の表 (METRICS) に行は無いが, 雛形が評価に書く指標の
-# 意味の文 (METRIC_NAMES にある名前). 選べない指標なので合う課題は持たない
+# 最良を選ぶ指標の表 (METRICS) に行は無いが, 雛形か ML-Inference の検索の
+# 推論パッケージ (ndcg_at_k) が評価に書く指標の意味の文 (METRIC_NAMES にある
+# 名前). 選べない指標なので合う課題は持たない
 METRIC_EXTRA_NOTES = {
     "ari": "作り直したグループとの一致度。1 は同じグループ、0 は偶然と"
            "同じ。",
@@ -741,9 +699,9 @@ METRIC_EXTRA_NOTES = {
                         "から 1。",
 }
 
-# METRIC_EXTRA_NOTES の指標の良い向き (higher か lower). 雛形が評価の
-# better に書く向きと同じ (結果を読む画面が, 選べる指標と同じく表から
-# 向きを添えるため)
+# METRIC_EXTRA_NOTES の指標の良い向き (higher か lower). 評価の better に
+# 書く向きと同じ (結果を読む画面が, 選べる指標と同じく表から向きを添える
+# ため)
 METRIC_EXTRA_BETTER = {
     "ari": "higher", "ari_min": "higher", "ndcg_at_k": "higher",
     "uplift_at_k": "higher", "presentation_auc": "higher",
@@ -901,8 +859,11 @@ QUESTIONS: list[dict[str, Any]] = [
     # 5. 機械学習の役割
     {"id": "ml.use", "section": 5, "kind": "boolean", "required": True,
      "title": "機械学習を使いますか",
-     "help": "分解した手のうち、機械学習でしか手伝えないものがあるか。ルールや集計、今のやり方の改善で足りるなら、使わないで終えてよい"
-             "です。"},
+     "help": "分解した手のうち、機械学習でしか手伝えないものがあるか。"
+             "「使わない」は、ルールや集計、今のやり方の改善で足りると"
+             "分かっているときの答えです。今のやり方で足りるかを確かめたい"
+             "なら「使う」と答え、今のやり方の答えを比べる相手として入れて"
+             "ください。学習・評価の段階で、今のやり方とも比べます。"},
     {"id": "ml.reason", "section": 5, "kind": "text", "required": True,
      "title": "そう決めた理由は何ですか",
      "help": "使う場合は、今のやり方やルールで足りない理由。使わない場合は、"
@@ -950,8 +911,12 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.method", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": METHODS,
      "title": "どう作りますか (作り方)",
-     "help": "規則と既製のモデルから試し、足りなければ学習を足します。学習しないなら、モデルの作成・選定と学習・評価の段階を通りません。"
-             "例: 表の予測は一から学習、少ない画像は既製の特徴の上に頭だけ。"},
+     "help": "どの作り方も学習します。既製のモデルを使うなら、その重みを"
+             f"元に学ぶ作り方 ({BASED_TEXT}) を選びます。重みを元に学ぶ"
+             "作り方で書き出せるのは、「予測する」で正解の種類が表の列の"
+             "場合だけです。例: 表の予測は"
+             f"「{METHOD_NAMES['scratch']}」、少ない画像の分類は"
+             f"「{METHOD_NAMES['head']}」。"},
     {"id": f"{PART}.target.kind", "section": 5, "kind": "choice",
      "required": True,
      "when": [USES_ML, {"id": f"{PART}.role",
@@ -961,27 +926,6 @@ QUESTIONS: list[dict[str, Any]] = [
              "く、時刻をずらして作る値 (3 日後の降水量など) も「表の列」を選"
              "びます。元の列 (降水量) を目的変数にして時系列の予測で何期先かを"
              "答えると、データの分析の段階で先の値の列を作ります。"},
-    {"id": f"{PART}.ready.library", "section": 5, "kind": "choice",
-     "required": True, "when": READY, "choices": READY_LIBRARIES,
-     "title": "既製のモデルはどこのものですか (出どころ)",
-     "help": "学習済みの重みを配っているライブラリ。今は torchvision の画像"
-             "の分類だけ。"},
-    {"id": f"{PART}.ready.model", "section": 5, "kind": "text",
-     "required": True, "when": READY, "title": "既製のモデルの名前は何ですか",
-     "help": "出どころでのモデルの名前。例: resnet18 (torchvision)。"},
-    {"id": f"{PART}.ready.weights", "section": 5, "kind": "text",
-     "required": True, "when": READY, "title": "重みの名前 (バージョン) は何ですか",
-     "help": "出どころでの学習済みの重みの名前。名前ごとに重みが決まる。例: IMAGENET1K_V1 (torchvision の I"
-             "mageNet で学んだ重み)。DEFAULT と書くと、推論パッケージを作るときの出どころの既定の重みを使い、"
-             "推論パッケージにはそのバージョンの名前"
-             " (IMAGENET1K_V1 など) を残します。出どころの既定が変わると別の重みになるので、"
-             "決まった重みを使うならバージョンまで書きます。"},
-    {"id": f"{PART}.ready.sha256", "section": 5, "kind": "text",
-     "required": False, "when": READY,
-     "title": "重みの hash (SHA-256) は何ですか (決めておくなら)",
-     "help": "書くと、推論パッケージを作るときに読んだ重みの hash と比べ、違えば作りません。"
-             "16 進の 64 文字。分からなければ空のまま"
-             " (推論パッケージを作ると求めた hash が出るので、それを書くと次から同じ重みに固定できる)。"},
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
@@ -1084,14 +1028,13 @@ QUESTIONS: list[dict[str, Any]] = [
              "グループ分けには使いません。group、split という名前の列は"
              "使えません。例: customer_id。"},
     {"id": f"{PART}.group.k", "section": 5, "kind": "number",
-     "required": True, "when": GROUP_ANY,
+     "required": True, "when": GROUP,
      "title": "いくつのグループに分けますか",
      "help": "2 以上の整数。人が見分けて扱える数にします。分からなければ "
-             "4 などで始めます。その後、学習の段階 (既製の埋め込みでは推論"
-             "パッケージの作成) で config の group.k を変え、グループの"
-             "まとまりと安定性を比べます。"},
+             "4 などで始めます。その後、学習の段階で config の group.k を"
+             "変え、グループのまとまりと安定性を比べます。"},
     {"id": f"{PART}.group.stability", "section": 5, "kind": "choice",
-     "required": True, "when": GROUP_ANY, "choices": GROUP_STABILITIES,
+     "required": True, "when": GROUP, "choices": GROUP_STABILITIES,
      "title": "グループの安定性はどう作り直して数えますか",
      "help": "作り直したグループと元のグループの一致度を、"
              f"{METRIC_NAMES['ari']} で求めます (1 は同じグループ、0 は偶然"
@@ -1416,7 +1359,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "ml.constraints", "section": 7, "kind": "list",
      "required": False, "when": USES_ML,
      "title": "機械学習の仕組みが守る制約は何ですか",
-     "help": "1 行に 1 つ。作り方 (既製のモデル、外のサービス) を選ぶ前に決めます。例: データを社外に出せない、商用で使える"
+     "help": "1 行に 1 つ。作り方 (既製のモデルの重みを使うかなど) を選ぶ前に決めます。例: データを社外に出せない、商用で使える"
              "ライセンスだけ、1 件 1 秒以内に返す、手元の計算機で動く。"},
     {"id": "ml.gpu", "section": 7, "kind": "boolean", "required": False,
      "when": USES_ML, "title": "GPU (CUDA) が必要ですか",
@@ -1555,8 +1498,8 @@ QUESTIONS: list[dict[str, Any]] = [
 ]
 
 # 1 行の名前で答える文の問い (人や部署, 数字と単位, 処理と指標と環境と
-# 信号の名前, クラス, 比べる相手, 頻度, 決めた行動, 既製のモデルと重みの
-# 名前と hash). 他の文の問いは複数行
+# 信号の名前, クラス, 比べる相手, 頻度, 決めた行動). 他の文の問いは
+# 複数行
 ONE_LINE = {
     "issue.owner", "issue.kpi.name", "issue.kpi.unit", "issue.guard.name",
     "issue.guard.unit", "action.who", "action.when",
@@ -1565,7 +1508,6 @@ ONE_LINE = {
     f"{PART}.baseline", f"{PART}.policy.fallback_action",
     f"{PART}.policy.safety_key", f"{PART}.policy.approver",
     f"{PART}.evaluation.name", "operation.review", "operation.approver",
-    f"{PART}.ready.model", f"{PART}.ready.weights", f"{PART}.ready.sha256",
 }
 
 # 任意でも, 流れの中で一度は問う問い. 飛ばすと, 使う人が気付かないまま

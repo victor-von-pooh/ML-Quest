@@ -162,17 +162,6 @@ def test_scope_without_ml() -> None:
     assert conclusion_scope(None) is None
 
 
-def test_scope_pretrained_is_batch() -> None:
-    """
-    既製のモデルをそのまま使う予測は, 時系列でなくまとめて振り分けた結果
-    になることを確かめる関数
-    """
-    # 写真の仕分け (既製のモデル)
-    problem = example_problem("写真の仕分け (既製のモデル)")
-    assert problem["ml"]["parts"][0]["method"] == "pretrained"
-    assert conclusion_scope(problem)["scope"] == "batch"
-
-
 def test_scope_version1() -> None:
     """
     バージョン 1 の問題の設定でも, 移してから結論の型を決めることを確かめる

@@ -18,9 +18,6 @@ EXAMPLE_TYPES = {
     "解約の引き止め": "classification",
     "図形の写真の仕分け (自前の学習)": "classification",
     "クーポンを配る相手 (効果の見積もり)": "uplift",
-    "写真の仕分け (既製のモデル)": "ready_classification",
-    "商品の写真のグループ分け (既製の埋め込み)": "ready_clustering",
-    "似た商品の写真を探す (既製の埋め込み)": "ready_search",
 }
 
 
@@ -365,12 +362,10 @@ def test_shown_texts() -> None:
     ]
     assert "行動: 人が決める" in types["uplift"]["shown"]
 
-    # 正解を使わない型は「正解: 使わない」. 画像分類は正解の種類を出さない
-    ready = types["ready_classification"]["shown"]
-    assert "正解: 使わない" in ready
-    assert not any(text.startswith("正解の種類") for text in ready)
-    assert "target.kind" in types["ready_classification"]["answers"]
+    # どの型も学習するので, 作り方は学習する作り方
     for item in types.values():
+        assert item["answers"]["method"] in ("head", "partial", "finetune",
+                                             "scratch")
         assert item["description"].endswith("。")
         assert not any(text.startswith("正解の出どころ: 無い")
                        for text in item["shown"])

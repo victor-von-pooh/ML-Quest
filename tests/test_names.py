@@ -20,6 +20,7 @@ from ml_quest import (
 )
 from ml_quest.names import METRIC_NAMES as NAMES_METRICS
 from ml_quest.names import OUTPUT_NAMES as NAMES_OUTPUTS
+from ml_quest.names import RETIRED_METHODS
 from ml_quest.names import ROLE_NAMES as NAMES_ROLES
 from ml_quest.names import TASK_NAMES as NAMES_TASKS
 from ml_quest.check import PART_TASKS
@@ -38,8 +39,6 @@ SKELETON_TEXTS = [
     ("skeleton", "METRIC_COMMON", ("rmse",)),
     ("rank_skeleton", "RANK_HEAD", ("recall_at_k", "ndcg")),
     ("rank_skeleton", "RANK_MAIN", ("recall_at_k", "ndcg")),
-    ("search_skeleton", "SEARCH_HEAD", ("recall_at_k", "ndcg_at_k")),
-    ("search_skeleton", "SEARCH_MAIN", ("recall_at_k", "ndcg_at_k")),
     ("price_skeleton", "PRICE_HEAD", ("mae", "rmse")),
     ("price_skeleton", "PRICE_MAIN", ("mae",)),
     ("demand_skeleton", "DEMAND_HEAD", ("mae",)),
@@ -51,9 +50,6 @@ SKELETON_TEXTS = [
     ("group_skeleton", "GROUP_HEAD", ("silhouette", "ari")),
     ("group_skeleton", "GROUP_CLUSTER", ("silhouette", "ari")),
     ("group_skeleton", "GROUP_MAIN", ("silhouette", "ari")),
-    ("ready_group_skeleton", "GROUP_CLUSTER", ("silhouette", "ari")),
-    ("ready_group_skeleton", "READY_GROUP_HEAD", ("silhouette", "ari")),
-    ("ready_group_skeleton", "READY_GROUP_MAIN", ("silhouette",)),
     ("generate_skeleton", "GENERATE_HEAD", ("fid",)),
     ("generate_skeleton", "GENERATE_MAIN", ("fid",)),
     ("generate_skeleton", "GENERATE_FID_EVERY", ("fid",)),
@@ -282,7 +278,11 @@ def test_choices_use_new_names():
         (QUESTIONS_MODULE.GROUP_STABILITIES, ml_quest.GROUP_STABILITY_NAMES),
     ]
     for choices, names in starts:
-        assert [item["value"] for item in choices] == list(names)
+        # 作り方の名前の表は, 選べない作り方の名前も持つ
+        values = [value for value in names
+                  if names is not ml_quest.METHOD_NAMES
+                  or value not in RETIRED_METHODS]
+        assert [item["value"] for item in choices] == values
         for item in choices:
             name = names[item["value"]]
             assert item["label"] == name or item["label"].startswith(
@@ -318,13 +318,16 @@ def test_decision_fields_use_names():
 
 def test_decision_types_use_names():
     """
-    意思決定の型の選択肢は, 型の名前で始め, 名前の表と同じ型を並べる
+    意思決定の型の選択肢は, 型の名前で始め, 名前の表と同じ型を並べる.
+    ML-Inference の検索の推論パッケージの判断 (search) は名前だけを持ち,
+    選択肢には無い
     """
     from ml_quest.questions import DECISION_TYPES
 
-    assert [kind["value"] for kind in DECISION_TYPES] == list(
-        ml_quest.DECISION_TYPE_NAMES
-    )
+    assert [kind["value"] for kind in DECISION_TYPES] == [
+        kind for kind in ml_quest.DECISION_TYPE_NAMES if kind != "search"
+    ]
+    assert "search" in ml_quest.DECISION_TYPE_NAMES
     for kind in DECISION_TYPES:
         name = ml_quest.DECISION_TYPE_NAMES[kind["value"]]
         assert kind["label"].startswith(f"{name} ("), kind["label"]

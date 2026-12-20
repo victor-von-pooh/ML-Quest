@@ -256,9 +256,8 @@ def test_rank_questions() -> None:
     assert f"{PART}.target.column" not in shown
     assert shown[f"{PART}.rank.reaction"]["required"] is False
 
-    # 列の予測と, 既製のモデルをそのまま使うランキングでは問わない
-    for other in (example_problem("総菜を作る量"),
-                  answer(problem, f"{PART}.method", "pretrained")):
+    # 列の予測では問わない
+    for other in (example_problem("総菜を作る量"),):
         asked = {item["id"] for item in questions(other)
                   if item["applies"]}
         assert f"{PART}.rank.user" not in asked
@@ -345,13 +344,15 @@ def test_rank_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 表でないデータと, 既製のモデルをそのまま使う並べる
+    # 表でないデータと, 古い問題の設定に残った選べない作り方 (既製の
+    # モデルをそのまま)
     images = rank_problem()
     images["data"] = {"source": str(tmp_path / "images"),
                       "loader": "image_folder"}
-    ready = answer(rank_problem(), f"{PART}.method", "pretrained")
+    old = rank_problem()
+    old["ml"]["parts"][0]["method"] = "pretrained"
     for problem, words in ((images, "表として読んでいません"),
-                           (ready, "既製のモデル")):
+                           (old, "選べなくなりました")):
         message = project_error(problem)
         assert message is not None and words in message, message
         with pytest.raises(ValueError) as raised:

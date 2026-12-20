@@ -3,10 +3,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.check import (
-    check_group, check_group_k, finding, is_anomaly_part, is_column_part,
-    is_demand_part, is_generate_part, is_group_part, is_items_part,
-    is_policy_part, is_price_part, is_ready_group_part, is_uplift_part,
-    undecided_columns
+    check_group, finding, is_anomaly_part, is_column_part, is_demand_part,
+    is_generate_part, is_group_part, is_items_part, is_policy_part,
+    is_price_part, is_uplift_part, undecided_columns
 )
 from ml_quest.data import EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES
 from ml_quest.handoff import export_split, export_stages, project_of
@@ -1528,17 +1527,15 @@ def apply_group(problem: dict, group: dict) -> dict:
     データの分析の段階で変えた群の選び方を問題の設定に反映する関数
 
     書いた鍵だけを ml.parts.<n>.group の答えに反映する. 反映した後の
-    問題の設定がクラスタリングの確認を通らなければ断る. 既製の埋め込みの
-    群分けは群の数と群の安定性の数え方だけを反映する
+    問題の設定がクラスタリングの確認を通らなければ断る
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (クラスタリングで学習する役割か, 既製の埋め込みの群分け)
+        問題の設定 (クラスタリングで学習する役割)
     group: dict
         選び方 (columns, id, k, stability のうち変えるもの. 受け渡しの
-        group と同じ形. id の None は行を見分ける列を外す. 既製の埋め込み
-        の群分けは k と stability だけ)
+        group と同じ形. id の None は行を見分ける列を外す)
 
     Returns
     ----------
@@ -1549,28 +1546,18 @@ def apply_group(problem: dict, group: dict) -> dict:
     Raises
     ----------
     ValueError
-        クラスタリングで学習する役割か既製の埋め込みの群分けでない場合,
-        既製の埋め込みの群分けで群を作る列か行を見分ける列を書いた場合,
-        選び方の形のエラー, 群を作る列, 群の数か数え方が空になる場合, 反映
+        クラスタリングで学習する役割でない場合, 選び方の形のエラー, 群を作る列, 群の数か数え方が空になる場合, 反映
         した後の問題の設定にクラスタリングの確認の error がある場合
     """
     # 役割と選び方の形 (バージョン 1 は先に移す)
     updated = copy.deepcopy(upgrade_problem(problem))
     require_single(updated, "グループの選び方の反映")
-    ready = is_ready_group_part(updated)
-    if not is_group_part(updated) and not ready:
+    if not is_group_part(updated):
         raise ValueError(
-            "グループの選び方を反映できるのは、「クラスタリング」の役割で"
-            "学習する場合か、既製の埋め込みによるグループ分けの場合だけです。"
+            "グループの選び方を反映できるのは、「クラスタリング」の役割の"
+            "場合だけです。"
         )
     chosen = checked_group(group)
-    # 既製の埋め込みの群分けは写真を分けるので, 列の選び方を持たない
-    listed = [GROUP_KEYS[key] for key in ("columns", "id") if key in chosen]
-    if ready and listed:
-        raise ValueError(
-            f"既製の埋め込みのグループ分けには{'と'.join(listed)}がありません ("
-            "反映できるのはグループの数とグループの安定性の求め方だけです)。"
-        )
 
     # 書いた鍵ごとに答え直し. 空の文字列と空の要素だけの並びも答えの形に
     # してから空を断る (行を見分ける列だけ外せる. 同じ値は文にしない)
@@ -1591,7 +1578,7 @@ def apply_group(problem: dict, group: dict) -> dict:
             changes.append(f"{GROUP_KEYS[key]}を {shown} に反映した")
 
     # クラスタリングの確認を通らなければ断る (元の問題の設定は変えない)
-    checked = check_group_k(updated) if ready else check_group(updated)
+    checked = check_group(updated)
     errors = [item["message"] for item in checked
               if item["level"] == "error"]
     if errors:

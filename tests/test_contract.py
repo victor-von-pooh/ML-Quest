@@ -22,9 +22,6 @@ ANSWERS = {
     "table": {f"{PART}.role": "generate", f"{PART}.target.kind": "table"},
     "rank": {f"{PART}.role": "rank"},
     "group": {f"{PART}.role": "group"},
-    "search": {f"{PART}.role": "rank", f"{PART}.method": "pretrained"},
-    "group_ready": {f"{PART}.role": "group", f"{PART}.method": "pretrained"},
-    "ready": {f"{PART}.method": "pretrained", f"{PART}.target.kind": "mask"},
     "policy": {f"{PART}.role": "effect", f"{PART}.autonomous": True},
     "uplift": {f"{PART}.role": "effect", f"{PART}.collect": "log"},
     "price": {f"{PART}.role": "effect", f"{PART}.collect": "log",
@@ -35,9 +32,6 @@ ANSWERS = {
 NAMES = {
     "column": None,
     "items": None,
-    "search": None,
-    "group_ready": None,
-    "ready": None,
     "anomaly": (["x"], ["recon"]),
     "rank": (["user", "item"], ["score"]),
     "group": (["x"], ["embedding", "similarity"]),
@@ -389,6 +383,38 @@ def test_contract_examples() -> None:
     assert ids_of(check_model_contract(single, other)) == ["outputs"]
 
 
+def test_model_example_methods() -> None:
+    """
+    列の予測でない型の雛形を, 一から学習のときだけ勧めることを確かめる
+    関数
+
+    既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は, 列の予測でない型
+    では雛形を書き出せず, 同梱の例も既製の重みを読む部品を持たない.
+    古い問題の設定に残った選べない作り方 (規則と既製のモデルをそのまま)
+    にも勧めない
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 一から学習なら型ごとの同梱の例, 他の作り方は無し
+    for kind in ("anomaly", "rank", "group", "uplift", "price", "demand",
+                 "table", "items"):
+        problem = problem_of(kind)
+        assert model_example(problem) is not None, kind
+        for method in ("head", "partial", "finetune"):
+            based = answer(problem, f"{PART}.method", method)
+            assert model_example(based) is None, (kind, method)
+        for method in ("rule", "pretrained"):
+            old = problem_of(kind)
+            old["ml"]["parts"][0]["method"] = method
+            assert model_example(old) is None, (kind, method)
+
+
 def test_column_model_example() -> None:
     """
     列の予測の雛形が, 問題の設定の判定 (作り方を含む) と入力の種類で
@@ -416,28 +442,23 @@ def test_column_model_example() -> None:
     ) == "point_cloud_classifier"
     shapes = example_problem("図形の写真の仕分け (自前の学習)")
     assert column_model_example(shapes, "image") == "cnn_classifier"
-    # 列の予測でない役割, 既製のモデルを使う作り方は None
-    assert column_model_example(
-        example_problem("商品の写真のグループ分け (既製の埋め込み)"), "table"
-    ) is None
-    assert column_model_example(
-        example_problem("写真の仕分け (既製のモデル)"), "image"
-    ) is None
-    assert column_model_example(
-        example_problem("クーポンを配る相手 (効果の見積もり)"), "table"
-    ) is None
+    # 列の予測でない役割と, 古い問題の設定に残った選べない作り方 (規則と
+    # 既製のモデルをそのまま) は None
+    group = answer(example_problem("解約の引き止め"), f"{PART}.role",
+                   "group")
+    coupon = example_problem("クーポンを配る相手 (効果の見積もり)")
+    retired = []
+    for method in ("rule", "pretrained"):
+        old = example_problem("図形の写真の仕分け (自前の学習)")
+        old["ml"]["parts"][0]["method"] = method
+        retired.append(old)
+    for problem in (group, coupon, *retired):
+        assert column_model_example(problem, "table") is None
+        assert column_model_example(problem, "image") is None
+        assert column_model_applies(problem) is False
     # 当たるかだけを返す関数は, 入力の種類を問わず同じ判定
     assert column_model_applies(churn) is True
     assert column_model_applies(shapes) is True
-    assert column_model_applies(
-        example_problem("商品の写真のグループ分け (既製の埋め込み)")
-    ) is False
-    assert column_model_applies(
-        example_problem("写真の仕分け (既製のモデル)")
-    ) is False
-    assert column_model_applies(
-        example_problem("クーポンを配る相手 (効果の見積もり)")
-    ) is False
     # 既製の重みを元に学ぶ作り方は, 既製の重みを読む部品を持つ雛形の表で
     # 引く (画像の分類だけ. 文と表は無し)
     for method in ("head", "partial", "finetune"):
