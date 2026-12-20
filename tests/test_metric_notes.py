@@ -6,13 +6,15 @@
 読めることを確かめる
 """
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from ml_quest import (
-    METRIC_ALIASES, METRIC_EXTRA_NOTES, METRIC_NAMES, METRIC_SHARED_NOTES,
-    METRICS, PART, add_part, answer, metric_note, new_problem, part_problem
+    METRIC_ALIASES, METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_NAMES,
+    METRIC_SHARED_NOTES, METRICS, PART, add_part, answer, metric_better,
+    metric_note, new_problem, part_problem
 )
 
 
@@ -176,3 +178,47 @@ def test_chained_problem_does_not_pick_part():
     assert metric_note("loss", first) == metric_note("loss",
                                                      classification)
     assert metric_note("loss", first) != METRIC_SHARED_NOTES["loss"]
+
+
+def test_extra_better_matches_skeletons() -> None:
+    """
+    選べない指標の向きが, 全ての指標にあり, 雛形が評価に書く向きと同じ
+    ことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert set(METRIC_EXTRA_BETTER) == set(METRIC_EXTRA_NOTES)
+    # 雛形は向きの辞書を書き出すスクリプトの文に持つので, その文から探す
+    source = Path(__file__).parents[1] / "src" / "ml_quest"
+    skeletons = "".join(path.read_text(encoding="utf-8")
+                        for path in source.glob("*_skeleton.py"))
+    for metric, better in METRIC_EXTRA_BETTER.items():
+        assert f'"{metric}": "{better}"' in skeletons
+        other = "lower" if better == "higher" else "higher"
+        assert f'"{metric}": "{other}"' not in skeletons
+
+
+@pytest.mark.parametrize(("metric", "better"), [
+    ("accuracy", "higher"), ("acc", "higher"), ("loss", "lower"),
+    ("mae", "lower"), ("qini", "higher"), ("ari", "higher"),
+    ("ndcg_at_k", "higher"), ("other", None), ("f1", None),
+])
+def test_metric_better(metric: str, better: Any) -> None:
+    """
+    指標の向きを, 選べる指標の行, 別名, 選べない指標の表から返し, 表に無い
+    値と other は None を返すことを確かめる関数
+
+    Parameters
+    ----------
+    metric: str
+        指標の値
+    better: Any
+        期待する向き
+
+    Returns
+    ----------
+    None
+    """
+    assert metric_better(metric) == better

@@ -22,7 +22,8 @@ from ml_quest.parts import (
 )
 from ml_quest.questions import (
     BASELINE_TYPES, BY_ID, CONTENT_LOADERS, FINAL_PART_QUESTION,
-    METRIC_EXTRA_NOTES, METRIC_SHARED_NOTES, METRIC_TITLES, METRICS, PART,
+    METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_SHARED_NOTES,
+    METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS,
     PART_LINKS_QUESTION,
     PART_NAME_QUESTION, QUESTIONS, V1_METRICS
@@ -521,6 +522,34 @@ def metric_note(
     )
 
     return note
+
+
+def metric_better(metric: str) -> Optional[str]:
+    """
+    指標の良い向きを表 (METRICS と METRIC_EXTRA_BETTER) から返す関数
+
+    Parameters
+    ----------
+    metric: str
+        指標の値 (METRICS の値, METRIC_ALIASES の別名か,
+        METRIC_EXTRA_BETTER の指標)
+
+    Returns
+    ----------
+    better: Optional[str]
+        higher か lower. 表に無い値, other, 行どうしで向きが食い違う値は
+        None
+    """
+    # 別名を値に読み替えた, 同じ値の行の向き. 行が無ければ選べない指標の向き
+    value = METRIC_ALIASES.get(metric, metric)
+    betters = {item["better"] for item in METRICS if item["value"] == value}
+    if not betters:
+        return METRIC_EXTRA_BETTER.get(value)
+    better: Optional[str] = (
+        next(iter(betters)) if len(betters) == 1 else None
+    )
+
+    return better
 
 
 def active_value(problem: dict, key: str) -> Any:
