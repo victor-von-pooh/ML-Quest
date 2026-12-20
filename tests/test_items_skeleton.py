@@ -11,8 +11,8 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, attach_data, example_problem, inspect_data, make_project,
-    project_error, record_project
+    answer, attach_data, check, example_problem, inspect_data,
+    make_project, project_error, questions, record_project
 )
 from ml_quest.check import reported_range
 from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
@@ -511,7 +511,7 @@ def check_reported(run: Path, key: str, value: float) -> None:
     assert row[f"{key}_diff"] == pytest.approx(row[key] - value)
 
     # 列ごとの指標の向き (ML-Found が _baseline と _diff の列にも広げる)
-    better = {"iou": "higher", "chamfer": "lower"}[key]
+    better = {"iou": "higher", "miou": "higher", "chamfer": "lower"}[key]
     assert table["better"] == {key: better, f"{key}_baseline": better,
                                f"{key}_diff": better}
 
@@ -774,10 +774,11 @@ def test_mask_miou(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 監視は valid/miou で, 大きいほど良い
+    # 監視は valid/miou で, 大きいほど良い. 今のやり方での値も答える
     paths = write_datasets(tmp_path / "datasets")
     problem = answer(kind_problem("mask"), "ml.parts.0.evaluation.metric",
                      "miou")
+    problem = answer(problem, "ml.parts.0.evaluation.current", 0.25)
     problem = attach_data(problem, str(paths["mask"]))
     assert project_error(problem) is None
     project = tmp_path / "project"
@@ -804,6 +805,72 @@ def test_mask_miou(tmp_path: Path) -> None:
     assert [row["class"] for row in table["rows"]] == [
         "background", "circle", "square", "mean"
     ]
+
+    # 今のやり方の値は選んだ名前 (miou) でテスト用の平均と並ぶ
+    check_reported(runs[0].parent, "miou", 0.25)
+    assert table["rows"][-1]["iou"] == pytest.approx(json.loads(
+        (runs[0].parent / "evaluations" / "baseline_test.json")
+        .read_text(encoding="utf-8")
+    )["rows"][0]["miou"])
+
+
+def test_mask_miou_reported(tmp_path: Path) -> None:
+    """
+    画像の領域で mIoU を選んでも, 問題の設定から今のやり方での指標の値を
+    問い, 範囲を確かめ, 雛形が選んだ名前で並べることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 問いが出て, 題の「この指標」は mIoU になる (IoU を選んだ場合と同じ)
+    key = "ml.parts.0.evaluation.current"
+    for metric, name in (("iou", "IoU"), ("miou", "mIoU")):
+        problem = answer(kind_problem("mask"),
+                         "ml.parts.0.evaluation.metric", metric)
+        item = next(item for item in questions(problem)
+                    if item["id"] == key)
+        assert item["applies"], metric
+        assert item["title"] == (f"今のやり方 (人の目視や今の仕組み) で、"
+                                 f"{name} はいくつですか (分かれば)")
+
+        # 1 を超える値は mIoU の名前のエラー, 0 から 1 は通す
+        found = [entry for entry in check(answer(problem, key, 85))
+                 if entry["id"] == key]
+        assert [entry["level"] for entry in found] == ["error"]
+        assert found[0]["message"].startswith(f"{name} は 0 から 1")
+        assert not [entry for entry in check(answer(problem, key, 0.85))
+                    if entry["id"] == key]
+
+        # 雛形は選んだ名前で並べ, README も同じ名前と数え方
+        project = tmp_path / metric
+        make_project(answer(problem, key, 0.5), project)
+        script = (project / "train.py").read_text(encoding="utf-8")
+        compile(script, "train.py", "exec")
+        assert max(len(line) for line in script.splitlines()) <= 79
+        assert f'save_reported(experiment, "{metric}", rows[-1]["iou"])' in (
+            script
+        )
+        assert f"BETTER = {{'{metric}': 'higher'}}" in script
+        assert f"METRIC_NAME = \"{name}\"" in script
+        readme = (project / "README.md").read_text(encoding="utf-8")
+        assert f"今のやり方での `{metric}` の値 (0.5. `{key}`)" in readme
+        assert f"モデルの {name} (クラスごとの重なり" in readme
+
+    # 答えていなければ, 他の指標を選んだ問題には mIoU か IoU を選ぶよう
+    # 案内する
+    problem = answer(kind_problem("mask"), "ml.parts.0.evaluation.metric",
+                     "loss")
+    item = next(item for item in questions(problem) if item["id"] == key)
+    assert not item["applies"]
+    make_project(problem, tmp_path / "loss")
+    readme = (tmp_path / "loss" / "README.md").read_text(encoding="utf-8")
+    assert "最良を選ぶ指標を miou (mIoU) か iou (IoU) にし" in readme
 
 
 def test_miou_reported_range() -> None:
