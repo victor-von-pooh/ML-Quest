@@ -432,6 +432,8 @@ def test_made_old_problem(tmp_path: Path, name: str) -> None:
     assert found[0]["message"].startswith(head)
     choice = METHOD_NAMES[OLD_CHOICES[name]]
     assert f"「{choice}」" in found[0]["message"]
+    # 選び直すよう頼む文は 1 回だけ
+    assert found[0]["message"].count("作り方を選び直してください") == 1
 
     # 書き出しと受け渡しの文の先頭も同じ案内
     start = f"問題に直すところがあります: {head}"

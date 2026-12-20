@@ -2965,7 +2965,6 @@ def retired_method_message(problem: dict) -> Optional[str]:
     else:
         message += ("この役割で今書き出せるのは"
                     f"「{METHOD_NAMES['scratch']}」だけです。"
-                    "作り方を選び直してください。"
                     "ここで答えた既製のモデルの出どころ、名前、重みは"
                     "使いません。")
 
