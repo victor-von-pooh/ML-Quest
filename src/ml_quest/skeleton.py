@@ -38,7 +38,7 @@ from ml_quest.group_skeleton import (
     group_script
 )
 from ml_quest.handoff import (
-    COLUMN_QUANTILES, build_stages, describe, export_stages,
+    BASED_METHODS, COLUMN_QUANTILES, build_stages, describe, export_stages,
     is_column_distribution, target_count
 )
 from ml_quest.bridge import origin_of
@@ -1919,9 +1919,6 @@ from ml_inference.decision import (
     amounts_of, decide_select, decide_triage, realized
 )'''
 
-# 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体)
-BASED_METHODS = ("head", "partial", "finetune")
-
 # 既製の重みを元に学ぶときの学習のスクリプトの関数 (既製の重みを読むノードと,
 # 作り方に合わせた学習するパラメータ)
 BASED_STEP = '''
@@ -3478,7 +3475,9 @@ def based_lines(problem: dict) -> list[str]:
         "`timm.Model` の `pretrained`, `hf.AutoModel` か, 外部の重み "
         "`weights`) を置く. 画像の分類の例: `tv.Model` (`name: resnet18`, "
         "`weights: IMAGENET1K_V1`, `num_classes` は空) の後ろに "
-        "`nn.Linear` (`in_features: 1000`, `out_features` はクラスの数)",
+        "`nn.Linear` (`in_features: 1000`, `out_features` はクラスの数). "
+        "モデルの作成・選定の段階で, 同梱の例 "
+        "`pretrained_image_classifier` として開ける",
         f"    - train.py は, {scope}. 既製の重みを読むノードが無ければ止まる. "
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
