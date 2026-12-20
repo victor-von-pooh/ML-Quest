@@ -20,9 +20,6 @@ def test_find_example_by_answers() -> None:
     cases = [
         ("scratch", "predict", "classification"),
         ("scratch", "predict", "forecasting"),
-        ("pretrained", "predict", None),
-        ("pretrained", "group", None),
-        ("pretrained", "rank", None),
         ("scratch", "effect", None),
         (None, None, None),
     ]
@@ -62,5 +59,9 @@ def test_find_example_by_answers() -> None:
     # 合う見本が無ければ LookupError
     with pytest.raises(LookupError):
         find_example("finetune", "predict")
+    # 選べない作り方 (学習しない作り方) の見本は無い
+    for method in ("rule", "pretrained"):
+        with pytest.raises(LookupError):
+            find_example(method, "predict")
     with pytest.raises(LookupError):
         find_example("scratch", "predict", "no_such_task")

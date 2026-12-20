@@ -8,9 +8,6 @@ EXPECTED = {
     "総菜を作る量": "column",
     "図形の写真の仕分け (自前の学習)": "column",
     "クーポンを配る相手 (効果の見積もり)": "uplift",
-    "写真の仕分け (既製のモデル)": "ready",
-    "商品の写真のグループ分け (既製の埋め込み)": "group_ready",
-    "似た商品の写真を探す (既製の埋め込み)": "search",
     "問い合わせの振り分け (機械学習なし)": None,
 }
 
@@ -63,11 +60,6 @@ def test_skeleton_type_answers() -> None:
          "table"),
         ({f"{PART}.role": "rank"}, "rank"),
         ({f"{PART}.role": "group"}, "group"),
-        ({f"{PART}.role": "rank", f"{PART}.method": "pretrained"}, "search"),
-        ({f"{PART}.role": "group", f"{PART}.method": "pretrained"},
-         "group_ready"),
-        ({f"{PART}.method": "pretrained", f"{PART}.target.kind": "mask"},
-         "ready"),
         ({f"{PART}.role": "effect", f"{PART}.autonomous": True}, "policy"),
         ({f"{PART}.role": "effect", f"{PART}.collect": "log"}, "uplift"),
         ({f"{PART}.role": "effect", f"{PART}.collect": "log",

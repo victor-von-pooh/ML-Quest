@@ -201,8 +201,7 @@ def test_group_questions() -> None:
     # 機械学習を使わない場合と他の役割では守る指標を問い, 群の問いは
     # 問わない
     for other in (example_problem("解約の引き止め"),
-                  answer(problem, "ml.use", False),
-                  answer(problem, f"{PART}.method", "pretrained")):
+                  answer(problem, "ml.use", False)):
         asked = {item["id"] for item in questions(other)
                  if item["applies"]}
         assert f"{PART}.group.columns" not in asked
@@ -324,13 +323,13 @@ def test_group_handoff() -> None:
     assert handoff(plain)["group"]["id"] is None
     assert handoff(answer(problem, f"{PART}.group.k", 4.0))["group"]["k"] == 4
 
-    # 他の役割と, 既製のモデルをそのまま使うクラスタリングでは None
+    # 他の役割では None. 古い問題の設定に残った選べない作り方 (既製の
+    # モデルをそのまま) は, 作り方を選び直すまで渡さない
     assert handoff(example_problem("総菜を作る量"))["group"] is None
-    ready = answer(problem, f"{PART}.method", "pretrained")
-    for key, value in (("library", "torchvision"), ("model", "resnet18"),
-                       ("weights", "IMAGENET1K_V1")):
-        ready = answer(ready, f"{PART}.ready.{key}", value)
-    assert handoff(ready)["group"] is None
+    old = group_problem()
+    old["ml"]["parts"][0]["method"] = "pretrained"
+    with pytest.raises(ValueError, match="選べなくなりました"):
+        handoff(old)
 
 
 def test_group_errors(tmp_path: Path) -> None:
@@ -347,14 +346,15 @@ def test_group_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 表でないデータと, 推論パッケージ作りの値を答えていない既製のモデルをそのまま
-    # 使うまとめる
+    # 表でないデータと, 古い問題の設定に残った選べない作り方 (既製の
+    # モデルをそのまま)
     images = group_problem()
     images["data"] = {"source": str(tmp_path / "images"),
                       "loader": "image_folder"}
-    ready = answer(group_problem(), f"{PART}.method", "pretrained")
+    old = group_problem()
+    old["ml"]["parts"][0]["method"] = "pretrained"
     for problem, words in ((images, "表として読んでいません"),
-                           (ready, "既製のモデル")):
+                           (old, "選べなくなりました")):
         message = project_error(problem)
         assert message is not None and words in message, message
         with pytest.raises(ValueError) as raised:
@@ -470,7 +470,7 @@ def test_apply_group_refuses() -> None:
     ]
 
     # クラスタリングでない役割と, レシピの反映のエラー
-    with pytest.raises(ValueError, match="「クラスタリング」の役割で"):
+    with pytest.raises(ValueError, match="「クラスタリング」の役割の"):
         apply_group(example_problem("総菜を作る量"), {"k": 4})
     with pytest.raises(ValueError):
         apply_recipe(problem, {"target": "spend"})

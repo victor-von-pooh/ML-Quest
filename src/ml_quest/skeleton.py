@@ -22,8 +22,8 @@ from ml_quest.baseline_skeleton import (
 from ml_quest.check import (
     check, choice_label, finding, is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part, is_items_part,
-    is_policy_part, is_price_part, is_rank_part, is_ready_group_part,
-    is_search_part, is_uplift_part, split_errors
+    is_policy_part, is_price_part, is_rank_part, is_uplift_part,
+    retired_method_message, split_errors
 )
 from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
@@ -76,18 +76,6 @@ from ml_quest.table_skeleton import (
 from ml_quest.questions import (
     METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES, SPLIT_NAMES,
     TARGET_SOURCES
-)
-from ml_quest.ready_group_skeleton import (
-    READY_GROUP_PHOTOS, ready_group_config, ready_group_reason,
-    ready_group_readme, ready_group_script
-)
-from ml_quest.search_skeleton import (
-    SEARCH_PHOTOS, search_config, search_reason, search_readme,
-    search_script
-)
-from ml_quest.ready_skeleton import (
-    READY_CONFIG, READY_SCRIPT, ready_config, ready_reason, ready_readme,
-    ready_script
 )
 from ml_quest.terms import negate, verb_of
 from ml_quest.uplift_skeleton import (
@@ -3735,16 +3723,12 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         直すために変える問いの識別子と, エラーメッセージ (書き出せるなら
         None)
     """
-    # 既製のモデルをそのまま使う (学習しない) のは, 予測の画像の分類
-    # と, クラスタリングの写真のグループ分けと, ランキングの似た写真を探す
-    # だけ (学習しないので, 指標と入れたデータセットの確認は無し)
+    # 古い問題の設定に残った選べない作り方 (学習しない作り方) は, 選び
+    # 直すまで書き出さない (別の作り方に読み替えない)
     method = active_value(problem, f"{PART}.method")
-    if method == "pretrained":
-        reason = (ready_group_reason(problem)
-                  if is_ready_group_part(problem)
-                  else search_reason(problem)
-                  if is_search_part(problem)
-                  else ready_reason(problem))
+    message = retired_method_message(problem)
+    if message is not None:
+        reason = (f"{PART}.method", message)
         return reason
 
     # 予測するの役割は正解を見て学ぶので, 正解の出どころが無いと学習
@@ -3802,11 +3786,9 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
                   "雛形を書き出せるのは予測するで正解の種類が表の列, "
                   "画像の領域, 点群, 異常, 予測期間の需要の場合と, 作るで正解の種類が画像か表の場合"
                   "と, 並べるとクラスタリングの場合と, 効果を見積もるで強化学習"
-                  "か今ある記録から効果を見積もるか値段を選ぶ場合と, "
-                  "予測するで"
-                  "既製のモデルをそのまま使う画像の分類の場合だけです (方策で"
-                  "なく試して集める効果の見積もりと, 他の正解の種類はまだ扱え"
-                  "ません)")
+                  "か今ある記録から効果を見積もるか値段を選ぶ場合だけです "
+                  "(方策でなく試して集める効果の見積もりと, 他の正解の種類は"
+                  "まだ扱えません)")
         return reason
     if generate or policy or rank or group or anomaly or uplift or price or (
         demand
@@ -3846,7 +3828,7 @@ def unlabeled_reason(problem: dict) -> Optional[tuple[str, str]]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 2. 既製のモデルをそのまま使う場合は除いた後)
+        問題の設定 (バージョン 2. 選べない作り方の答えは除いた後)
 
     Returns
     ----------
@@ -4535,8 +4517,8 @@ def skeleton_kind(problem: dict) -> Optional[str]:
 
 # 書き出す骨組みの型 (画面が書き出す対話の説明を出し分ける名前. 判定の順)
 SKELETON_TYPES = (
-    "search", "group_ready", "ready", "policy", "rank", "group", "anomaly",
-    "uplift", "price", "demand", "table", "generate", "items", "column",
+    "policy", "rank", "group", "anomaly", "uplift", "price", "demand",
+    "table", "generate", "items", "column",
 )
 
 
@@ -4570,13 +4552,8 @@ def skeleton_type(
     require_single(upgraded, "雛形の型の判定")
     if get_value(upgraded, "ml.use") is not True:
         return None
-    role = active_value(upgraded, f"{PART}.role")
-    pretrained = active_value(upgraded, f"{PART}.method") == "pretrained"
     kind = active_value(upgraded, f"{PART}.target.kind")
     checks = (
-        ("search", is_search_part(upgraded)),
-        ("group_ready", is_ready_group_part(upgraded)),
-        ("ready", role == "predict" and pretrained),
         ("policy", is_policy_part(upgraded)),
         ("rank", is_rank_part(upgraded)),
         ("group", is_group_part(upgraded)),
@@ -4625,47 +4602,9 @@ def project_files(
     Returns
     ----------
     files: dict
-        README.md, configs/default/train.yaml, train.py の中身 (既製の
-        モデルは configs/default/bundle.yaml と bundle.py. 方策は model.py
-        と env.py も)
+        README.md, configs/default/train.yaml, train.py の中身 (方策は
+        model.py と env.py も)
     """
-    # 既製のモデルの埋め込みで写真を群に分ける (学習せず, 群と推論パッケージ
-    # を作る. 入れた写真は data に写してそのまま読む. 入れていなければ
-    # 保存場所の outputs/photos)
-    if is_search_part(problem):
-        photos = data_file.as_posix() if data_file else SEARCH_PHOTOS
-        files = {
-            "README.md": search_readme(
-                problem, stages, photos,
-                data_file.as_posix() if data_file else None
-            ),
-            READY_CONFIG: search_config(stages, problem, name, photos),
-            READY_SCRIPT: search_script(problem, literal),
-        }
-        return files
-    if is_ready_group_part(problem):
-        photos = data_file.as_posix() if data_file else READY_GROUP_PHOTOS
-        files = {
-            "README.md": ready_group_readme(
-                problem, stages, photos,
-                data_file.as_posix() if data_file else None
-            ),
-            READY_CONFIG: ready_group_config(stages, problem, name, photos),
-            READY_SCRIPT: ready_group_script(problem, literal),
-        }
-        return files
-
-    # 既製のモデルをそのまま使う (学習せず, 推論パッケージだけを作る)
-    if stages["inference"].get("ready") is not None:
-        files = {
-            "README.md": ready_readme(
-                problem, stages, data_file.as_posix() if data_file else None
-            ),
-            READY_CONFIG: ready_config(stages, name),
-            READY_SCRIPT: ready_script(problem, literal),
-        }
-        return files
-
     # 方策 (環境の登録名が無ければ自作の環境の雛形も)
     if is_policy_part(problem):
         files = {
@@ -4903,8 +4842,7 @@ def make_project(
     path: Union[str, Path]
         プロジェクトのディレクトリ
     name: Optional[str] = None
-        実験の名前 (省略すると目的の列とタスクから. 既製のモデルをそのまま
-        使う場合は推論パッケージの名前で, 省略するとモデルと重みの名前から)
+        実験の名前 (省略すると目的の列とタスクから)
     overwrite: bool = False
         既にあるファイルを上書きするか
     origin: Optional[Union[str, Path]] = None
@@ -4993,8 +4931,7 @@ def make_project(
                         (path / "models" / "model.yaml").is_file(),
                         current_key),
     }
-    if stages["inference"].get("ready") is None:
-        files["configs/experiment/train.yaml"] = EXPERIMENT
+    files["configs/experiment/train.yaml"] = EXPERIMENT
     files["README.md"] += errors_section(
         errors, dropped, any(item["id"] not in todo for item in exportable),
         todo
@@ -5094,12 +5031,9 @@ def record_project(
     ValueError
         config が無いか読めない場合
     """
-    # 書き出した config の data.dataset と model.spec (既製のモデルの
-    # 推論パッケージ作りの設定はどちらも持たない)
+    # 書き出した config の data.dataset と model.spec
     place = Path(path).expanduser().resolve()
     config = place / "configs" / "default" / "train.yaml"
-    if not config.exists() and (place / READY_CONFIG).is_file():
-        config = place / READY_CONFIG
     try:
         loaded = yaml.safe_load(config.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as error:

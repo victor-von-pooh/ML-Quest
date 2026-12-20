@@ -83,11 +83,10 @@ ROLE_ANSWERS = {
              ("evaluation.metric", "ndcg"), ("rank.user", "store"),
              ("rank.item", "item"), ("rank.time", "date"), ("rank.k", 10)],
     "group": [("unit", "row"), ("output", "cluster"),
-              ("target.source", "none"), ("method", "pretrained"),
+              ("target.source", "none"), ("method", "scratch"),
               ("evaluation.metric", "silhouette"),
-              ("ready.library", "torchvision"), ("ready.model", "resnet18"),
-              ("ready.weights", "IMAGENET1K_V1"), ("group.k", 4),
-              ("group.stability", "seed")],
+              ("group.columns", ["temperature_forecast", "customers"]),
+              ("group.k", 4), ("group.stability", "seed")],
     "effect": [("unit", "row"), ("output", "effect"),
                ("target.source", "intervention"), ("method", "scratch"),
                ("evaluation.metric", "qini")],
@@ -290,7 +289,6 @@ def test_column_handoff_unchanged() -> None:
                      "over_cost": 150},
         "conclusion": {"group_by": "store"}, "horizon": 1,
         "horizon_mode": "point", "guard": None, "terms": None,
-        "ready": None,
     }
     assert stages["part"] == {
         "role": "predict", "unit": "row", "output": "value",
@@ -345,8 +343,7 @@ def test_point_cloud_handoff() -> None:
     assert stages["data"]["groups"] is None
     assert stages["inference"] == {"decision": None, "conclusion": {},
                                    "horizon": None, "horizon_mode": None,
-                                   "guard": None, "terms": None,
-                                   "ready": None}
+                                   "guard": None, "terms": None}
     assert any("予測すること: 試しの出力" in text
                for text in describe(problem))
 

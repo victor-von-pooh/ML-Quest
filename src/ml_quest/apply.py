@@ -262,9 +262,7 @@ def time_axis(single: dict) -> Optional[tuple]:
         する段でなければ None
     """
     # 時系列の予測は時刻の列と系列を分ける列, 需要の予測と発注は日付の列と
-    # 商品の id の列 (既製のモデルをそのまま使う役割は除く)
-    if active_value(single, f"{PART}.method") == "pretrained":
-        return None
+    # 商品の id の列
     if active_value(single, f"{PART}.task") == "forecasting":
         series = active_value(single, f"{PART}.series_by")
         axis = (

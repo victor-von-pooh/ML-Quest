@@ -86,7 +86,8 @@ METRIC_NAMES = {
 
 # 作り方 (問題の設定の method. 学習のプロジェクトの task.yaml の method も
 # 同じ値) の名前. 問いの選択肢 (METHODS) は, 説明があればこの名前の後ろに
-# 括弧で添える
+# 括弧で添える. 選べない作り方 (RETIRED_METHODS) の名前も持つ (古い問題の
+# 設定に残った答えを, 確認の文や後ろの段階の案内で名前で書くため)
 METHOD_NAMES = {
     "rule": "規則",
     "pretrained": "既製のモデルをそのまま",
@@ -95,6 +96,10 @@ METHOD_NAMES = {
     "finetune": "全体を微調整",
     "scratch": "一から学習",
 }
+
+# 選べない作り方 (学習しない作り方). 問いの選択肢には無く, 古い問題の
+# 設定に残った答えは, 確認で作り方を選び直すよう伝える
+RETIRED_METHODS = ("rule", "pretrained")
 
 # 効果の見積もりの結果の種類 (問題の設定の uplift.outcome_kind) の名前と,
 # 種類ごとの効果の単位. 問いの選択肢 (UPLIFT_OUTCOMES) は, この名前の
@@ -126,7 +131,8 @@ GROUP_STABILITY_NAMES = {
 
 # 意思決定の型 (問題の設定の action.decision.type. ML-Inference の意思決定の
 # 形の type も同じ値) の名前. 問いの選択肢 (DECISION_TYPES) は, この名前の
-# 後ろに括弧で例を添える
+# 後ろに括弧で例を添える. search は ML-Inference の検索の推論パッケージの
+# 判断で, 問いの選択肢には無い (推論の段階が名前に使う)
 DECISION_TYPE_NAMES = {
     "quantity": "量を決める",
     "select": "対象を選ぶ",

@@ -130,8 +130,7 @@ BASELINE_NAME = "列の特徴をそのまま k-means で分けたグループ"
 '''
 
 # k-means, シルエット係数, 調整ランド指数, 群ごとの安定性, 群の安定性の作り直し,
-# 比べる相手と並べる行, 群の設定の確認 (既製の埋め込みの群分けの骨組みも
-# 同じ文を書き出す)
+# 比べる相手と並べる行, 群の設定の確認
 GROUP_CLUSTER = '''
 def assign(points: np.ndarray, centers: np.ndarray) -> np.ndarray:
     """

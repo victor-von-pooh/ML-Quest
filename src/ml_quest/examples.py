@@ -7,9 +7,7 @@ from ml_quest.questions import PART
 
 # 問題の例の答え (架空の課題. 問いの順). テストと画面の E2E テストで使う.
 # 量を決める予測, 対象を選ぶ分類,
-# 学習する画像の分類, 今ある記録から効果を見積もる,
-# 既製のモデルをそのまま使う画像の分類, 既製の埋め込みの写真のグループ分け,
-# 既製の埋め込みで似た写真を探す, 機械学習を使わない出口
+# 学習する画像の分類, 今ある記録から効果を見積もる, 機械学習を使わない出口
 EXAMPLES: dict[str, list[tuple[str, Any]]] = {
     "総菜を作る量": [
         ("issue.owner", "店長"),
@@ -244,144 +242,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("operation.review", "月に 1 回"),
         ("operation.stop", "配ったクーポンの数が 100 枚を超えたら止める"),
     ],
-    "写真の仕分け (既製のモデル)": [
-        ("issue.owner", "写真の整理の担当"),
-        ("issue.pain", "届く写真に何が写っているかを人が見て仕分けていて、"
-                       "1 日に何時間もかかる"),
-        ("issue.current", "担当が 1 枚ずつ見て、写っているものの名前を付ける"),
-        ("issue.kpi.name", "仕分けにかかる時間"),
-        ("issue.kpi.unit", "時間 / 日"),
-        ("issue.kpi.better", "lower"),
-        ("issue.kpi.current", 3),
-        ("issue.kpi.target", 1),
-        ("decomposition", [
-            {"cause": "写っているものの名前を人が 1 枚ずつ付ける",
-             "lever": "既製のモデルで名前の候補を付け、人は確かめるだけに"
-                      "する", "ml": True},
-            {"cause": "仕分け先の決まりが人ごとに違う",
-             "lever": "種類ごとの仕分け先の表を作る", "ml": False},
-        ]),
-        ("action.what", "写真の仕分け先"),
-        ("action.who", "写真の整理の担当"),
-        ("action.when", "写真が届いたとき"),
-        ("ml.use", True),
-        ("ml.reason", "写っているものは多くの種類があり、決まりでは分けられ"
-                      "ない。ImageNet の種類で足りるので学習しない"),
-        (f"{PART}.role", "predict"),
-        (f"{PART}.unit", "row"),
-        (f"{PART}.output", "class"),
-        (f"{PART}.target.source", "none"),
-        (f"{PART}.method", "pretrained"),
-        (f"{PART}.target.kind", "column"),
-        (f"{PART}.ready.library", "torchvision"),
-        (f"{PART}.ready.model", "resnet18"),
-        (f"{PART}.ready.weights", "IMAGENET1K_V1"),
-        (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
-                                 "92f331f675d0c63038f0ba"),
-        (f"{PART}.what", "写真に写っているものの種類 (ImageNet の 1000 種類)"),
-        (f"{PART}.item", "写真 1 枚"),
-        (f"{PART}.baseline", "担当が 1 枚ずつ見て名前を付ける"),
-        (f"{PART}.consumer", "human"),
-        ("verification.method", "trial"),
-        ("verification.trial", "1 週間、候補を見ながら仕分ける"),
-        ("verification.success", "仕分けにかかる時間が 1 日 1 時間になる"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "候補の直しが半分を超えたら止める"),
-    ],
-    "商品の写真のグループ分け (既製の埋め込み)": [
-        ("issue.owner", "通販の売り場の担当"),
-        ("issue.pain", "商品の写真が増え、似た見た目の商品をまとめた売り場の"
-                       "棚を作るのに時間がかかる"),
-        ("issue.current", "担当が写真を見比べて、似た商品を手で棚に分ける"),
-        ("issue.kpi.name", "棚を作るのにかかる時間"),
-        ("issue.kpi.unit", "時間 / 月"),
-        ("issue.kpi.better", "lower"),
-        ("issue.kpi.current", 20),
-        ("issue.kpi.target", 5),
-        ("decomposition", [
-            {"cause": "似た見た目の商品を人が全て見比べる",
-             "lever": "既製のモデルの埋め込みで写真をグループに分け、人はグループを"
-                      "見て名前を付けるだけにする", "ml": True},
-            {"cause": "棚の名前の付け方が決まっていない",
-             "lever": "棚の名前の決まりを作る", "ml": False},
-        ]),
-        ("action.what", "商品を並べる売り場の棚"),
-        ("action.who", "通販の売り場の担当"),
-        ("action.when", "新しい商品の写真が届いたとき"),
-        ("ml.use", True),
-        ("ml.reason", "見た目の似方は決まりで書けない。正解のグループは無いが、"
-                      "画像の分類の既製のモデルの埋め込みで似た写真が近く"
-                      "なるので学習しない"),
-        (f"{PART}.role", "group"),
-        (f"{PART}.unit", "row"),
-        (f"{PART}.output", "cluster"),
-        (f"{PART}.target.source", "none"),
-        (f"{PART}.method", "pretrained"),
-        (f"{PART}.ready.library", "torchvision"),
-        (f"{PART}.ready.model", "resnet18"),
-        (f"{PART}.ready.weights", "IMAGENET1K_V1"),
-        (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
-                                 "92f331f675d0c63038f0ba"),
-        (f"{PART}.group.k", 4),
-        (f"{PART}.group.stability", "seed"),
-        (f"{PART}.what", "見た目の似た商品のグループ"),
-        (f"{PART}.item", "商品の写真 1 枚"),
-        (f"{PART}.baseline", "担当が写真を見比べて手で分ける"),
-        (f"{PART}.consumer", "human"),
-        ("verification.method", "trial"),
-        ("verification.trial", "1 か月、グループを見ながら棚を作る"),
-        ("verification.success", "棚を作るのにかかる時間が月 5 時間になる"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "グループを見ても棚に使えないと担当が判断したら止める"),
-    ],
-    "似た商品の写真を探す (既製の埋め込み)": [
-        ("issue.owner", "通販の売り場の担当"),
-        ("issue.pain", "客から届いた商品の写真に似た商品を探すのに時間が"
-                       "かかり、見つからずに問い合わせが残る"),
-        ("issue.current", "担当が商品の一覧を見比べて、似た商品を探す"),
-        ("issue.kpi.name", "似た商品を返すまでの時間"),
-        ("issue.kpi.unit", "分 / 件"),
-        ("issue.kpi.better", "lower"),
-        ("issue.kpi.current", 15),
-        ("issue.kpi.target", 3),
-        ("decomposition", [
-            {"cause": "似た見た目の商品を人が一覧から全て見比べる",
-             "lever": "既製のモデルの埋め込みで、写真に見た目の近い商品の"
-                      "写真を上位から返し、人は候補から選ぶだけにする",
-             "ml": True},
-            {"cause": "商品の写真の撮り方がそろっていない",
-             "lever": "撮り方の決まりを作る", "ml": False},
-        ]),
-        ("action.what", "客に返す似た商品の候補"),
-        ("action.who", "通販の売り場の担当"),
-        ("action.when", "客から商品の写真が届いたとき"),
-        ("ml.use", True),
-        ("ml.reason", "見た目の似方は決まりで書けない。画像の分類の既製の"
-                      "モデルの埋め込みで似た写真が近くなるので学習しない"),
-        (f"{PART}.role", "rank"),
-        (f"{PART}.unit", "query"),
-        (f"{PART}.output", "ranking"),
-        (f"{PART}.target.source", "none"),
-        (f"{PART}.method", "pretrained"),
-        (f"{PART}.ready.library", "torchvision"),
-        (f"{PART}.ready.model", "resnet18"),
-        (f"{PART}.ready.weights", "IMAGENET1K_V1"),
-        (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
-                                 "92f331f675d0c63038f0ba"),
-        (f"{PART}.what", "クエリの写真に見た目の近い商品の写真"),
-        (f"{PART}.item", "クエリの写真 1 枚"),
-        (f"{PART}.baseline", "担当が商品の一覧を見比べて探す"),
-        (f"{PART}.consumer", "human"),
-        ("action.decision", {"type": "search", "k": 5,
-                             "max_latency_ms": 200}),
-        ("verification.method", "trial"),
-        ("verification.trial", "1 か月、候補を見ながら似た商品を返す"),
-        ("verification.success", "似た商品を返すまでの時間が 1 件 3 分に"
-                                 "なる"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "候補に似た商品が無いと担当が判断した件が半分を"
-                           "超えたら止める"),
-    ],
     "問い合わせの振り分け (機械学習なし)": [
         ("issue.owner", "サポートの窓口"),
         ("issue.pain", "問い合わせを担当に回すのに時間がかかる"),
@@ -455,7 +315,7 @@ def find_example(
     Parameters
     ----------
     method: Optional[str]
-        作り方 (scratch, pretrained など. 機械学習を使わない問題の例は None)
+        作り方 (scratch など. 機械学習を使わない問題の例は None)
     role: Optional[str] = "predict"
         役割 (機械学習を使わない問題の例は None)
     task: Optional[str] = None

@@ -217,21 +217,23 @@ def test_finding_for_chained() -> None:
     ----------
     None
     """
-    # 2 段目に 1 段目と同じ答えを入れ, 作り方だけを「既製のモデルをそのまま
-    # 使う」にする (出力の形が値なので書き出せない)
+    # 2 段目に 1 段目と同じ答えを入れ, 正解の種類を画像の領域, 作り方を
+    # 頭だけにする (既製の重みを元に学ぶ雛形は列の予測だけなので書き出せ
+    # ない)
     problem = add_part(example_problem("総菜を作る量"), "傘")
     for key, value in EXAMPLES["総菜を作る量"]:
         if key.startswith("ml.parts.0."):
             moved = "ml.parts.1." + key[len("ml.parts.0."):]
             problem = answer(problem, moved, value)
-    problem = answer(problem, "ml.parts.1.method", "pretrained")
+    problem = answer(problem, "ml.parts.1.target.kind", "mask")
+    problem = answer(problem, "ml.parts.1.method", "head")
     assert project_finding(problem) is None
     assert project_finding(problem, part=0) is None
     item = project_finding(problem, part=1)
     message = project_error(problem, part=1)
     assert item is not None and message is not None
-    assert item["level"] == "error" and item["id"] == "ml.parts.1.output"
-    assert item["message"] == f"「傘」の段: {message}。"
+    assert item["level"] == "error" and item["id"] == "ml.parts.1.method"
+    assert item["message"] == f"「傘」の段: {message.rstrip('。')}。"
     # 段の名前でも同じ. 場所は段に分けた問題の問いにある
     assert project_finding(problem, part="傘") == item
     assert item["id"] in {entry["id"] for entry in questions(problem)}
@@ -239,7 +241,8 @@ def test_finding_for_chained() -> None:
     with pytest.raises(ValueError):
         project_finding(problem, part=2)
     single = example_problem("総菜を作る量")
-    single = answer(single, METHOD, "pretrained")
+    single = answer(single, "ml.parts.0.target.kind", "mask")
+    single = answer(single, METHOD, "head")
     assert project_finding(single, part=0) == project_finding(single)
     assert project_finding(single) is not None
     with pytest.raises(ValueError):
@@ -268,7 +271,7 @@ def test_early_finding_stays(name: str) -> None:
     # 渡せないうち (答えが途中) に返した理由だけを, 最後の理由と比べる
     if METHOD not in dict(EXAMPLES[name]):
         return
-    for method in ("pretrained", "head", "partial", "finetune", "scratch"):
+    for method in ("head", "partial", "finetune", "scratch"):
         problem = new_problem(name)
         early = []
         for key, value in EXAMPLES[name]:

@@ -49,7 +49,9 @@ LEGACY_KEYS = {
     "evaluation.link": f"{PART}.evaluation.link",
 }
 
-# 意思決定の型ごとの損得と制約の項目 (True は要る項目. ML-Inference の形)
+# 意思決定の型ごとの損得と制約の項目 (True は要る項目. ML-Inference の形).
+# search は ML-Inference の検索の推論パッケージの判断の形で, 問いの選択肢
+# (DECISION_TYPES) には無い
 DECISION_FIELDS = {
     "quantity": {"under_cost": True, "over_cost": True, "stock": False,
                  "step": False},
@@ -1760,8 +1762,9 @@ DATASET_EXCLUDED = (
     "ml.reason", "ml.constraints", "ml.gpu", "data.missing"
 )
 
-# 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 既製のモデル, 方策と
-# 環境, 評価の指標, 比べる相手と使う側, 当たりのクラス, 学習と評価の設定)
+# 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 選べない作り方の
+# 既製のモデルの答え, 方策と環境, 評価の指標, 比べる相手と使う側, 当たりの
+# クラス, 学習と評価の設定)
 DATASET_PART_EXCLUDED = (
     "id", "current", "what", "item", "ready", "policy", "simulator",
     "env_id", "ros2", "evaluation", "baseline", "consumer", "downstream",

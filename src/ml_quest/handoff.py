@@ -8,8 +8,7 @@ from ml_quest.check import (
     GUARD_NAMES, check, check_parts, env_id_of, guard_numbers,
     is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part,
-    is_items_part, is_pretrained_part, is_price_part, is_rank_part,
-    is_ready_group_part, is_search_part, is_uplift_part, sha256_of,
+    is_items_part, is_price_part, is_rank_part, is_uplift_part,
     split_errors, stand_in_metric, undecided_columns
 )
 from ml_quest.data import EXPORT_FUNCTIONS
@@ -158,14 +157,17 @@ def model_example(problem: dict) -> Optional[str]:
     Returns
     ----------
     example: Optional[str]
-        同梱の例の名前 (MODEL_EXAMPLES. 一から学習しないか, 合う例が無い
-        役割は None)
+        同梱の例の名前 (MODEL_EXAMPLES. 作り方が一から学習でないか, 合う
+        例が無い役割は None)
     """
     # 段に分けた問題は段を選んでから
     require_single(problem, "モデルの作成・選定の雛形の名前")
 
-    # 同梱の例は学習前の定義なので, 一から学習するときだけ (要らなくなった
-    # 問いの古い答えは除外)
+    # 同梱の例は既製の重みを読む部品を持たない学習前の定義なので, 一から
+    # 学習するときだけ. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は,
+    # この表の役割では雛形を書き出せない (列の予測だけ) ので勧めない.
+    # 作り方を答えていないか, 選べない作り方の答えが残っていても無し
+    # (要らなくなった問いの古い答えは除外)
     problem = upgrade_problem(problem)
     if active_value(problem, f"{PART}.method") != "scratch":
         return None
@@ -230,7 +232,8 @@ def column_examples(problem: dict) -> dict[tuple[str, str], str]:
     ----------
     examples: dict[tuple[str, str], str]
         一から学習なら COLUMN_MODEL_EXAMPLES, 既製の重みを元に学ぶなら
-        BASED_COLUMN_MODEL_EXAMPLES. 他の作り方は空
+        BASED_COLUMN_MODEL_EXAMPLES. 作り方を答えていないか, 選べない
+        作り方の答えが残っていれば空
     """
     method = active_value(problem, f"{PART}.method")
     examples = (COLUMN_MODEL_EXAMPLES if method == "scratch"
@@ -264,7 +267,7 @@ def column_model_applies(problem: dict) -> bool:
     # 段に分けた問題は段を選んでから
     require_single(problem, "モデルの作成・選定の雛形の名前")
 
-    # 作り方で対応表を選ぶ (既製のモデルをそのまま使う作り方などは無し)
+    # 作り方で対応表を選ぶ (作り方を答えていないか, 選べない作り方なら無し)
     problem = upgrade_problem(problem)
     applies = (
         is_column_part(problem)
@@ -433,8 +436,8 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
     ----------
     stages: dict
         data (データの分析), model (モデルの作成. 雛形の名前 example も),
-        training (学習・評価), inference (推論. 既製のモデルをそのまま使う
-        予測は ready に推論パッケージ作りに渡す値, 守る指標は guard) ごとの値と,
+        training (学習・評価), inference (推論. 守る指標は guard) ごとの
+        値と,
         part (役割の答え), requires (要る機能の名前), needs (段階ごとの
         要否. stage_needs と同じ), policy (方策の
         守り. 方策でなければ None), rank (ランキングの反応の表の列と件数.
@@ -638,7 +641,8 @@ def stage_needs(
     ----------
     needs: dict
         data, model, train, infer ごとの {"needed": bool}. infer は学習を
-        要するか training も持つ (偽なら実験が無くても推論パッケージを作れる)
+        要するか training も持つ (どの作り方も学習するので, 機械学習を使う
+        なら真. 機械学習を使わないなら偽)
 
     Raises
     ----------
@@ -660,16 +664,15 @@ def stage_needs(
             "infer": {"needed": needed, "training": needed}}
         return needs
 
-    # 既製のモデルの役割, 方策, 異常の検知の距離で要らない段階
-    pretrained = is_pretrained_part(problem)
+    # 方策と異常の検知の距離で要らない段階
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"
     )
     needs = {
-        "data": {"needed": not (pretrained or policy_of(problem) is not None)},
-        "model": {"needed": not (pretrained or distance)},
-        "train": {"needed": not pretrained},
-        "infer": {"needed": True, "training": not pretrained},
+        "data": {"needed": policy_of(problem) is None},
+        "model": {"needed": not distance},
+        "train": {"needed": True},
+        "infer": {"needed": True, "training": True},
     }
 
     return needs
@@ -814,13 +817,11 @@ def build_stages(problem: dict) -> dict:
             "inference": {"decision": (anomaly_decision(problem)
                                        or treat_decision(problem)
                                        or price_decision(problem)
-                                       or order_decision(problem)
-                                       or search_decision(problem)),
+                                       or order_decision(problem)),
                           "conclusion": {},
                           "horizon": None, "horizon_mode": None,
                           "guard": guard_of(problem),
-                          "terms": terms_of(problem),
-                          "ready": ready_of(problem)},
+                          "terms": terms_of(problem)},
             "requires": required_features(problem),
             "needs": stage_needs(problem),
             "policy": policy_of(problem),
@@ -856,7 +857,7 @@ def build_stages(problem: dict) -> dict:
                       "horizon": value(problem, f"{PART}.horizon"),
                       "horizon_mode": horizon_mode_of(problem, task),
                       "guard": guard_of(problem),
-                      "terms": terms_of(problem), "ready": None},
+                      "terms": terms_of(problem)},
         "requires": required_features(problem),
         "needs": stage_needs(problem),
         "policy": policy_of(problem),
@@ -981,36 +982,6 @@ def part_of(problem: dict) -> dict:
     }
 
     return part
-
-
-def ready_of(problem: dict) -> Optional[dict]:
-    """
-    既製のモデルの推論パッケージ作り (ML-Inference の make_ready_bundle) に渡す値
-    をまとめる関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (バージョン 2)
-
-    Returns
-    ----------
-    ready: Optional[dict]
-        library, model, weights (前後の空白を除いた名前), sha256 (決めて
-        いなければ None) (既製のモデルをそのまま使う予測, まとめるか並べる
-        でなければ None. まとめると並べるは埋め込みの推論パッケージ作りに渡す)
-    """
-    # 予測する, クラスタリングかランキングで既製のモデルをそのまま使うときだけ
-    # (要らなくなった問いの古い答えは除外)
-    if not is_pretrained_part(problem):
-        return None
-    ready: dict[str, Any] = {}
-    for key in ("library", "model", "weights"):
-        found = active_value(problem, f"{PART}.ready.{key}")
-        ready[key] = found.strip() if isinstance(found, str) else found
-    ready["sha256"] = sha256_of(problem)
-
-    return ready
 
 
 def policy_of(problem: dict) -> Optional[dict]:
@@ -1705,35 +1676,6 @@ def order_decision(problem: dict) -> Optional[dict]:
     return decision
 
 
-def search_decision(problem: dict) -> Optional[dict]:
-    """
-    似た写真の検索の, 推論の段階の検索の判断を作る関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (バージョン 2)
-
-    Returns
-    ----------
-    decision: Optional[dict]
-        type (search) と k だけの検索の判断 (似た写真の検索でないか, 検索
-        の判断でなければ None. 待ち時間の上限は骨組みの config で渡す)
-    """
-    # 問いごとに近い順に K 件を返す判断 (整数の値の小数は整数)
-    raw = active_value(problem, "action.decision")
-    if not is_search_part(problem) or not isinstance(raw, dict) or (
-        raw.get("type") != "search"
-    ):
-        return None
-    k = raw.get("k")
-    if isinstance(k, float) and k.is_integer():
-        k = int(k)
-    decision = {"type": "search", "k": k}
-
-    return decision
-
-
 def training_of(problem: dict) -> dict:
     """
     学習・評価の段階に渡す, 最良を選ぶ指標と監視する指標を作る関数
@@ -1748,16 +1690,15 @@ def training_of(problem: dict) -> dict:
     training: dict
         metric (その他は代わりの指標), monitor (valid/<指標>), mode
         (min か max), other (その他なら書いた名前 name と向き better の
-        辞書. 他は None). 既製のモデルをそのまま使う (学習しない) 場合は
-        other の他も全て None
+        辞書. 他は None). 異常の検知の距離に基づく度合い (学習しない) の
+        場合は other の他も全て None
     """
-    # 学習しない場合 (既製のモデルと, 異常の検知の距離に基づく度合い) は
-    # 指標を問わない
+    # 学習しない異常の検知の距離に基づく度合いは指標を問わない
     metric = active_value(problem, f"{PART}.evaluation.metric")
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"
     )
-    if active_value(problem, f"{PART}.method") == "pretrained" or distance:
+    if distance:
         training: dict[str, Any] = {"metric": None, "monitor": None,
                                     "mode": None, "other": None}
         return training
@@ -2161,9 +2102,6 @@ def describe(
     env_id = env_id_of(problem)
     if env_id:
         sentences.append(f"方策を学ぶ環境: Gymnasium の {env_id}")
-    ready = ready_of(problem)
-    if ready and ready["model"]:
-        sentences.append(ready_text(ready))
     rank = rank_of(problem)
     if rank and rank["user"] and rank["item"]:
         sentences.append(
@@ -2180,17 +2118,6 @@ def describe(
             f"まとめ方: {'、'.join(map(str, group['columns']))} の列から"
             + (f" {group['k']} つのグループ" if group["k"] else "グループ")
             + "を作る"
-            + (f" (グループの安定性は{method}ときの一致で求める)" if method
-               else "")
-        )
-    if is_ready_group_part(problem):
-        k = value(problem, f"{PART}.group.k")
-        method = GROUP_STABILITY_NAMES.get(
-            str(value(problem, f"{PART}.group.stability"))
-        )
-        sentences.append(
-            "まとめ方: 写真を既製のモデルの埋め込みで"
-            + (f" {k} つのグループ" if k else "グループ") + "に分ける"
             + (f" (グループの安定性は{method}ときの一致で求める)" if method
                else "")
         )
@@ -2323,32 +2250,6 @@ def common_texts(problem: dict, final: list[str]) -> list[str]:
     texts = [text for text in final if text in first]
 
     return texts
-
-
-def ready_text(ready: dict) -> str:
-    """
-    既製のモデルの出どころ, 名前, 重みを文にする関数
-
-    Parameters
-    ----------
-    ready: dict
-        推論パッケージ作りに渡す値 (ready_of の結果. モデルの名前があるもの)
-
-    Returns
-    ----------
-    text: str
-        要約の文 (hash は頭の 12 文字)
-    """
-    # 出どころ, モデル, 重み, hash の答えた部分 (答えの末尾の「。」は外す)
-    ready = {key: inline(item) for key, item in ready.items()}
-    where = f"{ready['library']} の " if ready["library"] else ""
-    weights = f" (重み {ready['weights']})" if ready["weights"] else ""
-    sha256 = (f"。重みの hash {ready['sha256'][:12]}…" if ready["sha256"]
-              else "")
-    text = (f"学習せずに使う既製のモデル: {where}{ready['model']}{weights}"
-            f"{sha256}")
-
-    return text
 
 
 def limits_text(text: Any) -> Optional[str]:

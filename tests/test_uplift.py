@@ -110,9 +110,8 @@ def test_uplift_questions() -> None:
     assert not items["action.basis"]["applies"]
     assert not items["action.current"]["applies"]
 
-    # 方策, 試して集める, 既製のモデルで問わないことの確認
-    for key, value in (("autonomous", True), ("collect", "online"),
-                       ("method", "pretrained")):
+    # 方策と試して集めるで問わないことの確認
+    for key, value in (("autonomous", True), ("collect", "online")):
         other = answer(problem, f"{PART}.{key}", value)
         items = {item["id"]: item for item in questions(other)}
         assert not items[f"{PART}.uplift.treatment"]["applies"]
