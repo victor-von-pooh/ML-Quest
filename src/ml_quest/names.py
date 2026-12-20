@@ -84,6 +84,7 @@ METRIC_NAMES = {
     "map": "mAP",
     "position_error": "平均位置誤差",
     "within_tolerance": "許容範囲に入った割合",
+    "success_rate": "成功率",
     "fid": "FID",
     "column_distance": "作った表と本物の表の列ごとの分布の近さ",
     "average_precision": "PR-AUC",

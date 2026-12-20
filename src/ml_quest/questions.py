@@ -758,6 +758,14 @@ METRICS = [
              "置けた割合に当たる。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["position"],
                "recorded": False}]},
+    {"value": "success_rate", "label": metric_label(
+         "success_rate", "成功の条件は課題で決める。大きいほど良い"
+     ),
+     "better": "higher",
+     "note": "評価で動作させた試行のうち、課題で決めた成功の条件 (物を"
+             "つかめた、目標の位置に置けたなど) を満たした試行の割合。0 "
+             "から 1。",
+     "fits": [{"role": "act", "kinds": ["action"], "recorded": False}]},
     {"value": "fid", "label": metric_label("fid", "小さいほど良い"),
      "better": "lower",
      "note": "作った画像と本物の画像の、特徴の分布の離れ具合。",
