@@ -21,7 +21,7 @@ from ml_quest.questions import (
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 
-# その他の指標の名前 (学習の記録の名前と曲線のファイルの名前)
+# その他の指標の名前 (書き出すプロジェクトの README と config に残す)
 METRIC_NAME = re.compile(r"[A-Za-z0-9_.@-]+")
 
 # Gymnasium の環境の登録名 (CartPole-v1 など. 前に読み込むモジュールの
@@ -1396,10 +1396,10 @@ def check_evaluation(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.evaluation.name",
-            f"指標の名前 {name} は英数字と _ 。@ - だけで書いてください "
-            "(学習の記録の名前 valid/<名前> と、曲線のファイルの名前にする"
-            "ため)"
+            f"指標の名前 {name} は英数字と _ . @ - だけで書いてください "
+            "(書き出すプロジェクトの README と config に残すため)"
         ))
+    found += other_metric_findings(problem)
     found += reported_range(
         metric, active_value(problem, f"{PART}.evaluation.current")
     )
@@ -1425,6 +1425,66 @@ def check_evaluation(problem: dict) -> list[dict]:
             "止める条件が空です。効かなかった場合に今のやり方へ戻す基準を"
             "決めておくと、試しやすくなります"
         ))
+
+    return found
+
+
+def stand_in_metric(problem: dict) -> Optional[str]:
+    """
+    最良を選ぶ指標がその他のときに, 最良のモデルを選ぶ代わりの指標を
+    返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    metric: Optional[str]
+        今の答えに合う候補のうち, その他でない先頭の指標 (その他でなけ
+        れば None)
+    """
+    # 雛形はその他の指標を記録しないので, 型が必ず記録する候補の先頭
+    if active_value(problem, f"{PART}.evaluation.metric") != "other":
+        return None
+    metric = next((item["value"] for item in METRICS
+                   if item["value"] != "other"
+                   and choice_fits(problem, item)), "loss")
+
+    return metric
+
+
+def other_metric_findings(problem: dict) -> list[dict]:
+    """
+    最良を選ぶ指標がその他のときに, 記録されないことと代わりの指標を
+    伝える確認を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning. その他でないか, 名前が空か崩れていれば空)
+    """
+    # 書き出しは止めず, 成功の基準と見比べられるように
+    stand_in = stand_in_metric(problem)
+    name = active_value(problem, f"{PART}.evaluation.name")
+    if stand_in is None or not isinstance(name, str) or (
+        not METRIC_NAME.fullmatch(name) or name in (".", "..")
+    ):
+        return []
+    label = choice_label(METRICS, stand_in, problem, short=True)
+    found = [finding(
+        "warning", f"{PART}.evaluation.metric",
+        f"その他の指標 {name} は書き出す学習のスクリプトが記録しないので、"
+        f"最良のモデルは候補の{label}で選びます。成功の基準を {name} で"
+        "書いていると、学習・評価と推論の段階ではその基準を満たしたかを"
+        "判定できません"
+    )]
 
     return found
 

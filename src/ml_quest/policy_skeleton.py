@@ -16,7 +16,7 @@ POLICY_LIBRARIES = ["rl", "modelcontrol"]
 # もの. 番号で選ぶ行動と連続の行動)
 SPACES = ("Discrete", "Box")
 
-# 監視する指標の README の説明 (他はその他の指標)
+# 監視する指標の README の説明 (その他の指標は reward に置き換える)
 MONITOR_NAMES = {
     "valid/reward": "評価のエピソードの報酬の和の平均. 大きいほど良い",
     "valid/loss": "評価のエピソードの報酬の和の平均の符号を反転した値. "
@@ -1646,7 +1646,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "の `PolicyNet` (目印 TODO). 学習の方法は config "
         "の `algorithm` (`auto` は番号で選ぶ行動なら REINFORCE の "
         "`ReinforceStep`, 連続の行動なら `ActorCriticStep`). 検証用の "
-        f"`{monitor}` ({MONITOR_NAMES.get(monitor, '問題で書いた指標')}"
+        f"`{monitor}` ({MONITOR_NAMES[monitor]}"
         ") が最も良いモデルを選ぶ. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習の"
         "記録)",

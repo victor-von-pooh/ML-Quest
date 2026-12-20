@@ -10,7 +10,7 @@ from ml_quest.check import (
     is_demand_part, is_generate_part, is_group_part,
     is_items_part, is_pretrained_part, is_price_part, is_rank_part,
     is_ready_group_part, is_search_part, is_uplift_part, sha256_of,
-    split_errors, undecided_columns
+    split_errors, stand_in_metric, undecided_columns
 )
 from ml_quest.data import EXPORT_FUNCTIONS
 from ml_quest.names import (
@@ -776,7 +776,7 @@ def build_stages(problem: dict) -> dict:
     stages: dict
         handoff と同じ形の値
     """
-    # 役割の答えと, 最良を選ぶ指標 (その他は名前と向き)
+    # 役割の答えと, 最良を選ぶ指標 (その他は代わりの指標と, 名前と向き)
     value = active_value
     part = part_of(problem)
     training = training_of(problem)
@@ -1746,8 +1746,10 @@ def training_of(problem: dict) -> dict:
     Returns
     ----------
     training: dict
-        metric (その他は書いた名前), monitor (valid/<指標>), mode (min か
-        max). 既製のモデルをそのまま使う (学習しない) 場合は全て None
+        metric (その他は代わりの指標), monitor (valid/<指標>), mode
+        (min か max), other (その他なら書いた名前 name と向き better の
+        辞書. 他は None). 既製のモデルをそのまま使う (学習しない) 場合は
+        other の他も全て None
     """
     # 学習しない場合 (既製のモデルと, 異常の検知の距離に基づく度合い) は
     # 指標を問わない
@@ -1757,20 +1759,24 @@ def training_of(problem: dict) -> dict:
     )
     if active_value(problem, f"{PART}.method") == "pretrained" or distance:
         training: dict[str, Any] = {"metric": None, "monitor": None,
-                                    "mode": None}
+                                    "mode": None, "other": None}
         return training
 
-    # 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で選ぶ).
-    # その他は書いた名前と向き
+    # その他は雛形が記録しないので, 名前と向きを残して代わりの指標で
+    # 選ぶ. 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で
+    # 選ぶ)
+    other = None
+    if metric == "other":
+        other = {"name": active_value(problem, f"{PART}.evaluation.name"),
+                 "better": active_value(problem,
+                                        f"{PART}.evaluation.better")}
+        metric = stand_in_metric(problem)
     better = next((item["better"] for item in METRICS
                    if item["value"] == metric), "lower")
     monitor = "valid/mse" if metric == "rmse" else f"valid/{metric}"
-    if metric == "other":
-        metric = active_value(problem, f"{PART}.evaluation.name")
-        better = active_value(problem, f"{PART}.evaluation.better")
-        monitor = f"valid/{metric}"
     training = {"metric": metric, "monitor": monitor,
-                "mode": "max" if better == "higher" else "min"}
+                "mode": "max" if better == "higher" else "min",
+                "other": other}
 
     return training
 

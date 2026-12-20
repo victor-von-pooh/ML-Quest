@@ -3721,8 +3721,8 @@ def pair_reason(
 
 def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
-    書き出せる役割と正解の種類か, 指標がその他でないか, 入れたデータ
-    セットが役割に合うかを, この順に確かめる関数
+    書き出せる役割と正解の種類か, 入れたデータセットが役割に合うかを,
+    この順に確かめる関数
 
     Parameters
     ----------
@@ -3823,16 +3823,6 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
                   else generate_reason(problem))
         if reason is not None:
             return reason
-
-    # 骨組みが記録できる指標だけ
-    metric = f"{PART}.evaluation.metric"
-    if active_value(problem, metric) == "other":
-        reason = (metric,
-                  "最良を選ぶ指標がその他の場合は, 雛形を書き出せません "
-                  "(学習のスクリプトがその指標の求め方を知らないため). 候補"
-                  "の指標 (loss など) で書き出し, その"
-                  "指標は学習のスクリプトに足して記録してください")
-        return reason
 
     # 入れたデータセットのバージョン, 役割, 正解の種類
     message = items_message(problem)
@@ -4459,6 +4449,66 @@ def errors_section(
     return text
 
 
+# 指標の向きの言葉 (README と config のコメント)
+BETTER_WORDS = {"lower": "小さいほど良い", "higher": "大きいほど良い"}
+
+
+def with_other_metric(files: dict, training: dict) -> dict:
+    """
+    最良を選ぶ指標がその他のときに, その指標の名前と向きを README と
+    config に残す関数
+
+    Parameters
+    ----------
+    files: dict
+        書き出すファイルの相対パスから中身への辞書
+    training: dict
+        受け渡しの学習・評価の値 (metric は代わりの指標, other はその他
+        の指標の名前と向き)
+
+    Returns
+    ----------
+    files: dict
+        README の最後に節を足し, config の監視の行の前にコメントを足した
+        辞書 (その他でなければ渡した辞書のまま)
+    """
+    # 雛形はその他の指標を記録しないので, 代わりの指標で選ぶことと,
+    # 表に指標を足す材料として名前を残す
+    other = training.get("other")
+    if not other:
+        return files
+    files = dict(files)
+    name, metric, monitor = other["name"], training["metric"], (
+        training["monitor"]
+    )
+    better = BETTER_WORDS.get(other["better"], other["better"])
+    mode = BETTER_WORDS["higher" if training["mode"] == "max" else "lower"]
+    files["README.md"] += "\n".join([
+        "", "## その他の指標", "",
+        f"問題の設定では, 最良のモデルを選ぶ指標にその他の指標 `{name}` "
+        f"({better}) を選んだ. 書き出した学習のスクリプトはこの指標を記録"
+        "しないので, 代わりに候補の指標 "
+        f"`{metric}` (`{monitor}`. {mode}) で選ぶ. 成功の基準を `{name}` "
+        "で書いていると, 学習・評価と推論の段階ではその基準を満たしたか"
+        "を判定できない.", "",
+        f"`{name}` で選ぶには, 学習のスクリプトで検証のたびに "
+        f"`valid/{name}` を記録し, config の `trainer.monitor` と "
+        "`trainer.mode` を書き換える.", ""
+    ])
+    config = "configs/default/train.yaml"
+    if config in files:
+        lines = files[config].split("\n")
+        place = next((index for index, line in enumerate(lines)
+                      if line.startswith("  monitor: ")), None)
+        if place is not None:
+            lines.insert(place, f"  # 問題で選んだその他の指標 {name} "
+                         f"({better}) は記録しないので, 候補の {metric} "
+                         "で選ぶ")
+            files[config] = "\n".join(lines)
+
+    return files
+
+
 def skeleton_kind(problem: dict) -> Optional[str]:
     """
     ファイルの組の骨組みを書き出す正解の種類を返す関数
@@ -4879,8 +4929,8 @@ def make_project(
     Raises
     ----------
     ValueError
-        渡せない問題の設定の場合, 書き出せない役割か指標がその他の
-        場合, 入れたデータセットが役割に合わない場合, 確認の error
+        渡せない問題の設定の場合, 書き出せない役割の場合, 入れた
+        データセットが役割に合わない場合, 確認の error
         (open_errors) が残り accept_errors でない場合, 上書きしない既に
         あるファイルがある場合と, 元の場所が書き出すコピーそのものの場合
     """
@@ -4949,6 +4999,7 @@ def make_project(
         errors, dropped, any(item["id"] not in todo for item in exportable),
         todo
     )
+    files = with_other_metric(files, stages["training"])
     if dropped and not any(is_decision_id(item["id"])
                            and item["id"] not in todo for item in errors):
         files["README.md"] = files["README.md"].replace(

@@ -309,7 +309,8 @@ def test_handoff_values() -> None:
     assert stages["data"]["split"] == "time"
     assert stages["data"]["drop"] == ["customers"]
     assert stages["training"] == {"metric": "mae", "monitor": "valid/mae",
-                                  "mode": "min", "role": "predict",
+                                  "mode": "min", "other": None,
+                                  "role": "predict",
                                   "target_kind": "column"}
     assert stages["inference"]["decision"]["type"] == "quantity"
     assert stages["inference"]["conclusion"] == {"group_by": "store"}
