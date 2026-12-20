@@ -407,7 +407,7 @@ def test_demand_training(tmp_path: Path) -> None:
     assert all(row["valid/mae"] not in ("", None) for row in rows)
     assert all(row["valid/pinball_loss"] not in ("", None) for row in rows)
 
-    # 検証用とテスト用の誤差, pinball loss, 発注の数の損の比べ
+    # 検証用とテスト用の誤差, pinball loss, 発注の損の比べ
     for split in ("valid", "test"):
         table = read_evaluation(run, f"demand_{split}")
         assert table["split"] == split

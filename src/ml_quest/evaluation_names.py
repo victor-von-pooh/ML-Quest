@@ -33,7 +33,7 @@ EVALUATION_TITLES = {
     "uplift": f"{METRIC_NAMES['qini']}と{METRIC_NAMES['uplift_at_k']}",
     "price": "販売数の予測の誤差と見込みの利益",
     "demand_levels": "水準ごとの pinball loss",
-    "demand": "需要の予測の誤差と発注の数の損",
+    "demand": "需要の予測の誤差と発注の損",
     "baseline": "今のやり方との比較",
     "ranking": f"{METRIC_NAMES['recall_at_k']} と {METRIC_NAMES['ndcg']}",
     "search": (f"{METRIC_NAMES['recall_at_k']} と "
@@ -211,7 +211,7 @@ EVALUATION_COLUMN_NAMES = {
         "products": "商品の数",
         "mae": f"需要の {METRIC_NAMES['mae']}",
         "pinball_loss": "pinball loss の平均",
-        "order_cost_ratio": "発注の数の損の比",
+        "order_cost_ratio": "発注の損の比",
         "capped": "上限に当たった行の数",
         "level": "発注に使う水準 τ",
         "max_order": "発注の数の上限",
