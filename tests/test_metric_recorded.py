@@ -286,9 +286,9 @@ def test_reported_metrics_fixed() -> None:
     ----------
     None
     """
-    # 今のやり方の結果を並べるのは 5 つの指標. 対象は, 入力の種類が
-    # 決まる列の予測と, 画像の領域, 点群
-    reported = ["accuracy", "mae", "rmse", "iou", "chamfer"]
+    # 今のやり方の結果を並べるのは 6 つの指標 (画像の領域の iou と miou は
+    # 同じ値). 対象は, 入力の種類が決まる列の予測と, 画像の領域, 点群
+    reported = ["accuracy", "mae", "rmse", "iou", "miou", "chamfer"]
     assert REPORTED_BASELINE == [
         *TRAINED, {"id": f"{PART}.role", "equals": "predict"},
         {"id": f"{PART}.evaluation.metric", "in": reported},
@@ -297,15 +297,15 @@ def test_reported_metrics_fixed() -> None:
                   "in": ["mask", "point_cloud"]}]},
     ]
 
-    # 題に出す名前は同じ 5 つの指標で, 指標の名前の表 (METRIC_NAMES)
+    # 題に出す名前は同じ 6 つの指標で, 指標の名前の表 (METRIC_NAMES)
     # と一致する
     assert METRIC_TITLES == {"accuracy": "accuracy", "mae": "MAE",
-                             "rmse": "RMSE", "iou": "IoU",
+                             "rmse": "RMSE", "iou": "IoU", "miou": "mIoU",
                              "chamfer": "Chamfer 距離"}
     assert all(METRIC_TITLES[metric] == METRIC_NAMES[metric]
                for metric in reported)
 
-    # 5 つの指標は, 今のやり方と比べる型 (列の予測の雛形と, 画像の領域
+    # 6 つの指標は, 今のやり方と比べる型 (列の予測の雛形と, 画像の領域
     # と点群の雛形) で選べる
     selectable = {metric for label, make, _ in TYPE_CASES
                   if skeleton_type(make()) in ("column", "items")

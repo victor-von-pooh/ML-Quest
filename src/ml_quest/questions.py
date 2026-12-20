@@ -154,13 +154,16 @@ CONTENT_FILES = [{"id": "data.loader", "in": list(CONTENT_LOADERS)}]
 # 受け渡しの drop に自動で入れる
 FILE_ID_COLUMNS = ("path", "file", "digest")
 
+# 今のやり方での指標の値と並べられる指標 (画像の領域の miou は iou と同じ
+# 値で, 選んだ名前で並べる)
+REPORTED_METRIC_NAMES = ("accuracy", "mae", "rmse", "iou", "miou", "chamfer")
+
 # 骨組みが今のやり方の結果を 1 件ずつ並べられない場合 (入力の種類が決まる
 # 列の予測と, 画像の領域と点群). 入力の種類は problem.content_kind_of が
 # 決め, 表の中の文の列 1 つだけを学習に使う場合も含む
 REPORTED_BASELINE = [
     *TRAINED, {"id": f"{PART}.role", "equals": "predict"},
-    {"id": f"{PART}.evaluation.metric",
-     "in": ["accuracy", "mae", "rmse", "iou", "chamfer"]},
+    {"id": f"{PART}.evaluation.metric", "in": list(REPORTED_METRIC_NAMES)},
     {"any": [{"content": True},
              {"id": f"{PART}.target.kind", "in": ["mask", "point_cloud"]}]},
 ]
@@ -168,7 +171,7 @@ REPORTED_BASELINE = [
 # 問いの題で名指す, 最良を選ぶ指標の短い名前 (title_metric の問いの
 # 「この指標」を置き換える)
 METRIC_TITLES = {metric: METRIC_NAMES[metric]
-                 for metric in ("accuracy", "mae", "rmse", "iou", "chamfer")}
+                 for metric in REPORTED_METRIC_NAMES}
 
 # 守る指標を問う場合 (クラスタリングの役割では要らない. 群は人が解釈して
 # 使い, 使われたかは運用の後に見るため)
@@ -1603,8 +1606,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "画像や文、領域、点群の問題では、今のやり方の結果を 1 件ずつ並べ"
              "られないので、ここに答えた値を学習したモデルのテスト用の値と並べ"
              "ます。数えた件が違うので目安です。例: 人が目で見て分けると 100 "
-             "件中 85 件当たる → 0.85。割合 (accuracy、IoU) は 0 から 1、誤差は"
-             "目的の値 (点群は座標) の単位。2 の「今の値」は課題の指標 (円など)"
+             "件中 85 件当たる → 0.85。割合 (accuracy、IoU、mIoU) は 0 から"
+             " 1、誤差は目的の値 (点群は座標) の単位。2 の「今の値」は課題の指標 (円など)"
              "で、これとは別。分からなければ空のまま。"},
 
     # 9. 確認の方法

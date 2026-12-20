@@ -1441,16 +1441,21 @@ if __name__ == "__main__":
 # 正解の種類ごとの部分, 出力の形の既定, 書き出しの関数の名前と入力
 PARTS = {"mask": MASK_PART, "point_cloud": CLOUD_PART}
 
-# 並べる指標の呼び方
-ITEMS_METRIC_NAMES = {"mask": METRIC_NAMES["iou"],
-                      "point_cloud": METRIC_NAMES["chamfer"]}
+# 今のやり方の値を答えていないときに, 選ぶと並べられる指標 (README と
+# train.log の文. 画像の領域の iou と miou は同じ値)
+ITEMS_HINTS = {
+    "mask": (f"miou ({METRIC_NAMES['miou']}) か iou "
+             f"({METRIC_NAMES['iou']})"),
+    "point_cloud": f"chamfer ({METRIC_NAMES['chamfer']})",
+}
 
-# テスト用の評価で, 答えた今のやり方での指標の値と並べる呼び出し
+# テスト用の評価で, 答えた今のやり方での指標の値と並べる呼び出し ($metric
+# は並べる指標の名前)
 REPORTED_CALLS = {
     "mask": ("\n\n    # 答えた今のやり方での指標の値と並べる (背景を除く平均)"
-             '\n    save_reported(experiment, "iou", rows[-1]["iou"])'),
+             '\n    save_reported(experiment, "$metric", rows[-1]["iou"])'),
     "point_cloud": ("\n\n    # 答えた今のやり方での指標の値と並べる"
-                    '\n    save_reported(experiment, "chamfer", value)'),
+                    '\n    save_reported(experiment, "$metric", value)'),
 }
 EXPORTERS = {
     "mask": ("export_image_masks", "画像のフォルダ, 領域のフォルダ",
@@ -1505,6 +1510,35 @@ CLOUD_DATA = ("\n  # 入力 (深度から戻した点) と正解から選ぶ点�
 CLOUD_MODEL = "\n  # 仮のモデルの出す点の数\n  output_points: 256"
 
 
+def reported_metric(problem: dict, kind: str) -> str:
+    """
+    答えた今のやり方での指標の値と並べる指標の名前を返す関数
+
+    画像の領域の iou と miou は同じ値 (背景を除くクラスの IoU の平均) なので,
+    最良を選ぶ指標に選んだ名前で並べる. 評価の表の列の名前が, 問題の設定と
+    学習の記録 (valid/miou など) の名前とそろう
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    kind: str
+        正解の種類 (mask か point_cloud)
+
+    Returns
+    ----------
+    metric: str
+        並べる指標の名前 (画像の領域は iou か miou, 点群は chamfer)
+    """
+    # 画像の領域で miou を選んだ場合だけ miou. 他は正解の種類の既定
+    if kind == "point_cloud":
+        return "chamfer"
+    chosen = active_value(problem, f"{PART}.evaluation.metric")
+    metric = "miou" if chosen == "miou" else "iou"
+
+    return metric
+
+
 def items_script(
     problem: dict, kind: str, literal: Callable, comment_lines: Callable
 ) -> str:
@@ -1539,16 +1573,16 @@ def items_script(
     # 比べる相手: 答えた今のやり方での指標の値があれば並べる部分, 無ければ
     # 並べるための手の注記
     # (テスト用の分割が無い場合と, 答えていない場合は train.log にも)
-    metric = "iou" if kind == "mask" else "chamfer"
+    metric = reported_metric(problem, kind)
     reported, no_test, reason_log = "", "しません", ""
     if reported_value(problem) is not None:
         baseline = "\n" + reported_code(problem, literal, metric)
-        reported = REPORTED_CALLS[kind]
+        reported = Template(REPORTED_CALLS[kind]).substitute(metric=metric)
         no_test = "せず, 答えた値とも並べません"
     else:
         reason = ("ファイルの組の役割には今のやり方をデータで書く問いが"
                   "無いので, 今のやり方の値とは並べない. " + reported_hint(
-                      problem, f"{metric} ({ITEMS_METRIC_NAMES[kind]})"
+                      problem, ITEMS_HINTS[kind]
                   ))
         baseline = "\n" + comment_lines(
             f"比べる相手 ({active_value(problem, f'{PART}.baseline')}): "
@@ -1760,10 +1794,9 @@ def items_readme(
         + f"). {every}検証用の "
         f"`{stages['training']['monitor']}` が最も良いモデルを選ぶ"
         + ". " + (reported_sentence(
-            problem, "iou" if kind == "mask" else "chamfer"
+            problem, reported_metric(problem, kind)
         ) if reported_value(problem) is not None else reported_hint(
-            problem, "iou (IoU)" if kind == "mask"
-            else "chamfer (Chamfer 距離)"
+            problem, ITEMS_HINTS[kind]
         )),
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を"
         "置いて学習すると, `train.py` が学習の後に実験の中の "
