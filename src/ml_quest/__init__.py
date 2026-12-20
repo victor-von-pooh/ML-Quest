@@ -36,14 +36,16 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DATASET_EXCLUDED, DATASET_PART_EXCLUDED, FORMAT_VERSION, LEGACY_KEYS,
     VERSION_EXCLUDED, active_value, answer, answer_version, content_kind_of,
-    dataset_answer_version, get_value, load_problem, metric_note,
+    dataset_answer_version, get_value, load_problem, metric_better,
+    metric_note,
     new_problem,
     questions, read_columns, save_problem, upgrade_problem
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASELINE_TYPES, DEMAND_ASSIGNED,
     DEMAND_LEVELS, GROUP_ASSIGNED, GROUP_TAKEN, GUARD_COUNTS, METHODS,
-    METRIC_EXTRA_NOTES, METRIC_SHARED_NOTES, METRICS, OUTPUTS, PART,
+    METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_SHARED_NOTES, METRICS,
+    OUTPUTS, PART,
     PRICE_ASSIGNED, QUESTIONS,
     ROLES, SECTIONS,
     SPLITS, TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
@@ -75,7 +77,8 @@ __all__ = [
     "FORMAT_VERSION",
     "GROUP_ASSIGNED", "GROUP_TAKEN", "GUARD_COUNTS", "LEGACY_KEYS",
     "LEVEL_BADGES",
-    "METHODS", "METRIC_ALIASES", "METRIC_EXTRA_NOTES", "METRIC_NAMES",
+    "METHODS", "METRIC_ALIASES", "METRIC_EXTRA_BETTER",
+    "METRIC_EXTRA_NOTES", "METRIC_NAMES",
     "METRIC_SHARED_NOTES",
     "METRICS", "MODEL_EXAMPLES", "OUTPUT_NAMES",
     "OUTPUTS",
@@ -95,7 +98,7 @@ __all__ = [
     "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_chained", "is_items_part", "is_ready", "load_problem",
-    "make_project", "merge_part", "metric_note",
+    "make_project", "merge_part", "metric_better", "metric_note",
     "model_answer_version", "model_contract", "model_example",
     "negate", "new_problem", "open_errors",
     "origin_part", "part_outputs", "part_problem", "part_type",

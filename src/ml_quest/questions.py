@@ -727,8 +727,7 @@ METRIC_SHARED_NOTES = {
 }
 
 # 最良を選ぶ指標の表 (METRICS) に行は無いが, 雛形が評価に書く指標の
-# 意味の文 (METRIC_NAMES にある名前). 選べない指標なので向きと合う課題は
-# 持たない. 向きは雛形が評価の better に書く
+# 意味の文 (METRIC_NAMES にある名前). 選べない指標なので合う課題は持たない
 METRIC_EXTRA_NOTES = {
     "ari": "作り直したグループとの一致度。1 は同じグループ、0 は偶然と"
            "同じ。",
@@ -740,6 +739,14 @@ METRIC_EXTRA_NOTES = {
                    "対照群の結果の平均の差。",
     "presentation_auc": "1 回の提示ごとに数えた割合の、提示での平均。0 "
                         "から 1。",
+}
+
+# METRIC_EXTRA_NOTES の指標の良い向き (higher か lower). 雛形が評価の
+# better に書く向きと同じ (結果を読む画面が, 選べる指標と同じく表から
+# 向きを添えるため)
+METRIC_EXTRA_BETTER = {
+    "ari": "higher", "ari_min": "higher", "ndcg_at_k": "higher",
+    "uplift_at_k": "higher", "presentation_auc": "higher",
 }
 
 # 今のやり方をデータで書く種類 (action.current の type). 欄 (fields) は
