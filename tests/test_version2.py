@@ -515,7 +515,7 @@ def test_parts_shape() -> None:
 
 def test_other_metric(tmp_path: Path) -> None:
     """
-    最良を選ぶ指標のその他が, 置き換えの指標の監視と名前と向きとして渡り,
+    最良を選ぶ指標のその他が, 代わりの指標の監視と名前と向きとして渡り,
     バージョン 1 のファイルでは知らない指標になることを確かめる関数
 
     Parameters

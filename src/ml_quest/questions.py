@@ -1400,8 +1400,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*TRAINED, {"id": f"{PART}.evaluation.metric",
                          "equals": "other"}],
      "title": "その指標の名前は何ですか",
-     "help": "学習の記録の名前 (空白と / は使えない)。書き出す学習のプロ"
-             "ジェクトの README と config に残します。例: f1、map50。"},
+     "help": "指標の名前 (空白と / は使えない)。書き出すプロジェクトの "
+             "README と config に残します。例: f1、map50。"},
     {"id": f"{PART}.evaluation.better", "section": 8, "kind": "choice",
      "required": True,
      "when": [*TRAINED, {"id": f"{PART}.evaluation.metric",

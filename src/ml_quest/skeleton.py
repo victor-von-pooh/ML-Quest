@@ -4463,7 +4463,7 @@ def with_other_metric(files: dict, training: dict) -> dict:
     files: dict
         書き出すファイルの相対パスから中身への辞書
     training: dict
-        受け渡しの学習・評価の値 (metric は置き換えの指標, other はその他
+        受け渡しの学習・評価の値 (metric は代わりの指標, other はその他
         の指標の名前と向き)
 
     Returns
@@ -4472,7 +4472,7 @@ def with_other_metric(files: dict, training: dict) -> dict:
         README の最後に節を足し, config の監視の行の前にコメントを足した
         辞書 (その他でなければ渡した辞書のまま)
     """
-    # 雛形はその他の指標を記録しないので, 置き換えの指標で選ぶことと,
+    # 雛形はその他の指標を記録しないので, 代わりの指標で選ぶことと,
     # 表に指標を足す材料として名前を残す
     other = training.get("other")
     if not other:
@@ -4485,12 +4485,12 @@ def with_other_metric(files: dict, training: dict) -> dict:
     mode = BETTER_WORDS["higher" if training["mode"] == "max" else "lower"]
     files["README.md"] += "\n".join([
         "", "## その他の指標", "",
-        f"問題の設定で最良を選ぶ指標に選んだのは, その他の指標 `{name}` "
-        f"({better}) である. 書き出した学習のスクリプトはこの指標を記録"
-        "しない. 最良のモデルは, 置き換えの候補の指標 "
+        f"問題の設定では, 最良のモデルを選ぶ指標にその他の指標 `{name}` "
+        f"({better}) を選んだ. 書き出した学習のスクリプトはこの指標を記録"
+        "しないので, 代わりに候補の指標 "
         f"`{metric}` (`{monitor}`. {mode}) で選ぶ. 成功の基準を `{name}` "
-        "で書いていると, 学習・評価と推論の段階では, その基準を満たした"
-        "かを判定できない.", "",
+        "で書いていると, 学習・評価と推論の段階ではその基準を満たしたか"
+        "を判定できない.", "",
         f"`{name}` で選ぶには, 学習のスクリプトで検証のたびに "
         f"`valid/{name}` を記録し, config の `trainer.monitor` と "
         "`trainer.mode` を書き換える.", ""

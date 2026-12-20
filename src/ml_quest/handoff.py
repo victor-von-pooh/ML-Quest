@@ -776,7 +776,7 @@ def build_stages(problem: dict) -> dict:
     stages: dict
         handoff と同じ形の値
     """
-    # 役割の答えと, 最良を選ぶ指標 (その他は置き換えの指標と, 名前と向き)
+    # 役割の答えと, 最良を選ぶ指標 (その他は代わりの指標と, 名前と向き)
     value = active_value
     part = part_of(problem)
     training = training_of(problem)
@@ -1746,7 +1746,7 @@ def training_of(problem: dict) -> dict:
     Returns
     ----------
     training: dict
-        metric (その他は置き換えの指標), monitor (valid/<指標>), mode
+        metric (その他は代わりの指標), monitor (valid/<指標>), mode
         (min か max), other (その他なら書いた名前 name と向き better の
         辞書. 他は None). 既製のモデルをそのまま使う (学習しない) 場合は
         other の他も全て None
@@ -1762,7 +1762,7 @@ def training_of(problem: dict) -> dict:
                                     "mode": None, "other": None}
         return training
 
-    # その他は雛形が記録しないので, 名前と向きを残して置き換えの指標で
+    # その他は雛形が記録しないので, 名前と向きを残して代わりの指標で
     # 選ぶ. 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で
     # 選ぶ)
     other = None

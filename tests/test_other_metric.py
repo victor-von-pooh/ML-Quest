@@ -19,7 +19,7 @@ from test_table_skeleton import table_problem
 from test_trivial_skeleton import TRAINING, member_problem, train_project
 from test_uplift import uplift_problem
 
-# 型ごとの問題と, その他の指標を選んだときの置き換えの指標 (今の答えに合う
+# 型ごとの問題と, その他の指標を選んだときの代わりの指標 (今の答えに合う
 # 候補のうち, その他でない先頭の指標)
 CASES: list[tuple[str, Callable[[], dict], str]] = [
     ("classification", lambda: example_problem("解約の引き止め"), "accuracy"),
@@ -73,7 +73,7 @@ def test_other_metric_exported(
     tmp_path: Path, label: str, make: Callable[[], dict], stand_in: str
 ) -> None:
     """
-    その他の指標を選んでも, どの型でも置き換えの指標で書き出し, 名前と
+    その他の指標を選んでも, どの型でも代わりの指標で書き出し, 名前と
     向きを受け渡し, 確認, README, config に残すことを確かめる関数
 
     Parameters
@@ -85,13 +85,13 @@ def test_other_metric_exported(
     make: Callable[[], dict]
         書き出せる問題の設定を作る関数
     stand_in: str
-        置き換えの指標
+        代わりの指標
 
     Returns
     ----------
     None
     """
-    # 書き出しは止めず, 受け渡しは置き換えの指標で監視する
+    # 書き出しは止めず, 受け渡しは代わりの指標で監視する
     problem = with_other(make())
     assert project_error(problem) is None, label
     training = handoff(problem)["training"]
@@ -107,8 +107,8 @@ def test_other_metric_exported(
              if item["id"] == "ml.parts.0.evaluation.metric"]
     assert [item["level"] for item in found] == ["warning"]
     message = found[0]["message"]
-    for words in ("miou は、書き出す学習のスクリプトが記録しません",
-                  "で選んで書き出します", "判定できません"):
+    for words in ("miou は書き出す学習のスクリプトが記録しないので",
+                  "で選びます", "判定できません"):
         assert words in message
 
     # README の節と, config の監視の行の前のコメント
@@ -129,7 +129,7 @@ def test_other_metric_exported(
 
 def test_other_metric_not_warned() -> None:
     """
-    その他でない指標と, 名前に答えていないその他の指標では, 置き換えの
+    その他でない指標と, 名前に答えていないその他の指標では, 代わりの
     warning を出さないことを確かめる関数
 
     Parameters
@@ -152,7 +152,7 @@ def test_other_metric_not_warned() -> None:
 
 def test_other_metric_trains(tmp_path: Path) -> None:
     """
-    列の予測でその他の指標を選んだ問題を書き出し, 置き換えの指標で 1
+    列の予測でその他の指標を選んだ問題を書き出し, 代わりの指標で 1
     エポック学習できることを確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
 
@@ -174,7 +174,7 @@ def test_other_metric_trains(tmp_path: Path) -> None:
     run = train_project(problem, tmp_path / "project", 0.2,
                         ["trainer.epochs=1"])
 
-    # 記録は置き換えの指標の valid/mae で, その他の指標は無い
+    # 記録は代わりの指標の valid/mae で, その他の指標は無い
     with (run / "history.csv").open(encoding="utf-8") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == 1

@@ -184,7 +184,7 @@ def test_finding_when_settled() -> None:
     None
     """
     # 書き出せる見本と, 指標をその他にした見本は None (その他の指標は
-    # 置き換えの指標で書き出す)
+    # 代わりの指標で書き出す)
     assert project_finding(example_problem("総菜を作る量")) is None
     other = example_problem("解約の引き止め")
     for key, value in (("ml.parts.0.evaluation.metric", "other"),

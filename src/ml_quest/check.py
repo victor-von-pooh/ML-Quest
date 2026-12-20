@@ -21,7 +21,7 @@ from ml_quest.questions import (
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 
-# その他の指標の名前 (学習の記録の名前と曲線のファイルの名前)
+# その他の指標の名前 (書き出すプロジェクトの README と config に残す)
 METRIC_NAME = re.compile(r"[A-Za-z0-9_.@-]+")
 
 # Gymnasium の環境の登録名 (CartPole-v1 など. 前に読み込むモジュールの
@@ -1396,9 +1396,8 @@ def check_evaluation(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", f"{PART}.evaluation.name",
-            f"指標の名前 {name} は英数字と _ 。@ - だけで書いてください "
-            "(学習の記録の名前 valid/<名前> と、曲線のファイルの名前にする"
-            "ため)"
+            f"指標の名前 {name} は英数字と _ . @ - だけで書いてください "
+            "(書き出すプロジェクトの README と config に残すため)"
         ))
     found += other_metric_findings(problem)
     found += reported_range(
@@ -1432,7 +1431,7 @@ def check_evaluation(problem: dict) -> list[dict]:
 
 def stand_in_metric(problem: dict) -> Optional[str]:
     """
-    最良を選ぶ指標がその他のときに, 最良のモデルを選ぶ置き換えの指標を
+    最良を選ぶ指標がその他のときに, 最良のモデルを選ぶ代わりの指標を
     返す関数
 
     Parameters
@@ -1458,7 +1457,7 @@ def stand_in_metric(problem: dict) -> Optional[str]:
 
 def other_metric_findings(problem: dict) -> list[dict]:
     """
-    最良を選ぶ指標がその他のときに, 記録されないことと置き換えの指標を
+    最良を選ぶ指標がその他のときに, 記録されないことと代わりの指標を
     伝える確認を作る関数
 
     Parameters
@@ -1481,10 +1480,10 @@ def other_metric_findings(problem: dict) -> list[dict]:
     label = choice_label(METRICS, stand_in, problem, short=True)
     found = [finding(
         "warning", f"{PART}.evaluation.metric",
-        f"その他の指標 {name} は、書き出す学習のスクリプトが記録しません。"
-        f"最良のモデルは、候補の{label}で選んで書き出します。成功の基準を "
-        f"{name} で書いていると、学習・評価と推論の段階では、その基準を"
-        "満たしたかを判定できません"
+        f"その他の指標 {name} は書き出す学習のスクリプトが記録しないので、"
+        f"最良のモデルは候補の{label}で選びます。成功の基準を {name} で"
+        "書いていると、学習・評価と推論の段階ではその基準を満たしたかを"
+        "判定できません"
     )]
 
     return found
