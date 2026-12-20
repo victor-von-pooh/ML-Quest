@@ -88,12 +88,16 @@ def test_new_choices_and_roles() -> None:
 def test_inference_form_names_match() -> None:
     """
     足した出力の形の名前は, ML-Inference の出力の形の名前と同じ (同じ値を
-    推論の段階でも同じ名前で呼ぶため)
+    推論の段階でも同じ名前で呼ぶため). ML-Inference では, 名前だけを決めた
+    形か, 推論パッケージを作れる形のどちらか (読み方を足すと後者に移る)
     """
     names = pytest.importorskip("ml_inference.names")
+    bundle = pytest.importorskip("ml_inference.bundle")
     for value in NEW_OUTPUTS:
         assert OUTPUT_NAMES[value] == names.FORM_NAMES[value], value
-        assert value in names.NAME_ONLY_FORMS, value
+        assert value in names.NAME_ONLY_FORMS or value in bundle.FORMS, (
+            value
+        )
 
 
 @pytest.mark.parametrize("loader, shown, hidden", [
