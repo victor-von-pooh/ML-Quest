@@ -18,6 +18,9 @@ PART = "ml.parts.0"
 # 足した正解の種類と出力の形と, 合う役割
 NEW_KINDS = {"boxes": ["predict"], "point_labels": ["predict"],
              "position": ["predict"], "structured": ["predict", "generate"]}
+# 回り道のテストの始めの出力の形 (正解の種類ごとに, 雛形の無い組)
+STARTS = {"boxes": "boxes", "point_labels": "region",
+          "position": "position", "structured": "structured"}
 NEW_OUTPUTS = {"boxes": ["predict"], "position": ["predict"],
                "structured": ["predict", "generate"]}
 
@@ -182,7 +185,7 @@ def test_column_position_suggests_regression() -> None:
      {f"{PART}.role": "generate", f"{PART}.target.kind": "structured",
       f"{PART}.output": "structured"},
      "正解の種類が「構造化された生成物」の雛形はまだありません。",
-     "「クラス」か「値」にすると、その値を当てる雛形"),
+     "数なら「値」にすると、列を当てる雛形"),
     ("総菜を作る量",
      {f"{PART}.target.kind": "text", f"{PART}.output": "position"},
      "出力の形が「座標」の雛形はまだありません。",
@@ -216,22 +219,29 @@ def test_detour_text_names_all_answers(
     kind: str, name: str, changed: dict
 ) -> None:
     """
-    回り道の文は変える答えを全て書き, その答えにすると書き出せる (構造化
-    された生成物の出力の形は「クラス」か「値」で, クラスで確認する)
+    回り道の文は変える答えを全て書き, その答えにすると書き出せる (始めの
+    問題は正解の種類と出力の形の両方を雛形の無い値にする. 構造化された
+    生成物の出力の形は列が区分ならクラスで, クラスで確認する)
     """
     from ml_quest.questions import ROLES
     from ml_quest.skeleton import UNWRITTEN
 
-    # 文に書いた答え (画面の選択肢の名前)
+    # 文に書いた答え (画面の選択肢の名前. 問いの名前の後, 次の問いの名前
+    # までに書く)
     detour = UNWRITTEN[kind][1]
     for title, label in changed.items():
-        assert f"{title}を「{label}」" in detour, (kind, title)
+        assert f"{title}を" in detour, (kind, title)
+        after = detour.split(f"{title}を", 1)[1]
+        after = min((after.split(f"{other}を", 1)[0] for other in changed),
+                    key=len)
+        assert f"「{label}」" in after, (kind, title)
 
     # 文に書いた名前を値に戻して答えると書き出せる
     tables = {"役割": (f"{PART}.role", ROLES),
               "正解の種類": (f"{PART}.target.kind", TARGET_KINDS),
               "出力の形": (f"{PART}.output", OUTPUTS)}
-    problem = with_answers(name, {f"{PART}.target.kind": kind})
+    problem = with_answers(name, {f"{PART}.target.kind": kind,
+                                  f"{PART}.output": STARTS[kind]})
     if kind == "structured":
         set_value(problem, f"{PART}.role", "generate")
     assert project_error(problem) is not None, kind
