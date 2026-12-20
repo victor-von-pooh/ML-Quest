@@ -697,6 +697,9 @@ METRIC_EXTRA_NOTES = {
                    "対照群の結果の平均の差。",
     "presentation_auc": "1 回の提示ごとに数えた割合の、提示での平均。0 "
                         "から 1。",
+    "order_cost": "選んだ発注の数で出た損の合計。足りなかった数に品切れ 1 "
+                  "個あたりの損を掛けた分と、余った数に売れ残り 1 個あたり"
+                  "の損を掛けた分を足す。",
 }
 
 # METRIC_EXTRA_NOTES の指標の良い向き (higher か lower). 評価の better に
@@ -705,6 +708,7 @@ METRIC_EXTRA_NOTES = {
 METRIC_EXTRA_BETTER = {
     "ari": "higher", "ari_min": "higher", "ndcg_at_k": "higher",
     "uplift_at_k": "higher", "presentation_auc": "higher",
+    "order_cost": "lower",
 }
 
 # 今のやり方をデータで書く種類 (action.current の type). 欄 (fields) は

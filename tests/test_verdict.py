@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
+from ml_quest.names import METRIC_NAMES
 from ml_quest.verdict import (
     BAD_SHAPE,
     MAX_ROWS,
@@ -656,9 +658,14 @@ def test_verdict_from_template_diff_tables() -> None:
     found = verdict_of([demand])
     assert found.level == "bad"
     assert found.text == (
-        "テスト用で数えた発注の数の損は 1200 で、前の期間と同じ数を発注する"
-        "場合 (1188) より悪い値でした。"
+        "テスト用で数えた発注の損は 1200 で、前の期間と同じ数を発注する場合"
+        " (1188) より悪い値でした。"
     )
+    # 判定の文の名前が, 評価の表の列の名前と同じ METRIC_NAMES から来ることを
+    # 確認する
+    order_name = EVALUATION_COLUMN_NAMES["demand"]["order_cost"]
+    assert order_name == METRIC_NAMES["order_cost"]
+    assert order_name in found.text
     cheaper = {**row, "order_cost": 900.0, "order_cost_diff": -288.0}
     assert verdict_of(
         [replace(demand, rows=[cheaper])]

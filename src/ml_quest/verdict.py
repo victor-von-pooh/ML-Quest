@@ -209,10 +209,6 @@ DIFF_SPLITS: tuple[tuple[str, str], ...] = (
 DIFF_SUFFIX = "_diff"
 DIFF_TOLERANCE = 1e-12
 
-# 差の表の文に出す, METRIC_NAMES に無い列の名前 (METRIC_NAMES は画面の
-# テストにコピーがあるので, 差の表の文だけで使う名前はここに置く)
-DIFF_METRIC_NAMES = {"order_cost": "発注の数の損"}
-
 # 差の表で判定したときの偶然の見込みの文
 DIFF_CHANCE = (
     "差を出したのは 1 つの結果だけなので、この差が偶然で起きる見込みは"
@@ -1224,9 +1220,7 @@ def judge_diffs(
             continue
         base = finite_of(row, f"{metric}_baseline")
         shown = f" ({base:.4g}) " if base is not None else ""
-        label = METRIC_NAMES.get(metric) or DIFF_METRIC_NAMES.get(
-            metric, metric
-        )
+        label = METRIC_NAMES.get(metric, metric)
         # 括弧か英数字で終わる名前は, 助詞の前に空白を置く
         if label[-1].isascii():
             label += " "

@@ -58,7 +58,9 @@ METRIC_ALIASES = {
 
 # 指標 (問題の設定の evaluation.metric と, 学習の記録と評価の列の名前) の
 # 名前. 文献で英語のまま呼ぶ指標は訳さない. 別名 (METRIC_ALIASES の acc)
-# は読み替えた先と同じ名前
+# は読み替えた先と同じ名前. 問題の設定では選べず, 雛形が評価に書く指標
+# (ari, order_cost など) の名前も持つ (判定の文と評価の表が同じ名前で呼ぶ
+# ため)
 METRIC_NAMES = {
     "accuracy": "accuracy",
     "acc": "accuracy",
@@ -82,6 +84,7 @@ METRIC_NAMES = {
     "qini": "Qini 係数",
     "uplift_at_k": "上位 K 割の効果の差",
     "presentation_auc": "AUC (選んだ物を表示だけの物より上に並べた割合)",
+    "order_cost": "発注の損",
 }
 
 # 作り方 (問題の設定の method. 学習のプロジェクトの task.yaml の method も

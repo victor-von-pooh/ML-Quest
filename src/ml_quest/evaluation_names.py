@@ -85,8 +85,7 @@ def compared_names(
 # 評価の種類ごとの列の画面の名前 (同じ列の名前が評価で別の意味になるので,
 # 評価の種類ごとに持つ. 指標の列は METRIC_NAMES の名前). 比べる相手との差の
 # 表の <指標>_baseline と <指標>_diff の列も持ち, 名前は compared_names で
-# 指標の名前に「(比べる相手の値)」「(比べる相手との差)」を添える.
-# METRIC_NAMES に無い指標 (需要の order_cost) の 2 列は, 同じ形の名前を書く
+# 指標の名前に「(比べる相手の値)」「(比べる相手との差)」を添える
 EVALUATION_COLUMN_NAMES = {
     "group_stability": {
         "k": "グループの数",
@@ -212,15 +211,13 @@ EVALUATION_COLUMN_NAMES = {
         "products": "商品の数",
         "mae": f"需要の {METRIC_NAMES['mae']}",
         "pinball_loss": "pinball loss の平均",
-        "order_cost": "選んだ発注の数での損",
         "baseline_cost": "前の期間と同じ数の発注での損",
         "order_cost_saving": "発注の数の損の差",
         "order_cost_ratio": "発注の数の損の比",
         "capped": "上限に当たった行の数",
         "level": "発注に使う水準 τ",
         "max_order": "発注の数の上限",
-        "order_cost_baseline": "前の期間と同じ数の発注での損 (比べる相手の値)",
-        "order_cost_diff": "選んだ発注の数での損 (比べる相手との差)",
+        **compared_names("order_cost"),
     },
     # 今のやり方との比べ (指標は問題の設定で選んだもの)
     "baseline": {
