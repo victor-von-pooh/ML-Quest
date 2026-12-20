@@ -12,7 +12,8 @@ import pandas as pd
 import yaml
 
 from ml_quest.names import (
-    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES
+    DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
+    METRIC_ALIASES
 )
 from ml_quest.parts import (
     PART_SECTIONS, chained_key, is_chained, is_final, link_choices,
@@ -21,7 +22,8 @@ from ml_quest.parts import (
 )
 from ml_quest.questions import (
     BASELINE_TYPES, BY_ID, CONTENT_LOADERS, FINAL_PART_QUESTION,
-    METRIC_TITLES, PART, PART_CURRENT_TEXTS, PART_LINKS_QUESTION,
+    METRIC_SHARED_NOTES, METRIC_TITLES, METRICS, PART, PART_CURRENT_TEXTS,
+    PART_LINKS_QUESTION,
     PART_NAME_QUESTION, QUESTIONS, V1_METRICS
 )
 
@@ -469,6 +471,50 @@ def choice_fits(problem: dict, choice: dict) -> bool:
     )
 
     return fits
+
+
+def metric_note(
+    metric: str, problem: Optional[dict] = None
+) -> Optional[str]:
+    """
+    指標の意味の文を, 問題の設定に合う行 (METRICS) から返す関数
+
+    同じ値の行 (loss) は役割ごとに意味の文が違うので, 問いの選択肢と
+    同じ絞り方 (choice_fits) で行を選ぶ. 合う行の文が 1 つに決まらない
+    とき (問題の設定が無い, 役割を答えていない, 合う行が無い) は, その
+    値のどの行にも当てはまる文を返す
+
+    Parameters
+    ----------
+    metric: str
+        指標の値 (METRICS の値か, METRIC_ALIASES の別名)
+    problem: Optional[dict] = None
+        問題の設定 (読む段を parts.0 に置いたもの)
+
+    Returns
+    ----------
+    note: Optional[str]
+        意味の文. 表に無い値と other は None
+    """
+    # 別名を値に読み替えた, 同じ値の行
+    value = METRIC_ALIASES.get(metric, metric)
+    rows = [item for item in METRICS if item["value"] == value]
+    if not rows:
+        return None
+
+    # 問題の設定に合う行の文が 1 つならその文. 決まらなければ全ての行に
+    # 当てはまる文 (全ての行が同じ文ならその文)
+    fitting = [item for item in rows
+               if problem is not None and choice_fits(problem, item)]
+    notes = {item["note"] for item in fitting}
+    if len(notes) != 1:
+        notes = {item["note"] for item in rows}
+    note: Optional[str] = (
+        next(iter(notes)) if len(notes) == 1
+        else METRIC_SHARED_NOTES[value]
+    )
+
+    return note
 
 
 def active_value(problem: dict, key: str) -> Any:
