@@ -33,14 +33,18 @@ ROLE_NAMES = {
 # 出力の形 (問題の設定の output と, 学習のプロジェクトの task.yaml の
 # output) の名前. action は方策の雛形が task.yaml に書く値で, 問いの
 # 選択肢には無い. 問いの選択肢 (OUTPUTS) は, 説明があればこの名前の
-# 後ろに括弧で添える
+# 後ろに括弧で添える. boxes, position, structured は ML-Inference の出力の
+# 形 (FORM_NAMES) と同じ値で, 同じ名前にする
 OUTPUT_NAMES = {
     "class": "クラス",
     "value": "値",
     "distribution": "分布",
-    "region": "位置や領域",
+    "region": "領域",
+    "boxes": "バウンディングボックス",
+    "position": "座標",
     "shape": "3D の形",
     "text": "文",
+    "structured": "構造化された生成物",
     "image": "画像",
     "table": "表",
     "ranking": "順位",

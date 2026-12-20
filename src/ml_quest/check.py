@@ -11,14 +11,15 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS,
-    active_value, applies, choice_fits, closed, get_value, is_answered,
-    is_part_item, upgrade_problem, version_message
+    active_value, applies, choice_fits, closed, get_value, input_fits,
+    input_kind_of, is_answered, is_part_item, upgrade_problem,
+    version_message
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
-    GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, METHODS, METRICS, NOT_COUNTED,
-    OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
+    GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, METHODS, METRICS,
+    NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
@@ -70,6 +71,15 @@ RATE_NAMES = {"accuracy": "accuracy ", "iou": "IoU "}
 
 # 列の予測の出力の形
 COLUMN_OUTPUTS = ["class", "value", "distribution"]
+
+# 列の予測で選べない出力の形のうち, 表の列で当てる回り道がある形と,
+# その回り道の文 (座標の列の回帰と, 1 点 1 行の表のクラス分類)
+COLUMN_HINTS = {
+    "position": "座標の列 (x、y など) を当てるなら、出力の形を「値」にすると"
+                "回帰の雛形を書き出せます",
+    "region": "点ごとか画素ごとのクラスを 1 行 1 件の表にしたなら、出力の"
+              "形を「クラス」にすると、分類の雛形を書き出せます",
+}
 
 # バージョン 2 のデータセットで骨組みを書き出せる正解の種類 (予測の役割)
 ITEMS_KINDS = ("mask", "point_cloud")
@@ -2985,20 +2995,33 @@ def check_part(problem: dict) -> list[dict]:
     found: list[dict]
         確認
     """
-    # 役割に合わない出力の形と正解の種類 (選択肢に無い値)
+    # 役割か入れたデータの種類に合わない出力の形と正解の種類 (選択肢に
+    # 無い値)
     found: list[dict] = []
     for key, choices in ((f"{PART}.output", OUTPUTS),
                          (f"{PART}.target.kind", TARGET_KINDS)):
         value = active_value(problem, key)
         choice = next((item for item in choices if item["value"] == value),
                       None)
-        if choice is not None and not choice_fits(problem, choice):
-            role = get_value(problem, f"{PART}.role")
+        if choice is None or choice_fits(problem, choice):
+            continue
+        if not input_fits(problem, choice):
+            fitting = "か".join(INPUT_NAMES[name]
+                               for name in choice["inputs"])
             found.append(finding(
                 "error", key,
-                f"{choice_label(choices, value)}は役割"
-                f"{choice_label(ROLES, role, short=True)}に合いません"
+                f"{choice_label(choices, value, short=True)}は、入れた"
+                f"データ ({INPUT_NAMES[input_kind_of(problem)]}) から"
+                f"は当てられません。{fitting}のデータを入れたときに選べ"
+                "ます"
             ))
+            continue
+        role = get_value(problem, f"{PART}.role")
+        found.append(finding(
+            "error", key,
+            f"{choice_label(choices, value)}は役割"
+            f"{choice_label(ROLES, role, short=True)}に合いません"
+        ))
 
     # 環境の登録名の形 (学習の段階で Gymnasium に渡すため)
     env_id = env_id_of(problem)
@@ -3016,11 +3039,13 @@ def check_part(problem: dict) -> list[dict]:
     if is_column_part(problem) and output not in (
         None, *COLUMN_OUTPUTS
     ):
+        hint = COLUMN_HINTS.get(output)
         found.append(finding(
             "error", f"{PART}.output",
             "正解の種類が表の列なので、出力の形は "
             + "".join(choice_label(OUTPUTS, name) for name in COLUMN_OUTPUTS)
             + f"のどれかにしてください (今は{choice_label(OUTPUTS, output)})"
+            + ("" if hint is None else f"。{hint}")
         ))
 
     # 列の予測のタスクと出力の形

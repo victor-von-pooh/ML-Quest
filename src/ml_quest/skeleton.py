@@ -75,7 +75,7 @@ from ml_quest.table_skeleton import (
 )
 from ml_quest.questions import (
     METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES, SPLIT_NAMES,
-    TARGET_SOURCES
+    TARGET_KINDS, TARGET_SOURCES
 )
 from ml_quest.terms import negate, verb_of
 from ml_quest.uplift_skeleton import (
@@ -3737,6 +3737,12 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     if reason is not None:
         return reason
 
+    # 雛形の無い正解の種類と出力の形 (選択肢には出すが, 書き出すときに
+    # 理由と今できる回り道を返す)
+    reason = unwritten_reason(problem)
+    if reason is not None:
+        return reason
+
     # 既製の重みを元に学ぶ作り方は, 列の予測だけ (他の型の雛形は既製の
     # 重みを読む形を持たないので, 黙って一から学習しないように)
     if method in BASED_METHODS and skeleton_type(problem) != "column":
@@ -3819,6 +3825,67 @@ UNLABELED_PAIRS = {
     "point_cloud": "点群を予測するには、撮影ごとに正解の点群",
     "mask": "画像の領域を予測するには、画像ごとに正解の領域",
 }
+
+
+# 雛形の無い正解の種類と出力の形 (同じ値は ML-Inference の名前だけの出力の
+# 形) の, 書き出せない理由と今できる回り道
+UNWRITTEN = {
+    "boxes": ("物体検出を学習する雛形と、バウンディングボックスの正解を読む"
+              "雛形がまだ無い",
+              "箱の中を塗った領域を正解にして、正解の種類を「画像の領域」、"
+              "出力の形を「領域」にすると、セグメンテーションの雛形を書き出せ"
+              "ます"),
+    "point_labels": ("点群から点ごとのクラスを学習する雛形と、点ごとのクラス"
+                     "の正解を読む雛形がまだ無い",
+                     "点群を 1 点 1 行の表 (座標の列とクラスの列) にして、"
+                     "正解の種類を「表の列」、出力の形を「クラス」にすると、"
+                     "分類の雛形を書き出せます (1 点ずつ分類するので、周りの"
+                     "点の情報は使えません)"),
+    "position": ("座標を学習する雛形と、座標の正解を読む雛形がまだ無い",
+                 "入力の特徴の列と座標の列 (x、y など) を持つ表にして、正解の"
+                 "種類を「表の列」、出力の形を「値」にすると、回帰の雛形を"
+                 "書き出せます"),
+    "structured": ("構造を持つファイルを読み込む処理と、生成物が要件を満たす"
+                   "かを測る指標がまだ無い",
+                   "生成物から決まる値 (IFC の階数など) を列に持つ表を作り、"
+                   "役割を「予測する」、正解の種類を「表の列」にして、出力の"
+                   "形を、その列が区分なら「クラス」、数なら「値」にすると、"
+                   "列を当てる雛形を書き出せます"),
+}
+
+
+def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
+    """
+    雛形の無い正解の種類か出力の形のために, 書き出せない理由を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2. 選べない作り方の答えは除いた後)
+
+    Returns
+    ----------
+    reason: Optional[tuple[str, str]]
+        正解の種類か出力の形の問いの識別子と, 理由と回り道のエラー
+        メッセージ (正解の種類を先に見る. どちらも UNWRITTEN に無ければ
+        None)
+    """
+    # 正解の種類は予測と生成でだけ問う (要らない問いの古い答えは除外)
+    reason = None
+    for key, choices, title in (
+        (f"{PART}.target.kind", TARGET_KINDS, "正解の種類"),
+        (f"{PART}.output", OUTPUTS, "出力の形"),
+    ):
+        value = active_value(problem, key)
+        if value not in UNWRITTEN:
+            continue
+        why, detour = UNWRITTEN[value]
+        label = choice_label(choices, value, short=True)
+        reason = (key, f"{title}が{label}の雛形はまだありません。{why}"
+                       f"ためです。{detour}。")
+        break
+
+    return reason
 
 
 def unlabeled_reason(problem: dict) -> Optional[tuple[str, str]]:
