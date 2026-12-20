@@ -110,8 +110,9 @@ POLICY_ENV = Template('''"""
 問題の設定で Gymnasium の環境の登録名を答えていないので, train.py はこの
 ProjectEnv で方策を学ぶ. 今は動くことを確かめるための小さな環境 (台の上の
 点を 0 に寄せる) なので, 目印 (TODO) の所を実際の環境 (自作のシミュレータ,
-実機とのつなぎ) に書き換える. 実機につなぐ場合は, 外れたときの損に気を
-付ける (学習は環境で行動を試す)
+実機とのつなぎ) に書き換える. 観測と行動の空間の大きさは, config の
+guards に書いた範囲の要素の数に合わせた. 実機につなぐ
+場合は, 外れたときの損に気を付ける (学習は環境で行動を試す)
 """
 from typing import Any, Optional
 
@@ -123,6 +124,9 @@ import numpy as np
 # 数を数える)
 SAFETY_KEY = $safety_key
 
+# 観測の要素の数 (問題の設定の止める条件の要素の数. 答えに無ければ 2)
+OBS_DIM = $obs_dim
+
 
 class ProjectEnv(gymnasium.Env):
     def __init__(self, max_steps: int = 100):
@@ -132,16 +136,61 @@ class ProjectEnv(gymnasium.Env):
         # 1 エピソードのステップ数の上限を保存
         self.max_steps = max_steps
 
-        # TODO: 課題の観測と行動の空間に直す. 今は観測が (位置, 速さ),
-        # 行動が 0: 左に押す, 1: 押さない, 2: 右に押す
+        # TODO: 課題の観測と行動の空間に直す. 今は観測が (位置, 速さ) と
+        # 残りの 0, 行動が$action_note
         self.observation_space = spaces.Box(
-            low=-np.inf, high=np.inf, shape=(2,), dtype=np.float32
+            low=-np.inf, high=np.inf, shape=(OBS_DIM,), dtype=np.float32
         )
-        self.action_space = spaces.Discrete(3)
+        self.action_space = $action_space
 
-        # 今の状態とステップ数
-        self.state = np.zeros(2, dtype=np.float32)
+        # 今の位置と速さとステップ数
+        self.position = 0.0
+        self.velocity = 0.0
         self.steps = 0
+
+    def observe(self) -> np.ndarray:
+        """
+        今の状態から観測を作る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        observation: np.ndarray
+            (OBS_DIM,) の観測 (初めの 2 つが位置と速さ, 残りは 0)
+        """
+        # TODO: 課題の観測に直す
+        observation = np.zeros(OBS_DIM, dtype=np.float32)
+        values = [self.position, self.velocity][:OBS_DIM]
+        observation[:len(values)] = values
+
+        return observation
+
+    def push(self, action: Any) -> float:
+        """
+        行動を, 押す向きと強さ (-1 から 1) にする関数
+
+        Parameters
+        ----------
+        action: Any
+            行動の番号か, 連続の行動の値
+
+        Returns
+        ----------
+        force: float
+            押す向きと強さ (番号は真ん中の番号からの差, 連続の行動は要素の
+            平均)
+        """
+        # TODO: 課題の行動の意味に直す
+        if isinstance(self.action_space, spaces.Discrete):
+            middle = (int(self.action_space.n) - 1) / 2
+            force = (int(action) - middle) / middle
+            return force
+        force = float(np.clip(np.mean(action), -1.0, 1.0))
+
+        return force
 
     def reset(
         self, seed: Optional[int] = None, options: Optional[dict] = None
@@ -164,10 +213,10 @@ class ProjectEnv(gymnasium.Env):
         # 種は親クラスが np_random に (ML-Found は学習の再開でこの乱数を
         # 戻す). TODO: 課題の初めの状態に直す
         super(ProjectEnv, self).reset(seed=seed)
-        position = self.np_random.uniform(-1.0, 1.0)
-        self.state = np.array([position, 0.0], dtype=np.float32)
+        self.position = float(self.np_random.uniform(-1.0, 1.0))
+        self.velocity = 0.0
         self.steps = 0
-        result = (self.state.copy(), {})
+        result = (self.observe(), {})
 
         return result
 
@@ -178,7 +227,7 @@ class ProjectEnv(gymnasium.Env):
         Parameters
         ----------
         action: Any
-            行動の番号
+            行動の番号か, 連続の行動の値
 
         Returns
         ----------
@@ -190,18 +239,16 @@ class ProjectEnv(gymnasium.Env):
         # 上にいる歩は中心に近いほど大きい正の報酬 (0.5 から 1), 台 (位置の
         # 絶対値 2) から落ちたら大きな負の報酬で終える (早く落ちると得に
         # ならず, 中心に寄せて長く留まるのが学ばれる)
-        position, velocity = (float(value) for value in self.state)
-        velocity = 0.9 * velocity + 0.05 * (int(action) - 1)
-        position = position + velocity
-        self.state = np.array([position, velocity], dtype=np.float32)
+        self.velocity = 0.9 * self.velocity + 0.05 * self.push(action)
+        self.position = self.position + self.velocity
         self.steps += 1
-        terminated = abs(position) > 2.0
-        reward = -10.0 if terminated else 1.0 - 0.25 * abs(position)
+        terminated = abs(self.position) > 2.0
+        reward = -10.0 if terminated else 1.0 - 0.25 * abs(self.position)
         truncated = self.steps >= self.max_steps
 
         # 台の端に近い (位置の絶対値 1.5 より外) 歩を安全の違反として知らせる
-        info = {SAFETY_KEY: 1.0 if abs(position) > 1.5 else 0.0}
-        result = (self.state.copy(), reward, terminated, truncated, info)
+        info = {SAFETY_KEY: 1.0 if abs(self.position) > 1.5 else 0.0}
+        result = (self.observe(), reward, terminated, truncated, info)
 
         return result
 ''')
@@ -246,6 +293,13 @@ APPROVER = $approver
 ACTION_LIMITS = $action_limits
 STOP = $stop
 
+# 問題の外れたときの動きと決めた行動の答え (書き出す動きと違えば通知)
+FALLBACK = $fallback
+FALLBACK_ACTION = $fallback_action
+
+# 外れたときの動きの画面の名前 (通知に使う)
+FALLBACK_NAMES = $fallback_names
+
 # 安全上の制約の結果の種類 (ML-Found の evaluate_policy の列) と, 行動を返さずに
 # エピソードを終える結果
 STATUSES = ("ok", "clipped", "fallback", "stop", "handover")
@@ -266,6 +320,15 @@ NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書
              "ので、外れたときの動きは観測やモデルの出力が読めないときだけ"
              "です。問題の安全上の制約 (ACTION_LIMITS と STOP) の数を "
              "guards に書いてください。")
+
+# 決めた行動が番号でも値でもないときの直し方の通知
+FALLBACK_FIX = ("決めた行動の番号 (連続の行動なら値の並び) を config の "
+                "guards.fallback_action に書き、guards.fallback を action "
+                "にすると、答えのとおりになります。")
+
+# 決めた行動が空で, 番号で選ぶ行動のときの直し方の通知
+FALLBACK_BLANK_FIX = ("決めた行動の番号を config の guards.fallback_action "
+                      "に書くと、答えのとおりになります。")
 '''
 
 # 環境, 守り, 学習の流れ
@@ -675,8 +738,15 @@ def build_guards(env: Any, cfg: Any) -> dict:
     # 追加の依存 rl が必要なので, 関数の中で読み込み
     from ml_found.rl import make_guards
 
+    # 番号で選ぶ行動の決めた行動が空なら, どの番号か決められないので
+    # 止める (連続の行動は ML-Found のとおり 0 の行動)
     setting = cfg.guards
     action = setting.fallback_action
+    fallback = setting.fallback
+    if fallback == "action" and action is None and (
+        space_kind(env) == "Discrete"
+    ):
+        fallback = "stop"
     guards = make_guards(
         env.observation_space, env.action_space,
         action_low=optional_list(setting.action_low),
@@ -684,12 +754,44 @@ def build_guards(env: Any, cfg: Any) -> dict:
         allowed_actions=optional_list(setting.allowed_actions),
         observation_low=optional_list(setting.observation_low),
         observation_high=optional_list(setting.observation_high),
-        fallback=setting.fallback,
+        fallback=fallback,
         fallback_action=(list(action) if hasattr(action, "__len__")
                          else action)
     )
 
     return guards
+
+
+def fallback_notice(guards: dict) -> Optional[str]:
+    """
+    書き出す外れたときの動きが問題の答えと違うときの通知を作る関数
+
+    Parameters
+    ----------
+    guards: dict
+        make_guards の安全上の制約
+
+    Returns
+    ----------
+    notice: Optional[str]
+        通知の文 (答えのとおりなら None)
+    """
+    # 答えのとおりなら通知しない
+    kind = guards["fallback"]["kind"]
+    if kind == FALLBACK:
+        return None
+
+    # 答えが決めた行動なら, 答えの文と直し方を添える (決めた行動が空なら
+    # 番号を書くだけで足りる)
+    answer = FALLBACK_NAMES.get(FALLBACK, FALLBACK) + (
+        f" ({FALLBACK_ACTION})" if FALLBACK_ACTION else ""
+    )
+    notice = (f"外れたときの動きを「{FALLBACK_NAMES.get(kind, kind)}」で"
+              f"書き出しました。問題の設定の答えは「{answer}」です。")
+    if FALLBACK == "action":
+        notice += FALLBACK_FIX if FALLBACK_ACTION else FALLBACK_BLANK_FIX
+
+    return notice
 
 
 def guards_numbered(guards: dict) -> bool:
@@ -878,14 +980,15 @@ def main() -> None:
     try:
         guards = build_guards(guard_env, cfg)
     except ValueError as error:
-        print(f"config の guards を直してください ({error}). 外れたときの"
-              "動きが action なら, 番号で選ぶ行動では guards.fallback_action"
-              " に決めた行動の番号を書きます")
+        print(f"config の guards を直してください ({error})。範囲の要素の"
+              "数を観測と行動の空間に合わせ、決めた行動 (guards.fallback_"
+              "action) は選んでよい行動から選んでください。")
         sys.exit(1)
     from ml_found.rl import EvaluationLoader, Exploration, RolloutLoader
     algorithm = algorithm_of(train_env, cfg)
     name = environment_name(cfg)
     numbered = guards_numbered(guards)
+    notice = fallback_notice(guards)
 
     # 実験. config の requires が足りなければ, start_experiment が出力先を
     # 作る前に止まるので, 入れ方を示して終了
@@ -910,6 +1013,9 @@ def main() -> None:
     )
     if not numbered:
         experiment.logger.warning(NO_LIMITS)
+    if notice:
+        experiment.logger.warning(notice)
+        print(notice)
 
     # 1 エポックは rollout.episodes のエピソード (batch_episodes ごとに
     # 更新), 検証は別の種のエピソードを最もスコアの高い行動 (連続の行動は
@@ -969,7 +1075,7 @@ def main() -> None:
         description="書き出した方策を読み込み直し、安全上の制約を当てて環境で動かした"
         f"エピソード ({weights})。1 行が 1 エピソードで、歩ごとの安全上の制約の"
         "結果の数。実機での結果は別に確かめる。"
-        + ("" if numbered else NO_LIMITS),
+        + ("" if numbered else NO_LIMITS) + (notice or ""),
         guard=True, epoch=epoch, better=GUARDED_BETTER
     )
     for env in (train_env, valid_env, guard_env):
@@ -981,6 +1087,15 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 '''
+
+# 決めた行動が番号でも値でもないときの, config の guards のコメント (行
+# ごと)
+UNREAD_ACTION = (
+    "決めた行動が番号でも値でもないので, どの行動か決められない. 学習が",
+    "回るように外れたときの動きを stop (止める) で書き出した. TODO: 決めた",
+    "行動の番号 (連続の行動なら値の並び) を fallback_action に書き, fallback",
+    "を action にすると答えのとおりになる",
+)
 
 # config の基準 (ML-Found のプロジェクトの形)
 POLICY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
@@ -1068,7 +1183,8 @@ $stop_comment
   observation_low: $observation_low
   observation_high: $observation_high
   # 外れたときの動き (stop, handover, action. 問題の答え) と, action
-  # の場合の行動 (番号で選ぶ行動なら必要)$fallback_comment
+  # の場合の行動. 行動が null なら, 連続の行動は 0 の行動, 番号で選ぶ
+  # 行動は train.py が stop にして書き出す$fallback_comment
   fallback: $fallback
   fallback_action: $fallback_action
 ''')
@@ -1186,6 +1302,13 @@ def policy_script(problem: dict, literal: Callable) -> str:
             active_value(problem, f"{PART}.policy.action_limits")
         ),
         stop=literal(active_value(problem, f"{PART}.policy.stop")),
+        fallback=literal(
+            active_value(problem, f"{PART}.policy.fallback") or "stop"
+        ),
+        fallback_action=literal(one_line(
+            active_value(problem, f"{PART}.policy.fallback_action")
+        )),
+        fallback_names=literal(FALLBACK_NAMES),
     )
     # train.log の初めの行の方策が出すもの (空なら省く)
     made = ("方策が出すもの: {PREDICT}. "
@@ -1213,11 +1336,85 @@ def policy_env(stages: dict) -> Optional[str]:
     policy = stages["policy"]
     if policy["env_id"]:
         return None
+
+    # 空間の大きさは安全上の制約の答えの要素の数 (config の guards と
+    # 食い違って学習の前に止まらないように)
+    numbers = guard_numbers_of(policy)
+    observation = (numbers.get("observation_low")
+                   or numbers.get("observation_high") or [None, None])
     script = POLICY_ENV.substitute(
-        safety_key=json.dumps(policy["safety_key"], ensure_ascii=False)
+        safety_key=json.dumps(policy["safety_key"], ensure_ascii=False),
+        obs_dim=len(observation), **action_space_of(numbers)
     )
 
     return script
+
+
+def guard_numbers_of(policy: dict) -> dict[str, list]:
+    """
+    安全上の制約の答えを, make_guards に渡す数の並びにする関数
+
+    Parameters
+    ----------
+    policy: dict
+        受け渡しの policy (action_limits と stop は答えの文)
+
+    Returns
+    ----------
+    numbers: dict[str, list]
+        make_guards の範囲の引数の名前ごとの数か None の並び (答えに無い
+        名前と読めない答えは入らない)
+    """
+    # 確認で読めない答えは書き出す前に止まるので, 読めた数だけを集める
+    numbers: dict[str, list] = {}
+    for key, names in GUARD_NAMES.items():
+        text = policy[key.rsplit(".", 1)[-1]]
+        if isinstance(text, str):
+            numbers.update(guard_numbers(text, names)[0])
+
+    return numbers
+
+
+def action_space_of(numbers: dict[str, list]) -> dict[str, str]:
+    """
+    行動の範囲の答えから, 自作の環境の行動の空間を決める関数
+
+    Parameters
+    ----------
+    numbers: dict[str, list]
+        make_guards の範囲の引数の名前ごとの数の並び
+
+    Returns
+    ----------
+    values: dict[str, str]
+        action_space (空間を作る式) と action_note (TODO のコメントの続き)
+    """
+    # 選んでよい番号があれば番号で選ぶ行動 (番号は 0 から, 3 つ以上)
+    allowed = [int(value) for value in numbers.get("allowed_actions") or []
+               if value is not None]
+    if allowed or not (
+        numbers.get("action_low") or numbers.get("action_high")
+    ):
+        count = max([3, *(value + 1 for value in allowed)])
+        values = {
+            "action_space": f"spaces.Discrete({count})",
+            "action_note": (f" 0 から {count - 1} の番号 (真ん中の番号より"
+                            "小さいと左, 大きいと右に押す)"),
+        }
+        return values
+
+    # 下限か上限があれば, その要素の数の連続の行動 (範囲は guards で絞る)
+    size = len(numbers.get("action_low") or numbers["action_high"])
+    values = {
+        "action_space": (
+            f"spaces.Box(\n            low=-np.inf, high=np.inf, "
+            f"shape=({size},), dtype=np.float32\n        )"
+        ),
+        "action_note": (f" {size} 要素の連続の値 (平均が負なら左, 正なら"
+                        "右に押す)"),
+    }
+
+    return values
 
 
 def policy_config(
@@ -1246,13 +1443,13 @@ def policy_config(
     policy = stages["policy"]
     training = stages["training"]
     approver = policy["approver"]
+    fallback = written_fallback(policy)
     action = fallback_value(policy["fallback_action"])
     fallback_comment = ""
-    if policy["fallback"] == "action" and action is None:
+    if fallback != (policy["fallback"] or "stop"):
         fallback_comment = "\n" + yaml_comment(
             "決めた行動", policy["fallback_action"]
-        ) + ("\n  # TODO: 番号で選ぶ行動なら, 決めた行動の番号を "
-             "fallback_action に書く")
+        ) + "\n" + "\n".join(f"  # {line}" for line in UNREAD_ACTION)
     text = POLICY_CONFIG.substitute(
         requires=requires,
         experiment=json.dumps(experiment, ensure_ascii=False),
@@ -1265,12 +1462,37 @@ def policy_config(
         ),
         stop_comment=yaml_comment("止める条件", limits_text(policy["stop"])),
         fallback_comment=fallback_comment,
-        fallback=policy["fallback"] or "stop",
+        fallback=fallback,
         fallback_action=json.dumps(action) if action is not None else "null",
         **guard_settings(policy),
     )
 
     return text
+
+
+def written_fallback(policy: dict) -> str:
+    """
+    config の guards に書く外れたときの動きを決める関数
+
+    Parameters
+    ----------
+    policy: dict
+        受け渡しの policy (fallback と fallback_action は答え)
+
+    Returns
+    ----------
+    fallback: str
+        stop, handover, action (決めた行動が番号でも値でもない文なら, どの
+        行動か決められないので stop)
+    """
+    # 答えが無ければ止める. 決めた行動の文が読めなければ止める
+    fallback = policy["fallback"] or "stop"
+    unread = (one_line(policy["fallback_action"]) is not None
+              and fallback_value(policy["fallback_action"]) is None)
+    if fallback == "action" and unread:
+        fallback = "stop"
+
+    return fallback
 
 
 def guard_settings(policy: dict) -> dict[str, str]:
@@ -1291,15 +1513,46 @@ def guard_settings(policy: dict) -> dict[str, str]:
     # 確認で読めない答えは書き出す前に止まるので, 読めた数だけを書く
     settings = {name: "null" for names in GUARD_NAMES.values()
                 for name in names}
-    for key, names in GUARD_NAMES.items():
-        text = policy[key.rsplit(".", 1)[-1]]
-        if not isinstance(text, str):
-            continue
-        numbers, _ = guard_numbers(text, names)
-        settings.update({name: json.dumps(values)
-                         for name, values in numbers.items()})
+    settings.update({name: json.dumps(values)
+                     for name, values in guard_numbers_of(policy).items()})
 
     return settings
+
+
+def fallback_note(policy: dict) -> str:
+    """
+    README の安全上の制約の箇条に添える, 決めた行動の扱いの文を作る関数
+
+    Parameters
+    ----------
+    policy: dict
+        受け渡しの policy (fallback と fallback_action は答え)
+
+    Returns
+    ----------
+    note: str
+        文 (外れたときの動きが決めた行動でなければ空)
+    """
+    # 答えが決めた行動でなければ添えない
+    if policy["fallback"] != "action":
+        return ""
+
+    # 番号でも値でもない文は止める動きで書き出した. 空は空間で決まる
+    text = one_line(policy["fallback_action"])
+    if written_fallback(policy) != "action":
+        note = (f"答えの決めた行動「{text}」は番号でも値でもなく, どの行動"
+                "か決められないので, 学習が回るように `stop` (止める) で"
+                "書き出した. 決めた行動の番号 (連続の行動なら値の並び) を "
+                "config の `guards.fallback_action` に書き, `guards.fallback` "
+                "を `action` にすると答えのとおりになる. ")
+        return note
+    if text is None:
+        note = ("決めた行動が空なので, 連続の行動では 0 の行動にし, 番号で"
+                "選ぶ行動では `train.py` が `stop` (止める) にして書き出す. ")
+        return note
+    note = ""
+
+    return note
 
 
 def policy_name(problem: dict) -> str:
@@ -1355,6 +1608,8 @@ def policy_readme(problem: dict, stages: dict) -> str:
         if policy["env_id"] else
         "1. **環境**: 問題に Gymnasium の環境の登録名が無いので, "
         "自作の環境の雛形 `env.py` (`ProjectEnv`. 目印 TODO) を書き出した. "
+        "観測と行動の空間の大きさは, 問題の設定の安全上の制約の要素の数 "
+        "(config の `guards`) に合わせてある. "
         "今は動くことを確かめるだけの小さな環境なので, 観測と行動の空間, "
         "初めの状態, 動き, 報酬を実際の環境 (自作のシミュレータ, 実機との"
         "つなぎ) に書き換える. 実機につなぐなら, 学習は行動を試すので外れた"
@@ -1362,6 +1617,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "`env.id` にその名前を書けば `env.py` は使わない"
     )
     approver = one_line(policy["approver"]) or "承認する人"
+    fallback = written_fallback(policy)
     lines += [
         "", "## 次にすること", "",
         "学習する環境には ML-Found, Gymnasium (ML-Found の追加の依存 `rl`)"
@@ -1374,9 +1630,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         f"{limits_text(policy['action_limits']) or '答えなし'}. 止める条件: "
         f"{limits_text(policy['stop']) or '答えなし'}). 要素の数は観測と行動の"
         "空間に合わせる (違えば学習の前に止まる). 外れたときの動きは "
-        f"`{policy['fallback'] or 'stop'}` "
-        f"({names.get(str(policy['fallback']), FALLBACK_NAMES['stop'])}). "
-        "範囲と方策を"
+        f"`{fallback}` ({names[fallback]}). {fallback_note(policy)}範囲と方策を"
         f"使ってよいかは {approver} が決める. 安全の違反は環境が info の "
         f"`{policy['safety_key']}` に 0 より大きい値を入れた歩で数える",
         "3. **学習・評価** (ML-Found): `python train.py`. 方策の"
