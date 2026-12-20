@@ -725,7 +725,7 @@ bundle:
 ''')
 
 
-def ready_group_message(problem: dict) -> Optional[str]:
+def ready_group_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     既製の埋め込みの群分けの骨組みを書き出せない理由を返す関数
 
@@ -736,26 +736,31 @@ def ready_group_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が群でない, 入れたデータが画像のディレクトリ
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が群でない, 入れたデータが画像のディレクトリ
         でない. 書き出せるなら None)
     """
     # 写真のディレクトリを既製のモデルで埋め込む
     output = active_value(problem, f"{PART}.output")
     loader = active_value(problem, "data.loader")
     source = get_value(problem, "data.source")
+    key = ""
     message = None
     if output != "cluster":
+        key = f"{PART}.output"
         message = ("既製の埋め込みのグループ分けの雛形は出力の形が「グループ」の場合"
                    f"だけです (今は{choice_label(OUTPUTS, output, problem)}). "
                    "出力の形を「グループ」にしてください")
     elif source and loader != "image_folder":
+        key = "data.source"
         message = ("既製の埋め込みのグループ分けの雛形は写真のフォルダを"
                    f"グループに分けます (入れたデータ {Path(str(source)).name} は"
                    "画像のフォルダとして読んでいません). 写真のフォルダ"
                    "を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
 def ready_group_name(stages: dict, problem: dict, name: Optional[str]) -> str:

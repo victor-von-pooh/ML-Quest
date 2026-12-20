@@ -1,0 +1,228 @@
+from typing import Any
+
+import pytest
+
+from ml_quest import (
+    add_part, answer, check, example_problem, new_problem, project_error,
+    project_finding
+)
+from ml_quest.examples import EXAMPLES
+from ml_quest.handoff import export_stages
+
+# 作り方の問いと, 書き出せない作り方を選ぶ見本 (効果の見積もりは既製の重み
+# を読む形を持たない)
+METHOD = "ml.parts.0.method"
+COUPON = "クーポンを配る相手 (効果の見積もり)"
+
+
+def answered_until(name: str, last: str, changes: dict[str, Any]) -> dict:
+    """
+    見本の答えを, 指定した問いまで順に入れる関数
+
+    Parameters
+    ----------
+    name: str
+        見本の名前
+    last: str
+        最後に答える問いの識別子
+    changes: dict[str, Any]
+        見本と違う答えにする問いと, その答え
+
+    Returns
+    ----------
+    problem: dict
+        途中まで答えた問題の設定
+    """
+    # 見本の順のまま, 変える問いだけ答えを替える
+    problem = new_problem(name)
+    for key, value in EXAMPLES[name]:
+        problem = answer(problem, key, changes.get(key, value))
+        if key == last:
+            break
+
+    return problem
+
+
+def test_finding_before_other_answers() -> None:
+    """
+    答えていない問いが残っていても, 答えた問いだけで書き出せないと決まれば,
+    変える問いに結んだ error を返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 変えるもの (効果の見積もりか値段か) まで答えると型が決まり, 作り方を
+    # 変える理由が出る
+    problem = answered_until(COUPON, "ml.parts.0.varied", {METHOD: "head"})
+    item = project_finding(problem)
+    assert item is not None
+    assert item["level"] == "error" and item["id"] == METHOD
+    assert item["message"].startswith("作り方が「")
+    assert item["message"].endswith("。")
+    # 書き出せない理由の文も, 答えていない問いの催促より先にこの理由
+    assert project_error(problem) == item["message"]
+
+
+def test_no_finding_until_varied() -> None:
+    """
+    集め方まで答えても, 変えるもの (効果の見積もりか値段か) が残るうちは
+    答えの組み合わせの理由を返さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    problem = answered_until(COUPON, "ml.parts.0.collect", {METHOD: "head"})
+    assert project_finding(problem) is None
+
+
+def test_no_finding_while_type_open() -> None:
+    """
+    書き出す型を決める問いに答えていないうちは, 答えの組の理由を返さず,
+    書き出せない理由は答えていない問いの催促のままにすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 作り方に答えた時点では, 集め方 (方策か効果の見積もりか) が残る
+    problem = answered_until(COUPON, METHOD, {METHOD: "head"})
+    assert project_finding(problem) is None
+    message = project_error(problem)
+    assert message is not None and "答えてください" in message
+
+
+def test_no_finding_for_missing_answers() -> None:
+    """
+    答えていない問いの催促だけで書き出せない間は, 返さないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 見本のままの作り方 (書き出せる組) で, 途中まで答えた
+    problem = answered_until(COUPON, "ml.parts.0.collect", {})
+    assert project_finding(problem) is None
+    assert "答えてください" in (project_error(problem) or "")
+
+
+def test_no_finding_for_check_error() -> None:
+    """
+    変える問いか型を決める問いに check の error があれば返さないことを
+    確かめる関数 (選択肢に無い値は check が先に伝える)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 知らない役割
+    problem = example_problem("総菜を作る量")
+    problem["ml"]["parts"][0]["role"] = "translate"
+    assert any(item["id"] == "ml.parts.0.role" and item["level"] == "error"
+               for item in check(problem))
+    assert project_finding(problem) is None
+    assert "直すところ" in (project_error(problem) or "")
+
+
+def test_finding_when_settled() -> None:
+    """
+    答えがそろって渡せる問題では, project_error と同じ理由を, 変える問いに
+    結んで返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 書き出せる見本は None. 指標をその他にすると指標の問いに結ぶ
+    assert project_finding(example_problem("総菜を作る量")) is None
+    problem = example_problem("解約の引き止め")
+    for key, value in (("ml.parts.0.evaluation.metric", "other"),
+                       ("ml.parts.0.evaluation.name", "f1"),
+                       ("ml.parts.0.evaluation.better", "higher")):
+        problem = answer(problem, key, value)
+    item = project_finding(problem)
+    message = project_error(problem)
+    assert item is not None and message is not None
+    assert item["id"] == "ml.parts.0.evaluation.metric"
+    assert item["message"] == message + "。"
+    # 渡した check の結果を使っても同じ
+    assert project_finding(problem, check(problem)) == item
+
+
+def test_no_finding_for_chained() -> None:
+    """
+    段に分けた問題では返さないことを確かめる関数 (段ごとに見るため)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 2 段目を足した問題
+    problem = add_part(example_problem("総菜を作る量"), "段2")
+    assert project_finding(problem) is None
+
+
+@pytest.mark.parametrize("name", sorted(EXAMPLES))
+def test_early_finding_stays(name: str) -> None:
+    """
+    答えの途中で返した理由が, 全ての答えを入れた後の書き出せない理由と
+    同じになることを確かめる関数 (後の答えで書き出せる組にならない)
+
+    見本ごとに, 作り方の全ての選択肢を試す
+
+    Parameters
+    ----------
+    name: str
+        見本の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 渡せないうち (答えが途中) に返した理由だけを, 最後の理由と比べる
+    if METHOD not in dict(EXAMPLES[name]):
+        return
+    for method in ("pretrained", "head", "partial", "finetune", "scratch"):
+        problem = new_problem(name)
+        early = []
+        for key, value in EXAMPLES[name]:
+            problem = answer(problem, key, method if key == METHOD else value)
+            try:
+                export_stages(problem)
+            except ValueError:
+                early.append(project_finding(problem))
+        final = project_error(problem)
+        for item in early:
+            if item is not None:
+                assert final is not None
+                assert item["message"] == final.rstrip("。") + "。"
