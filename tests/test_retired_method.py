@@ -6,10 +6,11 @@ import yaml
 
 from ml_quest import (
     METHOD_NAMES, METHODS, add_part, answer, check, describe,
-    example_problem, handoff, load_problem, make_project, project_error,
-    questions, save_problem, skeleton_type
+    example_problem, handoff, load_problem, make_project, new_problem,
+    project_error, project_finding, questions, save_problem, skeleton_type
 )
 from ml_quest.examples import EXAMPLES
+from ml_quest.problem import set_value
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -18,8 +19,192 @@ PART = "ml.parts.0"
 RETIRED = {
     "rule": ("「規則」", "「使わない」", "機械学習を使わない比べる相手"),
     "pretrained": ("「既製のモデルをそのまま」", "重みを元に学ぶ作り方",
-                   "答えは使いません"),
+                   "重みは使いません"),
 }
+
+# 既製のモデルをそのまま使う作り方で作られた古い問題の設定の答え (作り方
+# を外す前の問題の例と同じ答え. 学習しない作り方では問わなかった問いは
+# 空のまま)
+OLD_ANSWERS = {
+    "写真の仕分け (既製のモデル)": [
+        ("issue.owner", "写真の整理の担当"),
+        ("issue.pain", "届く写真に何が写っているかを人が見て仕分けていて、"
+                       "1 日に何時間もかかる"),
+        ("issue.current", "担当が 1 枚ずつ見て、写っているものの名前を付ける"),
+        ("issue.kpi.name", "仕分けにかかる時間"),
+        ("issue.kpi.unit", "時間 / 日"),
+        ("issue.kpi.better", "lower"),
+        ("issue.kpi.current", 3),
+        ("issue.kpi.target", 1),
+        ("decomposition", [
+            {"cause": "写っているものの名前を人が 1 枚ずつ付ける",
+             "lever": "既製のモデルで名前の候補を付け、人は確かめるだけに"
+                      "する", "ml": True},
+            {"cause": "仕分け先の決まりが人ごとに違う",
+             "lever": "種類ごとの仕分け先の表を作る", "ml": False},
+        ]),
+        ("action.what", "写真の仕分け先"),
+        ("action.who", "写真の整理の担当"),
+        ("action.when", "写真が届いたとき"),
+        ("ml.use", True),
+        ("ml.reason", "写っているものは多くの種類があり、決まりでは分けられ"
+                      "ない。ImageNet の種類で足りるので学習しない"),
+        (f"{PART}.role", "predict"),
+        (f"{PART}.unit", "row"),
+        (f"{PART}.output", "class"),
+        (f"{PART}.target.source", "none"),
+        (f"{PART}.method", "pretrained"),
+        (f"{PART}.target.kind", "column"),
+        (f"{PART}.ready.library", "torchvision"),
+        (f"{PART}.ready.model", "resnet18"),
+        (f"{PART}.ready.weights", "IMAGENET1K_V1"),
+        (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
+                                 "92f331f675d0c63038f0ba"),
+        (f"{PART}.what", "写真に写っているものの種類 (ImageNet の 1000 種類)"),
+        (f"{PART}.item", "写真 1 枚"),
+        (f"{PART}.baseline", "担当が 1 枚ずつ見て名前を付ける"),
+        (f"{PART}.consumer", "human"),
+        ("verification.method", "trial"),
+        ("verification.trial", "1 週間、候補を見ながら仕分ける"),
+        ("verification.success", "仕分けにかかる時間が 1 日 1 時間になる"),
+        ("operation.review", "月に 1 回"),
+        ("operation.stop", "候補の直しが半分を超えたら止める"),
+    ],
+    "商品の写真のグループ分け (既製の埋め込み)": [
+        ("issue.owner", "通販の売り場の担当"),
+        ("issue.pain", "商品の写真が増え、似た見た目の商品をまとめた売り場の"
+                       "棚を作るのに時間がかかる"),
+        ("issue.current", "担当が写真を見比べて、似た商品を手で棚に分ける"),
+        ("issue.kpi.name", "棚を作るのにかかる時間"),
+        ("issue.kpi.unit", "時間 / 月"),
+        ("issue.kpi.better", "lower"),
+        ("issue.kpi.current", 20),
+        ("issue.kpi.target", 5),
+        ("decomposition", [
+            {"cause": "似た見た目の商品を人が全て見比べる",
+             "lever": "既製のモデルの埋め込みで写真をグループに分け、人はグループを"
+                      "見て名前を付けるだけにする", "ml": True},
+            {"cause": "棚の名前の付け方が決まっていない",
+             "lever": "棚の名前の決まりを作る", "ml": False},
+        ]),
+        ("action.what", "商品を並べる売り場の棚"),
+        ("action.who", "通販の売り場の担当"),
+        ("action.when", "新しい商品の写真が届いたとき"),
+        ("ml.use", True),
+        ("ml.reason", "見た目の似方は決まりで書けない。正解のグループは無いが、"
+                      "画像の分類の既製のモデルの埋め込みで似た写真が近く"
+                      "なるので学習しない"),
+        (f"{PART}.role", "group"),
+        (f"{PART}.unit", "row"),
+        (f"{PART}.output", "cluster"),
+        (f"{PART}.target.source", "none"),
+        (f"{PART}.method", "pretrained"),
+        (f"{PART}.ready.library", "torchvision"),
+        (f"{PART}.ready.model", "resnet18"),
+        (f"{PART}.ready.weights", "IMAGENET1K_V1"),
+        (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
+                                 "92f331f675d0c63038f0ba"),
+        (f"{PART}.group.k", 4),
+        (f"{PART}.group.stability", "seed"),
+        (f"{PART}.what", "見た目の似た商品のグループ"),
+        (f"{PART}.item", "商品の写真 1 枚"),
+        (f"{PART}.baseline", "担当が写真を見比べて手で分ける"),
+        (f"{PART}.consumer", "human"),
+        ("verification.method", "trial"),
+        ("verification.trial", "1 か月、グループを見ながら棚を作る"),
+        ("verification.success", "棚を作るのにかかる時間が月 5 時間になる"),
+        ("operation.review", "月に 1 回"),
+        ("operation.stop", "グループを見ても棚に使えないと担当が判断したら止める"),
+    ],
+    "似た商品の写真を探す (既製の埋め込み)": [
+        ("issue.owner", "通販の売り場の担当"),
+        ("issue.pain", "客から届いた商品の写真に似た商品を探すのに時間が"
+                       "かかり、見つからずに問い合わせが残る"),
+        ("issue.current", "担当が商品の一覧を見比べて、似た商品を探す"),
+        ("issue.kpi.name", "似た商品を返すまでの時間"),
+        ("issue.kpi.unit", "分 / 件"),
+        ("issue.kpi.better", "lower"),
+        ("issue.kpi.current", 15),
+        ("issue.kpi.target", 3),
+        ("decomposition", [
+            {"cause": "似た見た目の商品を人が一覧から全て見比べる",
+             "lever": "既製のモデルの埋め込みで、写真に見た目の近い商品の"
+                      "写真を上位から返し、人は候補から選ぶだけにする",
+             "ml": True},
+            {"cause": "商品の写真の撮り方がそろっていない",
+             "lever": "撮り方の決まりを作る", "ml": False},
+        ]),
+        ("action.what", "客に返す似た商品の候補"),
+        ("action.who", "通販の売り場の担当"),
+        ("action.when", "客から商品の写真が届いたとき"),
+        ("ml.use", True),
+        ("ml.reason", "見た目の似方は決まりで書けない。画像の分類の既製の"
+                      "モデルの埋め込みで似た写真が近くなるので学習しない"),
+        (f"{PART}.role", "rank"),
+        (f"{PART}.unit", "query"),
+        (f"{PART}.output", "ranking"),
+        (f"{PART}.target.source", "none"),
+        (f"{PART}.method", "pretrained"),
+        (f"{PART}.ready.library", "torchvision"),
+        (f"{PART}.ready.model", "resnet18"),
+        (f"{PART}.ready.weights", "IMAGENET1K_V1"),
+        (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
+                                 "92f331f675d0c63038f0ba"),
+        (f"{PART}.what", "クエリの写真に見た目の近い商品の写真"),
+        (f"{PART}.item", "クエリの写真 1 枚"),
+        (f"{PART}.baseline", "担当が商品の一覧を見比べて探す"),
+        (f"{PART}.consumer", "human"),
+        ("action.decision", {"type": "search", "k": 5,
+                             "max_latency_ms": 200}),
+        ("verification.method", "trial"),
+        ("verification.trial", "1 か月、候補を見ながら似た商品を返す"),
+        ("verification.success", "似た商品を返すまでの時間が 1 件 3 分に"
+                                 "なる"),
+        ("operation.review", "月に 1 回"),
+        ("operation.stop", "候補に似た商品が無いと担当が判断した件が半分を"
+                           "超えたら止める"),
+    ],
+}
+
+# 古い答えのうち, 今の answer が断る値 (直に書く)
+OLD_ONLY = (f"{PART}.method", f"{PART}.ready.", "action.decision")
+
+# 古い問題ごとに, 選び直すときに案内する作り方
+OLD_CHOICES = {
+    "写真の仕分け (既製のモデル)": "head",
+    "商品の写真のグループ分け (既製の埋め込み)": "scratch",
+    "似た商品の写真を探す (既製の埋め込み)": "scratch",
+}
+
+
+def made_old_problem(name: str) -> dict:
+    """
+    既製のモデルをそのまま使う作り方で作られた古い問題の設定を作る関数
+
+    今の answer が断る値は, 手で書いたファイルと同じく直に書く
+
+    Parameters
+    ----------
+    name: str
+        古い問題の名前 (OLD_ANSWERS のキー)
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    # 今も選べる答えは answer で, 断られる答えは後から直に
+    problem = new_problem(name)
+    kept = []
+    for key, value in OLD_ANSWERS[name]:
+        if key.startswith(OLD_ONLY):
+            kept.append((key, value))
+        else:
+            problem = answer(problem, key, value)
+    for key, value in kept:
+        set_value(problem, key, value)
+
+    return problem
 
 
 def old_problem(name: str, method: str) -> dict:
@@ -206,3 +391,60 @@ def test_retired_method_in_chained() -> None:
              if item["id"] == "ml.parts.1.method"]
     assert len(found) == 1
     assert found[0]["message"].startswith("「傘」の段: 作り方の「規則」")
+
+
+@pytest.mark.parametrize("name", sorted(OLD_ANSWERS))
+def test_made_old_problem(tmp_path: Path, name: str) -> None:
+    """
+    既製のモデルをそのまま使う作り方で作られた古い問題は, 他の問いが空
+    でも, 確認, 書き出し, 受け渡しの文の先頭に選び直す案内を出すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        古い問題の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 読み込みと保存で古い答えはそのまま
+    problem = made_old_problem(name)
+    path = tmp_path / "problem.yaml"
+    save_problem(problem, path)
+    loaded = load_problem(path)
+    part = loaded["ml"]["parts"][0]
+    assert part["method"] == "pretrained"
+    assert part["ready"]["model"] == "resnet18"
+
+    # 学習しない作り方では問わなかった問いが空のまま残る
+    found = check(loaded)
+    assert any("答えてください" in item["message"] for item in found)
+
+    # 確認の先頭が選び直す案内
+    head = "作り方の「既製のモデルをそのまま」は選べなくなりました。"
+    assert found[0]["id"] == f"{PART}.method"
+    assert found[0]["message"].startswith(head)
+    choice = METHOD_NAMES[OLD_CHOICES[name]]
+    assert f"「{choice}」" in found[0]["message"]
+
+    # 書き出しと受け渡しの文の先頭も同じ案内
+    start = f"問題に直すところがあります: {head}"
+    message = project_error(loaded)
+    assert message is not None and message.startswith(start)
+    with pytest.raises(ValueError) as raised:
+        make_project(loaded, tmp_path / "project")
+    assert str(raised.value) == message
+    with pytest.raises(ValueError) as raised:
+        handoff(loaded)
+    assert str(raised.value).startswith(start)
+
+    # 案内のとおりに選び直すと, 作り方では断られない
+    fixed = answer(loaded, f"{PART}.method", OLD_CHOICES[name])
+    assert all(item["id"] != f"{PART}.method" for item in check(fixed))
+    finding = project_finding(fixed)
+    assert finding is None or finding["id"] != f"{PART}.method"
+    assert "選べなくなりました" not in str(project_error(fixed))

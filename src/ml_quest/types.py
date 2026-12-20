@@ -51,6 +51,7 @@ SHOWN_FLAGS = {
     "autonomous": ("行動", {True: "機械が続けて決める", False: "人が決める"})
 }
 
+
 def shown_text(key: str, value: Any) -> str:
     """
     型が入れる答えの 1 つを, カードに出す短い文にする関数

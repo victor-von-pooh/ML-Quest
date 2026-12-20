@@ -25,8 +25,8 @@ from ml_quest.problem import (
     get_value, inline, upgrade_problem
 )
 from ml_quest.questions import (
-    CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON, DEMAND_LEVELS, FALLBACKS,
-    FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
+    BASED_METHODS, CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON, DEMAND_LEVELS,
+    FALLBACKS, FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
 )
 from ml_quest.requirements import required_features
 
@@ -90,9 +90,6 @@ COLUMN_MODEL_EXAMPLES = {
     ("table", "regression"): "mlp",
     ("table", "forecasting"): "mlp",
 }
-
-# 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体)
-BASED_METHODS = ("head", "partial", "finetune")
 
 # 既製の重みを元に学ぶ列の予測の雛形 (ML-ModelControl の同梱の例の名前).
 # 学習のスクリプトは既製の重みを読むノードが無いと止まるので, 一から学習の

@@ -15,10 +15,10 @@ from ml_quest.problem import (
     is_part_item, upgrade_problem, version_message
 )
 from ml_quest.questions import (
-    ANOMALY_ASSIGNED, ANOMALY_SCORES, COLLECTS, CONSUMERS, DEMAND_ASSIGNED,
-    FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES, GROUP_TAKEN, GUARD_COUNTS,
-    HORIZON_MODES, METHODS, METRICS, NOT_COUNTED, OUTPUTS, PART,
-    PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
+    DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
+    GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, METHODS, METRICS, NOT_COUNTED,
+    OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
@@ -399,7 +399,7 @@ def check_shape(problem: dict) -> list[dict]:
         確認 (error. 形が崩れていれば他の確認はしない)
     """
     # 分解, タスク, 指標, 意思決定, 列の並び
-    found = []
+    found: list[dict] = []
     levers = get_value(problem, "decomposition")
     if levers is not None and not (isinstance(levers, list) and all(
         isinstance(lever, dict) for lever in levers
@@ -502,7 +502,7 @@ def check_missing(problem: dict) -> list[dict]:
         確認 (error. 機械学習を使わない出口では, 使うかまでの問いだけ)
     """
     # 今の答えのもとで要る問いだけ
-    found = []
+    found: list[dict] = []
     for question in QUESTIONS:
         if not question["required"] or not applies(problem, question):
             continue
@@ -530,7 +530,7 @@ def check_issue(problem: dict) -> list[dict]:
         確認
     """
     # 目指す値の向き
-    found = []
+    found: list[dict] = []
     better = get_value(problem, "issue.kpi.better")
     current = get_value(problem, "issue.kpi.current")
     target = get_value(problem, "issue.kpi.target")
@@ -592,7 +592,7 @@ def check_task(problem: dict) -> list[dict]:
         確認
     """
     # 行動の型に合うタスク
-    found = []
+    found: list[dict] = []
     task = active_value(problem, f"{PART}.task")
     decision = active_value(problem, "action.decision") or {}
     kind = decision.get("type")
@@ -948,7 +948,7 @@ def check_information(problem: dict) -> list[dict]:
         確認
     """
     # 目的の列そのものを使う, 分かる列と使わない列の重なり
-    found = []
+    found: list[dict] = []
     target = active_value(problem, f"{PART}.target.column")
     time_column = active_value(problem, f"{PART}.time_column")
     known = active_value(problem, "information.known") or []
@@ -1252,7 +1252,7 @@ def uplift_range(value: Any) -> list[dict]:
         確認 (数でないか -1 から 1 の外は error)
     """
     # 行動したとき − しないときの当たりの確率なので -1 から 1
-    found = []
+    found: list[dict] = []
     if not is_finite(value):
         found.append(finding("error", "action.decision",
                              "effect は有限の数か列の名前にしてください"))
@@ -1282,7 +1282,7 @@ def option_findings(decision: dict) -> list[dict]:
         ある)
     """
     # 手で書いたファイルの知らない項目と値 (空は既定) と, 向きの有無
-    found = []
+    found: list[dict] = []
     options = DECISION_OPTIONS.get(decision["type"], {})
     unknown = sorted(
         str(key) for key in decision
@@ -1338,7 +1338,7 @@ def amount_range(field: str, value: Any) -> list[dict]:
         確認 (範囲の外は error)
     """
     # 効果は 0 から 1, 今ある量は 0 以上, 他は正
-    found = []
+    found: list[dict] = []
     if not is_finite(value):
         found.append(finding("error", "action.decision",
                              f"{field} は有限の数か列の名前にしてください"))
@@ -1372,7 +1372,7 @@ def check_evaluation(problem: dict) -> list[dict]:
         確認
     """
     # 指標が役割, 正解の種類, タスクに合うか
-    found = []
+    found: list[dict] = []
     task = active_value(problem, f"{PART}.task")
     metric = active_value(problem, f"{PART}.evaluation.metric")
     if metric and not any(item["value"] == metric
@@ -1553,7 +1553,12 @@ def check(problem: dict) -> list[dict]:
     shape = check_shape(problem)
     if shape:
         return shape
-    found = check_missing(problem)
+    # 選べない作り方の案内は先頭 (古い答えでは, 学習しない作り方で問わ
+    # なかった問いが空のまま残るので, 受け渡しの文の初めの 3 件に入れる)
+    found: list[dict] = []
+    if get_value(problem, "ml.use") is True:
+        found += check_method(problem)
+    found += check_missing(problem)
     found += check_issue(problem)
     found += check_guard(problem)
     if get_value(problem, "ml.use") is True:
@@ -1575,7 +1580,6 @@ def check(problem: dict) -> list[dict]:
             found += check_price(problem)
         if is_demand_part(problem):
             found += check_demand(problem)
-        found += check_method(problem)
         found += check_part(problem)
         found += check_source(problem)
         found += check_policy_guards(problem)
@@ -2836,7 +2840,7 @@ def check_v1(problem: dict) -> list[dict]:
         確認 (バージョン 1 の場所に残った指標は error)
     """
     # その他と, バージョン 2 で足した指標はバージョン 1 では知らない指標
-    found = []
+    found: list[dict] = []
     stale = problem.get("evaluation")
     metric = stale.get("metric") if isinstance(stale, dict) else None
     if metric in V1_METRICS:
@@ -2940,22 +2944,29 @@ def retired_method_message(problem: dict) -> Optional[str]:
     message: Optional[str]
         選び直すよう伝える文 (選べる作り方か, 答えていなければ None)
     """
-    # 規則は使わない出口か比べる相手へ, 既製のモデルは重みを元に学ぶ
-    # 作り方へ案内
+    # 規則は使わない出口か比べる相手へ. 既製のモデルは, 列の予測なら
+    # 重みを元に学ぶ作り方へ, 他の型は今書き出せる一から学習へ案内
     method = active_value(problem, f"{PART}.method")
     if method not in RETIRED_METHODS:
         return None
-    message = (f"作り方の「{METHOD_NAMES[method]}」は選べなく"
-               "なりました。どの作り方も学習するので、作り方を選び直して"
-               "ください。")
+    message = (f"作り方の「{METHOD_NAMES[method]}」は選べなくなりました。"
+               "今の作り方の選択肢は、どれも学習する作り方です。作り方を"
+               "選び直してください。")
     if method == "rule":
         message += ("規則で足りると分かっているなら、「機械学習を使いますか」"
-                    "を「使わない」にします。規則と学習を比べたいなら、規則を"
-                    "「機械学習を使わない比べる相手」に書いてください")
+                    "を「使わない」にしてください。規則と学習を比べたいなら、"
+                    "規則を「機械学習を使わない比べる相手」に書いてください")
+    elif is_column_part(problem):
+        message += ("既製のモデルを使うなら、その重みを元に学ぶ作り方 "
+                    f"({BASED_TEXT}) を選んでください。既製のモデルは、"
+                    "モデルの作成・選定の段階で選びます。ここで答えた既製の"
+                    "モデルの出どころ、名前、重みは使いません")
     else:
-        message += ("既製のモデルを使うなら、その重みを元に学ぶ作り方 (頭だけ、"
-                    "一部を微調整、全体を微調整) を選びます。既製のモデルの"
-                    "出どころ、名前、重みの答えは使いません")
+        message += ("この役割で今書き出せる作り方は"
+                    f"「{METHOD_NAMES['scratch']}」だけなので、"
+                    f"「{METHOD_NAMES['scratch']}」を選んでください。"
+                    "ここで答えた既製のモデルの出どころ、名前、重みは"
+                    "使いません")
 
     return message
 
@@ -2975,7 +2986,7 @@ def check_part(problem: dict) -> list[dict]:
         確認
     """
     # 役割に合わない出力の形と正解の種類 (選択肢に無い値)
-    found = []
+    found: list[dict] = []
     for key, choices in ((f"{PART}.output", OUTPUTS),
                          (f"{PART}.target.kind", TARGET_KINDS)):
         value = active_value(problem, key)
@@ -3249,7 +3260,7 @@ def chain_shape(problem: dict) -> list[dict]:
         確認 (error. 崩れていれば他の確認はしない)
     """
     # 段の名前 (空, 文字でない, 重なる)
-    found = []
+    found: list[dict] = []
     seen: list[str] = []
     for index, part in enumerate(parts_of(problem)):
         key = f"ml.parts.{index}.id"
@@ -3307,7 +3318,7 @@ def chained_check(problem: dict) -> list[dict]:
     # 1 つの答えの確認は最後の段から. 最後でない段の action.current は段の
     # 比べる相手
     count = len(parts_of(problem))
-    found = []
+    found: list[dict] = []
     for index in range(count):
         name = part_name(problem, index)
         for item in check(unlinked_unused(problem, index)):
@@ -3353,7 +3364,7 @@ def chain_findings(problem: dict) -> list[dict]:
     # 最終の答えを決める段 (空, 知らない段, 最後の段でない)
     count = len(parts_of(problem))
     names = [part_name(problem, index) for index in range(count)]
-    found = []
+    found: list[dict] = []
     final = get_value(problem, "action.part")
     if get_value(problem, "ml.use") is not True:
         return found
@@ -3457,7 +3468,7 @@ def link_findings(
     projected = part_problem(problem, index)
     usable = active_value(projected, "information.columns") or []
     own = part_outputs(problem, index)
-    found = []
+    found: list[dict] = []
     columns: list[str] = []
     for link in links:
         source, output, column = (link["part"].strip(),

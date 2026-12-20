@@ -324,6 +324,11 @@ METHODS = [{"value": value, "label": name}
            for value, name in METHOD_NAMES.items()
            if value not in RETIRED_METHODS]
 
+# 既製のモデルの重みを元に学ぶ作り方と, 画面の文に並べる名前
+BASED_METHODS = ("head", "partial", "finetune")
+BASED_TEXT = "、".join(f"「{METHOD_NAMES[value]}」"
+                      for value in BASED_METHODS)
+
 # 効果の見積もりの役割の場合だけの問い
 EFFECT = [USES_ML, {"id": f"{PART}.role", "equals": "effect"}]
 
@@ -858,8 +863,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "「使わない」は、ルールや集計、今のやり方の改善で足りると"
              "分かっているときの答えです。今のやり方で足りるかを確かめたい"
              "なら「使う」と答え、今のやり方の答えを比べる相手として入れて"
-             "ください。比べる相手をデータで書ける課題なら、学習の前に今の"
-             "やり方を成功の基準と比べられます。"},
+             "ください。学習・評価の段階で、今のやり方とも比べます。"},
     {"id": "ml.reason", "section": 5, "kind": "text", "required": True,
      "title": "そう決めた理由は何ですか",
      "help": "使う場合は、今のやり方やルールで足りない理由。使わない場合は、"
@@ -908,9 +912,11 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": USES_ML, "choices": METHODS,
      "title": "どう作りますか (作り方)",
      "help": "どの作り方も学習します。既製のモデルを使うなら、その重みを"
-             "元に学ぶ作り方 (頭だけ、一部を微調整、全体を微調整) を選び"
-             "ます。例: 表の予測は一から学習、少ない画像は既製の特徴の上に"
-             "頭だけ。"},
+             f"元に学ぶ作り方 ({BASED_TEXT}) を選びます。重みを元に学ぶ"
+             "作り方で書き出せるのは、「予測する」で正解の種類が表の列の"
+             "場合だけです。例: 表の予測は"
+             f"「{METHOD_NAMES['scratch']}」、少ない画像の分類は"
+             f"「{METHOD_NAMES['head']}」。"},
     {"id": f"{PART}.target.kind", "section": 5, "kind": "choice",
      "required": True,
      "when": [USES_ML, {"id": f"{PART}.role",
