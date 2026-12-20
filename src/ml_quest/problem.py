@@ -22,6 +22,7 @@ from ml_quest.parts import (
 )
 from ml_quest.questions import (
     BASELINE_TYPES, BY_ID, CONTENT_LOADERS, FINAL_PART_QUESTION,
+    INPUT_LOADERS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS,
@@ -433,14 +434,15 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
 def choice_fits(problem: dict, choice: dict) -> bool:
     """
     選択肢が今の答え (役割, 正解の種類, タスク, 正解の出どころ, 作り
-    方, 方策か) に合うかを返す関数
+    方, 方策か, 入れたデータの種類) に合うかを返す関数
 
     Parameters
     ----------
     problem: dict
         問題の設定
     choice: dict
-        選択肢 (roles か fits を持てば絞る)
+        選択肢 (roles か fits を持てば絞る. roles を持つものは inputs でも
+        絞る)
 
     Returns
     ----------
@@ -459,7 +461,10 @@ def choice_fits(problem: dict, choice: dict) -> bool:
         and autonomous is not True else None
     )
     if "roles" in choice:
-        fits = answers["role"] is None or answers["role"] in choice["roles"]
+        fits = (answers["role"] is None
+                or answers["role"] in choice["roles"]) and (
+            input_fits(problem, choice)
+        )
         return fits
     fits = "fits" not in choice or any(
         (answers["role"] is None or item.get("role") in (None,
@@ -472,6 +477,31 @@ def choice_fits(problem: dict, choice: dict) -> bool:
         and ("varied" not in item or varied is None
              or varied in item["varied"])
         for item in choice["fits"]
+    )
+
+    return fits
+
+
+def input_fits(problem: dict, choice: dict) -> bool:
+    """
+    出力の形か正解の種類の選択肢が, 入れたデータの種類に合うかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    choice: dict
+        選択肢 (inputs を持てば絞る)
+
+    Returns
+    ----------
+    fits: bool
+        合うか (inputs が無いか, 入れたデータの種類が分からなければ True)
+    """
+    # データを入れる前と, 種類の決まらない読み込みでは絞らない
+    kind = input_kind_of(problem)
+    fits = "inputs" not in choice or kind is None or (
+        kind in choice["inputs"]
     )
 
     return fits
@@ -623,6 +653,32 @@ def content_kind_of(problem: dict) -> Optional[str]:
         len(known) == 1 and known[0] != target and known[0] in texts
     ):
         kind = "text"
+
+    return kind
+
+
+def input_kind_of(problem: dict) -> Optional[str]:
+    """
+    入れたデータの種類を, 出力の形と正解の種類の選択肢を絞るために返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    kind: Optional[str]
+        content_kind_of の種類, table (表) か capture (多視点の撮影).
+        データを入れていないか, 種類の決まらない読み込み (npy, 書き出した
+        データセット) なら None
+    """
+    # 1 件の中身で学ぶ種類を先に (表の中の文の列を文として読む場合も)
+    loader = get_value(problem, "data.loader")
+    kind = content_kind_of(problem) or (
+        INPUT_LOADERS.get(loader) if isinstance(loader, str) else None
+    )
 
     return kind
 

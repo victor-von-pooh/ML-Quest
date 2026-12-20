@@ -264,18 +264,39 @@ UNITS = [
     {"value": "window", "label": "まとめる期間"},
 ]
 
-# 出力の形 (roles は合う役割)
+# 選択肢を入力の種類で絞るときの, 読み込みの名前から決まる入力の種類
+# (1 件の中身で学ぶ種類は CONTENT_LOADERS から決まる. npy と書き出した
+# データセットは中身が決まらないので絞らない)
+INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
+                 "excel": "table", "capture": "capture"}
+
+# 入力の種類の名前 (選択肢が入れたデータに合わないときの文に使う)
+INPUT_NAMES = {"table": "表", "image": "画像", "text": "文",
+               "audio": "音声", "pointcloud": "点群",
+               "capture": "多視点の撮影"}
+
+# 出力の形 (roles は合う役割. inputs は合う入力の種類で, 入れたデータの
+# 種類が分かるときだけ絞る. inputs の無い形はどの入力でも選べる)
 OUTPUTS = [
     {"value": "class", "label": OUTPUT_NAMES["class"], "roles": ["predict"]},
     {"value": "value", "label": OUTPUT_NAMES["value"], "roles": ["predict"]},
     {"value": "distribution",
      "label": f"{OUTPUT_NAMES['distribution']} (分位点、区間)",
      "roles": ["predict"]},
-    {"value": "region", "label": OUTPUT_NAMES["region"],
-     "roles": ["predict"]},
+    {"value": "region",
+     "label": f"{OUTPUT_NAMES['region']} (画素ごとか点ごとのクラス)",
+     "roles": ["predict"], "inputs": ["image", "pointcloud", "capture"]},
+    {"value": "boxes", "label": f"{OUTPUT_NAMES['boxes']} (物体検出)",
+     "roles": ["predict"], "inputs": ["image", "capture"]},
+    {"value": "position",
+     "label": f"{OUTPUT_NAMES['position']} (キーポイント、つかむ位置や"
+     "置く位置)", "roles": ["predict"]},
     {"value": "shape", "label": f"{OUTPUT_NAMES['shape']} (点群、メッシュ)",
      "roles": ["predict", "generate"]},
     {"value": "text", "label": OUTPUT_NAMES["text"],
+     "roles": ["predict", "generate"]},
+    {"value": "structured",
+     "label": f"{OUTPUT_NAMES['structured']} (IFC、コード、JSON)",
      "roles": ["predict", "generate"]},
     {"value": "image", "label": OUTPUT_NAMES["image"], "roles": ["generate"]},
     {"value": "table", "label": f"{OUTPUT_NAMES['table']} (合成のデータ)",
@@ -302,14 +323,26 @@ TARGET_SOURCES = [
     {"value": "instruction", "label": "指示 (プロンプト) と例"},
 ]
 
-# 正解の種類 (予測と生成で問う. roles は合う役割)
+# 正解の種類 (予測と生成で問う. roles は合う役割. inputs は出力の形と
+# 同じく合う入力の種類)
 TARGET_KINDS = [
     {"value": "column", "label": "表の列 (クラスか値。時刻をずらして作る先の"
      "値も)", "roles": ["predict"]},
-    {"value": "mask", "label": "画像の領域", "roles": ["predict"]},
+    {"value": "mask", "label": "画像の領域", "roles": ["predict"],
+     "inputs": ["image", "capture"]},
+    {"value": "boxes", "label": f"{OUTPUT_NAMES['boxes']} (物体検出。画像の"
+     "中の物ごとの箱とクラス)", "roles": ["predict"],
+     "inputs": ["image", "capture"]},
+    {"value": "point_labels", "label": "点ごとのクラス (点群のセグメンテー"
+     "ション)", "roles": ["predict"], "inputs": ["pointcloud"]},
     {"value": "point_cloud", "label": "点群",
      "roles": ["predict", "generate"]},
+    {"value": "position", "label": f"{OUTPUT_NAMES['position']} (キーポイ"
+     "ント、つかむ位置や置く位置)", "roles": ["predict"]},
     {"value": "text", "label": "文", "roles": ["predict", "generate"]},
+    {"value": "structured", "label": f"{OUTPUT_NAMES['structured']} (IFC、"
+     "コード、JSON のように決まった構造を持つファイル)",
+     "roles": ["predict", "generate"]},
     {"value": "image", "label": "画像", "roles": ["generate"]},
     {"value": "table", "label": "表 (合成のデータ)", "roles": ["generate"]},
     {"value": "anomaly", "label": "異常か正常か (正常の行が多い表。正解は"
@@ -892,7 +925,10 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.output", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": OUTPUTS,
      "title": "出力の形は何ですか",
-     "help": "推論パッケージ、結論と意思決定、必要な精度の決め方が変わります。"},
+     "help": "推論パッケージ、結論と意思決定、必要な精度の決め方が変わります。"
+             "手元のデータを入れると、そのデータの種類に合う形だけを出します "
+             "(例: 表のデータなら、バウンディングボックスと領域は出しません)"
+             "。"},
     {"id": f"{PART}.target.source", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": TARGET_SOURCES,
      "title": "正解は誰が、いつ、どう確定させますか (正解の出どころ)",
@@ -929,7 +965,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "表の列なら、続けて目的変数とタスクを問います。正解が表にまだ無"
              "く、時刻をずらして作る値 (3 日後の降水量など) も「表の列」を選"
              "びます。元の列 (降水量) を目的変数にして時系列の予測で何期先かを"
-             "答えると、データの分析の段階で先の値の列を作ります。"},
+             "答えると、データの分析の段階で先の値の列を作ります。"
+             "バウンディングボックス、点ごとのクラス、座標、構造化された生成物"
+             "は、学習のプロジェクトの雛形がまだ無いので、書き出すときに今"
+             "できる形を案内します。"},
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
