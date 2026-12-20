@@ -1060,6 +1060,14 @@ def check_decision(problem: dict) -> list[dict]:
                     f"{DECISION_NAMES[kind]}の {field} を書いてください"
                 ))
             continue
+        if isinstance(value, str) and field == "tolerance":
+            # 許容範囲に入った割合を, 全ての行で同じ上限で数えるため
+            found.append(finding(
+                "error", "action.decision",
+                "tolerance は座標と同じ単位の数にしてください。全ての行で"
+                "同じ上限を使うので、列の名前では書けません"
+            ))
+            continue
         if isinstance(value, str):
             found += column_amount(field, value, columns)
             continue

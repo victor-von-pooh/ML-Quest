@@ -620,6 +620,8 @@ def metric_label(metric: str, note: str) -> str:
 # ほど良いか. note は結果を読む画面に出す指標の意味の文 (何を数えるか.
 # 良い向きは better で画面が添えるので書かない). tasks はバージョン 1 の
 # 形 (列の予測のタスク). policy は強化学習 (方策かの答え) だけに合う目印.
+# decisions は, 行動の損得と制約の型がこの中のときだけ合う目印 (型を答える
+# 前は合わない. 位置を決めて動かす型の回帰だけに位置の指標を出すため).
 # recorded: False は, 書き出す雛形がその組でこの指標を記録しない目印 (雛形
 # の無い組も含む. 選択肢には出し, 選ぶと代わりの指標で最良を選ぶ.
 # stand_in_metric).
@@ -748,7 +750,9 @@ METRICS = [
      "note": "予測した座標と正解の座標のユークリッド距離を、全ての予測で"
              "平均した値。座標の単位。",
      "fits": [{"role": "predict", "kinds": ["position"],
-               "recorded": False}]},
+               "recorded": False},
+              {"role": "predict", "kinds": ["column"],
+               "tasks": ["regression"], "decisions": ["move"]}]},
     {"value": "within_tolerance", "label": metric_label(
          "within_tolerance", "許容範囲は課題で決める。大きいほど良い"
      ),
@@ -757,7 +761,9 @@ METRICS = [
              "、または物の領域内) に入った割合。置く位置なら、指示どおりに"
              "置けた割合に当たる。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["position"],
-               "recorded": False}]},
+               "recorded": False},
+              {"role": "predict", "kinds": ["column"],
+               "tasks": ["regression"], "decisions": ["move"]}]},
     {"value": "success_rate", "label": metric_label(
          "success_rate", "成功の条件は課題で決める。大きいほど良い"
      ),
