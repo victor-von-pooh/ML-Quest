@@ -49,8 +49,16 @@ OUTPUT_NAMES = {
     "action": "行動",
 }
 
+# 学習の記録の名前のうち, 最良を選ぶ指標の表 (METRICS) の値と違う名前
+# から, その値への読み替え. 向きと意味の文は読み替えた先の行から引き,
+# 名前 (METRIC_NAMES) も読み替えた先と同じ
+METRIC_ALIASES = {
+    "acc": "accuracy",
+}
+
 # 指標 (問題の設定の evaluation.metric と, 学習の記録と評価の列の名前) の
-# 名前. 文献で英語のまま呼ぶ指標は訳さない. acc は accuracy の別名
+# 名前. 文献で英語のまま呼ぶ指標は訳さない. 別名 (METRIC_ALIASES の acc)
+# は読み替えた先と同じ名前
 METRIC_NAMES = {
     "accuracy": "accuracy",
     "acc": "accuracy",

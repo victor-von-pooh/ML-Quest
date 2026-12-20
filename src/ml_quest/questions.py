@@ -593,24 +593,31 @@ def metric_label(metric: str, note: str) -> str:
 
 # 最良のモデルを選ぶ指標. fits は合う役割, 正解の種類, タスク, 正解の
 # 出どころの組の並び (kinds, tasks, sources が無ければ問わない). better は大きいほど良いか小さい
-# ほど良いか. tasks はバージョン 1 の形 (列の予測のタスク). policy は強化学習
-# (方策かの答え) だけに合う目印. loss は 3 つ (分類の交差
-# エントロピーと, 他の役割の loss と, 評価のエピソードの報酬の和の平均の符号を反転した値.
-# 監視する名前は同じ valid/loss なので値も同じ). 選択肢は questions の choices (今の答えで絞り, 同じ値は
-# 1 つ) の利用. reward は方策の既定なので, 方策の選択肢の先頭
+# ほど良いか. note は結果を読む画面に出す指標の意味の文 (何を数えるか.
+# 良い向きは better で画面が添えるので書かない). tasks はバージョン 1 の
+# 形 (列の予測のタスク). policy は強化学習 (方策かの答え) だけに合う目印.
+# loss は 3 つ (分類の交差エントロピーと, 他の役割の loss と, 評価の
+# エピソードの報酬の和の平均の符号を反転した値. 監視する名前は同じ
+# valid/loss なので値も同じ. 意味の文は行ごとに違う). 選択肢は questions
+# の choices (今の答えで絞り, 同じ値は 1 つ) の利用. reward は方策の既定
+# なので, 方策の選択肢の先頭
 METRICS = [
     {"value": "accuracy", "label": metric_label("accuracy", "大きいほど良い"),
      "tasks": ["classification"], "better": "higher",
+     "note": "予測が正解と合った行の割合。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
     {"value": "loss", "label": "cross-entropy " + metric_label(
          "loss", "小さいほど良い。確率で行動を決めるなら"
      ), "tasks": ["classification"],
      "better": "lower",
+     "note": "予測した確率と正解のずれ (交差エントロピー)。正解のクラスに"
+             "付けた確率が低いほど大きくなります。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["classification"]}]},
     {"value": "mae", "label": metric_label("mae", "小さいほど良い"),
      "tasks": ["regression", "forecasting"], "better": "lower",
+     "note": "予測と正解の差の絶対値の平均。予測する値と同じ単位。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]},
               {"role": "effect", "policy": False, "varied": ["price"]},
@@ -618,17 +625,22 @@ METRICS = [
     {"value": "rmse", "label": metric_label("rmse", "小さいほど良い"),
      "tasks": ["regression", "forecasting"],
      "better": "lower",
+     "note": "予測と正解の差の 2 乗の平均の平方根。大きく外した行ほど重く"
+             "数えます。予測する値と同じ単位。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]}]},
     {"value": "reward", "label": metric_label(
          "reward", "評価のエピソードの報酬の和の平均。大きいほど良い。"
          "方策の既定"
      ), "better": "higher",
+     "note": "評価のエピソードごとに報酬を足し、エピソードで平均した値。",
      "fits": [{"role": "effect", "policy": True}]},
     {"value": "loss", "label": metric_label(
          "loss", "検証用の分割。小さいほど良い"
      ),
      "better": "lower",
+     "note": "学習で小さくしていく値。何を数えるかは役割とモデルで"
+             "決まります。",
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
                          "demand"]},
@@ -638,48 +650,98 @@ METRICS = [
          "loss", "評価のエピソードの報酬の和の平均の符号を反転した値。"
          "小さいほど良い"
      ), "better": "lower",
+     "note": "学習で小さくしていく値。評価では、エピソードの報酬の和の"
+             "平均の符号を反転した値を記録します。",
      "fits": [{"role": "effect", "policy": True}]},
     {"value": "iou", "label": metric_label("iou", "大きいほど良い"),
-     "better": "higher", "fits": [{"role": "predict", "kinds": ["mask"]}]},
+     "better": "higher",
+     "note": "予測した領域と正解の領域の重なりを、2 つを合わせた領域で"
+             "割った値。背景を除くクラスで平均。0 から 1。",
+     "fits": [{"role": "predict", "kinds": ["mask"]}]},
     {"value": "chamfer", "label": metric_label(
          "chamfer", "小さいほど良い"
      ), "better": "lower",
+     "note": "2 つの点群で、各点から相手の最も近い点までの距離を両向きで"
+             "平均した値。データセットの座標の単位。",
      "fits": [{"role": "predict", "kinds": ["point_cloud"]},
               {"role": "generate", "kinds": ["point_cloud"]}]},
     {"value": "cer", "label": metric_label("cer", "小さいほど良い"),
-     "better": "lower", "fits": [{"role": "predict", "kinds": ["text"]}]},
+     "better": "lower",
+     "note": "読み取った文を正解の文に直すのに要る文字の挿入、削除、"
+             "置き換えの数を、正解の文字数で割った値。",
+     "fits": [{"role": "predict", "kinds": ["text"]}]},
     {"value": "fid", "label": metric_label("fid", "小さいほど良い"),
      "better": "lower",
+     "note": "作った画像と本物の画像の、特徴の分布の離れ具合。",
      "fits": [{"role": "generate", "kinds": ["image"]}]},
     {"value": "column_distance", "label": metric_label(
          "column_distance", "数の列は KS 統計量、種類の列は全変動距離の列"
          "の平均。小さいほど良い"
      ), "better": "lower",
+     "note": "作った表と本物の表の分布の離れ具合を列ごとに数え、列で平均"
+             "した値。数の列は KS 統計量、種類の列は全変動距離。0 から 1。",
      "fits": [{"role": "generate", "kinds": ["table"]}]},
     {"value": "average_precision", "label": metric_label(
          "average_precision", "大きいほど良い"
      ),
      "better": "higher",
+     "note": "異常の度合いの高い順に並べたときの、precision と recall の"
+             "曲線の下の面積。average precision とも呼びます。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "precision_at_k", "label": metric_label(
          "precision_at_k", f"K は{FIELDS['capacity']}。大きいほど良い"
      ),
      "better": "higher",
+     "note": "異常の度合いの高い順の上位 K 件のうち、本当に異常だった行の"
+             "割合。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "recall_at_k", "label": metric_label("recall_at_k", "大きいほど良い"),
-     "better": "higher", "fits": [{"role": "rank"}]},
+     "better": "higher",
+     "note": "正解のアイテムのうち、上位 K 件に入った割合。",
+     "fits": [{"role": "rank"}]},
     {"value": "ndcg", "label": metric_label("ndcg", "大きいほど良い"),
-     "better": "higher", "fits": [{"role": "rank"}]},
+     "better": "higher",
+     "note": "正解のアイテムを上に並べられたかを、下の順位ほど軽く数えた"
+             "値。1 は理想の並び。",
+     "fits": [{"role": "rank"}]},
     {"value": "silhouette", "label": metric_label(
          "silhouette", "大きいほど良い"
      ),
-     "better": "higher", "fits": [{"role": "group"}]},
+     "better": "higher",
+     "note": "グループのまとまりの良さ。-1 から 1。",
+     "fits": [{"role": "group"}]},
     {"value": "qini", "label": metric_label("qini", "大きいほど良い"),
      "better": "higher",
+     "note": "効果の見積もりが高い順に並べたときの並びの良さ。1 は理想の"
+             "並び、0 は無作為に配る場合と同じ。",
      "fits": [{"role": "effect", "varied": ["treat"]}]},
     {"value": "other", "label": "その他 (名前と、大きいほど良いか小さい"
-     "ほど良いかを書く)", "better": None, "fits": [{}]},
+     "ほど良いかを書く)", "better": None, "note": None, "fits": [{}]},
 ]
+
+# 同じ値の行で意味の文が違う指標の, どの行にも当てはまる意味の文.
+# 問題の設定から行が 1 つに決まらないときに使う (metric_note)
+METRIC_SHARED_NOTES = {
+    "loss": "学習で小さくしていく値。何を数えるかは役割とモデルで"
+            "変わります。",
+}
+
+# 最良を選ぶ指標の表 (METRICS) に行は無いが, 雛形が評価に書く指標の
+# 意味の文 (METRIC_NAMES にある名前). 選べない指標なので向きと合う課題は
+# 持たない. 向きは雛形が評価の better に書く
+METRIC_EXTRA_NOTES = {
+    "ari": "作り直したグループとの一致度 (調整ランド指数) の、作り直し"
+           "た回での平均。1 は同じグループ、0 は偶然と同じ。",
+    "ari_min": "作り直したグループとの一致度 (調整ランド指数) の、作り直し"
+               "た回のうち最も低い値。1 は同じグループ、0 は偶然と同じ。",
+    "ndcg_at_k": "上位 K 件で正解の写真を上の順位に並べられたかを、下の"
+                 "順位ほど軽く数えた値の、問いごとの平均。1 は理想の並び。",
+    "uplift_at_k": "効果の見積もりの高い順の上位 K 割の行での、処置群と"
+                   "対照群の結果の平均の差。",
+    "presentation_auc": "1 回の提示ごとに、選んだアイテムを表示だけの"
+                        "アイテムより上に並べた組の割合を数え、提示で平均"
+                        "した値。0 から 1。",
+}
 
 # 今のやり方をデータで書く種類 (action.current の type). 欄 (fields) は
 # 意思決定の型の欄と同じ形, decisions は使える意思決定の型
