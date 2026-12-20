@@ -40,7 +40,7 @@ ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 # 決めることの文, 確認の方法, 運用, 役割の文の答えは, README の要約の文に
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
 # は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す.
-# 座標の系は雛形が使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
+# 座標系は雛形が使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
 # の文が読む)
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
@@ -3209,7 +3209,7 @@ def retired_method_message(problem: dict) -> Optional[str]:
 
 def check_part(problem: dict) -> list[dict]:
     """
-    役割と, 出力の形, 正解の種類, 座標の系, タスクの食い違いを確かめる関数
+    役割と, 出力の形, 正解の種類, 座標系, タスクの食い違いを確かめる関数
 
     Parameters
     ----------
@@ -3221,7 +3221,7 @@ def check_part(problem: dict) -> list[dict]:
     found: list[dict]
         確認
     """
-    # 役割か入れたデータの種類に合わない出力の形, 正解の種類, 座標の系
+    # 役割か入れたデータの種類に合わない出力の形, 正解の種類, 座標系
     # (選択肢に無い値)
     found: list[dict] = []
     for key, choices in ((f"{PART}.output", OUTPUTS),
@@ -3233,14 +3233,17 @@ def check_part(problem: dict) -> list[dict]:
         if choice is None or choice_fits(problem, choice):
             continue
         if not input_fits(problem, choice):
+            # 座標系は当てる物ではないので, 選べないことだけを伝える
             fitting = "か".join(INPUT_NAMES[name]
                                for name in choice["inputs"])
+            given = INPUT_NAMES[input_kind_of(problem)]
+            reason = ("では選べません" if choices is COORDINATE_FRAMES
+                      else "からは当てられません")
             found.append(finding(
                 "error", key,
                 f"{choice_label(choices, value, short=True)}は、入れた"
-                f"データ ({INPUT_NAMES[input_kind_of(problem)]}) から"
-                f"は当てられません。{fitting}のデータを入れたときに選べ"
-                "ます"
+                f"データ ({given}) {reason}。{fitting}のデータを入れた"
+                "ときに選べます"
             ))
             continue
         role = get_value(problem, f"{PART}.role")

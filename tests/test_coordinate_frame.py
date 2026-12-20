@@ -1,8 +1,8 @@
 """
-座標を当てる課題で座標の系 (target.frame) を問い, 入れたデータの種類で
+座標を当てる課題で座標系 (target.frame) を問い, 入れたデータの種類で
 選択肢を絞り, 合わない答えを確認でエラーにすることを確認するテスト
 
-予測を入力に重ねて見る画面と, 位置の指標の単位が, 座標の系を推し量らず
+予測を入力に重ねて見る画面と, 位置の指標の単位が, 座標系を推し量らず
 に問題の設定から読めることを確かめる
 """
 
@@ -17,7 +17,7 @@ from ml_quest import (
 from ml_quest.check import is_exportable
 from ml_quest.problem import set_value
 
-# 座標の系の問いの場所
+# 座標系の問いの場所
 FRAME = f"{PART}.target.frame"
 
 
@@ -35,7 +35,7 @@ def problem_of(**answers: Any) -> dict:
     problem: dict
         問題の設定
     """
-    problem = answer(new_problem("座標の系"), "ml.use", True)
+    problem = answer(new_problem("座標系"), "ml.use", True)
     for key, value in answers.items():
         problem = answer(problem, f"{PART}.{key.replace('__', '.')}", value)
 
@@ -44,7 +44,7 @@ def problem_of(**answers: Any) -> dict:
 
 def frame_question(problem: dict) -> Any:
     """
-    今の答えで出る座標の系の問いを返す関数
+    今の答えで出る座標系の問いを返す関数
 
     Parameters
     ----------
@@ -54,7 +54,7 @@ def frame_question(problem: dict) -> Any:
     Returns
     ----------
     question: Any
-        座標の系の問い (出なければ None)
+        座標系の問い (出なければ None)
     """
     question = next((item for item in questions(problem)
                      if item["id"] == FRAME and item["applies"]), None)
@@ -155,14 +155,16 @@ def test_not_asked_otherwise(answers: dict) -> None:
 
 
 @pytest.mark.parametrize(("loader", "values"), [
-    ("csv", ["robot"]),
+    ("csv", ["pixel", "normalized", "robot", "pointcloud"]),
+    ("capture", ["pixel", "normalized", "robot", "pointcloud"]),
     ("pointcloud", ["robot", "pointcloud"]),
     ("image_folder", ["pixel", "normalized", "robot"]),
 ])
 def test_choices_follow_input(loader: str, values: list) -> None:
     """
-    選択肢を入れたデータの種類で絞ることを確かめる関数 (画像の系は画像
-    のデータ, 点群の系は点群のデータのときだけ)
+    選択肢を入れたデータの種類で絞ることを確かめる関数 (画像か点群を直
+    に入れたときだけ絞る. 表は座標を列に持ちうるので全て, 多視点の撮影は
+    画像と点群の両方になるので全て)
 
     Parameters
     ----------
@@ -193,15 +195,16 @@ def test_unfit_frame_is_error() -> None:
     problem = problem_of(role="predict", target__kind="position",
                          target__frame="pixel")
     assert not [item for item in check(problem) if item["id"] == FRAME]
-    found = [item for item in check(with_loader(problem, "csv"))
+    found = [item for item in check(with_loader(problem, "pointcloud"))
              if item["id"] == FRAME]
     assert [item["level"] for item in found] == ["error"]
     assert COORDINATE_FRAME_NAMES["pixel"] in found[0]["message"]
+    assert "では選べません" in found[0]["message"]
 
 
 def test_missing_frame_is_exportable_error() -> None:
     """
-    座標の系を答えていなければ確認が error を出し, その error は雛形を
+    座標系を答えていなければ確認が error を出し, その error は雛形を
     組める (「それでも書き出す」で書き出せる) ことを確かめる関数
 
     Returns

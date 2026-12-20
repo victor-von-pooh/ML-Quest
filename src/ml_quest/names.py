@@ -55,12 +55,12 @@ OUTPUT_NAMES = {
     "action": "行動",
 }
 
-# 座標の系 (問題の設定の target.frame. 正解の種類が座標か, 位置を決めて
+# 座標系 (問題の設定の target.frame. 正解の種類が座標か, 位置を決めて
 # 動かす型の回帰で問う) の名前. 問いの選択肢 (COORDINATE_FRAMES) は, この
 # 名前の後ろに括弧で説明を添える
 COORDINATE_FRAME_NAMES = {
-    "pixel": "画像の画素",
-    "normalized": "画像の幅と高さで割った 0 から 1",
+    "pixel": "画像の画素の座標",
+    "normalized": "画像の幅と高さで割った 0 から 1 の座標",
     "robot": "ロボットの座標",
     "pointcloud": "入力の点群の座標",
 }
