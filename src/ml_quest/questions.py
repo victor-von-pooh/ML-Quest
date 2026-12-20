@@ -677,7 +677,7 @@ METRICS = [
      "fits": [{"role": "predict", "kinds": ["text"], "recorded": False}]},
     {"value": "bleu", "label": metric_label("bleu", "大きいほど良い"),
      "better": "higher",
-     "note": "生成した文と正解の文で、1 語から 4 語の連なりが一致した割合"
+     "note": "出力した文と正解の文で、1 語から 4 語の連なりが一致した割合"
              "を幾何平均し、正解より短い文を減点した値。0 から 1 (100 倍"
              "して書くことも多い)。",
      "fits": [{"role": "predict", "kinds": ["text"], "recorded": False},
@@ -686,16 +686,16 @@ METRICS = [
          "chrf", "語に分けずに数えるので日本語の文にも向く。大きいほど良い"
      ),
      "better": "higher",
-     "note": "生成した文と正解の文で、文字の連なりが一致した割合から求めた"
-             "F 値。0 から 100。",
+     "note": "出力した文と正解の文で、文字の連なりが一致した割合から求めた"
+             "F 値。0 から 100 (0 から 1 で書くこともある)。",
      "fits": [{"role": "predict", "kinds": ["text"], "recorded": False},
               {"role": "generate", "kinds": ["text"], "recorded": False}]},
     {"value": "pass_rate", "label": metric_label(
          "pass_rate", "大きいほど良い"
      ),
      "better": "higher",
-     "note": "生成物のうち、決めた要件 (構造として読めること、必要な要素と"
-             "値があることなど) を全て満たしたものの割合。0 から 1。",
+     "note": "生成物のうち、課題で決めた要件 (構造として読めること、必要な"
+             "要素と値があることなど) を全て満たしたものの割合。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["structured"],
                "recorded": False},
               {"role": "generate", "kinds": ["structured"],
@@ -708,26 +708,27 @@ METRICS = [
                "recorded": False}]},
     {"value": "map", "label": metric_label("map", "大きいほど良い"),
      "better": "higher",
-     "note": "クラスごとに、予測した箱を確信度の高い順に並べたときの "
-             "precision と recall の曲線の下の面積 (AP) を求め、クラスで"
-             "平均した値。正解の箱と決めた IoU (0.5 など) 以上で重なった箱"
-             "を当たりと数えます。0 から 1。",
+     "note": "クラスごとに、recall を横軸、precision を縦軸にした曲線の"
+             "下の面積 (AP) を求め、クラスで平均した値。曲線は、予測した"
+             "箱を確信度の高い順に並べて求める。課題で決めた IoU (0.5 "
+             "など) 以上で正解の箱と重なった箱を、正しい検出と数える。0 "
+             "から 1。",
      "fits": [{"role": "predict", "kinds": ["boxes"], "recorded": False}]},
     {"value": "position_error", "label": metric_label(
          "position_error", "小さいほど良い"
      ),
      "better": "lower",
-     "note": "予測した座標と正解の座標のユークリッド距離の平均。座標の"
-             "単位。",
+     "note": "予測した座標と正解の座標のユークリッド距離を、全ての予測で"
+             "平均した値。座標の単位。",
      "fits": [{"role": "predict", "kinds": ["position"],
                "recorded": False}]},
     {"value": "within_tolerance", "label": metric_label(
          "within_tolerance", "許容範囲は課題で決める。大きいほど良い"
      ),
      "better": "higher",
-     "note": "予測した座標が許容範囲 (正解の座標から決めた距離の内や、物の"
-             "領域の内) に入った割合。置く位置なら、指示どおりに置けた割合"
-             "にあたります。0 から 1。",
+     "note": "予測した座標が許容範囲 (正解の座標から課題で決めた距離以内"
+             "、または物の領域内) に入った割合。置く位置なら、指示どおりに"
+             "置けた割合に当たる。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["position"],
                "recorded": False}]},
     {"value": "fid", "label": metric_label("fid", "小さいほど良い"),

@@ -56,9 +56,9 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
      "accuracy"),
 ]
 
-# 書き出せる雛形が無い役割と正解の種類の組と理由. 指標の表でこの組に
-# 合う行は, 確かめる組 (TYPE_CASES) に無くてよい. 雛形の無い組に合う
-# 行がここに無ければ, テストが落ちる
+# 書き出せる雛形が無い組 (役割と正解の種類) と, その理由. 指標の表で
+# この組に合う行は, 確かめる組 (TYPE_CASES) に無くてよい. 雛形の無い組
+# に合う行がここに無ければ, テストが落ちる
 NO_SKELETON = {
     ("predict", "text"): "文を予測する雛形が無い",
     ("predict", "point_labels"): "点ごとのクラスを予測する雛形が無い",
@@ -346,6 +346,16 @@ def test_metric_rows_covered() -> None:
         assert found != ((role, kind) in NO_SKELETON), (role, kind)
     assert set(NO_SKELETON) <= rows
 
+    # 雛形が無い組では, loss (代わりの指標) の他の指標は記録しない目印
+    # (recorded: False) を持つ. 付け忘れると, 記録されない指標で監視する
+    # 受け渡しになり, 確認の warning も出ないため
+    for item in METRICS:
+        for fit in item["fits"] if item["value"] != "loss" else []:
+            for kind in fit.get("kinds", [None]):
+                if (fit.get("role"), kind) in NO_SKELETON:
+                    assert fit.get("recorded") is False, (item["value"],
+                                                          fit, kind)
+
 
 def unrecorded_fits() -> list:
     """
@@ -436,6 +446,18 @@ def test_qini_not_for_policy() -> None:
     problem = next(make() for label, make, _ in TYPE_CASES
                    if label == "policy")
     assert fitting_metrics(problem) == ["reward", "loss"]
+
+    # Qini 係数を選んだ古い答えは, 方策と答えたことと選び直す指標を
+    # 書いた error 1 つ
+    set_value(problem, f"{PART}.evaluation.metric", "qini")
+    found = [item for item in check(problem)
+             if item["id"] == f"{PART}.evaluation.metric"]
+    assert [item["level"] for item in found] == ["error"]
+    assert found[0]["message"] == (
+        "指標「Qini 係数」は方策の問題に合いません。「機械学習が続けて自分"
+        "で行動を選びますか (方策)」に「はい」と答えたので、最良を選ぶ指標"
+        "を「報酬」か「loss」に選び直してください。"
+    )
 
 
 def test_unrecorded_metric_readme() -> None:

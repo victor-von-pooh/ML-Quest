@@ -80,7 +80,7 @@ METRIC_NAMES = {
     "pass_rate": "要件を満たした割合",
     "miou": "mIoU",
     "map": "mAP",
-    "position_error": "位置誤差の平均",
+    "position_error": "平均位置誤差",
     "within_tolerance": "許容範囲に入った割合",
     "fid": "FID",
     "column_distance": "作った表と本物の表の列ごとの分布の近さ",

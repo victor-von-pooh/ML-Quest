@@ -1394,6 +1394,7 @@ def check_evaluation(problem: dict) -> list[dict]:
         )
         found.append(finding(
             "error", f"{PART}.evaluation.metric",
+            policy_unfit_text(problem, metric) or
             f"指標{choice_label(METRICS, metric)}は{where}に合いません"
         ))
     name = active_value(problem, f"{PART}.evaluation.name")
@@ -1527,6 +1528,51 @@ def reflected_split(problem: dict) -> Optional[str]:
     return method
 
 
+def policy_unfit_text(problem: dict, metric: str) -> Optional[str]:
+    """
+    方策と答えた問題で, 最良を選ぶ指標が方策かの答えだけで合わない
+    ときに, その理由と選び直す指標を書いた確認の文を返す関数 (方策で
+    ない効果の見積もりの報酬は, 効果の見積もりの確認が別の文で伝える)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    metric: str
+        最良を選ぶ指標 (今の答えに合わないもの)
+
+    Returns
+    ----------
+    text: Optional[str]
+        確認の文 (方策と答えていないか, 方策かの答えを問わなくても合わ
+        ない指標なら None)
+    """
+    # 方策と答え, 方策かの答え (fits の policy) を外すと合う指標だけ
+    if active_value(problem, f"{PART}.autonomous") is not True or not any(
+        item["value"] == metric and choice_fits(problem, {
+            **item, "fits": [{key: value for key, value in fit.items()
+                              if key != "policy"}
+                             for fit in item["fits"]]
+        })
+        for item in METRICS if "fits" in item
+    ):
+        return None
+
+    # 選び直す指標は, 今の答えに合う候補 (その他を除く. 同じ値は 1 つ)
+    values = list(dict.fromkeys(
+        item["value"] for item in METRICS
+        if item["value"] != "other" and choice_fits(problem, item)
+    ))
+    choices = "か".join(choice_label(METRICS, value, problem, short=True)
+                       for value in values)
+    text = (f"指標{choice_label(METRICS, metric, problem, short=True)}は"
+            "方策の問題に合いません。「機械学習が続けて自分で行動を選び"
+            "ますか (方策)」に「はい」と答えたので、最良を選ぶ指標を"
+            f"{choices}に選び直してください")
+
+    return text
+
+
 def stand_in_metric(problem: dict) -> Optional[str]:
     """
     最良を選ぶ指標がその他か, 雛形が記録しない指標のときに, 最良の
@@ -1540,9 +1586,9 @@ def stand_in_metric(problem: dict) -> Optional[str]:
     Returns
     ----------
     metric: Optional[str]
-        今の答えに合う候補のうち, その他でなく雛形が記録する先頭の指標
-        (無ければ loss. その他でなく, 雛形が記録する指標か, 指標を答えて
-        いなければ None)
+        今の答えに合う候補のうち, その他ではなく, 雛形が記録する先頭の
+        指標 (無ければ loss. 最良を選ぶ指標がその他でも, 雛形が記録しない
+        指標でもなければ None)
     """
     # 雛形はその他の指標と記録しない組の指標を記録しないので, 型が必ず
     # 記録する候補の先頭. 今の答えに合わない指標は確認の error が伝える
