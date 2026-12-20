@@ -49,8 +49,8 @@ from ml_quest.requirements import FEATURES, required_features
 from ml_quest.sensitivity import SENSITIVITY_FIELDS, decision_sensitivity
 from ml_quest.rank_width import rank_encoding
 from ml_quest.skeleton import (
-    SKELETON_TYPES, make_project, open_errors, project_error, record_project,
-    skeleton_type
+    SKELETON_TYPES, make_project, open_errors, project_error, project_finding,
+    record_project, skeleton_type
 )
 from ml_quest.table_width import table_encoding
 from ml_quest.terms import negate, verb_of
@@ -93,7 +93,8 @@ __all__ = [
     "negate", "new_problem", "open_errors",
     "origin_part", "part_outputs", "part_problem", "part_type",
     "part_types", "problem_origin",
-    "project_error", "project_of", "prune_copies", "questions",
+    "project_error", "project_finding", "project_of", "prune_copies",
+    "questions",
     "rank_encoding", "read_columns", "recipe_from", "record_project",
     "remove_part",
     "required_features", "resolve_choice", "save_problem", "skeleton_type",

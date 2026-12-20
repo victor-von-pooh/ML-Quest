@@ -20,10 +20,10 @@ from ml_quest.baseline_skeleton import (
     reported_hint, reported_sentence, reported_value, untested_code
 )
 from ml_quest.check import (
-    choice_label, is_anomaly_part, is_column_part, is_demand_part,
-    is_generate_part, is_group_part, is_items_part, is_policy_part,
-    is_price_part, is_rank_part, is_ready_group_part, is_search_part,
-    is_uplift_part, split_errors
+    check, choice_label, finding, is_anomaly_part, is_column_part,
+    is_demand_part, is_generate_part, is_group_part, is_items_part,
+    is_policy_part, is_price_part, is_rank_part, is_ready_group_part,
+    is_search_part, is_uplift_part, split_errors
 )
 from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
@@ -78,15 +78,15 @@ from ml_quest.questions import (
     TARGET_SOURCES
 )
 from ml_quest.ready_group_skeleton import (
-    READY_GROUP_PHOTOS, ready_group_config, ready_group_message,
+    READY_GROUP_PHOTOS, ready_group_config, ready_group_reason,
     ready_group_readme, ready_group_script
 )
 from ml_quest.search_skeleton import (
-    SEARCH_PHOTOS, search_config, search_message, search_readme,
+    SEARCH_PHOTOS, search_config, search_reason, search_readme,
     search_script
 )
 from ml_quest.ready_skeleton import (
-    READY_CONFIG, READY_SCRIPT, ready_config, ready_message, ready_readme,
+    READY_CONFIG, READY_SCRIPT, ready_config, ready_reason, ready_readme,
     ready_script
 )
 from ml_quest.terms import negate, verb_of
@@ -3565,10 +3565,12 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
     """
     骨組みを書き出せない理由と, 残っている組める確認の error を返す関数
 
-    受け渡しの値を作れるか (骨組みを組めない確認の error が無いか),
-    書き出せる役割と正解の種類か, 指標がその他でないか, 入れたデータ
-    セットが役割に合うか, の順に確かめる. 「それでも書き出す」と指定
-    すれば書き出せる error (open_errors) は含めない
+    答えの組で書き出せない理由 (pair_reason) を先に見る. 次に, 受け渡し
+    の値を作れるか (骨組みを組めない確認の error が無いか) を確かめる.
+    答えの組の理由は, まだ答えていない問いが残っていても, 答えた問いだけ
+    で決まるなら返す (答えていない問いの催促より前に出すため).
+    「それでも書き出す」と指定すれば書き出せる error (open_errors) は
+    含めない
 
     Parameters
     ----------
@@ -3585,107 +3587,238 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
     # 受け渡しの値を作れるか (機械学習を使い, 骨組みを組めない確認の
     # error が無い. 組める error は「それでも書き出す」と指定すれば書き出
     # せる). 渡せない理由は ValueError の文のまま
-    message: Optional[str] = None
     exportable: list[dict] = []
+    blocked: Optional[str] = None
     try:
         upgraded = upgrade_problem(problem)
-        exportable = export_stages(upgraded)[1]
     except ValueError as error:
-        message = str(error)
-        return message, exportable
+        return str(error), exportable
+    found = check(upgraded)
+    try:
+        exportable = export_stages(upgraded, found)[1]
+    except ValueError as error:
+        blocked = str(error)
 
+    # 答えの組の理由 (渡せないうちは, 答えた問いだけで決まる理由)
+    reason = pair_reason(upgraded, blocked is None, found)
+    message = blocked if reason is None else reason[1]
+
+    return message, exportable
+
+
+def project_finding(
+    problem: dict, found: Optional[list[dict]] = None
+) -> Optional[dict]:
+    """
+    答えの組で骨組みを書き出せない理由を, 確認の 1 件の形で返す関数
+
+    check には入れない (check を使う export_stages を, この関数が呼ぶ
+    ため). 場所は, 理由を直すために変える問いの識別子. 文は project_error
+    と同じ理由 (「。」で閉じる). 答えていない問いの催促と, 確認の error で
+    渡せない理由は返さない (check の項目に既に出ているため)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 1 も. 段に分けた問題は段を取り出した後)
+    found: Optional[list[dict]] = None
+        同じ問題の設定の check の結果 (省くと求める)
+
+    Returns
+    ----------
+    item: Optional[dict]
+        check と同じ形の error (答えの組で書き出せるか, 段に分けた問題
+        なら None)
+    """
+    # 段に分けた問題は段ごとに見るので, ここでは見ない
+    upgraded = upgrade_problem(problem)
+    if is_chained(upgraded):
+        return None
+    if found is None:
+        found = check(upgraded)
+    try:
+        export_stages(upgraded, found)
+        settled = True
+    except ValueError:
+        settled = False
+    reason = pair_reason(upgraded, settled, found)
+    item = None if reason is None else finding("error", *reason)
+
+    return item
+
+
+# 書き出す骨組みの型を決める問い (答えていないうちは, 答えの組で書き出せない
+# とは決めない. 後の答えで書き出せる型になることがあるため)
+TYPE_KEYS = tuple(f"{PART}.{name}"
+                  for name in ("role", "target.kind", "method", "collect",
+                               "autonomous", "varied"))
+
+
+def pair_reason(
+    problem: dict, settled: bool, found: list[dict]
+) -> Optional[tuple[str, str]]:
+    """
+    答えの組で骨組みを書き出せない理由を, 直すために変える問いと共に返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    settled: bool
+        受け渡しの値を作れる (答えていない必須の問いも確認の error も無い)
+        場合は True. False なら, 変える問いと型を決める問いに答えていて,
+        それらの問いに確認の error が無い理由だけを返す (選択肢に無い値
+        などは, check の error が先に伝えるため)
+    found: list[dict]
+        同じ問題の設定の check の結果
+
+    Returns
+    ----------
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ (書き出せるか,
+        まだ決まらなければ None)
+    """
+    # 機械学習を使う問題だけ
+    if get_value(problem, "ml.use") is not True:
+        return None
+    reason = type_reason(problem)
+    if reason is None or settled:
+        return reason
+    items = [item for item in questions(problem) if item["applies"]]
+    answered = {item["id"] for item in items if item["answered"]}
+    waiting = {item["id"] for item in items if not item["answered"]}
+    keys = {reason[0], *TYPE_KEYS}
+    flagged = any(item["level"] == "error" and item["id"] in keys
+                  for item in found)
+    if reason[0] not in answered or waiting.intersection(TYPE_KEYS) or (
+        flagged
+    ):
+        reason = None
+
+    return reason
+
+
+def type_reason(problem: dict) -> Optional[tuple[str, str]]:
+    """
+    書き出せる役割と正解の種類か, 指標がその他でないか, 入れたデータ
+    セットが役割に合うかを, この順に確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2. 機械学習を使う)
+
+    Returns
+    ----------
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ (書き出せるなら
+        None)
+    """
     # 既製のモデルをそのまま使う (学習しない) のは, 予測の画像の分類
-    # と, クラスタリングの写真のグループ分けと, ランキングの似た写真を探すだけ (学習しない
-    # ので, 指標と入れたデータセットの確認は無し)
-    if active_value(upgraded, f"{PART}.method") == "pretrained":
-        message = (ready_group_message(upgraded)
-                   if is_ready_group_part(upgraded)
-                   else search_message(upgraded)
-                   if is_search_part(upgraded)
-                   else ready_message(upgraded))
-        return message, exportable
+    # と, クラスタリングの写真のグループ分けと, ランキングの似た写真を探す
+    # だけ (学習しないので, 指標と入れたデータセットの確認は無し)
+    method = active_value(problem, f"{PART}.method")
+    if method == "pretrained":
+        reason = (ready_group_reason(problem)
+                  if is_ready_group_part(problem)
+                  else search_reason(problem)
+                  if is_search_part(problem)
+                  else ready_reason(problem))
+        return reason
 
     # 予測するの役割は正解を見て学ぶので, 正解の出どころが無いと学習
     # できない (正解が無いか少しで学ぶ異常の検知は除く)
-    message = unlabeled_message(upgraded)
-    if message is not None:
-        return message, exportable
+    reason = unlabeled_reason(problem)
+    if reason is not None:
+        return reason
 
     # 既製の重みを元に学ぶ作り方は, 列の予測だけ (他の型の雛形は既製の
     # 重みを読む形を持たないので, 黙って一から学習しないように)
-    method = active_value(upgraded, f"{PART}.method")
-    if method in BASED_METHODS and skeleton_type(upgraded) != "column":
-        message = (f"作り方が「{method_label(method)}」の雛形を書き出せるのは、"
-                   "予測するで正解の種類が表の列の場合だけです。この型の雛形"
-                   "は、既製のモデルの重みを読み、学習する範囲を決める形をまだ"
-                   "持たないためです。作り方を「一から学習」に変えると書き出"
-                   "せます。")
-        return message, exportable
+    if method in BASED_METHODS and skeleton_type(problem) != "column":
+        reason = (f"{PART}.method",
+                  f"作り方が「{method_label(method)}」の雛形を書き出せるのは、"
+                  "予測するで正解の種類が表の列の場合だけです。この型の雛形"
+                  "は、既製のモデルの重みを読み、学習する範囲を決める形をまだ"
+                  "持たないためです。作り方を「一から学習」に変えると書き出"
+                  "せます。")
+        return reason
 
     # 分布 (分位点) を学ぶ雛形は正解の列が 1 つのときだけ (列ごとの水準の
     # 出力をまだ持たないので, 黙って点の予測にしないように)
-    task = active_value(upgraded, f"{PART}.task")
-    if is_column_part(upgraded) and task in ("regression", "forecasting") and (
-        active_value(upgraded, f"{PART}.output") == "distribution"
-        and target_count(upgraded, task) > 1
+    task = active_value(problem, f"{PART}.task")
+    if is_column_part(problem) and task in ("regression", "forecasting") and (
+        active_value(problem, f"{PART}.output") == "distribution"
+        and target_count(problem, task) > 1
     ):
-        message = ("出力の形が分布の雛形を書き出せるのは、正解の列が 1 つの"
-                   "場合だけです。まとめて予測する列か 1〜N 期先の全てを"
-                   "選ぶなら、出力の形を「値」に変えると書き出せます。")
-        return message, exportable
+        reason = (f"{PART}.output",
+                  "出力の形が分布の雛形を書き出せるのは、正解の列が 1 つの"
+                  "場合だけです。まとめて予測する列か 1〜N 期先の全てを"
+                  "選ぶなら、出力の形を「値」に変えると書き出せます。")
+        return reason
 
     # 列の予測と, 予測の画像の領域と点群と異常と, 生成の画像と表と,
     # 並べると, まとめると, 効果の見積もりの方策と今ある記録からの効果の
-    # 見積もりだけ
-    generate = is_generate_part(upgraded)
-    policy = is_policy_part(upgraded)
-    rank = is_rank_part(upgraded)
-    group = is_group_part(upgraded)
-    anomaly = is_anomaly_part(upgraded)
-    uplift = is_uplift_part(upgraded)
-    price = is_price_part(upgraded)
-    demand = is_demand_part(upgraded)
-    if not is_column_part(upgraded) and skeleton_kind(upgraded) is None and (
+    # 見積もりだけ. 型を変えるのは, 正解の種類を問うなら正解の種類, 効果
+    # の見積もりなら集め方, どちらでもないなら役割
+    generate = is_generate_part(problem)
+    policy = is_policy_part(problem)
+    rank = is_rank_part(problem)
+    group = is_group_part(problem)
+    anomaly = is_anomaly_part(problem)
+    uplift = is_uplift_part(problem)
+    price = is_price_part(problem)
+    demand = is_demand_part(problem)
+    if not is_column_part(problem) and skeleton_kind(problem) is None and (
         not generate and not policy and not rank and not group
         and not anomaly and not uplift and not price and not demand
     ):
-        message = ("雛形を書き出せるのは予測するで正解の種類が表の列, "
-                   "画像の領域, 点群, 異常, 予測期間の需要の場合と, 作るで正解の種類が画像か表の場合"
-                   "と, 並べるとクラスタリングの場合と, 効果を見積もるで強化学習"
-                   "か今ある記録から効果を見積もるか値段を選ぶ場合と, "
-                   "予測するで"
-                   "既製のモデルをそのまま使う画像の分類の場合だけです (方策で"
-                   "なく試して集める効果の見積もりと, 他の正解の種類はまだ扱え"
-                   "ません)")
-        return message, exportable
+        kind = active_value(problem, f"{PART}.target.kind")
+        role = active_value(problem, f"{PART}.role")
+        key = (f"{PART}.target.kind" if kind is not None
+               else f"{PART}.collect" if role == "effect"
+               else f"{PART}.role")
+        reason = (key,
+                  "雛形を書き出せるのは予測するで正解の種類が表の列, "
+                  "画像の領域, 点群, 異常, 予測期間の需要の場合と, 作るで正解の種類が画像か表の場合"
+                  "と, 並べるとクラスタリングの場合と, 効果を見積もるで強化学習"
+                  "か今ある記録から効果を見積もるか値段を選ぶ場合と, "
+                  "予測するで"
+                  "既製のモデルをそのまま使う画像の分類の場合だけです (方策で"
+                  "なく試して集める効果の見積もりと, 他の正解の種類はまだ扱え"
+                  "ません)")
+        return reason
     if generate or policy or rank or group or anomaly or uplift or price or (
         demand
     ):
-        message = (policy_message(upgraded) if policy
-                   else rank_message(upgraded) if rank
-                   else group_message(upgraded) if group
-                   else anomaly_message(upgraded) if anomaly
-                   else uplift_message(upgraded) if uplift
-                   else price_message(upgraded) if price
-                   else demand_message(upgraded) if demand
-                   else table_message(upgraded)
-                   if active_value(upgraded, f"{PART}.target.kind") == "table"
-                   else generate_message(upgraded))
-        if message is not None:
-            return message, exportable
+        reason = (policy_reason(problem) if policy
+                  else rank_reason(problem) if rank
+                  else group_reason(problem) if group
+                  else anomaly_reason(problem) if anomaly
+                  else uplift_reason(problem) if uplift
+                  else price_reason(problem) if price
+                  else demand_reason(problem) if demand
+                  else table_reason(problem)
+                  if active_value(problem, f"{PART}.target.kind") == "table"
+                  else generate_reason(problem))
+        if reason is not None:
+            return reason
 
     # 骨組みが記録できる指標だけ
-    if active_value(upgraded, f"{PART}.evaluation.metric") == "other":
-        message = ("最良を選ぶ指標がその他の場合は, 雛形を書き出せません "
-                   "(学習のスクリプトがその指標の求め方を知らないため). 候補"
-                   "の指標 (loss など) で書き出し, その"
-                   "指標は学習のスクリプトに足して記録してください")
-        return message, exportable
+    metric = f"{PART}.evaluation.metric"
+    if active_value(problem, metric) == "other":
+        reason = (metric,
+                  "最良を選ぶ指標がその他の場合は, 雛形を書き出せません "
+                  "(学習のスクリプトがその指標の求め方を知らないため). 候補"
+                  "の指標 (loss など) で書き出し, その"
+                  "指標は学習のスクリプトに足して記録してください")
+        return reason
 
     # 入れたデータセットのバージョン, 役割, 正解の種類
-    message = items_message(upgraded)
+    message = items_message(problem)
+    reason = None if message is None else ("data.source", message)
 
-    return message, exportable
+    return reason
 
 
 # 正解の出どころが無いときに, 学習に要る正解 (表でない正解の種類だけ.
@@ -3696,7 +3829,7 @@ UNLABELED_PAIRS = {
 }
 
 
-def unlabeled_message(problem: dict) -> Optional[str]:
+def unlabeled_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     予測するの役割で, 正解の出どころが無いために書き出せない理由を返す関数
 
@@ -3707,14 +3840,15 @@ def unlabeled_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (予測するで正解の種類が異常でなく, 正解の出どころ
-        が無い場合. 他は None)
+    reason: Optional[tuple[str, str]]
+        正解の出どころの問いの識別子と, エラーメッセージ (予測するで正解の
+        種類が異常でなく, 正解の出どころが無い場合. 他は None)
     """
     # 答えていない問いは見ない
+    key = f"{PART}.target.source"
     if active_value(problem, f"{PART}.role") != "predict" or (
         active_value(problem, f"{PART}.target.kind") == "anomaly"
-        or active_value(problem, f"{PART}.target.source") != "none"
+        or active_value(problem, key) != "none"
     ):
         return None
     none = choice_label(TARGET_SOURCES, "none")
@@ -3733,11 +3867,12 @@ def unlabeled_message(problem: dict) -> Optional[str]:
                     "データをグループに分けられます。")
     else:
         message += "正解があるなら、正解の出どころを選び直してください。"
+    reason = (key, message)
 
-    return message
+    return reason
 
 
-def generate_message(problem: dict) -> Optional[str]:
+def generate_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     画像の生成の骨組みを書き出せない理由を返す関数
 
@@ -3748,8 +3883,9 @@ def generate_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が画像でない, 指標が loss か FID でない, 入れた
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が画像でない, 指標が loss か FID でない, 入れた
         データが画像のディレクトリでない. 書き出せるなら None)
     """
     # 条件の無い拡散のモデルで, 画像を作り, loss か FID で選び, 画像を読む
@@ -3759,26 +3895,31 @@ def generate_message(problem: dict) -> Optional[str]:
     source = get_value(problem, "data.source")
     loss = choice_label(METRICS, "loss", problem)
     fid = choice_label(METRICS, "fid", problem)
+    key = ""
     message = None
     if output != "image":
+        key = f"{PART}.output"
         message = ("画像の生成の雛形は出力の形が「画像」の場合だけです (今"
                    f"は{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「画像」にしてください")
     elif metric not in ("loss", "fid", "other"):
+        key = f"{PART}.evaluation.metric"
         message = (f"画像の生成の雛形は最良を選ぶ指標が{loss}か{fid}の"
                    "場合だけです (今は"
                    f"{choice_label(METRICS, metric, problem)})"
                    ". 最良を選ぶ指標を loss か FID にしてください")
     elif source and loader != "image_folder":
+        key = "data.source"
         message = ("画像の生成の雛形は画像のフォルダのデータで学びます"
                    f" (入れたデータ {Path(str(source)).name} は画像のフォルダ"
                    "として読んでいません). 画像を並べたフォルダを入れて"
                    "ください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def table_message(problem: dict) -> Optional[str]:
+def table_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     表の生成の骨組みを書き出せない理由を返す関数
 
@@ -3789,8 +3930,9 @@ def table_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が表でない, 指標が loss か列ごとの分布の近さで
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が表でない, 指標が loss か列ごとの分布の近さで
         ない, 入れたデータが表でない. 書き出せるなら None)
     """
     # 条件の無い拡散のモデルで, 表を作り, loss か分布の近さで選び, 表を読む
@@ -3802,25 +3944,30 @@ def table_message(problem: dict) -> Optional[str]:
     loss = choice_label(METRICS, "loss", problem)
     distance = choice_label(METRICS, "column_distance", problem)
     text = isinstance(options, dict) and options.get("text_column")
+    key = ""
     message = None
     if output != "table":
+        key = f"{PART}.output"
         message = ("表の生成の雛形は出力の形が「表 (合成のデータ)」の場合"
                    f"だけです (今は{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「表 (合成のデータ)」にしてください")
     elif metric not in ("loss", "column_distance", "other"):
+        key = f"{PART}.evaluation.metric"
         message = (f"表の生成の雛形は最良を選ぶ指標が{loss}か{distance}の"
                    "場合だけです (今は"
                    f"{choice_label(METRICS, metric, problem)})"
                    ". 最良を選ぶ指標を loss か列ごとの分布の近さにしてください")
     elif source and (loader not in TABLE_LOADERS or text):
+        key = "data.source"
         message = ("表の生成の雛形は表のデータで学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
                    "表のファイル (CSV, Parquet, Excel など) を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def rank_message(problem: dict) -> Optional[str]:
+def rank_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     ランキングの骨組みを書き出せない理由を返す関数
 
@@ -3831,8 +3978,9 @@ def rank_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が順位でない, 入れたデータが表でない. 書き出せる
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が順位でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
     # 2 塔のモデルで順位を出し, 反応の表を読む. 指標は役割の候補
@@ -3842,21 +3990,25 @@ def rank_message(problem: dict) -> Optional[str]:
     options = get_value(problem, "data.options")
     source = get_value(problem, "data.source")
     text = isinstance(options, dict) and options.get("text_column")
+    key = ""
     message = None
     if output != "ranking":
+        key = f"{PART}.output"
         message = ("ランキングの雛形は出力の形が「順位」の場合だけです (今"
                    f"は{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「順位」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
+        key = "data.source"
         message = ("ランキングの雛形は反応の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
                    "ユーザー、アイテム、時刻の列がある表のファイル (CSV, Parquet "
                    "など) を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def group_message(problem: dict) -> Optional[str]:
+def group_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     クラスタリングの骨組みを書き出せない理由を返す関数
 
@@ -3867,8 +4019,9 @@ def group_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が群でない, 入れたデータが表でない. 書き出せる
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が群でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
     # 1 行が 1 つの対象の表を読む. 指標は役割の候補 (シルエット係数,
@@ -3878,21 +4031,25 @@ def group_message(problem: dict) -> Optional[str]:
     options = get_value(problem, "data.options")
     source = get_value(problem, "data.source")
     text = isinstance(options, dict) and options.get("text_column")
+    key = ""
     message = None
     if output != "cluster":
+        key = f"{PART}.output"
         message = ("クラスタリングの雛形は出力の形が「グループ」の場合だけです (今"
                    f"は{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「グループ」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
+        key = "data.source"
         message = ("クラスタリングの雛形は 1 行が 1 つの対象の表でグループを作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
                    "いません). グループを作る列がある表のファイル (CSV, Parquet "
                    "など) を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def anomaly_message(problem: dict) -> Optional[str]:
+def anomaly_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     異常の検知の骨組みを書き出せない理由を返す関数
 
@@ -3903,8 +4060,9 @@ def anomaly_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が値でない, 入れたデータが表でない. 書き出せる
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が値でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
     # 異常の検知の表を読む. 指標は役割の候補が全て書ける
@@ -3913,22 +4071,26 @@ def anomaly_message(problem: dict) -> Optional[str]:
     options = get_value(problem, "data.options")
     source = get_value(problem, "data.source")
     text = isinstance(options, dict) and options.get("text_column")
+    key = ""
     message = None
     if output != "value":
+        key = f"{PART}.output"
         message = ("異常の検知の雛形は出力の形が「値」(行ごとの異常の"
                    "異常スコア) の場合だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「値」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
+        key = "data.source"
         message = ("異常の検知の雛形は正常の行が多い表で異常スコアを作ります "
                    f"(入れたデータ {Path(str(source)).name} は表として読んで"
                    "いません). 異常スコアに使う列がある表のファイル (CSV, Parquet "
                    "など) を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def uplift_message(problem: dict) -> Optional[str]:
+def uplift_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     効果の見積もりの骨組みを書き出せない理由を返す関数
 
@@ -3939,8 +4101,9 @@ def uplift_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が行動ごとの差でない, 入れたデータが表でない.
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が行動ごとの差でない, 入れたデータが表でない.
         書き出せるなら None)
     """
     # 介入の記録の表 (指標は Qini 係数か loss. 方策の報酬は確認の
@@ -3950,22 +4113,26 @@ def uplift_message(problem: dict) -> Optional[str]:
     options = get_value(problem, "data.options")
     source = get_value(problem, "data.source")
     text = isinstance(options, dict) and options.get("text_column")
+    key = ""
     message = None
     if output != "effect":
+        key = f"{PART}.output"
         message = ("効果の見積もりの雛形は出力の形が「行動ごとの差」の"
                    "場合だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「行動ごとの差」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
+        key = "data.source"
         message = ("効果の見積もりの雛形は過去に行動した記録の表で効果を"
                    f"見積もります (入れたデータ {Path(str(source)).name} は表"
                    "として読んでいません). 処置の列と結果の列がある表のファイル"
                    " (CSV, Parquet など) を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def price_message(problem: dict) -> Optional[str]:
+def price_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     価格の最適化の骨組みを書き出せない理由を返す関数
 
@@ -3976,8 +4143,9 @@ def price_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が行動ごとの差でない, 入れたデータが表でない.
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が行動ごとの差でない, 入れたデータが表でない.
         書き出せるなら None)
     """
     # 値段を変えた記録の表 (指標は売れた数の誤差か loss. Qini と方策の報酬は
@@ -3987,22 +4155,26 @@ def price_message(problem: dict) -> Optional[str]:
     options = get_value(problem, "data.options")
     source = get_value(problem, "data.source")
     text = isinstance(options, dict) and options.get("text_column")
+    key = ""
     message = None
     if output != "effect":
+        key = f"{PART}.output"
         message = ("価格の最適化の雛形は出力の形が「行動ごとの差」の"
                    "場合だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「行動ごとの差」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
+        key = "data.source"
         message = ("価格の最適化の雛形は試しに値段を変えた売れ行きの"
                    f"記録の表で学びます (入れたデータ {Path(str(source)).name}"
                    " は表として読んでいません). 値段の列と販売数の列がある表"
                    "のファイル (CSV, Parquet など) を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def demand_message(problem: dict) -> Optional[str]:
+def demand_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     需要の予測と発注の骨組みを書き出せない理由を返す関数
 
@@ -4013,8 +4185,9 @@ def demand_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が分布でない, 入れたデータが表でない. 書き出せる
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が分布でない, 入れたデータが表でない. 書き出せる
         なら None)
     """
     # 需要の記録の表 (指標は 0.5 の分位点の誤差か loss)
@@ -4023,23 +4196,27 @@ def demand_message(problem: dict) -> Optional[str]:
     options = get_value(problem, "data.options")
     source = get_value(problem, "data.source")
     text = isinstance(options, dict) and options.get("text_column")
+    key = ""
     message = None
     if output != "distribution":
+        key = f"{PART}.output"
         message = ("需要の予測と発注の雛形は出力の形が「分布」の場合"
                    "だけです (今は"
                    f"{choice_label(OUTPUTS, output, problem)})"
                    ". 出力の形を「分布 (分位点, 区間)」にしてください")
     elif source and (loader not in TABLE_LOADERS or text):
+        key = "data.source"
         message = ("需要の予測と発注の雛形は商品ごとの日ごとの販売数"
                    f"の記録の表で学びます (入れたデータ "
                    f"{Path(str(source)).name} は表として読んでいません). "
                    "商品の id, 日付, 販売数の列がある表のファイル (CSV, "
                    "Parquet など) を入れてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
-def policy_message(problem: dict) -> Optional[str]:
+def policy_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     方策の骨組みを書き出せない理由を返す関数
 
@@ -4050,20 +4227,24 @@ def policy_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (今ある記録から学ぶ, 指標が報酬でも loss でもない. 書き出せる
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (今ある記録から学ぶ, 指標が報酬でも loss でもない. 書き出せる
         なら None)
     """
     # 環境とやり取りして学び, 評価の報酬 (valid/reward. valid/loss はその
     # 符号の反転) で選ぶ
     collect = active_value(problem, f"{PART}.collect")
     metric = active_value(problem, f"{PART}.evaluation.metric")
+    key = ""
     message = None
     if collect == "log":
+        key = f"{PART}.collect"
         message = ("方策の雛形は環境で行動を試して学びます. 今ある記録"
                    "から方策を学ぶ雛形はまだありません (行動の結果の集め方"
                    "を, 実際に試すかシミュレータにしてください)")
     elif metric not in ("reward", "loss", "other"):
+        key = f"{PART}.evaluation.metric"
         message = (
             "方策の雛形は最良を選ぶ指標が"
             f"{choice_label(METRICS, 'reward', problem)}か"
@@ -4072,8 +4253,9 @@ def policy_message(problem: dict) -> Optional[str]:
             "エピソードの報酬の和の平均, loss はその符号を反転した値です). "
             "最良を選ぶ指標を報酬か loss にしてください"
         )
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
 def open_errors(

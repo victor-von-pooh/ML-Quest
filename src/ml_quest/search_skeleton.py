@@ -785,7 +785,7 @@ bundle:
 ''')
 
 
-def search_message(problem: dict) -> Optional[str]:
+def search_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     似た写真を探す骨組みを書き出せない理由を返す関数
 
@@ -796,8 +796,9 @@ def search_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (出力の形が順位でない, 入れたデータが画像のディレクトリ
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (出力の形が順位でない, 入れたデータが画像のディレクトリ
         でない, 検索の判断の件数が無い. 書き出せるなら None)
     """
     # 写真のディレクトリを既製のモデルで埋め込み, 近い順に並べる
@@ -806,12 +807,15 @@ def search_message(problem: dict) -> Optional[str]:
     source = get_value(problem, "data.source")
     decision = active_value(problem, "action.decision")
     k = decision.get("k") if isinstance(decision, dict) else None
+    key = ""
     message = None
     if output != "ranking":
+        key = f"{PART}.output"
         message = ("似た写真を探す雛形は出力の形が「順位」の場合だけです "
                    f"(今は{choice_label(OUTPUTS, output, problem)}). "
                    "出力の形を「順位」にしてください")
     elif source and loader != "image_folder":
+        key = "data.source"
         message = ("似た写真を探す雛形は写真のフォルダから索引を作り"
                    f"ます (入れたデータ {Path(str(source)).name} は画像の"
                    "フォルダとして読んでいません). 写真のフォルダを"
@@ -819,10 +823,12 @@ def search_message(problem: dict) -> Optional[str]:
     elif not isinstance(decision, dict) or (
         decision.get("type") != "search" or k is None
     ):
+        key = "action.decision"
         message = ("似た写真を探す雛形には, 7 の損得と制約で「近い順に上位"
                    " K 件を返す」と返す件数 K を答えてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
 def search_name(stages: dict, problem: dict, name: Optional[str]) -> str:

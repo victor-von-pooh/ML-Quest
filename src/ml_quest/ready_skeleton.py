@@ -282,7 +282,7 @@ conclusion: null
 ''')
 
 
-def ready_message(problem: dict) -> Optional[str]:
+def ready_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     既製のモデルの骨組みを書き出せない理由を返す関数
 
@@ -293,32 +293,38 @@ def ready_message(problem: dict) -> Optional[str]:
 
     Returns
     ----------
-    message: Optional[str]
-        エラーメッセージ (予測でない, 正解の種類が表の列でない, 出力の形が
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ
+        (予測でない, 正解の種類が表の列でない, 出力の形が
         クラスでない. 書き出せるなら None)
     """
     # 今の推論パッケージ作り (ML-Inference) は画像の分類だけ
     role = active_value(problem, f"{PART}.role")
     kind = active_value(problem, f"{PART}.target.kind")
     output = active_value(problem, f"{PART}.output")
+    key = ""
     message = None
     if role != "predict":
+        key = f"{PART}.method"
         message = ("既製のモデルをそのまま使う雛形は役割が予測する, "
                    "まとめるかランキングの場合だけです (作り方を学習するものに"
                    "するか, 役割を予測する, まとめるか並べるにして"
                    "ください)")
     elif kind not in (None, "column"):
+        key = f"{PART}.target.kind"
         message = ("既製のモデルをそのまま使う雛形は正解の種類が"
                    f"{label_of(TARGET_KINDS, 'column')}の場合だけです (今は"
                    f"{label_of(TARGET_KINDS, kind)}. 今は画像の分類だけ). "
                    "正解の種類を表の列にしてください")
     elif output not in (None, "class"):
+        key = f"{PART}.output"
         message = ("既製のモデルをそのまま使う雛形は出力の形が"
                    f"{label_of(OUTPUTS, 'class')}の場合だけです (今は"
                    f"{label_of(OUTPUTS, output)}. 今は画像の分類だけ). "
                    "出力の形を「クラス」にしてください")
+    reason = None if message is None else (key, message)
 
-    return message
+    return reason
 
 
 def label_of(choices: list[dict], value: Optional[str]) -> str:
