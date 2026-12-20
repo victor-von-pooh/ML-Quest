@@ -101,6 +101,18 @@ METRIC_NAMES = {
     "order_cost": "発注の損",
 }
 
+# 評価で出す図 (最良を選ぶ指標の表 METRICS の figures の値) の名前. 図を
+# 描く画面と, 図の見出しはこの名前で呼ぶ. 雛形が評価に書く図 (qini_curve)
+# は, 評価の種類の名前 (EVALUATION_TITLES) と同じ名前
+FIGURE_NAMES = {
+    "roc": "ROC 曲線",
+    "pr": "PR 曲線",
+    "confusion_matrix": "混同行列",
+    "predicted_actual": "予測と正解の散布図",
+    "residuals": "残差のヒストグラム",
+    "qini_curve": "Qini の曲線",
+}
+
 # 作り方 (問題の設定の method. 学習のプロジェクトの task.yaml の method も
 # 同じ値) の名前. 問いの選択肢 (METHODS) は, 説明があればこの名前の後ろに
 # 括弧で添える. 選べない作り方 (RETIRED_METHODS) の名前も持つ (古い問題の

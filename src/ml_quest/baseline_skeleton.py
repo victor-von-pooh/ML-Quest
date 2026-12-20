@@ -1404,7 +1404,7 @@ def reported_error(problem: dict) -> Optional[str]:
     # 問いが要るときの答えだけを, 確認と同じ決まりで
     value = active_value(problem, KEY)
     metric = active_value(problem, f"{PART}.evaluation.metric")
-    found = reported_range(metric, value)
+    found = reported_range(metric, value, problem)
     error = found[0]["message"] if found else None
 
     return error
