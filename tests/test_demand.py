@@ -54,7 +54,7 @@ def demand_problem() -> dict:
                ("demand.id", "record_id"),
                ("demand.columns", ["category"]),
                ("evaluation.metric", "loss"),
-               ("evaluation.link", "pinball loss が小さいほど発注の数の損の"
+               ("evaluation.link", "pinball loss が小さいほど発注の損の"
                 "見込みが当たる")]
     for key, value in answers:
         problem = answer(problem, f"{PART}.{key}", value)

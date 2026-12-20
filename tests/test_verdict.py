@@ -642,7 +642,7 @@ def test_verdict_from_template_diff_tables() -> None:
         "良い値でした。"
     )
 
-    # 需要: 発注の数の損は小さいほど良い. 差の列の無い指標 (mae) は判定に
+    # 需要: 発注の損は小さいほど良い. 差の列の無い指標 (mae) は判定に
     # 使わない
     row = {"rows": 8, "mae": 4.5, "order_cost": 1200.0,
            "order_cost_baseline": 1188.0, "order_cost_diff": 12.0}

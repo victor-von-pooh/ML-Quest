@@ -32,9 +32,9 @@ DEMAND_HEAD = '''"""
 商品ごとの日ごとの販売数の記録 (ML-EDA の需要の記録の表) で, 予測期間の
 需要 (売れる数の合計) を水準ごとの分位点で学び, 品切れの損と売れ残りの損の
 比から決まる水準 τ の分位点から在庫の数を引いた数を, 上限の中で商品ごとに
-発注して, その評価 (0.5 の分位点の誤差, pinball loss, 発注の数の損と前の
-期間と同じ数の発注の比べ), 推論の段階が読む成果物と推論パッケージを残す雛形
-なので, 目印 (TODO) の所を書き足す
+発注して, その評価 (0.5 の分位点の誤差, pinball loss, 発注の損と, 前の
+期間と同じ数の発注の損の比べ), 推論の段階が読む成果物と推論パッケージを残す
+雛形なので, 目印 (TODO) の所を書き足す
 """
 from decimal import Decimal
 import json
@@ -1043,7 +1043,7 @@ def evaluate_splits(
     info: dict, cfg: Any
 ) -> None:
     """
-    検証用とテスト用の分割ごとに, 分位点の誤差と発注の数の損の評価を
+    検証用とテスト用の分割ごとに, 分位点の誤差と発注の損の評価を
     evaluations/ に書く関数
 
     Parameters
@@ -1065,7 +1065,7 @@ def evaluate_splits(
     ----------
     None
     """
-    # 0.5 の分位点の誤差, pinball loss と, 実際の需要での発注の数の損
+    # 0.5 の分位点の誤差, pinball loss と, 実際の需要での発注の損
     # (売れる数は在庫の数 + 発注の数)
     # 分割の名前は ML-Inference の表から
     from ml_inference import SPLIT_NAMES
@@ -1104,7 +1104,7 @@ def evaluate_splits(
                  "weights": info["weights"]}
         experiment.logger.info(
             f"{title}の 0.5 の分位点の MAE {row['mae']:.4f}, "
-            f"pinball loss {row['pinball_loss']:.4f}. 発注の数の損 "
+            f"pinball loss {row['pinball_loss']:.4f}. 発注の損 "
             f"{row['order_cost']:.4g} (前の期間と同じ数の発注 "
             f"{row['order_cost_baseline']:.4g}). 上限で切った行 {row['capped']}"
         )
@@ -1123,7 +1123,7 @@ def evaluate_splits(
 
 def decision_row(model: np.ndarray, rival: np.ndarray, name: str) -> dict:
     """
-    行ごとの発注の数の損と相手の損から, 損の差の表の 1 行を作る関数
+    行ごとの発注の損と相手の損から, 損の差の表の 1 行を作る関数
 
     Parameters
     ----------
@@ -1194,7 +1194,7 @@ def save_decision(
     cfg: Any
 ) -> None:
     """
-    検証用とテスト用の分割ごとに, 選んだ発注の数の損と比べる相手の損の
+    検証用とテスト用の分割ごとに, 選んだ発注の損と比べる相手の損の
     差を, 損の差の表 (evaluations/decision_<分割>.json. 1 行が 1 つの
     相手) に書く関数
 
@@ -1792,7 +1792,7 @@ def demand_readme(
         "れの損 + 売れ残りの損)) の分位点から在庫の数を引き, 0 から上限 "
         "(config の `order.max_order`) の間の整数で発注の数を決める. 検証用"
         "とテスト用の分割ごとに, 0.5 の分位点の誤差, pinball loss, 実際の"
-        "需要での発注の数の損と前の期間と同じ数の発注の損の比べ (ML-Found "
+        "需要での発注の損と前の期間と同じ数の発注の損の比べ (ML-Found "
         "の `order_cost`) を `evaluations/demand_<分割>.json` に, 水準ごとの"
         " pinball loss を `evaluations/demand_levels_<分割>.json` に書く. 結果"
         "は `outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習"
