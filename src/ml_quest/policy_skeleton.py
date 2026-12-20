@@ -6,7 +6,7 @@ from typing import Any, Callable, Optional
 from ml_quest.check import GUARD_NAMES, env_id_of, guard_numbers
 from ml_quest.handoff import describe, limits_text
 from ml_quest.problem import active_value
-from ml_quest.questions import FALLBACKS, PART
+from ml_quest.questions import FALLBACK_NAMES, FALLBACKS, PART
 
 # 学習のスクリプトが読み込む機能の, ML-Found の登録簿の名前 (Gymnasium と,
 # 方策の頭を定義から組み立てる ml_modelcontrol)
@@ -110,8 +110,8 @@ POLICY_ENV = Template('''"""
 問題の設定で Gymnasium の環境の登録名を答えていないので, train.py はこの
 ProjectEnv で方策を学ぶ. 今は動くことを確かめるための小さな環境 (台の上の
 点を 0 に寄せる) なので, 目印 (TODO) の所を実際の環境 (自作のシミュレータ,
-実機とのつなぎ) に書き換える. 観測と行動の空間の大きさは, 問題の設定の
-安全上の制約 (config の guards) の要素の数に合わせてある. 実機につなぐ
+実機とのつなぎ) に書き換える. 観測と行動の空間の大きさは, config の
+guards に書いた範囲の要素の数に合わせた. 実機につなぐ
 場合は, 外れたときの損に気を付ける (学習は環境で行動を試す)
 """
 from typing import Any, Optional
@@ -297,6 +297,9 @@ STOP = $stop
 FALLBACK = $fallback
 FALLBACK_ACTION = $fallback_action
 
+# 外れたときの動きの画面の名前 (通知に使う)
+FALLBACK_NAMES = $fallback_names
+
 # 安全上の制約の結果の種類 (ML-Found の evaluate_policy の列) と, 行動を返さずに
 # エピソードを終える結果
 STATUSES = ("ok", "clipped", "fallback", "stop", "handover")
@@ -322,6 +325,10 @@ NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書
 FALLBACK_FIX = ("決めた行動の番号 (連続の行動なら値の並び) を config の "
                 "guards.fallback_action に書き、guards.fallback を action "
                 "にすると、答えのとおりになります。")
+
+# 決めた行動が空で, 番号で選ぶ行動のときの直し方の通知
+FALLBACK_BLANK_FIX = ("決めた行動の番号を config の guards.fallback_action "
+                      "に書くと、答えのとおりになります。")
 '''
 
 # 環境, 守り, 学習の流れ
@@ -774,12 +781,15 @@ def fallback_notice(guards: dict) -> Optional[str]:
     if kind == FALLBACK:
         return None
 
-    # 答えが決めた行動なら, 答えの文と直し方を添える
-    answer = FALLBACK + (f" ({FALLBACK_ACTION})" if FALLBACK_ACTION else "")
-    notice = (f"外れたときの動きを {kind} で書き出しました。問題の設定の答え"
-              f"は {answer} です。")
+    # 答えが決めた行動なら, 答えの文と直し方を添える (決めた行動が空なら
+    # 番号を書くだけで足りる)
+    answer = FALLBACK_NAMES.get(FALLBACK, FALLBACK) + (
+        f" ({FALLBACK_ACTION})" if FALLBACK_ACTION else ""
+    )
+    notice = (f"外れたときの動きを「{FALLBACK_NAMES.get(kind, kind)}」で"
+              f"書き出しました。問題の設定の答えは「{answer}」です。")
     if FALLBACK == "action":
-        notice += FALLBACK_FIX
+        notice += FALLBACK_FIX if FALLBACK_ACTION else FALLBACK_BLANK_FIX
 
     return notice
 
@@ -970,9 +980,9 @@ def main() -> None:
     try:
         guards = build_guards(guard_env, cfg)
     except ValueError as error:
-        print(f"config の guards を直してください ({error}). 範囲の要素の"
-              "数を観測と行動の空間に合わせ, 決めた行動 (guards.fallback_"
-              "action) は選んでよい行動の中にします")
+        print(f"config の guards を直してください ({error})。範囲の要素の"
+              "数を観測と行動の空間に合わせ、決めた行動 (guards.fallback_"
+              "action) は選んでよい行動から選んでください。")
         sys.exit(1)
     from ml_found.rl import EvaluationLoader, Exploration, RolloutLoader
     algorithm = algorithm_of(train_env, cfg)
@@ -1298,6 +1308,7 @@ def policy_script(problem: dict, literal: Callable) -> str:
         fallback_action=literal(one_line(
             active_value(problem, f"{PART}.policy.fallback_action")
         )),
+        fallback_names=literal(FALLBACK_NAMES),
     )
     # train.log の初めの行の方策が出すもの (空なら省く)
     made = ("方策が出すもの: {PREDICT}. "
@@ -1341,8 +1352,7 @@ def policy_env(stages: dict) -> Optional[str]:
 
 def guard_numbers_of(policy: dict) -> dict[str, list]:
     """
-    受け渡しの安全上の制約の答えを, make_guards の引数の数の並びにする
-    関数
+    安全上の制約の答えを, make_guards に渡す数の並びにする関数
 
     Parameters
     ----------
@@ -1367,7 +1377,7 @@ def guard_numbers_of(policy: dict) -> dict[str, list]:
 
 def action_space_of(numbers: dict[str, list]) -> dict[str, str]:
     """
-    行動の範囲の答えから, 自作の環境の雛形の行動の空間を決める関数
+    行動の範囲の答えから, 自作の環境の行動の空間を決める関数
 
     Parameters
     ----------

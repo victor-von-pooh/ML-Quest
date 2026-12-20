@@ -867,15 +867,17 @@ def test_policy_unread_fallback_training(tmp_path: Path, case: str) -> None:
     spec = json.loads((run / "policy" / "policy.json")
                       .read_text(encoding="utf-8"))
     assert spec["guards"]["fallback"]["kind"] == "stop"
-    answered = "action" + ("" if case == "cartpole_blank"
-                           else f" ({UNREAD})")
-    words = f"問題の設定の答えは {answered} です"
+    answered = "決めた行動にする" + ("" if case == "cartpole_blank"
+                                 else f" ({UNREAD})")
+    words = f"問題の設定の答えは「{answered}」です"
     log = (run / "train.log").read_text(encoding="utf-8")
     assert words in log
     table = json.loads((run / "evaluations" / "guarded_episodes.json")
                        .read_text(encoding="utf-8"))
     assert words in table["description"]
-    assert "guards.fallback を action にする" in table["description"]
+    fix = ("guards.fallback_action に書くと" if case == "cartpole_blank"
+           else "guards.fallback を action にする")
+    assert fix in table["description"]
     if case == "arm_text":
         assert spec["action_space"]["shape"] == [6]
         assert spec["observation_space"]["shape"] == [3]
