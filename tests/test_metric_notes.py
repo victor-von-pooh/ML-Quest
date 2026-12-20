@@ -115,7 +115,7 @@ def test_metric_aliases():
     # 分類は交差エントロピーの行
     ({"role": "predict", "target__kind": "column",
       "task": "classification"},
-     "予測した確率と正解のずれ (交差エントロピー)。正解のクラスに付けた"
+     "交差エントロピー。予測した確率と正解のずれで、正解のクラスに付けた"
      "確率が低いほど大きくなります。"),
     # 方策は報酬の和の平均の符号を反転した値の行
     ({"role": "effect", "autonomous": True},
