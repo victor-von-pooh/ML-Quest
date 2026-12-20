@@ -210,7 +210,8 @@ def test_extra_better_matches_skeletons() -> None:
 @pytest.mark.parametrize(("metric", "better"), [
     ("accuracy", "higher"), ("acc", "higher"), ("loss", "lower"),
     ("mae", "lower"), ("qini", "higher"), ("ari", "higher"),
-    ("ndcg_at_k", "higher"), ("other", None), ("f1", None),
+    ("ndcg_at_k", "higher"), ("order_cost", "lower"), ("other", None),
+    ("f1", None),
 ])
 def test_metric_better(metric: str, better: Any) -> None:
     """
@@ -229,3 +230,17 @@ def test_metric_better(metric: str, better: Any) -> None:
     None
     """
     assert metric_better(metric) == better
+
+
+def test_order_cost_is_not_a_choice() -> None:
+    """
+    order_cost は, 名前, 向き, 意味の文を持つが, 問題の設定で選ぶ指標の
+    選択肢には無いことを確認する関数
+
+    Returns
+    ----------
+    None
+    """
+    assert METRIC_NAMES["order_cost"] == "発注の損"
+    assert metric_note("order_cost") == METRIC_EXTRA_NOTES["order_cost"]
+    assert all(item["value"] != "order_cost" for item in METRICS)
