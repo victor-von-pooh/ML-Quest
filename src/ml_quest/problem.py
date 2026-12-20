@@ -52,8 +52,8 @@ LEGACY_KEYS = {
 
 # 意思決定の型ごとの損得と制約の項目 (True は要る項目. ML-Inference の形).
 # search は ML-Inference の検索の推論パッケージの判断の形で, 問いの選択肢
-# (DECISION_TYPES) には無い. move は ML-Inference にまだ無く, 雛形も無い
-# ので, 書き出すときに止める
+# (DECISION_TYPES) には無い. move は ML-Inference にまだ無いので, 推論の
+# 受け渡しには渡さない (tolerance は学習の雛形が位置の指標に使う)
 DECISION_FIELDS = {
     "quantity": {"under_cost": True, "over_cost": True, "stock": False,
                  "step": False},
@@ -437,7 +437,8 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
 def choice_fits(problem: dict, choice: dict) -> bool:
     """
     選択肢が今の答え (役割, 正解の種類, タスク, 正解の出どころ, 作り
-    方, 方策か, 入れたデータの種類) に合うかを返す関数
+    方, 方策か, 行動の損得と制約の型, 入れたデータの種類) に合うかを返す
+    関数
 
     Parameters
     ----------
@@ -450,7 +451,8 @@ def choice_fits(problem: dict, choice: dict) -> bool:
     Returns
     ----------
     fits: bool
-        合うか (答えていない項目では絞らない)
+        合うか (答えていない項目では絞らない. ただし行動の損得と制約の
+        型の目印 decisions は, 型を答えるまで合わない)
     """
     # 問いと同じ形の条件 (確認の方法を入れたデータの種類で絞るなど)
     if "when" in choice and not applies(problem, choice):
@@ -464,6 +466,8 @@ def choice_fits(problem: dict, choice: dict) -> bool:
                "sources": get_value(problem, f"{PART}.target.source"),
                "methods": get_value(problem, f"{PART}.method")}
     autonomous = get_value(problem, f"{PART}.autonomous")
+    decision = get_value(problem, "action.decision")
+    decided = decision.get("type") if isinstance(decision, dict) else None
     varied = active_value(problem, f"{PART}.varied") or (
         "treat" if active_value(problem, f"{PART}.collect") == "log"
         and autonomous is not True else None
@@ -484,6 +488,7 @@ def choice_fits(problem: dict, choice: dict) -> bool:
              or autonomous is item["policy"])
         and ("varied" not in item or varied is None
              or varied in item["varied"])
+        and ("decisions" not in item or decided in item["decisions"])
         for item in choice["fits"]
     )
 

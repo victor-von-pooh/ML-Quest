@@ -35,7 +35,8 @@ PART = "ml.parts.0"
 # 学習する雛形の型ごとの, 検証で記録する名前 (valid/<名前>. RMSE は
 # 二乗誤差の mse で監視する)
 RECORDED = {
-    "column": {"loss", "accuracy", "mae", "mse"},
+    "column": {"loss", "accuracy", "mae", "mse", "position_error",
+               "within_tolerance"},
     "items": {"loss", "iou", "miou", "chamfer"},
     "anomaly": {"loss", "average_precision", "precision_at_k"},
     "demand": {"loss", "mae", "pinball_loss"},
@@ -49,11 +50,12 @@ RECORDED = {
 }
 
 # 型ごとの問題と代わりの指標 (その他の指標のテストの組と, 画像を読む
-# 列の予測)
+# 列の予測と, 位置を決めて動かす型の回帰)
 TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
     *CASES,
     ("image", lambda: example_problem("図形の写真の仕分け (自前の学習)"),
      "accuracy"),
+    ("move", lambda: move_problem(), "mae"),
 ]
 
 # 書き出せる雛形が無い組 (役割と正解の種類) と, その理由. 指標の表で
@@ -76,6 +78,29 @@ NO_SKELETON = {
 RECORD_DICT = re.compile(r"\b(?:outputs|metrics) = \{(.*?)\}", re.S)
 RECORD_KEY = re.compile(r'"(\w+)":')
 RECORD_ITEM = re.compile(r'\boutputs\["(\w+)"\] =')
+
+
+def move_problem() -> dict:
+    """
+    総菜の例を回帰にし, 位置を決めて動かす型を答えた問題の設定を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        書き出せる問題の設定 (最良を選ぶ指標は MAE)
+    """
+    # 型は回帰でだけ選べるので, タスクを先に答える
+    problem = answer(example_problem("総菜を作る量"), f"{PART}.task",
+                     "regression")
+    problem = answer(problem, "action.decision",
+                     {"type": "move", "tolerance": 0.02,
+                      "failure_cost": 300})
+
+    return problem
 
 
 def fitting_metrics(problem: dict) -> list[str]:

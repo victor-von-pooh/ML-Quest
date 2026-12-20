@@ -120,11 +120,13 @@ def decision_of(problem: dict) -> Optional[dict]:
     ----------
     decision: Optional[dict]
         意思決定 (選ぶと振り分けには当たりのクラスを足す. 意思決定しない
-        なら None)
+        か, 位置を決めて動かす型なら None)
     """
-    # 損得と制約はそのまま, 当たりのクラスは機械学習の役割から
+    # 損得と制約はそのまま, 当たりのクラスは機械学習の役割から. 位置を
+    # 決めて動かす型は ML-Inference にまだ無いので渡さない (成功とみなす
+    # ずれの上限は学習の雛形が許容範囲に入った割合に使う)
     raw = active_value(problem, "action.decision")
-    if not raw or raw.get("type") == "none":
+    if not raw or raw.get("type") in ("none", "move"):
         return None
     decision = dict(raw)
     if decision["type"] in ("select", "triage"):

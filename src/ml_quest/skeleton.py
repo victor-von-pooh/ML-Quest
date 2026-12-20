@@ -22,8 +22,8 @@ from ml_quest.baseline_skeleton import (
 from ml_quest.check import (
     check, choice_label, finding, is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part, is_items_part,
-    is_policy_part, is_price_part, is_rank_part, is_uplift_part,
-    retired_method_message, split_errors
+    is_finite_number, is_policy_part, is_price_part, is_rank_part,
+    is_uplift_part, retired_method_message, split_errors
 )
 from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
@@ -74,7 +74,7 @@ from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
 from ml_quest.questions import (
-    DECISION_TYPES, METHODS, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES,
+    METHODS, METRIC_NAMES, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES,
     SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES
 )
 from ml_quest.terms import negate, verb_of
@@ -153,7 +153,8 @@ class Step:
         pred = model(x).squeeze(-1)
         mse = nn.MSELoss()
         loss = mse(pred, y)
-        error = (pred - y) * torch.as_tensor(self.scale, device=pred.device)
+        scale = torch.as_tensor(self.scale, device=pred.device)
+        error = (pred - y) * scale$distance
         outputs = {"loss": loss, "$key": $expression}
 
         return outputs
@@ -191,7 +192,7 @@ def evaluate_test(
     x, y = dataset.tensors("test")
     with torch.no_grad():
         pred = model(x).squeeze(-1) * scale + center
-    error = pred - y
+    error = pred - y$test_distance
     value = $test_expression
     experiment.logger.info(f"テスト用の$test_label: {value.item():,.4f}")$reported
 
@@ -843,7 +844,7 @@ class Step:
         loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
 
         # 0.5 の分位点の誤差と, 区間に入った割合 (分位点の交差は並べ直す)
-        error = (pred[:, self.middle] - y) * self.scale
+        error = (pred[:, self.middle] - y) * self.scale$distance
         lower = pred.min(dim=-1).values
         upper = pred.max(dim=-1).values
         coverage = ((y >= lower) & (y <= upper)).float().mean()
@@ -2415,6 +2416,21 @@ REGRESSION_METRICS = {
              "RMSE"),
 }
 
+# 位置を決めて動かす型の回帰で, 行ごとの正解の座標と予測した座標の
+# ユークリッド距離を求める行 (正解の列が 1 つなら誤差の絶対値. 誤差は
+# 元の単位). 位置の指標の式はこの distance を読む
+POSITION_DISTANCE = (
+    "\n{indent}# 行ごとの正解の座標とのユークリッド距離 (元の単位)"
+    "\n{indent}distance = error.reshape(len(error), -1).norm(dim=1)"
+)
+
+# 許容範囲に入った行を 1, 外れた行を 0 にする行 (上限は問題の設定の
+# action.decision.tolerance). 許容範囲に入った割合の式はこの inside を読む
+POSITION_INSIDE = (
+    "\n{indent}# 成功とみなすずれの上限 (問題の設定の tolerance) 以下の行"
+    "\n{indent}inside = (distance <= {tolerance}).float()"
+)
+
 # README の学習・評価の, 結果の良し悪しの判定の表の文
 TRIVIAL_SENTENCE = (
     "テスト用 (無ければ検証用) の分割で, 常に同じ答え (分類は学習用の"
@@ -2950,7 +2966,9 @@ def training_script(
         train_target, valid_target = "y_train", "y_valid"
         target_scale = "None"
     else:
-        key, expression, test_expression, label = REGRESSION_METRICS[metric]
+        key, expression, test_expression, label = regression_metric(
+            metric
+        )
         step = REGRESSION_STEP
         if distribution:
             step = DISTRIBUTION_CLASSES + REGRESSION_STEP[
@@ -2960,6 +2978,8 @@ def training_script(
         metric_label = label if key == metric else "二乗誤差"
         body = Template(step).substitute(
             key=key, expression=expression,
+            distance=position_lines(problem, metric, " " * 8),
+            test_distance=position_lines(problem, metric, " " * 4),
             metric_label=spaced_name(metric_label),
             test_expression=test_expression,
             test_label=spaced_name(label), baseline=baseline, reported=call,
@@ -3021,6 +3041,68 @@ def training_script(
     script += tail
 
     return script
+
+
+def regression_metric(metric: str) -> tuple[str, str, str, str]:
+    """
+    回帰と予測の雛形が記録する指標の, step の名前, step の式, テスト用の
+    式, 名前を返す関数
+
+    位置の指標 (位置を決めて動かす型の回帰だけ) の式は, position_lines
+    の行が求める値 (distance と inside) を読む
+
+    Parameters
+    ----------
+    metric: str
+        最良を選ぶ指標 (受け渡しの training.metric)
+
+    Returns
+    ----------
+    found: tuple[str, str, str, str]
+        step の名前, step の式, テスト用の式, 名前 (指標の名前の表の名前)
+    """
+    # MAE と RMSE は表のまま. 位置の指標は距離の平均か, 上限以下の行の割合
+    if metric in REGRESSION_METRICS:
+        found = REGRESSION_METRICS[metric]
+        return found
+    expression = ("distance.mean()" if metric == "position_error"
+                  else "inside.mean()")
+    found = (metric, expression, expression, METRIC_NAMES[metric])
+
+    return found
+
+
+def position_lines(problem: dict, metric: str, indent: str) -> str:
+    """
+    位置の指標の式の前に置く, 距離 (distance) と許容範囲に入ったか
+    (inside) を求める行を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (許容範囲に入った割合なら action.decision.tolerance を
+        読む. 書き出せる問題では正の数)
+    metric: str
+        最良を選ぶ指標 (受け渡しの training.metric)
+    indent: str
+        行の頭の空白
+
+    Returns
+    ----------
+    lines: str
+        行ごとに改行で始まる行 (位置の指標でなければ空)
+    """
+    # 平均位置誤差は距離だけ. 許容範囲に入った割合は上限との比べも
+    lines = ""
+    if metric in ("position_error", "within_tolerance"):
+        lines = POSITION_DISTANCE.format(indent=indent)
+    if metric == "within_tolerance":
+        decision = active_value(problem, "action.decision")
+        tolerance = float(decision["tolerance"])
+        lines += POSITION_INSIDE.format(indent=indent,
+                                        tolerance=repr(tolerance))
+
+    return lines
 
 
 def metric_constants(metric: Optional[str]) -> str:
@@ -3743,6 +3825,19 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     if reason is not None:
         return reason
 
+    # 許容範囲に入った割合は, 成功とみなすずれの上限を数で学習の
+    # スクリプトに書くので, 上限が正の数でないと組めない
+    decision = active_value(problem, "action.decision")
+    tolerance = (decision.get("tolerance") if isinstance(decision, dict)
+                 else None)
+    if active_value(problem, f"{PART}.evaluation.metric") == (
+        "within_tolerance"
+    ) and not (is_finite_number(tolerance) and tolerance > 0):
+        reason = ("action.decision",
+                  "許容範囲に入った割合を学習で数えるには、成功とみなすずれの"
+                  "上限 (tolerance) を座標と同じ単位の正の数で書いてください。")
+        return reason
+
     # 既製の重みを元に学ぶ作り方は, 列の予測だけ (他の型の雛形は既製の
     # 重みを読む形を持たないので, 黙って一から学習しないように)
     if method in BASED_METHODS and skeleton_type(problem) != "column":
@@ -3827,9 +3922,9 @@ UNLABELED_PAIRS = {
 }
 
 
-# 雛形の無い役割, 正解の種類, 出力の形, 意思決定の型 (正解の種類と出力の
-# 形の同じ値は ML-Inference の名前だけの出力の形) の, 書き出せない理由と
-# 今できる回り道. 回り道の文には変える答えを全て書く
+# 雛形の無い役割, 正解の種類, 出力の形 (正解の種類と出力の形の同じ値は
+# ML-Inference の名前だけの出力の形) の, 書き出せない理由と今できる
+# 回り道. 回り道の文には変える答えを全て書く
 UNWRITTEN = {
     "act": ("方策を学習する処理と、動作の列の正解を読む処理がまだ無い",
             "模倣学習のデモンストレーションがあるなら、1 回の動作を 1 行に"
@@ -3844,10 +3939,6 @@ UNWRITTEN = {
             "はどう集めますか」には「シミュレータで試して集める」と答えます。"
             "続いて出るシミュレータと安全上の制約の問いに答えると、方策の"
             "雛形を書き出せます"),
-    "move": ("予測した座標へ動かす判断を、推論パッケージがまだ持たない",
-             "行動の損得と制約を「意思決定しない」にすると、座標を当てる回帰"
-             "の雛形を書き出せます (決めた座標へは、今のロボットの制御で"
-             "アームを動かします)"),
     "boxes": ("物体検出を学習する雛形と、バウンディングボックスの正解を読む"
               "雛形がまだ無い",
               "箱の中を塗った領域を正解にして、正解の種類を「画像の領域」、"
@@ -3874,8 +3965,8 @@ UNWRITTEN = {
 
 def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
-    雛形の無い役割, 正解の種類, 出力の形, 意思決定の型のために, 書き出せ
-    ない理由を返す関数
+    雛形の無い役割, 正解の種類, 出力の形のために, 書き出せない理由を
+    返す関数
 
     Parameters
     ----------
@@ -3886,21 +3977,17 @@ def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
     ----------
     reason: Optional[tuple[str, str]]
         問いの識別子と, 理由と回り道のエラーメッセージ (役割, 正解の種類,
-        出力の形, 意思決定の型の順に見る. どれも UNWRITTEN に無ければ
-        None)
+        出力の形の順に見る. どれも UNWRITTEN に無ければ None)
     """
     # 正解の種類は予測と生成と動作を決める役割でだけ問う (要らない問いの
     # 古い答えは除外)
     reason = None
-    decision = active_value(problem, "action.decision")
-    kind = decision.get("type") if isinstance(decision, dict) else None
     for key, choices, title, value in (
         (f"{PART}.role", ROLES, "役割", active_value(problem, f"{PART}.role")),
         (f"{PART}.target.kind", TARGET_KINDS, "正解の種類",
          active_value(problem, f"{PART}.target.kind")),
         (f"{PART}.output", OUTPUTS, "出力の形",
          active_value(problem, f"{PART}.output")),
-        ("action.decision", DECISION_TYPES, "行動の損得と制約", kind),
     ):
         if value not in UNWRITTEN:
             continue

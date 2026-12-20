@@ -1060,6 +1060,14 @@ def check_decision(problem: dict) -> list[dict]:
                     f"{DECISION_NAMES[kind]}の {field} を書いてください"
                 ))
             continue
+        if isinstance(value, str) and field == "tolerance":
+            # 許容範囲に入った割合を, 全ての行で同じ上限で数えるため
+            found.append(finding(
+                "error", "action.decision",
+                "tolerance は座標と同じ単位の数にしてください。全ての行で"
+                "同じ上限を使うので、列の名前では書けません"
+            ))
+            continue
         if isinstance(value, str):
             found += column_amount(field, value, columns)
             continue
@@ -1068,6 +1076,17 @@ def check_decision(problem: dict) -> list[dict]:
             continue
         found += amount_range(field, value)
     found += option_findings(decision)
+
+    # 位置を決めて動かす型は ML-Inference にまだ無いので, 推論の受け渡し
+    # に渡さない. 答えた項目のうち使われない物を, 答えたその場で伝える
+    if kind == "move":
+        found.append(finding(
+            "warning", "action.decision",
+            "失敗したときの損は、今は推論パッケージと結論の画面で使いません。"
+            "推論パッケージは「意思決定しない」と答えたときと同じ形になり"
+            "ます。成功とみなすずれの上限は、最良を選ぶ指標に「許容範囲に"
+            "入った割合」を選んだときだけ学習で使います"
+        ))
 
     # 今のやり方の書き方と行動の型 (k 期前と平均は量と, 意思決定しない
     # 予測だけ)

@@ -1,6 +1,6 @@
 """
 観測から動作を決める役割と, 位置を決めて動かす意思決定の型の選択肢と,
-雛形が無いために書き出すときに返す文を確認するテスト
+雛形が無い役割で書き出すときに返す文を確認するテスト
 """
 
 import pytest
@@ -296,29 +296,18 @@ def test_move_fields_are_checked() -> None:
     assert any(message.startswith("tolerance ") for message in messages)
 
 
-def test_move_is_reported_with_detour() -> None:
+def test_move_is_exported() -> None:
     """
-    位置を決めて動かす型は, 書き出すときに理由と回り道を返し, 文の
-    とおりに意思決定しないにすると書き出せる
+    位置を決めて動かす型は書き出せて, 推論の受け渡しには意思決定を
+    渡さない (ML-Inference にまだ無い型のため)
     """
-    from ml_quest.questions import DECISION_TYPES
+    from ml_quest import handoff
 
     problem = with_answers("総菜を作る量", {
         f"{PART}.task": "regression", "action.decision": MOVE,
     })
-    message = project_error(problem)
-    assert message is not None
-    assert message.startswith(
-        "行動の損得と制約が「位置を決めて動かす」の雛形はまだありません。"
-    ), message
-    assert message.endswith("。")
-
-    # 文に書いた名前を値に戻して答える
-    label = message.split("行動の損得と制約を「", 1)[1].split("」", 1)[0]
-    value = next(item["value"] for item in DECISION_TYPES
-                 if item["label"].split(" (")[0] == label)
-    set_value(problem, "action.decision", {"type": value})
     assert project_error(problem) is None
+    assert handoff(problem)["inference"]["decision"] is None
 
 
 def test_act_other_metric_names_loss() -> None:
