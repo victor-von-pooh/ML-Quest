@@ -212,8 +212,8 @@ def test_finding_for_chained() -> None:
     ----------
     None
     """
-    # 2 段目に 1 段目と同じ答えを入れ, 作り方だけを既製のモデルをそのまま
-    # 使うにする (出力の形が値なので書き出せない)
+    # 2 段目に 1 段目と同じ答えを入れ, 作り方だけを「既製のモデルをそのまま
+    # 使う」にする (出力の形が値なので書き出せない)
     problem = add_part(example_problem("総菜を作る量"), "傘")
     for key, value in EXAMPLES["総菜を作る量"]:
         if key.startswith("ml.parts.0."):
