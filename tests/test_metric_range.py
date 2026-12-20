@@ -16,6 +16,7 @@ from ml_quest import (
     METRICS, PART, answer, check, metric_figures, metric_range,
     new_problem
 )
+from ml_quest.check import reported_range
 
 
 def problem_of(**answers: Any) -> dict:
@@ -62,7 +63,7 @@ def is_bound(value: Any) -> bool:
 
 def test_every_metric_has_range_and_figures() -> None:
     """
-    その他でない全ての行が範囲と図の並びを持ち, 図は名前の表にあり, 上限
+    other 以外の全ての行が範囲と図の並びを持ち, 図は名前の表にあり, 上限
     に届かない文は画面の文の句読点で書くことを確かめる関数
 
     Returns
@@ -276,6 +277,49 @@ def test_current_value_uses_range(metric: str, value: float,
     None
     """
     found = current_findings(metric, value)
+    if text is None:
+        assert found == []
+        return
+    assert [item["level"] for item in found] == ["error"]
+    assert text in found[0]["message"]
+
+
+@pytest.mark.parametrize(("metric", "answers", "value", "text"), [
+    ("loss", {"role": "predict", "target__kind": "column",
+              "task": "classification"}, -0.1, "負です"),
+    ("reward", {"role": "effect", "autonomous": True}, -5.0, None),
+    ("silhouette", {"role": "group"}, -1.5,
+     "シルエット係数は -1 以上の値で書いてください"),
+    ("silhouette", {"role": "group"}, -0.5, None),
+    ("chrf", {"role": "generate", "target__kind": "text"}, 120.0,
+     "chrF は 100 以下の値で書いてください"),
+    ("bleu", {"role": "generate", "target__kind": "text"}, 35.0, None),
+])
+def test_reported_range_follows_row(metric: str, answers: dict,
+                                    value: float,
+                                    text: Optional[str]) -> None:
+    """
+    値の確認が, 問題の設定に合う行の範囲を使い, 下限が 0 でない行と
+    上限が 1 でない行でも範囲の外をエラーにすることを確かめる関数
+
+    Parameters
+    ----------
+    metric: str
+        最良を選ぶ指標
+    answers: dict
+        問題の設定の答え
+    value: float
+        今のやり方での指標の値
+    text: Optional[str]
+        期待するエラーの文の一部 (エラーが無ければ None)
+
+    Returns
+    ----------
+    None
+    """
+    problem = answer(problem_of(**answers), f"{PART}.evaluation.metric",
+                     metric)
+    found = reported_range(metric, value, problem)
     if text is None:
         assert found == []
         return

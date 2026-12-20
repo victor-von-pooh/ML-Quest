@@ -1426,7 +1426,7 @@ def check_evaluation(problem: dict) -> list[dict]:
         ))
     found += other_metric_findings(problem)
     found += reported_range(
-        metric, active_value(problem, f"{PART}.evaluation.current")
+        metric, active_value(problem, f"{PART}.evaluation.current"), problem
     )
     if metric and not get_value(problem, f"{PART}.evaluation.link"):
         found.append(finding(
@@ -1696,7 +1696,9 @@ def other_metric_findings(problem: dict) -> list[dict]:
     return found
 
 
-def reported_range(metric: Any, value: Any) -> list[dict]:
+def reported_range(
+    metric: Any, value: Any, problem: Optional[dict] = None
+) -> list[dict]:
     """
     今のやり方での指標の値が, 指標の取りうる値かを確かめる関数
 
@@ -1706,6 +1708,9 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
         最良を選ぶ指標
     value: Any
         今のやり方での指標の値 (evaluation.current. 答えていなければ None)
+    problem: Optional[dict] = None
+        問題の設定 (同じ値の行 (loss) から, 問題の設定に合う行の範囲を
+        引くため)
 
     Returns
     ----------
@@ -1722,7 +1727,8 @@ def reported_range(metric: Any, value: Any) -> list[dict]:
         found.append(finding("error", key,
                              "今のやり方での指標の値は有限の数にしてください"))
         return found
-    bounds = (metric_range(metric) if isinstance(metric, str) else None) or {
+    bounds = (metric_range(metric, problem) if isinstance(metric, str)
+              else None) or {
         "low": None, "high": None
     }
     low, high = bounds["low"], bounds["high"]

@@ -730,11 +730,11 @@ METRICS = [
      "fits": [{"role": "predict", "kinds": ["text"], "recorded": False}]},
     {"value": "bleu", "label": metric_label("bleu", "大きいほど良い"),
      "better": "higher",
-     "range": {"low": 0, "high": 1},
+     "range": {"low": 0, "high": 100},
      "figures": [],
      "note": "出力した文と正解の文で、1 語から 4 語の連なりが一致した割合"
-             "を幾何平均し、正解より短い文を減点した値。0 から 1 (100 倍"
-             "して書くことも多い)。",
+             "を幾何平均し、正解より短い文を減点した値。0 から 100 (0 から"
+             " 1 で書くこともある)。",
      "fits": [{"role": "predict", "kinds": ["text"], "recorded": False},
               {"role": "generate", "kinds": ["text"], "recorded": False}]},
     {"value": "chrf", "label": metric_label(
