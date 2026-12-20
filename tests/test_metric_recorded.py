@@ -2,9 +2,11 @@
 雛形の型ごとに, 最良を選ぶ指標と代わりの指標を雛形が記録するかを確認する
 テスト
 
-指標の表 (METRICS) に行を足したときに, 選べる指標を雛形が記録しない組
-と, 指標の名前で分かれる所 (REPORTED_BASELINE, METRIC_TITLES, 代わりの
-指標) の食い違いを見つけるためのもの
+指標の表 (METRICS) に行を足したときに, 次の 2 つを見つけるためのテスト
+
+- 選べるのに雛形が記録しない指標
+- 指標の名前で分かれる所 (REPORTED_BASELINE, METRIC_TITLES, 代わりの
+  指標) の食い違い
 """
 
 import re
@@ -15,7 +17,7 @@ import pytest
 
 from ml_quest import (
     METRIC_NAMES, METRICS, SKELETON_TYPES, answer, example_problem,
-    project_error, questions, skeleton_type
+    get_value, project_error, questions, skeleton_type
 )
 from ml_quest.check import stand_in_metric
 from ml_quest.handoff import training_of
@@ -57,11 +59,21 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
      "accuracy"),
 ]
 
-# 今の答えに合っても書き出せない組 (方策の問題で効果の向きを答えない
-# ため, 処置の効果の Qini 係数が選択肢に出る)
+# 選択肢に出るのに書き出せない組 (方策の問題は効果の向きを答えないので,
+# Qini 係数の行が外れず選択肢に出る). 指標の表を直す PR で外す
 UNEXPORTABLE = {("policy", "qini")}
 
-# 雛形の学習のスクリプトで, 検証の値を記録する辞書と鍵
+# 選択肢に出るのに, 書き出せる雛形が無い指標の行 (指標, 役割, 正解の
+# 種類) と理由. 確かめる組が無いので, ここに無い行が漏れたら落とす
+NO_SKELETON = {
+    ("cer", "predict", "text"): "予測で正解の種類が文の雛形が無い",
+    ("loss", "predict", "text"): "予測で正解の種類が文の雛形が無い",
+    ("chamfer", "generate", "point_cloud"):
+        "生成で正解の種類が点群の雛形が無い",
+}
+
+# 学習のスクリプトで検証の値を記録する辞書と, その鍵を取る正規表現
+# (雛形の記録の書き方を変えたら, 正規表現も直す)
 RECORD_DICT = re.compile(r"\b(?:outputs|metrics) = \{(.*?)\}", re.S)
 RECORD_KEY = re.compile(r'"(\w+)":')
 RECORD_ITEM = re.compile(r'\boutputs\["(\w+)"\] =')
@@ -109,7 +121,8 @@ def metric_pairs() -> list:
     for label, make, _ in TYPE_CASES:
         for metric in fitting_metrics(make()):
             marks = ([pytest.mark.xfail(
-                reason="選択肢に出るが書き出せない", strict=True
+                reason="選択肢に出るが書き出せない", strict=True,
+                raises=AssertionError
             )] if (label, metric) in UNEXPORTABLE else [])
             pairs.append(pytest.param(label, make, metric, marks=marks,
                                       id=f"{label}-{metric}"))
@@ -145,8 +158,8 @@ def script_names(problem: dict, project: Path) -> set[str]:
 
 def assert_recorded(problem: dict, project: Path) -> str:
     """
-    監視する名前を, 雛形の型の記録する名前と, 書き出したスクリプトが
-    記録することを確かめる関数
+    受け渡しの監視の名前が, 型ごとの記録する名前の表 (RECORDED) にあり,
+    書き出したスクリプトでも記録されることを確かめる関数
 
     Parameters
     ----------
@@ -160,7 +173,8 @@ def assert_recorded(problem: dict, project: Path) -> str:
     name: str
         監視する名前 (valid/ を除いたもの)
     """
-    # 方策は ML-Found の方策の学習が記録するので, 雛形の監視の名前で
+    # 方策は ML-Found の方策の学習が記録するので, 雛形の監視の名前の
+    # 表と照合する
     kind = skeleton_type(problem)
     monitor = training_of(problem)["monitor"]
     assert monitor.startswith("valid/")
@@ -179,7 +193,7 @@ def test_metric_recorded(
     tmp_path: Path, label: str, make: Callable[[], dict], metric: str
 ) -> None:
     """
-    型ごとに, 選べる最良を選ぶ指標を書き出し, 雛形が記録することを
+    型ごとに, 選べる指標のそれぞれで書き出し, 雛形が記録することを
     確かめる関数
 
     Parameters
@@ -211,8 +225,8 @@ def test_stand_in_recorded(
     tmp_path: Path, label: str, make: Callable[[], dict], stand_in: str
 ) -> None:
     """
-    型ごとに, その他の指標の代わりの指標が選べる指標で, 雛形が記録する
-    ことを確かめる関数
+    型ごとに, その他の指標の代わりの指標が, 同じ問題で選べる指標であり,
+    雛形が記録することを確かめる関数
 
     Parameters
     ----------
@@ -250,7 +264,8 @@ def test_metric_types_covered() -> None:
     ----------
     None
     """
-    # 学習する型は問題の組から全て, 学習しない型と合わせて型の一覧
+    # 学習する型は問題の組から全て見つかり, 学習しない型と合わせると
+    # 型の一覧に一致する
     found = {skeleton_type(make()) for _, make, _ in TYPE_CASES}
     assert found == set(RECORDED)
     assert set(RECORDED) | set(UNTRAINED) == set(SKELETON_TYPES)
@@ -269,8 +284,8 @@ def test_metric_types_covered() -> None:
 
 def test_reported_metrics_fixed() -> None:
     """
-    今のやり方の結果を並べる指標 (REPORTED_BASELINE) と, 問いの題で
-    名指す指標の名前 (METRIC_TITLES) の今の値を確かめる関数
+    今のやり方の結果を並べる指標 (REPORTED_BASELINE) と, 問いの題に
+    出す指標の名前 (METRIC_TITLES) の今の値を確かめる関数
 
     Parameters
     ----------
@@ -280,8 +295,8 @@ def test_reported_metrics_fixed() -> None:
     ----------
     None
     """
-    # 今のやり方の結果を並べるのは, 入力の種類が決まる列の予測と, 画像の
-    # 領域と点群で, 5 つの指標
+    # 今のやり方の結果を並べるのは 5 つの指標. 対象は, 入力の種類が
+    # 決まる列の予測と, 画像の領域, 点群
     reported = ["accuracy", "mae", "rmse", "iou", "chamfer"]
     assert REPORTED_BASELINE == [
         *TRAINED, {"id": f"{PART}.role", "equals": "predict"},
@@ -291,7 +306,8 @@ def test_reported_metrics_fixed() -> None:
                   "in": ["mask", "point_cloud"]}]},
     ]
 
-    # 題で名指す名前は同じ 5 つの指標で, 指標の名前の表と同じ
+    # 題に出す名前は同じ 5 つの指標で, 指標の名前の表 (METRIC_NAMES)
+    # と一致する
     assert METRIC_TITLES == {"accuracy": "accuracy", "mae": "MAE",
                              "rmse": "RMSE", "iou": "IoU",
                              "chamfer": "Chamfer 距離"}
@@ -304,3 +320,43 @@ def test_reported_metrics_fixed() -> None:
                   if skeleton_type(make()) in ("column", "items")
                   for metric in fitting_metrics(make())}
     assert set(reported) <= selectable
+
+
+def test_metric_rows_covered() -> None:
+    """
+    選択肢に出る指標の行が, 確かめる組か, 雛形が無い行の一覧
+    (NO_SKELETON) のどちらかに入ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 確かめる組の指標, 役割, 正解の種類
+    covered = set()
+    for _, make, _ in TYPE_CASES:
+        problem = make()
+        role = get_value(problem, f"{PART}.role")
+        kind = get_value(problem, f"{PART}.target.kind")
+        covered |= {(metric, role, kind)
+                    for metric in fitting_metrics(problem)}
+
+    # 指標の行が合う役割と正解の種類ごとに, 組と一覧のどちらか一方に
+    # だけある. 正解の種類で絞らない行は役割だけで見る. 一覧の行は全て
+    # 今の指標の表にある
+    rows = set()
+    for item in METRICS:
+        for fit in item["fits"] if item["value"] != "other" else []:
+            rows |= {(item["value"], fit["role"], kind)
+                     for kind in fit.get("kinds", [None])}
+    for metric, role, kind in rows:
+        found = any(found_metric == metric and found_role == role
+                    and kind in (None, found_kind)
+                    for found_metric, found_role, found_kind in covered)
+        assert found != ((metric, role, kind) in NO_SKELETON), (
+            metric, role, kind
+        )
+    assert set(NO_SKELETON) <= rows
