@@ -234,7 +234,8 @@ def test_policy_env_template(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 雛形の env.py に違反の信号の名前を書く. 決めた行動が文なら空にする
+    # 雛形の env.py に違反の信号の名前を書く. 決めた行動が番号でも値でも
+    # ない文なら, 止める動きにして答えの文を添える
     problem = answer(policy_problem(), f"{PART}.policy.safety_key", "unsafe")
     problem = answer(problem, f"{PART}.policy.fallback_action", "止める")
     project = tmp_path / "project"
@@ -249,12 +250,14 @@ def test_policy_env_template(tmp_path: Path) -> None:
     assert config["experiment"]["name"] == "env_policy"
     assert config["safety_key"] == "unsafe"
     assert config["guards"]["fallback_action"] is None
+    assert config["guards"]["fallback"] == "stop"
     text = (project / "configs" / "default" / "train.yaml").read_text(
         encoding="utf-8"
     )
     assert "決めた行動 (問題): 止める" in text
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "env.py" in readme and "ProjectEnv" in readme
+    assert "答えの決めた行動「止める」は番号でも値でもなく" in readme
 
 
 def test_policy_errors(tmp_path: Path) -> None:
@@ -335,8 +338,9 @@ def test_policy_approver_lines(tmp_path: Path) -> None:
 
 def test_policy_config_errors(tmp_path: Path) -> None:
     """
-    学習の方法の名前, 決めた行動, 空の定義の場所のエラーが, 出力先を作る
-    前に止まることを確かめる関数 (ML-Found と Gymnasium が無ければ飛ばす)
+    学習の方法の名前, 空間に合わない守り, 空の定義の場所のエラーが, 出力
+    先を作る前に止まることを確かめる関数 (ML-Found と Gymnasium が無ければ
+    飛ばす)
 
     Parameters
     ----------
@@ -347,14 +351,14 @@ def test_policy_config_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 知らない方法, 番号で選ぶ行動で決めた行動が無い, 定義の場所が空
+    # 知らない方法, 行動の数を超える選んでよい行動, 定義の場所が空
     for name in TRAINING:
         pytest.importorskip(name)
     project = tmp_path / "project"
     make_project(policy_problem("CartPole-v1"), project)
     for override, words in (("algorithm=ppo", "知らない方法"),
-                            ("guards.fallback_action=null",
-                             "guards.fallback_action"),
+                            ("guards.allowed_actions=[0,5]",
+                             "config の guards を直してください"),
                             ("model.spec=null",
                              "model.spec に定義の場所を書いてください")):
         done = subprocess.run([sys.executable, "train.py", override],
@@ -689,3 +693,189 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
             want["status"], want["reasons"]
         )
         assert got["action"] == pytest.approx(want["action"], abs=1e-5)
+
+
+# 連続の行動の範囲と止める条件の答え (関節が 6 つのアームと, 手先の位置
+# の 3 つの要素)
+ARM = ("# 関節ごとの速さ\n行動の下限: -1, -1, -1, -1, -1, -1\n"
+       "行動の上限: 1, 1, 1, 1, 1, 1",
+       "# 手先が作業台の外\n観測の下限: -0.5, -0.5, 0\n"
+       "観測の上限: 0.5, 0.5, 0.8")
+
+# 番号でも値でもない決めた行動の答え
+UNREAD = "アームを元の位置に戻す"
+
+
+def arm_problem() -> dict:
+    """
+    自作の環境で, 連続の行動の範囲と 3 つの要素の止める条件を答えた方策の
+    問題の設定を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        決めた行動を番号でも値でもない文で答えた問題の設定
+    """
+    # 行動の範囲, 止める条件, 決めた行動を答え直す
+    limits, stop = ARM
+    problem = answer(policy_problem(), f"{PART}.policy.action_limits", limits)
+    problem = answer(problem, f"{PART}.policy.stop", stop)
+    problem = answer(problem, f"{PART}.policy.fallback_action", UNREAD)
+
+    return problem
+
+
+def test_policy_unread_fallback(tmp_path: Path) -> None:
+    """
+    決めた行動が番号でも値でもない文なら, 止める動きで書き出し, 答えの文
+    と直し方を config と README に書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # config は止める動きで, 答えの文と直し方をコメントに
+    problem = answer(policy_problem("CartPole-v1"),
+                     f"{PART}.policy.fallback_action", UNREAD)
+    assert [item for item in check(problem) if item["level"] == "error"] == []
+    project = tmp_path / "project"
+    make_project(problem, project)
+    path = project / "configs" / "default" / "train.yaml"
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert config["guards"]["fallback"] == "stop"
+    assert config["guards"]["fallback_action"] is None
+    text = path.read_text(encoding="utf-8")
+    assert f"決めた行動 (問題): {UNREAD}" in text
+    assert "stop (止める) で書き出した" in text
+
+    # README も同じ扱いを書き, 学習のスクリプトは答えを持つ
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "外れたときの動きは `stop` (止める)" in readme
+    assert f"答えの決めた行動「{UNREAD}」は番号でも値でもなく" in readme
+    script = (project / "train.py").read_text(encoding="utf-8")
+    assert 'FALLBACK = "action"' in script
+    assert f'FALLBACK_ACTION = "{UNREAD}"' in script
+
+    # 番号の決めた行動はそのまま action. 空の決めた行動は action のまま
+    # で, 空間で扱いが決まることを README に書く
+    for value, fallback, words in (
+        ("1", "action", None), (None, "action", "決めた行動が空なので")
+    ):
+        problem = answer(policy_problem("CartPole-v1"),
+                         f"{PART}.policy.fallback_action", value)
+        place = tmp_path / f"project_{value}"
+        make_project(problem, place)
+        config = yaml.safe_load((place / "configs" / "default" / "train.yaml")
+                                .read_text(encoding="utf-8"))
+        assert config["guards"]["fallback"] == fallback
+        readme = (place / "README.md").read_text(encoding="utf-8")
+        assert "番号でも値でもなく" not in readme
+        assert (words is None) or words in readme
+
+
+def test_policy_env_spaces(tmp_path: Path) -> None:
+    """
+    自作の環境の雛形の観測と行動の空間が, 安全上の制約の答えの要素の数に
+    合うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 連続の行動 6 要素と観測 3 要素, 選んでよい番号の最大が 4, 見本の
+    # 答え (観測 2 要素と番号 3 つ)
+    numbered = answer(policy_problem(), f"{PART}.policy.action_limits",
+                      "選んでよい行動の番号: 0, 4")
+    cases = ((arm_problem(), "OBS_DIM = 3", "shape=(6,)"),
+             (numbered, "OBS_DIM = 2", "spaces.Discrete(5)"),
+             (policy_problem(), "OBS_DIM = 2", "spaces.Discrete(3)"))
+    for index, (problem, obs, action) in enumerate(cases):
+        project = tmp_path / f"project_{index}"
+        make_project(problem, project)
+        env = (project / "env.py").read_text(encoding="utf-8")
+        ast.parse(env)
+        assert obs in env and action in env, env
+        assert all(len(line) <= 79 for line in env.splitlines())
+
+    # Gymnasium があれば, 作った環境の空間と 1 歩の観測の形を見る
+    gymnasium = pytest.importorskip("gymnasium")
+    sys.path.insert(0, str(tmp_path / "project_0"))
+    try:
+        from env import ProjectEnv
+        made = ProjectEnv()
+        observation, _ = made.reset(seed=0)
+        assert observation.shape == (3,)
+        assert isinstance(made.action_space, gymnasium.spaces.Box)
+        assert made.action_space.shape == (6,)
+        result = made.step(made.action_space.sample())
+        assert result[0].shape == (3,)
+    finally:
+        sys.path.remove(str(tmp_path / "project_0"))
+        sys.modules.pop("env", None)
+
+
+@pytest.mark.parametrize("case", ["cartpole_text", "arm_text",
+                                  "cartpole_blank"])
+def test_policy_unread_fallback_training(tmp_path: Path, case: str) -> None:
+    """
+    決めた行動が番号でも値でもない文か空の問題でも, 書き出した雛形が書き
+    換えずに学べ, 方策パッケージを止める動きで書き出して, 答えと違うことを
+    train.log とガードレール指標の表に残すことを確かめる関数 (PyTorch,
+    ML-Found, Gymnasium が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        CartPole で文の決めた行動, 自作の環境で連続の行動のアームと文の
+        決めた行動, CartPole で空の決めた行動
+
+    Returns
+    ----------
+    None
+    """
+    # 書き出しと学習
+    for name in TRAINING:
+        pytest.importorskip(name)
+    problem = {
+        "cartpole_text": answer(policy_problem("CartPole-v1"),
+                                f"{PART}.policy.fallback_action", UNREAD),
+        "arm_text": arm_problem(),
+        "cartpole_blank": answer(policy_problem("CartPole-v1"),
+                                 f"{PART}.policy.fallback_action", None),
+    }[case]
+    project = tmp_path / "project"
+    make_project(problem, project)
+    run = train(project)
+
+    # 方策パッケージは止める動き. 答えと違うことを記録と表の説明に
+    spec = json.loads((run / "policy" / "policy.json")
+                      .read_text(encoding="utf-8"))
+    assert spec["guards"]["fallback"]["kind"] == "stop"
+    answered = "action" + ("" if case == "cartpole_blank"
+                           else f" ({UNREAD})")
+    words = f"問題の設定の答えは {answered} です"
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert words in log
+    table = json.loads((run / "evaluations" / "guarded_episodes.json")
+                       .read_text(encoding="utf-8"))
+    assert words in table["description"]
+    assert "guards.fallback を action にする" in table["description"]
+    if case == "arm_text":
+        assert spec["action_space"]["shape"] == [6]
+        assert spec["observation_space"]["shape"] == [3]
