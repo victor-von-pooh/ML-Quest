@@ -238,7 +238,7 @@ class MaskTrainer(Trainer):
         Returns
         ----------
         metrics: dict
-            背景を除いたクラスの IoU の平均 (iou)
+            背景を除いたクラスの IoU の平均 (iou と, 同じ値の miou)
         """
         # 検証用の分割の正解に背景しか無い場合の警告 (IoU は全て 1 に)
         present = self.counts[2, self.foreground].sum()
@@ -249,8 +249,10 @@ class MaskTrainer(Trainer):
             )
             self.warned = True
 
-        # 最良のモデルの選びは検証の段階の値 (valid/iou)
-        metrics = {"iou": mean_iou(self.counts, self.foreground)}
+        # 最良のモデルの選びは検証の段階の値 (valid/iou か valid/miou).
+        # 背景を除くクラスの平均は文献の mIoU なので, 同じ値を両方の名前で
+        mean = mean_iou(self.counts, self.foreground)
+        metrics = {"iou": mean, "miou": mean}
 
         return metrics
 

@@ -660,7 +660,7 @@ METRICS = [
     {"value": "iou", "label": metric_label("iou", "大きいほど良い"),
      "better": "higher",
      "note": "予測した領域と正解の領域の重なりを、2 つを合わせた領域で"
-             "割った値。背景を除くクラスで平均。0 から 1。",
+             "割った値。背景を除くクラスで平均 (mIoU と同じ値)。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["mask"]}]},
     {"value": "chamfer", "label": metric_label(
          "chamfer", "小さいほど良い"
@@ -702,9 +702,12 @@ METRICS = [
                "recorded": False}]},
     {"value": "miou", "label": metric_label("miou", "大きいほど良い"),
      "better": "higher",
-     "note": "クラスごとに、予測と正解が重なった点の数を、どちらかに入った"
-             "点の数で割り (IoU)、クラスで平均した値。0 から 1。",
-     "fits": [{"role": "predict", "kinds": ["point_labels"],
+     "note": "クラスごとに、予測と正解が重なった画素か点の数を、どちらかに"
+             "入った数で割り (IoU)、クラスで平均した値。画像の領域では背景 "
+             "(値 0) のクラスを除いて平均し、IoU と同じ値になります。0 から "
+             "1。",
+     "fits": [{"role": "predict", "kinds": ["mask"]},
+              {"role": "predict", "kinds": ["point_labels"],
                "recorded": False}]},
     {"value": "map", "label": metric_label("map", "大きいほど良い"),
      "better": "higher",

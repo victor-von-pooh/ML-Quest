@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import importlib.util
 import json
@@ -755,6 +756,53 @@ def test_mask_background(tmp_path: Path) -> None:
     assert foreground == [1]
     assert unnamed == [2]
     assert lookup.tolist() == [0, 1]
+
+
+def test_mask_miou(tmp_path: Path) -> None:
+    """
+    画像の領域で最良を選ぶ指標に mIoU を選ぶと, valid/miou で最良の
+    モデルを選び, 学習の記録に IoU と同じ値で残ることを確かめる関数
+    (ML-Found と PyTorch が無ければ学習は飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 監視は valid/miou で, 大きいほど良い
+    paths = write_datasets(tmp_path / "datasets")
+    problem = answer(kind_problem("mask"), "ml.parts.0.evaluation.metric",
+                     "miou")
+    problem = attach_data(problem, str(paths["mask"]))
+    assert project_error(problem) is None
+    project = tmp_path / "project"
+    make_project(problem, project)
+    config = yaml.safe_load((project / "configs/default/train.yaml")
+                            .read_text(encoding="utf-8"))
+    assert (config["trainer"]["monitor"], config["trainer"]["mode"]) == (
+        "valid/miou", "max"
+    )
+    for name in TRAINING:
+        pytest.importorskip(name)
+
+    # 検証の記録の mIoU は背景を除く IoU の平均と同じ値. クラスごとの IoU
+    # はテスト用の評価に行ごとに残る
+    train(project)
+    runs = sorted((project / "outputs").glob("*/*/*/history.csv"))
+    assert len(runs) == 1
+    with open(runs[0], encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert rows and all(row["valid/miou"] == row["valid/iou"] != ""
+                        for row in rows)
+    table = json.loads((runs[0].parent / "evaluations" / "test_iou.json")
+                       .read_text(encoding="utf-8"))
+    assert [row["class"] for row in table["rows"]] == [
+        "background", "circle", "square", "mean"
+    ]
 
 
 def test_items_spec_weights(tmp_path: Path) -> None:
