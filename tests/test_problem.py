@@ -1044,15 +1044,20 @@ def test_decision_choices() -> None:
     None
     """
     # 欄は型ごとの損得の項目と選んで書く項目のちょうど全て (列の予測は
-    # 配る判断, 値段の判断, 発注の判断の他, 効果の見積もりは配る判断だけ,
-    # 価格の最適化は値段の判断だけ, 需要の予測と発注は発注の判断だけ.
-    # ML-Inference の検索の推論パッケージの判断 (search) はどの役割でも
-    # 選べない)
+    # 配る判断, 値段の判断, 発注の判断の他. 位置を決めて動かす判断は
+    # 回帰だけ. 効果の見積もりは配る判断だけ, 価格の最適化は値段の判断
+    # だけ, 需要の予測と発注は発注の判断だけ. ML-Inference の検索の推論
+    # パッケージの判断 (search) はどの役割でも選べない)
     problem = example_problem("解約の引き止め")
     item = next(q for q in questions(problem) if q["id"] == "action.decision")
     kinds = {choice["value"]: choice for choice in item["choices"]}
     assert set(kinds) == set(DECISION_FIELDS) - {"treat", "price", "order",
-                                                 "search"}
+                                                 "search", "move"}
+    problem = answer(problem, "ml.parts.0.task", "regression")
+    item = next(q for q in questions(problem) if q["id"] == "action.decision")
+    kinds |= {choice["value"]: choice for choice in item["choices"]}
+    assert "move" in kinds
+    problem = example_problem("解約の引き止め")
     effect = [("role", "effect"), ("collect", "log")]
     for key, value in effect:
         problem = answer(problem, f"ml.parts.0.{key}", value)

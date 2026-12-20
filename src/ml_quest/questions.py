@@ -252,6 +252,9 @@ ROLES = [
      "人が解釈できるグループに分ける。顧客のグループ分け)"},
     {"value": "effect", "label": f"{ROLE_NAMES['effect']} (行動したときと"
      "しないときの差。誰に行動するか)"},
+    {"value": "act", "label": f"{ROLE_NAMES['act']} (画像、指示の文、"
+     "センサーの値から次の動作を決める方策。模倣学習、強化学習。例: "
+     "アームのピックアンドプレイス)"},
 ]
 
 # 1 件の単位
@@ -314,6 +317,9 @@ OUTPUTS = [
     {"value": "ranking", "label": OUTPUT_NAMES["ranking"], "roles": ["rank"]},
     {"value": "cluster", "label": OUTPUT_NAMES["cluster"], "roles": ["group"]},
     {"value": "effect", "label": OUTPUT_NAMES["effect"], "roles": ["effect"]},
+    {"value": "action",
+     "label": f"{OUTPUT_NAMES['action']} (次の動作か、先の数ステップ分の"
+     "動作の列)", "roles": ["act"]},
 ]
 
 # 正解の出どころ
@@ -333,8 +339,8 @@ TARGET_SOURCES = [
     {"value": "instruction", "label": "指示 (プロンプト) と例"},
 ]
 
-# 正解の種類 (予測と生成で問う. roles は合う役割. inputs は出力の形と
-# 同じく合う入力の種類)
+# 正解の種類 (予測, 生成, 観測から動作を決める役割で問う. roles は合う
+# 役割. inputs は出力の形と同じく合う入力の種類)
 TARGET_KINDS = [
     {"value": "column", "label": "表の列 (クラスか値。時刻をずらして作る先の"
      "値も)", "roles": ["predict"]},
@@ -360,6 +366,9 @@ TARGET_KINDS = [
     {"value": "demand", "label": "予測期間の需要 (商品ごとの日ごとの販売数"
      "の記録から、予測期間の売れる数の合計を分位点で)",
      "roles": ["predict"]},
+    {"value": "action", "label": f"{OUTPUT_NAMES['action']} (時刻ごとの"
+     "動作の列。関節の角度、グリッパーの開閉。模倣学習では、デモンスト"
+     "レーションの動作が正解)", "roles": ["act"]},
 ]
 
 # 作り方 (どれも学習する. 既製のモデルは, 重みを元に学ぶ作り方で使う)
@@ -405,7 +414,7 @@ TERMS_WHEN = [*DECIDED, {"none": [{"id": "action.decision.type",
 # 損の単位を問う場合 (損得の値がある意思決定の型)
 LOSS_UNIT_WHEN = [*DECIDED, {"id": "action.decision.type",
                              "in": ["quantity", "select", "triage",
-                                    "order"]}]
+                                    "move", "order"]}]
 
 # 行動の言い方の頭に書く助詞. 例えば「30 本を読む」の「を」. 「の」は,
 # 「30 本の要旨を読む」のように, 数の後ろに目的語を続ける言い方
@@ -520,6 +529,18 @@ DECISION_TYPES = [
           "label": f"{FIELDS['false_alarm_cost']} (空振り)"},
          {"key": "capacity", "required": False,
           "label": f"{FIELDS['capacity']} (任意)"},
+     ]},
+    {"value": "move",
+     "label": f"{DECISION_TYPE_NAMES['move']} (予測した座標へアームを"
+              "動かす。つかむ位置、置く位置)",
+     "fits": [{"role": "predict", "kinds": ["column"],
+               "tasks": ["regression"]}], "fields": [
+         {"key": "tolerance", "required": True,
+          "label": f"{FIELDS['tolerance']} (正解の座標からの距離。座標と"
+                   "同じ単位の正の数。つかむ位置、置く位置のどちらでも同じ)"},
+         {"key": "failure_cost", "required": True,
+          "label": f"{FIELDS['failure_cost']} (つかみ直す手間、落として"
+                   "壊す損など。正の数)"},
      ]},
     {"value": "none",
      "label": f"{DECISION_TYPE_NAMES['none']} (人が予測を見て決める)",
@@ -649,7 +670,8 @@ METRICS = [
                          "demand", "point_labels", "boxes", "position",
                          "structured"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
-              {"role": "effect", "policy": False}]},
+              {"role": "effect", "policy": False},
+              {"role": "act", "kinds": ["action"]}]},
     {"value": "loss", "label": metric_label(
          "loss", "評価のエピソードの報酬の和の平均の符号を反転した値。"
          "小さいほど良い"
@@ -1003,7 +1025,12 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "課題から見た、機械学習の最後の出力。正解が 1 つに決まるなら"
              "「予測する」(訳や要約のように多くの答えが許されるなら「生成する」)"
              "。時間のかかる今の処理を速くするなら、「予測する」か「生成する」を"
-             "選び、正解の出どころを今の処理の出力にします。1 つの段に書ける"
+             "選び、正解の出どころを今の処理の出力にします。画像や指示の文"
+             "を見てアームなどの動作を決めるなら「観測から動作を決める」です"
+             "。ただし雛形はまだ無く、書き出すときは回り道を案内します。環境を"
+             " Python で書いて強化学習で学ぶ方策だけは、「効果を見積もる」で"
+             "「機械学習が続けて自分で行動を選びますか」に「はい」と答えると、"
+             "今も書き出せます。1 つの段に書ける"
              "役割は 1 つです。役割が 2 つ以上あるなら、上の「段を足す」を"
              "押して段を増やし、段ごとに答えます。"},
     {"id": f"{PART}.unit", "section": 5, "kind": "choice", "required": True,
@@ -1052,15 +1079,15 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.target.kind", "section": 5, "kind": "choice",
      "required": True,
      "when": [USES_ML, {"id": f"{PART}.role",
-                        "in": ["predict", "generate"]}],
+                        "in": ["predict", "generate", "act"]}],
      "choices": TARGET_KINDS, "title": "正解 (出力) の種類は何ですか",
      "help": "表の列なら、続けて目的変数とタスクを問います。正解が表にまだ無"
              "く、時刻をずらして作る値 (3 日後の降水量など) も「表の列」を選"
              "びます。元の列 (降水量) を目的変数にして時系列の予測で何期先かを"
              "答えると、データの分析の段階で先の値の列を作ります。"
              "バウンディングボックス、点ごとのクラス、座標、構造化された生成物"
-             "は、雛形がまだ無いので、書き出すときに今できる回り道を案内し"
-             "ます。"},
+             "、行動は、雛形がまだ無いので、書き出すときに今できる回り道を"
+             "案内します。"},
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
@@ -1428,7 +1455,9 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "量を決める: 1 単位足りないときの損と余ったときの損。対象を選ぶ: "
              "当たり 1 件の価値、行動 1 件の費用、行動で防げる割合 (仮定)、"
              "件数か費用の上限。振り分ける: 見逃しの損と空振りの損、回せる件数"
-             " (例: 傘を持たずに濡れる損と、持って行って使わない手間)。人が予測"
+             " (例: 傘を持たずに濡れる損と、持って行って使わない手間)。位置を"
+             "決めて動かす: 成功とみなすずれの上限と、失敗したときの損 "
+             "(座標の列を回帰で当てる場合)。人が予測"
              "を見て決めるなら「意思決定しない」。出力を他の仕組みに渡すだけ"
              "で、この問題では行動を決めない場合も「意思決定しない」。段に分け"
              "た問題では、損得は最終の答えを決める段の出力に当てはめ、前の段は"

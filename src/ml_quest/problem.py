@@ -52,7 +52,8 @@ LEGACY_KEYS = {
 
 # 意思決定の型ごとの損得と制約の項目 (True は要る項目. ML-Inference の形).
 # search は ML-Inference の検索の推論パッケージの判断の形で, 問いの選択肢
-# (DECISION_TYPES) には無い
+# (DECISION_TYPES) には無い. move は ML-Inference にまだ無く, 雛形も無い
+# ので, 書き出すときに止める
 DECISION_FIELDS = {
     "quantity": {"under_cost": True, "over_cost": True, "stock": False,
                  "step": False},
@@ -60,6 +61,7 @@ DECISION_FIELDS = {
                "budget": False, "budget_cost": False},
     "triage": {"miss_cost": True, "false_alarm_cost": True,
                "capacity": False},
+    "move": {"tolerance": True, "failure_cost": True},
     "none": {},
     "treat": {"budget": True},
     "price": {"candidates": True, "max_change": True},
@@ -78,7 +80,7 @@ DECISION_MINIMUMS = {
     "cost": 0, "budget": 0, "budget_cost": 0, "miss_cost": 0,
     "false_alarm_cost": 0, "capacity": 0, "max_change": 0,
     "shortage_cost": 0, "holding_cost": 0, "max_order": 0, "k": 1,
-    "max_latency_ms": 0,
+    "max_latency_ms": 0, "tolerance": 0, "failure_cost": 0,
 }
 DECISION_INTEGERS = ("budget", "capacity", "k")
 
@@ -110,7 +112,8 @@ NOT_NUMBERS = {"nan", "inf", "+inf", "-inf", "infinity", "-infinity"}
 # 意思決定の型の名前
 DECISION_NAMES = {
     "quantity": "量を決める", "select": "対象を選ぶ",
-    "triage": "振り分ける", "none": "意思決定しない",
+    "triage": "振り分ける", "move": "位置を決めて動かす",
+    "none": "意思決定しない",
     "treat": "効果の上位から配る", "price": "利益が最も大きい値段を選ぶ",
     "order": "損の比で発注の数を決める",
     "search": "近い順に上位 K 件を返す",
