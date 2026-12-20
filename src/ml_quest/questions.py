@@ -685,15 +685,15 @@ METRICS = [
          "average_precision", "大きいほど良い"
      ),
      "better": "higher",
-     "note": "異常の度合いの高い順に並べたときの、precision と recall の"
-             "曲線の下の面積。average precision とも呼びます。",
+     "note": "異常スコアの高い順に並べたときの、precision と recall の曲線"
+             "の下の面積。average precision とも呼びます。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "precision_at_k", "label": metric_label(
          "precision_at_k", f"K は{FIELDS['capacity']}。大きいほど良い"
      ),
      "better": "higher",
-     "note": "異常の度合いの高い順の上位 K 件のうち、本当に異常だった行の"
-             "割合。",
+     "note": "異常スコアの高い順の上位 K 件のうち、本当に異常だった行の割"
+             "合。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "recall_at_k", "label": metric_label("recall_at_k", "大きいほど良い"),
      "better": "higher",
