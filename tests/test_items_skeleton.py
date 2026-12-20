@@ -290,18 +290,14 @@ def test_items_refused() -> None:
     ----------
     None
     """
-    # 生成の点群, その他の指標, 文の正解
+    # 生成の点群, 文の正解
     generate = answer(kind_problem("point_cloud"), "ml.parts.0.role",
                       "generate")
     generate = answer(generate, "ml.parts.0.output", "shape")
-    other = answer(kind_problem("mask"), "ml.parts.0.evaluation.metric",
-                   "other")
-    other = answer(other, "ml.parts.0.evaluation.name", "dice")
-    other = answer(other, "ml.parts.0.evaluation.better", "higher")
     text = answer(kind_problem("mask"), "ml.parts.0.target.kind", "text")
     text = answer(text, "ml.parts.0.output", "text")
     text = answer(text, "ml.parts.0.evaluation.metric", "cer")
-    for problem, words in ((generate, "まだ扱えません"), (other, "その他"),
+    for problem, words in ((generate, "まだ扱えません"),
                            (text, "まだ扱えません")):
         message = project_error(problem)
         assert message is not None and words in message, message

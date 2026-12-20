@@ -183,18 +183,23 @@ def test_finding_when_settled() -> None:
     ----------
     None
     """
-    # 書き出せる見本は None. 指標をその他にすると指標の問いに結ぶ
+    # 書き出せる見本と, 指標をその他にした見本は None (その他の指標は
+    # 置き換えの指標で書き出す)
     assert project_finding(example_problem("総菜を作る量")) is None
-    problem = example_problem("解約の引き止め")
+    other = example_problem("解約の引き止め")
     for key, value in (("ml.parts.0.evaluation.metric", "other"),
                        ("ml.parts.0.evaluation.name", "f1"),
                        ("ml.parts.0.evaluation.better", "higher")):
-        problem = answer(problem, key, value)
+        other = answer(other, key, value)
+    assert project_finding(other) is None
+
+    # 効果の見積もりで作り方を既製の重みにすると作り方の問いに結ぶ
+    problem = answer(example_problem(COUPON), METHOD, "head")
     item = project_finding(problem)
     message = project_error(problem)
     assert item is not None and message is not None
-    assert item["id"] == "ml.parts.0.evaluation.metric"
-    assert item["message"] == message + "。"
+    assert item["id"] == METHOD
+    assert item["message"] == message
     # 渡した check の結果を使っても同じ
     assert project_finding(problem, check(problem)) == item
 

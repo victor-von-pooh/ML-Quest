@@ -1392,14 +1392,16 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": True, "when": TRAINED, "choices": METRICS,
      "title": "最も良いモデルを何で選びますか",
      "help": "検証用の分割で見て、最も良いモデルを選ぶ指標 (学習の loss の"
-             "種類はモデルの作成・選定と学習・評価の段階で決める)。候補に無ければその他。"},
+             "種類はモデルの作成・選定と学習・評価の段階で決める)。候補に無け"
+             "ればその他。その他の指標は書き出す学習のスクリプトが記録しない"
+             "ので、最良のモデルは候補の先頭の指標で選びます。"},
     {"id": f"{PART}.evaluation.name", "section": 8, "kind": "text",
      "required": True,
      "when": [*TRAINED, {"id": f"{PART}.evaluation.metric",
                          "equals": "other"}],
      "title": "その指標の名前は何ですか",
-     "help": "学習の記録の名前 (空白と / は使えない)。検証用の分割の値 valid/<名前> を監視する指標として渡します。例: f"
-             "1、map50。"},
+     "help": "学習の記録の名前 (空白と / は使えない)。書き出す学習のプロ"
+             "ジェクトの README と config に残します。例: f1、map50。"},
     {"id": f"{PART}.evaluation.better", "section": 8, "kind": "choice",
      "required": True,
      "when": [*TRAINED, {"id": f"{PART}.evaluation.metric",

@@ -282,7 +282,8 @@ def test_column_handoff_unchanged() -> None:
                                "role": "predict", "target_kind": "column",
                                "example": None, "project_model_spec": None}
     assert stages["training"] == {"metric": "mae", "monitor": "valid/mae",
-                                  "mode": "min", "role": "predict",
+                                  "mode": "min", "other": None,
+                                  "role": "predict",
                                   "target_kind": "column"}
     assert stages["inference"] == {
         "decision": {"type": "quantity", "under_cost": 200,
@@ -335,7 +336,7 @@ def test_point_cloud_handoff() -> None:
     stages = handoff(problem)
     assert stages["training"] == {"metric": "chamfer",
                                   "monitor": "valid/chamfer", "mode": "min",
-                                  "role": "predict",
+                                  "other": None, "role": "predict",
                                   "target_kind": "point_cloud"}
     assert stages["part"]["target_process"] == {"name": "今の再構成",
                                                 "settings": "細かさ 1 mm"}
@@ -514,8 +515,8 @@ def test_parts_shape() -> None:
 
 def test_other_metric(tmp_path: Path) -> None:
     """
-    最良を選ぶ指標のその他が, 名前と向きで監視する指標として渡り, バージョン 1 の
-    ファイルでは知らない指標になることを確かめる関数
+    最良を選ぶ指標のその他が, 置き換えの指標の監視と名前と向きとして渡り,
+    バージョン 1 のファイルでは知らない指標になることを確かめる関数
 
     Parameters
     ----------
@@ -536,10 +537,10 @@ def test_other_metric(tmp_path: Path) -> None:
     assert errors_of(problem) == []
     training = handoff(problem)["training"]
     assert (training["metric"], training["monitor"], training["mode"]) == (
-        "f1", "valid/f1", "max"
+        "accuracy", "valid/accuracy", "max"
     )
-    with pytest.raises(ValueError, match="その他"):
-        make_project(problem, Path("/nonexistent-ml-quest-project"))
+    assert training["other"] == {"name": "f1", "better": "higher"}
+    assert project_error(problem) is None
 
     # 空白と / のある名前はエラー
     spaced = answer(problem, "ml.parts.0.evaluation.name", "f 1")
@@ -686,16 +687,12 @@ def test_project_error() -> None:
     assert project_error(example_problem("総菜を作る量")) is None
     assert project_error(v1_problem()) is None
 
-    # 列の予測でない役割, その他の指標, 渡せない問題の設定
-    other = answer(example_problem("解約の引き止め"),
-                   "ml.parts.0.evaluation.metric", "other")
-    other = answer(other, "ml.parts.0.evaluation.name", "f1")
-    other = answer(other, "ml.parts.0.evaluation.better", "higher")
+    # 列の予測でない役割, 渡せない問題の設定
     plain = example_problem("総菜を作る量")
     plain["ml"]["parts"][0]["role"] = "translate"
     for problem, words in (
         (role_problem("effect", ROLE_ANSWERS["effect"]), "表の列"),
-        (other, "その他"), (plain, "直すところ"),
+        (plain, "直すところ"),
     ):
         message = project_error(problem)
         assert message is not None and words in message

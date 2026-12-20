@@ -341,7 +341,8 @@ def test_anomaly_handoff() -> None:
     assert stages["model"]["example"] is None
     assert model_example(problem) is None
     assert stages["training"] == {"metric": None, "monitor": None,
-                                  "mode": None, "role": "predict",
+                                  "mode": None, "other": None,
+                                  "role": "predict",
                                   "target_kind": "anomaly"}
 
     # 列の予測の受け渡しは異常の検知の値を持たない
