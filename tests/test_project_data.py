@@ -517,7 +517,8 @@ EXPORTABLE_IDS = {
     "ml.parts.0.consumer", "ml.parts.0.downstream",
     "ml.parts.0.evaluation.link", "ml.parts.0.evaluation.current",
     "verification.method",
-    "verification.backtest", "verification.trial", "verification.success",
+    "verification.backtest", "verification.holdout", "verification.trial",
+    "verification.success",
     "operation.review", "operation.approver", "operation.stop",
     "operation.remeasure",
 }

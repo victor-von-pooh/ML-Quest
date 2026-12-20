@@ -442,13 +442,18 @@ def choice_fits(problem: dict, choice: dict) -> bool:
         問題の設定
     choice: dict
         選択肢 (roles か fits を持てば絞る. roles を持つものは inputs でも
-        絞る)
+        絞る. when を持てば, 問いの when と同じ条件で絞る)
 
     Returns
     ----------
     fits: bool
         合うか (答えていない項目では絞らない)
     """
+    # 問いと同じ形の条件 (確認の方法を入れたデータの種類で絞るなど)
+    if "when" in choice and not applies(problem, choice):
+        fits = False
+        return fits
+
     # 答えた項目だけでの比較
     answers = {"role": get_value(problem, f"{PART}.role"),
                "kinds": get_value(problem, f"{PART}.target.kind"),

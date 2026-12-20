@@ -270,6 +270,16 @@ UNITS = [
 INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
                  "excel": "table", "capture": "capture"}
 
+# 時刻の列を持たないデータ (画像, 文, 音声, 点群のファイルと多視点の撮影の
+# 読み込み). 1 件がファイルなので, 時刻の順に並べて分けられない
+UNTIMED_DATA = [{"id": "data.loader",
+                 "in": [*CONTENT_LOADERS, "capture"]}]
+
+# 表の読み込み (時刻の列を持ちうる)
+TABLE_DATA = [{"id": "data.loader",
+               "in": [name for name, kind in INPUT_LOADERS.items()
+                      if kind == "table"]}]
+
 # 入力の種類の名前 (選択肢が入れたデータに合わないときの文に使う)
 INPUT_NAMES = {"table": "表", "image": "画像", "text": "文",
                "audio": "音声", "pointcloud": "点群",
@@ -797,6 +807,26 @@ SPLITS = [
      "grouped": True},
     {"value": "none", "label": f"{SPLIT_NAMES['none']} (全て学習用)",
      "grouped": False},
+]
+
+# 効果の確認の方法 (9 の節). when は選べる条件 (問いの when と同じ形).
+# 過去の期間で比べる方法は, 時刻の列を持たないデータでは選べない. まとまり
+# で確かめる方法は, 表形式のデータでは選べない. データを入れる前と, 種類の
+# 決まらない読み込みでは全てを選べる. split はその方法に合う分割 (SPLITS
+# の値) の既定. データの分析で決まった分割が違えば, 確認が注意を出す
+VERIFICATIONS = [
+    {"value": "backtest", "label": "過去のデータでバックテストする",
+     "when": [{"none": UNTIMED_DATA}]},
+    {"value": "holdout",
+     "label": "学習に使わないまとまり (別の部屋、別の建物、別の写真の"
+              "集まり) で確かめる",
+     "when": [{"none": TABLE_DATA}], "split": "group"},
+    {"value": "trial", "label": "実際に試す"},
+    {"value": "both", "label": "両方 (バックテストしてから試す)",
+     "when": [{"none": UNTIMED_DATA}]},
+    {"value": "holdout_both",
+     "label": "両方 (まとまりで確かめてから試す)",
+     "when": [{"none": TABLE_DATA}], "split": "group"},
 ]
 
 # バージョン 1 のファイルで書ける指標
@@ -1487,27 +1517,39 @@ QUESTIONS: list[dict[str, Any]] = [
 
     # 9. 確認の方法
     {"id": "verification.method", "section": 9, "kind": "choice",
-     "required": True, "when": USES_ML,
-     "choices": [
-         {"value": "backtest", "label": "過去のデータでバックテストする"},
-         {"value": "trial", "label": "実際に試す"},
-         {"value": "both", "label": "両方 (バックテストしてから試す)"},
-     ],
+     "required": True, "when": USES_ML, "choices": VERIFICATIONS,
      "title": "効果をどう確かめますか",
-     "help": "行動が結果を変える判断 (引き止めなど) は、過去のデータからは効果が分からないので、試すことが必要です。"},
+     "help": "行動が結果を変える判断 (引き止めなど) は、過去のデータからは"
+             "効果が分からないので、試すことが必要です。時刻の無いデータ "
+             "(部屋ごとの点群、写真の集まりなど) では、過去の期間の代わりに"
+             "、学習に使わないまとまりで確かめます。"},
     {"id": "verification.backtest", "section": 9, "kind": "text",
      "required": True,
-     "when": [USES_ML,
+     "when": [USES_ML, {"none": UNTIMED_DATA},
               {"id": "verification.method", "in": ["backtest", "both"]}],
      "title": "どの期間でバックテストしますか",
      "help": "今のやり方と損を比べる過去の期間です。時刻の順で分けた最後の期"
              "間 (テスト用) と同じでよければ、そう書きます。テスト用より長い"
              "期間で比べたいときは、その期間を書きます。例: テスト用と同じ期間"
              "、過去 3 か月。"},
+    {"id": "verification.holdout", "section": 9, "kind": "text",
+     "required": True,
+     "when": [USES_ML, {"none": TABLE_DATA},
+              {"id": "verification.method",
+               "in": ["holdout", "holdout_both"]}],
+     "title": "学習に使わないまとまりはどれですか",
+     "help": "同じ部屋や同じ写真の集まりの中で学習用とテスト用に分けると、"
+             "似たものを覚えて当てるだけになり、評価が実際より良く出ます。"
+             "まとまりごと学習から外して確かめると、見たことのないまとまり"
+             "に使うときの精度に近い値が出ます (hold-out、group k-fold、"
+             "leave-one-group-out と同じ考え方)。データの分析で、まとまり"
+             "ごとに分けます。例: 部屋 3 つ、建物 1 棟、別の日に撮った写真の"
+             "集まり。"},
     {"id": "verification.trial", "section": 9, "kind": "text",
      "required": True,
      "when": [USES_ML,
-              {"id": "verification.method", "in": ["trial", "both"]}],
+              {"id": "verification.method",
+               "in": ["trial", "both", "holdout_both"]}],
      "title": "どこで、どれだけの期間試しますか",
      "help": "例: 1 店で 4 週間。"},
     {"id": "verification.success", "section": 9, "kind": "text",

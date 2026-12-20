@@ -97,6 +97,12 @@ def kind_problem(kind: str) -> dict:
                        *KIND_ANSWERS[kind]]:
         problem = answer(problem, f"ml.parts.0.{key}", value)
 
+    # 画像と撮影には時刻が無いので, 期間のバックテストでなくまとまりで
+    # 確かめる
+    problem = answer(problem, "verification.method", "holdout_both")
+    problem = answer(problem, "verification.holdout",
+                     "別の日に撮った写真の集まり")
+
     return problem
 
 
