@@ -326,7 +326,7 @@ METHODS = [{"value": value, "label": name}
 
 # 既製のモデルの重みを元に学ぶ作り方と, 画面の文に並べる名前
 BASED_METHODS = ("head", "partial", "finetune")
-BASED_TEXT = "、".join(f"「{METHOD_NAMES[value]}」"
+BASED_TEXT = "".join(f"「{METHOD_NAMES[value]}」"
                       for value in BASED_METHODS)
 
 # 効果の見積もりの役割の場合だけの問い

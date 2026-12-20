@@ -2963,9 +2963,9 @@ def retired_method_message(problem: dict) -> Optional[str]:
                     "モデルの作成・選定の段階で選びます。ここで答えた既製の"
                     "モデルの出どころ、名前、重みは使いません。")
     else:
-        message += ("この役割で今書き出せる作り方は"
-                    f"「{METHOD_NAMES['scratch']}」だけなので、"
-                    f"「{METHOD_NAMES['scratch']}」を選んでください。"
+        message += ("この役割で今書き出せるのは"
+                    f"「{METHOD_NAMES['scratch']}」だけです。"
+                    "作り方を選び直してください。"
                     "ここで答えた既製のモデルの出どころ、名前、重みは"
                     "使いません。")
 
