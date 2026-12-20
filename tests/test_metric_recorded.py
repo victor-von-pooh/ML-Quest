@@ -68,6 +68,7 @@ NO_SKELETON = {
     ("generate", "text"): "文を生成する雛形が無い",
     ("generate", "point_cloud"): "点群を生成する雛形が無い",
     ("generate", "structured"): "構造化された生成物を生成する雛形が無い",
+    ("act", "action"): "観測から動作を決める雛形が無い",
 }
 
 # 学習のスクリプトで検証の値を記録する辞書と, その鍵を取る正規表現

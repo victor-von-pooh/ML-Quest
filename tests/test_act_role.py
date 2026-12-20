@@ -14,8 +14,8 @@ from ml_quest.problem import set_value
 # 役割の場所
 PART = "ml.parts.0"
 
-# 観測から動作を決める役割の回り道のうち, 強化学習の方策の回り道の書き
-# 出し (前は模倣学習の回り道)
+# 観測から動作を決める役割の回り道のうち, 強化学習の方策の回り道の文の
+# 始まり (前は模倣学習の回り道)
 POLICY_DETOUR = "環境を Python で書いて強化学習で学ぶ方策なら"
 
 # 位置を決めて動かす型の答え (損得は数で書く)
@@ -319,3 +319,29 @@ def test_move_is_reported_with_detour() -> None:
                  if item["label"].split(" (")[0] == label)
     set_value(problem, "action.decision", {"type": value})
     assert project_error(problem) is None
+
+
+def test_act_other_metric_names_loss() -> None:
+    """
+    観測から動作を決める役割でその他の指標を選ぶと, 代わりに選ぶ指標は
+    検証用の分割の loss で, 確認の warning もその名前で呼ぶ (分類の
+    cross-entropy の名前を出さない)
+    """
+    from ml_quest.check import stand_in_metric
+
+    problem = act_problem()
+    for key, value in (("evaluation.metric", "other"),
+                       ("evaluation.name", "success_rate"),
+                       ("evaluation.better", "higher")):
+        set_value(problem, f"{PART}.{key}", value)
+    assert stand_in_metric(problem) == "loss"
+    messages = [item["message"] for item in check(problem)
+                if item["level"] == "warning"
+                and item["id"] == f"{PART}.evaluation.metric"]
+    assert messages == [
+        "その他の指標 success_rate は書き出す学習のスクリプトが記録しない"
+        "ので、最良のモデルは候補の「loss」で選びます。成功の基準を "
+        "success_rate で書いていると、学習・評価と推論の段階ではその基準を"
+        "満たしたかを判定できません。"
+    ]
+    assert "cross-entropy" not in messages[0]

@@ -670,7 +670,8 @@ METRICS = [
                          "demand", "point_labels", "boxes", "position",
                          "structured"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
-              {"role": "effect", "policy": False}]},
+              {"role": "effect", "policy": False},
+              {"role": "act", "kinds": ["action"]}]},
     {"value": "loss", "label": metric_label(
          "loss", "評価のエピソードの報酬の和の平均の符号を反転した値。"
          "小さいほど良い"
