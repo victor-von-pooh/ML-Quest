@@ -154,9 +154,8 @@ def role_problem(role: str, answers: list) -> dict:
     for key in ("decision", "basis", "current"):
         problem["action"].pop(key, None)
     problem = answer(problem, "ml.parts.0.role", role)
-    for key, value in [("what", "試しの出力"), ("item", "1 件"),
-                       ("baseline", "今のやり方"),
-                       ("evaluation.link", "良くなると損が減る"), *answers]:
+    for key, value in [("what", "試しの出力"), ("baseline", "今のやり方"),
+                       *answers]:
         problem = answer(problem, f"ml.parts.0.{key}", value)
 
     return problem
@@ -186,11 +185,18 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
         assert get_value(new, moved) == get_value(old, legacy), legacy
         assert get_value(new, legacy) == get_value(old, legacy), legacy
     for section in ("issue", "decomposition", "information", "action",
-                    "verification", "operation", "name", "created_at"):
+                    "name", "created_at"):
         assert new[section] == old[section]
     assert new["ml"]["future_field"] == "残す"
     assert new["ml"]["constraints"] == ["データを社外に出さない"]
     assert "evaluation" not in new and "predict" not in new["ml"]
+
+    # 問いを無くした答え (理由, 1 件の説明, 指標のつながり, 確かめ方,
+    # 運用) は捨て, 成功の基準は残す
+    assert new["verification"] == {"success": "損が 2 割少ない"}
+    assert "operation" not in new and "reason" not in new["ml"]
+    assert "item" not in new["ml"]["parts"][0]
+    assert "link" not in new["ml"]["parts"][0].get("evaluation", {})
 
     # バージョン 1 の前提の答えを埋め, バージョン 2 はそのまま
     part = new["ml"]["parts"][0]
@@ -218,6 +224,7 @@ def test_upgrade_round_trip(tmp_path: Path) -> None:
     plain = {"format_version": 1, "name": "x", "created_at": "t",
              "ml": {"use": False, "reason": "規則で足りる"}}
     assert "parts" not in upgrade_problem(plain)["ml"]
+    assert upgrade_problem(plain)["ml"]["reason"] == "規則で足りる"
 
     # 空のバージョン 1 の項目は残さず, バージョン 1 に手で書いた役割は残す
     sparse = {"format_version": 1, "name": "x", "created_at": "t",
@@ -872,8 +879,7 @@ def test_dataset_answer_version_ignores_decisions() -> None:
         answer(problem, "action.basis", "別の根拠"),
         answer(problem, "action.what", "別の行動"),
         answer(problem, "issue.owner", "別の人"),
-        answer(problem, "verification.method", "backtest"),
-        answer(problem, "operation.review", "毎月"),
+        answer(problem, "verification.success", "別の成功の基準"),
         answer(problem, "ml.parts.0.evaluation.metric", "rmse"),
         answer(problem, "ml.parts.0.baseline", "別の比べる相手"),
         answer(problem, "ml.parts.0.what", "別の説明"),

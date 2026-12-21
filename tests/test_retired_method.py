@@ -48,8 +48,6 @@ OLD_ANSWERS = {
         ("action.who", "写真の整理の担当"),
         ("action.when", "写真が届いたとき"),
         ("ml.use", True),
-        ("ml.reason", "写っているものは多くの種類があり、決まりでは分けられ"
-                      "ない。ImageNet の種類で足りるので学習しない"),
         (f"{PART}.role", "predict"),
         (f"{PART}.unit", "row"),
         (f"{PART}.output", "class"),
@@ -62,14 +60,9 @@ OLD_ANSWERS = {
         (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
                                  "92f331f675d0c63038f0ba"),
         (f"{PART}.what", "写真に写っているものの種類 (ImageNet の 1000 種類)"),
-        (f"{PART}.item", "写真 1 枚"),
         (f"{PART}.baseline", "担当が 1 枚ずつ見て名前を付ける"),
         (f"{PART}.consumer", "human"),
-        ("verification.method", "trial"),
-        ("verification.trial", "1 週間、候補を見ながら仕分ける"),
         ("verification.success", "仕分けにかかる時間が 1 日 1 時間になる"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "候補の直しが半分を超えたら止める"),
     ],
     "商品の写真のグループ分け (既製の埋め込み)": [
         ("issue.owner", "通販の売り場の担当"),
@@ -92,9 +85,6 @@ OLD_ANSWERS = {
         ("action.who", "通販の売り場の担当"),
         ("action.when", "新しい商品の写真が届いたとき"),
         ("ml.use", True),
-        ("ml.reason", "見た目の似方は決まりで書けない。正解のグループは無いが、"
-                      "画像の分類の既製のモデルの埋め込みで似た写真が近く"
-                      "なるので学習しない"),
         (f"{PART}.role", "group"),
         (f"{PART}.unit", "row"),
         (f"{PART}.output", "cluster"),
@@ -108,14 +98,9 @@ OLD_ANSWERS = {
         (f"{PART}.group.k", 4),
         (f"{PART}.group.stability", "seed"),
         (f"{PART}.what", "見た目の似た商品のグループ"),
-        (f"{PART}.item", "商品の写真 1 枚"),
         (f"{PART}.baseline", "担当が写真を見比べて手で分ける"),
         (f"{PART}.consumer", "human"),
-        ("verification.method", "trial"),
-        ("verification.trial", "1 か月、グループを見ながら棚を作る"),
         ("verification.success", "棚を作るのにかかる時間が月 5 時間になる"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "グループを見ても棚に使えないと担当が判断したら止める"),
     ],
     "似た商品の写真を探す (既製の埋め込み)": [
         ("issue.owner", "通販の売り場の担当"),
@@ -139,8 +124,6 @@ OLD_ANSWERS = {
         ("action.who", "通販の売り場の担当"),
         ("action.when", "客から商品の写真が届いたとき"),
         ("ml.use", True),
-        ("ml.reason", "見た目の似方は決まりで書けない。画像の分類の既製の"
-                      "モデルの埋め込みで似た写真が近くなるので学習しない"),
         (f"{PART}.role", "rank"),
         (f"{PART}.unit", "query"),
         (f"{PART}.output", "ranking"),
@@ -152,18 +135,12 @@ OLD_ANSWERS = {
         (f"{PART}.ready.sha256", "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef"
                                  "92f331f675d0c63038f0ba"),
         (f"{PART}.what", "クエリの写真に見た目の近い商品の写真"),
-        (f"{PART}.item", "クエリの写真 1 枚"),
         (f"{PART}.baseline", "担当が商品の一覧を見比べて探す"),
         (f"{PART}.consumer", "human"),
         ("action.decision", {"type": "search", "k": 5,
                              "max_latency_ms": 200}),
-        ("verification.method", "trial"),
-        ("verification.trial", "1 か月、候補を見ながら似た商品を返す"),
         ("verification.success", "似た商品を返すまでの時間が 1 件 3 分に"
                                  "なる"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "候補に似た商品が無いと担当が判断した件が半分を"
-                           "超えたら止める"),
     ],
 }
 

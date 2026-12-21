@@ -17,7 +17,7 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     PART_SECTIONS, chained_key, is_chained, is_final, link_choices,
-    local_key, merge_part, part_index, part_key, part_name, part_problem,
+    local_key, merge_part, part_key, part_name, part_problem,
     parts_of
 )
 from ml_quest.questions import (
@@ -36,7 +36,7 @@ FORMAT_VERSION = 3
 
 # バージョン 1 の場所と, バージョン 2 で移した先 (バージョン 1 の名前でも読み書きできるように)
 LEGACY_KEYS = {
-    "ml.predict": f"{PART}.what", "ml.row": f"{PART}.item",
+    "ml.predict": f"{PART}.what",
     "ml.task": f"{PART}.task", "ml.target": f"{PART}.target.column",
     "ml.positive": f"{PART}.positive",
     "ml.group_column": f"{PART}.group_column",
@@ -48,8 +48,25 @@ LEGACY_KEYS = {
     "ml.consumer": f"{PART}.consumer",
     "ml.downstream": f"{PART}.downstream",
     "evaluation.metric": f"{PART}.evaluation.metric",
-    "evaluation.link": f"{PART}.evaluation.link",
 }
+
+# バージョン 1 の場所のうち, 問いを無くした答えの場所と移した先. 移す答えが
+# これだけでも, バージョン 1 からは前と同じく段を作る (移した後に捨てる)
+RETIRED_LEGACY_KEYS = {
+    "ml.row": f"{PART}.item", "evaluation.link": f"{PART}.evaluation.link",
+}
+
+# 問いを無くした答えの場所 (どこにも読まれない答え. 読むときに捨てる).
+# バージョン 1 の場所 (ml.row, evaluation.link) も含める. 運用の節は問いが
+# 1 つも残らないので, 節ごと捨てる
+RETIRED_KEYS = (
+    "ml.row", "evaluation.link", "data.missing", "verification.method",
+    "verification.backtest", "verification.holdout", "verification.trial",
+    "operation"
+)
+
+# 問いを無くした答えの, 段の中の場所
+RETIRED_PART_KEYS = ("item", "evaluation.link", "data.missing")
 
 # 意思決定の型ごとの損得と制約の項目 (True は要る項目. ML-Inference の形).
 # search は ML-Inference の検索の推論パッケージの判断の形で, 問いの選択肢
@@ -1936,7 +1953,8 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
 
     バージョン 2 は format_version だけを替える (段が 1 つのバージョン 3).
     バージョン 1 の値は全て移す. バージョン 1 が前提にしていた答え (列の予測, 1 件は行,
-    正解はデータの列, 一から学習) は埋める. 元は変えない
+    正解はデータの列, 一から学習) は埋める. 問いを無くした答えは, どの
+    バージョンでも捨てる (drop_retired). 元は変えない
 
     Parameters
     ----------
@@ -1955,11 +1973,31 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     ValueError
         バージョンが 1 以上の整数でない場合と, 知っているバージョンより新しい場合
     """
-    # バージョン 2 はそのまま, バージョンでない値と新しいバージョンは読み込み無し (黙って読み違え
-    # ないように)
+    # バージョンでない値と新しいバージョンは読み込み無し (黙って読み違え
+    # ないように). 問いを無くした答えは移した後に捨てる
     message = version_message(problem, name)
     if message:
         raise ValueError(message)
+    upgraded = drop_retired(moved_problem(problem))
+
+    return upgraded
+
+
+def moved_problem(problem: dict) -> dict:
+    """
+    バージョンを確かめた問題の設定を, バージョン 3 の形に移す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョンは確かめ済み. 元は変えない)
+
+    Returns
+    ----------
+    upgraded: dict
+        バージョン 3 の問題の設定 (バージョン 3 なら受け取ったもの)
+    """
+    # バージョン 2 はそのまま
     if problem["format_version"] == FORMAT_VERSION:
         return problem
     upgraded = copy.deepcopy(problem)
@@ -1971,7 +2009,7 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     # ml に残す). バージョン 1 の 4 つの他の指標は移さず, バージョン 1 の場所に残して確認
     # で知らない指標に
     moved: dict = {}
-    for old, new in LEGACY_KEYS.items():
+    for old, new in {**LEGACY_KEYS, **RETIRED_LEGACY_KEYS}.items():
         value = get_value(problem, old)
         if old == "evaluation.metric" and isinstance(value, str) and (
             value not in V1_METRICS
@@ -2014,6 +2052,70 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     return upgraded
 
 
+def drop_retired(problem: dict) -> dict:
+    """
+    問いを無くした答えを捨てた問題の設定を返す関数
+
+    RETIRED_KEYS と, 段の中の RETIRED_PART_KEYS を捨てる. 機械学習を使う
+    問題の ml.reason も捨てる (理由は使わないと答えたときだけ問う). 捨てる
+    答えが無ければ受け取ったものをそのまま返す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (元は変えない)
+
+    Returns
+    ----------
+    dropped: dict
+        捨てる答えを除いた問題の設定
+    """
+    # 捨てる場所 (機械学習を使う問題の理由も)
+    places = [key.split(".") for key in RETIRED_KEYS]
+    if get_value(problem, "ml.use") is True:
+        places.append(["ml", "reason"])
+    part_places = [key.split(".") for key in RETIRED_PART_KEYS]
+    parts = [part for part in parts_of(problem) if isinstance(part, dict)]
+    if not any(has_place(problem, place) for place in places) and not any(
+        has_place(part, place) for part in parts for place in part_places
+    ):
+        return problem
+
+    # コピーから消去 (段は並びから消さず, 中の項目だけを消す)
+    dropped = copy.deepcopy(problem)
+    for place in places:
+        remove_value(dropped, place)
+    for part in parts_of(dropped):
+        for place in part_places if isinstance(part, dict) else []:
+            remove_value(part, place)
+
+    return dropped
+
+
+def has_place(node: Any, parts: list[str]) -> bool:
+    """
+    辞書をたどって, 点で分けた場所に項目があるかを返す関数
+
+    Parameters
+    ----------
+    node: Any
+        たどる辞書
+    parts: list[str]
+        項目の場所を点で分けた並び
+
+    Returns
+    ----------
+    found: bool
+        項目があれば True (値が None でも)
+    """
+    # 辞書だけをたどる
+    for part in parts[:-1]:
+        node = node.get(part) if isinstance(node, dict) else None
+    found = isinstance(node, dict) and parts[-1] in node
+
+    return found
+
+
 # 答えのバージョンから除く項目 (名前, 時刻, 場所の記録, データの場所, データの分析の
 # 段階の書き出しの結果)
 VERSION_EXCLUDED = (
@@ -2027,17 +2129,17 @@ PART_TYPE = "type"
 
 # データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
 # データセットを作るときに読まない答え (課題, 打ち手, 意思決定と損得,
-# 確かめ方, 運用, 理由と制約, 手元に無いデータ)
+# 成功の基準, 理由と制約)
 DATASET_EXCLUDED = (
-    "issue", "decomposition", "action", "verification", "operation",
-    "ml.reason", "ml.constraints", "ml.gpu", "data.missing"
+    "issue", "decomposition", "action", "verification", "ml.reason",
+    "ml.constraints", "ml.gpu"
 )
 
 # 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 選べない作り方の
 # 既製のモデルの答え, 方策と環境, 評価の指標, 比べる相手と使う側, 当たりの
 # クラス, 学習と評価の設定)
 DATASET_PART_EXCLUDED = (
-    "id", "current", "what", "item", "ready", "policy", "simulator",
+    "id", "current", "what", "ready", "policy", "simulator",
     "env_id", "ros2", "evaluation", "baseline", "consumer", "downstream",
     "positive", "rank.k", "group.k", "group.stability", "uplift.k",
     "uplift.learner", "anomaly.score", "anomaly.capacity", "demand.levels"

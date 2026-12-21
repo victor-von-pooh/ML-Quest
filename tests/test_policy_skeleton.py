@@ -69,9 +69,8 @@ def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
     for key, value in [("role", "effect"), ("unit", "row"),
                        ("output", "effect"), ("target.source", "feedback"),
                        ("method", "scratch"), ("what", "押す向きを選ぶ方策"),
-                       ("item", "1 歩"), ("baseline", "人の操作"),
+                       ("baseline", "人の操作"),
                        ("evaluation.metric", metric),
-                       ("evaluation.link", "報酬が大きいほど損が減る"),
                        ("autonomous", True), ("collect", "simulator"),
                        ("simulator", "other"), *GUARDS]:
         problem = answer(problem, f"{PART}.{key}", value)

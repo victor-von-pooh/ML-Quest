@@ -45,9 +45,8 @@ def effect_problem() -> dict:
                        ("output", "effect"),
                        ("target.source", "intervention"),
                        ("method", "scratch"), ("what", "試しの出力"),
-                       ("item", "1 件"), ("baseline", "今のやり方"),
-                       ("evaluation.metric", "qini"),
-                       ("evaluation.link", "良くなると損が減る")]:
+                       ("baseline", "今のやり方"),
+                       ("evaluation.metric", "qini")]:
         problem = answer(problem, f"{PART}.{key}", value)
 
     return problem
@@ -572,7 +571,7 @@ def test_model_answer_version_ignores_other_answers() -> None:
         answer(problem, f"{PART}.simulator", "other"),
         answer(problem, f"{PART}.ros2", True),
         answer(problem, "issue.owner", "別の人"),
-        answer(problem, "operation.review", "毎月"),
+        answer(problem, "verification.success", "別の成功の基準"),
         answer(problem, f"{PART}.policy.action_limits",
                "行動の下限: -0.2, -0.3\n行動の上限: 0.2, 0.3"),
         answer(problem, f"{PART}.policy.stop",
@@ -771,7 +770,7 @@ def test_question_lines() -> None:
                 "issue.owner", "issue.kpi.unit"):
         assert items[key]["multiline"] is False, key
     for key in ("issue.pain", f"{PART}.what", f"{PART}.policy.stop",
-                "verification.success", "operation.stop"):
+                "verification.success"):
         assert items[key]["multiline"] is True, key
 
     # 1 行の問いの改行は空白に, 複数行の問いの改行は残す

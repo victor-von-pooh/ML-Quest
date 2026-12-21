@@ -50,7 +50,7 @@ from ml_quest.questions import (
     PRICE_ASSIGNED, QUESTIONS,
     ROLES, SECTIONS,
     SPLITS, TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
-    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, VARIED, VERIFICATIONS
+    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, VARIED
 )
 from ml_quest.requirements import FEATURES, required_features
 from ml_quest.sensitivity import SENSITIVITY_FIELDS, decision_sensitivity
@@ -91,7 +91,7 @@ __all__ = [
     "SKELETON_TYPES", "SPLITS", "TARGET_KINDS", "TARGET_SOURCES",
     "TASK_NAMES", "TASKS",
     "TERMS_PARTICLES", "THRESHOLD_NAMES", "UNITS", "UPLIFT_ASSIGNED",
-    "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED", "VERIFICATIONS",
+    "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED",
     "VERSION_EXCLUDED",
     "active_value", "add_part", "answer", "answer_version", "apply_group",
     "apply_recipe", "apply_type", "attach_data", "chain_of", "check",

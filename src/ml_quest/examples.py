@@ -28,8 +28,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.who", "店長"),
         ("action.when", "前の日の 17 時"),
         ("ml.use", True),
-        ("ml.reason", "品と日による売れ方の違いが大きく、前の週と同じでは"
-                      "追えない"),
         (f"{PART}.role", "predict"),
         (f"{PART}.unit", "row"),
         (f"{PART}.output", "value"),
@@ -37,7 +35,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.method", "scratch"),
         (f"{PART}.target.kind", "column"),
         (f"{PART}.what", "翌日の品ごとの売れる数"),
-        (f"{PART}.item", "店、品、日ごとの 1 行"),
         ("information.columns", ["date", "store", "item", "sales",
                                  "temperature_forecast", "promo",
                                  "customers"]),
@@ -56,17 +53,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
                              "over_cost": 150}),
         ("action.basis", "欠品は粗利 200 円、廃棄は原価 150 円"),
         (f"{PART}.evaluation.metric", "mae"),
-        (f"{PART}.evaluation.link", "誤差が小さいほど作る量の外れが減り、"
-                                    "廃棄と欠品の損が減る"),
-        ("verification.method", "both"),
-        ("verification.backtest", "過去 3 か月で、今のやり方と損を比べる"),
-        ("verification.trial", "1 店で 4 週間"),
         ("verification.success", "廃棄と欠品の損が今のやり方より 2 割少ない"),
-        ("operation.review", "月に 1 回"),
-        ("operation.approver", "本部"),
-        ("operation.stop", "損が今のやり方より悪い月が 2 回続いたら止める"),
-        ("operation.remeasure", "月に 1 回、前の月の実績で予測誤差を確かめ、"
-                                "本部が承認したら反映する"),
     ],
     "解約の引き止め": [
         ("issue.owner", "会員サービスの担当"),
@@ -92,8 +79,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.who", "会員サービスの担当"),
         ("action.when", "毎月 1 日"),
         ("ml.use", True),
-        ("ml.reason", "連絡できるのは月に 300 人までで、誰に連絡するかを"
-                      "選ぶ必要がある"),
         (f"{PART}.role", "predict"),
         (f"{PART}.unit", "row"),
         (f"{PART}.output", "class"),
@@ -101,7 +86,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.method", "scratch"),
         (f"{PART}.target.kind", "column"),
         (f"{PART}.what", "来月に解約するか"),
-        (f"{PART}.item", "会員ごとの 1 行"),
         ("information.columns", ["member_id", "plan", "months", "inquiries",
                                  "monthly_fee", "churned"]),
         (f"{PART}.task", "classification"),
@@ -122,14 +106,8 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.basis", "1 人の 1 年分の料金 24,000 円。連絡 1 件の人件費"
                          " 1,500 円。防げる割合は前の年の試しから 2 割"),
         (f"{PART}.evaluation.metric", "loss"),
-        (f"{PART}.evaluation.link", "確率が当たるほど、連絡する会員を損得で"
-                                    "正しく選べる"),
-        ("verification.method", "trial"),
-        ("verification.trial", "会員を 2 つに分け、片方だけに 2 か月連絡する"),
-        ("verification.success", "連絡した側の解約が 15 % 少ない"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "2 か月続けて差が出ないか、引き止めの連絡への"
-                           "苦情が月 5 件を超えたら止める"),
+        ("verification.success", "連絡した側の解約が 15 % 少なく、"
+                                 "引き止めの連絡への苦情は月 5 件以下"),
     ],
     "図形の写真の仕分け (自前の学習)": [
         ("issue.owner", "部品の検査の担当"),
@@ -152,8 +130,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.who", "部品の検査の担当"),
         ("action.when", "写真が届いたとき"),
         ("ml.use", True),
-        ("ml.reason", "形の見分けは画素の並びで決まり、規則では書けない。"
-                      "正解を付けた写真が貯まっているので学習できる"),
         (f"{PART}.role", "predict"),
         (f"{PART}.unit", "row"),
         (f"{PART}.output", "class"),
@@ -161,7 +137,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.method", "scratch"),
         (f"{PART}.target.kind", "column"),
         (f"{PART}.what", "写真に写る形が丸か四角か"),
-        (f"{PART}.item", "画像 1 枚"),
         ("information.columns", ["path", "label", "width", "height",
                                  "channels", "mode", "format", "bytes",
                                  "digest"]),
@@ -172,13 +147,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.consumer", "human"),
         ("action.decision", {"type": "none"}),
         (f"{PART}.evaluation.metric", "loss"),
-        (f"{PART}.evaluation.link", "確率の当たりがよいほど、仕分けの間違いと"
-                                    "担当の見直しが減る"),
-        ("verification.method", "trial"),
-        ("verification.trial", "1 か月、候補を見ながら仕分ける"),
         ("verification.success", "仕分けの間違いが月 10 件以下になる"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "間違いが今のやり方より増えたら止める"),
     ],
     "クーポンを配る相手 (効果の見積もり)": [
         ("issue.owner", "販促の担当"),
@@ -207,8 +176,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.who", "販促の担当"),
         ("action.when", "毎月 1 日"),
         ("ml.use", True),
-        ("ml.reason", "1 回に配れるのは 100 枚までで、誰に配るかを選ぶ"
-                      "必要がある。無作為に配った記録が貯まっている"),
         (f"{PART}.role", "effect"),
         (f"{PART}.unit", "row"),
         (f"{PART}.output", "effect"),
@@ -217,7 +184,6 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.autonomous", False),
         (f"{PART}.collect", "log"),
         (f"{PART}.what", "クーポンで買う確率がどれだけ上がるか"),
-        (f"{PART}.item", "顧客ごとの 1 行"),
         ("information.columns", ["customer_id", "age", "visits", "region",
                                  "coupon", "used", "purchased"]),
         (f"{PART}.baseline", "全員に配る"),
@@ -229,18 +195,12 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.uplift.learner", "t_learner"),
         (f"{PART}.uplift.k", 0.3),
         (f"{PART}.evaluation.metric", "qini"),
-        (f"{PART}.evaluation.link", "効果の順が当たるほど、配る数の上限の"
-                                    "中で増える購入が多い"),
         ("action.decision", {"type": "treat", "budget": 100}),
         ("information.known", ["age", "visits", "region"]),
         ("information.forbidden", ["used"]),
-        ("verification.method", "trial"),
-        ("verification.trial", "顧客を 2 つに分け、片方だけに効果の上位から"
-                               "配る"),
         ("verification.success", "効果の上位から配った側は、無作為に"
-                                 "配った側より購入が多い"),
-        ("operation.review", "月に 1 回"),
-        ("operation.stop", "配ったクーポンの数が 100 枚を超えたら止める"),
+                                 "配った側より購入が多く、配ったクーポンの数"
+                                 "は 100 枚以下"),
     ],
     "問い合わせの振り分け (機械学習なし)": [
         ("issue.owner", "サポートの窓口"),

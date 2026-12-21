@@ -38,14 +38,7 @@ COMMON = {
     "action.who": "自分",
     "action.when": "3 日前の夜",
     "ml.use": True,
-    "ml.reason": "3 日後の降水を今のやり方で追えない",
-    "verification.method": "backtest",
-    "verification.backtest": "過去 1 年で外れの割合を比べる",
     "verification.success": "外れの割合が今のやり方より小さい",
-    "operation.review": "月に 1 回",
-    "operation.approver": "自分",
-    "operation.stop": "外れが増えたら止める",
-    "operation.remeasure": "月に 1 回",
 }
 
 # 1 段目 (3 日後の状態の時系列の予測) の答え
@@ -63,10 +56,8 @@ WEATHER = {
     "information.known": ["日付"],
     "information.unknown": ["雲量", "傘"],
     "ml.parts.0.what": "3 日後の降水量, 平均気温, 平均湿度",
-    "ml.parts.0.item": "日ごとの 1 行",
     "ml.parts.0.baseline": "前の日と同じ",
     "ml.parts.0.evaluation.metric": "mae",
-    "ml.parts.0.evaluation.link": "降水量の誤差が小さいほど判断が当たる",
 }
 
 # 2 段目 (傘が要るかの分類) の答え
@@ -83,10 +74,8 @@ UMBRELLA = {
     "ml.parts.1.from": [{"part": "天気", "output": name, "column": name}
                         for name in ("降水量", "平均気温", "平均湿度")],
     "ml.parts.1.what": "傘が要るか",
-    "ml.parts.1.item": "日ごとの 1 行",
     "ml.parts.1.baseline": "予報で雨なら持っていく",
     "ml.parts.1.evaluation.metric": "accuracy",
-    "ml.parts.1.evaluation.link": "判断の外れが減る",
     "action.part": "傘",
     "action.decision": {"type": "none"},
 }
@@ -311,7 +300,7 @@ def test_chained_questions() -> None:
     # 段の名前, つなぎ, 最終の答えの段
     items = questions(umbrella_problem())
     ids = [item["id"] for item in items]
-    assert ids.index("ml.reason") < ids.index("ml.parts.0.id") < ids.index(
+    assert ids.index("ml.use") < ids.index("ml.parts.0.id") < ids.index(
         "ml.parts.0.task"
     ) < ids.index("ml.parts.1.id") < ids.index("ml.parts.1.from") < (
         ids.index("ml.parts.1.task")
@@ -367,10 +356,6 @@ def test_asked_questions() -> None:
                 f"{PART}.autonomous", f"{PART}.collect"):
         assert by_id[key]["ask"] is False, key
 
-    # 1 件を具体的に書いたメモは, 「1 件の単位」と同じことを 2 回聞かないよう
-    # に任意で, 流れでも問わない
-    assert by_id[f"{PART}.item"]["required"] is False
-    assert by_id[f"{PART}.item"]["ask"] is False
     assert by_id[f"{PART}.unit"]["required"] is True
 
     # 段に分けた問題の問いにも印が付く (段のつなぎに効く, まとめて予測する列)
