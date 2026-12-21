@@ -54,16 +54,9 @@ def generate_problem() -> dict:
     for key, value in [("role", "generate"), ("unit", "row"),
                        ("output", "image"), ("target.source", "self"),
                        ("target.kind", "image"), ("method", "scratch"),
-                       ("what", "丸の画像"), ("item", "1 枚の画像"),
-                       ("baseline", "手で描く"),
-                       ("evaluation.metric", "loss"),
-                       ("evaluation.link", "見本の画像で確かめる")]:
+                       ("what", "丸の画像"), ("baseline", "手で描く"),
+                       ("evaluation.metric", "loss")]:
         problem = answer(problem, f"{PART}.{key}", value)
-
-    # 画像には時刻が無いので, 期間のバックテストでなくまとまりで確かめる
-    problem = answer(problem, "verification.method", "holdout_both")
-    problem = answer(problem, "verification.holdout",
-                     "別の日に描いた画像の集まり")
 
     return problem
 

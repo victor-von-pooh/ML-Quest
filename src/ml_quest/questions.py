@@ -21,13 +21,16 @@ SECTIONS = {
     6: "予測の時点で使える情報",
     7: "損得と制約",
     8: "学習で見る指標",
-    9: "効果の確認方法",
-    10: "運用",
+    9: "成功の基準",
+    10: "方策の承認",
 }
 
 # 機械学習を使う場合だけの問い (使わない出口では要らない). when は条件の
 # 並びで, 全てを満たすときに必要
 USES_ML = {"id": "ml.use", "equals": True}
+
+# 機械学習を使わないと答えた場合だけの問い
+NO_ML = {"id": "ml.use", "equals": False}
 
 # 役割の場所 (1 つの段に役割は 1 つ. 問いの識別子は並びの番号を持つ)
 PART = "ml.parts.0"
@@ -287,16 +290,6 @@ UNITS = [
 # データセットは中身が決まらないので絞らない)
 INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
                  "excel": "table", "capture": "capture"}
-
-# 時刻の列を持たないデータ (画像, 文, 音声, 点群のファイルと多視点の撮影の
-# 読み込み). 1 件がファイルなので, 時刻の順に並べて分けられない
-UNTIMED_DATA = [{"id": "data.loader",
-                 "in": [*CONTENT_LOADERS, "capture"]}]
-
-# 表の読み込み (時刻の列を持ちうる)
-TABLE_DATA = [{"id": "data.loader",
-               "in": [name for name, kind in INPUT_LOADERS.items()
-                      if kind == "table"]}]
 
 # 入力の種類の名前 (選択肢が入れたデータに合わないときの文に使う)
 INPUT_NAMES = {"table": "表", "image": "画像", "text": "文",
@@ -1019,26 +1012,6 @@ SPLITS = [
      "grouped": False},
 ]
 
-# 効果の確認の方法 (9 の節). when は選べる条件 (問いの when と同じ形).
-# 過去の期間で比べる方法は, 時刻の列を持たないデータでは選べない. まとまり
-# で確かめる方法は, 表形式のデータでは選べない. データを入れる前と, 種類の
-# 決まらない読み込みでは全てを選べる. split はその方法に合う分割 (SPLITS
-# の値) の既定. データの分析で決まった分割が違えば, 確認が注意を出す
-VERIFICATIONS = [
-    {"value": "backtest", "label": "過去のデータでバックテストする",
-     "when": [{"none": UNTIMED_DATA}]},
-    {"value": "holdout",
-     "label": "学習に使わないまとまり (別の部屋、別の建物、別の写真の"
-              "集まり) で確かめる",
-     "when": [{"none": TABLE_DATA}], "split": "group"},
-    {"value": "trial", "label": "実際に試す"},
-    {"value": "both", "label": "両方 (バックテストしてから試す)",
-     "when": [{"none": UNTIMED_DATA}]},
-    {"value": "holdout_both",
-     "label": "両方 (まとまりで確かめてから試す)",
-     "when": [{"none": TABLE_DATA}], "split": "group"},
-]
-
 # バージョン 1 のファイルで書ける指標
 V1_METRICS = ["accuracy", "loss", "mae", "rmse"]
 
@@ -1109,7 +1082,8 @@ QUESTIONS: list[dict[str, Any]] = [
              "0 から 1 で 0.05)。"},
     {"id": "issue.guard.measure", "section": 2, "kind": "text",
      "required": False, "when": HAS_GUARD, "title": "どう測りますか",
-     "help": "確認 (9) と運用 (10) で同じ測り方を使います。例: 閉店の 2 時間前に棚が空の品と日を数える。"},
+     "help": "試すときも使い始めた後も、同じ測り方で測ります。例: 閉店の 2 時間"
+             "前に棚が空の品と日を数える。"},
 
     # 3. 分解
     {"id": "decomposition", "section": 3, "kind": "levers",
@@ -1143,9 +1117,10 @@ QUESTIONS: list[dict[str, Any]] = [
              "ください。比べられる課題では、学習・評価の段階で今のやり方とも"
              "比べます。"},
     {"id": "ml.reason", "section": 5, "kind": "text", "required": True,
-     "title": "そう決めた理由は何ですか",
-     "help": "使う場合は、今のやり方やルールで足りない理由。使わない場合は、"
-             "代わりに何をするか。"},
+     "when": NO_ML, "title": "そう決めた理由は何ですか",
+     "help": "機械学習を使わない理由と、代わりに何をするか。要約の文に"
+             "「機械学習は使わない」と並べて残します。例: 種類を選ぶ欄と"
+             "担当の表で決まる。受付で種類を聞けばよい。"},
     {"id": f"{PART}.role", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": ROLES,
      "title": "機械学習はどの役割を担いますか",
@@ -1219,11 +1194,6 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
              "を決めるために、翌日の品ごとの売れる数。"},
-    {"id": f"{PART}.item", "section": 5, "kind": "text", "required": False,
-     "when": USES_ML, "title": "1 件は、この課題では具体的に何ですか",
-     "help": "「1 件の単位」で選んだ 1 件が、この課題では何にあたるかを"
-             "書いてください。例: 店、品、日ごとの 1 行。書かなくても先へ"
-             "進めます。ほかの画面では使いません。"},
     {"id": f"{PART}.autonomous", "section": 5, "kind": "boolean",
      "required": False, "when": EFFECT,
      "title": "機械学習が続けて自分で行動を選びますか (方策)",
@@ -1575,11 +1545,6 @@ QUESTIONS: list[dict[str, Any]] = [
      "ask_when": [{"none": CONTENT_DATA}],
      "title": "予測の時点では分からない列はどれですか",
      "help": "学習に使わない列 (当日の客数など。予測のときに分からない)。"},
-    {"id": "data.missing", "section": 6, "kind": "list", "required": False,
-     "when": USES_ML, "title": "必要なのに手元に無いデータは何ですか",
-     "help": "課題を解くのに必要だが、まだ集めていないデータ。例: 天気予報"
-             "の記録。必要なデータが無いなら、まずデータを集めることが答え"
-             "になることもあります。"},
     {"id": "information.forbidden", "section": 6, "kind": "columns",
      "required": False, "when": [*COLUMN_TARGET, {"none": CONTENT_FILES}],
      "title": "分かっていても使ってはいけない列はどれですか",
@@ -1723,10 +1688,6 @@ QUESTIONS: list[dict[str, Any]] = [
                  {"value": "higher", "label": "大きいほど良い"}],
      "title": "その指標は小さいほど良いですか、大きいほど良いですか",
      "help": "最良のモデルを選ぶ向き。"},
-    {"id": f"{PART}.evaluation.link", "section": 8, "kind": "text",
-     "required": False, "when": TRAINED,
-     "title": "その指標が良くなると、課題の指標はどう良くなりますか",
-     "help": "例: 誤差が小さいほど作る量の外れが減り、廃棄と欠品の損が減る。"},
     {"id": f"{PART}.uplift.k", "section": 8, "kind": "number",
      "required": True, "when": UPLIFT,
      "title": "評価で見る上位の割合 K はいくつですか (0 より大きく 1 以下)",
@@ -1743,43 +1704,7 @@ QUESTIONS: list[dict[str, Any]] = [
              " 1、誤差は目的の値 (点群は座標) の単位。2 の「今の値」は課題の指標 (円など)"
              "で、これとは別。分からなければ空のまま。"},
 
-    # 9. 確認の方法
-    {"id": "verification.method", "section": 9, "kind": "choice",
-     "required": True, "when": USES_ML, "choices": VERIFICATIONS,
-     "title": "効果をどう確かめますか",
-     "help": "行動が結果を変える判断 (引き止めなど) は、過去のデータからは"
-             "効果が分からないので、試すことが必要です。時刻の無いデータ "
-             "(部屋ごとの点群、写真の集まりなど) では、過去の期間の代わりに"
-             "、学習に使わないまとまりで確かめます。"},
-    {"id": "verification.backtest", "section": 9, "kind": "text",
-     "required": True,
-     "when": [USES_ML, {"none": UNTIMED_DATA},
-              {"id": "verification.method", "in": ["backtest", "both"]}],
-     "title": "どの期間でバックテストしますか",
-     "help": "今のやり方と損を比べる過去の期間です。時刻の順で分けた最後の期"
-             "間 (テスト用) と同じでよければ、そう書きます。テスト用より長い"
-             "期間で比べたいときは、その期間を書きます。例: テスト用と同じ期間"
-             "、過去 3 か月。"},
-    {"id": "verification.holdout", "section": 9, "kind": "text",
-     "required": True,
-     "when": [USES_ML, {"none": TABLE_DATA},
-              {"id": "verification.method",
-               "in": ["holdout", "holdout_both"]}],
-     "title": "学習に使わないまとまりはどれですか",
-     "help": "同じ部屋や同じ写真の集まりの中で学習用とテスト用に分けると、"
-             "似たものを覚えて当てるだけになり、評価が実際より良く出ます。"
-             "まとまりごと学習から外して確かめると、見たことのないまとまり"
-             "に使うときの精度に近い値が出ます (hold-out、group k-fold、"
-             "leave-one-group-out と同じ考え方)。データの分析で、まとまり"
-             "ごとに分けます。例: 部屋 3 つ、建物 1 棟、別の日に撮った写真の"
-             "集まり。"},
-    {"id": "verification.trial", "section": 9, "kind": "text",
-     "required": True,
-     "when": [USES_ML,
-              {"id": "verification.method",
-               "in": ["trial", "both", "holdout_both"]}],
-     "title": "どこで、どれだけの期間試しますか",
-     "help": "例: 1 店で 4 週間。"},
+    # 9. 成功の基準
     {"id": "verification.success", "section": 9, "kind": "text",
      "required": True, "when": USES_ML,
      "title": "どうなれば成功ですか",
@@ -1787,32 +1712,17 @@ QUESTIONS: list[dict[str, Any]] = [
              " (仕事)。再構成誤差が今の手法より小さい (研究)。続けて"
              "遊ぶ時間が 1 割延びる (娯楽)。"},
 
-    # 10. 運用
-    {"id": "operation.review", "section": 10, "kind": "text",
-     "required": True, "when": USES_ML,
-     "title": "どれくらいの頻度で見直しますか", "help": "例: 月に 1 回。"},
-    {"id": "operation.approver", "section": 10, "kind": "text",
-     "required": False, "when": USES_ML,
-     "title": "変更 (予測誤差の見積もりを新しい実績で直すなど) は誰が"
-              "承認しますか",
-     "help": "例: 本部。"},
+    # 10. 方策の承認
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
      "required": True, "when": AUTONOMOUS,
      "title": "方策を使ってよいかと、安全上の制約の範囲は誰が決めますか",
      "help": "人が決めるのは 1 回 1 回の行動ではなく、方策を使ってよいかと"
              "安全上の制約 (行動の上限、止める条件、外れたときの動き) の範囲。例: "
              "設備の責任者。"},
-    {"id": "operation.stop", "section": 10, "kind": "text",
-     "required": False, "when": USES_ML, "title": "どうなったら止めますか",
-     "help": "例: 損が今のやり方より悪い月が 2 回続いたら。"},
-    {"id": "operation.remeasure", "section": 10, "kind": "text",
-     "required": False, "when": USES_ML,
-     "title": "予測誤差をいつ確認し直しますか",
-     "help": "予測誤差は時間とともに変わります。例: 月に 1 回、前の月の実績で。"},
 ]
 
 # 1 行の名前で答える文の問い (人や部署, 数字と単位, 処理と指標と環境と
-# 信号の名前, クラス, 比べる相手, 頻度, 決めた行動). 他の文の問いは
+# 信号の名前, クラス, 比べる相手, 決めた行動). 他の文の問いは
 # 複数行
 ONE_LINE = {
     "issue.owner", "issue.kpi.name", "issue.kpi.unit", "issue.guard.name",
@@ -1821,7 +1731,7 @@ ONE_LINE = {
     f"{PART}.target.process.name", f"{PART}.env_id", f"{PART}.positive",
     f"{PART}.baseline", f"{PART}.policy.fallback_action",
     f"{PART}.policy.safety_key", f"{PART}.policy.approver",
-    f"{PART}.evaluation.name", "operation.review", "operation.approver",
+    f"{PART}.evaluation.name",
 }
 
 # 任意でも, 流れの中で一度は問う問い. 飛ばすと, 使う人が気付かないまま

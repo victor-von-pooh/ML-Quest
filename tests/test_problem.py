@@ -127,14 +127,6 @@ def test_wording_is_not_business_only() -> None:
         for word in ("業務", "実務", "KPI"):
             assert word not in text, text
 
-    # 指標のつながりが空の警告
-    problem = answer(example_problem("総菜を作る量"),
-                     "ml.parts.0.evaluation.link", "")
-    messages = [item["message"] for item in check(problem)
-                if item["id"] == "ml.parts.0.evaluation.link"]
-    assert len(messages) == 1
-    assert "課題の指標" in messages[0]
-
 
 def test_questions_and_answers() -> None:
     """
@@ -251,20 +243,18 @@ def test_check_finds_inconsistencies() -> None:
     assert "。 / " not in str(raised.value)
     assert str(raised.value).endswith("。")
 
-    # 損得の値の範囲と根拠, 選ぶ型の過去のデータだけの確認
+    # 損得の値の範囲と根拠, 選ぶ型の効果は仮定という確認
     churn = example_problem("解約の引き止め")
     churn = force_decision(churn, {
         "type": "select", "value": 24000, "cost": 1500, "effect": 1.5,
     })
     churn = answer(churn, "action.basis", None)
-    churn = answer(churn, "verification.method", "backtest")
-    churn = answer(churn, "verification.backtest", "過去 1 年")
     churn = answer(churn, "ml.parts.0.positive", None)
     found = levels(churn)
     assert "action.decision" in found["error"]
     assert "ml.parts.0.positive" in found["error"]
     assert "action.basis" in found["warning"]
-    assert "verification.method" in found["warning"]
+    assert "action.decision" in found["info"]
 
     # 機械学習を使わない出口 (課題, 分解, 決めること, 理由だけ)
     exit_only = new_problem("出口")
@@ -529,7 +519,7 @@ def test_review_fixes(tmp_path: Path) -> None:
     off = answer(regression, "ml.use", False)
     items = {item["id"]: item for item in questions(off)}
     assert items["ml.parts.0.time_column"]["applies"] is False
-    assert items["verification.backtest"]["applies"] is False
+    assert items["verification.success"]["applies"] is False
 
     # 列を答え直した後に残った古い名前は error
     narrowed = answer(example_problem("総菜を作る量"),
@@ -823,14 +813,15 @@ def test_guard_metric() -> None:
     assert {"issue.guard.better", "issue.guard.line"} <= set(found["error"])
     assert "verification.success" in found["info"]
 
-    # 向きと線を書くと要約に出て, 止める条件に入れると通知が消える
+    # 向きと線を書くと要約に出て, 成功の基準に入れると通知が消える
     problem = answer(problem, "issue.guard.better", "lower")
     problem = answer(problem, "issue.guard.line", 5)
     problem = answer(problem, "issue.guard.unit", "%")
     assert any(text.startswith("ガードレール指標: 品切れした品と日の割合")
                and "5 を超えない" in text for text in describe(problem))
-    problem = answer(problem, "operation.stop",
-                     "品切れした品と日の割合が 5 % を超えたら止める")
+    problem = answer(problem, "verification.success",
+                     "廃棄と欠品の損が今のやり方より 2 割少なく、品切れした品"
+                     "と日の割合は 5 % 以下")
     assert "verification.success" not in levels(problem)["info"]
 
     # 推論の段階へ, たどり直しと測り直しで数える値として渡る
@@ -847,7 +838,7 @@ def test_guard_metric() -> None:
     assert not any(text.startswith("ガードレール指標") for text in describe(cleared))
     assert handoff(cleared)["inference"]["guard"] is None
 
-    # 見本の解約の引き止めは守る指標を持ち, 止める条件に入っている
+    # 見本の解約の引き止めは守る指標を持ち, 成功の基準に入っている
     churn = example_problem("解約の引き止め")
     assert "verification.success" not in levels(churn)["info"]
     assert handoff(churn)["inference"]["guard"] == {

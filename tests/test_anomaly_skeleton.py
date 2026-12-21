@@ -55,15 +55,14 @@ def anomaly_problem(source: str = "few", score: str = "autoencoder") -> dict:
     answers = [("role", "predict"), ("unit", "row"), ("output", "value"),
                ("target.source", source), ("method", "scratch"),
                ("target.kind", "anomaly"), ("what", "機械の異常スコア"),
-               ("item", "1 回の計測"), ("baseline", "決まった値を超えたら"),
+               ("baseline", "決まった値を超えたら"),
                ("anomaly.id", "reading_id"),
                ("anomaly.columns", ["temp", "vibration", "current"]),
                ("anomaly.score", score), ("anomaly.capacity", 5)]
     if source == "few":
         answers.append(("anomaly.label", "is_anomaly"))
     if score == "autoencoder":
-        answers += [("evaluation.metric", metric),
-                    ("evaluation.link", "上位に異常が多いほど見逃しが減る")]
+        answers += [("evaluation.metric", metric)]
     for key, value in answers:
         problem = answer(problem, f"{PART}.{key}", value)
 

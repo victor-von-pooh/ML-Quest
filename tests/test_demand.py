@@ -47,15 +47,12 @@ def demand_problem() -> dict:
                ("output", "distribution"), ("target.kind", "demand"),
                ("target.source", "column"), ("method", "scratch"),
                ("what", "先の 7 日の売れる数"),
-               ("item", "商品と発注を決める日ごとの 1 行"),
                ("baseline", "前の 7 日と同じ数を発注する"),
                ("demand.product", "product_id"), ("demand.date", "date"),
                ("demand.units", "units"), ("demand.stock", "stock"),
                ("demand.id", "record_id"),
                ("demand.columns", ["category"]),
-               ("evaluation.metric", "loss"),
-               ("evaluation.link", "pinball loss が小さいほど発注の損の"
-                "見込みが当たる")]
+               ("evaluation.metric", "loss")]
     for key, value in answers:
         problem = answer(problem, f"{PART}.{key}", value)
     problem = answer(problem, "action.decision", DECISION)

@@ -151,14 +151,12 @@ def test_stale_answer_has_label() -> None:
     # 観測から動作を決める役割で成功率を選び, 役割を予測するに変えた問題
     problem = with_answers("総菜を作る量", {
         f"{PART}.role": "predict", f"{PART}.target.kind": "column",
-        METRIC_KEY: "success_rate", "verification.method": "holdout",
+        METRIC_KEY: "success_rate",
     })
     metric = item_of(problem, METRIC_KEY)
     assert "success_rate" not in [item["value"]
                                   for item in metric["choices"]]
     assert metric["value_label"] == "成功率"
-    method = item_of(problem, "verification.method")
-    assert method["value_label"] == "学習に使わないまとまり"
 
 
 def test_value_label_of_current_answer() -> None:

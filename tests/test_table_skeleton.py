@@ -58,10 +58,9 @@ def table_problem() -> dict:
     for key, value in [("role", "generate"), ("unit", "row"),
                        ("output", "table"), ("target.source", "self"),
                        ("target.kind", "table"), ("method", "scratch"),
-                       ("what", "顧客の表に似た行"), ("item", "顧客の 1 行"),
+                       ("what", "顧客の表に似た行"),
                        ("baseline", "手で作る"),
-                       ("evaluation.metric", "column_distance"),
-                       ("evaluation.link", "近いほど元の表の代わりに使える")]:
+                       ("evaluation.metric", "column_distance")]:
         problem = answer(problem, f"{PART}.{key}", value)
 
     return problem
