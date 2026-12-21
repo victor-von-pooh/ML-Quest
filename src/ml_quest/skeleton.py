@@ -85,6 +85,7 @@ from ml_quest.uplift_skeleton import (
     UPLIFT_DATASET, UPLIFT_LIBRARIES, uplift_config, uplift_name,
     uplift_readme, uplift_script
 )
+from ml_quest.verdict import spaced
 
 # 学習のスクリプトの頭 (読み込みと, 問題の設定から決まる既定値). 答えの
 # 文字は, コードを壊さないように JSON の文字列か 1 行のコメントで埋め込み
@@ -618,6 +619,85 @@ def column_rivals(known: torch.Tensor, mean: float) -> list:
     return rivals
 
 
+def position_metric_rows(
+    dataset: Dataset, split: str, pred: torch.Tensor, y: torch.Tensor,
+    y_train: torch.Tensor, center: float, current: Optional[dict]
+) -> list:
+    """
+    座標の列をまとめて, 平均位置誤差で相手と比べた評価の表の行を作る
+    関数
+
+    行ごとの値は, 予測した座標と正解の座標のユークリッド距離 (座標の列が
+    1 つなら絶対誤差). 列の名前は座標の列の名前を「, 」でつないだもの
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (正解の列の名前)
+    split: str
+        評価した分割 (test か valid)
+    pred: torch.Tensor
+        元の単位の予測 (形は (行の数,) か (行の数, 座標の列の数))
+    y: torch.Tensor
+        正解 (pred と同じ形)
+    y_train: torch.Tensor
+        学習用の分割の目的の値
+    center: float
+        学習用の平均 (座標の列が複数なら列ごとの平均の tensor)
+    current: Optional[dict]
+        save_trivial の current
+
+    Returns
+    ----------
+    rows: list
+        常に同じ座標を返す相手 (座標の列が 1 つなら平均値, 中央値,
+        最頻値. 複数なら列ごとの平均値と中央値) と, 今のやり方 (全ての
+        座標の列の値が分かる行がある場合) の順の行
+    """
+    # 1 列でも (行の数, 列の数) の形にそろえる
+    pred = pred.reshape(y.shape[0], -1).double()
+    y = y.reshape(y.shape[0], -1).double()
+    known = y_train.reshape(y_train.shape[0], -1).double()
+    means = torch.as_tensor(center, dtype=torch.float64).reshape(-1)
+    column = ", ".join(column_names(dataset, y.shape[1]))
+    model_rows = (pred - y).norm(dim=1)
+
+    # 常に同じ座標を返す相手 (1 列なら列の予測と同じ相手と名前)
+    if y.shape[1] == 1:
+        rivals = [(f"常に{label} ({answer:.4g}) を返すモデル",
+                   torch.tensor([answer], dtype=torch.float64))
+                  for label, answer in column_rivals(known[:, 0],
+                                                     float(means[0]))]
+    else:
+        found = [("平均値", means), ("中央値", known.median(dim=0).values)]
+        rivals = []
+        for label, answer in found:
+            if any(torch.allclose(answer, seen) for _, seen in rivals):
+                continue
+            shown = ", ".join(f"{value:.4g}" for value in answer.tolist())
+            rivals.append((f"常に列ごとの{label} ({shown}) を返すモデル",
+                           answer))
+    rows = [metric_row(model_rows, (answer - y).norm(dim=1), column, name)
+            for name, answer in rivals]
+
+    # 今のやり方は, 全ての座標の列の値が分かる行だけで比べる
+    base = (current or {}).get("splits", {}).get(split)
+    if base is not None:
+        frame = base.to_frame() if base.ndim == 1 else base
+        complete = frame.notna().all(axis=1)
+        if bool(complete.any()):
+            keep = torch.tensor(complete.to_numpy())
+            values = torch.tensor(
+                frame[complete].to_numpy(dtype="float64")
+            ).reshape(int(keep.sum()), -1)
+            rows.append(metric_row(
+                model_rows[keep], (values - y[keep]).norm(dim=1), column,
+                current["label"]
+            ))
+
+    return rows
+
+
 def regression_metric_rows(
     dataset: Dataset, split: str, pred: torch.Tensor, y: torch.Tensor,
     y_train: torch.Tensor, center: float, current: Optional[dict]
@@ -647,10 +727,16 @@ def regression_metric_rows(
     rows: list
         正解の列ごとに, 学習用の平均値, 中央値, 最頻値, 今のやり方
         (比べられる場合), 問題で答えた今のやり方 (テスト用で, 正解の列が
-        1 つの場合) の順の行. 指標が MAE と RMSE でなければ空
+        1 つの場合) の順の行. 平均位置誤差は position_metric_rows の行.
+        指標が MAE, RMSE, 平均位置誤差でなければ空
     """
-    # 1 列でも (行の数, 1) の形にそろえる
+    # 1 列でも (行の数, 1) の形にそろえる. 平均位置誤差は座標の列を
+    # まとめて比べる
     rows: list = []
+    if TRIVIAL_METRIC == "position_error" and y.shape[0] > 0:
+        rows = position_metric_rows(dataset, split, pred, y, y_train,
+                                    center, current)
+        return rows
     if TRIVIAL_METRIC not in ("mae", "rmse") or y.shape[0] == 0:
         return rows
     pred = pred.reshape(y.shape[0], -1).double()
@@ -2397,6 +2483,7 @@ CONTENT_INPUTS = {
 # 指標の名前. 分類の loss は選択肢の括弧の前)
 TRIVIAL_METRIC_NAMES = {
     "mae": METRIC_TITLES["mae"], "rmse": METRIC_TITLES["rmse"],
+    "position_error": METRIC_NAMES["position_error"],
     "accuracy": METRIC_TITLES["accuracy"],
     "loss": next(
         item["label"].split(" (")[0] for item in METRICS
@@ -2410,6 +2497,7 @@ TRIVIAL_METRIC_NAMES = {
 # (RMSE の差は RMSE の差でなく二乗誤差の差)
 ROW_DIFFS = {
     "mae": "絶対誤差の差", "rmse": "二乗誤差の差",
+    "position_error": "ユークリッド距離 (正解の座標との距離) の差",
     "loss": "-log p (p は正解のクラスの確率) の差",
     "accuracy": "当たりを 1、外れを 0 にした差",
 }
@@ -3129,15 +3217,20 @@ def metric_constants(metric: Optional[str]) -> str:
     code: str
         前に空行を 2 つ, 後に空行を 1 つ置いた, TRIVIAL_METRIC,
         TRIVIAL_METRIC_NAME, METRIC_NOTE の行. 列の予測で比べられる指標
-        (mae, rmse, loss, accuracy) でなければ, どれも None か空
+        (mae, rmse, loss, accuracy, position_error) でなければ, どれも
+        None か空
     """
     # 画面の名前は ML-Quest の指標の名前 (訳さない)
+    # 英字で始まるか終わる名前 (MAE など) だけ前後を空ける. 平均位置誤差
+    # は座標の列をまとめて比べる
     name = TRIVIAL_METRIC_NAMES.get(metric or "")
+    whole = metric == "position_error"
     note = "" if name is None else (
-        f"指標のある行は、問題の設定で選んだ {name} で、モデルと相手を"
-        "正解の列ごとに比べた結果です。"
-        f"差はモデル − 相手で、行ごとの {ROW_DIFFS[metric]} の平均と標準"
-        "偏差です。"
+        f"指標のある行は、問題の設定で選んだ{spaced(name)}で、"
+        + ("座標の列をまとめて、モデルと相手を比べた結果です。" if whole
+           else "モデルと相手を正解の列ごとに比べた結果です。")
+        + f"差はモデル − 相手で、行ごとの{spaced(ROW_DIFFS[metric])}の平均"
+        "と標準偏差です。"
         + ("RMSE の差とは違います。" if metric == "rmse" else "")
     )
     code = (
