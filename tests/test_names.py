@@ -583,7 +583,7 @@ def test_inference_cost_names_match():
 
 def test_inference_order_cost_name_match():
     """
-    ML-Inference の需要の推論パッケージが実験の評価の文に出す損の名前
+    ML-Inference の需要向けの推論パッケージが評価の文に出す損の名前
     ORDER_COST_NAME は METRIC_NAMES の order_cost と同じ (ML-Inference は
     ML-Quest に依存できないのでコピーを持つ. 両方を入れた環境で確かめる)
     """
