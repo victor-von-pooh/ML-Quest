@@ -464,7 +464,7 @@ def test_column_model_example() -> None:
     assert column_model_applies(churn) is True
     assert column_model_applies(shapes) is True
     # 既製の重みを元に学ぶ作り方は, 既製の重みを読む部品を持つ雛形の表で
-    # 引く (画像の分類と回帰だけ. 文と表は無し)
+    # 引く (画像の分類と回帰, 文の分類だけ. 表は無し)
     for method in ("head", "partial", "finetune"):
         based = example_problem("図形の写真の仕分け (自前の学習)")
         based["ml"]["parts"][0]["method"] = method
@@ -472,7 +472,7 @@ def test_column_model_example() -> None:
         assert column_model_example(
             based, "image"
         ) == "pretrained_image_classifier"
-        assert column_model_example(based, "text") is None
+        assert column_model_example(based, "text") == "bert_classifier"
         assert column_model_example(based, "table") is None
     based_forecast = example_problem("総菜を作る量")
     based_forecast["ml"]["parts"][0]["method"] = "head"
@@ -493,7 +493,8 @@ def test_column_model_example() -> None:
     }
 
     assert set(BASED_COLUMN_MODEL_EXAMPLES) == {
-        ("image", "classification"), ("image", "regression")
+        ("image", "classification"), ("image", "regression"),
+        ("text", "classification")
     }
 
     # 名前は ML-ModelControl の同梱の例 (入れていなければ飛ばす)

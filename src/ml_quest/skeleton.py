@@ -125,6 +125,44 @@ CONCLUSION = $conclusion$process_task
 TRIVIAL_SPLITS = {"test": "テスト用", "valid": "検証用"}
 '''
 
+# 列の予測の雛形が, データセットの配列をモデルの入力に分けて渡す所 (既製の
+# モデルの tokenizer で番号にした文は, 1 件の配列の 2 つの行を input_ids と
+# attention_mask の 2 つの入力にする)
+FEED = '''
+
+# モデルに渡す, 1 件の配列の行 (既製のモデルの tokenizer で番号にした文は
+# 0 行目が input_ids, 1 行目が attention_mask. 他のデータセットは空で, 配列
+# をそのまま 1 つの入力にする. main がデータセットから決める)
+INPUT_ROWS: list[int] = []
+
+
+def feed(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """
+    データセットの配列を, モデルの入力に分けて渡す関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル
+    x: torch.Tensor
+        データセットの配列 (件数が先頭)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        モデルの出力
+    """
+    # 行を選ぶ入力が無ければ, 配列をそのまま 1 つの入力に
+    if not INPUT_ROWS:
+        output = model(x)
+        return output
+
+    # 行ごとに 1 つの入力 (ML-EDA の model_inputs の row の順)
+    output = model(*[x[:, row] for row in INPUT_ROWS])
+
+    return output
+'''
+
 # 回帰と予測: 目的の値を標準化して学び, 元の単位の誤差を記録
 REGRESSION_STEP = '''
 
@@ -154,7 +192,7 @@ class Step:
         # 標準化した値で学び, 元の単位に直した誤差の記録 (バッチの平均で
         # 書ける指標だけ. RMSE はエポック全体の二乗誤差から求める)
         x, y = batch
-        pred = model(x).squeeze(-1)
+        pred = feed(model, x).squeeze(-1)
         mse = nn.MSELoss()
         loss = mse(pred, y)
         scale = torch.as_tensor(self.scale, device=pred.device)
@@ -195,7 +233,7 @@ def evaluate_test(
     model = model.cpu().eval()
     x, y = dataset.tensors("test")
     with torch.no_grad():
-        pred = model(x).squeeze(-1) * scale + center
+        pred = feed(model, x).squeeze(-1) * scale + center
     error = pred - y$test_distance
     value = $test_expression
     experiment.logger.info(f"テスト用の$test_label: {value.item():,.4f}")$reported
@@ -247,7 +285,7 @@ def save_trivial(
     model = model.cpu().eval()
     x, y = dataset.tensors(split)
     with torch.no_grad():
-        pred = model(x).squeeze(-1) * scale + center
+        pred = feed(model, x).squeeze(-1) * scale + center
     save_target_errors(dataset, experiment, split, pred, y, center)
     save_untested(experiment, split, current)$quantity
     error = (pred - y).abs()
@@ -927,7 +965,7 @@ class Step:
         \"\"\"
         # 水準ごとの pinball loss の平均
         x, y = batch
-        pred = model(x)
+        pred = feed(model, x)
         levels = self.levels.to(pred.device)
         diff = y.unsqueeze(-1) - pred
         loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
@@ -951,22 +989,22 @@ class MedianModel(nn.Module):
         self.levels = list(levels)
         self.middle = self.levels.index(0.5)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, *inputs: torch.Tensor) -> torch.Tensor:
         \"\"\"
         0.5 の分位点を (件数, 1) で返す関数 (評価と比べを点の予測と同じ形
         で求めるため)
 
         Parameters
         ----------
-        x: torch.Tensor
-            特徴量
+        *inputs: torch.Tensor
+            モデルの入力 (feed が分けたもの. 多くは特徴量 1 つ)
 
         Returns
         ----------
         point: torch.Tensor
             0.5 の分位点 (標準化した単位)
         \"\"\"
-        point = self.model(x)[:, self.middle:self.middle + 1]
+        point = self.model(*inputs)[:, self.middle:self.middle + 1]
 
         return point
 
@@ -1033,7 +1071,7 @@ def evaluate_interval(
     model = model.cpu().eval()
     x, y = dataset.tensors("test")
     with torch.no_grad():
-        pred = model(x)
+        pred = feed(model, x)
     lower = pred.min(dim=-1).values * scale + center
     upper = pred.max(dim=-1).values * scale + center
     inside = ((y >= lower) & (y <= upper)).float().mean().item()
@@ -1072,7 +1110,7 @@ class Step:
         """
         # クラスの番号との交差エントロピー
         x, y = batch
-        logits = model(x)
+        logits = feed(model, x)
         ce = nn.CrossEntropyLoss()
         loss = ce(logits, y)
         accuracy = (logits.argmax(dim=1) == y).float().mean()
@@ -1112,7 +1150,7 @@ def evaluate_test(
     model = model.cpu().eval()
     x, y = dataset.tensors("test")
     with torch.no_grad():
-        accuracy = (model(x).argmax(dim=1) == y).float().mean()
+        accuracy = (feed(model, x).argmax(dim=1) == y).float().mean()
     experiment.logger.info(f"テスト用の accuracy: {accuracy.item():.4f}")$reported
 
 
@@ -1159,7 +1197,7 @@ def save_trivial(
     model = model.cpu().eval()
     x, y = dataset.tensors(split)
     with torch.no_grad():
-        output = model(x)
+        output = feed(model, x)
     pred = output.argmax(dim=1)
     probability = nn.Softmax(dim=1)(output)
     save_outcomes(experiment, split, pred, probability, y, classes)
@@ -1557,7 +1595,8 @@ def possible_values(
     if distribution:
         levels = model.levels
         with torch.no_grad():
-            found = (model.model(x) * scale + center).double().numpy()
+            found = (feed(model.model, x) * scale
+                     + center).double().numpy()
         found = np.sort(found, axis=1)
         grid = np.arange(1, 100) / 100
         values = np.vstack([
@@ -1570,8 +1609,9 @@ def possible_values(
     x_valid, y_valid = dataset.tensors("valid")
     rows = min(len(y_valid), UNCERTAINTY_ROWS)
     with torch.no_grad():
-        prediction = (model(x).squeeze(-1) * scale + center).double()
-        measured = (model(x_valid[:rows]).squeeze(-1) * scale
+        prediction = (feed(model, x).squeeze(-1) * scale
+                      + center).double()
+        measured = (feed(model, x_valid[:rows]).squeeze(-1) * scale
                     + center).double()
     quantiles = residual_quantiles(measured.numpy(),
                                    y_valid[:rows].double().numpy())
@@ -2190,7 +2230,7 @@ QUANTILE_CHECK = '''
         print(problem)
         sys.exit(1)'''
 WIDTH_CHECK = '''    with torch.no_grad():
-        width = model.eval()(x_train[:2]).shape
+        width = feed(model.eval(), x_train[:2]).shape
     model.train()
     if len(width) != 2 or width[-1] != len(quantiles):
         print(f"モデルの出力の形 {list(width)} が, 水準の数 {len(quantiles)} "
@@ -2312,6 +2352,13 @@ def main() -> None:
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)$based_check$quantile_check
     dataset = load_dataset(path)
+
+    # 1 件の配列の行をモデルの入力に分けるか (既製のモデルの tokenizer で
+    # 番号にした文は input_ids と attention_mask の 2 つ)
+    INPUT_ROWS[:] = [
+        int(item["row"]) for item in model_inputs(path)["inputs"]
+        if item.get("row") is not None
+    ]
     if "valid" not in dataset.frames:
         print("データセットに検証用の分割がありません. 最も良いモデルを選ぶ"
               "ために, 検証用の割合を 0 より大きくして書き出してください")
@@ -2426,7 +2473,12 @@ CONTENT_DATA = {
              "`length`, `words` など) は学習に使わない. 文はレシピの1 件ごとの前処理"
              " (`item_steps`) の `vocabulary` で語の番号の並びにする "
              "(例 `[{op: vocabulary, length: 64}]`. `length` は 1 件の長さ,"
-             " `max_tokens` は語彙の上限. 無いと ML-EDA が書き出さない)"),
+             " `max_tokens` は語彙の上限. 無いと ML-EDA が書き出さない). "
+             "既製の重み (BERT など) を元に学ぶなら, `vocabulary` の代わりに "
+             "`pretrained_tokenizer` で, そのモデルの tokenizer を使って番号"
+             "にする "
+             "(例 `[{op: pretrained_tokenizer, model: bert-base-uncased, "
+             "length: 128}]`. `model` は既製の重みと同じモデルの名前)"),
     "audio": ("学ぶのは 1 件の音声の中身で, 読み込みが作る表の列 (`path`, "
               "`sample_rate`, `duration` など) は学習に使わない. 標本化の"
               "周波数, チャンネルの数, 長さがそろわないなら, レシピの1 件ごとの前処理"
@@ -2467,7 +2519,12 @@ CONTENT_INPUTS = {
              "`model_inputs` の `inputs` の `vocabulary` (埋め草 `<pad>` と"
              "語彙に無い語 `<unk>` を含む. モデルの作成・選定の段階の「データ"
              "セットから入力と出力を作る」は入力に直につながる埋め込みの数"
-             "をこれにする)"),
+             "をこれにする). 既製のモデルの tokenizer (`pretrained_tokenizer`)"
+             " で番号にした文は, 入力が `input_ids` と `attention_mask` の 2 つ"
+             " (どちらも `[None, トークン列の長さ]` の int64. 語彙は既製の"
+             "モデルのもので, `vocabulary` は無い). 書き出した 1 件の配列 "
+             "`(2, トークン列の長さ)` の 0 行目と 1 行目を, train.py が 2 つの"
+             "入力に分けて渡す"),
     "audio": ("入力の形は書き出したデータセットから決まる (ML-EDA の "
               "`model_inputs(<データセット>)` の `inputs` の `shape` と "
               "`dtype`). 音声は `[None, チャンネル, 標本の数]` の float32 "
@@ -3009,9 +3066,10 @@ def training_script(
         quantity_imports=QUANTITY_IMPORTS if quantity is not None else (
             PAYOFF_IMPORTS if payoffs is not None else ""
         ),
-        eda_names=("Dataset, load_data, load_dataset" if task ==
-                   "classification" else "STEPS, Dataset, load_data, "
-                   "load_dataset") if reads else "Dataset, load_dataset",
+        eda_names=("Dataset, load_data, load_dataset, model_inputs" if task
+                   == "classification" else "STEPS, Dataset, load_data, "
+                   "load_dataset, model_inputs") if reads
+        else "Dataset, load_dataset, model_inputs",
         # 結果の良し悪しの判定の表をいつも書くための save_evaluation
         found_names=("Experiment, Trainer, load_project_config, "
                      "save_evaluation,\n    start_experiment"
@@ -3135,7 +3193,8 @@ def training_script(
         )
     rows = (CLASSIFICATION_METRIC_ROWS if task == "classification"
             else REGRESSION_METRIC_ROWS)
-    script = head + metric_constants(metric) + METRIC_COMMON + rows + body
+    script = (head + metric_constants(metric) + METRIC_COMMON + rows + FEED
+              + body)
     script += tail
 
     return script
@@ -3652,7 +3711,12 @@ def based_lines(problem: dict) -> list[str]:
         "モデルの作成・選定の段階で, 同梱の例 "
         "`pretrained_image_classifier` として開ける. 画像の回帰は, "
         "`out_features` を正解の列の数にした同梱の例 "
-        "`pretrained_image_regressor`",
+        "`pretrained_image_regressor`. 文の分類は, `hf.AutoModel` (BERT) "
+        "の文全体の表現 (`pooler_output`) の後ろに `nn.Linear` を置いた"
+        "同梱の例 `bert_classifier` (入力は `input_ids` と "
+        "`attention_mask`. 文はデータの分析の段階で, 既製の重みと同じ"
+        "モデルの tokenizer で番号にする `pretrained_tokenizer` の手順を"
+        "通す)",
         f"    - train.py は, {scope}. 既製の重みを読むノードが無ければ止まる. "
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
