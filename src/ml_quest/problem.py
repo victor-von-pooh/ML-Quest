@@ -410,7 +410,7 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
     ----------
     choices: list[dict]
         値と説明の並び (出力の形と指標は役割, 正解の種類, タスクに合う
-        ものだけ. 同じ値は最初のもの)
+        ものだけ. 同じ値は最初のもの). 指標は意味の文 (note) も持つ
     """
     # 今の答えに合う選択肢. 意思決定の型と今のやり方の書き方は欄も. 今の
     # やり方の書き方は, 答えた意思決定の型に使えるものだけ
@@ -426,13 +426,53 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
             kind not in choice["decisions"]
         ):
             continue
+        # 指標の選択肢には, 結果を読む画面と同じ意味の文 (範囲と, 上限に
+        # 届かない文を含む)
+        note = (metric_note(choice["value"], problem)
+                if "note" in choice else None)
         choices.append(
             {"value": choice["value"], "label": choice["label"]}
             | ({"fields": copy.deepcopy(choice["fields"])}
                if "fields" in choice else {})
+            | ({"note": note} if note is not None else {})
         )
 
     return choices
+
+
+def value_label(
+    problem: dict, question: dict, value: Any
+) -> Optional[str]:
+    """
+    選ぶ問いの答えの名前を, 絞る前の選択肢から返す関数
+
+    答えを変えて今の選択肢から外れた古い答えも, 英字の値でなく名前で
+    出すため. 同じ値の選択肢 (指標の loss) は今の答えに合うものを先に
+    選ぶ
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    question: dict
+        問い (choices は絞る前のもの)
+    value: Any
+        今の答え
+
+    Returns
+    ----------
+    label: Optional[str]
+        選択肢の名前 (説明の括弧の前). 答えが選択肢の値でなければ None
+    """
+    # 今の答えに合う選択肢を先に, 無ければ同じ値の最初の選択肢
+    same = [choice for choice in question.get("choices", [])
+            if isinstance(value, str) and choice.get("value") == value
+            and isinstance(choice.get("label"), str)]
+    fitting = [choice for choice in same if choice_fits(problem, choice)]
+    found = (fitting or same or [None])[0]
+    label = None if found is None else found["label"].split(" (")[0]
+
+    return label
 
 
 def choice_fits(problem: dict, choice: dict) -> bool:
@@ -535,7 +575,10 @@ def metric_note(
     とき (問題の設定が無い, 段が 2 つ以上ある, 役割を答えていない, 合う
     行が無い) は, その値のどの行にも当てはまる文を返す. 段に分けた問題
     で段の文を引くには, part_problem で段を取り出してから渡す. METRICS
-    に行の無い, 雛形が評価に書く指標は METRIC_EXTRA_NOTES の文を返す
+    に行の無い, 雛形が評価に書く指標は METRIC_EXTRA_NOTES の文を返す.
+    データによっては上限に届かない指標 (metric_range の ceiling) は,
+    その文を後ろに添える (問題の設定, 学習・評価, 結論の画面が同じ文を
+    出すため)
 
     Parameters
     ----------
@@ -569,6 +612,11 @@ def metric_note(
         next(iter(notes)) if len(notes) == 1
         else METRIC_SHARED_NOTES[value]
     )
+
+    # 上限に届かないことがある指標は, その文を添える
+    bounds = metric_range(metric, problem)
+    if note is not None and bounds is not None and bounds["ceiling"]:
+        note += bounds["ceiling"]
 
     return note
 
@@ -905,7 +953,8 @@ def questions(problem: dict) -> list[dict]:
     items: list[dict]
         問い (id, section, kind, multiline, ask, title, help, required,
         choices) に,
-        value, answered, applies を足したものの並び
+        value, answered, applies を足したものの並び. 選ぶ問いで答えが
+        選択肢の値なら, その名前 (value_label) も足す
     """
     # 画面に出す順 (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行).
     # 段に分けた問題は段ごとに
@@ -929,6 +978,9 @@ def questions(problem: dict) -> list[dict]:
             item["title"] = re.sub(r"この指標(?=\w)", metric + space,
                                    item["title"]).replace("この指標", metric)
         item["choices"] = choices_of(problem, question)
+        label = value_label(problem, question, value)
+        if label is not None:
+            item["value_label"] = label
         item["value"] = copy.deepcopy(value)
         item["answered"] = is_answered(value)
         item["applies"] = applies(problem, question)
