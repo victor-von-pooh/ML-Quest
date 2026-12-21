@@ -519,6 +519,45 @@ def test_modelcontrol_width_names_match():
         assert templates.ARG_NAMES[key] == label
 
 
+def test_demand_per_item_uses_levels_name():
+    """
+    需要の型で 1 件の出力の大きさ (BUNDLE_FORMS) は,
+    WIDTH_LABELS["levels"] と同じ (推論パッケージは学ぶ水準ごとに 1 つ値を
+    返す). これは ML-ModelControl の ARG_NAMES["levels"] の写しでもあるので,
+    両方を入れた環境ではそちらとも比べる
+    """
+    from ml_quest.contract import WIDTH_LABELS
+    from ml_quest.frames import BUNDLE_FORMS
+
+    per_item = BUNDLE_FORMS["demand"][1]
+    assert per_item == WIDTH_LABELS["levels"]
+    templates = pytest.importorskip("ml_modelcontrol.templates")
+    assert per_item == templates.ARG_NAMES["levels"]
+
+
+def test_eda_row_name_match():
+    """
+    表を生成する型で 1 件の出力の大きさ (BUNDLE_FORMS) は, ML-EDA の
+    ENTRY_KIND_NAMES["row"] と同じ (生成した 1 件は表の 1 行. ML-Quest
+    本体は ML-EDA に依存しないので, ML-EDA を入れた環境で確かめる)
+    """
+    from ml_quest.frames import BUNDLE_FORMS
+
+    names = pytest.importorskip("ml_eda.names")
+    assert BUNDLE_FORMS["table"][1] == names.ENTRY_KIND_NAMES["row"]
+
+
+def test_eda_input_kind_names_match():
+    """
+    入力の種類の名前 (INPUT_NAMES) は, ML-EDA の KIND_NAMES と同じ (キーも
+    同じデータの種類. ML-Quest 本体は ML-EDA に依存しないので, ML-EDA を
+    入れた環境で確かめる)
+    """
+    names = pytest.importorskip("ml_eda.names")
+    for kind, name in QUESTIONS_MODULE.INPUT_NAMES.items():
+        assert names.KIND_NAMES[kind] == name, kind
+
+
 def test_inference_effect_names_match():
     """
     ML-Inference の効果の推論パッケージの効果の単位の名前は
