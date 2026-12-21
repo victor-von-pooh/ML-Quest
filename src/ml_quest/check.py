@@ -694,9 +694,9 @@ def target_findings(problem: dict) -> list[dict]:
     if kind not in (None, "none") and not (kind == "move" and extra):
         found.append(finding(
             "error", key,
-            "正解が複数のときは、意思決定は「意思決定しない」だけを選べま"
-            "す (座標の列をまとめて当てるなら「位置を決めて動かす」も選べ"
-            "ます)。複数の値で判断する形はまだ決まっていません。正解を 1 つ"
+            "正解が複数のときは、意思決定は「意思決定しない」を選べます。"
+            "座標の列をまとめて当てるときは「位置を決めて動かす」も選べ"
+            "ます。複数の値で判断する形はまだ決まっていません。正解を 1 つ"
             "にするか、意思決定を「意思決定しない」にしてください。"
         ))
     if extra and ranged:

@@ -125,6 +125,34 @@ def test_position_is_not_missing() -> None:
     assert "position" in UNWRITTEN
 
 
+def test_position_tasks_match_inference() -> None:
+    """
+    出力の形を座標にできるタスク (回帰だけ) が, ML-Inference の推論
+    パッケージの座標の形を作れるタスクと同じことを確かめる関数
+    (ML-Inference が無ければ飛ばす)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 依存できないので, 入っているときだけ比べる
+    bundle = pytest.importorskip("ml_inference.bundle")
+    assert tuple(bundle.FORM_TASKS["position"]) == ("regression",)
+
+    # 回帰の他のタスクでは, 確認が出力の形に error を出す
+    problem = placement_answers(example_problem("解約の引き止め"),
+                                "position_error")
+    for task in ("classification", "forecasting"):
+        changed = answer(problem, f"{PART}.task", task)
+        assert [item for item in check(changed)
+                if item["id"] == f"{PART}.output"
+                and item["level"] == "error"], task
+
+
 @pytest.mark.parametrize("metric", POSITION_METRICS)
 def test_column_position_writes(metric: str) -> None:
     """
