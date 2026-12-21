@@ -45,11 +45,13 @@ TRAINED = [USES_ML, {"any": [{"none": [item]} for item in DISTANCE]}]
 COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
                  {"id": f"{PART}.target.kind", "equals": "column"}]
 
-# 座標を当てる課題 (予測で, 正解の種類が座標か, 表の列の回帰で行動の
-# 型が位置を決めて動かす) の場合だけの問い
+# 座標を当てる課題 (予測で, 正解の種類が座標か, 表の列で出力の形が座標か,
+# 表の列の回帰で行動の型が位置を決めて動かす) の場合だけの問い
 POSITION_TARGET = [
     USES_ML, {"id": f"{PART}.role", "equals": "predict"},
     {"any": [{"id": f"{PART}.target.kind", "equals": "position"},
+             {"all": [{"id": f"{PART}.target.kind", "equals": "column"},
+                      {"id": f"{PART}.output", "equals": "position"}]},
              {"all": [{"id": f"{PART}.target.kind", "equals": "column"},
                       {"id": f"{PART}.task", "equals": "regression"},
                       {"id": "action.decision.type", "equals": "move"}]}]},
@@ -1457,7 +1459,8 @@ QUESTIONS: list[dict[str, Any]] = [
                                "in": ["regression", "forecasting"]}],
      "title": "目的変数の他にも、まとめて予測する列はありますか",
      "help": "回帰と時系列の予測で、1 つのモデルでまとめて予測する他の数の列 (3 日後の降水量と気温など)。無ければ空のまま。これらの列は"
-             "予測の時点で分かっている列に入れません。正解が複数のときは、意思決定は「意思決定しない」だけを選べます。"},
+             "予測の時点で分かっている列に入れません。正解が複数のときは、意思決定は「意思決定しない」だけを選べます (座標の列 x、y を"
+             "まとめて当てるなら「位置を決めて動かす」も選べます)。"},
     {"id": f"{PART}.target.frame", "section": 5, "kind": "choice",
      "required": True, "when": POSITION_TARGET, "choices": COORDINATE_FRAMES,
      "title": "座標はどの座標系で書かれていますか",

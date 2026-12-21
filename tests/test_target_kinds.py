@@ -162,14 +162,22 @@ def test_input_mismatch_is_reported() -> None:
     }
 
 
-def test_column_position_suggests_regression() -> None:
+def test_column_position_needs_regression() -> None:
     """
-    正解の種類が表の列で出力の形が座標なら, 値にする回り道を添える
+    正解の種類が表の列で出力の形が座標なら, タスクが回帰のときだけ書き
+    出せる (時系列の予測なら回帰にするよう止める)
     """
     problem = with_answers("総菜を作る量", {f"{PART}.output": "position"})
     message = project_error(problem)
     assert message is not None
-    assert "出力の形を「値」にすると回帰の雛形を書き出せます" in message
+    assert ("出力の形を「座標」にするなら、タスクは「回帰」にしてください "
+            "(今は「時系列の予測」)") in message
+    assert "雛形はまだありません" not in message
+    problem = with_answers("総菜を作る量", {
+        f"{PART}.output": "position", f"{PART}.task": "regression",
+        f"{PART}.target.frame": "robot",
+    })
+    assert project_error(problem) is None
 
 
 @pytest.mark.parametrize("name, answers, start, detour", [
@@ -190,10 +198,6 @@ def test_column_position_suggests_regression() -> None:
       f"{PART}.output": "structured"},
      "正解の種類が「構造化された生成物」の雛形はまだありません。",
      "数なら「値」にすると、列を当てる雛形"),
-    ("総菜を作る量",
-     {f"{PART}.target.kind": "text", f"{PART}.output": "position"},
-     "出力の形が「座標」の雛形はまだありません。",
-     "出力の形を「値」にすると、回帰の雛形を書き出せます"),
 ])
 def test_unwritten_reason(
     name: str, answers: dict, start: str, detour: str

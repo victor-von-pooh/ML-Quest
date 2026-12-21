@@ -12,7 +12,7 @@ from typing import Optional
 FRAMES = {
     "column": {
         "label": "列の予測", "role": "predict",
-        "outputs": ("class", "value", "distribution"),
+        "outputs": ("class", "value", "distribution", "position"),
         "kinds": ("column", "anomaly", "demand"),
         "skeletons": ("column", "anomaly", "demand"), "condition": False,
     },
@@ -64,6 +64,7 @@ OUTPUT_PARTS = {
     "クラス": ("column", "class", "column", ("column",)),
     "値": ("column", "value", "column", ("column",)),
     "分布 (分位点)": ("column", "distribution", "column", ("column",)),
+    "座標": ("column", "position", "column", ("column",)),
     "異常スコア": ("column", "value", "anomaly", ("anomaly",)),
     "需要の分位点": ("column", "distribution", "demand", ("demand",)),
     "領域": ("items", "region", "mask", ("items",)),
@@ -122,8 +123,8 @@ MISSING_PARTS = {
                    "点の情報は使えません)"),
     },
     "position": {
-        "frame": "column", "axes": ("target.kind", "output"),
-        "why": "座標を学習する雛形と、座標の正解を読む雛形がまだ無い",
+        "frame": "column", "axes": ("target.kind",),
+        "why": "画像や点群に付けた座標の正解を読む雛形がまだ無い",
         "detour": ("入力の特徴の列と座標の列 (x、y など) を持つ表にして、"
                    "正解の種類を「表の列」、出力の形を「値」にすると、回帰の"
                    "雛形を書き出せます"),
@@ -283,9 +284,9 @@ def missing_part(axis: str, value: object) -> Optional[dict]:
 # ML-ModelControl の `ARG_NAMES["levels"]`, table の大きさは, ML-EDA の
 # `ENTRY_KIND_NAMES["row"]` と同じ (依存できないのでテストで確かめる)
 BUNDLE_FORMS = {
-    "column": (("class", "value", "distribution"),
+    "column": (("class", "value", "distribution", "position"),
                "class はクラスの数の確率、value は正解の列の数、"
-               "distribution は水準の数"),
+               "distribution は水準の数、position は座標の列の数"),
     "anomaly": (("value",), "異常スコア 1 つ"),
     "demand": (("distribution",), "学ぶ水準の数"),
     "items": (("mask", "point_cloud"),

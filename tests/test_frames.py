@@ -281,7 +281,10 @@ def test_missing_parts_axes() -> None:
     # 当たる軸だけ. 他の軸の同じ値と, 文字でない値は None
     assert missing_part("role", "act") is MISSING_PARTS["act"]
     assert missing_part("output", "act") is None
-    assert missing_part("output", "position") is MISSING_PARTS["position"]
+    assert missing_part("target.kind", "position") is MISSING_PARTS[
+        "position"
+    ]
+    assert missing_part("output", "position") is None
     assert missing_part("output", "point_labels") is None
     assert missing_part("role", ["act"]) is None
     assert method_part("rule") is None
