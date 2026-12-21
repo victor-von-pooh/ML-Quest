@@ -624,8 +624,8 @@ def position_metric_rows(
     y_train: torch.Tensor, center: float, current: Optional[dict]
 ) -> list:
     """
-    座標の列をまとめて, 平均位置誤差で比べる相手と比べた評価の表の行を
-    作る関数
+    座標の列をまとめて, 平均位置誤差で相手と比べた評価の表の行を作る
+    関数
 
     行ごとの値は, 予測した座標と正解の座標のユークリッド距離 (座標の列が
     1 つなら絶対誤差). 列の名前は座標の列の名前を「, 」でつないだもの
@@ -2497,7 +2497,7 @@ TRIVIAL_METRIC_NAMES = {
 # (RMSE の差は RMSE の差でなく二乗誤差の差)
 ROW_DIFFS = {
     "mae": "絶対誤差の差", "rmse": "二乗誤差の差",
-    "position_error": "正解の座標とのユークリッド距離の差",
+    "position_error": "ユークリッド距離 (正解の座標との距離) の差",
     "loss": "-log p (p は正解のクラスの確率) の差",
     "accuracy": "当たりを 1、外れを 0 にした差",
 }
@@ -3226,9 +3226,9 @@ def metric_constants(metric: Optional[str]) -> str:
     name = TRIVIAL_METRIC_NAMES.get(metric or "")
     whole = metric == "position_error"
     note = "" if name is None else (
-        f"指標のある行は、問題の設定で選んだ{spaced(name)}で、モデルと相手"
-        + ("を座標の列をまとめて比べた結果です。" if whole
-           else "を正解の列ごとに比べた結果です。")
+        f"指標のある行は、問題の設定で選んだ{spaced(name)}で、"
+        + ("座標の列をまとめて、モデルと相手を比べた結果です。" if whole
+           else "モデルと相手を正解の列ごとに比べた結果です。")
         + f"差はモデル − 相手で、行ごとの{spaced(ROW_DIFFS[metric])}の平均"
         "と標準偏差です。"
         + ("RMSE の差とは違います。" if metric == "rmse" else "")
