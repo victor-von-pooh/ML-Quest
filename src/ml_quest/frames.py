@@ -279,7 +279,9 @@ def missing_part(axis: str, value: object) -> Optional[dict]:
 
 # 今の型の, 推論パッケージの出力の形 (ML-Inference の FORM_NAMES の値) と
 # 1 件の出力の大きさ (推論パッケージが入力 1 件に返す出力の大きさ. 画面の
-# 文). 文書の「枠をまたいで揃える約束」の表と同じ
+# 文). 文書の「枠をまたいで揃える約束」の表と同じ. demand の大きさは
+# ML-ModelControl の `ARG_NAMES["levels"]`, table の大きさは, ML-EDA の
+# `ENTRY_KIND_NAMES["row"]` と同じ (依存できないのでテストで確かめる)
 BUNDLE_FORMS = {
     "column": (("class", "value", "distribution"),
                "class はクラスの数の確率、value は正解の列の数、"
