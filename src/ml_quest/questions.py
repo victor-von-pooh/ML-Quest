@@ -645,8 +645,9 @@ def metric_label(metric: str, note: str) -> str:
 
 # 最良のモデルを選ぶ指標. fits は合う役割, 正解の種類, タスク, 正解の
 # 出どころの組の並び (kinds, tasks, sources が無ければ問わない). better は大きいほど良いか小さい
-# ほど良いか. note は結果を読む画面に出す指標の意味の文 (何を数えるか.
-# 良い向きは better で画面が添えるので書かない). tasks はバージョン 1 の
+# ほど良いか. note は問題の設定と結果を読む画面に出す指標の意味の文 (何を
+# 数えるか. range の両端が決まる行は「0 から 1」のように範囲も書く. 良い
+# 向きは better で画面が添えるので書かない). tasks はバージョン 1 の
 # 形 (列の予測のタスク). policy は強化学習 (方策かの答え) だけに合う目印.
 # decisions は, 行動の損得と制約の型がこの中のときだけ合う目印 (型を答える
 # 前は合わない. 位置を決めて動かす型の回帰だけに位置の指標を出すため).
@@ -655,7 +656,8 @@ def metric_label(metric: str, note: str) -> str:
 # stand_in_metric).
 # range は指標の取りうる範囲 (low と high. 無ければ None). 今のやり方で
 # の指標の値の確認と, 結果を読む画面が使う. ceiling は, データによって
-# は high に届かない指標の, そのことを伝える文 (画面の文). figures は
+# は high に届かない指標の, そのことを伝える文 (画面の文. metric_note が
+# 意味の文の後ろに添える). figures は
 # 評価で出す図の名前の並び (FIGURE_NAMES のキー. 図を出さなければ空).
 # 同じ値の行 (loss) は行ごとに違ってよい (metric_range, metric_figures
 # は問題の設定に合う行から引く).
@@ -864,7 +866,7 @@ METRICS = [
      "range": {"low": 0, "high": 1},
      "figures": ["pr"],
      "note": "異常スコアの高い順に並べたときの、precision と recall の曲線"
-             "の下の面積。average precision とも呼びます。",
+             "の下の面積。average precision とも呼びます。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "precision_at_k", "label": metric_label(
          "precision_at_k", f"K は{FIELDS['capacity']}。大きいほど良い"
@@ -875,7 +877,7 @@ METRICS = [
                 "ないので、1 に届きません。",
      "figures": [],
      "note": "異常スコアの高い順の上位 K 件のうち、本当に異常だった行の割"
-             "合。",
+             "合。0 から 1。",
      "fits": [{"role": "predict", "kinds": ["anomaly"], "sources": ["few"]}]},
     {"value": "recall_at_k", "label": metric_label("recall_at_k", "大きいほど良い"),
      "better": "higher",
@@ -883,14 +885,14 @@ METRICS = [
      "ceiling": "正解のアイテムが K 件より多い問いでは、上位 K 件に全ては"
                 "入らないので、1 に届きません。",
      "figures": [],
-     "note": "正解のアイテムのうち、上位 K 件に入った割合。",
+     "note": "正解のアイテムのうち、上位 K 件に入った割合。0 から 1。",
      "fits": [{"role": "rank"}]},
     {"value": "ndcg", "label": metric_label("ndcg", "大きいほど良い"),
      "better": "higher",
      "range": {"low": 0, "high": 1},
      "figures": [],
      "note": "正解のアイテムを上に並べられたかを、下の順位ほど軽く数えた"
-             "値。1 は理想の並び。",
+             "値。0 から 1 で、1 は理想の並び。",
      "fits": [{"role": "rank"}]},
     {"value": "silhouette", "label": metric_label(
          "silhouette", "大きいほど良い"
@@ -927,7 +929,8 @@ METRIC_EXTRA_NOTES = {
     "ari_min": "作り直したグループとの一致度。1 は同じグループ、0 は偶然"
                "と同じ。",
     "ndcg_at_k": "上位 K 件で正解の写真を上の順位に並べられたかを、下の"
-                 "順位ほど軽く数えた値の、問いごとの平均。1 は理想の並び。",
+                 "順位ほど軽く数えた値の、問いごとの平均。0 から 1 で、1 は"
+                 "理想の並び。",
     "uplift_at_k": "効果の見積もりの高い順の上位 K 割の行での、処置群と"
                    "対照群の結果の平均の差。",
     "presentation_auc": "1 回の提示ごとに AUC を求めて平均した値。AUC は、"
