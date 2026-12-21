@@ -52,6 +52,10 @@ from ml_quest.questions import (
     SPLITS, TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, VARIED
 )
+from ml_quest.repository import (
+    REPOSITORY_FOLDER, list_repository_problems, question_table,
+    read_repository_problem
+)
 from ml_quest.requirements import FEATURES, required_features
 from ml_quest.sensitivity import SENSITIVITY_FIELDS, decision_sensitivity
 from ml_quest.rank_width import rank_encoding
@@ -86,7 +90,7 @@ __all__ = [
     "METRICS", "MODEL_EXAMPLES", "OUTPUT_NAMES",
     "OUTPUTS",
     "PART", "PART_TYPES",
-    "PRICE_ASSIGNED", "QUESTIONS",
+    "PRICE_ASSIGNED", "QUESTIONS", "REPOSITORY_FOLDER",
     "ROLE_NAMES", "ROLES", "SCOPE_NAMES", "SECTIONS", "SENSITIVITY_FIELDS",
     "SKELETON_TYPES", "SPLITS", "TARGET_KINDS", "TARGET_SOURCES",
     "TASK_NAMES", "TASKS",
@@ -101,7 +105,8 @@ __all__ = [
     "decision_sensitivity", "decision_text", "decision_threshold",
     "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
-    "is_chained", "is_items_part", "is_ready", "load_problem",
+    "is_chained", "is_items_part", "is_ready", "list_repository_problems",
+    "load_problem",
     "make_project", "merge_part", "metric_better", "metric_figures",
     "metric_note", "metric_range",
     "metric_recorded",
@@ -110,8 +115,9 @@ __all__ = [
     "origin_part", "part_outputs", "part_problem", "part_type",
     "part_types", "problem_origin",
     "project_error", "project_finding", "project_of", "prune_copies",
-    "questions",
-    "rank_encoding", "read_columns", "recipe_from", "record_project",
+    "question_table", "questions",
+    "rank_encoding", "read_columns", "read_repository_problem",
+    "recipe_from", "record_project",
     "remove_part",
     "required_features", "resolve_choice", "save_problem", "skeleton_type",
     "stage_needs", "table_encoding", "upgrade_problem", "verb_of"
