@@ -245,6 +245,16 @@ PART_KNOWN_KEYS = {
     PART_RECORD_KEYS
 )
 
+# 段に分けた問題だけで段の中に書く項目 (段の中に置く記録と使える情報,
+# つなぎ, 最後でない段の比べる相手). 段が 1 つの問題では知らない項目
+CHAINED_PART_KEYS = (*PART_SECTIONS, "from", PART_CURRENT)
+
+# 段が 1 つの問題の, 段の中の知っている項目の場所
+SINGLE_PART_KNOWN_KEYS = {
+    key for key in PART_KNOWN_KEYS
+    if key.split(".")[0] not in CHAINED_PART_KEYS
+}
+
 
 def finding(level: str, key: str, message: str) -> dict:
     """
@@ -1829,15 +1839,19 @@ def unknown_keys(node: Any, prefix: str, known: set, place: str) -> list[dict]:
     for name, value in node.items():
         key = f"{prefix}.{name}" if prefix else str(name)
         if not place and key == "ml.parts":
-            for index, part in enumerate(
-                value if isinstance(value, list) else []
-            ):
-                found += unknown_keys(part, "", PART_KNOWN_KEYS,
-                                      f"ml.parts.{index}.")
+            parts = value if isinstance(value, list) else []
+            inner = PART_KNOWN_KEYS if len(parts) > 1 else (
+                SINGLE_PART_KNOWN_KEYS
+            )
+            for index, part in enumerate(parts):
+                found += unknown_keys(part, "", inner, f"ml.parts.{index}.")
         elif key in known:
             pass
         elif any(item.startswith(f"{key}.") for item in known):
             found += unknown_keys(value, key, known, place)
+        elif place and key in CHAINED_PART_KEYS:
+            found.append(finding("warning", place + key,
+                                 single_part_text(place + key, key)))
         else:
             found.append(finding("warning", place + key,
                                  unknown_key_text(name, prefix, known,
@@ -1878,6 +1892,37 @@ def unknown_key_text(name: Any, prefix: str, known: set, place: str) -> str:
         text += f"{place}{head}{close[0]} の書き間違いなら直してください"
     else:
         text += "書き間違いなら直してください"
+
+    return text
+
+
+def single_part_text(key: str, name: str) -> str:
+    """
+    段が 1 つの問題の段の中に, 段に分けた問題だけの項目を書いたときの
+    確認の文を返す関数
+
+    Parameters
+    ----------
+    key: str
+        項目の場所 (ml.parts.0.data など)
+    name: str
+        段の中の項目の名前 (CHAINED_PART_KEYS の 1 つ)
+
+    Returns
+    ----------
+    text: str
+        確認の文 (どこに書けばよいか)
+    """
+    # 記録と使える情報は直下, つなぎは段に分けてから, 比べる相手は
+    # action.current
+    text = f"{key} は使いません。段が 1 つなら、{name} は問題の直下に書いて"
+    text += "ください"
+    if name == "from":
+        text = (f"{key} は使いません。前の段とのつなぎは、段に分けた問題の "
+                "2 段目から書きます")
+    elif name == PART_CURRENT:
+        text = (f"{key} は使いません。段が 1 つなら、比べる相手は "
+                "action.current に書いてください")
 
     return text
 

@@ -50,11 +50,11 @@ from ml_quest.questions import (
     PRICE_ASSIGNED, QUESTIONS,
     ROLES, SECTIONS,
     SPLITS, TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
-    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, VARIED,
-    question_table
+    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, VARIED
 )
 from ml_quest.repository import (
-    REPOSITORY_FOLDER, list_repository_problems, read_repository_problem
+    REPOSITORY_FOLDER, list_repository_problems, question_table,
+    read_repository_problem
 )
 from ml_quest.requirements import FEATURES, required_features
 from ml_quest.sensitivity import SENSITIVITY_FIELDS, decision_sensitivity

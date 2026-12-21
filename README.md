@@ -109,9 +109,9 @@ COPY_NAME.fullmatch("5a75d2e92f54")    # attach_data が作る, コピー先の�
 ```python
 from ml_quest import list_repository_problems, question_table, read_repository_problem
 
-for item in list_repository_problems("/work/asr"):   # ml-studio/ の .yaml と .yml (場所 path, 書いた名前 name, 読めない理由 error)
-    print(item["path"], item["name"], item["error"])
-problem = read_repository_problem("/work/asr/ml-studio/asr.yaml")   # 問題の設定 (コピー. 残りの問いは画面で答える)
+for item in list_repository_problems("/work/asr"):   # ml-studio/ の .yaml と .yml (読む名前 file, 場所 path, 書いた名前 name, 読めない理由 error)
+    print(item["file"], item["name"], item["error"])
+problem = read_repository_problem("/work/asr", "asr.yaml")   # ml-studio/ の中のファイルだけを読む. 問題の設定 (コピー. 残りの問いは画面で答える)
 rows = question_table()   # 手引きに載せる「キー, 問い, 選べる値」の表 (段の問いは ml.parts.N.<名前>)
 ```
 

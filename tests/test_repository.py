@@ -5,8 +5,8 @@ import pytest
 import yaml
 
 from ml_quest import (
-    EXAMPLES, QUESTIONS, REPOSITORY_FOLDER, add_part, answer, apply_recipe,
-    apply_type, attach_data, check, example_problem, get_value,
+    EXAMPLES, PART_TYPES, QUESTIONS, REPOSITORY_FOLDER, add_part, answer,
+    apply_recipe, apply_type, attach_data, check, example_problem, get_value,
     list_repository_problems, load_problem, make_project, part_type,
     question_table, questions, read_repository_problem, recipe_from,
     record_project, save_problem
@@ -111,8 +111,8 @@ def test_short_file_answers_written_and_typed(tmp_path: Path) -> None:
     None
     """
     # 書いた答えと型の答え
-    path = write_problem(tmp_path, "asr.yaml", SHORT_FILE)
-    problem = read_repository_problem(path)
+    write_problem(tmp_path, "asr.yaml", SHORT_FILE)
+    problem = read_repository_problem(tmp_path, "asr.yaml")
     assert problem["format_version"] == 3
     assert problem["name"] == "音声認識の誤り"
     answered = {**SHORT_ANSWERS, **CLASSIFICATION_ANSWERS}
@@ -152,7 +152,8 @@ def test_written_answer_wins_over_type(tmp_path: Path) -> None:
     """
     # 型の答えの作り方を, 書いた答えで替える
     text = SHORT_FILE + "      method: finetune\n"
-    problem = read_repository_problem(write_problem(tmp_path, "a.yaml", text))
+    write_problem(tmp_path, "a.yaml", text)
+    problem = read_repository_problem(tmp_path, "a.yaml")
     assert get_value(problem, "ml.parts.0.method") == "finetune"
     assert get_value(problem, "ml.parts.0.task") == "classification"
     assert part_type(problem, 0)["changed"] == ["ml.parts.0.method"]
@@ -174,21 +175,21 @@ def test_defaults_for_version_and_name(tmp_path: Path) -> None:
     None
     """
     # バージョンと名前の無いファイル
-    path = write_problem(tmp_path, "churn.yml", "issue:\n  owner: 店長\n")
-    problem = read_repository_problem(path)
+    write_problem(tmp_path, "churn.yml", "issue:\n  owner: 店長\n")
+    problem = read_repository_problem(tmp_path, "churn.yml")
     assert problem["format_version"] == 3
     assert problem["name"] == "churn"
     assert list(problem)[:4] == ["format_version", "name", "created_at",
                                  "updated_at"]
 
     # バージョン 1 は移し, 新しいバージョンはエラー
-    old = write_problem(tmp_path, "old.yaml",
-                        "format_version: 1\nml:\n  task: regression\n")
-    assert get_value(read_repository_problem(old),
+    write_problem(tmp_path, "old.yaml",
+                  "format_version: 1\nml:\n  task: regression\n")
+    assert get_value(read_repository_problem(tmp_path, "old.yaml"),
                      "ml.parts.0.task") == "regression"
-    newer = write_problem(tmp_path, "newer.yaml", "format_version: 99\n")
+    write_problem(tmp_path, "newer.yaml", "format_version: 99\n")
     with pytest.raises(ValueError):
-        read_repository_problem(newer)
+        read_repository_problem(tmp_path, "newer.yaml")
 
 
 def test_relative_sources_become_absolute(tmp_path: Path) -> None:
@@ -207,8 +208,8 @@ def test_relative_sources_become_absolute(tmp_path: Path) -> None:
     """
     # 問題の上のデータの場所
     root = tmp_path / "repo"
-    path = write_problem(root, "a.yaml", "data:\n  source: data/train.csv\n")
-    problem = read_repository_problem(path)
+    write_problem(root, "a.yaml", "data:\n  source: data/train.csv\n")
+    problem = read_repository_problem(root, "a.yaml")
     expected = os.path.normpath(str(root.absolute() / "data" / "train.csv"))
     assert get_value(problem, "data.source") == expected
 
@@ -224,7 +225,8 @@ ml:
       data:
         source: /srv/umbrella.csv
 """
-    problem = read_repository_problem(write_problem(root, "b.yaml", text))
+    write_problem(root, "b.yaml", text)
+    problem = read_repository_problem(root, "b.yaml")
     assert get_value(problem, "ml.parts.0.data.source") == os.path.normpath(
         str(root.absolute() / "weather.csv")
     )
@@ -259,7 +261,8 @@ ml:
     - type: forcasting
       taks: forecasting
 """
-    problem = read_repository_problem(write_problem(tmp_path, "a.yaml", text))
+    write_problem(tmp_path, "a.yaml", text)
+    problem = read_repository_problem(tmp_path, "a.yaml")
     found = {item["id"]: item for item in check(problem)
              if item["level"] == "warning"}
     assert "isue" in found
@@ -323,7 +326,8 @@ ml:
     - id: 配る
       type: classification
 """
-    problem = read_repository_problem(write_problem(tmp_path, "a.yaml", text))
+    write_problem(tmp_path, "a.yaml", text)
+    problem = read_repository_problem(tmp_path, "a.yaml")
     assert get_value(problem, "ml.parts.0.role") is None
     assert get_value(problem, "ml.parts.1.task") == "classification"
     assert "ml.parts.0.type" in key_ids(problem)
@@ -427,6 +431,7 @@ def test_list_repository_problems(tmp_path: Path) -> None:
     write_problem(root, "c.yaml", "issue: [\n")
     write_problem(root, "d.yaml", "- 並び\n")
     write_problem(root, "notes.txt", "name: 読まない\n")
+    write_problem(root, ".hidden.yaml", "name: 隠したファイル\n")
     (root / REPOSITORY_FOLDER / "sub").mkdir()
     write_problem(root, "sub/e.yaml", "name: 中のディレクトリ\n")
     items = list_repository_problems(str(root))
@@ -439,7 +444,12 @@ def test_list_repository_problems(tmp_path: Path) -> None:
                                                 None, None]
     assert [item["error"] is None for item in items] == [True, True, False,
                                                          False]
-    assert "YAML として読めません" in items[2]["error"]
+    assert [item["file"] for item in items] == ["a.yaml", "b.yml",
+                                                "c.yaml", "d.yaml"]
+    assert items[2]["error"] == (
+        "c.yaml の 2 行目の 1 文字目のあたりが YAML の書き方になって"
+        "いません。"
+    )
     assert items[3]["error"].endswith("。")
 
 
@@ -481,4 +491,169 @@ def test_question_table_matches_questions() -> None:
     ]
     assert by_key["issue.pain"]["choices"] == []
     assert by_key["ml.parts.N.role"]["section_title"] == "機械学習の役割"
+    assert [item["value"] for item in by_key["ml.parts.N.type"]["choices"]] \
+        == [*[item["value"] for item in PART_TYPES], "manual"]
     yaml.safe_dump(rows, allow_unicode=True)
+
+
+def test_type_keeps_non_dict_parent(tmp_path: Path) -> None:
+    """
+    型を書いた段で, 型の答えの途中の親が辞書でない値なら, 元の値を残して
+    形の error が出ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 正解 (target) を文字で書いた段
+    text = "ml:\n  parts:\n    - type: classification\n      target: y\n"
+    write_problem(tmp_path, "a.yaml", text)
+    problem = read_repository_problem(tmp_path, "a.yaml")
+    assert get_value(problem, "ml.parts.0.target") == "y"
+    assert get_value(problem, "ml.parts.0.task") == "classification"
+    found = [item for item in check(problem)
+             if item["id"] == "ml.parts.0.target"]
+    assert [item["level"] for item in found] == ["error"]
+    assert "辞書にしてください" in found[0]["message"]
+
+
+def test_chained_keys_in_single_part(tmp_path: Path) -> None:
+    """
+    段が 1 つの問題の段の中に書いた, 段に分けた問題だけの項目が, どこに
+    書けばよいかの文と一緒に出て, データの場所を直さないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 段の中の data, information, project, from, current
+    text = """\
+ml:
+  use: true
+  parts:
+    - role: predict
+      data:
+        source: data/train.csv
+      information:
+        known: [a]
+      project:
+        path: /work/project
+      from: []
+      current:
+        type: lag
+"""
+    write_problem(tmp_path, "a.yaml", text)
+    problem = read_repository_problem(tmp_path, "a.yaml")
+    assert get_value(problem, "ml.parts.0.data.source") == "data/train.csv"
+    found = {item["id"]: item["message"] for item in check_keys(problem)}
+    assert found["ml.parts.0.data"] == (
+        "ml.parts.0.data は使いません。段が 1 つなら、data は問題の直下に"
+        "書いてください。"
+    )
+    assert "information は問題の直下" in found["ml.parts.0.information"]
+    assert "project は問題の直下" in found["ml.parts.0.project"]
+    assert "2 段目から" in found["ml.parts.0.from"]
+    assert "action.current" in found["ml.parts.0.current"]
+
+
+def test_refuses_names_outside(tmp_path: Path) -> None:
+    """
+    ml-studio の直下のファイルの名前でないものと, リポジトリの外を指す
+    リンクを断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 区切り, .., 拡張子の違う名前, 無い名前
+    root = tmp_path / "repo"
+    write_problem(root, "a.yaml", "name: 中\n")
+    (tmp_path / "outside.yaml").write_text("name: 外\n", encoding="utf-8")
+    for name in ("../../outside.yaml", "sub/a.yaml", "..", "a.txt",
+                 "missing.yaml", "", ".a.yaml"):
+        with pytest.raises(ValueError):
+            read_repository_problem(root, name)
+
+    # 外を指すリンクは読まず, 中を指すリンクは読む
+    folder = root / REPOSITORY_FOLDER
+    (folder / "out.yaml").symlink_to(tmp_path / "outside.yaml")
+    (folder / "in.yaml").symlink_to(folder / "a.yaml")
+    with pytest.raises(ValueError, match="リポジトリの外"):
+        read_repository_problem(root, "out.yaml")
+    assert read_repository_problem(root, "in.yaml")["name"] == "中"
+    items = {item["file"]: item for item in list_repository_problems(root)}
+    assert "リポジトリの外" in items["out.yaml"]["error"]
+
+    # ml-studio そのものが外を指すリンクなら一覧は空
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / REPOSITORY_FOLDER).symlink_to(folder)
+    assert list_repository_problems(other) == []
+    with pytest.raises(ValueError, match="リポジトリの外"):
+        read_repository_problem(other, "a.yaml")
+
+
+def test_refuses_aliases_and_large_files(tmp_path: Path) -> None:
+    """
+    エイリアスを使ったファイルと大きすぎるファイルを, 日本語の文で断る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # エイリアス
+    write_problem(tmp_path, "a.yaml",
+                  "issue:\n  owner: &x 店長\naction:\n  who: *x\n")
+    with pytest.raises(ValueError, match="4 行目でエイリアス"):
+        read_repository_problem(tmp_path, "a.yaml")
+
+    # 大きすぎるファイル
+    write_problem(tmp_path, "b.yaml", "#" * (1024 * 1024 + 1))
+    with pytest.raises(ValueError, match="1 MB まで"):
+        read_repository_problem(tmp_path, "b.yaml")
+
+
+def test_written_stamps_become_text(tmp_path: Path) -> None:
+    """
+    手で書いた時刻が YAML の日付の型でも文字になり, 書いた問題を保存して
+    読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 日付と時刻の型
+    text = "created_at: 2026-12-01\nupdated_at: 2026-12-02T10:00:00+09:00\n"
+    write_problem(tmp_path, "a.yaml", text)
+    problem = read_repository_problem(tmp_path, "a.yaml")
+    assert problem["created_at"] == "2026-12-01"
+    assert problem["updated_at"].startswith("2026-12-02T")
+    assert all(isinstance(problem[key], str)
+               for key in ("created_at", "updated_at"))
