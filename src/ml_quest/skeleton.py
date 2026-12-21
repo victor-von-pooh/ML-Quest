@@ -2121,6 +2121,9 @@ INTERVAL_LINE = '''
                       quantiles)'''
 BUNDLE_FORM = ''',
         form="distribution", output_options={"quantiles": quantiles}'''
+# 出力の形が座標の回帰の, 推論パッケージの形 (座標の列の組を 1 件にする)
+POSITION_FORM = ''',
+        form="position"'''
 
 # 学習の流れ (データセット, モデル, 学習, 評価, 推論パッケージ)
 MAIN = '''
@@ -2937,6 +2940,9 @@ def training_script(
     distribution = task != "classification" and (
         is_column_distribution(problem)
     )
+    position = task == "regression" and active_value(
+        problem, f"{PART}.output"
+    ) == "position"
     if task == "classification":
         # 当たりのクラスは, 入れたデータの確認と同じく 1 と 1.0 を同じ文字に
         positive = active_value(problem, f"{PART}.positive")
@@ -3032,7 +3038,8 @@ def training_script(
         point_line=POINT_LINE if distribution else "",
         point="point" if distribution else "trainer.model",
         interval_line=INTERVAL_LINE if distribution else "",
-        bundle_form=BUNDLE_FORM if distribution else "",
+        bundle_form=(BUNDLE_FORM if distribution
+                     else POSITION_FORM if position else ""),
     )
     if based:
         body += Template(BASED_STEP).substitute(

@@ -72,14 +72,12 @@ TERMS_MISSING = {
 # 結論の文に使う言葉を確かめる意思決定の型 (対象を選ぶか振り分ける)
 TERMS_KINDS = ("select", "triage")
 
-# 列の予測の出力の形
-COLUMN_OUTPUTS = ["class", "value", "distribution"]
+# 列の予測の出力の形 (座標は座標の列 x, y などを回帰で当てる)
+COLUMN_OUTPUTS = ["class", "value", "distribution", "position"]
 
 # 列の予測で選べない出力の形のうち, 表の列で当てる回り道がある形と,
-# その回り道の文 (座標の列の回帰と, 1 点 1 行の表のクラス分類)
+# その回り道の文 (1 点 1 行の表のクラス分類)
 COLUMN_HINTS = {
-    "position": "座標の列 (x、y など) を当てるなら、出力の形を「値」にすると"
-                "回帰の雛形を書き出せます",
     "region": "点ごとか画素ごとのクラスを 1 行 1 件の表にしたなら、出力の"
               "形を「クラス」にすると、分類の雛形を書き出せます",
 }
@@ -690,14 +688,16 @@ def target_findings(problem: dict) -> list[dict]:
     key = f"{PART}.target.extra" if extra else f"{PART}.horizon_mode"
 
     # 意思決定は「意思決定しない」だけ (複数の値で判断する形は決まって
-    # いない)
+    # いない). 位置を決めて動かす型は, 座標の列 (x, y など) をまとめた
+    # ずれで判断し, 推論の受け渡しにも渡さないので, 他の正解の列でも選べる
     kind = get_value(problem, "action.decision.type")
-    if kind not in (None, "none"):
+    if kind not in (None, "none") and not (kind == "move" and extra):
         found.append(finding(
             "error", key,
-            "正解が複数のときは、意思決定は「意思決定しない」だけを選べま"
-            "す。複数の値で判断する形はまだ決まっていません。正解を 1 つに"
-            "するか、意思決定を「意思決定しない」にしてください。"
+            "正解が複数のときは、意思決定は「意思決定しない」を選べます。"
+            "座標の列をまとめて当てるときは「位置を決めて動かす」も選べ"
+            "ます。複数の値で判断する形はまだ決まっていません。正解を 1 つ"
+            "にするか、意思決定を「意思決定しない」にしてください。"
         ))
     if extra and ranged:
         found.append(finding(
@@ -3286,6 +3286,17 @@ def check_part(problem: dict) -> list[dict]:
         found.append(finding("warning", f"{PART}.output",
                              f"{TASK_NAMES[task]}なのに、出力の形がクラス"
                              "です"))
+    # 座標は回帰だけ (推論パッケージの座標の形が回帰のデータセットだけに
+    # 作れるため)
+    if is_column_part(problem) and output == "position" and task not in (
+        None, "regression"
+    ):
+        found.append(finding(
+            "error", f"{PART}.output",
+            f"出力の形を{choice_label(OUTPUTS, output, short=True)}にする"
+            f"なら、タスクは「{TASK_NAMES['regression']}」にしてください "
+            f"(今は「{TASK_NAMES.get(task, task)}」)"
+        ))
 
     return found
 
