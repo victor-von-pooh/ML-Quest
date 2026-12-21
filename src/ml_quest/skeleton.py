@@ -2389,7 +2389,8 @@ CONTENT_DATA = {
              "(例 `[{op: vocabulary, length: 64}]`. `length` は 1 件の長さ,"
              " `max_tokens` は語彙の上限. 無いと ML-EDA が書き出さない). "
              "既製の重み (BERT など) を元に学ぶなら, `vocabulary` の代わりに "
-             "`pretrained_tokenizer` で, そのモデルの tokenizer で番号にする "
+             "`pretrained_tokenizer` で, そのモデルの tokenizer を使って番号"
+             "にする "
              "(例 `[{op: pretrained_tokenizer, model: bert-base-uncased, "
              "length: 128}]`. `model` は既製の重みと同じモデルの名前)"),
     "audio": ("学ぶのは 1 件の音声の中身で, 読み込みが作る表の列 (`path`, "
@@ -3620,8 +3621,9 @@ def based_lines(problem: dict) -> list[str]:
         "`pretrained_image_regressor`. 文の分類は, `hf.AutoModel` (BERT) "
         "の文全体の表現 (`pooler_output`) の後ろに `nn.Linear` を置いた"
         "同梱の例 `bert_classifier` (入力は `input_ids` と "
-        "`attention_mask`. 文はデータの分析の段階で, 同じモデルの "
-        "tokenizer で番号にする `pretrained_tokenizer` の手順を通す)",
+        "`attention_mask`. 文はデータの分析の段階で, 既製の重みと同じ"
+        "モデルの tokenizer で番号にする `pretrained_tokenizer` の手順を"
+        "通す)",
         f"    - train.py は, {scope}. 既製の重みを読むノードが無ければ止まる. "
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",

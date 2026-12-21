@@ -97,7 +97,7 @@ jobs:
       # 固定と同じ名前を 2 つの場所から入れられないので, 依存は入れずに入れる.
       # torchvision は torch と同じ場所から入れる (別の場所の版が混ざると,
       # 既製の重みの雛形の学習で torchvision の演算が読めないため).
-      # transformers は文の分類の既製の重みの雛形 (BERT) の学習のテストのため
+      # transformers は, 文の分類で BERT を読む雛形の学習のテストに要る
       - run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev,data]" pyarrow openpyxl gymnasium transformers \

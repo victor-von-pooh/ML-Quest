@@ -212,8 +212,9 @@ def test_based_text_trains(
         "input_ids", "attention_mask"
     ]
 
-    # モデルの作成・選定の段階: 同梱の例のモデルの名前を保存した BERT に,
-    # 入力の形と頭の大きさをデータセットと BERT に合わせる
+    # モデルの作成・選定の段階: 同梱の例を読み, モデルの名前を保存した
+    # BERT のパスに替え, 入力の形と頭の大きさをデータセットと BERT に
+    # 合わせる
     spec = modelcontrol.load_example(example)
     spec["nodes"]["bert"]["params"]["model_name"] = str(saved)
     spec["nodes"]["head"]["params"]["in_features"] = 16
