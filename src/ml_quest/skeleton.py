@@ -3550,7 +3550,9 @@ def based_lines(problem: dict) -> list[str]:
         "`weights: IMAGENET1K_V1`, `num_classes` は空) の後ろに "
         "`nn.Linear` (`in_features: 1000`, `out_features` はクラスの数). "
         "モデルの作成・選定の段階で, 同梱の例 "
-        "`pretrained_image_classifier` として開ける",
+        "`pretrained_image_classifier` として開ける. 画像の回帰は, "
+        "`out_features` を正解の列の数にした同梱の例 "
+        "`pretrained_image_regressor`",
         f"    - train.py は, {scope}. 既製の重みを読むノードが無ければ止まる. "
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
