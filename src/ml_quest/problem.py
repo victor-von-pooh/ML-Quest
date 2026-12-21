@@ -447,8 +447,8 @@ def value_label(
     選ぶ問いの答えの名前を, 絞る前の選択肢から返す関数
 
     答えを変えて今の選択肢から外れた古い答えも, 英字の値でなく名前で
-    出すため. 同じ値の選択肢 (指標の loss) は今の答えに合うものを先に
-    選ぶ
+    出すため. 同じ値の選択肢 (指標の loss) は今の答えに合うものを選ぶ.
+    合うものが無く名前が違えば, 値 (指標の名前の表と同じ loss) を返す
 
     Parameters
     ----------
@@ -464,13 +464,18 @@ def value_label(
     label: Optional[str]
         選択肢の名前 (説明の括弧の前). 答えが選択肢の値でなければ None
     """
-    # 今の答えに合う選択肢を先に, 無ければ同じ値の最初の選択肢
+    # 今の答えに合う選択肢があればその名前 (画面の選択肢と同じ). 合う
+    # 選択肢が無く, 同じ値の選択肢で名前が違えば (分類の cross-entropy
+    # loss と他の役割の loss), どれの答えか分からないので値のまま
     same = [choice for choice in question.get("choices", [])
             if isinstance(value, str) and choice.get("value") == value
             and isinstance(choice.get("label"), str)]
     fitting = [choice for choice in same if choice_fits(problem, choice)]
-    found = (fitting or same or [None])[0]
-    label = None if found is None else found["label"].split(" (")[0]
+    names = list(dict.fromkeys(choice["label"].split(" (")[0]
+                               for choice in fitting or same))
+    label = None if not names else names[0] if (
+        fitting or len(names) == 1
+    ) else value
 
     return label
 
