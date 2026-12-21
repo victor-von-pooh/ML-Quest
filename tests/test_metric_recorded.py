@@ -451,10 +451,15 @@ def test_unrecorded_metric_stands_in(metric: str, role: str,
     # 確認は指標の問いに warning を 1 つ. 表の名前と記録されないこと
     found = [item for item in check(problem)
              if item["id"] == f"{PART}.evaluation.metric"]
+    # 名前の前後の空白は, 英字で始まるか終わる名前の側だけ
     assert [item["level"] for item in found] == ["warning"]
+    name = METRIC_NAMES[metric]
+    head = name + (" " if name[-1].isascii() else "")
+    inner = (" " if name[0].isascii() else "") + head
     assert found[0]["message"].startswith(
-        f"{METRIC_NAMES[metric]} は書き出す学習のスクリプトが記録しない"
+        f"{head}は書き出す学習のスクリプトが記録しない"
     )
+    assert f"成功の基準を{inner}で書いていると" in found[0]["message"]
 
 
 def test_qini_not_for_policy() -> None:
@@ -511,3 +516,41 @@ def test_unrecorded_metric_readme() -> None:
     assert "# 問題で選んだ雛形が記録しない指標 miou (大きいほど良い)" in (
         written["configs/default/train.yaml"]
     )
+
+
+@pytest.mark.parametrize("metric, words", [
+    ("pass_rate", "要件を満たした割合は書き出す"),
+    ("success_rate", "成功の基準を成功率で書いていると"),
+    ("chamfer", "成功の基準を Chamfer 距離で書いていると"),
+    ("cer", "CER は書き出す"),
+])
+def test_unrecorded_warning_spacing(metric: str, words: str) -> None:
+    """
+    記録しない指標の確認の文で, 日本語の名前の前後に空白を入れず, 英字
+    の側だけ空けることを確かめる関数
+
+    Parameters
+    ----------
+    metric: str
+        指標の値
+    words: str
+        確認の文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    # 指標に合う組のうち, 記録しない先頭の組を直に書いた問題
+    role, kind = next((fit["role"], fit["kinds"][0])
+                      for item in METRICS if item["value"] == metric
+                      for fit in item["fits"]
+                      if fit.get("recorded") is False)
+    problem = example_problem("総菜を作る量")
+    for key, value in ((f"{PART}.role", role),
+                       (f"{PART}.target.kind", kind),
+                       (f"{PART}.evaluation.metric", metric)):
+        set_value(problem, key, value)
+    messages = [item["message"] for item in check(problem)
+                if item["id"] == f"{PART}.evaluation.metric"
+                and item["level"] == "warning"]
+    assert any(words in message for message in messages), messages

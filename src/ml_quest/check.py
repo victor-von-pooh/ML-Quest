@@ -1673,12 +1673,13 @@ def other_metric_findings(problem: dict) -> list[dict]:
     unrecorded = unrecorded_metric(problem)
     if unrecorded is not None and stand_in is not None:
         label = choice_label(METRICS, stand_in, problem, short=True)
-        name = METRIC_NAMES[unrecorded]
+        # 英字で始まるか終わる名前 (CER, Chamfer 距離) だけ前後を空ける
+        name = spaced(METRIC_NAMES[unrecorded])
         found = [finding(
             "warning", f"{PART}.evaluation.metric",
-            f"{name} は書き出す学習のスクリプトが記録しないので、最良の"
-            f"モデルは候補の{label}で選びます。成功の基準を {name} で書い"
-            "ていると、学習・評価と推論の段階ではその基準を満たしたかを"
+            f"{name.lstrip()}は書き出す学習のスクリプトが記録しないので、"
+            f"最良のモデルは候補の{label}で選びます。成功の基準を{name}で"
+            "書いていると、学習・評価と推論の段階ではその基準を満たしたかを"
             "判定できません"
         )]
         return found
