@@ -256,3 +256,30 @@ def test_drop_keeps_parts_and_reason() -> None:
     uses = copy.deepcopy(exit_only)
     uses["ml"]["use"] = True
     assert "reason" not in upgrade_problem(uses)["ml"]
+
+
+def test_version1_with_only_retired_answers() -> None:
+    """
+    バージョン 1 で, 移す答えが問いを無くした答えだけでも, 段を作って
+    前提の答えを埋め, 問いを無くした答えは捨てることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 件の説明だけと, 指標のつながりだけ
+    expected = {"format_version": 3, "ml": {"parts": [{
+        "role": "predict", "unit": "row",
+        "target": {"source": "column", "kind": "column"},
+        "method": "scratch",
+    }]}}
+    for old in ({"format_version": 1, "ml": {"row": "店ごとの 1 行"}},
+                {"format_version": 1,
+                 "evaluation": {"link": "誤差が小さいほど損が減る"}}):
+        kept = copy.deepcopy(old)
+        assert upgrade_problem(old) == expected
+        assert old == kept

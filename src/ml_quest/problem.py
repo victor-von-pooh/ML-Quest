@@ -17,7 +17,7 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     PART_SECTIONS, chained_key, is_chained, is_final, link_choices,
-    local_key, merge_part, part_index, part_key, part_name, part_problem,
+    local_key, merge_part, part_key, part_name, part_problem,
     parts_of
 )
 from ml_quest.questions import (
@@ -50,9 +50,15 @@ LEGACY_KEYS = {
     "evaluation.metric": f"{PART}.evaluation.metric",
 }
 
+# バージョン 1 の場所のうち, 問いを無くした答えの場所と移した先. 移す答えが
+# これだけでも, バージョン 1 からは前と同じく段を作る (移した後に捨てる)
+RETIRED_LEGACY_KEYS = {
+    "ml.row": f"{PART}.item", "evaluation.link": f"{PART}.evaluation.link",
+}
+
 # 問いを無くした答えの場所 (どこにも読まれない答え. 読むときに捨てる).
-# バージョン 1 の場所 (ml.row, evaluation.link) と, 問いが 1 つも残らない
-# 運用の節は節ごと
+# バージョン 1 の場所 (ml.row, evaluation.link) も含める. 運用の節は問いが
+# 1 つも残らないので, 節ごと捨てる
 RETIRED_KEYS = (
     "ml.row", "evaluation.link", "data.missing", "verification.method",
     "verification.backtest", "verification.holdout", "verification.trial",
@@ -1967,12 +1973,31 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     ValueError
         バージョンが 1 以上の整数でない場合と, 知っているバージョンより新しい場合
     """
-    # バージョン 2 はそのまま, バージョンでない値と新しいバージョンは読み込み無し (黙って読み違え
-    # ないように)
+    # バージョンでない値と新しいバージョンは読み込み無し (黙って読み違え
+    # ないように). 問いを無くした答えは移した後に捨てる
     message = version_message(problem, name)
     if message:
         raise ValueError(message)
-    problem = drop_retired(problem)
+    upgraded = drop_retired(moved_problem(problem))
+
+    return upgraded
+
+
+def moved_problem(problem: dict) -> dict:
+    """
+    バージョンを確かめた問題の設定を, バージョン 3 の形に移す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョンは確かめ済み. 元は変えない)
+
+    Returns
+    ----------
+    upgraded: dict
+        バージョン 3 の問題の設定 (バージョン 3 なら受け取ったもの)
+    """
+    # バージョン 2 はそのまま
     if problem["format_version"] == FORMAT_VERSION:
         return problem
     upgraded = copy.deepcopy(problem)
@@ -1984,7 +2009,7 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
     # ml に残す). バージョン 1 の 4 つの他の指標は移さず, バージョン 1 の場所に残して確認
     # で知らない指標に
     moved: dict = {}
-    for old, new in LEGACY_KEYS.items():
+    for old, new in {**LEGACY_KEYS, **RETIRED_LEGACY_KEYS}.items():
         value = get_value(problem, old)
         if old == "evaluation.metric" and isinstance(value, str) and (
             value not in V1_METRICS
