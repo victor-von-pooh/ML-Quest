@@ -450,12 +450,16 @@ def test_generate_recipe() -> None:
     assert recipe_from(result["problem"])["recipe"] == recipe
     assert handoff(result["problem"])["data"]["split"] == "none"
 
-    # クラスか数の目的変数は条件になるので通り, 他のタスクは食い違い
+    # クラスの目的変数は条件になるので通り, 値の目的変数は条件にしない
+    # ことを警告し, 他のタスクは食い違い
     assert any("classification" in note for note in start["notes"])
-    for task in ("classification", "regression"):
-        result = apply_recipe(problem, {**start["recipe"], "target": "label",
-                                        "task": task})
-        assert result["conflicts"] == [], task
+    result = apply_recipe(problem, {**start["recipe"], "target": "label",
+                                    "task": "classification"})
+    assert result["conflicts"] == []
+    result = apply_recipe(problem, {**start["recipe"], "target": "label",
+                                    "task": "regression"})
+    assert [item["level"] for item in result["conflicts"]] == ["warning"]
+    assert "条件の無い生成で学びます" in result["conflicts"][0]["message"]
     result = apply_recipe(problem, {"target": "label", "task": "anomaly"})
     assert "error" in [item["level"] for item in result["conflicts"]]
 
@@ -832,7 +836,17 @@ def test_generate_conditional_training(tmp_path: Path) -> None:
     assert config["diffusion"]["condition_drop"] == 0.1
     assert config["diffusion"]["guidance"] == 0.3
     script = (project / "train.py").read_text(encoding="utf-8")
-    assert 'CONDITION_TASKS = ["classification", "regression"]' in script
+    assert 'CONDITION_TASKS = ["classification"]' in script
+
+    # 条件を落とす割合とガイダンスの重みが範囲の外なら, 出力先を作る前に
+    # 止まる
+    for wrong in ("diffusion.condition_drop=1.0", "diffusion.guidance=-1"):
+        done = subprocess.run([sys.executable, "train.py", *SHORT, wrong],
+                              cwd=project, capture_output=True, text=True,
+                              timeout=600)
+        assert done.returncode == 1, wrong
+        assert "diffusion.condition_drop は 0 以上 1 未満" in done.stdout
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
 
     # 条件の無い定義は, 出力先を作る前に止まる
     place = Path(record_project(problem, project)["project"]["model_spec"])
@@ -862,7 +876,7 @@ def test_generate_conditional_training(tmp_path: Path) -> None:
                      encoding="utf-8")
     run, _ = train(project)
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "条件: データセットの目的の値 (classification. 次元 2)" in log
+    assert "条件: データセットのクラス (2 クラスのワンホット)" in log
     assert "条件を受けるモデルの推論パッケージはまだ作れない" in log
     assert not (run / "inference").exists()
     assert (run / "evaluations" / "test_loss.json").is_file()
@@ -904,7 +918,40 @@ def test_generate_conditional_placeholder(tmp_path: Path) -> None:
     run, _ = train(project, FID_SHORT)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "仮のモデル (PlaceholderModel) で学習します" in log
-    assert "条件: データセットの目的の値" in log
+    assert "条件: データセットのクラス" in log
     rows = history_rows(run)
     assert len(rows) == 2 and all(row["valid/fid"] for row in rows)
     assert (run / "samples" / "generated_7" / "final.png").is_file()
+
+
+def test_generate_cond_without_classes(tmp_path: Path) -> None:
+    """
+    クラスの目的の値の無いデータセットで, 条件を受ける定義を置くと出力先を
+    作る前に止まることを確かめる関数 (PyTorch と段階のライブラリが無ければ
+    飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 目的変数の無いデータセットと, cond を持つ定義
+    for name in TRAINING:
+        pytest.importorskip(name)
+    problem = attached(tmp_path)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    export(problem, project)
+    place = Path(record_project(problem, project)["project"]["model_spec"])
+    place.write_text(yaml.safe_dump(conditional_spec(), allow_unicode=True),
+                     encoding="utf-8")
+    done = subprocess.run([sys.executable, "train.py", *SHORT],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 1
+    assert "cond に渡す条件がありません" in done.stdout
+    assert not list((project / "outputs").glob("*/*/*/train.log"))

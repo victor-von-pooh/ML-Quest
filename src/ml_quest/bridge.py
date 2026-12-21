@@ -456,8 +456,8 @@ def generate_recipe(kind: str, notes: list) -> dict:
     recipe: dict
         ML-EDA のレシピ (目的の列の無い task: none と, 無作為の分割)
     """
-    # 雛形は条件の無い生成なので目的の列もタスクも無い (画像はクラスか数
-    # を目的変数にすると条件になる). 画像の大きさと, 表の落とす列と欠損の
+    # 雛形は条件の無い生成なので目的の列もタスクも無い (画像はクラスを
+    # 目的変数にすると条件になる). 画像の大きさと, 表の落とす列と欠損の
     # 扱いはデータの分析で決める
     if kind == "table":
         notes.append("書き出した列を全て作ります。ID のような列と作らない列"
@@ -785,25 +785,33 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     result: dict
         apply_recipe と同じ形 (他の答えは変えず, 選ぶ問いは無い)
     """
-    # 画像の生成は, 目的の値 (クラスか数) を条件にできる. 表の生成は条件の
-    # 無い生成なので目的の列を使わない. 検証用の分割が無いと骨組みの学習が
-    # 止まる
+    # 画像の生成は, クラスの目的の値を条件にできる. 値の目的の値は条件に
+    # せず, 条件の無い生成で学ぶ (条件を落とした 0 のベクトルと値の 0 を
+    # 区別できないため). 表の生成は条件の無い生成なので目的の列を使わない.
+    # 検証用の分割が無いと骨組みの学習が止まる
     conflicts = []
     image = active_value(problem, f"{PART}.target.kind") == "image"
     task = recipe.get("task")
-    if image and task not in (None, "none", *CONDITION_TASKS):
+    if image and task == "regression":
+        conflicts.append(finding(
+            "warning", "data.recipe",
+            "値の目的変数 (task: regression) は条件にせず、条件の無い生成で"
+            "学びます。条件を落とした行と値が 0 の行を区別できないためです。"
+            "クラスを指定して作るなら、task: classification にしてください。"
+        ))
+    elif image and task not in (None, "none", *CONDITION_TASKS):
         conflicts.append(finding(
             "error", "data.recipe",
-            "画像の生成で条件にできるのは、クラス (task: classification) か"
-            "数 (task: regression) の目的変数だけです。条件の無い生成なら "
-            "task: none にしてください"
+            "画像の生成で条件にできるのは、クラスの目的変数 (task: "
+            "classification) だけです。条件の無い生成なら task: none に"
+            "してください。"
         ))
     elif not image and (recipe.get("target")
                         or task not in (None, "none")):
         conflicts.append(finding(
             "error", "data.recipe",
             "表の生成は条件の無い生成なので、レシピに目的変数とタスクを書か"
-            "ないでください (task: none)"
+            "ないでください (task: none)。"
         ))
     split = recipe.get("split")
     split = split if isinstance(split, dict) else {}

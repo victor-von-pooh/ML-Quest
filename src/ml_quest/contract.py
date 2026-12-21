@@ -186,7 +186,7 @@ def free_contract(kind: str) -> Optional[dict]:
     elif kind == "generate":
         inputs = [entry(None, "ノイズを加えた画像"), time,
                   entry(COND_INPUT,
-                        "条件のベクトル (目的の値のあるデータセットの場合)",
+                        "条件のベクトル (クラスの目的の値のあるデータセットの場合)",
                         optional=True)]
         outputs = [entry(None, "ノイズの予測")]
     elif kind == "policy":

@@ -19,8 +19,10 @@ FID_LIBRARIES = ["fid"]
 FID_MONITOR = "valid/fid"
 
 # 目的の値を条件にできる, ML-EDA のデータセットのタスク (レシピの反映の
-# 確認と, 学習のスクリプトの CONDITION_TASKS が使う)
-CONDITION_TASKS = ["classification", "regression"]
+# 確認と, 学習のスクリプトの CONDITION_TASKS が使う). 値 (regression) は
+# 条件にしない. 条件を落とした行を 0 のベクトルで表すので, 値が 0 の行と
+# 区別できず, 条件が黙って効かなくなるため
+CONDITION_TASKS = ["classification"]
 
 # 学習のスクリプトの頭 (読み込みと, 問題の設定から決まる既定値). 答えの
 # 文字は JSON の文字列で埋め込み
@@ -29,7 +31,7 @@ GENERATE_HEAD = '''"""
 
 ML-EDA の画像のデータセットで, 拡散のモデル (ノイズを加えた画像から加えた
 ノイズを当てる) を学ぶ雛形なので, 目印 (TODO) の所を書き足す. データセットに
-目的の値 (クラスか数) があれば, それを条件の入力にして学ぶ (classifier-free
+クラスの目的の値があれば, それを条件の入力にして学ぶ (classifier-free
 guidance). 無ければ条件の無い生成
 """
 import math
@@ -83,8 +85,7 @@ COUNT_FID = $count_fid
 FID_FEATURES = ("inception", "pixels")
 
 # 条件の入力の名前 (ML-ModelControl の同梱の例 conditional_diffusion_denoiser
-# と同じ) と, 目的の値を条件にするデータセットのタスク (クラスはワンホット,
-# 数はそのままの値)
+# と同じ) と, 目的の値を条件にするデータセットのタスク (クラスのワンホット)
 COND_INPUT = "cond"
 CONDITION_TASKS = $condition_tasks
 '''
@@ -587,35 +588,29 @@ def condition_vectors(
     dataset: Dataset, split: str
 ) -> Optional[torch.Tensor]:
     """
-    データセットの目的の値を, 生成の条件のベクトルにする関数
+    データセットのクラスの目的の値を, 生成の条件のベクトルにする関数
 
     Parameters
     ----------
     dataset: Dataset
-        ML-EDA の画像のデータセット
+        ML-EDA の画像のデータセット (クラスの名前 classes を持つ)
     split: str
         train, valid, test のどれか
 
     Returns
     ----------
     cond: Optional[torch.Tensor]
-        (件数, 条件の次元) の float32 の条件. クラスはワンホット (次元は
-        クラスの数), 数はそのままの値. 目的の値が無いか, タスクが
-        CONDITION_TASKS でなければ None (条件の無い生成)
+        (件数, クラスの数) の float32 のワンホット. 目的の値が無いか,
+        タスクが CONDITION_TASKS でなければ None (条件の無い生成)
     """
-    # 目的の値の無いデータセット (task: none) は条件無し
-    task = dataset.info.get("task")
+    # 目的の値の無いデータセットと, 値の目的の値は条件無し
     tensors = dataset.tensors(split)
-    if task not in CONDITION_TASKS or len(tensors) < 2:
+    if dataset.info.get("task") not in CONDITION_TASKS or len(tensors) < 2:
         return None
 
-    # クラスは番号をワンホットに, 数は (件数, 列の数) に
-    y = tensors[1]
-    if task == "classification":
-        count = len(dataset.info.get("classes") or []) or int(y.max()) + 1
-        cond = torch.eye(count)[y.long()]
-        return cond
-    cond = y.float().reshape(len(y), -1)
+    # 次元は分割によらずクラスの数 (main が classes の有無を先に確かめる)
+    count = len(dataset.info["classes"])
+    cond = torch.eye(count)[tensors[1].long()]
 
     return cond
 
@@ -654,14 +649,15 @@ def noise_inputs(spec: Optional[Path], conditional: bool) -> tuple:
     entries = loaded.get("inputs") or {}
     if conditional and COND_INPUT not in entries:
         raise ValueError(
-            "データセットに目的の値 (条件) があるので, 定義の入力に条件の"
-            f"ベクトル {COND_INPUT} を足してください (今は {list(entries)})"
+            "データセットにクラスの目的の値 (条件) があるので, 定義の入力に"
+            f"条件のベクトル {COND_INPUT} を足してください (今は "
+            f"{list(entries)})"
         )
     if not conditional and COND_INPUT in entries:
         raise ValueError(
-            f"データセットに目的の値が無いので, 定義の入力 {COND_INPUT} に"
-            "渡す条件がありません. 入力から除くか, 目的変数のあるレシピで"
-            "データセットを書き出してください"
+            "データセットにクラスの目的の値が無いので, 定義の入力 "
+            f"{COND_INPUT} に渡す条件がありません. 入力から除くか, クラスを"
+            "目的変数にしたレシピでデータセットを書き出してください"
         )
 
     # 条件の他の 2 つ (画像と int64 の時刻)
@@ -671,8 +667,8 @@ def noise_inputs(spec: Optional[Path], conditional: bool) -> tuple:
              if isinstance(entry, dict) and entry.get("dtype") == "int64"]
     if len(rest) != 2 or len(times) != 1:
         raise ValueError(
-            "定義の入力は, 条件の他をノイズを加えた画像と時刻 (dtype: "
-            f"int64) の 2 つにしてください (今は {list(entries)})"
+            f"定義の入力は, {COND_INPUT} を除くと, ノイズを加えた画像と時刻 "
+            f"(dtype: int64) の 2 つにしてください (今は {list(entries)})"
         )
     names = (next(name for name in rest if name != times[0]), times[0],
              COND_INPUT if conditional else None)
@@ -1002,6 +998,7 @@ def make_inference(
     if conditional:
         experiment.logger.info(
             "条件を受けるモデルの推論パッケージはまだ作れないので, 作りません"
+            "."
         )
         return
 
@@ -1063,6 +1060,11 @@ def main() -> None:
     # 画像 (データセットの 0 から 1 の値のまま学ぶ. 作る画像も同じ尺度) と,
     # 目的の値があれば条件. FID は共分散を求めるので, 数えるなら検証用の
     # 画像が 2 件以上必要
+    if (dataset.info.get("task") in CONDITION_TASKS
+            and not dataset.info.get("classes")):
+        print("データセットの説明にクラスの名前 (classes) が無いので, 条件の"
+              "次元を決められません. ML-EDA で書き出し直してください")
+        sys.exit(1)
     x_train = dataset.tensors("train")[0]
     x_valid = dataset.tensors("valid")[0]
     c_train = condition_vectors(dataset, "train")
@@ -1127,11 +1129,17 @@ def main() -> None:
     )
     if conditional:
         experiment.logger.info(
-            f"条件: データセットの目的の値 ({dataset.info.get('task')}. "
-            f"次元 {c_train.shape[1]}). 学習では "
-            f"{cfg.diffusion.condition_drop} の割合の行の条件を 0 の"
-            "ベクトルにし, 作るときはガイダンスの重み "
-            f"{cfg.diffusion.guidance} で条件なしの予測と混ぜる"
+            f"条件: データセットのクラス ({c_train.shape[1]} クラスの"
+            "ワンホット). 学習では行の "
+            f"{cfg.diffusion.condition_drop} の割合の条件を 0 のベクトルにし,"
+            " 作るときは条件ありと条件なしの予測を重み "
+            f"{cfg.diffusion.guidance} で混ぜます"
+        )
+    elif dataset.info.get("task") == "regression":
+        experiment.logger.info(
+            "データセットの目的の値は値 (regression) なので, 条件にせず, "
+            "条件の無い生成で学びます (条件を落とした行の 0 のベクトルと, "
+            "値が 0 の行を区別できないため)"
         )
     train = (x_train,) if c_train is None else (x_train, c_train)
     valid = (x_valid,) if c_valid is None else (x_valid, c_valid)
@@ -1234,7 +1242,7 @@ data:
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組んで, この
   # 場所に保存する. 入力はノイズを加えた画像と int64 の時刻の 2 つ.
-  # データセットに目的の値があれば, 条件のベクトル cond も足す)
+  # データセットにクラスの目的の値があれば, 条件のベクトル cond も足す)
   spec: models/model.yaml
   # spec のファイルが無いうちは train.py の仮のモデルで学習することの目印
   # (学習・評価の段階の学習の準備が読む. train.py は読まず, 仮のモデルを使うか
@@ -1253,7 +1261,7 @@ diffusion:
   # 始まりのノイズの乱数の種
   sample_steps: 50
   sample_seed: 0
-  # データセットに目的の値 (クラスか数) があるときの条件の入れ方
+  # データセットにクラスの目的の値があるときの条件の入れ方
   # (classifier-free guidance). 学習で条件を 0 のベクトルにする行の割合と,
   # 作るときに条件ありと条件なしの予測を混ぜる重み w ((1 + w) × 条件あり
   # - w × 条件なし. 0 は条件ありの予測だけで, 大きいほど条件に沿うが
@@ -1430,8 +1438,8 @@ def generate_readme(
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
              "ML-Found の学習のプロジェクトの雛形 (ML-EDA の画像のデータセットで, "
-             "拡散のモデルを学ぶ. データセットに目的の値があれば, それを条件"
-             "にして作る).", "", "## 課題から行動まで", ""]
+             "拡散のモデルを学ぶ. データセットにクラスの目的の値があれば, それを"
+             "条件にして作る).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
     # 1 から 4. データ, モデル, 学習, 推論 (FID は最良を選ぶ指標が FID の
@@ -1468,7 +1476,7 @@ def generate_readme(
         " (どちらもそろわないまま ML-EDA は書き出さない). クラスを指定して"
         "作るなら, クラス (サブフォルダの名前など) を目的変数にした "
         "`task: classification` のレシピで書き出すと, クラスのワンホットが"
-        "条件になる (数の目的変数の `task: regression` なら, その値が条件)"
+        "条件になる (値の目的変数 `task: regression` は条件にしない)"
         + (f". 入れた画像はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
@@ -1476,9 +1484,9 @@ def generate_readme(
         " (`models/model.yaml`) に保存する. 入力はノイズを加えた画像 ((バッチ, "
         "チャンネル, 高さ, 幅) の float32) と時刻 ((バッチ,) の int64. "
         "`dtype: int64` の入力を時刻とみなす) の 2 つ, 出力は画像と同じ形の"
-        "加えたノイズの予測. データセットに目的の値があれば, 入力に条件の"
-        "ベクトル `cond` ((バッチ, 条件の次元) の float32. クラスならクラスの"
-        "数) を足す (ML-ModelControl の同梱の例 `conditional_diffusion_"
+        "加えたノイズの予測. データセットにクラスの目的の値があれば, 入力に"
+        "条件のベクトル `cond` ((バッチ, クラスの数) の float32 のワンホット) "
+        "を足す (ML-ModelControl の同梱の例 `conditional_diffusion_"
         "denoiser` と同じ名前). 時刻の埋め込みは `op.SinusoidalEmbedding`. 定義"
         "が無いうちは, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを"
         "確かめるだけの小さなモデル) で学習する (config の "
