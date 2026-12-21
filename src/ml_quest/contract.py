@@ -4,7 +4,7 @@ from ml_quest.check import finding
 from ml_quest.frames import BUNDLE_FORMS, frame_of
 from ml_quest.handoff import learned_levels, uplift_learner
 from ml_quest.model_names import (
-    CONTROL_OUTPUT, EMBEDDING_OUTPUT, FEATURE_INPUT, ITEM_INPUT,
+    COND_INPUT, CONTROL_OUTPUT, EMBEDDING_OUTPUT, FEATURE_INPUT, ITEM_INPUT,
     OUTCOME_OUTPUT, QUANTILES_OUTPUT, RECON_OUTPUT, SCORE_OUTPUT,
     SIMILARITY_OUTPUT, TREATED_OUTPUT, UNITS_OUTPUT, USER_INPUT
 )
@@ -19,7 +19,9 @@ TIME_DTYPE = "int64"
 # 最後の大きさの鍵ごとの説明 (骨組みの確認の文と同じ言葉). 鍵は
 # ML-ModelControl の同梱の例の書き換える引数 (example_args) と同じ名前で,
 # 名前は ML-ModelControl の ARG_NAMES の名前と同じ (ML-Quest は
-# ML-ModelControl に依存できないので, 両方を入れた環境のテストで確かめる)
+# ML-ModelControl に依存できないので, 両方を入れた環境のテストで確かめる).
+# condition は画像の生成の条件の次元で, 約束の項目には使わない (データセット
+# から求める処理が使う側にまだ無く, 学習のスクリプトが確かめるため)
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
     "users": "学習用のユーザーの数",
@@ -27,13 +29,14 @@ WIDTH_LABELS = {
     "levels": "学ぶ水準の数",
     "observations": "観測の要素の数",
     "actions": "行動の数か次元の数",
+    "condition": "条件の次元",
 }
 
 
 def entry(
     name: Optional[str], text: str, width: Optional[str] = None,
     size: Optional[int] = None, label: Optional[str] = None,
-    dtype: Optional[str] = None, offset: int = 0
+    dtype: Optional[str] = None, offset: int = 0, optional: bool = False
 ) -> dict:
     """
     骨組みの約束の入力か出力の 1 項目を作る関数
@@ -54,17 +57,20 @@ def entry(
         骨組みが型で入力を見分ける場合の型 (他は None)
     offset: int = 0
         渡した鍵の数に足す数 (効果の見積もりの s_learner の処置の列の 1)
+    optional: bool = False
+        定義に無くてもよい入力か (画像の生成の条件)
 
     Returns
     ----------
     item: dict
-        name, dtype, width, size, label, text, offset
+        name, dtype, width, size, label, text, offset, optional
     """
     # 説明は鍵の説明を既定に
     if label is None and width is not None:
         label = WIDTH_LABELS[width]
     item = {"name": name, "dtype": dtype, "width": width, "size": size,
-            "label": label, "text": text, "offset": offset}
+            "label": label, "text": text, "offset": offset,
+            "optional": optional}
 
     return item
 
@@ -169,7 +175,8 @@ def free_contract(kind: str) -> Optional[dict]:
         骨組みの約束 (名前を問わない骨組みでなければ None)
     """
     # 生成は時刻を型で見分け, 方策は観測と行動を 1 つずつ (他の出力は
-    # 持てない)
+    # 持てない). 画像の生成は, データセットに目的の値があれば名前の決まった
+    # 条件の入力も受ける
     time = entry(None, "時刻", dtype=TIME_DTYPE)
     encoded = "エンコード後の列数"
     if kind == "table":
@@ -177,7 +184,10 @@ def free_contract(kind: str) -> Optional[dict]:
                   time]
         outputs = [entry(None, "ノイズの予測", "features", label=encoded)]
     elif kind == "generate":
-        inputs = [entry(None, "ノイズを加えた画像"), time]
+        inputs = [entry(None, "ノイズを加えた画像"), time,
+                  entry(COND_INPUT,
+                        "条件のベクトル (目的の値のあるデータセットの場合)",
+                        optional=True)]
         outputs = [entry(None, "ノイズの予測")]
     elif kind == "policy":
         inputs = [entry(None, "観測", "observations")]
@@ -203,7 +213,7 @@ def model_contract(problem: dict) -> Optional[dict]:
     ----------
     contract: Optional[dict]
         skeleton (骨組みの型), inputs と outputs (name, dtype, width, size,
-        label, text, offset の項目の並び), extra_outputs (約束に無い出力を持って
+        label, text, offset, optional の項目の並び), extra_outputs (約束に無い出力を持って
         よいか), frame (枠の名前), form (推論パッケージの出力の形),
         per_item (1 件の出力の大きさの説明). 約束の無い骨組み (定義を持たないか, 入力の形をデータ
         セットの model_inputs で決める) と
@@ -374,7 +384,8 @@ def input_findings(contract: dict, inputs: dict, widths: dict) -> list[dict]:
     found = [finding("error", "inputs",
                      f"定義の入力に {item['name']} ({item['text']}) を入れ"
                      "てください")
-             for item in named if item["name"] not in inputs]
+             for item in named
+             if item["name"] not in inputs and not item["optional"]]
     matched = [(item, item["name"]) for item in named
                if item["name"] in inputs]
 

@@ -18,13 +18,19 @@ FID_LIBRARIES = ["fid"]
 # FID を最良を選ぶ指標にするときの監視の名前
 FID_MONITOR = "valid/fid"
 
+# 目的の値を条件にできる, ML-EDA のデータセットのタスク (レシピの反映の
+# 確認と, 学習のスクリプトの CONDITION_TASKS が使う)
+CONDITION_TASKS = ["classification", "regression"]
+
 # 学習のスクリプトの頭 (読み込みと, 問題の設定から決まる既定値). 答えの
 # 文字は JSON の文字列で埋め込み
 GENERATE_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-ML-EDA の画像のデータセットで, 条件の無い拡散のモデル (ノイズを加えた画像
-から加えたノイズを当てる) を学ぶ雛形なので, 目印 (TODO) の所を書き足す
+ML-EDA の画像のデータセットで, 拡散のモデル (ノイズを加えた画像から加えた
+ノイズを当てる) を学ぶ雛形なので, 目印 (TODO) の所を書き足す. データセットに
+目的の値 (クラスか数) があれば, それを条件の入力にして学ぶ (classifier-free
+guidance). 無ければ条件の無い生成
 """
 import math
 from pathlib import Path
@@ -75,19 +81,26 @@ REAL_SAMPLES = 4
 # の種類 (config の fid.features)
 COUNT_FID = $count_fid
 FID_FEATURES = ("inception", "pixels")
+
+# 条件の入力の名前 (ML-ModelControl の同梱の例 conditional_diffusion_denoiser
+# と同じ) と, 目的の値を条件にするデータセットのタスク (クラスはワンホット,
+# 数はそのままの値)
+COND_INPUT = "cond"
+CONDITION_TASKS = $condition_tasks
 '''
 
 # 拡散のモデルの部品, Trainer, 学習の流れ
 GENERATE_MAIN = '''
 
 class PlaceholderModel(nn.Module):
-    def __init__(self, channels: int, width: int):
+    def __init__(self, channels: int, width: int, condition: int = 0):
         # 親クラスのコンストラクタを呼び出す
         super(PlaceholderModel, self).__init__()
 
-        # 画像のチャンネル数と, 中の幅を保存
+        # 画像のチャンネル数, 中の幅と, 条件の次元 (0 は条件無し) を保存
         self.channels = channels
         self.width = width
+        self.condition = condition
 
         # TODO: 課題に合うモデル (時刻の埋め込みを持つ U-Net など) に置き
         # 換える. 今は動くことを確かめるための, 時刻の埋め込みを足す 3x3 の
@@ -100,7 +113,14 @@ class PlaceholderModel(nn.Module):
         # 活性化関数の定義
         self.silu = nn.SiLU()
 
-    def forward(self, x: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        # 条件を時刻の埋め込みと同じ幅にする全結合 (条件のある場合だけ)
+        if self.condition:
+            self.cond_fc = nn.Linear(self.condition, self.width)
+
+    def forward(
+        self, x: torch.Tensor, t: torch.Tensor,
+        cond: Optional[torch.Tensor] = None
+    ) -> torch.Tensor:
         """
         順伝播を行う関数
 
@@ -110,14 +130,20 @@ class PlaceholderModel(nn.Module):
             (バッチ, チャンネル, 高さ, 幅) のノイズを加えた画像
         t: torch.Tensor
             (バッチ,) の時刻 (0 から学習の時刻の数 - 1 の整数)
+        cond: Optional[torch.Tensor] = None
+            (バッチ, 条件の次元) の条件 (条件無しは None. 0 のベクトルは
+            条件を落とした行)
 
         Returns
         ----------
         noise: torch.Tensor
             (バッチ, チャンネル, 高さ, 幅) の加えたノイズの予測
         """
-        # 時刻の正弦波の埋め込みを, 1 段目の畳み込みの後の各チャンネルに足す
+        # 時刻の正弦波の埋め込み (条件があれば条件の埋め込みも足す) を,
+        # 1 段目の畳み込みの後の各チャンネルに足す
         emb = self.time_fc(time_embedding(t, self.width))
+        if cond is not None:
+            emb = emb + self.cond_fc(cond)
         h = self.silu(self.conv1(x) + emb[:, :, None, None])
         h = self.silu(self.conv2(h))
         noise = self.conv3(h)
@@ -150,25 +176,35 @@ class PixelFeatures(nn.Module):
 class DiffusionTrainer(Trainer):
     def __init__(
         self, model: nn.Module, experiment: Experiment, inputs: tuple,
-        schedule: torch.Tensor, real: torch.Tensor, cfg: Any
+        schedule: torch.Tensor, real: torch.Tensor,
+        real_cond: Optional[torch.Tensor], cfg: Any
     ):
         # 親クラスのコンストラクタを呼び出す (step を上書きするので
         # step_fn は None)
         super(DiffusionTrainer, self).__init__(model, experiment, None)
 
-        # モデルの入力の名前 (ノイズを加えた画像, 時刻), 時刻ごとの累積の
-        # alpha, loss 関数, 検証の乱数の種と, 検証で毎回同じ時刻とノイズを引く
-        # 乱数の生成器を保存
+        # モデルの入力の名前 (ノイズを加えた画像, 時刻, 条件か None), 時刻
+        # ごとの累積の alpha, loss 関数, 検証の乱数の種と, 検証で毎回同じ時刻と
+        # ノイズを引く乱数の生成器を保存
         self.inputs = inputs
         self.schedule = schedule
         self.mse = nn.MSELoss()
         self.seed = cfg.experiment.seed
         self.generator = torch.Generator()
 
-        # FID の本物の画像 (検証用の分割), 作る繰り返しの回数と種, バッチの
-        # 大きさと, FID を数えるもの (inception は初めて使うときに重みを
-        # 取得. 数えないなら None)
+        # 条件を落とす行の割合と, 作るときのガイダンスの重み (条件の無い
+        # 生成では使わない)
+        self.condition_drop = 0.0
+        self.guidance = 0.0
+        if real_cond is not None:
+            self.condition_drop = cfg.diffusion.condition_drop
+            self.guidance = cfg.diffusion.guidance
+
+        # FID の本物の画像 (検証用の分割) と条件, 作る繰り返しの回数と種,
+        # バッチの大きさと, FID を数えるもの (inception は初めて使うときに
+        # 重みを取得. 数えないなら None)
         self.real = real
+        self.real_cond = real_cond
         self.sample_steps = cfg.diffusion.sample_steps
         self.sample_seed = cfg.diffusion.sample_seed
         self.batch_size = cfg.data.batch_size
@@ -205,7 +241,7 @@ class DiffusionTrainer(Trainer):
         Parameters
         ----------
         batch: tuple
-            (画像,) (ML-EDA の tensors. 目的の値は無い)
+            (画像,) か, 条件のある場合は (画像, 条件)
         phase: str
             train, valid, train_eval のどれか
 
@@ -219,7 +255,14 @@ class DiffusionTrainer(Trainer):
         x0 = batch[0]
         generator = self.generator if phase == "valid" else None
         model = self.model if phase == "train" else self.eval_model()
-        loss = noise_loss(model, self.inputs, self.schedule, x0, generator)
+
+        # 学習では, 決めた割合の行の条件を 0 のベクトルに置き換える (条件
+        # なしの予測も同じモデルで学ぶ)
+        cond = batch[1] if len(batch) > 1 else None
+        if cond is not None and phase == "train":
+            cond = drop_condition(cond, self.condition_drop)
+        loss = noise_loss(model, self.inputs, self.schedule, x0, generator,
+                          cond)
         outputs = {"loss": loss}
 
         return outputs
@@ -253,12 +296,16 @@ class DiffusionTrainer(Trainer):
         # 作った画像は毎回入れ替える. 見本と同じ種と回数で本物と同じ件数を
         # 作り (始まりのノイズが同じなのでエポックの間で比べられる), FID が
         # 受け取る 0 から 1 に収める
+        # 条件のある場合は, 検証用の画像と同じ条件で作る
         self.fid.reset_fake()
         noise = start_noise(list(self.real.shape[1:]), len(self.real),
                             self.sample_seed)
-        for chunk in noise.split(self.batch_size):
+        conds = ([None] * len(noise.split(self.batch_size))
+                 if self.real_cond is None
+                 else self.real_cond.split(self.batch_size))
+        for chunk, cond in zip(noise.split(self.batch_size), conds):
             images = sample(self.eval_model(), self.inputs, self.schedule,
-                            chunk, self.sample_steps)
+                            chunk, self.sample_steps, cond, self.guidance)
             self.fid.update_fake(images.clamp(0, 1))
         metrics = {"fid": self.fid.compute()}
 
@@ -318,21 +365,25 @@ def make_schedule(cfg: Any) -> torch.Tensor:
 
 
 def call_model(
-    model: nn.Module, inputs: tuple, x: torch.Tensor, t: torch.Tensor
+    model: nn.Module, inputs: tuple, x: torch.Tensor, t: torch.Tensor,
+    cond: Optional[torch.Tensor] = None
 ) -> torch.Tensor:
     """
-    ノイズを加えた画像と時刻を, 入力の名前でモデルに渡す関数
+    ノイズを加えた画像, 時刻と条件を, 入力の名前でモデルに渡す関数
 
     Parameters
     ----------
     model: nn.Module
         ノイズを当てるモデル
     inputs: tuple
-        (ノイズを加えた画像の入力の名前, 時刻の入力の名前)
+        (ノイズを加えた画像の入力の名前, 時刻の入力の名前, 条件の入力の
+        名前か None)
     x: torch.Tensor
         ノイズを加えた画像
     t: torch.Tensor
         (バッチ,) の時刻
+    cond: Optional[torch.Tensor] = None
+        (バッチ, 条件の次元) の条件 (条件の無い生成は None)
 
     Returns
     ----------
@@ -340,14 +391,79 @@ def call_model(
         加えたノイズの予測 (形は x と同じ)
     """
     # ML-ModelControl の定義の入力の名前か, 仮のモデルの引数の名前
-    noise = model(**{inputs[0]: x, inputs[1]: t})
+    values = {inputs[0]: x, inputs[1]: t}
+    if cond is not None:
+        values[inputs[2]] = cond
+    noise = model(**values)
+
+    return noise
+
+
+def drop_condition(cond: torch.Tensor, rate: float) -> torch.Tensor:
+    """
+    決めた割合の行の条件を 0 のベクトルに置き換える関数
+
+    Parameters
+    ----------
+    cond: torch.Tensor
+        (バッチ, 条件の次元) の条件
+    rate: float
+        0 のベクトルにする行の割合 (config の diffusion.condition_drop)
+
+    Returns
+    ----------
+    dropped: torch.Tensor
+        条件を落とした行が 0 のベクトルの条件
+    """
+    # 行ごとに全体の乱数で選ぶ
+    keep = torch.rand(len(cond), device=cond.device) >= rate
+    dropped = cond * keep[:, None].to(cond.dtype)
+
+    return dropped
+
+
+def guided_noise(
+    model: nn.Module, inputs: tuple, x: torch.Tensor, t: torch.Tensor,
+    cond: Optional[torch.Tensor], guidance: float
+) -> torch.Tensor:
+    """
+    条件ありと条件なしの予測を, ガイダンスの重みで混ぜる関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        ノイズを当てるモデル
+    inputs: tuple
+        モデルの入力の名前
+    x: torch.Tensor
+        ノイズを加えた画像
+    t: torch.Tensor
+        (バッチ,) の時刻
+    cond: Optional[torch.Tensor]
+        (バッチ, 条件の次元) の条件 (条件の無い生成は None)
+    guidance: float
+        ガイダンスの重み w (0 なら条件ありの予測だけ)
+
+    Returns
+    ----------
+    noise: torch.Tensor
+        (1 + w) × 条件ありの予測 - w × 条件なし (0 のベクトル) の予測.
+        条件の無い生成はそのままの予測
+    """
+    # 条件の無い生成と, 重み 0 は 1 回だけ呼ぶ
+    noise = call_model(model, inputs, x, t, cond)
+    if cond is None or guidance == 0:
+        return noise
+    free = call_model(model, inputs, x, t, torch.zeros_like(cond))
+    noise = (1 + guidance) * noise - guidance * free
 
     return noise
 
 
 def noise_loss(
     model: nn.Module, inputs: tuple, schedule: torch.Tensor,
-    x0: torch.Tensor, generator: Optional[torch.Generator]
+    x0: torch.Tensor, generator: Optional[torch.Generator],
+    cond: Optional[torch.Tensor] = None
 ) -> torch.Tensor:
     """
     時刻とノイズを選んで画像にノイズを加え, 加えたノイズを当てた誤差を求める関数
@@ -364,6 +480,8 @@ def noise_loss(
         (バッチ, チャンネル, 高さ, 幅) の元の画像 (データセットの値のまま)
     generator: Optional[torch.Generator]
         時刻とノイズを選ぶ乱数 (None なら全体の乱数)
+    cond: Optional[torch.Tensor] = None
+        (バッチ, 条件の次元) の条件 (条件の無い生成は None)
 
     Returns
     ----------
@@ -377,7 +495,9 @@ def noise_loss(
     t, noise = t.to(x0.device), noise.to(x0.device)
     alpha = schedule.to(x0.device)[t][:, None, None, None]
     x_t = alpha.sqrt() * x0 + (1 - alpha).sqrt() * noise
-    loss = nn.MSELoss()(call_model(model, inputs, x_t, t), noise)
+    if cond is not None:
+        cond = cond.to(x0.device)
+    loss = nn.MSELoss()(call_model(model, inputs, x_t, t, cond), noise)
 
     return loss
 
@@ -412,7 +532,8 @@ def start_noise(shape: list, count: int, seed: int) -> torch.Tensor:
 @torch.no_grad()
 def sample(
     model: nn.Module, inputs: tuple, schedule: torch.Tensor,
-    noise: torch.Tensor, steps: int
+    noise: torch.Tensor, steps: int, cond: Optional[torch.Tensor] = None,
+    guidance: float = 0.0
 ) -> torch.Tensor:
     """
     ノイズから DDIM のサンプリング (決まった道) で画像を作る関数
@@ -429,6 +550,10 @@ def sample(
         (件数, チャンネル, 高さ, 幅) の始まりのノイズ (start_noise)
     steps: int
         繰り返しの回数 (学習の時刻の数以下)
+    cond: Optional[torch.Tensor] = None
+        (件数, 条件の次元) の作る画像の条件 (条件の無い生成は None)
+    guidance: float = 0.0
+        ガイダンスの重み (guided_noise)
 
     Returns
     ----------
@@ -441,56 +566,149 @@ def sample(
     model.eval()
     device = next(model.parameters(), torch.empty(0)).device
     x = noise.to(device)
+    if cond is not None:
+        cond = cond.to(device)
     times = torch.linspace(len(schedule) - 1, 0, steps).round().long()
     times = torch.unique_consecutive(times).tolist()
     for index, t in enumerate(times):
         now = float(schedule[t])
         before = (float(schedule[times[index + 1]])
                   if index + 1 < len(times) else 1.0)
-        eps = call_model(model, inputs, x,
-                         torch.full((len(x),), t, dtype=torch.long,
-                                    device=device))
+        eps = guided_noise(model, inputs, x,
+                           torch.full((len(x),), t, dtype=torch.long,
+                                      device=device), cond, guidance)
         x0 = (x - math.sqrt(1 - now) * eps) / math.sqrt(now)
         x = math.sqrt(before) * x0 + math.sqrt(1 - before) * eps
 
     return x
 
 
-def noise_inputs(spec: Optional[Path]) -> tuple:
+def condition_vectors(
+    dataset: Dataset, split: str
+) -> Optional[torch.Tensor]:
     """
-    モデルの入力の名前 (ノイズを加えた画像, 時刻) を決める関数
+    データセットの目的の値を, 生成の条件のベクトルにする関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA の画像のデータセット
+    split: str
+        train, valid, test のどれか
+
+    Returns
+    ----------
+    cond: Optional[torch.Tensor]
+        (件数, 条件の次元) の float32 の条件. クラスはワンホット (次元は
+        クラスの数), 数はそのままの値. 目的の値が無いか, タスクが
+        CONDITION_TASKS でなければ None (条件の無い生成)
+    """
+    # 目的の値の無いデータセット (task: none) は条件無し
+    task = dataset.info.get("task")
+    tensors = dataset.tensors(split)
+    if task not in CONDITION_TASKS or len(tensors) < 2:
+        return None
+
+    # クラスは番号をワンホットに, 数は (件数, 列の数) に
+    y = tensors[1]
+    if task == "classification":
+        count = len(dataset.info.get("classes") or []) or int(y.max()) + 1
+        cond = torch.eye(count)[y.long()]
+        return cond
+    cond = y.float().reshape(len(y), -1)
+
+    return cond
+
+
+def noise_inputs(spec: Optional[Path], conditional: bool) -> tuple:
+    """
+    モデルの入力の名前 (ノイズを加えた画像, 時刻, 条件) を決める関数
 
     Parameters
     ----------
     spec: Optional[Path]
-        ML-ModelControl の定義 (無ければ None で, 仮のモデルの x と t)
+        ML-ModelControl の定義 (無ければ None で, 仮のモデルの x, t, cond)
+    conditional: bool
+        データセットに条件 (目的の値) があるか
 
     Returns
     ----------
     names: tuple
-        (ノイズを加えた画像の入力, 時刻の入力). 定義では dtype が int64 の
-        入力が時刻, もう 1 つが画像
+        (ノイズを加えた画像の入力, 時刻の入力, 条件の入力か None). 定義
+        では dtype が int64 の入力が時刻, 名前が COND_INPUT の入力が条件,
+        残りの 1 つが画像
 
     Raises
     ----------
     ValueError
-        定義の入力が 2 つでないか, int64 の入力が 1 つでない場合
+        入力の数か int64 の入力の数が合わないか, 条件の入力の有無が
+        データセットと合わない場合
     """
     # 仮のモデルは引数の名前
     if spec is None:
-        return ("x", "t")
+        names = ("x", "t", COND_INPUT if conditional else None)
+        return names
+
+    # 条件の入力の有無をデータセットと比べる
     loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
     entries = loaded.get("inputs") or {}
-    times = [name for name, entry in entries.items()
-             if isinstance(entry, dict) and entry.get("dtype") == "int64"]
-    if len(entries) != 2 or len(times) != 1:
+    if conditional and COND_INPUT not in entries:
         raise ValueError(
-            "定義の入力はノイズを加えた画像と時刻 (dtype: int64) の 2 つに"
-            f"してください (今は {list(entries)})"
+            "データセットに目的の値 (条件) があるので, 定義の入力に条件の"
+            f"ベクトル {COND_INPUT} を足してください (今は {list(entries)})"
         )
-    names = (next(name for name in entries if name != times[0]), times[0])
+    if not conditional and COND_INPUT in entries:
+        raise ValueError(
+            f"データセットに目的の値が無いので, 定義の入力 {COND_INPUT} に"
+            "渡す条件がありません. 入力から除くか, 目的変数のあるレシピで"
+            "データセットを書き出してください"
+        )
+
+    # 条件の他の 2 つ (画像と int64 の時刻)
+    rest = {name: entry for name, entry in entries.items()
+            if name != COND_INPUT}
+    times = [name for name, entry in rest.items()
+             if isinstance(entry, dict) and entry.get("dtype") == "int64"]
+    if len(rest) != 2 or len(times) != 1:
+        raise ValueError(
+            "定義の入力は, 条件の他をノイズを加えた画像と時刻 (dtype: "
+            f"int64) の 2 つにしてください (今は {list(entries)})"
+        )
+    names = (next(name for name in rest if name != times[0]), times[0],
+             COND_INPUT if conditional else None)
 
     return names
+
+
+def condition_errors(spec: Path, condition: int) -> list[str]:
+    """
+    定義の条件の入力の形の最後の大きさを, データセットの条件の次元と比べる
+    関数
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトの定義 (条件の入力 COND_INPUT を持つ)
+    condition: int
+        データセットの条件の次元 (クラスならクラスの数)
+
+    Returns
+    ----------
+    errors: list[str]
+        エラーメッセージ (形が無いか, 合えば空)
+    """
+    # 形を書いていない入力は見ない
+    loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
+    entry = (loaded.get("inputs") or {}).get(COND_INPUT)
+    shape = entry.get("shape") if isinstance(entry, dict) else None
+    errors = []
+    if isinstance(shape, list) and shape and shape[-1] != condition:
+        errors.append(
+            f"入力 {COND_INPUT} の最後の次元の大きさを条件の次元 "
+            f"{condition} にしてください (今は {shape[-1]})"
+        )
+
+    return errors
 
 
 def project_spec(cfg: Any) -> Optional[Path]:
@@ -515,7 +733,7 @@ def project_spec(cfg: Any) -> Optional[Path]:
     return spec
 
 
-def spec_errors(spec: Optional[Path]) -> list[str]:
+def spec_errors(spec: Optional[Path], condition: int) -> list[str]:
     """
     ML-ModelControl の定義のエラーを, 実験の出力先を作る前に確かめる関数
 
@@ -523,6 +741,8 @@ def spec_errors(spec: Optional[Path]) -> list[str]:
     ----------
     spec: Optional[Path]
         プロジェクトの定義 (無ければ None)
+    condition: int
+        データセットの条件の次元 (0 は条件無し)
 
     Returns
     ----------
@@ -538,9 +758,11 @@ def spec_errors(spec: Optional[Path]) -> list[str]:
               if issue["severity"] == "error"]
     if not errors:
         try:
-            noise_inputs(spec)
+            noise_inputs(spec, condition > 0)
         except ValueError as error:
             errors.append(str(error))
+    if not errors and condition:
+        errors += condition_errors(spec, condition)
 
     return errors
 
@@ -590,7 +812,8 @@ def spec_file(
 
 
 def make_model(
-    shape: list, cfg: Any, spec: Optional[Path], base_dir: Optional[Path]
+    shape: list, cfg: Any, spec: Optional[Path], base_dir: Optional[Path],
+    condition: int
 ) -> nn.Module:
     """
     モデルを作る関数
@@ -605,6 +828,8 @@ def make_model(
         ML-ModelControl の定義のファイル (無ければ None)
     base_dir: Optional[Path]
         定義の中の相対の参照の起点 (None なら定義のディレクトリ)
+    condition: int
+        条件の次元 (仮のモデルに渡す. 0 は条件無し)
 
     Returns
     ----------
@@ -617,13 +842,13 @@ def make_model(
         model = build_model(spec, seed=cfg.experiment.seed,
                             base_dir=base_dir)
         return model
-    model = PlaceholderModel(shape[0], cfg.model.width)
+    model = PlaceholderModel(shape[0], cfg.model.width, condition)
 
     return model
 
 
 def evaluate_test(
-    trainer: DiffusionTrainer, x_test: torch.Tensor, cfg: Any,
+    trainer: DiffusionTrainer, tensors: tuple, cfg: Any,
     experiment: Experiment
 ) -> list[dict]:
     """
@@ -633,8 +858,8 @@ def evaluate_test(
     ----------
     trainer: DiffusionTrainer
         学習した後の Trainer
-    x_test: torch.Tensor
-        テスト用の画像
+    tensors: tuple
+        (テスト用の画像,) か, 条件のある場合は (テスト用の画像, 条件)
     cfg: Any
         config (バッチの大きさと乱数の種)
     experiment: Experiment
@@ -645,17 +870,20 @@ def evaluate_test(
     rows: list[dict]
         loss (件数で重みを付けた平均) と件数 (rows) の 1 行
     """
-    # 学習と同じ数え方を, 検証と別の決まった乱数で
+    # 学習と同じ数え方を, 検証と別の決まった乱数で (条件は落とさない)
     model = trainer.model.cpu().eval()
     generator = torch.Generator().manual_seed(cfg.experiment.seed + 1)
     total = 0.0
     with torch.no_grad():
-        for (x0,) in DataLoader(TensorDataset(x_test),
+        for batch in DataLoader(TensorDataset(*tensors),
                                 batch_size=cfg.data.batch_size):
+            x0 = batch[0]
+            cond = batch[1] if len(batch) > 1 else None
             loss = noise_loss(model, trainer.inputs, trainer.schedule, x0,
-                              generator)
+                              generator, cond)
             total += loss.item() * len(x0)
-    rows = [{"loss": total / len(x_test), "rows": len(x_test)}]
+    count = len(tensors[0])
+    rows = [{"loss": total / count, "rows": count}]
     experiment.logger.info(f"テスト用の loss: {rows[0]['loss']:.4f}")
 
     return rows
@@ -686,15 +914,22 @@ def save_samples(
     ----------
     None
     """
-    # 推論パッケージと同じ種と回数で作り, 0 から 1 に収めて画像に
+    # 推論パッケージと同じ種と回数で作り, 0 から 1 に収めて画像に. 条件の
+    # ある場合は, i 件目を検証用の i 件目 (足りなければ頭から繰り返す) と
+    # 同じ条件で作る
     model = trainer.model.cpu().eval()
     noise = start_noise(shape, SAMPLES, cfg.diffusion.sample_seed)
+    picks = [index % len(x_valid) for index in range(SAMPLES)]
+    cond = (None if trainer.real_cond is None
+            else trainer.real_cond[picks])
     images = sample(model, trainer.inputs, trainer.schedule, noise,
-                    cfg.diffusion.sample_steps)
+                    cfg.diffusion.sample_steps, cond, trainer.guidance)
     for index, image in enumerate(images.clamp(0, 1)):
+        same = ("" if cond is None
+                else f". 条件は検証用の画像 {picks[index]} と同じ")
         save_sample(experiment, f"generated_{index}", image.numpy(),
                     kind="image", caption=f"作った画像 {index} (種 "
-                    f"{cfg.diffusion.sample_seed} の {index} 件目)")
+                    f"{cfg.diffusion.sample_seed} の {index} 件目{same})")
     for index in range(min(REAL_SAMPLES, len(x_valid))):
         save_sample(experiment, f"valid_{index}_real",
                     x_valid[index].numpy(), kind="image", split="valid",
@@ -730,7 +965,7 @@ def origin_error() -> Optional[str]:
 
 def make_inference(
     cfg: Any, spec: Optional[Path], shape: list, run_dir: Path,
-    experiment: Experiment
+    experiment: Experiment, conditional: bool
 ) -> None:
     """
     学習した重みから, 実験の中に ML-Inference のノイズだけの推論パッケージを作る関数
@@ -747,6 +982,8 @@ def make_inference(
         実験のディレクトリ
     experiment: Experiment
         実験 (train.log に記録する)
+    conditional: bool
+        条件を受けるモデルか
 
     Returns
     ----------
@@ -761,10 +998,17 @@ def make_inference(
         )
         return
 
+    # ノイズだけの推論パッケージは条件を渡せない
+    if conditional:
+        experiment.logger.info(
+            "条件を受けるモデルの推論パッケージはまだ作れないので, 作りません"
+        )
+        return
+
     # 学習と同じノイズの予定の ddim で, データセットを持たない推論パッケージ (件数と
     # 種で作る)
     from ml_inference import make_bundle
-    state, time = noise_inputs(spec)
+    state, time, _ = noise_inputs(spec, False)
     procedure = {
         "name": "ddim", "steps": cfg.diffusion.sample_steps,
         "seed": cfg.diffusion.sample_seed,
@@ -816,10 +1060,14 @@ def main() -> None:
               "ために, 検証用の割合を 0 より大きくして書き出してください")
         sys.exit(1)
 
-    # 画像 (データセットの 0 から 1 の値のまま学ぶ. 作る画像も同じ尺度).
-    # FID は共分散を求めるので, 数えるなら検証用の画像が 2 件以上必要
+    # 画像 (データセットの 0 から 1 の値のまま学ぶ. 作る画像も同じ尺度) と,
+    # 目的の値があれば条件. FID は共分散を求めるので, 数えるなら検証用の
+    # 画像が 2 件以上必要
     x_train = dataset.tensors("train")[0]
     x_valid = dataset.tensors("valid")[0]
+    c_train = condition_vectors(dataset, "train")
+    c_valid = condition_vectors(dataset, "valid")
+    conditional = c_train is not None
     shape = list(x_train.shape[1:])
     if COUNT_FID and len(x_valid) < 2:
         print("検証用の画像が 2 件より少ないので FID を数えられません. 検証用"
@@ -837,8 +1085,15 @@ def main() -> None:
         print(f"config の fid.features は {' か '.join(FID_FEATURES)} に"
               f"してください (今は {cfg.fid.features})")
         sys.exit(1)
+    if conditional and not (0 <= cfg.diffusion.condition_drop < 1
+                            and cfg.diffusion.guidance >= 0):
+        print("config の diffusion.condition_drop は 0 以上 1 未満, "
+              "diffusion.guidance は 0 以上にしてください (今は "
+              f"{cfg.diffusion.condition_drop} と {cfg.diffusion.guidance})")
+        sys.exit(1)
     spec = project_spec(cfg)
-    errors = spec_errors(spec)
+    condition = 0 if c_train is None else c_train.shape[1]
+    errors = spec_errors(spec, condition)
     if errors:
         print(f"{spec} の定義にエラーがあります. README の「次にすること」の "
               "2 で直してください")
@@ -870,9 +1125,19 @@ def main() -> None:
         f"高さ, 幅): {tuple(shape)}. 学習用 {len(x_train)} 件, 検証用 "
         f"{len(x_valid)} 件"
     )
-    train_loader = DataLoader(TensorDataset(x_train),
+    if conditional:
+        experiment.logger.info(
+            f"条件: データセットの目的の値 ({dataset.info.get('task')}. "
+            f"次元 {c_train.shape[1]}). 学習では "
+            f"{cfg.diffusion.condition_drop} の割合の行の条件を 0 の"
+            "ベクトルにし, 作るときはガイダンスの重み "
+            f"{cfg.diffusion.guidance} で条件なしの予測と混ぜる"
+        )
+    train = (x_train,) if c_train is None else (x_train, c_train)
+    valid = (x_valid,) if c_valid is None else (x_valid, c_valid)
+    train_loader = DataLoader(TensorDataset(*train),
                               batch_size=cfg.data.batch_size, shuffle=True)
-    valid_loader = DataLoader(TensorDataset(x_valid),
+    valid_loader = DataLoader(TensorDataset(*valid),
                               batch_size=cfg.data.batch_size)
 
     # モデルの組み立てと学習 (定義がまだ無ければ仮のモデル. 重みの指数
@@ -884,9 +1149,10 @@ def main() -> None:
             "仮のモデル (PlaceholderModel) で学習します. モデルの作成・選定の段階で組んだ定義を"
             "その場所に置くと, 定義のモデルで学習します"
         )
-    model = make_model(shape, cfg, spec, base_dir)
-    trainer = DiffusionTrainer(model, experiment, noise_inputs(spec),
-                               make_schedule(cfg), x_valid, cfg)
+    model = make_model(shape, cfg, spec, base_dir, condition)
+    trainer = DiffusionTrainer(model, experiment,
+                               noise_inputs(spec, conditional),
+                               make_schedule(cfg), x_valid, c_valid, cfg)
     trainer.fit(train_loader, valid_loader)
 
     # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
@@ -907,8 +1173,10 @@ def main() -> None:
 
     # テスト用の分割があれば, 学習した後の重みの loss を evaluations/ へ保存
     if "test" in dataset.frames:
-        rows = evaluate_test(trainer, dataset.tensors("test")[0], cfg,
-                             experiment)
+        x_test = dataset.tensors("test")[0]
+        c_test = condition_vectors(dataset, "test")
+        tests = (x_test,) if c_test is None else (x_test, c_test)
+        rows = evaluate_test(trainer, tests, cfg, experiment)
         save_evaluation(experiment, EVALUATION, rows, "test",
                         description=EVALUATION_TEXT.format(weights=weights),
                         epoch=epoch, better=EVALUATION_BETTER)
@@ -924,7 +1192,7 @@ def main() -> None:
 
     # 実験の中にノイズだけの推論パッケージ (ML-ModelControl の定義がある場合
     # だけ)
-    make_inference(cfg, spec, shape, run_dir, experiment)
+    make_inference(cfg, spec, shape, run_dir, experiment, conditional)
 
 
 if __name__ == "__main__":
@@ -965,7 +1233,8 @@ data:
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組んで, この
-  # 場所に保存する. 入力はノイズを加えた画像と int64 の時刻の 2 つ)
+  # 場所に保存する. 入力はノイズを加えた画像と int64 の時刻の 2 つ.
+  # データセットに目的の値があれば, 条件のベクトル cond も足す)
   spec: models/model.yaml
   # spec のファイルが無いうちは train.py の仮のモデルで学習することの目印
   # (学習・評価の段階の学習の準備が読む. train.py は読まず, 仮のモデルを使うか
@@ -984,6 +1253,13 @@ diffusion:
   # 始まりのノイズの乱数の種
   sample_steps: 50
   sample_seed: 0
+  # データセットに目的の値 (クラスか数) があるときの条件の入れ方
+  # (classifier-free guidance). 学習で条件を 0 のベクトルにする行の割合と,
+  # 作るときに条件ありと条件なしの予測を混ぜる重み w ((1 + w) × 条件あり
+  # - w × 条件なし. 0 は条件ありの予測だけで, 大きいほど条件に沿うが
+  # 多様さが減る). 目的の値が無ければ使わない
+  condition_drop: 0.1
+  guidance: 0.3
 $fid_section''')
 
 # 最良を選ぶ指標が FID のときの, 検証の間隔と FID の設定
@@ -1007,7 +1283,7 @@ fid:
 
 def generation_origin(problem: dict) -> str:
     """
-    条件の無い生成の task.yaml に書く, 正解の出どころの種類を返す関数
+    画像と表の生成の task.yaml に書く, 正解の出どころの種類を返す関数
 
     Parameters
     ----------
@@ -1029,7 +1305,7 @@ def generation_origin(problem: dict) -> str:
 
 def origin_readme(problem: dict) -> str:
     """
-    条件の無い生成の README に書く, ML-Found の要件の文を返す関数
+    画像と表の生成の README に書く, ML-Found の要件の文を返す関数
 
     Parameters
     ----------
@@ -1077,6 +1353,7 @@ def generate_script(problem: dict, literal: Callable) -> str:
         count_fid=literal(
             active_value(problem, f"{PART}.evaluation.metric") == "fid"
         ),
+        condition_tasks=literal(CONDITION_TASKS),
     )
     # train.log の初めの行の作るもの (空なら省く)
     made = ("作るもの: {PREDICT}. "
@@ -1153,7 +1430,8 @@ def generate_readme(
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
              "ML-Found の学習のプロジェクトの雛形 (ML-EDA の画像のデータセットで, "
-             "条件の無い拡散のモデルを学ぶ).", "", "## 課題から行動まで", ""]
+             "拡散のモデルを学ぶ. データセットに目的の値があれば, それを条件"
+             "にして作る).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
     # 1 から 4. データ, モデル, 学習, 推論 (FID は最良を選ぶ指標が FID の
@@ -1187,7 +1465,10 @@ def generate_readme(
         "1 件ごとの前処理 (`item_steps`) に `resize` (`width`, `height`) を足して"
         "そろえる. チャンネルの数 (灰色と色付き) がそろわないなら, "
         "`grayscale` (1 チャンネル) か `rgb` (3 チャンネル) を足してそろえる"
-        " (どちらもそろわないまま ML-EDA は書き出さない)"
+        " (どちらもそろわないまま ML-EDA は書き出さない). クラスを指定して"
+        "作るなら, クラス (サブフォルダの名前など) を目的変数にした "
+        "`task: classification` のレシピで書き出すと, クラスのワンホットが"
+        "条件になる (数の目的変数の `task: regression` なら, その値が条件)"
         + (f". 入れた画像はこのフォルダの `{raw}` にコピーした" if raw
            else ""),
         "2. **モデルの作成・選定** (ML-ModelControl): モデルの作成・選定の段階で組んだ定義を"
@@ -1195,13 +1476,21 @@ def generate_readme(
         " (`models/model.yaml`) に保存する. 入力はノイズを加えた画像 ((バッチ, "
         "チャンネル, 高さ, 幅) の float32) と時刻 ((バッチ,) の int64. "
         "`dtype: int64` の入力を時刻とみなす) の 2 つ, 出力は画像と同じ形の"
-        "加えたノイズの予測. 時刻の埋め込みは `op.SinusoidalEmbedding`. 定義"
+        "加えたノイズの予測. データセットに目的の値があれば, 入力に条件の"
+        "ベクトル `cond` ((バッチ, 条件の次元) の float32. クラスならクラスの"
+        "数) を足す (ML-ModelControl の同梱の例 `conditional_diffusion_"
+        "denoiser` と同じ名前). 時刻の埋め込みは `op.SinusoidalEmbedding`. 定義"
         "が無いうちは, `train.py` の `PlaceholderModel` (目印 TODO. 動くことを"
         "確かめるだけの小さなモデル) で学習する (config の "
         "`model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 画像は"
         "データセットの 0 から 1 の値のまま, 線形のノイズの予定 (config の "
         "`diffusion`) でノイズを加え, 加えたノイズを当てる (平均二乗誤差). "
+        "条件のある場合は, 学習で `diffusion.condition_drop` (既定 0.1) の"
+        "割合の行の条件を 0 のベクトルにし, 作るときは条件ありと条件なしの"
+        "予測を `diffusion.guidance` (既定 0.3) の重みで混ぜる "
+        "(classifier-free guidance). 見本の i 件目は検証用の画像 i と同じ"
+        "条件で作る. "
         "重みの指数移動平均 (`trainer.ema.decay`. 既定 0.995) の重みで検証"
         "し (更新の回数 (エポック数 × 1 エポックのバッチ数) が "
         "1 / (1 - decay) より十分多くなるようにする. 少ないと初めの重みの"
@@ -1220,7 +1509,8 @@ def generate_readme(
         "画像を作る. 手順は学習と同じノイズの予定の `ddim`) を作る. 推論の段階でその"
         " `inference/` を登録し, 件数と種を渡すと画像が返る (値は"
         "データセットと同じ 0 から 1 の尺度で, 外に出ることもある). 仮の"
-        "モデル (`PlaceholderModel`) は定義が無いので推論パッケージを作らない",
+        "モデル (`PlaceholderModel`) は定義が無いので推論パッケージを作らない. "
+        "条件を受けるモデルの推論パッケージはまだ作らない",
         "", "`train.py` の目印 (TODO) の所 (モデルなど) は書き足す. 問題を"
         "変えたら, 書き出し直すか手で直す.", "",
     ]

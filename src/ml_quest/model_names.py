@@ -30,3 +30,6 @@ UNITS_OUTPUT = "units"
 
 # 需要の予測と発注の分位点の出力
 QUANTILES_OUTPUT = "quantiles"
+
+# 画像の生成の条件のベクトルの入力 (データセットに目的の値がある場合だけ)
+COND_INPUT = "cond"
