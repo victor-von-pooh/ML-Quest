@@ -43,7 +43,7 @@ NAMES = {
     "price": (["x"], ["units"]),
     "demand": (["x"], ["quantiles"]),
     "table": ([None, None], [None]),
-    "generate": ([None, None], [None]),
+    "generate": ([None, None, "cond"], [None]),
     "policy": ([None], [None]),
 }
 
@@ -145,7 +145,8 @@ def test_model_contract_every_type() -> None:
         assert contract["skeleton"] == kind
         assert [item["name"] for item in contract["inputs"]] == names[0]
         assert [item["name"] for item in contract["outputs"]] == names[1]
-        keys = {"name", "dtype", "width", "size", "label", "text", "offset"}
+        keys = {"name", "dtype", "width", "size", "label", "text", "offset",
+                "optional"}
         for item in contract["inputs"] + contract["outputs"]:
             assert set(item) == keys
             assert (item["label"] is None) == (item["width"] is None)
