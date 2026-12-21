@@ -554,7 +554,7 @@ def test_other_metric(tmp_path: Path) -> None:
     for metric in ("other", "chamfer"):
         old = v1_problem()
         old["evaluation"]["metric"] = metric
-        found = check(old)
+        found = [item for item in check(old) if item["level"] == "error"]
         assert [item["id"] for item in found] == [
             "ml.parts.0.evaluation.metric"
         ]

@@ -1,3 +1,4 @@
+import difflib
 import math
 import re
 from typing import Any, Optional
@@ -11,7 +12,8 @@ from ml_quest.parts import (
     part_key, part_name, part_outputs, part_problem, parts_of
 )
 from ml_quest.problem import (
-    DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS,
+    DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, LEGACY_KEYS,
+    PART_TYPE,
     active_value, applies, choice_fits, closed, get_value, input_fits,
     input_kind_of, is_answered, is_part_item, metric_range, metric_recorded,
     upgrade_problem, version_message
@@ -26,6 +28,7 @@ from ml_quest.questions import (
     TERMS_PARTICLES, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
     UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
+from ml_quest.types import MANUAL, TYPES_BY_VALUE
 from ml_quest.verdict import spaced
 
 # その他の指標の名前 (書き出すプロジェクトの README と config に残す)
@@ -210,6 +213,37 @@ COLUMN_LISTS = ["information.columns", f"{PART}.series_by",
 
 # 使わない列の問い (information の下. 分からない列と使ってはいけない列)
 UNUSED_KEYS = ("unknown", "forbidden")
+
+# 問いでない項目の場所 (5 節の問題の設定の形にあるもの. 知らない項目に
+# しない). data と project は記録の辞書なので中を見ない. ml.parts は段の
+# 並びで, 段の中は PART_KNOWN_KEYS で見る
+RECORD_KEYS = (
+    "format_version", "name", "created_at", "updated_at", "origin",
+    "origin_part", "data", "project", "action.part", "ml.parts"
+)
+
+# 段の中の, 問いでない項目 (型, 段の名前, つなぎ, 最後でない段の比べる
+# 相手, 古い問題の設定に残った既製のモデルの答え, 段に分けた問題で段の
+# 中に置く記録)
+PART_RECORD_KEYS = (
+    PART_TYPE, "id", "from", "current", "ready", "data", "project"
+)
+
+# 問題の上の, 知っている項目の場所 (問いと, 問いでない項目と, バージョン 1
+# の場所. バージョン 1 の場所に残した知らない指標は check_v1 が知らせる)
+KNOWN_KEYS = {question["id"] for question in QUESTIONS
+              if not question["id"].startswith(f"{PART}.")} | set(
+    RECORD_KEYS
+) | set(LEGACY_KEYS)
+
+# 段の中の, 知っている項目の場所 (段の問いと, 段に分けた問題で段の中に
+# 置く使える情報の問いと, 問いでない項目)
+PART_KNOWN_KEYS = {
+    question["id"][len(PART) + 1:] for question in QUESTIONS
+    if question["id"].startswith(f"{PART}.")
+} | {key for key in KNOWN_KEYS if key.startswith("information.")} | set(
+    PART_RECORD_KEYS
+)
 
 
 def finding(level: str, key: str, message: str) -> dict:
@@ -1662,9 +1696,35 @@ def check(problem: dict) -> list[dict]:
         found = [finding("error", "format_version", message)]
         return found
 
-    # バージョン 2 への移行の後, バージョン 1 の場所に残した知らない指標, 形の崩れと役割
-    # の数 (あれば他は確かめない), 答えの空, 筋道
+    # 答えの確認と, 書き間違えた項目と値の確認 (同じ場所に答えの確認が
+    # あれば, そちらだけ)
     problem = upgrade_problem(problem)
+    found = answer_findings(problem)
+    places = {item["id"] for item in found}
+    found += [item for item in check_keys(problem)
+              if item["id"] not in places]
+    found = [item for level in ("error", "warning", "info")
+             for item in found if item["level"] == level]
+
+    return found
+
+
+def answer_findings(problem: dict) -> list[dict]:
+    """
+    移した後の問題の設定の, 足りない答えと食い違いを一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3 に移した後)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (level, id, message) の並び. error, warning, info の順
+    """
+    # バージョン 1 の場所に残した知らない指標, 形の崩れと役割の数 (あれば
+    # 他は確かめない), 答えの空, 筋道
     shape = check_v1(problem) + check_parts(problem)
     if shape:
         return shape
@@ -1709,6 +1769,196 @@ def check(problem: dict) -> list[dict]:
         found += check_terms(problem)
     found = [item for level in ("error", "warning", "info")
              for item in found if item["level"] == level]
+
+    return found
+
+
+def check_keys(problem: dict) -> list[dict]:
+    """
+    書き間違えた項目と, 選択肢に無い値を一覧にする関数
+
+    手で書いたファイルの書き間違いを見つけるための確認. 画面で答えた
+    問題も同じ確認を通す. 読み込みは止めない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3 に移した後)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning). 知らない項目, 選択肢に無い値, 知らない段の型の順
+    """
+    # 知らない項目, 選択肢に無い値, 段の型
+    found = unknown_keys(problem, "", KNOWN_KEYS, "")
+    found += unknown_choices(problem)
+    found += unknown_types(problem)
+
+    return found
+
+
+def unknown_keys(node: Any, prefix: str, known: set, place: str) -> list[dict]:
+    """
+    辞書をたどって, 知らない項目の場所を一覧にする関数
+
+    知っている項目の場所 (問いと問いでない項目) に当たればその下は見ない.
+    知っている場所の途中ならその下をたどる. 段の並び (ml.parts) は段ごとに
+    PART_KNOWN_KEYS でたどる
+
+    Parameters
+    ----------
+    node: Any
+        たどる辞書 (辞書でなければ何もしない)
+    prefix: str
+        node の場所 (known の中の場所. 一番上は空)
+    known: set
+        知っている項目の場所
+    place: str
+        確認の場所の頭 (段の中なら ml.parts.<番号>.)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning)
+    """
+    # 辞書の項目ごとに, 知っている場所, 途中の場所, 知らない場所
+    found: list[dict] = []
+    if not isinstance(node, dict):
+        return found
+    for name, value in node.items():
+        key = f"{prefix}.{name}" if prefix else str(name)
+        if not place and key == "ml.parts":
+            for index, part in enumerate(
+                value if isinstance(value, list) else []
+            ):
+                found += unknown_keys(part, "", PART_KNOWN_KEYS,
+                                      f"ml.parts.{index}.")
+        elif key in known:
+            pass
+        elif any(item.startswith(f"{key}.") for item in known):
+            found += unknown_keys(value, key, known, place)
+        else:
+            found.append(finding("warning", place + key,
+                                 unknown_key_text(name, prefix, known,
+                                                  place)))
+
+    return found
+
+
+def unknown_key_text(name: Any, prefix: str, known: set, place: str) -> str:
+    """
+    知らない項目の確認の文を返す関数
+
+    同じ場所の知っている項目に似た名前があれば, その名前も添える
+
+    Parameters
+    ----------
+    name: Any
+        知らない項目の名前
+    prefix: str
+        項目のある場所 (known の中の場所. 一番上は空)
+    known: set
+        知っている項目の場所
+    place: str
+        確認の場所の頭 (段の中なら ml.parts.<番号>.)
+
+    Returns
+    ----------
+    text: str
+        確認の文
+    """
+    # 同じ場所の知っている項目の名前から, 似た名前を 1 つ
+    head = f"{prefix}." if prefix else ""
+    siblings = sorted({item[len(head):].split(".")[0] for item in known
+                       if item.startswith(head)})
+    close = difflib.get_close_matches(str(name), siblings, n=1)
+    text = f"{place}{head}{name} は知らない項目なので使いません。"
+    if close:
+        text += f"{place}{head}{close[0]} の書き間違いなら直してください"
+    else:
+        text += "書き間違いなら直してください"
+
+    return text
+
+
+def unknown_choices(problem: dict) -> list[dict]:
+    """
+    選ぶ問いの答えのうち, 選択肢に無い値を一覧にする関数
+
+    選択肢は, 今の答えで絞る前の全ての選択肢と比べる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning)
+    """
+    # 段の問いは段ごとに
+    found: list[dict] = []
+    count = len(parts_of(problem))
+    for question in QUESTIONS:
+        if question["kind"] != "choice":
+            continue
+        values = [item["value"] for item in question["choices"]]
+        key = question["id"]
+        keys = [key]
+        if key.startswith(f"{PART}."):
+            keys = [part_key(index, key) for index in range(count)]
+        for place in keys:
+            value = get_value(problem, place)
+            if value is None or value in values:
+                continue
+            found.append(finding(
+                "warning", place,
+                f"{place} の {value} は選べる値にありません。"
+                f"{'、'.join(dict.fromkeys(str(item) for item in values))}"
+                " のどれかにしてください"
+            ))
+
+    return found
+
+
+def unknown_types(problem: dict) -> list[dict]:
+    """
+    段に書いた型のうち, 知らない型とその段で選べない型を一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning)
+    """
+    # 段の中の type (manual は 1 つずつ答える形)
+    found: list[dict] = []
+    parts = parts_of(problem)
+    names = "、".join([*TYPES_BY_VALUE, MANUAL])
+    for index, part in enumerate(parts):
+        value = part.get(PART_TYPE) if isinstance(part, dict) else None
+        key = f"ml.parts.{index}.{PART_TYPE}"
+        if value is None or value == MANUAL:
+            continue
+        if not isinstance(value, str) or value not in TYPES_BY_VALUE:
+            found.append(finding(
+                "warning", key,
+                f"{key} の {value} は知らない型なので、型の答えは入りません。"
+                f"{names} のどれかにしてください"
+            ))
+        elif index < len(parts) - 1 and not TYPES_BY_VALUE[value]["former"]:
+            found.append(finding(
+                "warning", key,
+                f"「{TYPES_BY_VALUE[value]['label']}」の型は、後ろに段がある"
+                "段では選べないので、型の答えは入りません。時系列予測か"
+                "クラス分類にしてください"
+            ))
 
     return found
 
@@ -3469,7 +3719,7 @@ def chained_check(problem: dict) -> list[dict]:
     found: list[dict] = []
     for index in range(count):
         name = part_name(problem, index)
-        for item in check(unlinked_unused(problem, index)):
+        for item in answer_findings(unlinked_unused(problem, index)):
             key = str(item["id"])
             if key == "action.current" and index < count - 1:
                 found.append(finding(
