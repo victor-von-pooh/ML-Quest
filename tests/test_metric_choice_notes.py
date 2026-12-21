@@ -8,8 +8,8 @@
 """
 
 from ml_quest import (
-    METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES, METRICS, example_problem,
-    metric_note, metric_range, questions
+    METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES, METRIC_NAMES, METRICS,
+    example_problem, metric_note, metric_range, questions
 )
 from ml_quest.problem import set_value
 
@@ -178,3 +178,34 @@ def test_value_label_of_current_answer() -> None:
         if choice["value"] == role["value"]
     )
     assert "value_label" not in items["issue.owner"]
+
+
+def test_loss_label_follows_choices() -> None:
+    """
+    loss の名前は, 今の答えに合う選択肢があればその名前 (分類は
+    cross-entropy loss) で, 合う選択肢が無ければ名前の表と同じ loss で
+    あることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 分類では画面の選択肢と同じ名前
+    classified = with_answers("総菜を作る量", {
+        f"{PART}.role": "predict", f"{PART}.target.kind": "column",
+        f"{PART}.task": "classification", METRIC_KEY: "loss",
+    })
+    metric = item_of(classified, METRIC_KEY)
+    shown = next(choice["label"] for choice in metric["choices"]
+                 if choice["value"] == "loss")
+    assert metric["value_label"] == shown.split(" (")[0]
+    assert metric["value_label"] == "cross-entropy loss"
+
+    # 回帰の列の予測は loss の行が合わず, どの loss か分からない
+    regressed = with_answers("総菜を作る量", {
+        f"{PART}.role": "predict", f"{PART}.target.kind": "column",
+        f"{PART}.task": "regression", METRIC_KEY: "loss",
+    })
+    metric = item_of(regressed, METRIC_KEY)
+    assert "loss" not in [choice["value"] for choice in metric["choices"]]
+    assert metric["value_label"] == METRIC_NAMES["loss"] == "loss"
