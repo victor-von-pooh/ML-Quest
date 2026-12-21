@@ -12,8 +12,8 @@ import re
 import pytest
 
 from ml_quest import (
-    METHODS, OUTPUTS, ROLES, SKELETON_TYPES, TARGET_KINDS, answer,
-    example_problem, skeleton_type
+    BASED_COLUMN_MODEL_EXAMPLES, METHODS, OUTPUTS, ROLES, SKELETON_TYPES,
+    TARGET_KINDS, answer, example_problem, skeleton_type
 )
 from ml_quest.frames import (
     BUNDLE_FORMS, FRAMES, METHOD_PARTS, MISSING_PARTS, OUTPUT_PARTS, frame_of,
@@ -211,6 +211,11 @@ def test_frames_match_design() -> None:
                for row in rows if len(row) == 4}
     assert methods == {part["methods"]: part["skeletons"]
                        for part in METHOD_PARTS.values()}
+
+    # 既製の重みを元に学ぶ部品が勧める同梱の例 (入力の種類, タスク, 例)
+    based = {(codes(row[0])[0], codes(row[1])[0]): codes(row[2])[0]
+             for row in rows if len(row) == 3}
+    assert based == BASED_COLUMN_MODEL_EXAMPLES
 
     # 出力の形の部品 (部品, 枠, 出力の形, 正解の種類, 今の型)
     parts = {row[0]: (codes(row[1])[0], codes(row[2])[0],

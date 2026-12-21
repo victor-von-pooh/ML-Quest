@@ -94,11 +94,13 @@ COLUMN_MODEL_EXAMPLES = {
 # 既製の重みを元に学ぶ列の予測の雛形 (ML-ModelControl の同梱の例の名前).
 # 学習のスクリプトは既製の重みを読むノードが無いと止まるので, 一から学習の
 # 雛形 (COLUMN_MODEL_EXAMPLES) とは分け, 既製の重みを読む部品を持つ例だけを
-# 置く. 引き方は COLUMN_MODEL_EXAMPLES と同じ. 文を読む既製のモデルは, 学習の
-# 入力 (データの分析の段階の単語の番号) が既製のモデルの語の分け方と合わない
-# ので置かない
+# 置く. 引き方は COLUMN_MODEL_EXAMPLES と同じ. 画像の分類と回帰は, 既製の
+# 重みの resnet18 の後ろに全結合の頭を置いた例 (頭の出力はクラスの数か正解
+# の列の数). 文を読む既製のモデルは, 学習の入力 (データの分析の段階の単語の
+# 番号) が既製のモデルの語の分け方と合わないので置かない
 BASED_COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "pretrained_image_classifier",
+    ("image", "regression"): "pretrained_image_regressor",
 }
 
 # 選んで書く意思決定の項目 (値を名前にして文にする)

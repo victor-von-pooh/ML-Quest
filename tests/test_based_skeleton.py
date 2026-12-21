@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from ml_quest import (
-    attach_data, column_model_example, example_problem, make_project,
+    answer, attach_data, column_model_example, example_problem, make_project,
     project_error, recipe_from, record_project
 )
 
@@ -17,6 +17,9 @@ from test_examples_train import SHAPES, write_shapes  # noqa: E402
 
 # 既製の重みを元に学ぶ作り方
 BASED = ("head", "partial", "finetune")
+
+# 役割の場所
+PART = "ml.parts.0"
 
 
 @pytest.mark.parametrize("method", BASED)
@@ -315,3 +318,170 @@ def test_based_example_trains(tmp_path: Path, method: str) -> None:
     assert changed == (method == "partial")
     if method == "partial":
         assert "学習する所: nodes.backbone.layer4, nodes.backbone.fc" in log
+
+
+def regression_problem(method: str) -> dict:
+    """
+    図形の見本を, 画像から正方形の一辺の長さを当てる回帰に変えた問題の
+    設定を作る関数
+
+    Parameters
+    ----------
+    method: str
+        作り方
+
+    Returns
+    ----------
+    problem: dict
+        出力の形を値, タスクを回帰, 指標を RMSE にした問題の設定
+    """
+    # 見本の答えのうち, 回帰で変わる所だけを変える
+    problem = example_problem(SHAPES)
+    for key, value in (
+        (f"{PART}.output", "value"), (f"{PART}.task", "regression"),
+        (f"{PART}.method", method), (f"{PART}.evaluation.metric", "rmse"),
+    ):
+        problem = answer(problem, key, value)
+
+    return problem
+
+
+def write_sizes(root: Path) -> Path:
+    """
+    大きさの違う正方形を描いた 28 x 28 の画像を, 一辺の長さの名前の
+    フォルダに分けて置く関数
+
+    Parameters
+    ----------
+    root: Path
+        書き出す場所
+
+    Returns
+    ----------
+    path: Path
+        <一辺の長さ>/<画像>.png のディレクトリ
+    """
+    # 暗い背景に, 真ん中に置いた明るい正方形
+    image_module = pytest.importorskip("PIL.Image")
+    draw_module = pytest.importorskip("PIL.ImageDraw")
+    path = root / "sizes"
+    for index in range(40):
+        half = 3 + index % 8
+        folder = path / str(2 * half)
+        folder.mkdir(parents=True, exist_ok=True)
+        image = image_module.new("RGB", (28, 28), (20, 20, 20))
+        draw = draw_module.Draw(image)
+        draw.rectangle((14 - half, 14 - half, 14 + half, 14 + half),
+                       fill=(230, 200, 60))
+        image.save(folder / f"{index:03d}.png")
+
+    return path
+
+
+@pytest.mark.parametrize("method", BASED)
+def test_based_regression_example(method: str) -> None:
+    """
+    画像の回帰で既製の重みを元に学ぶ作り方を選ぶと, 書き出せて, 既製の
+    重みを読む回帰の雛形を勧めることを確かめる関数
+
+    Parameters
+    ----------
+    method: str
+        作り方
+
+    Returns
+    ----------
+    None
+    """
+    # 文と表の回帰には既製の重みの雛形が無い
+    problem = regression_problem(method)
+    assert project_error(problem) is None
+    assert column_model_example(
+        problem, "image"
+    ) == "pretrained_image_regressor"
+    assert column_model_example(problem, "text") is None
+    assert column_model_example(problem, "table") is None
+
+
+@pytest.mark.parametrize("method", ("head", "partial"))
+def test_based_regression_trains(tmp_path: Path, method: str) -> None:
+    """
+    既製の重みの画像の回帰の雛形 (ML-ModelControl の同梱の例) をデータに
+    合わせて置くと, 頭だけ学習と一部の微調整が推論パッケージまで通ることを
+    確かめる関数 (PyTorch, torchvision, 段階のライブラリが無ければ飛ばす.
+    既製の重みが手元に無ければ取得する)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    method: str
+        作り方
+
+    Returns
+    ----------
+    None
+    """
+    # 雛形は問題の設定と画像の入力から引く
+    for name in TRAINING:
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    models = pytest.importorskip("torchvision.models")
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    eda = pytest.importorskip("ml_eda")
+    problem = regression_problem(method)
+    example = column_model_example(problem, "image")
+    assert example == "pretrained_image_regressor"
+
+    # フォルダの名前のラベルは文字なので, 数に変えてから書き出す (データの
+    # 分析の段階で型を変える手順を足すこと)
+    problem = attach_data(problem, str(write_sizes(tmp_path)),
+                          copy_to=str(tmp_path / "copies"))
+    assert project_error(problem) is None
+    project = tmp_path / "project"
+    make_project(problem, project)
+    start = recipe_from(problem)
+    start["recipe"]["steps"].insert(
+        0, {"op": "cast", "columns": ["label"], "to": "float"}
+    )
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    place = Path(record_project(problem, project)["project"]["dataset"])
+    eda.export_dataset(data, start["recipe"], place)
+    inputs = eda.model_inputs(place)
+    assert inputs["task"] == "regression"
+
+    # 入力の形をデータセットに合わせる (モデルの作成・選定の段階が画面で
+    # 行うこと. 正解の列は 1 つなので頭の出力はそのまま)
+    spec = modelcontrol.load_example(example)
+    spec["inputs"]["image"]["shape"] = [2, *inputs["inputs"][0]["shape"][1:]]
+    assert spec["nodes"]["head"]["params"]["out_features"] == inputs[
+        "outputs"
+    ]
+    folder = project / "models"
+    folder.mkdir(parents=True, exist_ok=True)
+    modelcontrol.dump_spec(spec, folder / "model.yaml")
+
+    # 1 エポックで推論パッケージまで
+    done = run_train(project, "trainer.epochs=1")
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    runs = sorted((project / "outputs").glob("*/*/*/final_model.pt"))
+    assert len(runs) == 1
+    bundle = yaml.safe_load((runs[0].parent / "inference/inference.yaml")
+                            .read_text(encoding="utf-8"))
+    assert bundle["output"]["form"] == "value"
+    log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
+    assert "既製の重みを読むノード: backbone" in log
+
+    # 頭だけなら既製の重みは全て読んだまま. 一部なら最後の 2 つ (layer4 と
+    # fc) だけを学ぶ
+    final = torch.load(runs[0], weights_only=True)
+    base = models.get_model(
+        "resnet18", weights="IMAGENET1K_V1"
+    ).state_dict()
+    assert torch.equal(final["nodes.backbone.conv1.weight"],
+                       base["conv1.weight"])
+    changed = not torch.equal(final["nodes.backbone.fc.weight"],
+                              base["fc.weight"])
+    assert changed == (method == "partial")
