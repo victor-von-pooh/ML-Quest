@@ -551,18 +551,33 @@ def test_before_model_rival(tmp_path: Path) -> None:
     save_spec(vit_spec(body, 2), assembly_dir)
     reason = assembly.rival_reason(build_model(path, seed=0), path, ["vit"],
                                    dataset)
-    assert reason is not None and "vit (missing 2, mismatched 0)" in reason
+    assert reason is not None
+    assert ("vit (読んだ重みに無いパラメータ 2 個, 形が違うパラメータ 0 個)"
+            in reason)
     three = tiny_vit(tmp_path / "three", {0: "a", 1: "b", 2: "c"})
     save_spec(vit_spec(three, 2, rebuild=True), assembly_dir)
     reason = assembly.rival_reason(build_model(path, seed=0), path, ["vit"],
                                    dataset)
-    assert reason is not None and "vit (missing 0, mismatched 2)" in reason
+    assert reason is not None
+    assert ("vit (読んだ重みに無いパラメータ 0 個, 形が違うパラメータ 2 個)"
+            in reason)
 
-    # 組み立てた後に手元の重みが無くなり, 読み込みの情報を読めない
+    # 組み立てた後に手元の重みのファイルが無くなると, 分からないので相手に
+    # しない
     model = build_model(path, seed=0)
     shutil.rmtree(three)
     reason = assembly.rival_reason(model, path, ["vit"], dataset)
-    assert reason is not None and "(vit) の読み込みの情報を読めず" in reason
+    assert reason is not None
+    assert "(vit) で, 読むときに作り直した層があるかが分からない" in reason
+
+    # 引数で読む重み (torchvision と timm) は読み込みの情報が無いので分から
+    # ない
+    nodes = {"backbone": {"unit": "tv.Model",
+                          "params": {"name": "resnet18",
+                                     "weights": "IMAGENET1K_V1"}}}
+    assert assembly.rebuilt_counts(model, nodes, ["backbone"]) == [
+        ("backbone", None, None)
+    ]
 
 
 def test_before_model_trains(tmp_path: Path) -> None:
@@ -606,13 +621,13 @@ def test_before_model_trains(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("case", [
-    "same", "name", "commit", "branch", "directory", "image",
+    "same", "name", "commit", "branch", "directory", "slash", "image",
 ])
 def test_tokenizer_check(tmp_path: Path, case: str) -> None:
     """
-    データセットのレシピの pretrained_tokenizer の名前と版を, 入力に線で
+    データセットのレシピの pretrained_tokenizer の名前とバージョンを, 入力に線で
     つながる既製の重みを読むノードと比べ, 名前と違うハッシュで止まり, 比べ
-    られない版では警告だけを残すことを確かめる関数
+    られないバージョンでは警告だけを残すことを確かめる関数
 
     Parameters
     ----------
@@ -620,8 +635,9 @@ def test_tokenizer_check(tmp_path: Path, case: str) -> None:
         一時ディレクトリ
     case: str
         比べる組 (same はどちらも同じハッシュ, name は名前が違う, commit は
-        ハッシュが違う, branch はレシピの版が枝の名前, directory は保存した
-        ディレクトリ, image は既製のモデルの手順の無い画像のデータセット)
+        ハッシュが違う, branch はレシピのバージョンが枝の名前, directory は
+        保存したディレクトリ, slash は同じディレクトリを末尾の / の有無で
+        書いたもの, image は既製のモデルの手順の無い画像のデータセット)
 
     Returns
     ----------
@@ -633,7 +649,8 @@ def test_tokenizer_check(tmp_path: Path, case: str) -> None:
     _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
     assembly = load_script(assembly_dir, f"assembly_tokenizer_{case}")
     commit, other = "a" * 40, "b" * 40
-    model = str(tmp_path) if case == "directory" else "bert-base-uncased"
+    model = (str(tmp_path) if case in ("directory", "slash")
+             else "bert-base-uncased")
     spec = {
         "format_version": 1, "name": "bert",
         "inputs": {"input_ids": {"shape": [2, 8], "dtype": "int64"},
@@ -656,6 +673,7 @@ def test_tokenizer_check(tmp_path: Path, case: str) -> None:
         "commit": {"model": model, "revision": other},
         "branch": {"model": model, "revision": "main"},
         "directory": {"model": model, "revision": None},
+        "slash": {"model": f"{tmp_path}/", "revision": commit},
     }.get(case)
     inputs = [{"name": "input_ids", "row": 0, "tokenizer": tokenizer},
               {"name": "attention_mask", "row": 1}]
@@ -665,7 +683,7 @@ def test_tokenizer_check(tmp_path: Path, case: str) -> None:
         path, assembly_dir / "outputs" / "dataset", None
     )
     notes = list(assembly.METHOD_NOTES)
-    if case in ("same", "image"):
+    if case in ("same", "slash", "image"):
         assert problem is None and notes == []
     elif case == "name":
         assert problem is not None
@@ -677,3 +695,81 @@ def test_tokenizer_check(tmp_path: Path, case: str) -> None:
         assert problem is None and len(notes) == 1
         assert "コミットのハッシュに固定する" in notes[0]
         assert ("(保存したディレクトリ)" in notes[0]) == (case == "directory")
+
+
+def test_rebuilt_keeps_random_state(tmp_path: Path) -> None:
+    """
+    分類の層を新しく作る (missing のある) transformers の定義で,
+    apply_method が全体の torch の乱数を進めないことを確かめる関数
+    (学習の結果を今の雛形と変えないため)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 本体だけの重みを分類の部品で読む定義
+    for name in (*TRAINING, "transformers"):
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    from ml_modelcontrol import build_model
+
+    _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    body = tiny_vit(tmp_path / "body", SHAPE_CLASSES, head=False)
+    save_spec(vit_spec(body, 2), assembly_dir)
+    path = assembly_dir / "models" / "model.yaml"
+    assembly = load_script(assembly_dir, "assembly_random_state")
+    dataset, cfg, experiment, state = method_inputs(
+        assembly, assembly_dir, tmp_path / "run"
+    )
+    model = build_model(path, seed=0)
+
+    # 相手にせず, 乱数の状態は呼ぶ前と同じ
+    before = torch.random.get_rng_state()
+    added = assembly.apply_method(model, path, None, cfg, experiment,
+                                  dataset, state)
+    assert added == []
+    assert torch.equal(torch.random.get_rng_state(), before)
+
+
+def test_weights_names_limit(tmp_path: Path) -> None:
+    """
+    相手の名前に添えるノードが上限を超えると, 残りの数を「ほか n 個」で
+    添えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 外部の重みを読む全結合を 4 つ並べた定義
+    for name in TRAINING:
+        pytest.importorskip(name)
+    _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    assembly = load_script(assembly_dir, "assembly_names_limit")
+    names = [f"layer{number}" for number in range(4)]
+    spec = {
+        "format_version": 2, "name": "layers",
+        "inputs": {"x": {"shape": [2, 4]}},
+        "nodes": {
+            name: {"unit": "nn.Linear",
+                   "inputs": names[number - 1] if number else "x",
+                   "params": {"in_features": 4, "out_features": 4},
+                   "weights": {"path": f"{name}.pt"}}
+            for number, name in enumerate(names)
+        },
+        "outputs": {"y": names[-1]},
+    }
+    save_spec(spec, assembly_dir)
+    text = assembly.weights_names(assembly_dir / "models" / "model.yaml",
+                                  names)
+    assert text == ("layer0: layer0.pt, layer1: layer1.pt, layer2: "
+                    "layer2.pt, ほか 1 個")

@@ -55,7 +55,7 @@ OUTPUT_PORTS = (
 
 # 作り方の部品が書き出すコードで定める決まった口
 # - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
-#   ノードの有無, 名前と版の比べ). 止める文か None
+#   ノードの有無, 名前とバージョンの比べ). 止める文か None
 # - apply_method(model, spec, base_dir, cfg, experiment, dataset, state):
 #   学習するパラメータの範囲と初期値の決め方. spec は実験にコピーした定義,
 #   base_dir は定義の中の相対の参照 (外部の重みなど) の起点. 返すのは判定
@@ -1292,7 +1292,7 @@ BASED_PORTS = '''
 # 作り方の部品: 既製の重みを元に学ぶ (今の雛形と同じ関数で学習する範囲を
 # 決め, 微調整の前のモデルを比べる相手にする部品)
 
-# コミットのハッシュの長さと字 (版の比べ方)
+# コミットのハッシュの長さと字 (バージョンの比べ方)
 COMMIT_LENGTH = 40
 COMMIT_LETTERS = "0123456789abcdef"
 
@@ -1321,7 +1321,7 @@ def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
     Returns
     ----------
     problem: Optional[str]
-        止める文 (合えば None. 版を比べられないときの文は METHOD_NOTES に
+        止める文 (合えば None. バージョンを比べられないときの文は METHOD_NOTES に
         足して, 止めない)
     """
     # 既製の重みを読むノード (無ければ作り方に合わない)
@@ -1381,12 +1381,12 @@ def linked_nodes(nodes: dict, source: str) -> list[str]:
 
 def is_commit(revision: Any) -> bool:
     """
-    版がコミットのハッシュかを返す関数
+    バージョンがコミットのハッシュかを返す関数
 
     Parameters
     ----------
     revision: Any
-        版 (枝の名前, ハッシュか None)
+        バージョン (枝の名前, ハッシュか None)
 
     Returns
     ----------
@@ -1404,7 +1404,7 @@ def tokenizer_problem(
     spec: Path, index: int, tokenizer: dict, based: list[str]
 ) -> Optional[str]:
     """
-    データセットの pretrained_tokenizer の名前と版を, その入力に線でつながる
+    データセットの pretrained_tokenizer の名前とバージョンを, その入力に線でつながる
     既製の重みを読むノードの model_name と revision と比べる関数
 
     Parameters
@@ -1421,8 +1421,8 @@ def tokenizer_problem(
     Returns
     ----------
     problem: Optional[str]
-        名前が違うか, どちらもハッシュの版が違えば止める文 (無ければ None.
-        版を比べられなければ METHOD_NOTES に文を足す)
+        名前が違うか, どちらもハッシュのバージョンが違えば止める文 (無ければ None.
+        バージョンを比べられなければ METHOD_NOTES に文を足す)
     """
     # 比べる相手は, 同じ順の定義の入力に線でつながり model_name を持つノード
     definition = load_spec(spec)
@@ -1440,8 +1440,15 @@ def tokenizer_problem(
         node_model = str(params["model_name"])
         node_revision = params.get("revision", "main")
 
-        # 名前が違えば止め, どちらを直すかを示す
-        if node_model != model:
+        # 名前が違えば止め, どちらを直すかを示す (どちらもディレクトリなら
+        # 絶対の場所どうしで比べる)
+        same = node_model == model
+        if Path(model).expanduser().is_dir() and (
+            Path(node_model).expanduser().is_dir()
+        ):
+            same = (Path(model).expanduser().resolve()
+                    == Path(node_model).expanduser().resolve())
+        if not same:
             problem = (
                 f"データセットのレシピの pretrained_tokenizer のモデル "
                 f"{model} と, 定義のノード {name} の model_name "
@@ -1452,13 +1459,13 @@ def tokenizer_problem(
             )
             return problem
 
-        # 版はどちらもハッシュなら比べ, そうでなければ固定を勧める文
+        # バージョンはどちらもハッシュなら比べ, そうでなければ固定を勧める文
         if is_commit(revision) and is_commit(node_revision):
             if str(revision) != str(node_revision):
                 problem = (
-                    f"データセットのレシピの pretrained_tokenizer の版 "
+                    f"データセットのレシピの pretrained_tokenizer のバージョン "
                     f"{revision} と, 定義のノード {name} の revision "
-                    f"{node_revision} が違います. どちらかを直して, 同じ版に"
+                    f"{node_revision} が違います. どちらかを直して, 同じバージョンに"
                     "してください"
                 )
                 return problem
@@ -1466,7 +1473,7 @@ def tokenizer_problem(
         place = (" (保存したディレクトリ)" if Path(model).expanduser().is_dir()
                  else "")
         METHOD_NOTES.append(
-            f"データセットのレシピの pretrained_tokenizer の版 ({revision}) "
+            f"データセットのレシピの pretrained_tokenizer のバージョン ({revision}) "
             f"と, 定義のノード {name} の revision ({node_revision}) が同じか"
             f"を確かめられません{place}. どちらもコミットのハッシュに固定する"
             "ことを勧めます"
@@ -1480,8 +1487,8 @@ def apply_method(
     experiment: Experiment, dataset: Dataset, state: dict
 ) -> list[dict]:
     """
-    微調整の前のモデルを数えてから, 作り方に合わせて学習するパラメータを
-    決める関数
+    作り方に合わせて学習するパラメータを決めてから, 微調整の前のモデルを
+    数える関数
 
     Parameters
     ----------
@@ -1511,12 +1518,9 @@ def apply_method(
     for note in METHOD_NOTES:
         experiment.logger.warning(note)
 
-    # 学習するパラメータを決める前に, 微調整の前のモデルを数える
-    based = based_nodes(spec)
-    added = before_rival(model, spec, based, cfg, experiment, dataset, state)
-
     # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
-    # 学習するものが無ければ止まる)
+    # 学習するものが無ければ, 数える前に止まる)
+    based = based_nodes(spec)
     result = set_trainable(model, based,
                            list(cfg.model.get("trainable") or []))
     if result["unmatched"]:
@@ -1535,6 +1539,9 @@ def apply_method(
            if result["opened"] else "")
     )
 
+    # 学習を始める前に, 微調整の前のモデルを数える
+    added = before_rival(model, spec, based, cfg, experiment, dataset, state)
+
     return added
 
 
@@ -1549,7 +1556,7 @@ def before_rival(
     Parameters
     ----------
     model: nn.Module
-        既製の重みを読み, 学習するパラメータを決める前のモデル
+        既製の重みを読み, 学習を始める前のモデル
     spec: Path
         実験にコピーしたモデルの定義
     based: list[str]
@@ -1640,11 +1647,13 @@ def rival_reason(
     counts = rebuilt_counts(model, nodes, based)
     unknown = [name for name, missing, _ in counts if missing is None]
     if unknown:
-        reason = (f"既製の重みを読むノード ({', '.join(unknown)}) の読み込みの"
-                  "情報を読めず, 作り直した層があるかが分からないため")
+        reason = (f"既製の重みを読むノード ({', '.join(unknown)}) で, 読む"
+                  "ときに作り直した層があるかが分からないため (読み込みの報告"
+                  "も safetensors の重みのファイルも無い)")
         return reason
     rebuilt = [
-        f"{name} (missing {missing}, mismatched {mismatched})"
+        f"{name} (読んだ重みに無いパラメータ {missing} 個, 形が違う"
+        f"パラメータ {mismatched} 個)"
         for name, missing, mismatched in counts if missing or mismatched
     ]
     if rebuilt:
@@ -1653,7 +1662,7 @@ def rival_reason(
                   "しないため")
         return reason
 
-    # 分類では, 既製のモデルのラベルがデータセットのクラスと同じ順で同じ
+    # 既製のモデルのラベルとデータセットのクラスの, 名前と順の比べ
     reason = None
     classes = [
         str(int(value)) if isinstance(value, float) and value.is_integer()
@@ -1680,8 +1689,9 @@ def rebuilt_counts(
     関数
 
     外部の重みは ML-ModelControl の読み込みの報告 (weights_report の new と
-    mismatched) で, transformers の部品はその読み込みの情報 (missing_keys と
-    mismatched_keys) で数える
+    mismatched) で, transformers の部品は手元の重みのファイルの見出しと
+    組み立てたモデルの比べで数える. どちらでもない部品 (tv.Model と
+    timm.Model の引数で読む重みなど) は分からないとする
 
     Parameters
     ----------
@@ -1696,36 +1706,150 @@ def rebuilt_counts(
     ----------
     counts: list[tuple[str, Optional[int], Optional[int]]]
         ノードの名前, 読んだ重みに無かったパラメータの数, 形が合わず作り
-        直したパラメータの数 (読み込みの情報を読めなければ数は None)
+        直したパラメータの数 (分からなければ数は None)
     """
     # 外部の重みの報告 (ノードの名前ごと)
-    counts: list[tuple[str, Optional[int], Optional[int]]] = [
-        (str(item["node"]), int(item["new"]), int(item["mismatched"]))
-        for item in getattr(model, "weights_report", [])
-        if item.get("node") in based
-    ]
-
-    # transformers の部品は, 手元に読んだ重みの読み込みの情報
+    reports = {str(item["node"]): item
+               for item in getattr(model, "weights_report", [])}
+    counts: list[tuple[str, Optional[int], Optional[int]]] = []
     for name in based:
         node = nodes.get(name) or {}
-        if str(node.get("unit", "")).startswith("hf."):
+        if name in reports:
+            counts.append((name, int(reports[name]["new"]),
+                           int(reports[name]["mismatched"])))
+        elif str(node.get("unit", "")).startswith("hf."):
             module = model.get_submodule(f"nodes.{name}")
-            counts.append((name, *loading_counts(module,
-                                                 node.get("params") or {})))
+            counts.append((name, *header_counts(module,
+                                                node.get("params") or {})))
+        else:
+            counts.append((name, None, None))
 
     return counts
 
 
-def loading_counts(
+def weights_files(params: dict) -> Optional[list[Path]]:
+    """
+    transformers の部品が読んだ safetensors の重みのファイルを, 手元から
+    探す関数 (ネットワークは使わない)
+
+    Parameters
+    ----------
+    params: dict
+        ノードの引数 (model_name, revision)
+
+    Returns
+    ----------
+    files: Optional[list[Path]]
+        保存したディレクトリか, 組み立てで手元に置いた Hugging Face の
+        キャッシュの model.safetensors (分けて保存したものは目次が指す
+        全てのファイル). 見つからなければ None
+    """
+    # 1 つのファイルか, 分けて保存したときの目次
+    import json
+
+    name = str(params["model_name"])
+    revision = str(params.get("revision") or "main")
+    local = Path(name).expanduser()
+    for file in ("model.safetensors", "model.safetensors.index.json"):
+        if local.is_dir():
+            found: Optional[Path] = local / file
+        else:
+            found = cached_file(name, file, revision)
+        if found is None or not found.is_file():
+            continue
+        if file == "model.safetensors":
+            files: Optional[list[Path]] = [found]
+            return files
+        index = json.loads(found.read_text(encoding="utf-8"))
+        files = [found.parent / shard
+                 for shard in sorted(set(index["weight_map"].values()))]
+        return files
+    files = None
+
+    return files
+
+
+def cached_file(name: str, file: str, revision: str) -> Optional[Path]:
+    """
+    Hugging Face のキャッシュから, 組み立てで手元に置いたファイルを探す関数
+    (ネットワークは使わない)
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前 (保存場所の名前)
+    file: str
+        ファイルの名前
+    revision: str
+        バージョン
+
+    Returns
+    ----------
+    found: Optional[Path]
+        キャッシュの中のファイル (無いか, 保存場所の名前の形でなければ
+        None)
+    """
+    # 保存場所の名前の形でない名前 (消えたディレクトリなど) は無いとする
+    found = None
+    try:
+        from huggingface_hub import try_to_load_from_cache
+
+        cached = try_to_load_from_cache(name, file, revision=revision)
+    except (ImportError, ValueError):
+        return found
+    if isinstance(cached, str):
+        found = Path(cached)
+
+    return found
+
+
+def header_shapes(files: list[Path]) -> Optional[dict]:
+    """
+    safetensors のファイルの見出しだけを読み, 重みのキーと形を返す関数
+    (重みの値は読まない)
+
+    Parameters
+    ----------
+    files: list[Path]
+        safetensors のファイル
+
+    Returns
+    ----------
+    shapes: Optional[dict]
+        重みのキーから形の並びへの辞書. 読めないファイルがあれば None
+    """
+    # 先頭の 8 バイトが見出しの長さ, 続く JSON が見出し
+    import json
+
+    found: dict = {}
+    for file in files:
+        try:
+            with open(file, "rb") as stream:
+                size = int.from_bytes(stream.read(8), "little")
+                header = json.loads(stream.read(size))
+        except (OSError, ValueError):
+            shapes: Optional[dict] = None
+            return shapes
+        found.update({key: list(value["shape"])
+                      for key, value in header.items()
+                      if key != "__metadata__"})
+    shapes = found
+
+    return shapes
+
+
+def header_counts(
     module: nn.Module, params: dict
 ) -> tuple[Optional[int], Optional[int]]:
     """
-    transformers の部品が読んだ重みについて, 読み込みの情報の missing_keys
-    と mismatched_keys の数を返す関数
+    transformers の部品が読んだ重みのファイルの見出しと, 組み立てたモデルの
+    パラメータを比べ, 読んだ重みに無いキーと形の違うキーの数を返す関数
 
-    組み立てたモデルは読み込みの情報を残さないので, 組み立てで手元に読んだ
-    重みを, 同じ設定でもう一度読んで情報だけを受け取る (ネットワークは使わ
-    ない)
+    組み立てたモデルは transformers の読み込みの情報を残さないので, 重みを
+    読み直さずに見出しのキーと形だけで比べる. 見出しのキーは, transformers
+    が読むときと同じ付け替え (古い名前, 本体の前に付く名前) でモデルのキーに
+    そろえる. 複数の重みを 1 つにまとめるキーは形を比べない. 同じ重みを共有
+    するキーは, 共有の相手が読めていれば足りないとしない
 
     Parameters
     ----------
@@ -1738,21 +1862,47 @@ def loading_counts(
     Returns
     ----------
     counts: tuple[Optional[int], Optional[int]]
-        missing_keys と mismatched_keys の数 (手元から読めなければ None)
+        読んだ重みに無いキーと形の違うキーの数 (safetensors のファイルが
+        無いか読めないか, transformers の付け替えを使えなければ None)
     """
-    # transformers のモデル (型は transformers のクラス)
-    inner: Any = module.model
+    # 手元の safetensors の見出しと, transformers の付け替えの決まり
+    unknown: tuple[Optional[int], Optional[int]] = (None, None)
+    files = weights_files(params)
+    shapes = header_shapes(files) if files else None
+    if shapes is None:
+        return unknown
     try:
-        _, info = type(inner).from_pretrained(
-            str(params["model_name"]), config=inner.config,
-            revision=str(params.get("revision") or "main"),
-            local_files_only=True, trust_remote_code=False,
-            ignore_mismatched_sizes=True, output_loading_info=True
+        from transformers.conversion_mapping import (
+            get_model_conversion_mapping
         )
-    except (OSError, ValueError):
-        counts: tuple[Optional[int], Optional[int]] = (None, None)
-        return counts
-    counts = (len(info["missing_keys"]), len(info["mismatched_keys"]))
+        from transformers.core_model_loading import (
+            WeightConverter, WeightRenaming, rename_source_key
+        )
+    except ImportError:
+        return unknown
+    inner: Any = module.model
+    state = inner.state_dict()
+    mapping = get_model_conversion_mapping(inner)
+    renamings = [item for item in mapping if isinstance(item, WeightRenaming)]
+    converters = [item for item in mapping
+                  if isinstance(item, WeightConverter)]
+
+    # 見出しのキーをモデルのキーに付け替え (まとめるキーは形を持たない)
+    found: dict = {}
+    for key, shape in shapes.items():
+        renamed, merged = rename_source_key(
+            key, renamings, converters, inner.base_model_prefix, state
+        )
+        found[renamed] = None if merged is not None else shape
+
+    # 足りないキー (共有の相手が読めたものを除く) と形の違うキー
+    loaded = {state[key].data_ptr() for key in state if key in found}
+    missing = [key for key in state
+               if key not in found and state[key].data_ptr() not in loaded]
+    mismatched = [key for key in state if found.get(key) is not None
+                  and list(state[key].shape) != found[key]]
+    counts: tuple[Optional[int], Optional[int]] = (len(missing),
+                                                   len(mismatched))
 
     return counts
 
@@ -1820,6 +1970,8 @@ def weights_names(spec: Path, based: list[str]) -> str:
         local = Path(str(found)).expanduser()
         shown = local.name if local.is_absolute() else str(found)
         parts.append(f"{name}: {shown}")
+    if len(based) > SHOWN_NODES:
+        parts.append(f"ほか {len(based) - SHOWN_NODES} 個")
     text = ", ".join(parts)
 
     return text
@@ -1924,8 +2076,6 @@ def based_code(problem: dict) -> str:
         部品の決まった口を定めるコード
     """
     method = active_value(problem, f"{PART}.method")
-    if method not in BASED_METHODS:
-        method = BASED_METHODS[0]
     code = Template(BASED_STEP).substitute(
         method=literal(method), label=literal(method_label(method))
     ) + BASED_PORTS
