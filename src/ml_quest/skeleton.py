@@ -2102,11 +2102,13 @@ def param_children(module: nn.Module) -> list[tuple[str, nn.Module]]:
 
 def layer_stack(module: nn.Module) -> Optional[str]:
     """
-    ノードの中の, 最後の層の並び (nn.ModuleList) の名前を返す関数
+    ノードの中で, パラメータが最も多い層の並び (nn.ModuleList) の名前を
+    返す関数
 
-    パラメータを持つ層の並びのうち, 他の層の並びの中に無く, 最後に置いた
-    もの. nn.Sequential は層の並びとして扱わない (resnet18 の layer4 なども
-    nn.Sequential のため)
+    登録した順は forward の順と違うことがある (本体の後ろの頭の並び, 後から
+    足したアダプターなど) ので, 順でなくパラメータの数で本体の並びを選ぶ.
+    中の並びは外の並びよりパラメータが少ないので選ばれない. nn.Sequential は
+    層の並びとして扱わない (resnet18 の layer4 なども nn.Sequential のため)
 
     Parameters
     ----------
@@ -2118,14 +2120,15 @@ def layer_stack(module: nn.Module) -> Optional[str]:
     name: Optional[str]
         ノードから見た名前 (無ければ None)
     """
-    # named_modules は外側の並びを中の並びより先に返す
+    # パラメータの数が同じなら, 先に返る外側の並び
     name: Optional[str] = None
+    most = 0
     for key, child in module.named_modules():
-        inside = name is not None and key.startswith(f"{name}.")
-        if key and not inside and isinstance(child, nn.ModuleList) and (
-            param_children(child)
-        ):
-            name = key
+        if not key or not isinstance(child, nn.ModuleList):
+            continue
+        count = sum(param.numel() for param in child.parameters())
+        if count > most:
+            name, most = key, count
 
     return name
 
@@ -2181,7 +2184,7 @@ def open_names(model: nn.Module, based: list[str]) -> list[str]:
     ----------
     names: list[str]
         既製の重みを読むノードごとに, 層の並び (nn.ModuleList) があれば
-        最後に置いた層の並びの, 最後の層と並びより後ろの子. 無ければパラメータを
+        パラメータが最も多い並びの, 最後の層と並びより後ろの子. 無ければパラメータを
         持つ子のうち最後の 2 つ (子が 1 つだけなら, その中へ下りる. 子が
         無ければノード全体)
     """
@@ -2262,16 +2265,16 @@ def set_trainable(
 COMMIT_LENGTH = 40
 COMMIT_LETTERS = "0123456789abcdef"
 
-# ML-EDA の model_inputs で既製のモデルの手順を表す鍵と, レシピの手順の
-# 名前と, 何をそろえるかの文
+# データセットの入力が持つ既製のモデルの手順 (ML-EDA の model_inputs の鍵)
+# ごとの, レシピの手順の名前と, 名前が違うときの文でそろえるもの
 PRETRAINED_SOURCES = {
-    "tokenizer": ("pretrained_tokenizer", "文を番号にした tokenizer"),
+    "tokenizer": ("pretrained_tokenizer", "文を番号にした tokenizer の手順"),
     "feature_extractor": ("pretrained_feature_extractor",
-                          "音声の特徴の抽出"),
+                          "音声から特徴を取り出す手順"),
 }
 
-# 出力先を作る前に見つけた, 止めずに train.log に残す文 (実験を始める前
-# なので, 実験を始めた後に書く)
+# 出力先を作る前に見つけた, 止めずに train.log に残す文. train.log は実験を
+# 始めるまで無いので, ここに控えて実験を始めた後に書く
 METHOD_NOTES: list[str] = []
 
 
@@ -2475,8 +2478,11 @@ def version_notes(dataset: Dataset) -> list[str]:
         if recorded is not None and str(recorded) != installed:
             notes.append(
                 f"データセットのレシピにある {step.get('op')} は transformers "
-                f"{recorded} で当てはめましたが, 学習の環境の transformers は "
-                f"{installed or '入っていません'}. 結果が変わることがあります"
+                f"{recorded} で当てはめましたが, "
+                + (f"学習の環境の transformers は {installed} です"
+                   if installed else "学習の環境に transformers が入って"
+                   "いません")
+                + ". 結果が変わることがあります"
             )
 
     return notes
@@ -2798,13 +2804,7 @@ CONTENT_DATA = {
               "まま ML-EDA は書き出さない). 読めない件 (`error` の列に理由"
               "のある件) は表の手順 `filter_rows` で除く. WAVE の他の形式 "
               "(FLAC, MP3, Ogg, AIFF) を読むには soundfile が必要な (ML-EDA "
-              "の追加の依存 `ml-eda[audio]`. `ml-quest[data]` でも入る). "
-              "既製の重み (Whisper など) を元に学ぶなら, 最後に "
-              "`pretrained_feature_extractor` で, そのモデルと同じ特徴の抽出"
-              "をかける (例 `[{op: resample, rate: 16000}, {op: mix_channels,"
-              " channels: 1}, {op: pretrained_feature_extractor, model: "
-              "openai/whisper-tiny}]`. `model` は既製の重みと同じモデルの名前."
-              " `resample` の `rate` はそのモデルの周波数)"),
+              "の追加の依存 `ml-eda[audio]`. `ml-quest[data]` でも入る)"),
     "pointcloud": ("学ぶのは 1 件の点群の中身で, 読み込みが作る表の列 (`path`, "
                    "`points`, `x_extent` など) は学習に使わない. 点の数がそろ"
                    "わないなら, レシピの1 件ごとの前処理 (`item_steps`) に "
@@ -2812,6 +2812,22 @@ CONTENT_DATA = {
                    "sample_points, points: 1024}, {op: normalize_cloud}]`. "
                    "`normalize_cloud` は中心を原点にし大きさをそろえる. そろ"
                    "わないまま ML-EDA は書き出さない)"),
+}
+
+# 既製の重みを元に学ぶときだけ, README のデータの分析と入力の形の案内に
+# 足す文 (データの種類ごと)
+BASED_CONTENT_DATA = {
+    "audio": ("既製の重み (Whisper など) を元に学ぶので, 最後に "
+              "`pretrained_feature_extractor` で, そのモデルと同じ特徴の抽出"
+              "をかける (例 `[{op: resample, rate: 16000}, {op: mix_channels,"
+              " channels: 1}, {op: pretrained_feature_extractor, model: "
+              "openai/whisper-tiny}]`. `model` は既製の重みと同じモデルの名前."
+              " `resample` の `rate` はそのモデルの周波数)"),
+}
+BASED_CONTENT_INPUTS = {
+    "audio": ("既製のモデルの特徴の抽出 (`pretrained_feature_extractor`) を"
+              "かけた音声は, 入力の名前と形がそのモデルで決まる (Whisper は "
+              "`input_features` の `[None, 80, 3000]`)"),
 }
 
 # README のモデルの作成の, 入力の形の案内 (データの種類ごと. None は表と
@@ -2844,10 +2860,7 @@ CONTENT_INPUTS = {
               "`model_inputs(<データセット>)` の `inputs` の `shape` と "
               "`dtype`). 音声は `[None, チャンネル, 標本の数]` の float32 "
               "(値は -1 から 1 ほど. 標本の数は周波数 × 秒. 学習に使う列の"
-              "数ではない). 既製のモデルの特徴の抽出 "
-              "(`pretrained_feature_extractor`) をかけた音声は, 入力の名前と"
-              "形がそのモデルで決まる (Whisper は `input_features` の "
-              "`[None, 80, 3000]`)"),
+              "数ではない)"),
     "pointcloud": ("入力の形は書き出したデータセットから決まる (ML-EDA の "
                    "`model_inputs(<データセット>)` の `inputs` の `shape` と "
                    "`dtype`). 点群は `[None, 点の数, 3]` の float32 (点ごとの"
@@ -2947,8 +2960,9 @@ model:
 TRAINABLE = """
   # 既製の重みを読むノードのうち学習するパラメータの名前の接頭辞
   # (nodes.<ノード>.<子> の形の並び. 空ならノードごとに, 層の並び
-  # (nn.ModuleList) の最後の層とその後ろの子. 層の並びが無ければ, パラメータ
-  # を持つ子のうち最後の 2 つ)
+  # (nn.ModuleList) のうちパラメータが最も多い並びの最後の層とその後ろの子.
+  # 層の並びが無ければ, パラメータを持つ子のうち最後の 2 つ. 出力に近い所に
+  # 当たらないモデルでは, train.log の「学習する所」を見てここに書く)
   trainable: []"""
 
 # 列の予測の学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の
@@ -3940,7 +3954,8 @@ def project_readme(
         )
     kind = content_kind(stages)
     lines += column_lines(data) if kind is None else [
-        f"    - {CONTENT_DATA[kind]}"
+        "    - "
+        + content_text(CONTENT_DATA, BASED_CONTENT_DATA, kind, problem)
     ]
     outputs = ("クラスの数 (softmax を付けない値)"
                if stages["model"]["outputs"] is None else "1")
@@ -3976,8 +3991,9 @@ def project_readme(
         compare = f"今のやり方とは比べない ({reason}ため)"
     lines += [
         "2. **モデルの作成・選定**: 入力 1 つと出力 1 つの"
-        f"モデルを組み, `models/model.yaml` に置く. {CONTENT_INPUTS[kind]}. "
-        f"出力の大きさは {outputs}. 回帰の目的の値は train.py が標準化する",
+        "モデルを組み, `models/model.yaml` に置く. "
+        + content_text(CONTENT_INPUTS, BASED_CONTENT_INPUTS, kind, problem)
+        + f". 出力の大きさは {outputs}. 回帰の目的の値は train.py が標準化する",
         *based_lines(problem),
         "3. **学習・評価** (ML-Found): `python train.py` "
         "(`python train.py trainer.epochs=10` のように「項目=値」で上書き"
@@ -4020,17 +4036,21 @@ def based_lines(problem: dict) -> list[str]:
         "partial": "既製の重みを読むノードのうち, config の "
                    "`model.trainable` の名前の接頭辞に当たるパラメータと頭を学習"
                    "する (空なら, ノードごとに出力に近い 1 段. 層の並び "
-                   "`nn.ModuleList` があれば最後の層とその後ろの子で, Whisper "
+                   "`nn.ModuleList` があれば, パラメータが最も多い並びの最後の"
+                   "層とその後ろの子で, Whisper "
                    "のエンコーダーなら `layers.3` と `layer_norm`. 無ければ"
                    "パラメータを持つ子のうち最後の 2 つで, `resnet18` なら "
-                   "`layer4` と `fc`)",
+                   "`layer4` と `fc`. モデルによっては出力に近い所に当たらない"
+                   "ので, 学習する所は `train.log` で確かめ, 違えば "
+                   "`model.trainable` に名前を書いて替える)",
         "finetune": "全てのパラメータを学習する (定義の凍結 `train: false` "
                     "も外す)",
     }[method]
     lines = [
         f"    - 作り方は「{method_label(method)}」. 既製の重みを読むノード "
         "(部品の引数で学習済みの重みを読む `tv.Model` の `weights`, "
-        "`timm.Model` の `pretrained`, `hf.AutoModel` か, 外部の重み "
+        "`timm.Model` の `pretrained`, `hf.AutoModel`, `hf.AutoAudioModel`"
+        " か, 外部の重み "
         "`weights`) を置く. 画像の分類の例: `tv.Model` (`name: resnet18`, "
         "`weights: IMAGENET1K_V1`, `num_classes` は空) の後ろに "
         "`nn.Linear` (`in_features: 1000`, `out_features` はクラスの数). "
@@ -4051,13 +4071,46 @@ def based_lines(problem: dict) -> list[str]:
         "`pretrained_tokenizer` と `pretrained_feature_extractor` のモデルの"
         "名前とバージョンを, 入力につながる既製の重みを読むノードの "
         "`model_name` と `revision` と比べる. 名前が違えば止まる. バージョン"
-        "がどちらもコミットのハッシュでなければ, 止めずに train.log に書く",
+        "は, どちらもコミットのハッシュなら違えば止まる. どちらか一方でも"
+        "ハッシュでなければ比べられないので, 止めずに train.log に書く",
         f"    - train.py は, {scope}. 既製の重みを読むノードが無ければ止まる. "
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
     ]
 
     return lines
+
+
+def content_text(
+    texts: dict, based: dict, kind: Optional[str], problem: dict
+) -> str:
+    """
+    README のデータの種類ごとの案内に, 既製の重みを元に学ぶときだけの文を
+    足して返す関数
+
+    Parameters
+    ----------
+    texts: dict
+        データの種類ごとの案内 (CONTENT_DATA か CONTENT_INPUTS)
+    based: dict
+        既製の重みを元に学ぶときに足す文 (BASED_CONTENT_DATA か
+        BASED_CONTENT_INPUTS)
+    kind: Optional[str]
+        データの種類
+    problem: dict
+        問題の設定 (作り方)
+
+    Returns
+    ----------
+    text: str
+        案内の文
+    """
+    text = texts[kind]
+    method = active_value(problem, f"{PART}.method")
+    if method in BASED_METHODS and kind in based:
+        text = f"{text}. {based[kind]}"
+
+    return text
 
 
 def project_error(

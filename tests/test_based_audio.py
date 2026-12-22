@@ -1,3 +1,4 @@
+from importlib import metadata
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -110,6 +111,23 @@ def nodes_model(nn: object, backbone: object) -> object:
     return model
 
 
+def missing_version(name: str) -> str:
+    """
+    入っていないパッケージのバージョンを求めたときと同じく止める関数
+
+    Parameters
+    ----------
+    name: str
+        パッケージの名前
+
+    Returns
+    ----------
+    version: str
+        返さない (いつも PackageNotFoundError)
+    """
+    raise metadata.PackageNotFoundError(name)
+
+
 def test_audio_based_recipe(tmp_path: Path) -> None:
     """
     音声の分類を既製の重みを元に学ぶと, 勧める例が
@@ -126,8 +144,9 @@ def test_audio_based_recipe(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 既製の重みを元に学ぶ作り方では, 3 つとも同じ勧め方と下書き
-    for method in ("head", "partial", "finetune"):
+    # 既製の重みを元に学ぶ作り方では, 3 つとも同じ勧め方と下書き (書き出す
+    # のは最後の一部の微調整)
+    for method in ("head", "finetune", "partial"):
         problem = audio_problem(tmp_path / method, method)
         assert column_model_example(
             problem, "audio"
@@ -141,6 +160,11 @@ def test_audio_based_recipe(tmp_path: Path) -> None:
                                   "huggingface"]
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "`pretrained_audio_classifier`" in readme
+    assert "`hf.AutoAudioModel`" in readme
+    assert "model: openai/whisper-tiny" in readme
+    assert "`input_features` の `[None, 80, 3000]`" in readme
+    assert "どちらか一方でもハッシュでなければ" in readme
+    assert "`model.trainable` に名前を書いて替える" in readme
 
     # 一から学習は今までのまま (下書きに手順を入れず, requires も足さない)
     scratch = audio_problem(tmp_path / "scratch", "scratch")
@@ -150,6 +174,9 @@ def test_audio_based_recipe(tmp_path: Path) -> None:
     config = yaml.safe_load((plain / "configs/default/train.yaml")
                             .read_text(encoding="utf-8"))
     assert config["requires"] == ["eda", "modelcontrol", "inference"]
+    readme = (plain / "README.md").read_text(encoding="utf-8")
+    assert "pretrained_feature_extractor" not in readme
+    assert "whisper" not in readme.lower()
 
     # 反映したレシピに既製のモデルの手順が無ければ, requires に足さない
     reflected = apply_recipe(problem, {
@@ -225,6 +252,51 @@ def test_partial_opens_last_layer(tmp_path: Path) -> None:
     ) == ["nodes.backbone.wav2vec2.encoder.layers.1",
           "nodes.backbone.projector", "nodes.backbone.classifier"]
 
+    # wav2vec2-base と同じ形 (12 層. 畳み込みも層の並び): transformer の
+    # 最後の層だけ
+    base = transformers.Wav2Vec2Model(transformers.Wav2Vec2Config(
+        hidden_size=HIDDEN, num_attention_heads=2, intermediate_size=32,
+        conv_dim=(8,) * 7, num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2
+    ))
+    assert script.open_names(
+        nodes_model(torch.nn, base), ["backbone"]
+    ) == ["nodes.backbone.encoder.layers.11"]
+
+    # 後から足したアダプター (encoder の後ろに登録した層の並び) より
+    # パラメータの多い encoder の層の並びを選び, アダプターも開く
+    adapter = transformers.Wav2Vec2Model(transformers.Wav2Vec2Config(
+        hidden_size=HIDDEN, num_hidden_layers=3, num_attention_heads=2,
+        intermediate_size=32, conv_dim=(8, 8), conv_stride=(5, 2),
+        conv_kernel=(10, 3), num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2, add_adapter=True,
+        num_adapter_layers=2, output_hidden_size=HIDDEN
+    ))
+    assert script.open_names(
+        nodes_model(torch.nn, adapter), ["backbone"]
+    ) == ["nodes.backbone.encoder.layers.2", "nodes.backbone.adapter"]
+
+    # BERT: 最後の層と pooler
+    bert = transformers.BertModel(transformers.BertConfig(
+        vocab_size=50, hidden_size=HIDDEN, num_hidden_layers=3,
+        num_attention_heads=2, intermediate_size=32
+    ))
+    assert script.open_names(
+        nodes_model(torch.nn, bert), ["backbone"]
+    ) == ["nodes.backbone.encoder.layer.2", "nodes.backbone.pooler"]
+
+    # 本体の後ろに小さな頭の並びを登録した自作のモデル: 本体の最後の層と頭
+    custom = torch.nn.Module()
+    custom.body = torch.nn.ModuleList(
+        [torch.nn.Linear(HIDDEN, HIDDEN) for _ in range(3)]
+    )
+    custom.heads = torch.nn.ModuleList(
+        [torch.nn.Linear(HIDDEN, 2) for _ in range(2)]
+    )
+    assert script.open_names(
+        nodes_model(torch.nn, custom), ["backbone"]
+    ) == ["nodes.backbone.body.2", "nodes.backbone.heads"]
+
     # resnet18 は層の並びが無いので, 今までどおり最後の 2 つの子
     resnet = models.resnet18()
     assert script.open_names(
@@ -299,7 +371,7 @@ def test_feature_extractor_check(tmp_path: Path, case: str) -> None:
         assert problem is not None
         assert "pretrained_feature_extractor" in problem
         assert "facebook/wav2vec2-base" in problem
-        assert "音声の特徴の抽出と既製の重みをそろえる" in problem
+        assert "音声から特徴を取り出す手順と既製の重みをそろえる" in problem
     elif case == "commit":
         assert problem is not None and other in problem and commit in problem
     else:
@@ -323,8 +395,6 @@ def test_version_notes(tmp_path: Path) -> None:
     """
     for name in (*TRAINING, "transformers"):
         pytest.importorskip(name)
-    from importlib import metadata
-
     project = tmp_path / "project"
     make_project(audio_problem(tmp_path, "partial"), project)
     script = load_script(project, "column_version_notes")
@@ -341,8 +411,20 @@ def test_version_notes(tmp_path: Path) -> None:
     ) == []
     steps[1]["state"]["transformers"] = "0.0.1"
     notes = script.version_notes(SimpleNamespace(recipe={"item_steps": steps}))
-    assert len(notes) == 1
-    assert "transformers 0.0.1" in notes[0] and installed in notes[0]
+    assert notes == [
+        "データセットのレシピにある pretrained_feature_extractor は "
+        "transformers 0.0.1 で当てはめましたが, 学習の環境の transformers は "
+        f"{installed} です. 結果が変わることがあります"
+    ]
+
+    # 学習の環境に transformers が無いとき
+    script.metadata = SimpleNamespace(
+        version=missing_version,
+        PackageNotFoundError=metadata.PackageNotFoundError
+    )
+    notes = script.version_notes(SimpleNamespace(recipe={"item_steps": steps}))
+    assert notes[0].endswith("学習の環境に transformers が入っていません. "
+                             "結果が変わることがあります")
 
 
 def test_audio_partial_trains(
@@ -372,7 +454,6 @@ def test_audio_partial_trains(
     transformers = pytest.importorskip("transformers")
     modelcontrol = pytest.importorskip("ml_modelcontrol")
     eda = pytest.importorskip("ml_eda")
-    found = pytest.importorskip("ml_found")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     saved = save_tiny_whisper(tmp_path, transformers)
 
@@ -381,16 +462,6 @@ def test_audio_partial_trains(
     example = column_model_example(problem, "audio")
     project = tmp_path / "project"
     make_project(problem, project)
-
-    # ML-Found に huggingface がまだ無ければ, 確かめる機能から外す (登録簿に
-    # 足すまでの間. 雛形が書くことは上のテストで見る)
-    names = {entry["name"]
-             for entry in found.describe_requirements(check=False)}
-    if "huggingface" not in names:
-        path = project / "configs" / "default" / "train.yaml"
-        text = path.read_text(encoding="utf-8")
-        path.write_text(text.replace(", huggingface]", "]"),
-                        encoding="utf-8")
 
     # データの分析の段階: 下書きの手順のモデルを保存した Whisper に替える
     start = recipe_from(problem)
