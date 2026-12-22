@@ -28,14 +28,17 @@ from ml_quest.skeleton import (
 )
 
 # 骨が部品に渡す名前の組 (部品のコードが, 自分で定めずに使ってよい骨の
-# 名前). 骨の入口 (ConstantCaller, ModelCaller, count_items, verdict_split),
-# 正解の列の名前, モデルへの渡し方, 指標の定数, 判定の表の分割の名前と, 骨が
-# 読み込む名前
+# 名前). 骨の入口 (ConstantCaller, ModelCaller, SavedCaller, count_items,
+# verdict_split),
+# 学習の step と正解の形 (Step, train_tensors), 正解の列の名前, モデルへの
+# 渡し方, 指標の定数, 判定の表の分割の名前と, 骨が読み込む名前
 SKELETON_NAMES = (
-    "ConstantCaller", "ModelCaller", "count_items", "verdict_split",
-    "column_names", "feed", "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME",
-    "TRIVIAL_SPLITS", "save_evaluation", "Dataset", "Experiment", "Any",
-    "Optional", "Path", "np", "torch", "nn",
+    "ConstantCaller", "ModelCaller", "SavedCaller", "count_items",
+    "verdict_split",
+    "Step", "train_tensors", "column_names", "feed", "TRIVIAL_METRIC",
+    "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS", "save_evaluation", "Dataset",
+    "Experiment", "Any", "Optional", "Path", "np", "torch", "nn",
+    "DataLoader", "TensorDataset",
 )
 
 # 骨が読み込むライブラリの名前 (部品の imports と合わせて書く)
@@ -205,6 +208,40 @@ class ConstantCaller:
         return prediction
 
 
+class SavedCaller:
+    def __init__(self, caller: Any, dataset: Dataset, split: str):
+        # 控えた分割と, 作った時点の予測 (後でモデルを学習しても変わらない)
+        self.split = split
+        self.prediction = caller.predictions(dataset, split)
+
+    def predictions(self, dataset: Dataset, split: str) -> Any:
+        """
+        控えた分割の予測を返す関数
+
+        Parameters
+        ----------
+        dataset: Dataset
+            ML-EDA のデータセット (使わない)
+        split: str
+            分割の名前 (控えた分割だけ)
+
+        Returns
+        ----------
+        prediction: Any
+            作った時点の予測
+
+        Raises
+        ----------
+        ValueError
+            控えていない分割の場合
+        """
+        if split != self.split:
+            raise ValueError(f"分割 {split} の予測は控えていません")
+        prediction = self.prediction
+
+        return prediction
+
+
 def count_items(
     caller: Any, dataset: Dataset, split: str, metric: str, state: dict
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -218,7 +255,8 @@ def count_items(
     Parameters
     ----------
     caller: Any
-        分割の予測を predictions で返すもの (ModelCaller か ConstantCaller)
+        分割の予測を predictions で返すもの (ModelCaller, ConstantCaller か
+        SavedCaller)
     dataset: Dataset
         ML-EDA のデータセット
     split: str
@@ -307,6 +345,30 @@ class Step:
         return outputs
 
 
+def train_tensors(dataset: Dataset, split: str, state: dict) -> tuple:
+    """
+    分割のデータセットの配列と, 出力の部品が loss に渡す形の正解を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    state: dict
+        出力の部品の target_state の値
+
+    Returns
+    ----------
+    data: tuple
+        データセットの配列と, train_target の正解 (1 つとは限らない)
+    """
+    x, y = dataset.tensors(split)
+    data = (x, *train_target(y, state))
+
+    return data
+
+
 def verdict_split(dataset: Dataset) -> str:
     """
     結果の良し悪しの判定に使う分割を返す関数
@@ -352,7 +414,8 @@ def column_names(dataset: Dataset, count: int) -> list[str]:
 
 
 def metric_row(
-    model_values: tuple, rival_values: tuple, column: str, rival: str
+    model_values: tuple, rival_values: tuple, column: str, rival: str,
+    kind: str
 ) -> dict:
     """
     モデルと比べる相手の 1 件ごとの分子と分母から, 判定の表の 1 行 (正解の
@@ -368,13 +431,15 @@ def metric_row(
         正解の列の名前
     rival: str
         比べる相手の名前
+    kind: str
+        比べる相手の種類 (constant, current, before, head)
 
     Returns
     ----------
     row: dict
         指標, 列, モデルと相手の値 (出力の部品の metric_value), 1 件ごとの
         数 (分子 / 分母) の差 (モデル - 相手) の平均と標準偏差 (1 件なら
-        None), 件数, 相手の名前
+        None), 件数, 相手の名前と種類
     """
     # 1 件ごとの数は分子 / 分母 (件の平均の指標は分母が 1)
     diff = (model_values[0] / model_values[1]
@@ -389,6 +454,7 @@ def metric_row(
         "diff_mean": float(diff.mean()),
         "diff_sd": float(diff.std(ddof=1)) if diff.size > 1 else None,
         "rows": int(diff.size), "trivial_name": rival,
+        "trivial_kind": kind,
     }
 
     return row
@@ -412,13 +478,14 @@ def metric_rows(
     state: dict
         出力の部品の target_state の値
     added: list
-        作り方の部品の apply_method が返した相手 (name, values, column)
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
 
     Returns
     ----------
     rows: list[dict]
-        正解の列ごとに, 出力の部品の rivals の順, 続けて added の順の行
-        (件が無ければ空)
+        正解の列ごとに, 出力の部品の rivals の順 (相手の種類は常に同じ
+        答えを返す constant), 続けて added の順の行 (件が無ければ空)
     """
     # 件が無ければ空
     rows: list[dict] = []
@@ -430,18 +497,19 @@ def metric_rows(
     model_values = count_items(caller, dataset, split, TRIVIAL_METRIC, state)
     extras = row_extras(caller.predictions(dataset, split), y, state)
     found = [
-        (item["name"], item["column"],
+        (item["name"], item["column"], kind,
          count_items(item["caller"], dataset, split, TRIVIAL_METRIC, state))
-        for item in rivals(state)
-    ] + [(item["name"], item["column"], item["values"]) for item in added]
+        for item, kind in [*((item, "constant") for item in rivals(state)),
+                           *((item, item["kind"]) for item in added)]
+    ]
     names = column_names(dataset, model_values[0].shape[1])
     rows = [
         {**metric_row(
             (model_values[0][:, index], model_values[1][:, index]),
-            (values[0][:, index], values[1][:, index]), column, name
+            (values[0][:, index], values[1][:, index]), column, name, kind
         ), **extras}
         for index, column in enumerate(names)
-        for name, place, values in found if place in (None, index)
+        for name, place, kind, values in found if place in (None, index)
     ]
 
     return rows
@@ -476,7 +544,7 @@ def save_verdict(
     # 追加の評価の表, 指標の無い行, 指標のある行の順
     split = verdict_split(dataset)
     save_tables(experiment, dataset, split, caller, state)
-    rows = plain_rows(caller, dataset, split, state)
+    rows = plain_rows(caller, dataset, split, state, added)
     rows += metric_rows(caller, dataset, split, state, added)
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
@@ -637,14 +705,13 @@ def main() -> None:
 
     # 学習用と検証用 (正解は出力の部品が loss に渡す形の並び)
     x_train, y_train = dataset.tensors("train")
-    x_valid, y_valid = dataset.tensors("valid")
     state = target_state(dataset, y_train, output_width(dataset, inputs))
     train_loader = DataLoader(
-        TensorDataset(x_train, *train_target(y_train, state)),
+        TensorDataset(*train_tensors(dataset, "train", state)),
         batch_size=cfg.data.batch_size, shuffle=True
     )
     valid_loader = DataLoader(
-        TensorDataset(x_valid, *train_target(y_valid, state)),
+        TensorDataset(*train_tensors(dataset, "valid", state)),
         batch_size=cfg.data.batch_size
     )
 
@@ -850,7 +917,7 @@ def compose_script(
     )
     script = (head + metric_constants(stages["training"]["metric"])
               + FEED + ENTRIES + output["code"](problem, stages)
-              + method["code"](problem) + tail)
+              + method["code"](problem, output["id"]) + tail)
 
     return script
 

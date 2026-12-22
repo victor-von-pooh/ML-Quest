@@ -267,7 +267,7 @@ def vit_spec(place: Path, classes: int, rebuild: bool = False) -> dict:
 
 def method_inputs(
     module: Any, project: Path, run: Path
-) -> tuple[Any, SimpleNamespace, SimpleNamespace, dict]:
+) -> tuple[Any, Any, SimpleNamespace, dict]:
     """
     学習のスクリプトの作り方の部品を呼ぶのに要る, データセット, config,
     実験, 出力の部品の値を作る関数
@@ -283,8 +283,9 @@ def method_inputs(
 
     Returns
     ----------
-    found: tuple[Any, SimpleNamespace, SimpleNamespace, dict]
-        データセット, config (model.trainable と data.batch_size), 実験
+    found: tuple[Any, Any, SimpleNamespace, dict]
+        データセット, config (model.trainable, data.batch_size と, 頭だけ
+        学習したモデルを作るときの trainer と experiment.seed), 実験
         (run_dir, logger, device), 出力の部品の target_state の値
     """
     path = project / "outputs" / "dataset"
@@ -294,8 +295,13 @@ def method_inputs(
         dataset, y_train, module.output_width(dataset,
                                               module.model_inputs(path))
     )
-    cfg = SimpleNamespace(model={"trainable": []},
-                          data=SimpleNamespace(batch_size=64))
+    omegaconf = pytest.importorskip("omegaconf")
+    cfg = omegaconf.OmegaConf.create({
+        "model": {"trainable": []}, "data": {"batch_size": 64},
+        "trainer": {"epochs": 2,
+                    "early_stopping": {"use": True, "patience": 10}},
+        "experiment": {"seed": 0},
+    })
     experiment = fake_experiment(run)
     experiment.device = "cpu"
     found = (dataset, cfg, experiment, state)
@@ -436,7 +442,8 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     """
     既製の画像の分類の雛形 (ML-ModelControl の同梱の例
     pretrained_image_classifier. 既製の resnet18 の後ろに新しい頭を置く)
-    では, 微調整の前のモデルを相手にしないことを確かめる関数
+    では, 微調整の前のモデルを相手にせず, 頭だけ学習したモデルを相手にする
+    ことを確かめる関数
 
     既製の重みは配布元から取らず, 同じ形の重みを手元で保存して外部の重み
     として読む
@@ -468,7 +475,8 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     path = assembly_dir / "models" / "model.yaml"
     torch.save(models.resnet18().state_dict(), path.parent / "resnet18.pt")
 
-    # 既製の重みを読むノードの外に頭があるので, 相手にしない
+    # 既製の重みを読むノードの外に頭があるので, 相手にしない. 代わりに
+    # 頭だけ学習したモデルを相手にする
     assembly = load_script(assembly_dir, "assembly_new_head")
     dataset, cfg, experiment, state = method_inputs(
         assembly, assembly_dir, tmp_path / "run"
@@ -477,8 +485,11 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     reason = assembly.rival_reason(model, path, ["backbone"], dataset)
     assert reason is not None
     assert "(backbone) の外にパラメータを持つノード (head)" in reason
-    assert assembly.apply_method(model, path, None, cfg, experiment,
-                                 dataset, state) == []
+    added = assembly.apply_method(model, path, None, cfg, experiment,
+                                  dataset, state)
+    assert [item["name"] for item in added] == [
+        "既製の特徴の上に頭だけ学習したモデル (backbone: resnet18.pt)"
+    ]
 
 
 def test_before_model_rival(tmp_path: Path) -> None:
@@ -525,19 +536,25 @@ def test_before_model_rival(tmp_path: Path) -> None:
         f"{BEFORE_NAME}vit: vit)"
     ]
     assert added[0]["column"] is None
-    for found, value in zip(added[0]["values"], expected):
+    found_values = assembly.count_items(added[0]["caller"], dataset, split,
+                                        assembly.TRIVIAL_METRIC, state)
+    for found, value in zip(found_values, expected):
         assert (found == value).all()
     assert all(value.requires_grad for value in model.parameters())
 
-    # 判定の表に相手の行が加わる (重みは同じなので差は 0)
+    # 判定の表の指標の無い行と指標のある行に相手が加わる (重みは同じなので
+    # 当てた数は同じで, 差は 0)
     caller = assembly.ModelCaller(model, state, "cpu", 64)
     assembly.save_verdict(caller, dataset, experiment, state, added)
     rows = read_table(tmp_path / "run", f"trivial_{split}")
     before = [row for row in rows
               if str(row.get("trivial_name")).startswith(BEFORE_NAME)]
-    assert len(before) == 1
-    assert before[0]["trivial_value"] == pytest.approx(before[0]["value"])
-    assert before[0]["diff_mean"] == pytest.approx(0.0)
+    plain = [row for row in before if row.get("metric") is None]
+    scored = [row for row in before if row.get("metric")]
+    assert len(plain) == 1 and len(scored) == 1
+    assert plain[0]["trivial_correct"] == plain[0]["correct"]
+    assert scored[0]["trivial_value"] == pytest.approx(scored[0]["value"])
+    assert scored[0]["diff_mean"] == pytest.approx(0.0)
 
     # 既製のモデルのラベルがクラスと違う (既定のラベル) と相手にしない
     other = tiny_vit(tmp_path / "labels", {0: "LABEL_0", 1: "LABEL_1"})

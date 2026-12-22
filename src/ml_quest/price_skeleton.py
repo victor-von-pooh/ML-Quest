@@ -1122,8 +1122,9 @@ def decision_row(
     Returns
     ----------
     row: dict
-        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
-        (n − 1 で割る. 1 行以下なら None), diff_counts (いつも None.
+        rows, value, trivial_name, trivial_kind (今の値段のまま売る相手なので
+        current), trivial_value, diff_mean, diff_sd (n − 1 で割る. 1 行以下
+        なら None), diff_counts (いつも None.
         行ごとの差は 0 の周りで対称にならないので, 並べ替え検定に回さず
         差の平均を正規分布で見る), better, unit, where, reason
     """
@@ -1131,7 +1132,8 @@ def decision_row(
     known = diff is not None and len(diff) > 0
     row = {
         "rows": int(rows), "value": finite(model),
-        "trivial_name": CURRENT_NAME, "trivial_value": finite(rival),
+        "trivial_name": CURRENT_NAME, "trivial_kind": "current",
+        "trivial_value": finite(rival),
         "diff_mean": float(diff.mean()) if known else None,
         "diff_sd": (float(diff.std(ddof=1))
                     if known and len(diff) > 1 else None),

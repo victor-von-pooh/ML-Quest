@@ -871,6 +871,197 @@ def test_untested_title(
     assert verdict.title == title
 
 
+@pytest.mark.parametrize("rows, title, compared", [
+    # 種類 (trivial_kind) のある行: 常に同じ答えの相手はまとめて呼ぶ
+    ([{"rows": 120, "correct": 102, "trivial_correct": 90,
+       "trivial_answer": "no", "trivial_name": None,
+       "trivial_kind": "constant"},
+      {"rows": 120, "correct": 102, "trivial_correct": 60,
+       "trivial_answer": None, "trivial_name": "頭 (backbone: a.pt)",
+       "trivial_kind": "head"}],
+     "常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習したモデルを"
+     "上回りました",
+     "この判定は、常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習した"
+     "モデルとだけ比べています。"),
+    # 3 つの種類で見出しが長すぎれば「<短い呼び方>など」
+    ([{"rows": 120, "correct": 102, "trivial_correct": 90,
+       "trivial_answer": "no", "trivial_name": None,
+       "trivial_kind": "constant"},
+      {"rows": 120, "correct": 102, "trivial_correct": 60,
+       "trivial_answer": None, "trivial_name": "前", "trivial_kind": "before"},
+      {"rows": 120, "correct": 102, "trivial_correct": 60,
+       "trivial_answer": None, "trivial_name": "頭", "trivial_kind": "head"}],
+     "微調整の前のモデルなどを上回りました",
+     "この判定は、常に同じ値を返すモデルと、微調整の前のモデルと、既製の"
+     "特徴の上に頭だけ学習したモデルとだけ比べています。"),
+    # 種類の無い古い行: 名前が「常に」で始まらない相手は名前のまま
+    ([{"rows": 120, "correct": 102, "trivial_correct": 90,
+       "trivial_answer": "no", "trivial_name": None, "trivial_kind": None},
+      {"rows": 120, "correct": 102, "trivial_correct": 60,
+       "trivial_answer": None, "trivial_name": "手作りの規則",
+       "trivial_kind": None}],
+     "常に同じ値を返すモデルと、手作りの規則を上回りました",
+     "この判定は、常に同じ値を返すモデルと、手作りの規則とだけ比べて"
+     "います。"),
+])
+def test_untested_chosen_rivals(
+    tmp_path: Path, rows: list[dict[str, Any]], title: str, compared: str
+) -> None:
+    """
+    今のやり方と比べなかった実験で, 常に同じ値を返すモデルでない相手 (頭
+    だけ学習したモデルなど) も判定の表にあれば, 見出しと文は相手の数を
+    言わずに, 種類ごとの呼び方で比べた相手を言うことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    rows: list[dict[str, Any]]
+        判定の表の行
+    title: str
+        見出し
+    compared: str
+        何と比べたかの文
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_test", rows, "test")
+    write_evaluation(run_dir, "current_untested", [
+        {"name": "店長の勘", "question": "", "reason": "理由"}
+    ], "test")
+    verdict = read_verdict(run_dir)
+    assert verdict.level == "good"
+    assert verdict.title == title
+    assert verdict.text is not None
+    assert verdict.text.endswith(
+        compared + "問題の設定で答えた比べる相手「店長の勘」とは比べて"
+        "いません。"
+    )
+
+
+@pytest.mark.parametrize("head_correct, level, title", [
+    # 頭だけ学習したモデル (28/30) に負け, 常に同じ答え (3/30) には勝つ
+    (28, "bad", "既製の特徴の上に頭だけ学習したモデルを明らかに下回りました"),
+    (21, "unclear",
+     "既製の特徴の上に頭だけ学習したモデルと差があるとは言えません"),
+    (10, "good",
+     "常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習したモデルを"
+     "上回りました"),
+])
+def test_untested_chosen_title_by_level(
+    tmp_path: Path, head_correct: int, level: str, title: str
+) -> None:
+    """
+    緑の見出しは比べた相手を全て並べ, 赤と黄の見出しは色を決めた相手
+    (最も手強い相手) だけを言い, 文は比べた相手を全て並べることを確認する
+    関数 (モデルの accuracy は 20/30)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    head_correct: int
+        頭だけ学習したモデルが当てた数
+    level: str
+        判定
+    title: str
+        見出し
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_test", [
+        {"rows": 30, "correct": 20, "trivial_correct": 3,
+         "trivial_answer": "no", "trivial_name": None,
+         "trivial_kind": "constant"},
+        {"rows": 30, "correct": 20, "trivial_correct": head_correct,
+         "trivial_answer": None, "trivial_name": "頭 (backbone: a.pt)",
+         "trivial_kind": "head"},
+    ], "test")
+    write_evaluation(run_dir, "current_untested", [
+        {"name": "", "question": "", "reason": "理由"}
+    ], "test")
+    verdict = read_verdict(run_dir)
+    assert verdict.level == level
+    assert verdict.title == title
+    assert verdict.text is not None
+    assert verdict.text.endswith(
+        "この判定は、常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習"
+        "したモデルとだけ比べています。"
+    )
+
+
+def test_untested_chosen_title_by_metric(tmp_path: Path) -> None:
+    """
+    選んだ指標 (loss) の行で決めた赤の見出しも, 色を決めた相手だけを言う
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    base = {"rows": 100, "metric": "loss", "metric_name": "cross-entropy",
+            "column": "y", "value": 0.5, "diff_sd": 0.2}
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_test", [
+        {**base, "trivial_name": "常に学習用の割合を返すモデル",
+         "trivial_kind": "constant", "trivial_value": 0.7, "diff_mean": -0.2},
+        {**base, "trivial_name": "頭", "trivial_kind": "head",
+         "trivial_value": 0.3, "diff_mean": 0.2},
+    ], "test")
+    write_evaluation(run_dir, "current_untested", [
+        {"name": "", "question": "", "reason": "理由"}
+    ], "test")
+    verdict = read_verdict(run_dir)
+    assert verdict.level == "bad"
+    assert verdict.title == (
+        "既製の特徴の上に頭だけ学習したモデルを明らかに下回りました"
+    )
+
+
+def test_untested_chosen_needs_deciding_row(tmp_path: Path) -> None:
+    """
+    accuracy の判定で, 指標のある行にだけある相手 (色を決めなかった相手)
+    は, 見出しと文に並べないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_test", [
+        {"rows": 120, "correct": 102, "trivial_correct": 90,
+         "trivial_answer": "no", "trivial_name": None,
+         "trivial_kind": "constant", "metric": None, "column": None,
+         "value": None, "trivial_value": None, "diff_mean": None,
+         "diff_sd": None},
+        {"rows": 120, "correct": 102, "trivial_correct": None,
+         "trivial_answer": None, "trivial_name": "頭", "trivial_kind": "head",
+         "metric": "accuracy", "column": "y", "value": 0.85,
+         "trivial_value": 0.5, "diff_mean": 0.35, "diff_sd": 0.5},
+    ], "test")
+    write_evaluation(run_dir, "current_untested", [
+        {"name": "", "question": "", "reason": "理由"}
+    ], "test")
+    verdict = read_verdict(run_dir)
+    assert verdict.title == "常に同じ値を返すモデルを上回りました"
+
+
 def test_untested_alone(tmp_path: Path) -> None:
     """
     今のやり方と比べなかったことの評価だけの実験は, 判定の表が無いので

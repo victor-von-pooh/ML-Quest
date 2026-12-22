@@ -1137,10 +1137,11 @@ def decision_row(model: np.ndarray, rival: np.ndarray, name: str) -> dict:
     Returns
     ----------
     row: dict
-        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
-        (n − 1 で割る. 1 行なら None), diff_counts (差の値と行の数の組の
-        並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の種類が
-        MAX_DIFF_KINDS を超えれば None), better, unit
+        rows, value, trivial_name, trivial_kind (相手はどれも決まった
+        決め方なので constant), trivial_value, diff_mean, diff_sd (n − 1 で
+        割る. 1 行なら None), diff_counts (差の値と行の数の組の並びを JSON
+        の文字にしたもの. 値は小数 9 桁に丸める. 値の種類が MAX_DIFF_KINDS
+        を超えれば None), better, unit
     """
     # 行ごとの差 (モデル − 相手) と, 差の値ごとの行の数
     diff = model - rival
@@ -1152,7 +1153,8 @@ def decision_row(model: np.ndarray, rival: np.ndarray, name: str) -> dict:
                             for value, count in zip(values, counts)])
     row = {
         "rows": int(len(diff)), "value": float(model.sum()),
-        "trivial_name": name, "trivial_value": float(rival.sum()),
+        "trivial_name": name, "trivial_kind": "constant",
+        "trivial_value": float(rival.sum()),
         "diff_mean": float(diff.mean()),
         "diff_sd": float(diff.std(ddof=1)) if len(diff) > 1 else None,
         "diff_counts": pairs, "better": "lower", "unit": None,

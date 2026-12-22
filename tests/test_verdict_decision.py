@@ -136,8 +136,8 @@ def test_548_days_is_good() -> None:
     assert verdict.text == (
         "問題の設定で決めた損得で数えると、テスト用の 548 日の損は 174 "
         "でした。同じ 548 日で、いつも傘を持っていく場合の損は 414 でした。"
-        "モデルの答えどおりに行動した方が、損が小さくなります。比べた相手は"
-        " 2 つあり、この結果は最も手強い相手との比較です。"
+        "モデルの答えどおりに行動した方が、損が小さくなります。比べた相手の"
+        "うち、最も手強い相手と比べた結果です。"
     )
 
 
@@ -156,7 +156,7 @@ def test_hardest_rival_decides() -> None:
         assert verdict.text is not None
         assert "テスト用の 11 日の損は 10 でした。" in verdict.text
         assert verdict.text.endswith(
-            "比べた相手は 2 つあり、この結果は最も手強い相手との比較です。"
+            "比べた相手のうち、最も手強い相手と比べた結果です。"
         )
 
 
@@ -247,7 +247,7 @@ def test_reason_from_writer_is_unknown() -> None:
     assert decision_verdict([dict(ALWAYS_CARRY, reason=None)],
                             "test").level == "good"
     chosen = decision_verdict([blank, ALWAYS_CARRY], "test")
-    assert chosen.level == "good" and "比べた相手は" not in chosen.text
+    assert chosen.level == "good" and "比べた相手のうち" not in chosen.text
 
 
 def test_too_many_sums_is_unknown() -> None:
@@ -404,6 +404,56 @@ def test_untested_note_on_decision() -> None:
     assert metric.title == "常に同じ値を返すモデルを上回りました"
     assert metric.text is not None
     assert "常に同じ値を返すモデルとだけ比べています。" in metric.text
+
+
+def test_untested_chosen_on_decision() -> None:
+    """
+    損の差の表に, いつも同じ行動をとる場合でない相手もあれば, 今のやり方と
+    比べなかったときの見出しと文は, 比べた相手を種類ごとの呼び方で言う
+    (種類の無い古い行も, 名前が「いつも」で始まれば, いつも同じ行動を
+    とる場合にまとめる)
+    """
+    untested = evaluation("current_untested", [{
+        "name": "空を見て決める", "question": "", "reason": "列が無い",
+    }])
+    head = {**NEVER_CARRY, "trivial_name": "頭", "trivial_kind": "head"}
+    verdict = verdict_of([
+        evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY, head]),
+        untested,
+    ])
+
+    assert verdict.level == "good"
+    assert verdict.title == (
+        "いつも同じ行動をとる場合と、既製の特徴の上に頭だけ学習したモデルを"
+        "上回りました"
+    )
+    assert verdict.text is not None
+    assert (
+        "この判定は、いつも同じ行動をとる場合と、既製の特徴の上に頭だけ学習"
+        "したモデルとだけ比べています。" in verdict.text
+    )
+
+
+def test_untested_chosen_red_on_decision() -> None:
+    """
+    損の差の表で頭だけ学習したモデルに負けたときの赤の見出しは, 勝った
+    いつも同じ行動をとる場合を言わず, 負けた相手だけを言う
+    """
+    untested = evaluation("current_untested", [{
+        "name": "", "question": "", "reason": "列が無い",
+    }])
+    head = {**NEVER_CARRY, "trivial_name": "頭", "trivial_kind": "head",
+            "trivial_value": 100, "diff_mean": 74 / 548,
+            "diff_counts": [[1, 74], [0, 474]]}
+    verdict = verdict_of([
+        evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY, head]),
+        untested,
+    ])
+
+    assert verdict.level == "bad"
+    assert verdict.title == (
+        "既製の特徴の上に頭だけ学習したモデルを明らかに下回りました"
+    )
 
 
 def test_read_verdict_reads_decision_table(tmp_path: Path) -> None:

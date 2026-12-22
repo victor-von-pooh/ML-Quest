@@ -348,8 +348,8 @@ def read_outcomes(run: Path, split: str) -> dict:
 
 # 損の差の表の列 (量を決める型は, 後ろに相手が常に答える値の列が付く)
 DECISION_COLUMNS = [
-    "rows", "value", "trivial_name", "trivial_value", "diff_mean",
-    "diff_sd", "diff_counts", "better", "unit",
+    "rows", "value", "trivial_name", "trivial_kind", "trivial_value",
+    "diff_mean", "diff_sd", "diff_counts", "better", "unit",
 ]
 
 
@@ -384,7 +384,8 @@ def read_decision(
 
 
 def expected_decision(
-    model: "torch.Tensor", rival: "torch.Tensor", name: str, better: str
+    model: "torch.Tensor", rival: "torch.Tensor", name: str, better: str,
+    kind: str = "constant"
 ) -> dict:
     """
     行ごとの損得から, 損の差の表の 1 行に書くはずの値を数え直す関数
@@ -399,6 +400,8 @@ def expected_decision(
         相手の名前
     better: str
         損は lower, 得は higher
+    kind: str = "constant"
+        相手の種類 (trivial_kind)
 
     Returns
     ----------
@@ -413,7 +416,7 @@ def expected_decision(
         counts[key] = counts.get(key, 0) + 1
     row = {
         "rows": len(diff), "value": pytest.approx(float(model.sum())),
-        "trivial_name": name,
+        "trivial_name": name, "trivial_kind": kind,
         "trivial_value": pytest.approx(float(rival.sum())),
         "diff_mean": pytest.approx(float(diff.mean())),
         "diff_sd": pytest.approx(float(diff.std())),
@@ -607,7 +610,7 @@ def test_trivial_classification(tmp_path: Path) -> None:
     table = read_trivial(run, "test")
     assert len(table["rows"]) == 1
     assert table["columns"] == ["rows", "correct", "trivial_correct",
-                                "trivial_answer"]
+                                "trivial_answer", "trivial_kind"]
     assert not (run / "evaluations" / "trivial_valid.json").exists()
     row = table["rows"][0]
 
@@ -631,7 +634,7 @@ def test_trivial_classification(tmp_path: Path) -> None:
     pred = output.argmax(dim=1)
     assert row == {"rows": len(y), "correct": int((pred == y).sum()),
                    "trivial_correct": int((y == number).sum()),
-                   "trivial_answer": "no"}
+                   "trivial_answer": "no", "trivial_kind": "constant"}
     assert 0 < row["trivial_correct"] < row["rows"]
 
     # 問題の設定で選んだ cross-entropy loss の行は, 常に学習用の割合を
@@ -734,7 +737,8 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     # 同じ値が 1 割に届かないので, 最も多い値は並べない)
     table = read_trivial(run, "valid")
     assert table["columns"] == ["rows", "better_rows", "worse_rows",
-                                "trivial_answer", "trivial_name"]
+                                "trivial_answer", "trivial_name",
+                                "trivial_kind"]
     assert not (run / "evaluations" / "trivial_test.json").exists()
     assert len(table["rows"]) == 2
     row, median_row = table["rows"]
@@ -1389,6 +1393,7 @@ def test_decision_table_triage_current(tmp_path: Path) -> None:
     current = read_trivial(run, "test")["rows"][1]
     assert len(rows) == 3
     assert rows[2]["trivial_name"] == current["trivial_name"]
+    assert rows[2]["trivial_kind"] == current["trivial_kind"] == "current"
     assert rows[2]["rows"] == current["rows"]
     assert rows[2]["better"] == "lower"
     assert sum(count for _, count in rows[2]["diff_counts"]) == rows[2][

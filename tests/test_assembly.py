@@ -59,7 +59,7 @@ PAIRS = [
 ]
 
 # 学習の外のテストで使う, 部品の口だけを持つ仮の作り方の部品
-EMPTY_METHOD: dict = {"imports": {}, "code": lambda problem: ""}
+EMPTY_METHOD: dict = {"imports": {}, "code": lambda *args: ""}
 
 # 仮の出力の部品: 文を 1 語ずつ出す部品 (4 つの後の部品を骨に手を入れずに
 # 差せるかを確かめる). 正解は語の番号の並びと長さの 2 つ, 予測は greedy で
@@ -169,7 +169,7 @@ def row_extras(prediction: list, target: torch.Tensor, state: dict) -> dict:
 
 
 def plain_rows(caller: Any, dataset: Dataset, split: str,
-               state: dict) -> list:
+               state: dict, added: list) -> list:
     # 指標の無い行は無し
     rows: list = []
     return rows
@@ -194,8 +194,8 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
-# 仮の作り方の部品: 既製の重みを元に学ぶ (微調整の前のモデルを, 学習の前に
-# 骨の ModelCaller と count_items で数え, 判定の表の相手に足す)
+# 仮の作り方の部品: 既製の重みを元に学ぶ (微調整の前のモデルの予測を, 学習
+# の前に骨の SavedCaller に控え, 判定の表の相手に足す)
 BASED_CODE = '''
 
 def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
@@ -208,12 +208,11 @@ def apply_method(
     model: nn.Module, spec: Path, base_dir: Optional[Path], cfg: Any,
     experiment: Experiment, dataset: Dataset, state: dict
 ) -> list:
-    # 微調整の前のモデルを数えた値を相手に (ModelCaller は持ち越さない)
+    # 微調整の前のモデルの予測を控えて相手に (ModelCaller は持ち越さない)
     caller = ModelCaller(model, state, "cpu", 4)
-    split = verdict_split(dataset)
-    added = [{"name": "微調整の前のモデル", "column": None,
-              "values": count_items(caller, dataset, split, TRIVIAL_METRIC,
-                                    state)}]
+    saved = SavedCaller(caller, dataset, verdict_split(dataset))
+    added = [{"name": "微調整の前のモデル", "column": None, "caller": saved,
+              "kind": "before"}]
     return added
 '''
 
@@ -763,7 +762,7 @@ def test_parts_declare_ports() -> None:
         assert part["id"] == part["output"]
         assert f"FORM = \"{part['form']}\"" in code
     for key, part in ASSEMBLY_METHODS.items():
-        code = part["code"](problem)
+        code = part["code"](problem, "class")
         defined = {node.name for node in ast.parse(code).body
                    if isinstance(node, ast.FunctionDef)}
         assert set(METHOD_PORTS) <= defined, key
@@ -808,8 +807,33 @@ def test_port_names() -> None:
     for key, part in ASSEMBLY_METHODS.items():
         imported = {item for names in part["imports"].values()
                     for item in names}
-        used = outside_names(part["code"](problem))[0]
+        used = outside_names(part["code"](problem, "class"))[0]
         assert used <= allowed | imported, key
+
+
+@pytest.mark.parametrize("method", ["head", "partial", "finetune"])
+def test_head_rival_classification_only(method: str) -> None:
+    """
+    部品の組の学習のスクリプトが, 頭だけ学習したモデルを, 今の雛形と同じく
+    分類 (出力の部品がクラス) で作り方が一部か全体の微調整のときだけ作り,
+    回帰 (出力の部品が値) では作らないことを, コードを動かさずに確かめる
+    関数
+
+    Parameters
+    ----------
+    method: str
+        作り方
+
+    Returns
+    ----------
+    None
+    """
+    for task, rival in (("classification", method != "head"),
+                        ("regression", False)):
+        problem, stages = example_stages(task)
+        problem = answer(problem, "ml.parts.0.method", method)
+        script = assembly_script(problem, stages)
+        assert f"HEAD_RIVAL = {rival}" in script, task
 
 
 @pytest.mark.parametrize("task,metric,variant", PAIRS)
@@ -999,6 +1023,22 @@ def test_same_as_column(
                 continue
             assert_same(found.get(key), value, CLOSE)
 
+    # 作り方の部品が足した相手は, 指標の無い行の後ろに 1 行ずつ加わる
+    # (同じモデルの予測を相手にすると, 当てた数は同じで, 勝ち負けは 0)
+    saved = assembly.SavedCaller(caller, dataset, split)
+    added = [{"name": "同じモデル", "caller": saved, "column": None,
+              "kind": "head"}]
+    plain = assembly.plain_rows(caller, dataset, split, state, added)
+    assert len(plain) == len(new_plain) + 1
+    assert plain[-1]["trivial_name"] == "同じモデル"
+    assert plain[-1]["trivial_answer"] is None
+    assert plain[-1]["trivial_kind"] == "head"
+    assert {row["trivial_kind"] for row in plain[:-1]} == {"constant"}
+    if task == "classification":
+        assert plain[-1]["trivial_correct"] == plain[-1]["correct"]
+    else:
+        assert plain[-1]["better_rows"] == plain[-1]["worse_rows"] == 0
+
     # 追加の評価の表 (列ごとのずれの表は, 今の雛形が float32 で平均する)
     if task == "regression":
         old_errors = read_table(old, f"target_errors_{split}")
@@ -1070,7 +1110,7 @@ def test_later_parts_fit(tmp_path: Path) -> None:
     """
     # 仮の文の部品と既製の重みの作り方の部品を差したスクリプト
     text = {"id": "text", "imports": {}, "code": lambda *args: TEXT_CODE}
-    based = {"imports": {}, "code": lambda problem: BASED_CODE}
+    based = {"imports": {}, "code": lambda *args: BASED_CODE}
     module = composed_module(tmp_path, "later_parts", text, based)
     import torch
 
@@ -1112,7 +1152,9 @@ def test_later_parts_fit(tmp_path: Path) -> None:
     experiment = fake_experiment(run)
     added = module.apply_method(model, Path("model.yaml"), Path("."), None,
                                 experiment, dataset, state)
-    assert [set(item) for item in added] == [{"name", "column", "values"}]
+    assert [set(item) for item in added] == [
+        {"name", "column", "caller", "kind"}
+    ]
     model.calls = 0
     caller = module.ModelCaller(model, state, "cpu", 4)
     module.evaluate_test(caller, dataset, experiment, state)
