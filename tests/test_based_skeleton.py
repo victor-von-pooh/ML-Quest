@@ -56,6 +56,7 @@ def test_based_column_files(tmp_path: Path, method: str) -> None:
     lr = config["optimizer"]["params"]["lr"]
     assert lr == (0.001 if method == "head" else 0.0001)
     assert ("trainable" in config["model"]) == (method == "partial")
+    assert config["data"]["batch_size"] == 16
 
 
 def test_scratch_column_has_no_based_lines(tmp_path: Path) -> None:
@@ -74,8 +75,11 @@ def test_scratch_column_has_no_based_lines(tmp_path: Path) -> None:
     """
     make_project(example_problem(SHAPES), tmp_path)
     script = (tmp_path / "train.py").read_text(encoding="utf-8")
+    config = yaml.safe_load((tmp_path / "configs/default/train.yaml")
+                            .read_text(encoding="utf-8"))
     assert "set_trainable" not in script
     assert "from ml_modelcontrol import build_model, validate" in script
+    assert config["data"]["batch_size"] == 64
 
 
 @pytest.mark.parametrize("method", BASED)
