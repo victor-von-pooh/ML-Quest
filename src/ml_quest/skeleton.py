@@ -2949,7 +2949,7 @@ trainer:
 data:
   # データの分析の段階 (ML-EDA) で書き出すデータセット (プロジェクトのディレクトリから)
   dataset: outputs/dataset
-  batch_size: 64
+  batch_size: $batch_size
 
 model:
   # ML-ModelControl の形のモデルの定義 (モデルの作成・選定の段階で組む)
@@ -3816,12 +3816,15 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
     note = (" (RMSE は二乗誤差で選ぶ. 並びは同じ)"
             if training["metric"] == "rmse" else "")
 
-    # 既製の重みを一部か全体で学び直すなら, 重みを大きく崩さない学習率
+    # 既製の重みを一部か全体で学び直すなら, 重みを大きく崩さない学習率.
+    # 既製の重みを元に学ぶなら, メモリに収まる小さなバッチ
     method = active_value(problem, f"{PART}.method")
     text = CONFIG.substitute(
         lr="0.0001  # 既製の重みを大きく崩さないように小さく"
         if method in ("partial", "finetune") else "0.001",
         trainable=TRAINABLE if method == "partial" else "",
+        batch_size="16  # 既製のモデルは 1 件あたりのメモリが多いので小さく"
+        if method in BASED_METHODS else "64",
         quantiles=(
             "\n  # 学ぶ分位点の水準 (0 より大きく 1 より小さい小さい順の並びで"
             "\n  # 0.5 を含む. モデルの出力の大きさは水準の数)\n"
