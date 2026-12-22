@@ -8,7 +8,7 @@ from ml_quest import (
     recipe_from
 )
 
-# 既製の Whisper の tiny の特徴の抽出 (勧める例に合う下書きの最後の手順)
+# 勧める例に合う下書きの最後の手順 (openai/whisper-tiny の特徴の抽出)
 WHISPER = {"op": "pretrained_feature_extractor",
            "model": "openai/whisper-tiny"}
 

@@ -12,13 +12,19 @@ from ml_quest import (
 from test_parts import umbrella_problem, weather_problem
 from test_version2 import v1_problem
 
-# 機械学習を使い一から学習する見本の問題の名前と, 表せる型 (既製の重みを
-# 元に学ぶ見本は型に無い組み合わせ)
+# 機械学習を使い一から学習する見本の問題の名前と, 答えが全て同じになる型
 EXAMPLE_TYPES = {
     "総菜を作る量": "forecasting",
     "解約の引き止め": "classification",
     "図形の写真の仕分け (自前の学習)": "classification",
     "クーポンを配る相手 (効果の見積もり)": "uplift",
+}
+
+# 既製の重みを元に学ぶ見本の問題の名前と, 選ぶ型と, 型を選んだ後に直す
+# 作り方
+BASED_EXAMPLE_TYPES = {
+    "話した数字の聞き分け (既製の重みを元に学ぶ)": ("classification",
+                                                  "partial"),
 }
 
 
@@ -45,9 +51,9 @@ def errors_of(problem: dict) -> list[str]:
 
 def test_examples_have_types() -> None:
     """
-    機械学習を使い一から学習する見本の問題が全て型の並びにあり, 型が無い
-    段として答えを見ると, その型になることを確認する関数. 既製の重みを
-    元に学ぶ見本には型が無いことも確認する
+    機械学習を使う見本の問題が全て型で表せることを確認する関数. 一から
+    学習する見本は, 型が無い段として答えを見るとその型になる. 既製の重みを
+    元に学ぶ見本は, 型を選んでから作り方を直したものになる
 
     Parameters
     ----------
@@ -57,17 +63,22 @@ def test_examples_have_types() -> None:
     ----------
     None
     """
-    # 機械学習を使い一から学習する見本は全て表にある
+    # 機械学習を使う見本は全て表にある
     used = [name for name in EXAMPLES
             if active_value(example_problem(name), "ml.use")]
-    scratch = [name for name in used
-               if active_value(example_problem(name), "ml.parts.0.method")
-               == "scratch"]
-    assert sorted(scratch) == sorted(EXAMPLE_TYPES)
+    assert sorted(used) == sorted({**EXAMPLE_TYPES, **BASED_EXAMPLE_TYPES})
 
-    # 既製の重みを元に学ぶ見本は, 型に無い組み合わせ
-    for name in sorted(set(used) - set(scratch)):
-        assert part_type(example_problem(name), 0)["value"] is None, name
+    # 既製の重みを元に学ぶ見本は type を持たないので, 型は無い. 型を選んで
+    # から作り方を直すと見本と同じ答えになり, 直した作り方だけが変えた答え
+    for name, (value, method) in BASED_EXAMPLE_TYPES.items():
+        problem = example_problem(name)
+        assert part_type(problem, 0)["value"] is None, name
+        typed = answer(apply_type(problem, 0, value), "ml.parts.0.method",
+                       method)
+        assert errors_of(typed) == [], name
+        state = part_type(typed, 0)
+        assert state["value"] == value, name
+        assert state["changed"] == ["ml.parts.0.method"], name
 
     # type の無い見本は, 答えが全て同じ型になる
     for name, value in EXAMPLE_TYPES.items():
