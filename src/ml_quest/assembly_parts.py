@@ -8,9 +8,9 @@ from typing import Any, Optional, cast
 from ml_quest.data import label_text, number_or_text
 from ml_quest.frames import FRAMES
 from ml_quest.problem import active_value
-from ml_quest.questions import PART
+from ml_quest.questions import BASED_METHODS, PART
 from ml_quest.skeleton import (
-    REGRESSION_METRICS, literal, method_label, outcome_threshold
+    BASED_STEP, REGRESSION_METRICS, literal, method_label, outcome_threshold
 )
 
 # 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
@@ -1285,6 +1285,546 @@ def apply_method(
     return added
 '''
 
+# 作り方の部品: 既製の重みを元に学ぶ. 今の雛形の作り方の関数 (skeleton.py の
+# BASED_STEP) に続けて書く, 決まった口と微調整の前のモデルを数える関数
+BASED_PORTS = '''
+
+# 作り方の部品: 既製の重みを元に学ぶ (今の雛形と同じ関数で学習する範囲を
+# 決め, 微調整の前のモデルを比べる相手にする部品)
+
+# コミットのハッシュの長さと字 (版の比べ方)
+COMMIT_LENGTH = 40
+COMMIT_LETTERS = "0123456789abcdef"
+
+# 相手の名前に添える, 読んだ重みの名前とノードの組の数の上限
+SHOWN_NODES = 3
+
+# check_method で見つけた, 止めずに train.log に残す文 (実験を始める前なので,
+# apply_method で書く)
+METHOD_NOTES: list[str] = []
+
+
+def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
+    """
+    出力先を作る前に, 既製の重みを読むノードがあるかと, データセットの
+    既製のモデルの手順が定義と合うかを確かめる関数
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトのモデルの定義
+    path: Path
+        データセットの場所
+    cfg: Any
+        config (使わない)
+
+    Returns
+    ----------
+    problem: Optional[str]
+        止める文 (合えば None. 版を比べられないときの文は METHOD_NOTES に
+        足して, 止めない)
+    """
+    # 既製の重みを読むノード (無ければ作り方に合わない)
+    based = based_nodes(spec)
+    if not based:
+        problem: Optional[str] = (
+            f"{spec} に既製の重みを読むノードがありません. 作り方が"
+            f"「{METHOD_LABEL}」なので, 既製の重みを使わないなら, 問題の"
+            "設定の段階で作り方を「一から学習」に変えてください. 使うなら, "
+            "モデルの作成・選定の段階で既製の重みを読むノードを定義に置いて"
+            "ください"
+        )
+        return problem
+
+    # データセットの既製のモデルの手順と, 入力に線でつながるノードの比べ
+    METHOD_NOTES.clear()
+    problem = None
+    for index, item in enumerate(model_inputs(path)["inputs"]):
+        if item.get("tokenizer"):
+            problem = problem or tokenizer_problem(spec, index,
+                                                   item["tokenizer"], based)
+    for note in METHOD_NOTES:
+        print(note)
+
+    return problem
+
+
+def linked_nodes(nodes: dict, source: str) -> list[str]:
+    """
+    定義の入力に線でつながるノードの名前を返す関数
+
+    Parameters
+    ----------
+    nodes: dict
+        定義のノード
+    source: str
+        定義の入力の名前
+
+    Returns
+    ----------
+    names: list[str]
+        入力 (文字, 並び, ポートごとの辞書のどれか) のどれかがその入力を
+        指すノードの名前 (定義に書いた順)
+    """
+    names = []
+    for name, node in nodes.items():
+        refs = node.get("inputs") or []
+        if isinstance(refs, str):
+            refs = [refs]
+        elif isinstance(refs, dict):
+            refs = list(refs.values())
+        if any(str(ref).split(":")[0] == source for ref in refs):
+            names.append(name)
+
+    return names
+
+
+def is_commit(revision: Any) -> bool:
+    """
+    版がコミットのハッシュかを返す関数
+
+    Parameters
+    ----------
+    revision: Any
+        版 (枝の名前, ハッシュか None)
+
+    Returns
+    ----------
+    found: bool
+        40 桁の 16 進数の文字なら True
+    """
+    text = str(revision or "")
+    found = (len(text) == COMMIT_LENGTH
+             and all(letter in COMMIT_LETTERS for letter in text))
+
+    return found
+
+
+def tokenizer_problem(
+    spec: Path, index: int, tokenizer: dict, based: list[str]
+) -> Optional[str]:
+    """
+    データセットの pretrained_tokenizer の名前と版を, その入力に線でつながる
+    既製の重みを読むノードの model_name と revision と比べる関数
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトのモデルの定義
+    index: int
+        データセットの入力の順の番号 (定義の入力の同じ順の名前と組にする)
+    tokenizer: dict
+        ML-EDA の model_inputs の入力の tokenizer (model と revision)
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    problem: Optional[str]
+        名前が違うか, どちらもハッシュの版が違えば止める文 (無ければ None.
+        版を比べられなければ METHOD_NOTES に文を足す)
+    """
+    # 比べる相手は, 同じ順の定義の入力に線でつながり model_name を持つノード
+    definition = load_spec(spec)
+    sources = [str(name) for name in definition.get("inputs") or {}]
+    nodes = definition.get("nodes") or {}
+    model = str(tokenizer.get("model") or "")
+    revision = tokenizer.get("revision")
+    problem = None
+    if index >= len(sources):
+        return problem
+    for name in linked_nodes(nodes, sources[index]):
+        params = nodes[name].get("params") or {}
+        if name not in based or "model_name" not in params:
+            continue
+        node_model = str(params["model_name"])
+        node_revision = params.get("revision", "main")
+
+        # 名前が違えば止め, どちらを直すかを示す
+        if node_model != model:
+            problem = (
+                f"データセットのレシピの pretrained_tokenizer のモデル "
+                f"{model} と, 定義のノード {name} の model_name "
+                f"{node_model} が違います. 文を番号にした tokenizer と既製の"
+                "重みをそろえるために, データの分析の段階でレシピの model を"
+                f" {node_model} にして書き出し直すか, モデルの作成・選定の"
+                f"段階でノード {name} の model_name を {model} にしてください"
+            )
+            return problem
+
+        # 版はどちらもハッシュなら比べ, そうでなければ固定を勧める文
+        if is_commit(revision) and is_commit(node_revision):
+            if str(revision) != str(node_revision):
+                problem = (
+                    f"データセットのレシピの pretrained_tokenizer の版 "
+                    f"{revision} と, 定義のノード {name} の revision "
+                    f"{node_revision} が違います. どちらかを直して, 同じ版に"
+                    "してください"
+                )
+                return problem
+            continue
+        place = (" (保存したディレクトリ)" if Path(model).expanduser().is_dir()
+                 else "")
+        METHOD_NOTES.append(
+            f"データセットのレシピの pretrained_tokenizer の版 ({revision}) "
+            f"と, 定義のノード {name} の revision ({node_revision}) が同じか"
+            f"を確かめられません{place}. どちらもコミットのハッシュに固定する"
+            "ことを勧めます"
+        )
+
+    return problem
+
+
+def apply_method(
+    model: nn.Module, spec: Path, base_dir: Optional[Path], cfg: Any,
+    experiment: Experiment, dataset: Dataset, state: dict
+) -> list[dict]:
+    """
+    微調整の前のモデルを数えてから, 作り方に合わせて学習するパラメータを
+    決める関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        組み立てて既製の重みを読んだモデル
+    spec: Path
+        実験にコピーしたモデルの定義
+    base_dir: Optional[Path]
+        定義の中の相対の参照の起点 (使わない. 重みは組み立てで読んである)
+    cfg: Any
+        config (学習する名前の接頭辞 model.trainable と, 数える件数)
+    experiment: Experiment
+        実験 (train.log に書く. 数える機器)
+    dataset: Dataset
+        ML-EDA のデータセット
+    state: dict
+        出力の部品の target_state の値
+
+    Returns
+    ----------
+    added: list[dict]
+        判定の表に足す相手. 微調整の前のモデルを相手にできれば, その名前
+        (name), 骨の count_items で数えた値 (values), 全ての正解の列
+        (column は None) の 1 つ. できなければ空
+    """
+    # 出力先を作る前に見つけた文
+    for note in METHOD_NOTES:
+        experiment.logger.warning(note)
+
+    # 学習するパラメータを決める前に, 微調整の前のモデルを数える
+    based = based_nodes(spec)
+    added = before_rival(model, spec, based, cfg, experiment, dataset, state)
+
+    # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
+    # 学習するものが無ければ止まる)
+    result = set_trainable(model, based,
+                           list(cfg.model.get("trainable") or []))
+    if result["unmatched"]:
+        print("config の model.trainable の名前に当たるパラメータがありま"
+              "せん: " + ", ".join(result["unmatched"]))
+        raise SystemExit(1)
+    if not result["trainable"]:
+        print("学習するパラメータがありません. 頭だけ学習するなら, 既製の重み"
+              "を読むノードの後ろに頭 (nn.Linear など) を置いてください")
+        raise SystemExit(1)
+    experiment.logger.info(
+        f"作り方: {METHOD_LABEL}. 既製の重みを読むノード: "
+        f"{', '.join(based)}. 学習するパラメータ {result['trainable']:,} 個, "
+        f"止めたパラメータ {result['frozen']:,} 個"
+        + (f". 学習する所: {', '.join(result['opened'])}"
+           if result["opened"] else "")
+    )
+
+    return added
+
+
+def before_rival(
+    model: nn.Module, spec: Path, based: list[str], cfg: Any,
+    experiment: Experiment, dataset: Dataset, state: dict
+) -> list[dict]:
+    """
+    微調整の前のモデルを, 判定の表と同じ分割で骨の数える入口で数え, 比べる
+    相手にする関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        既製の重みを読み, 学習するパラメータを決める前のモデル
+    spec: Path
+        実験にコピーしたモデルの定義
+    based: list[str]
+        既製の重みを読むノードの名前
+    cfg: Any
+        config (数えるときに 1 度に渡す件数)
+    experiment: Experiment
+        実験 (相手にしない理由を train.log に書く. 数える機器)
+    dataset: Dataset
+        ML-EDA のデータセット
+    state: dict
+        出力の部品の target_state の値
+
+    Returns
+    ----------
+    added: list[dict]
+        相手 (name, values, column) の 1 つ. 相手にしなければ空
+    """
+    # 相手にしない場合は理由を 1 行
+    added: list[dict] = []
+    reason = rival_reason(model, spec, based, dataset)
+    if reason is not None:
+        experiment.logger.info(
+            f"微調整の前の既製のモデルとは比べません: {reason}"
+        )
+        return added
+
+    # 数えた値だけを渡す (ModelCaller は分割ごとの予測を控えるので持ち越さ
+    # ない)
+    caller = ModelCaller(model, state, experiment.device,
+                         cfg.data.batch_size)
+    values = count_items(caller, dataset, verdict_split(dataset),
+                         TRIVIAL_METRIC, state)
+    names = weights_names(spec, based)
+    added = [{"name": f"微調整の前の既製のモデル ({names})",
+              "values": values, "column": None}]
+    experiment.logger.info(
+        f"微調整の前の既製のモデル ({names}) を比べる相手にします"
+    )
+
+    return added
+
+
+def rival_reason(
+    model: nn.Module, spec: Path, based: list[str], dataset: Dataset
+) -> Optional[str]:
+    """
+    微調整の前のモデルを相手にしない理由を返す関数
+
+    微調整の前の出力が正解と対応しない次の 3 つの場合に理由を返す. 既製の
+    重みを読むノードの外にパラメータがある (新しい頭を置いた分類など),
+    読むときに作り直した層がある, 分類で既製のモデルのラベルとデータセットの
+    クラスの対応が取れない
+
+    Parameters
+    ----------
+    model: nn.Module
+        既製の重みを読んだモデル
+    spec: Path
+        実験にコピーしたモデルの定義
+    based: list[str]
+        既製の重みを読むノードの名前
+    dataset: Dataset
+        ML-EDA のデータセット (クラスの名前)
+
+    Returns
+    ----------
+    reason: Optional[str]
+        相手にしない理由 (相手にするなら None)
+    """
+    # 既製の重みを読むノードの外のパラメータ (ノードの名前で示す)
+    inside = tuple(f"nodes.{name}." for name in based)
+    outside = list(dict.fromkeys(
+        key.split(".")[1] if key.startswith("nodes.") else key
+        for key, _ in model.named_parameters() if not key.startswith(inside)
+    ))
+    if outside:
+        reason: Optional[str] = (
+            f"既製の重みを読むノード ({', '.join(based)}) の外にパラメータを"
+            f"持つノード ({', '.join(outside)}) があり, 微調整の前の出力が"
+            "正解と対応しないため"
+        )
+        return reason
+
+    # 読むときに作り直したパラメータ (読んだ重みに無いか, 形が違う. 読み
+    # 込みの情報を読めなければ分からない)
+    nodes = load_spec(spec).get("nodes") or {}
+    counts = rebuilt_counts(model, nodes, based)
+    unknown = [name for name, missing, _ in counts if missing is None]
+    if unknown:
+        reason = (f"既製の重みを読むノード ({', '.join(unknown)}) の読み込みの"
+                  "情報を読めず, 作り直した層があるかが分からないため")
+        return reason
+    rebuilt = [
+        f"{name} (missing {missing}, mismatched {mismatched})"
+        for name, missing, mismatched in counts if missing or mismatched
+    ]
+    if rebuilt:
+        reason = (f"既製の重みを読むときに作り直したパラメータがあり "
+                  f"({', '.join(rebuilt)}), 微調整の前の出力が正解と対応"
+                  "しないため")
+        return reason
+
+    # 分類では, 既製のモデルのラベルがデータセットのクラスと同じ順で同じ
+    reason = None
+    classes = [
+        str(int(value)) if isinstance(value, float) and value.is_integer()
+        else str(value) for value in dataset.info.get("classes") or []
+    ]
+    if not classes:
+        return reason
+    labels = model_labels(model, nodes, based)
+    if labels is None:
+        reason = ("既製のモデルのラベル (id2label) が分からず, データセットの"
+                  "クラスとの対応が取れないため")
+    elif labels != classes:
+        reason = (f"既製のモデルのラベル {labels} が, データセットのクラス "
+                  f"{classes} と同じ順で同じでなく, 対応が取れないため")
+
+    return reason
+
+
+def rebuilt_counts(
+    model: nn.Module, nodes: dict, based: list[str]
+) -> list[tuple[str, Optional[int], Optional[int]]]:
+    """
+    既製の重みを読むノードごとに, 読むときに作り直したパラメータの数を返す
+    関数
+
+    外部の重みは ML-ModelControl の読み込みの報告 (weights_report の new と
+    mismatched) で, transformers の部品はその読み込みの情報 (missing_keys と
+    mismatched_keys) で数える
+
+    Parameters
+    ----------
+    model: nn.Module
+        既製の重みを読んだモデル
+    nodes: dict
+        定義のノード
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    counts: list[tuple[str, Optional[int], Optional[int]]]
+        ノードの名前, 読んだ重みに無かったパラメータの数, 形が合わず作り
+        直したパラメータの数 (読み込みの情報を読めなければ数は None)
+    """
+    # 外部の重みの報告 (ノードの名前ごと)
+    counts: list[tuple[str, Optional[int], Optional[int]]] = [
+        (str(item["node"]), int(item["new"]), int(item["mismatched"]))
+        for item in getattr(model, "weights_report", [])
+        if item.get("node") in based
+    ]
+
+    # transformers の部品は, 手元に読んだ重みの読み込みの情報
+    for name in based:
+        node = nodes.get(name) or {}
+        if str(node.get("unit", "")).startswith("hf."):
+            module = model.get_submodule(f"nodes.{name}")
+            counts.append((name, *loading_counts(module,
+                                                 node.get("params") or {})))
+
+    return counts
+
+
+def loading_counts(
+    module: nn.Module, params: dict
+) -> tuple[Optional[int], Optional[int]]:
+    """
+    transformers の部品が読んだ重みについて, 読み込みの情報の missing_keys
+    と mismatched_keys の数を返す関数
+
+    組み立てたモデルは読み込みの情報を残さないので, 組み立てで手元に読んだ
+    重みを, 同じ設定でもう一度読んで情報だけを受け取る (ネットワークは使わ
+    ない)
+
+    Parameters
+    ----------
+    module: nn.Module
+        ML-ModelControl の transformers の部品 (model に transformers の
+        モデル)
+    params: dict
+        ノードの引数 (model_name, revision)
+
+    Returns
+    ----------
+    counts: tuple[Optional[int], Optional[int]]
+        missing_keys と mismatched_keys の数 (手元から読めなければ None)
+    """
+    # transformers のモデル (型は transformers のクラス)
+    inner: Any = module.model
+    try:
+        _, info = type(inner).from_pretrained(
+            str(params["model_name"]), config=inner.config,
+            revision=str(params.get("revision") or "main"),
+            local_files_only=True, trust_remote_code=False,
+            ignore_mismatched_sizes=True, output_loading_info=True
+        )
+    except (OSError, ValueError):
+        counts: tuple[Optional[int], Optional[int]] = (None, None)
+        return counts
+    counts = (len(info["missing_keys"]), len(info["mismatched_keys"]))
+
+    return counts
+
+
+def model_labels(
+    model: nn.Module, nodes: dict, based: list[str]
+) -> Optional[list[str]]:
+    """
+    既製の重みを読む分類のノードの, 出力の番号の順のラベルを返す関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        既製の重みを読んだモデル
+    nodes: dict
+        定義のノード
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    labels: Optional[list[str]]
+        transformers の分類の部品 (部品の名前が Classification で終わる) の
+        設定の id2label の, 番号の順の名前. そのノードが無ければ None
+    """
+    labels = None
+    for name in based:
+        unit = str((nodes.get(name) or {}).get("unit", ""))
+        if unit.startswith("hf.") and unit.endswith("Classification"):
+            inner: Any = model.get_submodule(f"nodes.{name}").model
+            names = inner.config.id2label
+            labels = [str(names[number]) for number in sorted(names)]
+            return labels
+
+    return labels
+
+
+def weights_names(spec: Path, based: list[str]) -> str:
+    """
+    相手の名前に添える, 既製の重みを読むノードと読んだ重みの名前を作る関数
+
+    Parameters
+    ----------
+    spec: Path
+        モデルの定義
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    text: str
+        「ノード: 重みの名前」を「, 」でつないだ文字 (SHOWN_NODES まで).
+        重みの名前は, 外部の重みは保存場所かファイル, 引数で読む重みは
+        model_name などの名前. 手元のディレクトリはディレクトリの名前だけ
+    """
+    nodes = load_spec(spec).get("nodes") or {}
+    parts = []
+    for name in based[:SHOWN_NODES]:
+        node = nodes.get(name) or {}
+        params = node.get("params") or {}
+        weights = node.get("weights") or {}
+        found = (weights.get("hub") or weights.get("path")
+                 or params.get("model_name") or params.get("name")
+                 or node.get("unit"))
+        local = Path(str(found)).expanduser()
+        shown = local.name if local.is_absolute() else str(found)
+        parts.append(f"{name}: {shown}")
+    text = ", ".join(parts)
+
+    return text
+'''
+
 
 def class_code(problem: dict, stages: dict) -> str:
     """
@@ -1365,6 +1905,34 @@ def scratch_code(problem: dict) -> str:
     return code
 
 
+def based_code(problem: dict) -> str:
+    """
+    作り方の部品「既製の重みを元に学ぶ」の, 学習のスクリプトに書くコードを
+    作る関数
+
+    学習する範囲を決める関数は今の雛形 (skeleton.py の BASED_STEP) と同じ
+    ものを書き, 決まった口と微調整の前のモデルを数える関数を続ける
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (作り方)
+
+    Returns
+    ----------
+    code: str
+        部品の決まった口を定めるコード
+    """
+    method = active_value(problem, f"{PART}.method")
+    if method not in BASED_METHODS:
+        method = BASED_METHODS[0]
+    code = Template(BASED_STEP).substitute(
+        method=literal(method), label=literal(method_label(method))
+    ) + BASED_PORTS
+
+    return code
+
+
 def class_size(stages: dict) -> str:
     """
     出力の部品「クラス」の, README に書く出力の大きさを返す関数
@@ -1415,7 +1983,8 @@ def value_size(stages: dict) -> str:
 ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
     "クラス": {
         "id": "class", "frame": "column", "role": "predict",
-        "output": "class", "kind": "column", "inputs": ("table",),
+        "output": "class", "kind": "column",
+        "inputs": ("table", "image", "text", "audio"),
         "task": "classification", "shape": "vector", "aligned": False,
         "procedure": None, "width": "classes",
         "metrics": ("accuracy", "loss"), "form": "class",
@@ -1439,6 +2008,12 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
 ASSEMBLY_METHODS: dict[str, dict[str, Any]] = {
     "scratch": {"methods": ("scratch",), "imports": {},
                 "code": scratch_code},
+    "based": {
+        "methods": BASED_METHODS,
+        "imports": {"ml_eda": ("model_inputs",),
+                    "ml_modelcontrol": ("load_spec", "pretrained_info")},
+        "code": based_code,
+    },
 }
 
 

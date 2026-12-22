@@ -1,5 +1,6 @@
 import ast
 import builtins
+import copy
 import importlib.util
 import json
 import logging
@@ -20,7 +21,8 @@ from ml_quest.assembly import (
     write_assembly
 )
 from ml_quest.assembly_parts import (
-    ASSEMBLY_METHODS, ASSEMBLY_OUTPUTS, METHOD_PORTS, OUTPUT_PORTS
+    ASSEMBLY_METHODS, ASSEMBLY_OUTPUTS, METHOD_PORTS, OUTPUT_PORTS,
+    method_part
 )
 from ml_quest.frames import METHOD_PARTS, OUTPUT_PARTS
 from ml_quest.handoff import build_stages
@@ -870,10 +872,18 @@ def test_missing_part(tmp_path: Path) -> None:
                        match="枠 column の出力の部品「値」は指標 r2"):
         assembly_script(problem, stages)
 
-    # 既製の重みを元に学ぶ作り方の部品はまだ無い
-    based = answer(problem, "ml.parts.0.method", "finetune")
-    with pytest.raises(ValueError, match="枠 column に差せる, 作り方"):
-        assembly_script(based, build_stages(based))
+    # 作り方の部品が無い作り方 (どの部品も受け持たない値) と, 既製の重みを
+    # 元に学ぶ作り方の部品
+    unknown = copy.deepcopy(problem)
+    unknown["ml"]["parts"][0]["method"] = "仮"
+    with pytest.raises(ValueError, match="枠 column に差せる, 作り方 仮"):
+        method_part(unknown, "column")
+    for method in ("head", "partial", "finetune"):
+        based = answer(problem, "ml.parts.0.method", method)
+        assert method_part(based, "column")[0] == "based"
+        assert f'METHOD = "{method}"' in assembly_script(
+            based, build_stages(based)
+        )
 
 
 def test_readme_sections(tmp_path: Path) -> None:
