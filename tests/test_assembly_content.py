@@ -568,7 +568,8 @@ def test_before_model_rival(tmp_path: Path) -> None:
     shutil.rmtree(three)
     reason = assembly.rival_reason(model, path, ["vit"], dataset)
     assert reason is not None
-    assert "(vit) で, 読むときに作り直した層があるかが分からない" in reason
+    assert ("作り直した層があるかが分からないため (vit: 手元に safetensors"
+            " の重みのファイルが無いか読めない)") in reason
 
     # 引数で読む重み (torchvision と timm) は読み込みの情報が無いので分から
     # ない
@@ -576,7 +577,7 @@ def test_before_model_rival(tmp_path: Path) -> None:
                           "params": {"name": "resnet18",
                                      "weights": "IMAGENET1K_V1"}}}
     assert assembly.rebuilt_counts(model, nodes, ["backbone"]) == [
-        ("backbone", None, None)
+        ("backbone", None, None, "この部品は読み込みの情報を残さない")
     ]
 
 
@@ -697,16 +698,20 @@ def test_tokenizer_check(tmp_path: Path, case: str) -> None:
         assert ("(保存したディレクトリ)" in notes[0]) == (case == "directory")
 
 
-def test_rebuilt_keeps_random_state(tmp_path: Path) -> None:
+def test_rebuilt_keeps_random_state(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """
     分類の層を新しく作る (missing のある) transformers の定義で,
-    apply_method が全体の torch の乱数を進めないことを確かめる関数
-    (学習の結果を今の雛形と変えないため)
+    apply_method が見出しで作り直した層を見分け, 全体の torch の乱数を
+    進めないことを確かめる関数 (学習の結果を今の雛形と変えないため)
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    caplog: pytest.LogCaptureFixture
+        ログを受け取るもの
 
     Returns
     ----------
@@ -728,12 +733,53 @@ def test_rebuilt_keeps_random_state(tmp_path: Path) -> None:
     )
     model = build_model(path, seed=0)
 
-    # 相手にせず, 乱数の状態は呼ぶ前と同じ
+    # 分類の層が読んだ重みに無いので相手にせず, 乱数の状態は呼ぶ前と同じ
     before = torch.random.get_rng_state()
-    added = assembly.apply_method(model, path, None, cfg, experiment,
-                                  dataset, state)
+    with caplog.at_level(logging.INFO, logger="assembly"):
+        added = assembly.apply_method(model, path, None, cfg, experiment,
+                                      dataset, state)
     assert added == []
     assert torch.equal(torch.random.get_rng_state(), before)
+    assert "読んだ重みに無いパラメータ 2 個" in caplog.text
+
+
+def test_changed_transformers_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    transformers の内部の付け替えの呼び方が変わっても, 例外で止まらずに
+    分からないとして返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性を差し替えるもの
+
+    Returns
+    ----------
+    None
+    """
+    # 引数の数が違う付け替えの関数に差し替える
+    for name in (*TRAINING, "transformers"):
+        pytest.importorskip(name)
+    loading = pytest.importorskip("transformers.core_model_loading")
+    from ml_modelcontrol import build_model
+
+    _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    place = tiny_vit(tmp_path / "vit", SHAPE_CLASSES)
+    spec = vit_spec(place, 2)
+    save_spec(spec, assembly_dir)
+    path = assembly_dir / "models" / "model.yaml"
+    assembly = load_script(assembly_dir, "assembly_changed")
+    model = build_model(path, seed=0)
+    monkeypatch.setattr(loading, "rename_source_key", lambda key: key)
+
+    # 数は分からず, 理由はこの transformers では比べられないこと
+    found = assembly.header_counts(model.get_submodule("nodes.vit"),
+                                   spec["nodes"]["vit"]["params"])
+    assert found == (None, None, "この transformers では比べられない")
 
 
 def test_weights_names_limit(tmp_path: Path) -> None:

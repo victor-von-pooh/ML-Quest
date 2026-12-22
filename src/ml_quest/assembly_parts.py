@@ -1645,16 +1645,16 @@ def rival_reason(
     # 込みの情報を読めなければ分からない)
     nodes = load_spec(spec).get("nodes") or {}
     counts = rebuilt_counts(model, nodes, based)
-    unknown = [name for name, missing, _ in counts if missing is None]
+    unknown = [f"{name}: {cause}" for name, _, _, cause in counts
+               if cause is not None]
     if unknown:
-        reason = (f"既製の重みを読むノード ({', '.join(unknown)}) で, 読む"
-                  "ときに作り直した層があるかが分からないため (読み込みの報告"
-                  "も safetensors の重みのファイルも無い)")
+        reason = ("読むときに作り直した層があるかが分からないため ("
+                  f"{', '.join(unknown)})")
         return reason
     rebuilt = [
         f"{name} (読んだ重みに無いパラメータ {missing} 個, 形が違う"
         f"パラメータ {mismatched} 個)"
-        for name, missing, mismatched in counts if missing or mismatched
+        for name, missing, mismatched, _ in counts if missing or mismatched
     ]
     if rebuilt:
         reason = (f"既製の重みを読むときに作り直したパラメータがあり "
@@ -1683,7 +1683,7 @@ def rival_reason(
 
 def rebuilt_counts(
     model: nn.Module, nodes: dict, based: list[str]
-) -> list[tuple[str, Optional[int], Optional[int]]]:
+) -> list[tuple[str, Optional[int], Optional[int], Optional[str]]]:
     """
     既製の重みを読むノードごとに, 読むときに作り直したパラメータの数を返す
     関数
@@ -1704,25 +1704,29 @@ def rebuilt_counts(
 
     Returns
     ----------
-    counts: list[tuple[str, Optional[int], Optional[int]]]
+    counts: list[tuple[str, Optional[int], Optional[int], Optional[str]]]
         ノードの名前, 読んだ重みに無かったパラメータの数, 形が合わず作り
-        直したパラメータの数 (分からなければ数は None)
+        直したパラメータの数, 分からない理由 (分かれば None. 分からなければ
+        数は None)
     """
     # 外部の重みの報告 (ノードの名前ごと)
     reports = {str(item["node"]): item
                for item in getattr(model, "weights_report", [])}
-    counts: list[tuple[str, Optional[int], Optional[int]]] = []
+    counts: list[
+        tuple[str, Optional[int], Optional[int], Optional[str]]
+    ] = []
     for name in based:
         node = nodes.get(name) or {}
         if name in reports:
             counts.append((name, int(reports[name]["new"]),
-                           int(reports[name]["mismatched"])))
+                           int(reports[name]["mismatched"]), None))
         elif str(node.get("unit", "")).startswith("hf."):
             module = model.get_submodule(f"nodes.{name}")
             counts.append((name, *header_counts(module,
                                                 node.get("params") or {})))
         else:
-            counts.append((name, None, None))
+            counts.append((name, None, None,
+                           "この部品は読み込みの情報を残さない"))
 
     return counts
 
@@ -1744,12 +1748,11 @@ def weights_files(params: dict) -> Optional[list[Path]]:
         キャッシュの model.safetensors (分けて保存したものは目次が指す
         全てのファイル). 見つからなければ None
     """
-    # 1 つのファイルか, 分けて保存したときの目次
-    import json
-
     name = str(params["model_name"])
     revision = str(params.get("revision") or "main")
     local = Path(name).expanduser()
+
+    # 1 つのファイルか, 分けて保存したときの目次
     for file in ("model.safetensors", "model.safetensors.index.json"):
         if local.is_dir():
             found: Optional[Path] = local / file
@@ -1760,7 +1763,7 @@ def weights_files(params: dict) -> Optional[list[Path]]:
         if file == "model.safetensors":
             files: Optional[list[Path]] = [found]
             return files
-        index = json.loads(found.read_text(encoding="utf-8"))
+        index = loads(found.read_text(encoding="utf-8"))
         files = [found.parent / shard
                  for shard in sorted(set(index["weight_map"].values()))]
         return files
@@ -1818,15 +1821,13 @@ def header_shapes(files: list[Path]) -> Optional[dict]:
     shapes: Optional[dict]
         重みのキーから形の並びへの辞書. 読めないファイルがあれば None
     """
-    # 先頭の 8 バイトが見出しの長さ, 続く JSON が見出し
-    import json
-
     found: dict = {}
     for file in files:
+        # 先頭の 8 バイトが見出しの長さ, 続く JSON が見出し
         try:
             with open(file, "rb") as stream:
                 size = int.from_bytes(stream.read(8), "little")
-                header = json.loads(stream.read(size))
+                header = loads(stream.read(size))
         except (OSError, ValueError):
             shapes: Optional[dict] = None
             return shapes
@@ -1840,7 +1841,7 @@ def header_shapes(files: list[Path]) -> Optional[dict]:
 
 def header_counts(
     module: nn.Module, params: dict
-) -> tuple[Optional[int], Optional[int]]:
+) -> tuple[Optional[int], Optional[int], Optional[str]]:
     """
     transformers の部品が読んだ重みのファイルの見出しと, 組み立てたモデルの
     パラメータを比べ, 読んだ重みに無いキーと形の違うキーの数を返す関数
@@ -1848,7 +1849,8 @@ def header_counts(
     組み立てたモデルは transformers の読み込みの情報を残さないので, 重みを
     読み直さずに見出しのキーと形だけで比べる. 見出しのキーは, transformers
     が読むときと同じ付け替え (古い名前, 本体の前に付く名前) でモデルのキーに
-    そろえる. 複数の重みを 1 つにまとめるキーは形を比べない. 同じ重みを共有
+    そろえる. 付け替えた後の同じ名前に見出しのキーが 2 つ以上集まるキー
+    (複数の重みを 1 つにまとめて読むキー) は形を比べない. 同じ重みを共有
     するキーは, 共有の相手が読めていれば足りないとしない
 
     Parameters
@@ -1861,39 +1863,68 @@ def header_counts(
 
     Returns
     ----------
-    counts: tuple[Optional[int], Optional[int]]
-        読んだ重みに無いキーと形の違うキーの数 (safetensors のファイルが
-        無いか読めないか, transformers の付け替えを使えなければ None)
+    counts: tuple[Optional[int], Optional[int], Optional[str]]
+        読んだ重みに無いキーと形の違うキーの数と, 分からない理由 (分かれば
+        None. 分からなければ数は None)
     """
-    # 手元の safetensors の見出しと, transformers の付け替えの決まり
-    unknown: tuple[Optional[int], Optional[int]] = (None, None)
+    # 手元の safetensors の見出し
     files = weights_files(params)
     shapes = header_shapes(files) if files else None
     if shapes is None:
-        return unknown
+        counts: tuple[Optional[int], Optional[int], Optional[str]] = (
+            None, None, "手元に safetensors の重みのファイルが無いか読めない"
+        )
+        return counts
+
+    # transformers の内部の付け替えに頼るので, 呼び方や戻り値の形が違えば
+    # どの例外でも分からないとする
     try:
-        from transformers.conversion_mapping import (
-            get_model_conversion_mapping
-        )
-        from transformers.core_model_loading import (
-            WeightConverter, WeightRenaming, rename_source_key
-        )
-    except ImportError:
-        return unknown
-    inner: Any = module.model
+        missing, mismatched = compared_keys(module.model, shapes)
+    except Exception:
+        counts = (None, None, "この transformers では比べられない")
+        return counts
+    counts = (missing, mismatched, None)
+
+    return counts
+
+
+def compared_keys(inner: Any, shapes: dict) -> tuple[int, int]:
+    """
+    見出しのキーを transformers の付け替えでモデルのキーにそろえ, 足りない
+    キーと形の違うキーを数える関数
+
+    Parameters
+    ----------
+    inner: Any
+        transformers のモデル
+    shapes: dict
+        見出しの重みのキーから形の並びへの辞書
+
+    Returns
+    ----------
+    counts: tuple[int, int]
+        読んだ重みに無いキーと形の違うキーの数
+    """
+    # transformers が読むときと同じ付け替えの決まり
+    from transformers.conversion_mapping import get_model_conversion_mapping
+    from transformers.core_model_loading import (
+        WeightConverter, WeightRenaming, rename_source_key
+    )
+
     state = inner.state_dict()
     mapping = get_model_conversion_mapping(inner)
     renamings = [item for item in mapping if isinstance(item, WeightRenaming)]
     converters = [item for item in mapping
                   if isinstance(item, WeightConverter)]
 
-    # 見出しのキーをモデルのキーに付け替え (まとめるキーは形を持たない)
-    found: dict = {}
+    # 付け替えた名前ごとの見出しの形 (2 つ以上集まる名前は形を比べない)
+    gathered: dict = {}
     for key, shape in shapes.items():
-        renamed, merged = rename_source_key(
-            key, renamings, converters, inner.base_model_prefix, state
-        )
-        found[renamed] = None if merged is not None else shape
+        renamed = rename_source_key(key, renamings, converters,
+                                    inner.base_model_prefix, state)[0]
+        gathered.setdefault(renamed, []).append(shape)
+    found = {key: values[0] if len(values) == 1 else None
+             for key, values in gathered.items()}
 
     # 足りないキー (共有の相手が読めたものを除く) と形の違うキー
     loaded = {state[key].data_ptr() for key in state if key in found}
@@ -1901,8 +1932,7 @@ def header_counts(
                if key not in found and state[key].data_ptr() not in loaded]
     mismatched = [key for key in state if found.get(key) is not None
                   and list(state[key].shape) != found[key]]
-    counts: tuple[Optional[int], Optional[int]] = (len(missing),
-                                                   len(mismatched))
+    counts = (len(missing), len(mismatched))
 
     return counts
 
@@ -2160,7 +2190,7 @@ ASSEMBLY_METHODS: dict[str, dict[str, Any]] = {
                 "code": scratch_code},
     "based": {
         "methods": BASED_METHODS,
-        "imports": {"ml_eda": ("model_inputs",),
+        "imports": {"json": ("loads",), "ml_eda": ("model_inputs",),
                     "ml_modelcontrol": ("load_spec", "pretrained_info")},
         "code": based_code,
     },
