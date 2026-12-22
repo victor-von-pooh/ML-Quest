@@ -98,11 +98,30 @@ COLUMN_MODEL_EXAMPLES = {
 # 重みの resnet18 の後ろに全結合の頭を置いた例 (頭の出力はクラスの数か正解
 # の列の数). 文の分類は, 既製の BERT の文全体の表現の後ろに全結合の頭を
 # 置いた例 (入力は input_ids と attention_mask. データの分析の段階で, 文を
-# 同じモデルの tokenizer で番号にする)
+# 同じモデルの tokenizer で番号にする). 音声の分類は, 既製の Whisper の tiny
+# のエンコーダーが出す隠れ状態をフレームで平均し, 後ろに全結合の頭を置いた例
+# (入力は input_features. データの分析の段階で, 同じモデルの特徴の抽出を
+# かける)
 BASED_COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "pretrained_image_classifier",
     ("image", "regression"): "pretrained_image_regressor",
     ("text", "classification"): "bert_classifier",
+    ("audio", "classification"): "pretrained_audio_classifier",
+}
+
+# 勧める同梱の例に合う, レシピの下書きの 1 件ごとの前処理 (ML-EDA の
+# item_steps). 前処理はデータセットを書き出す前に決まるので, 例の既製の
+# モデルと同じ手順を下書きに入れる. 音声の特徴の抽出の前には, Whisper が
+# 学んだ 16 kHz にそろえる resample と, feature extractor が受ける 1 チャン
+# ネルにする mix_channels を置く. 版は書かず, ML-EDA が当てはめるときに
+# ハッシュに固定する
+EXAMPLE_ITEM_STEPS = {
+    "pretrained_audio_classifier": [
+        {"op": "resample", "rate": 16000},
+        {"op": "mix_channels", "channels": 1},
+        {"op": "pretrained_feature_extractor",
+         "model": "openai/whisper-tiny"},
+    ],
 }
 
 # 選んで書く意思決定の項目 (値を名前にして文にする)
@@ -251,7 +270,8 @@ def column_model_applies(problem: dict) -> bool:
     列の予測 (分類, 回帰, 時系列の予測) の雛形が, 問題の設定から当たるかを
     返す関数
 
-    入力の種類 (画像, 文, 点群, 表) は入れたデータセットで決まるので, ここでは求めない.
+    入力の種類 (画像, 文, 音声, 点群, 表) は入れたデータセットで決まるので,
+    ここでは求めない.
     当たるのは, 列の予測 (予測で正解の種類が列) を一から学習するか既製の
     重みを元に学び, タスクが作り方の対応表 (一から学習は
     COLUMN_MODEL_EXAMPLES, 既製の重みは BASED_COLUMN_MODEL_EXAMPLES) にある
@@ -290,7 +310,7 @@ def column_model_example(
     の, モデルの作成の雛形の名前を返す関数
 
     問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
-    で決まる入力の種類 (画像, 文, 表) は受け取って引く. 対応表は作り方で
+    で決まる入力の種類 (画像, 文, 音声, 表) は受け取って引く. 対応表は作り方で
     選ぶ (column_examples). 問題の設定だけで決まる雛形は model_example
 
     Parameters
@@ -299,9 +319,9 @@ def column_model_example(
         問題の設定 (バージョン 1 かバージョン 2)
     input_kind: Optional[str]
         データセットの入力の種類 (image: 4 次元の入力 1 つ, text: 語彙の
-        大きさを持つ 2 次元の入力 1 つ, pointcloud: (点の数, 3) の 3 次元の
-        入力 1 つ, table: 他の 2 次元の入力 1 つ. 求められないか他の形の
-        場合は None)
+        大きさを持つ 2 次元の入力 1 つ, audio: 音声の入力, pointcloud:
+        (点の数, 3) の 3 次元の入力 1 つ, table: 他の 2 次元の入力 1 つ.
+        求められないか他の形の場合は None)
 
     Returns
     ----------

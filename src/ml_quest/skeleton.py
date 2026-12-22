@@ -44,7 +44,7 @@ from ml_quest.handoff import (
     BASED_METHODS, COLUMN_QUANTILES, build_stages, describe, export_stages,
     is_column_distribution, target_count
 )
-from ml_quest.bridge import origin_of
+from ml_quest.bridge import origin_of, recipe_features, recipe_from
 from ml_quest.items_skeleton import (
     ITEMS_LIBRARIES, dataset_place, items_config, items_name, items_readme,
     items_script, origin_lines
@@ -94,7 +94,7 @@ HEAD = '''"""
 
 雛形なので, 問題に合わせて書き足す
 """
-from pathlib import Path
+${metadata_import}from pathlib import Path
 import shutil
 import sys
 from typing import Optional
@@ -2100,6 +2100,75 @@ def param_children(module: nn.Module) -> list[tuple[str, nn.Module]]:
     return children
 
 
+def layer_stack(module: nn.Module) -> Optional[str]:
+    """
+    ノードの中で, パラメータが最も多い層の並び (nn.ModuleList) の名前を
+    返す関数
+
+    登録した順は forward の順と違うことがある (本体の後ろの頭の並び, 後から
+    足したアダプターなど) ので, 順でなくパラメータの数で本体の並びを選ぶ.
+    中の並びは外の並びよりパラメータが少ないので選ばれない. nn.Sequential は
+    層の並びとして扱わない (resnet18 の layer4 なども nn.Sequential のため)
+
+    Parameters
+    ----------
+    module: nn.Module
+        既製の重みを読むノード
+
+    Returns
+    ----------
+    name: Optional[str]
+        ノードから見た名前 (無ければ None)
+    """
+    # パラメータの数が同じなら, 先に返る外側の並び
+    name: Optional[str] = None
+    most = 0
+    for key, child in module.named_modules():
+        if not key or not isinstance(child, nn.ModuleList):
+            continue
+        count = sum(param.numel() for param in child.parameters())
+        if count > most:
+            name, most = key, count
+
+    return name
+
+
+def stack_names(module: nn.Module, prefix: str, stack: str) -> list[str]:
+    """
+    層の並びの最後の層と, 層の並びより後ろにある子の名前の接頭辞を返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        既製の重みを読むノード
+    prefix: str
+        ノードの名前の接頭辞 (nodes.<ノード>)
+    stack: str
+        ノードから見た層の並びの名前
+
+    Returns
+    ----------
+    names: list[str]
+        最後の層と, 層の並びから外へ向かって, 並びより後ろに置いたパラメータ
+        を持つ子 (最後の正規化や頭など)
+    """
+    # 最後の層
+    last = param_children(module.get_submodule(stack))[-1][0]
+    names = [f"{prefix}.{stack}.{last}"]
+
+    # 層の並びを含む子より後ろの子を, 内から外へ
+    parts = stack.split(".")
+    for depth in range(len(parts), 0, -1):
+        parent = ".".join(parts[:depth - 1])
+        base = f"{prefix}.{parent}" if parent else prefix
+        children = [child for child, _ in
+                    param_children(module.get_submodule(parent))]
+        after = children[children.index(parts[depth - 1]) + 1:]
+        names += [f"{base}.{child}" for child in after]
+
+    return names
+
+
 def open_names(model: nn.Module, based: list[str]) -> list[str]:
     """
     一部を微調整するときの, 既定の学習するパラメータの名前の接頭辞を返す関数
@@ -2114,15 +2183,23 @@ def open_names(model: nn.Module, based: list[str]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        既製の重みを読むノードごとに, パラメータを持つ子のうち最後の 2 つ
-        (子が 1 つだけなら, その中へ下りる. 子が無ければノード全体)
+        既製の重みを読むノードごとに, 層の並び (nn.ModuleList) があれば
+        パラメータが最も多い並びの, 最後の層と並びより後ろの子. 無ければパラメータを
+        持つ子のうち最後の 2 つ (子が 1 つだけなら, その中へ下りる. 子が
+        無ければノード全体)
     """
-    # 子の名前は nodes.<ノード>.<子>. 部分モデルの nodes のような 1 つだけの
-    # 入れ物は下りる
+    # 子の名前は nodes.<ノード>.<子>. transformer の本体は全ての層が 1 つの
+    # 層の並びにまとまるので, 最後の層に下りる. 層の並びの無いものは, 部分
+    # モデルの nodes のような 1 つだけの入れ物を下りて最後の 2 つの子
     names = []
     for name in based:
         prefix = f"nodes.{name}"
-        children = param_children(model.get_submodule(prefix))
+        node = model.get_submodule(prefix)
+        stack = layer_stack(node)
+        if stack is not None:
+            names += stack_names(node, prefix, stack)
+            continue
+        children = param_children(node)
         while len(children) == 1:
             prefix = f"{prefix}.{children[0][0]}"
             children = param_children(children[0][1])
@@ -2182,6 +2259,233 @@ def set_trainable(
               "unmatched": [name for name in opened if name not in used]}
 
     return result
+
+
+# コミットのハッシュの長さと字 (バージョンの比べ方)
+COMMIT_LENGTH = 40
+COMMIT_LETTERS = "0123456789abcdef"
+
+# データセットの入力が持つ既製のモデルの手順 (ML-EDA の model_inputs の鍵)
+# ごとの, レシピの手順の名前と, 名前が違うときの文でそろえるもの
+PRETRAINED_SOURCES = {
+    "tokenizer": ("pretrained_tokenizer", "文を番号にした tokenizer の手順"),
+    "feature_extractor": ("pretrained_feature_extractor",
+                          "音声から特徴を取り出す手順"),
+}
+
+# 出力先を作る前に見つけた, 止めずに train.log に残す文. train.log は実験を
+# 始めるまで無いので, ここに控えて実験を始めた後に書く
+METHOD_NOTES: list[str] = []
+
+
+def recipe_problems(spec: Path, path: Path, based: list[str]) -> Optional[str]:
+    """
+    データセットのレシピにある既製のモデルの手順を, 定義で既製の重みを
+    読むノードと比べる関数
+
+    バージョンを比べられないときの文は METHOD_NOTES に足して表示し, 止めない
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトのモデルの定義
+    path: Path
+        データセットの場所
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    problem: Optional[str]
+        止める文 (合えば None)
+    """
+    # 既製のモデルの手順を持つ入力ごとに, 同じ順の定義の入力と比べる
+    METHOD_NOTES.clear()
+    problem = None
+    for index, item in enumerate(model_inputs(path)["inputs"]):
+        for key in PRETRAINED_SOURCES:
+            if item.get(key):
+                problem = problem or recipe_problem(spec, index, key,
+                                                    item[key], based)
+    for note in METHOD_NOTES:
+        print(note)
+
+    return problem
+
+
+def linked_nodes(nodes: dict, source: str) -> list[str]:
+    """
+    定義の入力に線でつながるノードの名前を返す関数
+
+    Parameters
+    ----------
+    nodes: dict
+        定義のノード
+    source: str
+        定義の入力の名前
+
+    Returns
+    ----------
+    names: list[str]
+        入力 (文字, 並び, ポートごとの辞書のどれか) のどれかがその入力を
+        指すノードの名前 (定義に書いた順)
+    """
+    names = []
+    for name, node in nodes.items():
+        refs = node.get("inputs") or []
+        if isinstance(refs, str):
+            refs = [refs]
+        elif isinstance(refs, dict):
+            refs = list(refs.values())
+        if any(str(ref).split(":")[0] == source for ref in refs):
+            names.append(name)
+
+    return names
+
+
+def is_commit(revision: object) -> bool:
+    """
+    バージョンがコミットのハッシュかを返す関数
+
+    Parameters
+    ----------
+    revision: object
+        バージョン (枝の名前, ハッシュか None)
+
+    Returns
+    ----------
+    found: bool
+        40 桁の 16 進数の文字なら True
+    """
+    text = str(revision or "")
+    found = (len(text) == COMMIT_LENGTH
+             and all(letter in COMMIT_LETTERS for letter in text))
+
+    return found
+
+
+def recipe_problem(
+    spec: Path, index: int, key: str, source: dict, based: list[str]
+) -> Optional[str]:
+    """
+    データセットのレシピにある手順の名前とバージョンを, その入力に線で
+    つながる既製の重みを読むノードの model_name と revision と比べる関数
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトのモデルの定義
+    index: int
+        データセットの入力の順の番号 (定義の入力の同じ順の名前と組にする)
+    key: str
+        ML-EDA の model_inputs の入力の鍵 (tokenizer か feature_extractor)
+    source: dict
+        その鍵の値 (model と revision)
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    problem: Optional[str]
+        名前が違うか, どちらもハッシュのバージョンが違えば止める文 (無ければ
+        None. バージョンを比べられなければ METHOD_NOTES に文を足す)
+    """
+    # 比べる相手は, 同じ順の定義の入力に線でつながり model_name を持つノード
+    definition = load_spec(spec)
+    sources = [str(name) for name in definition.get("inputs") or {}]
+    nodes = definition.get("nodes") or {}
+    step, purpose = PRETRAINED_SOURCES[key]
+    model = str(source.get("model") or "")
+    revision = source.get("revision")
+    problem = None
+    if index >= len(sources):
+        return problem
+    for name in linked_nodes(nodes, sources[index]):
+        params = nodes[name].get("params") or {}
+        if name not in based or "model_name" not in params:
+            continue
+        node_model = str(params["model_name"])
+        node_revision = params.get("revision", "main")
+
+        # 名前が違えば止め, どちらを直すかを示す (どちらもディレクトリなら
+        # 絶対の場所どうしで比べる)
+        same = node_model == model
+        if Path(model).expanduser().is_dir() and (
+            Path(node_model).expanduser().is_dir()
+        ):
+            same = (Path(model).expanduser().resolve()
+                    == Path(node_model).expanduser().resolve())
+        if not same:
+            problem = (
+                f"データセットのレシピにある {step} のモデル {model} と, 定義の"
+                f"ノード {name} の model_name {node_model} が違います. "
+                f"{purpose}と既製の重みをそろえるために, データの分析の段階"
+                f"でレシピの model を {node_model} にして書き出し直すか, "
+                f"モデルの作成・選定の段階でノード {name} の model_name を "
+                f"{model} にしてください"
+            )
+            return problem
+
+        # バージョンはどちらもハッシュなら比べ, そうでなければ固定を勧める文
+        if is_commit(revision) and is_commit(node_revision):
+            if str(revision) != str(node_revision):
+                problem = (
+                    f"データセットのレシピにある {step} のバージョン {revision} "
+                    f"と, 定義のノード {name} の revision {node_revision} が"
+                    "違います. どちらかを直して, 同じバージョンにしてください"
+                )
+                return problem
+            continue
+        place = (" (保存したディレクトリ)" if Path(model).expanduser().is_dir()
+                 else "")
+        METHOD_NOTES.append(
+            f"データセットのレシピにある {step} のバージョン ({revision}) と, "
+            f"定義のノード {name} の revision ({node_revision}) が同じかを"
+            f"確かめられません{place}. どちらもコミットのハッシュに固定する"
+            "ことを勧めます"
+        )
+
+    return problem
+
+
+def version_notes(dataset: Dataset) -> list[str]:
+    """
+    レシピの手順が当てはめたときの transformers のバージョンと, 学習の環境の
+    バージョンが違えば, train.log に書く文を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (当てはめたレシピ)
+
+    Returns
+    ----------
+    notes: list[str]
+        バージョンを残した手順ごとに, 違えば 1 つの文 (同じか, 残していなければ
+        空)
+    """
+    # 学習の環境の transformers (入っていなければ None)
+    try:
+        installed: Optional[str] = metadata.version("transformers")
+    except metadata.PackageNotFoundError:
+        installed = None
+
+    # 1 件ごとの前処理の各手順が状態に残したバージョン
+    notes = []
+    for step in (dataset.recipe or {}).get("item_steps") or []:
+        recorded = ((step.get("state") or {}).get("transformers")
+                    if isinstance(step, dict) else None)
+        if recorded is not None and str(recorded) != installed:
+            notes.append(
+                f"データセットのレシピにある {step.get('op')} は transformers "
+                f"{recorded} で当てはめましたが, "
+                + (f"学習の環境の transformers は {installed} です"
+                   if installed else "学習の環境に transformers が入って"
+                   "いません")
+                + ". 結果が変わることがあります"
+            )
+
+    return notes
 '''
 
 # 既製の重みを元に学ぶとき, 定義の確認の後 (出力先を作る前) に足す行
@@ -2195,10 +2499,21 @@ BASED_CHECK = '''
               "設定の段階で作り方を「一から学習」に変えてください. 使うなら, "
               "モデルの作成・選定の段階で既製の重みを読むノードを定義に置いて"
               "ください")
+        sys.exit(1)
+
+    # レシピにある既製のモデルの手順と, 入力につながるノードとの, 名前と
+    # バージョンの比べ
+    mismatch = recipe_problems(spec, path, based)
+    if mismatch is not None:
+        print(mismatch)
         sys.exit(1)'''
 
 # 既製の重みを元に学ぶとき, 組み立ての後 (Trainer を作る前) に足す行
-BASED_APPLY = '''    # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
+BASED_APPLY = '''    # 出力先を作る前に見つけた文と, transformers のバージョンの違い
+    for note in [*METHOD_NOTES, *version_notes(dataset)]:
+        experiment.logger.warning(note)
+
+    # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
     # 学習するものが無ければ止まる)
     result = set_trainable(model, based,
                            list(cfg.model.get("trainable") or []))
@@ -2499,6 +2814,22 @@ CONTENT_DATA = {
                    "わないまま ML-EDA は書き出さない)"),
 }
 
+# 既製の重みを元に学ぶときだけ, README のデータの分析と入力の形の案内に
+# 足す文 (データの種類ごと)
+BASED_CONTENT_DATA = {
+    "audio": ("既製の重み (Whisper など) を元に学ぶので, 最後に "
+              "`pretrained_feature_extractor` で, そのモデルと同じ特徴の抽出"
+              "をかける (例 `[{op: resample, rate: 16000}, {op: mix_channels,"
+              " channels: 1}, {op: pretrained_feature_extractor, model: "
+              "openai/whisper-tiny}]`. `model` は既製の重みと同じモデルの名前."
+              " `resample` の `rate` はそのモデルの周波数)"),
+}
+BASED_CONTENT_INPUTS = {
+    "audio": ("既製のモデルの特徴の抽出 (`pretrained_feature_extractor`) を"
+              "かけた音声は, 入力の名前と形がそのモデルで決まる (Whisper は "
+              "`input_features` の `[None, 80, 3000]`)"),
+}
+
 # README のモデルの作成の, 入力の形の案内 (データの種類ごと. None は表と
 # 時系列か, データを入れていない場合)
 CONTENT_INPUTS = {
@@ -2628,8 +2959,10 @@ model:
 # 一部を微調整するときの, 学習するパラメータの名前の接頭辞
 TRAINABLE = """
   # 既製の重みを読むノードのうち学習するパラメータの名前の接頭辞
-  # (nodes.<ノード>.<子> の形の並び. 空ならノードごとに, パラメータを持つ
-  # 子のうち最後の 2 つ)
+  # (nodes.<ノード>.<子> の形の並び. 空ならノードごとに, 層の並び
+  # (nn.ModuleList) のうちパラメータが最も多い並びの最後の層とその後ろの子.
+  # 層の並びが無ければ, パラメータを持つ子のうち最後の 2 つ. 出力に近い所に
+  # 当たらないモデルでは, train.log の「学習する所」を見てここに書く)
   trainable: []"""
 
 # 列の予測の学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の
@@ -3079,6 +3412,7 @@ def training_script(
             "(\n    build_model, load_spec, pretrained_info, validate\n)"
             if based else "build_model, validate"
         ),
+        metadata_import="from importlib import metadata\n" if based else "",
     )
 
     # タスクごとの step と評価 (回帰と予測で出力の形が分布なら, 分位点を
@@ -3498,7 +3832,10 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
                               ensure_ascii=False),
         monitor=training["monitor"], mode=training["mode"],
         tiebreak=tiebreak, monitor_note=note,
-        requires=requires_text(COLUMN_LIBRARIES, stages),
+        requires=requires_text(
+            COLUMN_LIBRARIES + recipe_features(recipe_from(problem)["recipe"]),
+            stages
+        ),
     )
 
     return text
@@ -3617,7 +3954,8 @@ def project_readme(
         )
     kind = content_kind(stages)
     lines += column_lines(data) if kind is None else [
-        f"    - {CONTENT_DATA[kind]}"
+        "    - "
+        + content_text(CONTENT_DATA, BASED_CONTENT_DATA, kind, problem)
     ]
     outputs = ("クラスの数 (softmax を付けない値)"
                if stages["model"]["outputs"] is None else "1")
@@ -3653,8 +3991,9 @@ def project_readme(
         compare = f"今のやり方とは比べない ({reason}ため)"
     lines += [
         "2. **モデルの作成・選定**: 入力 1 つと出力 1 つの"
-        f"モデルを組み, `models/model.yaml` に置く. {CONTENT_INPUTS[kind]}. "
-        f"出力の大きさは {outputs}. 回帰の目的の値は train.py が標準化する",
+        "モデルを組み, `models/model.yaml` に置く. "
+        + content_text(CONTENT_INPUTS, BASED_CONTENT_INPUTS, kind, problem)
+        + f". 出力の大きさは {outputs}. 回帰の目的の値は train.py が標準化する",
         *based_lines(problem),
         "3. **学習・評価** (ML-Found): `python train.py` "
         "(`python train.py trainer.epochs=10` のように「項目=値」で上書き"
@@ -3696,15 +4035,22 @@ def based_lines(problem: dict) -> list[str]:
         "head": "既製の重みを読むノードを全て止め, 後ろの頭だけを学習する",
         "partial": "既製の重みを読むノードのうち, config の "
                    "`model.trainable` の名前の接頭辞に当たるパラメータと頭を学習"
-                   "する (空なら, ノードごとにパラメータを持つ子のうち最後の "
-                   "2 つ. `resnet18` なら `layer4` と `fc`)",
+                   "する (空なら, ノードごとに出力に近い 1 段. 層の並び "
+                   "`nn.ModuleList` があれば, パラメータが最も多い並びの最後の"
+                   "層とその後ろの子で, Whisper "
+                   "のエンコーダーなら `layers.3` と `layer_norm`. 無ければ"
+                   "パラメータを持つ子のうち最後の 2 つで, `resnet18` なら "
+                   "`layer4` と `fc`. モデルによっては出力に近い所に当たらない"
+                   "ので, 学習する所は `train.log` で確かめ, 違えば "
+                   "`model.trainable` に名前を書いて替える)",
         "finetune": "全てのパラメータを学習する (定義の凍結 `train: false` "
                     "も外す)",
     }[method]
     lines = [
         f"    - 作り方は「{method_label(method)}」. 既製の重みを読むノード "
         "(部品の引数で学習済みの重みを読む `tv.Model` の `weights`, "
-        "`timm.Model` の `pretrained`, `hf.AutoModel` か, 外部の重み "
+        "`timm.Model` の `pretrained`, `hf.AutoModel`, `hf.AutoAudioModel`"
+        " か, 外部の重み "
         "`weights`) を置く. 画像の分類の例: `tv.Model` (`name: resnet18`, "
         "`weights: IMAGENET1K_V1`, `num_classes` は空) の後ろに "
         "`nn.Linear` (`in_features: 1000`, `out_features` はクラスの数). "
@@ -3716,13 +4062,55 @@ def based_lines(problem: dict) -> list[str]:
         "同梱の例 `bert_classifier` (入力は `input_ids` と "
         "`attention_mask`. 文はデータの分析の段階で, 既製の重みと同じ"
         "モデルの tokenizer で番号にする `pretrained_tokenizer` の手順を"
-        "通す)",
+        "通す). 音声の分類は, `hf.AutoAudioModel` (Whisper の tiny) の"
+        "エンコーダーが出す隠れ状態をフレームで平均し, `nn.Linear` を置いた"
+        "同梱の例 `pretrained_audio_classifier` (入力は `input_features`. "
+        "音声はデータの分析の段階で, 既製の重みと同じモデルの特徴の抽出 "
+        "`pretrained_feature_extractor` を通す)",
+        "    - train.py は, 出力先を作る前に, データセットのレシピの "
+        "`pretrained_tokenizer` と `pretrained_feature_extractor` のモデルの"
+        "名前とバージョンを, 入力につながる既製の重みを読むノードの "
+        "`model_name` と `revision` と比べる. 名前が違えば止まる. バージョン"
+        "は, どちらもコミットのハッシュなら違えば止まる. どちらか一方でも"
+        "ハッシュでなければ比べられないので, 止めずに train.log に書く",
         f"    - train.py は, {scope}. 既製の重みを読むノードが無ければ止まる. "
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
     ]
 
     return lines
+
+
+def content_text(
+    texts: dict, based: dict, kind: Optional[str], problem: dict
+) -> str:
+    """
+    README のデータの種類ごとの案内に, 既製の重みを元に学ぶときだけの文を
+    足して返す関数
+
+    Parameters
+    ----------
+    texts: dict
+        データの種類ごとの案内 (CONTENT_DATA か CONTENT_INPUTS)
+    based: dict
+        既製の重みを元に学ぶときに足す文 (BASED_CONTENT_DATA か
+        BASED_CONTENT_INPUTS)
+    kind: Optional[str]
+        データの種類
+    problem: dict
+        問題の設定 (作り方)
+
+    Returns
+    ----------
+    text: str
+        案内の文
+    """
+    text = texts[kind]
+    method = active_value(problem, f"{PART}.method")
+    if method in BASED_METHODS and kind in based:
+        text = f"{text}. {based[kind]}"
+
+    return text
 
 
 def project_error(

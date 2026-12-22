@@ -20,10 +20,11 @@ from ml_quest.problem import (
 )
 from ml_quest.questions import PART
 from ml_quest.skeleton import (
-    CONTENT_INPUTS, DECISION_LOG, DROPPED_FIX, DROPPED_TODO, EXPERIMENT,
-    FEED, INPUTS_LOG, TRIVIAL_METRIC_NAMES, config_text, data_errors,
-    errors_message, errors_section, is_decision_id, literal,
-    metric_constants, method_label, process_task, project_check, spaced_name
+    BASED_CONTENT_INPUTS, CONTENT_INPUTS, DECISION_LOG, DROPPED_FIX,
+    DROPPED_TODO, EXPERIMENT, FEED, INPUTS_LOG, TRIVIAL_METRIC_NAMES,
+    config_text, content_text, data_errors, errors_message, errors_section,
+    is_decision_id, literal, metric_constants, method_label, process_task,
+    project_check, spaced_name
 )
 
 # 骨が部品に渡す名前の組 (部品のコードが, 自分で定めずに使ってよい骨の
@@ -911,6 +912,7 @@ def assembly_readme(
         Markdown の文書
     """
     # 差す部品と, 出力の大きさ (出力の部品の文)
+    kind = stages["data"].get("content_kind")
     output_name, output = output_part(problem, stages)
     method_key, _ = method_part(problem, output["frame"])
     method = active_value(problem, f"{PART}.method") or "scratch"
@@ -929,7 +931,8 @@ def assembly_readme(
         f"    - 目的変数: `{data['target']}`, タスク: `{data['task']}`",
         ("2. **モデルの作成・選定**: 入力 1 つと出力 1 つのモデルを組み, "
          "`models/model.yaml` に置く. "
-         f"{CONTENT_INPUTS[data.get('content_kind')]}. 出力の大きさは "
+         f"{content_text(CONTENT_INPUTS, BASED_CONTENT_INPUTS, kind, problem)}"
+         ". 出力の大きさは "
          f"{output['size'](stages)}. train.py は学習の前に 1 バッチを流して"
          "出力の形を確かめ, 合わなければ直し方を示して止まる"),
         ("3. **学習・評価** (ML-Found): `python train.py`. 結果は "

@@ -1292,16 +1292,8 @@ BASED_PORTS = '''
 # 作り方の部品: 既製の重みを元に学ぶ (今の雛形と同じ関数で学習する範囲を
 # 決め, 微調整の前のモデルを比べる相手にする部品)
 
-# コミットのハッシュの長さと字 (バージョンの比べ方)
-COMMIT_LENGTH = 40
-COMMIT_LETTERS = "0123456789abcdef"
-
 # 相手の名前に添える, 読んだ重みの名前とノードの組の数の上限
 SHOWN_NODES = 3
-
-# check_method で見つけた, 止めずに train.log に残す文 (実験を始める前なので,
-# apply_method で書く)
-METHOD_NOTES: list[str] = []
 
 
 def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
@@ -1321,8 +1313,8 @@ def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
     Returns
     ----------
     problem: Optional[str]
-        止める文 (合えば None. バージョンを比べられないときの文は METHOD_NOTES に
-        足して, 止めない)
+        止める文 (合えば None. バージョンを比べられないときの文は今の雛形の
+        METHOD_NOTES に足して, 止めない)
     """
     # 既製の重みを読むノード (無ければ作り方に合わない)
     based = based_nodes(spec)
@@ -1337,147 +1329,8 @@ def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
         return problem
 
     # データセットの既製のモデルの手順と, 入力に線でつながるノードの比べ
-    METHOD_NOTES.clear()
-    problem = None
-    for index, item in enumerate(model_inputs(path)["inputs"]):
-        if item.get("tokenizer"):
-            problem = problem or tokenizer_problem(spec, index,
-                                                   item["tokenizer"], based)
-    for note in METHOD_NOTES:
-        print(note)
-
-    return problem
-
-
-def linked_nodes(nodes: dict, source: str) -> list[str]:
-    """
-    定義の入力に線でつながるノードの名前を返す関数
-
-    Parameters
-    ----------
-    nodes: dict
-        定義のノード
-    source: str
-        定義の入力の名前
-
-    Returns
-    ----------
-    names: list[str]
-        入力 (文字, 並び, ポートごとの辞書のどれか) のどれかがその入力を
-        指すノードの名前 (定義に書いた順)
-    """
-    names = []
-    for name, node in nodes.items():
-        refs = node.get("inputs") or []
-        if isinstance(refs, str):
-            refs = [refs]
-        elif isinstance(refs, dict):
-            refs = list(refs.values())
-        if any(str(ref).split(":")[0] == source for ref in refs):
-            names.append(name)
-
-    return names
-
-
-def is_commit(revision: Any) -> bool:
-    """
-    バージョンがコミットのハッシュかを返す関数
-
-    Parameters
-    ----------
-    revision: Any
-        バージョン (枝の名前, ハッシュか None)
-
-    Returns
-    ----------
-    found: bool
-        40 桁の 16 進数の文字なら True
-    """
-    text = str(revision or "")
-    found = (len(text) == COMMIT_LENGTH
-             and all(letter in COMMIT_LETTERS for letter in text))
-
-    return found
-
-
-def tokenizer_problem(
-    spec: Path, index: int, tokenizer: dict, based: list[str]
-) -> Optional[str]:
-    """
-    データセットの pretrained_tokenizer の名前とバージョンを, その入力に線でつながる
-    既製の重みを読むノードの model_name と revision と比べる関数
-
-    Parameters
-    ----------
-    spec: Path
-        プロジェクトのモデルの定義
-    index: int
-        データセットの入力の順の番号 (定義の入力の同じ順の名前と組にする)
-    tokenizer: dict
-        ML-EDA の model_inputs の入力の tokenizer (model と revision)
-    based: list[str]
-        既製の重みを読むノードの名前
-
-    Returns
-    ----------
-    problem: Optional[str]
-        名前が違うか, どちらもハッシュのバージョンが違えば止める文 (無ければ None.
-        バージョンを比べられなければ METHOD_NOTES に文を足す)
-    """
-    # 比べる相手は, 同じ順の定義の入力に線でつながり model_name を持つノード
-    definition = load_spec(spec)
-    sources = [str(name) for name in definition.get("inputs") or {}]
-    nodes = definition.get("nodes") or {}
-    model = str(tokenizer.get("model") or "")
-    revision = tokenizer.get("revision")
-    problem = None
-    if index >= len(sources):
-        return problem
-    for name in linked_nodes(nodes, sources[index]):
-        params = nodes[name].get("params") or {}
-        if name not in based or "model_name" not in params:
-            continue
-        node_model = str(params["model_name"])
-        node_revision = params.get("revision", "main")
-
-        # 名前が違えば止め, どちらを直すかを示す (どちらもディレクトリなら
-        # 絶対の場所どうしで比べる)
-        same = node_model == model
-        if Path(model).expanduser().is_dir() and (
-            Path(node_model).expanduser().is_dir()
-        ):
-            same = (Path(model).expanduser().resolve()
-                    == Path(node_model).expanduser().resolve())
-        if not same:
-            problem = (
-                f"データセットのレシピの pretrained_tokenizer のモデル "
-                f"{model} と, 定義のノード {name} の model_name "
-                f"{node_model} が違います. 文を番号にした tokenizer と既製の"
-                "重みをそろえるために, データの分析の段階でレシピの model を"
-                f" {node_model} にして書き出し直すか, モデルの作成・選定の"
-                f"段階でノード {name} の model_name を {model} にしてください"
-            )
-            return problem
-
-        # バージョンはどちらもハッシュなら比べ, そうでなければ固定を勧める文
-        if is_commit(revision) and is_commit(node_revision):
-            if str(revision) != str(node_revision):
-                problem = (
-                    f"データセットのレシピの pretrained_tokenizer のバージョン "
-                    f"{revision} と, 定義のノード {name} の revision "
-                    f"{node_revision} が違います. どちらかを直して, 同じバージョンに"
-                    "してください"
-                )
-                return problem
-            continue
-        place = (" (保存したディレクトリ)" if Path(model).expanduser().is_dir()
-                 else "")
-        METHOD_NOTES.append(
-            f"データセットのレシピの pretrained_tokenizer のバージョン ({revision}) "
-            f"と, 定義のノード {name} の revision ({node_revision}) が同じか"
-            f"を確かめられません{place}. どちらもコミットのハッシュに固定する"
-            "ことを勧めます"
-        )
+    # (今の雛形と同じ関数)
+    problem = recipe_problems(spec, path, based)
 
     return problem
 
@@ -1514,8 +1367,8 @@ def apply_method(
         (name), 骨の count_items で数えた値 (values), 全ての正解の列
         (column は None) の 1 つ. できなければ空
     """
-    # 出力先を作る前に見つけた文
-    for note in METHOD_NOTES:
+    # 出力先を作る前に見つけた文と, transformers のバージョンの違い
+    for note in [*METHOD_NOTES, *version_notes(dataset)]:
         experiment.logger.warning(note)
 
     # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
@@ -2190,7 +2043,8 @@ ASSEMBLY_METHODS: dict[str, dict[str, Any]] = {
                 "code": scratch_code},
     "based": {
         "methods": BASED_METHODS,
-        "imports": {"json": ("loads",), "ml_eda": ("model_inputs",),
+        "imports": {"importlib": ("metadata",), "json": ("loads",),
+                    "ml_eda": ("model_inputs",),
                     "ml_modelcontrol": ("load_spec", "pretrained_info")},
         "code": based_code,
     },

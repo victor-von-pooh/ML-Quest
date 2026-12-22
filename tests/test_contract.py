@@ -474,6 +474,9 @@ def test_column_model_example() -> None:
             based, "image"
         ) == "pretrained_image_classifier"
         assert column_model_example(based, "text") == "bert_classifier"
+        assert column_model_example(
+            based, "audio"
+        ) == "pretrained_audio_classifier"
         assert column_model_example(based, "table") is None
     based_forecast = example_problem("総菜を作る量")
     based_forecast["ml"]["parts"][0]["method"] = "head"
@@ -495,7 +498,7 @@ def test_column_model_example() -> None:
 
     assert set(BASED_COLUMN_MODEL_EXAMPLES) == {
         ("image", "classification"), ("image", "regression"),
-        ("text", "classification")
+        ("text", "classification"), ("audio", "classification")
     }
 
     # 名前は ML-ModelControl の同梱の例 (入れていなければ飛ばす)

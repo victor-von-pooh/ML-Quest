@@ -9,7 +9,10 @@ from ml_quest.check import (
 )
 from ml_quest.data import EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES
 from ml_quest.generate_skeleton import CONDITION_TASKS
-from ml_quest.handoff import export_split, export_stages, project_of
+from ml_quest.handoff import (
+    EXAMPLE_ITEM_STEPS, column_model_example, export_split, export_stages,
+    project_of
+)
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, data_location, get_value, set_value,
@@ -23,6 +26,10 @@ TEST_RATIO = 0.15
 
 # 列の予測のレシピの下書きで, 最後に数の列を標準化するタスク
 STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
+
+# 学習の環境に transformers (ML-Found の必要な機能 huggingface) が要る,
+# 既製のモデルの 1 件ごとの前処理の手順 (ML-EDA の op)
+HUGGINGFACE_STEPS = ("pretrained_tokenizer", "pretrained_feature_extractor")
 
 # 効果の見積もり, 価格の最適化と需要の予測と発注のレシピの分割の
 # 割合の既定値 (2 つの群の差で数える Qini と, 商品ごとの利益と発注の損の
@@ -437,7 +444,39 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         # 正解の列が複数 (ML-EDA の targets)
         recipe["targets"] = list(data["targets"])
 
+    # 勧める同梱の例に合う 1 件ごとの前処理 (既製の音声のモデルの特徴の
+    # 抽出など)
+    example = column_model_example(problem, data.get("content_kind"))
+    if example in EXAMPLE_ITEM_STEPS:
+        recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
+
     return recipe
+
+
+def recipe_features(recipe: Optional[dict]) -> list[str]:
+    """
+    レシピの 1 件ごとの前処理から, 学習の環境に要る機能の名前を返す関数
+
+    Parameters
+    ----------
+    recipe: Optional[dict]
+        ML-EDA のレシピ (recipe_from の recipe. 無ければ None)
+
+    Returns
+    ----------
+    names: list[str]
+        既製のモデルの手順 (HUGGINGFACE_STEPS) があれば huggingface (ML-Found
+        の登録簿の名前). 無ければ空
+    """
+    # 手で書いたレシピの崩れた手順は見ない (書き出しで ML-EDA が止める)
+    steps = recipe.get("item_steps") if isinstance(recipe, dict) else None
+    if not isinstance(steps, list):
+        steps = []
+    ops = [step.get("op") for step in steps if isinstance(step, dict)]
+    names = (["huggingface"] if any(op in HUGGINGFACE_STEPS for op in ops)
+             else [])
+
+    return names
 
 
 def generate_recipe(kind: str, notes: list) -> dict:

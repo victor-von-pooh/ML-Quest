@@ -245,3 +245,13 @@ def test_based_text_trains(
     base = transformers.BertModel.from_pretrained(saved).state_dict()
     key = "embeddings.word_embeddings.weight"
     assert torch.equal(final[f"nodes.bert.model.{key}"], base[key])
+
+    # 定義のモデルの名前をレシピの tokenizer と違うものにすると, 出力先を
+    # 作る前に止まる
+    spec["nodes"]["bert"]["params"]["model_name"] = str(tmp_path)
+    modelcontrol.dump_spec(spec, folder / "model.yaml")
+    stopped = run_train(project, "trainer.epochs=1")
+    assert stopped.returncode == 1
+    assert "pretrained_tokenizer のモデル" in stopped.stdout
+    assert "文を番号にした tokenizer の手順と既製の重みをそろえる" in stopped.stdout
+    assert len(list((project / "outputs").glob("*/*/*/train.log"))) == 1
