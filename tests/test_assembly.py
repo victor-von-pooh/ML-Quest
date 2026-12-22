@@ -60,6 +60,8 @@ def member(root: Path, task: str) -> dict:
         データを入れた問題の設定 (回帰は出力の形を値にする. 今の雛形は
         タスクで決め, 出力の形を見ない)
     """
+    # データを入れるには ML-EDA が要る
+    pytest.importorskip("ml_eda")
     problem = member_problem(root, task)
     if task == "regression":
         problem = answer(problem, "ml.parts.0.output", "value")
