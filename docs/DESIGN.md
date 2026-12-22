@@ -130,6 +130,8 @@ ML-Quest の今の設計と決まりをまとめる.
 | `src/ml_quest/price_skeleton.py` | 価格の最適化 (「効果を見積もる」の役割で, 今ある記録で値段を変えた) の, 値段を入力の最後の列に入れて販売数を学び, 商品ごとに候補の中で利益が最も大きい値段を選んで, 予測の誤差, 弾力性, 見込みの利益の比べの評価と成果物を残す雛形 |
 | `src/ml_quest/demand_skeleton.py` | 需要の予測と発注 (「予測する」の役割で, 正解の種類が予測期間の需要) の, 予測期間の需要の分位点を学び, 水準 τ の分位点から在庫を引いて商品ごとの発注の数を決めて, 分位点の誤差と loss, 発注の損の比べの評価と成果物を残す雛形 |
 | `src/ml_quest/policy_skeleton.py` | 強化学習 (「効果を見積もる」の役割で方策) を環境で学び, 安全上の制約と一緒に書き出す雛形 |
+| `src/ml_quest/assembly.py` | 部品の組で組み立てる学習のプロジェクトの共通の骨 (学習のスクリプトの骨の流れと 2 つの入口, README, 書き出し `write_assembly`). 今はテストの中からだけ呼ぶ |
+| `src/ml_quest/assembly_parts.py` | 部品の組に差す出力の部品 (クラス, 値) と作り方の部品 (一から学ぶ) の, 学習のスクリプトに書くコードと名乗り, 部品の決まった口の名前 (`OUTPUT_PORTS`, `METHOD_PORTS`) |
 | `src/ml_quest/model_names.py` | 雛形の学習のスクリプトがモデルの定義に求める入力と出力の名前 (書き出しと雛形の約束が同じ値を使う) |
 | `src/ml_quest/contract.py` | 雛形の約束 (モデルの定義の入力と出力の名前と最後の次元の大きさ) と, 定義との比較 |
 | `src/ml_quest/examples.py` | テストと例のための問題の設定 (問題の例. 総菜を作る量, 解約の引き止め, 図形の写真の仕分け (自前の学習), クーポンを配る相手 (効果の見積もり), 問い合わせの振り分け (機械学習なし). どれも学習する作り方か, 機械学習を使わない出口. 全て確認で error を出さず, 機械学習を使うものは渡せる. 画像と効果の問題の例は, データを入れて決まる列の名前 (画像は ML-EDA の読み込みの列, 効果は `customer_id` など) を答えに持つ. 図形の問題の例の意思決定は「しない」(仕分けの結果をそのまま担当が見る). クーポンの問題の例の配る数の上限は 100 枚 (例の値). 図形の問題の例の雛形の型は `column` で, 入れたデータの読み方 (`image_folder`) で画像の分類の学習になる. 図形の問題の例は, データを入れる前から読み方 `image_folder` を持つ (`EXAMPLE_LOADERS`). 開いた直後から画像の問題として, ファイル一覧の列を問わないため. 学習する 2 つの問題の例は, 小さな合成のデータ (28 x 28 の図形の画像と, 600 行の介入の記録) を入れて書き出した雛形を学習まで通すことを, 自動のテストで確かめる (CI の `train` のジョブ). 問題の例の名前は変わることがあるので, 問題の例を使うテストや画面の E2E テストは名前を写さず, `find_example(method, role="predict", task=None, answers=None)` で作り方, 役割, タスクの答えから名前を選ぶ (最初に合うものを返し, 無ければ `LookupError`. 機械学習を使わない問題の例は `find_example(None, None)`. 同じ答えの問題の例は, 問いの識別子と値の組 `answers` で絞る. 解約の引き止めと図形の写真の仕分けは `consumer` が `rule` か `human` かで分かれる)) |
@@ -1890,6 +1892,42 @@ pip で入らないものを含む外のツール (ROS2, MuJoCo, CUDA) は, 必�
 
 - 数える入口: 呼べるもの (モデルか比べる相手) と分割を渡すと, 出力の部品の 1 件ごとの数を返す. 骨は入力のバッチを呼べるものに渡すので, 入力を読む相手 (入力をそのまま返す雑音の除去の相手など) も同じ入口で数えられる. テスト用の評価, 学習しない相手, 微調整の前のモデルは全てこの入口で数える (同じ数え方で比べるため)
 - 1 バッチの確かめの入口: 出力先を作る前に 1 バッチを流し, 出力の形と大きさ (下の「1 件あたりの出力の形」), 1 刻みが入力の何秒にあたるか, 既製のモデルの名前と版を確かめる. 勾配を止め (`no_grad`), モデルを評価の状態 (`eval`) にし, 学習とは別の乱数を使って, 終わったら元の状態に戻す. 学習の結果を変えないため
+
+**骨と部品の置き場所**
+
+骨は `assembly.py` に, 部品は `assembly_parts.py` に置く. 部品は, 学習のスクリプトに書くコードの文を作る関数と, 名乗りの値の組 (`ASSEMBLY_OUTPUTS`, `ASSEMBLY_METHODS`. キーは frames.py の `OUTPUT_PARTS` と `METHOD_PARTS` のキー) で持つ. 学習のスクリプトは, 骨の頭, 入力の側 (今の `feed`), 骨の入口, 出力の部品のコード, 作り方の部品のコード, 骨の `main` の順につなぐ. 今ある部品は, 出力の部品の「クラス」(`class`) と「値」(`value`) と, 作り方の部品の「一から学ぶ」(`scratch`). 書き出し (`write_assembly`) はテストの中からだけ呼び, 使う人には出さない.
+
+骨が学習のスクリプトに持つもの:
+
+- 数える入口 `count_items(caller, dataset, split, metric)`: 呼べるものに分割の全ての件を渡し (`predict_split`), 出力の部品の `item_values` で 1 件ごとの数を (件数, 正解の列の数) で返す. 呼べるものは, モデルを出力の部品の `decode` と合わせて呼ぶ `ModelCaller` か, 常に同じ答えを返す相手 `ConstantCaller`. どちらも予測の種類 (`kind`. ML-Inference の `item_scores` の `kind`) を持つ
+- 1 バッチの確かめの入口 `check_batch(model, x)`: 学習の乱数を `torch.random.fork_rng` で分けて種 `CHECK_SEED` を置き, `eval` と `no_grad` の下で 1 バッチを流して出力の形を返し, 学習の状態に戻す. `main` は, 実験を始める前に組み立てたモデルでこれを呼び, 出力の部品の `check_output` が返す文で止まる
+- 判定の表を書く流れ `save_verdict`: 出力の部品の追加の評価の表 (`save_tables`), 指標の無い行 (`plain_rows`), 指標のある行 (`metric_rows`) の順に書く. 指標のある行は, 出力の部品の `rivals` が返す相手ごとに, モデルと相手を数える入口で数え, 1 件ごとの差の平均と標準偏差を書く. 指標の値は 1 件ごとの数の平均 (RMSE は平方根)
+- `Step` (出力の部品の `batch_values` を呼ぶ), テスト用の評価 `evaluate_test`, 推論パッケージ (出力の部品の `bundle_options` を `make_bundle` に渡す)
+
+出力の部品の決まった口 (`OUTPUT_PORTS`):
+
+| 口 | 受け持ち |
+| --- | --- |
+| `PREDICTION_KIND` | `decode` が返す予測の種類 (`logits` か `probabilities`) |
+| `VERDICT_NOTE` | 判定の表の説明に足す, 指標の無い行の文 |
+| `target_state(dataset, y_train, width)` | 学習用の分割の正解から, 部品が使う値 (標準化の中心と幅, 学習しない相手の答えなど) を求める. 学習しない相手の答えは ML-Inference の `class_rivals` と `value_rivals` で決める |
+| `train_target(y, state)` | 正解を loss に渡す形にする (値は標準化) |
+| `batch_values(output, y, state)` | 1 バッチの loss と記録する指標 |
+| `decode(output, state)` | モデルの出力を, 1 件ごとの数に渡す予測にする (クラスは logits のまま, 値は標準化を float32 で戻した元の単位) |
+| `item_values(prediction, target, metric, kind)` | 1 件ごとの数 (ML-Inference の `item_scores`) |
+| `rivals(state)` | 選んだ指標で比べる学習しない相手 (名前, 呼べるもの, 比べる正解の列) の並び. 相手の名前は部品が作る |
+| `row_extras(prediction, target)` | 指標のある行に添える値 (クラスは当てた行の数 `correct`) |
+| `plain_rows(caller, dataset, split, state)` | 判定の表の指標の無い行. 数える入口で数える |
+| `save_tables(experiment, dataset, split, caller, state)` | 追加の評価の表 (クラスは見逃しと空振りの表, 値は列ごとのずれの表) |
+| `check_output(shape, width)` | 1 バッチの確かめで出力の形が合うか. 合わなければ直し方の文 |
+| `bundle_options(state)` | `make_bundle` に渡す出力の形 (`form`) と標準化 (`target_scale`) |
+
+作り方の部品の決まった口 (`METHOD_PORTS`) は, 作り方の名前 `METHOD_LABEL` と, 実験を始めた後に学習するパラメータの範囲と初期値を決める `apply_method(model, spec, cfg, experiment)`. 部品のコードは他の部品の口を定めず, 骨の入口 (`count_items`, `predict_split`, `ConstantCaller`) と骨の値 (`TRIVIAL_METRIC` など) だけを使う.
+
+今の `column` の雛形との比べ (下の「今の型ごとの雛形との関係」の課題のうち, 表の分類と回帰) では, 同じ重みのモデルで, 判定の表の指標のある行 (指標の名前, 値, 相手の名前と値, 差の平均と標準偏差. 数は最後の桁のずれまで) と見逃しと空振りの表が同じになる. 指標の無い行と列ごとのずれの表は, 次の 2 つを除いて同じになる. 部品の組は 1 件ごとの数を float64 で数えるため.
+
+- 1 列の回帰の `better_rows` と `worse_rows`: 今の雛形は絶対誤差を float32 で比べるので, 相手との差が float32 の丸めの幅に入る行の数だけ違いうる
+- 列ごとのずれの表の MAE: 今の雛形は float32 で平均するので, float32 の精度 (相対で 1e-6 ほど) で違う
 
 **既製のモデルの名前と版の比べ方**
 
