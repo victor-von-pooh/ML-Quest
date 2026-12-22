@@ -303,6 +303,7 @@ def save_trivial(
             "worse_rows": int((error > trivial).sum()),
             "trivial_answer": answer,
             "trivial_name": f"常に列ごとの平均値 ({answer}) を返すモデル",
+            "trivial_kind": "constant",
         }]
         known = None if found is None else found.notna().all(axis=1)
         if known is not None and bool(known.any()):
@@ -314,7 +315,7 @@ def save_trivial(
                 "better_rows": int((error[keep].double() < trivial).sum()),
                 "worse_rows": int((error[keep].double() > trivial).sum()),
                 "trivial_answer": None,
-                "trivial_name": current["label"],
+                "trivial_name": current["label"], "trivial_kind": "current",
             })
         rows += regression_metric_rows(dataset, split, pred, y, y_train,
                                        center, current)
@@ -344,6 +345,7 @@ def save_trivial(
             "worse_rows": int((error > trivial).sum()),
             "trivial_answer": answer,
             "trivial_name": f"常に{label} ({answer:.4g}) を返すモデル",
+            "trivial_kind": "constant",
         })
 
     # 今のやり方は, 元のデータの行とそろえられた行だけで数える
@@ -356,7 +358,7 @@ def save_trivial(
             "better_rows": int((error[keep].double() < trivial).sum()),
             "worse_rows": int((error[keep].double() > trivial).sum()),
             "trivial_answer": None,
-            "trivial_name": current["label"],
+            "trivial_name": current["label"], "trivial_kind": "current",
         })
 
     # 問題で答えた今のやり方の誤差 (別のデータで数えた値. テスト用だけ)
@@ -368,7 +370,7 @@ def save_trivial(
             "rows": int(y.shape[0]), "error": float(value),
             "trivial_error": float(reported),
             "error_name": current["metric_name"],
-            "trivial_name": current["name"],
+            "trivial_name": current["name"], "trivial_kind": "current",
         })
     rows += regression_metric_rows(dataset, split, pred, y, y_train,
                                    center, current)
@@ -529,7 +531,7 @@ def metric_value(values: torch.Tensor) -> float:
 
 def metric_row(
     model_rows: torch.Tensor, rival_rows: torch.Tensor, column: str,
-    rival: str
+    rival: str, kind: str
 ) -> dict:
     """
     モデルと比べる相手の行ごとの値から, 評価の表の 1 行 (正解の列 ×
@@ -545,12 +547,14 @@ def metric_row(
         正解の列の名前
     rival: str
         比べる相手の名前
+    kind: str
+        比べる相手の種類 (constant, current, before, head)
 
     Returns
     ----------
     row: dict
         指標, 列, モデルと相手の値, 行ごとの差 (モデル - 相手) の平均と
-        標準偏差 (1 行なら None), 行の数, 相手の名前
+        標準偏差 (1 行なら None), 行の数, 相手の名前と種類
     """
     # 行ごとの差は, モデル - 相手
     diff = model_rows.double() - rival_rows.double()
@@ -561,6 +565,7 @@ def metric_row(
         "diff_mean": float(diff.mean()),
         "diff_sd": float(diff.std()) if diff.numel() > 1 else None,
         "rows": int(diff.numel()), "trivial_name": rival,
+        "trivial_kind": kind,
     }
 
     return row
@@ -587,7 +592,8 @@ def reported_row(
     Returns
     ----------
     row: dict
-        metric_row と同じ列. 行ごとの差は求められないので None
+        metric_row と同じ列 (相手の種類は今のやり方の current). 行ごとの
+        差は求められないので None
     """
     # 同じ行の相手の値が無いので, 差の平均と標準偏差は None
     row = {
@@ -595,7 +601,7 @@ def reported_row(
         "column": column, "value": metric_value(model_rows),
         "trivial_value": float(reported), "diff_mean": None,
         "diff_sd": None, "rows": int(model_rows.numel()),
-        "trivial_name": rival,
+        "trivial_name": rival, "trivial_kind": "current",
     }
 
     return row
@@ -715,7 +721,8 @@ def position_metric_rows(
             shown = ", ".join(f"{value:.4g}" for value in answer.tolist())
             rivals.append((f"常に列ごとの{label} ({shown}) を返すモデル",
                            answer))
-    rows = [metric_row(model_rows, (answer - y).norm(dim=1), column, name)
+    rows = [metric_row(model_rows, (answer - y).norm(dim=1), column, name,
+                       "constant")
             for name, answer in rivals]
 
     # 今のやり方は, 全ての座標の列の値が分かる行だけで比べる
@@ -730,7 +737,7 @@ def position_metric_rows(
             ).reshape(int(keep.sum()), -1)
             rows.append(metric_row(
                 model_rows[keep], (values - y[keep]).norm(dim=1), column,
-                current["label"]
+                current["label"], "current"
             ))
 
     return rows
@@ -791,7 +798,7 @@ def regression_metric_rows(
                                            float(means[index])):
             rows.append(metric_row(
                 model_rows, row_errors(answer - y[:, index]), column,
-                f"常に{label} ({answer:.4g}) を返すモデル"
+                f"常に{label} ({answer:.4g}) を返すモデル", "constant"
             ))
         base = None
         if found is not None:
@@ -804,7 +811,7 @@ def regression_metric_rows(
             ))
             rows.append(metric_row(
                 model_rows[keep], row_errors(values - y[keep, index]),
-                column, current["label"]
+                column, current["label"], "current"
             ))
 
     # 問題で答えた今のやり方の値 (別のデータで数えた値. テスト用だけ)
@@ -876,7 +883,8 @@ def classification_metric_rows(
     current: Optional[dict]
         save_trivial の current
     added: Optional[list] = None
-        save_trivial の added (相手の名前と, 同じ分割の相手の出力の組)
+        save_trivial の added (相手の名前, 同じ分割の相手の出力と相手の
+        種類の組)
 
     Returns
     ----------
@@ -905,12 +913,12 @@ def classification_metric_rows(
         row = metric_row(
             ce(output.double(), y), -share.clamp_min(1e-12).log()[y],
             column, f"常に学習用の割合{share_text(share, classes)}を"
-            "返すモデル"
+            "返すモデル", "constant"
         )
         rows.append({**row, "correct": correct})
-        for name, rival in added or []:
+        for name, rival, kind in added or []:
             row = metric_row(ce(output.double(), y), ce(rival.double(), y),
-                             column, name)
+                             column, name, kind)
             rows.append({**row, "correct": correct})
         return rows
 
@@ -919,14 +927,14 @@ def classification_metric_rows(
     answer = int(torch.bincount(y_train).argmax())
     label = classes[answer] if answer < len(classes) else answer
     row = metric_row(hits, (y == answer).double(), column,
-                     f"常に「{label}」を返すモデル")
+                     f"常に「{label}」を返すモデル", "constant")
     rows.append({**row, "correct": correct})
     found = (current or {}).get("splits", {}).get(split)
     if found is not None and bool(found.notna().any()):
         keep = torch.tensor(found.notna().to_numpy())
         base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
         row = metric_row(hits[keep], (base == y[keep]).double(), column,
-                         current["label"])
+                         current["label"], "current")
         rows.append({**row, "correct": int(hits[keep].sum())})
 
     # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)
@@ -936,9 +944,9 @@ def classification_metric_rows(
         rows.append({**row, "correct": correct})
 
     # 足した相手 (同じ行で数えた出力)
-    for name, rival in added or []:
+    for name, rival, kind in added or []:
         row = metric_row(hits, (rival.argmax(dim=1) == y).double(), column,
-                         name)
+                         name, kind)
         rows.append({**row, "correct": correct})
 
     return rows
@@ -1199,8 +1207,9 @@ def save_trivial(
         値 (reported). 比べないなら, 比べなかったこと (untested.
         save_untested が書く)
     added: Optional[list] = None
-        足す相手の名前と, 同じ分割の相手の出力 (行の数, クラスの数) の組の
-        並び (一部か全体を微調整するときの, 頭だけ学習したモデル)
+        足す相手の名前, 同じ分割の相手の出力 (行の数, クラスの数) と相手の
+        種類 (trivial_kind の値) の組の並び (一部か全体を微調整するときの,
+        頭だけ学習したモデルは head)
 
     Returns
     ----------
@@ -1225,6 +1234,7 @@ $column_decision    save_untested(experiment, split, current)
         "trivial_correct": int((y == answer).sum()),
         "trivial_answer": classes[answer] if answer < len(classes)
         else answer,
+        "trivial_kind": "constant",
     }]
 
     # 今のやり方は, 元のデータの行とそろえられた行だけで数える
@@ -1237,7 +1247,7 @@ $column_decision    save_untested(experiment, split, current)
             "correct": int((pred[keep] == y[keep]).sum()),
             "trivial_correct": int((base == y[keep]).sum()),
             "trivial_answer": None,
-            "trivial_name": current["label"],
+            "trivial_name": current["label"], "trivial_kind": "current",
         })
 
     # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)
@@ -1246,15 +1256,16 @@ $column_decision    save_untested(experiment, split, current)
         rows.append({
             "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
             "trivial_rate": float(reported), "trivial_answer": None,
-            "trivial_name": current["name"],
+            "trivial_name": current["name"], "trivial_kind": "current",
         })
 
     # 足した相手 (同じ行で数えた出力)
-    for name, rival in added or []:
+    for name, rival, kind in added or []:
         rows.append({
             "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
             "trivial_correct": int((rival.argmax(dim=1) == y).sum()),
             "trivial_answer": None, "trivial_name": name,
+            "trivial_kind": kind,
         })
     rows += classification_metric_rows(dataset, split, output, y, y_train,
                                        current, added)
@@ -1469,7 +1480,8 @@ def save_decision(
         今のやり方 (分割ごとの選んだクラスの番号 splits と, 表に書く呼び方
         label)
     added: Optional[list] = None
-        save_trivial の added (相手の名前と, 同じ分割の相手の出力の組)
+        save_trivial の added (相手の名前, 同じ分割の相手の出力と相手の
+        種類の組)
 
     Returns
     ----------
@@ -1491,9 +1503,10 @@ def save_decision(
     better = "lower" if DECISION_COSTS["type"] == "triage" else "higher"
     rows = [
         decision_row(model, decision_losses(torch.ones_like(actual), actual),
-                     always, better),
+                     always, better, "constant"),
         decision_row(model, decision_losses(torch.zeros_like(actual),
-                                            actual), never, better),
+                                            actual), never, better,
+                     "constant"),
     ]
 
     # 今のやり方は, 元のデータの行とそろえられた行だけで数える
@@ -1503,14 +1516,14 @@ def save_decision(
         base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
         rows.append(decision_row(
             model[keep], decision_losses(base == number, actual[keep]),
-            current["label"], better
+            current["label"], better, "current"
         ))
 
     # 足した相手 (同じ行で数えた出力)
-    for name, rival in added or []:
+    for name, rival, kind in added or []:
         chosen = act_rows(nn.Softmax(dim=1)(rival)[:, number])
         rows.append(decision_row(model, decision_losses(chosen, actual),
-                                 name, better))
+                                 name, better, kind))
     kind = "損" if DECISION_COSTS["type"] == "triage" else "得"
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
@@ -1533,7 +1546,8 @@ MAX_DIFF_KINDS = 64
 
 
 def decision_row(
-    model: torch.Tensor, rival: torch.Tensor, name: str, better: str
+    model: torch.Tensor, rival: torch.Tensor, name: str, better: str,
+    kind: str
 ) -> dict:
     """
     モデルの答えどおりの損得と, 相手の損得から, 損の差の表の 1 行を作る
@@ -1549,11 +1563,14 @@ def decision_row(
         相手の名前
     better: str
         損は lower, 得は higher
+    kind: str
+        相手の種類 (constant, current, before, head)
 
     Returns
     ----------
     row: dict
-        rows, value, trivial_name, trivial_value, diff_mean, diff_sd
+        rows, value, trivial_name, trivial_kind, trivial_value, diff_mean,
+        diff_sd
         (n − 1 で割る. 1 行なら None), diff_counts (差の値と行の数の組の
         並びを JSON の文字にしたもの. 値は小数 9 桁に丸める. 値の種類が
         MAX_DIFF_KINDS を超えれば None), better, unit
@@ -1571,7 +1588,8 @@ def decision_row(
         ) + "]"
     row = {
         "rows": int(diff.shape[0]), "value": float(model.sum()),
-        "trivial_name": name, "trivial_value": float(rival.sum()),
+        "trivial_name": name, "trivial_kind": kind,
+        "trivial_value": float(rival.sum()),
         "diff_mean": float(diff.mean()),
         "diff_sd": float(diff.std()) if diff.shape[0] > 1 else None,
         "diff_counts": pairs,
@@ -1818,7 +1836,7 @@ def save_quantity(
     rows = [decision_row(
         losses, quantity_losses(rival, y),
         f"常に学習用データの {percent}% 分位点 ({answer:.4g}) を答える場合",
-        "lower"
+        "lower", "constant"
     ) | {"trivial_answer": answer}]
 
     # 今のやり方 (元のデータの行とそろえられた行だけで数える)
@@ -1829,7 +1847,7 @@ def save_quantity(
                           QUANTITY_COSTS["stock"])
         rows.append(decision_row(
             losses[keep], quantity_losses(base, y[keep]), current["label"],
-            "lower"
+            "lower", "current"
         ) | {"trivial_answer": None})
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
@@ -2028,9 +2046,9 @@ def save_column_decision(
     every = np.ones(len(part), dtype=bool)
     rows = [
         decision_row(model, payoff_losses(every, part, decision, actual),
-                     always, better),
+                     always, better, "constant"),
         decision_row(model, payoff_losses(~every, part, decision, actual),
-                     never, better),
+                     never, better, "constant"),
     ]
 
     # 今のやり方は, 数えた行のうち元のデータの行とそろえられた行だけで数える
@@ -2044,7 +2062,7 @@ def save_column_decision(
                 model[torch.from_numpy(keep)],
                 payoff_losses(chosen, part[keep].reset_index(drop=True),
                               decision, actual[keep]),
-                current["label"], better
+                current["label"], better, "current"
             ))
     where = f"損得の値が分かる{TRIVIAL_SPLITS[split]}の"
     for row in rows:
@@ -3007,6 +3025,40 @@ def head_rival(
     found = (name, head)
 
     return found
+
+
+def head_outputs(
+    head: nn.Module, x: torch.Tensor, batch_size: int, device: torch.device
+) -> torch.Tensor:
+    """
+    頭だけ学習したモデルに分割の配列を batch_size 件ずつ実験の機器で通し,
+    出力をつなぐ関数
+
+    Parameters
+    ----------
+    head: nn.Module
+        頭だけ学習したモデル (head_rival が返したもの)
+    x: torch.Tensor
+        分割の配列 (件数が先頭)
+    batch_size: int
+        1 度に通す件数
+    device: torch.device
+        実験の機器
+
+    Returns
+    ----------
+    output: torch.Tensor
+        CPU に置いた出力 (件数が先頭). 通した後のモデルは CPU に戻す
+    """
+    # 件が無くても 1 度は通して, 出力の形をそろえる
+    head.to(device).eval()
+    chunks = x.split(batch_size) if x.shape[0] else (x,)
+    with torch.no_grad():
+        parts = [feed(head, chunk.to(device)).cpu() for chunk in chunks]
+    head.cpu()
+    output = torch.cat(parts)
+
+    return output
 '''
 
 # 既製の重みを元に学ぶとき, 定義の確認の後 (出力先を作る前) に足す行
@@ -3072,8 +3124,10 @@ HEAD_APPLY = '''
     added = []
     if head is not None:
         split = "test" if "test" in dataset.frames else "valid"
-        with torch.no_grad():
-            added.append((head[0], feed(head[1], dataset.tensors(split)[0])))
+        added.append((head[0], head_outputs(
+            head[1], dataset.tensors(split)[0], int(cfg.data.batch_size),
+            experiment.device
+        ), "head"))
         del head
 '''
 MARK_TRAINABLE = "    # 作り方に合わせて学習するパラメータを決める"

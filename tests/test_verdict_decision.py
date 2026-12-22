@@ -136,8 +136,8 @@ def test_548_days_is_good() -> None:
     assert verdict.text == (
         "問題の設定で決めた損得で数えると、テスト用の 548 日の損は 174 "
         "でした。同じ 548 日で、いつも傘を持っていく場合の損は 414 でした。"
-        "モデルの答えどおりに行動した方が、損が小さくなります。比べた相手は"
-        " 2 つあり、この結果は最も手強い相手との比較です。"
+        "モデルの答えどおりに行動した方が、損が小さくなります。比べた相手の"
+        "うち、最も手強い相手と比べた結果です。"
     )
 
 
@@ -156,7 +156,7 @@ def test_hardest_rival_decides() -> None:
         assert verdict.text is not None
         assert "テスト用の 11 日の損は 10 でした。" in verdict.text
         assert verdict.text.endswith(
-            "比べた相手は 2 つあり、この結果は最も手強い相手との比較です。"
+            "比べた相手のうち、最も手強い相手と比べた結果です。"
         )
 
 
@@ -247,7 +247,7 @@ def test_reason_from_writer_is_unknown() -> None:
     assert decision_verdict([dict(ALWAYS_CARRY, reason=None)],
                             "test").level == "good"
     chosen = decision_verdict([blank, ALWAYS_CARRY], "test")
-    assert chosen.level == "good" and "比べた相手は" not in chosen.text
+    assert chosen.level == "good" and "比べた相手のうち" not in chosen.text
 
 
 def test_too_many_sums_is_unknown() -> None:
@@ -409,24 +409,28 @@ def test_untested_note_on_decision() -> None:
 def test_untested_chosen_on_decision() -> None:
     """
     損の差の表に, いつも同じ行動をとる場合でない相手もあれば, 今のやり方と
-    比べなかったときの見出しと文は, 比べた相手の数と名前を並べる
+    比べなかったときの見出しと文は, 比べた相手を種類ごとの呼び方で言う
+    (種類の無い古い行も, 名前が「いつも」で始まれば, いつも同じ行動を
+    とる場合にまとめる)
     """
     untested = evaluation("current_untested", [{
         "name": "空を見て決める", "question": "", "reason": "列が無い",
     }])
-    head = {**NEVER_CARRY, "trivial_name": "頭だけ学習したモデル"}
+    head = {**NEVER_CARRY, "trivial_name": "頭", "trivial_kind": "head"}
     verdict = verdict_of([
         evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY, head]),
         untested,
     ])
 
     assert verdict.level == "good"
-    assert verdict.title == "学習のスクリプトが選んだ相手を上回りました"
+    assert verdict.title == (
+        "いつも同じ行動をとる場合と、既製の特徴の上に頭だけ学習したモデルを"
+        "上回りました"
+    )
     assert verdict.text is not None
     assert (
-        "学習のスクリプトが選んだ 3 つの相手 (いつも傘を持っていく場合、"
-        "いつも傘を持っていかない場合、頭だけ学習したモデル) とだけ"
-        "比べています。" in verdict.text
+        "この判定は、いつも同じ行動をとる場合と、既製の特徴の上に頭だけ学習"
+        "したモデルとだけ比べています。" in verdict.text
     )
 
 

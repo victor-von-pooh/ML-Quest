@@ -199,23 +199,54 @@ DECISION_UNTESTED_TITLES: dict[VerdictLevel, str] = {
     "good": "いつも同じ行動をとる場合を上回りました",
 }
 
-# 常に同じ値か同じ行動を返す相手の名前の始まり (ML-Quest の雛形が付ける
-# 名前の決まり. 「常に「cat」を返すモデル」「いつも行動する場合」など)
+# 今のやり方と比べなかったときの, 常に同じ値か同じ行動を返す相手のまとめた
+# 呼び方 (判定の表と損の差の表. UNTESTED_TITLES と DECISION_UNTESTED_TITLES
+# の見出しの呼び方と同じ)
+UNTESTED_RIVAL = "常に同じ値を返すモデル"
+DECISION_UNTESTED_RIVAL = "いつも同じ行動をとる場合"
+
+# 判定の表と損の差の表の相手の行の種類 (trivial_kind) の値と, 判定の文と
+# 見出しでの呼び方. constant は常に同じ答えを返すモデル (損の差の表では
+# いつも同じ行動をとる場合. 呼び方は表ごとに渡す), current は今のやり方,
+# before は微調整の前のモデル, head は既製の特徴の上に頭だけ学習したモデル
+KIND_NAMES: dict[str, str] = {
+    "current": "今のやり方",
+    "before": "微調整の前のモデル",
+    "head": "既製の特徴の上に頭だけ学習したモデル",
+}
+
+# 見出しに並べる呼び方が長すぎるときの, 短い呼び方 (「<呼び方>など」に
+# する. 見出しは 1 行で読ませたいため)
+KIND_SHORT_NAMES: dict[str, str] = {
+    "current": "今のやり方",
+    "before": "微調整の前のモデル",
+    "head": "頭だけ学習したモデル",
+}
+
+# 見出しに相手の呼び方を全て並べる長さの上限 (文字の数)
+TITLE_NAMES_MAX = 40
+
+# 種類 (trivial_kind) の無い古い行で, 常に同じ値か同じ行動を返す相手と
+# みなす名前の始まり (ML-Quest の雛形が付けてきた名前の決まり. 「常に
+# 「cat」を返すモデル」「いつも行動する場合」など). 自分で書いた
+# スクリプトの行 (R35) に種類が無いときも, この見分け方を使う
 CONSTANT_HEADS = ("常に", "いつも")
 
 # 今のやり方と比べず, 常に同じ値か同じ行動を返す相手でない相手 (頭だけ学習
 # したモデル, 微調整の前のモデルなど) とも比べたときの, 何と比べたかの文と
-# 見出し. 相手を決まった言い回しで言い切ると, 実際に比べた相手と食い違う
-# ため, 比べた相手の数と名前を並べる (色は TITLES と同じ)
-CHOSEN_COMPARED = (
-    "この判定は、学習のスクリプトが選んだ {count} つの相手 ({names}) とだけ"
-    "比べています。"
-)
+# 見出し. {names} には色を決めた相手の呼び方を「と、」でつないで入れる.
+# 決まった言い回しで言い切ると, 実際に比べた相手と食い違うため. 相手の
+# 数は言わない (色は TITLES と同じ)
+CHOSEN_COMPARED = "この判定は、{names}とだけ比べています。"
 CHOSEN_TITLES: dict[VerdictLevel, str] = {
-    "bad": "学習のスクリプトが選んだ相手を明らかに下回りました",
-    "unclear": "学習のスクリプトが選んだ相手と差があるとは言えません",
-    "good": "学習のスクリプトが選んだ相手を上回りました",
+    "bad": "{names}を明らかに下回りました",
+    "unclear": "{names}と差があるとは言えません",
+    "good": "{names}を上回りました",
 }
+
+# 相手が 2 つ以上のときに判定の文に足す文 (相手の数は言わない. 数を
+# 入れると, 相手が増えたときに文の形が崩れるため)
+HARDEST_NOTE = "比べた相手のうち、最も手強い相手と比べた結果です。"
 
 # 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
 # (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
@@ -648,9 +679,9 @@ def judge_classification(
     if level == "good":
         text = f"{where}{name} ({shown}) を上回りました。"
     elif level == "bad":
-        text = f"{where}{name}でも {shown} 当たります。"
+        text = f"{where}{particle_ready(name)}でも {shown} 当たります。"
     else:
-        text = f"{where}{name}は {shown} です。"
+        text = f"{where}{particle_ready(name)}は {shown} です。"
     if rate is not None:
         text += REPORTED_NOTE
     verdict = judged(level, text, p_value, split, n)
@@ -705,7 +736,8 @@ def judge_regression(
 
     # 数を入れた 1 文
     mean = f"常に平均値 ({answer}) " if answer is not None else "常に平均値"
-    rival = name if name is not None else f"{mean}を返すモデル"
+    rival = particle_ready(name if name is not None
+                           else f"{mean}を返すモデル")
     text = (
         f"{SPLIT_LABELS[split]}の {n:,} 行のうち、{rival}より誤差が"
         f"小さい行が {better:,} 行、大きい行が {worse:,} 行でした。"
@@ -994,8 +1026,10 @@ def trivial_verdict(
         or len(evaluation.rows) != evaluation.total_rows
     ):
         return unknown(BAD_SHAPE)
-    compared, titles = compared_rivals(evaluation.rows, UNTESTED_COMPARED,
-                                       UNTESTED_TITLES)
+    compared, titles = compared_rivals(
+        deciding_rows(evaluation.rows), UNTESTED_COMPARED, UNTESTED_TITLES,
+        UNTESTED_RIVAL
+    )
     verdict = with_untested(
         table_verdict(evaluation.rows, split), by_name, split, compared,
         titles
@@ -1006,48 +1040,131 @@ def trivial_verdict(
 
 def compared_rivals(
     rows: list[dict[str, Any]], compared: str,
-    titles: dict[VerdictLevel, str]
+    titles: dict[VerdictLevel, str], constant: str
 ) -> tuple[str, dict[VerdictLevel, str]]:
     """
-    表の行の相手から, 今のやり方と比べなかったときの, 何と比べたかの文と
+    色を決めた相手から, 今のやり方と比べなかったときの, 何と比べたかの文と
     見出しを選ぶ関数
 
     Parameters
     ----------
     rows: list[dict[str, Any]]
-        判定の表か損の差の表の行
+        色を決めた行 (判定の表は deciding_rows. 損の差の表は全ての行)
     compared: str
         相手が常に同じ値か同じ行動を返すものだけのときの文
     titles: dict[VerdictLevel, str]
         相手が常に同じ値か同じ行動を返すものだけのときの見出し
+    constant: str
+        常に同じ値か同じ行動を返す相手のまとめた呼び方
 
     Returns
     ----------
     found: tuple[str, dict[VerdictLevel, str]]
         相手が常に同じ値か同じ行動を返すものだけなら compared と titles.
-        他の相手もあれば, 相手の数と名前 (表に書いた順. 重なりなし) を
-        入れた CHOSEN_COMPARED と CHOSEN_TITLES
+        他の相手もあれば, 相手の呼び方 (rival_names. 表に出た順. 重なり
+        なし) を入れた CHOSEN_COMPARED と CHOSEN_TITLES
     """
-    # 相手の名前と, 常に同じ答えを返す相手か (答えを書いた行と, 名前が
-    # CONSTANT_HEADS で始まる行)
-    names: dict[str, bool] = {}
+    names, shorts = rival_names(rows, constant)
+    if all(name == constant for name in names):
+        found = (compared, titles)
+        return found
+    joined = "と、".join(names)
+    shown = joined
+    if len(joined) > TITLE_NAMES_MAX:
+        first = next(short for name, short in zip(names, shorts)
+                     if name != constant)
+        shown = f"{first}など"
+    found = (
+        CHOSEN_COMPARED.format(names=particle_ready(joined)),
+        {level: title.format(names=particle_ready(shown))
+         for level, title in CHOSEN_TITLES.items()},
+    )
+
+    return found
+
+
+def rival_names(
+    rows: list[dict[str, Any]], constant: str
+) -> tuple[list[str], list[str]]:
+    """
+    行の相手を, 種類 (trivial_kind) ごとの呼び方にする関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        判定の表か損の差の表の行
+    constant: str
+        常に同じ値か同じ行動を返す相手のまとめた呼び方
+
+    Returns
+    ----------
+    found: tuple[list[str], list[str]]
+        相手の呼び方と, 見出しに使う短い呼び方の並び (表に出た順. 重なり
+        なし). 種類のある行は KIND_NAMES の呼び方 (constant はまとめた
+        呼び方). 種類の無い古い行は, 答え (trivial_answer) を書いた行か,
+        名前が CONSTANT_HEADS で始まる行をまとめた呼び方にし, 他は名前の
+        まま. 知らない種類の行も名前のまま
+    """
+    names: list[str] = []
+    shorts: list[str] = []
     for row in rows:
         if not isinstance(row, dict):
             continue
         raw = row.get("trivial_name")
         name = raw.strip() if isinstance(raw, str) else ""
-        answer = answer_text(row.get("trivial_answer"))
-        if not name:
-            if answer is None:
-                continue
-            name = f"常に「{answer}」を返すモデル"
-        constant = answer is not None or name.startswith(CONSTANT_HEADS)
-        names[name] = names.get(name, True) and constant
-    if all(names.values()):
-        found = (compared, titles)
-        return found
-    text = CHOSEN_COMPARED.format(count=len(names), names="、".join(names))
-    found = (text, CHOSEN_TITLES)
+        kind = row.get("trivial_kind")
+        if kind == "constant":
+            name, short = constant, constant
+        elif isinstance(kind, str) and kind in KIND_NAMES:
+            name, short = KIND_NAMES[kind], KIND_SHORT_NAMES[kind]
+        elif (
+            answer_text(row.get("trivial_answer")) is not None
+            or name.startswith(CONSTANT_HEADS)
+        ):
+            name, short = constant, constant
+        elif not name:
+            continue
+        else:
+            short = name
+        if name not in names:
+            names.append(name)
+            shorts.append(short)
+    found = (names, shorts)
+
+    return found
+
+
+def deciding_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    trivial_<分割> の表の行のうち, 色を決める行を選ぶ関数 (table_verdict と
+    同じ分け方)
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        評価の行
+
+    Returns
+    ----------
+    found: list[dict[str, Any]]
+        選んだ指標 (mae, rmse, loss) の行で判定するなら, その行と, metric
+        の無い行の問題で答えた今のやり方の行. accuracy の行と, 指標の行で
+        判定できないときは metric の無い行
+    """
+    plain = [row for row in rows if not present(row, "metric")]
+    entries = metric_rows_of(rows)
+    if (
+        not entries or entries[0].metric == "accuracy"
+        or any(entry.diff_mean is not None
+               and entry.rows < MIN_METRIC_ROWS for entry in entries)
+        or not any(result is not None for result in
+                   map(judge_column, by_column(entries).values()))
+    ):
+        return plain
+    found = [row for row in rows if present(row, "metric")] + [
+        row for row in plain
+        if present(row, "trivial_error") or present(row, "trivial_rate")
+    ]
 
     return found
 
@@ -1127,7 +1244,8 @@ def decision_of(
     else:
         compared, titles = compared_rivals(
             evaluation.rows, DECISION_UNTESTED_COMPARED,
-            DECISION_UNTESTED_TITLES
+            DECISION_UNTESTED_TITLES,
+            DECISION_UNTESTED_RIVAL
         )
         verdict = with_untested(
             decision_verdict(evaluation.rows, split), by_name, split,
@@ -1311,7 +1429,8 @@ def judge_diffs(
             side = "より悪い値でした"
         levels.append(level)
         lines.append(
-            f"{where}で数えた{label}は {value:.4g} で、{name}{shown}{side}。"
+            f"{where}で数えた{label}は {value:.4g} で、"
+            f"{f'{name}{shown}' if shown else particle_ready(name)}{side}。"
         )
     if not levels:
         return unknown(BAD_SHAPE)
@@ -1431,8 +1550,7 @@ def hardest(rows: list[dict[str, Any]], split: str) -> Verdict:
     chosen = judged_rows[uppers.index(max(uppers))][1]
     if len(judged_rows) > 1:
         chosen = replace(
-            chosen, text=f"{chosen.text}比べた {len(judged_rows)} つの相手の"
-            "うち、最も手強い相手と比べた結果です。"
+            chosen, text=f"{chosen.text}{HARDEST_NOTE}"
         )
 
     return chosen
@@ -1787,7 +1905,7 @@ def particle_ready(name: str) -> str:
     text: str
         括弧か英数字で終わる名前は後ろに空白を置いた名前
     """
-    text = f"{name} " if name[-1:].isascii() else name
+    text = f"{name} " if name[-1:].isascii() or name[-1:] == "）" else name
 
     return text
 
@@ -1862,7 +1980,7 @@ def single_column_text(
     else:
         text += f"{rival}は {shown} で、差があるとは言えません。"
     if count > 1:
-        text += f"比べた {count} つの相手のうち、最も手強い相手と比べた結果です。"
+        text += HARDEST_NOTE
 
     return text
 
@@ -2405,7 +2523,7 @@ def decision_line(
     # 数えた所, 数え方, 相手の名前 (無ければ分割の名前, 行, 比べる相手)
     where = text_of(row, "where") or f"{SPLIT_LABELS.get(split, split)}の"
     unit = text_of(row, "unit") or "行"
-    rival = text_of(row, "trivial_name") or "比べる相手"
+    rival = particle_ready(text_of(row, "trivial_name") or "比べる相手")
     noun, good_side, bad_side = DECISION_WORDS[better]
     count = f"{rows:,} {unit}"
     text = (
@@ -2523,8 +2641,7 @@ def decision_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     chosen = judged_rows[tails.index(max(tails))][0]
     if len(judged_rows) > 1:
         chosen = replace(
-            chosen, text=f"{chosen.text}比べた相手は {len(judged_rows)} つ"
-            "あり、この結果は最も手強い相手との比較です。"
+            chosen, text=f"{chosen.text}{HARDEST_NOTE}"
         )
 
     return chosen

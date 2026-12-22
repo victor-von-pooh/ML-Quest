@@ -60,9 +60,9 @@ OUTPUT_PORTS = (
 # - apply_method(model, spec, base_dir, cfg, experiment, dataset, state):
 #   学習するパラメータの範囲と初期値の決め方. spec は実験にコピーした定義,
 #   base_dir は定義の中の相対の参照 (外部の重みなど) の起点. 返すのは判定
-#   の表に足す相手 (名前 name, 1 件ごとの数 values, 比べる正解の列 column)
-#   の並び (微調整の前のモデルを, 骨の ModelCaller と count_items で学習の
-#   前に数えた値. ModelCaller は分割ごとの予測を控えるので持ち越さない)
+#   の表に足す相手 (名前 name, 判定に使う分割の予測を控えた骨の
+#   SavedCaller の caller, 比べる正解の列 column, 判定の表の trivial_kind
+#   の値 kind) の並び. ModelCaller は分割ごとの予測を控えるので持ち越さない
 METHOD_PORTS = ("check_method", "apply_method")
 
 # 出力の部品: クラス. 出力はクラスごとの logits, 正解はクラスの番号
@@ -496,7 +496,8 @@ def plain_rows(
     state: dict
         target_state の値
     added: list
-        作り方の部品の apply_method が返した相手 (name, caller, column)
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
 
     Returns
     ----------
@@ -513,6 +514,7 @@ def plain_rows(
         "rows": int(hits.shape[0]), "correct": int(hits.sum()),
         "trivial_correct": int(rival_hits.sum()),
         "trivial_answer": class_label(state["mode"], state["classes"]),
+        "trivial_kind": "constant",
     }]
 
     # 足した相手 (同じ件で数える)
@@ -523,6 +525,7 @@ def plain_rows(
             "rows": int(hits.shape[0]), "correct": int(hits.sum()),
             "trivial_correct": int(rival_hits.sum()),
             "trivial_answer": None, "trivial_name": item["name"],
+            "trivial_kind": item["kind"],
         })
 
     return rows
@@ -1076,7 +1079,8 @@ def plain_rows(
     state: dict
         target_state の値
     added: list
-        作り方の部品の apply_method が返した相手 (name, caller, column)
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
 
     Returns
     ----------
@@ -1103,6 +1107,7 @@ def plain_rows(
             "worse_rows": int((model > trivial).sum()),
             "trivial_answer": answer,
             "trivial_name": f"常に列ごとの平均値 ({answer}) を返すモデル",
+            "trivial_kind": "constant",
         })
         return [*rows, *added_rows(error, dataset, split, state, added)]
     for item in rivals(state):
@@ -1112,6 +1117,7 @@ def plain_rows(
             "better_rows": int((error[:, 0] < rival[:, 0]).sum()),
             "worse_rows": int((error[:, 0] > rival[:, 0]).sum()),
             "trivial_answer": item["answer"], "trivial_name": item["name"],
+            "trivial_kind": "constant",
         })
 
     return [*rows, *added_rows(error, dataset, split, state, added)]
@@ -1134,7 +1140,8 @@ def added_rows(
     state: dict
         target_state の値
     added: list
-        作り方の部品の apply_method が返した相手 (name, caller, column)
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
 
     Returns
     ----------
@@ -1152,6 +1159,7 @@ def added_rows(
             "better_rows": int((model < trivial).sum()),
             "worse_rows": int((model > trivial).sum()),
             "trivial_answer": None, "trivial_name": item["name"],
+            "trivial_kind": item["kind"],
         })
 
     return rows
@@ -1489,8 +1497,9 @@ def head_added(
     Returns
     ----------
     added: list[dict]
-        相手 (name, caller, column) の 1 つ. caller は判定に使う分割の
-        予測を控えた SavedCaller. 相手にしなければ空
+        相手 (name, caller, column, kind) の 1 つ. caller は判定に使う
+        分割の予測を控えた SavedCaller, kind は判定の表の trivial_kind の
+        値. 相手にしなければ空
     """
     # 学習は骨の Step と同じ loss で, 正解は骨が loss に渡す形
     added: list[dict] = []
@@ -1504,7 +1513,8 @@ def head_added(
     caller = ModelCaller(head[1], state, experiment.device,
                          cfg.data.batch_size)
     saved = SavedCaller(caller, dataset, verdict_split(dataset))
-    added = [{"name": head[0], "caller": saved, "column": None}]
+    added = [{"name": head[0], "caller": saved, "column": None,
+              "kind": "head"}]
 
     return added
 
@@ -1537,8 +1547,9 @@ def before_rival(
     Returns
     ----------
     added: list[dict]
-        相手 (name, caller, column) の 1 つ. caller は判定に使う分割の
-        予測を控えた SavedCaller. 相手にしなければ空
+        相手 (name, caller, column, kind) の 1 つ. caller は判定に使う
+        分割の予測を控えた SavedCaller, kind は判定の表の trivial_kind の
+        値. 相手にしなければ空
     """
     # 相手にしない場合は理由を 1 行
     added: list[dict] = []
@@ -1556,7 +1567,7 @@ def before_rival(
     saved = SavedCaller(caller, dataset, verdict_split(dataset))
     names = weights_names(spec, based)
     added = [{"name": f"微調整の前の既製のモデル ({names})",
-              "caller": saved, "column": None}]
+              "caller": saved, "column": None, "kind": "before"}]
     experiment.logger.info(
         f"微調整の前の既製のモデル ({names}) を比べる相手にします"
     )
@@ -1993,7 +2004,7 @@ def value_code(problem: dict, stages: dict) -> str:
     return code
 
 
-def scratch_code(problem: dict) -> str:
+def scratch_code(problem: dict, output: str) -> str:
     """
     作り方の部品「一から学ぶ」の, 学習のスクリプトに書くコードを作る関数
 
@@ -2001,6 +2012,8 @@ def scratch_code(problem: dict) -> str:
     ----------
     problem: dict
         問題の設定 (作り方)
+    output: str
+        出力の部品の識別子 (使わない. 作り方の部品の口をそろえるため)
 
     Returns
     ----------
@@ -2015,18 +2028,22 @@ def scratch_code(problem: dict) -> str:
     return code
 
 
-def based_code(problem: dict) -> str:
+def based_code(problem: dict, output: str) -> str:
     """
     作り方の部品「既製の重みを元に学ぶ」の, 学習のスクリプトに書くコードを
     作る関数
 
     学習する範囲を決める関数は今の雛形 (skeleton.py の BASED_STEP) と同じ
-    ものを書き, 決まった口と微調整の前のモデルを数える関数を続ける
+    ものを書き, 決まった口と微調整の前のモデルを数える関数を続ける. 頭だけ
+    学習したモデルは, 今の雛形と同じく分類 (出力の部品がクラス) で, 作り方が
+    一部か全体の微調整のときだけ作る
 
     Parameters
     ----------
     problem: dict
         問題の設定 (作り方)
+    output: str
+        出力の部品の識別子 (ASSEMBLY_OUTPUTS の id)
 
     Returns
     ----------
@@ -2034,7 +2051,8 @@ def based_code(problem: dict) -> str:
         部品の決まった口を定めるコード
     """
     method = active_value(problem, f"{PART}.method")
-    code = based_step(method, method != "head") + BASED_PORTS
+    rival = method != "head" and output == "class"
+    code = based_step(method, rival) + BASED_PORTS
 
     return code
 

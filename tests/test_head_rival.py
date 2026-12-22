@@ -77,6 +77,27 @@ def head_rows(run: Path) -> list[dict]:
     return rows
 
 
+def all_rows(run: Path) -> list[dict]:
+    """
+    判定の表の全ての行を返す関数
+
+    Parameters
+    ----------
+    run: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    rows: list[dict]
+        表に書いた順の行
+    """
+    tables = sorted((run / "evaluations").glob("trivial_*.json"))
+    assert len(tables) == 1
+    rows = json.loads(tables[0].read_text(encoding="utf-8"))["rows"]
+
+    return rows
+
+
 def conv_spec(spec: dict, project: Path, torch: Any) -> None:
     """
     図形の定義の畳み込みに, 手元に保存した重みを外部の重みとして読ませ,
@@ -111,7 +132,8 @@ def conv_spec(spec: dict, project: Path, torch: Any) -> None:
 def check_rows(run: Path, method: str) -> None:
     """
     一部か全体の微調整なら, 判定の表に頭だけ学習したモデルの行 (指標の
-    無い行と指標のある行) があり, 頭だけ学習なら無いことを確かめる関数
+    無い行と指標のある行. 相手の種類は head) があり, 頭だけ学習なら無い
+    ことを確かめる関数. 他の相手の行の種類は constant
 
     Parameters
     ----------
@@ -138,6 +160,9 @@ def check_rows(run: Path, method: str) -> None:
     assert metric["diff_sd"] is not None
     assert f"{plain['trivial_name']} を比べる相手にします" in log
     assert SAVED_LINE in log
+    kinds = [row["trivial_kind"] for row in all_rows(run)]
+    assert kinds.count("head") == 2
+    assert set(kinds) == {"constant", "head"}
 
 
 @pytest.mark.parametrize("method", ("head", "partial", "finetune"))
@@ -442,12 +467,16 @@ def test_decision_has_head(tmp_path: Path) -> None:
     rival = torch.tensor([[0.0, 3.0], [0.0, 3.0], [3.0, 0.0]])
     experiment = fake_experiment(tmp_path / "run")
     module.save_decision(experiment, "test", probability, y,
-                         ["circle", "square"], None, [("頭だけ", rival)])
+                         ["circle", "square"], None,
+                         [("頭だけ", rival, "head")])
     rows = json.loads((tmp_path / "run" / "evaluations" /
                        "decision_test.json").read_text(
         encoding="utf-8"))["rows"]
     found = rows[-1]
     assert found["trivial_name"] == "頭だけ"
+    assert [row["trivial_kind"] for row in rows] == [
+        "constant", "constant", "head"
+    ]
 
     # モデルは 3 行目だけ空振り (損 1). 相手は 1 行目を見逃し (損 5), 3 行目
     # を空振り (損 1)
@@ -506,4 +535,7 @@ def test_assembly_head_rival(tmp_path: Path, method: str) -> None:
     assert len(plain) == 1 and plain[0]["trivial_answer"] is None
     assert 0 <= plain[0]["trivial_correct"] <= plain[0]["rows"]
     assert [row["metric"] for row in rows if row.get("metric")] == ["loss"]
+    kinds = [row["trivial_kind"] for row in all_rows(run)]
+    assert kinds.count("head") == 2
+    assert set(kinds) == {"constant", "head"}
     assert SAVED_LINE in log

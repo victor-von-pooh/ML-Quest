@@ -414,7 +414,8 @@ def column_names(dataset: Dataset, count: int) -> list[str]:
 
 
 def metric_row(
-    model_values: tuple, rival_values: tuple, column: str, rival: str
+    model_values: tuple, rival_values: tuple, column: str, rival: str,
+    kind: str
 ) -> dict:
     """
     モデルと比べる相手の 1 件ごとの分子と分母から, 判定の表の 1 行 (正解の
@@ -430,13 +431,15 @@ def metric_row(
         正解の列の名前
     rival: str
         比べる相手の名前
+    kind: str
+        比べる相手の種類 (constant, current, before, head)
 
     Returns
     ----------
     row: dict
         指標, 列, モデルと相手の値 (出力の部品の metric_value), 1 件ごとの
         数 (分子 / 分母) の差 (モデル - 相手) の平均と標準偏差 (1 件なら
-        None), 件数, 相手の名前
+        None), 件数, 相手の名前と種類
     """
     # 1 件ごとの数は分子 / 分母 (件の平均の指標は分母が 1)
     diff = (model_values[0] / model_values[1]
@@ -451,6 +454,7 @@ def metric_row(
         "diff_mean": float(diff.mean()),
         "diff_sd": float(diff.std(ddof=1)) if diff.size > 1 else None,
         "rows": int(diff.size), "trivial_name": rival,
+        "trivial_kind": kind,
     }
 
     return row
@@ -474,13 +478,14 @@ def metric_rows(
     state: dict
         出力の部品の target_state の値
     added: list
-        作り方の部品の apply_method が返した相手 (name, caller, column)
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
 
     Returns
     ----------
     rows: list[dict]
-        正解の列ごとに, 出力の部品の rivals の順, 続けて added の順の行
-        (件が無ければ空)
+        正解の列ごとに, 出力の部品の rivals の順 (相手の種類は常に同じ
+        答えを返す constant), 続けて added の順の行 (件が無ければ空)
     """
     # 件が無ければ空
     rows: list[dict] = []
@@ -492,18 +497,19 @@ def metric_rows(
     model_values = count_items(caller, dataset, split, TRIVIAL_METRIC, state)
     extras = row_extras(caller.predictions(dataset, split), y, state)
     found = [
-        (item["name"], item["column"],
+        (item["name"], item["column"], kind,
          count_items(item["caller"], dataset, split, TRIVIAL_METRIC, state))
-        for item in [*rivals(state), *added]
+        for item, kind in [*((item, "constant") for item in rivals(state)),
+                           *((item, item["kind"]) for item in added)]
     ]
     names = column_names(dataset, model_values[0].shape[1])
     rows = [
         {**metric_row(
             (model_values[0][:, index], model_values[1][:, index]),
-            (values[0][:, index], values[1][:, index]), column, name
+            (values[0][:, index], values[1][:, index]), column, name, kind
         ), **extras}
         for index, column in enumerate(names)
-        for name, place, values in found if place in (None, index)
+        for name, place, kind, values in found if place in (None, index)
     ]
 
     return rows
@@ -911,7 +917,7 @@ def compose_script(
     )
     script = (head + metric_constants(stages["training"]["metric"])
               + FEED + ENTRIES + output["code"](problem, stages)
-              + method["code"](problem) + tail)
+              + method["code"](problem, output["id"]) + tail)
 
     return script
 

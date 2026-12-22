@@ -355,7 +355,7 @@ def test_verdict_hardest_rival() -> None:
     assert "のうち、常に 0 を返すモデルより誤差が小さい行が 120 行" in (
         verdict.text or ""
     )
-    assert "比べた 3 つの相手のうち、最も手強い相手と比べた結果です。" in (
+    assert "比べた相手のうち、最も手強い相手と比べた結果です。" in (
         verdict.text or ""
     )
 
@@ -369,7 +369,7 @@ def test_verdict_hardest_rival() -> None:
     verdict = verdict_of([table("trivial_test", "test", rows)])
     assert verdict.level == "unclear"
     # 同じ行で数えた相手は, 名前があっても同じ行の数だと添える
-    assert "同じ 100 行で、今のやり方 (前の日と同じ)は 88.0% です。" in (
+    assert "同じ 100 行で、今のやり方 (前の日と同じ) は 88.0% です。" in (
         verdict.text or ""
     )
 
@@ -381,6 +381,29 @@ def test_verdict_hardest_rival() -> None:
     assert verdict_of(
         [table("trivial_test", "test", [{"rows": 12}])]
     ).reason == BAD_SHAPE
+
+
+def test_name_ends_with_parenthesis() -> None:
+    """
+    括弧で終わる相手の名前の後ろに空白を置き, 助詞が括弧に続かないことを
+    確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    name = "既製の特徴の上に頭だけ学習したモデル (backbone: whisper-tiny)"
+    verdict = verdict_from_row({
+        "rows": 12, "correct": 8, "trivial_correct": 11,
+        "trivial_name": name,
+    }, "test")
+    assert verdict.text is not None
+    assert f"{name} でも 91.7% 当たります。" in verdict.text
+    assert ")でも" not in verdict.text
 
 
 def test_verdict_reported_rival() -> None:
@@ -409,7 +432,7 @@ def test_verdict_reported_rival() -> None:
     assert verdict.text == (
         "テスト用の 45 行で、accuracy は 64.4% (29/45) でした。今のやり方でも 97.0% "
         "当たります。今のやり方の値は別のデータで数えたので、目安です。"
-        "比べた 2 つの相手のうち、最も手強い相手と比べた結果です。"
+        "比べた相手のうち、最も手強い相手と比べた結果です。"
     )
 
     # 分類: 今のやり方の値を上回れば, 文に目安であることを添えて緑
