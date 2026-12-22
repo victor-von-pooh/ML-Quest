@@ -3,6 +3,7 @@ from string import Template
 from typing import Callable, Optional
 
 from ml_quest.handoff import describe
+from ml_quest.loaders import add_train_loader
 from ml_quest.model_names import ITEM_INPUT, SCORE_OUTPUT, USER_INPUT
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import PART
@@ -1167,7 +1168,8 @@ def pair_loader(
                if name in frame]
     pairs = TensorDataset(*[torch.tensor(frame[name].to_numpy())
                             for name in columns])
-    loader = DataLoader(pairs, batch_size=batch_size, shuffle=shuffle)
+    loader = (make_train_loader(pairs, batch_size) if shuffle
+              else DataLoader(pairs, batch_size=batch_size))
 
     return loader
 
@@ -1660,6 +1662,7 @@ def rank_script(problem: dict, literal: Callable) -> str:
     made = ("並べるもの: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
     script = head + Template(RANK_MAIN).substitute(predict_log=made)
+    script = add_train_loader(script)
 
     return script
 

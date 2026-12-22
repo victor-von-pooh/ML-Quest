@@ -3,6 +3,7 @@ from string import Template
 from typing import Callable, Optional
 
 from ml_quest.handoff import describe
+from ml_quest.loaders import add_train_loader
 from ml_quest.names import GROUP_STABILITY_NAMES
 from ml_quest.model_names import (
     EMBEDDING_OUTPUT, FEATURE_INPUT, SIMILARITY_OUTPUT
@@ -1350,11 +1351,10 @@ def main() -> None:
     )
     train_x = torch.tensor(features[train])
     valid_x = torch.tensor(features[valid])
-    # 最後のバッチが 1 行だけなら削除する (対照学習の負例が無いため)
-    train_loader = DataLoader(
-        TensorDataset(train_x), batch_size=cfg.data.batch_size, shuffle=True,
-        drop_last=len(train_x) % cfg.data.batch_size == 1
-    )
+    # 最後のバッチが 1 行だけなら捨てる (対照学習の負例が無いため.
+    # make_train_loader)
+    train_loader = make_train_loader(TensorDataset(train_x),
+                                     cfg.data.batch_size)
     valid_loader = DataLoader(TensorDataset(valid_x),
                               batch_size=cfg.data.batch_size, shuffle=False)
 
@@ -1543,6 +1543,7 @@ def group_script(problem: dict, literal: Callable) -> str:
     made = ("まとめるもの: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
     script = head + Template(GROUP_MAIN).substitute(predict_log=made)
+    script = add_train_loader(script)
 
     return script
 

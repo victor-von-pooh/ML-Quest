@@ -3,6 +3,7 @@ from string import Template
 from typing import Callable, Optional
 
 from ml_quest.handoff import describe, uplift_learner
+from ml_quest.loaders import add_train_loader
 from ml_quest.model_names import (
     CONTROL_OUTPUT, FEATURE_INPUT, OUTCOME_OUTPUT, TREATED_OUTPUT
 )
@@ -697,7 +698,8 @@ def loader_of(part: dict, effect: dict, batch_size: int,
         y = (y - effect["scale"]["mean"]) / effect["scale"]["std"]
     tensors = TensorDataset(torch.tensor(part["x"]), torch.tensor(part["t"]),
                             torch.tensor(y, dtype=torch.float32))
-    loader = DataLoader(tensors, batch_size=batch_size, shuffle=shuffle)
+    loader = (make_train_loader(tensors, batch_size) if shuffle
+              else DataLoader(tensors, batch_size=batch_size))
 
     return loader
 
@@ -1290,6 +1292,7 @@ def uplift_script(problem: dict, literal: Callable) -> str:
     made = ("効果: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
     script = head + Template(UPLIFT_MAIN).substitute(predict_log=made)
+    script = add_train_loader(script)
 
     return script
 

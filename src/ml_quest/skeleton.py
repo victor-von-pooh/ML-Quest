@@ -49,6 +49,7 @@ from ml_quest.items_skeleton import (
     ITEMS_LIBRARIES, dataset_place, items_config, items_name, items_readme,
     items_script, origin_lines
 )
+from ml_quest.loaders import add_train_loader
 from ml_quest.policy_skeleton import (
     POLICY_LIBRARIES, POLICY_MODEL, policy_config, policy_env, policy_name,
     policy_readme, policy_script
@@ -2923,9 +2924,8 @@ def train_head(
         [param for param in head.parameters() if param.requires_grad],
         lr=HEAD_LR
     )
-    loader = DataLoader(
-        TensorDataset(*train, torch.arange(len(train[0]))),
-        batch_size=batch_size, shuffle=True,
+    loader = make_train_loader(
+        TensorDataset(*train, torch.arange(len(train[0]))), batch_size,
         generator=torch.Generator().manual_seed(int(cfg.experiment.seed))
     )
     best, best_epoch, waited, epoch = float("inf"), 0, 0, 0
@@ -3284,9 +3284,8 @@ def main() -> None:
     x_train, y_train = dataset.tensors("train")
     x_valid, y_valid = dataset.tensors("valid")
 $scale_lines
-    train_loader = DataLoader(
-        TensorDataset(x_train, $train_target),
-        batch_size=cfg.data.batch_size, shuffle=True
+    train_loader = make_train_loader(
+        TensorDataset(x_train, $train_target), cfg.data.batch_size
     )
     valid_loader = DataLoader(
         TensorDataset(x_valid, $valid_target),
@@ -4134,6 +4133,7 @@ def training_script(
     script = (head + metric_constants(metric) + METRIC_COMMON + rows + FEED
               + body)
     script += tail
+    script = add_train_loader(script)
 
     return script
 

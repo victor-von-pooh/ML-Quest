@@ -3,6 +3,7 @@ from string import Template
 from typing import Callable, Optional
 
 from ml_quest.handoff import describe
+from ml_quest.loaders import add_train_loader
 from ml_quest.model_names import FEATURE_INPUT, UNITS_OUTPUT
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import PART, PRICE_ASSIGNED
@@ -770,7 +771,8 @@ def loader_of(part: dict, batch_size: int, shuffle: bool) -> DataLoader:
         torch.tensor(part["x"]),
         torch.tensor(part["y"], dtype=torch.float32)
     )
-    loader = DataLoader(tensors, batch_size=batch_size, shuffle=shuffle)
+    loader = (make_train_loader(tensors, batch_size) if shuffle
+              else DataLoader(tensors, batch_size=batch_size))
 
     return loader
 
@@ -1657,6 +1659,7 @@ def price_script(problem: dict, literal: Callable) -> str:
     made = ("予測: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
     script = head + Template(PRICE_MAIN).substitute(predict_log=made)
+    script = add_train_loader(script)
 
     return script
 

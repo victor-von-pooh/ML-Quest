@@ -3,6 +3,7 @@ from string import Template
 from typing import Callable, Optional
 
 from ml_quest.handoff import describe
+from ml_quest.loaders import add_train_loader
 from ml_quest.model_names import FEATURE_INPUT, RECON_OUTPUT
 from ml_quest.names import DECISION_FIELD_NAMES
 from ml_quest.problem import active_value, get_value
@@ -781,8 +782,8 @@ def anomaly_loaders(
     train_x = torch.tensor(splits["train"]["x"])
     part = splits["valid"]
     normal = torch.tensor(part["x"][part["y"] == 0])
-    train_loader = DataLoader(TensorDataset(train_x),
-                              batch_size=cfg.data.batch_size, shuffle=True)
+    train_loader = make_train_loader(TensorDataset(train_x),
+                                     cfg.data.batch_size)
     valid_loader = DataLoader(TensorDataset(normal),
                               batch_size=cfg.data.batch_size)
     valid = (torch.tensor(part["x"]), part["y"])
@@ -1430,6 +1431,7 @@ def anomaly_script(problem: dict, literal: Callable) -> str:
     script = head + Template(ANOMALY_MAIN).substitute(
         predict_log=made, capacity_name=CAPACITY_NAME
     )
+    script = add_train_loader(script)
 
     return script
 

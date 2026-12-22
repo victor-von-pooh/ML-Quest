@@ -3,6 +3,7 @@ from string import Template
 from typing import Callable, Optional
 
 from ml_quest.handoff import describe
+from ml_quest.loaders import add_train_loader
 from ml_quest.problem import active_value
 from ml_quest.questions import PART
 
@@ -1143,8 +1144,8 @@ def main() -> None:
         )
     train = (x_train,) if c_train is None else (x_train, c_train)
     valid = (x_valid,) if c_valid is None else (x_valid, c_valid)
-    train_loader = DataLoader(TensorDataset(*train),
-                              batch_size=cfg.data.batch_size, shuffle=True)
+    train_loader = make_train_loader(TensorDataset(*train),
+                                     cfg.data.batch_size)
     valid_loader = DataLoader(TensorDataset(*valid),
                               batch_size=cfg.data.batch_size)
 
@@ -1367,6 +1368,7 @@ def generate_script(problem: dict, literal: Callable) -> str:
     made = ("作るもの: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
     script = head + Template(GENERATE_MAIN).substitute(predict_log=made)
+    script = add_train_loader(script)
 
     return script
 
