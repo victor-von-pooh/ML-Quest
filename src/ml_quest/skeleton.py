@@ -854,7 +854,8 @@ def share_text(share: torch.Tensor, classes: list) -> str:
 
 def classification_metric_rows(
     dataset: Dataset, split: str, output: torch.Tensor, y: torch.Tensor,
-    y_train: torch.Tensor, current: Optional[dict]
+    y_train: torch.Tensor, current: Optional[dict],
+    added: Optional[list] = None
 ) -> list:
     """
     正解の列について, 選んだ指標で比べる相手と比べた評価の表の行を作る
@@ -874,15 +875,17 @@ def classification_metric_rows(
         学習用の分割のクラスの番号
     current: Optional[dict]
         save_trivial の current
+    added: Optional[list] = None
+        save_trivial の added (相手の名前と, 同じ分割の相手の出力の組)
 
     Returns
     ----------
     rows: list
         cross-entropy loss は常に学習用の割合を返すモデルの 1 行.
         accuracy は最頻値, 今のやり方 (比べられる場合), 問題で答えた
-        今のやり方 (テスト用だけ) の順の行. どの行にも, 今の行 (列を
-        まとめて数えた行) と同じ当てた数 (correct) を添える. 指標が
-        どちらでもなければ空
+        今のやり方 (テスト用だけ) の順の行. どちらの指標でも, 続けて
+        added の順の行. どの行にも, 今の行 (列をまとめて数えた行) と
+        同じ当てた数 (correct) を添える. 指標がどちらでもなければ空
     """
     # 正解の列の名前と, 予測の最も大きいクラス
     rows: list = []
@@ -892,19 +895,23 @@ def classification_metric_rows(
     classes = dataset.info.get("classes") or []
     pred = output.argmax(dim=1)
     correct = int((pred == y).sum())
+    ce = nn.CrossEntropyLoss(reduction="none")
 
-    # cross-entropy loss: 常に学習用の割合を返すモデルと比べる (学習用に
-    # 無いクラスの割合は, -log p が無限大にならない小さい値)
+    # cross-entropy loss: 常に学習用の割合を返すモデルと, 足した相手と比べる
+    # (学習用に無いクラスの割合は, -log p が無限大にならない小さい値)
     if TRIVIAL_METRIC == "loss":
         counts = torch.bincount(y_train, minlength=output.shape[1])
         share = counts.double() / counts.sum()
-        ce = nn.CrossEntropyLoss(reduction="none")
         row = metric_row(
             ce(output.double(), y), -share.clamp_min(1e-12).log()[y],
             column, f"常に学習用の割合{share_text(share, classes)}を"
             "返すモデル"
         )
         rows.append({**row, "correct": correct})
+        for name, rival in added or []:
+            row = metric_row(ce(output.double(), y), ce(rival.double(), y),
+                             column, name)
+            rows.append({**row, "correct": correct})
         return rows
 
     # accuracy: 最頻値と今のやり方 (そろえられた行だけ)
@@ -926,6 +933,12 @@ def classification_metric_rows(
     reported = (current or {}).get("reported")
     if reported is not None and split == "test":
         row = reported_row(hits, reported, column, current["name"])
+        rows.append({**row, "correct": correct})
+
+    # 足した相手 (同じ行で数えた出力)
+    for name, rival in added or []:
+        row = metric_row(hits, (rival.argmax(dim=1) == y).double(), column,
+                         name)
         rows.append({**row, "correct": correct})
 
     return rows
@@ -1157,11 +1170,11 @@ def evaluate_test(
 def save_trivial(
     model: nn.Module, dataset: Dataset, experiment: Experiment,
     y_train: torch.Tensor, center: float, scale: float,
-    current: Optional[dict] = None
+    current: Optional[dict] = None, added: Optional[list] = None
 ) -> None:
     """
     テスト用 (無ければ検証用) の分割で, モデルが当てた行の数と, 比べる
-    相手 (学習用の最頻値を常に返すモデルと, 問題の今のやり方) が
+    相手 (学習用の最頻値を常に返すモデル, 問題の今のやり方, 足した相手) が
     当てた行の数を, 結果の良し悪しの判定の表 (evaluations/trivial_<分割>
     .json. 1 行が 1 つの相手) に書く関数
 
@@ -1185,6 +1198,9 @@ def save_trivial(
         欠損). 問題で答えた今のやり方の accuracy と並べるなら, 名前 (name) と
         値 (reported). 比べないなら, 比べなかったこと (untested.
         save_untested が書く)
+    added: Optional[list] = None
+        足す相手の名前と, 同じ分割の相手の出力 (行の数, クラスの数) の組の
+        並び (一部か全体を微調整するときの, 頭だけ学習したモデル)
 
     Returns
     ----------
@@ -1201,7 +1217,8 @@ def save_trivial(
     pred = output.argmax(dim=1)
     probability = nn.Softmax(dim=1)(output)
     save_outcomes(experiment, split, pred, probability, y, classes)
-    save_decision(experiment, split, probability, y, classes, current)
+    save_decision(experiment, split, probability, y, classes, current,
+                  added)
 $column_decision    save_untested(experiment, split, current)
     rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
@@ -1231,13 +1248,22 @@ $column_decision    save_untested(experiment, split, current)
             "trivial_rate": float(reported), "trivial_answer": None,
             "trivial_name": current["name"],
         })
+
+    # 足した相手 (同じ行で数えた出力)
+    for name, rival in added or []:
+        rows.append({
+            "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
+            "trivial_correct": int((rival.argmax(dim=1) == y).sum()),
+            "trivial_answer": None, "trivial_name": name,
+        })
     rows += classification_metric_rows(dataset, split, output, y, y_train,
-                                       current)
+                                       current, added)
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルが当てた行の数と、比べる相手 "
-        "(学習用の最頻値を常に返すモデルと、今のやり方) が当てた行"
+        "(学習用の最頻値を常に返すモデル、今のやり方、既製の重みを元に"
+        "一部か全体を微調整するときは頭だけ学習したモデル) が当てた行"
         "の数。問題で答えた今のやり方の accuracy は trivial_rate。指標の"
         f"無い行は、1 行が 1 つの相手です。{METRIC_NOTE}"
     )
@@ -1414,15 +1440,17 @@ def decision_losses(act: torch.Tensor, actual: torch.Tensor) -> torch.Tensor:
 
 def save_decision(
     experiment: Experiment, split: str, probability: torch.Tensor,
-    y: torch.Tensor, classes: list, current: Optional[dict]
+    y: torch.Tensor, classes: list, current: Optional[dict],
+    added: Optional[list] = None
 ) -> None:
     """
     モデルの答えどおりに行動した損得と比べる相手の損得の差を, 損の差の
     表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
 
     行動は推論の段階と同じ境目 (THRESHOLD) で決める. 相手は, いつも行動
-    する場合, いつも行動しない場合と, 今のやり方 (比べられる場合. 元の
-    データの行とそろえられた行だけで数える). 損得が数で決まらないか, 2
+    する場合, いつも行動しない場合, 今のやり方 (比べられる場合. 元の
+    データの行とそろえられた行だけで数える), 足した相手 (相手の確率から
+    同じ境目で行動を決める). 損得が数で決まらないか, 2
     クラスで当たりのクラスがクラスに無いか, 行が無ければ書かない
 
     Parameters
@@ -1440,6 +1468,8 @@ def save_decision(
     current: Optional[dict]
         今のやり方 (分割ごとの選んだクラスの番号 splits と, 表に書く呼び方
         label)
+    added: Optional[list] = None
+        save_trivial の added (相手の名前と, 同じ分割の相手の出力の組)
 
     Returns
     ----------
@@ -1475,6 +1505,12 @@ def save_decision(
             model[keep], decision_losses(base == number, actual[keep]),
             current["label"], better
         ))
+
+    # 足した相手 (同じ行で数えた出力)
+    for name, rival in added or []:
+        chosen = act_rows(nn.Softmax(dim=1)(rival)[:, number])
+        rows.append(decision_row(model, decision_losses(chosen, actual),
+                                 name, better))
     kind = "損" if DECISION_COSTS["type"] == "triage" else "得"
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
@@ -2210,7 +2246,8 @@ def open_names(model: nn.Module, based: list[str]) -> list[str]:
 
 
 def set_trainable(
-    model: nn.Module, based: list[str], trainable: list[str]
+    model: nn.Module, based: list[str], trainable: list[str],
+    method: Optional[str] = None
 ) -> dict:
     """
     作り方に合わせて, 学習するパラメータ (requires_grad) を決める関数
@@ -2227,6 +2264,9 @@ def set_trainable(
     trainable: list[str]
         一部を微調整するときの学習するパラメータの名前の接頭辞 (空なら
         open_names)
+    method: Optional[str] = None
+        作り方 (None なら METHOD. 頭だけ学習したモデルを相手にするときは
+        head)
 
     Returns
     ----------
@@ -2236,8 +2276,9 @@ def set_trainable(
         パラメータにも当たらない名前の接頭辞 (unmatched)
     """
     # 名前の接頭辞は, 同じ名前かその下の名前に当たる
+    method = method or METHOD
     opened = []
-    if METHOD == "partial":
+    if method == "partial":
         opened = list(trainable) or open_names(model, based)
     inside = tuple(f"nodes.{name}." for name in based)
     used = set()
@@ -2245,7 +2286,7 @@ def set_trainable(
         hits = [name for name in opened
                 if key == name or key.startswith(f"{name}.")]
         used.update(hits)
-        if METHOD == "finetune":
+        if method == "finetune":
             param.requires_grad_(True)
         elif key.startswith(inside):
             param.requires_grad_(bool(hits))
@@ -2486,6 +2527,486 @@ def version_notes(dataset: Dataset) -> list[str]:
             )
 
     return notes
+
+
+# 一部か全体を微調整するとき, 同じ定義で本体を止めて頭だけ学習したモデル
+# を比べる相手にするか
+HEAD_RIVAL = $head_rival
+
+# 頭だけ学習したモデルの名前と, 頭の学習率 (作り方「既製の特徴の上に頭だけ
+# 学習」の config の基準と同じ学習率)
+HEAD_LABEL = $head_label
+HEAD_LR = 0.001
+
+# 本体の出力を控えて使い回すときの, 控えの大きさの上限 (バイト. 超えれば
+# 控えずに, エポックごとに本体に通す)
+HEAD_CACHE_BYTES = 2 ** 30
+
+# 相手の名前に添える, 読んだ重みの名前とノードの組の数の上限
+SHOWN_NODES = 3
+
+
+def weights_names(spec: Path, based: list[str]) -> str:
+    """
+    相手の名前に添える, 既製の重みを読むノードと読んだ重みの名前を作る関数
+
+    Parameters
+    ----------
+    spec: Path
+        モデルの定義
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    text: str
+        「ノード: 重みの名前」を「, 」でつないだ文字 (SHOWN_NODES まで).
+        重みの名前は, 外部の重みは保存場所かファイル, 引数で読む重みは
+        model_name などの名前. 手元のディレクトリはディレクトリの名前だけ
+    """
+    nodes = load_spec(spec).get("nodes") or {}
+    parts = []
+    for name in based[:SHOWN_NODES]:
+        node = nodes.get(name) or {}
+        params = node.get("params") or {}
+        weights = node.get("weights") or {}
+        found = (weights.get("hub") or weights.get("path")
+                 or params.get("model_name") or params.get("name")
+                 or node.get("unit"))
+        local = Path(str(found)).expanduser()
+        shown = local.name if local.is_absolute() else str(found)
+        parts.append(f"{name}: {shown}")
+    if len(based) > SHOWN_NODES:
+        parts.append(f"ほか {len(based) - SHOWN_NODES} 個")
+    text = ", ".join(parts)
+
+    return text
+
+
+def body_nodes(graph: nn.Module) -> list[str]:
+    """
+    止めた本体のノードの名前を返す関数
+
+    学習するパラメータを持たず, 入力が定義の入力か本体のノードだけのノード
+    (既製の重みを読むノードと, その出力の平均のようなパラメータの無い
+    ノード). 学習するパラメータを持つ頭と, 頭の後ろのノードは入らない
+
+    Parameters
+    ----------
+    graph: nn.Module
+        ML-ModelControl で組み立てたモデル
+
+    Returns
+    ----------
+    body: list[str]
+        本体のノードの名前 (計算の順)
+    """
+    body: list[str] = []
+    for name in graph.order:
+        learned = any(param.requires_grad
+                      for param in graph.nodes[name].parameters())
+        sources = [target[0] for targets in graph.connections[name].values()
+                   for target in targets]
+        if not learned and all(source in graph.input_names or source in body
+                               for source in sources):
+            body.append(name)
+
+    return body
+
+
+def body_refs(graph: nn.Module, body: list[str]) -> list[tuple]:
+    """
+    本体の外のノードと定義の出力が読む, 本体の出力の名前と入力元を返す関数
+
+    Parameters
+    ----------
+    graph: nn.Module
+        ML-ModelControl で組み立てたモデル
+    body: list[str]
+        本体のノードの名前
+
+    Returns
+    ----------
+    refs: list[tuple]
+        「ノード:ポート」の名前と, (ノード, ポート) の組の並び (重なりなし)
+    """
+    # 本体の外のノードの入力元と, 定義の出力のうち本体のノードを指すもの
+    found = [
+        f"{target[0]}:{target[1]}" if target[1] else str(target[0])
+        for name in graph.order if name not in body
+        for targets in graph.connections[name].values()
+        for target in targets if target[0] in body
+    ]
+    found += [str(ref) for ref in graph.outputs.values()
+              if str(ref).split(":")[0] in body]
+    keys = dict.fromkeys(graph.port_key(ref) for ref in found)
+    refs = [(key, tuple(key.split(":", 1))) for key in keys]
+
+    return refs
+
+
+class HeadFeed(nn.Module):
+    def __init__(self, graph: nn.Module):
+        # 組み立てたモデル, 本体のノード, 頭が読む本体の出力, 分割ごとの
+        # 本体の出力の控え, 控えを使う分割と件の番号, 本体の出力を集めるか
+        super(HeadFeed, self).__init__()
+        self.graph = graph
+        self.body = body_nodes(graph)
+        self.refs = body_refs(graph, self.body)
+        self.saved: dict = {}
+        self.split: Optional[str] = None
+        self.index: Optional[torch.Tensor] = None
+        self.collect = False
+
+    def forward(
+        self, *args: torch.Tensor, **kwargs: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        控えた本体の出力から頭だけを計算し, モデルの出力を返す関数
+
+        本体の出力を集めるときは本体だけを計算し, 控えが無いときは組み立てた
+        モデルをそのまま呼ぶ
+
+        Parameters
+        ----------
+        *args: torch.Tensor
+            定義の順の入力の値
+        **kwargs: torch.Tensor
+            名前を付けた入力の値
+
+        Returns
+        ----------
+        output: torch.Tensor
+            モデルの出力 (出力が 2 つ以上なら出力の名前ごとの辞書. 本体の
+            出力を集めるときは「ノード:ポート」ごとの本体の出力の辞書)
+        """
+        # 本体の出力を集める
+        if self.collect:
+            output = self.body_outputs(args, kwargs)
+            return output
+
+        # 控えが無ければ, 組み立てたモデルのまま
+        if self.index is None or self.split not in self.saved:
+            output = self.graph(*args, **kwargs)
+            return output
+
+        # 控えた本体の出力を, 入力と同じ機器で渡して頭だけを計算
+        values = self.graph.bind_inputs(args, kwargs)
+        place = next(value.device for value in [*args, *kwargs.values()])
+        for key, saved in self.saved[self.split].items():
+            values[key] = saved[self.index].to(place)
+        found = self.graph.compute(values)
+        output = next(iter(found.values())) if len(found) == 1 else found
+
+        return output
+
+    def body_outputs(self, args: tuple, kwargs: dict) -> dict:
+        """
+        本体のノードだけを計算し, 頭が読む本体の出力を返す関数
+
+        Parameters
+        ----------
+        args: tuple
+            定義の順の入力の値
+        kwargs: dict
+            名前を付けた入力の値
+
+        Returns
+        ----------
+        outputs: dict
+            「ノード:ポート」ごとの本体の出力
+        """
+        values = self.graph.bind_inputs(args, kwargs)
+        for name in self.graph.order:
+            if name in self.body:
+                values[name] = self.graph.run_node(name, values)
+        outputs = {key: self.graph.resolve(values, target)
+                   for key, target in self.refs}
+
+        return outputs
+
+    def train(self, mode: bool = True) -> "HeadFeed":
+        """
+        学習の状態を決める関数 (本体のノードはいつも評価の状態)
+
+        Parameters
+        ----------
+        mode: bool = True
+            学習の状態にするか
+
+        Returns
+        ----------
+        self: HeadFeed
+            このモデル
+        """
+        super(HeadFeed, self).train(mode)
+        for name in self.body:
+            self.graph.nodes[name].eval()
+
+        return self
+
+
+def save_bodies(
+    head: HeadFeed, splits: dict, batch_size: int, device: torch.device
+) -> Optional[str]:
+    """
+    学習用と検証用の全ての件で, 本体の出力を 1 度だけ求めて控える関数
+
+    Parameters
+    ----------
+    head: HeadFeed
+        本体を止めたモデル
+    splits: dict
+        分割の名前ごとのデータセットの配列
+    batch_size: int
+        1 度に本体に渡す件数
+    device: torch.device
+        本体に通す機器
+
+    Returns
+    ----------
+    reason: Optional[str]
+        控えなかった理由 (控えれば None. 控えなければ head.saved は空)
+    """
+    # 本体の出力は tensor で, 件数が先頭のときだけ控える
+    total = sum(len(x) for x in splits.values())
+    saved: dict = {}
+    head.to(device).eval()
+    head.collect = True
+    try:
+        for split, x in splits.items():
+            parts: dict = {key: [] for key, _ in head.refs}
+            for chunk in x.split(batch_size):
+                with torch.no_grad():
+                    found = feed(head, chunk.to(device))
+                if not all(isinstance(value, torch.Tensor)
+                           and value.shape[:1] == chunk.shape[:1]
+                           for value in found.values()):
+                    return "本体の出力が, 件数を先頭にした tensor ではない"
+                size = total * sum(value[0].numel() * value.element_size()
+                                   for value in found.values())
+                if size > HEAD_CACHE_BYTES:
+                    return f"本体の出力が {size / 2 ** 30:.1f} GiB になる"
+                for key, value in found.items():
+                    parts[key].append(value.cpu())
+            saved[split] = {key: torch.cat(values)
+                            for key, values in parts.items() if values}
+    finally:
+        head.collect = False
+    head.saved = saved
+
+    return None
+
+
+def head_state(head: HeadFeed) -> dict:
+    """
+    本体の外のノードの重みの写しを返す関数
+
+    Parameters
+    ----------
+    head: HeadFeed
+        本体を止めたモデル
+
+    Returns
+    ----------
+    state: dict
+        ノードの名前ごとの state_dict の写し
+    """
+    state = {
+        name: {key: value.detach().clone()
+               for key, value in head.graph.nodes[name].state_dict().items()}
+        for name in head.graph.order if name not in head.body
+    }
+
+    return state
+
+
+def head_loss(
+    head: HeadFeed, step: object, data: tuple, batch_size: int,
+    device: torch.device
+) -> float:
+    """
+    検証用の分割の loss (件数で重みを付けた平均) を求める関数
+
+    Parameters
+    ----------
+    head: HeadFeed
+        本体を止めたモデル
+    step: object
+        1 バッチの loss を返す学習の step (学習のスクリプトの Step)
+    data: tuple
+        検証用のデータセットの配列と, loss に渡す正解
+    batch_size: int
+        1 度に渡す件数
+    device: torch.device
+        計算する機器
+
+    Returns
+    ----------
+    loss: float
+        loss の平均 (件が無ければ inf)
+    """
+    head.eval()
+    total, count = 0.0, 0
+    index = torch.arange(len(data[0]))
+    for *batch, chunk in zip(*[item.split(batch_size) for item in data],
+                             index.split(batch_size)):
+        head.split, head.index = "valid", chunk
+        with torch.no_grad():
+            value = step(head, tuple(item.to(device) for item in batch),
+                         "valid")["loss"]
+        total += float(value) * len(chunk)
+        count += len(chunk)
+    loss = total / count if count else float("inf")
+
+    return loss
+
+
+def train_head(
+    head: HeadFeed, step: object, cfg: object, device: torch.device,
+    train: tuple, valid: tuple
+) -> tuple[int, int]:
+    """
+    本体を止めたまま頭だけを学習し, 検証用の loss が最も小さい頭に戻す関数
+
+    回す回数, 打ち切り, バッチの大きさは config のまま. 学習率は HEAD_LR
+
+    Parameters
+    ----------
+    head: HeadFeed
+        本体を止めたモデル
+    step: object
+        1 バッチの loss を返す学習の step (学習のスクリプトの Step)
+    cfg: object
+        config (trainer.epochs, trainer.early_stopping, data.batch_size,
+        experiment.seed)
+    device: torch.device
+        学習する機器
+    train: tuple
+        学習用のデータセットの配列と, loss に渡す正解
+    valid: tuple
+        検証用のデータセットの配列と, loss に渡す正解
+
+    Returns
+    ----------
+    found: tuple[int, int]
+        回したエポックの数と, 使う頭のエポック (0 なら学習の前の頭)
+    """
+    # 回す回数と打ち切り (打ち切らなければ, 待つ回数は回す回数)
+    epochs = int(cfg.trainer.epochs)
+    stopping = cfg.trainer.get("early_stopping") or {}
+    patience = (int(stopping.get("patience", epochs))
+                if stopping.get("use") else epochs)
+    batch_size = int(cfg.data.batch_size)
+
+    # 学習用の分割は件の番号と一緒に混ぜる (控えた本体の出力を引くため)
+    head.to(device)
+    optimizer = torch.optim.Adam(
+        [param for param in head.parameters() if param.requires_grad],
+        lr=HEAD_LR
+    )
+    loader = DataLoader(
+        TensorDataset(*train, torch.arange(len(train[0]))),
+        batch_size=batch_size, shuffle=True,
+        generator=torch.Generator().manual_seed(int(cfg.experiment.seed))
+    )
+    best, best_epoch, waited, epoch = float("inf"), 0, 0, 0
+    kept = head_state(head)
+    for epoch in range(1, epochs + 1):
+        head.train()
+        for *batch, index in loader:
+            head.split, head.index = "train", index
+            loss = step(head, tuple(item.to(device) for item in batch),
+                        "train")["loss"]
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+
+        # 検証用の loss が下がった頭を控え, 下がらない回が続けば打ち切る
+        value = head_loss(head, step, valid, batch_size, device)
+        if value < best:
+            best, best_epoch, waited = value, epoch, 0
+            kept = head_state(head)
+            continue
+        waited += 1
+        if waited >= patience:
+            break
+
+    # 控えた頭に戻し, 控えを捨てて組み立てたモデルのまま呼ぶ形に
+    for name, state in kept.items():
+        head.graph.nodes[name].load_state_dict(state)
+    head.split, head.index, head.saved = None, None, {}
+    head.cpu().eval()
+    found = (epoch, best_epoch)
+
+    return found
+
+
+def head_rival(
+    model: Optional[nn.Module], spec: Path, based: list[str], step: object,
+    cfg: object, experiment: Experiment, train: tuple, valid: tuple
+) -> Optional[tuple[str, nn.Module]]:
+    """
+    同じ定義で本体を止めて頭だけを学習したモデルを作る関数
+
+    学習の乱数は分けて, 後の学習の結果を変えない
+
+    Parameters
+    ----------
+    model: Optional[nn.Module]
+        組み立てて, 作り方を当てる前に写したモデル (相手にしない作り方なら
+        None)
+    spec: Path
+        実験にコピーしたモデルの定義 (相手の名前に添える重みの名前)
+    based: list[str]
+        既製の重みを読むノードの名前
+    step: object
+        1 バッチの loss を返す学習の step (学習のスクリプトの Step)
+    cfg: object
+        config
+    experiment: Experiment
+        実験 (train.log に書く. 学習する機器)
+    train: tuple
+        学習用のデータセットの配列と, loss に渡す正解
+    valid: tuple
+        検証用のデータセットの配列と, loss に渡す正解
+
+    Returns
+    ----------
+    found: Optional[tuple[str, nn.Module]]
+        相手の名前と, 学習した頭を持つモデル (評価の状態で CPU に置く).
+        相手にしなければ None
+    """
+    # 既製の重みを読むノードを全て止める (作り方「頭だけ」と同じ). 学習する
+    # パラメータが残らなければ頭が無い
+    if model is None:
+        return None
+    set_trainable(model, based, [], "head")
+    if not any(param.requires_grad for param in model.parameters()):
+        experiment.logger.info(
+            f"{HEAD_LABEL}とは比べません: 既製の重みを読むノードの外に学習"
+            "するパラメータがありません"
+        )
+        return None
+
+    # 本体の出力を 1 度だけ求めて控え, 頭だけを学習
+    head = HeadFeed(model)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(int(cfg.experiment.seed))
+        reason = save_bodies(head, {"train": train[0], "valid": valid[0]},
+                             int(cfg.data.batch_size), experiment.device)
+        epochs, best = train_head(head, step, cfg, experiment.device,
+                                  train, valid)
+    name = f"{HEAD_LABEL} ({weights_names(spec, based)})"
+    experiment.logger.info(
+        f"{name} を比べる相手にします. "
+        + ("本体の出力は 1 度だけ求めて使い回しました" if reason is None
+           else f"本体の出力は控えずにエポックごとに求めました ({reason})")
+        + f". {epochs} エポック回し, {best} エポック目の頭を使います"
+    )
+    found = (name, head)
+
+    return found
 '''
 
 # 既製の重みを元に学ぶとき, 定義の確認の後 (出力先を作る前) に足す行
@@ -2533,6 +3054,32 @@ BASED_APPLY = '''    # 出力先を作る前に見つけた文と, transformers 
            if result["opened"] else "")
     )
 '''
+
+# 一部か全体を微調整する分類で, 作り方を当てる前に足す行 (頭だけ学習した
+# モデルを比べる相手にするための写し) と, 組み立ての後に足す行 (頭だけ学習
+# したモデルの, 判定の表の分割での出力)
+HEAD_COPY = '''    # 頭だけ学習したモデルを比べる相手にするための, 作り方を当てる前の
+    # 写し (一部か全体を微調整するときだけ)
+    untouched = deepcopy(model) if HEAD_RIVAL else None
+
+'''
+HEAD_APPLY = '''
+    # 本体を止めて頭だけ学習したモデルの, 判定の表の分割での出力 (比べる
+    # 相手. 相手にしなければ空)
+    head = head_rival(untouched, spec, based, Step(scale), cfg, experiment,
+                      (x_train, y_train), (x_valid, y_valid))
+    del untouched
+    added = []
+    if head is not None:
+        split = "test" if "test" in dataset.frames else "valid"
+        with torch.no_grad():
+            added.append((head[0], feed(head[1], dataset.tensors(split)[0])))
+        del head
+'''
+MARK_TRAINABLE = "    # 作り方に合わせて学習するパラメータを決める"
+BASED_HEAD_APPLY = BASED_APPLY.replace(
+    MARK_TRAINABLE, HEAD_COPY + MARK_TRAINABLE
+) + HEAD_APPLY
 
 # 出力の形が分布のとき, MAIN に足す行 (水準の確認, 出力の幅の確認, 評価に
 # 使う 0.5 の分位点, 区間の評価, 推論パッケージの出力の形)
@@ -2720,7 +3267,7 @@ $compare
     # 判定. 今のやり方も. 推論パッケージの作成で止まっても残るように,
     # 推論パッケージの前)
     save_trivial(
-        $point, dataset, experiment, y_train, center, scale, $current
+        $point, dataset, experiment, y_train, center, scale, $current$added
     )
     # 実験の中に推論パッケージ (問題の設定の意思決定と結論を既定値に)
     info = make_bundle(
@@ -3412,7 +3959,8 @@ def training_script(
             "(\n    build_model, load_spec, pretrained_info, validate\n)"
             if based else "build_model, validate"
         ),
-        metadata_import="from importlib import metadata\n" if based else "",
+        metadata_import=("from copy import deepcopy\n"
+                         "from importlib import metadata\n") if based else "",
     )
 
     # タスクごとの step と評価 (回帰と予測で出力の形が分布なら, 分位点を
@@ -3511,7 +4059,10 @@ def training_script(
         # 推論パッケージにも正解の出どころを入れる (推論の結論が「その処理を
         # 超えられない」と出す)
         bundle_target=',\n        target=TASK["target"]' if process else "",
-        based_apply=BASED_APPLY if based else "",
+        based_apply=(BASED_HEAD_APPLY if based and task == "classification"
+                     else BASED_APPLY if based else ""),
+        added=(",\n        added" if based and task == "classification"
+               else ""),
         quantile_check=QUANTILE_CHECK if distribution else "",
         width_check=WIDTH_CHECK if distribution else "",
         step_args=", quantiles" if distribution else "",
@@ -3522,9 +4073,8 @@ def training_script(
                      else POSITION_FORM if position else ""),
     )
     if based:
-        body += Template(BASED_STEP).substitute(
-            method=literal(method), label=literal(method_label(method))
-        )
+        body += based_step(method, method != "head"
+                           and task == "classification")
     rows = (CLASSIFICATION_METRIC_ROWS if task == "classification"
             else REGRESSION_METRIC_ROWS)
     script = (head + metric_constants(metric) + METRIC_COMMON + rows + FEED
@@ -3685,6 +4235,33 @@ def method_label(method: str) -> str:
                   if item["value"] == method), method)
 
     return label
+
+
+def based_step(method: str, rival: bool) -> str:
+    """
+    既製の重みを元に学ぶ作り方の関数 (BASED_STEP) を, 作り方を入れて作る
+    関数
+
+    Parameters
+    ----------
+    method: str
+        作り方 (head, partial, finetune のどれか)
+    rival: bool
+        本体を止めて頭だけ学習したモデルを比べる相手にするか
+
+    Returns
+    ----------
+    code: str
+        学習のスクリプトに書くコード. 相手の名前は作り方「頭だけ」の
+        選択肢の名前から作る
+    """
+    code = Template(BASED_STEP).substitute(
+        method=literal(method), label=literal(method_label(method)),
+        head_rival=literal(rival),
+        head_label=literal(f"{method_label('head')}したモデル")
+    )
+
+    return code
 
 
 def content_hint(problem: dict, task: Optional[str]) -> str:
@@ -4080,6 +4657,15 @@ def based_lines(problem: dict) -> list[str]:
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
     ]
+    if method != "head":
+        lines.append(
+            "    - 分類では, train.py は微調整を始める前に, 同じ定義で既製の"
+            "重みを読むノードを全て止めて頭だけを学習したモデルも作り, 結果の"
+            "良し悪しの判定の比べる相手にする (既製のモデルの力だけでどこまで"
+            "出るかと比べるため). 学習率は 0.001 で, 回す回数と打ち切りは "
+            "config のまま. 本体の出力は 1 度だけ求めて使い回すので, 増える"
+            "時間は本体に 1 度通す時間ほど"
+        )
 
     return lines
 

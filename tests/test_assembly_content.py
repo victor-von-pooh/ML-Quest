@@ -267,7 +267,7 @@ def vit_spec(place: Path, classes: int, rebuild: bool = False) -> dict:
 
 def method_inputs(
     module: Any, project: Path, run: Path
-) -> tuple[Any, SimpleNamespace, SimpleNamespace, dict]:
+) -> tuple[Any, Any, SimpleNamespace, dict]:
     """
     学習のスクリプトの作り方の部品を呼ぶのに要る, データセット, config,
     実験, 出力の部品の値を作る関数
@@ -283,8 +283,9 @@ def method_inputs(
 
     Returns
     ----------
-    found: tuple[Any, SimpleNamespace, SimpleNamespace, dict]
-        データセット, config (model.trainable と data.batch_size), 実験
+    found: tuple[Any, Any, SimpleNamespace, dict]
+        データセット, config (model.trainable, data.batch_size と, 頭だけ
+        学習したモデルを作るときの trainer と experiment.seed), 実験
         (run_dir, logger, device), 出力の部品の target_state の値
     """
     path = project / "outputs" / "dataset"
@@ -294,8 +295,13 @@ def method_inputs(
         dataset, y_train, module.output_width(dataset,
                                               module.model_inputs(path))
     )
-    cfg = SimpleNamespace(model={"trainable": []},
-                          data=SimpleNamespace(batch_size=64))
+    omegaconf = pytest.importorskip("omegaconf")
+    cfg = omegaconf.OmegaConf.create({
+        "model": {"trainable": []}, "data": {"batch_size": 64},
+        "trainer": {"epochs": 2,
+                    "early_stopping": {"use": True, "patience": 10}},
+        "experiment": {"seed": 0},
+    })
     experiment = fake_experiment(run)
     experiment.device = "cpu"
     found = (dataset, cfg, experiment, state)
@@ -436,7 +442,8 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     """
     既製の画像の分類の雛形 (ML-ModelControl の同梱の例
     pretrained_image_classifier. 既製の resnet18 の後ろに新しい頭を置く)
-    では, 微調整の前のモデルを相手にしないことを確かめる関数
+    では, 微調整の前のモデルを相手にせず, 頭だけ学習したモデルを相手にする
+    ことを確かめる関数
 
     既製の重みは配布元から取らず, 同じ形の重みを手元で保存して外部の重み
     として読む
@@ -468,7 +475,8 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     path = assembly_dir / "models" / "model.yaml"
     torch.save(models.resnet18().state_dict(), path.parent / "resnet18.pt")
 
-    # 既製の重みを読むノードの外に頭があるので, 相手にしない
+    # 既製の重みを読むノードの外に頭があるので, 相手にしない. 代わりに
+    # 頭だけ学習したモデルを相手にする
     assembly = load_script(assembly_dir, "assembly_new_head")
     dataset, cfg, experiment, state = method_inputs(
         assembly, assembly_dir, tmp_path / "run"
@@ -477,8 +485,11 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     reason = assembly.rival_reason(model, path, ["backbone"], dataset)
     assert reason is not None
     assert "(backbone) の外にパラメータを持つノード (head)" in reason
-    assert assembly.apply_method(model, path, None, cfg, experiment,
-                                 dataset, state) == []
+    added = assembly.apply_method(model, path, None, cfg, experiment,
+                                  dataset, state)
+    assert [item["name"] for item in added] == [
+        "既製の特徴の上に頭だけ学習したモデル (backbone: resnet18.pt)"
+    ]
 
 
 def test_before_model_rival(tmp_path: Path) -> None:
