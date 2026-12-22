@@ -99,9 +99,9 @@ COLUMN_MODEL_EXAMPLES = {
 # の列の数). 文の分類は, 既製の BERT の文全体の表現の後ろに全結合の頭を
 # 置いた例 (入力は input_ids と attention_mask. データの分析の段階で, 文を
 # 同じモデルの tokenizer で番号にする). 音声の分類は, 既製の Whisper の tiny
-# のエンコーダーが出す隠れ状態をフレームで平均し, 後ろに全結合の頭を置いた例
-# (入力は input_features. データの分析の段階で, 同じモデルの特徴の抽出を
-# かける)
+# のエンコーダーが出す隠れ状態をフレームで平均し, バッチ正規化でそろえて
+# から後ろに全結合の頭を置いた例 (入力は input_features. データの分析の
+# 段階で, 同じモデルの特徴の抽出をかける)
 BASED_COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "pretrained_image_classifier",
     ("image", "regression"): "pretrained_image_regressor",
