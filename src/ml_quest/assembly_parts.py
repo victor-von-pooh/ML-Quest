@@ -1,50 +1,112 @@
 # 部品の組で組み立てる学習のスクリプトに差す, 出力の部品と作り方の部品
 # (docs/DESIGN.md の 14 の節の「部品の組で組み立てる雛形」). 部品は, 学習の
 # スクリプトに書き出すコードの文と, 名乗りの値の組として持つ. 部品どうしは
-# 互いを見ず, 骨 (assembly.py) の決まった口と入口だけで受け渡す
+# 互いを見ず, 骨 (assembly.py) の決まった口と入口だけで受け渡し
 from string import Template
-from typing import Any
+from typing import Any, Optional, cast
 
 from ml_quest.data import label_text, number_or_text
+from ml_quest.frames import FRAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import PART
 from ml_quest.skeleton import (
     REGRESSION_METRICS, literal, method_label, outcome_threshold
 )
 
-# 出力の部品が書き出すコードで定める決まった口 (骨が呼ぶ名前)
+# 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
+# 口は, 出力が tensor 1 つでない部品, 何度もモデルを呼ぶ部品, 件ごとの比で
+# 数える指標の部品も, 骨に手を入れずに差せる形
+# - VERDICT_NOTE: 判定の表の説明に足す, 指標の無い行の文
+# - output_width(dataset, inputs): 出力の大きさ (最後の次元の大きさ) の
+#   求め方. 部品ごとに名乗るキー (ASSEMBLY_OUTPUTS の width) の数
+# - target_state(dataset, y_train, width): 学習用の分割から部品が使う値
+#   (標準化, 学習しない相手の答え, 語彙など)
+# - train_target(y, state): loss に渡す正解の tuple (文の番号の並びと長さの
+#   ような 2 つ以上も可. 骨の Step の受け方は x, *targets)
+# - forward(model, x, targets, state): 学習の 1 バッチのモデルの呼び方
+#   (1 語ずつ出す文は, 教師の並びをずらした入力)
+# - predict(model, x, state): 予測のモデルの呼び方 (1 語ずつ出す文は,
+#   greedy で何度も呼ぶ形)
+# - batch_values(output, targets, state): 1 バッチの loss と記録する指標
+# - decode(output, state): モデルの出力から予測 (CPU の tensor か文の並び
+#   など) への戻し方
+# - join_predictions(parts, state): バッチごとの予測のつなぎ方
+# - item_values(prediction, target, metric, state): 1 件ごとの分子と分母
+#   ((件数, 正解の列の数) の 2 つ. 件の平均の指標は分母が 1. state で CTC の
+#   空白の番号, 語彙, 1 刻みの秒の受け渡しも可)
+# - metric_value(numerators, denominators, metric): 分子と分母から指標の
+#   値へのまとめ方 (件の平均, 比, RMSE の平方根)
+# - rivals(state): 学習しない相手 (名前, 呼べるもの, 比べる正解の列). 相手
+#   は骨の ConstantCaller (答えは tensor か文字)
+# - row_extras(prediction, target, state): 指標のある行に添える値
+# - plain_rows(caller, dataset, split, state): 判定の表の指標の無い行
+# - save_tables(experiment, dataset, split, caller, state): 追加の評価の表
+# - check_output(output, x, state): 1 バッチの確認. 止める文と, state に
+#   足す値 (1 刻みの秒など. train.log と bundle_options へ) の組
+# - bundle_options(state): make_bundle に渡す出力の形などの引数
 OUTPUT_PORTS = (
-    "PREDICTION_KIND", "VERDICT_NOTE", "target_state", "train_target",
-    "batch_values", "decode", "item_values", "rivals", "row_extras",
-    "plain_rows", "save_tables", "check_output", "bundle_options",
+    "VERDICT_NOTE", "output_width", "target_state", "train_target",
+    "forward", "predict", "batch_values", "decode", "join_predictions",
+    "item_values", "metric_value", "rivals", "row_extras", "plain_rows",
+    "save_tables", "check_output", "bundle_options",
 )
 
 # 作り方の部品が書き出すコードで定める決まった口
-METHOD_PORTS = ("METHOD_LABEL", "apply_method")
+# - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
+#   ノードの有無, 名前と版の比べ). 止める文か None
+# - apply_method(model, spec, cfg, experiment, dataset, state): 学習する
+#   パラメータの範囲と初期値の決め方. 返すのは判定の表に足す相手 (名前
+#   name, 1 件ごとの数 values, 比べる正解の列 column) の並び (微調整の前
+#   のモデルを, 骨の ModelCaller と count_items で学習の前に数えた値)
+METHOD_PORTS = ("check_method", "apply_method")
 
 # 出力の部品: クラス. 出力はクラスごとの logits, 正解はクラスの番号
 CLASS_CODE = '''
 
 # 出力の部品: クラス (出力はクラスごとの logits. 正解はクラスの番号)
 
+# 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
+FORM = $form
+
 # 当たりのクラス (問題の設定で決まっていなければ None. 整数で表せる値
-# (1.0 など) は整数の形の文字 (1) にする)
+# (1.0 など) は整数の形の文字 (1))
 POSITIVE_CLASS = $positive
 
 # 問題の損得から決めた, 当たりのクラスの確率の境目 (ML-Quest の
 # decision_threshold. 推論の段階が行動を決める境目と同じ). 境目と同じ確率で
-# 行動するか. 境目が決まらなければ None で, 予測が最も大きいクラスで数える
+# 行動するか. 境目が決まらなければ None (予測が最も大きいクラスで判定)
 THRESHOLD = $threshold
 THRESHOLD_INCLUSIVE = $inclusive
 
-# モデルの出力の種類 (ML-Inference の item_scores の kind)
-PREDICTION_KIND = "logits"
+# -log p が無限大にならないように, 相手の確率を下から切る値
+SMALLEST_SHARE = 1e-12
 
 # 判定の表の, 指標の無い行の説明
 VERDICT_NOTE = (
     "指標の無い行は、モデルが当てた行の数 (correct) と、学習用の最頻値を"
     "常に返すモデルが当てた行の数 (trivial_correct) です。"
 )
+
+
+def output_width(dataset: Dataset, inputs: dict) -> int:
+    """
+    モデルの出力の大きさ (クラスの数) を求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    inputs: dict
+        ML-EDA の model_inputs の値
+
+    Returns
+    ----------
+    width: int
+        クラスの数
+    """
+    width = int(inputs["outputs"])
+
+    return width
 
 
 def target_state(
@@ -65,19 +127,20 @@ def target_state(
     Returns
     ----------
     state: dict
-        クラスの名前 (classes), 学習用の最頻値 (mode) と割合 (share)
+        クラスの数 (width), クラスの名前 (classes), 学習用の最頻値 (mode)
+        と割合 (share)
     """
-    # 学習しない相手の答えは ML-Inference が学習用の分割だけから決める
+    # 学習しない相手の答えは ML-Inference が学習用の分割だけから決めた値
     found = class_rivals(y_train.numpy(), width)
     state = {
-        "classes": list(dataset.info.get("classes") or []),
+        "width": width, "classes": list(dataset.info.get("classes") or []),
         "mode": found["mode"], "share": found["share"],
     }
 
     return state
 
 
-def train_target(y: torch.Tensor, state: dict) -> torch.Tensor:
+def train_target(y: torch.Tensor, state: dict) -> tuple:
     """
     正解を, 学習の loss に渡す形にする関数
 
@@ -90,17 +153,65 @@ def train_target(y: torch.Tensor, state: dict) -> torch.Tensor:
 
     Returns
     ----------
-    target: torch.Tensor
-        クラスの番号のまま
+    targets: tuple
+        クラスの番号のまま 1 つ
     """
-    target = y
+    targets = (y,)
 
-    return target
+    return targets
 
 
-def batch_values(
-    output: torch.Tensor, y: torch.Tensor, state: dict
-) -> dict:
+def forward(
+    model: nn.Module, x: torch.Tensor, targets: tuple, state: dict
+) -> torch.Tensor:
+    """
+    学習の 1 バッチで, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    x: torch.Tensor
+        データセットの配列のバッチ
+    targets: tuple
+        train_target の正解 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        (件数, クラスの数) の logits
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def predict(model: nn.Module, x: torch.Tensor, state: dict) -> torch.Tensor:
+    """
+    予測のときに, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル (評価の状態)
+    x: torch.Tensor
+        データセットの配列のバッチ
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        (件数, クラスの数) の logits
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
     """
     1 バッチ分の loss と記録する指標を求める関数
 
@@ -108,8 +219,8 @@ def batch_values(
     ----------
     output: torch.Tensor
         モデルの出力 (件数, クラスの数)
-    y: torch.Tensor
-        クラスの番号
+    targets: tuple
+        クラスの番号 1 つ
     state: dict
         target_state の値 (使わない)
 
@@ -119,6 +230,7 @@ def batch_values(
         交差エントロピー (loss) と accuracy
     """
     # クラスの番号との交差エントロピー
+    y = targets[0]
     ce = nn.CrossEntropyLoss()
     loss = ce(output, y)
     accuracy = (output.argmax(dim=1) == y).float().mean()
@@ -141,41 +253,88 @@ def decode(output: torch.Tensor, state: dict) -> torch.Tensor:
     Returns
     ----------
     prediction: torch.Tensor
-        logits のまま (softmax を付けない値)
+        CPU に置いた logits (softmax を付けない値)
     """
-    prediction = output
+    prediction = output.cpu()
+
+    return prediction
+
+
+def join_predictions(parts: list, state: dict) -> torch.Tensor:
+    """
+    バッチごとの予測を, 分割の予測につなぐ関数
+
+    Parameters
+    ----------
+    parts: list
+        バッチごとの予測
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    prediction: torch.Tensor
+        件の順につないだ logits
+    """
+    prediction = torch.cat(parts)
 
     return prediction
 
 
 def item_values(
-    prediction: torch.Tensor, target: torch.Tensor, metric: str, kind: str
-) -> np.ndarray:
+    prediction: torch.Tensor, target: torch.Tensor, metric: str, state: dict
+) -> tuple[np.ndarray, np.ndarray]:
     """
-    予測と正解から, 指標の 1 件ごとの数を求める関数
+    予測と正解から, 指標の 1 件ごとの分子と分母を求める関数
 
     Parameters
     ----------
     prediction: torch.Tensor
-        予測 (件数, クラスの数)
+        logits (件数, クラスの数)
     target: torch.Tensor
         正解のクラスの番号
     metric: str
         指標 (accuracy か loss)
-    kind: str
-        予測の種類 (logits か probabilities)
+    state: dict
+        target_state の値 (使わない)
 
     Returns
     ----------
-    values: np.ndarray
-        (件数, 1) の 1 件ごとの数 (ML-Inference の item_scores)
+    values: tuple[np.ndarray, np.ndarray]
+        (件数, 1) の分子 (ML-Inference の item_scores) と, 全て 1 の分母
     """
-    # 正解の列は 1 つなので, 列の軸を足す
+    # 正解の列は 1 つなので, 列の軸を足した形
     scores = item_scores(metric, prediction.double().numpy(),
-                         target.numpy(), kind)
-    values = scores.reshape(-1, 1)
+                         target.numpy(), "logits")
+    numerators = scores.reshape(-1, 1)
+    values = (numerators, np.ones_like(numerators))
 
     return values
+
+
+def metric_value(
+    numerators: np.ndarray, denominators: np.ndarray, metric: str
+) -> float:
+    """
+    1 件ごとの分子と分母から, 指標の値を求める関数
+
+    Parameters
+    ----------
+    numerators: np.ndarray
+        1 件ごとの分子
+    denominators: np.ndarray
+        1 件ごとの分母 (全て 1)
+    metric: str
+        指標 (accuracy か loss. どちらも件の平均)
+
+    Returns
+    ----------
+    value: float
+        分子の和 / 分母の和 (件の平均)
+    """
+    value = float(numerators.sum() / denominators.sum())
+
+    return value
 
 
 def rivals(state: dict) -> list[dict]:
@@ -192,25 +351,26 @@ def rivals(state: dict) -> list[dict]:
     found: list[dict]
         相手の名前 (name), 呼べるもの (caller), 比べる正解の列 (column.
         None は全ての列) の並び. cross-entropy loss は常に学習用の割合を
-        返すモデル, accuracy は常に学習用の最頻値を返すモデル
+        返すモデル, accuracy は常に学習用の最頻値を返すモデル. 答えは
+        logits の形 (割合の対数か, 最頻値だけが 1 の並び)
     """
-    # cross-entropy loss: 学習用の割合を確率として返す (学習用に無いクラス
-    # の -log p は, item_scores が確率を下から切る)
+    # cross-entropy loss: 学習用の割合の対数を logits として返す形 (学習用に
+    # 無いクラスは小さい値で切った値)
     share = torch.as_tensor(state["share"], dtype=torch.float64)
     if TRIVIAL_METRIC == "loss":
         found = [{
             "name": f"常に学習用の割合{share_text(share, state['classes'])}"
                     "を返すモデル",
-            "caller": ConstantCaller(share, "probabilities"), "column": None,
+            "caller": ConstantCaller(share.clamp_min(SMALLEST_SHARE).log()),
+            "column": None,
         }]
         return found
 
-    # accuracy: 最頻値のクラスだけを確率 1 にする
+    # accuracy: 最頻値のクラスだけが 1 の並び
     found = [{
         "name": f"常に「{class_label(state['mode'], state['classes'])}」を"
                 "返すモデル",
-        "caller": ConstantCaller(one_hot(state["mode"], share.numel()),
-                                 "probabilities"),
+        "caller": ConstantCaller(one_hot(state["mode"], share.numel())),
         "column": None,
     }]
 
@@ -219,7 +379,7 @@ def rivals(state: dict) -> list[dict]:
 
 def one_hot(number: int, size: int) -> torch.Tensor:
     """
-    1 つのクラスだけを確率 1 にした並びを作る関数
+    1 つのクラスだけを 1 にした並びを作る関数
 
     Parameters
     ----------
@@ -231,7 +391,7 @@ def one_hot(number: int, size: int) -> torch.Tensor:
     Returns
     ----------
     answer: torch.Tensor
-        (クラスの数,) の float64 の確率
+        (クラスの数,) の float64 の並び
     """
     answer = torch.zeros(size, dtype=torch.float64)
     answer[number] = 1.0
@@ -289,16 +449,20 @@ def share_text(share: torch.Tensor, classes: list) -> str:
     return text
 
 
-def row_extras(prediction: torch.Tensor, target: torch.Tensor) -> dict:
+def row_extras(
+    prediction: torch.Tensor, target: torch.Tensor, state: dict
+) -> dict:
     """
     判定の表の指標のある行に添える値を求める関数
 
     Parameters
     ----------
     prediction: torch.Tensor
-        モデルの予測 (件数, クラスの数)
+        モデルの logits (件数, クラスの数)
     target: torch.Tensor
         正解のクラスの番号
+    state: dict
+        target_state の値 (使わない)
 
     Returns
     ----------
@@ -333,10 +497,9 @@ def plain_rows(
         モデルと, 常に学習用の最頻値を返すモデルが当てた行の数の 1 行
     """
     # 当たりの数は accuracy の 1 件ごとの数の和
-    size = len(state["share"])
-    hits = count_items(caller, dataset, split, "accuracy")
-    rival = ConstantCaller(one_hot(state["mode"], size), "probabilities")
-    rival_hits = count_items(rival, dataset, split, "accuracy")
+    hits, _ = count_items(caller, dataset, split, "accuracy", state)
+    rival = ConstantCaller(one_hot(state["mode"], len(state["share"])))
+    rival_hits, _ = count_items(rival, dataset, split, "accuracy", state)
     rows = [{
         "rows": int(hits.shape[0]), "correct": int(hits.sum()),
         "trivial_correct": int(rival_hits.sum()),
@@ -374,8 +537,8 @@ def save_tables(
     ----------
     None
     """
-    # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書く (2 クラス
-    # なのに当たりのクラスが無ければ, 書かない理由を train.log に)
+    # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書き出し
+    # (2 クラスなのに当たりのクラスが無ければ, 書かない理由を train.log に)
     _, y = dataset.tensors(split)
     names = class_names(state["classes"])
     if POSITIVE_CLASS is None or len(names) != 2 or y.shape[0] == 0:
@@ -388,8 +551,8 @@ def save_tables(
         return
     number = names.index(POSITIVE_CLASS)
 
-    # 答え (境目があれば当たりのクラスの確率と境目で)
-    output = predict_split(caller, dataset, split)
+    # 答え (境目があれば, float32 の logits の softmax と境目で)
+    output = caller.predictions(dataset, split)
     actual = y == number
     if THRESHOLD is None:
         chosen = output.argmax(dim=1) == number
@@ -445,30 +608,37 @@ def class_names(classes: list) -> list[str]:
     return names
 
 
-def check_output(shape: tuple, width: int) -> Optional[str]:
+def check_output(
+    output: torch.Tensor, x: torch.Tensor, state: dict
+) -> tuple[Optional[str], dict]:
     """
     1 バッチの確認で, モデルの出力の形が部品と合うかを確かめる関数
 
     Parameters
     ----------
-    shape: tuple
-        モデルの出力の形 (件数が先頭)
-    width: int
-        クラスの数
+    output: torch.Tensor
+        1 バッチの predict の出力
+    x: torch.Tensor
+        そのバッチの入力 (使わない)
+    state: dict
+        target_state の値 (クラスの数)
 
     Returns
     ----------
-    problem: Optional[str]
-        合わなければ, 何をどう直すかの文 (合えば None)
+    found: tuple[Optional[str], dict]
+        合わなければ何をどう直すかの文 (合えば None) と, state に足す値
+        (クラスでは空)
     """
     # 1 件の出力はクラスの数の長さのベクトル
+    shape, width = tuple(output.shape), state["width"]
     problem = None
     if len(shape) != 2 or shape[1] != width:
         problem = (f"モデルの出力の形 {list(shape)} が, クラスの数 {width} "
                    "と合いません. README の「次にすること」の 2 で, 出力の"
                    "大きさをクラスの数にしてください")
+    found: tuple[Optional[str], dict] = (problem, {})
 
-    return problem
+    return found
 
 
 def bundle_options(state: dict) -> dict:
@@ -485,21 +655,21 @@ def bundle_options(state: dict) -> dict:
     options: dict
         ML-Inference の make_bundle の form と target_scale
     """
-    options = {"form": "class", "target_scale": None}
+    options = {"form": FORM, "target_scale": None}
 
     return options
 '''
 
-# 出力の部品: 値. 目的の値を標準化して学び, 元の単位で数える
+# 出力の部品: 値. 目的の値を標準化して学び, 元の単位で数える部品
 VALUE_CODE = '''
 
 # 出力の部品: 値 (目的の値を学習用の平均と標準偏差で標準化して学び, 元の
-# 単位で数える)
+# 単位で数える部品)
 
-# モデルの出力の種類 (ML-Inference の item_scores の kind. 値では使わない)
-PREDICTION_KIND = "logits"
+# 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
+FORM = $form
 
-# 学習で記録する元の単位の誤差の名前と, 標準化した値の誤差から求める式
+# 学習で記録する元の単位の誤差の名前 (mae は絶対誤差, mse は二乗誤差)
 RECORDED = $recorded
 
 # 判定の表の, 指標の無い行の説明
@@ -509,6 +679,27 @@ VERDICT_NOTE = (
     "(worse_rows) の数です。正解の列が複数なら、行ごとの列の平均の誤差で"
     "学習用の列ごとの平均値と比べます。"
 )
+
+
+def output_width(dataset: Dataset, inputs: dict) -> int:
+    """
+    モデルの出力の大きさ (正解の列の数) を求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    inputs: dict
+        ML-EDA の model_inputs の値
+
+    Returns
+    ----------
+    width: int
+        正解の列の数
+    """
+    width = int(inputs["outputs"])
+
+    return width
 
 
 def target_state(
@@ -529,12 +720,14 @@ def target_state(
     Returns
     ----------
     state: dict
-        標準化の中心 (center) と幅 (scale. 正解の列が複数なら列ごとの
-        tensor) と, 学習用の値 (y_train. (件数, 正解の列の数) の float64)
+        正解の列の数 (width), 標準化の中心 (center) と幅 (scale. 正解の
+        列が複数なら列ごとの tensor) と, 学習用の値 (y_train. (件数, 正解の
+        列の数) の float64)
     """
     # 正解の列が複数なら列ごとに標準化
     state: dict = {
-        "y_train": y_train.reshape(y_train.shape[0], -1).double().numpy()
+        "width": width,
+        "y_train": y_train.reshape(y_train.shape[0], -1).double().numpy(),
     }
     if y_train.ndim == 2:
         state["center"] = y_train.mean(dim=0)
@@ -546,7 +739,7 @@ def target_state(
     return state
 
 
-def train_target(y: torch.Tensor, state: dict) -> torch.Tensor:
+def train_target(y: torch.Tensor, state: dict) -> tuple:
     """
     正解を, 学習の loss に渡す形にする関数
 
@@ -559,26 +752,96 @@ def train_target(y: torch.Tensor, state: dict) -> torch.Tensor:
 
     Returns
     ----------
-    target: torch.Tensor
-        学習用の平均と標準偏差で標準化した値
+    targets: tuple
+        学習用の平均と標準偏差で標準化した値 1 つ
     """
-    target = (y - state["center"]) / state["scale"]
+    targets = ((y - state["center"]) / state["scale"],)
 
-    return target
+    return targets
 
 
-def batch_values(
-    output: torch.Tensor, y: torch.Tensor, state: dict
-) -> dict:
+def forward(
+    model: nn.Module, x: torch.Tensor, targets: tuple, state: dict
+) -> torch.Tensor:
+    """
+    学習の 1 バッチで, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    x: torch.Tensor
+        データセットの配列のバッチ
+    targets: tuple
+        train_target の正解 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        モデルの出力 (標準化した値)
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def predict(model: nn.Module, x: torch.Tensor, state: dict) -> torch.Tensor:
+    """
+    予測のときに, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル (評価の状態)
+    x: torch.Tensor
+        データセットの配列のバッチ
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        モデルの出力 (標準化した値)
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def columns_of(output: torch.Tensor) -> torch.Tensor:
+    """
+    モデルの出力を, 件数を先頭にした正解の列の形にそろえる関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力 ((件数,), (件数, 1) か (件数, 正解の列の数))
+
+    Returns
+    ----------
+    columns: torch.Tensor
+        正解の列が 1 つなら (件数,), 複数なら (件数, 正解の列の数). 件が
+        1 つでも件数の軸を残す
+    """
+    columns = output.reshape(output.shape[0], -1)
+    if columns.shape[1] == 1:
+        columns = columns[:, 0]
+
+    return columns
+
+
+def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
     """
     1 バッチ分の loss と記録する指標を求める関数
 
     Parameters
     ----------
     output: torch.Tensor
-        モデルの出力 ((件数, 1) か (件数, 正解の列の数))
-    y: torch.Tensor
-        標準化した目的の値
+        モデルの出力
+    targets: tuple
+        標準化した目的の値 1 つ
     state: dict
         target_state の値
 
@@ -589,7 +852,8 @@ def batch_values(
         書ける指標だけ. RMSE はエポック全体の二乗誤差から求める)
     """
     # 標準化した値で学び, 元の単位に直した誤差を記録
-    pred = output.squeeze(-1)
+    y = targets[0]
+    pred = columns_of(output)
     mse = nn.MSELoss()
     loss = mse(pred, y)
     scale = torch.as_tensor(state["scale"], device=pred.device)
@@ -609,26 +873,51 @@ def decode(output: torch.Tensor, state: dict) -> torch.Tensor:
     Parameters
     ----------
     output: torch.Tensor
-        モデルの出力 ((件数, 1) か (件数, 正解の列の数))
+        モデルの出力 (標準化した値)
     state: dict
         target_state の値
 
     Returns
     ----------
     prediction: torch.Tensor
-        標準化を戻した元の単位の予測 (データセットの目的変数の単位. 学習と
-        同じ float32 で戻す)
+        標準化を戻した元の単位の予測を CPU に置いたもの (データセットの
+        目的変数の単位. 学習と同じ float32 で戻す)
     """
-    prediction = output.squeeze(-1) * state["scale"] + state["center"]
+    # 列ごとの標準化の幅と中心は出力と同じ機器へ
+    scale, center = state["scale"], state["center"]
+    if isinstance(scale, torch.Tensor):
+        scale, center = scale.to(output.device), center.to(output.device)
+    prediction = (columns_of(output) * scale + center).cpu()
+
+    return prediction
+
+
+def join_predictions(parts: list, state: dict) -> torch.Tensor:
+    """
+    バッチごとの予測を, 分割の予測につなぐ関数
+
+    Parameters
+    ----------
+    parts: list
+        バッチごとの予測
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    prediction: torch.Tensor
+        件の順につないだ予測
+    """
+    prediction = torch.cat(parts)
 
     return prediction
 
 
 def item_values(
-    prediction: torch.Tensor, target: torch.Tensor, metric: str, kind: str
-) -> np.ndarray:
+    prediction: torch.Tensor, target: torch.Tensor, metric: str, state: dict
+) -> tuple[np.ndarray, np.ndarray]:
     """
-    予測と正解から, 指標の 1 件ごとの数を求める関数
+    予測と正解から, 指標の 1 件ごとの分子と分母を求める関数
 
     Parameters
     ----------
@@ -638,23 +927,50 @@ def item_values(
         目的の値 (prediction と同じ件数)
     metric: str
         指標 (mae か rmse)
-    kind: str
-        予測の種類 (値では使わない)
+    state: dict
+        target_state の値 (使わない)
 
     Returns
     ----------
-    values: np.ndarray
-        (件数, 正解の列の数) の 1 件ごとの数 (ML-Inference の
-        item_scores. mae は絶対誤差, rmse は二乗誤差)
+    values: tuple[np.ndarray, np.ndarray]
+        (件数, 正解の列の数) の分子 (ML-Inference の item_scores. mae は
+        絶対誤差, rmse は二乗誤差) と, 全て 1 の分母
     """
-    # 1 列も (件数, 1) にそろえる
+    # 1 列も (件数, 1) の形に
     count = target.shape[0]
-    values = item_scores(
+    numerators = item_scores(
         metric, prediction.reshape(count, -1).double().numpy(),
         target.reshape(count, -1).double().numpy()
     )
+    values = (numerators, np.ones_like(numerators))
 
     return values
+
+
+def metric_value(
+    numerators: np.ndarray, denominators: np.ndarray, metric: str
+) -> float:
+    """
+    1 件ごとの分子と分母から, 指標の値を求める関数
+
+    Parameters
+    ----------
+    numerators: np.ndarray
+        1 件ごとの分子 (絶対誤差か二乗誤差)
+    denominators: np.ndarray
+        1 件ごとの分母 (全て 1)
+    metric: str
+        指標 (mae か rmse)
+
+    Returns
+    ----------
+    value: float
+        件の平均 (RMSE は二乗誤差の平均の平方根)
+    """
+    mean = float(numerators.sum() / denominators.sum())
+    value = mean ** 0.5 if metric == "rmse" else mean
+
+    return value
 
 
 def rivals(state: dict) -> list[dict]:
@@ -687,14 +1003,16 @@ def rivals(state: dict) -> list[dict]:
                                 dtype=torch.float64)
             found.append({
                 "name": f"常に{labels[kind]} ({answer:.4g}) を返すモデル",
-                "caller": ConstantCaller(filled, PREDICTION_KIND),
-                "column": index, "answer": answer,
+                "caller": ConstantCaller(filled), "column": index,
+                "answer": answer,
             })
 
     return found
 
 
-def row_extras(prediction: torch.Tensor, target: torch.Tensor) -> dict:
+def row_extras(
+    prediction: torch.Tensor, target: torch.Tensor, state: dict
+) -> dict:
     """
     判定の表の指標のある行に添える値を求める関数
 
@@ -704,6 +1022,8 @@ def row_extras(prediction: torch.Tensor, target: torch.Tensor) -> dict:
         モデルの予測 (使わない)
     target: torch.Tensor
         目的の値 (使わない)
+    state: dict
+        target_state の値 (使わない)
 
     Returns
     ----------
@@ -740,25 +1060,25 @@ def plain_rows(
         ごとに 1 行, 複数の列なら列ごとの平均値の相手の 1 行
     """
     # 絶対誤差は float64 の 1 件ごとの数 (指標のある行と同じ数え方)
-    error = count_items(caller, dataset, split, "mae")
+    error, _ = count_items(caller, dataset, split, "mae", state)
     rows = []
     if error.shape[1] > 1:
-        # 正解の列が複数なら, 行ごとの列の平均の誤差で比べる
+        # 正解の列が複数なら, 行ごとの列の平均の誤差での比べ
         means = torch.as_tensor(state["center"], dtype=torch.float64)
-        rival = count_items(ConstantCaller(means, PREDICTION_KIND), dataset,
-                            split, "mae").mean(axis=1)
+        rival, _ = count_items(ConstantCaller(means), dataset, split, "mae",
+                               state)
         answer = ", ".join(f"{value:.4g}" for value in means.tolist())
-        model = error.mean(axis=1)
+        model, trivial = error.mean(axis=1), rival.mean(axis=1)
         rows.append({
             "rows": int(model.shape[0]),
-            "better_rows": int((model < rival).sum()),
-            "worse_rows": int((model > rival).sum()),
+            "better_rows": int((model < trivial).sum()),
+            "worse_rows": int((model > trivial).sum()),
             "trivial_answer": answer,
             "trivial_name": f"常に列ごとの平均値 ({answer}) を返すモデル",
         })
         return rows
     for item in rivals(state):
-        rival = count_items(item["caller"], dataset, split, "mae")
+        rival, _ = count_items(item["caller"], dataset, split, "mae", state)
         rows.append({
             "rows": int(error.shape[0]),
             "better_rows": int((error[:, 0] < rival[:, 0]).sum()),
@@ -795,15 +1115,15 @@ def save_tables(
     ----------
     None
     """
-    # 行が無ければ書かない (平均を求められないため)
-    error = count_items(caller, dataset, split, "mae")
+    # 行が無ければ書かずに終了 (平均を求められないため)
+    error, _ = count_items(caller, dataset, split, "mae", state)
     if error.shape[0] == 0:
         return
 
     # 絶対誤差の 1 件ごとの数の, 列ごとの平均
     means = torch.as_tensor(state["center"], dtype=torch.float64).reshape(-1)
-    trivial = count_items(ConstantCaller(means, PREDICTION_KIND), dataset,
-                          split, "mae")
+    trivial, _ = count_items(ConstantCaller(means), dataset, split, "mae",
+                             state)
     rows = [
         {"column": name, "mae": float(error[:, index].mean()),
          "trivial_mae": float(trivial[:, index].mean()),
@@ -820,31 +1140,38 @@ def save_tables(
     )
 
 
-def check_output(shape: tuple, width: int) -> Optional[str]:
+def check_output(
+    output: torch.Tensor, x: torch.Tensor, state: dict
+) -> tuple[Optional[str], dict]:
     """
     1 バッチの確認で, モデルの出力の形が部品と合うかを確かめる関数
 
     Parameters
     ----------
-    shape: tuple
-        モデルの出力の形 (件数が先頭)
-    width: int
-        正解の列の数
+    output: torch.Tensor
+        1 バッチの predict の出力
+    x: torch.Tensor
+        そのバッチの入力 (使わない)
+    state: dict
+        target_state の値 (正解の列の数)
 
     Returns
     ----------
-    problem: Optional[str]
-        合わなければ, 何をどう直すかの文 (合えば None)
+    found: tuple[Optional[str], dict]
+        合わなければ何をどう直すかの文 (合えば None) と, state に足す値
+        (値では空)
     """
-    # 1 件の出力は正解の列の数の長さのベクトル (1 列なら (件数,) も受ける)
+    # 1 件の出力は正解の列の数の長さのベクトル (1 列なら (件数,) も可)
+    shape, width = tuple(output.shape), state["width"]
     fits = shape[1:] == (width,) or (width == 1 and len(shape) == 1)
     problem = None
     if not fits:
         problem = (f"モデルの出力の形 {list(shape)} が, 正解の列の数 "
                    f"{width} と合いません. README の「次にすること」の 2 で,"
                    " 出力の大きさを正解の列の数にしてください")
+    found: tuple[Optional[str], dict] = (problem, {})
 
-    return problem
+    return found
 
 
 def bundle_options(state: dict) -> dict:
@@ -865,7 +1192,7 @@ def bundle_options(state: dict) -> dict:
     center, scale = state["center"], state["scale"]
     if isinstance(center, torch.Tensor):
         center, scale = center.tolist(), scale.tolist()
-    options = {"form": "value",
+    options = {"form": FORM,
                "target_scale": {"center": center, "scale": scale}}
 
     return options
@@ -874,13 +1201,37 @@ def bundle_options(state: dict) -> dict:
 # 作り方の部品: 一から学ぶ
 SCRATCH_CODE = '''
 
-# 作り方の部品: 一から学ぶ (モデルの定義の全てのパラメータを初めから学ぶ)
+# 作り方の部品: 一から学ぶ (モデルの定義の全てのパラメータを初めから学ぶ部品)
 METHOD_LABEL = $label
 
 
+def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
+    """
+    出力先を作る前に, 作り方に合う定義かを確かめる関数
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトのモデルの定義 (使わない)
+    path: Path
+        データセットの場所 (使わない)
+    cfg: Any
+        config (使わない)
+
+    Returns
+    ----------
+    problem: Optional[str]
+        止める文 (一から学ぶので, 確かめることが無く None)
+    """
+    problem = None
+
+    return problem
+
+
 def apply_method(
-    model: nn.Module, spec: Path, cfg: Any, experiment: Experiment
-) -> None:
+    model: nn.Module, spec: Path, cfg: Any, experiment: Experiment,
+    dataset: Dataset, state: dict
+) -> list[dict]:
     """
     作り方に合わせて, 学習するパラメータの範囲と初期値を決める関数
 
@@ -889,22 +1240,30 @@ def apply_method(
     model: nn.Module
         組み立てたモデル
     spec: Path
-        モデルの定義 (使わない)
+        実験にコピーしたモデルの定義 (使わない)
     cfg: Any
         config (使わない)
     experiment: Experiment
         実験 (train.log に書く)
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    state: dict
+        出力の部品の target_state の値 (使わない)
 
     Returns
     ----------
-    None
+    added: list[dict]
+        判定の表に足す相手 (一から学ぶので空)
     """
-    # 全てのパラメータを, 組み立てたときの初期値から学ぶ
+    # 全てのパラメータを, 組み立てたときの初期値から学習
     count = sum(value.numel() for value in model.parameters()
                 if value.requires_grad)
     experiment.logger.info(
         f"作り方: {METHOD_LABEL}. 学習するパラメータ {count:,} 個"
     )
+    added: list[dict] = []
+
+    return added
 '''
 
 
@@ -928,6 +1287,7 @@ def class_code(problem: dict, stages: dict) -> str:
     positive = active_value(problem, f"{PART}.positive")
     threshold = outcome_threshold(stages["inference"]["decision"])
     code = Template(CLASS_CODE).substitute(
+        form=literal(ASSEMBLY_OUTPUTS["クラス"]["form"]),
         positive=literal(None if positive in (None, "") else label_text(
             number_or_text(str(positive))
         )),
@@ -956,7 +1316,10 @@ def value_code(problem: dict, stages: dict) -> str:
     """
     # MAE は絶対誤差, RMSE は二乗誤差を記録 (今の列の予測と同じ名前)
     recorded = REGRESSION_METRICS[stages["training"]["metric"]][0]
-    code = Template(VALUE_CODE).substitute(recorded=literal(recorded))
+    code = Template(VALUE_CODE).substitute(
+        form=literal(ASSEMBLY_OUTPUTS["値"]["form"]),
+        recorded=literal(recorded)
+    )
 
     return code
 
@@ -1025,31 +1388,62 @@ def value_size(stages: dict) -> str:
 # id は識別子 (問題の設定の出力の形と同じ綴り), frame は枠, role, output,
 # kind, inputs は受ける組 (役割, 出力の形, 正解の種類, 入力の種類), task は
 # データセットのタスク, shape は 1 件あたりの出力の形, aligned は出力が入力
-# にそろうか, procedure は推論の手順, metrics は記録できる指標, form は推論
-# パッケージの出力の形 (ML-Inference の FORM_NAMES), code はコードを作る
-# 関数, size は README の出力の大きさの文を作る関数
+# にそろうか, procedure は推論の手順, width は最後の次元の大きさのキー (数は
+# コードの output_width が求める), metrics は記録できる指標, form は推論
+# パッケージの出力の形 (ML-Inference の FORM_NAMES), imports は学習の
+# スクリプトがライブラリから読む名前, code はコードを作る関数, size は
+# README の出力の大きさの文を作る関数
 ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
     "クラス": {
         "id": "class", "frame": "column", "role": "predict",
         "output": "class", "kind": "column", "inputs": ("table",),
         "task": "classification", "shape": "vector", "aligned": False,
-        "procedure": None, "metrics": ("accuracy", "loss"), "form": "class",
+        "procedure": None, "width": "classes",
+        "metrics": ("accuracy", "loss"), "form": "class",
+        "imports": {"ml_inference": ("class_rivals", "item_scores")},
         "code": class_code, "size": class_size,
     },
     "値": {
         "id": "value", "frame": "column", "role": "predict",
         "output": "value", "kind": "column", "inputs": ("table",),
         "task": "regression", "shape": "vector", "aligned": False,
-        "procedure": None, "metrics": ("mae", "rmse"), "form": "value",
+        "procedure": None, "width": "columns", "metrics": ("mae", "rmse"),
+        "form": "value",
+        "imports": {"ml_inference": ("item_scores", "value_rivals")},
         "code": value_code, "size": value_size,
     },
 }
 
 # 作り方の部品. キーは frames.py の METHOD_PARTS のキー. methods は受け持つ
-# 作り方, code はコードを作る関数
+# 作り方, imports は学習のスクリプトがライブラリから読む名前, code はコードを
+# 作る関数
 ASSEMBLY_METHODS: dict[str, dict[str, Any]] = {
-    "scratch": {"methods": ("scratch",), "code": scratch_code},
+    "scratch": {"methods": ("scratch",), "imports": {},
+                "code": scratch_code},
 }
+
+
+def frame_of(problem: dict) -> Optional[str]:
+    """
+    問題の設定の役割と出力の形が入る枠の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+
+    Returns
+    ----------
+    frame: Optional[str]
+        frames.py の FRAMES の枠の名前 (当たらなければ None)
+    """
+    role = active_value(problem, f"{PART}.role")
+    output = active_value(problem, f"{PART}.output")
+    frame = next((name for name, item in FRAMES.items()
+                  if item["role"] == role
+                  and output in cast(tuple, item["outputs"])), None)
+
+    return frame
 
 
 def output_part(problem: dict, stages: dict) -> tuple[str, dict]:
@@ -1086,9 +1480,11 @@ def output_part(problem: dict, stages: dict) -> tuple[str, dict]:
         == (role, output, kind, task) and content in part["inputs"]
     ]
     if not matched:
+        frame = frame_of(problem)
+        place = f"枠 {frame} に" if frame else "当たる枠が無く"
         raise ValueError(
-            f"役割 {role}、出力の形 {output}、正解の種類 {kind}、入力の種類 "
-            f"{content} を受ける出力の部品がありません"
+            f"{place}, 役割 {role}、出力の形 {output}、正解の種類 {kind}、"
+            f"入力の種類 {content} を受ける出力の部品がありません"
         )
     name, part = matched[0]
     metric = stages["training"]["metric"]
@@ -1103,7 +1499,7 @@ def output_part(problem: dict, stages: dict) -> tuple[str, dict]:
     return found
 
 
-def method_part(problem: dict) -> tuple[str, dict]:
+def method_part(problem: dict, frame: str) -> tuple[str, dict]:
     """
     問題の設定の作り方を受け持つ作り方の部品を返す関数
 
@@ -1111,6 +1507,8 @@ def method_part(problem: dict) -> tuple[str, dict]:
     ----------
     problem: dict
         問題の設定 (バージョン 3)
+    frame: str
+        出力の部品の枠 (止める文に添える)
 
     Returns
     ----------
@@ -1122,13 +1520,15 @@ def method_part(problem: dict) -> tuple[str, dict]:
     ValueError
         作り方を受け持つ部品が無い場合
     """
-    # 作り方の答えが無ければ一から学ぶ
+    # 作り方の答えが無ければ一から学ぶ部品
     method = active_value(problem, f"{PART}.method") or "scratch"
     matched = [(key, part) for key, part in ASSEMBLY_METHODS.items()
                if method in part["methods"]]
     if not matched:
-        raise ValueError(f"作り方 {method} を受け持つ作り方の部品がありません")
+        raise ValueError(
+            f"枠 {frame} に差せる, 作り方 {method} を受け持つ作り方の部品が"
+            "ありません"
+        )
     found = matched[0]
 
     return found
-
