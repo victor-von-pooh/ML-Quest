@@ -12,7 +12,8 @@ from ml_quest import (
 from test_parts import umbrella_problem, weather_problem
 from test_version2 import v1_problem
 
-# 機械学習を使う見本の問題の名前と, 表せる型
+# 機械学習を使い一から学習する見本の問題の名前と, 表せる型 (既製の重みを
+# 元に学ぶ見本は型に無い組み合わせ)
 EXAMPLE_TYPES = {
     "総菜を作る量": "forecasting",
     "解約の引き止め": "classification",
@@ -44,8 +45,9 @@ def errors_of(problem: dict) -> list[str]:
 
 def test_examples_have_types() -> None:
     """
-    機械学習を使う見本の問題が全て型の並びにあり, 型が無い段として答えを
-    見ると, その型になることを確認する関数
+    機械学習を使い一から学習する見本の問題が全て型の並びにあり, 型が無い
+    段として答えを見ると, その型になることを確認する関数. 既製の重みを
+    元に学ぶ見本には型が無いことも確認する
 
     Parameters
     ----------
@@ -55,10 +57,17 @@ def test_examples_have_types() -> None:
     ----------
     None
     """
-    # 機械学習を使う見本は全て表にある
+    # 機械学習を使い一から学習する見本は全て表にある
     used = [name for name in EXAMPLES
             if active_value(example_problem(name), "ml.use")]
-    assert sorted(used) == sorted(EXAMPLE_TYPES)
+    scratch = [name for name in used
+               if active_value(example_problem(name), "ml.parts.0.method")
+               == "scratch"]
+    assert sorted(scratch) == sorted(EXAMPLE_TYPES)
+
+    # 既製の重みを元に学ぶ見本は, 型に無い組み合わせ
+    for name in sorted(set(used) - set(scratch)):
+        assert part_type(example_problem(name), 0)["value"] is None, name
 
     # type の無い見本は, 答えが全て同じ型になる
     for name, value in EXAMPLE_TYPES.items():
