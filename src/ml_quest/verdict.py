@@ -1026,30 +1026,30 @@ def trivial_verdict(
         or len(evaluation.rows) != evaluation.total_rows
     ):
         return unknown(BAD_SHAPE)
+    judged, decided, chosen = table_judgment(evaluation.rows, split)
     compared, titles = compared_rivals(
-        deciding_rows(evaluation.rows), UNTESTED_COMPARED, UNTESTED_TITLES,
-        UNTESTED_RIVAL
+        decided, chosen, UNTESTED_COMPARED, UNTESTED_TITLES, UNTESTED_RIVAL
     )
-    verdict = with_untested(
-        table_verdict(evaluation.rows, split), by_name, split, compared,
-        titles
-    )
+    verdict = with_untested(judged, by_name, split, compared, titles)
 
     return verdict
 
 
 def compared_rivals(
-    rows: list[dict[str, Any]], compared: str,
-    titles: dict[VerdictLevel, str], constant: str
+    decided: list[dict[str, Any]], chosen: list[dict[str, Any]],
+    compared: str, titles: dict[VerdictLevel, str], constant: str
 ) -> tuple[str, dict[VerdictLevel, str]]:
     """
-    色を決めた相手から, 今のやり方と比べなかったときの, 何と比べたかの文と
+    比べた相手から, 今のやり方と比べなかったときの, 何と比べたかの文と
     見出しを選ぶ関数
 
     Parameters
     ----------
-    rows: list[dict[str, Any]]
-        色を決めた行 (判定の表は deciding_rows. 損の差の表は全ての行)
+    decided: list[dict[str, Any]]
+        判定で比べた行 (判定の表は table_judgment, 損の差の表は全ての行)
+    chosen: list[dict[str, Any]]
+        色を決めた行 (最も手強い相手の行. table_judgment か
+        decision_judgment)
     compared: str
         相手が常に同じ値か同じ行動を返すものだけのときの文
     titles: dict[VerdictLevel, str]
@@ -1060,27 +1060,59 @@ def compared_rivals(
     Returns
     ----------
     found: tuple[str, dict[VerdictLevel, str]]
-        相手が常に同じ値か同じ行動を返すものだけなら compared と titles.
-        他の相手もあれば, 相手の呼び方 (rival_names. 表に出た順. 重なり
-        なし) を入れた CHOSEN_COMPARED と CHOSEN_TITLES
+        比べた相手が常に同じ値か同じ行動を返すものだけなら compared と
+        titles. 他の相手もあれば, CHOSEN_COMPARED (比べた相手を全て並べる)
+        と CHOSEN_TITLES. 緑の見出しは比べた相手を全て並べ, 赤と黄の見出し
+        は色を決めた相手だけを言う (勝った相手まで「下回りました」「差が
+        あるとは言えません」と言わないため)
     """
-    names, shorts = rival_names(rows, constant)
+    names, shorts = rival_names(decided, constant)
     if all(name == constant for name in names):
         found = (compared, titles)
         return found
-    joined = "と、".join(names)
-    shown = joined
-    if len(joined) > TITLE_NAMES_MAX:
-        first = next(short for name, short in zip(names, shorts)
-                     if name != constant)
-        shown = f"{first}など"
+    chosen_names, chosen_shorts = rival_names(chosen, constant)
+    if not chosen_names:
+        chosen_names, chosen_shorts = names, shorts
     found = (
-        CHOSEN_COMPARED.format(names=particle_ready(joined)),
-        {level: title.format(names=particle_ready(shown))
-         for level, title in CHOSEN_TITLES.items()},
+        CHOSEN_COMPARED.format(names=particle_ready("と、".join(names))),
+        {
+            level: title.format(names=particle_ready(title_names(
+                *((names, shorts) if level == "good"
+                  else (chosen_names, chosen_shorts)), constant
+            )))
+            for level, title in CHOSEN_TITLES.items()
+        },
     )
 
     return found
+
+
+def title_names(names: list[str], shorts: list[str], constant: str) -> str:
+    """
+    見出しに入れる相手の呼び方を作る関数
+
+    Parameters
+    ----------
+    names: list[str]
+        相手の呼び方 (rival_names)
+    shorts: list[str]
+        相手の短い呼び方 (rival_names)
+    constant: str
+        常に同じ値か同じ行動を返す相手のまとめた呼び方
+
+    Returns
+    ----------
+    text: str
+        呼び方を「と、」でつないだもの. TITLE_NAMES_MAX を超えれば, 常に同じ
+        答えの相手でない最初の相手の短い呼び方に「など」を付けたもの
+    """
+    text = "と、".join(names)
+    if len(text) > TITLE_NAMES_MAX:
+        first = next((short for name, short in zip(names, shorts)
+                      if name != constant), shorts[0])
+        text = f"{first}など"
+
+    return text
 
 
 def rival_names(
@@ -1130,41 +1162,6 @@ def rival_names(
             names.append(name)
             shorts.append(short)
     found = (names, shorts)
-
-    return found
-
-
-def deciding_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """
-    trivial_<分割> の表の行のうち, 色を決める行を選ぶ関数 (table_verdict と
-    同じ分け方)
-
-    Parameters
-    ----------
-    rows: list[dict[str, Any]]
-        評価の行
-
-    Returns
-    ----------
-    found: list[dict[str, Any]]
-        選んだ指標 (mae, rmse, loss) の行で判定するなら, その行と, metric
-        の無い行の問題で答えた今のやり方の行. accuracy の行と, 指標の行で
-        判定できないときは metric の無い行
-    """
-    plain = [row for row in rows if not present(row, "metric")]
-    entries = metric_rows_of(rows)
-    if (
-        not entries or entries[0].metric == "accuracy"
-        or any(entry.diff_mean is not None
-               and entry.rows < MIN_METRIC_ROWS for entry in entries)
-        or not any(result is not None for result in
-                   map(judge_column, by_column(entries).values()))
-    ):
-        return plain
-    found = [row for row in rows if present(row, "metric")] + [
-        row for row in plain
-        if present(row, "trivial_error") or present(row, "trivial_rate")
-    ]
 
     return found
 
@@ -1242,15 +1239,12 @@ def decision_of(
     ):
         verdict = replace(unknown(BAD_SHAPE), measure="decision")
     else:
+        judged, chosen = decision_judgment(evaluation.rows, split)
         compared, titles = compared_rivals(
-            evaluation.rows, DECISION_UNTESTED_COMPARED,
-            DECISION_UNTESTED_TITLES,
-            DECISION_UNTESTED_RIVAL
+            evaluation.rows, chosen, DECISION_UNTESTED_COMPARED,
+            DECISION_UNTESTED_TITLES, DECISION_UNTESTED_RIVAL
         )
-        verdict = with_untested(
-            decision_verdict(evaluation.rows, split), by_name, split,
-            compared, titles
-        )
+        verdict = with_untested(judged, by_name, split, compared, titles)
     verdict = replace(
         verdict, metric_verdict=metric,
         columns=metric.columns if metric is not None else ()
@@ -1523,7 +1517,31 @@ def upper_of(row: dict[str, Any]) -> float:
 
 def hardest(rows: list[dict[str, Any]], split: str) -> Verdict:
     """
-    比べる相手ごとの行から, 最も手強い相手との判定を選ぶ関数
+    比べる相手ごとの行から, 最も手強い相手との判定を選ぶ関数 (判定だけを
+    返す hardest_judgment)
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        判定の数を書いた評価の行 (1 行が 1 つの比べる相手. 1 行以上)
+    split: str
+        使った分割 (test か valid)
+
+    Returns
+    ----------
+    verdict: Verdict
+        hardest_judgment の判定
+    """
+    verdict, _ = hardest_judgment(rows, split)
+
+    return verdict
+
+
+def hardest_judgment(
+    rows: list[dict[str, Any]], split: str
+) -> tuple[Verdict, Optional[dict[str, Any]]]:
+    """
+    比べる相手ごとの行から, 最も手強い相手との判定と, その行を選ぶ関数
 
     モデルが相手を上回ったと言いにくい順 (上回る側の片側の確率が大きい順.
     同じなら先の行) で選ぶ. 平均と比べると良く見えても, 中央値や常に 0
@@ -1538,22 +1556,24 @@ def hardest(rows: list[dict[str, Any]], split: str) -> Verdict:
 
     Returns
     ----------
-    verdict: Verdict
-        最も手強い相手との判定. 判定できた相手が無ければ最初の行の判定.
-        判定できた相手が 2 つ以上なら, 文に比べた相手の数を添える
+    found: tuple[Verdict, Optional[dict[str, Any]]]
+        最も手強い相手との判定とその行. 判定できた相手が無ければ最初の行の
+        判定と None. 判定できた相手が 2 つ以上なら, 文に HARDEST_NOTE を
+        添える
     """
     pairs = [(row, verdict_from_row(row, split)) for row in rows]
     judged_rows = [pair for pair in pairs if pair[1].level != "unknown"]
     if not judged_rows:
-        return pairs[0][1]
+        return pairs[0][1], None
     uppers = [upper_of(row) for row, _ in judged_rows]
-    chosen = judged_rows[uppers.index(max(uppers))][1]
+    row, chosen = judged_rows[uppers.index(max(uppers))]
     if len(judged_rows) > 1:
         chosen = replace(
             chosen, text=f"{chosen.text}{HARDEST_NOTE}"
         )
+    found = (chosen, row)
 
-    return chosen
+    return found
 
 
 @dataclass(frozen=True)
@@ -2191,7 +2211,8 @@ def reported_column(
 
 def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     """
-    trivial_<分割> の表の行から結果の良し悪しを判定する関数
+    trivial_<分割> の表の行から結果の良し悪しを判定する関数 (判定だけを
+    返す table_judgment)
 
     Parameters
     ----------
@@ -2203,27 +2224,58 @@ def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     Returns
     ----------
     verdict: Verdict
-        問題の設定で選んだ指標 (mae, rmse, loss) の行があれば, 列ごとの
-        判定のうち一番悪いもの (metric の無い行の問題で答えた今のやり方に
-        負けていれば, その赤の判定に, 負けた列の結果を入れたもの).
-        accuracy の行は metric の無い行の判定に列ごとの結果を足したもの.
-        他 (指標の行が無い, 差の平均のある行に MIN_METRIC_ROWS 未満の行が
-        ある, 検定できる列が無い) は metric の無い行の最も手強い相手との
-        判定 (hardest)
+        table_judgment の判定
+    """
+    verdict, _, _ = table_judgment(rows, split)
+
+    return verdict
+
+
+def table_judgment(
+    rows: list[dict[str, Any]], split: str
+) -> tuple[Verdict, list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    trivial_<分割> の表の行から結果の良し悪しを判定し, 比べた行と色を
+    決めた行も返す関数 (判定の文と見出しが言う相手を, 判定と同じ 1 か所で
+    決めるため)
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        評価の行 (1 行以上)
+    split: str
+        使った分割 (test か valid)
+
+    Returns
+    ----------
+    found: tuple[Verdict, list[dict[str, Any]], list[dict[str, Any]]]
+        判定, 比べた行, 色を決めた行. 判定は, 問題の設定で選んだ指標 (mae,
+        rmse, loss) の行があれば, 列ごとの判定のうち一番悪いもの (metric の
+        無い行の問題で答えた今のやり方に負けていれば, その赤の判定に,
+        負けた列の結果を入れたもの). 比べた行は選んだ指標の行と問題で
+        答えた今のやり方の行, 色を決めた行は一番悪い判定の列ごとの最も
+        手強い相手の行 (負けた今のやり方の行). accuracy の行は metric の
+        無い行の判定に列ごとの結果を足したもの. 他 (指標の行が無い, 差の
+        平均のある行に MIN_METRIC_ROWS 未満の行がある, 検定できる列が無い)
+        は metric の無い行の最も手強い相手との判定 (hardest_judgment). この
+        2 つでは, 比べた行は metric の無い行, 色を決めた行は最も手強い相手
+        の行
     """
     # metric の無い行の判定 (前の表と, 選んだ指標で判定できない場合)
     plain = [row for row in rows if not present(row, "metric")]
-    old = hardest(plain, split) if plain else unknown(BAD_SHAPE)
+    old, old_row = (hardest_judgment(plain, split) if plain
+                    else (unknown(BAD_SHAPE), None))
+    old_found = (old, plain, [old_row] if old_row is not None else [])
     entries = metric_rows_of(rows)
     if not entries:
-        return old
+        return old_found
     if entries[0].metric == "accuracy":
-        return accuracy_columns(old, entries)
+        return (accuracy_columns(old, entries), *old_found[1:])
     if any(
         entry.diff_mean is not None and entry.rows < MIN_METRIC_ROWS
         for entry in entries
     ):
-        return old
+        return old_found
 
     # 列ごとの判定
     results = [
@@ -2231,17 +2283,22 @@ def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
         if result is not None
     ]
     if not results:
-        return old
+        return old_found
     verdict = metric_verdict(results, split)
+    reported = [
+        row for row in plain
+        if present(row, "trivial_error") or present(row, "trivial_rate")
+    ]
+    decided = [row for row in rows if present(row, "metric")] + reported
+    found = (verdict, decided, chosen_metric_rows(rows, verdict,
+                                                  entries[0].metric))
     if verdict.level == "bad":
-        return verdict
+        return found
 
     # metric の無い行の, 問題で答えた今のやり方に負けていれば, その赤の
     # 判定 (選んだ指標と違う指標で答えた今のやり方は, 指標の行に無いため).
     # 負けたことは列の結果でも分かるようにする
-    for row in plain:
-        if not (present(row, "trivial_error") or present(row, "trivial_rate")):
-            continue
+    for row in reported:
         lost = verdict_from_row(row, split)
         if lost.level != "bad":
             continue
@@ -2250,9 +2307,46 @@ def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
             columns = (column,)
         else:
             columns = verdict.columns + (column,)
-        return replace(lost, columns=columns)
+        found = (replace(lost, columns=columns), decided, [row])
+        return found
 
-    return verdict
+    return found
+
+
+def chosen_metric_rows(
+    rows: list[dict[str, Any]], verdict: Verdict, metric: str
+) -> list[dict[str, Any]]:
+    """
+    指標の行で決めた判定の, 色を決めた行を選ぶ関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        評価の行
+    verdict: Verdict
+        metric_verdict の判定
+    metric: str
+        表で使う指標
+
+    Returns
+    ----------
+    chosen: list[dict[str, Any]]
+        判定と同じ色の列ごとに, その列の判定で比べた相手 (列, 相手の名前,
+        相手の値が同じ) の行 (表の順)
+    """
+    keys = {
+        (column.column, column.trivial_name, column.trivial_value)
+        for column in verdict.columns if column.level == verdict.level
+    }
+    chosen = []
+    for row in rows:
+        entry = metric_row_of(row, metric) if present(row, "metric") else None
+        if entry is not None and (
+            entry.column, entry.trivial_name, entry.trivial_value
+        ) in keys:
+            chosen.append(row)
+
+    return chosen
 
 
 def diff_counts_of(
@@ -2612,7 +2706,31 @@ def judge_decision_row(
 def decision_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     """
     損の差の表 (decision_<分割>) の行から, 最も手強い相手との判定を選ぶ
-    関数
+    関数 (判定だけを返す decision_judgment)
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        損の差の表の行
+    split: str
+        使った分割 (test か valid)
+
+    Returns
+    ----------
+    verdict: Verdict
+        decision_judgment の判定
+    """
+    verdict, _ = decision_judgment(rows, split)
+
+    return verdict
+
+
+def decision_judgment(
+    rows: list[dict[str, Any]], split: str
+) -> tuple[Verdict, list[dict[str, Any]]]:
+    """
+    損の差の表 (decision_<分割>) の行から, 最も手強い相手との判定と, 色を
+    決めた行を選ぶ関数
 
     推論の段階が段をつないで数え直した表も, 同じ形の行でこの関数を呼ぶ
 
@@ -2625,23 +2743,24 @@ def decision_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
 
     Returns
     ----------
-    verdict: Verdict
+    found: tuple[Verdict, list[dict[str, Any]]]
         良い向きの片側の確率が最も大きい相手 (同じなら先の行) との判定
-        (measure は decision). 判定できた相手が 2 つ以上なら, 文に比べた
-        相手の数を添える. 全ての行が判定できなければ最初の行の判定. 行が
-        無ければ形の違い
+        (measure は decision) と, その行の 1 つの並び. 判定できた相手が
+        2 つ以上なら, 文に HARDEST_NOTE を添える. 全ての行が判定できなければ
+        最初の行の判定と空の並び. 行が無ければ形の違いと空の並び
     """
     if not rows:
-        return replace(unknown(BAD_SHAPE), measure="decision")
-    pairs = [judge_decision_row(row, split) for row in rows]
-    judged_rows = [pair for pair in pairs if pair[0].level != "unknown"]
+        return replace(unknown(BAD_SHAPE), measure="decision"), []
+    pairs = [(row, *judge_decision_row(row, split)) for row in rows]
+    judged_rows = [pair for pair in pairs if pair[1].level != "unknown"]
     if not judged_rows:
-        return pairs[0][0]
-    tails = [tail for _, tail in judged_rows]
-    chosen = judged_rows[tails.index(max(tails))][0]
+        return pairs[0][1], []
+    tails = [tail for _, _, tail in judged_rows]
+    row, chosen, _ = judged_rows[tails.index(max(tails))]
     if len(judged_rows) > 1:
         chosen = replace(
             chosen, text=f"{chosen.text}{HARDEST_NOTE}"
         )
+    found = (chosen, [row])
 
-    return chosen
+    return found

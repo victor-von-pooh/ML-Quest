@@ -434,6 +434,28 @@ def test_untested_chosen_on_decision() -> None:
     )
 
 
+def test_untested_chosen_red_on_decision() -> None:
+    """
+    損の差の表で頭だけ学習したモデルに負けたときの赤の見出しは, 勝った
+    いつも同じ行動をとる場合を言わず, 負けた相手だけを言う
+    """
+    untested = evaluation("current_untested", [{
+        "name": "", "question": "", "reason": "列が無い",
+    }])
+    head = {**NEVER_CARRY, "trivial_name": "頭", "trivial_kind": "head",
+            "trivial_value": 100, "diff_mean": 74 / 548,
+            "diff_counts": [[1, 74], [0, 474]]}
+    verdict = verdict_of([
+        evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY, head]),
+        untested,
+    ])
+
+    assert verdict.level == "bad"
+    assert verdict.title == (
+        "既製の特徴の上に頭だけ学習したモデルを明らかに下回りました"
+    )
+
+
 def test_read_verdict_reads_decision_table(tmp_path: Path) -> None:
     """
     read_verdict は evaluations/decision_<分割>.json も読んで判定する
