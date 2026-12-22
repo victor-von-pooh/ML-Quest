@@ -88,6 +88,7 @@ def test_examples_make_project(tmp_path: Path) -> None:
     scripts = {
         "総菜を作る量": "train.py", "解約の引き止め": "train.py",
         "図形の写真の仕分け (自前の学習)": "train.py",
+        "話した数字の聞き分け (既製の重みを元に学ぶ)": "train.py",
         "クーポンを配る相手 (効果の見積もり)": "train.py",
     }
     exit_only = "問い合わせの振り分け (機械学習なし)"

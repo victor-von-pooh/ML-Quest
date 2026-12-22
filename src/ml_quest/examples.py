@@ -6,8 +6,9 @@ from ml_quest.problem import (
 from ml_quest.questions import PART
 
 # 問題の例の答え (架空の課題. 問いの順). テストと画面の E2E テストで使う.
-# 量を決める予測, 対象を選ぶ分類,
-# 学習する画像の分類, 今ある記録から効果を見積もる, 機械学習を使わない出口
+# 量を決める予測, 対象を選ぶ分類, 学習する画像の分類,
+# 既製の重みを元に学ぶ音声の分類, 今ある記録から効果を見積もる,
+# 機械学習を使わない出口
 EXAMPLES: dict[str, list[tuple[str, Any]]] = {
     "総菜を作る量": [
         ("issue.owner", "店長"),
@@ -149,6 +150,51 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         (f"{PART}.evaluation.metric", "loss"),
         ("verification.success", "仕分けの間違いが月 10 件以下になる"),
     ],
+    "話した数字の聞き分け (既製の重みを元に学ぶ)": [
+        ("issue.owner", "電話窓口の担当"),
+        ("issue.pain", "電話で読み上げてもらう会員番号を担当が聞き取って"
+                       "打ち込んでいて、聞き間違いと待ち時間がかさむ"),
+        ("issue.current", "担当が録音を聞いて、数字を 1 桁ずつ打ち込む"),
+        ("issue.kpi.name", "番号の聞き間違いの件数"),
+        ("issue.kpi.unit", "件 / 月"),
+        ("issue.kpi.better", "lower"),
+        ("issue.kpi.current", 80),
+        ("issue.kpi.target", 20),
+        ("decomposition", [
+            {"cause": "数字の聞き取りを担当の耳だけに頼っている",
+             "lever": "既製の音声のモデルを元に、1 桁ずつの録音から話した"
+                      "数字を当てるモデルを作り、担当は確かめるだけにする",
+             "ml": True},
+            {"cause": "番号を続けて読み上げるので、録音が 1 桁ずつに分かれて"
+                      "いない",
+             "lever": "自動応答で 1 桁ずつ読み上げてもらい、1 桁ごとに録音を"
+                      "区切る", "ml": False},
+            {"cause": "打ち込んだ番号を読み返していない",
+             "lever": "打ち込んだ番号を読み上げて、合っているかを聞く",
+             "ml": False},
+        ]),
+        ("action.what", "打ち込む数字"),
+        ("action.who", "電話窓口の担当"),
+        ("action.when", "番号を読み上げた録音が届いたとき"),
+        ("ml.use", True),
+        (f"{PART}.role", "predict"),
+        (f"{PART}.unit", "row"),
+        (f"{PART}.output", "class"),
+        (f"{PART}.target.source", "column"),
+        (f"{PART}.method", "partial"),
+        (f"{PART}.target.kind", "column"),
+        (f"{PART}.what", "1 桁の録音で話した数字が 0 から 9 のどれか"),
+        ("information.columns", ["path", "label", "sample_rate", "channels",
+                                 "bits", "format", "frames", "duration",
+                                 "bytes", "error"]),
+        (f"{PART}.task", "classification"),
+        (f"{PART}.target.column", "label"),
+        (f"{PART}.baseline", "担当が録音を聞いて打ち込む"),
+        (f"{PART}.consumer", "human"),
+        ("action.decision", {"type": "none"}),
+        (f"{PART}.evaluation.metric", "accuracy"),
+        ("verification.success", "番号の聞き間違いが月 20 件以下になる"),
+    ],
     "クーポンを配る相手 (効果の見積もり)": [
         ("issue.owner", "販促の担当"),
         ("issue.pain", "クーポンを全員に配っていて、費用の割に売上が"
@@ -227,9 +273,13 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
 }
 
 # データを入れる前から読み込みの名前を持つ問題の例 (ML-EDA の読み込みの名前).
-# 画像の問題の例は, 開いた直後から画像のフォルダとして扱い, ファイル一覧の
-# 列を問わない
-EXAMPLE_LOADERS = {"図形の写真の仕分け (自前の学習)": "image_folder"}
+# 画像と音声の問題の例は, 開いた直後から画像か音声のフォルダとして扱い,
+# ファイル一覧の列を問わない. 音声は, 読み込みの名前から勧める同梱の例と
+# レシピの下書きの特徴の抽出が決まる
+EXAMPLE_LOADERS = {
+    "図形の写真の仕分け (自前の学習)": "image_folder",
+    "話した数字の聞き分け (既製の重みを元に学ぶ)": "audio_folder",
+}
 
 
 def example_problem(name: str) -> dict:
