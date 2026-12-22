@@ -4,6 +4,7 @@ from typing import Callable, Optional
 
 from ml_quest.generate_skeleton import generation_origin, origin_readme
 from ml_quest.handoff import describe
+from ml_quest.loaders import add_train_loader
 from ml_quest.problem import active_value
 from ml_quest.questions import PART
 
@@ -1231,8 +1232,8 @@ def main() -> None:
         f"{len(columns) - numbers}. エンコード後の列数: {width}. 学習用 "
         f"{len(x_train)} 行, 検証用 {len(x_valid)} 行"
     )
-    train_loader = DataLoader(TensorDataset(x_train),
-                              batch_size=cfg.data.batch_size, shuffle=True)
+    train_loader = make_train_loader(TensorDataset(x_train),
+                                     cfg.data.batch_size)
     valid_loader = DataLoader(TensorDataset(x_valid),
                               batch_size=cfg.data.batch_size)
 
@@ -1387,6 +1388,7 @@ def table_script(problem: dict, literal: Callable) -> str:
     made = ("作るもの: {PREDICT}. "
             if active_value(problem, f"{PART}.what") else "")
     script = head + Template(TABLE_MAIN).substitute(predict_log=made)
+    script = add_train_loader(script)
 
     return script
 

@@ -14,6 +14,7 @@ from ml_quest.assembly_parts import method_part, output_part
 from ml_quest.baseline_skeleton import predict_log
 from ml_quest.data import copy_data
 from ml_quest.handoff import build_stages
+from ml_quest.loaders import add_train_loader
 from ml_quest.problem import (
     active_value, data_location, get_value, questions, set_value,
     upgrade_problem
@@ -30,13 +31,15 @@ from ml_quest.skeleton import (
 # 骨が部品に渡す名前の組 (部品のコードが, 自分で定めずに使ってよい骨の
 # 名前). 骨の入口 (ConstantCaller, ModelCaller, SavedCaller, count_items,
 # verdict_split),
-# 学習の step と正解の形 (Step, train_tensors), 正解の列の名前, モデルへの
-# 渡し方, 指標の定数, 判定の表の分割の名前と, 骨が読み込む名前
+# 学習の step と正解の形 (Step, train_tensors), 学習用の DataLoader の作り方
+# (make_train_loader), 正解の列の名前, モデルへの渡し方, 指標の定数, 判定の
+# 表の分割の名前と, 骨が読み込む名前
 SKELETON_NAMES = (
     "ConstantCaller", "ModelCaller", "SavedCaller", "count_items",
     "verdict_split",
-    "Step", "train_tensors", "column_names", "feed", "TRIVIAL_METRIC",
-    "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS", "save_evaluation", "Dataset",
+    "Step", "train_tensors", "make_train_loader", "column_names", "feed",
+    "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS",
+    "save_evaluation", "Dataset",
     "Experiment", "Any", "Optional", "Path", "np", "torch", "nn",
     "DataLoader", "TensorDataset",
 )
@@ -706,9 +709,9 @@ def main() -> None:
     # 学習用と検証用 (正解は出力の部品が loss に渡す形の並び)
     x_train, y_train = dataset.tensors("train")
     state = target_state(dataset, y_train, output_width(dataset, inputs))
-    train_loader = DataLoader(
+    train_loader = make_train_loader(
         TensorDataset(*train_tensors(dataset, "train", state)),
-        batch_size=cfg.data.batch_size, shuffle=True
+        cfg.data.batch_size
     )
     valid_loader = DataLoader(
         TensorDataset(*train_tensors(dataset, "valid", state)),
@@ -918,6 +921,7 @@ def compose_script(
     script = (head + metric_constants(stages["training"]["metric"])
               + FEED + ENTRIES + output["code"](problem, stages)
               + method["code"](problem, output["id"]) + tail)
+    script = add_train_loader(script)
 
     return script
 

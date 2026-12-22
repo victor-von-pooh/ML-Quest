@@ -9,6 +9,7 @@ from ml_quest.baseline_skeleton import (
 )
 from ml_quest.data import EXPORT_FUNCTIONS, describe_steps, entry_steps
 from ml_quest.handoff import describe
+from ml_quest.loaders import add_train_loader
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import PART
@@ -1379,8 +1380,9 @@ def main() -> None:
     # load_items の分割の torch の Dataset への包み
     datasets = make_datasets(dataset, cfg)
     loaders = {
-        name: DataLoader(part, batch_size=cfg.data.batch_size,
-                         shuffle=name == "train")
+        name: (make_train_loader(part, cfg.data.batch_size)
+               if name == "train"
+               else DataLoader(part, batch_size=cfg.data.batch_size))
         for name, part in datasets.items()
     }
 
@@ -1598,6 +1600,7 @@ def items_script(
         no_test=no_test, reason_log=reason_log,
         predict_log=predict_log(problem)
     )
+    script = add_train_loader(script)
 
     return script
 
