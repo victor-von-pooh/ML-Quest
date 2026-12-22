@@ -489,7 +489,7 @@ def test_assembly_head_rival(tmp_path: Path, method: str) -> None:
                     project / "outputs" / "dataset")
     conv_spec(spec, project, torch)
 
-    # 学習して, 判定の表の指標のある行に相手が加わる
+    # 学習して, 判定の表の指標の無い行と指標のある行の両方に相手が加わる
     done = run_train(project)
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     run = single_run(project)
@@ -498,7 +498,12 @@ def test_assembly_head_rival(tmp_path: Path, method: str) -> None:
     if method == "head":
         assert rows == [] and HEAD_NAME not in log
         return
-    assert len(rows) == 1
-    assert rows[0]["trivial_name"] == f"{HEAD_NAME}conv: base.pt)"
-    assert rows[0]["metric"] == "loss"
+    assert len(rows) == 2
+    assert {row["trivial_name"] for row in rows} == {
+        f"{HEAD_NAME}conv: base.pt)"
+    }
+    plain = [row for row in rows if row.get("metric") is None]
+    assert len(plain) == 1 and plain[0]["trivial_answer"] is None
+    assert 0 <= plain[0]["trivial_correct"] <= plain[0]["rows"]
+    assert [row["metric"] for row in rows if row.get("metric")] == ["loss"]
     assert SAVED_LINE in log

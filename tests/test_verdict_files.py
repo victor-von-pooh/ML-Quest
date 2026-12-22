@@ -871,6 +871,43 @@ def test_untested_title(
     assert verdict.title == title
 
 
+def test_untested_chosen_rivals(tmp_path: Path) -> None:
+    """
+    今のやり方と比べなかった実験で, 常に同じ値を返すモデルでない相手 (頭
+    だけ学習したモデルなど) も判定の表にあれば, 見出しと文は決まった言い
+    回しで言い切らず, 比べた相手の数と名前を並べることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    head = "既製の特徴の上に頭だけ学習したモデル (backbone: resnet18.pt)"
+    run_dir = tmp_path / "run"
+    write_evaluation(run_dir, "trivial_test", [
+        {"rows": 120, "correct": 102, "trivial_correct": 90,
+         "trivial_answer": "no", "trivial_name": None},
+        {"rows": 120, "correct": 102, "trivial_correct": 60,
+         "trivial_answer": None, "trivial_name": head},
+    ], "test")
+    write_evaluation(run_dir, "current_untested", [
+        {"name": "店長の勘", "question": "", "reason": "理由"}
+    ], "test")
+    verdict = read_verdict(run_dir)
+    assert verdict.level == "good"
+    assert verdict.title == "学習のスクリプトが選んだ相手を上回りました"
+    assert verdict.text is not None
+    assert verdict.text.endswith(
+        "この判定は、学習のスクリプトが選んだ 2 つの相手 (常に「no」を"
+        f"返すモデル、{head}) とだけ比べています。問題の設定で答えた"
+        "比べる相手「店長の勘」とは比べていません。"
+    )
+
+
 def test_untested_alone(tmp_path: Path) -> None:
     """
     今のやり方と比べなかったことの評価だけの実験は, 判定の表が無いので

@@ -39,7 +39,8 @@ from ml_quest.skeleton import (
 # - rivals(state): 学習しない相手 (名前, 呼べるもの, 比べる正解の列). 相手
 #   は骨の ConstantCaller (答えは tensor か文字)
 # - row_extras(prediction, target, state): 指標のある行に添える値
-# - plain_rows(caller, dataset, split, state): 判定の表の指標の無い行
+# - plain_rows(caller, dataset, split, state, added): 判定の表の指標の無い
+#   行 (作り方の部品が足した相手 added の行も)
 # - save_tables(experiment, dataset, split, caller, state): 追加の評価の表
 # - check_output(output, x, spec, cfg, state): 1 バッチの確認. 止める文と,
 #   state に足す値 (1 刻みの秒など. train.log と bundle_options へ) の組.
@@ -479,7 +480,7 @@ def row_extras(
 
 
 def plain_rows(
-    caller: Any, dataset: Dataset, split: str, state: dict
+    caller: Any, dataset: Dataset, split: str, state: dict, added: list
 ) -> list[dict]:
     """
     判定の表の, 指標の無い行 (最も手強い相手との判定に使う行) を作る関数
@@ -494,11 +495,15 @@ def plain_rows(
         判定に使う分割 (test か valid)
     state: dict
         target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column)
 
     Returns
     ----------
     rows: list[dict]
-        モデルと, 常に学習用の最頻値を返すモデルが当てた行の数の 1 行
+        モデルと, 常に学習用の最頻値を返すモデルが当てた行の数の 1 行.
+        続けて, 足した相手ごとに, その相手が当てた行の数の 1 行
+        (trivial_answer は None)
     """
     # 当たりの数は accuracy の 1 件ごとの数の和
     hits, _ = count_items(caller, dataset, split, "accuracy", state)
@@ -509,6 +514,16 @@ def plain_rows(
         "trivial_correct": int(rival_hits.sum()),
         "trivial_answer": class_label(state["mode"], state["classes"]),
     }]
+
+    # 足した相手 (同じ件で数える)
+    for item in added:
+        rival_hits, _ = count_items(item["caller"], dataset, split,
+                                    "accuracy", state)
+        rows.append({
+            "rows": int(hits.shape[0]), "correct": int(hits.sum()),
+            "trivial_correct": int(rival_hits.sum()),
+            "trivial_answer": None, "trivial_name": item["name"],
+        })
 
     return rows
 
@@ -1045,7 +1060,7 @@ def row_extras(
 
 
 def plain_rows(
-    caller: Any, dataset: Dataset, split: str, state: dict
+    caller: Any, dataset: Dataset, split: str, state: dict, added: list
 ) -> list[dict]:
     """
     判定の表の, 指標の無い行 (最も手強い相手との判定に使う行) を作る関数
@@ -1060,13 +1075,17 @@ def plain_rows(
         判定に使う分割 (test か valid)
     state: dict
         target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column)
 
     Returns
     ----------
     rows: list[dict]
         モデルの絶対誤差が相手より小さい行 (better_rows) と大きい行
         (worse_rows) の数. 1 列なら学習用の平均値, 中央値, 最頻値の相手
-        ごとに 1 行, 複数の列なら列ごとの平均値の相手の 1 行
+        ごとに 1 行, 複数の列なら列ごとの平均値の相手の 1 行. 続けて,
+        足した相手ごとに 1 行 (絶対誤差は行ごとの列の平均.
+        trivial_answer は None)
     """
     # 絶対誤差は float64 の 1 件ごとの数 (指標のある行と同じ数え方)
     error, _ = count_items(caller, dataset, split, "mae", state)
@@ -1085,7 +1104,7 @@ def plain_rows(
             "trivial_answer": answer,
             "trivial_name": f"常に列ごとの平均値 ({answer}) を返すモデル",
         })
-        return rows
+        return [*rows, *added_rows(error, dataset, split, state, added)]
     for item in rivals(state):
         rival, _ = count_items(item["caller"], dataset, split, "mae", state)
         rows.append({
@@ -1093,6 +1112,46 @@ def plain_rows(
             "better_rows": int((error[:, 0] < rival[:, 0]).sum()),
             "worse_rows": int((error[:, 0] > rival[:, 0]).sum()),
             "trivial_answer": item["answer"], "trivial_name": item["name"],
+        })
+
+    return [*rows, *added_rows(error, dataset, split, state, added)]
+
+
+def added_rows(
+    error: Any, dataset: Dataset, split: str, state: dict, added: list
+) -> list[dict]:
+    """
+    作り方の部品が足した相手ごとに, 判定の表の指標の無い行を作る関数
+
+    Parameters
+    ----------
+    error: Any
+        モデルの 1 件ごと, 列ごとの絶対誤差
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid)
+    state: dict
+        target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column)
+
+    Returns
+    ----------
+    rows: list[dict]
+        相手ごとに, モデルの絶対誤差が相手より小さい行と大きい行の数の
+        1 行 (行ごとの列の平均で比べる. trivial_answer は None)
+    """
+    rows = []
+    model = error.mean(axis=1)
+    for item in added:
+        rival, _ = count_items(item["caller"], dataset, split, "mae", state)
+        trivial = rival.mean(axis=1)
+        rows.append({
+            "rows": int(model.shape[0]),
+            "better_rows": int((model < trivial).sum()),
+            "worse_rows": int((model > trivial).sum()),
+            "trivial_answer": None, "trivial_name": item["name"],
         })
 
     return rows
@@ -1430,7 +1489,8 @@ def head_added(
     Returns
     ----------
     added: list[dict]
-        相手 (name, values, column) の 1 つ. 相手にしなければ空
+        相手 (name, caller, column) の 1 つ. caller は判定に使う分割の
+        予測を控えた SavedCaller. 相手にしなければ空
     """
     # 学習は骨の Step と同じ loss で, 正解は骨が loss に渡す形
     added: list[dict] = []
@@ -1440,12 +1500,11 @@ def head_added(
     if head is None:
         return added
 
-    # 数えた値だけを渡す (ModelCaller を持ち越さない)
+    # 判定に使う分割の予測だけを控えて渡す (ModelCaller を持ち越さない)
     caller = ModelCaller(head[1], state, experiment.device,
                          cfg.data.batch_size)
-    values = count_items(caller, dataset, verdict_split(dataset),
-                         TRIVIAL_METRIC, state)
-    added = [{"name": head[0], "values": values, "column": None}]
+    saved = SavedCaller(caller, dataset, verdict_split(dataset))
+    added = [{"name": head[0], "caller": saved, "column": None}]
 
     return added
 
@@ -1478,7 +1537,8 @@ def before_rival(
     Returns
     ----------
     added: list[dict]
-        相手 (name, values, column) の 1 つ. 相手にしなければ空
+        相手 (name, caller, column) の 1 つ. caller は判定に使う分割の
+        予測を控えた SavedCaller. 相手にしなければ空
     """
     # 相手にしない場合は理由を 1 行
     added: list[dict] = []
@@ -1489,15 +1549,14 @@ def before_rival(
         )
         return added
 
-    # 数えた値だけを渡す (ModelCaller は分割ごとの予測を控えるので持ち越さ
-    # ない)
+    # 学習の前に, 判定に使う分割の予測だけを控えて渡す (ModelCaller は
+    # 分割ごとの予測を控えるので持ち越さない)
     caller = ModelCaller(model, state, experiment.device,
                          cfg.data.batch_size)
-    values = count_items(caller, dataset, verdict_split(dataset),
-                         TRIVIAL_METRIC, state)
+    saved = SavedCaller(caller, dataset, verdict_split(dataset))
     names = weights_names(spec, based)
     added = [{"name": f"微調整の前の既製のモデル ({names})",
-              "values": values, "column": None}]
+              "caller": saved, "column": None}]
     experiment.logger.info(
         f"微調整の前の既製のモデル ({names}) を比べる相手にします"
     )

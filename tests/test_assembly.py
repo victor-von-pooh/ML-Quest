@@ -169,7 +169,7 @@ def row_extras(prediction: list, target: torch.Tensor, state: dict) -> dict:
 
 
 def plain_rows(caller: Any, dataset: Dataset, split: str,
-               state: dict) -> list:
+               state: dict, added: list) -> list:
     # 指標の無い行は無し
     rows: list = []
     return rows
@@ -194,8 +194,8 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
-# 仮の作り方の部品: 既製の重みを元に学ぶ (微調整の前のモデルを, 学習の前に
-# 骨の ModelCaller と count_items で数え, 判定の表の相手に足す)
+# 仮の作り方の部品: 既製の重みを元に学ぶ (微調整の前のモデルの予測を, 学習
+# の前に骨の SavedCaller に控え, 判定の表の相手に足す)
 BASED_CODE = '''
 
 def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
@@ -208,12 +208,10 @@ def apply_method(
     model: nn.Module, spec: Path, base_dir: Optional[Path], cfg: Any,
     experiment: Experiment, dataset: Dataset, state: dict
 ) -> list:
-    # 微調整の前のモデルを数えた値を相手に (ModelCaller は持ち越さない)
+    # 微調整の前のモデルの予測を控えて相手に (ModelCaller は持ち越さない)
     caller = ModelCaller(model, state, "cpu", 4)
-    split = verdict_split(dataset)
-    added = [{"name": "微調整の前のモデル", "column": None,
-              "values": count_items(caller, dataset, split, TRIVIAL_METRIC,
-                                    state)}]
+    saved = SavedCaller(caller, dataset, verdict_split(dataset))
+    added = [{"name": "微調整の前のモデル", "column": None, "caller": saved}]
     return added
 '''
 
@@ -999,6 +997,19 @@ def test_same_as_column(
                 continue
             assert_same(found.get(key), value, CLOSE)
 
+    # 作り方の部品が足した相手は, 指標の無い行の後ろに 1 行ずつ加わる
+    # (同じモデルの予測を相手にすると, 当てた数は同じで, 勝ち負けは 0)
+    saved = assembly.SavedCaller(caller, dataset, split)
+    added = [{"name": "同じモデル", "caller": saved, "column": None}]
+    plain = assembly.plain_rows(caller, dataset, split, state, added)
+    assert len(plain) == len(new_plain) + 1
+    assert plain[-1]["trivial_name"] == "同じモデル"
+    assert plain[-1]["trivial_answer"] is None
+    if task == "classification":
+        assert plain[-1]["trivial_correct"] == plain[-1]["correct"]
+    else:
+        assert plain[-1]["better_rows"] == plain[-1]["worse_rows"] == 0
+
     # 追加の評価の表 (列ごとのずれの表は, 今の雛形が float32 で平均する)
     if task == "regression":
         old_errors = read_table(old, f"target_errors_{split}")
@@ -1112,7 +1123,7 @@ def test_later_parts_fit(tmp_path: Path) -> None:
     experiment = fake_experiment(run)
     added = module.apply_method(model, Path("model.yaml"), Path("."), None,
                                 experiment, dataset, state)
-    assert [set(item) for item in added] == [{"name", "column", "values"}]
+    assert [set(item) for item in added] == [{"name", "column", "caller"}]
     model.calls = 0
     caller = module.ModelCaller(model, state, "cpu", 4)
     module.evaluate_test(caller, dataset, experiment, state)

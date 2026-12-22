@@ -536,19 +536,25 @@ def test_before_model_rival(tmp_path: Path) -> None:
         f"{BEFORE_NAME}vit: vit)"
     ]
     assert added[0]["column"] is None
-    for found, value in zip(added[0]["values"], expected):
+    found_values = assembly.count_items(added[0]["caller"], dataset, split,
+                                        assembly.TRIVIAL_METRIC, state)
+    for found, value in zip(found_values, expected):
         assert (found == value).all()
     assert all(value.requires_grad for value in model.parameters())
 
-    # 判定の表に相手の行が加わる (重みは同じなので差は 0)
+    # 判定の表の指標の無い行と指標のある行に相手が加わる (重みは同じなので
+    # 当てた数は同じで, 差は 0)
     caller = assembly.ModelCaller(model, state, "cpu", 64)
     assembly.save_verdict(caller, dataset, experiment, state, added)
     rows = read_table(tmp_path / "run", f"trivial_{split}")
     before = [row for row in rows
               if str(row.get("trivial_name")).startswith(BEFORE_NAME)]
-    assert len(before) == 1
-    assert before[0]["trivial_value"] == pytest.approx(before[0]["value"])
-    assert before[0]["diff_mean"] == pytest.approx(0.0)
+    plain = [row for row in before if row.get("metric") is None]
+    scored = [row for row in before if row.get("metric")]
+    assert len(plain) == 1 and len(scored) == 1
+    assert plain[0]["trivial_correct"] == plain[0]["correct"]
+    assert scored[0]["trivial_value"] == pytest.approx(scored[0]["value"])
+    assert scored[0]["diff_mean"] == pytest.approx(0.0)
 
     # 既製のモデルのラベルがクラスと違う (既定のラベル) と相手にしない
     other = tiny_vit(tmp_path / "labels", {0: "LABEL_0", 1: "LABEL_1"})

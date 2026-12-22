@@ -406,6 +406,30 @@ def test_untested_note_on_decision() -> None:
     assert "常に同じ値を返すモデルとだけ比べています。" in metric.text
 
 
+def test_untested_chosen_on_decision() -> None:
+    """
+    損の差の表に, いつも同じ行動をとる場合でない相手もあれば, 今のやり方と
+    比べなかったときの見出しと文は, 比べた相手の数と名前を並べる
+    """
+    untested = evaluation("current_untested", [{
+        "name": "空を見て決める", "question": "", "reason": "列が無い",
+    }])
+    head = {**NEVER_CARRY, "trivial_name": "頭だけ学習したモデル"}
+    verdict = verdict_of([
+        evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY, head]),
+        untested,
+    ])
+
+    assert verdict.level == "good"
+    assert verdict.title == "学習のスクリプトが選んだ相手を上回りました"
+    assert verdict.text is not None
+    assert (
+        "学習のスクリプトが選んだ 3 つの相手 (いつも傘を持っていく場合、"
+        "いつも傘を持っていかない場合、頭だけ学習したモデル) とだけ"
+        "比べています。" in verdict.text
+    )
+
+
 def test_read_verdict_reads_decision_table(tmp_path: Path) -> None:
     """
     read_verdict は evaluations/decision_<分割>.json も読んで判定する

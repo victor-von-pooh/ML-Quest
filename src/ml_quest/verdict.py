@@ -199,6 +199,24 @@ DECISION_UNTESTED_TITLES: dict[VerdictLevel, str] = {
     "good": "いつも同じ行動をとる場合を上回りました",
 }
 
+# 常に同じ値か同じ行動を返す相手の名前の始まり (ML-Quest の雛形が付ける
+# 名前の決まり. 「常に「cat」を返すモデル」「いつも行動する場合」など)
+CONSTANT_HEADS = ("常に", "いつも")
+
+# 今のやり方と比べず, 常に同じ値か同じ行動を返す相手でない相手 (頭だけ学習
+# したモデル, 微調整の前のモデルなど) とも比べたときの, 何と比べたかの文と
+# 見出し. 相手を決まった言い回しで言い切ると, 実際に比べた相手と食い違う
+# ため, 比べた相手の数と名前を並べる (色は TITLES と同じ)
+CHOSEN_COMPARED = (
+    "この判定は、学習のスクリプトが選んだ {count} つの相手 ({names}) とだけ"
+    "比べています。"
+)
+CHOSEN_TITLES: dict[VerdictLevel, str] = {
+    "bad": "学習のスクリプトが選んだ相手を明らかに下回りました",
+    "unclear": "学習のスクリプトが選んだ相手と差があるとは言えません",
+    "good": "学習のスクリプトが選んだ相手を上回りました",
+}
+
 # 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
 # (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
 DIFF_SPLITS: tuple[tuple[str, str], ...] = (
@@ -967,20 +985,71 @@ def trivial_verdict(
     ----------
     verdict: Verdict
         表の判定 (table_verdict). 今のやり方と比べなかったことの評価が
-        あれば, 文に untested_note を足し, 見出しを UNTESTED_TITLES にする.
-        表の形が違えば判定できない
+        あれば, 文に untested_note を足し, 見出しを UNTESTED_TITLES にする
+        (常に同じ値を返す相手でない相手もあれば, 比べた相手を並べた文と
+        CHOSEN_TITLES. compared_rivals). 表の形が違えば判定できない
     """
     if (
         evaluation.kind != "table" or evaluation.total_rows < 1
         or len(evaluation.rows) != evaluation.total_rows
     ):
         return unknown(BAD_SHAPE)
+    compared, titles = compared_rivals(evaluation.rows, UNTESTED_COMPARED,
+                                       UNTESTED_TITLES)
     verdict = with_untested(
-        table_verdict(evaluation.rows, split), by_name, split,
-        UNTESTED_COMPARED, UNTESTED_TITLES
+        table_verdict(evaluation.rows, split), by_name, split, compared,
+        titles
     )
 
     return verdict
+
+
+def compared_rivals(
+    rows: list[dict[str, Any]], compared: str,
+    titles: dict[VerdictLevel, str]
+) -> tuple[str, dict[VerdictLevel, str]]:
+    """
+    表の行の相手から, 今のやり方と比べなかったときの, 何と比べたかの文と
+    見出しを選ぶ関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        判定の表か損の差の表の行
+    compared: str
+        相手が常に同じ値か同じ行動を返すものだけのときの文
+    titles: dict[VerdictLevel, str]
+        相手が常に同じ値か同じ行動を返すものだけのときの見出し
+
+    Returns
+    ----------
+    found: tuple[str, dict[VerdictLevel, str]]
+        相手が常に同じ値か同じ行動を返すものだけなら compared と titles.
+        他の相手もあれば, 相手の数と名前 (表に書いた順. 重なりなし) を
+        入れた CHOSEN_COMPARED と CHOSEN_TITLES
+    """
+    # 相手の名前と, 常に同じ答えを返す相手か (答えを書いた行と, 名前が
+    # CONSTANT_HEADS で始まる行)
+    names: dict[str, bool] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        raw = row.get("trivial_name")
+        name = raw.strip() if isinstance(raw, str) else ""
+        answer = answer_text(row.get("trivial_answer"))
+        if not name:
+            if answer is None:
+                continue
+            name = f"常に「{answer}」を返すモデル"
+        constant = answer is not None or name.startswith(CONSTANT_HEADS)
+        names[name] = names.get(name, True) and constant
+    if all(names.values()):
+        found = (compared, titles)
+        return found
+    text = CHOSEN_COMPARED.format(count=len(names), names="、".join(names))
+    found = (text, CHOSEN_TITLES)
+
+    return found
 
 
 def with_untested(
@@ -1056,9 +1125,13 @@ def decision_of(
     ):
         verdict = replace(unknown(BAD_SHAPE), measure="decision")
     else:
+        compared, titles = compared_rivals(
+            evaluation.rows, DECISION_UNTESTED_COMPARED,
+            DECISION_UNTESTED_TITLES
+        )
         verdict = with_untested(
             decision_verdict(evaluation.rows, split), by_name, split,
-            DECISION_UNTESTED_COMPARED, DECISION_UNTESTED_TITLES
+            compared, titles
         )
     verdict = replace(
         verdict, metric_verdict=metric,
