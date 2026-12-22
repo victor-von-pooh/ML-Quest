@@ -84,13 +84,14 @@ def member_problem(root: Path, task: str, called: bool = False) -> dict:
     problem: dict
         データを入れた問題の設定
     """
-    # 回帰は目的の列を月の料金にし, MAE で監視
+    # 回帰は出力の形を値, 目的の列を月の料金にし, MAE で監視
     problem = attach_data(example_problem("解約の引き止め"),
                           str(write_members(root, called)),
                           copy_to=str(root / "copies"))
     if task == "regression":
         answers = [
             ("ml.parts.0.task", "regression"),
+            ("ml.parts.0.output", "value"),
             ("ml.parts.0.target.column", "monthly_fee"),
             ("information.known", ["plan", "months", "inquiries",
                                    "churned"]),
