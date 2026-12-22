@@ -4697,8 +4697,9 @@ def based_lines(problem: dict) -> list[str]:
         "`attention_mask`. 文はデータの分析の段階で, 既製の重みと同じ"
         "モデルの tokenizer で番号にする `pretrained_tokenizer` の手順を"
         "通す). 音声の分類は, `hf.AutoAudioModel` (Whisper の tiny) の"
-        "エンコーダーが出す隠れ状態をフレームで平均し, `nn.Linear` を置いた"
-        "同梱の例 `pretrained_audio_classifier` (入力は `input_features`. "
+        "エンコーダーが出す隠れ状態をフレームで平均し, `nn.BatchNorm1d` で"
+        "そろえてから `nn.Linear` を置いた同梱の例 "
+        "`pretrained_audio_classifier` (入力は `input_features`. "
         "音声はデータの分析の段階で, 既製の重みと同じモデルの特徴の抽出 "
         "`pretrained_feature_extractor` を通す)",
         "    - train.py は, 出力先を作る前に, データセットのレシピの "
