@@ -516,9 +516,12 @@ def evaluate_test(
     experiment.logger.info(f"テスト用の{TEST_NAME}: {value:,.4f}")
 
 
-def model_file(spec: Path, experiment: Experiment) -> Path:
+def model_file(
+    spec: Path, experiment: Experiment
+) -> tuple[Path, Optional[Path]]:
     """
-    推論パッケージに入れる ML-ModelControl の定義のファイルを返す関数
+    推論パッケージと作り方の部品に渡す ML-ModelControl の定義のファイル
+    と, 定義の中の相対の参照 (外部の重みなど) の起点を返す関数
 
     Parameters
     ----------
@@ -532,10 +535,15 @@ def model_file(spec: Path, experiment: Experiment) -> Path:
     path: Path
         ML-Found が実験にコピーした定義 (学習を始めたときの定義).
         コピーできなければ, 警告を出してプロジェクトの定義
+    base_dir: Optional[Path]
+        相対の参照の起点 (コピーなら元の定義のディレクトリ. プロジェクトの
+        定義なら None で, 定義のディレクトリ)
     """
+    # コピーの相対の参照は元の定義の場所から (コピーの隣には重みが無い)
     if experiment.model_spec_path is not None:
         path = Path(experiment.model_spec_path)
-        return path
+        source: Optional[Path] = Path(experiment.model_spec_source).parent
+        return path, source
 
     # コピーが無ければ理由を通知して, プロジェクトの定義
     experiment.logger.warning(
@@ -544,8 +552,9 @@ def model_file(spec: Path, experiment: Experiment) -> Path:
         " status)"
     )
     path = spec
+    base_dir = None
 
-    return path
+    return path, base_dir
 '''
 
 # 学習の流れ (データセット, 定義の確認, 1 バッチの確認, 学習, 評価,
@@ -643,7 +652,7 @@ def main() -> None:
     model = build_model(spec, seed=cfg.experiment.seed)
     batch = x_train[:2]
     problem, found = check_output(check_batch(model, batch, state), batch,
-                                  state)
+                                  spec, cfg, state)
     if problem is not None:
         print(problem)
         sys.exit(1)
@@ -651,8 +660,9 @@ def main() -> None:
 
     # 実験を始め, 作り方の部品で学習するパラメータを決めて学習
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))$process_write
-    bundle_spec = model_file(spec, experiment)
-    added = apply_method(model, bundle_spec, cfg, experiment, dataset, state)
+    bundle_spec, base_dir = model_file(spec, experiment)
+    added = apply_method(model, bundle_spec, base_dir, cfg, experiment,
+                         dataset, state)
     experiment.logger.info(
         f"問題: {PROBLEM_NAME}. ${predict_log}$inputs_log"
     )

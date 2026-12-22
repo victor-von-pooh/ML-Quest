@@ -1902,7 +1902,7 @@ pip で入らないものを含む外のツール (ROS2, MuJoCo, CUDA) は, 必�
 - 数える入口 `count_items(caller, dataset, split, metric, state)`: 呼べるものから分割の予測を受け, 出力の部品の `item_values` で 1 件ごとの分子と分母を (件数, 正解の列の数) で返す. 呼べるものは 2 つ. `ModelCaller(model, state, device, batch_size)` は, 数える間だけモデルを実験の機器と評価の状態にし, 出力の部品の `predict` と `decode` で `batch_size` 件ずつ予測を求め, `join_predictions` でつなぎ, 終わったら元の機器と状態に戻す. 予測は分割ごとに 1 度だけ求めて控える. `ConstantCaller(answer)` は常に同じ答えを返す相手で, 答えは tensor でも文字のような値でもよい
 - 1 バッチの確認の入口 `check_batch(model, x, state)`: 学習の乱数を `torch.random.fork_rng` で分けて種を `CHECK_SEED` にして, `eval` と `no_grad` の下で 1 バッチを出力の部品の `predict` に通し, 出力をそのまま返して学習の状態に戻す. `main` は, 実験を始める前にプロジェクトの定義で組み立てたモデルでこれを呼び, 出力の部品の `check_output` が返す文で止まる. `check_output` が返す値は `state` に足し, `train.log` に書いて `bundle_options` に渡す
 - 判定の表を書く流れ `save_verdict`: 出力の部品の追加の評価の表 (`save_tables`), 指標の無い行 (`plain_rows`), 指標のある行 (`metric_rows`) の順に書く. 指標のある行は, 出力の部品の `rivals` が返す相手と作り方の部品の `apply_method` が返す相手ごとに, モデルと相手を数える入口で数える. 値は出力の部品の `metric_value` で分子と分母からまとめ, 1 件ごとの数 (分子 / 分母) の差の平均と標準偏差を書く. 判定に使う分割は `verdict_split` (テスト用が無ければ検証用)
-- `Step` (正解を `x, *targets` で受け, 出力の部品の `forward` と `batch_values` を呼ぶ), テスト用の評価 `evaluate_test`, 推論パッケージ. 推論パッケージは, ML-Found が実験にコピーした定義 (`model_file`. コピーが無ければ警告を出してプロジェクトの定義) と, 出力の部品の `bundle_options` を `make_bundle` に渡して作る
+- `Step` (正解を `x, *targets` で受け, 出力の部品の `forward` と `batch_values` を呼ぶ), テスト用の評価 `evaluate_test`, 推論パッケージ. 推論パッケージは, ML-Found が実験にコピーした定義 (`model_file`. コピーが無ければ警告を出してプロジェクトの定義. 作り方の部品にも, 相対の参照の起点と一緒に渡す) と, 出力の部品の `bundle_options` を `make_bundle` に渡して作る
 
 部品のコードが自分で定めずに使ってよい骨の名前は `SKELETON_NAMES` に並べる (骨の入口, 正解の列の名前, `feed`, 指標の定数, 判定の表の分割の名前, 骨が読み込む名前). 部品のコードは他の部品の口を定めない. テストは, 骨が定めずに呼ぶ名前が `OUTPUT_PORTS` と `METHOD_PORTS` を合わせた組と同じことと, 部品が外から使う名前が `SKELETON_NAMES` と部品の `imports` に入ることを, コードを動かさずに確かめる.
 
@@ -1925,12 +1925,12 @@ pip で入らないものを含む外のツール (ROS2, MuJoCo, CUDA) は, 必�
 | `row_extras(prediction, target, state)` | 指標のある行に添える値 (クラスは当てた行の数 `correct`) |
 | `plain_rows(caller, dataset, split, state)` | 判定の表の指標の無い行. 数える入口で数える |
 | `save_tables(experiment, dataset, split, caller, state)` | 追加の評価の表 (クラスは見逃しと空振りの表, 値は列ごとのずれの表) |
-| `check_output(output, x, state)` | 1 バッチの確認で出力が合うか. 合わなければ直し方の文と, `state` に足す値を返す |
+| `check_output(output, x, spec, cfg, state)` | 1 バッチの確認で出力が合うか. 合わなければ直し方の文と, `state` に足す値を返す. `spec` (プロジェクトの定義) と `cfg` は作り方の部品の `check_method` と同じで, 文を出す部品が正解の tokenizer を定義のノードと比べるときに使う |
 | `bundle_options(state)` | `make_bundle` に渡す出力の形 (`form`) と標準化 (`target_scale`) |
 
-作り方の部品の決まった口 (`METHOD_PORTS`) は 2 つ. `check_method(spec, path, cfg)` は出力先を作る前の確認で, 止める文か `None` を返す. `apply_method(model, spec, cfg, experiment, dataset, state)` は実験を始めた後に学習するパラメータの範囲と初期値を決め, 判定の表に足す相手 (名前 `name`, 数える入口の値 `values`, 比べる正解の列 `column`) の並びを返す. 一から学ぶ部品は何も確かめず, 相手も返さない.
+作り方の部品の決まった口 (`METHOD_PORTS`) は 2 つ. `check_method(spec, path, cfg)` は出力先を作る前の確認で, 止める文か `None` を返す. `apply_method(model, spec, base_dir, cfg, experiment, dataset, state)` は実験を始めた後に学習するパラメータの範囲と初期値を決め, 判定の表に足す相手 (名前 `name`, 数える入口の値 `values`, 比べる正解の列 `column`) の並びを返す. `spec` は実験にコピーした定義で, `base_dir` は定義の中の相対の参照 (外部の重みなど) の起点 (今の雛形の `model_file` と同じ). 相手は数えた値を返し, `ModelCaller` を持ち越さない. `ModelCaller` は分割ごとの予測を控えるので, 学習の前に作ったものを学習の後に使うと古い予測を返すため. 一から学ぶ部品は何も確かめず, 相手も返さない.
 
-この口の形で, まだ無い次の 4 つも骨に手を入れずに差せる. テストは, 文を 1 語ずつ出す仮の出力の部品と既製の重みを元に学ぶ仮の作り方の部品を差し, 4 つが使う形 (2 つ組の正解, 何度もモデルを呼ぶ予測, 文字の予測と相手, 件ごとの比の指標, `state` に足す値, 足す相手) が通ることを確かめる.
+まだ無い次の 4 つも, 骨に手を入れずに受けられる形にしている. ただし CTC の文と時間の区間は, データセットが正解を件数を先頭にした tensor (詰め物を入れた番号の並びか, 刻みごとのクラス) で返すことを前提にしている. テストは, 文を 1 語ずつ出す仮の出力の部品と既製の重みを元に学ぶ仮の作り方の部品を差し, 4 つが使う形 (2 つ組の正解, 何度もモデルを呼ぶ予測, 文字の予測と相手, 件ごとの比の指標, `state` に足す値, 足す相手) が通ることを確かめる.
 
 - 文を 1 語ずつ出す部品: `forward` で教師の並びをずらして渡し, `predict` で greedy にモデルを何度も呼ぶ. 予測は文字の並びで, `join_predictions` でつなぐ
 - CTC の文: `train_target` が番号の並びと長さの 2 つを返し, `batch_values` が CTC loss を求める. 誤りの率は `item_values` の分子と分母 (誤った語の数と語の数) と `metric_value` で求める

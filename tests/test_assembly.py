@@ -179,7 +179,8 @@ def save_tables(experiment: Experiment, dataset: Dataset, split: str,
     return None
 
 
-def check_output(output: Any, x: torch.Tensor, state: dict) -> tuple:
+def check_output(output: Any, x: torch.Tensor, spec: Path, cfg: Any,
+                 state: dict) -> tuple:
     # 1 刻みの秒を足す
     found = (None, {"seconds": 0.02})
     return found
@@ -202,10 +203,10 @@ def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
 
 
 def apply_method(
-    model: nn.Module, spec: Path, cfg: Any, experiment: Experiment,
-    dataset: Dataset, state: dict
+    model: nn.Module, spec: Path, base_dir: Optional[Path], cfg: Any,
+    experiment: Experiment, dataset: Dataset, state: dict
 ) -> list:
-    # 微調整の前のモデルを相手に
+    # 微調整の前のモデルを数えた値を相手に (ModelCaller は持ち越さない)
     caller = ModelCaller(model, state, "cpu", 4)
     split = verdict_split(dataset)
     added = [{"name": "微調整の前のモデル", "column": None,
@@ -1079,7 +1080,8 @@ def test_later_parts_fit(tmp_path: Path) -> None:
     assert module.check_method(Path("model.yaml"), Path("."), None) is None
     batch = x_train[:2]
     problem, found = module.check_output(
-        module.check_batch(model, batch, state), batch, state
+        module.check_batch(model, batch, state), batch,
+        Path("model.yaml"), None, state
     )
     assert problem is None and model.training
     state.update(found)
@@ -1098,8 +1100,9 @@ def test_later_parts_fit(tmp_path: Path) -> None:
     # 1 度だけ求め, モデルの学習の状態は戻る)
     run = tmp_path / "run"
     experiment = fake_experiment(run)
-    added = module.apply_method(model, Path("model.yaml"), None, experiment,
-                                dataset, state)
+    added = module.apply_method(model, Path("model.yaml"), Path("."), None,
+                                experiment, dataset, state)
+    assert [set(item) for item in added] == [{"name", "column", "values"}]
     model.calls = 0
     caller = module.ModelCaller(model, state, "cpu", 4)
     module.evaluate_test(caller, dataset, experiment, state)

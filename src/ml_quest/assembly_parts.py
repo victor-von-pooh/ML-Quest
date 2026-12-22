@@ -41,8 +41,10 @@ from ml_quest.skeleton import (
 # - row_extras(prediction, target, state): 指標のある行に添える値
 # - plain_rows(caller, dataset, split, state): 判定の表の指標の無い行
 # - save_tables(experiment, dataset, split, caller, state): 追加の評価の表
-# - check_output(output, x, state): 1 バッチの確認. 止める文と, state に
-#   足す値 (1 刻みの秒など. train.log と bundle_options へ) の組
+# - check_output(output, x, spec, cfg, state): 1 バッチの確認. 止める文と,
+#   state に足す値 (1 刻みの秒など. train.log と bundle_options へ) の組.
+#   spec と cfg は作り方の部品の check_method と同じ (正解の tokenizer と
+#   定義のノードの比べなど)
 # - bundle_options(state): make_bundle に渡す出力の形などの引数
 OUTPUT_PORTS = (
     "VERDICT_NOTE", "output_width", "target_state", "train_target",
@@ -54,10 +56,12 @@ OUTPUT_PORTS = (
 # 作り方の部品が書き出すコードで定める決まった口
 # - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
 #   ノードの有無, 名前と版の比べ). 止める文か None
-# - apply_method(model, spec, cfg, experiment, dataset, state): 学習する
-#   パラメータの範囲と初期値の決め方. 返すのは判定の表に足す相手 (名前
-#   name, 1 件ごとの数 values, 比べる正解の列 column) の並び (微調整の前
-#   のモデルを, 骨の ModelCaller と count_items で学習の前に数えた値)
+# - apply_method(model, spec, base_dir, cfg, experiment, dataset, state):
+#   学習するパラメータの範囲と初期値の決め方. spec は実験にコピーした定義,
+#   base_dir は定義の中の相対の参照 (外部の重みなど) の起点. 返すのは判定
+#   の表に足す相手 (名前 name, 1 件ごとの数 values, 比べる正解の列 column)
+#   の並び (微調整の前のモデルを, 骨の ModelCaller と count_items で学習の
+#   前に数えた値. ModelCaller は分割ごとの予測を控えるので持ち越さない)
 METHOD_PORTS = ("check_method", "apply_method")
 
 # 出力の部品: クラス. 出力はクラスごとの logits, 正解はクラスの番号
@@ -609,7 +613,8 @@ def class_names(classes: list) -> list[str]:
 
 
 def check_output(
-    output: torch.Tensor, x: torch.Tensor, state: dict
+    output: torch.Tensor, x: torch.Tensor, spec: Path, cfg: Any,
+    state: dict
 ) -> tuple[Optional[str], dict]:
     """
     1 バッチの確認で, モデルの出力の形が部品と合うかを確かめる関数
@@ -620,6 +625,10 @@ def check_output(
         1 バッチの predict の出力
     x: torch.Tensor
         そのバッチの入力 (使わない)
+    spec: Path
+        プロジェクトのモデルの定義 (使わない)
+    cfg: Any
+        config (使わない)
     state: dict
         target_state の値 (クラスの数)
 
@@ -1141,7 +1150,8 @@ def save_tables(
 
 
 def check_output(
-    output: torch.Tensor, x: torch.Tensor, state: dict
+    output: torch.Tensor, x: torch.Tensor, spec: Path, cfg: Any,
+    state: dict
 ) -> tuple[Optional[str], dict]:
     """
     1 バッチの確認で, モデルの出力の形が部品と合うかを確かめる関数
@@ -1152,6 +1162,10 @@ def check_output(
         1 バッチの predict の出力
     x: torch.Tensor
         そのバッチの入力 (使わない)
+    spec: Path
+        プロジェクトのモデルの定義 (使わない)
+    cfg: Any
+        config (使わない)
     state: dict
         target_state の値 (正解の列の数)
 
@@ -1229,8 +1243,8 @@ def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
 
 
 def apply_method(
-    model: nn.Module, spec: Path, cfg: Any, experiment: Experiment,
-    dataset: Dataset, state: dict
+    model: nn.Module, spec: Path, base_dir: Optional[Path], cfg: Any,
+    experiment: Experiment, dataset: Dataset, state: dict
 ) -> list[dict]:
     """
     作り方に合わせて, 学習するパラメータの範囲と初期値を決める関数
@@ -1241,6 +1255,9 @@ def apply_method(
         組み立てたモデル
     spec: Path
         実験にコピーしたモデルの定義 (使わない)
+    base_dir: Optional[Path]
+        定義の中の相対の参照の起点 (コピーなら元の定義のディレクトリ.
+        None なら定義のディレクトリ. 使わない)
     cfg: Any
         config (使わない)
     experiment: Experiment
@@ -1253,7 +1270,9 @@ def apply_method(
     Returns
     ----------
     added: list[dict]
-        判定の表に足す相手 (一から学ぶので空)
+        判定の表に足す相手 (一から学ぶので空). 相手を足す部品は数えた値
+        (骨の count_items の値) を返し, ModelCaller を持ち越さない (分割
+        ごとの予測を控えるので, 学習の後に使うと古い予測を返すため)
     """
     # 全てのパラメータを, 組み立てたときの初期値から学習
     count = sum(value.numel() for value in model.parameters()
