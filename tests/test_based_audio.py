@@ -485,9 +485,10 @@ def test_audio_partial_trains(
                            encoding="utf-8")
 
     # モデルの作成・選定の段階: 同梱の例のモデルの名前を保存した Whisper に
-    # 替え, 頭の大きさを合わせる
+    # 替え, 頭の前のバッチ正規化と頭の大きさを合わせる
     spec = modelcontrol.load_example(example)
     spec["nodes"]["backbone"]["params"]["model_name"] = str(saved)
+    spec["nodes"]["norm"]["params"]["num_features"] = HIDDEN
     spec["nodes"]["head"]["params"]["in_features"] = HIDDEN
     spec["nodes"]["head"]["params"]["out_features"] = inputs["outputs"]
     folder = project / "models"
