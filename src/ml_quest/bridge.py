@@ -595,16 +595,17 @@ def text_recipe(
                   **recipe}
     else:
         notes.append(TEXT_TARGET_NOTE)
-    steps = EXAMPLE_TARGET_STEPS.get(example) if example else None
-    if not drafted or steps is None:
+    target_steps = EXAMPLE_TARGET_STEPS.get(example) if example else None
+    if not drafted or target_steps is None:
         notes.append(TEXT_STEP_NOTE)
         return recipe
 
     # 正解の文を番号にする手順 (語彙は勧める例のモデルと同じ tokenizer)
-    recipe["target_steps"] = copy.deepcopy(steps)
+    recipe["target_steps"] = copy.deepcopy(target_steps)
     if example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
-    notes.append(f"正解の文は {steps[-1]['model']} の tokenizer で番号に"
+    model = target_steps[-1]["model"]
+    notes.append(f"正解の文は {model} の tokenizer で番号に"
                  "します。モデルの定義で文を出すノードと同じモデルにして"
                  "ください。tokenizer が言語や課題を受けるモデルなら、"
                  "正解の文の手順に language と task を足せます。"
@@ -1062,7 +1063,7 @@ def apply_text(problem: dict, recipe: dict) -> dict:
     """
     正解が文の問題のレシピを問題の設定に反映する関数
 
-    正解の文の列は, 問題が目的変数を問うとき (音声から文を出す組) だけ
+    正解の文の列は, 問題が目的変数を問うとき (音声か文から文を出す組) だけ
     答えに反映する. 他はレシピの target に持つだけ
 
     Parameters

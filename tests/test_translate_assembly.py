@@ -34,7 +34,8 @@ PART = "ml.parts.0"
 TRAINING = ("torch", "transformers", "tokenizers", "ml_eda", "ml_found",
             "ml_inference", "ml_modelcontrol")
 
-# 元の文 (英語) と正解の文 (日本語のひらがな) の組
+# 元の文 (英語) と正解の文 (日本語のひらがな) の組. 勧める例 (日本語から
+# 英語) とは向きが逆だが, 重みは手元の小さな Marian に替えるので問わない
 PAIRS = [
     ("good morning", "おはよう"), ("good night", "おやすみ"),
     ("thank you", "ありがとう"), ("hello", "こんにちは"),
@@ -104,7 +105,11 @@ def save_tiny_marian(root: Path, transformers: object) -> Path:
     )
     torch = pytest.importorskip("torch")
     torch.manual_seed(0)
-    module.MarianMTModel(config).save_pretrained(path)  # type: ignore
+    model = module.MarianMTModel(config)  # type: ignore
+
+    # 生成の設定は Marian と同じく, 詰め物の番号を禁じる並びで持つ
+    model.generation_config.bad_words_ids = [[0]]
+    model.save_pretrained(path)
 
     return path
 
@@ -260,7 +265,7 @@ def test_translate_problem_is_assembly(tmp_path: Path) -> None:
     make_project(problem, project)
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "`pretrained_text_to_text`" in readme
-    assert "`input_ids` と `attention_mask` (同じ名前にする)" in readme
+    assert "`input_ids`, `attention_mask` (同じ名前にする)と" in readme
     assert "文字起こし" not in readme
     compile((project / "train.py").read_text(encoding="utf-8"), "train.py",
             "exec")
@@ -309,7 +314,8 @@ def test_translate_finetune_trains(
 
     定義の入力は attention_mask を input_ids より先に書き, 学習でも名前で
     渡すことを確かめる. Marian の保存しない決まりの位置の埋め込みは作り
-    直した重みと数えないので, 判定の表に微調整の前のモデルの行が残る
+    直した重みと数えないので, 判定の表に微調整の前のモデルの行が残る.
+    生成の設定の禁じる並びの番号は, 推論パッケージの選ばない番号に入る
 
     Parameters
     ----------
@@ -394,6 +400,9 @@ def test_translate_finetune_trains(
     bundle = yaml.safe_load((run / "inference/inference.yaml")
                             .read_text(encoding="utf-8"))
     assert bundle["output"]["form"] == "text"
+
+    # 禁じる並びの番号 1 つ (詰め物の番号) は, 生成で選ばない番号にする
+    assert bundle["procedure"]["options"]["suppress"] == [0]
 
     # 推論の段階: 新しい文のフォルダを読み, 始まりの番号から生成した番号を
     # 正解の文の tokenizer で文に戻す (番号の並びのままにしない)

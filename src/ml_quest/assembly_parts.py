@@ -1501,7 +1501,9 @@ def suppressed_tokens(model: str, revision: Optional[str]) -> tuple:
     ----------
     found: tuple
         選ばない番号の並びと, 最初の 1 語でだけ選ばない番号の並び (生成の
-        設定が無ければモデルの設定から. どちらにも無ければ空)
+        設定が無ければモデルの設定から. どちらにも無ければ空). 選ばない
+        番号には, 禁じる並び (bad_words_ids) のうち番号 1 つだけのものも
+        入れる (Marian の詰め物の番号など)
     """
     # 生成の設定 (無ければモデルの設定) の suppress_tokens など
     options = {} if revision is None else {"revision": revision}
@@ -1509,7 +1511,11 @@ def suppressed_tokens(model: str, revision: Optional[str]) -> tuple:
         config: Any = GenerationConfig.from_pretrained(model, **options)
     except OSError:
         config = AutoConfig.from_pretrained(model, **options)
-    found = (list(getattr(config, "suppress_tokens", None) or []),
+    suppress = list(getattr(config, "suppress_tokens", None) or [])
+    suppress += [int(words[0])
+                 for words in getattr(config, "bad_words_ids", None) or []
+                 if len(words) == 1 and int(words[0]) not in suppress]
+    found = (suppress,
              list(getattr(config, "begin_suppress_tokens", None) or []))
 
     return found
@@ -3246,11 +3252,11 @@ def text_model_text(stages: dict) -> str:
     """
     # 文の入力は 2 つあるので, データセットの入力と同じ名前で受ける
     example = stages["model"]["example"]
-    data = ("データセットの入力 `input_ids` と `attention_mask` (同じ名前に"
-            "する) " if stages["data"].get("content_kind") == "text"
+    data = ("データセットの入力 `input_ids`, `attention_mask` (同じ名前に"
+            "する)" if stages["data"].get("content_kind") == "text"
             else "データセットの入力")
-    text = (f"{data}と `decoder_input_ids` (教師の文の番号の並び) を入力"
-            "に, 語彙ごとの logits を出力にしたモデルを組み, "
+    text = (f"入力を, {data}と, `decoder_input_ids` (教師の文の番号の"
+            "並び) にし, 出力を語彙ごとの logits にしたモデルを組み, "
             "`models/model.yaml` に置く"
             + (f". 同梱の例 `{example}` から始められる" if example else ""))
 
