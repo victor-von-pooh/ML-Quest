@@ -2685,10 +2685,10 @@ def weights_files(params: dict) -> Optional[list[Path]]:
     transformers の部品が読んだ重みのファイルを, 手元から探す関数
     (ネットワークは使わない)
 
-    探す順は, ノードのバージョンの safetensors, 変換のブランチ (refs/pr)
-    の safetensors, ノードのバージョンの pytorch_model.bin. main に pytorch_model.bin
-    しか無いモデル (opus-mt-ja-en など) は, transformers が配布元の変換の
-    ブランチの safetensors を読むので, それをキャッシュから探す
+    ノードのバージョンの safetensors を先に探し, 無ければ pytorch_model.bin
+    を探す. ML-ModelControl が変換の PR の safetensors で読み直した部品は,
+    読んだファイルを部品が持つので, この関数の前にそちらを使う
+    (header_counts)
 
     Parameters
     ----------
@@ -2706,22 +2706,15 @@ def weights_files(params: dict) -> Optional[list[Path]]:
     revision = str(params.get("revision") or "main")
     local = Path(name).expanduser()
 
-    # (ファイルの名前, バージョン) の順. 保存したディレクトリにはバージョン
-    # が無い
-    safetensors = ("model.safetensors", "model.safetensors.index.json")
-    pickled = ("pytorch_model.bin", "pytorch_model.bin.index.json")
-    revisions = [revision] if local.is_dir() else [
-        revision, *converted_revisions(name, revision)
-    ]
-    order = [(file, place) for place in revisions for file in safetensors]
-    order += [(file, revision) for file in pickled]
-
     # 1 つのファイルか, 分けて保存したときの目次
-    for file, place in order:
+    for file in (
+        "model.safetensors", "model.safetensors.index.json",
+        "pytorch_model.bin", "pytorch_model.bin.index.json"
+    ):
         if local.is_dir():
             found: Optional[Path] = local / file
         else:
-            found = cached_file(name, file, place)
+            found = cached_file(name, file, revision)
         if found is None or not found.is_file():
             continue
         if not file.endswith(".index.json"):
@@ -2734,44 +2727,6 @@ def weights_files(params: dict) -> Optional[list[Path]]:
     files = None
 
     return files
-
-
-def converted_revisions(name: str, revision: str) -> list[str]:
-    """
-    Hugging Face のキャッシュにある, 変換のブランチ (refs/pr/番号) の
-    バージョンを返す関数 (ネットワークは使わない)
-
-    transformers は, バージョンに safetensors が無いモデルを読むとき,
-    配布元の変換のブランチの safetensors を読み, そのバージョンを
-    キャッシュに残す
-
-    Parameters
-    ----------
-    name: str
-        モデルの名前 (保存場所の名前)
-    revision: str
-        ノードのバージョン (キャッシュの場所を探すのに使う)
-
-    Returns
-    ----------
-    revisions: list[str]
-        変換のブランチのバージョン (refs/pr/番号. 番号の順. 無ければ空)
-    """
-    # 設定のファイルの場所 (snapshots/<コミット>/config.json) から, 保存
-    # 場所の refs/refs/pr の下を見る
-    config = cached_file(name, "config.json", revision)
-    if config is None:
-        revisions: list[str] = []
-        return revisions
-    folder = config.parents[2] / "refs" / "refs" / "pr"
-    numbers = sorted(
-        int(path.name) for path in (
-            folder.iterdir() if folder.is_dir() else []
-        ) if path.name.isdigit()
-    )
-    revisions = [f"refs/pr/{number}" for number in numbers]
-
-    return revisions
 
 
 def cached_file(name: str, file: str, revision: str) -> Optional[Path]:
@@ -2886,8 +2841,11 @@ def header_counts(
         読んだ重みに無いキーと形の違うキーの数と, 分からない理由 (分かれば
         None. 分からなければ数は None)
     """
-    # 手元の重みのファイルのキーと形
-    files = weights_files(params)
+    # 手元の重みのファイルのキーと形. 変換の PR の safetensors で読み直した
+    # 部品 (ML-ModelControl の weights_file) は, 読んだファイルそのものを
+    # 見る
+    converted = getattr(module, "weights_file", None)
+    files = [Path(converted)] if converted else weights_files(params)
     shapes = header_shapes(files) if files else None
     if shapes is None:
         counts: tuple[Optional[int], Optional[int], Optional[str]] = (

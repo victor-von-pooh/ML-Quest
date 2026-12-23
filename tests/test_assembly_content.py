@@ -811,68 +811,71 @@ def test_bin_weights_counted(tmp_path: Path) -> None:
     )
     assert (missing, mismatched, reason) == (1, 0, None)
 
-    # 組み立てた後に読めなくなったファイルは分からないとする
+    # 古い形式 (zip でない pickle) の重みは, 安全に開けないので分からない
+    # とする (opus-mt-ja-en の main の重みがこの形)
     model = build_model(path, seed=0)
+    torch.save(weights, place / "pytorch_model.bin",
+               _use_new_zipfile_serialization=False)
+    found = assembly.header_counts(model.get_submodule("nodes.vit"),
+                                   spec["nodes"]["vit"]["params"])
+    assert found == (None, None, "手元に重みのファイルが無いか読めない")
+
+    # 組み立てた後に読めなくなったファイルは分からないとする
     (place / "pytorch_model.bin").write_bytes(b"broken")
     found = assembly.header_counts(model.get_submodule("nodes.vit"),
                                    spec["nodes"]["vit"]["params"])
     assert found == (None, None, "手元に重みのファイルが無いか読めない")
 
 
-def test_converted_branch_weights(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_converted_weights_file(tmp_path: Path) -> None:
     """
-    版に safetensors が無いモデルで, transformers が読んだ変換のブランチ
-    (refs/pr) の safetensors をキャッシュから探すことを確かめる関数
+    ML-ModelControl が変換の PR の safetensors で読み直した部品は, 部品が
+    残した読んだファイル (weights_file) と比べることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
-    monkeypatch: pytest.MonkeyPatch
-        Hugging Face のキャッシュの場所を差し替えるもの
 
     Returns
     ----------
     None
     """
-    # main に設定だけ, refs/pr/5 に safetensors を置いたキャッシュを作る
-    for name in TRAINING:
+    # 小さな ViT を保存し, 重みを別の場所へ移す (ノードの場所には重みが
+    # 無い. 変換の PR の重みだけを持つキャッシュと同じ)
+    for name in (*TRAINING, "transformers", "safetensors"):
         pytest.importorskip(name)
-    constants = pytest.importorskip("huggingface_hub.constants")
+    from ml_modelcontrol import build_model
+    from safetensors.torch import load_file, save_file
+
     _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    place = tiny_vit(tmp_path / "vit", SHAPE_CLASSES)
+    spec = vit_spec(place, 2)
+    save_spec(spec, assembly_dir)
+    path = assembly_dir / "models" / "model.yaml"
     assembly = load_script(assembly_dir, "assembly_converted")
-    cache = tmp_path / "hub"
-    repo = cache / "models--org--tiny"
-    for revision, commit, file in (
-        ("main", "a" * 40, "config.json"),
-        ("refs/pr/5", "b" * 40, "model.safetensors"),
-    ):
-        (repo / "refs" / revision).parent.mkdir(parents=True, exist_ok=True)
-        (repo / "refs" / revision).write_text(commit)
-        (repo / "snapshots" / commit).mkdir(parents=True)
-        (repo / "snapshots" / commit / file).write_text("{}")
-    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(cache))
+    module = build_model(path, seed=0).get_submodule("nodes.vit")
+    converted = tmp_path / "pr" / "model.safetensors"
+    converted.parent.mkdir()
+    weights = load_file(str(place / "model.safetensors"))
+    save_file(weights, str(converted))
+    (place / "model.safetensors").unlink()
+    params = spec["nodes"]["vit"]["params"]
 
-    # 変換のブランチの版と, そのファイルが見つかる
-    params = {"model_name": "org/tiny"}
-    assert assembly.converted_revisions("org/tiny", "main") == ["refs/pr/5"]
-    assert assembly.weights_files(params) == [
-        repo / "snapshots" / ("b" * 40) / "model.safetensors"
-    ]
+    # 部品が読んだファイルを残していなければ, ノードの場所を探して分から
+    # ない. 残していれば, そのファイルと比べる
+    assert assembly.header_counts(module, params) == (
+        None, None, "手元に重みのファイルが無いか読めない"
+    )
+    module.weights_file = str(converted)
+    assert assembly.header_counts(module, params) == (0, 0, None)
 
-    # 変換のブランチが無ければ, main の pytorch_model.bin を使う
-    shutil.rmtree(repo / "refs" / "refs")
-    (repo / "snapshots" / ("a" * 40) / "pytorch_model.bin").write_text("")
-    assert assembly.converted_revisions("org/tiny", "main") == []
-    assert assembly.weights_files(params) == [
-        repo / "snapshots" / ("a" * 40) / "pytorch_model.bin"
-    ]
-
-    # 設定もキャッシュに無いモデルは, どちらも見つからない
-    assert assembly.converted_revisions("org/none", "main") == []
-    assert assembly.weights_files({"model_name": "org/none"}) is None
+    # 部品が残したファイルを, ノードの場所の重みより先に見る
+    first = sorted(weights)[0]
+    save_file({key: value for key, value in weights.items()
+               if key != first}, str(converted))
+    save_file(weights, str(place / "model.safetensors"))
+    assert assembly.header_counts(module, params) == (1, 0, None)
 
 
 def test_changed_transformers_unknown(
