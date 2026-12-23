@@ -39,7 +39,7 @@ SKELETON_NAMES = (
     "ConstantCaller", "ModelCaller", "SavedCaller", "count_items",
     "verdict_split",
     "Step", "train_tensors", "make_train_loader", "column_names", "feed",
-    "INPUT_ROWS",
+    "INPUT_ROWS", "INPUT_NAMES",
     "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS",
     "save_evaluation", "Dataset",
     "Experiment", "Any", "Optional", "Path", "np", "torch", "nn",
@@ -101,6 +101,10 @@ CHECK_SEED = 0
 
 # テスト用の評価の記録に書く, 問題の設定で選んだ指標の名前
 TEST_NAME = $test_name
+
+# データセットの入力の名前 (ML-EDA の model_inputs の順. main がデータ
+# セットから決める. 出力の部品が, 定義の入力に名前で渡すときに使う)
+INPUT_NAMES: list[str] = []
 '''
 
 # 骨の入口と, 判定の表を書く流れ (出力の形に依る所は出力の部品の口を呼ぶ)
@@ -777,9 +781,10 @@ def main() -> None:
     inputs = model_inputs(path)
 
     # 1 件の配列の行をモデルの入力に分けるか (既製のモデルの tokenizer で
-    # 番号にした文は input_ids と attention_mask の 2 つ)
+    # 番号にした文は input_ids と attention_mask の 2 つ) と, 入力の名前
     INPUT_ROWS[:] = [int(item["row"]) for item in inputs["inputs"]
                      if item.get("row") is not None]
+    INPUT_NAMES[:] = [str(item["name"]) for item in inputs["inputs"]]
     if "valid" not in dataset.frames:
         print("データセットに検証用の分割がありません. 最も良いモデルを選ぶ"
               "ために, 検証用の割合を 0 より大きくして書き出してください")

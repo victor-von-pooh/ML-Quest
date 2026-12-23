@@ -114,17 +114,21 @@ BASED_COLUMN_MODEL_EXAMPLES = {
 # 同梱の例 (ML-ModelControl). 音声から文を出す既製の重みの微調整は, 既製
 # の Whisper の tiny をそのまま置いた例 (入力は input_features と
 # decoder_input_ids. データの分析の段階で, 同じモデルの特徴の抽出と
+# tokenizer をかける). 文から文を出す既製の重みの微調整は, 日本語を英語に
+# 訳す既製の Marian をそのまま置いた例 (入力は input_ids, attention_mask,
+# decoder_input_ids. データの分析の段階で, 元の文と正解の文に同じモデルの
 # tokenizer をかける)
 ASSEMBLY_MODEL_EXAMPLES = {
     ("text", "audio", "based"): "pretrained_speech_to_text",
+    ("text", "text", "based"): "pretrained_text_to_text",
 }
 
 # 勧める同梱の例に合う, レシピの下書きの 1 件ごとの前処理 (ML-EDA の
 # item_steps). 前処理はデータセットを書き出す前に決まるので, 例の既製の
 # モデルと同じ手順を下書きに入れる. 音声の特徴の抽出の前には, Whisper が
 # 学んだ 16 kHz にそろえる resample と, feature extractor が受ける 1 チャン
-# ネルにする mix_channels を置く. 版は書かず, ML-EDA が当てはめるときに
-# ハッシュに固定する
+# ネルにする mix_channels を置く. 文は同じモデルの tokenizer で番号にする.
+# 版は書かず, ML-EDA が当てはめるときにハッシュに固定する
 EXAMPLE_ITEM_STEPS = {
     "pretrained_audio_classifier": [
         {"op": "resample", "rate": 16000},
@@ -137,6 +141,25 @@ EXAMPLE_ITEM_STEPS = {
         {"op": "mix_channels", "channels": 1},
         {"op": "pretrained_feature_extractor",
          "model": "openai/whisper-tiny"},
+    ],
+    "pretrained_text_to_text": [
+        {"op": "pretrained_tokenizer",
+         "model": "Helsinki-NLP/opus-mt-ja-en"},
+    ],
+}
+
+# 勧める同梱の例に合う, レシピの下書きの正解の文を番号にする手順 (ML-EDA
+# の target_steps). 語彙は例の既製のモデルと同じ tokenizer で, 並びの長さ
+# は既定の 128. 言語と課題は書かない (tokenizer の既定). 版は書かず,
+# ML-EDA が当てはめるときにハッシュに固定する
+EXAMPLE_TARGET_STEPS = {
+    "pretrained_speech_to_text": [
+        {"op": "pretrained_tokenizer", "model": "openai/whisper-tiny",
+         "length": 128},
+    ],
+    "pretrained_text_to_text": [
+        {"op": "pretrained_tokenizer",
+         "model": "Helsinki-NLP/opus-mt-ja-en", "length": 128},
     ],
 }
 

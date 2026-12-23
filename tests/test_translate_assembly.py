@@ -1,0 +1,419 @@
+"""
+出力が文の課題 (文から文を出す翻訳) を, 型 assembly で書き出して学習する
+テスト
+
+小さな Marian を手元に保存し (ネットワークを使わない), 元の文を 1 ファイル
+1 文で置いたフォルダと正解の文の表 metadata.csv でデータセットを書き
+出して, 既製の重みを全体で微調整する. 判定の表に微調整の前のモデルの行が
+あることと, 推論パッケージの確認までを見る
+"""
+
+import copy
+import json
+from pathlib import Path
+import sys
+
+import pytest
+import yaml
+
+from ml_quest import (
+    answer, attach_data, check_model_contract, example_problem, handoff,
+    make_project, model_contract, project_error, questions, recipe_from,
+    record_project, skeleton_type
+)
+from ml_quest.problem import set_value
+
+# 学習の呼び方は他のテストと同じ
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_based_skeleton import run_train  # noqa: E402
+
+# 役割の場所
+PART = "ml.parts.0"
+
+# 学習に要るライブラリ
+TRAINING = ("torch", "transformers", "tokenizers", "ml_eda", "ml_found",
+            "ml_inference", "ml_modelcontrol")
+
+# 元の文 (英語) と正解の文 (日本語のひらがな) の組. 勧める例 (日本語から
+# 英語) とは向きが逆だが, 重みは手元の小さな Marian に替えるので問わない
+PAIRS = [
+    ("good morning", "おはよう"), ("good night", "おやすみ"),
+    ("thank you", "ありがとう"), ("hello", "こんにちは"),
+    ("see you", "またね"), ("yes", "はい"), ("no", "いいえ"),
+    ("water", "みず"), ("dog", "いぬ"), ("cat", "ねこ"),
+]
+
+# 文のファイルの件数
+SENTENCES = 20
+
+# 正解の文の列の名前 (metadata.csv の列)
+TARGET = "translation"
+
+
+def save_tiny_marian(root: Path, transformers: object) -> Path:
+    """
+    1 文字 1 語の語彙を持つ小さな Marian と tokenizer を保存する関数
+    (既製の重みの代わり)
+
+    tokenizer は文の先頭に番号を付けないので, 生成の始まりの番号はモデルの
+    設定 (decoder_start_token_id) だけが持つ
+
+    Parameters
+    ----------
+    root: Path
+        保存する場所
+    transformers: object
+        transformers のモジュール
+
+    Returns
+    ----------
+    path: Path
+        保存したディレクトリ (モデルの名前に使う)
+    """
+    # 特別な番号と, 元の文と正解の文の全ての文字. 文の終わりに </s> を足す
+    tokenizers = pytest.importorskip("tokenizers")
+    path = root / "tiny-marian"
+    vocab = {"<pad>": 0, "</s>": 1, "<unk>": 2, "▁": 3}
+    for char in sorted({char for pair in PAIRS for text in pair
+                        for char in text if char != " "}):
+        vocab.setdefault(char, len(vocab))
+    inner = tokenizers.Tokenizer(
+        tokenizers.models.WordLevel(vocab=vocab, unk_token="<unk>")
+    )
+    inner.pre_tokenizer = tokenizers.pre_tokenizers.Sequence([
+        tokenizers.pre_tokenizers.Metaspace(),
+        tokenizers.pre_tokenizers.Split("", "isolated"),
+    ])
+    inner.decoder = tokenizers.decoders.Metaspace()
+    inner.post_processor = tokenizers.processors.TemplateProcessing(
+        single="$A </s>", special_tokens=[("</s>", 1)]
+    )
+    module: object = transformers
+    tokenizer = module.PreTrainedTokenizerFast(  # type: ignore
+        tokenizer_object=inner, pad_token="<pad>", eos_token="</s>",
+        unk_token="<unk>"
+    )
+    tokenizer.save_pretrained(path)
+
+    # 隠れ層 16 の 1 層ずつ. 始まりの番号は詰め物と同じ 0 (Marian と同じ)
+    config = module.MarianConfig(  # type: ignore
+        vocab_size=len(tokenizer), d_model=16, encoder_layers=1,
+        decoder_layers=1, encoder_attention_heads=2,
+        decoder_attention_heads=2, encoder_ffn_dim=32, decoder_ffn_dim=32,
+        max_position_embeddings=64, pad_token_id=0, eos_token_id=1,
+        decoder_start_token_id=0, forced_eos_token_id=1
+    )
+    torch = pytest.importorskip("torch")
+    torch.manual_seed(0)
+    model = module.MarianMTModel(config)  # type: ignore
+
+    # 生成の設定は Marian と同じく, 詰め物の番号を禁じる並びで持つ
+    model.generation_config.bad_words_ids = [[0]]
+    model.save_pretrained(path)
+
+    return path
+
+
+def write_sentences(root: Path) -> Path:
+    """
+    元の文を 1 ファイル 1 文で置き, 正解の文の表を添えたフォルダを書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+
+    Returns
+    ----------
+    folder: Path
+        文のファイル (<番号>.txt) と metadata.csv (file_name と正解の文の
+        列) のフォルダ
+    """
+    folder = root / "sentences"
+    folder.mkdir(parents=True)
+    lines = [f"file_name,{TARGET}"]
+    for number in range(SENTENCES):
+        source, target = PAIRS[number % len(PAIRS)]
+        (folder / f"{number}.txt").write_text(source + "\n",
+                                              encoding="utf-8")
+        lines.append(f"{number}.txt,{target}")
+    (folder / "metadata.csv").write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+
+    return folder
+
+
+def translate_problem(root: Path) -> dict:
+    """
+    文から文を出す問題の設定を作り, 文のデータを入れる関数
+
+    Parameters
+    ----------
+    root: Path
+        データとコピーを置く場所
+
+    Returns
+    ----------
+    problem: dict
+        データを入れた問題の設定 (正解の種類と出力の形は文, 作り方は全体の
+        微調整, 指標は cer)
+    """
+    eda = pytest.importorskip("ml_eda")
+    folder = write_sentences(root)
+    columns = [str(name) for name in eda.load_data(folder).frame.columns]
+    problem = example_problem("解約の引き止め")
+    for key, value in [
+        ("information.columns", columns),
+        (f"{PART}.target.kind", "text"), (f"{PART}.output", "text"),
+    ]:
+        problem = answer(problem, key, value)
+    problem = attach_data(problem, str(folder), copy_to=str(root / "copies"))
+    for key, value in [
+        (f"{PART}.target.column", TARGET),
+        ("information.known", [name for name in columns if name != TARGET]),
+        ("information.forbidden", []), (f"{PART}.method", "finetune"),
+        (f"{PART}.evaluation.metric", "cer"),
+    ]:
+        problem = answer(problem, key, value)
+
+    return problem
+
+
+def target_asked(problem: dict) -> bool:
+    """
+    正解の列の問いが, 今の答えのもとで要るかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    asked: bool
+        正解の列の問いの applies
+    """
+    asked = next(item["applies"] for item in questions(problem)
+                 if item["id"] == f"{PART}.target.column")
+
+    return asked
+
+
+def test_translate_problem_is_assembly(tmp_path: Path) -> None:
+    """
+    文から文を出す問題が型 assembly になり, 目的変数の問い, 受け渡し, 雛形
+    の約束, レシピの下書き, 書き出したファイルが文の入力に合うことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 型と受け渡し (部品の組, 勧める例, 監視は loss). 文のフォルダでも
+    # 正解の文の列を問う
+    problem = translate_problem(tmp_path)
+    assert skeleton_type(problem) == "assembly"
+    assert project_error(problem) is None
+    assert target_asked(problem)
+    stages = handoff(problem)
+    assert stages["assembly"] == {"output_part": "text",
+                                  "method_part": "based",
+                                  "shape": "sequence",
+                                  "width": "vocabulary"}
+    assert stages["model"]["example"] == "pretrained_text_to_text"
+    assert stages["training"]["monitor"] == "valid/loss"
+    assert stages["data"]["target"] == TARGET
+
+    # 雛形の約束 (文の入力は input_ids と attention_mask の名前で決まる)
+    contract = model_contract(problem)
+    assert contract is not None
+    assert [(item["name"], item["dtype"]) for item in contract["inputs"]] == [
+        ("input_ids", "int64"), ("attention_mask", "int64"),
+        ("decoder_input_ids", "int64"),
+    ]
+    spec = {"inputs": {"attention_mask": {"shape": [2, 16],
+                                          "dtype": "int64"},
+                       "input_ids": {"shape": [2, 16], "dtype": "int64"},
+                       "decoder_input_ids": {"shape": [2, 16],
+                                             "dtype": "int64"}},
+            "outputs": {"logits": "marian:logits"}}
+    assert check_model_contract(problem, spec) == []
+    missing = copy.deepcopy(spec)
+    missing["inputs"].pop("attention_mask")
+    assert check_model_contract(problem, missing)
+
+    # レシピの下書き (元の文と正解の文に, 勧める例と同じ tokenizer)
+    start = recipe_from(problem)
+    recipe = start["recipe"]
+    assert recipe["task"] == "none" and recipe["target"] == TARGET
+    model = "Helsinki-NLP/opus-mt-ja-en"
+    assert recipe["item_steps"] == [{"op": "pretrained_tokenizer",
+                                     "model": model}]
+    assert recipe["target_steps"] == [{"op": "pretrained_tokenizer",
+                                       "model": model, "length": 128}]
+    assert any(note.startswith(f"正解の文は {model} の tokenizer")
+               for note in start["notes"])
+    assert not any("whisper" in note.lower() for note in start["notes"])
+
+    # 書き出したファイル (データの入力の名前を README で伝える)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "`pretrained_text_to_text`" in readme
+    assert "`input_ids`, `attention_mask` (同じ名前にする)と" in readme
+    assert "文字起こし" not in readme
+    compile((project / "train.py").read_text(encoding="utf-8"), "train.py",
+            "exec")
+
+
+def test_text_pair_needs_text_or_audio(tmp_path: Path) -> None:
+    """
+    正解の文の列の問いが, 文の部品が受ける入力の種類 (音声と文) になる
+    データのときだけ出ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 読み込みの名前を替える (画像は文の部品が受けない. 読み込みの無い表は
+    # 文の列が無ければ問わない)
+    problem = translate_problem(tmp_path)
+    for loader, asked in [("text_lines", True), ("audio_folder", True),
+                          ("image_folder", False), (None, False)]:
+        changed = copy.deepcopy(problem)
+        set_value(changed, "data.loader", loader)
+        assert target_asked(changed) == asked, loader
+
+    # 表の中の文の列を文として読む設定と, 文の列を持つ表 (元の文の列と
+    # 正解の文の列を並べた表) では問う
+    for key, value in [("data.options", {"text_column": "source"}),
+                       ("data.text_columns", ["source", TARGET])]:
+        changed = copy.deepcopy(problem)
+        set_value(changed, "data.loader", None)
+        set_value(changed, key, value)
+        assert target_asked(changed), key
+
+
+def test_translate_finetune_trains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    文のフォルダのデータで, 小さな Marian を 2 エポック微調整し, 判定の表と
+    推論パッケージの確認まで通すことを確かめる関数 (ライブラリが無ければ
+    飛ばす. ネットワークを使わない)
+
+    定義の入力は attention_mask を input_ids より先に書き, 学習でも名前で
+    渡すことを確かめる. Marian の保存しない決まりの位置の埋め込みは作り
+    直した重みと数えないので, 判定の表に微調整の前のモデルの行が残る.
+    生成の設定の禁じる並びの番号は, 推論パッケージの選ばない番号に入る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # Hugging Face に取りに行かない設定 (学習のプロセスにも渡る)
+    for name in TRAINING:
+        pytest.importorskip(name)
+    transformers = pytest.importorskip("transformers")
+    eda = pytest.importorskip("ml_eda")
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    saved = save_tiny_marian(tmp_path, transformers)
+
+    # 問題の設定の段階: 書き出しとレシピの下書き
+    problem = translate_problem(tmp_path)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    start = recipe_from(problem)
+
+    # データの分析の段階: 下書きの手順のモデルを保存した Marian に替え,
+    # 文が短いので並びを短く, 件が少ないので検証用とテスト用を多めに
+    recipe = start["recipe"]
+    recipe["item_steps"][-1].update(model=str(saved), length=16)
+    recipe["target_steps"][0].update(model=str(saved), length=12)
+    recipe["split"].update(valid=0.25, test=0.25)
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    place = Path(record_project(problem, project)["project"]["dataset"])
+    eda.export_dataset(data, recipe, place)
+
+    # 始まりの番号は, 番号を付けない tokenizer に代わってモデルの設定から
+    written = yaml.safe_load((place / "recipe.yaml").read_text(
+        encoding="utf-8"
+    ))
+    assert written["target_steps"][-1]["state"]["prefix"] == [0]
+
+    # モデルの作成・選定の段階: 勧める例の名前を保存した Marian にし,
+    # データの入力を attention_mask, input_ids の順に書く
+    spec = modelcontrol.load_example("pretrained_text_to_text")
+    spec["nodes"]["marian"]["params"]["model_name"] = str(saved)
+    spec["inputs"] = {
+        "attention_mask": spec["inputs"]["attention_mask"],
+        "input_ids": spec["inputs"]["input_ids"],
+        "decoder_input_ids": {**spec["inputs"]["decoder_input_ids"],
+                              "shape": [2, 4]},
+    }
+    folder = project / "models"
+    folder.mkdir(parents=True, exist_ok=True)
+    modelcontrol.dump_spec(spec, folder / "model.yaml")
+
+    # 学習・評価の段階: 2 エポック. 判定の表は推論パッケージより前に書く
+    done = run_train(project)
+    runs = sorted((project / "outputs").glob("*/*/*/train.log"))
+    assert len(runs) == 1, done.stdout[-2000:] + done.stderr[-2000:]
+    run = runs[0].parent
+    table = json.loads((run / "evaluations/trivial_test.json")
+                       .read_text(encoding="utf-8"))
+    rows = table["rows"] if isinstance(table, dict) else table
+    kinds = {(row.get("metric"), row["trivial_kind"]) for row in rows}
+    assert {(None, "constant"), (None, "before"), ("cer", "constant"),
+            ("cer", "before")} <= kinds
+    before = next(row for row in rows if row["trivial_kind"] == "before")
+    assert before["trivial_name"].startswith("微調整の前の既製のモデル")
+    log = runs[0].read_text(encoding="utf-8")
+    assert "テスト用の CER" in log
+
+    # データの入力を, 定義の書き方の順でなくデータセットの名前で渡した
+    assert ("1 バッチの確認で足した値: {'decoding': 'autoregressive', "
+            "'inputs': ['input_ids', 'attention_mask']}") in log
+
+    # 推論パッケージは文の出力の形
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    bundle = yaml.safe_load((run / "inference/inference.yaml")
+                            .read_text(encoding="utf-8"))
+    assert bundle["output"]["form"] == "text"
+
+    # 禁じる並びの番号 1 つ (詰め物の番号) は, 生成で選ばない番号にする
+    assert bundle["procedure"]["options"]["suppress"] == [0]
+
+    # 推論の段階: 新しい文のフォルダを読み, 始まりの番号から生成した番号を
+    # 正解の文の tokenizer で文に戻す (番号の並びのままにしない)
+    inference = pytest.importorskip("ml_inference")
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    for number, (source, _) in enumerate(PAIRS[:3]):
+        (fresh / f"{number}.txt").write_text(source + "\n",
+                                             encoding="utf-8")
+    frame = inference.predict(run / "inference", fresh)
+    assert len(frame) == 3
+    texts = frame["prediction"].tolist()
+    assert all(isinstance(text, str) for text in texts), texts
+    assert not any(text.replace(" ", "").isdigit() for text in texts), texts

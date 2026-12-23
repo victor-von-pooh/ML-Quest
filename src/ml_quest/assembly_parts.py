@@ -1407,8 +1407,10 @@ def text_logits(
     データセットの入力と番号の並びを名前でモデルに渡し, logits を返す関数
 
     定義の入力の順は定義の書き方で変わるので, 位置でなく名前で渡す.
-    データの入力は ML-EDA の入力の順で, 定義の入力から教師の並びを除いた
-    名前に当てる (今の部品が受ける音声は入力が 1 つなので入れ違わない)
+    データの入力が 2 つ以上 (既製のモデルの tokenizer で番号にした文の
+    input_ids と attention_mask など) なら, ML-EDA の model_inputs の名前
+    (INPUT_NAMES) で定義の入力に当てる. 1 つ (音声の特徴など) なら名前を
+    問わず, 定義の入力から教師の並びを除いた 1 つに当てる
 
     Parameters
     ----------
@@ -1422,14 +1424,14 @@ def text_logits(
     Returns
     ----------
     found: tuple[torch.Tensor, list[str]]
-        logits (出力が 2 つ以上なら lengths でない出力) と, データの入力の
-        名前の並び
+        logits (出力が 2 つ以上なら lengths でない出力) と, データの入力を
+        渡した定義の入力の名前の並び (ML-EDA の入力の順)
 
     Raises
     ----------
     ValueError
-        モデルが入力の名前を持たない場合と, データの入力の数が定義と合わ
-        ない場合
+        モデルが入力の名前を持たない場合と, データの入力の数か名前が定義と
+        合わない場合
     """
     # データの入力は定義の入力から教師の並びを除いたもの
     names = [name for name in getattr(model, "input_names", [])
@@ -1443,6 +1445,16 @@ def text_logits(
             f"{len(values)} つと {DECODER_INPUT} (教師の文の番号の並び) に"
             "してください. README の「次にすること」の 2 を見てください"
         )
+
+    # 2 つ以上なら, 定義の入力の名前をデータセットの入力の名前にそろえる
+    if len(values) > 1:
+        if sorted(names) != sorted(INPUT_NAMES):
+            raise ValueError(
+                f"モデルの定義のデータの入力 {names} を, データセットの入力の"
+                f"名前 {list(INPUT_NAMES)} にそろえてください. README の"
+                "「次にすること」の 2 を見てください"
+            )
+        names = list(INPUT_NAMES)
     output = model(**dict(zip(names, values)), **{DECODER_INPUT: ids})
     if isinstance(output, dict):
         output = next(value for key, value in output.items()
@@ -1489,7 +1501,9 @@ def suppressed_tokens(model: str, revision: Optional[str]) -> tuple:
     ----------
     found: tuple
         選ばない番号の並びと, 最初の 1 語でだけ選ばない番号の並び (生成の
-        設定が無ければモデルの設定から. どちらにも無ければ空)
+        設定が無ければモデルの設定から. どちらにも無ければ空). 選ばない
+        番号には, 禁じる並び (bad_words_ids) のうち番号 1 つだけのものも
+        入れる (Marian の詰め物の番号など)
     """
     # 生成の設定 (無ければモデルの設定) の suppress_tokens など
     options = {} if revision is None else {"revision": revision}
@@ -1497,7 +1511,11 @@ def suppressed_tokens(model: str, revision: Optional[str]) -> tuple:
         config: Any = GenerationConfig.from_pretrained(model, **options)
     except OSError:
         config = AutoConfig.from_pretrained(model, **options)
-    found = (list(getattr(config, "suppress_tokens", None) or []),
+    suppress = list(getattr(config, "suppress_tokens", None) or [])
+    suppress += [int(words[0])
+                 for words in getattr(config, "bad_words_ids", None) or []
+                 if len(words) == 1 and int(words[0]) not in suppress]
+    found = (suppress,
              list(getattr(config, "begin_suppress_tokens", None) or []))
 
     return found
@@ -1524,7 +1542,9 @@ def target_state(
     ----------
     state: dict
         語彙の数 (width), tokenizer の名前とバージョン (model,
-        revision), tokenizer, 始まりの番号 (prefix), 終わりの番号 (eos),
+        revision), tokenizer, 始まりの番号 (prefix. ML-EDA が tokenizer の
+        先頭の番号か, モデルの設定の始まりの番号 start から決めたもの),
+        終わりの番号 (eos),
         選ばない番号 (suppress, begin_suppress), 生成する番号の数 (steps),
         学習しない相手の答え (answer), 正解の文が空白で単語に区切られて
         いるか (spaced. spaced_texts)
@@ -1551,10 +1571,10 @@ def target_state(
     eos = found.get("eos")
     if not prefix:
         raise ValueError(
-            f"正解の文を番号にした tokenizer ({model}) が, 生成の始まりの"
-            "番号を持ちません. 今の雛形は始まりの番号から 1 語ずつ生成"
-            "するので, Whisper のように始まりの番号を持つ既製のモデルを"
-            "選んでください"
+            f"正解の文を番号にした tokenizer ({model}) も, そのモデルの設定 "
+            "(decoder_start_token_id) も, 生成の始まりの番号を持ちません. "
+            "今の雛形は始まりの番号から 1 語ずつ生成するので, どちらかが"
+            "始まりの番号を持つ既製のモデルを選んでください"
         )
 
     # 正解の並びの長さとモデルの上限に収まる, 生成する番号の数
@@ -2855,10 +2875,14 @@ def compared_keys(inner: Any, shapes: dict) -> tuple[int, int]:
     found = {key: values[0] if len(values) == 1 else None
              for key, values in gathered.items()}
 
-    # 足りないキー (共有の相手が読めたものを除く) と形の違うキー
+    # 足りないキー (共有の相手が読めたものと, 保存しない決まりのキーを
+    # 除く) と形の違うキー. 保存しない決まりのキー (Marian の位置の埋め込み
+    # など) は, 読むたびに同じ値を作り直すので重みのファイルに無い
     loaded = {state[key].data_ptr() for key in state if key in found}
+    unsaved = set(getattr(inner, "_keys_to_ignore_on_save", None) or ())
     missing = [key for key in state
-               if key not in found and state[key].data_ptr() not in loaded]
+               if key not in found and key not in unsaved
+               and state[key].data_ptr() not in loaded]
     mismatched = [key for key in state if found.get(key) is not None
                   and list(state[key].shape) != found[key]]
     counts = (len(missing), len(mismatched))
@@ -3181,7 +3205,7 @@ def text_size(stages: dict) -> str:
         出力の大きさの文
     """
     text = ("位置ごとの語彙の数 (正解の文を番号にした tokenizer の語彙の数. "
-            "既製の文字起こしのモデルをそのまま置けば合う)")
+            "その tokenizer と同じ既製のモデルをそのまま置けば合う)")
 
     return text
 
@@ -3205,8 +3229,8 @@ def text_data_lines(stages: dict) -> list[str]:
         f"    - 目的変数 (正解の文): `{stages['data']['target']}`, タスク: "
         "`none`",
         ("    - 正解の文の手順 (`target_steps`): `pretrained_tokenizer` で, "
-         "文を出すノードと同じ既製のモデルの tokenizer にする. 言語と課題を"
-         "決めるなら `language` と `task` も書く"),
+         "文を出すノードと同じ既製のモデルの tokenizer にする. tokenizer が"
+         "言語や課題を受けるモデルなら `language` と `task` も書ける"),
     ]
 
     return lines
@@ -3219,16 +3243,20 @@ def text_model_text(stages: dict) -> str:
     Parameters
     ----------
     stages: dict
-        受け渡し (勧める同梱の例)
+        受け渡し (勧める同梱の例と入力の種類)
 
     Returns
     ----------
     text: str
         入力と出力の決まり (勧める例があれば例の名前も)
     """
+    # 文の入力は 2 つあるので, データセットの入力と同じ名前で受ける
     example = stages["model"]["example"]
-    text = ("データセットの入力と `decoder_input_ids` (教師の文の番号の並び) "
-            "の 2 つを入力に, 語彙ごとの logits を出力にしたモデルを組み, "
+    data = ("データセットの入力 `input_ids`, `attention_mask` (同じ名前に"
+            "する)" if stages["data"].get("content_kind") == "text"
+            else "データセットの入力")
+    text = (f"入力を, {data}と, `decoder_input_ids` (教師の文の番号の"
+            "並び) にし, 出力を語彙ごとの logits にしたモデルを組み, "
             "`models/model.yaml` に置く"
             + (f". 同梱の例 `{example}` から始められる" if example else ""))
 
