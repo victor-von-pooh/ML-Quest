@@ -183,6 +183,10 @@ def test_chained_problem_does_not_pick_part():
 # 雛形は書かず, ML-Inference の検索の推論パッケージの評価だけが書く指標
 INFERENCE_ONLY = ("ndcg_at_k",)
 
+# 雛形が better を持たない判定の表にだけ参考として書く指標 (文の出力の部品の
+# WER)
+TRIVIAL_ONLY = ("wer",)
+
 
 def test_extra_better_matches_skeletons() -> None:
     """
@@ -201,8 +205,9 @@ def test_extra_better_matches_skeletons() -> None:
     for metric, better in METRIC_EXTRA_BETTER.items():
         other = "lower" if better == "higher" else "higher"
         assert f'"{metric}": "{other}"' not in skeletons
-        # ML-Inference の検索の推論パッケージだけが評価に書く指標
-        if metric in INFERENCE_ONLY:
+        # ML-Inference の検索の推論パッケージだけが評価に書く指標と,
+        # 判定の表にだけ書く指標
+        if metric in INFERENCE_ONLY or metric in TRIVIAL_ONLY:
             continue
         assert f'"{metric}": "{better}"' in skeletons
 
@@ -210,7 +215,8 @@ def test_extra_better_matches_skeletons() -> None:
 @pytest.mark.parametrize(("metric", "better"), [
     ("accuracy", "higher"), ("acc", "higher"), ("loss", "lower"),
     ("mae", "lower"), ("qini", "higher"), ("ari", "higher"),
-    ("ndcg_at_k", "higher"), ("order_cost", "lower"), ("other", None),
+    ("ndcg_at_k", "higher"), ("order_cost", "lower"), ("wer", "lower"),
+    ("other", None),
     ("f1", None),
 ])
 def test_metric_better(metric: str, better: Any) -> None:

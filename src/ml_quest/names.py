@@ -87,6 +87,7 @@ METRIC_NAMES = {
     "iou": "IoU",
     "chamfer": "Chamfer 距離",
     "cer": "CER",
+    "wer": "WER",
     "bleu": "BLEU",
     "chrf": "chrF",
     "pass_rate": "要件を満たした割合",

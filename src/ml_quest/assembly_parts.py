@@ -7,6 +7,7 @@ from typing import Any, Optional, cast
 
 from ml_quest.data import label_text, number_or_text
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES
+from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
 from ml_quest.skeleton import (
@@ -39,6 +40,9 @@ from ml_quest.skeleton import (
 # - rivals(state): 学習しない相手 (名前, 呼べるもの, 比べる正解の列). 相手
 #   は骨の ConstantCaller (答えは tensor か文字)
 # - row_extras(prediction, target, state): 指標のある行に添える値
+# - reference_metrics(state): 判定の表の指標のある行とテスト用の評価に,
+#   参考として足す指標 (metric, 画面の名前 name, 判定の表の説明に足す文
+#   note) の並び. 判定と結論には使わない
 # - plain_rows(caller, dataset, split, state, added): 判定の表の指標の無い
 #   行 (作り方の部品が足した相手 added の行も)
 # - save_tables(experiment, dataset, split, caller, state): 追加の評価の表
@@ -51,8 +55,9 @@ from ml_quest.skeleton import (
 OUTPUT_PORTS = (
     "VERDICT_NOTE", "output_width", "target_state", "train_target",
     "forward", "predict", "batch_values", "decode", "join_predictions",
-    "item_values", "metric_value", "rivals", "row_extras", "plain_rows",
-    "save_tables", "check_output", "bundle_options",
+    "item_values", "metric_value", "rivals", "row_extras",
+    "reference_metrics", "plain_rows", "save_tables", "check_output",
+    "bundle_options",
 )
 
 # 作り方の部品が書き出すコードで定める決まった口
@@ -478,6 +483,25 @@ def row_extras(
     extras = {"correct": int((prediction.argmax(dim=1) == target).sum())}
 
     return extras
+
+
+def reference_metrics(state: dict) -> list[dict]:
+    """
+    判定の表とテスト用の評価に参考として足す指標を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    found: list[dict]
+        空 (クラスには参考の指標が無い)
+    """
+    found: list[dict] = []
+
+    return found
 
 
 def plain_rows(
@@ -1063,6 +1087,25 @@ def row_extras(
     return extras
 
 
+def reference_metrics(state: dict) -> list[dict]:
+    """
+    判定の表とテスト用の評価に参考として足す指標を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    found: list[dict]
+        空 (値には参考の指標が無い)
+    """
+    found: list[dict] = []
+
+    return found
+
+
 def plain_rows(
     caller: Any, dataset: Dataset, split: str, state: dict, added: list
 ) -> list[dict]:
@@ -1313,6 +1356,18 @@ VERDICT_NOTE = (
     "(better_rows) と多い文の数 (worse_rows) です。"
 )
 
+# 参考に足す WER (誤った単語の数の割合) の指標と画面の名前 (ML-Quest の
+# 指標の名前)
+WORD_METRIC = "wer"
+WORD_METRIC_NAME = $word_name
+
+# 判定の表の説明に足す, WER の行の文
+WORD_NOTE = (
+    f"{WORD_METRIC_NAME} の行は参考の値です。学習用の正解の文が空白で単語に"
+    "区切られているので添えました。判定と結論には使いません。差は行ごとの"
+    "誤った単語の数 (挿入、削除、置き換えの数) の差の平均と標準偏差です。"
+)
+
 
 class NextLogits:
     def __init__(self, model: nn.Module, x: torch.Tensor):
@@ -1471,7 +1526,8 @@ def target_state(
         語彙の数 (width), tokenizer の名前とバージョン (model,
         revision), tokenizer, 始まりの番号 (prefix), 終わりの番号 (eos),
         選ばない番号 (suppress, begin_suppress), 生成する番号の数 (steps),
-        学習しない相手の答え (answer)
+        学習しない相手の答え (answer), 正解の文が空白で単語に区切られて
+        いるか (spaced. spaced_texts)
 
     Raises
     ----------
@@ -1519,8 +1575,11 @@ def target_state(
         "begin_suppress": begin, "steps": count,
     }
 
-    # 学習しない相手は, 学習用で最も多い正解の文を常に返すモデル
-    state["answer"] = text_rivals(target_texts(y_train, state))
+    # 学習しない相手は, 学習用で最も多い正解の文を常に返すモデル. WER を
+    # 参考に足すかも, 同じ学習用の正解の文で決める
+    texts = target_texts(y_train, state)
+    state["answer"] = text_rivals(texts)
+    state["spaced"] = spaced_texts(texts)
 
     return state
 
@@ -1712,7 +1771,7 @@ def item_values(
     prediction: list, target: torch.Tensor, metric: str, state: dict
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    1 件ごとの, 誤った文字の数と正解の文字の数を求める関数
+    1 件ごとの, 誤った文字か単語の数と, 正解の文字か単語の数を求める関数
 
     Parameters
     ----------
@@ -1721,18 +1780,22 @@ def item_values(
     target: torch.Tensor
         正解 (件数, 2, 並びの長さ)
     metric: str
-        指標 (cer)
+        指標 (cer か, 参考の wer)
     state: dict
         target_state の値
 
     Returns
     ----------
     values: tuple[np.ndarray, np.ndarray]
-        (件数, 1) の誤った文字の数と正解の文字の数 (ML-Inference の
-        text_errors)
+        (件数, 1) の分子と分母. cer は誤った文字の数と正解の文字の数
+        (ML-Inference の text_errors), wer は誤った単語の数と正解の単語の
+        数 (word_errors)
     """
-    errors, lengths = text_errors(list(prediction),
-                                  target_texts(target, state))
+    truth = target_texts(target, state)
+    if metric == WORD_METRIC:
+        errors, lengths = word_errors(list(prediction), truth)
+    else:
+        errors, lengths = text_errors(list(prediction), truth)
     values = (errors.reshape(-1, 1), lengths.reshape(-1, 1))
 
     return values
@@ -1742,31 +1805,33 @@ def metric_value(
     numerators: np.ndarray, denominators: np.ndarray, metric: str
 ) -> float:
     """
-    誤った文字の数の和を, 正解の文字の数の和で割る関数
+    誤った文字か単語の数の和を, 正解の文字か単語の数の和で割る関数
 
     Parameters
     ----------
     numerators: np.ndarray
-        1 件ごとの誤った文字の数
+        1 件ごとの誤った文字か単語の数
     denominators: np.ndarray
-        1 件ごとの正解の文字の数
+        1 件ごとの正解の文字か単語の数
     metric: str
-        指標 (cer)
+        指標 (cer か, 参考の wer)
 
     Returns
     ----------
     value: float
-        CER
+        CER か WER
 
     Raises
     ----------
     ValueError
-        正解の文字が 1 つも無い場合
+        正解の文字か単語が 1 つも無い場合
     """
     total = float(np.sum(denominators))
     if total == 0:
+        unit, name = (("単語", WORD_METRIC_NAME) if metric == WORD_METRIC
+                      else ("文字", "CER"))
         raise ValueError(
-            "正解の文に文字が 1 つも無いので, CER を数えられません"
+            f"正解の文に{unit}が 1 つも無いので, {name} を数えられません"
         )
     value = float(np.sum(numerators)) / total
 
@@ -1820,6 +1885,34 @@ def row_extras(prediction: list, target: torch.Tensor, state: dict) -> dict:
     extras: dict = {}
 
     return extras
+
+
+def reference_metrics(state: dict) -> list[dict]:
+    """
+    判定の表とテスト用の評価に参考として足す指標を返す関数
+
+    判定と結論は CER で決める. CER はどの言語の文も同じように数えられる
+    ためで, WER (誤った単語の数の割合) は, 空白で単語に区切られた文のとき
+    だけ参考に添える (日本語や中国語の文を単語に分ける道具は足さない)
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (spaced)
+
+    Returns
+    ----------
+    found: list[dict]
+        学習用の正解の文が空白で単語に区切られていれば WER の 1 つ (指標
+        metric, 画面の名前 name, 判定の表の説明に足す文 note). 区切られて
+        いなければ空
+    """
+    found: list[dict] = []
+    if state.get("spaced"):
+        found.append({"metric": WORD_METRIC, "name": WORD_METRIC_NAME,
+                      "note": WORD_NOTE})
+
+    return found
 
 
 def plain_rows(
@@ -2862,6 +2955,96 @@ def value_code(problem: dict, stages: dict) -> str:
     return code
 
 
+# 出力の部品「文」の, 誤った単語を数えるコード (TEXT_CODE の後ろに続ける.
+# numpy だけを使うので, テストはこの文だけを動かして確かめる)
+WORD_CODE = '''
+
+# WER を参考に足す, 空白を含む正解の文の割合の下限
+SPACED_SHARE = 0.5
+
+
+def spaced_texts(texts: list) -> bool:
+    """
+    正解の文が空白で単語に区切られているかを決める関数
+
+    学習用の分割の正解の文で決める. 言語の名前はレシピに無いことがあり,
+    文そのものを見れば言語によらず同じ決め方ができるため. テスト用の正解
+    で決めないのは, 判定に使う分割を見て数える指標を変えないため. 空白で
+    区切る言語でも 1 語の文は空白を含まないので, 空白を含む文が 1 つでも
+    あれば区切るとはしない. 空でない文のうち, 前後を除いて空白を含む文が
+    SPACED_SHARE 以上なら区切るとする (日本語の文に英語の語が混じって
+    空白が入る程度では区切らない)
+
+    Parameters
+    ----------
+    texts: list
+        学習用の分割の正解の文
+
+    Returns
+    ----------
+    spaced: bool
+        空白で単語に区切られていれば真 (空でない文が無ければ偽)
+    """
+    filled = [text.strip() for text in texts if text.strip()]
+    if not filled:
+        return False
+    count = sum(len(text.split()) > 1 for text in filled)
+    spaced = count >= SPACED_SHARE * len(filled)
+
+    return spaced
+
+
+def word_errors(predictions: list, targets: list) -> tuple:
+    """
+    1 件ごとの, 誤った単語の数と正解の単語の数を求める関数
+
+    単語は空白で区切ったもの. 大文字と小文字や句読点はそろえない
+    (ML-Inference の text_errors が文字を数えるときと同じ). WER は比の
+    指標なので, CER と同じく件ごとの分子と分母を返す
+
+    Parameters
+    ----------
+    predictions: list
+        予測した文の並び
+    targets: list
+        正解の文の並び (予測と同じ件数)
+
+    Returns
+    ----------
+    values: tuple
+        (件数,) の誤った単語の数 (挿入, 削除, 置き換えの最も少ない数) と
+        正解の単語の数 (どちらも float64)
+
+    Raises
+    ----------
+    ValueError
+        予測と正解の件数が違う場合
+    """
+    if len(predictions) != len(targets):
+        raise ValueError(
+            f"予測の文 ({len(predictions)} 件) と正解の文 ({len(targets)} 件)"
+            " の件数が違います"
+        )
+    errors, lengths = [], []
+    for prediction, target in zip(predictions, targets):
+        # 1 行ずつ更新する動的計画法 (単語の並びの Levenshtein 距離)
+        guess, truth = prediction.split(), target.split()
+        previous = list(range(len(truth) + 1))
+        for i, word in enumerate(guess, 1):
+            current = [i]
+            for j, other in enumerate(truth, 1):
+                current.append(min(previous[j] + 1, current[j - 1] + 1,
+                                   previous[j - 1] + (word != other)))
+            previous = current
+        errors.append(previous[-1])
+        lengths.append(len(truth))
+    values = (np.array(errors, dtype=np.float64),
+              np.array(lengths, dtype=np.float64))
+
+    return values
+'''
+
+
 def text_code(problem: dict, stages: dict) -> str:
     """
     出力の部品「文」の, 学習のスクリプトに書くコードを作る関数
@@ -2876,11 +3059,13 @@ def text_code(problem: dict, stages: dict) -> str:
     Returns
     ----------
     code: str
-        部品の決まった口を定めるコード
+        部品の決まった口を定めるコード (誤った単語を数える WORD_CODE を
+        後ろに続ける)
     """
     code = Template(TEXT_CODE).substitute(
-        form=literal(ASSEMBLY_OUTPUTS["文"]["form"])
-    )
+        form=literal(ASSEMBLY_OUTPUTS["文"]["form"]),
+        word_name=literal(METRIC_NAMES["wer"])
+    ) + WORD_CODE
 
     return code
 

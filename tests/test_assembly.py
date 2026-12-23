@@ -168,6 +168,13 @@ def row_extras(prediction: list, target: torch.Tensor, state: dict) -> dict:
     return extras
 
 
+def reference_metrics(state: dict) -> list:
+    # 参考の指標 (数え方は選んだ指標と同じ)
+    found = [{"metric": "reference", "name": "参考",
+              "note": "参考の行です。"}]
+    return found
+
+
 def plain_rows(caller: Any, dataset: Dataset, split: str,
                state: dict, added: list) -> list:
     # 指標の無い行は無し
@@ -1162,9 +1169,17 @@ def test_later_parts_fit(tmp_path: Path) -> None:
     assert model.calls == 2 * 3
     assert model.training
     rows = read_table(run, "trivial_test")
-    assert [row["trivial_name"] for row in rows] == [
-        "常に「aa」を返すモデル", "微調整の前のモデル"
+    assert [(row["metric"], row["trivial_name"]) for row in rows] == [
+        (module.TRIVIAL_METRIC, "常に「aa」を返すモデル"),
+        (module.TRIVIAL_METRIC, "微調整の前のモデル"),
+        ("reference", "常に「aa」を返すモデル"),
+        ("reference", "微調整の前のモデル"),
     ]
+    assert rows[2]["metric_name"] == "参考"
+    assert set(rows[2]) == set(rows[0])
+    written = json.loads((run / "evaluations/trivial_test.json")
+                         .read_text(encoding="utf-8"))
+    assert written["description"].endswith("参考の行です。")
     numerators, denominators = module.count_items(
         caller, dataset, "test", module.TRIVIAL_METRIC, state
     )
