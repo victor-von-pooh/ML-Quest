@@ -2682,8 +2682,13 @@ def rebuilt_counts(
 
 def weights_files(params: dict) -> Optional[list[Path]]:
     """
-    transformers の部品が読んだ safetensors の重みのファイルを, 手元から
-    探す関数 (ネットワークは使わない)
+    transformers の部品が読んだ重みのファイルを, 手元から探す関数
+    (ネットワークは使わない)
+
+    ノードのバージョンの safetensors を先に探し, 無ければ pytorch_model.bin
+    を探す. ML-ModelControl が変換の PR の safetensors で読み直した部品は,
+    読んだファイルを部品が持つので, この関数の前にそちらを使う
+    (header_counts)
 
     Parameters
     ----------
@@ -2694,22 +2699,25 @@ def weights_files(params: dict) -> Optional[list[Path]]:
     ----------
     files: Optional[list[Path]]
         保存したディレクトリか, 組み立てで手元に置いた Hugging Face の
-        キャッシュの model.safetensors (分けて保存したものは目次が指す
-        全てのファイル). 見つからなければ None
+        キャッシュの model.safetensors か pytorch_model.bin (分けて保存
+        したものは目次が指す全てのファイル). 見つからなければ None
     """
     name = str(params["model_name"])
     revision = str(params.get("revision") or "main")
     local = Path(name).expanduser()
 
     # 1 つのファイルか, 分けて保存したときの目次
-    for file in ("model.safetensors", "model.safetensors.index.json"):
+    for file in (
+        "model.safetensors", "model.safetensors.index.json",
+        "pytorch_model.bin", "pytorch_model.bin.index.json"
+    ):
         if local.is_dir():
             found: Optional[Path] = local / file
         else:
             found = cached_file(name, file, revision)
         if found is None or not found.is_file():
             continue
-        if file == "model.safetensors":
+        if not file.endswith(".index.json"):
             files: Optional[list[Path]] = [found]
             return files
         index = loads(found.read_text(encoding="utf-8"))
@@ -2757,13 +2765,16 @@ def cached_file(name: str, file: str, revision: str) -> Optional[Path]:
 
 def header_shapes(files: list[Path]) -> Optional[dict]:
     """
-    safetensors のファイルの見出しだけを読み, 重みのキーと形を返す関数
-    (重みの値は読まない)
+    重みのファイルから, 重みのキーと形を返す関数 (重みの値は読まない)
+
+    safetensors は見出しだけを読む. pytorch_model.bin は mmap で開き, 値を
+    メモリに読まずに形だけを取る (mmap で開けない古い形のファイルは読めない
+    とする)
 
     Parameters
     ----------
     files: list[Path]
-        safetensors のファイル
+        safetensors か pytorch_model.bin のファイル
 
     Returns
     ----------
@@ -2772,13 +2783,27 @@ def header_shapes(files: list[Path]) -> Optional[dict]:
     """
     found: dict = {}
     for file in files:
+        # pytorch_model.bin は重みの辞書を mmap で開く. 読めない理由は
+        # torch のバージョンとファイルの形で様々なので, どの例外でも読めない
+        # とする
+        if file.suffix == ".bin":
+            try:
+                weights = torch.load(file, map_location="cpu",
+                                     weights_only=True, mmap=True)
+                found.update({key: list(value.shape)
+                              for key, value in weights.items()})
+            except Exception:
+                shapes: Optional[dict] = None
+                return shapes
+            continue
+
         # 先頭の 8 バイトが見出しの長さ, 続く JSON が見出し
         try:
             with open(file, "rb") as stream:
                 size = int.from_bytes(stream.read(8), "little")
                 header = loads(stream.read(size))
         except (OSError, ValueError):
-            shapes: Optional[dict] = None
+            shapes = None
             return shapes
         found.update({key: list(value["shape"])
                       for key, value in header.items()
@@ -2816,12 +2841,15 @@ def header_counts(
         読んだ重みに無いキーと形の違うキーの数と, 分からない理由 (分かれば
         None. 分からなければ数は None)
     """
-    # 手元の safetensors の見出し
-    files = weights_files(params)
+    # 手元の重みのファイルのキーと形. 変換の PR の safetensors で読み直した
+    # 部品 (ML-ModelControl の weights_file) は, 読んだファイルそのものを
+    # 見る
+    converted = getattr(module, "weights_file", None)
+    files = [Path(converted)] if converted else weights_files(params)
     shapes = header_shapes(files) if files else None
     if shapes is None:
         counts: tuple[Optional[int], Optional[int], Optional[str]] = (
-            None, None, "手元に safetensors の重みのファイルが無いか読めない"
+            None, None, "手元に重みのファイルが無いか読めない"
         )
         return counts
 
