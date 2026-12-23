@@ -420,7 +420,7 @@ def column_names(dataset: Dataset, count: int) -> list[str]:
 
 def metric_row(
     model_values: tuple, rival_values: tuple, column: str, rival: str,
-    kind: str
+    kind: str, metric: str, name: str
 ) -> dict:
     """
     モデルと比べる相手の 1 件ごとの分子と分母から, 判定の表の 1 行 (正解の
@@ -438,6 +438,11 @@ def metric_row(
         比べる相手の名前
     kind: str
         比べる相手の種類 (constant, current, before, head)
+    metric: str
+        数える指標 (選んだ指標 TRIVIAL_METRIC か, 出力の部品の
+        reference_metrics の参考の指標)
+    name: str
+        指標の画面の名前
 
     Returns
     ----------
@@ -451,12 +456,10 @@ def metric_row(
     # 同じになる)
     diff = model_values[0] - rival_values[0]
     row = {
-        "metric": TRIVIAL_METRIC, "metric_name": TRIVIAL_METRIC_NAME,
-        "column": column,
-        "value": metric_value(model_values[0], model_values[1],
-                              TRIVIAL_METRIC),
+        "metric": metric, "metric_name": name, "column": column,
+        "value": metric_value(model_values[0], model_values[1], metric),
         "trivial_value": metric_value(rival_values[0], rival_values[1],
-                                      TRIVIAL_METRIC),
+                                      metric),
         "diff_mean": float(diff.mean()),
         "diff_sd": float(diff.std(ddof=1)) if diff.size > 1 else None,
         "rows": int(diff.size), "trivial_name": rival,
@@ -466,12 +469,72 @@ def metric_row(
     return row
 
 
+def measured_rows(
+    caller: Any, dataset: Dataset, split: str, state: dict, added: list,
+    metric: str, name: str
+) -> list[dict]:
+    """
+    正解の列ごとに, 1 つの指標で学習しない相手と作り方の部品が足す相手と
+    比べた判定の表の行を作る関数
+
+    Parameters
+    ----------
+    caller: Any
+        モデルを呼ぶもの (ModelCaller)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid. 件は 1 つ以上)
+    state: dict
+        出力の部品の target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
+    metric: str
+        数える指標
+    name: str
+        指標の画面の名前
+
+    Returns
+    ----------
+    rows: list[dict]
+        正解の列ごとに, 出力の部品の rivals の順 (相手の種類は常に同じ
+        答えを返す constant), 続けて added の順の行
+    """
+    # モデルと相手の, 同じ入口での数え
+    _, y = dataset.tensors(split)
+    model_values = count_items(caller, dataset, split, metric, state)
+    extras = row_extras(caller.predictions(dataset, split), y, state)
+    found = [
+        (item["name"], item["column"], kind,
+         count_items(item["caller"], dataset, split, metric, state))
+        for item, kind in [*((item, "constant") for item in rivals(state)),
+                           *((item, item["kind"]) for item in added)]
+    ]
+    names = column_names(dataset, model_values[0].shape[1])
+    rows = [
+        {**metric_row(
+            (model_values[0][:, index], model_values[1][:, index]),
+            (values[0][:, index], values[1][:, index]), column, rival, kind,
+            metric, name
+        ), **extras}
+        for index, column in enumerate(names)
+        for rival, place, kind, values in found if place in (None, index)
+    ]
+
+    return rows
+
+
 def metric_rows(
     caller: Any, dataset: Dataset, split: str, state: dict, added: list
 ) -> list[dict]:
     """
-    正解の列ごとに, 選んだ指標で学習しない相手と作り方の部品が足す相手と
-    比べた判定の表の行を作る関数
+    判定の表の指標のある行を, 選んだ指標の行, 参考の指標の行の順に作る
+    関数
+
+    判定は最初の指標のある行の指標の行で行う (ML-Quest の verdict) ので,
+    選んだ指標の行を必ず先に置く. 参考の指標の行は, 表の形 (列の名前) を
+    変えずに後ろに足すだけで, 判定と結論には効かない
 
     Parameters
     ----------
@@ -490,33 +553,25 @@ def metric_rows(
     Returns
     ----------
     rows: list[dict]
-        正解の列ごとに, 出力の部品の rivals の順 (相手の種類は常に同じ
-        答えを返す constant), 続けて added の順の行 (件が無ければ空)
+        選んだ指標 (TRIVIAL_METRIC) の行 (measured_rows) と, 出力の部品の
+        reference_metrics の順の参考の指標の行 (件が無ければ空. 数えられ
+        ない参考の指標の行は足さない)
     """
     # 件が無ければ空
     rows: list[dict] = []
     _, y = dataset.tensors(split)
     if len(y) == 0:
         return rows
+    rows = measured_rows(caller, dataset, split, state, added,
+                         TRIVIAL_METRIC, TRIVIAL_METRIC_NAME)
 
-    # モデルと相手の, 同じ入口での数え
-    model_values = count_items(caller, dataset, split, TRIVIAL_METRIC, state)
-    extras = row_extras(caller.predictions(dataset, split), y, state)
-    found = [
-        (item["name"], item["column"], kind,
-         count_items(item["caller"], dataset, split, TRIVIAL_METRIC, state))
-        for item, kind in [*((item, "constant") for item in rivals(state)),
-                           *((item, item["kind"]) for item in added)]
-    ]
-    names = column_names(dataset, model_values[0].shape[1])
-    rows = [
-        {**metric_row(
-            (model_values[0][:, index], model_values[1][:, index]),
-            (values[0][:, index], values[1][:, index]), column, name, kind
-        ), **extras}
-        for index, column in enumerate(names)
-        for name, place, kind, values in found if place in (None, index)
-    ]
+    # 参考の指標 (正解に単語が 1 つも無いなどで数えられなければ飛ばす)
+    for item in reference_metrics(state):
+        try:
+            rows += measured_rows(caller, dataset, split, state, added,
+                                  item["metric"], item["name"])
+        except ValueError:
+            continue
 
     return rows
 
@@ -547,16 +602,20 @@ def save_verdict(
     ----------
     None
     """
-    # 追加の評価の表, 指標の無い行, 指標のある行の順
+    # 追加の評価の表, 指標の無い行, 指標のある行の順 (参考の指標の行が
+    # あれば, その説明を表の説明の最後に足す)
     split = verdict_split(dataset)
     save_tables(experiment, dataset, split, caller, state)
     rows = plain_rows(caller, dataset, split, state, added)
     rows += metric_rows(caller, dataset, split, state, added)
+    notes = "".join(item["note"] for item in reference_metrics(state)
+                    if any(row.get("metric") == item["metric"]
+                           for row in rows))
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルと学習しない"
         f"相手を比べた結果。1 行が 1 つの相手です。{VERDICT_NOTE}"
-        f"{METRIC_NOTE}"
+        f"{METRIC_NOTE}{notes}"
     )
 
 
@@ -564,7 +623,8 @@ def evaluate_test(
     caller: Any, dataset: Dataset, experiment: Experiment, state: dict
 ) -> None:
     """
-    テスト用の分割の, 問題の設定で選んだ指標の値を記録する関数
+    テスト用の分割の, 問題の設定で選んだ指標の値と, 出力の部品の参考の
+    指標の値を記録する関数
 
     Parameters
     ----------
@@ -589,6 +649,22 @@ def evaluate_test(
                                            TRIVIAL_METRIC, state)
     value = metric_value(numerators, denominators, TRIVIAL_METRIC)
     experiment.logger.info(f"テスト用の{TEST_NAME}: {value:,.4f}")
+
+    # 出力の部品の参考の指標 (判定と結論には使わない)
+    for item in reference_metrics(state):
+        numerators, denominators = count_items(caller, dataset, "test",
+                                               item["metric"], state)
+        try:
+            value = metric_value(numerators, denominators, item["metric"])
+        except ValueError as error:
+            experiment.logger.info(
+                f"テスト用の {item['name']} (参考) は数えません: {error}"
+            )
+            continue
+        experiment.logger.info(
+            f"テスト用の {item['name']} (参考. 判定には使わない): "
+            f"{value:,.4f}"
+        )
 
 
 def model_file(

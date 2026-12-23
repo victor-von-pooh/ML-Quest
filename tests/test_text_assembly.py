@@ -7,6 +7,7 @@
 前のモデルの行があることと, 推論パッケージの確認までを見る
 """
 
+import ast
 import copy
 import importlib
 import json
@@ -23,6 +24,8 @@ from ml_quest import (
     make_project, model_contract, project_error, recipe_from, record_project,
     skeleton_type
 )
+from ml_quest.assembly_parts import ASSEMBLY_OUTPUTS, WORD_CODE
+from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import set_value
 from ml_quest.verdict_files import read_verdict
 from ml_quest.questions import CONTENT_LOADERS
@@ -350,6 +353,10 @@ def test_text_finetune_trains(
     kinds = {(row.get("metric"), row["trivial_kind"]) for row in rows}
     assert {(None, "constant"), (None, "before"), ("cer", "constant"),
             ("cer", "before")} <= kinds
+
+    # 正解は「low」「high」の 1 語なので, 空白で区切られた文とみなさず,
+    # WER の行は足さない (判定と同じく CER だけ)
+    assert {metric for metric, _ in kinds} == {None, "cer"}
     before = next(row for row in rows if row["trivial_kind"] == "before")
     assert before["trivial_name"].startswith("微調整の前の既製のモデル")
     assert (run / "evaluations/text_examples_test.json").is_file()
@@ -369,6 +376,7 @@ def test_text_finetune_trains(
     assert listed == (plain["better_rows"] + plain["worse_rows"] > 0)
     log = runs[0].read_text(encoding="utf-8")
     assert "テスト用の CER" in log
+    assert "WER" not in log
 
     # 正解の tokenizer とノードはどちらも保存したディレクトリで版を比べ
     # られないので, 止めずに train.log へ注意
@@ -379,6 +387,108 @@ def test_text_finetune_trains(
     bundle = yaml.safe_load((run / "inference/inference.yaml")
                             .read_text(encoding="utf-8"))
     assert bundle["output"]["form"] == "text"
+
+
+def word_functions() -> dict:
+    """
+    文の出力の部品の, 誤った単語を数えるコード (WORD_CODE) を動かした
+    名前の辞書を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    names: dict
+        spaced_texts と word_errors を持つ辞書
+    """
+    np = pytest.importorskip("numpy")
+    names: dict = {"np": np}
+    exec(WORD_CODE, names)
+
+    return names
+
+
+def test_word_errors_count_spaced_words() -> None:
+    """
+    空白で区切った複数の語の正解で, 1 件ごとの誤った単語の数と正解の単語の
+    数が出て, WER (和の比) が求まることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    names = word_functions()
+    predictions = ["the cat sat on mat", "a big dog", "", "hello world"]
+    targets = ["the cat sat on the mat", "a dog", "good morning",
+               "hello  world "]
+    errors, lengths = names["word_errors"](predictions, targets)
+
+    # 1 件目は the が足りない, 2 件目は big が余分, 3 件目は 2 語とも
+    # 足りない, 4 件目は空白の数が違うだけで同じ
+    assert errors.tolist() == [1.0, 1.0, 2.0, 0.0]
+    assert lengths.tolist() == [6.0, 2.0, 2.0, 2.0]
+    assert errors.sum() / lengths.sum() == pytest.approx(4 / 12)
+
+    # 置き換えは 1 つと数え, 大文字と小文字はそろえない
+    errors, _ = names["word_errors"](["The cat ran"], ["the cat sat"])
+    assert errors.tolist() == [2.0]
+    with pytest.raises(ValueError, match="件数が違います"):
+        names["word_errors"](["a"], ["a", "b"])
+
+
+def test_spaced_texts_from_train_targets() -> None:
+    """
+    空白で区切った正解の文では WER を足し, 日本語のように空白の無い正解の
+    文と 1 語だけの正解の文では足さないことを, 部品の決め方と参考の指標の
+    口で確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    names = word_functions()
+    spaced = names["spaced_texts"]
+    assert spaced(["turn on the light", "open the door", "stop"])
+    assert not spaced(["今日は晴れです", "明日は雨が降ります"])
+    # 全角の空白で文節を区切った日本語の文は, 単語に区切った文としない
+    assert not spaced(["今日は\u3000晴れです", "明日は\u3000雨"])
+    assert not spaced(["low", "high", " low"])
+    assert not spaced(["", "  "])
+
+    # 日本語の文に英語の語が混じって空白が入る程度では区切らない
+    assert not spaced(["今日は Tokyo に行く", "明日は家にいます",
+                       "雨が降りました"])
+
+    # 参考の指標の口は, 区切られているときだけ WER を返す
+    code = ASSEMBLY_OUTPUTS["文"]["code"]({}, {})
+    tree = ast.parse(code)
+    source = "\n".join(
+        ast.get_source_segment(code, node) or "" for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "reference_metrics"
+        or isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id.startswith("WORD_")
+            for target in node.targets
+        )
+    )
+    found: dict = {}
+    exec(source, found)
+    metrics = found["reference_metrics"]({"spaced": True})
+    assert [(item["metric"], item["name"]) for item in metrics] == [
+        ("wer", f"{METRIC_NAMES['wer']} (参考)")
+    ]
+    assert metrics[0]["note"].endswith("。")
+    assert found["reference_metrics"]({"spaced": False}) == []
 
 
 def test_assembly_takes_only_its_pair() -> None:

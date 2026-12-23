@@ -641,6 +641,37 @@ def test_transcription_text() -> None:
     assert "最も手強かったのは微調整の前のモデルです。" in verdict.text
 
 
+def test_reference_wer_rows_do_not_judge() -> None:
+    """
+    CER の行の後ろに参考の WER の行があっても, 判定は CER の行で決まり,
+    文と色を決めた行が変わらないことを確かめる関数 (文の出力の部品は,
+    空白で区切られた正解の文で WER の行を後ろに足す)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for count in (4, 40):
+        rows = transcription_rows(count)
+        # WER では逆にモデルが良く見える行 (判定に効けば色が変わる)
+        references = [
+            {**row, "metric": "wer", "metric_name": "WER", "value": 0.1,
+             "diff_mean": -5.0}
+            for row in rows if row.get("metric") == "cer"
+        ]
+        expected = judge(rows)
+        found = judge(rows + references)
+        assert found.level == expected.level
+        assert found.text == expected.text
+        assert [column.metric for column in found.columns] == [
+            column.metric for column in expected.columns
+        ]
+
+
 def test_compared_before_columns_follow() -> None:
     """
     全ての列が緑で列ごとの結果を並べるときは, 比べた相手を並べた文を

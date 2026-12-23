@@ -928,7 +928,8 @@ METRIC_SHARED_NOTES = {
 
 # 最良を選ぶ指標の表 (METRICS) に行は無いが, 雛形か ML-Inference の検索の
 # 推論パッケージ (ndcg_at_k) が評価に書く指標の意味の文 (METRIC_NAMES にある
-# 名前). 選べない指標なので合う課題は持たない
+# 名前). wer は文の出力の部品が判定の表に参考として書く. 選べない指標なので
+# 合う課題は持たない
 METRIC_EXTRA_NOTES = {
     "ari": "作り直したグループとの一致度。1 は同じグループ、0 は偶然と"
            "同じ。",
@@ -947,6 +948,8 @@ METRIC_EXTRA_NOTES = {
     "order_cost": "選んだ発注の数で出た損の合計。足りなかった数に品切れ 1 "
                   "個あたりの損を掛けた分と、余った数に売れ残り 1 個あたり"
                   "の損を掛けた分を足す。",
+    "wer": "出した文を正解の文に直すのに要る単語の挿入、削除、置き換えの数"
+           "を、正解の単語の数で割った値。単語は空白で区切ったもの。",
 }
 
 # METRIC_EXTRA_NOTES の指標の取りうる範囲 (METRICS の range と同じ形.
@@ -957,15 +960,17 @@ METRIC_EXTRA_RANGES = {
     "uplift_at_k": {"low": None, "high": None},
     "presentation_auc": {"low": 0, "high": 1},
     "order_cost": {"low": 0, "high": None},
+    "wer": {"low": 0, "high": None},
 }
 
 # METRIC_EXTRA_NOTES の指標の良い向き (higher か lower). 評価の better に
 # 書く向きと同じ (結果を読む画面が, 選べる指標と同じく表から向きを添える
-# ため)
+# ため). wer は better を持たない判定の表にだけ書くが, 画面が同じく向きを
+# 引けるように持つ
 METRIC_EXTRA_BETTER = {
     "ari": "higher", "ari_min": "higher", "ndcg_at_k": "higher",
     "uplift_at_k": "higher", "presentation_auc": "higher",
-    "order_cost": "lower",
+    "order_cost": "lower", "wer": "lower",
 }
 
 # 今のやり方をデータで書く種類 (action.current の type). 欄 (fields) は
