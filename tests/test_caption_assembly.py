@@ -276,8 +276,8 @@ def test_caption_problem_is_assembly(tmp_path: Path) -> None:
     ) == ["huggingface"]
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "`pretrained_image_to_text`" in readme
-    assert ("1 件ごとの前処理 (`item_steps`): 既製の重みが transformers の"
-            "画像のモデル") in readme
+    assert ("1 件ごとの前処理 (`item_steps`): "
+            "`pretrained_image_processor` で") in readme
     assert "文字起こし" not in readme
     compile((project / "train.py").read_text(encoding="utf-8"), "train.py",
             "exec")
@@ -395,3 +395,12 @@ def test_caption_finetune_trains(
     texts = frame["prediction"].tolist()
     assert all(isinstance(text, str) for text in texts), texts
     assert not any(text.replace(" ", "").isdigit() for text in texts), texts
+
+    # 文は, 出した番号の並び (始まりの番号から) を, 保存したモデルの
+    # tokenizer で戻し, 前後の空白を除いたもの
+    tokenizer = transformers.AutoTokenizer.from_pretrained(saved)
+    for text, tokens in zip(texts, frame["tokens"]):
+        ids = [int(token) for token in str(tokens).split()]
+        assert ids[0] == 0 and len(ids) > 1, tokens
+        assert text == tokenizer.decode(ids[1:],
+                                        skip_special_tokens=True).strip()

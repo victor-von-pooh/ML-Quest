@@ -11,8 +11,7 @@ from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
 from ml_quest.skeleton import (
-    BASED_CONTENT_DATA, REGRESSION_METRICS, based_step, literal, method_label,
-    outcome_threshold
+    REGRESSION_METRICS, based_step, literal, method_label, outcome_threshold
 )
 
 # 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
@@ -3211,6 +3210,21 @@ def text_size(stages: dict) -> str:
     return text
 
 
+# 出力の部品「文」の README の「次にすること」の 1 に, 既製の重みを元に
+# 学ぶときだけ足す 1 件ごとの前処理の案内 (入力の種類ごと). 列の予測の
+# 画像の雛形は tv.Model の resnet18 を勧めて前処理が違うので, 列の予測の
+# 案内 (skeleton.py の BASED_CONTENT_DATA) とは分ける
+TEXT_ITEM_LINES = {
+    "image": ("`pretrained_image_processor` で, 文を出すノードと同じ既製の"
+              "モデルの画像の前処理をかける (例 `[{op: "
+              "pretrained_image_processor, model: "
+              "nlpconnect/vit-gpt2-image-captioning}]`). 大きさ, 色の形式, "
+              "正規化は前処理がそのモデルに合わせるので, `resize` と "
+              "`normalize` は置かない. 入力の名前と形もそのモデルで決まる "
+              "(ViT は `pixel_values` の `[None, 3, 224, 224]`)"),
+}
+
+
 def text_data_lines(stages: dict) -> list[str]:
     """
     出力の部品「文」の, README の「次にすること」の 1 のレシピの値の行を
@@ -3235,14 +3249,13 @@ def text_data_lines(stages: dict) -> list[str]:
          "言語や課題を受けるモデルなら `language` と `task` も書ける"),
     ]
 
-    # 既製の重みを元に学ぶなら, 入力も同じモデルの前処理にそろえる (音声
-    # は特徴の抽出, 画像は画像の前処理)
+    # 既製の重みを元に学ぶなら, 入力も同じモデルの前処理にそろえる
     kind = stages["data"].get("content_kind")
     if stages["assembly"]["method_part"] == "based" and (
-        kind in BASED_CONTENT_DATA
+        kind in TEXT_ITEM_LINES
     ):
-        lines.append(f"    - 1 件ごとの前処理 (`item_steps`): "
-                     f"{BASED_CONTENT_DATA[kind]}")
+        lines.append("    - 1 件ごとの前処理 (`item_steps`): "
+                     + TEXT_ITEM_LINES[kind])
 
     return lines
 

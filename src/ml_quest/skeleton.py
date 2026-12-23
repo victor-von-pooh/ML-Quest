@@ -3427,20 +3427,11 @@ BASED_CONTENT_DATA = {
               " channels: 1}, {op: pretrained_feature_extractor, model: "
               "openai/whisper-tiny}]`. `model` は既製の重みと同じモデルの名前."
               " `resample` の `rate` はそのモデルの周波数)"),
-    "image": ("既製の重みが transformers の画像のモデル (ViT など) なら, "
-              "最後に `pretrained_image_processor` で, そのモデルと同じ画像の"
-              "前処理をかける (例 `[{op: pretrained_image_processor, model: "
-              "nlpconnect/vit-gpt2-image-captioning}]`. `model` は既製の重み"
-              "と同じモデルの名前. 大きさと色の形式と正規化は前処理がそのモデル"
-              "に合わせるので, `resize` と `normalize` は置かない)"),
 }
 BASED_CONTENT_INPUTS = {
     "audio": ("既製のモデルの特徴の抽出 (`pretrained_feature_extractor`) を"
               "かけた音声は, 入力の名前と形がそのモデルで決まる (Whisper は "
               "`input_features` の `[None, 80, 3000]`)"),
-    "image": ("既製のモデルの画像の前処理 (`pretrained_image_processor`) を"
-              "かけた画像は, 入力の名前と形がそのモデルで決まる (ViT は "
-              "`pixel_values` の `[None, 3, 224, 224]`)"),
 }
 
 # README のモデルの作成の, 入力の形の案内 (データの種類ごと. None は表と
@@ -4723,7 +4714,8 @@ def based_lines(problem: dict) -> list[str]:
         "音声はデータの分析の段階で, 既製の重みと同じモデルの特徴の抽出 "
         "`pretrained_feature_extractor` を通す)",
         "    - train.py は, 出力先を作る前に, データセットのレシピの "
-        "`pretrained_tokenizer` と `pretrained_feature_extractor` のモデルの"
+        "`pretrained_tokenizer`, `pretrained_feature_extractor`, "
+        "`pretrained_image_processor` のモデルの"
         "名前とバージョンを, 入力につながる既製の重みを読むノードの "
         "`model_name` と `revision` と比べる. 名前が違えば止まる. バージョン"
         "は, どちらもコミットのハッシュなら違えば止まる. どちらか一方でも"

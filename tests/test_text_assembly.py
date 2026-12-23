@@ -496,7 +496,7 @@ def test_assembly_takes_only_its_pair() -> None:
     役割, 出力の形, 正解の種類, 入力の種類の全ての組で, 型 assembly に
     なるのは文の部品の組だけで, 他の組の型は変わらないことを確かめる関数
 
-    文の部品の組 (予測する, 文, 文, 音声か文) は, 部品を足す前は型 column
+    文の部品の組 (予測する, 文, 文, 音声か文か画像) は, 部品を足す前は型 column
     で書き出せない組だった. 他の組で assembly が出なければ, 今の型の判定は
     変わらない
 
@@ -513,7 +513,8 @@ def test_assembly_takes_only_its_pair() -> None:
     loaders = {None: None,
                **{kind: loader for loader, kind in CONTENT_LOADERS.items()}}
     pairs = {("predict", "text", "text", "audio"),
-             ("predict", "text", "text", "text")}
+             ("predict", "text", "text", "text"),
+             ("predict", "text", "text", "image")}
     for role in [item["value"] for item in ROLES]:
         for output in [item["value"] for item in OUTPUTS]:
             for kind in [item["value"] for item in TARGET_KINDS]:
