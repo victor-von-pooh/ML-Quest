@@ -2333,6 +2333,8 @@ PRETRAINED_SOURCES = {
     "tokenizer": ("pretrained_tokenizer", "文を番号にした tokenizer の手順"),
     "feature_extractor": ("pretrained_feature_extractor",
                           "音声から特徴を取り出す手順"),
+    "image_processor": ("pretrained_image_processor",
+                        "画像をモデルの入力の形にする手順"),
 }
 
 # 出力先を作る前に見つけた, 止めずに train.log に残す文. train.log は実験を
@@ -2440,7 +2442,7 @@ def recipe_problem(
     index: int
         データセットの入力の順の番号 (定義の入力の同じ順の名前と組にする)
     key: str
-        ML-EDA の model_inputs の入力の鍵 (tokenizer か feature_extractor)
+        ML-EDA の model_inputs の入力の鍵 (PRETRAINED_SOURCES のキー)
     source: dict
         その鍵の値 (model と revision)
     based: list[str]
@@ -3425,11 +3427,20 @@ BASED_CONTENT_DATA = {
               " channels: 1}, {op: pretrained_feature_extractor, model: "
               "openai/whisper-tiny}]`. `model` は既製の重みと同じモデルの名前."
               " `resample` の `rate` はそのモデルの周波数)"),
+    "image": ("既製の重みが transformers の画像のモデル (ViT など) なら, "
+              "最後に `pretrained_image_processor` で, そのモデルと同じ画像の"
+              "前処理をかける (例 `[{op: pretrained_image_processor, model: "
+              "nlpconnect/vit-gpt2-image-captioning}]`. `model` は既製の重み"
+              "と同じモデルの名前. 大きさと色の形式と正規化は前処理がそのモデル"
+              "に合わせるので, `resize` と `normalize` は置かない)"),
 }
 BASED_CONTENT_INPUTS = {
     "audio": ("既製のモデルの特徴の抽出 (`pretrained_feature_extractor`) を"
               "かけた音声は, 入力の名前と形がそのモデルで決まる (Whisper は "
               "`input_features` の `[None, 80, 3000]`)"),
+    "image": ("既製のモデルの画像の前処理 (`pretrained_image_processor`) を"
+              "かけた画像は, 入力の名前と形がそのモデルで決まる (ViT は "
+              "`pixel_values` の `[None, 3, 224, 224]`)"),
 }
 
 # README のモデルの作成の, 入力の形の案内 (データの種類ごと. None は表と

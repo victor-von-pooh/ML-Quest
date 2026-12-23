@@ -53,11 +53,13 @@ ASSEMBLY_CONTRACTS = {
 }
 
 # 型 assembly のデータの入力の項目 (入力の種類ごと). 項目は名前, 説明, 型.
-# 音声は特徴の抽出で名前が決まる 1 つなので名前を問わない. 文は既製の
-# モデルの tokenizer で番号にした input_ids と attention_mask の 2 つで,
-# 学習のスクリプトは ML-EDA の model_inputs の名前で渡す
+# 音声と画像は前処理で名前が決まる 1 つなので名前を問わない (既製のモデル
+# の特徴の抽出なら input_features, 画像の前処理なら pixel_values など).
+# 文は既製のモデルの tokenizer で番号にした input_ids と attention_mask の
+# 2 つで, 学習のスクリプトは ML-EDA の model_inputs の名前で渡す
 ASSEMBLY_DATA_INPUTS = {
     "audio": [(None, "データセットの入力 (音声の特徴)", None)],
+    "image": [(None, "データセットの入力 (画像の画素の値)", None)],
     "text": [
         ("input_ids", "元の文を番号にした並び (int64)", "int64"),
         ("attention_mask", "元の文の注意のマスク (1 が文, 0 が詰め物)",

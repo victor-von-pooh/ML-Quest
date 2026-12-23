@@ -11,7 +11,8 @@ from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
 from ml_quest.skeleton import (
-    REGRESSION_METRICS, based_step, literal, method_label, outcome_threshold
+    BASED_CONTENT_DATA, REGRESSION_METRICS, based_step, literal, method_label,
+    outcome_threshold
 )
 
 # 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
@@ -3223,7 +3224,8 @@ def text_data_lines(stages: dict) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        字下げした箇条の行 (正解の文の列, タスク, 正解の文の手順)
+        字下げした箇条の行 (正解の文の列, タスク, 正解の文の手順. 既製の
+        重みを元に学ぶなら, 入力の種類ごとの 1 件ごとの前処理も)
     """
     lines = [
         f"    - 目的変数 (正解の文): `{stages['data']['target']}`, タスク: "
@@ -3232,6 +3234,15 @@ def text_data_lines(stages: dict) -> list[str]:
          "文を出すノードと同じ既製のモデルの tokenizer にする. tokenizer が"
          "言語や課題を受けるモデルなら `language` と `task` も書ける"),
     ]
+
+    # 既製の重みを元に学ぶなら, 入力も同じモデルの前処理にそろえる (音声
+    # は特徴の抽出, 画像は画像の前処理)
+    kind = stages["data"].get("content_kind")
+    if stages["assembly"]["method_part"] == "based" and (
+        kind in BASED_CONTENT_DATA
+    ):
+        lines.append(f"    - 1 件ごとの前処理 (`item_steps`): "
+                     f"{BASED_CONTENT_DATA[kind]}")
 
     return lines
 

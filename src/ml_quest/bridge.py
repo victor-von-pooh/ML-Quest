@@ -53,7 +53,8 @@ STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
 
 # 学習の環境に transformers (ML-Found の必要な機能 huggingface) が要る,
 # 既製のモデルの 1 件ごとの前処理の手順 (ML-EDA の op)
-HUGGINGFACE_STEPS = ("pretrained_tokenizer", "pretrained_feature_extractor")
+HUGGINGFACE_STEPS = ("pretrained_tokenizer", "pretrained_feature_extractor",
+                     "pretrained_image_processor")
 
 # 効果の見積もり, 価格の最適化と需要の予測と発注のレシピの分割の
 # 割合の既定値 (2 つの群の差で数える Qini と, 商品ごとの利益と発注の損の
@@ -1063,8 +1064,8 @@ def apply_text(problem: dict, recipe: dict) -> dict:
     """
     正解が文の問題のレシピを問題の設定に反映する関数
 
-    正解の文の列は, 問題が目的変数を問うとき (音声か文から文を出す組) だけ
-    答えに反映する. 他はレシピの target に持つだけ
+    正解の文の列は, 問題が目的変数を問うとき (音声, 文, 画像から文を出す
+    組) だけ答えに反映する. 他はレシピの target に持つだけ
 
     Parameters
     ----------
