@@ -2682,8 +2682,13 @@ def rebuilt_counts(
 
 def weights_files(params: dict) -> Optional[list[Path]]:
     """
-    transformers の部品が読んだ safetensors の重みのファイルを, 手元から
-    探す関数 (ネットワークは使わない)
+    transformers の部品が読んだ重みのファイルを, 手元から探す関数
+    (ネットワークは使わない)
+
+    探す順は, ノードのバージョンの safetensors, 変換のブランチ (refs/pr)
+    の safetensors, ノードのバージョンの pytorch_model.bin. main に pytorch_model.bin
+    しか無いモデル (opus-mt-ja-en など) は, transformers が配布元の変換の
+    ブランチの safetensors を読むので, それをキャッシュから探す
 
     Parameters
     ----------
@@ -2694,22 +2699,32 @@ def weights_files(params: dict) -> Optional[list[Path]]:
     ----------
     files: Optional[list[Path]]
         保存したディレクトリか, 組み立てで手元に置いた Hugging Face の
-        キャッシュの model.safetensors (分けて保存したものは目次が指す
-        全てのファイル). 見つからなければ None
+        キャッシュの model.safetensors か pytorch_model.bin (分けて保存
+        したものは目次が指す全てのファイル). 見つからなければ None
     """
     name = str(params["model_name"])
     revision = str(params.get("revision") or "main")
     local = Path(name).expanduser()
 
+    # (ファイルの名前, バージョン) の順. 保存したディレクトリにはバージョン
+    # が無い
+    safetensors = ("model.safetensors", "model.safetensors.index.json")
+    pickled = ("pytorch_model.bin", "pytorch_model.bin.index.json")
+    revisions = [revision] if local.is_dir() else [
+        revision, *converted_revisions(name, revision)
+    ]
+    order = [(file, place) for place in revisions for file in safetensors]
+    order += [(file, revision) for file in pickled]
+
     # 1 つのファイルか, 分けて保存したときの目次
-    for file in ("model.safetensors", "model.safetensors.index.json"):
+    for file, place in order:
         if local.is_dir():
             found: Optional[Path] = local / file
         else:
-            found = cached_file(name, file, revision)
+            found = cached_file(name, file, place)
         if found is None or not found.is_file():
             continue
-        if file == "model.safetensors":
+        if not file.endswith(".index.json"):
             files: Optional[list[Path]] = [found]
             return files
         index = loads(found.read_text(encoding="utf-8"))
@@ -2719,6 +2734,44 @@ def weights_files(params: dict) -> Optional[list[Path]]:
     files = None
 
     return files
+
+
+def converted_revisions(name: str, revision: str) -> list[str]:
+    """
+    Hugging Face のキャッシュにある, 変換のブランチ (refs/pr/番号) の
+    バージョンを返す関数 (ネットワークは使わない)
+
+    transformers は, バージョンに safetensors が無いモデルを読むとき,
+    配布元の変換のブランチの safetensors を読み, そのバージョンを
+    キャッシュに残す
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前 (保存場所の名前)
+    revision: str
+        ノードのバージョン (キャッシュの場所を探すのに使う)
+
+    Returns
+    ----------
+    revisions: list[str]
+        変換のブランチのバージョン (refs/pr/番号. 番号の順. 無ければ空)
+    """
+    # 設定のファイルの場所 (snapshots/<コミット>/config.json) から, 保存
+    # 場所の refs/refs/pr の下を見る
+    config = cached_file(name, "config.json", revision)
+    if config is None:
+        revisions: list[str] = []
+        return revisions
+    folder = config.parents[2] / "refs" / "refs" / "pr"
+    numbers = sorted(
+        int(path.name) for path in (
+            folder.iterdir() if folder.is_dir() else []
+        ) if path.name.isdigit()
+    )
+    revisions = [f"refs/pr/{number}" for number in numbers]
+
+    return revisions
 
 
 def cached_file(name: str, file: str, revision: str) -> Optional[Path]:
@@ -2757,13 +2810,16 @@ def cached_file(name: str, file: str, revision: str) -> Optional[Path]:
 
 def header_shapes(files: list[Path]) -> Optional[dict]:
     """
-    safetensors のファイルの見出しだけを読み, 重みのキーと形を返す関数
-    (重みの値は読まない)
+    重みのファイルから, 重みのキーと形を返す関数 (重みの値は読まない)
+
+    safetensors は見出しだけを読む. pytorch_model.bin は mmap で開き, 値を
+    メモリに読まずに形だけを取る (mmap で開けない古い形のファイルは読めない
+    とする)
 
     Parameters
     ----------
     files: list[Path]
-        safetensors のファイル
+        safetensors か pytorch_model.bin のファイル
 
     Returns
     ----------
@@ -2772,13 +2828,27 @@ def header_shapes(files: list[Path]) -> Optional[dict]:
     """
     found: dict = {}
     for file in files:
+        # pytorch_model.bin は重みの辞書を mmap で開く. 読めない理由は
+        # torch のバージョンとファイルの形で様々なので, どの例外でも読めない
+        # とする
+        if file.suffix == ".bin":
+            try:
+                weights = torch.load(file, map_location="cpu",
+                                     weights_only=True, mmap=True)
+                found.update({key: list(value.shape)
+                              for key, value in weights.items()})
+            except Exception:
+                shapes: Optional[dict] = None
+                return shapes
+            continue
+
         # 先頭の 8 バイトが見出しの長さ, 続く JSON が見出し
         try:
             with open(file, "rb") as stream:
                 size = int.from_bytes(stream.read(8), "little")
                 header = loads(stream.read(size))
         except (OSError, ValueError):
-            shapes: Optional[dict] = None
+            shapes = None
             return shapes
         found.update({key: list(value["shape"])
                       for key, value in header.items()
@@ -2816,12 +2886,12 @@ def header_counts(
         読んだ重みに無いキーと形の違うキーの数と, 分からない理由 (分かれば
         None. 分からなければ数は None)
     """
-    # 手元の safetensors の見出し
+    # 手元の重みのファイルのキーと形
     files = weights_files(params)
     shapes = header_shapes(files) if files else None
     if shapes is None:
         counts: tuple[Optional[int], Optional[int], Optional[str]] = (
-            None, None, "手元に safetensors の重みのファイルが無いか読めない"
+            None, None, "手元に重みのファイルが無いか読めない"
         )
         return counts
 

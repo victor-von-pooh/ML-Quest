@@ -585,8 +585,8 @@ def test_before_model_rival(tmp_path: Path) -> None:
     shutil.rmtree(three)
     reason = assembly.rival_reason(model, path, ["vit"], dataset)
     assert reason is not None
-    assert ("作り直した層があるかが分からないため (vit: 手元に safetensors"
-            " の重みのファイルが無いか読めない)") in reason
+    assert ("作り直した層があるかが分からないため (vit: 手元に重みの"
+            "ファイルが無いか読めない)") in reason
 
     # 引数で読む重み (torchvision と timm) は読み込みの情報が無いので分から
     # ない
@@ -758,6 +758,121 @@ def test_rebuilt_keeps_random_state(
     assert added == []
     assert torch.equal(torch.random.get_rng_state(), before)
     assert "読んだ重みに無いパラメータ 2 個" in caplog.text
+
+
+def test_bin_weights_counted(tmp_path: Path) -> None:
+    """
+    safetensors が無く pytorch_model.bin だけを持つ既製のモデルでも,
+    作り直した層を数えられることを確かめる関数
+
+    opus-mt-ja-en のように, main に pytorch_model.bin しか無いモデルが
+    あるため
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 小さな ViT を保存し, 重みを pytorch_model.bin に置き換える
+    for name in (*TRAINING, "transformers", "safetensors"):
+        pytest.importorskip(name)
+    import torch
+    from ml_modelcontrol import build_model
+    from safetensors.torch import load_file
+
+    _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    place = tiny_vit(tmp_path / "vit", SHAPE_CLASSES)
+    weights = load_file(str(place / "model.safetensors"))
+    torch.save(weights, place / "pytorch_model.bin")
+    (place / "model.safetensors").unlink()
+    spec = vit_spec(place, 2)
+    save_spec(spec, assembly_dir)
+    path = assembly_dir / "models" / "model.yaml"
+    assembly = load_script(assembly_dir, "assembly_bin")
+
+    # 頭を作り直さずに読んだので, 足りないキーも形の違うキーも無い
+    found = assembly.header_counts(
+        build_model(path, seed=0).get_submodule("nodes.vit"),
+        spec["nodes"]["vit"]["params"]
+    )
+    assert found == (0, 0, None)
+
+    # 1 つのキーを抜いた重みでは, 足りないキーとして数える
+    first = sorted(weights)[0]
+    torch.save({key: value for key, value in weights.items()
+                if key != first}, place / "pytorch_model.bin")
+    missing, mismatched, reason = assembly.header_counts(
+        build_model(path, seed=0).get_submodule("nodes.vit"),
+        spec["nodes"]["vit"]["params"]
+    )
+    assert (missing, mismatched, reason) == (1, 0, None)
+
+    # 組み立てた後に読めなくなったファイルは分からないとする
+    model = build_model(path, seed=0)
+    (place / "pytorch_model.bin").write_bytes(b"broken")
+    found = assembly.header_counts(model.get_submodule("nodes.vit"),
+                                   spec["nodes"]["vit"]["params"])
+    assert found == (None, None, "手元に重みのファイルが無いか読めない")
+
+
+def test_converted_branch_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    版に safetensors が無いモデルで, transformers が読んだ変換のブランチ
+    (refs/pr) の safetensors をキャッシュから探すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        Hugging Face のキャッシュの場所を差し替えるもの
+
+    Returns
+    ----------
+    None
+    """
+    # main に設定だけ, refs/pr/5 に safetensors を置いたキャッシュを作る
+    for name in TRAINING:
+        pytest.importorskip(name)
+    constants = pytest.importorskip("huggingface_hub.constants")
+    _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    assembly = load_script(assembly_dir, "assembly_converted")
+    cache = tmp_path / "hub"
+    repo = cache / "models--org--tiny"
+    for revision, commit, file in (
+        ("main", "a" * 40, "config.json"),
+        ("refs/pr/5", "b" * 40, "model.safetensors"),
+    ):
+        (repo / "refs" / revision).parent.mkdir(parents=True, exist_ok=True)
+        (repo / "refs" / revision).write_text(commit)
+        (repo / "snapshots" / commit).mkdir(parents=True)
+        (repo / "snapshots" / commit / file).write_text("{}")
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(cache))
+
+    # 変換のブランチの版と, そのファイルが見つかる
+    params = {"model_name": "org/tiny"}
+    assert assembly.converted_revisions("org/tiny", "main") == ["refs/pr/5"]
+    assert assembly.weights_files(params) == [
+        repo / "snapshots" / ("b" * 40) / "model.safetensors"
+    ]
+
+    # 変換のブランチが無ければ, main の pytorch_model.bin を使う
+    shutil.rmtree(repo / "refs" / "refs")
+    (repo / "snapshots" / ("a" * 40) / "pytorch_model.bin").write_text("")
+    assert assembly.converted_revisions("org/tiny", "main") == []
+    assert assembly.weights_files(params) == [
+        repo / "snapshots" / ("a" * 40) / "pytorch_model.bin"
+    ]
+
+    # 設定もキャッシュに無いモデルは, どちらも見つからない
+    assert assembly.converted_revisions("org/none", "main") == []
+    assert assembly.weights_files({"model_name": "org/none"}) is None
 
 
 def test_changed_transformers_unknown(
