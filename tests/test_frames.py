@@ -148,12 +148,15 @@ def test_frame_values() -> None:
         assert set(frame["outputs"]) <= outputs, name
         assert set(frame["kinds"]) <= kinds, name
 
-    # 今の型はどれか 1 つの枠に入る
+    # 今の型はどれか 1 つの枠に入る (部品の組の型は, 出力の部品ごとに
+    # 枠が決まるのでどの枠にも入らない)
+    current = [name for name in SKELETON_TYPES if name != "assembly"]
     placed = [name for frame in FRAMES.values()
               for name in frame["skeletons"]]
-    assert sorted(placed) == sorted(SKELETON_TYPES)
-    for name in SKELETON_TYPES:
+    assert sorted(placed) == sorted(current)
+    for name in current:
         assert frame_of(name) in FRAMES
+    assert frame_of("assembly") is None
 
     # 作り方はどれか 1 つの部品に入り, 部品の型は今の型
     methods = [value for part in METHOD_PARTS.values()
@@ -168,7 +171,8 @@ def test_frame_values() -> None:
     for name, (frame, output, kind, skeletons) in OUTPUT_PARTS.items():
         assert output in FRAMES[frame]["outputs"], name
         assert kind is None or kind in FRAMES[frame]["kinds"], name
-        assert set(skeletons) <= set(FRAMES[frame]["skeletons"]), name
+        assert set(skeletons) <= {*FRAMES[frame]["skeletons"],
+                                  "assembly"}, name
 
     # 無い部品は, 足す先が枠で, 軸の選択肢の値
     choices = {"role": roles, "target.kind": kinds, "output": outputs}
@@ -320,4 +324,4 @@ def test_bundle_forms_match_design() -> None:
         found[codes(kind)[0]] = (tuple(re.findall(r"`([^`]+)`", plain)),
                                  text)
     assert found == BUNDLE_FORMS
-    assert set(BUNDLE_FORMS) == set(SKELETON_TYPES)
+    assert set(BUNDLE_FORMS) == set(SKELETON_TYPES) - {"assembly"}

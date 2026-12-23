@@ -270,7 +270,7 @@ SIGNIFICANCE = 0.05
 # 選んだ指標の行で列ごとに判定する指標と, 列ごとの結果だけを足す指標
 # (accuracy は二項分布の判定のまま. 平均位置誤差は座標の列をまとめた
 # 1 つの列として判定する)
-TESTED_METRICS = ("mae", "rmse", "loss", "position_error")
+TESTED_METRICS = ("mae", "rmse", "loss", "position_error", "cer")
 COLUMN_METRICS = TESTED_METRICS + ("accuracy",)
 
 # 行ごとの差の平均を正規分布で検定する行の数の下限 (少なければ符号検定)

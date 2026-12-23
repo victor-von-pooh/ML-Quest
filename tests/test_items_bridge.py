@@ -281,12 +281,12 @@ def test_apply_export_conflicts() -> None:
     with pytest.raises(ValueError, match="辞書"):
         apply_recipe(problem, ["export_image_masks"])
 
-    # 列の予測でもファイルの組でもない役割は止める
-    text = answer(problem, "ml.parts.0.target.kind", "text")
-    text = answer(text, "ml.parts.0.output", "text")
-    text = answer(text, "ml.parts.0.evaluation.metric", "cer")
+    # 下書きの無い役割は止める (正解の種類が構造化された生成物)
+    other = answer(problem, "ml.parts.0.target.kind", "structured")
+    other = answer(other, "ml.parts.0.output", "structured")
+    other = answer(other, "ml.parts.0.evaluation.metric", "pass_rate")
     with pytest.raises(ValueError, match="画像の領域、点群"):
-        recipe_from(text)
+        recipe_from(other)
 
 
 @pytest.mark.parametrize("kind", ["mask", "point_cloud"])

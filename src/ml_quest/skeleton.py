@@ -30,7 +30,8 @@ from ml_quest.data import (
     inspect_data, inspect_key, items_message, label_text, number_or_text
 )
 from ml_quest.frames import (
-    MISSING_PARTS, method_fits, method_limited, method_places, missing_part
+    ASSEMBLY_PAIRS, MISSING_PARTS, OUTPUT_PARTS, assembly_output,
+    method_fits, method_limited, method_places, missing_part
 )
 from ml_quest.generate_skeleton import (
     FID_LIBRARIES, FID_MONITOR, GENERATE_LIBRARIES, generate_config,
@@ -41,8 +42,8 @@ from ml_quest.group_skeleton import (
     group_script
 )
 from ml_quest.handoff import (
-    BASED_METHODS, COLUMN_QUANTILES, build_stages, describe, export_stages,
-    is_column_distribution, target_count
+    BASED_METHODS, COLUMN_QUANTILES, LOSS_MONITORED, build_stages, describe,
+    export_stages, is_column_distribution, target_count
 )
 from ml_quest.bridge import origin_of, recipe_features, recipe_from
 from ml_quest.items_skeleton import (
@@ -50,6 +51,7 @@ from ml_quest.items_skeleton import (
     items_script, origin_lines
 )
 from ml_quest.loaders import add_train_loader
+from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.policy_skeleton import (
     POLICY_LIBRARIES, POLICY_MODEL, policy_config, policy_env, policy_name,
     policy_readme, policy_script
@@ -67,8 +69,8 @@ from ml_quest.parts import (
     require_single
 )
 from ml_quest.problem import (
-    active_value, data_location, get_value, questions, set_value,
-    upgrade_problem
+    active_value, content_kind_of, data_location, get_value, questions,
+    set_value, upgrade_problem
 )
 from ml_quest.rank_skeleton import (
     RANK_DATASET, RANK_LIBRARIES, rank_config, rank_name, rank_readme,
@@ -78,8 +80,8 @@ from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
 from ml_quest.questions import (
-    METHODS, METRIC_NAMES, METRIC_TITLES, METRICS, OUTPUTS, PART, ROLES,
-    SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES
+    INPUT_NAMES, METHODS, METRIC_NAMES, METRIC_TITLES, METRICS, OUTPUTS,
+    PART, ROLES, SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES
 )
 from ml_quest.terms import negate, verb_of
 from ml_quest.uplift_skeleton import (
@@ -3473,6 +3475,7 @@ TRIVIAL_METRIC_NAMES = {
     "mae": METRIC_TITLES["mae"], "rmse": METRIC_TITLES["rmse"],
     "position_error": METRIC_NAMES["position_error"],
     "accuracy": METRIC_TITLES["accuracy"],
+    "cer": METRIC_NAMES["cer"],
     "loss": next(
         item["label"].split(" (")[0] for item in METRICS
         if item["value"] == "loss" and "classification" in item.get(
@@ -3488,6 +3491,7 @@ ROW_DIFFS = {
     "position_error": "ユークリッド距離 (正解の座標との距離) の差",
     "loss": "-log p (p は正解のクラスの確率) の差",
     "accuracy": "当たりを 1、外れを 0 にした差",
+    "cer": "誤った文字の数 (挿入、削除、置き換えの数) の差",
 }
 
 # 回帰と予測の指標 (step の名前, step の式, テスト用の式, 名前)
@@ -4213,8 +4217,8 @@ def metric_constants(metric: Optional[str]) -> str:
     ----------
     code: str
         前に空行を 2 つ, 後に空行を 1 つ置いた, TRIVIAL_METRIC,
-        TRIVIAL_METRIC_NAME, METRIC_NOTE の行. 列の予測で比べられる指標
-        (mae, rmse, loss, accuracy, position_error) でなければ, どれも
+        TRIVIAL_METRIC_NAME, METRIC_NOTE の行. 比べられる指標 (mae, rmse,
+        loss, accuracy, position_error と, 文の cer) でなければ, どれも
         None か空
     """
     # 画面の名前は ML-Quest の指標の名前 (訳さない)
@@ -4228,7 +4232,9 @@ def metric_constants(metric: Optional[str]) -> str:
            else "モデルと相手を正解の列ごとに比べた結果です。")
         + f"差はモデル − 相手で、行ごとの{spaced(ROW_DIFFS[metric])}の平均"
         "と標準偏差です。"
-        + ("RMSE の差とは違います。" if metric == "rmse" else "")
+        + ("RMSE の差とは違います。" if metric == "rmse"
+           else "CER の差とは違います (CER は誤った文字の数の和を正解の"
+           "文字の数の和で割った値)。" if metric == "cer" else "")
     )
     code = (
         "\n\n# 問題の設定で選んだ指標と画面の名前 (結果の良し悪しの判定の"
@@ -4445,7 +4451,10 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
                 "  monitor_tiebreak_mode: min"
                 if training["metric"] == "accuracy" else "")
     note = (" (RMSE は二乗誤差で選ぶ. 並びは同じ)"
-            if training["metric"] == "rmse" else "")
+            if training["metric"] == "rmse"
+            else (f" ({METRIC_NAMES[training['metric']]} は文を"
+                  "生成して数えるので, 学習では loss で選ぶ)")
+            if training["metric"] in LOSS_MONITORED else "")
 
     # 既製の重みを一部か全体で学び直すなら, 重みを大きく崩さない学習率.
     # 既製の重みを元に学ぶなら, メモリに収まる小さなバッチ
@@ -5078,9 +5087,18 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     uplift = is_uplift_part(problem)
     price = is_price_part(problem)
     demand = is_demand_part(problem)
+    reason = assembly_reason(problem)
+    if reason is not None:
+        return reason
+
+    # 型 assembly の組は assembly_reason が先に伝えるので, 下の一般の止める
+    # 文は今の型の言い回しのまま (組を足すと, 他の型の利用者が読む文が
+    # 長くなるため)
+    assembly = assembly_name(problem) is not None
     if not is_column_part(problem) and skeleton_kind(problem) is None and (
         not generate and not policy and not rank and not group
         and not anomaly and not uplift and not price and not demand
+        and not assembly
     ):
         kind = active_value(problem, f"{PART}.target.kind")
         role = active_value(problem, f"{PART}.role")
@@ -5114,6 +5132,52 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     # 入れたデータセットのバージョン, 役割, 正解の種類
     message = items_message(problem)
     reason = None if message is None else ("data.source", message)
+
+    return reason
+
+
+def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
+    """
+    出力の形と正解の種類は型 assembly の出力の部品に当たるが, 役割か入力の
+    種類を部品が受けないときに, 受ける役割と入力の種類を添えた理由を返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+
+    Returns
+    ----------
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ (部品が受けるか,
+        出力の形と正解の種類が部品に当たらなければ None)
+    """
+    # 出力の形と正解の種類が当たる部品 (無ければ他の確認へ)
+    output = active_value(problem, f"{PART}.output")
+    kind = active_value(problem, f"{PART}.target.kind")
+    name = next((name for name in ASSEMBLY_PAIRS
+                 if OUTPUT_PARTS[name][1:3] == (output, kind)), None)
+    if name is None or assembly_name(problem) is not None:
+        return None
+
+    # 直す問いは, 役割が違えば役割, 入れたデータの種類が違えばデータ.
+    # データを入れていなければ正解の種類 (答えていない問いより先に伝える
+    # ため)
+    pair = ASSEMBLY_PAIRS[name]
+    role = active_value(problem, f"{PART}.role")
+    attached = get_value(problem, "data.source") is not None
+    content = content_kind_of(problem) or "table"
+    accepted = "か".join(INPUT_NAMES[item] for item in pair["inputs"])
+    key = (f"{PART}.role" if role != pair["role"]
+           else "data.source" if attached else f"{PART}.target.kind")
+    now = (f"入れたデータは{INPUT_NAMES.get(content, content)}" if attached
+           else "データは入れていません")
+    reason = (key,
+              f"出力の形が{OUTPUT_NAMES.get(str(output), output)}の雛形を"
+              f"書き出せるのは、役割が「{ROLE_NAMES[pair['role']]}」で入れた"
+              f"データが{accepted}の場合だけです (今は役割が"
+              f"「{ROLE_NAMES.get(str(role), role)}」、{now})。")
 
     return reason
 
@@ -5867,11 +5931,38 @@ def skeleton_kind(problem: dict) -> Optional[str]:
     return kind
 
 
-# 書き出す骨組みの型 (画面が書き出す対話の説明を出し分ける名前. 判定の順)
+# 書き出す骨組みの型 (画面が書き出す対話の説明を出し分ける名前. 判定の順).
+# assembly は部品の組で組み立てる型で, 組の中身は受け渡しの assembly で読む
 SKELETON_TYPES = (
     "policy", "rank", "group", "anomaly", "uplift", "price", "demand",
-    "table", "generate", "items", "column",
+    "table", "generate", "items", "assembly", "column",
 )
+
+
+def assembly_name(problem: dict) -> Optional[str]:
+    """
+    問題の設定の組を受ける, 型 assembly の出力の部品の呼び方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+
+    Returns
+    ----------
+    name: Optional[str]
+        出力の部品の呼び方 (frames.py の OUTPUT_PARTS のキー. 型 assembly
+        の組でなければ None)
+    """
+    # 役割, 出力の形, 正解の種類, 入力の種類の組
+    name = assembly_output(
+        active_value(problem, f"{PART}.role"),
+        active_value(problem, f"{PART}.output"),
+        active_value(problem, f"{PART}.target.kind"),
+        content_kind_of(problem)
+    )
+
+    return name
 
 
 def skeleton_type(
@@ -5916,6 +6007,7 @@ def skeleton_type(
         ("table", is_generate_part(upgraded) and kind == "table"),
         ("generate", is_generate_part(upgraded)),
         ("items", is_items_part(upgraded)),
+        ("assembly", assembly_name(upgraded) is not None),
     )
     found = next((name for name, matched in checks if matched), "column")
 
@@ -5957,6 +6049,12 @@ def project_files(
         README.md, configs/default/train.yaml, train.py の中身 (方策は
         model.py と env.py も)
     """
+    # 部品の組 (骨と部品が雛形の決まりを読むので, 読み込みは使うときに)
+    if skeleton_type(problem) == "assembly":
+        from ml_quest.assembly import assembly_files
+        files = assembly_files(problem, stages, name, dropped)
+        return files
+
     # 方策 (環境の登録名が無ければ自作の環境の雛形も)
     if is_policy_part(problem):
         files = {

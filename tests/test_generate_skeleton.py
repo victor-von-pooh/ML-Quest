@@ -397,7 +397,7 @@ def test_generate_errors(tmp_path: Path) -> None:
     text = answer(generate_problem(), f"{PART}.target.kind", "text")
     text = answer(text, f"{PART}.output", "text")
     text = answer(text, f"{PART}.evaluation.metric", "loss")
-    cases.append((text, "まだ扱えません"))
+    cases.append((text, "出力の形が文の雛形を書き出せるのは、役割が"))
     for problem, words in cases:
         message = project_error(problem)
         assert message is not None and words in message, message

@@ -1,5 +1,6 @@
 import copy
 import dataclasses
+import functools
 import hashlib
 import importlib.util
 import json
@@ -150,6 +151,72 @@ def read_data(
     result = (data, note)
 
     return result
+
+
+def role_columns(problem: dict) -> dict[str, str]:
+    """
+    入れたデータの読み込みが役割を付けた列 (ファイルの場所の列など) を返す
+    関数
+
+    同じデータ (場所, 読み込み, 設定, 更新の時刻) は読み直さない. 読めない
+    か, ML-EDA が無いか, データを入れていなければ空
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    roles: dict[str, str]
+        列の名前から役割の名前 (ML-EDA の Data.roles の鍵) への辞書
+    """
+    # 鍵は読み方と更新の時刻
+    data = get_value(problem, "data")
+    if not isinstance(data, dict) or not data.get("source"):
+        return {}
+    options = json.dumps(data.get("options") or {}, sort_keys=True,
+                         default=str)
+    found = cached_roles(str(data["source"]), data.get("loader"), options,
+                         data.get("modified"))
+    roles = dict(found)
+
+    return roles
+
+
+@functools.lru_cache(maxsize=16)
+def cached_roles(
+    source: str, loader: Optional[str], options: str, modified: Any
+) -> tuple[tuple[str, str], ...]:
+    """
+    データを読み, 役割を付けた列を覚えて返す関数
+
+    Parameters
+    ----------
+    source: str
+        データの場所
+    loader: Optional[str]
+        読み込みの種類
+    options: str
+        読み込みの設定 (JSON の文字)
+    modified: Any
+        更新の時刻 (変わったら読み直す)
+
+    Returns
+    ----------
+    found: tuple[tuple[str, str], ...]
+        列の名前と役割の名前の組 (読めなければ空)
+    """
+    # 役割の鍵と列の名前を, 列の名前から引けるように並べ替え
+    try:
+        data, _ = read_data(source, loader, json.loads(options), None)
+    except (ValueError, OSError, ImportError):
+        return ()
+    found = tuple((str(column), str(role))
+                  for role, column in (data.roles or {}).items()
+                  if isinstance(column, str))
+
+    return found
 
 
 def source_of(data: Any) -> dict:

@@ -10,7 +10,9 @@ from ml_quest import (
     example_problem, make_project, model_contract, model_example, new_problem,
     skeleton_type
 )
+from ml_quest.contract import ASSEMBLY_CONTRACTS
 from ml_quest.frames import BUNDLE_FORMS, frame_of
+from ml_quest.problem import set_value
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -30,7 +32,11 @@ ANSWERS = {
     "uplift": {f"{PART}.role": "effect", f"{PART}.collect": "log"},
     "price": {f"{PART}.role": "effect", f"{PART}.collect": "log",
               f"{PART}.varied": "price"},
+    "assembly": {f"{PART}.target.kind": "text", f"{PART}.output": "text"},
 }
+
+# 入れたデータの読み込みの名前を書く型 (入力の種類で決まる型)
+LOADERS = {"assembly": "audio_folder"}
 
 # 骨組みの型ごとの, 約束の入力と出力の名前 (None は約束無し)
 NAMES = {
@@ -45,6 +51,7 @@ NAMES = {
     "table": ([None, None], [None]),
     "generate": ([None, None, "cond"], [None]),
     "policy": ([None], [None]),
+    "assembly": ([None, "decoder_input_ids"], [None, "lengths"]),
 }
 
 # 約束に合う定義 (骨組みの型ごと. 入力の最後の大きさは WIDTHS)
@@ -96,6 +103,8 @@ def problem_of(kind: str, extra: Optional[dict] = None) -> dict:
     problem = example_problem("総菜を作る量")
     for key, value in {**ANSWERS[kind], **(extra or {})}.items():
         problem = answer(problem, key, value)
+    if kind in LOADERS:
+        set_value(problem, "data.loader", LOADERS[kind])
 
     return problem
 
@@ -147,8 +156,12 @@ def test_model_contract_every_type() -> None:
         assert [item["name"] for item in contract["outputs"]] == names[1]
         keys = {"name", "dtype", "width", "size", "label", "text", "offset",
                 "optional"}
-        for item in contract["inputs"] + contract["outputs"]:
+        # 型 assembly の出力は 1 件の形と入力にそろうかも持つ
+        shaped = {"shape", "aligned"} if kind == "assembly" else set()
+        for item in contract["inputs"]:
             assert set(item) == keys
+        for item in contract["outputs"]:
+            assert set(item) == keys | shaped
             assert (item["label"] is None) == (item["width"] is None)
 
     # 機械学習を使わない場合と, 距離に基づく度合い
@@ -525,6 +538,15 @@ def test_model_contract_frame() -> None:
     for kind in SKELETON_TYPES:
         contract = model_contract(problem_of(kind))
         if contract is None:
+            continue
+        if kind == "assembly":
+            # 部品の組は出力の部品の約束から (枠は部品の枠)
+            part = ASSEMBLY_CONTRACTS["text"]
+            assert (contract["frame"], contract["form"],
+                    contract["per_item"], contract["procedure"]) == (
+                "generate", part["form"], part["per_item"],
+                part["procedure"]
+            )
             continue
         forms, per_item = BUNDLE_FORMS[kind]
         assert contract["frame"] == frame_of(kind), kind
