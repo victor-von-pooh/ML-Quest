@@ -710,8 +710,15 @@ def main() -> None:
         sys.exit(1)
 
     # 学習用と検証用 (正解は出力の部品が loss に渡す形の並び)
+    # 部品がデータセットやモデルに合わないときの止める文 (ValueError) は,
+    # 今の雛形と同じく直し方の文だけを出して止める
     x_train, y_train = dataset.tensors("train")
-    state = target_state(dataset, y_train, output_width(dataset, inputs))
+    try:
+        state = target_state(dataset, y_train,
+                             output_width(dataset, inputs))
+    except ValueError as error:
+        print(error)
+        sys.exit(1)
     train_loader = make_train_loader(
         TensorDataset(*train_tensors(dataset, "train", state)),
         cfg.data.batch_size
@@ -725,8 +732,11 @@ def main() -> None:
     # 前. 部品が足す値は state に)
     model = build_model(spec, seed=cfg.experiment.seed)
     batch = x_train[:2]
-    problem, found = check_output(check_batch(model, batch, state), batch,
-                                  spec, cfg, state)
+    try:
+        problem, found = check_output(check_batch(model, batch, state),
+                                      batch, spec, cfg, state)
+    except ValueError as error:
+        problem, found = str(error), {}
     if problem is not None:
         print(problem)
         sys.exit(1)

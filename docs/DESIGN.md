@@ -1931,7 +1931,7 @@ pip で入らないものを含む外のツール (ROS2, MuJoCo, CUDA) は, 必�
 | --- | --- |
 | `VERDICT_NOTE` | 判定の表の説明に足す, 指標の無い行の文 |
 | `output_width(dataset, inputs)` | 出力の大きさ (最後の次元の大きさ) を求める. 何の数かは名乗りの `width` (クラスは `classes`, 値は `columns`) |
-| `target_state(dataset, y_train, width)` | 学習用の分割の正解から, 部品が使う値 (出力の大きさ, 標準化の中心と幅, 学習しない相手の答えなど) を求める. 学習しない相手の答えは ML-Inference の `class_rivals` と `value_rivals` で決める |
+| `target_state(dataset, y_train, width)` | 学習用の分割の正解から, 部品が使う値 (出力の大きさ, 標準化の中心と幅, 学習しない相手の答えなど) を求める. 学習しない相手の答えは ML-Inference の `class_rivals` と `value_rivals` で決める. データセットに合わなければ直し方の文で `ValueError` を出し, 学習のスクリプトは traceback を出さずその文だけを出して止まる (1 バッチの確認の前の `check_batch` も同じ) |
 | `train_target(y, state)` | 正解を loss に渡す形の tuple にする (値は標準化した 1 つ. 2 つ以上でもよい) |
 | `forward(model, x, targets, state)` | 学習の 1 バッチのモデルの呼び方 (今の 2 つは `feed` を呼ぶだけ) |
 | `predict(model, x, state)` | 予測のモデルの呼び方 (今の 2 つは `feed` を呼ぶだけ) |

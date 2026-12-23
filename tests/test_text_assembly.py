@@ -327,6 +327,21 @@ def test_text_finetune_trains(
     folder.mkdir(parents=True, exist_ok=True)
     modelcontrol.dump_spec(spec, folder / "model.yaml")
 
+    # 始まりの番号の無い tokenizer は, traceback を出さず直し方の文だけで
+    # 止まる (書き出したレシピの始まりの番号を空にして確かめ, 元に戻す)
+    written = place / "recipe.yaml"
+    kept = written.read_text(encoding="utf-8")
+    broken = yaml.safe_load(kept)
+    broken["target_steps"][-1]["state"]["prefix"] = []
+    written.write_text(yaml.safe_dump(broken, allow_unicode=True),
+                       encoding="utf-8")
+    stopped = run_train(project)
+    assert stopped.returncode == 1, stopped.stderr[-2000:]
+    assert "始まりの番号を持ちません" in stopped.stdout
+    assert "Traceback" not in stopped.stderr
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
+    written.write_text(kept, encoding="utf-8")
+
     # 学習・評価の段階: 2 エポック. 判定の表は推論パッケージより前に書く
     done = run_train(project)
     runs = sorted((project / "outputs").glob("*/*/*/train.log"))
