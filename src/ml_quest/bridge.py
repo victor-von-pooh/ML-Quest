@@ -13,8 +13,9 @@ from ml_quest.data import (
 )
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
-    EXAMPLE_ITEM_STEPS, assembly_of, build_stages, column_model_example,
-    export_split, export_stages, no_ml_message, project_of
+    EXAMPLE_ITEM_STEPS, EXAMPLE_TARGET_STEPS, assembly_of, build_stages,
+    column_model_example, export_split, export_stages, no_ml_message,
+    project_of
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
@@ -28,14 +29,6 @@ from ml_quest.questions import (
 # レシピの分割の割合の既定値 (データの分析の段階で変えられる)
 VALID_RATIO = 0.15
 TEST_RATIO = 0.15
-
-# 正解が文のレシピの下書きで, 正解の文を番号にする手順 (ML-EDA の
-# target_steps). 既製の Whisper の tiny の tokenizer で, 並びの長さは
-# 既定の 128. 言語と課題は書かず (tokenizer の既定), 通知で書き方を伝える
-TEXT_TARGET_STEPS = [
-    {"op": "pretrained_tokenizer", "model": "openai/whisper-tiny",
-     "length": 128},
-]
 
 # 正解が文の問題の役割 (正解の種類「文」を選べる役割)
 TEXT_ROLES = ("predict", "generate")
@@ -576,8 +569,8 @@ def text_recipe(
     example: Optional[str]
         勧める同梱の例 (受け渡しの model.example. 無ければ None)
     drafted: bool
-        正解の文の手順を下書きに入れるか (書き出せる雛形の組で, 勧める
-        既製のモデルが決まる場合だけ)
+        書き出せる雛形の組か (正解の文の手順は, この組で勧める例に
+        EXAMPLE_TARGET_STEPS の手順がある場合だけ下書きに入れる)
     notes: list
         通知の文の並び (書き足す)
 
@@ -585,8 +578,9 @@ def text_recipe(
     ----------
     recipe: dict
         ML-EDA のレシピ (正解の文の列, task: none, 除く列, 無作為の分割.
-        drafted なら勧める例の 1 件ごとの前処理と, 正解の文を番号にする
-        手順も). 正解の文の列が決まっていなければ target を書かない
+        正解の文の手順を入れるなら, 勧める例の 1 件ごとの前処理と, 正解の
+        文を番号にする手順も). 正解の文の列が決まっていなければ target を
+        書かない
     """
     # 除く列と分割. 正解の文は値をそのまま学ぶタスクでないので task: none
     steps: list[dict] = []
@@ -601,18 +595,19 @@ def text_recipe(
                   **recipe}
     else:
         notes.append(TEXT_TARGET_NOTE)
-    if not drafted:
+    steps = EXAMPLE_TARGET_STEPS.get(example) if example else None
+    if not drafted or steps is None:
         notes.append(TEXT_STEP_NOTE)
         return recipe
 
-    # 正解の文を番号にする手順 (語彙はモデルと同じ tokenizer)
-    recipe["target_steps"] = copy.deepcopy(TEXT_TARGET_STEPS)
+    # 正解の文を番号にする手順 (語彙は勧める例のモデルと同じ tokenizer)
+    recipe["target_steps"] = copy.deepcopy(steps)
     if example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
-    notes.append("正解の文は openai/whisper-tiny の tokenizer で番号にします。"
-                 "モデルの定義で文を出すノードと同じモデルにしてください。"
-                 "言語と課題を決めるなら、正解の文の手順に language "
-                 "(japanese など) と task (transcribe など) を足してください。"
+    notes.append(f"正解の文は {steps[-1]['model']} の tokenizer で番号に"
+                 "します。モデルの定義で文を出すノードと同じモデルにして"
+                 "ください。tokenizer が言語や課題を受けるモデルなら、"
+                 "正解の文の手順に language と task を足せます。"
                  "長い文があれば並びの長さを増やしてください。")
 
     return recipe

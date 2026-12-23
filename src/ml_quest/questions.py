@@ -1,5 +1,6 @@
 from typing import Any
 
+from ml_quest.frames import ASSEMBLY_PAIRS
 from ml_quest.names import (
     COORDINATE_FRAME_NAMES, DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
     DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
@@ -48,15 +49,34 @@ TRAINED = [USES_ML, {"any": [{"none": [item]} for item in DISTANCE]}]
 COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
                  {"id": f"{PART}.target.kind", "equals": "column"}]
 
+# 1 件の中身で学ぶデータの, ML-EDA の読み込みの名前と入力の種類 (ML-EDA の
+# kind. 食い違いはテストで確かめる)
+CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
+                   "audio_folder": "audio", "pointcloud": "pointcloud"}
+
+# 型 assembly の文の部品が受ける入力の種類になるデータ (読み込みの名前.
+# 文を受けるなら, 表の中の文の列を文として読む設定と, 文の列を持つ表も).
+# 文の列を持つ表は, 学習に使う列が目的の列でない文の列 1 つだけのとき
+# 文として読む (problem.content_kind_of). その決め方は目的変数の答えに
+# 依り, 目的変数の問いの条件に使うと循環するので, 文の列があるかで見る
+TEXT_PAIR_DATA = [
+    {"id": "data.loader",
+     "in": [loader for loader, kind in CONTENT_LOADERS.items()
+            if kind in ASSEMBLY_PAIRS["文"]["inputs"]]},
+    *([{"id": "data.options.text_column", "filled": True},
+       {"id": "data.text_columns", "filled": True}]
+      if "text" in ASSEMBLY_PAIRS["文"]["inputs"] else []),
+]
+
 # 予測で, 正解が表の 1 列にある場合 (表の列と, 型 assembly の文の部品が
 # 受ける組) だけの問い. 文の部品の組は frames.py の ASSEMBLY_PAIRS (予測
-# する, 文, 文, 音声) と同じ. 音声は読み込みの名前で決まる
+# する, 文, 文, 部品が受ける入力の種類) と同じ
 COLUMN_OR_TEXT_TARGET = [
     USES_ML, {"id": f"{PART}.role", "equals": "predict"},
     {"any": [{"id": f"{PART}.target.kind", "equals": "column"},
              {"all": [{"id": f"{PART}.target.kind", "equals": "text"},
                       {"id": f"{PART}.output", "equals": "text"},
-                      {"id": "data.loader", "equals": "audio_folder"}]}]},
+                      {"any": TEXT_PAIR_DATA}]}]},
 ]
 
 # 座標を当てる課題 (予測で, 正解の種類が座標か, 表の列で出力の形が座標か,
@@ -160,11 +180,6 @@ UPLIFT_LEARNERS = [
 # 効果の見積もりの行の id の列にできない名前 (行ごとの効果の表の他の列)
 UPLIFT_ASSIGNED = ("split", "effect", "treated", "control", "treatment",
                    "outcome")
-
-# 1 件の中身で学ぶデータの, ML-EDA の読み込みの名前と入力の種類 (ML-EDA の
-# kind. 食い違いはテストで確かめる)
-CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
-                   "audio_folder": "audio", "pointcloud": "pointcloud"}
 
 # 読み方だけで 1 件の中身で学ぶと決まるデータ (画像, 文, 音声, 点群の読み込み
 # と, 表の中の文の列を文として読む設定). 学習に使ってよい列は問わない

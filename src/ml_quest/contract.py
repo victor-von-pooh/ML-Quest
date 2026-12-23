@@ -10,7 +10,7 @@ from ml_quest.model_names import (
     OUTCOME_OUTPUT, QUANTILES_OUTPUT, RECON_OUTPUT, SCORE_OUTPUT,
     SIMILARITY_OUTPUT, TREATED_OUTPUT, UNITS_OUTPUT, USER_INPUT
 )
-from ml_quest.problem import active_value, upgrade_problem
+from ml_quest.problem import active_value, content_kind_of, upgrade_problem
 from ml_quest.questions import PART
 from ml_quest.skeleton import skeleton_type
 
@@ -50,6 +50,19 @@ ASSEMBLY_CONTRACTS = {
         "form": "text", "aligned": False, "procedure": "greedy",
         "per_item": "文 1 つ (語彙の番号の並びを文に戻したもの)",
     },
+}
+
+# 型 assembly のデータの入力の項目 (入力の種類ごと). 項目は名前, 説明, 型.
+# 音声は特徴の抽出で名前が決まる 1 つなので名前を問わない. 文は既製の
+# モデルの tokenizer で番号にした input_ids と attention_mask の 2 つで,
+# 学習のスクリプトは ML-EDA の model_inputs の名前で渡す
+ASSEMBLY_DATA_INPUTS = {
+    "audio": [(None, "データセットの入力 (音声の特徴)", None)],
+    "text": [
+        ("input_ids", "元の文を番号にした並び (int64)", "int64"),
+        ("attention_mask", "元の文の注意のマスク (1 が文, 0 が詰め物)",
+         "int64"),
+    ],
 }
 
 
@@ -184,9 +197,9 @@ def assembly_contract(problem: dict) -> Optional[dict]:
     """
     型 assembly の約束を返す関数
 
-    入力は, データセットで決まる名前を問わない入力に, 出力の部品が足す
-    名前の決まった入力を加えたもの. 出力は出力の部品の 1 つと, 無くても
-    よい lengths (件ごとの有効な出力の長さ)
+    入力は, 入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) に,
+    出力の部品が足す名前の決まった入力を加えたもの. 出力は出力の部品の
+    1 つと, 無くてもよい lengths (件ごとの有効な出力の長さ)
 
     Parameters
     ----------
@@ -205,9 +218,9 @@ def assembly_contract(problem: dict) -> Optional[dict]:
     if found is None:
         return None
     part = ASSEMBLY_CONTRACTS[found["output_part"]]
-    inputs = [entry(None, "データセットの入力 (音声の特徴など)"),
-              *(entry(name, text, dtype=dtype)
-                for name, text, dtype in part["inputs"])]
+    data = ASSEMBLY_DATA_INPUTS[str(content_kind_of(problem))]
+    inputs = [entry(name, text, dtype=dtype)
+              for name, text, dtype in [*data, *part["inputs"]]]
     output = {**entry(None, part["output"], found["width"]),
               "shape": found["shape"], "aligned": part["aligned"]}
     lengths = {**entry("lengths", "件ごとの有効な出力の長さ",

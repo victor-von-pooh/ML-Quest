@@ -95,7 +95,7 @@ ITEM_SHAPES = ("vector", "sequence", "grid", "set")
 # 部品の名乗り (assembly_parts.py の ASSEMBLY_OUTPUTS) も同じ値を使う. 今の
 # 型が受ける組とは重ねない
 ASSEMBLY_PAIRS = {
-    "文": {"id": "text", "role": "predict", "inputs": ("audio",),
+    "文": {"id": "text", "role": "predict", "inputs": ("audio", "text"),
            "shape": "sequence", "width": "vocabulary"},
 }
 
