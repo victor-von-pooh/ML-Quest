@@ -1909,7 +1909,10 @@ def reference_metrics(state: dict) -> list[dict]:
     """
     found: list[dict] = []
     if state.get("spaced"):
-        found.append({"metric": WORD_METRIC, "name": WORD_METRIC_NAME,
+        # 表の行で参考と分かるよう, 名前に「(参考)」を付ける (評価の表は
+        # 判定の表の行をそのまま並べるため)
+        found.append({"metric": WORD_METRIC,
+                      "name": f"{WORD_METRIC_NAME} (参考)",
                       "note": WORD_NOTE})
 
     return found
@@ -2988,7 +2991,9 @@ def spaced_texts(texts: list) -> bool:
     filled = [text.strip() for text in texts if text.strip()]
     if not filled:
         return False
-    count = sum(len(text.split()) > 1 for text in filled)
+    # 数えるのは半角の空白だけ (全角の空白で文節を区切った日本語の文を,
+    # 単語に区切った文と取り違えないため)
+    count = sum(" " in text for text in filled)
     spaced = count >= SPACED_SHARE * len(filled)
 
     return spaced

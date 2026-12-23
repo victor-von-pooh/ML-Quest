@@ -460,6 +460,8 @@ def test_spaced_texts_from_train_targets() -> None:
     spaced = names["spaced_texts"]
     assert spaced(["turn on the light", "open the door", "stop"])
     assert not spaced(["今日は晴れです", "明日は雨が降ります"])
+    # 全角の空白で文節を区切った日本語の文は, 単語に区切った文としない
+    assert not spaced(["今日は\u3000晴れです", "明日は\u3000雨"])
     assert not spaced(["low", "high", " low"])
     assert not spaced(["", "  "])
 
@@ -483,7 +485,7 @@ def test_spaced_texts_from_train_targets() -> None:
     exec(source, found)
     metrics = found["reference_metrics"]({"spaced": True})
     assert [(item["metric"], item["name"]) for item in metrics] == [
-        ("wer", METRIC_NAMES["wer"])
+        ("wer", f"{METRIC_NAMES['wer']} (参考)")
     ]
     assert metrics[0]["note"].endswith("。")
     assert found["reference_metrics"]({"spaced": False}) == []
