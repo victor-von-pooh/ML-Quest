@@ -48,10 +48,6 @@ SPECIALS = [
 CLIPS = 20
 SECONDS = 0.25
 
-# 推論パッケージを作れないときの ML-Inference の文 (音声から文を出す推論
-# パッケージを ML-Inference がまだ作れないため)
-BUNDLE_LIMIT = "文のデータセットの推論パッケージだけに使えます"
-
 
 def save_tiny_whisper(root: Path, transformers: object) -> Path:
     """
@@ -363,11 +359,7 @@ def test_text_finetune_trains(
     # られないので, 止めずに train.log へ注意
     assert "正解の文の tokenizer のバージョン (main) と" in log
 
-    # 推論パッケージ (ML-Inference が音声から文を出す推論パッケージを作れる
-    # ようになるまでは, その文で止まったことだけを確かめる)
-    if done.returncode != 0 and BUNDLE_LIMIT in done.stderr:
-        pytest.xfail("ML-Inference が音声から文を出す推論パッケージをまだ"
-                     "作れない")
+    # 推論パッケージは文の出力の形
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     bundle = yaml.safe_load((run / "inference/inference.yaml")
                             .read_text(encoding="utf-8"))
@@ -459,6 +451,19 @@ def test_text_recipe_without_skeleton() -> None:
     found = apply_recipe(problem, {**start["recipe"]})["conflicts"]
     assert [item["level"] for item in found] == ["error", "warning"]
 
+    # 正解の文の列を削除する手順は, 列の予測と同じ文でエラー
+    dropped = {**recipe, "steps": [{"op": "drop_columns",
+                                    "columns": ["text"]}]}
+    found = apply_recipe(problem, dropped)["conflicts"]
+    assert [item["id"] for item in found] == [f"{PART}.target.column"]
+
+    # 書き方の崩れは, 問いの id でなく問いの題で伝える
+    broken = copy.deepcopy(problem)
+    broken["information"]["known"] = "plan"
+    notes = recipe_from(broken)["notes"]
+    assert notes and not any("information.known" in note for note in notes)
+    assert any("書き方が崩れています" in note for note in notes)
+
 
 def test_text_recipe_answers_target(tmp_path: Path) -> None:
     """
@@ -474,10 +479,16 @@ def test_text_recipe_answers_target(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 下書きは正解の文の手順も持つ. 違う列を選ぶと答えも変わる
+    # 下書きは正解の文の手順も持つ. 違う列を選ぶと答えも変わるが, 読み
+    # 込みが付けたファイルの場所の列はエラー
     problem = speech_problem(tmp_path)
     recipe = recipe_from(problem)["recipe"]
     assert recipe["target"] == "text" and recipe["target_steps"]
+    assert apply_recipe(problem, recipe)["conflicts"] == []
     result = apply_recipe(problem, {**recipe, "target": "path"})
     assert result["changes"]
     assert result["problem"]["ml"]["parts"][0]["target"]["column"] == "path"
+    assert [(item["level"], item["id"]) for item in result["conflicts"]] == [
+        ("error", f"{PART}.target.column")
+    ]
+    assert "データの読み込みが付けた列" in result["conflicts"][0]["message"]

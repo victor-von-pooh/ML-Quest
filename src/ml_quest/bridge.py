@@ -3,11 +3,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.check import (
-    check_group, finding, is_anomaly_part, is_column_part, is_demand_part,
-    is_generate_part, is_group_part, is_items_part, is_policy_part,
-    is_price_part, is_uplift_part, split_errors, undecided_columns
+    check_group, check_parts, check_shape, check_v1, finding,
+    is_anomaly_part, is_column_part, is_demand_part, is_generate_part,
+    is_group_part, is_items_part, is_policy_part, is_price_part,
+    is_uplift_part, split_errors, undecided_columns
 )
-from ml_quest.data import EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES
+from ml_quest.data import (
+    EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
+)
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
     EXAMPLE_ITEM_STEPS, assembly_of, build_stages, column_model_example,
@@ -16,9 +19,11 @@ from ml_quest.handoff import (
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, data_location, get_value, questions, set_value,
-    upgrade_problem
+    upgrade_problem, version_message
 )
-from ml_quest.questions import DEMAND_HORIZON, PART, SPLIT_NAMES, SPLITS
+from ml_quest.questions import (
+    DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS
+)
 
 # レシピの分割の割合の既定値 (データの分析の段階で変えられる)
 VALID_RATIO = 0.15
@@ -39,6 +44,13 @@ TEXT_ROLES = ("predict", "generate")
 # 手順を下書きに入れないとき)
 TEXT_TARGET_NOTE = ("正解の文の列が決まっていません。データの分析の段階で、"
                     "正解の文の列を目的変数に選んでください。")
+# 問題の設定のファイルの書き方が崩れているときの通知 (問いの題が分かれば
+# 題で言う)
+SHAPE_NOTE = ("問題の設定のファイルで「{title}」の答えの書き方が崩れています。"
+              "問題の設定の段階で答え直してください。")
+FILE_NOTE = ("問題の設定のファイルの書き方が崩れています。問題の設定の段階で"
+             "開き直して、答えを確かめてください。")
+
 TEXT_STEP_NOTE = ("正解の文は、文を出す既製のモデルの tokenizer で番号の並び"
                   "にします。データの分析の段階で、正解の文の手順 "
                   "(pretrained_tokenizer) を足してください。")
@@ -194,12 +206,25 @@ def text_stages(problem: dict) -> tuple[dict, list[str]]:
     ValueError
         機械学習を使わない場合
     """
-    # 全ての error を通知にする (画面に出す文なので問いの id は入れない)
+    # 全ての error を通知にする. 書き方の崩れの文は問いの id を含むので,
+    # 画面の言葉 (問いの題) に言い換える
     if get_value(problem, "ml.use") is not True:
         raise ValueError(no_ml_message(problem))
     blocking, exportable = split_errors(problem)
-    notes = [f"問題に直すところが残っています: {item['message']}"
-             for item in [*blocking, *exportable]]
+    shaped = bool(version_message(problem, "")) or bool(
+        check_v1(problem) + check_parts(problem) + check_shape(problem)
+    )
+    titles = {item["id"]: item["title"] for item in QUESTIONS}
+    notes: list[str] = []
+    for item in [*blocking, *exportable]:
+        if not shaped:
+            note = f"問題に直すところが残っています: {item['message']}"
+        elif item["id"] in titles:
+            note = SHAPE_NOTE.format(title=titles[item["id"]])
+        else:
+            note = FILE_NOTE
+        if note not in notes:
+            notes.append(note)
     found = (build_stages(problem), notes)
 
     return found
@@ -974,7 +999,7 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     # せず, 条件の無い生成で学ぶ (条件を落とした 0 のベクトルと値の 0 を
     # 区別できないため). 表の生成は条件の無い生成なので目的の列を使わない.
     # 検証用の分割が無いと骨組みの学習が止まる
-    conflicts = []
+    conflicts = column_conflicts(problem, recipe)
     image = active_value(problem, f"{PART}.target.kind") == "image"
     task = recipe.get("task")
     if image and task == "regression":
@@ -1013,6 +1038,31 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     return result
 
 
+def column_conflicts(problem: dict, recipe: dict) -> list[dict]:
+    """
+    レシピが目的変数を削除するか, 使ってはいけない列を使う食い違いを返す
+    関数 (列の予測の recipe_conflicts のうち, 列の使い方によらない 2 つ)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    conflicts: list[dict]
+        食い違い (確認の形. どちらも error)
+    """
+    # 列の予測と同じ文
+    places = (f"{PART}.target.column", "information.forbidden")
+    conflicts = [item for item in recipe_conflicts(problem, recipe)[0]
+                 if item["id"] in places]
+
+    return conflicts
+
+
 def apply_text(problem: dict, recipe: dict) -> dict:
     """
     正解が文の問題のレシピを問題の設定に反映する関数
@@ -1049,14 +1099,18 @@ def apply_text(problem: dict, recipe: dict) -> dict:
             problem = answer(problem, name, names or None)
         changes.append(f"正解の文の列 (目的変数) を {target} に反映した")
 
-    # 正解の文の列, タスク, 正解の文の手順, 検証用の分割
+    # 正解の文の列 (削除する手順と使ってはいけない列は列の予測と同じ),
+    # タスク, 正解の文の手順, 検証用の分割
+    conflicts += column_conflicts(problem, recipe)
+    roles = role_columns(problem)
     if not target:
         conflicts.append(finding("error", "data.recipe", TEXT_TARGET_NOTE))
-    elif target in recipe_columns(recipe)[0]:
+    elif target in roles:
         conflicts.append(finding(
-            "error", "data.recipe",
-            f"レシピが正解の文の列 {target} を削除しています。削除する手順"
-            "から外してください。"
+            "error", key if asked else "data.recipe",
+            f"{target} はデータの読み込みが付けた列 (ファイルの場所など、"
+            "入力の中身を指す列) です。正解の文の列を目的変数に選んで"
+            "ください。"
         ))
     if recipe.get("task") not in (None, "none"):
         conflicts.append(finding(
