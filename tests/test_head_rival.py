@@ -250,6 +250,7 @@ def test_audio_head_rival(
     eda.export_dataset(data, recipe, place)
     spec = modelcontrol.load_example(example)
     spec["nodes"]["backbone"]["params"]["model_name"] = str(saved)
+    spec["nodes"]["norm"]["params"]["num_features"] = HIDDEN
     spec["nodes"]["head"]["params"]["in_features"] = HIDDEN
     spec["nodes"]["head"]["params"]["out_features"] = (
         eda.model_inputs(place)["outputs"]
