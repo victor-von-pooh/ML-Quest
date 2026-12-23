@@ -12,6 +12,7 @@ from ml_quest.check import (
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.data import EXPORT_FUNCTIONS
+from ml_quest.frames import ASSEMBLY_PAIRS, assembly_output, method_part
 from ml_quest.names import (
     GROUP_STABILITY_NAMES, ROLE_NAMES, decision_field_name
 )
@@ -109,6 +110,15 @@ BASED_COLUMN_MODEL_EXAMPLES = {
     ("audio", "classification"): "pretrained_audio_classifier",
 }
 
+# 型 assembly の, 出力の部品の識別子, 入力の種類, 作り方の部品から勧める
+# 同梱の例 (ML-ModelControl). 音声から文を出す既製の重みの微調整は, 既製
+# の Whisper の tiny をそのまま置いた例 (入力は input_features と
+# decoder_input_ids. データの分析の段階で, 同じモデルの特徴の抽出と
+# tokenizer をかける)
+ASSEMBLY_MODEL_EXAMPLES = {
+    ("text", "audio", "based"): "pretrained_speech_to_text",
+}
+
 # 勧める同梱の例に合う, レシピの下書きの 1 件ごとの前処理 (ML-EDA の
 # item_steps). 前処理はデータセットを書き出す前に決まるので, 例の既製の
 # モデルと同じ手順を下書きに入れる. 音声の特徴の抽出の前には, Whisper が
@@ -122,7 +132,18 @@ EXAMPLE_ITEM_STEPS = {
         {"op": "pretrained_feature_extractor",
          "model": "openai/whisper-tiny"},
     ],
+    "pretrained_speech_to_text": [
+        {"op": "resample", "rate": 16000},
+        {"op": "mix_channels", "channels": 1},
+        {"op": "pretrained_feature_extractor",
+         "model": "openai/whisper-tiny"},
+    ],
 }
+
+# 学習の監視を loss で行う指標 (文を生成してから比で数えるので, バッチの
+# 平均で書けず, 毎エポックの生成も重いため. 判定の表とテスト用の評価は
+# この指標で数える)
+LOSS_MONITORED = ("cer",)
 
 # 選んで書く意思決定の項目 (値を名前にして文にする)
 OPTION_FIELDS = {
@@ -179,18 +200,28 @@ def model_example(problem: dict) -> Optional[str]:
     Returns
     ----------
     example: Optional[str]
-        同梱の例の名前 (MODEL_EXAMPLES. 作り方が一から学習でないか, 合う
+        同梱の例の名前 (MODEL_EXAMPLES. 型 assembly は
+        ASSEMBLY_MODEL_EXAMPLES. それ以外で作り方が一から学習でないか, 合う
         例が無い役割は None)
     """
     # 段に分けた問題は段を選んでから
     require_single(problem, "モデルの作成・選定の雛形の名前")
+
+    # 型 assembly の例は部品の組と入力の種類から (既製の重みを読む例もある)
+    problem = upgrade_problem(problem)
+    found = assembly_of(problem)
+    if found is not None:
+        example = ASSEMBLY_MODEL_EXAMPLES.get(
+            (found["output_part"], content_kind_of(problem),
+             found["method_part"])
+        )
+        return example
 
     # 同梱の例は既製の重みを読む部品を持たない学習前の定義なので, 一から
     # 学習するときだけ. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は,
     # この表の役割では雛形を書き出せない (列の予測だけ) ので勧めない.
     # 作り方を答えていないか, 選べない作り方の答えが残っていても無し
     # (要らなくなった問いの古い答えは除外)
-    problem = upgrade_problem(problem)
     if active_value(problem, f"{PART}.method") != "scratch":
         return None
     key = (active_value(problem, f"{PART}.role"),
@@ -211,6 +242,64 @@ def model_example(problem: dict) -> Optional[str]:
         example = None
 
     return example
+
+
+def assembly_of(problem: dict) -> Optional[dict]:
+    """
+    型 assembly の問題の, 部品の組を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+
+    Returns
+    ----------
+    assembly: Optional[dict]
+        output_part (出力の部品の識別子), method_part (作り方の部品の
+        scratch か based. 作り方を答えていなければ scratch), shape (1 件
+        あたりの出力の形), width (最後の次元の大きさのキー). 型 assembly
+        の組でなければ None
+    """
+    # 役割, 出力の形, 正解の種類, 入力の種類の組 (skeleton_type と同じ)
+    name = assembly_output(
+        active_value(problem, f"{PART}.role"),
+        active_value(problem, f"{PART}.output"),
+        active_value(problem, f"{PART}.target.kind"),
+        content_kind_of(problem)
+    )
+    if name is None:
+        return None
+    pair = ASSEMBLY_PAIRS[name]
+    method = active_value(problem, f"{PART}.method")
+    assembly = {
+        "output_part": pair["id"],
+        "method_part": method_part(method if isinstance(method, str)
+                                   else "scratch"),
+        "shape": pair["shape"], "width": pair["width"],
+    }
+
+    return assembly
+
+
+def assembly_data(problem: dict) -> dict:
+    """
+    型 assembly の, データの分析の段階に渡す分割を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+
+    Returns
+    ----------
+    data: dict
+        split (無作為. 正解の文はクラスでないので層化しない). 型 assembly
+        でなければ空
+    """
+    data = {"split": "random"} if assembly_of(problem) is not None else {}
+
+    return data
 
 
 def is_column_distribution(problem: dict) -> bool:
@@ -830,6 +919,7 @@ def build_stages(problem: dict) -> dict:
                      **uplift_data(problem),
                      **price_data(problem),
                      **demand_data(problem),
+                     **assembly_data(problem),
                      "project_dataset": project["dataset"]},
             "model": {"task": None, "outputs": outputs,
                       "role": part["role"],
@@ -854,6 +944,7 @@ def build_stages(problem: dict) -> dict:
             "uplift": uplift,
             "price": price,
             "demand": demand,
+            "assembly": assembly_of(problem),
             "project": {"path": project["path"]},
         }
         return stages
@@ -890,6 +981,7 @@ def build_stages(problem: dict) -> dict:
         "uplift": None,
         "price": None,
         "demand": None,
+        "assembly": None,
         "project": {"path": project["path"]},
     }
 
@@ -1728,8 +1820,8 @@ def training_of(problem: dict) -> dict:
         return training
 
     # その他は雛形が記録しないので, 名前と向きを残して代わりの指標で
-    # 選ぶ. 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で
-    # 選ぶ)
+    # 選ぶ. 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で,
+    # 生成して比で数える指標は loss で選ぶ)
     # 雛形が記録しない表の指標も同じく, 表の値と向きを残す (画面は
     # METRIC_NAMES で名前を引く)
     other = None
@@ -1746,7 +1838,9 @@ def training_of(problem: dict) -> dict:
         metric = stand_in_metric(problem)
     better = next((item["better"] for item in METRICS
                    if item["value"] == metric), "lower")
-    monitor = "valid/mse" if metric == "rmse" else f"valid/{metric}"
+    monitor = ("valid/mse" if metric == "rmse"
+               else "valid/loss" if metric in LOSS_MONITORED
+               else f"valid/{metric}")
     training = {"metric": metric, "monitor": monitor,
                 "mode": "max" if better == "higher" else "min",
                 "other": other}

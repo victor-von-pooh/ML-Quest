@@ -1,8 +1,10 @@
 from typing import Any, Optional
 
 from ml_quest.check import finding
-from ml_quest.frames import BUNDLE_FORMS, frame_of
-from ml_quest.handoff import learned_levels, uplift_learner
+from ml_quest.frames import (
+    ASSEMBLY_PAIRS, BUNDLE_FORMS, OUTPUT_PARTS, frame_of
+)
+from ml_quest.handoff import assembly_of, learned_levels, uplift_learner
 from ml_quest.model_names import (
     COND_INPUT, CONTROL_OUTPUT, EMBEDDING_OUTPUT, FEATURE_INPUT, ITEM_INPUT,
     OUTCOME_OUTPUT, QUANTILES_OUTPUT, RECON_OUTPUT, SCORE_OUTPUT,
@@ -21,7 +23,9 @@ TIME_DTYPE = "int64"
 # 名前は ML-ModelControl の ARG_NAMES の名前と同じ (ML-Quest は
 # ML-ModelControl に依存できないので, 両方を入れた環境のテストで確かめる).
 # condition は画像の生成の条件の次元で, 約束の項目には使わない (データセット
-# から求める処理が使う側にまだ無く, 学習のスクリプトが確かめるため)
+# から求める処理が使う側にまだ無く, 学習のスクリプトが確かめるため).
+# vocabulary は型 assembly の文の語彙の数で, 既製の重みで決まるので
+# ML-ModelControl の書き換える引数には無い
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
     "users": "学習用のユーザーの数",
@@ -30,6 +34,22 @@ WIDTH_LABELS = {
     "observations": "観測の要素の数",
     "actions": "行動の数か次元の数",
     "condition": "条件の次元",
+    "vocabulary": "語彙の数",
+}
+
+# 型 assembly の出力の部品ごとの約束. 出力の部品が足す名前の決まった入力
+# (1 語ずつ生成する文の教師の並び), 出力の説明, 推論パッケージの出力の形,
+# 出力が入力にそろうか, 推論の手順, 1 件の出力の大きさ. 文の戻し方は今は
+# 1 語ずつ生成する autoregressive だけなので, そろわず手順は greedy
+ASSEMBLY_CONTRACTS = {
+    "text": {
+        "inputs": [("decoder_input_ids",
+                    "教師の文の番号の並び (始まりの番号から始まる int64 の並び)",
+                    "int64")],
+        "output": "語彙ごとの logits (件数 × 並びの長さ × 語彙の数)",
+        "form": "text", "aligned": False, "procedure": "greedy",
+        "per_item": "文 1 つ (語彙の番号の並びを文に戻したもの)",
+    },
 }
 
 
@@ -160,6 +180,50 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
     return contract
 
 
+def assembly_contract(problem: dict) -> Optional[dict]:
+    """
+    型 assembly の約束を返す関数
+
+    入力は, データセットで決まる名前を問わない入力に, 出力の部品が足す
+    名前の決まった入力を加えたもの. 出力は出力の部品の 1 つと, 無くても
+    よい lengths (件ごとの有効な出力の長さ)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+
+    Returns
+    ----------
+    contract: Optional[dict]
+        約束 (contract_of の形に frame, form, per_item, procedure を足し,
+        出力の項目に shape と aligned を足したもの. 型 assembly でなければ
+        None)
+    """
+    # 部品の組 (受け渡しの assembly と同じ)
+    found = assembly_of(problem)
+    if found is None:
+        return None
+    part = ASSEMBLY_CONTRACTS[found["output_part"]]
+    inputs = [entry(None, "データセットの入力 (音声の特徴など)"),
+              *(entry(name, text, dtype=dtype)
+                for name, text, dtype in part["inputs"])]
+    output = {**entry(None, part["output"], found["width"]),
+              "shape": found["shape"], "aligned": part["aligned"]}
+    lengths = {**entry("lengths", "件ごとの有効な出力の長さ",
+                       optional=True),
+               "shape": "vector", "aligned": False}
+    contract = contract_of("assembly", inputs, [output, lengths], False)
+    frame = next(OUTPUT_PARTS[name][0]
+                 for name, pair in ASSEMBLY_PAIRS.items()
+                 if pair["id"] == found["output_part"])
+    contract.update({"frame": frame, "form": part["form"],
+                     "per_item": part["per_item"],
+                     "procedure": part["procedure"]})
+
+    return contract
+
+
 def free_contract(kind: str) -> Optional[dict]:
     """
     入力と出力の名前を問わない骨組みの約束を返す関数
@@ -228,6 +292,11 @@ def model_contract(problem: dict) -> Optional[dict]:
         active_value(upgraded, f"{PART}.anomaly.score") != "autoencoder"
     ):
         return None
+
+    # 型 assembly は出力の部品の約束を必ず返す
+    if kind == "assembly":
+        contract = assembly_contract(upgraded)
+        return contract
 
     # 名前を決めた骨組みか, 名前を問わない骨組み. 枠の名前, 推論
     # パッケージの出力の形, 1 件の出力の大きさを足す (約束のある型は
@@ -429,9 +498,12 @@ def output_findings(contract: dict, outputs: dict) -> list[dict]:
                      f"定義の出力に {item['name']} ({item['text']}) を入れ"
                      "てください")
              for item in contract["outputs"]
-             if item["name"] and item["name"] not in outputs]
+             if item["name"] and item["name"] not in outputs
+             and not item["optional"]]
     count = len(contract["outputs"])
-    if not contract["extra_outputs"] and len(outputs) != count:
+    least = len([item for item in contract["outputs"]
+                 if not item["optional"]])
+    if not contract["extra_outputs"] and not least <= len(outputs) <= count:
         texts = "、".join(item["text"] for item in contract["outputs"])
         found.append(finding("error", "outputs",
                              f"定義の出力を {count} つ ({texts}) にして"

@@ -6,7 +6,7 @@ from string import Template
 from typing import Any, Optional, cast
 
 from ml_quest.data import label_text, number_or_text
-from ml_quest.frames import FRAMES
+from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
 from ml_quest.skeleton import (
@@ -45,7 +45,8 @@ from ml_quest.skeleton import (
 # - check_output(output, x, spec, cfg, state): 1 バッチの確認. 止める文と,
 #   state に足す値 (1 刻みの秒など. train.log と bundle_options へ) の組.
 #   spec と cfg は作り方の部品の check_method と同じ (正解の tokenizer と
-#   定義のノードの比べなど)
+#   定義のノードの比べなど). 足す値の note は state に入れず, train.log に
+#   注意として書く
 # - bundle_options(state): make_bundle に渡す出力の形などの引数
 OUTPUT_PORTS = (
     "VERDICT_NOTE", "output_width", "target_state", "train_target",
@@ -1279,6 +1280,863 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
+# 出力の部品: 文. 1 語ずつ生成する文 (戻し方 autoregressive). 正解は既製の
+# モデルの tokenizer で番号にした文と注意のマスク, 出力は語彙ごとの logits
+TEXT_CODE = '''
+
+# 出力の部品: 文 (1 語ずつ生成する. 正解はレシピの tokenizer で番号にした
+# 文と注意のマスク, 出力は語彙ごとの logits)
+
+# 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
+FORM = $form
+
+# 出力の部品が足すモデルの入力の名前 (教師の文を番号にした並び)
+DECODER_INPUT = "decoder_input_ids"
+
+# 生成の手順 (ML-Inference の繰り返しの手順) と乱数の種 (greedy は乱数を
+# 使わない)
+PROCEDURE = "greedy"
+PROCEDURE_SEED = 0
+
+# 受け付ける文の戻し方 (config の output.decoding)
+DECODINGS = ("autoregressive",)
+
+# 予測の例の表に書く件の数の上限
+EXAMPLE_ROWS = 200
+
+# 学習しない相手の名前に入れる文の文字数の上限 (長い文は切る)
+ANSWER_CHARS = 30
+
+# 判定の表の指標の無い行の説明
+VERDICT_NOTE = (
+    "指標の無い行は、誤った文字の数がモデルのほうが少ない文の数 "
+    "(better_rows) と多い文の数 (worse_rows) です。"
+)
+
+
+class NextLogits:
+    def __init__(self, model: nn.Module, x: torch.Tensor):
+        # モデルと, 生成の間は変わらないデータセットの入力. 最初に呼んだ
+        # ときに控える, logits の形とデータを渡した入力の名前
+        self.model = model
+        self.x = x
+        self.shape: Optional[tuple] = None
+        self.names: list[str] = []
+
+    def __call__(self, ids: torch.Tensor) -> torch.Tensor:
+        """
+        番号の並びから, 位置ごとの語彙の logits を返す関数
+
+        Parameters
+        ----------
+        ids: torch.Tensor
+            (件数, 長さ) の番号の並び
+
+        Returns
+        ----------
+        logits: torch.Tensor
+            (件数, 長さ, 語彙の数) の logits
+        """
+        logits, names = text_logits(self.model, self.x, ids)
+        if self.shape is None:
+            self.shape = tuple(logits.shape)
+            self.names = names
+
+        return logits
+
+
+def text_logits(
+    model: nn.Module, x: torch.Tensor, ids: torch.Tensor
+) -> tuple[torch.Tensor, list[str]]:
+    """
+    データセットの入力と番号の並びを名前でモデルに渡し, logits を返す関数
+
+    定義の入力の順は定義の書き方で変わるので, 位置でなく名前で渡す.
+    データの入力は ML-EDA の入力の順で, 定義の入力から教師の並びを除いた
+    名前に当てる (今の部品が受ける音声は入力が 1 つなので入れ違わない)
+
+    Parameters
+    ----------
+    model: nn.Module
+        ML-ModelControl で組み立てたモデル (input_names を持つ)
+    x: torch.Tensor
+        データセットの配列のバッチ
+    ids: torch.Tensor
+        (件数, 長さ) の番号の並び (int64)
+
+    Returns
+    ----------
+    found: tuple[torch.Tensor, list[str]]
+        logits (出力が 2 つ以上なら lengths でない出力) と, データの入力の
+        名前の並び
+
+    Raises
+    ----------
+    ValueError
+        モデルが入力の名前を持たない場合と, データの入力の数が定義と合わ
+        ない場合
+    """
+    # データの入力は定義の入力から教師の並びを除いたもの
+    names = [name for name in getattr(model, "input_names", [])
+             if name != DECODER_INPUT]
+    values = [x[:, row] for row in INPUT_ROWS] if INPUT_ROWS else [x]
+    if DECODER_INPUT not in getattr(model, "input_names", []) or (
+        len(names) != len(values)
+    ):
+        raise ValueError(
+            "モデルの定義の入力を, データセットの入力 "
+            f"{len(values)} つと {DECODER_INPUT} (教師の文の番号の並び) に"
+            "してください. README の「次にすること」の 2 を見てください"
+        )
+    output = model(**dict(zip(names, values)), **{DECODER_INPUT: ids})
+    if isinstance(output, dict):
+        output = next(value for key, value in output.items()
+                      if key != "lengths")
+    found = (output, names)
+
+    return found
+
+
+def output_width(dataset: Dataset, inputs: dict) -> int:
+    """
+    モデルの出力の大きさ (語彙の数) を求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    inputs: dict
+        ML-EDA の model_inputs の値 (outputs が語彙の数)
+
+    Returns
+    ----------
+    width: int
+        語彙の数
+    """
+    width = int(inputs["outputs"])
+
+    return width
+
+
+def suppressed_tokens(model: str, revision: Optional[str]) -> tuple:
+    """
+    既製のモデルの生成の設定から, 選ばない番号と最初の 1 語でだけ選ばない
+    番号を読む関数
+
+    Parameters
+    ----------
+    model: str
+        既製のモデルの名前か保存したディレクトリ
+    revision: Optional[str]
+        バージョン (None は既定)
+
+    Returns
+    ----------
+    found: tuple
+        選ばない番号の並びと, 最初の 1 語でだけ選ばない番号の並び (生成の
+        設定が無ければモデルの設定から. どちらにも無ければ空)
+    """
+    # 生成の設定 (無ければモデルの設定) の suppress_tokens など
+    options = {} if revision is None else {"revision": revision}
+    try:
+        config: Any = GenerationConfig.from_pretrained(model, **options)
+    except OSError:
+        config = AutoConfig.from_pretrained(model, **options)
+    found = (list(getattr(config, "suppress_tokens", None) or []),
+             list(getattr(config, "begin_suppress_tokens", None) or []))
+
+    return found
+
+
+def target_state(
+    dataset: Dataset, y_train: torch.Tensor, width: int
+) -> dict:
+    """
+    レシピの正解の文の手順と学習用の分割の正解から, 部品が使う値を
+    求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (レシピの正解の文の手順の state)
+    y_train: torch.Tensor
+        学習用の分割の正解 (件数, 2, 並びの長さ). 番号の並びと注意の
+        マスク
+    width: int
+        モデルの出力の大きさ (語彙の数)
+
+    Returns
+    ----------
+    state: dict
+        語彙の数 (width), tokenizer の名前とバージョン (model,
+        revision), tokenizer, 始まりの番号 (prefix), 終わりの番号 (eos),
+        選ばない番号 (suppress, begin_suppress), 生成する番号の数 (steps),
+        学習しない相手の答え (answer)
+
+    Raises
+    ----------
+    ValueError
+        レシピに正解の文の手順が無い場合と, tokenizer が始まりの番号を
+        持たない場合と, 生成できる番号が残らない場合
+    """
+    # 正解の文の手順が当てはめた値 (ML-EDA の pretrained_tokenizer)
+    steps = (getattr(dataset, "recipe", None) or {}).get("target_steps")
+    if not steps:
+        raise ValueError(
+            "データセットのレシピに正解の文の手順 (target_steps の "
+            "pretrained_tokenizer) がありません. README の「次にすること」の"
+            " 1 で, 正解の文を番号にしてデータセットを書き出してください"
+        )
+    found = dict(steps[-1]["state"])
+    model, revision = str(found["model"]), found.get("revision")
+    options = {} if revision is None else {"revision": revision}
+    tokenizer = AutoTokenizer.from_pretrained(model, **options)
+    prefix = [int(number) for number in found["prefix"]]
+    eos = found.get("eos")
+    if not prefix:
+        raise ValueError(
+            f"正解の文を番号にした tokenizer ({model}) が, 生成の始まりの"
+            "番号を持ちません. 今の雛形は始まりの番号から 1 語ずつ生成"
+            "するので, Whisper のように始まりの番号を持つ既製のモデルを"
+            "選んでください"
+        )
+
+    # 正解の並びの長さとモデルの上限に収まる, 生成する番号の数
+    limit = getattr(AutoConfig.from_pretrained(model, **options),
+                    "max_target_positions", None)
+    length = int(found["length"])
+    count = min(length, int(limit or length)) - len(prefix)
+    if count < 1:
+        raise ValueError(
+            f"始まりの番号 {len(prefix)} 個の後に生成できる番号が残りません."
+            " 正解の文を番号にする手順で, 並びの長さを増やしてください"
+        )
+    suppress, begin = suppressed_tokens(model, revision)
+    state = {
+        "width": width, "model": model, "revision": revision,
+        "tokenizer": tokenizer, "prefix": prefix, "eos": eos,
+        "suppress": [number for number in suppress if number != eos],
+        "begin_suppress": begin, "steps": count,
+    }
+
+    # 学習しない相手は, 学習用で最も多い正解の文を常に返すモデル
+    state["answer"] = text_rivals(target_texts(y_train, state))
+
+    return state
+
+
+def target_texts(y: torch.Tensor, state: dict) -> list[str]:
+    """
+    正解の番号の並びを, 予測と同じ戻し方で文にする関数
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        正解 (件数, 2, 並びの長さ)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    texts: list[str]
+        正解の文 (始まりの番号の後から終わりの番号の前まで)
+    """
+    texts = [pretrained_text(row.tolist(), state["tokenizer"],
+                             start=len(state["prefix"]), eos=state["eos"])
+             for row in y[:, 0]]
+
+    return texts
+
+
+def train_target(y: torch.Tensor, state: dict) -> tuple:
+    """
+    正解を, 学習の loss に渡す形にする関数
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        正解 (件数, 2, 並びの長さ)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    targets: tuple
+        番号の並びと注意のマスク (どちらも (件数, 並びの長さ))
+    """
+    targets = (y[:, 0], y[:, 1])
+
+    return targets
+
+
+def forward(
+    model: nn.Module, x: torch.Tensor, targets: tuple, state: dict
+) -> torch.Tensor:
+    """
+    学習の 1 バッチで, 教師の並びを 1 つずらしてモデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    x: torch.Tensor
+        データセットの配列のバッチ
+    targets: tuple
+        番号の並びと注意のマスク
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        (件数, 並びの長さ - 1, 語彙の数) の logits (位置 t は t + 1 番目の
+        番号の予測)
+    """
+    output, _ = text_logits(model, x, targets[0][:, :-1])
+
+    return output
+
+
+def predict(model: nn.Module, x: torch.Tensor, state: dict) -> dict:
+    """
+    予測のときに, 始まりの番号から 1 語ずつ生成する関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル (評価の状態)
+    x: torch.Tensor
+        データセットの配列のバッチ
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    output: dict
+        ids (始まりの番号を含む生成した番号の並び), shape (最初に呼んだ
+        ときの logits の形), inputs (データの入力の名前)
+    """
+    # 始まりの番号を入力と同じデバイスへ移動
+    caller = NextLogits(model, x)
+    start = fixed_start(state["prefix"], len(x)).to(x.device)
+    ids = run_procedure(
+        PROCEDURE, caller, start, state["steps"],
+        make_generator(PROCEDURE_SEED), eos=state["eos"],
+        suppress=state["suppress"], begin_suppress=state["begin_suppress"]
+    )
+    output = {"ids": ids, "shape": caller.shape, "inputs": caller.names}
+
+    return output
+
+
+def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
+    """
+    1 バッチ分の loss を, 位置ごとの交差エントロピーで求める関数
+
+    詰め物と始まりの番号の位置は loss から外す (始まりの番号は推論で
+    与えるので学ばせない)
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        forward の logits
+    targets: tuple
+        番号の並びと注意のマスク
+    state: dict
+        target_state の値 (始まりの番号の数)
+
+    Returns
+    ----------
+    outputs: dict
+        数える位置の交差エントロピーの平均 (loss)
+    """
+    # 位置 t の予測の正解は t + 1 番目の番号
+    ids, mask = targets
+    labels = ids[:, 1:]
+    places = torch.arange(labels.shape[1], device=labels.device)
+    kept = (mask[:, 1:] > 0) & (places >= len(state["prefix"]) - 1)
+    ce = nn.CrossEntropyLoss(reduction="none")
+    losses = ce(output.reshape(-1, output.shape[-1]), labels.reshape(-1))
+    weights = kept.reshape(-1).to(losses.dtype)
+    loss = (losses * weights).sum() / weights.sum().clamp(min=1)
+    outputs = {"loss": loss}
+
+    return outputs
+
+
+def decode(output: dict, state: dict) -> list[str]:
+    """
+    生成した番号の並びを, レシピの tokenizer で文に戻す関数
+
+    Parameters
+    ----------
+    output: dict
+        predict の出力
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    texts: list[str]
+        1 件ごとの文
+    """
+    texts = [pretrained_text(row.tolist(), state["tokenizer"],
+                             start=len(state["prefix"]), eos=state["eos"])
+             for row in output["ids"].cpu()]
+
+    return texts
+
+
+def join_predictions(parts: list, state: dict) -> list[str]:
+    """
+    バッチごとの予測の文をつなぐ関数
+
+    Parameters
+    ----------
+    parts: list
+        decode の文の並びの並び
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    texts: list[str]
+        分割の全ての件の文
+    """
+    texts = [text for part in parts for text in part]
+
+    return texts
+
+
+def item_values(
+    prediction: list, target: torch.Tensor, metric: str, state: dict
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    1 件ごとの, 誤った文字の数と正解の文字の数を求める関数
+
+    Parameters
+    ----------
+    prediction: list
+        予測の文
+    target: torch.Tensor
+        正解 (件数, 2, 並びの長さ)
+    metric: str
+        指標 (cer)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    values: tuple[np.ndarray, np.ndarray]
+        (件数, 1) の誤った文字の数と正解の文字の数 (ML-Inference の
+        text_errors)
+    """
+    errors, lengths = text_errors(list(prediction),
+                                  target_texts(target, state))
+    values = (errors.reshape(-1, 1), lengths.reshape(-1, 1))
+
+    return values
+
+
+def metric_value(
+    numerators: np.ndarray, denominators: np.ndarray, metric: str
+) -> float:
+    """
+    誤った文字の数の和を, 正解の文字の数の和で割る関数
+
+    Parameters
+    ----------
+    numerators: np.ndarray
+        1 件ごとの誤った文字の数
+    denominators: np.ndarray
+        1 件ごとの正解の文字の数
+    metric: str
+        指標 (cer)
+
+    Returns
+    ----------
+    value: float
+        CER
+
+    Raises
+    ----------
+    ValueError
+        正解の文字が 1 つも無い場合
+    """
+    total = float(np.sum(denominators))
+    if total == 0:
+        raise ValueError(
+            "正解の文に文字が 1 つも無いので, CER を数えられません"
+        )
+    value = float(np.sum(numerators)) / total
+
+    return value
+
+
+def rivals(state: dict) -> list[dict]:
+    """
+    選んだ指標で比べる, 学習しない相手を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (学習用で最も多い正解の文)
+
+    Returns
+    ----------
+    found: list[dict]
+        学習用で最も多い正解の文を常に返すモデルの 1 つ (名前, 呼べる
+        もの, 答え, 比べる正解の列)
+    """
+    answer = state["answer"]
+    shown = answer
+    if len(answer) > ANSWER_CHARS:
+        shown = answer[:ANSWER_CHARS] + "…"
+    found = [{"name": f"常に学習用で最も多い文「{shown}」を返すモデル",
+              "caller": ConstantCaller(answer), "answer": answer,
+              "column": None}]
+
+    return found
+
+
+def row_extras(prediction: list, target: torch.Tensor, state: dict) -> dict:
+    """
+    判定の表の指標のある行に添える値を求める関数
+
+    Parameters
+    ----------
+    prediction: list
+        予測の文 (使わない)
+    target: torch.Tensor
+        正解 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    extras: dict
+        空 (文には添える値が無い)
+    """
+    extras: dict = {}
+
+    return extras
+
+
+def plain_rows(
+    caller: Any, dataset: Dataset, split: str, state: dict, added: list
+) -> list[dict]:
+    """
+    判定の表の, 指標の無い行 (誤った文字の数で文ごとに比べた行) を作る
+    関数
+
+    Parameters
+    ----------
+    caller: Any
+        モデルを呼ぶもの (骨の ModelCaller)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid)
+    state: dict
+        target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
+
+    Returns
+    ----------
+    rows: list[dict]
+        学習しない相手と足した相手ごとに, 誤った文字の数がモデルのほうが
+        少ない文 (better_rows) と多い文 (worse_rows) の数の 1 行
+    """
+    # 指標のある行と同じ数え方の, 1 件ごとの誤った文字の数
+    errors, _ = count_items(caller, dataset, split, "cer", state)
+    rows = []
+    found = [*((item, "constant", item["answer"]) for item in rivals(state)),
+             *((item, item["kind"], None) for item in added)]
+    for item, kind, answer in found:
+        rival, _ = count_items(item["caller"], dataset, split, "cer", state)
+        rows.append({
+            "rows": int(errors.shape[0]),
+            "better_rows": int((errors[:, 0] < rival[:, 0]).sum()),
+            "worse_rows": int((errors[:, 0] > rival[:, 0]).sum()),
+            "trivial_answer": answer, "trivial_name": item["name"],
+            "trivial_kind": kind,
+        })
+
+    return rows
+
+
+def save_tables(
+    experiment: Experiment, dataset: Dataset, split: str, caller: Any,
+    state: dict
+) -> None:
+    """
+    予測した文と正解の文を並べた予測の例の表 (evaluations/text_examples_
+    <分割>.json. 1 行が 1 件) を書く関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        評価する分割 (test か valid)
+    caller: Any
+        モデルを呼ぶもの (骨の ModelCaller)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    None
+    """
+    # 件が無ければ書かずに終了
+    _, y = dataset.tensors(split)
+    if len(y) == 0:
+        return
+    texts = caller.predictions(dataset, split)
+    truth = target_texts(y, state)
+    errors, lengths = text_errors(list(texts), truth)
+    rows = [
+        {"target": target, "prediction": text, "errors": float(error),
+         "characters": float(length)}
+        for target, text, error, length in zip(truth, texts, errors,
+                                               lengths)
+    ][:EXAMPLE_ROWS]
+    save_evaluation(
+        experiment, f"text_examples_{split}", rows, split,
+        better={"errors": "lower"},
+        description=f"{TRIVIAL_SPLITS[split]}の分割で、正解の文 (target) "
+        "とモデルが出した文 (prediction) を並べた表。errors は誤った文字の"
+        "数 (挿入、削除、置き換えの数)、characters は正解の文字の数。"
+        f"1 行が 1 件で、初めの {EXAMPLE_ROWS} 件まで。"
+    )
+
+
+def decoding_of(cfg: Any) -> Any:
+    """
+    config の文の戻し方 (output.decoding) を返す関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config
+
+    Returns
+    ----------
+    decoding: Any
+        戻し方 (書いていなければ None)
+    """
+    output = cfg.get("output") if hasattr(cfg, "get") else None
+    decoding = output.get("decoding") if hasattr(output, "get") else None
+
+    return decoding
+
+
+def text_node(spec: Path) -> Optional[dict]:
+    """
+    定義の最初の出力を出すノードの, 既製のモデルの名前とバージョンを返す
+    関数
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトのモデルの定義
+
+    Returns
+    ----------
+    node: Optional[dict]
+        name (ノードの名前), model (model_name か name), revision (書か
+        なければ main). 出力のノードが名前を持たなければ None
+    """
+    # 出力の出どころは「ノード:ポート」か「ノード」
+    loaded = load_spec(spec)
+    outputs = [str(value) for key, value in loaded["outputs"].items()
+               if key != "lengths"]
+    name = outputs[0].split(":")[0] if outputs else None
+    params = (loaded["nodes"].get(name) or {}).get("params") or {}
+    model = params.get("model_name") or params.get("name")
+    node = None
+    if model is not None:
+        node = {"name": name, "model": str(model),
+                "revision": str(params.get("revision") or "main")}
+
+    return node
+
+
+def check_output(
+    output: dict, x: torch.Tensor, spec: Path, cfg: Any, state: dict
+) -> tuple[Optional[str], dict]:
+    """
+    1 バッチの確認で, 出力の形, 文の戻し方, 正解の tokenizer と文を出す
+    ノードの既製のモデルの組が合うかを確かめる関数
+
+    Parameters
+    ----------
+    output: dict
+        1 バッチの predict の出力
+    x: torch.Tensor
+        そのバッチの入力 (使わない)
+    spec: Path
+        プロジェクトのモデルの定義 (文を出すノード)
+    cfg: Any
+        config (文の戻し方)
+    state: dict
+        target_state の値 (語彙の数と tokenizer の名前と
+        バージョン)
+
+    Returns
+    ----------
+    found: tuple[Optional[str], dict]
+        合わなければ何をどう直すかの文 (合えば None) と, state に足す値
+        (戻し方, データの入力の名前, バージョンを比べられない場合の注意の
+        文 note)
+    """
+    # 戻し方は今は 1 語ずつ生成するものだけ
+    decoding = decoding_of(cfg)
+    if decoding not in DECODINGS:
+        problem = (f"config の output.decoding が {decoding} です. 今の"
+                   "雛形が書き出せる文の戻し方は autoregressive (1 語ずつ"
+                   "生成する) だけなので, autoregressive にしてください")
+        return problem, {}
+
+    # 1 件の出力は (並びの長さ, 語彙の数) の並び
+    shape, width = output["shape"] or (), state["width"]
+    if len(shape) != 3 or shape[-1] != width:
+        problem = (f"モデルの出力の形 {list(shape)} が, (件数, 並びの長さ, "
+                   f"語彙の数 {width}) と合いません. README の「次にする"
+                   "こと」の 2 で, 出力を語彙ごとの logits にしてください")
+        return problem, {}
+
+    # 正解の tokenizer は文を出すノードの既製のモデルと同じもの
+    found = {"decoding": decoding, "inputs": list(output["inputs"])}
+    node = text_node(spec)
+    if node is None:
+        return None, found
+    problem, note = model_problem(state["model"], state["revision"], node)
+    if note is not None:
+        found["note"] = note
+
+    return problem, found
+
+
+def same_model(left: str, right: str) -> bool:
+    """
+    既製のモデルの名前が同じかを返す関数 (保存したディレクトリは場所で
+    比べる)
+
+    Parameters
+    ----------
+    left: str
+        名前か保存したディレクトリ
+    right: str
+        名前か保存したディレクトリ
+
+    Returns
+    ----------
+    same: bool
+        同じ名前か同じディレクトリなら True
+    """
+    folders = [Path(name).expanduser() for name in (left, right)]
+    if all(folder.is_dir() for folder in folders):
+        same = folders[0].resolve() == folders[1].resolve()
+        return same
+    same = left == right
+
+    return same
+
+
+def model_problem(
+    model: str, revision: Optional[str], node: dict
+) -> tuple[Optional[str], Optional[str]]:
+    """
+    正解の文の tokenizer の名前とバージョンを, 文を出すノードの既製の
+    モデルと比べる関数
+
+    Parameters
+    ----------
+    model: str
+        tokenizer の名前か保存したディレクトリ
+    revision: Optional[str]
+        tokenizer のバージョン (None は main)
+    node: dict
+        text_node の値
+
+    Returns
+    ----------
+    found: tuple[Optional[str], Optional[str]]
+        止める文 (名前が違う場合と, どちらもハッシュで違う場合) と,
+        バージョンを比べられない場合に train.log に書く注意の文
+    """
+    # 名前が違えば止め, バージョンはどちらもハッシュ (16 進の 40 文字) の
+    # ときだけ比べる (作り方の部品の recipe_problem と同じ決まり)
+    if not same_model(model, node["model"]):
+        problem = (f"正解の文を番号にした tokenizer ({model}) と, 文を出す"
+                   f"ノード {node['name']} の既製のモデル ({node['model']})"
+                   " が違います. 正解の文の手順か, ノードの model_name の"
+                   "どちらかを直してください")
+        return problem, None
+    text = str(revision or "main")
+    commits = [len(value) == 40 and all(char in "0123456789abcdef"
+                                        for char in value)
+               for value in (text, node["revision"])]
+    if not all(commits):
+        note = (f"正解の文の tokenizer のバージョン ({text}) と, ノード "
+                f"{node['name']} のバージョン ({node['revision']}) が同じか"
+                "を確かめられません. どちらもコミットのハッシュに固定する"
+                "ことを勧めます")
+        return None, note
+    problem = None
+    if node["revision"] != text:
+        problem = (f"正解の文を番号にした tokenizer のバージョン ({text}) "
+                   f"と, ノード {node['name']} のバージョン "
+                   f"({node['revision']}) が違います. どちらかを同じハッシュ"
+                   "にしてください")
+    found = (problem, None)
+
+    return found
+
+
+def bundle_options(state: dict) -> dict:
+    """
+    推論パッケージを作るときの, 出力の形, 入力の渡し方, 生成の手順の
+    引数を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値と, 1 バッチの確認で足した値 (データの入力の
+        名前)
+
+    Returns
+    ----------
+    options: dict
+        ML-Inference の make_bundle の form, inputs (データの入力は件の
+        中身, 教師の並びは始まりの番号から), procedure (手順, 生成する
+        番号の数, 種, 終わりの番号と選ばない番号)
+    """
+    rows = INPUT_ROWS or [None]
+    inputs: dict = {
+        name: ({"source": "items"} if row is None
+               else {"source": "items", "row": row})
+        for name, row in zip(state["inputs"], rows)
+    }
+    inputs[DECODER_INPUT] = {"source": "state", "prepend": state["prefix"]}
+    options = {
+        "form": FORM, "inputs": inputs,
+        "procedure": {
+            "name": PROCEDURE, "steps": state["steps"],
+            "seed": PROCEDURE_SEED,
+            "options": {"eos": state["eos"], "suppress": state["suppress"],
+                        "begin_suppress": state["begin_suppress"]},
+        },
+    }
+
+    return options
+'''
+
 # 作り方の部品: 一から学ぶ
 SCRATCH_CODE = '''
 
@@ -2004,6 +2862,29 @@ def value_code(problem: dict, stages: dict) -> str:
     return code
 
 
+def text_code(problem: dict, stages: dict) -> str:
+    """
+    出力の部品「文」の, 学習のスクリプトに書くコードを作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (使わない)
+    stages: dict
+        受け渡し (使わない)
+
+    Returns
+    ----------
+    code: str
+        部品の決まった口を定めるコード
+    """
+    code = Template(TEXT_CODE).substitute(
+        form=literal(ASSEMBLY_OUTPUTS["文"]["form"])
+    )
+
+    return code
+
+
 def scratch_code(problem: dict, output: str) -> str:
     """
     作り方の部品「一から学ぶ」の, 学習のスクリプトに書くコードを作る関数
@@ -2095,15 +2976,99 @@ def value_size(stages: dict) -> str:
     return text
 
 
+def text_size(stages: dict) -> str:
+    """
+    出力の部品「文」の, README の出力の大きさの文を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (使わない. 語彙の数はデータセットで決まる)
+
+    Returns
+    ----------
+    text: str
+        出力の大きさの文
+    """
+    text = ("位置ごとの語彙の数 (正解の文を番号にした tokenizer の語彙の数. "
+            "既製の文字起こしのモデルをそのまま置けば合う)")
+
+    return text
+
+
+def text_data_lines(stages: dict) -> list[str]:
+    """
+    出力の部品「文」の, README の「次にすること」の 1 のレシピの値の行を
+    作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し
+
+    Returns
+    ----------
+    lines: list[str]
+        字下げした箇条の行 (正解の文の列, タスク, 正解の文の手順)
+    """
+    lines = [
+        f"    - 目的変数 (正解の文): `{stages['data']['target']}`, タスク: "
+        "`none`",
+        ("    - 正解の文の手順 (`target_steps`): `pretrained_tokenizer` で, "
+         "文を出すノードと同じ既製のモデルの tokenizer にする. 言語と課題を"
+         "決めるなら `language` と `task` も書く"),
+    ]
+
+    return lines
+
+
+def text_model_text(stages: dict) -> str:
+    """
+    出力の部品「文」の, README の「次にすること」の 2 の初めの文を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (勧める同梱の例)
+
+    Returns
+    ----------
+    text: str
+        入力と出力の決まり (勧める例があれば例の名前も)
+    """
+    example = stages["model"]["example"]
+    text = ("データセットの入力と `decoder_input_ids` (教師の文の番号の並び) "
+            "の 2 つを入力に, 語彙ごとの logits を出力にしたモデルを組み, "
+            "`models/model.yaml` に置く"
+            + (f". 同梱の例 `{example}` から始められる" if example else ""))
+
+    return text
+
+
+# 出力の部品「文」が config の基準に足す行 (文の戻し方)
+TEXT_CONFIG = """
+# 出力の部品の設定
+output:
+  # 文の戻し方 (今の雛形は 1 語ずつ生成する autoregressive だけ)
+  decoding: autoregressive
+"""
+
+
 # 出力の部品. キーは文書の呼び方 (frames.py の OUTPUT_PARTS のキー).
 # id は識別子 (問題の設定の出力の形と同じ綴り), frame は枠, role, output,
 # kind, inputs は受ける組 (役割, 出力の形, 正解の種類, 入力の種類), task は
 # データセットのタスク, shape は 1 件あたりの出力の形, aligned は出力が入力
 # にそろうか, procedure は推論の手順, width は最後の次元の大きさのキー (数は
-# コードの output_width が求める), metrics は記録できる指標, form は推論
-# パッケージの出力の形 (ML-Inference の FORM_NAMES), imports は学習の
-# スクリプトがライブラリから読む名前, code はコードを作る関数, size は
-# README の出力の大きさの文を作る関数
+# コードの output_width が求める), metrics は判定の表とテスト用の評価で
+# 数えられる指標, form は推論パッケージの出力の形 (ML-Inference の
+# FORM_NAMES), imports は学習のスクリプトがライブラリから読む名前, code は
+# コードを作る関数, size は README の出力の大きさの文を作る関数. 任意の
+# selectable は最良を選ぶ指標に選べる指標 (無ければ metrics. metrics に
+# 無い指標を選ぶと, 判定は metrics の先頭で数える), data_lines と
+# model_text は README の「次にすること」の 1 と 2 の文を作る関数, config
+# は config の基準に足す行. 型 assembly で書き出す部品は, 問題の設定で
+# 決まる名乗り (id, role, inputs, shape, width) を frames.py の
+# ASSEMBLY_PAIRS から取る
 ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
     "クラス": {
         "id": "class", "frame": "column", "role": "predict",
@@ -2123,6 +3088,23 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "form": "value",
         "imports": {"ml_inference": ("item_scores", "value_rivals")},
         "code": value_code, "size": value_size,
+    },
+    "文": {
+        **ASSEMBLY_PAIRS["文"], "frame": "generate", "output": "text",
+        "kind": "text", "task": None, "aligned": False,
+        "procedure": "greedy", "metrics": ("cer",),
+        "selectable": ("cer", "loss"), "form": "text",
+        "imports": {
+            "ml_inference": ("fixed_start", "make_generator",
+                             "run_procedure", "text_errors", "text_rivals"),
+            "ml_inference.texts": ("pretrained_text",),
+            "ml_modelcontrol": ("load_spec",),
+            "transformers": ("AutoConfig", "AutoTokenizer",
+                             "GenerationConfig"),
+        },
+        "code": text_code, "size": text_size,
+        "data_lines": text_data_lines, "model_text": text_model_text,
+        "config": TEXT_CONFIG,
     },
 }
 
@@ -2208,10 +3190,11 @@ def output_part(problem: dict, stages: dict) -> tuple[str, dict]:
         )
     name, part = matched[0]
     metric = stages["training"]["metric"]
-    if metric not in part["metrics"]:
+    selectable = part.get("selectable", part["metrics"])
+    if metric not in selectable:
         raise ValueError(
             f"枠 {part['frame']} の出力の部品「{name}」は指標 {metric} を"
-            f"記録できません ({'、'.join(part['metrics'])} のどれかにして"
+            f"記録できません ({'、'.join(selectable)} のどれかにして"
             "ください)"
         )
     found = (name, part)

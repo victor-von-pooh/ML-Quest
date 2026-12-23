@@ -298,7 +298,7 @@ def test_items_refused() -> None:
     text = answer(text, "ml.parts.0.output", "text")
     text = answer(text, "ml.parts.0.evaluation.metric", "cer")
     for problem, words in ((generate, "まだ扱えません"),
-                           (text, "まだ扱えません")):
+                           (text, "データは入れていません")):
         message = project_error(problem)
         assert message is not None and words in message, message
         with pytest.raises(ValueError) as raised:

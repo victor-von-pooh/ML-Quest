@@ -1,8 +1,9 @@
 # 部品の組で組み立てる学習のプロジェクトの, 共通の骨と書き出し
 # (docs/DESIGN.md の 14 の節の「部品の組で組み立てる雛形」). 骨は出力の形と
 # 作り方に依らない流れだけを持ち, 部品 (assembly_parts.py) を決まった口に
-# 差す. 今はテストの中からだけ呼び, 使う人には出さない (型の名前と受け渡し
-# はまだ無し)
+# 差す. 型 assembly の問題は make_project が assembly_files で書き出す.
+# write_assembly は, 今の型の組を部品の組で書き出して比べるテストのために
+# 置き, 使う人には出さない
 import copy
 from pathlib import Path
 from string import Template
@@ -38,6 +39,7 @@ SKELETON_NAMES = (
     "ConstantCaller", "ModelCaller", "SavedCaller", "count_items",
     "verdict_split",
     "Step", "train_tensors", "make_train_loader", "column_names", "feed",
+    "INPUT_ROWS",
     "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS",
     "save_evaluation", "Dataset",
     "Experiment", "Any", "Optional", "Path", "np", "torch", "nn",
@@ -441,12 +443,13 @@ def metric_row(
     ----------
     row: dict
         指標, 列, モデルと相手の値 (出力の部品の metric_value), 1 件ごとの
-        数 (分子 / 分母) の差 (モデル - 相手) の平均と標準偏差 (1 件なら
-        None), 件数, 相手の名前と種類
+        数 (分子) の差 (モデル - 相手) の平均と標準偏差 (1 件なら None),
+        件数, 相手の名前と種類
     """
-    # 1 件ごとの数は分子 / 分母 (件の平均の指標は分母が 1)
-    diff = (model_values[0] / model_values[1]
-            - rival_values[0] / rival_values[1])
+    # 1 件ごとの数は分子 (件の平均の指標は分母が 1. 比の指標の分母は正解
+    # から決まりモデルと相手で同じなので, 分子の差の符号が比の差の符号と
+    # 同じになる)
+    diff = model_values[0] - rival_values[0]
     row = {
         "metric": TRIVIAL_METRIC, "metric_name": TRIVIAL_METRIC_NAME,
         "column": column,
@@ -727,6 +730,7 @@ def main() -> None:
     if problem is not None:
         print(problem)
         sys.exit(1)
+    note = found.pop("note", None)
     state.update(found)
 
     # 実験を始め, 作り方の部品で学習するパラメータを決めて学習
@@ -742,6 +746,8 @@ def main() -> None:
     )
     if found:
         experiment.logger.info(f"1 バッチの確認で足した値: {found}")
+    if note is not None:
+        experiment.logger.warning(note)
     trainer = Trainer(model, experiment, Step(state))
     trainer.fit(train_loader, valid_loader)
 
@@ -905,7 +911,7 @@ def compose_script(
         ),
         output_part=literal(output["id"]), method_part=literal(method_key),
         test_name=literal(spaced_name(
-            TRIVIAL_METRIC_NAMES[stages["training"]["metric"]]
+            TRIVIAL_METRIC_NAMES[judged_metric(stages, output)]
         )),
     )
     tail = Template(MAIN).substitute(
@@ -918,12 +924,39 @@ def compose_script(
         bundle_target=',\n        target=TASK["target"]' if process else "",
         decision_log=DECISION_LOG if dropped else "",
     )
-    script = (head + metric_constants(stages["training"]["metric"])
+    script = (head + metric_constants(judged_metric(stages, output))
               + FEED + ENTRIES + output["code"](problem, stages)
               + method["code"](problem, output["id"]) + tail)
     script = add_train_loader(script)
 
     return script
+
+
+def judged_metric(stages: dict, output: dict) -> str:
+    """
+    判定の表とテスト用の評価で数える指標を返す関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (最良を選ぶ指標)
+    output: dict
+        出力の部品 (metrics は判定で数えられる指標. 無ければ最良を選ぶ
+        指標で数える)
+
+    Returns
+    ----------
+    metric: str
+        最良を選ぶ指標を部品が数えられればその指標. 数えられなければ部品の
+        先頭の指標 (文の部品で loss を選んだときは, loss で選び CER で
+        判定する)
+    """
+    metric = stages["training"]["metric"]
+    metrics = output.get("metrics") or (metric,)
+    if metric not in metrics:
+        metric = metrics[0]
+
+    return metric
 
 
 def assembly_script(
@@ -987,7 +1020,11 @@ def assembly_readme(
     output_name, output = output_part(problem, stages)
     method_key, _ = method_part(problem, output["frame"])
     method = active_value(problem, f"{PART}.method") or "scratch"
-    data = stages["data"]
+    target = output.get("data_lines", column_data_lines)(stages)
+    model = (output["model_text"](stages) if "model_text" in output
+             else "入力 1 つと出力 1 つのモデルを組み, `models/model.yaml` "
+             "に置く. " + content_text(CONTENT_INPUTS, BASED_CONTENT_INPUTS,
+                                     kind, problem))
     lines = [
         f"# {problem.get('name', '')}", "",
         ("ML-Quest で問題 (`problem.yaml`) から書き出した, ML-Found の学習の"
@@ -999,11 +1036,8 @@ def assembly_readme(
         ("1. **データの分析** (コードなら ML-EDA の `export_dataset`): "
          "データを読み, 次の値でレシピを作り, このフォルダの "
          "`outputs/dataset` に書き出す. 検証用の分割は必ず作る"),
-        f"    - 目的変数: `{data['target']}`, タスク: `{data['task']}`",
-        ("2. **モデルの作成・選定**: 入力 1 つと出力 1 つのモデルを組み, "
-         "`models/model.yaml` に置く. "
-         f"{content_text(CONTENT_INPUTS, BASED_CONTENT_INPUTS, kind, problem)}"
-         ". 出力の大きさは "
+        *target,
+        (f"2. **モデルの作成・選定**: {model}. 出力の大きさは "
          f"{output['size'](stages)}. train.py は学習の前に 1 バッチを流して"
          "出力の形を確かめ, 合わなければ直し方を示して止まる"),
         ("3. **学習・評価** (ML-Found): `python train.py`. 結果は "
@@ -1020,6 +1054,27 @@ def assembly_readme(
     text = "\n".join(lines)
 
     return text
+
+
+def column_data_lines(stages: dict) -> list[str]:
+    """
+    README の「次にすること」の 1 に書く, レシピの値の行を作る関数 (出力の
+    部品が data_lines を持たないときの既定)
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し
+
+    Returns
+    ----------
+    lines: list[str]
+        字下げした箇条の行 (目的変数とタスク)
+    """
+    data = stages["data"]
+    lines = [f"    - 目的変数: `{data['target']}`, タスク: `{data['task']}`"]
+
+    return lines
 
 
 def assembly_files(
@@ -1048,11 +1103,34 @@ def assembly_files(
     # config の基準は列の予測と同じ形 (監視する指標と読むライブラリ)
     files = {
         "README.md": assembly_readme(problem, stages, dropped),
-        "configs/default/train.yaml": config_text(problem, stages, name),
+        "configs/default/train.yaml": (config_text(problem, stages, name)
+                                       + output_config(problem, stages)),
         "train.py": assembly_script(problem, stages, dropped),
     }
 
     return files
+
+
+def output_config(problem: dict, stages: dict) -> str:
+    """
+    出力の部品が config の基準の最後に足す行を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+    stages: dict
+        受け渡し
+
+    Returns
+    ----------
+    text: str
+        出力の部品の config (戻し方など. 無ければ空)
+    """
+    _, output = output_part(problem, stages)
+    text = output.get("config", "")
+
+    return text
 
 
 def write_assembly(
@@ -1060,8 +1138,9 @@ def write_assembly(
     accept_errors: bool = False
 ) -> list[str]:
     """
-    問題の設定から, 部品の組で学習のプロジェクトを書き出す関数 (今は
-    テストの中からだけ呼ぶ)
+    問題の設定から, 部品の組で学習のプロジェクトを書き出す関数 (今の型の
+    組も部品の組で書き出すので, 比べるテストからだけ呼ぶ. 型 assembly の
+    問題は make_project が書き出す)
 
     Parameters
     ----------

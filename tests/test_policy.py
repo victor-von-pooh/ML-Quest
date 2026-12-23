@@ -120,7 +120,7 @@ def test_effect_without_new_answers() -> None:
     assert set(sample) == {"part", "data", "model", "training",
                            "inference", "requires", "needs", "policy",
                            "rank", "group", "anomaly", "uplift", "price",
-                           "demand", "project"}
+                           "demand", "assembly", "project"}
 
 
 def test_policy_guards_handoff() -> None:

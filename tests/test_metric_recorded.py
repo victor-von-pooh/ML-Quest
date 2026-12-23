@@ -21,7 +21,7 @@ from ml_quest import (
     get_value, metric_recorded, project_error, questions, skeleton_type
 )
 from ml_quest.check import stand_in_metric
-from ml_quest.handoff import training_of
+from ml_quest.handoff import LOSS_MONITORED, training_of
 from ml_quest.policy_skeleton import MONITOR_NAMES
 from ml_quest.problem import choice_fits, set_value
 from ml_quest.questions import METRIC_TITLES, REPORTED_BASELINE, TRAINED
@@ -47,6 +47,7 @@ RECORDED = {
     "uplift": {"loss", "qini"},
     "price": {"loss", "mae"},
     "policy": {"loss", "reward"},
+    "assembly": {"loss"},
 }
 
 # 型ごとの問題と代わりの指標 (その他の指標のテストの組と, 画像を読む
@@ -56,13 +57,13 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
     ("image", lambda: example_problem("図形の写真の仕分け (自前の学習)"),
      "accuracy"),
     ("move", lambda: move_problem(), "mae"),
+    ("speech", lambda: speech_problem(), "loss"),
 ]
 
 # 書き出せる雛形が無い組 (役割と正解の種類) と, その理由. 指標の表で
 # この組に合う行は, 確かめる組 (TYPE_CASES) に無くてよい. 雛形の無い組
 # に合う行がここに無ければ, テストが落ちる
 NO_SKELETON = {
-    ("predict", "text"): "文を予測する雛形が無い",
     ("predict", "point_labels"): "点ごとのクラスを予測する雛形が無い",
     ("predict", "boxes"): "バウンディングボックスを予測する雛形が無い",
     ("predict", "position"): "座標を予測する雛形が無い",
@@ -102,6 +103,54 @@ def move_problem() -> dict:
     problem = answer(problem, f"{PART}.target.frame", "robot")
 
     return problem
+
+
+def speech_problem() -> dict:
+    """
+    総菜の例を, 音声から文を出す問題 (型 assembly) にした問題の設定を作る
+    関数 (データは入れず, 読み込みの名前だけを書く)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        書き出せる問題の設定 (最良を選ぶ指標は CER)
+    """
+    # 正解の文の列を使えるデータの列に足してから答える
+    problem = example_problem("総菜を作る量")
+    columns = [*get_value(problem, "information.columns"), "text"]
+    for key, value in (("information.columns", columns),
+                       (f"{PART}.target.kind", "text"),
+                       (f"{PART}.output", "text"),
+                       (f"{PART}.evaluation.metric", "cer")):
+        problem = answer(problem, key, value)
+    set_value(problem, "data.loader", "audio_folder")
+    problem = answer(problem, f"{PART}.target.column", "text")
+
+    return problem
+
+
+def monitored(metric: str) -> str:
+    """
+    最良を選ぶ指標から, 学習で監視する名前を返す関数
+
+    Parameters
+    ----------
+    metric: str
+        最良を選ぶ指標
+
+    Returns
+    ----------
+    name: str
+        監視する名前 (RMSE は二乗誤差の mse, 生成して数える指標は loss)
+    """
+    name = ("mse" if metric == "rmse"
+            else "loss" if metric in LOSS_MONITORED else metric)
+
+    return name
 
 
 def fitting_metrics(problem: dict) -> list[str]:
@@ -238,7 +287,7 @@ def test_metric_recorded(
     assert project_error(problem) is None, label
     assert training_of(problem)["metric"] == metric
     name = assert_recorded(problem, tmp_path / "project")
-    assert name == ("mse" if metric == "rmse" else metric)
+    assert name == monitored(metric)
 
 
 @pytest.mark.parametrize("label, make, stand_in", TYPE_CASES,
@@ -270,7 +319,9 @@ def test_stand_in_recorded(
     assert stand_in_metric(problem) == stand_in
     assert stand_in in fitting_metrics(make()), label
     assert training_of(problem)["metric"] == stand_in
-    assert assert_recorded(problem, tmp_path / "project") == stand_in
+    assert assert_recorded(problem, tmp_path / "project") == monitored(
+        stand_in
+    )
 
 
 def test_metric_types_covered() -> None:
@@ -522,7 +573,7 @@ def test_unrecorded_metric_readme() -> None:
     ("pass_rate", "要件を満たした割合は書き出す"),
     ("success_rate", "成功の基準を成功率で書いていると"),
     ("chamfer", "成功の基準を Chamfer 距離で書いていると"),
-    ("cer", "CER は書き出す"),
+    ("bleu", "BLEU は書き出す"),
 ])
 def test_unrecorded_warning_spacing(metric: str, words: str) -> None:
     """

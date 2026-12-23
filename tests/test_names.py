@@ -514,8 +514,12 @@ def test_modelcontrol_width_names_match():
     """
     from ml_quest.contract import WIDTH_LABELS
 
+    # 語彙の数は既製の重みで決まり, 同梱の例の書き換える引数に無い
     templates = pytest.importorskip("ml_modelcontrol.templates")
     for key, label in WIDTH_LABELS.items():
+        if key == "vocabulary":
+            assert key not in templates.ARG_NAMES
+            continue
         assert templates.ARG_NAMES[key] == label
 
 

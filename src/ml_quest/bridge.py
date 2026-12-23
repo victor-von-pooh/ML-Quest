@@ -5,17 +5,17 @@ from typing import Any, Optional
 from ml_quest.check import (
     check_group, finding, is_anomaly_part, is_column_part, is_demand_part,
     is_generate_part, is_group_part, is_items_part, is_policy_part,
-    is_price_part, is_uplift_part, undecided_columns
+    is_price_part, is_uplift_part, split_errors, undecided_columns
 )
 from ml_quest.data import EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
-    EXAMPLE_ITEM_STEPS, column_model_example, export_split, export_stages,
-    project_of
+    EXAMPLE_ITEM_STEPS, assembly_of, build_stages, column_model_example,
+    export_split, export_stages, no_ml_message, project_of
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    active_value, answer, data_location, get_value, set_value,
+    active_value, answer, data_location, get_value, questions, set_value,
     upgrade_problem
 )
 from ml_quest.questions import DEMAND_HORIZON, PART, SPLIT_NAMES, SPLITS
@@ -23,6 +23,25 @@ from ml_quest.questions import DEMAND_HORIZON, PART, SPLIT_NAMES, SPLITS
 # レシピの分割の割合の既定値 (データの分析の段階で変えられる)
 VALID_RATIO = 0.15
 TEST_RATIO = 0.15
+
+# 正解が文のレシピの下書きで, 正解の文を番号にする手順 (ML-EDA の
+# target_steps). 既製の Whisper の tiny の tokenizer で, 並びの長さは
+# 既定の 128. 言語と課題は書かず (tokenizer の既定), 通知で書き方を伝える
+TEXT_TARGET_STEPS = [
+    {"op": "pretrained_tokenizer", "model": "openai/whisper-tiny",
+     "length": 128},
+]
+
+# 正解が文の問題の役割 (正解の種類「文」を選べる役割)
+TEXT_ROLES = ("predict", "generate")
+
+# 正解が文の問題の通知 (正解の文の列が決まっていないときと, 正解の文の
+# 手順を下書きに入れないとき)
+TEXT_TARGET_NOTE = ("正解の文の列が決まっていません。データの分析の段階で、"
+                    "正解の文の列を目的変数に選んでください。")
+TEXT_STEP_NOTE = ("正解の文は、文を出す既製のモデルの tokenizer で番号の並び"
+                  "にします。データの分析の段階で、正解の文の手順 "
+                  "(pretrained_tokenizer) を足してください。")
 
 # 列の予測のレシピの下書きで, 最後に数の列を標準化するタスク
 STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
@@ -116,15 +135,74 @@ def require_column_part(problem: dict, purpose: str) -> None:
     if not is_column_part(problem) and not is_items_part(problem) and (
         not is_generate_part(problem) and not is_anomaly_part(problem)
         and not is_uplift_part(problem) and not is_price_part(problem)
-        and not is_demand_part(problem)
+        and not is_demand_part(problem) and not is_text_target(problem)
     ):
         raise ValueError(
             f"{purpose}を使えるのは、次の場合だけです: 「予測する」で正解の"
-            "種類が表の列、画像の領域、点群、異常、予測期間の需要の場合。"
-            "「生成する」で正解の種類が画像か表の場合。「効果を見積もる」で、今"
-            "ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と正解の"
-            "種類はまだ扱えません)。"
+            "種類が表の列、画像の領域、点群、異常、予測期間の需要、文の場合。"
+            "「生成する」で正解の種類が画像、表、文の場合。「効果を見積もる」"
+            "で、今ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と"
+            "正解の種類はまだ扱えません)。"
         )
+
+
+def is_text_target(problem: dict) -> bool:
+    """
+    正解が文の問題 (役割が予測か生成で, 正解の種類が文) かを返す関数
+
+    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
+    段階は, 雛形の無い組でも正解の文の手順を組めるため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2 以降)
+
+    Returns
+    ----------
+    text: bool
+        正解が文の問題なら True
+    """
+    # 役割と正解の種類の答え (要らない問いの古い答えは除く)
+    role = active_value(problem, f"{PART}.role")
+    kind = active_value(problem, f"{PART}.target.kind")
+    text = role in TEXT_ROLES and kind == "text"
+
+    return text
+
+
+def text_stages(problem: dict) -> tuple[dict, list[str]]:
+    """
+    正解が文の問題の後ろの段階ごとの値と, 確認の error の文を返す関数
+
+    他の役割と違い, 骨組みを組めない error でも止めず通知にする. 正解の
+    文の手順はデータの分析の段階で組むので, 問題の設定が途中でも始められる
+    ようにするため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3)
+
+    Returns
+    ----------
+    found: tuple[dict, list[str]]
+        handoff と同じ形の値と, 通知の文の並び
+
+    Raises
+    ----------
+    ValueError
+        機械学習を使わない場合
+    """
+    # 全ての error を通知にする (画面に出す文なので問いの id は入れない)
+    if get_value(problem, "ml.use") is not True:
+        raise ValueError(no_ml_message(problem))
+    blocking, exportable = split_errors(problem)
+    notes = [f"問題に直すところが残っています: {item['message']}"
+             for item in [*blocking, *exportable]]
+    found = (build_stages(problem), notes)
+
+    return found
 
 
 def recipe_from(problem: dict) -> dict:
@@ -156,12 +234,15 @@ def recipe_from(problem: dict) -> dict:
     # 骨組みの書き出しと同じく止めずに通知を出す. バージョン 1 は先にバージョン 2 へ移行)
     problem = upgrade_problem(problem)
     require_single(problem, "レシピの下書き")
-    stages, exportable = export_stages(problem)
+    if is_text_target(problem):
+        stages, remaining = text_stages(problem)
+    else:
+        stages, exportable = export_stages(problem)
+        # 画面に出す文なので問いの id は入れない (message に問いの題がある)
+        remaining = [f"問題に直すところが残っています: {item['message']}"
+                     for item in exportable]
     require_column_part(problem, "レシピの下書き")
     data = stages["data"]
-    # 画面に出す文なので問いの id は入れない (message に問いの題がある)
-    remaining = [f"問題に直すところが残っています: {item['message']}"
-                 for item in exportable]
     if is_items_part(problem):
         start = {"load": load_of(data), "recipe": None,
                  "export": export_from(problem, data), "notes": []}
@@ -181,7 +262,8 @@ def recipe_from(problem: dict) -> dict:
             and not is_anomaly_part(problem)
             and not is_uplift_part(problem)
             and not is_price_part(problem)
-            and not is_demand_part(problem)]
+            and not is_demand_part(problem)
+            and not is_text_target(problem)]
     elif is_generate_part(problem):
         recipe = generate_recipe(
             active_value(problem, f"{PART}.target.kind"), notes
@@ -194,6 +276,9 @@ def recipe_from(problem: dict) -> dict:
         recipe = price_recipe(data, notes)
     elif is_demand_part(problem):
         recipe = demand_recipe(data, notes)
+    elif is_text_target(problem):
+        recipe = text_recipe(data, stages["model"]["example"],
+                             assembly_of(problem) is not None, notes)
     else:
         recipe = skeleton_recipe(problem, data, notes)
 
@@ -453,6 +538,61 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     return recipe
 
 
+def text_recipe(
+    data: dict, example: Optional[str], drafted: bool, notes: list
+) -> dict:
+    """
+    正解が文の問題のレシピの雛形を作る関数
+
+    Parameters
+    ----------
+    data: dict
+        受け渡しのデータの分析の値
+    example: Optional[str]
+        勧める同梱の例 (受け渡しの model.example. 無ければ None)
+    drafted: bool
+        正解の文の手順を下書きに入れるか (書き出せる雛形の組で, 勧める
+        既製のモデルが決まる場合だけ)
+    notes: list
+        通知の文の並び (書き足す)
+
+    Returns
+    ----------
+    recipe: dict
+        ML-EDA のレシピ (正解の文の列, task: none, 除く列, 無作為の分割.
+        drafted なら勧める例の 1 件ごとの前処理と, 正解の文を番号にする
+        手順も). 正解の文の列が決まっていなければ target を書かない
+    """
+    # 除く列と分割. 正解の文は値をそのまま学ぶタスクでないので task: none
+    steps: list[dict] = []
+    if data["drop"]:
+        steps.append({"op": "drop_columns", "columns": list(data["drop"])})
+    split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
+             "seed": 0}
+    recipe = {"format_version": 1, "task": "none", "steps": steps,
+              "split": split}
+    if data["target"]:
+        recipe = {"format_version": 1, "target": data["target"],
+                  **recipe}
+    else:
+        notes.append(TEXT_TARGET_NOTE)
+    if not drafted:
+        notes.append(TEXT_STEP_NOTE)
+        return recipe
+
+    # 正解の文を番号にする手順 (語彙はモデルと同じ tokenizer)
+    recipe["target_steps"] = copy.deepcopy(TEXT_TARGET_STEPS)
+    if example in EXAMPLE_ITEM_STEPS:
+        recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
+    notes.append("正解の文は openai/whisper-tiny の tokenizer で番号にします。"
+                 "モデルの定義で文を出すノードと同じモデルにしてください。"
+                 "言語と課題を決めるなら、正解の文の手順に language "
+                 "(japanese など) と task (transcribe など) を足してください。"
+                 "長い文があれば並びの長さを増やしてください。")
+
+    return recipe
+
+
 def recipe_features(recipe: Optional[dict]) -> list[str]:
     """
     レシピの 1 件ごとの前処理から, 学習の環境に要る機能の名前を返す関数
@@ -465,13 +605,16 @@ def recipe_features(recipe: Optional[dict]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        既製のモデルの手順 (HUGGINGFACE_STEPS) があれば huggingface (ML-Found
-        の登録簿の名前). 無ければ空
+        1 件ごとの前処理か正解の文の手順に既製のモデルの手順
+        (HUGGINGFACE_STEPS) があれば huggingface (ML-Found の登録簿の
+        名前). 無ければ空
     """
-    # 手で書いたレシピの崩れた手順は見ない (書き出しで ML-EDA が止める)
-    steps = recipe.get("item_steps") if isinstance(recipe, dict) else None
-    if not isinstance(steps, list):
-        steps = []
+    # 1 件ごとの前処理と正解の文の手順. 手で書いたレシピの崩れた手順は
+    # 見ない (書き出しで ML-EDA が止める)
+    steps: list = []
+    for key in ("item_steps", "target_steps"):
+        found = recipe.get(key) if isinstance(recipe, dict) else None
+        steps += found if isinstance(found, list) else []
     ops = [step.get("op") for step in steps if isinstance(step, dict)]
     names = (["huggingface"] if any(op in HUGGINGFACE_STEPS for op in ops)
              else [])
@@ -767,6 +910,9 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     if is_demand_part(updated):
         result = apply_demand(updated, recipe)
         return result
+    if is_text_target(updated):
+        result = apply_text(updated, recipe)
+        return result
     changes = []
     old_target = get_value(updated, f"{PART}.target.column")
     task = recipe.get("task")
@@ -863,6 +1009,78 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
               "choices": []}
+
+    return result
+
+
+def apply_text(problem: dict, recipe: dict) -> dict:
+    """
+    正解が文の問題のレシピを問題の設定に反映する関数
+
+    正解の文の列は, 問題が目的変数を問うとき (音声から文を出す組) だけ
+    答えに反映する. 他はレシピの target に持つだけ
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 正解が文の問題. 写したもの)
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    result: dict
+        apply_recipe と同じ形 (選ぶ問いは無い)
+    """
+    # 目的変数を問うなら答えに反映し, 列の使い方から外す
+    changes = []
+    conflicts = []
+    key = f"{PART}.target.column"
+    target = recipe.get("target")
+    old_target = get_value(problem, key)
+    asked = any(item["id"] == key and item["applies"]
+                for item in questions(problem))
+    if asked and target and target != old_target:
+        problem = answer(problem, key, target)
+        for name in ("information.known", "information.unknown",
+                     "information.forbidden"):
+            names = [n for n in active_value(problem, name) or []
+                     if n != target]
+            problem = answer(problem, name, names or None)
+        changes.append(f"正解の文の列 (目的変数) を {target} に反映した")
+
+    # 正解の文の列, タスク, 正解の文の手順, 検証用の分割
+    if not target:
+        conflicts.append(finding("error", "data.recipe", TEXT_TARGET_NOTE))
+    elif target in recipe_columns(recipe)[0]:
+        conflicts.append(finding(
+            "error", "data.recipe",
+            f"レシピが正解の文の列 {target} を削除しています。削除する手順"
+            "から外してください。"
+        ))
+    if recipe.get("task") not in (None, "none"):
+        conflicts.append(finding(
+            "error", "data.recipe",
+            "正解が文の問題では、タスクを決めません (task: none にして"
+            "ください)。"
+        ))
+    steps = recipe.get("target_steps")
+    if not isinstance(steps, list) or not any(
+        isinstance(step, dict) and step.get("op") == "pretrained_tokenizer"
+        for step in steps
+    ):
+        conflicts.append(finding("warning", "data.recipe", TEXT_STEP_NOTE))
+    split = recipe.get("split")
+    split = split if isinstance(split, dict) else {}
+    if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
+        conflicts.append(finding(
+            "warning", "data.recipe",
+            "検証用の分割がありません。学習で最も良いモデルを選べないので、"
+            "検証用の割合を 0 より大きくしてください。"
+        ))
+    set_value(problem, "data.recipe", copy.deepcopy(recipe))
+    result = {"problem": problem, "changes": changes,
+              "conflicts": conflicts, "choices": []}
 
     return result
 

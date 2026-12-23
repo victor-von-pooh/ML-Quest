@@ -8,7 +8,8 @@ from typing import Optional
 
 # 出力の形ごとの枠. label は文書の呼び方, role は役割, outputs は問題の
 # 設定の出力の形, kinds は正解の種類 (問わない役割は空), skeletons は枠に
-# 入る今の型, condition は条件の入力 (文, 画像, 表の列) を受けるか
+# 入る今の型 (部品の組の型 assembly は, 出力の部品ごとに枠が決まるので
+# どの枠にも入れない), condition は条件の入力 (文, 画像, 表の列) を受けるか
 FRAMES = {
     "column": {
         "label": "列の予測", "role": "predict",
@@ -22,9 +23,10 @@ FRAMES = {
         "skeletons": ("items",), "condition": False,
     },
     "generate": {
-        "label": "生成", "role": "generate", "outputs": ("image", "table"),
-        "kinds": ("image", "table"), "skeletons": ("generate", "table"),
-        "condition": True,
+        "label": "生成", "role": "generate",
+        "outputs": ("image", "table", "text"),
+        "kinds": ("image", "table", "text"),
+        "skeletons": ("generate", "table"), "condition": True,
     },
     "rank": {
         "label": "ランキング", "role": "rank", "outputs": ("ranking",),
@@ -50,10 +52,12 @@ FRAMES = {
 METHOD_PARTS = {
     "scratch": {"methods": ("scratch",), "skeletons": None},
     "based": {"methods": ("head", "partial", "finetune"),
-              "skeletons": ("column",)},
+              "skeletons": ("column", "assembly")},
 }
 
-# 作り方の部品を差せる型の, 止める文に書く呼び方 (画面の文)
+# 作り方の部品を差せる型の, 止める文に書く呼び方 (画面の文). 型 assembly
+# は, 今の型の問題の止める文を変えないように書かない (型 assembly の問題は
+# 作り方の部品を差せるので, この文で止まらない)
 SKELETON_PLACES = {
     "column": "予測するで正解の種類が表の列",
 }
@@ -71,11 +75,64 @@ OUTPUT_PARTS = {
     "点群": ("items", "shape", "point_cloud", ("items",)),
     "画像のノイズの予測": ("generate", "image", "image", ("generate",)),
     "表のノイズの予測": ("generate", "table", "table", ("table",)),
+    "文": ("generate", "text", "text", ("assembly",)),
     "順位 (2 塔の点数)": ("rank", "ranking", None, ("rank",)),
     "グループ (埋め込み)": ("group", "cluster", None, ("group",)),
     "行動ごとの差": ("effect", "effect", None, ("uplift", "price")),
     "行動": ("act", "action", "action", ("policy",)),
 }
+
+# 1 件あたりの出力の形 (件数を除いた形). vector は (C) のベクトル 1 つ,
+# sequence は長さの軸と大きさの軸を持つ並び, grid は縦横 (と奥行き) の
+# 格子, set は順の無い N 個の集まり
+ITEM_SHAPES = ("vector", "sequence", "grid", "set")
+
+# 型 assembly で書き出す出力の部品の, 問題の設定で決まる名乗り (キーは
+# OUTPUT_PARTS のキー). id は識別子, role と inputs は受ける役割と入力の
+# 種類, shape は 1 件あたりの出力の形 (ITEM_SHAPES), width は最後の次元の
+# 大きさのキー. skeleton_type は, 役割, 出力の形, 正解の種類, 入力の種類が
+# ここに当たる問題を型 assembly にし, 受け渡しの assembly もここから作る.
+# 部品の名乗り (assembly_parts.py の ASSEMBLY_OUTPUTS) も同じ値を使う. 今の
+# 型が受ける組とは重ねない
+ASSEMBLY_PAIRS = {
+    "文": {"id": "text", "role": "predict", "inputs": ("audio",),
+           "shape": "sequence", "width": "vocabulary"},
+}
+
+
+def assembly_output(
+    role: object, output: object, kind: object, content: Optional[str]
+) -> Optional[str]:
+    """
+    答えの組を, 型 assembly で書き出す出力の部品の呼び方にする関数
+
+    Parameters
+    ----------
+    role: object
+        役割の答え
+    output: object
+        出力の形の答え
+    kind: object
+        正解の種類の答え
+    content: Optional[str]
+        入力の種類 (表と時系列とデータの無い問題は None で, table として
+        扱う)
+
+    Returns
+    ----------
+    name: Optional[str]
+        出力の部品の呼び方 (OUTPUT_PARTS のキー. 当たらなければ None)
+    """
+    # 出力の形と正解の種類は OUTPUT_PARTS, 役割と入力は ASSEMBLY_PAIRS
+    name = next(
+        (name for name, pair in ASSEMBLY_PAIRS.items()
+         if OUTPUT_PARTS[name][1:3] == (output, kind)
+         and pair["role"] == role
+         and (content or "table") in pair["inputs"]), None
+    )
+
+    return name
+
 
 # 無い部品のうち, 答えの値 1 つで止める部品 (選択肢には出すが, 差せる
 # 部品がまだ無い値). 値から, 部品を足す先の枠 (frame), 当たる軸 (role,
@@ -247,9 +304,10 @@ def method_places(method: str) -> str:
     places: str
         差せる型の呼び方 (SKELETON_PLACES) を「か」でつないだ言い方
     """
-    # 表の順のまま
+    # 表の順のまま (呼び方の無い型は除く)
     skeletons = METHOD_PARTS[method_part(method)]["skeletons"]
-    places = "か".join(SKELETON_PLACES[name] for name in skeletons)
+    places = "か".join(SKELETON_PLACES[name] for name in skeletons
+                       if name in SKELETON_PLACES)
 
     return places
 

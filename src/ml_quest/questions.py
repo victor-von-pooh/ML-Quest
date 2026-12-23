@@ -48,6 +48,17 @@ TRAINED = [USES_ML, {"any": [{"none": [item]} for item in DISTANCE]}]
 COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
                  {"id": f"{PART}.target.kind", "equals": "column"}]
 
+# 予測で, 正解が表の 1 列にある場合 (表の列と, 型 assembly の文の部品が
+# 受ける組) だけの問い. 文の部品の組は frames.py の ASSEMBLY_PAIRS (予測
+# する, 文, 文, 音声) と同じ. 音声は読み込みの名前で決まる
+COLUMN_OR_TEXT_TARGET = [
+    USES_ML, {"id": f"{PART}.role", "equals": "predict"},
+    {"any": [{"id": f"{PART}.target.kind", "equals": "column"},
+             {"all": [{"id": f"{PART}.target.kind", "equals": "text"},
+                      {"id": f"{PART}.output", "equals": "text"},
+                      {"id": "data.loader", "equals": "audio_folder"}]}]},
+]
+
 # 座標を当てる課題 (予測で, 正解の種類が座標か, 表の列で出力の形が座標か,
 # 表の列の回帰で行動の型が位置を決めて動かす) の場合だけの問い
 POSITION_TARGET = [
@@ -752,7 +763,7 @@ METRICS = [
      "figures": [],
      "note": "読み取った文を正解の文に直すのに要る文字の挿入、削除、"
              "置き換えの数を、正解の文字数で割った値。",
-     "fits": [{"role": "predict", "kinds": ["text"], "recorded": False}]},
+     "fits": [{"role": "predict", "kinds": ["text"]}]},
     {"value": "bleu", "label": metric_label("bleu", "大きいほど良い"),
      "better": "higher",
      "range": {"low": 0, "high": 100},
@@ -1424,8 +1435,8 @@ QUESTIONS: list[dict[str, Any]] = [
              "予測、対象を選ぶか振り分けるなら分類。"},
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
-     "when": COLUMN_TARGET, "title": "目的変数はどれですか",
-     "help": "予測する値の列。"},
+     "when": COLUMN_OR_TEXT_TARGET, "title": "目的変数はどれですか",
+     "help": "予測する値の列。正解の種類が文なら、正解の文の列。"},
     {"id": f"{PART}.target.extra", "section": 5, "kind": "columns",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task",
