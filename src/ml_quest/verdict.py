@@ -248,6 +248,21 @@ CHOSEN_TITLES: dict[VerdictLevel, str] = {
 # 入れると, 相手が増えたときに文の形が崩れるため)
 HARDEST_NOTE = "比べた相手のうち、最も手強い相手と比べた結果です。"
 
+# 判定の表で, 常に同じ値を返す相手でない相手とも比べたときに,
+# HARDEST_NOTE の代わりに足す文. {name} には色を決めた相手の呼び方を
+# 入れる. 比べた相手を並べた文 (CHOSEN_COMPARED) と同じ呼び方にし, どの
+# 相手で色が決まったかを読めるようにする
+HARDEST_NAMED = "比べた相手のうち、最も手強かったのは{name}です。"
+
+# 1 件ごとの数が文の誤った文字の数になる指標. 判定の表にこの指標の行が
+# あれば, 判定の文は行の代わりに件で数え, 誤差の代わりに誤った文字の数で
+# 言う (文の出力の 1 件は表の 1 行ではなく, 文の誤りを誤差とは呼ばないため)
+CHARACTER_METRICS = ("cer",)
+
+# 正解の列が 2 つ以上で全て緑のときの文の終わり (画面はこの文の後に列ごと
+# の結果を並べるので, 判定の文に足す文はこの文の前に入れる)
+COLUMNS_FOLLOW = "列ごとの結果は次のとおりです。"
+
 # 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
 # (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
 DIFF_SPLITS: tuple[tuple[str, str], ...] = (
@@ -328,6 +343,7 @@ NOT_RECORDED = (
 BAD_SHAPE = "判定に使う数の形が違います。"
 NO_ROWS = "評価の行が 0 行です。"
 NO_DIFFERENCE = "全ての行で誤差が同じです。"
+NO_CHARACTER_DIFFERENCE = "全ての件で誤った文字の数が同じです。"
 UNREADABLE = "評価を読めませんでした。"
 TOO_LARGE = "判定に使う数が大きすぎます。"
 
@@ -691,7 +707,8 @@ def judge_classification(
 
 def judge_regression(
     n: int, better: int, worse: int, split: str,
-    answer: Optional[str] = None, name: Optional[str] = None
+    answer: Optional[str] = None, name: Optional[str] = None,
+    characters: bool = False
 ) -> Verdict:
     """
     回帰の行ごとの絶対誤差を, 常に平均値を返すモデルと符号検定で比べて判定
@@ -712,6 +729,9 @@ def judge_regression(
     name: Optional[str] = None
         比べる相手の名前 (「常に中央値 (0) を返すモデル」のような, 「より」
         の前に置く名詞の句. 無ければ常に平均値を返すモデル)
+    characters: bool = False
+        1 件ごとの数が文の誤った文字の数なら真 (文を, 行の代わりに件で
+        数え, 誤差の代わりに誤った文字の数で言う)
 
     Returns
     ----------
@@ -727,7 +747,8 @@ def judge_regression(
         return unknown(TOO_LARGE)
     m = better + worse
     if m <= 0:
-        return unknown(NO_DIFFERENCE)
+        return unknown(NO_CHARACTER_DIFFERENCE if characters
+                       else NO_DIFFERENCE)
 
     # 符号検定 (差の無い行は除く)
     upper, lower = binomial_tails(better, m, 0.5)
@@ -738,10 +759,17 @@ def judge_regression(
     mean = f"常に平均値 ({answer}) " if answer is not None else "常に平均値"
     rival = particle_ready(name if name is not None
                            else f"{mean}を返すモデル")
-    text = (
-        f"{SPLIT_LABELS[split]}の {n:,} 行のうち、{rival}より誤差が"
-        f"小さい行が {better:,} 行、大きい行が {worse:,} 行でした。"
-    )
+    if characters:
+        text = (
+            f"{SPLIT_LABELS[split]}の {n:,} 件のうち、{rival}より誤った"
+            f"文字の数が少ない件が {better:,} 件、多い件が {worse:,} 件"
+            "でした。"
+        )
+    else:
+        text = (
+            f"{SPLIT_LABELS[split]}の {n:,} 行のうち、{rival}より誤差が"
+            f"小さい行が {better:,} 行、大きい行が {worse:,} 行でした。"
+        )
     verdict = judged(level, text, p_value, split, n)
 
     return verdict
@@ -887,7 +915,9 @@ def count_of(row: dict[str, Any], column: str) -> Optional[int]:
     return count
 
 
-def verdict_from_row(row: dict[str, Any], split: str) -> Verdict:
+def verdict_from_row(
+    row: dict[str, Any], split: str, characters: bool = False
+) -> Verdict:
     """
     判定の数を書いた評価の 1 行から判定する関数
 
@@ -899,6 +929,9 @@ def verdict_from_row(row: dict[str, Any], split: str) -> Verdict:
         trivial_error. 任意で相手の名前 trivial_name)
     split: str
         使った分割 (test か valid)
+    characters: bool = False
+        回帰の better_rows と worse_rows が, 誤った文字の数で文ごとに
+        比べた数なら真 (judge_regression の characters)
 
     Returns
     ----------
@@ -947,7 +980,9 @@ def verdict_from_row(row: dict[str, Any], split: str) -> Verdict:
     worse = count_of(row, "worse_rows")
     if better is None or worse is None or better + worse > n:
         return unknown(BAD_SHAPE)
-    verdict = judge_regression(n, better, worse, split, answer, name)
+    verdict = judge_regression(
+        n, better, worse, split, answer, name, characters
+    )
 
     return verdict
 
@@ -1019,7 +1054,9 @@ def trivial_verdict(
         表の判定 (table_verdict). 今のやり方と比べなかったことの評価が
         あれば, 文に untested_note を足し, 見出しを UNTESTED_TITLES にする
         (常に同じ値を返す相手でない相手もあれば, 比べた相手を並べた文と
-        CHOSEN_TITLES. compared_rivals). 表の形が違えば判定できない
+        CHOSEN_TITLES. compared_rivals). 常に同じ値を返す相手でない相手が
+        あれば, 評価が無くても比べた相手を並べた文を足し, 最も手強い相手を
+        呼び方で言う (named_rivals). 表の形が違えば判定できない
     """
     if (
         evaluation.kind != "table" or evaluation.total_rows < 1
@@ -1030,9 +1067,86 @@ def trivial_verdict(
     compared, titles = compared_rivals(
         decided, chosen, UNTESTED_COMPARED, UNTESTED_TITLES, UNTESTED_RIVAL
     )
+    if compared != UNTESTED_COMPARED:
+        untested = untested_note(
+            by_name.get(UNTESTED_EVALUATION), split, compared
+        )
+        judged = named_rivals(judged, chosen, compared, untested is None)
     verdict = with_untested(judged, by_name, split, compared, titles)
 
     return verdict
+
+
+def named_rivals(
+    verdict: Verdict, chosen: list[dict[str, Any]], compared: str,
+    listing: bool
+) -> Verdict:
+    """
+    常に同じ値を返す相手でない相手とも比べた判定の文で, 最も手強い相手を
+    呼び方で言い, 比べた相手を並べた文を足す関数
+
+    今のやり方と比べなかったことの評価が無い実験 (部品の組の文の出力など)
+    でも, 微調整の前のモデルなどと比べたことと, どの相手で色が決まったか
+    を文から読めるようにする
+
+    Parameters
+    ----------
+    verdict: Verdict
+        判定の表の判定 (table_judgment)
+    chosen: list[dict[str, Any]]
+        色を決めた行 (table_judgment)
+    compared: str
+        比べた相手を全て並べた文 (compared_rivals の CHOSEN_COMPARED)
+    listing: bool
+        compared を文に足すなら真 (今のやり方と比べなかったことの評価が
+        あれば, with_untested が足すので偽)
+
+    Returns
+    ----------
+    named: Verdict
+        文の HARDEST_NOTE を, 色を決めた相手の呼び方を入れた
+        HARDEST_NAMED に替え, listing が真なら compared を足した判定.
+        判定できなければそのまま
+    """
+    named = verdict
+    if verdict.level == "unknown" or not verdict.text:
+        return named
+    text = verdict.text
+    names, _ = rival_names(chosen, UNTESTED_RIVAL)
+    if names and HARDEST_NOTE in text:
+        text = text.replace(HARDEST_NOTE, HARDEST_NAMED.format(
+            name="と、".join(names)
+        ))
+    if listing:
+        text = with_note(text, compared)
+    named = replace(verdict, text=text)
+
+    return named
+
+
+def with_note(text: str, note: str) -> str:
+    """
+    判定の文に文を足す関数
+
+    Parameters
+    ----------
+    text: str
+        判定の文
+    note: str
+        足す文
+
+    Returns
+    ----------
+    added: str
+        text の後に note を足した文. text が COLUMNS_FOLLOW で終われば,
+        その前に note を入れる (列ごとの結果を並べる前置きを最後に残すため)
+    """
+    if text.endswith(COLUMNS_FOLLOW):
+        added = f"{text[:-len(COLUMNS_FOLLOW)]}{note}{COLUMNS_FOLLOW}"
+    else:
+        added = text + note
+
+    return added
 
 
 def compared_rivals(
@@ -1195,7 +1309,7 @@ def with_untested(
     note = untested_note(by_name.get(UNTESTED_EVALUATION), split, compared)
     added = verdict
     if note and verdict.level != "unknown" and verdict.text:
-        added = replace(verdict, text=verdict.text + note)
+        added = replace(verdict, text=with_note(verdict.text, note))
         if added.title == TITLES[added.level]:
             added = replace(added, title=titles[added.level])
 
@@ -1538,7 +1652,7 @@ def hardest(rows: list[dict[str, Any]], split: str) -> Verdict:
 
 
 def hardest_judgment(
-    rows: list[dict[str, Any]], split: str
+    rows: list[dict[str, Any]], split: str, characters: bool = False
 ) -> tuple[Verdict, Optional[dict[str, Any]]]:
     """
     比べる相手ごとの行から, 最も手強い相手との判定と, その行を選ぶ関数
@@ -1553,6 +1667,9 @@ def hardest_judgment(
         判定の数を書いた評価の行 (1 行が 1 つの比べる相手. 1 行以上)
     split: str
         使った分割 (test か valid)
+    characters: bool = False
+        回帰の行が誤った文字の数で文ごとに比べた数なら真
+        (verdict_from_row の characters)
 
     Returns
     ----------
@@ -1561,7 +1678,8 @@ def hardest_judgment(
         判定と None. 判定できた相手が 2 つ以上なら, 文に HARDEST_NOTE を
         添える
     """
-    pairs = [(row, verdict_from_row(row, split)) for row in rows]
+    pairs = [(row, verdict_from_row(row, split, characters))
+             for row in rows]
     judged_rows = [pair for pair in pairs if pair[1].level != "unknown"]
     if not judged_rows:
         return pairs[0][1], None
@@ -1975,12 +2093,14 @@ def single_column_text(
     text: str
         モデルの値と最も手強い相手の値を入れた文
     """
-    # モデルの値の文
+    # モデルの値の文 (文の誤った文字の数で数える指標は件で数える)
     label = spaced(column.metric_name)
     rival = particle_ready(column.trivial_name)
     shown = f"{column.trivial_value:.4g}"
+    unit = "件" if column.metric in CHARACTER_METRICS else "行"
+    count_text = f"{column.rows:,} {unit}"
     text = (
-        f"{SPLIT_LABELS[split]}の {column.rows:,} 行で、問題の設定で選んだ"
+        f"{SPLIT_LABELS[split]}の {count_text}で、問題の設定で選んだ"
         f"{label}は {column.value:.4g} でした。"
     )
 
@@ -1992,7 +2112,7 @@ def single_column_text(
         return text
 
     # 相手の値の文
-    text += f"同じ {column.rows:,} 行で、"
+    text += f"同じ {count_text}で、"
     if column.level == "good":
         text += f"この値は、{rival}の {shown} より良い値です。"
     elif column.level == "bad":
@@ -2027,9 +2147,10 @@ def many_columns_text(
         見るように促す文)
     """
     label = spaced(columns[0].metric_name)
+    unit = "件" if columns[0].metric in CHARACTER_METRICS else "行"
     text = (
-        f"{SPLIT_LABELS[split]}の {rows:,} 行で、問題の設定で選んだ{label}"
-        "を列ごとに比べました。"
+        f"{SPLIT_LABELS[split]}の {rows:,} {unit}で、問題の設定で選んだ"
+        f"{label}を列ごとに比べました。"
     )
     lines: list[str] = []
     for column in columns:
@@ -2044,7 +2165,7 @@ def many_columns_text(
             lines.append(f"{column.column} は、{rival}より悪い値です。")
         else:
             lines.append(f"{column.column} は、{rival}と差があるとは言えません。")
-    text += "".join(lines) or "列ごとの結果は次のとおりです。"
+    text += "".join(lines) or COLUMNS_FOLLOW
 
     return text
 
@@ -2259,11 +2380,13 @@ def table_judgment(
         平均のある行に MIN_METRIC_ROWS 未満の行がある, 検定できる列が無い)
         は metric の無い行の最も手強い相手との判定 (hardest_judgment). この
         2 つでは, 比べた行は metric の無い行, 色を決めた行は最も手強い相手
-        の行
+        の行. 指標が CHARACTER_METRICS の行があれば, metric の無い行の文は
+        件と誤った文字の数で言う
     """
     # metric の無い行の判定 (前の表と, 選んだ指標で判定できない場合)
     plain = [row for row in rows if not present(row, "metric")]
-    old, old_row = (hardest_judgment(plain, split) if plain
+    characters = any(row.get("metric") in CHARACTER_METRICS for row in rows)
+    old, old_row = (hardest_judgment(plain, split, characters) if plain
                     else (unknown(BAD_SHAPE), None))
     old_found = (old, plain, [old_row] if old_row is not None else [])
     entries = metric_rows_of(rows)
