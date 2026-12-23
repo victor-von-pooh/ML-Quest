@@ -2333,6 +2333,8 @@ PRETRAINED_SOURCES = {
     "tokenizer": ("pretrained_tokenizer", "文を番号にした tokenizer の手順"),
     "feature_extractor": ("pretrained_feature_extractor",
                           "音声から特徴を取り出す手順"),
+    "image_processor": ("pretrained_image_processor",
+                        "画像をモデルの入力の形にする手順"),
 }
 
 # 出力先を作る前に見つけた, 止めずに train.log に残す文. train.log は実験を
@@ -2440,7 +2442,7 @@ def recipe_problem(
     index: int
         データセットの入力の順の番号 (定義の入力の同じ順の名前と組にする)
     key: str
-        ML-EDA の model_inputs の入力の鍵 (tokenizer か feature_extractor)
+        ML-EDA の model_inputs の入力の鍵 (PRETRAINED_SOURCES のキー)
     source: dict
         その鍵の値 (model と revision)
     based: list[str]
@@ -4712,7 +4714,8 @@ def based_lines(problem: dict) -> list[str]:
         "音声はデータの分析の段階で, 既製の重みと同じモデルの特徴の抽出 "
         "`pretrained_feature_extractor` を通す)",
         "    - train.py は, 出力先を作る前に, データセットのレシピの "
-        "`pretrained_tokenizer` と `pretrained_feature_extractor` のモデルの"
+        "`pretrained_tokenizer`, `pretrained_feature_extractor`, "
+        "`pretrained_image_processor` のモデルの"
         "名前とバージョンを, 入力につながる既製の重みを読むノードの "
         "`model_name` と `revision` と比べる. 名前が違えば止まる. バージョン"
         "は, どちらもコミットのハッシュなら違えば止まる. どちらか一方でも"

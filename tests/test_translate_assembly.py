@@ -271,10 +271,10 @@ def test_translate_problem_is_assembly(tmp_path: Path) -> None:
             "exec")
 
 
-def test_text_pair_needs_text_or_audio(tmp_path: Path) -> None:
+def test_text_pair_needs_content(tmp_path: Path) -> None:
     """
-    正解の文の列の問いが, 文の部品が受ける入力の種類 (音声と文) になる
-    データのときだけ出ることを確かめる関数
+    正解の文の列の問いが, 文の部品が受ける入力の種類 (音声, 文, 画像) に
+    なるデータのときだけ出ることを確かめる関数
 
     Parameters
     ----------
@@ -285,11 +285,12 @@ def test_text_pair_needs_text_or_audio(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 読み込みの名前を替える (画像は文の部品が受けない. 読み込みの無い表は
+    # 読み込みの名前を替える (点群は文の部品が受けない. 読み込みの無い表は
     # 文の列が無ければ問わない)
     problem = translate_problem(tmp_path)
     for loader, asked in [("text_lines", True), ("audio_folder", True),
-                          ("image_folder", False), (None, False)]:
+                          ("image_folder", True), ("pointcloud", False),
+                          (None, False)]:
         changed = copy.deepcopy(problem)
         set_value(changed, "data.loader", loader)
         assert target_asked(changed) == asked, loader
