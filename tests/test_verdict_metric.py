@@ -149,6 +149,8 @@ def test_umbrella_first_stage() -> None:
     assert verdict.text == (
         "テスト用の 547 行で、問題の設定で選んだ MAE を列ごとに比べました。"
         "temp_mean は、今のやり方 (前の日と同じ) と差があるとは言えません。"
+        "この判定は、常に同じ値を返すモデルと、今のやり方 (前の日と同じ) と"
+        "だけ比べています。"
     )
     assert verdict.chance == "temp_mean の差が偶然で起きる見込み: 10 回に 1 回ほど。"
     assert verdict.p_value == pytest.approx(0.088, abs=1e-3)
@@ -357,7 +359,8 @@ def test_old_table_unchanged_and_reported_rows() -> None:
     assert verdict.text == (
         "テスト用の 100 行で、問題の設定で選んだ MAE は 2 でした。"
         "今のやり方 (1.5) より悪い値です。今のやり方の値は別のデータで"
-        "数えたので、目安です。"
+        "数えたので、目安です。この判定は、常に同じ値を返すモデルと、"
+        "今のやり方とだけ比べています。"
     )
 
     # 同じ値なら「同じ値です」
@@ -551,3 +554,175 @@ def test_column_label() -> None:
     # 緑でないか, small が True でなければ判定の語のまま
     assert column_label("unclear", True, 0.1) == "差がはっきりしない"
     assert column_label("good", "true", 0.1) == "上回る"
+
+
+def transcription_rows(rows: int) -> list[dict[str, Any]]:
+    """
+    文字起こしの判定の表 (部品の組の文の出力) の行を作る関数
+
+    Parameters
+    ----------
+    rows: int
+        件の数 (4 以上)
+
+    Returns
+    ----------
+    found: list[dict[str, Any]]
+        常に同じ文を返すモデルと微調整の前のモデルの, 誤った文字の数で
+        文ごとに比べた行と CER の行
+    """
+    constant = "常に学習用で最も多い文「low」を返すモデル"
+    before = "微調整の前の既製のモデル (whisper: tiny)"
+    found = [
+        {"rows": rows, "better_rows": 0, "worse_rows": rows,
+         "trivial_answer": "low", "trivial_name": constant,
+         "trivial_kind": "constant"},
+        {"rows": rows, "better_rows": 1, "worse_rows": rows - 2,
+         "trivial_answer": None, "trivial_name": before,
+         "trivial_kind": "before"},
+        {**metric_row("text", 0.9, 0.5, constant, 1.0, rows, "cer", "CER"),
+         "diff_mean": 3.0, "trivial_kind": "constant"},
+        {**metric_row("text", 0.9, 0.8, before, 1.0, rows, "cer", "CER"),
+         "diff_mean": 1.0, "trivial_kind": "before"},
+    ]
+
+    return found
+
+
+def test_transcription_text() -> None:
+    """
+    文字起こしの判定の文が, 件と誤った文字の数で数え, 比べた相手と最も
+    手強い相手を呼び方で言うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 件が 30 より少なければ, 誤った文字の数で文ごとに比べた行で判定
+    verdict = judge(transcription_rows(4))
+    assert verdict.level == "unclear"
+    assert verdict.title == "比べる相手と差があるとは言えません"
+    assert verdict.text == (
+        "テスト用の 4 件のうち、常に学習用で最も多い文「low」を返すモデル"
+        "より誤った文字の数が少ない件が 0 件、多い件が 4 件でした。"
+        "比べた相手のうち、最も手強かったのは常に同じ値を返すモデルです。"
+        "この判定は、常に同じ値を返すモデルと、微調整の前のモデルとだけ"
+        "比べています。"
+    )
+
+    # 全ての件で同じなら, 誤った文字の数が同じことを理由に判定しない
+    rows = transcription_rows(4)
+    same = [{**rows[0], "better_rows": 0, "worse_rows": 0}, rows[2]]
+    assert judge(same).reason == "全ての件で誤った文字の数が同じです。"
+
+    # 件が 30 以上なら CER の行で判定し, 件で数える
+    verdict = judge(transcription_rows(40))
+    assert verdict.level == "bad"
+    assert verdict.text == (
+        "テスト用の 40 件で、問題の設定で選んだ CER は 0.9 でした。"
+        "同じ 40 件で、この値は、常に学習用で最も多い文「low」を返すモデル"
+        "の 0.5 より悪い値です。比べた相手のうち、最も手強かったのは常に"
+        "同じ値を返すモデルです。この判定は、常に同じ値を返すモデルと、"
+        "微調整の前のモデルとだけ比べています。"
+    )
+
+    # 色を決めた相手が微調整の前のモデルなら, その呼び方で言う
+    rows = transcription_rows(4)
+    rows[0] = {**rows[0], "better_rows": 4, "worse_rows": 0}
+    verdict = judge(rows)
+    assert verdict.text is not None
+    assert verdict.text.startswith(
+        "テスト用の 4 件のうち、微調整の前の既製のモデル (whisper: tiny) より"
+    )
+    assert "最も手強かったのは微調整の前のモデルです。" in verdict.text
+
+
+def test_compared_before_columns_follow() -> None:
+    """
+    全ての列が緑で列ごとの結果を並べるときは, 比べた相手を並べた文を
+    前置きの前に入れることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [row for row in umbrella_rows() if row.get("column") != "temp_mean"]
+    verdict = judge(rows)
+    assert verdict.text == (
+        "テスト用の 547 行で、問題の設定で選んだ MAE を列ごとに比べました。"
+        "この判定は、常に同じ値を返すモデルと、今のやり方 (前の日と同じ) と"
+        "だけ比べています。列ごとの結果は次のとおりです。"
+    )
+
+
+def test_compared_only_judged_rivals() -> None:
+    """
+    比べた相手を並べる文が, 判定できた相手だけを並べることと, 名前のまま
+    並べる相手の空白の付け方が並べる文とそろうことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 微調整の前のモデルと全ての件で差が無ければ, その相手は並べない
+    rows = transcription_rows(4)
+    rows[1] = {**rows[1], "better_rows": 0, "worse_rows": 0}
+    verdict = judge(rows)
+    assert verdict.text == (
+        "テスト用の 4 件のうち、常に学習用で最も多い文「low」を返すモデル"
+        "より誤った文字の数が少ない件が 0 件、多い件が 4 件でした。"
+    )
+
+    # 今のやり方と比べなかったことの評価があっても同じ決まり
+    columns = list(dict.fromkeys(column for row in rows for column in row))
+    table = Evaluation(
+        name="trivial_test", split="test", kind="table",
+        rows=[{column: row.get(column) for column in columns}
+              for row in rows],
+        total_rows=len(rows), columns=columns
+    )
+    untested = Evaluation(
+        name="current_untested", split="test", kind="table",
+        rows=[{"name": "", "question": "", "reason": "答えていない"}],
+        total_rows=1, columns=["name", "question", "reason"]
+    )
+    found = verdict_of([table, untested])
+    assert found.text is not None
+    assert found.text.endswith(
+        "この判定は、学習用のデータから作った、常に同じ値を返すモデルと"
+        "だけ比べています。"
+    )
+
+    # 選んだ指標の行で, 検定できなかった列の相手は並べない
+    plain = [
+        row for row in umbrella_rows() if row.get("column") != "temp_mean"
+    ]
+    broken = metric_row("temp_mean", 2.0, 2.5, "手作りの規則", None)
+    broken["diff_mean"] = "nan"
+    verdict = judge(plain + [broken])
+    assert verdict.text is not None
+    assert "手作りの規則" not in verdict.text
+
+    # 種類の無い行の名前は, 英数字で終われば並べる文と同じく空白を置く
+    rows = transcription_rows(4)
+    rows[1] = {**rows[1], "trivial_kind": None, "trivial_name": "Whisper",
+               "better_rows": 0, "worse_rows": 4}
+    rows[0] = {**rows[0], "better_rows": 4, "worse_rows": 0}
+    verdict = judge([rows[0], rows[1], rows[2]])
+    assert verdict.text is not None
+    assert "最も手強かったのは Whisper です。" in verdict.text
+    assert "この判定は、常に同じ値を返すモデルと、Whisper とだけ" in (
+        verdict.text
+    )

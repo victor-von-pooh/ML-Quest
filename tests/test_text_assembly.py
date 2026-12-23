@@ -24,6 +24,7 @@ from ml_quest import (
     skeleton_type
 )
 from ml_quest.problem import set_value
+from ml_quest.verdict_files import read_verdict
 from ml_quest.questions import CONTENT_LOADERS
 
 # 学習の呼び方は他のテストと同じ
@@ -352,6 +353,20 @@ def test_text_finetune_trains(
     before = next(row for row in rows if row["trivial_kind"] == "before")
     assert before["trivial_name"].startswith("微調整の前の既製のモデル")
     assert (run / "evaluations/text_examples_test.json").is_file()
+
+    # 判定の文は件と誤った文字の数で数える. 微調整の前のモデルは, 差の
+    # ある件があって判定できたときだけ, 比べた相手に並べる
+    verdict = read_verdict(run)
+    assert verdict.text is not None, verdict.reason
+    assert "件のうち、" in verdict.text
+    assert "誤った文字の数が少ない件が" in verdict.text
+    plain = next(row for row in rows if row.get("metric") is None
+                 and row["trivial_kind"] == "before")
+    listed = verdict.text.endswith(
+        "この判定は、常に同じ値を返すモデルと、微調整の前のモデルとだけ"
+        "比べています。"
+    )
+    assert listed == (plain["better_rows"] + plain["worse_rows"] > 0)
     log = runs[0].read_text(encoding="utf-8")
     assert "テスト用の CER" in log
 
