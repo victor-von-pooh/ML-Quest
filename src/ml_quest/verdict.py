@@ -1114,9 +1114,12 @@ def named_rivals(
     text = verdict.text
     names, _ = rival_names(chosen, UNTESTED_RIVAL)
     if names and HARDEST_NOTE in text:
-        text = text.replace(HARDEST_NOTE, HARDEST_NAMED.format(
-            name="と、".join(names)
-        ))
+        # 助詞の前の空白は並べる文と同じ. 「のは」の後に英数字が続くときは
+        # 前にも空白を置く (spaced と同じ)
+        name = particle_ready("と、".join(names))
+        if name[:1].isascii():
+            name = " " + name
+        text = text.replace(HARDEST_NOTE, HARDEST_NAMED.format(name=name))
     if listing:
         text = with_note(text, compared)
     named = replace(verdict, text=text)
@@ -2370,7 +2373,8 @@ def table_judgment(
     Returns
     ----------
     found: tuple[Verdict, list[dict[str, Any]], list[dict[str, Any]]]
-        判定, 比べた行, 色を決めた行. 判定は, 問題の設定で選んだ指標 (mae,
+        判定, 比べた行 (判定できた相手の行だけ. judged_rows), 色を決めた
+        行. 判定は, 問題の設定で選んだ指標 (mae,
         rmse, loss) の行があれば, 列ごとの判定のうち一番悪いもの (metric の
         無い行の問題で答えた今のやり方に負けていれば, その赤の判定に,
         負けた列の結果を入れたもの). 比べた行は選んだ指標の行と問題で
@@ -2378,8 +2382,10 @@ def table_judgment(
         手強い相手の行 (負けた今のやり方の行). accuracy の行は metric の
         無い行の判定に列ごとの結果を足したもの. 他 (指標の行が無い, 差の
         平均のある行に MIN_METRIC_ROWS 未満の行がある, 検定できる列が無い)
-        は metric の無い行の最も手強い相手との判定 (hardest_judgment). この
-        2 つでは, 比べた行は metric の無い行, 色を決めた行は最も手強い相手
+        は metric の無い行の最も手強い相手との判定 (hardest_judgment). 選んだ
+        指標の行で判定したときの比べた行は, 判定できた列の形の合う行に
+        限る. accuracy と metric の無い行で判定した 2 つでは, 比べた行は
+        metric の無い行の判定できた行, 色を決めた行は最も手強い相手
         の行. 指標が CHARACTER_METRICS の行があれば, metric の無い行の文は
         件と誤った文字の数で言う
     """
@@ -2388,7 +2394,8 @@ def table_judgment(
     characters = any(row.get("metric") in CHARACTER_METRICS for row in rows)
     old, old_row = (hardest_judgment(plain, split, characters) if plain
                     else (unknown(BAD_SHAPE), None))
-    old_found = (old, plain, [old_row] if old_row is not None else [])
+    old_found = (old, judged_rows(plain, split, characters),
+                 [old_row] if old_row is not None else [])
     entries = metric_rows_of(rows)
     if not entries:
         return old_found
@@ -2412,7 +2419,16 @@ def table_judgment(
         row for row in plain
         if present(row, "trivial_error") or present(row, "trivial_rate")
     ]
-    decided = [row for row in rows if present(row, "metric")] + reported
+    # 比べた行は, 判定できた列の形の合う行と, 判定できた今のやり方の行
+    tested = {column.column for column, _, _ in results}
+    metric = entries[0].metric
+    decided = [
+        row for row, entry in (
+            (row, metric_row_of(row, metric)) for row in rows
+            if present(row, "metric")
+        )
+        if entry is not None and entry.column in tested
+    ] + judged_rows(reported, split)
     found = (verdict, decided, chosen_metric_rows(rows, verdict,
                                                   entries[0].metric))
     if verdict.level == "bad":
@@ -2434,6 +2450,39 @@ def table_judgment(
         return found
 
     return found
+
+
+def judged_rows(
+    rows: list[dict[str, Any]], split: str, characters: bool = False
+) -> list[dict[str, Any]]:
+    """
+    metric の無い行のうち, 判定できた行を選ぶ関数
+
+    判定の文が並べる相手を, 実際に判定した相手に絞るため (全ての件で差が
+    無い行や, 列の欠けた行の相手まで並べると, その相手とも判定したように
+    読めるため)
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        metric の無い行
+    split: str
+        使った分割 (test か valid)
+    characters: bool = False
+        回帰の行が誤った文字の数で文ごとに比べた数なら真
+        (verdict_from_row の characters)
+
+    Returns
+    ----------
+    judged: list[dict[str, Any]]
+        verdict_from_row で判定できた行 (表の順)
+    """
+    judged = [
+        row for row in rows
+        if verdict_from_row(row, split, characters).level != "unknown"
+    ]
+
+    return judged
 
 
 def chosen_metric_rows(

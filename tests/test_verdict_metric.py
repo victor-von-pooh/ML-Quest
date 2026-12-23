@@ -661,3 +661,68 @@ def test_compared_before_columns_follow() -> None:
         "この判定は、常に同じ値を返すモデルと、今のやり方 (前の日と同じ) と"
         "だけ比べています。列ごとの結果は次のとおりです。"
     )
+
+
+def test_compared_only_judged_rivals() -> None:
+    """
+    比べた相手を並べる文が, 判定できた相手だけを並べることと, 名前のまま
+    並べる相手の空白の付け方が並べる文とそろうことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 微調整の前のモデルと全ての件で差が無ければ, その相手は並べない
+    rows = transcription_rows(4)
+    rows[1] = {**rows[1], "better_rows": 0, "worse_rows": 0}
+    verdict = judge(rows)
+    assert verdict.text == (
+        "テスト用の 4 件のうち、常に学習用で最も多い文「low」を返すモデル"
+        "より誤った文字の数が少ない件が 0 件、多い件が 4 件でした。"
+    )
+
+    # 今のやり方と比べなかったことの評価があっても同じ決まり
+    columns = list(dict.fromkeys(column for row in rows for column in row))
+    table = Evaluation(
+        name="trivial_test", split="test", kind="table",
+        rows=[{column: row.get(column) for column in columns}
+              for row in rows],
+        total_rows=len(rows), columns=columns
+    )
+    untested = Evaluation(
+        name="current_untested", split="test", kind="table",
+        rows=[{"name": "", "question": "", "reason": "答えていない"}],
+        total_rows=1, columns=["name", "question", "reason"]
+    )
+    found = verdict_of([table, untested])
+    assert found.text is not None
+    assert found.text.endswith(
+        "この判定は、学習用のデータから作った、常に同じ値を返すモデルと"
+        "だけ比べています。"
+    )
+
+    # 選んだ指標の行で, 検定できなかった列の相手は並べない
+    plain = [
+        row for row in umbrella_rows() if row.get("column") != "temp_mean"
+    ]
+    broken = metric_row("temp_mean", 2.0, 2.5, "手作りの規則", None)
+    broken["diff_mean"] = "nan"
+    verdict = judge(plain + [broken])
+    assert verdict.text is not None
+    assert "手作りの規則" not in verdict.text
+
+    # 種類の無い行の名前は, 英数字で終われば並べる文と同じく空白を置く
+    rows = transcription_rows(4)
+    rows[1] = {**rows[1], "trivial_kind": None, "trivial_name": "Whisper",
+               "better_rows": 0, "worse_rows": 4}
+    rows[0] = {**rows[0], "better_rows": 4, "worse_rows": 0}
+    verdict = judge([rows[0], rows[1], rows[2]])
+    assert verdict.text is not None
+    assert "最も手強かったのは Whisper です。" in verdict.text
+    assert "この判定は、常に同じ値を返すモデルと、Whisper とだけ" in (
+        verdict.text
+    )
