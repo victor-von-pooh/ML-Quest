@@ -585,8 +585,8 @@ def test_before_model_rival(tmp_path: Path) -> None:
     shutil.rmtree(three)
     reason = assembly.rival_reason(model, path, ["vit"], dataset)
     assert reason is not None
-    assert ("作り直した層があるかが分からないため (vit: 手元に safetensors"
-            " の重みのファイルが無いか読めない)") in reason
+    assert ("作り直した層があるかが分からないため (vit: 手元に重みの"
+            "ファイルが無いか読めない)") in reason
 
     # 引数で読む重み (torchvision と timm) は読み込みの情報が無いので分から
     # ない
@@ -758,6 +758,124 @@ def test_rebuilt_keeps_random_state(
     assert added == []
     assert torch.equal(torch.random.get_rng_state(), before)
     assert "読んだ重みに無いパラメータ 2 個" in caplog.text
+
+
+def test_bin_weights_counted(tmp_path: Path) -> None:
+    """
+    safetensors が無く pytorch_model.bin だけを持つ既製のモデルでも,
+    作り直した層を数えられることを確かめる関数
+
+    opus-mt-ja-en のように, main に pytorch_model.bin しか無いモデルが
+    あるため
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 小さな ViT を保存し, 重みを pytorch_model.bin に置き換える
+    for name in (*TRAINING, "transformers", "safetensors"):
+        pytest.importorskip(name)
+    import torch
+    from ml_modelcontrol import build_model
+    from safetensors.torch import load_file
+
+    _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    place = tiny_vit(tmp_path / "vit", SHAPE_CLASSES)
+    weights = load_file(str(place / "model.safetensors"))
+    torch.save(weights, place / "pytorch_model.bin")
+    (place / "model.safetensors").unlink()
+    spec = vit_spec(place, 2)
+    save_spec(spec, assembly_dir)
+    path = assembly_dir / "models" / "model.yaml"
+    assembly = load_script(assembly_dir, "assembly_bin")
+
+    # 頭を作り直さずに読んだので, 足りないキーも形の違うキーも無い
+    found = assembly.header_counts(
+        build_model(path, seed=0).get_submodule("nodes.vit"),
+        spec["nodes"]["vit"]["params"]
+    )
+    assert found == (0, 0, None)
+
+    # 1 つのキーを抜いた重みでは, 足りないキーとして数える
+    first = sorted(weights)[0]
+    torch.save({key: value for key, value in weights.items()
+                if key != first}, place / "pytorch_model.bin")
+    missing, mismatched, reason = assembly.header_counts(
+        build_model(path, seed=0).get_submodule("nodes.vit"),
+        spec["nodes"]["vit"]["params"]
+    )
+    assert (missing, mismatched, reason) == (1, 0, None)
+
+    # 古い形式 (zip でない pickle) の重みは, 安全に開けないので分からない
+    # とする (opus-mt-ja-en の main の重みがこの形)
+    model = build_model(path, seed=0)
+    torch.save(weights, place / "pytorch_model.bin",
+               _use_new_zipfile_serialization=False)
+    found = assembly.header_counts(model.get_submodule("nodes.vit"),
+                                   spec["nodes"]["vit"]["params"])
+    assert found == (None, None, "手元に重みのファイルが無いか読めない")
+
+    # 組み立てた後に読めなくなったファイルは分からないとする
+    (place / "pytorch_model.bin").write_bytes(b"broken")
+    found = assembly.header_counts(model.get_submodule("nodes.vit"),
+                                   spec["nodes"]["vit"]["params"])
+    assert found == (None, None, "手元に重みのファイルが無いか読めない")
+
+
+def test_converted_weights_file(tmp_path: Path) -> None:
+    """
+    ML-ModelControl が変換の PR の safetensors で読み直した部品は, 部品が
+    残した読んだファイル (weights_file) と比べることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 小さな ViT を保存し, 重みを別の場所へ移す (ノードの場所には重みが
+    # 無い. 変換の PR の重みだけを持つキャッシュと同じ)
+    for name in (*TRAINING, "transformers", "safetensors"):
+        pytest.importorskip(name)
+    from ml_modelcontrol import build_model
+    from safetensors.torch import load_file, save_file
+
+    _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
+    place = tiny_vit(tmp_path / "vit", SHAPE_CLASSES)
+    spec = vit_spec(place, 2)
+    save_spec(spec, assembly_dir)
+    path = assembly_dir / "models" / "model.yaml"
+    assembly = load_script(assembly_dir, "assembly_converted")
+    module = build_model(path, seed=0).get_submodule("nodes.vit")
+    converted = tmp_path / "pr" / "model.safetensors"
+    converted.parent.mkdir()
+    weights = load_file(str(place / "model.safetensors"))
+    save_file(weights, str(converted))
+    (place / "model.safetensors").unlink()
+    params = spec["nodes"]["vit"]["params"]
+
+    # 部品が読んだファイルを残していなければ, ノードの場所を探して分から
+    # ない. 残していれば, そのファイルと比べる
+    assert assembly.header_counts(module, params) == (
+        None, None, "手元に重みのファイルが無いか読めない"
+    )
+    module.weights_file = str(converted)
+    assert assembly.header_counts(module, params) == (0, 0, None)
+
+    # 部品が残したファイルを, ノードの場所の重みより先に見る
+    first = sorted(weights)[0]
+    save_file({key: value for key, value in weights.items()
+               if key != first}, str(converted))
+    save_file(weights, str(place / "model.safetensors"))
+    assert assembly.header_counts(module, params) == (1, 0, None)
 
 
 def test_changed_transformers_unknown(
