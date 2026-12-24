@@ -348,8 +348,9 @@ def test_denoise_script_parts(
 def test_denoise_trains(tmp_path: Path) -> None:
     """
     合成の音声で同梱の例 denoise_audio を 2 エポック学習し, 判定の表,
-    判定の文, 推論パッケージの出力の形まで通すことを確かめる関数
-    (ライブラリが無ければ飛ばす. ネットワークを使わない)
+    判定の文, 推論パッケージまで通し, 推論パッケージが出した音声の SI-SDR
+    が学習のスクリプトの値と同じことを確かめる関数 (ライブラリが無ければ
+    飛ばす. ネットワークを使わない)
 
     Parameters
     ----------
@@ -364,6 +365,8 @@ def test_denoise_trains(tmp_path: Path) -> None:
         pytest.importorskip(name)
     eda = pytest.importorskip("ml_eda")
     modelcontrol = pytest.importorskip("ml_modelcontrol")
+    inference = pytest.importorskip("ml_inference")
+    np = pytest.importorskip("numpy")
 
     # 問題の設定の段階: 書き出しとレシピの下書き
     problem = denoise_problem(tmp_path)
@@ -409,10 +412,23 @@ def test_denoise_trains(tmp_path: Path) -> None:
     assert f"{INPUT_RIVAL}より SI-SDR が高い件が" in verdict.text
     assert verdict.unit == "件"
     log = runs[0].read_text(encoding="utf-8")
-    assert "テスト用の SI-SDR" in log
+    tested = float(log.split("テスト用の SI-SDR: ")[1].split()[0])
 
     # 推論パッケージは音声の出力の形
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-3000:]
     bundle = yaml.safe_load((run / "inference/inference.yaml")
                             .read_text(encoding="utf-8"))
     assert bundle["output"]["form"] == "audio"
+
+    # 推論パッケージがテスト用の音声から出す波形の SI-SDR は, 学習の
+    # スクリプトが数えた値と同じ (前処理と正解のそろえ方が同じ)
+    dataset = eda.load_dataset(place)
+    names = [Path(str(value)).name
+             for value in dataset.frames["test"]["path"]]
+    frame = inference.predict(run / "inference", load["path"])
+    outputs = {Path(str(item["path"])).name: item["output"]
+               for item in frame.to_dict("records")}
+    estimates = np.stack([outputs[name] for name in names])
+    _, targets = dataset.tensors("test")
+    scores = inference.si_sdr(estimates, targets.numpy())
+    assert float(scores.mean()) == pytest.approx(tested, abs=1e-3)
