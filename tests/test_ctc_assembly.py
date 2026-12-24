@@ -26,8 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_assembly import load_script  # noqa: E402
 from test_based_skeleton import run_train  # noqa: E402
 from test_text_assembly import (  # noqa: E402
-    TRAINING, SECONDS, speech_problem
+    CLIPS, TRAINING, SECONDS, speech_problem
 )
+
+# 合成の音声の正解の文 (低い音と高い音. 同じ文字が続く文にし, 正解を
+# 縮めないことを確かめる)
+SPOKEN = {"low": "all", "high": "hello"}
 
 # 小さな CTC の tokenizer の語彙 (詰め物の番号 0 が CTC の空白を兼ねる.
 # | は語の区切り)
@@ -203,6 +207,11 @@ def test_ctc_finetune_trains(
     recipe["target_steps"][0].update(model=str(saved), length=8)
     recipe["split"].update(valid=0.25, test=0.25)
     load = start["load"]
+    meta = Path(load["path"]) / "metadata.csv"
+    text = meta.read_text(encoding="utf-8")
+    for before, after in SPOKEN.items():
+        text = text.replace(f",{before}\n", f",{after}\n")
+    meta.write_text(text, encoding="utf-8")
     data = eda.load_data(load["path"], loader=load["loader"],
                          **(load["options"] or {}))
     place = Path(record_project(problem, project)["project"]["dataset"])
@@ -251,12 +260,12 @@ def test_ctc_finetune_trains(
     before = next(row for row in rows if row["trivial_kind"] == "before")
     assert before["trivial_name"].startswith("微調整の前の既製のモデル")
 
-    # 予測の例の表の正解は縮めない (「high」の続く文字が無くても, 正解の
-    # 文は元の文のまま)
+    # 予測の例の表の正解は縮めない (「all」と「hello」の続く l は 1 つに
+    # しない)
     examples = json.loads((run / "evaluations/text_examples_test.json")
                           .read_text(encoding="utf-8"))
     items = examples["rows"] if isinstance(examples, dict) else examples
-    assert {item["target"] for item in items} <= {"low", "high"}
+    assert {item["target"] for item in items} == set(SPOKEN.values())
     verdict = read_verdict(run)
     assert verdict.text is not None, verdict.reason
     log = runs[0].read_text(encoding="utf-8")
@@ -268,6 +277,17 @@ def test_ctc_finetune_trains(
                             .read_text(encoding="utf-8"))
     assert bundle["output"] == {"form": "text", "blank": 0}
     assert not bundle.get("procedure")
+
+    # 推論パッケージが音声のフォルダから出す文は, 学習のスクリプトが予測の
+    # 例の表に書いた文と同じ (学習と推論で同じ縮め方をする). 合成の音声は
+    # 同じ正解の件どうしで同じ波形なので, 正解の文ごとに比べる
+    inference = pytest.importorskip("ml_inference")
+    frame = inference.predict(run / "inference", load["path"])
+    assert len(frame) == CLIPS
+    learned = {item["target"]: item["prediction"] for item in items}
+    for target, prediction in learned.items():
+        given = frame.loc[frame["text"] == target, "prediction"].tolist()
+        assert given and set(given) == {prediction}, (target, given)
 
 
 def test_ctc_script_parts(tmp_path: Path) -> None:
@@ -301,13 +321,36 @@ def test_ctc_script_parts(tmp_path: Path) -> None:
     # 注意のマスクを返すモデルは, 何が足りないかと使えるモデルを書いて止める
     script.INPUT_NAMES[:] = ["input_values", "attention_mask"]
     with pytest.raises(ValueError, match="注意のマスクを返さない"):
-        script.ctc_state({"blank": 0}, torch.zeros(1, 2, 4))
+        script.ctc_state({"blank": 0}, None)
     script.INPUT_NAMES[:] = []
+
+    # 空白の番号の無いレシピは, 詰め物の番号で埋めずに止める
+    with pytest.raises(ValueError, match="書き出し直してください"):
+        script.ctc_state({"pad": 0}, None)
+
+    # 要る刻みは正解の番号の数と続く同じ番号の組の数の和 (hello は 6,
+    # all は 4, ab は 2)
+    letter = {char: number for number, char in enumerate(VOCAB)}
+    words = ["hello", "all", "ab"]
+    width = max(len(word) for word in words)
+    y = torch.zeros(len(words), 2, width, dtype=torch.long)
+    for row, word in enumerate(words):
+        y[row, 0, :len(word)] = torch.tensor([letter[c] for c in word])
+        y[row, 1, :len(word)] = 1
+    assert script.ctc_needs(y).tolist() == [6, 4, 2]
+
+    # 学習用に刻みの足りない件があれば止め, 検証用とテスト用は注意だけ
+    problem, notes = script.steps_problem(5, {"train": [6, 4], "valid": [4]})
+    assert "学習用の 1 件" in problem and "6 刻み" in problem
+    assert notes == []
+    problem, notes = script.steps_problem(5, {"train": [4, 2],
+                                              "valid": [6, 6], "test": [2]})
+    assert problem is None
+    assert len(notes) == 1 and notes[0].startswith("検証用の 2 件は")
 
     # 予測は続く同じ番号と空白を縮め, 正解は縮めない (l l の間の空白で
     # 2 つの l が残り, 正解の 2 つ続く o は残る)
     tokenizer = transformers.AutoTokenizer.from_pretrained(saved)
-    letter = {char: number for number, char in enumerate(VOCAB)}
     state = {"decoding": "ctc", "tokenizer": tokenizer, "blank": 0}
     ids = [letter[c] for c in "hh"] + [0] + [letter[c] for c in "eell"] + [
         0, letter["l"], letter["o"], 0, 0]

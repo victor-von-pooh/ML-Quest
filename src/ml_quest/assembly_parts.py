@@ -1352,6 +1352,9 @@ DECODINGS = ("autoregressive", "ctc")
 # 戻し方 ctc で, 文を出すノードに置く部品 (ML-ModelControl の部品の名前)
 CTC_UNIT = $ctc_unit
 
+# 戻し方 ctc で, 要る出力の刻みの数を確かめる分割と画面の名前
+CTC_SPLITS = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
+
 # 入力の注意のマスクの名前 (ctc では, 音声の入力を 1 つだけ受けるので
 # 止める)
 MASK_INPUT = "attention_mask"
@@ -1573,8 +1576,8 @@ def target_state(
         tokenizer の先頭の番号か, モデルの設定の始まりの番号 start から
         決めたもの), 終わりの番号 (eos), 選ばない番号 (suppress,
         begin_suppress), 生成する番号の数 (steps) も. ctc は, 空白の番号
-        (blank), 学習用で最も長い正解の番号の数 (longest), 空の prefix と
-        None の eos も
+        (blank), 分割ごとの 1 件ごとに要る出力の刻みの数 (needs. ctc_needs),
+        空の prefix と None の eos も
 
     Raises
     ----------
@@ -1606,7 +1609,7 @@ def target_state(
     state = {"width": width, "model": model, "revision": revision,
              "tokenizer": tokenizer, "decoding": decoding}
     if decoding == "ctc":
-        state.update(ctc_state(found, y_train))
+        state.update(ctc_state(found, dataset))
     else:
         state.update(generation_state(found, model, revision))
 
@@ -1619,30 +1622,30 @@ def target_state(
     return state
 
 
-def ctc_state(found: dict, y_train: torch.Tensor) -> dict:
+def ctc_state(found: dict, dataset: Dataset) -> dict:
     """
-    戻し方 ctc で部品が使う値を, レシピの正解の文の手順の state から
-    求める関数
+    戻し方 ctc で部品が使う値を, レシピの正解の文の手順の state と分割の
+    正解から求める関数
 
     Parameters
     ----------
     found: dict
         レシピの正解の文の手順の state
-    y_train: torch.Tensor
-        学習用の分割の正解 (件数, 2, 並びの長さ)
+    dataset: Dataset
+        ML-EDA のデータセット (分割ごとの正解)
 
     Returns
     ----------
     state: dict
-        空白の番号 (blank. 書いていなければ詰め物の番号 pad), 学習用で
-        最も長い正解の番号の数 (longest), 空の始まりの番号 (prefix) と
+        空白の番号 (blank), 分割ごとの 1 件ごとに要る出力の刻みの数
+        (needs. ctc_needs の値の list), 空の始まりの番号 (prefix) と
         None の終わりの番号 (eos)
 
     Raises
     ----------
     ValueError
-        データセットの入力に注意のマスクがある場合と, 空白の番号も詰め物の
-        番号も無い場合
+        データセットの入力に注意のマスクがある場合と, 空白の番号が無い
+        場合
     """
     # 雛形の約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
     # 注意のマスクも返すモデルはまだ使えない
@@ -1657,19 +1660,46 @@ def ctc_state(found: dict, y_train: torch.Tensor) -> dict:
         )
 
     # ML-EDA は ctc で始まりと終わりの番号を足さず, 詰め物の番号を空白に
-    # 兼ねる
-    blank = found.get("blank", found.get("pad"))
+    # 兼ねて blank に書く. 書いていないレシピは詰め物の番号で埋めない
+    # (推論パッケージも埋めないので, 学習と推論で空白が食い違わないため)
+    blank = found.get("blank")
     if blank is None:
         raise ValueError(
             "データセットのレシピの正解の文の手順に, CTC の空白の番号 "
             "(blank) がありません. 新しいバージョンの ML-EDA でデータセットを"
             "書き出し直してください"
         )
-    longest = int(y_train[:, 1].sum(dim=1).max()) if len(y_train) else 0
-    state = {"blank": int(blank), "longest": longest, "prefix": [],
+    needs = {split: ctc_needs(dataset.tensors(split)[1]).tolist()
+             for split in CTC_SPLITS if split in dataset.frames}
+    state = {"blank": int(blank), "needs": needs, "prefix": [],
              "eos": None}
 
     return state
+
+
+def ctc_needs(y: torch.Tensor) -> torch.Tensor:
+    """
+    CTC で正解の文を出すのに, 1 件ごとに要る出力の刻みの数を求める関数
+
+    CTC は続く同じ番号の間に空白を 1 つ挟まないと 1 つに縮むので, 要る
+    刻みは正解の番号の数に, 続く同じ番号の組の数を足した数
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        正解 (件数, 2, 並びの長さ)
+
+    Returns
+    ----------
+    needs: torch.Tensor
+        (件数,) の int64 の刻みの数
+    """
+    ids, mask = y[:, 0], y[:, 1] > 0
+    repeats = ((ids[:, 1:] == ids[:, :-1]) & mask[:, 1:]
+               & mask[:, :-1]).sum(dim=1)
+    needs = (mask.sum(dim=1) + repeats).to(torch.long)
+
+    return needs
 
 
 def generation_state(
@@ -1915,8 +1945,8 @@ def batch_values(output: Any, targets: tuple, state: dict) -> dict:
     """
     ids, mask = targets
     if state["decoding"] == "ctc":
-        # 正解の長さはマスクの和. 出力の刻みより長い正解の件は 0 にする
-        # (1 バッチの確認で, 最も長い正解が刻みに収まるかを先に見る)
+        # 正解の長さはマスクの和. 刻みが足りない件は 0 にする (学習用に
+        # その件があれば, 1 バッチの確認で先に止める)
         logits, lengths = output
         log_probs = logits.float().log_softmax(dim=-1).transpose(0, 1)
         loss = nn.functional.ctc_loss(
@@ -2307,13 +2337,15 @@ def check_output(
         config (古い config に残った文の戻し方)
     state: dict
         target_state の値 (語彙の数, 戻し方, tokenizer の名前と
-        バージョン. ctc は最も長い正解の番号の数)
+        バージョン. ctc は分割ごとの要る刻みの数)
 
     Returns
     ----------
     found: tuple[Optional[str], dict]
         合わなければ何をどう直すかの文 (合えば None) と, state に足す値
-        (データの入力の名前, バージョンを比べられない場合の注意の文 note)
+        (データの入力の名前と, train.log に書く注意の文 note. 注意は,
+        バージョンを比べられない場合と, ctc で検証用かテスト用に刻みの
+        足りない件がある場合)
     """
     # 戻し方はレシピで決まる. 古い config に書いた値はレシピと同じときだけ
     # 受ける
@@ -2334,27 +2366,70 @@ def check_output(
                    f"語彙の数 {width}) と合いません. README の「次にする"
                    "こと」の 2 で, 出力を語彙ごとの logits にしてください")
         return problem, {}
-    if decoding == "ctc" and shape[1] < state["longest"]:
-        problem = (f"モデルの出力の刻みの数 {shape[1]} が, 学習用で最も長い"
-                   f"正解の番号の数 {state['longest']} より少ないので, CTC "
-                   "で学べません. データの分析の段階で, 特徴の抽出の秒を"
-                   "長くするか, 長い文の件を除いてください")
-        return problem, {}
+    found = {"inputs": list(output["inputs"])}
+    notes = []
+    if decoding == "ctc":
+        problem, notes = steps_problem(shape[1], state["needs"])
+        if problem is not None:
+            return problem, {}
 
     # 文を出すノードの部品は戻し方に合うもの. 正解の tokenizer はノードの
     # 既製のモデルと同じもの
-    found = {"inputs": list(output["inputs"])}
     node = text_node(spec)
-    if node is None:
-        return None, found
-    problem = unit_problem(decoding, node)
-    if problem is not None or node["model"] is None:
-        return problem, found
-    problem, note = model_problem(state["model"], state["revision"], node)
-    if note is not None:
-        found["note"] = note
+    problem = None if node is None else unit_problem(decoding, node)
+    if problem is None and node is not None and node["model"] is not None:
+        problem, note = model_problem(state["model"], state["revision"],
+                                      node)
+        notes += [] if note is None else [note]
+    if notes:
+        found["note"] = "\\n".join(notes)
 
     return problem, found
+
+
+def steps_problem(
+    steps: int, needs: dict
+) -> tuple[Optional[str], list[str]]:
+    """
+    戻し方 ctc で, 出力の刻みの数が正解の文を出すのに足りるかを分割ごとに
+    確かめる関数
+
+    学習用に足りない件があれば止める (その件は学べず, CTC loss が 0 に
+    なって黙って抜けるため). 検証用とテスト用は止めず, 足りない件の数を
+    注意にする. その件も CER では正解と違う文として数えるので判定は甘く
+    ならず, 止めると評価に使う分割から難しい件を除くよう促すことになる
+    ため
+
+    Parameters
+    ----------
+    steps: int
+        モデルの出力の刻みの数
+    needs: dict
+        分割ごとの 1 件ごとに要る刻みの数 (ctc_needs)
+
+    Returns
+    ----------
+    found: tuple[Optional[str], list[str]]
+        止める文 (学習用に足りない件があれば. 無ければ None) と,
+        train.log に書く注意の文の並び
+    """
+    short = {split: sum(1 for need in values if need > steps)
+             for split, values in needs.items()}
+    if short.get("train"):
+        most = max(needs["train"])
+        problem = (f"モデルの出力の刻みの数 {steps} では, 学習用の "
+                   f"{short['train']} 件の正解の文を CTC で出せません (最も"
+                   f"多い件で {most} 刻み要ります. 続く同じ文字の間に空白が"
+                   "要るため). データの分析の段階で, 特徴の抽出の秒を長く"
+                   "するか, 長い文の件を除いてください")
+        return problem, []
+    notes = [f"{CTC_SPLITS[split]}の {count} 件は, 正解の文を出すのに出力の"
+             f"刻み {steps} では足りません. その件の loss は 0 として "
+             f"{split}/loss に入り, CER には正解と違う文として入ります"
+             for split, count in short.items() if count]
+    found = (None, notes)
+
+    return found
 
 
 def unit_problem(decoding: str, node: dict) -> Optional[str]:

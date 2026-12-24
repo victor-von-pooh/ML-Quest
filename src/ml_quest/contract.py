@@ -240,8 +240,10 @@ def assembly_contract(
     decoding = decoding or DEFAULT_DECODING
     if decoding not in TEXT_DECODINGS:
         raise ValueError(
-            f"文の戻し方 {decoding} はありません "
-            f"({'、'.join(TEXT_DECODINGS)} のどれかにしてください)"
+            f"データセットのレシピの文の戻し方 {decoding} は、今の雛形に"
+            f"ありません (書き出せるのは {'、'.join(TEXT_DECODINGS)})。"
+            "新しいバージョンの ML-EDA でデータセットを書き出し直して"
+            "ください。"
         )
     part = ASSEMBLY_CONTRACTS[found["output_part"]]
     traits = TEXT_DECODINGS[decoding]
