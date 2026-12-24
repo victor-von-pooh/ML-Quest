@@ -16,8 +16,8 @@ from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, LEGACY_KEYS,
     PART_TYPE,
     active_value, applies, choice_fits, closed, content_kind_of, get_value,
-    input_fits, input_kind_of, is_answered, is_part_item, metric_range, metric_recorded,
-    upgrade_problem, version_message
+    input_fits, input_kind_of, is_answered, is_part_item, metric_range,
+    metric_recorded, upgrade_problem, version_message
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
