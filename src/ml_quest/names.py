@@ -35,8 +35,8 @@ ROLE_NAMES = {
 # output) の名前. action は, 問いの選択肢では観測から動作を決める役割の
 # 形で, 方策の雛形が task.yaml に書く値でもある. 問いの選択肢 (OUTPUTS)
 # は, 説明があればこの名前の後ろに括弧で添える. boxes, position,
-# structured, action は ML-Inference の出力の形 (FORM_NAMES) と同じ値で,
-# 同じ名前にする
+# structured, action, segments は ML-Inference の出力の形 (FORM_NAMES) と
+# 同じ値で, 同じ名前にする
 OUTPUT_NAMES = {
     "class": "クラス",
     "value": "値",
@@ -53,6 +53,7 @@ OUTPUT_NAMES = {
     "cluster": "グループ",
     "effect": "行動ごとの差",
     "action": "行動",
+    "segments": "時間の区間",
 }
 
 # 座標系 (問題の設定の target.frame. 正解の種類が座標か, 位置を決めて
@@ -88,6 +89,7 @@ METRIC_NAMES = {
     "chamfer": "Chamfer 距離",
     "cer": "CER",
     "wer": "WER",
+    "segment_error": "区間の誤り率",
     "bleu": "BLEU",
     "chrf": "chrF",
     "pass_rate": "要件を満たした割合",

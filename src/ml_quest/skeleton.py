@@ -3478,6 +3478,7 @@ TRIVIAL_METRIC_NAMES = {
     "position_error": METRIC_NAMES["position_error"],
     "accuracy": METRIC_TITLES["accuracy"],
     "cer": METRIC_NAMES["cer"],
+    "segment_error": METRIC_NAMES["segment_error"],
     "loss": next(
         item["label"].split(" (")[0] for item in METRICS
         if item["value"] == "loss" and "classification" in item.get(
@@ -3494,6 +3495,17 @@ ROW_DIFFS = {
     "loss": "-log p (p は正解のクラスの確率) の差",
     "accuracy": "当たりを 1、外れを 0 にした差",
     "cer": "誤った文字の数 (挿入、削除、置き換えの数) の差",
+    "segment_error": "誤った秒 (見逃した秒と、正解に無いのに付けた秒の和) "
+                     "の差",
+}
+
+# 比の指標の, 判定の表の説明で行ごとの差と取り違えないように添える文
+RATIO_NOTES = {
+    "rmse": "RMSE の差とは違います。",
+    "cer": "CER の差とは違います (CER は誤った文字の数の和を正解の文字の数"
+           "の和で割った値)。",
+    "segment_error": "区間の誤り率の差とは違います (区間の誤り率は誤った秒"
+                     "の和を正解の区間の秒の和で割った値)。",
 }
 
 # 回帰と予測の指標 (step の名前, step の式, テスト用の式, 名前)
@@ -4220,7 +4232,8 @@ def metric_constants(metric: Optional[str]) -> str:
     code: str
         前に空行を 2 つ, 後に空行を 1 つ置いた, TRIVIAL_METRIC,
         TRIVIAL_METRIC_NAME, METRIC_NOTE の行. 比べられる指標 (mae, rmse,
-        loss, accuracy, position_error と, 文の cer) でなければ, どれも
+        loss, accuracy, position_error と, 文の cer と, 時間の区間の
+        segment_error) でなければ, どれも
         None か空
     """
     # 画面の名前は ML-Quest の指標の名前 (訳さない)
@@ -4233,10 +4246,7 @@ def metric_constants(metric: Optional[str]) -> str:
         + ("座標の列をまとめて、モデルと相手を比べた結果です。" if whole
            else "モデルと相手を正解の列ごとに比べた結果です。")
         + f"差はモデル − 相手で、行ごとの{spaced(ROW_DIFFS[metric])}の平均"
-        "と標準偏差です。"
-        + ("RMSE の差とは違います。" if metric == "rmse"
-           else "CER の差とは違います (CER は誤った文字の数の和を正解の"
-           "文字の数の和で割った値)。" if metric == "cer" else "")
+        "と標準偏差です。" + RATIO_NOTES.get(str(metric), "")
     )
     code = (
         "\n\n# 問題の設定で選んだ指標と画面の名前 (結果の良し悪しの判定の"
@@ -4454,8 +4464,9 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
                 if training["metric"] == "accuracy" else "")
     note = (" (RMSE は二乗誤差で選ぶ. 並びは同じ)"
             if training["metric"] == "rmse"
-            else (f" ({METRIC_NAMES[training['metric']]} は文を"
-                  "生成して数えるので, 学習では loss で選ぶ)")
+            else (f" ({METRIC_NAMES[training['metric']]} は"
+                  f"{LOSS_MONITORED[training['metric']]}ので, 学習では "
+                  "loss で選ぶ)")
             if training["metric"] in LOSS_MONITORED else "")
 
     # 既製の重みを一部か全体で学び直すなら, 重みを大きく崩さない学習率.

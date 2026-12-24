@@ -254,10 +254,17 @@ HARDEST_NOTE = "比べた相手のうち、最も手強い相手と比べた結�
 # 相手で色が決まったかを読めるようにする
 HARDEST_NAMED = "比べた相手のうち、最も手強かったのは{name}です。"
 
-# 1 件ごとの数が文の誤った文字の数になる指標. 判定の表にこの指標の行が
-# あれば, 判定の文は行の代わりに件で数え, 誤差の代わりに誤った文字の数で
-# 言う (文の出力の 1 件は表の 1 行ではなく, 文の誤りを誤差とは呼ばないため)
-CHARACTER_METRICS = ("cer",)
+# 1 件ごとの数が 1 件の中の誤りの量 (文の誤った文字の数, 区間の誤った秒)
+# になる指標と, 判定の文で言う言葉 (モデルが良い件, 悪い件, 全ての件で
+# 差が無いときの判定できない理由). 判定の表にこの指標の行があれば, 判定の
+# 文は行の代わりに件で数え, 誤差の代わりにこの言葉で言う (文と区間の出力の
+# 1 件は表の 1 行と限らず, 文字や秒の誤りを誤差とは呼ばないため)
+ITEM_METRICS = {
+    "cer": ("誤った文字の数が少ない", "多い",
+            "全ての件で誤った文字の数が同じです。"),
+    "segment_error": ("誤った秒が短い", "長い",
+                      "全ての件で誤った秒が同じです。"),
+}
 
 # 正解の列が 2 つ以上で全て緑のときの文の終わり (画面はこの文の後に列ごと
 # の結果を並べるので, 判定の文に足す文はこの文の前に入れる)
@@ -285,7 +292,8 @@ SIGNIFICANCE = 0.05
 # 選んだ指標の行で列ごとに判定する指標と, 列ごとの結果だけを足す指標
 # (accuracy は二項分布の判定のまま. 平均位置誤差は座標の列をまとめた
 # 1 つの列として判定する)
-TESTED_METRICS = ("mae", "rmse", "loss", "position_error", "cer")
+TESTED_METRICS = ("mae", "rmse", "loss", "position_error", "cer",
+                  "segment_error")
 COLUMN_METRICS = TESTED_METRICS + ("accuracy",)
 
 # 行ごとの差の平均を正規分布で検定する行の数の下限 (少なければ符号検定)
@@ -343,7 +351,6 @@ NOT_RECORDED = (
 BAD_SHAPE = "判定に使う数の形が違います。"
 NO_ROWS = "評価の行が 0 行です。"
 NO_DIFFERENCE = "全ての行で誤差が同じです。"
-NO_CHARACTER_DIFFERENCE = "全ての件で誤った文字の数が同じです。"
 UNREADABLE = "評価を読めませんでした。"
 TOO_LARGE = "判定に使う数が大きすぎます。"
 
@@ -708,7 +715,7 @@ def judge_classification(
 def judge_regression(
     n: int, better: int, worse: int, split: str,
     answer: Optional[str] = None, name: Optional[str] = None,
-    characters: bool = False
+    item_metric: Optional[str] = None
 ) -> Verdict:
     """
     回帰の行ごとの絶対誤差を, 常に平均値を返すモデルと符号検定で比べて判定
@@ -729,9 +736,10 @@ def judge_regression(
     name: Optional[str] = None
         比べる相手の名前 (「常に中央値 (0) を返すモデル」のような, 「より」
         の前に置く名詞の句. 無ければ常に平均値を返すモデル)
-    characters: bool = False
-        1 件ごとの数が文の誤った文字の数なら真 (文を, 行の代わりに件で
-        数え, 誤差の代わりに誤った文字の数で言う)
+    item_metric: Optional[str] = None
+        1 件ごとの数が 1 件の中の誤りの量になる指標 (ITEM_METRICS のキー.
+        文を, 行の代わりに件で数え, 誤差の代わりにその指標の言葉で言う).
+        None なら行と誤差で言う
 
     Returns
     ----------
@@ -745,10 +753,10 @@ def judge_regression(
         return unknown(NO_ROWS)
     if n > MAX_ROWS:
         return unknown(TOO_LARGE)
+    words = ITEM_METRICS.get(item_metric or "")
     m = better + worse
     if m <= 0:
-        return unknown(NO_CHARACTER_DIFFERENCE if characters
-                       else NO_DIFFERENCE)
+        return unknown(words[2] if words else NO_DIFFERENCE)
 
     # 符号検定 (差の無い行は除く)
     upper, lower = binomial_tails(better, m, 0.5)
@@ -759,11 +767,10 @@ def judge_regression(
     mean = f"常に平均値 ({answer}) " if answer is not None else "常に平均値"
     rival = particle_ready(name if name is not None
                            else f"{mean}を返すモデル")
-    if characters:
+    if words:
         text = (
-            f"{SPLIT_LABELS[split]}の {n:,} 件のうち、{rival}より誤った"
-            f"文字の数が少ない件が {better:,} 件、多い件が {worse:,} 件"
-            "でした。"
+            f"{SPLIT_LABELS[split]}の {n:,} 件のうち、{rival}より{words[0]}"
+            f"件が {better:,} 件、{words[1]}件が {worse:,} 件でした。"
         )
     else:
         text = (
@@ -916,7 +923,7 @@ def count_of(row: dict[str, Any], column: str) -> Optional[int]:
 
 
 def verdict_from_row(
-    row: dict[str, Any], split: str, characters: bool = False
+    row: dict[str, Any], split: str, item_metric: Optional[str] = None
 ) -> Verdict:
     """
     判定の数を書いた評価の 1 行から判定する関数
@@ -929,9 +936,9 @@ def verdict_from_row(
         trivial_error. 任意で相手の名前 trivial_name)
     split: str
         使った分割 (test か valid)
-    characters: bool = False
-        回帰の better_rows と worse_rows が, 誤った文字の数で文ごとに
-        比べた数なら真 (judge_regression の characters)
+    item_metric: Optional[str] = None
+        回帰の better_rows と worse_rows が, 1 件の中の誤りの量で件ごとに
+        比べた数ならその指標 (judge_regression の item_metric)
 
     Returns
     ----------
@@ -981,7 +988,7 @@ def verdict_from_row(
     if better is None or worse is None or better + worse > n:
         return unknown(BAD_SHAPE)
     verdict = judge_regression(
-        n, better, worse, split, answer, name, characters
+        n, better, worse, split, answer, name, item_metric
     )
 
     return verdict
@@ -1655,7 +1662,8 @@ def hardest(rows: list[dict[str, Any]], split: str) -> Verdict:
 
 
 def hardest_judgment(
-    rows: list[dict[str, Any]], split: str, characters: bool = False
+    rows: list[dict[str, Any]], split: str,
+    item_metric: Optional[str] = None
 ) -> tuple[Verdict, Optional[dict[str, Any]]]:
     """
     比べる相手ごとの行から, 最も手強い相手との判定と, その行を選ぶ関数
@@ -1670,9 +1678,9 @@ def hardest_judgment(
         判定の数を書いた評価の行 (1 行が 1 つの比べる相手. 1 行以上)
     split: str
         使った分割 (test か valid)
-    characters: bool = False
-        回帰の行が誤った文字の数で文ごとに比べた数なら真
-        (verdict_from_row の characters)
+    item_metric: Optional[str] = None
+        回帰の行が 1 件の中の誤りの量で件ごとに比べた数ならその指標
+        (verdict_from_row の item_metric)
 
     Returns
     ----------
@@ -1681,7 +1689,7 @@ def hardest_judgment(
         判定と None. 判定できた相手が 2 つ以上なら, 文に HARDEST_NOTE を
         添える
     """
-    pairs = [(row, verdict_from_row(row, split, characters))
+    pairs = [(row, verdict_from_row(row, split, item_metric))
              for row in rows]
     judged_rows = [pair for pair in pairs if pair[1].level != "unknown"]
     if not judged_rows:
@@ -2096,11 +2104,11 @@ def single_column_text(
     text: str
         モデルの値と最も手強い相手の値を入れた文
     """
-    # モデルの値の文 (文の誤った文字の数で数える指標は件で数える)
+    # モデルの値の文 (1 件の中の誤りの量で数える指標は件で数える)
     label = spaced(column.metric_name)
     rival = particle_ready(column.trivial_name)
     shown = f"{column.trivial_value:.4g}"
-    unit = "件" if column.metric in CHARACTER_METRICS else "行"
+    unit = "件" if column.metric in ITEM_METRICS else "行"
     count_text = f"{column.rows:,} {unit}"
     text = (
         f"{SPLIT_LABELS[split]}の {count_text}で、問題の設定で選んだ"
@@ -2150,7 +2158,7 @@ def many_columns_text(
         見るように促す文)
     """
     label = spaced(columns[0].metric_name)
-    unit = "件" if columns[0].metric in CHARACTER_METRICS else "行"
+    unit = "件" if columns[0].metric in ITEM_METRICS else "行"
     text = (
         f"{SPLIT_LABELS[split]}の {rows:,} {unit}で、問題の設定で選んだ"
         f"{label}を列ごとに比べました。"
@@ -2386,15 +2394,16 @@ def table_judgment(
         指標の行で判定したときの比べた行は, 判定できた列の形の合う行に
         限る. accuracy と metric の無い行で判定した 2 つでは, 比べた行は
         metric の無い行の判定できた行, 色を決めた行は最も手強い相手
-        の行. 指標が CHARACTER_METRICS の行があれば, metric の無い行の文は
-        件と誤った文字の数で言う
+        の行. 指標が ITEM_METRICS の行があれば, metric の無い行の文は
+        件とその指標の言葉で言う
     """
     # metric の無い行の判定 (前の表と, 選んだ指標で判定できない場合)
     plain = [row for row in rows if not present(row, "metric")]
-    characters = any(row.get("metric") in CHARACTER_METRICS for row in rows)
-    old, old_row = (hardest_judgment(plain, split, characters) if plain
+    item_metric = next((str(row["metric"]) for row in rows
+                        if row.get("metric") in ITEM_METRICS), None)
+    old, old_row = (hardest_judgment(plain, split, item_metric) if plain
                     else (unknown(BAD_SHAPE), None))
-    old_found = (old, judged_rows(plain, split, characters),
+    old_found = (old, judged_rows(plain, split, item_metric),
                  [old_row] if old_row is not None else [])
     entries = metric_rows_of(rows)
     if not entries:
@@ -2453,7 +2462,8 @@ def table_judgment(
 
 
 def judged_rows(
-    rows: list[dict[str, Any]], split: str, characters: bool = False
+    rows: list[dict[str, Any]], split: str,
+    item_metric: Optional[str] = None
 ) -> list[dict[str, Any]]:
     """
     metric の無い行のうち, 判定できた行を選ぶ関数
@@ -2468,9 +2478,9 @@ def judged_rows(
         metric の無い行
     split: str
         使った分割 (test か valid)
-    characters: bool = False
-        回帰の行が誤った文字の数で文ごとに比べた数なら真
-        (verdict_from_row の characters)
+    item_metric: Optional[str] = None
+        回帰の行が 1 件の中の誤りの量で件ごとに比べた数ならその指標
+        (verdict_from_row の item_metric)
 
     Returns
     ----------
@@ -2479,7 +2489,7 @@ def judged_rows(
     """
     judged = [
         row for row in rows
-        if verdict_from_row(row, split, characters).level != "unknown"
+        if verdict_from_row(row, split, item_metric).level != "unknown"
     ]
 
     return judged

@@ -7,7 +7,7 @@ from typing import Any, Optional, cast
 
 from ml_quest.data import label_text, number_or_text
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
-from ml_quest.handoff import DECODING_EXAMPLES
+from ml_quest.handoff import DECODING_EXAMPLES, SEGMENT_SECONDS
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
@@ -53,6 +53,9 @@ from ml_quest.skeleton import (
 #   定義のノードの比べなど). 足す値の note は state に入れず, train.log に
 #   注意として書く
 # - bundle_options(state): make_bundle に渡す出力の形などの引数
+# 定めなくてよい口 (OPTIONAL_PORTS) は, 定めた部品が名乗り (ASSEMBLY_OUTPUTS)
+# の ports に書く. 書かない部品には骨が既定を足す (assembly.py の
+# DEFAULT_PORTS)
 OUTPUT_PORTS = (
     "VERDICT_NOTE", "output_width", "target_state", "train_target",
     "forward", "predict", "batch_values", "decode", "join_predictions",
@@ -60,6 +63,14 @@ OUTPUT_PORTS = (
     "reference_metrics", "plain_rows", "save_tables", "check_output",
     "bundle_options",
 )
+
+# 出力の部品が定めなくてよい口 (骨が定めずに呼ぶが, 定めない部品には骨が
+# 既定を足す)
+# - count_target(dataset, split, state): 判定の表とテスト用の評価で数える
+#   正解 (item_values と row_extras の target). 既定は分割の正解の tensor
+#   (dataset.tensors の 2 つ目). 時間の区間は分割の表の区間の秒を数える
+#   (学習の正解は刻みにした tensor で, 数える正解とは違うため)
+OPTIONAL_PORTS = ("count_target",)
 
 # 作り方の部品が書き出すコードで定める決まった口
 # - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
@@ -2586,6 +2597,767 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
+# 出力の部品: 時間の区間. 出力は刻みごとのクラスの logits, 学習の正解は
+# データの分析の段階が刻みごとのクラスにした 0 と 1 の並び, 数える正解は
+# 分割の表の区間の秒
+SEGMENTS_CODE = '''
+
+# 出力の部品: 時間の区間 (出力は刻みごとのクラスの logits. 学習の正解は
+# レシピの segment_frames が刻みごとのクラスにした 0 と 1 の並びで, 判定の
+# 表とテスト用の評価は分割の表の区間の秒で数える)
+
+# 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
+FORM = $form
+
+# 区間を刻みごとのクラスにする正解の手順 (ML-EDA の op)
+SEGMENT_STEP = "segment_frames"
+
+# 入力の注意のマスクの名前 (音声の入力を 1 つだけ受けるので止める)
+MASK_INPUT = "attention_mask"
+
+# 区間を数える分割と画面の名前
+SEGMENT_SPLITS = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
+
+# 正解の刻みをモデルの刻みに合わせるときに, 半分とみなす秒の幅 (刻みの
+# 境目の丸めの差)
+HALF_TOLERANCE = 1e-6
+
+# 判定の表の指標の無い行の説明
+VERDICT_NOTE = (
+    "指標の無い行は、誤った秒がモデルのほうが短い件の数 (better_rows) と"
+    "長い件の数 (worse_rows) です。"
+)
+
+
+def output_width(dataset: Dataset, inputs: dict) -> int:
+    """
+    モデルの出力の大きさ (クラスの数) を求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    inputs: dict
+        ML-EDA の model_inputs の値
+
+    Returns
+    ----------
+    width: int
+        区間のクラスの数
+    """
+    width = int(inputs["outputs"])
+
+    return width
+
+
+def target_state(
+    dataset: Dataset, y_train: torch.Tensor, width: int
+) -> dict:
+    """
+    レシピの区間の正解の手順と学習用の分割の正解から, 部品が使う値を
+    求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (レシピの正解の手順の state と分割の表)
+    y_train: torch.Tensor
+        学習用の分割の正解 (件数, 正解の刻みの数, クラスの数) の 0 と 1
+    width: int
+        モデルの出力の大きさ (クラスの数)
+
+    Returns
+    ----------
+    state: dict
+        クラスの数 (width), クラスの名前 (classes), 音声をそろえた秒
+        (seconds), 正解の刻みの秒 (source_step), 学習しない相手の答え
+        (answer. 区間の並び) とそのラベル (answer_label. 区間を出さない
+        なら None), 分割ごとの, そろえた秒より後ろにかかる区間の数
+        (outside)
+
+    Raises
+    ----------
+    ValueError
+        レシピに区間の正解の手順が無い場合と, データセットの入力に注意の
+        マスクがある場合
+    """
+    # 区間を刻みにした正解の手順が当てはめた値 (ML-EDA の segment_frames)
+    steps = (getattr(dataset, "recipe", None) or {}).get("target_steps")
+    last = steps[-1] if steps else {}
+    if not isinstance(last, dict) or last.get("op") != SEGMENT_STEP:
+        raise ValueError(
+            "データセットのレシピに, 区間を刻みごとのクラスにする正解の手順 "
+            "(target_steps の segment_frames) がありません. README の「次に"
+            "すること」の 1 で, 区間を刻みに分けてデータセットを書き出して"
+            "ください"
+        )
+
+    # 雛形の約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
+    # 注意のマスクも返すモデルはまだ使えない
+    if MASK_INPUT in INPUT_NAMES:
+        raise ValueError(
+            "データセットの入力に, 音声の特徴の他に注意のマスク "
+            f"({MASK_INPUT}) があります. 今の雛形は音声の入力を 1 つだけ"
+            "受けるので, 特徴の抽出が注意のマスクを返す既製のモデルはまだ"
+            "使えません. データの分析の段階で, 注意のマスクを返さない既製の"
+            "モデル (facebook/wav2vec2-base など) を選んでください"
+        )
+    found = dict(last["state"])
+    state = {
+        "width": width, "classes": [str(name) for name in found["classes"]],
+        "seconds": float(found["seconds"]),
+        "source_step": float(found["step"]),
+    }
+
+    # 学習しない相手は, 全ての刻みを学習用で最も多いラベルにするモデル.
+    # そのラベルも立たない刻みのほうが多ければ, 区間を出さないモデル
+    share = y_train.double().mean(dim=(0, 1))
+    mode = int(share.argmax())
+    label = state["classes"][mode] if float(share[mode]) >= 0.5 else None
+    state["answer_label"] = label
+    state["answer"] = ([] if label is None else [
+        {"start": 0.0, "end": state["seconds"], "label": label}
+    ])
+
+    # そろえた秒より後ろにかかる区間の数 (その秒までで学び, 数える)
+    state["outside"] = {
+        split: sum(float(item["end"]) > state["seconds"]
+                   for segments in split_segments(dataset, split)
+                   for item in segments)
+        for split in SEGMENT_SPLITS if split in dataset.frames
+    }
+
+    return state
+
+
+def split_segments(dataset: Dataset, split: str) -> list[list[dict]]:
+    """
+    分割の表の区間の列を, 件ごとの区間の並びにする関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (分割の表と目的変数の列)
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    segments: list[list[dict]]
+        件ごとの, start, end (秒), label を持つ区間の並び (読み込みが音声の
+        長さで切った秒のまま)
+    """
+    column = dataset.frames[split][dataset.target]
+    segments = [loads(value) for value in column]
+
+    return segments
+
+
+def count_target(dataset: Dataset, split: str, state: dict) -> list:
+    """
+    判定の表とテスト用の評価で数える正解の区間を返す関数
+
+    学習の正解 (刻みにした tensor) ではなく, 分割の表の区間の秒で数える.
+    刻みの細かさで値が変わらないようにするため
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    state: dict
+        target_state の値 (そろえた秒)
+
+    Returns
+    ----------
+    target: list
+        件ごとの区間の並び. 0 秒からそろえた秒までに切る (モデルはそろえた
+        秒より後ろの音声を見ないため. ML-EDA が刻みにするときと同じ切り方)
+    """
+    seconds = state["seconds"]
+    target = [
+        [{"start": max(float(item["start"]), 0.0),
+          "end": min(float(item["end"]), seconds),
+          "label": str(item["label"])}
+         for item in segments
+         if min(float(item["end"]), seconds) > max(float(item["start"]), 0.0)]
+        for segments in split_segments(dataset, split)
+    ]
+
+    return target
+
+
+def train_target(y: torch.Tensor, state: dict) -> tuple:
+    """
+    正解を, 学習の loss に渡す形にする関数
+
+    モデルの刻みは 1 バッチの確認まで分からないので, 正解の刻みのまま
+    渡し, batch_values でモデルの刻みに合わせる
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        正解 (件数, 正解の刻みの数, クラスの数) の 0 と 1
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    targets: tuple
+        正解の刻みのままの 1 つ
+    """
+    targets = (y,)
+
+    return targets
+
+
+def forward(
+    model: nn.Module, x: torch.Tensor, targets: tuple, state: dict
+) -> torch.Tensor:
+    """
+    学習の 1 バッチで, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    x: torch.Tensor
+        データセットの配列のバッチ
+    targets: tuple
+        train_target の正解 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        (件数, 刻みの数, クラスの数) の logits
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def predict(model: nn.Module, x: torch.Tensor, state: dict) -> torch.Tensor:
+    """
+    予測のときに, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル (評価の状態)
+    x: torch.Tensor
+        データセットの配列のバッチ
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        (件数, 刻みの数, クラスの数) の logits
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def frame_weights(count: int, steps: int, state: dict) -> torch.Tensor:
+    """
+    正解の刻みとモデルの刻みが重なる秒を求める関数
+
+    Parameters
+    ----------
+    count: int
+        正解の刻みの数
+    steps: int
+        モデルの出力の刻みの数
+    state: dict
+        target_state の値 (そろえた秒と正解の刻みの秒)
+
+    Returns
+    ----------
+    weights: torch.Tensor
+        (正解の刻みの数, モデルの刻みの数) の, 2 つの刻みが重なる秒
+        (float64). 正解の刻みは 0 秒からそろえた秒までに切る (ML-EDA は
+        そろえた秒より後ろを区間に数えないため)
+    """
+    # 刻みの境目は番号 × 刻みの秒. モデルの 1 刻みはそろえた秒 / 刻みの数
+    seconds = state["seconds"]
+    source = (torch.arange(count + 1, dtype=torch.float64)
+              * state["source_step"]).clamp(max=seconds)
+    model_edges = (torch.arange(steps + 1, dtype=torch.float64)
+                   * (seconds / steps))
+    low = torch.maximum(source[:-1, None], model_edges[None, :-1])
+    high = torch.minimum(source[1:, None], model_edges[None, 1:])
+    weights = (high - low).clamp(min=0.0)
+
+    return weights
+
+
+def model_frames(y: torch.Tensor, steps: int, state: dict) -> torch.Tensor:
+    """
+    正解の刻みごとのクラスを, モデルの刻みごとのクラスにする関数
+
+    ML-EDA と同じく, モデルの刻みの時間の半分以上がクラスの立つ正解の
+    刻みに入れば 1 にする
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        (件数, 正解の刻みの数, クラスの数) の 0 と 1
+    steps: int
+        モデルの出力の刻みの数
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    target: torch.Tensor
+        (件数, モデルの刻みの数, クラスの数) の float32 の 0 と 1 (y と
+        同じ機器)
+    """
+    # クラスが立つ正解の刻みと重なる秒を, モデルの刻みごとに足す
+    weights = frame_weights(y.shape[1], steps, state).to(
+        device=y.device, dtype=torch.float32
+    )
+    covered = torch.einsum("bfc,ft->btc", y.float(), weights)
+    half = state["seconds"] / steps / 2
+    target = (covered >= half - HALF_TOLERANCE).float()
+
+    return target
+
+
+def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
+    """
+    1 バッチ分の loss を求める関数
+
+    区間は重なってよいので, クラスごとの二値の交差エントロピーにする
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力 (件数, 刻みの数, クラスの数)
+    targets: tuple
+        正解の刻みのままの 0 と 1 の 1 つ
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    outputs: dict
+        モデルの刻みに合わせた正解との, 二値の交差エントロピー (loss)
+    """
+    logits = output.float()
+    target = model_frames(targets[0], logits.shape[1], state)
+    loss = nn.functional.binary_cross_entropy_with_logits(logits, target)
+    outputs = {"loss": loss}
+
+    return outputs
+
+
+def decode(output: torch.Tensor, state: dict) -> list[list[dict]]:
+    """
+    モデルの出力を, 件ごとの区間の並びにする関数
+
+    推論パッケージと同じ戻し方 (ML-Inference の segments_from_logits) で,
+    境目と除く秒は 1 バッチの確認で決めた値
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力 (件数, 刻みの数, クラスの数)
+    state: dict
+        target_state の値と, 1 バッチの確認で足した値 (1 刻みの秒, 境目,
+        除く秒)
+
+    Returns
+    ----------
+    prediction: list[list[dict]]
+        件ごとの, start, end, label, score を持つ区間の並び
+    """
+    prediction = [
+        segments_from_logits(row, state["classes"], state["step"],
+                             state["threshold"], state["min_seconds"])
+        for row in output.float().cpu()
+    ]
+
+    return prediction
+
+
+def join_predictions(parts: list, state: dict) -> list[list[dict]]:
+    """
+    バッチごとの予測を, 分割の予測につなぐ関数
+
+    Parameters
+    ----------
+    parts: list
+        バッチごとの, 件ごとの区間の並び
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    prediction: list[list[dict]]
+        件の順につないだ区間の並び
+    """
+    prediction = [item for part in parts for item in part]
+
+    return prediction
+
+
+def item_values(
+    prediction: list, target: list, metric: str, state: dict
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    1 件ごとの, 誤った秒と正解の区間の秒を求める関数
+
+    Parameters
+    ----------
+    prediction: list
+        件ごとの予測の区間の並び
+    target: list
+        件ごとの正解の区間の並び (count_target)
+    metric: str
+        指標 (segment_error)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    values: tuple[np.ndarray, np.ndarray]
+        (件数, 1) の分子と分母. クラスごとに予測と正解が食い違う秒の和と,
+        正解の区間の秒の和 (ML-Inference の segment_error)
+    """
+    errors, totals = segment_error(list(prediction), list(target))
+    values = (errors.reshape(-1, 1), totals.reshape(-1, 1))
+
+    return values
+
+
+def metric_value(
+    numerators: np.ndarray, denominators: np.ndarray, metric: str
+) -> float:
+    """
+    誤った秒の和を, 正解の区間の秒の和で割る関数
+
+    Parameters
+    ----------
+    numerators: np.ndarray
+        1 件ごとの誤った秒
+    denominators: np.ndarray
+        1 件ごとの正解の区間の秒
+    metric: str
+        指標 (segment_error)
+
+    Returns
+    ----------
+    value: float
+        区間の誤り率
+
+    Raises
+    ----------
+    ValueError
+        正解の区間が 1 つも無い場合
+    """
+    total = float(np.sum(denominators))
+    if total == 0:
+        raise ValueError(
+            "正解の区間が 1 つも無いので, 区間の誤り率を数えられません"
+        )
+    value = float(np.sum(numerators)) / total
+
+    return value
+
+
+def rivals(state: dict) -> list[dict]:
+    """
+    選んだ指標で比べる, 学習しない相手を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (学習しない相手の答えとそのラベル)
+
+    Returns
+    ----------
+    found: list[dict]
+        相手の 1 つ (名前, 呼べるもの, 答えのラベル, 比べる正解の列).
+        音声の全体を学習用で最も多いラベルの区間にするモデルか, 区間を
+        出さないモデル
+    """
+    label = state["answer_label"]
+    name = ("常に区間を出さないモデル" if label is None
+            else f"常に音声の全体を「{label}」の区間にするモデル")
+    found = [{"name": name, "caller": ConstantCaller(state["answer"]),
+              "answer": label, "column": None}]
+
+    return found
+
+
+def row_extras(prediction: list, target: list, state: dict) -> dict:
+    """
+    判定の表の指標のある行に添える値を求める関数
+
+    Parameters
+    ----------
+    prediction: list
+        予測の区間 (使わない)
+    target: list
+        正解の区間 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    extras: dict
+        空 (時間の区間には添える値が無い)
+    """
+    extras: dict = {}
+
+    return extras
+
+
+def reference_metrics(state: dict) -> list[dict]:
+    """
+    判定の表とテスト用の評価に参考として足す指標を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    found: list[dict]
+        空 (時間の区間には参考の指標が無い)
+    """
+    found: list[dict] = []
+
+    return found
+
+
+def plain_rows(
+    caller: Any, dataset: Dataset, split: str, state: dict, added: list
+) -> list[dict]:
+    """
+    判定の表の, 指標の無い行 (誤った秒で件ごとに比べた行) を作る関数
+
+    Parameters
+    ----------
+    caller: Any
+        モデルを呼ぶもの (骨の ModelCaller)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid)
+    state: dict
+        target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
+
+    Returns
+    ----------
+    rows: list[dict]
+        学習しない相手と足した相手ごとに, 誤った秒がモデルのほうが短い件
+        (better_rows) と長い件 (worse_rows) の数の 1 行
+    """
+    # 指標のある行と同じ数え方の, 1 件ごとの誤った秒
+    errors, _ = count_items(caller, dataset, split, "segment_error", state)
+    rows = []
+    found = [*((item, "constant", item["answer"]) for item in rivals(state)),
+             *((item, item["kind"], None) for item in added)]
+    for item, kind, answer in found:
+        rival, _ = count_items(item["caller"], dataset, split,
+                               "segment_error", state)
+        rows.append({
+            "rows": int(errors.shape[0]),
+            "better_rows": int((errors[:, 0] < rival[:, 0]).sum()),
+            "worse_rows": int((errors[:, 0] > rival[:, 0]).sum()),
+            "trivial_answer": answer, "trivial_name": item["name"],
+            "trivial_kind": kind,
+        })
+
+    return rows
+
+
+def save_tables(
+    experiment: Experiment, dataset: Dataset, split: str, caller: Any,
+    state: dict
+) -> None:
+    """
+    クラスごとに正解と予測の区間の秒を比べた表 (evaluations/
+    segment_errors_<分割>.json. 1 行が 1 つのクラス) を書く関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        評価する分割 (test か valid)
+    caller: Any
+        モデルを呼ぶもの (骨の ModelCaller)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    None
+    """
+    # 件が無ければ書かずに終了
+    truth = count_target(dataset, split, state)
+    if not truth:
+        return
+    predicted = caller.predictions(dataset, split)
+
+    # クラスごとに, 区間の誤り率と同じ数え方で食い違う秒を求め, 重なる秒
+    # から見逃しと余分に分ける
+    rows = []
+    for label in state["classes"]:
+        mine = [[item for item in segments if item["label"] == label]
+                for segments in predicted]
+        real = [[item for item in segments if item["label"] == label]
+                for segments in truth]
+        errors, totals = segment_error(mine, real)
+        target = float(totals.sum())
+        guessed = float(segment_seconds(mine, [label])[label])
+        shared = (target + guessed - float(errors.sum())) / 2
+        rows.append({
+            "label": label, "target_seconds": round(target, 6),
+            "predicted_seconds": round(guessed, 6),
+            "missed_seconds": round(max(target - shared, 0.0), 6),
+            "extra_seconds": round(max(guessed - shared, 0.0), 6),
+            "error_rate": (float(errors.sum()) / target if target > 0
+                           else None),
+        })
+    save_evaluation(
+        experiment, f"segment_errors_{split}", rows, split,
+        better={"error_rate": "lower"},
+        description=f"{TRIVIAL_SPLITS[split]}の分割で、クラスごとに正解の"
+        "区間と予測の区間の秒を比べた表。target_seconds は正解の区間の秒、"
+        "predicted_seconds はモデルが出した区間の秒、missed_seconds は正解"
+        "にあるのにモデルが出さなかった秒 (見逃し)、extra_seconds は正解に"
+        "無いのにモデルが出した秒 (余分)、error_rate は見逃しと余分の秒の和"
+        "を正解の区間の秒で割った値 (正解の区間の無いクラスは null)。1 行"
+        "が 1 つのクラスです。"
+    )
+
+
+def segment_settings(cfg: Any) -> tuple[Any, Any]:
+    """
+    config の, 区間に戻す境目と除く秒を返す関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (output.threshold と output.min_seconds)
+
+    Returns
+    ----------
+    settings: tuple[Any, Any]
+        境目と除く秒 (書いていなければ ML-Inference の既定)
+    """
+    output = cfg.get("output") if hasattr(cfg, "get") else None
+    threshold = output.get("threshold") if hasattr(output, "get") else None
+    seconds = output.get("min_seconds") if hasattr(output, "get") else None
+    settings = (DEFAULT_THRESHOLD if threshold is None else threshold,
+                DEFAULT_MIN_SECONDS if seconds is None else seconds)
+
+    return settings
+
+
+def check_output(
+    output: torch.Tensor, x: torch.Tensor, spec: Path, cfg: Any,
+    state: dict
+) -> tuple[Optional[str], dict]:
+    """
+    1 バッチの確認で, 出力の形を確かめ, 1 刻みの秒と区間に戻す設定を
+    決める関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        1 バッチの predict の出力
+    x: torch.Tensor
+        そのバッチの入力 (使わない)
+    spec: Path
+        プロジェクトのモデルの定義 (使わない)
+    cfg: Any
+        config (区間に戻す境目と除く秒)
+    state: dict
+        target_state の値 (クラスの数とそろえた秒)
+
+    Returns
+    ----------
+    found: tuple[Optional[str], dict]
+        合わなければ何をどう直すかの文 (合えば None) と, state に足す値
+        (1 刻みの秒 step, 境目 threshold, 除く秒 min_seconds と, そろえた
+        秒より後ろにかかる区間があれば train.log に書く注意の文 note)
+    """
+    # 1 件の出力は (刻みの数, クラスの数) の並び
+    shape, width = tuple(output.shape), state["width"]
+    if len(shape) != 3 or shape[-1] != width or shape[1] == 0:
+        problem = (f"モデルの出力の形 {list(shape)} が, (件数, 刻みの数, "
+                   f"クラスの数 {width}) と合いません. README の「次にする"
+                   "こと」の 2 で, 出力を刻みごとのクラスの logits にして"
+                   "ください")
+        return problem, {}
+
+    # 1 刻みの秒は, そろえた秒を出力の刻みの数で割った値 (整数の標本の数で
+    # 割り切れるとは限らない). 境目と除く秒は config (無ければ既定)
+    step = state["seconds"] / shape[1]
+    threshold, min_seconds = segment_settings(cfg)
+    errors = check_segment_settings(state["classes"], step, threshold,
+                                    min_seconds, prefix="config の output.")
+    if errors:
+        return "".join(errors), {}
+    found: dict = {"step": step, "threshold": float(threshold),
+                   "min_seconds": float(min_seconds)}
+
+    # そろえた秒より後ろにかかる区間は, その秒までで学び, 数える
+    counts = [f"{SEGMENT_SPLITS[split]}に {count} 個"
+              for split, count in state["outside"].items() if count]
+    if counts:
+        found["note"] = (
+            f"音声をそろえた {state['seconds']:g} 秒より後ろにかかる区間が"
+            f"{', '.join(counts)}あります. その区間は {state['seconds']:g} "
+            "秒までを学び, 数えます (後ろの音声は切ったので使いません)"
+        )
+
+    return None, found
+
+
+def bundle_options(state: dict) -> dict:
+    """
+    推論パッケージを作るときの, 出力の形と区間に戻す設定を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値と, 1 バッチの確認で足した値
+
+    Returns
+    ----------
+    options: dict
+        ML-Inference の make_bundle の form と output_options (クラスの
+        名前, 1 刻みの秒, 境目, 除く秒. 学習のスクリプトが区間に戻すのと
+        同じ値)
+    """
+    options = {
+        "form": FORM,
+        "output_options": {
+            "classes": list(state["classes"]), "step": state["step"],
+            "threshold": state["threshold"],
+            "min_seconds": state["min_seconds"],
+        },
+    }
+
+    return options
+'''
+
 # 作り方の部品: 一から学ぶ
 SCRATCH_CODE = '''
 
@@ -3485,6 +4257,13 @@ def scratch_code(problem: dict, output: str) -> str:
     return code
 
 
+# 作り方が一部か全体の微調整のとき, 本体を止めて頭だけ学習したモデルを
+# 比べる相手にする出力の部品の識別子. 既製の本体の後ろに新しい頭を置く
+# 部品 (クラスと時間の区間) で, 文は既製のモデルをそのまま微調整するので
+# 作らない
+HEAD_RIVAL_OUTPUTS = ("class", "segments")
+
+
 def based_code(problem: dict, output: str) -> str:
     """
     作り方の部品「既製の重みを元に学ぶ」の, 学習のスクリプトに書くコードを
@@ -3492,8 +4271,8 @@ def based_code(problem: dict, output: str) -> str:
 
     学習する範囲を決める関数は今の雛形 (skeleton.py の BASED_STEP) と同じ
     ものを書き, 決まった口と微調整の前のモデルを数える関数を続ける. 頭だけ
-    学習したモデルは, 今の雛形と同じく分類 (出力の部品がクラス) で, 作り方が
-    一部か全体の微調整のときだけ作る
+    学習したモデルは, 既製の本体の後ろに新しい頭を置く出力の部品
+    (HEAD_RIVAL_OUTPUTS) で, 作り方が一部か全体の微調整のときだけ作る
 
     Parameters
     ----------
@@ -3508,7 +4287,7 @@ def based_code(problem: dict, output: str) -> str:
         部品の決まった口を定めるコード
     """
     method = active_value(problem, f"{PART}.method")
-    rival = method != "head" and output == "class"
+    rival = method != "head" and output in HEAD_RIVAL_OUTPUTS
     code = based_step(method, rival) + BASED_PORTS
 
     return code
@@ -3570,6 +4349,133 @@ def text_size(stages: dict) -> str:
             "その tokenizer と同じ既製のモデルをそのまま置けば合う)")
 
     return text
+
+
+def segments_code(problem: dict, stages: dict) -> str:
+    """
+    出力の部品「時間の区間」の, 学習のスクリプトに書くコードを作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (使わない)
+    stages: dict
+        受け渡し (使わない)
+
+    Returns
+    ----------
+    code: str
+        部品の決まった口と数える正解の口を定めるコード
+    """
+    code = Template(SEGMENTS_CODE).substitute(
+        form=literal(ASSEMBLY_OUTPUTS["時間の区間"]["form"])
+    )
+
+    return code
+
+
+def segments_size(stages: dict) -> str:
+    """
+    出力の部品「時間の区間」の, README の出力の大きさの文を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (使わない. クラスはデータセットで決まる)
+
+    Returns
+    ----------
+    text: str
+        出力の大きさの文
+    """
+    text = ("刻みごとのクラスの数 (sigmoid を付けない値. クラスはデータ"
+            "セットの区間のラベル)")
+
+    return text
+
+
+def segments_data_lines(stages: dict) -> list[str]:
+    """
+    出力の部品「時間の区間」の, README の「次にすること」の 1 のレシピの
+    値の行を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (区間の列と作り方の部品)
+
+    Returns
+    ----------
+    lines: list[str]
+        字下げした箇条の行 (区間の列, タスク, 正解の手順, 長さをそろえる
+        1 件ごとの前処理)
+    """
+    based = stages["assembly"]["method_part"] == "based"
+    lines = [
+        f"    - 目的変数 (区間の列): `{stages['data']['target']}`, タスク: "
+        "`none`. 区間の列は, 音声のフォルダの区間の表 `segments.csv` (列 "
+        "`file_name`, `start`, `end`, `label`. 秒) から読み込みが作る",
+        ("    - 正解の手順 (`target_steps`): `segment_frames` で区間を"
+         "刻みごとのクラスにする (刻みの秒は `step`). 刻みはモデルの出力の"
+         "刻みと違ってよい. train.py がモデルの刻みに合わせて学び, 判定は"
+         "区間の秒で数える"),
+        ("    - 1 件ごとの前処理 (`item_steps`): 音声を先頭から決まった秒に"
+         "そろえる (区間は先頭から数えるため). "
+         + (f"`pretrained_feature_extractor` に `seconds` を書き, 頭を置く"
+            "既製のモデルと同じ特徴の抽出にする (例 `[{op: resample, rate: "
+            "16000}, {op: mix_channels, channels: 1}, {op: "
+            "pretrained_feature_extractor, model: facebook/wav2vec2-base, "
+            f"seconds: {SEGMENT_SECONDS}}}]`)" if based
+            else "`fix_length` の `align` は `start` にする")
+         + ". そろえた秒より後ろの区間は, 学習にも評価にも使わない"),
+    ]
+
+    return lines
+
+
+def segments_model_text(stages: dict) -> str:
+    """
+    出力の部品「時間の区間」の, README の「次にすること」の 2 の初めの文を
+    作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (勧める同梱の例)
+
+    Returns
+    ----------
+    text: str
+        入力と出力の決まり (勧める例があれば例の名前と形も)
+    """
+    example = stages["model"]["example"]
+    text = ("入力をデータセットの入力 (音声. 名前は問わない) にし, 出力を"
+            "刻みごとのクラスの logits (件数 × 刻みの数 × クラスの数) にした"
+            "モデルを組み, `models/model.yaml` に置く")
+    if example:
+        text += (f". 同梱の例 `{example}` から始められる (既製の "
+                 "wav2vec2-base が出す刻みごとの隠れ状態を, 特徴ごとに "
+                 "`nn.BatchNorm1d` でそろえてから刻みごとの `nn.Linear` に"
+                 "通す. 頭は既製の重みを読むノードの外にあるので, どの作り方"
+                 "でも学べる. モデルの作成・選定の段階の「データセットから"
+                 "入力と出力を作る」で, 頭の `out_features` がクラスの数に"
+                 "なる)")
+
+    return text
+
+
+# 出力の部品「時間の区間」が config の基準に足す行 (区間に戻す境目と除く
+# 秒. 空なら ML-Inference の既定で, 使った値は train.log と推論パッケージ
+# に書く)
+SEGMENTS_CONFIG = """
+# 時間の区間に戻す設定 (推論パッケージにも同じ値を書く). threshold は区間に
+# する確率の境目 (0 より大きく 1 より小さい), min_seconds はこれより短い
+# 区間と隙間を除く秒. 空なら ML-Inference の既定で, 使った値を train.log に
+# 書く
+output:
+  threshold: null
+  min_seconds: null
+"""
 
 
 # 出力の部品「文」の README の「次にすること」の 1 に, 既製の重みを元に
@@ -3679,7 +4585,8 @@ def text_model_text(stages: dict) -> str:
 # output_width が求める), metrics は判定の表とテスト用の評価で数えられる
 # 指標, form は推論パッケージの出力の形 (ML-Inference の FORM_NAMES),
 # imports は学習のスクリプトがライブラリから読む名前, code はコードを作る
-# 関数, size は README の出力の大きさの文を作る関数. 任意の selectable は
+# 関数, size は README の出力の大きさの文を作る関数. 任意の ports は, 定め
+# なくてよい口 (OPTIONAL_PORTS) のうち部品が定めるもの. 任意の selectable は
 # 最良を選ぶ指標に選べる指標 (無ければ metrics. metrics に無い指標を選ぶと,
 # 判定は metrics の先頭で数える), data_lines と model_text は README の
 # 「次にすること」の 1 と 2 の文を作る関数, config は config の基準に足す
@@ -3720,6 +4627,25 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         },
         "code": text_code, "size": text_size,
         "data_lines": text_data_lines, "model_text": text_model_text,
+    },
+    "時間の区間": {
+        **ASSEMBLY_PAIRS["時間の区間"], "frame": "items",
+        "output": "segments", "kind": "segments", "task": None,
+        "aligned": True, "procedure": None,
+        "metrics": ("segment_error",),
+        "selectable": ("segment_error", "loss"), "form": "segments",
+        "ports": ("count_target",),
+        "imports": {
+            "json": ("loads",),
+            "ml_inference": ("segment_error", "segment_seconds",
+                             "segments_from_logits"),
+            "ml_inference.segments": ("DEFAULT_MIN_SECONDS",
+                                      "DEFAULT_THRESHOLD",
+                                      "check_segment_settings"),
+        },
+        "code": segments_code, "size": segments_size,
+        "data_lines": segments_data_lines,
+        "model_text": segments_model_text, "config": SEGMENTS_CONFIG,
     },
 }
 

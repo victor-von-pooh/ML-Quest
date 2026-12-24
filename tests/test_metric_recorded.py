@@ -58,6 +58,7 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
      "accuracy"),
     ("move", lambda: move_problem(), "mae"),
     ("speech", lambda: speech_problem(), "loss"),
+    ("segments", lambda: segments_problem(), "loss"),
 ]
 
 # 書き出せる雛形が無い組 (役割と正解の種類) と, その理由. 指標の表で
@@ -129,6 +130,34 @@ def speech_problem() -> dict:
         problem = answer(problem, key, value)
     set_value(problem, "data.loader", "audio_folder")
     problem = answer(problem, f"{PART}.target.column", "text")
+
+    return problem
+
+
+def segments_problem() -> dict:
+    """
+    総菜の例を, 音声の中の時間の区間を出す問題 (型 assembly) にした問題の
+    設定を作る関数 (データは入れず, 読み込みの名前だけを書く)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        書き出せる問題の設定 (最良を選ぶ指標は区間の誤り率)
+    """
+    # 区間の列を使えるデータの列に足してから答える
+    problem = example_problem("総菜を作る量")
+    columns = [*get_value(problem, "information.columns"), "segments"]
+    for key, value in (("information.columns", columns),
+                       (f"{PART}.target.kind", "segments"),
+                       (f"{PART}.output", "segments"),
+                       (f"{PART}.evaluation.metric", "segment_error")):
+        problem = answer(problem, key, value)
+    set_value(problem, "data.loader", "audio_folder")
+    problem = answer(problem, f"{PART}.target.column", "segments")
 
     return problem
 

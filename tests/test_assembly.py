@@ -21,8 +21,8 @@ from ml_quest.assembly import (
     write_assembly
 )
 from ml_quest.assembly_parts import (
-    ASSEMBLY_METHODS, ASSEMBLY_OUTPUTS, METHOD_PORTS, OUTPUT_PORTS,
-    method_part
+    ASSEMBLY_METHODS, ASSEMBLY_OUTPUTS, METHOD_PORTS, OPTIONAL_PORTS,
+    OUTPUT_PORTS, method_part
 )
 from ml_quest.frames import METHOD_PARTS, OUTPUT_PARTS
 from ml_quest.handoff import build_stages
@@ -763,6 +763,11 @@ def test_parts_declare_ports() -> None:
         assert set(OUTPUT_PORTS) <= defined, name
         assert not defined & set(METHOD_PORTS), name
 
+        # 定めなくてよい口は, 名乗った口だけを定める (他は骨の既定)
+        ports = set(part.get("ports", ()))
+        assert ports <= set(OPTIONAL_PORTS), name
+        assert defined & set(OPTIONAL_PORTS) == ports, name
+
         # 文書の出力の形の部品の表と同じ枠, 出力の形, 正解の種類
         assert OUTPUT_PARTS[name][:3] == (part["frame"], part["output"],
                                           part["kind"])
@@ -800,6 +805,14 @@ def test_port_names() -> None:
     assert outside == set(OUTPUT_PORTS) | set(METHOD_PORTS)
     assert set(SKELETON_NAMES) <= defined
 
+    # 定めなくてよい口を名乗る部品には, 骨が既定を書かない
+    declared = {**empty, "ports": OPTIONAL_PORTS}
+    skeleton = compose_script(problem, stages, "仮", declared, "仮",
+                              EMPTY_METHOD)
+    assert outside_names(skeleton)[0] == (
+        set(OUTPUT_PORTS) | set(METHOD_PORTS) | set(OPTIONAL_PORTS)
+    )
+
     # 部品は骨の渡す名前と自分の imports だけを外から使う
     allowed = set(SKELETON_NAMES)
     regression = example_stages("regression")
@@ -819,12 +832,12 @@ def test_port_names() -> None:
 
 
 @pytest.mark.parametrize("method", ["head", "partial", "finetune"])
-def test_head_rival_classification_only(method: str) -> None:
+def test_head_rival_outputs(method: str) -> None:
     """
     部品の組の学習のスクリプトが, 頭だけ学習したモデルを, 今の雛形と同じく
-    分類 (出力の部品がクラス) で作り方が一部か全体の微調整のときだけ作り,
+    分類 (出力の部品がクラス) で作り方が一部か全体の微調整のときに作り,
     回帰 (出力の部品が値) では作らないことを, コードを動かさずに確かめる
-    関数
+    関数 (時間の区間でも作ることは test_segments_assembly で確かめる)
 
     Parameters
     ----------
