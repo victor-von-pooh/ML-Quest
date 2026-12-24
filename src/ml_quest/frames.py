@@ -100,6 +100,21 @@ ASSEMBLY_PAIRS = {
            "shape": "sequence", "width": "vocabulary"},
 }
 
+# 出力の部品「文」の戻し方ごとの属性. 戻し方は問題の設定では決まらず,
+# データの分析の段階がレシピの正解の文の手順の state の decoding に残す
+# (使う人が選んだ既製のモデルで決まるため). aligned は出力が入力にそろう
+# か, procedure は推論の手順, unit は文を出すノードに置く部品 (ML-ModelControl
+# の部品の名前. 決めない戻し方は None). autoregressive は始まりの番号から
+# 1 語ずつ生成し, ctc は入力の刻みごとに番号を出して縮める. 戻し方を書いて
+# いないレシピは DEFAULT_DECODING とみなす
+TEXT_DECODINGS = {
+    "autoregressive": {"aligned": False, "procedure": "greedy",
+                       "unit": None},
+    "ctc": {"aligned": True, "procedure": None,
+            "unit": "hf.AutoModelForCTC"},
+}
+DEFAULT_DECODING = "autoregressive"
+
 
 def assembly_output(
     role: object, output: object, kind: object, content: Optional[str]

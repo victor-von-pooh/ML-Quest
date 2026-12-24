@@ -393,8 +393,8 @@ def test_translate_finetune_trains(
     assert "テスト用の CER" in log
 
     # データの入力を, 定義の書き方の順でなくデータセットの名前で渡した
-    assert ("1 バッチの確認で足した値: {'decoding': 'autoregressive', "
-            "'inputs': ['input_ids', 'attention_mask']}") in log
+    assert ("1 バッチの確認で足した値: "
+            "{'inputs': ['input_ids', 'attention_mask']}") in log
 
     # 推論パッケージは文の出力の形
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]

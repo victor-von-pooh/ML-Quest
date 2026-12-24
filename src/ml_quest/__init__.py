@@ -16,7 +16,7 @@ from ml_quest.handoff import (
     decision_text, describe, handoff, model_answer_version, model_example,
     origin_part,
     problem_origin,
-    project_of, stage_needs
+    project_of, recipe_decoding, recipe_model_example, stage_needs
 )
 from ml_quest.evaluation_names import (
     EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, evaluation_kind
@@ -118,7 +118,7 @@ __all__ = [
     "project_error", "project_finding", "project_of", "prune_copies",
     "question_table", "questions",
     "rank_encoding", "read_columns", "read_repository_problem",
-    "recipe_from", "record_project",
+    "recipe_decoding", "recipe_from", "recipe_model_example", "record_project",
     "remove_part",
     "required_features", "resolve_choice", "save_problem", "skeleton_type",
     "stage_needs", "table_encoding", "upgrade_problem", "verb_of"
