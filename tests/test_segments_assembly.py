@@ -12,6 +12,7 @@
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import wave
 
 import pytest
@@ -276,16 +277,20 @@ def test_segments_problem_is_assembly(tmp_path: Path) -> None:
     assert "「時間の区間 (いつからいつまで何が起きたか)」は役割" in message
 
 
-def test_segments_script_parts(tmp_path: Path) -> None:
+def test_segments_script_parts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
-    書き出したスクリプトの, 正解の刻みをモデルの刻みに合わせる関数, 数える
-    正解, 学習しない相手, 1 バッチの確認を, 学習を動かさずに確かめる関数
-    (ライブラリが無ければ飛ばす)
+    書き出したスクリプトの, 正解の刻みの読み方, 正解の刻みをモデルの刻みに
+    合わせる関数, 数える正解, 学習しない相手, 1 バッチの確認を, 学習を
+    動かさずに確かめる関数 (ライブラリが無ければ飛ばす)
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
 
     Returns
     ----------
@@ -296,6 +301,32 @@ def test_segments_script_parts(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     make_project(segments_problem(tmp_path), tmp_path / "project")
     script = load_script(tmp_path / "project", "segments_train")
+
+    # クラス, 正解の刻みの秒, そろえた秒は ML-EDA の model_inputs から読む.
+    # 区間の正解の手順が無いデータセットと, 刻みを返さない古い ML-EDA は
+    # 直し方の文で止める
+    fake = SimpleNamespace(path=tmp_path, frames={}, target="segments")
+    y = torch.tensor([[[1, 0], [1, 0], [0, 0]]], dtype=torch.uint8)
+    found = {"target_kind": "segments", "classes": ["high", "low"],
+             "target_segments": {"step": 0.25, "seconds": 0.75,
+                                 "frames": 3}}
+    monkeypatch.setattr(script, "model_inputs",
+                        lambda path: {**found, "target_kind": None})
+    with pytest.raises(ValueError, match="segment_frames"):
+        script.target_state(fake, y, 2)
+    monkeypatch.setattr(script, "model_inputs",
+                        lambda path: {**found, "target_segments": None})
+    with pytest.raises(ValueError, match="ML-EDA を新しいバージョン"):
+        script.target_state(fake, y, 2)
+
+    # 学習用で最も多いラベル (high) が半分以上の刻みで立つので, 学習しない
+    # 相手は音声の全体を high の区間にする
+    monkeypatch.setattr(script, "model_inputs", lambda path: found)
+    state = script.target_state(fake, y, 2)
+    assert (state["classes"], state["seconds"], state["source_step"]) == (
+        ["high", "low"], 0.75, 0.25
+    )
+    assert state["answer"] == [{"start": 0.0, "end": 0.75, "label": "high"}]
 
     # 同じ刻みなら正解のまま. 刻みが 2 倍の細かさなら, モデルの 1 刻みは
     # 正解の刻みの半分で, 立つ刻みの中なら 1

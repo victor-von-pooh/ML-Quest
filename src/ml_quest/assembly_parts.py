@@ -2609,8 +2609,9 @@ SEGMENTS_CODE = '''
 # 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
 FORM = $form
 
-# 区間を刻みごとのクラスにする正解の手順 (ML-EDA の op)
-SEGMENT_STEP = "segment_frames"
+# 区間を刻みごとのクラスにした正解の種類 (ML-EDA の model_inputs の
+# target_kind)
+SEGMENT_KIND = "segments"
 
 # 入力の注意のマスクの名前 (音声の入力を 1 つだけ受けるので止める)
 MASK_INPUT = "attention_mask"
@@ -2654,13 +2655,13 @@ def target_state(
     dataset: Dataset, y_train: torch.Tensor, width: int
 ) -> dict:
     """
-    レシピの区間の正解の手順と学習用の分割の正解から, 部品が使う値を
-    求める関数
+    データセットの区間の正解の刻みと学習用の分割の正解から, 部品が使う
+    値を求める関数
 
     Parameters
     ----------
     dataset: Dataset
-        ML-EDA のデータセット (レシピの正解の手順の state と分割の表)
+        ML-EDA のデータセット (書き出した場所と分割の表)
     y_train: torch.Tensor
         学習用の分割の正解 (件数, 正解の刻みの数, クラスの数) の 0 と 1
     width: int
@@ -2678,18 +2679,25 @@ def target_state(
     Raises
     ----------
     ValueError
-        レシピに区間の正解の手順が無い場合と, データセットの入力に注意の
-        マスクがある場合
+        レシピに区間の正解の手順が無い場合, ML-EDA が正解の刻みを返さない
+        場合と, データセットの入力に注意のマスクがある場合
     """
-    # 区間を刻みにした正解の手順が当てはめた値 (ML-EDA の segment_frames)
-    steps = (getattr(dataset, "recipe", None) or {}).get("target_steps")
-    last = steps[-1] if steps else {}
-    if not isinstance(last, dict) or last.get("op") != SEGMENT_STEP:
+    # 区間を刻みにした正解のクラス, 刻みの秒, そろえた秒 (ML-EDA の
+    # model_inputs が, 書き出しと同じ値をレシピの当てはめた値から返す)
+    inputs = model_inputs(dataset.path)
+    if inputs.get("target_kind") != SEGMENT_KIND:
         raise ValueError(
             "データセットのレシピに, 区間を刻みごとのクラスにする正解の手順 "
             "(target_steps の segment_frames) がありません. README の「次に"
             "すること」の 1 で, 区間を刻みに分けてデータセットを書き出して"
             "ください"
+        )
+    frames = inputs.get("target_segments") or {}
+    if frames.get("step") is None or frames.get("seconds") is None:
+        raise ValueError(
+            "ML-EDA が区間の正解の刻みの秒とそろえた秒 (model_inputs の "
+            "target_segments) を返しません. ML-EDA を新しいバージョンに"
+            "してください"
         )
 
     # 雛形の約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
@@ -2702,11 +2710,11 @@ def target_state(
             "使えません. データの分析の段階で, 注意のマスクを返さない既製の"
             "モデル (facebook/wav2vec2-base など) を選んでください"
         )
-    found = dict(last["state"])
     state = {
-        "width": width, "classes": [str(name) for name in found["classes"]],
-        "seconds": float(found["seconds"]),
-        "source_step": float(found["step"]),
+        "width": width,
+        "classes": [str(name) for name in inputs.get("classes") or []],
+        "seconds": float(frames["seconds"]),
+        "source_step": float(frames["step"]),
     }
 
     # 学習しない相手は, 全ての刻みを学習用で最も多いラベルにするモデル.
@@ -4637,6 +4645,7 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "ports": ("count_target",),
         "imports": {
             "json": ("loads",),
+            "ml_eda": ("model_inputs",),
             "ml_inference": ("segment_error", "segment_seconds",
                              "segments_from_logits"),
             "ml_inference.segments": ("DEFAULT_MIN_SECONDS",
