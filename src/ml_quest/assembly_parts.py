@@ -1352,7 +1352,8 @@ DECODINGS = ("autoregressive", "ctc")
 # 戻し方 ctc で, 文を出すノードに置く部品 (ML-ModelControl の部品の名前)
 CTC_UNIT = $ctc_unit
 
-# 入力の注意のマスクの名前 (ctc で, あれば件ごとの出力の長さを求める)
+# 入力の注意のマスクの名前 (ctc では, 音声の入力を 1 つだけ受けるので
+# 止める)
 MASK_INPUT = "attention_mask"
 
 # 予測の例の表に書く件の数の上限
@@ -1640,8 +1641,21 @@ def ctc_state(found: dict, y_train: torch.Tensor) -> dict:
     Raises
     ----------
     ValueError
-        空白の番号も詰め物の番号も無い場合
+        データセットの入力に注意のマスクがある場合と, 空白の番号も詰め物の
+        番号も無い場合
     """
+    # 雛形の約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
+    # 注意のマスクも返すモデルはまだ使えない
+    if MASK_INPUT in INPUT_NAMES:
+        raise ValueError(
+            "データセットの入力に, 音声の特徴の他に注意のマスク "
+            f"({MASK_INPUT}) があります. 今の雛形は音声の入力を 1 つだけ"
+            "受けるので, 特徴の抽出が注意のマスクを返す既製のモデル "
+            "(wav2vec2-large-lv60 など) はまだ使えません. データの分析の"
+            "段階で, 注意のマスクを返さない既製のモデル "
+            "(facebook/wav2vec2-base-960h など) を選んでください"
+        )
+
     # ML-EDA は ctc で始まりと終わりの番号を足さず, 詰め物の番号を空白に
     # 兼ねる
     blank = found.get("blank", found.get("pad"))
@@ -1797,7 +1811,7 @@ def forward(
     """
     if state["decoding"] == "ctc":
         logits, _, lengths = text_logits(model, x, None)
-        output = (logits, output_lengths(x, logits, lengths))
+        output = (logits, output_lengths(logits, lengths))
         return output
     output, _, _ = text_logits(model, x, targets[0][:, :-1])
 
@@ -1805,21 +1819,16 @@ def forward(
 
 
 def output_lengths(
-    x: torch.Tensor, logits: torch.Tensor, lengths: Optional[torch.Tensor]
+    logits: torch.Tensor, lengths: Optional[torch.Tensor]
 ) -> torch.Tensor:
     """
     戻し方 ctc で, 件ごとの有効な出力の長さを求める関数
 
-    定義が lengths を返せばそれを使う. 返さず, データセットの入力に注意の
-    マスクがあれば, マスクの 1 の割合を出力の刻みの数に掛けて求める (前段
-    が標本の数を割り切らないので, 1 刻みほどずれることがある). どちらも
-    無ければ, 長さをそろえた入力として全ての刻みを有効とする (詰めた無音は
-    空白として学ぶ)
+    定義が lengths を返せばそれを使う. 返さなければ, 長さをそろえた入力と
+    して全ての刻みを有効とする (詰めた無音は空白として学ぶ)
 
     Parameters
     ----------
-    x: torch.Tensor
-        データセットの配列のバッチ
     logits: torch.Tensor
         (件数, 刻み, 語彙の数) の logits
     lengths: Optional[torch.Tensor]
@@ -1833,11 +1842,6 @@ def output_lengths(
     steps = logits.shape[1]
     if lengths is not None:
         found = lengths.to(torch.long).clamp(1, steps)
-        return found
-    if MASK_INPUT in INPUT_NAMES and INPUT_ROWS:
-        mask = x[:, INPUT_ROWS[INPUT_NAMES.index(MASK_INPUT)]]
-        share = (mask > 0).sum(dim=1) / mask.shape[1]
-        found = torch.ceil(share * steps).to(torch.long).clamp(1, steps)
         return found
     found = torch.full((len(logits),), steps, dtype=torch.long,
                        device=logits.device)
@@ -1872,7 +1876,7 @@ def predict(model: nn.Module, x: torch.Tensor, state: dict) -> dict:
         logits, names, lengths = text_logits(model, x, None)
         output = {"ids": logits.argmax(dim=-1), "shape": tuple(logits.shape),
                   "inputs": names,
-                  "lengths": output_lengths(x, logits, lengths)}
+                  "lengths": output_lengths(logits, lengths)}
         return output
 
     # 始まりの番号を入力と同じデバイスへ移動

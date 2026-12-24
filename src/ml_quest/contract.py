@@ -65,7 +65,8 @@ ASSEMBLY_CONTRACTS = {
 # 文は既製のモデルの tokenizer で番号にした input_ids と attention_mask の
 # 2 つで, 学習のスクリプトは ML-EDA の model_inputs の名前で渡す
 ASSEMBLY_DATA_INPUTS = {
-    "audio": [(None, "データセットの入力 (音声の特徴)", None)],
+    "audio": [(None, "データセットの入力 (音声の特徴. 注意のマスクを返す既製の"
+               "モデルはまだ使えない)", None)],
     "image": [(None, "データセットの入力 (画像の画素の値)", None)],
     "text": [
         ("input_ids", "元の文を番号にした並び (int64)", "int64"),

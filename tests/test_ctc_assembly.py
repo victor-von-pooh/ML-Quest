@@ -266,7 +266,7 @@ def test_ctc_finetune_trains(
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     bundle = yaml.safe_load((run / "inference/inference.yaml")
                             .read_text(encoding="utf-8"))
-    assert bundle["output"]["form"] == "text"
+    assert bundle["output"] == {"form": "text", "blank": 0}
     assert not bundle.get("procedure")
 
 
@@ -292,21 +292,17 @@ def test_ctc_script_parts(tmp_path: Path) -> None:
     make_project(speech_problem(tmp_path), tmp_path / "project")
     script = load_script(tmp_path / "project", "ctc_train")
 
-    # 出力の長さ: 定義の lengths, 入力の注意のマスク, 全ての刻みの順
+    # 出力の長さ: 定義の lengths があればそれ, 無ければ全ての刻み
     logits = torch.zeros(2, 10, len(VOCAB))
-    given = script.output_lengths(torch.zeros(2, 40), logits,
-                                  torch.tensor([3, 12]))
+    given = script.output_lengths(logits, torch.tensor([3, 12]))
     assert given.tolist() == [3, 10]
-    assert script.output_lengths(torch.zeros(2, 40), logits,
-                                 None).tolist() == [10, 10]
+    assert script.output_lengths(logits, None).tolist() == [10, 10]
+
+    # 注意のマスクを返すモデルは, 何が足りないかと使えるモデルを書いて止める
     script.INPUT_NAMES[:] = ["input_values", "attention_mask"]
-    script.INPUT_ROWS[:] = [0, 1]
-    x = torch.zeros(2, 2, 40)
-    x[0, 1, :20] = 1
-    x[1, 1, :] = 1
-    assert script.output_lengths(x, logits, None).tolist() == [5, 10]
+    with pytest.raises(ValueError, match="注意のマスクを返さない"):
+        script.ctc_state({"blank": 0}, torch.zeros(1, 2, 4))
     script.INPUT_NAMES[:] = []
-    script.INPUT_ROWS[:] = []
 
     # 予測は続く同じ番号と空白を縮め, 正解は縮めない (l l の間の空白で
     # 2 つの l が残り, 正解の 2 つ続く o は残る)
