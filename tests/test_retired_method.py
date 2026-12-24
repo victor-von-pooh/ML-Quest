@@ -11,7 +11,7 @@ from ml_quest import (
     save_problem, skeleton_type
 )
 from ml_quest.examples import EXAMPLES
-from ml_quest.problem import set_value
+from ml_quest.problem import get_value, set_value
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -429,3 +429,34 @@ def test_made_old_problem(tmp_path: Path, name: str) -> None:
     finding = project_finding(fixed)
     assert finding is None or finding["id"] != f"{PART}.method"
     assert "選べなくなりました" not in str(project_error(fixed))
+
+
+def test_retired_method_for_assembly() -> None:
+    """
+    部品の組 (時間の区間) の問題で選べない既製のモデルの作り方を選んで
+    いたら, 一から学習だけと言わず, 重みを元に学ぶ作り方とデータの分析の
+    段階で選ぶことを案内することを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    from ml_quest.check import retired_method_message
+
+    problem = example_problem("総菜を作る量")
+    columns = [*get_value(problem, "information.columns"), "segments"]
+    for key, value in (("information.columns", columns),
+                       (f"{PART}.target.kind", "segments"),
+                       (f"{PART}.output", "segments")):
+        problem = answer(problem, key, value)
+    set_value(problem, "data.loader", "audio_folder")
+    problem["ml"]["parts"][0]["method"] = "pretrained"
+    message = retired_method_message(problem)
+    assert message is not None
+    assert "その重みを元に学ぶ作り方" in message
+    assert "データの分析の段階で前処理の手順と一緒に選びます" in message
+    assert "だけです" not in message

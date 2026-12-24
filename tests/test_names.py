@@ -641,6 +641,20 @@ def test_eda_horizon_name_match():
     assert HORIZON_NAME == names.PARAM_NAMES["horizon"]
 
 
+def test_eda_length_step_names_match():
+    """
+    区間の下書きの通知に出す, 長さをそろえる手順と秒数の引数の名前は,
+    ML-EDA の名前と同じ (ML-Quest の中心は ML-EDA に依存しないので,
+    ML-EDA を入れた環境で確かめる)
+    """
+    from ml_quest.bridge import LENGTH_STEP_NAMES, SECONDS_PARAM_NAME
+
+    names = pytest.importorskip("ml_eda.names")
+    for op, name in LENGTH_STEP_NAMES.items():
+        assert name == names.STEP_NAMES[op]
+    assert SECONDS_PARAM_NAME == names.PARAM_NAMES["seconds"]
+
+
 def test_inference_metric_copy_match():
     """
     ML-Inference の METRIC_NAMES と ITEM_METRICS は, 指標の表の写し.

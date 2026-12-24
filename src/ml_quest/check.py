@@ -3,6 +3,7 @@ import math
 import re
 from typing import Any, Optional
 
+from ml_quest.frames import assembly_output
 from ml_quest.names import (
     DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, RETIRED_METHODS,
     TASK_NAMES
@@ -14,9 +15,9 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, LEGACY_KEYS,
     PART_TYPE,
-    active_value, applies, choice_fits, closed, get_value, input_fits,
-    input_kind_of, is_answered, is_part_item, metric_range, metric_recorded,
-    upgrade_problem, version_message
+    active_value, applies, choice_fits, closed, content_kind_of, get_value,
+    input_fits, input_kind_of, is_answered, is_part_item, metric_range,
+    metric_recorded, upgrade_problem, version_message
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
@@ -3360,8 +3361,10 @@ def retired_method_message(problem: dict) -> Optional[str]:
     message: Optional[str]
         選び直すよう伝える文 (選べる作り方か, 答えていなければ None)
     """
-    # 規則は使わない出口か比べる相手へ. 既製のモデルは, 列の予測なら
-    # 重みを元に学ぶ作り方へ, 他の型は今書き出せる一から学習へ案内
+    # 規則は使わない出口か比べる相手へ. 既製のモデルは, 列の予測と部品の
+    # 組 (文, 時間の区間) なら重みを元に学ぶ作り方へ, 他の型は今書き出せる
+    # 一から学習へ案内. 部品の組の既製のモデルは, データの分析の段階の
+    # 前処理の手順で選ぶ (ML-Studio の R36)
     method = active_value(problem, f"{PART}.method")
     if method not in RETIRED_METHODS:
         return None
@@ -3378,6 +3381,17 @@ def retired_method_message(problem: dict) -> Optional[str]:
                     f"({BASED_TEXT}) を選んでください。既製のモデルは、"
                     "モデルの作成・選定の段階で選びます。ここで答えた既製の"
                     "モデルの出どころ、名前、重みは使いません。")
+    elif assembly_output(
+        active_value(problem, f"{PART}.role"),
+        active_value(problem, f"{PART}.output"),
+        active_value(problem, f"{PART}.target.kind"),
+        content_kind_of(problem)
+    ) is not None:
+        message += ("既製のモデルを使うなら、その重みを元に学ぶ作り方 "
+                    f"({BASED_TEXT}) を選んでください。既製のモデルは、"
+                    "データの分析の段階で前処理の手順と一緒に選びます。"
+                    "ここで答えた既製のモデルの出どころ、名前、重みは"
+                    "使いません。")
     else:
         message += ("この役割で今書き出せるのは"
                     f"「{METHOD_NAMES['scratch']}」だけです。"

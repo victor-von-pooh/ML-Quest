@@ -607,11 +607,10 @@ def test_transcription_text() -> None:
     assert verdict.level == "unclear"
     assert verdict.title == "比べる相手と差があるとは言えません"
     assert verdict.text == (
-        "テスト用の 4 件のうち、常に学習用で最も多い文「low」を返すモデル"
-        "より誤った文字の数が少ない件が 0 件、多い件が 4 件でした。"
-        "比べた相手のうち、最も手強かったのは常に同じ値を返すモデルです。"
-        "この判定は、常に同じ値を返すモデルと、微調整の前のモデルとだけ"
-        "比べています。"
+        "テスト用の 4 件のうち、常に同じ文を返すモデルより誤った文字の数が"
+        "少ない件が 0 件、多い件が 4 件でした。比べた相手のうち、最も手強"
+        "かったのは常に同じ文を返すモデルです。この判定は、常に同じ文を返す"
+        "モデルと、微調整の前のモデルとだけ比べています。"
     )
 
     # 全ての件で同じなら, 誤った文字の数が同じことを理由に判定しない
@@ -624,10 +623,10 @@ def test_transcription_text() -> None:
     assert verdict.level == "bad"
     assert verdict.text == (
         "テスト用の 40 件で、問題の設定で選んだ CER は 0.9 でした。"
-        "同じ 40 件で、この値は、常に学習用で最も多い文「low」を返すモデル"
-        "の 0.5 より悪い値です。比べた相手のうち、最も手強かったのは常に"
-        "同じ値を返すモデルです。この判定は、常に同じ値を返すモデルと、"
-        "微調整の前のモデルとだけ比べています。"
+        "同じ 40 件で、この値は、常に同じ文を返すモデルの 0.5 より悪い値"
+        "です。比べた相手のうち、最も手強かったのは常に同じ文を返すモデル"
+        "です。この判定は、常に同じ文を返すモデルと、微調整の前のモデルと"
+        "だけ比べています。"
     )
 
     # 色を決めた相手が微調整の前のモデルなら, その呼び方で言う
@@ -743,6 +742,46 @@ def test_segment_error_text() -> None:
     )
 
 
+def test_segment_constant_name() -> None:
+    """
+    時間の区間の判定の文が, 常に同じ答えを返す相手を, 文の全ての所で 1 つ
+    の呼び方 (常に同じ区間を返すモデル) で言うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 区間を出さないモデルだけと比べた 4 件の判定 (件ごとに比べた行)
+    rows = [row for row in segment_rows(4)
+            if row["trivial_kind"] == "constant"]
+    verdict = judge(rows)
+    assert verdict.text is not None and verdict.title is not None
+    assert verdict.text.startswith(
+        "テスト用の 4 件のうち、常に同じ区間を返すモデルより誤った秒が短い件"
+    )
+    assert "常に区間を出さないモデル" not in verdict.text
+    assert "常に同じ値を返すモデル" not in verdict.text + verdict.title
+
+    # 頭だけ学習したモデルとも比べると, 並べる文と最も手強い相手の文も同じ
+    # 呼び方で言う
+    for count in (4, 40):
+        verdict = judge(segment_rows(count))
+        assert verdict.text is not None
+        assert "常に区間を出さないモデル" not in verdict.text
+        assert "常に同じ値を返すモデル" not in verdict.text
+        assert verdict.unit == "件"
+    verdict = judge(segment_rows(4))
+    assert verdict.text is not None
+    assert (
+        "この判定は、常に同じ区間を返すモデルと、既製の特徴の上に頭だけ学習"
+        "したモデルとだけ比べています。"
+    ) in verdict.text
+
+
 def test_broken_metric_rows() -> None:
     """
     指標の名前が文字でない壊れた行があっても, 件で数える指標の見分けで
@@ -805,8 +844,8 @@ def test_compared_only_judged_rivals() -> None:
     rows[1] = {**rows[1], "better_rows": 0, "worse_rows": 0}
     verdict = judge(rows)
     assert verdict.text == (
-        "テスト用の 4 件のうち、常に学習用で最も多い文「low」を返すモデル"
-        "より誤った文字の数が少ない件が 0 件、多い件が 4 件でした。"
+        "テスト用の 4 件のうち、常に同じ文を返すモデルより誤った文字の数が"
+        "少ない件が 0 件、多い件が 4 件でした。"
     )
 
     # 今のやり方と比べなかったことの評価があっても同じ決まり
@@ -825,7 +864,7 @@ def test_compared_only_judged_rivals() -> None:
     found = verdict_of([table, untested])
     assert found.text is not None
     assert found.text.endswith(
-        "この判定は、学習用のデータから作った、常に同じ値を返すモデルと"
+        "この判定は、学習用のデータから作った、常に同じ文を返すモデルと"
         "だけ比べています。"
     )
 
@@ -847,6 +886,6 @@ def test_compared_only_judged_rivals() -> None:
     verdict = judge([rows[0], rows[1], rows[2]])
     assert verdict.text is not None
     assert "最も手強かったのは Whisper です。" in verdict.text
-    assert "この判定は、常に同じ値を返すモデルと、Whisper とだけ" in (
+    assert "この判定は、常に同じ文を返すモデルと、Whisper とだけ" in (
         verdict.text
     )
