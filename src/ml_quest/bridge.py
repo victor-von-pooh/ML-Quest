@@ -13,9 +13,9 @@ from ml_quest.data import (
 )
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
-    EXAMPLE_ITEM_STEPS, EXAMPLE_TARGET_STEPS, SEGMENT_SECONDS, assembly_of,
-    build_stages, column_model_example, export_split, export_stages,
-    no_ml_message, project_of
+    DENOISE_SECONDS, EXAMPLE_ITEM_STEPS, EXAMPLE_TARGET_STEPS,
+    SEGMENT_SECONDS, assembly_of, build_stages, column_model_example,
+    export_split, export_stages, no_ml_message, project_of
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
@@ -66,6 +66,31 @@ SEGMENT_ITEM_STEPS = [
     {"op": "mix_channels", "channels": 1},
     {"op": "fix_length", "seconds": SEGMENT_SECONDS, "align": "start"},
 ]
+
+# 正解が音声の問題 (雑音の除去) の正解の種類と, 正解の音声の列が決まって
+# いないとき, 正解の音声を入力にそろえる手順が無いとき, 正解の音声ごとに
+# 分けるときの通知
+AUDIO_KIND = "audio"
+AUDIO_TARGET_NOTE = ("正解の音声の列が決まっていません。音声のフォルダの正解"
+                     "の表 (metadata.csv) に、雑音の無い正解の音声の場所を"
+                     "書いた列を置き、その列を目的変数に選んでください。")
+AUDIO_STEP_NOTE = ("正解の音声は、データの分析の段階で入力と同じ形にそろえ"
+                   "ます。正解の手順に、正解の音声を入力にそろえる手順 "
+                   "(align_audio) を置いてください。")
+DENOISE_GROUP_NOTE = ("1 つの正解の音声に違う雑音を足した件が、学習用と"
+                      "検証用やテスト用に分かれないよう、正解の音声ごとに"
+                      "分けます。")
+
+# 雑音の除去のレシピの下書きの 1 件ごとの前処理と正解の手順. 入力を
+# 16 kHz の 1 チャンネルにし, 長さをそろえる. 正解の手順 (align_audio) は,
+# 1 件ごとの前処理の 3 つの値で正解の音声を入力と同じ形にそろえる (値は
+# 1 件ごとの前処理だけに書く)
+DENOISE_ITEM_STEPS = [
+    {"op": "resample", "rate": 16000},
+    {"op": "mix_channels", "channels": 1},
+    {"op": "fix_length", "seconds": DENOISE_SECONDS},
+]
+DENOISE_TARGET_STEPS = [{"op": "align_audio"}]
 
 # 区間の下書きの通知で, 長さをそろえる手順と秒数の引数を呼ぶ画面の名前.
 # 持ち主は ML-EDA の STEP_NAMES と PARAM_NAMES. ML-Quest の中心は ML-EDA に
@@ -172,12 +197,12 @@ def require_column_part(problem: dict, purpose: str) -> None:
         not is_generate_part(problem) and not is_anomaly_part(problem)
         and not is_uplift_part(problem) and not is_price_part(problem)
         and not is_demand_part(problem) and not is_text_target(problem)
-        and not is_segments_target(problem)
+        and not is_segments_target(problem) and not is_audio_target(problem)
     ):
         raise ValueError(
             f"{purpose}を使えるのは、次の場合だけです: 「予測する」で正解の"
             "種類が表の列、画像の領域、点群、異常、予測期間の需要、文、時間"
-            "の区間の場合。"
+            "の区間、音声の場合。"
             "「生成する」で正解の種類が画像、表、文の場合。「効果を見積もる」"
             "で、今ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と"
             "正解の種類はまだ扱えません)。"
@@ -233,6 +258,32 @@ def is_segments_target(problem: dict) -> bool:
     )
 
     return segments
+
+
+def is_audio_target(problem: dict) -> bool:
+    """
+    正解が音声の問題 (役割が予測で, 正解の種類が音声. 雑音の除去) かを
+    返す関数
+
+    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
+    段階は, 音声でない組でも止める文を出せるため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2 以降)
+
+    Returns
+    ----------
+    audio: bool
+        正解が音声の問題なら True
+    """
+    # 役割と正解の種類の答え (要らない問いの古い答えは除く)
+    audio = active_value(problem, f"{PART}.role") == "predict" and (
+        active_value(problem, f"{PART}.target.kind") == AUDIO_KIND
+    )
+
+    return audio
 
 
 def text_stages(problem: dict) -> tuple[dict, list[str]]:
@@ -358,6 +409,8 @@ def recipe_from(problem: dict) -> dict:
                              assembly_of(problem) is not None, notes)
     elif is_segments_target(problem):
         recipe = segments_recipe(data, stages["model"]["example"], notes)
+    elif is_audio_target(problem):
+        recipe = denoise_recipe(data, notes)
     else:
         recipe = skeleton_recipe(problem, data, notes)
 
@@ -735,6 +788,57 @@ def segments_recipe(
     return recipe
 
 
+def denoise_recipe(data: dict, notes: list) -> dict:
+    """
+    正解が音声の問題 (雑音の除去) のレシピの雛形を作る関数
+
+    Parameters
+    ----------
+    data: dict
+        受け渡しのデータの分析の値
+    notes: list
+        通知の文の並び (書き足す)
+
+    Returns
+    ----------
+    recipe: dict
+        ML-EDA のレシピ (正解の音声の列, task: none, 除く列, 正解の音声
+        ごとの分割, 周波数, チャンネル, 長さをそろえる 1 件ごとの前処理と,
+        正解の音声を同じ形にそろえる正解の手順). 正解の音声の列が決まって
+        いなければ target を書かず, 無作為に分ける
+    """
+    # 除く列と分割. 音声は値をそのまま学ぶタスクでないので task: none
+    steps: list[dict] = []
+    if data["drop"]:
+        steps.append({"op": "drop_columns", "columns": list(data["drop"])})
+    split: dict[str, Any] = {"method": "random", "valid": VALID_RATIO,
+                             "test": TEST_RATIO, "seed": 0}
+    recipe = {"format_version": 1, "task": "none", "steps": steps,
+              "split": split}
+    if data["target"]:
+        # 1 つの正解の音声に違う雑音を足した件を同じ分割に入れる (学習用と
+        # 検証用に分かれると, 新しい音声での良さを高く測るため)
+        split.update(method="group", column=data["target"])
+        recipe = {"format_version": 1, "target": data["target"],
+                  **recipe}
+        notes.append(DENOISE_GROUP_NOTE)
+    else:
+        notes.append(AUDIO_TARGET_NOTE)
+
+    # 入力をそろえる 1 件ごとの前処理と, 正解を同じ形にする正解の手順
+    recipe["item_steps"] = copy.deepcopy(DENOISE_ITEM_STEPS)
+    recipe["target_steps"] = copy.deepcopy(DENOISE_TARGET_STEPS)
+    notes.append(
+        f"入力の音声と正解の音声を、どちらも先頭から {DENOISE_SECONDS} 秒に"
+        "そろえます (長い音声は後ろを切り、短い音声は無音で埋めます)。"
+        "推論でもこの秒までしか見ません。音声の長さに合わせて、手順"
+        f"「{LENGTH_STEP_NAMES['fix_length']}」の「{SECONDS_PARAM_NAME}」を"
+        "変えてください。"
+    )
+
+    return recipe
+
+
 def recipe_features(recipe: Optional[dict]) -> list[str]:
     """
     レシピの 1 件ごとの前処理から, 学習の環境に要る機能の名前を返す関数
@@ -1058,6 +1162,9 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     if is_segments_target(updated):
         result = apply_segments(updated, recipe)
         return result
+    if is_audio_target(updated):
+        result = apply_audio(updated, recipe)
+        return result
     changes = []
     old_target = get_value(updated, f"{PART}.target.column")
     task = recipe.get("task")
@@ -1317,6 +1424,78 @@ def apply_segments(problem: dict, recipe: dict) -> dict:
     ):
         conflicts.append(finding("warning", "data.recipe",
                                  SEGMENTS_STEP_NOTE))
+    split = recipe.get("split")
+    split = split if isinstance(split, dict) else {}
+    if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
+        conflicts.append(finding(
+            "warning", "data.recipe",
+            "検証用の分割がありません。学習で最も良いモデルを選べないので、"
+            "検証用の割合を 0 より大きくしてください。"
+        ))
+    set_value(problem, "data.recipe", copy.deepcopy(recipe))
+    result = {"problem": problem, "changes": changes,
+              "conflicts": conflicts, "choices": []}
+
+    return result
+
+
+def apply_audio(problem: dict, recipe: dict) -> dict:
+    """
+    正解が音声の問題 (雑音の除去) のレシピを問題の設定に反映する関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 正解が音声の問題. 写したもの)
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    result: dict
+        apply_recipe と同じ形 (選ぶ問いは無い)
+    """
+    # 目的変数を問うなら答えに反映し, 列の使い方から外す
+    changes = []
+    conflicts = []
+    key = f"{PART}.target.column"
+    target = recipe.get("target")
+    old_target = get_value(problem, key)
+    asked = any(item["id"] == key and item["applies"]
+                for item in questions(problem))
+    if asked and target and target != old_target:
+        problem = answer(problem, key, target)
+        for name in ("information.known", "information.unknown",
+                     "information.forbidden"):
+            names = [n for n in active_value(problem, name) or []
+                     if n != target]
+            problem = answer(problem, name, names or None)
+        changes.append(f"正解の音声の列 (目的変数) を {target} に反映した")
+
+    # 正解の音声の列 (削除する手順と使ってはいけない列は列の予測と同じ),
+    # タスク, 正解の音声をそろえる手順, 検証用の分割
+    conflicts += column_conflicts(problem, recipe)
+    if not target:
+        conflicts.append(finding("error", "data.recipe", AUDIO_TARGET_NOTE))
+    elif target in role_columns(problem):
+        conflicts.append(finding(
+            "error", key if asked else "data.recipe",
+            f"{target} はデータの読み込みが付けた列 (ファイルの場所など、"
+            "入力の中身を指す列) です。正解の音声の場所を書いた列を目的"
+            "変数に選んでください。"
+        ))
+    if recipe.get("task") not in (None, "none"):
+        conflicts.append(finding(
+            "error", "data.recipe",
+            "正解が音声の問題では、タスクを決めません (task: none に"
+            "してください)。"
+        ))
+    steps = recipe.get("target_steps")
+    if not isinstance(steps, list) or not any(
+        isinstance(step, dict) and step.get("op") == "align_audio"
+        for step in steps
+    ):
+        conflicts.append(finding("warning", "data.recipe", AUDIO_STEP_NOTE))
     split = recipe.get("split")
     split = split if isinstance(split, dict) else {}
     if split.get("method", "random") == "none" or split.get("valid", 1) == 0:

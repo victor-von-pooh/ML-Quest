@@ -47,7 +47,7 @@ RECORDED = {
     "uplift": {"loss", "qini"},
     "price": {"loss", "mae"},
     "policy": {"loss", "reward"},
-    "assembly": {"loss"},
+    "assembly": {"loss", "si_sdr"},
 }
 
 # 型ごとの問題と代わりの指標 (その他の指標のテストの組と, 画像を読む
@@ -59,6 +59,7 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
     ("move", lambda: move_problem(), "mae"),
     ("speech", lambda: speech_problem(), "loss"),
     ("segments", lambda: segments_problem(), "loss"),
+    ("denoise", lambda: denoise_problem(), "si_sdr"),
 ]
 
 # 書き出せる雛形が無い組 (役割と正解の種類) と, その理由. 指標の表で
@@ -158,6 +159,34 @@ def segments_problem() -> dict:
         problem = answer(problem, key, value)
     set_value(problem, "data.loader", "audio_folder")
     problem = answer(problem, f"{PART}.target.column", "segments")
+
+    return problem
+
+
+def denoise_problem() -> dict:
+    """
+    総菜の例を, 音声から雑音を除く問題 (型 assembly) にした問題の設定を
+    作る関数 (データは入れず, 読み込みの名前だけを書く)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        書き出せる問題の設定 (最良を選ぶ指標は SI-SDR)
+    """
+    # 正解の音声の場所の列を使えるデータの列に足してから答える
+    problem = example_problem("総菜を作る量")
+    columns = [*get_value(problem, "information.columns"), "clean"]
+    for key, value in (("information.columns", columns),
+                       (f"{PART}.target.kind", "audio"),
+                       (f"{PART}.output", "audio"),
+                       (f"{PART}.evaluation.metric", "si_sdr")):
+        problem = answer(problem, key, value)
+    set_value(problem, "data.loader", "audio_folder")
+    problem = answer(problem, f"{PART}.target.column", "clean")
 
     return problem
 

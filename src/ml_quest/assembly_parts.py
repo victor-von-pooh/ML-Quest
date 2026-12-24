@@ -7,7 +7,9 @@ from typing import Any, Optional, cast
 
 from ml_quest.data import label_text, number_or_text
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
-from ml_quest.handoff import DECODING_EXAMPLES, SEGMENT_SECONDS
+from ml_quest.handoff import (
+    DECODING_EXAMPLES, DENOISE_SECONDS, SEGMENT_SECONDS
+)
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
@@ -3417,6 +3419,536 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
+# 出力の部品: 雑音の除去. 出力は入力と同じ形の波形, 正解は入力にそろえた
+# 雑音の無い波形
+DENOISE_CODE = '''
+
+# 出力の部品: 雑音の除去 (出力は入力と同じ形の波形. 正解はレシピの
+# align_audio が入力と同じ形にそろえた, 雑音の無い正解の波形)
+
+# 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
+FORM = $form
+
+# 正解の音声を入力にそろえた正解の種類 (ML-EDA の model_inputs の
+# target_kind)
+AUDIO_KIND = "audio"
+
+# 学習しない相手の名前 (判定の文の呼び方と同じ)
+INPUT_RIVAL = "入力をそのまま返すモデル"
+
+# 判定の表の指標の無い行の説明
+VERDICT_NOTE = (
+    "指標の無い行は、SI-SDR がモデルのほうが高い件の数 (better_rows) と"
+    "低い件の数 (worse_rows) です。"
+)
+
+
+class InputCaller:
+    def predictions(self, dataset: Dataset, split: str) -> torch.Tensor:
+        """
+        分割の入力の波形をそのまま返す関数
+
+        雑音を除かない, 学習しない相手 (入力をそのまま返すモデル) の予測
+
+        Parameters
+        ----------
+        dataset: Dataset
+            ML-EDA のデータセット
+        split: str
+            分割の名前
+
+        Returns
+        ----------
+        prediction: torch.Tensor
+            (件数, チャンネルの数, 標本の数) の入力の波形
+        """
+        x, _ = dataset.tensors(split)
+        prediction = x.float()
+
+        return prediction
+
+
+def output_width(dataset: Dataset, inputs: dict) -> int:
+    """
+    モデルの出力の大きさ (チャンネルの数) を求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    inputs: dict
+        ML-EDA の model_inputs の値
+
+    Returns
+    ----------
+    width: int
+        正解の音声のチャンネルの数 (分からなければ 0. 正解の手順が無い
+        データセットは target_state が止める)
+    """
+    width = int(inputs.get("outputs") or 0)
+
+    return width
+
+
+def target_state(
+    dataset: Dataset, y_train: torch.Tensor, width: int
+) -> dict:
+    """
+    データセットの正解の音声と学習用の分割の正解から, 部品が使う値を
+    求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (書き出した場所)
+    y_train: torch.Tensor
+        学習用の分割の正解 (件数, チャンネルの数, 標本の数) の波形
+    width: int
+        モデルの出力の大きさ (チャンネルの数)
+
+    Returns
+    ----------
+    state: dict
+        チャンネルの数 (width) と, 1 件の標本の数 (samples)
+
+    Raises
+    ----------
+    ValueError
+        レシピに正解の音声を入力にそろえる手順が無い場合と, 正解の形が
+        (件数, チャンネルの数, 標本の数) でない場合
+    """
+    # 正解の音声を入力と同じ形にした正解 (ML-EDA の model_inputs が,
+    # 書き出しと同じ値をレシピの当てはめた値から返す)
+    inputs = model_inputs(dataset.path)
+    if inputs.get("target_kind") != AUDIO_KIND:
+        raise ValueError(
+            "データセットのレシピに, 正解の音声を入力にそろえる正解の手順 "
+            "(target_steps の align_audio) がありません. README の「次に"
+            "すること」の 1 で, 正解の音声を入力にそろえてデータセットを"
+            "書き出してください"
+        )
+    if y_train.dim() != 3 or int(y_train.shape[1]) != width:
+        raise ValueError(
+            f"正解の形 {list(y_train.shape)} が, (件数, チャンネルの数 "
+            f"{width}, 標本の数) と合いません. ML-EDA を新しいバージョンに"
+            "して, データセットを書き出し直してください"
+        )
+    state = {"width": width, "samples": int(y_train.shape[2])}
+
+    return state
+
+
+def train_target(y: torch.Tensor, state: dict) -> tuple:
+    """
+    正解を, 学習の loss に渡す形にする関数
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        正解 (件数, チャンネルの数, 標本の数) の波形
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    targets: tuple
+        float32 の波形の 1 つ
+    """
+    targets = (y.float(),)
+
+    return targets
+
+
+def forward(
+    model: nn.Module, x: torch.Tensor, targets: tuple, state: dict
+) -> torch.Tensor:
+    """
+    学習の 1 バッチで, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    x: torch.Tensor
+        データセットの配列のバッチ (雑音の入った波形)
+    targets: tuple
+        train_target の正解 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        (件数, チャンネルの数, 標本の数) の波形
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def predict(model: nn.Module, x: torch.Tensor, state: dict) -> torch.Tensor:
+    """
+    予測のときに, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル (評価の状態)
+    x: torch.Tensor
+        データセットの配列のバッチ (雑音の入った波形)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        (件数, チャンネルの数, 標本の数) の波形
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
+    """
+    1 バッチ分の loss と SI-SDR を求める関数
+
+    loss は正解の波形との差の絶対値の平均 (L1). SI-SDR は件の平均で,
+    判定の表とテスト用の評価と同じ ML-Inference の si_sdr で数える
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力 (件数, チャンネルの数, 標本の数)
+    targets: tuple
+        正解の波形の 1 つ
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    outputs: dict
+        L1 の loss と, 件の平均の SI-SDR (si_sdr)
+    """
+    estimate = output.float()
+    target = targets[0].float()
+    loss = nn.L1Loss()(estimate, target)
+    values = si_sdr(estimate.detach().cpu().numpy(), target.cpu().numpy())
+    outputs = {"loss": loss, "si_sdr": float(np.mean(values))}
+
+    return outputs
+
+
+def decode(output: torch.Tensor, state: dict) -> torch.Tensor:
+    """
+    モデルの出力を, CPU の波形にする関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力 (件数, チャンネルの数, 標本の数)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    prediction: torch.Tensor
+        CPU の float32 の波形
+    """
+    prediction = output.float().cpu()
+
+    return prediction
+
+
+def join_predictions(parts: list, state: dict) -> torch.Tensor:
+    """
+    バッチごとの予測を, 分割の予測につなぐ関数
+
+    Parameters
+    ----------
+    parts: list
+        バッチごとの波形
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    prediction: torch.Tensor
+        件の順につないだ波形
+    """
+    prediction = torch.cat(parts)
+
+    return prediction
+
+
+def item_values(
+    prediction: torch.Tensor, target: torch.Tensor, metric: str, state: dict
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    1 件ごとの SI-SDR を求める関数
+
+    Parameters
+    ----------
+    prediction: torch.Tensor
+        件ごとの予測の波形
+    target: torch.Tensor
+        件ごとの正解の波形
+    metric: str
+        指標 (si_sdr)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    values: tuple[np.ndarray, np.ndarray]
+        (件数, 1) の分子 (ML-Inference の si_sdr. dB) と, 全て 1 の分母
+    """
+    scores = si_sdr(prediction.float().numpy(), target.float().numpy())
+    numerators = np.asarray(scores, dtype=np.float64).reshape(-1, 1)
+    values = (numerators, np.ones_like(numerators))
+
+    return values
+
+
+def metric_value(
+    numerators: np.ndarray, denominators: np.ndarray, metric: str
+) -> float:
+    """
+    1 件ごとの SI-SDR を, 件で平均する関数
+
+    Parameters
+    ----------
+    numerators: np.ndarray
+        1 件ごとの SI-SDR
+    denominators: np.ndarray
+        1 件ごとの分母 (全て 1)
+    metric: str
+        指標 (si_sdr)
+
+    Returns
+    ----------
+    value: float
+        件の平均の SI-SDR
+
+    Raises
+    ----------
+    ValueError
+        件が 1 つも無い場合
+    """
+    total = float(np.sum(denominators))
+    if total == 0:
+        raise ValueError("件が 1 つも無いので, SI-SDR を数えられません")
+    value = float(np.sum(numerators)) / total
+
+    return value
+
+
+def rivals(state: dict) -> list[dict]:
+    """
+    選んだ指標で比べる, 学習しない相手を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    found: list[dict]
+        相手の 1 つ (名前, 呼べるもの, 答え, 比べる正解の列). 入力の波形を
+        そのまま返すモデル (雑音を除かないときの SI-SDR)
+    """
+    found = [{"name": INPUT_RIVAL, "caller": InputCaller(), "answer": None,
+              "column": None}]
+
+    return found
+
+
+def row_extras(
+    prediction: torch.Tensor, target: torch.Tensor, state: dict
+) -> dict:
+    """
+    判定の表の指標のある行に添える値を求める関数
+
+    Parameters
+    ----------
+    prediction: torch.Tensor
+        予測の波形 (使わない)
+    target: torch.Tensor
+        正解の波形 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    extras: dict
+        空 (雑音の除去には添える値が無い)
+    """
+    extras: dict = {}
+
+    return extras
+
+
+def reference_metrics(state: dict) -> list[dict]:
+    """
+    判定の表とテスト用の評価に参考として足す指標を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    found: list[dict]
+        空 (雑音の除去には参考の指標が無い)
+    """
+    found: list[dict] = []
+
+    return found
+
+
+def plain_rows(
+    caller: Any, dataset: Dataset, split: str, state: dict, added: list
+) -> list[dict]:
+    """
+    判定の表の, 指標の無い行 (SI-SDR で件ごとに比べた行) を作る関数
+
+    Parameters
+    ----------
+    caller: Any
+        モデルを呼ぶもの (骨の ModelCaller)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid)
+    state: dict
+        target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
+
+    Returns
+    ----------
+    rows: list[dict]
+        学習しない相手と足した相手ごとに, SI-SDR がモデルのほうが高い件
+        (better_rows) と低い件 (worse_rows) の数の 1 行
+    """
+    # 指標のある行と同じ数え方の, 1 件ごとの SI-SDR
+    scores, _ = count_items(caller, dataset, split, "si_sdr", state)
+    rows = []
+    found = [*((item, "constant", item["answer"]) for item in rivals(state)),
+             *((item, item["kind"], None) for item in added)]
+    for item, kind, answer in found:
+        rival, _ = count_items(item["caller"], dataset, split, "si_sdr",
+                               state)
+        rows.append({
+            "rows": int(scores.shape[0]),
+            "better_rows": int((scores[:, 0] > rival[:, 0]).sum()),
+            "worse_rows": int((scores[:, 0] < rival[:, 0]).sum()),
+            "trivial_answer": answer, "trivial_name": item["name"],
+            "trivial_kind": kind,
+        })
+
+    return rows
+
+
+def save_tables(
+    experiment: Experiment, dataset: Dataset, split: str, caller: Any,
+    state: dict
+) -> None:
+    """
+    追加の評価の表を書く関数
+
+    雑音の除去には追加の表が無いので, 何も書かない
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (使わない)
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    split: str
+        評価する分割 (使わない)
+    caller: Any
+        モデルを呼ぶもの (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    None
+    """
+
+
+def check_output(
+    output: torch.Tensor, x: torch.Tensor, spec: Path, cfg: Any,
+    state: dict
+) -> tuple[Optional[str], dict]:
+    """
+    1 バッチの確認で, 出力が入力と同じ形の波形かを確かめる関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        1 バッチの predict の出力
+    x: torch.Tensor
+        そのバッチの入力 (雑音の入った波形)
+    spec: Path
+        プロジェクトのモデルの定義 (使わない)
+    cfg: Any
+        config (使わない)
+    state: dict
+        target_state の値 (チャンネルの数と 1 件の標本の数)
+
+    Returns
+    ----------
+    found: tuple[Optional[str], dict]
+        合わなければ何をどう直すかの文 (合えば None) と, state に足す値
+        (足す値は無いので空)
+    """
+    # 入力と正解は同じ形 (ML-EDA の align_audio が入力にそろえる)
+    expected = [int(x.shape[0]), state["width"], state["samples"]]
+    if list(x.shape) != expected:
+        problem = (f"データセットの入力の形 {list(x.shape)} が, 正解の形 "
+                   f"{expected} と合いません. README の「次にすること」の "
+                   "1 で, 正解の音声を入力にそろえてデータセットを書き出し"
+                   "直してください")
+        return problem, {}
+
+    # 1 件の出力は入力と同じ (チャンネルの数, 標本の数) の波形
+    shape = list(output.shape) if isinstance(output, torch.Tensor) else None
+    if shape != expected:
+        problem = (f"モデルの出力の形 {shape} が, 入力と同じ (件数, "
+                   f"チャンネルの数 {state['width']}, 標本の数 "
+                   f"{state['samples']}) と合いません. README の「次に"
+                   "すること」の 2 で, 出力を入力と同じ形の波形にして"
+                   "ください")
+        return problem, {}
+
+    return None, {}
+
+
+def bundle_options(state: dict) -> dict:
+    """
+    推論パッケージを作るときの, 出力の形を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    options: dict
+        ML-Inference の make_bundle の form (音声. 標本化の周波数と長さは
+        推論パッケージがデータセットのレシピから読む)
+    """
+    options = {"form": FORM}
+
+    return options
+'''
+
 # 作り方の部品: 一から学ぶ
 SCRATCH_CODE = '''
 
@@ -4545,6 +5077,111 @@ output:
 """
 
 
+def denoise_code(problem: dict, stages: dict) -> str:
+    """
+    出力の部品「雑音の除去」の, 学習のスクリプトに書くコードを作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (使わない)
+    stages: dict
+        受け渡し (使わない)
+
+    Returns
+    ----------
+    code: str
+        部品の決まった口と, 学習しない相手を呼ぶクラスを定めるコード
+    """
+    code = Template(DENOISE_CODE).substitute(
+        form=literal(ASSEMBLY_OUTPUTS["雑音の除去"]["form"])
+    )
+
+    return code
+
+
+def denoise_size(stages: dict) -> str:
+    """
+    出力の部品「雑音の除去」の, README の出力の大きさの文を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (使わない. チャンネルの数はデータセットで決まる)
+
+    Returns
+    ----------
+    text: str
+        出力の大きさの文
+    """
+    text = ("入力と同じ形の波形 (チャンネルの数 × 標本の数. チャンネルの数は"
+            "データセットの音声のチャンネルの数)")
+
+    return text
+
+
+def denoise_data_lines(stages: dict) -> list[str]:
+    """
+    出力の部品「雑音の除去」の, README の「次にすること」の 1 のレシピの
+    値の行を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (正解の音声の列)
+
+    Returns
+    ----------
+    lines: list[str]
+        字下げした箇条の行 (正解の音声の列, タスク, 1 件ごとの前処理,
+        正解の手順)
+    """
+    lines = [
+        f"    - 目的変数 (正解の音声の列): `{stages['data']['target']}`, "
+        "タスク: `none`. 雑音の入った入力の音声と雑音の無い正解の音声を 1 つ"
+        "のフォルダに置き, 正解の表 `metadata.csv` の `file_name` で入力を, "
+        "この列で正解の音声を指す (どちらもフォルダからの相対パス)",
+        ("    - 1 件ごとの前処理 (`item_steps`): `resample`, `mix_channels`, "
+         "`fix_length` で周波数, チャンネル, 長さをそろえる (例 `[{op: "
+         "resample, rate: 16000}, {op: mix_channels, channels: 1}, {op: "
+         f"fix_length, seconds: {DENOISE_SECONDS}}}]`). 推論でも, そろえた"
+         "秒までしか見ない"),
+        ("    - 正解の手順 (`target_steps`): `align_audio` で正解の音声を入力"
+         "と同じ形にそろえる (値は 1 件ごとの前処理から読むので, 引数は"
+         "書かない)"),
+    ]
+
+    return lines
+
+
+def denoise_model_text(stages: dict) -> str:
+    """
+    出力の部品「雑音の除去」の, README の「次にすること」の 2 の初めの文を
+    作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (勧める同梱の例)
+
+    Returns
+    ----------
+    text: str
+        入力と出力の決まり (勧める例があれば例の名前と形も)
+    """
+    example = stages["model"]["example"]
+    text = ("入力をデータセットの入力 (雑音の入った波形. 名前は問わない) に"
+            "し, 出力を入力と同じ形の波形 (件数 × チャンネルの数 × 標本の数) "
+            "にしたモデルを組み, `models/model.yaml` に置く")
+    if example:
+        text += (f". 同梱の例 `{example}` から始められる (1 次元の畳み込みで"
+                 "雑音にあたる差分を推定し, 入力の波形に足す. モデルの作成・"
+                 "選定の段階の「データセットから入力と出力を作る」で, "
+                 "チャンネルの数がデータセットに合う)")
+
+    return text
+
+
 # 出力の部品「文」の README の「次にすること」の 1 に, 既製の重みを元に
 # 学ぶときだけ足す 1 件ごとの前処理の案内 (入力の種類ごと). 列の予測の
 # 画像の雛形は tv.Model の resnet18 を勧めて前処理が違うので, 列の予測の
@@ -4643,7 +5280,9 @@ def text_model_text(stages: dict) -> str:
 
 
 # 出力の部品. キーは文書の呼び方 (frames.py の OUTPUT_PARTS のキー).
-# id は識別子 (問題の設定の出力の形と同じ綴り), frame は枠, role, output,
+# id は識別子 (出力の形 1 つに部品が 1 つなら問題の設定の出力の形と同じ
+# 綴り. 音声は雑音の除去と音声合成の 2 つが使うので denoise), frame は枠,
+# role, output,
 # kind, inputs は受ける組 (役割, 出力の形, 正解の種類, 入力の種類), task は
 # データセットのタスク, shape は 1 件あたりの出力の形, aligned は出力が入力
 # にそろうか, procedure は推論の手順 (戻し方で変わる部品は aligned と
@@ -4714,6 +5353,20 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "code": segments_code, "size": segments_size,
         "data_lines": segments_data_lines,
         "model_text": segments_model_text, "config": SEGMENTS_CONFIG,
+    },
+    "雑音の除去": {
+        **ASSEMBLY_PAIRS["雑音の除去"], "frame": "generate",
+        "output": "audio", "kind": "audio", "task": None,
+        "aligned": True, "procedure": None,
+        "metrics": ("si_sdr",),
+        "selectable": ("si_sdr", "loss"), "form": "audio",
+        "imports": {
+            "ml_eda": ("model_inputs",),
+            "ml_inference": ("si_sdr",),
+        },
+        "code": denoise_code, "size": denoise_size,
+        "data_lines": denoise_data_lines,
+        "model_text": denoise_model_text,
     },
 }
 
