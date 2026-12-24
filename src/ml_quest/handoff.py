@@ -12,7 +12,9 @@ from ml_quest.check import (
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.data import EXPORT_FUNCTIONS
-from ml_quest.frames import ASSEMBLY_PAIRS, assembly_output, method_part
+from ml_quest.frames import (
+    ASSEMBLY_PAIRS, DEFAULT_DECODING, assembly_output, method_part
+)
 from ml_quest.names import (
     GROUP_STABILITY_NAMES, ROLE_NAMES, decision_field_name
 )
@@ -125,6 +127,15 @@ ASSEMBLY_MODEL_EXAMPLES = {
     ("text", "audio", "based"): "pretrained_speech_to_text",
     ("text", "text", "based"): "pretrained_text_to_text",
     ("text", "image", "based"): "pretrained_image_to_text",
+}
+
+# 文の戻し方で替える同梱の例. キーは ASSEMBLY_MODEL_EXAMPLES の例と, データ
+# セットのレシピの正解の文の戻し方 (frames.py の TEXT_DECODINGS のキー).
+# 戻し方は受け渡しの時点では決まらない (使う人が選ぶ既製のモデルで決まる)
+# ので, 受け渡しは既定の戻し方の例を返し, モデルの作成・選定の段階が
+# recipe_model_example でレシピに合う例に替える
+DECODING_EXAMPLES = {
+    ("pretrained_speech_to_text", "ctc"): "pretrained_speech_to_text_ctc",
 }
 
 # 勧める同梱の例に合う, レシピの下書きの 1 件ごとの前処理 (ML-EDA の
@@ -279,6 +290,64 @@ def model_example(problem: dict) -> Optional[str]:
         example = None
 
     return example
+
+
+def recipe_decoding(recipe: Optional[dict]) -> str:
+    """
+    データセットのレシピから, 文の戻し方を返す関数
+
+    Parameters
+    ----------
+    recipe: Optional[dict]
+        ML-EDA の当てはめたレシピ (データセットの recipe.yaml を読んだもの.
+        None は無し)
+
+    Returns
+    ----------
+    decoding: str
+        正解の文の手順 (target_steps の最後) の state の decoding.
+        正解の文の手順が無いか, 戻し方を書いていなければ DEFAULT_DECODING
+    """
+    # 学習のスクリプトの target_state と同じ読み方 (最後の手順の state)
+    steps = (recipe or {}).get("target_steps") or []
+    last = steps[-1] if steps and isinstance(steps[-1], dict) else {}
+    state = last.get("state") if isinstance(last.get("state"), dict) else {}
+    decoding = str(state.get("decoding") or DEFAULT_DECODING)
+
+    return decoding
+
+
+def recipe_model_example(
+    example: Optional[str], recipe: Optional[dict]
+) -> Optional[str]:
+    """
+    勧める同梱の例を, データセットのレシピの文の戻し方に合う例に替える
+    関数
+
+    受け渡しの model.example は戻し方を知らずに決めるので, モデルの作成・
+    選定の段階は, データセットを書き出した後にこの関数で例を決め直す
+
+    Parameters
+    ----------
+    example: Optional[str]
+        受け渡しの model.example (None は勧める例が無い)
+    recipe: Optional[dict]
+        ML-EDA の当てはめたレシピ (None はまだ無い)
+
+    Returns
+    ----------
+    found: Optional[str]
+        戻し方に合う例 (DECODING_EXAMPLES). 替える例が無ければ, 既定の
+        戻し方の例 (受け渡しの例と同じもの). example が None なら None
+    """
+    # 戻し方で替えた例を渡されても, 元の例から選び直す
+    if example is None:
+        return None
+    base = next((key for (key, _), name in DECODING_EXAMPLES.items()
+                 if name == example), example)
+    found = DECODING_EXAMPLES.get((base, recipe_decoding(recipe)), base)
+
+    return found
 
 
 def assembly_of(problem: dict) -> Optional[dict]:

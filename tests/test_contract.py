@@ -11,7 +11,9 @@ from ml_quest import (
     skeleton_type
 )
 from ml_quest.contract import ASSEMBLY_CONTRACTS
-from ml_quest.frames import BUNDLE_FORMS, frame_of
+from ml_quest.frames import (
+    BUNDLE_FORMS, DEFAULT_DECODING, TEXT_DECODINGS, frame_of
+)
 from ml_quest.problem import set_value
 
 # 役割の場所
@@ -540,12 +542,13 @@ def test_model_contract_frame() -> None:
         if contract is None:
             continue
         if kind == "assembly":
-            # 部品の組は出力の部品の約束から (枠は部品の枠)
+            # 部品の組は出力の部品の約束から (枠は部品の枠. 手順は既定の
+            # 戻し方のもの)
             part = ASSEMBLY_CONTRACTS["text"]
             assert (contract["frame"], contract["form"],
                     contract["per_item"], contract["procedure"]) == (
                 "generate", part["form"], part["per_item"],
-                part["procedure"]
+                TEXT_DECODINGS[DEFAULT_DECODING]["procedure"]
             )
             continue
         forms, per_item = BUNDLE_FORMS[kind]

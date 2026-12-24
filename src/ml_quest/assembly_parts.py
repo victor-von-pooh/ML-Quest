@@ -6,7 +6,8 @@ from string import Template
 from typing import Any, Optional, cast
 
 from ml_quest.data import label_text, number_or_text
-from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES
+from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
+from ml_quest.handoff import DECODING_EXAMPLES
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
@@ -1327,13 +1328,16 @@ def bundle_options(state: dict) -> dict:
 # モデルの tokenizer で番号にした文と注意のマスク, 出力は語彙ごとの logits
 TEXT_CODE = '''
 
-# 出力の部品: 文 (1 語ずつ生成する. 正解はレシピの tokenizer で番号にした
-# 文と注意のマスク, 出力は語彙ごとの logits)
+# 出力の部品: 文 (正解はレシピの tokenizer で番号にした文と注意のマスク,
+# 出力は語彙ごとの logits). 戻し方はレシピの正解の文の手順の state の
+# decoding で決まる. autoregressive は始まりの番号から 1 語ずつ生成し,
+# ctc は入力の刻みごとに番号を出して, 続く同じ番号と空白を縮める
 
 # 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
 FORM = $form
 
-# 出力の部品が足すモデルの入力の名前 (教師の文を番号にした並び)
+# 出力の部品が足すモデルの入力の名前 (教師の文を番号にした並び. 1 語ずつ
+# 生成する戻し方だけ)
 DECODER_INPUT = "decoder_input_ids"
 
 # 生成の手順 (ML-Inference の繰り返しの手順) と乱数の種 (greedy は乱数を
@@ -1341,8 +1345,19 @@ DECODER_INPUT = "decoder_input_ids"
 PROCEDURE = "greedy"
 PROCEDURE_SEED = 0
 
-# 受け付ける文の戻し方 (config の output.decoding)
-DECODINGS = ("autoregressive",)
+# 受け付ける文の戻し方 (レシピの正解の文の手順の state の decoding.
+# 書いていない古いレシピは autoregressive)
+DECODINGS = ("autoregressive", "ctc")
+
+# 戻し方 ctc で, 文を出すノードに置く部品 (ML-ModelControl の部品の名前)
+CTC_UNIT = $ctc_unit
+
+# 戻し方 ctc で, 要る出力の刻みの数を確かめる分割と画面の名前
+CTC_SPLITS = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
+
+# 入力の注意のマスクの名前 (ctc では, 音声の入力を 1 つだけ受けるので
+# 止める)
+MASK_INPUT = "attention_mask"
 
 # 予測の例の表に書く件の数の上限
 EXAMPLE_ROWS = 200
@@ -1392,7 +1407,7 @@ class NextLogits:
         logits: torch.Tensor
             (件数, 長さ, 語彙の数) の logits
         """
-        logits, names = text_logits(self.model, self.x, ids)
+        logits, names, _ = text_logits(self.model, self.x, ids)
         if self.shape is None:
             self.shape = tuple(logits.shape)
             self.names = names
@@ -1401,8 +1416,8 @@ class NextLogits:
 
 
 def text_logits(
-    model: nn.Module, x: torch.Tensor, ids: torch.Tensor
-) -> tuple[torch.Tensor, list[str]]:
+    model: nn.Module, x: torch.Tensor, ids: Optional[torch.Tensor]
+) -> tuple[torch.Tensor, list[str], Optional[torch.Tensor]]:
     """
     データセットの入力と番号の並びを名前でモデルに渡し, logits を返す関数
 
@@ -1418,14 +1433,16 @@ def text_logits(
         ML-ModelControl で組み立てたモデル (input_names を持つ)
     x: torch.Tensor
         データセットの配列のバッチ
-    ids: torch.Tensor
-        (件数, 長さ) の番号の並び (int64)
+    ids: Optional[torch.Tensor]
+        (件数, 長さ) の番号の並び (int64). 戻し方 ctc は教師の並びを
+        渡さないので None
 
     Returns
     ----------
-    found: tuple[torch.Tensor, list[str]]
-        logits (出力が 2 つ以上なら lengths でない出力) と, データの入力を
-        渡した定義の入力の名前の並び (ML-EDA の入力の順)
+    found: tuple[torch.Tensor, list[str], Optional[torch.Tensor]]
+        logits (出力が 2 つ以上なら lengths でない出力), データの入力を
+        渡した定義の入力の名前の並び (ML-EDA の入力の順), 定義が返した
+        件ごとの出力の長さ (出力 lengths. 無ければ None)
 
     Raises
     ----------
@@ -1433,12 +1450,20 @@ def text_logits(
         モデルが入力の名前を持たない場合と, データの入力の数か名前が定義と
         合わない場合
     """
-    # データの入力は定義の入力から教師の並びを除いたもの
-    names = [name for name in getattr(model, "input_names", [])
-             if name != DECODER_INPUT]
+    # データの入力は定義の入力から教師の並びを除いたもの. 教師の並びを
+    # 渡すのは 1 語ずつ生成する戻し方だけ
+    given = list(getattr(model, "input_names", []))
+    names = [name for name in given if name != DECODER_INPUT]
     values = [x[:, row] for row in INPUT_ROWS] if INPUT_ROWS else [x]
-    if DECODER_INPUT not in getattr(model, "input_names", []) or (
-        len(names) != len(values)
+    if ids is None and (DECODER_INPUT in given or len(names) != len(values)):
+        raise ValueError(
+            "モデルの定義の入力を, データセットの入力 "
+            f"{len(values)} つだけにしてください (CTC で文を出すモデルは "
+            f"{DECODER_INPUT} を受けません). README の「次にすること」の 2 "
+            "を見てください"
+        )
+    if ids is not None and (
+        DECODER_INPUT not in given or len(names) != len(values)
     ):
         raise ValueError(
             "モデルの定義の入力を, データセットの入力 "
@@ -1455,11 +1480,14 @@ def text_logits(
                 "「次にすること」の 2 を見てください"
             )
         names = list(INPUT_NAMES)
-    output = model(**dict(zip(names, values)), **{DECODER_INPUT: ids})
+    extra = {} if ids is None else {DECODER_INPUT: ids}
+    output = model(**dict(zip(names, values)), **extra)
+    lengths = None
     if isinstance(output, dict):
+        lengths = output.get("lengths")
         output = next(value for key, value in output.items()
                       if key != "lengths")
-    found = (output, names)
+    found = (output, names, lengths)
 
     return found
 
@@ -1542,18 +1570,21 @@ def target_state(
     ----------
     state: dict
         語彙の数 (width), tokenizer の名前とバージョン (model,
-        revision), tokenizer, 始まりの番号 (prefix. ML-EDA が tokenizer の
-        先頭の番号か, モデルの設定の始まりの番号 start から決めたもの),
-        終わりの番号 (eos),
-        選ばない番号 (suppress, begin_suppress), 生成する番号の数 (steps),
-        学習しない相手の答え (answer), 正解の文が空白で単語に区切られて
-        いるか (spaced. spaced_texts)
+        revision), tokenizer, 戻し方 (decoding), 学習しない相手の答え
+        (answer), 正解の文が空白で単語に区切られているか (spaced.
+        spaced_texts). autoregressive は, 始まりの番号 (prefix. ML-EDA が
+        tokenizer の先頭の番号か, モデルの設定の始まりの番号 start から
+        決めたもの), 終わりの番号 (eos), 選ばない番号 (suppress,
+        begin_suppress), 生成する番号の数 (steps) も. ctc は, 空白の番号
+        (blank), 分割ごとの 1 件ごとに要る出力の刻みの数 (needs. ctc_needs),
+        空の prefix と None の eos も
 
     Raises
     ----------
     ValueError
-        レシピに正解の文の手順が無い場合と, tokenizer が始まりの番号を
-        持たない場合と, 生成できる番号が残らない場合
+        レシピに正解の文の手順が無い場合, 知らない戻し方の場合, ctc で
+        空白の番号が無い場合, tokenizer が始まりの番号を持たない場合,
+        生成できる番号が残らない場合
     """
     # 正解の文の手順が当てはめた値 (ML-EDA の pretrained_tokenizer)
     steps = (getattr(dataset, "recipe", None) or {}).get("target_steps")
@@ -1567,17 +1598,151 @@ def target_state(
     model, revision = str(found["model"]), found.get("revision")
     options = {} if revision is None else {"revision": revision}
     tokenizer = AutoTokenizer.from_pretrained(model, **options)
+    decoding = str(found.get("decoding") or "autoregressive")
+    if decoding not in DECODINGS:
+        raise ValueError(
+            f"データセットのレシピの正解の文の戻し方 (decoding) が "
+            f"{decoding} です. 今の雛形が書き出せる戻し方は "
+            f"{', '.join(DECODINGS)} なので, 新しいバージョンの ML-EDA で"
+            "データセットを書き出し直してください"
+        )
+    state = {"width": width, "model": model, "revision": revision,
+             "tokenizer": tokenizer, "decoding": decoding}
+    if decoding == "ctc":
+        state.update(ctc_state(found, dataset))
+    else:
+        state.update(generation_state(found, model, revision))
+
+    # 学習しない相手は, 学習用で最も多い正解の文を常に返すモデル. WER を
+    # 参考に足すかも, 同じ学習用の正解の文で決める
+    texts = target_texts(y_train, state)
+    state["answer"] = text_rivals(texts)
+    state["spaced"] = spaced_texts(texts)
+
+    return state
+
+
+def ctc_state(found: dict, dataset: Dataset) -> dict:
+    """
+    戻し方 ctc で部品が使う値を, レシピの正解の文の手順の state と分割の
+    正解から求める関数
+
+    Parameters
+    ----------
+    found: dict
+        レシピの正解の文の手順の state
+    dataset: Dataset
+        ML-EDA のデータセット (分割ごとの正解)
+
+    Returns
+    ----------
+    state: dict
+        空白の番号 (blank), 分割ごとの 1 件ごとに要る出力の刻みの数
+        (needs. ctc_needs の値の list), 空の始まりの番号 (prefix) と
+        None の終わりの番号 (eos)
+
+    Raises
+    ----------
+    ValueError
+        データセットの入力に注意のマスクがある場合と, 空白の番号が無い
+        場合
+    """
+    # 雛形の約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
+    # 注意のマスクも返すモデルはまだ使えない
+    if MASK_INPUT in INPUT_NAMES:
+        raise ValueError(
+            "データセットの入力に, 音声の特徴の他に注意のマスク "
+            f"({MASK_INPUT}) があります. 今の雛形は音声の入力を 1 つだけ"
+            "受けるので, 特徴の抽出が注意のマスクを返す既製のモデル "
+            "(wav2vec2-large-lv60 など) はまだ使えません. データの分析の"
+            "段階で, 注意のマスクを返さない既製のモデル "
+            "(facebook/wav2vec2-base-960h など) を選んでください"
+        )
+
+    # ML-EDA は ctc で始まりと終わりの番号を足さず, 詰め物の番号を空白に
+    # 兼ねて blank に書く. 書いていないレシピは詰め物の番号で埋めない
+    # (推論パッケージも埋めないので, 学習と推論で空白が食い違わないため)
+    blank = found.get("blank")
+    if blank is None:
+        raise ValueError(
+            "データセットのレシピの正解の文の手順に, CTC の空白の番号 "
+            "(blank) がありません. 新しいバージョンの ML-EDA でデータセットを"
+            "書き出し直してください"
+        )
+    needs = {split: ctc_needs(dataset.tensors(split)[1]).tolist()
+             for split in CTC_SPLITS if split in dataset.frames}
+    state = {"blank": int(blank), "needs": needs, "prefix": [],
+             "eos": None}
+
+    return state
+
+
+def ctc_needs(y: torch.Tensor) -> torch.Tensor:
+    """
+    CTC で正解の文を出すのに, 1 件ごとに要る出力の刻みの数を求める関数
+
+    CTC は続く同じ番号の間に空白を 1 つ挟まないと 1 つに縮むので, 要る
+    刻みは正解の番号の数に, 続く同じ番号の組の数を足した数
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        正解 (件数, 2, 並びの長さ)
+
+    Returns
+    ----------
+    needs: torch.Tensor
+        (件数,) の int64 の刻みの数
+    """
+    ids, mask = y[:, 0], y[:, 1] > 0
+    repeats = ((ids[:, 1:] == ids[:, :-1]) & mask[:, 1:]
+               & mask[:, :-1]).sum(dim=1)
+    needs = (mask.sum(dim=1) + repeats).to(torch.long)
+
+    return needs
+
+
+def generation_state(
+    found: dict, model: str, revision: Optional[str]
+) -> dict:
+    """
+    戻し方 autoregressive で部品が使う値 (生成の始まりと終わりの番号,
+    選ばない番号, 生成する番号の数) を求める関数
+
+    Parameters
+    ----------
+    found: dict
+        レシピの正解の文の手順の state
+    model: str
+        tokenizer の名前か保存したディレクトリ
+    revision: Optional[str]
+        バージョン (None は既定)
+
+    Returns
+    ----------
+    state: dict
+        prefix, eos, suppress, begin_suppress, steps
+
+    Raises
+    ----------
+    ValueError
+        tokenizer が始まりの番号を持たない場合と, 生成できる番号が残らない
+        場合
+    """
     prefix = [int(number) for number in found["prefix"]]
     eos = found.get("eos")
     if not prefix:
         raise ValueError(
             f"正解の文を番号にした tokenizer ({model}) も, そのモデルの設定 "
             "(decoder_start_token_id) も, 生成の始まりの番号を持ちません. "
-            "今の雛形は始まりの番号から 1 語ずつ生成するので, どちらかが"
-            "始まりの番号を持つ既製のモデルを選んでください"
+            "1 語ずつ生成するモデルなら, どちらかが始まりの番号を持つ既製の"
+            "モデルを選んでください. CTC で文を出すモデルなら, 設定の "
+            "architectures が ForCTC で終わる (CTC の頭を持つ) モデルを"
+            "選んでください"
         )
 
     # 正解の並びの長さとモデルの上限に収まる, 生成する番号の数
+    options = {} if revision is None else {"revision": revision}
     limit = getattr(AutoConfig.from_pretrained(model, **options),
                     "max_target_positions", None)
     length = int(found["length"])
@@ -1589,24 +1754,17 @@ def target_state(
         )
     suppress, begin = suppressed_tokens(model, revision)
     state = {
-        "width": width, "model": model, "revision": revision,
-        "tokenizer": tokenizer, "prefix": prefix, "eos": eos,
+        "prefix": prefix, "eos": eos,
         "suppress": [number for number in suppress if number != eos],
         "begin_suppress": begin, "steps": count,
     }
-
-    # 学習しない相手は, 学習用で最も多い正解の文を常に返すモデル. WER を
-    # 参考に足すかも, 同じ学習用の正解の文で決める
-    texts = target_texts(y_train, state)
-    state["answer"] = text_rivals(texts)
-    state["spaced"] = spaced_texts(texts)
 
     return state
 
 
 def target_texts(y: torch.Tensor, state: dict) -> list[str]:
     """
-    正解の番号の並びを, 予測と同じ戻し方で文にする関数
+    正解の番号の並びを, 予測と同じ tokenizer で文にする関数
 
     Parameters
     ----------
@@ -1618,8 +1776,14 @@ def target_texts(y: torch.Tensor, state: dict) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        正解の文 (始まりの番号の後から終わりの番号の前まで)
+        正解の文 (autoregressive は始まりの番号の後から終わりの番号の
+        前まで. ctc はマスクが 1 の番号を縮めずに文にする. 続く同じ文字を
+        1 つにすると正解が変わるため)
     """
+    if state["decoding"] == "ctc":
+        texts = [pretrained_text(row[mask > 0].tolist(), state["tokenizer"])
+                 for row, mask in zip(y[:, 0], y[:, 1])]
+        return texts
     texts = [pretrained_text(row.tolist(), state["tokenizer"],
                              start=len(state["prefix"]), eos=state["eos"])
              for row in y[:, 0]]
@@ -1650,9 +1814,12 @@ def train_target(y: torch.Tensor, state: dict) -> tuple:
 
 def forward(
     model: nn.Module, x: torch.Tensor, targets: tuple, state: dict
-) -> torch.Tensor:
+) -> Any:
     """
-    学習の 1 バッチで, 教師の並びを 1 つずらしてモデルを呼ぶ関数
+    学習の 1 バッチでモデルを呼ぶ関数
+
+    autoregressive は教師の並びを 1 つずらして渡し, ctc はデータの入力
+    だけを渡す
 
     Parameters
     ----------
@@ -1663,22 +1830,61 @@ def forward(
     targets: tuple
         番号の並びと注意のマスク
     state: dict
-        target_state の値 (使わない)
+        target_state の値 (戻し方)
 
     Returns
     ----------
-    output: torch.Tensor
-        (件数, 並びの長さ - 1, 語彙の数) の logits (位置 t は t + 1 番目の
-        番号の予測)
+    output: Any
+        autoregressive は (件数, 並びの長さ - 1, 語彙の数) の logits (位置
+        t は t + 1 番目の番号の予測). ctc は (件数, 刻み, 語彙の数) の
+        logits と件ごとの出力の長さ (output_lengths) の組
     """
-    output, _ = text_logits(model, x, targets[0][:, :-1])
+    if state["decoding"] == "ctc":
+        logits, _, lengths = text_logits(model, x, None)
+        output = (logits, output_lengths(logits, lengths))
+        return output
+    output, _, _ = text_logits(model, x, targets[0][:, :-1])
 
     return output
 
 
+def output_lengths(
+    logits: torch.Tensor, lengths: Optional[torch.Tensor]
+) -> torch.Tensor:
+    """
+    戻し方 ctc で, 件ごとの有効な出力の長さを求める関数
+
+    定義が lengths を返せばそれを使う. 返さなければ, 長さをそろえた入力と
+    して全ての刻みを有効とする (詰めた無音は空白として学ぶ)
+
+    Parameters
+    ----------
+    logits: torch.Tensor
+        (件数, 刻み, 語彙の数) の logits
+    lengths: Optional[torch.Tensor]
+        定義が返した件ごとの出力の長さ (無ければ None)
+
+    Returns
+    ----------
+    found: torch.Tensor
+        (件数,) の int64 の長さ (1 以上, 刻みの数以下)
+    """
+    steps = logits.shape[1]
+    if lengths is not None:
+        found = lengths.to(torch.long).clamp(1, steps)
+        return found
+    found = torch.full((len(logits),), steps, dtype=torch.long,
+                       device=logits.device)
+
+    return found
+
+
 def predict(model: nn.Module, x: torch.Tensor, state: dict) -> dict:
     """
-    予測のときに, 始まりの番号から 1 語ずつ生成する関数
+    予測の番号の並びを出す関数
+
+    autoregressive は始まりの番号から 1 語ずつ生成し, ctc はモデルを
+    1 回呼んで刻みごとに最も大きい番号を取る
 
     Parameters
     ----------
@@ -1692,9 +1898,17 @@ def predict(model: nn.Module, x: torch.Tensor, state: dict) -> dict:
     Returns
     ----------
     output: dict
-        ids (始まりの番号を含む生成した番号の並び), shape (最初に呼んだ
-        ときの logits の形), inputs (データの入力の名前)
+        ids (autoregressive は始まりの番号を含む生成した番号の並び, ctc は
+        刻みごとの番号), shape (最初に呼んだときの logits の形), inputs
+        (データの入力の名前). ctc は件ごとの出力の長さ (lengths) も
     """
+    if state["decoding"] == "ctc":
+        logits, names, lengths = text_logits(model, x, None)
+        output = {"ids": logits.argmax(dim=-1), "shape": tuple(logits.shape),
+                  "inputs": names,
+                  "lengths": output_lengths(logits, lengths)}
+        return output
+
     # 始まりの番号を入力と同じデバイスへ移動
     caller = NextLogits(model, x)
     start = fixed_start(state["prefix"], len(x)).to(x.device)
@@ -1708,29 +1922,41 @@ def predict(model: nn.Module, x: torch.Tensor, state: dict) -> dict:
     return output
 
 
-def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
+def batch_values(output: Any, targets: tuple, state: dict) -> dict:
     """
-    1 バッチ分の loss を, 位置ごとの交差エントロピーで求める関数
+    1 バッチ分の loss を求める関数
 
-    詰め物と始まりの番号の位置は loss から外す (始まりの番号は推論で
-    与えるので学ばせない)
+    autoregressive は位置ごとの交差エントロピーで, 詰め物と始まりの番号の
+    位置は外す (始まりの番号は推論で与えるので学ばせない). ctc は CTC loss
 
     Parameters
     ----------
-    output: torch.Tensor
-        forward の logits
+    output: Any
+        forward の出力
     targets: tuple
         番号の並びと注意のマスク
     state: dict
-        target_state の値 (始まりの番号の数)
+        target_state の値 (戻し方, 始まりの番号の数, 空白の番号)
 
     Returns
     ----------
     outputs: dict
-        数える位置の交差エントロピーの平均 (loss)
+        loss
     """
-    # 位置 t の予測の正解は t + 1 番目の番号
     ids, mask = targets
+    if state["decoding"] == "ctc":
+        # 正解の長さはマスクの和. 刻みが足りない件は 0 にする (学習用に
+        # その件があれば, 1 バッチの確認で先に止める)
+        logits, lengths = output
+        log_probs = logits.float().log_softmax(dim=-1).transpose(0, 1)
+        loss = nn.functional.ctc_loss(
+            log_probs, ids, lengths, mask.sum(dim=1).to(torch.long),
+            blank=state["blank"], zero_infinity=True
+        )
+        outputs = {"loss": loss}
+        return outputs
+
+    # 位置 t の予測の正解は t + 1 番目の番号
     labels = ids[:, 1:]
     places = torch.arange(labels.shape[1], device=labels.device)
     kept = (mask[:, 1:] > 0) & (places >= len(state["prefix"]) - 1)
@@ -1745,7 +1971,7 @@ def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
 
 def decode(output: dict, state: dict) -> list[str]:
     """
-    生成した番号の並びを, レシピの tokenizer で文に戻す関数
+    予測の番号の並びを, レシピの tokenizer で文に戻す関数
 
     Parameters
     ----------
@@ -1757,8 +1983,15 @@ def decode(output: dict, state: dict) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        1 件ごとの文
+        1 件ごとの文 (ctc は有効な長さまでの番号の, 続く同じ番号と空白を
+        縮めてから文にする)
     """
+    if state["decoding"] == "ctc":
+        texts = [pretrained_text(row[:int(length)].tolist(),
+                                 state["tokenizer"], blank=state["blank"])
+                 for row, length in zip(output["ids"].cpu(),
+                                        output["lengths"].cpu())]
+        return texts
     texts = [pretrained_text(row.tolist(), state["tokenizer"],
                              start=len(state["prefix"]), eos=state["eos"])
              for row in output["ids"].cpu()]
@@ -2033,7 +2266,7 @@ def save_tables(
 
 def decoding_of(cfg: Any) -> Any:
     """
-    config の文の戻し方 (output.decoding) を返す関数
+    古い config に書いた文の戻し方 (output.decoding) を返す関数
 
     Parameters
     ----------
@@ -2043,7 +2276,7 @@ def decoding_of(cfg: Any) -> Any:
     Returns
     ----------
     decoding: Any
-        戻し方 (書いていなければ None)
+        戻し方 (書いていなければ None. 今の雛形は書かない)
     """
     output = cfg.get("output") if hasattr(cfg, "get") else None
     decoding = output.get("decoding") if hasattr(output, "get") else None
@@ -2053,8 +2286,8 @@ def decoding_of(cfg: Any) -> Any:
 
 def text_node(spec: Path) -> Optional[dict]:
     """
-    定義の最初の出力を出すノードの, 既製のモデルの名前とバージョンを返す
-    関数
+    定義の最初の出力を出すノードの, 部品と既製のモデルの名前とバージョンを
+    返す関数
 
     Parameters
     ----------
@@ -2064,20 +2297,23 @@ def text_node(spec: Path) -> Optional[dict]:
     Returns
     ----------
     node: Optional[dict]
-        name (ノードの名前), model (model_name か name), revision (書か
-        なければ main). 出力のノードが名前を持たなければ None
+        name (ノードの名前), unit (部品の名前), model (model_name か
+        name. 無ければ None), revision (書かなければ main). 出力の
+        ノードが定義に無ければ None
     """
     # 出力の出どころは「ノード:ポート」か「ノード」
     loaded = load_spec(spec)
     outputs = [str(value) for key, value in loaded["outputs"].items()
                if key != "lengths"]
     name = outputs[0].split(":")[0] if outputs else None
-    params = (loaded["nodes"].get(name) or {}).get("params") or {}
+    if name not in loaded["nodes"]:
+        return None
+    found = loaded["nodes"][name] or {}
+    params = found.get("params") or {}
     model = params.get("model_name") or params.get("name")
-    node = None
-    if model is not None:
-        node = {"name": name, "model": str(model),
-                "revision": str(params.get("revision") or "main")}
+    node = {"name": name, "unit": str(found.get("unit")),
+            "model": None if model is None else str(model),
+            "revision": str(params.get("revision") or "main")}
 
     return node
 
@@ -2087,7 +2323,7 @@ def check_output(
 ) -> tuple[Optional[str], dict]:
     """
     1 バッチの確認で, 出力の形, 文の戻し方, 正解の tokenizer と文を出す
-    ノードの既製のモデルの組が合うかを確かめる関数
+    ノードの組が合うかを確かめる関数
 
     Parameters
     ----------
@@ -2098,44 +2334,135 @@ def check_output(
     spec: Path
         プロジェクトのモデルの定義 (文を出すノード)
     cfg: Any
-        config (文の戻し方)
+        config (古い config に残った文の戻し方)
     state: dict
-        target_state の値 (語彙の数と tokenizer の名前と
-        バージョン)
+        target_state の値 (語彙の数, 戻し方, tokenizer の名前と
+        バージョン. ctc は分割ごとの要る刻みの数)
 
     Returns
     ----------
     found: tuple[Optional[str], dict]
         合わなければ何をどう直すかの文 (合えば None) と, state に足す値
-        (戻し方, データの入力の名前, バージョンを比べられない場合の注意の
-        文 note)
+        (データの入力の名前と, train.log に書く注意の文 note. 注意は,
+        バージョンを比べられない場合と, ctc で検証用かテスト用に刻みの
+        足りない件がある場合)
     """
-    # 戻し方は今は 1 語ずつ生成するものだけ
-    decoding = decoding_of(cfg)
-    if decoding not in DECODINGS:
-        problem = (f"config の output.decoding が {decoding} です. 今の"
-                   "雛形が書き出せる文の戻し方は autoregressive (1 語ずつ"
-                   "生成する) だけなので, autoregressive にしてください")
+    # 戻し方はレシピで決まる. 古い config に書いた値はレシピと同じときだけ
+    # 受ける
+    decoding = state["decoding"]
+    written = decoding_of(cfg)
+    if written is not None and written != decoding:
+        problem = (f"config の output.decoding が {written} ですが, "
+                   "データセットのレシピの正解の文の戻し方は "
+                   f"{decoding} です. 戻し方はレシピ (正解の文を番号にした"
+                   "既製のモデル) で決まるので, config から "
+                   "output.decoding の行を消してください")
         return problem, {}
 
-    # 1 件の出力は (並びの長さ, 語彙の数) の並び
+    # 1 件の出力は (並びの長さか刻み, 語彙の数) の並び
     shape, width = output["shape"] or (), state["width"]
     if len(shape) != 3 or shape[-1] != width:
         problem = (f"モデルの出力の形 {list(shape)} が, (件数, 並びの長さ, "
                    f"語彙の数 {width}) と合いません. README の「次にする"
                    "こと」の 2 で, 出力を語彙ごとの logits にしてください")
         return problem, {}
+    found = {"inputs": list(output["inputs"])}
+    notes = []
+    if decoding == "ctc":
+        problem, notes = steps_problem(shape[1], state["needs"])
+        if problem is not None:
+            return problem, {}
 
-    # 正解の tokenizer は文を出すノードの既製のモデルと同じもの
-    found = {"decoding": decoding, "inputs": list(output["inputs"])}
+    # 文を出すノードの部品は戻し方に合うもの. 正解の tokenizer はノードの
+    # 既製のモデルと同じもの
     node = text_node(spec)
-    if node is None:
-        return None, found
-    problem, note = model_problem(state["model"], state["revision"], node)
-    if note is not None:
-        found["note"] = note
+    problem = None if node is None else unit_problem(decoding, node)
+    if problem is None and node is not None and node["model"] is not None:
+        problem, note = model_problem(state["model"], state["revision"],
+                                      node)
+        notes += [] if note is None else [note]
+    if notes:
+        found["note"] = "\\n".join(notes)
 
     return problem, found
+
+
+def steps_problem(
+    steps: int, needs: dict
+) -> tuple[Optional[str], list[str]]:
+    """
+    戻し方 ctc で, 出力の刻みの数が正解の文を出すのに足りるかを分割ごとに
+    確かめる関数
+
+    学習用に足りない件があれば止める (その件は学べず, CTC loss が 0 に
+    なって黙って抜けるため). 検証用とテスト用は止めず, 足りない件の数を
+    注意にする. その件も CER では正解と違う文として数えるので判定は甘く
+    ならず, 止めると評価に使う分割から難しい件を除くよう促すことになる
+    ため
+
+    Parameters
+    ----------
+    steps: int
+        モデルの出力の刻みの数
+    needs: dict
+        分割ごとの 1 件ごとに要る刻みの数 (ctc_needs)
+
+    Returns
+    ----------
+    found: tuple[Optional[str], list[str]]
+        止める文 (学習用に足りない件があれば. 無ければ None) と,
+        train.log に書く注意の文の並び
+    """
+    short = {split: sum(1 for need in values if need > steps)
+             for split, values in needs.items()}
+    if short.get("train"):
+        most = max(needs["train"])
+        problem = (f"モデルの出力の刻みの数 {steps} では, 学習用の "
+                   f"{short['train']} 件の正解の文を CTC で出せません (最も"
+                   f"多い件で {most} 刻み要ります. 続く同じ文字の間に空白が"
+                   "要るため). データの分析の段階で, 特徴の抽出の秒を長く"
+                   "するか, 長い文の件を除いてください")
+        return problem, []
+    notes = [f"{CTC_SPLITS[split]}の {count} 件は, 正解の文を出すのに出力の"
+             f"刻み {steps} では足りません. その件の loss は 0 として "
+             f"{split}/loss に入り, CER には正解と違う文として入ります"
+             for split, count in short.items() if count]
+    found = (None, notes)
+
+    return found
+
+
+def unit_problem(decoding: str, node: dict) -> Optional[str]:
+    """
+    文を出すノードの部品が, レシピの文の戻し方に合うかを確かめる関数
+
+    Parameters
+    ----------
+    decoding: str
+        レシピの文の戻し方
+    node: dict
+        text_node の値
+
+    Returns
+    ----------
+    problem: Optional[str]
+        合わなければ直し方の文 (ctc で部品が CTC_UNIT でない場合と,
+        autoregressive で部品が CTC_UNIT の場合). 合えば None
+    """
+    problem = None
+    if decoding == "ctc" and node["unit"] != CTC_UNIT:
+        problem = (f"データセットのレシピの正解の文の戻し方は ctc (CTC で"
+                   f"文を出す既製のモデル) ですが, 文を出すノード "
+                   f"{node['name']} の部品は {node['unit']} です. ノードの"
+                   f"部品を {CTC_UNIT} にしてください")
+    elif decoding != "ctc" and node["unit"] == CTC_UNIT:
+        problem = (f"文を出すノード {node['name']} の部品は {CTC_UNIT} "
+                   "ですが, データセットのレシピの正解の文の戻し方は "
+                   f"{decoding} (1 語ずつ生成する) です. 正解の文を番号に"
+                   "する手順のモデルを, 設定の architectures が ForCTC で"
+                   "終わる (CTC の頭を持つ) 既製のモデルにしてください")
+
+    return problem
 
 
 def same_model(left: str, right: str) -> bool:
@@ -2217,8 +2544,8 @@ def model_problem(
 
 def bundle_options(state: dict) -> dict:
     """
-    推論パッケージを作るときの, 出力の形, 入力の渡し方, 生成の手順の
-    引数を返す関数
+    推論パッケージを作るときの, 出力の形, 入力の渡し方, 手順か戻す処理の
+    設定を返す関数
 
     Parameters
     ----------
@@ -2229,9 +2556,11 @@ def bundle_options(state: dict) -> dict:
     Returns
     ----------
     options: dict
-        ML-Inference の make_bundle の form, inputs (データの入力は件の
-        中身, 教師の並びは始まりの番号から), procedure (手順, 生成する
-        番号の数, 種, 終わりの番号と選ばない番号)
+        ML-Inference の make_bundle の form と inputs (データの入力は件の
+        中身). autoregressive は, 教師の並びを始まりの番号から渡し,
+        procedure (手順, 生成する番号の数, 種, 終わりの番号と選ばない
+        番号) を足す. ctc は手順を持たず (入力にそろう出力), 出力の設定
+        output_options に空白の番号 (blank) を足す
     """
     rows = INPUT_ROWS or [None]
     inputs: dict = {
@@ -2239,6 +2568,10 @@ def bundle_options(state: dict) -> dict:
                else {"source": "items", "row": row})
         for name, row in zip(state["inputs"], rows)
     }
+    if state["decoding"] == "ctc":
+        options = {"form": FORM, "inputs": inputs,
+                   "output_options": {"blank": state["blank"]}}
+        return options
     inputs[DECODER_INPUT] = {"source": "state", "prepend": state["prefix"]}
     options = {
         "form": FORM, "inputs": inputs,
@@ -3121,7 +3454,8 @@ def text_code(problem: dict, stages: dict) -> str:
     """
     code = Template(TEXT_CODE).substitute(
         form=literal(ASSEMBLY_OUTPUTS["文"]["form"]),
-        word_name=literal(METRIC_NAMES["wer"])
+        word_name=literal(METRIC_NAMES["wer"]),
+        ctc_unit=literal(TEXT_DECODINGS["ctc"]["unit"])
     ) + WORD_CODE
 
     return code
@@ -3277,6 +3611,16 @@ def text_data_lines(stages: dict) -> list[str]:
          "言語や課題を受けるモデルなら `language` と `task` も書ける"),
     ]
 
+    # 戻し方 ctc の例があれば, 戻し方がモデルで決まることと特徴の抽出の秒
+    if (stages["model"]["example"], "ctc") in DECODING_EXAMPLES:
+        lines.append(
+            "    - 文の戻し方: 既製のモデルの設定の `architectures` が "
+            "`ForCTC` で終わる (CTC の頭を持つ) モデルなら, 正解の文の手順が"
+            "レシピに `decoding: ctc` を残し, train.py は CTC で学ぶ. 波形を"
+            "受けるモデル (wav2vec2 など) の特徴の抽出には `seconds` "
+            "(そろえる秒) を書く"
+        )
+
     # 既製の重みを元に学ぶなら, 入力も同じモデルの前処理にそろえる
     kind = stages["data"].get("content_kind")
     if stages["assembly"]["method_part"] == "based" and (
@@ -3300,7 +3644,8 @@ def text_model_text(stages: dict) -> str:
     Returns
     ----------
     text: str
-        入力と出力の決まり (勧める例があれば例の名前も)
+        入力と出力の決まり (勧める例があれば例の名前も). 勧める例が戻し方で
+        替わるなら, CTC で文を出すモデルの決まりと例も
     """
     # 文の入力は 2 つあるので, データセットの入力と同じ名前で受ける
     example = stages["model"]["example"]
@@ -3312,33 +3657,34 @@ def text_model_text(stages: dict) -> str:
             "`models/model.yaml` に置く"
             + (f". 同梱の例 `{example}` から始められる" if example else ""))
 
+    # 戻し方 ctc の例があれば, CTC の頭を持つ既製のモデルの組み方も
+    ctc = DECODING_EXAMPLES.get((example, "ctc"))
+    if ctc is not None:
+        text += (". CTC で文を出す既製のモデル (レシピの正解の文の手順の"
+                 "戻し方 `decoding` が `ctc`) なら, 入力をデータセットの入力"
+                 "だけにし, 出力を刻みごとの語彙の logits にする. 文を出す"
+                 f"ノードは `{TEXT_DECODINGS['ctc']['unit']}` で, 同梱の例 "
+                 f"`{ctc}` から始められる")
+
     return text
-
-
-# 出力の部品「文」が config の基準に足す行 (文の戻し方)
-TEXT_CONFIG = """
-# 出力の部品の設定
-output:
-  # 文の戻し方 (今の雛形は 1 語ずつ生成する autoregressive だけ)
-  decoding: autoregressive
-"""
 
 
 # 出力の部品. キーは文書の呼び方 (frames.py の OUTPUT_PARTS のキー).
 # id は識別子 (問題の設定の出力の形と同じ綴り), frame は枠, role, output,
 # kind, inputs は受ける組 (役割, 出力の形, 正解の種類, 入力の種類), task は
 # データセットのタスク, shape は 1 件あたりの出力の形, aligned は出力が入力
-# にそろうか, procedure は推論の手順, width は最後の次元の大きさのキー (数は
-# コードの output_width が求める), metrics は判定の表とテスト用の評価で
-# 数えられる指標, form は推論パッケージの出力の形 (ML-Inference の
-# FORM_NAMES), imports は学習のスクリプトがライブラリから読む名前, code は
-# コードを作る関数, size は README の出力の大きさの文を作る関数. 任意の
-# selectable は最良を選ぶ指標に選べる指標 (無ければ metrics. metrics に
-# 無い指標を選ぶと, 判定は metrics の先頭で数える), data_lines と
-# model_text は README の「次にすること」の 1 と 2 の文を作る関数, config
-# は config の基準に足す行. 型 assembly で書き出す部品は, 問題の設定で
-# 決まる名乗り (id, role, inputs, shape, width) を frames.py の
-# ASSEMBLY_PAIRS から取る
+# にそろうか, procedure は推論の手順 (戻し方で変わる部品は aligned と
+# procedure の代わりに, 戻し方ごとの値の decodings を持つ. 文は frames.py の
+# TEXT_DECODINGS), width は最後の次元の大きさのキー (数はコードの
+# output_width が求める), metrics は判定の表とテスト用の評価で数えられる
+# 指標, form は推論パッケージの出力の形 (ML-Inference の FORM_NAMES),
+# imports は学習のスクリプトがライブラリから読む名前, code はコードを作る
+# 関数, size は README の出力の大きさの文を作る関数. 任意の selectable は
+# 最良を選ぶ指標に選べる指標 (無ければ metrics. metrics に無い指標を選ぶと,
+# 判定は metrics の先頭で数える), data_lines と model_text は README の
+# 「次にすること」の 1 と 2 の文を作る関数, config は config の基準に足す
+# 行. 型 assembly で書き出す部品は, 問題の設定で決まる名乗り (id, role,
+# inputs, shape, width) を frames.py の ASSEMBLY_PAIRS から取る
 ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
     "クラス": {
         "id": "class", "frame": "column", "role": "predict",
@@ -3361,8 +3707,8 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
     },
     "文": {
         **ASSEMBLY_PAIRS["文"], "frame": "generate", "output": "text",
-        "kind": "text", "task": None, "aligned": False,
-        "procedure": "greedy", "metrics": ("cer",),
+        "kind": "text", "task": None, "decodings": TEXT_DECODINGS,
+        "metrics": ("cer",),
         "selectable": ("cer", "loss"), "form": "text",
         "imports": {
             "ml_inference": ("fixed_start", "make_generator",
@@ -3374,7 +3720,6 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         },
         "code": text_code, "size": text_size,
         "data_lines": text_data_lines, "model_text": text_model_text,
-        "config": TEXT_CONFIG,
     },
 }
 

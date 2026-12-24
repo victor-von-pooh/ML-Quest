@@ -224,12 +224,13 @@ def test_text_problem_is_assembly(tmp_path: Path) -> None:
     assert recipe["target_steps"][0]["op"] == "pretrained_tokenizer"
     assert recipe["item_steps"][-1]["op"] == "pretrained_feature_extractor"
 
-    # 書き出したファイル (文の戻し方の config と必要な機能)
+    # 書き出したファイル (必要な機能. 文の戻し方はレシピで決まるので
+    # config に書かない)
     project = tmp_path / "project"
     make_project(problem, project)
     config = yaml.safe_load((project / "configs/default/train.yaml")
                             .read_text(encoding="utf-8"))
-    assert config["output"] == {"decoding": "autoregressive"}
+    assert "output" not in config
     assert "huggingface" in config["requires"]
     assert config["trainer"]["monitor"] == "valid/loss"
     readme = (project / "README.md").read_text(encoding="utf-8")

@@ -2,7 +2,8 @@ from typing import Any, Optional
 
 from ml_quest.check import finding
 from ml_quest.frames import (
-    ASSEMBLY_PAIRS, BUNDLE_FORMS, OUTPUT_PARTS, frame_of
+    ASSEMBLY_PAIRS, BUNDLE_FORMS, DEFAULT_DECODING, OUTPUT_PARTS,
+    TEXT_DECODINGS, frame_of
 )
 from ml_quest.handoff import assembly_of, learned_levels, uplift_learner
 from ml_quest.model_names import (
@@ -37,18 +38,24 @@ WIDTH_LABELS = {
     "vocabulary": "語彙の数",
 }
 
-# 型 assembly の出力の部品ごとの約束. 出力の部品が足す名前の決まった入力
-# (1 語ずつ生成する文の教師の並び), 出力の説明, 推論パッケージの出力の形,
-# 出力が入力にそろうか, 推論の手順, 1 件の出力の大きさ. 文の戻し方は今は
-# 1 語ずつ生成する autoregressive だけなので, そろわず手順は greedy
+# 型 assembly の出力の部品ごとの約束. 出力の説明, 推論パッケージの出力の
+# 形, 1 件の出力の大きさと, 戻し方ごとの, 出力の部品が足す名前の決まった
+# 入力 (1 語ずつ生成する文の教師の並び). 出力が入力にそろうかと推論の手順も
+# 戻し方で決まる (frames.py の TEXT_DECODINGS). 戻し方はデータセットの
+# レシピで決まるので, 渡されなければ DEFAULT_DECODING で約束を作る
 ASSEMBLY_CONTRACTS = {
     "text": {
-        "inputs": [("decoder_input_ids",
-                    "教師の文の番号の並び (始まりの番号から始まる int64 の並び)",
-                    "int64")],
-        "output": "語彙ごとの logits (件数 × 並びの長さ × 語彙の数)",
-        "form": "text", "aligned": False, "procedure": "greedy",
+        "output": "語彙ごとの logits (件数 × 並びの長さか刻み × 語彙の数)",
+        "form": "text",
         "per_item": "文 1 つ (語彙の番号の並びを文に戻したもの)",
+        "inputs": {
+            "autoregressive": [
+                ("decoder_input_ids",
+                 "教師の文の番号の並び (始まりの番号から始まる int64 の並び)",
+                 "int64"),
+            ],
+            "ctc": [],
+        },
     },
 }
 
@@ -58,7 +65,8 @@ ASSEMBLY_CONTRACTS = {
 # 文は既製のモデルの tokenizer で番号にした input_ids と attention_mask の
 # 2 つで, 学習のスクリプトは ML-EDA の model_inputs の名前で渡す
 ASSEMBLY_DATA_INPUTS = {
-    "audio": [(None, "データセットの入力 (音声の特徴)", None)],
+    "audio": [(None, "データセットの入力 (音声の特徴. 注意のマスクを返す既製の"
+               "モデルはまだ使えない)", None)],
     "image": [(None, "データセットの入力 (画像の画素の値)", None)],
     "text": [
         ("input_ids", "元の文を番号にした並び (int64)", "int64"),
@@ -195,36 +203,55 @@ def named_contract(problem: dict, kind: str) -> Optional[dict]:
     return contract
 
 
-def assembly_contract(problem: dict) -> Optional[dict]:
+def assembly_contract(
+    problem: dict, decoding: Optional[str] = None
+) -> Optional[dict]:
     """
     型 assembly の約束を返す関数
 
     入力は, 入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) に,
-    出力の部品が足す名前の決まった入力を加えたもの. 出力は出力の部品の
-    1 つと, 無くてもよい lengths (件ごとの有効な出力の長さ)
+    出力の部品が戻し方ごとに足す名前の決まった入力を加えたもの. 出力は
+    出力の部品の 1 つと, 無くてもよい lengths (件ごとの有効な出力の長さ)
 
     Parameters
     ----------
     problem: dict
         問題の設定 (バージョン 3)
+    decoding: Optional[str] = None
+        データセットのレシピの文の戻し方 (recipe_decoding の値. None は
+        DEFAULT_DECODING)
 
     Returns
     ----------
     contract: Optional[dict]
-        約束 (contract_of の形に frame, form, per_item, procedure を足し,
-        出力の項目に shape と aligned を足したもの. 型 assembly でなければ
-        None)
+        約束 (contract_of の形に frame, form, per_item, procedure,
+        decoding を足し, 出力の項目に shape と aligned を足したもの. 型
+        assembly でなければ None)
+
+    Raises
+    ----------
+    ValueError
+        知らない戻し方の場合
     """
     # 部品の組 (受け渡しの assembly と同じ)
     found = assembly_of(problem)
     if found is None:
         return None
+    decoding = decoding or DEFAULT_DECODING
+    if decoding not in TEXT_DECODINGS:
+        raise ValueError(
+            f"データセットのレシピの文の戻し方 {decoding} は、今の雛形に"
+            f"ありません (書き出せるのは {'、'.join(TEXT_DECODINGS)})。"
+            "新しいバージョンの ML-EDA でデータセットを書き出し直して"
+            "ください。"
+        )
     part = ASSEMBLY_CONTRACTS[found["output_part"]]
+    traits = TEXT_DECODINGS[decoding]
     data = ASSEMBLY_DATA_INPUTS[str(content_kind_of(problem))]
     inputs = [entry(name, text, dtype=dtype)
-              for name, text, dtype in [*data, *part["inputs"]]]
+              for name, text, dtype in [*data, *part["inputs"][decoding]]]
     output = {**entry(None, part["output"], found["width"]),
-              "shape": found["shape"], "aligned": part["aligned"]}
+              "shape": found["shape"], "aligned": traits["aligned"]}
     lengths = {**entry("lengths", "件ごとの有効な出力の長さ",
                        optional=True),
                "shape": "vector", "aligned": False}
@@ -234,7 +261,8 @@ def assembly_contract(problem: dict) -> Optional[dict]:
                  if pair["id"] == found["output_part"])
     contract.update({"frame": frame, "form": part["form"],
                      "per_item": part["per_item"],
-                     "procedure": part["procedure"]})
+                     "procedure": traits["procedure"],
+                     "decoding": decoding})
 
     return contract
 
@@ -278,7 +306,9 @@ def free_contract(kind: str) -> Optional[dict]:
     return contract
 
 
-def model_contract(problem: dict) -> Optional[dict]:
+def model_contract(
+    problem: dict, decoding: Optional[str] = None
+) -> Optional[dict]:
     """
     骨組みの学習のスクリプトがモデルの定義に求める入力と出力の約束を返す
     関数
@@ -287,6 +317,9 @@ def model_contract(problem: dict) -> Optional[dict]:
     ----------
     problem: dict
         問題の設定 (バージョン 1 はバージョン 2 に移して見る)
+    decoding: Optional[str] = None
+        型 assembly の文の, データセットのレシピの戻し方 (recipe_decoding
+        の値). None は既定の戻し方. 他の型では使わない
 
     Returns
     ----------
@@ -294,7 +327,8 @@ def model_contract(problem: dict) -> Optional[dict]:
         skeleton (骨組みの型), inputs と outputs (name, dtype, width, size,
         label, text, offset, optional の項目の並び), extra_outputs (約束に無い出力を持って
         よいか), frame (枠の名前), form (推論パッケージの出力の形),
-        per_item (1 件の出力の大きさの説明). 約束の無い骨組み (定義を持たないか, 入力の形をデータ
+        per_item (1 件の出力の大きさの説明). 型 assembly は procedure と
+        decoding も. 約束の無い骨組み (定義を持たないか, 入力の形をデータ
         セットの model_inputs で決める) と
         機械学習を使わない場合は None
     """
@@ -310,7 +344,7 @@ def model_contract(problem: dict) -> Optional[dict]:
 
     # 型 assembly は出力の部品の約束を必ず返す
     if kind == "assembly":
-        contract = assembly_contract(upgraded)
+        contract = assembly_contract(upgraded, decoding)
         return contract
 
     # 名前を決めた骨組みか, 名前を問わない骨組み. 枠の名前, 推論
@@ -528,7 +562,8 @@ def output_findings(contract: dict, outputs: dict) -> list[dict]:
 
 
 def check_model_contract(
-    problem: dict, spec: Any, widths: Optional[dict] = None
+    problem: dict, spec: Any, widths: Optional[dict] = None,
+    decoding: Optional[str] = None
 ) -> list[dict]:
     """
     モデルの定義が骨組みの約束に合うかを確かめる関数
@@ -544,6 +579,9 @@ def check_model_contract(
     widths: Optional[dict] = None
         最後の大きさの鍵 (features, users, items, levels, observations,
         actions) から数 (無い鍵は約束の size だけで見る)
+    decoding: Optional[str] = None
+        型 assembly の文の, データセットのレシピの戻し方 (recipe_decoding
+        の値. None は既定の戻し方)
 
     Returns
     ----------
@@ -552,7 +590,7 @@ def check_model_contract(
         無ければ空)
     """
     # 約束の無い骨組みは確認無し
-    contract = model_contract(problem)
+    contract = model_contract(problem, decoding)
     if contract is None:
         return []
 
