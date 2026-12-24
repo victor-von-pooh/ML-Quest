@@ -20,6 +20,7 @@ from ml_quest.parts import (
     local_key, merge_part, part_key, part_name, part_problem,
     parts_of
 )
+from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
     BASELINE_TYPES, BY_ID, CONTENT_LOADERS, FINAL_PART_QUESTION,
     INPUT_LOADERS,
@@ -909,6 +910,31 @@ def input_kind_of(problem: dict) -> Optional[str]:
     )
 
     return kind
+
+
+def count_unit(problem: Optional[dict]) -> str:
+    """
+    判定の文と評価の表で数える単位を, 入れたデータの種類から返す関数
+
+    表のデータは 1 行を, 音声や画像などのファイルは 1 件を数える (ファイル
+    のデータを「行」と呼ばないため). ml_quest.verdict.verdict_of に渡す
+
+    Parameters
+    ----------
+    problem: Optional[dict]
+        問題の設定 (無ければ None)
+
+    Returns
+    ----------
+    unit: str
+        入れたデータの種類 (input_kind_of) が表か, 決まらない (データを
+        入れていない, 書き出したデータセットなど) なら行 (ROW_UNIT). 他は
+        件 (ITEM_UNIT)
+    """
+    kind = input_kind_of(problem) if isinstance(problem, dict) else None
+    unit = ROW_UNIT if kind in (None, "table") else ITEM_UNIT
+
+    return unit
 
 
 def data_location(problem: dict) -> Optional[str]:

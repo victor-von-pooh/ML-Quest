@@ -74,7 +74,10 @@ class Verdict:
     使った分割 (test か valid), p_value は実際の差の向きの片側の確率.
     columns は選んだ指標で列ごとに判定した結果 (列ごとに判定しなければ空).
     measure は何で判定したか (損の差の表は decision, 他は metric).
-    metric_verdict は損の差で判定したときの指標の判定 (他は None)
+    metric_verdict は損の差で判定したときの指標の判定 (他は None).
+    unit は文で数えた単位 (表のデータは行, 音声や画像などのファイルと, 1 件
+    の中の誤りの量で比べた文と区間は件. 画面が文と表の列の名前を言い分ける
+    ため)
     """
 
     level: VerdictLevel
@@ -88,6 +91,7 @@ class Verdict:
     columns: tuple[ColumnVerdict, ...] = ()
     measure: str = "metric"
     metric_verdict: Optional["Verdict"] = None
+    unit: str = "行"
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -254,6 +258,12 @@ HARDEST_NOTE = "比べた相手のうち、最も手強い相手と比べた結�
 # 相手で色が決まったかを読めるようにする
 HARDEST_NAMED = "比べた相手のうち、最も手強かったのは{name}です。"
 
+# 判定の文で数える単位. 表のデータは 1 行を, 音声や画像などのファイルは
+# 1 件を数える. 呼ぶ側が問題の設定から決めて (count_unit) verdict_of に
+# 渡す. 評価の行に unit の列があれば, そちらを使う (損の差の表の「日」など)
+ROW_UNIT = "行"
+ITEM_UNIT = "件"
+
 # 1 件ごとの数が 1 件の中の誤りの量 (文の誤った文字の数, 区間の誤った秒)
 # になる指標と, 判定の文で言う言葉 (モデルが良い件, 悪い件, 全ての件で
 # 差が無いときの判定できない理由). 判定の表にこの指標の行があれば, 判定の
@@ -264,6 +274,15 @@ ITEM_METRICS = {
             "全ての件で誤った文字の数が同じです。"),
     "segment_error": ("誤った秒が短い", "長い",
                       "全ての件で誤った秒が同じです。"),
+}
+
+# ITEM_METRICS の指標で比べた判定の, 常に同じ答えを返す相手のまとめた
+# 呼び方 (UNTESTED_RIVAL の代わり). 判定の文の全ての所で, 同じ相手をこの
+# 1 つの名前で呼ぶ. 相手の答え (区間を出さない, 学習用で最も多い文など) は
+# 判定の表の相手の名前の列で読める. 文と区間を「値」と呼ばないため
+ITEM_CONSTANTS = {
+    "cer": "常に同じ文を返すモデル",
+    "segment_error": "常に同じ区間を返すモデル",
 }
 
 # 正解の列が 2 つ以上で全て緑のときの文の終わり (画面はこの文の後に列ごと
@@ -351,6 +370,9 @@ NOT_RECORDED = (
 BAD_SHAPE = "判定に使う数の形が違います。"
 NO_ROWS = "評価の行が 0 行です。"
 NO_DIFFERENCE = "全ての行で誤差が同じです。"
+# 件で数えるときの, 上の 2 つの理由
+NO_ITEMS = "評価に使う件が 0 件です。"
+NO_ITEM_DIFFERENCE = "全ての件で誤差が同じです。"
 UNREADABLE = "評価を読めませんでした。"
 TOO_LARGE = "判定に使う数が大きすぎます。"
 
@@ -584,8 +606,31 @@ def unknown(reason: str) -> Verdict:
     return verdict
 
 
+def unit_reasons(unit: str) -> tuple[str, str]:
+    """
+    数える単位ごとの, 評価が無いことと全てで誤差が同じことの理由を返す関数
+
+    Parameters
+    ----------
+    unit: str
+        判定の文で数える単位 (ITEM_UNIT なら件の文. 他は行の文)
+
+    Returns
+    ----------
+    reasons: tuple[str, str]
+        評価が無いときの理由と, 全てで誤差が同じときの理由
+    """
+    reasons = (
+        (NO_ITEMS, NO_ITEM_DIFFERENCE) if unit == ITEM_UNIT
+        else (NO_ROWS, NO_DIFFERENCE)
+    )
+
+    return reasons
+
+
 def judged(
-    level: VerdictLevel, text: str, p_value: float, split: str, rows: int
+    level: VerdictLevel, text: str, p_value: float, split: str, rows: int,
+    unit: str = ROW_UNIT
 ) -> Verdict:
     """
     判定できた結果を組み立てる関数
@@ -602,6 +647,8 @@ def judged(
         使った分割 (test か valid)
     rows: int
         評価の行の数
+    unit: str = ROW_UNIT
+        文で数えた単位
 
     Returns
     ----------
@@ -611,7 +658,7 @@ def judged(
     verdict = Verdict(
         level=level, title=TITLES[level], text=text,
         chance=chance_line(p_value),
-        split=split, rows=rows, p_value=p_value
+        split=split, rows=rows, p_value=p_value, unit=unit
     )
 
     return verdict
@@ -645,7 +692,8 @@ def answer_text(answer: Any) -> Optional[str]:
 
 def judge_classification(
     n: int, k: int, k0: int, split: str, answer: Optional[str] = None,
-    name: Optional[str] = None, rate: Optional[float] = None
+    name: Optional[str] = None, rate: Optional[float] = None,
+    unit: str = ROW_UNIT
 ) -> Verdict:
     """
     分類の accuracy を, 常に最頻値を返すモデルと比べて判定する関数
@@ -668,6 +716,8 @@ def judge_classification(
     rate: Optional[float] = None
         別のデータで数えた相手の accuracy (0 以上 1 以下. 与えれば k0 の
         代わりに使い, 文に目安であることを足す)
+    unit: str = ROW_UNIT
+        文で数える単位 (表のデータは行, ファイルは件)
 
     Returns
     ----------
@@ -677,7 +727,7 @@ def judge_classification(
     """
     # 行の無い評価と, 行の多すぎる評価の除外
     if n <= 0:
-        return unknown(NO_ROWS)
+        return unknown(unit_reasons(unit)[0])
     if n > MAX_ROWS:
         return unknown(TOO_LARGE)
 
@@ -688,7 +738,7 @@ def judge_classification(
     p_value = upper if k >= n * p0 else lower
 
     # 数を入れた 1 文
-    where = (f"{SPLIT_LABELS[split]}の {n:,} 行で、accuracy は "
+    where = (f"{SPLIT_LABELS[split]}の {n:,} {unit}で、accuracy は "
              f"{k / n:.1%} ({k}/{n}) でした。")
     shown = f"{p0:.1%}"
     if name is None:
@@ -698,7 +748,7 @@ def judge_classification(
     # accuracy と同じデータの数だと分かるように. 呼ぶ側が別のデータの数と
     # 並べて出すため). 別のデータで数えた値 (rate) には添えない
     if rate is None:
-        where += f"同じ {n:,} 行で、"
+        where += f"同じ {n:,} {unit}で、"
     if level == "good":
         text = f"{where}{name} ({shown}) を上回りました。"
     elif level == "bad":
@@ -707,7 +757,7 @@ def judge_classification(
         text = f"{where}{particle_ready(name)}は {shown} です。"
     if rate is not None:
         text += REPORTED_NOTE
-    verdict = judged(level, text, p_value, split, n)
+    verdict = judged(level, text, p_value, split, n, unit)
 
     return verdict
 
@@ -715,7 +765,7 @@ def judge_classification(
 def judge_regression(
     n: int, better: int, worse: int, split: str,
     answer: Optional[str] = None, name: Optional[str] = None,
-    item_metric: Optional[str] = None
+    item_metric: Optional[str] = None, unit: str = ROW_UNIT
 ) -> Verdict:
     """
     回帰の行ごとの絶対誤差を, 常に平均値を返すモデルと符号検定で比べて判定
@@ -739,7 +789,10 @@ def judge_regression(
     item_metric: Optional[str] = None
         1 件ごとの数が 1 件の中の誤りの量になる指標 (ITEM_METRICS のキー.
         文を, 行の代わりに件で数え, 誤差の代わりにその指標の言葉で言う).
-        None なら行と誤差で言う
+        None なら unit と誤差で言う
+    unit: str = ROW_UNIT
+        文で数える単位 (表のデータは行, ファイルは件. item_metric があれば
+        件)
 
     Returns
     ----------
@@ -749,14 +802,17 @@ def judge_regression(
         できない
     """
     # 行か差のある行の無い評価と, 行の多すぎる評価の除外
+    words = ITEM_METRICS.get(item_metric or "")
+    if words:
+        unit = ITEM_UNIT
+    no_rows, no_difference = unit_reasons(unit)
     if n <= 0:
-        return unknown(NO_ROWS)
+        return unknown(no_rows)
     if n > MAX_ROWS:
         return unknown(TOO_LARGE)
-    words = ITEM_METRICS.get(item_metric or "")
     m = better + worse
     if m <= 0:
-        return unknown(words[2] if words else NO_DIFFERENCE)
+        return unknown(words[2] if words else no_difference)
 
     # 符号検定 (差の無い行は除く)
     upper, lower = binomial_tails(better, m, 0.5)
@@ -774,17 +830,19 @@ def judge_regression(
         )
     else:
         text = (
-            f"{SPLIT_LABELS[split]}の {n:,} 行のうち、{rival}より誤差が"
-            f"小さい行が {better:,} 行、大きい行が {worse:,} 行でした。"
+            f"{SPLIT_LABELS[split]}の {n:,} {unit}のうち、{rival}より誤差が"
+            f"小さい{unit}が {better:,} {unit}、大きい{unit}が {worse:,} "
+            f"{unit}でした。"
         )
-    verdict = judged(level, text, p_value, split, n)
+    verdict = judged(level, text, p_value, split, n, unit)
 
     return verdict
 
 
 def judge_reported_error(
     n: int, error: float, trivial_error: float, split: str,
-    name: Optional[str] = None, error_name: Optional[str] = None
+    name: Optional[str] = None, error_name: Optional[str] = None,
+    unit: str = ROW_UNIT
 ) -> Verdict:
     """
     回帰のモデルの誤差を, 別のデータで数えた相手の誤差と比べて判定する
@@ -806,6 +864,8 @@ def judge_reported_error(
         比べる相手の名前 (「より」の前に置く名詞の句. 無ければ「今のやり方」)
     error_name: Optional[str] = None
         誤差の指標の画面の名前 (無ければ「誤差」)
+    unit: str = ROW_UNIT
+        文で数える単位 (表のデータは行, ファイルは件)
 
     Returns
     ----------
@@ -815,7 +875,7 @@ def judge_reported_error(
     """
     # 行の無い評価と, 行の多すぎる評価の除外
     if n <= 0:
-        return unknown(NO_ROWS)
+        return unknown(unit_reasons(unit)[0])
     if n > MAX_ROWS:
         return unknown(TOO_LARGE)
 
@@ -827,13 +887,13 @@ def judge_reported_error(
     rival = name or "今のやり方"
     side = "なっていません" if level == "bad" else "なりました"
     text = (
-        f"{SPLIT_LABELS[split]}の {n:,} 行で、{spaced}は {error:.4g} でした。"
+        f"{SPLIT_LABELS[split]}の {n:,} {unit}で、{spaced}は {error:.4g} でした。"
         f"{rival} ({trivial_error:.4g}) より小さく{side}。{REPORTED_NOTE}"
     )
     title = REPORTED_BAD_TITLE if level == "bad" else TITLES[level]
     verdict = Verdict(
         level=level, title=title, text=text, chance=REPORTED_CHANCE,
-        split=split, rows=n
+        split=split, rows=n, unit=unit
     )
 
     return verdict
@@ -922,6 +982,38 @@ def count_of(row: dict[str, Any], column: str) -> Optional[int]:
     return count
 
 
+def is_constant_row(row: dict[str, Any]) -> bool:
+    """
+    判定の表か損の差の表の行が, 常に同じ値か同じ行動を返す相手の行かを
+    返す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行
+
+    Returns
+    ----------
+    constant: bool
+        種類 (trivial_kind) が constant なら True, KIND_NAMES の種類なら
+        False. 種類の無い古い行と知らない種類の行は, 答え (trivial_answer)
+        を書いた行か, 名前が CONSTANT_HEADS で始まる行なら True
+    """
+    kind = row.get("trivial_kind")
+    if kind == "constant":
+        return True
+    if isinstance(kind, str) and kind in KIND_NAMES:
+        return False
+    raw = row.get("trivial_name")
+    name = raw.strip() if isinstance(raw, str) else ""
+    constant = (
+        answer_text(row.get("trivial_answer")) is not None
+        or name.startswith(CONSTANT_HEADS)
+    )
+
+    return constant
+
+
 def verdict_from_row(
     row: dict[str, Any], split: str, item_metric: Optional[str] = None
 ) -> Verdict:
@@ -943,14 +1035,20 @@ def verdict_from_row(
     Returns
     ----------
     verdict: Verdict
-        分類か回帰の判定. 数の形が違えば判定できない
+        分類か回帰の判定. 数の形が違えば判定できない. 文は行の unit の列
+        (verdict_of が渡した単位を書く. 無ければ行) で数える. item_metric
+        があれば, 常に同じ答えを返す相手を ITEM_CONSTANTS の呼び方で言う
+        (判定の文の他の所と同じ名前で呼ぶため)
     """
-    # 行の数と単純な答えと, 相手の名前
+    # 行の数, 数える単位, 単純な答えと, 相手の名前
     n = count_of(row, "rows")
+    unit = text_of(row, "unit") or ROW_UNIT
     answer = answer_text(row.get("trivial_answer"))
     raw_name = row.get("trivial_name")
     name = raw_name.strip() if isinstance(raw_name, str) else None
     name = name or None
+    if item_metric in ITEM_CONSTANTS and is_constant_row(row):
+        name = ITEM_CONSTANTS[item_metric]
     if n is None:
         return unknown(BAD_SHAPE)
 
@@ -960,7 +1058,9 @@ def verdict_from_row(
         rate = number_of(row, "trivial_rate")
         if k is None or rate is None or k > n or rate > 1:
             return unknown(BAD_SHAPE)
-        return judge_classification(n, k, 0, split, answer, name, rate)
+        return judge_classification(
+            n, k, 0, split, answer, name, rate, unit
+        )
 
     # 分類 (当たりの数)
     if present(row, "correct") or present(row, "trivial_correct"):
@@ -968,7 +1068,9 @@ def verdict_from_row(
         k0 = count_of(row, "trivial_correct")
         if k is None or k0 is None or k > n or k0 > n:
             return unknown(BAD_SHAPE)
-        return judge_classification(n, k, k0, split, answer, name)
+        return judge_classification(
+            n, k, k0, split, answer, name, unit=unit
+        )
 
     # 回帰で, 相手の誤差を別のデータで数えた値
     if present(row, "trivial_error"):
@@ -979,7 +1081,7 @@ def verdict_from_row(
         if error is None or trivial_error is None:
             return unknown(BAD_SHAPE)
         return judge_reported_error(
-            n, error, trivial_error, split, name, label or None
+            n, error, trivial_error, split, name, label or None, unit
         )
 
     # 回帰 (誤差の小さい行と大きい行の数)
@@ -988,13 +1090,77 @@ def verdict_from_row(
     if better is None or worse is None or better + worse > n:
         return unknown(BAD_SHAPE)
     verdict = judge_regression(
-        n, better, worse, split, answer, name, item_metric
+        n, better, worse, split, answer, name, item_metric, unit
     )
 
     return verdict
 
 
-def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
+def with_unit(evaluation: EvaluationLike, unit: str) -> Evaluation:
+    """
+    評価の行に, 判定の文で数える単位を書く関数
+
+    Parameters
+    ----------
+    evaluation: EvaluationLike
+        実験の評価
+    unit: str
+        数える単位
+
+    Returns
+    ----------
+    stamped: Evaluation
+        行に unit の列が無ければ unit を足した評価 (元は変えない. 行で
+        ない値と, 行の並びでない評価はそのまま)
+    """
+    rows = evaluation.rows
+    if isinstance(rows, list):
+        rows = [
+            {**row, "unit": unit}
+            if isinstance(row, dict) and not text_of(row, "unit") else row
+            for row in rows
+        ]
+    stamped = Evaluation(
+        name=evaluation.name, split=evaluation.split, kind=evaluation.kind,
+        rows=rows, total_rows=evaluation.total_rows,
+        columns=list(getattr(evaluation, "columns", None) or []),
+        better=dict(getattr(evaluation, "better", None) or {}),
+        baseline=getattr(evaluation, "baseline", None),
+        guard=bool(getattr(evaluation, "guard", False)),
+    )
+
+    return stamped
+
+
+def unit_of(verdict: Verdict, unit: str) -> Verdict:
+    """
+    判定に数えた単位を入れる関数
+
+    判定の関数は文を作ったときの単位を入れるので, 文の無い判定 (判定
+    できない, 差の表) にだけ渡した単位を入れる
+
+    Parameters
+    ----------
+    verdict: Verdict
+        判定
+    unit: str
+        verdict_of に渡した単位
+
+    Returns
+    ----------
+    found: Verdict
+        単位が行のままの判定に unit を入れたもの (他はそのまま)
+    """
+    found = verdict
+    if verdict.unit == ROW_UNIT and unit != ROW_UNIT:
+        found = replace(verdict, unit=unit)
+
+    return found
+
+
+def verdict_of(
+    evaluations: Sequence[EvaluationLike], unit: str = ROW_UNIT
+) -> Verdict:
     """
     実験の評価から結果の良し悪しを判定する関数
 
@@ -1002,6 +1168,10 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
     ----------
     evaluations: Sequence[EvaluationLike]
         実験の評価 (evaluations/ を読んだもの)
+    unit: str = ROW_UNIT
+        判定の文で数える単位 (問題の設定から count_unit で決める. 表の
+        データは行, 音声や画像などのファイルは件). 評価の行に unit の列が
+        あれば, そちらを使う
 
     Returns
     ----------
@@ -1011,9 +1181,14 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
         untested_note を足し, 見出しを UNTESTED_TITLES にする). 同じ分割の
         decision_<分割> の表があれば, その表の判定 (decision_verdict) に
         指標の判定を metric_verdict として入れたもの. どちらも無ければ
-        比べる相手との差の表 (diff_verdict) の判定
+        比べる相手との差の表 (diff_verdict) の判定. どの判定も unit に
+        数えた単位を入れる
     """
-    # 名前と分割の合う評価を, テスト用を先に探す
+    # 単位を評価の行に書いてから (行の unit の列が無いものだけ), 名前と
+    # 分割の合う評価を, テスト用を先に探す
+    if unit != ROW_UNIT:
+        evaluations = [with_unit(evaluation, unit)
+                       for evaluation in evaluations]
     by_name = {evaluation.name: evaluation for evaluation in evaluations}
     for (name, split), (decision_name, _) in zip(
         VERDICT_EVALUATIONS, DECISION_EVALUATIONS
@@ -1031,10 +1206,10 @@ def verdict_of(evaluations: Sequence[EvaluationLike]) -> Verdict:
             if evaluation is not None else None
         )
         if decision is None and metric is not None:
-            return metric
+            return unit_of(metric, unit)
         verdict = decision_of(decision, by_name, split, metric)
-        return verdict
-    verdict = diff_verdict(evaluations)
+        return unit_of(verdict, unit)
+    verdict = unit_of(diff_verdict(evaluations), unit)
 
     return verdict
 
@@ -1063,7 +1238,9 @@ def trivial_verdict(
         (常に同じ値を返す相手でない相手もあれば, 比べた相手を並べた文と
         CHOSEN_TITLES. compared_rivals). 常に同じ値を返す相手でない相手が
         あれば, 評価が無くても比べた相手を並べた文を足し, 最も手強い相手を
-        呼び方で言う (named_rivals). 表の形が違えば判定できない
+        呼び方で言う (named_rivals). 表の形が違えば判定できない.
+        ITEM_METRICS の指標の行がある表は, 常に同じ答えを返す相手を
+        ITEM_CONSTANTS の呼び方で言う
     """
     if (
         evaluation.kind != "table" or evaluation.total_rows < 1
@@ -1071,14 +1248,23 @@ def trivial_verdict(
     ):
         return unknown(BAD_SHAPE)
     judged, decided, chosen = table_judgment(evaluation.rows, split)
-    compared, titles = compared_rivals(
-        decided, chosen, UNTESTED_COMPARED, UNTESTED_TITLES, UNTESTED_RIVAL
+    constant = ITEM_CONSTANTS.get(
+        item_metric_of(evaluation.rows) or "", UNTESTED_RIVAL
     )
-    if compared != UNTESTED_COMPARED:
+    only = UNTESTED_COMPARED.replace(UNTESTED_RIVAL, constant)
+    compared, titles = compared_rivals(
+        decided, chosen, only,
+        {level: title.replace(UNTESTED_RIVAL, constant)
+         for level, title in UNTESTED_TITLES.items()},
+        constant
+    )
+    if compared != only:
         untested = untested_note(
             by_name.get(UNTESTED_EVALUATION), split, compared
         )
-        judged = named_rivals(judged, chosen, compared, untested is None)
+        judged = named_rivals(
+            judged, chosen, compared, untested is None, constant
+        )
     verdict = with_untested(judged, by_name, split, compared, titles)
 
     return verdict
@@ -1086,7 +1272,7 @@ def trivial_verdict(
 
 def named_rivals(
     verdict: Verdict, chosen: list[dict[str, Any]], compared: str,
-    listing: bool
+    listing: bool, constant: str = UNTESTED_RIVAL
 ) -> Verdict:
     """
     常に同じ値を返す相手でない相手とも比べた判定の文で, 最も手強い相手を
@@ -1107,6 +1293,8 @@ def named_rivals(
     listing: bool
         compared を文に足すなら真 (今のやり方と比べなかったことの評価が
         あれば, with_untested が足すので偽)
+    constant: str = UNTESTED_RIVAL
+        常に同じ答えを返す相手のまとめた呼び方 (compared と同じ呼び方)
 
     Returns
     ----------
@@ -1119,7 +1307,7 @@ def named_rivals(
     if verdict.level == "unknown" or not verdict.text:
         return named
     text = verdict.text
-    names, _ = rival_names(chosen, UNTESTED_RIVAL)
+    names, _ = rival_names(chosen, constant)
     if names and HARDEST_NOTE in text:
         # 助詞の前の空白は並べる文と同じ. 「のは」の後に英数字が続くときは
         # 前にも空白を置く (spaced と同じ)
@@ -1269,15 +1457,10 @@ def rival_names(
         raw = row.get("trivial_name")
         name = raw.strip() if isinstance(raw, str) else ""
         kind = row.get("trivial_kind")
-        if kind == "constant":
+        if is_constant_row(row):
             name, short = constant, constant
         elif isinstance(kind, str) and kind in KIND_NAMES:
             name, short = KIND_NAMES[kind], KIND_SHORT_NAMES[kind]
-        elif (
-            answer_text(row.get("trivial_answer")) is not None
-            or name.startswith(CONSTANT_HEADS)
-        ):
-            name, short = constant, constant
         elif not name:
             continue
         else:
@@ -1738,7 +1921,9 @@ def metric_row_of(row: dict[str, Any], metric: str) -> Optional[MetricRow]:
     Returns
     ----------
     found: Optional[MetricRow]
-        取り出した行. 指標が違うか, 値の形が違えば None
+        取り出した行. 指標が違うか, 値の形が違えば None. ITEM_METRICS の
+        指標で常に同じ答えを返す相手の行は, 相手の名前を ITEM_CONSTANTS の
+        呼び方にする
     """
     # 指標, 列の名前, 値と行の数の形
     column = row.get("column")
@@ -1769,6 +1954,9 @@ def metric_row_of(row: dict[str, Any], metric: str) -> Optional[MetricRow]:
     label = raw_label.strip() if isinstance(raw_label, str) else ""
     raw_name = row.get("trivial_name")
     name = raw_name.strip() if isinstance(raw_name, str) else ""
+    if metric in ITEM_CONSTANTS and is_constant_row(row):
+        # 判定の文の他の所と同じ名前で呼ぶ (verdict_from_row と同じ)
+        name = ITEM_CONSTANTS[metric]
     found = MetricRow(
         column=column.strip(), metric=metric, metric_name=label or metric,
         value=value, trivial_name=name or "比べる相手",
@@ -2085,7 +2273,7 @@ def worse_text(name: str, value: float, trivial_value: float) -> str:
 
 
 def single_column_text(
-    column: ColumnVerdict, count: int, split: str
+    column: ColumnVerdict, count: int, split: str, unit: str = ROW_UNIT
 ) -> str:
     """
     正解の列が 1 つのときの, 選んだ指標の判定の文を作る関数
@@ -2098,17 +2286,18 @@ def single_column_text(
         比べた相手の数
     split: str
         使った分割 (test か valid)
+    unit: str = ROW_UNIT
+        文で数える単位 (metric_verdict が決める)
 
     Returns
     ----------
     text: str
         モデルの値と最も手強い相手の値を入れた文
     """
-    # モデルの値の文 (1 件の中の誤りの量で数える指標は件で数える)
+    # モデルの値の文
     label = spaced(column.metric_name)
     rival = particle_ready(column.trivial_name)
     shown = f"{column.trivial_value:.4g}"
-    unit = "件" if column.metric in ITEM_METRICS else "行"
     count_text = f"{column.rows:,} {unit}"
     text = (
         f"{SPLIT_LABELS[split]}の {count_text}で、問題の設定で選んだ"
@@ -2137,7 +2326,8 @@ def single_column_text(
 
 
 def many_columns_text(
-    columns: list[ColumnVerdict], rows: int, split: str
+    columns: list[ColumnVerdict], rows: int, split: str,
+    unit: str = ROW_UNIT
 ) -> str:
     """
     正解の列が 2 つ以上のときの, 選んだ指標の判定の文を作る関数
@@ -2150,6 +2340,8 @@ def many_columns_text(
         評価の行の数
     split: str
         使った分割 (test か valid)
+    unit: str = ROW_UNIT
+        文で数える単位 (metric_verdict が決める)
 
     Returns
     ----------
@@ -2158,7 +2350,6 @@ def many_columns_text(
         見るように促す文)
     """
     label = spaced(columns[0].metric_name)
-    unit = "件" if columns[0].metric in ITEM_METRICS else "行"
     text = (
         f"{SPLIT_LABELS[split]}の {rows:,} {unit}で、問題の設定で選んだ"
         f"{label}を列ごとに比べました。"
@@ -2182,7 +2373,8 @@ def many_columns_text(
 
 
 def metric_verdict(
-    results: list[tuple[ColumnVerdict, int, float]], split: str
+    results: list[tuple[ColumnVerdict, int, float]], split: str,
+    unit: str = ROW_UNIT
 ) -> Verdict:
     """
     列ごとの判定から, 全体の判定を組み立てる関数
@@ -2193,6 +2385,8 @@ def metric_verdict(
         judge_column の結果の並び (列の順. 1 つ以上)
     split: str
         使った分割 (test か valid)
+    unit: str = ROW_UNIT
+        文で数える単位 (指標が ITEM_METRICS なら件)
 
     Returns
     ----------
@@ -2209,12 +2403,14 @@ def metric_verdict(
     candidates = [result for result in results if result[0].level == worst]
     shown, count, _ = max(candidates, key=lambda result: result[2])
     rows = max(column.rows for column in columns)
+    if columns[0].metric in ITEM_METRICS:
+        unit = ITEM_UNIT
 
     # 文と偶然で起きる見込みの文 (列が複数なら列の名前を頭に付ける)
     if len(columns) == 1:
-        text = single_column_text(shown, count, split)
+        text = single_column_text(shown, count, split, unit)
     else:
-        text = many_columns_text(columns, rows, split)
+        text = many_columns_text(columns, rows, split, unit)
     if shown.p_value is None:
         title = REPORTED_BAD_TITLE
         chance = REPORTED_CHANCE
@@ -2225,7 +2421,7 @@ def metric_verdict(
         )
     verdict = Verdict(
         level=worst, title=title, text=text, chance=chance, split=split,
-        rows=rows, p_value=shown.p_value, columns=tuple(columns)
+        rows=rows, p_value=shown.p_value, columns=tuple(columns), unit=unit
     )
 
     return verdict
@@ -2363,6 +2559,30 @@ def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
     return verdict
 
 
+def item_metric_of(rows: Any) -> Optional[str]:
+    """
+    判定の表の行から, 1 件の中の誤りの量で比べた指標を探す関数
+
+    Parameters
+    ----------
+    rows: Any
+        評価の行 (行でない値は飛ばす)
+
+    Returns
+    ----------
+    metric: Optional[str]
+        最初の ITEM_METRICS の指標 (無ければ None)
+    """
+    metric = next(
+        (row["metric"] for row in rows if isinstance(row, dict)
+         and isinstance(row.get("metric"), str)
+         and row["metric"] in ITEM_METRICS),
+        None
+    ) if isinstance(rows, list) else None
+
+    return metric
+
+
 def table_judgment(
     rows: list[dict[str, Any]], split: str
 ) -> tuple[Verdict, list[dict[str, Any]], list[dict[str, Any]]]:
@@ -2395,13 +2615,13 @@ def table_judgment(
         限る. accuracy と metric の無い行で判定した 2 つでは, 比べた行は
         metric の無い行の判定できた行, 色を決めた行は最も手強い相手
         の行. 指標が ITEM_METRICS の行があれば, metric の無い行の文は
-        件とその指標の言葉で言う
+        件とその指標の言葉で言う. 他の文は行の unit の列の単位で数える
     """
     # metric の無い行の判定 (前の表と, 選んだ指標で判定できない場合)
     plain = [row for row in rows if not present(row, "metric")]
-    item_metric = next((row["metric"] for row in rows
-                        if isinstance(row.get("metric"), str)
-                        and row["metric"] in ITEM_METRICS), None)
+    item_metric = item_metric_of(rows)
+    unit = next((text_of(row, "unit") for row in rows
+                 if isinstance(row, dict) and text_of(row, "unit")), None)
     old, old_row = (hardest_judgment(plain, split, item_metric) if plain
                     else (unknown(BAD_SHAPE), None))
     old_found = (old, judged_rows(plain, split, item_metric),
@@ -2424,7 +2644,7 @@ def table_judgment(
     ]
     if not results:
         return old_found
-    verdict = metric_verdict(results, split)
+    verdict = metric_verdict(results, split, unit or ROW_UNIT)
     reported = [
         row for row in plain
         if present(row, "trivial_error") or present(row, "trivial_rate")

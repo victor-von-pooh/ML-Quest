@@ -23,6 +23,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Optional
 
+import yaml
+
+from ml_quest.problem import count_unit, upgrade_problem
 from ml_quest.verdict import (
     DECISION_EVALUATIONS,
     NOT_RECORDED,
@@ -31,12 +34,18 @@ from ml_quest.verdict import (
     VERDICT_EVALUATIONS,
     Evaluation,
     Verdict,
+    ROW_UNIT,
     unknown,
     verdict_of,
 )
 
 # 評価の保存場所のディレクトリ (実験のディレクトリから)
 EVALUATIONS_DIR = "evaluations"
+
+# 実験にコピーした問題の設定のファイルと, 読む大きさの上限 (判定の文で
+# 数える単位を決めるためだけに読む)
+RUN_PROBLEM_FILE = "problem.yaml"
+MAX_PROBLEM_BYTES = 1024 * 1024
 
 # 読む評価のファイルの大きさの上限 (ML-Found の MAX_EVALUATION_BYTES と同じ値.
 # このライブラリは ML-Found に依存しないので値をコピーする)
@@ -587,6 +596,41 @@ def read_verdict(run_dir: Path) -> Verdict:
             evaluations = compare_evaluations(folder, files)
     except (OSError, ValueError, RecursionError):
         return unknown(UNREADABLE)
-    verdict = verdict_of(evaluations)
+    verdict = verdict_of(evaluations, run_unit(run_dir))
 
     return verdict
+
+
+def run_unit(run_dir: Path) -> str:
+    """
+    実験にコピーした問題の設定から, 判定の文で数える単位を返す関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    unit: str
+        count_unit の単位. コピーが無い, リンクである, 大きすぎる, 読めない
+        ときは行 (判定を止めないため)
+    """
+    content = read_plain_file(
+        run_dir / RUN_PROBLEM_FILE, None, MAX_PROBLEM_BYTES
+    )
+    if content is None:
+        return ROW_UNIT
+    try:
+        problem = yaml.safe_load(content.decode("utf-8"))
+        version = problem.get("format_version") if isinstance(
+            problem, dict
+        ) else None
+        if not isinstance(version, int) or isinstance(version, bool):
+            return ROW_UNIT
+        unit = count_unit(upgrade_problem(problem, RUN_PROBLEM_FILE))
+    except (ValueError, TypeError, KeyError, AttributeError,
+            RecursionError, yaml.YAMLError):
+        unit = ROW_UNIT
+
+    return unit

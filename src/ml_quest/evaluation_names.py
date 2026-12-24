@@ -283,6 +283,25 @@ EVALUATION_COLUMN_NAMES = {
     },
 }
 
+# 判定の文を件で数える実験 (判定の unit が件. 音声や画像などのファイルと,
+# 1 件の中の誤りの量で比べた文と区間) で, EVALUATION_COLUMN_NAMES の代わりに
+# 使う列の名前. ここに無い列は EVALUATION_COLUMN_NAMES の名前のまま. ファイル
+# のデータを「行」と呼ばず, 文の誤った文字や区間の誤った秒を「ずれ」と
+# 呼ばないため
+ITEM_COLUMN_NAMES = {
+    "trivial": {
+        "rows": "比べた件の数",
+        "better_rows": "モデルのエラーが少ない件の数",
+        "worse_rows": "モデルのエラーが多い件の数",
+        "error": "モデルのエラー",
+        "trivial_error": "相手のエラー",
+        "error_name": "エラーの数え方",
+    },
+    "decision": {
+        "rows": "数えた件の数",
+    },
+}
+
 
 def evaluation_kind(name: str) -> Optional[str]:
     """

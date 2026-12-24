@@ -67,6 +67,17 @@ SEGMENT_ITEM_STEPS = [
     {"op": "fix_length", "seconds": SEGMENT_SECONDS, "align": "start"},
 ]
 
+# 区間の下書きの通知で, 長さをそろえる手順と秒数の引数を呼ぶ画面の名前.
+# 持ち主は ML-EDA の STEP_NAMES と PARAM_NAMES. ML-Quest の中心は ML-EDA に
+# 依存しないのでコピーを置き, ML-EDA を入れた環境のテスト
+# (tests/test_names.py) で同じことを確かめる. 画面に op と引数の英字を
+# 出さないため
+LENGTH_STEP_NAMES = {
+    "fix_length": "長さの統一",
+    "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
+}
+SECONDS_PARAM_NAME = "長さの秒数"
+
 # 列の予測のレシピの下書きで, 最後に数の列を標準化するタスク
 STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
 
@@ -717,7 +728,8 @@ def segments_recipe(
         "切り、短い音声は無音で埋めます)。そろえた秒より後ろの区間は、学習"
         "にも評価にも使いません。推論でも音声の先頭からそろえた秒までしか"
         "見ないので、後ろの区間は出ません。音声の長さに合わせて、"
-        f"{last['op']} の seconds を変えてください。"
+        f"手順「{LENGTH_STEP_NAMES.get(last['op'], last['op'])}」の"
+        f"「{SECONDS_PARAM_NAME}」を変えてください。"
     )
 
     return recipe

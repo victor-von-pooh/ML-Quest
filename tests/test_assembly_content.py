@@ -337,7 +337,7 @@ def test_audio_same_as_column(tmp_path: Path) -> None:
 
     # どちらも最後まで学習し, 1 件の音声の形を同じに記録する
     run = trained_pair(column_dir, assembly_dir)
-    line = "1 件の音声の形 (チャンネル, 標本の数): (1, 800)"
+    line = "1 件の音声の配列の形: (1, 800)"
     assert line in (run / "train.log").read_text(encoding="utf-8")
     log = (single_run(assembly_dir) / "train.log").read_text(
         encoding="utf-8"

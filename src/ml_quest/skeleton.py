@@ -3374,7 +3374,7 @@ INPUTS_LOG = {
               'f"{tuple(x_train.shape[1:])}'),
     "text": ('1 件の文の形 (語の番号の長さ): "\n        '
              'f"{tuple(x_train.shape[1:])}'),
-    "audio": ('1 件の音声の形 (チャンネル, 標本の数): "\n        '
+    "audio": ('1 件の音声の配列の形: "\n        '
               'f"{tuple(x_train.shape[1:])}'),
     "pointcloud": ('1 件の点群の形 (点の数, 3): "\n        '
                    'f"{tuple(x_train.shape[1:])}'),
