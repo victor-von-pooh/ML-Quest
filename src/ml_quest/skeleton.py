@@ -3479,6 +3479,7 @@ TRIVIAL_METRIC_NAMES = {
     "accuracy": METRIC_TITLES["accuracy"],
     "cer": METRIC_NAMES["cer"],
     "segment_error": METRIC_NAMES["segment_error"],
+    "si_sdr": METRIC_NAMES["si_sdr"],
     "loss": next(
         item["label"].split(" (")[0] for item in METRICS
         if item["value"] == "loss" and "classification" in item.get(
@@ -3497,6 +3498,7 @@ ROW_DIFFS = {
     "cer": "誤った文字の数 (挿入、削除、置き換えの数) の差",
     "segment_error": "誤った秒 (見逃した秒と、正解に無いのに付けた秒の和) "
                      "の差",
+    "si_sdr": "SI-SDR (dB) の差",
 }
 
 # 比の指標の, 判定の表の説明で行ごとの差と取り違えないように添える文
@@ -3506,6 +3508,12 @@ RATIO_NOTES = {
            "の和で割った値)。",
     "segment_error": "区間の誤り率の差とは違います (区間の誤り率は誤った秒"
                      "の和を正解の区間の秒の和で割った値)。",
+}
+
+# 大きいほど良い指標の, 判定の表の説明で差の向きを取り違えないように添える
+# 文 (他の指標は小さいほど良く, 差が負ならモデルが良い)
+HIGHER_NOTES = {
+    "si_sdr": "SI-SDR は大きいほど良いので、差が正ならモデルが良い結果です。",
 }
 
 # 回帰と予測の指標 (step の名前, step の式, テスト用の式, 名前)
@@ -4233,8 +4241,8 @@ def metric_constants(metric: Optional[str]) -> str:
         前に空行を 2 つ, 後に空行を 1 つ置いた, TRIVIAL_METRIC,
         TRIVIAL_METRIC_NAME, METRIC_NOTE の行. 比べられる指標 (mae, rmse,
         loss, accuracy, position_error と, 文の cer と, 時間の区間の
-        segment_error) でなければ, どれも
-        None か空
+        segment_error と, 雑音の除去の si_sdr) でなければ, どれも None か
+        空
     """
     # 画面の名前は ML-Quest の指標の名前 (訳さない)
     # 英字で始まるか終わる名前 (MAE など) だけ前後を空ける. 平均位置誤差
@@ -4247,6 +4255,7 @@ def metric_constants(metric: Optional[str]) -> str:
            else "モデルと相手を正解の列ごとに比べた結果です。")
         + f"差はモデル − 相手で、行ごとの{spaced(ROW_DIFFS[metric])}の平均"
         "と標準偏差です。" + RATIO_NOTES.get(str(metric), "")
+        + HIGHER_NOTES.get(str(metric), "")
     )
     code = (
         "\n\n# 問題の設定で選んだ指標と画面の名前 (結果の良し悪しの判定の"

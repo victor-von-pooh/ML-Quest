@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Optional, Protocol, Sequence
 
 from ml_quest.names import METRIC_NAMES
+from ml_quest.questions import METRICS
 
 # 判定 (good: 緑, unclear: 黄, bad: 赤, unknown: 灰)
 VerdictLevel = Literal["good", "unclear", "bad", "unknown"]
@@ -76,8 +77,8 @@ class Verdict:
     measure は何で判定したか (損の差の表は decision, 他は metric).
     metric_verdict は損の差で判定したときの指標の判定 (他は None).
     unit は文で数えた単位 (表のデータは行, 音声や画像などのファイルと, 1 件
-    の中の誤りの量で比べた文と区間は件. 画面が文と表の列の名前を言い分ける
-    ため)
+    ごとに数える指標 (ITEM_METRICS) で比べた文, 区間, 音声は件. 画面が文と
+    表の列の名前を言い分けるため)
     """
 
     level: VerdictLevel
@@ -265,24 +266,29 @@ ROW_UNIT = "行"
 ITEM_UNIT = "件"
 
 # 1 件ごとの数が 1 件の中の誤りの量 (文の誤った文字の数, 区間の誤った秒)
-# になる指標と, 判定の文で言う言葉 (モデルが良い件, 悪い件, 全ての件で
-# 差が無いときの判定できない理由). 判定の表にこの指標の行があれば, 判定の
-# 文は行の代わりに件で数え, 誤差の代わりにこの言葉で言う (文と区間の出力の
-# 1 件は表の 1 行と限らず, 文字や秒の誤りを誤差とは呼ばないため)
+# か 1 件の音声の良さ (SI-SDR) になる指標と, 判定の文で言う言葉 (モデルが
+# 良い件, 悪い件, 全ての件で差が無いときの判定できない理由). 判定の表に
+# この指標の行があれば, 判定の文は行の代わりに件で数え, 誤差の代わりに
+# この言葉で言う (文, 区間, 音声の出力の 1 件は表の 1 行と限らず, 文字や
+# 秒の誤りと音声の良さを誤差とは呼ばないため)
 ITEM_METRICS = {
     "cer": ("誤った文字の数が少ない", "多い",
             "全ての件で誤った文字の数が同じです。"),
     "segment_error": ("誤った秒が短い", "長い",
                       "全ての件で誤った秒が同じです。"),
+    "si_sdr": (" SI-SDR が高い", "低い", "全ての件で SI-SDR が同じです。"),
 }
 
 # ITEM_METRICS の指標で比べた判定の, 常に同じ答えを返す相手のまとめた
 # 呼び方 (UNTESTED_RIVAL の代わり). 判定の文の全ての所で, 同じ相手をこの
 # 1 つの名前で呼ぶ. 相手の答え (区間を出さない, 学習用で最も多い文など) は
-# 判定の表の相手の名前の列で読める. 文と区間を「値」と呼ばないため
+# 判定の表の相手の名前の列で読める. 文, 区間, 音声を「値」と呼ばないため.
+# 雑音の除去の相手は, 同じ答えでなく入力をそのまま返すが, 学習しない相手
+# の種類は同じ constant にする
 ITEM_CONSTANTS = {
     "cer": "常に同じ文を返すモデル",
     "segment_error": "常に同じ区間を返すモデル",
+    "si_sdr": "入力をそのまま返すモデル",
 }
 
 # 正解の列が 2 つ以上で全て緑のときの文の終わり (画面はこの文の後に列ごと
@@ -312,8 +318,32 @@ SIGNIFICANCE = 0.05
 # (accuracy は二項分布の判定のまま. 平均位置誤差は座標の列をまとめた
 # 1 つの列として判定する)
 TESTED_METRICS = ("mae", "rmse", "loss", "position_error", "cer",
-                  "segment_error")
+                  "segment_error", "si_sdr")
 COLUMN_METRICS = TESTED_METRICS + ("accuracy",)
+
+# 指標の表 (問題の設定の METRICS. 値の型は列ごとに違う)
+METRIC_ROWS: list[dict[str, Any]] = [
+    row for row in METRICS if isinstance(row, dict)
+]
+
+# 大きいほど良い指標 (指標の表の全ての行の better が higher の指標). 選んだ
+# 指標の行の判定では, 差の向きを逆にして小さいほど良い向きにそろえる.
+# accuracy は二項分布の判定で向きを別に扱う
+HIGHER_METRICS = tuple(dict.fromkeys(
+    item["value"] for item in METRIC_ROWS
+    if all(row.get("better") == "higher" for row in METRIC_ROWS
+           if row["value"] == item["value"])
+))
+
+# 0 以上と決まっていない指標 (指標の表に range の low が 0 の行が無い指標.
+# si_sdr など). 値が負になると割合の意味が無くなるので, 差の割合を出さず,
+# 差の検定だけで判定する
+SIGNED_METRICS = tuple(dict.fromkeys(
+    item["value"] for item in METRIC_ROWS
+    if item["value"] != "other"
+    and not any((row.get("range") or {}).get("low") == 0
+                for row in METRIC_ROWS if row["value"] == item["value"])
+))
 
 # 行ごとの差の平均を正規分布で検定する行の数の下限 (少なければ符号検定)
 MIN_METRIC_ROWS = 30
@@ -787,9 +817,9 @@ def judge_regression(
         比べる相手の名前 (「常に中央値 (0) を返すモデル」のような, 「より」
         の前に置く名詞の句. 無ければ常に平均値を返すモデル)
     item_metric: Optional[str] = None
-        1 件ごとの数が 1 件の中の誤りの量になる指標 (ITEM_METRICS のキー.
-        文を, 行の代わりに件で数え, 誤差の代わりにその指標の言葉で言う).
-        None なら unit と誤差で言う
+        1 件ごとに数える指標 (ITEM_METRICS のキー. 文を, 行の代わりに件で
+        数え, 誤差の代わりにその指標の言葉で言う). None なら unit と誤差で
+        言う
     unit: str = ROW_UNIT
         文で数える単位 (表のデータは行, ファイルは件. item_metric があれば
         件)
@@ -1029,7 +1059,7 @@ def verdict_from_row(
     split: str
         使った分割 (test か valid)
     item_metric: Optional[str] = None
-        回帰の better_rows と worse_rows が, 1 件の中の誤りの量で件ごとに
+        回帰の better_rows と worse_rows が, 1 件ごとに数える指標で件ごとに
         比べた数ならその指標 (judge_regression の item_metric)
 
     Returns
@@ -1862,7 +1892,7 @@ def hardest_judgment(
     split: str
         使った分割 (test か valid)
     item_metric: Optional[str] = None
-        回帰の行が 1 件の中の誤りの量で件ごとに比べた数ならその指標
+        回帰の行が 1 件ごとに数える指標で件ごとに比べた数ならその指標
         (verdict_from_row の item_metric)
 
     Returns
@@ -1925,10 +1955,12 @@ def metric_row_of(row: dict[str, Any], metric: str) -> Optional[MetricRow]:
         指標で常に同じ答えを返す相手の行は, 相手の名前を ITEM_CONSTANTS の
         呼び方にする
     """
-    # 指標, 列の名前, 値と行の数の形
+    # 指標, 列の名前, 値と行の数の形 (0 以上と決まっていない指標は負の値
+    # も読む)
     column = row.get("column")
-    value = number_of(row, "value")
-    trivial_value = number_of(row, "trivial_value")
+    read = finite_of if row.get("metric") in SIGNED_METRICS else number_of
+    value = read(row, "value")
+    trivial_value = read(row, "trivial_value")
     rows = count_of(row, "rows")
     if (
         row.get("metric") != metric or not isinstance(column, str)
@@ -2055,9 +2087,13 @@ def skill_of(metric: str, value: float, trivial: float) -> Optional[float]:
     ----------
     skill: Optional[float]
         1 - モデルの値 / 相手の値 (正ならモデルが良い). 割る数が 0 なら,
-        モデルも 0 のとき 0, 他は None
+        モデルも 0 のとき 0, 他は None. 0 以上と決まっていない指標
+        (SIGNED_METRICS) は None
     """
-    # accuracy は誤り率 (小さいほど良い) にそろえる
+    # 0 以上と決まっていない指標は割合を出さない. accuracy は誤り率
+    # (小さいほど良い) にそろえる
+    if metric in SIGNED_METRICS:
+        return None
     if metric == "accuracy":
         value, trivial = 1.0 - value, 1.0 - trivial
     if trivial <= 0.0:
@@ -2083,6 +2119,49 @@ def skill_key(entry: MetricRow) -> float:
     """
     skill = skill_of(entry.metric, entry.value, entry.trivial_value)
     key = -math.inf if skill is None else skill
+
+    return key
+
+
+def gain_of(entry: MetricRow) -> float:
+    """
+    相手と比べたモデルの良さを, 良い向きを正にそろえて返す関数
+
+    Parameters
+    ----------
+    entry: MetricRow
+        選んだ指標で比べた行
+
+    Returns
+    ----------
+    gain: float
+        大きいほど良い指標 (HIGHER_METRICS) はモデルの値 - 相手の値, 他は
+        相手の値 - モデルの値 (正ならモデルが良い)
+    """
+    gain = entry.value - entry.trivial_value
+    if entry.metric not in HIGHER_METRICS:
+        gain = -gain
+
+    return gain
+
+
+def hardest_key(entry: MetricRow) -> float:
+    """
+    列の判定で最も手強い相手を選ぶときの並べ方の値を返す関数
+
+    Parameters
+    ----------
+    entry: MetricRow
+        選んだ指標で比べた行
+
+    Returns
+    ----------
+    key: float
+        差の割合 (skill_key). 0 以上と決まっていない指標 (SIGNED_METRICS)
+        は割合を出さないので, 良い向きにそろえた差 (gain_of)
+    """
+    key = (gain_of(entry) if entry.metric in SIGNED_METRICS
+           else skill_key(entry))
 
     return key
 
@@ -2140,26 +2219,29 @@ def judge_column(
     ----------
     result: Optional[tuple[ColumnVerdict, int, float]]
         列の判定, 比べた相手の数, 上回る側の片側の確率. 差の平均で検定
-        できる行が無ければ None
+        できる行が無ければ None. 大きいほど良い指標 (HIGHER_METRICS) は,
+        差の向きを逆にして検定する
     """
-    # 差の割合が最も小さい相手 (同じなら先の行) との, 差の平均の検定
+    # 差の割合が最も小さい相手 (割合を出さない指標は良い向きにそろえた
+    # 差が最も小さい相手. 同じなら先の行) との, 差の平均の検定. 差は
+    # 小さいほど良い向きにそろえる
     tested = [
         entry for entry in entries
         if entry.diff_mean is not None and entry.diff_sd is not None
     ]
     if not tested:
         return None
-    chosen = min(tested, key=skill_key)
+    chosen = min(tested, key=hardest_key)
     diff = chosen.diff_mean or 0.0
+    if chosen.metric in HIGHER_METRICS:
+        diff = -diff
     upper, lower = normal_tails(diff, chosen.diff_sd or 0.0, chosen.rows)
     level = level_of(upper, lower)
     p_value: Optional[float] = upper if diff <= 0 else lower
 
     # 問題で答えた今のやり方に勝っていなければ赤 (勝っても判定に使わない)
     reported = [entry for entry in entries if entry.diff_mean is None]
-    lost = next((
-        entry for entry in reported if entry.value >= entry.trivial_value
-    ), None)
+    lost = next((entry for entry in reported if gain_of(entry) <= 0), None)
     if lost is not None:
         chosen, level, p_value, upper = lost, "bad", None, 1.0
 
@@ -2561,7 +2643,7 @@ def table_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
 
 def item_metric_of(rows: Any) -> Optional[str]:
     """
-    判定の表の行から, 1 件の中の誤りの量で比べた指標を探す関数
+    判定の表の行から, 1 件ごとに数える指標 (ITEM_METRICS) を探す関数
 
     Parameters
     ----------
@@ -2700,7 +2782,7 @@ def judged_rows(
     split: str
         使った分割 (test か valid)
     item_metric: Optional[str] = None
-        回帰の行が 1 件の中の誤りの量で件ごとに比べた数ならその指標
+        回帰の行が 1 件ごとに数える指標で件ごとに比べた数ならその指標
         (verdict_from_row の item_metric)
 
     Returns

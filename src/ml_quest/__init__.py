@@ -2,8 +2,8 @@ from ml_quest.apply import (
     SCOPE_NAMES, THRESHOLD_NAMES, conclusion_scope, decision_threshold
 )
 from ml_quest.bridge import (
-    apply_group, apply_recipe, is_segments_target, is_text_target,
-    recipe_from, resolve_choice
+    apply_group, apply_recipe, is_audio_target, is_segments_target,
+    is_text_target, recipe_from, resolve_choice
 )
 from ml_quest.check import check, is_column_part, is_items_part, is_ready
 from ml_quest.contract import check_model_contract, model_contract
@@ -109,8 +109,8 @@ __all__ = [
     "decision_sensitivity", "decision_text", "decision_threshold",
     "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
-    "is_chained", "is_items_part", "is_ready", "is_segments_target",
-    "is_text_target",
+    "is_audio_target", "is_chained", "is_items_part", "is_ready",
+    "is_segments_target", "is_text_target",
     "list_repository_problems",
     "load_problem",
     "make_project", "merge_part", "metric_better", "metric_figures",

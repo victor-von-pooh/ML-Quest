@@ -76,10 +76,19 @@ SEGMENTS_DATA = [
             if kind in ASSEMBLY_PAIRS["時間の区間"]["inputs"]]},
 ]
 
+# 型 assembly の雑音の除去の部品が受ける入力の種類になるデータ (読み込みの
+# 名前. 正解の音声は, 音声のフォルダの正解の表 metadata.csv の列が指す)
+DENOISE_DATA = [
+    {"id": "data.loader",
+     "in": [loader for loader, kind in CONTENT_LOADERS.items()
+            if kind in ASSEMBLY_PAIRS["雑音の除去"]["inputs"]]},
+]
+
 # 予測で, 正解が表の 1 列にある場合 (表の列と, 型 assembly の文と時間の
-# 区間の部品が受ける組) だけの問い. 部品の組は frames.py の
+# 区間と雑音の除去の部品が受ける組) だけの問い. 部品の組は frames.py の
 # ASSEMBLY_PAIRS (予測する, 出力の形, 正解の種類, 部品が受ける入力の
-# 種類) と同じ. 時間の区間の正解は, 読み込みが区間の表から作る列
+# 種類) と同じ. 時間の区間の正解は, 読み込みが区間の表から作る列. 雑音の
+# 除去の正解は, 正解の音声のファイルの場所を書いた列
 ONE_COLUMN_TARGET = [
     USES_ML, {"id": f"{PART}.role", "equals": "predict"},
     {"any": [{"id": f"{PART}.target.kind", "equals": "column"},
@@ -88,7 +97,10 @@ ONE_COLUMN_TARGET = [
                       {"any": TEXT_PAIR_DATA}]},
              {"all": [{"id": f"{PART}.target.kind", "equals": "segments"},
                       {"id": f"{PART}.output", "equals": "segments"},
-                      *SEGMENTS_DATA]}]},
+                      *SEGMENTS_DATA]},
+             {"all": [{"id": f"{PART}.target.kind", "equals": "audio"},
+                      {"id": f"{PART}.output", "equals": "audio"},
+                      *DENOISE_DATA]}]},
 ]
 
 # 座標を当てる課題 (予測で, 正解の種類が座標か, 表の列で出力の形が座標か,
@@ -369,6 +381,9 @@ OUTPUTS = [
     {"value": "segments",
      "label": f"{OUTPUT_NAMES['segments']} (いつからいつまで何が起きたか)",
      "roles": ["predict"], "inputs": ["audio"]},
+    {"value": "audio",
+     "label": f"{OUTPUT_NAMES['audio']} (雑音を除いた音声)",
+     "roles": ["predict"], "inputs": ["audio"]},
 ]
 
 # 正解の出どころ
@@ -439,6 +454,9 @@ TARGET_KINDS = [
     {"value": "segments", "label": f"{OUTPUT_NAMES['segments']} (音声の"
      "中で、いつからいつまで何が起きたか。話した人の区間、鳥の声の区間"
      "など。重なってもよい)", "roles": ["predict"], "inputs": ["audio"]},
+    {"value": "audio", "label": f"{OUTPUT_NAMES['audio']} (雑音の入った"
+     "音声ごとの、雑音の無い正解の音声)", "roles": ["predict"],
+     "inputs": ["audio"]},
 ]
 
 # 作り方 (どれも学習する. 既製のモデルは, 重みを元に学ぶ作り方で使う)
@@ -704,7 +722,8 @@ def metric_label(metric: str, note: str) -> str:
 # エピソードの報酬の和の平均の符号を反転した値. 監視する名前は同じ
 # valid/loss なので値も同じ. 意味の文は行ごとに違う). 選択肢は questions
 # の choices (今の答えで絞り, 同じ値は 1 つ) の利用. reward は方策の既定
-# なので, 方策の選択肢の先頭
+# なので, 方策の選択肢の先頭. si_sdr は雑音の除去の既定なので, 雑音の
+# 除去の選択肢の先頭 (loss より前)
 METRICS = [
     {"value": "accuracy", "label": metric_label("accuracy", "大きいほど良い"),
      "tasks": ["classification"], "better": "higher",
@@ -749,6 +768,14 @@ METRICS = [
      "figures": [],
      "note": "評価のエピソードごとに報酬を足し、エピソードで平均した値。",
      "fits": [{"role": "effect", "policy": True}]},
+    {"value": "si_sdr", "label": metric_label("si_sdr", "大きいほど良い"),
+     "better": "higher",
+     "range": {"low": None, "high": None},
+     "figures": [],
+     "note": "出力の音声を、正解の音声に比例する成分と残りの成分に分け、"
+             "2 つのエネルギーの比をデシベル (dB) で表した値。音量を変えても"
+             "同じ値になる。負の値もとる。",
+     "fits": [{"role": "predict", "kinds": ["audio"]}]},
     {"value": "loss", "label": metric_label(
          "loss", "検証用の分割。小さいほど良い"
      ),
@@ -760,7 +787,7 @@ METRICS = [
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
                          "demand", "point_labels", "boxes", "position",
-                         "structured", "segments"]},
+                         "structured", "segments", "audio"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
               {"role": "effect", "policy": False},
               {"role": "act", "kinds": ["action"]}]},
@@ -1486,7 +1513,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": ONE_COLUMN_TARGET, "title": "目的変数はどれですか",
      "help": "予測する値の列。正解の種類が文なら、正解の文の列。時間の区間"
              "なら、音声のフォルダの区間の表 (segments.csv) から読み込みが"
-             "作る列 segments。"},
+             "作る列 segments。音声なら、正解の表 (metadata.csv) で雑音の"
+             "無い正解の音声の場所を書いた列。"},
     {"id": f"{PART}.target.extra", "section": 5, "kind": "columns",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task",

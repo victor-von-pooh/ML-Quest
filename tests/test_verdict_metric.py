@@ -889,3 +889,127 @@ def test_compared_only_judged_rivals() -> None:
     assert "この判定は、常に同じ文を返すモデルと、Whisper とだけ" in (
         verdict.text
     )
+
+
+def denoise_rows(
+    rows: int, value: float = 8.0, rival: float = 5.0, sd: float = 2.0,
+    extra: Optional[list[dict[str, Any]]] = None
+) -> list[dict[str, Any]]:
+    """
+    雑音の除去の判定の表 (部品の組の雑音の除去の出力) の行を作る関数
+
+    Parameters
+    ----------
+    rows: int
+        件の数 (2 以上)
+    value: float = 8.0
+        モデルの SI-SDR (dB)
+    rival: float = 5.0
+        入力をそのまま返すモデルの SI-SDR (dB)
+    sd: float = 2.0
+        件ごとの差の標準偏差
+    extra: Optional[list[dict[str, Any]]] = None
+        後ろに足す行
+
+    Returns
+    ----------
+    found: list[dict[str, Any]]
+        入力をそのまま返すモデルと SI-SDR で件ごとに比べた行と, SI-SDR の
+        行
+    """
+    name = "入力をそのまま返すモデル"
+    found = [
+        {"rows": rows, "better_rows": rows - 1, "worse_rows": 0,
+         "trivial_answer": None, "trivial_name": name,
+         "trivial_kind": "constant"},
+        {**metric_row("clean", value, rival, name, sd, rows, "si_sdr",
+                      "SI-SDR"), "trivial_kind": "constant"},
+        *(extra or []),
+    ]
+
+    return found
+
+
+def test_si_sdr_text() -> None:
+    """
+    雑音の除去の判定の文が, 件で数えて SI-SDR が高い件と低い件で言い,
+    学習しない相手を入力をそのまま返すモデルと呼ぶことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 件が 30 より少なければ, SI-SDR で件ごとに比べた行で判定する
+    verdict = judge(denoise_rows(4))
+    assert verdict.text == (
+        "テスト用の 4 件のうち、入力をそのまま返すモデルより SI-SDR が高い件"
+        "が 3 件、低い件が 0 件でした。"
+    )
+    assert verdict.unit == "件"
+    rows = denoise_rows(4)
+    same = [{**rows[0], "better_rows": 0, "worse_rows": 0}, rows[1]]
+    assert judge(same).reason == "全ての件で SI-SDR が同じです。"
+
+    # 件が 30 以上なら SI-SDR の行で判定する. 常に同じ答えの相手ではない
+    # ので, 「常に同じ値を返すモデル」とは呼ばない
+    verdict = judge(denoise_rows(40))
+    assert verdict.level == "good"
+    assert verdict.text == (
+        "テスト用の 40 件で、問題の設定で選んだ SI-SDR は 8 でした。同じ "
+        "40 件で、この値は、入力をそのまま返すモデルの 5 より良い値です。"
+    )
+    assert verdict.title is not None
+    assert "常に同じ値を返すモデル" not in verdict.text + verdict.title
+
+
+def test_si_sdr_higher_is_better() -> None:
+    """
+    大きいほど良く, 負の値もとる SI-SDR で, 差の向きを逆にして判定し, 差の
+    割合を出さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # モデルの値が小さければ赤. 割合は出さず, 差が小さい印も付けない
+    verdict = judge(denoise_rows(40, 4.0, 5.0))
+    assert verdict.level == "bad"
+    assert verdict.columns[0].skill is None
+    near = judge(denoise_rows(40, 5.05, 5.0, 0.01))
+    assert near.level == "good"
+    assert near.columns[0].skill is None and not near.columns[0].small
+
+    # 負の値も読み, 向きのとおりに判定する (入力の音声の SI-SDR は, 雑音が
+    # 大きいと負になる)
+    assert judge(denoise_rows(40, -1.0, -3.0)).level == "good"
+    assert judge(denoise_rows(40, -3.0, -1.0)).level == "bad"
+    assert skill_of("si_sdr", -1.0, -3.0) is None
+
+    # 最も手強い相手は, 良い向きにそろえた差が最も小さい相手 (割合で選ぶ
+    # と, 負の値の相手で順が逆になる)
+    head = "既製の特徴の上に頭だけ学習したモデル (backbone: tiny)"
+    close = {**metric_row("clean", 8.0, 7.5, head, 2.0, 40, "si_sdr",
+                          "SI-SDR"), "trivial_kind": "head"}
+    far = {**metric_row("clean", 8.0, -7.5, head, 2.0, 40, "si_sdr",
+                        "SI-SDR"), "trivial_kind": "head"}
+    assert judge(denoise_rows(40, extra=[close])).columns[0].trivial_name == (
+        head
+    )
+    assert judge(denoise_rows(40, extra=[far])).columns[0].trivial_name == (
+        "入力をそのまま返すモデル"
+    )
+
+    # 問題で答えた今のやり方は, モデルより大きい値なら負けで赤
+    current = metric_row("clean", 8.0, 9.0, "今のやり方", None, 40, "si_sdr",
+                         "SI-SDR")
+    assert judge(denoise_rows(40, extra=[current])).level == "bad"
+    current = {**current, "trivial_value": 7.0}
+    assert judge(denoise_rows(40, extra=[current])).level == "good"

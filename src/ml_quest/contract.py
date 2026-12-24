@@ -27,7 +27,7 @@ TIME_DTYPE = "int64"
 # から求める処理が使う側にまだ無く, 学習のスクリプトが確かめるため).
 # vocabulary は型 assembly の文の語彙の数で, 既製の重みで決まるので
 # ML-ModelControl の書き換える引数には無い. classes は型 assembly の時間の
-# 区間のクラスの数
+# 区間のクラスの数, channels は雑音の除去の音声のチャンネルの数
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
     "users": "学習用のユーザーの数",
@@ -38,6 +38,7 @@ WIDTH_LABELS = {
     "condition": "条件の次元",
     "vocabulary": "語彙の数",
     "classes": "クラス数",
+    "channels": "チャンネル数",
 }
 
 # 型 assembly の出力の部品ごとの約束. 出力の説明, 推論パッケージの出力の
@@ -45,8 +46,10 @@ WIDTH_LABELS = {
 # 入力 (1 語ずつ生成する文の教師の並び). 文は, 出力が入力にそろうかと推論
 # の手順も戻し方で決まる (frames.py の TEXT_DECODINGS). 戻し方はデータ
 # セットのレシピで決まるので, 渡されなければ DEFAULT_DECODING で約束を
-# 作る. 戻し方の無い部品 (時間の区間) は, 足す入力 (inputs), 入力に
-# そろうか (aligned), 推論の手順 (procedure) を 1 つずつ持つ
+# 作る. 戻し方の無い部品 (時間の区間, 雑音の除去) は, 足す入力 (inputs),
+# 入力にそろうか (aligned), 推論の手順 (procedure) を 1 つずつ持つ. data
+# は入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) の代わりの項目
+# で, 部品が既製のモデルの前処理でなく波形をそのまま受ける場合に持つ
 ASSEMBLY_CONTRACTS: dict[str, dict] = {
     "text": {
         "output": "語彙ごとの logits (件数 × 並びの長さか刻み × 語彙の数)",
@@ -66,6 +69,14 @@ ASSEMBLY_CONTRACTS: dict[str, dict] = {
         "form": "segments",
         "per_item": "区間の並び (始まりの秒、終わりの秒、ラベル)",
         "inputs": [], "aligned": True, "procedure": None,
+    },
+    "denoise": {
+        "output": "雑音を除いた波形 (件数 × チャンネルの数 × 標本の数)",
+        "form": "audio",
+        "per_item": "音声 1 つ (チャンネルの数 × 標本の数の波形)",
+        "inputs": [], "aligned": True, "procedure": None,
+        "data": [(None, "データセットの入力 (雑音の入った音声の波形)",
+                  None)],
     },
 }
 
@@ -219,8 +230,9 @@ def assembly_contract(
     """
     型 assembly の約束を返す関数
 
-    入力は, 入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) に,
-    出力の部品が戻し方ごとに足す名前の決まった入力を加えたもの. 出力は
+    入力は, 入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS. 部品の
+    約束が data を持てばその項目) に, 出力の部品が戻し方ごとに足す名前の
+    決まった入力を加えたもの. 出力は
     出力の部品の 1 つと, 文では無くてもよい lengths (件ごとの有効な出力の
     長さ)
 
@@ -230,7 +242,8 @@ def assembly_contract(
         問題の設定 (バージョン 3)
     decoding: Optional[str] = None
         データセットのレシピの文の戻し方 (recipe_decoding の値. None は
-        DEFAULT_DECODING). 戻し方の無い部品 (時間の区間) では使わない
+        DEFAULT_DECODING). 戻し方の無い部品 (時間の区間, 雑音の除去) では
+        使わない
 
     Returns
     ----------
@@ -249,7 +262,9 @@ def assembly_contract(
     if found is None:
         return None
     part = ASSEMBLY_CONTRACTS[found["output_part"]]
-    data = ASSEMBLY_DATA_INPUTS[str(content_kind_of(problem))]
+    data = part.get("data") or ASSEMBLY_DATA_INPUTS[
+        str(content_kind_of(problem))
+    ]
 
     # 戻し方の無い部品は, 部品の約束の足す入力, そろうか, 手順のまま
     if isinstance(part["inputs"], list):

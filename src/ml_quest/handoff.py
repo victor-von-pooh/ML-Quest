@@ -125,12 +125,16 @@ BASED_COLUMN_MODEL_EXAMPLES = {
 # 画像の前処理と tokenizer をかける). 音声の時間の区間を出す既製の重みの
 # 微調整は, 既製の wav2vec2-base の刻みごとの隠れ状態を, 特徴ごとにバッチ
 # 正規化でそろえてから刻みごとの全結合の頭に通す例 (入力は input_values.
-# データの分析の段階で, 同じモデルの特徴の抽出で長さをそろえる)
+# データの分析の段階で, 同じモデルの特徴の抽出で長さをそろえる). 音声の
+# 雑音の除去を一から学ぶのは, 1 次元の畳み込みで雑音にあたる差分を推定し,
+# 入力の波形に足す小さな例 (入力は波形. データの分析の段階で, 周波数,
+# チャンネル, 長さをそろえる)
 ASSEMBLY_MODEL_EXAMPLES = {
     ("text", "audio", "based"): "pretrained_speech_to_text",
     ("text", "text", "based"): "pretrained_text_to_text",
     ("text", "image", "based"): "pretrained_image_to_text",
     ("segments", "audio", "based"): "pretrained_audio_segments",
+    ("denoise", "audio", "scratch"): "denoise_audio",
 }
 
 # 文の戻し方で替える同梱の例. キーは ASSEMBLY_MODEL_EXAMPLES の例と, データ
@@ -145,6 +149,10 @@ DECODING_EXAMPLES = {
 # 時間の区間のレシピの下書きで, 音声をそろえる秒数 (先頭から残す. 長い
 # 音声は後ろを切り, 短い音声は無音で埋める)
 SEGMENT_SECONDS = 10
+
+# 雑音の除去のレシピの下書きで, 音声をそろえる秒数 (切り方と埋め方は時間の
+# 区間と同じ. 正解の音声も同じ秒にそろえる). 1 件を 1 度に学べる長さ
+DENOISE_SECONDS = 4
 
 # 勧める同梱の例に合う, レシピの下書きの 1 件ごとの前処理 (ML-EDA の
 # item_steps). 前処理はデータセットを書き出す前に決まるので, 例の既製の
