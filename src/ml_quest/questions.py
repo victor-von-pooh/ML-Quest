@@ -68,15 +68,27 @@ TEXT_PAIR_DATA = [
       if "text" in ASSEMBLY_PAIRS["文"]["inputs"] else []),
 ]
 
-# 予測で, 正解が表の 1 列にある場合 (表の列と, 型 assembly の文の部品が
-# 受ける組) だけの問い. 文の部品の組は frames.py の ASSEMBLY_PAIRS (予測
-# する, 文, 文, 部品が受ける入力の種類) と同じ
-COLUMN_OR_TEXT_TARGET = [
+# 型 assembly の時間の区間の部品が受ける入力の種類になるデータ (読み込みの
+# 名前. 区間は音声のフォルダの segments.csv から読み込みが列にする)
+SEGMENTS_DATA = [
+    {"id": "data.loader",
+     "in": [loader for loader, kind in CONTENT_LOADERS.items()
+            if kind in ASSEMBLY_PAIRS["時間の区間"]["inputs"]]},
+]
+
+# 予測で, 正解が表の 1 列にある場合 (表の列と, 型 assembly の文と時間の
+# 区間の部品が受ける組) だけの問い. 部品の組は frames.py の
+# ASSEMBLY_PAIRS (予測する, 出力の形, 正解の種類, 部品が受ける入力の
+# 種類) と同じ. 時間の区間の正解は, 読み込みが区間の表から作る列
+ONE_COLUMN_TARGET = [
     USES_ML, {"id": f"{PART}.role", "equals": "predict"},
     {"any": [{"id": f"{PART}.target.kind", "equals": "column"},
              {"all": [{"id": f"{PART}.target.kind", "equals": "text"},
                       {"id": f"{PART}.output", "equals": "text"},
-                      {"any": TEXT_PAIR_DATA}]}]},
+                      {"any": TEXT_PAIR_DATA}]},
+             {"all": [{"id": f"{PART}.target.kind", "equals": "segments"},
+                      {"id": f"{PART}.output", "equals": "segments"},
+                      *SEGMENTS_DATA]}]},
 ]
 
 # 座標を当てる課題 (予測で, 正解の種類が座標か, 表の列で出力の形が座標か,
@@ -354,6 +366,9 @@ OUTPUTS = [
     {"value": "action",
      "label": f"{OUTPUT_NAMES['action']} (次の動作か、先の数ステップ分の"
      "動作の列)", "roles": ["act"]},
+    {"value": "segments",
+     "label": f"{OUTPUT_NAMES['segments']} (いつからいつまで何が起きたか)",
+     "roles": ["predict"], "inputs": ["audio"]},
 ]
 
 # 正解の出どころ
@@ -421,6 +436,9 @@ TARGET_KINDS = [
     {"value": "action", "label": f"{OUTPUT_NAMES['action']} (時刻ごとの"
      "動作の列。関節の角度、グリッパーの開閉。模倣学習では、デモンスト"
      "レーションの動作が正解)", "roles": ["act"]},
+    {"value": "segments", "label": f"{OUTPUT_NAMES['segments']} (音声の"
+     "中で、いつからいつまで何が起きたか。話した人の区間、鳥の声の区間"
+     "など。重なってもよい)", "roles": ["predict"], "inputs": ["audio"]},
 ]
 
 # 作り方 (どれも学習する. 既製のモデルは, 重みを元に学ぶ作り方で使う)
@@ -742,7 +760,7 @@ METRICS = [
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
                          "demand", "point_labels", "boxes", "position",
-                         "structured"]},
+                         "structured", "segments"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
               {"role": "effect", "policy": False},
               {"role": "act", "kinds": ["action"]}]},
@@ -779,6 +797,15 @@ METRICS = [
      "note": "読み取った文を正解の文に直すのに要る文字の挿入、削除、"
              "置き換えの数を、正解の文字数で割った値。",
      "fits": [{"role": "predict", "kinds": ["text"]}]},
+    {"value": "segment_error",
+     "label": metric_label("segment_error", "小さいほど良い"),
+     "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": [],
+     "note": "クラスごとに、予測の区間と正解の区間が食い違う秒 (見逃した秒"
+             "と、正解に無いのに付けた秒) を足し、正解の区間の秒の和で割った"
+             "値。付けすぎると 1 を超える。",
+     "fits": [{"role": "predict", "kinds": ["segments"]}]},
     {"value": "bleu", "label": metric_label("bleu", "大きいほど良い"),
      "better": "higher",
      "range": {"low": 0, "high": 100},
@@ -1455,8 +1482,10 @@ QUESTIONS: list[dict[str, Any]] = [
              "予測、対象を選ぶか振り分けるなら分類。"},
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
-     "when": COLUMN_OR_TEXT_TARGET, "title": "目的変数はどれですか",
-     "help": "予測する値の列。正解の種類が文なら、正解の文の列。"},
+     "when": ONE_COLUMN_TARGET, "title": "目的変数はどれですか",
+     "help": "予測する値の列。正解の種類が文なら、正解の文の列。時間の区間"
+             "なら、音声のフォルダの区間の表 (segments.csv) から読み込みが"
+             "作る列 segments。"},
     {"id": f"{PART}.target.extra", "section": 5, "kind": "columns",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task",

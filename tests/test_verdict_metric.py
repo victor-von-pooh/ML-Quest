@@ -672,6 +672,99 @@ def test_reference_wer_rows_do_not_judge() -> None:
         ]
 
 
+def segment_rows(rows: int) -> list[dict[str, Any]]:
+    """
+    時間の区間の判定の表 (部品の組の時間の区間の出力) の行を作る関数
+
+    Parameters
+    ----------
+    rows: int
+        件の数 (4 以上)
+
+    Returns
+    ----------
+    found: list[dict[str, Any]]
+        区間を出さないモデルと頭だけ学習したモデルの, 誤った秒で件ごとに
+        比べた行と区間の誤り率の行
+    """
+    constant = "常に区間を出さないモデル"
+    head = "既製の特徴の上に頭だけ学習したモデル (backbone: tiny)"
+    found = [
+        {"rows": rows, "better_rows": rows - 1, "worse_rows": 0,
+         "trivial_answer": None, "trivial_name": constant,
+         "trivial_kind": "constant"},
+        {"rows": rows, "better_rows": 1, "worse_rows": rows - 2,
+         "trivial_answer": None, "trivial_name": head,
+         "trivial_kind": "head"},
+        {**metric_row("segments", 0.4, 1.0, constant, 0.2, rows,
+                      "segment_error", "区間の誤り率"),
+         "diff_mean": -0.5, "trivial_kind": "constant"},
+        {**metric_row("segments", 0.4, 0.3, head, 0.2, rows,
+                      "segment_error", "区間の誤り率"),
+         "diff_mean": 0.1, "trivial_kind": "head"},
+    ]
+
+    return found
+
+
+def test_segment_error_text() -> None:
+    """
+    時間の区間の判定の文が, 文字起こしと同じく件で数え, 誤差の代わりに
+    誤った秒で言うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 件が 30 より少なければ, 誤った秒で件ごとに比べた行で判定し, 最も手強い
+    # 相手 (頭だけ学習したモデル) で言う
+    verdict = judge(segment_rows(4))
+    assert verdict.text is not None
+    assert verdict.text.startswith(
+        "テスト用の 4 件のうち、既製の特徴の上に頭だけ学習したモデル "
+        "(backbone: tiny) より誤った秒が短い件が 1 件、長い件が 2 件でした。"
+    )
+
+    # 全ての件で同じなら, 誤った秒が同じことを理由に判定しない
+    rows = segment_rows(4)
+    same = [{**rows[0], "better_rows": 0, "worse_rows": 0}, rows[2]]
+    assert judge(same).reason == "全ての件で誤った秒が同じです。"
+
+    # 件が 30 以上なら区間の誤り率の行で判定し, 件で数える
+    verdict = judge(segment_rows(40))
+    assert verdict.text is not None
+    assert verdict.text.startswith(
+        "テスト用の 40 件で、問題の設定で選んだ区間の誤り率は 0.4 でした。"
+        "同じ 40 件で、"
+    )
+
+
+def test_broken_metric_rows() -> None:
+    """
+    指標の名前が文字でない壊れた行があっても, 件で数える指標の見分けで
+    止まらずに判定することを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 指標が並びや辞書の行 (読めない名前) は, 件で数える指標とみなさない.
+    # 指標の見分けは前の行から見るので, 壊れた行を先頭に置く
+    for broken in (["cer"], {"name": "cer"}):
+        rows = transcription_rows(4)
+        rows.insert(0, {**rows[2], "metric": broken})
+        verdict = judge(rows)
+        assert verdict.text is not None and "件のうち" in verdict.text
+
+
 def test_compared_before_columns_follow() -> None:
     """
     全ての列が緑で列ごとの結果を並べるときは, 比べた相手を並べた文を

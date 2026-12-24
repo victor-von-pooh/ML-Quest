@@ -158,6 +158,7 @@ OUTPUT_LABELS = {
     "position": "座標 (キーポイント、つかむ位置や置く位置)",
     "shape": "3D の形 (点群、メッシュ)",
     "text": "文",
+    "segments": "時間の区間 (いつからいつまで何が起きたか)",
     "structured": "構造化された生成物 (IFC、コード、JSON)",
     "image": "画像",
     "table": "表 (合成のデータ)",

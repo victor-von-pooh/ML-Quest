@@ -18,8 +18,9 @@ FRAMES = {
         "skeletons": ("column", "anomaly", "demand"), "condition": False,
     },
     "items": {
-        "label": "画素と点群の出力", "role": "predict",
-        "outputs": ("region", "shape"), "kinds": ("mask", "point_cloud"),
+        "label": "画素と点群と時間の区間の出力", "role": "predict",
+        "outputs": ("region", "shape", "segments"),
+        "kinds": ("mask", "point_cloud", "segments"),
         "skeletons": ("items",), "condition": False,
     },
     "generate": {
@@ -76,6 +77,7 @@ OUTPUT_PARTS = {
     "画像のノイズの予測": ("generate", "image", "image", ("generate",)),
     "表のノイズの予測": ("generate", "table", "table", ("table",)),
     "文": ("generate", "text", "text", ("assembly",)),
+    "時間の区間": ("items", "segments", "segments", ("assembly",)),
     "順位 (2 塔の点数)": ("rank", "ranking", None, ("rank",)),
     "グループ (埋め込み)": ("group", "cluster", None, ("group",)),
     "行動ごとの差": ("effect", "effect", None, ("uplift", "price")),
@@ -98,6 +100,8 @@ ASSEMBLY_PAIRS = {
     "文": {"id": "text", "role": "predict",
            "inputs": ("audio", "text", "image"),
            "shape": "sequence", "width": "vocabulary"},
+    "時間の区間": {"id": "segments", "role": "predict", "inputs": ("audio",),
+                "shape": "sequence", "width": "classes"},
 }
 
 # 出力の部品「文」の戻し方ごとの属性. 戻し方は問題の設定では決まらず,

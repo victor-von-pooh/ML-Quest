@@ -482,7 +482,8 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
         assembly, assembly_dir, tmp_path / "run"
     )
     model = build_model(path, seed=0)
-    reason = assembly.rival_reason(model, path, ["backbone"], dataset)
+    reason = assembly.rival_reason(model, path, ["backbone"], dataset,
+                                   state)
     assert reason is not None
     assert "(backbone) の外にパラメータを持つノード (head)" in reason
     added = assembly.apply_method(model, path, None, cfg, experiment,
@@ -560,21 +561,21 @@ def test_before_model_rival(tmp_path: Path) -> None:
     other = tiny_vit(tmp_path / "labels", {0: "LABEL_0", 1: "LABEL_1"})
     save_spec(vit_spec(other, 2), assembly_dir)
     reason = assembly.rival_reason(build_model(path, seed=0), path, ["vit"],
-                                   dataset)
+                                   dataset, state)
     assert reason is not None and "['LABEL_0', 'LABEL_1']" in reason
 
     # 分類の層の無い重み (missing) と, 形の違う分類の層 (mismatched)
     body = tiny_vit(tmp_path / "body", SHAPE_CLASSES, head=False)
     save_spec(vit_spec(body, 2), assembly_dir)
     reason = assembly.rival_reason(build_model(path, seed=0), path, ["vit"],
-                                   dataset)
+                                   dataset, state)
     assert reason is not None
     assert ("vit (読んだ重みに無いパラメータ 2 個, 形が違うパラメータ 0 個)"
             in reason)
     three = tiny_vit(tmp_path / "three", {0: "a", 1: "b", 2: "c"})
     save_spec(vit_spec(three, 2, rebuild=True), assembly_dir)
     reason = assembly.rival_reason(build_model(path, seed=0), path, ["vit"],
-                                   dataset)
+                                   dataset, state)
     assert reason is not None
     assert ("vit (読んだ重みに無いパラメータ 0 個, 形が違うパラメータ 2 個)"
             in reason)
@@ -583,7 +584,7 @@ def test_before_model_rival(tmp_path: Path) -> None:
     # しない
     model = build_model(path, seed=0)
     shutil.rmtree(three)
-    reason = assembly.rival_reason(model, path, ["vit"], dataset)
+    reason = assembly.rival_reason(model, path, ["vit"], dataset, state)
     assert reason is not None
     assert ("作り直した層があるかが分からないため (vit: 手元に重みの"
             "ファイルが無いか読めない)") in reason

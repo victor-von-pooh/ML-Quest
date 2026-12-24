@@ -26,7 +26,8 @@ TIME_DTYPE = "int64"
 # condition は画像の生成の条件の次元で, 約束の項目には使わない (データセット
 # から求める処理が使う側にまだ無く, 学習のスクリプトが確かめるため).
 # vocabulary は型 assembly の文の語彙の数で, 既製の重みで決まるので
-# ML-ModelControl の書き換える引数には無い
+# ML-ModelControl の書き換える引数には無い. classes は型 assembly の時間の
+# 区間のクラスの数
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
     "users": "学習用のユーザーの数",
@@ -36,14 +37,17 @@ WIDTH_LABELS = {
     "actions": "行動の数か次元の数",
     "condition": "条件の次元",
     "vocabulary": "語彙の数",
+    "classes": "クラス数",
 }
 
 # 型 assembly の出力の部品ごとの約束. 出力の説明, 推論パッケージの出力の
 # 形, 1 件の出力の大きさと, 戻し方ごとの, 出力の部品が足す名前の決まった
-# 入力 (1 語ずつ生成する文の教師の並び). 出力が入力にそろうかと推論の手順も
-# 戻し方で決まる (frames.py の TEXT_DECODINGS). 戻し方はデータセットの
-# レシピで決まるので, 渡されなければ DEFAULT_DECODING で約束を作る
-ASSEMBLY_CONTRACTS = {
+# 入力 (1 語ずつ生成する文の教師の並び). 文は, 出力が入力にそろうかと推論
+# の手順も戻し方で決まる (frames.py の TEXT_DECODINGS). 戻し方はデータ
+# セットのレシピで決まるので, 渡されなければ DEFAULT_DECODING で約束を
+# 作る. 戻し方の無い部品 (時間の区間) は, 足す入力 (inputs), 入力に
+# そろうか (aligned), 推論の手順 (procedure) を 1 つずつ持つ
+ASSEMBLY_CONTRACTS: dict[str, dict] = {
     "text": {
         "output": "語彙ごとの logits (件数 × 並びの長さか刻み × 語彙の数)",
         "form": "text",
@@ -56,6 +60,12 @@ ASSEMBLY_CONTRACTS = {
             ],
             "ctc": [],
         },
+    },
+    "segments": {
+        "output": "刻みごとのクラスの logits (件数 × 刻みの数 × クラスの数)",
+        "form": "segments",
+        "per_item": "区間の並び (始まりの秒、終わりの秒、ラベル)",
+        "inputs": [], "aligned": True, "procedure": None,
     },
 }
 
@@ -211,7 +221,8 @@ def assembly_contract(
 
     入力は, 入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) に,
     出力の部品が戻し方ごとに足す名前の決まった入力を加えたもの. 出力は
-    出力の部品の 1 つと, 無くてもよい lengths (件ごとの有効な出力の長さ)
+    出力の部品の 1 つと, 文では無くてもよい lengths (件ごとの有効な出力の
+    長さ)
 
     Parameters
     ----------
@@ -219,43 +230,53 @@ def assembly_contract(
         問題の設定 (バージョン 3)
     decoding: Optional[str] = None
         データセットのレシピの文の戻し方 (recipe_decoding の値. None は
-        DEFAULT_DECODING)
+        DEFAULT_DECODING). 戻し方の無い部品 (時間の区間) では使わない
 
     Returns
     ----------
     contract: Optional[dict]
         約束 (contract_of の形に frame, form, per_item, procedure,
-        decoding を足し, 出力の項目に shape と aligned を足したもの. 型
-        assembly でなければ None)
+        decoding を足し, 出力の項目に shape と aligned を足したもの.
+        戻し方の無い部品の decoding は None. 型 assembly でなければ None)
 
     Raises
     ----------
     ValueError
-        知らない戻し方の場合
+        文で知らない戻し方の場合
     """
     # 部品の組 (受け渡しの assembly と同じ)
     found = assembly_of(problem)
     if found is None:
         return None
-    decoding = decoding or DEFAULT_DECODING
-    if decoding not in TEXT_DECODINGS:
-        raise ValueError(
-            f"データセットのレシピの文の戻し方 {decoding} は、今の雛形に"
-            f"ありません (書き出せるのは {'、'.join(TEXT_DECODINGS)})。"
-            "新しいバージョンの ML-EDA でデータセットを書き出し直して"
-            "ください。"
-        )
     part = ASSEMBLY_CONTRACTS[found["output_part"]]
-    traits = TEXT_DECODINGS[decoding]
     data = ASSEMBLY_DATA_INPUTS[str(content_kind_of(problem))]
+
+    # 戻し方の無い部品は, 部品の約束の足す入力, そろうか, 手順のまま
+    if isinstance(part["inputs"], list):
+        decoding = None
+        added = part["inputs"]
+        traits = {"aligned": part["aligned"],
+                  "procedure": part["procedure"]}
+    else:
+        decoding = decoding or DEFAULT_DECODING
+        if decoding not in TEXT_DECODINGS:
+            raise ValueError(
+                f"データセットのレシピの文の戻し方 {decoding} は、今の雛形"
+                f"にありません (書き出せるのは "
+                f"{'、'.join(TEXT_DECODINGS)})。新しいバージョンの ML-EDA で"
+                "データセットを書き出し直してください。"
+            )
+        added = part["inputs"][decoding]
+        traits = TEXT_DECODINGS[decoding]
     inputs = [entry(name, text, dtype=dtype)
-              for name, text, dtype in [*data, *part["inputs"][decoding]]]
+              for name, text, dtype in [*data, *added]]
     output = {**entry(None, part["output"], found["width"]),
               "shape": found["shape"], "aligned": traits["aligned"]}
     lengths = {**entry("lengths", "件ごとの有効な出力の長さ",
                        optional=True),
                "shape": "vector", "aligned": False}
-    contract = contract_of("assembly", inputs, [output, lengths], False)
+    outputs = [output] if decoding is None else [output, lengths]
+    contract = contract_of("assembly", inputs, outputs, False)
     frame = next(OUTPUT_PARTS[name][0]
                  for name, pair in ASSEMBLY_PAIRS.items()
                  if pair["id"] == found["output_part"])

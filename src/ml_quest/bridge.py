@@ -13,9 +13,9 @@ from ml_quest.data import (
 )
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
-    EXAMPLE_ITEM_STEPS, EXAMPLE_TARGET_STEPS, assembly_of, build_stages,
-    column_model_example, export_split, export_stages, no_ml_message,
-    project_of
+    EXAMPLE_ITEM_STEPS, EXAMPLE_TARGET_STEPS, SEGMENT_SECONDS, assembly_of,
+    build_stages, column_model_example, export_split, export_stages,
+    no_ml_message, project_of
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
@@ -47,6 +47,25 @@ FILE_NOTE = ("問題の設定のファイルの書き方が崩れています。
 TEXT_STEP_NOTE = ("正解の文は、文を出す既製のモデルの tokenizer で番号の並び"
                   "にします。データの分析の段階で、正解の文の手順 "
                   "(pretrained_tokenizer) を足してください。")
+
+# 正解が時間の区間の問題の正解の種類と, 区間の列が決まっていないときと,
+# 区間を刻みにする手順が無いときの通知
+SEGMENTS_KIND = "segments"
+SEGMENTS_TARGET_NOTE = ("区間の列が決まっていません。音声のフォルダに区間の表 "
+                        "(segments.csv) を置き、読み込みが作る列 segments を"
+                        "目的変数に選んでください。")
+SEGMENTS_STEP_NOTE = ("区間は、データの分析の段階で刻みごとのクラスにします。"
+                      "正解の手順に区間を刻みに分ける手順 (segment_frames) を"
+                      "置いてください。")
+
+# 時間の区間のレシピの下書きで, 勧める同梱の例が無いとき (一から学習) の
+# 1 件ごとの前処理. 16 kHz の 1 チャンネルにし, 先頭から長さをそろえる
+# (区間は音声の先頭から数えるので, 先頭を残す)
+SEGMENT_ITEM_STEPS = [
+    {"op": "resample", "rate": 16000},
+    {"op": "mix_channels", "channels": 1},
+    {"op": "fix_length", "seconds": SEGMENT_SECONDS, "align": "start"},
+]
 
 # 列の予測のレシピの下書きで, 最後に数の列を標準化するタスク
 STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
@@ -142,10 +161,12 @@ def require_column_part(problem: dict, purpose: str) -> None:
         not is_generate_part(problem) and not is_anomaly_part(problem)
         and not is_uplift_part(problem) and not is_price_part(problem)
         and not is_demand_part(problem) and not is_text_target(problem)
+        and not is_segments_target(problem)
     ):
         raise ValueError(
             f"{purpose}を使えるのは、次の場合だけです: 「予測する」で正解の"
-            "種類が表の列、画像の領域、点群、異常、予測期間の需要、文の場合。"
+            "種類が表の列、画像の領域、点群、異常、予測期間の需要、文、時間"
+            "の区間の場合。"
             "「生成する」で正解の種類が画像、表、文の場合。「効果を見積もる」"
             "で、今ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と"
             "正解の種類はまだ扱えません)。"
@@ -175,6 +196,32 @@ def is_text_target(problem: dict) -> bool:
     text = role in TEXT_ROLES and kind == "text"
 
     return text
+
+
+def is_segments_target(problem: dict) -> bool:
+    """
+    正解が時間の区間の問題 (役割が予測で, 正解の種類が時間の区間) かを
+    返す関数
+
+    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
+    段階は, 音声でない組でも止める文を出せるため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2 以降)
+
+    Returns
+    ----------
+    segments: bool
+        正解が時間の区間の問題なら True
+    """
+    # 役割と正解の種類の答え (要らない問いの古い答えは除く)
+    segments = active_value(problem, f"{PART}.role") == "predict" and (
+        active_value(problem, f"{PART}.target.kind") == SEGMENTS_KIND
+    )
+
+    return segments
 
 
 def text_stages(problem: dict) -> tuple[dict, list[str]]:
@@ -298,6 +345,8 @@ def recipe_from(problem: dict) -> dict:
     elif is_text_target(problem):
         recipe = text_recipe(data, stages["model"]["example"],
                              assembly_of(problem) is not None, notes)
+    elif is_segments_target(problem):
+        recipe = segments_recipe(data, stages["model"]["example"], notes)
     else:
         recipe = skeleton_recipe(problem, data, notes)
 
@@ -611,6 +660,65 @@ def text_recipe(
                  "ください。tokenizer が言語や課題を受けるモデルなら、"
                  "正解の文の手順に language と task を足せます。"
                  "長い文があれば並びの長さを増やしてください。")
+
+    return recipe
+
+
+def segments_recipe(
+    data: dict, example: Optional[str], notes: list
+) -> dict:
+    """
+    正解が時間の区間の問題のレシピの雛形を作る関数
+
+    Parameters
+    ----------
+    data: dict
+        受け渡しのデータの分析の値
+    example: Optional[str]
+        勧める同梱の例 (受け渡しの model.example. 無ければ None)
+    notes: list
+        通知の文の並び (書き足す)
+
+    Returns
+    ----------
+    recipe: dict
+        ML-EDA のレシピ (区間の列, task: none, 除く列, 無作為の分割, 区間を
+        刻みごとのクラスにする手順と, 音声を先頭から決まった秒にそろえる
+        1 件ごとの前処理. 勧める例があれば, その既製のモデルの特徴の
+        抽出で長さをそろえる). 区間の列が決まっていなければ target を
+        書かない
+    """
+    # 除く列と分割. 区間は値をそのまま学ぶタスクでないので task: none
+    steps: list[dict] = []
+    if data["drop"]:
+        steps.append({"op": "drop_columns", "columns": list(data["drop"])})
+    split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
+             "seed": 0}
+    recipe = {"format_version": 1, "task": "none", "steps": steps,
+              "split": split}
+    if data["target"]:
+        recipe = {"format_version": 1, "target": data["target"],
+                  **recipe}
+    else:
+        notes.append(SEGMENTS_TARGET_NOTE)
+
+    # 区間を刻みにする手順と, 長さをそろえる 1 件ごとの前処理 (勧める例の
+    # 既製のモデルの特徴の抽出か, 一から学ぶなら波形の長さをそろえる手順)
+    recipe["target_steps"] = copy.deepcopy(
+        EXAMPLE_TARGET_STEPS.get(example or "")
+        or [{"op": "segment_frames"}]
+    )
+    recipe["item_steps"] = copy.deepcopy(
+        EXAMPLE_ITEM_STEPS.get(example or "") or SEGMENT_ITEM_STEPS
+    )
+    last = recipe["item_steps"][-1]
+    notes.append(
+        f"音声を先頭から {SEGMENT_SECONDS} 秒にそろえます (長い音声は後ろを"
+        "切り、短い音声は無音で埋めます)。そろえた秒より後ろの区間は、学習"
+        "にも評価にも使いません。推論でも音声の先頭からそろえた秒までしか"
+        "見ないので、後ろの区間は出ません。音声の長さに合わせて、"
+        f"{last['op']} の seconds を変えてください。"
+    )
 
     return recipe
 
@@ -935,6 +1043,9 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     if is_text_target(updated):
         result = apply_text(updated, recipe)
         return result
+    if is_segments_target(updated):
+        result = apply_segments(updated, recipe)
+        return result
     changes = []
     old_target = get_value(updated, f"{PART}.target.column")
     task = recipe.get("task")
@@ -1121,6 +1232,79 @@ def apply_text(problem: dict, recipe: dict) -> dict:
         for step in steps
     ):
         conflicts.append(finding("warning", "data.recipe", TEXT_STEP_NOTE))
+    split = recipe.get("split")
+    split = split if isinstance(split, dict) else {}
+    if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
+        conflicts.append(finding(
+            "warning", "data.recipe",
+            "検証用の分割がありません。学習で最も良いモデルを選べないので、"
+            "検証用の割合を 0 より大きくしてください。"
+        ))
+    set_value(problem, "data.recipe", copy.deepcopy(recipe))
+    result = {"problem": problem, "changes": changes,
+              "conflicts": conflicts, "choices": []}
+
+    return result
+
+
+def apply_segments(problem: dict, recipe: dict) -> dict:
+    """
+    正解が時間の区間の問題のレシピを問題の設定に反映する関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 正解が時間の区間の問題. 写したもの)
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    result: dict
+        apply_recipe と同じ形 (選ぶ問いは無い)
+    """
+    # 目的変数を問うなら答えに反映し, 列の使い方から外す
+    changes = []
+    conflicts = []
+    key = f"{PART}.target.column"
+    target = recipe.get("target")
+    old_target = get_value(problem, key)
+    asked = any(item["id"] == key and item["applies"]
+                for item in questions(problem))
+    if asked and target and target != old_target:
+        problem = answer(problem, key, target)
+        for name in ("information.known", "information.unknown",
+                     "information.forbidden"):
+            names = [n for n in active_value(problem, name) or []
+                     if n != target]
+            problem = answer(problem, name, names or None)
+        changes.append(f"区間の列 (目的変数) を {target} に反映した")
+
+    # 区間の列 (削除する手順と使ってはいけない列は列の予測と同じ), タスク,
+    # 区間を刻みにする手順, 検証用の分割
+    conflicts += column_conflicts(problem, recipe)
+    if not target:
+        conflicts.append(finding("error", "data.recipe",
+                                 SEGMENTS_TARGET_NOTE))
+    elif target in role_columns(problem):
+        conflicts.append(finding(
+            "error", key if asked else "data.recipe",
+            f"{target} はデータの読み込みが付けた列 (ファイルの場所など、"
+            "入力の中身を指す列) です。区間の列を目的変数に選んでください。"
+        ))
+    if recipe.get("task") not in (None, "none"):
+        conflicts.append(finding(
+            "error", "data.recipe",
+            "正解が時間の区間の問題では、タスクを決めません (task: none に"
+            "してください)。"
+        ))
+    steps = recipe.get("target_steps")
+    if not isinstance(steps, list) or not any(
+        isinstance(step, dict) and step.get("op") == "segment_frames"
+        for step in steps
+    ):
+        conflicts.append(finding("warning", "data.recipe",
+                                 SEGMENTS_STEP_NOTE))
     split = recipe.get("split")
     split = split if isinstance(split, dict) else {}
     if split.get("method", "random") == "none" or split.get("valid", 1) == 0:

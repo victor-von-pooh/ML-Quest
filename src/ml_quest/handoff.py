@@ -122,11 +122,15 @@ BASED_COLUMN_MODEL_EXAMPLES = {
 # tokenizer をかける). 画像の説明文を出す既製の重みの微調整は, ViT と
 # GPT-2 を組んだ既製の VisionEncoderDecoder をそのまま置いた例 (入力は
 # pixel_values と decoder_input_ids. データの分析の段階で, 同じモデルの
-# 画像の前処理と tokenizer をかける)
+# 画像の前処理と tokenizer をかける). 音声の時間の区間を出す既製の重みの
+# 微調整は, 既製の wav2vec2-base の刻みごとの隠れ状態を, 特徴ごとにバッチ
+# 正規化でそろえてから刻みごとの全結合の頭に通す例 (入力は input_values.
+# データの分析の段階で, 同じモデルの特徴の抽出で長さをそろえる)
 ASSEMBLY_MODEL_EXAMPLES = {
     ("text", "audio", "based"): "pretrained_speech_to_text",
     ("text", "text", "based"): "pretrained_text_to_text",
     ("text", "image", "based"): "pretrained_image_to_text",
+    ("segments", "audio", "based"): "pretrained_audio_segments",
 }
 
 # 文の戻し方で替える同梱の例. キーは ASSEMBLY_MODEL_EXAMPLES の例と, データ
@@ -138,6 +142,10 @@ DECODING_EXAMPLES = {
     ("pretrained_speech_to_text", "ctc"): "pretrained_speech_to_text_ctc",
 }
 
+# 時間の区間のレシピの下書きで, 音声をそろえる秒数 (先頭から残す. 長い
+# 音声は後ろを切り, 短い音声は無音で埋める)
+SEGMENT_SECONDS = 10
+
 # 勧める同梱の例に合う, レシピの下書きの 1 件ごとの前処理 (ML-EDA の
 # item_steps). 前処理はデータセットを書き出す前に決まるので, 例の既製の
 # モデルと同じ手順を下書きに入れる. 音声の特徴の抽出の前には, Whisper が
@@ -145,6 +153,8 @@ DECODING_EXAMPLES = {
 # ネルにする mix_channels を置く. 文は同じモデルの tokenizer で番号にする.
 # 画像は同じモデルの画像の前処理で pixel_values にする (大きさと正規化も
 # 前処理がそのモデルに合わせるので, resize と normalize は置かない).
+# 時間の区間は, 区間を刻みに分けるのに音声をそろえる秒数が要るので,
+# 特徴の抽出に SEGMENT_SECONDS を書く (音声の長さに合わせて変える).
 # 版は書かず, ML-EDA が当てはめるときにハッシュに固定する
 EXAMPLE_ITEM_STEPS = {
     "pretrained_audio_classifier": [
@@ -167,12 +177,19 @@ EXAMPLE_ITEM_STEPS = {
         {"op": "pretrained_image_processor",
          "model": "nlpconnect/vit-gpt2-image-captioning"},
     ],
+    "pretrained_audio_segments": [
+        {"op": "resample", "rate": 16000},
+        {"op": "mix_channels", "channels": 1},
+        {"op": "pretrained_feature_extractor",
+         "model": "facebook/wav2vec2-base", "seconds": SEGMENT_SECONDS},
+    ],
 }
 
-# 勧める同梱の例に合う, レシピの下書きの正解の文を番号にする手順 (ML-EDA
-# の target_steps). 語彙は例の既製のモデルと同じ tokenizer で, 並びの長さ
-# は既定の 128. 言語と課題は書かない (tokenizer の既定). 版は書かず,
-# ML-EDA が当てはめるときにハッシュに固定する
+# 勧める同梱の例に合う, レシピの下書きの正解の手順 (ML-EDA の
+# target_steps). 文は番号にする手順で, 語彙は例の既製のモデルと同じ
+# tokenizer, 並びの長さは既定の 128. 言語と課題は書かない (tokenizer の
+# 既定). 版は書かず, ML-EDA が当てはめるときにハッシュに固定する. 時間の
+# 区間は区間を刻みごとのクラスにする手順で, 刻みの秒は ML-EDA の既定
 EXAMPLE_TARGET_STEPS = {
     "pretrained_speech_to_text": [
         {"op": "pretrained_tokenizer", "model": "openai/whisper-tiny",
@@ -186,12 +203,14 @@ EXAMPLE_TARGET_STEPS = {
         {"op": "pretrained_tokenizer",
          "model": "nlpconnect/vit-gpt2-image-captioning", "length": 128},
     ],
+    "pretrained_audio_segments": [{"op": "segment_frames"}],
 }
 
-# 学習の監視を loss で行う指標 (文を生成してから比で数えるので, バッチの
-# 平均で書けず, 毎エポックの生成も重いため. 判定の表とテスト用の評価は
-# この指標で数える)
-LOSS_MONITORED = ("cer",)
+# 学習の監視を loss で行う指標と, config の注記に書く数え方 (文を生成するか
+# 区間に戻してから比で数えるので, バッチの平均で書けず, 毎エポックの生成と
+# 戻しも重いため. 判定の表とテスト用の評価はこの指標で数える)
+LOSS_MONITORED = {"cer": "文を生成して数える",
+                  "segment_error": "区間に戻して数える"}
 
 # 選んで書く意思決定の項目 (値を名前にして文にする)
 OPTION_FIELDS = {
@@ -400,8 +419,8 @@ def assembly_data(problem: dict) -> dict:
     Returns
     ----------
     data: dict
-        split (無作為. 正解の文はクラスでないので層化しない). 型 assembly
-        でなければ空
+        split (無作為. 正解の文と区間の並びは 1 件に 1 つのクラスでない
+        ので層化しない). 型 assembly でなければ空
     """
     data = {"split": "random"} if assembly_of(problem) is not None else {}
 

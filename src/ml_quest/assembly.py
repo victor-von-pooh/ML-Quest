@@ -4,6 +4,7 @@
 # 差す. 型 assembly の問題は make_project が assembly_files で書き出す.
 # write_assembly は, 今の型の組を部品の組で書き出して比べるテストのために
 # 置き, 使う人には出さない
+import ast
 import copy
 from pathlib import Path
 from string import Template
@@ -11,7 +12,7 @@ from typing import Optional, Union
 
 import yaml
 
-from ml_quest.assembly_parts import method_part, output_part
+from ml_quest.assembly_parts import OPTIONAL_PORTS, method_part, output_part
 from ml_quest.baseline_skeleton import predict_log
 from ml_quest.data import copy_data
 from ml_quest.handoff import build_stages
@@ -280,9 +281,9 @@ def count_items(
     values: tuple[np.ndarray, np.ndarray]
         (件数, 正解の列の数) の分子と分母 (出力の部品の item_values)
     """
-    # 正解は分割のまま出力の部品へ
-    _, y = dataset.tensors(split)
-    values = item_values(caller.predictions(dataset, split), y, metric,
+    # 数える正解は出力の部品の count_target (既定は分割の正解の tensor)
+    target = count_target(dataset, split, state)
+    values = item_values(caller.predictions(dataset, split), target, metric,
                          state)
 
     return values
@@ -505,10 +506,10 @@ def measured_rows(
         正解の列ごとに, 出力の部品の rivals の順 (相手の種類は常に同じ
         答えを返す constant), 続けて added の順の行
     """
-    # モデルと相手の, 同じ入口での数え
-    _, y = dataset.tensors(split)
+    # モデルと相手の, 同じ入口での数え (添える値も同じ数える正解で)
+    target = count_target(dataset, split, state)
     model_values = count_items(caller, dataset, split, metric, state)
-    extras = row_extras(caller.predictions(dataset, split), y, state)
+    extras = row_extras(caller.predictions(dataset, split), target, state)
     found = [
         (item["name"], item["column"], kind,
          count_items(item["caller"], dataset, split, metric, state))
@@ -563,8 +564,7 @@ def metric_rows(
     """
     # 件が無ければ空
     rows: list[dict] = []
-    _, y = dataset.tensors(split)
-    if len(y) == 0:
+    if len(count_target(dataset, split, state)) == 0:
         return rows
     rows = measured_rows(caller, dataset, split, state, added,
                          TRIVIAL_METRIC, TRIVIAL_METRIC_NAME)
@@ -711,6 +711,36 @@ def model_file(
 
     return path, base_dir
 '''
+
+# 出力の部品が定めなくてよい口の, 骨が足す既定 (assembly_parts.py の
+# OPTIONAL_PORTS の順. 口を定めない部品にだけ, 部品のコードの後ろに足す)
+DEFAULT_PORTS = {
+    "count_target": '''
+
+def count_target(dataset: Dataset, split: str, state: dict) -> Any:
+    """
+    判定の表とテスト用の評価で数える正解を返す関数 (出力の部品が
+    count_target を定めないときに骨が足す既定)
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    state: dict
+        出力の部品の target_state の値 (使わない)
+
+    Returns
+    ----------
+    target: Any
+        分割の正解の tensor (データセットの配列の正解のまま)
+    """
+    _, target = dataset.tensors(split)
+
+    return target
+''',
+}
 
 # 学習の流れ (データセット, 定義の確認, 1 バッチの確認, 学習, 評価,
 # 推論パッケージ)
@@ -963,7 +993,7 @@ def compose_script(
     output_name: str
         出力の部品の呼び方
     output: dict
-        出力の部品 (id, imports, code)
+        出力の部品 (id, imports, code. 任意で, 自分で定める口 ports)
     method_key: str
         作り方の部品のキー
     method: dict
@@ -976,7 +1006,28 @@ def compose_script(
     ----------
     script: str
         train.py の中身
+
+    Raises
+    ----------
+    ValueError
+        出力の部品が, 定めなくてよい口を定めるのに名乗りの ports に書いて
+        いない場合と, ports に書いたのに定めていない場合
     """
+    # 出力の部品のコード. 定めなくてよい口は名乗りの ports と定義を合わせる
+    # (書かずに定めると骨の既定で黙って上書きされ, 書いて定めないと呼べない)
+    code = output["code"](problem, stages)
+    ports = set(output.get("ports", ()))
+    defined = {node.name for node in ast.parse(code).body
+               if isinstance(node, ast.FunctionDef)} & set(OPTIONAL_PORTS)
+    if defined != ports:
+        raise ValueError(
+            f"出力の部品「{output_name}」の名乗りの ports "
+            f"({'、'.join(sorted(ports)) or '無し'}) が、部品のコードで"
+            f"定める口 ({'、'.join(sorted(defined)) or '無し'}) と合いません。"
+            "定めなくてよい口を部品で定めるなら ports に書き、書かないなら"
+            "定義を消してください (骨の既定を使います)。"
+        )
+
     # 正解が今の処理の出力なら, 何との一致かを task.yaml と推論パッケージ
     # に書く形
     process = process_task(problem)
@@ -1015,8 +1066,11 @@ def compose_script(
         bundle_target=',\n        target=TASK["target"]' if process else "",
         decision_log=DECISION_LOG if dropped else "",
     )
+    # 部品が定めない口は骨の既定
+    defaults = "".join(DEFAULT_PORTS[name] for name in OPTIONAL_PORTS
+                       if name not in output.get("ports", ()))
     script = (head + metric_constants(judged_metric(stages, output))
-              + FEED + ENTRIES + output["code"](problem, stages)
+              + FEED + ENTRIES + code + defaults
               + method["code"](problem, output["id"]) + tail)
     script = add_train_loader(script)
 
