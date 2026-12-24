@@ -18,12 +18,14 @@ import wave
 import pytest
 import yaml
 
+import ml_quest
 from ml_quest import (
     answer, apply_recipe, attach_data, check_model_contract, example_problem,
-    handoff, make_project, model_contract, project_error, recipe_from,
-    record_project, skeleton_type
+    handoff, is_segments_target, is_text_target, make_project,
+    model_contract, project_error, recipe_from, record_project, skeleton_type
 )
 from ml_quest.assembly_parts import ASSEMBLY_OUTPUTS
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.verdict_files import read_verdict
 
 # 学習の呼び方と組み立ての読み方は他のテストと同じ
@@ -201,6 +203,32 @@ def save_tiny_wav2vec2(root: Path, transformers: object) -> Path:
     ).save_pretrained(path)
 
     return path
+
+
+def test_segments_target_is_public() -> None:
+    """
+    正解が時間の区間の問題かの見分けを, 文の見分けと同じくパッケージから
+    読めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 他の段階が同じ決まりを書き写さずに使えるよう, 公開の名前に置く
+    assert "is_segments_target" in ml_quest.__all__
+    problem = example_problem("解約の引き止め")
+    assert not is_segments_target(problem)
+    segments = answer(problem, f"{PART}.target.kind", "segments")
+    assert is_segments_target(segments)
+    assert not is_text_target(segments)
+
+    # 予測でない役割では区間の問題と見ない
+    generate = answer(segments, f"{PART}.role", "generate")
+    assert not is_segments_target(generate)
 
 
 def test_segments_problem_is_assembly(tmp_path: Path) -> None:
@@ -715,6 +743,9 @@ def test_segments_finetune_trains(
     seconds = json.loads((run / "evaluations/segment_errors_test.json")
                          .read_text(encoding="utf-8"))
     by_class = seconds["rows"] if isinstance(seconds, dict) else seconds
+    # 表の全ての列に画面の名前がある
+    names = EVALUATION_COLUMN_NAMES["segment_errors"]
+    assert all(set(row) <= set(names) for row in by_class)
     given = inference.segment_seconds(items, ["high", "low"])
     for row in by_class:
         assert row["predicted_seconds"] == pytest.approx(

@@ -375,6 +375,8 @@ def test_items_with_data(tmp_path: Path) -> None:
                             / f"test_{metric}.json").read_text("utf-8"))
         assert table["better"] == {metric: {"mask": "higher",
                                             "point_cloud": "lower"}[kind]}
+        names = EVALUATION_COLUMN_NAMES[f"test_{metric}"]
+        assert all(set(row) <= set(names) for row in table["rows"])
         if kind == "mask":
             check_reported(runs[0].parent, "iou", 0.25)
         log = (runs[0].parent / "train.log").read_text(encoding="utf-8")

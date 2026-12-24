@@ -19,6 +19,7 @@ from ml_quest import (
     check_model_contract, handoff, make_project, model_contract,
     recipe_decoding, recipe_from, recipe_model_example, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.verdict_files import read_verdict
 
 # 学習の呼び方と音声の問題は他のテストと同じ
@@ -266,6 +267,9 @@ def test_ctc_finetune_trains(
                           .read_text(encoding="utf-8"))
     items = examples["rows"] if isinstance(examples, dict) else examples
     assert {item["target"] for item in items} == set(SPOKEN.values())
+    # 表の全ての列に画面の名前がある
+    names = EVALUATION_COLUMN_NAMES["text_examples"]
+    assert all(set(item) <= set(names) for item in items)
     verdict = read_verdict(run)
     assert verdict.text is not None, verdict.reason
     log = runs[0].read_text(encoding="utf-8")

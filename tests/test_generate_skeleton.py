@@ -13,6 +13,7 @@ from ml_quest import (
     example_problem, handoff, make_project, model_contract, project_error,
     recipe_from, record_project
 )
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -737,6 +738,7 @@ def test_generate_training(tmp_path: Path) -> None:
                        .read_text(encoding="utf-8"))
     assert table["split"] == "test" and table["better"] == {"loss": "lower"}
     assert table["rows"][0]["loss"] > 0
+    assert set(table["rows"][0]) <= set(EVALUATION_COLUMN_NAMES["test_loss"])
 
     # 見本: 作った画像 8 件と, 見比べる本物の画像
     index = json.loads((run / "samples" / "index.json")

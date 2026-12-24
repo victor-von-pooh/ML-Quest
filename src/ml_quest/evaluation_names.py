@@ -16,6 +16,7 @@ SPLIT_EVALUATIONS = (
     "trivial", "decision", "outcomes", "target_errors", "anomaly_scores",
     "anomaly_top", "anomaly", "qini_curve", "uplift", "price",
     "demand_levels", "demand", "baseline", "ranking", "search",
+    "text_examples", "segment_errors", "column_distance",
 )
 
 # 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
@@ -38,6 +39,12 @@ EVALUATION_TITLES = {
     "ranking": f"{METRIC_NAMES['recall_at_k']} と {METRIC_NAMES['ndcg']}",
     "search": (f"{METRIC_NAMES['recall_at_k']} と "
                f"{METRIC_NAMES['ndcg_at_k']}"),
+    "text_examples": "正解の文とモデルが出した文の例",
+    "segment_errors": "クラスごとの区間の秒",
+    "column_distance": METRIC_NAMES["column_distance"],
+    "test_iou": f"クラスごとの {METRIC_NAMES['iou']}",
+    "test_chamfer": METRIC_NAMES["chamfer"],
+    "test_loss": "ノイズの予測の loss",
 }
 
 # 比べる相手との差の表の列の終わりと, 指標の名前に添える言葉
@@ -235,6 +242,44 @@ EVALUATION_COLUMN_NAMES = {
         "k": "上位の件数 K",
         "queries": "クエリの写真の数",
         **compared_names("recall_at_k", "ndcg_at_k"),
+    },
+    # 文の部品の予測の例 (1 行が 1 件)
+    "text_examples": {
+        "target": "正解の文",
+        "prediction": "モデルが出した文",
+        "errors": "誤った文字の数",
+        "characters": "正解の文字の数",
+    },
+    # 時間の区間の部品のクラスごとの秒 (1 行が 1 つのクラス)
+    "segment_errors": {
+        "label": "クラス",
+        "target_seconds": "正解の区間の秒",
+        "predicted_seconds": "モデルが出した区間の秒",
+        "missed_seconds": "見逃した秒",
+        "extra_seconds": "余分に出した秒",
+        "error_rate": METRIC_NAMES["segment_error"],
+    },
+    # 表の生成の列ごとの分布の近さ (1 行が 1 つの列と, 最後に全ての列の平均)
+    "column_distance": {
+        "column": "列",
+        "type": "列の種類",
+        "distance": "分布の距離",
+        "wasserstein": "Wasserstein 距離",
+        "train_distance": "学習用の本物との分布の距離",
+    },
+    # ファイルの組の雛形のテスト用の評価 (画像の領域と点群)
+    "test_iou": {
+        "class": "クラス",
+        "iou": METRIC_NAMES["iou"],
+    },
+    "test_chamfer": {
+        "answer": "答え",
+        "chamfer": METRIC_NAMES["chamfer"],
+    },
+    # 画像の生成の雛形のテスト用の評価
+    "test_loss": {
+        "loss": METRIC_NAMES["loss"],
+        "rows": "数えた件の数",
     },
 }
 
