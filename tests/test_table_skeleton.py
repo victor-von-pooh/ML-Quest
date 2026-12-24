@@ -15,6 +15,7 @@ from ml_quest import (
     make_project, project_error, recipe_from, record_project
 )
 from ml_quest.data import TABLE_LOADERS
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.handoff import model_example
 
 # 役割の場所
@@ -461,6 +462,7 @@ def test_table_placeholder(tmp_path: Path) -> None:
         names = [row["column"] for row in table["rows"]]
         assert names == [*COLUMNS, "(全ての列の平均)"]
         for row in table["rows"]:
+            assert set(row) <= set(EVALUATION_COLUMN_NAMES["column_distance"])
             assert 0 <= row["distance"] <= 1
             assert 0 <= row["train_distance"] <= 1
             assert (row["wasserstein"] is None) == (

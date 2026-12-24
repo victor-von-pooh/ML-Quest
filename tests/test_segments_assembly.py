@@ -24,6 +24,7 @@ from ml_quest import (
     record_project, skeleton_type
 )
 from ml_quest.assembly_parts import ASSEMBLY_OUTPUTS
+from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.verdict_files import read_verdict
 
 # 学習の呼び方と組み立ての読み方は他のテストと同じ
@@ -715,6 +716,9 @@ def test_segments_finetune_trains(
     seconds = json.loads((run / "evaluations/segment_errors_test.json")
                          .read_text(encoding="utf-8"))
     by_class = seconds["rows"] if isinstance(seconds, dict) else seconds
+    # 表の全ての列に画面の名前がある
+    names = EVALUATION_COLUMN_NAMES["segment_errors"]
+    assert all(set(row) <= set(names) for row in by_class)
     given = inference.segment_seconds(items, ["high", "low"])
     for row in by_class:
         assert row["predicted_seconds"] == pytest.approx(

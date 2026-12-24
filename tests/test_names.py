@@ -420,6 +420,13 @@ def test_evaluation_kind():
     assert evaluation_kind("baseline_valid") == "baseline"
     assert evaluation_kind("ranking_test") == "ranking"
     assert evaluation_kind("search_valid") == "search"
+    assert evaluation_kind("text_examples_test") == "text_examples"
+    assert evaluation_kind("segment_errors_valid") == "segment_errors"
+    assert evaluation_kind("column_distance_test") == "column_distance"
+    # ファイルの組と画像の生成のテスト用の評価は, 分割の付かない名前のまま
+    assert evaluation_kind("test_iou") == "test_iou"
+    assert evaluation_kind("test_chamfer") == "test_chamfer"
+    assert evaluation_kind("test_loss") == "test_loss"
     assert evaluation_kind("trivial") is None
     assert evaluation_kind("other_test") is None
     for kind in EVALUATION_TITLES:
