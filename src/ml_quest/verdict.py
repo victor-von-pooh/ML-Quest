@@ -2399,8 +2399,9 @@ def table_judgment(
     """
     # metric の無い行の判定 (前の表と, 選んだ指標で判定できない場合)
     plain = [row for row in rows if not present(row, "metric")]
-    item_metric = next((str(row["metric"]) for row in rows
-                        if row.get("metric") in ITEM_METRICS), None)
+    item_metric = next((row["metric"] for row in rows
+                        if isinstance(row.get("metric"), str)
+                        and row["metric"] in ITEM_METRICS), None)
     old, old_row = (hardest_judgment(plain, split, item_metric) if plain
                     else (unknown(BAD_SHAPE), None))
     old_found = (old, judged_rows(plain, split, item_metric),

@@ -2623,6 +2623,11 @@ SEGMENT_SPLITS = {"train": "学習用", "valid": "検証用", "test": "テスト
 # 境目の丸めの差)
 HALF_TOLERANCE = 1e-6
 
+# 正解の刻みとモデルの刻みの重なりの行列の控え. 鍵は正解の刻みの数, モデル
+# の刻みの数, そろえた秒, 正解の刻みの秒, 機器 (モデルの刻みの数は学習の
+# 間変わらないので, 1 度作って使い回す)
+FRAME_WEIGHTS: dict = {}
+
 # 判定の表の指標の無い行の説明
 VERDICT_NOTE = (
     "指標の無い行は、誤った秒がモデルのほうが短い件の数 (better_rows) と"
@@ -2672,15 +2677,17 @@ def target_state(
     state: dict
         クラスの数 (width), クラスの名前 (classes), 音声をそろえた秒
         (seconds), 正解の刻みの秒 (source_step), 学習しない相手の答え
-        (answer. 区間の並び) とそのラベル (answer_label. 区間を出さない
-        なら None), 分割ごとの, そろえた秒より後ろにかかる区間の数
-        (outside)
+        (answer. 区間の並び) とそのラベル (answer_labels. 区間を出さない
+        なら空), 分割ごとの, そろえた秒より後ろにかかる区間の数
+        (outside) と, そろえた秒までに正解の区間が 1 秒も無い, 判定に
+        使わない分割 (empty)
 
     Raises
     ----------
     ValueError
         レシピに区間の正解の手順が無い場合, ML-EDA が正解の刻みを返さない
-        場合と, データセットの入力に注意のマスクがある場合
+        場合, データセットの入力に注意のマスクがある場合と, 判定に使う
+        分割にそろえた秒までの正解の区間が 1 秒も無い場合
     """
     # 区間を刻みにした正解のクラス, 刻みの秒, そろえた秒 (ML-EDA の
     # model_inputs が, 書き出しと同じ値をレシピの当てはめた値から返す)
@@ -2717,15 +2724,37 @@ def target_state(
         "source_step": float(frames["step"]),
     }
 
-    # 学習しない相手は, 全ての刻みを学習用で最も多いラベルにするモデル.
-    # そのラベルも立たない刻みのほうが多ければ, 区間を出さないモデル
+    # 学習しない相手は, 学習用で半分以上の刻みで立つクラスごとに, 音声の
+    # 全体をそのクラスの区間にするモデル (区間は重なってよい). そのような
+    # クラスが無ければ, 区間を出さないモデル
     share = y_train.double().mean(dim=(0, 1))
-    mode = int(share.argmax())
-    label = state["classes"][mode] if float(share[mode]) >= 0.5 else None
-    state["answer_label"] = label
-    state["answer"] = ([] if label is None else [
-        {"start": 0.0, "end": state["seconds"], "label": label}
-    ])
+    labels = [name for name, value in zip(state["classes"], share.tolist())
+              if value >= 0.5]
+    state["answer_labels"] = labels
+    state["answer"] = [{"start": 0.0, "end": state["seconds"], "label": name}
+                       for name in labels]
+
+    # 分割ごとの, そろえた秒までの正解の区間の秒. 区間の誤り率は正解の
+    # 区間の秒で割るので, 判定に使う分割が 0 秒なら学習の前に止める.
+    # 判定に使わない分割が 0 秒なら, 注意だけにしてその分割の比は出さない
+    judged = verdict_split(dataset)
+    totals = {
+        split: sum(segment_seconds(count_target(dataset, split,
+                                                state)).values())
+        for split in SEGMENT_SPLITS if split in dataset.frames
+    }
+    if totals.get(judged, 0.0) <= 0.0:
+        raise ValueError(
+            f"判定に使う{SEGMENT_SPLITS[judged]}の分割に, 音声をそろえた "
+            f"{state['seconds']:g} 秒までの正解の区間が 1 秒もありません. "
+            "区間の誤り率は正解の区間の秒で割るので数えられません. データの"
+            "分析の段階で, 分け方 (検証用とテスト用の割合か乱数の種) を"
+            "変えて区間のある音声がこの分割に入るようにするか, 区間が"
+            "そろえた秒より後ろにしか無いなら音声をそろえる秒を長くして, "
+            "データセットを書き出し直してください"
+        )
+    state["empty"] = [split for split, total in totals.items()
+                      if total <= 0.0]
 
     # そろえた秒より後ろにかかる区間の数 (その秒までで学び, 数える)
     state["outside"] = {
@@ -2925,10 +2954,16 @@ def model_frames(y: torch.Tensor, steps: int, state: dict) -> torch.Tensor:
         (件数, モデルの刻みの数, クラスの数) の float32 の 0 と 1 (y と
         同じ機器)
     """
-    # クラスが立つ正解の刻みと重なる秒を, モデルの刻みごとに足す
-    weights = frame_weights(y.shape[1], steps, state).to(
-        device=y.device, dtype=torch.float32
-    )
+    # クラスが立つ正解の刻みと重なる秒を, モデルの刻みごとに足す. 行列は
+    # 刻みの数と機器ごとに 1 度だけ作る
+    key = (int(y.shape[1]), int(steps), float(state["seconds"]),
+           float(state["source_step"]), str(y.device))
+    weights = FRAME_WEIGHTS.get(key)
+    if weights is None:
+        weights = frame_weights(y.shape[1], steps, state).to(
+            device=y.device, dtype=torch.float32
+        )
+        FRAME_WEIGHTS[key] = weights
     covered = torch.einsum("bfc,ft->btc", y.float(), weights)
     half = state["seconds"] / steps / 2
     target = (covered >= half - HALF_TOLERANCE).float()
@@ -3091,14 +3126,16 @@ def rivals(state: dict) -> list[dict]:
     ----------
     found: list[dict]
         相手の 1 つ (名前, 呼べるもの, 答えのラベル, 比べる正解の列).
-        音声の全体を学習用で最も多いラベルの区間にするモデルか, 区間を
-        出さないモデル
+        学習用で半分以上の刻みで立つクラスごとに音声の全体をそのクラスの
+        区間にするモデルか, そのようなクラスが無ければ区間を出さないモデル
     """
-    label = state["answer_label"]
-    name = ("常に区間を出さないモデル" if label is None
-            else f"常に音声の全体を「{label}」の区間にするモデル")
+    labels = list(state["answer_labels"])
+    name = ("常に区間を出さないモデル" if not labels
+            else "常に音声の全体を"
+            + "と".join(f"「{label}」" for label in labels)
+            + "の区間にするモデル")
     found = [{"name": name, "caller": ConstantCaller(state["answer"]),
-              "answer": label, "column": None}]
+              "answer": "、".join(labels) or None, "column": None}]
 
     return found
 
@@ -3325,15 +3362,29 @@ def check_output(
     found: dict = {"step": step, "threshold": float(threshold),
                    "min_seconds": float(min_seconds)}
 
-    # そろえた秒より後ろにかかる区間は, その秒までで学び, 数える
+    # そろえた秒より後ろにかかる区間は, その秒までで学び, 数える. 推論も
+    # そろえた秒までしか見ない
+    notes = []
     counts = [f"{SEGMENT_SPLITS[split]}に {count} 個"
               for split, count in state["outside"].items() if count]
     if counts:
-        found["note"] = (
+        notes.append(
             f"音声をそろえた {state['seconds']:g} 秒より後ろにかかる区間が"
             f"{', '.join(counts)}あります. その区間は {state['seconds']:g} "
-            "秒までを学び, 数えます (後ろの音声は切ったので使いません)"
+            "秒までを学び, 数えます (後ろの音声は切ったので使いません. 推論"
+            "でも音声の先頭からそろえた秒までしか見ないので, 後ろの区間は"
+            "出ません)"
         )
+
+    # 判定に使わない分割で正解の区間が無ければ, その分割の比は出さない
+    for split in state["empty"]:
+        notes.append(
+            f"{SEGMENT_SPLITS[split]}の分割に, 音声をそろえた "
+            f"{state['seconds']:g} 秒までの正解の区間が 1 秒もありません. "
+            "この分割の区間の誤り率は出しません"
+        )
+    if notes:
+        found["note"] = ". ".join(notes)
 
     return None, found
 
@@ -3640,7 +3691,7 @@ def before_rival(
     """
     # 相手にしない場合は理由を 1 行
     added: list[dict] = []
-    reason = rival_reason(model, spec, based, dataset)
+    reason = rival_reason(model, spec, based, dataset, state)
     if reason is not None:
         experiment.logger.info(
             f"微調整の前の既製のモデルとは比べません: {reason}"
@@ -3663,14 +3714,15 @@ def before_rival(
 
 
 def rival_reason(
-    model: nn.Module, spec: Path, based: list[str], dataset: Dataset
+    model: nn.Module, spec: Path, based: list[str], dataset: Dataset,
+    state: dict
 ) -> Optional[str]:
     """
     微調整の前のモデルを相手にしない理由を返す関数
 
     微調整の前の出力が正解と対応しない次の 3 つの場合に理由を返す. 既製の
     重みを読むノードの外にパラメータがある (新しい頭を置いた分類など),
-    読むときに作り直した層がある, 分類で既製のモデルのラベルとデータセットの
+    読むときに作り直した層がある, クラスのある課題で既製のモデルのラベルと
     クラスの対応が取れない
 
     Parameters
@@ -3683,6 +3735,9 @@ def rival_reason(
         既製の重みを読むノードの名前
     dataset: Dataset
         ML-EDA のデータセット (クラスの名前)
+    state: dict
+        出力の部品の target_state の値 (クラスの名前 classes があれば,
+        データセットのクラスより先に使う. 時間の区間は区間のラベル)
 
     Returns
     ----------
@@ -3724,11 +3779,13 @@ def rival_reason(
                   "しないため")
         return reason
 
-    # 既製のモデルのラベルとデータセットのクラスの, 名前と順の比べ
+    # 既製のモデルのラベルとクラスの, 名前と順の比べ. クラスは出力の部品の
+    # state のもの (時間の区間の区間のラベルはデータセットのクラスに無い)
     reason = None
     classes = [
         str(int(value)) if isinstance(value, float) and value.is_integer()
-        else str(value) for value in dataset.info.get("classes") or []
+        else str(value)
+        for value in state.get("classes") or dataset.info.get("classes") or []
     ]
     if not classes:
         return reason
@@ -4435,7 +4492,9 @@ def segments_data_lines(stages: dict) -> list[str]:
             "pretrained_feature_extractor, model: facebook/wav2vec2-base, "
             f"seconds: {SEGMENT_SECONDS}}}]`)" if based
             else "`fix_length` の `align` は `start` にする")
-         + ". そろえた秒より後ろの区間は, 学習にも評価にも使わない"),
+         + ". そろえた秒より後ろの区間は, 学習にも評価にも使わない. 推論"
+         "でも音声の先頭からそろえた秒までしか見ないので, 後ろの区間は"
+         "出ない"),
     ]
 
     return lines

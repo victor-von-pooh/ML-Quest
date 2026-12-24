@@ -4,6 +4,7 @@
 # 差す. 型 assembly の問題は make_project が assembly_files で書き出す.
 # write_assembly は, 今の型の組を部品の組で書き出して比べるテストのために
 # 置き, 使う人には出さない
+import ast
 import copy
 from pathlib import Path
 from string import Template
@@ -1005,7 +1006,28 @@ def compose_script(
     ----------
     script: str
         train.py の中身
+
+    Raises
+    ----------
+    ValueError
+        出力の部品が, 定めなくてよい口を定めるのに名乗りの ports に書いて
+        いない場合と, ports に書いたのに定めていない場合
     """
+    # 出力の部品のコード. 定めなくてよい口は名乗りの ports と定義を合わせる
+    # (書かずに定めると骨の既定で黙って上書きされ, 書いて定めないと呼べない)
+    code = output["code"](problem, stages)
+    ports = set(output.get("ports", ()))
+    defined = {node.name for node in ast.parse(code).body
+               if isinstance(node, ast.FunctionDef)} & set(OPTIONAL_PORTS)
+    if defined != ports:
+        raise ValueError(
+            f"出力の部品「{output_name}」の名乗りの ports "
+            f"({'、'.join(sorted(ports)) or '無し'}) が、部品のコードで"
+            f"定める口 ({'、'.join(sorted(defined)) or '無し'}) と合いません。"
+            "定めなくてよい口を部品で定めるなら ports に書き、書かないなら"
+            "定義を消してください (骨の既定を使います)。"
+        )
+
     # 正解が今の処理の出力なら, 何との一致かを task.yaml と推論パッケージ
     # に書く形
     process = process_task(problem)
@@ -1048,7 +1070,7 @@ def compose_script(
     defaults = "".join(DEFAULT_PORTS[name] for name in OPTIONAL_PORTS
                        if name not in output.get("ports", ()))
     script = (head + metric_constants(judged_metric(stages, output))
-              + FEED + ENTRIES + output["code"](problem, stages) + defaults
+              + FEED + ENTRIES + code + defaults
               + method["code"](problem, output["id"]) + tail)
     script = add_train_loader(script)
 

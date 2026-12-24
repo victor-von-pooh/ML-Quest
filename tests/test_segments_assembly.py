@@ -134,6 +134,37 @@ def segments_problem(root: Path, method: str = "partial") -> dict:
     return problem
 
 
+def fake_dataset(root: Path, splits: dict) -> SimpleNamespace:
+    """
+    分割の表の区間の列だけを持つ, 部品の関数を確かめる仮のデータセットを
+    作る関数
+
+    Parameters
+    ----------
+    root: Path
+        書き出した場所の代わり
+    splits: dict
+        分割の名前から, 件ごとの区間 ((start, end, label) の並び) の並び
+
+    Returns
+    ----------
+    dataset: SimpleNamespace
+        path, frames (分割ごとの列 segments の表), target を持つもの
+    """
+    pandas = pytest.importorskip("pandas")
+    frames = {
+        split: pandas.DataFrame({"segments": [
+            json.dumps([{"start": start, "end": end, "label": label}
+                        for start, end, label in item])
+            for item in items
+        ]})
+        for split, items in splits.items()
+    }
+    dataset = SimpleNamespace(path=root, frames=frames, target="segments")
+
+    return dataset
+
+
 def save_tiny_wav2vec2(root: Path, transformers: object) -> Path:
     """
     小さな Wav2Vec2Model と feature extractor を保存する関数 (既製の重みの
@@ -305,7 +336,9 @@ def test_segments_script_parts(
     # クラス, 正解の刻みの秒, そろえた秒は ML-EDA の model_inputs から読む.
     # 区間の正解の手順が無いデータセットと, 刻みを返さない古い ML-EDA は
     # 直し方の文で止める
-    fake = SimpleNamespace(path=tmp_path, frames={}, target="segments")
+    one = [[(0.0, 0.5, "high")]]
+    fake = fake_dataset(tmp_path, {"train": one, "valid": one,
+                                   "test": one})
     y = torch.tensor([[[1, 0], [1, 0], [0, 0]]], dtype=torch.uint8)
     found = {"target_kind": "segments", "classes": ["high", "low"],
              "target_segments": {"step": 0.25, "seconds": 0.75,
@@ -319,14 +352,57 @@ def test_segments_script_parts(
     with pytest.raises(ValueError, match="ML-EDA を新しいバージョン"):
         script.target_state(fake, y, 2)
 
-    # 学習用で最も多いラベル (high) が半分以上の刻みで立つので, 学習しない
-    # 相手は音声の全体を high の区間にする
+    # 学習用で high だけが半分以上の刻みで立つので, 学習しない相手は音声の
+    # 全体を high の区間にする
     monkeypatch.setattr(script, "model_inputs", lambda path: found)
     state = script.target_state(fake, y, 2)
     assert (state["classes"], state["seconds"], state["source_step"]) == (
         ["high", "low"], 0.75, 0.25
     )
     assert state["answer"] == [{"start": 0.0, "end": 0.75, "label": "high"}]
+    assert state["empty"] == []
+
+    # 2 つのクラスが半分以上の刻みで立てば, 両方の区間を出す (区間は重なって
+    # よい). どちらも立たなければ区間を出さない
+    both = torch.tensor([[[1, 1], [1, 1], [0, 0]]], dtype=torch.uint8)
+    state = script.target_state(fake, both, 2)
+    assert state["answer_labels"] == ["high", "low"]
+    assert [item["label"] for item in state["answer"]] == ["high", "low"]
+    rivals = script.rivals(state)
+    assert rivals[0]["name"] == (
+        "常に音声の全体を「high」と「low」の区間にするモデル"
+    )
+    assert rivals[0]["answer"] == "high、low"
+    state = script.target_state(fake, torch.zeros_like(both), 2)
+    assert state["answer"] == []
+    rivals = script.rivals(state)
+    assert rivals[0]["name"] == "常に区間を出さないモデル"
+    assert rivals[0]["answer"] is None
+
+    # 判定に使う分割 (テスト用) にそろえた秒までの区間が無ければ, 分け方と
+    # そろえる秒の直し方を書いて止める (後ろにしか区間が無い場合も)
+    late = [[(0.8, 1.0, "high")], []]
+    stopped = fake_dataset(tmp_path, {"train": one, "valid": one,
+                                      "test": late})
+    with pytest.raises(ValueError, match="判定に使うテスト用の分割") as error:
+        script.target_state(stopped, y, 2)
+    assert "分け方" in str(error.value) and "そろえる秒" in str(error.value)
+
+    # テスト用が無ければ検証用で判定する. 判定に使わない分割に区間が無けれ
+    # ば止めずに覚えておき, 1 バッチの確認で注意にする
+    no_test = fake_dataset(tmp_path, {"train": one, "valid": late})
+    with pytest.raises(ValueError, match="判定に使う検証用の分割"):
+        script.target_state(no_test, y, 2)
+    quiet = fake_dataset(tmp_path, {"train": one, "valid": late,
+                                    "test": one})
+    state = script.target_state(quiet, y, 2)
+    assert state["empty"] == ["valid"]
+    _, checked = script.check_output(torch.zeros(1, 30, 2), None, None, {},
+                                     state)
+    assert checked["note"].endswith(
+        ". 検証用の分割に, 音声をそろえた 0.75 秒までの正解の区間が 1 秒"
+        "もありません. この分割の区間の誤り率は出しません"
+    )
 
     # 同じ刻みなら正解のまま. 刻みが 2 倍の細かさなら, モデルの 1 刻みは
     # 正解の刻みの半分で, 立つ刻みの中なら 1
@@ -376,7 +452,7 @@ def test_segments_script_parts(
     # 1 バッチの確認: 形が合わなければ直し方の文, 合えば 1 刻みの秒と既定の
     # 境目と除く秒. config の境目が範囲の外なら止める
     state = {"width": 2, "classes": ["high", "low"], "seconds": 1.0,
-             "outside": {"train": 2, "valid": 0}}
+             "outside": {"train": 2, "valid": 0}, "empty": []}
     problem, found = script.check_output(torch.zeros(2, 50, 3), None, None,
                                          {}, state)
     assert "クラスの数 2" in problem and found == {}
@@ -387,22 +463,29 @@ def test_segments_script_parts(
     assert (found["threshold"], found["min_seconds"]) == (0.5, 0.1)
     assert found["note"].startswith("音声をそろえた 1 秒より後ろにかかる"
                                     "区間が学習用に 2 個あります")
+    assert "後ろの区間は出ません" in found["note"]
     problem, _ = script.check_output(
         torch.zeros(2, 50, 2), None, None,
         {"output": {"threshold": 1.5, "min_seconds": None}}, state
     )
     assert "config の output.threshold" in problem
 
-    # 学習しない相手: 最も多いラベルも立たない刻みのほうが多ければ区間を
-    # 出さないモデル, 半分以上の刻みで立てば音声の全体をそのラベルにする
-    # モデル
-    rivals = script.rivals({"answer_label": None, "answer": []})
-    assert rivals[0]["name"] == "常に区間を出さないモデル"
+    # 学習しない相手: クラスが 1 つなら, 音声の全体をそのクラスにする
     rivals = script.rivals({
-        "answer_label": "low",
+        "answer_labels": ["low"],
         "answer": [{"start": 0.0, "end": 1.0, "label": "low"}],
     })
     assert rivals[0]["name"] == "常に音声の全体を「low」の区間にするモデル"
+
+    # 重なりの行列は刻みの数と機器ごとに 1 度だけ作って使い回す
+    script.FRAME_WEIGHTS.clear()
+    y = torch.tensor([[[1], [0], [0], [1]]], dtype=torch.uint8)
+    first = script.model_frames(y, 8, coarse)
+    second = script.model_frames(y, 8, coarse)
+    assert len(script.FRAME_WEIGHTS) == 1
+    assert torch.equal(first, second)
+    script.model_frames(y, 2, coarse)
+    assert len(script.FRAME_WEIGHTS) == 2
 
     # 数えるのは区間の秒 (正解に無い秒と見逃した秒の和を正解の秒で割る)
     errors, totals = script.item_values(
@@ -413,6 +496,94 @@ def test_segments_script_parts(
     assert errors.tolist() == [[0.5]] and totals.tolist() == [[0.5]]
     with pytest.raises(ValueError, match="正解の区間が 1 つも無い"):
         script.metric_value(errors, totals * 0, "segment_error")
+
+
+def test_segments_count_target(tmp_path: Path) -> None:
+    """
+    判定とテスト用の評価で数える正解の区間を, 0 秒からそろえた秒までで切り,
+    そろえた秒より後ろだけの区間を除くことを確かめる関数 (ライブラリが無け
+    れば飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    make_project(segments_problem(tmp_path), tmp_path / "project")
+    script = load_script(tmp_path / "project", "segments_count")
+
+    # 1 件目は後ろにかかる区間を 1 秒で切り, 2 件目は後ろだけの区間 (ちょうど
+    # 1 秒から始まる区間も) を除く. 区間の無い件は空のまま
+    dataset = fake_dataset(tmp_path, {"test": [
+        [(0.2, 0.6, "high"), (0.7, 1.3, "low")],
+        [(1.0, 1.4, "low"), (1.1, 1.2, "high")],
+        [],
+        [(0.0, 1.0, "low")],
+    ]})
+    target = script.count_target(dataset, "test", {"seconds": 1.0})
+    assert target == [
+        [{"start": 0.2, "end": 0.6, "label": "high"},
+         {"start": 0.7, "end": 1.0, "label": "low"}],
+        [],
+        [],
+        [{"start": 0.0, "end": 1.0, "label": "low"}],
+    ]
+
+
+def test_segments_before_rival_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    微調整の前の既製のモデルを相手にするかを, 区間のラベル (出力の部品の
+    state のクラス) と既製のモデルの id2label で決めることを確かめる関数
+    (ライブラリが無ければ飛ばす)
+
+    頭を作り直さない hf.AutoModelForAudioFrameClassification の重みで,
+    ラベルの違うモデルを相手に入れないため
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    make_project(segments_problem(tmp_path), tmp_path / "project")
+    script = load_script(tmp_path / "project", "segments_rival")
+
+    # 全てのパラメータが既製の重みを読むノードの中で, 作り直した層も無い
+    # モデル. データセットのクラスは空 (区間のラベルは state にだけある)
+    model = torch.nn.Module()
+    model.nodes = torch.nn.ModuleDict({"backbone": torch.nn.Linear(2, 2)})
+    monkeypatch.setattr(script, "load_spec", lambda spec: {"nodes": {}})
+    monkeypatch.setattr(script, "rebuilt_counts", lambda *args: [])
+    data = SimpleNamespace(info={})
+    state = {"classes": ["high", "low"]}
+
+    # ラベルが区間のラベルと違えば相手にせず, 同じ順で同じなら相手にする
+    monkeypatch.setattr(script, "model_labels",
+                        lambda *args: ["LABEL_0", "LABEL_1"])
+    reason = script.rival_reason(model, Path("spec"), ["backbone"], data,
+                                 state)
+    assert reason is not None
+    assert "['LABEL_0', 'LABEL_1']" in reason and "['high', 'low']" in reason
+    monkeypatch.setattr(script, "model_labels",
+                        lambda *args: ["high", "low"])
+    assert script.rival_reason(model, Path("spec"), ["backbone"], data,
+                               state) is None
 
 
 def test_segments_finetune_trains(

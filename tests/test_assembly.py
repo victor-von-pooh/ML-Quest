@@ -805,13 +805,23 @@ def test_port_names() -> None:
     assert outside == set(OUTPUT_PORTS) | set(METHOD_PORTS)
     assert set(SKELETON_NAMES) <= defined
 
-    # 定めなくてよい口を名乗る部品には, 骨が既定を書かない
-    declared = {**empty, "ports": OPTIONAL_PORTS}
+    # 定めなくてよい口を名乗って定める部品には, 骨が既定を書かない
+    own = "".join(f"\n\ndef {name}(dataset, split, state):\n"
+                  "    return None\n" for name in OPTIONAL_PORTS)
+    declared = {**empty, "ports": OPTIONAL_PORTS,
+                "code": lambda *args: own}
     skeleton = compose_script(problem, stages, "仮", declared, "仮",
                               EMPTY_METHOD)
-    assert outside_names(skeleton)[0] == (
-        set(OUTPUT_PORTS) | set(METHOD_PORTS) | set(OPTIONAL_PORTS)
-    )
+    assert outside_names(skeleton)[0] == set(OUTPUT_PORTS) | set(METHOD_PORTS)
+    for name in OPTIONAL_PORTS:
+        assert skeleton.count(f"def {name}(") == 1
+
+    # 名乗らずに定めると骨の既定で上書きされ, 名乗って定めないと呼べない
+    # ので, どちらも書き出しで止める
+    for part in ({**empty, "code": lambda *args: own},
+                 {**empty, "ports": OPTIONAL_PORTS}):
+        with pytest.raises(ValueError, match="名乗りの ports"):
+            compose_script(problem, stages, "仮", part, "仮", EMPTY_METHOD)
 
     # 部品は骨の渡す名前と自分の imports だけを外から使う
     allowed = set(SKELETON_NAMES)
