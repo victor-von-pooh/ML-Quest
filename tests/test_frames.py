@@ -1,19 +1,15 @@
 """
 枠と部品の表 (frames.py) を確認するテスト
 
-表の値が問題の設定の値と書き出す型の名前に合うこと, 文書 (docs/DESIGN.md
-の 14 の節) の表と同じこと, 書き出せるかの決まり (project_error) が表から
-引いても今と同じ結果になることを確かめる
+表の値が問題の設定の値と書き出す型の名前に合うこと, 書き出せるかの決まり
+(project_error) が表から引いても今と同じ結果になることを確かめる
 """
-
-from pathlib import Path
-import re
 
 import pytest
 
 from ml_quest import (
-    BASED_COLUMN_MODEL_EXAMPLES, METHODS, OUTPUTS, ROLES, SKELETON_TYPES,
-    TARGET_KINDS, answer, example_problem, skeleton_type
+    METHODS, OUTPUTS, ROLES, SKELETON_TYPES, TARGET_KINDS, answer,
+    example_problem, skeleton_type
 )
 from ml_quest.frames import (
     BUNDLE_FORMS, FRAMES, METHOD_PARTS, MISSING_PARTS, OUTPUT_PARTS, frame_of,
@@ -24,9 +20,6 @@ from ml_quest.skeleton import UNWRITTEN, type_reason
 
 # 役割の場所
 PART = "ml.parts.0"
-
-# 文書の場所
-DESIGN = Path(__file__).resolve().parents[1] / "docs" / "DESIGN.md"
 
 # 既製の重みを元に学ぶ作り方
 BASED = ("head", "partial", "finetune")
@@ -48,58 +41,6 @@ CASES = [
     ({f"{PART}.role": "effect", f"{PART}.collect": "log",
       f"{PART}.varied": "price"}, "price"),
 ]
-
-
-def design_rows(title: str) -> list[list[str]]:
-    """
-    文書の 14 の節の, 太字の見出しの下の表の行を返す関数
-
-    Parameters
-    ----------
-    title: str
-        太字の見出しの文字 (無い部品など)
-
-    Returns
-    ----------
-    rows: list[list[str]]
-        見出しの行と区切りの行を除いた, セルの文字の並び
-    """
-    # 見出しから次の太字の見出しまでの, | で始まる行
-    text = DESIGN.read_text(encoding="utf-8")
-    section = text[text.index("### 軸, 枠, 部品"):]
-    start = section.index(f"**{title}**")
-    end = section.find("\n**", start + 1)
-    block = section[start:end if end >= 0 else None]
-    # 表の見出しの行 (区切りの行の 1 つ前) と区切りの行は除く
-    lines = [line for line in block.splitlines() if line.startswith("|")]
-    heads = {number - 1 for number, line in enumerate(lines)
-             if line.startswith("| ---")}
-    rows = [[cell.strip() for cell in line.strip("|").split("|")]
-            for number, line in enumerate(lines)
-            if number not in heads and not line.startswith("| ---")]
-
-    return rows
-
-
-def codes(cell: str) -> tuple[str, ...]:
-    """
-    セルの初めの括弧より前にある, バッククォートで囲んだ値を返す関数
-
-    Parameters
-    ----------
-    cell: str
-        表のセルの文字
-
-    Returns
-    ----------
-    values: tuple[str, ...]
-        値の並び (括弧の中の説明の値は除く)
-    """
-    # 説明の括弧の前だけ
-    head = cell.split(" (", 1)[0]
-    values = tuple(re.findall(r"`([^`]+)`", head))
-
-    return values
 
 
 def case_problem(answers: dict, method: str) -> dict:
@@ -182,60 +123,6 @@ def test_frame_values() -> None:
             assert value in choices[axis], (value, axis)
 
 
-def test_frames_match_design() -> None:
-    """
-    文書の 14 の節の表と, コードの表が同じことを確かめる関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    None
-    """
-    # 出力の形ごとの枠 (枠, 役割, 出力の形, 正解の種類, 今の型, 入力,
-    # 条件の入力)
-    rows = design_rows("出力の形ごとの枠")
-    found = {}
-    for name, role, outputs, kinds, skeletons, _, condition in rows:
-        key = codes(name)[0]
-        found[key] = {
-            "label": re.search(r"\((.+)\)", name).group(1),
-            "role": codes(role)[0], "outputs": codes(outputs),
-            "kinds": codes(kinds), "skeletons": codes(skeletons),
-            "condition": condition.startswith("受ける"),
-        }
-    assert found == FRAMES
-
-    # 作り方の部品 (部品, 作り方, 差せる今の型, 中身)
-    rows = design_rows("枠に差せる部品")
-    methods = {codes(row[1]): (None if row[2] == "全ての型"
-                               else codes(row[2]))
-               for row in rows if len(row) == 4}
-    assert methods == {part["methods"]: part["skeletons"]
-                       for part in METHOD_PARTS.values()}
-
-    # 既製の重みを元に学ぶ部品が勧める同梱の例 (入力の種類, タスク, 例)
-    based = {(codes(row[0])[0], codes(row[1])[0]): codes(row[2])[0]
-             for row in rows if len(row) == 3}
-    assert based == BASED_COLUMN_MODEL_EXAMPLES
-
-    # 出力の形の部品 (部品, 枠, 出力の形, 正解の種類, 今の型)
-    parts = {row[0]: (codes(row[1])[0], codes(row[2])[0],
-                      (codes(row[3]) or (None,))[0], codes(row[4]))
-             for row in rows if len(row) == 5}
-    assert parts == OUTPUT_PARTS
-
-    # 無い部品のうち, 答えの値 1 つで止める行の足す先の枠
-    # (初めの行から, 答えの値 1 つで止める部品の数だけ)
-    rows = design_rows("無い部品")[:len(MISSING_PARTS)]
-    missing = {codes(answers)[0]: codes(frame)[0]
-               for frame, _, answers, _, _ in rows}
-    assert missing == {value: part["frame"]
-                       for value, part in MISSING_PARTS.items()}
-
-
 @pytest.mark.parametrize(("answers", "kind"), CASES)
 @pytest.mark.parametrize("method", [item["value"] for item in METHODS])
 def test_method_parts_stop(answers: dict, kind: str, method: str) -> None:
@@ -302,10 +189,10 @@ def test_missing_parts_axes() -> None:
                          for value, part in MISSING_PARTS.items()}
 
 
-def test_bundle_forms_match_design() -> None:
+def test_bundle_forms_cover_types() -> None:
     """
-    今の型ごとの推論パッケージの出力の形と 1 件の出力の大きさが, 文書の
-    「枠をまたいで揃える約束」の表と同じことを確かめる関数
+    今の型ごとの推論パッケージの出力の形の表が, 部品の組 (assembly) を除く
+    全ての今の型を持つことを確かめる関数
 
     Parameters
     ----------
@@ -315,13 +202,4 @@ def test_bundle_forms_match_design() -> None:
     ----------
     None
     """
-    # 括弧の中の説明を除いた値と, 文書の句読点を画面の文にした大きさ
-    rows = design_rows("枠をまたいで揃える約束")
-    found = {}
-    for kind, forms, size in rows:
-        plain = re.sub(r" \([^)]*\)", "", forms)
-        text = size.replace("`", "").replace(", ", "、")
-        found[codes(kind)[0]] = (tuple(re.findall(r"`([^`]+)`", plain)),
-                                 text)
-    assert found == BUNDLE_FORMS
     assert set(BUNDLE_FORMS) == set(SKELETON_TYPES) - {"assembly"}

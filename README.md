@@ -54,7 +54,7 @@ from ml_quest import (
 problem = new_problem("総菜を作る量")
 problem = answer(problem, "issue.owner", "店長")
 problem = answer(problem, "issue.pain", "総菜の廃棄が多く, 夕方には品切れも出る")
-# ... (問いの全ては docs/DESIGN.md の「問題の設定の形」)
+# ...
 
 # 足りない答えと食い違い (error, warning, info)
 for item in check(problem):
@@ -104,7 +104,7 @@ found["key"] == inspect_key(problem)   # 覚えておいた結果が, 今の問�
 COPY_NAME.fullmatch("5a75d2e92f54")    # attach_data が作る, コピー先のサブディレクトリの名前の形 (12 桁の 16 進数)
 ```
 
-課題をリポジトリで既に整理しているなら, リポジトリの直下の `ml-studio/` に問題 1 つにつき YAML を 1 つ置き, 問題の設定のファイルと同じキーで答えを書ける (全てを書かなくてよい). データの場所はリポジトリの直下からの相対パスで書け, 段に型 (`type`) を書けば型の答えが入る. 書き間違えたキーと選択肢に無い値は `check` が warning で知らせる. 約束は docs/DESIGN.md の 2 の節の「リポジトリに置く問題のファイル」.
+課題をリポジトリで既に整理しているなら, リポジトリの直下の `ml-studio/` に問題 1 つにつき YAML を 1 つ置き, 問題の設定のファイルと同じキーで答えを書ける (全てを書かなくてよい). データの場所はリポジトリの直下からの相対パスで書け, 段に型 (`type`) を書けば型の答えが入る. 書き間違えたキーと選択肢に無い値は `check` が warning で知らせる.
 
 ```python
 from ml_quest import list_repository_problems, question_table, read_repository_problem
@@ -115,7 +115,7 @@ problem = read_repository_problem("/work/asr", "asr.yaml")   # ml-studio/ の中
 rows = question_table()   # 手引きに載せる「キー, 問い, 選べる値」の表 (段の問いは ml.parts.N.<名前>)
 ```
 
-損得の値に自信が無ければ, 幅を渡して結論がどう変わるかを見る (値は 1 つずつ変え, 他の値は今のまま). 下の例の `under_cost` と `over_cost` は, 量を決める型の問題の項目 (型ごとの項目は `SENSITIVITY_FIELDS`). 行動の件数と量そのもの (予測が必要) と, 対象を選ぶ型の得は出さない. 次の場合は `ValueError` になる: 意思決定しない問題の設定, 損得と制約に直すべき所がある場合, 幅を渡せない項目, 列で書いた項目, 幅のエラー, 点の数 (`points`) が 2 から 21 の外. エラーメッセージでは, 項目を日本語の名前で書き, キーを添える. 詳しくは [docs/DESIGN.md](docs/DESIGN.md) の 7 節の「損得の値の幅」:
+損得の値に自信が無ければ, 幅を渡して結論がどう変わるかを見る (値は 1 つずつ変え, 他の値は今のまま). 下の例の `under_cost` と `over_cost` は, 量を決める型の問題の項目 (型ごとの項目は `SENSITIVITY_FIELDS`). 行動の件数と量そのもの (予測が必要) と, 対象を選ぶ型の得は出さない. 次の場合は `ValueError` になる: 意思決定しない問題の設定, 損得と制約に直すべき所がある場合, 幅を渡せない項目, 列で書いた項目, 幅のエラー, 点の数 (`points`) が 2 から 21 の外. エラーメッセージでは, 項目を日本語の名前で書き, キーを添える.
 
 ```python
 from ml_quest import SENSITIVITY_FIELDS, decision_sensitivity
@@ -217,7 +217,7 @@ problem = example_problem("総菜を作る量")
 
 確認で見つかった直すべき所 (`error`) のうち, 雛形は組めるものが残っていると, `make_project` は書き出さない. 該当するのは, 問題の設定の `check` が返す成功の基準や損得などの `error` と, 渡したデータの確認 `inspect_data` が返す辞書の `findings` の `error`. 残ったまま書き出すなら, 「それでも書き出す」として `accept_errors=True` を渡す. そのときは, 書き出した時点で残っていた直すべき所の一覧を README の最後に書く. 残っているものは `open_errors(problem)` で分かる. 覚えておいた `inspect_data` の結果を `inspected` に渡せば, 分析し直さない (結果の目印 `key` が今の問題の設定とデータのものでなければ, 求め直す). 損得と制約に直すべき所が残る場合は, 意思決定の既定値を付けずに推論パッケージを作る雛形にする. 書き出した後のレシピの下書き (`recipe_from`) も止まらず, 残っている直すべき所を `notes` に出す. 推論の段階に渡す値 (`handoff`) は, 直すまで作れない. 目的変数が無いなど, 雛形を組めない `error` がある場合は, 指定しても書き出さない. 渡したデータの確認には ML-EDA が必要で, 無ければ「データを読めません」が直すべき所に入る (`ml-quest[data]` で入れると消える).
 
-雛形の学習のスクリプトがモデルの定義に求める, 入力と出力の名前と, 入力の形の最後の次元の大きさ (雛形の約束) は, `model_contract` で読める. モデルの作成の段階は, 定義を保存する前に `check_model_contract` で確認できる. 返すのは, 直す場所 `id` と文. 最後の次元の大きさはデータセットから求めて渡す. キーは, ML-ModelControl に同梱の例で書き換える引数と同じ名前. 約束の無い雛形 (列の予測, 画像の領域と点群, 異常検知の距離に基づく異常スコア) では, `None` と空を返す (詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「雛形の約束」).
+雛形の学習のスクリプトがモデルの定義に求める, 入力と出力の名前と, 入力の形の最後の次元の大きさ (雛形の約束) は, `model_contract` で読める. モデルの作成の段階は, 定義を保存する前に `check_model_contract` で確認できる. 返すのは, 直す場所 `id` と文. 最後の次元の大きさはデータセットから求めて渡す. キーは, ML-ModelControl に同梱の例で書き換える引数と同じ名前. 約束の無い雛形 (列の予測, 画像の領域と点群, 異常検知の距離に基づく異常スコア) では, `None` と空を返す.
 
 ```python
 from ml_quest import check_model_contract, model_contract
@@ -229,7 +229,6 @@ for item in check_model_contract(problem, spec, {"features": 12}):   # spec は 
 
 ## 文書
 
-- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり, 他のリポジトリとの約束 (問題の設定の形とバージョン)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 

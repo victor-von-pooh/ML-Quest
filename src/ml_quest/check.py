@@ -215,7 +215,7 @@ COLUMN_LISTS = ["information.columns", f"{PART}.series_by",
 # 使わない列の問い (information の下. 分からない列と使ってはいけない列)
 UNUSED_KEYS = ("unknown", "forbidden")
 
-# 問いでない項目の場所 (5 節の問題の設定の形にあるもの. 知らない項目に
+# 問いでない項目の場所 (問題の設定の形にあるもの. 知らない項目に
 # しない). data と project は記録の辞書なので中を見ない. ml.parts は段の
 # 並びで, 段の中は PART_KNOWN_KEYS で見る
 RECORD_KEYS = (
@@ -3364,7 +3364,7 @@ def retired_method_message(problem: dict) -> Optional[str]:
     # 規則は使わない出口か比べる相手へ. 既製のモデルは, 列の予測と部品の
     # 組 (文, 時間の区間) なら重みを元に学ぶ作り方へ, 他の型は今書き出せる
     # 一から学習へ案内. 部品の組の既製のモデルは, データの分析の段階の
-    # 前処理の手順で選ぶ (ML-Studio の R36)
+    # 前処理の手順で選ぶ
     method = active_value(problem, f"{PART}.method")
     if method not in RETIRED_METHODS:
         return None

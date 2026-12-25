@@ -26,7 +26,7 @@ PROBLEM_SUFFIXES = (".yaml", ".yml")
 # 問題のファイルの大きさの上限 (バイト. 手で書く問題はこれより十分小さい)
 MAX_PROBLEM_BYTES = 1024 * 1024
 
-# 大きさの上限の文 (DESIGN.md と同じ言い方)
+# 大きさの上限の文
 MAX_PROBLEM_TEXT = "1 MB"
 
 # 作った時刻と直した時刻の項目
