@@ -1,7 +1,6 @@
 # 部品の組で組み立てる学習のスクリプトに差す, 出力の部品と作り方の部品.
-# 部品は, 学習の
-# スクリプトに書き出すコードの文と, 名乗りの値の組として持つ. 部品どうしは
-# 互いを見ず, 骨 (assembly.py) の決まった口と入口だけで受け渡し
+# 部品は, 学習のスクリプトに書き出すコードの文と, 名乗りの値の組として持つ.
+# 部品どうしは互いを見ず, 骨 (assembly.py) の決まった口と入口だけで受け渡し
 from string import Template
 from typing import Any, Optional, cast
 
@@ -5279,7 +5278,7 @@ def text_model_text(stages: dict) -> str:
     return text
 
 
-# 出力の部品. キーは文書の呼び方 (frames.py の OUTPUT_PARTS のキー).
+# 出力の部品. キーは frames.py の OUTPUT_PARTS のキー.
 # id は識別子 (出力の形 1 つに部品が 1 つなら問題の設定の出力の形と同じ
 # 綴り. 音声は雑音の除去と音声合成の 2 つが使うので denoise), frame は枠,
 # role, output,
