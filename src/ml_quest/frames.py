@@ -4,7 +4,7 @@
 # TARGET_KINDS, METHODS) と書き出す型の名前 (SKELETON_TYPES) をそのまま使う
 from typing import Optional
 
-# 出力の形ごとの枠. label は画面や説明に出す呼び方, role は役割, outputs は問題の
+# 出力の形ごとの枠. label は枠の日本語の呼び方, role は役割, outputs は問題の
 # 設定の出力の形, kinds は正解の種類 (問わない役割は空), skeletons は枠に
 # 入る今の型 (部品の組の型 assembly は, 出力の部品ごとに枠が決まるので
 # どの枠にも入れない), condition は条件の入力 (文, 画像, 表の列) を受けるか
@@ -359,9 +359,9 @@ def missing_part(axis: str, value: object) -> Optional[dict]:
 
 # 今の型の, 推論パッケージの出力の形 (ML-Inference の FORM_NAMES の値) と
 # 1 件の出力の大きさ (推論パッケージが入力 1 件に返す出力の大きさ. 画面の
-# 文). demand の大きさは
-# ML-ModelControl の `ARG_NAMES["levels"]`, table の大きさは, ML-EDA の
-# `ENTRY_KIND_NAMES["row"]` と同じ (依存できないのでテストで確かめる)
+# 文). demand の大きさは ML-ModelControl の `ARG_NAMES["levels"]`,
+# table の大きさは ML-EDA の `ENTRY_KIND_NAMES["row"]` と同じ (依存できない
+# のでテストで確かめる)
 BUNDLE_FORMS = {
     "column": (("class", "value", "distribution", "position"),
                "class はクラスの数の確率、value は正解の列の数、"
