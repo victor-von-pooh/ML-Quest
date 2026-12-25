@@ -196,7 +196,7 @@ def test_denoise_problem_is_assembly(tmp_path: Path) -> None:
     assert [item["name"] for item in contract["inputs"]] == [None]
     assert contract["outputs"][0]["aligned"] is True
     assert contract["outputs"][0]["label"] == "チャンネル数"
-    spec = {"inputs": {"waveform": {"shape": [2, 1, 16000]}},
+    spec = {"inputs": {"x": {"shape": [2, 1, 16000]}},
             "outputs": {"denoised": "add"}}
     assert check_model_contract(problem, spec) == []
 
@@ -387,7 +387,7 @@ def test_denoise_trains(tmp_path: Path) -> None:
 
     # モデルの作成・選定の段階: 勧める例の入力の長さを音声に合わせる
     spec = modelcontrol.load_example(handoff(problem)["model"]["example"])
-    spec["inputs"]["waveform"]["shape"] = [2, 1, int(RATE * LENGTH)]
+    spec["inputs"]["x"]["shape"] = [2, 1, int(RATE * LENGTH)]
     folder = project / "models"
     folder.mkdir(parents=True, exist_ok=True)
     modelcontrol.dump_spec(spec, folder / "model.yaml")
