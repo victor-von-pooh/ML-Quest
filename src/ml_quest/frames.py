@@ -1,12 +1,10 @@
-# 学習のプロジェクトの雛形の, 出力の形ごとの枠と, 枠に差せる部品の表
-# (docs/DESIGN.md の 14 の節の「軸, 枠, 部品」). 書き出せるかの決まり
-# (project_error) は, 作り方の部品と無い部品をこの表から引く. 値は問題の
-# 設定の値 (questions.py の ROLES, OUTPUTS, TARGET_KINDS, METHODS) と
-# 書き出す型の名前 (SKELETON_TYPES) をそのまま使う. 文書の表と同じかは
-# テストで確かめる
+# 学習のプロジェクトの雛形の, 出力の形ごとの枠と, 枠に差せる部品の表.
+# 書き出せるかの決まり (project_error) は, 作り方の部品と無い部品をこの表
+# から引く. 値は問題の設定の値 (questions.py の ROLES, OUTPUTS,
+# TARGET_KINDS, METHODS) と書き出す型の名前 (SKELETON_TYPES) をそのまま使う
 from typing import Optional
 
-# 出力の形ごとの枠. label は文書の呼び方, role は役割, outputs は問題の
+# 出力の形ごとの枠. label は枠の日本語の呼び方, role は役割, outputs は問題の
 # 設定の出力の形, kinds は正解の種類 (問わない役割は空), skeletons は枠に
 # 入る今の型 (部品の組の型 assembly は, 出力の部品ごとに枠が決まるので
 # どの枠にも入れない), condition は条件の入力 (文, 画像, 表の列) を受けるか
@@ -162,7 +160,7 @@ def assembly_output(
 # target.kind, output), 書き出せない理由, 今できる回り道. 回り道の文には
 # 変える答えを全て書く. 正解の種類と出力の形の同じ値は ML-Inference の
 # 出力の形と同じ名前 (ML-Inference に読み方が無く名前だけの形もある).
-# 他の無い部品 (値の組で止まるもの) は文書の表だけに置く. それらが止まる
+# 他の無い部品 (値の組で止まるもの) はこの表に置かない. それらが止まる
 # 所は, 作り方の部品の制限 (METHOD_PARTS), 雛形の約束 (contract.py. 条件の
 # 入力とアイテムの中身), 既製の重みを読む例 (handoff.py の
 # BASED_COLUMN_MODEL_EXAMPLES) にある
@@ -361,9 +359,9 @@ def missing_part(axis: str, value: object) -> Optional[dict]:
 
 # 今の型の, 推論パッケージの出力の形 (ML-Inference の FORM_NAMES の値) と
 # 1 件の出力の大きさ (推論パッケージが入力 1 件に返す出力の大きさ. 画面の
-# 文). 文書の「枠をまたいで揃える約束」の表と同じ. demand の大きさは
-# ML-ModelControl の `ARG_NAMES["levels"]`, table の大きさは, ML-EDA の
-# `ENTRY_KIND_NAMES["row"]` と同じ (依存できないのでテストで確かめる)
+# 文). demand の大きさは ML-ModelControl の `ARG_NAMES["levels"]`,
+# table の大きさは ML-EDA の `ENTRY_KIND_NAMES["row"]` と同じ (依存できない
+# のでテストで確かめる)
 BUNDLE_FORMS = {
     "column": (("class", "value", "distribution", "position"),
                "class はクラスの数の確率、value は正解の列の数、"
