@@ -74,13 +74,19 @@ def decision_sensitivity(
     Returns
     ----------
     result: dict
-        type, rule (決め方の値の名前), base (今の値での結論), fields
-        (項目ごとの点と振れ幅と文), data (損を求めた行と日数), notes
+        type, rule (決め方の値の名前), base (今の値での結論. 決め方の値
+        rule, 件数の上限 limit, データで求めたやり方ごとの損 loss など.
+        持つ鍵は型とデータで変わる. 詳しくは outcome), fields (項目ごとの
+        field, label, points, swing, sentence. points は幅の中の値 value
+        ごとの, base と同じ形の結論), data (損を求めた行と日数), notes
 
     Raises
     ----------
     ValueError
-        意思決定が無いか崩れている, 幅を渡せない項目, 幅のエラー
+        段に分けた問題の場合, 意思決定が無い場合, 意思決定の型が quantity,
+        select, triage のどれでもない場合, 損得と制約に直すところがある
+        場合, 幅を渡せない項目か列の名前で書いた項目に幅を渡した場合, 幅
+        のエラーの場合, 点の数が 2 から 21 の整数でない場合
     """
     # 意思決定と幅の確認
     problem = upgrade_problem(problem)
