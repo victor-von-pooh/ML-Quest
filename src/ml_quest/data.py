@@ -752,7 +752,8 @@ def attach_data(
     path: Union[str, Path]
         データの場所 (絶対パス)
     copy_to: Optional[Union[str, Path]] = None
-        コピー先のディレクトリ (絶対パス. None なら写さない)
+        コピー先のディレクトリ (絶対パス. None なら写さない). コピーごとに
+        名前が COPY_NAME の形のサブディレクトリを作り, その中に写す
     options: Optional[dict] = None
         ML-EDA の load_data に渡す読み方の設定 (区切り文字 sep, 文字
         コード encoding, Excel のシート sheet など. None なら ML-EDA の
@@ -2020,8 +2021,8 @@ def inspect_data(problem: dict) -> Optional[dict]:
     Returns
     ----------
     result: Optional[dict]
-        analyze_data の結果に key を足したもの (データを入れていなければ
-        None)
+        analyze_data の結果 (overview, suggestions, findings, baseline) に
+        key を足したもの (データを入れていなければ None)
     """
     # 分析と, 求めた元のハッシュ値
     require_single(upgrade_problem(problem), "データの候補")
@@ -2163,7 +2164,9 @@ def analyze_data(problem: dict) -> Optional[dict]:
     ----------
     result: Optional[dict]
         overview (行, 列, 種類, 時刻の範囲と間隔, 見本で分析したか),
-        suggestions, findings (データを入れていなければ None)
+        suggestions, findings と, 表のデータを読めたときは baseline (データ
+        で求めた今のやり方の損. baseline_result の値). データを入れて
+        いなければ None
     """
     # 機械学習を使い, データを入れた場合だけ (バージョン 1 は先にバージョン 2 へ移行).
     # 文字でない場所は読まずに確認のエラーで返す

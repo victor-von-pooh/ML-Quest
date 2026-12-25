@@ -349,8 +349,11 @@ def recipe_from(problem: dict) -> dict:
     start: dict
         load (場所, 読み込みの種類と設定. データを入れていなければ None),
         recipe (ML-EDA のレシピの形. ファイルの組の役割では None),
-        export (ファイルの組の書き出しの設定. 列の予測では None),
-        notes (通知の文の並び)
+        export (ML-EDA でファイルの組を書き出す設定. 関数の名前 function,
+        入力と正解のフォルダ inputs と targets, 分割 split, グループ
+        groups, 正解の出どころ origin, 他の引数 options. 列の予測では
+        None), notes (通知の文の並び. 確認の error が残っていれば, その
+        文も)
 
     Raises
     ----------
@@ -1122,7 +1125,8 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     problem: dict
         問題の設定
     recipe: dict
-        ML-EDA のレシピ (ファイルの組の役割では書き出しの設定)
+        ML-EDA のレシピ (ファイルの組の役割では, recipe_from の export と
+        同じ形の書き出しの設定)
 
     Returns
     ----------
