@@ -2021,8 +2021,8 @@ def inspect_data(problem: dict) -> Optional[dict]:
     Returns
     ----------
     result: Optional[dict]
-        analyze_data の結果 (overview, suggestions, findings, baseline) に
-        key を足したもの (データを入れていなければ None)
+        analyze_data の結果に key を足したもの (データを入れていなければ
+        None)
     """
     # 分析と, 求めた元のハッシュ値
     require_single(upgrade_problem(problem), "データの候補")

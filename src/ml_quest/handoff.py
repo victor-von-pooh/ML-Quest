@@ -682,7 +682,7 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
     stages: dict
         data (データの分析), model (モデルの作成. 雛形の名前 example も),
         training (学習・評価. 最良を選ぶ指標 metric, 監視する指標 monitor
-        と向き mode も), inference (推論. ML-Inference の形の意思決定
+        と向き mode も), inference (推論. ML-Inference が読む形の意思決定
         decision と, ガードレール指標 guard も) ごとの値と,
         part (役割の答え), requires (要る機能の名前), needs (段階ごとの
         要否. stage_needs と同じ), policy (方策の
