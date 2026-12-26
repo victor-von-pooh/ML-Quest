@@ -535,7 +535,7 @@ BLOCKING_IDS = {
     "ml.parts.0.policy.fallback_action", "ml.parts.0.policy.safety_key",
     "ml.parts.0.policy.approver", "information.columns",
     "information.known", "information.unknown", "information.forbidden",
-    "data.source", "action.current",
+    "information.text_column", "data.source", "action.current",
     "ml.parts.0.rank.user", "ml.parts.0.rank.item", "ml.parts.0.rank.time",
     "ml.parts.0.rank.reaction", "ml.parts.0.rank.k",
     "ml.parts.0.rank.shown", "ml.parts.0.rank.presentation",

@@ -3,9 +3,10 @@
 テスト
 
 小さな Marian を手元に保存し (ネットワークを使わない), 元の文を 1 ファイル
-1 文で置いたフォルダと正解の文の表 metadata.csv でデータセットを書き
-出して, 既製の重みを全体で微調整する. 判定の表に微調整の前のモデルの行が
-あることと, 推論パッケージの確認までを見る
+1 文で置いたフォルダと正解の文の表 metadata.csv か, 元の文と正解の文を
+並べた 1 つの表でデータセットを書き出して, 既製の重みを全体で微調整する.
+判定の表に微調整の前のモデルの行があることと, 推論パッケージの確認までを
+見る
 """
 
 import copy
@@ -17,11 +18,14 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, attach_data, check_model_contract, example_problem, handoff,
-    make_project, model_contract, project_error, questions, recipe_from,
-    record_project, skeleton_type
+    answer, apply_recipe, attach_data, check, check_model_contract,
+    content_kind_of,
+    example_problem, handoff, inspect_data, make_project, model_contract,
+    project_error, questions, recipe_from, record_project, skeleton_type
 )
-from ml_quest.problem import set_value
+from ml_quest.problem import reading_options, set_value
+from ml_quest.questions import TEXT_COLUMN
+from ml_quest.skeleton import assembly_reason
 
 # 学習の呼び方は他のテストと同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -46,8 +50,11 @@ PAIRS = [
 # 文のファイルの件数
 SENTENCES = 20
 
-# 正解の文の列の名前 (metadata.csv の列)
+# 正解の文の列の名前 (metadata.csv と pairs.csv の列)
 TARGET = "translation"
+
+# 表の中の元の文の列の名前 (pairs.csv の列)
+SOURCE = "source"
 
 
 def save_tiny_marian(root: Path, transformers: object) -> Path:
@@ -143,7 +150,31 @@ def write_sentences(root: Path) -> Path:
     return folder
 
 
-def translate_problem(root: Path) -> dict:
+def write_pairs(root: Path) -> Path:
+    """
+    元の文と正解の文を 1 行に並べた表を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+
+    Returns
+    ----------
+    path: Path
+        pairs.csv (元の文 source, 正解の文 translation, 話者 speaker の列)
+    """
+    lines = [f"{SOURCE},{TARGET},speaker"]
+    for number in range(SENTENCES):
+        source, target = PAIRS[number % len(PAIRS)]
+        lines.append(f"{source},{target},話者{number % 4}")
+    path = root / "pairs.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    return path
+
+
+def translate_problem(root: Path, table: bool = False) -> dict:
     """
     文から文を出す問題の設定を作り, 文のデータを入れる関数
 
@@ -151,6 +182,9 @@ def translate_problem(root: Path) -> dict:
     ----------
     root: Path
         データとコピーを置く場所
+    table: bool = False
+        True なら文のフォルダの代わりに 1 つの表を入れ, 入力の文の列に
+        答える
 
     Returns
     ----------
@@ -159,7 +193,7 @@ def translate_problem(root: Path) -> dict:
         微調整, 指標は cer)
     """
     eda = pytest.importorskip("ml_eda")
-    folder = write_sentences(root)
+    folder = write_pairs(root) if table else write_sentences(root)
     columns = [str(name) for name in eda.load_data(folder).frame.columns]
     problem = example_problem("解約の引き止め")
     for key, value in [
@@ -173,6 +207,7 @@ def translate_problem(root: Path) -> dict:
         ("information.known", [name for name in columns if name != TARGET]),
         ("information.forbidden", []), (f"{PART}.method", "finetune"),
         (f"{PART}.evaluation.metric", "cer"),
+        *([(TEXT_COLUMN, SOURCE)] if table else []),
     ]:
         problem = answer(problem, key, value)
 
@@ -285,11 +320,13 @@ def test_text_pair_needs_content(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 読み込みの名前を替える (点群は文の部品が受けない. 読み込みの無い表は
-    # 文の列が無ければ問わない)
+    # 読み込みの名前を替える (点群は文の部品が受けない. 表のファイルは文と
+    # して読む列を後で選ぶので問う. 読み込みの分からない表は文の列が
+    # 無ければ問わない)
     problem = translate_problem(tmp_path)
     for loader, asked in [("text_lines", True), ("audio_folder", True),
-                          ("image_folder", True), ("pointcloud", False),
+                          ("image_folder", True), ("csv", True),
+                          ("excel", True), ("pointcloud", False),
                           (None, False)]:
         changed = copy.deepcopy(problem)
         set_value(changed, "data.loader", loader)
@@ -305,13 +342,278 @@ def test_text_pair_needs_content(tmp_path: Path) -> None:
         assert target_asked(changed), key
 
 
+def applies_of(problem: dict, key: str) -> bool:
+    """
+    問いが, 今の答えのもとで要るかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+
+    Returns
+    ----------
+    applies: bool
+        questions の applies
+    """
+    applies = next(item["applies"] for item in questions(problem)
+                   if item["id"] == key)
+
+    return applies
+
+
+def test_table_asks_text_column(tmp_path: Path) -> None:
+    """
+    元の文と正解の文を並べた表では, 入力の文の列を問い, 答えるとその列を
+    文として読む設定が受け渡しとレシピの下書きに入ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 答える前は, 目的変数と入力の文の列の両方を問い, 答えるよう案内する.
+    # 短い文なので ML-EDA は文の列と見なさない (それでも問う)
+    problem = translate_problem(tmp_path, table=True)
+    assert problem["data"].get("text_columns") is None
+    waiting = answer(problem, TEXT_COLUMN, None)
+    assert target_asked(waiting) and applies_of(waiting, TEXT_COLUMN)
+    message = project_error(waiting)
+    assert message is not None and "入力の文の列はどれですか" in message
+    reason = assembly_reason(waiting)
+    assert reason is not None and reason[0] == TEXT_COLUMN
+    assert "表の 1 行を 1 件の文として読みます。" in reason[1]
+
+    # データを入れる前は, 表のファイルも使えることを添える
+    empty = answer(waiting, "data.source", None)
+    before = assembly_reason(empty)
+    assert before is not None
+    assert before[1].endswith(
+        "表のファイルも、入れた後に文として読む列を選べば使えます。"
+    )
+
+    # 答えると文の入力になり, 読み方に文の列が入る. 入れたデータの読み方
+    # (data.options) には写さない
+    assert content_kind_of(problem) == "text"
+    assert skeleton_type(problem) == "assembly"
+    assert project_error(problem) is None
+    assert problem["data"].get("options") is None
+    stages = handoff(problem)
+    assert stages["model"]["example"] == "pretrained_text_to_text"
+    assert stages["data"]["source"]["options"] == {"text_column": SOURCE}
+    start = recipe_from(problem)
+    assert start["load"]["options"] == {"text_column": SOURCE}
+    assert start["recipe"]["target"] == TARGET
+
+    # 書き出した README の「データの分析」の手順に, 読み込みに渡す列がある
+    project = tmp_path / "project"
+    make_project(problem, project)
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert f"(読み込みの設定の `text_column`): `{SOURCE}`" in readme
+
+    # 入力の文の列を目的変数に選んだレシピは, 読み込みが入力に使う列として
+    # 断る
+    applied = apply_recipe(problem, {**start["recipe"], "target": SOURCE})
+    assert any(item["level"] == "error" and item["message"].startswith(
+        f"{SOURCE} はデータの読み込みが付けた列"
+    ) for item in applied["conflicts"])
+
+
+def test_role_help_guides_pairs() -> None:
+    """
+    役割の問いの説明が, 訳や要約を対訳のようなデータで学ぶ人を「予測する」に
+    案内することを確かめる関数 (「生成する」では文の雛形を書き出せない)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 訳や要約に触れる文は 1 つで, その文の中で「予測する」を勧める
+    problem = example_problem("解約の引き止め")
+    text = next(item["help"] for item in questions(problem)
+                if item["id"] == f"{PART}.role")
+    found = [part for part in text.split("。") if "訳や要約" in part]
+    assert len(found) == 1
+    assert "「予測する」を選びます" in found[0]
+    assert "「生成する」" not in found[0]
+
+
+def test_table_text_column_dropped(tmp_path: Path) -> None:
+    """
+    正解の種類, 出力の形か読み込みを変えて入力の文の列を問わなくなったら,
+    残った答えで文として読まないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 列の予測, 文を出さない出力, 文のフォルダ, 点群では問わない
+    problem = translate_problem(tmp_path, table=True)
+    for key, value, kind in [(f"{PART}.target.kind", "column", None),
+                             (f"{PART}.output", "class", None),
+                             ("data.loader", "text_lines", "text"),
+                             ("data.loader", "pointcloud", "pointcloud")]:
+        changed = copy.deepcopy(problem)
+        set_value(changed, key, value)
+        assert not applies_of(changed, TEXT_COLUMN), value
+        assert content_kind_of(changed) == kind, value
+        assert reading_options(changed) is None, value
+
+    # 読み込みの設定で文の列を決めた表は, もう決まっているので問わない
+    fixed = copy.deepcopy(problem)
+    set_value(fixed, "data.options", {"text_column": TARGET})
+    assert not applies_of(fixed, TEXT_COLUMN)
+    assert reading_options(fixed) == {"text_column": TARGET}
+
+
+def test_table_text_column_checked(tmp_path: Path) -> None:
+    """
+    入力の文の列が目的変数と同じか, 入れた表に無いときに, 直すよう伝える
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 正しい答えでは確認が無い
+    problem = translate_problem(tmp_path, table=True)
+    assert not [item for item in check(problem) if item["id"] == TEXT_COLUMN]
+
+    # 目的変数と同じ列
+    same = answer(problem, TEXT_COLUMN, TARGET)
+    found = [item for item in check(same) if item["id"] == TEXT_COLUMN]
+    assert [item["level"] for item in found] == ["error"]
+    assert f"同じ列 {TARGET} です。" in found[0]["message"]
+    assert project_error(same) is not None
+
+    # 入れ直した表に無い列 (答えるときも断る)
+    with pytest.raises(ValueError, match="使えるデータの列にありません"):
+        answer(problem, TEXT_COLUMN, "text")
+    moved = copy.deepcopy(problem)
+    set_value(moved, TEXT_COLUMN, "text")
+    found = [item for item in check(moved) if item["id"] == TEXT_COLUMN]
+    assert [item["level"] for item in found] == ["error"]
+    assert "text は使えるデータの列にありません" in found[0]["message"]
+
+
+def test_table_replaced_by_other_names(tmp_path: Path) -> None:
+    """
+    列の名前が違う表に入れ直すと, 古い列のエラーが残ったまま, 答え直す
+    ための候補が出て, 候補で答え直すと文の入力に戻ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 列の名前だけを変えた表に入れ直す
+    problem = translate_problem(tmp_path, table=True)
+    text = Path(problem["data"]["source"]).read_text(encoding="utf-8")
+    other = tmp_path / "renamed.csv"
+    other.write_text(text.replace(f"{SOURCE},{TARGET},speaker", "en,ja,who"),
+                     encoding="utf-8")
+    moved = attach_data(problem, str(other), copy_to=str(tmp_path / "copies"))
+
+    # 無い列は読み方に足さず, 表として読めて, 2 つの問いの候補が出る
+    assert reading_options(moved) is None
+    found = inspect_data(moved)
+    assert found is not None and found["overview"]["columns"] == 3
+    values = {item["id"]: item["values"] for item in found["suggestions"]}
+    names = ["en", "ja", "who"]
+    assert values[f"{PART}.target.column"] == names
+    assert values[TEXT_COLUMN] == names
+    messages = [item["message"] for item in found["findings"]
+                if item["id"] == f"{PART}.target.column"]
+    assert len(messages) == 1 and "候補は出せません" not in messages[0]
+
+    # 古い列は 2 つともエラーのままで, 書き出せない
+    errors = {item["id"]: item["message"] for item in check(moved)
+              if item["level"] == "error"}
+    assert set(errors) == {TEXT_COLUMN, f"{PART}.target.column"}
+    assert errors[TEXT_COLUMN].startswith(
+        f"{SOURCE} は使えるデータの列にありません"
+    )
+    assert errors[f"{PART}.target.column"].startswith(
+        f"{TARGET} は使えるデータの列にありません"
+    )
+    assert project_error(moved) is not None
+
+    # 候補で答え直すと, 文の入力に戻る
+    fixed = answer(answer(moved, f"{PART}.target.column", "ja"),
+                   TEXT_COLUMN, "en")
+    assert reading_options(fixed) == {"text_column": "en"}
+    assert project_error(fixed) is None
+
+
+def test_table_text_suggestions(tmp_path: Path) -> None:
+    """
+    正解が文の問題では, 目的変数と入力の文の列の候補に文字の列を出し, 列の
+    食い違いと漏れの疑いの確認が出ないことと, 概要の列の数に文として読んで
+    増えた列を数えないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 答える前と後. 互いに相手に選んだ列は候補から除く
+    problem = translate_problem(tmp_path, table=True)
+    for data, targets in [
+        (answer(problem, TEXT_COLUMN, None), [SOURCE, TARGET, "speaker"]),
+        (problem, [TARGET, "speaker"]),
+    ]:
+        found = inspect_data(data)
+        assert found is not None and found["overview"]["columns"] == 3
+        values = {item["id"]: item["values"]
+                  for item in found["suggestions"]}
+        assert values[f"{PART}.target.column"] == targets
+        assert values[TEXT_COLUMN] == [SOURCE, "speaker"]
+        ids = {item["id"] for item in found["findings"]}
+        assert not ids & {"information.columns", "information.unknown"}
+
+    # 文のフォルダでは, ファイルの場所の列 (file) を候補にしない
+    folder = inspect_data(translate_problem(tmp_path / "folder"))
+    assert folder is not None
+    values = {item["id"]: item["values"] for item in folder["suggestions"]}
+    assert values[f"{PART}.target.column"] == [TARGET]
+
+
+@pytest.mark.parametrize("table", [False, True])
 def test_translate_finetune_trains(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: bool
 ) -> None:
     """
-    文のフォルダのデータで, 小さな Marian を 2 エポック微調整し, 判定の表と
-    推論パッケージの確認まで通すことを確かめる関数 (ライブラリが無ければ
-    飛ばす. ネットワークを使わない)
+    文のフォルダか 1 つの表のデータで, 小さな Marian を 2 エポック微調整
+    し, 判定の表と推論パッケージの確認まで通すことを確かめる関数
+    (ライブラリが無ければ飛ばす. ネットワークを使わない)
 
     定義の入力は attention_mask を input_ids より先に書き, 学習でも名前で
     渡すことを確かめる. Marian の保存しない決まりの位置の埋め込みは作り
@@ -324,6 +626,8 @@ def test_translate_finetune_trains(
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
         pytest が用意する差し替え
+    table: bool
+        文のフォルダの代わりに, 元の文と正解の文を並べた表を使うか
 
     Returns
     ----------
@@ -339,7 +643,7 @@ def test_translate_finetune_trains(
     saved = save_tiny_marian(tmp_path, transformers)
 
     # 問題の設定の段階: 書き出しとレシピの下書き
-    problem = translate_problem(tmp_path)
+    problem = translate_problem(tmp_path, table)
     project = tmp_path / "project"
     make_project(problem, project)
     start = recipe_from(problem)
@@ -381,9 +685,9 @@ def test_translate_finetune_trains(
     runs = sorted((project / "outputs").glob("*/*/*/train.log"))
     assert len(runs) == 1, done.stdout[-2000:] + done.stderr[-2000:]
     run = runs[0].parent
-    table = json.loads((run / "evaluations/trivial_test.json")
-                       .read_text(encoding="utf-8"))
-    rows = table["rows"] if isinstance(table, dict) else table
+    judged = json.loads((run / "evaluations/trivial_test.json")
+                        .read_text(encoding="utf-8"))
+    rows = judged["rows"] if isinstance(judged, dict) else judged
     kinds = {(row.get("metric"), row["trivial_kind"]) for row in rows}
     assert {(None, "constant"), (None, "before"), ("cer", "constant"),
             ("cer", "before")} <= kinds
@@ -405,14 +709,20 @@ def test_translate_finetune_trains(
     # 禁じる並びの番号 1 つ (詰め物の番号) は, 生成で選ばない番号にする
     assert bundle["procedure"]["options"]["suppress"] == [0]
 
-    # 推論の段階: 新しい文のフォルダを読み, 始まりの番号から生成した番号を
-    # 正解の文の tokenizer で文に戻す (番号の並びのままにしない)
+    # 推論の段階: 新しい文のフォルダか, 正解の列の無い新しい表を読み,
+    # 始まりの番号から生成した番号を正解の文の tokenizer で文に戻す (番号の
+    # 並びのままにしない)
     inference = pytest.importorskip("ml_inference")
-    fresh = tmp_path / "fresh"
-    fresh.mkdir()
-    for number, (source, _) in enumerate(PAIRS[:3]):
-        (fresh / f"{number}.txt").write_text(source + "\n",
-                                             encoding="utf-8")
+    fresh = tmp_path / ("fresh.csv" if table else "fresh")
+    if table:
+        lines = [f"{SOURCE},speaker",
+                 *(f"{source},話者0" for source, _ in PAIRS[:3])]
+        fresh.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    else:
+        fresh.mkdir()
+        for number, (source, _) in enumerate(PAIRS[:3]):
+            (fresh / f"{number}.txt").write_text(source + "\n",
+                                                 encoding="utf-8")
     frame = inference.predict(run / "inference", fresh)
     assert len(frame) == 3
     texts = frame["prediction"].tolist()

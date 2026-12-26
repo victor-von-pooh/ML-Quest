@@ -54,18 +54,42 @@ COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
 CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
                    "audio_folder": "audio", "pointcloud": "pointcloud"}
 
+# 選択肢を入力の種類で絞るときの, 読み込みの名前から決まる入力の種類
+# (1 件の中身で学ぶ種類は CONTENT_LOADERS から決まる. npy と書き出した
+# データセットは中身が決まらないので絞らない)
+INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
+                 "excel": "table", "capture": "capture"}
+
+# 表のファイルの読み込みの名前
+TABLE_FILE_LOADERS = [loader for loader, kind in INPUT_LOADERS.items()
+                      if kind == "table"]
+
 # 型 assembly の文の部品が受ける入力の種類になるデータ (読み込みの名前.
-# 文を受けるなら, 表の中の文の列を文として読む設定と, 文の列を持つ表も).
-# 文の列を持つ表は, 学習に使う列が目的の列でない文の列 1 つだけのとき
-# 文として読む (problem.content_kind_of). その決め方は目的変数の答えに
-# 依り, 目的変数の問いの条件に使うと循環するので, 文の列があるかで見る
+# 文を受けるなら, 表のファイルと, 表の中の文の列を文として読む設定と, 文の
+# 列を持つ表も). 表のファイルは, 入力の文の列 (TEXT_COLUMN) に答えると
+# 文として読む. その列は文の長さで見分けられない (翻訳の短い文は, ML-EDA
+# の型の推定で文と見なされない) ので, 表なら文の列があるかを見ずに問う
 TEXT_PAIR_DATA = [
     {"id": "data.loader",
      "in": [loader for loader, kind in CONTENT_LOADERS.items()
             if kind in ASSEMBLY_PAIRS["文"]["inputs"]]},
-    *([{"id": "data.options.text_column", "filled": True},
+    *([{"id": "data.loader", "in": TABLE_FILE_LOADERS},
+       {"id": "data.options.text_column", "filled": True},
        {"id": "data.text_columns", "filled": True}]
       if "text" in ASSEMBLY_PAIRS["文"]["inputs"] else []),
+]
+
+# 入力の文の列の問いの識別子
+TEXT_COLUMN = "information.text_column"
+
+# 表の 1 列を文として読んで, 正解の文を出す場合だけの問い (読み込みの設定
+# で文の列を決めた表は, もう決まっているので問わない)
+TABLE_TEXT_INPUT = [
+    USES_ML, {"id": f"{PART}.role", "equals": "predict"},
+    {"id": f"{PART}.target.kind", "equals": "text"},
+    {"id": f"{PART}.output", "equals": "text"},
+    {"id": "data.loader", "in": TABLE_FILE_LOADERS},
+    {"none": [{"id": "data.options.text_column", "filled": True}]},
 ]
 
 # 型 assembly の時間の区間の部品が受ける入力の種類になるデータ (読み込みの
@@ -334,12 +358,6 @@ UNITS = [
     {"value": "collection", "label": "集まり (文書の束)"},
     {"value": "window", "label": "まとめる期間"},
 ]
-
-# 選択肢を入力の種類で絞るときの, 読み込みの名前から決まる入力の種類
-# (1 件の中身で学ぶ種類は CONTENT_LOADERS から決まる. npy と書き出した
-# データセットは中身が決まらないので絞らない)
-INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
-                 "excel": "table", "capture": "capture"}
 
 # 入力の種類の名前 (選択肢が入れたデータに合わないときの文に使う)
 INPUT_NAMES = {"table": "表", "image": "画像", "text": "文",
@@ -1210,8 +1228,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": USES_ML, "choices": ROLES,
      "title": "機械学習はどの役割を担いますか",
      "help": "課題から見た、機械学習の最後の出力。正解が 1 つに決まるなら"
-             "「予測する」(訳や要約のように多くの答えが許されるなら「生成する」)"
-             "。時間のかかる今の処理を速くするなら、「予測する」か「生成する」を"
+             "「予測する」、文章の下書きや画像のように 1 つに決まらない中身を"
+             "作るなら「生成する」です。訳や要約は多くの答えが許されますが、"
+             "元の文と正解の文の組 (対訳など) で学ぶなら「予測する」を選びます。"
+             "時間のかかる今の処理を速くするなら、「予測する」か「生成する」を"
              "選び、正解の出どころを今の処理の出力にします。画像や指示の文"
              "を見てアームなどの動作を決めるなら「観測から動作を決める」です"
              "。ただし雛形はまだ無く、書き出すときは回り道を案内します。環境を"
@@ -1619,6 +1639,14 @@ QUESTIONS: list[dict[str, Any]] = [
              "決まり。1 mm の差が分かる精度が必要です。"},
 
     # 6. 使える情報
+    {"id": TEXT_COLUMN, "section": 6, "kind": "column",
+     "required": True, "when": TABLE_TEXT_INPUT,
+     "title": "入力の文の列はどれですか",
+     "help": "モデルに読ませる文の列。表の 1 行を 1 件の文として読みます。"
+             "翻訳なら原文の列、要約なら元の文章の列です。ほかの列は学習に"
+             "使いません。ただし、話者の列などは、データの分析で、同じ話者の"
+             "文が学習用とテスト用の両方に入らないように分けるときに使えます"
+             "。推論でも、同じ名前の列を持つ表を渡します。"},
     {"id": "information.known", "section": 6, "kind": "columns",
      "required": True, "when": [*COLUMN_TARGET, {"none": CONTENT_DATA}],
      "title": "予測の時点で分かっている列はどれですか",

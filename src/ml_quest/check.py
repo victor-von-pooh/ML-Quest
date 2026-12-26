@@ -20,13 +20,13 @@ from ml_quest.problem import (
     metric_recorded, upgrade_problem, version_message
 )
 from ml_quest.questions import (
-    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID, COLLECTS, CONSUMERS,
     COORDINATE_FRAMES,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
-    TERMS_PARTICLES, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
+    TERMS_PARTICLES, TEXT_COLUMN, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
     UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 from ml_quest.types import MANUAL, TYPES_BY_VALUE
@@ -919,6 +919,48 @@ def check_source(problem: dict) -> list[dict]:
     return found
 
 
+def check_text_column(problem: dict) -> list[dict]:
+    """
+    表の 1 列を文として読む問題で, 入力の文の列と目的変数が, 使えるデータの
+    列にあり, 同じ列でないかを確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (表に無い列か, 2 つが同じ列なら error)
+    """
+    # 列の予測の問題の目的変数は check_columns が確かめる
+    found: list[dict] = []
+    if not applies(problem, BY_ID[TEXT_COLUMN]):
+        return found
+
+    # 使えるデータの列は, 正解が文の問題では問わない (データを入れたときに
+    # 決まる) ので, 問いが要るかを見ずに読む
+    columns = get_value(problem, "information.columns") or []
+    column = active_value(problem, TEXT_COLUMN)
+    target = active_value(problem, f"{PART}.target.column")
+    for key, name in ((TEXT_COLUMN, column),
+                      (f"{PART}.target.column", target)):
+        if name and columns and name not in columns:
+            found.append(finding("error", key,
+                                 f"{name} は使えるデータの列にありません"))
+
+    # 正解の文をそのまま入力にすると, 学ぶことが無い
+    if not found and column and column == target:
+        found.append(finding(
+            "error", TEXT_COLUMN,
+            f"入力の文の列と目的変数が、同じ列 {target} です。入力には、"
+            "モデルに読ませる元の文の列を選んでください。"
+        ))
+
+    return found
+
+
 def check_columns(problem: dict) -> list[dict]:
     """
     答えた列の名前が, 使えるデータの列にあるかを確かめる関数
@@ -1760,6 +1802,7 @@ def answer_findings(problem: dict) -> list[dict]:
             found += check_unit(problem)
             found += check_information(problem)
             found += check_decision(problem)
+        found += check_text_column(problem)
         if is_rank_part(problem):
             found += check_rank(problem)
         if is_group_part(problem):
