@@ -48,7 +48,7 @@ from ml_quest.problem import (
     dataset_answer_version, get_value, load_problem, metric_better,
     metric_figures, metric_note, metric_range, metric_recorded,
     new_problem,
-    questions, read_columns, save_problem, upgrade_problem
+    questions, read_columns, save_problem, section_titles, upgrade_problem
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASELINE_TYPES, COORDINATE_FRAMES,
@@ -135,7 +135,8 @@ __all__ = [
     "rank_encoding", "read_columns", "read_repository_problem",
     "recipe_decoding", "recipe_from", "recipe_model_example", "record_project",
     "remove_part",
-    "required_features", "resolve_choice", "save_problem", "skeleton_type",
+    "required_features", "resolve_choice", "save_problem", "section_titles",
+    "skeleton_type",
     "stage_needs", "table_encoding", "upgrade_problem", "verb_of",
     "LEFT_OUT_NAMES", "MEASURE_METHOD_NAMES", "METRIC_FORMS",
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",

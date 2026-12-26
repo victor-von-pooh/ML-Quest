@@ -190,11 +190,12 @@ def test_current_practice(tmp_path: Path) -> None:
         f"{found['baseline']['per_30_days']:.0f}"
     ]
 
-    # 指標を聞かない課題では, 損は求めても今の値の候補にしない (残って
-    # いる前の指標の単位も見ない)
+    # 損得と指標を聞かない課題では, 前に答えた損得が残っていても損を
+    # 求めず, 指標の今の値の候補にもしない
     for kind in ("build", "learn"):
         found = inspect_data(answer(daily, "issue.kind", kind))
-        assert found["baseline"]["total"] > 0
+        assert found["baseline"]["reason"] == (
+            "今のやり方は、学習の結果と比べる相手に使います。")
         assert "issue.kpi.current" not in {
             s["id"] for s in found["suggestions"]}
     # 平均は ML-EDA と同じく, ウィンドウに値が 1 つでもあれば求める
@@ -539,7 +540,8 @@ BLOCKING_IDS = {
     "ml.parts.0.horizon", "ml.parts.0.autonomous", "ml.parts.0.ros2",
     "ml.parts.0.collect", "ml.parts.0.simulator", "ml.parts.0.env_id",
     "ml.parts.0.evaluation.metric", "ml.parts.0.evaluation.name",
-    "ml.parts.0.evaluation.better", "ml.parts.0.policy.action_limits",
+    "ml.parts.0.evaluation.better", "ml.parts.0.evaluation.tolerance",
+    "ml.parts.0.policy.action_limits",
     "ml.parts.0.policy.stop", "ml.parts.0.policy.fallback",
     "ml.parts.0.policy.fallback_action", "ml.parts.0.policy.safety_key",
     "ml.parts.0.policy.approver", "information.columns",

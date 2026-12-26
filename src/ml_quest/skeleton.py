@@ -70,7 +70,7 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     active_value, applies, content_kind_of, data_location, get_value,
-    questions, set_value, upgrade_problem
+    questions, set_value, skips_payoff, upgrade_problem
 )
 from ml_quest.rank_skeleton import (
     RANK_DATASET, RANK_LIBRARIES, rank_config, rank_name, rank_readme,
@@ -82,7 +82,7 @@ from ml_quest.table_skeleton import (
 from ml_quest.questions import (
     BY_ID, INPUT_NAMES, METHODS, METRIC_NAMES, METRIC_TITLES, METRICS,
     OUTPUTS, PART, ROLES, SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES,
-    TEXT_COLUMN
+    TEXT_COLUMN, TOLERANCE
 )
 from ml_quest.terms import negate, verb_of
 from ml_quest.theme import without_theme
@@ -4195,6 +4195,31 @@ def regression_metric(metric: str) -> tuple[str, str, str, str]:
     return found
 
 
+def tolerance_of(problem: dict) -> Any:
+    """
+    許容範囲に入った割合で使う, 成功とみなすずれの上限を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    tolerance: Any
+        位置を決めて動かす型の tolerance. 損得を聞かない課題では, 指標の
+        問いの答え (答えていなければ None)
+    """
+    # 損得を聞かない課題だけの問いの答えを先に読む (2 つの問いはどちらか
+    # 片方しか聞かない)
+    tolerance = active_value(problem, TOLERANCE)
+    decision = active_value(problem, "action.decision")
+    if tolerance is None and isinstance(decision, dict):
+        tolerance = decision.get("tolerance")
+
+    return tolerance
+
+
 def position_lines(problem: dict, metric: str, indent: str) -> str:
     """
     位置の指標の式の前に置く, 距離 (distance) と許容範囲に入ったか
@@ -4203,7 +4228,7 @@ def position_lines(problem: dict, metric: str, indent: str) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (許容範囲に入った割合なら action.decision.tolerance を
+        問題の設定 (許容範囲に入った割合なら, 成功とみなすずれの上限を
         読む. 書き出せる問題では正の数)
     metric: str
         最良を選ぶ指標 (受け渡しの training.metric)
@@ -4220,8 +4245,7 @@ def position_lines(problem: dict, metric: str, indent: str) -> str:
     if metric in ("position_error", "within_tolerance"):
         lines = POSITION_DISTANCE.format(indent=indent)
     if metric == "within_tolerance":
-        decision = active_value(problem, "action.decision")
-        tolerance = float(decision["tolerance"])
+        tolerance = float(tolerance_of(problem))
         lines += POSITION_INSIDE.format(indent=indent,
                                         tolerance=repr(tolerance))
 
@@ -4668,8 +4692,7 @@ def project_readme(
         f"検証用の `{stages['training']['monitor']}` が最も良いモデルを選ぶ. "
         + TRIVIAL_SENTENCE + compare,
         "4. **推論**: 実験の中の `inference/` を登録する. "
-        + (f"意思決定の既定値は付けない {DROPPED_FIX}" if dropped else
-           "意思決定の既定値は問題の損得と制約")
+        + default_decision_text(problem, dropped)
         + (f". 予測するのは, 決める時点の行から {horizon} 期先の値"
            if horizon else ""),
         "", "`train.py` は出発点なので, 問題に合わせて書き足す. 問題を変えた"
@@ -4762,6 +4785,34 @@ def based_lines(problem: dict) -> list[str]:
         )
 
     return lines
+
+
+def default_decision_text(problem: dict, dropped: bool) -> str:
+    """
+    README の推論の手順に書く, 推論パッケージの意思決定の既定値の文を作る
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    dropped: bool
+        損得と制約に直すところが残り, 既定値を付けないか
+
+    Returns
+    ----------
+    text: str
+        既定値が何かか, 付けないことと理由
+    """
+    if dropped:
+        text = f"意思決定の既定値は付けない {DROPPED_FIX}"
+    elif skips_payoff(problem):
+        text = ("意思決定の既定値は付けない (この種類の課題では損得を聞か"
+                "ないため)")
+    else:
+        text = "意思決定の既定値は問題の損得と制約"
+
+    return text
 
 
 def content_text(
@@ -5068,15 +5119,24 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
 
     # 許容範囲に入った割合は, 成功とみなすずれの上限を数で学習の
     # スクリプトに書くので, 上限が正の数でないと組めない
-    decision = active_value(problem, "action.decision")
-    tolerance = (decision.get("tolerance") if isinstance(decision, dict)
-                 else None)
+    tolerance = tolerance_of(problem)
     if active_value(problem, f"{PART}.evaluation.metric") == (
         "within_tolerance"
     ) and not (is_finite_number(tolerance) and tolerance > 0):
-        reason = ("action.decision",
-                  "許容範囲に入った割合を学習で数えるには、成功とみなすずれの"
-                  "上限 (tolerance) を座標と同じ単位の正の数で書いてください。")
+        if applies(problem, BY_ID["action.decision"]):
+            reason = ("action.decision",
+                      "許容範囲に入った割合を学習で数えるには、成功とみなす"
+                      "ずれの上限 (tolerance) を座標と同じ単位の正の数で"
+                      "書いてください。")
+        elif applies(problem, BY_ID[TOLERANCE]):
+            reason = (TOLERANCE,
+                      "許容範囲に入った割合を学習で数えるには、成功とみなす"
+                      "ずれの上限を座標と同じ単位の正の数で書いてください。")
+        else:
+            reason = (f"{PART}.evaluation.metric",
+                      "許容範囲に入った割合は、出力の形が「座標」の回帰で"
+                      "だけ選べます。最良を選ぶ指標か、出力の形を選び直して"
+                      "ください。")
         return reason
 
     # 作り方の部品を差せる型だけ (既製の重みを元に学ぶ部品は列の予測

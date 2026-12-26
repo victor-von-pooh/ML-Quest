@@ -416,6 +416,56 @@ def test_uplift_example_spec(tmp_path: Path) -> None:
     assert len(list((project / "outputs").glob("*/*/*/train.log"))) == 1
 
 
+def test_uplift_without_budget(tmp_path: Path) -> None:
+    """
+    配る数の上限を聞かない課題でも, 学習から推論パッケージまで通り,
+    推論のときに上限を渡せば配る相手が決まることを確かめる関数 (PyTorch
+    と段階のライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # データから何かを知る課題 (前に答えた上限は残ったまま)
+    for name in ("torch", "ml_eda", "ml_found"):
+        pytest.importorskip(name)
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    inference = pytest.importorskip("ml_inference")
+    source = write_log(tmp_path / "raw")
+    problem = attach_data(uplift_problem(), str(source),
+                          copy_to=str(tmp_path / "copies"))
+    problem = answer(problem, "issue.kind", "learn")
+    project = tmp_path / "project"
+    make_project(problem, project)
+    export_log(problem, project)
+    spec = modelcontrol.load_example("tabular_uplift")
+    spec["inputs"]["x"]["shape"] = [8, 2]
+    for node in ("treated1", "control1"):
+        spec["nodes"][node]["params"]["in_features"] = 2
+    place = project / "models" / "model.yaml"
+    place.parent.mkdir(parents=True, exist_ok=True)
+    place.write_text(yaml.safe_dump(spec, allow_unicode=True),
+                     encoding="utf-8")
+    done = run_script(project, tuple(SHORT))
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = only_run(project)
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert "配る数の上限: 無し" in log and "(配る数の上限 無し)" in log
+
+    # 既定の判断は無く, 上限を渡したときだけ配る相手を選ぶ
+    bundle = inference.load_bundle(run / "inference")
+    assert bundle.info["decision"] is None
+    assert "action" not in inference.infer(bundle, source)["frame"]
+    result = inference.infer(bundle, source,
+                             decision={"type": "treat", "budget": 50})
+    assert 0 < int(result["frame"]["action"].sum()) <= 50
+
+
 def check_inference(
     run: Path, source: Path, learner: str = "t_learner"
 ) -> None:

@@ -17,18 +17,18 @@ from ml_quest.problem import (
     PART_TYPE,
     active_value, applies, choice_fits, closed, content_kind_of, get_value,
     input_fits, input_kind_of, is_answered, is_part_item, metric_range,
-    metric_recorded, upgrade_problem, version_message, worded
+    metric_recorded, upgrade_problem, used_value, version_message, worded
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID, COLLECTS, CONSUMERS,
-    COORDINATE_FRAMES,
+    COORDINATE_FRAMES, DECIDES,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, ISSUE_KINDS,
-    METHODS, METRICS,
+    KINDS_WITHOUT_DECISION, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
-    TERMS_PARTICLES, TEXT_COLUMN, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
-    UPLIFT_OUTCOMES, V1_METRICS, VARIED
+    TERMS_PARTICLES, TEXT_COLUMN, TOLERANCE, UNITS, UPLIFT_ASSIGNED,
+    UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 from ml_quest.types import MANUAL, TYPES_BY_VALUE
 from ml_quest.verdict import spaced
@@ -609,21 +609,25 @@ def check_issue(problem: dict) -> list[dict]:
                 "を決めてください"
             ))
 
-    # 作る課題と知る課題に, 行動の損得がある食い違い (種類を後から変えると,
-    # 損得は残り, 損得と一緒に使うガードレール指標だけが使われなくなる)
-    decision = active_value(problem, "action.decision")
+    # 作る課題と知る課題では使わない, 前に答えた行動の損得 (書いた答えが
+    # 結論に出ない理由を伝える. 損得の問いは画面に無いので, 場所は課題の
+    # 種類)
+    decision = get_value(problem, "action.decision")
     kind = decision.get("type") if isinstance(decision, dict) else None
     label = {item["value"]: item["label"].split(" (")[0]
              for item in ISSUE_KINDS}
     chosen = get_value(problem, "issue.kind")
-    if chosen in ("build", "learn") and isinstance(kind, str) and (
-        kind in GUARD_COUNTS
+    if chosen in KINDS_WITHOUT_DECISION and kind not in (None, "none") and (
+        not applies(problem, BY_ID["action.decision"])
+    ) and applies(
+        {**problem, "issue": {**problem["issue"], "kind": "decide"}},
+        BY_ID["action.decision"]
     ):
         found.append(finding(
-            "warning", "issue.kind",
-            f"「{label[chosen]}」課題なのに、7 の節に行動の損得が書かれています。"
-            f"行動を決めるなら、「{label['decide']}」を選んでください。"
-            "決めないなら、7 の節で「意思決定しない」を選んでください"
+            "info", "issue.kind",
+            f"前に答えた行動の損得と制約は、「{label[chosen]}」課題では"
+            "使いません。"
+            f"使うなら、「{label['decide']}」を選んでください"
         ))
 
     # 機械学習で手伝う手と, 使うかの答えの食い違い
@@ -753,7 +757,7 @@ def target_findings(problem: dict) -> list[dict]:
     # 意思決定は「意思決定しない」だけ (複数の値で判断する形は決まって
     # いない). 位置を決めて動かす型は, 座標の列 (x, y など) をまとめた
     # ずれで判断し, 推論の受け渡しにも渡さないので, 他の正解の列でも選べる
-    kind = get_value(problem, "action.decision.type")
+    kind = used_value(problem, "action.decision.type")
     if kind not in (None, "none") and not (kind == "move" and extra):
         found.append(finding(
             "error", key,
@@ -1533,6 +1537,15 @@ def check_evaluation(problem: dict) -> list[dict]:
             "(書き出すプロジェクトの README と config に残すため)"
         ))
     found += other_metric_findings(problem)
+    tolerance = active_value(problem, TOLERANCE)
+    if tolerance is not None and not (
+        is_finite(tolerance) and tolerance > 0
+    ):
+        found.append(finding(
+            "error", TOLERANCE,
+            f"{DECISION_FIELD_NAMES['tolerance']}は、座標と同じ単位の正の"
+            "数で書いてください"
+        ))
     found += reported_range(
         metric, active_value(problem, f"{PART}.evaluation.current"), problem
     )
@@ -3629,7 +3642,16 @@ def check_consumer(problem: dict) -> list[dict]:
     consumer = active_value(problem, f"{PART}.consumer")
     decision = active_value(problem, "action.decision") or {}
     kind = decision.get("type") if isinstance(decision, dict) else None
-    if consumer == "rule" and kind == "none":
+    if consumer == "rule" and not applies(problem, {"when": DECIDES}):
+        # 種類を変える前の古い答え (選択肢には出ない)
+        decide = ISSUE_KINDS[0]["label"].split(" (")[0]
+        found.append(finding(
+            "warning", f"{PART}.consumer",
+            "使い道の「決まりで自動に決める」を選べるのは、"
+            f"「{decide}」課題だけです。使い道か、課題の種類を選び直して"
+            "ください"
+        ))
+    elif consumer == "rule" and kind == "none":
         found.append(finding(
             "warning", "action.decision",
             "予測を決まりで自動に決めるのに、意思決定が「しない」です。"
@@ -3719,7 +3741,7 @@ def check_guard_counted(problem: dict, line: Any) -> list[dict]:
     counted = active_value(problem, "issue.guard.counted")
     if not isinstance(counted, str) or counted == NOT_COUNTED:
         return found
-    kind = get_value(problem, "action.decision.type")
+    kind = used_value(problem, "action.decision.type")
     counts = GUARD_COUNTS.get(kind, {}) if isinstance(kind, str) else {}
     if counted not in counts:
         found.append(finding(

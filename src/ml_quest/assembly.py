@@ -24,9 +24,9 @@ from ml_quest.questions import PART
 from ml_quest.skeleton import (
     BASED_CONTENT_INPUTS, CONTENT_INPUTS, DECISION_LOG, DROPPED_FIX,
     DROPPED_TODO, EXPERIMENT, FEED, INPUTS_LOG, TRIVIAL_METRIC_NAMES,
-    config_text, content_text, data_errors, errors_message, errors_section,
-    is_decision_id, literal, metric_constants, method_label, process_task,
-    project_check, spaced_name
+    config_text, content_text, data_errors, default_decision_text,
+    errors_message, errors_section, is_decision_id, literal,
+    metric_constants, method_label, process_task, project_check, spaced_name
 )
 from ml_quest.theme import without_theme
 
@@ -1192,8 +1192,7 @@ def assembly_readme(
          "`evaluations/trivial_test.json` (無ければ `trivial_valid.json`) "
          "に書く"),
         "4. **推論**: 実験の中の `inference/` を登録する. "
-        + (f"意思決定の既定値は付けない {DROPPED_FIX}" if dropped else
-           "意思決定の既定値は問題の損得と制約"),
+        + default_decision_text(problem, dropped),
         "",
     ]
     text = "\n".join(lines)

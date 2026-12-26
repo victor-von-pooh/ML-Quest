@@ -200,35 +200,6 @@ def test_old_answers_are_not_used(kind: str) -> None:
     assert describe(answer(problem, "issue.kind", "decide")) == describe(base)
 
 
-@pytest.mark.parametrize("kind", list(PAINS))
-def test_decision_does_not_match_kind(kind: str) -> None:
-    """
-    作る課題と知る課題に行動の損得があれば見直しを出し, 意思決定しないなら
-    出さないことを確かめる関数
-
-    Parameters
-    ----------
-    kind: str
-        課題の種類
-
-    Returns
-    ----------
-    None
-    """
-    # 損得が残っていれば見直し (書き出しは止めない)
-    base = example_problem("総菜を作る量")
-    problem = answer(base, "issue.kind", kind)
-    found = [item for item in check(problem) if item["id"] == "issue.kind"]
-    assert [item["level"] for item in found] == ["warning"]
-    assert "使って何かを決める" in found[0]["message"]
-    assert not [item for item in check(problem) if item["level"] == "error"]
-
-    # 意思決定しないか, 使って何かを決める課題なら出さない
-    for fine in (answer(problem, "action.decision", {"type": "none"}), base):
-        assert not [item for item in check(fine)
-                    if item["id"] == "issue.kind"]
-
-
 def test_make_project_without_front_answers(tmp_path: Path) -> None:
     """
     作る課題は, 前半の 1 問だけで学習のプロジェクトを書き出せることを

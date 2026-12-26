@@ -19,6 +19,7 @@ from ml_quest import (
     recipe_from, record_project
 )
 from ml_quest.frames import missing_part
+from ml_quest.questions import TOLERANCE
 from ml_quest.skeleton import UNWRITTEN
 
 # 学習の呼び方は, 他の骨組みのテストと同じ
@@ -72,7 +73,9 @@ def write_placements(root: Path) -> Path:
     return path
 
 
-def placement_answers(problem: dict, metric: str) -> dict:
+def placement_answers(
+    problem: dict, metric: str, kind: str = "decide"
+) -> dict:
     """
     問題の設定に, 座標の列 x, y を出力の形が座標の回帰で当てる答えを
     入れる関数
@@ -83,6 +86,9 @@ def placement_answers(problem: dict, metric: str) -> dict:
         列の予測の問題の設定
     metric: str
         最良を選ぶ指標
+    kind: str = "decide"
+        課題の種類 (decide の他では損得を聞かないので, ずれの上限は指標の
+        問いに答える)
 
     Returns
     ----------
@@ -90,6 +96,9 @@ def placement_answers(problem: dict, metric: str) -> dict:
         答えを入れた問題の設定
     """
     # 表の列, 回り道の答え (表の列, 座標, 回帰), 位置を決めて動かす型
+    problem = answer(problem, "issue.kind", kind)
+    decides = kind == "decide"
+    tolerance = 0.05 if metric == "within_tolerance" and not decides else None
     for key, value in (
         ("information.columns", list(COLUMNS)),
         (f"{PART}.target.kind", "column"), (f"{PART}.output", "position"),
@@ -98,9 +107,9 @@ def placement_answers(problem: dict, metric: str) -> dict:
         ("information.known", ["object_x", "object_y", "direction"]),
         ("information.forbidden", ["pick_id"]),
         ("action.decision", {"type": "move", "tolerance": 0.05,
-                             "failure_cost": 300}),
+                             "failure_cost": 300} if decides else None),
         (f"{PART}.target.frame", "normalized"),
-        (f"{PART}.evaluation.metric", metric),
+        (f"{PART}.evaluation.metric", metric), (TOLERANCE, tolerance),
     ):
         problem = answer(problem, key, value)
 
@@ -202,8 +211,13 @@ def test_other_decisions_stop_with_extra() -> None:
     assert messages[0].startswith("正解が複数のときは")
 
 
-@pytest.mark.parametrize("metric", POSITION_METRICS)
-def test_column_position_trains(tmp_path: Path, metric: str) -> None:
+@pytest.mark.parametrize("metric, kind", [
+    ("position_error", "decide"), ("within_tolerance", "decide"),
+    ("within_tolerance", "build"),
+])
+def test_column_position_trains(
+    tmp_path: Path, metric: str, kind: str
+) -> None:
     """
     座標の列 x, y を当てる雛形を書き出して 1 エポック学習し, 位置の指標を
     記録して, 推論パッケージの出力の形が座標になることを確かめる関数
@@ -215,6 +229,8 @@ def test_column_position_trains(tmp_path: Path, metric: str) -> None:
         一時ディレクトリ
     metric: str
         最良を選ぶ指標
+    kind: str
+        課題の種類
 
     Returns
     ----------
@@ -227,7 +243,7 @@ def test_column_position_trains(tmp_path: Path, metric: str) -> None:
     problem = attach_data(example_problem("解約の引き止め"),
                           str(write_placements(tmp_path)),
                           copy_to=str(tmp_path / "copies"))
-    problem = placement_answers(problem, metric)
+    problem = placement_answers(problem, metric, kind)
     assert project_error(problem) is None
     project = tmp_path / "project"
     make_project(problem, project)

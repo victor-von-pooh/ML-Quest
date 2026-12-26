@@ -22,7 +22,7 @@ from ml_quest.check import (
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, data_location, get_value,
-    reading_options, set_value, upgrade_problem
+    reading_options, set_value, skips_payoff, upgrade_problem
 )
 from ml_quest.questions import BY_ID, FILE_ID_COLUMNS, PART, TEXT_COLUMN
 
@@ -1979,8 +1979,13 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     if not target or target not in frame.columns:
         reason = "目的変数がデータに無いので、今のやり方の損は求めません。"
     elif kind == "none":
-        reason = ("意思決定しないので、今のやり方の損は求めません (学習の"
-                  "結果と比べる相手には使います)。")
+        # 損得を聞かない課題では, 損には触れない
+        reason = (
+            "今のやり方は、学習の結果と比べる相手に使います。"
+            if skips_payoff(problem) else
+            "意思決定しないので、今のやり方の損は求めません (学習の結果と"
+            "比べる相手には使います)。"
+        )
     elif kind == "select":
         reason = ("対象を選ぶ行動は行動した行の結果が行動の後の値なので、"
                   "今のやり方の得は求めません (試して確かめます)。")
@@ -2324,7 +2329,8 @@ def analyze_data(problem: dict) -> Optional[dict]:
     findings = data_findings(problem, profiled, data, note, suggestions)
 
     # 今のやり方の損 (指標の単位がお金か, まだ書いていなければ, 指標の
-    # 今の値の候補にも)
+    # 今の値の候補にも. 指標を聞かない課題では損を求めないので,
+    # 候補も出ない)
     baseline = baseline_result(problem, data)
     if baseline is not None and "reason" in baseline:
         findings.append(finding("info", "action.current",
@@ -2332,10 +2338,8 @@ def analyze_data(problem: dict) -> Optional[dict]:
     elif baseline is not None:
         findings.append(finding("info", "action.current",
                                 baseline["sentence"]))
-        # 指標を聞かない課題 (作る課題と知る課題) では候補を出さない
         unit = str(active_value(problem, "issue.kpi.unit") or "")
-        asked = applies(problem, BY_ID["issue.kpi.current"])
-        if asked and (not unit or "円" in unit):
+        if not unit or "円" in unit:
             monthly = baseline["per_30_days"] is not None
             value = baseline["per_30_days"] if monthly else baseline["total"]
             suggestions.append(suggestion(
