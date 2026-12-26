@@ -2,9 +2,10 @@ import copy
 
 import pytest
 from ml_quest import (
-    answer_version, check, dataset_answer_version, evaluation_version,
-    example_problem, inspect_key, make_project, load_problem, save_problem,
-    theme_of, with_theme, without_theme
+    add_part, answer_version, check, dataset_answer_version,
+    evaluation_version, example_problem, inspect_key, load_problem,
+    make_project, merge_part, part_problem, save_problem, theme_of,
+    with_theme, without_theme
 )
 from ml_quest.repository import problem_from
 
@@ -116,6 +117,32 @@ def test_theme_not_copied(tmp_path) -> None:
     assert "theme" not in problem_from(problem, tmp_path, "problem.yaml")
 
 
+def test_theme_stays_with_final_part() -> None:
+    """
+    段に分けた問題で, 途中の段に写しを渡さず, 段を戻しても写しが残ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    single = themed()
+    copied = without_theme(part_problem(single, 0))
+    assert merge_part(single, 0, copied)["theme"] == single["theme"]
+    chained = add_part(single, "前の予測")
+    names = [part["id"] for part in chained["ml"]["parts"]]
+    kept = [name for name in names
+            if "theme" in part_problem(chained, name)]
+    assert len(names) == 2 and len(kept) == 1
+    for name in names:
+        copied = without_theme(part_problem(chained, name))
+        assert merge_part(chained, name, copied)["theme"] == single["theme"]
+
+
 def test_theme_does_not_reinspect() -> None:
     """
     テーマを写しても, データの候補を求め直さないことを確かめる関数
@@ -148,6 +175,16 @@ def test_evaluation_version() -> None:
     version = evaluation_version(EVALUATION)
     assert evaluation_version({**EVALUATION, "name": "別の名前"}) == version
     assert evaluation_version({**EVALUATION, "id": "e2"}) == version
+    guards = [{"name": "cer", "better": "lower", "line": 0.1},
+              {"name": "rmse", "better": "lower", "line": 5}]
+    assert evaluation_version({**EVALUATION, "guards": guards}) == (
+        evaluation_version({**EVALUATION, "guards": guards[::-1]})
+    )
+    bare = {key: value for key, value in EVALUATION.items()
+            if key != "guards"}
+    assert evaluation_version(bare) == evaluation_version(
+        {**bare, "guards": None}
+    ) == evaluation_version({**bare, "guards": []})
     for changed in (
         {"method": "moving"}, {"guards": []},
         {"metric": {"name": "rmse", "better": "lower"}},
@@ -158,11 +195,16 @@ def test_evaluation_version() -> None:
 
 @pytest.mark.parametrize("place, value", [
     ("question", {**QUESTION, "kind": "other"}),
+    ("question", {**QUESTION, "kind": ["usable"]}),
     ("question", {**QUESTION, "text": " "}),
     ("question", {**QUESTION, "margin": -1}),
     ("question", {**QUESTION, "line": float("nan")}),
     ("evaluation", {**EVALUATION, "method": "guess"}),
+    ("evaluation", {**EVALUATION, "method": {}}),
     ("evaluation", {**EVALUATION, "metric": {"name": "mae"}}),
+    ("evaluation", {**EVALUATION, "metric": {
+        "name": "mae", "better": "lower", "form": "median"
+    }}),
     ("evaluation", {**EVALUATION, "guards": [
         {"name": "rmse", "better": "lower"}
     ]}),

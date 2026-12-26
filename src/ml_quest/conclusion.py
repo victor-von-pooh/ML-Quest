@@ -10,12 +10,19 @@
 from dataclasses import dataclass, field
 from typing import Literal, Optional
 
-from ml_quest.measurement import Interval, difference, require_same
+from ml_quest.measurement import (
+    LEFT_OUT_NAMES, Interval, difference, require_readable, require_same
+)
+from ml_quest.names import METRIC_NAMES
 from ml_quest.verdict import VerdictLevel
 
 # 線のどちら側か (reached: 届いた, missed: 届かない, unsure: 幅が線を
 # またぐか, 幅が無い)
 Side = Literal["reached", "missed", "unsure"]
+
+# 「どれにするか」の答え (same: 差が無い, neither: どちらも守る線を守れて
+# いない, unknown: まだ分からない)
+ChoiceAnswer = Literal["first", "second", "same", "neither", "unknown"]
 
 # 「使ってよいか」の答えの語 (色は判定と同じ 4 つ)
 USABLE_NAMES: dict[str, str] = {
@@ -26,25 +33,38 @@ USABLE_NAMES: dict[str, str] = {
 # 答えの理由 (画面の文)
 REACHED = "使ってよい線に届いています。"
 MISSED = "使ってよい線に届いていません。"
-GUARD_MISSED = "守る線を越えています。"
+GUARD_MISSED = "守る線 ({name}) を守れていません。"
 SIMPLE_REACHED = "ただし、簡単なやり方でも同じ線に届きます。"
 BEATS_CURRENT = "使ってよい線は決まっていませんが、今のやり方より良い結果です。"
 LOSES_CURRENT = "今のやり方より悪い結果です。"
+SIMPLE_BEATS_CURRENT = "ただし、簡単なやり方でも今のやり方より良くなります。"
 BEATS_SIMPLE = (
     "簡単なやり方より良い結果ですが、使ってよい線が決まっていません。"
 )
 LOSES_SIMPLE = "簡単なやり方より悪い結果です。"
+BETTER = "同じ件で比べて、もう一方より良い結果です。"
+SAME = "差があっても、気にしない範囲に収まります。"
+OTHER_GUARD_MISSED = "もう一方は、守る線 ({name}) を守れていません。"
 
 # 言い切るのに足りないもの (画面の文)
-WIDE_LINE = "数の幅が線をまたいでいます。測る件を増やすと、はっきりします。"
-WIDE_GUARD = (
-    "守る線を越えていないと言い切れません。測る件を増やすと、はっきりします。"
+WIDE_LINE = (
+    "90% 信頼区間が線をまたいでいます。測る件数を増やすと、はっきりします。"
 )
+WIDE_GUARD = (
+    "守る線 ({name}) を守れているかを言い切れません。測る件数を増やすと、"
+    "はっきりします。"
+)
+NO_GUARD = "守る線 ({name}) を確かめられません。{reason}"
 WIDE_DIFFERENCE = (
-    "比べる相手との差がはっきりしません。測る件を増やすと、はっきりします。"
+    "比べる相手との差がはっきりしません。測る件数を増やすと、はっきりします。"
 )
 NO_LINE = "使ってよい線か、比べる相手の結果が必要です。"
 SET_LINE = "使ってよい線を決めると、言い切れます。"
+
+# 答えの限界 (画面の文)
+LEFT_OUT = "{name}件が {count} {unit}あり、数に入れていません。"
+ONE_SIDED = "片方でしか測れなかった件が {count} {unit}あり、比べていません。"
+SIMPLE_UNSURE = "簡単なやり方でも足りるかは、はっきりしません。"
 
 
 @dataclass(frozen=True)
@@ -52,12 +72,14 @@ class Usable:
     """
     「使ってよいか」の答え
 
-    level は色, reasons は答えの理由, missing は言い切るのに足りないもの
+    level は色, reasons は答えの理由, missing は言い切るのに足りないもの,
+    limits は答えの限界
     """
 
     level: VerdictLevel
     reasons: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+    limits: list[str] = field(default_factory=list)
 
     def label(self) -> str:
         """
@@ -75,6 +97,22 @@ class Usable:
         label = USABLE_NAMES[self.level]
 
         return label
+
+
+@dataclass(frozen=True)
+class Choice:
+    """
+    「どれにするか」の答え
+
+    gap は主な項目の差 (1 つ目 - 2 つ目) と幅. reasons, missing, limits は
+    Usable と同じ
+    """
+
+    answer: ChoiceAnswer
+    gap: Interval
+    reasons: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    limits: list[str] = field(default_factory=list)
 
 
 def side_of(
@@ -137,6 +175,80 @@ def difference_side(gap: Interval, better: str) -> Side:
     return side
 
 
+def shown_name(metric: str) -> str:
+    """
+    指標の画面の名前を返す関数
+
+    Parameters
+    ----------
+    metric: str
+        指標の名前
+
+    Returns
+    ----------
+    name: str
+        名前の表の語. 表に無ければそのまま
+    """
+    name = METRIC_NAMES.get(metric, metric)
+
+    return name
+
+
+def guard_state(result: dict) -> tuple[Optional[str], list[str]]:
+    """
+    守る線を守れているかを調べる関数
+
+    Parameters
+    ----------
+    result: dict
+        測った結果
+
+    Returns
+    ----------
+    state: tuple[Optional[str], list[str]]
+        はっきり守れていない最初の指標の画面の名前 (無ければ None) と,
+        守れているかを言い切るのに足りないもの
+    """
+    missing: list[str] = []
+    for entry in result["metrics"][1:]:
+        name = shown_name(entry["name"])
+        side = side_of(entry["low"], entry["high"], entry["line"],
+                       entry["better"])
+        if side == "missed":
+            return name, []
+        if side == "unsure" and entry["reason"] is not None:
+            missing.append(NO_GUARD.format(name=name,
+                                           reason=entry["reason"]))
+        elif side == "unsure":
+            missing.append(WIDE_GUARD.format(name=name))
+
+    return None, missing
+
+
+def left_out_limits(result: dict) -> list[str]:
+    """
+    数えなかった件を, 答えの限界の文にする関数
+
+    Parameters
+    ----------
+    result: dict
+        測った結果
+
+    Returns
+    ----------
+    limits: list[str]
+        限界の文. 学習に使った件は, 外すのが正しいので入れない
+    """
+    limits = [
+        LEFT_OUT.format(name=LEFT_OUT_NAMES[key], count=count,
+                        unit=result["unit"])
+        for key, count in result["left_out"].items()
+        if key != "learned" and count > 0
+    ]
+
+    return limits
+
+
 def judge_usable(
     result: dict, line: Optional[float] = None,
     current: Optional[dict] = None, simple: Optional[dict] = None
@@ -166,41 +278,87 @@ def judge_usable(
     Raises
     ----------
     ValueError
-        相手の結果の評価が違う場合
+        結果の形を読めないか, 相手の結果の評価かデータが違う場合
     """
-    # 守る線を 1 つでもはっきり越えていれば, 主な項目を見ない
-    main = result["metrics"][0]
-    guards = [
-        side_of(entry["low"], entry["high"], entry["line"], entry["better"])
-        for entry in result["metrics"][1:]
-    ]
-    if "missed" in guards:
-        return Usable("bad", [GUARD_MISSED])
+    # 比べる結果の確認と, 数えなかった件
+    require_readable(result)
+    for rival in (current, simple):
+        if rival is not None:
+            require_same(result, rival)
+    limits = left_out_limits(result)
 
-    # 主な項目
-    answer = judge_main(result, line, current, simple)
-    if answer.level in ("good", "unclear") and "unsure" in guards:
-        answer = Usable("unknown", answer.reasons, [WIDE_GUARD])
-    if main["reason"] is not None and answer.level == "unknown":
-        answer = Usable("unknown", answer.reasons, [main["reason"]])
+    # 守る線を 1 つでもはっきり守れていなければ, 主な項目を見ない
+    broken, unsure = guard_state(result)
+    if broken is not None:
+        return Usable("bad", [GUARD_MISSED.format(name=broken)], [], limits)
+
+    # 主な項目. 使えないと分かっていれば, 守る線の不明は答えを変えない
+    if line is not None:
+        answer = judge_line(result, line, simple)
+    elif current is not None:
+        answer = judge_current(result, current, simple)
+    else:
+        answer = judge_simple(result, simple)
+    level, missing = answer.level, list(answer.missing)
+    if level != "bad" and unsure:
+        level, missing = "unknown", missing + unsure
+    answer = Usable(level, answer.reasons, missing, limits + answer.limits)
 
     return answer
 
 
-def judge_main(
-    result: dict, line: Optional[float], current: Optional[dict],
-    simple: Optional[dict]
+def judge_line(
+    result: dict, line: float, simple: Optional[dict]
 ) -> Usable:
     """
-    主な項目だけで「使ってよいか」に答える関数
+    使ってよい線に届いたかで答える関数
 
     Parameters
     ----------
     result: dict
         測った結果
-    line: Optional[float]
+    line: float
         使ってよい線
-    current: Optional[dict]
+    simple: Optional[dict]
+        簡単なやり方の結果
+
+    Returns
+    ----------
+    answer: Usable
+        答え
+    """
+    # 線のどちら側か
+    main = result["metrics"][0]
+    side = side_of(main["low"], main["high"], line, main["better"])
+    if side == "missed":
+        return Usable("bad", [MISSED])
+    if side == "unsure":
+        return Usable("unknown", [], [main["reason"] or WIDE_LINE])
+    if simple is None:
+        return Usable("good", [REACHED])
+
+    # 簡単なやり方も同じ線に届くか
+    rival = simple["metrics"][0]
+    side = side_of(rival["low"], rival["high"], line, main["better"])
+    if side == "reached":
+        return Usable("unclear", [REACHED, SIMPLE_REACHED])
+    limits = [SIMPLE_UNSURE] if side == "unsure" else []
+    answer = Usable("good", [REACHED], [], limits)
+
+    return answer
+
+
+def judge_current(
+    result: dict, current: dict, simple: Optional[dict]
+) -> Usable:
+    """
+    線の代わりに, 今のやり方と比べて答える関数
+
+    Parameters
+    ----------
+    result: dict
+        測った結果
+    current: dict
         今のやり方の結果
     simple: Optional[dict]
         簡単なやり方の結果
@@ -210,49 +368,65 @@ def judge_main(
     answer: Usable
         答え
     """
-    # 線があるとき
+    # 今のやり方との差
     main = result["metrics"][0]
-    name, better = main["name"], main["better"]
-    if line is not None:
-        side = side_of(main["low"], main["high"], line, better)
-        if side == "missed":
-            return Usable("bad", [MISSED])
-        if side == "unsure":
-            return Usable("unknown", [], [WIDE_LINE])
-        if simple is not None:
-            # 簡単なやり方も同じ線に届くか
-            require_same(result, simple)
-            rival = simple["metrics"][0]
-            if side_of(rival["low"], rival["high"], line,
-                       better) == "reached":
-                return Usable("unclear", [REACHED, SIMPLE_REACHED])
-        return Usable("good", [REACHED])
-
-    # 線が無いときは, 今のやり方, 簡単なやり方の順
-    rivals = (
-        (current, "good", BEATS_CURRENT, LOSES_CURRENT, []),
-        (simple, "unclear", BEATS_SIMPLE, LOSES_SIMPLE, [SET_LINE]),
-    )
-    for rival, level, wins, loses, missing in rivals:
-        if rival is None:
-            continue
-        gap = difference(result, rival, name)
-        side = difference_side(gap, better)
-        if side == "reached":
-            return Usable(level, [wins], missing)
-        if side == "missed":
-            return Usable("bad", [loses])
+    gap = difference(result, current, main["name"], main["form"])
+    side = difference_side(gap, main["better"])
+    if side == "missed":
+        return Usable("bad", [LOSES_CURRENT])
+    if side == "unsure":
         return Usable("unknown", [], [gap.reason or WIDE_DIFFERENCE])
-    answer = Usable("unknown", [], [NO_LINE])
+    if simple is None:
+        return Usable("good", [BEATS_CURRENT])
+
+    # 簡単なやり方でも今のやり方より良くなるか
+    gap = difference(simple, current, main["name"], main["form"])
+    side = difference_side(gap, main["better"])
+    if side == "reached":
+        return Usable("unclear", [BEATS_CURRENT, SIMPLE_BEATS_CURRENT])
+    limits = [SIMPLE_UNSURE] if side == "unsure" else []
+    answer = Usable("good", [BEATS_CURRENT], [], limits)
+
+    return answer
+
+
+def judge_simple(result: dict, simple: Optional[dict]) -> Usable:
+    """
+    線も今のやり方も無いときに, 簡単なやり方と比べて答える関数
+
+    Parameters
+    ----------
+    result: dict
+        測った結果
+    simple: Optional[dict]
+        簡単なやり方の結果
+
+    Returns
+    ----------
+    answer: Usable
+        答え. 良くても, 使ってよい線が無いので条件付きまで
+    """
+    if simple is None:
+        return Usable("unknown", [], [NO_LINE])
+    main = result["metrics"][0]
+    gap = difference(result, simple, main["name"], main["form"])
+    side = difference_side(gap, main["better"])
+    if side == "missed":
+        return Usable("bad", [LOSES_SIMPLE])
+    if side == "unsure":
+        return Usable("unknown", [], [gap.reason or WIDE_DIFFERENCE])
+    answer = Usable("unclear", [BEATS_SIMPLE], [SET_LINE])
 
     return answer
 
 
 def judge_choice(
     first: dict, second: dict, margin: Optional[float] = None
-) -> Literal["first", "second", "same", "unknown"]:
+) -> Choice:
     """
     2 つの候補の「どれにするか」に答える関数
+
+    守る線を守れていない候補は, 主な項目が良くても選ばない
 
     Parameters
     ----------
@@ -265,25 +439,60 @@ def judge_choice(
 
     Returns
     ----------
-    answer: Literal["first", "second", "same", "unknown"]
-        良いほう. same は差の幅が全て気にしない範囲に入るとき, unknown は
-        どちらとも言えないとき
+    choice: Choice
+        答え. same は, 差の幅が全て気にしない範囲に入るとき
 
     Raises
     ----------
     ValueError
-        2 つの結果の評価が違う場合
+        2 つの結果の形を読めないか, 評価かデータが違う場合
     """
-    # 気にしない範囲に収まれば, 向きがはっきりしていても差が無いとする
+    # 差と限界
     main = first["metrics"][0]
-    gap = difference(first, second, main["name"])
+    gap = difference(first, second, main["name"], main["form"])
+    limits = list(dict.fromkeys(
+        left_out_limits(first) + left_out_limits(second)
+    ))
+    alone = sum(entry["metrics"][0]["count"]
+                for entry in (first, second)) - 2 * gap.count
+    if alone > 0:
+        limits.append(ONE_SIDED.format(count=alone, unit=first["unit"]))
+
+    # 守る線を守れていない候補を除く
+    states = {"first": guard_state(first), "second": guard_state(second)}
+    broken = [name for name, state in states.items() if state[0] is not None]
+    if len(broken) == 2:
+        reasons = list(dict.fromkeys(
+            GUARD_MISSED.format(name=state[0]) for state in states.values()
+        ))
+        return Choice("neither", gap, reasons, [], limits)
+    if broken:
+        rest: ChoiceAnswer = "second" if broken[0] == "first" else "first"
+        reason = OTHER_GUARD_MISSED.format(name=states[broken[0]][0])
+        missing = states[rest][1]
+        return Choice("unknown" if missing else rest, gap, [reason], missing,
+                      limits)
+
+    # 気にしない範囲に収まれば, 向きがはっきりしていても差が無いとする
+    side = difference_side(gap, main["better"])
+    answer: ChoiceAnswer = "unknown"
+    reasons, missing = [], []
     if (margin is not None and gap.low is not None and gap.high is not None
             and -margin <= gap.low and gap.high <= margin):
-        return "same"
-    side = difference_side(gap, main["better"])
-    names: dict[str, Literal["first", "second", "unknown"]] = {
-        "reached": "first", "missed": "second", "unsure": "unknown",
-    }
-    answer = names[side]
+        answer, reasons = "same", [SAME]
+    elif side != "unsure":
+        answer = "first" if side == "reached" else "second"
+        reasons = [BETTER]
+    else:
+        missing = [gap.reason or WIDE_DIFFERENCE]
 
-    return answer
+    # 選ぶ候補 (差が無ければ両方) の守る線がはっきりしないうちは選ばない
+    chosen = [answer] if answer in states else list(states)
+    unsure = list(dict.fromkeys(
+        text for name in chosen for text in states[name][1]
+    ))
+    if unsure:
+        answer, missing = "unknown", missing + unsure
+    choice = Choice(answer, gap, reasons, missing, limits)
+
+    return choice

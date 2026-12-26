@@ -7,8 +7,12 @@ from ml_quest import (
     USABLE_NAMES, difference, judge_choice, judge_usable, measured,
     summarize
 )
-from ml_quest.measurement import FEW_ITEMS, NO_COMMON, NO_ITEMS, NO_SPREAD
-from ml_quest.verdict import LEVEL_NAMES
+from ml_quest.conclusion import SIMPLE_UNSURE
+from ml_quest.measurement import (
+    FEW_ITEMS, NO_COMMON, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP, beta_share,
+    rate_ends
+)
+from ml_quest.verdict import LEVEL_NAMES, binomial_tails
 
 
 def items_of(
@@ -33,7 +37,8 @@ def items_of(
         1 件ごとの数
     """
     items = [
-        {"id": str(index), "group": None if groups is None else groups[index],
+        {"id": str(index),
+         "groups": {} if groups is None else {"person": groups[index]},
          "values": {metric: [value, 1]}}
         for index, value in enumerate(values)
     ]
@@ -43,7 +48,8 @@ def items_of(
 
 def result_of(
     values: list[float], metric: str = "mae", better: str = "lower",
-    guards: Optional[list[dict]] = None
+    guards: Optional[list[dict]] = None,
+    groups: Optional[list[str]] = None
 ) -> dict:
     """
     測った結果を作る関数
@@ -58,6 +64,8 @@ def result_of(
         主な項目の向き
     guards: Optional[list[dict]] = None
         守る線
+    groups: Optional[list[str]] = None
+        1 件ごとのまとまり
 
     Returns
     ----------
@@ -68,7 +76,8 @@ def result_of(
                   "metric": {"name": metric, "better": better},
                   "guards": guards or []}
     result = measured(evaluation, {"name": "モデル"},
-                      items_of(values, metric), "件", "2026-01-01T00:00:00")
+                      items_of(values, metric, groups), "件",
+                      "2026-01-01T00:00:00", "abc")
 
     return result
 
@@ -106,7 +115,7 @@ def test_mean_interval() -> None:
     ----------
     None
     """
-    found = summarize(items_of([1.0, 2.0, 3.0, 4.0, 5.0]), "mae")
+    found = summarize(items_of([1.0, 2.0, 3.0, 4.0, 5.0]), "mae", "ratio")
     half = 2.132 * math.sqrt(2.5 / 5)
     assert found.value == pytest.approx(3.0)
     assert found.low == pytest.approx(3.0 - half)
@@ -128,7 +137,7 @@ def test_ratio_uses_denominators() -> None:
     """
     items = [{"id": "a", "values": {"cer": [1, 10]}},
              {"id": "b", "values": {"cer": [9, 30]}}]
-    assert summarize(items, "cer").value == pytest.approx(0.25)
+    assert summarize(items, "cer", "ratio").value == pytest.approx(0.25)
 
 
 def test_root_metric() -> None:
@@ -144,12 +153,12 @@ def test_root_metric() -> None:
     ----------
     None
     """
-    found = summarize(items_of([0.0, 0.0, 0.0, 16.0], "rmse"), "rmse")
+    found = summarize(items_of([0.0, 0.0, 0.0, 16.0], "rmse"), "rmse", "root")
     assert found.value == pytest.approx(2.0)
     assert 0 < found.low < 2.0 < found.high
 
 
-def test_error_is_not_rate() -> None:
+def test_binary_error_is_not_rate() -> None:
     """
     誤差が全て 0 か 1 でも割合と取り違えず, 幅が 1 を超えられることを
     確かめる関数
@@ -162,9 +171,9 @@ def test_error_is_not_rate() -> None:
     ----------
     None
     """
-    values = [1.0, 1.0, 1.0, 0.0]
-    assert summarize(items_of(values), "mae").high > 1
-    assert summarize(items_of(values, "accuracy"), "accuracy").high <= 1
+    items = items_of([1.0, 1.0, 1.0, 0.0])
+    assert summarize(items, "mae", "ratio").high > 1
+    assert summarize(items, "mae", "rate").high <= 1
 
 
 def test_groups_widen_interval() -> None:
@@ -181,8 +190,8 @@ def test_groups_widen_interval() -> None:
     """
     values = [1.0] * 10 + [2.0] * 10 + [3.0] * 10
     groups = ["a"] * 10 + ["b"] * 10 + ["c"] * 10
-    alone = summarize(items_of(values), "mae")
-    grouped = summarize(items_of(values, groups=groups), "mae")
+    alone = summarize(items_of(values), "mae", "ratio")
+    grouped = summarize(items_of(values, groups=groups), "mae", "ratio")
     assert grouped.value == alone.value
     assert grouped.groups == 3
     assert grouped.high - grouped.low > 3 * (alone.high - alone.low)
@@ -251,12 +260,12 @@ def test_difference_is_paired() -> None:
     first = result_of(hard)
     second = result_of([value + 1 + index % 2 * 0.1
                         for index, value in enumerate(hard)])
-    gap = difference(first, second, "mae")
+    gap = difference(first, second, "mae", "ratio")
     assert gap.value == pytest.approx(-1.05)
     assert gap.high < 0
     assert first["metrics"][0]["high"] > second["metrics"][0]["low"]
-    assert judge_choice(first, second) == "first"
-    assert judge_choice(second, first) == "second"
+    assert judge_choice(first, second).answer == "first"
+    assert judge_choice(second, first).answer == "second"
 
 
 def test_difference_uses_common_items() -> None:
@@ -275,9 +284,9 @@ def test_difference_uses_common_items() -> None:
     first["items"][0]["values"]["mae"] = None
     second["items"][1]["values"]["mae"] = [1000.0, 1.0]
     first["items"][1]["values"]["mae"] = None
-    assert difference(first, second, "mae").count == 38
+    assert difference(first, second, "mae", "ratio").count == 38
     second["items"] = []
-    assert difference(first, second, "mae").reason == NO_COMMON
+    assert difference(first, second, "mae", "ratio").reason == NO_COMMON
 
 
 def test_other_evaluation_is_refused() -> None:
@@ -296,7 +305,7 @@ def test_other_evaluation_is_refused() -> None:
     guards = [{"name": "rmse", "better": "lower", "line": 5.0}]
     second = result_of(around(1.0), guards=guards)
     for call in (
-        lambda: difference(first, second, "mae"),
+        lambda: difference(first, second, "mae", "ratio"),
         lambda: judge_choice(first, second),
         lambda: judge_usable(first, simple=second),
         lambda: judge_usable(first, line=3.0, simple=second),
@@ -412,6 +421,38 @@ def test_guards() -> None:
     assert levels == {0.5: "bad", 1.0: "unknown", 2.0: "good"}
 
 
+def test_guards_limit_choice() -> None:
+    """
+    守る線を守れていない候補は, 主な項目が良くても選ばないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    results = []
+    for main, square in ((1.0, 100.0), (3.0, 1.0)):
+        guard = {"name": "rmse", "better": "lower", "line": 5.0}
+        evaluation = {"method": "fixed", "guards": [guard],
+                      "metric": {"name": "mae", "better": "lower"}}
+        items = [{"id": str(index), "values": {
+            "mae": [value + index % 3 * main, 1],
+            "rmse": [square + index % 2, 1]
+        }} for index, value in enumerate(around(main))]
+        results.append(measured(evaluation, {}, items, "件",
+                                "2026-01-01T00:00:00", "abc"))
+    assert judge_usable(results[0], line=5.0).level == "bad"
+    choice = judge_choice(*results)
+    assert choice.answer == "second"
+    assert "RMSE" in choice.reasons[0]
+    assert choice.gap.high < 0
+    assert judge_choice(results[0], results[0]).answer == "neither"
+
+
 def test_same_needs_margin() -> None:
     """
     気にしない差の範囲があるときだけ「差が無い」と言うことを確かめる関数
@@ -427,14 +468,41 @@ def test_same_needs_margin() -> None:
     first = result_of(around(1.0))
     second = result_of([value + (0.1 if index % 4 < 2 else -0.1)
                         for index, value in enumerate(around(1.0))])
-    assert judge_choice(first, second) == "unknown"
-    assert judge_choice(first, second, margin=0.01) == "unknown"
-    assert judge_choice(first, second, margin=0.2) == "same"
+    assert judge_choice(first, second).answer == "unknown"
+    assert judge_choice(first, second, margin=0.01).answer == "unknown"
+    assert judge_choice(first, second, margin=0.2).answer == "same"
 
 
-def test_clear_gap_without_spread() -> None:
+@pytest.mark.parametrize("count, answer", [
+    (2, "unknown"), (4, "unknown"), (5, "first"), (30, "first"),
+])
+def test_one_sided_hits(count: int, answer: str) -> None:
     """
-    全ての件で片方だけが当たったときに, 差があると言えることを確かめる関数
+    片方だけが当たり続けたとき, 符号検定と同じ件数から言い切ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    count: int
+        件の数
+    answer: str
+        答え
+
+    Returns
+    ----------
+    None
+    """
+    hits = result_of([1.0] * count, "accuracy", "higher")
+    misses = result_of([0.0] * count, "accuracy", "higher")
+    assert judge_choice(hits, misses).answer == answer
+    assert (judge_usable(hits, current=misses).level == "good") == (
+        answer == "first"
+    )
+
+
+def test_one_mismatch_widens_gap() -> None:
+    """
+    食い違いが 1 件増えたときに, 差の幅が狭くならないことを確かめる関数
 
     Parameters
     ----------
@@ -444,11 +512,244 @@ def test_clear_gap_without_spread() -> None:
     ----------
     None
     """
-    hits = result_of([1.0] * 30, "accuracy", "higher")
-    misses = result_of([0.0] * 30, "accuracy", "higher")
-    assert judge_choice(hits, misses) == "first"
-    assert judge_choice(hits, hits, margin=0.2) == "same"
-    assert judge_choice(hits, hits, margin=0.05) == "unknown"
+    hits = result_of([1.0] * 100, "accuracy", "higher")
+    lost = result_of([0.0] + [1.0] * 99, "accuracy", "higher")
+    same = difference(hits, hits, "accuracy", "rate")
+    gap = difference(hits, lost, "accuracy", "rate")
+    assert 0.02 < same.high < 0.04
+    assert gap.high > same.high
+    assert gap.low <= 0
+
+
+@pytest.mark.parametrize("value", [0.1, 0.3, 0.7, 1.1])
+@pytest.mark.parametrize("count", [2, 3, 7, 29])
+def test_rounding_is_not_spread(value: float, count: int) -> None:
+    """
+    丸め誤差だけのばらつきで言い切らないことを確かめる関数
+
+    Parameters
+    ----------
+    value: float
+        全ての件の数
+    count: int
+        件の数
+
+    Returns
+    ----------
+    None
+    """
+    flat = result_of([value] * count)
+    assert judge_usable(flat, line=10.0).missing == [NO_SPREAD]
+    base = [index * 0.37 for index in range(count)]
+    first = result_of(base)
+    second = result_of([item + value for item in base])
+    assert judge_choice(first, second).missing == [SAME_GAP]
+    assert judge_choice(first, first).missing == [NO_GAP]
+
+
+def test_rate_ends_match_binomial() -> None:
+    """
+    割合の幅の端で, 二項分布の片側の確率が 5% になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert beta_share(0.3, 2.0, 5.0) == pytest.approx(0.579825)
+    for hits, count in ((1, 5), (19, 20), (30, 100), (970, 1000)):
+        low, high = rate_ends(hits / count, count)
+        assert binomial_tails(hits, count, low)[0] == pytest.approx(0.05)
+        assert binomial_tails(hits, count, high)[1] == pytest.approx(0.05)
+
+
+@pytest.mark.parametrize("count", [2, 17, 22, 27, 30, 500])
+def test_perfect_rate_reaches_no_further(count: int) -> None:
+    """
+    全て当たりの割合で, 上の端が 1 ちょうどになることを確かめる関数
+
+    Parameters
+    ----------
+    count: int
+        件の数
+
+    Returns
+    ----------
+    None
+    """
+    hits = result_of([1.0] * count, "accuracy", "higher")
+    assert hits["metrics"][0]["high"] == 1.0
+    assert judge_usable(hits, line=1.0).level == "unknown"
+    misses = result_of([0.0] * count, "accuracy", "lower")
+    assert misses["metrics"][0]["low"] == 0.0
+    assert judge_usable(misses, line=0.0).level == "unknown"
+
+
+def test_empty_items_are_not_counted() -> None:
+    """
+    分母が 0 の件を足しても, 幅が変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    items = items_of([1.0] * 29 + [0.0], "recall_at_k")
+    empty = [{"id": f"empty{index}", "values": {"recall_at_k": [0, 0]}}
+             for index in range(100)]
+    assert summarize(items + empty, "recall_at_k", "rate") == summarize(
+        items, "recall_at_k", "rate"
+    )
+
+
+def test_unknown_name_with_form() -> None:
+    """
+    表に無い名前の割合が, 種類を書けば割合として, 書かなくても狭すぎない
+    幅で数えられることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    items = items_of([1.0] * 19 + [0.0], "win_rate")
+    known = summarize(items, "win_rate", "rate")
+    guessed = summarize(items, "win_rate", "ratio")
+    assert known.low < 0.85 and guessed.low <= known.low
+
+
+def test_grouped_rate() -> None:
+    """
+    まとまりのある割合は, 件の数でなくまとまりの数に合わせた幅になることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    people = [str(index // 5) for index in range(100)]
+    hits = items_of([1.0] * 100, "accuracy", people)
+    assert summarize(hits, "accuracy", "rate").low == pytest.approx(
+        0.05 ** (1 / 20)
+    )
+    mixed = [1.0 if index // 5 % 4 else 0.0 for index in range(100)]
+    grouped = summarize(items_of(mixed, "accuracy", people), "accuracy",
+                        "rate")
+    alone = summarize(items_of(mixed, "accuracy"), "accuracy", "rate")
+    assert grouped.low < alone.low < 0.75 < alone.high < grouped.high
+
+
+def test_groups_must_agree() -> None:
+    """
+    まとまりは片方に付いていれば使い, 食い違えば断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    people = [str(index // 4) for index in range(40)]
+    plain = result_of(around(1.0))
+    grouped = result_of([value + index % 3 for index, value in
+                         enumerate(around(1.0))], groups=people)
+    one = difference(plain, grouped, "mae", "ratio")
+    other = difference(grouped, plain, "mae", "ratio")
+    assert one.groups == other.groups == 10
+    assert one.low == pytest.approx(-other.high)
+    swapped = result_of(around(1.0), groups=people[::-1])
+    with pytest.raises(ValueError, match="まとまり"):
+        difference(grouped, swapped, "mae", "ratio")
+
+
+def test_other_data_is_refused() -> None:
+    """
+    同じ評価でもデータの中身が違う結果と, 読めない形の結果を断ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first, second = result_of(around(1.0)), result_of(around(1.0))
+    second["data_version"] = "xyz"
+    with pytest.raises(ValueError, match="データの中身"):
+        judge_choice(first, second)
+    first["format_version"] = 99
+    with pytest.raises(ValueError, match="バージョン"):
+        judge_usable(first, line=3.0)
+
+
+def test_simple_way_with_current() -> None:
+    """
+    線の代わりに今のやり方と比べるときも, 簡単なやり方を見ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result = result_of(around(1.0))
+    current = result_of([3.0 + index % 3 for index in range(40)])
+    low = result_of([0.2 + index % 3 * 0.1 for index in range(40)])
+    high = result_of([9.0 + index % 5 for index in range(40)])
+    assert judge_usable(result, current=current, simple=low).level == (
+        "unclear"
+    )
+    answer = judge_usable(result, current=current, simple=high)
+    assert (answer.level, answer.limits) == ("good", [])
+    flat = result_of([1.0] * 40)
+    answer = judge_usable(result, line=2.0, simple=flat)
+    assert (answer.level, answer.limits) == ("good", [SIMPLE_UNSURE])
+
+
+def test_left_out_is_told() -> None:
+    """
+    数えなかった件が, 答えの限界に出ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "mae", "better": "lower"}}
+    result = measured(
+        evaluation, {}, items_of(around(1.0)), "件", "2026-01-01T00:00:00",
+        "abc", {"failed": 960, "learned": 5}
+    )
+    answer = judge_usable(result, line=2.0)
+    assert answer.level == "good"
+    assert answer.limits == ["予測できなかった件が 960 件あり、数に入れていません。"]
+    fewer = result_of(around(1.0, 30))
+    choice = judge_choice(result, fewer)
+    assert "10 件" in choice.limits[-1]
 
 
 @pytest.mark.parametrize("items", [
@@ -458,6 +759,10 @@ def test_clear_gap_without_spread() -> None:
     [{"id": "a", "values": {"mae": [float("inf"), 1]}}],
     [{"id": "a", "values": {"mae": [1, -1]}}],
     [{"id": "a", "values": {"mae": 1}}],
+    [{"id": "a", "values": {"mae": [1, 0]}}],
+    [{"id": "a", "values": {"mae": [1, 1]}, "rater": "b"}],
+    [{"id": "a", "values": {"mae": [1, 1]},
+      "groups": {"rater": "b", "day": "c"}}],
 ])
 def test_broken_items(items: list[dict]) -> None:
     """
@@ -475,7 +780,7 @@ def test_broken_items(items: list[dict]) -> None:
     evaluation = {"method": "fixed",
                   "metric": {"name": "mae", "better": "lower"}}
     with pytest.raises(ValueError):
-        measured(evaluation, {}, items, "件", "2026-01-01T00:00:00")
+        measured(evaluation, {}, items, "件", "2026-01-01T00:00:00", "abc")
 
 
 def test_result_is_json() -> None:

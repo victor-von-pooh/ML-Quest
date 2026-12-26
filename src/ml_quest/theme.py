@@ -8,15 +8,13 @@
 """
 
 import copy
-import hashlib
-import json
 import math
 from typing import Any, Optional
 
-from ml_quest.problem import normalize_value
-
-# 問題の設定の中の写しの場所
-THEME_KEY = "theme"
+from ml_quest.names import METRIC_ALIASES
+from ml_quest.parts import THEME_KEY
+from ml_quest.problem import content_version
+from ml_quest.questions import METRIC_EXTRA_RANGES, METRICS
 
 # 問い方 (結論の答えの形が決まる) と, 画面の名前
 QUESTION_KIND_NAMES: dict[str, str] = {
@@ -32,6 +30,22 @@ MEASURE_METHOD_NAMES: dict[str, str] = {
 
 # 指標の向き
 BETTERS = ("lower", "higher")
+
+# 指標の種類 (1 件ごとの数のまとめ方と, 幅の出し方が決まる. rate: 0 から 1
+# の割合, ratio: 分子の和 ÷ 分母の和, root: その平方根). 名前から決めると,
+# 知らない名前の割合を取り違えるので, 評価に書いて残す
+METRIC_FORMS = ("rate", "ratio", "root")
+
+# 平均の平方根にする指標 (1 件ごとの数は 2 乗の誤差)
+ROOT_METRICS = ("rmse",)
+
+# 0 から 1 の割合の指標 (指標の表の範囲から)
+RATE_METRICS = tuple(dict.fromkeys(
+    [row["value"] for row in METRICS
+     if row.get("range") == {"low": 0, "high": 1}]
+    + [name for name, bounds in METRIC_EXTRA_RANGES.items()
+       if bounds == {"low": 0, "high": 1}]
+))
 
 # 評価のバージョンに入れない項目 (名前を直しただけで, 測り直しを求めない
 # ため. version は求めた値そのもの)
@@ -60,12 +74,69 @@ def is_finite(value: Any) -> bool:
     return finite
 
 
+def metric_form(name: str) -> str:
+    """
+    指標の名前から, 種類の既定を返す関数
+
+    Parameters
+    ----------
+    name: str
+        指標の名前
+
+    Returns
+    ----------
+    form: str
+        METRIC_FORMS のどれか. 知らない名前は ratio
+    """
+    known = METRIC_ALIASES.get(name, name)
+    form = "ratio"
+    if known in ROOT_METRICS:
+        form = "root"
+    elif known in RATE_METRICS:
+        form = "rate"
+
+    return form
+
+
+def normalized_evaluation(evaluation: dict) -> dict:
+    """
+    評価の書き方の違いをそろえる関数
+
+    省いた種類を入れ, 守る線を名前の順に並べる. 同じ評価が, 書き方の
+    違いだけで別の評価にならないようにするため
+
+    Parameters
+    ----------
+    evaluation: dict
+        評価 (元は変えない)
+
+    Returns
+    ----------
+    normalized: dict
+        そろえた評価 (version は除く)
+    """
+    # 主な項目と守る線に種類を入れる
+    normalized = copy.deepcopy(evaluation)
+    normalized.pop("version", None)
+    guards = normalized.get("guards") or []
+    for entry in [normalized["metric"], *guards]:
+        entry["form"] = entry.get("form") or metric_form(entry["name"])
+
+    # 守る線の順
+    normalized["guards"] = sorted(guards, key=lambda guard: (
+        guard["name"], guard["better"], guard["line"]
+    ))
+
+    return normalized
+
+
 def evaluation_version(evaluation: dict) -> str:
     """
     評価のバージョン (中身の sha256) を返す関数
 
-    測る項目, 守る線, 測り方, データのどれかを変えると替わる. 名前を
-    直しても替わらない
+    測る項目, 守る線, 測り方, データの場所と読み方のどれかを変えると
+    替わる. 名前を直しても替わらない. 同じ場所のデータの中身が変わった
+    ことは, 測った結果の data_version で見分ける (measurement.measured)
 
     Parameters
     ----------
@@ -77,12 +148,11 @@ def evaluation_version(evaluation: dict) -> str:
     version: str
         sha256 の 16 進の文字列 (64 文字)
     """
-    # 名前と識別子を除き, 鍵の順をそろえた JSON
-    content = {key: value for key, value in evaluation.items()
+    # 名前と識別子を除いた中身
+    content = {key: value
+               for key, value in normalized_evaluation(evaluation).items()
                if key not in EVALUATION_UNVERSIONED}
-    text = json.dumps(normalize_value(content), sort_keys=True,
-                      ensure_ascii=False)
-    version = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    version = content_version(content)
 
     return version
 
@@ -99,11 +169,13 @@ def has_metric_shape(value: Any) -> bool:
     Returns
     ----------
     fits: bool
-        name が空でない文字で, better が lower か higher か
+        name が空でない文字で, better が lower か higher かで, form は
+        無いか METRIC_FORMS のどれか
     """
     fits = (
         isinstance(value, dict) and isinstance(value.get("name"), str)
         and bool(value["name"].strip()) and value.get("better") in BETTERS
+        and value.get("form") in (None, *METRIC_FORMS)
     )
 
     return fits
@@ -127,7 +199,7 @@ def has_evaluation_shape(value: Any) -> bool:
     # 測り方と主な項目
     if not isinstance(value, dict):
         return False
-    if value.get("method") not in MEASURE_METHOD_NAMES:
+    if value.get("method") not in tuple(MEASURE_METHOD_NAMES):
         return False
     if not has_metric_shape(value.get("metric")):
         return False
@@ -165,7 +237,7 @@ def has_question_shape(value: Any) -> bool:
     text = value.get("text")
     if not isinstance(text, str) or not text.strip():
         return False
-    if value.get("kind") not in QUESTION_KIND_NAMES:
+    if value.get("kind") not in tuple(QUESTION_KIND_NAMES):
         return False
 
     # 線と, 気にしない差の範囲
@@ -192,8 +264,9 @@ def with_theme(
     question: dict
         問い (id, text, kind と, あれば line, margin)
     evaluation: dict
-        問いが選んだ評価 (id, name, method, metric, guards, data).
-        バージョンはここで求めて入れる
+        問いが選んだ評価 (id, name, method, metric, guards, data). data は
+        問題の設定の data と同じ形 (source, loader, options). 書き方を
+        そろえ, バージョンを求めて入れる
 
     Returns
     ----------
@@ -221,7 +294,7 @@ def with_theme(
     copied = copy.deepcopy(problem)
     copied[THEME_KEY] = {
         "id": theme_id, "question": copy.deepcopy(question),
-        "evaluation": {**copy.deepcopy(evaluation),
+        "evaluation": {**normalized_evaluation(evaluation),
                        "version": evaluation_version(evaluation)},
     }
 
