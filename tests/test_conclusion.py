@@ -11,8 +11,8 @@ from ml_quest.conclusion import (
     IDENTICAL, NOT_CHECKED, SET_MARGIN, SIMPLE_UNSURE
 )
 from ml_quest.measurement import (
-    FEW_ITEMS, NO_COMMON, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP, beta_share,
-    rate_ends
+    FEW_ITEMS, NO_COMMON, NO_COUNTED, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP,
+    beta_share, rate_ends
 )
 from ml_quest.verdict import LEVEL_NAMES, binomial_tails
 
@@ -1164,6 +1164,321 @@ def test_perfect_precision_keeps_width() -> None:
     assert gap.low < -0.1 and gap.high > 0.05
 
 
+def nested_results(
+    hits: int, count: int, more: int, extra: int, metric: str = "precision"
+) -> tuple[dict, dict]:
+    """
+    1 つ目が数えた件を 2 つ目も全て数え, さらに別の件も数えた 2 つの結果を
+    作る関数 (同じモデルのしきい値だけを変えた形)
+
+    Parameters
+    ----------
+    hits: int
+        両方で数えた件の当たり
+    count: int
+        両方で数えた件
+    more: int
+        2 つ目だけで数えた件の当たり
+    extra: int
+        2 つ目だけで数えた件
+    metric: str = "precision"
+        主な項目の名前
+
+    Returns
+    ----------
+    results: tuple[dict, dict]
+        1 つ目と 2 つ目
+    """
+    shared = [[float(index < hits), 1.0] for index in range(count)]
+    added = [[float(index < more), 1.0] for index in range(extra)]
+    results = (ratio_result(shared + [[0.0, 0.0]] * extra, metric),
+               ratio_result(shared + added, metric))
+
+    return results
+
+
+@pytest.mark.parametrize("metric", ["precision", "ppv"])
+def test_nested_precision_is_not_overclaimed(metric: str) -> None:
+    """
+    追加で数えた件が全て当たっただけでは, 片方が良いと言い切らないことを
+    確かめる関数
+
+    種類を書いていない名前 (ppv) でも, 当たり外れなら同じ幅になる
+
+    Parameters
+    ----------
+    metric: str
+        主な項目の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 9/10 と 39/40
+    first, second = nested_results(9, 10, 30, 30, metric)
+    choice = judge_choice(first, second)
+    assert choice.answer == "unknown"
+    assert choice.gap.value == pytest.approx(9 / 10 - 39 / 40)
+    assert choice.gap.low == pytest.approx(-0.2959, abs=1e-4)
+    assert choice.gap.high == pytest.approx(0.0264, abs=1e-4)
+
+    # 追加の件がはっきり悪ければ言い切る
+    first, second = nested_results(95, 100, 50, 100, metric)
+    assert judge_choice(first, second).answer == "first"
+
+
+def test_precision_gap_width_matches_spread() -> None:
+    """
+    件が多く, 部分ごとの当たりやすさが違うときの差の幅が, 件ごとの効き方の
+    ばらつきから手で求めた幅と合うことを確かめる関数
+
+    数える件の混ざり方が変わる分を入れないと, 3 割ほど狭くなる
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 両方で 200 件 (当たり 180), 2 つ目だけで 100 件 (当たり 30)
+    first, second = nested_results(180, 200, 30, 100)
+    gap = difference(first, second, "precision", "rate")
+    rates = 180 / 200, 210 / 300
+    assert gap.value == pytest.approx(rates[0] - rates[1])
+    square = 0.0
+    for hit, shared, count in ((1, True, 180), (0, True, 20),
+                               (1, False, 30), (0, False, 70)):
+        shift = (hit - rates[0]) / 200 * shared - (hit - rates[1]) / 300
+        square += count * shift ** 2
+    assert gap.low is not None and gap.high is not None
+    assert (gap.high - gap.low) / 2 == pytest.approx(
+        1.645 * math.sqrt(square), rel=0.05
+    )
+
+
+def test_nested_precision_error_rate() -> None:
+    """
+    本当の適合率が同じときに, 片方が良いと誤る確率が片側 5% を超えない
+    ことを, 当たりの数の全ての組で確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    count, extra = 10, 20
+    ends = {
+        (hits, more): difference(*nested_results(hits, count, more, extra),
+                                 "precision", "rate")
+        for hits in range(count + 1) for more in range(extra + 1)
+    }
+    for rate in (0.6, 0.9, 0.97):
+        wrong = [0.0, 0.0]
+        for (hits, more), gap in ends.items():
+            chance = (
+                math.comb(count, hits) * math.comb(extra, more)
+                * rate ** (hits + more)
+                * (1 - rate) ** (count + extra - hits - more)
+            )
+            wrong[0] += chance * (gap.low > 0)
+            wrong[1] += chance * (gap.high < 0)
+        assert max(wrong) < 0.05
+
+
+def test_grouped_precision_is_not_called_same() -> None:
+    """
+    まとまりが 2 つで, 違う件を数えた適合率の値が同じでも, 「同じ数」とは
+    言わないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # まとまりごとの当たりは, どちらの結果も 2/3 と 1/3. 数えた件は別
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "precision", "better": "higher"}}
+    results = []
+    for turn in (0, 1):
+        items = [
+            {"id": f"{group}-{side}-{index}", "groups": {"店": str(group)},
+             "values": {"precision": [float(index < hits), 1.0]
+                        if side == turn else [0.0, 0.0]}}
+            for group, hits in enumerate((2, 1))
+            for side in (0, 1) for index in range(3)
+        ]
+        results.append(measured(evaluation, {}, items, "件",
+                                "2026-01-01T00:00:00", "abc"))
+    choice = judge_choice(*results, margin=0.02)
+    assert choice.gap.value == 0.0
+    assert choice.gap.low is not None and choice.gap.low < -0.1
+    assert choice.answer == "unknown" and IDENTICAL not in choice.reasons
+
+
+def test_answered_accuracy_gap() -> None:
+    """
+    両方で数えた件の当たり外れが食い違う割合 (答えた件だけの正解率など)
+    でも, 差が手計算と合い, 食い違いの分も幅に入ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 0〜79 は両方, 80〜99 は 1 つ目だけ, 100〜119 は 2 つ目だけが答えた
+    first = ratio_result([
+        [float(index % 10 != 0), 1.0] if index < 100 else [0.0, 0.0]
+        for index in range(120)
+    ])
+    second = ratio_result([
+        [0.0, 0.0] if 80 <= index < 100 else [float(index % 5 != 1), 1.0]
+        for index in range(120)
+    ])
+    gap = difference(first, second, "precision", "rate")
+    assert gap.value == pytest.approx(0.9 - 0.8)
+    same = ratio_result([
+        [0.0, 0.0] if 80 <= index < 100
+        else [float(index % 10 != 0), 1.0] if index < 80
+        else [float(index % 5 != 1), 1.0] for index in range(120)
+    ])
+    narrow = difference(first, same, "precision", "rate")
+    assert gap.low is not None and gap.high is not None
+    assert narrow.low is not None and narrow.high is not None
+    assert gap.high - gap.low > narrow.high - narrow.low
+
+
+def test_pixel_precision_gap() -> None:
+    """
+    1 件の分母が 1 より大きい割合でも, 数える件の違う差に幅が出て, 割合が
+    1 に近いほど, ばらつきから出した幅より広げることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 画像ごとの, 当たった画素と塗った画素. 1 つ目は 1 に近く, 2 つ目は
+    # 7 割ほど. 最後の 1 枚は 2 つ目だけが塗った
+    first = ratio_result([[98.0, 100.0], [50.0, 50.0], [70.0, 71.0],
+                          [90.0, 90.0], [40.0, 40.0], [0.0, 0.0]])
+    second = ratio_result([[70.0, 100.0], [35.0, 52.0], [51.0, 70.0],
+                           [66.0, 96.0], [30.0, 44.0], [7.0, 10.0]])
+    gap = difference(first, second, "precision", "rate")
+    assert gap.value == pytest.approx(348 / 351 - 259 / 372)
+    assert gap.low is not None and gap.high is not None
+    # 1 に近い割合は下に広いので, 差も下に広くなる
+    assert gap.value - gap.low > 1.2 * (gap.high - gap.value) > 0
+
+    # 食い違いが 1 枚だけでも, まだ見ていない食い違いの分の幅を残す
+    shared = [[hits, 10.0] for hits in (8.0, 9.0, 10.0, 9.0, 8.0, 10.0, 9.0)]
+    gap = difference(ratio_result(shared + [[0.0, 0.0]]),
+                     ratio_result(shared + [[9.0, 10.0]]),
+                     "precision", "rate")
+    assert gap.value == pytest.approx(0.0)
+    assert gap.high is not None
+    assert gap.high >= rate_ends(1 / 8, 8)[1] - 1 / 8 - 1e-9
+
+
+def test_single_extra_item_is_wide() -> None:
+    """
+    片方だけで数えた件が 1 件しか無いときに, その件の割合は 0 から 1 の
+    どこでもありうるとみなすことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 2 つ目だけで数えた 1 件の重みは 1/6
+    first, second = nested_results(5, 5, 1, 1)
+    gap = difference(first, second, "precision", "rate")
+    assert gap.value == 0.0
+    assert gap.high == pytest.approx(1 / 6)
+
+
+def test_groups_across_parts_widen_gap() -> None:
+    """
+    同じまとまりの件が, 両方で数えた件と片方だけで数えた件に分かれて同じ
+    向きに動くときは, 別々のまとまりのときより幅を広げることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "precision", "better": "higher"}}
+
+    def width_of(apart: bool) -> float:
+        # 店 0〜7 の奇数は全て外れ. 両方で 3 件, 1 つ目だけで 3 件, 2 つ目
+        # だけで 9 件ずつ
+        results = []
+        for mine in ("one", "two"):
+            items = []
+            for shop in range(8):
+                for part, count in (("both", 3), ("one", 3), ("two", 9)):
+                    name = f"{shop}-{part}" if apart else str(shop)
+                    hit = float(shop % 2 == 0 if part != "two" else 1)
+                    items += [{
+                        "id": f"{shop}-{part}-{index}",
+                        "groups": {"店": name},
+                        "values": {"precision": [hit, 1.0]
+                                   if part in ("both", mine)
+                                   else [0.0, 0.0]},
+                    } for index in range(count)]
+            results.append(measured(evaluation, {}, items, "件",
+                                    "2026-01-01T00:00:00", "abc"))
+        gap = difference(*results, "precision", "rate")
+        assert gap.low is not None and gap.high is not None
+
+        return gap.high - gap.low
+
+    assert width_of(False) > width_of(True) * 1.05
+
+
+def test_nothing_counted_is_told() -> None:
+    """
+    片方が 1 件も陽性と予測していないときに, 共通の件が無いとは言わない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first = ratio_result([[1.0, 1.0]] * 5)
+    none = ratio_result([[0.0, 0.0]] * 5)
+    for pair in ((first, none), (none, first), (none, none)):
+        assert difference(*pair, "precision", "rate").reason == NO_COUNTED
+    unmeasured = ratio_result([None] * 5)
+    assert difference(first, unmeasured, "precision",
+                      "rate").reason == NO_COMMON
+
+
 def test_errors_on_empty_truth() -> None:
     """
     正解が空の件の誤り (分母が 0 で分子が正) を, 比の値と差に数えることを
@@ -1192,7 +1507,7 @@ def test_errors_on_empty_truth() -> None:
     empty = ratio_result([[0.4, 0.0], [0.2, 0.0]], "segment_error", "lower")
     assert empty["metrics"][0]["reason"] == NO_ITEMS
     assert difference(empty, empty, "segment_error",
-                      "ratio").reason == NO_COMMON
+                      "ratio").reason == NO_COUNTED
 
 
 def test_unchecked_items_are_told() -> None:

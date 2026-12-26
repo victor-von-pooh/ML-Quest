@@ -213,6 +213,18 @@ def test_blank_items_keep_evaluation_version() -> None:
         ) == version
         data = {**EVALUATION["data"], "loader": blank, "options": blank}
         assert evaluation_version({**EVALUATION, "data": data}) == version
+        assert evaluation_version({
+            **EVALUATION, "metric": {**EVALUATION["metric"], "unit": blank},
+            "guards": [{**EVALUATION["guards"][0], "unit": blank}],
+        }) == version
+    bare = {key: value for key, value in EVALUATION.items()
+            if key != "data"}
+    assert evaluation_version(
+        {**bare, "data": {"loader": None}}
+    ) == evaluation_version(bare)
+    # 0 は空ではない
+    line = {**EVALUATION["guards"][0], "line": 0}
+    assert evaluation_version({**EVALUATION, "guards": [line]}) != version
     noisy = evaluation_version({**EVALUATION, "conditions": "雑音あり"})
     assert noisy != version
     assert noisy != evaluation_version(

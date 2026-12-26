@@ -138,12 +138,17 @@ def normalized_evaluation(evaluation: dict) -> dict:
     normalized: dict
         そろえた評価 (version は除く)
     """
-    # 主な項目と守る線に種類を入れる
-    normalized = without_blanks(copy.deepcopy(evaluation))
+    # 空の項目を除く (データの中が全て空なら, データも除く)
+    normalized = copy.deepcopy(evaluation)
     normalized.pop("version", None)
     if isinstance(normalized.get("data"), dict):
         normalized["data"] = without_blanks(normalized["data"])
-    guards = normalized.get("guards") or []
+    normalized = without_blanks(normalized)
+    normalized["metric"] = without_blanks(normalized["metric"])
+    guards = [without_blanks(guard)
+              for guard in normalized.get("guards") or []]
+
+    # 主な項目と守る線に種類を入れる
     for entry in [normalized["metric"], *guards]:
         entry["form"] = entry.get("form") or metric_form(entry["name"])
 

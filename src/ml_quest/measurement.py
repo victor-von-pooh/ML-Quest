@@ -60,6 +60,10 @@ FEW_ITEMS = "測れた件が 1 件だけなので、信頼区間を出せませ�
 FEW_GROUPS = "同じまとまりの件しか無いので、信頼区間を出せません。"
 NO_SPREAD = "全ての件で同じ数なので、信頼区間を出せません。"
 NO_COMMON = "2 つの結果で共通して測れた件がありません。"
+NO_COUNTED = (
+    "数える件 (陽性と予測した件など) が 1 件も無い結果があるので、比べられ"
+    "ません。"
+)
 NO_GAP = (
     "測った全ての件で 2 つの結果が同じ数ですが、件が少なく、差が無いとは"
     "言い切れません。測る件数を増やすと、はっきりします。"
@@ -421,9 +425,9 @@ def shifts_of(
     return value, shifts
 
 
-def group_sums(
+def totals_of(
     shifts: dict[str, float], places: dict[str, Any]
-) -> list[float]:
+) -> dict[Any, float]:
     """
     1 件ごとの効き方を, まとまりごとに足す関数
 
@@ -438,13 +442,35 @@ def group_sums(
 
     Returns
     ----------
+    totals: dict[Any, float]
+        まとまりから和
+    """
+    totals: dict[Any, float] = {}
+    for key, shift in shifts.items():
+        totals[places[key]] = totals.get(places[key], 0.0) + shift
+
+    return totals
+
+
+def group_sums(
+    shifts: dict[str, float], places: dict[str, Any]
+) -> list[float]:
+    """
+    1 件ごとの効き方の, まとまりごとの和だけを返す関数
+
+    Parameters
+    ----------
+    shifts: dict[str, float]
+        識別子から効き方
+    places: dict[str, Any]
+        識別子からまとまり
+
+    Returns
+    ----------
     sums: list[float]
         まとまりごとの和
     """
-    found: dict[Any, float] = {}
-    for key, shift in shifts.items():
-        found[places[key]] = found.get(places[key], 0.0) + shift
-    sums = list(found.values())
+    sums = list(totals_of(shifts, places).values())
 
     return sums
 
@@ -810,7 +836,10 @@ def difference(
     left, right, _ = common_pairs(first, second, metric)
     common = list(left)
     if not has_total(left) or not has_total(right):
-        return Interval(None, None, None, 0, 0, NO_COMMON)
+        both = (pairs_of(first["items"], metric, empty=True).keys()
+                & pairs_of(second["items"], metric, empty=True).keys())
+        return Interval(None, None, None, 0, 0,
+                        NO_COUNTED if both else NO_COMMON)
     places = places_of(left, right)
 
     # それぞれの和の比と, 件ごとの効き方の差. 平方根は後で直す (先に平方根
@@ -828,13 +857,15 @@ def difference(
     if groups < 2:
         reason = FEW_ITEMS if count < 2 else FEW_GROUPS
         return Interval(gap * scale, None, None, count, groups, reason)
-    if form == "rate" and any(left[key][1] != right[key][1]
-                              for key in common):
-        interval = uneven_rate_gap(left, right, places)
-        return interval
     error = error_of(sums, count, max(abs(value), abs(other)))
-    if (form != "root" and is_hit_or_miss(left) and is_hit_or_miss(right)):
-        low, high = rate_gap_ends(left, right, places, gap, error)
+    uneven = any(left[key][1] != right[key][1] for key in common)
+    if form != "root" and all(is_hit_or_miss(counted_pairs(pairs))
+                              for pairs in (left, right)):
+        # (種類を書いていない割合も, 当たり外れなら割合として数える)
+        low, high = (
+            uneven_gap_ends(left, right, places, gap) if uneven
+            else rate_gap_ends(left, right, places, gap, error)
+        )
         return Interval(gap, low, high, count, groups)
 
     # ばらつきの無い差. 件が十分にあって全ての件が同じ数なら, 幅の無い 0
@@ -850,24 +881,159 @@ def difference(
     # ほかの差は t 分布から (割合の差は -1 から 1)
     half = t_point(groups - 1) * error
     if form == "rate":
-        half = max(half, unseen_share(left, right, places))
-        return Interval(gap, max(gap - half, -1.0), min(gap + half, 1.0),
-                        count, groups)
+        down, up = half, half
+        if uneven:
+            wider = stretches_of(left, right)
+            down, up = half * wider[0], half * wider[1]
+        share = unseen_share(left, right, places)
+        return Interval(gap, max(gap - max(down, share), -1.0),
+                        min(gap + max(up, share), 1.0), count, groups)
     interval = Interval(gap * scale, (gap - half) * scale,
                         (gap + half) * scale, count, groups)
 
     return interval
 
 
-def uneven_rate_gap(
-    left: dict[str, tuple], right: dict[str, tuple], places: dict[str, Any]
-) -> Interval:
+def counted_pairs(pairs: dict[str, tuple]) -> dict[str, tuple]:
     """
-    数える件が結果ごとに違う割合 (適合率など) の差と幅を求める関数
+    数えるものの無い件 (分子も分母も 0) を除く関数
 
-    それぞれの割合の幅を, 効き方の相関を使って差の幅に組み合わせる (MOVER
-    法). 数える件が少なく割合が 1 に近いと, 差のばらつきから出した幅は
-    狭すぎるため
+    Parameters
+    ----------
+    pairs: dict[str, tuple]
+        pairs_of の値
+
+    Returns
+    ----------
+    counted: dict[str, tuple]
+        数えるもののある件
+    """
+    counted = {key: pair for key, pair in pairs.items() if any(pair[:2])}
+
+    return counted
+
+
+def uneven_gap_ends(
+    left: dict[str, tuple], right: dict[str, tuple], places: dict[str, Any],
+    gap: float
+) -> tuple[float, float]:
+    """
+    数える件が結果ごとに違う, 当たり外れの割合 (適合率など) の差の幅を
+    求める関数
+
+    両方で数えた件, 1 つ目だけで数えた件, 2 つ目だけで数えた件に分けると,
+    差は, 重ならない件の割合に重みを掛けた和になる. それぞれの割合の幅を
+    組み合わせる (MOVER 法). 2 つの割合の幅を相関で打ち消すと, 割合が 1 に
+    近いときに狭くなりすぎるため, 分けてから組み合わせる
+
+    Parameters
+    ----------
+    left: dict[str, tuple]
+        1 つ目の結果の pairs_of の値
+    right: dict[str, tuple]
+        2 つ目の結果の pairs_of の値 (同じ識別子)
+    places: dict[str, Any]
+        識別子からまとまり (2 つ以上)
+    gap: float
+        差
+
+    Returns
+    ----------
+    ends: tuple[float, float]
+        幅の両端 (-1 から 1)
+    """
+    # 重ならない 3 つの部分と, 差への重み
+    both = [key for key in left if left[key][1] and right[key][1]]
+    ones = [key for key in left if not right[key][1]]
+    twos = [key for key in left if not left[key][1]]
+    share = len(both) / (len(both) + len(ones))
+    other = len(both) / (len(both) + len(twos))
+    middle = {
+        key: ((left[key][0] + right[key][0]) / 2, 1.0, left[key][2])
+        for key in both
+    }
+    parts = [
+        weighted_part(middle, share - other, places),
+        weighted_part({key: left[key] for key in ones}, 1 - share, places),
+        weighted_part({key: right[key] for key in twos}, other - 1, places),
+        mixed_part(left, right, places),
+    ]
+
+    # 両方で数えた件の当たり外れが食い違う指標では, その差の分も足す
+    # (適合率では, 同じ件の正解は同じなので食い違わない)
+    gaps = {key: left[key][0] - right[key][0] for key in both}
+    weight = (share + other) / 2
+    if any(gaps.values()):
+        pairs = ({key: left[key] for key in both},
+                 {key: right[key] for key in both})
+        inner = {key: places[key] for key in both}
+        center = math.fsum(gaps.values()) / len(both)
+        sums = group_sums(gaps, inner)
+        low, high = -1.0, 1.0
+        if len(sums) > 1:
+            shifts = {key: value - center for key, value in gaps.items()}
+            low, high = rate_gap_ends(*pairs, inner, center, error_of(
+                group_sums(shifts, inner), len(both), 1.0
+            ))
+        parts.append((
+            weight * (center - low), weight * (high - center),
+            totals_of({key: weight * (value - center)
+                       for key, value in gaps.items()}, places)
+        ))
+    halves = (joined_half([(low, sums) for low, _, sums in parts]),
+              joined_half([(high, sums) for _, high, sums in parts]))
+    ends = max(gap - halves[0], -1.0), min(gap + halves[1], 1.0)
+
+    return ends
+
+
+def weighted_part(
+    pairs: dict[str, tuple], weight: float, places: dict[str, Any]
+) -> tuple[float, float, dict[Any, float]]:
+    """
+    1 つの部分の割合に重みを掛けた数の, 下側と上側の幅を求める関数
+
+    Parameters
+    ----------
+    pairs: dict[str, tuple]
+        その部分の pairs_of の値 (分母は全て 1. 無ければ空)
+    weight: float
+        差への重み (負なら, 割合が上がると差が下がる)
+    places: dict[str, Any]
+        識別子からまとまり
+
+    Returns
+    ----------
+    part: tuple[float, float, dict[Any, float]]
+        下側の幅, 上側の幅と, まとまりごとの効き方の和
+    """
+    if not pairs or weight == 0.0:
+        return 0.0, 0.0, {}
+    interval = interval_of(pairs, "rate")
+    rate = math.fsum(pair[0] for pair in pairs.values()) / len(pairs)
+    # 件かまとまりが 1 つだけなら, 0 から 1 のどこでもありうる
+    low = 0.0 if interval.low is None else interval.low
+    high = 1.0 if interval.high is None else interval.high
+    down, up = abs(weight) * (rate - low), abs(weight) * (high - rate)
+    if weight < 0:
+        down, up = up, down
+    part = (down, up, totals_of(
+        {key: weight * (pair[0] - rate) for key, pair in pairs.items()},
+        places
+    ))
+
+    return part
+
+
+def mixed_part(
+    left: dict[str, tuple], right: dict[str, tuple], places: dict[str, Any]
+) -> tuple[float, float, dict[Any, float]]:
+    """
+    両方で数えた件と片方だけで数えた件の混ざり方が, 評価のデータを取り直す
+    と変わる分の, 差の幅を求める関数
+
+    両方で数えた件と片方だけで数えた件で当たりやすさが違うと, 混ざり方が
+    変わるだけで差が動くため
 
     Parameters
     ----------
@@ -880,45 +1046,107 @@ def uneven_rate_gap(
 
     Returns
     ----------
-    interval: Interval
-        差と幅
+    part: tuple[float, float, dict[Any, float]]
+        下側の幅, 上側の幅と, まとまりごとの効き方の和
     """
-    # それぞれの割合の幅 (数えるものの無い件は除く)
-    ends = []
-    for pairs in (left, right):
-        ends.append(interval_of(
-            {key: pair for key, pair in pairs.items() if any(pair[:2])},
-            "rate"
-        ))
-    first, second = ends
-    gap = first.value - second.value
-    count, groups = len(left), len(set(places.values()))
-    for one in ends:
-        if one.low is None:
-            return Interval(gap, None, None, count, groups, one.reason)
+    # 件の当たり外れを, その件がある部分の割合に置き換えると, 混ざり方の
+    # 効き方だけが残る
+    shifts = dict.fromkeys(left, 0.0)
+    for own, rest, sign in ((left, right, 1.0), (right, left, -1.0)):
+        rates = {}
+        for alone in (False, True):
+            hits = [own[key][0] for key in own
+                    if own[key][1] and (rest[key][1] == 0) == alone]
+            rates[alone] = math.fsum(hits) / len(hits) if hits else 0.0
+        leveled = {
+            key: (rates[rest[key][1] == 0] if pair[1] else 0.0, *pair[1:])
+            for key, pair in own.items()
+        }
+        for key, shift in shifts_of(leveled, "rate")[1].items():
+            shifts[key] += sign * shift / len(left)
+    totals = totals_of(shifts, places)
+    half = (t_point(len(totals) - 1)
+            * error_of(list(totals.values()), 1, 1.0))
+    part = half, half, totals
 
-    # 2 つの割合の相関 (どちらかにばらつきが無ければ 0)
-    sums = [group_sums(shifts_of(pairs, "rate")[1], places)
-            for pairs in (left, right)]
-    spread = math.sqrt(math.prod(
-        math.fsum(value * value for value in own) for own in sums
-    ))
-    shared = 0.0
-    if spread > ROUNDING:
-        shared = math.fsum(a * b for a, b in zip(*sums)) / spread
-    shared = min(max(shared, -1.0), 1.0)
+    return part
 
-    # 下の端は 1 つ目の下側と 2 つ目の上側, 上の端はその逆から
-    halves = []
-    for one, two in ((first.value - first.low, second.high - second.value),
-                     (first.high - first.value, second.value - second.low)):
-        halves.append(math.sqrt(max(
-            one * one + two * two - 2 * shared * one * two, 0.0
-        )))
-    interval = Interval(gap, max(gap - halves[0], -1.0),
-                        min(gap + halves[1], 1.0), count, groups)
 
-    return interval
+def joined_half(parts: list[tuple[float, dict[Any, float]]]) -> float:
+    """
+    部分ごとの幅を, 和の幅に組み合わせる関数
+
+    同じまとまりの件が 2 つの部分に分かれて同じ向きに動くときは, その分
+    だけ広げる. 逆の向きに動いて打ち消す分は, まとまりが少ないと当てに
+    ならないので, 幅を狭めるのには使わない
+
+    Parameters
+    ----------
+    parts: list[tuple[float, dict[Any, float]]]
+        部分ごとの, 片側の幅とまとまりごとの効き方の和
+
+    Returns
+    ----------
+    half: float
+        和の片側の幅
+    """
+    square = math.fsum(width * width for width, _ in parts)
+    for index, (width, totals) in enumerate(parts):
+        for other, others in parts[index + 1:]:
+            size = math.sqrt(
+                math.fsum(value * value for value in totals.values())
+                * math.fsum(value * value for value in others.values())
+            )
+            together = math.fsum(
+                value * others.get(place, 0.0)
+                for place, value in totals.items()
+            )
+            if size > 0.0 and together > 0.0:
+                square += 2 * min(together / size, 1.0) * width * other
+    half = math.sqrt(square)
+
+    return half
+
+
+def stretches_of(
+    left: dict[str, tuple], right: dict[str, tuple]
+) -> tuple[float, float]:
+    """
+    数える件が結果ごとに違う割合の差で, 差のばらつきから出した幅を何倍に
+    広げるかを求める関数
+
+    割合が 0 か 1 に近いと, 割合の幅は, ばらつきから出した幅より広い. その
+    広がり方の大きいほうを, 差の幅にも使う
+
+    Parameters
+    ----------
+    left: dict[str, tuple]
+        1 つ目の結果の pairs_of の値
+    right: dict[str, tuple]
+        2 つ目の結果の pairs_of の値 (同じ識別子)
+
+    Returns
+    ----------
+    stretches: tuple[float, float]
+        下側と上側の倍率 (1 以上)
+    """
+    down, up = [1.0], [1.0]
+    for pairs, turned in ((left, False), (right, True)):
+        counted = counted_pairs(pairs)
+        interval = interval_of(counted, "rate")
+        if interval.low is None or interval.high is None:
+            continue
+        sums = group_sums(shifts_of(counted, "rate")[1], places_of(counted))
+        half = t_point(len(sums) - 1) * error_of(sums, len(counted), 1.0)
+        if half == 0.0:
+            continue
+        lower = (interval.value - interval.low) / half
+        upper = (interval.high - interval.value) / half
+        down.append(upper if turned else lower)
+        up.append(lower if turned else upper)
+    stretches = max(down), max(up)
+
+    return stretches
 
 
 def unseen_share(
@@ -935,7 +1163,7 @@ def unseen_share(
     left: dict[str, tuple]
         1 つ目の結果の pairs_of の値
     right: dict[str, tuple]
-        2 つ目の結果の pairs_of の値 (同じ識別子で, 分母も同じ)
+        2 つ目の結果の pairs_of の値 (同じ識別子)
     places: dict[str, Any]
         識別子からまとまり (2 つ以上)
 
@@ -944,10 +1172,11 @@ def unseen_share(
     share: float
         食い違う件 (まとまりがあればまとまり) が FEW_MISMATCHES 以上なら 0
     """
-    # 食い違う件のあるまとまり
+    # 食い違う件のあるまとまり (片方だけで数えた件も食い違いとみなす)
     groups = len(set(places.values()))
     found = {places[key] for key in left
-             if abs(left[key][0] / left[key][1]
+             if left[key][1] == 0 or right[key][1] == 0
+             or abs(left[key][0] / left[key][1]
                     - right[key][0] / right[key][1]) > ROUNDING}
     if len(found) >= FEW_MISMATCHES:
         return 0.0
