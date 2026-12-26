@@ -743,7 +743,7 @@ def difference(
                       places)
     groups = len(sums)
     scale = 1.0
-    if form == "root" and gap != 0.0:
+    if form == "root" and value + other > 0.0:
         # a - b を √a + √b で割ると √a - √b になる
         scale = 1 / (math.sqrt(value) + math.sqrt(other))
     if groups < 2:

@@ -699,6 +699,27 @@ def test_one_bad_item_is_not_clear(count: int, square: float) -> None:
     assert choice.gap.value == pytest.approx(-math.sqrt(square / count))
 
 
+@pytest.mark.parametrize("missed", [4, 5, 6])
+def test_equal_rmse_keeps_width(missed: int) -> None:
+    """
+    2 つの RMSE がちょうど同じでも, 差の幅が狭くならないことを確かめる関数
+
+    Parameters
+    ----------
+    missed: int
+        2 つ目の結果が外した件の数 (1 つ目は別の 5 件を外す)
+
+    Returns
+    ----------
+    None
+    """
+    first = result_of([1.0] * 5 + [0.0] * 95, "rmse")
+    second = result_of([0.0] * (100 - missed) + [1.0] * missed, "rmse")
+    choice = judge_choice(first, second, margin=0.06)
+    assert choice.answer == "unknown"
+    assert choice.gap.high - choice.gap.low == pytest.approx(0.236, abs=2e-3)
+
+
 @pytest.mark.parametrize("missed", [0, 1, 2])
 def test_mixed_denominators_keep_width(missed: int) -> None:
     """
