@@ -24,11 +24,13 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
-    active_value, closed, content_kind_of, content_version, data_location,
-    get_value, inline, reading_options, upgrade_problem
+    active_value, applies, closed, content_kind_of, content_version,
+    data_location, get_value, inline, reading_options, upgrade_problem,
+    used_value
 )
 from ml_quest.questions import (
-    BASED_METHODS, CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON, DEMAND_LEVELS,
+    BASED_METHODS, BY_ID, CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON,
+    DEMAND_LEVELS,
     FALLBACKS, FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
 )
 from ml_quest.requirements import required_features
@@ -2399,7 +2401,9 @@ def describe(
             + (f"。後段が求めるもの: {downstream}" if downstream else "")
         )
     decision = value(problem, "action.decision")
-    if isinstance(decision, dict) and decision.get("type") in DECISION_NAMES:
+    if isinstance(decision, dict) and (
+        decision.get("type") in DECISION_NAMES
+    ) and applies(problem, BY_ID["action.decision"]):
         sentences.append(decision_text(decision) if decision["type"] != "none"
                          else none_text(consumer, predicts, passes))
     constraints = value(problem, "ml.constraints")
@@ -2647,7 +2651,7 @@ def counted_of(problem: dict) -> Optional[str]:
     """
     # 今の意思決定の型の量だけ
     counted = active_value(problem, "issue.guard.counted")
-    kind = get_value(problem, "action.decision.type")
+    kind = used_value(problem, "action.decision.type")
     counts = GUARD_COUNTS.get(kind, {}) if isinstance(kind, str) else {}
     if not isinstance(counted, str) or counted not in counts:
         return None

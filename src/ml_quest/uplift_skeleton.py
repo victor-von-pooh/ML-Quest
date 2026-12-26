@@ -7,7 +7,7 @@ from ml_quest.loaders import add_train_loader
 from ml_quest.model_names import (
     CONTROL_OUTPUT, FEATURE_INPUT, OUTCOME_OUTPUT, TREATED_OUTPUT
 )
-from ml_quest.problem import active_value, get_value
+from ml_quest.problem import active_value, get_value, skips_payoff
 from ml_quest.questions import PART, UPLIFT_ASSIGNED, UPLIFT_OUTCOMES
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
@@ -1143,7 +1143,7 @@ def main() -> None:
         f"{OUTCOME_NAMES[outcome]}. 効果の決め方: {LEARNER}. 行: "
         f"{counts}. 学習に使う列: {width}. モデルの入力の幅: "
         f"{input_width(width)}. K: {cfg.uplift.k}. 配る数の上限: "
-        f"{cfg.uplift.get('budget')}"
+        f"{cfg.uplift.get('budget') or '無し'}"
     )
 
     # 効果の予測の学習と, 全ての分割の行ごとの効果
@@ -1168,7 +1168,7 @@ def main() -> None:
     write_results(run_dir, path, splits, found, info, effect, cfg)
     experiment.logger.info(
         f"行ごとの効果: {EFFECTS_FILE}. 効果の決め方: {ESTIMATOR_FILE} "
-        f"(配る数の上限 {cfg.uplift.get('budget')})"
+        f"(配る数の上限 {cfg.uplift.get('budget') or '無し'})"
     )
 
     # 成果物から ML-Inference の推論パッケージ
@@ -1481,8 +1481,15 @@ def uplift_readme(
     )
 
     # 4. 推論 (効果の推論パッケージのバージョンは効果の決め方で変わる)
+    # 配る数の上限を聞かない課題では, 上限が空であることと後から書けること
     budget = (f"{decision['budget']} 件. config の `uplift.budget`"
               if decision else "損得と制約に直すところが残っているので空")
+    limit = (
+        "推論の 1 回で配る数の上限は決めていないので, config の "
+        "`uplift.budget` は空にしてある. 推論の段階で上限を書くと, 効果の"
+        "高い順に上限まで配る" if skips_payoff(problem) else
+        f"推論の 1 回で, 効果の高い順に配る数の上限 ({budget}) まで配る"
+    )
     version = (
         "バージョン 18. 推論パッケージの `uplift.output` に結果の予測 `outcome` の名前を持"
         "ち, 処置の列を 1 と 0 にした予測の差を効果にする" if single else
@@ -1495,8 +1502,7 @@ def uplift_readme(
         f"の効果の推論パッケージ ({version}) を実験の `inference/` に作る (config の "
         "`data.source` の元の表があれば, 推論パッケージの効果を実験の効果と比べて "
         "`train.log` に書く. 仮のモデルでは作らない). 推論パッケージは新しい行に"
-        "レシピの前処理をかけて効果を出す. 推論の 1 回で, 効果の高い順に"
-        f"配る数の上限 ({budget}) まで配る (受け渡しの推論の意思決定 "
+        f"レシピの前処理をかけて効果を出す. {limit} (受け渡しの推論の意思決定 "
         "`{type: treat, budget}` は ML-Inference の効果の推論パッケージが読む形). "
         "効果は見積もりで, 無作為に配った記録を前提にする. 配った効果は"
         "配る相手を無作為に分けて試して確かめる",

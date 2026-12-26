@@ -26,6 +26,11 @@ SECTIONS = {
     10: "方策の承認",
 }
 
+# 損得を聞かない課題での, 7 の節の名前 (今のやり方をデータで書く問いが
+# 出る場合と, 出ない場合)
+SECTION_COMPARED = "比べる相手と制約"
+SECTION_LIMITED = "制約"
+
 # 機械学習を使う場合だけの問い (使わない出口では要らない). when は条件の
 # 並びで, 全てを満たすときに必要
 USES_ML = {"id": "ml.use", "equals": True}
@@ -46,10 +51,15 @@ ISSUE_KINDS = [
      "ことが目的。例: 顧客がどんなグループに分かれるか、解約に効く要因)"},
 ]
 
-# 出力を使って何かを決める課題だけの問い. 種類を答えていない問題も, 決める
-# 課題として聞く (種類の問いを足す前に作った問題の答えが, 聞かない問いの
-# 答えになって使われなくなるのを防ぐため)
-DECIDES = [{"none": [{"id": "issue.kind", "in": ["build", "learn"]}]}]
+# 行動を決めない課題の種類
+KINDS_WITHOUT_DECISION = ("build", "learn")
+
+# 作る課題と知る課題だけの問い (BUILDS_OR_LEARNS) と, 出力を使って何かを
+# 決める課題だけの問い (DECIDES). 種類を答えていない問題も, 決める課題と
+# して聞く (種類の問いを足す前に作った問題の答えが, 聞かない問いの答えに
+# なって使われなくなるのを防ぐため)
+BUILDS_OR_LEARNS = {"id": "issue.kind", "in": list(KINDS_WITHOUT_DECISION)}
+DECIDES = [{"none": [BUILDS_OR_LEARNS]}]
 
 # 役割の場所 (1 つの段に役割は 1 つ. 問いの識別子は並びの番号を持つ)
 PART = "ml.parts.0"
@@ -96,6 +106,9 @@ TEXT_PAIR_DATA = [
        {"id": "data.text_columns", "filled": True}]
       if "text" in ASSEMBLY_PAIRS["文"]["inputs"] else []),
 ]
+
+# 成功とみなすずれの上限の問いの識別子 (損得を聞かない課題だけの問い)
+TOLERANCE = f"{PART}.evaluation.tolerance"
 
 # 入力の文の列の問いの識別子
 TEXT_COLUMN = "information.text_column"
@@ -156,6 +169,12 @@ POSITION_TARGET = [
                       {"id": f"{PART}.task", "equals": "regression"},
                       {"id": "action.decision.type", "equals": "move"}]}]},
 ]
+
+# 作る課題と知る課題で, 表の列の座標を回帰で当てる場合の条件. 損得を
+# 聞かないので, 位置の指標は行動の型 (位置を決めて動かす) でなく, 出力の
+# 形の答えで出す
+COORDINATES = [BUILDS_OR_LEARNS,
+               {"id": f"{PART}.output", "equals": "position"}]
 
 # 異常の検知 (予測で, 正解の種類が異常) の場合だけの問い
 ANOMALY = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
@@ -341,7 +360,8 @@ COUNTABLE_GUARD = [
 # 予測の使い道の選択肢 (後段の仕組みと後段の機械学習は, 求める形を問う)
 CONSUMERS = [
     {"value": "human", "label": "人が見て決める (判断の材料)"},
-    {"value": "rule", "label": "決まりで自動に決める (量、選ぶ、振り分け)"},
+    {"value": "rule", "label": "決まりで自動に決める (量、選ぶ、振り分け)",
+     "when": DECIDES},
     {"value": "system", "label": "後段の仕組みに渡す (機械学習でない計算や"
      "検査)"},
     {"value": "model", "label": "後段の機械学習に渡す (表現、候補など)"},
@@ -527,14 +547,26 @@ COLUMNS_ASKED = [{"any": [
 ]}]
 
 # 意思決定の型と損得を問う場合 (列の予測と, 効果の見積もりと, 価格の最適化
-# と, 需要の予測と発注)
-DECIDED = [{"any": [{"all": COLUMN_TARGET}, {"all": LOGGED},
-                    {"all": DEMAND}]}]
+# と, 需要の予測と発注). 作る課題と知る課題で問うのは, 価格の最適化と,
+# 需要の予測と発注だけ (値が無いと学習も推論もできないため). 列の予測は
+# 意思決定しない問題と同じように動き (IMPLIED), 効果の見積もりの配る数の
+# 上限は推論の段階で後から書ける
+DECIDED = [{"any": [
+    {"all": [*DECIDES, {"any": [{"all": COLUMN_TARGET}, {"all": LOGGED}]}]},
+    {"all": [*LOGGED, PRICED]}, {"all": DEMAND},
+]}]
+
+# 聞かない問いの代わりの答え (when を満たす問題で, 問いを聞かないときに
+# 使う値). 作る課題と知る課題の列の予測は, 前に答えた損得が残っていても
+# 「意思決定しない」と答えた問題と同じように動く. ファイルには書かない
+# ので, 課題の種類を戻せば前の答えを使える
+IMPLIED = {"action.decision": {"when": [BUILDS_OR_LEARNS, *COLUMN_TARGET],
+                               "value": {"type": "none"}}}
 
 # 結論の文に使う言葉を問う場合 (意思決定がある問題. 意思決定しないと
 # 答えた問題には問わない)
-TERMS_WHEN = [*DECIDED, {"none": [{"id": "action.decision.type",
-                                   "equals": "none"}]}]
+TERMS_WHEN = [*DECIDES, *DECIDED,
+              {"none": [{"id": "action.decision.type", "equals": "none"}]}]
 
 # 損の単位を問う場合 (損得の値がある意思決定の型)
 LOSS_UNIT_WHEN = [*DECIDED, {"id": "action.decision.type",
@@ -745,6 +777,7 @@ def metric_label(metric: str, note: str) -> str:
 # 形 (列の予測のタスク). policy は強化学習 (方策かの答え) だけに合う目印.
 # decisions は, 行動の損得と制約の型がこの中のときだけ合う目印 (型を答える
 # 前は合わない. 位置を決めて動かす型の回帰だけに位置の指標を出すため).
+# when は, 問いの when と同じ形の条件を満たすときだけ合う目印.
 # recorded: False は, 書き出す雛形がその組でこの指標を記録しない目印 (雛形
 # の無い組も含む. 選択肢には出し, 選ぶと代わりの指標で最良を選ぶ.
 # stand_in_metric).
@@ -932,7 +965,9 @@ METRICS = [
      "fits": [{"role": "predict", "kinds": ["position"],
                "recorded": False},
               {"role": "predict", "kinds": ["column"],
-               "tasks": ["regression"], "decisions": ["move"]}]},
+               "tasks": ["regression"], "decisions": ["move"]},
+              {"role": "predict", "kinds": ["column"],
+               "tasks": ["regression"], "when": COORDINATES}]},
     {"value": "within_tolerance", "label": metric_label(
          "within_tolerance", "許容範囲は課題で決める。大きいほど良い"
      ),
@@ -945,7 +980,9 @@ METRICS = [
      "fits": [{"role": "predict", "kinds": ["position"],
                "recorded": False},
               {"role": "predict", "kinds": ["column"],
-               "tasks": ["regression"], "decisions": ["move"]}]},
+               "tasks": ["regression"], "decisions": ["move"]},
+              {"role": "predict", "kinds": ["column"],
+               "tasks": ["regression"], "when": COORDINATES}]},
     {"value": "success_rate", "label": metric_label(
          "success_rate", "成功の条件は課題で決める。大きいほど良い"
      ),
@@ -1309,7 +1346,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.output", "section": 5, "kind": "choice",
      "required": True, "when": USES_ML, "choices": OUTPUTS,
      "title": "出力の形は何ですか",
-     "help": "推論パッケージ、結論と意思決定、必要な精度の決め方が変わります。"
+     "help": "推論パッケージ、結論の出し方、必要な精度の決め方が変わります。"
              "手元のデータを入れると、そのデータの種類に合う形だけを出します "
              "(例: 表のデータなら、バウンディングボックスと領域は出しません)"
              "。"},
@@ -1607,7 +1644,14 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "目的変数の他にも、まとめて予測する列はありますか",
      "help": "回帰と時系列の予測で、1 つのモデルでまとめて予測する他の数の列 (3 日後の降水量と気温など)。無ければ空のまま。これらの列は"
              "予測の時点で分かっている列に入れません。正解が複数のときは、意思決定は「意思決定しない」を選べます。座標の列 x、y を"
-             "まとめて当てるときは「位置を決めて動かす」も選べます。"},
+             "まとめて当てるときは「位置を決めて動かす」も選べます。",
+     "kind_texts": {kind: {
+         "help": "回帰と時系列の予測で、1 つのモデルでまとめて予測する他の"
+                 "数の列 (3 日後の降水量と気温など)。無ければ空のまま。これら"
+                 "の列は予測の時点で分かっている列に入れません。座標の列 x、y "
+                 "をまとめて当てるときは、出力の形に「座標」を選ぶと、座標の"
+                 "ずれで評価できます。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.target.frame", "section": 5, "kind": "choice",
      "required": True, "when": POSITION_TARGET, "choices": COORDINATE_FRAMES,
      "title": "座標はどの座標系で書かれていますか",
@@ -1631,12 +1675,20 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False,
      "when": [*COLUMN_TARGET,
               {"id": f"{PART}.task", "equals": "classification"}],
+     # 作る課題と知る課題でも流れで聞く (答えると, 見逃しと空振りの数が
+     # 学習・評価の結果に出るため)
      "ask_when": [{"any": [
+         BUILDS_OR_LEARNS,
          {"id": "action.decision.type", "filled": False},
          {"id": "action.decision.type", "in": ["select", "triage"]},
      ]}],
      "title": "当たりのクラスはどれですか (2 クラスの分類で行動を決める場合)",
-     "help": "行動の対象になるクラス。例: 解約、不良。"},
+     "help": "行動の対象になるクラス。例: 解約、不良。",
+     "kind_texts": {kind: {
+         "title": "当たりのクラスはどれですか (2 クラスの分類の場合)",
+         "help": "見つけたい方のクラス。答えると、学習・評価の結果に、"
+                 "見逃しと空振りの数が出ます。例: 解約、不良。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.time_column", "section": 5, "kind": "column",
      "required": True,
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
@@ -1669,7 +1721,7 @@ QUESTIONS: list[dict[str, Any]] = [
                  "使います。例: 日ごとの合計を当日の夕方に予測するなら、当日"
                  "の合計はまだ確定しないので 1 (前の日まで)。分からない値を"
                  "学習に使うと、学習のときだけ当たり、使うときに外れます。"}
-         for kind in ("build", "learn")},
+         for kind in KINDS_WITHOUT_DECISION},
      "title": "決める時点 (4 の「いつ決めますか」) で、目的の値は何期前の"
               "分まで分かっていますか",
      "help": "時刻の列の 1 つ分を 1 期として数えます (日ごとの記録なら 1 期は 1 日)。決める時点で値が確定している、最も新しい期"
@@ -1688,7 +1740,13 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "N 期先だけを当てますか、1〜N 期先を全て当てますか",
      "help": "N は上の「何期先」の答えです。N 期先だけなら、正解は N 期先の値の 1 つです。1〜N 期先の全てなら、正解は 1 期先か"
              "ら N 期先までの N 個の値で、1 つのモデルでまとめて当てます (1 週間分の量をまとめて決めるなど)。正解が複数のときは、"
-             "意思決定は「意思決定しない」だけを選べます。"},
+             "意思決定は「意思決定しない」だけを選べます。",
+     "kind_texts": {kind: {
+         "help": "N は上の「何期先」の答えです。N 期先だけなら、正解は N 期"
+                 "先の値の 1 つです。1〜N 期先の全てなら、正解は 1 期先から "
+                 "N 期先までの N 個の値で、1 つのモデルでまとめて当てます "
+                 "(1 週間分の気温の推移など)。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
      "help": "機械学習が必要かは素朴なやり方より良いかで決まります。今のやり方があれば、多くはそれと同じ。例: 前の週の同じ曜日と同じ数。"},
@@ -1701,7 +1759,14 @@ QUESTIONS: list[dict[str, Any]] = [
              "変わらず、8 の節の最良を選ぶ指標で見ます。出力を同じ問題の後ろの"
              "段が使うなら、渡し方は後ろの段のつなぎで決まるので、ここは空の"
              "ままにします。「後段の仕組み」と「後段の機械学習」は、この問題の"
-             "外に渡すときに選びます。"},
+             "外に渡すときに選びます。",
+     "kind_texts": {kind: {
+         "help": "後段に渡すなら、後段が求める形と精度を次の問いで求めます。"
+                 "評価の指標は使い道で変わらず、8 の節の最良を選ぶ指標で見ま"
+                 "す。出力を同じ問題の後ろの段が使うなら、渡し方は後ろの段の"
+                 "つなぎで決まるので、ここは空のままにします。「後段の仕組み」"
+                 "と「後段の機械学習」は、この問題の外に渡すときに選びます。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.downstream", "section": 5, "kind": "text",
      "required": False, "when": [USES_ML, DOWNSTREAM],
      "title": "後段は何で、出力に何を求めますか",
@@ -1763,7 +1828,17 @@ QUESTIONS: list[dict[str, Any]] = [
              "る: 1 つ足りないときの損と 1 つ余ったときの損 (同じお金の単位) "
              "と、発注の数の上限 (ガードレール指標。保管場所の上限)。近い順に上位 K "
              "件を返す: 問いごとに返す件数 K と、1 件のクエリの待ち時間の上限 "
-             "(ガードレール指標。ミリ秒。任意)。"},
+             "(ガードレール指標。ミリ秒。任意)。",
+     "kind_texts": {kind: {
+         "title": "値段や発注の数を決めるのに必要な数値は何ですか",
+         "help": "この課題ではモデルの予測から値段か発注の数まで求めるので、"
+                 "次の値が無いと学習も推論もできません。「利益が最も大きい"
+                 "値段を選ぶ」では、値段の候補 (今の値段から変える割合の"
+                 "並び。1 割上げるなら 0.1。0 を含める) と、値段を変える幅の"
+                 "上限 (これを超える候補は選ばない) を書きます。「損の比で発注の数を決める」"
+                 "では、1 つ足りないときの損と 1 つ余ったときの損 (同じお金の"
+                 "単位) と、発注の数の上限 (保管場所の上限) を書きます。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": "action.terms.action", "section": 7, "kind": "text",
      "required": False, "when": TERMS_WHEN,
      "title": "決めた行動を、どう言い表しますか",
@@ -1784,7 +1859,14 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "意思決定に書いた損得の値 (見逃しの損、行動 1 件の費用など) "
              "の単位です。結論の文の「見込みの損は 86.5 分」の「分」に当た"
              "ります。空のままだと、見込みの損が数だけになり、何の量かが伝"
-             "わりません。例: 円、分。"},
+             "わりません。例: 円、分。",
+     # 作る課題と知る課題で聞くのは, 需要の予測と発注だけ
+     "kind_texts": {kind: {
+         "title": "足りないときの損と余ったときの損の単位は何ですか",
+         "help": "結論の文の「見込みの損は 86.5 円」の「円」に当たります。"
+                 "空のままだと、見込みの損が数だけになり、何の量かが伝わり"
+                 "ません。例: 円、ドル。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.anomaly.capacity", "section": 7, "kind": "number",
      "required": True, "when": ANOMALY,
      "title": f"{FIELDS['capacity']} (人が 1 回に確認する件数) はいくつ"
@@ -1793,7 +1875,16 @@ QUESTIONS: list[dict[str, Any]] = [
              "整数で書きます。推論の 1 回 (1 日分の記録など) で、異常スコアの高い順に"
              "この件数まで人の確認に回します。これを超えて回すと確認しきれ"
              "ません。評価の "
-             f"{METRIC_NAMES['precision_at_k']} もこの K で数えます。例: 20。"},
+             f"{METRIC_NAMES['precision_at_k']} もこの K で数えます。例: 20。",
+     "kind_texts": {kind: {
+         "title": "異常スコアの高い順に、何件を取り出しますか "
+                  f"({METRIC_NAMES['precision_at_k']} の K)",
+         "help": f"1 以上の整数で書きます。評価の "
+                 f"{METRIC_NAMES['precision_at_k']} は、異常スコアの高い順に "
+                 "K 件を取り出したとき、その中に本当の異常がどれだけあるかの"
+                 "割合です。推論でも、1 回 (1 日分の記録など) に同じ件数を"
+                 "取り出します。例: 20。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": "action.current", "section": 7, "kind": "baseline",
      "required": False,
      "when": [*COLUMN_TARGET, {"id": "action.decision.type",
@@ -1803,7 +1894,15 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "5 の節で答えた「機械学習を使わない比べる相手」を、データの上の決まりで書く問いです。今のやり方があれば、多くはそれと同じ"
              "です。量なら k 期前と同じ (前の週の同じ曜日なら 7) か、直前の k 期の平均か、今のやり方の値の列。選ぶと振り分けなら、"
              "行動したかの列。書くと、学習・評価でこの相手とも比べ、データから今のやり方の損が出ます。"
-             "答えないと、学習用のデータから作った、常に同じ値を返すモデルとだけ比べ、5 の節で答えた相手とは比べません。"},
+             "答えないと、学習用のデータから作った、常に同じ値を返すモデルとだけ比べ、5 の節で答えた相手とは比べません。",
+     "kind_texts": {kind: {
+         "help": "5 の節で答えた「機械学習を使わない比べる相手」を、データの"
+                 "上の決まりで書く問いです。「k 期前と同じ」(前の週の同じ"
+                 "曜日なら 7) か「直前の k 期の平均」のどちらかで書きます。"
+                 "書くと、学習・評価でこの相手とも比べます。答えないと、"
+                 "学習用のデータから作った、常に同じ値を返すモデルとだけ"
+                 "比べ、5 の節で答えた相手とは比べません。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": "issue.guard.counted", "section": 7, "kind": "choice",
      "required": False, "when": COUNTABLE_GUARD, "choices": GUARD_COUNTED,
      "title": "ガードレール指標は、バックテストで数えられる量の"
@@ -1812,7 +1911,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "の量を数え、守る線と一緒に出します。当たる量が無ければ「指さない」(課題の場で数える)。割合の量は 0 から 1 で数える"
              "ので、守る線 (2) も 0 から 1 で書く (5 % なら 0.05)。"},
     {"id": "action.basis", "section": 7, "kind": "text", "required": False,
-     "when": COLUMN_TARGET, "title": "損得の値の根拠は何ですか",
+     "when": [*DECIDES, *COLUMN_TARGET], "title": "損得の値の根拠は何ですか",
      "help": "例: 欠品は粗利 200 円、廃棄は原価 150 円。根拠の無い値では、意思決定はもっともらしいだけになります。"},
     {"id": "ml.constraints", "section": 7, "kind": "list",
      "required": False, "when": USES_ML,
@@ -1879,11 +1978,26 @@ QUESTIONS: list[dict[str, Any]] = [
                  {"value": "higher", "label": "大きいほど良い"}],
      "title": "その指標は小さいほど良いですか、大きいほど良いですか",
      "help": "最良のモデルを選ぶ向き。"},
+    {"id": TOLERANCE, "section": 8, "kind": "number",
+     "required": True,
+     "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "regression"},
+              *COORDINATES, {"id": f"{PART}.evaluation.metric",
+                             "equals": "within_tolerance"}],
+     "title": f"{FIELDS['tolerance']}はいくつですか",
+     "help": "予測した座標と正解の座標との距離がこの値以下なら、成功と数え"
+             "ます。座標と同じ単位の正の数で書きます。例: 座標の単位が"
+             "メートルで、ずれが 2 cm 以内なら物をつかめる場合は 0.02。"},
     {"id": f"{PART}.uplift.k", "section": 8, "kind": "number",
      "required": True, "when": UPLIFT,
      "title": "評価で見る上位の割合 K はいくつですか (0 より大きく 1 以下)",
      "help": "効果の見積もりの高い順の上位 K 割の行で、処置群と対照群の結果の平均の差 (上位 K 割の効果の差) を数えます。配る"
-             "数の上限が顧客の何割かに当たるかで決めます。例: 3 割に配れるなら 0.3。"},
+             "数の上限が顧客の何割かに当たるかで決めます。例: 3 割に配れるなら 0.3。",
+     "kind_texts": {kind: {
+         "help": "効果の見積もりの高い順の上位 K 割の行で、処置群と対照群の"
+                 "結果の平均の差 (上位 K 割の効果の差) を数えます。実際に"
+                 "配れる人数が顧客の何割に当たるかで決めます。例: 3 割に"
+                 "配れるなら 0.3。"}
+         for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.evaluation.current", "section": 8, "kind": "number",
      "required": False, "when": REPORTED_BASELINE,
      "title": "今のやり方 (人の目視や今の仕組み) で、この指標はいくつですか "
@@ -1994,19 +2108,26 @@ PART_LINKS_QUESTION: dict[str, Any] = {
             "悪くなることがあります。例: 3 日後の天気の段の降水量を、この段の"
             "降水量に入れる。",
 }
+# 最後でない段の比べる相手の問いの説明の, 損得に触れる文の前と後
+PART_CURRENT_HEAD = (
+    "5 の節で答えた「機械学習を使わない比べる相手」を、データの上の"
+    "決まりで書く問いです。答えないと、学習用のデータから作った、常に"
+    "同じ値を返すモデルとだけ比べ、5 の節で答えた相手とは比べません。"
+)
+PART_CURRENT_TAIL = (
+    "「k 期前と同じ」か「直前の k 期の平均」のどちらかで書きます。k 期前は答えの"
+    "時刻から数えるので、予測の時点で分かる値と比べるなら、k を何期先と"
+    "何期前の分まで分かるかの和以上にします。例: 3 日後を当て、前の日"
+    "まで分かるなら、「3 日後も前の日と同じ」で k を 4 にします。"
+)
 # 最後でない段の比べる相手の問い (ml.parts.<番号>.current) の題と説明. 種類,
 # 選ぶもの, 要るかは, その段を取り出した問題の action.current の問いと同じ
-PART_CURRENT_TEXTS: dict[str, str] = {
+PART_CURRENT_TEXTS: dict[str, Any] = {
     "title": "この段の予測は、データの上の何と比べますか",
-    "help": "5 の節で答えた「機械学習を使わない比べる相手」を、データの上の"
-            "決まりで書く問いです。答えないと、学習用のデータから作った、常に"
-            "同じ値を返すモデルとだけ比べ、5 の節で答えた相手とは比べません。"
-            "この段は"
-            "意思決定しないので、損得は数えずに比べるだけです。k 期前と同じ、"
-            "直前の k 期の平均、比べる値の列のどれかで書きます。k 期前は答えの"
-            "時刻から数えるので、予測の時点で分かる値と比べるなら、k を何期先と"
-            "何期前の分まで分かるかの和以上にします。例: 3 日後を当て、前の日"
-            "まで分かるなら、「3 日後も前の日と同じ」で k を 4 にします。",
+    "help": PART_CURRENT_HEAD + "この段は意思決定しないので、損得は数えずに"
+            "比べるだけです。" + PART_CURRENT_TAIL,
+    "kind_texts": {kind: {"help": PART_CURRENT_HEAD + PART_CURRENT_TAIL}
+                   for kind in KINDS_WITHOUT_DECISION},
 }
 FINAL_PART_QUESTION: dict[str, Any] = {
     "id": "action.part", "section": 7, "kind": "choice", "required": True,
@@ -2014,4 +2135,8 @@ FINAL_PART_QUESTION: dict[str, Any] = {
     "title": "最終の答えは、どの段の出力から決めますか",
     "help": "決めることの損得は、この段の出力に当てはめます。最後の段を"
             "選びます (前の段の出力は次の段が使うため)。",
+    "kind_texts": {kind: {
+        "title": "最終の答えは、どの段の出力ですか",
+        "help": "最後の段を選びます (前の段の出力は次の段が使うため)。"}
+        for kind in KINDS_WITHOUT_DECISION},
 }

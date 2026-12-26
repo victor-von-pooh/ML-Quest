@@ -22,14 +22,15 @@ from ml_quest.parts import (
 )
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
-    BASELINE_TYPES, BY_ID, CONTENT_LOADERS, FINAL_PART_QUESTION,
-    INPUT_LOADERS,
+    BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
+    FINAL_PART_QUESTION, IMPLIED, INPUT_LOADERS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS,
     PART_LINKS_QUESTION,
-    PART_NAME_QUESTION, QUESTIONS, TEXT_COLUMN, V1_METRICS
+    PART_NAME_QUESTION, QUESTIONS, SECTION_COMPARED, SECTION_LIMITED,
+    SECTIONS, TEXT_COLUMN, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -402,7 +403,7 @@ def applies(problem: dict, question: dict) -> bool:
                       for item in condition.get("any", condition.get("none")))
             needed = needed and hit == ("any" in condition)
             continue
-        value = get_value(problem, condition["id"])
+        value = used_value(problem, condition["id"])
         if "equals" in condition:
             needed = needed and value == condition["equals"]
         elif "filled" in condition:
@@ -411,6 +412,91 @@ def applies(problem: dict, question: dict) -> bool:
             needed = needed and value in condition["in"]
 
     return needed
+
+
+def used_value(problem: dict, key: str) -> Any:
+    """
+    聞かない問いの代わりの答え (IMPLIED) があればそれを, 無ければ答えを
+    返す関数
+
+    課題の種類を変える前に答えた損得が残っていても, 他の問いの条件や
+    選択肢が変わらないように, 条件と選択肢はこの値で決める
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        項目の場所 (action.decision.type など)
+
+    Returns
+    ----------
+    value: Any
+        代わりの答えか, その中の項目の値. 代わりの答えが無ければ, 保存
+        されている答え (今の問題で必要な問いかどうかは見ない)
+    """
+    # 代わりの答えの中の項目は, 点でつないだ残りの場所から
+    for name, item in IMPLIED.items():
+        if (key == name or key.startswith(f"{name}.")) and applies(
+            problem, item
+        ):
+            value = copy.deepcopy(item["value"])
+            if key != name:
+                value = get_value(value, key[len(name) + 1:])
+            return value
+    value = get_value(problem, key)
+
+    return value
+
+
+def skips_payoff(problem: dict) -> bool:
+    """
+    課題の種類のために, 行動の損得を聞かない問題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    skips: bool
+        作る課題か知る課題で, 損得を聞かないか. 決める課題は, 役割や出力の
+        ために損得を聞かない問題でも偽
+    """
+    skips = applies(problem, {"when": [BUILDS_OR_LEARNS]}) and not applies(
+        problem, BY_ID["action.decision"]
+    )
+
+    return skips
+
+
+def section_titles(problem: dict) -> dict[int, str]:
+    """
+    節の番号から名前を, 今の問題で聞く問いに合わせて返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    titles: dict[int, str]
+        節の番号から名前 (作る課題と知る課題で損得を聞かなければ, 7 の節の
+        名前は損得を含まない. 他は SECTIONS と同じ)
+    """
+    # 損得は最後の段の答えで決まる
+    problem = upgrade_problem(problem)
+    if is_chained(problem):
+        problem = part_problem(problem, len(parts_of(problem)) - 1)
+    titles = dict(SECTIONS)
+    if skips_payoff(problem):
+        titles[7] = (SECTION_COMPARED if applies(
+            problem, BY_ID["action.current"]
+        ) else SECTION_LIMITED)
+
+    return titles
 
 
 def worded(problem: dict, question: dict) -> dict:
@@ -459,7 +545,7 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
     # 今の答えに合う選択肢. 意思決定の型と今のやり方の書き方は欄も. 今の
     # やり方の書き方は, 答えた意思決定の型に使えるものだけ
     choices: list[dict] = []
-    decision = get_value(problem, "action.decision")
+    decision = used_value(problem, "action.decision")
     kind = decision.get("type") if isinstance(decision, dict) else None
     for choice in question.get("choices", []):
         if not choice_fits(problem, choice) or choice["value"] in [
@@ -558,7 +644,7 @@ def choice_fits(problem: dict, choice: dict) -> bool:
                "sources": get_value(problem, f"{PART}.target.source"),
                "methods": get_value(problem, f"{PART}.method")}
     autonomous = get_value(problem, f"{PART}.autonomous")
-    decision = get_value(problem, "action.decision")
+    decision = used_value(problem, "action.decision")
     decided = decision.get("type") if isinstance(decision, dict) else None
     varied = active_value(problem, f"{PART}.varied") or (
         "treat" if active_value(problem, f"{PART}.collect") == "log"
@@ -584,6 +670,7 @@ def choice_fits(problem: dict, choice: dict) -> bool:
         and ("varied" not in item or varied is None
              or varied in item["varied"])
         and ("decisions" not in item or decided in item["decisions"])
+        and applies(problem, item)
         for item in choice["fits"]
     )
 
@@ -853,7 +940,8 @@ def active_value(problem: dict, key: str) -> Any:
     Returns
     ----------
     value: Any
-        答え (要らない問いの古い答えは None)
+        答え (要らない問いの古い答えは None. 代わりの答え (IMPLIED) がある
+        問いはその値)
     """
     # タスクを変えた後の時刻の列などの除外 (バージョン 1 は先にバージョン 2 へ移行)
     if isinstance(problem, dict) and problem.get("format_version") == 1:
@@ -863,8 +951,11 @@ def active_value(problem: dict, key: str) -> Any:
         return value
     key = current_key(problem, key)
     question = BY_ID.get(key)
-    value = get_value(problem, key)
-    if question is not None and not applies(problem, question):
+    value = used_value(problem, key)
+    implied = key in IMPLIED and applies(problem, IMPLIED[key])
+    if question is not None and not implied and not applies(
+        problem, question
+    ):
         value = None
 
     return value
@@ -1144,7 +1235,8 @@ def part_item(template: dict, index: int, problem: dict) -> dict:
         問い (段の場所の識別子, 今の答え, 答えたか, 要るか, 段の番号)
     """
     # 識別子の番号を段の番号に
-    item = copy.deepcopy(template)
+    item = copy.deepcopy(worded(problem, template))
+    item.pop("kind_texts", None)
     if index is not None:
         item["id"] = part_key(index, item["id"])
     value = get_value(problem, item["id"])
@@ -1185,6 +1277,9 @@ def chained_questions(problem: dict) -> list[dict]:
     # 段ごとの問い (段の名前, 2 段目からはつなぎ, 段の問い, 最後でない段は
     # 比べる相手)
     middle = []
+    compared = {key: text for key, text in
+                worded(problem, PART_CURRENT_TEXTS).items()
+                if key != "kind_texts"}
     for index in range(count):
         middle.append(part_item(PART_NAME_QUESTION, index, problem))
         if index > 0:
@@ -1196,7 +1291,7 @@ def chained_questions(problem: dict) -> list[dict]:
                     "part": index}
                    for item in own if is_part_item(item["id"])]
         if index < count - 1:
-            middle += [{**item, **PART_CURRENT_TEXTS,
+            middle += [{**item, **compared,
                         "id": chained_key(problem, index, item["id"]),
                         "part": index}
                        for item in own if item["id"] == "action.current"]
