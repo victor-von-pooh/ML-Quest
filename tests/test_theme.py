@@ -193,6 +193,33 @@ def test_evaluation_version() -> None:
         assert evaluation_version({**EVALUATION, **changed}) != version
 
 
+def test_blank_items_keep_evaluation_version() -> None:
+    """
+    中身の無い項目があっても評価のバージョンが替わらず, 測る条件を変えると
+    替わることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    version = evaluation_version(EVALUATION)
+    for blank in (None, "", {}, []):
+        assert evaluation_version(
+            {**EVALUATION, "conditions": blank}
+        ) == version
+        data = {**EVALUATION["data"], "loader": blank, "options": blank}
+        assert evaluation_version({**EVALUATION, "data": data}) == version
+    noisy = evaluation_version({**EVALUATION, "conditions": "雑音あり"})
+    assert noisy != version
+    assert noisy != evaluation_version(
+        {**EVALUATION, "conditions": "雑音なし"}
+    )
+
+
 @pytest.mark.parametrize("place, value", [
     ("question", {**QUESTION, "kind": "other"}),
     ("question", {**QUESTION, "kind": ["usable"]}),

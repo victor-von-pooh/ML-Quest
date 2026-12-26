@@ -259,7 +259,9 @@ def group_of(item: dict) -> Optional[tuple]:
     return group
 
 
-def pairs_of(items: list[dict], metric: str) -> dict[str, tuple]:
+def pairs_of(
+    items: list[dict], metric: str, empty: bool = False
+) -> dict[str, tuple]:
     """
     1 件ごとの数から, 指標の分子と分母を識別子で引ける形にする関数
 
@@ -269,20 +271,80 @@ def pairs_of(items: list[dict], metric: str) -> dict[str, tuple]:
         1 件ごとの数 (id, groups, values)
     metric: str
         指標の名前
+    empty: bool = False
+        数えるものの無い件 (分子も分母も 0) も入れるか
 
     Returns
     ----------
     pairs: dict[str, tuple]
         識別子から (分子, 分母, まとまり). まとまりが無ければ None.
-        測れなかった件と, 数えるものの無い件 (分母が 0) は入れない.
-        入れると, 何も測っていない件で幅が狭くなるため
+        測れなかった件は入れない. 数えるものの無い件は, 1 つの結果の幅を
+        求めるときは入れない. 入れると, 何も測っていない件で幅が狭くなる
+        ため
     """
     pairs: dict[str, tuple] = {}
     for item in items:
         value = (item.get("values") or {}).get(metric)
-        if value is None or value[1] == 0:
+        if value is None or (not empty and not any(value)):
             continue
         pairs[item["id"]] = (float(value[0]), float(value[1]), group_of(item))
+
+    return pairs
+
+
+def has_total(pairs: dict[str, tuple]) -> bool:
+    """
+    分母の和が正で, 指標の値を求められるかを返す関数
+
+    Parameters
+    ----------
+    pairs: dict[str, tuple]
+        pairs_of の値
+
+    Returns
+    ----------
+    fits: bool
+        分母が正の件が 1 つでもあるか
+    """
+    fits = any(under > 0 for _, under, _ in pairs.values())
+
+    return fits
+
+
+def common_pairs(
+    first: dict, second: dict, metric: str
+) -> tuple[dict[str, tuple], dict[str, tuple], int]:
+    """
+    2 つの結果の両方で測れた件を, 件ごとに合わせる関数
+
+    適合率の分母は「陽性と予測した件」なので, 数える件が結果ごとに違う.
+    片方で数えるものの無い件を落とすと, 両方が陽性と予測した件だけが
+    残り, 差がいつも 0 になる. 測れていれば, 片方が 0 でも残す
+
+    Parameters
+    ----------
+    first: dict
+        測った結果
+    second: dict
+        比べる測った結果
+    metric: str
+        指標の名前
+
+    Returns
+    ----------
+    pairs: tuple[dict[str, tuple], dict[str, tuple], int]
+        同じ識別子を持つ, 1 つ目と 2 つ目の pairs_of の値と, 片方でしか
+        測れなかった件の数. 両方で数えるものの無い件は入れない
+    """
+    left = pairs_of(first["items"], metric, empty=True)
+    right = pairs_of(second["items"], metric, empty=True)
+    common = [key for key in left if key in right
+              and (any(left[key][:2]) or any(right[key][:2]))]
+    alone = sum(any(own[key][:2]) for own, rest in (
+        (left, right), (right, left)
+    ) for key in own if key not in rest)
+    pairs = ({key: left[key] for key in common},
+             {key: right[key] for key in common}, alone)
 
     return pairs
 
@@ -332,7 +394,7 @@ def shifts_of(
     Parameters
     ----------
     pairs: dict[str, tuple]
-        pairs_of の値 (1 件以上)
+        pairs_of の値 (1 件以上. 分母の和は正)
     form: str
         指標の種類
 
@@ -493,9 +555,29 @@ def summarize(items: list[dict], metric: str, form: str) -> Interval:
     interval: Interval
         値と幅
     """
+    interval = interval_of(pairs_of(items, metric), form)
+
+    return interval
+
+
+def interval_of(pairs: dict[str, tuple], form: str) -> Interval:
+    """
+    件ごとの分子と分母から, 指標の値と幅を求める関数
+
+    Parameters
+    ----------
+    pairs: dict[str, tuple]
+        pairs_of の値 (数えるものの無い件は除いたもの)
+    form: str
+        指標の種類 (METRIC_FORMS)
+
+    Returns
+    ----------
+    interval: Interval
+        値と幅
+    """
     # 値と, まとまりごとの効き方
-    pairs = pairs_of(items, metric)
-    if not pairs:
+    if not has_total(pairs):
         return Interval(None, None, None, 0, 0, NO_ITEMS)
     value, shifts = shifts_of(pairs, form)
     sums = group_sums(shifts, places_of(pairs))
@@ -725,13 +807,10 @@ def difference(
     """
     # 同じ評価で測った, 両方で測れた件
     require_same(first, second)
-    left = pairs_of(first["items"], metric)
-    right = pairs_of(second["items"], metric)
-    common = [key for key in left if key in right]
-    if not common:
+    left, right, _ = common_pairs(first, second, metric)
+    common = list(left)
+    if not has_total(left) or not has_total(right):
         return Interval(None, None, None, 0, 0, NO_COMMON)
-    left = {key: left[key] for key in common}
-    right = {key: right[key] for key in common}
     places = places_of(left, right)
 
     # それぞれの和の比と, 件ごとの効き方の差. 平方根は後で直す (先に平方根
@@ -749,6 +828,10 @@ def difference(
     if groups < 2:
         reason = FEW_ITEMS if count < 2 else FEW_GROUPS
         return Interval(gap * scale, None, None, count, groups, reason)
+    if form == "rate" and any(left[key][1] != right[key][1]
+                              for key in common):
+        interval = uneven_rate_gap(left, right, places)
+        return interval
     error = error_of(sums, count, max(abs(value), abs(other)))
     if (form != "root" and is_hit_or_miss(left) and is_hit_or_miss(right)):
         low, high = rate_gap_ends(left, right, places, gap, error)
@@ -776,6 +859,68 @@ def difference(
     return interval
 
 
+def uneven_rate_gap(
+    left: dict[str, tuple], right: dict[str, tuple], places: dict[str, Any]
+) -> Interval:
+    """
+    数える件が結果ごとに違う割合 (適合率など) の差と幅を求める関数
+
+    それぞれの割合の幅を, 効き方の相関を使って差の幅に組み合わせる (MOVER
+    法). 数える件が少なく割合が 1 に近いと, 差のばらつきから出した幅は
+    狭すぎるため
+
+    Parameters
+    ----------
+    left: dict[str, tuple]
+        1 つ目の結果の pairs_of の値
+    right: dict[str, tuple]
+        2 つ目の結果の pairs_of の値 (同じ識別子)
+    places: dict[str, Any]
+        識別子からまとまり (2 つ以上)
+
+    Returns
+    ----------
+    interval: Interval
+        差と幅
+    """
+    # それぞれの割合の幅 (数えるものの無い件は除く)
+    ends = []
+    for pairs in (left, right):
+        ends.append(interval_of(
+            {key: pair for key, pair in pairs.items() if any(pair[:2])},
+            "rate"
+        ))
+    first, second = ends
+    gap = first.value - second.value
+    count, groups = len(left), len(set(places.values()))
+    for one in ends:
+        if one.low is None:
+            return Interval(gap, None, None, count, groups, one.reason)
+
+    # 2 つの割合の相関 (どちらかにばらつきが無ければ 0)
+    sums = [group_sums(shifts_of(pairs, "rate")[1], places)
+            for pairs in (left, right)]
+    spread = math.sqrt(math.prod(
+        math.fsum(value * value for value in own) for own in sums
+    ))
+    shared = 0.0
+    if spread > ROUNDING:
+        shared = math.fsum(a * b for a, b in zip(*sums)) / spread
+    shared = min(max(shared, -1.0), 1.0)
+
+    # 下の端は 1 つ目の下側と 2 つ目の上側, 上の端はその逆から
+    halves = []
+    for one, two in ((first.value - first.low, second.high - second.value),
+                     (first.high - first.value, second.value - second.low)):
+        halves.append(math.sqrt(max(
+            one * one + two * two - 2 * shared * one * two, 0.0
+        )))
+    interval = Interval(gap, max(gap - halves[0], -1.0),
+                        min(gap + halves[1], 1.0), count, groups)
+
+    return interval
+
+
 def unseen_share(
     left: dict[str, tuple], right: dict[str, tuple], places: dict[str, Any]
 ) -> float:
@@ -790,7 +935,7 @@ def unseen_share(
     left: dict[str, tuple]
         1 つ目の結果の pairs_of の値
     right: dict[str, tuple]
-        2 つ目の結果の pairs_of の値 (同じ識別子)
+        2 つ目の結果の pairs_of の値 (同じ識別子で, 分母も同じ)
     places: dict[str, Any]
         識別子からまとまり (2 つ以上)
 
@@ -880,7 +1025,7 @@ def clean_values(given: Any, entries: list[dict], name: str) -> dict:
     ----------
     ValueError
         組でないか, 数が有限でないか, 分母が負か, 割合が 0 から 1 に
-        入らない場合
+        入らないか, 比でない指標で分母だけが 0 の場合
     """
     values: dict[str, Optional[list[float]]] = {}
     for entry in entries:
@@ -891,12 +1036,18 @@ def clean_values(given: Any, entries: list[dict], name: str) -> dict:
             continue
         if (not isinstance(pair, (list, tuple)) or len(pair) != 2
                 or not all(is_finite(part) for part in pair)
-                or pair[1] < 0 or (pair[1] == 0 and pair[0] != 0)):
+                or pair[1] < 0):
             raise ValueError(
                 f"識別子 {name} の {metric} は、有限の数の分子と 0 以上の"
-                "分母の組にしてください。分母が 0 なら分子も 0 にします。"
+                "分母の組にしてください。"
             )
         top, under = float(pair[0]), float(pair[1])
+        # 和の比は, 正解が空の件の誤り (無い区間を答えたなど) も数える
+        if entry["form"] != "ratio" and under == 0 and top != 0:
+            raise ValueError(
+                f"識別子 {name} の {metric} は、分母が 0 なら分子も 0 に"
+                "してください。"
+            )
         if entry["form"] == "rate":
             # 小数の計算でわずかにはみ出した数は, 端に戻す
             slack = ROUNDING * under
@@ -1018,7 +1169,8 @@ def clean_left_out(left_out: Optional[dict]) -> dict[str, int]:
 
 def measured(
     evaluation: dict, subject: dict, items: list[dict], unit: str,
-    measured_at: str, data_version: str, left_out: Optional[dict] = None
+    measured_at: str, data_version: str, left_out: Optional[dict] = None,
+    learned_checked: Optional[bool] = None, unknown_labels: int = 0
 ) -> dict:
     """
     測った結果のファイルの中身を作る関数
@@ -1040,23 +1192,40 @@ def measured(
         変わったときに, 違うデータの結果どうしを比べないため
     left_out: Optional[dict] = None
         数えなかった件の, 理由 (LEFT_OUT_NAMES のキー) から数
+    learned_checked: Optional[bool] = None
+        学習に使った件が混ざっていないかを照らし合わせられたか. 学習しない
+        やり方 (今のやり方など) は None
+    unknown_labels: int = 0
+        正解が学習のときに無い種類だったので, 外れとして数えた件の数
 
     Returns
     ----------
     result: dict
         format_version, evaluation, data_version, subject, unit,
-        measured_at, left_out, metrics (項目ごとの name, better, form,
-        line, guard と値と幅. 先頭が主な項目), items
+        measured_at, left_out, learned_checked, unknown_labels, metrics
+        (項目ごとの name, better, form, line, guard と値と幅. 先頭が主な
+        項目), items
 
     Raises
     ----------
     ValueError
-        評価か, 1 件ごとの数か, データの印の形が違う場合
+        評価か, 1 件ごとの数か, データの印か, 件の数の形が違う場合
     """
     if not has_evaluation_shape(evaluation):
         raise ValueError("評価の形が違うので、測った結果を作れません。")
     if not isinstance(data_version, str) or not data_version:
         raise ValueError("評価のデータの中身の印 (data_version) が必要です。")
+    if learned_checked is not None and not isinstance(learned_checked, bool):
+        raise ValueError(
+            "学習に使った件を照らし合わせられたか (learned_checked) は、"
+            "真偽値か None にしてください。"
+        )
+    if (not isinstance(unknown_labels, int)
+            or isinstance(unknown_labels, bool) or unknown_labels < 0):
+        raise ValueError(
+            "学習のときに無い種類が正解の件の数 (unknown_labels) は、0 以上の"
+            "整数にしてください。"
+        )
 
     # 主な項目と守る線
     normalized = normalized_evaluation(evaluation)
@@ -1075,7 +1244,9 @@ def measured(
                        "version": evaluation_version(evaluation)},
         "data_version": data_version, "subject": dict(subject),
         "unit": unit, "measured_at": measured_at,
-        "left_out": clean_left_out(left_out), "metrics": metrics,
+        "left_out": clean_left_out(left_out),
+        "learned_checked": learned_checked,
+        "unknown_labels": unknown_labels, "metrics": metrics,
         "items": cleaned,
     }
 

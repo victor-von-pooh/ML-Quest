@@ -8,7 +8,7 @@ from ml_quest import (
     summarize
 )
 from ml_quest.conclusion import (
-    IDENTICAL, SET_MARGIN, SIMPLE_UNSURE
+    IDENTICAL, NOT_CHECKED, SET_MARGIN, SIMPLE_UNSURE
 )
 from ml_quest.measurement import (
     FEW_ITEMS, NO_COMMON, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP, beta_share,
@@ -1014,7 +1014,6 @@ def test_left_out_is_told() -> None:
     [{"id": "a", "values": {"mae": [float("inf"), 1]}}],
     [{"id": "a", "values": {"mae": [1, -1]}}],
     [{"id": "a", "values": {"mae": 1}}],
-    [{"id": "a", "values": {"mae": [1, 0]}}],
     [{"id": "a", "values": {"mae": [1, 1]}, "rater": "b"}],
     [{"id": "a", "values": {"mae": [1, 1]},
       "groups": {"rater": "b", "day": "c"}}],
@@ -1039,6 +1038,195 @@ def test_broken_items(items: list[dict]) -> None:
                   "metric": {"name": "mae", "better": "lower"}}
     with pytest.raises(ValueError):
         measured(evaluation, {}, items, "件", "2026-01-01T00:00:00", "abc")
+
+
+@pytest.mark.parametrize("metric", ["accuracy", "rmse"])
+def test_numerator_without_denominator(metric: str) -> None:
+    """
+    割合と平方根の指標では, 分母が 0 で分子だけがある件を断ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    metric: str
+        指標の名前
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": metric, "better": "lower"}}
+    with pytest.raises(ValueError, match="分母が 0"):
+        measured(evaluation, {}, [{"id": "a", "values": {metric: [1, 0]}}],
+                 "件", "2026-01-01T00:00:00", "abc")
+
+
+def ratio_result(
+    pairs: list[Optional[list[float]]], metric: str = "precision",
+    better: str = "higher"
+) -> dict:
+    """
+    件ごとの分子と分母を渡して, 測った結果を作る関数
+
+    Parameters
+    ----------
+    pairs: list[Optional[list[float]]]
+        件ごとの [分子, 分母]. 測れなかった件は None
+    metric: str = "precision"
+        主な項目の名前
+    better: str = "higher"
+        主な項目の向き
+
+    Returns
+    ----------
+    result: dict
+        測った結果
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": metric, "better": better}}
+    items = [{"id": str(index), "values": {metric: pair}}
+             for index, pair in enumerate(pairs)]
+    result = measured(evaluation, {}, items, "件", "2026-01-01T00:00:00",
+                      "abc")
+
+    return result
+
+
+def test_precision_gap() -> None:
+    """
+    陽性と予測した件が 2 つの結果で違っても, 適合率の差が手計算と合い,
+    数えるものの無い件を片方でしか測れなかった件とみなさないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 陽性は 0〜99. 1 つ目は 0〜99 と 100〜149 を, 2 つ目は 0〜79 と
+    # 100〜104 を陽性と予測. 200〜299 はどちらも陽性と予測しない
+    first = ratio_result([
+        [float(index < 100), float(index < 150)] for index in range(300)
+    ])
+    second = ratio_result([
+        [float(index < 80), float(index < 80 or 100 <= index < 105)]
+        for index in range(300)
+    ])
+    assert first["metrics"][0]["form"] == "rate"
+    gap = difference(first, second, "precision", "rate")
+    assert gap.value == pytest.approx(100 / 150 - 80 / 85)
+    assert gap.count == 150
+    assert gap.low is not None and gap.high is not None
+    assert gap.low < gap.value < gap.high < 0
+    # 同じ件を測っているので, 別々に測ったときの幅より狭い
+    one, two = (entry["metrics"][0] for entry in (first, second))
+    apart = ((one["value"] - one["low"]) ** 2
+             + (two["high"] - two["value"]) ** 2) ** 0.5
+    assert gap.value - gap.low < apart * 0.95
+    back = difference(second, first, "precision", "rate")
+    assert back.low == pytest.approx(-gap.high)
+    assert back.high == pytest.approx(-gap.low)
+    choice = judge_choice(first, second)
+    assert choice.answer == "second" and choice.limits == []
+
+    # 片方だけが測れなかった件は, 差に使わず限界に書く
+    third = ratio_result([
+        None if index < 10 else
+        [float(index < 80), float(index < 80 or 100 <= index < 105)]
+        for index in range(300)
+    ])
+    choice = judge_choice(first, third)
+    assert "10 件" in choice.limits[0]
+
+
+def test_perfect_precision_keeps_width() -> None:
+    """
+    どちらの適合率も 1 でも, 数えた件の少なさの分だけ差の幅が出ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first = ratio_result([[1.0, 1.0]] * 12 + [[0.0, 0.0]] * 30)
+    second = ratio_result([[1.0, 1.0]] * 30 + [[0.0, 0.0]] * 12)
+    gap = difference(first, second, "precision", "rate")
+    assert gap.value == 0.0
+    assert gap.low is not None and gap.high is not None
+    assert gap.low < -0.1 and gap.high > 0.05
+
+
+def test_errors_on_empty_truth() -> None:
+    """
+    正解が空の件の誤り (分母が 0 で分子が正) を, 比の値と差に数えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 3 件目は正解の区間が無く, 1 つ目だけが区間を付けた
+    first = ratio_result([[0.05, 0.5], [0.04, 0.3], [0.4, 0.0]],
+                         "segment_error", "lower")
+    second = ratio_result([[0.05, 0.5], [0.04, 0.3], [0.0, 0.0]],
+                          "segment_error", "lower")
+    assert first["metrics"][0]["value"] == pytest.approx(0.49 / 0.8)
+    assert first["metrics"][0]["count"] == 3
+    gap = difference(first, second, "segment_error", "ratio")
+    assert gap.value == pytest.approx(0.4 / 0.8)
+    assert gap.count == 3
+
+    # 全ての件で正解が空なら, 値を求められない
+    empty = ratio_result([[0.4, 0.0], [0.2, 0.0]], "segment_error", "lower")
+    assert empty["metrics"][0]["reason"] == NO_ITEMS
+    assert difference(empty, empty, "segment_error",
+                      "ratio").reason == NO_COMMON
+
+
+def test_unchecked_items_are_told() -> None:
+    """
+    学習に使った件を照らし合わせられなかったことと, 学習に無い種類が正解の
+    件の数が, 答えの限界に出ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "mae", "better": "lower"}}
+
+    def measure(**extra: object) -> dict:
+        return measured(evaluation, {}, items_of(around(1.0)), "行",
+                        "2026-01-01T00:00:00", "abc", **extra)
+
+    # 照らし合わせられたか, 学習しないやり方なら何も出さない
+    for checked in (True, None):
+        assert judge_usable(measure(learned_checked=checked),
+                            line=2.0).limits[:-1] == []
+    limits = judge_usable(measure(learned_checked=False, unknown_labels=3),
+                          line=2.0).limits
+    assert NOT_CHECKED in limits
+    assert any("無い種類" in text and "3 行" in text for text in limits)
+    for broken in ({"learned_checked": "yes"}, {"learned_checked": 0},
+                   {"unknown_labels": -1}, {"unknown_labels": True}):
+        with pytest.raises(ValueError):
+            measure(**broken)
 
 
 def test_result_is_json() -> None:

@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from typing import Literal, Optional
 
 from ml_quest.measurement import (
-    LEFT_OUT_NAMES, Interval, difference, require_readable, require_same
+    LEFT_OUT_NAMES, Interval, common_pairs, difference, require_readable,
+    require_same
 )
 from ml_quest.names import METRIC_NAMES
 from ml_quest.verdict import VerdictLevel
@@ -65,6 +66,14 @@ SET_MARGIN = "気にしない差の範囲を決めると、差が無いと言え
 
 # 答えの限界 (画面の文)
 LEFT_OUT = "{name}件が {count} {unit}あり、数に入れていません。"
+NOT_CHECKED = (
+    "学習に使った件が混ざっていないかを確かめられないので、実際より良い数に"
+    "なっているかもしれません。"
+)
+UNKNOWN_LABELS = (
+    "正解が学習のときに無い種類の件が {count} {unit}あり、外れとして数えて"
+    "います。"
+)
 ONE_SIDED = "片方でしか測れなかった件が {count} {unit}あり、比べていません。"
 RARE = "{count} {unit}では、まれな違いは見つからないことがあります。"
 SIMPLE_UNSURE = "簡単なやり方でも足りるかは、はっきりしません。"
@@ -228,9 +237,9 @@ def guard_state(result: dict) -> tuple[Optional[str], list[str]]:
     return None, missing
 
 
-def left_out_limits(result: dict) -> list[str]:
+def measured_limits(result: dict) -> list[str]:
     """
-    数えなかった件を, 答えの限界の文にする関数
+    数えなかった件と, 確かめられなかったことを, 答えの限界の文にする関数
 
     Parameters
     ----------
@@ -248,6 +257,11 @@ def left_out_limits(result: dict) -> list[str]:
         for key, count in result["left_out"].items()
         if key != "learned" and count > 0
     ]
+    if result["learned_checked"] is False:
+        limits.append(NOT_CHECKED)
+    if result["unknown_labels"] > 0:
+        limits.append(UNKNOWN_LABELS.format(count=result["unknown_labels"],
+                                            unit=result["unit"]))
 
     return limits
 
@@ -288,7 +302,7 @@ def judge_usable(
     for rival in (current, simple):
         if rival is not None:
             require_same(result, rival)
-    limits = left_out_limits(result)
+    limits = measured_limits(result)
 
     # 守る線を 1 つでもはっきり守れていなければ, 主な項目を見ない
     broken, unsure = guard_state(result)
@@ -454,10 +468,9 @@ def judge_choice(
     main = first["metrics"][0]
     gap = difference(first, second, main["name"], main["form"])
     limits = list(dict.fromkeys(
-        left_out_limits(first) + left_out_limits(second)
+        measured_limits(first) + measured_limits(second)
     ))
-    alone = sum(entry["metrics"][0]["count"]
-                for entry in (first, second)) - 2 * gap.count
+    alone = common_pairs(first, second, main["name"])[2]
     if alone > 0:
         limits.append(ONE_SIDED.format(count=alone, unit=first["unit"]))
 
