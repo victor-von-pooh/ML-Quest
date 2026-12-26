@@ -19,9 +19,9 @@ import yaml
 
 from ml_quest import (
     answer, apply_recipe, attach_data, check, check_model_contract,
-    content_kind_of,
-    example_problem, handoff, inspect_data, make_project, model_contract,
-    project_error, questions, recipe_from, record_project, skeleton_type
+    content_kind_of, example_problem, get_value, handoff, inspect_data,
+    make_project, model_contract, new_problem, project_error, questions,
+    recipe_from, record_project, skeleton_type
 )
 from ml_quest.problem import reading_options, set_value
 from ml_quest.questions import TEXT_COLUMN
@@ -425,10 +425,11 @@ def test_table_asks_text_column(tmp_path: Path) -> None:
     ) for item in applied["conflicts"])
 
 
-def test_role_help_guides_pairs() -> None:
+def test_pairs_settle_text_template() -> None:
     """
-    役割の問いの説明が, 訳や要約を対訳のようなデータで学ぶ人を「予測する」に
-    案内することを確かめる関数 (「生成する」では文の雛形を書き出せない)
+    訳や要約を対訳のようなデータで学ぶ課題が, 部品の答えだけで「予測する」の
+    文の雛形に決まることを確かめる関数 (「生成する」では文の雛形を書き出せ
+    ない)
 
     Parameters
     ----------
@@ -438,14 +439,18 @@ def test_role_help_guides_pairs() -> None:
     ----------
     None
     """
-    # 訳や要約に触れる文は 1 つで, その文の中で「予測する」を勧める
-    problem = example_problem("解約の引き止め")
-    text = next(item["help"] for item in questions(problem)
-                if item["id"] == f"{PART}.role")
-    found = [part for part in text.split("。") if "訳や要約" in part]
-    assert len(found) == 1
-    assert "「予測する」を選びます" in found[0]
-    assert "「生成する」" not in found[0]
+    # 手元に残したいものを「生成物」と答えても同じ
+    for kept in ("work", "answers"):
+        problem = answer(new_problem("要約"), "issue.kind", "build")
+        problem = answer(problem, "ml.use", True)
+        for axis, value in (("keeps", kept), ("materials", "text"),
+                            ("shapes", "text"), ("clues", "labels")):
+            problem = answer(problem, f"{PART}.{axis}", [value])
+        found = {name: get_value(problem, f"{PART}.{name}")
+                 for name in ("role", "target.kind", "output",
+                              "target.source")}
+        assert found == {"role": "predict", "target.kind": "text",
+                         "output": "text", "target.source": "column"}
 
 
 def test_table_text_column_dropped(tmp_path: Path) -> None:
