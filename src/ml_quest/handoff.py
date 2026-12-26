@@ -965,7 +965,7 @@ def stage_needs(
     use = get_value(problem, "ml.use")
     own = use is True and is_own(problem)
     if use is not True or own:
-        needed = use is None
+        needed = use is not False and not own
         needs: dict[str, dict] = {
             "data": {"needed": needed}, "model": {"needed": needed},
             "train": {"needed": needed},
@@ -2042,7 +2042,7 @@ def form_of(problem: dict) -> Optional[dict]:
                   for choice in BY_ID[key].get("choices", [])}
         values = value if isinstance(value, list) else [value]
         items.append({"id": key, "name": name, "value": value,
-                      "texts": [labels.get(item, str(item))
+                      "texts": [labels.get(str(item), str(item))
                                 for item in values]})
     own = is_own(problem)
     form = {"own": own, "items": items} if own or items else None

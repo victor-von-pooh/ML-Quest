@@ -17,7 +17,7 @@ from ml_quest.form import (
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
-    METRIC_ALIASES
+    METRIC_ALIASES, ROLE_NAMES
 )
 from ml_quest.parts import (
     PART_SECTIONS, chained_key, is_chained, is_final, link_choices,
@@ -45,7 +45,7 @@ FORMAT_VERSION = 3
 KEEPS_KEY = f"{PART}.keeps"
 
 # 答えたら, 雛形に渡す細かい答えをそろえ直す問い
-FORM_KEYS = tuple(f"{PART}.{name}" for name in (*AXES, "role"))
+FORM_KEYS = tuple(f"{PART}.{name}" for name in (*AXES, "traits", "role"))
 
 # 課題の形から決まる, 雛形に渡す細かい答え (段の中の項目の名前. 決める順)
 FORM_DETAILS = ("role", "target.kind", "output", "target.source",
@@ -630,7 +630,9 @@ def form_answers(problem: dict) -> dict:
     return answers
 
 
-def form_values(problem: dict, key: str) -> Optional[list]:
+def form_values(
+    problem: dict, key: str, also: bool = True
+) -> Optional[list]:
     """
     雛形に渡す細かい答えのうち, 課題の形から選べる値を返す関数
 
@@ -640,12 +642,15 @@ def form_values(problem: dict, key: str) -> Optional[list]:
         問題の設定 (段に分けた問題は, 段を取り出した問題)
     key: str
         問いの識別子
+    also: bool = True
+        自動では入れないが選べる値 (雛形の表の also) も含めるか
 
     Returns
     ----------
     values: Optional[list]
         選べる値の並び (雛形を決める部品の全てには答えていないか, 部品で
-        絞らない問いなら None)
+        絞らない問いなら None). 手元に残したいものを役割から補っている
+        問題では, 今の役割も選べ, ほかの細かい答えは絞らない
     """
     # 雛形を決める部品の全てに答えるまでは絞らない (役割から答えた問題の
     # 答えを, 部品に答える途中で消さないため)
@@ -656,14 +661,18 @@ def form_values(problem: dict, key: str) -> Optional[list]:
     ):
         return None
     answers = form_answers(problem)
+    role = get_value(problem, f"{PART}.role")
+    kept = is_answered(get_value(problem, KEEPS_KEY))
     if name == "role":
         values = list(dict.fromkeys(
-            [item["role"] for item in near_templates(answers)] + [OWN]
+            ([] if kept or role is None else [role])
+            + [item["role"] for item in near_templates(answers)] + [OWN]
         ))
         return values
+    if not kept:
+        return None
 
     # 選んだ役割の雛形. 答えの全てを使う雛形があれば, それだけ
-    role = get_value(problem, f"{PART}.role")
     kind = get_value(problem, f"{PART}.target.kind")
     templates = [item for item in exact_templates(answers)
                  if role in (None, item["role"])] or [
@@ -690,6 +699,8 @@ def form_values(problem: dict, key: str) -> Optional[list]:
                      if not chosen or part in chosen]
         else:
             found = []
+        if also:
+            found = [*found, *template.get("also", {}).get(name, ())]
         values += [value for value in found
                    if value is not None and value not in values]
 
@@ -796,6 +807,35 @@ def role_note(problem: dict, role: Any) -> Optional[str]:
     return note
 
 
+def settled_role(problem: dict) -> Optional[str]:
+    """
+    課題の形の答えから 1 つに決まる役割を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    role: Optional[str]
+        答えの全てを使う雛形の役割か, 近い雛形も無いときの「合う雛形は
+        無い」. 1 つに決まらないか, 雛形を決める部品に自分で答え終えて
+        いなければ None
+    """
+    # 役割から補った答えでは決めない
+    values = form_values(problem, f"{PART}.role")
+    if values is None or not is_answered(get_value(problem, KEEPS_KEY)):
+        return None
+    exact = {item["role"] for item in exact_templates(form_answers(problem))}
+    if values == [OWN]:
+        role = OWN
+    else:
+        role = exact.pop() if len(exact) == 1 else None
+
+    return role
+
+
 def settle_form(problem: dict, before: dict) -> None:
     """
     課題の形の答えを変えた後に, 雛形に渡す細かい答えをそろえる関数
@@ -816,24 +856,21 @@ def settle_form(problem: dict, before: dict) -> None:
     ----------
     None
     """
-    # 近い雛形の役割と, 今の役割. 選べない役割と, 近い雛形が出てきた後の
-    # 「合う雛形は無い」は消す
+    # 答えから決まっていた役割は, 決まらなくなったら消す (答えを空に戻した
+    # ときも. 答える順で結果を変えないため). 自分で選んだ役割は, 選べなく
+    # なったときだけ消す
     key = f"{PART}.role"
-    values = form_values(problem, key)
-    if values is None:
-        return
     role = get_value(problem, key)
-    if (role is not None and role not in values) or (
-        role == OWN and values != [OWN]
-        and form_values(before, key) == [OWN]
+    settled = settled_role(problem)
+    values = form_values(problem, key)
+    if role is not None and (
+        (role == settled_role(before) and role != settled)
+        or (values is not None and role not in values)
     ):
         set_value(problem, key, None)
         role = None
-
-    # 1 つに決まる役割か, 近い雛形も無いことを入れる
-    exact = {item["role"] for item in exact_templates(form_answers(problem))}
-    if role is None and (values == [OWN] or len(exact) == 1):
-        role = OWN if values == [OWN] else exact.pop()
+    if role is None and settled is not None:
+        role = settled
         set_value(problem, key, role)
     if role in (None, OWN):
         return
@@ -848,8 +885,9 @@ def settle_form(problem: dict, before: dict) -> None:
         if value is not None and value not in values:
             set_value(problem, place, None)
             value = None
-        if value is None and len(values) == 1:
-            set_value(problem, place, values[0])
+        usual = form_values(problem, place, also=False) or []
+        if value is None and len(usual) == 1:
+            set_value(problem, place, usual[0])
 
 
 def value_label(
@@ -2186,6 +2224,13 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     if key not in BY_ID:
         raise ValueError(f"{key} という問いはありません。")
     cleaned = clean_answer(problem, worded(problem, BY_ID[key]), value)
+    if key == f"{PART}.role" and cleaned is not None and is_answered(
+        get_value(problem, KEEPS_KEY)
+    ) and not form_allows(problem, key, cleaned):
+        raise ValueError(
+            f"「{ROLE_NAMES.get(cleaned, cleaned)}」の雛形は、手元に残したい"
+            "もの、材料、出すものの形、手がかりの答えに合いません。"
+        )
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
     if key in FORM_KEYS:

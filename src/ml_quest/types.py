@@ -205,8 +205,11 @@ def type_fits(problem: dict, index: int, item: dict) -> bool:
     fits: bool
         型の答えを入れても, どれも課題の形から選べる答えのままか
     """
-    # 課題の形に合わない役割は, 入れたときに消える. 他の答えは入れた後に
-    # 選べるかを見る
+    # 課題の形に合わない役割は入れられない. 他の答えは入れた後に選べるかを
+    # 見る
+    if not form_allows(part_problem(problem, index), f"{PART}.role",
+                       item["answers"].get("role")):
+        return False
     updated = with_type_answers(problem, index, item)
     part = part_problem(updated, index)
     fits = all(

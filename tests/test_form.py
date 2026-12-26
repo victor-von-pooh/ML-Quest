@@ -4,6 +4,7 @@
 """
 
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -21,7 +22,8 @@ from ml_quest.problem import (
     answer_version, dataset_answer_version, set_value
 )
 from ml_quest.questions import (
-    BY_ID, CHOICES_KEYS, OUTPUTS, PART, ROLES, TARGET_KINDS, TARGET_SOURCES
+    BY_ID, CHOICES_KEYS, COLLECTS, OUTPUTS, PART, ROLES, TARGET_KINDS,
+    TARGET_SOURCES
 )
 from ml_quest.skeleton import SKELETON_TYPES
 from test_parts import umbrella_problem
@@ -42,8 +44,10 @@ PLAIN = [
     ("work", "text", "text", "labels", "predict", "text"),
     ("answers", "wave", "located", "labels", "predict", "segments"),
     ("scene", "wave", "series", "labels", "predict", "audio"),
-    ("work", "image", "image", "self", "generate", "image"),
-    ("foundation", "table", "dataset", "self", "generate", "table"),
+    ("answers", "image", "distribution", "labels", "predict", "column"),
+    ("answers", "image", "located", "labels", "predict", "column"),
+    ("work", None, "image", "self", "generate", "image"),
+    ("foundation", None, "dataset", "self", "generate", "table"),
     ("answers", "events", "order", "weak", "rank", None),
     ("finding", "table", "set", "self", "group", None),
     ("finding", "table", "score", "experiment", "effect", None),
@@ -59,14 +63,15 @@ UNIQUE = {
 }
 
 
-def shaped_problem(*values: str, kind: str = "build") -> dict:
+def shaped_problem(*values: Optional[str], kind: str = "build") -> dict:
     """
     課題の形の 4 つの部品に答えた問題の設定を作る関数
 
     Parameters
     ----------
-    *values: str
-        手元に残したいもの, 材料, 出すものの形, 手がかりの値
+    *values: Optional[str]
+        手元に残したいもの, 材料, 出すものの形, 手がかりの値 (None は答え
+        ない)
     kind: str = "build"
         課題の種類
 
@@ -78,7 +83,8 @@ def shaped_problem(*values: str, kind: str = "build") -> dict:
     problem = answer(new_problem("試し"), "issue.kind", kind)
     problem = answer(problem, "ml.use", True)
     for axis, value in zip(AXES, values):
-        problem = answer(problem, f"{PART}.{axis}", [value])
+        if value is not None:
+            problem = answer(problem, f"{PART}.{axis}", [value])
 
     return problem
 
@@ -140,6 +146,11 @@ def test_templates_use_known_values() -> None:
             assert set(template[axis]) <= allowed[axis], template
         assert set(template["shapes"].values()) <= outputs
         assert set(template["clues"].values()) <= sources
+        also = template.get("also", {})
+        assert set(also.get("target.source", ())) <= sources
+        assert set(also.get("collect", ())) <= {
+            item["value"] for item in COLLECTS
+        }
         assert template["kind"] in kinds and template["role"] in roles
     assert {item["skeleton"] for item in TEMPLATES} == set(SKELETON_TYPES)
 
@@ -278,6 +289,125 @@ def test_own_can_be_chosen_and_kept() -> None:
     assert get_value(problem, ROLE) == OWN
 
 
+@pytest.mark.parametrize("axis", ["keeps", "shapes", "clues"])
+def test_cleared_answer_clears_settled_role(axis: str) -> None:
+    """
+    答えから決まった役割は, その答えを空に戻すと消え, 答え直せば決まり直す
+    """
+    key = f"{PART}.{axis}"
+    problem = shaped_problem("answers", "table", "class", "labels")
+    value = get_value(problem, key)
+    problem = answer(problem, key, None)
+    assert get_value(problem, ROLE) is None
+    assert get_value(answer(problem, key, value), ROLE) == "predict"
+
+    # 「合う雛形は無い」も, 空に戻してから別の形を選べば残らない
+    own = shaped_problem("answers", "table", "latent", "labels")
+    own = answer(own, f"{PART}.shapes", None)
+    assert get_value(answer(own, f"{PART}.shapes", ["class"]),
+                     ROLE) == "predict"
+
+
+def test_order_of_answers_does_not_matter() -> None:
+    """
+    材料を最後に答えても, 先に答えたときと同じ役割になる
+    """
+    first = shaped_problem("answers", "table", "value", "self")
+    last = answer(shaped_problem("answers", None, "value", "self"),
+                  f"{PART}.materials", ["table"])
+    assert get_value(first, ROLE) == get_value(last, ROLE)
+
+
+@pytest.mark.parametrize("case", [
+    ({"role": "act", "output": "action", "target.source": "human"},
+     "motion", "human"),
+    ({"role": "generate", "target.kind": "text", "output": "text",
+      "target.source": "self"}, "text", "self"),
+])
+def test_old_role_without_template_is_kept(case: tuple) -> None:
+    """
+    雛形の表に無い役割を選んだ前からの問題に, 出すものの形と手がかりを
+    足しても, 役割は消えず, 食い違いとも言わない
+    """
+    saved, shape, clue = case
+    problem = answer(new_problem("試し"), "ml.use", True)
+    for name, value in saved.items():
+        set_value(problem, f"{PART}.{name}", value)
+    problem = answer(problem, f"{PART}.shapes", [shape])
+    problem = answer(problem, f"{PART}.clues", [clue])
+    for name, value in saved.items():
+        assert get_value(problem, f"{PART}.{name}") == value, name
+    assert saved["role"] in [
+        choice["value"] for choice in by_id(problem)[ROLE]["choices"]
+    ]
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+
+
+def test_image_input_does_not_settle_generation() -> None:
+    """
+    画像を受け取って画像を出す課題に, 何も受け取らない生成の雛形を自動では
+    選ばない. 近い雛形として, 使わない答えと一緒に見せる
+    """
+    problem = shaped_problem("work", "image", "image", "self")
+    assert get_value(problem, ROLE) is None
+    notes = {choice["value"]: choice.get("note")
+             for choice in by_id(problem)[ROLE]["choices"]}
+    assert "材料の「画像」" in str(notes["generate"])
+
+
+def test_human_labels_are_kept() -> None:
+    """
+    人が付けた正解だと答えた問題は, 手がかりに正解があると答えても出どころ
+    が変わらない. 選び直すこともできる
+    """
+    key = f"{PART}.target.source"
+    problem = shaped_problem("answers", "table", "class", "labels")
+    assert get_value(problem, key) == "column"
+    problem = answer(problem, key, "human")
+    problem = answer(problem, f"{PART}.shapes", ["value"])
+    assert get_value(problem, key) == "human"
+
+
+def test_policy_drops_logged_collect() -> None:
+    """
+    効果の見積もりから方策に直すと, 記録から集めるという答えは残らない
+    """
+    problem = shaped_problem("finding", "table", "value", "experiment")
+    for axis, value in zip(AXES, ("behavior", "environment", "motion",
+                                  "reward")):
+        problem = answer(problem, f"{PART}.{axis}", [value])
+    key = f"{PART}.collect"
+    assert get_value(problem, key) is None
+    assert by_id(problem)[key]["ask"]
+    assert [choice["value"] for choice in by_id(problem)[key]["choices"]
+            ] == ["online", "simulator"]
+
+
+def test_unfit_role_is_refused() -> None:
+    """
+    課題の形に合わない役割を渡すと, 別の役割に替えずにエラーにする
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    with pytest.raises(ValueError, match="答えに合いません"):
+        answer(problem, ROLE, "generate")
+
+
+@pytest.mark.parametrize("axis", [*AXES, "traits", "receives", "truth"])
+@pytest.mark.parametrize("value", [[{"class": 1}], [["class"]], {"a": 1}])
+def test_broken_answers_do_not_crash(axis: str, value: object) -> None:
+    """
+    手で書いたファイルの並びの中が文字でなくても, 読む関数は例外を出さず,
+    確認が場所を伝える
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    set_value(problem, f"{PART}.{axis}", value)
+    assert questions(problem) and describe(problem)
+    part_types(problem, 0)
+    answer(problem, "issue.owner", "自分")
+    assert f"{PART}.{axis}" in [item["id"] for item in check(problem)
+                                if item["level"] == "error"]
+
+
 def test_partial_answers_keep_role() -> None:
     """
     前からある問題の課題の形に途中まで答えても, 役割と細かい答えは消えない
@@ -372,6 +502,16 @@ def test_distant_template_is_an_error() -> None:
     set_value(problem, ROLE, "predict")
     found = [item for item in check(problem) if item["id"] == ROLE]
     assert [item["level"] for item in found] == ["error"]
+
+
+def test_denoising_from_own_records_has_code() -> None:
+    """
+    雑音を足した音を元に戻す課題では, 正解の出どころが自分自身でも止めない
+    """
+    problem = shaped_problem("scene", "wave", "series", "labels")
+    set_value(problem, f"{PART}.target.source", "self")
+    found = project_finding(problem)
+    assert found is None or found["id"] != f"{PART}.target.source"
 
 
 @pytest.mark.parametrize("source", ["objective", "instruction", "self"])

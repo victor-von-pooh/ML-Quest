@@ -5039,7 +5039,11 @@ OWN_MESSAGE = (
 )
 
 # 予測の雛形が使えない, 正解の出どころ (正解と比べずに学ぶもの)
-UNMATCHED_SOURCES = ("objective", "instruction", "self")
+UNMATCHED_SOURCES = ("objective", "instruction")
+
+# 「自分自身」でも予測の雛形が使えない, 正解の種類. 雛形は正解のファイルと
+# 比べる. ほかの種類は, 記録の先の値や, 雑音を足す前の音が正解になる
+UNMATCHED_SELF = ("mask", "point_cloud")
 
 # 書き出す骨組みの型を決める問い (答えていないうちは, 答えの組で書き出せない
 # とは決めない. 後の答えで書き出せる型になることがあるため)
@@ -5420,8 +5424,7 @@ def unmatched_reason(problem: dict) -> Optional[tuple[str, str]]:
     ----------
     reason: Optional[tuple[str, str]]
         正解の出どころの問いの識別子と, エラーメッセージ (正解と比べて学ぶ
-        なら None. 先の値の予測は記録そのものが正解なので, 表の列の予測の
-        「自分自身」は受け付ける)
+        なら None)
     """
     # 異常の検知は正解と比べずに学ぶ雛形
     key = f"{PART}.target.source"
@@ -5429,7 +5432,7 @@ def unmatched_reason(problem: dict) -> Optional[tuple[str, str]]:
     kind = active_value(problem, f"{PART}.target.kind")
     if active_value(problem, f"{PART}.role") != "predict" or (
         kind == "anomaly" or source not in UNMATCHED_SOURCES
-        or (source == "self" and kind in (None, "column"))
+        and not (source == "self" and kind in UNMATCHED_SELF)
     ):
         return None
     label = choice_label(TARGET_SOURCES, source, short=True)

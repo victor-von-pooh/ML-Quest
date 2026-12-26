@@ -208,10 +208,15 @@ SHARED_NAMES = {
 AXIS_CHOICES = {"keeps": KEEPS, "materials": MATERIALS, "shapes": SHAPES,
                 "clues": CLUES, "traits": TRAITS}
 
+# 正解の出どころで, 自動では入れないが選べる値 (人が付けた正解は, 付ける
+# 人によって揺れるという確認を出すため, 列やファイルと分けて残す)
+HUMAN_LABELS = {"target.source": ("human",)}
+
 # 学習の雛形ごとの, 使う部品の答えと, 組から決まる細かい答え. skeleton は
 # 雛形の型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
 # 形, clues は手がかりから正解の出どころ. kind は正解の種類 (問わない役割は
-# None). answers は役割のほかに決まる答え. traits は雛形が受け持つ条件.
+# None). answers は役割のほかに決まる答え. also は自動では入れないが選べる
+# 答え (無い行もある). traits は雛形が受け持つ条件.
 # 1 つの雛形が, 組み合わせによって受けるものを変えるときは行を分ける.
 # 手元に残したいものの「モデル」は, どの雛形も学習したモデルを残すので, 表に
 # 書かずに全ての行で受ける (下の TEMPLATES)
@@ -222,7 +227,7 @@ ROWS = (
                 "series": "value", "distribution": "distribution",
                 "located": "position"},
      "clues": {"labels": "column", "simulation": "process"},
-     "answers": {}, "traits": ("uncertainty",)},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)},
     # 先の値の予測は, 記録そのものが正解になる
     {"skeleton": "column", "role": "predict", "kind": "column",
      "keeps": ("answers",), "materials": ("series",),
@@ -231,10 +236,18 @@ ROWS = (
      "clues": {"self": "column", "labels": "column"},
      "answers": {}, "traits": ("uncertainty",)},
     {"skeleton": "column", "role": "predict", "kind": "column",
-     "keeps": ("answers",), "materials": ("image", "text", "wave", "points"),
-     "shapes": {"class": "class", "value": "value", "score": "value"},
+     "keeps": ("answers",), "materials": ("image", "text", "points"),
+     "shapes": {"class": "class", "value": "value", "score": "value",
+                "distribution": "distribution", "located": "position"},
      "clues": {"labels": "column", "simulation": "process"},
-     "answers": {}, "traits": ("uncertainty",)},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)},
+    # 音声の中の位置は時間の区間なので, 座標は受けない (下の segments の行)
+    {"skeleton": "column", "role": "predict", "kind": "column",
+     "keeps": ("answers",), "materials": ("wave",),
+     "shapes": {"class": "class", "value": "value", "score": "value",
+                "distribution": "distribution"},
+     "clues": {"labels": "column", "simulation": "process"},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)},
     {"skeleton": "anomaly", "role": "predict", "kind": "anomaly",
      "keeps": ("answers",), "materials": ("table", "series", "events"),
      "shapes": {"score": "value"},
@@ -255,7 +268,7 @@ ROWS = (
      "keeps": ("answers", "scene"), "materials": ("image",),
      "shapes": {"dense": "region"},
      "clues": {"labels": "files", "simulation": "process"},
-     "answers": {}, "traits": ()},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ()},
     {"skeleton": "items", "role": "predict", "kind": "point_cloud",
      "keeps": ("answers", "scene", "work"), "materials": ("image",),
      "shapes": {"three_d": "shape"},
@@ -265,21 +278,23 @@ ROWS = (
      "keeps": ("answers", "work"),
      "materials": ("text", "table", "wave", "image"),
      "shapes": {"text": "text"}, "clues": {"labels": "column"},
-     "answers": {}, "traits": ()},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ()},
     {"skeleton": "assembly", "role": "predict", "kind": "segments",
      "keeps": ("answers",), "materials": ("wave",),
      "shapes": {"located": "segments"}, "clues": {"labels": "column"},
-     "answers": {}, "traits": ()},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ()},
     {"skeleton": "assembly", "role": "predict", "kind": "audio",
      "keeps": ("answers", "scene", "work"), "materials": ("wave",),
      "shapes": {"series": "audio"}, "clues": {"labels": "column"},
      "answers": {}, "traits": ()},
+    # 生成の雛形はノイズから作り, 使うときに受け取る材料は無い. 画像を受け
+    # 取って別の画像にする課題に, 黙って選ばれないように空にする
     {"skeleton": "generate", "role": "generate", "kind": "image",
-     "keeps": ("work", "foundation"), "materials": ("image",),
+     "keeps": ("work", "foundation"), "materials": (),
      "shapes": {"image": "image"}, "clues": {"self": "self"},
      "answers": {}, "traits": ("several",)},
     {"skeleton": "table", "role": "generate", "kind": "table",
-     "keeps": ("work", "foundation"), "materials": ("table",),
+     "keeps": ("work", "foundation"), "materials": (),
      "shapes": {"dataset": "table"}, "clues": {"self": "self"},
      "answers": {}, "traits": ("several",)},
     {"skeleton": "rank", "role": "rank", "kind": None,
@@ -312,7 +327,9 @@ ROWS = (
                 "order": "effect", "assignment": "effect", "set": "effect",
                 "plan": "effect"},
      "clues": {"reward": "feedback"},
-     "answers": {"autonomous": True}, "traits": ("streaming",)},
+     "answers": {"autonomous": True},
+     "also": {"collect": ("simulator", "online")},
+     "traits": ("streaming",)},
 )
 
 # 「モデル」を足した, 雛形の表
@@ -389,7 +406,8 @@ def known_values(axis: str, answer: object) -> list[str]:
     """
     # 並びでない答えは空 (形は確認が見る)
     allowed = {choice["value"] for choice in AXIS_CHOICES[axis]}
-    known = [value for value in answer if value in allowed] if isinstance(
+    known = [value for value in answer
+             if isinstance(value, str) and value in allowed] if isinstance(
         answer, list
     ) else []
 
@@ -492,12 +510,14 @@ def is_near(template: dict, answers: dict) -> bool:
     ----------
     near: bool
         材料と出すものの形で選んだ値を 1 つは使い, 残したいものと手がかりの
-        うち全く使わないものが 1 つまでか (答えていない部品は見ない)
+        うち全く使わないものが 1 つまでか (答えていない部品と, 雛形が何も
+        受け取らない材料は見ない)
     """
     # 選んだ値を 1 つも使わない部品. 入力と出力が合わなければ始点にも
     # ならない
     missed = [axis for axis in AXES
               if isinstance(answers.get(axis), list) and answers[axis]
+              and template[axis]
               and not matched_values(template, axis, answers[axis])]
     near = len(missed) <= 1 and not any(axis in SHAPING for axis in missed)
 
