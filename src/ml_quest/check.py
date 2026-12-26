@@ -621,7 +621,7 @@ def check_issue(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "warning", "issue.kind",
-            f"「{label[chosen]}」課題なのに、7 の節に行動の損得があります。"
+            f"「{label[chosen]}」課題なのに、7 の節に行動の損得が書かれています。"
             f"行動を決めるなら、「{label['decide']}」を選んでください。"
             "決めないなら、7 の節で「意思決定しない」を選んでください"
         ))
@@ -822,9 +822,9 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
     if isinstance(lag, int) and lag >= 1 and known:
         found.append(finding(
             "info", "information.known",
-            f"目的の値は決める時点で {lag} 期前の分までしか分からないの"
-            f"に、{'、'.join(map(str, known))} はその行 (決める時点) の値"
-            "として使います。その行の記録が決める時点で確定しない列なら、"
+            f"目的の値は予測の時点で {lag} 期前の分までしか分からないの"
+            f"に、{'、'.join(map(str, known))} はその行 (予測の時点) の値"
+            "として使います。その行の記録が予測の時点で確定しない列なら、"
             "使わない列にするか、データの分析で過去の値にずらしてください。"
         ))
 
@@ -842,10 +842,10 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "warning", "action.current",
-            f"比べる相手の「{periods} 期前と同じ」は、決める時点でまだ分から"
+            f"比べる相手の「{periods} 期前と同じ」は、予測の時点でまだ分から"
             f"ない値を使います。{HORIZON_NAME}が {horizon}、何期前の分まで"
             f"分かるかが {lag} なので、k を {horizon + lag} 以上にすると、"
-            "決める時点で分かる値だけと比べられます。"
+            "予測の時点で分かる値だけと比べられます。"
         ))
 
     return found

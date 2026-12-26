@@ -121,7 +121,7 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     # 決める時点の値として使う列は, 確定しないかもしれないことを通知する
     infos = {item["id"]: item["message"] for item in check(problem)
              if item["level"] == "info"}
-    assert "その行 (決める時点) の値" in infos["information.known"]
+    assert "その行 (予測の時点) の値" in infos["information.known"]
 
 
 def test_copy_and_project(tmp_path: Path) -> None:

@@ -430,7 +430,7 @@ def worded(problem: dict, question: dict) -> dict:
         問い (kind_texts に今の種類の文があれば, 題と説明をその文に
         替えたもの. 無ければ受け取ったもの)
     """
-    # 種類を答えていない問題は, 使って何かを決める課題の文 (元の文) のまま
+    # 種類を答えていない問題では, 何かを決める課題の文 (元の文) のまま
     texts = question.get("kind_texts", {}).get(
         str(get_value(problem, "issue.kind"))
     )
