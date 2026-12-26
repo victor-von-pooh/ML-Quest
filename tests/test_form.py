@@ -1,0 +1,643 @@
+"""
+課題の形 (手元に残したいもの, 材料, 出すものの形, 手がかりなど) から雛形を
+決め, 合う雛形が無い課題では学習のコードを書き出さないことを確認するテスト
+"""
+
+from pathlib import Path
+from typing import Optional
+
+import pytest
+
+from ml_quest import (
+    EXAMPLES, answer, apply_type, check, describe, example_problem,
+    get_value, handoff, make_project, new_problem, part_types,
+    project_error, project_finding, questions, section_titles,
+    skeleton_type, stage_needs
+)
+from ml_quest.form import (
+    AXES, AXIS_CHOICES, DECIDING, OWN, TEMPLATES, exact_templates,
+    near_templates, uncovered
+)
+from ml_quest.problem import (
+    PART_SETTLED, answer_version, dataset_answer_version, set_value
+)
+from ml_quest.questions import (
+    BY_ID, CHOICES_KEYS, COLLECTS, OUTPUTS, PART, ROLES, TARGET_KINDS,
+    TARGET_SOURCES
+)
+from ml_quest.skeleton import SKELETON_TYPES
+from test_parts import umbrella_problem
+
+ROLE = f"{PART}.role"
+
+# 雛形ごとの, ふつうの答え方 (手元に残したいもの, 材料, 出すものの形,
+# 手がかり) と, 自動で入る役割と正解の種類
+PLAIN = [
+    ("answers", "table", "class", "labels", "predict", "column"),
+    ("answers", "series", "value", "self", "predict", "column"),
+    ("model", "image", "class", "labels", "predict", "column"),
+    ("answers", "table", "value", "simulation", "predict", "column"),
+    ("answers", "events", "score", "self", "predict", "anomaly"),
+    ("solution", "table", "value", "labels", "predict", "demand"),
+    ("answers", "image", "dense", "labels", "predict", "mask"),
+    ("scene", "image", "three_d", "labels", "predict", "point_cloud"),
+    ("work", "text", "text", "labels", "predict", "text"),
+    ("answers", "wave", "located", "labels", "predict", "segments"),
+    ("scene", "wave", "series", "labels", "predict", "audio"),
+    ("answers", "image", "distribution", "labels", "predict", "column"),
+    ("answers", "image", "located", "labels", "predict", "column"),
+    ("work", None, "image", "self", "generate", "image"),
+    ("foundation", None, "dataset", "self", "generate", "table"),
+    ("answers", "events", "order", "weak", "rank", None),
+    ("finding", "table", "set", "self", "group", None),
+    ("finding", "table", "score", "experiment", "effect", None),
+    ("behavior", "environment", "motion", "reward", "effect", None),
+]
+
+# 合う雛形も近い雛形も無い課題
+UNIQUE = {
+    "音声の潜在空間": ("representation", "wave", "latent", "self"),
+    "写真と指示で動くアーム": ("behavior", "image", "motion", "human"),
+    "ルートを頂点と辺から解く": ("solution", "graph", "order", "reward"),
+    "文から建物の図面": ("work", "text", "drawing", "teacher"),
+}
+
+
+def shaped_problem(*values: Optional[str], kind: str = "build") -> dict:
+    """
+    課題の形の 4 つの部品に答えた問題の設定を作る関数
+
+    Parameters
+    ----------
+    *values: Optional[str]
+        手元に残したいもの, 材料, 出すものの形, 手がかりの値 (None は答え
+        ない)
+    kind: str = "build"
+        課題の種類
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定 (画面と同じ順に 1 つずつ答えたもの)
+    """
+    problem = answer(new_problem("試し"), "issue.kind", kind)
+    problem = answer(problem, "ml.use", True)
+    for axis, value in zip(AXES, values):
+        if value is not None:
+            problem = answer(problem, f"{PART}.{axis}", [value])
+
+    return problem
+
+
+def finished(problem: dict) -> dict:
+    """
+    合う雛形の無い問題の, 残りの必須の問いに答えた問題の設定を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    problem: dict
+        確認の error が無い問題の設定
+    """
+    for item in questions(problem):
+        if item["applies"] and item["required"] and not item["answered"]:
+            assert item["kind"] == "text", item["id"]
+            problem = answer(problem, item["id"], "試しの答え")
+
+    return problem
+
+
+def by_id(problem: dict) -> dict:
+    """
+    問いの識別子から問いを引く辞書を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    items: dict
+        今の答えのもとで要る問い
+    """
+    items = {item["id"]: item for item in questions(problem)
+             if item["applies"]}
+
+    return items
+
+
+def test_templates_use_known_values() -> None:
+    """
+    雛形の表の値が, 問いの選択肢にあり, 書き出せる型の全てに行がある
+    """
+    allowed = {axis: {item["value"] for item in choices}
+               for axis, choices in AXIS_CHOICES.items()}
+    outputs = {item["value"] for item in OUTPUTS}
+    sources = {item["value"] for item in TARGET_SOURCES}
+    kinds = {item["value"] for item in TARGET_KINDS} | {None}
+    roles = {item["value"] for item in ROLES}
+    for template in TEMPLATES:
+        for axis in (*AXES, "traits"):
+            assert set(template[axis]) <= allowed[axis], template
+        assert set(template["shapes"].values()) <= outputs
+        assert set(template["clues"].values()) <= sources
+        also = template.get("also", {})
+        assert set(also.get("target.source", ())) <= sources
+        assert set(also.get("collect", ())) <= {
+            item["value"] for item in COLLECTS
+        }
+        assert template["kind"] in kinds and template["role"] in roles
+    assert {item["skeleton"] for item in TEMPLATES} == set(SKELETON_TYPES)
+
+
+@pytest.mark.parametrize("case", PLAIN)
+def test_plain_answers_settle(case: tuple) -> None:
+    """
+    ふつうの答え方では, 役割と細かい答えが自動で入り, 部品の問いを
+    重ねて聞かない
+    """
+    *values, role, kind = case
+    problem = shaped_problem(*values)
+    assert get_value(problem, ROLE) == role
+    assert get_value(problem, f"{PART}.target.kind") == kind
+    assert get_value(problem, f"{PART}.output") is not None
+    assert get_value(problem, f"{PART}.target.source") is not None
+    items = by_id(problem)
+    assert not any(items[f"{PART}.{axis}"]["ask"] for axis in AXES
+                   if axis != "keeps")
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+
+
+@pytest.mark.parametrize("name", UNIQUE)
+def test_unique_problem_has_no_code(name: str, tmp_path: Path) -> None:
+    """
+    合う雛形の無い課題では, 雛形向けの細かい問いを出さず, 学習のコードを
+    書き出さず, 後ろの段階を要らないとする. 直す所としても伝えない
+    """
+    problem = shaped_problem(*UNIQUE[name])
+    assert get_value(problem, ROLE) == OWN
+    items = by_id(problem)
+    for key in ("unit", "output", "target.source", "target.kind", "method",
+                "evaluation.metric"):
+        assert f"{PART}.{key}" not in items, key
+
+    # 何を出し, 何と比べ, どうなれば成功かは, 雛形が無くても必須
+    for key in (f"{PART}.what", f"{PART}.baseline", "verification.success"):
+        assert items[key]["required"], key
+    assert items[f"{PART}.baseline"]["title"] == "比べる相手は何ですか"
+    assert items[f"{PART}.checks"]["ask"]
+    assert section_titles(problem)[8] == "確かめ方"
+
+    # 必須の問いに答えれば, 残る error は無い
+    problem = finished(problem)
+    assert not [item for item in check(problem) if item["level"] == "error"]
+    assert "合う雛形が無い" in str(project_error(problem))
+    assert project_finding(problem) is None
+    assert skeleton_type(problem) is None
+    needs = stage_needs(problem).values()
+    assert not any(item["needed"] for item in needs)
+    assert all("自分で用意する" in item["reason"] for item in needs)
+    with pytest.raises(ValueError, match="合う雛形が無い"):
+        make_project(problem, tmp_path / "project")
+    assert not (tmp_path / "project").exists()
+
+
+def test_unique_handoff_keeps_form() -> None:
+    """
+    合う雛形の無い課題の受け渡しは, 課題の形の答えを画面の言葉と一緒に
+    持ち, 学習と意思決定の値は空
+    """
+    problem = shaped_problem(*UNIQUE["音声の潜在空間"])
+    problem = finished(answer(problem, f"{PART}.held", ["subject", "方言"]))
+    stages = handoff(problem)
+    form = stages["form"]
+    assert form["own"] is True
+    texts = {item["id"]: item["texts"] for item in form["items"]}
+    assert texts[f"{PART}.keeps"] == ["表現"]
+    assert texts[f"{PART}.held"] == ["人や個体", "方言"]
+    assert set(stages["training"].values()) == {None, OWN}
+    assert stages["training"]["monitor"] is None
+    assert stages["inference"]["decision"] is None
+    lines = describe(problem)
+    assert "手元に残したいもの: 表現。" in lines
+    assert "隠して確かめるもの: 「人や個体」「方言」。" in lines
+    assert "比べる相手: 試しの答え。" in lines
+    assert any(line.startswith("学習のコード: ") for line in lines)
+
+
+def test_unused_answers_are_shown() -> None:
+    """
+    近い雛形が使わない答えを含むときは, 役割を自動で入れず, 使わない答えを
+    選択肢に添える. 選んだ後は確認の warning で伝える
+    """
+    # 再描画の誤差で学ぶ 3D (点群の雛形は正解の点群と比べて学ぶ)
+    problem = shaped_problem("model", "image", "three_d", "formula")
+    assert get_value(problem, ROLE) is None
+    role = by_id(problem)[ROLE]
+    assert role["required"] and not role["answered"]
+    notes = {item["value"]: item.get("note") for item in role["choices"]}
+    assert set(notes) == {"predict", OWN}
+    assert "手がかりの「数式や観測の仕組み」" in notes["predict"]
+    assert notes[OWN] is None
+
+    chosen = answer(problem, ROLE, "predict")
+    found = [item for item in check(chosen) if item["id"] == ROLE]
+    assert [item["level"] for item in found] == ["warning"]
+    assert "式や観測の仕組み" in found[0]["message"]
+
+
+def test_own_words_are_not_ignored() -> None:
+    """
+    自分の言葉の答えがあるときも, 役割を自動で入れない
+    """
+    problem = shaped_problem("answers", "table", "class")
+    problem = answer(problem, f"{PART}.clues", ["labels", "専門家の口伝"])
+    assert get_value(problem, ROLE) is None
+    notes = [item.get("note") for item in by_id(problem)[ROLE]["choices"]
+             if item["value"] == "predict"]
+    assert notes == ["この雛形が使わない答え: 手がかりの「専門家の口伝」"]
+
+
+def test_role_follows_changed_answers() -> None:
+    """
+    課題の形の答えを直すと, 選べなくなった役割と細かい答えは消え, 近い雛形
+    が出てくれば「合う雛形は無い」も消える
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    assert get_value(problem, f"{PART}.output") == "class"
+    problem = answer(problem, f"{PART}.shapes", ["value"])
+    assert get_value(problem, f"{PART}.output") == "value"
+
+    problem = answer(problem, f"{PART}.shapes", ["latent"])
+    assert get_value(problem, ROLE) == OWN
+    problem = answer(problem, f"{PART}.shapes", ["class"])
+    assert get_value(problem, ROLE) == "predict"
+
+
+def test_own_can_be_chosen_and_kept() -> None:
+    """
+    合う雛形があっても「合う雛形は無い」を選べて, 他の答えを直しても残る
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    problem = answer(problem, ROLE, OWN)
+    problem = answer(problem, f"{PART}.shapes", ["value"])
+    assert get_value(problem, ROLE) == OWN
+
+
+@pytest.mark.parametrize("axis", ["keeps", "shapes", "clues"])
+def test_cleared_answer_clears_settled_role(axis: str) -> None:
+    """
+    答えから決まった役割は, その答えを空に戻すと消え, 答え直せば決まり直す
+    """
+    key = f"{PART}.{axis}"
+    problem = shaped_problem("answers", "table", "class", "labels")
+    value = get_value(problem, key)
+    problem = answer(problem, key, None)
+    assert get_value(problem, ROLE) is None
+    assert get_value(answer(problem, key, value), ROLE) == "predict"
+
+    # 「合う雛形は無い」も, 空に戻してから別の形を選べば残らない
+    own = shaped_problem("answers", "table", "latent", "labels")
+    own = answer(own, f"{PART}.shapes", None)
+    assert get_value(answer(own, f"{PART}.shapes", ["class"]),
+                     ROLE) == "predict"
+
+
+def test_order_of_answers_does_not_matter() -> None:
+    """
+    材料を最後に答えても, 先に答えたときと同じ役割になる
+    """
+    first = shaped_problem("answers", "table", "value", "self")
+    last = answer(shaped_problem("answers", None, "value", "self"),
+                  f"{PART}.materials", ["table"])
+    assert get_value(first, ROLE) == get_value(last, ROLE)
+
+
+@pytest.mark.parametrize("case", [
+    ({"role": "act", "output": "action", "target.source": "human"},
+     "motion", "human"),
+    ({"role": "generate", "target.kind": "text", "output": "text",
+      "target.source": "self"}, "text", "self"),
+])
+def test_old_role_without_template_is_kept(case: tuple) -> None:
+    """
+    雛形の表に無い役割を選んだ前からの問題に, 出すものの形と手がかりを
+    足しても, 役割は消えず, 食い違いとも言わない
+    """
+    saved, shape, clue = case
+    problem = answer(new_problem("試し"), "ml.use", True)
+    for name, value in saved.items():
+        set_value(problem, f"{PART}.{name}", value)
+    problem = answer(problem, f"{PART}.shapes", [shape])
+    problem = answer(problem, f"{PART}.clues", [clue])
+    for name, value in saved.items():
+        assert get_value(problem, f"{PART}.{name}") == value, name
+    assert saved["role"] in [
+        choice["value"] for choice in by_id(problem)[ROLE]["choices"]
+    ]
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+
+
+@pytest.mark.parametrize("extra", [
+    ("clues", ["labels", "prior"]), ("traits", ["conditioned"])
+])
+def test_old_role_survives_answers_one_by_one(extra: tuple) -> None:
+    """
+    前からの問題の役割は, 部品に 1 つずつ答えて一度 1 つに決まり, その後の
+    答えで決まらなくなっても, 選べるうちは消さない
+    """
+    problem = example_problem("解約の引き止め")
+    for axis, value in (("keeps", ["answers"]), ("shapes", ["class"]),
+                        ("clues", ["labels"]), extra):
+        problem = answer(problem, f"{PART}.{axis}", value)
+        assert get_value(problem, ROLE) == "predict"
+        assert handoff(problem)["training"]["metric"] is not None
+
+
+def test_chosen_role_is_not_automatic() -> None:
+    """
+    自動で入れた役割を自分で選び直すと, 決まらなくなっても残る. 自動で
+    入れたことの記録は, 答えのバージョンと確認に出さない
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    chosen = answer(problem, ROLE, "predict")
+    assert get_value(problem, f"{PART}.{PART_SETTLED}") == "predict"
+    assert get_value(chosen, f"{PART}.{PART_SETTLED}") is None
+    assert answer_version(problem) == answer_version(chosen)
+    assert dataset_answer_version(problem) == dataset_answer_version(chosen)
+    assert check(problem) == check(chosen)
+
+    more = {name: answer(item, f"{PART}.clues", ["labels", "prior"])
+            for name, item in (("auto", problem), ("chosen", chosen))}
+    assert get_value(more["auto"], ROLE) is None
+    assert get_value(more["chosen"], ROLE) == "predict"
+
+
+@pytest.mark.parametrize("shape", ["located", "class", "value", "text"])
+def test_two_contents_do_not_settle(shape: str) -> None:
+    """
+    文と画像の両方を受け取る課題には, 中身のデータを 1 種類だけ読む雛形を
+    自動で入れず, 使わない材料を選択肢に添える
+    """
+    problem = answer(shaped_problem("answers", None, None, "labels"),
+                     f"{PART}.materials", ["text", "image"])
+    problem = answer(problem, f"{PART}.shapes", [shape])
+    assert get_value(problem, ROLE) is None
+    role = next(item for item in questions(problem) if item["id"] == ROLE)
+    notes = {choice["value"]: choice.get("note")
+             for choice in role["choices"]}
+    assert "材料の" in notes["predict"]
+
+
+def test_image_input_does_not_settle_generation() -> None:
+    """
+    画像を受け取って画像を出す課題に, 何も受け取らない生成の雛形を自動では
+    選ばない. 近い雛形として, 使わない答えと一緒に見せる
+    """
+    problem = shaped_problem("work", "image", "image", "self")
+    assert get_value(problem, ROLE) is None
+    notes = {choice["value"]: choice.get("note")
+             for choice in by_id(problem)[ROLE]["choices"]}
+    assert "材料の「画像」" in str(notes["generate"])
+
+
+def test_human_labels_are_kept() -> None:
+    """
+    人が付けた正解だと答えた問題は, 手がかりに正解があると答えても出どころ
+    が変わらない. 選び直すこともできる
+    """
+    key = f"{PART}.target.source"
+    problem = shaped_problem("answers", "table", "class", "labels")
+    assert get_value(problem, key) == "column"
+    problem = answer(problem, key, "human")
+    problem = answer(problem, f"{PART}.shapes", ["value"])
+    assert get_value(problem, key) == "human"
+
+
+def test_policy_drops_logged_collect() -> None:
+    """
+    効果の見積もりから方策に直すと, 記録から集めるという答えは残らない
+    """
+    problem = shaped_problem("finding", "table", "value", "experiment")
+    for axis, value in zip(AXES, ("behavior", "environment", "motion",
+                                  "reward")):
+        problem = answer(problem, f"{PART}.{axis}", [value])
+    key = f"{PART}.collect"
+    assert get_value(problem, key) is None
+    assert by_id(problem)[key]["ask"]
+    assert [choice["value"] for choice in by_id(problem)[key]["choices"]
+            ] == ["online", "simulator"]
+
+
+def test_unfit_role_is_refused() -> None:
+    """
+    課題の形に合わない役割を渡すと, 別の役割に替えずにエラーにする
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    with pytest.raises(ValueError, match="答えに合いません"):
+        answer(problem, ROLE, "generate")
+
+
+@pytest.mark.parametrize("axis", [*AXES, "traits", "receives", "truth"])
+@pytest.mark.parametrize("value", [[{"class": 1}], [["class"]], {"a": 1}])
+def test_broken_answers_do_not_crash(axis: str, value: object) -> None:
+    """
+    手で書いたファイルの並びの中が文字でなくても, 読む関数は例外を出さず,
+    確認が場所を伝える
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    set_value(problem, f"{PART}.{axis}", value)
+    assert questions(problem) and describe(problem)
+    part_types(problem, 0)
+    answer(problem, "issue.owner", "自分")
+    assert f"{PART}.{axis}" in [item["id"] for item in check(problem)
+                                if item["level"] == "error"]
+
+
+def test_partial_answers_keep_role() -> None:
+    """
+    前からある問題の課題の形に途中まで答えても, 役割と細かい答えは消えない
+    """
+    problem = example_problem("総菜を作る量")
+    kept = {key: get_value(problem, f"{PART}.{key}")
+            for key in ("role", "output", "target.kind", "target.source")}
+    for axis, value in (("keeps", "representation"), ("shapes", "latent")):
+        problem = answer(problem, f"{PART}.{axis}", [value])
+        assert {key: get_value(problem, f"{PART}.{key}")
+                for key in kept} == kept
+
+
+@pytest.mark.parametrize("name", EXAMPLES)
+def test_saved_problems_are_unchanged(name: str) -> None:
+    """
+    役割だけに答えた前からの問題は, 部品の問いを流れで聞かず, 要約の文も
+    受け渡しの値も増えない
+    """
+    problem = example_problem(name)
+    if get_value(problem, "ml.use") is not True:
+        return
+    items = by_id(problem)
+    assert items[f"{PART}.keeps"]["answered"]
+    assert not any(items[f"{PART}.{axis}"]["ask"] for axis in AXES)
+    assert get_value(problem, f"{PART}.keeps") is None
+    assert handoff(problem)["form"] is None
+    assert not any(line.startswith("手元に残したいもの")
+                   for line in describe(problem))
+
+
+def test_form_answers_keep_dataset_version() -> None:
+    """
+    課題の形の答えを足しても, 作ったデータセットは古くならない
+    """
+    problem = example_problem("総菜を作る量")
+    version = dataset_answer_version(problem)
+    for key in (*CHOICES_KEYS, "ml.assumptions", f"{PART}.receives",
+                f"{PART}.movable", f"{PART}.safety", f"{PART}.truth"):
+        changed = example_problem("総菜を作る量")
+        value = {"choices": ["自分の言葉"], "list": ["文"],
+                 "text": "文"}.get(BY_ID[key]["kind"], "solid")
+        set_value(changed, key, value)
+        assert dataset_answer_version(changed) == version, key
+
+
+def test_implied_keeps_keep_version() -> None:
+    """
+    役割から決まる, 手元に残したいものを書き足しても, 答えのバージョンは
+    替わらない
+    """
+    problem = example_problem("総菜を作る量")
+    changed = answer(problem, f"{PART}.keeps", ["answers"])
+    assert answer_version(changed) == answer_version(problem)
+
+
+def test_choices_are_cleaned() -> None:
+    """
+    複数選ぶ答えは選択肢の順にそろい, 同じ答えは 1 つになり, 選択肢の名前を
+    書いた答えは値になる
+    """
+    key = f"{PART}.keeps"
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem = answer(problem, key, ["私の答え", "表現", "work", "work"])
+    assert get_value(problem, key) == ["work", "representation", "私の答え"]
+    assert get_value(answer(problem, key, []), key) is None
+    with pytest.raises(ValueError):
+        answer(problem, key, "work")
+
+
+def test_written_answers_are_checked() -> None:
+    """
+    手で書いた答えの形の崩れは error, 選択肢の値の書き間違いは warning で
+    伝え, 自分の言葉の答えは何も伝えない
+    """
+    key = f"{PART}.shapes"
+    problem = example_problem("総菜を作る量")
+    set_value(problem, key, "class")
+    assert {"level": "error", "id": key,
+            "message": f"{key} は文の並びにしてください。"} in check(problem)
+    set_value(problem, key, ["clas", "三味線の譜面"])
+    found = [item for item in check(problem) if item["id"] == key]
+    assert [item["level"] for item in found] == ["warning"]
+    assert "clas は選択肢の値ではない" in found[0]["message"]
+
+
+def test_distant_template_is_an_error() -> None:
+    """
+    手で書いたファイルで, 課題の形に近くない雛形の役割を選ぶと error になる
+    """
+    problem = shaped_problem(*UNIQUE["音声の潜在空間"])
+    set_value(problem, ROLE, "predict")
+    found = [item for item in check(problem) if item["id"] == ROLE]
+    assert [item["level"] for item in found] == ["error"]
+
+
+def test_denoising_from_own_records_has_code() -> None:
+    """
+    雑音を足した音を元に戻す課題では, 正解の出どころが自分自身でも止めない
+    """
+    problem = shaped_problem("scene", "wave", "series", "labels")
+    set_value(problem, f"{PART}.target.source", "self")
+    found = project_finding(problem)
+    assert found is None or found["id"] != f"{PART}.target.source"
+
+
+@pytest.mark.parametrize("source", ["objective", "instruction", "self"])
+def test_unmatched_source_has_no_code(source: str) -> None:
+    """
+    正解と比べずに学ぶ点群の予測には, 正解の点群と比べるコードを書き出さ
+    ない (課題の形に答えずに役割から答えた問題)
+    """
+    problem = example_problem("総菜を作る量")
+    set_value(problem, f"{PART}.target.kind", "point_cloud")
+    set_value(problem, f"{PART}.output", "shape")
+    set_value(problem, f"{PART}.target.source", source)
+    found = project_finding(problem)
+    assert found is not None
+    assert found["id"] == f"{PART}.target.source"
+    assert "合う雛形は無い" in found["message"]
+
+
+def test_moving_problem_asks_safety() -> None:
+    """
+    動き方を残す課題では, 合う雛形が無くても安全のために守ることを聞く
+    """
+    key = f"{PART}.safety"
+    moving = by_id(shaped_problem(*UNIQUE["写真と指示で動くアーム"]))
+    assert moving[key]["ask"] and moving[f"{PART}.movable"]["ask"]
+    assert key not in by_id(shaped_problem(*UNIQUE["音声の潜在空間"]))
+
+
+def test_policy_asks_how_to_collect() -> None:
+    """
+    環境の中で学ぶ動き方は方策になり, 行動の結果の集め方を流れで聞く
+    """
+    problem = shaped_problem("behavior", "environment", "motion", "reward")
+    assert get_value(problem, f"{PART}.autonomous") is True
+    assert by_id(problem)[f"{PART}.collect"]["ask"]
+
+
+def test_types_follow_form() -> None:
+    """
+    型の一覧は, 課題の形に近い雛形の型だけになる (手がかりだけが違う型は
+    残す)
+    """
+    fitting = shaped_problem("answers", "table", "class", "labels")
+    assert [item["value"] for item in part_types(fitting, 0)] == [
+        "classification", "uplift"
+    ]
+    own = shaped_problem(*UNIQUE["音声の潜在空間"])
+    assert part_types(own, 0) == []
+    with pytest.raises(ValueError, match="答えと合いません"):
+        apply_type(own, 0, "classification")
+
+
+def test_second_part_settles_by_itself() -> None:
+    """
+    段に分けた問題では, 答えた段の役割だけが決まる
+    """
+    problem = umbrella_problem()
+    before = get_value(problem, ROLE)
+    for axis, value in zip(AXES, UNIQUE["音声の潜在空間"]):
+        problem = answer(problem, f"ml.parts.1.{axis}", [value])
+    assert get_value(problem, "ml.parts.1.role") == OWN
+    assert get_value(problem, ROLE) == before
+    assert not stage_needs(problem, 1)["train"]["needed"]
+    assert stage_needs(problem, 0)["train"]["needed"]
+
+
+def test_near_needs_input_and_output() -> None:
+    """
+    材料か出すものの形で選んだ値を 1 つも使わない雛形は, 近いとみなさない
+    """
+    answers = {"keeps": ["answers"], "materials": ["graph"],
+               "shapes": ["class"], "clues": ["labels"]}
+    assert near_templates(answers) == []
+    answers["materials"] = ["graph", "table"]
+    near = near_templates(answers)
+    assert near and exact_templates(answers) == []
+    assert uncovered(near[0], answers) == {"materials": ["graph"]}
+    assert set(DECIDING) < set(AXES)

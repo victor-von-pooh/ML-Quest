@@ -346,6 +346,10 @@ def test_asked_questions() -> None:
         "issue.kind", f"{PART}.target.extra", f"{PART}.horizon_mode",
         f"{PART}.positive", f"{PART}.split_time_column",
         f"{PART}.group_column", "information.unknown", "action.current",
+        f"{PART}.receives", f"{PART}.materials", f"{PART}.shapes",
+        f"{PART}.clues", f"{PART}.movable", f"{PART}.builds",
+        f"{PART}.safety", f"{PART}.checks", f"{PART}.truth", f"{PART}.held",
+        f"{PART}.collect", "ml.upkeep",
     }
     assert all(not by_id[key]["required"] for key in ASKED)
     assert {key for key, question in by_id.items()
@@ -353,7 +357,7 @@ def test_asked_questions() -> None:
 
     # 他の問いを出すかどうかにしか関わらない問いには付けない
     for key in ("issue.guard.name", f"{PART}.consumer",
-                f"{PART}.autonomous", f"{PART}.collect"):
+                f"{PART}.autonomous", f"{PART}.arrival", f"{PART}.traits"):
         assert by_id[key]["ask"] is False, key
 
     assert by_id[f"{PART}.unit"]["required"] is True

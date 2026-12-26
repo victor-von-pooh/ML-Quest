@@ -29,6 +29,7 @@ from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
     inspect_data, inspect_key, items_message, label_text, number_or_text
 )
+from ml_quest.form import OWN
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, MISSING_PARTS, OUTPUT_PARTS, assembly_output,
     method_fits, method_limited, method_places, missing_part
@@ -43,7 +44,7 @@ from ml_quest.group_skeleton import (
 )
 from ml_quest.handoff import (
     BASED_METHODS, COLUMN_QUANTILES, LOSS_MONITORED, build_stages, describe,
-    export_stages, is_column_distribution, target_count
+    export_stages, is_column_distribution, is_own, target_count
 )
 from ml_quest.bridge import origin_of, recipe_features, recipe_from
 from ml_quest.items_skeleton import (
@@ -4995,7 +4996,8 @@ def project_finding(
     item: Optional[dict]
         check と同じ形の error (段に分けた問題では, 場所を段の問いの場所
         ml.parts.<番号>.… にし, 文の頭に「「<段の名前>」の段: 」を付ける).
-        答えの組で書き出せるか, 段に分けた問題で段を選ばなければ None
+        答えの組で書き出せるか, 段に分けた問題で段を選ばなければ None.
+        合う雛形が無い問題も, 直す所は無いので None
     """
     # 段に分けた問題は, 選んだ段を取り出して見る (段を選ばなければ見ない)
     whole = upgrade_problem(problem)
@@ -5016,7 +5018,7 @@ def project_finding(
     except ValueError:
         settled = False
     reason = pair_reason(upgraded, settled, found)
-    if reason is None:
+    if reason is None or is_own(upgraded):
         return None
 
     # 段の問いの場所へ. 文の頭に段の名前 (段に分けた問題の check と同じ形)
@@ -5028,6 +5030,20 @@ def project_finding(
 
     return item
 
+
+# 合う雛形が無い問題を書き出そうとしたときの文
+OWN_MESSAGE = (
+    "合う雛形が無いので、学習のコードは書き出しません。書いた課題の形は、要約"
+    "の文で確認できます。「学習のコードは、どの雛形から始めますか」に近い雛形"
+    "が出ていれば、選び直すと書き出せます。"
+)
+
+# 予測の雛形が使えない, 正解の出どころ (正解と比べずに学ぶもの)
+UNMATCHED_SOURCES = ("objective", "instruction")
+
+# 「自分自身」でも予測の雛形が使えない, 正解の種類. 雛形は正解のファイルと
+# 比べる. ほかの種類は, 記録の先の値や, 雑音を足す前の音が正解になる
+UNMATCHED_SELF = ("mask", "point_cloud")
 
 # 書き出す骨組みの型を決める問い (答えていないうちは, 答えの組で書き出せない
 # とは決めない. 後の答えで書き出せる型になることがあるため)
@@ -5064,6 +5080,9 @@ def pair_reason(
     # 機械学習を使う問題だけ
     if get_value(problem, "ml.use") is not True:
         return None
+    if is_own(problem):
+        reason = type_reason(problem) if settled else None
+        return reason
     reason = type_reason(problem)
     if reason is None or settled:
         return reason
@@ -5097,6 +5116,11 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         直すために変える問いの識別子と, エラーメッセージ (書き出せるなら
         None)
     """
+    # 合う雛形が無いと答えた問題は, 近い雛形のコードも書き出さない
+    if is_own(problem):
+        reason = (f"{PART}.role", OWN_MESSAGE)
+        return reason
+
     # 古い問題の設定に残った選べない作り方 (学習しない作り方) は, 選び
     # 直すまで書き出さない (別の作り方に読み替えない)
     method = active_value(problem, f"{PART}.method")
@@ -5108,6 +5132,11 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     # 予測するの役割は正解を見て学ぶので, 正解の出どころが無いと学習
     # できない (正解が無いか少しで学ぶ異常の検知は除く)
     reason = unlabeled_reason(problem)
+    if reason is not None:
+        return reason
+
+    # 正解と比べずに学ぶ予測の雛形はまだ無い
+    reason = unmatched_reason(problem)
     if reason is not None:
         return reason
 
@@ -5370,11 +5399,49 @@ def unlabeled_reason(problem: dict) -> Optional[tuple[str, str]]:
     elif kind in (None, "column"):
         group = choice_label(ROLES, "group", short=True)
         message += ("正解があるなら、正解の出どころを選び直してください。正解が"
-                    f"無いなら、機械学習の役割を{group}にすると、正解の無い"
+                    f"無いなら、雛形を{group}にすると、正解の無い"
                     "データをグループに分けられます。")
     else:
         message += "正解があるなら、正解の出どころを選び直してください。"
     reason = (key, message)
+
+    return reason
+
+
+def unmatched_reason(problem: dict) -> Optional[tuple[str, str]]:
+    """
+    予測するの役割で, 正解と比べずに学ぶために書き出せない理由を返す関数
+
+    予測の雛形は, 用意した正解と比べて学ぶ. 再描画の誤差などの目的の式で
+    学ぶ課題に, 正解の点群と比べる学習のコードを書き出さないため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2. 選べない作り方の答えは除いた後)
+
+    Returns
+    ----------
+    reason: Optional[tuple[str, str]]
+        正解の出どころの問いの識別子と, エラーメッセージ (正解と比べて学ぶ
+        なら None)
+    """
+    # 異常の検知は正解と比べずに学ぶ雛形
+    key = f"{PART}.target.source"
+    source = active_value(problem, key)
+    kind = active_value(problem, f"{PART}.target.kind")
+    if active_value(problem, f"{PART}.role") != "predict" or (
+        kind == "anomaly" or source not in UNMATCHED_SOURCES
+        and not (source == "self" and kind in UNMATCHED_SELF)
+    ):
+        return None
+    label = choice_label(TARGET_SOURCES, source, short=True)
+    own = choice_label(ROLES, OWN, short=True)
+    reason = (key,
+              f"正解の出どころが{label}の予測には、雛形がまだありません。予測"
+              "の雛形は、用意した正解と比べて学ぶためです。正解を用意できる"
+              "なら、正解の出どころを選び直してください。用意しないなら、"
+              f"雛形を{own}にすると、書いた形をそのまま残せます。")
 
     return reason
 
@@ -6087,7 +6154,8 @@ def skeleton_type(
     Returns
     ----------
     kind: Optional[str]
-        SKELETON_TYPES のどれか (機械学習を使わないなら None)
+        SKELETON_TYPES のどれか (機械学習を使わないか, 合う雛形が無ければ
+        None)
     """
     # 段に分けた問題は選んだ段. 機械学習を使う役割だけ (要らない問いの
     # 古い答えは除外)
@@ -6095,7 +6163,7 @@ def skeleton_type(
     if part is not None:
         upgraded = part_problem(upgraded, part)
     require_single(upgraded, "雛形の型の判定")
-    if get_value(upgraded, "ml.use") is not True:
+    if get_value(upgraded, "ml.use") is not True or is_own(upgraded):
         return None
     kind = active_value(upgraded, f"{PART}.target.kind")
     checks = (

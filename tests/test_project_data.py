@@ -526,6 +526,11 @@ EXPORTABLE_IDS = {
     "ml.parts.0.what", "ml.parts.0.baseline",
     "ml.parts.0.consumer", "ml.parts.0.downstream",
     "ml.parts.0.evaluation.current", "verification.success",
+    "ml.parts.0.keeps", "ml.parts.0.receives", "ml.parts.0.materials",
+    "ml.parts.0.arrival", "ml.parts.0.shapes", "ml.parts.0.traits",
+    "ml.parts.0.clues", "ml.parts.0.movable", "ml.parts.0.builds",
+    "ml.parts.0.safety", "ml.parts.0.checks", "ml.parts.0.truth",
+    "ml.parts.0.held", "ml.assumptions", "ml.upkeep",
 }
 BLOCKING_IDS = {
     "format_version", "ml.parts", "ml.use", "ml.reason", "ml.gpu",

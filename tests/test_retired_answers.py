@@ -109,11 +109,12 @@ def test_retired_questions_are_gone() -> None:
     assert {"ml.reason", "verification.success",
             "ml.parts.0.policy.approver"} <= ids
 
-    # 9 の節は成功の基準だけ, 10 の節は方策のときの問いだけ
+    # 9 の節は成功の基準だけ, 10 の節は使い始めた後の保ち方と方策の承認
     assert [question["id"] for question in QUESTIONS
             if question["section"] == 9] == ["verification.success"]
     assert [question["id"] for question in QUESTIONS
-            if question["section"] == 10] == ["ml.parts.0.policy.approver"]
+            if question["section"] == 10] == ["ml.upkeep",
+                                              "ml.parts.0.policy.approver"]
 
     # 理由は使わないと答えたときだけ問い, 要約の文に出る
     applies = {item["id"]: item["applies"]

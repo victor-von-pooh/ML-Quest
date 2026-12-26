@@ -117,7 +117,7 @@ def test_effect_without_new_answers() -> None:
     # 列の予測の見本も, 要る機能は空で方策の守りは None
     sample = handoff(example_problem("総菜を作る量"))
     assert sample["requires"] == [] and sample["policy"] is None
-    assert set(sample) == {"part", "data", "model", "training",
+    assert set(sample) == {"part", "form", "data", "model", "training",
                            "inference", "requires", "needs", "policy",
                            "rank", "group", "anomaly", "uplift", "price",
                            "demand", "assembly", "project"}

@@ -566,10 +566,11 @@ def question_table() -> list[dict]:
     ----------
     rows: list[dict]
         行の並び. key (項目の場所), section (節の番号), section_title
-        (節の名前), title (問いの題. 課題の種類で題が替わる問いは, 全ての
-        題を「 / 」でつないだもの), kind (問いの種類), required (必須か),
-        choices (選べる値の value と label の並び. 選ぶ問い, はいかいいえの
-        問い, 段の型, 意思決定の型, 今のやり方の書き方の他は空)
+        (節の名前), title (問いの題. 課題の種類や雛形の有無で題が替わる
+        問いは, 全ての題を「 / 」でつないだもの), kind (問いの種類),
+        required (必須か), choices (選べる値の value と label の並び. 選ぶ
+        問い, はいかいいえの問い, 段の型, 意思決定の型, 今のやり方の書き方
+        の他は空)
     """
     # 問いごとに場所, 節, 題, 種類, 必須か, 選べる値
     rows: list[dict] = []
@@ -583,8 +584,10 @@ def question_table() -> list[dict]:
         elif isinstance(question.get("choices"), list):
             choices = question["choices"]
         titles = [question["title"], *(
-            texts["title"] for texts in question.get("kind_texts", {}).values()
-            if "title" in texts
+            texts["title"] for texts in [
+                *question.get("kind_texts", {}).values(),
+                question.get("own_texts", {}),
+            ] if "title" in texts
         )]
         rows.append({
             "key": key, "section": question["section"],

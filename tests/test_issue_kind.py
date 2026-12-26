@@ -277,6 +277,10 @@ def test_table_shows_every_title() -> None:
     lag = rows["ml.parts.N.available_lag"]["title"]
     assert lag.count(" / ") == 1
     assert BY_ID[f"{PART}.available_lag"]["title"] in lag
+    # 合う雛形の無い問題で替わる題も同じ
+    assert rows["ml.parts.N.baseline"]["title"] == (
+        "機械学習を使わない比べる相手は何ですか / 比べる相手は何ですか"
+    )
     assert [item["value"] for item in rows["issue.kind"]["choices"]] == [
         "decide", "build", "learn"
     ]

@@ -1,0 +1,619 @@
+# 課題の形の部品. 課題は「予測する」などの役割でなく, 手元に残したいもの,
+# 材料, 出すものの形, 手がかり, 作り方, 確かめ方の組み合わせ. 予測はその
+# 組み合わせの 1 つ. どの部品も複数選べて, 選択肢に無いものは自分の言葉
+# (種類は出尽くさないので, 一覧は閉じない). 役割, 出力の形, 正解の種類など
+# の細かい問いは, 組み合わせが学習の雛形に合うときだけ
+
+# 手元に残したいもの (入口. 括弧の中に, 似たものとの見分け方を書く)
+KEEPS = [
+    {"value": "answers", "label": "1 件ごとの答え (推定、判定、先の見込み。入力ごとに答えが決まる)"},
+    {"value": "work", "label": "生成物 (新しく作る文章、画像、音、形。正解が 1 つに決まらず、好みや指示への合い方で良し"
+     "悪しが決まる)"},
+    {"value": "scene", "label": "観測の元になった状態 (場面の 3D、元の信号、直に測れない量。観測ごとに復元する)"},
+    {"value": "solution", "label": "良い解 (計画、ルート、割り当て、設計、証明。良さを式や検査で比べられ、問題ごとに "
+     "1 回で決め切る)"},
+    {"value": "behavior", "label": "動き方 (方策や規則。状況が変わるたびに次の行動を決める)"},
+    {"value": "representation", "label": "表現 (潜在空間、埋め込み、トークン)"},
+    {"value": "model", "label": "モデル (基盤モデル、ファインチューニングしたもの、蒸留や量子化で軽くしたもの)"},
+    {"value": "system", "label": "複数の部品をつないだシステム (エージェント、検索拡張生成、パイプライン)"},
+    {"value": "foundation", "label": "後の開発で使うもの (データセット、シミュレータや代理モデル、評価器や報酬、ベン"
+     "チマーク)"},
+    {"value": "finding", "label": "分かったこと (データ全体について言える法則、因果関係、効果、グループ、モデルの内部の"
+     "仕組み)"},
+]
+
+# 材料 (受け取るものの種類)
+MATERIALS = [
+    {"value": "table", "label": "表"},
+    {"value": "series", "label": "時系列 (同じ間隔の記録)"},
+    {"value": "events", "label": "イベントのログ (購入や閲覧の履歴など、不規則な時刻の記録)"},
+    {"value": "image", "label": "画像"},
+    {"value": "video", "label": "動画"},
+    {"value": "wave", "label": "音声や波形"},
+    {"value": "signal", "label": "計測の生データ (顕微鏡、MRI、レーダーなど)"},
+    {"value": "points", "label": "点群"},
+    {"value": "geometry", "label": "メッシュや図面 (CAD、IFC)"},
+    {"value": "graph", "label": "グラフ (頂点と辺)"},
+    {"value": "field", "label": "場 (格子や球面の上の値。気象、流れ)"},
+    {"value": "text", "label": "テキスト"},
+    {"value": "code", "label": "コードや数式"},
+    {"value": "molecule", "label": "分子や結晶"},
+    {"value": "trajectory", "label": "軌跡 (状態と行動の系列。デモンストレーション、ロボットの操作ログ)"},
+    {"value": "model", "label": "学習済みのモデル"},
+    {"value": "environment", "label": "環境やシミュレータ (行動や問い合わせに結果を返す相手)"},
+    {"value": "rules", "label": "数式や制約だけ (データは無い)"},
+]
+
+# 材料の届き方と, 答えとの組
+ARRIVALS = [
+    {"value": "each", "label": "1 件ごとに答えがある"},
+    {"value": "bag", "label": "まとまりにだけ答えがあり、中の 1 つずつには無い"},
+    {"value": "whole", "label": "データ全体で答えが 1 つだけある"},
+    {"value": "interactive", "label": "答えは対話や操作の中で決まる"},
+    {"value": "single", "label": "対象の 1 件だけに当てはめる (事前の学習データは無い)"},
+    {"value": "stream", "label": "途切れずに届く (ストリーム)"},
+    {"value": "late", "label": "正解が後から分かる"},
+    {"value": "varying", "label": "1 件ごとに数や次元が違う"},
+    {"value": "unpaired", "label": "入力と正解の対がそろわない"},
+    {"value": "sparse", "label": "観測に抜けが多い (まばら、欠損)"},
+]
+
+# 出すものの形
+SHAPES = [
+    {"value": "class", "label": "クラス"},
+    {"value": "value", "label": "連続値 (スカラー、ベクトル)"},
+    {"value": "distribution", "label": "分布 (分位点、区間)"},
+    {"value": "score", "label": "スコア (異常スコア、良さの点数)"},
+    {"value": "dense", "label": "位置ごとの答え (領域、深度、点ごとのクラス)"},
+    {"value": "located", "label": "箇所の指定 (バウンディングボックス、座標、時間の区間)"},
+    {"value": "latent", "label": "潜在ベクトル (埋め込み)"},
+    {"value": "tokens", "label": "トークンの列"},
+    {"value": "text", "label": "テキスト"},
+    {"value": "series", "label": "時系列や波形 (先の値の並び、音声)"},
+    {"value": "image", "label": "画像や動画"},
+    {"value": "set", "label": "集合やグループ (選んだもの、クラスタ)"},
+    {"value": "order", "label": "順列やルート"},
+    {"value": "assignment", "label": "割り当てや対応"},
+    {"value": "graph", "label": "グラフや木"},
+    {"value": "field", "label": "場や関数"},
+    {"value": "three_d", "label": "3D の形 (点群、メッシュ、Gaussian、陰関数)"},
+    {"value": "drawing", "label": "図面や CAD の操作列 (IFC も)"},
+    {"value": "program", "label": "プログラムや数式 (証明も。決まった構文を持つもの)"},
+    {"value": "motion", "label": "動作の系列 (ロボットの関節や手先の動き)"},
+    {"value": "plan", "label": "計画や手順 (行うことの並び)"},
+    {"value": "weights", "label": "モデルの重み"},
+    {"value": "dataset", "label": "データセット (合成のデータ)"},
+    {"value": "environment", "label": "環境 (試せる世界、シミュレータ)"},
+]
+
+# 出すものに付けたい条件
+TRAITS = [
+    {"value": "uncertainty", "label": "不確かさを付ける"},
+    {"value": "conditioned", "label": "指示や条件に合わせて変える (入力とは別に、テキストや手本で指定する)"},
+    {"value": "several", "label": "何通りも出す"},
+    {"value": "mixed", "label": "形の違う出力どうしを整合させる"},
+    {"value": "streaming", "label": "逐次に出す (ストリーミング)"},
+    {"value": "lawful", "label": "必ず満たす制約がある (対称性、保存則、文法、重ならないなど)"},
+]
+
+# 手がかり (何を見て学ぶか. 良し悪しを誰が何で返すか)
+CLUES = [
+    {"value": "labels", "label": "正解がある (ラベル、入力と正解の対。人が付けたものも)"},
+    {"value": "weak", "label": "弱い正解 (まとまりだけのラベル、規則で付けたラベル、正例だけ、打ち切りのある記録)"},
+    {"value": "self", "label": "データ自身 (正解は付けない。隠して当てる、元に戻す、似たものをまとめる、本物の分布に合わせ"
+     "る)"},
+    {"value": "formula", "label": "数式や観測の仕組み (方程式の残差、測定の式との整合、再描画の誤差、エネルギー)"},
+    {"value": "simulation", "label": "計算の結果 (今の計算やシミュレータの出力をまねる)"},
+    {"value": "reward", "label": "報酬や目的関数 (環境の報酬、費用の式、後段の成績、自分で書いた採点の式)"},
+    {"value": "human", "label": "人の実演や好み (デモンストレーション、好みの比較、訂正)"},
+    {"value": "teacher", "label": "別のモデルや検証器 (教師のモデル、検査の合否、モデルの採点)"},
+    {"value": "experiment", "label": "実験や介入の記録 (無作為化試験、選んだ行動の結果だけの記録、試しながら集める測"
+     "定)"},
+    {"value": "prior", "label": "置く仮定や事前の知識 (因果の向き、対称性、滑らかさ)"},
+    {"value": "unlearned", "label": "学ばない (決まった手順や探索で求める)"},
+]
+
+# 作り方
+BUILDS = [
+    {"value": "ready", "label": "事前の学習をしないで使う (既製のモデルをそのまま、例や検索で補う、1 件ごとに最適化する"
+     "、探索する)"},
+    {"value": "scratch", "label": "一から学習する"},
+    {"value": "adapt", "label": "既製のモデルを合わせる (ヘッドだけ、一部、全体)"},
+    {"value": "staged", "label": "多段階で学ぶ (事前学習してからその上で学ぶ、教師から生徒へ蒸留、粗いものから細かいもの"
+     "へ)"},
+    {"value": "search", "label": "探索と学習を行き来する (解や実験を選び、結果で学び直す)"},
+    {"value": "interact", "label": "環境の中で学ぶ (試して学ぶ、記録だけで学ぶ、実演をまねる、自分どうしで競う)"},
+    {"value": "federated", "label": "分散したまま学ぶ (データを出さない連合学習)"},
+    {"value": "continual", "label": "運用しながら継続学習する"},
+]
+
+# 確かめ方 (何が言えれば納得できるか)
+CHECKS = [
+    {"value": "truth", "label": "正解と比べる"},
+    {"value": "downstream", "label": "後段のタスクで測る (表現を固定して小さなヘッドを付ける、後ろの計算やシステムで"
+     "使う)"},
+    {"value": "run", "label": "動かして測る (環境、実機、長く動かしたときの安定)"},
+    {"value": "gap", "label": "既知の最良や下界との差を見る"},
+    {"value": "rules", "label": "制約や検証器に通るかを見る (違反の回数)"},
+    {"value": "distribution", "label": "生成したものの分布を見る (近さ、多様さ、新しさ)"},
+    {"value": "calibration", "label": "不確かさが正しいかを見る"},
+    {"value": "adherence", "label": "指示や入力にどれだけ合うかを見る"},
+    {"value": "people", "label": "人が評価する (見比べる、聞き比べる)"},
+    {"value": "cost", "label": "質と費用の引き換えを見る (時間、大きさ、金額)"},
+    {"value": "stress", "label": "条件をずらして見る (分布の外、崩した入力、最悪の場合)"},
+    {"value": "retention", "label": "前に出来たことが落ちないかを見る"},
+    {"value": "trial", "label": "使った場合と使わない場合を比べる"},
+    {"value": "trust", "label": "測り方や正解そのものが信用できるかを見る"},
+]
+
+# 比べる正解があるか
+TRUTHS = [
+    {"value": "solid", "label": "信用できる正解がある"},
+    {"value": "weak", "label": "あるが、足りないか怪しい"},
+    {"value": "none", "label": "無い (代わりの測り方を使う)"},
+]
+
+# 学習に使わずに隠して確かめるもの
+HELD = [
+    {"value": "items", "label": "一部のサンプル"},
+    {"value": "time", "label": "時期"},
+    {"value": "place", "label": "場所"},
+    {"value": "subject", "label": "人や個体"},
+    {"value": "kind", "label": "種類や対象"},
+    {"value": "environment", "label": "環境"},
+]
+
+# 使い始めた後の保ち方
+UPKEEPS = [
+    {"value": "watch", "label": "ずれや故障を監視する"},
+    {"value": "late_truth", "label": "遅れて届く正解で確認する"},
+    {"value": "handover", "label": "自信が無いときは人に引き渡す"},
+    {"value": "update", "label": "モデルを差し替える条件を決めておく"},
+    {"value": "relearn", "label": "定期的に再学習する"},
+    {"value": "once", "label": "使い続けない (一度きり)"},
+]
+
+# 役割の答えのうち, 合う雛形が無いことを表す値
+OWN = "own"
+
+# 雛形が合うかを決める部品 (段の中の項目の名前. 使わない答えを伝える順)
+AXES = ("keeps", "materials", "shapes", "clues")
+
+# 雛形を決めるのに要る部品 (材料は, 答えていれば見る)
+DECIDING = ("keeps", "shapes", "clues")
+
+# 雛形の入力と出力を決める部品 (選んだ値を 1 つも使わない雛形は, 学習の
+# コードの始点にもならないため)
+SHAPING = ("materials", "shapes")
+
+# 課題の形の答えの, 段の中の項目の名前から短い名前 (要約の文, 受け渡しの
+# 値, 雛形が使わない答えを伝える文に使う. 要約に並べる順)
+FORM_NAMES = {
+    "keeps": "手元に残したいもの", "receives": "受け取るもの",
+    "materials": "材料", "arrival": "材料と答えの届き方",
+    "shapes": "出すものの形", "traits": "付けたい条件",
+    "clues": "手がかり", "movable": "変えてよいもの",
+    "builds": "作り方", "safety": "安全のために守ること",
+    "checks": "確かめ方", "truth": "比べる正解",
+    "held": "隠して確かめるもの",
+}
+
+# 段をまたいで 1 つの, 課題の形の答え (問いの識別子から短い名前)
+SHARED_NAMES = {
+    "ml.assumptions": "置いている仮定と難しい所",
+    "ml.upkeep": "使い始めた後の保ち方",
+}
+
+# 雛形が合うかを見る部品の選択肢
+AXIS_CHOICES = {"keeps": KEEPS, "materials": MATERIALS, "shapes": SHAPES,
+                "clues": CLUES, "traits": TRAITS}
+
+# 正解の出どころで, 自動では入れないが選べる値 (人が付けた正解は, 付ける
+# 人によって揺れるという確認を出すため, 列やファイルと分けて残す)
+HUMAN_LABELS = {"target.source": ("human",)}
+
+# 学習の雛形ごとの, 使う部品の答えと, 組から決まる細かい答え. skeleton は
+# 雛形の型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
+# 形, clues は手がかりから正解の出どころ. kind は正解の種類 (問わない役割は
+# None). answers は役割のほかに決まる答え. also は自動では入れないが選べる
+# 答え (無い行もある). traits は雛形が受け持つ条件.
+# 1 つの雛形が, 組み合わせによって受けるものを変えるときは行を分ける.
+# 手元に残したいものの「モデル」は, どの雛形も学習したモデルを残すので, 表に
+# 書かずに全ての行で受ける (下の TEMPLATES)
+ROWS = (
+    {"skeleton": "column", "role": "predict", "kind": "column",
+     "keeps": ("answers",), "materials": ("table", "series", "events"),
+     "shapes": {"class": "class", "value": "value", "score": "value",
+                "series": "value", "distribution": "distribution",
+                "located": "position"},
+     "clues": {"labels": "column", "simulation": "process"},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)},
+    # 先の値の予測は, 記録そのものが正解になる
+    {"skeleton": "column", "role": "predict", "kind": "column",
+     "keeps": ("answers",), "materials": ("series",),
+     "shapes": {"value": "value", "series": "value",
+                "distribution": "distribution"},
+     "clues": {"self": "column", "labels": "column"},
+     "answers": {}, "traits": ("uncertainty",)},
+    # 学習のコードが読む中身のデータは 1 種類なので, 材料ごとに行を分ける
+    *({"skeleton": "column", "role": "predict", "kind": "column",
+       "keeps": ("answers",), "materials": (material,),
+       "shapes": {"class": "class", "value": "value", "score": "value",
+                  "distribution": "distribution", "located": "position"},
+       "clues": {"labels": "column", "simulation": "process"},
+       "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)}
+      for material in ("image", "text", "points")),
+    # 音声の中の位置は時間の区間なので, 座標は受けない (下の segments の行)
+    {"skeleton": "column", "role": "predict", "kind": "column",
+     "keeps": ("answers",), "materials": ("wave",),
+     "shapes": {"class": "class", "value": "value", "score": "value",
+                "distribution": "distribution"},
+     "clues": {"labels": "column", "simulation": "process"},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)},
+    {"skeleton": "anomaly", "role": "predict", "kind": "anomaly",
+     "keeps": ("answers",), "materials": ("table", "series", "events"),
+     "shapes": {"score": "value"},
+     "clues": {"self": "none", "unlearned": "none", "weak": "few"},
+     "answers": {}, "traits": ()},
+    {"skeleton": "demand", "role": "predict", "kind": "demand",
+     "keeps": ("answers",), "materials": ("table", "series", "events"),
+     "shapes": {"distribution": "distribution"},
+     "clues": {"labels": "column"},
+     "answers": {}, "traits": ("uncertainty",)},
+    # 仕入れる量のように, 当てた分布から量を 1 つ決める場合
+    {"skeleton": "demand", "role": "predict", "kind": "demand",
+     "keeps": ("solution",), "materials": ("table", "series", "events"),
+     "shapes": {"value": "distribution", "distribution": "distribution"},
+     "clues": {"labels": "column", "reward": "column"},
+     "answers": {}, "traits": ("uncertainty",)},
+    {"skeleton": "items", "role": "predict", "kind": "mask",
+     "keeps": ("answers", "scene"), "materials": ("image",),
+     "shapes": {"dense": "region"},
+     "clues": {"labels": "files", "simulation": "process"},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ()},
+    {"skeleton": "items", "role": "predict", "kind": "point_cloud",
+     "keeps": ("answers", "scene", "work"), "materials": ("image",),
+     "shapes": {"three_d": "shape"},
+     "clues": {"labels": "files", "simulation": "process"},
+     "answers": {}, "traits": ()},
+    *({"skeleton": "assembly", "role": "predict", "kind": "text",
+       "keeps": ("answers", "work"), "materials": (material, "table"),
+       "shapes": {"text": "text"}, "clues": {"labels": "column"},
+       "answers": {}, "also": HUMAN_LABELS, "traits": ()}
+      for material in ("text", "wave", "image")),
+    {"skeleton": "assembly", "role": "predict", "kind": "segments",
+     "keeps": ("answers",), "materials": ("wave",),
+     "shapes": {"located": "segments"}, "clues": {"labels": "column"},
+     "answers": {}, "also": HUMAN_LABELS, "traits": ()},
+    {"skeleton": "assembly", "role": "predict", "kind": "audio",
+     "keeps": ("answers", "scene", "work"), "materials": ("wave",),
+     "shapes": {"series": "audio"}, "clues": {"labels": "column"},
+     "answers": {}, "traits": ()},
+    # 生成の雛形はノイズから作り, 使うときに受け取る材料は無い. 画像を受け
+    # 取って別の画像にする課題に, 黙って選ばれないように空にする
+    {"skeleton": "generate", "role": "generate", "kind": "image",
+     "keeps": ("work", "foundation"), "materials": (),
+     "shapes": {"image": "image"}, "clues": {"self": "self"},
+     "answers": {}, "traits": ("several",)},
+    {"skeleton": "table", "role": "generate", "kind": "table",
+     "keeps": ("work", "foundation"), "materials": (),
+     "shapes": {"dataset": "table"}, "clues": {"self": "self"},
+     "answers": {}, "traits": ("several",)},
+    {"skeleton": "rank", "role": "rank", "kind": None,
+     "keeps": ("answers",), "materials": ("table", "events"),
+     "shapes": {"order": "ranking", "set": "ranking", "score": "ranking"},
+     "clues": {"labels": "column", "weak": "feedback",
+               "experiment": "feedback"},
+     "answers": {}, "traits": ()},
+    {"skeleton": "group", "role": "group", "kind": None,
+     "keeps": ("finding", "answers"), "materials": ("table", "events"),
+     "shapes": {"set": "cluster", "class": "cluster"},
+     "clues": {"self": "none", "unlearned": "none"},
+     "answers": {}, "traits": ()},
+    {"skeleton": "uplift", "role": "effect", "kind": None,
+     "keeps": ("finding", "answers"), "materials": ("table", "events"),
+     "shapes": {"value": "effect", "score": "effect", "class": "effect",
+                "set": "effect"},
+     "clues": {"experiment": "intervention"},
+     "answers": {"autonomous": False, "collect": "log"}, "traits": ()},
+    {"skeleton": "price", "role": "effect", "kind": None,
+     "keeps": ("finding", "answers", "solution"),
+     "materials": ("table", "events"),
+     "shapes": {"value": "effect"},
+     "clues": {"experiment": "intervention"},
+     "answers": {"autonomous": False, "collect": "log"}, "traits": ()},
+    # 順番や割り当ても, 環境の中で 1 つずつ選ぶ行動として学べる
+    {"skeleton": "policy", "role": "effect", "kind": None,
+     "keeps": ("behavior", "solution"), "materials": ("environment",),
+     "shapes": {"motion": "effect", "class": "effect", "value": "effect",
+                "order": "effect", "assignment": "effect", "set": "effect",
+                "plan": "effect"},
+     "clues": {"reward": "feedback"},
+     "answers": {"autonomous": True},
+     "also": {"collect": ("simulator", "online")},
+     "traits": ("streaming",)},
+)
+
+# 「モデル」を足した, 雛形の表
+TEMPLATES = tuple({**row, "keeps": (*row["keeps"], "model")} for row in ROWS)
+
+# 役割だけがある問題 (部品の問いより前に答えた問題) の, 手元に残したいもの
+ROLE_KEEPS = {"predict": "answers", "generate": "work", "rank": "answers",
+              "group": "finding", "effect": "finding", "act": "behavior"}
+
+
+def short_label(choice: dict) -> str:
+    """
+    選択肢の言葉から, 説明の括弧の前までの短い名前を返す関数
+
+    Parameters
+    ----------
+    choice: dict
+        選択肢 (value と label)
+
+    Returns
+    ----------
+    name: str
+        短い名前
+    """
+    # 説明は半角の空白と括弧で始まる
+    name = choice["label"].split(" (")[0]
+
+    return name
+
+
+def implied_keeps(role: object, autonomous: object = None) -> list:
+    """
+    役割の答えから, 手元に残したいものを返す関数
+
+    部品の問いより前に答えた問題と, 役割から答える書き方のため. 続けて行動
+    を選ぶ方策は動き方とみなす
+
+    Parameters
+    ----------
+    role: object
+        役割の答え
+    autonomous: object = None
+        続けて自分で行動を選ぶかの答え
+
+    Returns
+    ----------
+    keeps: list
+        手元に残したいものの値の並び (役割が無いか, 合う雛形が無いなら空)
+    """
+    # 強化学習の方策は, 役割が効果の見積もりでも動き方
+    kept = ROLE_KEEPS.get(role) if isinstance(role, str) else None
+    if role == "effect" and autonomous is True:
+        kept = "behavior"
+    keeps = [] if kept is None else [kept]
+
+    return keeps
+
+
+def known_values(axis: str, answer: object) -> list[str]:
+    """
+    部品の答えのうち, 選択肢の値だけを返す関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前 (AXES の名前か traits)
+    answer: object
+        部品の答え (値の並び)
+
+    Returns
+    ----------
+    known: list[str]
+        選択肢の値 (自分の言葉で書いた答えは除く)
+    """
+    # 並びでない答えは空 (形は確認が見る)
+    allowed = {choice["value"] for choice in AXIS_CHOICES[axis]}
+    known = [value for value in answer
+             if isinstance(value, str) and value in allowed] if isinstance(
+        answer, list
+    ) else []
+
+    return known
+
+
+def own_words(axis: str, answer: object) -> list[str]:
+    """
+    部品の答えのうち, 自分の言葉で書いたものだけを返す関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前 (AXES の名前か traits)
+    answer: object
+        部品の答え (値の並び)
+
+    Returns
+    ----------
+    words: list[str]
+        選択肢の値でない文字
+    """
+    # 選択肢の値の残り
+    known = known_values(axis, answer)
+    words = [value for value in answer
+             if isinstance(value, str) and value not in known] if isinstance(
+        answer, list
+    ) else []
+
+    return words
+
+
+def matched_values(template: dict, axis: str, answer: object) -> list[str]:
+    """
+    部品の答えのうち, 雛形が使う値を返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行 (TEMPLATES の 1 つ)
+    axis: str
+        部品の名前 (AXES の名前か traits)
+    answer: object
+        部品の答え
+
+    Returns
+    ----------
+    matched: list[str]
+        雛形の表にある値
+    """
+    # 自分の言葉の答えは, 雛形の表に無いとみなす
+    matched = [value for value in known_values(axis, answer)
+               if value in template[axis]]
+
+    return matched
+
+
+def uncovered(template: dict, answers: dict) -> dict[str, list[str]]:
+    """
+    雛形が使わない答えを, 部品ごとに返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+
+    Returns
+    ----------
+    left: dict[str, list[str]]
+        部品の名前から, 雛形が使わない値と自分の言葉の並び (無い部品は
+        入れない)
+    """
+    # 選択肢の値で雛形の表に無いものと, 自分の言葉
+    left = {}
+    for axis in (*AXES, "traits"):
+        answer = answers.get(axis)
+        matched = matched_values(template, axis, answer)
+        names = [value for value in known_values(axis, answer)
+                 if value not in matched] + own_words(axis, answer)
+        if names:
+            left[axis] = names
+
+    return left
+
+
+def is_near(template: dict, answers: dict) -> bool:
+    """
+    雛形を学習のコードの始点にできるかを返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    near: bool
+        材料と出すものの形で選んだ値を 1 つは使い, 残したいものと手がかりの
+        うち全く使わないものが 1 つまでか (答えていない部品と, 雛形が何も
+        受け取らない材料は見ない)
+    """
+    # 選んだ値を 1 つも使わない部品. 入力と出力が合わなければ始点にも
+    # ならない
+    missed = [axis for axis in AXES
+              if isinstance(answers.get(axis), list) and answers[axis]
+              and template[axis]
+              and not matched_values(template, axis, answers[axis])]
+    near = len(missed) <= 1 and not any(axis in SHAPING for axis in missed)
+
+    return near
+
+
+def near_templates(answers: dict) -> list[dict]:
+    """
+    部品の答えに近い雛形を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    templates: list[dict]
+        学習のコードの始点にできる雛形の行の並び (TEMPLATES の順. 何も答えて
+        いなければ全て)
+    """
+    # 使わない答えのある雛形も含む
+    templates = [template for template in TEMPLATES
+                 if is_near(template, answers)]
+
+    return templates
+
+
+def exact_templates(answers: dict) -> list[dict]:
+    """
+    部品の答えの全てを使う雛形を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+
+    Returns
+    ----------
+    templates: list[dict]
+        雛形の行の並び (TEMPLATES の順. 何も答えていなければ全て)
+    """
+    # 使わない答えも, 自分の言葉の答えも無い行だけ
+    templates = [template for template in TEMPLATES
+                 if not uncovered(template, answers)]
+
+    return templates
+
+
+def answer_names(axis: str, answer: object) -> list[str]:
+    """
+    部品の答えを, 画面の選択肢の言葉にする関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前 (AXES の名前か traits)
+    answer: object
+        部品の答え (値の並び)
+
+    Returns
+    ----------
+    names: list[str]
+        選択肢の名前 (説明の括弧の前まで) と, 自分の言葉の並び
+    """
+    # 選択肢に無い文字はそのまま
+    labels = {choice["value"]: short_label(choice)
+              for choice in AXIS_CHOICES[axis]}
+    names = [labels.get(value, str(value)) for value in answer] if isinstance(
+        answer, list
+    ) else []
+
+    return names
+
+
+def unused_text(left: dict[str, list[str]]) -> str:
+    """
+    雛形が使わない答えを, 画面の文にする関数
+
+    Parameters
+    ----------
+    left: dict[str, list[str]]
+        部品の名前から, 雛形が使わない答え (uncovered の結果)
+
+    Returns
+    ----------
+    text: str
+        「材料の「文」」の形の並び (使わない答えが無ければ空の文字)
+    """
+    # 部品ごとに, 答えを「」で囲んで並べる
+    text = "、".join(
+        f"{FORM_NAMES[axis]}の"
+        + "".join(f"「{name}」" for name in answer_names(axis, values))
+        for axis, values in left.items()
+    )
+
+    return text

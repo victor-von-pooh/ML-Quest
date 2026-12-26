@@ -148,8 +148,8 @@ def test_handoff_needs() -> None:
 
 def test_every_method_trains() -> None:
     """
-    機械学習を使う問題では, 役割, 作り方, 正解の種類のどの組でも推論が
-    学習を要することを確かめる関数
+    雛形を使う問題では, 役割, 作り方, 正解の種類のどの組でも推論が学習を
+    要することを確かめる関数 (合う雛形が無い問題は test_form.py)
 
     Parameters
     ----------
@@ -161,7 +161,7 @@ def test_every_method_trains() -> None:
     """
     # 役割, 作り方, 正解の種類の全ての組 (機械学習を使う問題で)
     base = example_problem("総菜を作る量")
-    roles = [item["value"] for item in ROLES]
+    roles = [item["value"] for item in ROLES if item["value"] != "own"]
     methods = [item["value"] for item in METHODS]
     kinds = [item["value"] for item in TARGET_KINDS]
     assert roles and methods and kinds

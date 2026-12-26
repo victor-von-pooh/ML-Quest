@@ -3,24 +3,30 @@ import math
 import re
 from typing import Any, Optional
 
+from ml_quest.form import (
+    FORM_NAMES, OWN, SHARED_NAMES, TRUTHS, unused_text
+)
 from ml_quest.frames import assembly_output
 from ml_quest.names import (
     DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, RETIRED_METHODS,
-    TASK_NAMES
+    ROLE_NAMES, TASK_NAMES
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
     part_key, part_name, part_outputs, part_problem, parts_of
 )
 from ml_quest.problem import (
-    DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, LEGACY_KEYS,
-    PART_TYPE,
-    active_value, applies, choice_fits, closed, content_kind_of, get_value,
+    DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
+    LEGACY_KEYS, PART_SETTLED, PART_TYPE,
+    active_value, applies, choice_fits, closed, content_kind_of,
+    form_values, get_value,
     input_fits, input_kind_of, is_answered, is_part_item, metric_range,
-    metric_recorded, upgrade_problem, used_value, version_message, worded
+    metric_recorded, unused_answers, upgrade_problem, used_value,
+    version_message, worded
 )
 from ml_quest.questions import (
-    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID, COLLECTS, CONSUMERS,
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID, CHOICES_KEYS,
+    COLLECTS, CONSUMERS,
     COORDINATE_FRAMES, DECIDES,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, ISSUE_KINDS,
@@ -46,13 +52,14 @@ ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
 # は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す.
 # 座標系は雛形が使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
-# の文が読む)
+# の文が読む). 課題の形の答えは, 雛形を選ぶことと要約の文にしか使わない
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
     "action.basis", "action.decision", "action.terms", "verification",
     "ml.constraints", f"{PART}.what", f"{PART}.baseline",
     f"{PART}.consumer", f"{PART}.downstream",
-    f"{PART}.evaluation.current", f"{PART}.target.frame"
+    f"{PART}.evaluation.current", f"{PART}.target.frame",
+    *(f"{PART}.{name}" for name in FORM_NAMES), *SHARED_NAMES
 )
 
 # 時系列の予測の何期先 (horizon) の名前. 持ち主は ML-EDA の PARAM_NAMES.
@@ -110,7 +117,16 @@ PART_CHOICES = {
     f"{PART}.uplift.outcome_kind": UPLIFT_OUTCOMES,
     f"{PART}.uplift.learner": UPLIFT_LEARNERS,
     f"{PART}.varied": VARIED, f"{PART}.horizon_mode": HORIZON_MODES,
+    f"{PART}.truth": TRUTHS,
 }
+
+# 文の並びで答える項目 (複数選ぶ問いは, 選択肢の値と自分の言葉の並び)
+TEXT_LISTS = ("ml.constraints", "ml.assumptions", f"{PART}.safety",
+              *CHOICES_KEYS)
+
+# 選択肢の値の形 (複数選ぶ問いに, 選択肢に無いこの形の文字があれば, 自分の
+# 言葉でなく書き間違いを疑う)
+VALUE_NAME = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
 
 # 方策の守りの, 文で書く項目
 POLICY_TEXTS = [f"{PART}.policy.{name}" for name in (
@@ -224,11 +240,12 @@ RECORD_KEYS = (
     "origin_part", "theme", "data", "project", "action.part", "ml.parts"
 )
 
-# 段の中の, 問いでない項目 (型, 段の名前, つなぎ, 最後でない段の比べる
-# 相手, 古い問題の設定に残った既製のモデルの答え, 段に分けた問題で段の
-# 中に置く記録)
+# 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後
+# でない段の比べる相手, 古い問題の設定に残った既製のモデルの答え, 段に分けた
+# 問題で段の中に置く記録)
 PART_RECORD_KEYS = (
-    PART_TYPE, "id", "from", "current", "ready", "data", "project"
+    PART_TYPE, PART_SETTLED, "id", "from", "current", "ready", "data",
+    "project"
 )
 
 # 問題の上の, 知っている項目の場所 (問いと, 問いでない項目と, バージョン 1
@@ -472,7 +489,8 @@ def check_shape(problem: dict) -> list[dict]:
                 f"{PART}.split_time_column", f"{PART}.downstream",
                 "issue.guard.name", "issue.guard.counted",
                 f"{PART}.evaluation.name",
-                f"{PART}.target.process.name", *PART_CHOICES,
+                f"{PART}.target.process.name", f"{PART}.receives",
+                f"{PART}.movable", *PART_CHOICES,
                 *POLICY_TEXTS, *RANK_COLUMNS,
                 f"{PART}.group.id", f"{PART}.anomaly.label",
                 f"{PART}.anomaly.id", *UPLIFT_COLUMNS, *PRICE_COLUMNS,
@@ -491,10 +509,11 @@ def check_shape(problem: dict) -> list[dict]:
     ]:
         found.append(finding("error", f"{PART}.consumer",
                              f"使い道の {consumer} は知らない使い道です"))
-    constraints = get_value(problem, "ml.constraints")
-    if constraints is not None and not is_names(constraints):
-        found.append(finding("error", "ml.constraints",
-                             "ml.constraints は文の並びにしてください"))
+    for key in TEXT_LISTS:
+        value = get_value(problem, key)
+        if value is not None and not is_names(value):
+            found.append(finding("error", key,
+                                 f"{key} は文の並びにしてください"))
     task = get_value(problem, f"{PART}.task")
     if isinstance(task, str) and task not in PART_TASKS:
         found.append(finding("error", f"{PART}.task",
@@ -564,11 +583,56 @@ def check_missing(problem: dict) -> list[dict]:
     for question in QUESTIONS:
         if not question["required"] or not applies(problem, question):
             continue
-        if not is_answered(get_value(problem, question["id"])):
+        # 手元に残したいものは, 役割だけに答えた問題なら役割から決まる
+        value = (used_value(problem, KEEPS_KEY)
+                 if question["id"] == KEEPS_KEY
+                 else get_value(problem, question["id"]))
+        if not is_answered(value):
             found.append(finding(
                 "error", question["id"],
                 f"「{worded(problem, question)['title']}」に答えてください"
             ))
+
+    return found
+
+
+def check_form(problem: dict) -> list[dict]:
+    """
+    選んだ雛形と, 課題の形の答えの食い違いを一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (近くない雛形を選んでいれば error. 雛形が使わない答えがあれば
+        warning)
+    """
+    # 雛形を決める部品の全てに答えた問題だけ
+    key = f"{PART}.role"
+    role = active_value(problem, key)
+    values = form_values(problem, key)
+    if role in (None, OWN) or values is None:
+        return []
+    name = ROLE_NAMES.get(str(role), str(role))
+    if role not in values:
+        found = [finding(
+            "error", key,
+            f"「{name}」の雛形は、手元に残したいもの、材料、出すものの形、"
+            "手がかりの答えに合いません。雛形を選び直してください"
+        )]
+        return found
+
+    # 学習のコードに入らない答えは, 書き出す前に伝える
+    left = unused_answers(problem, role)
+    found = [finding(
+        "warning", key,
+        f"「{name}」の雛形は、{unused_text(left)}を使いません。使うように"
+        "するには、書き出した学習のコードを自分で直してください"
+    )] if left else []
 
     return found
 
@@ -1828,6 +1892,7 @@ def answer_findings(problem: dict) -> list[dict]:
     found += check_issue(problem)
     found += check_guard(problem)
     if get_value(problem, "ml.use") is True:
+        found += check_form(problem)
         if is_column_part(problem):
             found += check_task(problem)
             found += check_columns(problem)
@@ -2023,6 +2088,8 @@ def unknown_choices(problem: dict) -> list[dict]:
     found: list[dict] = []
     count = len(parts_of(problem))
     for question in QUESTIONS:
+        if question["kind"] == "choices":
+            found += misspelled_choices(problem, question, count)
         if question["kind"] != "choice":
             continue
         values = [item["value"] for item in question["choices"]]
@@ -2039,6 +2106,51 @@ def unknown_choices(problem: dict) -> list[dict]:
                 f"{place} の {value} は選べる値にありません。"
                 f"{'、'.join(dict.fromkeys(str(item) for item in values))}"
                 " のどれかにしてください"
+            ))
+
+    return found
+
+
+def misspelled_choices(
+    problem: dict, question: dict, count: int
+) -> list[dict]:
+    """
+    複数選ぶ問いの答えのうち, 選択肢の値の書き間違いに見えるものを一覧に
+    する関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    question: dict
+        複数選ぶ問い
+    count: int
+        段の数
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning. 選択肢に無い文は, 自分の言葉の答えなので伝えない)
+    """
+    # 段の問いは段ごと. 英数字だけの答えを値の書き間違いとみなす
+    values = [item["value"] for item in question["choices"]]
+    key = question["id"]
+    keys = [part_key(index, key) for index in range(count)] if (
+        key.startswith(f"{PART}.")
+    ) else [key]
+    found: list[dict] = []
+    for place in keys:
+        answers = get_value(problem, place)
+        for value in answers if isinstance(answers, list) else []:
+            if not isinstance(value, str) or value in values or (
+                VALUE_NAME.fullmatch(value) is None
+            ):
+                continue
+            found.append(finding(
+                "warning", place,
+                f"{place} の {value} は選択肢の値ではないので、自分の言葉の"
+                "答えとして扱います。書き間違いなら、"
+                f"{'、'.join(values)} のどれかに直してください"
             ))
 
     return found

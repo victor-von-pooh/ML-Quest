@@ -1,5 +1,9 @@
 from typing import Any
 
+from ml_quest.form import (
+    ARRIVALS, BUILDS, CHECKS, CLUES, HELD, KEEPS, MATERIALS, OWN, SHAPES,
+    TRAITS, TRUTHS, UPKEEPS
+)
 from ml_quest.frames import ASSEMBLY_PAIRS
 from ml_quest.names import (
     COORDINATE_FRAME_NAMES, DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
@@ -18,13 +22,17 @@ SECTIONS = {
     2: "解けたと言える指標",
     3: "課題の分解",
     4: "決めること",
-    5: "機械学習の役割",
+    5: "作るもの",
     6: "予測の時点で使える情報",
     7: "損得と制約",
     8: "学習で見る指標",
     9: "成功の基準",
-    10: "方策の承認",
+    10: "使い始めた後",
 }
+
+# 合う雛形の無い問題での, 8 の節の名前 (学習で見る指標は問わず, 何が言えれば
+# 納得できるかを問う)
+SECTION_CHECKED = "確かめ方"
 
 # 損得を聞かない課題での, 7 の節の名前 (今のやり方をデータで書く問いが
 # 出る場合と, 出ない場合)
@@ -64,6 +72,33 @@ DECIDES = [{"none": [BUILDS_OR_LEARNS]}]
 # 役割の場所 (1 つの段に役割は 1 つ. 問いの識別子は並びの番号を持つ)
 PART = "ml.parts.0"
 
+# 合う雛形が無いと答えた問題 (書いた形だけを残し, 学習のコードは書き出さ
+# ない) か
+OWN_ROLE = {"id": f"{PART}.role", "equals": OWN}
+
+# 雛形を使う (または, まだ決めていない) 問題だけの問い. 雛形に渡す細かい
+# 答えなので, 合う雛形が無い問題には問わない
+TEMPLATED = [USES_ML, {"none": [OWN_ROLE]}]
+
+# 雛形がまだ決まらないか, 合う雛形が無い問題. 部品の問い (材料, 出すものの
+# 形, 手がかり) は, 雛形が決まった後は流れで問わない
+UNSETTLED = [{"any": [OWN_ROLE, {"id": f"{PART}.role", "filled": False}]}]
+
+# 動かせる物を問う場合 (残したいものが良い解か動き方か, 手がかりが報酬か
+# 実験)
+MOVES = [USES_ML, OWN_ROLE,
+         {"any": [{"id": f"{PART}.keeps", "has": ["solution", "behavior"]},
+                  {"id": f"{PART}.clues",
+                   "has": ["reward", "experiment"]}]}]
+
+# 安全を文で問う場合 (合う雛形の無い問題で, 動き方を残す. 雛形のある方策
+# は, 範囲と止める条件を数で問う)
+MOVING = [USES_ML, OWN_ROLE, {"id": f"{PART}.keeps", "has": ["behavior"]}]
+
+# 比べる正解があるかを流れで問う場合 (学習の手がかりに正解があると答えた
+# 問題には, 流れでは重ねて問わない)
+UNTAUGHT = [OWN_ROLE, {"none": [{"id": f"{PART}.clues", "has": ["labels"]}]}]
+
 # 異常の検知の, 度合いの決め方が距離 (学習しない) か
 DISTANCE = [{"id": f"{PART}.role", "equals": "predict"},
             {"id": f"{PART}.target.kind", "equals": "anomaly"},
@@ -71,7 +106,7 @@ DISTANCE = [{"id": f"{PART}.role", "equals": "predict"},
 
 # 学習する場合だけの問い (最良を選ぶ指標). 異常の検知の距離に基づく度合い
 # は学習しない
-TRAINED = [USES_ML, {"any": [{"none": [item]} for item in DISTANCE]}]
+TRAINED = [*TEMPLATED, {"any": [{"none": [item]} for item in DISTANCE]}]
 
 # 予測で, 正解の種類が表の列 (列の予測) の場合だけの問い
 COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
@@ -386,6 +421,8 @@ ROLES = [
     {"value": "act", "label": f"{ROLE_NAMES['act']} (画像、指示の文、"
      "センサーの値から次の動作を決める方策。模倣学習、強化学習。例: "
      "アームのピックアンドプレイス)"},
+    {"value": OWN, "label": f"{ROLE_NAMES[OWN]} (学習のコードは書き出さず、"
+     "書いた形をそのまま残す)"},
 ]
 
 # 1 件の単位
@@ -1278,7 +1315,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "例: 作る量が勘で決まる → 作る量を予測から決める (機械学習で"
              "手伝う)。手伝う打ち手が 1 回の予測で決まらないなら、段に分けて"
              "解けます (例: 3 日後の天気の状態を予測し、その状態から傘が要るか"
-             "を決める)。段は機械学習の役割を答えた後に「段を足す」で足し"
+             "を決める)。段は、5 の「何が手元に残れば、次に進めますか」に答えた後に「段を足す」で足し"
              "ます。"},
 
     # 4. 決めること (機械学習を使うかに関わらず, 課題を解くために決めること)
@@ -1295,7 +1332,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "いつ決めますか",
      "help": "決める時点。機械学習を使うなら予測の時点になり、6 の節の「予測の時点で分かる列」を決めます。例: 前の日の 17 時。"},
 
-    # 5. 機械学習の役割
+    # 5. 作るもの
     {"id": "ml.use", "section": 5, "kind": "boolean", "required": True,
      "title": "機械学習を使いますか",
      "help": "分解した手のうち、機械学習でしか手伝えないものがあるか。"
@@ -1319,24 +1356,84 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "機械学習を使わない理由と、代わりに何をするか。要約の文に"
              "「機械学習は使わない」と並べて残します。例: 種類を選ぶ欄と"
              "担当の表で決まる。受付で種類を聞けばよい。"},
+    {"id": f"{PART}.keeps", "section": 5, "kind": "choices",
+     "required": True, "when": USES_ML, "choices": KEEPS,
+     "title": "何が手元に残れば、次に進めますか",
+     "help": "課題を解くために、最後に手元に残したいものを選びます。2 つ以上"
+             "残すなら、全て選びます。当てはまるものが無ければ、自分の言葉で"
+             "書きます。先に作ったものを後で使うなら、段を分けて段ごとに選び"
+             "ます。例: 話し言葉の潜在空間 (表現)、数枚の写真から復元する場面"
+             "の 3D (観測の元になった状態)、物をつかんで置くアームの制御 (動き"
+             "方)、配送のルート (良い解)、来月に解約する会員の見込み (1 件"
+             "ごとの答え)。"},
+    {"id": f"{PART}.receives", "section": 5, "kind": "text",
+     "required": False, "when": USES_ML, "ask_when": UNSETTLED,
+     "title": "何を受け取りますか",
+     "help": "使うときに、モデルやシステムに渡すもの。1 件が何か、いくつ届くか"
+             "も書きます。学習のときだけ使えるものがあれば、それも書きます。"
+             "例: 向きの分かる写真を 2 枚から 8 枚。学習のときだけ、同じ場面の"
+             "別の向きの写真も使える。"},
+    {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
+     "when": USES_ML, "title": "何を出させますか",
+     "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
+             "を決めるために、翌日の品ごとの売れる数。つかむ位置を決めるために"
+             "、物の姿勢。",
+     "kind_texts": {
+         "build": {
+             "help": "作りたいもののうち、機械学習が出すもの。文で。例: 入力"
+                     "した文を読み上げた音声。"},
+         "learn": {
+             "help": "知りたいことのために、機械学習に出させるもの。文で。"
+                     "例: 会員ごとの、翌月に解約する確率。"}}},
+    {"id": f"{PART}.materials", "section": 5, "kind": "choices",
+     "required": False, "when": USES_ML, "ask_when": UNSETTLED,
+     "choices": MATERIALS, "title": "材料の種類はどれですか",
+     "help": "上で書いた、使うときに受け取るものの種類を全て選びます。学習の"
+             "ときだけ使うものは選びません。当てはまるものが無ければ、自分の"
+             "言葉で書きます。例: 指示とカメラの画像を受け取って動くアームなら"
+             "「テキスト」と「画像」。"},
+    {"id": f"{PART}.arrival", "section": 5, "kind": "choices",
+     "required": False, "when": USES_ML, "choices": ARRIVALS,
+     "title": "材料と答えは、どのように届きますか",
+     "help": "当てはまるものを全て選びます。学び方と確かめ方を選ぶときの"
+             "手がかりになります。"},
+    {"id": f"{PART}.shapes", "section": 5, "kind": "choices",
+     "required": False, "when": USES_ML, "ask_when": UNSETTLED,
+     "choices": SHAPES, "title": "どんな形で出しますか",
+     "help": "モデルやシステムが 1 回に出すものの形。違う形を組で出すなら、"
+             "全て選びます。モデルを手元に残す課題でも、そのモデルが出すものの"
+             "形を選びます。当てはまるものが無ければ、自分の言葉で書きます。"},
+    {"id": f"{PART}.traits", "section": 5, "kind": "choices",
+     "required": False, "when": USES_ML, "choices": TRAITS,
+     "title": "出すものに付けたい条件はありますか",
+     "help": "あれば選びます。無ければ空のままにします。"},
+    {"id": f"{PART}.clues", "section": 5, "kind": "choices",
+     "required": False, "when": USES_ML, "ask_when": UNSETTLED,
+     "choices": CLUES, "title": "何を手がかりに学びますか",
+     "help": "良し悪しを誰が何で返すかで選びます。いくつも使うなら、全て"
+             "選びます。当てはまるものが無ければ、自分の言葉で書きます。例: "
+             "話した言葉の書き起こし (正解がある)、音声の一部を隠して当てる "
+             "(データ自身)、別の向きの写真を描き直したときの誤差 (数式や観測の"
+             "仕組み)、人が動かしたアームの記録 (人の実演や好み)。"},
     {"id": f"{PART}.role", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": ROLES,
-     "title": "機械学習はどの役割を担いますか",
-     "help": "課題から見た、機械学習の最後の出力。正解が 1 つに決まるなら"
-             "「予測する」、文章の下書きや画像のように 1 つに決まらない中身を"
-             "作るなら「生成する」です。訳や要約は多くの答えが許されますが、"
-             "元の文と正解の文の組 (対訳など) で学ぶなら「予測する」を選びます。"
-             "時間のかかる今の処理を速くするなら、「予測する」か「生成する」を"
-             "選び、正解の出どころを今の処理の出力にします。画像や指示の文"
-             "を見てアームなどの動作を決めるなら「観測から動作を決める」です"
-             "。ただし雛形はまだ無く、書き出すときは回り道を案内します。環境を"
-             " Python で書いて強化学習で学ぶ方策だけは、「効果を見積もる」で"
-             "「機械学習が続けて自分で行動を選びますか」に「はい」と答えると、"
-             "今も書き出せます。1 つの段に書ける"
-             "役割は 1 つです。役割が 2 つ以上あるなら、上の「段を足す」を"
-             "押して段を増やし、段ごとに答えます。"},
+     "title": "学習のコードは、どの雛形から始めますか",
+     "help": "上で答えた形に近い雛形だけを出し、雛形が使わない答えがあれば"
+             "添えます。「合う雛形は無い」を選ぶと、学習のコードは書き出さず、"
+             "書いた形をそのまま残します。ほかの画面では、この答えを「役割」と"
+             "呼びます。雛形を 2 つ以上使うなら、「段を足す」で段を分けます。"},
+    {"id": f"{PART}.movable", "section": 5, "kind": "text",
+     "required": False, "when": MOVES, "ask_when": MOVES,
+     "title": "変えてよいものと、その範囲は何ですか",
+     "help": "選んだり変えたりしてよいものと、変えられる幅。1 行に 1 つ書き"
+             "ます。例: 配送する順番。車は 5 台まで。温度は 20 度から 80 度。"},
+    {"id": f"{PART}.builds", "section": 5, "kind": "choices",
+     "required": False, "when": [USES_ML, OWN_ROLE], "ask_when": [OWN_ROLE],
+     "choices": BUILDS, "title": "どう作りますか",
+     "help": "今考えている作り方を、全て選びます。決めていなければ空のままに"
+             "します。"},
     {"id": f"{PART}.unit", "section": 5, "kind": "choice", "required": True,
-     "when": USES_ML, "choices": UNITS, "title": "1 件の単位は何ですか",
+     "when": TEMPLATED, "choices": UNITS, "title": "1 件の単位は何ですか",
      "help": "学習のときも推論のときも、モデルが 1 回に受け取るデータの形を"
              "選びます。例: 表の 1 行、1 回の撮影 (まとまり)、画像と正解の"
              "領域 (対)。表の列の予測で「まとまり」を選んだら、まとまりを"
@@ -1344,14 +1441,14 @@ QUESTIONS: list[dict[str, Any]] = [
              "ください。同じまとまりの行を、学習用とテスト用に分けずに同じ側"
              " (学習用かテスト用のどちらか一方) に入れます。"},
     {"id": f"{PART}.output", "section": 5, "kind": "choice",
-     "required": True, "when": USES_ML, "choices": OUTPUTS,
+     "required": True, "when": TEMPLATED, "choices": OUTPUTS,
      "title": "出力の形は何ですか",
      "help": "推論パッケージ、結論の出し方、必要な精度の決め方が変わります。"
              "手元のデータを入れると、そのデータの種類に合う形だけを出します "
              "(例: 表のデータなら、バウンディングボックスと領域は出しません)"
              "。"},
     {"id": f"{PART}.target.source", "section": 5, "kind": "choice",
-     "required": True, "when": USES_ML, "choices": TARGET_SOURCES,
+     "required": True, "when": TEMPLATED, "choices": TARGET_SOURCES,
      "title": "正解は誰が、いつ、どう確定させますか (正解の出どころ)",
      "help": "出どころによって、確認で偏りとラベルの揺れの注意を出します (行動"
              "の結果、介入の記録、人の判断)。今の処理なら処理の名前と設定を"
@@ -1359,18 +1456,18 @@ QUESTIONS: list[dict[str, Any]] = [
              "にある、今の処理で作れる、無い。"},
     {"id": f"{PART}.target.process.name", "section": 5, "kind": "text",
      "required": True,
-     "when": [USES_ML, {"id": f"{PART}.target.source",
-                        "equals": "process"}],
+     "when": [*TEMPLATED, {"id": f"{PART}.target.source",
+                           "equals": "process"}],
      "title": "正解を作る今の処理の名前は何ですか",
      "help": "評価と結論で、その処理を超えられないことを示すために残します。例: 今の計算のツールの名前とバージョン。"},
     {"id": f"{PART}.target.process.settings", "section": 5, "kind": "text",
      "required": False,
-     "when": [USES_ML, {"id": f"{PART}.target.source",
-                        "equals": "process"}],
+     "when": [*TEMPLATED, {"id": f"{PART}.target.source",
+                           "equals": "process"}],
      "title": "その処理の設定は何ですか",
      "help": "正解の質を決める設定 (細かさ、回数など)。無ければ空のまま。"},
     {"id": f"{PART}.method", "section": 5, "kind": "choice",
-     "required": True, "when": USES_ML, "choices": METHODS,
+     "required": True, "when": TEMPLATED, "choices": METHODS,
      "title": "どう作りますか (作り方)",
      "help": "どの作り方も学習します。既製のモデルを使うなら、その重みを"
              f"元に学ぶ作り方 ({BASED_TEXT}) を選びます。重みを元に学ぶ"
@@ -1391,17 +1488,6 @@ QUESTIONS: list[dict[str, Any]] = [
              "バウンディングボックス、点ごとのクラス、座標、構造化された生成物"
              "、行動は、雛形がまだ無いので、書き出すときに今できる回り道を"
              "案内します。"},
-    {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
-     "when": USES_ML, "title": "何を出させますか",
-     "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
-             "を決めるために、翌日の品ごとの売れる数。",
-     "kind_texts": {
-         "build": {
-             "help": "作りたいもののうち、機械学習が出すもの。文で。例: 入力"
-                     "した文を読み上げた音声。"},
-         "learn": {
-             "help": "知りたいことのために、機械学習に出させるもの。文で。"
-                     "例: 会員ごとの、翌月に解約する確率。"}}},
     {"id": f"{PART}.autonomous", "section": 5, "kind": "boolean",
      "required": False, "when": EFFECT,
      "title": "機械学習が続けて自分で行動を選びますか (方策)",
@@ -1409,7 +1495,8 @@ QUESTIONS: list[dict[str, Any]] = [
              "ます (人は 1 回ごとに確認しない)。安全上の制約も問います。"
              "いいえ: 誰に行動するかを選び、人や決まりが行動します。"},
     {"id": f"{PART}.collect", "section": 5, "kind": "choice",
-     "required": False, "when": EFFECT, "choices": COLLECTS,
+     "required": False, "when": EFFECT, "ask_when": AUTONOMOUS,
+     "choices": COLLECTS,
      "title": "行動の結果のデータはどう集めますか",
      "help": "試して集めるなら、学習で環境とのやり取り (強化学習) のツールが"
              "必要です。実際に試すなら、外れたときの損に気を付けます。"},
@@ -1749,6 +1836,12 @@ QUESTIONS: list[dict[str, Any]] = [
          for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
+     "own_texts": {
+         "title": "比べる相手は何ですか",
+         "help": "作ったものが良いかは、これより良いかで決まります。今のやり"
+                 "方、素朴なやり方、前の手法のどれかを書きます。例: 場面ごとに"
+                 "時間をかけて最適化した 3D、乱数で初期化した表現に同じヘッド"
+                 "を付けたもの、熟練者が操作したときの成功率。"},
      "help": "機械学習が必要かは素朴なやり方より良いかで決まります。今のやり方があれば、多くはそれと同じ。例: 前の週の同じ曜日と同じ数。"},
     {"id": f"{PART}.consumer", "section": 5, "kind": "choice",
      "required": False, "when": USES_ML, "choices": CONSUMERS,
@@ -1916,12 +2009,28 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "ml.constraints", "section": 7, "kind": "list",
      "required": False, "when": USES_ML,
      "title": "機械学習の仕組みが守る制約は何ですか",
-     "help": "1 行に 1 つ。作り方 (既製のモデルの重みを使うかなど) を選ぶ前に決めます。例: データを社外に出せない、商用で使える"
-             "ライセンスだけ、1 件 1 秒以内に返す、手元の計算機で動く。"},
+     "help": "1 行に 1 つ。作り方 (既製のモデルの重みを使うかなど) を選ぶ前に"
+             "決めます。物理や安全や法令の条件、応答の時間、試せる回数と費用、"
+             "人手や台数の上限、変えてはいけない所を、数があるものは数で書き"
+             "ます。例: データを社外に出せない、商用で使えるライセンスだけ、"
+             "1 件 1 秒以内に返す、手元の計算機で動く、専門家が見られるのは"
+             "週 20 件まで、元の文の意味は変えない。"},
+    {"id": "ml.assumptions", "section": 7, "kind": "list",
+     "required": False, "when": USES_ML,
+     "title": "置いている仮定と、難しいと分かっている所はありますか",
+     "help": "1 行に 1 つ。後で結論を読むときに、どこまで当てになるかを見る"
+             "ために残します。例: 照明は変わらないとみなす、学習に使える記録は"
+             " 3 か月分だけ、同じ形の物が重なると見分けられない。"},
     {"id": "ml.gpu", "section": 7, "kind": "boolean", "required": False,
      "when": USES_ML, "title": "GPU (CUDA) が必要ですか",
      "help": "画像、文、大きなモデルの学習は、多くの場合必要です。NVIDIA のドライバと CUDA 付きの PyTorch を先に"
              "入れます。分からなければ空のまま。"},
+    {"id": f"{PART}.safety", "section": 7, "kind": "list",
+     "required": False, "when": MOVING, "ask_when": MOVING,
+     "title": "安全のために、何を守りますか",
+     "help": "1 行に 1 つ。出してよい行動の範囲、その場で止める条件、使って"
+             "よいと決める人を書きます。例: 手先の速さは毎秒 0.25 m まで、人が"
+             " 1 m 以内に入ったら止める、実機で使うかは現場の責任者が決める。"},
     {"id": f"{PART}.policy.action_limits", "section": 7, "kind": "text",
      "required": True, "when": AUTONOMOUS,
      "title": "行動の範囲はどこまでですか (安全上の制約)",
@@ -1956,6 +2065,21 @@ QUESTIONS: list[dict[str, Any]] = [
              "習の段階の既定は cost)。"},
 
     # 8. 学習の指標
+    {"id": f"{PART}.checks", "section": 8, "kind": "choices",
+     "required": False, "when": [USES_ML, OWN_ROLE], "ask_when": [OWN_ROLE],
+     "choices": CHECKS, "title": "何が言えれば納得できますか",
+     "help": "測り方を全て選びます。例: 表現なら、固定してその上に小さな"
+             "ヘッドを付け、書き起こしの間違いの割合で比べる (後段のタスクで"
+             "測る)。アームなら、置けた割合を実機で数える (動かして測る)。"},
+    {"id": f"{PART}.truth", "section": 8, "kind": "choice",
+     "required": False, "when": [USES_ML, OWN_ROLE], "ask_when": UNTAUGHT,
+     "choices": TRUTHS, "title": "比べられる正解はありますか",
+     "help": "学習の手がかりではなく、出来たものを確かめるときの正解です。"},
+    {"id": f"{PART}.held", "section": 8, "kind": "choices",
+     "required": False, "when": [USES_ML, OWN_ROLE], "ask_when": [OWN_ROLE],
+     "choices": HELD, "title": "学習に使わずに、何を隠して確かめますか",
+     "help": "使うときに初めて出会うものを隠します。例: 見たことの無い場所で"
+             "使うなら「場所」、来月に使うなら「時期」。"},
     {"id": f"{PART}.evaluation.metric", "section": 8, "kind": "choice",
      "required": True, "when": TRAINED, "choices": METRICS,
      "title": "最も良いモデルを何で選びますか",
@@ -2030,7 +2154,12 @@ QUESTIONS: list[dict[str, Any]] = [
                      "データの一部を抜いて分け直しても、顧客の 9 割が同じ"
                      "グループに入る。"}}},
 
-    # 10. 方策の承認
+    # 10. 使い始めた後
+    {"id": "ml.upkeep", "section": 10, "kind": "choices",
+     "required": False, "when": [USES_ML, OWN_ROLE], "ask_when": [OWN_ROLE],
+     "choices": UPKEEPS, "title": "使い始めた後は、どう保ちますか",
+     "help": "決めていれば選びます。研究や一度きりの調べものなら「使い続け"
+             "ない」です。"},
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
      "required": True, "when": AUTONOMOUS,
      "title": "方策を使ってよいかと、安全上の制約の範囲は誰が決めますか",
@@ -2075,8 +2204,15 @@ ONE_LINE = {
 ASKED = {
     "issue.kind", f"{PART}.target.extra", f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
-    "information.unknown", "action.current",
+    "information.unknown", "action.current", f"{PART}.receives",
+    f"{PART}.materials", f"{PART}.shapes", f"{PART}.clues",
+    f"{PART}.movable", f"{PART}.builds", f"{PART}.checks", f"{PART}.truth",
+    f"{PART}.held", f"{PART}.safety", f"{PART}.collect", "ml.upkeep",
 }
+
+# 部品の問い (複数選べて, 自分の言葉でも書ける問い)
+CHOICES_KEYS = tuple(question["id"] for question in QUESTIONS
+                     if question["kind"] == "choices")
 
 # 答えの欄の形 (文の問いだけ multiline が真か偽. 他の種類の問いは偽) と,
 # 流れで問うか (任意の問いだけ ask が真か偽. 必須の問いは偽)

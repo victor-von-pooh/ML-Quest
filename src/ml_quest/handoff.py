@@ -12,6 +12,7 @@ from ml_quest.check import (
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.data import EXPORT_FUNCTIONS
+from ml_quest.form import FORM_NAMES, OWN, SHARED_NAMES, short_label
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, DEFAULT_DECODING, assembly_output, method_part
 )
@@ -25,7 +26,8 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
     active_value, applies, closed, content_kind_of, content_version,
-    data_location, get_value, inline, reading_options, upgrade_problem,
+    data_location, get_value, inline, is_answered, reading_options,
+    upgrade_problem,
     used_value
 )
 from ml_quest.questions import (
@@ -37,6 +39,10 @@ from ml_quest.requirements import required_features
 
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
 NO_ML = "機械学習を使わない問題は後続の段階に渡すものがありません"
+
+# 合う雛形の無い問題で, 後ろの段階が要らない理由の文 (段階の進みを出す
+# アプリがそのまま使う)
+OWN_NEEDS = "学習のコードを自分で用意する問題なので、この段階は必要ありません。"
 
 # 方策の守りの項目 (ML-Found の make_guards と safety_key に渡す答え)
 POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
@@ -736,7 +742,8 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
         training (学習・評価. 最良を選ぶ指標 metric, 監視する指標 monitor
         と向き mode も), inference (推論. ML-Inference が読む形の意思決定
         decision と, ガードレール指標 guard も) ごとの値と,
-        part (役割の答え), requires (要る機能の名前), needs (段階ごとの
+        part (役割の答え), form (課題の形の答えと画面の言葉. form_of と
+        同じ), requires (要る機能の名前), needs (段階ごとの
         要否. stage_needs と同じ), policy (方策の
         守り. 方策でなければ None), rank (ランキングの反応の表の列と件数.
         ランキングで学習しなければ None), group (群を作る列, 群の数, 安定性の
@@ -940,7 +947,9 @@ def stage_needs(
     needs: dict
         data, model, train, infer ごとの {"needed": bool}. infer は学習を
         要するか training も持つ (どの作り方も学習するので, 機械学習を使う
-        なら真. 機械学習を使わないなら偽)
+        なら真. 機械学習を使わないなら偽). 合う雛形が無い問題は, 学習の
+        コードを自分で用意するので, どの段階も要らない. その理由の文を
+        reason に持つ
 
     Raises
     ----------
@@ -954,12 +963,15 @@ def stage_needs(
         problem = part_problem(problem, part)
     require_single(problem, "段階ごとの要否")
     use = get_value(problem, "ml.use")
-    if use is not True:
-        needed = use is not False
+    own = use is True and is_own(problem)
+    if use is not True or own:
+        needed = use is not False and not own
         needs: dict[str, dict] = {
             "data": {"needed": needed}, "model": {"needed": needed},
             "train": {"needed": needed},
             "infer": {"needed": needed, "training": needed}}
+        for need in needs.values() if own else ():
+            need["reason"] = OWN_NEEDS
         return needs
 
     # 方策と異常の検知の距離で要らない段階
@@ -1096,6 +1108,7 @@ def build_stages(problem: dict) -> dict:
                    else len(demand["levels"]) if demand else None)
         stages = {
             "part": part,
+            "form": form_of(problem),
             "data": {**column_data(problem, None),
                      **items_data(problem),
                      **generate_data(problem),
@@ -1113,10 +1126,11 @@ def build_stages(problem: dict) -> dict:
                       "example": model_example(problem),
                       "project_model_spec": project["model_spec"]},
             "training": training,
-            "inference": {"decision": (anomaly_decision(problem)
-                                       or treat_decision(problem)
-                                       or price_decision(problem)
-                                       or order_decision(problem)),
+            "inference": {"decision": None if is_own(problem)
+                          else (anomaly_decision(problem)
+                                or treat_decision(problem)
+                                or price_decision(problem)
+                                or order_decision(problem)),
                           "conclusion": {},
                           "horizon": None, "horizon_mode": None,
                           "guard": guard_of(problem),
@@ -1139,6 +1153,7 @@ def build_stages(problem: dict) -> dict:
     task = value(problem, f"{PART}.task")
     stages = {
         "part": part,
+        "form": form_of(problem),
         "data": {**column_data(problem, task),
                  "project_dataset": project["dataset"]},
         "model": {"task": task,
@@ -1977,6 +1992,64 @@ def order_decision(problem: dict) -> Optional[dict]:
     return decision
 
 
+def is_own(problem: dict) -> bool:
+    """
+    合う雛形が無いと答えた問題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    own: bool
+        機械学習を使い, 雛形が「合う雛形は無い」か
+    """
+    # 使わない問題に残った古い答えは除く
+    own = active_value(problem, f"{PART}.role") == OWN
+
+    return own
+
+
+def form_of(problem: dict) -> Optional[dict]:
+    """
+    課題の形の答えを, 画面の言葉と一緒にまとめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    form: Optional[dict]
+        own (合う雛形が無いか) と, items (id, name, value, texts の並び.
+        name は短い名前, value は答え, texts は画面の言葉の並び). 合う雛形
+        が無い問題でなく, 課題の形にも答えていなければ None
+    """
+    # 段の中の答えと, 段をまたいで 1 つの答え. 選択肢の値は言葉に直す.
+    # 役割から決まる手元に残したいものは, 答えたものではないので入れない
+    names = {f"{PART}.{key}": name for key, name in FORM_NAMES.items()}
+    items = []
+    for key, name in (names | SHARED_NAMES).items():
+        value = active_value(problem, key)
+        if not is_answered(value) or not is_answered(
+            get_value(problem, key)
+        ):
+            continue
+        labels = {choice["value"]: short_label(choice)
+                  for choice in BY_ID[key].get("choices", [])}
+        values = value if isinstance(value, list) else [value]
+        items.append({"id": key, "name": name, "value": value,
+                      "texts": [labels.get(str(item), str(item))
+                                for item in values]})
+    own = is_own(problem)
+    form = {"own": own, "items": items} if own or items else None
+
+    return form
+
+
 def training_of(problem: dict) -> dict:
     """
     学習・評価の段階に渡す, 最良を選ぶ指標と監視する指標を作る関数
@@ -1993,14 +2066,16 @@ def training_of(problem: dict) -> dict:
         (valid/<指標>), mode (min か max), other (その他なら書いた名前
         name と向き better の辞書. 雛形が記録しない指標なら, name は指標
         の表の値で, better は表の向き. 他は None). 異常の検知の距離に
-        基づく度合い (学習しない) の場合は other の他も全て None
+        基づく度合い (学習しない) の場合と, 合う雛形が無い場合は other の
+        他も全て None
     """
-    # 学習しない異常の検知の距離に基づく度合いは指標を問わない
+    # 学習しない異常の検知の距離に基づく度合いと, 合う雛形の無い問題は指標
+    # を問わない
     metric = active_value(problem, f"{PART}.evaluation.metric")
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"
     )
-    if distance:
+    if distance or is_own(problem):
         training: dict[str, Any] = {"metric": None, "monitor": None,
                                     "mode": None, "other": None}
         return training
@@ -2377,6 +2452,7 @@ def describe(
         return [closed(text) for text in sentences]
     what = value(problem, f"{PART}.what")
     predicts = value(problem, f"{PART}.role") in (None, "predict")
+    own = is_own(problem)
     if what:
         tasks = {item["value"]: item["label"].split(" ")[0] for item in TASKS}
         role = ROLE_NAMES.get(str(value(problem, f"{PART}.role")), "")
@@ -2386,12 +2462,20 @@ def describe(
             task, f"目的変数 {target}" if target else ""
         ) if part]
         head = ("機械学習で予測すること" if predicts
+                else "機械学習に出させるもの" if own
                 else f"機械学習の役割 ({role})" if role
                 else "機械学習の役割")
         sentences.append(
             f"{head}: {what}"
             + (f" ({'、'.join(details)})" if details else "")
         )
+    form = form_of(problem) or {"items": []}
+    sentences += [f"{item['name']}: {listed_text(item['texts'])}"
+                  for item in form["items"]]
+    if own:
+        baseline = value(problem, f"{PART}.baseline")
+        sentences += [f"比べる相手: {baseline}"] if baseline else []
+        sentences.append("学習のコード: 合う雛形が無いので、自分で用意する")
     consumer = value(problem, f"{PART}.consumer")
     names = {item["value"]: item["label"] for item in CONSUMERS}
     if isinstance(consumer, str) and consumer in names:
@@ -2446,6 +2530,30 @@ def describe(
         )
 
     return [closed(text) for text in sentences]
+
+
+def listed_text(texts: list[str]) -> str:
+    """
+    複数の答えを, 要約の文に並べる関数
+
+    Parameters
+    ----------
+    texts: list[str]
+        答え (選択肢の言葉か, 自分の言葉)
+
+    Returns
+    ----------
+    text: str
+        1 つならそのまま, 2 つ以上なら 1 つずつ「」で囲んだ文 (「、」を含む
+        答えの切れ目が分かるように)
+    """
+    # 文の途中に埋め込むので, 末尾の「。」を外す
+    names = [str(inline(text)) for text in texts]
+    text = names[0] if len(names) == 1 else "".join(
+        f"「{name}」" for name in names
+    )
+
+    return text
 
 
 def action_text(problem: dict) -> str:

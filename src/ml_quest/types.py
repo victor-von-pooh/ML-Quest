@@ -1,10 +1,12 @@
 import copy
 from typing import Any, Optional
 
-from ml_quest.parts import parts_of, part_index
-from ml_quest.problem import PART_TYPE, answer, get_value, upgrade_problem
+from ml_quest.parts import part_index, part_problem, parts_of
+from ml_quest.problem import (
+    PART_TYPE, answer, form_allows, get_value, upgrade_problem
+)
 from ml_quest.questions import (
-    COLLECTS, METHODS, OUTPUTS, ROLES, TARGET_KINDS,
+    COLLECTS, METHODS, OUTPUTS, PART, ROLES, TARGET_KINDS,
     TARGET_SOURCES, TASKS, UNITS
 )
 
@@ -153,7 +155,9 @@ def part_types(problem: dict, part: int) -> list[dict]:
     """
     段で選べる型の並びを返す関数
 
-    後ろに段がある段では, 前の段に置ける型だけを返す
+    後ろに段がある段では, 前の段に置ける型だけを返す. 課題の形 (手元に残し
+    たいもの, 出すものの形, 手がかりなど) に答えた段では, それに近い雛形の
+    型だけを返す
 
     Parameters
     ----------
@@ -177,9 +181,70 @@ def part_types(problem: dict, part: int) -> list[dict]:
     index = type_index(problem, part)
     former = index < len(parts_of(problem)) - 1
     types = [copy.deepcopy(item) for item in PART_TYPES
-             if item["former"] or not former]
+             if (item["former"] or not former)
+             and type_fits(problem, index, item)]
 
     return types
+
+
+def type_fits(problem: dict, index: int, item: dict) -> bool:
+    """
+    型の答えを, 段の課題の形の答えのもとで全て選べるかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    index: int
+        段の番号
+    item: dict
+        PART_TYPES の 1 つ
+
+    Returns
+    ----------
+    fits: bool
+        型の答えを入れても, どれも課題の形から選べる答えのままか
+    """
+    # 課題の形に合わない役割は入れられない. 他の答えは入れた後に選べるかを
+    # 見る
+    if not form_allows(part_problem(problem, index), f"{PART}.role",
+                       item["answers"].get("role")):
+        return False
+    updated = with_type_answers(problem, index, item)
+    part = part_problem(updated, index)
+    fits = all(
+        get_value(part, f"{PART}.{key}") == value
+        and form_allows(part, f"{PART}.{key}", value)
+        for key, value in item["answers"].items()
+    )
+
+    return fits
+
+
+def with_type_answers(problem: dict, index: int, item: dict) -> dict:
+    """
+    型の答えを順に入れた問題の設定を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (元は変えない)
+    index: int
+        段の番号
+    item: dict
+        PART_TYPES の 1 つ
+
+    Returns
+    ----------
+    updated: dict
+        型の答えを入れた問題の設定
+    """
+    # 入れる順は型の定義の順 (役割が先)
+    updated = problem
+    for key, value in item["answers"].items():
+        updated = answer(updated, f"ml.parts.{index}.{key}", value)
+
+    return updated
 
 
 def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
@@ -221,15 +286,19 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
         raise ValueError(f"「{value}」という型はありません。")
     allowed = [item["value"] for item in part_types(problem, index)]
     if value not in allowed:
+        item = TYPES_BY_VALUE[value]
+        if type_fits(problem, index, item):
+            raise ValueError(
+                f"「{item['label']}」は、後ろに段がある段では選べません。"
+                "時系列予測かクラス分類を選んでください。"
+            )
         raise ValueError(
-            f"「{TYPES_BY_VALUE[value]['label']}」は、後ろに段がある段では"
-            "選べません。時系列予測かクラス分類を選んでください。"
+            f"「{item['label']}」は、手元に残したいものや出すものの形などの"
+            "答えと合いません。答えを直すか、1 つずつ答えてください。"
         )
 
     # 型の答えを順に入れてから型の値
-    updated = problem
-    for key, item in TYPES_BY_VALUE[value]["answers"].items():
-        updated = answer(updated, f"ml.parts.{index}.{key}", item)
+    updated = with_type_answers(problem, index, TYPES_BY_VALUE[value])
     updated = with_type(updated, index, value)
 
     return updated
