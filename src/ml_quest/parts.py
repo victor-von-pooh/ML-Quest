@@ -476,15 +476,17 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
     ----------
     links: list[dict]
         辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合う雛形の
-        無い段は前の段の出力を入れる列が無いので, その段の from は残っていて
-        も除く. 出力の列を持たない段を指す from も除く (列を予測する雛形に
-        戻せば読む)
+        無い段と, 表の列を入力にしない雛形の段は, 前の段の出力を入れる列が
+        無いので, その段の from は残っていても除く. 出力の列を持たない段を
+        指す from も除く (列を予測する雛形に戻せば読む)
     """
     # 読まない答えも消さずに残し, 雛形を選び直せば戻る形
     part = parts_of(problem)[index]
     given = part.get(name) if isinstance(part, dict) else None
     if not isinstance(given, list) or (
-        name == "from" and is_own_part(problem, index)
+        name == "from" and (
+            is_own_part(problem, index) or takes_no_columns(problem, index)
+        )
     ):
         return []
     links = [link for link in given if isinstance(link, dict)]
@@ -512,12 +514,17 @@ def links_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     linked: bool
-        つなぎを問うなら真. 対象は, 2 段目からの, 雛形のある段. 何でも渡せる
-        問題と, この段か後ろの段の雛形をまだ決めていないときは, 前の段に
-        出力の列があるか, つなぎの答えが残っている段に限る
+        つなぎを問うなら真. 対象は, 2 段目からの, 表の列を入力にする雛形の
+        段と, 雛形をまだ決めていない段. 何でも渡せる問題と, この段か後ろの
+        段の雛形をまだ決めていないときは, 前の段に出力の列があるか, つなぎの
+        答えが残っている段に限る
     """
-    # 雛形の無い段は列でなく, 受け取るもの (uses) で答える
-    if index == 0 or is_own_part(problem, index):
+    # 雛形の無い段と, 列を入力にしない雛形の段は, 列でなく受け取るもの
+    # (uses) で答える
+    if (
+        index == 0 or is_own_part(problem, index)
+        or takes_no_columns(problem, index)
+    ):
         return False
 
     # 前の段を替えて合わなくなったつなぎは, 直せるように問い続ける. つなげる

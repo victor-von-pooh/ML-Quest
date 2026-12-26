@@ -404,17 +404,24 @@ def test_part_without_column_inputs_asks_uses(
 ) -> None:
     """
     前の段が表の列を予測しても, 表の列を入力にしない雛形の段では, 列の
-    つなぎを必須にせず, 受け取るものを聞く
+    つなぎを聞かずに, 受け取るものを聞く. 残っている列のつなぎは読まず,
+    表の列を入力にする雛形に戻せば戻る
     """
     problem = umbrella_problem()
-    problem["ml"]["parts"][1] = {"id": "傘", "role": role}
+    part = problem["ml"]["parts"][1]
+    links = part["from"]
+    assert links
+    problem["ml"]["parts"][1] = {"id": "傘", "role": role, "from": links}
     if kind is not None:
         set_value(problem, "ml.parts.1.target.kind", kind)
-    items = {item["id"]: item for item in questions(problem)
-             if item["applies"]}
-    assert items["ml.parts.1.uses"]["ask"]
-    assert not items.get("ml.parts.1.from", {}).get("required")
+    assert asked_links(problem) == ["ml.parts.1.uses"]
+    assert "ml.parts.1.from" not in link_ids(problem)
     assert "ml.parts.1.from" not in errors_of(problem)
+    assert links_of(problem, 1, "from") == []
+
+    # 表の列を入力にする雛形に戻した段
+    problem["ml"]["parts"][1] = part
+    assert links_of(problem, 1, "from") == links
 
 
 def test_unread_uses_are_told_after_template() -> None:
