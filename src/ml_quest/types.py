@@ -173,7 +173,8 @@ def part_types(problem: dict, part: int) -> list[dict]:
     ValueError
         その段が無い場合
     """
-    # 出力の列を持たない型も, 後ろの段は受け取るもの (uses) で受けられる
+    # 出力の列を持たない型の段からも, 後ろの段は受け取るもの (uses) で受け取
+    # れるので, 後ろに段がある段でも型を絞らない
     problem = upgrade_problem(problem)
     index = type_index(problem, part)
     types = [copy.deepcopy(item) for item in PART_TYPES

@@ -22,6 +22,10 @@ PART_LINKS = ("from", "uses")
 # 段の名前の無い段に付ける名前の形
 DEFAULT_NAME = "{number} 段目"
 
+# 表の列を入力にする予測の, 正解の種類 (ほかの種類の雛形は, 画像や文などの
+# 中身を入力にする)
+COLUMN_INPUT_KINDS = ("column", "anomaly", "demand")
+
 
 def parts_of(problem: Any) -> list:
     """
@@ -374,6 +378,35 @@ def lacks_columns(problem: Any, index: int) -> bool:
     return lacks
 
 
+def takes_no_columns(problem: Any, index: int) -> bool:
+    """
+    表の列を入力にしない雛形に決めた段かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    lacks: bool
+        生成か行動の雛形か, 正解が画像や文などの予測の雛形に決めた段か. 前の
+        段の出力の列を入れる所が無い
+    """
+    # 正解の種類で分かれるのは予測だけ
+    part = parts_of(problem)[index]
+    role = part.get("role") if isinstance(part, dict) else None
+    target = part.get("target") if isinstance(part, dict) else None
+    kind = target.get("kind") if isinstance(target, dict) else None
+    lacks = role in ("generate", "act") or (
+        role == "predict" and kind not in (None, *COLUMN_INPUT_KINDS)
+    )
+
+    return lacks
+
+
 def passes_any(problem: Any) -> bool:
     """
     段の間で, 表の列に限らず何でも渡せる問題かを返す関数
@@ -387,7 +420,8 @@ def passes_any(problem: Any) -> bool:
     ----------
     passes: bool
         合う雛形の無い段があるか, 後ろに段があるのに出力の列を持たない段が
-        あるか, ほかの段から受け取るもの (uses) を書いた段があるか
+        あるか, 前に段があるのに表の列を入力にしない段があるか, ほかの段から
+        受け取るもの (uses) を書いた段があるか
     """
     # 表の列を予測する段だけをつないだ問題は, 学習のスクリプトが読む列の
     # つなぎだけ
@@ -395,6 +429,7 @@ def passes_any(problem: Any) -> bool:
     passes = any(
         is_own_part(problem, index)
         or (index < len(parts) - 1 and lacks_columns(problem, index))
+        or (index > 0 and takes_no_columns(problem, index))
         or (isinstance(parts[index], dict) and bool(parts[index].get("uses")))
         for index in range(len(parts))
     )
@@ -454,11 +489,11 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
         return []
     links = [link for link in given if isinstance(link, dict)]
     if name == "from":
-        own = [part_name(problem, other)
-               for other in range(len(parts_of(problem)))
-               if lacks_columns(problem, other)]
+        lacking = [part_name(problem, other)
+                   for other in range(len(parts_of(problem)))
+                   if lacks_columns(problem, other)]
         links = [link for link in links
-                 if str(link.get("part")).strip() not in own]
+                 if str(link.get("part")).strip() not in lacking]
 
     return links
 

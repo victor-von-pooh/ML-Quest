@@ -2445,8 +2445,9 @@ def describe(
 
         # 列の予測でない役割は, 推論の段階で数えない (過去のデータをたどれる
         # のは列の出力だけ)
-        if get_value(problem, "ml.use") is True and not is_column_part(
-            problem
+        # 数えるのは最終の答えを出す段だけなので, 途中の段では出さない
+        if get_value(problem, "ml.use") is True and not passes and not (
+            is_column_part(problem)
         ):
             sentences.append(GUARD_BY_USER)
 
@@ -2682,12 +2683,18 @@ def common_texts(problem: dict, final: list[str]) -> list[str]:
     texts: list[str]
         課題の答えだけから決まる最後の段の要約の文
     """
-    # 段の答えを役割だけにし, 課題の答えも消すと無くなる文. 段ごとの答えが
-    # たまたま同じ文は, どの段の話かが分かるように段の名前を付けて残す
+    # 機械学習を使わない課題では, 段の答えから出る文が無い
+    if get_value(problem, "ml.use") is False:
+        return final
+
+    # 段の答えを役割だけにしても残り, さらに課題の答えを消すと無くなる文.
+    # 段の答えから出た文は, ほかの段とたまたま同じでも, どの段の話かが分かる
+    # ように段の名前を付けて残す
     index = len(parts_of(problem)) - 1
     reduced = copy.deepcopy(problem)
     reduced["ml"]["parts"] = [
-        {key: part[key] for key in ("id", "role") if key in part}
+        {key: part[key] for key in ("id", "role")
+         if isinstance(part, dict) and key in part}
         for part in reduced["ml"]["parts"]
     ]
     bare = {"format_version": reduced["format_version"],

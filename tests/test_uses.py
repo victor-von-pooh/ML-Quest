@@ -3,6 +3,8 @@
 ることを確認するテスト
 """
 
+from typing import Optional
+
 import pytest
 
 from ml_quest import (
@@ -359,6 +361,60 @@ def test_summary_names_the_part_of_every_part_text() -> None:
     for name in (FIRST, SECOND):
         assert any(line.startswith(f"「{name}」の段: 学習のコード")
                    for line in lines)
+
+
+def test_summary_says_once_that_ml_is_not_used() -> None:
+    """
+    機械学習を使わないと決めた課題では, そのことを段ごとに繰り返さない
+    """
+    problem = answer(umbrella_problem(), "ml.use", False)
+    lines = [line for line in describe(problem)
+             if "機械学習は使わない" in line]
+    assert len(lines) == 1 and "の段" not in lines[0]
+
+
+@pytest.mark.parametrize("empty", [0, 1])
+def test_empty_part_does_not_stop_summary(empty: int) -> None:
+    """
+    手で書いた段の中身が空でも, 要約の文を作れる
+    """
+    problem = umbrella_problem()
+    problem["ml"]["parts"][empty] = None
+    assert describe(problem)
+
+
+def test_guard_is_told_only_for_last_part() -> None:
+    """
+    ガードレール指標を推論の段階で数えないことは, 最終の答えを出す段の答え
+    から決まるので, 途中の段の文には出さない
+    """
+    problem = add_part(
+        example_problem("クーポンを配る相手 (効果の見積もり)"), "配る文面"
+    )
+    note = "ガードレール指標は推論の段階では数えません。"
+    assert not any(note in line for line in describe(problem, 0))
+
+
+@pytest.mark.parametrize("role, kind", [
+    ("generate", None), ("act", None), ("predict", "text"),
+    ("predict", "mask"),
+])
+def test_part_without_column_inputs_asks_uses(
+    role: str, kind: Optional[str]
+) -> None:
+    """
+    前の段が表の列を予測しても, 表の列を入力にしない雛形の段では, 列の
+    つなぎを必須にせず, 受け取るものを聞く
+    """
+    problem = umbrella_problem()
+    problem["ml"]["parts"][1] = {"id": "傘", "role": role}
+    if kind is not None:
+        set_value(problem, "ml.parts.1.target.kind", kind)
+    items = {item["id"]: item for item in questions(problem)
+             if item["applies"]}
+    assert items["ml.parts.1.uses"]["ask"]
+    assert not items.get("ml.parts.1.from", {}).get("required")
+    assert "ml.parts.1.from" not in errors_of(problem)
 
 
 def test_unread_uses_are_told_after_template() -> None:
