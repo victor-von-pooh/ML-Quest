@@ -257,7 +257,6 @@ BASELINE_LABEL = $label
 CURRENT = $current
 SERIES_BY = $series_by
 INTERVAL_SECONDS = $interval
-POSITIVE = $positive
 
 # 正解を先へずらす手順 (時系列の予測のレシピの lead の引数. 無ければ None).
 # 今のやり方は決める時点までに分かる値で, horizon 期先の値を答える
@@ -459,9 +458,8 @@ def compare_baseline(
                 f"今のやり方の列 {CURRENT['column']} が 0 で埋める列に無く"
                 ", 値が分からないので比べません"
             )
-        classes = dataset.info.get("classes") or []
-        current = current_values(blanked(frame, added), classes)
-        target = target_values(frame, classes)
+        current = current_values(blanked(frame, added), dataset)
+        target = target_values(frame, dataset)
         found_rows = {
             split: matched_current(
                 dataset, split, frame, current, target, shaped
@@ -509,7 +507,7 @@ def compare_baseline(
 REGRESSION_VALUES = '''
 
 def current_values(
-    frame: pd.DataFrame, classes: list
+    frame: pd.DataFrame, dataset: Dataset
 ) -> pd.Series | pd.DataFrame:
     """
     元のデータの行ごとに, 今のやり方の値を作る関数
@@ -518,7 +516,7 @@ def current_values(
     ----------
     frame: pd.DataFrame
         元のデータ
-    classes: list
+    dataset: Dataset
         分類とそろえるための引数 (使わない)
 
     Returns
@@ -631,7 +629,7 @@ def led_values(
 
 
 def target_values(
-    frame: pd.DataFrame, classes: list
+    frame: pd.DataFrame, dataset: Dataset
 ) -> pd.Series | pd.DataFrame:
     """
     元のデータの行ごとの目的の値を返す関数
@@ -640,7 +638,7 @@ def target_values(
     ----------
     frame: pd.DataFrame
         元のデータ
-    classes: list
+    dataset: Dataset
         分類とそろえるための引数 (使わない)
 
     Returns
@@ -733,7 +731,7 @@ def label_text(value: object) -> str:
     return text
 
 
-def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
+def target_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     """
     元のデータの行ごとのクラスの番号を返す関数
 
@@ -741,17 +739,17 @@ def target_values(frame: pd.DataFrame, classes: list) -> pd.Series:
     ----------
     frame: pd.DataFrame
         元のデータ
-    classes: list
-        データセットのクラス (番号の順)
+    dataset: Dataset
+        ML-EDA のデータセット (クラスの名前)
 
     Returns
     ----------
     values: pd.Series
         クラスの番号 (クラスに無い値は欠損)
     """
-    # クラスの文字から番号
-    index = {label_text(value): number
-             for number, value in enumerate(classes)}
+    # データに書いてある値の文字から番号
+    index = {name: number
+             for number, name in enumerate(written_names(dataset))}
     values = frame[TARGET].map(label_text).map(index).astype("float64")
 
     return values
@@ -789,7 +787,7 @@ def acted(column: pd.Series) -> pd.Series:
     return flags
 
 
-def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
+def current_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     """
     元のデータの行ごとに, 今のやり方が選んだクラスの番号を作る関数
 
@@ -797,8 +795,8 @@ def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
     ----------
     frame: pd.DataFrame
         元のデータ
-    classes: list
-        データセットのクラス (番号の順)
+    dataset: Dataset
+        ML-EDA のデータセット (クラスの名前)
 
     Returns
     ----------
@@ -812,13 +810,12 @@ def current_values(frame: pd.DataFrame, classes: list) -> pd.Series:
         2 クラスでない場合と, 当たりのクラスがクラスに無い場合
     """
     # 2 クラスで, 当たりのクラスがあること
-    names = [label_text(value) for value in classes]
-    if len(names) != 2 or label_text(POSITIVE) not in names:
+    hit = positive_number(dataset)
+    if hit is None:
         raise ValueError(
-            f"当たりのクラス {POSITIVE} のある 2 クラスの分類だけ比べます "
-            f"(クラス: {names})"
+            f"当たりのクラス {POSITIVE_CLASS} のある 2 クラスの分類だけ比べ"
+            f"ます (クラス: {written_names(dataset)})"
         )
-    hit = names.index(label_text(POSITIVE))
 
     # 行動したかから, 選んだクラス
     flags = acted(frame[CURRENT["column"]])
@@ -1203,7 +1200,6 @@ def baseline_code(
         current=python_value(active_value(problem, "action.current")),
         series_by=python_value(list(data["series_by"])),
         interval=python_value(get_value(problem, "data.interval_seconds")),
-        positive=python_value(active_value(problem, f"{PART}.positive")),
         lead=python_value(lead_params(recipe_from(problem))),
         range=python_value(data.get("horizon_mode") == "range"
                            and not data.get("targets")),

@@ -1108,6 +1108,134 @@ def evaluate_interval(
     )
 '''
 
+# 分類の雛形と出力の部品「クラス」で使う, 当たりのクラスを読む関数. 問題の
+# 当たりのクラスは, データに書いてある値で答える (候補も確認もその値) ので,
+# 番号に変えて学習するデータセットでは, 番号を元の値に戻してから比べる
+POSITIVE_READING = '''
+
+# 目的の列の値を書き換え, クラスの名前を変える前処理の手順 (ML-EDA)
+LABEL_STEPS = ("condition", "cast", "normalize_text", "label_encode")
+
+
+def class_names(classes: list) -> list[str]:
+    """
+    データセットのクラスを, 当たりのクラス (POSITIVE_CLASS) と比べる文字に
+    する関数
+
+    Parameters
+    ----------
+    classes: list
+        データセットのクラス (番号の順)
+
+    Returns
+    ----------
+    names: list[str]
+        クラスの文字 (整数で表せる値 (1.0 など) は整数の形の文字)
+    """
+    names = [
+        str(int(value)) if isinstance(value, float) and value.is_integer()
+        else str(value) for value in classes
+    ]
+
+    return names
+
+
+def written_names(dataset: Dataset) -> list[str]:
+    """
+    データセットのクラスを, データに書いてある値の文字で返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    names: list[str]
+        クラスの番号の順の文字. 番号に変える手順 (label_encode) のかかった
+        クラスは番号に変える前の値. 値の無い番号 (-1) と, ほかの手順で
+        書き換えた値はそのまま
+    """
+    # 目的の列を書き換えた手順を, 後ろから番号に変える手順の間だけ戻す
+    target = dataset.target
+    names = class_names(dataset.info.get("classes") or [])
+    for spec in reversed((dataset.recipe or {}).get("steps") or []):
+        state = spec.get("state") or {}
+        changed = state.get("columns") or []
+        if spec["op"] == "condition":
+            same = spec.get("name") in (None, "", target)
+            changed = [spec.get("column")] if same else []
+        if spec["op"] not in LABEL_STEPS or target not in changed:
+            continue
+        if spec["op"] != "label_encode":
+            break
+        values = class_names(state["categories"][target])
+        numbers = {str(number): value for number, value in enumerate(values)}
+        names = [numbers.get(name, name) for name in names]
+
+    return names
+
+
+def positive_number(dataset: Dataset) -> Optional[int]:
+    """
+    2 クラスの分類で, 当たりのクラス (POSITIVE_CLASS) の番号を返す関数
+
+    データに書いてある値として読み, 値に無いときだけデータセットのクラスと
+    して読む (番号に変えた後の番号で答えた問題もあるため)
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    number: Optional[int]
+        クラスの番号 (2 クラスでないか, 当たりのクラスが無ければ None)
+    """
+    number = None
+    classes = class_names(dataset.info.get("classes") or [])
+    for names in (written_names(dataset), classes):
+        if number is None and len(names) == 2 and POSITIVE_CLASS in names:
+            number = names.index(POSITIVE_CLASS)
+
+    return number
+
+
+def bundle_decision(
+    dataset: Dataset, decision: Optional[dict]
+) -> Optional[dict]:
+    """
+    推論パッケージに渡す意思決定を, 当たりのクラスを推論パッケージの
+    クラスで書いて返す関数
+
+    推論パッケージのクラスはデータセットのクラスなので, 番号に変えて学習
+    したときに問題の答えのまま渡すと, パッケージを作れないか, 逆のクラスで
+    行動を決めてしまう
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    decision: Optional[dict]
+        問題の設定の意思決定 (付けなければ None)
+
+    Returns
+    ----------
+    written: Optional[dict]
+        意思決定 (当たりのクラスが無いか, 書き換えなくてよければそのまま)
+    """
+    number = positive_number(dataset)
+    if decision is None or decision.get("positive") is None or number is None:
+        return decision
+    label = str(dataset.info["classes"][number])
+    if str(decision["positive"]) == label:
+        return decision
+    written = {**decision, "positive": label}
+
+    return written
+'''
+
 # 分類: 交差エントロピーで学び, accuracy を記録
 CLASSIFICATION_STEP = '''
 
@@ -1222,6 +1350,8 @@ def save_trivial(
     """
     # 学習用の分割だけから決める最頻値 (同じ数なら番号の小さい方)
     split = "test" if "test" in dataset.frames else "valid"
+    # 相手がいつも返す答えは, データセットのクラスのまま書く. 推論の段階が,
+    # 推論パッケージのクラスとして読んで同じ相手と比べるため
     answer = int(torch.bincount(y_train).argmax())
     classes = dataset.info.get("classes") or []
     model = model.cpu().eval()
@@ -1230,8 +1360,8 @@ def save_trivial(
         output = feed(model, x)
     pred = output.argmax(dim=1)
     probability = nn.Softmax(dim=1)(output)
-    save_outcomes(experiment, split, pred, probability, y, classes)
-    save_decision(experiment, split, probability, y, classes, current,
+    save_outcomes(experiment, split, pred, probability, y, dataset)
+    save_decision(experiment, split, probability, y, dataset, current,
                   added)
 $column_decision    save_untested(experiment, split, current)
     rows = [{
@@ -1285,8 +1415,8 @@ $column_decision    save_untested(experiment, split, current)
     )
 
 
-# 当たりのクラス (問題の設定で決まっていなければ None. 整数で表せる値
-# (1.0 など) は整数の形の文字 (1) にする)
+# 当たりのクラス (データに書いてある値. 問題の設定で決まっていなければ
+# None. 整数で表せる値 (1.0 など) は整数の形の文字 (1) にする)
 POSITIVE_CLASS = $positive
 
 # 問題の損得から決めた, 当たりのクラスの確率の境目 (ML-Quest の
@@ -1309,7 +1439,7 @@ DECISION_UNIT = $unit
 
 def save_outcomes(
     experiment: Experiment, split: str, pred: torch.Tensor,
-    probability: torch.Tensor, y: torch.Tensor, classes: list
+    probability: torch.Tensor, y: torch.Tensor, dataset: Dataset
 ) -> None:
     """
     2 クラスで当たりのクラスが分かるとき, 正解と答えの組ごとの行の数を,
@@ -1330,8 +1460,8 @@ def save_outcomes(
         クラスごとの確率 (行の数, クラスの数)
     y: torch.Tensor
         正解のクラス番号
-    classes: list
-        データセットのクラス (番号の順)
+    dataset: Dataset
+        ML-EDA のデータセット (クラスの名前)
 
     Returns
     ----------
@@ -1339,16 +1469,15 @@ def save_outcomes(
     """
     # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書く (2 クラス
     # なのに当たりのクラスが無ければ, 書かない理由を train.log に)
-    names = class_names(classes)
+    names, number = written_names(dataset), positive_number(dataset)
     if POSITIVE_CLASS is None or len(names) != 2 or y.shape[0] == 0:
         return
-    if POSITIVE_CLASS not in names:
+    if number is None:
         experiment.logger.info(
             f"当たりのクラス {POSITIVE_CLASS} がクラス {names} に無いので, "
             "見逃しと空振りの表は書きません"
         )
         return
-    number = names.index(POSITIVE_CLASS)
 
     # 答え (境目があれば当たりのクラスの確率と境目で)
     actual = y == number
@@ -1361,7 +1490,8 @@ def save_outcomes(
                 f"{'以上' if THRESHOLD_INCLUSIVE else 'より大きい'}行を"
                 "当たりのクラスと答えた (問題の損得から決めた境目)")
 
-    # 正解と答えが当たりのクラスかの 4 つの組の数
+    # 正解と答えが当たりのクラスかの 4 つの組の数 (positive は問題の答えの
+    # まま. 表を読む側が, 今の問題と同じ当たりのクラスかを照らすため)
     row = {
         "rows": int(y.shape[0]), "hit": int((actual & chosen).sum()),
         "miss": int((actual & ~chosen).sum()),
@@ -1372,35 +1502,12 @@ def save_outcomes(
     save_evaluation(
         experiment, f"outcomes_{split}", [row], split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
-        f"({POSITIVE_CLASS}) について、正解と答えの組み合わせごとに数えた"
+        f"({names[number]}) について、正解と答えの組み合わせごとに数えた"
         f"行の数。{rule}。hit は正解も答えも当たりのクラス、miss は正解だけ"
         "が当たりのクラス (見逃し)、false_alarm は答えだけが当たりのクラス "
         "(空振り)、pass はどちらも当たりのクラスでない行。threshold は答え"
         "を決めた確率の境目 (無ければ null)。"
     )
-
-
-def class_names(classes: list) -> list[str]:
-    """
-    データセットのクラスを, 当たりのクラス (POSITIVE_CLASS) と比べる文字に
-    する関数
-
-    Parameters
-    ----------
-    classes: list
-        データセットのクラス (番号の順)
-
-    Returns
-    ----------
-    names: list[str]
-        クラスの文字 (整数で表せる値 (1.0 など) は整数の形の文字)
-    """
-    names = [
-        str(int(value)) if isinstance(value, float) and value.is_integer()
-        else str(value) for value in classes
-    ]
-
-    return names
 
 
 def act_rows(positive: torch.Tensor) -> torch.Tensor:
@@ -1456,7 +1563,7 @@ def decision_losses(act: torch.Tensor, actual: torch.Tensor) -> torch.Tensor:
 
 def save_decision(
     experiment: Experiment, split: str, probability: torch.Tensor,
-    y: torch.Tensor, classes: list, current: Optional[dict],
+    y: torch.Tensor, dataset: Dataset, current: Optional[dict],
     added: Optional[list] = None
 ) -> None:
     """
@@ -1479,8 +1586,8 @@ def save_decision(
         クラスごとの確率 (行の数, クラスの数)
     y: torch.Tensor
         正解のクラス番号
-    classes: list
-        データセットのクラス (番号の順)
+    dataset: Dataset
+        ML-EDA のデータセット (クラスの名前)
     current: Optional[dict]
         今のやり方 (分割ごとの選んだクラスの番号 splits と, 表に書く呼び方
         label)
@@ -1493,13 +1600,12 @@ def save_decision(
     None
     """
     # 損得と境目が決まり, 当たりのクラスがクラスにある場合だけ
-    names = class_names(classes)
+    number = positive_number(dataset)
     if (
-        DECISION_COSTS is None or THRESHOLD is None or len(names) != 2
-        or POSITIVE_CLASS not in names or y.shape[0] == 0
+        DECISION_COSTS is None or THRESHOLD is None or number is None
+        or y.shape[0] == 0
     ):
         return
-    number = names.index(POSITIVE_CLASS)
     actual = y == number
     model = decision_losses(act_rows(probability[:, number]), actual)
 
@@ -1932,7 +2038,7 @@ def payoff_values(
         data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
         frame = data.frame.reset_index(drop=True)
         payoffs = frame[PAYOFF_COLUMNS].apply(pd.to_numeric, errors="coerce")
-        target = target_values(frame, dataset.info.get("classes") or [])
+        target = target_values(frame, dataset)
         values = matched_current(dataset, split, frame, payoffs, target)
     except (OSError, KeyError, ValueError, TypeError) as error:
         experiment.logger.info(f"損得の列で損の差の表は書きません: {error}")
@@ -1976,8 +2082,7 @@ def payoff_losses(
 
 def save_column_decision(
     dataset: Dataset, experiment: Experiment, split: str,
-    probability: torch.Tensor, y: torch.Tensor, classes: list,
-    current: Optional[dict]
+    probability: torch.Tensor, y: torch.Tensor, current: Optional[dict]
 ) -> None:
     """
     損得を列の名前で書いた問題で, 損の差の表 (evaluations/decision_<分割>
@@ -2003,8 +2108,6 @@ def save_column_decision(
         クラスごとの確率 (行の数, クラスの数)
     y: torch.Tensor
         正解のクラス番号
-    classes: list
-        データセットのクラス (番号の順)
     current: Optional[dict]
         今のやり方 (分割ごとの選んだクラスの番号 splits と, 表に書く呼び方
         label)
@@ -2014,8 +2117,8 @@ def save_column_decision(
     None
     """
     # 2 クラスで当たりのクラスがクラスにあり, 損得の列の値が読める場合だけ
-    names = class_names(classes)
-    if len(names) != 2 or POSITIVE_CLASS not in names or y.shape[0] == 0:
+    number = positive_number(dataset)
+    if number is None or y.shape[0] == 0:
         return
     found = payoff_values(dataset, experiment, split)
     if found is None:
@@ -2024,7 +2127,6 @@ def save_column_decision(
     # 推論の段階が決める行 (損得が欠けておらず, 範囲の中の行)
     decision = {key: value for key, value in DECISION.items()
                 if key not in PAYOFF_LIMITS}
-    number = names.index(POSITIVE_CLASS)
     part = found.copy()
     part[f"p:{decision['positive']}"] = (
         probability[:, number].double().numpy()
@@ -2089,7 +2191,7 @@ def save_column_decision(
 # (ML-Inference の推論の段階が行動と損得を決める関数)
 PAYOFF_CALL = (
     "    save_column_decision(dataset, experiment, split, probability, y,\n"
-    "                         classes, current)\n"
+    "                         current)\n"
 )
 PAYOFF_IMPORTS = '''
 from ml_inference.decision import (
@@ -3332,7 +3434,8 @@ $compare
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
         target_scale=$target_scale, conclusion=CONCLUSION,
-        decision=DECISION, name=cfg.experiment.name$bundle_target$bundle_form
+        decision=$bundle_decision,
+        name=cfg.experiment.name$bundle_target$bundle_form
     )$decision_log
     check = info["check"]
     if check and check["recorded"] is None:
@@ -4056,7 +4159,7 @@ def training_script(
         # 当たりのクラスは, 入れたデータの確認と同じく 1 と 1.0 を同じ文字に
         positive = active_value(problem, f"{PART}.positive")
         threshold = outcome_threshold(inference["decision"])
-        body = Template(CLASSIFICATION_STEP).substitute(
+        body = POSITIVE_READING + Template(CLASSIFICATION_STEP).substitute(
             baseline=baseline, reported=call, no_test=no_test,
             positive=literal(None if positive in (None, "") else label_text(
                 number_or_text(str(positive))
@@ -4137,6 +4240,8 @@ def training_script(
         else "", predict_log=predict_log(problem),
         based_check=BASED_CHECK if based else "",
         process_write=process_write,
+        bundle_decision="bundle_decision(dataset, DECISION)" if task
+        == "classification" else "DECISION",
         # 推論パッケージにも正解の出どころを入れる (推論の結論が「その処理を
         # 超えられない」と出す)
         bundle_target=',\n        target=TASK["target"]' if process else "",

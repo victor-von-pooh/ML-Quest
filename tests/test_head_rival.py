@@ -456,7 +456,7 @@ def test_decision_has_head(tmp_path: Path) -> None:
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")
-    module, _, _, _, _ = head_inputs(tmp_path, torch)
+    module, _, dataset, _, _ = head_inputs(tmp_path, torch)
 
     # 見逃しの損 5, 空振りの損 1 で, 当たりのクラスは circle (番号 0)
     module.DECISION_COSTS = {"type": "triage", "miss_cost": 5.0,
@@ -467,8 +467,7 @@ def test_decision_has_head(tmp_path: Path) -> None:
     y = torch.tensor([0, 1, 1])
     rival = torch.tensor([[0.0, 3.0], [0.0, 3.0], [3.0, 0.0]])
     experiment = fake_experiment(tmp_path / "run")
-    module.save_decision(experiment, "test", probability, y,
-                         ["circle", "square"], None,
+    module.save_decision(experiment, "test", probability, y, dataset, None,
                          [("頭だけ", rival, "head")])
     rows = json.loads((tmp_path / "run" / "evaluations" /
                        "decision_test.json").read_text(
