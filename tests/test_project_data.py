@@ -189,6 +189,14 @@ def test_current_practice(tmp_path: Path) -> None:
     assert suggested["issue.kpi.current"] == [
         f"{found['baseline']['per_30_days']:.0f}"
     ]
+
+    # 指標を聞かない課題では, 損は求めても今の値の候補にしない (残って
+    # いる前の指標の単位も見ない)
+    for kind in ("build", "learn"):
+        found = inspect_data(answer(daily, "issue.kind", kind))
+        assert found["baseline"]["total"] > 0
+        assert "issue.kpi.current" not in {
+            s["id"] for s in found["suggestions"]}
     # 平均は ML-EDA と同じく, ウィンドウに値が 1 つでもあれば求める
     mean = answer(problem, "action.current", {"type": "mean", "periods": 7})
     assert inspect_data(mean)["baseline"]["rows"] == 4 * 39
