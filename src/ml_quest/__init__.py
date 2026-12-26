@@ -14,12 +14,12 @@ from ml_quest.data import (
     COPY_NAME, attach_data, inspect_data, inspect_key, prune_copies
 )
 from ml_quest.examples import EXAMPLES, example_problem, find_example
+from ml_quest.form import OWN
 from ml_quest.handoff import (
     BASED_COLUMN_MODEL_EXAMPLES, COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES,
     chain_of, column_model_applies, column_model_example,
-    decision_text, describe, handoff, model_answer_version, model_example,
-    origin_part,
-    problem_origin,
+    decision_text, describe, handoff, is_own, model_answer_version,
+    model_example, origin_part, problem_origin,
     project_of, recipe_decoding, recipe_model_example, stage_needs
 )
 from ml_quest.evaluation_names import (
@@ -39,16 +39,15 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     add_part, is_chained, merge_part, part_outputs, part_problem,
-    remove_part
+    passes_any, remove_part
 )
 from ml_quest.problem import (
     DATASET_EXCLUDED, DATASET_PART_EXCLUDED, FORMAT_VERSION, LEGACY_KEYS,
-    VERSION_EXCLUDED, active_value, answer, answer_version, content_kind_of,
-    count_unit,
-    dataset_answer_version, get_value, load_problem, metric_better,
-    metric_figures, metric_note, metric_range, metric_recorded,
-    new_problem,
-    questions, read_columns, save_problem, section_titles, upgrade_problem
+    PART_SETTLED, VERSION_EXCLUDED, active_value, answer, answer_version,
+    content_kind_of, count_unit, dataset_answer_version, get_value,
+    load_problem, metric_better, metric_figures, metric_note, metric_range,
+    metric_recorded, new_problem, questions, read_columns, save_problem,
+    section_titles, upgrade_problem
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASELINE_TYPES, COORDINATE_FRAMES,
@@ -102,8 +101,8 @@ __all__ = [
     "METRIC_EXTRA_NOTES", "METRIC_EXTRA_RANGES", "METRIC_NAMES",
     "METRIC_SHARED_NOTES",
     "METRICS", "MODEL_EXAMPLES", "OUTPUT_NAMES",
-    "OUTPUTS",
-    "PART", "PART_TYPES",
+    "OUTPUTS", "OWN",
+    "PART", "PART_SETTLED", "PART_TYPES",
     "PRICE_ASSIGNED", "QUESTIONS", "REPOSITORY_FOLDER",
     "ROLE_NAMES", "ROLES", "SCOPE_NAMES", "SECTIONS", "SENSITIVITY_FIELDS",
     "SKELETON_TYPES", "SPLITS", "TARGET_KINDS", "TARGET_SOURCES",
@@ -119,7 +118,7 @@ __all__ = [
     "decision_sensitivity", "decision_text", "decision_threshold",
     "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
-    "is_audio_target", "is_chained", "is_items_part", "is_ready",
+    "is_audio_target", "is_chained", "is_items_part", "is_own", "is_ready",
     "is_segments_target", "is_text_target",
     "list_repository_problems",
     "load_problem",
@@ -129,7 +128,7 @@ __all__ = [
     "model_answer_version", "model_contract", "model_example",
     "negate", "new_problem", "open_errors",
     "origin_part", "part_outputs", "part_problem", "part_type",
-    "part_types", "problem_origin",
+    "part_types", "passes_any", "problem_origin",
     "project_error", "project_finding", "project_of", "prune_copies",
     "question_table", "questions",
     "rank_encoding", "read_columns", "read_repository_problem",

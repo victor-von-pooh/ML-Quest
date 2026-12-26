@@ -1,9 +1,10 @@
 import copy
 from typing import Any, Optional
 
+from ml_quest.form import AXES, TEMPLATES, matched_values, own_words
 from ml_quest.parts import part_index, part_problem, parts_of
 from ml_quest.problem import (
-    PART_TYPE, answer, form_allows, get_value, upgrade_problem
+    KEEPS_KEY, PART_TYPE, answer, form_allows, get_value, upgrade_problem
 )
 from ml_quest.questions import (
     COLLECTS, METHODS, OUTPUTS, PART, ROLES, TARGET_KINDS,
@@ -221,6 +222,47 @@ def type_fits(problem: dict, index: int, item: dict) -> bool:
     return fits
 
 
+def without_unfit_keeps(problem: dict, index: int, item: dict) -> dict:
+    """
+    手元に残したいものが, 型の雛形と合わなければ消した問題の設定を返す関数
+
+    ほかの部品に答える前に型を選び直した人のため. 消すと, 型の役割から
+    補う. 自分の言葉で書いた答えと, ほかの部品にも答えた後の答えは, 合わなく
+    ても消さない (確認が, 雛形が使わない値を伝える)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (元は変えない)
+    index: int
+        段の番号
+    item: dict
+        PART_TYPES の 1 つ
+
+    Returns
+    ----------
+    updated: dict
+        問題の設定 (消さないときはそのまま)
+    """
+    # 書いた課題の形として残す答え
+    projected = part_problem(problem, index)
+    keeps = get_value(projected, KEEPS_KEY)
+    others = [axis for axis in AXES
+              if axis != "keeps" and get_value(projected, f"{PART}.{axis}")]
+    if others or own_words("keeps", keeps):
+        return problem
+
+    # 型の役割と正解の種類の雛形
+    rows = [row for row in TEMPLATES
+            if row["role"] == item["answers"].get("role")
+            and row["kind"] == item["answers"].get("target.kind")]
+    if not keeps or any(matched_values(row, "keeps", keeps) for row in rows):
+        return problem
+    updated = answer(problem, f"ml.parts.{index}.keeps", None)
+
+    return updated
+
+
 def with_type_answers(problem: dict, index: int, item: dict) -> dict:
     """
     型の答えを順に入れた問題の設定を返す関数
@@ -252,7 +294,8 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
     段に型を入れて, 新しい問題の設定を返す関数
 
     型の答えを順に入れ, 段の中の type に型の値を書く. 型が答えを入れない
-    問いの答えは消さない. None は型を外して 1 つずつ答える形にする
+    問いの答えは消さない (型の雛形と合わない, 手元に残したいものは除く).
+    None は型を外して 1 つずつ答える形にする
     (答えは変えない). 元は変えない
 
     Parameters
@@ -298,7 +341,9 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
         )
 
     # 型の答えを順に入れてから型の値
-    updated = with_type_answers(problem, index, TYPES_BY_VALUE[value])
+    item = TYPES_BY_VALUE[value]
+    updated = without_unfit_keeps(problem, index, item)
+    updated = with_type_answers(updated, index, item)
     updated = with_type(updated, index, value)
 
     return updated

@@ -1,6 +1,8 @@
 import copy
 from typing import Any, Optional, Union
 
+from ml_quest.form import OWN
+
 # 段が 2 つ以上の問題で, 段の中に置く項目 (段が 1 つなら上に置く)
 PART_SECTIONS = ("data", "information", "project")
 
@@ -12,6 +14,10 @@ FINAL_ONLY = ("current", "basis")
 
 # 最後でない段の比べる相手を書く, 段の中の項目 (取り出すと action.current)
 PART_CURRENT = "current"
+
+# 段のつなぎを書く, 段の中の項目 (前の段の出力の列をこの段の列に入れる from
+# と, 表の列に限らずほかの段から受け取るもの uses)
+PART_LINKS = ("from", "uses")
 
 # 段の名前の無い段に付ける名前の形
 DEFAULT_NAME = "{number} 段目"
@@ -181,7 +187,8 @@ def part_problem(problem: dict, part: Union[str, int]) -> dict:
     chosen = copy.deepcopy(parts_of(problem)[index])
     if not isinstance(chosen, dict):
         chosen = {}
-    chosen.pop("from", None)
+    for key in PART_LINKS:
+        chosen.pop(key, None)
     current = chosen.pop(PART_CURRENT, None)
     for key in PART_SECTIONS:
         projected.pop(key, None)
@@ -271,7 +278,7 @@ def merge_part(
     chosen = copy.deepcopy(parts_of(projected)[0]) if parts_of(
         projected
     ) else {}
-    for key in ("id", "from"):
+    for key in ("id", *PART_LINKS):
         chosen.pop(key, None)
         if isinstance(original, dict) and key in original:
             chosen[key] = copy.deepcopy(original[key])
@@ -289,7 +296,8 @@ def merge_part(
     current = source.get(PART_CURRENT) if isinstance(source, dict) else None
     if current is not None:
         chosen[PART_CURRENT] = copy.deepcopy(current)
-    ordered = {key: chosen[key] for key in ("id", "from") if key in chosen}
+    ordered = {key: chosen[key] for key in ("id", *PART_LINKS)
+               if key in chosen}
     merged["ml"]["parts"][index] = {**ordered, **chosen}
 
     # 課題に 1 つの答えは最後の段からだけ (最終の答えの段の名前は元のまま)
@@ -315,6 +323,150 @@ def merge_part(
     return merged
 
 
+def is_own_part(problem: Any, index: int) -> bool:
+    """
+    段の雛形が「合う雛形は無い」かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    own: bool
+        合う雛形が無いと答えた段か
+    """
+    # 段の中の役割の答え
+    part = parts_of(problem)[index]
+    own = isinstance(part, dict) and part.get("role") == OWN
+
+    return own
+
+
+def passes_any(problem: Any) -> bool:
+    """
+    段の間で, 表の列に限らず何でも渡せる問題かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+
+    Returns
+    ----------
+    passes: bool
+        合う雛形の無い段があるか, ほかの段から受け取るもの (uses) を書いた
+        段があるか
+    """
+    # 全ての段に雛形がある問題は, 学習のスクリプトが読む列のつなぎだけ
+    parts = parts_of(problem)
+    passes = any(
+        is_own_part(problem, index)
+        or (isinstance(parts[index], dict) and bool(parts[index].get("uses")))
+        for index in range(len(parts))
+    )
+
+    return passes
+
+
+def is_undecided_part(problem: Any, index: int) -> bool:
+    """
+    雛形をまだ決めていない段かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    undecided: bool
+        役割の答えが空か
+    """
+    part = parts_of(problem)[index]
+    undecided = isinstance(part, dict) and not part.get("role")
+
+    return undecided
+
+
+def links_of(problem: Any, index: int, name: str) -> list[dict]:
+    """
+    段のつなぎの答えのうち, 読めるものを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+    name: str
+        つなぎの種類 (from か uses)
+
+    Returns
+    ----------
+    links: list[dict]
+        辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合う雛形の
+        無い段は出力の列も, 前の段の出力を入れる列も無いので, その段の from
+        と, その段を指す from は残っていても除く (雛形に戻せば読む)
+    """
+    # 読まない答えも消さずに残し, 雛形を選び直せば戻る形
+    part = parts_of(problem)[index]
+    given = part.get(name) if isinstance(part, dict) else None
+    if not isinstance(given, list) or (
+        name == "from" and is_own_part(problem, index)
+    ):
+        return []
+    links = [link for link in given if isinstance(link, dict)]
+    if name == "from":
+        own = [part_name(problem, other)
+               for other in range(len(parts_of(problem)))
+               if is_own_part(problem, other)]
+        links = [link for link in links
+                 if str(link.get("part")).strip() not in own]
+
+    return links
+
+
+def links_columns(problem: Any, index: int) -> bool:
+    """
+    段で, 前の段の出力の列とのつなぎ (from) を問うかを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    linked: bool
+        つなぎを問うなら真. 対象は, 2 段目からの, 雛形のある段. 何でも渡せる
+        問題と, この段か後ろの段の雛形をまだ決めていないときは, 前の段に
+        出力の列があるか, つなぎの答えが残っている段に限る
+    """
+    # 雛形の無い段は列でなく, 受け取るもの (uses) で答える
+    if index == 0 or is_own_part(problem, index):
+        return False
+
+    # 前の段を替えて合わなくなったつなぎは, 直せるように問い続ける. つなげる
+    # 列が無いのに必須で問うと, 雛形を決める前の段で止まる. 後ろの段が
+    # 決まっていないうちも, 何でも渡せる問題になりうるので問わない
+    linked = bool(link_choices(problem, index)
+                  or links_of(problem, index, "from")) or not (
+        passes_any(problem)
+        or any(is_undecided_part(problem, later)
+               for later in range(index, len(parts_of(problem))))
+    )
+
+    return linked
+
+
 def linked_columns(problem: Any, index: int) -> list[str]:
     """
     段のつなぎで, 前の段の出力を入れるこの段の列を返す関数
@@ -337,15 +489,15 @@ def linked_columns(problem: Any, index: int) -> list[str]:
     """
     # 手で崩したつなぎと列の名前は除く
     part = parts_of(problem)[index]
-    links = part.get("from") if isinstance(part, dict) and index else None
+    links = links_of(problem, index, "from") if index else []
     information = part.get("information") if isinstance(part, dict) else None
     given = (information.get("columns") if isinstance(information, dict)
              else None)
     usable = given if isinstance(given, list) and given else None
     own = part_outputs(problem, index)
     columns: list[str] = []
-    for link in links if isinstance(links, list) else []:
-        name = link.get("column") if isinstance(link, dict) else None
+    for link in links:
+        name = link.get("column")
         if not isinstance(name, str) or not name.strip():
             continue
         name = name.strip()
@@ -448,8 +600,8 @@ def add_part(problem: dict, name: str) -> dict:
     ValueError
         名前が空か, 既にある名前の場合と, 役割がまだ無い場合
     """
-    # 名前の確認 (前後の空白は除く)
-    name = name.strip() if isinstance(name, str) else ""
+    # 名前の確認 (空白は名前を替えるときと同じくそろえる)
+    name = " ".join(name.split()) if isinstance(name, str) else ""
     if not name:
         raise ValueError("段の名前を書いてください。")
     count = len(parts_of(problem))
@@ -519,15 +671,17 @@ def remove_part(problem: dict, part: Union[str, int]) -> dict:
 
     # 消した段を指すつなぎと, 最終の答えの段の名前
     for item in parts:
-        links = item.get("from") if isinstance(item, dict) else None
-        if isinstance(links, list):
+        for key in PART_LINKS:
+            links = item.get(key) if isinstance(item, dict) else None
+            if not isinstance(links, list):
+                continue
             kept = [link for link in links if not (
                 isinstance(link, dict) and link.get("part") == name
             )]
             if kept:
-                item["from"] = kept
+                item[key] = kept
             else:
-                item.pop("from")
+                item.pop(key)
     action = updated.get("action")
     if isinstance(action, dict) and action.get("part") == name:
         action.pop("part")
@@ -548,7 +702,8 @@ def remove_part(problem: dict, part: Union[str, int]) -> dict:
         for key in PART_SECTIONS:
             if key in parts[0]:
                 updated[key] = parts[0].pop(key)
-        parts[0].pop("from", None)
+        for key in PART_LINKS:
+            parts[0].pop(key, None)
         if parts[0].get("id") == DEFAULT_NAME.format(number=1):
             parts[0].pop("id")
         if isinstance(action, dict):
@@ -694,9 +849,12 @@ def part_outputs(problem: Any, index: int) -> list[str]:
     ----------
     outputs: list[str]
         目的変数とまとめて予測する列 (target.column と target.extra.
-        文字でない値は除く)
+        文字でない値は除く). 合う雛形の無い段は, 前に選んだ雛形の答えが
+        残っていても空
     """
     # 列の名前の決まる出力 (列の予測) だけ
+    if is_own_part(problem, index):
+        return []
     part = parts_of(problem)[index]
     target = part.get("target") if isinstance(part, dict) else None
     target = target if isinstance(target, dict) else {}

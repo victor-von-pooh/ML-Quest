@@ -419,6 +419,31 @@ def test_human_labels_are_kept() -> None:
     assert get_value(problem, key) == "human"
 
 
+@pytest.mark.parametrize("data, material, unused", [
+    ({"loader": "image_folder"}, "table", "表"),
+    ({"loader": "audio_folder"}, "text", "テキスト"),
+    ({"options": {"text_column": "要望"}}, "image", "画像"),
+])
+def test_unused_material_follows_data(
+    data: dict, material: str, unused: str
+) -> None:
+    """
+    材料を 2 種類選んだとき, 雛形が使わないと伝えるのは, 入れたデータでない
+    ほうの材料
+    """
+    problem = example_problem("解約の引き止め")
+    for name, value in data.items():
+        set_value(problem, f"data.{name}", value)
+    read = {"表": "image", "テキスト": "wave", "画像": "text"}[unused]
+    for axis, value in (("keeps", ["answers"]),
+                        ("materials", [read, material]),
+                        ("shapes", ["class"]), ("clues", ["labels"])):
+        problem = answer(problem, f"{PART}.{axis}", value)
+    found = [item["message"] for item in check(problem)
+             if item["id"] == ROLE]
+    assert len(found) == 1 and f"材料の「{unused}」を使いません" in found[0]
+
+
 def test_policy_drops_logged_collect() -> None:
     """
     効果の見積もりから方策に直すと, 記録から集めるという答えは残らない
@@ -613,6 +638,56 @@ def test_types_follow_form() -> None:
     assert part_types(own, 0) == []
     with pytest.raises(ValueError, match="答えと合いません"):
         apply_type(own, 0, "classification")
+
+
+def test_type_replaces_unfit_keeps() -> None:
+    """
+    手元に残したいものだけに答えた後で型を選ぶと, 合わない答えは型の役割の
+    ものに替わり, 合う答えは残る
+    """
+    for kept, left in (("scene", None), ("answers", ["answers"]),
+                       ("model", ["model"])):
+        problem = apply_type(shaped_problem(kept), 0, "classification")
+        assert get_value(problem, f"{PART}.keeps") == left
+        assert get_value(problem, ROLE) == "predict"
+        assert not [item for item in check(problem)
+                    if item["id"] in (ROLE, f"{PART}.keeps")]
+
+
+def test_type_never_drops_written_form() -> None:
+    """
+    型を選んでも, 自分の言葉で書いた手元に残したいものと, ほかの部品にも
+    答えた後の手元に残したいものは消さない. 雛形が使わない値は確認が伝える
+    """
+    # 自分の言葉 (選択肢の値と混ざっていても)
+    for kept in (["話者ごとの潜在空間"], ["scene", "話者ごとの潜在空間"]):
+        problem = answer(shaped_problem(), f"{PART}.keeps", kept)
+        problem = apply_type(problem, 0, "classification")
+        assert get_value(problem, f"{PART}.keeps") == kept
+
+    # ほかの部品にも答えた後
+    for name, value in (("materials", "table"), ("shapes", "class"),
+                        ("clues", "labels")):
+        problem = answer(shaped_problem("work"), f"{PART}.{name}", [value])
+        problem = apply_type(problem, 0, "classification")
+        assert get_value(problem, f"{PART}.keeps") == ["work"]
+        assert [item["level"] for item in check(problem)
+                if item["id"] in (ROLE, f"{PART}.keeps")]
+
+
+def test_unanswered_keeps_is_not_told_unused() -> None:
+    """
+    型の役割から補った手元に残したいものは, 使う人の答えではないので, 雛形が
+    使わないとは伝えない. 自分で選んだ手がかりは伝える
+    """
+    typed = apply_type(shaped_problem(), 0, "uplift")
+    problem = answer(typed, f"{PART}.shapes", ["order"])
+    assert get_value(problem, f"{PART}.keeps") is None
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+    problem = answer(typed, f"{PART}.clues", ["reward"])
+    told = [item["message"] for item in check(problem)
+            if item["id"] == ROLE]
+    assert len(told) == 1 and "手元に残したいもの" not in told[0]
 
 
 def test_second_part_settles_by_itself() -> None:
