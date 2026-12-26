@@ -17,8 +17,7 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
-    LEGACY_KEYS,
-    PART_TYPE,
+    LEGACY_KEYS, PART_SETTLED, PART_TYPE,
     active_value, applies, choice_fits, closed, content_kind_of,
     form_values, get_value,
     input_fits, input_kind_of, is_answered, is_part_item, metric_range,
@@ -241,11 +240,12 @@ RECORD_KEYS = (
     "origin_part", "theme", "data", "project", "action.part", "ml.parts"
 )
 
-# 段の中の, 問いでない項目 (型, 段の名前, つなぎ, 最後でない段の比べる
-# 相手, 古い問題の設定に残った既製のモデルの答え, 段に分けた問題で段の
-# 中に置く記録)
+# 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後
+# でない段の比べる相手, 古い問題の設定に残った既製のモデルの答え, 段に分けた
+# 問題で段の中に置く記録)
 PART_RECORD_KEYS = (
-    PART_TYPE, "id", "from", "current", "ready", "data", "project"
+    PART_TYPE, PART_SETTLED, "id", "from", "current", "ready", "data",
+    "project"
 )
 
 # 問題の上の, 知っている項目の場所 (問いと, 問いでない項目と, バージョン 1

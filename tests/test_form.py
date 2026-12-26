@@ -19,7 +19,7 @@ from ml_quest.form import (
     near_templates, uncovered
 )
 from ml_quest.problem import (
-    answer_version, dataset_answer_version, set_value
+    PART_SETTLED, answer_version, dataset_answer_version, set_value
 )
 from ml_quest.questions import (
     BY_ID, CHOICES_KEYS, COLLECTS, OUTPUTS, PART, ROLES, TARGET_KINDS,
@@ -341,6 +341,57 @@ def test_old_role_without_template_is_kept(case: tuple) -> None:
         choice["value"] for choice in by_id(problem)[ROLE]["choices"]
     ]
     assert not [item for item in check(problem) if item["id"] == ROLE]
+
+
+@pytest.mark.parametrize("extra", [
+    ("clues", ["labels", "prior"]), ("traits", ["conditioned"])
+])
+def test_old_role_survives_answers_one_by_one(extra: tuple) -> None:
+    """
+    前からの問題の役割は, 部品に 1 つずつ答えて一度 1 つに決まり, その後の
+    答えで決まらなくなっても, 選べるうちは消さない
+    """
+    problem = example_problem("解約の引き止め")
+    for axis, value in (("keeps", ["answers"]), ("shapes", ["class"]),
+                        ("clues", ["labels"]), extra):
+        problem = answer(problem, f"{PART}.{axis}", value)
+        assert get_value(problem, ROLE) == "predict"
+        assert handoff(problem)["training"]["metric"] is not None
+
+
+def test_chosen_role_is_not_automatic() -> None:
+    """
+    自動で入れた役割を自分で選び直すと, 決まらなくなっても残る. 自動で
+    入れたことの記録は, 答えのバージョンと確認に出さない
+    """
+    problem = shaped_problem("answers", "table", "class", "labels")
+    chosen = answer(problem, ROLE, "predict")
+    assert get_value(problem, f"{PART}.{PART_SETTLED}") == "predict"
+    assert get_value(chosen, f"{PART}.{PART_SETTLED}") is None
+    assert answer_version(problem) == answer_version(chosen)
+    assert dataset_answer_version(problem) == dataset_answer_version(chosen)
+    assert check(problem) == check(chosen)
+
+    more = {name: answer(item, f"{PART}.clues", ["labels", "prior"])
+            for name, item in (("auto", problem), ("chosen", chosen))}
+    assert get_value(more["auto"], ROLE) is None
+    assert get_value(more["chosen"], ROLE) == "predict"
+
+
+@pytest.mark.parametrize("shape", ["located", "class", "value", "text"])
+def test_two_contents_do_not_settle(shape: str) -> None:
+    """
+    文と画像の両方を受け取る課題には, 中身のデータを 1 種類だけ読む雛形を
+    自動で入れず, 使わない材料を選択肢に添える
+    """
+    problem = answer(shaped_problem("answers", None, None, "labels"),
+                     f"{PART}.materials", ["text", "image"])
+    problem = answer(problem, f"{PART}.shapes", [shape])
+    assert get_value(problem, ROLE) is None
+    role = next(item for item in questions(problem) if item["id"] == ROLE)
+    notes = {choice["value"]: choice.get("note")
+             for choice in role["choices"]}
+    assert "材料の" in notes["predict"]
 
 
 def test_image_input_does_not_settle_generation() -> None:

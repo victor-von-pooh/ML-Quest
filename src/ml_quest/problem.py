@@ -836,7 +836,7 @@ def settled_role(problem: dict) -> Optional[str]:
     return role
 
 
-def settle_form(problem: dict, before: dict) -> None:
+def settle_form(problem: dict, chosen: bool) -> None:
     """
     課題の形の答えを変えた後に, 雛形に渡す細かい答えをそろえる関数
 
@@ -849,29 +849,34 @@ def settle_form(problem: dict, before: dict) -> None:
     ----------
     problem: dict
         答えを入れた後の問題の設定 (書き換える)
-    before: dict
-        答えを入れる前の問題の設定
+    chosen: bool
+        役割そのものに答えた後か (自分で選んだ役割として残す)
 
     Returns
     ----------
     None
     """
-    # 答えから決まっていた役割は, 決まらなくなったら消す (答えを空に戻した
-    # ときも. 答える順で結果を変えないため). 自分で選んだ役割は, 選べなく
-    # なったときだけ消す
+    # 自動で入れた役割は, 答えから決まらなくなったら消す (答えを空に戻した
+    # ときも. 答える順で結果を変えないため). 自分で選んだ役割と, 前からの
+    # 問題の役割は, 選べなくなったときだけ消す
     key = f"{PART}.role"
-    role = get_value(problem, key)
+    part = next(iter(parts_of(problem)), {})
+    role = part.get("role")
     settled = settled_role(problem)
     values = form_values(problem, key)
+    automatic = part.pop(PART_SETTLED, None) == role and not chosen
     if role is not None and (
-        (role == settled_role(before) and role != settled)
+        (automatic and role != settled)
         or (values is not None and role not in values)
     ):
         set_value(problem, key, None)
         role = None
     if role is None and settled is not None:
         role = settled
+        automatic = True
         set_value(problem, key, role)
+    if automatic and role is not None:
+        part[PART_SETTLED] = role
     if role in (None, OWN):
         return
 
@@ -2234,7 +2239,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
     if key in FORM_KEYS:
-        settle_form(updated, problem)
+        settle_form(updated, chosen=key == f"{PART}.role")
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
     stale = updated.get("evaluation")
@@ -2676,6 +2681,10 @@ VERSION_EXCLUDED = (
 # 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)
 PART_TYPE = "type"
 
+# 部品の答えから自動で入れた役割を残す段の中の項目 (同じく問いでなく, 全ての
+# 答えのバージョンから除く. 役割の答えと違えば, 後から選び直した役割)
+PART_SETTLED = "settled"
+
 
 # データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
 # データセットを作るときに読まない答え (課題, 打ち手, 意思決定と損得,
@@ -2836,7 +2845,7 @@ def version_without(
         for key in excluded:
             if key.split(".")[0] in PART_SECTIONS:
                 remove_value(part, key.split("."))
-        for key in (PART_TYPE, *part_excluded):
+        for key in (PART_TYPE, PART_SETTLED, *part_excluded):
             remove_value(part, key.split("."))
         # 役割から決まる, 手元に残したいもの (役割だけに答えた問題と同じ
         # バージョンに)
