@@ -372,6 +372,28 @@ def passes_any(problem: Any) -> bool:
     return passes
 
 
+def is_undecided_part(problem: Any, index: int) -> bool:
+    """
+    雛形をまだ決めていない段かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    undecided: bool
+        役割の答えが空か
+    """
+    part = parts_of(problem)[index]
+    undecided = isinstance(part, dict) and not part.get("role")
+
+    return undecided
+
+
 def links_of(problem: Any, index: int, name: str) -> list[dict]:
     """
     段のつなぎの答えのうち, 読めるものを返す関数
@@ -389,8 +411,8 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
     ----------
     links: list[dict]
         辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合う雛形の
-        無い段は前の段の出力を入れる列が無いので, from は残っていても空
-        (雛形に戻せば読む)
+        無い段は出力の列も, 前の段の出力を入れる列も無いので, その段の from
+        と, その段を指す from は残っていても除く (雛形に戻せば読む)
     """
     # 読まない答えも消さずに残し, 雛形を選び直せば戻る形
     part = parts_of(problem)[index]
@@ -400,6 +422,12 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
     ):
         return []
     links = [link for link in given if isinstance(link, dict)]
+    if name == "from":
+        own = [part_name(problem, other)
+               for other in range(len(parts_of(problem)))
+               if is_own_part(problem, other)]
+        links = [link for link in links
+                 if str(link.get("part")).strip() not in own]
 
     return links
 
@@ -418,17 +446,20 @@ def links_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     linked: bool
-        つなぎを問うなら真. 対象は 2 段目からの段. 何でも渡せる問題では,
-        そのうち雛形があり, 前の段に出力の列があるか, つなぎの答えが残って
-        いる段に限る
+        つなぎを問うなら真. 対象は, 2 段目からの, 雛形のある段. 何でも渡せる
+        問題と, 雛形をまだ決めていない段では, 前の段に出力の列があるか,
+        つなぎの答えが残っている段に限る
     """
-    # 雛形の無い段は列でなく, 受け取るもの (uses) で答える. 前の段を替えて
-    # 合わなくなったつなぎは, 直せるように問い続ける
-    linked = index > 0 and (not passes_any(problem) or (
-        not is_own_part(problem, index)
-        and bool(link_choices(problem, index)
-                 or links_of(problem, index, "from"))
-    ))
+    # 雛形の無い段は列でなく, 受け取るもの (uses) で答える
+    if index == 0 or is_own_part(problem, index):
+        return False
+
+    # 前の段を替えて合わなくなったつなぎは, 直せるように問い続ける. つなげる
+    # 列が無いのに必須で問うと, 雛形を決める前の段で止まる
+    linked = bool(link_choices(problem, index)
+                  or links_of(problem, index, "from")) or not (
+        passes_any(problem) or is_undecided_part(problem, index)
+    )
 
     return linked
 

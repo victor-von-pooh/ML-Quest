@@ -7,10 +7,11 @@ import pytest
 
 from ml_quest import (
     add_part, answer, chain_of, check, dataset_answer_version, describe,
-    get_value, handoff, part_outputs, part_problem, project_finding,
-    questions, remove_part, stage_needs
+    example_problem, get_value, handoff, part_outputs, part_problem,
+    project_finding, questions, remove_part, stage_needs
 )
 from ml_quest.form import OWN
+from ml_quest.parts import links_of
 from ml_quest.problem import set_value
 from test_form import UNIQUE, shaped_problem
 from test_parts import umbrella_problem
@@ -279,23 +280,52 @@ def test_columns_answered_first_do_not_block() -> None:
 def test_own_part_has_no_output_columns() -> None:
     """
     雛形のある段を合う雛形の無い段に替えると出力の列は無くなり, 後ろの段の
-    合わなくなったつなぎは直せるように問い続ける
+    つなぎは読まずに, 受け取るもので答える. 雛形に戻せばつなぎも戻る
     """
     original = umbrella_problem()
     problem = answer(original, "ml.parts.0.role", OWN)
     assert part_outputs(problem, 0) == []
-    assert "ml.parts.1.from" in link_ids(problem)
-    assert "ml.parts.1.from" in errors_of(problem)
-    assert "ml.parts.0.role" not in errors_of(problem)
-
-    # つなぎを消せば, 受け取るもので答える
-    problem = answer(problem, "ml.parts.1.from", None)
+    assert "ml.parts.1.from" not in link_ids(problem)
     assert asked_links(problem) == ["ml.parts.1.uses"]
+    assert not {"ml.parts.1.from", "ml.parts.0.role"} & set(
+        errors_of(problem)
+    )
+    assert links_of(problem, 1, "from") == []
+    kept = answer(problem, "ml.parts.0.keeps", ["representation"])
+    assert chain_of(kept)["parts"][1]["inputs"] == []
 
     # 雛形に戻せば元の答えに戻る
-    back = answer(answer(original, "ml.parts.0.role", OWN),
-                  "ml.parts.0.role", "predict")
+    back = answer(problem, "ml.parts.0.role", "predict")
     assert part_outputs(back, 0) == part_outputs(original, 0)
+    assert links_of(back, 1, "from") == links_of(original, 1, "from") != []
+
+
+def test_added_part_waits_for_its_template() -> None:
+    """
+    表の列を予測しない段の後ろに段を足しても, 足した段の雛形を決めるまでは
+    エラーにせず, つなげる列の無いつなぎも問わない. 雛形に決まれば伝える
+    """
+    problem = add_part(
+        example_problem("クーポンを配る相手 (効果の見積もり)"), "配る文面"
+    )
+    keys = {"ml.parts.0.role", "ml.parts.1.from"}
+    assert not keys & set(errors_of(problem))
+    assert link_ids(problem) == {}
+    decided = answer(problem, "ml.parts.1.role", "predict")
+    assert keys <= set(errors_of(decided))
+    assert link_ids(decided) == {"ml.parts.1.from": True}
+    decided = answer(problem, "ml.parts.1.role", OWN)
+    assert not keys & set(errors_of(decided))
+    assert asked_links(decided) == ["ml.parts.1.uses"]
+
+
+def test_column_link_is_asked_in_free_problem() -> None:
+    """
+    何でも渡せる問題でも, つなげる列のある段にはつなぎを流れで聞く
+    """
+    problem = answer(last_own_problem(), "ml.parts.1.from", None)
+    assert asked_links(problem) == ["ml.parts.1.from", "ml.parts.1.uses",
+                                    "ml.parts.2.uses"]
 
 
 def test_linked_part_is_still_checked() -> None:
