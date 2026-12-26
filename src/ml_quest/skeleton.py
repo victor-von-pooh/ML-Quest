@@ -44,7 +44,8 @@ from ml_quest.group_skeleton import (
     group_script
 )
 from ml_quest.handoff import (
-    BASED_METHODS, COLUMN_QUANTILES, LOSS_MONITORED, build_stages, describe,
+    ARRAY_KIND, ARRAY_MONITOR_NOTE, BASED_METHODS, COLUMN_QUANTILES,
+    LOSS_MONITORED, build_stages, describe,
     export_stages, is_column_distribution, is_own, target_count
 )
 from ml_quest.bridge import origin_of, recipe_features, recipe_from
@@ -4253,8 +4254,8 @@ DECISION_LOG = (
     "ました\"\n    )"
 )
 
-# 学習の記録の入力の文 (表と時系列は学習に使う列, 画像, 文, 音声, 点群は
-# 1 件の形)
+# 学習の記録の入力の文 (表と時系列は学習に使う列, 画像, 文, 音声, 点群,
+# 数値の配列は 1 件の形)
 INPUTS_LOG = {
     None: ('学習に使う列 "\n        f"{len(dataset.features)}: '
            '{dataset.features}'),
@@ -4266,10 +4267,12 @@ INPUTS_LOG = {
               'f"{tuple(x_train.shape[1:])}'),
     "pointcloud": ('1 件の点群の形 (点の数, 3): "\n        '
                    'f"{tuple(x_train.shape[1:])}'),
+    "array": ('1 件の配列の形 (チャンネル, 空間...): "\n        '
+              'f"{tuple(x_train.shape[1:])}'),
 }
 
-# README のデータの分析の, 画像, 文, 音声, 点群で学ぶもの (表の列でなく
-# 1 件の中身)
+# README のデータの分析の, 画像, 文, 音声, 点群, 数値の配列で学ぶもの (表の
+# 列でなく 1 件の中身)
 CONTENT_DATA = {
     "image": ("学ぶのは 1 件の画像の中身で, 読み込みが作る表の列 (`path`, "
               "`width`, `height` など) は学習に使わない. 画像の大きさがそろ"
@@ -4304,6 +4307,11 @@ CONTENT_DATA = {
                    "sample_points, points: 1024}, {op: normalize_cloud}]`. "
                    "`normalize_cloud` は中心を原点にし大きさをそろえる. そろ"
                    "わないまま ML-EDA は書き出さない)"),
+    "array": ("学ぶのは 1 件の配列の中身で, 読み込みが作る表の列 (`path`, "
+              "`min`, `max` など) は学習に使わない. レシピの 1 件ごとの"
+              "前処理 (`item_steps`) の `standardize_array` で, チャンネル"
+              "ごとに学習用の平均と標準偏差で標準化する. 件ごとに大きさが"
+              "違う配列は, 切り出すか間引いてそろえてから保存し直す"),
 }
 
 # 既製の重みを元に学ぶときだけ, README のデータの分析と入力の形の案内に
@@ -4357,6 +4365,10 @@ CONTENT_INPUTS = {
                    "`model_inputs(<データセット>)` の `inputs` の `shape` と "
                    "`dtype`). 点群は `[None, 点の数, 3]` の float32 (点ごとの"
                    "座標. 学習に使う列の数ではない)"),
+    "array": ("入力の形は書き出したデータセットから決まる (ML-EDA の "
+              "`model_inputs(<データセット>)` の `inputs` の `shape` と "
+              "`dtype`). 数値の配列は `[None, チャンネル, 空間の大きさ...]` "
+              "の float32 (チャンネルごとに標準化した値)"),
 }
 
 # 結果の良し悪しの判定の表に列ごとに比べる指標の画面の名前 (ML-Quest の
@@ -5190,7 +5202,10 @@ def position_lines(problem: dict, metric: str, indent: str) -> str:
     return lines
 
 
-def metric_constants(metric: Optional[str]) -> str:
+def metric_constants(
+    metric: Optional[str], place: str = "正解の列ごとに",
+    unit: str = "行ごとの"
+) -> str:
     """
     学習のスクリプトに書く, 列ごとに比べる指標の定数の行を作る関数
 
@@ -5198,6 +5213,11 @@ def metric_constants(metric: Optional[str]) -> str:
     ----------
     metric: Optional[str]
         問題の設定で選んだ指標 (受け渡しの training.metric)
+    place: str = "正解の列ごとに"
+        モデルと相手を何ごとに比べたかの言い方 (数値の配列は「チャンネル
+        ごとに」)
+    unit: str = "行ごとの"
+        差を何ごとに取ったかの言い方 (数値の配列は「件ごとの」)
 
     Returns
     ----------
@@ -5216,8 +5236,8 @@ def metric_constants(metric: Optional[str]) -> str:
     note = "" if name is None else (
         f"指標のある行は、問題の設定で選んだ{spaced(name)}で、"
         + ("座標の列をまとめて、モデルと相手を比べた結果です。" if whole
-           else "モデルと相手を正解の列ごとに比べた結果です。")
-        + f"差はモデル − 相手で、行ごとの{spaced(ROW_DIFFS[metric])}の平均"
+           else f"モデルと相手を{place}比べた結果です。")
+        + f"差はモデル − 相手で、{unit}{spaced(ROW_DIFFS[metric])}の平均"
         "と標準偏差です。" + RATIO_NOTES.get(str(metric), "")
         + HIGHER_NOTES.get(str(metric), "")
     )
@@ -5244,9 +5264,9 @@ def process_task(problem: dict) -> Optional[dict]:
     Returns
     ----------
     task: Optional[dict]
-        role, output, what, target (kind は column, origin は今の処理の
-        名前と設定. ML-EDA の origin_of と同じ形). 正解の出どころが今の
-        処理でなければ None
+        role, output, what, target (kind は column か, 正解が数値の配列なら
+        array, origin は今の処理の名前と設定. ML-EDA の origin_of と同じ
+        形). 正解の出どころが今の処理でなければ None
     """
     # 表のデータセットは正解の出どころを持たないので, 問題の設定の答えから
     origin = origin_of(problem)
@@ -5256,7 +5276,9 @@ def process_task(problem: dict) -> Optional[dict]:
         "role": active_value(problem, f"{PART}.role"),
         "output": active_value(problem, f"{PART}.output"),
         "what": active_value(problem, f"{PART}.what"),
-        "target": {"kind": "column", "origin": origin},
+        "target": {"kind": ARRAY_KIND if active_value(
+            problem, f"{PART}.target.kind"
+        ) == ARRAY_KIND else "column", "origin": origin},
     }
 
     return task
@@ -5435,7 +5457,10 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
                 "  monitor_tiebreak: valid/loss\n"
                 "  monitor_tiebreak_mode: min"
                 if training["metric"] == "accuracy" else "")
-    note = (" (RMSE は二乗誤差で選ぶ. 並びは同じ)"
+    array = active_value(problem, f"{PART}.target.kind") == ARRAY_KIND
+    note = (f" ({ARRAY_MONITOR_NOTE})"
+            if array and training["metric"] != "loss"
+            else " (RMSE は二乗誤差で選ぶ. 並びは同じ)"
             if training["metric"] == "rmse"
             else (f" ({METRIC_NAMES[training['metric']]} は"
                   f"{LOSS_MONITORED[training['metric']]}ので, 学習では "
@@ -5979,8 +6004,9 @@ OWN_MESSAGE = (
 UNMATCHED_SOURCES = ("objective", "instruction")
 
 # 「自分自身」でも予測の雛形が使えない, 正解の種類. 雛形は正解のファイルと
-# 比べる. ほかの種類は, 記録の先の値や, 雑音を足す前の音が正解になる
-UNMATCHED_SELF = ("mask", "point_cloud")
+# 比べる. ほかの種類は, 記録の先の値や, 雑音を足す前の音が正解になる.
+# 数値の配列は, 入力とは別に用意した正解の配列とだけ比べる
+UNMATCHED_SELF = ("mask", "point_cloud", "array")
 
 # 書き出す骨組みの型を決める問い (答えていないうちは, 答えの組で書き出せない
 # とは決めない. 後の答えで書き出せる型になることがあるため)
@@ -6255,6 +6281,7 @@ def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
 UNLABELED_PAIRS = {
     "point_cloud": "点群を予測するには、撮影ごとに正解の点群",
     "mask": "画像の領域を予測するには、画像ごとに正解の領域",
+    "array": "数値の配列を予測するには、入力の配列ごとに正解の配列",
 }
 
 
@@ -6328,7 +6355,7 @@ def unlabeled_reason(problem: dict) -> Optional[tuple[str, str]]:
     message = f"正解の出どころが{none}なので、予測するモデルを学習できません。"
     kind = active_value(problem, f"{PART}.target.kind")
     if kind in UNLABELED_PAIRS:
-        # 点群と画像の領域は表でないので, クラスタリングには進めない.
+        # 点群と画像の領域と数値の配列は表でないので, クラスタリングには進めない.
         # 入力ごとの正解のファイルを用意する道だけを書く
         files = choice_label(TARGET_SOURCES, "files", short=True)
         message += (f"{UNLABELED_PAIRS[kind]}が要ります。用意できるなら、"

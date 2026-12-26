@@ -16,7 +16,7 @@ SPLIT_EVALUATIONS = (
     "trivial", "decision", "outcomes", "target_errors", "anomaly_scores",
     "anomaly_top", "anomaly", "qini_curve", "uplift", "price",
     "demand_levels", "demand", "baseline", "ranking", "search",
-    "text_examples", "segment_errors", "column_distance",
+    "text_examples", "segment_errors", "column_distance", "items",
 )
 
 # 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
@@ -42,6 +42,7 @@ EVALUATION_TITLES = {
     "text_examples": "正解の文とモデルが出した文の例",
     "segment_errors": "クラスごとの区間の秒",
     "column_distance": METRIC_NAMES["column_distance"],
+    "items": "1 件ごとの誤差",
     "test_iou": f"クラスごとの {METRIC_NAMES['iou']}",
     "test_chamfer": METRIC_NAMES["chamfer"],
     "test_loss": "ノイズの予測の loss",
@@ -127,6 +128,7 @@ EVALUATION_COLUMN_NAMES = {
         "trivial_value": "相手の値",
         "diff_mean": "差の平均",
         "diff_sd": "差の標準偏差",
+        "unit": "数え方",
     },
     "decision": {
         "rows": "数えた行の数",
@@ -258,6 +260,17 @@ EVALUATION_COLUMN_NAMES = {
         "missed_seconds": "見逃した秒",
         "extra_seconds": "余分に出した秒",
         "error_rate": METRIC_NAMES["segment_error"],
+    },
+    # 数値の配列の部品の 1 件ごとの誤差 (1 行が 1 件. evaluations/ の csv.
+    # 相手の列は, 比べた相手のものだけ)
+    "items": {
+        "file_name": "件",
+        "rmse": METRIC_NAMES["rmse"],
+        "mae": METRIC_NAMES["mae"],
+        "relative_l2": METRIC_NAMES["relative_l2"],
+        "mean_rmse": f"位置ごとの平均を返すモデルの {METRIC_NAMES['rmse']}",
+        "input_rmse": f"入力をそのまま返すモデルの {METRIC_NAMES['rmse']}",
+        "linear_rmse": f"入力を線形に補間するモデルの {METRIC_NAMES['rmse']}",
     },
     # 表の生成の列ごとの分布の近さ (1 行が 1 つの列と, 最後に全ての列の平均)
     "column_distance": {

@@ -827,9 +827,9 @@ def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
 
 def test_content_loaders() -> None:
     """
-    写して持つ画像, 文, 音声, 点群の読み込みの名前が, ML-EDA の読み込みの
-    登録簿の kind と合い, 表の中の文の列も文とすることを確かめる関数 (ML-EDA
-    が無ければ登録簿との突き合わせだけ飛ばす)
+    写して持つ画像, 文, 音声, 点群, 数値の配列の読み込みの名前が, ML-EDA の
+    読み込みの登録簿の kind と合い, 表の中の文の列も文とすることを確かめる
+    関数 (ML-EDA が無ければ登録簿との突き合わせだけ飛ばす)
 
     Parameters
     ----------
@@ -845,6 +845,8 @@ def test_content_loaders() -> None:
         ({"loader": "text_lines"}, "text"),
         ({"loader": "audio_folder"}, "audio"),
         ({"loader": "pointcloud"}, "pointcloud"),
+        ({"loader": "array_file"}, "array"),
+        ({"loader": "array_folder"}, "array"),
         ({"loader": "csv"}, None),
         ({"loader": "csv", "options": {"text_column": "review"}}, "text"),
     ]
@@ -860,13 +862,13 @@ def test_content_loaders() -> None:
     # 学習に使ってよい列の答えを見る条件には, 写した読み込みの名前を全て使う
     assert sorted(CONTENT_DATA[0]["in"]) == sorted(CONTENT_LOADERS)
 
-    # ML-EDA の登録簿で kind が画像, 文, 音声か点群の読み込みと, 写した対応
-    # が同じ
+    # ML-EDA の登録簿で kind が画像, 文, 音声, 点群か数値の配列の読み込みと,
+    # 写した対応が同じ
     eda = pytest.importorskip("ml_eda")
     kinds = {
         name: loader.kind for name, loader in eda.LOADERS.items()
         if getattr(loader, "kind", None) in (
-            "image", "text", "audio", "pointcloud"
+            "image", "text", "audio", "pointcloud", "array"
         )
     }
     assert kinds == CONTENT_LOADERS

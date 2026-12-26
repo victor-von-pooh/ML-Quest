@@ -108,6 +108,35 @@ TEST_NAME = $test_name
 INPUT_NAMES: list[str] = []
 '''
 
+# 判定の表の列の名前の既定 (出力の部品が column_names を定めれば骨から抜く.
+# 骨の途中に置くので, 後ろに足す DEFAULT_PORTS とは分ける)
+COLUMN_NAMES = '''
+
+def column_names(dataset: Dataset, count: int) -> list[str]:
+    """
+    正解の列の名前を, モデルの出力の列の順に返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    count: int
+        正解の列の数
+
+    Returns
+    ----------
+    names: list[str]
+        データセットの正解の列の順の名前. 名前の数が列の数と違えば
+        「列 1」「列 2」の順
+    """
+    # 正解の列が 1 つなら target, 複数なら targets
+    names = list(dataset.targets or [dataset.target])
+    if len(names) != count:
+        names = [f"列 {number + 1}" for number in range(count)]
+
+    return names
+'''
+
 # 骨の入口と, 判定の表を書く流れ (出力の形に依る所は出力の部品の口を呼ぶ)
 ENTRIES = '''
 
@@ -396,32 +425,7 @@ def verdict_split(dataset: Dataset) -> str:
     split = "test" if "test" in dataset.frames else "valid"
 
     return split
-
-
-def column_names(dataset: Dataset, count: int) -> list[str]:
-    """
-    正解の列の名前を, モデルの出力の列の順に返す関数
-
-    Parameters
-    ----------
-    dataset: Dataset
-        ML-EDA のデータセット
-    count: int
-        正解の列の数
-
-    Returns
-    ----------
-    names: list[str]
-        データセットの正解の列の順の名前. 名前の数が列の数と違えば
-        「列 1」「列 2」の順
-    """
-    # 正解の列が 1 つなら target, 複数なら targets
-    names = list(dataset.targets or [dataset.target])
-    if len(names) != count:
-        names = [f"列 {number + 1}" for number in range(count)]
-
-    return names
-
+''' + COLUMN_NAMES + '''
 
 def metric_row(
     model_values: tuple, rival_values: tuple, column: str, rival: str,
@@ -713,7 +717,8 @@ def model_file(
 '''
 
 # 出力の部品が定めなくてよい口の, 骨が足す既定 (assembly_parts.py の
-# OPTIONAL_PORTS の順. 口を定めない部品にだけ, 部品のコードの後ろに足す)
+# OPTIONAL_PORTS の順. 口を定めない部品にだけ, 部品のコードの後ろに足す.
+# column_names の既定は骨の途中の COLUMN_NAMES)
 DEFAULT_PORTS = {
     "count_target": '''
 
@@ -1091,11 +1096,16 @@ def compose_script(
         bundle_target=',\n        target=TASK["target"]' if process else "",
         decision_log=DECISION_LOG if dropped else "",
     )
-    # 部品が定めない口は骨の既定
-    defaults = "".join(DEFAULT_PORTS[name] for name in OPTIONAL_PORTS
-                       if name not in output.get("ports", ()))
-    script = (head + metric_constants(judged_metric(stages, output))
-              + FEED + ENTRIES + code + defaults
+    # 部品が定めない口は骨の既定 (列の名前は骨の途中にあるので, 部品が
+    # 定めれば抜く)
+    entries = (ENTRIES.replace(COLUMN_NAMES, "") if "column_names" in ports
+               else ENTRIES)
+    defaults = "".join(text for name, text in DEFAULT_PORTS.items()
+                       if name not in ports)
+    script = (head
+              + metric_constants(judged_metric(stages, output),
+                                 *output.get("counted", ()))
+              + FEED + entries + code + defaults
               + method["code"](problem, output["id"]) + tail)
     script = add_train_loader(script)
 

@@ -13,9 +13,10 @@ from ml_quest.data import (
 )
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
-    DENOISE_SECONDS, EXAMPLE_ITEM_STEPS, EXAMPLE_TARGET_STEPS,
-    SEGMENT_SECONDS, assembly_of, build_stages, column_model_example,
-    export_split, export_stages, no_ml_message, project_of
+    ARRAY_KIND, ARRAY_TARGET, DENOISE_SECONDS, EXAMPLE_ITEM_STEPS,
+    EXAMPLE_TARGET_STEPS, SEGMENT_SECONDS, assembly_of, build_stages,
+    column_model_example, export_split, export_stages, no_ml_message,
+    project_of
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
@@ -91,6 +92,22 @@ DENOISE_ITEM_STEPS = [
     {"op": "fix_length", "seconds": DENOISE_SECONDS},
 ]
 DENOISE_TARGET_STEPS = [{"op": "align_audio"}]
+
+# 正解が数値の配列の問題のレシピの下書きの 1 件ごとの前処理と正解の手順.
+# 入力はチャンネルごとに学習用の平均と標準偏差で標準化し, 正解は元の単位の
+# まま書き出す (標準化は学習のスクリプトが行い, 元の単位に戻して測る)
+ARRAY_ITEM_STEPS = [{"op": "standardize_array"}]
+ARRAY_TARGET_STEPS = [{"op": "align_array"}]
+
+# 数値の配列の下書きで, 似た件の分け方と, 正解の配列をそろえる手順が無い
+# ときの通知
+ARRAY_GROUP_NOTE = ("同じ計算や同じ対象から取った件が複数あるときは、データの"
+                    "分析の段階で、分割の方法をグループごとにし、計算や対象の"
+                    "列を選んでください。よく似た件が学習用とテスト用に分かれ"
+                    "ると、新しい件での良さを高く測ってしまいます。")
+ARRAY_STEP_NOTE = ("正解の配列は、データの分析の段階で (チャンネル、位置) の"
+                   "並びにそろえます。正解の手順に、正解の配列をそろえる手順 "
+                   "(align_array) を置いてください。")
 
 # 区間の下書きの通知で, 長さをそろえる手順と秒数の引数を呼ぶ画面の名前.
 # 持ち主は ML-EDA の STEP_NAMES と PARAM_NAMES. ML-Quest の中心は ML-EDA に
@@ -198,11 +215,12 @@ def require_column_part(problem: dict, purpose: str) -> None:
         and not is_uplift_part(problem) and not is_price_part(problem)
         and not is_demand_part(problem) and not is_text_target(problem)
         and not is_segments_target(problem) and not is_audio_target(problem)
+        and not is_array_target(problem)
     ):
         raise ValueError(
             f"{purpose}を使えるのは、次の場合だけです: 「予測する」で正解の"
             "種類が表の列、画像の領域、点群、異常、予測期間の需要、文、時間"
-            "の区間、音声の場合。"
+            "の区間、音声、数値の配列の場合。"
             "「生成する」で正解の種類が画像、表、文の場合。「効果を見積もる」"
             "で、今ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と"
             "正解の種類はまだ扱えません)。"
@@ -284,6 +302,32 @@ def is_audio_target(problem: dict) -> bool:
     )
 
     return audio
+
+
+def is_array_target(problem: dict) -> bool:
+    """
+    正解が数値の配列の問題 (役割が予測で, 正解の種類が数値の配列) かを
+    返す関数
+
+    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
+    段階は, 入力が数値の配列でない組でも止める文を出せるため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2 以降)
+
+    Returns
+    ----------
+    array: bool
+        正解が数値の配列の問題なら True
+    """
+    # 役割と正解の種類の答え (要らない問いの古い答えは除く)
+    array = active_value(problem, f"{PART}.role") == "predict" and (
+        active_value(problem, f"{PART}.target.kind") == ARRAY_KIND
+    )
+
+    return array
 
 
 def text_stages(problem: dict) -> tuple[dict, list[str]]:
@@ -415,6 +459,8 @@ def recipe_from(problem: dict) -> dict:
         recipe = segments_recipe(data, stages["model"]["example"], notes)
     elif is_audio_target(problem):
         recipe = denoise_recipe(data, notes)
+    elif is_array_target(problem):
+        recipe = array_recipe(data, notes)
     else:
         recipe = skeleton_recipe(problem, data, notes)
 
@@ -843,6 +889,38 @@ def denoise_recipe(data: dict, notes: list) -> dict:
     return recipe
 
 
+def array_recipe(data: dict, notes: list) -> dict:
+    """
+    正解が数値の配列の問題のレシピの雛形を作る関数
+
+    Parameters
+    ----------
+    data: dict
+        受け渡しのデータの分析の値
+    notes: list
+        通知の文の並び (書き足す)
+
+    Returns
+    ----------
+    recipe: dict
+        ML-EDA のレシピ (正解の配列の列, task: regression, 無作為の分割,
+        入力をチャンネルごとに標準化する 1 件ごとの前処理と, 正解の配列を
+        そろえる正解の手順)
+    """
+    # 分割は無作為. 同じ計算から取った件は問題の設定では分からないので伝える
+    split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
+             "seed": 0}
+    steps = ([{"op": "drop_columns", "columns": list(data["drop"])}]
+             if data["drop"] else [])
+    recipe = {"format_version": 1, "target": data["target"],
+              "task": "regression", "steps": steps, "split": split,
+              "item_steps": copy.deepcopy(ARRAY_ITEM_STEPS),
+              "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)}
+    notes.append(ARRAY_GROUP_NOTE)
+
+    return recipe
+
+
 def recipe_features(recipe: Optional[dict]) -> list[str]:
     """
     レシピの 1 件ごとの前処理から, 学習の環境に要る機能の名前を返す関数
@@ -1169,6 +1247,9 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
         return result
     if is_audio_target(updated):
         result = apply_audio(updated, recipe)
+        return result
+    if is_array_target(updated):
+        result = apply_array(updated, recipe)
         return result
     changes = []
     old_target = get_value(updated, f"{PART}.target.column")
@@ -1512,6 +1593,60 @@ def apply_audio(problem: dict, recipe: dict) -> dict:
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": changes,
               "conflicts": conflicts, "choices": []}
+
+    return result
+
+
+def apply_array(problem: dict, recipe: dict) -> dict:
+    """
+    正解が数値の配列の問題のレシピを問題の設定に反映する関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 正解が数値の配列の問題. 写したもの)
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    result: dict
+        apply_recipe と同じ形 (答えは変えず, 選ぶ問いは無い)
+    """
+    # 正解の配列の列 (読み込みが付ける 1 つだけ. 削除する手順は列の予測と
+    # 同じ文), タスク
+    conflicts = column_conflicts(problem, recipe)
+    if recipe.get("target") != ARRAY_TARGET:
+        conflicts.append(finding(
+            "error", "data.recipe",
+            f"目的変数を、正解の配列の列 {ARRAY_TARGET} にしてください (今は "
+            f"{recipe.get('target')})。"
+        ))
+    if recipe.get("task") != "regression":
+        conflicts.append(finding(
+            "error", "data.recipe",
+            "正解が数値の配列の問題では、タスクを regression にしてください "
+            f"(今は {recipe.get('task')})。"
+        ))
+
+    # 正解の配列をそろえる手順と, 検証用の分割
+    steps = recipe.get("target_steps")
+    if not isinstance(steps, list) or not any(
+        isinstance(step, dict) and step.get("op") == "align_array"
+        for step in steps
+    ):
+        conflicts.append(finding("warning", "data.recipe", ARRAY_STEP_NOTE))
+    split = recipe.get("split")
+    split = split if isinstance(split, dict) else {}
+    if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
+        conflicts.append(finding(
+            "warning", "data.recipe",
+            "検証用の分割がありません。学習で最も良いモデルを選べないので、"
+            "検証用の割合を 0 より大きくしてください。"
+        ))
+    set_value(problem, "data.recipe", copy.deepcopy(recipe))
+    result = {"problem": problem, "changes": [], "conflicts": conflicts,
+              "choices": []}
 
     return result
 

@@ -49,10 +49,13 @@ TEXT_TYPES = ("text", "categorical", "id")
 # 確かめる
 TIME_COLUMN_NAME = "日時の列"
 
-# 問題の設定に関わる ML-EDA の気付き (重大度はそのまま)
+# 問題の設定に関わる ML-EDA の気付き (重大度はそのまま. 数値の配列は,
+# 正解の配列が無い, 正解にした配列が推定, モデルの例が無い, 似た件がある
+# かの 4 つ. 軸の読み方などはデータの分析の段階が伝える)
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
-    "irregular_interval",
+    "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
+    "grouped_items",
 }
 
 # 読み方として持たない設定 (時刻の列は答えから毎回付ける)
@@ -260,8 +263,8 @@ def content_kind(stages: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        image (画像), text (文), audio (音声) か pointcloud (点群). 表と
-        時系列と, データを入れていなければ None
+        image (画像), text (文), audio (音声), pointcloud (点群) か
+        array (数値の配列). 表と時系列と, データを入れていなければ None
     """
     kind = stages["data"].get("content_kind")
 
@@ -1458,12 +1461,13 @@ def suggestions_of(
     # られなければ, 店と品のような組み合わせ)
     series = series_columns(problem, profiled, data, skip)
 
-    # 目的の列 (答えたタスクに合う型)
+    # 目的の列 (答えたタスクに合う型. 正解が数値の配列なら列を問わない)
     candidates = target_candidates(profiled, skip | set(times) | set(series),
                                    task)
-    if active_value(problem, f"{PART}.target.kind") == "text":
+    kind = active_value(problem, f"{PART}.target.kind")
+    if kind == "text":
         items += text_suggestions(problem, profiled, data)
-    elif candidates:
+    elif candidates and kind != "array":
         items.append(suggestion(
             f"{PART}.target.column", candidates,
             "答えたタスクに合う型の列 (回帰と予測は数、分類は種類の少ない"

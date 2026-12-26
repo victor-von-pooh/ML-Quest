@@ -6,7 +6,7 @@ from typing import Any, Optional, cast
 
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
 from ml_quest.handoff import (
-    DECODING_EXAMPLES, DENOISE_SECONDS, SEGMENT_SECONDS
+    ARRAY_MODEL_EXAMPLES, DECODING_EXAMPLES, DENOISE_SECONDS, SEGMENT_SECONDS
 )
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
@@ -74,7 +74,10 @@ OUTPUT_PORTS = (
 # - bundle_decision(dataset, decision): 推論パッケージに渡す意思決定. 既定は
 #   問題の設定のまま. クラスは, 当たりのクラスを推論パッケージのクラスで
 #   書き直す
-OPTIONAL_PORTS = ("count_target", "bundle_decision")
+# - column_names(dataset, count): 判定の表の列の名前. 既定はデータセットの
+#   正解の列の名前. 数値の配列は正解の列が 1 つで, 判定はチャンネルごと
+#   なので, チャンネルの名前を返す
+OPTIONAL_PORTS = ("count_target", "bundle_decision", "column_names")
 
 # 作り方の部品が書き出すコードで定める決まった口
 # - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
@@ -3932,6 +3935,754 @@ def bundle_options(state: dict) -> dict:
 '''
 
 # 作り方の部品: 一から学ぶ
+ARRAY_CODE = '''
+
+# 出力の部品: 数値の配列 (出力は正解と同じ形の配列. 学習はチャンネルごとに
+# 標準化した値で行い, 元の単位で測る. 数える単位は 1 件)
+
+# 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
+FORM = $form
+
+# 正解の配列をそろえた正解の種類 (ML-EDA の model_inputs の target_kind)
+ARRAY_KIND = "array"
+
+# 学習の loss (config の output.loss) と, 書いていないときの既定
+LOSSES = {"mse": nn.MSELoss(), "l1": nn.L1Loss()}
+DEFAULT_LOSS = $loss
+
+# 学習で記録する元の単位の誤差の名前 (mae は絶対誤差, mse は二乗誤差)
+RECORDED = $recorded
+
+# 参考の指標 (判定には使わない) の名前と画面の名前
+RELATIVE_METRIC = "relative_l2"
+RELATIVE_NAME = $relative_name
+
+# 学習しない相手の名前 (判定の文は, この名前のまま相手を呼ぶ)
+MEAN_RIVAL = "位置ごとの平均を返すモデル"
+INPUT_RIVAL = "入力をそのまま返すモデル"
+LINEAR_RIVAL = "入力を線形に補間するモデル"
+
+# 線形の補間の呼び方 (空間の軸の数から. 4 つ以上の軸は補間の相手を置かない)
+LINEAR_MODES = {1: "linear", 2: "bilinear", 3: "trilinear"}
+
+# 読み込みが付ける, 入力の配列の場所の列 (1 件ごとの誤差の表の件の名前)
+PATH_COLUMN = "path"
+
+# 判定の表の指標の無い行の説明
+VERDICT_NOTE = (
+    "指標の無い行は、モデルの誤差が相手より小さい件の数 (better_rows) と"
+    "大きい件の数 (worse_rows) です。"
+)
+
+
+class InputCaller:
+    def __init__(self, scale: Optional[dict], size: Optional[list] = None):
+        # 入力の標準化の値 (標準化していなければ None) と, 補間する先の
+        # 空間の大きさ (そのまま返すなら None)
+        self.scale = scale
+        self.size = size
+
+    def predictions(self, dataset: Dataset, split: str) -> torch.Tensor:
+        """
+        分割の入力の配列を, 元の単位に戻して返す関数
+
+        入力をそのまま返すか, 空間の大きさだけを正解に合わせて線形に補間
+        する, 学習しない相手の予測
+
+        Parameters
+        ----------
+        dataset: Dataset
+            ML-EDA のデータセット
+        split: str
+            分割の名前
+
+        Returns
+        ----------
+        prediction: torch.Tensor
+            (件数, チャンネルの数, 空間...) の元の単位の入力 (size があれば
+            正解の空間の大きさ)
+        """
+        x, _ = dataset.tensors(split)
+        prediction = x.float()
+        if self.scale is not None:
+            prediction = original_unit(
+                prediction, torch.tensor(self.scale["center"]),
+                torch.tensor(self.scale["scale"])
+            )
+        if self.size is not None:
+            prediction = nn.Upsample(
+                size=tuple(self.size), mode=LINEAR_MODES[len(self.size)],
+                align_corners=False
+            )(prediction)
+
+        return prediction
+
+
+def channel_values(values: torch.Tensor, array: torch.Tensor) -> torch.Tensor:
+    """
+    チャンネルごとの値を, 配列のチャンネルの軸に掛かる形にする関数
+
+    Parameters
+    ----------
+    values: torch.Tensor
+        チャンネルごとの値 (チャンネルの数,)
+    array: torch.Tensor
+        (件数, チャンネルの数, 空間...) の配列
+
+    Returns
+    ----------
+    placed: torch.Tensor
+        (1, チャンネルの数, 1...) の float32 の値 (array と同じ機器)
+    """
+    placed = values.to(array.device, torch.float32).reshape(
+        1, -1, *[1] * (array.dim() - 2)
+    )
+
+    return placed
+
+
+def original_unit(
+    array: torch.Tensor, center: torch.Tensor, scale: torch.Tensor
+) -> torch.Tensor:
+    """
+    チャンネルごとに標準化した配列を, 元の単位に戻す関数
+
+    Parameters
+    ----------
+    array: torch.Tensor
+        標準化した配列 (件数, チャンネルの数, 空間...)
+    center: torch.Tensor
+        チャンネルごとの平均
+    scale: torch.Tensor
+        チャンネルごとの標準偏差
+
+    Returns
+    ----------
+    restored: torch.Tensor
+        元の単位の配列
+    """
+    restored = array * channel_values(scale, array) + (
+        channel_values(center, array)
+    )
+
+    return restored
+
+
+def output_width(dataset: Dataset, inputs: dict) -> int:
+    """
+    モデルの出力の大きさ (チャンネルの数) を求める関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    inputs: dict
+        ML-EDA の model_inputs の値
+
+    Returns
+    ----------
+    width: int
+        正解の配列のチャンネルの数 (分からなければ 0. 正解の配列の無い
+        データセットは target_state が止める)
+    """
+    width = int(inputs.get("outputs") or 0)
+
+    return width
+
+
+def target_state(
+    dataset: Dataset, y_train: torch.Tensor, width: int
+) -> dict:
+    """
+    データセットの正解の配列と学習用の分割の正解から, 部品が使う値を求める
+    関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (書き出した場所)
+    y_train: torch.Tensor
+        学習用の分割の正解 (件数, チャンネルの数, 空間...) の元の単位の配列
+    width: int
+        モデルの出力の大きさ (チャンネルの数)
+
+    Returns
+    ----------
+    state: dict
+        チャンネルの数 (width), 1 件の正解の形 (target_shape) と入力の形
+        (input_shape), チャンネルの名前 (channels), チャンネルごとに判定
+        するか (apart), 学習用の正解のチャンネルごとの平均 (center) と
+        標準偏差 (scale), 学習用の位置ごとの平均 (average), 入力の標準化の
+        値 (input_scale. 標準化していなければ None)
+
+    Raises
+    ----------
+    ValueError
+        レシピに正解の配列をそろえる手順が無い場合と, 正解の形がデータ
+        セットの説明と違う場合
+    """
+    # 正解の配列の形と名前 (ML-EDA が, 書き出しと同じ値を返す)
+    inputs = model_inputs(dataset.path)
+    if inputs.get("target_kind") != ARRAY_KIND:
+        raise ValueError(
+            "データセットのレシピに, 正解の配列をそろえる正解の手順 "
+            "(target_steps の align_array) がありません. README の「次に"
+            "すること」の 1 で, 正解の配列を選んでデータセットを書き出して"
+            "ください"
+        )
+    shape = [int(size) for size in inputs["target_shape"]]
+    if list(y_train.shape[1:]) != shape or shape[0] != width:
+        raise ValueError(
+            f"1 件の正解の形 {list(y_train.shape[1:])} が, データセットの"
+            f"説明の形 {shape} と合いません. ML-EDA を新しいバージョンに"
+            "して, データセットを書き出し直してください"
+        )
+
+    # チャンネルごとの標準化の値 (float64 で数える. 値の変わらないチャン
+    # ネルの幅は 1 にし, 0 で割らない)
+    parts = [y_train[:, index].double() for index in range(width)]
+    scale = torch.stack([part.std() for part in parts])
+    names = [str(name)
+             for name in dataset.info["arrays"]["target"]["channels"]]
+    state = {
+        "width": width, "target_shape": shape,
+        "input_shape": [int(size)
+                        for size in inputs["inputs"][0]["shape"][1:]],
+        "channels": names, "apart": by_channels(names),
+        "center": torch.stack([part.mean() for part in parts]),
+        "scale": torch.where(scale > 0, scale, torch.ones_like(scale)),
+        "average": y_train.mean(dim=0, dtype=torch.float64).float(),
+        "input_scale": inputs.get("input_scale"),
+    }
+
+    return state
+
+
+def column_names(dataset: Dataset, count: int) -> list[str]:
+    """
+    判定の表の列の名前 (チャンネルの名前) を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    count: int
+        列の数
+
+    Returns
+    ----------
+    names: list[str]
+        チャンネルごとに数えたならチャンネルの名前の順. 全てのチャンネルを
+        まとめて 1 つに数えたなら「全てのチャンネル」
+    """
+    names = [str(name)
+             for name in dataset.info["arrays"]["target"]["channels"]]
+    if len(names) != count:
+        names = ["全てのチャンネル"]
+
+    return names
+
+
+def train_target(y: torch.Tensor, state: dict) -> tuple:
+    """
+    正解を, 学習の loss に渡す形にする関数
+
+    Parameters
+    ----------
+    y: torch.Tensor
+        元の単位の正解 (件数, チャンネルの数, 空間...)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    targets: tuple
+        学習用の平均と標準偏差でチャンネルごとに標準化した配列の 1 つ
+    """
+    y = y.float()
+    targets = ((y - channel_values(state["center"], y))
+               / channel_values(state["scale"], y),)
+
+    return targets
+
+
+def forward(
+    model: nn.Module, x: torch.Tensor, targets: tuple, state: dict
+) -> torch.Tensor:
+    """
+    学習の 1 バッチで, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    x: torch.Tensor
+        データセットの配列のバッチ
+    targets: tuple
+        train_target の正解 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        モデルの出力 (標準化した配列)
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def predict(model: nn.Module, x: torch.Tensor, state: dict) -> torch.Tensor:
+    """
+    予測のときに, モデルを呼ぶ関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル (評価の状態)
+    x: torch.Tensor
+        データセットの配列のバッチ
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    output: torch.Tensor
+        モデルの出力 (標準化した配列)
+    """
+    output = feed(model, x)
+
+    return output
+
+
+def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
+    """
+    1 バッチ分の loss と記録する指標を求める関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力 (標準化した配列)
+    targets: tuple
+        標準化した正解の 1 つ
+    state: dict
+        target_state の値と, 1 バッチの確認で決めた loss
+
+    Returns
+    ----------
+    outputs: dict
+        標準化した値の loss と, 元の単位の誤差 (RECORDED の名前. 全ての
+        チャンネルをまとめた値なので, 単位の違うチャンネルがあれば数の
+        大きいチャンネルで決まる. ベストモデルは loss で選ぶ)
+    """
+    # チャンネルを同じ重みで学び, 元の単位に直した誤差を記録
+    estimate, target = output.float(), targets[0]
+    loss = LOSSES[state["loss"]](estimate, target)
+    error = (estimate - target) * channel_values(state["scale"], estimate)
+    value = error.abs().mean() if RECORDED == "mae" else (
+        error.pow(2).mean()
+    )
+    outputs = {"loss": loss, RECORDED: value}
+
+    return outputs
+
+
+def decode(output: torch.Tensor, state: dict) -> torch.Tensor:
+    """
+    モデルの出力を, 元の単位の配列にする関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力 (標準化した配列)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    prediction: torch.Tensor
+        チャンネルごとの標準化を戻した, CPU の float32 の配列
+    """
+    prediction = original_unit(output.float(), state["center"],
+                               state["scale"]).cpu()
+
+    return prediction
+
+
+def join_predictions(parts: list, state: dict) -> torch.Tensor:
+    """
+    バッチごとの予測を, 分割の予測につなぐ関数
+
+    Parameters
+    ----------
+    parts: list
+        バッチごとの予測
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    prediction: torch.Tensor
+        件の順につないだ予測
+    """
+    prediction = torch.cat(parts)
+
+    return prediction
+
+
+def item_values(
+    prediction: torch.Tensor, target: torch.Tensor, metric: str, state: dict
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    予測と正解から, 指標の 1 件ごとの分子と分母を求める関数
+
+    推論の段階と同じ ML-Inference の array_errors で数える (学習と推論の
+    値を合わせるため)
+
+    Parameters
+    ----------
+    prediction: torch.Tensor
+        元の単位の予測 (件数, チャンネルの数, 空間...)
+    target: torch.Tensor
+        元の単位の正解 (prediction と同じ形)
+    metric: str
+        指標 (rmse, mae か, 参考の relative_l2)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    values: tuple[np.ndarray, np.ndarray]
+        1 件ごとの分子 (rmse は位置ごとの二乗誤差の平均, 他は指標の値) と
+        分母 (1. 相対 L2 誤差は, 正解が全て 0 で求められない件だけ 0). 列は
+        チャンネルごと. 相対 L2 誤差と, チャンネルが 1 つか 9 つ以上の配列は
+        全てのチャンネルをまとめた 1 列
+    """
+    # 件が無ければ空 (数える関数が止まるため)
+    apart = state["apart"] and metric != RELATIVE_METRIC
+    if target.shape[0] == 0:
+        empty = np.zeros((0, state["width"] if apart else 1))
+        return empty, empty
+
+    # RMSE は件の平均の後で平方根にするので, 1 件ごとには二乗誤差の平均
+    found = array_errors(prediction, target, by_channel=apart)[metric]
+    if metric == "rmse":
+        found = found ** 2
+    found = found.reshape(target.shape[0], -1)
+    known = np.isfinite(found)
+    values = (np.where(known, found, 0.0), known.astype(np.float64))
+
+    return values
+
+
+def metric_value(
+    numerators: np.ndarray, denominators: np.ndarray, metric: str
+) -> float:
+    """
+    1 件ごとの分子と分母から, 指標の値を求める関数
+
+    Parameters
+    ----------
+    numerators: np.ndarray
+        1 件ごとの分子
+    denominators: np.ndarray
+        1 件ごとの分母
+    metric: str
+        指標 (rmse, mae か, 参考の relative_l2)
+
+    Returns
+    ----------
+    value: float
+        件の平均 (RMSE は二乗誤差の平均の平方根)
+
+    Raises
+    ----------
+    ValueError
+        数えられる件が 1 つも無い場合
+    """
+    total = float(np.sum(denominators))
+    if total == 0:
+        raise ValueError("数えられる件が 1 つもありません")
+    mean = float(np.sum(numerators)) / total
+    value = mean ** 0.5 if metric == "rmse" else mean
+
+    return value
+
+
+def rivals(state: dict) -> list[dict]:
+    """
+    問題の設定で選んだ指標で比べる, 学習しない相手を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    found: list[dict]
+        相手の名前 (name), 呼べるもの (caller), 比べる列 (column. 全て),
+        1 件ごとの誤差の表の列の名前 (key) の並び. 学習用の位置ごとの平均
+        を返すモデルと, 入力と正解の形が同じなら入力をそのまま返すモデル,
+        チャンネルの数が同じで空間の大きさだけが違うなら入力を線形に補間
+        するモデル
+    """
+    found = [{"name": MEAN_RIVAL, "caller": ConstantCaller(state["average"]),
+              "column": None, "key": "mean_rmse"}]
+    given, target = state["input_shape"], state["target_shape"]
+    if given == target:
+        found.append({"name": INPUT_RIVAL,
+                      "caller": InputCaller(state["input_scale"]),
+                      "column": None, "key": "input_rmse"})
+    elif given[0] == target[0] and len(given) == len(target) and (
+        len(target) - 1 in LINEAR_MODES
+    ):
+        found.append({"name": LINEAR_RIVAL,
+                      "caller": InputCaller(state["input_scale"],
+                                            target[1:]),
+                      "column": None, "key": "linear_rmse"})
+
+    return found
+
+
+def row_extras(
+    prediction: torch.Tensor, target: torch.Tensor, state: dict
+) -> dict:
+    """
+    判定の表の指標のある行に添える値を返す関数
+
+    Parameters
+    ----------
+    prediction: torch.Tensor
+        モデルの予測 (使わない)
+    target: torch.Tensor
+        正解 (使わない)
+    state: dict
+        target_state の値 (使わない)
+
+    Returns
+    ----------
+    extras: dict
+        数えた単位 unit (item は 1 件. 隣どうしの位置は似ているので, 位置
+        ごとに数えると差を確かに見せすぎる)
+    """
+    extras = {"unit": "item"}
+
+    return extras
+
+
+def reference_metrics(state: dict) -> list[dict]:
+    """
+    判定の表とテスト用の評価に参考として足す指標を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    found: list[dict]
+        相対 L2 誤差の 1 つ. 0 から大きく離れた値のチャンネルがあれば,
+        小さく見えることの注意 (ML-Inference の relative_l2_note) を説明に
+        足す
+    """
+    scale = {"center": state["center"].tolist(),
+             "scale": state["scale"].tolist()}
+    note = (f"{RELATIVE_NAME}の行は参考で、判定には使いません。"
+            + (relative_l2_note(scale, state["channels"]) or ""))
+    found = [{"metric": RELATIVE_METRIC, "name": RELATIVE_NAME,
+              "note": note}]
+
+    return found
+
+
+def plain_rows(
+    caller: Any, dataset: Dataset, split: str, state: dict, added: list
+) -> list[dict]:
+    """
+    判定の表の, 指標の無い行 (件の少ない分割の判定に使う行) を作る関数
+
+    Parameters
+    ----------
+    caller: Any
+        モデルを呼ぶもの (骨の ModelCaller)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid)
+    state: dict
+        target_state の値
+    added: list
+        作り方の部品の apply_method が返した相手 (name, caller, column,
+        kind)
+
+    Returns
+    ----------
+    rows: list[dict]
+        相手ごとに, モデルの誤差 (問題の設定で選んだ指標) が小さい件
+        (better_rows) と大きい件 (worse_rows) の数の 1 行. チャンネルごとに
+        判定するなら, チャンネルと相手の組ごとの 1 行で, column に
+        チャンネルの名前を書く. 相手は誤差の小さい順に並べる (全ての件で
+        勝つなど, 件の数が同じ相手が並ぶと, 判定は先の行を最も手強い相手
+        と呼ぶため)
+    """
+    # 指標のある行と同じ数え方の, 1 件ごとの誤差
+    model, _ = count_items(caller, dataset, split, TRIVIAL_METRIC, state)
+    found = [(item, kind,
+              count_items(item["caller"], dataset, split, TRIVIAL_METRIC,
+                          state)[0])
+             for item, kind in [*((item, "constant")
+                                  for item in rivals(state)),
+                                *((item, item["kind"]) for item in added)]]
+    rows = []
+    for index, name in enumerate(column_names(dataset, model.shape[1])):
+        place = {"column": name} if state["apart"] else {}
+        order = np.argsort([float(rival[:, index].sum())
+                            for _, _, rival in found], kind="stable")
+        for item, kind, rival in [found[number] for number in order]:
+            rows.append({
+                "rows": int(model.shape[0]),
+                "better_rows": int((model[:, index]
+                                    < rival[:, index]).sum()),
+                "worse_rows": int((model[:, index]
+                                   > rival[:, index]).sum()),
+                "trivial_answer": None, "trivial_name": item["name"],
+                "trivial_kind": kind, **place, "unit": "item",
+            })
+
+    return rows
+
+
+def save_tables(
+    experiment: Experiment, dataset: Dataset, split: str, caller: Any,
+    state: dict
+) -> None:
+    """
+    1 件ごとの誤差の表 (evaluations/items_<分割>.csv. 1 行が 1 件で, RMSE の
+    大きい順) を書く関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        評価する分割 (test か valid)
+    caller: Any
+        モデルを呼ぶもの (骨の ModelCaller)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    None
+    """
+    # 件が無ければ書かずに終了 (誤差を求められないため)
+    _, target = dataset.tensors(split)
+    if len(target) == 0:
+        return
+
+    # 件の名前 (入力の配列の場所) と, モデルと相手の 1 件ごとの誤差
+    frame = dataset.frames[split]
+    names = (list(frame[PATH_COLUMN].astype(str))
+             if PATH_COLUMN in frame.columns
+             else [f"{number + 1} 件目" for number in range(len(target))])
+    errors = array_errors(caller.predictions(dataset, split), target)
+    columns = {"rmse": errors["rmse"], "mae": errors["mae"],
+               RELATIVE_METRIC: errors[RELATIVE_METRIC]}
+    for item in rivals(state):
+        rival = item["caller"].predictions(dataset, split)
+        columns[item["key"]] = array_errors(rival, target)["rmse"]
+
+    # RMSE の大きい順 (求められない相対 L2 誤差は空の欄)
+    path = Path(experiment.run_dir) / "evaluations" / f"items_{split}.csv"
+    path.parent.mkdir(exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as file:
+        rows = writer(file)
+        rows.writerow(["file_name", *columns])
+        for index in np.argsort(-errors["rmse"], kind="stable"):
+            rows.writerow([names[index], *(
+                float(values[index]) if np.isfinite(values[index]) else ""
+                for values in columns.values()
+            )])
+
+
+def check_output(
+    output: torch.Tensor, x: torch.Tensor, spec: Path, cfg: Any,
+    state: dict
+) -> tuple[Optional[str], dict]:
+    """
+    1 バッチの確認で, 出力が正解と同じ形の配列かを確かめ, 学習の loss を
+    決める関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        1 バッチの predict の出力
+    x: torch.Tensor
+        そのバッチの入力 (件数だけを使う)
+    spec: Path
+        プロジェクトのモデルの定義 (使わない)
+    cfg: Any
+        config (output.loss)
+    state: dict
+        target_state の値 (1 件の正解の形)
+
+    Returns
+    ----------
+    found: tuple[Optional[str], dict]
+        合わなければ何をどう直すかの文 (合えば None) と, state に足す値
+        (学習の loss の名前)
+    """
+    # 1 件の出力は正解と同じ形 (違えば, どの軸が違うかを伝える)
+    expected = (int(x.shape[0]), *state["target_shape"])
+    shape = tuple(output.shape) if isinstance(output, torch.Tensor) else ()
+    if shape != expected:
+        gap = shape_gap(shape, expected, "正解", counted=True)
+        problem = (f"モデルの出力の形 {list(shape)} が, 正解の形 "
+                   f"{list(expected)} と合いません ({gap}). README の「次に"
+                   "すること」の 2 で, 出力を正解と同じ形の配列にして"
+                   "ください")
+        return problem, {}
+
+    # 学習の loss (config に無ければ, 問題の設定で選んだ指標に合うもの)
+    section = cfg.get("output") if hasattr(cfg, "get") else None
+    chosen = section.get("loss") if hasattr(section, "get") else None
+    loss = DEFAULT_LOSS if chosen is None else str(chosen)
+    if loss not in LOSSES:
+        problem = (f"config の output.loss ({loss}) は {' か '.join(LOSSES)} "
+                   f"にしてください. 空なら {DEFAULT_LOSS} です")
+        return problem, {}
+
+    return None, {"loss": loss}
+
+
+def bundle_options(state: dict) -> dict:
+    """
+    推論パッケージを作るときの, 出力の形と標準化の値を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    options: dict
+        ML-Inference の make_bundle の form と target_scale (チャンネル
+        ごとの平均と標準偏差. チャンネルの名前と軸と 1 件の形は推論
+        パッケージがデータセットから読む)
+    """
+    options = {"form": FORM,
+               "target_scale": {"center": state["center"].tolist(),
+                                "scale": state["scale"].tolist()}}
+
+    return options
+'''
+
 SCRATCH_CODE = '''
 
 # 作り方の部品: 一から学ぶ (モデルの定義の全てのパラメータを初めから学ぶ部品)
@@ -5160,6 +5911,131 @@ def denoise_model_text(stages: dict) -> str:
     return text
 
 
+# 出力の部品「数値の配列」が config の基準に足す行 (学習の loss. 空なら
+# 問題の設定で選んだ指標に合うもので, 使った値は train.log に書く)
+ARRAY_CONFIG = """
+# 学習の loss. mse (差の二乗の平均) か l1 (差の絶対値の平均). どちらも
+# チャンネルごとに標準化した値で求める. 空なら問題の設定で選んだ指標に
+# 合わせる (MAE なら l1, 他は mse). 使った値を train.log に書く
+output:
+  loss: null
+"""
+
+
+def array_code(problem: dict, stages: dict) -> str:
+    """
+    出力の部品「数値の配列」の, 学習のスクリプトに書くコードを作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (使わない)
+    stages: dict
+        受け渡し (選んだ指標から, 学習の loss の既定と記録する誤差の名前)
+
+    Returns
+    ----------
+    code: str
+        部品の決まった口と, 学習しない相手を呼ぶクラスを定めるコード
+    """
+    # 選んだ指標が小さくなる loss (loss を選んだ場合は RMSE で判定する)
+    absolute = stages["training"]["metric"] == "mae"
+    code = Template(ARRAY_CODE).substitute(
+        form=literal(ASSEMBLY_OUTPUTS["数値の配列"]["form"]),
+        loss=literal("l1" if absolute else "mse"),
+        recorded=literal(REGRESSION_METRICS["mae" if absolute
+                                            else "rmse"][0]),
+        relative_name=literal(METRIC_NAMES["relative_l2"])
+    )
+
+    return code
+
+
+def array_size(stages: dict) -> str:
+    """
+    出力の部品「数値の配列」の, README の出力の大きさの文を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (使わない. 正解の配列の形はデータセットで決まる)
+
+    Returns
+    ----------
+    text: str
+        出力の大きさの文
+    """
+    text = ("正解の配列と同じ形 (チャンネルの数 × 空間の大きさ. ML-EDA の "
+            "`model_inputs` が返す `target_shape`)")
+
+    return text
+
+
+def array_data_lines(stages: dict) -> list[str]:
+    """
+    出力の部品「数値の配列」の, README の「次にすること」の 1 のレシピの
+    値の行を作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (正解の配列の列)
+
+    Returns
+    ----------
+    lines: list[str]
+        字下げした箇条の行 (正解の配列, 1 件ごとの前処理, 正解の手順,
+        分け方)
+    """
+    lines = [
+        f"    - 目的変数 (正解の配列): `{stages['data']['target']}`, "
+        "タスク: `regression`. 入力と正解は, 1 つの `.npz` の 2 つの配列 "
+        "(先頭の軸が件) か, フォルダの `inputs` と `targets` に置いた同じ"
+        "名前の `.npy` (1 件 1 ファイル) で用意する",
+        ("    - 1 件ごとの前処理 (`item_steps`): `standardize_array` で入力を"
+         "チャンネルごとに標準化する"),
+        ("    - 正解の手順 (`target_steps`): `align_array` で正解の配列を"
+         "チャンネル, 空間の順の並びにそろえる. 値は元の単位のまま書き出し, "
+         "標準化は train.py が学習用の平均と標準偏差で行う"),
+        ("    - 分割: 同じ計算や同じ対象から取った件があるなら, その列で"
+         "グループごとに分ける (`split` の `method: group` と `column`). "
+         "よく似た件が学習用とテスト用に分かれると, 新しい件での良さを高く"
+         "測ってしまうため"),
+    ]
+
+    return lines
+
+
+def array_model_text(stages: dict) -> str:
+    """
+    出力の部品「数値の配列」の, README の「次にすること」の 2 の初めの文を
+    作る関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (勧める同梱の例)
+
+    Returns
+    ----------
+    text: str
+        入力と出力の決まり (勧める例があれば例の名前と形の合わせ方も)
+    """
+    text = ("入力をデータセットの入力 (標準化した配列. 名前は問わない) に"
+            "し, 出力を正解と同じ形の, 標準化した配列にしたモデルを組み, "
+            "`models/model.yaml` に置く (train.py と推論パッケージが元の単位"
+            "に戻す)")
+    if stages["model"]["example"]:
+        names = ", ".join(f"空間が {count} 次元なら `{name}`"
+                          for count, name in ARRAY_MODEL_EXAMPLES.items())
+        text += (f". 同梱の例から始められる ({names}). 例の大きさは, "
+                 "ML-ModelControl の `array_values` に例の名前と 1 件の入力と"
+                 "正解の形を渡し, 返った値を `adapt_example` に渡して合わせる."
+                 " 空間が 3 次元の例は無いので, 自分で組む")
+
+    return text
+
+
 # 出力の部品「文」の README の「次にすること」の 1 に, 既製の重みを元に
 # 学ぶときだけ足す 1 件ごとの前処理の案内 (入力の種類ごと). 列の予測の
 # 画像の雛形は tv.Model の resnet18 を勧めて前処理が違うので, 列の予測の
@@ -5283,7 +6159,8 @@ def text_model_text(stages: dict) -> str:
 # 最良を選ぶ指標に選べる指標 (無ければ metrics. metrics に無い指標を選ぶと,
 # 判定は metrics の先頭で数える), data_lines と model_text は README の
 # 「次にすること」の 1 と 2 の文を作る関数, config は config の基準に足す
-# 行. 型 assembly で書き出す部品は, 問題の設定で決まる名乗り (id, role,
+# 行, counted は判定の表の説明で言う比べ方 (「正解の列ごとに」と「行ごと
+# の」の代わり). 型 assembly で書き出す部品は, 問題の設定で決まる名乗り (id, role,
 # inputs, shape, width) を frames.py の ASSEMBLY_PAIRS から取る
 ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
     "クラス": {
@@ -5359,6 +6236,24 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "code": denoise_code, "size": denoise_size,
         "data_lines": denoise_data_lines,
         "model_text": denoise_model_text,
+    },
+    "数値の配列": {
+        **ASSEMBLY_PAIRS["数値の配列"], "frame": "items",
+        "output": "array", "kind": "array", "task": None,
+        "aligned": False, "procedure": None,
+        "metrics": ("rmse", "mae"),
+        "selectable": ("rmse", "mae", "loss"), "form": "array",
+        "ports": ("column_names",),
+        "counted": ("チャンネルごとに", "件ごとの"),
+        "imports": {
+            "csv": ("writer",),
+            "ml_eda": ("model_inputs",),
+            "ml_inference": ("array_errors", "relative_l2_note"),
+            "ml_inference.arrays": ("by_channels", "shape_gap"),
+        },
+        "code": array_code, "size": array_size,
+        "data_lines": array_data_lines,
+        "model_text": array_model_text, "config": ARRAY_CONFIG,
     },
 }
 

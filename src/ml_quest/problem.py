@@ -791,8 +791,9 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
     chosen = [item for item in templates if item["kind"] == kind] or templates
 
     # 材料を 2 種類選んでいれば, 入れたデータを読む雛形
-    material = CONTENT_MATERIALS.get(content_kind_of(problem))
-    reading = [item for item in chosen if material in item["materials"]]
+    materials = CONTENT_MATERIALS.get(content_kind_of(problem), ())
+    reading = [item for item in chosen
+               if set(materials) & set(item["materials"])]
     lefts = [uncovered(item, answers) for item in reading or chosen]
     left = min(lefts, key=count_values, default={})
 
@@ -1381,8 +1382,8 @@ def content_kind_of(problem: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        image (画像), text (文), audio (音声) か pointcloud (点群). 表と
-        時系列と, データを入れていなければ None
+        image (画像), text (文), audio (音声), pointcloud (点群) か
+        array (数値の配列). 表と時系列と, データを入れていなければ None
     """
     # 読み込みの名前と, 表の中の文の列を文として読む設定 (入力の文の列の
     # 答えも含む)
