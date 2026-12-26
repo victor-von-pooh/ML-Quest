@@ -1,7 +1,7 @@
 import copy
 from typing import Any, Optional
 
-from ml_quest.form import TEMPLATES, matched_values
+from ml_quest.form import AXES, TEMPLATES, matched_values, own_words
 from ml_quest.parts import part_index, part_problem, parts_of
 from ml_quest.problem import (
     KEEPS_KEY, PART_TYPE, answer, form_allows, get_value, upgrade_problem
@@ -226,7 +226,9 @@ def without_unfit_keeps(problem: dict, index: int, item: dict) -> dict:
     """
     手元に残したいものが, 型の雛形と合わなければ消した問題の設定を返す関数
 
-    ほかの部品に答える前に型を選び直した人のため. 消すと, 型の役割から補う
+    ほかの部品に答える前に型を選び直した人のため. 消すと, 型の役割から
+    補う. 自分の言葉で書いた答えと, ほかの部品にも答えた後の答えは, 合わなく
+    ても消さない (確認が, 雛形が使わない値を伝える)
 
     Parameters
     ----------
@@ -240,10 +242,17 @@ def without_unfit_keeps(problem: dict, index: int, item: dict) -> dict:
     Returns
     ----------
     updated: dict
-        問題の設定 (合う答えか, 答えていなければそのまま)
+        問題の設定 (消さないときはそのまま)
     """
+    # 書いた課題の形として残す答え
+    projected = part_problem(problem, index)
+    keeps = get_value(projected, KEEPS_KEY)
+    others = [axis for axis in AXES
+              if axis != "keeps" and get_value(projected, f"{PART}.{axis}")]
+    if others or own_words("keeps", keeps):
+        return problem
+
     # 型の役割と正解の種類の雛形
-    keeps = get_value(part_problem(problem, index), KEEPS_KEY)
     rows = [row for row in TEMPLATES
             if row["role"] == item["answers"].get("role")
             and row["kind"] == item["answers"].get("target.kind")]

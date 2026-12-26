@@ -612,14 +612,14 @@ def check_form(problem: dict) -> list[dict]:
         確認 (近くない雛形を選んでいれば error. 雛形が使わない答えがあれば
         warning)
     """
-    # 雛形を決める部品の全てに答えた問題だけ
+    # 選べる雛形が決まるのは, 雛形を決める部品の全てに答えた後
     key = f"{PART}.role"
     role = active_value(problem, key)
-    values = form_values(problem, key)
-    if role in (None, OWN) or values is None:
+    if role in (None, OWN):
         return []
+    values = form_values(problem, key)
     name = ROLE_NAMES.get(str(role), str(role))
-    if role not in values:
+    if values is not None and role not in values:
         found = [finding(
             "error", key,
             f"「{name}」の雛形は、手元に残したいもの、材料、出すものの形、"
@@ -627,7 +627,8 @@ def check_form(problem: dict) -> list[dict]:
         )]
         return found
 
-    # 学習のコードに入らない答えは, 書き出す前に伝える
+    # 学習のコードに入らない答えは, 書き出す前に伝える. 型を選んだときは,
+    # 残りの部品に答える前でも雛形が決まっている
     left = unused_answers(problem, role)
     found = [finding(
         "warning", key,

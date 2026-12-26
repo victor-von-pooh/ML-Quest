@@ -749,12 +749,10 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
     ----------
     left: dict[str, list[str]]
         部品の名前から, 使わない答えの並び (同じ役割の雛形のうち, 使わない
-        答えが最も少ないもの. 部品の答えが足りないか, 近い雛形が無ければ
+        答えが最も少ないもの. 答えていない部品は見ない. 近い雛形が無ければ
         空)
     """
     # 正解の種類まで決まっていれば, その雛形だけ
-    if form_values(problem, f"{PART}.role") is None:
-        return {}
     answers = form_answers(problem)
     kind = get_value(problem, f"{PART}.target.kind")
     templates = [item for item in near_templates(answers)
@@ -804,9 +802,13 @@ def role_note(problem: dict, role: Any) -> Optional[str]:
     Returns
     ----------
     note: Optional[str]
-        使わない答えの文 (全てを使うなら None)
+        使わない答えの文 (全てを使うか, 雛形を決める部品の全てには答えて
+        いないなら None)
     """
-    # 使わない答えがあるときだけ
+    # 使わない答えがあるときだけ. 手元に残したいものを今の役割から補って
+    # いる間は, ほかの役割と比べても意味が無い
+    if form_values(problem, f"{PART}.role") is None:
+        return None
     left = unused_answers(problem, role)
     note = f"この雛形が使わない答え: {unused_text(left)}" if left else None
 

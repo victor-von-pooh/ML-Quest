@@ -654,6 +654,27 @@ def test_type_replaces_unfit_keeps() -> None:
                     if item["id"] in (ROLE, f"{PART}.keeps")]
 
 
+def test_type_never_drops_written_form() -> None:
+    """
+    型を選んでも, 自分の言葉で書いた手元に残したいものと, ほかの部品にも
+    答えた後の手元に残したいものは消さない. 雛形が使わない値は確認が伝える
+    """
+    # 自分の言葉 (選択肢の値と混ざっていても)
+    for kept in (["話者ごとの潜在空間"], ["scene", "話者ごとの潜在空間"]):
+        problem = answer(shaped_problem(), f"{PART}.keeps", kept)
+        problem = apply_type(problem, 0, "classification")
+        assert get_value(problem, f"{PART}.keeps") == kept
+
+    # ほかの部品にも答えた後
+    for name, value in (("materials", "table"), ("shapes", "class"),
+                        ("clues", "labels")):
+        problem = answer(shaped_problem("work"), f"{PART}.{name}", [value])
+        problem = apply_type(problem, 0, "classification")
+        assert get_value(problem, f"{PART}.keeps") == ["work"]
+        assert [item["level"] for item in check(problem)
+                if item["id"] in (ROLE, f"{PART}.keeps")]
+
+
 def test_second_part_settles_by_itself() -> None:
     """
     段に分けた問題では, 答えた段の役割だけが決まる
