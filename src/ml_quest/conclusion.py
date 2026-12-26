@@ -44,6 +44,7 @@ BEATS_SIMPLE = (
 LOSES_SIMPLE = "簡単なやり方より悪い結果です。"
 BETTER = "同じ件で比べて、もう一方より良い結果です。"
 SAME = "差があっても、気にしない範囲に収まります。"
+IDENTICAL = "測った全ての件で、2 つの結果が同じ数です。"
 OTHER_GUARD_MISSED = "もう一方は、守る線 ({name}) を守れていません。"
 
 # 言い切るのに足りないもの (画面の文)
@@ -60,6 +61,7 @@ WIDE_DIFFERENCE = (
 )
 NO_LINE = "使ってよい線か、比べる相手の結果が必要です。"
 SET_LINE = "使ってよい線を決めると、言い切れます。"
+SET_MARGIN = "気にしない差の範囲を決めると、差が無いと言えることがあります。"
 
 # 答えの限界 (画面の文)
 LEFT_OUT = "{name}件が {count} {unit}あり、数に入れていません。"
@@ -469,7 +471,10 @@ def judge_choice(
     if broken:
         rest: ChoiceAnswer = "second" if broken[0] == "first" else "first"
         reason = OTHER_GUARD_MISSED.format(name=states[broken[0]][0])
-        missing = states[rest][1]
+        missing = list(states[rest][1])
+        entry = (second if rest == "second" else first)["metrics"][0]
+        if entry["value"] is None:
+            missing.insert(0, entry["reason"])
         return Choice("unknown" if missing else rest, gap, [reason], missing,
                       limits)
 
@@ -477,14 +482,18 @@ def judge_choice(
     side = difference_side(gap, main["better"])
     answer: ChoiceAnswer = "unknown"
     reasons, missing = [], []
+    identical = gap.low == gap.high == 0.0
     if (margin is not None and gap.low is not None and gap.high is not None
             and -margin <= gap.low and gap.high <= margin):
-        answer, reasons = "same", [SAME]
+        answer, reasons = "same", [IDENTICAL if identical else SAME]
     elif side != "unsure":
         answer = "first" if side == "reached" else "second"
         reasons = [BETTER]
     else:
-        missing = [gap.reason or WIDE_DIFFERENCE]
+        reasons = [IDENTICAL] if identical else []
+        missing = [] if identical else [gap.reason or WIDE_DIFFERENCE]
+        if margin is None:
+            missing.append(SET_MARGIN)
 
     # 選ぶ候補 (差が無ければ両方) の守る線がはっきりしないうちは選ばない
     chosen = [answer] if answer in states else list(states)

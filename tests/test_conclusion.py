@@ -7,7 +7,9 @@ from ml_quest import (
     USABLE_NAMES, difference, judge_choice, judge_usable, measured,
     summarize
 )
-from ml_quest.conclusion import SIMPLE_UNSURE
+from ml_quest.conclusion import (
+    IDENTICAL, SET_MARGIN, SIMPLE_UNSURE
+)
 from ml_quest.measurement import (
     FEW_ITEMS, NO_COMMON, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP, beta_share,
     rate_ends
@@ -543,8 +545,8 @@ def test_rounding_is_not_spread(value: float, count: int) -> None:
     base = [index * 0.37 for index in range(count)]
     first = result_of(base)
     second = result_of([item + value for item in base])
-    assert judge_choice(first, second).missing == [SAME_GAP]
-    assert judge_choice(first, first).missing == [NO_GAP]
+    assert judge_choice(first, second, 0.0).missing == [SAME_GAP]
+    assert judge_choice(first, first, 0.0).missing == [NO_GAP]
 
 
 def test_rate_ends_match_binomial() -> None:
@@ -625,6 +627,162 @@ def test_unknown_name_with_form() -> None:
     known = summarize(items, "win_rate", "rate")
     guessed = summarize(items, "win_rate", "ratio")
     assert known.low < 0.85 and guessed.low <= known.low
+
+
+def test_binary_square_errors() -> None:
+    """
+    2 乗の誤差が全て 0 か 1 でも, RMSE の差の幅が差を含むことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first = result_of([1.0] * 10 + [0.0] * 990, "rmse")
+    second = result_of([1.0] * 40 + [0.0] * 960, "rmse")
+    choice = judge_choice(first, second, margin=0.05)
+    assert choice.gap.value == pytest.approx(-0.1)
+    assert choice.gap.low < -0.1 < choice.gap.high
+    assert choice.answer == "first"
+
+
+@pytest.mark.parametrize("scale", [1.0, 10000.0])
+def test_fraction_rates(scale: float) -> None:
+    """
+    1 件の値が小数の割合を, 分母の書き方によらず同じ幅で数えることを確かめる
+    関数
+
+    Parameters
+    ----------
+    scale: float
+        1 件の分母
+
+    Returns
+    ----------
+    None
+    """
+    values = [0.78 + index % 5 * 0.005 for index in range(30)]
+    items = [{"id": str(index), "values": {"iou": [value * scale, scale]}}
+             for index, value in enumerate(values)]
+    found = summarize(items, "iou", "rate")
+    assert (found.low, found.high) == pytest.approx((0.7878, 0.7922),
+                                                    abs=2e-4)
+    pair = [{"id": str(index), "values": {"iou": [0.9 * scale, scale]}}
+            for index in range(2)]
+    assert summarize(pair, "iou", "rate").reason == NO_SPREAD
+
+
+def test_fraction_rate_gap() -> None:
+    """
+    小数の割合の小さくてもはっきりした差を, 見分けられることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first = result_of([0.8 + index % 3 * 0.01 for index in range(30)],
+                      "iou", "higher")
+    second = result_of([0.75 + index % 4 * 0.01 for index in range(30)],
+                       "iou", "higher")
+    choice = judge_choice(first, second)
+    assert choice.answer == "first"
+    assert choice.gap.high - choice.gap.low < 0.02
+
+
+def test_rate_just_over_one() -> None:
+    """
+    小数の計算で 1 をわずかに超えた割合を 1 として受け, 大きく超えたら断る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result = result_of([1.0000000000000002, 0.9], "ndcg_at_k", "higher")
+    assert result["items"][0]["values"]["ndcg_at_k"] == [1.0, 1.0]
+    with pytest.raises(ValueError, match="割合"):
+        result_of([1.1, 0.9], "ndcg_at_k", "higher")
+
+
+def test_identical_results() -> None:
+    """
+    出力が全く同じ 2 つの結果は, 件が十分にあり, 気にしない差の範囲が
+    決まっているときだけ「差が無い」とすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    many, few = result_of(around(1.0)), result_of(around(1.0, 10))
+    choice = judge_choice(many, many, margin=0.1)
+    assert (choice.answer, choice.reasons) == ("same", [IDENTICAL])
+    choice = judge_choice(many, many)
+    assert (choice.answer, choice.missing) == ("unknown", [SET_MARGIN])
+    assert judge_choice(few, few, margin=0.1).answer == "unknown"
+
+
+def test_unmeasured_candidate() -> None:
+    """
+    もう一方が守る線を守れていなくても, 主な項目を測れていない候補を選ばない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    results = []
+    for main, square in ((1.0, 100.0), (None, 1.0)):
+        guard = {"name": "rmse", "better": "lower", "line": 5.0}
+        evaluation = {"method": "fixed", "guards": [guard],
+                      "metric": {"name": "mae", "better": "lower"}}
+        items = [{"id": str(index), "values": {
+            "mae": None if main is None else [main + index % 3, 1],
+            "rmse": [square + index % 2, 1]
+        }} for index in range(40)]
+        results.append(measured(evaluation, {}, items, "件",
+                                "2026-01-01T00:00:00", "abc"))
+    choice = judge_choice(*results)
+    assert (choice.answer, choice.missing) == ("unknown", [NO_ITEMS])
+
+
+def test_unknown_group_is_alone() -> None:
+    """
+    まとまりの値が無い件を, 1 つのまとまりにしないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "mae", "better": "lower"}}
+    items = [{"id": str(index), "groups": {"person": None},
+              "values": {"mae": [index, 1]}} for index in range(5)]
+    result = measured(evaluation, {}, items, "件", "2026-01-01T00:00:00",
+                      "abc")
+    assert result["metrics"][0]["groups"] == 5
 
 
 def test_grouped_rate() -> None:
@@ -763,6 +921,9 @@ def test_left_out_is_told() -> None:
     [{"id": "a", "values": {"mae": [1, 1]}, "rater": "b"}],
     [{"id": "a", "values": {"mae": [1, 1]},
       "groups": {"rater": "b", "day": "c"}}],
+    [{"id": "a", "values": {"mae": [1, 1]}, "groups": {"rater": "b"}},
+     {"id": "b", "values": {"mae": [1, 1]}, "groups": {"day": "c"}}],
+    [{"id": "a", "values": {"mae": [1, 1]}, "at": 20260101}],
 ])
 def test_broken_items(items: list[dict]) -> None:
     """

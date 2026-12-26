@@ -17,7 +17,9 @@ from typing import Any, Callable, Optional
 from ml_quest.theme import (
     evaluation_version, has_evaluation_shape, is_finite, normalized_evaluation
 )
-from ml_quest.verdict import SIGNIFICANCE, binomial_tails
+from ml_quest.verdict import (
+    MIN_METRIC_ROWS, SIGNIFICANCE, binomial_tails
+)
 
 # 測った結果のファイルの形のバージョン
 MEASUREMENT_VERSION = 1
@@ -35,6 +37,10 @@ T_POINTS = (
 # 値に対して, これより狭い幅は丸め誤差とみなす割合
 ROUNDING = 1e-9
 
+# 割合の実質の件の数の上限 (これより多くしても幅は変わらず, 計算の桁が
+# 足りなくなるため)
+MAX_EFFECTIVE = 1e9
+
 # 二分法の繰り返し (倍精度の桁まで狭まる回数)
 HALVINGS = 60
 
@@ -50,7 +56,10 @@ FEW_ITEMS = "測れた件が 1 件だけなので、信頼区間を出せませ�
 FEW_GROUPS = "同じまとまりの件しか無いので、信頼区間を出せません。"
 NO_SPREAD = "全ての件で同じ数なので、信頼区間を出せません。"
 NO_COMMON = "2 つの結果で共通して測れた件がありません。"
-NO_GAP = "測った全ての件で、2 つの結果が同じ数です。"
+NO_GAP = (
+    "測った全ての件で 2 つの結果が同じ数ですが、件が少なく、差が無いとは"
+    "言い切れません。測る件数を増やすと、はっきりします。"
+)
 SAME_GAP = "全ての件で差が同じなので、差の信頼区間を出せません。"
 
 
@@ -422,10 +431,14 @@ def is_hit_or_miss(pairs: dict[str, tuple]) -> bool:
 
 
 def effective_count(
-    rate: float, error: float, total: float, count: int, groups: int
-) -> float:
+    rate: float, error: float, groups: int, most: float
+) -> Optional[float]:
     """
-    まとまりのある割合の, 実質の件の数を求める関数 (Korn-Graubard の方法)
+    割合の, 実質の件の数を求める関数 (Korn-Graubard の方法)
+
+    まとまりのある当たり外れ, 分母の大きい割合 (画素の数など), 1 件の値が
+    小数の割合 (IoU など) を, 同じ標準誤差になる当たり外れの件の数に直す.
+    分母の和を件の数とみなすと, 1 枚の画像を何千件にも数えてしまうため
 
     Parameters
     ----------
@@ -433,28 +446,27 @@ def effective_count(
         割合 (0 から 1)
     error: float
         まとまりで数えた標準誤差
-    total: float
-        分母の和
-    count: int
-        件の数 (2 以上)
     groups: int
         まとまりの数 (2 以上)
+    most: float
+        件の数の上限
 
     Returns
     ----------
-    effective: float
-        同じ誤差になる, ばらばらの件の数. 分母の和より多くはしない
+    effective: Optional[float]
+        実質の件の数. ばらつきが無く, 上限も無くて決められなければ None
     """
     # 全て当たりか全て外れでは, まとまりの中が似ているかが分からないので,
     # 1 つのまとまりを 1 件と数える
     if rate in (0.0, 1.0):
         return float(groups)
     if error == 0.0:
-        return total
+        return None if math.isinf(most) else most
 
     # まとまりが少ないほど標準誤差が当てにならないので, その分も減らす
-    shrink = (t_point(count - 1) / t_point(groups - 1)) ** 2
-    effective = min(rate * (1 - rate) / error ** 2 * shrink, total)
+    shrink = (NORMAL_POINT / t_point(groups - 1)) ** 2
+    effective = min(rate * (1 - rate) / error ** 2 * shrink, most,
+                    MAX_EFFECTIVE)
 
     return effective
 
@@ -490,10 +502,14 @@ def summarize(items: list[dict], metric: str, form: str) -> Interval:
     error = error_of(sums, count, abs(value))
 
     # 割合は二項分布から. ばらばらの当たり外れなら件の数のまま
+    binary = is_hit_or_miss(pairs)
     if form == "rate":
-        total = math.fsum(pair[1] for pair in pairs.values())
-        if not (groups == count and is_hit_or_miss(pairs)):
-            total = effective_count(value, error, total, count, groups)
+        total: Optional[float] = float(count)
+        if groups < count or not binary:
+            total = effective_count(value, error, groups,
+                                    count if binary else math.inf)
+        if total is None:
+            return Interval(value, None, None, count, groups, NO_SPREAD)
         low, high = rate_ends(value, total)
         return Interval(value, low, high, count, groups)
     if error == 0.0:
@@ -508,7 +524,7 @@ def summarize(items: list[dict], metric: str, form: str) -> Interval:
         low, high = value / scale, value * scale
 
     # 種類を書いていない割合かもしれない数は, 二項分布の幅も覆う
-    if is_hit_or_miss(pairs):
+    if form == "ratio" and binary:
         ends = rate_ends(value, float(groups))
         low, high = min(low, ends[0]), max(high, ends[1])
     interval = Interval(value, low, high, count, groups)
@@ -725,17 +741,24 @@ def difference(
         reason = FEW_ITEMS if count < 2 else FEW_GROUPS
         return Interval(gap, None, None, count, groups, reason)
     error = error_of(sums, count, max(abs(value), abs(other)))
-    if form == "rate" or (is_hit_or_miss(left) and is_hit_or_miss(right)):
+    if (form != "root" and is_hit_or_miss(left) and is_hit_or_miss(right)):
         low, high = rate_gap_ends(left, right, places, gap, error)
         return Interval(gap, low, high, count, groups)
 
-    # 誤差などの差は t 分布から
+    # 件が十分にあって全ての件が同じ数なら, 幅の無い 0
     if error == 0.0:
         same = all(left[key][:2] == right[key][:2] for key in common)
+        if same and groups >= MIN_METRIC_ROWS:
+            return Interval(0.0, 0.0, 0.0, count, groups)
         return Interval(gap, None, None, count, groups,
                         NO_GAP if same else SAME_GAP)
+
+    # ほかの差は t 分布から (割合の差は -1 から 1)
     half = t_point(groups - 1) * error
-    interval = Interval(gap, gap - half, gap + half, count, groups)
+    low, high = gap - half, gap + half
+    if form == "rate":
+        low, high = max(low, -1.0), min(high, 1.0)
+    interval = Interval(gap, low, high, count, groups)
 
     return interval
 
@@ -745,12 +768,12 @@ def rate_gap_ends(
     gap: float, error: float
 ) -> tuple[float, float]:
     """
-    割合の差の幅を求める関数
+    当たり外れの割合の差の幅を求める関数
 
     Parameters
     ----------
     left: dict[str, tuple]
-        1 つ目の結果の pairs_of の値
+        1 つ目の結果の pairs_of の値 (全ての件が当たりか外れ)
     right: dict[str, tuple]
         2 つ目の結果の pairs_of の値 (同じ識別子)
     places: dict[str, Any]
@@ -765,20 +788,19 @@ def rate_gap_ends(
     ends: tuple[float, float]
         幅の両端 (-1 から 1)
     """
-    # 1 件ごとの割合の差を, まとまりごとに足す
-    gaps = {key: left[key][0] / left[key][1] - right[key][0] / right[key][1]
-            for key in left}
+    # 1 件ごとの当たり外れの差を, まとまりごとに足す
+    gaps = {key: left[key][0] - right[key][0] for key in left}
     sums = group_sums(gaps, places)
     groups = len(sums)
 
-    # ばらばらの当たり外れは, 食い違った件の数から
-    if groups == len(left) and is_hit_or_miss(left) and is_hit_or_miss(right):
+    # ばらばらの件は, 食い違った件の数から
+    if groups == len(left):
         more = sum(value > 0 for value in gaps.values())
         less = sum(value < 0 for value in gaps.values())
         low, high = score_ends(more, less, groups)
     else:
-        # ほかは t 分布から. 食い違いを 1 つも見ない確率が 5% になる割合
-        # より狭くはしない
+        # まとまりのある件は t 分布から. 食い違いを 1 つも見ない確率が
+        # 5% になる割合より狭くはしない
         half = max(t_point(groups - 1) * error,
                    1 - SIGNIFICANCE ** (1 / groups))
         low, high = max(gap - half, -1.0), min(gap + half, 1.0)
@@ -825,12 +847,17 @@ def clean_values(given: Any, entries: list[dict], name: str) -> dict:
                 f"識別子 {name} の {metric} は、有限の数の分子と 0 以上の"
                 "分母の組にしてください。分母が 0 なら分子も 0 にします。"
             )
-        if entry["form"] == "rate" and not 0 <= pair[0] <= pair[1]:
-            raise ValueError(
-                f"識別子 {name} の {metric} は割合なので、分子を 0 から分母"
-                "までの数にしてください。"
-            )
-        values[metric] = [float(pair[0]), float(pair[1])]
+        top, under = float(pair[0]), float(pair[1])
+        if entry["form"] == "rate":
+            # 小数の計算でわずかにはみ出した数は, 端に戻す
+            slack = ROUNDING * under
+            if not -slack <= top <= under + slack:
+                raise ValueError(
+                    f"識別子 {name} の {metric} は割合なので、分子を 0 から"
+                    "分母までの数にしてください。"
+                )
+            top = min(max(top, 0.0), under)
+        values[metric] = [top, under]
 
     return values
 
@@ -847,7 +874,8 @@ def clean_items(items: Any, entries: list[dict]) -> list[dict]:
           評価のデータの中の位置か, データが持つ識別子から決める. 測れた
           件だけに番号を振ると, 別の件どうしを比べてしまう
         - groups: まとまりの種類の名前から値 (人, 期間など. 無くてよい).
-          今は 1 種類だけ数えられる
+          全ての件で同じ 1 種類だけ数えられる. 値が None の件は, どの
+          まとまりにも入らない 1 件として数える
         - at: 件の時刻 (ISO 8601 の文字. 無くてよい)
         - values: 指標の名前から [分子, 分母]. 測れなかった指標は None
     entries: list[dict]
@@ -862,12 +890,13 @@ def clean_items(items: Any, entries: list[dict]) -> list[dict]:
     ----------
     ValueError
         知らない項目があるか, 識別子が無いか重なるか, まとまりが 2 種類
-        以上あるか, 数の形が違う場合
+        以上あるか, 時刻か数の形が違う場合
     """
     if not isinstance(items, list):
         raise ValueError("1 件ごとの数は並びで渡してください。")
     cleaned: list[dict] = []
     seen: set[str] = set()
+    kinds: set[str] = set()
     for item in items:
         # 識別子
         name = item.get("id") if isinstance(item, dict) else None
@@ -884,15 +913,22 @@ def clean_items(items: Any, entries: list[dict]) -> list[dict]:
 
         # まとまり (2 種類以上をまとめて数える式はまだ無い)
         groups = item.get("groups") or {}
-        if not isinstance(groups, dict) or len(groups) > 1:
+        kinds.update(map(str, groups if isinstance(groups, dict) else ()))
+        if not isinstance(groups, dict) or len(kinds) > 1:
             raise ValueError(
-                f"識別子 {name} の件のまとまりは、種類の名前と値を 1 組だけ"
+                f"識別子 {name} の件のまとまりは、ほかの件と同じ 1 種類だけ"
                 "にしてください。"
+            )
+        at = item.get("at")
+        if at is not None and not isinstance(at, str):
+            raise ValueError(
+                f"識別子 {name} の件の時刻 (at) は、文字にしてください。"
             )
         cleaned.append({
             "id": name,
-            "groups": {str(key): str(value) for key, value in groups.items()},
-            "at": item.get("at"),
+            "groups": {str(key): str(value) for key, value in groups.items()
+                       if value is not None},
+            "at": at,
             "values": clean_values(item.get("values"), entries, name),
         })
 
