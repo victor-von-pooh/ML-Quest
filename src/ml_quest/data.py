@@ -24,7 +24,9 @@ from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, data_location, get_value,
     reading_options, set_value, skips_payoff, upgrade_problem
 )
-from ml_quest.questions import BY_ID, FILE_ID_COLUMNS, PART, TEXT_COLUMN
+from ml_quest.questions import (
+    BY_ID, CONTENT_LOADERS, FILE_ID_COLUMNS, PART, TEXT_COLUMN
+)
 
 # 行が少ないとみなす行の数
 FEW_ROWS = 100
@@ -850,7 +852,8 @@ def attach_data(
                 )
             updated = attach_items(problem, location, copied)
             return updated
-        data, _ = read_data(copied or location, None, given, None)
+        loader = array_loader(problem, copied or location, given)
+        data, _ = read_data(copied or location, loader, given, None)
         check_options(import_eda(), data, given)
     except Exception as error:
         if fresh is not None:
@@ -881,6 +884,41 @@ def attach_data(
     updated = answer(updated, "information.columns", columns)
 
     return updated
+
+
+def array_loader(
+    problem: dict, location: Path, options: dict
+) -> Optional[str]:
+    """
+    正解が数値の配列の課題で, 数値の配列として読める読み込みを返す関数
+
+    1 件が 1 次元の配列だと, 件を並べた配列は表と同じ 2 次元になり, ML-EDA
+    の推定は表の読み込みを先にする. 正解の種類の答えで見分ける
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        ML-EDA の読み込みの設定 (推定に使うものだけ ML-EDA が使う)
+
+    Returns
+    ----------
+    loader: Optional[str]
+        読み込みの名前 (正解が数値の配列でないか, 配列として読める候補が
+        無ければ None. None なら ML-EDA の推定のまま)
+    """
+    if active_value(problem, f"{PART}.target.kind") != "array":
+        return None
+
+    # 候補は確率の大きい順
+    found = import_eda().detect(location, **options)
+    loader = next((item["loader"] for item in found
+                   if CONTENT_LOADERS.get(item["loader"]) == "array"), None)
+
+    return loader
 
 
 def refuse_unreadable(location: Path, options: dict) -> None:

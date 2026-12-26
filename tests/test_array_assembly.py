@@ -62,6 +62,8 @@ TRAINED_CASES = {
               {MEAN_RIVAL, INPUT_RIVAL}, "field_to_field_2d"),
     "finer": ((8, 8), (16, 16), (20.0,), False, "mae",
               {MEAN_RIVAL, LINEAR_RIVAL}, "field_to_field_2d"),
+    "line": ((32,), (32,), (20.0,), False, "loss",
+             {MEAN_RIVAL, INPUT_RIVAL}, "field_to_field_1d"),
 }
 
 
@@ -426,6 +428,42 @@ def test_array_part_takes_only_arrays(tmp_path: Path) -> None:
     assert project_error(problem) is None
 
 
+def test_line_data_follows_target_kind(tmp_path: Path) -> None:
+    """
+    1 件が 1 次元の配列のファイルは表と同じ 2 次元の配列なので, 正解の種類
+    を数値の配列と答えていれば配列として読み, 答えていなければ表として読む
+    ことと, 表として読んだ後に答えたら, 入れ直し方を伝えることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    source = write_fields(tmp_path / "line.npz", (8,), (8,))
+    base = example_problem("解約の引き止め")
+    table = attach_data(base, str(source))
+    assert table["data"]["loader"] == "npy"
+    late = table
+    for key in ("target.kind", "output"):
+        late = answer(late, f"{PART}.{key}", "array")
+    late = answer(late, f"{PART}.method", "scratch")
+    message = project_error(late)
+    assert message is not None and "データを入れ直すと" in message
+    again = attach_data(late, str(source))
+    assert again["data"]["loader"] == "array_file"
+
+    # 配列として読めないファイルは, 答えに関わらず元の推定のまま
+    sheet = tmp_path / "sheet.csv"
+    sheet.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+    assert attach_data(late, str(sheet))["data"]["loader"] == "csv"
+
+
 def test_array_data_suggestions(tmp_path: Path) -> None:
     """
     数値の配列のデータから, 正解の列の候補を出さず, 正解の配列が無いことと
@@ -665,7 +703,7 @@ def test_array_trains(tmp_path: Path, case: str) -> None:
         一時ディレクトリ
     case: str
         TRAINED_CASES の名前 (同じ大きさ, 単位の違う 2 チャンネル, 正解が
-        入力より細かい)
+        入力より細かい, 空間が 1 次元)
 
     Returns
     ----------

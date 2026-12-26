@@ -6219,6 +6219,16 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     return reason
 
 
+# 正解が数値の配列の課題で, 入れたデータを表として読んだときに足す文. 1 件が
+# 1 次元の配列だと, 件を並べた配列は表と同じ 2 次元になり, 中身だけでは表と
+# 見分けられない. 正解の種類を答えた後に入れれば attach_data が配列として読む
+ARRAY_TABLE_NOTE = (
+    "1 件が 1 次元の配列なら、入力と正解の 2 つの配列を 1 つの .npz にまとめ"
+    "てください。正解の種類を「数値の配列」にしたままデータを入れ直すと、"
+    "数値の配列として読みます。"
+)
+
+
 def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     出力の形と正解の種類は型 assembly の出力の部品に当たるが, 役割か入力の
@@ -6266,7 +6276,9 @@ def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
            else "データは入れていません")
     # 入力を選ぶ前の人が, 対訳の表を持ち込めないと読まないように添える
     table = ("表のファイルも、入れた後に文として読む列を選べば使えます。"
-             if "text" in pair["inputs"] and not attached else "")
+             if "text" in pair["inputs"] and not attached
+             else ARRAY_TABLE_NOTE
+             if kind == "array" and attached and content == "table" else "")
     reason = (key,
               f"出力の形が{OUTPUT_NAMES.get(str(output), output)}の雛形を"
               f"書き出せるのは、役割が「{ROLE_NAMES[pair['role']]}」で入れた"
