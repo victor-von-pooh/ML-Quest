@@ -675,6 +675,79 @@ def test_fraction_rates(scale: float) -> None:
     assert summarize(pair, "iou", "rate").reason == NO_SPREAD
 
 
+@pytest.mark.parametrize("count", [5, 7, 20, 1000])
+@pytest.mark.parametrize("square", [1.0, 4.0])
+def test_one_bad_item_is_not_clear(count: int, square: float) -> None:
+    """
+    1 件外しただけの相手に, RMSE の差があると言い切らないことを確かめる関数
+
+    Parameters
+    ----------
+    count: int
+        件の数
+    square: float
+        外した 1 件の 2 乗の誤差
+
+    Returns
+    ----------
+    None
+    """
+    perfect = result_of([0.0] * count, "rmse")
+    missed = result_of([square] + [0.0] * (count - 1), "rmse")
+    choice = judge_choice(perfect, missed)
+    assert choice.answer == "unknown"
+    assert choice.gap.value == pytest.approx(-math.sqrt(square / count))
+
+
+@pytest.mark.parametrize("missed", [0, 1, 2])
+def test_mixed_denominators_keep_width(missed: int) -> None:
+    """
+    正解が 2 つある件が 1 件混ざっても, 差の幅が狭くならないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    missed: int
+        2 つ目の結果だけが外した件の数
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "recall_at_k", "better": "higher"}}
+    results = []
+    for lost in (0, missed):
+        items = [{"id": str(index), "values": {
+            "recall_at_k": [2, 2] if index == 0 else [int(index > lost), 1]
+        }} for index in range(100)]
+        results.append(measured(evaluation, {}, items, "件",
+                                "2026-01-01T00:00:00", "abc"))
+    choice = judge_choice(*results, margin=0.0299)
+    assert choice.gap.high >= 0.0295 + missed / 101 * 0.9
+    assert (choice.answer == "same") == (missed == 0)
+
+
+@pytest.mark.parametrize("count", [2, 4, 30])
+def test_constant_fraction_gap(count: int) -> None:
+    """
+    小数の割合の差が全ての件で同じとき, 幅の無い差で言い切らないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    count: int
+        件の数
+
+    Returns
+    ----------
+    None
+    """
+    first = result_of([0.9] * count, "iou", "higher")
+    second = result_of([0.8] * count, "iou", "higher")
+    assert judge_choice(first, second, 0.01).missing == [SAME_GAP]
+
+
 def test_fraction_rate_gap() -> None:
     """
     小数の割合の小さくてもはっきりした差を, 見分けられることを確かめる関数
@@ -731,6 +804,9 @@ def test_identical_results() -> None:
     many, few = result_of(around(1.0)), result_of(around(1.0, 10))
     choice = judge_choice(many, many, margin=0.1)
     assert (choice.answer, choice.reasons) == ("same", [IDENTICAL])
+    assert choice.limits == [
+        "40 件では、まれな違いは見つからないことがあります。"
+    ]
     choice = judge_choice(many, many)
     assert (choice.answer, choice.missing) == ("unknown", [SET_MARGIN])
     assert judge_choice(few, few, margin=0.1).answer == "unknown"

@@ -66,6 +66,7 @@ SET_MARGIN = "気にしない差の範囲を決めると、差が無いと言え
 # 答えの限界 (画面の文)
 LEFT_OUT = "{name}件が {count} {unit}あり、数に入れていません。"
 ONE_SIDED = "片方でしか測れなかった件が {count} {unit}あり、比べていません。"
+RARE = "{count} {unit}では、まれな違いは見つからないことがあります。"
 SIMPLE_UNSURE = "簡単なやり方でも足りるかは、はっきりしません。"
 
 
@@ -486,6 +487,8 @@ def judge_choice(
     if (margin is not None and gap.low is not None and gap.high is not None
             and -margin <= gap.low and gap.high <= margin):
         answer, reasons = "same", [IDENTICAL if identical else SAME]
+        if identical:
+            limits.append(RARE.format(count=gap.count, unit=first["unit"]))
     elif side != "unsure":
         answer = "first" if side == "reached" else "second"
         reasons = [BETTER]

@@ -37,6 +37,10 @@ T_POINTS = (
 # 値に対して, これより狭い幅は丸め誤差とみなす割合
 ROUNDING = 1e-9
 
+# 食い違う件がこれより少なければ, 差のばらつきだけでは幅を決めない数
+# (符号検定で向きを言い切れる最も少ない件の数と同じ)
+FEW_MISMATCHES = 5
+
 # 割合の実質の件の数の上限 (これより多くしても幅は変わらず, 計算の桁が
 # 足りなくなるため)
 MAX_EFFECTIVE = 1e9
@@ -730,37 +734,82 @@ def difference(
     right = {key: right[key] for key in common}
     places = places_of(left, right)
 
-    # それぞれの値と, 件ごとの効き方の差
-    value, shifts = shifts_of(left, form)
-    other, others = shifts_of(right, form)
+    # それぞれの和の比と, 件ごとの効き方の差. 平方根は後で直す (先に平方根
+    # の傾きで近似すると, 誤差が少数の件に集まるときに幅が狭くなるため)
+    value, shifts = shifts_of(left, "ratio")
+    other, others = shifts_of(right, "ratio")
     gap, count = value - other, len(common)
     sums = group_sums({key: shifts[key] - others[key] for key in common},
                       places)
     groups = len(sums)
+    scale = 1.0
+    if form == "root" and gap != 0.0:
+        # a - b を √a + √b で割ると √a - √b になる
+        scale = 1 / (math.sqrt(value) + math.sqrt(other))
     if groups < 2:
         reason = FEW_ITEMS if count < 2 else FEW_GROUPS
-        return Interval(gap, None, None, count, groups, reason)
+        return Interval(gap * scale, None, None, count, groups, reason)
     error = error_of(sums, count, max(abs(value), abs(other)))
     if (form != "root" and is_hit_or_miss(left) and is_hit_or_miss(right)):
         low, high = rate_gap_ends(left, right, places, gap, error)
         return Interval(gap, low, high, count, groups)
 
-    # 件が十分にあって全ての件が同じ数なら, 幅の無い 0
-    if error == 0.0:
-        same = all(left[key][:2] == right[key][:2] for key in common)
-        if same and groups >= MIN_METRIC_ROWS:
+    # ばらつきの無い差. 件が十分にあって全ての件が同じ数なら, 幅の無い 0
+    # (割合は 1 件の差の上限が 1 と決まっているので, 下で幅を出せる)
+    same = all(left[key][:2] == right[key][:2] for key in common)
+    if error == 0.0 and not same:
+        return Interval(gap * scale, None, None, count, groups, SAME_GAP)
+    if same and form != "rate":
+        if groups >= MIN_METRIC_ROWS:
             return Interval(0.0, 0.0, 0.0, count, groups)
-        return Interval(gap, None, None, count, groups,
-                        NO_GAP if same else SAME_GAP)
+        return Interval(0.0, None, None, count, groups, NO_GAP)
 
     # ほかの差は t 分布から (割合の差は -1 から 1)
     half = t_point(groups - 1) * error
-    low, high = gap - half, gap + half
     if form == "rate":
-        low, high = max(low, -1.0), min(high, 1.0)
-    interval = Interval(gap, low, high, count, groups)
+        half = max(half, unseen_share(left, right, places))
+        return Interval(gap, max(gap - half, -1.0), min(gap + half, 1.0),
+                        count, groups)
+    interval = Interval(gap * scale, (gap - half) * scale,
+                        (gap + half) * scale, count, groups)
 
     return interval
+
+
+def unseen_share(
+    left: dict[str, tuple], right: dict[str, tuple], places: dict[str, Any]
+) -> float:
+    """
+    まだ見ていない食い違いの割合を, 多めに見積もる関数
+
+    食い違う件が少ないと, 差のばらつきから出した幅は狭すぎる. 食い違う
+    割合の信頼区間の上の端までを, 幅の下限にする
+
+    Parameters
+    ----------
+    left: dict[str, tuple]
+        1 つ目の結果の pairs_of の値
+    right: dict[str, tuple]
+        2 つ目の結果の pairs_of の値 (同じ識別子)
+    places: dict[str, Any]
+        識別子からまとまり (2 つ以上)
+
+    Returns
+    ----------
+    share: float
+        食い違う件 (まとまりがあればまとまり) が FEW_MISMATCHES 以上なら 0
+    """
+    # 食い違う件のあるまとまり
+    groups = len(set(places.values()))
+    found = {places[key] for key in left
+             if abs(left[key][0] / left[key][1]
+                    - right[key][0] / right[key][1]) > ROUNDING}
+    if len(found) >= FEW_MISMATCHES:
+        return 0.0
+    seen = len(found) / groups
+    share = rate_ends(seen, groups)[1] - seen
+
+    return share
 
 
 def rate_gap_ends(
