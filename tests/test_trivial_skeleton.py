@@ -106,7 +106,7 @@ def member_problem(root: Path, task: str, called: bool = False) -> dict:
 
 def train_project(
     problem: dict, project: Path, test: float, extra: list[str],
-    outputs: Optional[int] = None
+    outputs: Optional[int] = None, encoded: bool = False
 ) -> Path:
     """
     雛形を書き出し, データセットと全結合 1 層の定義を置いて学習する関数
@@ -124,6 +124,8 @@ def train_project(
     outputs: Optional[int] = None
         モデルの出力の大きさ (分布の雛形の水準の数. 省略はデータセットの
         出力の大きさ)
+    encoded: bool = False
+        目的の列を番号に変えてから学習するか
 
     Returns
     ----------
@@ -139,6 +141,9 @@ def train_project(
     recipe["steps"][0]["columns"] += [
         name for name in ("plan", "churned") if name != recipe["target"]
     ]
+    if encoded:
+        recipe["steps"].append({"op": "label_encode",
+                                "columns": [recipe["target"]]})
     load = start["load"]
     data = eda.load_data(load["path"], loader=load["loader"],
                          **(load["options"] or {}))
@@ -521,7 +526,7 @@ def test_outcomes_positive_written(
     assert f"THRESHOLD = {threshold}\n" in script
     assert "THRESHOLD_INCLUSIVE = False\n" in script
     assert ("save_outcomes(experiment, split, pred, probability, y, "
-            "classes)") in script
+            "dataset)") in script
     assert "見逃しと空振りの表は書きません" in script
     assert "save_target_errors" not in script
     assert all(len(line) <= 79 for line in script.splitlines())

@@ -8,7 +8,8 @@ from ml_quest import (
     summarize
 )
 from ml_quest.conclusion import (
-    IDENTICAL, NOT_CHECKED, SET_MARGIN, SIMPLE_UNSURE
+    BEATS_CURRENT, IDENTICAL, NOT_CHECKED, ONE_SIDED, REACHED, SET_MARGIN,
+    SIMPLE_UNSURE
 )
 from ml_quest.measurement import (
     FEW_ITEMS, NO_COMMON, NO_COUNTED, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP,
@@ -421,6 +422,284 @@ def test_guards() -> None:
         result = result_of(around(1.0), guards=guards)
         levels[line] = judge_usable(result, line=5.0).level
     assert levels == {0.5: "bad", 1.0: "unknown", 2.0: "good"}
+
+
+def few_text(count: int) -> str:
+    """
+    件が少ないことを知らせる, 答えの限界の文を作る関数
+
+    Parameters
+    ----------
+    count: int
+        数えた件の数
+
+    Returns
+    ----------
+    text: str
+        限界の文
+    """
+    text = (f"数えた件が {count} 件と少ないので、幅は目安です。言い切るには "
+            "30 件以上必要です。")
+
+    return text
+
+
+@pytest.mark.parametrize("metric", ["mae", "rmse"])
+@pytest.mark.parametrize("count, level", [
+    (2, "unclear"), (12, "unclear"), (29, "unclear"), (30, "good"),
+])
+def test_few_items_are_conditional(
+    metric: str, count: int, level: str
+) -> None:
+    """
+    誤差の平均が線に届いても, 件が 30 件より少なければ条件付きにとどめ,
+    件の数を限界に書くことを確かめる関数
+
+    Parameters
+    ----------
+    metric: str
+        指標の名前
+    count: int
+        件の数
+    level: str
+        答え
+
+    Returns
+    ----------
+    None
+    """
+    limits = [few_text(count)] if level == "unclear" else []
+    result = result_of(around(1.0, count), metric)
+    answer = judge_usable(result, line=50.0)
+    assert (answer.level, answer.limits) == (level, limits)
+    assert answer.reasons == [REACHED]
+
+    # 今のやり方と比べたときも同じ
+    current = result_of([value + 9 + index % 3 for index, value
+                         in enumerate(around(1.0, count))], metric)
+    answer = judge_usable(result, current=current)
+    assert (answer.level, answer.limits) == (level, limits)
+    assert answer.reasons == [BEATS_CURRENT]
+
+
+def test_few_items_keep_other_answers() -> None:
+    """
+    件が少なくても, 使えない, まだ分からない, もともと条件付きの答えは文も
+    変えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result, close = result_of(around(1.0, 12)), result_of(around(1.1, 12))
+    far = result_of([value + 9 + index % 3
+                     for index, value in enumerate(around(1.0, 12))])
+    answers = [
+        judge_usable(result, line=0.2), judge_usable(result, line=1.0),
+        judge_usable(result, line=50.0, simple=close),
+        judge_usable(result, simple=far)
+    ]
+    assert [answer.level for answer in answers] == [
+        "bad", "unknown", "unclear", "unclear"
+    ]
+    assert all(answer.limits == [] for answer in answers)
+
+
+def test_few_rates_are_unchanged() -> None:
+    """
+    割合は件が少ないほど幅を広く取るので, 件の数だけでは答えを変えない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    hits = result_of([1.0] * 12, "accuracy", "higher")
+    misses = result_of([0.0] * 12, "accuracy", "higher")
+    for answer in (judge_usable(hits, line=0.5),
+                   judge_usable(hits, current=misses)):
+        assert (answer.level, answer.limits) == ("good", [])
+    choice = judge_choice(hits, misses)
+    assert (choice.answer, choice.limits) == ("first", [])
+
+
+def test_few_groups_are_conditional() -> None:
+    """
+    件が多くても, まとまりが 30 より少なければ条件付きにとどめ, まとまりの
+    数を限界に書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    answers = {}
+    for kinds in (12, 30):
+        groups = [str(index // 2 % kinds) for index in range(120)]
+        values = [value + index // 2 % kinds % 3
+                  for index, value in enumerate(around(1.0, 120))]
+        answers[kinds] = judge_usable(result_of(values, groups=groups),
+                                      line=50.0)
+    assert (answers[30].level, answers[30].limits) == ("good", [])
+    assert answers[12].level == "unclear"
+    assert answers[12].limits == [
+        "数えた件のまとまりが 12 個と少ないので、幅は目安です。言い切るには"
+        "まとまりが 30 個以上必要です。"
+    ]
+
+
+def test_few_common_items_are_conditional() -> None:
+    """
+    今のやり方と比べたときは, 両方で測れた件の数で決めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result = result_of(around(1.0))
+    current = result_of([value + 9 + index % 3
+                         for index, value in enumerate(around(1.0))])
+    current["items"] = current["items"][:20]
+    answer = judge_usable(result, current=current)
+    assert (answer.level, answer.limits) == ("unclear", [few_text(20)])
+
+    # 線と比べるなら, 今のやり方で測れた件の数は関わらない
+    answer = judge_usable(result, line=50.0, current=current)
+    assert (answer.level, answer.limits) == ("good", [])
+
+
+@pytest.mark.parametrize("name, counts, level, told", [
+    ("accuracy", (12, 12), "unclear", 12), ("accuracy", (40, 40), "good", 0),
+    ("accuracy", (40, 20), "unclear", 20), ("mae", (29, 20), "unclear", 20),
+])
+def test_few_guard_items_are_conditional(
+    name: str, counts: tuple[int, int], level: str, told: int
+) -> None:
+    """
+    守る線を数えた件が少ないときも条件付きにとどめ, 最も少ない件の数を
+    1 つだけ書くことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        主な項目の名前
+    counts: tuple[int, int]
+        主な項目を測れた件の数と, 守る線を測れた件の数
+    level: str
+        答え
+    told: int
+        限界に書く件の数 (0 なら書かない)
+
+    Returns
+    ----------
+    None
+    """
+    main, guard = counts
+    better = "higher" if name == "accuracy" else "lower"
+    evaluation = {"method": "fixed",
+                  "metric": {"name": name, "better": better},
+                  "guards": [{"name": "rmse", "better": "lower",
+                              "line": 50.0}]}
+    items = [{"id": str(index), "values": {
+        name: [1.0 + (index % 2) * (name == "mae"), 1],
+        "rmse": [value, 1] if index < guard else None
+    }} for index, value in enumerate(around(1.0, main))]
+    result = measured(evaluation, {}, items, "件", "2026-01-01T00:00:00",
+                      "abc")
+    line = 0.5 if name == "accuracy" else 50.0
+    answer = judge_usable(result, line=line)
+    assert answer.level == level
+    assert answer.limits == ([few_text(told)] if told else [])
+
+
+def test_few_items_limit_choice() -> None:
+    """
+    「どれにするか」は, 件が少なくても答えを変えずに限界の文だけを足す
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    limits = {}
+    for count in (29, 30):
+        first = result_of(around(1.0, count))
+        second = result_of([value + 9 + index % 3 for index, value
+                            in enumerate(around(1.0, count))])
+        near = result_of([value + 0.01 * (index % 3) for index, value
+                          in enumerate(around(1.0, count))])
+        choices = [judge_choice(first, second), judge_choice(second, first),
+                   judge_choice(first, near, margin=0.5)]
+        assert [choice.answer for choice in choices] == [
+            "first", "second", "same"
+        ]
+        limits[count] = [choice.limits for choice in choices]
+
+        # 答えが出ていなければ足さない
+        swapped = result_of(around(1.0, count + 1)[1:])
+        unknown = judge_choice(first, swapped)
+        assert (unknown.answer, unknown.limits) == ("unknown", [])
+    assert limits == {29: [[few_text(29)]] * 3, 30: [[]] * 3}
+
+
+def test_few_guard_items_limit_choice() -> None:
+    """
+    もう一方が守る線を守れていないので選んだときも, 選んだ候補の守る線を
+    数えた件が少なければ限界の文を足すことを確かめる関数 (選ばなかった候補
+    の件の数は関わらない)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "accuracy", "better": "higher"},
+                  "guards": [{"name": "mae", "better": "lower",
+                              "line": 5.0}]}
+    results = [measured(evaluation, {}, [
+        {"id": str(index), "values": {"accuracy": [1, 1], "mae": [value, 1]}}
+        for index, value in enumerate(around(center, count))
+    ], "件", "2026-01-01T00:00:00", "abc")
+        for center, count in ((1.0, 12), (90.0, 40), (1.1, 12), (1.0, 40),
+                              (90.0, 12))]
+    alone = ONE_SIDED.format(count=28, unit="件")
+    choice = judge_choice(results[0], results[1])
+    assert (choice.answer, choice.limits) == ("first", [alone, few_text(12)])
+    choice = judge_choice(results[1], results[0])
+    assert (choice.answer, choice.limits) == ("second", [alone, few_text(12)])
+
+    choice = judge_choice(results[3], results[4])
+    assert (choice.answer, choice.limits) == ("first", [alone])
+
+    # 守る線を守れている 2 つから選んだときも同じ
+    third = results[2]
+    for item in third["items"]:
+        item["values"]["accuracy"] = [0.0, 1.0]
+    choice = judge_choice(results[0], third)
+    assert (choice.answer, choice.limits) == ("first", [few_text(12)])
 
 
 def test_guards_limit_choice() -> None:

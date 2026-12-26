@@ -13,7 +13,8 @@ from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
 from ml_quest.skeleton import (
-    REGRESSION_METRICS, based_step, literal, method_label, outcome_threshold
+    POSITIVE_READING, REGRESSION_METRICS, based_step, literal, method_label,
+    outcome_threshold
 )
 
 # 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
@@ -71,7 +72,10 @@ OUTPUT_PORTS = (
 #   正解 (item_values と row_extras の target). 既定は分割の正解の tensor
 #   (dataset.tensors の 2 つ目). 時間の区間は分割の表の区間の秒を数える
 #   (学習の正解は刻みにした tensor で, 数える正解とは違うため)
-OPTIONAL_PORTS = ("count_target",)
+# - bundle_decision(dataset, decision): 推論パッケージに渡す意思決定. 既定は
+#   問題の設定のまま. クラスは, 当たりのクラスを推論パッケージのクラスで
+#   書き直す
+OPTIONAL_PORTS = ("count_target", "bundle_decision")
 
 # 作り方の部品が書き出すコードで定める決まった口
 # - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
@@ -92,8 +96,8 @@ CLASS_CODE = '''
 # 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
 FORM = $form
 
-# 当たりのクラス (問題の設定で決まっていなければ None. 整数で表せる値
-# (1.0 など) は整数の形の文字 (1))
+# 当たりのクラス (データに書いてある値. 問題の設定で決まっていなければ
+# None. 整数で表せる値 (1.0 など) は整数の形の文字 (1))
 POSITIVE_CLASS = $positive
 
 # 問題の損得から決めた, 当たりのクラスの確率の境目 (ML-Quest の
@@ -600,16 +604,15 @@ def save_tables(
     # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書き出し
     # (2 クラスなのに当たりのクラスが無ければ, 書かない理由を train.log に)
     _, y = dataset.tensors(split)
-    names = class_names(state["classes"])
+    names, number = written_names(dataset), positive_number(dataset)
     if POSITIVE_CLASS is None or len(names) != 2 or y.shape[0] == 0:
         return
-    if POSITIVE_CLASS not in names:
+    if number is None:
         experiment.logger.info(
             f"当たりのクラス {POSITIVE_CLASS} がクラス {names} に無いので, "
             "見逃しと空振りの表は書きません"
         )
         return
-    number = names.index(POSITIVE_CLASS)
 
     # 答え (境目があれば, float32 の logits の softmax と境目で)
     output = caller.predictions(dataset, split)
@@ -626,7 +629,8 @@ def save_tables(
                 f"{'以上' if THRESHOLD_INCLUSIVE else 'より大きい'}行を"
                 "当たりのクラスと答えた (問題の損得から決めた境目)")
 
-    # 正解と答えが当たりのクラスかの 4 つの組の数
+    # 正解と答えが当たりのクラスかの 4 つの組の数 (positive は問題の答えの
+    # まま. 表を読む側が, 今の問題と同じ当たりのクラスかを照らすため)
     row = {
         "rows": int(y.shape[0]), "hit": int((actual & chosen).sum()),
         "miss": int((actual & ~chosen).sum()),
@@ -637,35 +641,12 @@ def save_tables(
     save_evaluation(
         experiment, f"outcomes_{split}", [row], split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
-        f"({POSITIVE_CLASS}) について、正解と答えの組み合わせごとに数えた"
+        f"({names[number]}) について、正解と答えの組み合わせごとに数えた"
         f"行の数。{rule}。hit は正解も答えも当たりのクラス、miss は正解だけ"
         "が当たりのクラス (見逃し)、false_alarm は答えだけが当たりのクラス "
         "(空振り)、pass はどちらも当たりのクラスでない行。threshold は答え"
         "を決めた確率の境目 (無ければ null)。"
     )
-
-
-def class_names(classes: list) -> list[str]:
-    """
-    データセットのクラスを, 当たりのクラス (POSITIVE_CLASS) と比べる文字に
-    する関数
-
-    Parameters
-    ----------
-    classes: list
-        データセットのクラス (番号の順)
-
-    Returns
-    ----------
-    names: list[str]
-        クラスの文字 (整数で表せる値 (1.0 など) は整数の形の文字)
-    """
-    names = [
-        str(int(value)) if isinstance(value, float) and value.is_integer()
-        else str(value) for value in classes
-    ]
-
-    return names
 
 
 def check_output(
@@ -4673,7 +4654,7 @@ def class_code(problem: dict, stages: dict) -> str:
     # 当たりのクラスは, 入れたデータの確認と同じく 1 と 1.0 を同じ文字に
     positive = active_value(problem, f"{PART}.positive")
     threshold = outcome_threshold(stages["inference"]["decision"])
-    code = Template(CLASS_CODE).substitute(
+    code = POSITIVE_READING + Template(CLASS_CODE).substitute(
         form=literal(ASSEMBLY_OUTPUTS["クラス"]["form"]),
         positive=literal(None if positive in (None, "") else label_text(
             number_or_text(str(positive))
@@ -5313,6 +5294,7 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "task": "classification", "shape": "vector", "aligned": False,
         "procedure": None, "width": "classes",
         "metrics": ("accuracy", "loss"), "form": "class",
+        "ports": ("bundle_decision",),
         "imports": {"ml_inference": ("class_rivals", "item_scores")},
         "code": class_code, "size": class_size,
     },

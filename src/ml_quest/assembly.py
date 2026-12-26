@@ -740,6 +740,29 @@ def count_target(dataset: Dataset, split: str, state: dict) -> Any:
 
     return target
 ''',
+    "bundle_decision": '''
+
+def bundle_decision(
+    dataset: Dataset, decision: Optional[dict]
+) -> Optional[dict]:
+    """
+    推論パッケージに渡す意思決定を返す関数 (出力の部品が bundle_decision を
+    定めないときに骨が足す既定)
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (使わない)
+    decision: Optional[dict]
+        問題の設定の意思決定 (付けなければ None)
+
+    Returns
+    ----------
+    decision: Optional[dict]
+        問題の設定の意思決定のまま
+    """
+    return decision
+''',
 }
 
 # 学習の流れ (データセット, 定義の確認, 1 バッチの確認, 学習, 評価,
@@ -893,7 +916,7 @@ def main() -> None:
     # と結論を既定値に)
     info = make_bundle(
         run_dir / "inference", bundle_spec, path, run_dir,
-        conclusion=CONCLUSION, decision=DECISION,
+        conclusion=CONCLUSION, decision=bundle_decision(dataset, DECISION),
         name=cfg.experiment.name$bundle_target, **bundle_options(state)
     )$decision_log
     check = info["check"]
