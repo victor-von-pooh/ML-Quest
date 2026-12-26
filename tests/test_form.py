@@ -57,6 +57,7 @@ PLAIN = [
 # 合う雛形も近い雛形も無い課題
 UNIQUE = {
     "音声の潜在空間": ("representation", "wave", "latent", "self"),
+    "写真から深度": ("answers", "image", "map", "labels"),
     "写真と指示で動くアーム": ("behavior", "image", "motion", "human"),
     "ルートを頂点と辺から解く": ("solution", "graph", "order", "reward"),
     "文から建物の図面": ("work", "text", "drawing", "teacher"),
