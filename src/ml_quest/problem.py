@@ -12,8 +12,9 @@ import pandas as pd
 import yaml
 
 from ml_quest.form import (
-    AXES, DECIDING, GIVES, OWN, exact_templates, implied_keeps, matched_values,
-    near_templates, short_label, uncovered, unused_text
+    AXES, CONTENT_MATERIALS, DECIDING, GIVES, OWN, exact_templates,
+    implied_keeps, matched_values, near_templates, short_label, uncovered,
+    unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -758,8 +759,12 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
     kind = get_value(problem, f"{PART}.target.kind")
     templates = [item for item in near_templates(answers)
                  if item["role"] == role]
-    chosen = [item for item in templates if item["kind"] == kind]
-    lefts = [uncovered(item, answers) for item in chosen or templates]
+    chosen = [item for item in templates if item["kind"] == kind] or templates
+
+    # 材料を 2 種類選んでいれば, 入れたデータを読む雛形
+    material = CONTENT_MATERIALS.get(content_kind_of(problem))
+    reading = [item for item in chosen if material in item["materials"]]
+    lefts = [uncovered(item, answers) for item in reading or chosen]
     left = min(lefts, key=count_values, default={})
 
     return left

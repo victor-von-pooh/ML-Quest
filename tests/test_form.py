@@ -419,6 +419,31 @@ def test_human_labels_are_kept() -> None:
     assert get_value(problem, key) == "human"
 
 
+@pytest.mark.parametrize("data, material, unused", [
+    ({"loader": "image_folder"}, "table", "表"),
+    ({"loader": "audio_folder"}, "text", "テキスト"),
+    ({"options": {"text_column": "要望"}}, "image", "画像"),
+])
+def test_unused_material_follows_data(
+    data: dict, material: str, unused: str
+) -> None:
+    """
+    材料を 2 種類選んだとき, 雛形が使わないと伝えるのは, 入れたデータでない
+    ほうの材料
+    """
+    problem = example_problem("解約の引き止め")
+    for name, value in data.items():
+        set_value(problem, f"data.{name}", value)
+    read = {"表": "image", "テキスト": "wave", "画像": "text"}[unused]
+    for axis, value in (("keeps", ["answers"]),
+                        ("materials", [read, material]),
+                        ("shapes", ["class"]), ("clues", ["labels"])):
+        problem = answer(problem, f"{PART}.{axis}", value)
+    found = [item["message"] for item in check(problem)
+             if item["id"] == ROLE]
+    assert len(found) == 1 and f"材料の「{unused}」を使いません" in found[0]
+
+
 def test_policy_drops_logged_collect() -> None:
     """
     効果の見積もりから方策に直すと, 記録から集めるという答えは残らない

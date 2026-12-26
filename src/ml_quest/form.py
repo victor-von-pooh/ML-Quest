@@ -188,6 +188,10 @@ GIVES = [
 # 役割の答えのうち, 合う雛形が無いことを表す値
 OWN = "own"
 
+# 入れたデータの中身の種類 (problem.py の content_kind_of) に当たる材料
+CONTENT_MATERIALS = {"image": "image", "text": "text", "audio": "wave",
+                     "pointcloud": "points"}
+
 # 雛形が合うかを決める部品 (段の中の項目の名前. 使わない答えを伝える順)
 AXES = ("keeps", "materials", "shapes", "clues")
 
