@@ -25,7 +25,7 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
     active_value, closed, content_kind_of, content_version, data_location,
-    get_value, inline, upgrade_problem
+    get_value, inline, reading_options, upgrade_problem
 )
 from ml_quest.questions import (
     BASED_METHODS, CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON, DEMAND_LEVELS,
@@ -2102,7 +2102,7 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
         "known": value(problem, "information.known") or [],
         "source": {"source": data_location(problem),
                    "loader": value(problem, "data.loader"),
-                   "options": value(problem, "data.options")}
+                   "options": reading_options(problem)}
         if value(problem, "data.source") else None,
         "content_kind": content_kind_of(problem),
         "drop": drop_columns(problem),

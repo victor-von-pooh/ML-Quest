@@ -69,8 +69,8 @@ from ml_quest.parts import (
     require_single
 )
 from ml_quest.problem import (
-    active_value, content_kind_of, data_location, get_value, questions,
-    set_value, upgrade_problem
+    active_value, applies, content_kind_of, data_location, get_value,
+    questions, set_value, upgrade_problem
 )
 from ml_quest.rank_skeleton import (
     RANK_DATASET, RANK_LIBRARIES, rank_config, rank_name, rank_readme,
@@ -80,8 +80,9 @@ from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
 from ml_quest.questions import (
-    INPUT_NAMES, METHODS, METRIC_NAMES, METRIC_TITLES, METRICS, OUTPUTS,
-    PART, ROLES, SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES
+    BY_ID, INPUT_NAMES, METHODS, METRIC_NAMES, METRIC_TITLES, METRICS,
+    OUTPUTS, PART, ROLES, SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES,
+    TEXT_COLUMN
 )
 from ml_quest.terms import negate, verb_of
 from ml_quest.uplift_skeleton import (
@@ -5185,6 +5186,14 @@ def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
     if name is None or assembly_name(problem) is not None:
         return None
 
+    # 表のデータで, 文として読む列に答えていないだけなら, その問い
+    if applies(problem, BY_ID[TEXT_COLUMN]):
+        reason = (TEXT_COLUMN,
+                  f"表のデータから{OUTPUT_NAMES['text']}を出すには、モデルに"
+                  "読ませる文の列を決めてください。表の 1 行を 1 件の文として"
+                  "読みます。")
+        return reason
+
     # 直す問いは, 役割が違えば役割, 入れたデータの種類が違えばデータ.
     # データを入れていなければ正解の種類 (答えていない問いより先に伝える
     # ため)
@@ -5197,11 +5206,14 @@ def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
            else "data.source" if attached else f"{PART}.target.kind")
     now = (f"入れたデータは{INPUT_NAMES.get(content, content)}" if attached
            else "データは入れていません")
+    # 入力を選ぶ前の人が, 対訳の表を持ち込めないと読まないように添える
+    table = ("表のファイルも、入れた後に、文として読む列を選んで使えます。"
+             if "text" in pair["inputs"] and not attached else "")
     reason = (key,
               f"出力の形が{OUTPUT_NAMES.get(str(output), output)}の雛形を"
               f"書き出せるのは、役割が「{ROLE_NAMES[pair['role']]}」で入れた"
               f"データが{accepted}の場合だけです (今は役割が"
-              f"「{ROLE_NAMES.get(str(role), role)}」、{now})。")
+              f"「{ROLE_NAMES.get(str(role), role)}」、{now})。{table}")
 
     return reason
 

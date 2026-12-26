@@ -29,7 +29,7 @@ from ml_quest.questions import (
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS,
     PART_LINKS_QUESTION,
-    PART_NAME_QUESTION, QUESTIONS, V1_METRICS
+    PART_NAME_QUESTION, QUESTIONS, TEXT_COLUMN, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -844,6 +844,35 @@ def active_value(problem: dict, key: str) -> Any:
     return value
 
 
+def reading_options(problem: dict) -> Any:
+    """
+    入れたデータの読み込みの設定を, 入力の文の列の答えを足して返す関数
+
+    入力の文の列に答えた表は, その列を文として読む. 答えは
+    data.options に写さず, 読むたびに足す (正解の種類を変えて問いが
+    要らなくなったら, 表として読む設定に戻るように)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    options: Any
+        data.options の値 (無ければ None). 入力の文の列に答えていれば,
+        その列の名前を text_column に足した辞書
+    """
+    # 手で崩した列の名前は足さない (確認がエラーにする)
+    options = active_value(problem, "data.options")
+    column = active_value(problem, TEXT_COLUMN)
+    if isinstance(column, str) and column:
+        known = options if isinstance(options, dict) else {}
+        options = {**known, "text_column": column}
+
+    return options
+
+
 def content_kind_of(problem: dict) -> Optional[str]:
     """
     入れたデータが 1 件の中身で学ぶ種類なら, その入力の種類を返す関数
@@ -862,9 +891,10 @@ def content_kind_of(problem: dict) -> Optional[str]:
         image (画像), text (文), audio (音声) か pointcloud (点群). 表と
         時系列と, データを入れていなければ None
     """
-    # 読み込みの名前と, 表の中の文の列を文として読む設定
+    # 読み込みの名前と, 表の中の文の列を文として読む設定 (入力の文の列の
+    # 答えも含む)
     loader = get_value(problem, "data.loader")
-    options = get_value(problem, "data.options")
+    options = reading_options(problem)
     kind = CONTENT_LOADERS.get(loader) if isinstance(loader, str) else None
     if kind is None and isinstance(options, dict) and (
         options.get("text_column")

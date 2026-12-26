@@ -21,10 +21,10 @@ from ml_quest.check import (
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    DECISION_NAMES, active_value, answer, data_location, get_value,
-    set_value, upgrade_problem
+    DECISION_NAMES, active_value, answer, applies, data_location, get_value,
+    reading_options, set_value, upgrade_problem
 )
-from ml_quest.questions import PART
+from ml_quest.questions import BY_ID, FILE_ID_COLUMNS, PART, TEXT_COLUMN
 
 # 行が少ないとみなす行の数
 FEW_ROWS = 100
@@ -38,6 +38,10 @@ SERIES_UNIQUE = 50
 
 # 分類の目的の列の候補とする, 値の種類の上限
 CLASS_UNIQUE = 20
+
+# 文の列の候補とする ML-EDA の列の型. 短い文は種類の少ない列 (categorical)
+# か, 行ごとに違う値 (id) と推定される
+TEXT_TYPES = ("text", "categorical", "id")
 
 # 時刻の列の候補の理由に出す, 読み込みの設定 time_column の名前. 持ち主は
 # ML-EDA の OPTION_NAMES. ML-Quest の中心は ML-EDA に依存しないのでコピーを
@@ -175,7 +179,7 @@ def role_columns(problem: dict) -> dict[str, str]:
     data = get_value(problem, "data")
     if not isinstance(data, dict) or not data.get("source"):
         return {}
-    options = json.dumps(data.get("options") or {}, sort_keys=True,
+    options = json.dumps(reading_options(problem) or {}, sort_keys=True,
                          default=str)
     found = cached_roles(str(data["source"]), data.get("loader"), options,
                          data.get("modified"))
@@ -264,6 +268,28 @@ def content_kind(stages: dict) -> Optional[str]:
     return kind
 
 
+def letter_columns(frame: pd.DataFrame) -> list:
+    """
+    数でも真偽でも日時でもない, 文字の列の名前を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+
+    Returns
+    ----------
+    names: list
+        文字の列の名前 (表の列の順)
+    """
+    names = [name for name in frame.columns
+             if not pd.api.types.is_numeric_dtype(frame[name])
+             and not pd.api.types.is_bool_dtype(frame[name])
+             and not pd.api.types.is_datetime64_any_dtype(frame[name])]
+
+    return names
+
+
 def text_columns_of(eda: Any, data: Any) -> list[str]:
     """
     表のデータの, ML-EDA が文と見る列の名前を返す関数
@@ -286,10 +312,7 @@ def text_columns_of(eda: Any, data: Any) -> list[str]:
     if data.kind not in ROW_KINDS:
         return names
     frame = data.frame
-    picked = [name for name in frame.columns
-              if not pd.api.types.is_numeric_dtype(frame[name])
-              and not pd.api.types.is_bool_dtype(frame[name])
-              and not pd.api.types.is_datetime64_any_dtype(frame[name])]
+    picked = letter_columns(frame)
     if not picked:
         return names
     single = dataclasses.replace(data, kind="table", frame=frame[picked],
@@ -1328,6 +1351,48 @@ def target_candidates(
     return names
 
 
+def text_suggestions(
+    problem: dict, profiled: dict, data: Any
+) -> list[dict]:
+    """
+    正解が文の問題の, 目的変数と入力の文の列の候補を作る関数
+
+    文の列は値が行ごとに違うので, 列の予測の候補 (数と種類の少ない列) には
+    入らない. ID のような列も, 文と見分けられないので除かない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    profiled: dict
+        ML-EDA の profile の結果
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    items: list[dict]
+        答えの候補の並び (文字の列が無ければ空)
+    """
+    # 文字の列のうち, 値が 1 つか無い列と, ファイルの場所の列は除く
+    texts = [str(name) for name in letter_columns(data.frame)
+             if profiled["columns"].get(name, {}).get("type") in TEXT_TYPES
+             and str(name) not in FILE_ID_COLUMNS]
+    column = active_value(problem, TEXT_COLUMN) or data.roles.get("text")
+    target = active_value(problem, f"{PART}.target.column")
+    items = [
+        suggestion(key, [name for name in texts if name != other],
+                   f"文字の列 (値が 1 つの列と、{role}に選んだ列は除く)")
+        for key, other, role in (
+            (f"{PART}.target.column", column, "入力の文"),
+            (TEXT_COLUMN, target, "目的変数"),
+        )
+    ]
+    items = [item for item in items if item["values"]]
+
+    return items
+
+
 def suggestions_of(
     problem: dict, profiled: dict, data: Any
 ) -> list[dict]:
@@ -1369,7 +1434,9 @@ def suggestions_of(
     # 目的の列 (答えたタスクに合う型)
     candidates = target_candidates(profiled, skip | set(times) | set(series),
                                    task)
-    if candidates:
+    if active_value(problem, f"{PART}.target.kind") == "text":
+        items += text_suggestions(problem, profiled, data)
+    elif candidates:
         items.append(suggestion(
             f"{PART}.target.column", candidates,
             "答えたタスクに合う型の列 (回帰と予測は数、分類は種類の少ない"
@@ -1554,6 +1621,11 @@ def data_findings(
             "データの列も読み込み直します"
         ))
     columns = [str(name) for name in data.frame.columns]
+    if active_value(problem, TEXT_COLUMN):
+        # 文として読むと文字の数と語の数の列が増える. 入れた表の列ではない
+        # ので, 使えるデータの列と比べない
+        added = {data.roles.get("length"), data.roles.get("words")}
+        columns = [name for name in columns if name not in added]
     answered = get_value(problem, "information.columns") or []
     if answered and answered != columns:
         found.append(finding(
@@ -1594,12 +1666,14 @@ def data_findings(
             ))
 
     # 漏れの疑い (値は入れさせず, 確かめてもらう. 既に分からない列か使っ
-    # てはいけない列に入れた列は除く)
+    # てはいけない列に入れた列は除く). 翻訳の原文と訳文のように, 分からない
+    # 列を問わない問題では, 答える問いが無いので出さない
+    asked = applies(problem, BY_ID["information.unknown"])
     decided = set(active_value(problem, "information.unknown") or []) | set(
         active_value(problem, "information.forbidden") or []
     )
     for item in profiled["findings"]:
-        if item["code"] == "target_leak":
+        if item["code"] == "target_leak" and asked:
             names = [str(n) for n in item.get("columns") or []
                      if str(n) != target and str(n) not in decided]
             if not names:
@@ -2188,7 +2262,7 @@ def analyze_data(problem: dict) -> Optional[dict]:
         eda = import_eda()
         data, note = read_data(
             source, get_value(problem, "data.loader"),
-            dict(get_value(problem, "data.options") or {}),
+            dict(reading_options(problem) or {}),
             active_value(problem, f"{PART}.time_column")
         )
         target = active_value(problem, f"{PART}.target.column")
