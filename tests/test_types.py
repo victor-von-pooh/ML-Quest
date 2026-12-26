@@ -7,7 +7,7 @@ from ml_quest import (
     EXAMPLES, PART_TYPES, active_value, add_part, answer, answer_version,
     apply_type, check, dataset_answer_version, example_problem, get_value,
     merge_part, new_problem, part_problem, part_type, part_types,
-    remove_part, upgrade_problem
+    questions, remove_part, upgrade_problem
 )
 from test_parts import umbrella_problem, weather_problem
 from test_version2 import v1_problem
@@ -148,10 +148,10 @@ def test_umbrella_parts_take_types() -> None:
     assert part_type(typed, 1)["keys"][0] == "ml.parts.1.role"
 
 
-def test_former_part_offers_two_types() -> None:
+def test_former_part_offers_all_types() -> None:
     """
-    後ろに段がある段では, 時系列予測とクラス分類の 2 つだけを選べることを
-    確かめる関数
+    後ろに段がある段でも全ての型を選べ, 出力の列を持たない型を選ぶと,
+    後ろの段で列のつなぎの代わりに受け取るものを聞くことを確かめる関数
 
     Parameters
     ----------
@@ -161,20 +161,17 @@ def test_former_part_offers_two_types() -> None:
     ----------
     None
     """
-    # 前の段は 2 つ, 最後の段は全て
+    # どの段でも同じ型
     problem = umbrella_problem()
-    former = [item["value"] for item in part_types(problem, 0)]
-    assert former == ["forecasting", "classification"]
-    last = [item["value"] for item in part_types(problem, 1)]
-    assert last == [item["value"] for item in PART_TYPES]
+    values = [item["value"] for item in PART_TYPES]
+    for part in (0, 1):
+        assert [item["value"] for item in part_types(problem, part)] == values
 
-    # 前の段で選べない型はエラー
-    with pytest.raises(ValueError) as caught:
-        apply_type(problem, 0, "uplift")
-    assert str(caught.value) == (
-        "「アップリフトモデリング」は、後ろに段がある段では選べません。"
-        "時系列予測かクラス分類を選んでください。"
-    )
+    # 前の段をアップリフトモデリングにした問題
+    typed = apply_type(problem, 0, "uplift")
+    kinds = {item["id"]: item["ask"] for item in questions(typed)
+             if item["kind"] in ("links", "uses") and item["part"] == 1}
+    assert kinds == {"ml.parts.1.uses": True}
 
 
 def test_changing_type_keeps_other_answers() -> None:
@@ -316,24 +313,6 @@ def test_type_before_ml_use() -> None:
     state = part_type(typed, 0)
     assert state["value"] == "classification"
     assert state["changed"] == []
-
-
-def test_former_flags() -> None:
-    """
-    前の段に置ける型が, 時系列予測とクラス分類だけであることを確かめる
-    関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    None
-    """
-    # former が真の型
-    former = [item["value"] for item in PART_TYPES if item["former"]]
-    assert former == ["forecasting", "classification"]
 
 
 def test_type_survives_parts() -> None:

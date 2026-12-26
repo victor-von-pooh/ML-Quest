@@ -673,9 +673,10 @@ def test_linked_column_in_unused() -> None:
                    for item in check(problem))
 
 
-def test_previous_part_must_predict_columns() -> None:
+def test_previous_part_without_columns_is_allowed() -> None:
     """
-    前の段に表の列を予測しない段を置くと error になることを確かめる関数
+    前の段に表の列を予測しない段を置いても error にせず, その段を指す列の
+    つなぎの代わりに, 受け取るものを聞くことを確かめる関数
 
     Parameters
     ----------
@@ -688,7 +689,11 @@ def test_previous_part_must_predict_columns() -> None:
     # 1 段目をクラスタリングにすると出力の列が決まらない
     problem = umbrella_problem()
     problem["ml"]["parts"][0]["role"] = "group"
-    assert "ml.parts.0.role" in errors_of(problem)
+    assert not {"ml.parts.0.role", "ml.parts.1.from",
+                "ml.parts.1.uses"} & set(errors_of(problem))
+    asked = {item["id"]: item["ask"] for item in questions(problem)
+             if item["kind"] in ("links", "uses")}
+    assert asked == {"ml.parts.0.uses": False, "ml.parts.1.uses": True}
 
 
 def test_chained_handoff(tmp_path: Path) -> None:

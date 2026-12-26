@@ -346,6 +346,34 @@ def is_own_part(problem: Any, index: int) -> bool:
     return own
 
 
+def lacks_columns(problem: Any, index: int) -> bool:
+    """
+    後ろの段へ渡せる出力の列を持たないと決まった段かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    lacks: bool
+        合う雛形が無いと答えたか, 表の列の予測でない雛形 (画像の生成,
+        効果の見積もりなど) に決めた段か. 雛形か正解の種類をまだ決めて
+        いない段は偽
+    """
+    # 正解の種類で分かれるのは予測だけ
+    part = parts_of(problem)[index]
+    role = part.get("role") if isinstance(part, dict) else None
+    target = part.get("target") if isinstance(part, dict) else None
+    kind = target.get("kind") if isinstance(target, dict) else None
+    lacks = bool(role) and (role != "predict" or kind not in (None, "column"))
+
+    return lacks
+
+
 def passes_any(problem: Any) -> bool:
     """
     段の間で, 表の列に限らず何でも渡せる問題かを返す関数
@@ -358,13 +386,15 @@ def passes_any(problem: Any) -> bool:
     Returns
     ----------
     passes: bool
-        合う雛形の無い段があるか, ほかの段から受け取るもの (uses) を書いた
-        段があるか
+        合う雛形の無い段があるか, 後ろに段があるのに出力の列を持たない段が
+        あるか, ほかの段から受け取るもの (uses) を書いた段があるか
     """
-    # 全ての段に雛形がある問題は, 学習のスクリプトが読む列のつなぎだけ
+    # 表の列を予測する段だけをつないだ問題は, 学習のスクリプトが読む列の
+    # つなぎだけ
     parts = parts_of(problem)
     passes = any(
         is_own_part(problem, index)
+        or (index < len(parts) - 1 and lacks_columns(problem, index))
         or (isinstance(parts[index], dict) and bool(parts[index].get("uses")))
         for index in range(len(parts))
     )
@@ -411,8 +441,9 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
     ----------
     links: list[dict]
         辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合う雛形の
-        無い段は出力の列も, 前の段の出力を入れる列も無いので, その段の from
-        と, その段を指す from は残っていても除く (雛形に戻せば読む)
+        無い段は前の段の出力を入れる列が無いので, その段の from は残っていて
+        も除く. 出力の列を持たない段を指す from も除く (列を予測する雛形に
+        戻せば読む)
     """
     # 読まない答えも消さずに残し, 雛形を選び直せば戻る形
     part = parts_of(problem)[index]
@@ -425,7 +456,7 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
     if name == "from":
         own = [part_name(problem, other)
                for other in range(len(parts_of(problem)))
-               if is_own_part(problem, other)]
+               if lacks_columns(problem, other)]
         links = [link for link in links
                  if str(link.get("part")).strip() not in own]
 
@@ -849,11 +880,11 @@ def part_outputs(problem: Any, index: int) -> list[str]:
     ----------
     outputs: list[str]
         目的変数とまとめて予測する列 (target.column と target.extra.
-        文字でない値は除く). 合う雛形の無い段は, 前に選んだ雛形の答えが
-        残っていても空
+        文字でない値は除く). 出力の列を持たない段は, 前に選んだ雛形の答え
+        が残っていても空
     """
     # 列の名前の決まる出力 (列の予測) だけ
-    if is_own_part(problem, index):
+    if lacks_columns(problem, index):
         return []
     part = parts_of(problem)[index]
     target = part.get("target") if isinstance(part, dict) else None
