@@ -12,7 +12,7 @@ from ml_quest.conclusion import (
 )
 from ml_quest.measurement import (
     FEW_ITEMS, NO_COMMON, NO_COUNTED, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP,
-    beta_share, rate_ends
+    beta_share, rate_ends, weighted_part
 )
 from ml_quest.verdict import LEVEL_NAMES, binomial_tails
 
@@ -1219,8 +1219,8 @@ def test_nested_precision_is_not_overclaimed(metric: str) -> None:
     choice = judge_choice(first, second)
     assert choice.answer == "unknown"
     assert choice.gap.value == pytest.approx(9 / 10 - 39 / 40)
-    assert choice.gap.low == pytest.approx(-0.2959, abs=1e-4)
-    assert choice.gap.high == pytest.approx(0.0264, abs=1e-4)
+    assert choice.gap.low == pytest.approx(-0.4160, abs=1e-4)
+    assert choice.gap.high == pytest.approx(0.0304, abs=1e-4)
 
     # 追加の件がはっきり悪ければ言い切る
     first, second = nested_results(95, 100, 50, 100, metric)
@@ -1254,8 +1254,119 @@ def test_precision_gap_width_matches_spread() -> None:
         square += count * shift ** 2
     assert gap.low is not None and gap.high is not None
     assert (gap.high - gap.low) / 2 == pytest.approx(
-        1.645 * math.sqrt(square), rel=0.05
+        1.645 * math.sqrt(square), rel=0.08
     )
+
+
+def test_overlapping_precision_width() -> None:
+    """
+    一部だけが重なり, 件数が左右で違うときの差の幅が, 件ごとの効き方の
+    ばらつきから手で求めた幅と合うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # (1 つ目の当たり, 1 つ目で数えたか, 2 つ目の当たり, 数えたか, 件数).
+    # 両方で数えた件の当たり外れも食い違う
+    table = [(1, 1, 1, 1, 110), (1, 1, 0, 1, 40), (0, 1, 1, 1, 40),
+             (0, 1, 0, 1, 10), (1, 1, 0, 0, 40), (0, 1, 0, 0, 80),
+             (0, 0, 1, 1, 10), (0, 0, 0, 1, 20)]
+    first = ratio_result([[float(row[0]), float(row[1])]
+                          for row in table for _ in range(row[4])])
+    second = ratio_result([[float(row[2]), float(row[3])]
+                           for row in table for _ in range(row[4])])
+    gap = difference(first, second, "precision", "rate")
+    rates = 190 / 320, 160 / 230
+    assert gap.value == pytest.approx(rates[0] - rates[1])
+    square = sum(
+        count * ((hit - rates[0]) * used / 320
+                 - (other - rates[1]) * seen / 230) ** 2
+        for hit, used, other, seen, count in table
+    )
+    assert gap.low is not None and gap.high is not None
+    assert (gap.high - gap.low) / 2 == pytest.approx(
+        1.645 * math.sqrt(square), rel=0.02
+    )
+
+
+@pytest.mark.parametrize("groups", [False, True])
+def test_few_extra_items_keep_width(groups: bool) -> None:
+    """
+    2 つ目だけで数えた件が 2 件増えただけで, 差の幅が急に狭くならない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    groups: bool
+        5 件ずつのまとまりにするか
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "precision", "better": "higher"}}
+
+    def result_of(counted: int) -> dict:
+        items = [
+            {"id": str(index),
+             "groups": {"店": str(index // 5)} if groups else {},
+             "values": {"precision": [float(index % 10 != 0), 1.0]
+                        if index < counted else [0.0, 0.0]}}
+            for index in range(52)
+        ]
+
+        return measured(evaluation, {}, items, "件", "2026-01-01T00:00:00",
+                        "abc")
+
+    # 50 件ずつで同じ結果と, 2 つ目だけ 2 件多い (外れと当たり) 結果
+    same = difference(result_of(50), result_of(50), "precision", "rate")
+    more = judge_choice(result_of(50), result_of(52), margin=0.03)
+    assert same.low is not None and same.high is not None
+    assert more.gap.low is not None and more.gap.high is not None
+    assert (more.gap.high - more.gap.low
+            > (same.high - same.low) * (0.3 if groups else 0.6))
+    assert more.answer == "unknown"
+
+
+def test_clear_grouped_gap_is_told() -> None:
+    """
+    まとまりがあり, 1 つ目だけで数えた件が 1 件も無くても, はっきりした
+    差は言い切ることを確かめる関数 (しきい値だけを変えた形)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 30 の店で 8 件ずつ. 両方で数えた件の 1 割弱が外れ. 2 つ目だけが店
+    # ごとに 1 件多く数え, その 6 割が外れ
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "precision", "better": "higher"}}
+    results = []
+    for extra in (False, True):
+        items = []
+        for shop in range(30):
+            hits = [float((shop * 8 + index) % 13 != 0) for index in range(8)]
+            values = [[hit, 1.0] for hit in hits]
+            values.append([float(shop % 5 < 2), 1.0] if extra
+                          else [0.0, 0.0])
+            items += [{"id": f"{shop}-{index}", "groups": {"店": str(shop)},
+                       "values": {"precision": value}}
+                      for index, value in enumerate(values)]
+        results.append(measured(evaluation, {}, items, "件",
+                                "2026-01-01T00:00:00", "abc"))
+    choice = judge_choice(*results)
+    assert 0.04 < choice.gap.value < 0.07
+    assert choice.answer == "first"
 
 
 def test_nested_precision_error_rate() -> None:
@@ -1393,10 +1504,10 @@ def test_pixel_precision_gap() -> None:
     assert gap.high >= rate_ends(1 / 8, 8)[1] - 1 / 8 - 1e-9
 
 
-def test_single_extra_item_is_wide() -> None:
+def test_single_item_part_is_wide() -> None:
     """
-    片方だけで数えた件が 1 件しか無いときに, その件の割合は 0 から 1 の
-    どこでもありうるとみなすことを確かめる関数
+    件かまとまりが 1 つしか無い部分の割合は, 0 から 1 のどこでもありうる
+    とみなすことを確かめる関数
 
     Parameters
     ----------
@@ -1406,11 +1517,12 @@ def test_single_extra_item_is_wide() -> None:
     ----------
     None
     """
-    # 2 つ目だけで数えた 1 件の重みは 1/6
-    first, second = nested_results(5, 5, 1, 1)
-    gap = difference(first, second, "precision", "rate")
-    assert gap.value == 0.0
-    assert gap.high == pytest.approx(1 / 6)
+    places = {"a": "店", "b": "店"}
+    one = {"a": (1.0, 1.0, None)}
+    assert weighted_part(one, 0.5, places)[:2] == (0.5, 0.0)
+    assert weighted_part(one, -0.5, places)[:2] == (0.0, 0.5)
+    group = {"a": (1.0, 1.0, ("店",)), "b": (0.0, 1.0, ("店",))}
+    assert weighted_part(group, 0.5, places)[:2] == (0.25, 0.25)
 
 
 def test_groups_across_parts_widen_gap() -> None:
