@@ -39,7 +39,7 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     add_part, is_chained, merge_part, part_outputs, part_problem,
-    remove_part
+    passes_any, remove_part
 )
 from ml_quest.problem import (
     DATASET_EXCLUDED, DATASET_PART_EXCLUDED, FORMAT_VERSION, LEGACY_KEYS,
@@ -129,7 +129,7 @@ __all__ = [
     "model_answer_version", "model_contract", "model_example",
     "negate", "new_problem", "open_errors",
     "origin_part", "part_outputs", "part_problem", "part_type",
-    "part_types", "problem_origin",
+    "part_types", "passes_any", "problem_origin",
     "project_error", "project_finding", "project_of", "prune_copies",
     "question_table", "questions",
     "rank_encoding", "read_columns", "read_repository_problem",
