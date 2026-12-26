@@ -983,10 +983,11 @@ def uneven_gap_ends(
 
     # 片方だけで数えた件が少ないときは, まだ見ていない件の分も足す. 差を
     # いちばん動かす当たり外れだったとみなす
-    for own, alone, sign in ((left, ones, 1), (right, twos, -1)):
+    for own, alone, others, sign in ((left, ones, twos, 1),
+                                     (right, twos, ones, -1)):
         counted = counted_pairs(own)
         rate = math.fsum(pair[0] for pair in counted.values()) / len(counted)
-        extra = unseen_count(alone, places) / len(counted)
+        extra = unseen_count(alone, others, places) / len(counted)
         down, up = extra * rate, extra * (1 - rate)
         parts.append((down, up, {}) if sign > 0 else (up, down, {}))
     halves = (joined_half([(low, sums) for low, _, sums in parts]),
@@ -996,7 +997,9 @@ def uneven_gap_ends(
     return ends
 
 
-def unseen_count(alone: list[str], places: dict[str, Any]) -> float:
+def unseen_count(
+    alone: list[str], others: list[str], places: dict[str, Any]
+) -> float:
     """
     片方だけで数えた件のうち, まだ見ていない件の数を多めに見積もる関数
 
@@ -1007,6 +1010,8 @@ def unseen_count(alone: list[str], places: dict[str, Any]) -> float:
     ----------
     alone: list[str]
         片方だけで数えた件の識別子
+    others: list[str]
+        もう片方だけで数えた件の識別子 (alone が空なら 1 件以上)
     places: dict[str, Any]
         全ての件の識別子からまとまり
 
@@ -1021,8 +1026,11 @@ def unseen_count(alone: list[str], places: dict[str, Any]) -> float:
     if seen >= FEW_MISMATCHES:
         return 0.0
 
-    # まとまりの数の上の端までを, 1 つのまとまりの件の数で件に直す
-    size = len(alone) / seen if seen else len(places) / groups
+    # まとまりの数の上の端までを, 1 つのまとまりの件の数で件に直す. 0 件なら
+    # もう片方だけで数えた件から見積もる. まとまりの全ての件が片方だけに
+    # なるとみなすと, はっきりした差まで言えなくなるため
+    size = (len(alone) / seen if seen
+            else len(others) / len({places[key] for key in others}))
     unseen = (rate_ends(seen / groups, groups)[1] * groups - seen) * size
 
     return unseen

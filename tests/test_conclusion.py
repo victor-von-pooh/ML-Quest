@@ -1297,7 +1297,7 @@ def test_overlapping_precision_width() -> None:
 @pytest.mark.parametrize("groups", [False, True])
 def test_few_extra_items_keep_width(groups: bool) -> None:
     """
-    2 つ目だけで数えた件が 1 件増えただけで, 差の幅が急に狭くならない
+    2 つ目だけで数えた件が 2 件増えただけで, 差の幅が急に狭くならない
     ことを確かめる関数
 
     Parameters
@@ -1324,14 +1324,49 @@ def test_few_extra_items_keep_width(groups: bool) -> None:
         return measured(evaluation, {}, items, "件", "2026-01-01T00:00:00",
                         "abc")
 
-    # 50 件ずつで同じ結果と, 2 つ目だけ 1 件多い (当たり) 結果
+    # 50 件ずつで同じ結果と, 2 つ目だけ 2 件多い (外れと当たり) 結果
     same = difference(result_of(50), result_of(50), "precision", "rate")
     more = judge_choice(result_of(50), result_of(52), margin=0.03)
     assert same.low is not None and same.high is not None
     assert more.gap.low is not None and more.gap.high is not None
     assert (more.gap.high - more.gap.low
-            > (same.high - same.low) * 0.6)
+            > (same.high - same.low) * (0.3 if groups else 0.6))
     assert more.answer == "unknown"
+
+
+def test_clear_grouped_gap_is_told() -> None:
+    """
+    まとまりがあり, 1 つ目だけで数えた件が 1 件も無くても, はっきりした
+    差は言い切ることを確かめる関数 (しきい値だけを変えた形)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 30 の店で 8 件ずつ. 両方で数えた件の 1 割弱が外れ. 2 つ目だけが店
+    # ごとに 1 件多く数え, その 6 割が外れ
+    evaluation = {"method": "fixed",
+                  "metric": {"name": "precision", "better": "higher"}}
+    results = []
+    for extra in (False, True):
+        items = []
+        for shop in range(30):
+            hits = [float((shop * 8 + index) % 13 != 0) for index in range(8)]
+            values = [[hit, 1.0] for hit in hits]
+            values.append([float(shop % 5 < 2), 1.0] if extra
+                          else [0.0, 0.0])
+            items += [{"id": f"{shop}-{index}", "groups": {"店": str(shop)},
+                       "values": {"precision": value}}
+                      for index, value in enumerate(values)]
+        results.append(measured(evaluation, {}, items, "件",
+                                "2026-01-01T00:00:00", "abc"))
+    choice = judge_choice(*results)
+    assert 0.04 < choice.gap.value < 0.07
+    assert choice.answer == "first"
 
 
 def test_nested_precision_error_rate() -> None:
