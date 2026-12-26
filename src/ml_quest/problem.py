@@ -749,8 +749,8 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
     ----------
     left: dict[str, list[str]]
         部品の名前から, 使わない答えの並び (同じ役割の雛形のうち, 使わない
-        答えが最も少ないもの. 答えていない部品は見ない. 近い雛形が無ければ
-        空)
+        答えが最も少ないもの. 答えていない部品は入れない. 近い雛形が
+        無ければ空)
     """
     # 正解の種類まで決まっていれば, その雛形だけ
     answers = form_answers(problem)
@@ -764,6 +764,12 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
     reading = [item for item in chosen if material in item["materials"]]
     lefts = [uncovered(item, answers) for item in reading or chosen]
     left = min(lefts, key=count_values, default={})
+
+    # 役割から補った手元に残したいものは, 使う人の答えではないので, 雛形を
+    # 選ぶのには使っても伝えない
+    if not is_answered(get_value(problem, KEEPS_KEY)):
+        left = {axis: names for axis, names in left.items()
+                if axis != "keeps"}
 
     return left
 

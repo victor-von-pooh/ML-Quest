@@ -675,6 +675,21 @@ def test_type_never_drops_written_form() -> None:
                 if item["id"] in (ROLE, f"{PART}.keeps")]
 
 
+def test_unanswered_keeps_is_not_told_unused() -> None:
+    """
+    型の役割から補った手元に残したいものは, 使う人の答えではないので, 雛形が
+    使わないとは伝えない. 自分で選んだ手がかりは伝える
+    """
+    typed = apply_type(shaped_problem(), 0, "uplift")
+    problem = answer(typed, f"{PART}.shapes", ["order"])
+    assert get_value(problem, f"{PART}.keeps") is None
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+    problem = answer(typed, f"{PART}.clues", ["reward"])
+    told = [item["message"] for item in check(problem)
+            if item["id"] == ROLE]
+    assert len(told) == 1 and "手元に残したいもの" not in told[0]
+
+
 def test_second_part_settles_by_itself() -> None:
     """
     段に分けた問題では, 答えた段の役割だけが決まる
