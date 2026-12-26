@@ -85,6 +85,7 @@ from ml_quest.questions import (
     TEXT_COLUMN
 )
 from ml_quest.terms import negate, verb_of
+from ml_quest.theme import without_theme
 from ml_quest.uplift_skeleton import (
     UPLIFT_DATASET, UPLIFT_LIBRARIES, uplift_config, uplift_name,
     uplift_readme, uplift_script
@@ -6390,7 +6391,7 @@ def make_project(
         raise ValueError(errors_message(errors))
     todo = {item["id"]: item["title"] for item in questions(problem)
             if item["required"] and item["applies"] and not item["answered"]}
-    problem = upgrade_problem(problem)
+    problem = without_theme(upgrade_problem(problem))
     if "project" in problem:
         problem = {key: value for key, value in problem.items()
                    if key != "project"}

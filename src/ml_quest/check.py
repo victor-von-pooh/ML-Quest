@@ -221,7 +221,7 @@ UNUSED_KEYS = ("unknown", "forbidden")
 # 並びで, 段の中は PART_KNOWN_KEYS で見る
 RECORD_KEYS = (
     "format_version", "name", "created_at", "updated_at", "origin",
-    "origin_part", "data", "project", "action.part", "ml.parts"
+    "origin_part", "theme", "data", "project", "action.part", "ml.parts"
 )
 
 # 段の中の, 問いでない項目 (型, 段の名前, つなぎ, 最後でない段の比べる
