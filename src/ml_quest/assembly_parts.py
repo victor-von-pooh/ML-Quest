@@ -78,7 +78,14 @@ OUTPUT_PORTS = (
 # - column_names(dataset, count): 判定の表の列の名前. 既定はデータセットの
 #   正解の列の名前. 数値の配列は正解の列が 1 つで, 判定はチャンネルごと
 #   なので, チャンネルの名前を返す
-OPTIONAL_PORTS = ("count_target", "bundle_decision", "column_names")
+# - log_test(experiment, numerators, denominators, state): テスト用の評価を
+#   train.log に書く形. 既定は全ての列をまとめた 1 つの値. 数値の配列は,
+#   単位の違うチャンネルを混ぜないように, チャンネルごとの値を書く
+# - marked_rows(rows, dataset, split, state): 判定に使わない行に理由
+#   (reason) を書いた表と, 表の説明に足す文. 既定は表のまま. 数値の配列は,
+#   学習しない相手でも当てられるチャンネルの行に書く
+OPTIONAL_PORTS = ("count_target", "bundle_decision", "column_names",
+                  "log_test", "marked_rows")
 
 # 作り方の部品が書き出すコードで定める決まった口
 # - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
@@ -3960,6 +3967,7 @@ RELATIVE_NAME = $relative_name
 
 # 学習しない相手の名前 (判定の文は, この名前のまま相手を呼ぶ)
 MEAN_RIVAL = "位置ごとの平均を返すモデル"
+FLAT_RIVAL = "全ての位置で同じ平均を返すモデル"
 INPUT_RIVAL = "入力をそのまま返すモデル"
 LINEAR_RIVAL = "入力を線形に補間するモデル"
 
@@ -3974,6 +3982,13 @@ VERDICT_NOTE = (
     "指標の無い行は、モデルの誤差が相手より小さい件の数 (better_rows) と"
     "大きい件の数 (worse_rows) です。"
 )
+
+# 入力を返す相手の誤差を 0 とみなす幅 (配列の最も大きい値に対する割合.
+# 標準化した入力を元の単位に戻すと, float32 の丸めの分だけずれるため)
+ROUNDING = 2 * float(np.finfo(np.float32).eps)
+
+# 学習しない相手でも当てられるチャンネルを, 判定に使わない理由の文の終わり
+NEEDLESS = "{same}なので、予測する必要がありません。"
 
 
 class InputCaller:
@@ -4424,27 +4439,158 @@ def rivals(state: dict) -> list[dict]:
     ----------
     found: list[dict]
         相手の名前 (name), 呼べるもの (caller), 比べる列 (column. 全て),
-        1 件ごとの誤差の表の列の名前 (key) の並び. 学習用の位置ごとの平均
-        を返すモデルと, 入力と正解の形が同じなら入力をそのまま返すモデル,
-        チャンネルの数が同じで空間の大きさだけが違うなら入力を線形に補間
-        するモデル
+        1 件ごとの誤差の表の列の名前 (key), この相手の誤差が 0 のときに
+        正解について言えること (same) の並び. 学習用の位置ごとの平均を返す
+        モデルと, 位置が 2 つ以上なら, 全ての位置でチャンネルごとの平均を
+        返すモデル (位置で平均が変わらない場では, 位置ごとの平均に学習用の
+        件の雑音が乗って弱くなるため), 入力と正解の形が同じなら入力を
+        そのまま返すモデル, チャンネルの数が同じで空間の大きさだけが違う
+        なら入力を線形に補間するモデル
     """
-    found = [{"name": MEAN_RIVAL, "caller": ConstantCaller(state["average"]),
-              "column": None, "key": "mean_rmse"}]
+    average = state["average"]
+    found = [{"name": MEAN_RIVAL, "caller": ConstantCaller(average),
+              "column": None, "key": "mean_rmse", "same": "全ての件で同じ値"}]
     given, target = state["input_shape"], state["target_shape"]
+    if average[0].numel() > 1:
+        flat = channel_values(state["center"], average[None])[0]
+        found.append({"name": FLAT_RIVAL,
+                      "caller": ConstantCaller(flat.expand_as(average)),
+                      "column": None, "key": "flat_rmse",
+                      "same": "全ての件で同じ値"})
     if given == target:
         found.append({"name": INPUT_RIVAL,
                       "caller": InputCaller(state["input_scale"]),
-                      "column": None, "key": "input_rmse"})
+                      "column": None, "key": "input_rmse",
+                      "same": "入力と同じ値"})
     elif given[0] == target[0] and len(given) == len(target) and (
         len(target) - 1 in LINEAR_MODES
     ):
         found.append({"name": LINEAR_RIVAL,
                       "caller": InputCaller(state["input_scale"],
                                             target[1:]),
-                      "column": None, "key": "linear_rmse"})
+                      "column": None, "key": "linear_rmse",
+                      "same": "入力を線形に補間した値と同じ"})
 
     return found
+
+
+def needless_channels(dataset: Dataset, split: str, state: dict) -> dict:
+    """
+    学習しない相手が全ての件で当てる, 予測する必要の無いチャンネルを探す
+    関数
+
+    全ての件で同じ値や, 入力と同じ値のチャンネルでは, 学習しない相手の
+    誤差が 0 になり, どれだけ良いモデルでも負ける. 他のチャンネルの良し
+    悪しが分かるように, 判定には使わない
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    found: dict
+        チャンネルの名前から, 判定に使わない理由の文. チャンネルごとに
+        判定しない配列と, 全てのチャンネルがそうなる配列では空 (判定する
+        チャンネルを残すため)
+    """
+    _, target = dataset.tensors(split)
+    if not state["apart"] or len(target) == 0:
+        return {}
+
+    # 相手ごとの, 全ての件で誤差が 0 のチャンネル (入力を返す相手だけ,
+    # float32 の丸めの分は 0 とみなす)
+    largest = np.array([float(target[:, index].abs().max())
+                        for index in range(state["width"])])
+    largest = np.maximum(largest, state["center"].abs().numpy())
+    found: dict = {}
+    for item in rivals(state):
+        share = ROUNDING if isinstance(item["caller"], InputCaller) else 0.0
+        errors = array_errors(item["caller"].predictions(dataset, split),
+                              target, by_channel=True)["rmse"]
+        same = (errors <= share * largest).all(axis=0)
+        for index in np.flatnonzero(same):
+            found.setdefault(state["channels"][index],
+                             NEEDLESS.format(same=item["same"]))
+    if len(found) == state["width"]:
+        found = {}
+
+    return found
+
+
+def marked_rows(
+    rows: list, dataset: Dataset, split: str, state: dict
+) -> tuple[list[dict], str]:
+    """
+    判定の表の, 予測する必要の無いチャンネルの行に理由を書く関数
+
+    Parameters
+    ----------
+    rows: list
+        判定の表の行 (plain_rows と骨の metric_rows)
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        判定に使う分割 (test か valid)
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    found: tuple[list[dict], str]
+        理由 (reason) を書いた行を持つ表 (判定の文は, 理由のある行を使わず
+        に理由を伝える) と, 表の説明に足す文 (該当するチャンネルが無ければ
+        表のままと空の文)
+    """
+    needless = needless_channels(dataset, split, state)
+    marked = [{**row, "reason": needless[row["column"]]}
+              if row.get("column") in needless else row for row in rows]
+    note = "".join(f"{name} は、{reason}そのため、{name} の行は判定に使い"
+                   "ません。" for name, reason in needless.items())
+
+    return marked, note
+
+
+def log_test(
+    experiment: Experiment, numerators: np.ndarray, denominators: np.ndarray,
+    state: dict
+) -> None:
+    """
+    テスト用の分割の, 問題の設定で選んだ指標の値を train.log に書く関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験
+    numerators: np.ndarray
+        1 件ごとの分子 (列は item_values と同じ)
+    denominators: np.ndarray
+        1 件ごとの分母
+    state: dict
+        target_state の値
+
+    Returns
+    ----------
+    None
+    """
+    # 単位の違うチャンネルを 1 つの値に混ぜないように, チャンネルごとに書く
+    # (9 つ以上は 1 件ごとの誤差もまとめて数えるので, まとめた値と書く)
+    names = [""]
+    if state["apart"]:
+        names = [f" ({name})" for name in state["channels"]]
+    elif state["width"] > 1:
+        names = [" (全てのチャンネルをまとめた値)"]
+    for index, name in enumerate(names):
+        value = metric_value(numerators[:, index], denominators[:, index],
+                             TRIVIAL_METRIC)
+        experiment.logger.info(
+            f"テスト用の{TEST_NAME}{name}: {value:,.6g}"
+        )
 
 
 def row_extras(
@@ -4561,8 +4707,13 @@ def save_tables(
     state: dict
 ) -> None:
     """
-    1 件ごとの誤差の表 (evaluations/items_<分割>.csv. 1 行が 1 件で, RMSE の
-    大きい順) を書く関数
+    1 件ごとの誤差の表 (evaluations/items_<分割>.csv. 1 行が 1 件で, 大きく
+    外した順) を書く関数
+
+    並びは RMSE の大きい順. チャンネルごとに判定する配列では, 単位の大きい
+    チャンネルだけで順が決まらないように, チャンネルごとに学習用の標準偏差
+    で割った RMSE (scaled_rmse. 予測する必要の無いチャンネルは入れない) の
+    大きい順にし, チャンネルごとの RMSE の列 (rmse:<チャンネル>) も書く
 
     Parameters
     ----------
@@ -4591,20 +4742,34 @@ def save_tables(
     names = (list(frame[PATH_COLUMN].astype(str))
              if PATH_COLUMN in frame.columns
              else [f"{number + 1} 件目" for number in range(len(target))])
-    errors = array_errors(caller.predictions(dataset, split), target)
+    prediction = caller.predictions(dataset, split)
+    errors = array_errors(prediction, target)
     columns = {"rmse": errors["rmse"], "mae": errors["mae"],
                RELATIVE_METRIC: errors[RELATIVE_METRIC]}
     for item in rivals(state):
         rival = item["caller"].predictions(dataset, split)
         columns[item["key"]] = array_errors(rival, target)["rmse"]
 
-    # RMSE の大きい順 (求められない相対 L2 誤差は空の欄)
+    # チャンネルごとの RMSE と, 並べる値
+    ordered = errors["rmse"]
+    if state["apart"]:
+        found = array_errors(prediction, target, by_channel=True)["rmse"]
+        needless = needless_channels(dataset, split, state)
+        kept = [index for index, name in enumerate(state["channels"])
+                if name not in needless]
+        scaled = found[:, kept] / state["scale"].numpy()[kept]
+        ordered = np.sqrt((scaled ** 2).mean(axis=1))
+        columns = {"scaled_rmse": ordered, **columns,
+                   **{f"rmse:{name}": found[:, index]
+                      for index, name in enumerate(state["channels"])}}
+
+    # 並べる値の大きい順 (求められない相対 L2 誤差は空の欄)
     path = Path(experiment.run_dir) / "evaluations" / f"items_{split}.csv"
     path.parent.mkdir(exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as file:
         rows = writer(file)
         rows.writerow(["file_name", *columns])
-        for index in np.argsort(-errors["rmse"], kind="stable"):
+        for index in np.argsort(-ordered, kind="stable"):
             rows.writerow([names[index], *(
                 float(values[index]) if np.isfinite(values[index]) else ""
                 for values in columns.values()
@@ -6246,7 +6411,7 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "aligned": False, "procedure": None,
         "metrics": ("rmse", "mae"),
         "selectable": ("rmse", "mae", "loss"), "form": "array",
-        "ports": ("column_names",),
+        "ports": ("column_names", "log_test", "marked_rows"),
         "counted": ("チャンネルごとに", "件ごとの"),
         "imports": {
             "csv": ("writer",),

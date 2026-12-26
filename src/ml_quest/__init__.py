@@ -23,8 +23,8 @@ from ml_quest.handoff import (
     project_of, recipe_decoding, recipe_model_example, stage_needs
 )
 from ml_quest.evaluation_names import (
-    EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, ITEM_COLUMN_NAMES,
-    evaluation_kind
+    COLUMN_PREFIX_NAMES, EVALUATION_COLUMN_NAMES, EVALUATION_TITLES,
+    ITEM_COLUMN_NAMES, evaluation_column_name, evaluation_kind
 )
 from ml_quest.measurement import (
     LEFT_OUT_NAMES, Interval, difference, measured, summarize
@@ -81,12 +81,13 @@ from ml_quest.types import PART_TYPES, apply_type, part_type, part_types
 from ml_quest.verdict import LEVEL_BADGES
 
 __all__ = [
-    "DECISION_FIELD_NAMES", "DECISION_OPTION_NAMES",
+    "COLUMN_PREFIX_NAMES", "DECISION_FIELD_NAMES", "DECISION_OPTION_NAMES",
     "DECISION_TYPE_FIELD_NAMES", "DECISION_TYPE_NAMES", "EFFECT_UNIT_NAMES",
     "EVALUATION_COLUMN_NAMES", "EVALUATION_TITLES", "GROUP_STABILITY_NAMES",
     "ITEM_COLUMN_NAMES",
     "METHOD_NAMES", "RETIRED_METHODS", "UPLIFT_LEARNER_NAMES",
-    "UPLIFT_OUTCOME_NAMES", "decision_field_name", "evaluation_kind",
+    "UPLIFT_OUTCOME_NAMES", "decision_field_name",
+    "evaluation_column_name", "evaluation_kind",
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASED_COLUMN_MODEL_EXAMPLES",
     "BASELINE_TYPES",
     "COLUMN_MODEL_EXAMPLES", "COORDINATE_FRAME_NAMES", "COORDINATE_FRAMES",

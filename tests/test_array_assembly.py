@@ -10,6 +10,7 @@
 
 import csv
 import json
+import logging
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -29,10 +30,11 @@ from ml_quest import (
 from ml_quest.assembly_parts import ASSEMBLY_OUTPUTS
 from ml_quest.data import ARRAY_EXAMPLE_SPACES, MIN_ARRAY_SIZE
 from ml_quest.evaluation_names import (
-    EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, evaluation_kind
+    EVALUATION_TITLES, evaluation_column_name, evaluation_kind
 )
 from ml_quest.handoff import ARRAY_MODEL_EXAMPLES
 from ml_quest.problem import choices_of, set_value
+from ml_quest.verdict import Evaluation, verdict_of
 from ml_quest.verdict_files import read_verdict
 
 # 学習の呼び方と組み立ての読み方は他のテストと同じ
@@ -48,6 +50,7 @@ TRAINING = ("torch", "ml_eda", "ml_found", "ml_inference", "ml_modelcontrol")
 
 # 学習しない相手の名前
 MEAN_RIVAL = "位置ごとの平均を返すモデル"
+FLAT_RIVAL = "全ての位置で同じ平均を返すモデル"
 INPUT_RIVAL = "入力をそのまま返すモデル"
 LINEAR_RIVAL = "入力を線形に補間するモデル"
 
@@ -59,13 +62,13 @@ FIELDS = 40
 # 置くか, 最良を選ぶ指標, 判定の相手, 勧める例
 TRAINED_CASES = {
     "same": ((16, 16), (16, 16), (20.0,), False, "rmse",
-             {MEAN_RIVAL, INPUT_RIVAL}, "field_to_field_2d"),
+             {MEAN_RIVAL, FLAT_RIVAL, INPUT_RIVAL}, "field_to_field_2d"),
     "mixed": ((16, 16), (16, 16), (20.0, 0.01), True, "rmse",
-              {MEAN_RIVAL, INPUT_RIVAL}, "field_to_field_2d"),
+              {MEAN_RIVAL, FLAT_RIVAL, INPUT_RIVAL}, "field_to_field_2d"),
     "finer": ((8, 8), (16, 16), (20.0,), False, "mae",
-              {MEAN_RIVAL, LINEAR_RIVAL}, "field_to_field_2d"),
+              {MEAN_RIVAL, FLAT_RIVAL, LINEAR_RIVAL}, "field_to_field_2d"),
     "line": ((32,), (32,), (20.0,), False, "loss",
-             {MEAN_RIVAL, INPUT_RIVAL}, "field_to_field_1d"),
+             {MEAN_RIVAL, FLAT_RIVAL, INPUT_RIVAL}, "field_to_field_1d"),
 }
 
 
@@ -734,27 +737,39 @@ def test_array_script_rivals(
                         lambda path: described([1, 2], [1, 2], scale))
     state = array_state(torch, script, y)
     names = [item["name"] for item in script.rivals(state)]
-    assert names == [MEAN_RIVAL, INPUT_RIVAL]
+    assert names == [MEAN_RIVAL, FLAT_RIVAL, INPUT_RIVAL]
     frame = pandas.DataFrame({"path": ["x[4]", "x[7]"]})
     dataset = SimpleNamespace(
         tensors=lambda split: (x, y), frames={"test": frame},
         info={"arrays": {"target": {"channels": ["y"]}}}
     )
-    mean, same = [item["caller"].predictions(dataset, "test")
-                  for item in script.rivals(state)]
+    mean, flat, same = [item["caller"].predictions(dataset, "test")
+                        for item in script.rivals(state)]
     assert mean.tolist() == [[[12.0, 10.0]], [[12.0, 10.0]]]
+    assert flat.tolist() == [[[11.0, 11.0]], [[11.0, 11.0]]]
     assert same.tolist() == [[[8.0, 12.0]], [[10.0, 14.0]]]
 
-    # 空間の大きさが違えば線形の補間, チャンネルの数も違えば平均だけ
+    # 空間の大きさが違えば線形の補間 (升の中心どうしをつなぎ, 端の値を
+    # 引き延ばす), チャンネルの数も違えば平均だけ
+    fine = y.repeat_interleave(2, dim=2)
     monkeypatch.setattr(script, "model_inputs",
-                        lambda path: described([1, 1], [1, 2], scale))
-    names = [item["name"]
-             for item in script.rivals(array_state(torch, script, y))]
-    assert names == [MEAN_RIVAL, LINEAR_RIVAL]
+                        lambda path: described([1, 2], [1, 4], scale))
+    found = script.rivals(array_state(torch, script, fine))
+    assert [item["name"] for item in found] == [MEAN_RIVAL, FLAT_RIVAL,
+                                                LINEAR_RIVAL]
+    line = found[-1]["caller"].predictions(dataset, "test")
+    assert line[0].tolist() == [[8.0, 9.0, 11.0, 12.0]]
     monkeypatch.setattr(script, "model_inputs",
                         lambda path: described([3, 2], [1, 2], scale))
     names = [item["name"]
              for item in script.rivals(array_state(torch, script, y))]
+    assert names == [MEAN_RIVAL, FLAT_RIVAL]
+
+    # 位置が 1 つなら, 2 つの平均は同じなので片方だけ
+    monkeypatch.setattr(script, "model_inputs",
+                        lambda path: described([3, 1], [1, 1], scale))
+    names = [item["name"] for item
+             in script.rivals(array_state(torch, script, y[:, :, :1]))]
     assert names == [MEAN_RIVAL]
 
     # チャンネルが 9 つ以上なら, 全てをまとめて 1 つの列に数える
@@ -780,28 +795,342 @@ def test_array_script_rivals(
     model = SimpleNamespace(predictions=lambda data, split: guess)
     rows = script.plain_rows(model, dataset, "test", state, [])
     assert [(row["trivial_name"], row["better_rows"], row["worse_rows"],
-             row["unit"]) for row in rows] == [
-        (MEAN_RIVAL, 2, 0, "item"), (INPUT_RIVAL, 2, 0, "item")
+             row["unit"], row["trivial_kind"]) for row in rows] == [
+        (MEAN_RIVAL, 2, 0, "item", "constant"),
+        (FLAT_RIVAL, 2, 0, "item", "constant"),
+        (INPUT_RIVAL, 2, 0, "item", "constant"),
     ]
     assert all("column" not in row for row in rows)
     near = SimpleNamespace(**{
         **vars(dataset), "tensors": lambda split: ((y - 10) / 2 + 1, y)
     })
     rows = script.plain_rows(model, near, "test", state, [])
-    assert [row["trivial_name"] for row in rows] == [INPUT_RIVAL, MEAN_RIVAL]
+    assert [row["trivial_name"] for row in rows] == [INPUT_RIVAL, MEAN_RIVAL,
+                                                     FLAT_RIVAL]
     script.save_tables(fake_experiment(tmp_path / "run"), dataset, "test",
                        model, state)
-    with (tmp_path / "run/evaluations/items_test.csv").open(
+    items = read_items(tmp_path / "run", "test")
+    assert [item["file_name"] for item in items] == ["x[7]", "x[4]"]
+    assert list(items[0]) == ["file_name", "rmse", "mae", "relative_l2",
+                              "mean_rmse", "flat_rmse", "input_rmse"]
+    assert float(items[0]["rmse"]) == pytest.approx(3.0)
+    for key, gaps in (("mean_rmse", (2, 10)), ("flat_rmse", (3, 11)),
+                      ("input_rmse", (4, 14))):
+        assert float(items[0][key]) == pytest.approx(
+            (sum(gap ** 2 for gap in gaps) / 2) ** 0.5
+        ), key
+    assert all(evaluation_column_name("items", key) for key in items[0])
+    assert evaluation_kind("items_test") == "items"
+    assert EVALUATION_TITLES["items"] == "1 件ごとの誤差"
+
+
+def test_channels_are_judged_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    書き出したスクリプトの, 単位の違うチャンネルの扱い (チャンネルごとの
+    1 件ごとの誤差と並び, train.log の値, 予測する必要の無いチャンネル) を,
+    学習を動かさずに確かめる関数 (ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+    caplog: pytest.LogCaptureFixture
+        pytest が用意する記録の読み取り
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    pandas = pytest.importorskip("pandas")
+    make_project(array_problem(tmp_path), tmp_path / "project")
+    script = load_script(tmp_path / "project", "array_channels_train")
+
+    # 温度 (単位が大きい), 流速 (小さい), 全ての件で同じ値の圧力, 入力と
+    # 同じ値の濃度. 入力は, 倍精度で標準化してから float32 で保存した値
+    given = {"center": [300.0, 0.0, 273.15, 0.3],
+             "scale": [20.0, 0.01, 1.0, 0.1]}
+    center, scale = (
+        torch.tensor(given[name], dtype=torch.float64).reshape(1, 4, 1, 1)
+        for name in ("center", "scale")
+    )
+    noise = torch.randn(6, 4, 4, 4, generator=torch.manual_seed(0)).double()
+    noise[:, 2] = 0
+    y = (center + scale * noise).float()
+    x = ((y.double() - center) / scale).float()
+    x[:, :3] = x[:, :3].flip(0) + 1
+    names = ["温度", "流速", "圧力", "濃度"]
+    monkeypatch.setattr(script, "model_inputs",
+                        lambda path: described([4, 4, 4], [4, 4, 4], given))
+    state = array_state(torch, script, y, channels=names)
+    frame = pandas.DataFrame({"path": [f"x[{n}]" for n in range(6)]})
+    dataset = SimpleNamespace(
+        tensors=lambda split: (x, y), frames={"test": frame},
+        info={"arrays": {"target": {"channels": names}}}
+    )
+    same = "全ての件で同じ値なので、予測する必要がありません。"
+    copied = "入力と同じ値なので、予測する必要がありません。"
+    assert script.needless_channels(dataset, "test", state) == {
+        "圧力": same, "濃度": copied
+    }
+
+    # 入力の標準化を戻すと, 丸めの分だけ正解とずれる (それでも同じとみなす)
+    back = script.rivals(state)[-1]["caller"].predictions(dataset, "test")
+    assert 0 < float((back - y)[:, 3].abs().max()) < 1e-6
+
+    # モデルは, 温度を 0 番の件で, 流速を 1 番の件で大きく外す. 圧力の外れは
+    # 並びに入れない
+    guess = y + 0.01 * state["scale"].reshape(1, 4, 1, 1)
+    guess[0, 0] += 10
+    guess[1, 1] += 0.02
+    guess[2, 2] += 100
+    model = SimpleNamespace(predictions=lambda data, split: guess)
+    script.save_tables(fake_experiment(tmp_path / "run"), dataset, "test",
+                       model, state)
+    items = read_items(tmp_path / "run", "test")
+    assert list(items[0]) == [
+        "file_name", "scaled_rmse", "rmse", "mae", "relative_l2",
+        "mean_rmse", "flat_rmse", "input_rmse", *[f"rmse:{n}" for n in names]
+    ]
+    assert [item["file_name"] for item in items[:2]] == ["x[1]", "x[0]"]
+    assert float(items[0]["rmse:流速"]) == pytest.approx(0.0201, rel=1e-2)
+    ratio = [float(item["scaled_rmse"]) for item in items]
+    assert ratio == sorted(ratio, reverse=True) and ratio[2] < 0.02
+    assert evaluation_column_name("items", "rmse:流速") == "流速 の RMSE"
+    assert all(evaluation_column_name("items", key) for key in items[0])
+    assert evaluation_column_name("items", "rmse:") is None
+    assert evaluation_column_name("trivial", "rmse:流速") is None
+
+    # 判定の表の印と説明と文. 参考の指標の行には印を付けない
+    experiment = SimpleNamespace(run_dir=str(tmp_path / "run"),
+                                 logger=logging.getLogger("assembly"))
+    script.save_verdict(model, dataset, experiment, state, [])
+    table = json.loads((tmp_path / "run/evaluations/trivial_test.json")
+                       .read_text(encoding="utf-8"))
+    assert {(row["column"], row["reason"]) for row in table["rows"]} == {
+        ("温度", None), ("流速", None), ("圧力", same), ("濃度", copied),
+        ("全てのチャンネル", None)
+    }
+    assert (f"圧力 は、{same}そのため、圧力 の行は判定に使いません。"
+            in table["description"])
+    verdict = read_verdict(tmp_path / "run")
+    assert verdict.text is not None and f"濃度 は、{copied}" in verdict.text
+    assert [item.column for item in verdict.columns] == ["温度", "流速"]
+    assert evaluation_column_name("trivial", "reason") is not None
+    reference, = script.reference_metrics(state)
+    assert "温度" in reference["note"] and "0 から大きく離れて" in (
+        reference["note"]
+    )
+
+    # train.log は, 単位の違うチャンネルを混ぜずに 1 つずつ
+    with caplog.at_level("INFO"):
+        script.evaluate_test(model, dataset, experiment, state)
+    lines = [line for line in caplog.messages if "RMSE" in line]
+    assert [line.split(":")[0] for line in lines] == [
+        f"テスト用の RMSE ({name})" for name in names
+    ]
+    assert float(lines[1].split(": ")[1]) == pytest.approx(0.0082, rel=1e-2)
+
+    # 全てのチャンネルがそうなら, 判定するチャンネルが無くなるので外さない
+    both = SimpleNamespace(**{
+        **vars(dataset), "tensors": lambda split: (x[:, 2:], y[:, 2:])
+    })
+    monkeypatch.setattr(
+        script, "model_inputs", lambda path: described(
+            [2, 4, 4], [2, 4, 4],
+            {key: value[2:] for key, value in given.items()}
+        )
+    )
+    last = array_state(torch, script, y[:, 2:], channels=names[2:])
+    assert script.needless_channels(both, "test", last) == {}
+
+
+def test_many_channels_are_counted_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    チャンネルが 9 つ以上なら, 判定も 1 件ごとの誤差もチャンネルで分けず,
+    train.log にまとめた値だと書くことを確かめる関数 (ライブラリが無ければ
+    飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+    caplog: pytest.LogCaptureFixture
+        pytest が用意する記録の読み取り
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    pandas = pytest.importorskip("pandas")
+    make_project(array_problem(tmp_path), tmp_path / "project")
+    script = load_script(tmp_path / "project", "array_many_train")
+    y = torch.randn(3, 9, 4, generator=torch.manual_seed(0))
+    y[:, 8] = 1.0
+    names = [f"y{number}" for number in range(9)]
+    monkeypatch.setattr(script, "model_inputs",
+                        lambda path: described([1, 4], [9, 4]))
+    state = array_state(torch, script, y, channels=names)
+    dataset = SimpleNamespace(
+        tensors=lambda split: (y[:, :1], y),
+        frames={"test": pandas.DataFrame()},
+        info={"arrays": {"target": {"channels": names}}}
+    )
+    model = SimpleNamespace(predictions=lambda data, split: y + 1)
+    assert script.item_values(y + 1, y, "rmse", state)[0].shape == (3, 1)
+    assert script.needless_channels(dataset, "test", state) == {}
+    rows = script.metric_rows(model, dataset, "test", state, [])
+    assert {row["column"] for row in rows} == {"全てのチャンネル"}
+    assert all("column" not in row for row
+               in script.plain_rows(model, dataset, "test", state, []))
+    experiment = fake_experiment(tmp_path / "run")
+    script.save_tables(experiment, dataset, "test", model, state)
+    items = read_items(tmp_path / "run", "test")
+    assert "scaled_rmse" not in items[0]
+    assert not any(key.startswith("rmse:") for key in items[0])
+    with caplog.at_level("INFO"):
+        script.evaluate_test(model, dataset, experiment, state)
+    assert ("テスト用の RMSE (全てのチャンネルをまとめた値): 1"
+            in caplog.messages)
+
+
+def test_model_without_learning_is_not_good(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    位置で平均が変わらない場で, 全ての位置で同じ値を返すだけのモデルが,
+    学習用の件の雑音が乗った位置ごとの平均に勝っても, 緑にならないことを
+    確かめる関数 (ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    make_project(array_problem(tmp_path), tmp_path / "project")
+    script = load_script(tmp_path / "project", "array_blank_train")
+    fields = 5 * torch.randn(80, 1, 8, 8, generator=torch.manual_seed(0))
+    monkeypatch.setattr(script, "model_inputs",
+                        lambda path: described([2, 8, 8], [1, 8, 8]))
+    state = array_state(torch, script, fields[:40])
+    dataset = SimpleNamespace(
+        tensors=lambda split: (fields[40:], fields[40:]),
+        frames={"test": None}, info={"arrays": {"target": {
+            "channels": ["y"]
+        }}}
+    )
+    level = float(state["center"][0]) + 0.01
+    model = SimpleNamespace(predictions=lambda data, split: torch.full_like(
+        fields[40:], level
+    ))
+    rows = [*script.plain_rows(model, dataset, "test", state, []),
+            *script.metric_rows(model, dataset, "test", state, [])]
+    kept = [row for row in rows if row["trivial_name"] != FLAT_RIVAL]
+    found = [verdict_of([Evaluation(
+        name="trivial_test", split="test", kind="table", rows=table,
+        total_rows=len(table)
+    )]).level for table in (kept, rows)]
+    assert found[0] == "good" and found[1] != "good"
+
+
+def read_items(run: Path, split: str) -> list[dict]:
+    """
+    1 件ごとの誤差の表の行を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        評価の表を書いたディレクトリ
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    items: list[dict]
+        evaluations/items_<分割>.csv の行 (値は文字)
+    """
+    with (run / f"evaluations/items_{split}.csv").open(
         encoding="utf-8", newline=""
     ) as file:
         items = list(csv.DictReader(file))
-    assert [item["file_name"] for item in items] == ["x[7]", "x[4]"]
-    assert list(items[0]) == ["file_name", "rmse", "mae", "relative_l2",
-                              "mean_rmse", "input_rmse"]
-    assert float(items[0]["rmse"]) == pytest.approx(3.0)
-    assert set(items[0]) <= set(EVALUATION_COLUMN_NAMES["items"])
-    assert evaluation_kind("items_test") == "items"
-    assert EVALUATION_TITLES["items"] == "1 件ごとの誤差"
+
+    return items
+
+
+def train_fields(root: Path, problem: dict, example: str) -> tuple:
+    """
+    数値の配列の問題を, データセットの書き出し, モデルの定義, 2 エポックの
+    学習まで通す関数
+
+    Parameters
+    ----------
+    root: Path
+        プロジェクトを置く場所
+    problem: dict
+        データを入れた問題の設定
+    example: str
+        形から決まるはずの例の名前
+
+    Returns
+    ----------
+    found: tuple
+        データセットの場所と, 実験のディレクトリ
+    """
+    eda = pytest.importorskip("ml_eda")
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+
+    # 問題の設定とデータの分析の段階
+    project = root / "project"
+    make_project(problem, project)
+    start = recipe_from(problem)
+    start["recipe"]["split"].update(valid=0.2, test=0.2)
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    place = Path(record_project(problem, project)["project"]["dataset"])
+    eda.export_dataset(data, start["recipe"], place)
+
+    # モデルの作成・選定の段階: 形から決めた例を, 形に合わせる
+    assert handoff(problem)["model"]["example"] == example
+    found = array_model_example(eda.model_inputs(place))
+    assert found is not None and found["example"] == example
+    spec = modelcontrol.adapt_example(example, modelcontrol.array_values(
+        example, found["input_shape"], found["target_shape"]
+    ))
+    (project / "models").mkdir(parents=True, exist_ok=True)
+    modelcontrol.dump_spec(spec, project / "models/model.yaml")
+    assert check_model_contract(problem, spec) == []
+
+    # 学習・評価の段階
+    done = run_train(project)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-3000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+
+    return place, run
 
 
 @pytest.mark.parametrize("case", TRAINED_CASES)
@@ -826,42 +1155,19 @@ def test_array_trains(tmp_path: Path, case: str) -> None:
     for name in TRAINING:
         pytest.importorskip(name)
     eda = pytest.importorskip("ml_eda")
-    modelcontrol = pytest.importorskip("ml_modelcontrol")
     inference = pytest.importorskip("ml_inference")
     np = pytest.importorskip("numpy")
     given, target, units, last, metric, rivals, example = TRAINED_CASES[case]
 
-    # 問題の設定とデータの分析の段階
+    # 判定の行は件で数え, 2〜8 チャンネルならチャンネルごと. 相対 L2 誤差は
+    # 参考の行
     problem = array_problem(tmp_path, metric, given=given, target=target,
                             units=units, last=last)
-    project = tmp_path / "project"
-    make_project(problem, project)
-    start = recipe_from(problem)
-    start["recipe"]["split"].update(valid=0.2, test=0.2)
-    load = start["load"]
-    data = eda.load_data(load["path"], loader=load["loader"],
-                         **(load["options"] or {}))
-    place = Path(record_project(problem, project)["project"]["dataset"])
-    eda.export_dataset(data, start["recipe"], place)
-
-    # モデルの作成・選定の段階: 形から決めた例を, 形に合わせる
-    found = array_model_example(eda.model_inputs(place))
-    assert found is not None and found["example"] == example
-    spec = modelcontrol.adapt_example(example, modelcontrol.array_values(
-        example, found["input_shape"], found["target_shape"]
-    ))
-    (project / "models").mkdir(parents=True, exist_ok=True)
-    modelcontrol.dump_spec(spec, project / "models/model.yaml")
-    assert check_model_contract(problem, spec) == []
-
-    # 学習・評価の段階. 判定の行は件で数え, 2〜8 チャンネルならチャンネル
-    # ごと. 相対 L2 誤差は参考の行
-    done = run_train(project)
-    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-3000:]
-    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    place, run = train_fields(tmp_path, problem, example)
     table = json.loads((run / "evaluations/trivial_test.json")
                        .read_text(encoding="utf-8"))
-    rows = table["rows"] if isinstance(table, dict) else table
+    rows = table["rows"]
+    assert "チャンネルごとに比べた結果です" in table["description"]
     judged = "mae" if metric == "mae" else "rmse"
     names = ["y"] if len(units) == 1 else ["y0", "y1"]
     measured = [row for row in rows if row.get("metric") == judged]
@@ -873,19 +1179,46 @@ def test_array_trains(tmp_path: Path, case: str) -> None:
     assert {row.get("metric") for row in rows} == {None, judged,
                                                   "relative_l2"}
 
-    # 判定の文 (30 件に満たないので, 件の数で比べる)
+    # 相手の平均は学習用の件だけから (テスト用の件を混ぜると, 相手が強く
+    # なりすぎる)
+    dataset = eda.load_dataset(place)
+    known, answers = [dataset.tensors(split)[1].double()
+                      for split in ("train", "test")]
+    axes = (0, *range(2, known.dim()))
+    flat = known.mean(dim=axes, keepdim=True)[0]
+    for rival, average in ((MEAN_RIVAL, known.mean(dim=0)),
+                           (FLAT_RIVAL, flat)):
+        gaps = answers - average
+        for index, name in enumerate(names):
+            gap = gaps[:, index]
+            expected = (gap.abs().mean() if judged == "mae"
+                        else gap.pow(2).mean().sqrt())
+            value = next(row["trivial_value"] for row in measured
+                         if (row["column"], row["trivial_name"])
+                         == (name, rival))
+            assert value == pytest.approx(float(expected), rel=1e-5)
+
+    # 判定の文 (30 件に満たないので, 件の数で比べる. チャンネルごとの値は
+    # 件が少なくても出す)
     verdict = read_verdict(run)
     assert verdict.text is not None and verdict.unit == "件"
     assert any(rival in verdict.text for rival in rivals)
+    assert [column.column for column in verdict.columns] == (
+        names if len(names) > 1 else []
+    )
+    log = (run / "train.log").read_text(encoding="utf-8")
+    label = judged.upper()
+    assert [f"テスト用の {label} ({name}): " in log for name in names] == (
+        [len(names) > 1] * len(names)
+    )
 
     # 1 件ごとの誤差の表は, テスト用の件が 1 行ずつ
-    dataset = eda.load_dataset(place)
     paths = [str(name) for name in dataset.frames["test"]["path"]]
-    with (run / "evaluations/items_test.csv").open(
-        encoding="utf-8", newline=""
-    ) as file:
-        items = list(csv.DictReader(file))
+    items = read_items(run, "test")
     assert sorted(item["file_name"] for item in items) == sorted(paths)
+    assert [f"rmse:{name}" in items[0] for name in names] == (
+        [len(names) > 1] * len(names)
+    )
 
     # 推論の段階: テスト用の件を正解と一緒に渡すと, 学習と同じ誤差になる
     bundle = yaml.safe_load((run / "inference/inference.yaml")
@@ -906,3 +1239,37 @@ def test_array_trains(tmp_path: Path, case: str) -> None:
             value = next(row["value"] for row in measured
                          if row["column"] == name)
             assert channel[judged] == pytest.approx(value, rel=1e-4)
+
+
+def test_array_trains_on_process_output(tmp_path: Path) -> None:
+    """
+    正解が今ある計算の出力の課題 (計算の代わり) でも, 学習から推論まで
+    通り, 何との一致を測ったかを実験と推論パッケージに残すことを確かめる
+    関数 (ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    inference = pytest.importorskip("ml_inference")
+    problem = array_problem(tmp_path)
+    for key, value in (("source", "process"), ("process.name", "熱の計算")):
+        problem = answer(problem, f"{PART}.target.{key}", value)
+    _, run = train_fields(tmp_path, problem, "field_to_field_2d")
+    task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
+    bundle = yaml.safe_load((run / "inference/inference.yaml")
+                            .read_text(encoding="utf-8"))
+    assert task["output"] == "array"
+    for target in (task["target"], bundle["target"]):
+        assert target["kind"] == "array"
+        assert target["origin"]["type"] == "process"
+        assert target["origin"]["name"] == "熱の計算"
+    found = inference.infer(run / "inference", tmp_path / "fields.npz")
+    assert found["truth_metric"]["values"]["rmse"] > 0
