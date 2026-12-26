@@ -447,18 +447,21 @@ def links_columns(problem: Any, index: int) -> bool:
     ----------
     linked: bool
         つなぎを問うなら真. 対象は, 2 段目からの, 雛形のある段. 何でも渡せる
-        問題と, 雛形をまだ決めていない段では, 前の段に出力の列があるか,
-        つなぎの答えが残っている段に限る
+        問題と, この段か後ろの段の雛形をまだ決めていないときは, 前の段に
+        出力の列があるか, つなぎの答えが残っている段に限る
     """
     # 雛形の無い段は列でなく, 受け取るもの (uses) で答える
     if index == 0 or is_own_part(problem, index):
         return False
 
     # 前の段を替えて合わなくなったつなぎは, 直せるように問い続ける. つなげる
-    # 列が無いのに必須で問うと, 雛形を決める前の段で止まる
+    # 列が無いのに必須で問うと, 雛形を決める前の段で止まる. 後ろの段が
+    # 決まっていないうちも, 何でも渡せる問題になりうるので問わない
     linked = bool(link_choices(problem, index)
                   or links_of(problem, index, "from")) or not (
-        passes_any(problem) or is_undecided_part(problem, index)
+        passes_any(problem)
+        or any(is_undecided_part(problem, later)
+               for later in range(index, len(parts_of(problem))))
     )
 
     return linked

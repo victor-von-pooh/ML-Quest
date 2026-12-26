@@ -22,8 +22,8 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     PART_LINKS, PART_SECTIONS, chained_key, is_chained, is_final,
-    link_choices, links_columns, local_key, merge_part, part_key, part_name,
-    part_problem, parts_of, passes_any
+    link_choices, links_columns, links_of, local_key, merge_part, part_key,
+    part_name, part_problem, parts_of, passes_any
 )
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
@@ -1607,6 +1607,10 @@ def link_items(problem: dict, index: int) -> list[dict]:
     if links_columns(problem, index):
         links = part_item(PART_LINKS_QUESTION, index, problem)
         links["choices"] = link_choices(problem, index)
+        # 合う雛形の無い段を指すつなぎは読まないので, 答えに数えない
+        if free and isinstance(links["value"], list):
+            links["value"] = links_of(problem, index, "from") or None
+            links["answered"] = bool(links["value"])
         links["required"] = not free
         links["ask"] = free
         items.append(links)

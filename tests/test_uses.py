@@ -300,6 +300,28 @@ def test_own_part_has_no_output_columns() -> None:
     assert links_of(back, 1, "from") == links_of(original, 1, "from") != []
 
 
+def test_link_to_own_part_is_not_an_answer() -> None:
+    """
+    3 段目が 1 段目だけにつないでいるとき, 1 段目を合う雛形の無い段に替えると,
+    読まないつなぎを答えに数えずに聞き直す. 雛形に戻せば元の答えに戻る
+    """
+    original = add_part(umbrella_problem(), "次")
+    original = answer(original, "ml.parts.2.role", "predict")
+    original = answer(original, "ml.parts.2.from", [
+        {"part": "天気", "output": "降水量", "column": "降水量"}
+    ])
+    assert "ml.parts.2.from" not in asked_links(original)
+    problem = answer(original, "ml.parts.0.role", OWN)
+    links = {item["id"]: item for item in questions(problem)}[
+        "ml.parts.2.from"
+    ]
+    assert (links["value"], links["answered"]) == (None, False)
+    assert {"ml.parts.2.from", "ml.parts.2.uses"} <= set(
+        asked_links(problem)
+    )
+    assert answer(problem, "ml.parts.0.role", "predict") == original
+
+
 def test_added_part_waits_for_its_template() -> None:
     """
     表の列を予測しない段の後ろに段を足しても, 足した段の雛形を決めるまでは
@@ -317,6 +339,14 @@ def test_added_part_waits_for_its_template() -> None:
     decided = answer(problem, "ml.parts.1.role", OWN)
     assert not keys & set(errors_of(decided))
     assert asked_links(decided) == ["ml.parts.1.uses"]
+
+    # 後ろにまだ決めていない段があるうちは, 間の段を先に決めても問わない
+    longer = answer(add_part(problem, "送る時刻"), "ml.parts.1.role",
+                    "predict")
+    assert not keys & set(errors_of(longer))
+    assert link_ids(longer) == {}
+    longer = answer(longer, "ml.parts.2.role", "predict")
+    assert keys <= set(errors_of(longer))
 
 
 def test_column_link_is_asked_in_free_problem() -> None:
