@@ -99,12 +99,13 @@ COLUMN_MODEL_EXAMPLES = {
 # 雛形 (COLUMN_MODEL_EXAMPLES) とは分け, 既製の重みを読む部品を持つ例だけを
 # 置く. 引き方は COLUMN_MODEL_EXAMPLES と同じ. 画像の分類と回帰は, 既製の
 # 重みの resnet18 の後ろに全結合の頭を置いた例 (頭の出力はクラスの数か正解
-# の列の数). 文の分類は, 既製の BERT の文全体の表現の後ろに全結合の頭を
-# 置いた例 (入力は input_ids と attention_mask. データの分析の段階で, 文を
-# 同じモデルの tokenizer で番号にする). 音声の分類は, 既製の Whisper の tiny
-# のエンコーダーが出す隠れ状態をフレームで平均し, バッチ正規化でそろえて
-# から後ろに全結合の頭を置いた例 (入力は input_features. データの分析の
-# 段階で, 同じモデルの特徴の抽出をかける)
+# の列の数. 既製のモデルの画像の前処理をかけて書き出した画像では
+# recipe_model_example で替える). 文の分類は, 既製の BERT の文全体の表現の
+# 後ろに全結合の頭を置いた例 (入力は input_ids と attention_mask. データの
+# 分析の段階で, 文を同じモデルの tokenizer で番号にする). 音声の分類は,
+# 既製の Whisper の tiny のエンコーダーが出す隠れ状態をフレームで平均し,
+# バッチ正規化でそろえてから後ろに全結合の頭を置いた例 (入力は
+# input_features. データの分析の段階で, 同じモデルの特徴の抽出をかける)
 BASED_COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "pretrained_image_classifier",
     ("image", "regression"): "pretrained_image_regressor",
@@ -146,6 +147,19 @@ DECODING_EXAMPLES = {
     ("pretrained_speech_to_text", "ctc"): "pretrained_speech_to_text_ctc",
 }
 
+# 既製のモデルの画像の前処理 (ML-EDA の item_steps の IMAGE_PROCESSOR_STEP)
+# をかけて書き出した画像で替える同梱の例. キーは
+# BASED_COLUMN_MODEL_EXAMPLES の例. 前処理の大きさと正規化は同じモデルの
+# 重みとしか合わず, 違ってもエラーにならずに予測だけが悪くなるので, 別の
+# モデルの重みを読む torchvision の例でなく, 前処理と同じモデルの本体を
+# model_name で読む例にする. 前処理をかけるかは受け渡しの時点では決まらない
+# ので, 戻し方と同じく recipe_model_example で替える
+IMAGE_PROCESSOR_STEP = "pretrained_image_processor"
+PROCESSOR_EXAMPLES = {
+    "pretrained_image_classifier": "hf_image_classifier",
+    "pretrained_image_regressor": "hf_image_regressor",
+}
+
 # 時間の区間のレシピの下書きで, 音声をそろえる秒数 (先頭から残す. 長い
 # 音声は後ろを切り, 短い音声は無音で埋める)
 SEGMENT_SECONDS = 10
@@ -182,7 +196,7 @@ EXAMPLE_ITEM_STEPS = {
          "model": "Helsinki-NLP/opus-mt-ja-en"},
     ],
     "pretrained_image_to_text": [
-        {"op": "pretrained_image_processor",
+        {"op": IMAGE_PROCESSOR_STEP,
          "model": "nlpconnect/vit-gpt2-image-captioning"},
     ],
     "pretrained_audio_segments": [
@@ -344,35 +358,65 @@ def recipe_decoding(recipe: Optional[dict]) -> str:
     return decoding
 
 
+def image_processed(recipe: Optional[dict]) -> bool:
+    """
+    データセットのレシピが, 既製のモデルの画像の前処理をかけたものかを返す
+    関数
+
+    Parameters
+    ----------
+    recipe: Optional[dict]
+        ML-EDA の当てはめたレシピ (None は無し)
+
+    Returns
+    ----------
+    found: bool
+        1 件ごとの前処理 (item_steps) に IMAGE_PROCESSOR_STEP があれば True
+    """
+    steps = (recipe or {}).get("item_steps") or []
+    found = any(isinstance(step, dict)
+                and step.get("op") == IMAGE_PROCESSOR_STEP
+                for step in steps)
+
+    return found
+
+
 def recipe_model_example(
     example: Optional[str], recipe: Optional[dict]
 ) -> Optional[str]:
     """
-    勧める同梱の例を, データセットのレシピの文の戻し方に合う例に替える
-    関数
+    勧める同梱の例を, データセットのレシピに合う例に替える関数
 
-    受け渡しの model.example は戻し方を知らずに決めるので, モデルの作成・
-    選定の段階は, データセットを書き出した後にこの関数で例を決め直す
+    文の戻し方と, 既製のモデルの画像の前処理をかけたかで替える. 受け渡しの
+    model.example と column_model_example はレシピを知らずに決めるので,
+    モデルの作成・選定の段階は, データセットを書き出した後にこの関数で例を
+    決め直す
 
     Parameters
     ----------
     example: Optional[str]
-        受け渡しの model.example (None は勧める例が無い)
+        受け渡しの model.example か column_model_example の例 (None は勧める
+        例が無い)
     recipe: Optional[dict]
         ML-EDA の当てはめたレシピ (None はまだ無い)
 
     Returns
     ----------
     found: Optional[str]
-        戻し方に合う例 (DECODING_EXAMPLES). 替える例が無ければ, 既定の
-        戻し方の例 (受け渡しの例と同じもの). example が None なら None
+        レシピに合う例 (DECODING_EXAMPLES か PROCESSOR_EXAMPLES). 替える例が
+        無ければ, レシピを知らずに決めた例. example が None なら None
     """
-    # 戻し方で替えた例を渡されても, 元の例から選び直す
+    # 替えた例を渡されても, 元の例から選び直す
     if example is None:
         return None
-    base = next((key for (key, _), name in DECODING_EXAMPLES.items()
-                 if name == example), example)
+    bases = {name: key for (key, _), name in DECODING_EXAMPLES.items()}
+    bases.update({name: key for key, name in PROCESSOR_EXAMPLES.items()})
+    base = bases.get(example, example)
+
+    # 文の戻し方と, 画像の前処理 (例ごとにどちらか一方だけで替わる)
     found = DECODING_EXAMPLES.get((base, recipe_decoding(recipe)), base)
+    if image_processed(recipe):
+        found = PROCESSOR_EXAMPLES.get(base, found)
 
     return found
 
@@ -533,7 +577,9 @@ def column_model_example(
 
     問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
     で決まる入力の種類 (画像, 文, 音声, 表) は受け取って引く. 対応表は作り方で
-    選ぶ (column_examples). 問題の設定だけで決まる雛形は model_example
+    選ぶ (column_examples). 問題の設定だけで決まる雛形は model_example. 画像
+    は, 前処理のかけ方で雛形が替わるので, 返した名前をデータセットのレシピと
+    ともに recipe_model_example に渡して決め直す
 
     Parameters
     ----------
