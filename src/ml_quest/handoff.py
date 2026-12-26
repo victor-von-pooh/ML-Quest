@@ -12,7 +12,7 @@ from ml_quest.check import (
     is_items_part, is_price_part, is_rank_part, is_uplift_part,
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
-from ml_quest.data import EXPORT_FUNCTIONS
+from ml_quest.data import EXPORT_FUNCTIONS, array_example_gap, array_shapes
 from ml_quest.form import (
     FORM_NAMES, GIVES, OWN, SHARED_NAMES, short_label
 )
@@ -146,16 +146,15 @@ BASED_COLUMN_MODEL_EXAMPLES = {
 # 入力の波形に足す小さな例 (入力は波形. データの分析の段階で, 周波数,
 # チャンネル, 長さをそろえる). 数値の配列から数値の配列を一から学ぶのは,
 # 畳み込みで縮めて戻し, 正解の空間の大きさにそろえる例 (入力はチャンネル
-# ごとに標準化した配列). 空間の軸の数は問題の設定では決まらないので, 受け
-# 渡しは 2 次元の例を返し, モデルの作成・選定の段階がデータセットの形から
-# array_model_example で決め直す
+# ごとに標準化した配列). 例は空間の軸の数で決まるので, この表には置かず,
+# 入れたデータの形から選ぶ (ARRAY_MODEL_EXAMPLES). モデルの作成・選定の段階
+# は, 書き出したデータセットの形から array_model_example で決め直す
 ASSEMBLY_MODEL_EXAMPLES = {
     ("text", "audio", "based"): "pretrained_speech_to_text",
     ("text", "text", "based"): "pretrained_text_to_text",
     ("text", "image", "based"): "pretrained_image_to_text",
     ("segments", "audio", "based"): "pretrained_audio_segments",
     ("denoise", "audio", "scratch"): "denoise_audio",
-    ("array", "array", "scratch"): "field_to_field_2d",
 }
 
 # 数値の配列の同梱の例 (ML-ModelControl). キーは空間の軸の数. 3 次元は
@@ -324,8 +323,8 @@ def model_example(problem: dict) -> Optional[str]:
     ----------
     example: Optional[str]
         同梱の例の名前 (MODEL_EXAMPLES. 型 assembly は
-        ASSEMBLY_MODEL_EXAMPLES. それ以外で作り方が一から学習でないか, 合う
-        例が無い役割は None)
+        ASSEMBLY_MODEL_EXAMPLES. 数値の配列は入れたデータの形に合う例.
+        それ以外で作り方が一から学習でないか, 合う例が無い役割は None)
     """
     # 段に分けた問題は段を選んでから
     require_single(problem, "モデルの作成・選定の雛形の名前")
@@ -333,6 +332,12 @@ def model_example(problem: dict) -> Optional[str]:
     # 型 assembly の例は部品の組と入力の種類から (既製の重みを読む例もある)
     problem = upgrade_problem(problem)
     found = assembly_of(problem)
+    if found is not None and found["output_part"] == "array":
+        # データを入れる前は形が分からないので, 例も決まらない
+        shapes = (array_shapes(problem) if found["method_part"] == "scratch"
+                  else None)
+        example = None if shapes is None else fitting_example(*shapes)
+        return example
     if found is not None:
         example = ASSEMBLY_MODEL_EXAMPLES.get(
             (found["output_part"], content_kind_of(problem),
@@ -367,15 +372,42 @@ def model_example(problem: dict) -> Optional[str]:
     return example
 
 
+def fitting_example(
+    input_shape: list[int], target_shape: list[int]
+) -> Optional[str]:
+    """
+    数値の配列の 1 件の形に合う, 同梱の例の名前を返す関数
+
+    Parameters
+    ----------
+    input_shape: list[int]
+        1 件の入力の (チャンネルの数, 空間...) の形
+    target_shape: list[int]
+        1 件の正解の形 (並びは入力と同じ)
+
+    Returns
+    ----------
+    example: Optional[str]
+        ARRAY_MODEL_EXAMPLES の名前. 合う例が無ければ (array_example_gap)
+        None
+    """
+    example = None
+    if array_example_gap(input_shape, target_shape) is None:
+        example = ARRAY_MODEL_EXAMPLES[len(input_shape) - 1]
+
+    return example
+
+
 def array_model_example(inputs: Optional[dict]) -> Optional[dict]:
     """
     数値の配列のデータセットの形から, 勧める同梱の例と, 例に渡す形を返す
     関数
 
-    受け渡しの model.example は空間の軸の数を知らずに決めるので, モデルの
-    作成・選定の段階は, データセットを書き出した後にこの関数で例を決め直す.
-    例の大きさを合わせる計算は ML-ModelControl の array_values が持つので,
-    ここでは渡す形だけを返す
+    受け渡しの model.example は入れたデータの形から決める. チャンネルの軸
+    の読み方はデータの分析の段階で替えられるので, モデルの作成・選定の段階
+    は, データセットを書き出した後にこの関数で例を決め直す. 例の大きさを
+    合わせる計算は ML-ModelControl の array_values が持つので, ここでは
+    渡す形だけを返す
 
     Parameters
     ----------
@@ -385,8 +417,9 @@ def array_model_example(inputs: Optional[dict]) -> Optional[dict]:
     Returns
     ----------
     found: Optional[dict]
-        example (ARRAY_MODEL_EXAMPLES の名前. 入力と正解で空間の軸の数が
-        違うか, 合う例が無い軸の数なら None) と, 1 件の形 (チャンネル,
+        example (ARRAY_MODEL_EXAMPLES の名前. 1 件に 1 つの値から場を出す
+        など, 入力と正解で空間の軸の数が違うか, 空間が 3 次元か, 入力の
+        軸が短すぎて, 合う例が無ければ None) と, 1 件の形 (チャンネル,
         空間...) の input_shape と target_shape. 正解が数値の配列の
         データセットでなければ None
     """
@@ -401,9 +434,8 @@ def array_model_example(inputs: Optional[dict]) -> Optional[dict]:
 
     # 1 件の形 (先頭の件数の軸は除く) と, 空間の軸の数に合う例
     input_shape = list(given[0]["shape"][1:])
-    example = (ARRAY_MODEL_EXAMPLES.get(len(input_shape) - 1)
-               if len(input_shape) == len(target_shape) else None)
-    found = {"example": example, "input_shape": input_shape,
+    found = {"example": fitting_example(input_shape, list(target_shape)),
+             "input_shape": input_shape,
              "target_shape": list(target_shape)}
 
     return found

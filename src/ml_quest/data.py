@@ -4,12 +4,13 @@ import functools
 import hashlib
 import importlib.util
 import json
+import math
 from operator import attrgetter
 import os
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Optional, Union
+from typing import Any, Optional, Sequence, Union
 import uuid
 
 import numpy as np
@@ -59,6 +60,13 @@ RELEVANT_FINDINGS = {
     "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
     "grouped_items",
 }
+
+# 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と,
+# 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 持ち
+# 主は ML-ModelControl. ML-Quest の中心は依存しないのでコピーを置き,
+# ML-ModelControl を入れた環境のテストで同じことを確かめる
+ARRAY_EXAMPLE_SPACES = (1, 2)
+MIN_ARRAY_SIZE = 4
 
 # 読み方として持たない設定 (時刻の列は答えから毎回付ける)
 VOLATILE_OPTIONS = {"time_column"}
@@ -226,6 +234,137 @@ def cached_roles(
                   if isinstance(column, str))
 
     return found
+
+
+def array_shapes(problem: dict) -> Optional[tuple[list[int], list[int]]]:
+    """
+    入れた数値の配列のデータの, 1 件の入力と正解の形を返す関数
+
+    同じデータ (場所, 読み込み, 設定, 更新の時刻) は読み直さない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    shapes: Optional[tuple[list[int], list[int]]]
+        入力と正解の (チャンネルの数, 空間...) の形. データを入れていない
+        か, 数値の配列として読めないか, 正解の配列が無ければ None
+    """
+    # コピーがまだ無ければ元の場所. どちらも無ければ読まない
+    data = get_value(problem, "data")
+    source = data_location(problem)
+    if not isinstance(data, dict) or not source or (
+        CONTENT_LOADERS.get(data.get("loader")) != "array"
+        or not Path(source).exists()
+    ):
+        return None
+    options = json.dumps(reading_options(problem) or {}, sort_keys=True,
+                         default=str)
+    found = cached_shapes(source, data["loader"], options,
+                          data.get("modified"))
+    shapes = None if found is None else (list(found[0]), list(found[1]))
+
+    return shapes
+
+
+@functools.lru_cache(maxsize=16)
+def cached_shapes(
+    source: str, loader: str, options: str, modified: Any
+) -> Optional[tuple[tuple[int, ...], tuple[int, ...]]]:
+    """
+    数値の配列のデータを読み, 1 件の入力と正解の形を覚えて返す関数
+
+    Parameters
+    ----------
+    source: str
+        データの場所
+    loader: str
+        読み込みの種類
+    options: str
+        読み込みの設定 (JSON の文字)
+    modified: Any
+        更新の時刻 (変わったら読み直す)
+
+    Returns
+    ----------
+    shapes: Optional[tuple[tuple[int, ...], tuple[int, ...]]]
+        入力と正解の (チャンネルの数, 空間...) の形 (読めないか, 正解の配列
+        が無ければ None)
+    """
+    try:
+        data, _ = read_data(source, loader, json.loads(options), None)
+    except (ValueError, OSError, ImportError):
+        return None
+    shapes = item_shapes(data)
+
+    return shapes
+
+
+def item_shapes(
+    data: Any
+) -> Optional[tuple[tuple[int, ...], tuple[int, ...]]]:
+    """
+    ML-EDA が読んだ数値の配列から, 1 件の入力と正解の形を取り出す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    shapes: Optional[tuple[tuple[int, ...], tuple[int, ...]]]
+        入力と正解の (チャンネルの数, 空間...) の形 (数値の配列でないか,
+        正解の配列が無ければ None)
+    """
+    found = (data.source or {}).get("arrays") or {}
+    sides = [found.get(key) for key in ("input", "target")]
+    if not all(isinstance(side, dict) and side.get("shape")
+               for side in sides):
+        return None
+    given, target = (tuple(int(size) for size in side["shape"])
+                     for side in sides)
+
+    return given, target
+
+
+def array_example_gap(
+    input_shape: Sequence[int], target_shape: Sequence[int]
+) -> Optional[str]:
+    """
+    数値の配列の 1 件の形に, 合う同梱のモデルの例が無い理由を返す関数
+
+    Parameters
+    ----------
+    input_shape: Sequence[int]
+        1 件の入力の (チャンネルの数, 空間...) の形
+    target_shape: Sequence[int]
+        1 件の正解の形 (並びは入力と同じ)
+
+    Returns
+    ----------
+    reason: Optional[str]
+        「…なので」か「…ので」で終わる理由 (合う例があれば None)
+    """
+    # 空間の軸の数が同じで, 例のある数で, 縮められる長さの組だけに例がある
+    given, target = len(input_shape) - 1, len(target_shape) - 1
+    reason = None
+    if given == target and given not in ARRAY_EXAMPLE_SPACES:
+        reason = f"入力と正解の空間が {given} 次元なので"
+    elif math.prod(input_shape) == 1:
+        reason = "入力が 1 件に 1 つの値なので"
+    elif given != target:
+        reason = (f"入力の空間は {given} 次元、正解の空間は {target} 次元と"
+                  "違うので")
+    elif min(input_shape[1:]) < MIN_ARRAY_SIZE:
+        size = " × ".join(str(length) for length in input_shape[1:])
+        reason = (f"入力の空間の大きさ ({size}) が {MIN_ARRAY_SIZE} より"
+                  "小さい軸を持つので")
+
+    return reason
 
 
 def source_of(data: Any) -> dict:
@@ -1674,7 +1813,15 @@ def data_findings(
         found.append(finding("warning", f"{PART}.time_column", note))
     rows = len(data.frame)
     unit = "行" if data.kind in ROW_KINDS else "件"
-    if rows < FEW_ROWS:
+    array = data.kind == "array"
+    if array and rows < 2:
+        # 1 件だけだと検証用に分ける件が無く, 学習を始められない
+        found.append(finding(
+            "error", "data.source",
+            f"データが {rows} 件なので、学習用と検証用に分けられず、学習でき"
+            "ません。2 件以上のデータを入れてください"
+        ))
+    elif rows < FEW_ROWS:
         found.append(finding(
             "warning", "data.source",
             f"データが {rows} {unit}と少なく、機械学習で学べることは限られ"
@@ -1755,6 +1902,19 @@ def data_findings(
                 f"{'、'.join(names)} は目的変数とほぼ同じ動きです。予測の"
                 "時点で分からないなら、分からない列に入れてください (分かる"
                 "なら使ってよい)"
+            ))
+
+    # 数値の配列の形に合うモデルの例が無いこと (空間が 3 次元の配列は,
+    # ML-EDA の気付き space_3d が伝える)
+    shapes = item_shapes(data) if array else None
+    if shapes is not None and max(map(len, shapes)) < 4:
+        reason = array_example_gap(*shapes)
+        if reason is not None:
+            found.append(finding(
+                "info", "data.source",
+                f"{reason}、選べるモデルの例がありません。モデルの作成の段階"
+                "で、正解と同じ形の配列を出すモデルを組み立てれば、学習と推論"
+                "に使えます"
             ))
 
     # 何期先 (データの間隔で数えた期の数との比べ)

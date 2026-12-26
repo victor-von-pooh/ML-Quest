@@ -27,9 +27,11 @@ from ml_quest import (
     record_project, skeleton_type
 )
 from ml_quest.assembly_parts import ASSEMBLY_OUTPUTS
+from ml_quest.data import ARRAY_EXAMPLE_SPACES, MIN_ARRAY_SIZE
 from ml_quest.evaluation_names import (
     EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, evaluation_kind
 )
+from ml_quest.handoff import ARRAY_MODEL_EXAMPLES
 from ml_quest.problem import choices_of, set_value
 from ml_quest.verdict_files import read_verdict
 
@@ -235,14 +237,19 @@ def test_array_target_is_public() -> None:
 @pytest.mark.parametrize(("given", "target", "example"), [
     ([1, 32], [1, 32], "field_to_field_1d"),
     ([1, 16, 16], [2, 32, 32], "field_to_field_2d"),
+    ([1, 4, 4], [1, 32, 32], "field_to_field_2d"),
+    ([1, 3, 16], [1, 32, 32], None),
     ([1, 8, 8, 8], [1, 8, 8, 8], None),
     ([3, 16, 16], [1, 32], None),
+    ([1, 1], [1, 16, 16], None),
+    ([1, 1], [1, 32], None),
 ])
 def test_array_model_example(given: list, target: list,
                              example: Optional[str]) -> None:
     """
     データセットの形から, 空間の軸の数に合う例と, 例に渡す 1 件の形を返す
-    ことを確かめる関数 (3 次元と, 入力と正解で軸の数が違う組は例が無い)
+    ことを確かめる関数 (3 次元, 入力と正解で軸の数が違う組, 1 件に 1 つの
+    値, 縮められない短い軸の入力は例が無い)
 
     Parameters
     ----------
@@ -282,6 +289,111 @@ def test_array_model_example_other_data(inputs: Optional[dict]) -> None:
     None
     """
     assert array_model_example(inputs) is None
+
+
+def test_example_limits_match_the_owner() -> None:
+    """
+    例の有無を決める空間の軸の数と長さの下限が, 持ち主の ML-ModelControl と
+    同じことを確かめる関数 (ライブラリが無ければ飛ばす)
+
+    Returns
+    ----------
+    None
+    """
+    templates = pytest.importorskip("ml_modelcontrol.templates")
+    assert MIN_ARRAY_SIZE == templates.MIN_ARRAY_SIZE
+    assert set(ARRAY_MODEL_EXAMPLES) == set(ARRAY_EXAMPLE_SPACES)
+    for space, name in ARRAY_MODEL_EXAMPLES.items():
+        shape = [1, *[MIN_ARRAY_SIZE] * space]
+        assert templates.array_values(name, shape, shape)
+        with pytest.raises(ValueError):
+            templates.array_values(
+                name, [1, *[MIN_ARRAY_SIZE - 1] * space], shape
+            )
+
+
+@pytest.mark.parametrize(("given", "target", "example", "reason"), [
+    ((16, 16), (16, 16), "field_to_field_2d", None),
+    ((32,), (32,), "field_to_field_1d", None),
+    ((1,), (16, 16), None, "入力が 1 件に 1 つの値なので、"),
+    ((16, 16), (24,), None,
+     "入力の空間は 2 次元、正解の空間は 1 次元と違うので、"),
+    ((3, 3), (16, 16), None,
+     "入力の空間の大きさ (3 × 3) が 4 より小さい軸を持つので、"),
+    ((8, 8, 8), (8, 8, 8), None, "空間が 3 次元の配列は、"),
+])
+def test_missing_example_is_told(
+    tmp_path: Path, given: tuple, target: tuple, example: Optional[str],
+    reason: Optional[str]
+) -> None:
+    """
+    受け渡しの例が入れたデータの形に合い, 合う例が無い形では, 無い理由と
+    自分で組めば使えることを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    given: tuple
+        入力の空間の大きさ
+    target: tuple
+        正解の空間の大きさ
+    example: Optional[str]
+        期待する例の名前
+    reason: Optional[str]
+        例が無いことを伝える文の初め (例があれば None)
+
+    Returns
+    ----------
+    None
+    """
+    problem = array_problem(tmp_path, given=given, target=target)
+    assert handoff(problem)["model"]["example"] == example
+    texts = [item["message"] for item in inspect_data(problem)["findings"]
+             if "モデルの例がありません" in item["message"]]
+    assert len(texts) == (reason is not None)
+    if reason is not None:
+        assert reason in texts[0] and "組み立て" in texts[0]
+        assert project_error(problem) is None
+
+    # データを入れる前は形が分からないので, 例を決めない
+    before = example_problem("解約の引き止め")
+    for key in ("target.kind", "output"):
+        before = answer(before, f"{PART}.{key}", "array")
+    before = answer(before, f"{PART}.method", "scratch")
+    set_value(before, "data.loader", "array_file")
+    assert handoff(before)["model"]["example"] is None
+
+
+def test_one_item_cannot_be_trained(tmp_path: Path) -> None:
+    """
+    1 件だけのデータでは, 学習用と検証用に分ける件が足りないことを伝えて,
+    書き出す前に止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    np = pytest.importorskip("numpy")
+    problem = array_problem(tmp_path)
+    for count, level in ((1, "error"), (2, "warning")):
+        source = tmp_path / f"items{count}.npz"
+        values = np.zeros((count, 8, 8), dtype="float32")
+        np.savez(source, x=values, y=values)
+        found = attach_data(problem, str(source))
+        texts = [item["message"] for item in inspect_data(found)["findings"]
+                 if item["level"] == level]
+        assert any(f"データが {count} 件" in text for text in texts), texts
+        if count == 1:
+            assert any("2 件以上のデータを入れてください" in text
+                       for text in texts)
+            with pytest.raises(ValueError, match="検証用に分けられず"):
+                make_project(found, tmp_path / "project")
 
 
 def test_array_problem_is_assembly(tmp_path: Path) -> None:
@@ -395,8 +507,10 @@ def test_array_project_files(tmp_path: Path, metric: str, loss: str) -> None:
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "出力の部品「数値の配列」(`array`)" in readme
     for name in ("field_to_field_1d", "field_to_field_2d", "align_array",
-                 "standardize_array", "array_values"):
+                 "standardize_array", "array_values", "target_shape"):
         assert f"`{name}`" in readme, name
+    assert "1 件に 1 つの値から場を出す" in readme
+    assert "は 正解" not in readme
     script = (project / "train.py").read_text(encoding="utf-8")
     assert 'OUTPUT_PART = "array"' in script
     assert f'DEFAULT_LOSS = "{loss}"' in script

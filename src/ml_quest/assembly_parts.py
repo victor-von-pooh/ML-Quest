@@ -4,6 +4,7 @@
 from string import Template
 from typing import Any, Optional, cast
 
+from ml_quest.data import MIN_ARRAY_SIZE
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
 from ml_quest.handoff import (
     ARRAY_MODEL_EXAMPLES, DECODING_EXAMPLES, DENOISE_SECONDS, SEGMENT_SECONDS
@@ -5965,8 +5966,8 @@ def array_size(stages: dict) -> str:
     text: str
         出力の大きさの文
     """
-    text = ("正解の配列と同じ形 (チャンネルの数 × 空間の大きさ. ML-EDA の "
-            "`model_inputs` が返す `target_shape`)")
+    text = ("`target_shape` (ML-EDA の `model_inputs` が返す, 正解の配列の"
+            "チャンネルの数と空間の大きさ) と同じ")
 
     return text
 
@@ -6014,24 +6015,26 @@ def array_model_text(stages: dict) -> str:
     Parameters
     ----------
     stages: dict
-        受け渡し (勧める同梱の例)
+        受け渡し (使わない. 書き出した後にデータを替えることもあるので,
+        どの形に例があるかを全て書く)
 
     Returns
     ----------
     text: str
-        入力と出力の決まり (勧める例があれば例の名前と形の合わせ方も)
+        入力と出力の決まりと, 同梱の例の名前と形の合わせ方, 例が無い形
     """
+    names = ", ".join(f"空間が {count} 次元なら `{name}`"
+                      for count, name in ARRAY_MODEL_EXAMPLES.items())
     text = ("入力をデータセットの入力 (標準化した配列. 名前は問わない) に"
             "し, 出力を正解と同じ形の, 標準化した配列にしたモデルを組み, "
             "`models/model.yaml` に置く (train.py と推論パッケージが元の単位"
-            "に戻す)")
-    if stages["model"]["example"]:
-        names = ", ".join(f"空間が {count} 次元なら `{name}`"
-                          for count, name in ARRAY_MODEL_EXAMPLES.items())
-        text += (f". 同梱の例から始められる ({names}). 例の大きさは, "
-                 "ML-ModelControl の `array_values` に例の名前と 1 件の入力と"
-                 "正解の形を渡し, 返った値を `adapt_example` に渡して合わせる."
-                 " 空間が 3 次元の例は無いので, 自分で組む")
+            f"に戻す). 同梱の例から始められる ({names}). 例の大きさは, "
+            "ML-ModelControl の `array_values` に例の名前と 1 件の入力と"
+            "正解の形を渡し, 返った値を `adapt_example` に渡して合わせる. "
+            "空間が 3 次元の配列, 入力と正解で空間の次元の数が違う配列 "
+            "(1 件に 1 つの値から場を出す, 2 次元の場から 1 次元の並びを"
+            f"出す, など), 入力の空間の軸が {MIN_ARRAY_SIZE} より短い配列に"
+            "は例が無いので, 正解と同じ形を出すモデルを自分で組む")
 
     return text
 
