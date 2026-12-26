@@ -1615,7 +1615,7 @@ def link_items(problem: dict, index: int) -> list[dict]:
     if links_columns(problem, index):
         links = part_item(PART_LINKS_QUESTION, index, problem)
         links["choices"] = link_choices(problem, index)
-        # 合う雛形の無い段を指すつなぎは読まないので, 答えに数えない
+        # 出力の列を持たない段を指すつなぎは読まないので, 答えに数えない
         if free and isinstance(links["value"], list):
             links["value"] = links_of(problem, index, "from") or None
             links["answered"] = bool(links["value"])

@@ -1,3 +1,4 @@
+import copy
 import math
 import re
 from pathlib import PurePath
@@ -2444,8 +2445,9 @@ def describe(
 
         # 列の予測でない役割は, 推論の段階で数えない (過去のデータをたどれる
         # のは列の出力だけ)
-        if get_value(problem, "ml.use") is True and not is_column_part(
-            problem
+        # 数えるのは最終の答えを出す段だけなので, 途中の段では出さない
+        if get_value(problem, "ml.use") is True and not passes and not (
+            is_column_part(problem)
         ):
             sentences.append(GUARD_BY_USER)
 
@@ -2628,20 +2630,18 @@ def chained_describe(problem: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        最後の段の要約に, 前の段の要約 (最後の段と同じ文を除き, 段の名前を
-        付けた文) と段のつなぎの文を足したもの
+        課題に 1 つの文に, 段ごとの文 (段の名前を付けた文) と段のつなぎの
+        文を足したもの
     """
     # 課題に 1 つの文は最後の段の要約から
     count = len(parts_of(problem))
-    final = describe(problem, count - 1)
+    common = common_texts(problem, describe(problem, count - 1))
     names = [part_name(problem, index) for index in range(count)]
     sentences = [f"段: {' → '.join(names)}"]
     for index in range(count):
-        own = describe(problem, index)
-        sentences += [f"「{names[index]}」の段: {text}" for text in own
-                      if index == count - 1 and text not in common_texts(
-                          problem, final)
-                      or index < count - 1 and text not in final]
+        sentences += [f"「{names[index]}」の段: {text}"
+                      for text in describe(problem, index)
+                      if text not in common]
         links = links_of(problem, index, "from")
         sentences += [
             f"「{names[index]}」の段の入力 {link.get('column')}: "
@@ -2661,15 +2661,14 @@ def chained_describe(problem: dict) -> list[str]:
                 "前の段の予測を受け取るので、結果は学習のときより悪くなる"
                 "ことがあります"
             )
-    sentences = [text for text in final
-                 if text in common_texts(problem, final)] + sentences
+    sentences = common + sentences
 
     return sentences
 
 
 def common_texts(problem: dict, final: list[str]) -> list[str]:
     """
-    最後の段の要約のうち, 前の段の要約にもある文 (課題に 1 つの文) を返す
+    最後の段の要約のうち, 段の答えによらない文 (課題に 1 つの文) を返す
     関数
 
     Parameters
@@ -2682,11 +2681,29 @@ def common_texts(problem: dict, final: list[str]) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        1 段目の要約にもある最後の段の要約の文
+        課題の答えだけから決まる最後の段の要約の文
     """
-    # 1 段目と最後の段に共通の文
-    first = describe(problem, 0)
-    texts = [text for text in final if text in first]
+    # 機械学習を使わない課題では, 段の答えから出る文が無い
+    if get_value(problem, "ml.use") is False:
+        return final
+
+    # 段の答えを役割だけにしても残り, さらに課題の答えを消すと無くなる文.
+    # 段の答えから出た文は, ほかの段とたまたま同じでも, どの段の話かが分かる
+    # ように段の名前を付けて残す
+    index = len(parts_of(problem)) - 1
+    reduced = copy.deepcopy(problem)
+    reduced["ml"]["parts"] = [
+        {key: part[key] for key in ("id", "role")
+         if isinstance(part, dict) and key in part}
+        for part in reduced["ml"]["parts"]
+    ]
+    bare = {"format_version": reduced["format_version"],
+            "ml": {"use": reduced["ml"].get("use"),
+                   "parts": reduced["ml"]["parts"]}}
+    fixed = describe(bare, index)
+    shared = [text for text in describe(reduced, index)
+              if text not in fixed]
+    texts = [text for text in final if text in shared]
 
     return texts
 

@@ -2163,7 +2163,7 @@ def misspelled_choices(
 
 def unknown_types(problem: dict) -> list[dict]:
     """
-    段に書いた型のうち, 知らない型とその段で選べない型を一覧にする関数
+    段に書いた型のうち, 知らない型を一覧にする関数
 
     Parameters
     ----------
@@ -2189,13 +2189,6 @@ def unknown_types(problem: dict) -> list[dict]:
                 "warning", key,
                 f"{key} の {value} は知らない型なので、型の答えは入りません。"
                 f"{names} のどれかにしてください"
-            ))
-        elif index < len(parts) - 1 and not TYPES_BY_VALUE[value]["former"]:
-            found.append(finding(
-                "warning", key,
-                f"「{TYPES_BY_VALUE[value]['label']}」の型は、後ろに段がある"
-                "段では選べないので、型の答えは入りません。時系列予測か"
-                "クラス分類にしてください"
             ))
 
     return found
@@ -4054,11 +4047,10 @@ def chain_findings(problem: dict) -> list[dict]:
                              f"最後の段「{names[-1]}」を選ぶか、段の順を"
                              "直してください。"))
 
-    # 前の段に置ける役割 (列の予測で, 何期先の当て方が range でない). 段の
-    # 間で何でも渡せる問題では, 列をつないだ段だけ. ほかの段は列の名前が
-    # 要らないので何でもよいが, 作ったものを使う段が無ければ伝える. 後ろに
-    # 雛形をまだ決めていない段があるうちは, 何でも渡せる問題になりうるので
-    # 伝えない
+    # 出力の列をつなぐ段では, 何期先の当て方を range にできない. 何でも渡せる
+    # 問題で見るのは, 列をつないだ段だけ. ほかの段は列の名前が要らないので
+    # 何でもよいが, 作ったものを使う段が無ければ伝える. 後ろに雛形をまだ
+    # 決めていない段があるうちは, 何でも渡せる問題になりうるので伝えない
     free = passes_any(problem)
     linked, taken = [
         {str(link.get("part")).strip() for index in range(count)
@@ -4082,13 +4074,9 @@ def chain_findings(problem: dict) -> list[dict]:
             for later in range(index + 1, count)
         ):
             continue
-        if not is_column_part(projected):
-            found.append(finding(
-                "error", f"ml.parts.{index}.role",
-                f"「{names[index]}」の段: 前の段に置けるのは、表の列を予測"
-                "する段だけです (出力の列の名前が決まるため)。"
-            ))
-        elif active_value(projected, f"{PART}.horizon_mode") == "range":
+        if is_column_part(projected) and active_value(
+            projected, f"{PART}.horizon_mode"
+        ) == "range":
             found.append(finding(
                 "error", f"ml.parts.{index}.horizon_mode",
                 f"「{names[index]}」の段: 何期先までをまとめて当てる段は、"
@@ -4162,8 +4150,11 @@ def use_findings(problem: dict, index: int, names: list[str]) -> list[dict]:
                      "ほかの段にありません。")
              for use in uses if use["part"].strip() not in others]
 
-    # 雛形の学習のコードは, 列のつなぎの他は読まない
-    if uses and not is_own_part(problem, index):
+    # 雛形の学習のコードは, 列のつなぎの他は読まない (雛形を決める前の段
+    # では, 書き出すかがまだ決まらないので伝えない)
+    if uses and not is_own_part(problem, index) and not is_undecided_part(
+        problem, index
+    ):
         found.append(finding(
             "info", key,
             f"「{name}」の段: ほかの段から受け取るものは、書き出す学習の"

@@ -15,11 +15,10 @@ from ml_quest.questions import (
 MANUAL = "manual"
 
 # 段の型の定義 (画面に出す順). answers は段の中の場所から値への辞書で,
-# 入れる順 (役割が先). former は後ろに段がある段 (前の段) に置けるか
+# 入れる順 (役割が先)
 TYPE_DEFINITIONS = [
     {"value": "forecasting", "label": "時系列予測",
      "description": "時刻の順に並んだ過去の値から、表の列の将来の値を予測する。",
-     "former": True,
      "answers": {"role": "predict", "unit": "row", "output": "value",
                  "target.source": "column", "method": "scratch",
                  "target.kind": "column", "task": "forecasting"}},
@@ -27,14 +26,12 @@ TYPE_DEFINITIONS = [
      "description": "表の行を、決まったクラスのどれかに分ける。2 クラス分類にも"
      "多クラス分類にも使える。画像をフォルダの名前でクラス分けした表でも"
      "使える。",
-     "former": True,
      "answers": {"role": "predict", "unit": "row", "output": "class",
                  "target.source": "column", "method": "scratch",
                  "target.kind": "column", "task": "classification"}},
     {"value": "uplift", "label": "アップリフトモデリング",
      "description": "無作為に割り付けたデータから、処置の効果を行ごとに"
      "見積もる。効果は、処置を受けたときと受けないときの結果の差。",
-     "former": False,
      "answers": {"role": "effect", "unit": "row", "output": "effect",
                  "target.source": "intervention", "method": "scratch",
                  "autonomous": False, "collect": "log"}},
@@ -156,9 +153,8 @@ def part_types(problem: dict, part: int) -> list[dict]:
     """
     段で選べる型の並びを返す関数
 
-    後ろに段がある段では, 前の段に置ける型だけを返す. 課題の形 (手元に残し
-    たいもの, 出すものの形, 手がかりなど) に答えた段では, それに近い雛形の
-    型だけを返す
+    課題の形 (手元に残したいもの, 出すものの形, 手がかりなど) に答えた段
+    では, それに近い雛形の型だけを返す
 
     Parameters
     ----------
@@ -177,13 +173,12 @@ def part_types(problem: dict, part: int) -> list[dict]:
     ValueError
         その段が無い場合
     """
-    # 最後の段でなければ前の段に置ける型だけ
+    # 出力の列を持たない型の段からも, 後ろの段は受け取るもの (uses) で受け取
+    # れるので, 後ろに段がある段でも型を絞らない
     problem = upgrade_problem(problem)
     index = type_index(problem, part)
-    former = index < len(parts_of(problem)) - 1
     types = [copy.deepcopy(item) for item in PART_TYPES
-             if (item["former"] or not former)
-             and type_fits(problem, index, item)]
+             if type_fits(problem, index, item)]
 
     return types
 
@@ -329,14 +324,8 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
         raise ValueError(f"「{value}」という型はありません。")
     allowed = [item["value"] for item in part_types(problem, index)]
     if value not in allowed:
-        item = TYPES_BY_VALUE[value]
-        if type_fits(problem, index, item):
-            raise ValueError(
-                f"「{item['label']}」は、後ろに段がある段では選べません。"
-                "時系列予測かクラス分類を選んでください。"
-            )
         raise ValueError(
-            f"「{item['label']}」は、手元に残したいものや出すものの形などの"
+            f"「{TYPES_BY_VALUE[value]['label']}」は、手元に残したいものや出すものの形などの"
             "答えと合いません。答えを直すか、1 つずつ答えてください。"
         )
 

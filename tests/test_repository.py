@@ -302,10 +302,10 @@ def test_existing_errors_are_not_repeated() -> None:
     assert "ml.parts.0.role" in key_ids(problem)
 
 
-def test_former_part_type_is_reported(tmp_path: Path) -> None:
+def test_former_part_takes_any_type(tmp_path: Path) -> None:
     """
-    後ろに段がある段に書いた, 前の段に置けない型が確認に出て, 答えが
-    入らないことを確かめる関数
+    後ろに段がある段に書いた, 出力の列を持たない型の答えも入ることを
+    確かめる関数
 
     Parameters
     ----------
@@ -328,9 +328,9 @@ ml:
 """
     write_problem(tmp_path, "a.yaml", text)
     problem = read_repository_problem(tmp_path, "a.yaml")
-    assert get_value(problem, "ml.parts.0.role") is None
+    assert get_value(problem, "ml.parts.0.role") == "effect"
     assert get_value(problem, "ml.parts.1.task") == "classification"
-    assert "ml.parts.0.type" in key_ids(problem)
+    assert "ml.parts.0.type" not in key_ids(problem)
 
 
 def test_screen_problems_have_no_key_findings(tmp_path: Path) -> None:

@@ -3,15 +3,17 @@
 ることを確認するテスト
 """
 
+from typing import Optional
+
 import pytest
 
 from ml_quest import (
     add_part, answer, chain_of, check, dataset_answer_version, describe,
-    example_problem, get_value, handoff, part_outputs, part_problem,
-    project_finding, questions, remove_part, stage_needs
+    example_problem, get_value, handoff, new_problem, part_outputs,
+    part_problem, project_finding, questions, remove_part, stage_needs
 )
 from ml_quest.form import OWN
-from ml_quest.parts import links_of
+from ml_quest.parts import links_of, part_name
 from ml_quest.problem import set_value
 from test_form import UNIQUE, shaped_problem
 from test_parts import umbrella_problem
@@ -322,31 +324,137 @@ def test_link_to_own_part_is_not_an_answer() -> None:
     assert answer(problem, "ml.parts.0.role", "predict") == original
 
 
-def test_added_part_waits_for_its_template() -> None:
+def test_part_after_columnless_part_asks_uses() -> None:
     """
-    表の列を予測しない段の後ろに段を足しても, 足した段の雛形を決めるまでは
-    エラーにせず, つなげる列の無いつなぎも問わない. 雛形に決まれば伝える
+    表の列を予測しない段の後ろの段は, 雛形を決める前から, 雛形のある段に
+    決めても合う雛形の無い段に決めても, つなげる列の無いつなぎでなく受け取る
+    ものを聞き, 答えれば error が残らない
     """
     problem = add_part(
         example_problem("クーポンを配る相手 (効果の見積もり)"), "配る文面"
     )
-    keys = {"ml.parts.0.role", "ml.parts.1.from"}
-    assert not keys & set(errors_of(problem))
-    assert link_ids(problem) == {}
-    decided = answer(problem, "ml.parts.1.role", "predict")
-    assert keys <= set(errors_of(decided))
-    assert link_ids(decided) == {"ml.parts.1.from": True}
-    decided = answer(problem, "ml.parts.1.role", OWN)
-    assert not keys & set(errors_of(decided))
-    assert asked_links(decided) == ["ml.parts.1.uses"]
+    keys = {"ml.parts.0.role", "ml.parts.1.from", "ml.parts.1.uses"}
+    use = [{"part": part_name(problem, 0), "gives": "output"}]
+    for role in (None, "predict", "generate", OWN):
+        decided = answer(problem, "ml.parts.1.role", role)
+        assert asked_links(decided) == ["ml.parts.1.uses"]
+        assert not keys & set(errors_of(decided))
+        used = answer(decided, "ml.parts.1.uses", use)
+        assert asked_links(used) == []
+        assert not keys & set(errors_of(used))
 
-    # 後ろにまだ決めていない段があるうちは, 間の段を先に決めても問わない
-    longer = answer(add_part(problem, "送る時刻"), "ml.parts.1.role",
-                    "predict")
-    assert not keys & set(errors_of(longer))
+
+def test_summary_names_the_part_of_every_part_text() -> None:
+    """
+    段ごとの答えがたまたま同じでも, 要約の文に段の名前を付ける. 課題に 1 つ
+    の答えは, 段の名前を付けずに 1 回だけ頭に出す
+    """
+    problem = answer(stepped_problem(), "ml.assumptions",
+                     ["話者は 10 人以上"])
+    lines = describe(problem)
+    head = lines[:next(place for place, line in enumerate(lines)
+                       if line.startswith("段: "))]
+    assert sum("話者は 10 人以上" in line for line in lines) == 1
+    assert any("話者は 10 人以上" in line for line in head)
+    assert not any(line.startswith(("学習のコード", "比べる相手"))
+                   for line in head)
+    for name in (FIRST, SECOND):
+        assert any(line.startswith(f"「{name}」の段: 学習のコード")
+                   for line in lines)
+
+
+def test_summary_says_once_that_ml_is_not_used() -> None:
+    """
+    機械学習を使わないと決めた課題では, そのことを段ごとに繰り返さない
+    """
+    problem = answer(umbrella_problem(), "ml.use", False)
+    lines = [line for line in describe(problem)
+             if "機械学習は使わない" in line]
+    assert len(lines) == 1 and "の段" not in lines[0]
+
+
+@pytest.mark.parametrize("empty", [0, 1])
+def test_empty_part_does_not_stop_summary(empty: int) -> None:
+    """
+    手で書いた段の中身が空でも, 要約の文を作れる
+    """
+    problem = umbrella_problem()
+    problem["ml"]["parts"][empty] = None
+    assert describe(problem)
+
+
+def test_guard_is_told_only_for_last_part() -> None:
+    """
+    ガードレール指標を推論の段階で数えないことは, 最終の答えを出す段の答え
+    から決まるので, 途中の段の文には出さない
+    """
+    problem = add_part(
+        example_problem("クーポンを配る相手 (効果の見積もり)"), "配る文面"
+    )
+    note = "ガードレール指標は推論の段階では数えません。"
+    assert not any(note in line for line in describe(problem, 0))
+
+
+@pytest.mark.parametrize("role, kind", [
+    ("generate", None), ("act", None), ("predict", "text"),
+    ("predict", "mask"),
+])
+def test_part_without_column_inputs_asks_uses(
+    role: str, kind: Optional[str]
+) -> None:
+    """
+    前の段が表の列を予測しても, 表の列を入力にしない雛形の段では, 列の
+    つなぎを聞かずに, 受け取るものを聞く. 残っている列のつなぎは読まず,
+    表の列を入力にする雛形に戻せば戻る
+    """
+    problem = umbrella_problem()
+    part = problem["ml"]["parts"][1]
+    links = part["from"]
+    assert links
+    problem["ml"]["parts"][1] = {"id": "傘", "role": role, "from": links}
+    if kind is not None:
+        set_value(problem, "ml.parts.1.target.kind", kind)
+    assert asked_links(problem) == ["ml.parts.1.uses"]
+    assert "ml.parts.1.from" not in link_ids(problem)
+    assert "ml.parts.1.from" not in errors_of(problem)
+    assert links_of(problem, 1, "from") == []
+
+    # 表の列を入力にする雛形に戻した段
+    problem["ml"]["parts"][1] = part
+    assert links_of(problem, 1, "from") == links
+
+
+def test_unread_uses_are_told_after_template() -> None:
+    """
+    受け取るものを学習のコードが読まないことは, 雛形のある段に決まってから
+    伝える
+    """
+    problem = add_part(
+        example_problem("クーポンを配る相手 (効果の見積もり)"), "配る文面"
+    )
+    problem = answer(problem, "ml.parts.1.uses",
+                     [{"part": part_name(problem, 0), "gives": "output"}])
+    for role, told in ((None, 0), ("predict", 1), (OWN, 0)):
+        found = [item for item in check(answer(problem, "ml.parts.1.role",
+                                               role))
+                 if item["id"] == "ml.parts.1.uses"]
+        assert [item["level"] for item in found] == ["info"] * told
+
+
+def test_undecided_part_does_not_ask_empty_links() -> None:
+    """
+    前の段の出力の列がまだ決まらないうちは, 足した段の雛形を決めるまで,
+    選べる列の無いつなぎを問わない
+    """
+    problem = answer(new_problem("試し"), "issue.kind", "decide")
+    problem = answer(problem, "ml.use", True)
+    problem = add_part(answer(problem, "ml.parts.0.role", "predict"), "次")
+    assert link_ids(problem) == {}
+    longer = answer(add_part(problem, "その次"), "ml.parts.1.role", "predict")
     assert link_ids(longer) == {}
     longer = answer(longer, "ml.parts.2.role", "predict")
-    assert keys <= set(errors_of(longer))
+    assert link_ids(longer) == {"ml.parts.1.from": True,
+                                "ml.parts.2.from": True}
 
 
 def test_column_link_is_asked_in_free_problem() -> None:
