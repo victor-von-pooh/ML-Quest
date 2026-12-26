@@ -11,6 +11,10 @@ import uuid
 import pandas as pd
 import yaml
 
+from ml_quest.form import (
+    AXES, DECIDING, OWN, exact_templates, implied_keeps, matched_values,
+    near_templates, short_label, uncovered, unused_text
+)
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
     METRIC_ALIASES
@@ -29,12 +33,26 @@ from ml_quest.questions import (
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS,
     PART_LINKS_QUESTION,
-    PART_NAME_QUESTION, QUESTIONS, SECTION_COMPARED, SECTION_LIMITED,
-    SECTIONS, TEXT_COLUMN, V1_METRICS
+    PART_NAME_QUESTION, QUESTIONS, SECTION_CHECKED, SECTION_COMPARED,
+    SECTION_LIMITED,
+    SECTIONS, OWN_ROLE, TEXT_COLUMN, USES_ML, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
 FORMAT_VERSION = 3
+
+# 手元に残したいものの問いの識別子
+KEEPS_KEY = f"{PART}.keeps"
+
+# 答えたら, 雛形に渡す細かい答えをそろえ直す問い
+FORM_KEYS = tuple(f"{PART}.{name}" for name in (*AXES, "role"))
+
+# 課題の形から決まる, 雛形に渡す細かい答え (段の中の項目の名前. 決める順)
+FORM_DETAILS = ("role", "target.kind", "output", "target.source",
+                "autonomous", "collect")
+
+# 出すものの形か手がかりの選んだ値から決まる答えと, その部品の名前
+FORM_PAIRS = {"output": "shapes", "target.source": "clues"}
 
 # バージョン 1 の場所と, バージョン 2 で移した先 (バージョン 1 の名前でも読み書きできるように)
 LEGACY_KEYS = {
@@ -386,7 +404,8 @@ def applies(problem: dict, question: dict) -> bool:
     """
     # 条件の並びの全てで, 項目の値が等しいか, 並びに入るか, 答えたか.
     # any はその中のどれかを満たすか, none はどれも満たさないか, all は
-    # その中の全てを満たすか. content は入力の種類が決まるか
+    # その中の全てを満たすか. content は入力の種類が決まるか. has は複数
+    # 選ぶ問いの答えに, どれかの値が入るか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
     needed = True
@@ -408,6 +427,10 @@ def applies(problem: dict, question: dict) -> bool:
             needed = needed and value == condition["equals"]
         elif "filled" in condition:
             needed = needed and is_answered(value) == condition["filled"]
+        elif "has" in condition:
+            needed = needed and isinstance(value, list) and any(
+                item in condition["has"] for item in value
+            )
         else:
             needed = needed and value in condition["in"]
 
@@ -445,6 +468,11 @@ def used_value(problem: dict, key: str) -> Any:
                 value = get_value(value, key[len(name) + 1:])
             return value
     value = get_value(problem, key)
+    if key == KEEPS_KEY and not is_answered(value):
+        value = implied_keeps(
+            get_value(problem, f"{PART}.role"),
+            get_value(problem, f"{PART}.autonomous")
+        ) or None
 
     return value
 
@@ -484,7 +512,8 @@ def section_titles(problem: dict) -> dict[int, str]:
     ----------
     titles: dict[int, str]
         節の番号から名前 (作る課題と知る課題で損得を聞かなければ, 7 の節の
-        名前は損得を含まない. 他は SECTIONS と同じ)
+        名前は損得を含まない. 合う雛形の無い問題なら, 8 の節は確かめ方. 他は
+        SECTIONS と同じ)
     """
     # 損得は最後の段の答えで決まる
     problem = upgrade_problem(problem)
@@ -496,12 +525,15 @@ def section_titles(problem: dict) -> dict[int, str]:
             problem, BY_ID["action.current"]
         ) else SECTION_LIMITED)
 
+    if applies(problem, {"when": [USES_ML, OWN_ROLE]}):
+        titles[8] = SECTION_CHECKED
+
     return titles
 
 
 def worded(problem: dict, question: dict) -> dict:
     """
-    問いの題と説明を, 課題の種類に合う文にして返す関数
+    問いの題と説明を, 課題の種類と雛形の有無に合う文にして返す関数
 
     Parameters
     ----------
@@ -513,13 +545,16 @@ def worded(problem: dict, question: dict) -> dict:
     Returns
     ----------
     item: dict
-        問い (kind_texts に今の種類の文があれば, 題と説明をその文に
-        替えたもの. 無ければ受け取ったもの)
+        問い (kind_texts に今の種類の文があるか, 合う雛形の無い問題で
+        own_texts があれば, 題と説明をその文に替えたもの. 無ければ受け
+        取ったもの)
     """
     # 種類を答えていない問題では, 何かを決める課題の文 (元の文) のまま
     texts = question.get("kind_texts", {}).get(
         str(get_value(problem, "issue.kind"))
     )
+    if "own_texts" in question and applies(problem, {"when": OWN_ROLE}):
+        texts = {**(texts or {}), **question["own_texts"]}
     item = {**question, **texts} if texts else question
 
     return item
@@ -550,7 +585,7 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
     for choice in question.get("choices", []):
         if not choice_fits(problem, choice) or choice["value"] in [
             item["value"] for item in choices
-        ]:
+        ] or not form_allows(problem, question["id"], choice["value"]):
             continue
         if "decisions" in choice and kind in DECISION_NAMES and (
             kind not in choice["decisions"]
@@ -558,8 +593,11 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
             continue
         # 指標の選択肢には, 結果を読む画面と同じ意味の文 (範囲と, 上限に
         # 届かない文を含む)
+        # 役割には, 雛形が使わない答え
         note = (metric_note(choice["value"], problem)
                 if "note" in choice else None)
+        if question["id"] == f"{PART}.role":
+            note = role_note(problem, choice["value"])
         choices.append(
             {"value": choice["value"], "label": choice["label"]}
             | ({"fields": copy.deepcopy(choice["fields"])}
@@ -568,6 +606,250 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
         )
 
     return choices
+
+
+def form_answers(problem: dict) -> dict:
+    """
+    課題の形の部品の答えを, 部品の名前ごとに返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    answers: dict
+        部品の名前 (form.py の AXES と traits) から答え (手元に残したいもの
+        は, 答えが無ければ役割から決まるもの. 他は答えが無ければ None)
+    """
+    # 部品の名前は段の中の項目の名前と同じ
+    answers = {axis: used_value(problem, f"{PART}.{axis}")
+               for axis in (*AXES, "traits")}
+
+    return answers
+
+
+def form_values(problem: dict, key: str) -> Optional[list]:
+    """
+    雛形に渡す細かい答えのうち, 課題の形から選べる値を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+    key: str
+        問いの識別子
+
+    Returns
+    ----------
+    values: Optional[list]
+        選べる値の並び (雛形を決める部品の全てには答えていないか, 部品で
+        絞らない問いなら None)
+    """
+    # 雛形を決める部品の全てに答えるまでは絞らない (役割から答えた問題の
+    # 答えを, 部品に答える途中で消さないため)
+    name = key.removeprefix(f"{PART}.")
+    if name not in FORM_DETAILS or not all(
+        is_answered(used_value(problem, f"{PART}.{axis}"))
+        for axis in DECIDING
+    ):
+        return None
+    answers = form_answers(problem)
+    if name == "role":
+        values = list(dict.fromkeys(
+            [item["role"] for item in near_templates(answers)] + [OWN]
+        ))
+        return values
+
+    # 選んだ役割の雛形. 答えの全てを使う雛形があれば, それだけ
+    role = get_value(problem, f"{PART}.role")
+    kind = get_value(problem, f"{PART}.target.kind")
+    templates = [item for item in exact_templates(answers)
+                 if role in (None, item["role"])] or [
+        item for item in near_templates(answers)
+        if role in (None, item["role"])
+    ]
+
+    # 出力の形は出すものの形, 正解の出どころは手がかりで選んだものに当たる
+    # 値 (当たるものが無ければ, 雛形の受けるもの全て)
+    values = []
+    for template in templates:
+        if name != "target.kind" and kind is not None and (
+            template["kind"] not in (None, kind)
+        ):
+            continue
+        if name == "target.kind":
+            found = [template["kind"]]
+        elif name in template["answers"]:
+            found = [template["answers"][name]]
+        elif name in FORM_PAIRS:
+            axis = FORM_PAIRS[name]
+            chosen = matched_values(template, axis, answers[axis])
+            found = [value for part, value in template[axis].items()
+                     if not chosen or part in chosen]
+        else:
+            found = []
+        values += [value for value in found
+                   if value is not None and value not in values]
+
+    return values or None
+
+
+def form_allows(problem: dict, key: str, value: Any) -> bool:
+    """
+    選択肢の値を, 課題の形から選べるかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+    value: Any
+        選択肢の値
+
+    Returns
+    ----------
+    allowed: bool
+        選べるか (部品で絞らない問いなら True)
+    """
+    # 選べる値が決まる問いだけで絞る
+    values = form_values(problem, key)
+    allowed = values is None or value in values
+
+    return allowed
+
+
+def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
+    """
+    課題の形の答えのうち, 役割の雛形が使わないものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    left: dict[str, list[str]]
+        部品の名前から, 使わない答えの並び (同じ役割の雛形のうち, 使わない
+        答えが最も少ないもの. 部品の答えが足りないか, 近い雛形が無ければ
+        空)
+    """
+    # 正解の種類まで決まっていれば, その雛形だけ
+    if form_values(problem, f"{PART}.role") is None:
+        return {}
+    answers = form_answers(problem)
+    kind = get_value(problem, f"{PART}.target.kind")
+    templates = [item for item in near_templates(answers)
+                 if item["role"] == role]
+    chosen = [item for item in templates if item["kind"] == kind]
+    lefts = [uncovered(item, answers) for item in chosen or templates]
+    left = min(lefts, key=count_values, default={})
+
+    return left
+
+
+def count_values(left: dict[str, list[str]]) -> int:
+    """
+    部品ごとの答えの数を足す関数
+
+    Parameters
+    ----------
+    left: dict[str, list[str]]
+        部品の名前から答えの並び
+
+    Returns
+    ----------
+    count: int
+        答えの数の合計
+    """
+    # 部品をまたいで数える
+    count = sum(len(values) for values in left.values())
+
+    return count
+
+
+def role_note(problem: dict, role: Any) -> Optional[str]:
+    """
+    役割の選択肢に添える, 雛形が使わない答えの文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    note: Optional[str]
+        使わない答えの文 (全てを使うなら None)
+    """
+    # 使わない答えがあるときだけ
+    left = unused_answers(problem, role)
+    note = f"この雛形が使わない答え: {unused_text(left)}" if left else None
+
+    return note
+
+
+def settle_form(problem: dict, before: dict) -> None:
+    """
+    課題の形の答えを変えた後に, 雛形に渡す細かい答えをそろえる関数
+
+    答えの全てを使う雛形が 1 つに決まる答えは入れ, 選べなくなった答えは
+    消す (同じ事を 2 回聞かず, 合わない雛形のコードを書き出さないため).
+    近い雛形が使わない答えを含むときは, 役割を自動では入れない (何を使わ
+    ないかを見て, 選んでもらうため)
+
+    Parameters
+    ----------
+    problem: dict
+        答えを入れた後の問題の設定 (書き換える)
+    before: dict
+        答えを入れる前の問題の設定
+
+    Returns
+    ----------
+    None
+    """
+    # 近い雛形の役割と, 今の役割. 選べない役割と, 近い雛形が出てきた後の
+    # 「合う雛形は無い」は消す
+    key = f"{PART}.role"
+    values = form_values(problem, key)
+    if values is None:
+        return
+    role = get_value(problem, key)
+    if (role is not None and role not in values) or (
+        role == OWN and values != [OWN]
+        and form_values(before, key) == [OWN]
+    ):
+        set_value(problem, key, None)
+        role = None
+
+    # 1 つに決まる役割か, 近い雛形も無いことを入れる
+    exact = {item["role"] for item in exact_templates(form_answers(problem))}
+    if role is None and (values == [OWN] or len(exact) == 1):
+        role = OWN if values == [OWN] else exact.pop()
+        set_value(problem, key, role)
+    if role in (None, OWN):
+        return
+
+    # 細かい答えも, 選べないものは消し, 1 つに決まるものは入れる
+    for name in FORM_DETAILS:
+        place = f"{PART}.{name}"
+        values = form_values(problem, place)
+        if name == "role" or values is None:
+            continue
+        value = get_value(problem, place)
+        if value is not None and value not in values:
+            set_value(problem, place, None)
+            value = None
+        if value is None and len(values) == 1:
+            set_value(problem, place, values[0])
 
 
 def value_label(
@@ -1170,7 +1452,9 @@ def questions(problem: dict) -> list[dict]:
         value = get_value(problem, question["id"])
         item = {key: item for key, item in worded(problem, question).items()
                 if key not in ("when", "ask_when", "choices",
-                               "title_metric", "kind_texts")}
+                               "title_metric", "kind_texts", "own_texts")}
+        if question["id"] == KEEPS_KEY:
+            value = used_value(problem, KEEPS_KEY)
         metric = METRIC_TITLES.get(str(get_value(
             problem, f"{PART}.evaluation.metric"
         )))
@@ -1404,6 +1688,39 @@ def clean_names(value: Any, key: str) -> Optional[list[str]]:
     cleaned = names or None
 
     return cleaned
+
+
+def clean_choices(
+    choices: list[dict], value: Any, key: str
+) -> Optional[list[str]]:
+    """
+    複数選ぶ問いの答えを確かめ, 選択肢の順にそろえて返す関数
+
+    Parameters
+    ----------
+    choices: list[dict]
+        選択肢
+    value: Any
+        答え (選択肢の値か, 選択肢に無いものを自分の言葉で書いた文の並び)
+    key: str
+        エラーの文で項目を指す名前
+
+    Returns
+    ----------
+    cleaned: Optional[list[str]]
+        選択肢の値を選択肢の順に並べ, 後ろに自分の言葉の文を足した並び
+        (空なら None. 選んだ順で答えのバージョンが変わらないように並べる)
+    """
+    # 選択肢の名前 (説明の括弧の前) をそのまま書いた答えは, その値に
+    labels = {short_label(choice): choice["value"] for choice in choices}
+    order = [choice["value"] for choice in choices]
+    names = clean_names(value, key) or []
+    names = list(dict.fromkeys(labels.get(name, name) for name in names))
+    cleaned = [name for name in order if name in names] + [
+        name for name in names if name not in order
+    ]
+
+    return cleaned or None
 
 
 def clean_levers(value: Any) -> Optional[list[dict]]:
@@ -1801,6 +2118,9 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         if value is not None and value not in allowed:
             raise ValueError(f"{key}は選択肢から選んでください。")
         return value
+    if kind == "choices":
+        cleaned = clean_choices(question["choices"], value, key)
+        return cleaned
     if kind == "levers":
         cleaned = clean_levers(value)
         return cleaned
@@ -1868,6 +2188,8 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     cleaned = clean_answer(problem, worded(problem, BY_ID[key]), value)
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
+    if key in FORM_KEYS:
+        settle_form(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
     stale = updated.get("evaluation")
@@ -2315,13 +2637,16 @@ PART_TYPE = "type"
 # 成功の基準, 理由と制約)
 DATASET_EXCLUDED = (
     "issue", "decomposition", "action", "verification", "ml.reason",
-    "ml.constraints", "ml.gpu"
+    "ml.constraints", "ml.gpu", "ml.assumptions", "ml.upkeep"
 )
 
 # 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 選べない作り方の
 # 既製のモデルの答え, 方策と環境, 評価の指標, 比べる相手と使う側, 当たりの
-# クラス, 学習と評価の設定)
+# クラス, 学習と評価の設定, 課題の形の部品 (データセットに効くのは, 部品から
+# 決まる役割と出力の形と正解の種類))
 DATASET_PART_EXCLUDED = (
+    "keeps", "receives", "materials", "arrival", "shapes", "traits", "clues",
+    "movable", "builds", "checks", "truth", "held", "safety",
     "id", "current", "what", "ready", "policy", "simulator",
     "env_id", "ros2", "evaluation", "baseline", "consumer", "downstream",
     "positive", "rank.k", "group.k", "group.stability", "uplift.k",
@@ -2468,6 +2793,12 @@ def version_without(
                 remove_value(part, key.split("."))
         for key in (PART_TYPE, *part_excluded):
             remove_value(part, key.split("."))
+        # 役割から決まる, 手元に残したいもの (役割だけに答えた問題と同じ
+        # バージョンに)
+        if part.get("keeps") == implied_keeps(
+            part.get("role"), part.get("autonomous")
+        ):
+            part.pop("keeps", None)
     drop_typed_parts(content, typed_only)
     if not is_chained(content):
         content["format_version"] = 2

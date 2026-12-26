@@ -490,7 +490,7 @@ def test_question_table_matches_questions() -> None:
         True, False
     ]
     assert by_key["issue.pain"]["choices"] == []
-    assert by_key["ml.parts.N.role"]["section_title"] == "機械学習の役割"
+    assert by_key["ml.parts.N.role"]["section_title"] == "作るもの"
     assert [item["value"] for item in by_key["ml.parts.N.type"]["choices"]] \
         == [*[item["value"] for item in PART_TYPES], "manual"]
     yaml.safe_dump(rows, allow_unicode=True)

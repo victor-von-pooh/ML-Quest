@@ -72,11 +72,11 @@ def choice_values(problem: dict, key: str) -> list[str]:
 
 def test_act_choices() -> None:
     """
-    役割の最後に観測から動作を決める役割があり, 出力の形と正解の種類の
-    行動はその役割だけに合う
+    雛形のある役割の並びの最後に観測から動作を決める役割があり, 出力の形と
+    正解の種類の行動はその役割だけに合う
     """
-    assert ROLES[-1]["value"] == "act"
-    assert ROLES[-1]["label"].startswith(f"{ROLE_NAMES['act']} (")
+    assert [item["value"] for item in ROLES[-2:]] == ["act", "own"]
+    assert ROLES[-2]["label"].startswith(f"{ROLE_NAMES['act']} (")
     outputs = {item["value"]: item for item in OUTPUTS}
     kinds = {item["value"]: item for item in TARGET_KINDS}
     for item in (outputs["action"], kinds["action"]):

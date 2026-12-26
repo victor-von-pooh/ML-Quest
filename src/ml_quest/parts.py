@@ -455,7 +455,8 @@ def add_part(problem: dict, name: str) -> dict:
     count = len(parts_of(problem))
     if count == 0:
         raise ValueError(
-            "機械学習の役割を答えてから段を足してください。"
+            "「何が手元に残れば、次に進めますか」に答えてから段を足してくだ"
+            "さい。"
         )
     if name in [part_name(problem, index) for index in range(count)]:
         raise ValueError(f"「{name}」という段は既にあります。")
