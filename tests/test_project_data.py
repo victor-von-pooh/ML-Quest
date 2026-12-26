@@ -121,7 +121,7 @@ def test_recipe_horizon(tmp_path: Path) -> None:
     # 決める時点の値として使う列は, 確定しないかもしれないことを通知する
     infos = {item["id"]: item["message"] for item in check(problem)
              if item["level"] == "info"}
-    assert "その行 (決める時点) の値" in infos["information.known"]
+    assert "その行 (予測の時点) の値" in infos["information.known"]
 
 
 def test_copy_and_project(tmp_path: Path) -> None:
@@ -189,6 +189,14 @@ def test_current_practice(tmp_path: Path) -> None:
     assert suggested["issue.kpi.current"] == [
         f"{found['baseline']['per_30_days']:.0f}"
     ]
+
+    # 指標を聞かない課題では, 損は求めても今の値の候補にしない (残って
+    # いる前の指標の単位も見ない)
+    for kind in ("build", "learn"):
+        found = inspect_data(answer(daily, "issue.kind", kind))
+        assert found["baseline"]["total"] > 0
+        assert "issue.kpi.current" not in {
+            s["id"] for s in found["suggestions"]}
     # 平均は ML-EDA と同じく, ウィンドウに値が 1 つでもあれば求める
     mean = answer(problem, "action.current", {"type": "mean", "periods": 7})
     assert inspect_data(mean)["baseline"]["rows"] == 4 * 39
@@ -505,8 +513,9 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
 # 問いと確認の項目の場所ごとの, 骨組みを組める error か (新しい問いや
 # 確認の場所は, ここに足さないとテストが落ちる)
 EXPORTABLE_IDS = {
-    "issue.owner", "issue.pain", "issue.current", "issue.kpi.name",
-    "issue.kpi.unit", "issue.kpi.current", "issue.kpi.target",
+    "issue.kind", "issue.owner", "issue.pain", "issue.current",
+    "issue.kpi.name", "issue.kpi.unit", "issue.kpi.current",
+    "issue.kpi.target",
     "issue.kpi.better", "issue.guard.name", "issue.guard.unit",
     "issue.guard.better", "issue.guard.line", "issue.guard.measure",
     "issue.guard.counted", "ml.parts.0.target.frame",

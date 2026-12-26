@@ -564,7 +564,8 @@ def question_table() -> list[dict]:
     ----------
     rows: list[dict]
         行の並び. key (項目の場所), section (節の番号), section_title
-        (節の名前), title (問いの題), kind (問いの種類), required (必須か),
+        (節の名前), title (問いの題. 課題の種類で題が替わる問いは, 全ての
+        題を「 / 」でつないだもの), kind (問いの種類), required (必須か),
         choices (選べる値の value と label の並び. 選ぶ問い, はいかいいえの
         問い, 段の型, 意思決定の型, 今のやり方の書き方の他は空)
     """
@@ -579,10 +580,15 @@ def question_table() -> list[dict]:
             choices = BOOLEAN_CHOICES
         elif isinstance(question.get("choices"), list):
             choices = question["choices"]
+        titles = [question["title"], *(
+            texts["title"] for texts in question.get("kind_texts", {}).values()
+            if "title" in texts
+        )]
         rows.append({
             "key": key, "section": question["section"],
             "section_title": SECTIONS[question["section"]],
-            "title": question["title"], "kind": question["kind"],
+            "title": " / ".join(dict.fromkeys(titles)),
+            "kind": question["kind"],
             "required": question["required"],
             "choices": [{"value": item["value"], "label": item["label"]}
                         for item in choices],

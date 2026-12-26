@@ -11,6 +11,7 @@ from ml_quest.questions import PART
 # 機械学習を使わない出口
 EXAMPLES: dict[str, list[tuple[str, Any]]] = {
     "総菜を作る量": [
+        ("issue.kind", "decide"),
         ("issue.owner", "店長"),
         ("issue.pain", "総菜の廃棄が多く、夕方には品切れも出る"),
         ("issue.current", "前の週の同じ曜日と同じ数を作る"),
@@ -57,6 +58,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("verification.success", "廃棄と欠品の損が今のやり方より 2 割少ない"),
     ],
     "解約の引き止め": [
+        ("issue.kind", "decide"),
         ("issue.owner", "会員サービスの担当"),
         ("issue.pain", "毎月の解約が多く、会員が減っている"),
         ("issue.current", "解約の申し込みがあってから引き止めの連絡をする"),
@@ -111,6 +113,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
                                  "引き止めの連絡への苦情は月 5 件以下"),
     ],
     "図形の写真の仕分け (自前の学習)": [
+        ("issue.kind", "decide"),
         ("issue.owner", "部品の検査の担当"),
         ("issue.pain", "検査の写真に写る部品の形を人が見て仕分けていて、"
                        "見落としと時間がかさむ"),
@@ -151,6 +154,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("verification.success", "仕分けの間違いが月 10 件以下になる"),
     ],
     "話した数字の聞き分け (既製の重みを元に学ぶ)": [
+        ("issue.kind", "decide"),
         ("issue.owner", "電話窓口の担当"),
         ("issue.pain", "電話で読み上げてもらう会員番号を担当が聞き取って"
                        "打ち込んでいて、聞き間違いと待ち時間がかさむ"),
@@ -196,6 +200,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("verification.success", "番号の聞き間違いが月 20 件以下になる"),
     ],
     "クーポンを配る相手 (効果の見積もり)": [
+        ("issue.kind", "decide"),
         ("issue.owner", "販促の担当"),
         ("issue.pain", "クーポンを全員に配っていて、費用の割に売上が"
                        "増えない"),
@@ -249,6 +254,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
                                  "は 100 枚以下"),
     ],
     "問い合わせの振り分け (機械学習なし)": [
+        ("issue.kind", "decide"),
         ("issue.owner", "サポートの窓口"),
         ("issue.pain", "問い合わせを担当に回すのに時間がかかる"),
         ("issue.current", "受けた人が中身を読んで担当を決める"),

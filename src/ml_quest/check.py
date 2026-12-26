@@ -17,13 +17,14 @@ from ml_quest.problem import (
     PART_TYPE,
     active_value, applies, choice_fits, closed, content_kind_of, get_value,
     input_fits, input_kind_of, is_answered, is_part_item, metric_range,
-    metric_recorded, upgrade_problem, version_message
+    metric_recorded, upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
     ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID, COLLECTS, CONSUMERS,
     COORDINATE_FRAMES,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
-    GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, METHODS, METRICS,
+    GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, ISSUE_KINDS,
+    METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
     TERMS_PARTICLES, TEXT_COLUMN, UNITS, UPLIFT_ASSIGNED, UPLIFT_LEARNERS,
@@ -465,7 +466,8 @@ def check_shape(problem: dict) -> list[dict]:
                              "ください"))
     for key in (f"{PART}.task", f"{PART}.target.column",
                 f"{PART}.time_column", f"{PART}.positive",
-                f"{PART}.evaluation.metric", "issue.kpi.better",
+                f"{PART}.evaluation.metric", "issue.kind",
+                "issue.kpi.better",
                 f"{PART}.consumer", f"{PART}.group_column",
                 f"{PART}.split_time_column", f"{PART}.downstream",
                 "issue.guard.name", "issue.guard.counted",
@@ -565,7 +567,7 @@ def check_missing(problem: dict) -> list[dict]:
         if not is_answered(get_value(problem, question["id"])):
             found.append(finding(
                 "error", question["id"],
-                f"「{question['title']}」に答えてください"
+                f"「{worded(problem, question)['title']}」に答えてください"
             ))
 
     return found
@@ -587,9 +589,9 @@ def check_issue(problem: dict) -> list[dict]:
     """
     # 目指す値の向き
     found: list[dict] = []
-    better = get_value(problem, "issue.kpi.better")
-    current = get_value(problem, "issue.kpi.current")
-    target = get_value(problem, "issue.kpi.target")
+    better = active_value(problem, "issue.kpi.better")
+    current = active_value(problem, "issue.kpi.current")
+    target = active_value(problem, "issue.kpi.target")
     numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool)
                   for v in (current, target))
     if better in ("lower", "higher") and numbers:
@@ -607,8 +609,25 @@ def check_issue(problem: dict) -> list[dict]:
                 "を決めてください"
             ))
 
+    # 作る課題と知る課題に, 行動の損得がある食い違い (種類を後から変えると,
+    # 損得は残り, 損得と一緒に使うガードレール指標だけが使われなくなる)
+    decision = active_value(problem, "action.decision")
+    kind = decision.get("type") if isinstance(decision, dict) else None
+    label = {item["value"]: item["label"].split(" (")[0]
+             for item in ISSUE_KINDS}
+    chosen = get_value(problem, "issue.kind")
+    if chosen in ("build", "learn") and isinstance(kind, str) and (
+        kind in GUARD_COUNTS
+    ):
+        found.append(finding(
+            "warning", "issue.kind",
+            f"「{label[chosen]}」課題なのに、7 の節に行動の損得が書かれています。"
+            f"行動を決めるなら、「{label['decide']}」を選んでください。"
+            "決めないなら、7 の節で「意思決定しない」を選んでください"
+        ))
+
     # 機械学習で手伝う手と, 使うかの答えの食い違い
-    levers = get_value(problem, "decomposition") or []
+    levers = active_value(problem, "decomposition") or []
     helped = [lever for lever in levers if lever.get("ml")]
     uses = get_value(problem, "ml.use")
     if uses is True and levers and not helped:
@@ -803,9 +822,9 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
     if isinstance(lag, int) and lag >= 1 and known:
         found.append(finding(
             "info", "information.known",
-            f"目的の値は決める時点で {lag} 期前の分までしか分からないの"
-            f"に、{'、'.join(map(str, known))} はその行 (決める時点) の値"
-            "として使います。その行の記録が決める時点で確定しない列なら、"
+            f"目的の値は予測の時点で {lag} 期前の分までしか分からないの"
+            f"に、{'、'.join(map(str, known))} はその行 (予測の時点) の値"
+            "として使います。その行の記録が予測の時点で確定しない列なら、"
             "使わない列にするか、データの分析で過去の値にずらしてください。"
         ))
 
@@ -823,10 +842,10 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "warning", "action.current",
-            f"比べる相手の「{periods} 期前と同じ」は、決める時点でまだ分から"
+            f"比べる相手の「{periods} 期前と同じ」は、予測の時点でまだ分から"
             f"ない値を使います。{HORIZON_NAME}が {horizon}、何期前の分まで"
             f"分かるかが {lag} なので、k を {horizon + lag} 以上にすると、"
-            "決める時点で分かる値だけと比べられます。"
+            "予測の時点で分かる値だけと比べられます。"
         ))
 
     return found

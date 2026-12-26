@@ -413,6 +413,32 @@ def applies(problem: dict, question: dict) -> bool:
     return needed
 
 
+def worded(problem: dict, question: dict) -> dict:
+    """
+    問いの題と説明を, 課題の種類に合う文にして返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    question: dict
+        問い
+
+    Returns
+    ----------
+    item: dict
+        問い (kind_texts に今の種類の文があれば, 題と説明をその文に
+        替えたもの. 無ければ受け取ったもの)
+    """
+    # 種類を答えていない問題では, 何かを決める課題の文 (元の文) のまま
+    texts = question.get("kind_texts", {}).get(
+        str(get_value(problem, "issue.kind"))
+    )
+    item = {**question, **texts} if texts else question
+
+    return item
+
+
 def choices_of(problem: dict, question: dict) -> list[dict]:
     """
     問いの選択肢を, 今の答えのもとで選べるものに絞って返す関数
@@ -1051,9 +1077,9 @@ def questions(problem: dict) -> list[dict]:
     items = []
     for question in QUESTIONS:
         value = get_value(problem, question["id"])
-        item = {key: item for key, item in question.items()
+        item = {key: item for key, item in worded(problem, question).items()
                 if key not in ("when", "ask_when", "choices",
-                               "title_metric")}
+                               "title_metric", "kind_texts")}
         metric = METRIC_TITLES.get(str(get_value(
             problem, f"{PART}.evaluation.metric"
         )))
@@ -1744,7 +1770,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     key = current_key(problem, key)
     if key not in BY_ID:
         raise ValueError(f"{key} という問いはありません。")
-    cleaned = clean_answer(problem, BY_ID[key], value)
+    cleaned = clean_answer(problem, worded(problem, BY_ID[key]), value)
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
 

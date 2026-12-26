@@ -73,6 +73,10 @@ GUARD_BY_USER = (
     "(試すときも使い始めた後も、書いた測り方で測ります)。"
 )
 
+# 要約の文の先頭の見出し (作る課題と知る課題. 使って何かを決める課題は
+# 「誰の課題」にする)
+PAIN_HEADS = {"build": "作りたいもの", "learn": "知りたいこと"}
+
 # 列の予測で出力の形が分布 (回帰と時系列) のときの, 学ぶ分位点の水準の既定
 # (小さい順. 0.5 は評価と推論の点に使う)
 COLUMN_QUANTILES = (0.1, 0.5, 0.9)
@@ -2340,12 +2344,14 @@ def describe(
     value = inline_value
     sentences = []
     if value(problem, "issue.pain"):
-        owner = value(problem, "issue.owner") or "誰か"
-        sentences.append(f"{owner}の課題: {value(problem, 'issue.pain')}")
+        head = PAIN_HEADS.get(str(value(problem, "issue.kind"))) or (
+            f"{value(problem, 'issue.owner') or '誰か'}の課題"
+        )
+        sentences.append(f"{head}: {value(problem, 'issue.pain')}")
     if value(problem, "issue.current"):
         sentences.append(f"今のやり方: {value(problem, 'issue.current')}")
     kpi = value(problem, "issue.kpi") or {}
-    if kpi.get("name"):
+    if value(problem, "issue.kpi.name"):
         sentences.append(kpi_text(kpi))
     guard = value(problem, "issue.guard") or {}
     if isinstance(guard, dict) and value(problem, "issue.guard.name"):
