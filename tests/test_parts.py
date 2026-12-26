@@ -343,9 +343,9 @@ def test_asked_questions() -> None:
     assert all(isinstance(question["ask"], bool) for question in QUESTIONS)
     by_id = {question["id"]: question for question in QUESTIONS}
     assert ASKED == {
-        f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
-        f"{PART}.split_time_column", f"{PART}.group_column",
-        "information.unknown", "action.current",
+        "issue.kind", f"{PART}.target.extra", f"{PART}.horizon_mode",
+        f"{PART}.positive", f"{PART}.split_time_column",
+        f"{PART}.group_column", "information.unknown", "action.current",
     }
     assert all(not by_id[key]["required"] for key in ASKED)
     assert {key for key, question in by_id.items()

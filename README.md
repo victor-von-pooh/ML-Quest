@@ -44,6 +44,7 @@ from ml_quest import (
 
 # 問いの順に答える (問いの並びと, 今答える必要があるかは questions で分かる)
 problem = new_problem("総菜を作る量")
+problem = answer(problem, "issue.kind", "decide")
 problem = answer(problem, "issue.owner", "店長")
 problem = answer(problem, "issue.pain", "総菜の廃棄が多く, 夕方には品切れも出る")
 # ...

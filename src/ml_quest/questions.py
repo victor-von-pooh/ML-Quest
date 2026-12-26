@@ -33,6 +33,23 @@ USES_ML = {"id": "ml.use", "equals": True}
 # 機械学習を使わないと答えた場合だけの問い
 NO_ML = {"id": "ml.use", "equals": False}
 
+# 課題の種類 (何に価値がある課題か). 1 つ目の問いで選び, 種類に合う問い
+# だけを聞く
+ISSUE_KINDS = [
+    {"value": "decide", "label": "使って何かを決める (出力を見て、人や決まり"
+     "が次の行動を選ぶ。例: 作る量、連絡する相手、点検に回す機械)"},
+    {"value": "build", "label": "モデルや仕組みを作る (出力や、動く仕組み"
+     "そのものが欲しい。例: 音声合成、文から作る建物の IFC、ロボットアーム"
+     "の操作、時間のかかる計算の置き換え)"},
+    {"value": "learn", "label": "データから何かを知る (結果を読んで理解する。"
+     "例: 顧客の分かれ方、解約に効く要因)"},
+]
+
+# 使って何かを決める課題だけの問い. 種類を答えていない問題も, 決める課題と
+# して聞く (種類の問いより前に作った問題の答えが, 要らない問いの答えに
+# ならないようにするため)
+DECIDES = [{"none": [{"id": "issue.kind", "in": ["build", "learn"]}]}]
+
 # 役割の場所 (1 つの段に役割は 1 つ. 問いの識別子は並びの番号を持つ)
 PART = "ml.parts.0"
 
@@ -264,7 +281,8 @@ METRIC_TITLES = {metric: METRIC_NAMES[metric]
 
 # 守る指標を問う場合 (クラスタリングの役割では要らない. 群は人が解釈して
 # 使い, 使われたかは運用の後に見るため)
-GUARD_ASKED = [{"any": [{"none": [USES_ML]},
+GUARD_ASKED = [*DECIDES,
+               {"any": [{"none": [USES_ML]},
                         {"none": [{"id": f"{PART}.role",
                                    "equals": "group"}]}]}]
 
@@ -1120,9 +1138,15 @@ V1_METRICS = ["accuracy", "loss", "mae", "rmse"]
 
 # 問いの並び (上から順)
 QUESTIONS: list[dict[str, Any]] = [
-    # 1. 課題
+    # 1. 課題 (kind_texts は, 課題の種類ごとに替える題と説明)
+    {"id": "issue.kind", "section": 1, "kind": "choice", "required": False,
+     "ask_when": [{"id": "action.what", "filled": False}],
+     "choices": ISSUE_KINDS, "title": "何をする課題ですか",
+     "help": "選んだ種類に合う問いだけを聞きます。「使って何かを決める」なら、"
+             "指標、要因と打ち手、誰がいつ何を決めるかも聞きます。答えな"
+             "ければ、「使って何かを決める」として聞きます。"},
     {"id": "issue.owner", "section": 1, "kind": "text", "required": True,
-     "title": "誰の課題ですか",
+     "when": DECIDES, "title": "誰の課題ですか",
      "help": "課題を抱えていて、解けたら嬉しい人や部署。例: 店長、本部の"
              "仕入れの担当 (仕事)。計測の研究室 (研究)。ゲームの作り手 "
              "(娯楽)。"},
@@ -1131,30 +1155,47 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "機械学習の言葉ではなく、課題の言葉で。例: 総菜の廃棄が多く、"
              "夕方には品切れも出る (仕事)。測ったものから元の形を作り直す"
              "と誤差が大きく、1 件に時間もかかる (研究)。遊ぶ人がすぐに"
-             "飽きてやめる (娯楽)。"},
+             "飽きてやめる (娯楽)。",
+     "kind_texts": {
+         "build": {
+             "title": "何を作りたいですか",
+             "help": "作るものと、それで何ができるようになればよいか。例: "
+                     "入力した文を、自分の声で読み上げる音声合成。文で書いた"
+                     "条件から、建物の IFC を作る仕組み。指示の文とカメラの"
+                     "画像を見て、物をつかんで置くロボットアームの操作。"},
+         "learn": {
+             "title": "何を知りたいですか",
+             "help": "データから分かりたいこと。例: 解約した会員に共通する"
+                     "使い方。材料の強さに効く、作るときの条件。買い方の似た"
+                     "顧客のグループ。"}}},
     {"id": "issue.current", "section": 1, "kind": "text", "required": True,
-     "title": "今はどうしていますか",
+     "when": DECIDES, "title": "今はどうしていますか",
      "help": "今のやり方。後で比べる相手になる。例: 前の週の同じ曜日と同じ"
              "数を作る。"},
 
     # 2. 指標
     {"id": "issue.kpi.name", "section": 2, "kind": "text",
-     "required": True, "title": "何が変われば解けたと言えますか",
+     "required": True, "when": DECIDES,
+     "title": "何が変われば解けたと言えますか",
      "help": "課題の数字。例: 廃棄と欠品の損、解約の件数 (仕事)。再構成"
              "誤差、1 件の処理時間 (研究)。続けて遊ぶ時間 (娯楽)。"},
     {"id": "issue.kpi.unit", "section": 2, "kind": "text",
-     "required": False, "title": "その数字の単位は何ですか",
+     "required": False, "when": DECIDES,
+     "title": "その数字の単位は何ですか",
      "help": "例: 円 / 月、件 / 週、mm、秒 / 件、分 / 回。"},
     {"id": "issue.kpi.better", "section": 2, "kind": "choice",
-     "required": True, "title": "小さいほど良いですか、大きいほど良いですか",
+     "required": True, "when": DECIDES,
+     "title": "小さいほど良いですか、大きいほど良いですか",
      "choices": [{"value": "lower", "label": "小さいほど良い"},
                  {"value": "higher", "label": "大きいほど良い"}],
      "help": "指標の向き。"},
     {"id": "issue.kpi.current", "section": 2, "kind": "number",
-     "required": False, "title": "今の値はいくつですか (分かれば)",
+     "required": False, "when": DECIDES,
+     "title": "今の値はいくつですか (分かれば)",
      "help": "今の値が分かると、目指す値と比べて、どれだけ良くなれば価値があるかが決まります。"},
     {"id": "issue.kpi.target", "section": 2, "kind": "number",
-     "required": False, "title": "目指す値はいくつですか (分かれば)",
+     "required": False, "when": DECIDES,
+     "title": "目指す値はいくつですか (分かれば)",
      "help": "例: 今の 2 割減。"},
     {"id": "issue.guard.name", "section": 2, "kind": "text",
      "required": False, "when": GUARD_ASKED,
@@ -1190,7 +1231,8 @@ QUESTIONS: list[dict[str, Any]] = [
 
     # 3. 分解
     {"id": "decomposition", "section": 3, "kind": "levers",
-     "required": True, "title": "課題を生んでいる要因と、打ち手は何ですか",
+     "required": True, "when": DECIDES,
+     "title": "課題を生んでいる要因と、打ち手は何ですか",
      "help": "要因ごとに打ち手を書き、その打ち手を機械学習で手伝えるかを"
              "選びます。機械学習で手伝わない打ち手も書きます (比べるため)。"
              "例: 作る量が勘で決まる → 作る量を予測から決める (機械学習で"
@@ -1201,12 +1243,15 @@ QUESTIONS: list[dict[str, Any]] = [
 
     # 4. 決めること (機械学習を使うかに関わらず, 課題を解くために決めること)
     {"id": "action.what", "section": 4, "kind": "text", "required": True,
+     "when": DECIDES,
      "title": "課題を解くために、何を決めますか",
      "help": "行動。予測は決めるために使うので、何を予測するかより先に決めます。例: 品ごとの作る量、引き止めの連絡をする人。"},
     {"id": "action.who", "section": 4, "kind": "text", "required": True,
+     "when": DECIDES,
      "title": "誰が決めますか",
      "help": "例: 店長。"},
     {"id": "action.when", "section": 4, "kind": "text", "required": True,
+     "when": DECIDES,
      "title": "いつ決めますか",
      "help": "決める時点。機械学習を使うなら予測の時点になり、6 の節の「予測の時点で分かる列」を決めます。例: 前の日の 17 時。"},
 
@@ -1218,7 +1263,16 @@ QUESTIONS: list[dict[str, Any]] = [
              "分かっているときの答えです。今のやり方で足りるかを確かめたい"
              "なら「使う」と答え、今のやり方の答えを比べる相手として入れて"
              "ください。比べられる課題では、学習・評価の段階で今のやり方とも"
-             "比べます。"},
+             "比べます。",
+     "kind_texts": {
+         "build": {
+             "help": "作りたいものに、機械学習でしかできない所があるか。"
+                     "「使わない」は、ルールや計算だけで作れると分かっている"
+                     "ときの答えです。"},
+         "learn": {
+             "help": "知りたいことが、集計やグラフだけでは分からないか。"
+                     "「使わない」は、集計やグラフで足りると分かっているとき"
+                     "の答えです。"}}},
     {"id": "ml.reason", "section": 5, "kind": "text", "required": True,
      "when": NO_ML, "title": "そう決めた理由は何ですか",
      "help": "機械学習を使わない理由と、代わりに何をするか。要約の文に"
@@ -1299,7 +1353,14 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
      "help": "4 で決めることのために、何が分かればよいか。文で。例: 作る量"
-             "を決めるために、翌日の品ごとの売れる数。"},
+             "を決めるために、翌日の品ごとの売れる数。",
+     "kind_texts": {
+         "build": {
+             "help": "作りたいもののうち、機械学習が出すもの。文で。例: 入力"
+                     "した文を読み上げた音声。"},
+         "learn": {
+             "help": "知りたいことのために、機械学習に出させるもの。文で。"
+                     "例: 会員ごとの、翌月に解約する確率。"}}},
     {"id": f"{PART}.autonomous", "section": 5, "kind": "boolean",
      "required": False, "when": EFFECT,
      "title": "機械学習が続けて自分で行動を選びますか (方策)",
@@ -1526,8 +1587,8 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.task", "section": 5, "kind": "choice", "required": True,
      "when": COLUMN_TARGET, "choices": TASKS, "title": "どの種類の問題ですか",
      "help": "目的の値がクラスなら分類、値なら回帰。時刻の順に過去から先を"
-             "予測するなら時系列の予測。4 で決めることが量なら回帰か時系列の"
-             "予測、対象を選ぶか振り分けるなら分類。"},
+             "予測するなら時系列の予測。量を決めるなら回帰か時系列の予測、"
+             "対象を選ぶか振り分けるなら分類。"},
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
      "when": ONE_COLUMN_TARGET, "title": "目的変数はどれですか",
@@ -1596,6 +1657,9 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.available_lag", "section": 5, "kind": "number",
      "required": True,
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
+     "kind_texts": {kind: {"title": "予測する時点で、目的の値は何期前の分"
+                                    "まで分かっていますか"}
+                    for kind in ("build", "learn")},
      "title": "決める時点 (4 の「いつ決めますか」) で、目的の値は何期前の"
               "分まで分かっていますか",
      "help": "時刻の列の 1 つ分を 1 期として数えます (日ごとの記録なら 1 期は 1 日)。決める時点で値が確定している、最も新しい期"
@@ -1617,7 +1681,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "意思決定は「意思決定しない」だけを選べます。"},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
-     "help": "機械学習が必要かは素朴なやり方より良いかで決まります。多くは1 の「今のやり方」と同じ。例: 前の週の同じ曜日と同じ数。"},
+     "help": "機械学習が必要かは素朴なやり方より良いかで決まります。今のやり方があれば、多くはそれと同じ。例: 前の週の同じ曜日と同じ数。"},
     {"id": f"{PART}.consumer", "section": 5, "kind": "choice",
      "required": False, "when": USES_ML, "choices": CONSUMERS,
      "title": "出力を誰が (何が) 使いますか",
@@ -1726,7 +1790,7 @@ QUESTIONS: list[dict[str, Any]] = [
                         "in": ["quantity", "select", "triage", "none"]}],
      "ask_when": [{"id": f"{PART}.task", "equals": "forecasting"}],
      "choices": BASELINE_TYPES, "title": "今のやり方をデータでどう書きますか",
-     "help": "5 の節で答えた「機械学習を使わない比べる相手」を、データの上の決まりで書く問いです。多くは 1 の「今のやり方」と同じ"
+     "help": "5 の節で答えた「機械学習を使わない比べる相手」を、データの上の決まりで書く問いです。今のやり方があれば、多くはそれと同じ"
              "です。量なら k 期前と同じ (前の週の同じ曜日なら 7) か、直前の k 期の平均か、今のやり方の値の列。選ぶと振り分けなら、"
              "行動したかの列。書くと、学習・評価でこの相手とも比べ、データから今のやり方の損 (指標の今の値の候補) が出ます。"
              "答えないと、学習用のデータから作った、常に同じ値を返すモデルとだけ比べ、5 の節で答えた相手とは比べません。"},
@@ -1818,8 +1882,8 @@ QUESTIONS: list[dict[str, Any]] = [
              "られないので、ここに答えた値を学習したモデルのテスト用の値と並べ"
              "ます。数えた件が違うので目安です。例: 人が目で見て分けると 100 "
              "件中 85 件当たる → 0.85。割合 (accuracy、IoU、mIoU) は 0 から"
-             " 1、誤差は目的の値 (点群は座標) の単位。2 の「今の値」は課題の指標 (円など)"
-             "で、これとは別。分からなければ空のまま。"},
+             " 1、誤差は目的の値 (点群は座標) の単位。課題の指標 (円など) の今の値とは"
+             "別。分からなければ空のまま。"},
 
     # 9. 成功の基準
     {"id": "verification.success", "section": 9, "kind": "text",
@@ -1827,7 +1891,19 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "どうなれば成功ですか",
      "help": "課題の指標で。例: 廃棄と欠品の損が今のやり方より 2 割少ない"
              " (仕事)。再構成誤差が今の手法より小さい (研究)。続けて"
-             "遊ぶ時間が 1 割延びる (娯楽)。"},
+             "遊ぶ時間が 1 割延びる (娯楽)。",
+     "kind_texts": {
+         "build": {
+             "help": "作ったものが狙いどおりだと言える条件を、数えて確かめ"
+                     "られる形で。引き換えに悪くしてはいけないことも書き"
+                     "ます。例: 読み上げの間違いが 100 文字に 1 つ以下。"
+                     "作った IFC の 9 割が、文で書いた条件を全て満たす。"
+                     "10 回のうち 9 回、物をつかんで置ける。1 件 10 秒以内"
+                     "で、今の計算との差が 1 % 以内。"},
+         "learn": {
+             "help": "何が分かれば、知りたいことの答えになるか。例: 解約に"
+                     "効く上位 3 つの要因が、別の月のデータでも同じになる。"
+                     "行を選び直しても、顧客の 9 割が同じグループに入る。"}}},
 
     # 10. 方策の承認
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
@@ -1858,8 +1934,11 @@ ONE_LINE = {
 # (画像や文書のデータは分かる列を問わないので, 分からない列も問わない.
 # 相手をまとめる列と時刻の順で分ける列も, 表の列の無いデータでは問わない).
 # 他の問いを出すかどうかにしか関わらない問いは, 飛ばしても後の問いが
-# 出ないだけなので含めない (問う回数を増やさないため). ask_when のある
-# 問いは, その条件を満たすときだけ問う (当たりのクラスは, 7 で行動を
+# 出ないだけなので含めない (問う回数を増やさないため). 課題の種類だけは
+# 含める. 飛ばすと, 作る課題や知る課題の人にも, 答えようの無い「誰がいつ
+# 何を決めるか」を聞くため. ask_when のある問いは, その条件を満たすときだけ
+# 問う (課題の種類は, 何を決めるかに答えた問題では問わない. 使って何かを
+# 決める課題と分かっているため. 当たりのクラスは, 7 で行動を
 # 決めない意思決定を答えた後は問わない. 学習の見逃しと空振りの表が
 # 出ないだけのため. 7 は 5 より後に答えるので, まだ答えていなければ問う).
 # 今のやり方をデータで書く問いは, 時系列の予測だけで問う. 飛ばすと, 学習・
@@ -1869,8 +1948,8 @@ ONE_LINE = {
 # 比べる相手 (ml.parts.<番号>.current) は, 段を取り出した問題のこの問いの
 # 印をそのまま使う (識別子は action.current のまま書けばよい)
 ASKED = {
-    f"{PART}.target.extra", f"{PART}.horizon_mode", f"{PART}.positive",
-    f"{PART}.split_time_column", f"{PART}.group_column",
+    "issue.kind", f"{PART}.target.extra", f"{PART}.horizon_mode",
+    f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
     "information.unknown", "action.current",
 }
 

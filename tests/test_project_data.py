@@ -505,8 +505,9 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
 # 問いと確認の項目の場所ごとの, 骨組みを組める error か (新しい問いや
 # 確認の場所は, ここに足さないとテストが落ちる)
 EXPORTABLE_IDS = {
-    "issue.owner", "issue.pain", "issue.current", "issue.kpi.name",
-    "issue.kpi.unit", "issue.kpi.current", "issue.kpi.target",
+    "issue.kind", "issue.owner", "issue.pain", "issue.current",
+    "issue.kpi.name", "issue.kpi.unit", "issue.kpi.current",
+    "issue.kpi.target",
     "issue.kpi.better", "issue.guard.name", "issue.guard.unit",
     "issue.guard.better", "issue.guard.line", "issue.guard.measure",
     "issue.guard.counted", "ml.parts.0.target.frame",

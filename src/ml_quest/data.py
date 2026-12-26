@@ -2332,8 +2332,10 @@ def analyze_data(problem: dict) -> Optional[dict]:
     elif baseline is not None:
         findings.append(finding("info", "action.current",
                                 baseline["sentence"]))
-        unit = str(get_value(problem, "issue.kpi.unit") or "")
-        if not unit or "円" in unit:
+        # 指標を聞かない課題 (作る課題と知る課題) では候補を出さない
+        unit = str(active_value(problem, "issue.kpi.unit") or "")
+        asked = applies(problem, BY_ID["issue.kpi.current"])
+        if asked and (not unit or "円" in unit):
             monthly = baseline["per_30_days"] is not None
             value = baseline["per_30_days"] if monthly else baseline["total"]
             suggestions.append(suggestion(

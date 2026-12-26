@@ -20,7 +20,7 @@ from ml_quest.handoff import (
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, data_location, get_value, questions, set_value,
-    upgrade_problem, version_message
+    upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
     DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS
@@ -317,7 +317,8 @@ def text_stages(problem: dict) -> tuple[dict, list[str]]:
     shaped = bool(version_message(problem, "")) or bool(
         check_v1(problem) + check_parts(problem) + check_shape(problem)
     )
-    titles = {item["id"]: item["title"] for item in QUESTIONS}
+    titles = {item["id"]: worded(problem, item)["title"]
+              for item in QUESTIONS}
     notes: list[str] = []
     for item in [*blocking, *exportable]:
         if not shaped:
