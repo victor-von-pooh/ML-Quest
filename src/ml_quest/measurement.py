@@ -980,11 +980,52 @@ def uneven_gap_ends(
             totals_of({key: weight * (value - center)
                        for key, value in gaps.items()}, places)
         ))
+
+    # 片方だけで数えた件が少ないときは, まだ見ていない件の分も足す. 差を
+    # いちばん動かす当たり外れだったとみなす
+    for own, alone, sign in ((left, ones, 1), (right, twos, -1)):
+        counted = counted_pairs(own)
+        rate = math.fsum(pair[0] for pair in counted.values()) / len(counted)
+        extra = unseen_count(alone, places) / len(counted)
+        down, up = extra * rate, extra * (1 - rate)
+        parts.append((down, up, {}) if sign > 0 else (up, down, {}))
     halves = (joined_half([(low, sums) for low, _, sums in parts]),
               joined_half([(high, sums) for _, high, sums in parts]))
     ends = max(gap - halves[0], -1.0), min(gap + halves[1], 1.0)
 
     return ends
+
+
+def unseen_count(alone: list[str], places: dict[str, Any]) -> float:
+    """
+    片方だけで数えた件のうち, まだ見ていない件の数を多めに見積もる関数
+
+    評価のデータを取り直すと, 片方だけで数える件は 0 件から数件に増えうる.
+    見た件が少ないと, その分が幅に入らないため
+
+    Parameters
+    ----------
+    alone: list[str]
+        片方だけで数えた件の識別子
+    places: dict[str, Any]
+        全ての件の識別子からまとまり
+
+    Returns
+    ----------
+    unseen: float
+        件の数. 片方だけで数えた件のあるまとまりが FEW_MISMATCHES 以上
+        なら 0
+    """
+    groups = len(set(places.values()))
+    seen = len({places[key] for key in alone})
+    if seen >= FEW_MISMATCHES:
+        return 0.0
+
+    # まとまりの数の上の端までを, 1 つのまとまりの件の数で件に直す
+    size = len(alone) / seen if seen else len(places) / groups
+    unseen = (rate_ends(seen / groups, groups)[1] * groups - seen) * size
+
+    return unseen
 
 
 def weighted_part(
