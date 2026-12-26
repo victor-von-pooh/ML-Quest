@@ -13,8 +13,8 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,
-    is_own_part, linked_columns, links_columns,
-    part_key, part_name, part_outputs, part_problem, parts_of
+    is_own_part, linked_columns, links_columns, links_of, part_key,
+    part_name, part_outputs, part_problem, parts_of, passes_any
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
@@ -3948,9 +3948,10 @@ def chain_shape(problem: dict) -> list[dict]:
         # ほかの段から受け取るもの (使い方は任意)
         uses = part.get("uses")
         if uses is not None and not (isinstance(uses, list) and all(
-            isinstance(use, dict) and isinstance(use.get("part"), str)
-            and isinstance(use.get("gives"), str)
-            and isinstance(use.get("how"), (str, type(None)))
+            isinstance(use, dict) and all(
+                isinstance(use.get(item), str) and use[item].strip()
+                for item in ("part", "gives")
+            ) and isinstance(use.get("how"), (str, type(None)))
             for use in uses
         )):
             found.append(finding(
@@ -4052,14 +4053,24 @@ def chain_findings(problem: dict) -> list[dict]:
                              f"最後の段「{names[-1]}」を選ぶか、段の順を"
                              "直してください。"))
 
-    # 前の段に置ける役割 (列の予測で, 何期先の当て方が range でない). 合う
-    # 雛形の無い段と, ほかの段が受け取るもの (uses) で使う段は, 列の名前が
-    # 要らないので何でもよい
-    taken = {str(use.get("part")).strip() for part in parts_of(problem)
-             for use in part.get("uses") or []}
+    # 前の段に置ける役割 (列の予測で, 何期先の当て方が range でない). 段の
+    # 間で何でも渡せる問題では, 列をつないだ段だけ. ほかの段は列の名前が
+    # 要らないので何でもよいが, 作ったものを使う段が無ければ伝える
+    free = passes_any(problem)
+    linked, taken = [
+        {str(link.get("part")).strip() for index in range(count)
+         for link in links_of(problem, index, key)} for key in PART_LINKS
+    ]
     for index in range(count - 1):
         projected = part_problem(problem, index)
-        if is_own_part(problem, index) or names[index] in taken:
+        if free and names[index] not in linked:
+            if names[index] not in taken and not part_outputs(problem, index):
+                found.append(finding(
+                    "warning", f"ml.parts.{index + 1}.uses",
+                    f"「{names[index]}」の段で作ったものを、ほかのどの段も"
+                    "受け取っていません。使う段の「ほかの段から何を受け取り"
+                    "ますか」で選んでください。"
+                ))
             continue
         if not is_column_part(projected):
             found.append(finding(
@@ -4132,7 +4143,7 @@ def use_findings(problem: dict, index: int, names: list[str]) -> list[dict]:
     # 手で書いた名前の書き間違い
     key = f"ml.parts.{index}.uses"
     name = names[index]
-    uses = get_value(problem, key) or []
+    uses = links_of(problem, index, "uses")
     others = [other for other in names if other != name]
     found = [finding("error", key,
                      f"「{name}」の段: 「{use['part'].strip()}」という段は、"
@@ -4177,8 +4188,8 @@ def link_findings(
     # 段を除く)
     key = f"ml.parts.{index}.from"
     name = names[index]
-    links = get_value(problem, key) or []
-    if not links and get_value(problem, f"ml.parts.{index}.uses"):
+    links = links_of(problem, index, "from")
+    if not links and links_of(problem, index, "uses"):
         return []
     if not links_columns(problem, index):
         found = [finding("error", f"ml.parts.{index}.uses",

@@ -372,6 +372,38 @@ def passes_any(problem: Any) -> bool:
     return passes
 
 
+def links_of(problem: Any, index: int, name: str) -> list[dict]:
+    """
+    段のつなぎの答えのうち, 読めるものを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+    index: int
+        段の番号
+    name: str
+        つなぎの種類 (from か uses)
+
+    Returns
+    ----------
+    links: list[dict]
+        辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合う雛形の
+        無い段は前の段の列を入れる列が無いので, from は残っていても空
+        (雛形に戻せば読む)
+    """
+    # 雛形を選び直したときに答えが戻るよう, 答えは消さずに読まない
+    part = parts_of(problem)[index]
+    given = part.get(name) if isinstance(part, dict) else None
+    if not isinstance(given, list) or (
+        name == "from" and is_own_part(problem, index)
+    ):
+        return []
+    links = [link for link in given if isinstance(link, dict)]
+
+    return links
+
+
 def links_columns(problem: Any, index: int) -> bool:
     """
     段で, 前の段の出力の列とのつなぎ (from) を問うかを返す関数
@@ -387,11 +419,14 @@ def links_columns(problem: Any, index: int) -> bool:
     ----------
     linked: bool
         2 段目からの段で, 何でも渡せる問題なら, 雛形があり, 前の段に出力の
-        列がある段だけ
+        列があるか, つなぎの答えが残っている段だけ
     """
-    # 雛形の無い段は列でなく, 受け取るもの (uses) で答える
+    # 雛形の無い段は列でなく, 受け取るもの (uses) で答える. 前の段を替えて
+    # 合わなくなったつなぎは, 直せるように問い続ける
     linked = index > 0 and (not passes_any(problem) or (
-        not is_own_part(problem, index) and bool(link_choices(problem, index))
+        not is_own_part(problem, index)
+        and bool(link_choices(problem, index)
+                 or links_of(problem, index, "from"))
     ))
 
     return linked
@@ -419,15 +454,15 @@ def linked_columns(problem: Any, index: int) -> list[str]:
     """
     # 手で崩したつなぎと列の名前は除く
     part = parts_of(problem)[index]
-    links = part.get("from") if isinstance(part, dict) and index else None
+    links = links_of(problem, index, "from") if index else []
     information = part.get("information") if isinstance(part, dict) else None
     given = (information.get("columns") if isinstance(information, dict)
              else None)
     usable = given if isinstance(given, list) and given else None
     own = part_outputs(problem, index)
     columns: list[str] = []
-    for link in links if isinstance(links, list) else []:
-        name = link.get("column") if isinstance(link, dict) else None
+    for link in links:
+        name = link.get("column")
         if not isinstance(name, str) or not name.strip():
             continue
         name = name.strip()
@@ -530,8 +565,8 @@ def add_part(problem: dict, name: str) -> dict:
     ValueError
         名前が空か, 既にある名前の場合と, 役割がまだ無い場合
     """
-    # 名前の確認 (前後の空白は除く)
-    name = name.strip() if isinstance(name, str) else ""
+    # 名前の確認 (空白は名前を替えるときと同じくそろえる)
+    name = " ".join(name.split()) if isinstance(name, str) else ""
     if not name:
         raise ValueError("段の名前を書いてください。")
     count = len(parts_of(problem))
@@ -779,9 +814,12 @@ def part_outputs(problem: Any, index: int) -> list[str]:
     ----------
     outputs: list[str]
         目的変数とまとめて予測する列 (target.column と target.extra.
-        文字でない値は除く)
+        文字でない値は除く). 合う雛形の無い段は, 前に選んだ雛形の答えが
+        残っていても空
     """
     # 列の名前の決まる出力 (列の予測) だけ
+    if is_own_part(problem, index):
+        return []
     part = parts_of(problem)[index]
     target = part.get("target") if isinstance(part, dict) else None
     target = target if isinstance(target, dict) else {}

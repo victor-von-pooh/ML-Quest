@@ -2454,10 +2454,10 @@ def part_name_answer(problem: dict, index: int, value: Any) -> dict:
     updated = copy.deepcopy(problem)
     set_value(updated, f"ml.parts.{index}.id", name)
     for part in parts_of(updated):
-        links = [link for key in PART_LINKS
-                 for link in (part.get(key) or [])
+        given = [part.get(key) for key in PART_LINKS
                  ] if isinstance(part, dict) else []
-        for link in links:
+        for link in [item for links in given if isinstance(links, list)
+                     for item in links]:
             if isinstance(link, dict) and link.get("part") == old:
                 link["part"] = name
     if get_value(updated, "action.part") == old:

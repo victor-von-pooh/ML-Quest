@@ -22,8 +22,8 @@ from ml_quest.names import (
     GROUP_STABILITY_NAMES, ROLE_NAMES, decision_field_name
 )
 from ml_quest.parts import (
-    is_chained, is_final, is_own_part, part_index, part_name, part_outputs,
-    part_problem, parts_of, require_single
+    is_chained, is_final, is_own_part, links_of, part_index, part_name,
+    part_outputs, part_problem, parts_of, require_single
 )
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
@@ -874,17 +874,16 @@ def part_link(problem: dict, index: int) -> dict:
         None)
     """
     # つなぎは前後の空白を除いて
-    links = parts_of(problem)[index].get("from") or []
     link = {
         "id": part_name(problem, index), "index": index,
         "final": is_final(problem, index),
         "outputs": part_outputs(problem, index),
         "inputs": [{name: str(item[name]).strip()
                     for name in ("part", "output", "column")}
-                   for item in links],
+                   for item in links_of(problem, index, "from")],
         "uses": [{"part": use["part"].strip(), "gives": use["gives"].strip(),
                   "how": use.get("how")}
-                 for use in parts_of(problem)[index].get("uses") or []],
+                 for use in links_of(problem, index, "uses")],
         "own": is_own_part(problem, index),
         "project": project_of(part_problem(problem, index))["path"],
     }
@@ -2643,19 +2642,18 @@ def chained_describe(problem: dict) -> list[str]:
                       if index == count - 1 and text not in common_texts(
                           problem, final)
                       or index < count - 1 and text not in final]
-        links = parts_of(problem)[index].get("from") or []
+        links = links_of(problem, index, "from")
         sentences += [
             f"「{names[index]}」の段の入力 {link.get('column')}: "
             f"「{link.get('part')}」の段の出力 {link.get('output')}"
-            for link in links if isinstance(link, dict)
+            for link in links
         ]
         gives = {choice["value"]: short_label(choice) for choice in GIVES}
         sentences += [
             f"「{names[index]}」の段が受け取るもの: 「{use.get('part')}」の段の"
-            f"{gives.get(use.get('gives'), use.get('gives'))}"
+            f"{gives.get(str(use.get('gives')), inline(use.get('gives')))}"
             + (f" ({inline(use['how'])})" if use.get("how") else "")
-            for use in parts_of(problem)[index].get("uses") or []
-            if isinstance(use, dict)
+            for use in links_of(problem, index, "uses")
         ]
         if links:
             sentences.append(

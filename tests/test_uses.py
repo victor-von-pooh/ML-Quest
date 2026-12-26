@@ -7,8 +7,8 @@ import pytest
 
 from ml_quest import (
     add_part, answer, chain_of, check, dataset_answer_version, describe,
-    get_value, handoff, part_problem, project_finding, questions,
-    remove_part, stage_needs
+    get_value, handoff, part_outputs, part_problem, project_finding,
+    questions, remove_part, stage_needs
 )
 from ml_quest.form import OWN
 from ml_quest.problem import set_value
@@ -201,4 +201,164 @@ def test_unknown_part_is_an_error() -> None:
     problem = stepped_problem()
     set_value(problem, "ml.parts.1.uses",
               [{"part": "無い段", "gives": "model"}])
+    assert errors_of(problem) == ["ml.parts.1.uses"]
+
+
+def last_own_problem() -> dict:
+    """
+    傘の問題の後ろに, 列のつなぎに先に答えてから, 合う雛形の無い段に
+    決まった段を足した問題の設定を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        3 段目の受け取るもの (uses) の他は必須の問いに答えた問題の設定
+    """
+    # 画面の問いの並びは, 段の名前, つなぎ, 部品の順
+    problem = add_part(umbrella_problem(), "説明文")
+    problem = answer(problem, "ml.parts.2.from", [
+        {"part": "傘", "output": "傘", "column": "傘"}
+    ])
+    for name, value in zip(("keeps", "materials", "shapes", "clues"),
+                           UNIQUE["文から建物の図面"]):
+        problem = answer(problem, f"ml.parts.2.{name}", [value])
+    problem = answer(problem, "action.part", "説明文")
+    for item in questions(problem):
+        if item["applies"] and item["required"] and not item["answered"] and (
+            item["kind"] == "text"
+        ):
+            problem = answer(problem, item["id"], "試しの答え")
+
+    return problem
+
+
+def test_columns_answered_first_do_not_block() -> None:
+    """
+    列のつなぎに先に答えた段が合う雛形の無い段に決まっても, 受け取るものに
+    答えれば先へ進める. つなぎの答えは消さず, 要約と受け渡しには出さない
+    """
+    problem = last_own_problem()
+    assert errors_of(problem) == ["ml.parts.2.uses"]
+    problem = answer(problem, "ml.parts.2.uses",
+                     [{"part": "傘", "gives": "output"}])
+    assert errors_of(problem) == []
+    assert get_value(problem, "ml.parts.2.from")
+    assert chain_of(problem)["parts"][2]["inputs"] == []
+    assert not any("「説明文」の段の入力" in line
+                   for line in describe(problem))
+
+
+def test_own_part_has_no_output_columns() -> None:
+    """
+    雛形のある段を合う雛形の無い段に替えると出力の列は無くなり, 後ろの段の
+    合わなくなったつなぎは直せるように問い続ける
+    """
+    original = umbrella_problem()
+    problem = answer(original, "ml.parts.0.role", OWN)
+    assert part_outputs(problem, 0) == []
+    assert link_ids(problem)["ml.parts.1.from"] is True
+    assert "ml.parts.1.from" in errors_of(problem)
+
+    # つなぎを消せば, 受け取るもので答える
+    problem = answer(problem, "ml.parts.1.from", None)
+    assert link_ids(problem) == {"ml.parts.0.uses": False,
+                                 "ml.parts.1.uses": True}
+
+    # 雛形に戻せば元の答えに戻る
+    back = answer(answer(original, "ml.parts.0.role", OWN),
+                  "ml.parts.0.role", "predict")
+    assert part_outputs(back, 0) == part_outputs(original, 0)
+
+
+def test_linked_part_is_still_checked() -> None:
+    """
+    ほかの段が受け取るもので使う段も, 列をつないでいれば列の確認を続ける
+    """
+    problem = umbrella_problem()
+    set_value(problem, "ml.parts.0.horizon_mode", "range")
+    before = errors_of(problem)
+    set_value(problem, "ml.parts.1.uses",
+              [{"part": "天気", "gives": "model"}])
+    assert "ml.parts.0.horizon_mode" in before
+    assert errors_of(problem) == before
+
+
+def test_unused_part_is_told() -> None:
+    """
+    作ったものをどの段も受け取っていない段は warning で伝える
+    """
+    problem = answer(add_part(last_own_problem(), "仕上げ"),
+                     "ml.parts.2.uses", [{"part": "傘", "gives": "output"}])
+    found = [item for item in check(problem)
+             if "「説明文」の段で作ったもの" in item["message"]]
+    assert [item["level"] for item in found] == ["warning"]
+
+
+def test_part_name_spaces_are_unified() -> None:
+    """
+    全角の空白を含む名前で足した段も, 受け取る先に選べる
+    """
+    problem = add_part(stepped_problem(), "音声　合成 の段")
+    problem = answer(problem, "ml.parts.0.uses", [
+        {"part": link_parts(problem, 0)[-1], "gives": "judge"}
+    ])
+    assert get_value(problem, "ml.parts.0.uses")[0]["part"] == (
+        "音声 合成 の段"
+    )
+
+
+def link_parts(problem: dict, index: int) -> list[str]:
+    """
+    受け取るものの問いに出る, 選べる段の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    names: list[str]
+        段の名前の並び
+    """
+    names = next(item["parts"] for item in questions(problem)
+                 if item["id"] == f"ml.parts.{index}.uses")
+
+    return names
+
+
+def test_uses_stay_after_other_answers() -> None:
+    """
+    同じ段のほかの問いに答えても, 受け取るものは残る
+    """
+    problem = answer(stepped_problem(), "ml.parts.1.uses", USES)
+    problem = answer(problem, "ml.parts.1.baseline", "前の手法")
+    assert get_value(problem, "ml.parts.1.uses") == USES
+
+
+@pytest.mark.parametrize("name", ["from", "uses"])
+@pytest.mark.parametrize("value", [5, True, "天気", [None]])
+def test_broken_links_do_not_crash(name: str, value: object) -> None:
+    """
+    手で崩したつなぎがあっても, 段の名前の変更と要約はエラーにならない
+    """
+    problem = umbrella_problem()
+    set_value(problem, f"ml.parts.1.{name}", value)
+    renamed = answer(problem, "ml.parts.0.id", "空模様")
+    assert describe(renamed)
+    assert f"ml.parts.1.{name}" in errors_of(problem)
+
+
+def test_empty_gives_is_an_error() -> None:
+    """
+    手で書いた受け取るものが空なら error にする
+    """
+    problem = stepped_problem()
+    set_value(problem, "ml.parts.1.uses", [{"part": FIRST, "gives": " "}])
     assert errors_of(problem) == ["ml.parts.1.uses"]
