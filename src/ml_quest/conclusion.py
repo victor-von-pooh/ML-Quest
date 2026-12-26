@@ -3,8 +3,13 @@
 
 答えは問い方ごとに違う. 「使ってよいか」は 4 つの語のどれか, 「どれに
 するか」は選んだものか「差が無い」になる. 言い切れるかは, 数の幅が線の
-どちら側にあるかで決める. 学習の直後の判定 (verdict) は「その学習で何かを
-学べたか」を見るもので, ここでは使わない
+どちら側にあるかで決める. ただし, 誤差の平均のような割合でない項目は, 件が
+MIN_METRIC_ROWS (まとまりがあればまとまりの数) より少ないと, 線とちょうど
+同じ誤差でも届いたことになりやすい. 誤差は大きい側に偏り, 少ない件には
+その大きな誤差が入らないことが多いため. そのときの「使ってよい」は条件付き
+までにする. 割合は, 件が少ないほど幅を広く取る式で数えるので変えない.
+学習の直後の判定 (verdict) は「その学習で何かを学べたか」を見るもので,
+ここでは使わない
 """
 
 from dataclasses import dataclass, field
@@ -15,7 +20,7 @@ from ml_quest.measurement import (
     require_same
 )
 from ml_quest.names import METRIC_NAMES
-from ml_quest.verdict import VerdictLevel
+from ml_quest.verdict import MIN_METRIC_ROWS, VerdictLevel
 
 # 線のどちら側か (reached: 届いた, missed: 届かない, unsure: 幅が線を
 # またぐか, 幅が無い)
@@ -77,6 +82,14 @@ UNKNOWN_LABELS = (
 ONE_SIDED = "片方でしか測れなかった件が {count} {unit}あり、比べていません。"
 RARE = "{count} {unit}では、まれな違いは見つからないことがあります。"
 SIMPLE_UNSURE = "簡単なやり方でも足りるかは、はっきりしません。"
+FEW_COUNTED = (
+    "数えた件が {count} {unit}と少ないので、幅は目安です。言い切るには "
+    "{needed} {unit}以上必要です。"
+)
+FEW_COUNTED_GROUPS = (
+    "数えた件のまとまりが {count} 個と少ないので、幅は目安です。言い切るには"
+    "まとまりが {needed} 個以上必要です。"
+)
 
 
 @dataclass(frozen=True)
@@ -266,6 +279,54 @@ def measured_limits(result: dict) -> list[str]:
     return limits
 
 
+def few_limits(counted: list[tuple[str, int, int]], unit: str) -> list[str]:
+    """
+    件が少なく, 幅が目安にしかならないことを, 答えの限界の文にする関数
+
+    Parameters
+    ----------
+    counted: list[tuple[str, int, int]]
+        答えに使った項目ごとの, 指標の種類 (METRIC_FORMS), 数えた件の数,
+        まとまりの数 (まとまりが無ければ件の数)
+    unit: str
+        数えた単位の名前
+
+    Returns
+    ----------
+    limits: list[str]
+        割合でない項目のうち, 最も少ないものの文. 足りていれば空
+    """
+    few = [(groups, count) for form, count, groups in counted
+           if form != "rate" and groups < MIN_METRIC_ROWS]
+    if not few:
+        return []
+    groups, count = min(few)
+    text = FEW_COUNTED if groups == count else FEW_COUNTED_GROUPS
+    limits = [text.format(count=groups, unit=unit, needed=MIN_METRIC_ROWS)]
+
+    return limits
+
+
+def counted_guards(result: dict) -> list[tuple[str, int, int]]:
+    """
+    守る線の項目を, few_limits に渡す形にする関数
+
+    Parameters
+    ----------
+    result: dict
+        測った結果
+
+    Returns
+    ----------
+    counted: list[tuple[str, int, int]]
+        守る線ごとの, 指標の種類, 数えた件の数, まとまりの数
+    """
+    counted = [(entry["form"], entry["count"], entry["groups"])
+               for entry in result["metrics"][1:]]
+
+    return counted
+
+
 def judge_usable(
     result: dict, line: Optional[float] = None,
     current: Optional[dict] = None, simple: Optional[dict] = None
@@ -274,7 +335,8 @@ def judge_usable(
     「使ってよいか」に答える関数
 
     守る線, 使ってよい線, 今のやり方, 簡単なやり方の順に見る. 線が無ければ
-    今のやり方を線の代わりにし, それも無ければ簡単なやり方と比べる
+    今のやり方を線の代わりにし, それも無ければ簡単なやり方と比べる. 割合で
+    ない項目を数えた件が少なければ, 良くても条件付きまでにする
 
     Parameters
     ----------
@@ -319,7 +381,20 @@ def judge_usable(
     level, missing = answer.level, list(answer.missing)
     if level != "bad" and unsure:
         level, missing = "unknown", missing + unsure
-    answer = Usable(level, answer.reasons, missing, limits + answer.limits)
+    limits += answer.limits
+
+    # 件が少なければ, 使ってよいとは言い切らない. 今のやり方と比べたときは,
+    # 両方で測れた件を数える
+    if level == "good":
+        main = result["metrics"][0]
+        count, groups = main["count"], main["groups"]
+        if line is None and current is not None:
+            gap = difference(result, current, main["name"], main["form"])
+            count, groups = gap.count, gap.groups
+        few = few_limits([(main["form"], count, groups),
+                          *counted_guards(result)], result["unit"])
+        level, limits = "unclear" if few else level, limits + few
+    answer = Usable(level, answer.reasons, missing, limits)
 
     return answer
 
@@ -443,7 +518,10 @@ def judge_choice(
     """
     2 つの候補の「どれにするか」に答える関数
 
-    守る線を守れていない候補は, 主な項目が良くても選ばない
+    守る線を守れていない候補は, 主な項目が良くても選ばない. 割合でない項目を
+    数えた件が少ないときは, 答えを変えずに限界の文だけを足す. 差は同じ件
+    どうしで取り, 2 つの誤差の偏りが打ち消し合うので, 本当は悪いほうを選ぶ
+    ことは少ないため
 
     Parameters
     ----------
@@ -489,6 +567,11 @@ def judge_choice(
         entry = (second if rest == "second" else first)["metrics"][0]
         if entry["value"] is None:
             missing.insert(0, entry["reason"])
+        if not missing:
+            limits += few_limits(
+                counted_guards(second if rest == "second" else first),
+                first["unit"]
+            )
         return Choice("unknown" if missing else rest, gap, [reason], missing,
                       limits)
 
@@ -518,6 +601,13 @@ def judge_choice(
     ))
     if unsure:
         answer, missing = "unknown", missing + unsure
+    if answer != "unknown":
+        results = {"first": first, "second": second}
+        limits += few_limits(
+            [(main["form"], gap.count, gap.groups)]
+            + [entry for name in chosen
+               for entry in counted_guards(results[name])], first["unit"]
+        )
     choice = Choice(answer, gap, reasons, missing, limits)
 
     return choice
