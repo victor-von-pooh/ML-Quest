@@ -6,6 +6,9 @@ from ml_quest.bridge import (
     is_text_target, recipe_from, resolve_choice
 )
 from ml_quest.check import check, is_column_part, is_items_part, is_ready
+from ml_quest.conclusion import (
+    USABLE_NAMES, Choice, Usable, judge_choice, judge_usable
+)
 from ml_quest.contract import check_model_contract, model_contract
 from ml_quest.data import (
     COPY_NAME, attach_data, inspect_data, inspect_key, prune_copies
@@ -22,6 +25,9 @@ from ml_quest.handoff import (
 from ml_quest.evaluation_names import (
     EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, ITEM_COLUMN_NAMES,
     evaluation_kind
+)
+from ml_quest.measurement import (
+    LEFT_OUT_NAMES, Interval, difference, measured, summarize
 )
 from ml_quest.names import (
     COORDINATE_FRAME_NAMES, DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
@@ -68,6 +74,10 @@ from ml_quest.skeleton import (
 )
 from ml_quest.table_width import table_encoding
 from ml_quest.terms import negate, verb_of
+from ml_quest.theme import (
+    MEASURE_METHOD_NAMES, METRIC_FORMS, QUESTION_KIND_NAMES,
+    evaluation_version, theme_of, with_theme, without_theme
+)
 from ml_quest.types import PART_TYPES, apply_type, part_type, part_types
 from ml_quest.verdict import LEVEL_BADGES
 
@@ -126,5 +136,10 @@ __all__ = [
     "recipe_decoding", "recipe_from", "recipe_model_example", "record_project",
     "remove_part",
     "required_features", "resolve_choice", "save_problem", "skeleton_type",
-    "stage_needs", "table_encoding", "upgrade_problem", "verb_of"
+    "stage_needs", "table_encoding", "upgrade_problem", "verb_of",
+    "LEFT_OUT_NAMES", "MEASURE_METHOD_NAMES", "METRIC_FORMS",
+    "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
+    "difference", "evaluation_version",
+    "judge_choice", "judge_usable", "measured", "summarize", "theme_of",
+    "with_theme", "without_theme"
 ]

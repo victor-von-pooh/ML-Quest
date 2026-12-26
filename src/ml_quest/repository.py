@@ -15,6 +15,7 @@ from ml_quest.questions import (
     BY_ID, FINAL_PART_QUESTION, PART, PART_CURRENT_TEXTS, PART_LINKS_QUESTION,
     PART_NAME_QUESTION, QUESTIONS, SECTIONS
 )
+from ml_quest.theme import without_theme
 from ml_quest.types import MANUAL, PART_TYPES, TYPES_BY_VALUE, apply_type
 
 # 使う人のリポジトリの直下に置く, 問題のファイルのディレクトリの名前
@@ -372,7 +373,8 @@ def problem_from(content: Any, base: Path, name: str) -> dict:
                           if key not in head}}
 
     # バージョン 3 に移してから, 段の型の答えとデータの場所
-    problem = upgrade_problem(problem, name)
+    # (テーマの写しは ML-Studio だけが書くので, 書いてあっても取り込まない)
+    problem = without_theme(upgrade_problem(problem, name))
     problem = with_written_types(problem)
     problem = with_absolute_sources(problem, base)
 

@@ -2147,16 +2147,16 @@ def inspect_key(problem: dict) -> str:
     Returns
     ----------
     key: str
-        答え (作った時刻と直した時刻, プロジェクトの記録, 元の場所を除く),
-        データの場所と大きさと更新の時刻 (data_stat), ML-EDA が入っている
-        か, から作った 16 進の文字
+        答え (作った時刻と直した時刻, プロジェクトの記録, 元の場所, テーマ
+        の写しを除く), データの場所と大きさと更新の時刻 (data_stat),
+        ML-EDA が入っているか, から作った 16 進の文字
     """
     # 分析に関わらない値を除いた答えと, データのファイルの値
     upgraded = upgrade_problem(problem)
     require_single(upgraded, "データの候補")
     answers = {key: value for key, value in upgraded.items()
                if key not in ("created_at", "updated_at", "project",
-                              "origin")}
+                              "origin", "theme")}
     source = data_location(upgraded)
     stat = data_stat(Path(source)) if source else None
     eda = importlib.util.find_spec("ml_eda") is not None

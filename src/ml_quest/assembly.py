@@ -28,6 +28,7 @@ from ml_quest.skeleton import (
     is_decision_id, literal, metric_constants, method_label, process_task,
     project_check, spaced_name
 )
+from ml_quest.theme import without_theme
 
 # 骨が部品に渡す名前の組 (部品のコードが, 自分で定めずに使ってよい骨の
 # 名前). 骨の入口 (ConstantCaller, ModelCaller, SavedCaller, count_items,
@@ -1320,7 +1321,7 @@ def write_assembly(
             if item["required"] and item["applies"] and not item["answered"]}
 
     # 損得と制約の error が残れば, 推論パッケージの既定値は無し
-    problem = upgrade_problem(problem)
+    problem = without_theme(upgrade_problem(problem))
     problem = {key: value for key, value in problem.items()
                if key != "project"}
     stages = build_stages(problem)

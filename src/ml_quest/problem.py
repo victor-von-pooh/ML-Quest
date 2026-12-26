@@ -2208,7 +2208,7 @@ def has_place(node: Any, parts: list[str]) -> bool:
 # 段階の書き出しの結果)
 VERSION_EXCLUDED = (
     "name", "created_at", "updated_at", "project", "origin", "origin_part",
-    "data.source", "data.origin", "data.recipe", "data.export"
+    "theme", "data.source", "data.origin", "data.recipe", "data.export"
 )
 
 # 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)

@@ -4,6 +4,9 @@ from typing import Any, Optional, Union
 # 段が 2 つ以上の問題で, 段の中に置く項目 (段が 1 つなら上に置く)
 PART_SECTIONS = ("data", "information", "project")
 
+# 問題の設定の中の, テーマの問いと評価の写しの場所 (theme.py が読み書きする)
+THEME_KEY = "theme"
+
 # 最後の段でない段の取り出しで除く, 最終の答えだけに要る項目
 FINAL_ONLY = ("current", "basis")
 
@@ -217,6 +220,10 @@ def part_problem(problem: dict, part: Union[str, int]) -> dict:
     if isinstance(guard, dict) and not is_final(problem, index):
         guard.pop("counted", None)
 
+    # テーマの評価は最終の答えを測るものなので, 途中の段には渡さない
+    if not is_final(problem, index):
+        projected.pop(THEME_KEY, None)
+
     return projected
 
 
@@ -249,9 +256,13 @@ def merge_part(
         その段が無い場合
     """
     # 段が 1 つの問題はそのまま
+    # (テーマの写しは段の答えでないので, 元の問題のものを残す)
     index = part_index(problem, part)
     if not is_chained(problem):
         merged = copy.deepcopy(projected)
+        merged.pop(THEME_KEY, None)
+        if THEME_KEY in problem:
+            merged[THEME_KEY] = copy.deepcopy(problem[THEME_KEY])
         return merged
 
     # 段の答えと段の中の項目 (つなぎと段の名前は元のまま)
@@ -284,11 +295,12 @@ def merge_part(
     # 課題に 1 つの答えは最後の段からだけ (最終の答えの段の名前は元のまま)
     if is_final(problem, index):
         for key, value in projected.items():
-            if key in PART_SECTIONS or key == "ml":
+            if key in PART_SECTIONS or key in ("ml", THEME_KEY):
                 continue
             merged[key] = copy.deepcopy(value)
         for key in [key for key in merged if key not in projected
-                    and key not in PART_SECTIONS and key != "ml"]:
+                    and key not in PART_SECTIONS
+                    and key not in ("ml", THEME_KEY)]:
             merged.pop(key)
         for key, value in projected.get("ml", {}).items():
             if key != "parts":
