@@ -12,7 +12,8 @@ from ml_quest.names import (
     ROLE_NAMES, TASK_NAMES
 )
 from ml_quest.parts import (
-    PART_CURRENT, PART_SECTIONS, chained_key, is_chained, linked_columns,
+    PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,
+    is_own_part, linked_columns, links_columns,
     part_key, part_name, part_outputs, part_problem, parts_of
 )
 from ml_quest.problem import (
@@ -244,7 +245,7 @@ RECORD_KEYS = (
 # でない段の比べる相手, 古い問題の設定に残った既製のモデルの答え, 段に分けた
 # 問題で段の中に置く記録)
 PART_RECORD_KEYS = (
-    PART_TYPE, PART_SETTLED, "id", "from", "current", "ready", "data",
+    PART_TYPE, PART_SETTLED, "id", *PART_LINKS, "current", "ready", "data",
     "project"
 )
 
@@ -266,7 +267,7 @@ PART_KNOWN_KEYS = {
 
 # 段に分けた問題だけで段の中に書く項目 (段の中に置く記録と使える情報,
 # つなぎ, 最後でない段の比べる相手). 段が 1 つの問題では知らない項目
-CHAINED_PART_KEYS = (*PART_SECTIONS, "from", PART_CURRENT)
+CHAINED_PART_KEYS = (*PART_SECTIONS, *PART_LINKS, PART_CURRENT)
 
 # 段が 1 つの問題の, 段の中の知っている項目の場所
 SINGLE_PART_KNOWN_KEYS = {
@@ -2061,6 +2062,9 @@ def single_part_text(key: str, name: str) -> str:
     if name == "from":
         text = (f"{key} は使いません。前の段とのつなぎは、段に分けた問題の "
                 "2 段目から書きます")
+    elif name == "uses":
+        text = (f"{key} は使いません。ほかの段から受け取るものは、段に分けた"
+                "問題で書きます")
     elif name == PART_CURRENT:
         text = (f"{key} は使いません。段が 1 つなら、比べる相手は "
                 "action.current に書いてください")
@@ -3941,6 +3945,20 @@ def chain_shape(problem: dict) -> list[dict]:
                 "この段の入力の列 (column) の組の並びにしてください。"
             ))
 
+        # ほかの段から受け取るもの (使い方は任意)
+        uses = part.get("uses")
+        if uses is not None and not (isinstance(uses, list) and all(
+            isinstance(use, dict) and isinstance(use.get("part"), str)
+            and isinstance(use.get("gives"), str)
+            and isinstance(use.get("how"), (str, type(None)))
+            for use in uses
+        )):
+            found.append(finding(
+                "error", f"ml.parts.{index}.uses",
+                "ほかの段から受け取るものは、段の名前 (part)、受け取るもの "
+                "(gives)、使い方の文 (how) の組の並びにしてください。"
+            ))
+
     # 段の中に置く項目と最終の答えの段の名前
     found += [finding("error", key, f"段が 2 つ以上なら、{key} は段の中 "
                       f"(ml.parts.<番号>.{key}) に書いてください。")
@@ -4034,9 +4052,15 @@ def chain_findings(problem: dict) -> list[dict]:
                              f"最後の段「{names[-1]}」を選ぶか、段の順を"
                              "直してください。"))
 
-    # 前の段に置ける役割 (列の予測で, 何期先の当て方が range でない)
+    # 前の段に置ける役割 (列の予測で, 何期先の当て方が range でない). 合う
+    # 雛形の無い段と, ほかの段が受け取るもの (uses) で使う段は, 列の名前が
+    # 要らないので何でもよい
+    taken = {str(use.get("part")).strip() for part in parts_of(problem)
+             for use in part.get("uses") or []}
     for index in range(count - 1):
         projected = part_problem(problem, index)
+        if is_own_part(problem, index) or names[index] in taken:
+            continue
         if not is_column_part(projected):
             found.append(finding(
                 "error", f"ml.parts.{index}.role",
@@ -4069,17 +4093,60 @@ def chain_findings(problem: dict) -> list[dict]:
 
     # 段ごとのつなぎと, 使われない出力
     used: set = set()
-    for index in range(1, count):
-        found += link_findings(problem, index, names, used)
+    for index in range(count):
+        found += use_findings(problem, index, names)
+        if index > 0:
+            found += link_findings(problem, index, names, used)
     for index in range(count - 1):
         unused = [output for output in part_outputs(problem, index)
                   if (names[index], output) not in used]
-        if unused:
+        if unused and names[index] not in taken:
             found.append(finding(
                 "warning", f"ml.parts.{index}.target",
                 f"「{names[index]}」の段の出力 {'、'.join(unused)} は、"
                 "後ろのどの段の入力にもつないでいません。"
             ))
+
+    return found
+
+
+def use_findings(problem: dict, index: int, names: list[str]) -> list[dict]:
+    """
+    ほかの段から受け取るものの食い違いを一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号
+    names: list[str]
+        段の名前の並び
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (無い段か自分の段を指せば error. 雛形のある段が受け取るなら
+        info)
+    """
+    # 手で書いた名前の書き間違い
+    key = f"ml.parts.{index}.uses"
+    name = names[index]
+    uses = get_value(problem, key) or []
+    others = [other for other in names if other != name]
+    found = [finding("error", key,
+                     f"「{name}」の段: 「{use['part'].strip()}」という段は、"
+                     "ほかの段にありません。")
+             for use in uses if use["part"].strip() not in others]
+
+    # 雛形の学習のコードは, 列のつなぎの他は読まない
+    if uses and not is_own_part(problem, index):
+        found.append(finding(
+            "info", key,
+            f"「{name}」の段: ほかの段から受け取るものは、書き出す学習の"
+            "コードには入りません。使うようにするには、コードを自分で直して"
+            "ください。"
+        ))
 
     return found
 
@@ -4106,10 +4173,18 @@ def link_findings(
     found: list[dict]
         確認の並び
     """
-    # つなぎが無い段は前の段と切れている
+    # つなぎが無い段は前の段と切れている (ほかの段から受け取るものに答えた
+    # 段を除く)
     key = f"ml.parts.{index}.from"
     name = names[index]
     links = get_value(problem, key) or []
+    if not links and get_value(problem, f"ml.parts.{index}.uses"):
+        return []
+    if not links_columns(problem, index):
+        found = [finding("error", f"ml.parts.{index}.uses",
+                         f"「{name}」の段: ほかの段から何を受け取るかを"
+                         "答えてください。")]
+        return found
     if not links:
         found = [finding("error", key,
                          f"「{name}」の段: 前の段の出力のどれを入力に使うか"

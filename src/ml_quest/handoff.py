@@ -12,7 +12,9 @@ from ml_quest.check import (
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.data import EXPORT_FUNCTIONS
-from ml_quest.form import FORM_NAMES, OWN, SHARED_NAMES, short_label
+from ml_quest.form import (
+    FORM_NAMES, GIVES, OWN, SHARED_NAMES, short_label
+)
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, DEFAULT_DECODING, assembly_output, method_part
 )
@@ -20,8 +22,8 @@ from ml_quest.names import (
     GROUP_STABILITY_NAMES, ROLE_NAMES, decision_field_name
 )
 from ml_quest.parts import (
-    is_chained, is_final, part_index, part_name, part_outputs, part_problem,
-    parts_of, require_single
+    is_chained, is_final, is_own_part, part_index, part_name, part_outputs,
+    part_problem, parts_of, require_single
 )
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
@@ -865,8 +867,11 @@ def part_link(problem: dict, index: int) -> dict:
     ----------
     link: dict
         id (段の名前), index, final (最後の段か), outputs (出力の列),
-        inputs (つなぎ. part, output, column の並び), project (書き出した
-        学習のプロジェクトの場所. 記録が無ければ None)
+        inputs (つなぎ. part, output, column の並び), uses (ほかの段から
+        受け取るもの. part, gives, how の並び. 使い方が無ければ how は
+        None), own (合う雛形の無い段か. 学習のプロジェクトも推論パッケージも
+        無い), project (書き出した学習のプロジェクトの場所. 記録が無ければ
+        None)
     """
     # つなぎは前後の空白を除いて
     links = parts_of(problem)[index].get("from") or []
@@ -877,6 +882,10 @@ def part_link(problem: dict, index: int) -> dict:
         "inputs": [{name: str(item[name]).strip()
                     for name in ("part", "output", "column")}
                    for item in links],
+        "uses": [{"part": use["part"].strip(), "gives": use["gives"].strip(),
+                  "how": use.get("how")}
+                 for use in parts_of(problem)[index].get("uses") or []],
+        "own": is_own_part(problem, index),
         "project": project_of(part_problem(problem, index))["path"],
     }
 
@@ -2639,6 +2648,14 @@ def chained_describe(problem: dict) -> list[str]:
             f"「{names[index]}」の段の入力 {link.get('column')}: "
             f"「{link.get('part')}」の段の出力 {link.get('output')}"
             for link in links if isinstance(link, dict)
+        ]
+        gives = {choice["value"]: short_label(choice) for choice in GIVES}
+        sentences += [
+            f"「{names[index]}」の段が受け取るもの: 「{use.get('part')}」の段の"
+            f"{gives.get(use.get('gives'), use.get('gives'))}"
+            + (f" ({inline(use['how'])})" if use.get("how") else "")
+            for use in parts_of(problem)[index].get("uses") or []
+            if isinstance(use, dict)
         ]
         if links:
             sentences.append(

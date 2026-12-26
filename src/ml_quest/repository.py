@@ -13,7 +13,7 @@ from ml_quest.problem import (
 )
 from ml_quest.questions import (
     BY_ID, FINAL_PART_QUESTION, PART, PART_CURRENT_TEXTS, PART_LINKS_QUESTION,
-    PART_NAME_QUESTION, QUESTIONS, SECTIONS
+    PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS, SECTIONS
 )
 from ml_quest.theme import without_theme
 from ml_quest.types import MANUAL, PART_TYPES, TYPES_BY_VALUE, apply_type
@@ -539,7 +539,7 @@ TYPE_QUESTION = {
 # 手引きの表に出す, 段に分けた問題だけの問い (段の名前, つなぎ, 最後でない
 # 段の比べる相手, 最終の答えを決める段)
 CHAINED_QUESTIONS = [
-    PART_NAME_QUESTION, PART_LINKS_QUESTION,
+    PART_NAME_QUESTION, PART_LINKS_QUESTION, PART_USES_QUESTION,
     {**BY_ID["action.current"], "id": f"{PART}.current",
      **PART_CURRENT_TEXTS},
     FINAL_PART_QUESTION,

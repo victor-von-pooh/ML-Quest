@@ -12,7 +12,7 @@ import pandas as pd
 import yaml
 
 from ml_quest.form import (
-    AXES, DECIDING, OWN, exact_templates, implied_keeps, matched_values,
+    AXES, DECIDING, GIVES, OWN, exact_templates, implied_keeps, matched_values,
     near_templates, short_label, uncovered, unused_text
 )
 from ml_quest.names import (
@@ -20,9 +20,9 @@ from ml_quest.names import (
     METRIC_ALIASES, ROLE_NAMES
 )
 from ml_quest.parts import (
-    PART_SECTIONS, chained_key, is_chained, is_final, link_choices,
-    local_key, merge_part, part_key, part_name, part_problem,
-    parts_of
+    PART_LINKS, PART_SECTIONS, chained_key, is_chained, is_final,
+    link_choices, links_columns, local_key, merge_part, part_key, part_name,
+    part_problem, parts_of, passes_any
 )
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
@@ -33,7 +33,8 @@ from ml_quest.questions import (
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS,
     PART_LINKS_QUESTION,
-    PART_NAME_QUESTION, QUESTIONS, SECTION_CHECKED, SECTION_COMPARED,
+    PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
+    SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
     SECTIONS, OWN_ROLE, TEXT_COLUMN, USES_ML, V1_METRICS
 )
@@ -1576,6 +1577,44 @@ def part_item(template: dict, index: int, problem: dict) -> dict:
     return item
 
 
+def link_items(problem: dict, index: int) -> list[dict]:
+    """
+    段のつなぎの問いを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        段の番号
+
+    Returns
+    ----------
+    items: list[dict]
+        前の段の出力の列とのつなぎと, ほかの段から受け取るもの (parts は
+        選べる段の名前) の問い. 2 段目からはどちらかに答える必要があり,
+        1 段目の受け取るものは任意
+    """
+    # 列とのつなぎを問う段では, 受け取るものは任意
+    items = []
+    linked = links_columns(problem, index)
+    if linked:
+        links = part_item(PART_LINKS_QUESTION, index, problem)
+        links["choices"] = link_choices(problem, index)
+        items.append(links)
+    if passes_any(problem):
+        uses = part_item(PART_USES_QUESTION, index, problem)
+        uses["parts"] = [part_name(problem, other)
+                         for other in range(len(parts_of(problem)))
+                         if other != index]
+        uses["required"] = index > 0 and not linked
+        items.append(uses)
+        if linked and uses["answered"]:
+            links["required"] = False
+
+    return items
+
+
 def chained_questions(problem: dict) -> list[dict]:
     """
     段に分けた問題の問いの並びを返す関数
@@ -1601,18 +1640,14 @@ def chained_questions(problem: dict) -> list[dict]:
              if item["section"] <= 4 or item["id"] in ("ml.use", "ml.reason")]
     late = [item for item in common if item not in early]
 
-    # 段ごとの問い (段の名前, 2 段目からはつなぎ, 段の問い, 最後でない段は
-    # 比べる相手)
+    # 段ごとの問い (段の名前, つなぎ, 段の問い, 最後でない段は比べる相手)
     middle = []
     compared = {key: text for key, text in
                 worded(problem, PART_CURRENT_TEXTS).items()
                 if key != "kind_texts"}
     for index in range(count):
         middle.append(part_item(PART_NAME_QUESTION, index, problem))
-        if index > 0:
-            links = part_item(PART_LINKS_QUESTION, index, problem)
-            links["choices"] = link_choices(problem, index)
-            middle.append(links)
+        middle += link_items(problem, index)
         own = questions(part_problem(problem, index))
         middle += [{**item, "id": part_key(index, item["id"]),
                     "part": index}
@@ -2276,7 +2311,9 @@ def chained_value(problem: dict, key: str) -> Any:
     # 段の名前, つなぎ, 最終の答えの段はそのまま
     index, local = local_key(key)
     count = len(parts_of(problem))
-    if key == "action.part" or local in (f"{PART}.id", f"{PART}.from") or (
+    if key == "action.part" or local in (
+        f"{PART}.id", *(f"{PART}.{name}" for name in PART_LINKS)
+    ) or (
         index is not None and index >= count
     ):
         value = get_value(problem, key)
@@ -2324,6 +2361,10 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
         updated = copy.deepcopy(problem)
         label = quoted(PART_LINKS_QUESTION["title"])
         set_value(updated, key, clean_links(value, label))
+        return updated
+    if index is not None and local == f"{PART}.uses":
+        updated = copy.deepcopy(problem)
+        set_value(updated, key, clean_uses(problem, index, value))
         return updated
 
     # バージョン 1 の名前は段を決められない. 段ごとの問いは段から, 課題に
@@ -2413,8 +2454,10 @@ def part_name_answer(problem: dict, index: int, value: Any) -> dict:
     updated = copy.deepcopy(problem)
     set_value(updated, f"ml.parts.{index}.id", name)
     for part in parts_of(updated):
-        links = part.get("from") if isinstance(part, dict) else None
-        for link in links if isinstance(links, list) else []:
+        links = [link for key in PART_LINKS
+                 for link in (part.get(key) or [])
+                 ] if isinstance(part, dict) else []
+        for link in links:
             if isinstance(link, dict) and link.get("part") == old:
                 link["part"] = name
     if get_value(updated, "action.part") == old:
@@ -2460,6 +2503,58 @@ def clean_links(value: Any, key: str) -> Optional[list[dict]]:
     links = links or None
 
     return links
+
+
+def clean_uses(problem: dict, index: int, value: Any) -> Optional[list[dict]]:
+    """
+    ほかの段から受け取るものの答えを確かめ, 入れる形にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上)
+    index: int
+        答える段の番号
+    value: Any
+        part (段の名前), gives (受け取るもの. 選択肢の値か自分の言葉), how
+        (使い方の文. 任意) の辞書の並び
+
+    Returns
+    ----------
+    uses: Optional[list[dict]]
+        前後の空白を除いた並び (空なら None)
+
+    Raises
+    ----------
+    ValueError
+        並びでない場合と, 段か受け取るものが空の場合, ほかの段に無い名前の
+        場合
+    """
+    # 受け取るものの選択肢の名前を書いた答えは, その値に
+    label = quoted(PART_USES_QUESTION["title"])
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError(f"{label}は、段と受け取るものの組の並びにして"
+                         "ください。")
+    others = [part_name(problem, other)
+              for other in range(len(parts_of(problem))) if other != index]
+    values = {short_label(choice): choice["value"] for choice in GIVES}
+    uses = []
+    for item in value:
+        given = item if isinstance(item, dict) else {}
+        source = clean_text(given.get("part"), "段の名前")
+        gives = clean_text(given.get("gives"), "受け取るもの")
+        how = clean_text(given.get("how"), "使い方")
+        if source is None or gives is None:
+            raise ValueError(f"{label}は、段と受け取るものの両方を書いて"
+                             "ください。")
+        if source not in others:
+            raise ValueError(f"「{source}」という段は、ほかの段にありません。")
+        uses.append({"part": source, "gives": values.get(gives, gives)}
+                    | ({"how": how} if how else {}))
+
+    return uses or None
 
 
 def load_problem(path: Union[str, Path]) -> dict:
@@ -2701,7 +2796,7 @@ DATASET_EXCLUDED = (
 DATASET_PART_EXCLUDED = (
     "keeps", "receives", "materials", "arrival", "shapes", "traits", "clues",
     "movable", "builds", "checks", "truth", "held", "safety",
-    "id", "current", "what", "ready", "policy", "simulator",
+    "id", "uses", "current", "what", "ready", "policy", "simulator",
     "env_id", "ros2", "evaluation", "baseline", "consumer", "downstream",
     "positive", "rank.k", "group.k", "group.stability", "uplift.k",
     "uplift.learner", "anomaly.score", "anomaly.capacity", "demand.levels"

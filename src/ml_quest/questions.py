@@ -1,8 +1,8 @@
 from typing import Any
 
 from ml_quest.form import (
-    ARRIVALS, BUILDS, CHECKS, CLUES, HELD, KEEPS, MATERIALS, OWN, SHAPES,
-    TRAITS, TRUTHS, UPKEEPS
+    ARRIVALS, BUILDS, CHECKS, CLUES, GIVES, HELD, KEEPS, MATERIALS, OWN,
+    SHAPES, TRAITS, TRUTHS, UPKEEPS
 )
 from ml_quest.frames import ASSEMBLY_PAIRS
 from ml_quest.names import (
@@ -2243,6 +2243,18 @@ PART_LINKS_QUESTION: dict[str, Any] = {
             "学び、推論では前の段の予測を受け取るので、結果は学習のときより"
             "悪くなることがあります。例: 3 日後の天気の段の降水量を、この段の"
             "降水量に入れる。",
+}
+# 段に分けた問題に合う雛形の無い段があるときの, 段のつなぎの問い. 表の列に
+# 限らず, 表現やモデルも渡す. 前の段だけでなく後ろの段からも (評価の結果で
+# 学び直す輪もあるため)
+PART_USES_QUESTION: dict[str, Any] = {
+    "id": "ml.parts.0.uses", "section": 5, "kind": "uses", "required": True,
+    "multiline": False, "ask": False, "choices": GIVES,
+    "title": "ほかの段から何を受け取りますか",
+    "help": "この段の学習か推論で使う、ほかの段で作ったもの。段と受け取る"
+            "ものを選び、使い方を書きます。後ろの段の結果で学び直すなら、"
+            "後ろの段も選べます。例: 「潜在空間」の段の表現を、固定して入力に"
+            "する。「採点」の段の評価器を、強化学習の報酬にする。",
 }
 # 最後でない段の比べる相手の問いの説明の, 損得に触れる文の前と後
 PART_CURRENT_HEAD = (
