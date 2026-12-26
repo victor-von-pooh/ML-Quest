@@ -290,6 +290,33 @@ def letter_columns(frame: pd.DataFrame) -> list:
     return names
 
 
+def added_columns(problem: dict, data: Any) -> set[str]:
+    """
+    入力の文の列を文として読んだときに増えた列の名前を返す関数
+
+    ML-EDA は文の列を読むと, 文字の数と語の数の列を足す. 入れた表の列では
+    ないので, 列の数と使えるデータの列との比べに含めない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    names: set[str]
+        増えた列の名前 (入力の文の列に答えていなければ空)
+    """
+    if not active_value(problem, TEXT_COLUMN):
+        return set()
+    names = {str(data.roles[role]) for role in ("length", "words")
+             if role in data.roles}
+
+    return names
+
+
 def text_columns_of(eda: Any, data: Any) -> list[str]:
     """
     表のデータの, ML-EDA が文と見る列の名前を返す関数
@@ -1620,12 +1647,9 @@ def data_findings(
             "データを入れた後にファイルが変わりました。入れ直すと、使える"
             "データの列も読み込み直します"
         ))
-    columns = [str(name) for name in data.frame.columns]
-    if active_value(problem, TEXT_COLUMN):
-        # 文として読むと文字の数と語の数の列が増える. 入れた表の列ではない
-        # ので, 使えるデータの列と比べない
-        added = {data.roles.get("length"), data.roles.get("words")}
-        columns = [name for name in columns if name not in added]
+    added = added_columns(problem, data)
+    columns = [str(name) for name in data.frame.columns
+               if str(name) not in added]
     answered = get_value(problem, "information.columns") or []
     if answered and answered != columns:
         found.append(finding(
@@ -1638,10 +1662,13 @@ def data_findings(
     target = active_value(problem, f"{PART}.target.column")
     positive = active_value(problem, f"{PART}.positive")
     if target and target not in columns:
+        # 正解が文なら, 目的変数が無くても候補を出す (text_suggestions)
+        texts = active_value(problem, f"{PART}.target.kind") == "text"
         found.append(finding(
             "warning", f"{PART}.target.column",
-            f"目的変数 {target} がデータにありません。目的変数に関わる候補"
-            "は出せません。列の名前を答え直してください"
+            f"目的変数 {target} がデータにありません。"
+            + ("" if texts else "目的変数に関わる候補は出せません。")
+            + "列の名前を答え直してください"
         ))
     elif target and positive:
         values = class_values(data.frame[target])
@@ -2283,8 +2310,11 @@ def analyze_data(problem: dict) -> Optional[dict]:
     # 概要, 候補, 確認
     series = profiled.get("timeseries") or {}
     summary = profiled["overview"]
+    width = summary.get("columns")
+    if width is not None:
+        width -= len(added_columns(problem, data))
     overview = {
-        "rows": summary.get("rows"), "columns": summary.get("columns"),
+        "rows": summary.get("rows"), "columns": width,
         "kind": summary.get("kind"), "sampled": summary.get("sampled"),
         "sample_rows": summary.get("sample_rows"),
         "start": series.get("start"), "end": series.get("end"),

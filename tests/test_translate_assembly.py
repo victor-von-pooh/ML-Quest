@@ -18,7 +18,8 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, attach_data, check, check_model_contract, content_kind_of,
+    answer, apply_recipe, attach_data, check, check_model_contract,
+    content_kind_of,
     example_problem, handoff, inspect_data, make_project, model_contract,
     project_error, questions, recipe_from, record_project, skeleton_type
 )
@@ -393,7 +394,9 @@ def test_table_asks_text_column(tmp_path: Path) -> None:
     empty = answer(waiting, "data.source", None)
     before = assembly_reason(empty)
     assert before is not None
-    assert "表のファイルも、入れた後に、文として読む列を選んで" in before[1]
+    assert before[1].endswith(
+        "表のファイルも、入れた後に文として読む列を選べば使えます。"
+    )
 
     # 答えると文の入力になり, 読み方に文の列が入る. 入れたデータの読み方
     # (data.options) には写さない
@@ -407,6 +410,42 @@ def test_table_asks_text_column(tmp_path: Path) -> None:
     start = recipe_from(problem)
     assert start["load"]["options"] == {"text_column": SOURCE}
     assert start["recipe"]["target"] == TARGET
+
+    # 書き出した README の「データの分析」の手順に, 読み込みに渡す列がある
+    project = tmp_path / "project"
+    make_project(problem, project)
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert f"(読み込みの設定の `text_column`): `{SOURCE}`" in readme
+
+    # 入力の文の列を目的変数に選んだレシピは, 読み込みが入力に使う列として
+    # 断る
+    applied = apply_recipe(problem, {**start["recipe"], "target": SOURCE})
+    assert any(item["level"] == "error" and item["message"].startswith(
+        f"{SOURCE} はデータの読み込みが付けた列"
+    ) for item in applied["conflicts"])
+
+
+def test_role_help_guides_pairs() -> None:
+    """
+    役割の問いの説明が, 訳や要約を対訳のようなデータで学ぶ人を「予測する」に
+    案内することを確かめる関数 (「生成する」では文の雛形を書き出せない)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 訳や要約に触れる文は 1 つで, その文の中で「予測する」を勧める
+    problem = example_problem("解約の引き止め")
+    text = next(item["help"] for item in questions(problem)
+                if item["id"] == f"{PART}.role")
+    found = [part for part in text.split("。") if "訳や要約" in part]
+    assert len(found) == 1
+    assert "「予測する」を選びます" in found[0]
+    assert "「生成する」" not in found[0]
 
 
 def test_table_text_column_dropped(tmp_path: Path) -> None:
@@ -477,10 +516,64 @@ def test_table_text_column_checked(tmp_path: Path) -> None:
     assert "text は使えるデータの列にありません" in found[0]["message"]
 
 
+def test_table_replaced_by_other_names(tmp_path: Path) -> None:
+    """
+    列の名前が違う表に入れ直すと, 古い列のエラーが残ったまま, 答え直す
+    ための候補が出て, 候補で答え直すと文の入力に戻ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 列の名前だけを変えた表に入れ直す
+    problem = translate_problem(tmp_path, table=True)
+    text = Path(problem["data"]["source"]).read_text(encoding="utf-8")
+    other = tmp_path / "renamed.csv"
+    other.write_text(text.replace(f"{SOURCE},{TARGET},speaker", "en,ja,who"),
+                     encoding="utf-8")
+    moved = attach_data(problem, str(other), copy_to=str(tmp_path / "copies"))
+
+    # 無い列は読み方に足さず, 表として読めて, 2 つの問いの候補が出る
+    assert reading_options(moved) is None
+    found = inspect_data(moved)
+    assert found is not None and found["overview"]["columns"] == 3
+    values = {item["id"]: item["values"] for item in found["suggestions"]}
+    names = ["en", "ja", "who"]
+    assert values[f"{PART}.target.column"] == names
+    assert values[TEXT_COLUMN] == names
+    messages = [item["message"] for item in found["findings"]
+                if item["id"] == f"{PART}.target.column"]
+    assert len(messages) == 1 and "候補は出せません" not in messages[0]
+
+    # 古い列は 2 つともエラーのままで, 書き出せない
+    errors = {item["id"]: item["message"] for item in check(moved)
+              if item["level"] == "error"}
+    assert set(errors) == {TEXT_COLUMN, f"{PART}.target.column"}
+    assert errors[TEXT_COLUMN].startswith(
+        f"{SOURCE} は使えるデータの列にありません"
+    )
+    assert errors[f"{PART}.target.column"].startswith(
+        f"{TARGET} は使えるデータの列にありません"
+    )
+    assert project_error(moved) is not None
+
+    # 候補で答え直すと, 文の入力に戻る
+    fixed = answer(answer(moved, f"{PART}.target.column", "ja"),
+                   TEXT_COLUMN, "en")
+    assert reading_options(fixed) == {"text_column": "en"}
+    assert project_error(fixed) is None
+
+
 def test_table_text_suggestions(tmp_path: Path) -> None:
     """
     正解が文の問題では, 目的変数と入力の文の列の候補に文字の列を出し, 列の
-    食い違いと漏れの疑いの確認が出ないことを確かめる関数
+    食い違いと漏れの疑いの確認が出ないことと, 概要の列の数に文として読んで
+    増えた列を数えないことを確かめる関数
 
     Parameters
     ----------
@@ -498,13 +591,19 @@ def test_table_text_suggestions(tmp_path: Path) -> None:
         (problem, [TARGET, "speaker"]),
     ]:
         found = inspect_data(data)
-        assert found is not None and found["overview"] is not None
+        assert found is not None and found["overview"]["columns"] == 3
         values = {item["id"]: item["values"]
                   for item in found["suggestions"]}
         assert values[f"{PART}.target.column"] == targets
         assert values[TEXT_COLUMN] == [SOURCE, "speaker"]
         ids = {item["id"] for item in found["findings"]}
         assert not ids & {"information.columns", "information.unknown"}
+
+    # 文のフォルダでは, ファイルの場所の列 (file) を候補にしない
+    folder = inspect_data(translate_problem(tmp_path / "folder"))
+    assert folder is not None
+    values = {item["id"]: item["values"] for item in folder["suggestions"]}
+    assert values[f"{PART}.target.column"] == [TARGET]
 
 
 @pytest.mark.parametrize("table", [False, True])

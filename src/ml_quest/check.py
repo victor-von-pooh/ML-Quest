@@ -20,7 +20,7 @@ from ml_quest.problem import (
     metric_recorded, upgrade_problem, version_message
 )
 from ml_quest.questions import (
-    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, COLLECTS, CONSUMERS,
+    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID, COLLECTS, CONSUMERS,
     COORDINATE_FRAMES,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, METHODS, METRICS,
@@ -921,8 +921,8 @@ def check_source(problem: dict) -> list[dict]:
 
 def check_text_column(problem: dict) -> list[dict]:
     """
-    入力の文の列が, 使えるデータの列にあり, 目的変数と同じ列でないかを
-    確かめる関数
+    表の 1 列を文として読む問題で, 入力の文の列と目的変数が, 使えるデータの
+    列にあり, 同じ列でないかを確かめる関数
 
     Parameters
     ----------
@@ -932,21 +932,26 @@ def check_text_column(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (表に無い列か, 目的変数と同じ列なら error)
+        確認 (表に無い列か, 2 つが同じ列なら error)
     """
-    # 使えるデータの列は, 正解が文の問題では問わない (データを入れたときに
-    # 決まる) ので, 問いが要るかを見ずに読む. 正解の文をそのまま入力に
-    # すると, 学ぶことが無い
+    # 列の予測の問題の目的変数は check_columns が確かめる
     found: list[dict] = []
-    column = active_value(problem, TEXT_COLUMN)
+    if not applies(problem, BY_ID[TEXT_COLUMN]):
+        return found
+
+    # 使えるデータの列は, 正解が文の問題では問わない (データを入れたときに
+    # 決まる) ので, 問いが要るかを見ずに読む
     columns = get_value(problem, "information.columns") or []
+    column = active_value(problem, TEXT_COLUMN)
     target = active_value(problem, f"{PART}.target.column")
-    if column and columns and column not in columns:
-        found.append(finding(
-            "error", TEXT_COLUMN,
-            f"{column} は使えるデータの列にありません"
-        ))
-    elif column and column == target:
+    for key, name in ((TEXT_COLUMN, column),
+                      (f"{PART}.target.column", target)):
+        if name and columns and name not in columns:
+            found.append(finding("error", key,
+                                 f"{name} は使えるデータの列にありません"))
+
+    # 正解の文をそのまま入力にすると, 学ぶことが無い
+    if not found and column and column == target:
         found.append(finding(
             "error", TEXT_COLUMN,
             f"入力の文の列と目的変数が、同じ列 {target} です。入力には、"

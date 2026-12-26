@@ -5209,10 +5209,18 @@ def text_data_lines(stages: dict) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        字下げした箇条の行 (正解の文の列, タスク, 正解の文の手順. 既製の
-        重みを元に学ぶなら, 入力の種類ごとの 1 件ごとの前処理も)
+        字下げした箇条の行 (正解の文の列, タスク, 正解の文の手順. 表の
+        1 列を文として読むなら, 先頭にその列も. 既製の重みを元に学ぶなら,
+        入力の種類ごとの 1 件ごとの前処理も)
     """
+    # 表の 1 列を文として読む設定は, レシピでなく読み込みに渡す
+    options = (stages["data"].get("source") or {}).get("options") or {}
+    column = options.get("text_column")
     lines = [
+        f"    - 入力の文の列 (読み込みの設定の `text_column`): `{column}`. "
+        "表の 1 行を 1 件の文として読む"
+    ] if column else []
+    lines += [
         f"    - 目的変数 (正解の文): `{stages['data']['target']}`, タスク: "
         "`none`",
         ("    - 正解の文の手順 (`target_steps`): `pretrained_tokenizer` で, "

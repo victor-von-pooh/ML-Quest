@@ -850,7 +850,9 @@ def reading_options(problem: dict) -> Any:
 
     入力の文の列に答えた表は, その列を文として読む. 答えは
     data.options に写さず, 読むたびに足す (正解の種類を変えて問いが
-    要らなくなったら, 表として読む設定に戻るように)
+    要らなくなったら, 表として読む設定に戻るように). 使えるデータの列に無い
+    答えも足さない (列の名前が違う表に入れ直したときに, 無い列を読もうとして
+    止まり, 答え直すための候補まで出せなくなるため)
 
     Parameters
     ----------
@@ -863,10 +865,14 @@ def reading_options(problem: dict) -> Any:
         data.options の値 (無ければ None). 入力の文の列に答えていれば,
         その列の名前を text_column に足した辞書
     """
-    # 手で崩した列の名前は足さない (確認がエラーにする)
+    # 手で崩した列の名前と, 表に無い列は足さない (確認がエラーにする)
     options = active_value(problem, "data.options")
     column = active_value(problem, TEXT_COLUMN)
-    if isinstance(column, str) and column:
+    columns = get_value(problem, "information.columns")
+    missing = isinstance(columns, list) and bool(columns) and (
+        column not in columns
+    )
+    if isinstance(column, str) and column and not missing:
         known = options if isinstance(options, dict) else {}
         options = {**known, "text_column": column}
 

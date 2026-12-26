@@ -5207,7 +5207,7 @@ def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
     now = (f"入れたデータは{INPUT_NAMES.get(content, content)}" if attached
            else "データは入れていません")
     # 入力を選ぶ前の人が, 対訳の表を持ち込めないと読まないように添える
-    table = ("表のファイルも、入れた後に、文として読む列を選んで使えます。"
+    table = ("表のファイルも、入れた後に文として読む列を選べば使えます。"
              if "text" in pair["inputs"] and not attached else "")
     reason = (key,
               f"出力の形が{OUTPUT_NAMES.get(str(output), output)}の雛形を"
