@@ -310,10 +310,14 @@ ROWS = (
      "answers": {}, "traits": ()},
     # 決まった形の数値の配列から, 正解の配列を当てる. 計算の結果をまねる
     # 代理モデルは「後の開発で使うもの」でも選ぶ. 正解が 1 つに決まらない
-    # 生成物は受けない (差の 2 乗で学ぶと, ありえる答えの平均になるため)
+    # 生成物は受けない (差の 2 乗で学ぶと, ありえる答えの平均になるため).
+    # 時系列や波形は, 決まった長さの 1 次元の配列として受ける. 材料の表は
+    # 受けない (CSV の表は配列の読み込みで読めず, 列ごとに単位の違う値を
+    # 1 つの平均と標準偏差で標準化すると, 数の小さい列が消えるため)
     *({"skeleton": "assembly", "role": "predict", "kind": "array",
        "keeps": ("answers", "scene", "foundation"), "materials": (material,),
-       "shapes": {"map": "array", "field": "array", "image": "array"},
+       "shapes": {"map": "array", "field": "array", "image": "array",
+                  "series": "array"},
        "clues": {"labels": "files", "simulation": "process"},
        "answers": {}, "traits": ()}
       for material in ("field", "signal")),
