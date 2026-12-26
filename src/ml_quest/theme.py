@@ -45,6 +45,8 @@ RATE_METRICS = tuple(dict.fromkeys(
      if row.get("range") == {"low": 0, "high": 1}]
     + [name for name, bounds in METRIC_EXTRA_RANGES.items()
        if bounds == {"low": 0, "high": 1}]
+    # 評価の守る線で使う割合 (問題の設定の指標の選択肢には無い)
+    + ["precision", "recall"]
 ))
 
 # 評価のバージョンに入れない項目 (名前を直しただけで, 測り直しを求めない
@@ -98,12 +100,33 @@ def metric_form(name: str) -> str:
     return form
 
 
+def without_blanks(content: dict) -> dict:
+    """
+    値の無い項目 (None, 空の文字, 空の辞書か並び) を除く関数
+
+    Parameters
+    ----------
+    content: dict
+        項目 (元は変えない. 値の中は見ない. 読み方の設定では None にも
+        意味があるため)
+
+    Returns
+    ----------
+    kept: dict
+        値のある項目
+    """
+    kept = {key: value for key, value in content.items()
+            if value is not None and value not in ("", {}, [])}
+
+    return kept
+
+
 def normalized_evaluation(evaluation: dict) -> dict:
     """
     評価の書き方の違いをそろえる関数
 
-    省いた種類を入れ, 守る線を名前の順に並べる. 同じ評価が, 書き方の
-    違いだけで別の評価にならないようにするため
+    省いた種類を入れ, 守る線を名前の順に並べ, 空の項目を除く. 同じ評価が,
+    書き方の違いだけで別の評価にならないようにするため
 
     Parameters
     ----------
@@ -115,10 +138,17 @@ def normalized_evaluation(evaluation: dict) -> dict:
     normalized: dict
         そろえた評価 (version は除く)
     """
-    # 主な項目と守る線に種類を入れる
+    # 空の項目を除く (データの中が全て空なら, データも除く)
     normalized = copy.deepcopy(evaluation)
     normalized.pop("version", None)
-    guards = normalized.get("guards") or []
+    if isinstance(normalized.get("data"), dict):
+        normalized["data"] = without_blanks(normalized["data"])
+    normalized = without_blanks(normalized)
+    normalized["metric"] = without_blanks(normalized["metric"])
+    guards = [without_blanks(guard)
+              for guard in normalized.get("guards") or []]
+
+    # 主な項目と守る線に種類を入れる
     for entry in [normalized["metric"], *guards]:
         entry["form"] = entry.get("form") or metric_form(entry["name"])
 
@@ -134,8 +164,8 @@ def evaluation_version(evaluation: dict) -> str:
     """
     評価のバージョン (中身の sha256) を返す関数
 
-    測る項目, 守る線, 測り方, データの場所と読み方のどれかを変えると
-    替わる. 名前を直しても替わらない. 同じ場所のデータの中身が変わった
+    測る項目, 守る線, 測り方, 測る条件, データの場所と読み方のどれかを変える
+    と替わる. 名前を直しても替わらない. 同じ場所のデータの中身が変わった
     ことは, 測った結果の data_version で見分ける (measurement.measured)
 
     Parameters
