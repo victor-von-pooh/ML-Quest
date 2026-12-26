@@ -640,6 +640,20 @@ def test_types_follow_form() -> None:
         apply_type(own, 0, "classification")
 
 
+def test_type_replaces_unfit_keeps() -> None:
+    """
+    手元に残したいものだけに答えた後で型を選ぶと, 合わない答えは型の役割の
+    ものに替わり, 合う答えは残る
+    """
+    for kept, left in (("scene", None), ("answers", ["answers"]),
+                       ("model", ["model"])):
+        problem = apply_type(shaped_problem(kept), 0, "classification")
+        assert get_value(problem, f"{PART}.keeps") == left
+        assert get_value(problem, ROLE) == "predict"
+        assert not [item for item in check(problem)
+                    if item["id"] in (ROLE, f"{PART}.keeps")]
+
+
 def test_second_part_settles_by_itself() -> None:
     """
     段に分けた問題では, 答えた段の役割だけが決まる
