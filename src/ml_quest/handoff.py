@@ -40,6 +40,10 @@ from ml_quest.requirements import required_features
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
 NO_ML = "機械学習を使わない問題は後続の段階に渡すものがありません"
 
+# 合う雛形の無い問題で, 後ろの段階が要らない理由の文 (段階の進みを出す
+# アプリがそのまま使う)
+OWN_NEEDS = "学習のコードを自分で用意する問題なので、この段階は必要ありません。"
+
 # 方策の守りの項目 (ML-Found の make_guards と safety_key に渡す答え)
 POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
                "safety_key", "approver"]
@@ -944,7 +948,8 @@ def stage_needs(
         data, model, train, infer ごとの {"needed": bool}. infer は学習を
         要するか training も持つ (どの作り方も学習するので, 機械学習を使う
         なら真. 機械学習を使わないなら偽). 合う雛形が無い問題は, 学習の
-        コードを自分で用意するので, どの段階も要らない
+        コードを自分で用意するので, どの段階も要らない. その理由の文を
+        reason に持つ
 
     Raises
     ----------
@@ -958,12 +963,15 @@ def stage_needs(
         problem = part_problem(problem, part)
     require_single(problem, "段階ごとの要否")
     use = get_value(problem, "ml.use")
-    if use is not True or is_own(problem):
+    own = use is True and is_own(problem)
+    if use is not True or own:
         needed = use is None
         needs: dict[str, dict] = {
             "data": {"needed": needed}, "model": {"needed": needed},
             "train": {"needed": needed},
             "infer": {"needed": needed, "training": needed}}
+        for need in needs.values() if own else ():
+            need["reason"] = OWN_NEEDS
         return needs
 
     # 方策と異常の検知の距離で要らない段階

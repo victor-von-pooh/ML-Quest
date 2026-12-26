@@ -188,7 +188,9 @@ def test_unique_problem_has_no_code(name: str, tmp_path: Path) -> None:
     assert "合う雛形が無い" in str(project_error(problem))
     assert project_finding(problem) is None
     assert skeleton_type(problem) is None
-    assert not any(item["needed"] for item in stage_needs(problem).values())
+    needs = stage_needs(problem).values()
+    assert not any(item["needed"] for item in needs)
+    assert all("自分で用意する" in item["reason"] for item in needs)
     with pytest.raises(ValueError, match="合う雛形が無い"):
         make_project(problem, tmp_path / "project")
     assert not (tmp_path / "project").exists()
