@@ -13,8 +13,8 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,
-    is_own_part, linked_columns, links_columns, links_of, part_key,
-    part_name, part_outputs, part_problem, parts_of, passes_any
+    is_own_part, linked_columns, links_of, part_key, part_name,
+    part_outputs, part_problem, parts_of, passes_any
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
@@ -4063,13 +4063,17 @@ def chain_findings(problem: dict) -> list[dict]:
     ]
     for index in range(count - 1):
         projected = part_problem(problem, index)
-        if free and names[index] not in linked:
-            if names[index] not in taken and not part_outputs(problem, index):
+        own = is_own_part(problem, index)
+        if own or (free and names[index] not in linked):
+            if names[index] not in linked | taken and not part_outputs(
+                problem, index
+            ):
                 found.append(finding(
                     "warning", f"ml.parts.{index + 1}.uses",
                     f"「{names[index]}」の段で作ったものを、ほかのどの段も"
-                    "受け取っていません。使う段の「ほかの段から何を受け取り"
-                    "ますか」で選んでください。"
+                    "受け取っていません。使う段があれば、その段の「ほかの段"
+                    f"から何を受け取りますか」で「{names[index]}」を選んで"
+                    "ください。"
                 ))
             continue
         if not is_column_part(projected):
@@ -4184,18 +4188,14 @@ def link_findings(
     found: list[dict]
         確認の並び
     """
-    # つなぎが無い段は前の段と切れている (ほかの段から受け取るものに答えた
-    # 段を除く)
+    # つなぎが無い段は前の段と切れている. 段の間で何でも渡せる問題では,
+    # 何も受け取らずに渡すだけの段 (教師や評価器を作る段) もあるので, 作った
+    # ものを使う段が無いことだけを chain_findings が伝える
     key = f"ml.parts.{index}.from"
     name = names[index]
     links = links_of(problem, index, "from")
-    if not links and links_of(problem, index, "uses"):
+    if not links and passes_any(problem):
         return []
-    if not links_columns(problem, index):
-        found = [finding("error", f"ml.parts.{index}.uses",
-                         f"「{name}」の段: ほかの段から何を受け取るかを"
-                         "答えてください。")]
-        return found
     if not links:
         found = [finding("error", key,
                          f"「{name}」の段: 前の段の出力のどれを入力に使うか"

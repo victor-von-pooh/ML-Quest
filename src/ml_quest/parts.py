@@ -389,10 +389,10 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
     ----------
     links: list[dict]
         辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合う雛形の
-        無い段は前の段の列を入れる列が無いので, from は残っていても空
+        無い段は前の段の出力を入れる列が無いので, from は残っていても空
         (雛形に戻せば読む)
     """
-    # 雛形を選び直したときに答えが戻るよう, 答えは消さずに読まない
+    # 読まない答えも消さずに残し, 雛形を選び直せば戻る形
     part = parts_of(problem)[index]
     given = part.get(name) if isinstance(part, dict) else None
     if not isinstance(given, list) or (
@@ -418,8 +418,9 @@ def links_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     linked: bool
-        2 段目からの段で, 何でも渡せる問題なら, 雛形があり, 前の段に出力の
-        列があるか, つなぎの答えが残っている段だけ
+        つなぎを問うなら真. 対象は 2 段目からの段. 何でも渡せる問題では,
+        そのうち雛形があり, 前の段に出力の列があるか, つなぎの答えが残って
+        いる段に限る
     """
     # 雛形の無い段は列でなく, 受け取るもの (uses) で答える. 前の段を替えて
     # 合わなくなったつなぎは, 直せるように問い続ける

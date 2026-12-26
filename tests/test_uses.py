@@ -69,6 +69,27 @@ def link_ids(problem: dict) -> dict:
     return required
 
 
+def asked_links(problem: dict) -> list[str]:
+    """
+    段のつなぎの問いのうち, 流れで聞くものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    keys: list[str]
+        必須か流れで聞く, まだ答えていない問いの識別子
+    """
+    keys = [item["id"] for item in questions(problem)
+            if item["kind"] in ("links", "uses") and not item["answered"]
+            and (item["required"] or item["ask"])]
+
+    return keys
+
+
 def errors_of(problem: dict) -> list[str]:
     """
     確認の error の場所を返す関数
@@ -103,17 +124,17 @@ def test_own_parts_pass_representation() -> None:
     problem = stepped_problem()
     assert get_value(problem, "ml.parts.0.role") == OWN
     assert link_ids(problem) == {"ml.parts.0.uses": False,
-                                 "ml.parts.1.uses": True}
-    assert errors_of(problem) == ["ml.parts.1.uses"]
+                                 "ml.parts.1.uses": False}
+    assert asked_links(problem) == ["ml.parts.1.uses"]
 
     problem = answer(problem, "ml.parts.1.uses", USES)
-    assert errors_of(problem) == []
+    assert asked_links(problem) == [] and errors_of(problem) == []
     assert project_finding(problem, part=1) is None
     lines = describe(problem)
     assert (f"「{SECOND}」の段が受け取るもの: 「{FIRST}」の段の表現 "
             "(固定して入力に)。") in lines
 
-    # 推論の段階は, 雛形の無い段を除いて見分けられる
+    # 推論の段階が, 雛形の無い段を見分けて除くための値
     chain = chain_of(problem)
     assert [item["own"] for item in chain["parts"]] == [True, True]
     assert chain["parts"][1]["uses"] == USES
@@ -149,9 +170,11 @@ def test_template_part_can_use_own_part() -> None:
                            UNIQUE["文から建物の図面"]):
         problem = answer(problem, f"ml.parts.2.{name}", [value])
     assert link_ids(problem) == {
-        "ml.parts.0.uses": False, "ml.parts.1.from": True,
-        "ml.parts.1.uses": False, "ml.parts.2.uses": True
+        "ml.parts.0.uses": False, "ml.parts.1.from": False,
+        "ml.parts.1.uses": False, "ml.parts.2.uses": False
     }
+    # 列をつないだ段には聞かない
+    assert asked_links(problem) == ["ml.parts.2.uses"]
     problem = answer(problem, "ml.parts.1.uses",
                      [{"part": "説明文", "gives": "data"}])
     found = [item for item in check(problem)
@@ -206,8 +229,8 @@ def test_unknown_part_is_an_error() -> None:
 
 def last_own_problem() -> dict:
     """
-    傘の問題の後ろに, 列のつなぎに先に答えてから, 合う雛形の無い段に
-    決まった段を足した問題の設定を作る関数
+    傘の問題に 3 段目を足し, 列のつなぎに答えた後で合う雛形の無い段に決めた
+    問題の設定を作る関数
 
     Parameters
     ----------
@@ -216,7 +239,7 @@ def last_own_problem() -> dict:
     Returns
     ----------
     problem: dict
-        3 段目の受け取るもの (uses) の他は必須の問いに答えた問題の設定
+        必須の問いに答えた問題の設定 (3 段目の受け取るものは空)
     """
     # 画面の問いの並びは, 段の名前, つなぎ, 部品の順
     problem = add_part(umbrella_problem(), "説明文")
@@ -238,11 +261,12 @@ def last_own_problem() -> dict:
 
 def test_columns_answered_first_do_not_block() -> None:
     """
-    列のつなぎに先に答えた段が合う雛形の無い段に決まっても, 受け取るものに
-    答えれば先へ進める. つなぎの答えは消さず, 要約と受け渡しには出さない
+    列のつなぎに先に答えた段が合う雛形の無い段に決まっても, 先へ進める.
+    つなぎの答えは消さず, 要約と受け渡しには出さない
     """
     problem = last_own_problem()
-    assert errors_of(problem) == ["ml.parts.2.uses"]
+    assert errors_of(problem) == []
+    assert asked_links(problem) == ["ml.parts.2.uses"]
     problem = answer(problem, "ml.parts.2.uses",
                      [{"part": "傘", "gives": "output"}])
     assert errors_of(problem) == []
@@ -260,13 +284,13 @@ def test_own_part_has_no_output_columns() -> None:
     original = umbrella_problem()
     problem = answer(original, "ml.parts.0.role", OWN)
     assert part_outputs(problem, 0) == []
-    assert link_ids(problem)["ml.parts.1.from"] is True
+    assert "ml.parts.1.from" in link_ids(problem)
     assert "ml.parts.1.from" in errors_of(problem)
+    assert "ml.parts.0.role" not in errors_of(problem)
 
     # つなぎを消せば, 受け取るもので答える
     problem = answer(problem, "ml.parts.1.from", None)
-    assert link_ids(problem) == {"ml.parts.0.uses": False,
-                                 "ml.parts.1.uses": True}
+    assert asked_links(problem) == ["ml.parts.1.uses"]
 
     # 雛形に戻せば元の答えに戻る
     back = answer(answer(original, "ml.parts.0.role", OWN),
@@ -276,7 +300,7 @@ def test_own_part_has_no_output_columns() -> None:
 
 def test_linked_part_is_still_checked() -> None:
     """
-    ほかの段が受け取るもので使う段も, 列をつないでいれば列の確認を続ける
+    ほかの段が受け取る先に選んだ段も, 列をつないでいれば列の確認を続ける
     """
     problem = umbrella_problem()
     set_value(problem, "ml.parts.0.horizon_mode", "range")
@@ -296,6 +320,56 @@ def test_unused_part_is_told() -> None:
     found = [item for item in check(problem)
              if "「説明文」の段で作ったもの" in item["message"]]
     assert [item["level"] for item in found] == ["warning"]
+
+
+def test_used_part_is_not_told() -> None:
+    """
+    雛形のある段の作ったものを, 合う雛形の無い段が受け取れば, 出力の列に
+    つないでいないことも役割も伝えない. 列を予測しない段でも同じ
+    """
+    problem = answer(last_own_problem(), "ml.parts.2.uses",
+                     [{"part": "傘", "gives": "output"}])
+    keys = [item["id"] for item in check(problem)
+            if item["level"] in ("error", "warning")]
+    assert not {"ml.parts.1.role", "ml.parts.1.target",
+                "ml.parts.2.uses", "ml.parts.3.uses"} & set(keys)
+
+    # 効果の見積もりは出力の列を持たない
+    problem = answer(problem, "ml.parts.1.from", None)
+    for key, value in {"role": "effect", "output": "effect"}.items():
+        set_value(problem, f"ml.parts.1.{key}", value)
+    set_value(problem, "ml.parts.1.target", {"source": "intervention"})
+    found = [item["message"] for item in check(problem)]
+    assert not any("前の段に置けるのは" in text for text in found)
+    assert not any("「傘」の段で作ったもの" in text for text in found)
+    problem = answer(problem, "ml.parts.2.uses", None)
+    found = [item["message"] for item in check(problem)]
+    assert any("「傘」の段で作ったもの" in text for text in found)
+
+
+def test_part_that_only_gives_is_allowed() -> None:
+    """
+    何も受け取らずに渡すだけの段 (教師を作る段など) を 2 段目に置ける
+    """
+    problem = answer(add_part(last_own_problem(), "まとめ"),
+                     "ml.parts.3.uses", [{"part": "説明文", "gives": "model"}])
+    assert "ml.parts.2.uses" not in errors_of(problem)
+    assert not any("「説明文」の段で作ったもの" in item["message"]
+                   for item in check(problem))
+
+
+def test_own_words_are_inlined() -> None:
+    """
+    自分の言葉で書いた受け取るものは, 末尾の「。」を外して要約に入れ, 名前の
+    前後の空白は受け渡しで除く
+    """
+    problem = stepped_problem()
+    set_value(problem, "ml.parts.1.uses",
+              [{"part": f" {FIRST} ", "gives": "話者ごとの統計量。",
+                "how": "正規化に使う。"}])
+    assert any("話者ごとの統計量 (正規化に使う)" in line
+               for line in describe(problem))
+    assert chain_of(problem)["parts"][1]["uses"][0]["part"] == FIRST
 
 
 def test_part_name_spaces_are_unified() -> None:

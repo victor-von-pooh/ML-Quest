@@ -1592,25 +1592,27 @@ def link_items(problem: dict, index: int) -> list[dict]:
     ----------
     items: list[dict]
         前の段の出力の列とのつなぎと, ほかの段から受け取るもの (parts は
-        選べる段の名前) の問い. 2 段目からはどちらかに答える必要があり,
-        1 段目の受け取るものは任意
+        選べる段の名前) の問い. つなぎは, 列だけを渡せる問題では必須
     """
-    # 列とのつなぎを問う段では, 受け取るものは任意
+    # 何でも渡せる問題では, 何も受け取らずに渡すだけの段もあるので任意に
+    # し, 2 段目からは流れで聞く (列をつないだ段には聞かない)
     items = []
-    linked = links_columns(problem, index)
-    if linked:
+    free = passes_any(problem)
+    joined = False
+    if links_columns(problem, index):
         links = part_item(PART_LINKS_QUESTION, index, problem)
         links["choices"] = link_choices(problem, index)
+        links["required"] = not free
+        links["ask"] = free
         items.append(links)
-    if passes_any(problem):
+        joined = links["answered"]
+    if free:
         uses = part_item(PART_USES_QUESTION, index, problem)
         uses["parts"] = [part_name(problem, other)
                          for other in range(len(parts_of(problem)))
                          if other != index]
-        uses["required"] = index > 0 and not linked
+        uses["ask"] = index > 0 and not joined
         items.append(uses)
-        if linked and uses["answered"]:
-            links["required"] = False
 
     return items
 
