@@ -20,7 +20,9 @@ from ml_quest import (
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
-from ml_quest.compose_role import FIT_HINT, STOP_HINT, unfit_sentence
+from ml_quest.compose_role import (
+    FIT_HINT, RESIZE_HINT, STOP_HINT, unfit_sentence
+)
 from ml_quest.content_shapes import content_shapes
 
 # 式で使うものの問い
@@ -354,7 +356,7 @@ W: モデル s -> s と同じ, 複素数
     start = recipe_from(problem)
     note = "".join(start["notes"])
     assert "入れたデータの 1 件の形から決めて" in note
-    assert "変えた後の大きさを数で書いて、書き出し直してください。" in note
+    assert note.endswith(RESIZE_HINT)
 
 
 @pytest.mark.parametrize(("row", "shape"), [

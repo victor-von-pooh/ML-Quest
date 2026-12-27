@@ -10,8 +10,8 @@ from ml_quest.check import (
 )
 from ml_quest.compose_names import TARGET_NAME
 from ml_quest.compose_role import (
-    data_columns, data_traits, is_composed, paired_names, read_composed,
-    takes_all_rows, used_data
+    RESIZE_HINT, data_columns, data_traits, is_composed, paired_names,
+    read_composed, takes_all_rows, used_data
 )
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
@@ -143,9 +143,7 @@ COMPOSE_WHOLE_NOTE = (
     "習用と検証用に分けません。"
 )
 COMPOSE_SHAPE_NOTE = (
-    "モデルの大きさは、入れたデータの 1 件の形から決めてあります。前処理で形を変"
-    "えるなら、問題の設定で、モデルの行に、変えた後の大きさを数で書いて、書き出"
-    "し直してください。"
+    "モデルの大きさは、入れたデータの 1 件の形から決めてあります。" + RESIZE_HINT
 )
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
