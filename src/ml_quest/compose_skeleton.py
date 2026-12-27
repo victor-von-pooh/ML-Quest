@@ -35,8 +35,11 @@ COMPOSE_DATASET = "outputs/dataset"
 SEARCH_RATE = 0.02
 MODEL_RATE = 0.001
 
-# 更新の回数の目安と, データが無いときの 1 エポックの更新の回数. データがあ
-# るときは, 件数から同じくらいの回数になるエポック数にする
+# 更新の回数の目安 (求める値だけの課題と, モデルのある課題) と, データが無い
+# ときの 1 エポックの更新の回数. データがあるときは, 件数から同じくらいの回数
+# になるエポック数にする. 求める値だけの課題は 1 回の更新が軽いので, 守る条件
+# の重みが大きくても届くように長くする
+SEARCH_UPDATES = 6000
 UPDATES = 3000
 STEPS = 20
 
@@ -811,7 +814,7 @@ def compose_yaml(title: str, part: Any) -> str:
     return text
 
 
-def epoch_count(rows: Optional[int]) -> int:
+def epoch_count(rows: Optional[int], updates: int = UPDATES) -> int:
     """
     データを使う学習の, エポック数を件数から決める関数
 
@@ -819,15 +822,17 @@ def epoch_count(rows: Optional[int]) -> int:
     ----------
     rows: Optional[int]
         入れたデータの件数 (分からなければ None)
+    updates: int = UPDATES
+        更新の回数の目安
 
     Returns
     ----------
     epochs: int
-        更新の回数が UPDATES ほどになるエポック数
+        更新の回数が updates ほどになるエポック数
     """
     batches = math.ceil((rows or 1000) * TRAIN_RATIO / BATCH_SIZE)
     least, most = EPOCH_LIMITS
-    epochs = min(max(math.ceil(UPDATES / batches), least), most)
+    epochs = min(max(math.ceil(updates / batches), least), most)
 
     return epochs
 
@@ -881,6 +886,7 @@ def compose_text(
             "names": data_names(problem, names)
         })
     )
+    updates = UPDATES if rows else SEARCH_UPDATES
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
@@ -889,7 +895,7 @@ def compose_text(
             "  device: cpu\n"
         ),
         lr=MODEL_RATE if rows else SEARCH_RATE,
-        epochs=epoch_count(count) if names else UPDATES // STEPS,
+        epochs=epoch_count(count, updates) if names else updates // STEPS,
         length="学習用のデータを 1 回使い切るまでが 1 エポック" if names
         else "更新の回数は epochs × compose.steps",
         compose=compose_yaml("compose", compose_config(reading)),

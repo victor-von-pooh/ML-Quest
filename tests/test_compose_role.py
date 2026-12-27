@@ -236,6 +236,25 @@ def test_readme_tells_what_to_change() -> None:
     assert "無作為に試した解に負けたら" not in heat
 
 
+def test_search_runs_longer(tmp_path: Path) -> None:
+    """
+    求める値だけの課題は, モデルのある課題より学習率を大きく, 更新の回数を多
+    くする (1 回の更新が軽く, 短いと条件の重みが大きいときに届かないため)
+    """
+    configs = []
+    for name in ("layout", "heat"):
+        make_project(composed(name), tmp_path / name)
+        configs.append(yaml.safe_load(
+            (tmp_path / name / "configs/default/train.yaml")
+            .read_text(encoding="utf-8")
+        ))
+    layout, heat = configs
+    assert layout["trainer"]["epochs"] > heat["trainer"]["epochs"]
+    assert layout["compose"]["steps"] == heat["compose"]["steps"]
+    rates = [item["optimizer"]["params"]["lr"] for item in configs]
+    assert rates[0] > rates[1]
+
+
 def test_model_files_ignore_case() -> None:
     """
     大文字と小文字だけが違うモデルも, 定義のファイルを分ける (同じファイルと
