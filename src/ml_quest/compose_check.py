@@ -466,15 +466,16 @@ def check_models(checker: Checker) -> None:
             others = [item for item in reading.models if item != name]
             add_fault(
                 reading, "names", name,
-                f"追いかける相手 {leader} というモデルがありません。モデルの"
-                f"名前: {'、'.join(others) or 'ありません'}。"
+                f"追いかける相手のモデル {leader} がありません。" + (
+                    f"使えるモデル: {'、'.join(others)}。" if others else ""
+                )
             )
         sources = [
             item.get("source") or item.get("like")
             for part in ("inputs", "outputs")
             for item in network.get(part, {}).values()
         ]
-        for source in sources:
+        for source in dict.fromkeys(sources):
             if source is None:
                 continue
             if source in checker.names and source not in reading.models:
@@ -484,10 +485,11 @@ def check_models(checker: Checker) -> None:
                               if item not in reading.models]
             add_fault(
                 reading, "names", name,
-                f"{source} という名前がありません。"
-                + ("近い名前" if near else "使える名前")
-                + f": {'、'.join(usable) or 'ありません'}。大きさだけで決める"
-                f"なら「{name}: モデル 16 -> 2」と書き、{name}(…) と呼びます。"
+                f"{source} という名前がありません。" + (
+                    f"{'近い' if near else '使える'}名前: "
+                    f"{'、'.join(usable)}。" if usable else ""
+                ) + "名前の代わりに「16」や「3 x 64 x 64」のように大きさだけを書"
+                f"くと、{name}(…) の形で、どの値でも渡せます。"
             )
 
 
@@ -511,18 +513,25 @@ def check_formulas(checker: Checker) -> None:
             message = checker.formula_message(text, mixed=mixed)
             if not message:
                 continue
-            example = "" if mixed else split_rows(checker, name, text)
-            if example:
+            weight = item.get("weight", 1)
+            rows = [] if mixed else split_rows(checker, text)
+            if rows:
                 message = "条件は、1 行に 1 つずつ書いてください。"
             else:
                 shown = reading.lines[(place, name)][1]
                 fixed = like_written(repaired(checker, text, mixed=mixed),
                                      shown)
                 message = short_message(message, fixed)
-                weight = item.get("weight", 1)
-                example = "" if not fixed else f"{name}: " + (
-                    f"{weight} * ({fixed})" if weight != 1 else fixed
-                )
+                rows = [fixed] if fixed else []
+            whole = [
+                titled(reading, place, name, f"{weight} * ({row})"
+                       if weight != 1 else row, count)
+                for count, row in enumerate(rows, 1)
+            ]
+            example = "".join(whole) if len(whole) < 2 else (
+                "と".join(f"「{row}」" for row in whole)
+                + f"の {len(whole)} 行"
+            )
             add_fault(reading, place, name, message, example)
 
     # 大きくしたいと書いたのに, 小さくする式
@@ -543,10 +552,45 @@ def check_formulas(checker: Checker) -> None:
                 reading, "terms", name,
                 "この欄に書いた式は、小さくします。大きくしたいものは、式の前に "
                 "- を付けてください。",
-                f"{name}: -" + like_written(
+                titled(reading, "terms", name, "-" + like_written(
                     whole, reading.lines[("terms", name)][1]
-                )
+                ))
             )
+
+
+def titled(
+    reading: Reading, place: str, name: str, formula: str, count: int = 1
+) -> str:
+    """
+    式だけを替えた行を, 書いた名前のまま作る関数
+
+    「識別 (C だけ)」や「半径 (大きいほど良い)」の括弧を落とすと, 直した行を
+    写したときに, 動かすものや向きが黙って変わる
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    place: str
+        欄の名前 (terms か measures)
+    name: str
+        式の名前
+    formula: str
+        替えた式
+    count: int = 1
+        1 行を分けたときの何行目か (2 行目からは, 名前に番号を付ける)
+
+    Returns
+    ----------
+    line: str
+        直した行 (名前を書いていない行なら, 式だけ)
+    """
+    title, *rest = split_outside(reading.lines[(place, name)][1], ":：", 1)
+    if count > 1:
+        title = title.replace(name, f"{name} {count}", 1)
+    line = f"{title}: {formula}" if rest else formula
+
+    return line
 
 
 def check_learned(reading: Reading) -> None:

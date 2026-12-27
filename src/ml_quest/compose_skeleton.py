@@ -1029,7 +1029,7 @@ def compose_readme(problem: dict) -> str:
 
     # 書いた行をそのまま
     titles = dict(zip(FIELDS, ("式で使うもの", "小さくするものと, 守る条件",
-                               "結果を確かめる値")))
+                               "結果の確認に使う値")))
     lines += ["", "## 書いた式", ""]
     for field, title in titles.items():
         written = active_value(problem, COMPOSE_KEYS[field])
@@ -1079,8 +1079,8 @@ def step_lines(rows: dict, names: list[str]) -> list[str]:
                            if "spec" in row)
         steps.append(
             f"**モデル** (ML-ModelControl. 任意): {places} の標準の定義で学習す"
-            "る. 無ければ, 初めて学習するときに書く. 手でも, モデルの作成の段"
-            "階でも直せる"
+            "る. 定義が無ければ, 初めて学習するときに自動で書く. 定義は, 手で"
+            "もモデルの作成の段階でも直せる"
         )
     steps.append("**学習・評価** (ML-Found): `python train.py`. 出力先を作る前"
                  "に全ての式を 1 回計算し, 直す所があれば, その式の名前と直し方"
@@ -1138,7 +1138,7 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
              "まの答えは使えないので, 学習の終わりに表示する `worst` を先に確"
              "かめる"]
     if reading.measures:
-        lines.append("- `measures`: 結果を確かめる値. 既知の値を書いた行は, "
+        lines.append("- `measures`: 結果の確認に使う値. 既知の値を書いた行は, "
                      "その値 (`_known`) も並ぶ. 課題が解けたかは, まずここを"
                      "見る")
     if reading.unknowns:
@@ -1151,6 +1151,13 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
                      "デルが学んだ値の図")
     if reading.loops:
         lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
+
+    # 図のファイルの名前は英数字だけなので, 日本語の名前は番号に替わる
+    drawn = [*reading.states, *(reading.models if reading.places else ())]
+    if not all(name.isascii() for name in drawn):
+        lines.append("- 日本語の名前の図は, `path_2` や `field_1_0` のように名"
+                     "前を番号に替えて保存する. 元の名前は, 図の説明と列の名前"
+                     "に残る")
 
     lines += ["", "結果が良すぎるときは, 守る条件の書き忘れを疑う (例: 腕が 1 歩"
               "で障害物を飛び越えていて, ぶつからないことになっている)."]
@@ -1186,9 +1193,9 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
         lines.append("- 範囲から引く点の数: `compose.points`. 細かい変化を捉え"
                      "られないなら増やす")
     if rows:
-        lines.append("- モデルの形: `networks` に書いた場所の定義 "
-                     "(`models/`). 定義を消してから `networks` の `width` と "
-                     "`depth` を足すか変えると, 次の学習で書き直す")
+        lines.append("- モデルの形: `models/` の定義 (場所は `networks` の "
+                     "`spec`). 定義を消し, `networks` の `width` と `depth` を"
+                     "足すか変えると, 次の学習で定義を書き直す")
     if reading.unknowns:
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")

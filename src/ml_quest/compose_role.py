@@ -127,8 +127,10 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     hint = "" if get_value(problem, "data.source") else DATA_HINT
     faults = [
         (COMPOSE_KEYS[fault.field], fault.sentence + (
-            hint if re.search("という名前がありません。(?:近い|使える)名前",
-                              fault.message) else ""
+            hint if re.search(
+                "という名前がありません。(?:(?:近い|使える)名前|名前の代わり|$)",
+                fault.message
+            ) else ""
         )) for fault in reading.faults
         if active_value(problem, COMPOSE_KEYS[fault.field])
     ]
@@ -202,12 +204,14 @@ def compose_texts(problem: dict) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        要約の文 (小さくするもの, 守る条件, 結果を確かめる値, 学習のコード.
+        要約の文 (小さくするもの, 守る条件, 結果の確認に使う値, 学習のコ
+        ード.
         答えていないものは無し)
     """
     reading = read_composed(problem)
     parts: dict[str, list[str]] = {
-        "小さくするもの": [], "守る条件": [], "結果を確かめる値": []
+        "小さくするもの": [], "守る条件": [],
+        "結果の確認に使う値": []
     }
     for name, item in reading.terms.items():
         try:
@@ -220,7 +224,7 @@ def compose_texts(problem: dict) -> list[str]:
         parts["守る条件" if relation else "小さくするもの"].append(
             f"「{reading.lines['terms', name][1]}」"
         )
-    parts["結果を確かめる値"] = [
+    parts["結果の確認に使う値"] = [
         f"「{reading.lines['measures', name][1]}」"
         for name in reading.measures
     ]

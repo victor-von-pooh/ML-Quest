@@ -6,7 +6,9 @@ import math
 import re
 from typing import Callable, Iterable, Mapping, Optional, Union
 
-from ml_quest.compose_lines import NAME, Reading, arithmetic, number_of
+from ml_quest.compose_lines import (
+    NAME, PORT_KINDS, Reading, arithmetic, number_of, plain_line
+)
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula
 
@@ -1194,14 +1196,18 @@ def model_example(
     example: str
         モデルの行 (「->」の右は, 書いたまま)
     """
+    # 「波形」などの種類も, 書いたまま残す
+    kinds = {kind: word for word, kind in reversed(PORT_KINDS.items())}
     pieces = []
     for port in ports.values():
         size = size_text(port["shape"]) if "shape" in port else ""
-        pieces.append(" ".join(filter(None, (port.get("source"), size))))
+        pieces.append(" ".join(filter(None, (
+            kinds.get(port.get("kind")), port.get("source"), size
+        ))))
     left = ", ".join(pieces)
     if len(pieces) > 1 and not reading.models[name].get("inputs"):
         left = f"({left})"
-    shown = reading.lines[("names", name)][1].replace("→", "->")
+    shown = plain_line(reading.lines[("names", name)][1]).replace("=>", "->")
     example = f"{name}: モデル {left} ->{shown.partition('->')[2]}"
 
     return example

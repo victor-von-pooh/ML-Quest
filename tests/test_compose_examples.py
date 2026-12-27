@@ -1,0 +1,210 @@
+"""
+役割「式で組み立てる」の直した行の例が, 書いた物を落とさず, 写せば読めるこ
+とを確認するテスト
+"""
+
+import re
+from typing import Iterator, Optional
+
+import pytest
+
+from composed import FORMULAS
+from ml_quest.compose import compose_config, read_compose
+from ml_quest.compose_hints import lost_words
+from ml_quest.compose_lines import Fault
+
+# データの名前を使う課題の, 名前から 1 件の形
+SHAPES: dict[str, dict[str, Optional[list]]] = {
+    "squeeze": {"image": [1, 28, 28]},
+    "inverse": {"場所": None, "時刻": None, "温度": None},
+    "stores": {"横": None, "縦": None, "量": None},
+}
+
+# 上の見本に無い書き方 (種類の言葉, 対数, 名前を並べた行, 式ごとに動かすもの)
+OTHERS = ("""
+z = normal(64, 1, 8)
+G: モデル 波形 1 x 8 -> 2, 幅 64, 深さ 2
+C: モデル 2 -> 1, 固定
+a, b: 求める 3 x 2, 1e-3..10, 対数, 始め 0.5
+""", """
+生成 (G だけ): 0.5 * mean(C(G(z))^2)
+値 (a、b だけ): sum(a * b)
+下限: a >= 0.1
+""", "差 (小さいほど良い、最良 0): abs(sum(a) - sum(b))")
+
+# 例の中で, 書いた数か名前をほかのものに替えてよいと, 文で伝える所
+SWAPS = ("名前に使えません", "繰り返す回数「", "1 件の大きさは")
+
+
+def broken_rows(row: str) -> Iterator[str]:
+    """
+    1 行の語と記号を 1 つずつ壊した行を返す関数
+
+    Parameters
+    ----------
+    row: str
+        読める行
+
+    Returns
+    ----------
+    broken: Iterator[str]
+        語か記号を消した行と 2 回書いた行. 語なら, 前に 3 を付けた行や, 別
+        の語に替えた行なども含む
+    """
+    pieces = re.finditer(
+        r"\d+\.?\d*(?:e-?\d+)?|[^\W\d]\w*|\.\.|->|>=|[^\s\w]", row
+    )
+    for piece in pieces:
+        word = piece.group()
+        head, tail = row[:piece.start()], row[piece.end():]
+        others = (f"{word}, {word}", f"3{word}", f"2 {word}", f"{word}(3)",
+                  "xyz", "7") if re.match(r"\w", word) else ("/",)
+        for changed in ("", f"{word} {word}", *others):
+            yield f"{head}{changed}{tail}"
+
+
+def reread(
+    name: str, texts: list[list[str]], fault: Fault
+) -> list[Fault]:
+    """
+    直した行の例を写して, もう一度読む関数
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    texts: list[list[str]]
+        3 つの欄の行
+    fault: Fault
+        例のある直す所
+
+    Returns
+    ----------
+    faults: list[Fault]
+        写した行に残る直す所
+    """
+    place = ("names", "terms", "measures").index(fault.field)
+    fixed = [list(rows) for rows in texts]
+    fixed[place][fault.line - 1:fault.line] = (
+        re.findall("「(.+?)」", fault.example)
+        if fault.example.startswith("「") else [fault.example]
+    )
+    faults = [
+        item for item in read_compose(
+            *("\n".join(rows) for rows in fixed), SHAPES.get(name)
+        ).faults if (item.field, item.line) == (fault.field, fault.line)
+    ]
+
+    return faults
+
+
+@pytest.mark.parametrize("name", [*FORMULAS, "others"])
+def test_example_keeps_everything_written(name: str) -> None:
+    """
+    読めない行に出す例は, 書いた名前と数を全て残す. 例はそのまま写されるの
+    で, 1 つでも消えると, 黙って別の課題になる. 写した行は, 読めない行にも,
+    また同じ例の出る行にもならない
+    """
+    texts = [text.strip().split("\n")
+             for text in {**FORMULAS, "others": OTHERS}[name]]
+    assert read_compose(*("\n".join(rows) for rows in texts),
+                        SHAPES.get(name)).faults == []
+    count = 0
+    for place, row in ((place, row) for place in range(3)
+                       for row in range(len(texts[place]))):
+        for broken in dict.fromkeys(broken_rows(texts[place][row])):
+            tried = [list(rows) for rows in texts]
+            tried[place][row] = broken
+            for fault in read_compose(
+                *("\n".join(rows) for rows in tried), SHAPES.get(name)
+            ).faults:
+                if not fault.example:
+                    continue
+                count += 1
+                lost = lost_words(fault.text, fault.example)
+                assert not lost or any(
+                    words in fault.message for words in SWAPS
+                ), fault.sentence
+                for left in reread(name, tried, fault):
+                    assert "を読めません" not in left.message, fault.sentence
+                    assert "は読めません" not in left.message, fault.sentence
+                    assert left.example != fault.example, fault.sentence
+    assert count
+
+
+@pytest.mark.parametrize(("row", "words", "example"), [
+    # 読めない入力を除いた例を出すと, 写したときに入力が 1 つ消える
+    ("u: モデル 3x, t -> 1", "受け取るもの「3x」を読めません。", ""),
+    ("u: モデル x ->", "「->」の後に、出すものの大きさがありません。",
+     "u: モデル x -> 1"),
+    ("u: モデル x 1", "「受け取るもの -> 出すものの大きさ」の形で",
+     "u: モデル x -> 1"),
+    ("u: モデル x -> 1, 層 3", "「層 3」を読めません。層の数は「深さ」",
+     "u: モデル x -> 1, 深さ 3"),
+    ("u: モデル x -> 1, width 64", "途中の層の大きさは「幅」",
+     "u: モデル x -> 1, 幅 64"),
+    ("for i in range(3)", "for 文は書けません。繰り返しは、「pos: 100 回, ", ""),
+    ("for i in range(3):", "for 文は書けません。繰り返しは、「pos: 100 回, ",
+     ""),
+    ("x, for: 0..1", "for は、式の中では名前に使えません。", "x, for_: 0..1"),
+    # 1 つの名前にも, 「,」を忘れた 2 つの名前にも読める
+    ("a b: 0..1", "「x, t」のように「,」で区切ります。", ""),
+    ("a b = 3", "「a b」は名前に使えません。", "a_b = 3"),
+    # 「次」や「回」を忘れただけの行
+    ("pos: 5 回, 始め 0, pos + p[0]", "1 回進めた次の値を書いてください。",
+     "pos: 5 回, 始め 0, 次 pos + p[0]"),
+    ("pos: 5, 始め 0, 次 pos + p[0]", "繰り返す回数を「50 回」のように",
+     "pos: 5 回, 始め 0, 次 pos + p[0]"),
+])
+def test_unread_row_tells_what_to_write(
+    row: str, words: str, example: str
+) -> None:
+    """
+    「式で使うもの」の読めない行は, 何を書けばよいかを伝え, 言い切れるときだ
+    け, 写せば読める例を出す
+    """
+    fault, *_ = read_compose(f"p: 求める 3\nx: 0..1\n{row}".replace(
+        "x: 0..1\nx, for", "x, for"
+    ), "a: sum(p)").faults
+    assert words in fault.sentence and fault.example == example
+
+
+@pytest.mark.parametrize(("terms", "words", "example"), [
+    ("a: sum(p) (p >= 1)", "別の行に「下限: p >= 1」のように", ""),
+    ("a (p だけ): 2 sum(p)", "この書き方は読めません。",
+     "a (p だけ): 2*sum(p)"),
+    ("a (p だけ): 0 <= p <= 1", "条件は、1 行に 1 つずつ",
+     "「a (p だけ): 0 <= p」と「a 2 (p だけ): p <= 1」の 2 行"),
+    # 読めない決まりを, 黙って捨てない
+    ("a (p だけ、重み 3): sum(p)", "「重み 3」を読めません。", ""),
+])
+def test_unread_formula_keeps_its_note(
+    terms: str, words: str, example: str
+) -> None:
+    """
+    式を直した例は, 式ごとに動かすものの括弧を残す. 落とすと, 写したときに
+    全てを動かす式に変わる
+    """
+    fault, *_ = read_compose("p: 求める 3", terms).faults
+    assert words in fault.sentence and fault.example == example
+
+
+def test_moved_parts_can_be_listed() -> None:
+    """
+    動かすものは, 並べて書いても, 1 つずつに「だけ」を付けても読める
+    """
+    for note in ("p、q だけ", "p と q だけ", "p だけ、q だけ", "p, q だけを動かす"):
+        reading = read_compose("p, q: 求める 3", f"a ({note}): sum(p * q)")
+        assert reading.faults == []
+        assert compose_config(reading)["terms"]["a"]["moves"] == ["p", "q"]
+
+
+def test_missing_data_is_told_once() -> None:
+    """
+    入れていないデータの名前を 2 回使っても, 直す所は 1 つで, 空の一覧を付け
+    ない
+    """
+    faults = read_compose("f: モデル image -> image と同じ", "a: mean(f)").faults
+    told = [fault.message for fault in faults if "image" in fault.message]
+    assert len(told) == 1
+    assert "ありません。名前の代わりに" in told[0]

@@ -65,7 +65,7 @@ def test_heat_config() -> None:
 
 def test_cart_config() -> None:
     """
-    繰り返しと, 覚え書きと, 既知の値を読む
+    繰り返しと, メモと, 既知の値を読む
     """
     reading = read_compose(*CART)
     assert reading.faults == []
@@ -80,7 +80,7 @@ def test_cart_config() -> None:
 
 
 @pytest.mark.parametrize(("names", "terms", "field", "line", "words"), [
-    ("x: 1..0\nu: モデル x -> 1", "a: u = 0", "names", 1, "「0..1」のように"),
+    ("x: 1..0\nu: モデル x -> 1", "a: u = 0", "names", 1, "「0..1」と書いて"),
     ("x: 0..1\nx: 0..2\nu: モデル x -> 1", "a: u = 0", "names", 2,
      "1 行目でも書いています"),
     ("x: 0..1\nlambda: モデル x -> 1", "a: x = 0", "names", 2,

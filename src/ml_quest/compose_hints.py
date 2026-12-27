@@ -1,6 +1,7 @@
 # 役割「式で組み立てる」で, 読めなかった行と式に添える案内. まだ書けない種類の
 # 課題と, 数式ではよく使うのにこの画面では使えない記号と関数を, 書き間違いと
 # 分けて伝える
+from collections import Counter
 import re
 from typing import Iterable, Optional
 
@@ -53,8 +54,8 @@ KINDS: tuple[tuple[str, str], ...] = (
      "乱数は、「=」の後に関数で書きます。例: 「z = mu + noise(mu)」(mu と同じ形"
      "の標準正規分布)、「z = uniform(256, 2)」(0 から 1 を 256 件 2 列)。"),
     (r"\bfor\b|\bwhile\b|ループ",
-     "繰り返しは、「pos: 100 回, 始め x0, 次 pos + dt * vel」のように書きま"
-     "す。"),
+     "for 文は書けません。繰り返しは、「pos: 100 回, 始め x0, 次 pos + dt * ve"
+     "l」のように書きます。"),
 )
 
 # 式の中の記号と語から, この画面での書き方
@@ -99,6 +100,9 @@ SYMBOLS: tuple[tuple[str, str], ...] = (
      "番号の i は要りません。p と書くと、並んだ値の全てに同じ計算をします。例: "
      "2 乗の合計は sum(p^2)。"),
     (r"(?<!\w)[ij](?!\w)", "虚数単位は 1j と書きます。"),
+    (r"\)\s*\([^()]*(?:[<>]|==)[^()]*\)\s*$",
+     "式の後の括弧に、条件は書けません。条件は、別の行に「下限: p >= 1」のよう"
+     "に書いてください。"),
     (r"\)\s*\(",
      "決めた場所での値は、at(d(u, x), x=0) のように書きます。掛け算なら、間に "
      "* を書いてください。"),
@@ -136,6 +140,57 @@ USABLE = (
 )
 
 
+# 名前と数. 例に, 書いた物が全て残っているかを比べる単位
+WORDS = re.compile(
+    r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[^\W\d]\w*"
+)
+
+
+def written_words(text: str) -> tuple[str, ...]:
+    """
+    行に書いた名前と数を, 順に取り出す関数
+
+    Parameters
+    ----------
+    text: str
+        行
+
+    Returns
+    ----------
+    words: tuple[str, ...]
+        名前と数 (数は, 書き方が違っても値が同じなら同じ文字にする)
+    """
+    words = tuple(
+        f"{float(word):g}" if word[0].isdigit() or word[0] == "." else word
+        for word in WORDS.findall(text.replace("..", " "))
+    )
+
+    return words
+
+
+def lost_words(line: str, example: str) -> list[str]:
+    """
+    書いた行の名前と数のうち, 直した行の例に残っていないものを返す関数
+
+    Parameters
+    ----------
+    line: str
+        書いた行
+    example: str
+        直した行の例
+
+    Returns
+    ----------
+    lost: list[str]
+        消えた名前と数 (同じものを 2 回書いて 1 回に減ったときも含む)
+    """
+    lost = list((
+        Counter(written_words(line)) - Counter(written_words(example))
+    ).elements())
+
+    return lost
+
+
 def kind_hint(text: str, known: Iterable[str] = ()) -> str:
     """
     行に書いた語から, まだ書けない種類の案内を返す関数
@@ -154,7 +209,8 @@ def kind_hint(text: str, known: Iterable[str] = ()) -> str:
     hint: str
         案内 (当てはまる語が無ければ空)
     """
-    plain = re.sub(r"^[^:=]*[:=]", "", text.split("#")[0], count=1)
+    plain = re.sub(r"^(?!(?:for|while)\b)[^:=]*[:=]", "", text.split("#")[0],
+                   count=1)
     for name in known:
         plain = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", plain)
     hint = next((message for words, message in KINDS

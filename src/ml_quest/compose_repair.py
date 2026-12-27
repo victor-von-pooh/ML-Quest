@@ -131,24 +131,22 @@ def short_message(message: str, fixed: str) -> str:
     return short
 
 
-def split_rows(checker: "Checker", name: str, text: str) -> str:
+def split_rows(checker: "Checker", text: str) -> list[str]:
     """
-    1 行に 2 つ以上書いた条件を, 1 つずつの行に分ける例を作る関数
+    1 行に 2 つ以上書いた条件を, 1 つずつに分ける関数
 
     Parameters
     ----------
     checker: Checker
         名前の表を持つもの
-    name: str
-        行の名前
     text: str
         式. 例: 0 <= p <= 1, p >= 0 and q >= 0
 
     Returns
     ----------
-    example: str
-        例の文. 例: 「範囲: 0 <= p」と「範囲 2: p <= 1」の 2 行 (分けた 1 つず
-        つが, それだけで条件として読めなければ空)
+    rows: list[str]
+        1 つずつの条件. 例: 0 <= p, p <= 1 (分けた 1 つずつが, それだけで条件
+        として読めなければ空)
     """
     rows = []
     for part in re.split(r"\s+and\s+|\s*(?:かつ|&&?|∧)\s*", text):
@@ -157,14 +155,9 @@ def split_rows(checker: "Checker", name: str, text: str) -> str:
                  for index in range(0, len(pieces) - 2, 2)] or [part]
     rows = [row.strip() for row in rows]
     if len(rows) < 2 or not all(is_condition(checker, row) for row in rows):
-        return ""
-    titles = [name, *(f"{name} {number}"
-                      for number in range(2, len(rows) + 1))]
-    example = "と".join(
-        f"「{title}: {row}」" for title, row in zip(titles, rows)
-    ) + f"の {len(rows)} 行"
+        return []
 
-    return example
+    return rows
 
 
 def is_condition(checker: "Checker", text: str) -> bool:

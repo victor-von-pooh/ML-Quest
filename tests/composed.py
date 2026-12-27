@@ -8,7 +8,7 @@ from ml_quest import answer, attach_data, new_problem, questions
 # 役割の場所
 PART = "ml.parts.0"
 
-# 課題の名前から, 式で使うもの, 小さくするものと守る条件, 結果を確かめる値
+# 課題の名前から, 式で使うもの, 小さくするものと守る条件, 結果の確認に使う値
 FORMULAS = {
     # 座標から値を出すモデルを, 方程式だけで学ぶ
     "heat": ("""

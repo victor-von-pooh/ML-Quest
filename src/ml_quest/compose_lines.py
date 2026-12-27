@@ -12,6 +12,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from ml_quest.compose_hints import lost_words, written_words
 from ml_quest.formula_book import STEP
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, FormulaError, parse_formula, split_weight
@@ -62,6 +63,15 @@ OPTION = re.compile(
     rf"(?:(?:幅|深さ)\s*\d+|複素数|固定|重み\s+\S+|{NAME}\s*を.*追う)$"
 )
 
+# 層の数と幅の, ほかの言い方
+OTHER_OPTIONS = {
+    "深さ": r"(?:隠れ)?層(?:の数)?|段(?:数)?|depth|(?:num_)?layers?",
+    "幅": r"width|hidden(?:_dim)?|units?|(?:隠れ)?ユニット(?:数)?|チャンネル(?:数)?"
+}
+
+# モデルの行の初めに書かれやすい, 「モデル」と同じ意味の語
+MODEL_WORDS = r"(?:ニューラル)?ネットワーク|ネット|[Mm]odel|[Nn]etwork|[Nn]et|NN"
+
 # 上付きの数字から, 式の書き方
 RAISED = str.maketrans({
     "⁰": "^0", "¹": "^1", "²": "^2", "³": "^3", "⁴": "^4", "⁵": "^5",
@@ -86,12 +96,38 @@ FORMS = (
 
 
 class LineError(ValueError):
-    def __init__(self, message: str, example: str = ""):
+    def __init__(
+        self, message: str, example: str = "", swapped: tuple[str, ...] = ()
+    ):
         # 親クラスのコンストラクタを呼び出す
         super(LineError, self).__init__(message)
 
-        # 直した行の例を保存 (無ければ空)
+        # 書いた行を直した例 (無ければ空) と, 例でわざと替えた語を保存. 直した
+        # 行でない書き方の見本は, 例でなく文の中に「例: 」で書く
         self.example = example
+        self.swapped = swapped
+
+    def kept_example(self, line: str) -> str:
+        """
+        書いた物が全て残っている例だけを返す関数
+
+        例はそのまま写されるので, 受け取るものや範囲が 1 つでも消えた例は,
+        黙って別の課題に変えてしまう
+
+        Parameters
+        ----------
+        line: str
+            書いた行
+
+        Returns
+        ----------
+        example: str
+            直した行の例 (わざと替えた語のほかに, 消えた名前か数があれば空)
+        """
+        lost = set(lost_words(line, self.example)) - set(self.swapped)
+        example = "" if lost else self.example
+
+        return example
 
 
 @dataclass
@@ -227,7 +263,7 @@ def plain_line(text: str) -> str:
     Returns
     ----------
     plain: str
-        # から後ろの覚え書きを除き, 字の形をそろえた行
+        # から後ろのメモを除き, 字の形をそろえた行
     """
     # x² の 2 が x2 にならないように, 上付きの数字を先に読み替え
     plain = unicodedata.normalize("NFKC", str(text).translate(RAISED))
@@ -398,8 +434,10 @@ def range_of(text: str) -> Optional[tuple[float, float]]:
         return None
     if not low < high:
         raise LineError(
-            f"範囲「{text.strip()}」の下限が、上限より小さくありません。",
-            f"{high:g}..{low:g}" if high < low else ""
+            f"範囲「{text.strip()}」の下限が、上限より小さくありません。" + (
+                f"「{high:g}..{low:g}」と書いてください。"
+                if high < low else ""
+            )
         )
     limits = (low, high)
 
@@ -432,11 +470,13 @@ def split_head(plain: str) -> tuple[str, str, str]:
     found = re.search(r"[:=]", plain)
     if found is None:
         words = plain.split(maxsplit=1)
+        named = len(words) == 2 and re.fullmatch(NAME, words[0]) and (
+            not keyword.iskeyword(words[0])
+        )
         raise LineError(
-            "名前の後に「:」か「=」がありません。",
-            f"{words[0]}: {words[1]}" if len(words) == 2 and re.fullmatch(
-                NAME, words[0]
-            ) else PLACE_EXAMPLE
+            "名前の後に「:」か「=」がありません。"
+            + ("" if named else f"例: 「{PLACE_EXAMPLE}」。"),
+            f"{words[0]}: {words[1]}" if named else ""
         )
     head, sign = plain[:found.start()].strip(), found.group()
     body = plain[found.end():].strip()
@@ -444,13 +484,14 @@ def split_head(plain: str) -> tuple[str, str, str]:
     if called and sign == "=" and not body.startswith("="):
         raise LineError(
             f"関数の形では書けません。括弧を外して、{called.group(1)} だけを"
-            "名前にしてください。", f"{called.group(1)} = {body}"
+            "名前にしてください。", f"{called.group(1)} = {body}",
+            tuple(word for word in written_words(head) if word in body)
         )
     noted = re.fullmatch(rf"({NAME})\s*\((.*)\)", head)
     if noted and sign == ":":
         raise LineError(
-            "名前に括弧は使えません。単位などの覚え書きは、# の後に書いて"
-            "ください。", f"{noted.group(1)}: {body}  # {noted.group(2)}"
+            "名前に括弧は使えません。単位などのメモは、# の後に書いてくだ"
+            "さい。", f"{noted.group(1)}: {body}  # {noted.group(2)}"
         )
     if head.endswith(("<", ">", "!")) or body.startswith("=") or "(" in head:
         raise LineError(
@@ -467,7 +508,7 @@ def split_head(plain: str) -> tuple[str, str, str]:
     return head, sign, body
 
 
-def check_name(name: str) -> None:
+def check_name(name: str, sign: str) -> None:
     """
     式の中で使える名前かを確かめる関数
 
@@ -475,6 +516,8 @@ def check_name(name: str) -> None:
     ----------
     name: str
         付けた名前
+    sign: str
+        区切り (: か =)
 
     Returns
     ----------
@@ -497,10 +540,14 @@ def check_name(name: str) -> None:
         )
     if not re.fullmatch(NAME, name):
         usable = re.sub(r"\W+", "_", name).strip("_")
+        # 「x t: 0..1」は, 「,」を忘れた 2 つの名前にも読める
+        listed = sign == ":" and len(re.findall(NAME, name)) > 1
         raise LineError(
             f"「{name}」は名前に使えません。文字、数字、_ だけを使い、数字で"
-            "始めないでください。",
-            usable if re.fullmatch(NAME, usable) else ""
+            "始めないでください。" + (
+                "2 つ以上の名前は、「x, t」のように「,」で区切ります。"
+                if listed else ""
+            ), usable if re.fullmatch(NAME, usable) and not listed else ""
         )
 
 
@@ -554,31 +601,121 @@ def read_names(text: Optional[str], reading: Reading) -> None:
         try:
             head, sign, body = split_head(plain)
             names = [name for name in split_outside(head, ",") if name]
-            for name in names:
-                try:
-                    check_name(name)
-                    check_taken(name, body)
-                except LineError as error:
-                    error.example = error.example and (
-                        f"{error.example}{sign} {body}"
-                    )
-                    raise
-                if name in reading.defined:
-                    before = reading.lines[("names", name)][0]
-                    raise LineError(
-                        f"{name} は {before} 行目でも書いています。どちらかの"
-                        "名前を替えてください。"
-                    )
-            read_item(names, sign, body, reading)
+            read_named(names, sign, body, reading)
         except LineError as error:
-            reading.faults.append(
-                Fault("names", number, shown, str(error), error.example)
+            example = error.kept_example(plain)
+            reading.faults.append(Fault(
+                "names", number, shown, str(error),
+                example if is_named_row(example, reading) else ""
+            ))
+            # 区切りより前を読めなければ, 行の始めの名前 (for などの語は名前で
+            # はない)
+            reading.broken.update(
+                name for name in names or re.findall(rf"^{NAME}", plain)
+                if not keyword.iskeyword(name)
             )
-            # 区切りより前を読めなければ, 行の始めの名前
-            reading.broken.update(names or re.findall(rf"^{NAME}", plain))
             continue
         for name in reading.defined:
             reading.lines.setdefault(("names", name), (number, shown))
+
+
+def is_named_row(row: str, reading: Reading) -> bool:
+    """
+    直した行の例が, そのまま読めるかを返す関数
+
+    間違いが 2 つある行では, 1 つだけを直した例は写しても読めない
+
+    Parameters
+    ----------
+    row: str
+        直した行の例 (無ければ空)
+    reading: Reading
+        この行より前までに読んだもの
+
+    Returns
+    ----------
+    readable: bool
+        読めれば True
+    """
+    try:
+        head, sign, body = split_head(plain_line(row))
+        read_named([name for name in split_outside(head, ",") if name],
+                   sign, body, copy.deepcopy(reading))
+        readable = True
+    except LineError:
+        readable = False
+
+    return readable
+
+
+def read_named(
+    names: list[str], sign: str, body: str, reading: Reading
+) -> None:
+    """
+    「式で使うもの」の 1 行の, 名前を確かめてから残りを読む関数
+
+    Parameters
+    ----------
+    names: list[str]
+        行の頭の名前
+    sign: str
+        区切り (: か =)
+    body: str
+        区切りの後
+    reading: Reading
+        読んだものを足す先
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    LineError
+        使えない名前か, 前の行と同じ名前の場合と, 残りを読めない場合
+    """
+    for name in names:
+        try:
+            check_name(name, sign)
+            check_taken(name, body)
+        except LineError as error:
+            # 並べて書いた, ほかの名前も残す
+            renamed = ", ".join(error.example if item == name else item
+                                for item in names)
+            raise LineError(
+                str(error), error.example and row_of(renamed, sign, body),
+                written_words(name)
+            ) from error
+        if name in reading.defined:
+            before = reading.lines[("names", name)][0]
+            raise LineError(
+                f"{name} は {before} 行目でも書いています。どちらかの名前を替"
+                "えてください。"
+            )
+    read_item(names, sign, body, reading)
+
+
+def row_of(head: str, sign: str, body: str) -> str:
+    """
+    名前と区切りと残りから, 1 行を作る関数
+
+    Parameters
+    ----------
+    head: str
+        名前
+    sign: str
+        区切り (: か =)
+    body: str
+        区切りの後
+
+    Returns
+    ----------
+    row: str
+        1 行. 例: x: 0..1, f = d(u, x)
+    """
+    row = f"{head} = {body}" if sign == "=" else f"{head}: {body}"
+
+    return row
 
 
 def read_item(
@@ -608,7 +745,8 @@ def read_item(
         どの書き方にも当たらない場合
     """
     if not names:
-        raise LineError("名前がありません。", f"x{sign} {body}")
+        raise LineError(f"「{sign}」の前に、名前がありません。",
+                        row_of("x", sign, body))
     unknown = re.match(r"求める\s*[,:]?\s*(.*)$", body)
     place = None if unknown else place_of(body)
     if unknown or place:
@@ -750,7 +888,15 @@ def unread_constant(name: str, body: str) -> LineError:
     shape = shape_of(split_outside(body, ",")[0])
     measured = re.fullmatch(r"([-+]?[\d.]+(?:[eE][-+]?\d+)?)\s*([^\d,.].*)",
                             body)
-    if shape:
+    if re.search(r"始め|初め|最初", body) and re.search(r"次|つぎ", body):
+        count = re.match(r"(\d+)\s*[,\s]\s*", body)
+        error = LineError(
+            "繰り返しには、始めの値の前に、繰り返す回数を「50 回」のように書い"
+            "てください。",
+            f"{name}: {count.group(1)} 回, {body[count.end():]}" if count
+            else f"{name}: 100 回, {body}"
+        )
+    elif shape:
         error = LineError(f"この書き方は読めません。{FORMS}",
                           f"{name}: 求める {body}")
     elif ".." in body and "," not in body:
@@ -758,15 +904,10 @@ def unread_constant(name: str, body: str) -> LineError:
             f"範囲「{body}」を読めません。下と上には、数だけを書けます。例: "
             "0..1、-pi..pi。"
         )
-    elif re.search(r"始め|初め|最初", body) and re.search(r"次|つぎ", body):
-        error = LineError(
-            "繰り返しには、始めの値の前に、繰り返す回数を書いてください。",
-            f"{name}: 100 回, {body}"
-        )
     elif measured and number_of(measured.group(1)) is not None:
         error = LineError(
-            "数の後に単位は書けません。単位などの覚え書きは、# の後に書いてく"
-            "ださい。", f"{name}: {measured.group(1)}  # {measured.group(2)}"
+            "数の後に単位は書けません。単位などのメモは、# の後に書いてくださ"
+            "い。", f"{name}: {measured.group(1)}  # {measured.group(2)}"
         )
     else:
         error = LineError(f"この書き方は読めません。{FORMS}")
@@ -884,9 +1025,10 @@ def unknown_of(name: str, body: str) -> dict:
                 f"「{piece}」を読めません。形 (8 x 2)、範囲 (-3..3、0 以上)、始"
                 "めの値 (始め 0)、複素数、対数を、「,」で区切って書いてくださ"
                 "い。範囲の下と上には、数だけを書けます。",
-                f"{name}: 求める {body.replace(piece, right)}" if right else ""
+                f"{name}: 求める {body.replace(piece, right)}" if right else "",
+                ("行", "列")
             )
-    unknown = settled_unknown(name, unknown)
+    unknown = settled_unknown(unknown)
 
     return unknown
 
@@ -939,14 +1081,12 @@ def number_or_formula(text: str) -> Any:
     return value
 
 
-def settled_unknown(name: str, unknown: dict) -> dict:
+def settled_unknown(unknown: dict) -> dict:
     """
     求める値の項目の組み合わせを確かめ, ML-Found の書き方にする関数
 
     Parameters
     ----------
-    name: str
-        名前
     unknown: dict
         読んだ項目
 
@@ -968,15 +1108,14 @@ def settled_unknown(name: str, unknown: dict) -> dict:
         word = "順列 12" if counted == "order" else "4 択"
         raise LineError(
             f"{'順列' if counted == 'order' else '選択'}には、2 以上の数と、"
-            "いくつ求めるかだけを書けます。",
-            f"{name}: 求める {word}, 3 個"
+            f"いくつ求めるかだけを書けます。例: 「r: 求める {word}, 3 個」。"
         )
     if "log" in unknown and not (limited and unknown["low"] > 0):
         raise LineError("対数の範囲で探すには、0 より大きい下限と、上限が"
-                        "必要です。", f"{name}: 求める 1e-6..1e-2, 対数")
+                        "必要です。例: 「a: 求める 1e-6..1e-2, 対数」。")
     if "integer" in unknown and not limited:
-        raise LineError("整数を求めるには、範囲が必要です。",
-                        f"{name}: 求める 整数 5, 0..10")
+        raise LineError("整数を求めるには、範囲が必要です。例: 「n: 求める 整"
+                        "数 5, 0..10」。")
     kinds = [word for word, key in (("複素数", "complex"), ("対数", "log"),
                                     ("整数", "integer"), ("0/1", "binary"))
              if key in unknown]
@@ -1019,17 +1158,31 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
     model: dict = {}
     network: dict = {}
     outputs, pieces = [], split_outside(right if arrow else left, ",")
-    if not arrow and not any(OPTION.match(piece) for piece in pieces):
+    options = [piece for piece in pieces if OPTION.match(piece)]
+    if arrow and not pieces[0] or not arrow and len(options) < len(pieces):
+        given = left if arrow else ", ".join(
+            piece for piece in pieces if piece not in options
+        )
         raise LineError(
+            "「->」の後に、出すものの大きさがありません。" if arrow else
             "モデルは「受け取るもの -> 出すものの大きさ」の形で書いてくだ"
-            "さい。", f"{name}: モデル {left or 'x, t'} -> 1"
+            "さい。", f"{name}: モデル "
+            + ", ".join([arrowed(given), *([] if arrow else options)])
         )
     for piece in pieces:
+        usual = plain_option(piece)
+        if arrow and usual:
+            raise LineError(
+                f"「{piece}」を読めません。層の数は「深さ」、途中の層の大きさ"
+                "は「幅」で書きます。",
+                f"{name}: モデル {left} -> {right.replace(piece, usual)}",
+                written_words(piece)
+            )
         port = None if OPTION.match(piece) else port_of(piece)
         if arrow and port is not None and not (model or network):
             outputs.append(port)
         else:
-            read_option(name, piece, model, network)
+            read_option(piece, model, network)
 
     # 相手を追いかけるモデルは, 相手と同じ形
     if not arrow and "follows" in model:
@@ -1038,12 +1191,60 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
     if not arrow or not outputs:
         raise LineError(
             "モデルは「受け取るもの -> 出すものの大きさ」の形で書いてくだ"
-            "さい。", f"{name}: モデル x, t -> 1"
+            "さい。", f"{name}: モデル {left if arrow else 'x, t'} -> "
+            + ", ".join(["1", *pieces])
         )
     network["inputs"] = input_ports(name, left, right, model) if left else {}
     network["outputs"] = output_ports(name, left, outputs, model)
 
     return model, network
+
+
+def arrowed(given: str) -> str:
+    """
+    「->」の無いモデルの行に, 矢印を足す関数
+
+    Parameters
+    ----------
+    given: str
+        モデルの後に書いたもの (細かい決まりを除く). 例: x, image 8
+
+    Returns
+    ----------
+    row: str
+        例: x -> 1, image -> 8 (最後が大きさなら, 出すものの大きさ)
+    """
+    found = None if re.fullmatch(SHAPE, given) else re.fullmatch(
+        rf"(.+?)[\s,]+({SHAPE})", given
+    )
+    sized = found is not None and found.group(1) not in PORT_KINDS
+    row = (f"{found.group(1)} -> {found.group(2)}" if sized
+           else f"{given or 'x, t'} -> 1")
+
+    return row
+
+
+def plain_option(text: str) -> str:
+    """
+    層の数と幅を, ほかの言い方からこの画面の書き方に直す関数
+
+    Parameters
+    ----------
+    text: str
+        「->」の後の項目. 例: 層 3, width 64
+
+    Returns
+    ----------
+    option: str
+        直した項目. 例: 深さ 3, 幅 64 (ほかの項目なら空)
+    """
+    option = ""
+    for word, others in OTHER_OPTIONS.items():
+        found = re.fullmatch(rf"(?:{others})\s*[=:は]?\s*(\d+)", text)
+        if found:
+            option = f"{word} {found.group(1)}"
+
+    return option
 
 
 def port_of(text: str) -> Optional[dict]:
@@ -1088,14 +1289,12 @@ def port_of(text: str) -> Optional[dict]:
     return port
 
 
-def read_option(name: str, text: str, model: dict, network: dict) -> None:
+def read_option(text: str, model: dict, network: dict) -> None:
     """
     モデルの細かい決まり 1 つを読む関数
 
     Parameters
     ----------
-    name: str
-        モデルの名前
     text: str
         例: 幅 128, 深さ 4, 複素数, 固定, online を 0.01 で追う
     model: dict
@@ -1133,8 +1332,7 @@ def read_option(name: str, text: str, model: dict, network: dict) -> None:
         raise LineError(
             f"「{text}」を読めません。出すものの大きさ (1、3 x 64 x 64) の後"
             "に書けるのは、幅 128、深さ 4、複素数、固定、重み weights.pth、"
-            "online を 0.01 で追う、です。",
-            f"{name}: モデル x, t -> 1, 幅 128"
+            "online を 0.01 で追う、です。例: 「f: モデル x, t -> 1, 幅 128」。"
         )
 
 
@@ -1169,14 +1367,14 @@ def input_ports(name: str, left: str, right: str, model: dict) -> dict:
     for index, piece in enumerate(pieces):
         port = port_of(piece)
         if port is None or "like" in port:
-            # 「ネットワーク x」「model x」のように, 前に語を付けた行
-            rest = left.partition(" ")[2].strip()
-            read = [port_of(item) for item in split_outside(rest, ",")]
+            # 「ネットワーク x」「model x」のように, 前に語を付けた行. 「3x」の
+            # ように読めない物を除いた例は, 受け取るものを黙って減らす
+            called = re.match(rf"({MODEL_WORDS})\s+(.+)", left)
             raise LineError(
                 f"受け取るもの「{piece}」を読めません。名前 (x) か、大きさ "
                 "(16、3 x 64 x 64) で書いてください。",
-                f"{name}: モデル {rest} -> {right}"
-                if index == 0 and None not in read else ""
+                f"{name}: モデル {called.group(2)} -> {right}"
+                if called else "", (called.group(1),) if called else ()
             )
         source = port.pop("name", None)
         named.append(source)
@@ -1186,8 +1384,8 @@ def input_ports(name: str, left: str, right: str, model: dict) -> dict:
         ports[key] = {**({"source": source} if source else {}), **port}
     if None in named and set(named) != {None}:
         raise LineError(
-            "受け取るものは、全て名前で書くか、全て大きさで書いてください。",
-            f"{name}: モデル ({', '.join('1' for _ in named)}) -> {right}"
+            "受け取るものは、全て名前で書くか、全て大きさで書いてください。例"
+            ": 「f: モデル x, t -> 1」、「f: モデル (3, 1) -> 1」。"
         )
     if None not in named:
         model["inputs"] = named
@@ -1235,12 +1433,12 @@ def output_ports(
         if port.get("name") and not PORT_NAME.match(port["name"]):
             raise LineError(
                 f"出すものの名前「{port['name']}」は使えません。英数字と _ "
-                "だけにしてください。", f"{name}: モデル x -> mean 8, scale 8"
+                "だけにしてください。例: 「f: モデル x -> mean 8, scale 8」。"
             )
     if len(outputs) > 1 and None in names:
         raise LineError(
             "2 つ以上のものを出すモデルでは、出すもの 1 つずつに名前を付けて"
-            "ください。", f"{name}: モデル x -> mean 8, scale 8"
+            "ください。例: 「f: モデル x -> mean 8, scale 8」。"
         )
     if names != [None]:
         model["outputs"] = names
@@ -1280,11 +1478,13 @@ def add_state(name: str, count: str, body: str, reading: Reading) -> None:
         回数が正の整数でない場合と, 始めの値か次の値が無い場合
     """
     steps = number_of(str(reading.constants.get(count, count)))
+    digits = re.search(r"[1-9]\d*", count)
     if steps is None or steps != int(steps) or steps < 1:
         raise LineError(
             f"繰り返す回数「{count}」が、正の整数ではありません。回数に名前を"
             "使うときは、この行より前に、その名前の整数を書いてください。",
-            f"{name}: 100 回, 始め 0, 次 {name} + 1"
+            f"{name}: {digits.group() if digits else 100} 回, "
+            + body.lstrip(", "), written_words(count)
         )
     found = re.fullmatch(
         r"(?:\((.*?)\)\s*)?,?\s*(?:始め|初め|最初|はじめ)(?:は|の値は)?"
@@ -1293,11 +1493,7 @@ def add_state(name: str, count: str, body: str, reading: Reading) -> None:
     if found is None:
         raise LineError(
             "繰り返しには、始めの値と、1 回進めた次の値を書いてください。",
-            f"{name}: {count} 回, 始め 0, 次 " + (
-                body.lstrip(", ") if name in body and is_formula(
-                    body.lstrip(", ")
-                ) else f"{name} + 1"
-            )
+            f"{name}: {count} 回, {whole_steps(name, body)}"
         )
     label, start, following = found.groups()
     key = label or f"{int(steps)} 回"
@@ -1308,6 +1504,51 @@ def add_state(name: str, count: str, body: str, reading: Reading) -> None:
             "ます。同時に進めるなら、回数をそろえてください。"
         )
     loop["state"][name] = {"start": start, "next": following}
+
+
+def whole_steps(name: str, body: str) -> str:
+    """
+    繰り返しの始めの値と次の値のうち, 足りないものと印を補う関数
+
+    書いてある値は残す. 「次」の印だけを忘れた式に別の次の値を足すと, 写した
+    ときに違う計算になる
+
+    Parameters
+    ----------
+    name: str
+        状態の名前
+    body: str
+        「回」の後. 例: 始め 0, pos + dt * vel
+
+    Returns
+    ----------
+    steps: str
+        例: 始め 0, 次 pos + dt * vel (補えなければ空)
+    """
+    words = {"始め": r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*",
+             "次": r"(?:次|つぎ)(?:は|の値は)?\s*"}
+    # 「始め 0 次 pos + 1」の, 忘れた「,」
+    parted = re.sub(rf"\s+(?={words['次']})", ", ", body)
+    values: dict[str, str] = {}
+    plain = []
+    for piece in filter(None, split_outside(parted, ",")):
+        word = next((word for word, mark in words.items()
+                     if re.match(mark, piece)), "")
+        if word:
+            values[word] = re.sub(f"^{words[word]}", "", piece)
+        else:
+            plain.append(piece)
+    missing = [word for word in words if word not in values]
+    # 印の無い式は, 足りない方の値 (両方とも無く, 式が 1 つなら次の値)
+    values.update(zip(missing[-len(plain):] if plain else [], plain))
+    clear = len(plain) <= len(missing) and all(map(is_formula,
+                                                   values.values()))
+    steps = ", ".join(
+        f"{word} {values.get(word, usual)}"
+        for word, usual in (("始め", "0"), ("次", f"{name} + 1"))
+    ) if clear else ""
+
+    return steps
 
 
 def split_title(plain: str, number: int) -> tuple[str, str]:
@@ -1358,32 +1599,101 @@ def read_formulas(
     """
     found = reading.terms if place == "terms" else reading.measures
     for number, shown, plain in numbered_lines(text):
-        title, formula = split_title(plain, number)
         try:
-            if not formula:
-                raise LineError("「:」の後に式がありません。")
-            read = term_of if place == "terms" else measure_of
-            name, item = read(title, formula, reading)
-            for other in ("terms", "measures"):
-                if (other, name) in reading.lines:
-                    raise LineError(
-                        f"「{name}」という名前を 2 回使っています。結果を見分"
-                        "けられるように、別の名前にしてください。",
-                        f"{name} 2: {formula}"
-                    )
-            if "/" in name or name == "loss":
-                raise LineError(
-                    f"「{name}」は式の名前に使えません。「/」を含まない、loss "
-                    "でない名前にしてください。",
-                    f"{name.replace('/', ' ')} の値: {formula}"
-                )
+            name, item = titled_formula(plain, number, place, reading)
         except LineError as error:
-            reading.faults.append(
-                Fault(place, number, shown, str(error), error.example)
-            )
+            example = error.kept_example(plain)
+            reading.faults.append(Fault(
+                place, number, shown, str(error),
+                example if is_titled_row(example, number, place, reading)
+                else ""
+            ))
             continue
         found[name] = item
         reading.lines[(place, name)] = (number, shown)
+
+
+def titled_formula(
+    plain: str, number: int, place: str, reading: Reading
+) -> tuple[str, dict]:
+    """
+    式の欄の 1 行を読む関数
+
+    Parameters
+    ----------
+    plain: str
+        字の形をそろえた行
+    number: int
+        行の番号
+    place: str
+        欄の名前 (terms か measures)
+    reading: Reading
+        この行より前までに読んだもの
+
+    Returns
+    ----------
+    name: str
+        括弧の中の決まりを除いた名前
+    item: dict
+        ML-Found の terms か measures の 1 つ
+
+    Raises
+    ----------
+    LineError
+        式が無い場合と, 括弧の中を読めない場合と, 使えない名前の場合
+    """
+    title, formula = split_title(plain, number)
+    if not formula:
+        raise LineError("「:」の後に式がありません。")
+    read = term_of if place == "terms" else measure_of
+    name, item = read(title, formula, reading)
+    for other in ("terms", "measures"):
+        if (other, name) in reading.lines:
+            raise LineError(
+                f"「{name}」という名前を 2 回使っています。結果を見分けられる"
+                "ように、別の名前にしてください。",
+                f"{title.replace(name, f'{name} 2', 1)}: {formula}"
+            )
+    if "/" in name or name == "loss":
+        right = f"{name.replace('/', ' ')} の値"
+        raise LineError(
+            f"「{name}」は式の名前に使えません。名前に「/」を使わず、loss 以外"
+            "の名前にしてください。",
+            f"{title.replace(name, right, 1)}: {formula}"
+        )
+
+    return name, item
+
+
+def is_titled_row(
+    row: str, number: int, place: str, reading: Reading
+) -> bool:
+    """
+    式の欄の直した行の例が, そのまま読めるかを返す関数
+
+    Parameters
+    ----------
+    row: str
+        直した行の例 (無ければ空)
+    number: int
+        行の番号
+    place: str
+        欄の名前 (terms か measures)
+    reading: Reading
+        この行より前までに読んだもの
+
+    Returns
+    ----------
+    readable: bool
+        読めれば True (式の中は, 全ての行を読んだ後に確かめる)
+    """
+    try:
+        titled_formula(plain_line(row), number, place, reading)
+        readable = bool(row)
+    except LineError:
+        readable = False
+
+    return readable
 
 
 def split_note(title: str) -> tuple[str, str]:
@@ -1440,11 +1750,20 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         動かすものが, モデルにも求める値にも無い場合
     """
     head, note = split_note(title)
-    found = re.match(r"(.+?)\s*だけ", note)
+    found = re.match(r"(.+)だけ(.*)$", note)
     name, moves = title, []
     if found:
-        note = found.group(1)
+        note = found.group(1).replace("だけ", " ").strip()
         name = head or note
+        # 重みなどを書いても黙って捨てない
+        left = re.sub(r"^を?\s*(?:動かす|学ぶ|(?:更新|学習)(?:する)?)", "",
+                      found.group(2).strip()).strip(", ")
+        if left:
+            raise LineError(
+                f"「{left}」を読めません。この括弧に書けるのは、動かすもの (例: "
+                "C だけ) です。重みは「3 * mean(C(z))」のように式の前に掛けて"
+                "ください。"
+            )
         learned = [*reading.models, *reading.unknowns, *reading.broken]
         moves = [item for item in re.split(r"[\s,・]+", note) if item]
         if any(item not in learned for item in moves):
@@ -1518,8 +1837,8 @@ def measure_of(
             raise LineError(
                 f"「{piece}」を読めません。括弧の中に書けるのは、「大きいほど"
                 "良い」か「小さいほど良い」、「最良 12」のような既知の値、"
-                "「学習の後だけ」、「最良の時点を選ぶ」です。",
-                f"{name} (大きいほど良い、最良 12): {formula}"
+                "「学習の後だけ」、「最良の時点を選ぶ」です。例: 「半径 (大きい"
+                "ほど良い、最良 12): min(r)」。"
             )
 
     return name, item
