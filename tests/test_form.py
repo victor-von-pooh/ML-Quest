@@ -1263,7 +1263,7 @@ def test_second_part_settles_by_itself() -> None:
     """
     problem = umbrella_problem()
     before = get_value(problem, ROLE)
-    for axis, value in zip(AXES, ("solution", "graph", "order",
+    for axis, value in zip(AXES, ("representation", "graph", "order",
                                   "unlearned")):
         problem = answer(problem, f"ml.parts.1.{axis}", [value])
     assert get_value(problem, "ml.parts.1.role") == OWN

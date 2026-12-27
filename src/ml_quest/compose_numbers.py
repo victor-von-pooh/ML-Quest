@@ -15,6 +15,14 @@ from ml_quest.formula_syntax import (
 # 名前の書き方
 NAME = r"[^\W\d]\w*"
 
+# 渡す値に依らず, 負にならない値を返す関数と, 渡す値の全てが負でなければ負に
+# ならない関数
+POSITIVE = frozenset((
+    "abs", "sqrt", "exp", "norm", "mse", "var", "std", "dist", "relu",
+    "softplus", "sigmoid", "softmax", "count"
+))
+KEEPS_SIGN = frozenset(("mean", "sum", "prod", "max", "min"))
+
 # 数だけの式で使える演算
 ARITHMETIC: dict[type, Callable] = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
@@ -121,6 +129,65 @@ def is_formula(text: str) -> bool:
         readable = False
 
     return readable
+
+
+def never_negative(formula: str) -> bool:
+    """
+    式の値が, 負にならないと言い切れるかを返す関数
+
+    Parameters
+    ----------
+    formula: str
+        式
+
+    Returns
+    ----------
+    positive: bool
+        言い切れれば True (読めない式と, 分からない式は False)
+    """
+    try:
+        tree = parse_formula(formula, mixed=True)
+    except FormulaError:
+        return False
+    positive = is_positive(tree)
+
+    return positive
+
+
+def is_positive(tree: ast.expr) -> bool:
+    """
+    構文木の値が, 負にならないと言い切れるかを返す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        構文木
+
+    Returns
+    ----------
+    positive: bool
+        言い切れれば True
+    """
+    if isinstance(tree, ast.Constant):
+        positive = tree.value >= 0
+    elif isinstance(tree, ast.Call) and isinstance(tree.func, ast.Name):
+        name = tree.func.id
+        positive = name in POSITIVE or (
+            name in KEEPS_SIGN and all(map(is_positive, tree.args))
+        )
+    elif isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Pow):
+        power = arithmetic(tree.right)
+        positive = power is not None and power % 2 == 0 or (
+            is_positive(tree.left)
+        )
+    elif isinstance(tree, ast.BinOp) and isinstance(
+        tree.op, (ast.Add, ast.Mult, ast.Div)
+    ):
+        positive = is_positive(tree.left) and is_positive(tree.right)
+    else:
+        positive = False
+
+    return positive
 
 
 def tidy(number: float) -> float:

@@ -14,10 +14,10 @@ import yaml
 from ml_quest.compose_names import names_text
 from ml_quest.form import (
     AXES, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES, OWN, SHORT,
-    TEMPLATES, derived_values, distance, exact_templates, implied_keeps,
-    is_exact, is_near, matched_values, misfit_text, missing_needs,
-    near_templates, needs_text, role_label, role_rows, shared_label,
-    short_label, uncovered, unused_text
+    SOLVED_KEEPS, TEMPLATES, derived_values, distance, exact_templates,
+    implied_keeps, is_exact, is_near, matched_values, misfit_text,
+    missing_needs, near_templates, needs_text, role_label, role_rows,
+    shared_label, short_label, uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -1203,8 +1203,9 @@ def settled_role(problem: dict) -> Optional[str]:
     ----------
     role: Optional[str]
         答えの全てを使う雛形の役割か, 近い雛形も無くて学ばない課題のとき
-        の「合う雛形は無い」. 1 つに決まらないか, 雛形を決める部品に自分で
-        答え終えていなければ None
+        の「合う雛形は無い」 (解か動き方を残す課題では, 式を解く道もあるので
+        除く). 1 つに決まらないか, 雛形を決める部品に自分で答え終えていなけ
+        れば None
     """
     # 役割から補った答えでは決めない. 観測から動作を決める役割だけは, 動き方を
     # 残すと答えたのと同じ扱い (その値を持つ雛形は無いため)
@@ -1217,9 +1218,11 @@ def settled_role(problem: dict) -> Optional[str]:
         return None
     exact = {item["role"] for item in exact_templates(form_answers(problem))}
     if values == list(FREE_ROLES):
-        # 学ぶ課題では, 式で組み立てるかを自分で選ぶ
+        # 学ぶ課題と, 式を解いて決められる課題では, 式で組み立てるかを自分で
+        # 選ぶ
         unlearned = used_value(problem, f"{PART}.clues") == ["unlearned"]
-        role = OWN if unlearned else None
+        kept = used_value(problem, KEEPS_KEY) or []
+        role = OWN if unlearned and not set(SOLVED_KEEPS) & set(kept) else None
     else:
         role = exact.pop() if len(exact) == 1 else None
 

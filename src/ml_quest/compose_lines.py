@@ -11,8 +11,8 @@ from typing import Any, Iterable, Optional
 
 from ml_quest.compose_hints import bracket_hint, lost_words, written_words
 from ml_quest.compose_numbers import (
-    NAME, UNIT, is_formula, measured_fix, number_of, split_unit, tidy,
-    ungrouped
+    NAME, UNIT, is_formula, measured_fix, never_negative, number_of,
+    split_unit, tidy, ungrouped
 )
 from ml_quest.formula_book import STEP
 from ml_quest.formula_syntax import (
@@ -87,22 +87,36 @@ PLACE_EXAMPLE = "x: 0..1"
 # しない. 小さくする式の欄と, 確認に使う値の欄の両方で使う
 WAYS = {
     "higher": {
-        "ends": r"大き(?:く|け|い(?!(?:方|ほう)$))|(?:高|多|長)い(?:ほど|方|"
-                r"ほう)|最大(?:化|限|に)|maximi[sz]",
+        "ends": r"大き(?:く|け|い(?!(?:方|ほう)$))|(?:高|多|長|広|重|遠)い"
+                r"(?:ほど|方|ほう)|最大(?:化|限|に)|maximi[sz]|↑|"
+                r"(?:higher|larger|bigger|greater)$",
         "named": r"大き(?:く(?:する|したい|$)|い(?:ほど|(?:方|ほう)が))|"
-                 r"(?:高|多|長)い(?:ほど|(?:方|ほう)が)|最大(?:化|限|に(?:する|"
-                 r"したい))|maximi[sz]e",
+                 r"(?:高|多|長|広|重|遠)い(?:ほど|(?:方|ほう)が)|最大(?:化|限|"
+                 r"に(?:する|したい))|maximi[sz]e|\s↑$|"
+                 r"\b(?:higher|larger|bigger|greater|longer|more)\b.*\bbetter",
         "alone": r"最大|大きい(?:方|ほう)|max(?:imum)?", "function": "max"
     },
     "lower": {
-        "ends": r"小さ(?:く|け|い(?!(?:方|ほう)$))|(?:低|少な|短)い(?:ほど|方|"
-                r"ほう)|最小(?:化|限|に)|minimi[sz]",
+        "ends": r"小さ(?:く|け|い(?!(?:方|ほう)$))|(?:低|少な|短|安|早|軽|狭)い"
+                r"(?:ほど|方|ほう)|最小(?:化|限|に)|minimi[sz]|↓|"
+                r"(?:lower|smaller|less)$",
         "named": r"小さ(?:く(?:する|したい|$)|い(?:ほど|(?:方|ほう)が))|"
-                 r"(?:低|少な|短)い(?:ほど|(?:方|ほう)が)|最小(?:化|限|に(?:する|"
-                 r"したい))|minimi[sz]e",
+                 r"(?:低|少な|短|安|早|軽|狭)い(?:ほど|(?:方|ほう)が)|最小(?:化|"
+                 r"限|に(?:する|したい))|minimi[sz]e|\s↓$|"
+                 r"\b(?:lower|smaller|less|fewer|shorter|cheaper)\b.*\bbetter",
         "alone": r"最小|小さい(?:方|ほう)|min(?:imum)?", "function": "min"
     }
 }
+
+# 決まった値に近いほど良いと書いた語 (0 に近いほど, 1 に近い方が)
+NEAR = re.compile(r"(ゼロ|-?\d+(?:\.\d+)?)\s*に近い(?:ほど|方|ほう)")
+
+# 値の向きを書いたつもりの語. どちらの向きとも読めないまま捨てると, 良し悪しを
+# 比べないことに気付けない. 速さと時間の両方に使う「速いほど」も, 向きは決めない
+MAYBE_WAY = re.compile(
+    r"\S*(?:ほど(?:良|よ[いく]|いい|優|望|嬉|うれ)|(?<=い)ほど$|(?:方|ほう)が"
+    r"(?:良|よ[いく]|いい))\S*|.*\bbetter\b.*", re.IGNORECASE
+)
 
 # どの書き方にも当たらない行に並べる, 書き方の一覧
 FORMS = (
@@ -1823,7 +1837,8 @@ def way_word(title: str, formula: str, way: str = "higher") -> str:
     found = re.search(words["named"], name, re.IGNORECASE)
     word = found.group() if found else next(
         (piece for piece in pieces
-         if re.match(words["ends"], piece, re.IGNORECASE)), ""
+         if re.match(words["ends"], piece, re.IGNORECASE)
+         or re.search(words["named"], piece, re.IGNORECASE)), ""
     )
     if not word and not re.search(
         rf"(?<!\w){words['function']}\s*\(", formula
@@ -1833,6 +1848,61 @@ def way_word(title: str, formula: str, way: str = "higher") -> str:
         )), "")
 
     return word
+
+
+def measure_way(title: str, formula: str) -> Optional[str]:
+    """
+    確認に使う値の良い向きを返す関数
+
+    Parameters
+    ----------
+    title: str
+        名前. 例: 円の半径 (大きいほど良い, 最良 0.1667)
+    formula: str
+        式
+
+    Returns
+    ----------
+    way: Optional[str]
+        higher か lower (向きを書いていなければ None)
+
+    Raises
+    ----------
+    LineError
+        向きを書いてあるのに, 値の大きい方か小さい方かに直せない場合
+    """
+    # 決まった値に近いほど良い値は, 差の大きさなら小さいほど良い. 負にならな
+    # い値が 0 に近いのは, 小さいのと同じ
+    name, note = split_note(title)
+    near = NEAR.search(title)
+    if near:
+        goal = near.group(1).replace("ゼロ", "0")
+        zero = float(goal) == 0
+        if zero and never_negative(formula):
+            return "lower"
+        gap = formula if zero else (
+            f"{formula} {'+' if goal.startswith('-') else '-'} "
+            f"{goal.lstrip('-')}"
+        )
+        raise LineError(
+            f"「{near.group()}」は、そのままでは比べられません。{goal} との差の大"
+            "きさを「abs(…)」で計算し、「小さいほど良い」と書いてください。",
+            f"{name} (小さいほど良い): abs({gap})"
+            if name and note.startswith(near.group())
+            and len(split_outside(note, ",")) == 1 else "",
+            tuple(written_words(note))
+        )
+
+    way = next((way for way in WAYS if way_word(title, formula, way)), None)
+    unread = None if way else MAYBE_WAY.search(note) or MAYBE_WAY.search(name)
+    if unread:
+        raise LineError(
+            f"「{unread.group()}」では、値が大きい方と小さい方のどちらが良い"
+            "のかを読めません。「大きいほど良い」か「小さいほど良い」と書いてく"
+            "ださい。例: 「半径 (大きいほど良い): min(r)」。"
+        )
+
+    return way
 
 
 def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
@@ -1928,21 +1998,26 @@ def measure_of(
     name: str
         向きと既知の値を除いた名前
     item: dict
-        ML-Found の measures の 1 つ (formula, better, known, final)
+        ML-Found の measures の 1 つ (formula, better, known, final). better
+        は, 向きを書いた値にだけ付ける (使ったお金や着いた位置のような値に,
+        書いていない良し悪しを付けない)
 
     Raises
     ----------
     LineError
-        括弧の中の値を読めない場合
+        括弧の中の値か値の向きを読めない場合と, 最良の時点を選ぶ値に向きが無
+        い場合
     """
+    item: dict = {"formula": formula}
     name, note = split_note(title)
     pieces = split_outside(note, ",")
-    better = "higher" if way_word(title, formula) else "lower"
-    item: dict = {"formula": formula, "better": better}
+    better = measure_way(title, formula)
+    if better:
+        item["better"] = better
     words = "最良|既知|厳密|正しい値|理論|学習の後|選ぶ"
     if not name or not re.search(words, note) and not any(
-        way_word(f"({piece})", formula, way) for piece in pieces
-        for way in WAYS
+        NEAR.search(piece) or way_word(f"({piece})", formula, way)
+        for piece in pieces for way in WAYS
     ):
         return title, item
     for piece in pieces:
@@ -1950,8 +2025,9 @@ def measure_of(
             r"(?:既知の)?(?:最良|既知|厳密解?|正しい値|理論値?)(?:の値)?"
             r"\s*(?:は|が|=|:)?\s*(.+)", piece
         )
-        toward = next((way for way in WAYS
-                       if way_word(f"({piece})", formula, way)), None)
+        toward = better if NEAR.search(piece) else next(
+            (way for way in WAYS if way_word(f"({piece})", formula, way)), None
+        )
         if toward:
             item["better"] = toward
         elif piece.endswith("選ぶ"):
@@ -1967,5 +2043,11 @@ def measure_of(
                 "「学習の後だけ」、「最良の時点を選ぶ」です。例: 「半径 (大きい"
                 "ほど良い、最良 12): min(r)」。"
             )
+    if reading.best == name and "better" not in item:
+        raise LineError(
+            f"最良の時点を「{name}」で選ぶには、値が小さいほど良いか、大きいほ"
+            "ど良いかも書いてください。例: 「半径 (大きいほど良い、最良の時点を"
+            "選ぶ): min(r)」。"
+        )
 
     return name, item

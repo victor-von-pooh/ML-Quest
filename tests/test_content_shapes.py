@@ -328,6 +328,47 @@ def test_missing_target_is_told(
     assert texts and not any("正解の配列" in text for text in texts)
 
 
+@pytest.mark.parametrize("name, row", [
+    ("target", False), ("image", False), ("weight", True)
+])
+def test_data_names_are_not_written_as_numbers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, row: bool
+) -> None:
+    """
+    データを入れた後は, 入れていない正解や画像の名前を書いても, 決まった値の行
+    を足すようには勧めない. そのほかの名前と, データを入れる前には勧める
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+    name: str
+        式に書く, 無い名前
+    row: bool
+        行を足すように伝えるか
+
+    Returns
+    ----------
+    None
+    """
+    source = write_waves(tmp_path / "waves.npz")
+    problem = written(monkeypatch, tmp_path, source,
+                      "z = real(array)\nG: モデル z -> 1",
+                      f"差: mean((G(z) - {name})^2)")
+    text, = messages(problem, "error")
+    assert f"{name} という名前がありません。使える名前: array" in text
+    assert ("この名前の行を足してください。" in text) is row
+
+    # データを入れていなければ, 目標の位置などを target と書いていることもある
+    text, = messages(written(
+        monkeypatch, tmp_path, None, "x: 求める 3",
+        f"差: mean((x - {name})^2)"
+    ), "error")
+    assert f"「{name}: 3, 5, 8」" in text
+
+
 def test_sizes_come_from_data(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -49,7 +49,7 @@ from ml_quest.questions import (
 )
 from ml_quest.requirements import required_features
 from ml_quest.support import (
-    COMPOSE_STEP, NO_TEMPLATE, NOT_WHOLE, form_support
+    COMPOSE_STEP, NO_TEMPLATE, NOT_WHOLE, SOLVE_STEP, form_support
 )
 
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
@@ -2836,6 +2836,8 @@ def own_texts(problem: dict) -> list[str]:
         texts.append(f"雛形の状況: {state.removeprefix(NOT_WHOLE)}")
     if status != "untrained":
         texts.append(COMPOSE_STEP)
+    elif support is not None and SOLVE_STEP in support["next"]:
+        texts.append(SOLVE_STEP)
 
     return texts
 

@@ -406,7 +406,8 @@ def test_plain_numbers_stay_readable() -> None:
 
 def test_direction_of_measures_is_read() -> None:
     """
-    確認に使う値の向きは, 「大きいほど」のほかの言い方でも読む
+    確認に使う値の向きは, 「大きいほど」のほかの言い方でも読む. 向きの無い値
+    には, 良し悪しを付けない. 最良の時点を選ぶ値には, 向きが要る
     """
     reading = read_compose(
         "p: 求める 3", "a: sum(p^2)",
@@ -414,13 +415,73 @@ def test_direction_of_measures_is_read() -> None:
         "合計 (大きく): sum(p)\n平均 (大きい方が良い、最良 1): mean(p)\n"
         "最小 (MAX): min(p)\n利益の最大化: sum(p)\n"
         "誤差 (最大): max(abs(p))\n長さ (短いほど良い): norm(p)\n"
-        "重み (大きさ): norm(p)"
+        "誤差 (最小化、最良の時点を選ぶ): norm(p)\n重み (大きさ): norm(p)\n"
+        "使ったお金: sum(p)\n着いた位置 (最良 3): p[0]\n"
+        "お金 (安いほど良い): sum(p)\n時間 (早いほど良い): p[0]\n"
+        "重さ (値が軽いほど良い): sum(p)\n二乗誤差 (↓): norm(p)\n"
+        "err (lower is better): norm(p)\nrate (The higher the better): p[1]\n"
+        "差 (0 に近いほど良い): mean(abs(p)) + p[0]^2"
     )
     assert reading.faults == []
-    assert [item["better"] for item in reading.measures.values()] == [
-        *["higher"] * 6, *["lower"] * 3
-    ]
+    ways = {name: item.get("better")
+            for name, item in reading.measures.items()}
+    assert ways == {
+        **dict.fromkeys(["利益", "精度", "合計", "平均", "最小", "利益の最大化",
+                         "rate"], "higher"),
+        **dict.fromkeys(["長さ", "誤差", "お金", "時間", "重さ", "二乗誤差",
+                         "err", "差"], "lower"),
+        **dict.fromkeys(["誤差 (最大)", "重み (大きさ)", "使ったお金",
+                         "着いた位置"])
+    }
     assert reading.measures["平均"]["known"] == 1
+    assert compose_config(reading)["measures"]["着いた位置"] == {
+        "formula": "p[0]", "known": 3
+    }
+
+    fault, = read_compose(
+        "p: 求める 3", "a: sum(p^2)", "位置 (最良の時点を選ぶ): p[0]"
+    ).faults
+    assert "大きいほど良いかも書いて" in fault.message
+
+
+@pytest.mark.parametrize(("row", "example"), [
+    ("処理 (速いほど良い): p[0]", ""),
+    ("処理 (速いほど良い、学習の後だけ): p[0]", ""),
+    ("点 (ほかより上がいい方が良い): p[0]", ""),
+    ("score (faster is better): p[0]", ""),
+    ("ずれ (0 に近いほど良い): mean(p)",
+     "ずれ (小さいほど良い): abs(mean(p))"),
+    ("比 (1 に近いほど良い): p[0] / p[1]",
+     "比 (小さいほど良い): abs(p[0] / p[1] - 1)"),
+    ("温度 (-3 に近い方が良い): p[0]", "温度 (小さいほど良い): abs(p[0] + 3)"),
+    ("比 (1 に近いほど良い、最良 1): p[0]", ""),
+])
+def test_unread_direction_is_asked(row: str, example: str) -> None:
+    """
+    向きを書いたのに読めないときは, 黙って捨てずに書き直すように伝える. 決まった
+    値に近いほど良い値は, 差の大きさにした例を出す
+    """
+    fault, = read_compose("p: 求める 3", "a: sum(p^2)", row).faults
+    assert "小さいほど良い" in fault.message
+    assert fault.example == example
+    if example:
+        reading = read_compose("p: 求める 3", "a: sum(p^2)", example)
+        assert reading.faults == []
+        assert [item["better"] for item in reading.measures.values()] == [
+            "lower"
+        ]
+
+
+def test_other_notes_are_not_directions() -> None:
+    """
+    向きでない注釈は, 名前の一部のまま残す
+    """
+    rows = ["個数 (3 割ほど): p[0]", "使い方がいろいろ: p[0]",
+            "スピン↑: p[0]", "差 (0 に近い所): p[0]"]
+    reading = read_compose("p: 求める 3", "a: sum(p^2)", "\n".join(rows))
+    assert reading.faults == []
+    assert list(reading.measures) == [row.split(":")[0] for row in rows]
+    assert not any("better" in item for item in reading.measures.values())
 
 
 @pytest.mark.parametrize("formula", ["sum(-p)", "0 - sum(p)", "3 * sum(-p)"])
