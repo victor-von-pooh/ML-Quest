@@ -193,8 +193,31 @@ UNCOUNTED = {
 }
 
 
+def written_problem(answers: dict[str, Any]) -> dict:
+    """
+    データを読まずに, データの場所の文字だけを入れた問題の設定を作る関数 (判定
+    は問題の設定に書いた値だけを見るので, ML-EDA の無い環境でも確かめられる)
+
+    Parameters
+    ----------
+    answers: dict[str, Any]
+        見本から変える答え
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    problem = example_problem("解約の引き止め")
+    for key, value in {**answers, "action.current": None,
+                       "data.source": "data/data.csv"}.items():
+        set_value(problem, key, copy.deepcopy(value))
+
+    return problem
+
+
 @pytest.mark.parametrize("form", [*COUNTABLE, *UNCOUNTED, "決めない"])
-def test_silent_payoff(tmp_path: Path, form: str) -> None:
+def test_silent_payoff(form: str) -> None:
     """
     損得を答えたのに損の差の表も理由も無い実験は, 今の学習のスクリプトなら
     数える課題だけを黄にして学習し直すように伝え, まだ数えられない課題は色と
@@ -202,8 +225,6 @@ def test_silent_payoff(tmp_path: Path, form: str) -> None:
 
     Parameters
     ----------
-    tmp_path: Path
-        一時ディレクトリ
     form: str
         損得の答え方 (COUNTABLE か UNCOUNTED の名前か, 意思決定しない)
 
@@ -211,11 +232,10 @@ def test_silent_payoff(tmp_path: Path, form: str) -> None:
     ----------
     None
     """
-    pytest.importorskip("pandas")
     kind, answers = UNCOUNTED.get(form, (None, COUNTABLE.get(
         form, {**CLASS, "action.decision": {"type": "none"}}
     )))
-    problem = payoff_problem(tmp_path, answers)
+    problem = written_problem(answers)
     if kind == "content":
         set_value(problem, "data.options", {"text_column": "called"})
     assert answers_payoff(problem) == (form in COUNTABLE)
