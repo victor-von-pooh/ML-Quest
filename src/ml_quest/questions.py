@@ -133,6 +133,14 @@ INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
 # カメラの無い記録は表になるので, CONTENT_LOADERS には入れない)
 DEMONSTRATION_LOADER = "lerobot"
 
+# 1 度に何歩分の行動を出すかの問いの識別子と題 (実演の記録を入れて, 実演をまね
+# る課題だけの問い)
+AHEAD = f"{PART}.target.steps"
+AHEAD_TITLE = "1 度に何歩分の行動をまとめて出しますか"
+
+# 出す数 (歩数と 1 歩の行動の数の積) の上限. ML-EDA の読み込みと同じ
+MAX_ACTIONS = 2000
+
 # 表のファイルの読み込みの名前
 TABLE_FILE_LOADERS = [loader for loader, kind in INPUT_LOADERS.items()
                       if kind == "table"]
@@ -1768,6 +1776,18 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "目的の値がクラスなら分類、値なら回帰。時刻の順に過去から先を"
              "予測するなら時系列の予測。量を決めるなら回帰か時系列の予測、"
              "対象を選ぶか振り分けるなら分類。"},
+    {"id": AHEAD, "section": 5, "kind": "number", "required": False,
+     "when": [USES_ML, {"id": "data.loader", "in": [DEMONSTRATION_LOADER]},
+              {"id": f"{PART}.role", "equals": "predict"},
+              {"id": f"{PART}.clues", "has": ["human"]}],
+     "title": AHEAD_TITLE,
+     "help": "答えなければ 1 歩分 (その時刻の行動だけ) です。8 と答えると、その"
+             "時刻から 8 歩分の行動をまとめて出します (action chunking のチャ"
+             "ンクの長さ)。まとめて出すと、動きが滑らかにつながりやすくなり"
+             "ます。歩数は、何秒分にするかで決めます。1 秒に 50 行の記録なら、"
+             "100 歩で 2 秒分です。長いほど良いとは限らないので、動かしたとき"
+             "の成功率で比べてください。画面では、答えるとデータを読み直して、"
+             "正解の列も、答えた歩数の分にします。"},
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
      "when": ONE_COLUMN_TARGET, "title": "目的変数はどれですか",
@@ -2262,9 +2282,10 @@ ONE_LINE = {
 # 人は 5 の節で答えた比べる相手 (前の日と同じ, など) に勝ったと誤解する
 # ため. 段に分けた問題の最後でない段の
 # 比べる相手 (ml.parts.<番号>.current) は, 段を取り出した問題のこの問いの
-# 印をそのまま使う (識別子は action.current のまま書けばよい)
+# 印をそのまま使う (識別子は action.current のまま書けばよい). 1 度に出す行動の
+# 歩数は, 飛ばすと, まとめて出せることを知らないまま 1 歩ずつの方策になるため
 ASKED = {
-    "issue.kind", f"{PART}.target.extra", f"{PART}.horizon_mode",
+    "issue.kind", AHEAD, f"{PART}.target.extra", f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
     "information.unknown", "action.current", f"{PART}.receives",
     f"{PART}.materials", f"{PART}.shapes", f"{PART}.clues",
