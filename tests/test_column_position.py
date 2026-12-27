@@ -211,6 +211,37 @@ def test_other_decisions_stop_with_extra() -> None:
     assert messages[0].startswith("正解が複数のときは")
 
 
+@pytest.mark.parametrize("metric", POSITION_METRICS)
+def test_one_column_compared(tmp_path: Path, metric: str) -> None:
+    """
+    座標の列が 1 つで, 今のやり方を列で書いた課題も書き出せて, 今のやり方
+    との差の表を MAE で書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    metric: str
+        最良を選ぶ指標
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    problem = attach_data(example_problem("解約の引き止め"),
+                          str(write_placements(tmp_path)),
+                          copy_to=str(tmp_path / "copies"))
+    problem = placement_answers(problem, metric, "build")
+    problem = answer(problem, f"{PART}.target.extra", None)
+    problem = answer(problem, "action.current",
+                     {"type": "column", "column": "object_x"})
+    make_project(problem, tmp_path / "project", accept_errors=True)
+    script = (tmp_path / "project" / "train.py").read_text(encoding="utf-8")
+    assert "current = compare_baseline(" in script
+    assert "BETTER = {'mae': 'lower'}" in script
+
+
 @pytest.mark.parametrize("metric, kind", [
     ("position_error", "decide"), ("within_tolerance", "decide"),
     ("within_tolerance", "build"),
