@@ -1792,12 +1792,17 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
                      "に, テスト用のデータで計算した画像, 線の図, 表が並ぶ. 図"
                      "は始めの 4 件, 表は始めの 200 件まで")
+    labeled = any(key in item for item in reading.unknowns.values()
+                  for key in ("rows", "columns"))
     if reading.unknowns:
         numbered = any(searched_kind(item) in ("order", "choice")
                        for item in reading.unknowns.values())
         lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)" + (
             ". 順番と選択の値は, 0 から数えた番号" if numbered else ""
         ))
+        if labeled:
+            lines.append("- `solution_<名前>`: 行か列に名前を付けた求める値の"
+                         "表. 「見本」から CSV を保存できる")
     if is_searched(reading):
         lines.append("- `search`: 試した回数 (`tried`), 小さくする式の合計 (`c"
                      "ost`), 守る条件を破った量 (`broken`). 残るのは試した中で"
@@ -1814,7 +1819,8 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     # 図のファイルの名前は, 小文字にそろえても重ならない英数字だけなので, ほ
     # かの名前は番号に替わる
     numbered = [names for names in (
-        reading.states, reading.models if reading.places else ()
+        reading.states, reading.models if reading.places else (),
+        reading.unknowns if labeled else ()
     ) if len({name.lower() for name in names if name.isascii()}) < len(names)]
     if numbered:
         lines.append("- 日本語の名前と, 大文字と小文字だけが違う名前の図は, "
@@ -1970,11 +1976,10 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
     if is_search(reading) and not is_searched(reading):
-        lines.append("- 始めの値の組の数: 無作為に試した解に負けたら, 始めの値"
-                     "を増やす. 1 組だけから始めると, 良くない所で止まる課題が"
-                     "多い. `p: 求める 2` なら `p: 求める 16 x 2` のように組の"
-                     "数を先頭に足し, 小さくする式は組ごとの値の合計に, 確かめ"
-                     "る値は最も良い組の値に書き直す")
+        lines.append("- 始めの値の組の数: 無作為に試した解に負けたら, `compose`"
+                     " に `starts: 16` を足す. 始めの値の違う 16 組を同時に解"
+                     "いて, 最も良い組を残す. 1 組だけから始めると, 良くない所"
+                     "で止まる課題が多い")
 
     return lines
 

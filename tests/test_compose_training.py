@@ -305,6 +305,8 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
         assert list((run / "models").glob("*.yaml"))
     else:
         assert json.loads((run / "solution.json").read_text("utf-8"))
+        # 行か列に名前を付けた求める値は, その名前の表になる
+        assert ("横" in rows["solution"][0]) == ("[横, 縦]" in FORMULAS[name][0])
 
 
 def test_train_tells_values_at_ends(tmp_path: Path) -> None:

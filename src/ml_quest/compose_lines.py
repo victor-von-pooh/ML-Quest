@@ -2,6 +2,7 @@
 # まっている値, 求める値, 文, モデル, 途中の量, 繰り返し), 小さくするものと
 # 守る条件, 確認に使う値を, ML-Found の compose に渡す形にする. 画面が書いた行を
 # その場で確かめるので, PyTorch を読まない
+from collections import Counter
 import copy
 import keyword
 import re
@@ -237,6 +238,13 @@ SEARCH_WAYS = (
      "するかしないかは、「z: 求める 20, 0/1」のように書きます。"),
     (r"[Ii]nt(?:eger)?\b", "整数は、「n: 求める 5, 整数, 0..10」のように書きます。")
 )
+
+# 求める値の種類の語と, ML-Found の項目の名前
+KINDS = (("複素数", "complex"), ("対数", "log"), ("整数", "integer"),
+         ("0/1", "binary"))
+
+# 求める値の行と列に名前を付ける書き方の例
+NAMED_EXAMPLE = "[東, 西, 南] x [朝, 夜]"
 
 # どの書き方にも当たらない行に並べる, 書き方の一覧
 FORMS = (
@@ -1291,7 +1299,7 @@ def unknown_of(name: str, body: str) -> dict:
     unknown: dict
         shape (個数を書かなければ [] で, 1 つの数) と, low, high, start,
         complex, log, integer, binary, order (並べるものの数), choice (選べ
-        るものの数)
+        るものの数), rows, columns (結果の表の行と列の名前)
 
     Raises
     ----------
@@ -1314,16 +1322,28 @@ def unknown_of(name: str, body: str) -> dict:
             key, found = sized
             unknown[key] = int(next(filter(None, found.groups())))
             continue
-        rest = EITHER.sub("0/1", piece)
-        for word, key in (("複素数", "complex"), ("対数", "log"),
-                          ("整数", "integer"), ("0/1", "binary")):
+        # 付けた名前の中の語 (整数の列 など) は, 種類とは読まない
+        before, listed, after = re.fullmatch(
+            r"([^\[]*)(\[.*\])?(.*)", piece
+        ).groups()
+        rest = EITHER.sub("0/1", f"{before}[]{after}" if listed else piece)
+        for word, key in KINDS:
             if word in rest:
                 unknown[key] = True
                 rest = rest.replace(word, "", 1).strip()
+        rest = rest.replace("[]", listed, 1) if listed else rest
         shape, limits = shape_of(rest.removesuffix("個")), range_of(rest)
         ends = re.fullmatch(r"(.+?)\s*(以上|以下)", rest)
         end = number_of(ends.group(1)) if ends else None
-        if shape and "shape" not in unknown:
+        sides = named_sides(name, rest)
+        if sides and "shape" in unknown:
+            raise LineError(
+                "行や列の名前は、数の代わりに書きます。行と列は「x」でつないで"
+                f"ください。例: 「{name}: 求める {NAMED_EXAMPLE}」。"
+            )
+        if sides:
+            unknown.update(labeled_shape(name, sides))
+        elif shape and "shape" not in unknown:
             unknown["shape"] = shape
         elif limits:
             unknown["low"], unknown["high"] = limits
@@ -1333,12 +1353,13 @@ def unknown_of(name: str, body: str) -> dict:
             value, unit = split_unit(piece)
             right = plain_piece(value) or (value if unit else "")
             way = next((text for words, text in SEARCH_WAYS
-                        if re.search(words, piece)), "")
+                        if re.search(words, rest)), "")
             if way:
                 raise LineError(f"「{piece}」を読めません。{way}")
             raise LineError(
-                f"「{piece}」を読めません。形 (8 x 2)、範囲 (-3..3、0 以上)、始"
-                "めの値 (始め 0)、種類 (整数、0/1、順列 8、3 択、複素数、対数) "
+                f"「{piece}」を読めません。形 (8 x 2 か、名前を並べた [東, 西]"
+                " x 2)、範囲 (-3..3、0 以上)、始めの値 (始め 0)、種類 (整数、0/1"
+                "、順列 8、3 択、複素数、対数) "
                 "を、「,」で区切って書いてください。範囲の下と上には、数だけを"
                 "書けます。",
                 f"{name}: 求める {body.replace(piece, right)}"
@@ -1348,6 +1369,109 @@ def unknown_of(name: str, body: str) -> dict:
     unknown = settled_unknown(unknown)
 
     return unknown
+
+
+def named_sides(name: str, text: str) -> list[list[str]]:
+    """
+    求める値の形のうち, 名前を並べて書いたものを読む関数
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    text: str
+        形. 例: [旋盤, 炉] x [横, 縦], 24 x [1 号機, 2 号機]
+
+    Returns
+    ----------
+    sides: list[list[str]]
+        軸ごとの名前の並び (数で書いた軸は, その数だけ空の名前を並べる). 名
+        前を 1 つも書いていないか, 形として読めなければ空
+
+    Raises
+    ----------
+    LineError
+        空の名前か, 同じ名前がある場合
+    """
+    pieces = split_outside(text, "x×*")
+    listed = [piece.startswith("[") and piece.endswith("]")
+              for piece in pieces]
+    sizes = [None if named else shape_of(piece.removesuffix("個"))
+             for piece, named in zip(pieces, listed)]
+    # 数だけを並べた [8, 2] は, 名前ではなく形のつもりで書いたもの
+    if not any(listed) or any(
+        size is None and not named for size, named in zip(sizes, listed)
+    ) or (len(pieces) == 1 and listed_numbers(text) is not None):
+        return []
+    sides = [
+        [label.strip().strip("'\"「」").strip()
+         for label in split_outside(piece[1:-1], ",")]
+        if named else [""] * size[0]
+        for piece, size, named in zip(pieces, sizes, listed)
+    ]
+    for piece, side, named in zip(pieces, sides, listed):
+        if named and "" in side:
+            raise LineError(
+                f"「{piece}」に、空の名前があります。余分な「,」を消してくださ"
+                "い。" if len(side) > 1 else
+                f"「{piece}」に、名前がありません。例: 「{name}: 求める "
+                f"{NAMED_EXAMPLE}」。"
+            )
+        same = [label for label, count in Counter(side).items()
+                if named and count > 1]
+        if same:
+            raise LineError(
+                f"同じ名前が 2 つ以上あります ({'、'.join(same)})。結果の表で"
+                "見分けられる名前にしてください。"
+            )
+
+    return sides
+
+
+def labeled_shape(name: str, sides: list[list[str]]) -> dict:
+    """
+    軸ごとの名前から, 求める値の形と, 結果の表の行と列の名前を作る関数
+
+    結果は 1 つの表になるので, 名前を付けられるのは, 行になる 1 つ目の軸と,
+    列になる最後の軸だけ (計算をそろえるために足した長さ 1 の軸は除く)
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    sides: list[list[str]]
+        軸ごとの名前の並び (数で書いた軸は空の名前)
+
+    Returns
+    ----------
+    labeled: dict
+        shape と, rows, columns (付けたものだけ)
+
+    Raises
+    ----------
+    LineError
+        表の行にも列にもならない軸に名前を付けた場合
+    """
+    named = [index for index, side in enumerate(sides) if side[0]]
+    long = [index for index, side in enumerate(sides)
+            if len(side) > 1 or index in named]
+    keys = ("rows", "columns") if len(named) == 2 else (
+        # 1 つだけなら, 前に数で書いた軸があれば列 (24 x [1 号機, 2 号機])
+        ("columns",) if named[0] == len(sides) - 1 and named[0] else ("rows",)
+    )
+    placed = named == long if len(named) == 2 else len(named) == 1 and (
+        named[0] == long[-1 if keys[0] == "columns" else 0]
+    )
+    if not placed:
+        raise LineError(
+            "名前を付けられるのは、結果の表の行になる 1 つ目の並びと、列になる"
+            "最後の並びだけです。両方に付けるときは、間にほかの並びを書けませ"
+            f"ん。例: 「{name}: 求める {NAMED_EXAMPLE}」。"
+        )
+    labeled = {"shape": [len(side) for side in sides],
+               **{key: sides[index] for key, index in zip(keys, named)}}
+
+    return labeled
 
 
 def plain_piece(piece: str) -> str:
@@ -1426,13 +1550,18 @@ def settled_unknown(unknown: dict) -> dict:
     limited = "low" in unknown and "high" in unknown
     counted = next((key for key in ("order", "choice") if key in unknown), "")
     if counted and (
-        unknown[counted] < 2 or not set(unknown) <= {counted, "shape"}
+        unknown[counted] < 2
+        or not set(unknown) <= {counted, "shape", "rows", "columns"}
     ):
         word = "順列 12" if counted == "order" else "4 択"
         raise LineError(
             f"{'順列' if counted == 'order' else '選択'}には、2 以上の数と、"
             f"いくつ求めるかだけを書けます。例: 「r: 求める {word}, 3 個」。"
         )
+    # 順列の結果の表は, 1 行が 1 つの並べ替えになる
+    if "order" in unknown and "columns" in unknown:
+        raise LineError("順列で名前を付けられるのは、いくつ求めるかの所だけで"
+                        "す。例: 「r: 求める 順列 5, [車 1, 車 2]」。")
     if "log" in unknown and not (limited and unknown["low"] > 0):
         raise LineError("対数の範囲で探すには、0 より大きい下限と、上限が"
                         "必要です。例: 「a: 求める 1e-6..1e-2, 対数」。")
@@ -1458,9 +1587,7 @@ def settled_unknown(unknown: dict) -> dict:
                 f"整数の範囲は、-{MAX_WHOLE:,} から {MAX_WHOLE:,} までで書いて"
                 "ください。円を千円にするなど、単位を大きくすると収まります。"
             )
-    kinds = [word for word, key in (("複素数", "complex"), ("対数", "log"),
-                                    ("整数", "integer"), ("0/1", "binary"))
-             if key in unknown]
+    kinds = [word for word, key in KINDS if key in unknown]
     if len(kinds) > 1:
         raise LineError(f"{'と'.join(kinds)}は、一緒に選べません。")
     settled = dict(unknown) if "order" in unknown else {
