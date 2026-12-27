@@ -7,7 +7,8 @@ from ml_quest.bridge import (
 )
 from ml_quest.check import check, is_column_part, is_items_part, is_ready
 from ml_quest.conclusion import (
-    USABLE_NAMES, Choice, Usable, judge_choice, judge_usable
+    USABLE_NAMES, Choice, Usable, environment_limits, judge_choice,
+    judge_usable
 )
 from ml_quest.contract import check_model_contract, model_contract
 from ml_quest.data import (
@@ -144,7 +145,7 @@ __all__ = [
     "stage_needs", "table_encoding", "upgrade_problem", "verb_of",
     "LEFT_OUT_NAMES", "MEASURE_METHOD_NAMES", "METRIC_FORMS",
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
-    "difference", "evaluation_version",
+    "difference", "environment_limits", "evaluation_version",
     "judge_choice", "judge_usable", "measured", "summarize", "theme_of",
     "with_theme", "without_theme"
 ]

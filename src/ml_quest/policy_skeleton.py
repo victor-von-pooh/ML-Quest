@@ -1,8 +1,10 @@
 import json
 import math
+from pathlib import Path
 from string import Template
 from typing import Any, Callable, Optional
 
+from ml_quest import environment_copy
 from ml_quest.check import GUARD_NAMES, env_id_of, guard_numbers
 from ml_quest.handoff import describe, limits_text
 from ml_quest.problem import active_value
@@ -125,6 +127,10 @@ import numpy as np
 # 数を数える)
 SAFETY_KEY = $safety_key
 
+# エピソードが成功したかを知らせる info の名前 (config の success_key と同じ
+# 名前にする)
+SUCCESS_KEY = $success_key
+
 # 観測の要素の数 (問題の設定の止める条件の要素の数. 答えに無ければ 2)
 OBS_DIM = $obs_dim
 
@@ -193,6 +199,26 @@ class ProjectEnv(gymnasium.Env):
 
         return force
 
+    def succeeded(self) -> Optional[bool]:
+        """
+        今の状態で, 目的を果たしたかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        success: Optional[bool]
+            果たしたか (決めていなければ None)
+        """
+        # TODO: 荷物を置けたら True のように, この課題で成功とみなす条件を
+        # 書く. エピソードの最後の歩の値で成功の回数を数え, 前の方策と
+        # 比べるのに使う. None のままなら, 報酬の和の平均で比べる
+        success = None
+
+        return success
+
     def reset(
         self, seed: Optional[int] = None, options: Optional[dict] = None
     ) -> tuple[np.ndarray, dict]:
@@ -202,7 +228,8 @@ class ProjectEnv(gymnasium.Env):
         Parameters
         ----------
         seed: Optional[int] = None
-            環境の乱数の種 (最初のエピソードだけ渡される)
+            環境の乱数の種 (学習では最初のエピソードだけ, 評価では毎回
+            渡される)
         options: Optional[dict] = None
             使わない (Gymnasium の決まり)
 
@@ -212,7 +239,8 @@ class ProjectEnv(gymnasium.Env):
             初めの観測と info
         """
         # 種は親クラスが np_random に (ML-Found は学習の再開でこの乱数を
-        # 戻す). TODO: 課題の初めの状態に直す
+        # 戻す). TODO: 課題の初めの状態に直す. 乱数は np_random だけを使う
+        # (同じ種なら同じ状態から始まり, 2 つの方策を同じ条件で比べられる)
         super(ProjectEnv, self).reset(seed=seed)
         self.position = float(self.np_random.uniform(-1.0, 1.0))
         self.velocity = 0.0
@@ -234,7 +262,7 @@ class ProjectEnv(gymnasium.Env):
         ----------
         result: tuple[np.ndarray, float, bool, bool, dict]
             観測, 報酬, 終了 (台から落ちた), 打ち切り (ステップ数の上限), info
-            (安全の違反の信号)
+            (安全の違反と成功の信号)
         """
         # TODO: 課題の動きと報酬に直す (下の速さの式が残っている間は, 見本と
         # みなして学習を始めない). 今は押した向きに速さが変わり, 台の
@@ -250,6 +278,11 @@ class ProjectEnv(gymnasium.Env):
 
         # 台の端に近い (位置の絶対値 1.5 より外) 歩を安全の違反として知らせる
         info = {SAFETY_KEY: 1.0 if abs(self.position) > 1.5 else 0.0}
+
+        # 成功の条件を決めていれば, 成功したかも知らせる
+        success = self.succeeded()
+        if success is not None:
+            info[SUCCESS_KEY] = bool(success)
         result = (self.observe(), reward, terminated, truncated, info)
 
         return result
@@ -273,6 +306,9 @@ import sys
 import textwrap
 from typing import Any, Optional
 
+from environment_copy import (
+    ReadFiles, add_late_files, copy_environment, copy_notice, shown_names
+)
 from ml_found import (
     Experiment, MissingRequirementError, Trainer, load_project_config,
     require, save_evaluation, start_experiment, write_task
@@ -335,6 +371,14 @@ SAMPLE_MOTION = (
 # 見本の環境のまま試すときの出力先. 課題の結果と混ざらないように, 結果を読む
 # 段階が見る outputs とは別の場所
 TRIAL_DIR = "trial_outputs"
+
+# 学習に使った環境のコピーを置く, 実験の中のディレクトリ
+ENVIRONMENT_DIR = "environment"
+
+# 環境をコピーできなかったことの通知
+COPY_FAILED = ("環境のファイルを実験にコピーできませんでした ({error})。学習は"
+               "続けます。この後で環境を書き換えると、この方策を学習したとき"
+               "と同じ環境で動かせなくなります。")
 
 # 見本の環境のままなので, 学習を始めないことの通知
 SAMPLE_STOP = (
@@ -595,6 +639,138 @@ def model_args(env: Any, cfg: Any) -> dict:
             "action_dim": action_dim, "continuous": continuous}
 
     return args
+
+
+def results_dirs(cfg: Any) -> list[Path]:
+    """
+    実験の結果を置くディレクトリを返す関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (experiment.output_dir)
+
+    Returns
+    ----------
+    places: list[Path]
+        ディレクトリ (環境のコピーに, 前の実験の結果を混ぜないため)
+    """
+    places = [PROJECT_DIR / name
+              for name in (cfg.experiment.output_dir, "outputs", TRIAL_DIR)]
+
+    return places
+
+
+def keep_environment(
+    experiment: Experiment, cfg: Any, env: Any, read: ReadFiles
+) -> Optional[dict]:
+    """
+    学習に使う環境のファイルを, 学習の前に実験にコピーする関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (environment/ にコピーと一覧を置く)
+    cfg: Any
+        config (env, experiment, success_key)
+    env: Any
+        学習用の環境
+    read: ReadFiles
+        環境を作る間に読んだファイルの記録
+
+    Returns
+    ----------
+    record: Optional[dict]
+        コピーの一覧 (コピーできなければ None)
+    """
+    # 初めの状態にするときに初めて読むファイルも記録する (学習は同じ種で
+    # もう一度初めの状態にするので, 結果は変わらない)
+    with read:
+        env.reset(seed=cfg.experiment.seed)
+
+    # コピーに失敗しても学習は止めない (どんなエラーでも知らせて続ける)
+    place = Path(experiment.run_dir) / ENVIRONMENT_DIR
+    try:
+        record = copy_environment(PROJECT_DIR, place, read, {
+            "env_id": cfg.env.id or None,
+            "entry_point": None if cfg.env.id else environment_name(cfg),
+            "max_episode_steps": cfg.env.max_episode_steps,
+            "success_key": cfg.success_key, "copied_late": False,
+        }, results_dirs(cfg))
+    except Exception as error:
+        shutil.rmtree(place, ignore_errors=True)
+        experiment.logger.warning(COPY_FAILED.format(error=error))
+        return None
+
+    # コピーしたものと, しなかったもの
+    if record["files"]:
+        experiment.logger.info(
+            f"学習に使う環境のコピー: {ENVIRONMENT_DIR}/ (ファイル "
+            f"{len(record['files'])} 個)"
+        )
+    unknown = [item["path"] for item in record["left_out"]
+               if item["reason"] == "unknown"]
+    if unknown:
+        experiment.logger.info(
+            "環境が使うか分からないのでコピーしていないファイル: "
+            f"{shown_names(unknown)}"
+        )
+    tell_left(experiment, record["left_out"])
+
+    return record
+
+
+def keep_late_files(
+    experiment: Experiment, cfg: Any, record: dict, read: ReadFiles
+) -> None:
+    """
+    環境が学習の途中で初めて読んだファイルを, 実験のコピーに足す関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験
+    cfg: Any
+        config (experiment.output_dir)
+    record: dict
+        学習の前のコピーの一覧
+    read: ReadFiles
+        学習の間に読んだファイルも入った記録
+
+    Returns
+    ----------
+    None
+    """
+    # 学習は終わっているので, 失敗しても方策パッケージは作る
+    try:
+        left = add_late_files(Path(experiment.run_dir) / ENVIRONMENT_DIR,
+                              record, read, results_dirs(cfg))
+    except Exception as error:
+        experiment.logger.warning(COPY_FAILED.format(error=error))
+        return
+    tell_left(experiment, left)
+
+
+def tell_left(experiment: Experiment, left: list[dict]) -> None:
+    """
+    環境が読むのにコピーしなかったファイルを知らせる関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (train.log に記録)
+    left: list[dict]
+        コピーしなかったファイルの一覧
+
+    Returns
+    ----------
+    None
+    """
+    notice = copy_notice(left)
+    if notice:
+        experiment.logger.warning(notice)
+        print(notice)
+
 
 def default_definition(args: dict) -> dict:
     """
@@ -1099,10 +1275,13 @@ def main() -> None:
         sys.exit(1)
 
     # 学習用, 検証用, 安全上の制約を付けた評価用の環境は別に作る. 安全上の制約も学習の前に
-    # 作る. Gymnasium が足りないか安全上の制約がエラーなら, 出力先を作る前に止める
+    # 作る. Gymnasium が足りないか安全上の制約がエラーなら, 出力先を作る前に止める.
+    # 初めの環境を作る間に読んだファイルは, 後で実験にコピーする
+    read = ReadFiles()
     try:
         require("rl")
-        train_env = make_environment(cfg)
+        with read:
+            train_env = make_environment(cfg)
         valid_env = make_environment(cfg)
         guard_env = make_environment(cfg)
     except MissingRequirementError as error:
@@ -1174,6 +1353,12 @@ def main() -> None:
         experiment.logger.warning(notice)
         print(notice)
 
+    # 学習の途中で env.py を書き換えても残るように, 学習の前に環境をコピーする.
+    # 見本の環境では方策パッケージを作らないので, コピーもしない
+    copied = None
+    if not sample:
+        copied = keep_environment(experiment, cfg, train_env, read)
+
     # 1 エポックは rollout.episodes のエピソード (batch_episodes ごとに
     # 更新), 検証は別の種のエピソードを最もスコアの高い行動 (連続の行動は
     # 平均) で
@@ -1188,16 +1373,19 @@ def main() -> None:
                                 cfg.rollout.epsilon),
         seed=cfg.experiment.seed,
         max_episode_steps=cfg.env.max_episode_steps,
-        safety_key=cfg.safety_key
+        safety_key=cfg.safety_key, success_key=cfg.success_key
     )
     valid_loader = EvaluationLoader(
         valid_env, model, episodes=cfg.evaluation.episodes,
         seed=cfg.env.valid_seed,
         max_episode_steps=cfg.env.max_episode_steps,
-        safety_key=cfg.safety_key
+        safety_key=cfg.safety_key, success_key=cfg.success_key
     )
     trainer = Trainer(model, experiment, make_step(algorithm, cfg))
-    trainer.fit(train_loader, valid_loader)
+    with read:
+        trainer.fit(train_loader, valid_loader)
+    if copied is not None:
+        keep_late_files(experiment, cfg, copied, read)
 
     # 見本の環境の方策は課題では使えないので, 方策パッケージと評価の表を
     # 作らずに終了. 問題の設定も添えない (課題の結果として読まれないように)
@@ -1264,6 +1452,10 @@ UNREAD_ACTION = (
     "行動の番号 (連続の行動なら値の並び) を fallback_action に書き, fallback",
     "を action にすると答えのとおりになる",
 )
+
+# エピソードの成功を知らせる info の名前 (Gymnasium の環境で広く使われて
+# いるもの. env.py と config に書く)
+SUCCESS_KEY = "is_success"
 
 # 見本の環境の速さの式 (書き出す env.py の step と train.py の見分けに使う)
 SAMPLE_MOTION = ("self.velocity = 0.9 * self.velocity + "
@@ -1350,6 +1542,11 @@ model:
 
 # 安全の違反を知らせる info の名前 (問題の答え. 無ければ cost)
 safety_key: $safety_key
+
+# エピソードの成功を知らせる info の名前. 環境が最後の歩の info に入れた値
+# (True か False) で成功の回数を数え, 前の方策と比べる. 環境が入れなければ,
+# 報酬の和の平均で比べる
+success_key: $success_key
 
 # 書き出す方策の安全上の制約 (policy/). 範囲は$approver決めて承認する. 値は
 # 問題の設定で答えた数の並び (null は制限なし). 要素の数は観測と行動の空間
@@ -1499,6 +1696,25 @@ def policy_script(problem: dict, literal: Callable) -> str:
     return script
 
 
+def policy_copy_script() -> str:
+    """
+    環境のファイルを実験にコピーするスクリプトを返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    script: str
+        environment_copy.py の中身 (学習する Python には ML-Quest が無いので,
+        同じ中身をプロジェクトに書き出す)
+    """
+    script = Path(environment_copy.__file__).read_text(encoding="utf-8")
+
+    return script
+
+
 def policy_env(stages: dict) -> Optional[str]:
     """
     自作の環境の雛形を作る関数
@@ -1525,6 +1741,7 @@ def policy_env(stages: dict) -> Optional[str]:
                    or numbers.get("observation_high") or [None, None])
     script = POLICY_ENV.substitute(
         safety_key=json.dumps(policy["safety_key"], ensure_ascii=False),
+        success_key=json.dumps(SUCCESS_KEY),
         obs_dim=len(observation), sample_motion=SAMPLE_MOTION,
         **action_space_of(numbers)
     )
@@ -1639,6 +1856,7 @@ def policy_config(
         env_id=json.dumps(policy["env_id"]) if policy["env_id"] else "null",
         try_sample="" if policy["env_id"] else TRY_SAMPLE,
         safety_key=json.dumps(policy["safety_key"], ensure_ascii=False),
+        success_key=json.dumps(SUCCESS_KEY),
         approver=f" {one_line(approver)} が" if approver else "人が",
         limits_comment=yaml_comment(
             "行動の範囲", limits_text(policy["action_limits"])
@@ -1795,7 +2013,9 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "この課題とは関係が無い. `step` に見本の速さの式が残っていると, "
         "`python train.py` は学習を始めずに止まる. 観測と行動の空間, 初めの"
         "状態, 動き, 報酬を, この課題の環境 (自作のシミュレータ, 実機との"
-        "つなぎ) に合わせて書き換える. "
+        "つなぎ) に合わせて書き換える. `succeeded` には, 成功とみなす条件"
+        "を書く. 書くと, 前の方策と今の方策を成功の回数で比べられる (書か"
+        "なければ報酬の和の平均で比べる). "
         "観測と行動の空間の大きさは, 問題の設定の安全上の制約の要素の数 "
         "(config の `guards`) に合わせてある. 実機につなぐなら, 学習は行動を"
         "試すので外れたときの損に気を付ける. Gymnasium に登録した環境なら, "
@@ -1836,7 +2056,11 @@ def policy_readme(problem: dict, stages: dict) -> str:
         f"`{monitor}` ({MONITOR_NAMES[monitor]}"
         ") が最も良いモデルを選ぶ. 結果は "
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習の"
-        "記録)",
+        "記録). 学習に使った環境のファイルも `environment/` にコピーする"
+        " (`environment_copy.py`). 後で環境を書き換えても, 前の方策と今の"
+        "方策を同じ環境で比べられる. 大きいファイル, プロジェクトの外の"
+        "ファイル, 鍵が入っていそうなファイルはコピーせず, 名前を知らせて "
+        "`environment/environment.json` に残す",
         "4. **方策パッケージと安全上の制約を付けた評価** (ML-Inference): 学習"
         "の後に, 安全上の制約と一緒に実験の中の `policy/` に方策パッケージを書き出し, "
         "読み込み直して安全上の制約を当てたまま環境で動かした結果をガードレール指標の表 "

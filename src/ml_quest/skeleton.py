@@ -57,8 +57,8 @@ from ml_quest.items_skeleton import (
 from ml_quest.loaders import add_train_loader
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.policy_skeleton import (
-    POLICY_LIBRARIES, POLICY_MODEL, policy_config, policy_env, policy_name,
-    policy_readme, policy_script
+    POLICY_LIBRARIES, POLICY_MODEL, policy_config, policy_copy_script,
+    policy_env, policy_name, policy_readme, policy_script
 )
 from ml_quest.demand_skeleton import (
     DEMAND_DATASET, DEMAND_LIBRARIES, demand_config, demand_name,
@@ -8242,6 +8242,7 @@ def project_files(
             ),
             "train.py": policy_script(problem, literal),
             "model.py": POLICY_MODEL,
+            "environment_copy.py": policy_copy_script(),
         }
         env = policy_env(stages)
         if env is not None:
