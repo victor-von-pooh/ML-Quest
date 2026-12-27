@@ -124,7 +124,8 @@ def failures(
 
 def prepared(name: str, root: Path) -> dict:
     """
-    課題の答えを, 要る課題には手元のデータも入れて作る関数
+    課題の答えを, 要る課題には手元のデータも入れて作る関数 (データを読む
+    ML-EDA が無ければ飛ばす)
 
     Parameters
     ----------
@@ -144,6 +145,7 @@ def prepared(name: str, root: Path) -> dict:
             problem = answer(problem, key, text.strip())
 
         return problem
+    pytest.importorskip("ml_eda")
     path = root / "stores.csv"
     rows = range(20)
     pd.DataFrame({
