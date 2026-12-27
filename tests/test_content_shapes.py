@@ -15,8 +15,8 @@ import yaml
 from composed import FORMULAS, PART, composed
 from ml_quest import (
     answer, answer_version, apply_recipe, attach_data, check, inspect_data,
-    make_project, new_problem, project_error, questions, recipe_from,
-    reread_data
+    make_project, new_problem, next_steps, project_error, questions,
+    recipe_from, reread_data
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
@@ -375,7 +375,10 @@ def test_resizing_is_told_before_export(
     assert messages(problem, "error") == []
     make_project(problem, tmp_path / "project")
     text = (tmp_path / "project/README.md").read_text(encoding="utf-8")
-    assert "(`image` は 1 x 16 x 16) から決めてある" in text
+    assert "(`image` は 1 x 16 x 16) から決めてあります. " in text
+    assert next_steps(problem)[0]["text"].endswith(
+        f"(image は 1 x 16 x 16) から決めてあります。{RESIZE_HINT}"
+    )
     note = "".join(recipe_from(problem)["notes"])
     assert "入れたデータの 1 件の形から決めて" in note
     assert note.endswith(RESIZE_HINT)
@@ -837,6 +840,8 @@ def test_paired_arrays_have_names(
     assert recipe["steps"] == [] and recipe["materials"] == [
         {"name": "poses", "kind": "array", "column": "poses"}
     ]
+    first = next_steps(problem)[0]["text"]
+    assert "材料に、組にした配列 poses を足してください。" in first
     config = config_of(problem, tmp_path / "project")
     assert config["data"]["names"] == {"image": "x", "poses": "poses"}
     assert config["networks"]["G"]["inputs"]["in1"]["shape"] == [3]
@@ -911,3 +916,5 @@ def test_single_material_script_is_kept(
     text = (tmp_path / "project/train.py").read_text(encoding="utf-8")
     assert "dataset.tensors(split)" in text and "materials" not in text
     assert "materials" not in recipe_from(problem)["recipe"]
+    first = next_steps(problem)[0]["text"]
+    assert "組にした配列" not in first and "モデルの大きさは" not in first

@@ -31,9 +31,10 @@ from ml_quest.data import (
     dataset_info, image_files, inspect_data, inspect_key, items_message,
     label_text
 )
-from ml_quest.compose_role import is_composed
+from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.compose_skeleton import (
-    compose_files, compose_libraries, compose_reason, write_models
+    compose_files, compose_libraries, compose_reason, compose_steps,
+    write_models
 )
 from ml_quest.demonstrations import (
     STILL_ACTIONS, action_lines, demonstration_lines, score_lines
@@ -8441,6 +8442,74 @@ def skeleton_type(
     found = next((name for name, matched in checks if matched), "column")
 
     return found
+
+
+def next_steps(
+    problem: dict, part: Optional[Union[str, int]] = None
+) -> Optional[list[dict]]:
+    """
+    書き出した後にすることを, 順に返す関数
+
+    書き出す README の「次にすること」と同じ手順. 画面は, この並びをそのまま
+    出せば README と食い違わない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須)
+
+    Returns
+    ----------
+    steps: Optional[list[dict]]
+        手順ごとの stage (後ろの段階. stage_needs のキー), text (画面の文),
+        optional (しなくても次に進めるか). 今は書いた式から組み立てる問題だけ
+        で, ほかの問題と, 直す所が残る式では None (手順が無いのでなく, まだ返
+        せない)
+    """
+    kind = skeleton_type(problem, part)
+    upgraded = upgrade_problem(problem)
+    if part is not None:
+        upgraded = part_problem(upgraded, part)
+    if (
+        kind != "compose" or read_composed(upgraded).faults
+        or compose_reason(upgraded) is not None
+    ):
+        return None
+    steps = [{**step, "text": step["text"].replace("`", "")}
+             for step in compose_steps(upgraded)]
+
+    return steps
+
+
+def default_name(
+    problem: dict, part: Optional[Union[str, int]] = None
+) -> Optional[str]:
+    """
+    書き出すときに実験の名前を省略した場合に, 実際に使う名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    part: Optional[Union[str, int]] = None
+        段の名前か番号 (段が 2 つ以上の問題で必須)
+
+    Returns
+    ----------
+    name: Optional[str]
+        make_project が name の無いときに config と出力先に使う名前 (書き出す
+        骨組みが無ければ None)
+    """
+    if skeleton_type(problem, part) is None:
+        return None
+    upgraded = upgrade_problem(problem)
+    if part is not None:
+        upgraded = part_problem(upgraded, part)
+    name = experiment_name(upgraded, None)
+
+    return name
 
 
 def project_files(

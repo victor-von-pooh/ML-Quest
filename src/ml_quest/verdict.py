@@ -10,6 +10,10 @@ ML-Dashboard と, 推論の段階の ML-Provide が呼ぶ)
 
 ファイルは読まない. 呼ぶ側が評価の表を読み, name, split, kind, rows,
 total_rows を持つもの (Evaluation か同じ属性のもの) で渡す
+
+式を組み立てて学習した実験は良し悪しを決めない. 悪くなった値か, 守れていない
+条件があれば黄 (注意), 無ければ灰にし, 比べた結果を文で伝える (文は
+ml_quest.composed が持つ)
 """
 
 import json
@@ -19,6 +23,7 @@ from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Literal, Optional, Protocol, Sequence
 
+from ml_quest.composed import composed_reading, finite_of
 from ml_quest.names import METRIC_NAMES
 from ml_quest.questions import METRICS
 
@@ -73,10 +78,12 @@ class Verdict:
     単純なモデル (常に最頻値か平均値を返すモデル) と比べた判定
 
     title は見出し, text は数を入れた 1 文, chance は偶然で起きる見込みの
-    文 (判定できなければ text と chance は None で reason に理由). split は
-    使った分割 (test か valid), p_value は実際の差の向きの片側の確率.
-    columns は選んだ指標で列ごとに判定した結果 (列ごとに判定しなければ空).
-    measure は何で判定したか (損の差の表は decision, 他は metric).
+    文 (判定できなければ text と chance は None で reason に理由. 式を組み
+    立てて学習した実験は良し悪しを決めないので, level が unknown でも text
+    に比べた結果があり reason は None). split は使った分割 (test か valid),
+    p_value は実際の差の向きの片側の確率. columns は選んだ指標で列ごとに
+    判定した結果 (列ごとに判定しなければ空). measure は何で判定したか
+    (損の差の表は decision, 他は metric).
     metric_verdict は損の差で判定したときの指標の判定 (他は None).
     unit は文で数えた単位 (表のデータは行, 音声や画像などのファイルと, 1 件
     ごとに数える指標 (ITEM_METRICS) で比べた文, 区間, 音声は件. 画面が文と
@@ -1406,8 +1413,9 @@ def verdict_of(
         (table_verdict. 今のやり方と比べなかったことの評価があれば, 文に
         untested_note を足し, 見出しを UNTESTED_TITLES にする). 同じ分割の
         decision_<分割> の表があれば, その表の判定 (decision_verdict) に
-        指標の判定を metric_verdict として入れたもの. どちらも無ければ
-        比べる相手との差の表 (diff_verdict) の判定. できていない評価が
+        指標の判定を metric_verdict として入れたもの. どちらも無ければ,
+        式を組み立てて学習した実験の結果 (composed_verdict) か, 比べる相手
+        との差の表 (diff_verdict) の判定. できていない評価が
         あれば, 緑と灰を黄にする (with_missing). どの判定も unit に
         数えた単位を入れる
     """
@@ -1426,7 +1434,7 @@ def verdict_of(
         )
         verdict = decision_of(decision, by_name, split, metric)
     else:
-        verdict = diff_verdict(evaluations)
+        verdict = composed_verdict(by_name) or diff_verdict(evaluations)
     verdict = unit_of(with_missing(verdict, by_name), unit)
 
     return verdict
@@ -1472,7 +1480,7 @@ def with_missing(
     lowered = without_good(verdict)
     text = verdict.text or ""
     if verdict.level == "unknown":
-        text = "" if verdict.reason == NOT_RECORDED else verdict.reason or ""
+        text += "" if verdict.reason == NOT_RECORDED else verdict.reason or ""
         lowered = replace(lowered, level="unclear", title=MISSING_TITLE,
                           reason=None)
 
@@ -2312,35 +2320,6 @@ def diff_columns(evaluation: EvaluationLike) -> list[tuple[str, str]]:
     return metrics
 
 
-def finite_of(row: dict[str, Any], column: str) -> Optional[float]:
-    """
-    評価の行から有限の数 (負も含む) を取り出す関数
-
-    Parameters
-    ----------
-    row: dict[str, Any]
-        評価の 1 行
-    column: str
-        列の名前
-
-    Returns
-    ----------
-    number: Optional[float]
-        有限の数. 他 (真偽値, nan, 無限大, 無い) は None
-    """
-    value = row.get(column)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    if not math.isfinite(number):
-        return None
-
-    return number
-
-
 def judge_diffs(
     row: dict[str, Any], metrics: list[tuple[str, str]], split: str,
     where: str, rival: Optional[str]
@@ -2410,6 +2389,35 @@ def judge_diffs(
     verdict = Verdict(
         level=worst, title=title, text="".join(lines), chance=DIFF_CHANCE,
         split=split
+    )
+
+    return verdict
+
+
+def composed_verdict(
+    by_name: dict[str, EvaluationLike]
+) -> Optional[Verdict]:
+    """
+    式を組み立てて学習した実験の結果を, 良し悪しを決めずに伝える関数
+
+    Parameters
+    ----------
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価
+
+    Returns
+    ----------
+    verdict: Optional[Verdict]
+        悪くなった値か守れていない条件があれば黄, 無ければ灰で, 比べた結果の
+        見出しと文を持つ判定 (灰でも reason は None). 式ごとの値の表が無け
+        れば None
+    """
+    reading = composed_reading(by_name)
+    if reading is None:
+        return None
+    verdict = Verdict(
+        level="unclear" if reading.caution else "unknown",
+        title=reading.title, text=reading.text, split=reading.split
     )
 
     return verdict

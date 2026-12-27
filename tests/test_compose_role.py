@@ -258,7 +258,7 @@ def test_all_rows_decide_one_answer(tmp_path: Path) -> None:
 
     # README の手順と, 比べる相手
     readme = (project / "README.md").read_text(encoding="utf-8")
-    assert "分割しない" in readme and "検証用の分割は必ず" not in readme
+    assert "分割しないで" in readme and "検証用の分割を必ず" not in readme
     assert TRIAL_RIVAL in readme
 
 

@@ -15,12 +15,13 @@ from ml_quest.compose import compose_config
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, size_text
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, data_columns, data_shapes, movable_shapes, paired_names,
-    read_composed, takes_all_rows, used_data
+    COMPOSE_KEYS, RESIZE_HINT, data_columns, data_shapes, movable_shapes,
+    paired_names, read_composed, takes_all_rows, used_data
 )
 from ml_quest.compose_shapes import Shapes
 from ml_quest.formula_syntax import parse_formula, relation_of
 from ml_quest.handoff import describe
+from ml_quest.names import TASK_NAMES
 from ml_quest.problem import active_value, content_kind_of
 from ml_quest.questions import PART
 
@@ -55,6 +56,13 @@ EPOCH_LIMITS = (20, 1000)
 # 値を求める課題の README に書く, 比べる相手 (ML-Found が選ぶものに合わせる)
 TRIAL_RIVAL = "無作為に何度も試した中で最も良い解"
 START_RIVAL = "学習する前の状態"
+
+# README の手順の頭に書く, 後ろの段階の名前と, 使うライブラリ
+STEP_STAGES = {
+    "data": ("データの分析", "ML-EDA"),
+    "model": ("モデルの作成・選定", "ML-ModelControl"),
+    "train": ("学習・評価", "ML-Found"),
+}
 
 # 学習のスクリプトの頭と, main までの関数
 HEAD = Template('''"""
@@ -1193,10 +1201,7 @@ def compose_readme(problem: dict) -> str:
             lines += [f"{title}:", "", "```text",
                       *written.strip().splitlines(), "```", ""]
 
-    lines += ["## 次にすること", "", *step_lines(
-        rows, names, list(paired_names(problem, names).values()),
-        movable_shapes(reading)
-    )]
+    lines += ["## 次にすること", "", *step_lines(problem)]
     lines += ["", "## 結果のどこを見るか", "", *result_lines(reading, names)]
     lines += ["", "## 直すときに変える所", "", *change_lines(reading, rows)]
     text = "\n".join(lines) + "\n"
@@ -1204,62 +1209,158 @@ def compose_readme(problem: dict) -> str:
     return text
 
 
-def step_lines(
-    rows: dict, names: list[str], paired: list[str], measured: dict
-) -> list[str]:
+def compose_steps(problem: dict) -> list[dict]:
+    """
+    書き出した後にすることを, 順に返す関数
+
+    README と画面 (skeleton.next_steps) が同じ手順を伝えるように, どちらもこ
+    の並びから作る
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+
+    Returns
+    ----------
+    steps: list[dict]
+        手順ごとの stage (後ろの段階. stage_needs のキー), text (画面の文.
+        ファイルの名前とコマンドは ` で囲む), optional (しなくても次に進めるか)
+    """
+    reading = read_composed(problem)
+    rows, names = network_rows(problem, reading), used_data(problem, reading)
+    steps = []
+    if names:
+        # 画像や音声と組にした配列と, データの形から決めたモデルの大きさ
+        paired = "、".join(f"`{part}`"
+                          for part in paired_names(problem, names).values())
+        added = f"材料に、組にした配列 {paired} を足してください。" if (
+            paired
+        ) else ""
+        sizes = "、".join(f"`{name}` は {size_text(shape)}"
+                         for name, shape in movable_shapes(reading).items())
+        sized = (
+            f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
+            f"ます。{RESIZE_HINT}"
+        ) if sizes else ""
+        split = (
+            "検証用の分割を必ず作ってください。式は、ここで書き出した値で計算"
+            "します。モデルの出力の目標にする値が 0 から大きく離れているなら、"
+            "「標準化」の手順を足してください。" if rows else
+            "全ての行を使って答えを決めるので、分割しないでください。式は、ここ"
+            "で書き出した値で計算します。"
+        )
+        steps.append({
+            "stage": "data", "optional": False,
+            "text": "入れたデータを、書き出したプロジェクトの "
+                    f"`{COMPOSE_DATASET}` に書き出してください。タスクは"
+                    f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
+                    f"せん。{added}{split}{sized}"
+        })
+    if any("spec" in row for row in rows.values()):
+        steps.append({"stage": "model", "optional": True,
+                      "text": model_step(rows)})
+    limits = split_terms(reading)[1]
+    steps.append({
+        "stage": "train", "optional": False,
+        "text": "学習・評価の段階で学習を始めてください (端末なら、書き出したプ"
+                "ロジェクトで `python train.py` を実行します)。学習を始める前に"
+                "全ての式を 1 回計算し、直す所があれば、その式の名前と直し方を"
+                "示して止まります。終わったら、同じ段階で結果を見てください。" + (
+                    "守る条件があるので、最も大きく破った量を先に確認してくださ"
+                    "い。" if limits else ""
+                )
+    })
+
+    return steps
+
+
+def model_step(rows: dict[str, dict]) -> str:
+    """
+    モデルの作成・選定の段階ですることの文を作る関数
+
+    書き出した時点で定義があるモデルと, 初めて学習するときに書くモデルを分け
+    て伝える. 定義の無いモデルも, 学習の前に新しく作って保存できる
+
+    Parameters
+    ----------
+    rows: dict[str, dict]
+        config の networks (定義を持つモデルが 1 つ以上)
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    own = [row for row in rows.values() if "spec" in row]
+    ready, later = (
+        "、".join(f"`{row['spec']}`" for row in own
+                 if waits_training(row) == waits)
+        for waits in (False, True)
+    )
+    names = "、".join(f"`{Path(row['spec']).stem}`" for row in own)
+    text = "".join([
+        f"何もしなければ、標準の定義 ({ready}) で学習します。定義のファイルが無"
+        "ければ、初めて学習するときに自動で書きます。" if ready else "",
+        f"標準の定義 ({later}) は、初めて学習するときに自動で書きます。"
+        if later else "",
+        "層の数や幅を変えるなら、モデルの作成・選定の段階で新しい定義を作り、"
+        "「学習のプロジェクトに保存」で保存してください。保存先には、書き出した"
+        "プロジェクトのフォルダを選び、「models/ の下の名前」に",
+        f"、変えるモデルの名前 ({names} のどれか) を" if len(own) > 1
+        else f" {names} と",
+        "書いてください。" + (
+            "定義のファイルを直接直しても構いません。" if ready else ""
+        )
+    ])
+
+    return text
+
+
+def waits_training(row: dict) -> bool:
+    """
+    モデルの定義を, 書き出すときでなく初めて学習するときに書くかを返す関数
+
+    Parameters
+    ----------
+    row: dict
+        config の networks の 1 行 (network_rows)
+
+    Returns
+    ----------
+    waits: bool
+        形がデータで決まるか, 複素数の重みなら True
+    """
+    waits = "complex" in row or any(
+        "data" in port for part in ("inputs", "outputs")
+        for port in row[part].values()
+    )
+
+    return waits
+
+
+def step_lines(problem: dict) -> list[str]:
     """
     README の「次にすること」の行を作る関数
 
     Parameters
     ----------
-    rows: dict
-        config の networks
-    names: list[str]
-        式が使うデータの名前
-    paired: list[str]
-        式が使う, 画像や音声と組にした配列の材料の名前
-    measured: dict
-        モデルの大きさを決めた, データの名前から 1 件の形
+    problem: dict
+        問題の設定
 
     Returns
     ----------
     lines: list[str]
         番号を付けた行
     """
-    steps = []
-    if names:
-        steps.append(
-            "**データの分析** (ML-EDA): 入れたデータを, このフォルダの "
-            f"`{COMPOSE_DATASET}` に書き出す. 目的変数は決めない "
-            "(`task: none`). " + ("" if not paired else (
-                f"材料に, 組にした配列 {', '.join(f'`{it}`' for it in paired)} "
-                "を足す. "
-            )) + (
-                "検証用の分割は必ず作る. 式の値は, ここで書き出した値の単位に"
-                "なる. モデルに当てさせる値が 0 から大きく離れているなら, 「標"
-                "準化」の手順を足す" if rows else
-                "全ての行を使って答えを決めるので, 分割しない. 式の値は, ここ"
-                "で書き出した値の単位になる"
-            ) + ("" if not measured else (
-                ". モデルの大きさは, 入れたデータの 1 件の形 ("
-                + ", ".join(f"`{name}` は {size_text(shape)}"
-                            for name, shape in measured.items())
-                + ") から決めてある. 前処理で形を変えるなら, 問題の設定で, モ"
-                "デルの行に, 変えた後の大きさを数で書いてから書き出し直す"
-            ))
-        )
-    if rows:
-        places = ", ".join(f"`{row['spec']}`" for row in rows.values()
-                           if "spec" in row)
-        steps.append(
-            f"**モデル** (ML-ModelControl. 任意): {places} の標準の定義で学習す"
-            "る. 定義が無ければ, 初めて学習するときに自動で書く. 定義は, 手で"
-            "もモデルの作成の段階でも直せる"
-        )
-    steps.append("**学習・評価** (ML-Found): `python train.py`. 出力先を作る前"
-                 "に全ての式を 1 回計算し, 直す所があれば, その式の名前と直し方"
-                 "を示して止まる")
-    lines = [f"{index}. {step}" for index, step in enumerate(steps, 1)]
+    lines, none = [], f"「{TASK_NAMES['none']}」"
+    for index, step in enumerate(compose_steps(problem), 1):
+        stage, library = STEP_STAGES[step["stage"]]
+        note = ". 任意" if step["optional"] else ""
+        # README は文書の句読点にして, レシピに書く名前も添える
+        text = step["text"].replace("、", ", ").replace("。", ". ").strip()
+        text = text.replace(none, f"{none} (`task: none`) ")
+        lines.append(f"{index}. **{stage}** ({library}{note}): {text}")
 
     return lines
 
@@ -1510,11 +1611,8 @@ def write_models(problem: dict, path: Path) -> list[str]:
     written = []
     rows = network_rows(problem, read_composed(problem))
     for row in rows.values():
-        ports = [port for part in ("inputs", "outputs")
-                 for port in row.get(part, {}).values()]
-        if "copies" in row or "complex" in row or (
+        if "copies" in row or waits_training(row) or (
             (path / row["spec"]).exists()
-            or any("data" in port for port in ports)
         ):
             continue
         settings = {key: row[key] for key in ("width", "depth") if key in row}
