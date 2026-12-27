@@ -26,10 +26,13 @@ from typing import Any, Optional
 import yaml
 
 from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
-from ml_quest.composed import COMPOSED_EVALUATIONS, composed_reading
+from ml_quest.composed import (
+    COMPOSED_EVALUATIONS, RANGES_TABLE, composed_reading
+)
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
 from ml_quest.questions import PART
+from ml_quest.range_ends import movable_ranges, range_rows
 from ml_quest.skeleton import (
     answers_payoff, needs_plain_rival, uncountable_reason
 )
@@ -65,6 +68,14 @@ EVALUATIONS_DIR = "evaluations"
 RUN_PROBLEM_FILE = "problem.yaml"
 MAX_PROBLEM_BYTES = 1024 * 1024
 
+# 実験の設定と, 求めた値のファイルと, 読む大きさの上限 (求めた値が範囲の端で
+# 止まったかを知るために読む). 求めた値は進捗の GET のたびに読むので, 8 万個
+# ほどまでにする
+RUN_CONFIG_FILE = "config.yaml"
+MAX_CONFIG_BYTES = 1024 * 1024
+SOLUTION_FILE = "solution.json"
+MAX_SOLUTION_BYTES = 2 * 1024 * 1024
+
 # 読む評価のファイルの大きさの上限 (ML-Found の MAX_EVALUATION_BYTES と同じ値.
 # このライブラリは ML-Found に依存しないので値をコピーする)
 MAX_EVALUATION_BYTES = 20 * 1024 * 1024
@@ -85,8 +96,8 @@ MAX_COMPARE_CACHE = 1024
 # キャッシュに無いことを表す値 (値の None は「差の表になれない」の意味)
 MISSING = object()
 
-# 実験にコピーした問題の設定の形が違うときに出るエラー (手で直した
-# ファイルなど. 判定は止めずに, 問題の設定が無いものとして続ける)
+# 実験にコピーした問題の設定や, 実験の設定と求めた値の形が違うときに出るエラー
+# (手で直したファイルなど. 判定は止めずに, 無いものとして続ける)
 PROBLEM_ERRORS = (
     ValueError, TypeError, KeyError, AttributeError, IndexError,
     RecursionError, yaml.YAMLError,
@@ -555,7 +566,8 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     Returns
     ----------
     evaluations: list[Evaluation]
-        2 つの表 (式ごとの値の表が無い実験では空)
+        2 つの表と, 範囲の端で止まった求める値の表 (式ごとの値の表が無い実験
+        では空)
     """
     names = {f"{name}.json" for name in COMPOSED_EVALUATIONS}
     evaluations = load_evaluations(
@@ -565,7 +577,40 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     if composed_reading(
         {evaluation.name: evaluation for evaluation in evaluations}
     ) is None:
-        evaluations = []
+        return []
+    evaluations += range_evaluations(folder.parent)
+
+    return evaluations
+
+
+def range_evaluations(run_dir: Path) -> list[Evaluation]:
+    """
+    求めた値が範囲の端で止まった実験の, 端にある値を数えた表を作る関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        1 つの表. 端で止まった値が無いか, 設定か求めた値を読めないときは空
+        (判定を止めないため)
+    """
+    try:
+        ranges = movable_ranges(yaml.safe_load(read_plain_file(
+            run_dir / RUN_CONFIG_FILE, None, MAX_CONFIG_BYTES
+        ) or b""))
+        rows = range_rows(ranges, json.loads(read_plain_file(
+            run_dir / SOLUTION_FILE, None, MAX_SOLUTION_BYTES
+        ) or b"{}")) if ranges else []
+    except PROBLEM_ERRORS:
+        rows = []
+    evaluations = [Evaluation(
+        name=RANGES_TABLE, split=None, kind="table", rows=rows,
+        total_rows=len(rows), columns=list(rows[0])
+    )] if rows else []
 
     return evaluations
 
