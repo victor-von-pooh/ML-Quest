@@ -3,9 +3,10 @@ import math
 import re
 from typing import Any, Optional
 
+from ml_quest.compose_role import compose_faults, is_composed
 from ml_quest.form import (
-    FORM_NAMES, OWN, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES, TRUTHS,
-    misfit_text, missing_needs, needs_text, unused_text
+    FORM_NAMES, FREE_ROLES, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES,
+    TRUTHS, misfit_text, missing_needs, needs_text, unused_text
 )
 from ml_quest.frames import assembly_output
 from ml_quest.materials import waiting_materials
@@ -623,7 +624,7 @@ def check_form(problem: dict) -> list[dict]:
     # 選べる雛形が決まるのは, 雛形を決める部品の全てに答えた後
     key = f"{PART}.role"
     role = active_value(problem, key)
-    if role in (None, OWN):
+    if role in (None, *FREE_ROLES):
         return []
     values = form_values(problem, key)
     name = role_name(problem, role)
@@ -2066,6 +2067,28 @@ def check(problem: dict) -> list[dict]:
     return found
 
 
+def check_compose(problem: dict) -> list[dict]:
+    """
+    式で組み立てる問題の, 式の直す所を一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (直す行ごとに error. 式で組み立てない問題では空)
+    """
+    found = [
+        finding("error", key, message)
+        for key, message in compose_faults(problem)
+    ] if is_composed(problem) else []
+
+    return found
+
+
 def answer_findings(problem: dict) -> list[dict]:
     """
     移した後の問題の設定の, 足りない答えと食い違いを一覧にする関数
@@ -2101,6 +2124,7 @@ def answer_findings(problem: dict) -> list[dict]:
     found += check_guard(problem)
     if get_value(problem, "ml.use") is True:
         found += check_form(problem)
+        found += check_compose(problem)
         found += check_environment(problem)
         found += check_captures(problem)
         if is_column_part(problem):

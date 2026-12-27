@@ -35,6 +35,7 @@ ANSWERS = {
     "price": {f"{PART}.role": "effect", f"{PART}.collect": "log",
               f"{PART}.varied": "price"},
     "assembly": {f"{PART}.target.kind": "text", f"{PART}.output": "text"},
+    "compose": {f"{PART}.role": "compose"},
 }
 
 # 入れたデータの読み込みの名前を書く型 (入力の種類で決まる型)
@@ -54,6 +55,7 @@ NAMES = {
     "generate": ([None, None, "cond"], [None]),
     "policy": ([None], [None]),
     "assembly": ([None, "decoder_input_ids"], [None, "lengths"]),
+    "compose": None,
 }
 
 # 約束に合う定義 (骨組みの型ごと. 入力の最後の大きさは WIDTHS)

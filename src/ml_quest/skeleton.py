@@ -31,11 +31,14 @@ from ml_quest.data import (
     dataset_info, image_files, inspect_data, inspect_key, items_message,
     label_text
 )
+from ml_quest.compose_role import is_composed
+from ml_quest.compose_skeleton import (
+    compose_files, compose_libraries, compose_reason, write_models
+)
 from ml_quest.demonstrations import (
     STILL_ACTIONS, action_lines, demonstration_lines, score_lines
 )
 from ml_quest.evaluation_names import ORIGINAL_UNIT, REBUILT_UNIT
-from ml_quest.form import OWN
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, MISSING_PARTS, OUTPUT_PARTS, assembly_output,
     method_fits, method_limited, method_places, missing_part
@@ -98,6 +101,7 @@ from ml_quest.questions import (
     OUTPUTS, PART, ROLES, SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES,
     TEXT_COLUMN, TOLERANCE
 )
+from ml_quest.support import COMPOSE_STEP
 from ml_quest.terms import negate, verb_of
 from ml_quest.theme import without_theme
 from ml_quest.uplift_skeleton import (
@@ -6441,7 +6445,8 @@ def experiment_name(problem: dict, name: Optional[str]) -> str:
     # ファイルの組の既定は正解の種類と役割
     target = active_value(problem, f"{PART}.target.column")
     task = active_value(problem, f"{PART}.task")
-    default = (f"{target}_{task}" if is_column_part(problem)
+    default = ("compose" if is_composed(problem)
+               else f"{target}_{task}" if is_column_part(problem)
                else policy_name(problem) if is_policy_part(problem)
                else rank_name(problem) if is_rank_part(problem)
                else group_name(problem) if is_group_part(problem)
@@ -7060,8 +7065,9 @@ def project_finding(
 # 合う雛形が無い問題を書き出そうとしたときの文
 OWN_MESSAGE = (
     "合う雛形が無いので、学習のコードは書き出しません。書いた課題の形は、要約"
-    "の文で確認できます。「学習のコードは、どの雛形から始めますか」に近い雛形"
-    "が出ていれば、選び直すと書き出せます。"
+    "の文で確認できます。学習のコードが要るなら、「学習のコードは、どの雛形か"
+    "ら始めますか」で「式で組み立てる」を選ぶと、使うものと式を書いて書き出せ"
+    "ます。近い雛形が出ていれば、それを選んでも書き出せます。"
 )
 
 # 予測の雛形が使えない, 正解の出どころ (正解と比べずに学ぶもの)
@@ -7146,6 +7152,11 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     # 合う雛形が無いと答えた問題は, 近い雛形のコードも書き出さない
     if is_own(problem):
         reason = (f"{PART}.role", OWN_MESSAGE)
+        return reason
+
+    # 式で組み立てる問題は, 書いた式だけで決まる
+    if is_composed(problem):
+        reason = compose_reason(problem)
         return reason
 
     # 古い問題の設定に残った選べない作り方 (学習しない作り方) は, 選び
@@ -7404,7 +7415,7 @@ def unwritten_reason(problem: dict) -> Optional[tuple[str, str]]:
         why, detour = part["why"], part["detour"]
         label = choice_label(choices, value, short=True)
         reason = (key, f"{title}が{label}の雛形はまだありません。{why}"
-                       f"ためです。{detour}。")
+                       f"ためです。{detour}。{COMPOSE_STEP}")
         break
 
     return reason
@@ -7481,12 +7492,11 @@ def unmatched_reason(problem: dict) -> Optional[tuple[str, str]]:
     ):
         return None
     label = choice_label(TARGET_SOURCES, source, short=True)
-    own = choice_label(ROLES, OWN, short=True)
     reason = (key,
               f"正解の出どころが{label}の予測には、雛形がまだありません。予測"
               "の雛形は、用意した正解と比べて学ぶためです。正解を用意できる"
               "なら、正解の出どころを選び直してください。用意しないなら、"
-              f"雛形を{own}にすると、書いた形をそのまま残せます。")
+              f"正解の代わりに小さくする式を書けます。{COMPOSE_STEP}")
 
     return reason
 
@@ -7926,6 +7936,30 @@ def data_errors(problem: dict, inspected: Optional[dict]) -> list[dict]:
     errors: list[dict]
         確認の並び (データを入れていなければ空)
     """
+    found = fresh_data(problem, inspected)
+    errors = [item for item in (found or {}).get("findings", [])
+              if item.get("level") == "error"]
+
+    return errors
+
+
+def fresh_data(problem: dict, inspected: Optional[dict]) -> Optional[dict]:
+    """
+    今の問題の設定とデータから求めた, inspect_data の結果を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    inspected: Optional[dict]
+        キャッシュした inspect_data の結果
+
+    Returns
+    ----------
+    found: Optional[dict]
+        キャッシュが今のものならそれ, 違えば求め直した結果 (データを入れて
+        いなければ None)
+    """
     # 古いか別の問題の設定の結果と, 形の崩れた結果の求め直し
     fresh = (
         isinstance(inspected, dict)
@@ -7934,10 +7968,8 @@ def data_errors(problem: dict, inspected: Optional[dict]) -> list[dict]:
         and all(isinstance(item, dict) for item in inspected["findings"])
     )
     found = inspected if fresh else inspect_data(problem)
-    errors = [item for item in (found or {}).get("findings", [])
-              if item.get("level") == "error"]
 
-    return errors
+    return found
 
 
 def errors_message(errors: list[dict]) -> str:
@@ -8148,8 +8180,8 @@ def skeleton_kind(problem: dict) -> Optional[str]:
 # 書き出す骨組みの型 (画面が書き出す対話の説明を出し分ける名前. 判定の順).
 # assembly は部品の組で組み立てる型で, 組の中身は受け渡しの assembly で読む
 SKELETON_TYPES = (
-    "policy", "rank", "group", "anomaly", "uplift", "price", "demand",
-    "table", "generate", "items", "assembly", "column",
+    "compose", "policy", "rank", "group", "anomaly", "uplift", "price",
+    "demand", "table", "generate", "items", "assembly", "column",
 )
 
 
@@ -8212,6 +8244,7 @@ def skeleton_type(
         return None
     kind = active_value(upgraded, f"{PART}.target.kind")
     checks = (
+        ("compose", is_composed(upgraded)),
         ("policy", is_policy_part(upgraded)),
         ("rank", is_rank_part(upgraded)),
         ("group", is_group_part(upgraded)),
@@ -8233,7 +8266,7 @@ def project_files(
     problem: dict, stages: dict, name: Optional[str],
     data_file: Optional[Path], info: Optional[dict], dropped: bool = False,
     spec_exists: bool = False, current_key: str = "action.current",
-    images: Optional[dict] = None
+    images: Optional[dict] = None, rows: Optional[int] = None
 ) -> dict:
     """
     役割に合う README, config の基準, 学習のスクリプトを作る関数
@@ -8261,6 +8294,9 @@ def project_files(
     images: Optional[dict] = None
         プロジェクトにコピーする画像 (data.image_files の結果. 列の予測の
         README に書く)
+    rows: Optional[int] = None
+        入れたデータの件数 (分からなければ None. 式で組み立てる問題の, 学習
+        の長さを決める)
 
     Returns
     ----------
@@ -8268,6 +8304,14 @@ def project_files(
         README.md, configs/default/train.yaml, train.py の中身 (方策は
         model.py と env.py も)
     """
+    # 書いた式から組み立てる問題
+    if is_composed(problem):
+        files = compose_files(
+            problem, experiment_name(problem, name),
+            requires_text(compose_libraries(problem), stages), literal, rows
+        )
+        return files
+
     # 部品の組 (骨と部品が雛形の決まりを読むので, 読み込みは使うときに)
     if skeleton_type(problem) == "assembly":
         from ml_quest.assembly import assembly_files
@@ -8565,6 +8609,7 @@ def make_project(
     # 書き出せる確認の error は「それでも書き出す」のときだけ残したまま.
     # 損得と制約の error が残れば, 推論パッケージの既定値は無し (学習とパッケージが
     # 最後まで通るように)
+    inspected = fresh_data(problem, inspected)
     errors = exportable + data_errors(problem, inspected)
     if errors and not accept_errors:
         raise ValueError(errors_message(errors))
@@ -8606,7 +8651,8 @@ def make_project(
                                        sort_keys=False),
         **project_files(problem, stages, name, data_file, info, dropped,
                         (path / "models" / "model.yaml").is_file(),
-                        current_key, images),
+                        current_key, images,
+                        ((inspected or {}).get("overview") or {}).get("rows")),
     }
     files["configs/experiment/train.yaml"] = EXPERIMENT
     files["README.md"] += errors_section(
@@ -8649,6 +8695,8 @@ def make_project(
         target.write_text(text, encoding="utf-8")
     (path / "models").mkdir(exist_ok=True)
     written = list(files)
+    if is_composed(problem):
+        written += write_models(problem, path)
 
     # データを入れていれば, プロジェクトの data へのコピー (確認の後)
     if data_file is not None and isinstance(source, str):

@@ -42,6 +42,8 @@ def stepped_problem() -> dict:
               "shapes": ["tokens"], "clues": ["self", "teacher"]}
     for name, value in second.items():
         problem = answer(problem, f"ml.parts.1.{name}", value)
+    for index in range(2):
+        problem = answer(problem, f"ml.parts.{index}.role", OWN)
     problem = answer(problem, "action.part", SECOND)
     for item in questions(problem):
         if item["applies"] and item["required"] and not item["answered"] and (
@@ -172,6 +174,7 @@ def test_template_part_can_use_own_part() -> None:
     for name, value in zip(("keeps", "materials", "shapes", "clues"),
                            UNIQUE["文から 3D の形"]):
         problem = answer(problem, f"ml.parts.2.{name}", [value])
+    problem = answer(problem, "ml.parts.2.role", OWN)
     assert link_ids(problem) == {
         "ml.parts.0.uses": False, "ml.parts.1.from": False,
         "ml.parts.1.uses": False, "ml.parts.2.uses": False
@@ -252,6 +255,7 @@ def last_own_problem() -> dict:
     for name, value in zip(("keeps", "materials", "shapes", "clues"),
                            UNIQUE["文から 3D の形"]):
         problem = answer(problem, f"ml.parts.2.{name}", [value])
+    problem = answer(problem, "ml.parts.2.role", OWN)
     problem = answer(problem, "action.part", "説明文")
     for item in questions(problem):
         if item["applies"] and item["required"] and not item["answered"] and (

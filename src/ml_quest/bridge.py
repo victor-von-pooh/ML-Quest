@@ -8,6 +8,10 @@ from ml_quest.check import (
     is_group_part, is_items_part, is_policy_part, is_price_part,
     is_uplift_part, split_errors, undecided_columns
 )
+from ml_quest.compose_names import TARGET_NAME
+from ml_quest.compose_role import (
+    data_columns, is_composed, read_composed, used_data
+)
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
 )
@@ -21,8 +25,8 @@ from ml_quest.handoff import (
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    active_value, answer, data_location, get_value, questions, set_value,
-    upgrade_problem, version_message, worded
+    active_value, answer, content_kind_of, data_location, get_value,
+    questions, set_value, upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
     DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS
@@ -112,6 +116,33 @@ ARRAY_GROUP_NOTE = ("同じ計算や同じ対象から取った件が複数あ�
 ARRAY_STEP_NOTE = ("正解の配列は、データの分析の段階で (チャンネル、位置) の"
                    "並びにそろえる必要があります。正解の手順に、正解の配列をそろえる手順 "
                    "(align_array) を置いてください。")
+
+# 書いた式で学ぶ問題の下書きで, 1 件の中身の種類ごとに決めることの通知. 式は
+# 書き出した値をそのまま使うので, 値を変える手順は下書きに入れない
+COMPOSE_NOTES = {
+    None: "式の値は、ここで書き出した値の単位になります。モデルに当てさせる値"
+          "が 0 から大きく離れているなら、「標準化」の手順を足してください。欠"
+          "けた値があれば、「欠損の補完」か「欠損のある行の削除」の手順で無くし"
+          "てください。",
+    "image": "画像の大きさがそろわないなら、1 件ごとの前処理に「画像のリサイズ」"
+             "を足してください。灰色とカラーが混ざるなら、どちらかにそろえてくだ"
+             "さい。式の image は、0 から 1 の画素の値になります。",
+    "text": "文は、語彙の番号の並びにして書き出します。語彙の大きさと並びの長さ"
+            "を、式に書いた大きさに合わせてください。",
+    "audio": "音声の長さとチャンネルの数がそろわないなら、1 件ごとの前処理でそろ"
+             "えてください。式の audio は、-1 から 1 の波形の値になります。",
+    "pointcloud": "点の数がそろわないなら、1 件ごとの前処理で点の数をそろえてく"
+                  "ださい。",
+    "array": ARRAY_GROUP_NOTE,
+}
+COMPOSE_TARGET_NOTE = (
+    f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
+    f"{ARRAY_TARGET} にしてください。"
+)
+COMPOSE_VALID_NOTE = (
+    "検証用の分割がありません。学習のコードは検証用のデータで式の値を確かめる"
+    "ので、検証用の割合を 0 より大きくしてください。"
+)
 
 # 区間の下書きの通知で, 長さをそろえる手順と秒数の引数を呼ぶ画面の名前.
 # 持ち主は ML-EDA の STEP_NAMES と PARAM_NAMES. ML-Quest の中心は ML-EDA に
@@ -214,6 +245,15 @@ def require_column_part(problem: dict, purpose: str) -> None:
             f"{purpose}はありません。方策は行動の結果を環境とのやり取りで集め"
             "るので、データの分析の段階 (レシピ) を通りません。"
         )
+
+    # 書いた式で学ぶ問題は, 式がデータを使うときだけ
+    if is_composed(problem):
+        if not used_data(problem, read_composed(problem)):
+            raise ValueError(
+                f"{purpose}はありません。書いた式が手元のデータを使わないので、"
+                "データの分析の段階 (レシピ) を通りません。"
+            )
+        return
     if not is_column_part(problem) and not is_items_part(problem) and (
         not is_generate_part(problem) and not is_anomaly_part(problem)
         and not is_uplift_part(problem) and not is_price_part(problem)
@@ -226,8 +266,9 @@ def require_column_part(problem: dict, purpose: str) -> None:
             "種類が表の列、画像の領域、点群、異常、予測期間の需要、文、時間"
             "の区間、音声、数値の配列の場合。"
             "「生成する」で正解の種類が画像、表、文の場合。「効果を見積もる」"
-            "で、今ある記録から効果を見積もるか値段を選ぶ場合 (他の役割と"
-            "正解の種類はまだ扱えません)。"
+            "で、今ある記録から効果を見積もるか値段を選ぶ場合。「式で組み立"
+            "てる」で、式が手元のデータを使う場合 (他の役割と正解の種類はまだ"
+            "扱えません)。"
         )
 
 
@@ -443,7 +484,10 @@ def recipe_from(problem: dict) -> dict:
             and not is_uplift_part(problem)
             and not is_price_part(problem)
             and not is_demand_part(problem)
-            and not is_text_target(problem)]
+            and not is_text_target(problem)
+            and not is_composed(problem)]
+    elif is_composed(problem):
+        recipe = compose_recipe(problem, notes)
     elif is_generate_part(problem):
         recipe = generate_recipe(
             active_value(problem, f"{PART}.target.kind"), notes
@@ -1045,6 +1089,47 @@ def generate_recipe(kind: str, notes: list) -> dict:
     return recipe
 
 
+def compose_recipe(problem: dict, notes: list) -> dict:
+    """
+    書いた式で学ぶ問題のレシピの雛形を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式がデータを使うもの)
+    notes: list
+        通知の文の並び (書き足す)
+
+    Returns
+    ----------
+    recipe: dict
+        ML-EDA のレシピ (無作為の分割と, 式で使わない列の削除. 正解の配列を
+        使うときだけ目的変数がある)
+    """
+    kind = content_kind_of(problem)
+    names = used_data(problem, read_composed(problem))
+    split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
+             "seed": 0}
+    recipe: dict[str, Any] = {"format_version": 1, "task": "none",
+                              "steps": [], "split": split}
+    if kind is None:
+        # 式で使わない列は落とす (文や時刻の列が残ると, 書き出しで止まる)
+        columns = data_columns(problem)
+        used = {columns[name] for name in names}
+        dropped = [column for column in columns.values()
+                   if column not in used]
+        recipe["steps"] = ([{"op": "drop_columns", "columns": dropped}]
+                           if dropped else [])
+    elif TARGET_NAME in names:
+        recipe.update({"target": ARRAY_TARGET, "task": "regression",
+                       "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
+    if kind == "text":
+        recipe["item_steps"] = [{"op": "vocabulary"}]
+    notes.append(COMPOSE_NOTES[kind])
+
+    return recipe
+
+
 def anomaly_recipe(data: dict, notes: list) -> dict:
     """
     異常の検知のレシピの雛形を作る関数
@@ -1304,6 +1389,9 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     if is_items_part(updated):
         result = apply_export(updated, recipe)
         return result
+    if is_composed(updated):
+        result = apply_composed(updated, recipe)
+        return result
     if is_generate_part(updated):
         result = apply_generate(updated, recipe)
         return result
@@ -1423,6 +1511,49 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
             "検証用の分割がありません。雛形の学習は最も良いモデルを選べず"
             "止まるので、検証用の割合を 0 より大きくしてください"
         ))
+    set_value(problem, "data.recipe", copy.deepcopy(recipe))
+    result = {"problem": problem, "changes": [], "conflicts": conflicts,
+              "choices": []}
+
+    return result
+
+
+def apply_composed(problem: dict, recipe: dict) -> dict:
+    """
+    書いた式で学ぶ問題のレシピを問題の設定に反映する関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書いた式で学ぶ問題. 写したもの)
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    result: dict
+        apply_recipe と同じ形 (答えは変えず, 選ぶ問いは無い)
+    """
+    # 式で使う列の削除と, 正解の配列の列
+    names = used_data(problem, read_composed(problem))
+    conflicts = []
+    if content_kind_of(problem) is None:
+        columns, (dropped, _) = data_columns(problem), recipe_columns(recipe)
+        lost = [columns[name] for name in names if columns[name] in dropped]
+        if lost:
+            conflicts.append(finding(
+                "error", "data.recipe",
+                f"レシピが、式で使う列 {'、'.join(lost)} を削除しています。削除"
+                "する手順から外してください。"
+            ))
+    elif TARGET_NAME in names and recipe.get("target") != ARRAY_TARGET:
+        conflicts.append(finding("error", "data.recipe", COMPOSE_TARGET_NOTE))
+
+    # 検証用の分割
+    split = recipe.get("split")
+    split = split if isinstance(split, dict) else {}
+    if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
+        conflicts.append(finding("error", "data.recipe", COMPOSE_VALID_NOTE))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
               "choices": []}

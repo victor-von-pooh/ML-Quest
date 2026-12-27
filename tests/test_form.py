@@ -17,7 +17,7 @@ from ml_quest import (
     skeleton_type, stage_needs
 )
 from ml_quest.form import (
-    AXES, AXIS_CHOICES, DECIDING, OWN, TEMPLATES, exact_templates,
+    AXES, AXIS_CHOICES, COMPOSE, DECIDING, OWN, TEMPLATES, exact_templates,
     missing_needs, near_templates, needs_text, short_label, uncovered
 )
 from ml_quest.problem import (
@@ -177,7 +177,10 @@ def test_templates_use_known_values() -> None:
         assert set(labels.get("output", ())) <= set(
             template["shapes"].values()
         )
-    assert {item["skeleton"] for item in TEMPLATES} == set(SKELETON_TYPES)
+    # 式で組み立てる型は雛形を使わないので, 雛形の表に無い
+    assert {item["skeleton"] for item in TEMPLATES} == (
+        set(SKELETON_TYPES) - {"compose"}
+    )
 
 
 @pytest.mark.parametrize("case", PLAIN)
@@ -201,11 +204,15 @@ def test_plain_answers_settle(case: tuple) -> None:
 @pytest.mark.parametrize("name", UNIQUE)
 def test_unique_problem_has_no_code(name: str, tmp_path: Path) -> None:
     """
-    合う雛形の無い課題では, 雛形向けの細かい問いを出さず, 学習のコードを
-    書き出さず, 後ろの段階を要らないとする. 直す所としても伝えない
+    近い雛形も無い課題では, 式で組み立てるか, 合う雛形は無いかを選んでもら
+    う. 合う雛形は無いを選んだ課題では, 雛形向けの細かい問いを出さず, 学習
+    のコードを書き出さず, 後ろの段階を要らないとする. 直す所としても伝えない
     """
     problem = shaped_problem(*UNIQUE[name])
-    assert get_value(problem, ROLE) == OWN
+    assert get_value(problem, ROLE) is None
+    assert [item["value"] for item in by_id(problem)[ROLE]["choices"]
+            ] == [COMPOSE, OWN]
+    problem = answer(problem, ROLE, OWN)
     items = by_id(problem)
     for key in ("unit", "output", "target.source", "target.kind", "method",
                 "evaluation.metric"):
@@ -237,7 +244,7 @@ def test_unique_handoff_keeps_form() -> None:
     合う雛形の無い課題の受け渡しは, 課題の形の答えを画面の言葉と一緒に
     持ち, 学習と意思決定の値は空
     """
-    problem = shaped_problem(*UNIQUE["音声の潜在空間"])
+    problem = answer(shaped_problem(*UNIQUE["音声の潜在空間"]), ROLE, OWN)
     problem = finished(answer(problem, f"{PART}.held", ["subject", "方言"]))
     stages = handoff(problem)
     form = stages["form"]
@@ -266,9 +273,9 @@ def test_unused_answers_are_shown() -> None:
     role = by_id(problem)[ROLE]
     assert role["required"] and not role["answered"]
     notes = {item["value"]: item.get("note") for item in role["choices"]}
-    assert set(notes) == {"predict", OWN}
+    assert set(notes) == {"predict", COMPOSE, OWN}
     assert "手がかりの「数式や観測の仕組み」" in notes["predict"]
-    assert notes[OWN] is None
+    assert notes[OWN] is None and notes[COMPOSE] is None
 
     chosen = answer(problem, ROLE, "predict")
     found = [item for item in check(chosen) if item["id"] == ROLE]
@@ -291,7 +298,7 @@ def test_own_words_are_not_ignored() -> None:
 def test_role_follows_changed_answers() -> None:
     """
     課題の形の答えを直すと, 選べなくなった役割と細かい答えは消え, 近い雛形
-    が出てくれば「合う雛形は無い」も消える
+    が出てくれば決まり直す
     """
     problem = shaped_problem("answers", "table", "class", "labels")
     assert get_value(problem, f"{PART}.output") == "class"
@@ -299,7 +306,7 @@ def test_role_follows_changed_answers() -> None:
     assert get_value(problem, f"{PART}.output") == "value"
 
     problem = answer(problem, f"{PART}.shapes", ["latent"])
-    assert get_value(problem, ROLE) == OWN
+    assert get_value(problem, ROLE) is None
     problem = answer(problem, f"{PART}.shapes", ["class"])
     assert get_value(problem, ROLE) == "predict"
 
@@ -766,7 +773,7 @@ def test_unmatched_source_has_no_code(source: str) -> None:
     found = project_finding(problem)
     assert found is not None
     assert found["id"] == f"{PART}.target.source"
-    assert "合う雛形は無い" in found["message"]
+    assert "「式で組み立てる」を選ぶと" in found["message"]
 
 
 def test_moving_problem_asks_safety() -> None:
@@ -775,13 +782,15 @@ def test_moving_problem_asks_safety() -> None:
     人の実演をまねる課題でも聞き, 動かせるものは, 雛形が決めるので聞かない
     """
     key = f"{PART}.safety"
-    moving = by_id(shaped_problem(
+    moving = by_id(answer(shaped_problem(
         *UNIQUE["写真を見て報酬で動きを学ぶアーム"]
-    ))
+    ), ROLE, OWN))
     assert moving[key]["ask"] and moving[f"{PART}.movable"]["ask"]
     copied = by_id(shaped_problem("behavior", "image", "motion", "human"))
     assert copied[key]["ask"] and f"{PART}.movable" not in copied
-    assert key not in by_id(shaped_problem(*UNIQUE["音声の潜在空間"]))
+    assert key not in by_id(answer(
+        shaped_problem(*UNIQUE["音声の潜在空間"]), ROLE, OWN
+    ))
 
 
 def test_policy_asks_how_to_collect() -> None:
@@ -1249,11 +1258,13 @@ def test_unanswered_keeps_is_not_told_unused() -> None:
 
 def test_second_part_settles_by_itself() -> None:
     """
-    段に分けた問題では, 答えた段の役割だけが決まる
+    段に分けた問題では, 答えた段の役割だけが決まる (学ばない段は「合う雛形は
+    無い」)
     """
     problem = umbrella_problem()
     before = get_value(problem, ROLE)
-    for axis, value in zip(AXES, UNIQUE["音声の潜在空間"]):
+    for axis, value in zip(AXES, ("solution", "graph", "order",
+                                  "unlearned")):
         problem = answer(problem, f"ml.parts.1.{axis}", [value])
     assert get_value(problem, "ml.parts.1.role") == OWN
     assert get_value(problem, ROLE) == before

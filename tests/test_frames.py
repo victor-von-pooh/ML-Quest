@@ -90,14 +90,15 @@ def test_frame_values() -> None:
         assert set(frame["kinds"]) <= kinds, name
 
     # 今の型はどれか 1 つの枠に入る (部品の組の型は, 出力の部品ごとに
-    # 枠が決まるのでどの枠にも入らない)
-    current = [name for name in SKELETON_TYPES if name != "assembly"]
+    # 枠が決まるのでどの枠にも入らない. 式で組み立てる型は枠を使わない)
+    current = [name for name in SKELETON_TYPES
+               if name not in ("assembly", "compose")]
     placed = [name for frame in FRAMES.values()
               for name in frame["skeletons"]]
     assert sorted(placed) == sorted(current)
     for name in current:
         assert frame_of(name) in FRAMES
-    assert frame_of("assembly") is None
+    assert frame_of("assembly") is None and frame_of("compose") is None
 
     # 作り方はどれか 1 つの部品に入り, 部品の型は今の型
     methods = [value for part in METHOD_PARTS.values()
@@ -191,8 +192,9 @@ def test_missing_parts_axes() -> None:
 
 def test_bundle_forms_cover_types() -> None:
     """
-    今の型ごとの推論パッケージの出力の形の表が, 部品の組 (assembly) を除く
-    全ての今の型を持つことを確かめる関数
+    今の型ごとの推論パッケージの出力の形の表が, 部品の組 (assembly) と, 推論
+    パッケージを作らない式で組み立てる型 (compose) を除く全ての今の型を持つ
+    ことを確かめる関数
 
     Parameters
     ----------
@@ -202,4 +204,6 @@ def test_bundle_forms_cover_types() -> None:
     ----------
     None
     """
-    assert set(BUNDLE_FORMS) == set(SKELETON_TYPES) - {"assembly"}
+    assert set(BUNDLE_FORMS) == set(SKELETON_TYPES) - {
+        "assembly", "compose"
+    }
