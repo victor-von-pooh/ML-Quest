@@ -140,6 +140,13 @@ UP_TO = re.compile(
     rf".*(?:ほど|(?:方|ほう|値|もの|の)[がは]|[いる]{WITH}|れば|\bis\b)\s*"
 )
 
+# ちょうど良い所がある値の書き方 (多いほど良いが多すぎると悪い, 高すぎても低すぎ
+# ても悪い). 大きい方と小さい方のどちらか一方が良いのではない
+MIDDLE = re.compile(
+    r"(?:すぎ|過ぎ)(?:ると|ても|るほど|るの[はが]|たら|れば|な[いく]|ず)|"
+    r"ちょうど(?:良|よ|いい)|ほどほど|適度"
+)
+
 # 良い向きを決められないことを表す値
 UNSURE = "unsure"
 
@@ -1905,6 +1912,10 @@ def told_way(text: str, noted: bool) -> tuple[Optional[str], str]:
     word: str
         向きの語 (無ければ空)
     """
+    if MIDDLE.search(text) and (
+        noted or GOOD.search(text) or BAD.search(text)
+    ):
+        return UNSURE, text
     found = []
     for way, words in WAYS.items():
         match = re.match(words["ends"], text, re.IGNORECASE) if noted else None
@@ -2000,6 +2011,14 @@ def measure_way(title: str, formula: str) -> Optional[str]:
         return near_way(title, formula, near)
     way, word = way_word(title, formula)
     unread = None if way else MAYBE_WAY.search(note) or MAYBE_WAY.search(name)
+    middle = next((text for text in (note, name) if MIDDLE.search(text)), "")
+    if way == UNSURE and middle:
+        raise LineError(
+            f"「{middle}」では、値がいくつのときに一番良いのかを読めません"
+            "。一番良い値との差を「abs(…)」で計算し、「小さいほど良い」と書いて"
+            "ください。例: 一番良い温度が 20 なら、「温度のずれ (小さいほど良い"
+            "): abs(mean(u) - 20)」。"
+        )
     if way == UNSURE or unread:
         raise LineError(
             f"「{unread.group() if unread else word}」では、値が大きい方と小さい"

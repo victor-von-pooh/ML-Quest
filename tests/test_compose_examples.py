@@ -498,6 +498,43 @@ def test_undecided_direction_is_asked(title: str) -> None:
     assert "ほど良い」" in fault.message
 
 
+@pytest.mark.parametrize("title", [
+    "量 (多いほど良いが多すぎると悪い)", "量 (多いほど良い、多すぎると悪い)",
+    "温度 (高すぎても低すぎても悪い)", "温度 (高すぎない)",
+    "温度 (ちょうど良い所がある)", "量が多すぎると悪い",
+    "量が多すぎると悪い (最良 3)"
+])
+def test_middle_direction_is_asked(title: str) -> None:
+    """
+    ちょうど良い所がある値は, 一番良い値との差の書き方を伝える. 書き方の例は,
+    そのまま読める
+    """
+    fault, = read_compose(
+        "p: 求める 3", "a: sum(p^2)", f"{title}: abs(p[0])"
+    ).faults
+    assert "値がいくつのときに一番良いのかを読めません。" in fault.message
+    example = re.search("「([^「」]*: abs[^「」]*)」", fault.message)
+    assert example is not None
+    reading = read_compose("u: 求める 3", "a: sum(u^2)", example.group(1))
+    assert reading.faults == []
+    assert [item["better"] for item in reading.measures.values()] == ["lower"]
+
+
+def test_passed_things_are_not_directions() -> None:
+    """
+    「過ぎ」が付いても, 良し悪しを書いていない名前は値の説明. 括弧の中に向きが
+    あれば, その向きに読む
+    """
+    reading = read_compose(
+        "p: 求める 3", "a: sum(p^2)", "通り過ぎない車の数: p[0]\n"
+        "通り過ぎると止まる車の数 (少ないほど良い): p[1]"
+    )
+    assert reading.faults == []
+    assert [item.get("better") for item in reading.measures.values()] == [
+        None, "lower"
+    ]
+
+
 def test_term_with_bad_direction_is_kept() -> None:
     """
     小さくする式の名前に「大きいほど悪い」と書いても, 大きくしたい値とは読まな
