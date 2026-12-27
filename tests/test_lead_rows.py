@@ -184,7 +184,6 @@ def test_future_class_rows(tmp_path: Path, case: str) -> None:
         step for step in dataset.recipe["steps"] if step["op"] == "standardize"
     )["state"]["values"]["monthly_fee"]
     names = module.class_names(dataset.info["classes"])
-    shaped = bool(module.shape_specs(dataset))
     experiment = fake_experiment(tmp_path / "run")
     current, left_out = module.current_rows(dataset, experiment)
     assert f"今のやり方には、{shift} 期先の行の「called」の値を" in (
@@ -201,11 +200,9 @@ def test_future_class_rows(tmp_path: Path, case: str) -> None:
                 wanted["called"].tolist()
             )
 
-        # 損得の列は, 推論で渡す行 (予測する行) の値. 表を整えると読まない
-        payoffs = module.payoff_values(dataset, experiment, split)
-        if shaped:
-            assert payoffs is None
-            continue
+        # 損得の列は, 推論で渡す行 (予測する行) の値. 行の集計でまとめた行は
+        # どの行も同じ値なので, その値を引く
+        payoffs = module.payoff_values(dataset, split)
         assert payoffs["save_value"].tolist() == (
             (fees - 1000) * 10
         ).tolist()

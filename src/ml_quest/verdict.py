@@ -214,6 +214,33 @@ MISSING_UNCLEAR = (
     "評価がそろうまでは、比べる相手を上回ったとは言えません。"
 )
 
+# 問題の設定で答えた損得で数えていないときの見出しと, 判定の文に足す文 (順に,
+# 理由の前の文, 数えられなかった理由が今のやり方と比べていない理由と同じとき
+# の文, 緑を黄にした訳). 指標で勝っただけで緑にすると, 使う人が答えた損得で
+# 良くなったと読めるため
+UNCOUNTED_TITLE = "損得を数えていないので、上回ったとは言えません"
+UNCOUNTED_NOTE = "問題の設定で答えた損得では数えていません。"
+UNCOUNTED_SAME = "同じ理由で、問題の設定で答えた損得でも数えていません。"
+UNCOUNTED_UNCLEAR = "損得で数えるまでは、比べる相手より良いとは言えません。"
+
+# 答えた損得で数える仕組みがまだ無い課題の評価の名前 (note_silent_current が
+# 問題の設定から作り, ファイルには書かない. 1 行で, 列は reason) と, 判定の文に
+# 足す文. 答えやデータを直しても数えられないので, 色は変えない (黄にすると,
+# 学習を何度やり直しても黄のままになるため)
+UNCOUNTABLE_EVALUATION = "decision_uncountable"
+UNCOUNTABLE_NOTE = (
+    "これは予測がどれだけ当たったかで比べた結果で、問題の設定で答えた損得では"
+    "数えていません。"
+)
+
+# 損得を答えたのに, 損の差の表も数えなかった理由も読めない実験 (多くは, 前の
+# 学習のスクリプトで学習したもの) の, 理由と次にすること
+SILENT_UNCOUNTED = "数えた結果も、数えなかった理由も読めません。"
+SILENT_COUNT_ADVICE = (
+    "損得で数えるには、学習のプロジェクトを書き出し直してから、学習し直して"
+    "ください。"
+)
+
 # 今のやり方をデータの上の決まりで答えたのに, 比べた行も比べなかったことの
 # 評価も無いとき (前の学習のスクリプトは, 今のやり方の値をどの行にも
 # 合わせられないと何も書かずに終わる) の, 次にすることの文
@@ -1413,7 +1440,7 @@ def with_missing(
     return added
 
 
-def without_good(verdict: Verdict) -> Verdict:
+def without_good(verdict: Verdict, title: str = MISSING_TITLE) -> Verdict:
     """
     緑の判定を, 列ごとの結果と指標の判定も含めて黄にする関数
 
@@ -1421,12 +1448,14 @@ def without_good(verdict: Verdict) -> Verdict:
     ----------
     verdict: Verdict
         判定
+    title: str = MISSING_TITLE
+        黄にした判定の見出し
 
     Returns
     ----------
     lowered: Verdict
-        緑を黄にし, 見出しを MISSING_TITLE にして, 偶然で起きる見込みを
-        除いた判定. 緑でない所はそのまま
+        緑を黄にし, 見出しを title にして, 偶然で起きる見込みを除いた判定.
+        緑でない所はそのまま
     """
     metric = verdict.metric_verdict
     lowered = replace(
@@ -1436,10 +1465,12 @@ def without_good(verdict: Verdict) -> Verdict:
             if column.level == "good" else column
             for column in verdict.columns
         ),
-        metric_verdict=None if metric is None else without_good(metric)
+        metric_verdict=(
+            None if metric is None else without_good(metric, title)
+        )
     )
     if verdict.level == "good":
-        lowered = replace(lowered, level="unclear", title=MISSING_TITLE,
+        lowered = replace(lowered, level="unclear", title=title,
                           chance=None, p_value=None)
 
     return lowered
@@ -1520,9 +1551,11 @@ def has_current_row(evaluation: Optional[EvaluationLike]) -> bool:
         種類 (trivial_kind) が current の行か, 種類を書いていない古い行と
         知らない種類の行で, 常に同じ答えを返す相手でない行 (今のやり方の
         名前だけを書いた行) があれば True. 微調整の前のモデルと頭だけ学習した
-        モデルの行は数えない
+        モデルの行と, 損得で数えられなかった理由だけの行は数えない
     """
-    rows = evaluation.rows if evaluation is not None else None
+    if evaluation is None or uncounted_row(evaluation) is not None:
+        return False
+    rows = evaluation.rows
     found = isinstance(rows, list) and any(
         isinstance(row, dict) and not is_constant_row(row)
         and row.get("trivial_kind") not in ("before", "head")
@@ -1985,8 +2018,14 @@ def decision_of(
         に, 指標の判定 (metric_verdict) と列ごとの結果 (columns) を入れた
         もの. 今のやり方と比べなかったことの評価があれば, 損の差の判定用の
         文と見出し (DECISION_UNTESTED_COMPARED, DECISION_UNTESTED_TITLES)
-        を付ける. 損の差の表が無ければ指標の判定
+        を付ける. 損の差の表が無いか, 数えられなかった理由と次にすることだけ
+        の表なら, 指標の判定に損得で数えていないことを足したもの
+        (with_uncounted)
     """
+    if metric is not None and metric.level != "unknown" and (
+        evaluation is None or uncounted_row(evaluation) is not None
+    ):
+        return with_uncounted(metric, evaluation, by_name)
     if evaluation is None:
         return metric if metric is not None else unknown(NOT_RECORDED)
     if (
@@ -2008,6 +2047,89 @@ def decision_of(
     )
 
     return verdict
+
+
+def uncounted_row(evaluation: EvaluationLike) -> Optional[dict[str, Any]]:
+    """
+    損の差の表が, 数えられなかった理由と次にすることだけの 1 行なら, その行を
+    返す関数
+
+    Parameters
+    ----------
+    evaluation: EvaluationLike
+        decision_<分割> の評価
+
+    Returns
+    ----------
+    row: Optional[dict[str, Any]]
+        理由 (reason) と次にすること (next) のある行. 数えた行か, 次にする
+        ことの無い行 (前の学習のスクリプトと, 値段と発注の雛形が書く, 判定
+        できない理由だけの行) なら None
+    """
+    rows = evaluation.rows
+    if (
+        evaluation.kind != "table" or not isinstance(rows, list)
+        or len(rows) != 1 or not isinstance(rows[0], dict)
+    ):
+        return None
+    row = rows[0]
+    told = text_of(row, "reason") and text_of(row, "next")
+
+    return row if told else None
+
+
+def with_uncounted(
+    metric: Verdict, evaluation: Optional[EvaluationLike],
+    by_name: dict[str, EvaluationLike]
+) -> Verdict:
+    """
+    指標の判定に, 問題の設定で答えた損得で数えていないことを足す関数
+
+    Parameters
+    ----------
+    metric: Verdict
+        指標の判定 (判定できたもの)
+    evaluation: Optional[EvaluationLike]
+        数えられなかった理由の表 (uncounted_row が行を返すもの). 無ければ
+        None
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価 (decision_uncountable を探すため)
+
+    Returns
+    ----------
+    added: Verdict
+        直せば数えられる理由があれば, 緑は黄にして見出しを UNCOUNTED_TITLE
+        にし, 理由と次にすることを文に足した判定. 黄と赤は文だけを足す.
+        数える仕組みがまだ無い課題なら, 色と見出しは変えずに文だけを足す.
+        どちらでもなければそのまま
+    """
+    text = metric.text or ""
+    if evaluation is None:
+        # 答えを直しても数えられないので, 色は変えない
+        found = by_name.get(UNCOUNTABLE_EVALUATION)
+        rows = found.rows if found is not None else []
+        note = "".join(
+            f"{UNCOUNTABLE_NOTE}{text_of(row, 'reason') or ''}"
+            for row in rows[:1]
+        )
+        return replace(metric, text=with_note(text, note)) if note else metric
+
+    # 今のやり方と比べていない理由が同じなら, 理由と次にすることは 1 度だけ
+    row = uncounted_row(evaluation) or {}
+    reason, advice = (text_of(row, key) or "" for key in ("reason", "next"))
+    note = f"{UNCOUNTED_NOTE}{reason}"
+    if reason in text:
+        note = UNCOUNTED_SAME
+    if advice not in text:
+        note += advice
+    lowered = without_good(metric, UNCOUNTED_TITLE)
+    if UNTESTED_UNCLEAR in text:
+        lowered = replace(lowered, title=UNCOUNTED_TITLE)
+    if metric.level == "good":
+        note += UNCOUNTED_UNCLEAR
+    added = replace(lowered, text=with_note(text, note))
+
+    return added
 
 
 def untested_note(
@@ -3974,9 +4096,11 @@ def judge_decision_row(
         rival_strength. 判定できなければ 0). 書く側が判定できない理由
         (reason) を書いた行は, 他の列によらずその理由で判定できない
     """
-    # 書く側が表の前提を満たさないと分かったときの理由
+    # 書く側が表の前提を満たさないと分かったときの理由 (次にすることがあれば
+    # それも)
     reason = text_of(row, "reason")
     if reason is not None:
+        reason += text_of(row, "next") or ""
         return replace(unknown(reason), measure="decision"), 0.0
 
     # 行の数, 損得の合計, 向きの形

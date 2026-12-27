@@ -150,6 +150,7 @@ EVALUATION_COLUMN_NAMES = {
         "split_rows": "分割の行の数",
         "left_out": "数えない行",
         "reason": "判定できない理由",
+        "next": "次にすること",
     },
     "outcomes": {
         "rows": "行の数",

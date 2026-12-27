@@ -214,33 +214,6 @@ def source_rows(
         )
 
     return made.positions
-'''
-
-# 今のやり方の値を作り, 検証用とテスト用で学習したモデルと比べる部分 (元の
-# データの行をそろえる部分 ALIGN の後ろに置く)
-BASELINE = '''
-
-# 比べる相手 (今のやり方). 問題の設定の今のやり方 (action.current) を,
-# プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
-# モデルと同じ行で比べる
-BASELINE_NAME = $name
-BASELINE_LABEL = $label
-CURRENT = $current
-SERIES_BY = $series_by
-INTERVAL_SECONDS = $interval
-
-# 1〜N 期先の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列
-# ごとに作る
-RANGE = $range
-
-# 時刻の列と, まとめて予測する正解の列 (データセットの targets. 1 つなら
-# 空)
-TIME_COLUMN = $time_column
-TARGETS = $targets
-
-# 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
-# 列にも広げる)
-BETTER = $better
 
 
 def name_list(value: object) -> list[str]:
@@ -327,6 +300,156 @@ def shaped_frame(
     shaped = (dataset.shape(frame), True)
 
     return shaped
+
+
+def is_mixed(
+    dataset: Dataset, frame: pd.DataFrame, column: Optional[str]
+) -> bool:
+    """
+    元のデータの列が, 行の集計でまとめる行の中で違う値を持つかを見る関数
+
+    集計する列に無い列は, まとめた行の最初の値になるので, 値が違えば
+    まとめた行の値が決まらない
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    frame: pd.DataFrame
+        元のデータ (整える前)
+    column: Optional[str]
+        値を読む列 (列から読まなければ None)
+
+    Returns
+    ----------
+    mixed: bool
+        まとめる行の中で値が違うか
+    """
+    # まとめる列にも集計する列にも無い列の集計だけ
+    if column is None or column not in frame:
+        return False
+    for spec in shape_specs(dataset):
+        by = name_list(spec.get("by"))
+        if spec["op"] != "aggregate_rows" or column in (
+            by + name_list(spec.get("columns"))
+        ) or not all(name in frame for name in by):
+            continue
+        keys = day_keys(frame, by, spec.get("time"))
+        keys["__value__"] = frame[column].to_numpy()
+        kinds = keys.groupby(by, dropna=False)["__value__"].nunique()
+        if bool((kinds > 1).any()):
+            return True
+
+    return False
+
+
+def filled_rows(
+    dataset: Dataset, source: pd.DataFrame, shaped: pd.DataFrame,
+    column: Optional[str]
+) -> Optional[pd.Series]:
+    """
+    記録の無い日の 0 埋めで足した行のうち, 列の値が分からない行を見分ける
+    関数
+
+    0 で埋める列に無い列は, 足した行で前の日の値になるので, その行の
+    値として使えない
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    source: pd.DataFrame
+        元のデータ (整える前)
+    shaped: pd.DataFrame
+        整えた表
+    column: Optional[str]
+        値を読む列 (列から読まなければ None)
+
+    Returns
+    ----------
+    added: Optional[pd.Series]
+        整えた表の行ごとの, 足した行か (整えた表の日付と系列が元の
+        データに無い行. 値が分からない行が無ければ None)
+    """
+    # 0 で埋める列に無い列の 0 埋めだけ
+    if column is None:
+        return None
+    added = pd.Series(False, index=shaped.index)
+    for spec in shape_specs(dataset):
+        time = spec.get("time")
+        if spec["op"] != "fill_dates" or not isinstance(time, str) or (
+            column in name_list(spec.get("columns"))
+        ):
+            continue
+        # 整えた表の日付と系列を, 元のデータと突き合わせ
+        by = [*name_list(spec.get("by")), time]
+        if not all(name in source and name in shaped for name in by):
+            continue
+        before = day_keys(source, by, time).drop_duplicates()
+        before["__kept__"] = True
+        after = day_keys(shaped, by, time)
+        kept = after.merge(before, on=by, how="left")["__kept__"]
+        added |= kept.isna().to_numpy()
+    if not bool(added.any()):
+        return None
+
+    return added
+
+
+def blanked(
+    frame: pd.DataFrame, added: Optional[pd.Series], column: Optional[str]
+) -> pd.DataFrame:
+    """
+    足した行の列の値を欠損にした表を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        整えた表
+    added: Optional[pd.Series]
+        行ごとの, 足した行か (filled_rows. None なら表のまま)
+    column: Optional[str]
+        値を読む列 (filled_rows に渡したもの)
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        列の足した行を欠損にした表
+    """
+    # 前処理にかける表は変えないので, コピーを直す
+    if added is None:
+        return frame
+    result = frame.copy()
+    result[column] = result[column].where(~added)
+
+    return result
+'''
+
+# 今のやり方の値を作り, 検証用とテスト用で学習したモデルと比べる部分 (元の
+# データの行をそろえる部分 ALIGN の後ろに置く)
+BASELINE = '''
+
+# 比べる相手 (今のやり方). 問題の設定の今のやり方 (action.current) を,
+# プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
+# モデルと同じ行で比べる
+BASELINE_NAME = $name
+BASELINE_LABEL = $label
+CURRENT = $current
+SERIES_BY = $series_by
+INTERVAL_SECONDS = $interval
+
+# 1〜N 期先の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列
+# ごとに作る
+RANGE = $range
+
+# 時刻の列と, まとめて予測する正解の列 (データセットの targets. 1 つなら
+# 空)
+TIME_COLUMN = $time_column
+TARGETS = $targets
+
+# 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
+# 列にも広げる)
+BETTER = $better
 
 
 def lead_params(dataset: Dataset) -> Optional[dict]:
@@ -475,122 +598,6 @@ def values_at(values: pd.Series, rows: pd.Series) -> pd.Series:
 
     return found
 $values
-
-def mixed_current(dataset: Dataset, frame: pd.DataFrame) -> Optional[str]:
-    """
-    列で書いた今のやり方が, 行の集計でまとめる行の中で違う値を持つかを
-    見る関数
-
-    集計する列に無い列は, まとめた行の最初の値になるので, 値が違えば
-    今のやり方の値が決まらない
-
-    Parameters
-    ----------
-    dataset: Dataset
-        ML-EDA のデータセット
-    frame: pd.DataFrame
-        元のデータ (整える前)
-
-    Returns
-    ----------
-    column: Optional[str]
-        値が違う今のやり方の列 (比べられれば None)
-    """
-    # 列で書いた今のやり方が, まとめる列にも集計する列にも無い集計だけ
-    column = CURRENT.get("column") if CURRENT["type"] == "column" else None
-    if column is None or column not in frame:
-        return None
-    for spec in shape_specs(dataset):
-        by = name_list(spec.get("by"))
-        if spec["op"] != "aggregate_rows" or column in (
-            by + name_list(spec.get("columns"))
-        ) or not all(name in frame for name in by):
-            continue
-        keys = day_keys(frame, by, spec.get("time"))
-        keys["__current__"] = frame[column].to_numpy()
-        kinds = keys.groupby(by, dropna=False)["__current__"].nunique()
-        if bool((kinds > 1).any()):
-            return column
-
-    return None
-
-
-def filled_rows(
-    dataset: Dataset, source: pd.DataFrame, shaped: pd.DataFrame
-) -> Optional[pd.Series]:
-    """
-    記録の無い日の 0 埋めで足した行のうち, 列で書いた今のやり方の値が
-    分からない行を見分ける関数
-
-    0 で埋める列に無い列は, 足した行で前の日の値になるので, 今のやり方
-    の値として使えない
-
-    Parameters
-    ----------
-    dataset: Dataset
-        ML-EDA のデータセット
-    source: pd.DataFrame
-        元のデータ (整える前)
-    shaped: pd.DataFrame
-        整えた表
-
-    Returns
-    ----------
-    added: Optional[pd.Series]
-        整えた表の行ごとの, 足した行か (整えた表の日付と系列が元の
-        データに無い行. 比べない行が無ければ None)
-    """
-    # 列で書いた今のやり方が, 0 で埋める列に無い 0 埋めだけ
-    column = CURRENT.get("column") if CURRENT["type"] == "column" else None
-    if column is None:
-        return None
-    added = pd.Series(False, index=shaped.index)
-    for spec in shape_specs(dataset):
-        time = spec.get("time")
-        if spec["op"] != "fill_dates" or not isinstance(time, str) or (
-            column in name_list(spec.get("columns"))
-        ):
-            continue
-        # 整えた表の日付と系列を, 元のデータと突き合わせ
-        by = [*name_list(spec.get("by")), time]
-        if not all(name in source and name in shaped for name in by):
-            continue
-        before = day_keys(source, by, time).drop_duplicates()
-        before["__kept__"] = True
-        after = day_keys(shaped, by, time)
-        kept = after.merge(before, on=by, how="left")["__kept__"]
-        added |= kept.isna().to_numpy()
-    if not bool(added.any()):
-        return None
-
-    return added
-
-
-def blanked(frame: pd.DataFrame, added: Optional[pd.Series]) -> pd.DataFrame:
-    """
-    足した行の今のやり方の列を欠損にした表を返す関数
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        整えた表
-    added: Optional[pd.Series]
-        行ごとの, 足した行か (filled_rows. None なら表のまま)
-
-    Returns
-    ----------
-    result: pd.DataFrame
-        今のやり方の列の足した行を欠損にした表
-    """
-    # 前処理にかける表は変えないので, コピーを直す
-    if added is None:
-        return frame
-    result = frame.copy()
-    column = CURRENT["column"]
-    result[column] = result[column].where(~added)
-
-    return result
-
 
 def ahead_span(lead: dict) -> str:
     """
@@ -744,8 +751,8 @@ def current_rows(dataset: Dataset, experiment: Experiment) -> tuple:
     check_dataset(dataset)
     data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
     source = data.frame.reset_index(drop=True)
-    column = mixed_current(dataset, source)
-    if column is not None:
+    column = CURRENT["column"] if CURRENT["type"] == "column" else None
+    if is_mixed(dataset, source, column):
         raise NotComparable(
             f"今のやり方の列「{column}」が、行の集計で集計する列に入っておらず"
             "、まとめる行の中で値が違います。",
@@ -761,14 +768,14 @@ def current_rows(dataset: Dataset, experiment: Experiment) -> tuple:
     parts = {split: places[split] for split in ("valid", "test")
              if split in dataset.frames}
     check_truth(dataset, frame, answers, parts)
-    added = filled_rows(dataset, source, frame) if shaped else None
+    added = filled_rows(dataset, source, frame, column) if shaped else None
     if added is not None:
         experiment.logger.info(
             f"記録の無い日の 0 埋めで足した {int(added.sum())} 行は, "
             f"今のやり方の列 {CURRENT['column']} が 0 で埋める列に無く"
             ", 値が分からないので比べません"
         )
-    values = current_values(blanked(frame, added), dataset, answers)
+    values = current_values(blanked(frame, added, column), dataset, answers)
     if added is not None:
         added = pd.concat([
             values_at(added.astype(float), answers[name]) == 1

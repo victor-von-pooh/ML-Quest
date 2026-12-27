@@ -10,6 +10,7 @@ from ml_quest import (
     ORIGINAL_UNIT, answer, attach_data, example_problem, make_project,
     recipe_from, target_error_unit
 )
+from ml_quest.verdict import UNCOUNTED_SAME
 from ml_quest.verdict_files import read_verdict
 
 from test_assembly import fake_experiment, load_script
@@ -438,11 +439,12 @@ def test_changed_source_payoff(tmp_path: Path) -> None:
 
     raw.iloc[::-1].to_csv(module.DATA_FILE, index=False)
     verdict, tables = judged(module, dataset, tmp_path / "changed", 1.0)
-    assert list(tables["decision_test"][0]) == ["rows", "reason"]
-    assert (verdict.measure, verdict.level) == ("decision", "unknown")
-    assert "データセットと合いません" in verdict.reason
-    assert verdict.reason.endswith(module.REWRITE + module.SAME_VERSION)
-    assert verdict.metric_verdict.level != "unknown"
+    assert list(tables["decision_test"][0]) == ["rows", "reason", "next"]
+    assert verdict.measure == "metric" and verdict.level != "good"
+    assert "データセットと合いません" in verdict.text
+    assert verdict.text.endswith(
+        f"{module.REWRITE}{module.SAME_VERSION}{UNCOUNTED_SAME}"
+    )
 
 
 @pytest.mark.parametrize("ops, value", [
