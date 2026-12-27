@@ -1,3 +1,4 @@
+from functools import partial
 import json
 from pathlib import Path
 import sys
@@ -66,6 +67,26 @@ def condition(value: Any, compare: str = "==", **params: Any) -> dict:
     return spec
 
 
+def gather(how: str) -> dict:
+    """
+    会員ごとに解約の列を集計する手順を作る関数
+
+    Parameters
+    ----------
+    how: str
+        集計の仕方
+
+    Returns
+    ----------
+    spec: dict
+        レシピの手順
+    """
+    spec = {"op": "aggregate_rows", "by": ["key"], "columns": ["churned"],
+            "how": how}
+
+    return spec
+
+
 ENCODE, NAMED = step("label_encode"), {"positive": "要る", "negative": "不要"}
 
 # 解約した会員としなかった会員の値, 当たりのクラスの答え, 前処理の手順, 当たり
@@ -130,8 +151,8 @@ NUMBER_STEPS = {
     "行を絞る": [{"op": "filter_rows", "column": "churned", "compare": "in",
                   "value": [1, 2]}],
     "過去の値": [step("lag", lags=[1])],
-    "集計の最大": [{"op": "aggregate_rows", "by": ["member_id"],
-                    "columns": ["churned"], "how": "max"}],
+    "集計の最大": [{**gather("max"), "by": ["member_id"]}],
+    "集計の合計": [{**gather("sum"), "by": ["member_id"]}],
 }
 
 
@@ -450,7 +471,7 @@ def test_every_step_reads_written_value(tmp_path: Path, name: str) -> None:
 
 
 # データの値の種類, 目的の列の手順, 答えごとの当たりのクラス (決めずに止める
-# なら None)
+# なら None), 1 人の会員の行の数 (省けば 1)
 VALUE_CASES = {
     # 番号の形の文字. 01 と 1 は別の番号かもしれない
     "01": (("01", "02"), [], {"01": "01", "02": "02", "1": None}),
@@ -502,10 +523,60 @@ VALUE_CASES = {
     # 条件に合う行が無ければ, 合う行の値のクラスも無い
     "合う行が無い条件": ((1, 2), [condition(3, **NAMED)],
                          {"要る": None, "不要": "不要", "1": None}),
-    # 値を足し合わせると, 元の値には戻せない
-    "集計の合計": ((1, 2), [{"op": "aggregate_rows", "by": ["key"],
-                             "columns": ["churned"], "how": "sum"}],
-                   {"1": None, "2": None}),
+    "3 種類と終わりの値の条件": ((1, 2, 3), [condition(3)],
+                                 {"3": "1", "0": "0", "1": None, "2": None}),
+    # 種類の多い値を条件で分けたら, 条件で付けた値として読む
+    "11 種類と条件": (tuple(range(1, 12)), [condition(8, ">=")],
+                      {"1": "1", "0": "0", "8": None, "3": None}),
+    "11 種類と条件と番号": (tuple(range(1, 12)), [
+        condition(8, ">=", positive=0, negative=1), ENCODE
+    ], {"1": "1", "0": "0"}),
+    "10 種類と条件": (tuple(range(1, 11)), [condition(8, ">=")],
+                      {"1": None, "0": "0"}),
+    "1 種類だけを分けた条件": (tuple(range(12)), [condition(0)],
+                               {"1": "1", "0": None}),
+    "1 種類だけが残る条件": (tuple(range(1, 13)), [condition(2, ">=")],
+                             {"1": "1", "0": "0"}),
+    "1 種類だけが残る逆の条件": (tuple(range(1, 13)), [
+        condition(1, positive=0, negative=1)
+    ], {"1": None, "0": "0"}),
+    # 集計した後も, 答えの行のあるまとまりだけのクラスなら, 止めない
+    "印が 1 つまでの合計": ((0, 1, 0, 0), [gather("sum")],
+                            {"1": "1", "0": "0"}, 2),
+    "印が 2 つある合計": ((0, 1, 0, 0, 1, 1), [gather("sum")],
+                          {"1": None, "0": "0", "2": None}, 2),
+    "同じ印の平均": ((1, 1, 0, 0), [gather("mean"), ENCODE],
+                     {"1": "1", "0": "0"}, 2),
+    "混ざる値の合計": ((1, 1, 1, 2, 2, 2), [gather("sum")],
+                       {"1": None, "2": None}, 2),
+    "混ざる値の最大": ((1, 1, 1, 2, 2, 2), [gather("max")],
+                       {"1": "1", "2": "2"}, 2),
+    "間の値のある合計": ((0, 1, 0, 0, 0, 2, 1, 2), [gather("sum")],
+                         {"1": None, "2": None, "0": "0"}, 2),
+    "合計 1 以上": ((0, 1, 0, 0, 1, 1), [gather("sum"), condition(1, ">=")],
+                    {"1": "1", "0": "0"}, 2),
+    "合計 2 以上": ((0, 1, 0, 0, 1, 1), [gather("sum"), condition(2, ">=")],
+                    {"1": "1", "0": "0"}, 2),
+    "合計 2 以上を 0": ((0, 1, 0, 0, 1, 1), [
+        gather("sum"), condition(2, ">=", positive=0, negative=1)
+    ], {"1": None, "0": None}, 2),
+    "種類の多い合計と条件": ((0, 1, *(k // 2 for k in range(20))), [
+        gather("sum"), condition(10, ">=")
+    ], {"1": "1", "0": "0"}, 2),
+    "種類の多い値の合計と条件": (tuple(range(1, 13)), [
+        gather("sum"), condition(10, ">=")
+    ], {"1": "1", "0": "0"}, 2),
+    "種類の多い値の行の数と条件": ((1, None, *range(2, 12), 12, None), [
+        gather("count"), condition(2, ">=")
+    ], {"1": "1", "0": "0"}, 2),
+    "種類の多い文字の行の数と条件": (("A", None, *"BCDEFGHIJKLM"), [
+        gather("count"), condition(2, ">=")
+    ], {"1": "1", "0": "0"}, 2),
+    "値の無いまとまりのある行の数と条件": (("A", None, None, None, "B", "B"), [
+        gather("count"), condition(0)
+    ], {"1": "1", "0": "0"}, 2),
+    "文字の行の数": (("解約", "継続", "解約", None), [gather("count")],
+                     {"解約": None, "継続": None, "1": None}, 2),
 }
 
 
@@ -535,7 +606,7 @@ def script(tmp_path_factory: pytest.TempPathFactory) -> Any:
 
 
 def export_values(
-    script: Any, root: Path, values: tuple, steps: list
+    script: Any, root: Path, values: tuple, steps: list, size: int = 1
 ) -> Any:
     """
     値の種類を繰り返す表のデータセットを作り, 学習のスクリプトがその表を元の
@@ -551,6 +622,8 @@ def export_values(
         目的の列の値の種類
     steps: list
         目的の列の手順
+    size: int = 1
+        1 人の会員の行の数
 
     Returns
     ----------
@@ -563,7 +636,8 @@ def export_values(
     (root / "data").mkdir()
     rows = 20 * len(values)
     pd.DataFrame({
-        "key": range(rows), "x": [index % 10 for index in range(rows)],
+        "key": [index // size for index in range(rows)],
+        "x": [index % 10 for index in range(rows)],
         "churned": list(values) * 20,
     }).to_parquet(root / "data" / "members.parquet", index=False)
     data = load_data(root / "data" / "members.parquet")
@@ -603,8 +677,8 @@ def test_positive_by_values(
     ----------
     None
     """
-    values, steps, expected = VALUE_CASES[name]
-    dataset = export_values(script, tmp_path, values, steps)
+    values, steps, expected, *size = VALUE_CASES[name]
+    dataset = export_values(script, tmp_path, values, steps, *size)
     classes, found = script.class_names(dataset.info["classes"]), {}
     for positive in expected:
         monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
@@ -755,42 +829,71 @@ def test_value_without_class(
     assert "選べる値 (1, 2) に直し" in found[2]
 
 
-@pytest.mark.parametrize("name, positive, told", [
-    ("文字と番号", "1", [
-        "当たりのクラス「1」が, データの目的変数 churned の値にありません. "
-        "問題の設定の当たりのクラスを, 選べる値 (継続, 解約) に直し, 学習の"
-        "プロジェクトを書き出し直してください"
-    ]),
-    ("3 種類と条件", "1", [
-        "当たりのクラス「1」が, データの目的変数 churned に書いてある値なのか"
-        ", 前処理の「条件で列を作る」で作った値なのかを決められません",
-        "選べる値 (2) に直し", "「要る」と「不要」のような名前にし"
-    ]),
-    ("3 種類と条件", "3", [
-        "当たりのクラス「3」は, 前処理の「条件で列を作る」で, ほかの値と同じ"
-        "クラスになっています", "選べる値 (2) に直し",
-        "「要る」と「不要」のような名前にし"
-    ]),
-    ("まとめた切り詰め", "1", [
-        "目的変数 churned の値を作り替えています", "選べる値 (9) に直し",
-        "この手順から目的変数を外し"
-    ]),
-    ("合う行が無い条件", "要る", [
-        "当たりのクラス「要る」が, データの目的変数 churned の値にありません",
-        "選べる値 (不要) に直し"
-    ]),
-    ("集計の合計", "1", [
-        "前処理の「行の集計」が, 目的変数 churned の値を作り替えています",
-        "この手順から目的変数を外し, データセットを書き出し直してください"
-    ]),
-])
+# データの値の種類, 当たりのクラスの答え, 止まるときの文
+BY_NAME = ("データの分析の段階で, 条件に合う行の値と合わない行の値を「要る」と"
+           "「不要」のような名前にし, データセットを書き出し直してください. "
+           "問題の設定の当たりのクラスも, 当たりにする方の名前に直し, 学習の"
+           "プロジェクトを書き出し直してください")
+EXPORT = "学習のプロジェクトを書き出し直してください"
+READ_BOTH = ("が, データの目的変数 churned に書いてある値なのか, 前処理の"
+             "「条件で列を作る」で付けた値なのかを決められません. ")
+MERGED = ("は, 前処理の「条件で列を作る」で, ほかの値と同じクラスになって"
+          "います. ")
+CHANGED = ("が, どのクラスになったかを決められません. 前処理の「{}」が, 目的"
+           "変数 churned の値を作り替えています. データの分析の段階で, 「{}」")
+ABSENT = "が, データの目的変数 churned の値にありません. "
+REASONS = [
+    ("文字と番号", "1", f"{ABSENT}問題の設定の当たりのクラスを, 選べる値 "
+     f"(継続, 解約) に直し, {EXPORT}"),
+    # 2 つの読み方があれば, それぞれの行と, その行を選ぶ答え方を言う
+    ("3 種類と終わりの値の条件", "1", f"{READ_BOTH}書いてある値なら, 元の値が"
+     " 1, 2 の行が当たりです. 付けた値なら, 元の値が 3 の行が当たりです. 問題"
+     "の設定の当たりのクラスを, 元の値が 1, 2 の行を当たりにするなら「0」, 元"
+     f"の値が 3 の行を当たりにするなら「3」に直し, {EXPORT}"),
+    ("10 種類と条件", "1", f"{READ_BOTH}書いてある値なら, 元の値が 1, 2, 3, "
+     "4, 5 などの行が当たりです. 付けた値なら, 元の値が 8, 9, 10 の行が当たり"
+     "です. 問題の設定の当たりのクラスを, 元の値が 1, 2, 3, 4, 5 などの行を"
+     f"当たりにするなら「0」に直し, {EXPORT}. 元の値が 8, 9, 10 の行を当たり"
+     f"にするなら, {BY_NAME}"),
+    # まとまった値で答えたときも, どの行を選ぶ答えかを言う
+    ("11 種類と条件", "8", f"{MERGED}問題の設定の当たりのクラスを, 元の値が "
+     "1, 2, 3, 4, 5 などの行を当たりにするなら「0」, 元の値が 8, 9, 10, 11 の"
+     f"行を当たりにするなら「1」に直し, {EXPORT}"),
+    ("条件の名前", "3", f"{ABSENT}問題の設定の当たりのクラスを, 元の値が 1 の"
+     "行を当たりにするなら「不要」, 元の値が 2 の行を当たりにするなら「要る」"
+     f"に直し, {EXPORT}"),
+    ("合う行が無い条件", "要る", f"{ABSENT}問題の設定の当たりのクラスを, 元の"
+     f"値が 1, 2 の行を当たりにするなら「不要」に直し, {EXPORT}"),
+    # 選んだ値と違うクラスの値は勧めない
+    ("まとめた切り詰め", "1", CHANGED.format(*["外れ値の切り詰め"] * 2)
+     + "から目的変数を外し, データセットを書き出し直してください"),
+    ("印が 2 つある合計", "1", CHANGED.format(*["行の集計"] * 2)
+     + "の集計の仕方を最大 (max) にし, データセットを書き出し直してください"),
+    ("混ざる値の合計", "1", CHANGED.format(*["行の集計"] * 2)
+     + "の集計の仕方を最小 (min) にし, データセットを書き出し直してください"),
+    ("間の値のある合計", "1", CHANGED.format(*["行の集計"] * 2)
+     + "の前に, 元のデータの目的変数を, 当たりの行は 1, ほかの行は 0 の数に"
+     "し, 集計の仕方を最大 (max) にし, データセットを書き出し直してください. "
+     f"問題の設定の当たりのクラスも「1」に直し, {EXPORT}"),
+    ("印が 2 つある合計", "2", f"{ABSENT}前処理の「行の集計」が, 目的変数 "
+     "churned の値を作り替えています. データの分析の段階で, 「条件で列を作る」"
+     "を足して, 当たりにする行の値を「要る」, ほかの行の値を「不要」のような"
+     "名前にし, データセットを書き出し直してください. 問題の設定の当たりの"
+     f"クラスも, 当たりにする方の名前に直し, {EXPORT}"),
+    ("合計 2 以上を 0", "1", "が, 前処理の「条件で列を作る」でどのクラスに"
+     "なったかを決められません (行の集計でまとめた後の値で分けているので, "
+     f"この値の行のあるまとまりが, どちらのクラスにもあります). {BY_NAME}"),
+]
+
+
+@pytest.mark.parametrize("name, positive, told", REASONS)
 def test_positive_reasons(
     script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str,
-    positive: str, told: list[str]
+    positive: str, told: str
 ) -> None:
     """
-    当たりのクラスを決められないときの文が, 理由と直し方を言うことを確かめる
-    関数
+    当たりのクラスを決められないときの文が, 理由と, 選んだ行を数えられる
+    直し方を言うことを確かめる関数
 
     Parameters
     ----------
@@ -804,18 +907,85 @@ def test_positive_reasons(
         値と手順の名前 (VALUE_CASES)
     positive: str
         当たりのクラスの答え
-    told: list[str]
-        文に入る部分
+    told: str
+        答えの後に続く文
 
     Returns
     ----------
     None
     """
-    values, steps, _ = VALUE_CASES[name]
-    dataset = export_values(script, tmp_path, values, steps)
+    values, steps, _, *size = VALUE_CASES[name]
+    dataset = export_values(script, tmp_path, values, steps, *size)
     monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
     reason = script.read_positive(dataset)[2]
-    assert [part for part in told if part not in reason] == []
+    assert reason == f"当たりのクラス「{positive}」{told}"
+
+
+def noted(asked: list[str], function: Any, *values: Any) -> Any:
+    """
+    呼ばれたことを書き留めてから, 元の関数を呼ぶ関数
+
+    Parameters
+    ----------
+    asked: list[str]
+        呼ばれた関数の名前を足す並び
+    function: Any
+        元の関数
+    *values: Any
+        元の関数の引数
+
+    Returns
+    ----------
+    result: Any
+        元の関数の結果
+    """
+    asked.append(function.__name__)
+    result = function(*values)
+
+    return result
+
+
+def test_many_values(
+    script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    種類の多さを ML-EDA が整数の列をカテゴリとみなす上限で見分け, 種類が
+    増えても, 答えの読み方を値の種類の数だけ繰り返さないことを確かめる関数
+
+    Parameters
+    ----------
+    script: Any
+        学習のスクリプトのモジュール
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        答えと, 読み方の関数を差し替える fixture
+
+    Returns
+    ----------
+    None
+    """
+    from ml_eda.profile import CATEGORY_LIMIT
+
+    assert script.CLASS_KINDS == CATEGORY_LIMIT
+    dataset = export_values(script, tmp_path, tuple(range(2000)), [
+        condition(1500, ">=")
+    ])
+    (tmp_path / "gathered").mkdir()
+    gathered = export_values(script, tmp_path / "gathered", tuple(
+        range(2000)
+    ), [gather("sum"), condition(1500, ">=")], 2)
+    asked: list[str] = []
+    for name in ("positive_label", "shaped_values"):
+        monkeypatch.setattr(script, name, partial(
+            noted, asked, getattr(script, name)
+        ))
+    for data, root in ((dataset, tmp_path), (gathered, gathered.path.parent)):
+        script.PROJECT_DIR = root
+        for positive, number in (("1", 1), ("0", 0), ("1700", None)):
+            monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
+            assert script.read_positive(data)[0] == number
+    assert len(asked) < 25
 
 
 def test_training_stops_before_run(tmp_path: Path) -> None:
