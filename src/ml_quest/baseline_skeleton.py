@@ -791,6 +791,14 @@ def current_rows(dataset: Dataset, experiment: Experiment) -> tuple:
     return found
 
 
+# 今のやり方と比べる途中でエラーが出たときに, 判定の表に渡す値 (比べて
+# いないことを判定の文に足す)
+STOPPED_CURRENT = {"untested": {
+    "name": BASELINE_NAME, "question": "",
+    "reason": "比べる途中でエラーが出ました。", "next": MISSING_NEXT
+}}
+
+
 def compare_baseline(
     model: nn.Module, dataset: Dataset, experiment: Experiment,
     center: float, scale: float

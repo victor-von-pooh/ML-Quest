@@ -31,6 +31,7 @@ from ml_quest.problem import active_value, count_unit, upgrade_problem
 from ml_quest.questions import PART
 from ml_quest.verdict import (
     DECISION_EVALUATIONS,
+    MISSING_EVALUATION,
     NOT_RECORDED,
     SILENT_ADVICE,
     UNREADABLE,
@@ -596,7 +597,8 @@ def read_verdict(run_dir: Path) -> Verdict:
         使う名前のファイルが無ければ記録していない. 調べられない場所や,
         深すぎる入れ子などの予期しないエラーは判定できない. 今のやり方を
         答えたのに比べたかどうかの記録が無ければ, 比べていないものとして
-        判定する (note_silent_current)
+        判定する (note_silent_current). できていない評価の記録があれば,
+        その記録を読めなくても緑にしない (note_missing)
     """
     folder = run_dir / EVALUATIONS_DIR
     try:
@@ -609,6 +611,7 @@ def read_verdict(run_dir: Path) -> Verdict:
             if not every:
                 return unknown(NOT_RECORDED)
             evaluations = compare_evaluations(folder, every)
+        evaluations = note_missing(evaluations, folder, every)
     except (OSError, ValueError, RecursionError):
         return unknown(UNREADABLE)
     problem = run_problem(run_dir)
@@ -618,6 +621,50 @@ def read_verdict(run_dir: Path) -> Verdict:
     verdict = verdict_of(evaluations, problem_unit(problem))
 
     return verdict
+
+
+def note_missing(
+    evaluations: list[Evaluation], folder: Path, files: list[Path]
+) -> list[Evaluation]:
+    """
+    できていない評価の記録 (evaluations/failed_evaluations.json) があれば,
+    判定に渡す評価に足す関数
+
+    Parameters
+    ----------
+    evaluations: list[Evaluation]
+        判定に使う評価
+    folder: Path
+        evaluations/
+    files: list[Path]
+        verdict_file_paths(folder, every=True) が集めたファイル
+
+    Returns
+    ----------
+    noted: list[Evaluation]
+        記録を足した並び. 記録を読めないか, 形が違えば, 行の無い記録を
+        足す (読めないことを, 評価がそろっている印にしないため). 記録が
+        無ければ evaluations のまま
+    """
+    wanted = f"{MISSING_EVALUATION}.json".casefold()
+    found = [path for path in files if path.name.casefold() == wanted]
+    if not found:
+        return evaluations
+    loaded = [
+        evaluation for evaluation in load_evaluations(
+            folder, found, names={path.name for path in files}
+        ) if evaluation.name == MISSING_EVALUATION
+    ]
+    record = loaded[0] if loaded else Evaluation(
+        name=MISSING_EVALUATION, split=None, kind="table", rows=[],
+        total_rows=0
+    )
+    noted = [
+        evaluation for evaluation in evaluations
+        if evaluation.name != MISSING_EVALUATION
+    ] + [record]
+
+    return noted
 
 
 def run_problem(run_dir: Path) -> Optional[dict]:
@@ -707,8 +754,8 @@ def note_silent_current(
         今のやり方をデータの上の決まりで答えていて, 学習のスクリプトが
         比べられる問題 (answers_current) で, 判定に使う分割の表に今の
         やり方の行が無く, 今のやり方との差の表 (baseline_<分割>) も
-        比べなかったことの評価も無ければ, その評価を足した並び. 他は
-        evaluations のまま
+        比べなかったことの評価も, できていない評価の記録も無ければ, 比べ
+        なかったことの評価を足した並び. 他は evaluations のまま
     """
     # 評価だけで分かることを先に見る (問題の受け渡しを作るのは, 今の
     # やり方の行も記録も無いときだけ)
@@ -717,7 +764,8 @@ def note_silent_current(
     if tables is None or problem is None:
         return evaluations
     split, *judged = tables
-    recorded = {UNTESTED_EVALUATION, f"{EVALUATION_PREFIX}{split}"}
+    recorded = {UNTESTED_EVALUATION, f"{EVALUATION_PREFIX}{split}",
+                MISSING_EVALUATION}
     if any(has_current_row(table) for table in judged) or (
         recorded & (set(by_name) | (names or set()))
     ) or not answers_current(problem):

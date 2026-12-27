@@ -105,7 +105,9 @@ def exported(problem: dict, project: Path, lead: Optional[dict] = None) -> Any:
     return module
 
 
-def train(module: Any, project: Path, monkeypatch: Any) -> None:
+def train(
+    module: Any, project: Path, monkeypatch: Any, changes: tuple = ()
+) -> None:
     """
     学習のスクリプトを, 同じプロセスで 1 周だけ最後まで動かす関数
 
@@ -117,6 +119,8 @@ def train(module: Any, project: Path, monkeypatch: Any) -> None:
         プロジェクトの場所
     monkeypatch: Any
         引数と今の場所を, テストの後に戻す pytest の道具
+    changes: tuple = ()
+        設定を変える引数 (trainer.epochs=30 など)
 
     Returns
     ----------
@@ -124,7 +128,7 @@ def train(module: Any, project: Path, monkeypatch: Any) -> None:
     """
     monkeypatch.chdir(project)
     monkeypatch.setattr(sys, "argv", [
-        "train.py", "experiment.device=cpu", "trainer.epochs=1"
+        "train.py", "experiment.device=cpu", "trainer.epochs=1", *changes
     ])
     logger = logging.getLogger("ml_found")
     before = list(logger.handlers)

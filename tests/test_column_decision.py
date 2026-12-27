@@ -8,8 +8,11 @@ from typing import Optional
 import pytest
 
 from ml_quest import attach_data, example_problem, make_project
-from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
+from ml_quest.evaluation_names import (
+    EVALUATION_COLUMN_NAMES, EVALUATION_TITLES
+)
 from ml_quest.skeleton import payoff_columns
+from ml_quest.verdict import MISSING_TITLE
 from ml_quest.verdict_files import read_verdict
 
 from test_trivial_skeleton import TRAINING, train_project, trained_model
@@ -215,7 +218,8 @@ def test_payoff_script(tmp_path: Path, current: bool) -> None:
             "save_column_decision"} <= set(names)
     assert ("compare_baseline" in names) == current
     assert 'PAYOFF_COLUMNS = ["save_value"]' in script
-    assert "    save_column_decision(dataset, experiment, split" in script
+    assert ("save_column_decision,\n            dataset, experiment, split, "
+            "probability, y, current)") in script
 
 
 @pytest.mark.parametrize("decision", [
@@ -323,7 +327,7 @@ def test_payoff_decision_no_effect(tmp_path: Path) -> None:
     assert verdict.level == "unclear"
 
 
-def train_again(project: Path) -> Path:
+def train_again(project: Path, code: int = 0) -> Path:
     """
     書き出したプロジェクトで, もう 1 回学習する関数
 
@@ -331,6 +335,8 @@ def train_again(project: Path) -> Path:
     ----------
     project: Path
         書き出したプロジェクト
+    code: int = 0
+        学習のスクリプトの終了コード
 
     Returns
     ----------
@@ -343,7 +349,7 @@ def train_again(project: Path) -> Path:
         [sys.executable, "train.py", "experiment.device=cpu", *SHORT],
         cwd=project, capture_output=True, text=True, timeout=600
     )
-    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.returncode == code, done.stderr[-2000:]
     runs = sorted(set((project / "outputs").glob("*/*/*")) - before)
     assert len(runs) == 1
 
@@ -353,9 +359,9 @@ def train_again(project: Path) -> Path:
 def test_payoff_duplicate_and_no_data(tmp_path: Path) -> None:
     """
     同じ特徴と目的の値の行で損得が違っても全ての行を数えることと, 元のデータが
-    無ければ損の差の表を書かず, 理由を train.log に書いて, 判定は指標の
-    ままにすることを確かめる関数 (PyTorch と段階のライブラリが無ければ
-    飛ばす)
+    無ければ損の差の表を書かず, できていない評価として残して, 指標だけで
+    上回ったと判定しないことを確かめる関数 (PyTorch と段階のライブラリが
+    無ければ飛ばす)
 
     Parameters
     ----------
@@ -382,16 +388,21 @@ def test_payoff_duplicate_and_no_data(tmp_path: Path) -> None:
     assert all(row["rows"] == len(dataset.frames["test"]) for row in rows)
     assert "split_rows" not in rows[0]
 
-    # 元のデータが無ければ表を書かず, 判定は指標のまま
+    # 元のデータが無ければ表を書かず, 推論パッケージまで作って終了コードを 1 に
+    # する. 損得で数えていないので, 指標で上回っていても緑にしない
     data = [path for path in (project / "data").iterdir() if path.is_file()]
     assert len(data) == 1
     data[0].unlink()
-    run = train_again(project)
+    run = train_again(project, 1)
     assert not (run / "evaluations" / "decision_test.json").exists()
-    log = (run / "train.log").read_text(encoding="utf-8")
-    assert "損得の列で損の差の表は書きません: " in log
-    assert "がありません" in log
-    assert read_verdict(run).measure == "metric"
+    assert (run / "inference" / "inference.yaml").is_file()
+    row, = json.loads((run / "evaluations" / "failed_evaluations.json")
+                      .read_text(encoding="utf-8"))["rows"]
+    assert row["name"] == EVALUATION_TITLES["decision"]
+    assert data[0].name in row["reason"]
+    verdict = read_verdict(run)
+    assert (verdict.level, verdict.title) == ("unclear", MISSING_TITLE)
+    assert f"「{row['name']}」" in (verdict.text or "")
 
 
 def test_payoff_no_rows(tmp_path: Path) -> None:

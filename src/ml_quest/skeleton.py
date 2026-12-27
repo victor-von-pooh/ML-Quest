@@ -106,7 +106,7 @@ HEAD = '''"""
 ${standard_imports}from pathlib import Path
 import shutil
 import sys
-from typing import Optional
+from typing import Any, Callable, Optional
 $pandas
 import torch
 from torch import nn
@@ -170,6 +170,95 @@ def feed(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
     output = model(*[x[:, row] for row in INPUT_ROWS])
 
     return output
+'''
+
+# 学習の後の評価を 1 つずつ行い, エラーが出た評価だけをやめて推論パッケージまで
+# 進む部分 (長い学習を評価の不具合で失わないため). できていない評価は実験に
+# 残し, 判定 (ml_quest.verdict の MISSING_EVALUATION) が読む. 残りの評価だけで
+# 「上回りました」と言わないため
+ATTEMPT = '''
+
+# できていない評価があるときに, 次にすること
+MISSING_NEXT = (
+    "学習し直す前に、エラーの内容を train.log で確かめてください。"
+)
+
+# できていない評価の表 (evaluations/failed_evaluations.json) の分割と行
+MISSING: dict = {"split": "test", "rows": []}
+
+# 評価を始める前に書いておく行 (途中で止まっても, 評価がそろっていないことが
+# 実験に残る. 全て終われば消す)
+REST = {"name": "残りの評価",
+        "reason": "評価の途中か、終わる前に止まりました。",
+        "next": "どこで止まったかを train.log で確かめてください。"}
+
+
+def save_missing(experiment: Experiment) -> None:
+    """
+    できていない評価の表を, 今の行で書き直す関数 (行が無ければ消す)
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ に書く)
+
+    Returns
+    ----------
+    None
+    """
+    if MISSING["rows"]:
+        save_evaluation(
+            experiment, "failed_evaluations", MISSING["rows"],
+            MISSING["split"],
+            description="学習の後の評価のうち、できていないもの。1 行が 1 つの"
+            "評価で、name は評価の名前、reason は理由、next は次にすること"
+            "です。この表があるうちは、比べる相手を上回ったと判定しません。"
+        )
+        return
+    path = Path(experiment.run_dir) / "evaluations/failed_evaluations.json"
+    path.unlink(missing_ok=True)
+
+
+def attempt(
+    experiment: Experiment, name: str, evaluate: Callable, *values: Any
+) -> Any:
+    """
+    学習の後の評価を 1 つ行い, エラーが出たら, その評価だけをやめて, でき
+    なかったことを実験に残す関数
+
+    使う人が止めたとき (Ctrl+C) は, 受け止めずに学習のスクリプトを止める.
+    ディスクがいっぱいなら, できていない評価の表も書けないので, ここで止まる
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (train.log と evaluations/ に書く)
+    name: str
+        評価の名前 (画面と判定の文に出る)
+    evaluate: Callable
+        評価を行う関数
+    values: Any
+        評価を行う関数に渡す値
+
+    Returns
+    ----------
+    found: Any
+        評価を行う関数の戻り値 (エラーが出たら None)
+    """
+    try:
+        found = evaluate(*values)
+    except Exception as error:
+        found = None
+        experiment.logger.exception(
+            f"評価「{name}」は, 途中でエラーが出たのでやめました"
+        )
+        MISSING["rows"].append({
+            "name": name, "reason": f"{type(error).__name__}: {error}",
+            "next": MISSING_NEXT,
+        })
+        save_missing(experiment)
+
+    return found
 '''
 
 # 回帰と予測: 対数などに変えた目的変数の値を, 元の単位に戻す部分 (手順が目的の
@@ -509,6 +598,9 @@ def save_trivial(
         y_train = true_values(dataset, "train")
         mean = y_train.mean(dim=0)
         mean = mean if mean.ndim else mean.item()
+    # (判定の表と損の差の表の値の単位は, 列ごとのずれの表にだけ書く. その表
+    # だけが欠けると, 推論の段階が単位を取り違えて比べるので, 書けなければ
+    # 判定の表も書かずにやめる)
     save_target_errors(dataset, experiment, split, pred, y, mean)
     save_untested(experiment, split, current)$quantity
     error = (pred - y).abs()
@@ -2436,9 +2528,10 @@ def save_trivial(
         output = feed(model, x)
     pred = output.argmax(dim=1)
     probability = nn.Softmax(dim=1)(output)
-    save_outcomes(experiment, split, pred, probability, y, dataset)
-    save_decision(experiment, split, probability, y, dataset, current,
-                  added)
+    attempt(experiment, "当たり、見逃し、空振りの数", save_outcomes,
+            experiment, split, pred, probability, y, dataset)
+    attempt(experiment, "問題の設定の損得で数えた差", save_decision,
+            experiment, split, probability, y, dataset, current, added)
 $column_decision    save_untested(experiment, split, current)
     rows = [{
         "rows": int(y.shape[0]), "correct": int((pred == y).sum()),
@@ -3047,8 +3140,9 @@ def save_quantity(
 # 量の損の差の表を書く呼び出しと, そのための読み込み (ML-Inference の
 # 推論パッケージが予測誤差を測る関数と, 量を決める関数)
 QUANTITY_CALL = '''
-    save_quantity(model, dataset, experiment, split, y, y_train, center,
-                  scale, current, $distribution)'''
+    attempt(experiment, "問題の設定の損得で数えた差", save_quantity, model,
+            dataset, experiment, split, y, y_train, center, scale, current,
+            $distribution)'''
 QUANTITY_IMPORTS = '''
 from ml_inference.decision import best_amount, outcomes, quantity_cost
 from ml_inference.uncertainty import UNCERTAINTY_ROWS, residual_quantiles'''
@@ -3076,26 +3170,26 @@ def payoff_values(
     dataset: Dataset
         ML-EDA のデータセット
     experiment: Experiment
-        実験 (読めない理由を train.log に書く)
+        実験 (数えない理由を train.log に書く)
     split: str
         分割の名前
 
     Returns
     ----------
     values: Optional[pd.DataFrame]
-        分割の行の順の損得の列の値 (数にできない値は欠損). 読めなければ
-        None
+        分割の行の順の損得の列の値 (数にできない値は欠損). 損得の値が
+        決まらないデータセットなら None
 
     Raises
     ----------
     NotComparable
         元のデータとデータセットが合わない場合
+    Exception
+        元のデータが無いか, 読めない場合 (できていない評価として残す)
     """
     # 表を整える手順があると, まとめた行と足した行の損得が決まらない
     reason = None
-    if not DATA_FILE.exists():
-        reason = f"{DATA_FILE} がありません"
-    elif dataset.target != TARGET:
+    if dataset.target != TARGET:
         reason = (f"データセットの目的変数 {dataset.target} が問題の "
                   f"{TARGET} と違います")
     elif shape_specs(dataset):
@@ -3105,18 +3199,14 @@ def payoff_values(
         experiment.logger.info(f"損得の列で損の差の表は書きません: {reason}")
         return None
 
-    # 元のデータの損得の列 (数にする) から, 分割の行の値を読む
-    try:
-        data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
-        frame = data.frame.reset_index(drop=True)
-        payoffs = frame[PAYOFF_COLUMNS].apply(pd.to_numeric, errors="coerce")
-        rows = source_rows(dataset, data, frame)[split]
-        values = payoffs.iloc[rows].reset_index(drop=True)
-    except NotComparable:
-        raise
-    except (OSError, KeyError, ValueError, TypeError) as error:
-        experiment.logger.info(f"損得の列で損の差の表は書きません: {error}")
-        return None
+    # 元のデータの損得の列 (数にする) から, 分割の行の値を読む. 読めない
+    # エラーは受け止めない (損得で数えられなかったのに, 指標だけで
+    # 「上回りました」と判定しないように, できていない評価として残すため)
+    data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
+    frame = data.frame.reset_index(drop=True)
+    payoffs = frame[PAYOFF_COLUMNS].apply(pd.to_numeric, errors="coerce")
+    rows = source_rows(dataset, data, frame)[split]
+    values = payoffs.iloc[rows].reset_index(drop=True)
 
     return values
 
@@ -3289,8 +3379,9 @@ def save_column_decision(
 # 損得を列の名前で書いた問題の損の差の表を書く呼び出しと, そのための読み込み
 # (ML-Inference の推論の段階が行動と損得を決める関数)
 PAYOFF_CALL = (
-    "    save_column_decision(dataset, experiment, split, probability, y,\n"
-    "                         current)\n"
+    "    attempt(experiment, \"問題の設定の損得で数えた差\", "
+    "save_column_decision,\n"
+    "            dataset, experiment, split, probability, y, current)\n"
 )
 PAYOFF_IMPORTS = '''
 from ml_inference.decision import (
@@ -4366,8 +4457,8 @@ POINT_LINE = '''
     # 評価と比べは 0.5 の分位点 (点の予測と同じ形で求める)
     point = MedianModel(trainer.model, quantiles)'''
 INTERVAL_LINE = '''
-    evaluate_interval(trainer.model, dataset, experiment, center, scale,
-                      quantiles)'''
+    attempt(experiment, "分位点の区間に入った割合", evaluate_interval,
+            trainer.model, dataset, experiment, center, scale, quantiles)'''
 BUNDLE_FORM = ''',
         form="distribution", output_options={"quantiles": quantiles}'''
 # 出力の形が座標の回帰の, 推論パッケージの形 (座標の列の組を 1 件にする)
@@ -4520,15 +4611,26 @@ $based_apply$width_check    experiment.logger.info(
     print(f"保存先: {run_dir}")
     print(f"ベストモデルのエポック: {best_epoch}")
     print(f"ベストの {cfg.trainer.monitor}: {best_value}")
-    evaluate_test($point, dataset, experiment, center, scale)$interval_line
+
+    # 評価は 1 つずつ行い, エラーが出た評価だけをやめて推論パッケージまで進む
+    # (評価の途中で止まっても残るように, できていない評価の表を先に書く)
+    MISSING["split"] = "test" if "test" in dataset.frames else "valid"
+    MISSING["rows"] = [REST]
+    save_missing(experiment)
+    attempt(experiment, "テスト用の分割の指標", evaluate_test, $point,
+            dataset, experiment, center, scale)$interval_line
 
 $compare
     # 常に最頻値か平均値などを返すモデルと比べる数 (結果の良し悪しの
     # 判定. 今のやり方も. 推論パッケージの作成で止まっても残るように,
     # 推論パッケージの前)
-    save_trivial(
-        $point, dataset, experiment, y_train, center, scale, $current$added
+    attempt(
+        experiment, "比べる相手との比較", save_trivial, $point, dataset,
+        experiment, y_train, center, scale, $current$added
     )
+    MISSING["rows"].remove(REST)
+    save_missing(experiment)
+
     # 実験の中に推論パッケージ (問題の設定の意思決定と結論を既定値に)
     info = make_bundle(
         run_dir / "inference", spec, path, run_dir,
@@ -4558,6 +4660,18 @@ $compare
             f"{check['value']:,.4f} (記録 {check['recorded']}, 合う: "
             f"{check['matches']})"
         )
+
+    # できていない評価があれば, 何ができていないかと次にすることを出す.
+    # 自動で回している人も気付けるように, 終了コードは 1 にする
+    if MISSING["rows"]:
+        names = "と".join(dict.fromkeys(
+            f"「{row['name']}」" for row in MISSING["rows"]
+        ))
+        print(f"学習は終わり, 推論パッケージは {run_dir / 'inference'} に出来て"
+              f"います. ただし, 評価のうち{names}は, 途中でエラーが出たので"
+              "できていません. 学習し直す前に, エラーの内容を "
+              f"{run_dir / 'train.log'} で確かめてください")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
@@ -4772,6 +4886,14 @@ TRIVIAL_SENTENCE = (
     "(学習・評価の段階の画面が, 結果の良し悪しの判定に使う). 同じ表に, "
     "問題の設定で選んだ指標で正解の列ごとに相手と比べた値も足す (1 行が"
     "正解の列と相手の組). "
+)
+
+# README の学習・評価の, 学習の後の評価でエラーが出たときの文
+MISSING_SENTENCE = (
+    ". 学習の後の評価でエラーが出たら, その評価だけをやめて推論パッケージまで"
+    "作り, できていない評価を `evaluations/failed_evaluations.json` に残して"
+    "終了コード 1 で終わる (この表があるうちは, 比べる相手を上回ったと判定"
+    "しない)"
 )
 
 # config の基準 (ML-Found のプロジェクトの形)
@@ -5221,8 +5343,10 @@ def training_script(
         baseline = baseline_code(problem, stages, data_file, literal)
         compare = ("\n    # 今のやり方との比べ (推論パッケージの作成で止まっても表が残る"
                    "ように, 推論パッケージの前.\n    # 比べられなくても止めない)"
-                   "\n    current = compare_baseline(\n        trainer.model, "
-                   "dataset, experiment, center, scale\n    )\n")
+                   "\n    current = attempt(\n        experiment, "
+                   "\"今のやり方との比較\", compare_baseline, trainer.model,\n"
+                   "        dataset, experiment, center, scale\n"
+                   "    ) or STOPPED_CURRENT\n")
     elif reported is not None:
         # 1 件の中身で学ぶデータの, 答えた今のやり方での指標の値とテスト用の
         # 値の並べ (テスト用の分割が無ければ, 並べないことを train.log に)
@@ -5231,7 +5355,8 @@ def training_script(
         baseline = "\n\n" + reported_code(problem, literal, key)
         baseline += reported_current(problem, literal, key)
         call = ("\n\n    # 答えた今のやり方での指標の値と並べる\n    "
-                f'save_reported(experiment, "{key}", {value}.item())')
+                "attempt(experiment, \"今のやり方との比較\", save_reported,\n"
+                f'            experiment, "{key}", {value}.item())')
         compare = ""
     elif kind is not None:
         # 1 件の中身で学ぶデータで答えていなければ, 比べない理由をコメント
@@ -5409,8 +5534,8 @@ def training_script(
         scaling=scaling, scale_lines=scale_lines,
         train_target=train_target, valid_target=valid_target,
         target_scale=target_scale,
-        compare=compare.replace("compare_baseline(\n        trainer.model",
-                                "compare_baseline(\n        point")
+        compare=compare.replace("compare_baseline, trainer.model",
+                                "compare_baseline, point")
         if distribution else compare,
         current="current" if "compare_baseline" in compare else (
             "REPORTED" if call else "UNTESTED"
@@ -5446,7 +5571,7 @@ def training_script(
     rows = (CLASSIFICATION_METRIC_ROWS if task == "classification"
             else REGRESSION_METRIC_ROWS)
     script = (head + metric_constants(metric) + METRIC_COMMON + rows + FEED
-              + body)
+              + ATTEMPT + body)
     script += tail
     script = add_train_loader(script)
 
@@ -5990,7 +6115,7 @@ def project_readme(
         "(`python train.py trainer.epochs=10` のように「項目=値」で上書き"
         "できる). 結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残る. "
         f"検証用の `{stages['training']['monitor']}` が最も良いモデルを選ぶ. "
-        + TRIVIAL_SENTENCE + compare,
+        + TRIVIAL_SENTENCE + compare + MISSING_SENTENCE,
         "4. **推論**: 実験の中の `inference/` を登録する. "
         + default_decision_text(problem, dropped)
         + (f". 予測するのは, 決める時点の行から {horizon} 期先の値"

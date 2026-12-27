@@ -194,6 +194,26 @@ UNTESTED_CURRENT = "今のやり方とは比べていません。"
 # ときに, 最後に足す訳 (「損が小さくなります」と見出しが食い違って見えるため)
 UNTESTED_UNCLEAR = "比べるまでは、今のやり方より良いとは言えません。"
 
+# 学習の後の評価のうち, できていないものを書く評価の名前 (学習のスクリプトが,
+# 途中でエラーが出た評価だけをやめて推論パッケージまで進んだときに残す. 1 行が
+# 1 つの評価で, 列は name, reason, next). 評価を始める前にも書き, 全て終われば
+# 消すので, 途中で止まった実験にも残る
+MISSING_EVALUATION = "failed_evaluations"
+
+# できていない評価のうち, 今のやり方との比較の名前 (今のやり方と比べて
+# いないことを判定の文で言ったら, 名前の並びから外す)
+MISSING_CURRENT = "今のやり方との比較"
+
+# できていない評価があるときの見出しと, 判定の文に足す文 (順に, 評価の名前の
+# 入る文, 名前を読めないときの文, 緑か灰を黄にした訳). 残りの評価だけで
+# 緑にすると, 評価が欠けたせいで結論が良い方に変わるため
+MISSING_TITLE = "評価がそろっていないので、上回ったとは言えません"
+MISSING_NAMED = "学習の後の評価のうち、{names}ができていません。"
+MISSING_UNNAMED = "学習の後の評価のうち、できていないものがあります。"
+MISSING_UNCLEAR = (
+    "評価がそろうまでは、比べる相手を上回ったとは言えません。"
+)
+
 # 今のやり方をデータの上の決まりで答えたのに, 比べた行も比べなかったことの
 # 評価も無いとき (前の学習のスクリプトは, 今のやり方の値をどの行にも
 # 合わせられないと何も書かずに終わる) の, 次にすることの文
@@ -1302,7 +1322,8 @@ def verdict_of(
         untested_note を足し, 見出しを UNTESTED_TITLES にする). 同じ分割の
         decision_<分割> の表があれば, その表の判定 (decision_verdict) に
         指標の判定を metric_verdict として入れたもの. どちらも無ければ
-        比べる相手との差の表 (diff_verdict) の判定. どの判定も unit に
+        比べる相手との差の表 (diff_verdict) の判定. できていない評価が
+        あれば, 緑と灰を黄にする (with_missing). どの判定も unit に
         数えた単位を入れる
     """
     # 単位を評価の行に書いてから (行の unit の列が無いものだけ), 名前と
@@ -1318,13 +1339,136 @@ def verdict_of(
             trivial_verdict(evaluation, by_name, split)
             if evaluation is not None else None
         )
-        if decision is None and metric is not None:
-            return unit_of(metric, unit)
         verdict = decision_of(decision, by_name, split, metric)
-        return unit_of(verdict, unit)
-    verdict = unit_of(diff_verdict(evaluations), unit)
+    else:
+        verdict = diff_verdict(evaluations)
+    verdict = unit_of(with_missing(verdict, by_name), unit)
 
     return verdict
+
+
+def with_missing(
+    verdict: Verdict, by_name: dict[str, EvaluationLike]
+) -> Verdict:
+    """
+    できていない評価があれば, 判定を緑にせず, 何ができていないかを文に足す
+    関数
+
+    Parameters
+    ----------
+    verdict: Verdict
+        できている評価だけで決めた判定
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価 (failed_evaluations と current_untested を探す
+        ため)
+
+    Returns
+    ----------
+    added: Verdict
+        緑と灰は黄にし, 見出しを MISSING_TITLE にして, できていない評価の
+        名前と次にすることを文に足した判定. 黄と赤は, 色と見出しをそのまま
+        にして文だけを足す. 今のやり方と比べていないことを文で言っていれば,
+        今のやり方との比較は名前に入れない. 名前を読めなくても, 評価が
+        あれば緑にしない. できていない評価が無ければそのまま
+    """
+    evaluation = by_name.get(MISSING_EVALUATION)
+    if evaluation is None:
+        return verdict
+    rows = [row for row in evaluation.rows if isinstance(row, dict)] if (
+        isinstance(evaluation.rows, list)
+    ) else []
+    names = list(dict.fromkeys(filter(None, (
+        text_of(row, "name") for row in rows
+    ))))
+
+    # 赤は, 判定の表が無く差の表だけで負けたときもそのままにする. 灰に
+    # そろえると, 推論の段階が渡した表で数え直し, 良い結論に変わりうるため.
+    # 灰を黄にするのも同じ理由
+    lowered = without_good(verdict)
+    text = verdict.text or ""
+    if verdict.level == "unknown":
+        text = "" if verdict.reason == NOT_RECORDED else verdict.reason or ""
+        lowered = replace(lowered, level="unclear", title=MISSING_TITLE,
+                          reason=None)
+
+    # 今のやり方と比べていないことは, 1 度だけ言う
+    told = untested_advice(by_name.get(UNTESTED_EVALUATION))
+    rest = [name for name in names if name != MISSING_CURRENT] if (
+        told and told in text
+    ) else names
+    note = ""
+    if rest:
+        shown = "と".join(f"「{name}」" for name in rest)
+        note = MISSING_NAMED.format(names=shown)
+    elif not names:
+        note = MISSING_UNNAMED
+    if UNTESTED_UNCLEAR in text:
+        lowered = replace(lowered, title=MISSING_TITLE)
+    elif verdict.level in ("good", "unknown"):
+        note += MISSING_UNCLEAR
+    for advice in dict.fromkeys(text_of(row, "next") or "" for row in rows):
+        note += advice if advice not in text else ""
+    added = replace(lowered, text=with_note(text, note))
+
+    return added
+
+
+def without_good(verdict: Verdict) -> Verdict:
+    """
+    緑の判定を, 列ごとの結果と指標の判定も含めて黄にする関数
+
+    Parameters
+    ----------
+    verdict: Verdict
+        判定
+
+    Returns
+    ----------
+    lowered: Verdict
+        緑を黄にし, 見出しを MISSING_TITLE にして, 偶然で起きる見込みを
+        除いた判定. 緑でない所はそのまま
+    """
+    metric = verdict.metric_verdict
+    lowered = replace(
+        verdict,
+        columns=tuple(
+            replace(column, level="unclear", small=False)
+            if column.level == "good" else column
+            for column in verdict.columns
+        ),
+        metric_verdict=None if metric is None else without_good(metric)
+    )
+    if verdict.level == "good":
+        lowered = replace(lowered, level="unclear", title=MISSING_TITLE,
+                          chance=None, p_value=None)
+
+    return lowered
+
+
+def untested_advice(evaluation: Optional[EvaluationLike]) -> str:
+    """
+    今のやり方と比べられなかった理由と次にすることの, 判定の文に入る形を返す
+    関数
+
+    Parameters
+    ----------
+    evaluation: Optional[EvaluationLike]
+        current_untested の評価 (無ければ None)
+
+    Returns
+    ----------
+    advice: str
+        理由 (reason) と次にすること (next) をつないだ文 (untested_note が
+        文の最後に入れる形). 次にすることが無ければ空
+    """
+    rows = evaluation.rows if evaluation is not None else None
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0],
+                                                                dict):
+        return ""
+    follow = text_of(rows[0], "next")
+    advice = f"{text_of(rows[0], 'reason') or ''}{follow}" if follow else ""
+
+    return advice
 
 
 def judged_tables(
