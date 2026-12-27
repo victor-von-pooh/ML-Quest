@@ -2,6 +2,7 @@ import json
 import math
 from pathlib import Path
 from string import Template
+import textwrap
 from typing import Any, Callable, Optional
 
 from ml_quest import environment_copy
@@ -34,6 +35,8 @@ model.spec) から train.py が組み立てて渡す. このモデルは学習�
 関数と, 連続の行動の対数の標準偏差を足す. 方策パッケージには方策の頭の重みと
 定義だけをコピーする. 目印 (TODO) の所を書き足す
 """
+from typing import Optional
+
 import torch
 from torch import nn
 
@@ -64,6 +67,56 @@ class PolicyNet(nn.Module):
         # 連続の行動の, 観測によらない対数の標準偏差 (ML-Found の決まり)
         if self.continuous:
             self.log_std = nn.Parameter(torch.zeros(self.action_dim))
+
+    @property
+    def action_scale(self) -> Optional[torch.Tensor]:
+        """
+        行動の範囲の半分の幅を返す関数 (ML-Found が標準偏差に掛ける)
+
+        Returns
+        ----------
+        scale: Optional[torch.Tensor]
+            行動の要素ごとの幅. 方策の頭の定義の最後が, 行動の範囲に広げる
+            部品 (op.ToRange) でなければ None
+        """
+        scale = self.range_value("action_scale")
+
+        return scale
+
+    @property
+    def action_center(self) -> Optional[torch.Tensor]:
+        """
+        行動の範囲の真ん中を返す関数 (学習の始めに, 広げる範囲を伝えるため)
+
+        Returns
+        ----------
+        center: Optional[torch.Tensor]
+            行動の要素ごとの真ん中 (action_scale と同じときに None)
+        """
+        center = self.range_value("action_center")
+
+        return center
+
+    def range_value(self, name: str) -> Optional[torch.Tensor]:
+        """
+        方策の頭の定義の最後の部品が持つ, 行動の範囲の値を返す関数
+
+        Parameters
+        ----------
+        name: str
+            値の名前 (action_scale か action_center)
+
+        Returns
+        ----------
+        value: Optional[torch.Tensor]
+            値 (最後の部品が持たなければ None)
+        """
+        # 平均を広げる幅と食い違わないように, 環境でなく部品から読む. 出力を
+        # 2 つ以上持つ部品の名前は, 「部品.出力」の形
+        last = next(iter(self.actor.outputs.values())).split(".")[0]
+        value = getattr(self.actor.nodes[last], name, None)
+
+        return value
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -114,8 +167,9 @@ ProjectEnv で方策を学ぶ. 今の中身は見本 (台の上の点を 0 に�
 関係が無い. 目印 (TODO) の所を, この課題の環境 (自作のシミュレータ, 実機との
 つなぎ) に書き換える. step に見本の速さの式が残っていると, train.py は学習を
 始めない. 観測と行動の空間の大きさは, config の guards に書いた範囲の要素の
-数に合わせた. 実機につなぐ場合は, 外れたときの損に気を付ける (学習は環境で
-行動を試す)
+数に合わせた. 連続の行動の空間には, 答えた行動の範囲を書いた (学習ではこの
+範囲の中の行動だけを試す). 実機につなぐ場合は, 外れたときの損に気を付ける
+(学習は環境で行動を試す)
 """
 from typing import Any, Optional
 
@@ -365,6 +419,10 @@ ALGORITHMS = ("auto", "reinforce", "actor_critic")
 
 # 方策パッケージにコピーするモデルの定義のファイルの名前 (metadata.model.spec)
 POLICY_SPEC = "model.yaml"
+
+# 行動の範囲の端とみなす値の上限 (端が無い代わりに, float32 の一番大きい値を
+# 書く環境がある. op.ToRange に書ける一番大きい数と同じ)
+LARGEST = 3.4e38
 
 # 安全上の制約の数が無いことの通知
 NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書いていない"
@@ -657,6 +715,254 @@ def model_args(env: Any, cfg: Any) -> dict:
     return args
 
 
+def action_range(env: Any, guards: dict) -> Optional[dict[str, list]]:
+    """
+    連続の行動を広げる範囲を決める関数
+
+    環境の行動の空間の端を使い, 環境に端が無い所だけ, 安全上の制約の範囲を使う
+
+    Parameters
+    ----------
+    env: Any
+        環境
+    guards: dict
+        build_guards の安全上の制約
+
+    Returns
+    ----------
+    limits: Optional[dict[str, list]]
+        low と high の, 行動の要素ごとの端 (どちらにも端が無ければ None).
+        番号で選ぶ行動なら None
+    """
+    if space_kind(env) != "Box":
+        return None
+    # float32 の 0.08 が 0.07999999821186066 にならないように, 文字から数にする
+    limits = {}
+    for side in ("low", "high"):
+        ends = getattr(env.action_space, side)
+        given = guards[f"action_{side}"] or [None] * len(ends)
+        limits[side] = [
+            float(str(end)) if abs(float(end)) < LARGEST else limit
+            for end, limit in zip(ends, given)
+        ]
+
+    return limits
+
+
+def model_ranges(
+    model: PolicyNet, size: int
+) -> Optional[list[tuple[float, float]]]:
+    """
+    モデルが行動を広げる範囲を, 定義の部品から読む関数
+
+    Parameters
+    ----------
+    model: PolicyNet
+        方策のモデル
+    size: int
+        行動の要素の数
+
+    Returns
+    ----------
+    ranges: Optional[list[tuple[float, float]]]
+        行動の要素ごとの下限と上限 (広げる部品が無い定義なら None)
+    """
+    # 自分で足した部品は, 幅だけを持つことがある
+    if model.action_scale is None or model.action_center is None:
+        return None
+    widths = model.action_scale.expand(size).tolist()
+    centers = model.action_center.expand(size).tolist()
+    ranges = [(center - width, center + width)
+              for center, width in zip(centers, widths)]
+
+    return ranges
+
+
+def same_range(
+    one: tuple[float, float], other: tuple[float, float]
+) -> bool:
+    """
+    2 つの範囲が同じかを返す関数 (float32 にしたときの丸めは違いとみなさない)
+
+    Parameters
+    ----------
+    one: tuple[float, float]
+        下限と上限
+    other: tuple[float, float]
+        比べる下限と上限
+
+    Returns
+    ----------
+    same: bool
+        同じか
+    """
+    error = 1e-5 * max(abs(end) for end in (*one, *other))
+    same = all(abs(a - b) <= error for a, b in zip(one, other))
+
+    return same
+
+
+def ranges_text(
+    ranges: dict[int, tuple[float, float]], size: int, particle: str
+) -> str:
+    """
+    行動の範囲を文にする関数
+
+    Parameters
+    ----------
+    ranges: dict[int, tuple[float, float]]
+        行動の要素の番号ごとの下限と上限
+    size: int
+        行動の要素の数
+    particle: str
+        要素の番号の後ろの助詞
+
+    Returns
+    ----------
+    text: str
+        全ての要素が同じ範囲なら「0〜100」, 違えば「要素 0, 1 は -50〜50、要素 2
+        は 0〜0.08」の形の文 (「は」は particle)
+    """
+    # 0 を足すのは, -0 と書かないため
+    groups = {}
+    for index, (low, high) in ranges.items():
+        words = f"{low + 0.0:.6g}〜{high + 0.0:.6g}"
+        groups.setdefault(words, []).append(str(index))
+    if len(groups) == 1 and len(ranges) == size:
+        return next(iter(groups))
+    text = "、".join(f"要素 {', '.join(items)} {particle} {words}"
+                    for words, items in groups.items())
+
+    return text
+
+
+def widened_text(
+    limits: Optional[dict[str, list]],
+    ranges: Optional[list[tuple[float, float]]]
+) -> Optional[str]:
+    """
+    行動をどの範囲に広げて学習するかを伝える文を作る関数
+
+    Parameters
+    ----------
+    limits: Optional[dict[str, list]]
+        action_range の範囲
+    ranges: Optional[list[tuple[float, float]]]
+        model_ranges の範囲
+
+    Returns
+    ----------
+    text: Optional[str]
+        文 (広げる要素が無ければ None)
+    """
+    if limits is None or ranges is None:
+        return None
+    # 端が無いので広げていない要素は, range_notices が伝える
+    ends = list(zip(limits["low"], limits["high"]))
+    widened = {
+        index: pair for index, pair in enumerate(ranges)
+        if None not in ends[index] or not same_range(pair, (-1.0, 1.0))
+    }
+    if not widened:
+        return None
+    words = ranges_text(widened, len(ranges), "を")
+    if words.startswith("要素"):
+        text = f"行動の{words} に広げて学習します (要素の番号は 0 から)。"
+    else:
+        text = f"行動を {words} に広げて学習します。"
+
+    return text
+
+
+def range_notices(
+    cfg: Any, guards: dict, limits: Optional[dict[str, list]],
+    ranges: Optional[list[tuple[float, float]]]
+) -> list[str]:
+    """
+    行動の範囲で, ユーザーが思う範囲と学習の範囲が違うかもしれない所を伝える
+    文を作る関数 (範囲を狭めただけの人もいるので, 学習は止めない)
+
+    Parameters
+    ----------
+    cfg: Any
+        config (env.id, model.spec)
+    guards: dict
+        build_guards の安全上の制約
+    limits: Optional[dict[str, list]]
+        action_range の範囲
+    ranges: Optional[list[tuple[float, float]]]
+        model_ranges の範囲
+
+    Returns
+    ----------
+    notices: list[str]
+        文 (伝えることが無ければ空)
+    """
+    if limits is None:
+        return []
+    ends = list(zip(limits["low"], limits["high"]))
+    size = len(ends)
+    known = {index: pair for index, pair in enumerate(ends)
+             if None not in pair}
+    model = ranges or [(-1.0, 1.0)] * size
+    space = (f"環境 {cfg.env.id} の action_space" if cfg.env.id
+             else "env.py の action_space")
+    spec = f"定義のファイル ({cfg.model.spec})"
+    redo = (f"{spec} を消すか、その中の op.ToRange の low と high を直してか"
+            "ら" if ranges else f"{spec} を消してから")
+    notices = []
+
+    # 前に書いた定義の範囲が, 今の環境と安全上の制約の範囲と違う
+    old = {index: pair for index, pair in known.items()
+           if not same_range(pair, model[index])}
+    if old:
+        now = (f"今の {space} と config の guards から読んだ範囲 ("
+               f"{ranges_text(old, size, 'は')})")
+        notices.append(
+            f"行動を広げる範囲は、{spec} に書いてあるものを使います。{now} とは"
+            f"違います。今の範囲に広げるなら、{redo}、学習し直してください。"
+            if ranges else
+            f"{spec} に、行動を範囲に広げる部品 (op.ToRange) がありません。{now}"
+            f" に広げるなら、{redo}、学習し直してください。範囲に合わせて自分で"
+            "作った定義なら、このままで構いません。"
+        )
+
+    # config の guards だけを変えた (広げる範囲は環境の空間が先)
+    given = [guards[side] or [None] * size
+             for side in ("action_low", "action_high")]
+    guarded = {
+        index: tuple(end if limit is None else limit
+                     for limit, end in zip(pair, ends[index]))
+        for index, pair in enumerate(zip(*given))
+    }
+    moved = {index: pair for index, pair in known.items()
+             if not same_range(pair, guarded[index])}
+    if moved:
+        asked = {index: guarded[index] for index in moved}
+        notices.append(
+            f"config の guards の範囲 ({ranges_text(asked, size, 'は')}) は、"
+            f"{space} の範囲 ({ranges_text(moved, size, 'は')}) と違います。"
+            "学習では action_space の範囲の行動を試し、書き出した方策は guards "
+            "の範囲に収めた行動を返します。安全のために guards を狭くしただけな"
+            "ら、このままで構いません。学習で試す範囲も変えるなら、guards だけで"
+            f"なく {space} も直し、{redo}、学習し直してください。"
+        )
+
+    # どこにも端が無いので, 広げていない
+    items = [str(index) for index, pair in enumerate(model)
+             if index not in known and same_range(pair, (-1.0, 1.0))]
+    if items:
+        notices.append(
+            f"行動の要素 {', '.join(items)} (0 から数える) は、環境にも安全上の"
+            "制約にも下限か上限が無いので、行動の範囲に広げません。学習は 0 の"
+            "前後 (標準偏差 1) の行動から始まります。使う範囲が分かっていれば、"
+            "config の guards の action_low と action_high に書いてください。そ"
+            f"のあと {spec} を消して学習し直すと、その範囲から始まります。"
+        )
+
+    return notices
+
+
 def results_dirs(cfg: Any) -> list[Path]:
     """
     実験の結果を置くディレクトリを返す関数
@@ -778,16 +1084,16 @@ def keep_late_files(experiment: Experiment, cfg: Any, record: dict) -> None:
     tell(experiment, copy_notice(told))
 
 
-def tell(experiment: Experiment, notice: str) -> None:
+def tell(experiment: Experiment, notice: Optional[str]) -> None:
     """
-    環境のコピーについての通知を, 記録と画面の両方に出す関数
+    通知を, 記録と画面の両方に出す関数
 
     Parameters
     ----------
     experiment: Experiment
         実験 (train.log に記録)
-    notice: str
-        通知の文 (空なら何もしない)
+    notice: Optional[str]
+        通知の文 (空か None なら何もしない)
 
     Returns
     ----------
@@ -798,7 +1104,9 @@ def tell(experiment: Experiment, notice: str) -> None:
         print(notice)
 
 
-def default_definition(args: dict) -> dict:
+def default_definition(
+    args: dict, limits: Optional[dict[str, list]]
+) -> dict:
     """
     観測と行動の空間から, 方策の頭の既定の定義を作る関数
 
@@ -806,6 +1114,8 @@ def default_definition(args: dict) -> dict:
     ----------
     args: dict
         PolicyNet の引数 (obs_dim, hidden_dim, action_dim)
+    limits: Optional[dict[str, list]]
+        連続の行動を広げる範囲 (action_range)
 
     Returns
     ----------
@@ -840,6 +1150,21 @@ def default_definition(args: dict) -> dict:
         },
         "outputs": {"action": "head"},
     }
+
+    # 連続の行動は, 最後に -1 から 1 ほどの値を元の単位の範囲に広げる. 範囲が
+    # 違うままでは, 試す行動が範囲の端か一部だけになり, 報酬が良くならない.
+    # 端の無い要素と, 上と下の端が同じ要素は広げない
+    ends = [
+        pair if None not in pair and pair[0] < pair[1] else (None, None)
+        for pair in zip(*limits.values())
+    ] if limits else []
+    if set(ends) - {(None, None), (-1.0, 1.0)}:
+        low, high = map(list, zip(*ends))
+        definition["nodes"]["range"] = {
+            "unit": "op.ToRange", "params": {"low": low, "high": high},
+            "inputs": "head"
+        }
+        definition["outputs"] = {"action": "range"}
 
     return definition
 
@@ -895,7 +1220,8 @@ def definition_errors(spec: Path, args: dict) -> list[str]:
 
 
 def policy_definition(
-    cfg: Any, args: dict, trial: bool = False
+    cfg: Any, args: dict, limits: Optional[dict[str, list]],
+    trial: bool = False
 ) -> Optional[Path]:
     """
     方策の頭の定義を確かめ, 無ければ既定の定義を書く関数
@@ -906,6 +1232,8 @@ def policy_definition(
         config (model.spec に定義の場所. プロジェクトのディレクトリから)
     args: dict
         PolicyNet の引数
+    limits: Optional[dict[str, list]]
+        連続の行動を広げる範囲 (action_range)
     trial: bool = False
         見本の環境で試すか (既定の定義は試した結果の出力先に書く)
 
@@ -928,8 +1256,8 @@ def policy_definition(
         spec = PROJECT_DIR / TRIAL_DIR / spec.name
     if written:
         spec.parent.mkdir(parents=True, exist_ok=True)
-        text = yaml.safe_dump(default_definition(args), allow_unicode=True,
-                              sort_keys=False)
+        text = yaml.safe_dump(default_definition(args, limits),
+                              allow_unicode=True, sort_keys=False)
         spec.write_text(text, encoding="utf-8")
         print(f"{spec} に観測と行動の空間から既定の定義を書きました")
     errors = definition_errors(spec, args)
@@ -1334,14 +1662,10 @@ def main() -> None:
     except ValueError as error:
         print(f"環境の空間を扱えません ({error})")
         sys.exit(1)
-    # 方策の頭の定義 (無ければ空間から既定の定義を書く)
     try:
         require("modelcontrol")
     except MissingRequirementError as error:
         print(error)
-        sys.exit(1)
-    spec = policy_definition(cfg, args, trial=sample)
-    if spec is None:
         sys.exit(1)
     try:
         guards = build_guards(guard_env, cfg)
@@ -1349,6 +1673,11 @@ def main() -> None:
         print(f"config の guards を直してください ({error})。範囲の要素の"
               "数を観測と行動の空間に合わせ、決めた行動 (guards.fallback_"
               "action) は選んでよい行動から選んでください。")
+        sys.exit(1)
+    # 方策の頭の定義 (無ければ空間と安全上の制約から既定の定義を書く)
+    limits = action_range(train_env, guards)
+    spec = policy_definition(cfg, args, limits, trial=sample)
+    if spec is None:
         sys.exit(1)
     from ml_found.rl import EvaluationLoader, Exploration, RolloutLoader
     algorithm = algorithm_of(train_env, cfg)
@@ -1399,6 +1728,15 @@ def main() -> None:
     path, base_dir = model_file(spec, experiment)
     actor = build_model(path, seed=cfg.experiment.seed, base_dir=base_dir)
     model = PolicyNet(actor, **args)
+
+    # 行動を広げる範囲と, 学習の範囲で気を付けること
+    ranges = model_ranges(model, args["action_dim"])
+    widened = widened_text(limits, ranges)
+    if widened:
+        experiment.logger.info(widened)
+        print(widened)
+    for words in range_notices(cfg, guards, limits, ranges):
+        tell(experiment, words)
     train_loader = RolloutLoader(
         train_env, model, episodes=cfg.rollout.episodes,
         batch_episodes=cfg.rollout.batch_episodes, gamma=cfg.rollout.gamma,
@@ -1496,6 +1834,9 @@ SUCCESS_KEY = "is_success"
 # 見本の環境の速さの式 (書き出す env.py の step と train.py の見分けに使う)
 SAMPLE_MOTION = ("self.velocity = 0.9 * self.velocity + "
                  "0.05 * self.push(action)")
+
+# 自作の環境の行動の範囲の配列を, 折り返さずに書ける長さ (high= の後ろ)
+MAX_ENDS = 60
 
 # config の env の, 見本の環境のまま試す指定 (環境の登録名があれば書かない)
 TRY_SAMPLE = '''
@@ -1838,18 +2179,50 @@ def action_space_of(numbers: dict[str, list]) -> dict[str, str]:
         }
         return values
 
-    # 下限か上限があれば, その要素の数の連続の行動 (範囲は guards で絞る)
+    # 下限か上限があれば, その範囲の連続の行動 (学習で試す行動も, この範囲に
+    # 収まる)
     size = len(numbers.get("action_low") or numbers["action_high"])
+    low = ends_text(numbers.get("action_low") or [None] * size, "-np.inf")
+    high = ends_text(numbers.get("action_high") or [None] * size, "np.inf")
     values = {
         "action_space": (
-            f"spaces.Box(\n            low=-np.inf, high=np.inf, "
-            f"shape=({size},), dtype=np.float32\n        )"
+            f"spaces.Box(\n            low={low},\n            high={high},\n"
+            "            dtype=np.float32\n        )"
         ),
-        "action_note": (f" {size} 要素の連続の値 (平均が負なら左, 正なら"
-                        "右に押す)"),
+        "action_note": (f" {size} 要素の連続の値 (範囲は問題の\n        # 設定の"
+                        "答え. 見本の動きは, 平均を -1 から 1 に切って, 負なら"
+                        "左, 正な\n        # ら右に押す)"),
     }
 
     return values
+
+
+def ends_text(ends: list, blank: str) -> str:
+    """
+    行動の範囲の端を, 自作の環境に書く NumPy の配列の式にする関数
+
+    Parameters
+    ----------
+    ends: list
+        行動の要素ごとの端 (無ければ None)
+    blank: str
+        端の無い要素に書く式
+
+    Returns
+    ----------
+    text: str
+        式 (1 行に収まらなければ折り返す)
+    """
+    items = ", ".join(blank if end is None else json.dumps(end)
+                      for end in ends)
+    text = f"np.array([{items}], dtype=np.float32)"
+    if len(text) > MAX_ENDS:
+        indent = " " * 16
+        lines = textwrap.fill(items, width=79, initial_indent=indent,
+                              subsequent_indent=indent)
+        text = f"np.array([\n{lines}\n            ], dtype=np.float32)"
+
+    return text
 
 
 def policy_config(
@@ -2053,7 +2426,8 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "を書く. 書くと, 前の方策と今の方策を成功の回数で比べられる (書か"
         "なければ報酬の和の平均で比べる). "
         "観測と行動の空間の大きさは, 問題の設定の安全上の制約の要素の数 "
-        "(config の `guards`) に合わせてある. 実機につなぐなら, 学習は行動を"
+        "(config の `guards`) に合わせてある. 連続の行動の空間には, 答えた行動"
+        "の範囲を書いてある. 実機につなぐなら, 学習は行動を"
         "試すので外れたときの損に気を付ける. Gymnasium に登録した環境なら, "
         "config の `env.id` にその名前を書けば `env.py` は使わない. 学習の"
         "コードが動くかだけを試すなら, `python train.py env.try_sample=true` "
@@ -2080,7 +2454,18 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "頭 (観測から行動のスコアか平均) は ML-ModelControl の定義 "
         "`models/policy.yaml` (config の `model.spec`) から組み立てる. 1 回"
         "目の `python train.py` で, 定義が無ければ観測と行動の空間から既定の"
-        "定義 (全結合と Tanh を 2 段と, 行動の数の全結合) を書く. 直すなら "
+        "定義 (全結合と Tanh を 2 段と, 行動の数の全結合) を書く. 行動の範囲の"
+        "ために設定することは, ふつうはない. 連続の行動の範囲が -1 から 1 でな"
+        "ければ, 既定の定義の最後に, 行動を元の単位の範囲に広げる部品 "
+        "`op.ToRange` が自動で入り, 学習の始めに, 広げる範囲を画面と `train."
+        "log` に出す (下限か上限が無い要素は広げず, そのことを伝える). 範囲は"
+        "環境の行動の空間から読み, 環境に無ければ config の `guards` から読む. "
+        "後で範囲を変えるときは, "
+        + ("環境" if policy["env_id"] else "`env.py`") +
+        " の `action_space` と config の `guards` の両方を直し, `models/polic"
+        "y.yaml` を消してから学習し直す. 片方だけを直すと, 学習の始めに, どち"
+        "らの範囲で広げたかと直す所を伝える (学習は止まらない. 安全のために "
+        "`guards` だけを狭くするなら, そのままでよい). 定義を直すなら, "
         "モデルの作成・選定の段階で開いて同じ場所に保存し, もう一度学習する "
         "(既にある定義は書き直さない. 消すと次の学習で既定の定義を書き直す)"
         ". 定義は入力 (観測) と出力 (行動) を 1 つずつにし, (1, 観測の要素の"

@@ -1,8 +1,11 @@
 import ast
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
+from typing import Any, Optional
 
 import pytest
 import yaml
@@ -916,8 +919,8 @@ def test_policy_unread_fallback(tmp_path: Path) -> None:
 
 def test_policy_env_spaces(tmp_path: Path) -> None:
     """
-    自作の環境の雛形の観測と行動の空間が, 安全上の制約の答えの要素の数に
-    合うことを確かめる関数
+    自作の環境の雛形の観測と行動の空間が, 安全上の制約の答えの要素の数と
+    範囲に合うことを確かめる関数
 
     Parameters
     ----------
@@ -932,7 +935,14 @@ def test_policy_env_spaces(tmp_path: Path) -> None:
     # 答え (観測 2 要素と番号 3 つ)
     numbered = answer(policy_problem(), f"{PART}.policy.action_limits",
                       "選んでよい行動の番号: 0, 4")
-    cases = ((arm_problem(), "OBS_DIM = 3", "shape=(6,)"),
+    mixed = answer(policy_problem(), f"{PART}.policy.action_limits",
+                   "行動の下限: -50, 0, 0\n行動の上限: 50, 0.08,")
+    long = answer(policy_problem(), f"{PART}.policy.action_limits",
+                  "行動の下限: " + ", ".join(["-100.25"] * 20))
+    cases = ((arm_problem(), "OBS_DIM = 3", "low=np.array(["),
+             (mixed, "OBS_DIM = 2",
+              "high=np.array([50, 0.08, np.inf], dtype=np.float32)"),
+             (long, "OBS_DIM = 2", "high=np.array([\n"),
              (numbered, "OBS_DIM = 2", "spaces.Discrete(5)"),
              (policy_problem(), "OBS_DIM = 2", "spaces.Discrete(3)"))
     for index, (problem, obs, action) in enumerate(cases):
@@ -953,11 +963,258 @@ def test_policy_env_spaces(tmp_path: Path) -> None:
         assert observation.shape == (3,)
         assert isinstance(made.action_space, gymnasium.spaces.Box)
         assert made.action_space.shape == (6,)
+        assert made.action_space.low.tolist() == [-1.0] * 6
+        assert made.action_space.high.tolist() == [1.0] * 6
         result = made.step(made.action_space.sample())
         assert result[0].shape == (3,)
     finally:
         sys.path.remove(str(tmp_path / "project_0"))
         sys.modules.pop("env", None)
+
+
+def range_functions(project: Path) -> dict[str, Any]:
+    """
+    書き出した train.py から, 行動の範囲の文を作る関数だけを読む関数
+    (PyTorch と ML-Found が無くても確かめるため)
+
+    Parameters
+    ----------
+    project: Path
+        プロジェクトのディレクトリ
+
+    Returns
+    ----------
+    names: dict[str, Any]
+        名前から関数
+    """
+    tree = ast.parse((project / "train.py").read_text(encoding="utf-8"))
+    tree.body = [node for node in tree.body if getattr(node, "name", None) in (
+        "same_range", "ranges_text", "widened_text", "range_notices"
+    )]
+    names = {"Any": Any, "Optional": Optional}
+    exec(compile(tree, "train.py", "exec"), names)
+
+    return names
+
+
+@pytest.mark.parametrize(
+    ("space", "guards", "model", "widened", "words", "silent"), [
+        # 環境と安全上の制約とモデルの範囲が同じ (float32 の丸めは違いでない)
+        ([(0, 100)], [(0, 100)], [(0, 100)],
+         "行動を 0〜100 に広げて学習します。", [], []),
+        ([(0, 0.08)] * 2, [(0, 0.08)] * 2, [(0, 0.07999999821186066)] * 2,
+         "行動を 0〜0.08 に広げて学習します。", [], []),
+        ([(-5, 5), (-5, 5), (0, 1)], [(-5, 5), (-5, 5), (0, 1)],
+         [(-5, 5), (-5, 5), (0, 1)],
+         "行動の要素 0, 1 を -5〜5、要素 2 を 0〜1 に広げて学習します (要素の"
+         "番号は 0 から)。", [], []),
+        # 安全上の制約だけを変えた (書いていない端は環境と同じ)
+        ([(0, 100), (0, 1)], [(None, 50), (0, 1)], [(0, 100), (0, 1)],
+         "行動の要素 0 を 0〜100、要素 1 を 0〜1 に広げて学習します (要素の番"
+         "号は 0 から)。",
+         ["config の guards の範囲 (要素 0 は 0〜50) は、env.py の "
+          "action_space の範囲 (要素 0 は 0〜100) と違います。",
+          "このままで構いません", "env.py の action_space も直し",
+          "定義のファイル (models/policy.yaml) を消すか、その中の op.ToRange"],
+         ["書いてあるものを使います"]),
+        # 広げる部品の無い範囲でも, 安全上の制約だけを変えたことは伝える
+        ([(-1, 1)], [(-0.5, 0.5)], None, None,
+         ["範囲 (-0.5〜0.5) は", "定義のファイル (models/policy.yaml) を消し"
+          "てから、学習し直してください"], ["op.ToRange"]),
+        # 環境と安全上の制約を変えたのに, 前の定義が残っている
+        ([(0, 200)], [(0, 200)], [(0, 100)],
+         "行動を 0〜100 に広げて学習します。",
+         ["行動を広げる範囲は、定義のファイル (models/policy.yaml) に書いてあ"
+          "るものを使います。今の env.py の action_space と config の guards "
+          "から読んだ範囲 (0〜200) とは違います。"], ["config の guards の範囲"]),
+        # 端の無い環境で, 端を答え足した後も, 前の定義が残っている
+        ([(None, None)], [(0, 100)], None, None,
+         ["部品 (op.ToRange) がありません。", "範囲 (0〜100) に広げるなら"],
+         ["下限か上限が無いので"]),
+        ([(None, None), (0, 5)], [(None, 9), (0, 5)], [(-1, 1), (0, 5)],
+         "行動の要素 1 を 0〜5 に広げて学習します (要素の番号は 0 から)。",
+         ["行動の要素 0 (0 から数える) は、", "定義のファイル (models/policy."
+          "yaml) を消して学習し直すと"], ["と違います", "とは違います"]),
+        # 番号で選ぶ行動
+        (None, [(None, None)], None, None, [], [])
+    ]
+)
+def test_policy_range_words(
+    tmp_path: Path, space: Optional[list], guards: list,
+    model: Optional[list], widened: Optional[str], words: list[str],
+    silent: list[str]
+) -> None:
+    """
+    どの範囲に広げて学習するかと, 環境, 安全上の制約, 定義の範囲が違うときに
+    直す所を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    space: Optional[list]
+        環境の行動の空間の, 要素ごとの下限と上限 (番号で選ぶ行動なら None)
+    guards: list
+        安全上の制約の, 要素ごとの下限と上限
+    model: Optional[list]
+        定義の部品が広げる, 要素ごとの下限と上限 (部品が無ければ None)
+    widened: Optional[str]
+        広げる範囲の文 (広げなければ None)
+    words: list[str]
+        続く文に入る言葉 (空なら, 続く文は無い)
+    silent: list[str]
+        続く文に入らない言葉
+
+    Returns
+    ----------
+    None
+    """
+    make_project(policy_problem(), tmp_path)
+    functions = range_functions(tmp_path)
+    limits = None if space is None else {
+        side: [
+            guard[index] if pair[index] is None else pair[index]
+            for pair, guard in zip(space, guards)
+        ] for index, side in enumerate(("low", "high"))
+    }
+    given = {
+        f"action_{side}": [guard[index] for guard in guards]
+        for index, side in enumerate(("low", "high"))
+    }
+    cfg = SimpleNamespace(env=SimpleNamespace(id=""),
+                          model=SimpleNamespace(spec="models/policy.yaml"))
+    assert functions["widened_text"](limits, model) == widened
+    notices = functions["range_notices"](cfg, given, limits, model)
+    assert bool(notices) == bool(words)
+    said = "\n".join(notices)
+    assert all(word in said for word in words), said
+    assert not any(word in said for word in silent), said
+
+
+@pytest.mark.parametrize(("limits", "params", "open_items"), [
+    ("行動の下限: -50, 0, 0\n行動の上限: 50, 0.08,",
+     {"low": [-50.0, 0.0, None], "high": [50.0, 0.08, None]}, "2"),
+    ("行動の下限: -1, -1\n行動の上限: 1, 1", None, None),
+    ("行動の下限: -1, 0\n行動の上限: 1,", None, "1")
+])
+def test_policy_action_range(
+    tmp_path: Path, limits: str, params: Optional[dict],
+    open_items: Optional[str]
+) -> None:
+    """
+    連続の行動の範囲が -1 から 1 でなければ, 元の単位に広げる部品を置いて
+    学習し, 方策パッケージからも同じ単位の行動が返ることを確かめる関数
+    (PyTorch, ML-Found, Gymnasium が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    limits: str
+        行動の範囲の答え
+    params: Optional[dict]
+        定義に書く範囲 (部品を置かなければ None)
+    open_items: Optional[str]
+        端が無いと伝える要素の番号 (無ければ None)
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    problem = answer(policy_problem(), f"{PART}.policy.action_limits", limits)
+    problem = answer(problem, f"{PART}.policy.fallback_action", None)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    rewrite_env(project)
+    run = train(project)
+
+    # 定義の最後の部品と, 端の無い要素の通知
+    definition = yaml.safe_load((run / "policy" / "model.yaml").read_text(
+        encoding="utf-8"
+    ))
+    part = definition["nodes"].get("range")
+    assert (part or {}).get("params") == params
+    assert definition["outputs"] == {"action": "range" if params else "head"}
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert ("行動の範囲に広げません" in log) == (open_items is not None)
+    if open_items:
+        assert f"行動の要素 {open_items} (0 から数える) は" in log
+    assert ("行動の要素 0 を -50〜50、要素 1 を 0〜0.08 に広げて学習します"
+            in log) == (params is not None)
+
+    # 始めの行動が範囲に合っているので, ML-Found は警告しない
+    assert "範囲に合っていません" not in log
+
+    # 書き出した方策は, 学習したモデルの出力と同じ単位の行動を返す
+    ml_inference = pytest.importorskip("ml_inference")
+    import torch
+    from ml_modelcontrol import build_model
+    trained = torch.load(run / "final_model.pt", weights_only=True)
+    actor = build_model(run / "policy" / "model.yaml", seed=0)
+    actor.load_state_dict({
+        key.removeprefix("actor."): value for key, value in trained.items()
+        if key.startswith("actor.")
+    })
+    with torch.no_grad():
+        want = actor(torch.tensor([[0.3, -0.2]]))[0].tolist()
+    got = ml_inference.load_policy(run / "policy").act([0.3, -0.2])
+    guards = json.loads((run / "policy" / "policy.json").read_text(
+        encoding="utf-8"
+    ))["guards"]
+    for index, value in enumerate(want):
+        low, high = (guards[side][index]
+                     for side in ("action_low", "action_high"))
+        value = value if low is None else max(value, low)
+        value = value if high is None else min(value, high)
+        assert got["action"][index] == pytest.approx(value, rel=1e-5)
+
+    # 広げる幅と真ん中は, 推論パッケージの重みにも残る
+    kept = torch.load(run / "policy" / "policy.pt", weights_only=True)
+    assert ("nodes.range.action_scale" in kept) == (params is not None)
+    if params:
+        assert kept["nodes.range.action_scale"].tolist() == pytest.approx(
+            [50, 0.04, 1]
+        )
+
+
+def test_policy_range_changed_later(tmp_path: Path) -> None:
+    """
+    環境の範囲だけを後から変えて, 前の定義と安全上の制約を残しても学習は通り,
+    どの範囲に広げたかと直す所が残ることを確かめる関数 (PyTorch, ML-Found,
+    Gymnasium が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    problem = answer(policy_problem(), f"{PART}.policy.action_limits",
+                     "行動の下限: 0\n行動の上限: 100")
+    problem = answer(problem, f"{PART}.policy.fallback_action", None)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    rewrite_env(project)
+    logs = []
+    for _ in range(2):
+        logs.append((train(project) / "train.log").read_text("utf-8"))
+        shutil.rmtree(project / "outputs")
+        env = (project / "env.py").read_text(encoding="utf-8")
+        (project / "env.py").write_text(
+            env.replace("high=np.array([100]", "high=np.array([200]"),
+            encoding="utf-8"
+        )
+    assert all("行動を 0〜100 に広げて学習します。" in log for log in logs)
+    assert "違います" not in logs[0]
+    assert "guards から読んだ範囲 (0〜200) とは違います" in logs[1]
+    assert "config の guards の範囲 (0〜100) は" in logs[1]
 
 
 @pytest.mark.parametrize("case", ["cartpole_text", "arm_text",
