@@ -1,8 +1,8 @@
 from typing import Any
 
 from ml_quest.form import (
-    ARRIVALS, BUILDS, CHECKS, CLUES, GIVES, HELD, KEEPS, MATERIALS, OWN,
-    SHAPES, TRAITS, TRUTHS, UPKEEPS
+    ARRIVALS, BUILDS, CHECKS, CLUES, COMPOSE, FREE_ROLES, GIVES, HELD, KEEPS,
+    MATERIALS, OWN, SHAPES, TRAITS, TRUTHS, UPKEEPS
 )
 from ml_quest.frames import ASSEMBLY_PAIRS
 from ml_quest.names import (
@@ -30,8 +30,8 @@ SECTIONS = {
     10: "使い始めた後",
 }
 
-# 合う雛形の無い問題での, 8 の節の名前 (学習で見る指標は問わず, 何が言えれば
-# 納得できるかを問う)
+# 雛形を使わない問題での, 8 の節の名前 (学習で見る指標は選ばず, 結果を確か
+# める値か, 何が言えれば納得できるかを問う)
 SECTION_CHECKED = "確かめ方"
 
 # 損得を聞かない課題での, 7 の節の名前 (今のやり方をデータで書く問いが
@@ -76,9 +76,15 @@ PART = "ml.parts.0"
 # ない) か
 OWN_ROLE = {"id": f"{PART}.role", "equals": OWN}
 
+# 書いた式から学習のコードを組み立てる問題だけの問い
+COMPOSED = [USES_ML, {"id": f"{PART}.role", "equals": COMPOSE}]
+
+# 雛形を使わない問題 (式で組み立てるか, 合う雛形が無い)
+FREE_ROLE = {"id": f"{PART}.role", "in": list(FREE_ROLES)}
+
 # 雛形を使う (または, まだ決めていない) 問題だけの問い. 雛形に渡す細かい
-# 答えなので, 合う雛形が無い問題には問わない
-TEMPLATED = [USES_ML, {"none": [OWN_ROLE]}]
+# 答えなので, 雛形を使わない問題には問わない
+TEMPLATED = [USES_ML, {"none": [FREE_ROLE]}]
 
 # 雛形がまだ決まらないか, 合う雛形が無い問題. 部品の問い (材料, 出すものの
 # 形, 手がかり) は, 雛形が決まった後は流れで問わない. 観測から動作を決める
@@ -443,6 +449,9 @@ ROLES = [
     {"value": "act", "label": f"{ROLE_NAMES['act']} (画像、指示の文、"
      "センサーの値から次の動作を決める方策。模倣学習、強化学習。例: "
      "アームのピックアンドプレイス)"},
+    {"value": COMPOSE, "label": f"{ROLE_NAMES[COMPOSE]} (合う雛形が無くて"
+     "も、使うものと式を書けば学習のコードを書き出せる。物理の方程式、最適な"
+     "動かし方や配置、複素数の計算、2 つのモデルの組み合わせなど)"},
     {"value": OWN, "label": f"{ROLE_NAMES[OWN]} (学習のコードは書き出さず、"
      "書いた形をそのまま残す)"},
 ]
@@ -1474,8 +1483,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": USES_ML, "choices": ROLES,
      "title": "学習のコードは、どの雛形から始めますか",
      "help": "上で答えた形に近い雛形だけを出し、雛形が使わない答えがあれば"
-             "添えます。「合う雛形は無い」を選ぶと、学習のコードは書き出さず、"
-             "書いた形をそのまま残します。ほかの画面では、この答えを「役割」と"
+             "添えます。合う雛形が無ければ、「式で組み立てる」を選ぶと、使う"
+             "ものと式を書くだけで学習のコードを書き出せます。式で書けない課題"
+             "には、「合う雛形は無い」があります。選ぶと、学習のコードは書き出"
+             "さず、書いた形をそのまま残します。ほかの画面では、この答えを「役割」と"
              "呼びます。雛形を 2 つ以上使うなら、「段を足す」で段を分けます。"},
     {"id": f"{PART}.movable", "section": 5, "kind": "text",
      "required": False, "when": MOVES, "ask_when": MOVES,
@@ -1909,6 +1920,33 @@ QUESTIONS: list[dict[str, Any]] = [
                  "N 期先までの N 個の値で、1 つのモデルでまとめて当てます "
                  "(1 週間分の気温の推移など)。"}
          for kind in KINDS_WITHOUT_DECISION}},
+    {"id": f"{PART}.compose.names", "section": 5, "kind": "text",
+     "required": True, "when": COMPOSED,
+     "title": "式で使うものは何ですか",
+     "help": "1 行に 1 つ、「名前: 値や範囲」か「名前 = 式」の形で書きます。範囲か"
+             "ら取る座標は「x, t: 0..1」、決まっている値は「D: 0.1」と書きます。"
+             "求める値は「p: 求める 8 x 2, -3..3」 (8 行 2 列の値を、-3 から 3 "
+             "の範囲で求める) と書きます。モデルは「u: モデル x, t -> "
+             "1」 (x と t を受け取り、1 つの数を出す) と書きます。計算して作る"
+             "量は「f = d(u, x)」 (u を x で微分)、繰り返して進める量は「pos: "
+             "50 回, 始め 0, 次 pos + dt * vel[step]」と書きます。step は今の回"
+             "数 (0 から) で、vel[step] は 50 個並べた vel の 1 回分です。最後の"
+             "時刻の値は、式の中で pos[-1] と書きます。手元のデータを入れると、"
+             "データの名前は、書かなくても式で使えます。"},
+    {"id": f"{PART}.compose.terms", "section": 5, "kind": "text",
+     "required": True, "when": COMPOSED,
+     "title": "小さくするものと、守る条件は何ですか",
+     "help": "1 行に 1 つ、「名前: 式」の形で書きます。「力: sum(f^2)」のような式は"
+             "小さくするもの、「方程式: d(u, t) = D * d(u, x, x)」のように =、"
+             "<=、>= のある式は守る条件になります。大きくしたいものは、式の前に"
+             " - を付けます。重みは「10 * mse(a, b)」のように、式の先頭に数で"
+             "書きます (書かなければ 1)。3 列の値を 1 件ごとに合計するときは「需"
+             "給: sum(p, dim=1) = y[:, 0]」のように dim=1 を付けます (付けない"
+             "と、全ての件の合計です)。守る条件の重みは 1 から始め、守れな"
+             "いものだけ大きくします。条件だけを守った所で止まるときは、小さく"
+             "する式の重みを大きくします。2 つのモデルが競う課題では、式ごとに"
+             "、学習で更新するモデルを指定できます。「識別 (C だけ): …」は、モ"
+             "デル C だけを更新する式です。"},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
      "own_texts": {
@@ -2162,6 +2200,15 @@ QUESTIONS: list[dict[str, Any]] = [
      "choices": HELD, "title": "学習に使わずに、何を隠して確かめますか",
      "help": "使うときに初めて出会うものを隠します。例: 見たことの無い場所で"
              "使うなら「場所」、来月に使うなら「時期」。"},
+    {"id": f"{PART}.compose.measures", "section": 8, "kind": "text",
+     "required": False, "when": COMPOSED,
+     "title": "結果の確認に使う値は何ですか",
+     "help": "学習の後に、答えが合っているかを読む値です。1 行に 1 つ、「相対誤"
+             "差: norm(u - exact) / norm(exact)」のように書きます。大きいほど"
+             "良い値や、最良の値が分かっている課題では、「半径の合計 (大きいほ"
+             "ど良い、最良 1.5): sum(r)」のように添えます。書かなければ、小さく"
+             "するものの値だけで結果を見ます。結果が良すぎるときは、守る条件の"
+             "書き忘れを疑ってください。"},
     {"id": f"{PART}.evaluation.metric", "section": 8, "kind": "choice",
      "required": True, "when": TRAINED, "choices": METRICS,
      "title": "最も良いモデルを何で選びますか",
@@ -2291,6 +2338,7 @@ ASKED = {
     f"{PART}.materials", f"{PART}.shapes", f"{PART}.clues",
     f"{PART}.movable", f"{PART}.builds", f"{PART}.checks", f"{PART}.truth",
     f"{PART}.held", f"{PART}.safety", f"{PART}.collect", "ml.upkeep",
+    f"{PART}.compose.measures",
 }
 
 # 部品の問い (複数選べて, 自分の言葉でも書ける問い)

@@ -1,0 +1,230 @@
+"""
+式で組み立てる役割の, 計算はできても, 書いた人のつもりと違う課題になる書き方を
+見つけることを確認するテスト
+"""
+
+from typing import Optional
+
+import pytest
+
+from composed import FORMULAS
+from ml_quest import answer, check, project_error
+from ml_quest.compose import read_compose
+from ml_quest.questions import BY_ID, PART
+from test_compose_role import KEYS, composed
+
+# 運ぶ荷の, 1 回ごとの加速度を求める課題の書き出し
+MOVED = "dt: 0.1\na: 求める 40, -2..2\n"
+
+# 1 件ごとに 3 つの数を出すモデルの課題
+SHARED = "需要: 100..500\np: モデル 需要 -> 3\n"
+
+
+def sentences(
+    names: str, terms: str, measures: Optional[str] = None
+) -> list[str]:
+    """
+    直す所の文を並べる関数
+
+    Parameters
+    ----------
+    names: str
+        「式で使うもの」の答え
+    terms: str
+        「小さくするものと、守る条件」の答え
+    measures: Optional[str] = None
+        「結果の確認に使う値」の答え
+
+    Returns
+    ----------
+    texts: list[str]
+        直す所の文 (無ければ空)
+    """
+    reading = read_compose(names, terms, measures)
+    assert not reading.notes or not reading.faults
+    texts = [fault.sentence for fault in reading.faults]
+
+    return texts
+
+
+@pytest.mark.parametrize(("rows", "source", "start"), [
+    ("v: 40 回, 始め 0, 次 v + dt * a", "a", "a * 0"),
+    ("v: 40 回, 始め 1, 次 v + dt * a", "a", "1 + a * 0"),
+    # 途中の量を挟む
+    ("f = 2 * a\nv: 40 回, 始め 0, 次 v + dt * f", "f", "f * 0"),
+    ("f = a - v\nv: 40 回, 始め 0, 次 v + dt * f", "f", "f * 0"),
+    # 広がった速さを使うだけの行には出さない
+    ("x: 40 回, 始め 0, 次 x + dt * v\nv: 40 回, 始め 0, 次 v + dt * a",
+     "a", "a * 0"),
+])
+def test_whole_rows_in_loop_are_told(
+    rows: str, source: str, start: str
+) -> None:
+    """
+    1 回分のつもりで並びをまとめて足すと, 40 個を同時に進める別の課題になる
+    ので, 1 回分の書き方と, 同時に進めるときの書き方を伝える
+    """
+    terms = "止まる: v[-1] = 0\n力: sum(a^2)"
+    message, = sentences(MOVED + rows, terms)
+    number = len((MOVED + rows).splitlines())
+    assert message.startswith(f"{number} 行目「v: ")
+    assert "始めは 1 つの数なのに、次の値は 40 個並びます。" in message
+    assert (f"{source} の 1 回分を使うなら、{source}[step] と書きます "
+            "(step は 0 から 39)。") in message
+    assert f"始めの値を {start} のように 40 個の並びにします。" in message
+
+    # 伝えた 2 つの書き方は, どちらも読める
+    moved = f"dt * {source}"
+    picked = rows.replace(moved, f"{moved}[step]")
+    assert picked != rows and sentences(MOVED + picked, terms) == []
+    if rows.count("始め") == 1 and "- v" not in rows:
+        head, _, tail = rows.rpartition("始め ")
+        widened = f"{head}始め {start}, 次{tail.partition('次')[2]}"
+        assert sentences(MOVED + widened, terms) == []
+
+
+def test_whole_rows_of_two_columns_are_told() -> None:
+    """
+    縦と横の並びでも, 始めの値の大きさと比べて見つける
+    """
+    names = "z: 0, 0\na: 求める 40 x 2, -2..2\nv: 40 回, 始め z, 次 v + {}"
+    terms = "止まる: v[-1] = 0\n力: sum(a^2)"
+    message, = sentences(names.format("a"), terms)
+    assert "始めは 2 個なのに、次の値は 40 x 2 個に広がります。" in message
+    assert sentences(names.format("a[step]"), terms) == []
+
+
+@pytest.mark.parametrize("rows", [
+    # 初めから 40 個を同時に進める
+    "v: 40 回, 始め a * 0, 次 v + dt * a",
+    "s: 求める 40\nv: 40 回, 始め s, 次 v + dt * a",
+    # 縦と横の 2 つを同時に進める
+    "g: 0, 9.8\nv: 40 回, 始め 0, 次 v + g + a[step]",
+    # 合計は 1 つの数
+    "v: 40 回, 始め 0, 次 v + dt * sum(a)",
+    # 件ごとのデータを足す
+    "x: 0..1\nv: 40 回, 始め 0, 次 v + x * a[step]",
+])
+def test_right_loops_are_accepted(rows: str) -> None:
+    """
+    同時に進める課題と, 件ごとの値を足す課題を止めず, 確認も求めない
+    """
+    names = MOVED + rows
+    reading = read_compose(
+        names, "a: mean(v[-1]^2) + sum(a^2)" + (
+            " + sum(s^2)" if "s:" in names else ""
+        )
+    )
+    assert [fault.sentence for fault in reading.faults] == []
+    assert reading.notes == []
+
+
+@pytest.mark.parametrize(("position", "speed"), [(340, 40), (4, 40), (40, 0)])
+def test_loops_of_other_counts_are_told(position: int, speed: int) -> None:
+    """
+    互いの値を使う 2 つの繰り返しは, 回数が違っても読み終わり, 回数をそろえる
+    ように伝える
+    """
+    message, *_ = sentences(
+        f"a: 求める 40\nθ: {position} 回, 始め 0, 次 θ + ω\n"
+        f"ω: {speed} 回, 始め 0, 次 ω - sin(θ) + a[step]",
+        "a: θ[-1]^2 + sum(a^2)"
+    )
+    assert ("θ と ω の回数を同じにしてください。" if speed else
+            "正の整数ではありません。") in message
+
+
+def test_other_count_is_only_noticed() -> None:
+    """
+    並びの数が回数と違えば, 複数の物を同時に動かす正しい課題のこともあるので,
+    止めずに確認だけを求める
+    """
+    rows = "v: 50 回, 始め 0, 次 v + dt * a"
+    problem = composed("cart")
+    for key, text in zip(KEYS, (MOVED + rows, "a: sum(v[-1]^2) + sum(a^2)",
+                                None)):
+        problem = answer(problem, key, text)
+    item, = check(problem)
+    assert (item["level"], item["id"]) == ("warning", KEYS[0])
+    assert "そのときは、並びを 50 個に増やします。" in item["message"]
+    assert "40 個を同時に進めるなら、このままで構いません。" in item["message"]
+    assert project_error(problem) is None
+
+
+@pytest.mark.parametrize("formula", [
+    "x(4) = 3", "x(T) = 3", "mse(x(4), 3)", "x の最後 = 3", "xの最後 = 3",
+    "最後の x = 3"
+])
+def test_last_value_of_loop_is_explained(formula: str) -> None:
+    """
+    時刻を括弧で渡したり, 言葉で書いたりした最後の値は, [-1] の書き方を伝える
+    """
+    message, = sentences(
+        MOVED + "x: 40 回, 始め 0, 次 x + dt * a[step]", f"着く: {formula}"
+    )
+    assert "最後の時刻の値は x[-1]、始めの値は x[0] と書きます。" in message
+
+
+@pytest.mark.parametrize(("formula", "fixed"), [
+    ("sum(p) = 需要", "sum(p, dim=1) = 需要[:, 0]"),
+    ("需要 <= sum(p)", "需要[:, 0] <= sum(p, dim=1)"),
+    ("10 * (sum(p) = 需要)", "10 * (sum(p, dim=1) = 需要[:, 0])"),
+    ("mean(p) = 需要", "mean(p, dim=1) = 需要[:, 0]"),
+    ("max(p) <= 2 * 需要", "max(p, dim=1) <= (2 * 需要)[:, 0]"),
+    ("sum(p) = 需要[:, 0]", "sum(p, dim=1) = 需要[:, 0]"),
+])
+def test_pooled_condition_is_told(formula: str, fixed: str) -> None:
+    """
+    全ての件をまとめた値を, 件ごとの値と比べる条件は, 件数が増えるほど破るの
+    で, 1 件ごとにまとめる書き方を伝える
+    """
+    message, = sentences(SHARED, f"需給 (p だけ): {formula}")
+    assert "は全ての件の" in message
+    assert f"「需給 (p だけ): {fixed}」のように書きます。" in message
+    assert sentences(SHARED, f"需給 (p だけ): {fixed}") == []
+
+
+def test_pooled_value_is_told_elsewhere() -> None:
+    """
+    途中の量にした合計と, 確認に使う値の中の比べ方でも見つける
+    """
+    message, = sentences(SHARED + "合計 = sum(p)", "需給: 合計 = 需要")
+    assert "1 件ごとの合計は、sum(p, dim=1) と書きます。" in message
+    message, = sentences(SHARED, "a: mean(p)", "割合: mean(sum(p) > 需要)")
+    assert "「sum(p, dim=1) > 需要[:, 0]」のように書きます。" in message
+    message, = sentences(SHARED, "ずれ: mse(p, 2 * p) <= 需要")
+    assert "まとめた値どうしを比べてください。" in message
+
+
+@pytest.mark.parametrize("formula", [
+    "sum(p) = sum(需要)", "mean(p) = 0", "sum(p^2) <= 3", "p = mean(p)",
+    "sum(q) = 需要", "sum(需要) = q", "p / sum(p) = q[0]",
+])
+def test_right_conditions_are_accepted(formula: str) -> None:
+    """
+    まとめた値どうしの条件, 決まった数との条件, 平均にそろえる条件と, 件ごと
+    でない値の合計を止めない
+    """
+    assert sentences(
+        SHARED + "q: 求める 20", f"条件: {formula}\na: mean(p) + sum(q^2)"
+    ) == []
+
+
+def test_one_column_is_matched_by_choosing() -> None:
+    """
+    1 件ごとの合計を 1 列の値と比べたときは, 列を選ぶ書き方を伝える
+    """
+    message, = sentences(SHARED, "需給: sum(p, dim=1) = 需要")
+    assert "需要[:, 0] と書くと、軸の数がそろいます。" in message
+    assert sentences(SHARED, "需給: sum(p, dim=1) = 需要[:, 0]") == []
+
+
+def test_help_shows_one_step_and_one_row() -> None:
+    """
+    欄の説明の例に, 1 回分の選び方, 最後の値と, 1 件ごとの合計の書き方がある
+    """
+    names, terms = (BY_ID[f"{PART}.compose.{name}"]["help"]
+                    for name in ("names", "terms"))
+    assert "次 pos + dt * vel[step]" in names and "pos[-1]" in names
+    assert "sum(p, dim=1) = y[:, 0]" in terms
+    assert "a[step]" in FORMULAS["crane"][0]

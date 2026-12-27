@@ -1,7 +1,7 @@
 import copy
 from typing import Any, Optional, Union
 
-from ml_quest.form import OWN
+from ml_quest.form import COMPOSE, OWN
 from ml_quest.questions import KINDS_WITHOUT_DECISION
 
 # 段が 2 つ以上の問題で, 段の中に置く項目 (段が 1 つなら上に置く)
@@ -393,8 +393,9 @@ def takes_no_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     lacks: bool
-        生成か行動の雛形か, 自分で行動を選ぶ方策を学ぶ段か, 正解が画像や
-        文などの予測の雛形に決めた段か. 前の段の出力の列を入れる所が無い
+        生成か行動の雛形か, 式で組み立てる段か, 自分で行動を選ぶ方策を学ぶ
+        段か, 正解が画像や文などの予測の雛形に決めた段か. 前の段の出力の列
+        を入れる所が無い
     """
     # 正解の種類で分かれるのは予測だけ. 方策は環境とのやり取りで学び, 表の列は
     # 読まない
@@ -403,7 +404,7 @@ def takes_no_columns(problem: Any, index: int) -> bool:
     target = part.get("target") if isinstance(part, dict) else None
     kind = target.get("kind") if isinstance(target, dict) else None
     lacks = (
-        role in ("generate", "act")
+        role in ("generate", "act", COMPOSE)
         or (role == "effect" and part.get("autonomous") is True)
         or (role == "predict" and kind not in (None, *COLUMN_INPUT_KINDS))
     )

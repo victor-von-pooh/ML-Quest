@@ -1,0 +1,1382 @@
+# 役割「式で組み立てる」の, 書き出すプロジェクトの中身 (config, 学習のスクリプ
+# ト, README, モデルの定義). 式は config の compose に書き, 学ばせ方は ML-Found
+# が式から決める
+import json
+import math
+from pathlib import Path
+import re
+from string import Template
+from typing import Any, Callable, Optional
+
+import yaml
+
+from ml_quest.compose import compose_config
+from ml_quest.compose_lines import FIELDS, Reading
+from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
+from ml_quest.compose_role import (
+    COMPOSE_KEYS, data_columns, data_shapes, read_composed, takes_all_rows,
+    used_data
+)
+from ml_quest.compose_shapes import Shapes
+from ml_quest.formula_syntax import parse_formula, relation_of
+from ml_quest.handoff import describe
+from ml_quest.problem import active_value, content_kind_of
+from ml_quest.questions import PART
+
+# 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
+DATA_LIBRARY = "eda"
+MODEL_LIBRARY = "modelcontrol"
+
+# データの分析の段階がデータセットを書き出す場所 (プロジェクトのディレクトリ
+# から)
+COMPOSE_DATASET = "outputs/dataset"
+
+# 学習率と 1 回の学習のエポック数. 求める値だけの課題は, 小さい学習率では途中
+# で止まりやすい (円を詰める課題で, 0.005 では 3 回のうち 2 回が止まり, 0.02
+# では 3 回とも最良に届いた)
+SEARCH_RATE = 0.02
+MODEL_RATE = 0.001
+
+# 更新の回数の目安 (求める値だけの課題と, モデルのある課題) と, データが無い
+# ときの 1 エポックの更新の回数. データがあるときは, 件数から同じくらいの回数
+# になるエポック数にする. 求める値だけの課題は 1 回の更新が軽いので, 守る条件
+# の重みが大きくても届くように長くする
+SEARCH_UPDATES = 6000
+UPDATES = 3000
+STEPS = 20
+
+# データを 1 回に渡す件数, 学習用の分割の割合, エポック数の下と上 (件数が多
+# くても何度かは見せ, 少なくても終わらなくならないように)
+BATCH_SIZE = 64
+TRAIN_RATIO = 0.7
+EPOCH_LIMITS = (20, 1000)
+
+# 値を求める課題の README に書く, 比べる相手 (ML-Found が選ぶものに合わせる)
+TRIAL_RIVAL = "無作為に何度も試した中で最も良い解"
+START_RIVAL = "学習する前の状態"
+
+# 学習のスクリプトの頭と, main までの関数
+HEAD = Template('''"""
+問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
+
+問題に書いた式は config の compose にあり, ML-Found がその式のとおりに学習する.
+式, 重み, 学習率を変えるときは, このファイルでなく config を直す
+"""
+from pathlib import Path
+import shutil
+import sys$typing
+
+from omegaconf import OmegaConf$torch
+
+${modules}from ml_found import (
+    $found
+)
+from ml_found.compose import definition_errors, train_composition
+
+# このプロジェクトのディレクトリ (ML-Found のプロジェクト)
+PROJECT_DIR = Path(__file__).resolve().parent
+
+# 問題の名前と, 作るもの
+PROBLEM_NAME = $name
+PREDICT = $predict
+
+
+def stop(message: str, lines: list[str]) -> None:
+    """
+    直す所を表示して, 学習を始める前に終える関数
+
+    Parameters
+    ----------
+    message: str
+        何が起きたか
+    lines: list[str]
+        直す所 (1 つずつ)
+
+    Returns
+    ----------
+    None
+    """
+    print(message)
+    print("\\n".join(f"- {line}" for line in lines))
+    sys.exit(1)
+''')
+
+# データセットを読む関数
+DATA_PART = Template('''
+
+def read_data(cfg: Any) -> tuple[dict, dict]:
+    """
+    ML-EDA のデータセットから, 式で使うデータを取り出す関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (data.dataset と, 式の名前からデータの中の名前への data.names)
+
+    Returns
+    ----------
+    tensors: dict
+        $tensors
+    info: dict
+        データセットの説明 (dataset.yaml の中身)
+    """
+    place = PROJECT_DIR / cfg.data.dataset
+    if not (place / "dataset.yaml").is_file():
+        stop(f"{place} にデータセットがありません。", [
+            "README の「次にすること」の 1 で、データの分析から書き出してくだ"
+            "さい。"
+        ])
+    dataset: Dataset = load_dataset(place)
+$collect
+    return tensors, dataset.info
+
+
+$values''')
+
+# 分割ごとに取り出す行 (モデルのある課題)
+SPLIT_ROWS = '''\
+    if not {"train", "valid"} <= set(dataset.frames):
+        stop("データセットに、学習用と検証用の分割がそろっていません。", [
+            "データの分析で、検証用の割合を 0 より大きくして書き出してくださ"
+            "い。"
+        ])
+    names = dict(cfg.data.names)
+    tensors = {split: split_values(dataset, split, names)
+               for split in ("train", "valid", "test")
+               if split in dataset.frames}
+'''
+
+# 全ての行を取り出す行 (求める値だけの課題)
+ALL_ROWS = '''\
+    names = dict(cfg.data.names)
+    # 全ての行が 1 つの答えを決めるので, 分割があっても合わせて使う
+    splits = [split_values(dataset, split, names) for split in dataset.frames]
+    tensors = {name: torch.cat([values[name] for values in splits])
+               for name in names}
+'''
+
+# 表の列を取り出す関数
+COLUMN_VALUES = '''\
+def split_values(dataset: Dataset, split: str, names: dict) -> dict:
+    """
+    分割 1 つの, 式で使う列を取り出す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    names: dict
+        式の名前から, 列の名前
+
+    Returns
+    ----------
+    values: dict
+        式の名前から, (件数, 1) の値
+    """
+    frame, values, faults = dataset.frames[split], {}, []
+    for name, column in names.items():
+        if column not in frame:
+            faults.append(f"列 {column} が、データセットにありません。")
+        elif frame[column].dtype.kind not in "biuf":
+            faults.append(
+                f"列 {column} は数の列ではありません。データの分析で数に直して"
+                "ください。"
+            )
+        elif frame[column].isna().any():
+            faults.append(
+                f"列 {column} に、欠けた値があります。データの分析で「欠損の補"
+                "完」か「欠損のある行の削除」の手順を足してください。"
+            )
+        else:
+            values[name] = torch.tensor(
+                frame[column].to_numpy(dtype="float32", copy=True)
+            )[:, None]
+    if faults:
+        stop(f"データセット ({split}) に、式で使えない列があります。", faults)
+
+    return values
+'''
+
+# 1 件ごとの中身と正解を取り出す関数
+CONTENT_VALUES = '''\
+def split_values(dataset: Dataset, split: str, names: dict) -> dict:
+    """
+    分割 1 つの, 1 件ごとの中身と正解を取り出す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    names: dict
+        式の名前から, x (1 件の中身) か y (正解)
+
+    Returns
+    ----------
+    values: dict
+        式の名前から, (件数, 1 件の形) の値
+    """
+    parts = dict(zip(("x", "y"), dataset.tensors(split)))
+    missing = [name for name, part in names.items() if part not in parts]
+    if missing:
+        stop("データセットに、正解がありません。", [
+            f"式で {name} を使うなら、データの分析で正解も入れて書き出してく"
+            "ださい。" for name in missing
+        ])
+    values = {name: parts[part] for name, part in names.items()}
+
+    return values
+'''
+
+# モデルを用意する関数
+MODEL_PART = Template('''
+
+def make_networks(cfg: Any$data_argument) -> dict:
+    """
+    モデルを定義から組み立てる関数
+
+    定義のファイルが無ければ, config の networks の形から書く. 定義は手でも,
+    モデルの作成の段階でも直せる
+
+    Parameters
+    ----------
+    cfg: Any
+        config (networks)$data_document
+
+    Returns
+    ----------
+    networks: dict
+        名前からモデル
+    """
+    rows = OmegaConf.to_container(cfg.networks, resolve=True)
+    networks = {}
+    for name, row in rows.items():
+        # 追いかけるモデルは, 相手と同じ定義
+        shape = rows[row.get("copies", name)]
+        spec = PROJECT_DIR / shape["spec"]
+        if not spec.is_file():
+            spec.parent.mkdir(parents=True, exist_ok=True)
+            dump_spec(write_spec(shape$tensors), spec)
+        issues = [issue["message"] for issue in validate(spec)
+                  if issue["severity"] == "error"]
+        if issues:
+            stop(f"{spec} の定義に、直す所があります。", issues)
+        networks[name] = build_model(spec)$after
+
+    return networks
+''')
+
+# 定義を書く関数 (データから形を埋めるもの, 複素数の重みのもの)
+WRITER_PART = Template('''
+
+def write_spec(row: dict$argument) -> dict:
+    """
+    モデル 1 つの定義を, config の形から書く関数
+
+    Parameters
+    ----------
+    row: dict
+        inputs と outputs (名前から形), width, depth$document
+
+    Returns
+    ----------
+    spec: dict
+        ML-ModelControl の定義
+    """
+    settings = {key: row[key] for key in ("width", "depth") if key in row}
+$fill    spec = $builder
+
+    return spec
+''')
+
+# データの 1 件の形と範囲を埋める行
+FILL_LINES = '''    for part in ("inputs", "outputs"):
+        for port in row[part].values():
+            if "data" not in port:
+                continue
+            data = port.pop("data")
+            values = tensors["train"][data]
+            port.setdefault("shape", list(values.shape[1:]))
+            if values.is_complex():
+                stop(f"{data} は複素数なので、このモデルにはそのまま使えません。", [
+                    "問題の設定で、「式で使うもの」に「実部 = real(z)」と「虚部 "
+                    "= imag(z)」のように書き、その 2 つをモデルに渡してくださ"
+                    "い。複素数を出すときも、実部と虚部の 2 つを出し、complex"
+                    "(実部, 虚部) で組にします。"
+                ])
+            low, high = float(values.min()), float(values.max())
+            # 1 列の値は, 範囲を渡すと定義が -1 から 1 に直して使う
+            if part == "inputs" and port["shape"] == [1] and (
+                low < high and "kind" not in port
+            ):
+                port.update({"kind": "coordinate", "low": low, "high": high})
+'''
+
+# 複素数の重みのモデルの定義を書く関数
+COMPLEX_PART = '''
+
+def complex_spec(
+    inputs: dict, outputs: dict, width: int = 64, depth: int = 3
+) -> dict:
+    """
+    値も重みも複素数のモデルの定義を書く関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るものの名前から, 形 (数の並び)
+    outputs: dict
+        出すものの名前から, 形 (数の並び)
+    width: int = 64
+        途中の層の幅
+    depth: int = 3
+        途中の層の数
+
+    Returns
+    ----------
+    spec: dict
+        ML-ModelControl の定義
+    """
+    # 受け取るものを 1 本に並べ, 複素数の全結合の層を重ねる
+    nodes = {"numbers": {"unit": "op.Concat", "params": {"dim": -1},
+                         "inputs": {"xs": list(inputs)}}}
+    last, size = "numbers", sum(port["shape"][-1] for port in inputs.values())
+    for index in range(1, depth + 1):
+        nodes[f"mix{index}"] = {
+            "unit": "complex.Linear", "inputs": last,
+            "params": {"in_features": size, "out_features": width}
+        }
+        nodes[f"mix{index}_act"] = {"unit": "complex.Cardioid",
+                                    "inputs": f"mix{index}"}
+        last, size = f"mix{index}_act", width
+    for name, port in outputs.items():
+        nodes[f"{name}_head"] = {
+            "unit": "complex.Linear", "inputs": last,
+            "params": {"in_features": size, "out_features": port["shape"][-1]}
+        }
+    spec = {
+        "format_version": 1, "name": "default",
+        "description": "受け取る値も重みも複素数の、学習を始めるための出発点。",
+        "inputs": {name: {"shape": [2, *port["shape"]], "dtype": "complex64"}
+                   for name, port in inputs.items()},
+        "nodes": nodes,
+        "outputs": {name: f"{name}_head" for name in outputs}
+    }
+
+    return spec
+
+
+def as_complex(network: torch.nn.Module, args: tuple, kwargs: dict) -> tuple:
+    """
+    モデルに渡す実数の値を, 虚部が 0 の複素数にする関数
+
+    Parameters
+    ----------
+    network: torch.nn.Module
+        モデル (使わない. PyTorch が渡す)
+    args: tuple
+        渡す値
+    kwargs: dict
+        名前を付けて渡す値
+
+    Returns
+    ----------
+    given: tuple
+        複素数にした args と kwargs
+    """
+    given = (tuple(value.to(torch.complex64) for value in args),
+             {name: value.to(torch.complex64)
+              for name, value in kwargs.items()})
+
+    return given
+'''
+
+# 学習した重みを読む関数
+WEIGHTS_PART = '''
+
+def load_weights(network: torch.nn.Module, name: str, place: Path) -> None:
+    """
+    前に学習した重みを, モデルに入れる関数
+
+    Parameters
+    ----------
+    network: torch.nn.Module
+        モデル
+    name: str
+        モデルの名前
+    place: Path
+        重みのファイル (この学習のスクリプトの実験の final_model.pt か, モデ
+        ル 1 つの重み)
+
+    Returns
+    ----------
+    None
+    """
+    if not place.is_file():
+        stop(f"モデル {name} の重み {place} がありません。", [
+            "config の networks の weights に、重みのファイルの場所を書いてくだ"
+            "さい。"
+        ])
+    weights = torch.load(place, map_location="cpu", weights_only=True)
+    weights = weights.get("model", weights)
+    head = f"networks.{name}."
+    own = {key.removeprefix(head): value for key, value in weights.items()
+           if key.startswith(head)}
+    try:
+        network.load_state_dict(own or weights)
+    except RuntimeError as error:
+        stop(f"モデル {name} の形が、重み {place} と合いません。",
+             [str(error)])
+'''
+
+# 守る条件を破った量と, 結果の確認に使う値を表示する関数
+RESULT_PART = '''
+
+def digits(value: Optional[float]) -> str:
+    """
+    表の値を, 表示する文字にする関数
+
+    Parameters
+    ----------
+    value: Optional[float]
+        評価の表の値 (計算できなかった値は None)
+
+    Returns
+    ----------
+    text: str
+        4 桁までの数
+    """
+    text = "計算できない" if value is None else f"{value:.4g}"
+
+    return text
+
+
+def show_results(experiment: Experiment, cfg: Any) -> None:
+    """
+    守る条件を破った量と, 結果の確認に使う値を表示する関数
+
+    値が小さくなっても, 条件を破ったままの答えは使えない. 結果の画面を開く前
+    に気付けるように, 端末と記録の両方に出す
+
+    Parameters
+    ----------
+    experiment: Experiment
+        学習を終えた実験
+    cfg: Any
+        config
+
+    Returns
+    ----------
+    None
+    """
+    tables = {item["name"]: item["rows"]
+              for item in load_evaluations(experiment.run_dir)}
+    lines = [
+        f"守る条件 {row['name']}: 最も大きく破った量 {digits(row['worst'])} "
+        "(0 に近いほど守れている)"
+        for row in tables["terms"] if row["kind"] == "満たす"
+    ]
+    for name in cfg.compose.get("measures") or {}:
+        row = tables["measures"][0]
+        known = f"{name}_known"
+        lines.append(
+            f"確認に使う値 {name}: {digits(row[name])} (比べる相手 "
+            f"{digits(row[f'{name}_baseline'])}"
+            + (f"、既知の値 {digits(row[known])})" if known in row else ")")
+        )
+    for line in lines:
+        experiment.logger.info(line)
+        print(line)
+'''
+
+# 学習の流れ
+MAIN = Template('''
+
+def main() -> None:
+    """
+    問題に書いた式で学習し, 結果を実験に残す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # config$read_note
+    cfg, diff = load_project_config(str(PROJECT_DIR))
+$read
+    # 出力先を作る前に, 全ての式を 1 回計算して確認
+    definition = OmegaConf.to_container(cfg.compose, resolve=True)
+    errors = definition_errors(definition$given)
+    if errors:$hint
+        stop("式に、直す所があります。configs/default/train.yaml の compose を直"
+             "してください。", errors)
+
+    # 何の実験か
+    experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
+    write_task(experiment, $task)
+    experiment.logger.info(f"問題: {PROBLEM_NAME}. 作るもの: {PREDICT}")
+
+    # 学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)
+    train_composition(cfg, experiment$given)
+$result
+    # 実験だけで見直せるように, 問題の設定${copy_note}のコピー
+    run_dir = Path(experiment.run_dir)
+    shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
+$copy    print(f"保存先: {run_dir}")
+
+
+if __name__ == "__main__":
+    main()
+''')
+
+# config の基準 (ML-Found のプロジェクトの形)
+CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+$requires
+experiment:
+  name: $experiment
+  # 乱数の種. 始めの値で結果が変わる課題では, 変えて何回か試す
+  seed: 0
+$device
+optimizer:
+  name: Adam
+  params:
+    lr: $lr
+
+scheduler:
+  name: CosineAnnealingLR
+  params:
+    T_max: auto
+
+trainer:
+  # 学習の長さ ($length)
+  epochs: $epochs
+
+# 書いた式. 問題の設定の画面と同じ書き方で直せる. weight は式ごとの重み, known
+# は比べる既知の値
+$compose$sizes$networks$data''')
+
+# 式の値を計算する点の数と, 1 エポックの更新の回数
+SIZES = {
+    "points": "  # 範囲から 1 回に引く点の数\n  points: 512\n",
+    "steps": f"  # 1 エポックの更新の回数\n  steps: {STEPS}\n",
+}
+
+
+def file_name(name: str, taken: list[str]) -> str:
+    """
+    モデルの名前から, 定義のファイルの名前を決める関数
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前
+    taken: list[str]
+        ほかのモデルが使っている場所
+
+    Returns
+    ----------
+    text: str
+        models の中のファイルの場所 (プロジェクトのディレクトリから. F と f
+        のように, 大文字と小文字だけが違う名前は番号を付けて分ける. 同じ
+        ファイルとして扱う OS があるため)
+    """
+    plain = re.sub(r"[^\w-]+", "_", name)
+    used = {place.lower() for place in taken}
+    text, number = f"models/{plain}.yaml", 2
+    while text.lower() in used:
+        text, number = f"models/{plain}_{number}.yaml", number + 1
+
+    return text
+
+
+def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
+    """
+    モデルごとの, config の networks に書く形を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    rows: dict[str, dict]
+        モデルの名前から, spec (定義の場所), inputs と outputs (名前から
+        shape, kind, low, high, data), width, depth, complex, weights か,
+        copies (同じ形にする相手). data はデータの名前で, 形をデータの 1 件
+        と同じにする
+    """
+    data = data_shapes(problem)
+    shapes = Shapes(reading, data)
+    rows: dict[str, dict] = {}
+    for name, network in reading.networks.items():
+        if "copies" in network:
+            leader = network["copies"]
+            while "copies" in reading.networks[leader]:
+                leader = reading.networks[leader]["copies"]
+            rows[name] = {"copies": leader}
+            continue
+        taken = [other["spec"] for other in rows.values() if "spec" in other]
+        row: dict[str, Any] = {"spec": file_name(name, taken)}
+        for part in ("inputs", "outputs"):
+            row[part] = {}
+            for key, port in network[part].items():
+                shape = shapes.item(port)
+                source = port.get("data") or (
+                    None if shape is not None
+                    else port.get("like") or port.get("source")
+                )
+                row[part][key] = {
+                    **({} if shape is None else {"shape": shape}),
+                    **{item: port[item] for item in ("kind", "low", "high")
+                       if item in port},
+                    **({"data": source} if source in data else {})
+                }
+        row.update({key: network[key] for key in
+                    ("width", "depth", "complex", "weights")
+                    if key in network})
+        rows[name] = row
+
+    return rows
+
+
+def compose_reason(problem: dict) -> Optional[tuple[str, str]]:
+    """
+    式は読めても, 学習のコードをまだ書き出せない理由を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (役割が「式で組み立てる」)
+
+    Returns
+    ----------
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ (書き出せるなら
+        None)
+    """
+    reading = read_composed(problem)
+    if reading.faults:
+        return None
+    for name, row in network_rows(problem, reading).items():
+        sizes = [port.get("shape") for part in ("inputs", "outputs")
+                 for port in row.get(part, {}).values()]
+        if row.get("complex") and any(
+            shape is None or len(shape) != 1 for shape in sizes
+        ):
+            reason = (COMPOSE_KEYS["names"],
+                      f"モデル {name} を複素数の重みで書き出せるのは、受け取る"
+                      "ものと出すものが数の並びのときだけです。画像や波形では"
+                      "「複素数」を外し、「実部 = real(z)」「虚部 = imag(z)」"
+                      "と書いて、その 2 つをモデルに渡してください。")
+            return reason
+
+    return None
+
+
+def compose_libraries(problem: dict) -> list[str]:
+    """
+    学習のスクリプトが読み込むライブラリの, 機能の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    libraries: list[str]
+        ML-Found の登録簿の名前 (どちらも使わなければ空)
+    """
+    reading = read_composed(problem)
+    libraries = [name for name, used in (
+        (DATA_LIBRARY, used_data(problem, reading)),
+        (MODEL_LIBRARY, reading.networks)
+    ) if used]
+
+    return libraries
+
+
+def compose_script(problem: dict, literal: Callable) -> str:
+    """
+    問題の設定から, 書いた式で学習するスクリプトを作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    literal: Callable
+        値を Python の式にする関数 (skeleton.literal)
+
+    Returns
+    ----------
+    script: str
+        train.py の中身
+    """
+    reading = read_composed(problem)
+    rows, names = network_rows(problem, reading), used_data(problem, reading)
+    table = content_kind_of(problem) not in CONTENT_NAMES
+    own = [row for row in rows.values() if "copies" not in row]
+    filled = any("data" in port for row in own
+                 for part in ("inputs", "outputs")
+                 for port in row[part].values())
+    special = any("complex" in row for row in own)
+    weights = any("weights" in row for row in own)
+    shown = bool(reading.measures) or bool(split_terms(reading)[1])
+    types = ["Any"] * bool(names or rows or shown) + ["Optional"] * shown
+
+    # 頭
+    modules = [
+        *(["from ml_eda import Dataset, load_dataset"] if names else []),
+        *(["from ml_modelcontrol import (\n    build_model, default_spec, "
+           "dump_spec, validate\n)"] if rows else [])
+    ]
+    parts = [HEAD.substitute(
+        typing=f"\nfrom typing import {', '.join(types)}" if types else "",
+        torch="\nimport torch" if modules else "",
+        modules="".join(f"{line}\n" for line in modules),
+        found="Experiment, load_evaluations, load_project_config, "
+              "start_experiment,\n    write_task" if shown
+        else "load_project_config, start_experiment, write_task",
+        name=literal(str(problem.get("name", ""))),
+        predict=literal(str(active_value(problem, f"{PART}.what") or ""))
+    )]
+    if names:
+        parts.append(DATA_PART.substitute(
+            tensors="分割の名前から, 名前を付けたデータ" if rows
+            else "名前から, 全ての行のデータ",
+            collect=SPLIT_ROWS if rows else ALL_ROWS,
+            values=COLUMN_VALUES if table else CONTENT_VALUES
+        ))
+
+    # モデルの定義と組み立て
+    if special:
+        parts.append(COMPLEX_PART)
+    if rows:
+        plain = "default_spec(row[\"inputs\"], row[\"outputs\"], **settings)"
+        parts.append(WRITER_PART.substitute(
+            argument=", tensors: dict" if filled else "",
+            document="\n    tensors: dict\n        分割の名前から, 名前を付けた"
+                     "データ (形を埋める)" if filled else "",
+            fill=FILL_LINES if filled else "",
+            builder=plain if not special else (
+                "(complex_spec if row.get(\"complex\") else default_spec)(\n"
+                "        row[\"inputs\"], row[\"outputs\"], **settings\n    )"
+            )
+        ))
+    if weights:
+        parts.append(WEIGHTS_PART)
+    if rows:
+        after = (
+            "\n        if shape.get(\"complex\"):"
+            "\n            networks[name].register_forward_pre_hook(\n"
+            "                as_complex, with_kwargs=True\n            )"
+        ) if special else ""
+        after += (
+            "\n        if \"weights\" in row:"
+            "\n            load_weights(networks[name], name,"
+            "\n                         PROJECT_DIR / row[\"weights\"])"
+        ) if weights else ""
+        parts.append(MODEL_PART.substitute(
+            data_argument=", tensors: dict" if filled else "",
+            data_document="\n    tensors: dict\n        分割の名前から, 名前を"
+                          "付けたデータ" if filled else "",
+            tensors=", tensors" if filled else "", after=after
+        ))
+
+    # 学習の流れ
+    if shown:
+        parts.append(RESULT_PART)
+    parts.append(main_text(rows, names, filled, shown))
+    script = "".join(parts)
+
+    return script
+
+
+def main_text(
+    rows: dict, names: list[str], filled: bool, shown: bool
+) -> str:
+    """
+    学習のスクリプトの main の関数を作る関数
+
+    Parameters
+    ----------
+    rows: dict
+        config の networks
+    names: list[str]
+        式が使うデータの名前
+    filled: bool
+        モデルの形をデータから埋めるか
+    shown: bool
+        学習の終わりに表示する値 (守る条件か, 結果の確認に使う値) があるか
+
+    Returns
+    ----------
+    text: str
+        main の関数と, 呼ぶ行
+    """
+    read = ["    torch.manual_seed(int(cfg.experiment.seed))"] if rows else []
+    if names:
+        read.append("    tensors, info = read_data(cfg)")
+    if rows:
+        read.append(f"    networks = make_networks("
+                    f"cfg{', tensors' if filled else ''})")
+    task = "{\"what\": PREDICT or None}" if not names else (
+        "{\n        \"what\": PREDICT or None,\n"
+        "        \"dataset\": {\n"
+        "            \"path\": str(PROJECT_DIR / cfg.data.dataset),\n"
+        "            \"name\": info.get(\"name\"),\n"
+        "            \"format_version\": info.get(\"format_version\")\n"
+        "        }\n    }"
+    )
+    copy = "" if not rows else (
+        "    for row in cfg.networks.values():\n"
+        "        if \"spec\" in row:\n"
+        "            place = run_dir / row.spec\n"
+        "            place.parent.mkdir(parents=True, exist_ok=True)\n"
+        "            shutil.copy(PROJECT_DIR / row.spec, place)\n"
+    )
+    hint = "" if not rows else (
+        "\n        errors.append(\n            \"受け取るものや出すものの形を変"
+        "えたときは、models の中の定義を消すと、\"\n            \"次の学習で書き"
+        "直します。\"\n        )"
+    )
+    noted = [word for word, used in (("データ", names), ("モデル", rows))
+             if used]
+
+    # モデルの無い課題のデータは, 分割ごとの件でなく, 毎回渡す全ての行
+    given = ("networks, tensors" if rows and names else "networks" if rows
+             else "given=tensors" if names else "")
+    text = MAIN.substitute(
+        read_note="".join(f", {word}" for word in noted),
+        read="".join(f"{line}\n" for line in read),
+        given=f", {given}" if given else "", hint=hint, task=task,
+        result="    show_results(experiment, cfg)\n" if shown else "",
+        copy_note="とモデルの定義" if rows else "", copy=copy
+    )
+
+    return text
+
+
+class ConfigDumper(yaml.SafeDumper):
+    # 数の並びを 1 行に書く (範囲と形を, [0, 1] のように読めるように)
+    pass
+
+
+def write_list(dumper: ConfigDumper, value: list) -> yaml.Node:
+    """
+    並びを 1 行の YAML にする関数
+
+    Parameters
+    ----------
+    dumper: ConfigDumper
+        YAML を書くもの
+    value: list
+        並び
+
+    Returns
+    ----------
+    node: yaml.Node
+        YAML の並び
+    """
+    node = dumper.represent_sequence("tag:yaml.org,2002:seq", value,
+                                     flow_style=True)
+
+    return node
+
+
+ConfigDumper.add_representer(list, write_list)
+ConfigDumper.add_representer(tuple, write_list)
+
+
+def compose_yaml(title: str, part: Any) -> str:
+    """
+    config の節 1 つを, YAML の文にする関数
+
+    Parameters
+    ----------
+    title: str
+        節の名前
+    part: Any
+        節の中身
+
+    Returns
+    ----------
+    text: str
+        YAML の文 (式は 1 行のまま)
+    """
+    text = yaml.dump({title: part}, Dumper=ConfigDumper, allow_unicode=True,
+                     sort_keys=False, width=float("inf"))
+
+    return text
+
+
+def epoch_count(rows: Optional[int]) -> int:
+    """
+    データを使う学習の, エポック数を件数から決める関数
+
+    Parameters
+    ----------
+    rows: Optional[int]
+        入れたデータの件数 (分からなければ None)
+
+    Returns
+    ----------
+    epochs: int
+        更新の回数が UPDATES ほどになるエポック数
+    """
+    batches = math.ceil((rows or 1000) * TRAIN_RATIO / BATCH_SIZE)
+    least, most = EPOCH_LIMITS
+    epochs = min(max(math.ceil(UPDATES / batches), least), most)
+
+    return epochs
+
+
+def compose_text(
+    problem: dict, experiment: str, requires: str, count: Optional[int] = None
+) -> str:
+    """
+    config の基準を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    experiment: str
+        実験の名前
+    requires: str
+        一番上の requires の行 (skeleton.requires_text)
+    count: Optional[int] = None
+        入れたデータの件数 (分からなければ None)
+
+    Returns
+    ----------
+    text: str
+        configs/default/train.yaml の中身
+    """
+    reading = read_composed(problem)
+    rows, names = network_rows(problem, reading), used_data(problem, reading)
+    batched = bool(names) and not takes_all_rows(problem, reading)
+
+    # 点と更新の回数は, 使うものだけ
+    sizes = "".join(text for name, text in SIZES.items() if (
+        reading.places if name == "points" else not batched
+    ))
+
+    # 画像などを読まないモデルは小さく, CPU の方が速い
+    large = any(len(port.get("shape", [0, 0])) > 1 for row in rows.values()
+                for part in ("inputs", "outputs")
+                for port in row.get(part, {}).values())
+    networks = "" if not rows else (
+        "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
+        "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
+        "直してから\n# 定義を消す\n" + compose_yaml("networks", rows)
+    )
+    data = "" if not names else (
+        "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
+        "ら, データの\n# 中の名前" + (" (x は 1 件の中身, y は正解)"
+                              if content_kind_of(problem) in CONTENT_NAMES
+                              else " (列)") + "\n"
+        + compose_yaml("data", {
+            "dataset": COMPOSE_DATASET,
+            **({"batch_size": BATCH_SIZE} if batched else {}),
+            "names": data_names(problem, names)
+        })
+    )
+    updates = UPDATES if rows else SEARCH_UPDATES
+    text = CONFIG.substitute(
+        requires=requires, experiment=json.dumps(experiment,
+                                                 ensure_ascii=False),
+        device="" if large or active_value(problem, "ml.gpu") else (
+            "  # 小さな計算は CPU の方が速い (GPU を使うなら cuda か mps)\n"
+            "  device: cpu\n"
+        ),
+        lr=MODEL_RATE if rows else SEARCH_RATE,
+        epochs=epoch_count(count) if batched else updates // STEPS,
+        length="学習用のデータを 1 回使い切るまでが 1 エポック" if batched
+        else "更新の回数は epochs × compose.steps",
+        compose=compose_yaml("compose", compose_config(reading)),
+        sizes=sizes, networks=networks, data=data
+    )
+
+    return text
+
+
+def data_names(problem: dict, names: list[str]) -> dict[str, str]:
+    """
+    式で使うデータの名前から, データの中の名前を引く表を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    places: dict[str, str]
+        表なら列の名前, 1 件の中身で学ぶデータなら x (中身) か y (正解)
+    """
+    if content_kind_of(problem) in CONTENT_NAMES:
+        places = {name: "y" if name == TARGET_NAME else "x"
+                  for name in names}
+    else:
+        columns = data_columns(problem)
+        places = {name: columns[name] for name in names}
+
+    return places
+
+
+def compose_readme(problem: dict) -> str:
+    """
+    書いた式から組み立てたプロジェクトの README を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    text: str
+        Markdown の文書
+    """
+    reading = read_composed(problem)
+    rows, names = network_rows(problem, reading), used_data(problem, reading)
+    lines = [f"# {problem.get('name', '')}", "",
+             "ML-Quest で問題 (`problem.yaml`) から書き出した, ML-Found の学習"
+             "のプロジェクト. 雛形は使わず, 問題に書いた式から学習のコードを組"
+             "み立てた.", "", "## 課題から行動まで", ""]
+    lines += [f"- {sentence}" for sentence in describe(problem)]
+
+    # 書いた行をそのまま
+    titles = dict(zip(FIELDS, ("式で使うもの", "小さくするものと, 守る条件",
+                               "結果の確認に使う値")))
+    lines += ["", "## 書いた式", ""]
+    for field, title in titles.items():
+        written = active_value(problem, COMPOSE_KEYS[field])
+        if isinstance(written, str) and written.strip():
+            lines += [f"{title}:", "", "```text",
+                      *written.strip().splitlines(), "```", ""]
+
+    lines += ["## 次にすること", "", *step_lines(rows, names)]
+    lines += ["", "## 結果のどこを見るか", "", *result_lines(reading, names)]
+    lines += ["", "## 直すときに変える所", "", *change_lines(reading, rows)]
+    text = "\n".join(lines) + "\n"
+
+    return text
+
+
+def step_lines(rows: dict, names: list[str]) -> list[str]:
+    """
+    README の「次にすること」の行を作る関数
+
+    Parameters
+    ----------
+    rows: dict
+        config の networks
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    lines: list[str]
+        番号を付けた行
+    """
+    steps = []
+    if names:
+        steps.append(
+            "**データの分析** (ML-EDA): 入れたデータを, このフォルダの "
+            f"`{COMPOSE_DATASET}` に書き出す. 目的変数は決めない "
+            "(`task: none`). " + (
+                "検証用の分割は必ず作る. 式の値は, ここで書き出した値の単位に"
+                "なる. モデルに当てさせる値が 0 から大きく離れているなら, 「標"
+                "準化」の手順を足す" if rows else
+                "全ての行を使って答えを決めるので, 分割しない. 式の値は, ここ"
+                "で書き出した値の単位になる"
+            )
+        )
+    if rows:
+        places = ", ".join(f"`{row['spec']}`" for row in rows.values()
+                           if "spec" in row)
+        steps.append(
+            f"**モデル** (ML-ModelControl. 任意): {places} の標準の定義で学習す"
+            "る. 定義が無ければ, 初めて学習するときに自動で書く. 定義は, 手で"
+            "もモデルの作成の段階でも直せる"
+        )
+    steps.append("**学習・評価** (ML-Found): `python train.py`. 出力先を作る前"
+                 "に全ての式を 1 回計算し, 直す所があれば, その式の名前と直し方"
+                 "を示して止まる")
+    lines = [f"{index}. {step}" for index, step in enumerate(steps, 1)]
+
+    return lines
+
+
+def is_search(reading: Reading) -> bool:
+    """
+    結果を, 無作為に試した解と比べる課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    search: bool
+        求める値だけを, 1 つの合計で決める課題か. モデルか座標がある課題と,
+        式ごとに動かすものを分けた課題では, 学習する前の状態と比べる
+    """
+    search = bool(reading.unknowns) and not (
+        reading.networks or reading.places
+        or any("moves" in term for term in reading.terms.values())
+    )
+
+    return search
+
+
+def result_lines(reading: Reading, names: list[str]) -> list[str]:
+    """
+    README の「結果のどこを見るか」の行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行
+    """
+    rival = TRIAL_RIVAL if is_search(reading) else START_RIVAL
+    lines = ["結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残り, 学習・評価の"
+             "段階の画面で見られる. どの値にも, 比べる相手 "
+             f"({rival}) の値を並べる.", "",
+             "- `terms`: 式ごとの値" + (
+                 ". 守る条件は, 破った量の 2 乗の平均と, 最も大きく破った量 ("
+                 "`worst`). 0 に近いほど守れている. 条件を破ったままの答えは使"
+                 "えないので, 学習の終わりに端末に出る「最も大きく破った量」を"
+                 "先に確かめる" if split_terms(reading)[1] else ""
+             )]
+    if reading.measures:
+        lines.append("- `measures`: 結果の確認に使う値. 既知の値を書いた行は, "
+                     "その値 (`_known`) も並ぶ. 課題が解けたかは, まずここを"
+                     "見る")
+    if reading.unknowns:
+        lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)")
+    if names and not reading.networks:
+        lines.append("- データの全ての行を使って求めた値なので, 使っていない行"
+                     "にも合うかは, この結果からは分からない")
+    if reading.places and reading.models:
+        lines.append("- `field_<モデルの名前>_<列の番号>`: 座標だけを受け取るモ"
+                     "デルが学んだ値の図")
+    if reading.loops:
+        lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
+
+    # 図のファイルの名前は, 小文字にそろえても重ならない英数字だけなので, ほ
+    # かの名前は番号に替わる
+    numbered = [names for names in (
+        reading.states, reading.models if reading.places else ()
+    ) if len({name.lower() for name in names if name.isascii()}) < len(names)]
+    if numbered:
+        lines.append("- 日本語の名前と, 大文字と小文字だけが違う名前の図は, "
+                     "`path_2` や `field_1_0` のように名前を番号に替えて保存"
+                     "する. 元の名前は, 図の説明と列の名前に残る")
+
+    lines += ["", "結果が良すぎるときは, 守る条件の書き忘れを疑う (例: 腕が 1 歩"
+              "で障害物を飛び越えていて, ぶつからないことになっている)."]
+
+    return lines
+
+
+def split_terms(reading: Reading) -> tuple[list[str], list[str]]:
+    """
+    式の名前を, 小さくする式と守る条件に分ける関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    goals: list[str]
+        小さくする式
+    limits: list[str]
+        守る条件 (=, <=, >= のある式)
+    """
+    limits = [name for name, item in reading.terms.items()
+              if relation_of(parse_formula(item["formula"], reading.models))]
+    goals = [name for name in reading.terms if name not in limits]
+
+    return goals, limits
+
+
+def weight_lines(reading: Reading) -> list[str]:
+    """
+    README の, 式の重みの決め方の行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行. 小さくする式と守る条件のどちらを上げるかを, 学習の終わ
+        りに出る値から選べるように書く
+    """
+    goals, limits = split_terms(reading)
+    if limits:
+        lines = [
+            "- 重み: `terms` の `weight`. 学習の終わりに端末に出る値を見て決め"
+            "る",
+            "  - 「最も大きく破った量」が, 許せる大きさを超えている: その条件"
+            "の重みを 10 倍にする",
+            *(["  - 条件は守れているのに, 確認に使う値が良くない: 小さくする式"
+               "の重みを 10 倍にする. 値が変わらなくなるまで続ける. 条件の重み"
+               "だけを上げると, 条件を守った所で止まる課題がある"]
+              if goals else []),
+            "  - 比べる値がとても小さい条件 (`… >= 0.0003` など) は, 破った量"
+            "も小さいので, 重みを 10 倍や 100 倍にしても守られにくい. 両辺を比"
+            "べる値で割り, `… / 0.0003 >= 1` と書く"
+        ]
+    else:
+        lines = ["- 重み: `terms` の `weight`. 小さくならない式があれば, その重"
+                 "みを 10 倍にする"]
+
+    return lines
+
+
+def change_lines(reading: Reading, rows: dict) -> list[str]:
+    """
+    README の「直すときに変える所」の行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    rows: dict
+        config の networks
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行
+    """
+    lines = ["変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問"
+             "題の設定で直して書き出し直す.", "",
+             "- 式: `compose` の `terms` の `formula`",
+             *weight_lines(reading),
+             "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
+             "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
+             "んど動かないなら大きくする"]
+    if reading.places:
+        lines.append("- 範囲から引く点の数: `compose.points`. 細かい変化を捉え"
+                     "られないなら増やす")
+    if rows:
+        lines.append("- モデルの形: `models/` の定義 (場所は `networks` の "
+                     "`spec`). 定義を消し, `networks` の `width` と `depth` を"
+                     "足すか変えると, 次の学習で定義を書き直す")
+    if reading.unknowns:
+        lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
+                     "では, いくつか試して最も良いものを使う")
+    if is_search(reading):
+        lines.append("- 始めの値の組の数: 無作為に試した解に負けたら, 始めの値"
+                     "を増やす. 1 組だけから始めると, 良くない所で止まる課題が"
+                     "多い. `p: 求める 2` なら `p: 求める 16 x 2` のように組の"
+                     "数を先頭に足し, 小さくする式は組ごとの値の合計に, 確かめ"
+                     "る値は最も良い組の値に書き直す")
+
+    return lines
+
+
+def compose_files(
+    problem: dict, experiment: str, requires: str, literal: Callable,
+    count: Optional[int] = None
+) -> dict[str, str]:
+    """
+    書き出すプロジェクトの, ファイルの中身を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    experiment: str
+        実験の名前
+    requires: str
+        config の一番上の requires の行 (skeleton.requires_text)
+    literal: Callable
+        値を Python の式にする関数 (skeleton.literal)
+    count: Optional[int] = None
+        入れたデータの件数 (分からなければ None)
+
+    Returns
+    ----------
+    files: dict[str, str]
+        README.md, configs/default/train.yaml, train.py の中身
+    """
+    files = {
+        "README.md": compose_readme(problem),
+        "configs/default/train.yaml": compose_text(problem, experiment,
+                                                   requires, count),
+        "train.py": compose_script(problem, literal)
+    }
+
+    return files
+
+
+def write_models(problem: dict, path: Path) -> list[str]:
+    """
+    モデルごとの定義を, 書き出すプロジェクトに書く関数
+
+    学習のスクリプトも, 定義が無ければ同じ形から書く. ここで書くのは, 学習す
+    る前にモデルの作成の段階で開けるようにするため. 書かないのは, 同じ場所に
+    定義が既にあるとき (手で直した定義を消さない), 形がデータで決まるとき,
+    複素数の重みのとき, ML-ModelControl が入っていないとき
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    path: Path
+        プロジェクトのディレクトリ
+
+    Returns
+    ----------
+    written: list[str]
+        書いた定義の場所 (プロジェクトのディレクトリから)
+    """
+    try:
+        from ml_modelcontrol import default_spec, dump_spec
+    except ImportError:
+        return []
+    written = []
+    rows = network_rows(problem, read_composed(problem))
+    for row in rows.values():
+        ports = [port for part in ("inputs", "outputs")
+                 for port in row.get(part, {}).values()]
+        if "copies" in row or "complex" in row or (
+            (path / row["spec"]).exists()
+            or any("data" in port for port in ports)
+        ):
+            continue
+        settings = {key: row[key] for key in ("width", "depth") if key in row}
+        dump_spec(default_spec(row["inputs"], row["outputs"], **settings),
+                  path / row["spec"])
+        written.append(row["spec"])
+
+    return written

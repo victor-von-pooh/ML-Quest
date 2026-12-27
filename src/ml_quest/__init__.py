@@ -6,6 +6,7 @@ from ml_quest.bridge import (
     is_segments_target, is_text_target, recipe_from, resolve_choice
 )
 from ml_quest.check import check, is_column_part, is_items_part, is_ready
+from ml_quest.compose_role import is_composed
 from ml_quest.conclusion import (
     USABLE_NAMES, Choice, Usable, environment_limits, judge_choice,
     judge_usable
@@ -15,7 +16,7 @@ from ml_quest.data import (
     COPY_NAME, attach_data, inspect_data, inspect_key, prune_copies
 )
 from ml_quest.examples import EXAMPLES, example_problem, find_example
-from ml_quest.form import OWN
+from ml_quest.form import COMPOSE, OWN
 from ml_quest.handoff import (
     BASED_COLUMN_MODEL_EXAMPLES, COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES,
     array_model_example, chain_of, column_model_applies, column_model_example,
@@ -95,7 +96,7 @@ __all__ = [
     "UPLIFT_OUTCOME_NAMES", "decision_field_name",
     "evaluation_column_name", "evaluation_kind", "target_error_unit",
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASED_COLUMN_MODEL_EXAMPLES",
-    "BASELINE_TYPES",
+    "BASELINE_TYPES", "COMPOSE",
     "COLUMN_MODEL_EXAMPLES", "COORDINATE_FRAME_NAMES", "COORDINATE_FRAMES",
     "COPY_NAME", "DATASET_EXCLUDED",
     "DATASET_PART_EXCLUDED", "DEMAND_ASSIGNED", "DEMAND_LEVELS", "EXAMPLES",
@@ -127,7 +128,7 @@ __all__ = [
     "describe", "example_problem", "form_support",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_array_target", "is_audio_target", "is_chained", "is_items_part",
-    "is_own", "is_ready",
+    "is_composed", "is_own", "is_ready",
     "is_segments_target", "is_text_target",
     "list_repository_problems",
     "load_problem",

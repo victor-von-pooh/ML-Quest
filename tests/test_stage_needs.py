@@ -6,6 +6,7 @@ from ml_quest import (
     METHODS, ROLES, TARGET_KINDS, answer, check, example_problem, handoff,
     new_problem, stage_needs
 )
+from ml_quest.form import FREE_ROLES
 from ml_quest.problem import set_value
 
 # 役割の場所
@@ -161,7 +162,8 @@ def test_every_method_trains() -> None:
     """
     # 役割, 作り方, 正解の種類の全ての組 (機械学習を使う問題で)
     base = example_problem("総菜を作る量")
-    roles = [item["value"] for item in ROLES if item["value"] != "own"]
+    roles = [item["value"] for item in ROLES
+             if item["value"] not in FREE_ROLES]
     methods = [item["value"] for item in METHODS]
     kinds = [item["value"] for item in TARGET_KINDS]
     assert roles and methods and kinds

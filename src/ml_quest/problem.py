@@ -11,12 +11,13 @@ import uuid
 import pandas as pd
 import yaml
 
+from ml_quest.compose_names import names_text
 from ml_quest.form import (
-    AXES, CONTENT_MATERIALS, DECIDING, GIVEN, GIVES, OWN, SHORT, TEMPLATES,
-    derived_values, distance, exact_templates, implied_keeps, is_exact,
-    is_near, matched_values, misfit_text, missing_needs, near_templates,
-    needs_text, role_label, role_rows, shared_label, short_label, uncovered,
-    unused_text
+    AXES, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES, OWN, SHORT,
+    TEMPLATES, derived_values, distance, exact_templates, implied_keeps,
+    is_exact, is_near, matched_values, misfit_text, missing_needs,
+    near_templates, needs_text, role_label, role_rows, shared_label,
+    short_label, uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -30,8 +31,8 @@ from ml_quest.parts import (
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
     AHEAD, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
-    DEMONSTRATION_LOADER, FINAL_PART_QUESTION, IMPLIED, INPUT_LOADERS,
-    MAX_ACTIONS,
+    DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FREE_ROLE, IMPLIED,
+    INPUT_LOADERS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
@@ -40,7 +41,7 @@ from ml_quest.questions import (
     PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
     SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
-    SECTIONS, OWN_ROLE, TEXT_COLUMN, USES_ML, V1_METRICS
+    SECTIONS, TEXT_COLUMN, USES_ML, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -48,6 +49,9 @@ FORMAT_VERSION = 3
 
 # 手元に残したいものの問いの識別子
 KEEPS_KEY = f"{PART}.keeps"
+
+# 式で使うものの問いの識別子 (説明に, 入れたデータの名前を足す)
+NAMES_KEY = f"{PART}.compose.names"
 
 # 観測から動作を決める役割に添える文 (この役割の値を持つ雛形は無いので,
 # 課題の形に答えて雛形を決めてもらう)
@@ -532,7 +536,7 @@ def section_titles(problem: dict) -> dict[int, str]:
     ----------
     titles: dict[int, str]
         節の番号から名前 (作る課題と知る課題で損得を聞かなければ, 7 の節の
-        名前は損得を含まない. 合う雛形の無い問題なら, 8 の節は確かめ方. 他は
+        名前は損得を含まない. 雛形を使わない問題なら, 8 の節は確かめ方. 他は
         SECTIONS と同じ)
     """
     # 損得は最後の段の答えで決まる
@@ -545,7 +549,7 @@ def section_titles(problem: dict) -> dict[int, str]:
             problem, BY_ID["action.current"]
         ) else SECTION_LIMITED)
 
-    if applies(problem, {"when": [USES_ML, OWN_ROLE]}):
+    if applies(problem, {"when": [USES_ML, FREE_ROLE]}):
         titles[8] = SECTION_CHECKED
 
     return titles
@@ -565,17 +569,25 @@ def worded(problem: dict, question: dict) -> dict:
     Returns
     ----------
     item: dict
-        問い (kind_texts に今の種類の文があるか, 合う雛形の無い問題で
-        own_texts があれば, 題と説明をその文に替えたもの. 無ければ受け
+        問い (kind_texts に今の種類の文があるか, 雛形を使わない問題で
+        own_texts があれば, 題と説明をその文に替えたもの. 式で使うものの
+        問いでは, 説明に入れたデータの名前を足したもの. どれも無ければ受け
         取ったもの)
     """
     # 種類を答えていない問題では, 何かを決める課題の文 (元の文) のまま
     texts = question.get("kind_texts", {}).get(
         str(get_value(problem, "issue.kind"))
     )
-    if "own_texts" in question and applies(problem, {"when": OWN_ROLE}):
+    if "own_texts" in question and applies(problem, {"when": FREE_ROLE}):
         texts = {**(texts or {}), **question["own_texts"]}
     item = {**question, **texts} if texts else question
+    # 段の比べる相手の文 (PART_CURRENT_TEXTS) は, 識別子を持たない
+    if question.get("id") == NAMES_KEY and (
+        get_value(problem, "data.source")
+    ):
+        given = names_text(content_kind_of(problem),
+                           get_value(problem, "information.columns"))
+        item = {**item, "help": item["help"] + given}
 
     return item
 
@@ -765,7 +777,8 @@ def form_values(
     if name == "role":
         values = list(dict.fromkeys(
             ([] if kept or role is None else [role])
-            + [item["role"] for item in near_templates(answers)] + [OWN]
+            + [item["role"] for item in near_templates(answers)]
+            + list(FREE_ROLES)
         ))
         return values
     moving = picks_behavior(problem)
@@ -1188,9 +1201,9 @@ def settled_role(problem: dict) -> Optional[str]:
     Returns
     ----------
     role: Optional[str]
-        答えの全てを使う雛形の役割か, 近い雛形も無いときの「合う雛形は
-        無い」. 1 つに決まらないか, 雛形を決める部品に自分で答え終えて
-        いなければ None
+        答えの全てを使う雛形の役割か, 近い雛形も無くて学ばない課題のとき
+        の「合う雛形は無い」. 1 つに決まらないか, 雛形を決める部品に自分で
+        答え終えていなければ None
     """
     # 役割から補った答えでは決めない. 観測から動作を決める役割だけは, 動き方を
     # 残すと答えたのと同じ扱い (その値を持つ雛形は無いため)
@@ -1202,8 +1215,10 @@ def settled_role(problem: dict) -> Optional[str]:
     ):
         return None
     exact = {item["role"] for item in exact_templates(form_answers(problem))}
-    if values == [OWN]:
-        role = OWN
+    if values == list(FREE_ROLES):
+        # 学ぶ課題では, 式で組み立てるかを自分で選ぶ
+        unlearned = used_value(problem, f"{PART}.clues") == ["unlearned"]
+        role = OWN if unlearned else None
     else:
         role = exact.pop() if len(exact) == 1 else None
 
@@ -1266,7 +1281,7 @@ def settle_form(problem: dict, chosen: bool) -> None:
         part[PART_SETTLED] = "act" if moved and not is_answered(
             get_value(problem, KEEPS_KEY)
         ) else role
-    if role in (None, OWN):
+    if role in (None, *FREE_ROLES):
         return
 
     # 細かい答えも, 選べないものは消し, 1 つに決まるものは入れる. 実演をまねる

@@ -6,7 +6,7 @@ from itertools import combinations
 from typing import Optional, Sequence
 
 from ml_quest.form import (
-    AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
+    AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES, answer_names,
     derived_values, distance, exact_templates, is_exact, is_near,
     joined_values, known_values, matched_values, missed_axes, missing_needs,
@@ -149,6 +149,15 @@ UNLEARNED = {"clues": "unlearned"}
 
 # 始点にできる雛形も無いときの, 結論の 1 文目
 NO_TEMPLATE = "この課題に使える雛形は、まだありません。"
+
+# 雛形が合わない所で, 先に勧めること. どの分野の課題でも, 学習のコードまで進
+# めるようにするため
+COMPOSE_STEP = (f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、使うものと式を書くだけで"
+                "学習のコードを書き出せます。")
+
+# 式でも書けない課題で, 形だけを残す案内
+OWN_STEP = (f"式で書けない課題なら、「{ROLE_NAMES[OWN]}」を選ぶと、書いた形を"
+            "そのまま残せます。")
 
 # 近い雛形が, 答えの一部を使わないときの, 結論の書き出し
 NOT_WHOLE = "答えの全てに合う雛形はまだありませんが、"
@@ -1717,21 +1726,25 @@ def next_sentences(
                 "雛形が使わない答えの分は、書き出した学習のコードを自分で"
                 "直してください。"
             )
-        if role != OWN:
-            unlearned = answers["clues"] == [UNLEARNED["clues"]]
-            sentences.append(("学ばずに答えを求めるなら、" if unlearned
-                              else "近い雛形を使わないなら、")
-                             + f"「{ROLE_NAMES[OWN]}」を選ぶと、書いた形を"
-                             "そのまま残せます。")
+        if answers["clues"] == [UNLEARNED["clues"]]:
+            sentences += [f"学ばずに答えを求めるなら、「{ROLE_NAMES[OWN]}」を"
+                          "選ぶと、書いた形をそのまま残せます。"
+                          ] if role != OWN else []
+        else:
+            sentences.append("答えの全てに合わせて学ぶなら、" + COMPOSE_STEP)
+            sentences += [OWN_STEP] if role != OWN else []
     elif status == "missing":
         # 自分の言葉の答えだけが理由なら, 雛形が無いとは言い切らない
         unsure = missing_sentences(answers)[:1] != [NO_TEMPLATE]
         broken = unread_axes(answers)
         if broken:
             sentences.append(f"{'と'.join(broken)}を選び直してください。")
+        guide = f"「{title}」で" if role is None else ""
         sentences += [
             ("当てはまる選択肢が無ければ、" if unsure else "")
-            + "学習のコードは、自分で用意してください。",
+            + guide + COMPOSE_STEP,
+            OWN_STEP if role != OWN else
+            "式で書けない課題なら、学習のコードを自分で用意してください。"
             "残りの問いに答えると、書いた形を要約の文で残せます。"
         ]
     else:
@@ -2098,19 +2111,15 @@ def stage_steps(
     alone = [stage for stage in stages if stage["row"] is None]
     if lacking:
         sentences.append(f"{stages_text(lacking)}では、"
-                         f"{supply_text(needs, answers)}無ければ、学習のコード"
-                         "を自分で用意してください。")
+                         f"{supply_text(needs, answers)}無ければ、"
+                         + COMPOSE_STEP)
     if near:
         sentences.append(f"{stages_text(near)}では、近い雛形を選び、書き出した"
                          "学習のコードを自分で直してください。")
     if alone:
-        sentences.append(f"{stages_text(alone)}の学習のコードは、自分で用意"
-                         "してください。")
-    if active_value(problem, ROLE_KEY) != OWN:
-        sentences.append("段に分けずに 1 つのモデルで全てを学習するなら、"
-                         f"「{BY_ID[ROLE_KEY]['title']}」で"
-                         f"「{ROLE_NAMES[OWN]}」を選び、学習のコードを自分で"
-                         "用意してください。")
+        sentences.append(f"{stages_text(alone)}では、{COMPOSE_STEP}")
+    sentences.append("段に分けずに 1 つのモデルで全てを学習するなら、"
+                     f"「{BY_ID[ROLE_KEY]['title']}」で{COMPOSE_STEP}")
 
     return sentences
 
@@ -2246,7 +2255,8 @@ def form_support(problem: dict) -> Optional[dict]:
         の全てに合う雛形があるか), その段で選ぶ残したいもの keeps と手
         がかり clues (value と label の並び. どの段も同じ答えのままでよけ
         れば空). 最後の段にしか置けない段は最後に並べる.
-        text: 結論の文. next: 次にできることの文の並び.
+        text: 結論の文. next: 次にできることの文の並び (式で組み立てると
+        決めた課題では, どちらも雛形に触れない).
         notes: 合う雛形を使うときに必ず知らせる注意の文の並び (学習のコー
         ドが作るモデルを使って自分で求めるもの, 雛形が出せないもの, 読め
         ない材料, 一緒に使う材料の足し方, 選ぶ出力の形. ready でなければ空)
@@ -2321,14 +2331,20 @@ def form_support(problem: dict) -> Optional[dict]:
              *joined,
              *output_choice(problem, answers, rows)
              ] if status == "ready" else []
+
+    # 式で組み立てると決めた後は, 雛形に足りないものは伝えない
+    guides = next_sentences(problem, status, answers, rows, needs, stages)
+    if role == COMPOSE:
+        needs = []
+        sentences = ["雛形を使わずに、書いた式から学習のコードを組み立てます"
+                     "。"]
+        guides = ["残りの問いに答えると、学習のコードを書き出せます。"]
     support = {
         "status": status,
         "templates": [] if stages else template_items(answers, rows),
         "values": values, "needs": needs,
         "stages": stage_items(answers, stages),
-        "text": "".join(sentences),
-        "next": next_sentences(problem, status, answers, rows, needs,
-                               stages), "notes": notes
+        "text": "".join(sentences), "next": guides, "notes": notes
     }
 
     return support
