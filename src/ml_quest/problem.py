@@ -562,6 +562,37 @@ def worded(problem: dict, question: dict) -> dict:
     return item
 
 
+def ahead_help(problem: dict, question: dict, choices: list[dict]) -> str:
+    """
+    先の値を当てる問題で, 今のやり方の列をどの行から読むかの文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    question: dict
+        問い (ahead_help の文を持つもの)
+    choices: list[dict]
+        今の問題で選べるもの (choices_of)
+
+    Returns
+    ----------
+    text: str
+        当てる期を入れた ahead_help の文. 先の値を当てない問題か, 列を
+        選べない問題なら空
+    """
+    # 時系列の予測で何期先かを答え, 列で書ける問題だけ
+    text = ""
+    ahead = active_value(problem, f"{PART}.horizon")
+    if ahead and any(item["value"] == "column" for item in choices):
+        ranged = active_value(problem, f"{PART}.horizon_mode") == "range"
+        text = question["ahead_help"].format(
+            ahead=f"1〜{ahead}" if ranged and ahead != 1 else ahead
+        )
+
+    return text
+
+
 def choices_of(problem: dict, question: dict) -> list[dict]:
     """
     問いの選択肢を, 今の答えのもとで選べるものに絞って返す関数
@@ -1509,7 +1540,8 @@ def questions(problem: dict) -> list[dict]:
         value = get_value(problem, question["id"])
         item = {key: item for key, item in worded(problem, question).items()
                 if key not in ("when", "ask_when", "choices",
-                               "title_metric", "kind_texts", "own_texts")}
+                               "title_metric", "kind_texts", "own_texts",
+                               "ahead_help")}
         if question["id"] == KEEPS_KEY:
             value = used_value(problem, KEEPS_KEY)
         metric = METRIC_TITLES.get(str(get_value(
@@ -1522,6 +1554,8 @@ def questions(problem: dict) -> list[dict]:
             item["title"] = re.sub(r"この指標(?=\w)", metric + space,
                                    item["title"]).replace("この指標", metric)
         item["choices"] = choices_of(problem, question)
+        if "ahead_help" in question:
+            item["help"] += ahead_help(problem, question, item["choices"])
         label = value_label(problem, question, value)
         if label is not None:
             item["value_label"] = label
