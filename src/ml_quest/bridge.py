@@ -35,6 +35,7 @@ from ml_quest.questions import (
 from ml_quest.recipe_columns import (
     material_columns, without_column, without_material
 )
+from ml_quest.reread import stale_message
 
 # レシピの分割の割合の既定値 (データの分析の段階で変えられる)
 VALID_RATIO = 0.15
@@ -458,8 +459,9 @@ def recipe_from(problem: dict) -> dict:
     Raises
     ----------
     ValueError
-        骨組みを組めない確認の error がある場合と, 列の予測でもファイル
-        の組の役割でもない場合
+        骨組みを組めない確認の error がある場合, 列の予測でもファイルの組の
+        役割でもない場合と, 入れたデータを今の答えで読み直していない場合
+        (reread_data で読み直す)
     """
     # 受け渡しの値 (骨組みを組めない error があればエラー. 組める error は
     # 骨組みの書き出しと同じく止めずに通知を出す. バージョン 1 は先にバージョン 2 へ移行)
@@ -473,6 +475,9 @@ def recipe_from(problem: dict) -> dict:
         remaining = [f"問題に直すところが残っています: {item['message']}"
                      for item in exportable]
     require_column_part(problem, "レシピの下書き")
+    message = stale_message(problem)
+    if message is not None:
+        raise ValueError(message)
     data = stages["data"]
     if is_items_part(problem):
         start = {"load": load_of(data), "recipe": None,

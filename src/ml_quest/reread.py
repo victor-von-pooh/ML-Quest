@@ -4,7 +4,8 @@
 答える関数 (answer) はデータを読み直さない. 先にデータを入れてから時刻の列や
 材料に答えると, 前の読み方のままになる. 違いを見つけ
 (stale_reading), 同じ場所を読み直し (reread_data), 読んでいる間に答えが進んで
-いれば今の答えに重ね (overlay_data), 何が変わったかを返す (data_changes)
+いれば今の答えに重ね (overlay_data), 何が変わったかを返す (data_changes).
+読み直すまでは, 前処理の手順と学習のプロジェクトを作らない (stale_message)
 """
 import copy
 from pathlib import Path
@@ -108,6 +109,42 @@ def stale_reading(problem: dict) -> list[str]:
         keys.append(AHEAD)
 
     return keys
+
+
+def stale_message(problem: dict) -> Optional[str]:
+    """
+    入れたデータを読み直すまで, 前処理の手順と学習のプロジェクトを作れない理由
+    を返す関数
+
+    前の答えで読んだ時刻の間隔や列から作ると, 何も言わずに今の答えと食い違う
+    ものになるため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    message: Optional[str]
+        画面の文 (今の答えと合っているか, 食い違っても使わないか, どの時刻の列
+        で読んだかの記録が無ければ None)
+    """
+    # 時刻の列に答えない課題では, 時刻の間隔を使わない. 記録の無い前の問題の設
+    # 定は, 合っていることも多いので止めない
+    problem = upgrade_problem(problem)
+    recorded = isinstance(get_value(problem, "data.reading"), dict)
+    timed = recorded and bool(active_value(problem, TIME_COLUMN))
+    names = "".join(f"「{worded(problem, BY_ID[key])['title']}」"
+                    for key in stale_reading(problem)
+                    if key != TIME_COLUMN or timed)
+    message = (
+        f"入れたデータの読み方が、{names}の今の答えと合っていません。問題の設定の"
+        "段階で、データを読み直してください。読み直せないときは、答えを元に戻す"
+        "か、データを入れ直してください。"
+    ) if names else None
+
+    return message
 
 
 def reread_data(problem: dict) -> dict:
