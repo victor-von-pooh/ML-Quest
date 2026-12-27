@@ -13,9 +13,9 @@ import yaml
 
 from ml_quest.form import (
     AXES, CONTENT_MATERIALS, DECIDING, GIVEN, GIVES, OWN, TEMPLATES,
-    distance, exact_templates, implied_keeps, is_exact, is_near,
-    matched_values, misfit_text, missing_needs, near_templates, needs_text,
-    role_label, role_rows, shared_label, short_label, uncovered,
+    derived_values, distance, exact_templates, implied_keeps, is_exact,
+    is_near, matched_values, misfit_text, missing_needs, near_templates,
+    needs_text, role_label, role_rows, shared_label, short_label, uncovered,
     unused_text
 )
 from ml_quest.names import (
@@ -732,12 +732,15 @@ def form_values(
         return None
 
     # 選んだ役割の雛形 (動き方を役割から補っていれば, 強化学習だけ). 答えの
-    # 全てを使う雛形があれば, それだけ
+    # 全てを使う雛形があれば, それだけ. 残したいものだけが違う雛形なら, 前に
+    # 選んだ答えが消えないように, 近い雛形の値も選べるまま
     kind = get_value(problem, f"{PART}.target.kind")
     near = [item for item in near_templates(answers)
             if role in (None, item["role"])
             and (kept or item["answers"].get("autonomous") is True)]
-    templates = [item for item in near if is_exact(item, answers)] or near
+    exact = [item for item in near if is_exact(item, answers)]
+    templates = near if any(derived_values(item, answers)
+                            for item in exact) else exact or near
 
     # 役割の値が同じ効果の見積もりと強化学習は, 画面に出ている名前のほうだけ
     if role is not None and len(policy_answers(templates)) > 1:
@@ -745,14 +748,17 @@ def form_values(
         templates = role_rows(role, shown.pop() if len(shown) == 1 else None,
                               templates)
 
+    # 答えた正解の種類の雛形. 自動で入れる値は, 答えの全てに合う雛形から
+    templates = [item for item in templates if name == "target.kind"
+                 or kind is None or item["kind"] in (None, kind)]
+    if not also:
+        templates = [item for item in templates
+                     if is_exact(item, answers)] or templates
+
     # 出力の形は出すものの形, 正解の出どころは手がかりで選んだものに当たる
     # 値 (当たるものが無ければ, 雛形の受けるもの全て)
     values = []
     for template in templates:
-        if name != "target.kind" and kind is not None and (
-            template["kind"] not in (None, kind)
-        ):
-            continue
         if name == "target.kind":
             found = [template["kind"]]
         elif name in template["answers"]:

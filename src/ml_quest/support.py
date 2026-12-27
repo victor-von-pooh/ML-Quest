@@ -3,13 +3,14 @@
 # 雛形の表 (form.py の TEMPLATES) だけで決める. 答えを, 事実と違うものに変え
 # るようには勧めない
 from itertools import combinations
-from typing import Optional
+from typing import Optional, Sequence
 
 from ml_quest.form import (
     AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, OWN, TEMPLATES,
-    answer_names, distance, is_exact, is_near, known_values,
-    matched_values, missed_axes, missing_needs, needs_sentences, own_words,
-    role_label, role_rows, uncovered, unused_text
+    WIDER_TEMPLATES, answer_names, derived_values, distance, exact_templates,
+    is_exact, is_near, known_values, matched_values, missed_axes,
+    missing_needs, needs_sentences, own_words, role_label, role_rows,
+    uncovered, unused_text, with_derived
 )
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import must_join, require_single
@@ -96,6 +97,18 @@ UNREAD = {
     "使えません。",
 }
 
+# 残したいもののうち, 学習のコードが作るモデルを使って自分で求めるもの (雛形の
+# 表の derived) ごとの, モデルの使い方の文. 出力がそのまま残したいものになる
+# ことがある 2 つは, そうでないときだけの文にする
+DERIVED_STEPS = {
+    "solution": "「{name}」は、{model}の出力を使って自分で求めてください。",
+    "scene": "{model}の出力がそのまま「{name}」にならないときは、出力を使って"
+    "自分で求めてください。",
+    "system": "「{name}」は、{model}を部品に使って自分で組み立ててください。",
+    "foundation": "「{name}」がモデルでないときは、{model}を使って自分で用意"
+    "してください。",
+}
+
 # 部品ごとの, 雛形の説明に使う言い方 (続ける形と, 雛形にかかる形. 並べる順)
 PHRASES = {
     "materials": ("を受け取り", "を受け取る"),
@@ -156,6 +169,33 @@ def single_rows(row: dict) -> list[dict]:
 
 # 学ぶ出力 1 つごとに分けた, 雛形の表
 SINGLE_ROWS = tuple(single for row in TEMPLATES for single in single_rows(row))
+WIDER_ROWS = tuple(single for row in WIDER_TEMPLATES
+                   for single in single_rows(row))
+
+
+def asked_rows(answers: dict, table: Sequence[dict]) -> list[dict]:
+    """
+    雛形の表から, 部品の答えに近く, 選んだ形を学ぶ行を選ぶ関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+    table: Sequence[dict]
+        学ぶ出力 1 つごとの雛形の行
+
+    Returns
+    ----------
+    rows: list[dict]
+        学習のコードの始点にできる雛形の行 (table の順)
+    """
+    # 値だけを答えた課題に, 値も出せる分布の雛形は並べない
+    shapes = known_values("shapes", answers.get("shapes"))
+    rows = [row for row in table if is_near(row, answers)
+            and any(row["outputs"].get(shape) == row["output"]
+                    for shape in shapes)]
+
+    return rows
 
 
 def near_rows(answers: dict) -> list[dict]:
@@ -170,15 +210,67 @@ def near_rows(answers: dict) -> list[dict]:
     Returns
     ----------
     rows: list[dict]
-        学習のコードの始点にできる雛形の行 (SINGLE_ROWS の順)
+        学習のコードの始点にできる雛形の行 (SINGLE_ROWS の順. 残したいもの
+        だけが違う雛形が使えるときは, その行を先頭に足す)
     """
-    # 値だけを答えた課題に, 値も出せる分布の雛形は並べない
-    shapes = known_values("shapes", answers.get("shapes"))
-    rows = [row for row in SINGLE_ROWS if is_near(row, answers)
-            and any(row["outputs"].get(shape) == row["output"]
-                    for shape in shapes)]
+    rows = asked_rows(answers, with_derived(answers, SINGLE_ROWS, WIDER_ROWS))
 
     return rows
+
+
+def splitting_rows(answers: dict) -> list[dict]:
+    """
+    段に分けるときに, 1 つの段に使える雛形を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え (1 つの段では学べないもの)
+
+    Returns
+    ----------
+    rows: list[dict]
+        材料と条件の全てと, 残したいものと手がかりの 1 つ以上を使い, 要る
+        ものもそろう雛形の行. 残したいものだけが違っても使える行を含む
+    """
+    wider = [row for row in WIDER_ROWS if derived_values(row, answers)]
+    rows = [row for row in asked_rows(answers, [*SINGLE_ROWS, *wider])
+            if not missed_axes(row, answers)
+            and not missing_needs(row, answers)
+            and not {"materials", "traits"} & set(uncovered(row, answers))]
+
+    return rows
+
+
+def is_picked(row: dict, shape: str, answers: dict) -> bool:
+    """
+    1 つの形だけを出す段で, その雛形を使うかを返す関数
+
+    Parameters
+    ----------
+    row: dict
+        雛形の行 (splitting_rows の結果の 1 つ)
+    shape: str
+        出すものの形
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    picked: bool
+        その形を学ぶ雛形か. 残したいものだけが違う雛形は, 段の答え (その
+        雛形が使う残したいものと手がかり) に, 残したいものまで合う雛形が
+        無いときだけ
+    """
+    picked = shape in row["shapes"]
+    if picked and derived_values(row, answers):
+        alone = {**answers, "shapes": [shape], **{
+            axis: matched_values(row, axis, answers.get(axis))
+            for axis in STAGE_AXES
+        }}
+        picked = not any(is_exact(one, alone) for one in SINGLE_ROWS)
+
+    return picked
 
 
 def nearest_rows(
@@ -230,7 +322,8 @@ def absent_values(answers: dict) -> dict[str, list[str]]:
     absent = {}
     for axis in SEEN_AXES:
         values = [value for value in known_values(axis, answers.get(axis))
-                  if not any(value in row[axis] for row in SINGLE_ROWS)]
+                  if not any(value in row[axis]
+                             for row in (*SINGLE_ROWS, *WIDER_ROWS))]
         if values:
             absent[axis] = values
 
@@ -329,32 +422,79 @@ def unused_pairs(
     return pairs
 
 
-def plan_cost(
-    answers: dict, plan: dict[str, dict], joined: bool
-) -> tuple[int, int, int]:
+def stage_facts(row: dict, answers: dict, joined: bool) -> dict:
     """
-    雛形の選び方の, 良くない度合いを返す関数
+    雛形の選び方を比べるのに要ることを, 雛形 1 つごとに求める関数
 
     Parameters
     ----------
+    row: dict
+        雛形の行
     answers: dict
         部品の名前から答え
-    plan: dict[str, dict]
-        出すものの形から, 選んだ雛形の行
     joined: bool
         前の段の出力を, 後ろの段で必ず使う課題か
 
     Returns
     ----------
-    cost: tuple[int, int, int]
-        どの段も使わない答えの数, 雛形の数, 最後の段にしか置けない雛形の数
-        (小さいほど良い. 前の数から比べる)
+    facts: dict
+        left (段ごとに分けられる答えのうち, 使わないもの), derived (残し
+        たいものだけが違う雛形か), last (最後の段にしか置けないか)
     """
-    rows = list({id(row): row for row in plan.values()}.values())
-    cost = (len(unused_pairs(answers, rows)), len(rows),
-            sum(ends_chain(row, joined) for row in rows))
+    facts = {"left": frozenset(unused_pairs(answers, [row])),
+             "derived": bool(derived_values(row, answers)),
+             "last": ends_chain(row, joined)}
+
+    return facts
+
+
+def plan_cost(
+    plan: dict[str, dict], facts: dict[int, dict]
+) -> tuple[int, int, bool, int, int]:
+    """
+    雛形の選び方の, 良くない度合いを返す関数
+
+    Parameters
+    ----------
+    plan: dict[str, dict]
+        出すものの形から, 選んだ雛形の行
+    facts: dict[int, dict]
+        雛形の行の id から, stage_facts の結果
+
+    Returns
+    ----------
+    cost: tuple[int, int, bool, int, int]
+        どの段も使わない答えの数, 雛形の数, 残したいものだけが違う雛形が
+        あるか, そのときに段ごとに選び直す答えの数, 最後の段にしか置けない
+        雛形の数 (小さいほど良い. 前の数から比べる)
+    """
+    used = [facts[key] for key in {id(row) for row in plan.values()}]
+    lefts = [item["left"] for item in used]
+    derived = any(item["derived"] for item in used)
+    cost = (len(shared_left(lefts)), len(used), derived,
+            sum(map(len, lefts)) if derived else 0,
+            sum(item["last"] for item in used))
 
     return cost
+
+
+def shared_left(lefts: list[frozenset]) -> frozenset:
+    """
+    どの雛形も使わない答えを返す関数
+
+    Parameters
+    ----------
+    lefts: list[frozenset]
+        雛形ごとの, 使わない答え
+
+    Returns
+    ----------
+    left: frozenset
+        全ての雛形に共通するもの (雛形が無ければ空)
+    """
+    left = lefts[0].intersection(*lefts[1:]) if lefts else frozenset()
+
+    return left
 
 
 def fewest_rows(
@@ -378,33 +518,35 @@ def fewest_rows(
     ----------
     chosen: dict[str, dict]
         出すものの形から雛形の行 (選べる雛形が無い形は入れない). どの段も
-        使わない答えが少ないことを, 雛形の数より先に見る
+        使わない答えが少ないことを, 雛形の数より先に見る. 同じ数なら, 残し
+        たいものまで合う雛形だけの選び方が先
     """
     # 選べる雛形が少ない形から 1 つずつ足し, 使う雛形の組が同じものは 1 つ
     # だけ残す. 選んだ雛形で学べる形には, まだ使っていない答えを使う雛形だけ
     # を足してみる
+    facts = {id(row): stage_facts(row, answers, joined)
+             for rows in options.values() for row in rows}
     plans: list[dict[str, dict]] = [{}]
     for shape, rows in sorted(options.items(), key=lambda item: len(item[1])):
         grown: dict[frozenset, dict[str, dict]] = {}
         for plan in plans:
             taken = list(plan.values())
-            left = unused_pairs(answers, taken)
+            left = shared_left([facts[id(row)]["left"] for row in taken])
             same = [row for row in taken if shape in row["shapes"]]
-            for row in same[:1] + [row for row in rows if not same or any(
-                value in row[axis] for axis, value in left
-            )]:
-                used = {id(one): one for one in (*taken, row)}
-                if sum(ends_chain(one, joined) for one in used.values()) < 2:
-                    grown.setdefault(frozenset(used), {**plan, shape: row})
+            for row in same[:1] + [row for row in rows if not same
+                                   or left - facts[id(row)]["left"]]:
+                used = frozenset(id(one) for one in (*taken, row))
+                if sum(facts[key]["last"] for key in used) < 2:
+                    grown.setdefault(used, {**plan, shape: row})
 
         # 組が多すぎるときは, 良いものだけを残す. 選んだ後で答えの全てを
         # 使うかを見るので, 落としても, 学べない組を学べるとは答えない
         plans = list(grown.values()) or plans
         if len(plans) > MOST_PLANS:
             plans = sorted(plans, key=lambda plan: plan_cost(
-                answers, plan, joined
+                plan, facts
             ))[:MOST_PLANS]
-    chosen = min(plans, key=lambda plan: plan_cost(answers, plan, joined))
+    chosen = min(plans, key=lambda plan: plan_cost(plan, facts))
 
     return chosen
 
@@ -436,13 +578,10 @@ def split_stages(answers: dict, joined: bool) -> list[dict]:
     if any(not uncovered(row, answers) for row in near):
         return []
 
-    # 1 つの段で, 材料と条件の全てと, 残したいものと手がかりの 1 つ以上を
-    # 使い, 要るものもそろう雛形
-    rows = [row for row in near if not missed_axes(row, answers)
-            and not missing_needs(row, answers)
-            and not {"materials", "traits"} & set(uncovered(row, answers))]
+    # 形ごとの, 1 つの段に使える雛形
+    rows = splitting_rows(answers)
     shapes = answered("shapes", answers)
-    options = {shape: [row for row in rows if shape in row["shapes"]]
+    options = {shape: [row for row in rows if is_picked(row, shape, answers)]
                for shape in shapes}
     rest = [shape for shape in shapes if not options[shape]]
     chosen = fewest_rows(answers, options, joined)
@@ -739,7 +878,7 @@ def clashing_axes(answers: dict) -> list[str]:
             if not any(
                 all(matched_values(row, axis, answers[axis])
                     for axis in axes)
-                for row in SINGLE_ROWS
+                for row in (*SINGLE_ROWS, *WIDER_ROWS)
             ):
                 found = [axis for axis in PHRASES if axis in axes]
                 return found
@@ -920,8 +1059,11 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
     sentences: list[str]
         画面の文の並び (大事な順)
     """
-    # 結論と, 学習のコードが読まないもの
-    sentences = [f"{template_names(rows, 'と')}が、答えの全てに合います。",
+    # 結論と, 自分で求めるものと, 学習のコードが読まないもの
+    steps = derived_sentences(answers, rows)
+    names = template_names(rows, "と")
+    sentences = [f"{names}で、学習のコードを書き出せます。" if steps else
+                 f"{names}が、答えの全てに合います。", *steps,
                  *text_only_sentences(answers, rows)]
 
     # 別々のもの (形の違う 2 つの配列など) も一度に学べるとは受け取られない
@@ -935,6 +1077,58 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
 
     # 雛形が出せないものと, 読めない材料
     sentences += limit_sentences(rows) + limit_sentences(rows, UNREAD)
+
+    return sentences
+
+
+def derived_steps(values: list[str], model: str) -> str:
+    """
+    学習のコードが作るモデルを使って, 残したいものを自分で求めるように伝える
+    文を作る関数
+
+    Parameters
+    ----------
+    values: list[str]
+        自分で求める, 手元に残したいもの (derived_values の結果)
+    model: str
+        モデルの呼び方
+
+    Returns
+    ----------
+    text: str
+        残したいものごとの文をつないだもの (無ければ空の文字)
+    """
+    text = "".join(
+        DERIVED_STEPS[value].format(name=name, model=model)
+        for value, name in zip(values, answer_names("keeps", values))
+    )
+
+    return text
+
+
+def derived_sentences(answers: dict, rows: list[dict]) -> list[str]:
+    """
+    残したいものだけが違う雛形を使うときの, 必ず知らせる注意を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        答えの全てを使う雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        学習のコードが作るモデルと, それを使って自分ですることの, 1 続きの
+        文 (学習のコードだけで残せるなら空)
+    """
+    # 候補によって違うときは, どれかの雛形で自分で求めるもの
+    values = [value for value in answered("keeps", answers)
+              if any(value in derived_values(row, answers) for row in rows)]
+    shapes = quoted_names("shapes", answered("shapes", answers), "と")
+    sentences = [f"学習のコードが作るのは、{shapes}を出すモデルです。"
+                 + derived_steps(values, "そのモデル")] if values else []
 
     return sentences
 
@@ -1374,10 +1568,14 @@ def split_reasons(answers: dict, stages: list[dict]) -> list[str]:
     if len(stages) < 2:
         sentences = []
     elif whole:
+        # モデルを使って自分で求めれば残せるものは, 分ける理由ではない
         nearest = min(whole, key=lambda row: distance(row, answers))
-        left = unused_text({axis: values for axis, values
-                            in uncovered(nearest, answers).items()
-                            if axis != "shapes"})
+        rest = {axis: [value for value in values if axis != "keeps"
+                       or value not in nearest.get("derived", ())]
+                for axis, values in uncovered(nearest, answers).items()
+                if axis != "shapes"}
+        left = unused_text({axis: values for axis, values in rest.items()
+                            if values})
         sentences = [f"{unused_text({'shapes': learned})}を一度に学ぶ雛形は"
                      f"ありますが、その雛形では、{left}が使えません。"]
     else:
@@ -1556,6 +1754,16 @@ def stage_sentences(
 
     # 分ける理由を伝えるのは, 学べる段が 2 つ以上あるときだけ
     sentences += split_reasons(answers, ready)
+
+    # どの段の学習のコードだけでも残せないものは, 自分ですることを
+    rows = [stage["row"] for stage in ready]
+    kept = {value for row in rows for value in row["keeps"]
+            if value not in row.get("derived", ())}
+    derived = [value for value in answered("keeps", answers)
+               if value not in kept
+               and any(value in row["keeps"] for row in rows)]
+    if derived:
+        sentences.append(derived_steps(derived, "段のモデル"))
 
     # どの段も使わない答えは, 理由ごとに. 要るものが足りない雛形だけが使う
     # 答えは, 何が足りないかを後で伝える
@@ -1737,13 +1945,20 @@ def unlearned_answers(problem: dict) -> dict[str, list[str]]:
     names = ("role", "target.kind", "output")
     role, kind, output = (active_value(problem, f"{PART}.{name}")
                           for name in names)
-    rows = [row for row in SINGLE_ROWS
+    answers = form_answers(problem)
+
+    # 残したいものだけが違う雛形は, 出力の形を選んだために学ばない形のほかは
+    # 全て使うときだけ
+    table = [row for row in WIDER_ROWS
+             if set(uncovered(row, answers)) <= {"shapes"}] if any(
+        derived_values(row, answers) for row in exact_templates(answers)
+    ) else []
+    rows = [row for row in (*table, *SINGLE_ROWS)
             if (row["role"], row["output"]) == (role, output)
             and row["kind"] in (None, kind)]
 
     # 入れたデータの中身が決まっていれば, それを読む雛形. 選んだ材料と違う
     # とき (表の中の文を, 材料の「表」と答えたときなど) は絞らない
-    answers = form_answers(problem)
     contents = CONTENT_MATERIALS.get(content_kind_of(problem), ())
     materials = known_values("materials", answers["materials"])
     if set(contents) & set(materials):
@@ -1783,7 +1998,9 @@ def form_support(problem: dict) -> Optional[dict]:
     support: Optional[dict]
         次の項目を持つ辞書 (機械学習を使わない問題と, 手元に残したいもの,
         出すものの形, 手がかりの 3 つに答えていない問題は None).
-        status: ready (答えの全てを使い, 要るものもそろう雛形がある),
+        status: ready (答えの全てを使い, 要るものもそろう雛形がある. 残し
+        たいものだけが違っても, 雛形が作るモデルを使って自分で求められる
+        ときを含む. 自分ですることは notes が伝える),
         stages (1 つの段では学べないが, 段に分ければ全ての形を学べる),
         some_stages (段に分ければ一部の形だけ学べる), partial (近い雛形は
         あるが, 使わない答えか足りないものがある), untrained (学ばない課題
@@ -1802,8 +2019,9 @@ def form_support(problem: dict) -> Optional[dict]:
         がかり clues (value と label の並び. どの段も同じ答えのままでよけ
         れば空). 最後の段にしか置けない段は最後に並べる.
         text: 結論の文. next: 次にできることの文の並び.
-        notes: 合う雛形を使うときに必ず知らせる注意の文の並び (雛形が出せ
-        ないもの, 読めない材料, 選ぶ出力の形. ready でなければ空)
+        notes: 合う雛形を使うときに必ず知らせる注意の文の並び (学習のコー
+        ドが作るモデルを使って自分で求めるもの, 雛形が出せないもの, 読め
+        ない材料, 選ぶ出力の形. ready でなければ空)
 
     Raises
     ----------
@@ -1866,7 +2084,8 @@ def form_support(problem: dict) -> Optional[dict]:
     else:
         status = "missing"
         sentences = missing_sentences(answers)
-    notes = [*limit_sentences(rows), *limit_sentences(rows, UNREAD),
+    notes = [*derived_sentences(answers, rows), *limit_sentences(rows),
+             *limit_sentences(rows, UNREAD),
              *output_choice(problem, answers, rows)
              ] if status == "ready" else []
     support = {
