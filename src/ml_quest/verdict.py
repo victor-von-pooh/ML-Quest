@@ -292,6 +292,11 @@ HARDEST_NAMED = "比べた相手のうち、最も手強かったのは{name}で
 ROW_UNIT = "行"
 ITEM_UNIT = "件"
 
+# 評価の行の unit の列の値で, 1 件を数えたことを表すもの (数値の配列の部品が
+# 書く). 文では ITEM_UNIT と言う. 他の値 (損の差の表の「日」など) は, その
+# まま文に入れる
+ITEM_ROWS = "item"
+
 # 1 件ごとの数が 1 件の中の誤りの量 (文の誤った文字の数, 区間の誤った秒)
 # か 1 件の音声の良さ (SI-SDR) になる指標と, 判定の文で言う言葉 (モデルが
 # 良い件, 悪い件, 全ての件で差が無いときの判定できない理由). 判定の表に
@@ -321,6 +326,15 @@ ITEM_CONSTANTS = {
 # 正解の列が 2 つ以上で全て緑のときの文の終わり (画面はこの文の後に列ごと
 # の結果を並べるので, 判定の文に足す文はこの文の前に入れる)
 COLUMNS_FOLLOW = "列ごとの結果は次のとおりです。"
+
+# 数値の配列は正解の列が 1 つで, 判定の表の列はチャンネルなので, 列の
+# 代わりに言う言葉
+CHANNEL_PLACE = "チャンネル"
+CHANNELS_FOLLOW = COLUMNS_FOLLOW.replace("列", CHANNEL_PLACE)
+
+# 画面に出す桁では相手と同じ値になるのに, 件ごとの差では良いか悪いと
+# 言えるときの言い方 (「5.021 は 5.021 より悪い値」と読ませないため)
+NEARLY = "とほぼ同じで、わずかに"
 
 # 比べる相手との差の表 (<指標>_diff) で判定するときに探す分割と, 文の名前
 # (使う順. 全てのデータはテスト用に分けないグループ分けの評価)
@@ -1102,7 +1116,7 @@ def verdict_from_row(
     """
     # 行の数, 数える単位, 単純な答えと, 相手の名前
     n = count_of(row, "rows")
-    unit = text_of(row, "unit") or ROW_UNIT
+    unit = row_unit(row) or ROW_UNIT
     answer = answer_text(row.get("trivial_answer"))
     raw_name = row.get("trivial_name")
     name = raw_name.strip() if isinstance(raw_name, str) else None
@@ -1152,6 +1166,14 @@ def verdict_from_row(
     verdict = judge_regression(
         n, better, worse, split, answer, name, item_metric, unit
     )
+
+    # チャンネルごとに数えた行は, どのチャンネルの数かを頭に付ける
+    column = text_of(row, "column")
+    if column is not None and row.get("unit") == ITEM_ROWS and verdict.text:
+        verdict = replace(
+            verdict, text=f"{particle_ready(column)}では、{verdict.text}",
+            chance=chance_line(verdict.p_value or 0.0, column)
+        )
 
     return verdict
 
@@ -1396,11 +1418,14 @@ def with_note(text: str, note: str) -> str:
     Returns
     ----------
     added: str
-        text の後に note を足した文. text が COLUMNS_FOLLOW で終われば,
-        その前に note を入れる (列ごとの結果を並べる前置きを最後に残すため)
+        text の後に note を足した文. text が COLUMNS_FOLLOW か
+        CHANNELS_FOLLOW で終われば, その前に note を入れる (列ごとの結果を
+        並べる前置きを最後に残すため)
     """
-    if text.endswith(COLUMNS_FOLLOW):
-        added = f"{text[:-len(COLUMNS_FOLLOW)]}{note}{COLUMNS_FOLLOW}"
+    follow = next((item for item in (CHANNELS_FOLLOW, COLUMNS_FOLLOW)
+                   if text.endswith(item)), None)
+    if follow is not None:
+        added = f"{text[:-len(follow)]}{note}{follow}"
     else:
         added = text + note
 
@@ -1507,7 +1532,10 @@ def rival_names(
         なし). 種類のある行は KIND_NAMES の呼び方 (constant はまとめた
         呼び方). 種類の無い古い行は, 答え (trivial_answer) を書いた行か,
         名前が CONSTANT_HEADS で始まる行をまとめた呼び方にし, 他は名前の
-        まま. 知らない種類の行も名前のまま
+        まま. 知らない種類の行も名前のまま. 1 件を数えた行 (unit が
+        ITEM_ROWS. 数値の配列) も名前のまま (学習しない相手が, 位置ごとの
+        平均, 入力そのまま, 線形の補間と分かれ, 1 つの呼び方にまとめると
+        どれに負けたかを読めないため)
     """
     names: list[str] = []
     shorts: list[str] = []
@@ -1517,7 +1545,9 @@ def rival_names(
         raw = row.get("trivial_name")
         name = raw.strip() if isinstance(raw, str) else ""
         kind = row.get("trivial_kind")
-        if is_constant_row(row):
+        if is_constant_row(row) and not (
+            name and row.get("unit") == ITEM_ROWS
+        ):
             name, short = constant, constant
         elif isinstance(kind, str) and kind in KIND_NAMES:
             name, short = KIND_NAMES[kind], KIND_SHORT_NAMES[kind]
@@ -2384,8 +2414,31 @@ def worse_text(name: str, value: float, trivial_value: float) -> str:
     return text
 
 
+def side_word(column: ColumnVerdict) -> str:
+    """
+    緑か赤の列の値を, 相手の値の後ろで何と言うかを返す関数
+
+    Parameters
+    ----------
+    column: ColumnVerdict
+        緑か赤の列の判定
+
+    Returns
+    ----------
+    word: str
+        「より良い」か「より悪い」. 文に出す桁 (4 桁) で相手と同じ値に
+        なるなら「とほぼ同じで、わずかに良い」か「…悪い」
+    """
+    near = f"{column.value:.4g}" == f"{column.trivial_value:.4g}"
+    side = "良い" if column.level == "good" else "悪い"
+    word = f"{NEARLY if near else 'より'}{side}"
+
+    return word
+
+
 def single_column_text(
-    column: ColumnVerdict, count: int, split: str, unit: str = ROW_UNIT
+    column: ColumnVerdict, count: int, split: str, unit: str = ROW_UNIT,
+    named: bool = False
 ) -> str:
     """
     正解の列が 1 つのときの, 選んだ指標の判定の文を作る関数
@@ -2400,6 +2453,8 @@ def single_column_text(
         使った分割 (test か valid)
     unit: str = ROW_UNIT
         文で数える単位 (metric_verdict が決める)
+    named: bool = False
+        列の名前を頭に付けるか (他のチャンネルを判定に使わなかったとき)
 
     Returns
     ----------
@@ -2415,6 +2470,8 @@ def single_column_text(
         f"{SPLIT_LABELS[split]}の {count_text}で、問題の設定で選んだ"
         f"{label}は {column.value:.4g} でした。"
     )
+    if named:
+        text = f"{particle_ready(column.column)}では、{text}"
 
     # 問題で答えた今のやり方に負けた列は, 目安であることを添える
     if column.p_value is None:
@@ -2425,12 +2482,10 @@ def single_column_text(
 
     # 相手の値の文
     text += f"同じ {count_text}で、"
-    if column.level == "good":
-        text += f"この値は、{rival}の {shown} より良い値です。"
-    elif column.level == "bad":
-        text += f"この値は、{rival}の {shown} より悪い値です。"
-    else:
+    if column.level == "unclear":
         text += f"{rival}は {shown} で、差があるとは言えません。"
+    else:
+        text += f"この値は、{rival}の {shown} {side_word(column)}値です。"
     if count > 1:
         text += HARDEST_NOTE
 
@@ -2439,7 +2494,7 @@ def single_column_text(
 
 def many_columns_text(
     columns: list[ColumnVerdict], rows: int, split: str,
-    unit: str = ROW_UNIT
+    unit: str = ROW_UNIT, channels: bool = False
 ) -> str:
     """
     正解の列が 2 つ以上のときの, 選んだ指標の判定の文を作る関数
@@ -2454,6 +2509,8 @@ def many_columns_text(
         使った分割 (test か valid)
     unit: str = ROW_UNIT
         文で数える単位 (metric_verdict が決める)
+    channels: bool = False
+        列が数値の配列のチャンネルか (「列ごと」を「チャンネルごと」と言う)
 
     Returns
     ----------
@@ -2461,10 +2518,11 @@ def many_columns_text(
         何で比べたかの文と, 緑でない列ごとの文 (全て緑なら列ごとの結果を
         見るように促す文)
     """
+    place = CHANNEL_PLACE if channels else "列"
     label = spaced(columns[0].metric_name)
     text = (
         f"{SPLIT_LABELS[split]}の {rows:,} {unit}で、問題の設定で選んだ"
-        f"{label}を列ごとに比べました。"
+        f"{label}を{place}ごとに比べました。"
     )
     lines: list[str] = []
     for column in columns:
@@ -2476,17 +2534,20 @@ def many_columns_text(
                 column.trivial_name, column.value, column.trivial_value
             ))
         elif column.level == "bad":
-            lines.append(f"{column.column} は、{rival}より悪い値です。")
+            lines.append(f"{column.column} は、{rival}{side_word(column)}"
+                         "値です。")
         else:
             lines.append(f"{column.column} は、{rival}と差があるとは言えません。")
-    text += "".join(lines) or COLUMNS_FOLLOW
+    text += "".join(lines) or (
+        CHANNELS_FOLLOW if channels else COLUMNS_FOLLOW
+    )
 
     return text
 
 
 def metric_verdict(
     results: list[tuple[ColumnVerdict, int, float]], split: str,
-    unit: str = ROW_UNIT
+    unit: str = ROW_UNIT, channels: bool = False, named: bool = False
 ) -> Verdict:
     """
     列ごとの判定から, 全体の判定を組み立てる関数
@@ -2499,6 +2560,10 @@ def metric_verdict(
         使った分割 (test か valid)
     unit: str = ROW_UNIT
         文で数える単位 (指標が ITEM_METRICS なら件)
+    channels: bool = False
+        列が数値の配列のチャンネルか (many_columns_text と同じ)
+    named: bool = False
+        列が 1 つでも列の名前を言うか (single_column_text と同じ)
 
     Returns
     ----------
@@ -2520,16 +2585,17 @@ def metric_verdict(
 
     # 文と偶然で起きる見込みの文 (列が複数なら列の名前を頭に付ける)
     if len(columns) == 1:
-        text = single_column_text(shown, count, split, unit)
+        text = single_column_text(shown, count, split, unit, named)
     else:
-        text = many_columns_text(columns, rows, split, unit)
+        text = many_columns_text(columns, rows, split, unit, channels)
     if shown.p_value is None:
         title = REPORTED_BAD_TITLE
         chance = REPORTED_CHANCE
     else:
         title = TITLES[worst]
         chance = chance_line(
-            shown.p_value, shown.column if len(columns) > 1 else None
+            shown.p_value,
+            shown.column if len(columns) > 1 or named else None
         )
     verdict = Verdict(
         level=worst, title=title, text=text, chance=chance, split=split,
@@ -2722,18 +2788,149 @@ def table_judgment(
         手強い相手の行 (負けた今のやり方の行). accuracy の行は metric の
         無い行の判定に列ごとの結果を足したもの. 他 (指標の行が無い, 差の
         平均のある行に MIN_METRIC_ROWS 未満の行がある, 検定できる列が無い)
-        は metric の無い行の最も手強い相手との判定 (hardest_judgment). 選んだ
+        は metric の無い行の最も手強い相手との判定 (hardest_judgment. 数値
+        の配列で行が少ないときは, チャンネルごとの結果も足す
+        few_channels). 選んだ
         指標の行で判定したときの比べた行は, 判定できた列の形の合う行に
         限る. accuracy と metric の無い行で判定した 2 つでは, 比べた行は
         metric の無い行の判定できた行, 色を決めた行は最も手強い相手
         の行. 指標が ITEM_METRICS の行があれば, metric の無い行の文は
-        件とその指標の言葉で言う. 他の文は行の unit の列の単位で数える
+        件とその指標の言葉で言う. 他の文は行の unit の列の単位で数える.
+        書く側が判定に使わない理由 (reason) を書いた行は, 比べた行にも
+        色を決めた行にも入れず, 理由を文に足す (needless_note)
+    """
+    # 書く側が判定に使わないとした行は除いて, 理由だけを伝える
+    left, kept = [], []
+    for row in rows:
+        away = isinstance(row, dict) and text_of(row, "reason") is not None
+        (left if away else kept).append(row)
+    if left:
+        if not kept:
+            return unknown(text_of(left[0], "reason") or BAD_SHAPE), [], []
+        verdict, decided, chosen = kept_judgment(kept, split, True)
+        if verdict.text:
+            verdict = replace(verdict, text=with_note(
+                verdict.text, needless_note(left)
+            ))
+        return verdict, decided, chosen
+    found = kept_judgment(rows, split)
+
+    return found
+
+
+def needless_note(rows: list[dict[str, Any]]) -> str:
+    """
+    判定に使わない理由を書いた行から, 判定の文に足す文を作る関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        理由 (reason) のある評価の行
+
+    Returns
+    ----------
+    note: str
+        同じ理由の列 (チャンネル) をまとめた「<列> は、<理由>」の文
+    """
+    groups: dict[str, list[str]] = {}
+    for row in rows:
+        names = groups.setdefault(text_of(row, "reason") or "", [])
+        name = text_of(row, "column")
+        if name is not None and name not in names:
+            names.append(name)
+    note = "".join(
+        f"{'、'.join(names)} は、{reason}" if names else reason
+        for reason, names in groups.items()
+    )
+
+    return note
+
+
+def few_channels(
+    judged: Verdict, plain: list[dict[str, Any]], entries: list[MetricRow],
+    split: str
+) -> Verdict:
+    """
+    件が少なく, 1 件ごとの誤差で判定した数値の配列の判定に, チャンネル
+    ごとの結果を足す関数
+
+    最も手強い 1 つのチャンネルだけでは, 他のチャンネルの良し悪しが分から
+    ないため. 色と見出しは変えない
+
+    Parameters
+    ----------
+    judged: Verdict
+        metric の無い行の判定 (hardest_judgment)
+    plain: list[dict[str, Any]]
+        metric の無い行
+    entries: list[MetricRow]
+        選んだ指標で比べた行 (値を読む)
+    split: str
+        使った分割 (test か valid)
+
+    Returns
+    ----------
+    added: Verdict
+        columns に, チャンネルごとの最も手強い相手 (1 件ごとの誤差で選んだ
+        相手) との判定と, その相手との選んだ指標の値を入れ, 文の終わりに
+        CHANNELS_FOLLOW を足した判定. 判定できないか, チャンネルが 1 つなら
+        そのまま
+    """
+    columns = []
+    for column, group in by_column(entries).items():
+        rows = [row for row in plain if text_of(row, "column") == column]
+        if not rows:
+            continue
+        verdict, row = hardest_judgment(rows, split)
+        name = text_of(row or rows[0], "trivial_name")
+        entry = next((entry for entry in group
+                      if entry.trivial_name == name), group[0])
+        skill = skill_of(entry.metric, entry.value, entry.trivial_value)
+        columns.append(ColumnVerdict(
+            column=column, metric=entry.metric,
+            metric_name=entry.metric_name, value=entry.value,
+            trivial_name=entry.trivial_name,
+            trivial_value=entry.trivial_value, skill=skill,
+            level=verdict.level,
+            small=(verdict.level == "good" and skill is not None
+                   and skill < SMALL_SKILL),
+            p_value=verdict.p_value, rows=entry.rows
+        ))
+    if judged.level == "unknown" or len(columns) < 2:
+        return judged
+    added = replace(judged, text=f"{judged.text}{CHANNELS_FOLLOW}",
+                    columns=tuple(columns))
+
+    return added
+
+
+def kept_judgment(
+    rows: list[dict[str, Any]], split: str, named: bool = False
+) -> tuple[Verdict, list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    判定に使う行から, 判定, 比べた行, 色を決めた行を求める関数
+    (table_judgment から, 判定に使わない理由のある行を除いた部分)
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        評価の行 (1 行以上)
+    split: str
+        使った分割 (test か valid)
+    named: bool = False
+        判定する列が 1 つでも, 文で列の名前を言うか (判定に使わない列が
+        ほかにあるとき)
+
+    Returns
+    ----------
+    found: tuple[Verdict, list[dict[str, Any]], list[dict[str, Any]]]
+        table_judgment と同じ
     """
     # metric の無い行の判定 (前の表と, 選んだ指標で判定できない場合)
     plain = [row for row in rows if not present(row, "metric")]
     item_metric = item_metric_of(rows)
-    unit = next((text_of(row, "unit") for row in rows
-                 if isinstance(row, dict) and text_of(row, "unit")), None)
+    unit = next((row_unit(row) for row in rows
+                 if isinstance(row, dict) and row_unit(row)), None)
     old, old_row = (hardest_judgment(plain, split, item_metric) if plain
                     else (unknown(BAD_SHAPE), None))
     old_found = (old, judged_rows(plain, split, item_metric),
@@ -2743,11 +2940,15 @@ def table_judgment(
         return old_found
     if entries[0].metric == "accuracy":
         return (accuracy_columns(old, entries), *old_found[1:])
+    channels = any(row.get("unit") == ITEM_ROWS for row in rows
+                   if isinstance(row, dict))
     if any(
         entry.diff_mean is not None and entry.rows < MIN_METRIC_ROWS
         for entry in entries
     ):
-        return old_found
+        if channels:
+            old = few_channels(old, plain, entries, split)
+        return (old, *old_found[1:])
 
     # 列ごとの判定
     results = [
@@ -2756,7 +2957,8 @@ def table_judgment(
     ]
     if not results:
         return old_found
-    verdict = metric_verdict(results, split, unit or ROW_UNIT)
+    verdict = metric_verdict(results, split, unit or ROW_UNIT, channels,
+                             named)
     reported = [
         row for row in plain
         if present(row, "trivial_error") or present(row, "trivial_rate")
@@ -3070,6 +3272,27 @@ def decision_amount(value: float) -> str:
     text = f"{value:.4g}"
 
     return text
+
+
+def row_unit(row: dict[str, Any]) -> Optional[str]:
+    """
+    評価の行の unit の列から, 文で数える単位を取り出す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行
+
+    Returns
+    ----------
+    unit: Optional[str]
+        ITEM_ROWS なら ITEM_UNIT, 他の文字ならそのまま. 無ければ None
+    """
+    unit = text_of(row, "unit")
+    if unit == ITEM_ROWS:
+        unit = ITEM_UNIT
+
+    return unit
 
 
 def text_of(row: dict[str, Any], column: str) -> Optional[str]:

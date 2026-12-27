@@ -4,12 +4,13 @@ import functools
 import hashlib
 import importlib.util
 import json
+import math
 from operator import attrgetter
 import os
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Optional, Union
+from typing import Any, Optional, Sequence, Union
 import uuid
 
 import numpy as np
@@ -24,7 +25,9 @@ from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, data_location, get_value,
     reading_options, set_value, skips_payoff, upgrade_problem
 )
-from ml_quest.questions import BY_ID, FILE_ID_COLUMNS, PART, TEXT_COLUMN
+from ml_quest.questions import (
+    BY_ID, CONTENT_LOADERS, FILE_ID_COLUMNS, PART, TEXT_COLUMN
+)
 
 # 行が少ないとみなす行の数
 FEW_ROWS = 100
@@ -49,11 +52,21 @@ TEXT_TYPES = ("text", "categorical", "id")
 # 確かめる
 TIME_COLUMN_NAME = "日時の列"
 
-# 問題の設定に関わる ML-EDA の気付き (重大度はそのまま)
+# 問題の設定に関わる ML-EDA の気付き (重大度はそのまま. 数値の配列は,
+# 正解の配列が無い, 正解にした配列が推定, モデルの例が無い, 似た件がある
+# かの 4 つ. 軸の読み方などはデータの分析の段階が伝える)
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
-    "irregular_interval",
+    "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
+    "grouped_items",
 }
+
+# 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と,
+# 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 定義
+# 元は ML-ModelControl. ML-Quest 本体は ML-ModelControl に依存しないので
+# コピーを置き, ML-ModelControl を入れた環境のテストで同じことを確かめる
+ARRAY_EXAMPLE_SPACES = (1, 2)
+MIN_ARRAY_SIZE = 4
 
 # 読み方として持たない設定 (時刻の列は答えから毎回付ける)
 VOLATILE_OPTIONS = {"time_column"}
@@ -223,6 +236,137 @@ def cached_roles(
     return found
 
 
+def array_shapes(problem: dict) -> Optional[tuple[list[int], list[int]]]:
+    """
+    入れた数値の配列のデータの, 1 件の入力と正解の形を返す関数
+
+    同じデータ (場所, 読み込み, 設定, 更新の時刻) は読み直さない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    shapes: Optional[tuple[list[int], list[int]]]
+        入力と正解の (チャンネルの数, 空間...) の形. データを入れていない
+        か, 数値の配列として読めないか, 正解の配列が無ければ None
+    """
+    # コピーがまだ無ければ元の場所. どちらも無ければ読まない
+    data = get_value(problem, "data")
+    source = data_location(problem)
+    if not isinstance(data, dict) or not source or (
+        CONTENT_LOADERS.get(data.get("loader")) != "array"
+        or not Path(source).exists()
+    ):
+        return None
+    options = json.dumps(reading_options(problem) or {}, sort_keys=True,
+                         default=str)
+    found = cached_shapes(source, data["loader"], options,
+                          data.get("modified"))
+    shapes = None if found is None else (list(found[0]), list(found[1]))
+
+    return shapes
+
+
+@functools.lru_cache(maxsize=16)
+def cached_shapes(
+    source: str, loader: str, options: str, modified: Any
+) -> Optional[tuple[tuple[int, ...], tuple[int, ...]]]:
+    """
+    数値の配列のデータを読み, 1 件の入力と正解の形をキャッシュして返す関数
+
+    Parameters
+    ----------
+    source: str
+        データの場所
+    loader: str
+        読み込みの種類
+    options: str
+        読み込みの設定 (JSON の文字)
+    modified: Any
+        更新の時刻 (変わったら読み直す)
+
+    Returns
+    ----------
+    shapes: Optional[tuple[tuple[int, ...], tuple[int, ...]]]
+        入力と正解の (チャンネルの数, 空間...) の形 (読めないか, 正解の配列
+        が無ければ None)
+    """
+    try:
+        data, _ = read_data(source, loader, json.loads(options), None)
+    except (ValueError, OSError, ImportError):
+        return None
+    shapes = item_shapes(data)
+
+    return shapes
+
+
+def item_shapes(
+    data: Any
+) -> Optional[tuple[tuple[int, ...], tuple[int, ...]]]:
+    """
+    ML-EDA が読んだ数値の配列から, 1 件の入力と正解の形を取り出す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    shapes: Optional[tuple[tuple[int, ...], tuple[int, ...]]]
+        入力と正解の (チャンネルの数, 空間...) の形 (数値の配列でないか,
+        正解の配列が無ければ None)
+    """
+    found = (data.source or {}).get("arrays") or {}
+    sides = [found.get(key) for key in ("input", "target")]
+    if not all(isinstance(side, dict) and side.get("shape")
+               for side in sides):
+        return None
+    given, target = (tuple(int(size) for size in side["shape"])
+                     for side in sides)
+
+    return given, target
+
+
+def array_example_gap(
+    input_shape: Sequence[int], target_shape: Sequence[int]
+) -> Optional[str]:
+    """
+    数値の配列の 1 件の形に, 合う同梱のモデルの例が無い理由を返す関数
+
+    Parameters
+    ----------
+    input_shape: Sequence[int]
+        1 件の入力の (チャンネルの数, 空間...) の形
+    target_shape: Sequence[int]
+        1 件の正解の形 (並びは入力と同じ)
+
+    Returns
+    ----------
+    reason: Optional[str]
+        「…なので」か「…ので」で終わる理由 (合う例があれば None)
+    """
+    # 空間の軸の数が同じで, 例のある数で, 縮められる長さの組だけに例がある
+    given, target = len(input_shape) - 1, len(target_shape) - 1
+    reason = None
+    if given == target and given not in ARRAY_EXAMPLE_SPACES:
+        reason = f"入力と正解の空間が {given} 次元なので"
+    elif math.prod(input_shape) == 1:
+        reason = "入力が 1 件に 1 つの値なので"
+    elif given != target:
+        reason = (f"入力の空間は {given} 次元、正解の空間は {target} 次元で、"
+                  "次元の数が違うので")
+    elif min(input_shape[1:]) < MIN_ARRAY_SIZE:
+        size = " × ".join(str(length) for length in input_shape[1:])
+        reason = (f"入力の空間 ({size}) に、長さが {MIN_ARRAY_SIZE} より"
+                  "短い軸があるので")
+
+    return reason
+
+
 def source_of(data: Any) -> dict:
     """
     ML-EDA の Data から, 問題の設定に持つ読み方を作る関数
@@ -260,8 +404,8 @@ def content_kind(stages: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        image (画像), text (文), audio (音声) か pointcloud (点群). 表と
-        時系列と, データを入れていなければ None
+        image (画像), text (文), audio (音声), pointcloud (点群) か
+        array (数値の配列). 表と時系列と, データを入れていなければ None
     """
     kind = stages["data"].get("content_kind")
 
@@ -847,7 +991,8 @@ def attach_data(
                 )
             updated = attach_items(problem, location, copied)
             return updated
-        data, _ = read_data(copied or location, None, given, None)
+        loader = array_loader(problem, copied or location, given)
+        data, _ = read_data(copied or location, loader, given, None)
         check_options(import_eda(), data, given)
     except Exception as error:
         if fresh is not None:
@@ -878,6 +1023,41 @@ def attach_data(
     updated = answer(updated, "information.columns", columns)
 
     return updated
+
+
+def array_loader(
+    problem: dict, location: Path, options: dict
+) -> Optional[str]:
+    """
+    正解が数値の配列の課題で, 数値の配列として読める読み込みを返す関数
+
+    1 件が 1 次元の配列だと, 件を並べた配列は表と同じ 2 次元になり, ML-EDA
+    の推定は表の読み込みを先にする. 正解の種類の答えで見分ける
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        ML-EDA の読み込みの設定 (推定に使うものだけ ML-EDA が使う)
+
+    Returns
+    ----------
+    loader: Optional[str]
+        読み込みの名前 (正解が数値の配列でないか, 配列として読める候補が
+        無ければ None. None なら ML-EDA の推定のまま)
+    """
+    if active_value(problem, f"{PART}.target.kind") != "array":
+        return None
+
+    # 候補は確率の大きい順
+    found = import_eda().detect(location, **options)
+    loader = next((item["loader"] for item in found
+                   if CONTENT_LOADERS.get(item["loader"]) == "array"), None)
+
+    return loader
 
 
 def refuse_unreadable(location: Path, options: dict) -> None:
@@ -1458,12 +1638,13 @@ def suggestions_of(
     # られなければ, 店と品のような組み合わせ)
     series = series_columns(problem, profiled, data, skip)
 
-    # 目的の列 (答えたタスクに合う型)
+    # 目的の列 (答えたタスクに合う型. 正解が数値の配列なら列を問わない)
     candidates = target_candidates(profiled, skip | set(times) | set(series),
                                    task)
-    if active_value(problem, f"{PART}.target.kind") == "text":
+    kind = active_value(problem, f"{PART}.target.kind")
+    if kind == "text":
         items += text_suggestions(problem, profiled, data)
-    elif candidates:
+    elif candidates and kind != "array":
         items.append(suggestion(
             f"{PART}.target.column", candidates,
             "答えたタスクに合う型の列 (回帰と予測は数、分類は種類の少ない"
@@ -1632,7 +1813,15 @@ def data_findings(
         found.append(finding("warning", f"{PART}.time_column", note))
     rows = len(data.frame)
     unit = "行" if data.kind in ROW_KINDS else "件"
-    if rows < FEW_ROWS:
+    array = data.kind == "array"
+    if array and rows < 2:
+        # 1 件だけだと検証用に分ける件が無く, 学習を始められない
+        found.append(finding(
+            "error", "data.source",
+            f"データが {rows} 件なので、学習用と検証用に分けられず、学習でき"
+            "ません。2 件以上のデータを入れてください"
+        ))
+    elif rows < FEW_ROWS:
         found.append(finding(
             "warning", "data.source",
             f"データが {rows} {unit}と少なく、機械学習で学べることは限られ"
@@ -1713,6 +1902,19 @@ def data_findings(
                 f"{'、'.join(names)} は目的変数とほぼ同じ動きです。予測の"
                 "時点で分からないなら、分からない列に入れてください (分かる"
                 "なら使ってよい)"
+            ))
+
+    # 数値の配列の形に合うモデルの例が無いこと (空間が 3 次元の配列は,
+    # ML-EDA の気付き space_3d が伝える)
+    shapes = item_shapes(data) if array else None
+    if shapes is not None and max(map(len, shapes)) < 4:
+        reason = array_example_gap(*shapes)
+        if reason is not None:
+            found.append(finding(
+                "info", "data.source",
+                f"{reason}、選べるモデルの例がありません。モデルの作成の段階"
+                "で、正解と同じ形の配列を出すモデルを組み立てれば、学習と推論"
+                "に使えます"
             ))
 
     # 何期先 (データの間隔で数えた期の数との比べ)

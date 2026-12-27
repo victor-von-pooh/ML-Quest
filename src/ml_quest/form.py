@@ -189,9 +189,11 @@ GIVES = [
 # 役割の答えのうち, 合う雛形が無いことを表す値
 OWN = "own"
 
-# 入れたデータの中身の種類 (problem.py の content_kind_of) に当たる材料
-CONTENT_MATERIALS = {"image": "image", "text": "text", "audio": "wave",
-                     "pointcloud": "points"}
+# 入れたデータの中身の種類 (problem.py の content_kind_of) に当たる材料 (数値
+# の配列は, 場も計測の生データも同じ読み込みで受けるので 2 つ)
+CONTENT_MATERIALS = {"image": ("image",), "text": ("text",),
+                     "audio": ("wave",), "pointcloud": ("points",),
+                     "array": ("field", "signal")}
 
 # 雛形が合うかを決める部品 (段の中の項目の名前. 使わない答えを伝える順)
 AXES = ("keeps", "materials", "shapes", "clues")
@@ -306,6 +308,19 @@ ROWS = (
      "keeps": ("answers", "scene", "work"), "materials": ("wave",),
      "shapes": {"series": "audio"}, "clues": {"labels": "column"},
      "answers": {}, "traits": ()},
+    # 決まった形の数値の配列から, 正解の配列を当てる. 計算の結果をまねる
+    # 代理モデルは「後の開発で使うもの」でも選ぶ. 正解が 1 つに決まらない
+    # 生成物は受けない (差の 2 乗で学ぶと, ありえる答えの平均になるため).
+    # 時系列や波形は, 決まった長さの 1 次元の配列として受ける. 材料の表は
+    # 受けない (CSV の表は配列の読み込みで読めず, 列ごとに単位の違う値を
+    # 1 つの平均と標準偏差で標準化すると, 数の小さい列が消えるため)
+    *({"skeleton": "assembly", "role": "predict", "kind": "array",
+       "keeps": ("answers", "scene", "foundation"), "materials": (material,),
+       "shapes": {"map": "array", "field": "array", "image": "array",
+                  "series": "array"},
+       "clues": {"labels": "files", "simulation": "process"},
+       "answers": {}, "traits": ()}
+      for material in ("field", "signal")),
     # 生成の雛形はノイズから作り, 使うときに受け取る材料は無い. 画像を受け
     # 取って別の画像にする課題に, 黙って選ばれないように空にする
     {"skeleton": "generate", "role": "generate", "kind": "image",

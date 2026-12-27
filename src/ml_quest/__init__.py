@@ -2,8 +2,8 @@ from ml_quest.apply import (
     SCOPE_NAMES, THRESHOLD_NAMES, conclusion_scope, decision_threshold
 )
 from ml_quest.bridge import (
-    apply_group, apply_recipe, is_audio_target, is_segments_target,
-    is_text_target, recipe_from, resolve_choice
+    apply_group, apply_recipe, is_array_target, is_audio_target,
+    is_segments_target, is_text_target, recipe_from, resolve_choice
 )
 from ml_quest.check import check, is_column_part, is_items_part, is_ready
 from ml_quest.conclusion import (
@@ -17,14 +17,14 @@ from ml_quest.examples import EXAMPLES, example_problem, find_example
 from ml_quest.form import OWN
 from ml_quest.handoff import (
     BASED_COLUMN_MODEL_EXAMPLES, COLUMN_MODEL_EXAMPLES, MODEL_EXAMPLES,
-    chain_of, column_model_applies, column_model_example,
+    array_model_example, chain_of, column_model_applies, column_model_example,
     decision_text, describe, handoff, is_own, model_answer_version,
     model_example, origin_part, problem_origin,
     project_of, recipe_decoding, recipe_model_example, stage_needs
 )
 from ml_quest.evaluation_names import (
-    EVALUATION_COLUMN_NAMES, EVALUATION_TITLES, ITEM_COLUMN_NAMES,
-    evaluation_kind
+    COLUMN_PREFIX_NAMES, EVALUATION_COLUMN_NAMES, EVALUATION_TITLES,
+    ITEM_COLUMN_NAMES, evaluation_column_name, evaluation_kind
 )
 from ml_quest.measurement import (
     LEFT_OUT_NAMES, Interval, difference, measured, summarize
@@ -81,12 +81,13 @@ from ml_quest.types import PART_TYPES, apply_type, part_type, part_types
 from ml_quest.verdict import LEVEL_BADGES
 
 __all__ = [
-    "DECISION_FIELD_NAMES", "DECISION_OPTION_NAMES",
+    "COLUMN_PREFIX_NAMES", "DECISION_FIELD_NAMES", "DECISION_OPTION_NAMES",
     "DECISION_TYPE_FIELD_NAMES", "DECISION_TYPE_NAMES", "EFFECT_UNIT_NAMES",
     "EVALUATION_COLUMN_NAMES", "EVALUATION_TITLES", "GROUP_STABILITY_NAMES",
     "ITEM_COLUMN_NAMES",
     "METHOD_NAMES", "RETIRED_METHODS", "UPLIFT_LEARNER_NAMES",
-    "UPLIFT_OUTCOME_NAMES", "decision_field_name", "evaluation_kind",
+    "UPLIFT_OUTCOME_NAMES", "decision_field_name",
+    "evaluation_column_name", "evaluation_kind",
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASED_COLUMN_MODEL_EXAMPLES",
     "BASELINE_TYPES",
     "COLUMN_MODEL_EXAMPLES", "COORDINATE_FRAME_NAMES", "COORDINATE_FRAMES",
@@ -111,14 +112,16 @@ __all__ = [
     "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED",
     "VERSION_EXCLUDED",
     "active_value", "add_part", "answer", "answer_version", "apply_group",
-    "apply_recipe", "apply_type", "attach_data", "chain_of", "check",
+    "apply_recipe", "apply_type", "array_model_example", "attach_data",
+    "chain_of", "check",
     "check_model_contract",
     "column_model_applies", "column_model_example", "conclusion_scope",
     "content_kind_of", "dataset_answer_version",
     "decision_sensitivity", "decision_text", "decision_threshold",
     "describe", "example_problem",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
-    "is_audio_target", "is_chained", "is_items_part", "is_own", "is_ready",
+    "is_array_target", "is_audio_target", "is_chained", "is_items_part",
+    "is_own", "is_ready",
     "is_segments_target", "is_text_target",
     "list_repository_problems",
     "load_problem",

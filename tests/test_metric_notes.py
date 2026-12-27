@@ -87,7 +87,7 @@ def test_shared_notes_cover_split_values():
     for item in METRICS:
         notes.setdefault(item["value"], set()).add(item["note"])
     split = {value for value, texts in notes.items() if len(texts) > 1}
-    assert split == set(METRIC_SHARED_NOTES) == {"loss"}
+    assert split == set(METRIC_SHARED_NOTES) == {"loss", "rmse"}
     for note in METRIC_SHARED_NOTES.values():
         assert note.endswith("。")
 
@@ -184,8 +184,8 @@ def test_chained_problem_does_not_pick_part():
 INFERENCE_ONLY = ("ndcg_at_k",)
 
 # 雛形が better を持たない判定の表にだけ参考として書く指標 (文の出力の部品の
-# WER)
-TRIVIAL_ONLY = ("wer",)
+# WER と, 数値の配列の部品の相対 L2 誤差)
+TRIVIAL_ONLY = ("wer", "relative_l2")
 
 
 def test_extra_better_matches_skeletons() -> None:
