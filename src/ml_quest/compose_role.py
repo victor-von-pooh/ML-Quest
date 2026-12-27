@@ -142,12 +142,16 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
     """
     式とモデルが使う, データの名前を返す関数
 
+    画面は, 欄を書いている途中の問題にもデータが要るかを聞く. 直す所のある
+    式で止めると, 答えを保存した問題を画面で開けなくなるので, 読めない式は
+    飛ばす (直す所を伝えるのは compose_faults)
+
     Parameters
     ----------
     problem: dict
         問題の設定
     reading: Reading
-        読んだ行 (直す所の無いもの)
+        読んだ行 (直す所があってもよい)
 
     Returns
     ----------
@@ -159,9 +163,11 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
              for port in network.get(part, {}).values()
              for key in ("source", "like")}
     for text in formula_texts(reading):
-        found |= set(formula_names(parse_formula(
-            text, reading.models, mixed=True
-        )))
+        try:
+            tree = parse_formula(text, reading.models, mixed=True)
+        except FormulaError:
+            continue
+        found |= set(formula_names(tree))
     names = [name for name in data_shapes(problem) if name in found]
 
     return names
@@ -180,7 +186,7 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
     problem: dict
         問題の設定
     reading: Reading
-        読んだ行 (直す所の無いもの)
+        読んだ行 (直す所があってもよい)
 
     Returns
     ----------

@@ -43,7 +43,8 @@ SINGLE = ("chamfer", "mse", "mae", "huber", "ce", "bce", "kl", "gauss_kl",
 class Shapes:
     def __init__(
         self, reading: Reading, data: Mapping[str, Optional[list]],
-        place: Optional[str] = None
+        place: Optional[str] = None,
+        held: Optional[Mapping[str, Sizes]] = None
     ):
         # 読んだ行と, データの名前から 1 件の形を保存
         self.reading = reading
@@ -61,8 +62,10 @@ class Shapes:
             reading.models, {**settled, **reading.values}, reading.loops
         )
 
-        # 求めた大きさと, 求めている途中の名前を保存
-        self.found: dict[str, Sizes] = {}
+        # 求めた大きさと, 求めている途中の名前を保存. 外側の繰り返しの状態
+        # (held) は, その 1 回分の値に決まっている
+        self.held = dict(held or {})
+        self.found: dict[str, Sizes] = dict(self.held)
         self.busy: set[str] = set()
 
     def named(self, name: str) -> Sizes:
@@ -124,14 +127,38 @@ class Shapes:
         elif name in self.book.owners:
             loop = self.book.owners[name]
             sizes = self.state(name) if self.place in (None, loop.name) else (
-                history_sizes(loop, Shapes(reading, self.data, loop.name)
-                              .named(name))
+                history_sizes(loop, Shapes(
+                    reading, self.data, loop.name, self.settled()
+                ).named(name))
             )
         elif name in reading.outputs or name in reading.models:
             owner = reading.outputs.get(name, name)
             given = [self.named(item) for item in
                      reading.models[owner].get("inputs") or []]
             sizes = self.output(owner, name if name != owner else None, given)
+
+        return sizes
+
+    def settled(self) -> dict[str, Sizes]:
+        """
+        内側の繰り返しを計算するときに, 決まっている状態の大きさを返す関数
+
+        互いの値を使う 2 つの繰り返しを, 終わりなくたどらないために渡す
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        sizes: dict[str, Sizes]
+            今の繰り返しと, その外側の繰り返しの状態の, 1 回分の大きさ
+        """
+        sizes = {
+            name: self.found[name] for name, loop in self.book.owners.items()
+            if name in self.found and (loop.name == self.place
+                                       or name in self.held)
+        }
 
         return sizes
 
