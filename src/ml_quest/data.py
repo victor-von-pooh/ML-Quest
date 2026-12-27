@@ -26,7 +26,7 @@ from ml_quest.materials import image_columns
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, data_location,
-    demonstration_answers, fill_demonstrations, get_value, reading_options,
+    fill_demonstrations, forget_demonstrations, get_value, reading_options,
     set_value, skips_payoff, upgrade_problem
 )
 from ml_quest.questions import (
@@ -1213,6 +1213,9 @@ def attach_data(
     # 場所と読み方と列の名前 (写したなら元の場所も. 時刻の間隔も)
     updated = answer(problem, "data.source", str(copied or location))
     reset_export_dirs(problem, updated)
+    record = demonstration_record(import_eda(), data)
+    if record is None:
+        forget_demonstrations(updated)
     origin = None
     if copied == location:
         same = str(location) == get_value(problem, "data.source")
@@ -1233,10 +1236,9 @@ def attach_data(
     updated = answer(updated, "information.columns", columns)
 
     # 実演の記録から決まる答え
-    record = demonstration_record(import_eda(), data)
     if record is not None:
         set_value(updated, "data.demonstrations", record)
-        fill_demonstrations(updated, demonstration_answers(problem))
+        fill_demonstrations(updated, problem)
 
     return updated
 

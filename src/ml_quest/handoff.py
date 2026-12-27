@@ -6,7 +6,8 @@ from typing import Any, Optional, Union
 
 from ml_quest.apply import decision_threshold
 from ml_quest.check import (
-    GUARD_NAMES, check, check_parts, env_id_of, guard_numbers,
+    GUARD_NAMES, check, check_parts, env_id_of, grouped_column,
+    guard_numbers,
     is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part,
     is_items_part, is_policy_part, is_price_part, is_rank_part,
@@ -2533,9 +2534,10 @@ def drop_columns(problem: dict) -> list[str]:
     ため (比べる相手としてだけ使う). ユーザーが予測の時点で分かる列に
     入れた場合は落とさない (確認が注意を出す). 分かる列を答えたときは,
     使ってよいか決めていない列も落とす (分かる列は学習に使ってよい列
-    なので, それ以外を使うと答えが漏れうるため. 相手をまとめる列も, 落と
-    しても ML-EDA が元の表の値で分割するので残さない). 画像, 文, 音声,
-    点群のファイルの読み込みでは, ファイル一覧の ID のような列
+    なので, それ以外を使うと答えが漏れうるため). 相手をまとめる列は, 相手
+    ごとに分けるなら落とす (落としても ML-EDA が元の表の値で分割する). 時刻
+    の順で分けるなら, 店の違いのような手がかりになるので残す. 画像, 文,
+    音声, 点群のファイルの読み込みでは, ファイル一覧の ID のような列
     (FILE_ID_COLUMNS) も落とす (使ってはいけない列を問わないため. 予測の
     時点で分かる列も問わないので, 分かる列の答えに関わらず落とす).
     数値の配列では, ファイルの場所は学習に使われず, 1 件ごとの誤差の表が件の
@@ -2562,7 +2564,10 @@ def drop_columns(problem: dict) -> list[str]:
             and current.get("column") not in known):
         names = names + [current.get("column")]
     if known:
-        names = names + undecided_columns(problem)
+        group = value(problem, f"{PART}.group_column")
+        apart = grouped_column(problem)
+        names = names + [name for name in undecided_columns(problem)
+                         if name == apart or name != group]
     loader = get_value(problem, "data.loader")
     if isinstance(loader, str) and loader in CONTENT_LOADERS and (
         CONTENT_LOADERS[loader] != ARRAY_KIND

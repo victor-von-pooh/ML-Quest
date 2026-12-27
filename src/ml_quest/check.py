@@ -21,10 +21,11 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
-    LEGACY_KEYS, PART_SETTLED, PART_TYPE,
+    LEGACY_KEYS, PART_SETTLED, PART_TYPE, action_columns,
     active_value, applies, choice_fits, closed, content_kind_of,
-    follows_demonstrations, form_answers, form_values, get_value,
-    input_fits, input_kind_of, is_answered, is_part_item, lacking_needs,
+    demonstrations_of, follows_demonstrations, form_answers, form_values,
+    get_value, input_fits, input_kind_of, is_answered, is_part_item,
+    lacking_needs, left_actions,
     metric_range, metric_recorded, role_name, unused_answers,
     upgrade_problem, used_value,
     version_message, worded
@@ -672,6 +673,15 @@ def check_form(problem: dict) -> list[dict]:
             "課題が成功するとは限りません。成功した割合は、実機かシミュレータ"
             "で動かして数えてください"
         ))
+    left = left_actions(problem)
+    if left:
+        found.append(finding(
+            "warning", f"{PART}.target.extra",
+            f"正解から外した行動があります ({'、'.join(left)})。学習はできます"
+            "が、予測を、歩ごとの行動の配列では受け取れなくなります。いつも同じ"
+            "値の行動 (動かさない軸) があっても学習は進むので、外さなくても"
+            "構いません"
+        ))
 
     return found
 
@@ -1242,6 +1252,31 @@ GROUP_LEARNED = (
 )
 
 
+def grouped_column(problem: dict) -> Optional[str]:
+    """
+    相手ごとに分けるときの, 相手をまとめる列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は part_problem で取り出した段)
+
+    Returns
+    ----------
+    group: Optional[str]
+        列の名前 (答えていないか, 時刻の順で分けるなら None. 時刻の順なら,
+        店の違いのように, 同じ相手の先の値を当てる手がかりにできる)
+    """
+    timed = active_value(problem, f"{PART}.task") == "forecasting" or (
+        active_value(problem, f"{PART}.split_time_column")
+    )
+    group = None if timed else (
+        active_value(problem, f"{PART}.group_column") or None
+    )
+
+    return group
+
+
 def undecided_columns(problem: dict) -> list[str]:
     """
     予測の時点で使ってよいか決めていない列を返す関数
@@ -1321,22 +1356,24 @@ def check_information(problem: dict) -> list[dict]:
             "入れてください"
         ))
 
-    # 相手ごとに分けるのに, 相手をまとめる列を学習にも使う (時刻の順で分ける
-    # なら, 同じ相手の先の期間を当てるのに使えるので伝えない)
-    group = active_value(problem, f"{PART}.group_column")
-    timed = active_value(problem, f"{PART}.task") == "forecasting" or (
-        active_value(problem, f"{PART}.split_time_column")
-    )
-    if group and group in known and not timed:
+    # 相手ごとに分けるのに, 相手をまとめる列を学習にも使う
+    group = grouped_column(problem)
+    if group and group in known:
         found.append(finding(
             "warning", "information.known",
             f"{group} は分割に使う列 (同じ相手の行をまとめる列) ですが、予測の"
             f"時点で分かる列にも入っています。{GROUP_LEARNED}分かる列から"
-            "外してください (外しても分割には使えます)"
+            "外して、使ってはいけない列に入れてください (入れても分割には"
+            "使えます)"
         ))
 
-    # 決めていない列 (目的, まとめて予測する, 時刻, 系列の列は除く)
-    undecided = undecided_columns(problem)
+    # 決めていない列 (目的, まとめて予測する, 時刻, 系列の列は除く. 相手ごと
+    # に分ける列と, 実演をまねる課題で正解から外した行動は, 学習に使わないと
+    # 決まっている)
+    settled = {group, *(action_columns(demonstrations_of(problem))
+                        if follows_demonstrations(problem) else ())}
+    undecided = [name for name in undecided_columns(problem)
+                 if name not in settled]
     if undecided and known:
         found.append(finding(
             "warning", "information.known",

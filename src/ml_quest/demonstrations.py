@@ -9,7 +9,7 @@ import copy
 from typing import Any, Optional
 
 from ml_quest.problem import (
-    active_value, demonstrations_of, follows_demonstrations
+    active_value, demonstrations_of, follows_demonstrations, left_actions
 )
 from ml_quest.questions import PART
 from ml_quest.recipe_columns import (
@@ -238,7 +238,8 @@ def action_lines(problem: dict) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        行 (全ての歩の行動を正解にした課題でなければ, 配列に戻せないので空)
+        行 (実演の記録の行動を正解にする課題でなければ空. 正解から外した行動
+        があれば, 配列に戻せないことを書く)
     """
     recipe = drafted_recipe(problem)
     if recipe is None:
@@ -246,6 +247,11 @@ def action_lines(problem: dict) -> list[str]:
     record = demonstrations_of(problem)
     learned = recipe.get("targets") or [recipe["target"]]
     steps, names = record["action"]["steps"], record["action"]["names"]
+    left = ", ".join(f"`{name}`" for name in left_actions(problem))
+    if left:
+        return ["    - 予測は行動の列ごとに 1 列で出る. 正解から外した行動 "
+                f"({left}) があるので, 歩ごとの行動の配列 (`ml_inference` の "
+                "`actions_of`) では受け取れない"]
     lines = [
         "    - 予測は行動の列ごとに 1 列で出る. `ml_inference` の "
         "`actions_of` に推論パッケージと `predict` の結果を渡すと, (件数, "
@@ -280,9 +286,10 @@ def demonstration_lines(problem: dict) -> list[str]:
              else "その時刻の")
     lines = [
         f"    - 1 行が実演の 1 時刻. 正解は{ahead}行動 ({names})"
-        + (". 1 度に出す歩数は, 読み込みの設定 `chunk` で選ぶ. まとめると良く"
-           "なるとは限らないので, 歩数を変えて, 動かしたときの成功で比べる"
-           if steps > 1 else ""),
+        + ("" if steps > 1 else ". 何歩か先までまとめて出すこともできる")
+        + ". 1 度に出す歩数は, データの読み込みの設定 `chunk` で選ぶ (変えたら"
+        "データを入れ直す). まとめて出すと続く動きがばらばらになりにくいが, "
+        "良くなるとは限らないので, 動かしたときの成功で比べる",
         "    - 分割は実演ごと (同じ実演の時刻は隣どうしでほとんど同じなので, "
         "行ごとに分けると評価が実際より良く出る)"
     ]

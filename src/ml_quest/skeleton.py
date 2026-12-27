@@ -6565,9 +6565,10 @@ def column_lines(data: dict, used: set[str]) -> list[str]:
         lines.append("    - 学習に使ってよい列 (予測の時点で分かる列): "
                      + ", ".join(f"`{name}`" for name in data["known"]))
     drop = [name for name in data["drop"] if name not in used]
+    split = ", 分割にだけ使う列" if data.get("group_column") in drop else ""
     if drop:
         lines.append("    - 学習に使わない列 (予測の時点で分からない列と, "
-                     "使ってはいけない列): "
+                     f"使ってはいけない列{split}): "
                      + ", ".join(f"`{name}`" for name in drop))
 
     return lines

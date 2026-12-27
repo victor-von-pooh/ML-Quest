@@ -20,6 +20,7 @@ from ml_quest import (
 from ml_quest.form import IMITATION_CAUTION, IMITATION_NAME
 from ml_quest.materials import added_materials
 from ml_quest.questions import DEMONSTRATION_LOADER
+from ml_quest.support import AHEAD_HINT
 
 from test_materials import TRAINING, joined_spec, trained_run
 
@@ -206,7 +207,8 @@ def action_names(steps: int) -> list[str]:
 def test_robot_answers_are_ready(materials: list[str]) -> None:
     """
     ロボットの課題として自然に答えると, 「実演をまねる」の雛形に決まる.
-    評価の値が良くても成功は分からないことと, 記録の入れ方を伝える
+    評価の値が良くても成功は分からないことと, 記録の入れ方と, 1 度に出す歩数の
+    選び方を伝える
 
     Parameters
     ----------
@@ -224,6 +226,7 @@ def test_robot_answers_are_ready(materials: list[str]) -> None:
     assert f"「{IMITATION_NAME}」" in support["text"]
     assert IMITATION_CAUTION in support["text"]
     assert any("LeRobot" in text for text in support["next"])
+    assert AHEAD_HINT in support["next"]
     assert any(item["level"] == "info"
                and item["id"] == f"{PART}.evaluation.metric"
                and "成功するとは限りません" in item["message"]
@@ -349,7 +352,7 @@ def test_chosen_columns_reach_recipe(tmp_path: Path) -> None:
 def test_step_count_can_change(tmp_path: Path) -> None:
     """
     まとめる歩数を変えて記録を入れ直すと, 正解の列だけが替わり, 自分で決めた
-    使う列は残る. 表のデータに替えると, 記録の分は消える
+    使う列は残る. 1 歩だけのときは, まとめて出す方法を画面と README で伝える
 
     Parameters
     ----------
@@ -369,12 +372,109 @@ def test_step_count_can_change(tmp_path: Path) -> None:
                 *get_value(problem, f"{PART}.target.extra")] == (
                     action_names(steps))
         assert get_value(problem, "information.known") == ["state_x"]
+        told = AHEAD_HINT in form_support(problem)["next"]
+        assert told == (steps == 1)
 
+    problem = finished(problem)
+    make_project(problem, tmp_path / "project")
+    readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
+    assert "何歩か先までまとめて出すこともできる" in readme
+    assert "読み込みの設定 `chunk` で選ぶ" in readme
+
+
+@pytest.mark.parametrize("cameras, unused", [
+    (("top",), True), (("top",), False), ((), True), ((), False),
+])
+def test_left_axis_stays_left(
+    tmp_path: Path, cameras: tuple, unused: bool
+) -> None:
+    """
+    動かさない軸を正解から外すと, 行動の配列で受け取れないことを伝える. 歩数を
+    変えて入れ直すと, 残した軸だけを新しい歩数の全てに広げ, 使わない列に入れた
+    軸は使わないまま. 外した軸を使ってよいかは尋ねない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    cameras: tuple
+        カメラの名前
+    unused: bool
+        外した軸を, 使ってはいけない列にも入れるか
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records", cameras)
+    materials = ["image", "series", "text"] if cameras else ["trajectory"]
+    problem = finished(robot_problem(materials, records))
+    forbidden = get_value(problem, "information.forbidden")
+    for steps in (2, 5, 3, 1):
+        if steps != 2:
+            problem = attach_data(problem, records, options={"chunk": steps})
+        else:
+            problem = answer(problem, f"{PART}.target.extra", [
+                name for name in action_names(2)[1:] if "tilt" not in name
+            ])
+            problem = answer(problem, "information.forbidden", [
+                *forbidden, "action_0_tilt", "action_1_tilt"
+            ]) if unused else problem
+        kept = [name for name in action_names(steps) if "tilt" not in name]
+        left = set(action_names(steps)) - set(kept) if unused else set()
+        recipe = recipe_from(problem)["recipe"]
+        assert recipe["targets"] == kept
+        assert set(get_value(problem, "information.forbidden")) == {
+            *forbidden, *left
+        }
+        result = apply_recipe(problem, recipe)
+        assert (result["conflicts"], result["choices"]) == ([], [])
+        told = [item for item in check(problem) if item["level"] != "info"]
+        assert [item["id"] for item in told] == [f"{PART}.target.extra"]
+        assert "(tilt)" in told[0]["message"]
+        assert "外さなくても" in told[0]["message"]
+
+    # 書き出したプロジェクトでも伝える
+    make_project(problem, tmp_path / "project")
+    readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
+    assert "正解から外した行動 (`tilt`)" in readme
+    assert "では受け取れない" in readme
+
+
+@pytest.mark.parametrize("known", [None, ["state_x"]])
+def test_other_data_forgets_records(
+    tmp_path: Path, known: Optional[list[str]]
+) -> None:
+    """
+    実演の記録を別のデータに替えると, 記録が自動で入れた答えは消え, 使う人が
+    変えた答えだけが残る. 場所だけを答え直しても同じ
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    known: Optional[list[str]]
+        使う人が決めた, 予測の時点で分かる列 (None なら自動のまま)
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records")
+    problem = robot_problem(["trajectory"], records)
+    if known:
+        problem = answer(problem, "information.known", known)
     table = tmp_path / "table.csv"
     pd.DataFrame({"x": [1.0, 2.0], "dx": [0.1, 0.2]}).to_csv(table,
                                                              index=False)
-    assert get_value(attach_data(problem, table),
-                     "data.demonstrations") is None
+    for changed in (attach_data(problem, table),
+                    answer(problem, "data.source", str(table))):
+        for key in ("data.demonstrations", "information.forbidden",
+                    *(f"{PART}.{name}" for name in (
+                        "target.column", "target.extra", "group_column",
+                        "task"))):
+            assert not get_value(changed, key)
+        assert get_value(changed, "information.known") == known
 
 
 @pytest.mark.parametrize("known, dropped", [
@@ -385,7 +485,8 @@ def test_split_column_is_not_learned(
 ) -> None:
     """
     ロボットでない表の課題でも, 分割に使う列は下書きで学習に入れない. 使う
-    列に入れたときと, レシピで使ったときは, 外すように伝えて外せる
+    列に入れたときと, レシピで使ったときは, 外すように伝えて外せる. 伝えた
+    とおりに直すと, ほかの注意は出ない
 
     Parameters
     ----------
@@ -413,7 +514,13 @@ def test_split_column_is_not_learned(
             if item["id"] == "information.known"
             and "分割に使う列" in item["message"]]
     assert bool(told) == ("member" in known)
-    assert all("外してください" in text for text in told)
+    assert all("使ってはいけない列に入れてください" in text for text in told)
+    assert not [item for item in check(problem)
+                if "決めていません" in item["message"]]
+    moved = answer(problem, "information.known", ["x", "y"])
+    moved = answer(moved, "information.forbidden", ["member"])
+    assert not [item for item in check(moved)
+                if item["id"].startswith("information")]
 
     # レシピで使うと, 削除を先に勧める. 削除しても分割の列は残る
     recipe = recipe_from(problem)["recipe"]
@@ -430,6 +537,42 @@ def test_split_column_is_not_learned(
         assert recipe["steps"][-1] == {"op": "drop_columns",
                                        "columns": ["member"]}
         assert apply_recipe(fixed, recipe)["choices"] == []
+
+
+def test_group_is_a_clue_in_time_order() -> None:
+    """
+    時刻の順で分ける課題では, 店の番号のような相手をまとめる列は当てる手がかり
+    になるので, 下書きで落とさず, 学習に使うかも尋ねない
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    problem = answer(new_problem("値の予測"), "issue.kind", "build")
+    problem = answer(problem, "ml.use", True)
+    for key, value in {
+        ROLE: "predict", f"{PART}.target.kind": "column",
+        "information.columns": ["x", "day", "store", "amount"],
+        f"{PART}.target.column": "amount", f"{PART}.task": "regression",
+        "information.known": ["x"], f"{PART}.group_column": "store",
+        f"{PART}.split_time_column": "day",
+    }.items():
+        problem = answer(problem, key, value)
+    problem = finished(problem)
+    assert "store" not in handoff(problem)["data"]["drop"]
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["split"]["method"] == "time"
+    assert "store" not in [name for step in recipe["steps"]
+                           if step["op"] == "drop_columns"
+                           for name in step["columns"]]
+    assert apply_recipe(problem, recipe)["choices"] == []
+    known = answer(problem, "information.known", ["x", "store"])
+    assert not [item for item in check(known)
+                if item["id"] == "information.known"]
 
 
 @pytest.mark.parametrize("cameras, materials", [

@@ -2285,8 +2285,8 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     ]
 
     # 分かる列を答えたのに決めていない列を使う (下書きは落とすので, 使う
-    # なら分かる列に移す). 相手ごとに分けるなら, 相手をまとめる列は削除を先に
-    # 勧める
+    # なら分かる列に移す). 相手をまとめる列は, 相手ごとに分けるなら削除を先に
+    # 勧め, 時刻の順で分けるなら, 手がかりになるので尋ねない
     split = recipe.get("split") or {}
     method, written = split.get("method"), split.get("column") or None
     group = active_value(problem, f"{PART}.group_column")
@@ -2302,7 +2302,8 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
              "message": f"{name} は予測の時点で使ってよいか決めていない列"
                         "ですが、レシピで使っています。分かる列に移しますか、"
                         "レシピで削除しますか"}
-            for name in undecided_columns(problem) if name not in unused
+            for name in undecided_columns(problem)
+            if name not in unused and (name in grouping or name != group)
         ]
 
     # 決める時点で分からない期の値と, 時系列の分割

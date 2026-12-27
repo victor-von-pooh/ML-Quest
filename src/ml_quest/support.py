@@ -17,7 +17,7 @@ from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
-    KEEPS_KEY, active_value, content_kind_of, count_values,
+    KEEPS_KEY, active_value, content_kind_of, count_values, demonstrations_of,
     follows_demonstrations, form_answers, get_value, is_answered,
     picks_behavior
 )
@@ -28,6 +28,14 @@ from ml_quest.verdict import spaced
 RECORDED_HINT = (
     "ロボットの実演の記録を LeRobot の形のフォルダで入れると、正解にする"
     "行動、学習に使う列、レシピに足す材料、実演ごとの分割が自動で決まります。"
+)
+
+# 1 度に出す行動が 1 歩分のときに伝える, まとめて出す方法
+AHEAD_HINT = (
+    "何も指定しなければ、1 度に出す行動は 1 歩分です。何歩か先までまとめて出す"
+    "こともでき、歩数はデータの読み込みの設定 chunk で選びます。まとめて出すと"
+    "続く動きがばらばらになりにくいですが、良くなるとは限らないので、動かした"
+    "ときの成功で比べてください。"
 )
 
 # 雛形の役割の問いの識別子
@@ -1599,6 +1607,30 @@ def own_sentence(own: dict) -> str:
     return sentence
 
 
+def recorded_steps(problem: dict) -> list[str]:
+    """
+    実演をまねる課題の, 記録の入れ方と, まとめて出す歩数の選び方の文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び (2 歩以上をまとめて出す記録か, 実演の記録でないデータ
+        を入れていれば空)
+    """
+    action = demonstrations_of(problem).get("action") or {}
+    if not get_value(problem, "data.source"):
+        sentences = [RECORDED_HINT, AHEAD_HINT]
+    else:
+        sentences = [AHEAD_HINT] if action.get("steps") == 1 else []
+
+    return sentences
+
+
 def next_sentences(
     problem: dict, status: str, answers: dict, rows: list[dict],
     needs: list[dict], stages: list[dict]
@@ -1644,10 +1676,8 @@ def next_sentences(
         sentences += stage_steps(problem, answers, stages, needs)
     elif status == "ready":
         sentences += output_choice(problem, answers, rows)
-        if follows_demonstrations(problem) and not get_value(
-            problem, "data.source"
-        ):
-            sentences.append(RECORDED_HINT)
+        if follows_demonstrations(problem):
+            sentences += recorded_steps(problem)
         # 部品を組み立てる雛形は, 入れたデータの中身を見て書き出す
         needed = any(row["skeleton"] == "assembly" for row in rows)
         sentences.append(("データを入れて、" if needed else "")
