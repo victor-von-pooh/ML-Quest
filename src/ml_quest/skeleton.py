@@ -5191,7 +5191,7 @@ def training_script(
     payoffs = (payoff_columns(inference["decision"]) if task ==
                "classification" and data_file is not None and kind is None
                else None)
-    reads = bool(compare) or payoffs is not None
+    reads = "compare_baseline" in compare or payoffs is not None
 
     # 頭 (分類と, 比べるときと損得の列を読むときだけ pandas と元のデータの
     # 読み込み. 量の損の差の表は numpy と ML-Inference の量の決め方, 損得の列の

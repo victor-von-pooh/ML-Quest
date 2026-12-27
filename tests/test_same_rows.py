@@ -1,3 +1,4 @@
+import ast
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -214,6 +215,50 @@ def judged(
     found = (read_verdict(run), tables)
 
     return found
+
+
+@pytest.mark.parametrize("name, reads", [
+    ("図形の写真の仕分け (自前の学習)", False), ("総菜を作る量", False),
+    ("解約の引き止め", False), ("表", True),
+])
+def test_imports_for_rows(tmp_path: Path, name: str, reads: bool) -> None:
+    """
+    元のデータの行と比べる課題の学習のスクリプトだけが, 手順をかけ直す関数を
+    読み込み, どの課題でも使わない名前を読み込まないことを確かめる関数
+    (データのある問題は, ML-EDA が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        例題の名前 (「表」は, データのある会員の表の問題)
+    reads: bool
+        元のデータの行と比べる課題か
+
+    Returns
+    ----------
+    None
+    """
+    if reads:
+        pytest.importorskip("ml_eda")
+        write_orders(tmp_path)
+        problem = order_problem(tmp_path, "classification")
+    else:
+        problem = example_problem(name)
+    make_project(problem, tmp_path / "project", accept_errors=True)
+    tree = ast.parse((tmp_path / "project" / "train.py").read_text(
+        encoding="utf-8"
+    ))
+    imported = {
+        (alias.asname or alias.name).split(".")[0]
+        for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+
+    assert imported <= used
+    assert ("prepare" in imported) is reads
 
 
 @pytest.mark.parametrize("task", ["classification", "regression"])
