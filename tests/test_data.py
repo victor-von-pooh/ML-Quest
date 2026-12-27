@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -8,7 +9,9 @@ import pytest
 from ml_quest import (
     answer, attach_data, check, get_value, handoff, inspect_data, new_problem
 )
+from ml_quest.data import matched_value
 from ml_quest.examples import example_problem
+from ml_quest.skeleton import POSITIVE_READING
 from test_items_skeleton import kind_problem
 
 
@@ -252,11 +255,58 @@ def test_classification_values(tmp_path: Path) -> None:
     assert not any(f["id"] == "ml.parts.0.positive"
                    for f in inspect_data(right)["findings"])
     wrong = answer(problem, "ml.parts.0.positive", "解約")
-    assert any(f["id"] == "ml.parts.0.positive"
-               for f in inspect_data(wrong)["findings"])
+    told = [f["message"] for f in inspect_data(wrong)["findings"]
+            if f["id"] == "ml.parts.0.positive"]
+    assert len(told) == 1
+    assert "学習を始めるときに止まります。値の中から選び直して" in told[0]
 
     # データの問いは確認 (check) の足りない答えにはならない (任意)
     assert not any(f["id"] == "data.source" for f in check(problem))
+
+
+@pytest.mark.parametrize("answered, values, found", [
+    ("1", ["1", "2"], "1"), ("1.0", ["1", "2"], "1"),
+    ("01", ["1", "2"], "1"), ("0.50", ["0.5", "1"], "0.5"),
+    ("-1", ["-1.0", "1"], "-1.0"), ("0", ["0.0", "1.0"], "0.0"),
+    # 01 と 1 が別の番号かもしれない値
+    ("1", ["01", "02"], None), ("01", ["01", "02"], "01"),
+    ("1.0", ["01", "02"], None), ("01", ["1", "02"], None),
+    ("1", ["0", "0.5"], None),
+    ("1", ["１", "２"], "１"), ("１", ["１", "２"], "１"),
+    ("２", ["1", "2"], "2"), ("1", ["1", "１"], "1"), ("²", ["2"], None),
+    # 1 つに決まらないか, 数でない答え
+    ("1.00", ["1", "1.0"], None), ("yes", ["Yes", "No"], None),
+    ("1", ["True", "False"], None), ("解約", ["解約", "継続"], "解約"),
+])
+def test_matched_value(
+    answered: str, values: list[str], found: Optional[str]
+) -> None:
+    """
+    当たりのクラスの答えと同じ値を選ぶ決まりが, 書き出す学習のスクリプトと
+    同じことを確かめる関数
+
+    Parameters
+    ----------
+    answered: str
+        当たりのクラスの答え
+    values: list[str]
+        目的の列の値
+    found: Optional[str]
+        選ぶ値 (無いか, 1 つに決まらなければ None)
+
+    Returns
+    ----------
+    None
+    """
+    assert matched_value(answered, values) == found
+
+    # 書き出す学習のスクリプトの関数だけを読む
+    start, stop = "def number_text(", "def target_specs("
+    code = POSITIVE_READING[POSITIVE_READING.index(start):
+                            POSITIVE_READING.index(stop)]
+    names = {"Optional": Optional}
+    exec(code, names)
+    assert names["matched_name"](answered, values) == found
 
 
 def test_few_items_counted(tmp_path: Path) -> None:

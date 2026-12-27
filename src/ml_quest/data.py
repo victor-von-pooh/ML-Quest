@@ -1672,11 +1672,14 @@ def data_findings(
         ))
     elif target and positive:
         values = class_values(data.frame[target])
-        if label_text(number_or_text(positive)) not in values:
+        if matched_value(positive, values) is None:
             found.append(finding(
                 "warning", f"{PART}.positive",
                 f"当たりのクラス {positive} が目的変数 {target} の値に"
-                f"ありません (値: {'、'.join(values[:10])})。"
+                f"ありません (値: {'、'.join(values[:10])})。このままでは、"
+                "学習を始めるときに止まります。値の中から選び直してください "
+                "(前処理の「条件で列を作る」で付ける名前なら、このままで"
+                "構いません)。"
             ))
         guess = (profiled.get("target") or {}).get("task")
         task = active_value(problem, f"{PART}.task")
@@ -1732,9 +1735,74 @@ def data_findings(
     return found
 
 
+def number_text(name: str) -> Optional[str]:
+    """
+    数の文字を, 同じ数なら同じになる文字にする関数
+
+    Parameters
+    ----------
+    name: str
+        値の文字
+
+    Returns
+    ----------
+    text: Optional[str]
+        小数の終わりの 0 を除いた, 半角の数字の文字 (1.0 は 1. 01 は番号
+        かもしれないので 01 のまま). 数でなければ None
+    """
+    digits = "".join(str(int(letter)) if letter.isdecimal() else letter
+                     for letter in name.strip())
+    whole, _, rest = digits.partition(".")
+    if not (whole.lstrip("+-") + rest).isdecimal():
+        return None
+    rest = rest.rstrip("0")
+    text = f"{whole}.{rest}" if rest else whole
+
+    return text
+
+
+def matched_value(answer: Any, values: list[str]) -> Optional[str]:
+    """
+    当たりのクラスの答えと同じ値を, 目的の列の値から選ぶ関数
+
+    学習のスクリプトの matched_name と同じ決まり (同じ文字が無ければ, 数と
+    して同じもの (1 と 1.0, 全角の数字). 01 と 1 は, 値に 0 で始まる番号が
+    無いときだけ同じ)
+
+    Parameters
+    ----------
+    answer: Any
+        当たりのクラスの答え
+    values: list[str]
+        目的の列の値 (class_values)
+
+    Returns
+    ----------
+    value: Optional[str]
+        選んだ値 (無いか, 1 つに決まらなければ None)
+    """
+    name = label_text(answer)
+    if name in values:
+        return name
+    number = number_text(name)
+    texts = [number]
+    if number is not None and not any(
+        value[:1] == "0" and value[1:2].isdigit() for value in values
+    ):
+        texts.append(number.lstrip("0") or "0")
+    for text in texts:
+        found = {value for value in values if text is not None
+                 and number_text(value) == text}
+        if len(found) == 1:
+            return found.pop()
+
+    return None
+
+
 def number_or_text(text: str) -> Any:
     """
-    文字列を, 数として読めれば数に, 読めなければそのまま返す関数
+    文字列を, 数として読めれば数に, 読めなければそのまま返す関数 (ML-Dashboard
+    が, 問題の答えと評価の表のクラスをそろえるのに使う)
 
     Parameters
     ----------
@@ -2022,11 +2090,14 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
             parts["excess"] = np.maximum(placed - y, 0)[keep]
             return parts
 
-        # 振り分け: 回したかの列と, 当たりか (読めない値は除く)
+        # 振り分け: 回したかの列と, 当たりか (読めない値は除く). 当たりの
+        # クラスが値に無いと, 当たりが 0 行の損になるので求めない
         flags = acted(frame[current["column"]])
-        hit = frame[target].map(label_text) == label_text(
-            number_or_text(str(positive))
-        )
+        value = matched_value(positive, class_values(frame[target]))
+        if value is None:
+            return {"reason": f"当たりのクラス {positive} が目的変数 {target} "
+                              "の値に無いので、今のやり方の損は求めません。"}
+        hit = frame[target].map(label_text) == value
         keep = (flags.notna() & frame[target].notna()).astype(bool)
         parts["flagged"] = flags.fillna(False).astype(bool)[keep]
         parts["hit"] = hit[keep]

@@ -104,12 +104,12 @@ def member_problem(root: Path, task: str, called: bool = False) -> dict:
     return problem
 
 
-def train_project(
-    problem: dict, project: Path, test: float, extra: list[str],
-    outputs: Optional[int] = None, encoded: bool = False
-) -> Path:
+def write_inputs(
+    problem: dict, project: Path, test: float,
+    outputs: Optional[int] = None, steps: tuple = ()
+) -> None:
     """
-    雛形を書き出し, データセットと全結合 1 層の定義を置いて学習する関数
+    雛形を書き出し, データセットと全結合 1 層の定義を置く関数
 
     Parameters
     ----------
@@ -119,18 +119,16 @@ def train_project(
         書き出す場所
     test: float
         テスト用の分割の割合 (0 ならテスト用の分割を作らない)
-    extra: list[str]
-        学習のスクリプトに渡す「項目=値」
     outputs: Optional[int] = None
         モデルの出力の大きさ (分布の雛形の水準の数. 省略はデータセットの
         出力の大きさ)
-    encoded: bool = False
-        目的の列を番号に変えてから学習するか
+    steps: tuple = ()
+        足す前処理の手順 (行の集計と先の値は, 値を学ぶ手順より前でなければ
+        ならないので先頭に, ほかは最後に足す)
 
     Returns
     ----------
-    run: Path
-        実験のディレクトリ
+    None
     """
     # 回帰は対象を選ぶ意思決定と合わないので, それでも書き出す指定
     eda = pytest.importorskip("ml_eda")
@@ -141,9 +139,12 @@ def train_project(
     recipe["steps"][0]["columns"] += [
         name for name in ("plan", "churned") if name != recipe["target"]
     ]
-    if encoded:
-        recipe["steps"].append({"op": "label_encode",
-                                "columns": [recipe["target"]]})
+    first = [dict(step) for step in steps
+             if step["op"] in ("aggregate_rows", "lead")]
+    recipe["steps"] = first + recipe["steps"] + [
+        dict(step) for step in steps if step["op"] not in
+        ("aggregate_rows", "lead")
+    ]
     load = start["load"]
     data = eda.load_data(load["path"], loader=load["loader"],
                          **(load["options"] or {}))
@@ -163,11 +164,63 @@ def train_project(
     Path(places["model_spec"]).write_text(yaml.safe_dump(spec),
                                           encoding="utf-8")
 
-    # 短い学習 (別のプロセスで)
+
+def run_training(
+    project: Path, extra: list[str]
+) -> "subprocess.CompletedProcess[str]":
+    """
+    学習のスクリプトを, 別のプロセスで動かす関数
+
+    Parameters
+    ----------
+    project: Path
+        write_inputs が書き出した場所
+    extra: list[str]
+        学習のスクリプトに渡す「項目=値」
+
+    Returns
+    ----------
+    done: subprocess.CompletedProcess[str]
+        終わったプロセス (終了の番号と出力)
+    """
     done = subprocess.run(
         [sys.executable, "train.py", "experiment.device=cpu", *extra],
         cwd=project, capture_output=True, text=True, timeout=600
     )
+
+    return done
+
+
+def train_project(
+    problem: dict, project: Path, test: float, extra: list[str],
+    outputs: Optional[int] = None, steps: tuple = ()
+) -> Path:
+    """
+    雛形を書き出し, データセットと全結合 1 層の定義を置いて学習する関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定
+    project: Path
+        書き出す場所
+    test: float
+        テスト用の分割の割合 (0 ならテスト用の分割を作らない)
+    extra: list[str]
+        学習のスクリプトに渡す「項目=値」
+    outputs: Optional[int] = None
+        モデルの出力の大きさ (分布の雛形の水準の数. 省略はデータセットの
+        出力の大きさ)
+    steps: tuple = ()
+        足す前処理の手順
+
+    Returns
+    ----------
+    run: Path
+        実験のディレクトリ
+    """
+    write_inputs(problem, project, test, outputs, steps)
+    done = run_training(project, extra)
     assert done.returncode == 0, done.stderr[-2000:]
     runs = sorted((project / "outputs").glob("*/*/*"))
     assert len(runs) == 1
@@ -488,15 +541,15 @@ def decoded(rows: list[dict]) -> list[dict]:
 
 @pytest.mark.parametrize("positive, written, threshold", [
     ("yes", '"yes"', "0.3125"), (None, "None", "None"),
-    ("1.0", '"1"', "0.3125"),
+    ("1.0", '"1.0"', "0.3125"), ("01", '"01"', "0.3125"),
 ])
 def test_outcomes_positive_written(
     tmp_path: Path, positive: object, written: str, threshold: str
 ) -> None:
     """
     分類の雛形が, 問題の当たりのクラスと損得から決めた境目を, 見逃しと空振り
-    の表のために書き込むことを確かめる関数 (答えていなければ None, 1.0 は
-    1. 対象を選ぶ型の境目は等しい確率で行動しない)
+    の表のために書き込むことを確かめる関数 (答えたままの文字で, 答えていな
+    ければ None. 対象を選ぶ型の境目は等しい確率で行動しない)
 
     Parameters
     ----------
@@ -527,7 +580,6 @@ def test_outcomes_positive_written(
     assert "THRESHOLD_INCLUSIVE = False\n" in script
     assert ("save_outcomes(experiment, split, pred, probability, y, "
             "dataset)") in script
-    assert "見逃しと空振りの表は書きません" in script
     assert "save_target_errors" not in script
     assert all(len(line) <= 79 for line in script.splitlines())
 

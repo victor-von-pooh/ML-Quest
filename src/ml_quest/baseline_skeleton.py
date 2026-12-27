@@ -706,30 +706,8 @@ def scores(
 '''
 
 # 分類: 元のデータの目的の値をクラスの番号にする部分 (元のデータの行を
-# そろえる部分 ALIGN に入れる)
+# そろえる部分 ALIGN に入れる. 前処理は POSITIVE_READING の関数でかける)
 CLASSIFICATION_TARGET = '''
-
-def label_text(value: object) -> str:
-    """
-    クラスの値を, 比べるための文字にする関数
-
-    Parameters
-    ----------
-    value: object
-        クラスの値
-
-    Returns
-    ----------
-    text: str
-        文字 (整数の値の小数は整数の形)
-    """
-    # 1.0 は 1 (numpy の小数も)
-    if isinstance(value, (float, np.floating)) and float(value).is_integer():
-        return str(int(value))
-    text = str(value)
-
-    return text
-
 
 def target_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     """
@@ -740,17 +718,20 @@ def target_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     frame: pd.DataFrame
         元のデータ
     dataset: Dataset
-        ML-EDA のデータセット (クラスの名前)
+        ML-EDA のデータセット (クラスの名前と前処理のレシピ)
 
     Returns
     ----------
     values: pd.Series
         クラスの番号 (クラスに無い値は欠損)
     """
-    # データに書いてある値の文字から番号
-    index = {name: number
-             for number, name in enumerate(written_names(dataset))}
-    values = frame[TARGET].map(label_text).map(index).astype("float64")
+    # データセットを書き出したときと同じ手順をかけた値から番号
+    index = {name: number for number, name in enumerate(
+        class_names(dataset.info["classes"])
+    )}
+    labels = applied(frame[TARGET].dropna(), target_specs(dataset)).dropna()
+    values = pd.Series(class_names(labels.tolist()), index=labels.index)
+    values = values.map(index).reindex(frame.index).astype("float64")
 
     return values
 '''
@@ -807,14 +788,14 @@ def current_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     Raises
     ----------
     ValueError
-        2 クラスでない場合と, 当たりのクラスがクラスに無い場合
+        2 クラスでない場合
     """
     # 2 クラスで, 当たりのクラスがあること
     hit = positive_number(dataset)
     if hit is None:
         raise ValueError(
             f"当たりのクラス {POSITIVE_CLASS} のある 2 クラスの分類だけ比べ"
-            f"ます (クラス: {written_names(dataset)})"
+            f"ます (クラス: {class_names(dataset.info['classes'])})"
         )
 
     # 行動したかから, 選んだクラス
