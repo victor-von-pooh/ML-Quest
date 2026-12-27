@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 from typing import Optional
@@ -8,7 +9,8 @@ from ml_quest import (
     summarize
 )
 from ml_quest.conclusion import (
-    BEATS_CURRENT, IDENTICAL, NOT_CHECKED, ONE_SIDED, REACHED, SET_MARGIN,
+    BEATS_CURRENT, BEHIND_CURRENT, IDENTICAL, MISSED, NOT_CHECKED, ONE_SIDED,
+    REACHED, SET_MARGIN, SIMPLE_ABSENT, SIMPLE_REACHED, SIMPLE_UNCHECKED,
     SIMPLE_UNSURE
 )
 from ml_quest.measurement import (
@@ -104,6 +106,28 @@ def around(center: float, count: int = 40) -> list[float]:
     values = [center + (0.5 if index % 2 else -0.5) for index in range(count)]
 
     return values
+
+
+def far_simple(result: dict) -> dict:
+    """
+    どの線にも届かない, 簡単なやり方の結果を作る関数
+
+    Parameters
+    ----------
+    result: dict
+        測った結果 (元は変えない)
+
+    Returns
+    ----------
+    simple: dict
+        主な項目の数だけを悪くした, 同じ評価の結果
+    """
+    simple = copy.deepcopy(result)
+    main = simple["metrics"][0]
+    worst = -1e9 if main["better"] == "higher" else 1e9
+    main.update(value=worst, low=worst, high=worst)
+
+    return simple
 
 
 def test_mean_interval() -> None:
@@ -215,8 +239,9 @@ def test_few_hits_are_not_certain() -> None:
     """
     few = result_of([1.0] * 5, "accuracy", "higher")
     many = result_of([1.0] * 100, "accuracy", "higher")
-    assert judge_usable(few, line=0.9).level == "unknown"
-    assert judge_usable(many, line=0.9).level == "good"
+    for result, level in ((few, "unknown"), (many, "good")):
+        answer = judge_usable(result, line=0.9, simple=far_simple(result))
+        assert answer.level == level
 
 
 @pytest.mark.parametrize("values, reason", [
@@ -335,7 +360,8 @@ def test_line_decides(line: float, level: str) -> None:
     ----------
     None
     """
-    answer = judge_usable(result_of(around(1.0)), line=line)
+    result = result_of(around(1.0))
+    answer = judge_usable(result, line=line, simple=far_simple(result))
     assert answer.level == level
     assert answer.label() == USABLE_NAMES[level]
     assert bool(answer.missing) == (level == "unknown")
@@ -354,8 +380,9 @@ def test_line_direction() -> None:
     None
     """
     result = result_of(around(10.0), "si_sdr", "higher")
-    assert judge_usable(result, line=5.0).level == "good"
-    assert judge_usable(result, line=15.0).level == "bad"
+    simple = far_simple(result)
+    assert judge_usable(result, line=5.0, simple=simple).level == "good"
+    assert judge_usable(result, line=15.0, simple=simple).level == "bad"
 
 
 def test_simple_way_reaches_line() -> None:
@@ -374,6 +401,82 @@ def test_simple_way_reaches_line() -> None:
     assert judge_usable(result, line=2.0, simple=simple).level == "unclear"
     simple = result_of(around(3.0))
     assert judge_usable(result, line=2.0, simple=simple).level == "good"
+
+
+def test_line_without_simple_way() -> None:
+    """
+    簡単なやり方を測れていなければ, 線に届いても条件付きにとどめ, その理由を
+    書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result = result_of(around(1.0))
+    answer = judge_usable(result, line=2.0)
+    assert (answer.level, answer.reasons) == (
+        "unclear", [REACHED, SIMPLE_UNCHECKED]
+    )
+
+    # 今のやり方があっても, 線で答えるので同じ
+    current = result_of([3.0 + index % 3 for index in range(40)])
+    assert judge_usable(result, line=2.0, current=current) == answer
+
+    # 線に届いていなければ, 簡単なやり方は関わらない
+    missed = judge_usable(result, line=0.2)
+    assert (missed.level, missed.reasons) == ("bad", [MISSED])
+    assert judge_usable(result, line=1.0).reasons == []
+
+
+def test_line_behind_current() -> None:
+    """
+    線に届いていて, 今のやり方のほうがはっきり良いときは, 答えを変えずに
+    限界に書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result = result_of(around(1.0))
+    ahead = result_of([0.2 + index % 3 * 0.1 for index in range(40)])
+    behind = result_of([3.0 + index % 3 for index in range(40)])
+    close = result_of([1.0 + (index % 4 < 2) * 0.1 for index in range(40)])
+    simple, near = far_simple(result), result_of(around(1.5))
+    for current, limits in (
+        (ahead, [BEHIND_CURRENT]), (behind, []), (close, []), (None, [])
+    ):
+        answer = judge_usable(result, 2.0, current, simple)
+        assert (answer.level, answer.limits) == ("good", limits)
+
+    # 条件付きの答えにも書き, 届いていない答えには書かない
+    for level, line, rival, limits in (
+        ("unclear", 2.0, None, [BEHIND_CURRENT]),
+        ("unclear", 2.0, near, [BEHIND_CURRENT]),
+        ("bad", 0.2, simple, []), ("unknown", 1.0, simple, []),
+    ):
+        answer = judge_usable(result, line, ahead, rival)
+        assert (answer.level, answer.limits) == (level, limits)
+    assert judge_usable(result, 2.0, ahead, near).reasons == [
+        REACHED, SIMPLE_REACHED
+    ]
+
+    # 大きいほど良い項目でも, 良い悪いを取り違えない
+    hits = [float(index % 10 != 0) for index in range(200)]
+    misses = [float(index % 10 > 3) for index in range(200)]
+    low, high = (result_of(values, "accuracy", "higher")
+                 for values in (misses, hits))
+    for model, current, limits in ((low, high, [BEHIND_CURRENT]),
+                                   (high, low, [])):
+        answer = judge_usable(model, 0.3, current, far_simple(model))
+        assert (answer.level, answer.limits) == ("good", limits)
 
 
 @pytest.mark.parametrize("rival, center, level", [
@@ -420,7 +523,8 @@ def test_guards() -> None:
     for line in (0.5, 1.0, 2.0):
         guards = [{"name": "mae", "better": "lower", "line": line}]
         result = result_of(around(1.0), guards=guards)
-        levels[line] = judge_usable(result, line=5.0).level
+        levels[line] = judge_usable(result, line=5.0,
+                                    simple=far_simple(result)).level
     assert levels == {0.5: "bad", 1.0: "unknown", 2.0: "good"}
 
 
@@ -473,7 +577,8 @@ def test_few_items_are_conditional(
     """
     limits = [few_text(count)] if level == "unclear" else []
     result = result_of(around(1.0, count), metric)
-    answer = judge_usable(result, line=50.0)
+    simple = far_simple(result)
+    answer = judge_usable(result, line=50.0, simple=simple)
     assert (answer.level, answer.limits) == (level, limits)
     assert answer.reasons == [REACHED]
 
@@ -481,7 +586,9 @@ def test_few_items_are_conditional(
     current = result_of([value + 9 + index % 3 for index, value
                          in enumerate(around(1.0, count))], metric)
     answer = judge_usable(result, current=current)
-    assert (answer.level, answer.limits) == (level, limits)
+    assert (answer.level, answer.limits) == (
+        level, [SIMPLE_ABSENT, *limits]
+    )
     assert answer.reasons == [BEATS_CURRENT]
 
 
@@ -527,9 +634,11 @@ def test_few_rates_are_unchanged() -> None:
     """
     hits = result_of([1.0] * 12, "accuracy", "higher")
     misses = result_of([0.0] * 12, "accuracy", "higher")
-    for answer in (judge_usable(hits, line=0.5),
-                   judge_usable(hits, current=misses)):
-        assert (answer.level, answer.limits) == ("good", [])
+    for answer, limits in (
+        (judge_usable(hits, line=0.5, simple=misses), []),
+        (judge_usable(hits, current=misses), [SIMPLE_ABSENT]),
+    ):
+        assert (answer.level, answer.limits) == ("good", limits)
     choice = judge_choice(hits, misses)
     assert (choice.answer, choice.limits) == ("first", [])
 
@@ -552,8 +661,9 @@ def test_few_groups_are_conditional() -> None:
         groups = [str(index // 2 % kinds) for index in range(120)]
         values = [value + index // 2 % kinds % 3
                   for index, value in enumerate(around(1.0, 120))]
-        answers[kinds] = judge_usable(result_of(values, groups=groups),
-                                      line=50.0)
+        result = result_of(values, groups=groups)
+        answers[kinds] = judge_usable(result, line=50.0,
+                                      simple=far_simple(result))
     assert (answers[30].level, answers[30].limits) == ("good", [])
     assert answers[12].level == "unclear"
     assert answers[12].limits == [
@@ -579,10 +689,12 @@ def test_few_common_items_are_conditional() -> None:
                          for index, value in enumerate(around(1.0))])
     current["items"] = current["items"][:20]
     answer = judge_usable(result, current=current)
-    assert (answer.level, answer.limits) == ("unclear", [few_text(20)])
+    assert (answer.level, answer.limits) == (
+        "unclear", [SIMPLE_ABSENT, few_text(20)]
+    )
 
     # 線と比べるなら, 今のやり方で測れた件の数は関わらない
-    answer = judge_usable(result, line=50.0, current=current)
+    answer = judge_usable(result, 50.0, current, far_simple(result))
     assert (answer.level, answer.limits) == ("good", [])
 
 
@@ -631,7 +743,7 @@ def test_few_guard_items_are_conditional(
     result = measured(evaluation, {}, items, "件", "2026-01-01T00:00:00",
                       "abc")
     line = 0.5 if name == "accuracy" else 50.0
-    answer = judge_usable(result, line=line)
+    answer = judge_usable(result, line=line, simple=far_simple(result))
     assert answer.level == level
     assert answer.limits == (
         [few_text(told, "RMSE" if guarded else "")] if told else []
@@ -1290,7 +1402,7 @@ def test_left_out_is_told() -> None:
         evaluation, {}, items_of(around(1.0)), "件", "2026-01-01T00:00:00",
         "abc", {"failed": 960, "learned": 5}
     )
-    answer = judge_usable(result, line=2.0)
+    answer = judge_usable(result, line=2.0, simple=far_simple(result))
     assert answer.level == "good"
     assert answer.limits == ["予測できなかった件が 960 件あり、数に入れていません。"]
     fewer = result_of(around(1.0, 30))
