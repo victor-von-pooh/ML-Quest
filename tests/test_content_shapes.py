@@ -15,7 +15,8 @@ import yaml
 from composed import FORMULAS, PART, composed
 from ml_quest import (
     answer, answer_version, apply_recipe, attach_data, check, inspect_data,
-    make_project, new_problem, project_error, questions, recipe_from
+    make_project, new_problem, project_error, questions, recipe_from,
+    reread_data
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
@@ -558,6 +559,24 @@ def test_shapes_do_not_make_project_old(tmp_path: Path) -> None:
     version = answer_version(problem)
     assert problem["data"].pop("shapes")
     assert answer_version(problem) == version
+
+
+def test_shapes_follow_the_reading(tmp_path: Path) -> None:
+    """
+    表として読んだデータを, 数値の配列と答えた後に読み直すと, 1 件の形も入る
+    """
+    pytest.importorskip("ml_eda")
+    source = tmp_path / "waves.npz"
+    np.savez(source, x=np.zeros((ITEMS, 16), dtype="float32"),
+             force=np.zeros(ITEMS, dtype="float32"))
+    problem = attach_data(new_problem("試し"), str(source))
+    assert "shapes" not in problem["data"]
+    problem = answer(problem, "ml.use", True)
+    problem = answer(problem, f"{PART}.materials", ["signal"])
+    again = reread_data(problem)
+    assert again["data"]["shapes"]["array"]["shape"] == [1, 16]
+    assert again == {**attach_data(problem, str(source)),
+                     "updated_at": again["updated_at"]}
 
 
 def test_changed_file_asks_for_shapes_again(
