@@ -79,12 +79,44 @@ class PolicyNet(nn.Module):
             行動の要素ごとの幅. 方策の頭の定義の最後が, 行動の範囲に広げる
             部品 (op.ToRange) でなければ None
         """
-        # 平均を広げる幅と食い違わないように, 環境でなく部品から読む. 出力を
-        # 2 つ以上持つ部品の名前は, 「部品.出力」の形
-        name = next(iter(self.actor.outputs.values())).split(".")[0]
-        scale = getattr(self.actor.nodes[name], "action_scale", None)
+        scale = self.range_value("action_scale")
 
         return scale
+
+    @property
+    def action_center(self) -> Optional[torch.Tensor]:
+        """
+        行動の範囲の真ん中を返す関数 (学習の始めに, 広げる範囲を伝えるため)
+
+        Returns
+        ----------
+        center: Optional[torch.Tensor]
+            行動の要素ごとの真ん中 (action_scale と同じときに None)
+        """
+        center = self.range_value("action_center")
+
+        return center
+
+    def range_value(self, name: str) -> Optional[torch.Tensor]:
+        """
+        方策の頭の定義の最後の部品が持つ, 行動の範囲の値を返す関数
+
+        Parameters
+        ----------
+        name: str
+            値の名前 (action_scale か action_center)
+
+        Returns
+        ----------
+        value: Optional[torch.Tensor]
+            値 (最後の部品が持たなければ None)
+        """
+        # 平均を広げる幅と食い違わないように, 環境でなく部品から読む. 出力を
+        # 2 つ以上持つ部品の名前は, 「部品.出力」の形
+        last = next(iter(self.actor.outputs.values())).split(".")[0]
+        value = getattr(self.actor.nodes[last], name, None)
+
+        return value
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -717,43 +749,218 @@ def action_range(env: Any, guards: dict) -> Optional[dict[str, list]]:
     return limits
 
 
-def range_notice(
-    limits: Optional[dict[str, list]], scale: Optional[Any]
+def model_ranges(
+    model: PolicyNet, size: int
+) -> Optional[list[tuple[float, float]]]:
+    """
+    モデルが行動を広げる範囲を, 定義の部品から読む関数
+
+    Parameters
+    ----------
+    model: PolicyNet
+        方策のモデル
+    size: int
+        行動の要素の数
+
+    Returns
+    ----------
+    ranges: Optional[list[tuple[float, float]]]
+        行動の要素ごとの下限と上限 (広げる部品が無い定義なら None)
+    """
+    # 自分で足した部品は, 幅だけを持つことがある
+    if model.action_scale is None or model.action_center is None:
+        return None
+    widths = model.action_scale.expand(size).tolist()
+    centers = model.action_center.expand(size).tolist()
+    ranges = [(center - width, center + width)
+              for center, width in zip(centers, widths)]
+
+    return ranges
+
+
+def same_range(
+    one: tuple[float, float], other: tuple[float, float]
+) -> bool:
+    """
+    2 つの範囲が同じかを返す関数 (float32 にしたときの丸めは違いとみなさない)
+
+    Parameters
+    ----------
+    one: tuple[float, float]
+        下限と上限
+    other: tuple[float, float]
+        比べる下限と上限
+
+    Returns
+    ----------
+    same: bool
+        同じか
+    """
+    error = 1e-5 * max(abs(end) for end in (*one, *other))
+    same = all(abs(a - b) <= error for a, b in zip(one, other))
+
+    return same
+
+
+def ranges_text(
+    ranges: dict[int, tuple[float, float]], size: int, particle: str
+) -> str:
+    """
+    行動の範囲を文にする関数
+
+    Parameters
+    ----------
+    ranges: dict[int, tuple[float, float]]
+        行動の要素の番号ごとの下限と上限
+    size: int
+        行動の要素の数
+    particle: str
+        要素の番号の後ろの助詞
+
+    Returns
+    ----------
+    text: str
+        全ての要素が同じ範囲なら「0〜100」, 違えば「要素 0, 1 は -50〜50、要素 2
+        は 0〜0.08」の形の文 (「は」は particle)
+    """
+    # 0 を足すのは, -0 と書かないため
+    groups = {}
+    for index, (low, high) in ranges.items():
+        words = f"{low + 0.0:.6g}〜{high + 0.0:.6g}"
+        groups.setdefault(words, []).append(str(index))
+    if len(groups) == 1 and len(ranges) == size:
+        return next(iter(groups))
+    text = "、".join(f"要素 {', '.join(items)} {particle} {words}"
+                    for words, items in groups.items())
+
+    return text
+
+
+def widened_text(
+    limits: Optional[dict[str, list]],
+    ranges: Optional[list[tuple[float, float]]]
 ) -> Optional[str]:
     """
-    範囲の端が無いので広げていない行動の要素を伝える文を作る関数
+    行動をどの範囲に広げて学習するかを伝える文を作る関数
 
     Parameters
     ----------
     limits: Optional[dict[str, list]]
         action_range の範囲
-    scale: Optional[Any]
-        PolicyNet の action_scale (要素ごとの幅のテンソル)
+    ranges: Optional[list[tuple[float, float]]]
+        model_ranges の範囲
 
     Returns
     ----------
-    notice: Optional[str]
-        文 (全ての要素に端があるか, 自分で広げた定義なら None)
+    text: Optional[str]
+        文 (広げる要素が無ければ None)
+    """
+    if limits is None or ranges is None:
+        return None
+    # 端が無いので広げていない要素は, range_notices が伝える
+    ends = list(zip(limits["low"], limits["high"]))
+    widened = {
+        index: pair for index, pair in enumerate(ranges)
+        if None not in ends[index] or not same_range(pair, (-1.0, 1.0))
+    }
+    if not widened:
+        return None
+    words = ranges_text(widened, len(ranges), "を")
+    if words.startswith("要素"):
+        text = f"行動の{words} に広げて学習します (要素の番号は 0 から)。"
+    else:
+        text = f"行動を {words} に広げて学習します。"
+
+    return text
+
+
+def range_notices(
+    cfg: Any, guards: dict, limits: Optional[dict[str, list]],
+    ranges: Optional[list[tuple[float, float]]]
+) -> list[str]:
+    """
+    行動の範囲で, ユーザーが思う範囲と学習の範囲が違うかもしれない所を伝える
+    文を作る関数 (範囲を狭めただけの人もいるので, 学習は止めない)
+
+    Parameters
+    ----------
+    cfg: Any
+        config (env.id, model.spec)
+    guards: dict
+        build_guards の安全上の制約
+    limits: Optional[dict[str, list]]
+        action_range の範囲
+    ranges: Optional[list[tuple[float, float]]]
+        model_ranges の範囲
+
+    Returns
+    ----------
+    notices: list[str]
+        文 (伝えることが無ければ空)
     """
     if limits is None:
-        return None
-    size = len(limits["low"])
-    widths = [1.0] * size if scale is None else scale.expand(size).tolist()
-    items = [
-        str(index) for index, ends in enumerate(zip(*limits.values()))
-        if None in ends and widths[index] == 1.0
-    ]
-    if not items:
-        return None
-    notice = (
-        f"行動の要素 {'、'.join(items)} (0 から数える) は、環境にも安全上の制約にも"
-        "下限か上限が無いので、行動の範囲に広げません。学習は 0 の前後 (標準偏差 "
-        "1) の行動から始まります。使う範囲が分かっていれば、config の guards の "
-        "action_low と action_high に書き、config の model.spec の定義を消してか"
-        "ら学習すると、その範囲から始まります。"
-    )
+        return []
+    ends = list(zip(limits["low"], limits["high"]))
+    size = len(ends)
+    known = {index: pair for index, pair in enumerate(ends)
+             if None not in pair}
+    model = ranges or [(-1.0, 1.0)] * size
+    space = (f"環境 {cfg.env.id} の action_space" if cfg.env.id
+             else "env.py の action_space")
+    spec = f"定義のファイル ({cfg.model.spec})"
+    redo = (f"{spec} を消すか、その中の op.ToRange の low と high を直してか"
+            "ら" if ranges else f"{spec} を消してから")
+    notices = []
 
-    return notice
+    # 前に書いた定義の範囲が, 今の環境と安全上の制約の範囲と違う
+    old = {index: pair for index, pair in known.items()
+           if not same_range(pair, model[index])}
+    if old:
+        now = (f"今の {space} と config の guards から読んだ範囲 ("
+               f"{ranges_text(old, size, 'は')})")
+        notices.append(
+            f"行動を広げる範囲は、{spec} に書いてあるものを使います。{now} とは"
+            f"違います。今の範囲に広げるなら、{redo}、学習し直してください。"
+            if ranges else
+            f"{spec} に、行動を範囲に広げる部品 (op.ToRange) がありません。{now}"
+            f" に広げるなら、{redo}、学習し直してください。範囲に合わせて自分で"
+            "作った定義なら、このままで構いません。"
+        )
+
+    # config の guards だけを変えた (広げる範囲は環境の空間が先)
+    given = [guards[side] or [None] * size
+             for side in ("action_low", "action_high")]
+    guarded = {
+        index: tuple(end if limit is None else limit
+                     for limit, end in zip(pair, ends[index]))
+        for index, pair in enumerate(zip(*given))
+    }
+    moved = {index: pair for index, pair in known.items()
+             if not same_range(pair, guarded[index])}
+    if moved:
+        asked = {index: guarded[index] for index in moved}
+        notices.append(
+            f"config の guards の範囲 ({ranges_text(asked, size, 'は')}) は、"
+            f"{space} の範囲 ({ranges_text(moved, size, 'は')}) と違います。"
+            "学習では action_space の範囲の行動を試し、書き出した方策は guards "
+            "の範囲に収めた行動を返します。安全のために guards を狭くしただけな"
+            "ら、このままで構いません。学習で試す範囲も変えるなら、guards だけで"
+            f"なく {space} も直し、{redo}、学習し直してください。"
+        )
+
+    # どこにも端が無いので, 広げていない
+    items = [str(index) for index, pair in enumerate(model)
+             if index not in known and same_range(pair, (-1.0, 1.0))]
+    if items:
+        notices.append(
+            f"行動の要素 {', '.join(items)} (0 から数える) は、環境にも安全上の"
+            "制約にも下限か上限が無いので、行動の範囲に広げません。学習は 0 の"
+            "前後 (標準偏差 1) の行動から始まります。使う範囲が分かっていれば、"
+            "config の guards の action_low と action_high に書いてください。そ"
+            f"のあと {spec} を消して学習し直すと、その範囲から始まります。"
+        )
+
+    return notices
 
 
 def results_dirs(cfg: Any) -> list[Path]:
@@ -1521,7 +1728,15 @@ def main() -> None:
     path, base_dir = model_file(spec, experiment)
     actor = build_model(path, seed=cfg.experiment.seed, base_dir=base_dir)
     model = PolicyNet(actor, **args)
-    tell(experiment, range_notice(limits, model.action_scale))
+
+    # 行動を広げる範囲と, 学習の範囲で気を付けること
+    ranges = model_ranges(model, args["action_dim"])
+    widened = widened_text(limits, ranges)
+    if widened:
+        experiment.logger.info(widened)
+        print(widened)
+    for words in range_notices(cfg, guards, limits, ranges):
+        tell(experiment, words)
     train_loader = RolloutLoader(
         train_env, model, episodes=cfg.rollout.episodes,
         batch_episodes=cfg.rollout.batch_episodes, gamma=cfg.rollout.gamma,
@@ -1975,7 +2190,8 @@ def action_space_of(numbers: dict[str, list]) -> dict[str, str]:
             "            dtype=np.float32\n        )"
         ),
         "action_note": (f" {size} 要素の連続の値 (範囲は問題の\n        # 設定の"
-                        "答え. 平均が負なら左, 正なら右に押す)"),
+                        "答え. 見本の動きは, 平均を -1 から 1 に切って, 負なら"
+                        "左, 正な\n        # ら右に押す)"),
     }
 
     return values
@@ -2238,11 +2454,18 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "頭 (観測から行動のスコアか平均) は ML-ModelControl の定義 "
         "`models/policy.yaml` (config の `model.spec`) から組み立てる. 1 回"
         "目の `python train.py` で, 定義が無ければ観測と行動の空間から既定の"
-        "定義 (全結合と Tanh を 2 段と, 行動の数の全結合) を書く. 連続の行動の"
-        "範囲が -1 から 1 でなければ, 最後に元の単位の範囲に広げる部品 "
-        "`op.ToRange` を置く (下限か上限が無い要素は広げずに伝える). 範囲は"
+        "定義 (全結合と Tanh を 2 段と, 行動の数の全結合) を書く. 行動の範囲の"
+        "ために設定することは, ふつうはない. 連続の行動の範囲が -1 から 1 でな"
+        "ければ, 既定の定義の最後に, 行動を元の単位の範囲に広げる部品 "
+        "`op.ToRange` が自動で入り, 学習の始めに, 広げる範囲を画面と `train."
+        "log` に出す (下限か上限が無い要素は広げず, そのことを伝える). 範囲は"
         "環境の行動の空間から読み, 環境に無ければ config の `guards` から読む. "
-        "直すなら "
+        "後で範囲を変えるときは, "
+        + ("環境" if policy["env_id"] else "`env.py`") +
+        " の `action_space` と config の `guards` の両方を直し, `models/polic"
+        "y.yaml` を消してから学習し直す. 片方だけを直すと, 学習の始めに, どち"
+        "らの範囲で広げたかと直す所を伝える (学習は止まらない. 安全のために "
+        "`guards` だけを狭くするなら, そのままでよい). 定義を直すなら, "
         "モデルの作成・選定の段階で開いて同じ場所に保存し, もう一度学習する "
         "(既にある定義は書き直さない. 消すと次の学習で既定の定義を書き直す)"
         ". 定義は入力 (観測) と出力 (行動) を 1 つずつにし, (1, 観測の要素の"
