@@ -186,6 +186,9 @@ def test_misfit_sizes_are_told(names: str, formula: str, words: str) -> None:
 @pytest.mark.parametrize(("names", "terms"), [
     # 1 つの数と 1 列の表を, 件数の分だけ広げる
     ("x: 0..1\nw: モデル x -> 1", "a: w(0) = 0\nb: d(w, x) = x"),
+    # 並べた点を渡すと, 出力も同じ並び
+    ("x: 0..1\n点: 0, 0.5, 1\n値: 1, 2, 3\nu: モデル x -> 1",
+     "a: d(u, x) = 1\nb: u(点) = 値"),
     # 前の回の値と, 全ての回を並べた値
     ("f: 求める 60\npos: 60 回, 始め 0, 次 pos + f[step]",
      "a: sum((pos[1:] - pos[:-1])^2)\nb: pos[-1] = 1"),

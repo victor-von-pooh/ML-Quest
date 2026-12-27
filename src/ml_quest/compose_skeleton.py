@@ -1152,12 +1152,15 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     if reading.loops:
         lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
 
-    # 図のファイルの名前は英数字だけなので, 日本語の名前は番号に替わる
-    drawn = [*reading.states, *(reading.models if reading.places else ())]
-    if not all(name.isascii() for name in drawn):
-        lines.append("- 日本語の名前の図は, `path_2` や `field_1_0` のように名"
-                     "前を番号に替えて保存する. 元の名前は, 図の説明と列の名前"
-                     "に残る")
+    # 図のファイルの名前は, 小文字にそろえても重ならない英数字だけなので, ほ
+    # かの名前は番号に替わる
+    numbered = [names for names in (
+        reading.states, reading.models if reading.places else ()
+    ) if len({name.lower() for name in names if name.isascii()}) < len(names)]
+    if numbered:
+        lines.append("- 日本語の名前と, 大文字と小文字だけが違う名前の図は, "
+                     "`path_2` や `field_1_0` のように名前を番号に替えて保存"
+                     "する. 元の名前は, 図の説明と列の名前に残る")
 
     lines += ["", "結果が良すぎるときは, 守る条件の書き忘れを疑う (例: 腕が 1 歩"
               "で障害物を飛び越えていて, ぶつからないことになっている)."]

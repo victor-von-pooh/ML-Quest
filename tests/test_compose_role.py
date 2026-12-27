@@ -307,6 +307,22 @@ def test_readme_tells_what_to_change() -> None:
     assert "無作為に試した解に負けたら" not in heat
 
 
+def test_readme_tells_numbered_images() -> None:
+    """
+    日本語の名前と, 大文字と小文字だけが違う名前の図は, 番号の名前で残るこ
+    とを README に書く. 名前のまま残る課題には書かない
+    """
+    told = "名前を番号に替えて保存する"
+    assert told not in compose_readme(composed("cart"))
+    assert told not in compose_readme(composed("heat"))
+    for old, new in (("vel", "速さ"), ("pos", "VEL")):
+        problem = composed("cart")
+        for key, text in zip(KEYS, FORMULAS["cart"]):
+            problem = answer(problem, key, text.replace(old, new))
+        assert project_error(problem) is None
+        assert told in compose_readme(problem)
+
+
 def test_search_runs_longer(tmp_path: Path) -> None:
     """
     求める値だけの課題は, モデルのある課題より学習率を大きく, 更新の回数を多

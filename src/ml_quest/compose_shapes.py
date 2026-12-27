@@ -134,6 +134,30 @@ class Shapes:
 
         return sizes
 
+    def is_single(self, model: str) -> Optional[bool]:
+        """
+        1 列の値を 1 つだけ受け取るモデルかを返す関数
+
+        Parameters
+        ----------
+        model: str
+            モデルの名前
+
+        Returns
+        ----------
+        single: Optional[bool]
+            座標かデータの名前を 1 つだけ受け取り, その 1 件が 1 つの数なら
+            True (1 件の形が分からないデータなら None)
+        """
+        names = self.reading.models[model].get("inputs") or []
+        read = len(names) == 1 and (
+            names[0] in self.data or names[0] in self.reading.places
+        )
+        sizes = self.named(names[0]) if read else [ROWS]
+        single = None if sizes is None else sizes[1:] == [1]
+
+        return single
+
     def state(self, name: str) -> Sizes:
         """
         繰り返しの状態の大きさを返す関数
@@ -199,6 +223,13 @@ class Shapes:
 
         # 件数の軸は, 渡した値と同じ
         first = given[0] if given else None
+        if first and len(first) == 1 and first != [1]:
+            single = self.is_single(model)
+            if single is not False:
+                # 並べた点を渡すと, 出力も同じ並び
+                return None if single is None else [
+                    *first, *(shape if shape != [1] else [])
+                ]
         received = next(iter((network.get("inputs") or {}).values()), {})
         width = len(received["shape"]) if "shape" in received else (
             None if first is None else max(len(first) - 1, 0)
