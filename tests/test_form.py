@@ -612,14 +612,43 @@ def test_shape_outside_output_is_told() -> None:
                      f"{PART}.shapes", ["class", "value"])
     assert not [item for item in check(problem) if item["id"] == ROLE]
     problem = answer(problem, f"{PART}.output", "class")
-    found = [item for item in check(problem) if item["id"] == ROLE]
-    assert [item["level"] for item in found] == ["warning"]
-    assert "「連続値」を使いません" in found[0]["message"]
+    told = "出力の形を「クラス」にしたので、出すものの形の「連続値」は学びま"\
+        "せん"
+    found = [item for item in check(problem) if told in item["message"]]
+    assert [(item["id"], item["level"]) for item in found] == [
+        (f"{PART}.output", "warning")
+    ]
 
     # 分布は値にも答える
     problem = answer(problem, f"{PART}.shapes", ["value", "distribution"])
     problem = answer(problem, f"{PART}.output", "distribution")
-    assert not [item for item in check(problem) if item["id"] == ROLE]
+    assert not [item for item in check(problem)
+                if "にしたので" in item["message"] or item["id"] == ROLE]
+
+
+def test_unread_answers_are_told() -> None:
+    """
+    雛形の表では受けるが, 書き出す学習のコードが使わない答え (画像から文を
+    出すときの表の列, 座標の不確かさ) を, 確認の warning で伝える
+    """
+    for materials, shape, traits, word in (
+        (["image", "table"], "text", None, "材料の「表」"),
+        (["table"], "located", ["uncertainty"], "「不確かさを付ける」"),
+    ):
+        problem = answer(shaped_problem("answers", None, shape, "labels"),
+                         f"{PART}.materials", materials)
+        if traits is not None:
+            problem = answer(problem, f"{PART}.traits", traits)
+        set_value(problem, "data.loader", "image_folder"
+                  if "image" in materials else "csv")
+        set_value(problem, f"{PART}.role", "predict")
+        set_value(problem, f"{PART}.target.kind",
+                  "text" if shape == "text" else "column")
+        set_value(problem, f"{PART}.output",
+                  "text" if shape == "text" else "position")
+        found = [item["message"] for item in check(problem)
+                 if item["id"] == ROLE]
+        assert len(found) == 1 and word in found[0]
 
 
 def test_denoising_from_own_records_has_code() -> None:

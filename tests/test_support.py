@@ -12,8 +12,8 @@ from typing import Any, Optional
 import pytest
 
 from ml_quest import (
-    EXAMPLES, answer, describe, example_problem, form_support, get_value,
-    part_problem
+    EXAMPLES, answer, check, describe, example_problem, form_support,
+    get_value, part_problem
 )
 from ml_quest import support as support_module
 from ml_quest.form import AXES, AXIS_CHOICES, BUILDS, OWN, TEMPLATES
@@ -118,7 +118,7 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
         assert not any(unused) and found == {"used"}, problem
     if status in ("missing", "untrained"):
         assert "used" not in found, problem
-    assert 1 <= support["text"].count("。") <= 3, problem
+    assert 1 <= support["text"].count("。") <= 7, problem
     assert support["next"], problem
     for text in (support["text"], *support["next"]):
         assert text.endswith("。") and "、、" not in text, text
@@ -156,8 +156,12 @@ def test_plain_answers_are_ready(case: tuple) -> None:
     assert support["status"] == "ready"
     assert (role, kind) in [(item["role"], item["kind"])
                             for item in support["templates"]]
+
+    # データの中身を見て書き出す雛形では, データも要ると伝える
+    needs_data = kind in ("text", "segments", "audio", "array")
     assert support["next"][-1] == (
-        "残りの問いに答えると、学習のコードを書き出せます。"
+        ("データを入れて、" if needs_data else "")
+        + "残りの問いに答えると、学習のコードを書き出せます。"
     )
 
 
@@ -250,16 +254,23 @@ def test_absent_and_apart_are_told_apart() -> None:
     assert states(absent)["materials", "graph"] == "absent"
     assert states(absent)["shapes", "order"] == "apart"
     assert absent["text"] == (
-        "この課題に使える雛形は、まだありません。足りないのは、材料の「グラ"
-        "フ」に対応する雛形で、まだ 1 つもありません。"
+        "この課題に使える雛形は、まだありません。材料の「グラフ」に対応する"
+        "雛形は、まだ 1 つもありません。"
     )
+
+    # 2 つ以上のときは, 全てに対応する 1 つの雛形が無いとは読めない文
+    both = form_support(shaped_problem("solution", "graph", "drawing",
+                                       "reward"))
+    assert "材料の「グラフ」、出すものの形の「図面や CAD の操作列」は、どれも"\
+        "対応する雛形がまだありません。" in both["text"]
 
     apart = form_support(shaped_problem("answers", "image", "map", "labels"))
     assert set(states(apart).values()) == {"apart"}
     assert apart["text"] == (
         "この課題に使える雛形は、まだありません。足りないのは、「画像」を"
-        "受け取り、「位置ごとの値」を出す雛形です。それぞれに対応する雛形は"
-        "ありますが、組み合わせて使うことは、まだできません。"
+        "受け取り、「位置ごとの値」を出す雛形です。答えを 1 つずつ見れば"
+        "使える雛形がありますが、この組み合わせで使える雛形は、まだありま"
+        "せん。"
     )
 
 
@@ -288,9 +299,9 @@ def test_near_template_tells_what_is_left() -> None:
     assert states(support)["clues", "formula"] == "absent"
     assert states(support)["shapes", "three_d"] == "used"
     assert "点群の予測" in support["text"]
-    assert "「数式や観測の仕組み」に対応する雛形は、まだありません" in (
-        support["text"]
-    )
+    assert "「数式や観測の仕組み」に対応する雛形は、まだ 1 つもありません"\
+        in support["text"]
+    assert "点群だけです" in support["text"]
 
 
 def test_ties_are_not_narrowed() -> None:
@@ -306,6 +317,9 @@ def test_ties_are_not_narrowed() -> None:
                   for item in support["templates"]) == ["image", "text"]
     assert states(support)["materials", "image"] == "apart"
     assert states(support)["materials", "text"] == "apart"
+    assert "材料の「画像」「テキスト」は、どちらか 1 つだけなら使えます。"\
+        "一緒に使うことは、まだできません。" in support["text"]
+    assert "この組み合わせではまだ使えません" not in support["text"]
 
 
 @pytest.mark.parametrize("materials, shapes, clue", [
@@ -340,11 +354,29 @@ def test_one_output_can_answer_two_shapes() -> None:
                      f"{PART}.shapes", ["value", "distribution"])
     support = form_support(problem)
     assert support["status"] == "ready"
-    assert "同じものを表すときだけ" in support["text"]
+    assert "同じ対象についての答えなら" in support["text"]
     advice = "「出力の形は何ですか」では、「分布」を選んでください。"
     assert advice in support["next"]
     problem = answer(problem, f"{PART}.output", "distribution")
     assert advice not in form_support(problem)["next"]
+
+    # クラスの雛形はクラスごとの確率も出すので, スコアにも答える
+    scored = form_support(formed_problem(["answers"], ["table"],
+                                         ["class", "score"], ["labels"]))
+    assert scored["status"] == "ready"
+
+
+def test_coordinates_have_no_uncertainty() -> None:
+    """
+    座標は不確かさの幅を測らないので, 不確かさを付けたい課題では, 書き出せる
+    とは言わない. 値なら付く
+    """
+    for shape, status in (("located", "partial"), ("value", "ready")):
+        support = form_support(formed_problem(
+            ["answers"], ["table"], [shape], ["labels"],
+            traits=["uncertainty"]
+        ))
+        assert support["status"] == status
 
 
 def test_text_templates_read_no_other_columns() -> None:
@@ -371,16 +403,36 @@ def test_narrow_output_is_told() -> None:
     assert located["status"] == "ready"
     assert "バウンディングボックスは出せません" in located["text"]
 
+    # 使わない答えがあるときも, 需要と値段でない課題にも
+    for answers, words in (
+        (("foundation", "image", "dataset", "self"), "作れるのは表のデータ"),
+        (("solution", "table", "value", "labels"), "日ごとの販売数"),
+        (("solution", "table", "value", "experiment"), "値段ごとの売れ行き"),
+    ):
+        assert words in form_support(shaped_problem(*answers))["text"]
 
-@pytest.mark.parametrize("answers", [
-    {"clues": ["unlearned"]}, {"clues": ["labels"], "builds": ["ready"]}
-])
-def test_untrained_needs_no_code(answers: dict) -> None:
+
+def test_ready_made_model_is_conditional() -> None:
+    """
+    作り方の「事前の学習をしないで使う」には 1 件ごとの最適化も含むので, 学習
+    のコードが要らないとは言い切らず, 足りないものも伝える
+    """
+    problem = formed_problem(["scene"], ["image"], ["three_d"], ["formula"],
+                             role=OWN, builds=["ready"])
+    support = form_support(problem)
+    assert support["status"] == "partial"
+    assert "数式や観測の仕組み" in support["text"]
+    assert "既製のモデルをそのまま使うなら、学習のコードは要りません。" in (
+        support["next"]
+    )
+
+
+def test_untrained_needs_no_code() -> None:
     """
     学ばない課題には, 足りないとは言わず, 学習のコードが要らないと伝える
     """
     problem = formed_problem(["solution"], ["graph"], ["order"],
-                             role=OWN, **answers)
+                             ["unlearned"], role=OWN)
     support = form_support(problem)
     assert support["status"] == "untrained"
     assert "学習のコードは要りません" in support["text"]
@@ -472,6 +524,18 @@ def test_broken_answers_do_not_crash(axis: str, value: object) -> None:
     set_value(problem, f"{PART}.{axis}", value)
     support = form_support(problem)
     assert support is None or support["text"]
+
+
+@pytest.mark.parametrize("value", [["value"], {"a": 1}, 3])
+def test_broken_output_does_not_crash(value: object) -> None:
+    """
+    手で書いたファイルの出力の形が崩れていても, 例外を出さない
+    """
+    problem = formed_problem(["answers"], ["table"],
+                             ["value", "distribution"], ["labels"],
+                             role=OWN, output=value)
+    assert form_support(problem)["status"] == "ready"
+    assert describe(problem) and check(problem)
 
 
 def test_summary_tells_what_is_lacking() -> None:
