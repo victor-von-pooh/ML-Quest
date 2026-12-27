@@ -11,17 +11,18 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.data import (
-    ITEMS_LOADER, READING_KEYS, array_loader, import_eda, needs_arrays,
-    put_reading, read_values
+    ITEMS_LOADER, READING_KEYS, STEPS_OPTION, array_loader, import_eda,
+    needs_arrays, put_reading, read_values
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    action_columns, active_value, applies, data_location,
-    demonstrations_of, get_value, is_answered, quoted, upgrade_problem,
-    worded
+    action_columns, active_value, applies, chosen_steps, data_location,
+    demonstrations_of, get_value, is_answered, quoted, set_value,
+    upgrade_problem, worded
 )
 from ml_quest.questions import (
-    BY_ID, CONTENT_LOADERS, INPUT_LOADERS, INPUT_NAMES, PART, QUESTIONS
+    AHEAD, BY_ID, CONTENT_LOADERS, INPUT_LOADERS, INPUT_NAMES,
+    MAX_ACTIONS, PART, QUESTIONS
 )
 
 # 読み方に効く答えの問いの識別子
@@ -97,6 +98,15 @@ def stale_reading(problem: dict) -> list[str]:
         kind = active_value(problem, TARGET_KIND) == "array"
         keys.append(TARGET_KIND if kind else MATERIALS)
 
+    # 実演の記録の, 1 度に出す行動の歩数 (多すぎる歩数は, 読み直しても読めない
+    # ので除く)
+    action = demonstrations_of(problem).get("action")
+    steps = chosen_steps(problem)
+    if action and steps not in (None, action["steps"]) and (
+        steps * len(action["names"]) <= MAX_ACTIONS
+    ):
+        keys.append(AHEAD)
+
     return keys
 
 
@@ -161,11 +171,14 @@ def usable_options(problem: dict, location: Path) -> dict:
     Returns
     ----------
     options: dict
-        今の設定. 読み込みの種類が替わるなら, 新しい種類にもある設定だけ
+        今の設定 (まとめる歩数を除く. 答えから足す). 読み込みの種類が
+        替わるなら, 新しい種類にもある設定だけ
     """
     # 種類が替わるのは numpy のファイルだけ. ほかは候補を調べない
     options = active_value(problem, "data.options")
     options = copy.deepcopy(options) if isinstance(options, dict) else {}
+    if demonstrations_of(problem):
+        options.pop(STEPS_OPTION, None)
     current = get_value(problem, "data.loader")
     if not options or CONTENT_LOADERS.get(current) != "array" and (
         current not in NUMPY_LOADERS
@@ -268,6 +281,10 @@ def overlay_data(problem: dict, attached: dict, keep: bool = False) -> dict:
         problem, get_value(attached, "data.source"), values, columns
     )
 
+    # 読み方の設定で渡した歩数 (attach_data が答えにする)
+    if not keep and get_value(updated, AHEAD) is None:
+        set_value(updated, AHEAD, get_value(attached, AHEAD))
+
     return updated
 
 
@@ -289,7 +306,7 @@ def data_changes(before: dict, after: dict) -> list[dict]:
         なったことは最後). id (項目の場所), title (問いの題か
         項目の名前), before, after (値. 無ければ None), text (何が変わったか
         の文). データの場所, ファイルの大きさと時刻, 読み直した後に聞かない
-        問い, 配列や画像の列は含めない
+        問い, 配列や画像の列, 使う人が問いで答えた歩数は含めない
     """
     before, after = upgrade_problem(before), upgrade_problem(after)
     titles = {**READING_TITLES, **{
@@ -308,6 +325,8 @@ def data_changes(before: dict, after: dict) -> list[dict]:
     changes = []
     for key, title in titles.items():
         old, new = get_value(before, key), get_value(after, key)
+        if key == "data.options":
+            old, new = without_steps(old), without_steps(new)
         if old == new or key in BY_ID and not applies(after, BY_ID[key]):
             continue
         shown = title if key in READING_TITLES else quoted(title)
@@ -373,6 +392,27 @@ def lost_columns(
         })
 
     return changes
+
+
+def without_steps(options: Any) -> Any:
+    """
+    読み方の設定から, まとめる歩数を除いて返す関数
+
+    Parameters
+    ----------
+    options: Any
+        読み方の設定 (無ければ None)
+
+    Returns
+    ----------
+    options: Any
+        歩数を除いた設定 (ほかに無ければ None)
+    """
+    if isinstance(options, dict):
+        options = {key: value for key, value in options.items()
+                   if key != STEPS_OPTION} or None
+
+    return options
 
 
 def change_text(

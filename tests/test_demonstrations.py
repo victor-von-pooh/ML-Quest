@@ -19,8 +19,8 @@ from ml_quest import (
 )
 from ml_quest.form import IMITATION_CAUTION, IMITATION_NAME
 from ml_quest.materials import added_materials
-from ml_quest.questions import DEMONSTRATION_LOADER
-from ml_quest.support import AHEAD_HINT
+from ml_quest.questions import AHEAD_TITLE, DEMONSTRATION_LOADER
+from ml_quest.support import ahead_hint
 
 from test_materials import TRAINING, joined_spec, trained_run
 
@@ -207,8 +207,8 @@ def action_names(steps: int) -> list[str]:
 def test_robot_answers_are_ready(materials: list[str]) -> None:
     """
     ロボットの課題として自然に答えると, 「実演をまねる」の雛形に決まる.
-    評価の値が良くても成功は分からないことと, 記録の入れ方と, 1 度に出す歩数の
-    選び方を伝える
+    評価の値が良くても成功は分からないことと, 記録の入れ方と, 1 度に出す行動の
+    歩数の答え方を伝える
 
     Parameters
     ----------
@@ -226,7 +226,7 @@ def test_robot_answers_are_ready(materials: list[str]) -> None:
     assert f"「{IMITATION_NAME}」" in support["text"]
     assert IMITATION_CAUTION in support["text"]
     assert any("LeRobot" in text for text in support["next"])
-    assert AHEAD_HINT in support["next"]
+    assert ahead_hint(False) in support["next"]
     assert any(item["level"] == "info"
                and item["id"] == f"{PART}.evaluation.metric"
                and "成功するとは限りません" in item["message"]
@@ -372,14 +372,14 @@ def test_step_count_can_change(tmp_path: Path) -> None:
                 *get_value(problem, f"{PART}.target.extra")] == (
                     action_names(steps))
         assert get_value(problem, "information.known") == ["state_x"]
-        told = AHEAD_HINT in form_support(problem)["next"]
+        told = ahead_hint(True) in form_support(problem)["next"]
         assert told == (steps == 1)
 
     problem = finished(problem)
     make_project(problem, tmp_path / "project")
     readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
-    assert "何歩か先までまとめて出すこともできる" in readme
-    assert "読み込みの設定 `chunk` で選ぶ" in readme
+    assert "何歩分かをまとめて出すこともできる" in readme
+    assert f"問い「{AHEAD_TITLE}」の答えで決まる" in readme
 
 
 @pytest.mark.parametrize("cameras, unused", [

@@ -26,13 +26,13 @@ from ml_quest.problem import (
     demonstrations_of, follows_demonstrations, form_answers, form_values,
     get_value, input_fits, input_kind_of, is_answered, is_part_item,
     lacking_needs, left_actions,
-    metric_range, metric_recorded, role_name, unused_answers,
+    metric_range, metric_recorded, role_name, steps_fault, unused_answers,
     upgrade_problem, used_value,
     version_message, worded
 )
 from ml_quest.questions import (
-    ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID, CHOICES_KEYS,
-    COLLECTS, CONSUMERS,
+    AHEAD, ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID,
+    CHOICES_KEYS, COLLECTS, CONSUMERS,
     COORDINATE_FRAMES, DECIDES,
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, ISSUE_KINDS,
@@ -939,8 +939,9 @@ def check_task(problem: dict) -> list[dict]:
         found.append(finding("error", f"{PART}.group_column",
                              "相手をまとめる列が目的変数か時刻の列です。別の列を選んでください"))
 
-    # 何期先と, 何期前まで分かるか (1 以上の整数)
+    # 何期先と, 何期前まで分かるかと, 1 度に出す行動の歩数 (1 以上の整数)
     for key, name in ((f"{PART}.horizon", HORIZON_NAME),
+                      (AHEAD, "1 度に出す行動の歩数"),
                       (f"{PART}.available_lag", "何期前の分まで分かるか")):
         value = active_value(problem, key)
         if value is not None and not (
@@ -949,6 +950,10 @@ def check_task(problem: dict) -> list[dict]:
         ):
             found.append(finding("error", key,
                                  f"{name}は 1 以上の整数にしてください"))
+    # 答えた歩数とデータが違うまま書き出すと, 答えと違う方策を学習する
+    fault = steps_fault(problem) if applies(problem, BY_ID[AHEAD]) else None
+    if fault:
+        found.append(finding("error", AHEAD, fault))
     found += horizon_mode_findings(problem)
     found += target_findings(problem)
 

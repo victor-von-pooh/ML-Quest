@@ -25,12 +25,14 @@ from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.materials import image_columns
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    DECISION_NAMES, active_value, answer, applies, data_location,
+    DECISION_NAMES, active_value, answer, applies, chosen_steps,
+    data_location,
     fill_demonstrations, forget_demonstrations, get_value, reading_options,
     set_value, skips_payoff, upgrade_problem
 )
 from ml_quest.questions import (
-    BY_ID, CONTENT_LOADERS, FILE_ID_COLUMNS, PART, TEXT_COLUMN
+    AHEAD, AHEAD_TITLE, BY_ID, CONTENT_LOADERS, DEMONSTRATION_LOADER,
+    FILE_ID_COLUMNS, PART, TEXT_COLUMN
 )
 
 # 行が少ないとみなす行の数
@@ -74,6 +76,9 @@ MIN_ARRAY_SIZE = 4
 
 # 読み方として持たない設定 (時刻の列は答えから毎回付ける)
 VOLATILE_OPTIONS = {"time_column"}
+
+# 実演の記録の読み込みの, 何歩分の行動をまとめるかの設定の名前
+STEPS_OPTION = "chunk"
 
 # ファイルの組の正解の種類ごとの, 入力と正解のディレクトリの名前 (ML-EDA
 # の合成の見本と同じ. recipe_from の下書きが使う)
@@ -1185,9 +1190,12 @@ def attach_data(
     # 絶対パスだけ. コピーの前に読める読み込みがあるかを判定し, コピーしてから
     # 1 回だけ読み, 読めなければ新しいコピーを消す.
     # バージョン 1 は先にバージョン 2 へ移行
+    # まとめる歩数を渡したら, 歩数の問いの答えにする
     problem = upgrade_problem(problem)
     require_single(problem, "データの読み込み")
     given = given_options(options)
+    if STEPS_OPTION in given:
+        problem = answer(problem, AHEAD, given[STEPS_OPTION])
     location = Path(path).expanduser()
     target = Path(copy_to).expanduser() if copy_to is not None else None
     if not location.is_absolute() or (target and not target.is_absolute()):
@@ -1246,13 +1254,23 @@ def read_values(
     ----------
     ValueError
         ML-EDA が無い場合, 読み方の設定のエラーの場合 (読めない場合は,
-        ML-EDA のエラーのまま)
+        ML-EDA のエラーのまま. 歩数のエラーは, 画面に無い設定の名前を問いの
+        題に替える)
     """
     # 読むのは 1 回だけ. 時刻の間隔は, 答えた列か, 無ければ ML-EDA の推定した列で
     # 求める
     eda = import_eda()
+    options = with_steps(problem, location, options)
     loader = array_loader(problem, location, options)
-    data, _ = read_data(location, loader, options, None)
+    try:
+        data, _ = read_data(location, loader, options, None)
+    except ValueError as error:
+        place = f"読み込みの設定の「{eda.OPTION_NAMES.get(STEPS_OPTION)}」"
+        if place not in str(error):
+            raise
+        raise ValueError(str(error).replace(
+            place, f"問い「{AHEAD_TITLE}」の歩数"
+        )) from error
     check_options(eda, data, options)
     reading = reading_of(problem, data.roles.get("time"))
     values = {
@@ -1267,6 +1285,38 @@ def read_values(
     result = (values, columns)
 
     return result
+
+
+def with_steps(problem: dict, location: Path, options: dict) -> dict:
+    """
+    ロボットの実演の記録なら, 答えたまとめる歩数を足した読み方の設定を返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        読み方の設定
+
+    Returns
+    ----------
+    options: dict
+        読み方の設定 (歩数に答えていないか, 実演の記録でなければ, 渡された
+        まま)
+    """
+    # 1 歩なら, 答えていないときと同じ読み方. 1 以上の整数でない答えは,
+    # 確認がエラーにする
+    steps = chosen_steps(problem)
+    if steps in (None, 1) or STEPS_OPTION in options:
+        return options
+    found = import_eda().detect(location, **options)
+    if [item["loader"] for item in found[:1]] == [DEMONSTRATION_LOADER]:
+        options = {**options, STEPS_OPTION: steps}
+
+    return options
 
 
 def reading_of(problem: dict, guessed: Optional[str]) -> dict:

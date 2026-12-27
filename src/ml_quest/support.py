@@ -17,25 +17,17 @@ from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
-    KEEPS_KEY, active_value, content_kind_of, count_values, demonstrations_of,
-    follows_demonstrations, form_answers, get_value, is_answered,
-    picks_behavior
+    KEEPS_KEY, active_value, chosen_steps, content_kind_of, count_values,
+    demonstrations_of, follows_demonstrations, form_answers, get_value,
+    is_answered, picks_behavior, steps_fault
 )
-from ml_quest.questions import BY_ID, PART
+from ml_quest.questions import AHEAD_TITLE, BY_ID, PART
 from ml_quest.verdict import spaced
 
 # 実演をまねる課題で, データを入れる前に伝える入れ方
 RECORDED_HINT = (
     "ロボットの実演の記録を LeRobot の形のフォルダで入れると、正解にする"
     "行動、学習に使う列、レシピに足す材料、実演ごとの分割が自動で決まります。"
-)
-
-# 1 度に出す行動が 1 歩分のときに伝える, まとめて出す方法
-AHEAD_HINT = (
-    "何も指定しなければ、1 度に出す行動は 1 歩分です。何歩か先までまとめて出す"
-    "こともでき、歩数はデータの読み込みの設定 chunk で選びます。まとめて出すと"
-    "続く動きがばらばらになりにくいですが、良くなるとは限らないので、動かした"
-    "ときの成功で比べてください。"
 )
 
 # 雛形の役割の問いの識別子
@@ -1607,6 +1599,31 @@ def own_sentence(own: dict) -> str:
     return sentence
 
 
+def ahead_hint(given: bool) -> str:
+    """
+    1 度に出す行動が 1 歩分のときに伝える, まとめて出す方法の文を返す関数
+
+    Parameters
+    ----------
+    given: bool
+        実演の記録を入れたか
+
+    Returns
+    ----------
+    sentence: str
+        画面の文
+    """
+    when = "" if given else "実演の記録を入れた後に、"
+    sentence = (
+        "1 度に出す行動は、答えなければ 1 歩分です。何歩分かをまとめて出すなら、"
+        f"{when}「{AHEAD_TITLE}」に歩数を答えてください。まとめて出すと、動きが"
+        "滑らかにつながりやすくなります。長いほど良いとは限らないので、動かした"
+        "ときの成功率で比べてください。"
+    )
+
+    return sentence
+
+
 def recorded_steps(problem: dict) -> list[str]:
     """
     実演をまねる課題の, 記録の入れ方と, まとめて出す歩数の選び方の文を作る関数
@@ -1620,13 +1637,17 @@ def recorded_steps(problem: dict) -> list[str]:
     ----------
     sentences: list[str]
         画面の文の並び (2 歩以上をまとめて出す記録か, 実演の記録でないデータ
-        を入れていれば空)
+        を入れていれば空. 歩数の答えとデータが違えば, その理由だけ)
     """
     action = demonstrations_of(problem).get("action") or {}
+    fault = steps_fault(problem)
     if not get_value(problem, "data.source"):
-        sentences = [RECORDED_HINT, AHEAD_HINT]
+        sentences = [RECORDED_HINT, ahead_hint(False)]
+    elif fault:
+        sentences = [fault]
     else:
-        sentences = [AHEAD_HINT] if action.get("steps") == 1 else []
+        single = action.get("steps") == 1 and chosen_steps(problem) == 1
+        sentences = [ahead_hint(True)] if single else []
 
     return sentences
 
