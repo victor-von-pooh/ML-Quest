@@ -74,11 +74,12 @@ COORDINATE_FRAME_NAMES = {
 # 名前 (METRIC_NAMES) も読み替えた先と同じ
 METRIC_ALIASES = {
     "acc": "accuracy",
+    "success": "success_rate",
 }
 
 # 指標 (問題の設定の evaluation.metric と, 学習の記録と評価の列の名前) の
-# 名前. 文献で英語のまま呼ぶ指標は訳さない. 別名 (METRIC_ALIASES の acc)
-# は読み替えた先と同じ名前. 問題の設定では選べず, 雛形が評価に書く指標
+# 名前. 文献で英語のまま呼ぶ指標は訳さない. 別名 (METRIC_ALIASES の acc
+# など) は読み替えた先と同じ名前. 問題の設定では選べず, 雛形が評価に書く指標
 # (ari, order_cost など) の名前も持つ (判定の文と評価の表が同じ名前で呼ぶ
 # ため)
 METRIC_NAMES = {
@@ -103,6 +104,7 @@ METRIC_NAMES = {
     "position_error": "平均位置誤差",
     "within_tolerance": "許容範囲に入った割合",
     "success_rate": "成功率",
+    "success": "成功率",
     "fid": "FID",
     "column_distance": "作った表と本物の表の列ごとの分布の近さ",
     "average_precision": "PR-AUC",

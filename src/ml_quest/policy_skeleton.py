@@ -354,8 +354,11 @@ STATUSES = ("ok", "clipped", "fallback", "stop", "handover")
 STOP_STATUSES = ("stop", "handover")
 
 # ガードレール指標の表の列ごとの向き
-GUARDED_BETTER = {"reward": "higher", "fallback": "lower", "stop": "lower",
-                  "handover": "lower"}
+GUARDED_BETTER = {"fallback": "lower", "stop": "lower", "handover": "lower"}
+
+# 途中で止めたエピソードがあるときに, 評価の表の説明に足す文
+STOPPED_NOTE = ("安全上の制約で途中で止めたエピソードの報酬は、終わりまで動かした"
+                "ものとは比べられない。")
 
 # 学習の方法の名前
 ALGORITHMS = ("auto", "reinforce", "actor_critic")
@@ -1200,14 +1203,18 @@ def summarize(rows: list[dict]) -> dict:
     Returns
     ----------
     summary: dict
-        reward (報酬の和の平均), steps (ステップ数の合計), stopped (stop か
-        handover で終えたエピソードの数), 安全上の制約の結果ごとの数の合計
+        stopped (stop か handover で止めたエピソードの数), finished (止めずに
+        終えた数), reward (止めずに終えたエピソードの報酬の和の平均. 無ければ
+        None), steps (ステップ数の合計), 安全上の制約の結果ごとの数の合計
     """
-    # エピソードの平均と合計
+    # 途中で止めると減点も受けずに終わり, 動かないほど良く見えるので, 報酬は
+    # 止めずに終えたエピソードだけの平均
+    rewards = [row["reward"] for row in rows
+               if row["end"] not in STOP_STATUSES]
     summary = {
-        "reward": sum(row["reward"] for row in rows) / len(rows),
+        "stopped": len(rows) - len(rewards), "finished": len(rewards),
+        "reward": sum(rewards) / len(rewards) if rewards else None,
         "steps": sum(row["length"] for row in rows),
-        "stopped": sum(row["end"] in STOP_STATUSES for row in rows),
     }
     for status in STATUSES:
         summary[status] = sum(row[status] for row in rows)
@@ -1267,9 +1274,14 @@ def evaluate_guards(
     text = describe_guards(guards)
     rows = [{"guards": text, **row} for row in episodes]
     summary = summarize(episodes)
+    reward = (
+        f"止めずに終えた {summary['finished']} エピソードの報酬の和の平均 "
+        f"{summary['reward']:.2f}" if summary["finished"]
+        else "全て途中で止めたので, 報酬の平均は出せない"
+    )
     message = (
-        f"安全上の制約を付けた評価: 報酬の和の平均 {summary['reward']:.2f}, ステップ数 "
-        f"{summary['steps']}, 止めたエピソード {summary['stopped']}, "
+        f"安全上の制約を付けた評価: 途中で止めたエピソード {summary['stopped']} / "
+        f"{len(rows)}, {reward}, ステップ数 {summary['steps']}, "
         + ", ".join(f"{status} {summary[status]}" for status in STATUSES)
     )
     experiment.logger.info(message)
@@ -1453,6 +1465,8 @@ def main() -> None:
         description="書き出した方策を読み込み直し、安全上の制約を当てて環境で動かした"
         f"エピソード ({weights})。1 行が 1 エピソードで、歩ごとの安全上の制約の"
         "結果の数。実機での結果は別に確かめる。"
+        + (STOPPED_NOTE if any(row["end"] in STOP_STATUSES for row in rows)
+           else "")
         + ("" if numbered else NO_LIMITS) + (notice or ""),
         guard=True, epoch=epoch, better=GUARDED_BETTER
     )
