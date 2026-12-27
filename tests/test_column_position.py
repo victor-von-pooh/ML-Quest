@@ -238,7 +238,7 @@ def test_one_column_compared(tmp_path: Path, metric: str) -> None:
                      {"type": "column", "column": "object_x"})
     make_project(problem, tmp_path / "project", accept_errors=True)
     script = (tmp_path / "project" / "train.py").read_text(encoding="utf-8")
-    assert "current = compare_baseline(" in script
+    assert '"今のやり方との比較", compare_baseline,' in script
     assert "BETTER = {'mae': 'lower'}" in script
 
 

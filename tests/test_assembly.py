@@ -388,6 +388,29 @@ def load_script(path: Path, name: str) -> Any:
     return module
 
 
+class RaiseError(logging.Handler):
+    """
+    ログに書いたエラーを出し直すハンドラ (評価のエラーを学習のスクリプトの
+    attempt が受け止めても, テストを落とすため)
+    """
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """
+        エラーの付いた記録なら, そのエラーを出す関数
+
+        Parameters
+        ----------
+        record: logging.LogRecord
+            ログの記録
+
+        Returns
+        ----------
+        None
+        """
+        if record.exc_info and record.exc_info[1] is not None:
+            raise record.exc_info[1]
+
+
 def fake_experiment(run: Path) -> SimpleNamespace:
     """
     評価の表を書くのに要る所だけを持つ実験を作る関数
@@ -403,8 +426,9 @@ def fake_experiment(run: Path) -> SimpleNamespace:
         run_dir と logger を持つ実験
     """
     run.mkdir(parents=True)
-    experiment = SimpleNamespace(run_dir=str(run),
-                                 logger=logging.getLogger("assembly"))
+    logger = logging.getLogger("assembly")
+    logger.handlers = [RaiseError()]
+    experiment = SimpleNamespace(run_dir=str(run), logger=logger)
 
     return experiment
 

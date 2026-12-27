@@ -578,8 +578,8 @@ def test_outcomes_positive_written(
     assert f"POSITIVE_CLASS = {written}\n" in script
     assert f"THRESHOLD = {threshold}\n" in script
     assert "THRESHOLD_INCLUSIVE = False\n" in script
-    assert ("save_outcomes(experiment, split, pred, probability, y, "
-            "dataset)") in script
+    assert ("save_outcomes,\n            experiment, split, pred, "
+            "probability, y, dataset)") in script
     assert "save_target_errors" not in script
     assert all(len(line) <= 79 for line in script.splitlines())
 

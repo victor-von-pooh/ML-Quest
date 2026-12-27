@@ -26,6 +26,7 @@ EVALUATION_TITLES = {
     "outcomes": "当たり、見逃し、空振りの数",
     "target_errors": "予測する列ごとのずれ",
     "current_untested": "問題の設定で答えた比べる相手と比べなかった理由",
+    "failed_evaluations": "できていない評価",
     "anomaly_scores": "異常スコアの分布",
     "anomaly_top": "上位の行の要約",
     "anomaly": (f"{METRIC_NAMES['precision_at_k']} と "
@@ -169,6 +170,11 @@ EVALUATION_COLUMN_NAMES = {
         "name": "問題の設定で答えた比べる相手",
         "question": "答えると比べられる問い",
         "reason": "比べなかった理由",
+        "next": "次にすること",
+    },
+    "failed_evaluations": {
+        "name": "評価の名前",
+        "reason": "できていない理由",
         "next": "次にすること",
     },
     "anomaly_scores": {

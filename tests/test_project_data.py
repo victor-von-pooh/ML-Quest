@@ -1340,10 +1340,11 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
                  if isinstance(node, ast.FunctionDef)}
         assert {"current_values", "source_rows",
                 "compare_baseline"} <= names
-        assert "current = compare_baseline(" in script
+        compared = '"今のやり方との比較", compare_baseline,'
+        assert compared in script
         # 推論パッケージ作りで止まっても比べの表が残るように, パッケージの前に比べる.
         # 判定の表にも今のやり方を並べるので, 判定の表より前に比べる
-        assert script.index("current = compare_baseline(") < (
+        assert script.index(compared) < (
             script.index("experiment, y_train, center, scale, current")
         ) < script.index("info = make_bundle(")
         assert 'DATA_FILE = PROJECT_DIR / "data/sozai.csv"' in script
@@ -1405,7 +1406,7 @@ def test_baseline_without_decision(tmp_path: Path) -> None:
                if item["id"] == "action.current")
     make_project(lag, tmp_path / "range", accept_errors=True)
     script = (tmp_path / "range" / "train.py").read_text("utf-8")
-    assert "current = compare_baseline(" in script
+    assert '"今のやり方との比較", compare_baseline,' in script
     assert "TARGETS = ['sales_lead1', 'sales_lead2', 'sales_lead3']" in script
     assert "RANGE = True" in script
 

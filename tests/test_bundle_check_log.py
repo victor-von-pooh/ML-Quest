@@ -76,6 +76,7 @@ def test_check_log(
         "experiment": SimpleNamespace(
             logger=SimpleNamespace(info=lines.append)
         ),
+        "MISSING": {"rows": []},
     }
     exec(textwrap.dedent(code), names)
     assert lines == (

@@ -534,7 +534,8 @@ def test_content_reported(tmp_path: Path, kind: str) -> None:
     assert max(len(line) for line in script.splitlines()) <= 79
     assert "BASELINE_VALUE = 0.75" in script
     call = ('\n\n    # 答えた今のやり方での指標の値と並べる\n'
-            '    save_reported(experiment, "accuracy", accuracy.item())')
+            '    attempt(experiment, "今のやり方との比較", save_reported,\n'
+            '            experiment, "accuracy", accuracy.item())')
     assert call in script
     assert "テスト用の件のうち当たった割合" in script
     assert "今のやり方 (今のやり方)" not in script
