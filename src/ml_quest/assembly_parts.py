@@ -3987,8 +3987,8 @@ VERDICT_NOTE = (
 # 標準化した入力を元の単位に戻すと, float32 の丸めの分だけずれるため)
 ROUNDING = 2 * float(np.finfo(np.float32).eps)
 
-# 学習しない相手でも当てられるチャンネルを, 判定に使わない理由の文の終わり
-NEEDLESS = "{same}なので、予測する必要がありません。"
+# 学習しない相手でも当てられるチャンネルを, 判定に使わない理由の文 ({same} は原因の文)
+NEEDLESS = "{same}なので、予測する必要がなく、判定には使っていません。"
 
 
 class InputCaller:
@@ -4550,8 +4550,7 @@ def marked_rows(
     needless = needless_channels(dataset, split, state)
     marked = [{**row, "reason": needless[row["column"]]}
               if row.get("column") in needless else row for row in rows]
-    note = "".join(f"{name} は、{reason}そのため、{name} の行は判定に使い"
-                   "ません。" for name, reason in needless.items())
+    note = "".join(f"{name} は、{reason}" for name, reason in needless.items())
 
     return marked, note
 

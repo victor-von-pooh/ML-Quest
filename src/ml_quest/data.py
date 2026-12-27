@@ -62,9 +62,9 @@ RELEVANT_FINDINGS = {
 }
 
 # 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と,
-# 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 持ち
-# 主は ML-ModelControl. ML-Quest の中心は依存しないのでコピーを置き,
-# ML-ModelControl を入れた環境のテストで同じことを確かめる
+# 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 定義
+# 元は ML-ModelControl. ML-Quest 本体は ML-ModelControl に依存しないので
+# コピーを置き, ML-ModelControl を入れた環境のテストで同じことを確かめる
 ARRAY_EXAMPLE_SPACES = (1, 2)
 MIN_ARRAY_SIZE = 4
 
@@ -275,7 +275,7 @@ def cached_shapes(
     source: str, loader: str, options: str, modified: Any
 ) -> Optional[tuple[tuple[int, ...], tuple[int, ...]]]:
     """
-    数値の配列のデータを読み, 1 件の入力と正解の形を覚えて返す関数
+    数値の配列のデータを読み, 1 件の入力と正解の形をキャッシュして返す関数
 
     Parameters
     ----------
@@ -357,12 +357,12 @@ def array_example_gap(
     elif math.prod(input_shape) == 1:
         reason = "入力が 1 件に 1 つの値なので"
     elif given != target:
-        reason = (f"入力の空間は {given} 次元、正解の空間は {target} 次元と"
-                  "違うので")
+        reason = (f"入力の空間は {given} 次元、正解の空間は {target} 次元で、"
+                  "次元の数が違うので")
     elif min(input_shape[1:]) < MIN_ARRAY_SIZE:
         size = " × ".join(str(length) for length in input_shape[1:])
-        reason = (f"入力の空間の大きさ ({size}) が {MIN_ARRAY_SIZE} より"
-                  "小さい軸を持つので")
+        reason = (f"入力の空間 ({size}) に、長さが {MIN_ARRAY_SIZE} より"
+                  "短い軸があるので")
 
     return reason
 

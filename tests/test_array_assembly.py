@@ -296,7 +296,7 @@ def test_array_model_example_other_data(inputs: Optional[dict]) -> None:
 
 def test_example_limits_match_the_owner() -> None:
     """
-    例の有無を決める空間の軸の数と長さの下限が, 持ち主の ML-ModelControl と
+    例の有無を決める空間の軸の数と長さの下限が, 定義元の ML-ModelControl と
     同じことを確かめる関数 (ライブラリが無ければ飛ばす)
 
     Returns
@@ -320,9 +320,9 @@ def test_example_limits_match_the_owner() -> None:
     ((32,), (32,), "field_to_field_1d", None),
     ((1,), (16, 16), None, "入力が 1 件に 1 つの値なので、"),
     ((16, 16), (24,), None,
-     "入力の空間は 2 次元、正解の空間は 1 次元と違うので、"),
+     "入力の空間は 2 次元、正解の空間は 1 次元で、次元の数が違うので、"),
     ((3, 3), (16, 16), None,
-     "入力の空間の大きさ (3 × 3) が 4 より小さい軸を持つので、"),
+     "入力の空間 (3 × 3) に、長さが 4 より短い軸があるので、"),
     ((8, 8, 8), (8, 8, 8), None, "空間が 3 次元の配列は、"),
 ])
 def test_missing_example_is_told(
@@ -875,8 +875,8 @@ def test_channels_are_judged_apart(
         tensors=lambda split: (x, y), frames={"test": frame},
         info={"arrays": {"target": {"channels": names}}}
     )
-    same = "全ての件で同じ値なので、予測する必要がありません。"
-    copied = "入力と同じ値なので、予測する必要がありません。"
+    same = "全ての件で同じ値なので、予測する必要がなく、判定には使っていません。"
+    copied = "入力と同じ値なので、予測する必要がなく、判定には使っていません。"
     assert script.needless_channels(dataset, "test", state) == {
         "圧力": same, "濃度": copied
     }
@@ -918,8 +918,7 @@ def test_channels_are_judged_apart(
         ("温度", None), ("流速", None), ("圧力", same), ("濃度", copied),
         ("全てのチャンネル", None)
     }
-    assert (f"圧力 は、{same}そのため、圧力 の行は判定に使いません。"
-            in table["description"])
+    assert f"圧力 は、{same}" in table["description"]
     verdict = read_verdict(tmp_path / "run")
     assert verdict.text is not None and f"濃度 は、{copied}" in verdict.text
     assert [item.column for item in verdict.columns] == ["温度", "流速"]
