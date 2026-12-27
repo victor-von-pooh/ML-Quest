@@ -747,8 +747,8 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
     assert table["guard"] is True and table["split"] == "environment"
     assert "数で書いていない" not in table["description"]
     assert "  " not in table["description"]
-    assert table["better"] == {"reward": "higher", "fallback": "lower",
-                               "stop": "lower", "handover": "lower"}
+    assert table["better"] == {"fallback": "lower", "stop": "lower",
+                               "handover": "lower"}
     assert len(table["rows"]) == 2
     assert {"reward", "length", "end", "ok", "fallback"} <= set(
         table["rows"][0]
@@ -781,6 +781,50 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
             want["status"], want["reasons"]
         )
         assert got["action"] == pytest.approx(want["action"], abs=1e-5)
+
+
+def test_stopped_episodes_do_not_look_good(tmp_path: Path) -> None:
+    """
+    安全上の制約で途中で止めたエピソードを報酬の平均に入れず, 止めた数を先に
+    伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(policy_problem("CartPole-v1"), project)
+
+    # どの始まりの状態も外になる範囲では, 1 歩も動かない
+    run = train(project, "guards.fallback=stop",
+                "guards.observation_low=[2, -9, -9, -9]")
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert "途中で止めたエピソード 2 / 2, 全て途中で止めたので" in log
+    table = json.loads((run / "evaluations" / "guarded_episodes.json")
+                       .read_text(encoding="utf-8"))
+    assert "終わりまで動かしたものとは比べられない" in table["description"]
+
+    # 止めたエピソードがあれば, 残りだけの平均
+    rows = [{"end": end, "reward": reward, "length": 1, "ok": 1,
+             "clipped": 0, "fallback": 0, "stop": 0, "handover": 0}
+            for end, reward in (("stop", 0), ("handover", -1),
+                                ("terminated", -30), ("max_steps", -50))]
+    done = subprocess.run(
+        [sys.executable, "-c",
+         f"import json, train; print(json.dumps(train.summarize({rows})))"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    summary = json.loads(done.stdout.splitlines()[-1])
+    assert (summary["stopped"], summary["finished"]) == (2, 2)
+    assert summary["reward"] == -40
 
 
 # 連続の行動の範囲と止める条件の答え (関節が 6 つのアームと, 手先の位置
