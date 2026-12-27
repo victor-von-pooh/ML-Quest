@@ -601,7 +601,7 @@ def test_advice_counts_payoff(tmp_path: Path, monkeypatch: Any) -> None:
         members = ROWS // 5
         assert code == 0 and read_verdict(run).measure == "decision", form
         if how is None:
-            assert [row["rows"] for row in rows] == [members * 2] * 2, form
+            assert [row["rows"] for row in rows] == [members * 2] * 3, form
             continue
 
         # テスト用の会員を, 会員ごとに違う months の値で元の表から探す
@@ -611,7 +611,7 @@ def test_advice_counts_payoff(tmp_path: Path, monkeypatch: Any) -> None:
         frame = load_dataset(project / "outputs" / "dataset").frames["test"]
         kept = source[source["months"].isin(frame["months"])]
         assert len(kept) == members, form
-        assert [(row["rows"], row["trivial_value"]) for row in rows] == [
+        assert [(row["rows"], row["trivial_value"]) for row in rows[:2]] == [
             (members, (kept["churned"] == "no").sum() * 200),
             (members, kept.loc[kept["churned"] == "yes", "loss"].sum()),
         ], form
@@ -654,7 +654,7 @@ def test_filled_rows_have_no_payoff(
     frame = load_dataset(project / "outputs" / "dataset").frames["test"]
     source = pd.read_csv(tmp_path / "members.csv")
     kept = int((~frame["months"].duplicated()).sum())
-    assert code == 0 and len(rows) == 2
+    assert code == 0 and len(rows) == 3
     assert all(row["split_rows"] == len(frame) for row in rows)
     assert 0 < rows[0]["rows"] < len(frame)
     assert rows[0]["rows"] <= kept and len(source) < ROWS

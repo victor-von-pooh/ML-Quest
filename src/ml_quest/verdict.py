@@ -241,6 +241,27 @@ SILENT_COUNT_ADVICE = (
     "ください。"
 )
 
+# 損得を列の名前で書いた課題なのに, 損の差の表に予測を使わずに決める相手の行が
+# 無い実験 (前の学習のスクリプトで学習したもの) の評価の名前
+# (note_silent_current が問題の設定から作り, ファイルには書かない. 1 行で,
+# 列は reason と next) と, 緑を黄にした見出し, 理由, 次にすること, 黄にした訳.
+# 損得が行ごとに違うと, 何も学べていないモデルでも, いつも同じ行動をとる相手
+# には勝つため. 黄と赤は, 相手を足しても良くならないので何も変えない
+PLAIN_EVALUATION = "decision_no_prediction"
+PLAIN_TITLE = (
+    "予測を使わずに決める場合と比べていないので、上回ったとは言えません"
+)
+PLAIN_REASON = (
+    "予測を使わずに決める場合とは比べていません。損得が行ごとに違うと、予測が"
+    "当たっていなくても、損得の大きい行だけに行動すれば、いつも同じ行動をとる"
+    "場合を上回ることがあります。"
+)
+PLAIN_ADVICE = (
+    "比べるには、学習のプロジェクトを書き出し直してから、学習し直してください"
+    "。"
+)
+PLAIN_UNCLEAR = "比べるまでは、予測が役に立っているとは言えません。"
+
 # 今のやり方をデータの上の決まりで答えたのに, 比べた行も比べなかったことの
 # 評価も無いとき (前の学習のスクリプトは, 今のやり方の値をどの行にも
 # 合わせられないと何も書かずに終わる) の, 次にすることの文
@@ -2045,7 +2066,8 @@ def decision_of(
         に, 指標の判定 (metric_verdict) と列ごとの結果 (columns) を入れた
         もの. 今のやり方と比べなかったことの評価があれば, 損の差の判定用の
         文と見出し (DECISION_UNTESTED_COMPARED, DECISION_UNTESTED_TITLES)
-        を付ける. 損の差の表が無いか, 数えられなかった理由と次にすることだけ
+        を付ける. 予測を使わずに決める場合と比べていないことの評価があれば,
+        緑を黄にする (without_plain). 損の差の表が無いか, 数えられなかった理由と次にすることだけ
         の表なら, 指標の判定に損得で数えていないことを足したもの
         (with_uncounted)
     """
@@ -2068,12 +2090,47 @@ def decision_of(
         )
         verdict = with_untested(judged, by_name, split, compared, titles)
         verdict = with_partial(verdict, evaluation.rows, split)
+        if judged.level == "good":
+            verdict = without_plain(verdict, by_name)
     verdict = replace(
         verdict, metric_verdict=metric,
         columns=metric.columns if metric is not None else ()
     )
 
     return verdict
+
+
+def without_plain(
+    verdict: Verdict, by_name: dict[str, EvaluationLike]
+) -> Verdict:
+    """
+    予測を使わずに決める場合と比べていないことの評価があれば, 損の差の判定の
+    緑を黄にし, 理由と次にすることを文に足す関数
+
+    Parameters
+    ----------
+    verdict: Verdict
+        損の差の表の相手を上回った判定
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価 (decision_no_prediction を探すため)
+
+    Returns
+    ----------
+    lowered: Verdict
+        見出しを PLAIN_TITLE にした黄の判定. 評価が無ければそのまま
+    """
+    evaluation = by_name.get(PLAIN_EVALUATION)
+    if evaluation is None or not evaluation.rows:
+        return verdict
+    row = evaluation.rows[0]
+    note = "".join(text_of(row, key) or "" for key in ("reason", "next"))
+    lowered = replace(
+        verdict, level="unclear", title=PLAIN_TITLE, chance=None,
+        p_value=None,
+        text=with_note(verdict.text or "", note + PLAIN_UNCLEAR)
+    )
+
+    return lowered
 
 
 def uncounted_row(evaluation: EvaluationLike) -> Optional[dict[str, Any]]:

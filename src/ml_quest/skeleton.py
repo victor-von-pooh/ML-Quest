@@ -3637,9 +3637,38 @@ def payoff_losses(
     return values
 
 
+def decided_actions(
+    probability: np.ndarray, part: pd.DataFrame, decision: dict
+) -> np.ndarray:
+    """
+    当たりのクラスの確率から, 行動する行を推論の段階と同じ関数で決める関数
+
+    Parameters
+    ----------
+    probability: np.ndarray
+        行ごとの当たりのクラスの確率
+    part: pd.DataFrame
+        数える行の損得の列の値
+    decision: dict
+        意思決定の決め方
+
+    Returns
+    ----------
+    act: np.ndarray
+        行動する行の目印
+    """
+    decide = decide_triage if decision["type"] == "triage" else decide_select
+    frame = part.assign(**{f"p:{decision['positive']}": probability})
+    columns, _ = decide(None, frame, decision, np.ones(len(part), dtype=bool))
+    act = columns["action"].astype(bool)
+
+    return act
+
+
 def save_column_decision(
     dataset: Dataset, experiment: Experiment, split: str,
-    probability: torch.Tensor, y: torch.Tensor, current: Optional[dict]
+    probability: torch.Tensor, y: torch.Tensor, y_train: torch.Tensor,
+    current: Optional[dict]
 ) -> None:
     """
     損得を列の名前で書いた問題で, 損の差の表 (evaluations/decision_<分割>
@@ -3650,9 +3679,13 @@ def save_column_decision(
     (ML-Inference の decide_triage, decide_select と realized) で決める.
     数えるのは, 損得の値が元のデータから分かり, 推論の段階が決める行
     (amounts_of で欠けていない行) だけ. 相手は, いつも行動する場合,
-    いつも行動しない場合と, 今のやり方 (比べられる場合. 数えた行のうち今の
-    やり方の値が分かる行だけ). 数えられる行が無いか, 損得の値が決まらなければ,
-    数えられなかった理由だけの 1 行を書く (save_uncounted)
+    いつも行動しない場合, 予測を使わずに決める場合 (どの行の確率も学習用の
+    当たりの割合にして, モデルと同じ決め方で行動を決める. 損得が行ごとに
+    違うと, 何も学べていないモデルでも, 損得に合わせて行動を変えるだけで,
+    いつも同じ行動をとる相手に勝つため) と, 今のやり方 (比べられる場合.
+    数えた行のうち今のやり方の値が分かる行だけ). 数えられる行が無いか, 損得の
+    値が決まらなければ, 数えられなかった理由だけの 1 行を書く
+    (save_uncounted)
 
     Parameters
     ----------
@@ -3666,6 +3699,8 @@ def save_column_decision(
         クラスごとの確率 (行の数, クラスの数)
     y: torch.Tensor
         正解のクラス番号
+    y_train: torch.Tensor
+        学習用の分割の正解のクラス番号
     current: Optional[dict]
         今のやり方 (分割ごとの選んだクラスの番号 splits と, 表に書く呼び方
         label)
@@ -3690,33 +3725,35 @@ def save_column_decision(
     # 推論の段階が決める行 (損得が欠けておらず, 範囲の中の行)
     decision = {key: value for key, value in DECISION.items()
                 if key not in PAYOFF_LIMITS}
-    part = found.copy()
-    part[f"p:{decision['positive']}"] = (
-        probability[:, number].double().numpy()
-    )
-    _, missing = amounts_of(part, decision)
+    _, missing = amounts_of(found, decision)
     usable = ~missing
     if not usable.any():
         save_uncounted(experiment, split, count, *unusable_reason(split))
         return
-    part = part[usable].reset_index(drop=True)
+    part = found[usable].reset_index(drop=True)
     actual = (y.numpy() == number)[usable]
 
     # モデルの答えどおりの行動 (推論の段階と同じ行ごとの境目)
-    decide = decide_triage if decision["type"] == "triage" else decide_select
-    columns, _ = decide(None, part, decision, np.ones(len(part), dtype=bool))
-    act = columns["action"].astype(bool)
+    better = "lower" if decision["type"] == "triage" else "higher"
+    act = decided_actions(probability[:, number].double().numpy()[usable],
+                          part, decision)
     model = payoff_losses(act, part, decision, actual)
 
-    # いつも行動する相手と, いつも行動しない相手
+    # いつも行動する相手, いつも行動しない相手と, どの行の確率も学習用の
+    # 当たりの割合にして, モデルと同じ決め方をする相手
     always, never = ALWAYS_NAMES
-    better = "lower" if decision["type"] == "triage" else "higher"
     every = np.ones(len(part), dtype=bool)
+    rate = float((y_train == number).double().mean())
+    usual = (f"予測を使わずにいつもの「{decision['positive']}」の割合 "
+             f"({rate:.1%}) だけで決める場合")
     rows = [
-        decision_row(model, payoff_losses(every, part, decision, actual),
-                     always, better, "constant"),
-        decision_row(model, payoff_losses(~every, part, decision, actual),
-                     never, better, "constant"),
+        decision_row(model, payoff_losses(flag, part, decision, actual),
+                     name, better, kind)
+        for name, kind, flag in (
+            (always, "constant", every), (never, "constant", ~every),
+            (usual, "no_prediction",
+             decided_actions(np.full(len(part), rate), part, decision)),
+        )
     ]
     words = payoff_words()
     rows = [{**row, **left_part(usable, words["left"])} for row in rows]
@@ -3757,7 +3794,8 @@ def save_column_decision(
 PAYOFF_CALL = (
     "    attempt(experiment, \"問題の設定の損得で数えた差\", "
     "save_column_decision,\n"
-    "            dataset, experiment, split, probability, y, current)\n"
+    "            dataset, experiment, split, probability, y, y_train, "
+    "current)\n"
 )
 PAYOFF_IMPORTS = '''
 from ml_inference.decision import (
@@ -5583,6 +5621,31 @@ def uncountable_reason(problem: dict) -> Optional[str]:
         reason = UNCOUNTABLE["content"]
 
     return reason
+
+
+def needs_plain_rival(problem: dict) -> bool:
+    """
+    損の差の表に, 予測を使わずに決める相手 (trivial_kind が no_prediction)
+    の行が要る課題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    needed: bool
+        損得を列の名前で書いた「振り分ける」か「対象を選ぶ」か. 損得が行ごとに
+        違うと, いつも同じ行動をとる相手に勝っただけでは, 予測が役に立って
+        いるか分からない. 損得が全て数なら, 予測を使わずに決めても, どの行
+        も同じ行動になるので要らない
+    """
+    decision = decision_of(upgrade_problem(problem)) or {}
+    needed = (decision.get("type") in ("select", "triage")
+              and payoff_columns(decision) is not None)
+
+    return needed
 
 
 def answers_payoff(problem: dict) -> bool:

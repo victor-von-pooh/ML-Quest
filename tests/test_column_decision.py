@@ -217,7 +217,7 @@ def test_payoff_script(tmp_path: Path, current: bool) -> None:
     assert ("compare_baseline" in names) == current
     assert 'PAYOFF_COLUMNS = ["save_value"]' in script
     assert ("save_column_decision,\n            dataset, experiment, split, "
-            "probability, y, current)") in script
+            "probability, y, y_train, current)") in script
 
 
 @pytest.mark.parametrize("decision", [
@@ -264,7 +264,8 @@ def test_payoff_decision_clear(tmp_path: Path, decision: dict) -> None:
     probability = torch.nn.Softmax(dim=1)(output)[:, positive].double()
     actual = y == positive
 
-    # モデルと 2 つの相手の値は, 全ての行で数え直した値と合う
+    # モデルと 3 つの相手の値は, 全ての行で数え直した値と合う (予測を使わない
+    # 相手は, どの行の確率も学習用の解約の割合)
     table = json.loads((run / "evaluations" / "decision_test.json")
                        .read_text(encoding="utf-8"))
     names = EVALUATION_COLUMN_NAMES["decision"]
@@ -273,11 +274,16 @@ def test_payoff_decision_clear(tmp_path: Path, decision: dict) -> None:
     model = expected_values(decision, probability, actual, saved)
     ones = torch.ones_like(actual)
     better = "lower" if decision["type"] == "triage" else "higher"
+    rate = (dataset.tensors("train")[1] == positive).double().mean()
     assert [row["trivial_name"] for row in rows] == [
-        "いつも引き止めの連絡をする場合", "いつも行動しない場合"
+        "いつも引き止めの連絡をする場合", "いつも行動しない場合",
+        f"予測を使わずにいつもの「yes」の割合 ({float(rate):.1%}) だけで決める"
+        "場合"
     ]
-    for row, act in zip(rows, (ones, ~ones)):
-        rival = expected_values(decision, probability, actual, saved, act)
+    for row, act, known in zip(rows, (ones, ~ones, None), (
+        probability, probability, torch.full_like(probability, float(rate))
+    )):
+        rival = expected_values(decision, known, actual, saved, act)
         assert row["rows"] == len(y)
         assert row["value"] == pytest.approx(float(model.sum()))
         assert row["trivial_value"] == pytest.approx(float(rival.sum()))
@@ -319,7 +325,7 @@ def test_payoff_decision_no_effect(tmp_path: Path) -> None:
                         SHORT)
     rows = json.loads((run / "evaluations" / "decision_test.json")
                       .read_text(encoding="utf-8"))["rows"]
-    assert len(rows) == 2 and all(row["rows"] == 100 for row in rows)
+    assert len(rows) == 3 and all(row["rows"] == 100 for row in rows)
     verdict = read_verdict(run)
     assert verdict.measure == "decision"
     assert verdict.level == "unclear"
