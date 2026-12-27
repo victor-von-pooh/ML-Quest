@@ -1,0 +1,700 @@
+"""
+式を組み立てて学習した実験 (ML-Found の compose) の結果を伝える文のテスト
+"""
+
+import json
+from pathlib import Path
+from typing import Any, Optional
+
+import pytest
+
+from ml_quest.verdict import (
+    MISSING_EVALUATION, MISSING_TITLE, NOT_RECORDED, Evaluation, Verdict,
+    verdict_of
+)
+from ml_quest.verdict_files import MAX_COMPARE_FILES, read_verdict
+
+# 比べる相手の名前 (ML-Found が書く文)
+BEFORE = "学習する前の状態"
+TRIED = "無作為に 2,000 回試した中で最も良い解"
+
+
+def aim(name: str, value: Any, base: Any) -> dict[str, Any]:
+    """
+    式ごとの値の表の, 小さくする式の行を作る関数
+
+    Parameters
+    ----------
+    name: str
+        式の名前
+    value: Any
+        学習した後の値
+    base: Any
+        比べる相手の値
+
+    Returns
+    ----------
+    row: dict[str, Any]
+        行
+    """
+    row = {"name": name, "formula": "mean(u^2)", "kind": "小さくする",
+           "value": value, "value_baseline": base, "worst": None}
+
+    return row
+
+
+def condition(
+    name: str, value: Any, base: Any, worst: Any, **more: Any
+) -> dict[str, Any]:
+    """
+    式ごとの値の表の, 満たす式の行を作る関数
+
+    Parameters
+    ----------
+    name: str
+        式の名前
+    value: Any
+        学習した後の, 破った量の 2 乗の平均
+    base: Any
+        比べる相手の値
+    worst: Any
+        最も大きく破った量
+    more: Any
+        書き換えるか足す列 (formula, worst_share)
+
+    Returns
+    ----------
+    row: dict[str, Any]
+        行
+    """
+    row = {"name": name, "formula": "u(0) == 0", "kind": "満たす",
+           "value": value, "value_baseline": base, "worst": worst, **more}
+
+    return row
+
+
+def tables(
+    rows: list[dict[str, Any]], measures: Optional[dict[str, tuple]] = None,
+    rival: str = BEFORE, searched: bool = False
+) -> list[Evaluation]:
+    """
+    ML-Found が残す表を作る関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        式ごとの値の表の行
+    measures: Optional[dict[str, tuple]] = None
+        測る値の名前から, 向き (None なら書かない), 値, 比べる相手の値, 既知の
+        最良の値 (省ける)
+    rival: str = BEFORE
+        比べる相手の名前
+    searched: bool = False
+        勾配を使わずに探した課題の, 試した回数の表も作るか
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        評価
+    """
+    evaluations = [Evaluation(
+        name="terms", split="test", kind="table", rows=rows,
+        total_rows=len(rows), columns=list(rows[0]),
+        better={"value": "lower"}, baseline=rival
+    )]
+    if measures:
+        row, better = {}, {}
+        for name, (side, value, base, *known) in measures.items():
+            row.update({name: value, f"{name}_baseline": base})
+            row.update({f"{name}_known": item for item in known})
+            if side is not None:
+                better[name] = side
+        evaluations.append(Evaluation(
+            name="measures", split="test", kind="table", rows=[row],
+            total_rows=1, columns=list(row), better=better, baseline=rival
+        ))
+    if searched:
+        row = {"method": "anneal", "tried": 2000, "cost": 1.0, "broken": 0.0}
+        evaluations.append(Evaluation(
+            name="search", split="train", kind="table", rows=[row],
+            total_rows=1, columns=list(row), baseline=rival
+        ))
+
+    return evaluations
+
+
+def judge(*args: Any, **kwargs: Any) -> Verdict:
+    """
+    表の判定を返し, 良し悪しの色と理由を付けないことを確かめる関数
+
+    Parameters
+    ----------
+    args: Any
+        tables に渡す値
+    kwargs: Any
+        tables に渡す名前付きの値
+
+    Returns
+    ----------
+    verdict: Verdict
+        判定
+    """
+    verdict = verdict_of(tables(*args, **kwargs))
+    assert verdict.level in ("unclear", "unknown")
+    assert verdict.reason is None and verdict.chance is None
+    assert verdict.text and verdict.split == "test"
+
+    return verdict
+
+
+def test_worse_measure_is_a_caution() -> None:
+    """
+    式の値が良くなっても, 測る値が学習前より悪ければ注意とし, 結論, 次にするこ
+    と, 数の順に伝えることを確かめる関数 (雑音から波形を作る課題の値)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("分布の差", -0.002145, 2.017)]
+    measures = {"平均の波形のずれ": ("lower", 0.45702, 0.32004)}
+    verdict = judge(rows, measures)
+    assert verdict.level == "unclear"
+    assert verdict.title == "学習前より悪い値があります"
+    assert verdict.text == (
+        "「平均の波形のずれ」は学習前より悪い値です。値が悪くても使えることは"
+        "あるので、結果の中身も見て決めてください。学習の回数や学習率を変えて"
+        "、学習し直すこともできます。値は「平均の波形のずれ」が 0.457 (学習前"
+        "は 0.32、小さいほど良い値) です。"
+    )
+
+    # 勾配を使わずに探した課題には, 学習率が無い
+    verdict = judge(rows, measures, TRIED, True)
+    assert verdict.title == "ランダム探索より悪い値があります"
+    assert "試す回数を増やして、探し直すこともできます。" in verdict.text
+    assert "学習" not in verdict.text
+
+
+@pytest.mark.parametrize("side", [None, "lower"])
+def test_best_solution_is_told_as_reached(side: Optional[str]) -> None:
+    """
+    既知の最良の値に届いた解は, 使った量が増えていても注意にしないことを確かめ
+    る関数 (線形計画の値)
+
+    Parameters
+    ----------
+    side: Optional[str]
+        使った量の向き
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("利益", -1887.5, -1865.4978),
+            condition("費用", 0.0, 0.0, 0.0)]
+    measures = {"利益の合計": ("higher", 1887.5, 1865.4978, 1887.5),
+                "使ったお金": (side, 1500.0, 1497.9897)}
+    verdict = judge(rows, measures, TRIED)
+    assert verdict.level == "unknown"
+    assert verdict.title == "既知の最良の値に届きました"
+    note = "" if side is None else "、小さいほど良い値"
+    assert verdict.text == (
+        "「利益の合計」は既知の最良の値に届きました。条件「費用」は守れていま"
+        "す。比べる相手はランダム探索 (2,000 回) の最良解です。値は「利益の合"
+        "計」が 1,887.5 (ランダム探索は 1,865.5、既知の最良の値は 1,887.5)、"
+        f"「使ったお金」が 1,500 (ランダム探索は 1,498{note}) です。"
+    )
+
+    # 条件を破って届いた値は, 良いとも悪いとも言わない
+    broken = [rows[0], condition("費用", 9.0, 0.0, 3.0)]
+    verdict = judge(broken, measures, TRIED)
+    assert verdict.level == "unclear"
+    assert verdict.title == "守れていない条件があります"
+    assert "届きました" not in verdict.text and "使える" not in verdict.text
+
+    # モデルを学習する課題では, 別の測る値が悪ければ注意
+    level = "unknown" if side is None else "unclear"
+    assert judge(rows[:1], measures).level == level
+
+
+def test_measure_without_direction_is_only_shown() -> None:
+    """
+    向きを書いていない測る値は, 比べずに数だけを出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("費用", 2.0, 3.0)]
+    verdict = judge(rows, {"使ったお金": (None, 1500.0, 1498.0)})
+    assert verdict.level == "unknown"
+    assert verdict.title == "学習前より良い値になりました"
+    assert verdict.text == (
+        "「費用」は学習前より良い値です。値は「費用」が 2 (学習前は 3)、「使"
+        "ったお金」が 1,500 (学習前は 1,498) です。"
+    )
+
+    # 既知の値も, 届いたかを決めずに並べる
+    text = judge(rows, {"着いた所": (None, 1.0, 0.3, 1.0)}).text
+    assert "「着いた所」が 1 (学習前は 0.3、既知の値は 1)" in text
+    assert "届き" not in text
+
+    # 数にならなければ, 向きが無くても注意
+    lost = judge(rows, {"使ったお金": (None, None, 1498.0)})
+    assert lost.level == "unclear"
+
+
+@pytest.mark.parametrize(("side", "value", "base", "known", "title"), [
+    ("lower", 0.5, 1.0, None, "学習前より良い値になりました"),
+    ("higher", 1.0, 0.5, None, "学習前より良い値になりました"),
+    ("higher", 0.5, 1.0, None, "学習前より悪い値があります"),
+    ("lower", -2.0, -1.0, None, "学習前より良い値になりました"),
+    # 差が 0.1% 以下なら同じ
+    ("lower", 1.001, 1.0, None, "学習前とほぼ同じ値です"),
+    ("lower", 0.9995, 1.0, None, "学習前とほぼ同じ値です"),
+    ("lower", 1.002, 1.0, None, "学習前より悪い値があります"),
+    ("lower", 0.0, 0.0, None, "学習前とほぼ同じ値です"),
+    # 既知の最良の値との差が 1% 以内なら届いた, それより良ければ超えた
+    ("lower", 1.009, 5.0, 1.0, "既知の最良の値に届きました"),
+    ("lower", 0.5, 5.0, 1.0, "既知の最良の値を超えました"),
+    ("higher", 0.991, 0.2, 1.0, "既知の最良の値に届きました"),
+    ("higher", 1.02, 0.2, 1.0, "既知の最良の値を超えました"),
+    ("higher", 1.0, 1.013, 1.0, "既知の最良の値に届きました"),
+    ("lower", 1.02, 5.0, 1.0, "学習前より良い値になりました"),
+    # 既知の最良の値が 0 なら, 比べる相手の値の 1%
+    ("lower", 0.009, 1.0, 0.0, "既知の最良の値に届きました"),
+    ("lower", 0.02, 1.0, 0.0, "学習前より良い値になりました"),
+    # 比べる相手が計算できないとき
+    ("lower", 0.5, None, None, "学習前とは比べていません")
+])
+def test_measure_is_compared_with_margins(
+    side: str, value: float, base: Optional[float], known: Optional[float],
+    title: str
+) -> None:
+    """
+    測る値を向きと幅を付けて比べることを確かめる関数
+
+    Parameters
+    ----------
+    side: str
+        向き
+    value: float
+        学習した後の値
+    base: Optional[float]
+        比べる相手の値
+    known: Optional[float]
+        既知の最良の値
+    title: str
+        見出し
+
+    Returns
+    ----------
+    None
+    """
+    given = (side, value, base) + (() if known is None else (known,))
+    verdict = judge([aim("誤差", 0.1, 0.5)], {"測る値": given})
+    assert verdict.title == title
+    assert verdict.level == ("unclear" if "悪い" in title else "unknown")
+    if known is not None:
+        assert f"既知の最良の値は {known:.4g}" in verdict.text
+    if "超え" in title:
+        assert "書き忘れた条件が無いかを確認してください。" in verdict.text
+
+
+def test_equation_is_told_by_how_much_it_shrank() -> None:
+    """
+    方程式と端の条件は, 学習で破った量が全体の 100 分の 1 まで減ったかで分ける
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 熱の式. 方程式だけを見ると学習の前の 5 分の 1 だが, 学習の前は初めの温度
+    # を大きく破っていた
+    rows = [condition("方程式", 1.355e-3, 7.234e-3, 0.2551),
+            condition("始め", 7.29e-6, 0.5767, 8.84e-3)]
+    measures = {"相対誤差": ("lower", 0.0062, 1.043)}
+    verdict = judge(rows, measures)
+    assert verdict.level == "unknown"
+    assert verdict.text == (
+        "「相対誤差」は学習前より良い値です。条件「方程式」「始め」はほぼ守れ"
+        "ています。値は「相対誤差」が 0.0062 (学習前は 1.043) です。残差の 2 "
+        "乗平均の合計は 0.5839 から 0.001362 に減り、最大の残差は「方程式」の "
+        "0.2551 です。"
+    )
+
+    # 学習が足りない
+    rows = [condition("方程式", 0.2, 7.234e-3, 1.5),
+            condition("始め", 0.02, 0.5767, 0.3),
+            condition("左端", 1e-4, 1e-3, 0.02)]
+    verdict = judge(rows, measures)
+    assert verdict.level == "unclear"
+    assert verdict.title == "守れていない条件があります"
+    assert verdict.text == (
+        "条件「方程式」「始め」が守れていません。「相対誤差」は学習前より良い"
+        "値です。学習の回数を増やすか、その条件の重みを大きくして、学習し直し"
+        "てください。値は「相対誤差」が 0.0062 (学習前は 1.043) です。「方程"
+        "式」の残差の 2 乗平均は 0.007234 から 0.2 に増え、最大の残差は 1.5 "
+        "です。「始め」の残差の 2 乗平均は 0.5767 から 0.02 までしか減らず、"
+        "最大の残差は 0.3 です。ほかの条件の最大の残差は「左端」の 0.02 です"
+        "。全ての条件の合計で、2 乗平均が学習前の 100 分の 1 以下になること"
+        "を、守れた目安にしています。"
+    )
+
+    # 1 つずつは小さくても, 合わせると減り足りない
+    rows = [condition(name, 0.008, 0.5, 0.2 + index / 10)
+            for index, name in enumerate("甲乙")]
+    verdict = judge(rows)
+    assert verdict.level == "unclear"
+    assert verdict.text.startswith("条件「甲」が守れていません。")
+
+
+def test_single_and_unequal_conditions_are_worded() -> None:
+    """
+    条件が 1 つのときの文と, 大小の条件が混ざるときの呼び方を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    upper = condition("上限", 1.15e-5, 3.779, 0.0034, formula="g(w) <= 1")
+    assert judge([upper]).text == (
+        "条件「上限」はほぼ守れています。違反量の 2 乗平均は 3.779 から 1.15e-"
+        "05 に減り、最大の違反量は「上限」の 0.0034 です。"
+    )
+    assert "違反量の 2 乗平均の合計は" in judge(
+        [upper, condition("端", 1e-5, 0.1, 0.01)]
+    ).text
+    text = judge([{**upper, "value": 3.779}]).text
+    assert "3.779 からほとんど変わらず、最大の違反量は 0.0034 です。" in text
+    assert "2 乗平均が学習前の 100 分の 1 以下になることを" in text
+    assert "全ての条件の合計で" not in text
+
+
+@pytest.mark.parametrize(("worst", "held"), [
+    (0.0, True), (1.8e-7, True), (2e-6, False), (0.5, False)
+])
+def test_solution_must_keep_conditions(worst: float, held: bool) -> None:
+    """
+    求める値だけの課題は, 計算の丸めを超えて条件を破ると注意とすることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    worst: float
+        最も大きく破った量
+    held: bool
+        守れているとみなすか
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("距離", 2.0, 3.0), condition("間隔", worst ** 2, 1.0, worst)]
+    verdict = judge(rows, rival=TRIED)
+    if held:
+        assert verdict.level == "unknown"
+        assert verdict.title == "ランダム探索より良い値になりました"
+        assert "条件「間隔」は守れています。" in verdict.text
+    else:
+        assert verdict.level == "unclear"
+        assert verdict.title == "守れていない条件があります"
+        assert verdict.text.startswith(
+            "条件「間隔」が守れていません。学習の回数を増やして学習し直してく"
+            "ださい。条件を守れる値があるかも確認してください。"
+        )
+        assert verdict.text.endswith(
+            f"最大の違反量は「間隔」が {worst:.4g} です。"
+        )
+        # 値を直接求める課題では, 重みを大きくすることを勧めない
+        assert "重み" not in verdict.text
+
+
+@pytest.mark.parametrize(("worst", "share", "searched", "level", "held"), [
+    # 比べる値が大きければ, 丸めの分は大きくなる
+    (6e-5, 7e-8, False, "unknown", "は守れています。"),
+    (8.6e-5, 8.6e-5, False, "unknown", "はほぼ守れています。"),
+    (0.8, 9e-4, False, "unknown", "はほぼ守れています。"),
+    (0.8, 1.1e-3, False, "unclear", None),
+    # 比べる値が小さければ, 少しの違いも破ったことになる
+    (6e-5, 0.6, False, "unclear", None),
+    (5e-7, 0.5, False, "unclear", None),
+    # 割合を決められなければ, 破った量だけで見る
+    (5e-7, None, False, "unknown", "は守れています。"),
+    (5e-5, None, False, "unclear", None),
+    # 個数を探す課題では, 2,000 個のうちの 1 個も破ったことになる
+    (1.0, 5e-4, True, "unclear", None),
+    (6e-5, 7e-8, True, "unknown", "は守れています。")
+])
+def test_breach_is_seen_by_its_share(
+    worst: float, share: Optional[float], searched: bool, level: str,
+    held: Optional[str]
+) -> None:
+    """
+    破った量の割合があれば, 割合で条件を守れたかを見ることを確かめる関数
+
+    Parameters
+    ----------
+    worst: float
+        最も大きく破った量
+    share: Optional[float]
+        比べる値の大きさに対する割合
+    searched: bool
+        勾配を使わずに探した課題か
+    level: str
+        判定
+    held: Optional[str]
+        守れているときの文の終わり
+
+    Returns
+    ----------
+    None
+    """
+    row = condition("需要", worst ** 2, 0.0, worst, worst_share=share)
+    verdict = judge([aim("費用", 2.0, 3.0), row], None, TRIED, searched)
+    assert verdict.level == level
+    if held is None:
+        again = "探し直して" if searched else "学習し直して"
+        assert "条件「需要」が守れていません。" in verdict.text
+        assert again in verdict.text
+    else:
+        assert f"条件「需要」{held.replace('ほぼ', '')}" in (
+            verdict.text.replace("ほぼ", "")
+        )
+    # 割合は判定にだけ使い, 文には破った量を出す
+    if worst > 1e-6:
+        assert f"最大の違反量は「需要」が {worst:.4g} です。" in verdict.text
+
+
+def test_rival_that_breaks_conditions_is_not_better() -> None:
+    """
+    比べる相手だけが条件を破っているときは, 値の良し悪しを言わないことを確かめ
+    る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("費用", 5.0, 4.0), condition("需要", 0.0, 0.04, 0.0)]
+    measures = {"費用の合計": ("lower", 500.0, 400.0),
+                "使った量": ("lower", 1.0, 2.0)}
+    verdict = judge(rows, measures, TRIED)
+    assert verdict.level == "unknown"
+    assert verdict.title == "条件を守れています"
+    assert verdict.text == (
+        "ランダム探索の最良解は条件「需要」を守れていないので、値の良し悪しは"
+        "比べられません。条件「需要」は守れています。値と結果の中身を見て決め"
+        "てください。比べる相手はランダム探索 (2,000 回) の最良解です。値は「"
+        "費用の合計」が 500 (ランダム探索は 400、小さいほど良い値)、「使った"
+        "量」が 1 (ランダム探索は 2) です。"
+    )
+
+    # 比べる相手も条件を守っているか, 自分も破っていれば, 注意のまま
+    for row in (condition("需要", 0.0, 0.0, 0.0),
+                condition("需要", 1.0, 0.04, 1.0)):
+        assert judge([rows[0], row], rival=TRIED).level == "unclear"
+
+
+def test_many_conditions_are_shortened() -> None:
+    """
+    守れていない条件と守れている条件が多いときに, 残りを数で伝えることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [condition(f"壊れ{i}", 1.0, 0.0, 1.0) for i in range(5)]
+    rows += [condition(f"守れ{i}", 0.0, 0.0, 0.0) for i in range(4)]
+    text = judge(rows, rival=TRIED).text
+    assert text == (
+        "条件「壊れ0」「壊れ1」「壊れ2」など 5 つが守れていません。条件「守れ0"
+        "」「守れ1」「守れ2」など 4 つは守れています。学習の回数を増やして学習"
+        "し直してください。条件どうしが同時に守れるかも確認してください。最大"
+        "の違反量は「壊れ0」が 1、「壊れ1」が 1、「壊れ2」が 1 です。"
+    )
+    assert judge(rows[5:], rival=TRIED).title == "条件を守れています"
+
+
+def test_unmoved_training_is_told_once() -> None:
+    """
+    学習で値が何も動かなかったときは, 値を並べずに 1 回で伝えることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("誤差", 0.5, 0.5)]
+    measures = {name: ("lower", 1.0, 1.0) for name in "甲乙丙丁"}
+    verdict = judge(rows, measures)
+    assert verdict.level == "unknown"
+    assert verdict.title == "学習前とほぼ同じ値です"
+    assert verdict.text == (
+        "学習の前から値がほとんど変わっていません (「甲」「乙」「丙」など 4 つ"
+        ")。学習率か式を確認してください。"
+    )
+
+    # 小さくする式は動いたか, 無作為に試した解と同じなら, 学習はできている
+    for given in ([aim("誤差", 0.1, 0.5)], BEFORE), (rows, TRIED):
+        assert "学習率" not in judge(given[0], measures, given[1]).text
+
+
+def test_traded_terms_are_not_a_caution() -> None:
+    """
+    測る値が無い課題で, 小さくする式の片方が良く片方が悪いときは, 注意とせずに
+    伝えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("誤差", 0.1, 0.9), aim("重みの大きさ", 2.0, 0.5)]
+    verdict = judge(rows)
+    assert verdict.level == "unknown"
+    assert verdict.title == "学習前より良い値と悪い値があります"
+    assert verdict.text.startswith(
+        "「誤差」は学習前より良い値です。「重みの大きさ」は学習前より悪い値で"
+        "す。どの式を優先するかは、式の重みで変えられます。値は"
+    )
+    assert judge(rows[1:]).level == "unclear"
+
+
+@pytest.mark.parametrize("lost", [None, float("nan"), float("inf")])
+def test_lost_values_are_a_caution(lost: Any) -> None:
+    """
+    学習が発散して数にならなかった値と条件を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    lost: Any
+        数にならなかった値
+
+    Returns
+    ----------
+    None
+    """
+    for rows in (
+        [aim("誤差", lost, 0.5)],
+        [aim("誤差", 0.1, 0.5), condition("端", lost, 0.5, lost)]
+    ):
+        verdict = judge(rows)
+        assert verdict.level == "unclear"
+        assert verdict.title == "計算できなかった値があります"
+        assert "数になりませんでした (nan か無限大)。" in verdict.text
+        assert "学習率を下げるか、式を確認してください。" in verdict.text
+    assert "学習率" not in judge(rows, None, TRIED, True).text
+
+
+def test_other_tables_are_judged_as_before() -> None:
+    """
+    同じ名前の別の表を, 式ごとの値の表として読まないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for rows in (
+        [{"term": "a", "value": 1.0}],
+        [{**aim("誤差", 0.1, 0.5), "kind": "別の種類"}]
+    ):
+        assert verdict_of(tables(rows)).reason == NOT_RECORDED
+
+
+def test_missing_evaluations_keep_the_text() -> None:
+    """
+    できていない評価があっても, 比べた結果の文を残すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    record = Evaluation(
+        name=MISSING_EVALUATION, split=None, kind="table",
+        rows=[{"name": "出力の図"}], total_rows=1, columns=["name"]
+    )
+    verdict = verdict_of([*tables([aim("誤差", 0.1, 0.5)]), record])
+    assert verdict.level == "unclear" and verdict.title == MISSING_TITLE
+    assert verdict.text.startswith("「誤差」は学習前より良い値です。")
+    assert "「出力の図」ができていません。" in verdict.text
+
+
+def test_run_directory_is_read(tmp_path: Path) -> None:
+    """
+    実験のディレクトリの表を, 図の表がいくつあっても読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = tmp_path / "evaluations"
+    folder.mkdir()
+    found = tables(
+        [aim("分布の差", 0.1, 2.0), condition("端", 1e-6, 1.0, 1e-3)],
+        {"ずれ": ("lower", 0.5, 0.3)}, TRIED, True
+    )
+    fields = [
+        Evaluation(name=f"field_{index:03}", split="test", kind="table",
+                   rows=[{"u": 0.0}], total_rows=1, columns=["u"])
+        for index in range(MAX_COMPARE_FILES + 1)
+    ]
+    for item in [*found, *fields]:
+        (folder / f"{item.name}.json").write_text(json.dumps({
+            "name": item.name, "split": item.split, "kind": item.kind,
+            "columns": item.columns, "rows": item.rows, "better": item.better,
+            "baseline": item.baseline
+        }, ensure_ascii=False), encoding="utf-8")
+    verdict = read_verdict(tmp_path)
+    assert verdict == verdict_of(found)
+    assert verdict.title == "守れていない条件があります"
+    assert "試す回数を増やして探し直してください。" in verdict.text
+
+    # 式ごとの値の表が無ければ, 今までどおり記録していない
+    (folder / "terms.json").unlink()
+    assert read_verdict(tmp_path).reason == NOT_RECORDED

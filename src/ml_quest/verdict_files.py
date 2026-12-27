@@ -1,7 +1,7 @@
 """
 実験のディレクトリの評価のファイル (evaluations/trivial_<分割>.json と
-損の差の表 decision_<分割>.json. 無ければ比べる相手との差の表) を読んで,
-結果の良し悪しを判定する
+損の差の表 decision_<分割>.json. 無ければ, 式を組み立てて学習した実験の表か,
+比べる相手との差の表) を読んで, 結果の良し悪しを判定する
 
 判定の計算と文は ml_quest.verdict が持ち, ここは評価のファイルを安全に読んで
 評価の表にして渡す. ML-Dashboard と ML-Provide が同じ読み方をするため, 読み方
@@ -26,6 +26,7 @@ from typing import Any, Optional
 import yaml
 
 from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
+from ml_quest.composed import COMPOSED_EVALUATIONS, composed_reading
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
 from ml_quest.questions import PART
@@ -540,6 +541,35 @@ def load_evaluations(
     return evaluations
 
 
+def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
+    """
+    式を組み立てて学習した実験の, 式ごとの値の表と測る値の表を読む関数
+
+    Parameters
+    ----------
+    folder: Path
+        evaluations/
+    files: list[Path]
+        verdict_file_paths(folder, every=True) が集めたファイル
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        2 つの表 (式ごとの値の表が無い実験では空)
+    """
+    names = {f"{name}.json" for name in COMPOSED_EVALUATIONS}
+    evaluations = load_evaluations(
+        folder, [path for path in files if path.name in names],
+        names={path.name for path in files}
+    )
+    if composed_reading(
+        {evaluation.name: evaluation for evaluation in evaluations}
+    ) is None:
+        evaluations = []
+
+    return evaluations
+
+
 def compare_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     """
     比べる相手との差の表になれる評価 (1 行の表) を集める関数
@@ -592,8 +622,9 @@ def compare_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
 
 def read_verdict(run_dir: Path) -> Verdict:
     """
-    実験の評価のファイル (evaluations/trivial_<分割>.json. 無ければ
-    比べる相手との差の表) を読んで結果の良し悪しを判定する関数
+    実験の評価のファイル (evaluations/trivial_<分割>.json. 無ければ, 式を
+    組み立てて学習した実験の表か, 比べる相手との差の表) を読んで結果の良し
+    悪しを判定する関数
 
     Parameters
     ----------
@@ -620,7 +651,9 @@ def read_verdict(run_dir: Path) -> Verdict:
             # 比べる相手との差の表を探す (数を絞り, キャッシュを使う)
             if not every:
                 return unknown(NOT_RECORDED)
-            evaluations = compare_evaluations(folder, every)
+            evaluations = composed_evaluations(folder, every) or (
+                compare_evaluations(folder, every)
+            )
         evaluations = note_missing(evaluations, folder, every)
     except (OSError, ValueError, RecursionError):
         return unknown(UNREADABLE)
