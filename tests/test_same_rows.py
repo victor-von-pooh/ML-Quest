@@ -434,7 +434,7 @@ def test_changed_source_payoff(tmp_path: Path) -> None:
         order_problem(tmp_path, "classification", True), tmp_path / "project"
     )
     verdict, tables = judged(module, dataset, tmp_path / "run", 1.0)
-    assert [row["rows"] for row in tables["decision_test"]] == [120] * 3
+    assert [row["rows"] for row in tables["decision_test"]] == [120] * 4
     assert verdict.measure == "decision" and verdict.level != "unknown"
 
     raw.iloc[::-1].to_csv(module.DATA_FILE, index=False)
@@ -733,10 +733,9 @@ def test_partly_known_payoff(tmp_path: Path) -> None:
     verdict, tables = judged(module, dataset, tmp_path / "less", 1.0)
     fewer = tables["decision_test"][-1]["rows"]
     assert fewer < counts[0]
-    assert f"{counts[0]} 人のうち、今のやり方" in verdict.text
-    assert f"と比べられた {fewer} 人の損は" in verdict.text
-    assert (f"{counted}今のやり方と比べていない {120 - fewer} 人は、{left}と"
-            "、「called」の列が") in verdict.text
+    assert (f"{counted}今のやり方とは、テスト用の 120 人のうち、{fewer} 人で"
+            f"比べました。今のやり方と比べていない {120 - fewer} 人は、{left}"
+            "と、「called」の列が") in verdict.text
 
 
 def test_written_as_csv(tmp_path: Path) -> None:

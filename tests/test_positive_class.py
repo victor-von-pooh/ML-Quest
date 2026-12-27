@@ -367,7 +367,7 @@ def test_column_costs_use_written_value(tmp_path: Path) -> None:
     _, y = dataset.tensors("test")
     assert dataset.info["classes"] == ["0", "1"]
     rows = read_table(run, "decision_test")
-    assert [row["rows"] for row in rows] == [len(y)] * 3
+    assert [row["rows"] for row in rows] == [len(y)] * 4
     assert rows[0]["trivial_value"] == pytest.approx(
         2000 * int((y == 1).sum())
     )
