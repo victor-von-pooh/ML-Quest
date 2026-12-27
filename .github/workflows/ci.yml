@@ -81,11 +81,17 @@ jobs:
   # 骨組みが使う段階のライブラリの main と, 方策の骨組みの Gymnasium と,
   # 画像の生成の骨組みの FID の pytorch-fid. FID の重みは取らない) と,
   # Excel の読み方のテスト (openpyxl). 上のジョブではこれらを入れないので
-  # 飛ばされる. 飛ばしたテストがあれば失敗にする
+  # 飛ばされる. 飛ばしたテストがあれば失敗にする.
+  # 時間がかかるので, テストのファイルを分けて同時に回す (分け方は
+  # .github/shard.py. ジョブを増やすときは shard の並びに足す)
   train:
     needs: changes
     if: needs.changes.outputs.train == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -113,7 +119,9 @@ jobs:
           python -c "import ml_found, ml_modelcontrol, ml_inference, ml_eda, torch, PIL, pyarrow, openpyxl, gymnasium, pytorch_fid, transformers"
       # pytest が失敗したらジョブを止める
       - shell: bash
-        run: pytest -q -rs | tee pytest.log
+        run: |
+          files=$(python .github/shard.py ${{ strategy.job-index }} ${{ strategy.job-total }})
+          pytest -q -rs --durations=20 $files | tee pytest.log
       - name: 飛ばしたテストが無いことの確認
         run: |
           if grep -q "^SKIPPED" pytest.log; then
