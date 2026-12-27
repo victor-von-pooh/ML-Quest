@@ -402,14 +402,38 @@ def test_chosen_role_is_not_automatic() -> None:
     assert get_value(more["chosen"], ROLE) == "predict"
 
 
-@pytest.mark.parametrize("shape", ["located", "class", "value", "text"])
-def test_two_contents_do_not_settle(shape: str) -> None:
+@pytest.mark.parametrize("shape", ["located", "class", "value"])
+@pytest.mark.parametrize("materials", [
+    ["text", "image"], ["image", "table"], ["table", "text", "image"],
+    ["series", "image"],
+])
+def test_joined_materials_settle(materials: list, shape: str) -> None:
     """
-    文と画像の両方を受け取る課題には, 中身のデータを 1 種類だけ読む雛形を
-    自動で入れず, 使わない材料を選択肢に添える
+    画像, 文, 表の列は 1 件に一緒に使えるので, 値やクラスを当てる課題では
+    役割が決まり, 使わない材料があるとは伝えない
     """
     problem = answer(shaped_problem("answers", None, None, "labels"),
-                     f"{PART}.materials", ["text", "image"])
+                     f"{PART}.materials", materials)
+    problem = answer(problem, f"{PART}.shapes", [shape])
+    assert get_value(problem, ROLE) == "predict"
+    role = next(item for item in questions(problem) if item["id"] == ROLE)
+    notes = {choice["value"]: choice.get("note")
+             for choice in role["choices"]}
+    assert notes["predict"] is None
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+
+
+@pytest.mark.parametrize("materials, shape", [
+    (["text", "image"], "text"), (["points", "image"], "class"),
+    (["points", "table"], "value"),
+])
+def test_two_contents_do_not_settle(materials: list, shape: str) -> None:
+    """
+    一緒には使えない 2 つの材料を受け取る課題には, 片方だけを読む雛形を自動で
+    入れず, 使わない材料を選択肢に添える
+    """
+    problem = answer(shaped_problem("answers", None, None, "labels"),
+                     f"{PART}.materials", materials)
     problem = answer(problem, f"{PART}.shapes", [shape])
     assert get_value(problem, ROLE) is None
     role = next(item for item in questions(problem) if item["id"] == ROLE)
@@ -443,29 +467,58 @@ def test_human_labels_are_kept() -> None:
     assert get_value(problem, key) == "human"
 
 
-@pytest.mark.parametrize("data, material, unused", [
-    ({"loader": "image_folder"}, "table", "表"),
-    ({"loader": "audio_folder"}, "text", "テキスト"),
-    ({"options": {"text_column": "要望"}}, "image", "画像"),
+@pytest.mark.parametrize("data, read, material, waiting", [
+    ({"loader": "image_folder"}, "image", "table", "表"),
+    ({"loader": "audio_folder"}, "wave", "text", "テキスト"),
+    ({"options": {"text_column": "要望"}}, "text", "image", "画像"),
+    ({"loader": "csv"}, "table", "image", "画像"),
+    ({"loader": "array_file"}, "field", "table", "表"),
+    ({}, "image", "table", "表」「画像"),
 ])
-def test_unused_material_follows_data(
-    data: dict, material: str, unused: str
+def test_waiting_material_follows_data(
+    data: dict, read: str, material: str, waiting: str
 ) -> None:
     """
-    材料を 2 種類選んだとき, 雛形が使わないと伝えるのは, 入れたデータでない
-    ほうの材料
+    一緒に使う材料を 2 種類選んだとき, レシピに足すように伝えるのは, 入れた
+    データでないほうの材料. 足したレシピを反映すれば伝えない
     """
     problem = example_problem("解約の引き止め")
     for name, value in data.items():
         set_value(problem, f"data.{name}", value)
-    read = {"表": "image", "テキスト": "wave", "画像": "text"}[unused]
     for axis, value in (("keeps", ["answers"]),
                         ("materials", [read, material]),
                         ("shapes", ["class"]), ("clues", ["labels"])):
         problem = answer(problem, f"{PART}.{axis}", value)
-    found = [item["message"] for item in check(problem)
-             if item["id"] == ROLE]
-    assert len(found) == 1 and f"材料の「{unused}」を使いません" in found[0]
+
+    def told(recipe: Optional[dict]) -> list[str]:
+        """
+        レシピを入れたときに, 材料と役割の問いに出る確認の重さを返す関数
+
+        Parameters
+        ----------
+        recipe: Optional[dict]
+            反映したレシピ (None は反映する前)
+
+        Returns
+        ----------
+        levels: list[str]
+            確認の重さの並び
+        """
+        set_value(problem, "data.recipe", recipe)
+        found = [item for item in check(problem)
+                 if item["id"] in (ROLE, f"{PART}.materials")]
+        assert all(f"材料の「{waiting}」" in item["message"]
+                   and "レシピ" in item["message"] for item in found)
+        levels = [item["level"] for item in found]
+
+        return levels
+
+    added = {"name": "added", "kind": material, "column": "列",
+             "columns": ["列"]}
+    assert told(None) == ["info"]
+    if data:
+        assert told({"steps": []}) == ["warning"]
+        assert told({"steps": [], "materials": [added]}) == []
 
 
 def test_policy_drops_logged_collect() -> None:

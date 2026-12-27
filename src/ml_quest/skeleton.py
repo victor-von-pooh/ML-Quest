@@ -27,8 +27,9 @@ from ml_quest.check import (
     is_uplift_part, retired_method_message, split_errors
 )
 from ml_quest.data import (
-    ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
-    inspect_data, inspect_key, items_message, label_text
+    ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, copy_images,
+    dataset_info, image_files, inspect_data, inspect_key, items_message,
+    label_text
 )
 from ml_quest.evaluation_names import ORIGINAL_UNIT, REBUILT_UNIT
 from ml_quest.form import OWN
@@ -55,6 +56,10 @@ from ml_quest.items_skeleton import (
     items_script, origin_lines
 )
 from ml_quest.loaders import add_train_loader
+from ml_quest.materials import (
+    MATERIALS_LOG, REFUSED, added_materials, image_lines, input_lines,
+    material_columns, material_lines, several_materials
+)
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.policy_skeleton import (
     POLICY_LIBRARIES, POLICY_MODEL, policy_config, policy_copy_script,
@@ -6109,7 +6114,8 @@ def training_script(
         current="current" if "compare_baseline" in compare else (
             "REPORTED" if call else "UNTESTED"
         ),
-        inputs_log=INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
+        inputs_log=MATERIALS_LOG if added_materials(problem)
+        else INPUTS_LOG[kind], decision_log=DECISION_LOG if dropped
         else "", predict_log=predict_log(problem),
         based_check=BASED_CHECK if based else "",
         process_write=process_write,
@@ -6143,6 +6149,10 @@ def training_script(
               + ATTEMPT + body)
     script += tail
     script = add_train_loader(script)
+
+    # 1 件に材料が 2 つ以上あるときだけ, 材料の組を受け取る形に書き換える
+    if added_materials(problem):
+        script = several_materials(script, FEED)
 
     return script
 
@@ -6526,7 +6536,7 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
     return text
 
 
-def column_lines(data: dict) -> list[str]:
+def column_lines(data: dict, used: set[str]) -> list[str]:
     """
     README のデータの分析の, 学習に使ってよい列と使わない列の行を作る関数
 
@@ -6534,6 +6544,8 @@ def column_lines(data: dict) -> list[str]:
     ----------
     data: dict
         受け渡しのデータの分析の値
+    used: set[str]
+        足した材料に選んだ列 (使わない列の行には書かない)
 
     Returns
     ----------
@@ -6545,17 +6557,19 @@ def column_lines(data: dict) -> list[str]:
     if data["known"]:
         lines.append("    - 学習に使ってよい列 (予測の時点で分かる列): "
                      + ", ".join(f"`{name}`" for name in data["known"]))
-    if data["drop"]:
+    drop = [name for name in data["drop"] if name not in used]
+    if drop:
         lines.append("    - 学習に使わない列 (予測の時点で分からない列と, "
                      "使ってはいけない列): "
-                     + ", ".join(f"`{name}`" for name in data["drop"]))
+                     + ", ".join(f"`{name}`" for name in drop))
 
     return lines
 
 
 def project_readme(
     problem: dict, stages: dict, data_file: Optional[Path] = None,
-    dropped: bool = False, current_key: str = "action.current"
+    dropped: bool = False, current_key: str = "action.current",
+    images: Optional[dict] = None
 ) -> str:
     """
     プロジェクトの README (課題の要約と次にすること) を作る関数
@@ -6573,6 +6587,8 @@ def project_readme(
     current_key: str = "action.current"
         比べる相手を答える場所 (段に分けた問題の最後でない段は
         ml.parts.<番号>.current. 比べない理由の文に書く)
+    images: Optional[dict] = None
+        プロジェクトにコピーする画像 (data.image_files の結果)
 
     Returns
     ----------
@@ -6615,6 +6631,7 @@ def project_readme(
            if source and Path(source).exists() else ""),
         f"    - 目的変数: `{data['target']}`, タスク: `{data['task']}`, "
         f"分割: {split}",
+        *image_lines(images),
     ]
     if data["time_column"]:
         series = ", ".join(f"`{name}`" for name in data["series_by"])
@@ -6638,10 +6655,12 @@ def project_readme(
             "値から先の値を当てる形になる"
         )
     kind = content_kind(stages)
-    lines += column_lines(data) if kind is None else [
+    used = material_columns(get_value(problem, "data.recipe"))
+    lines += column_lines(data, used) if kind is None else [
         "    - "
         + content_text(CONTENT_DATA, BASED_CONTENT_DATA, kind, problem)
     ]
+    lines += material_lines(problem)
     outputs = ("クラスの数 (softmax を付けない値)"
                if stages["model"]["outputs"] is None else "1")
     if is_column_distribution(problem):
@@ -6675,10 +6694,13 @@ def project_readme(
     else:
         compare = f"今のやり方とは比べない ({reason}ため)"
     lines += [
-        "2. **モデルの作成・選定**: 入力 1 つと出力 1 つの"
-        "モデルを組み, `models/model.yaml` に置く. "
+        "2. **モデルの作成・選定**: "
+        + ("材料ごとの入力と出力 1 つの" if added_materials(problem)
+           else "入力 1 つと出力 1 つの")
+        + "モデルを組み, `models/model.yaml` に置く. "
         + content_text(CONTENT_INPUTS, BASED_CONTENT_INPUTS, kind, problem)
         + f". 出力の大きさは {outputs}. 回帰の目的の値は train.py が標準化する",
+        *input_lines(problem),
         *based_lines(problem),
         "3. **学習・評価** (ML-Found): `python train.py` "
         "(`python train.py trainer.epochs=10` のように「項目=値」で上書き"
@@ -7242,6 +7264,11 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
                   else generate_reason(problem))
         if reason is not None:
             return reason
+
+    # 材料を 2 つ以上使えるのは, 値かクラスを当てる雛形だけ
+    if added_materials(problem) and skeleton_type(problem) != "column":
+        reason = ("data.recipe", REFUSED)
+        return reason
 
     # 入れたデータセットのバージョン, 役割, 正解の種類
     message = items_message(problem)
@@ -8194,7 +8221,8 @@ def skeleton_type(
 def project_files(
     problem: dict, stages: dict, name: Optional[str],
     data_file: Optional[Path], info: Optional[dict], dropped: bool = False,
-    spec_exists: bool = False, current_key: str = "action.current"
+    spec_exists: bool = False, current_key: str = "action.current",
+    images: Optional[dict] = None
 ) -> dict:
     """
     役割に合う README, config の基準, 学習のスクリプトを作る関数
@@ -8219,6 +8247,9 @@ def project_files(
     current_key: str = "action.current"
         比べる相手を答える場所 (段に分けた問題の最後でない段は
         ml.parts.<番号>.current. 比べない理由の文に書く)
+    images: Optional[dict] = None
+        プロジェクトにコピーする画像 (data.image_files の結果. 列の予測の
+        README に書く)
 
     Returns
     ----------
@@ -8393,7 +8424,7 @@ def project_files(
     if kind is None:
         files = {
             "README.md": project_readme(problem, stages, data_file,
-                                        dropped, current_key),
+                                        dropped, current_key, images),
             "configs/default/train.yaml": config_text(problem, stages, name),
             "train.py": training_script(problem, stages, data_file,
                                         dropped, current_key),
@@ -8490,7 +8521,8 @@ def make_project(
     Returns
     ----------
     written: list[str]
-        書いたファイル (プロジェクトからの相対パス)
+        書いたファイル (プロジェクトからの相対パス. 表に場所を書いた画像は,
+        件数が多いのでフォルダの場所だけ)
 
     Raises
     ----------
@@ -8547,6 +8579,12 @@ def make_project(
                  else None)
     info = (dataset_info(source)
             if data_file is not None and skeleton_kind(problem) else None)
+
+    # 表に場所を書いた画像も, 表と一緒にコピーする
+    images = image_files(problem)
+    pictures = [(Path("data") / name).as_posix()
+                for name in (images["files"] if images is not None else [])]
+    folders = sorted({str(Path(name).parent) for name in pictures})
     if data_file is not None:
         problem = copy.deepcopy(problem)
         set_value(problem, "data.origin",
@@ -8557,7 +8595,7 @@ def make_project(
                                        sort_keys=False),
         **project_files(problem, stages, name, data_file, info, dropped,
                         (path / "models" / "model.yaml").is_file(),
-                        current_key),
+                        current_key, images),
     }
     files["configs/experiment/train.yaml"] = EXPERIMENT
     files["README.md"] += errors_section(
@@ -8572,18 +8610,23 @@ def make_project(
         )
 
     # 既にあるファイルと, ディレクトリを作れない場所の確認 (全てを確認
-    # てから書く. 途中で止まって一部だけが残らないように)
+    # てから書く. 途中で止まって一部だけが残らないように. 画像は件数が多い
+    # ので, 既にあるものを 1 つだけ挙げる)
     names = [*files, *([str(data_file)] if data_file else [])]
     existing = [name for name in names if (path / name).exists()]
+    existing += [name for name in pictures if (path / name).exists()][:1]
     if existing and not overwrite:
         raise ValueError(
             f"{', '.join(existing)} が既にあります (上書きするなら overwrite)"
         )
     blocked = sorted({
-        str(parent) for name in [*names, "models/x"]
+        str(parent) for name in [
+            *names, "models/x", *(f"{folder}/x" for folder in folders)
+        ]
         for parent in [path, *(path / name).parents]
         if parent.exists() and not parent.is_dir()
-    } | {str(path / name) for name in files if (path / name).is_dir()})
+    } | {str(path / name) for name in [*files, *pictures]
+         if (path / name).is_dir()})
     if blocked:
         raise ValueError(
             f"{', '.join(blocked)} がフォルダかファイルとして邪魔をして"
@@ -8600,6 +8643,9 @@ def make_project(
     if data_file is not None and isinstance(source, str):
         copy_data(Path(source), (path / "data").resolve())
         written.append(str(data_file))
+    if images is not None:
+        copy_images(images, (path / "data").resolve())
+        written += [folder for folder in folders if folder != "data"]
 
     return written
 

@@ -21,6 +21,7 @@ from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
 from ml_quest.form import CONTENT_MATERIALS
+from ml_quest.materials import image_columns
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, data_location, get_value,
@@ -640,7 +641,9 @@ def items_message(problem: dict) -> Optional[str]:
     return message
 
 
-def copy_data(location: Path, copy_to: Path) -> Path:
+def copy_data(
+    location: Path, copy_to: Path, name: Optional[str] = None
+) -> Path:
     """
     データのファイルかディレクトリを, コピー先のディレクトリに写す関数
 
@@ -650,6 +653,8 @@ def copy_data(location: Path, copy_to: Path) -> Path:
         元の場所
     copy_to: Path
         コピー先のディレクトリ (絶対パス. 無ければ作る. 同じ名前は置き換える)
+    name: Optional[str] = None
+        写した後の名前 (省くと, リンクをたどった後の元の名前)
 
     Returns
     ----------
@@ -669,7 +674,7 @@ def copy_data(location: Path, copy_to: Path) -> Path:
     copy_to = copy_to.resolve()
     if not location.name:
         raise ValueError(f"{location} はコピーできません。")
-    copied = copy_to / location.name
+    copied = copy_to / (name or location.name)
     if copied == location:
         return copied
     if location.is_dir() and copy_to.is_relative_to(location):
@@ -697,6 +702,125 @@ def copy_data(location: Path, copy_to: Path) -> Path:
         remove_path(temporary)
 
     return copied
+
+
+def image_files(problem: dict) -> Optional[dict]:
+    """
+    表の列に場所を書いた画像を足した課題で, 画像のファイルを集める関数
+
+    表のファイルだけをコピーしたデータ (画面から入れたデータなど) では,
+    コピーの隣に画像が無いので, 元の表の隣も見る
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2. データを入れたもの)
+
+    Returns
+    ----------
+    images: Optional[dict]
+        columns (画像の列), files (列に書いた場所から元のファイル), size
+        (合計のバイト), missing (表のファイルのあるフォルダの中に無い
+        場所). 画像を足していないか, フォルダのデータ (コピーに画像も
+        入る) か, 表が読めない (inspect_data の error に出る) なら None
+    """
+    # 表のファイルのデータだけ
+    columns = image_columns(problem)
+    source = data_location(problem)
+    if not columns or source is None or not Path(source).is_file():
+        return None
+    try:
+        data, _ = read_data(source, get_value(problem, "data.loader"),
+                            dict(reading_options(problem) or {}), None)
+    except (ValueError, OSError, ImportError):
+        return None
+
+    # 列に書いた場所 (欠けた値と, 表に無い列は, 書き出しで ML-EDA が止める)
+    names = dict.fromkeys(
+        value for column in columns if column in data.frame.columns
+        for value in data.frame[column] if isinstance(value, str) and value
+    )
+
+    # 今のデータの隣, 元のデータの隣の順に探す
+    origin = get_value(problem, "data.origin")
+    places = [source, origin] if isinstance(origin, str) else [source]
+    roots = [Path(place).expanduser().parent.resolve() for place in places]
+    files, missing = {}, []
+    for name in names:
+        found = next((root / name for root in roots
+                      if is_inside(root, name)), None)
+        if found is None:
+            missing.append(name)
+        else:
+            files[name] = found
+    size = sum(file.stat().st_size for file in files.values())
+    images = {"columns": columns, "files": files, "size": size,
+              "missing": missing}
+
+    return images
+
+
+def is_inside(root: Path, name: str) -> bool:
+    """
+    フォルダから見た場所が, そのフォルダの中のファイルを指すかを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        フォルダ (リンクをたどった絶対パス)
+    name: str
+        フォルダから見た場所
+
+    Returns
+    ----------
+    inside: bool
+        リンクをたどった後もフォルダの中にあるファイルか. 絶対パスと, 上の
+        フォルダに戻る場所 (..) は, コピーした先で読めないので False
+    """
+    if Path(name).is_absolute() or ".." in Path(name).parts:
+        return False
+    try:
+        place = (root / name).resolve()
+        inside = place.is_relative_to(root) and place.is_file()
+    except (OSError, RuntimeError, ValueError):
+        inside = False
+
+    return inside
+
+
+def copy_images(images: dict, copy_to: Path) -> None:
+    """
+    image_files で集めた画像を, 列に書いた場所のままコピーする関数
+
+    Parameters
+    ----------
+    images: dict
+        image_files の結果
+    copy_to: Path
+        表のファイルをコピーしたディレクトリ (絶対パス. 同じ場所のファイルは
+        置き換える)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        空きが足りない場合
+    """
+    # 1 件目をコピーする前に, 全ての件が入るかを確かめる
+    copy_to.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(copy_to).free
+    if images["size"] > free:
+        raise ValueError(
+            f"画像 {len(images['files']):,} 件をコピーするのに "
+            f"{images['size']:,} バイト必要ですが、空きは {free:,} バイトです。"
+        )
+    for name, file in images["files"].items():
+        place = copy_to / name
+        if place != file:
+            copy_data(file, place.parent, place.name)
 
 
 def size_of(location: Path) -> int:

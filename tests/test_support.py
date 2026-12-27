@@ -403,17 +403,63 @@ def test_ties_are_not_narrowed() -> None:
     同じだけ近い雛形が 2 つあれば, 1 つに絞らない. どちらかしか使わない
     材料は, 両方とも使えるとは言わない
     """
-    problem = formed_problem(["answers"], ["image", "text"], ["class"],
+    problem = formed_problem(["answers"], ["image", "points"], ["class"],
                              ["labels"])
     support = form_support(problem)
     assert support["status"] == "partial"
     assert sorted(item["unused"]["materials"][0]
-                  for item in support["templates"]) == ["image", "text"]
+                  for item in support["templates"]) == ["image", "points"]
     assert states(support)["materials", "image"] == "apart"
-    assert states(support)["materials", "text"] == "apart"
-    assert "材料の「画像」「テキスト」は、どちらか 1 つだけなら使えます。"\
+    assert states(support)["materials", "points"] == "apart"
+    assert "材料の「画像」「点群」は、どちらか 1 つだけなら使えます。"\
         "一緒に使うことは、まだできません。" in support["text"]
     assert "この組み合わせではまだ使えません" not in support["text"]
+
+
+@pytest.mark.parametrize("materials", [
+    ["image", "table"], ["text", "table"], ["image", "text"],
+    ["image", "text", "table"], ["wave", "table"], ["field", "text"],
+    ["series", "image"],
+])
+@pytest.mark.parametrize("shape", ["class", "value", "distribution"])
+def test_materials_are_joined(materials: list, shape: str) -> None:
+    """
+    値やクラスを当てる課題では, 画像, 文, 表の列を一緒に使えると答え, データ
+    の分析で材料を足すことを伝える. 足した後は伝えない
+    """
+    problem = formed_problem(["answers"], materials, [shape], ["labels"])
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == "ready"
+    told = "は、一緒に使えます。データの分析で、"
+    assert told in support["text"] and told in "".join(support["notes"])
+    problem["data"] = {"recipe": {"materials": [
+        {"name": "added", "kind": "text", "column": "列"}
+    ]}}
+    assert "一緒に使えます" not in form_support(problem)["text"]
+
+
+@pytest.mark.parametrize("materials", [["table", "series"], ["image"]])
+def test_single_data_is_not_joined(materials: list) -> None:
+    """
+    1 つのデータの読み込みで足りる材料では, 足すようには伝えない
+    """
+    support = form_support(formed_problem(["answers"], materials, ["value"],
+                                          ["labels"]))
+    assert support["status"] == "ready"
+    assert "レシピ" not in support["text"] and support["notes"] == []
+
+
+def test_joined_materials_split_into_stages() -> None:
+    """
+    一緒に使う材料は, 出すものの形を段に分ける課題でも, どの段でも使える
+    """
+    problem = formed_problem(["answers"], ["image", "table"],
+                             ["class", "value"], ["labels"])
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == "stages"
+    assert support["text"].count("は、一緒に使えます。") == 1
 
 
 @pytest.mark.parametrize("materials, shapes, clue", [
