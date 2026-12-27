@@ -16,9 +16,10 @@ FRAMES = {
         "skeletons": ("column", "anomaly", "demand"), "condition": False,
     },
     "items": {
-        "label": "画素と点群と時間の区間の出力", "role": "predict",
-        "outputs": ("region", "shape", "segments"),
-        "kinds": ("mask", "point_cloud", "segments"),
+        "label": "画素と点群と時間の区間と数値の配列の出力",
+        "role": "predict",
+        "outputs": ("region", "shape", "segments", "array"),
+        "kinds": ("mask", "point_cloud", "segments", "array"),
         "skeletons": ("items",), "condition": False,
     },
     "generate": {
@@ -77,6 +78,7 @@ OUTPUT_PARTS = {
     "文": ("generate", "text", "text", ("assembly",)),
     "時間の区間": ("items", "segments", "segments", ("assembly",)),
     "雑音の除去": ("generate", "audio", "audio", ("assembly",)),
+    "数値の配列": ("items", "array", "array", ("assembly",)),
     "順位 (2 塔の点数)": ("rank", "ranking", None, ("rank",)),
     "グループ (埋め込み)": ("group", "cluster", None, ("group",)),
     "行動ごとの差": ("effect", "effect", None, ("uplift", "price")),
@@ -85,8 +87,10 @@ OUTPUT_PARTS = {
 
 # 1 件あたりの出力の形 (件数を除いた形). vector は (C) のベクトル 1 つ,
 # sequence は長さの軸と大きさの軸を持つ並び, grid は縦横 (と奥行き) の
-# 格子, set は順の無い N 個の集まり
-ITEM_SHAPES = ("vector", "sequence", "grid", "set")
+# 格子, set は順の無い N 個の集まり, array はチャンネルの軸と 1 つ以上の
+# 空間の軸を持つ配列 (軸の数はデータセットで決まるので, 問題の設定の時点では
+# sequence とも grid とも言えない)
+ITEM_SHAPES = ("vector", "sequence", "grid", "set", "array")
 
 # 型 assembly で書き出す出力の部品の, 問題の設定で決まる名乗り (キーは
 # OUTPUT_PARTS のキー). id は識別子, role と inputs は受ける役割と入力の
@@ -103,6 +107,8 @@ ASSEMBLY_PAIRS = {
                 "shape": "sequence", "width": "classes"},
     "雑音の除去": {"id": "denoise", "role": "predict", "inputs": ("audio",),
                 "shape": "sequence", "width": "channels"},
+    "数値の配列": {"id": "array", "role": "predict", "inputs": ("array",),
+                "shape": "array", "width": "channels"},
 }
 
 # 出力の部品「文」の戻し方ごとの属性. 戻し方は問題の設定では決まらず,

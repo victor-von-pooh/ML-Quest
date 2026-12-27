@@ -1013,3 +1013,229 @@ def test_si_sdr_higher_is_better() -> None:
     assert judge(denoise_rows(40, extra=[current])).level == "bad"
     current = {**current, "trivial_value": 7.0}
     assert judge(denoise_rows(40, extra=[current])).level == "good"
+
+
+def field_rows(
+    count: int, channels: dict[str, tuple[float, float, float]]
+) -> list[dict[str, Any]]:
+    """
+    数値の配列の判定の表 (部品の組の数値の配列の出力) の行を作る関数
+
+    Parameters
+    ----------
+    count: int
+        件の数 (2 以上)
+    channels: dict[str, tuple[float, float, float]]
+        チャンネルの名前から, モデル, 位置ごとの平均, 入力そのままの RMSE
+
+    Returns
+    ----------
+    found: list[dict[str, Any]]
+        1 件ごとの誤差で比べた行と, RMSE の行 (どちらもチャンネルと相手
+        ごと. チャンネルが 1 つなら前者は列の名前を持たない)
+    """
+    # 差は 1 件ごとの二乗誤差の差なので, 値の 2 乗の差
+    names = ("位置ごとの平均を返すモデル", "入力をそのまま返すモデル")
+    pairs = [(column, value, name, rival)
+             for column, (value, *others) in channels.items()
+             for name, rival in zip(names, others)]
+    kind = {"trivial_kind": "constant", "unit": "item"}
+    plain = [{"rows": count, "better_rows": count - 1, "worse_rows": 1,
+              "trivial_answer": None, "trivial_name": name,
+              **({"column": column} if len(channels) > 1 else {}), **kind}
+             for column, _, name, _ in pairs]
+    measured = [{**metric_row(column, value, rival, name,
+                              0.2 * abs(value ** 2 - rival ** 2), count,
+                              "rmse", "RMSE"),
+                 "diff_mean": value ** 2 - rival ** 2, **kind}
+                for column, value, name, rival in pairs]
+    found = [*plain, *measured]
+
+    return found
+
+
+def test_field_text() -> None:
+    """
+    unit が item の行は件で数え, 学習しない相手を 1 つの呼び方にまとめずに
+    名前のまま呼び, チャンネルが 2 つ以上ならチャンネルごとと言うことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # チャンネルが 1 つ. 最も手強い相手を名前で呼ぶ
+    verdict = judge(field_rows(40, {"y": (0.8, 17.7, 10.7)}))
+    assert (verdict.level, verdict.unit) == ("good", "件")
+    assert verdict.text is not None and verdict.title is not None
+    assert "テスト用の 40 件で" in verdict.text
+    assert "入力をそのまま返すモデルの 10.7 より良い値です。" in verdict.text
+    assert "行" not in verdict.text
+    assert "常に同じ" not in verdict.text + verdict.title
+    assert "最も手強かったのは入力をそのまま返すモデルです。" in verdict.text
+    assert ("この判定は、位置ごとの平均を返すモデルと、入力をそのまま返す"
+            "モデルとだけ比べています。") in verdict.text
+
+    # チャンネルが 2 つで, 片方だけ相手に負ければ赤. 単位の違うチャンネル
+    # をまとめないので, 数の小さいチャンネルの負けも見える
+    both = {"温度": (0.8, 17.7, 10.7), "流速": (0.02, 0.009, 0.03)}
+    verdict = judge(field_rows(40, both))
+    assert verdict.level == "bad"
+    assert verdict.text is not None
+    assert "RMSE をチャンネルごとに比べました。" in verdict.text
+    assert "流速 は、位置ごとの平均を返すモデルより悪い値です。" in (
+        verdict.text
+    )
+    assert "列" not in verdict.text
+
+    # 全てのチャンネルで勝てば, 結果を並べる前置きで終わる
+    both["流速"] = (0.002, 0.009, 0.03)
+    verdict = judge(field_rows(40, both))
+    assert verdict.level == "good" and verdict.text is not None
+    assert verdict.text.endswith("チャンネルごとの結果は次のとおりです。")
+
+
+def test_few_fields_name_channel() -> None:
+    """
+    件が 30 より少ないときは 1 件ごとの誤差で比べ, チャンネルが 2 つ以上
+    ならどのチャンネルの数かを頭に付けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    one = judge(field_rows(12, {"y": (0.8, 17.7, 10.7)}))
+    assert one.text is not None and one.unit == "件"
+    assert one.text.startswith("テスト用の 12 件のうち、")
+    assert "位置ごとの平均を返すモデル" in one.text
+    two = judge(field_rows(12, {"温度": (0.8, 17.7, 10.7),
+                                "流速": (0.02, 0.009, 0.03)}))
+    assert two.text is not None and two.chance is not None
+    assert two.text.startswith("温度では、テスト用の 12 件のうち、")
+    assert two.chance.startswith("温度 の差が偶然で起きる見込み")
+
+
+def test_few_fields_show_every_channel() -> None:
+    """
+    件が 30 より少なくても, チャンネルごとの値と判定を全て出し, 色は最も
+    手強いチャンネルのまま変えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 温度は 12 件のうち 11 件で勝ち, 流速は全ての相手に 11 件で負ける
+    rows = field_rows(12, {"温度": (0.8, 17.7, 10.7),
+                           "流速": (0.02, 0.009, 0.03)})
+    for row in rows:
+        if row["column"] == "流速" and "metric" not in row:
+            row.update(better_rows=1, worse_rows=11)
+    verdict = judge(rows)
+    assert verdict.level == "bad" and verdict.text is not None
+    assert verdict.text.startswith("流速では、テスト用の 12 件のうち、")
+    assert verdict.text.endswith("チャンネルごとの結果は次のとおりです。")
+    assert [(item.column, item.level, item.value, item.trivial_name,
+             item.trivial_value, item.rows) for item in verdict.columns] == [
+        ("温度", "good", 0.8, "位置ごとの平均を返すモデル", 17.7, 12),
+        ("流速", "bad", 0.02, "位置ごとの平均を返すモデル", 0.009, 12),
+    ]
+    assert [item.small for item in verdict.columns] == [False, False]
+
+    # チャンネルが 1 つなら, 結果を並べる前置きも列ごとの結果も無い
+    one = judge(field_rows(12, {"y": (0.8, 17.7, 10.7)}))
+    assert one.columns == () and one.text is not None
+    assert "次のとおり" not in one.text
+
+
+def test_needless_channel_is_left_out() -> None:
+    """
+    判定に使わない理由のあるチャンネルの行は色を決めず, 理由を文で伝え,
+    残ったチャンネルが 1 つでも名前を言うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 圧力は全ての件で同じ値なので, 平均を返す相手の誤差が 0
+    reason = "全ての件で同じ値なので、予測する必要がありません。"
+    channels = {"温度": (0.8, 17.7, 10.7), "圧力": (0.01, 0.0, 2.0)}
+    for count, head in ((40, "温度では、テスト用の 40 件で、"),
+                        (12, "温度では、テスト用の 12 件のうち、")):
+        rows = field_rows(count, channels)
+        assert judge(rows).level == ("bad" if count == 40 else "good")
+        for row in rows:
+            if row["column"] == "圧力":
+                row["reason"] = reason
+        verdict = judge(rows)
+        assert verdict.level == "good" and verdict.text is not None
+        assert verdict.text.startswith(head)
+        assert f"圧力 は、{reason}" in verdict.text
+        assert "次のとおり" not in verdict.text
+        assert "圧力" not in str(verdict.chance)
+        assert [item.column for item in verdict.columns] == (
+            ["温度"] if count == 40 else []
+        )
+
+    # 残りが 2 つ以上なら, 理由は結果を並べる前置きの前に入る. 理由が同じ
+    # チャンネルはまとめる
+    rows = field_rows(40, {**channels, "流速": (0.002, 0.009, 0.03),
+                           "密度": (0.01, 0.0, 2.0)})
+    for row in rows:
+        if row["column"] in ("圧力", "密度"):
+            row["reason"] = reason
+    verdict = judge(rows)
+    assert verdict.level == "good" and verdict.text is not None
+    assert f"圧力、密度 は、{reason}" in verdict.text
+    assert verdict.text.endswith("チャンネルごとの結果は次のとおりです。")
+    assert [item.column for item in verdict.columns] == ["温度", "流速"]
+
+
+@pytest.mark.parametrize(("value", "side"), [
+    (5.02101, "悪い"), (5.02099, "良い"),
+])
+def test_nearly_same_value(value: float, side: str) -> None:
+    """
+    文に出す桁では相手と同じ値になるときに, 「5.021 は 5.021 より悪い値」
+    のような読めない文にしないことを確かめる関数
+
+    Parameters
+    ----------
+    value: float
+        モデルの値 (相手は 5.021)
+    side: str
+        値の良し悪しの言葉
+
+    Returns
+    ----------
+    None
+    """
+    # 件ごとの差はどの件でも同じ向き
+    name = "全ての位置で同じ平均を返すモデル"
+    row = metric_row("y", value, 5.021, name, 1e-9, 40, "rmse", "RMSE")
+    text = judge([row]).text
+    assert text is not None and "より" + side not in text
+    assert f"{name}の 5.021 とほぼ同じで、わずかに{side}値です。" in text
+
+    # 列が 2 つ以上のときの, 相手を下回った列の文
+    if side == "悪い":
+        both = [row, {**row, "column": "z", "value": 6.0, "diff_mean": 1.0}]
+        text = judge(both).text
+        assert text is not None
+        assert f"y は、{name}とほぼ同じで、わずかに悪い値です。" in text
+        assert f"z は、{name}より悪い値です。" in text

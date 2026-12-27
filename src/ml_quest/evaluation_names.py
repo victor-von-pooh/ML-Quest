@@ -16,7 +16,7 @@ SPLIT_EVALUATIONS = (
     "trivial", "decision", "outcomes", "target_errors", "anomaly_scores",
     "anomaly_top", "anomaly", "qini_curve", "uplift", "price",
     "demand_levels", "demand", "baseline", "ranking", "search",
-    "text_examples", "segment_errors", "column_distance",
+    "text_examples", "segment_errors", "column_distance", "items",
 )
 
 # 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
@@ -42,6 +42,7 @@ EVALUATION_TITLES = {
     "text_examples": "正解の文とモデルが出した文の例",
     "segment_errors": "クラスごとの区間の秒",
     "column_distance": METRIC_NAMES["column_distance"],
+    "items": "1 件ごとの誤差",
     "test_iou": f"クラスごとの {METRIC_NAMES['iou']}",
     "test_chamfer": METRIC_NAMES["chamfer"],
     "test_loss": "ノイズの予測の loss",
@@ -129,6 +130,8 @@ EVALUATION_COLUMN_NAMES = {
         "trivial_value": "相手の値",
         "diff_mean": "差の平均",
         "diff_sd": "差の標準偏差",
+        "unit": "数え方",
+        "reason": "判定に使わない理由",
     },
     "decision": {
         "rows": "数えた行の数",
@@ -265,6 +268,22 @@ EVALUATION_COLUMN_NAMES = {
         "extra_seconds": "余分に出した秒",
         "error_rate": METRIC_NAMES["segment_error"],
     },
+    # 数値の配列の部品の 1 件ごとの誤差 (1 行が 1 件. evaluations/ の csv.
+    # 相手の列は, 比べた相手のものだけ. チャンネルごとに判定する配列では,
+    # 並べた値 scaled_rmse と, COLUMN_PREFIX_NAMES の rmse:<チャンネル> の
+    # 列もある)
+    "items": {
+        "file_name": "件",
+        "scaled_rmse": f"チャンネルの標準偏差で割った {METRIC_NAMES['rmse']}",
+        "rmse": METRIC_NAMES["rmse"],
+        "mae": METRIC_NAMES["mae"],
+        "relative_l2": METRIC_NAMES["relative_l2"],
+        "mean_rmse": f"位置ごとの平均を返すモデルの {METRIC_NAMES['rmse']}",
+        "flat_rmse": ("全ての位置で同じ平均を返すモデルの "
+                      f"{METRIC_NAMES['rmse']}"),
+        "input_rmse": f"入力をそのまま返すモデルの {METRIC_NAMES['rmse']}",
+        "linear_rmse": f"入力を線形に補間するモデルの {METRIC_NAMES['rmse']}",
+    },
     # 表の生成の列ごとの分布の近さ (1 行が 1 つの列と, 最後に全ての列の平均)
     "column_distance": {
         "column": "列",
@@ -289,6 +308,13 @@ EVALUATION_COLUMN_NAMES = {
     },
 }
 
+# 名前がデータで決まる列の, 評価の種類ごとの, 名前の始まりと画面の名前
+# ({name} に始まりの後ろの名前を入れる. ML-Inference の件ごとの表と同じ
+# 列の名前). 列の名前 1 つからは evaluation_column_name で引く
+COLUMN_PREFIX_NAMES = {
+    "items": {"rmse:": f"{{name}} の {METRIC_NAMES['rmse']}"},
+}
+
 # 判定の文を件で数える実験 (判定の unit が件. 音声や画像などのファイルと,
 # 1 件の中の誤りの量で比べた文と区間) で, EVALUATION_COLUMN_NAMES の代わりに
 # 使う列の名前. ここに無い列は EVALUATION_COLUMN_NAMES の名前のまま. ファイル
@@ -307,6 +333,38 @@ ITEM_COLUMN_NAMES = {
         "rows": "数えた件の数",
     },
 }
+
+
+def evaluation_column_name(kind: str, column: str) -> Optional[str]:
+    """
+    評価の列の画面の名前を返す関数
+
+    名前がデータで決まる列 (数値の配列の 1 件ごとの誤差の
+    rmse:<チャンネル> など) も読める
+
+    Parameters
+    ----------
+    kind: str
+        評価の種類 (evaluation_kind の値)
+    column: str
+        列の名前
+
+    Returns
+    ----------
+    name: Optional[str]
+        EVALUATION_COLUMN_NAMES の名前. 無ければ COLUMN_PREFIX_NAMES の
+        始まりが合う名前. どちらにも無ければ None
+    """
+    # 決まった名前の列を先に
+    name = EVALUATION_COLUMN_NAMES.get(kind, {}).get(column)
+    if name is not None:
+        return name
+    for head, text in COLUMN_PREFIX_NAMES.get(kind, {}).items():
+        if column.startswith(head) and len(column) > len(head):
+            name = text.format(name=column[len(head):])
+            break
+
+    return name
 
 
 def evaluation_kind(name: str) -> Optional[str]:

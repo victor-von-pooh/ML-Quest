@@ -115,7 +115,8 @@ COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
 # 1 件の中身で学ぶデータの, ML-EDA の読み込みの名前と入力の種類 (ML-EDA の
 # kind. 食い違いはテストで確かめる)
 CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
-                   "audio_folder": "audio", "pointcloud": "pointcloud"}
+                   "audio_folder": "audio", "pointcloud": "pointcloud",
+                   "array_file": "array", "array_folder": "array"}
 
 # 選択肢を入力の種類で絞るときの, 読み込みの名前から決まる入力の種類
 # (1 件の中身で学ぶ種類は CONTENT_LOADERS から決まる. npy と書き出した
@@ -178,7 +179,8 @@ DENOISE_DATA = [
 # 区間と雑音の除去の部品が受ける組) だけの問い. 部品の組は frames.py の
 # ASSEMBLY_PAIRS (予測する, 出力の形, 正解の種類, 部品が受ける入力の
 # 種類) と同じ. 時間の区間の正解は, 読み込みが区間の表から作る列. 雑音の
-# 除去の正解は, 正解の音声のファイルの場所を書いた列
+# 除去の正解は, 正解の音声のファイルの場所を書いた列. 数値の配列は, 入力と
+# 正解の組を読み込みが決め, 正解の列の名前がいつも同じなので問わない
 ONE_COLUMN_TARGET = [
     USES_ML, {"id": f"{PART}.role", "equals": "predict"},
     {"any": [{"id": f"{PART}.target.kind", "equals": "column"},
@@ -301,13 +303,14 @@ UPLIFT_LEARNERS = [
 UPLIFT_ASSIGNED = ("split", "effect", "treated", "control", "treatment",
                    "outcome")
 
-# 読み方だけで 1 件の中身で学ぶと決まるデータ (画像, 文, 音声, 点群の読み込み
-# と, 表の中の文の列を文として読む設定). 学習に使ってよい列は問わない
+# 読み方だけで 1 件の中身で学ぶと決まるデータ (画像, 文, 音声, 点群, 数値の
+# 配列の読み込みと, 表の中の文の列を文として読む設定). 学習に使ってよい列は
+# 問わない
 CONTENT_DATA = [{"id": "data.loader", "in": list(CONTENT_LOADERS)},
                 {"id": "data.options.text_column", "filled": True}]
 
-# 表の列の無いデータ (画像, 文, 音声, 点群のファイルの読み込み). 表の中の
-# 文の列を文として読む設定は, 表の列があるので含めない
+# 表の列の無いデータ (画像, 文, 音声, 点群, 数値の配列のファイルの読み込み).
+# 表の中の文の列を文として読む設定は, 表の列があるので含めない
 CONTENT_FILES = [{"id": "data.loader", "in": list(CONTENT_LOADERS)}]
 
 # ファイル一覧にある, ID のような列 (ファイルの場所と中身のハッシュ.
@@ -321,9 +324,11 @@ REPORTED_METRIC_NAMES = ("accuracy", "mae", "rmse", "iou", "miou", "chamfer")
 
 # 骨組みが今のやり方の結果を 1 件ずつ並べられない場合 (入力の種類が決まる
 # 列の予測と, 画像の領域と点群). 入力の種類は problem.content_kind_of が
-# 決め, 表の中の文の列 1 つだけを学習に使う場合も含む
+# 決め, 表の中の文の列 1 つだけを学習に使う場合も含む. 正解が数値の配列なら,
+# 書き出すスクリプトがこの値を使わないので問わない
 REPORTED_BASELINE = [
     *TRAINED, {"id": f"{PART}.role", "equals": "predict"},
+    {"none": [{"id": f"{PART}.target.kind", "equals": "array"}]},
     {"id": f"{PART}.evaluation.metric", "in": list(REPORTED_METRIC_NAMES)},
     {"any": [{"content": True},
              {"id": f"{PART}.target.kind", "in": ["mask", "point_cloud"]}]},
@@ -438,7 +443,7 @@ UNITS = [
 # 入力の種類の名前 (選択肢が入れたデータに合わないときの文に使う)
 INPUT_NAMES = {"table": "表", "image": "画像", "text": "文",
                "audio": "音声", "pointcloud": "点群",
-               "capture": "多視点の撮影"}
+               "array": "数値の配列", "capture": "多視点の撮影"}
 
 # 出力の形 (roles は合う役割. inputs は合う入力の種類で, 入れたデータの
 # 種類が分かるときだけ絞る. inputs の無い形はどの入力でも選べる)
@@ -478,6 +483,10 @@ OUTPUTS = [
     {"value": "audio",
      "label": f"{OUTPUT_NAMES['audio']} (雑音を除いた音声)",
      "roles": ["predict"], "inputs": ["audio"]},
+    {"value": "array",
+     "label": f"{OUTPUT_NAMES['array']} (位置ごとの値。温度や流れの場、"
+     "密度の分布)",
+     "roles": ["predict"], "inputs": ["array"]},
 ]
 
 # 正解の出どころ
@@ -551,6 +560,9 @@ TARGET_KINDS = [
     {"value": "audio", "label": f"{OUTPUT_NAMES['audio']} (雑音の入った"
      "音声ごとの、雑音の無い正解の音声)", "roles": ["predict"],
      "inputs": ["audio"]},
+    {"value": "array", "label": f"{OUTPUT_NAMES['array']} (入力の配列ごと"
+     "の、決まった形の正解の配列。計算で求めた温度や流れの場など)",
+     "roles": ["predict"], "inputs": ["array"]},
 ]
 
 # 作り方 (どれも学習する. 既製のモデルは, 重みを元に学ぶ作り方で使う)
@@ -830,7 +842,9 @@ def metric_label(metric: str, note: str) -> str:
 # valid/loss なので値も同じ. 意味の文は行ごとに違う). 選択肢は questions
 # の choices (今の答えで絞り, 同じ値は 1 つ) の利用. reward は方策の既定
 # なので, 方策の選択肢の先頭. si_sdr は雑音の除去の既定なので, 雑音の
-# 除去の選択肢の先頭 (loss より前)
+# 除去の選択肢の先頭 (loss より前). rmse と mae の 2 つ目の行は正解が数値の
+# 配列のときで, 既定の rmse を先に置く (1 件が多くの位置を持つので図は
+# 出さず, 重く数えるのも行でなく位置)
 METRICS = [
     {"value": "accuracy", "label": metric_label("accuracy", "大きいほど良い"),
      "tasks": ["classification"], "better": "higher",
@@ -883,6 +897,19 @@ METRICS = [
              "2 つのエネルギーの比をデシベル (dB) で表した値。音量を変えても"
              "同じ値になる。負の値もとる。",
      "fits": [{"role": "predict", "kinds": ["audio"]}]},
+    {"value": "rmse", "label": metric_label("rmse", "小さいほど良い"),
+     "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": [],
+     "note": "予測と正解の差の 2 乗の平均の平方根。大きく外した位置ほど重く"
+             "数えます。予測する値と同じ単位。",
+     "fits": [{"role": "predict", "kinds": ["array"]}]},
+    {"value": "mae", "label": metric_label("mae", "小さいほど良い"),
+     "better": "lower",
+     "range": {"low": 0, "high": None},
+     "figures": [],
+     "note": "予測と正解の差の絶対値の平均。予測する値と同じ単位。",
+     "fits": [{"role": "predict", "kinds": ["array"]}]},
     {"value": "loss", "label": metric_label(
          "loss", "検証用の分割。小さいほど良い"
      ),
@@ -894,7 +921,7 @@ METRICS = [
      "fits": [{"role": "predict",
                "kinds": ["mask", "point_cloud", "text", "anomaly",
                          "demand", "point_labels", "boxes", "position",
-                         "structured", "segments", "audio"]},
+                         "structured", "segments", "audio", "array"]},
               {"role": "generate"}, {"role": "rank"}, {"role": "group"},
               {"role": "effect", "policy": False},
               {"role": "act", "kinds": ["action"]}]},
@@ -1104,12 +1131,14 @@ METRICS = [
 METRIC_SHARED_NOTES = {
     "loss": "学習で小さくしていく値。何を数えるかは役割とモデルで"
             "変わります。",
+    "rmse": "予測と正解の差の 2 乗の平均の平方根。大きく外した所ほど重く"
+            "数えます。予測する値と同じ単位。",
 }
 
 # 最良を選ぶ指標の表 (METRICS) に行は無いが, 雛形か ML-Inference の検索の
 # 推論パッケージ (ndcg_at_k) が評価に書く指標の意味の文 (METRIC_NAMES にある
-# 名前). wer は文の出力の部品が判定の表に参考として書く. 選べない指標なので
-# 合う課題は持たない
+# 名前). wer は文の出力の部品が, relative_l2 は数値の配列の部品が判定の表に
+# 参考として書く. 選べない指標なので合う課題は持たない
 METRIC_EXTRA_NOTES = {
     "ari": "作り直したグループとの一致度。1 は同じグループ、0 は偶然と"
            "同じ。",
@@ -1130,6 +1159,10 @@ METRIC_EXTRA_NOTES = {
                   "の損を掛けた分を足す。",
     "wer": "出した文を正解の文に直すのに要る単語の挿入、削除、置き換えの数"
            "を、正解の単語の数で割った値。単語は空白で区切ったもの。",
+    "relative_l2": "1 件ごとに、予測と正解の差の L2 ノルムを正解の L2 ノルム"
+                   "で割り、件で平均した値。0 から大きく離れた値 (絶対温度"
+                   "など) では、予測が大きく外れていても、この値は小さく"
+                   "なります。",
 }
 
 # METRIC_EXTRA_NOTES の指標の取りうる範囲 (METRICS の range と同じ形.
@@ -1141,16 +1174,17 @@ METRIC_EXTRA_RANGES = {
     "presentation_auc": {"low": 0, "high": 1},
     "order_cost": {"low": 0, "high": None},
     "wer": {"low": 0, "high": None},
+    "relative_l2": {"low": 0, "high": None},
 }
 
 # METRIC_EXTRA_NOTES の指標の良い向き (higher か lower). 評価の better に
 # 書く向きと同じ (結果を読む画面が, 選べる指標と同じく表から向きを添える
-# ため). wer は better を持たない判定の表にだけ書くが, 画面が同じく向きを
-# 引けるように持つ
+# ため). wer と relative_l2 は better を持たない判定の表にだけ書くが, 画面が
+# 同じく向きを引けるように持つ
 METRIC_EXTRA_BETTER = {
     "ari": "higher", "ari_min": "higher", "ndcg_at_k": "higher",
     "uplift_at_k": "higher", "presentation_auc": "higher",
-    "order_cost": "lower", "wer": "lower",
+    "order_cost": "lower", "wer": "lower", "relative_l2": "lower",
 }
 
 # 今のやり方をデータで書く種類 (action.current の type). 欄 (fields) は

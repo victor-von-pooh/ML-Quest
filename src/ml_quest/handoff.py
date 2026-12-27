@@ -12,7 +12,7 @@ from ml_quest.check import (
     is_items_part, is_price_part, is_rank_part, is_uplift_part,
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
-from ml_quest.data import EXPORT_FUNCTIONS
+from ml_quest.data import EXPORT_FUNCTIONS, array_example_gap, array_shapes
 from ml_quest.form import (
     FORM_NAMES, GIVES, OWN, SHARED_NAMES, short_label
 )
@@ -144,7 +144,11 @@ BASED_COLUMN_MODEL_EXAMPLES = {
 # データの分析の段階で, 同じモデルの特徴の抽出で長さをそろえる). 音声の
 # 雑音の除去を一から学ぶのは, 1 次元の畳み込みで雑音にあたる差分を推定し,
 # 入力の波形に足す小さな例 (入力は波形. データの分析の段階で, 周波数,
-# チャンネル, 長さをそろえる)
+# チャンネル, 長さをそろえる). 数値の配列から数値の配列を一から学ぶのは,
+# 畳み込みで縮めて戻し, 正解の空間の大きさにそろえる例 (入力はチャンネル
+# ごとに標準化した配列). 例は空間の軸の数で決まるので, この表には置かず,
+# 入れたデータの形から選ぶ (ARRAY_MODEL_EXAMPLES). モデルの作成・選定の段階
+# は, 書き出したデータセットの形から array_model_example で決め直す
 ASSEMBLY_MODEL_EXAMPLES = {
     ("text", "audio", "based"): "pretrained_speech_to_text",
     ("text", "text", "based"): "pretrained_text_to_text",
@@ -152,6 +156,15 @@ ASSEMBLY_MODEL_EXAMPLES = {
     ("segments", "audio", "based"): "pretrained_audio_segments",
     ("denoise", "audio", "scratch"): "denoise_audio",
 }
+
+# 数値の配列の同梱の例 (ML-ModelControl). キーは空間の軸の数. 3 次元は
+# データと推論では受け付けるが, 同梱の例は無い
+ARRAY_MODEL_EXAMPLES = {1: "field_to_field_1d", 2: "field_to_field_2d"}
+
+# 正解が数値の配列の問題の正解の種類と, 正解の配列の列の名前 (ML-EDA の
+# 数値の配列の読み込みが付ける名前. 1 つに決まるので問わない)
+ARRAY_KIND = "array"
+ARRAY_TARGET = "target"
 
 # 文の戻し方で替える同梱の例. キーは ASSEMBLY_MODEL_EXAMPLES の例と, データ
 # セットのレシピの正解の文の戻し方 (frames.py の TEXT_DECODINGS のキー).
@@ -249,6 +262,11 @@ EXAMPLE_TARGET_STEPS = {
 LOSS_MONITORED = {"cer": "文を生成して数える",
                   "segment_error": "区間に戻して数える"}
 
+# 数値の配列の学習の監視を loss で行う理由 (config の注記). 元の単位の値は,
+# 単位の違うチャンネルがあると数の大きいチャンネルだけで決まるため
+ARRAY_MONITOR_NOTE = ("元の単位の値は数の大きいチャンネルで決まるので, 学習"
+                      "ではチャンネルごとに標準化した loss で選ぶ")
+
 # 選んで書く意思決定の項目 (値を名前にして文にする)
 OPTION_FIELDS = {
     field for options in DECISION_OPTIONS.values() for field in options
@@ -305,8 +323,8 @@ def model_example(problem: dict) -> Optional[str]:
     ----------
     example: Optional[str]
         同梱の例の名前 (MODEL_EXAMPLES. 型 assembly は
-        ASSEMBLY_MODEL_EXAMPLES. それ以外で作り方が一から学習でないか, 合う
-        例が無い役割は None)
+        ASSEMBLY_MODEL_EXAMPLES. 数値の配列は入れたデータの形に合う例.
+        それ以外で作り方が一から学習でないか, 合う例が無い役割は None)
     """
     # 段に分けた問題は段を選んでから
     require_single(problem, "モデルの作成・選定の雛形の名前")
@@ -314,6 +332,12 @@ def model_example(problem: dict) -> Optional[str]:
     # 型 assembly の例は部品の組と入力の種類から (既製の重みを読む例もある)
     problem = upgrade_problem(problem)
     found = assembly_of(problem)
+    if found is not None and found["output_part"] == "array":
+        # データを入れる前は形が分からないので, 例も決まらない
+        shapes = (array_shapes(problem) if found["method_part"] == "scratch"
+                  else None)
+        example = None if shapes is None else fitting_example(*shapes)
+        return example
     if found is not None:
         example = ASSEMBLY_MODEL_EXAMPLES.get(
             (found["output_part"], content_kind_of(problem),
@@ -346,6 +370,75 @@ def model_example(problem: dict) -> Optional[str]:
         example = None
 
     return example
+
+
+def fitting_example(
+    input_shape: list[int], target_shape: list[int]
+) -> Optional[str]:
+    """
+    数値の配列の 1 件の形に合う, 同梱の例の名前を返す関数
+
+    Parameters
+    ----------
+    input_shape: list[int]
+        1 件の入力の (チャンネルの数, 空間...) の形
+    target_shape: list[int]
+        1 件の正解の形 (並びは入力と同じ)
+
+    Returns
+    ----------
+    example: Optional[str]
+        ARRAY_MODEL_EXAMPLES の名前. 合う例が無ければ (array_example_gap)
+        None
+    """
+    example = None
+    if array_example_gap(input_shape, target_shape) is None:
+        example = ARRAY_MODEL_EXAMPLES[len(input_shape) - 1]
+
+    return example
+
+
+def array_model_example(inputs: Optional[dict]) -> Optional[dict]:
+    """
+    数値の配列のデータセットの形から, 勧める同梱の例と, 例に渡す形を返す
+    関数
+
+    受け渡しの model.example は入れたデータの形から決める. チャンネルの軸
+    の読み方はデータの分析の段階で替えられるので, モデルの作成・選定の段階
+    は, データセットを書き出した後にこの関数で例を決め直す. 例の大きさを
+    合わせる計算は ML-ModelControl の array_values が持つので, ここでは
+    渡す形だけを返す
+
+    Parameters
+    ----------
+    inputs: Optional[dict]
+        ML-EDA の model_inputs の返り値 (None はデータセットがまだ無い)
+
+    Returns
+    ----------
+    found: Optional[dict]
+        example (ARRAY_MODEL_EXAMPLES の名前. 1 件に 1 つの値から場を出す
+        など, 入力と正解で空間の軸の数が違うか, 空間が 3 次元か, 入力の
+        軸が短すぎて, 合う例が無ければ None) と, 1 件の形 (チャンネル,
+        空間...) の input_shape と target_shape. 正解が数値の配列の
+        データセットでなければ None
+    """
+    # 正解の配列の形を持つデータセットだけ (入力は 1 つ)
+    inputs = inputs or {}
+    given = inputs.get("inputs") or []
+    target_shape = inputs.get("target_shape")
+    if inputs.get("target_kind") != ARRAY_KIND or not target_shape or (
+        len(given) != 1
+    ):
+        return None
+
+    # 1 件の形 (先頭の件数の軸は除く) と, 空間の軸の数に合う例
+    input_shape = list(given[0]["shape"][1:])
+    found = {"example": fitting_example(input_shape, list(target_shape)),
+             "input_shape": input_shape,
+             "target_shape": list(target_shape)}
+
+    return found
 
 
 def recipe_decoding(recipe: Optional[dict]) -> str:
@@ -2091,7 +2184,7 @@ def training_of(problem: dict) -> dict:
 
     # その他は雛形が記録しないので, 名前と向きを残して代わりの指標で
     # 選ぶ. 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で,
-    # 生成して比で数える指標は loss で選ぶ)
+    # 生成して比で数える指標と数値の配列は loss で選ぶ)
     # 雛形が記録しない表の指標も同じく, 表の値と向きを残す (画面は
     # METRIC_NAMES で名前を引く)
     other = None
@@ -2108,8 +2201,9 @@ def training_of(problem: dict) -> dict:
         metric = stand_in_metric(problem)
     better = next((item["better"] for item in METRICS
                    if item["value"] == metric), "lower")
-    monitor = ("valid/mse" if metric == "rmse"
-               else "valid/loss" if metric in LOSS_MONITORED
+    array = active_value(problem, f"{PART}.target.kind") == ARRAY_KIND
+    monitor = ("valid/loss" if array or metric in LOSS_MONITORED
+               else "valid/mse" if metric == "rmse"
                else f"valid/{metric}")
     training = {"metric": metric, "monitor": monitor,
                 "mode": "max" if better == "higher" else "min",
@@ -2217,10 +2311,12 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
         目的の列, タスク, 分割, 使う列と除く列 (列の予測でなければ同じ
         名前の空の値) と, データの場所と読み方と入力の種類
     """
-    # 要らなくなった問いの古い答えは除外
+    # 要らなくなった問いの古い答えは除外. 数値の配列の正解の列は問わない
     value = active_value
     data = {
-        "target": value(problem, f"{PART}.target.column"),
+        "target": ARRAY_TARGET
+        if value(problem, f"{PART}.target.kind") == ARRAY_KIND
+        else value(problem, f"{PART}.target.column"),
         "task": task,
         "time_column": value(problem, f"{PART}.time_column")
         or value(problem, f"{PART}.split_time_column"),
@@ -2348,7 +2444,8 @@ def drop_columns(problem: dict) -> list[str]:
     分割に使うので残す). 画像, 文, 音声, 点群のファイルの読み込みでは,
     ファイル一覧の ID のような列 (FILE_ID_COLUMNS) も落とす (使っては
     いけない列を問わないため. 予測の時点で分かる列も問わないので, 分かる
-    列の答えに関わらず落とす)
+    列の答えに関わらず落とす). 数値の配列では, ファイルの場所は学習に使われ
+    ず, 1 件ごとの誤差の表が件の名前に使うので落とさない
 
     Parameters
     ----------
@@ -2375,7 +2472,9 @@ def drop_columns(problem: dict) -> list[str]:
         names = names + [name for name in undecided_columns(problem)
                          if name != group]
     loader = get_value(problem, "data.loader")
-    if isinstance(loader, str) and loader in CONTENT_LOADERS:
+    if isinstance(loader, str) and loader in CONTENT_LOADERS and (
+        CONTENT_LOADERS[loader] != ARRAY_KIND
+    ):
         columns = value(problem, "information.columns") or []
         names = names + [name for name in columns
                          if name in FILE_ID_COLUMNS]

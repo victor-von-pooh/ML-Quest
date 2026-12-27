@@ -60,6 +60,7 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
     ("speech", lambda: speech_problem(), "loss"),
     ("segments", lambda: segments_problem(), "loss"),
     ("denoise", lambda: denoise_problem(), "si_sdr"),
+    ("array", lambda: array_problem(), "rmse"),
 ]
 
 # 書き出せる雛形が無い組 (役割と正解の種類) と, その理由. 指標の表で
@@ -191,22 +192,52 @@ def denoise_problem() -> dict:
     return problem
 
 
-def monitored(metric: str) -> str:
+def array_problem() -> dict:
+    """
+    総菜の例を, 数値の配列から数値の配列を出す問題 (型 assembly) にした
+    問題の設定を作る関数 (データは入れず, 読み込みの名前だけを書く)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        書き出せる問題の設定 (最良を選ぶ指標は RMSE)
+    """
+    # 正解の列は読み込みが決めるので問わない
+    problem = example_problem("総菜を作る量")
+    for key, value in ((f"{PART}.target.kind", "array"),
+                       (f"{PART}.output", "array"),
+                       (f"{PART}.evaluation.metric", "rmse")):
+        problem = answer(problem, key, value)
+    set_value(problem, "data.loader", "array_file")
+
+    return problem
+
+
+def monitored(problem: dict, metric: str) -> str:
     """
     最良を選ぶ指標から, 学習で監視する名前を返す関数
 
     Parameters
     ----------
+    problem: dict
+        問題の設定
     metric: str
         最良を選ぶ指標
 
     Returns
     ----------
     name: str
-        監視する名前 (RMSE は二乗誤差の mse, 生成して数える指標は loss)
+        監視する名前 (RMSE は二乗誤差の mse, 生成して数える指標は loss.
+        正解が数値の配列なら, 単位の違うチャンネルが釣り合うように, どの
+        指標でも標準化した単位の loss)
     """
-    name = ("mse" if metric == "rmse"
-            else "loss" if metric in LOSS_MONITORED else metric)
+    kind = get_value(problem, f"{PART}.target.kind")
+    name = ("loss" if kind == "array" or metric in LOSS_MONITORED
+            else "mse" if metric == "rmse" else metric)
 
     return name
 
@@ -345,7 +376,7 @@ def test_metric_recorded(
     assert project_error(problem) is None, label
     assert training_of(problem)["metric"] == metric
     name = assert_recorded(problem, tmp_path / "project")
-    assert name == monitored(metric)
+    assert name == monitored(problem, metric)
 
 
 @pytest.mark.parametrize("label, make, stand_in", TYPE_CASES,
@@ -378,7 +409,7 @@ def test_stand_in_recorded(
     assert stand_in in fitting_metrics(make()), label
     assert training_of(problem)["metric"] == stand_in
     assert assert_recorded(problem, tmp_path / "project") == monitored(
-        stand_in
+        problem, stand_in
     )
 
 
@@ -422,10 +453,13 @@ def test_reported_metrics_fixed() -> None:
     None
     """
     # 今のやり方の結果を並べるのは 6 つの指標 (画像の領域の iou と miou は
-    # 同じ値). 対象は, 入力の種類が決まる列の予測と, 画像の領域, 点群
+    # 同じ値). 対象は, 入力の種類が決まる列の予測と, 画像の領域, 点群. 正解
+    # が数値の配列の課題は同じ名前の指標 (rmse と mae) を使うが, 書き出す
+    # スクリプトがこの値を使わないので問わない
     reported = ["accuracy", "mae", "rmse", "iou", "miou", "chamfer"]
     assert REPORTED_BASELINE == [
         *TRAINED, {"id": f"{PART}.role", "equals": "predict"},
+        {"none": [{"id": f"{PART}.target.kind", "equals": "array"}]},
         {"id": f"{PART}.evaluation.metric", "in": reported},
         {"any": [{"content": True},
                  {"id": f"{PART}.target.kind",

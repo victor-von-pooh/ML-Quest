@@ -42,6 +42,7 @@ SKELETON_NAMES = (
     "Step", "train_tensors", "make_train_loader", "column_names", "feed",
     "INPUT_ROWS", "INPUT_NAMES",
     "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS", "PROJECT_DIR",
+    "TEST_NAME",
     "save_evaluation", "Dataset",
     "Experiment", "Any", "Optional", "Path", "np", "torch", "nn",
     "DataLoader", "TensorDataset",
@@ -106,6 +107,58 @@ TEST_NAME = $test_name
 # データセットの入力の名前 (ML-EDA の model_inputs の順. main がデータ
 # セットから決める. 出力の部品が, 定義の入力に名前で渡すときに使う)
 INPUT_NAMES: list[str] = []
+'''
+
+# 判定の表の列の名前の既定 (出力の部品が column_names を定めれば骨から抜く.
+# 骨の途中に置くので, 後ろに足す DEFAULT_PORTS とは分ける)
+COLUMN_NAMES = '''
+
+def column_names(dataset: Dataset, count: int) -> list[str]:
+    """
+    正解の列の名前を, モデルの出力の列の順に返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    count: int
+        正解の列の数
+
+    Returns
+    ----------
+    names: list[str]
+        データセットの正解の列の順の名前. 名前の数が列の数と違えば
+        「列 1」「列 2」の順
+    """
+    # 正解の列が 1 つなら target, 複数なら targets
+    names = list(dataset.targets or [dataset.target])
+    if len(names) != count:
+        names = [f"列 {number + 1}" for number in range(count)]
+
+    return names
+'''
+
+# テスト用の評価を train.log に書く行の既定 (出力の部品が log_test を定めれば
+# TEST_CALL に替える. 今ある部品の書き出しを変えないように, 関数にしない)
+TEST_LINES = '''\
+    value = metric_value(numerators, denominators, TRIVIAL_METRIC)
+    experiment.logger.info(f"テスト用の{TEST_NAME}: {value:,.4f}")
+'''
+TEST_CALL = '''\
+    log_test(experiment, numerators, denominators, state)
+'''
+
+# 判定の表の説明に足す文を決める行と, 出力の部品が marked_rows を定めたとき
+# に, その後ろに足す行
+NOTE_LINES = '''\
+    notes = "".join(item["note"] for item in reference_metrics(state)
+                    if any(row.get("metric") == item["metric"]
+                           for row in rows))
+'''
+MARK_LINES = '''\
+    # 判定に使わない行の印と, その理由
+    rows, reason = marked_rows(rows, dataset, split, state)
+    notes += reason
 '''
 
 # 骨の入口と, 判定の表を書く流れ (出力の形に依る所は出力の部品の口を呼ぶ)
@@ -396,32 +449,7 @@ def verdict_split(dataset: Dataset) -> str:
     split = "test" if "test" in dataset.frames else "valid"
 
     return split
-
-
-def column_names(dataset: Dataset, count: int) -> list[str]:
-    """
-    正解の列の名前を, モデルの出力の列の順に返す関数
-
-    Parameters
-    ----------
-    dataset: Dataset
-        ML-EDA のデータセット
-    count: int
-        正解の列の数
-
-    Returns
-    ----------
-    names: list[str]
-        データセットの正解の列の順の名前. 名前の数が列の数と違えば
-        「列 1」「列 2」の順
-    """
-    # 正解の列が 1 つなら target, 複数なら targets
-    names = list(dataset.targets or [dataset.target])
-    if len(names) != count:
-        names = [f"列 {number + 1}" for number in range(count)]
-
-    return names
-
+''' + COLUMN_NAMES + '''
 
 def metric_row(
     model_values: tuple, rival_values: tuple, column: str, rival: str,
@@ -612,10 +640,7 @@ def save_verdict(
     save_tables(experiment, dataset, split, caller, state)
     rows = plain_rows(caller, dataset, split, state, added)
     rows += metric_rows(caller, dataset, split, state, added)
-    notes = "".join(item["note"] for item in reference_metrics(state)
-                    if any(row.get("metric") == item["metric"]
-                           for row in rows))
-    save_evaluation(
+''' + NOTE_LINES + '''    save_evaluation(
         experiment, f"trivial_{split}", rows, split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルと学習しない"
         f"相手を比べた結果。1 行が 1 つの相手です。{VERDICT_NOTE}"
@@ -651,9 +676,7 @@ def evaluate_test(
         return
     numerators, denominators = count_items(caller, dataset, "test",
                                            TRIVIAL_METRIC, state)
-    value = metric_value(numerators, denominators, TRIVIAL_METRIC)
-    experiment.logger.info(f"テスト用の{TEST_NAME}: {value:,.4f}")
-
+''' + TEST_LINES + '''
     # 出力の部品の参考の指標 (判定と結論には使わない)
     for item in reference_metrics(state):
         numerators, denominators = count_items(caller, dataset, "test",
@@ -712,8 +735,17 @@ def model_file(
     return path, base_dir
 '''
 
+# 出力の部品が定めなくてよい口のうち, 既定が骨の途中にあるものの, 既定の行
+# と, 部品が定めたときに替える行
+PORT_LINES = {
+    "column_names": (COLUMN_NAMES, ""),
+    "log_test": (TEST_LINES, TEST_CALL),
+    "marked_rows": (NOTE_LINES, NOTE_LINES + MARK_LINES),
+}
+
 # 出力の部品が定めなくてよい口の, 骨が足す既定 (assembly_parts.py の
-# OPTIONAL_PORTS の順. 口を定めない部品にだけ, 部品のコードの後ろに足す)
+# OPTIONAL_PORTS の順. 口を定めない部品にだけ, 部品のコードの後ろに足す.
+# 既定が骨の途中にある口は PORT_LINES)
 DEFAULT_PORTS = {
     "count_target": '''
 
@@ -1091,11 +1123,18 @@ def compose_script(
         bundle_target=',\n        target=TASK["target"]' if process else "",
         decision_log=DECISION_LOG if dropped else "",
     )
-    # 部品が定めない口は骨の既定
-    defaults = "".join(DEFAULT_PORTS[name] for name in OPTIONAL_PORTS
-                       if name not in output.get("ports", ()))
-    script = (head + metric_constants(judged_metric(stages, output))
-              + FEED + ENTRIES + code + defaults
+    # 部品が定めない口は骨の既定 (骨の途中にある既定は, 部品が定めれば
+    # PORT_LINES の行に替える)
+    entries = ENTRIES
+    for name, (default, line) in PORT_LINES.items():
+        if name in ports:
+            entries = entries.replace(default, line)
+    defaults = "".join(text for name, text in DEFAULT_PORTS.items()
+                       if name not in ports)
+    script = (head
+              + metric_constants(judged_metric(stages, output),
+                                 *output.get("counted", ()))
+              + FEED + entries + code + defaults
               + method["code"](problem, output["id"]) + tail)
     script = add_train_loader(script)
 

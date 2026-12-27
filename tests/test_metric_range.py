@@ -211,15 +211,22 @@ def test_loss_follows_problem(answers: dict, low: Optional[int],
 
 def test_regression_figures() -> None:
     """
-    回帰の指標の図が, 予測と正解の散布図と残差のヒストグラムであることを
-    確かめる関数
+    MAE と RMSE の図が, 表の列の回帰では予測と正解の散布図と残差の
+    ヒストグラムで, 正解が数値の配列か, どちらか決まらなければ図が無い
+    ことを確かめる関数
 
     Returns
     ----------
     None
     """
+    column = problem_of(role="predict", target__kind="column",
+                        task="regression")
+    field = problem_of(role="predict", target__kind="array")
     for metric in ("mae", "rmse"):
-        assert metric_figures(metric) == ["predicted_actual", "residuals"]
+        assert metric_figures(metric, column) == ["predicted_actual",
+                                                  "residuals"]
+        assert metric_figures(metric, field) == []
+        assert metric_figures(metric) == []
 
 
 def current_findings(metric: str, value: Any) -> list[dict]:
