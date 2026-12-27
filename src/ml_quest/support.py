@@ -1,17 +1,18 @@
 # 課題の形の答えから, 学習のコードを書き出せるか, 書き出せないなら何が足り
-# ないかを答える. データは読まず, 答えと雛形の表 (form.py の TEMPLATES)
-# だけで決める. 答えを, 事実と違うものに変えるようには勧めない
+# ないかを答える. 段に分ければ学べるかどうかも答える. データは読まず, 答えと
+# 雛形の表 (form.py の TEMPLATES) だけで決める. 答えを, 事実と違うものに変え
+# るようには勧めない
 from itertools import combinations
 from typing import Optional
 
 from ml_quest.form import (
     AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, OWN, TEMPLATES,
     answer_names, distance, is_exact, is_near, known_values,
-    matched_values, missing_needs, needs_sentences, own_words, role_label,
-    role_rows, uncovered, unused_text
+    matched_values, missed_axes, missing_needs, needs_sentences, own_words,
+    role_label, role_rows, uncovered, unused_text
 )
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
-from ml_quest.parts import require_single
+from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
     KEEPS_KEY, active_value, content_kind_of, count_values, form_answers,
     get_value, is_answered, picks_behavior
@@ -24,6 +25,19 @@ ROLE_KEY = f"{PART}.role"
 
 # 答えを見る部品 (values と, 使わない答えを並べる順)
 SEEN_AXES = (*AXES, "traits")
+
+# 段に分けたときに, その段で使うものだけを答える部品. 材料と条件は, どの段
+# でも同じとみなす (どの段のものかは, 答えだけでは分からないため)
+STAGE_AXES = ("keeps", "clues")
+
+# 最後の段にしか置けない雛形の型. 発注の数や値段を選ぶ決まり (損得と制約の
+# 答え) が要り, その答えは最後の段だけが持つため. 何かを決める課題では, 効果の
+# 見積もりにも, 効果の上位から配る決まりが要る
+LAST_ONLY = ("demand", "price")
+LAST_TO_DECIDE = ("uplift",)
+
+# 段の分け方を選ぶときに, 途中で残す雛形の組の数の上限
+MOST_PLANS = 200
 
 # ほかの出すものの形にも答える出力の形. 分布を学ぶ雛形は 0.5 の分位点を点の
 # 予測として出すので, 値と点数にも答える. クラスを学ぶ雛形はクラスごとの確率
@@ -95,6 +109,9 @@ UNLEARNED = {"clues": "unlearned"}
 
 # 始点にできる雛形も無いときの, 結論の 1 文目
 NO_TEMPLATE = "この課題に使える雛形は、まだありません。"
+
+# 近い雛形が, 答えの一部を使わないときの, 結論の書き出し
+NOT_WHOLE = "答えの全てに合う雛形はまだありませんが、"
 
 
 def single_rows(row: dict) -> list[dict]:
@@ -238,6 +255,314 @@ def own_values(answers: dict) -> dict[str, list[str]]:
     own = {axis: values for axis, values in words.items() if values}
 
     return own
+
+
+def answered(axis: str, answers: dict) -> list[str]:
+    """
+    部品に答えた値を, 重ねずに返す関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    values: list[str]
+        選択肢の値と, 自分の言葉の並び (選択肢の値が先)
+    """
+    answer = answers.get(axis)
+    values = list(dict.fromkeys(known_values(axis, answer)
+                                + own_words(axis, answer)))
+
+    return values
+
+
+def ends_chain(row: dict, joined: bool) -> bool:
+    """
+    最後の段にしか置けない雛形かを返す関数
+
+    Parameters
+    ----------
+    row: dict
+        雛形の行
+    joined: bool
+        前の段の出力を, 後ろの段で必ず使う課題か (must_join の結果)
+
+    Returns
+    ----------
+    ends: bool
+        学習のコードに, 損得と制約から行動を選ぶ決まりが要る雛形か. その
+        答えは最後の段だけが持つので, 途中の段では書き出せない
+    """
+    ends = row["skeleton"] in LAST_ONLY or (
+        joined and row["skeleton"] in LAST_TO_DECIDE
+    )
+
+    return ends
+
+
+def unused_pairs(
+    answers: dict, rows: list[dict]
+) -> list[tuple[str, str]]:
+    """
+    段ごとに分けられる答えのうち, どの段の雛形も使わないものを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        段ごとの雛形の行
+
+    Returns
+    ----------
+    pairs: list[tuple[str, str]]
+        部品の名前 (STAGE_AXES) と値の組の並び
+    """
+    pairs = [(axis, value) for axis in STAGE_AXES
+             for value in answered(axis, answers)
+             if not any(value in row[axis] for row in rows)]
+
+    return pairs
+
+
+def plan_cost(
+    answers: dict, plan: dict[str, dict], joined: bool
+) -> tuple[int, int, int]:
+    """
+    雛形の選び方の, 良くない度合いを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    plan: dict[str, dict]
+        出すものの形から, 選んだ雛形の行
+    joined: bool
+        前の段の出力を, 後ろの段で必ず使う課題か
+
+    Returns
+    ----------
+    cost: tuple[int, int, int]
+        どの段も使わない答えの数, 雛形の数, 最後の段にしか置けない雛形の数
+        (小さいほど良い. 前の数から比べる)
+    """
+    rows = list({id(row): row for row in plan.values()}.values())
+    cost = (len(unused_pairs(answers, rows)), len(rows),
+            sum(ends_chain(row, joined) for row in rows))
+
+    return cost
+
+
+def fewest_rows(
+    answers: dict, options: dict[str, list[dict]], joined: bool
+) -> dict[str, dict]:
+    """
+    出すものの形ごとの雛形を, 段の数が最も少なくなるように選ぶ関数
+
+    最後の段にしか置けない雛形は, 1 つまでにする
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    options: dict[str, list[dict]]
+        出すものの形から, 選べる雛形の行の並び
+    joined: bool
+        前の段の出力を, 後ろの段で必ず使う課題か
+
+    Returns
+    ----------
+    chosen: dict[str, dict]
+        出すものの形から雛形の行 (選べる雛形が無い形は入れない). どの段も
+        使わない答えが少ないことを, 雛形の数より先に見る
+    """
+    # 選べる雛形が少ない形から 1 つずつ足し, 使う雛形の組が同じものは 1 つ
+    # だけ残す. 選んだ雛形で学べる形には, まだ使っていない答えを使う雛形だけ
+    # を足してみる
+    plans: list[dict[str, dict]] = [{}]
+    for shape, rows in sorted(options.items(), key=lambda item: len(item[1])):
+        grown: dict[frozenset, dict[str, dict]] = {}
+        for plan in plans:
+            taken = list(plan.values())
+            left = unused_pairs(answers, taken)
+            same = [row for row in taken if shape in row["shapes"]]
+            for row in same[:1] + [row for row in rows if not same or any(
+                value in row[axis] for axis, value in left
+            )]:
+                used = {id(one): one for one in (*taken, row)}
+                if sum(ends_chain(one, joined) for one in used.values()) < 2:
+                    grown.setdefault(frozenset(used), {**plan, shape: row})
+
+        # 組が多すぎるときは, 良いものだけを残す. 選んだ後で答えの全てを
+        # 使うかを見るので, 落としても, 学べない組を学べるとは答えない
+        plans = list(grown.values()) or plans
+        if len(plans) > MOST_PLANS:
+            plans = sorted(plans, key=lambda plan: plan_cost(
+                answers, plan, joined
+            ))[:MOST_PLANS]
+    chosen = min(plans, key=lambda plan: plan_cost(answers, plan, joined))
+
+    return chosen
+
+
+def split_stages(answers: dict, joined: bool) -> list[dict]:
+    """
+    出すものの形を, 別々に学ぶ段に分ける関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え (ほかの問いの答えから分かるものは, 分けた後の
+        段に引き継がれないので除いたもの)
+    joined: bool
+        前の段の出力を, 後ろの段で必ず使う課題か
+
+    Returns
+    ----------
+    stages: list[dict]
+        shapes (その段で出す形), row (始点にする雛形の行. 無ければ None),
+        ready (その段の形だけを選び, 残したいものと手がかりのうちその段で
+        使うものを答えれば, 答えの全てに合う雛形があるか), last (最後の段に
+        しか置けないか) の並び (形を選んだ順. 最後の段にしか置けない段は
+        最後). 次のときは空. 1. 1 つの雛形が答えの全てを使う. 2. 分けても
+        学べる段が無い. 3. 最後にしか置けない段が 2 つ以上になる. 4. 学べ
+        ない段が無いのに, どの段も使わない答えが残る
+    """
+    near = near_rows(answers)
+    if any(not uncovered(row, answers) for row in near):
+        return []
+
+    # 1 つの段で, 材料と条件の全てと, 残したいものと手がかりの 1 つ以上を
+    # 使い, 要るものもそろう雛形
+    rows = [row for row in near if not missed_axes(row, answers)
+            and not missing_needs(row, answers)
+            and not {"materials", "traits"} & set(uncovered(row, answers))]
+    shapes = answered("shapes", answers)
+    options = {shape: [row for row in rows if shape in row["shapes"]]
+               for shape in shapes}
+    rest = [shape for shape in shapes if not options[shape]]
+    chosen = fewest_rows(answers, options, joined)
+
+    # 学べない段が無いのに使われない答えがあれば, 分けても答えの全ては使え
+    # ない
+    if not chosen or len(chosen) + len(rest) < len(shapes) or (
+        not rest and unused_pairs(answers, list(chosen.values()))
+    ):
+        return []
+
+    # 学べない形も, 1 つの近い雛形から始められるものは同じ段に
+    ends = any(ends_chain(row, joined) for row in chosen.values())
+    starts = fewest_rows(answers, {shape: [
+        row for row in nearest_rows({**answers, "shapes": [shape]})
+        if not (ends and ends_chain(row, joined))
+    ] for shape in rest}, joined)
+    stages: list[dict] = []
+    for shape in shapes:
+        row = chosen.get(shape, starts.get(shape))
+        same = [stage for stage in stages
+                if row is not None and stage["row"] is row]
+        if same:
+            same[0]["shapes"].append(shape)
+        else:
+            stages.append({
+                "shapes": [shape], "row": row, "ready": shape in chosen,
+                "last": row is not None and ends_chain(row, joined)
+            })
+    stages.sort(key=lambda stage: stage["last"])
+
+    return stages
+
+
+def parted_axes(answers: dict, stages: list[dict]) -> list[str]:
+    """
+    段によって使うものが違うので, 段ごとに選び直す部品を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        段の並び (split_stages の結果)
+
+    Returns
+    ----------
+    axes: list[str]
+        部品の名前 (STAGE_AXES) の並び (どの学べる段も答えの全てを使う
+        部品は入れない)
+    """
+    left = [uncovered(stage["row"], answers) for stage in stages
+            if stage["ready"]]
+    axes = [axis for axis in STAGE_AXES if any(axis in item for item in left)]
+
+    return axes
+
+
+def used_values(stage: dict, axis: str, answers: dict) -> list[str]:
+    """
+    段の雛形が使う答えを, 重ねずに返す関数
+
+    Parameters
+    ----------
+    stage: dict
+        段 (split_stages の結果の 1 つ)
+    axis: str
+        部品の名前
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    values: list[str]
+        選択肢の値の並び (始点にできる雛形が無い段は空)
+    """
+    values = [] if stage["row"] is None else list(dict.fromkeys(
+        matched_values(stage["row"], axis, answers.get(axis))
+    ))
+
+    return values
+
+
+def stage_items(answers: dict, stages: list[dict]) -> list[dict]:
+    """
+    段の分け方を, 画面の言葉と一緒に返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        段の並び (split_stages の結果)
+
+    Returns
+    ----------
+    items: list[dict]
+        shapes, labels, role, role_name, ready と, その段で選ぶ残したいもの
+        keeps と手がかり clues (value と label の並び) の並び. 始点にできる
+        雛形が無い段の role と role_name は None. keeps と clues は, 段ごとに
+        選び直す部品があるときだけ
+    """
+    items = []
+    parted = parted_axes(answers, stages)
+    for stage in stages:
+        row = stage["row"]
+        role = None if row is None else row["role"]
+        name = None if row is None else role_label(role, [row])
+        item = {"shapes": stage["shapes"],
+                "labels": answer_names("shapes", stage["shapes"]),
+                "role": role, "role_name": name, "ready": stage["ready"]}
+        for axis in STAGE_AXES:
+            values = used_values(stage, axis, answers) if parted else []
+            item[axis] = [
+                {"value": value, "label": label}
+                for value, label in zip(values, answer_names(axis, values))
+            ]
+        items.append(item)
+
+    return items
 
 
 def value_state(
@@ -596,13 +921,8 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
         画面の文の並び (大事な順)
     """
     # 結論と, 学習のコードが読まないもの
-    sentences = [f"{template_names(rows, 'と')}が、答えの全てに合います。"]
-    materials = known_values("materials", answers["materials"])
-    if all(row["kind"] == "text" for row in rows) and (
-        {"text", "table"} <= set(materials)
-    ):
-        sentences.append("学習に使うのは文の列だけで、表のほかの列は使いませ"
-                         "ん。")
+    sentences = [f"{template_names(rows, 'と')}が、答えの全てに合います。",
+                 *text_only_sentences(answers, rows)]
 
     # 別々のもの (形の違う 2 つの配列など) も一度に学べるとは受け取られない
     # ように
@@ -615,6 +935,32 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
 
     # 雛形が出せないものと, 読めない材料
     sentences += limit_sentences(rows) + limit_sentences(rows, UNREAD)
+
+    return sentences
+
+
+def text_only_sentences(answers: dict, rows: list[dict]) -> list[str]:
+    """
+    表の中の文だけを学ぶときに, 使わない列の文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (文を出す雛形に, テキストと表を渡すときだけ. 他は空)
+    """
+    materials = known_values("materials", answers["materials"])
+    alone = all(row["kind"] == "text" for row in rows) and (
+        {"text", "table"} <= set(materials)
+    )
+    sentences = ["学習に使うのは文の列だけで、表のほかの列は使いません。"
+                 ] if alone else []
 
     return sentences
 
@@ -739,8 +1085,7 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
         sentences = [f"{names}から始められます。"]
     else:
         sentences = [
-            "答えの全てに合う雛形はまだありませんが、"
-            + ("学習するなら、" if unlearned else "")
+            NOT_WHOLE + ("学習するなら、" if unlearned else "")
             + f"{names}から始められます。"
         ]
     sentences += facts
@@ -808,13 +1153,40 @@ def missing_sentences(answers: dict) -> list[str]:
     elif axes:
         sentences += [
             f"足りないのは、{described_template(usable, axes)}です。",
-            "答えを 1 つずつ見れば使える雛形がありますが、この組み合わせで"
-            "使える雛形は、まだありません。"
+            "選択肢から選んだ答えには、1 つずつなら、使える雛形があります。"
+            if own else
+            "1 つずつなら、どの答えにも、使える雛形があります。"
         ]
     if own:
         sentences.append(own_sentence(own))
 
+    # 手で書いたファイルの, 文字でない値だけの答え
+    broken = unread_axes(answers)
+    if broken and not (absent or axes):
+        sentences.append(f"{'と'.join(broken)}の答えを読めないので、使える"
+                         "雛形があるかを判定できません。")
+
     return sentences
+
+
+def unread_axes(answers: dict) -> list[str]:
+    """
+    選択肢の値も自分の言葉も入っていない部品を, 画面の言葉で返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    names: list[str]
+        手で書いたファイルに, 文字でない値だけが入っている部品の短い名前
+    """
+    names = [FORM_NAMES[axis] for axis in SEEN_AXES
+             if answers.get(axis) and not answered(axis, answers)]
+
+    return names
 
 
 def absent_sentence(absent: dict) -> str:
@@ -862,7 +1234,7 @@ def own_sentence(own: dict) -> str:
 
 def next_sentences(
     problem: dict, status: str, answers: dict, rows: list[dict],
-    needs: list[dict]
+    needs: list[dict], stages: list[dict]
 ) -> list[str]:
     """
     次にできることの文を作る関数
@@ -881,6 +1253,8 @@ def next_sentences(
         候補の雛形の行
     needs: list[dict]
         雛形に要るのに, 答えに無いもの
+    stages: list[dict]
+        段の並び (split_stages の結果. 段に分けないなら空)
 
     Returns
     ----------
@@ -894,13 +1268,15 @@ def next_sentences(
     sentences = []
 
     # 足りないものは, 実際にあるときだけ足す答え
-    if needs:
+    if needs and not stages:
         sentences.append(f"{needed_text(needs)}が実際にあるなら、答えに足し"
                          "てください。")
     if own:
         sentences.append("自分の言葉の答えに当てはまる選択肢があれば、それも"
                          "選んでください。無ければ、そのままで構いません。")
-    if status == "ready":
+    if stages:
+        sentences += stage_steps(problem, answers, stages, needs)
+    elif status == "ready":
         sentences += output_choice(problem, answers, rows)
         # 部品を組み立てる雛形は, 入れたデータの中身を見て書き出す
         needed = any(row["skeleton"] == "assembly" for row in rows)
@@ -928,7 +1304,10 @@ def next_sentences(
                              "そのまま残せます。")
     elif status == "missing":
         # 自分の言葉の答えだけが理由なら, 雛形が無いとは言い切らない
-        unsure = missing_sentences(answers)[0] != NO_TEMPLATE
+        unsure = missing_sentences(answers)[:1] != [NO_TEMPLATE]
+        broken = unread_axes(answers)
+        if broken:
+            sentences.append(f"{'と'.join(broken)}を選び直してください。")
         sentences += [
             ("当てはまる選択肢が無ければ、" if unsure else "")
             + "学習のコードは、自分で用意してください。",
@@ -937,11 +1316,360 @@ def next_sentences(
     else:
         sentences.append("残りの問いに答えると、書いた形を要約の文で残せま"
                          "す。")
-    if status in ("partial", "missing") and active_value(
+    if status not in ("ready", "untrained") and active_value(
         problem, f"{PART}.builds"
     ) == ["ready"]:
         sentences.append("既製のモデルをそのまま使うなら、学習のコードは要り"
                          "ません。")
+
+    return sentences
+
+
+def stages_text(stages: list[dict]) -> str:
+    """
+    段を, 出すものの形で呼ぶ文字にする関数
+
+    Parameters
+    ----------
+    stages: list[dict]
+        段の並び (split_stages の結果)
+
+    Returns
+    ----------
+    text: str
+        「クラス」を出す段と「連続値」「分布」を出す段, の形の文字 (3 つ
+        以上は「、」でつなぐ)
+    """
+    text = ("と" if len(stages) == 2 else "、").join(
+        f"{quoted_names('shapes', stage['shapes'], '')}を出す段"
+        for stage in stages
+    )
+
+    return text
+
+
+def split_reasons(answers: dict, stages: list[dict]) -> list[str]:
+    """
+    1 つの段ではなく, 段に分けて学ぶ理由の文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        学べる段の並び
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (学べる段が 1 つなら空)
+    """
+    # 全ての形を一度に学べる雛形があれば, それが使わない答えが理由
+    learned = [shape for stage in stages for shape in stage["shapes"]]
+    whole = [row for row in near_rows(answers)
+             if set(learned) <= set(row["shapes"])
+             and not missed_axes(row, answers)]
+    if len(stages) < 2:
+        sentences = []
+    elif whole:
+        nearest = min(whole, key=lambda row: distance(row, answers))
+        left = unused_text({axis: values for axis, values
+                            in uncovered(nearest, answers).items()
+                            if axis != "shapes"})
+        sentences = [f"{unused_text({'shapes': learned})}を一度に学ぶ雛形は"
+                     f"ありますが、その雛形では、{left}が使えません。"]
+    else:
+        sentences = [rival_sentence("shapes", learned)]
+
+    return sentences
+
+
+def premise_sentences(answers: dict, stages: list[dict]) -> list[str]:
+    """
+    段ごとに, 学べると答えるときの条件の文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        学べる段の並び
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び (残したいものと手がかりの答えの全てを使う段は
+        入れない)
+    """
+    sentences = []
+    for stage in stages:
+        left = uncovered(stage["row"], answers)
+        terms = [f"{FORM_NAMES[axis]}が" + quoted_names(
+            axis, used_values(stage, axis, answers), "か"
+        ) for axis in STAGE_AXES if axis in left]
+        if terms:
+            sentences.append(f"{stages_text([stage])}は、{'で、'.join(terms)}"
+                             "のときに学習できます。")
+
+    return sentences
+
+
+def apart_sentences(answers: dict, apart: dict[str, list[str]]) -> list[str]:
+    """
+    段に分けてもまだ使えない答えを, 理由と一緒に伝える文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    apart: dict[str, list[str]]
+        使う雛形はあるのに, どの学べる段も使わない値 (部品の名前から値の
+        並び)
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び
+    """
+    # 条件のほかは合う雛形がある形は, その雛形が受け持たない条件が理由
+    plain = {**answers, "traits": None}
+    reasons: dict[tuple[str, ...], list[str]] = {}
+    for shape in apart.get("shapes", []):
+        fits = [row for row in SINGLE_ROWS if shape in row["shapes"]
+                and not missed_axes(row, plain)
+                and not missing_needs(row, plain)
+                and "materials" not in uncovered(row, plain)]
+        traits = tuple(trait for trait in answered("traits", answers)
+                       if fits and not any(trait in row["traits"]
+                                           for row in fits))
+        reasons.setdefault(traits, []).append(shape)
+    sentences = [
+        f"{quoted_names('shapes', shapes, '')}を出す雛形はありますが、"
+        + (f"{unused_text({'traits': list(traits)})}と一緒には、"
+           if traits else f"{other_answers('shapes', answers)}と組み合わせて"
+           "は、")
+        + "まだ使えません。" for traits, shapes in reasons.items()
+    ]
+    sentences += [
+        f"{unused_text({axis: values})}を使う雛形はありますが、"
+        f"{other_answers(axis, answers)}と組み合わせては、まだ使えません。"
+        for axis, values in apart.items() if axis != "shapes"
+    ]
+
+    return sentences
+
+
+def other_answers(axis: str, answers: dict) -> str:
+    """
+    1 つの部品のほかに答えた部品を, 画面の言葉で並べる関数
+
+    Parameters
+    ----------
+    axis: str
+        除く部品の名前
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    text: str
+        ほかの答え (材料、手がかり), の形の文字
+    """
+    names = [FORM_NAMES[other] for other in SEEN_AXES
+             if other != axis and answered(other, answers)]
+    text = f"ほかの答え ({'、'.join(names)}) "
+
+    return text
+
+
+def stage_limits(answers: dict, stages: list[dict]) -> list[str]:
+    """
+    学べる段の雛形が, 出せないものと読めないものの文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        学べる段の並び
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び (どの段のことかを頭に付ける)
+    """
+    sentences = []
+    for stage in stages:
+        rows, name = [stage["row"]], stages_text([stage])
+        if len(stage["shapes"]) > 1:
+            sentences.append(f"{name}のモデルが、{len(stage['shapes'])} つの"
+                             "形に一度に答えられるのは、同じ 1 つのことを別の"
+                             "形で表すときだけです。")
+        sentences += [f"{name}では、{limit}" for limit in (
+            *text_only_sentences(answers, rows), *limit_sentences(rows),
+            *limit_sentences(rows, UNREAD)
+        )]
+
+    return sentences
+
+
+def stage_sentences(
+    answers: dict, stages: list[dict], values: list[dict]
+) -> list[str]:
+    """
+    段に分ければ学べる形があるときの, 結論の文を作る関数
+
+    段の順番は答えだけでは分からないので, 分け方だけを伝える
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        段の並び (split_stages の結果)
+    values: list[dict]
+        答えた値の 1 つずつが, どれかの段で使えるか (answered_values の結果)
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び. 段に分ける理由, 学べる段とその条件, どの段も使わ
+        ない答えとその理由, 別々に学ぶことの注意, 雛形が出せないものの順
+    """
+    # 分ける理由を伝えるのは, 学べる段が 2 つ以上あるときだけ
+    ready = [stage for stage in stages if stage["ready"]]
+    sentences = split_reasons(answers, ready)
+    premises = premise_sentences(answers, ready)
+    whole = len(ready) == len(stages)
+    target = f"{stages_text(ready)}" + (
+        f"の {len(ready)} つ" if len(ready) > 2 else ""
+    )
+    sentences.append(
+        f"課題を{target if whole else '段'}に"
+        + ("分け、次の条件がそろえば、" if premises else "分ければ、")
+        + ("どの段のモデルも" if whole else f"{stages_text(ready)}のモデルは")
+        + "、今ある雛形で学習できます。"
+    )
+    sentences += premises
+
+    # どの段も使わない答えは, 理由ごとに. 要るものが足りない雛形だけが使う
+    # 答えは, 何が足りないかを後で伝える
+    lacking = lacking_stages(answers, stages)
+    left: dict[str, dict[str, list[str]]] = {}
+    for item in values:
+        if not any(item["value"] in stage["row"][item["axis"]]
+                   for stage in lacking):
+            left.setdefault(item["state"], {}).setdefault(
+                item["axis"], []
+            ).append(item["value"])
+    if "absent" in left:
+        sentences.append(absent_sentence(left["absent"]))
+    sentences += apart_sentences(answers, left.get("apart", {}))
+    for stage in lacking:
+        facts = needs_sentences(missing_needs(stage["row"], answers))
+        sentences += [
+            f"{stages_text([stage])}に一番近いのは"
+            f"{template_names([stage['row']], 'か')}ですが、{facts[0]}",
+            *facts[1:]
+        ]
+    if "own_words" in left:
+        sentences.append(own_sentence(left["own_words"]))
+    sentences.append("段ごとに別々のモデルを学習するので、段の出力どうしが"
+                     "食い違うことがあります。")
+    sentences += stage_limits(answers, ready)
+
+    return sentences
+
+
+def lacking_stages(answers: dict, stages: list[dict]) -> list[dict]:
+    """
+    近い雛形に要るものが, 答えに足りない段を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        段の並び (split_stages の結果)
+
+    Returns
+    ----------
+    lacking: list[dict]
+        学べない段のうち, 始点にする雛形に要るもの (環境など) が答えに
+        無いもの
+    """
+    lacking = [stage for stage in stages if stage["row"] is not None
+               and missing_needs(stage["row"], answers)]
+
+    return lacking
+
+
+def stage_steps(
+    problem: dict, answers: dict, stages: list[dict], needs: list[dict]
+) -> list[str]:
+    """
+    段に分ければ学べる形があるときの, 次にできることの文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+    answers: dict
+        部品の名前から答え
+    stages: list[dict]
+        段の並び (split_stages の結果)
+    needs: list[dict]
+        学べない段の近い雛形に要るのに, 答えに無いもの
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び
+    """
+    # 段によって使うものが違う部品だけ, 段ごとに何を選ぶか
+    ready = [stage for stage in stages if stage["ready"]]
+    sentences = ["「段を足す」で段を足し、段ごとに、その段で出すものの形だけを"
+                 "選んでください。"]
+    for axis in parted_axes(answers, stages):
+        picks = "、".join(
+            f"{stages_text([stage])}では"
+            + quoted_names(axis, used_values(stage, axis, answers), "か")
+            for stage in ready
+        )
+        sentences.append(f"{FORM_NAMES[axis]}は、{picks}を選んでください。")
+
+    # 段の並べ方と, 段のつなぎ
+    last = [stage for stage in stages if stage["last"]]
+    if last:
+        sentences.append(f"{stages_text(last)}は、最後に置いてください。")
+    if must_join(problem):
+        kind = get_value(problem, "issue.kind")
+        sentences.append(
+            ("何かを決める課題なので、" if kind == "decide" else
+             "出力を使って何かを決める課題なら、")
+            + "後ろの段では、前の段の出力を入力に使う必要があります。"
+        )
+
+    # 学べない段は, 始点にできる雛形があるかで分ける
+    lacking = lacking_stages(answers, stages)
+    near = [stage for stage in stages if stage["row"] is not None
+            and not stage["ready"] and stage not in lacking]
+    alone = [stage for stage in stages if stage["row"] is None]
+    if lacking:
+        sentences.append(f"{stages_text(lacking)}では、{needed_text(needs)}が"
+                         "実際にあるなら、答えに足してください。無ければ、学習"
+                         "のコードを自分で用意してください。")
+    if near:
+        sentences.append(f"{stages_text(near)}では、近い雛形を選び、書き出した"
+                         "学習のコードを自分で直してください。")
+    if alone:
+        sentences.append(f"{stages_text(alone)}の学習のコードは、自分で用意"
+                         "してください。")
+    if active_value(problem, ROLE_KEY) != OWN:
+        sentences.append("段に分けずに 1 つのモデルで全てを学習するなら、"
+                         f"「{BY_ID[ROLE_KEY]['title']}」で"
+                         f"「{ROLE_NAMES[OWN]}」を選び、学習のコードを自分で"
+                         "用意してください。")
 
     return sentences
 
@@ -1036,7 +1764,7 @@ def unlearned_answers(problem: dict) -> dict[str, list[str]]:
 def form_support(problem: dict) -> Optional[dict]:
     """
     課題の形の答えから, 学習のコードを書き出せるか, 書き出せないなら何が足り
-    ないかを返す関数
+    ないかと, 段に分ければ学べるかを返す関数
 
     データは読まず, 答えだけで決める
 
@@ -1051,17 +1779,26 @@ def form_support(problem: dict) -> Optional[dict]:
         次の項目を持つ辞書 (機械学習を使わない問題と, 手元に残したいもの,
         出すものの形, 手がかりの 3 つに答えていない問題は None).
         status: ready (答えの全てを使い, 要るものもそろう雛形がある),
-        partial (近い雛形はあるが, 使わない答えか足りないものがある),
-        untrained (学ばない課題なので, 学習のコードは要らない), missing
-        (始点にできる雛形も無い).
+        stages (1 つの段では学べないが, 段に分ければ全ての形を学べる),
+        some_stages (段に分ければ一部の形だけ学べる), partial (近い雛形は
+        あるが, 使わない答えか足りないものがある), untrained (学ばない課題
+        なので, 学習のコードは要らない), missing (始点にできる雛形も無い).
         templates: 一番近い雛形の並び (role, role_name, kind と, 使わない
-        答え unused. 1 つに決まらなければ全て).
+        答え unused. 1 つに決まらなければ全て. 段に分けるなら空).
         values: 答えた値の 1 つずつ (axis, axis_name, value, label と,
-        使えるか state. state は value_state を参照).
+        使えるか state. state は value_state を参照. 段に分けるなら, 学べる
+        段のどれかが使う値を used にする).
         needs: 雛形に要るのに答えに無いもの (axis, axis_name, value,
-        label).
-        stages: 段の分け方 (今は空).
-        text: 結論の文. next: 次にできることの文の並び
+        label. 段に分けるなら, 学べない段の近い雛形に要るもの).
+        stages: 段の分け方. 段に分けないなら空. 出す形 shapes と画面の
+        名前 labels, 始点にする雛形の role と role_name (無ければ None),
+        ready (その段だけの問題にして, 下の keeps と clues を答えれば, 答え
+        の全てに合う雛形があるか), その段で選ぶ残したいもの keeps と手
+        がかり clues (value と label の並び. どの段も同じ答えのままでよけ
+        れば空). 最後の段にしか置けない段は最後に並べる.
+        text: 結論の文. next: 次にできることの文の並び.
+        notes: 合う雛形を使うときに必ず知らせる注意の文の並び (雛形が出せ
+        ないもの, 読めない材料, 選ぶ出力の形. ready でなければ空)
 
     Raises
     ----------
@@ -1082,30 +1819,59 @@ def form_support(problem: dict) -> Optional[dict]:
                or own_words(axis, answers[axis]) for axis in DECIDING):
         return None
 
-    # 一番近い雛形と, それが使わない答え
+    # 一番近い雛形. 段に分けるなら, 学べる段の雛形
     rows = nearest_rows(answers, role,
                         active_value(problem, f"{PART}.autonomous"))
-    items = template_items(answers, rows)
-    needs = needed_values(answers, rows)
-    if is_untrained(problem, answers, rows):
-        status, rows, items, needs = "untrained", [], [], []
+    untrained = is_untrained(problem, answers, rows)
+    exact = any(is_exact(row, answers) for row in rows)
+    asked = {axis: answers[axis] for axis in SEEN_AXES}
+    stages = [] if untrained or exact else split_stages(asked,
+                                                        must_join(problem))
+    if untrained:
+        rows = []
+    elif stages:
+        answers = asked
+        rows = [stage["row"] for stage in stages if stage["ready"]]
+
+    # 段に分けるなら, 足りないものは近い雛形の段の分. どれかの段が使う値は
+    # 使える
+    needs = needed_values(answers, [
+        stage["row"] for stage in lacking_stages(answers, stages)
+    ] if stages else rows)
+    values = answered_values(answers, [
+        {axis: {value for row in rows for value in row[axis]}
+         for axis in SEEN_AXES}
+    ] if stages else rows)
+
+    # 結論
+    if untrained:
+        status = "untrained"
         sentences = ["学ばない課題なので、学習のコードは要りません。",
                      "既製のモデルをそのまま使うか、決まった手順や探索で、"
                      "答えを求めてください。"]
-    elif not needs and any(not item["unused"] for item in items):
+    elif exact:
         status = "ready"
         sentences = ready_sentences(answers, rows)
+    elif stages:
+        status = "stages" if len(rows) == len(stages) else "some_stages"
+        sentences = stage_sentences(answers, stages, values)
     elif rows:
         status = "partial"
         sentences = partial_sentences(answers, rows)
     else:
         status = "missing"
         sentences = missing_sentences(answers)
+    notes = [*limit_sentences(rows), *limit_sentences(rows, UNREAD),
+             *output_choice(problem, answers, rows)
+             ] if status == "ready" else []
     support = {
-        "status": status, "templates": items,
-        "values": answered_values(answers, rows), "needs": needs,
-        "stages": [], "text": "".join(sentences),
-        "next": next_sentences(problem, status, answers, rows, needs)
+        "status": status,
+        "templates": [] if stages else template_items(answers, rows),
+        "values": values, "needs": needs,
+        "stages": stage_items(answers, stages),
+        "text": "".join(sentences),
+        "next": next_sentences(problem, status, answers, rows, needs,
+                               stages), "notes": notes
     }
 
     return support

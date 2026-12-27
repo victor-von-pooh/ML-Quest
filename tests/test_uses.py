@@ -328,11 +328,13 @@ def test_part_after_columnless_part_asks_uses() -> None:
     """
     表の列を予測しない段の後ろの段は, 雛形を決める前から, 雛形のある段に
     決めても合う雛形の無い段に決めても, つなげる列の無いつなぎでなく受け取る
-    ものを聞き, 答えれば error が残らない
+    ものを聞き, 答えれば error が残らない (何かを決める課題では, 効果の
+    見積もりは最後の段にしか置けないので, 作る課題で確認する)
     """
-    problem = add_part(
-        example_problem("クーポンを配る相手 (効果の見積もり)"), "配る文面"
-    )
+    problem = add_part(answer(
+        example_problem("クーポンを配る相手 (効果の見積もり)"),
+        "issue.kind", "build"
+    ), "配る文面")
     keys = {"ml.parts.0.role", "ml.parts.1.from", "ml.parts.1.uses"}
     use = [{"part": part_name(problem, 0), "gives": "output"}]
     for role in (None, "predict", "generate", OWN):
