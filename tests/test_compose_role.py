@@ -16,7 +16,9 @@ from ml_quest import (
     handoff, is_composed, make_project, new_problem, project_error,
     questions, recipe_from, record_project, skeleton_type
 )
-from ml_quest.compose_skeleton import EPOCH_LIMITS, epoch_count, file_name
+from ml_quest.compose_skeleton import (
+    EPOCH_LIMITS, compose_readme, epoch_count, file_name
+)
 
 # 式の 3 つの問い
 KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
@@ -219,6 +221,19 @@ def test_table_problem(tmp_path: Path) -> None:
         (project / config["data"]["dataset"]).resolve()
     )
     assert "steps" not in config["compose"]
+
+
+def test_readme_tells_what_to_change() -> None:
+    """
+    README には, 式の重みの決め方と, 結果が良すぎるときに見る所を書く. 始めの
+    値の組を増やす案内は, 求める値だけの課題にだけ書く
+    """
+    layout = compose_readme(composed("layout"))
+    heat = compose_readme(composed("heat"))
+    for text in (layout, heat):
+        assert "1 から始め" in text and "守る条件の書き忘れを疑う" in text
+    assert "無作為に試した解に負けたら" in layout
+    assert "無作為に試した解に負けたら" not in heat
 
 
 def test_model_files_ignore_case() -> None:

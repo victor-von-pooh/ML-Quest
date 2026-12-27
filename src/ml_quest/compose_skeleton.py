@@ -1042,6 +1042,9 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     if reading.loops:
         lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
 
+    lines += ["", "結果が良すぎるときは, 守る条件の書き忘れを疑う (例: 腕が 1 歩"
+              "で障害物を飛び越えていて, ぶつからないことになっている)."]
+
     return lines
 
 
@@ -1064,7 +1067,8 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     lines = ["変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問"
              "題の設定で直して書き出し直す.", "",
              "- 式と重み: `compose` の `terms` (`formula` と `weight`). 守れない"
-             "条件があれば, その `weight` を大きくする",
+             "条件があれば, その `weight` だけを大きくする. 1 から始め, 上げす"
+             "ぎない (100 を超えると, 条件だけを守った所で止まる課題がある)",
              "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
              "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
              "んど動かないなら大きくする"]
@@ -1078,6 +1082,12 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     if reading.unknowns:
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
+    if reading.unknowns and not reading.models:
+        lines.append("- 始めの値の組の数: 無作為に試した解に負けたら, 始めの値"
+                     "を増やす. 1 組だけから始めると, 良くない所で止まる課題が"
+                     "多い. `p: 求める 2` なら `p: 求める 16 x 2` のように組の"
+                     "数を先頭に足し, 小さくする式は組ごとの値の合計に, 確かめ"
+                     "る値は最も良い組の値に書き直す")
 
     return lines
 
