@@ -83,13 +83,14 @@ ONE_SIDED = "片方でしか測れなかった件が {count} {unit}あり、比�
 RARE = "{count} {unit}では、まれな違いは見つからないことがあります。"
 SIMPLE_UNSURE = "簡単なやり方でも足りるかは、はっきりしません。"
 FEW_COUNTED = (
-    "数えた件が {count} {unit}と少ないので、幅は目安です。言い切るには "
-    "{needed} {unit}以上必要です。"
+    "{place}数えた件が {count} {unit}と少ないので、90% 信頼区間は目安です。"
+    "言い切るには {needed} {unit}以上必要です。"
 )
 FEW_COUNTED_GROUPS = (
-    "数えた件のまとまりが {count} 個と少ないので、幅は目安です。言い切るには"
-    "まとまりが {needed} 個以上必要です。"
+    "{place}数えた件のまとまりが {count} 個と少ないので、90% 信頼区間は目安"
+    "です。言い切るにはまとまりが {needed} 個以上必要です。"
 )
+FEW_GUARD = "守る線 ({name}) を"
 
 
 @dataclass(frozen=True)
@@ -279,35 +280,43 @@ def measured_limits(result: dict) -> list[str]:
     return limits
 
 
-def few_limits(counted: list[tuple[str, int, int]], unit: str) -> list[str]:
+def few_limits(
+    counted: list[tuple[Optional[str], str, int, int]], unit: str
+) -> list[str]:
     """
     件が少なく, 幅が目安にしかならないことを, 答えの限界の文にする関数
 
     Parameters
     ----------
-    counted: list[tuple[str, int, int]]
-        答えに使った項目ごとの, 指標の種類 (METRIC_FORMS), 数えた件の数,
-        まとまりの数 (まとまりが無ければ件の数)
+    counted: list[tuple[Optional[str], str, int, int]]
+        答えに使った項目ごとの, 守る線の画面の名前 (主な項目は None), 指標の
+        種類 (METRIC_FORMS), 数えた件の数, まとまりの数 (まとまりが無ければ
+        件の数). 主な項目が先
     unit: str
         数えた単位の名前
 
     Returns
     ----------
     limits: list[str]
-        割合でない項目のうち, 最も少ないものの文. 足りていれば空
+        割合でない項目のうち, 最も少ないものの文 (同じ数なら主な項目. 守る線
+        なら, どの項目かも書く). 足りていれば空
     """
-    few = [(groups, count) for form, count, groups in counted
+    few = [(groups, count, name) for name, form, count, groups in counted
            if form != "rate" and groups < MIN_METRIC_ROWS]
     if not few:
         return []
-    groups, count = min(few)
+    groups, count, name = min(few, key=lambda entry: entry[:2])
     text = FEW_COUNTED if groups == count else FEW_COUNTED_GROUPS
-    limits = [text.format(count=groups, unit=unit, needed=MIN_METRIC_ROWS)]
+    place = "" if name is None else FEW_GUARD.format(name=name)
+    limits = [text.format(place=place, count=groups, unit=unit,
+                          needed=MIN_METRIC_ROWS)]
 
     return limits
 
 
-def counted_guards(result: dict) -> list[tuple[str, int, int]]:
+def counted_guards(
+    result: dict
+) -> list[tuple[Optional[str], str, int, int]]:
     """
     守る線の項目を, few_limits に渡す形にする関数
 
@@ -318,11 +327,13 @@ def counted_guards(result: dict) -> list[tuple[str, int, int]]:
 
     Returns
     ----------
-    counted: list[tuple[str, int, int]]
-        守る線ごとの, 指標の種類, 数えた件の数, まとまりの数
+    counted: list[tuple[Optional[str], str, int, int]]
+        守る線ごとの, 画面の名前, 指標の種類, 数えた件の数, まとまりの数
     """
-    counted = [(entry["form"], entry["count"], entry["groups"])
-               for entry in result["metrics"][1:]]
+    counted: list[tuple[Optional[str], str, int, int]] = [
+        (shown_name(entry["name"]), entry["form"], entry["count"],
+         entry["groups"]) for entry in result["metrics"][1:]
+    ]
 
     return counted
 
@@ -391,7 +402,7 @@ def judge_usable(
         if line is None and current is not None:
             gap = difference(result, current, main["name"], main["form"])
             count, groups = gap.count, gap.groups
-        few = few_limits([(main["form"], count, groups),
+        few = few_limits([(None, main["form"], count, groups),
                           *counted_guards(result)], result["unit"])
         level, limits = "unclear" if few else level, limits + few
     answer = Usable(level, answer.reasons, missing, limits)
@@ -604,7 +615,7 @@ def judge_choice(
     if answer != "unknown":
         results = {"first": first, "second": second}
         limits += few_limits(
-            [(main["form"], gap.count, gap.groups)]
+            [(None, main["form"], gap.count, gap.groups)]
             + [entry for name in chosen
                for entry in counted_guards(results[name])], first["unit"]
         )

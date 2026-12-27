@@ -424,7 +424,7 @@ def test_guards() -> None:
     assert levels == {0.5: "bad", 1.0: "unknown", 2.0: "good"}
 
 
-def few_text(count: int) -> str:
+def few_text(count: int, guard: str = "") -> str:
     """
     件が少ないことを知らせる, 答えの限界の文を作る関数
 
@@ -432,14 +432,17 @@ def few_text(count: int) -> str:
     ----------
     count: int
         数えた件の数
+    guard: str = ""
+        件が少ない守る線の名前 (主な項目なら空)
 
     Returns
     ----------
     text: str
         限界の文
     """
-    text = (f"数えた件が {count} 件と少ないので、幅は目安です。言い切るには "
-            "30 件以上必要です。")
+    place = f"守る線 ({guard}) を" if guard else ""
+    text = (f"{place}数えた件が {count} 件と少ないので、90% 信頼区間は目安です。"
+            "言い切るには 30 件以上必要です。")
 
     return text
 
@@ -554,8 +557,8 @@ def test_few_groups_are_conditional() -> None:
     assert (answers[30].level, answers[30].limits) == ("good", [])
     assert answers[12].level == "unclear"
     assert answers[12].limits == [
-        "数えた件のまとまりが 12 個と少ないので、幅は目安です。言い切るには"
-        "まとまりが 30 個以上必要です。"
+        "数えた件のまとまりが 12 個と少ないので、90% 信頼区間は目安です。"
+        "言い切るにはまとまりが 30 個以上必要です。"
     ]
 
 
@@ -583,16 +586,20 @@ def test_few_common_items_are_conditional() -> None:
     assert (answer.level, answer.limits) == ("good", [])
 
 
-@pytest.mark.parametrize("name, counts, level, told", [
-    ("accuracy", (12, 12), "unclear", 12), ("accuracy", (40, 40), "good", 0),
-    ("accuracy", (40, 20), "unclear", 20), ("mae", (29, 20), "unclear", 20),
+@pytest.mark.parametrize("name, counts, level, told, guarded", [
+    ("accuracy", (12, 12), "unclear", 12, True),
+    ("accuracy", (40, 40), "good", 0, False),
+    ("accuracy", (40, 20), "unclear", 20, True),
+    ("mae", (29, 20), "unclear", 20, True),
+    # 主な項目と同じ数なら, 主な項目の文にする
+    ("mae", (20, 20), "unclear", 20, False),
 ])
 def test_few_guard_items_are_conditional(
-    name: str, counts: tuple[int, int], level: str, told: int
+    name: str, counts: tuple[int, int], level: str, told: int, guarded: bool
 ) -> None:
     """
     守る線を数えた件が少ないときも条件付きにとどめ, 最も少ない件の数を
-    1 つだけ書くことを確かめる関数
+    1 つだけ書き, それが守る線なら項目の名前も書くことを確かめる関数
 
     Parameters
     ----------
@@ -604,6 +611,8 @@ def test_few_guard_items_are_conditional(
         答え
     told: int
         限界に書く件の数 (0 なら書かない)
+    guarded: bool
+        守る線の名前を書くか
 
     Returns
     ----------
@@ -624,7 +633,9 @@ def test_few_guard_items_are_conditional(
     line = 0.5 if name == "accuracy" else 50.0
     answer = judge_usable(result, line=line)
     assert answer.level == level
-    assert answer.limits == ([few_text(told)] if told else [])
+    assert answer.limits == (
+        [few_text(told, "RMSE" if guarded else "")] if told else []
+    )
 
 
 def test_few_items_limit_choice() -> None:
@@ -664,8 +675,8 @@ def test_few_items_limit_choice() -> None:
 def test_few_guard_items_limit_choice() -> None:
     """
     もう一方が守る線を守れていないので選んだときも, 選んだ候補の守る線を
-    数えた件が少なければ限界の文を足すことを確かめる関数 (選ばなかった候補
-    の件の数は関わらない)
+    数えた件が少なければ, 項目の名前の付いた限界の文を足すことを確かめる関数
+    (選ばなかった候補の件の数は関わらない)
 
     Parameters
     ----------
@@ -687,9 +698,10 @@ def test_few_guard_items_limit_choice() -> None:
                               (90.0, 12))]
     alone = ONE_SIDED.format(count=28, unit="件")
     choice = judge_choice(results[0], results[1])
-    assert (choice.answer, choice.limits) == ("first", [alone, few_text(12)])
+    few = few_text(12, "MAE")
+    assert (choice.answer, choice.limits) == ("first", [alone, few])
     choice = judge_choice(results[1], results[0])
-    assert (choice.answer, choice.limits) == ("second", [alone, few_text(12)])
+    assert (choice.answer, choice.limits) == ("second", [alone, few])
 
     choice = judge_choice(results[3], results[4])
     assert (choice.answer, choice.limits) == ("first", [alone])
@@ -699,7 +711,7 @@ def test_few_guard_items_limit_choice() -> None:
     for item in third["items"]:
         item["values"]["accuracy"] = [0.0, 1.0]
     choice = judge_choice(results[0], third)
-    assert (choice.answer, choice.limits) == ("first", [few_text(12)])
+    assert (choice.answer, choice.limits) == ("first", [few])
 
 
 def test_guards_limit_choice() -> None:

@@ -16,8 +16,9 @@ from ml_quest.anomaly_skeleton import (
 from ml_quest.apply import decision_threshold
 from ml_quest.baseline_skeleton import (
     EVALUATION_PREFIX, align_code, baseline_code, baseline_note,
-    baseline_reason, predict_log, reported_code, reported_current,
-    reported_hint, reported_sentence, reported_value, untested_code
+    baseline_reason, predict_log, python_value, reported_code,
+    reported_current, reported_hint, reported_sentence, reported_value,
+    untested_code
 )
 from ml_quest.check import (
     check, choice_label, finding, is_anomaly_part, is_column_part,
@@ -27,7 +28,7 @@ from ml_quest.check import (
 )
 from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
-    inspect_data, inspect_key, items_message, label_text, number_or_text
+    inspect_data, inspect_key, items_message, label_text
 )
 from ml_quest.form import OWN
 from ml_quest.frames import (
@@ -1110,28 +1111,47 @@ def evaluate_interval(
 '''
 
 # 分類の雛形と出力の部品「クラス」で使う, 当たりのクラスを読む関数. 問題の
-# 当たりのクラスは, データに書いてある値で答える (候補も確認もその値) ので,
-# 番号に変えて学習するデータセットでは, 番号を元の値に戻してから比べる
+# 当たりのクラスは, データに書いてある値で答える (候補も確認もその値).
+# 前処理が目的の列の値を変えたデータセットでは, 元の値に同じ手順をかけて,
+# どのクラスになったかを求める. 種類の多い値を条件で分けたときは, 条件で付けた
+# 値として読む. 決められなければ, 学習を始める前に止める
 POSITIVE_READING = '''
 
-# 目的の列の値を書き換え, クラスの名前を変える前処理の手順 (ML-EDA)
-LABEL_STEPS = ("condition", "cast", "normalize_text", "label_encode")
+# 目的の列の元の値を読むデータ (プロジェクトにコピーしたものの場所と読み方.
+# 入れていなければ None)
+TARGET_DATA = $target_data
+
+# 目的の列にかけても元の値が分かる前処理の手順 (ML-EDA). 上は値に触らない
+# もの (目的の列が欠損の行は, 前処理の前に除かれる), 下は値の書き方をそろえる
+# か行を選ぶだけのもの. ほかの手順は, 値を作り替えるものとみる. 表を整える
+# 手順 (TABLE_STEPS) は, 元のデータの表にかける
+UNTOUCHED_STEPS = ("datetime_parts", "drop_duplicates", "drop_missing",
+                   "fill_dates", "impute", "lag", "lead")
+SPELLING_STEPS = ("cast", "filter_rows", "normalize_text")
+TABLE_STEPS = ("aggregate_rows", "fill_dates")
+
+# 値の種類がこれより多い列は, 値がそのままクラスになる列ではなく量とみる
+# (ML-EDA が整数の列をカテゴリとみなす上限と同じ)
+CLASS_KINDS = 10
+
+# データセットの場所と当たりのクラスごとの read_positive の結果 (元のデータを
+# 何度も読まないように残すもの)
+FOUND: dict[tuple, tuple] = {}
 
 
 def class_names(classes: list) -> list[str]:
     """
-    データセットのクラスを, 当たりのクラス (POSITIVE_CLASS) と比べる文字に
-    する関数
+    クラスの値を, 当たりのクラス (POSITIVE_CLASS) と比べる文字にする関数
 
     Parameters
     ----------
     classes: list
-        データセットのクラス (番号の順)
+        クラスの値
 
     Returns
     ----------
     names: list[str]
-        クラスの文字 (整数で表せる値 (1.0 など) は整数の形の文字)
+        クラスの文字 (整数で表せる小数 (1.0 など) は整数の形の文字)
     """
     names = [
         str(int(value)) if isinstance(value, float) and value.is_integer()
@@ -1141,9 +1161,101 @@ def class_names(classes: list) -> list[str]:
     return names
 
 
-def written_names(dataset: Dataset) -> list[str]:
+def number_text(name: str) -> Optional[str]:
     """
-    データセットのクラスを, データに書いてある値の文字で返す関数
+    数の文字を, 同じ数なら同じになる文字にする関数
+
+    Parameters
+    ----------
+    name: str
+        クラスの文字
+
+    Returns
+    ----------
+    text: Optional[str]
+        小数の終わりの 0 を除いた, 半角の数字の文字 (1.0 は 1. 01 は番号
+        かもしれないので 01 のまま). 数でなければ None
+    """
+    digits = "".join(str(int(letter)) if letter.isdecimal() else letter
+                     for letter in name.strip())
+    whole, _, rest = digits.partition(".")
+    if not (whole.lstrip("+-") + rest).isdecimal():
+        return None
+    rest = rest.rstrip("0")
+    text = f"{whole}.{rest}" if rest else whole
+
+    return text
+
+
+def matched_name(answer: str, names: list[str]) -> Optional[str]:
+    """
+    当たりのクラスの答えと同じ値を, 並びから選ぶ関数
+
+    同じ文字が無ければ, 数として同じもの (1 と 1.0, 全角の数字) を選ぶ.
+    01 と 1 は, 並びに 0 で始まる番号が無いときだけ同じとみる (CSV の 01 は
+    数の 1 として読まれるため)
+
+    Parameters
+    ----------
+    answer: str
+        当たりのクラスの答え
+    names: list[str]
+        値の文字の並び
+
+    Returns
+    ----------
+    name: Optional[str]
+        選んだ値 (無いか, 1 つに決まらなければ None)
+    """
+    if answer in names:
+        return answer
+    number = number_text(answer)
+    texts = [number]
+    if number is not None and not any(
+        name[:1] == "0" and name[1:2].isdigit() for name in names
+    ):
+        texts.append(number.lstrip("0") or "0")
+    for text in texts:
+        found = {name for name in names if text is not None
+                 and number_text(name) == text}
+        if len(found) == 1:
+            return found.pop()
+
+    return None
+
+
+def covers(spec: dict, target: str) -> bool:
+    """
+    前処理の手順が目的の列にかかるかを返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        レシピの手順
+    target: str
+        目的の列
+
+    Returns
+    ----------
+    result: bool
+        かかるか (目的の列と別の列の間で値を写す条件の手順は, ML-EDA が
+        止める)
+    """
+    if spec["op"] in ("condition", "filter_rows"):
+        return spec.get("column") == target
+    columns = (spec.get("state") or {}).get("columns") or spec.get(
+        "columns"
+    ) or []
+    result = target in (
+        [columns] if isinstance(columns, str) else columns
+    )
+
+    return result
+
+
+def target_specs(dataset: Dataset) -> list[dict]:
+    """
+    目的の列の値を変える前処理の手順を, かけた順に返す関数
 
     Parameters
     ----------
@@ -1152,37 +1264,681 @@ def written_names(dataset: Dataset) -> list[str]:
 
     Returns
     ----------
-    names: list[str]
-        クラスの番号の順の文字. 番号に変える手順 (label_encode) のかかった
-        クラスは番号に変える前の値. 値の無い番号 (-1) と, ほかの手順で
-        書き換えた値はそのまま
+    specs: list[dict]
+        レシピの手順 (値に触らない手順と, 表を整える手順は除く)
     """
-    # 目的の列を書き換えた手順を, 後ろから番号に変える手順の間だけ戻す
-    target = dataset.target
-    names = class_names(dataset.info.get("classes") or [])
-    for spec in reversed((dataset.recipe or {}).get("steps") or []):
-        state = spec.get("state") or {}
-        changed = state.get("columns") or []
-        if spec["op"] == "condition":
-            same = spec.get("name") in (None, "", target)
-            changed = [spec.get("column")] if same else []
-        if spec["op"] not in LABEL_STEPS or target not in changed:
-            continue
-        if spec["op"] != "label_encode":
-            break
-        values = class_names(state["categories"][target])
-        numbers = {str(number): value for number, value in enumerate(values)}
-        names = [numbers.get(name, name) for name in names]
+    specs = [
+        spec for spec in (dataset.recipe or {}).get("steps") or []
+        if spec["op"] not in UNTOUCHED_STEPS + TABLE_STEPS
+        and covers(spec, dataset.target)
+    ]
 
-    return names
+    return specs
+
+
+def is_gathered(dataset: Dataset) -> bool:
+    """
+    行の集計が, 目的の列をまとめた行の合計, 平均, 行の数のどれかに変えたかを
+    返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    result: bool
+        変えたか (最大と最小は, まとめた行の値のどれかを選ぶだけなので除く)
+    """
+    result = any(
+        spec["op"] == "aggregate_rows" and covers(spec, dataset.target)
+        and spec.get("how") not in ("max", "min")
+        for spec in (dataset.recipe or {}).get("steps") or []
+    )
+
+    return result
+
+
+def applied(values: pd.Series, specs: list[dict]) -> pd.Series:
+    """
+    目的の列の値に, 前処理の手順を学習のときに当てはめた値のままかける関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        値 (名前は目的の列)
+    specs: list[dict]
+        かける手順 (target_specs の並び)
+
+    Returns
+    ----------
+    result: pd.Series
+        かけた後の値 (行を絞る手順で落ちた値は無い)
+    """
+    # 手順がほかの列にもかかるときは, 目的の列の分だけを渡す
+    name, frame = values.name, values.to_frame()
+    for spec in specs:
+        params = {key: value for key, value in spec.items()
+                  if key not in ("op", "state")}
+        if "columns" in params:
+            params["columns"] = [name]
+        state = {key: {name: value[name]} if isinstance(value, dict)
+                 else value for key, value in (spec.get("state")
+                                               or {}).items()}
+        frame = STEPS[spec["op"]].apply(frame, params, state)
+    result = frame[name]
+
+    return result
+
+
+def shaped_values(
+    values: pd.Series, frame: pd.DataFrame, dataset: Dataset, largest: bool
+) -> pd.Series:
+    """
+    表を整える手順をかけた後の, 目的の列の値を返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        目的の列に入れる値
+    frame: pd.DataFrame
+        元のデータ
+    dataset: Dataset
+        ML-EDA のデータセット
+    largest: bool
+        行の集計を, 最大の集計に替えてかけるか
+
+    Returns
+    ----------
+    shaped: pd.Series
+        目的の列の値 (行の並びは, 集計の仕方によらず同じ)
+    """
+    # 手順に使う列だけの表
+    names, steps = {dataset.target}, []
+    for spec in dataset.recipe["steps"]:
+        if spec["op"] not in TABLE_STEPS:
+            break
+        steps.append({key: value for key, value in spec.items()
+                      if key != "state"})
+        for key in ("by", "columns", "time"):
+            value = spec.get(key) or []
+            names |= {value} if isinstance(value, str) else set(value)
+    result = frame[[name for name in frame.columns if name in names]]
+    result = result.assign(**{dataset.target: values})
+    for spec in steps:
+        op = spec.pop("op")
+        if largest and op == "aggregate_rows":
+            spec["how"] = "max"
+        result = STEPS[op].apply(result, spec, {})
+    shaped = result[dataset.target]
+
+    return shaped
+
+
+def gathered_pairs(frame: pd.DataFrame, dataset: Dataset) -> pd.DataFrame:
+    """
+    合計, 平均, 行の数で集計した目的の列の, 書いてある値と集計した後の値の組を
+    返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        元のデータ
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    pairs: pd.DataFrame
+        書いてある値 (written) と集計した後の値 (value). まとめた行に 0 で
+        ない値がいくつかあれば, その数だけ組を作る. 値の種類が多ければ, 当たり
+        のクラスの答えと 0 のほかは 1 つにまとめる
+    """
+    column = frame[dataset.target]
+    values = shaped_values(column, frame, dataset, False)
+    kinds = [kind for kind in column.dropna().unique() if kind != 0]
+    if len(kinds) > CLASS_KINDS:
+        name = matched_name(POSITIVE_CLASS, class_names(kinds))
+        kinds = [kind for kind in kinds if class_names([kind]) == [name]]
+
+    # 値ごとに, その値の行が 1 つでもあるまとまりを選ぶ
+    parts, rest = [], values
+    for kind in kinds:
+        held = shaped_values((column == kind).astype(int), frame, dataset,
+                             True) == 1
+        parts.append((kind, values[held]))
+        rest = rest[~held[rest.index]]
+
+    # 残りは, ほかの値の行があるまとまりと, 0 だけのまとまり (元のデータに 0 も,
+    # 0 で埋めた日も無ければ, 値が全て欠損したまとまり)
+    other = shaped_values((column.notna() & (column != 0)).astype(int), frame,
+                          dataset, True)[rest.index] == 1
+    zero = (column == 0).any() or any(
+        spec["op"] == "fill_dates" for spec in dataset.recipe["steps"]
+    )
+    others = f"{POSITIVE_CLASS} のほか"
+    parts += [(others, rest[other]), (0 if zero else others, rest[~other])]
+    pairs = pd.concat([
+        pd.DataFrame({"written": kind, "value": part}, dtype=object)
+        for kind, part in parts
+    ])
+
+    return pairs
+
+
+def raw_values(dataset: Dataset) -> Optional[tuple[list, list, int]]:
+    """
+    プロジェクトにコピーした元のデータの, 目的の列の値の種類を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    values: Optional[tuple[list, list, int]]
+        データに書いてある値と, 表を整えた後の値の組の種類 (合計などの集計が
+        無ければ 2 つは同じ) と, 書いてある値の種類の数 (データか列が無いか,
+        読めなければ None)
+    """
+    target = dataset.target
+    path = PROJECT_DIR / TARGET_DATA["file"] if TARGET_DATA else None
+    if path is None or not path.exists():
+        return None
+    try:
+        frame = load_data(path, loader=TARGET_DATA["loader"],
+                          **TARGET_DATA["options"]).frame
+        values = frame[target].dropna().drop_duplicates().tolist()
+        if is_gathered(dataset):
+            pairs = gathered_pairs(frame, dataset).dropna().drop_duplicates()
+            return (pairs["written"].tolist(), pairs["value"].tolist(),
+                    len(values))
+    except (ImportError, OSError, KeyError, ValueError, TypeError):
+        return None
+
+    # 記録の無い日を埋める手順は, 値が 0 の行を足す
+    if any(spec["op"] == "fill_dates" and covers(spec, target)
+           for spec in dataset.recipe["steps"]):
+        values = [*values, 0]
+
+    return values, values, len(set(values))
+
+
+def value_rows(
+    dataset: Dataset
+) -> tuple[Optional[list[tuple[str, str, str]]], bool]:
+    """
+    データに書いてある値ごとに, データセットのどのクラスになったかを返す
+    関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    rows: Optional[list[tuple[str, str, str]]]
+        書いてある値, 書き方をそろえた後の値, データセットのクラスの組の
+        並び. 分からなければ None
+    many: bool
+        値の種類が CLASS_KINDS より多いか
+    """
+    # 書き方をそろえる手順と, その後の手順
+    target, specs = dataset.target, target_specs(dataset)
+    classes = class_names(dataset.info.get("classes") or [])
+    head = next((place for place, spec in enumerate(specs)
+                 if spec["op"] not in SPELLING_STEPS), len(specs))
+    rest, gathered = specs[head:], is_gathered(dataset)
+
+    # 値を作り替えていないか, 初めに番号に変えたなら, 書き方をそろえた後の
+    # 値はデータセットに残っている. 残っていない値は元のデータから読む
+    kept = classes if not rest else None
+    if rest and rest[0]["op"] == "label_encode":
+        kept = rest[0]["state"]["categories"][target]
+    kept = None if gathered else kept
+    found = [(raw_values(dataset), specs[:head])
+             if head or kept is None else (None, [])]
+    if kept is not None:
+        found.append(((kept, kept, len(kept)), []))
+    for known, spelling in found:
+        if known is None:
+            continue
+        try:
+            written, values = [pd.Series(column, name=target)
+                               for column in known[:2]]
+            spelled = applied(values, spelling)
+            labels = applied(spelled, rest).dropna()
+        except (KeyError, ValueError, TypeError):
+            continue
+        shown = written if gathered else spelled
+        rows = list(dict.fromkeys(zip(*(
+            class_names(column.loc[labels.index].tolist())
+            for column in (written, shown, labels)
+        ))))
+
+        # データセットのクラスがそろわなければ, 別の時点のデータなので使わない
+        # (学習用の分割に無い値のクラス -1 は, 残っている値からは作れない)
+        if set(classes) - {"-1"} <= {label for *_, label in rows}:
+            many = max(known[2], values.nunique()) > CLASS_KINDS
+            return [row for row in rows if row[2] in classes], many
+
+    return None, False
+
+
+def made_rows(dataset: Dataset) -> list[list[tuple[str, str]]]:
+    """
+    条件で列を作る手順が作った値ごとに, データセットのどのクラスになったかを
+    返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    rows: list[list[tuple[str, str]]]
+        条件の手順ごとの, 作った値とデータセットのクラスの組の並び
+    """
+    classes = class_names(dataset.info.get("classes") or [])
+    specs, rows = target_specs(dataset), []
+    for place, spec in enumerate(specs):
+        if spec["op"] != "condition":
+            continue
+        made = pd.Series([spec.get("positive", 1), spec.get("negative", 0)],
+                         name=dataset.target)
+        after = applied(made, specs[place + 1:])
+        rows.append([pair for pair in zip(
+            class_names(made.loc[after.index].tolist()),
+            class_names(after.tolist())
+        ) if pair[1] in classes])
+
+    return rows
+
+
+def made_labels(
+    answer: str, made: list[list[tuple[str, str]]]
+) -> set[str]:
+    """
+    当たりのクラスの答えを, 条件で列を作る手順が付けた値として読んだときの
+    クラスを返す関数
+
+    Parameters
+    ----------
+    answer: str
+        当たりのクラスの答え
+    made: list[list[tuple[str, str]]]
+        made_rows の結果
+
+    Returns
+    ----------
+    labels: set[str]
+        クラスの文字 (付けた値に無ければ空)
+    """
+    labels = {
+        name for pairs in made for text, name in pairs
+        if text == matched_name(answer, [pair[0] for pair in pairs])
+    }
+
+    return labels
+
+
+def positive_label(
+    answer: str, rows: Optional[list[tuple[str, str, str]]],
+    made: list[list[tuple[str, str]]], many: bool
+) -> tuple[Optional[str], Optional[str], str]:
+    """
+    当たりのクラスの答えが, データセットのどのクラスかを決める関数
+
+    データに書いてある値として読む. 条件で列を作る手順が付けた値として読む
+    のは, その値がデータに無いときと, 種類の多い値を条件で分けたとき. どちら
+    とも読めて違うクラスになるなら, 決めない
+
+    Parameters
+    ----------
+    answer: str
+        当たりのクラスの答え
+    rows: Optional[list[tuple[str, str, str]]]
+        value_rows の並び
+    made: list[list[tuple[str, str]]]
+        made_rows の結果
+    many: bool
+        値の種類が多いか (value_rows)
+
+    Returns
+    ----------
+    label: Optional[str]
+        クラスの文字 (決められなければ None)
+    value: Optional[str]
+        データに書いてある値 (条件の手順の値として読んだなら答えの文字)
+    cause: str
+        決められない理由. lost (元の値が分からない), split (行の集計で, 同じ
+        値がいくつかのクラスに分かれた), both (データの値とも作った値とも
+        読める), merged (ほかの値と同じクラスになった), absent (値に無い)
+        のどれか. 決まれば空の文字
+    """
+    # データに書いてある値としての読み方 (書き方をそろえた後の値でもよい)
+    known = rows or []
+    value = matched_name(answer, [row[0] for row in known])
+    place = 0 if value is not None else 1
+    value = value or matched_name(answer, [row[1] for row in known])
+    found = [row for row in known if row[place] == value]
+    labels = {row[2] for row in found}
+    groups: dict[str, set[str]] = {name: set() for *_, name in known}
+    for _, spelled, name in known:
+        groups[name].add(spelled)
+    alone = any(len(groups[name]) == 1 for name in labels)
+    named = made_labels(answer, made)
+
+    # 書いてある値に決めるのは, 条件で付けた値として読んでも同じクラスか, 値の
+    # 1 種類ずつがクラスになったか, ほかの値の混ざらないクラスになったとき
+    single = not many and all(len(texts) == 1 for texts in groups.values())
+    if len(labels) == 1 and (
+        named == labels or single or (alone and not named)
+    ):
+        return labels.pop(), value, ""
+
+    # 条件で付けた値に決めるのは, 書いてある値に無いとき (元の値が分からない
+    # ときの数は, どちらの数か分からないので除く), 答えの値の行のあるまとまり
+    # だけがそのクラスになったとき (行の集計), 種類の多い値を分けたとき. ただし
+    # 1 種類だけを分け, その値と, 条件に合わない行に付けた値が同じなら, どちら
+    # のことか分からない (0 なら 1, ほかは 0 と分けて, 0 と答えたとき)
+    unwritten = not labels and (
+        rows is not None or number_text(answer) is None
+    )
+    held = any(groups.get(name) == {row[1] for row in found}
+               for name in named)
+    if len(named) == 1 and (
+        unwritten or held or (many and bool(labels) and (
+            not alone or bool(made_labels(answer, [
+                pairs[:1] for pairs in made
+            ]))
+        ))
+    ):
+        return named.pop(), answer, ""
+    cause = "lost" if rows is None else "absent" if not labels else (
+        "split" if len(labels) > 1 else "both" if named else "merged"
+    )
+
+    return None, None, cause
+
+
+def read_positive(
+    dataset: Dataset
+) -> tuple[Optional[int], Optional[str], Optional[str]]:
+    """
+    当たりのクラス (POSITIVE_CLASS) が, データセットのどのクラスかを決める
+    関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    found: tuple[Optional[int], Optional[str], Optional[str]]
+        クラスの番号, データに書いてある値 (条件の手順の値として読んだなら
+        答えの文字), 決められない理由と直し方. 決まれば理由は None. 当たりの
+        クラスを答えていなければ全て None
+    """
+    if POSITIVE_CLASS is None:
+        return None, None, None
+    key = (str(dataset.path), POSITIVE_CLASS)
+    if key in FOUND:
+        return FOUND[key]
+
+    classes = class_names(dataset.info.get("classes") or [])
+    (rows, many), made = value_rows(dataset), made_rows(dataset)
+    label, value, cause = positive_label(POSITIVE_CLASS, rows, made, many)
+    if label is not None:
+        found = classes.index(label), value, None
+    elif made:
+        found = None, None, split_reason(dataset, rows, made, many, cause)
+    else:
+        found = None, None, changed_reason(dataset, rows, cause)
+    FOUND[key] = found
+
+    return found
+
+
+def listed_rows(names: list[str], word: str) -> str:
+    """
+    目的の列の値の並びを, 小さい順の初めの 5 つで行を言う文にする関数
+
+    Parameters
+    ----------
+    names: list[str]
+        値の文字
+    word: str
+        値の呼び方
+
+    Returns
+    ----------
+    text: str
+        値が並びのどれかの行を言う文
+    """
+    names = list(dict.fromkeys(names))
+    if all(number_text(name) is not None for name in names):
+        names = sorted(names, key=float)
+    text = f"{word}が {', '.join(names[:5])} " + (
+        "などの行" if names[5:] else "の行"
+    )
+
+    return text
+
+
+def split_reason(
+    dataset: Dataset, rows: Optional[list[tuple[str, str, str]]],
+    made: list[list[tuple[str, str]]], many: bool, cause: str
+) -> str:
+    """
+    目的変数を条件で分けたデータセットで, 当たりのクラスを決められない理由と
+    直し方の文を作る関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    rows: Optional[list[tuple[str, str, str]]]
+        value_rows の並び
+    made: list[list[tuple[str, str]]]
+        made_rows の結果
+    many: bool
+        値の種類が多いか (value_rows)
+    cause: str
+        決められない理由 (positive_label)
+
+    Returns
+    ----------
+    reason: str
+        理由と直し方
+    """
+    # クラスごとの元の値と, そのクラスを選べる答え (条件の手順の数でない名前,
+    # 1 種類だけの元の値, 条件の手順の数の順). 合計などで集計した行は, 元の値
+    # では言えない
+    word = "集計した後の値" if any(
+        spec["op"] == "aggregate_rows" and covers(spec, dataset.target)
+        for spec in dataset.recipe["steps"]
+    ) else "元の値"
+    sources: dict[str, list[str]] = {}
+    for text, _, name in [] if is_gathered(dataset) else rows or []:
+        sources.setdefault(name, []).append(text)
+    names = [pair for pairs in made for pair in pairs]
+    guides, others = [], []
+    for label, texts in sources.items():
+        words = [text for text, name in names if name == label]
+        words.sort(key=lambda text: number_text(text) is not None)
+        cut = sum(number_text(text) is None for text in words)
+        choices = words[:cut] + texts[:1] + words[cut:]
+        choice = next((text for text in choices if positive_label(
+            text, rows, made, many
+        )[0] == label), None)
+        place = f"{listed_rows(texts, word)}を当たりにするなら"
+        if choice is None:
+            others.append(place)
+        else:
+            guides.append(f"{place}「{choice}」")
+
+    # 理由. 2 つの読み方があるときは, それぞれで当たりになる行も言う
+    target, step = dataset.target, f"「{STEP_NAMES['condition']}」"
+    reason = f"当たりのクラス「{POSITIVE_CLASS}」" + {
+        "both": f"が, データの目的変数 {target} に書いてある値なのか, 前処理"
+                f"の{step}で付けた値なのかを決められません. ",
+        "split": f"が, 前処理の{step}でどのクラスになったかを決められません "
+                 "(行の集計でまとめた後の値で分けているので, この値の行の"
+                 "あるまとまりが, どちらのクラスにもあります). ",
+        "merged": f"は, 前処理の{step}で, ほかの値と同じクラスになって"
+                  "います. ",
+        "lost": f"が, 前処理の{step}でどのクラスになったかを決められません "
+                "(プロジェクトに元のデータが無いか, データセットを作った"
+                "ときと中身が違います). ",
+        "absent": f"が, データの目的変数 {target} の値にありません. ",
+    }[cause]
+    named = made_labels(POSITIVE_CLASS, made)
+    written = matched_name(POSITIVE_CLASS, [row[0] for row in rows or []])
+    places = [row[2] for row in rows or [] if row[0] == written]
+    if cause == "both" and places and len(named) == 1 and named <= set(
+        sources
+    ):
+        rest, given = sources[places[0]], sources[named.pop()]
+        reason += (f"書いてある値なら, {listed_rows(rest, word)}が当たりです. "
+                   f"付けた値なら, {listed_rows(given, word)}が当たりです. ")
+
+    # 直し方
+    export = "学習のプロジェクトを書き出し直してください"
+    if guides:
+        reason += (f"問題の設定の当たりのクラスを, {', '.join(guides)}に直し, "
+                   f"{export}")
+    if others or not guides:
+        reason += (f". {', '.join(others)}, " if guides else "") + (
+            "データの分析の段階で, 条件に合う行の値と合わない行の値を「要る」"
+            "と「不要」のような名前にし, データセットを書き出し直してくださ"
+            "い. 問題の設定の当たりのクラスも, 当たりにする方の名前に直し, "
+            f"{export}"
+        )
+
+    return reason
+
+
+def changed_reason(
+    dataset: Dataset, rows: Optional[list[tuple[str, str, str]]], cause: str
+) -> str:
+    """
+    目的変数を条件で分けていないデータセットで, 当たりのクラスを決められない
+    理由と直し方の文を作る関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    rows: Optional[list[tuple[str, str, str]]]
+        value_rows の並び
+    cause: str
+        決められない理由 (positive_label)
+
+    Returns
+    ----------
+    reason: str
+        理由と直し方
+    """
+    # 答えがデータの値に無ければ, 選べる値 (ほかの値の混ざらないクラスに
+    # なった値) を言う
+    target, specs = dataset.target, target_specs(dataset)
+    gathered = is_gathered(dataset)
+    groups: dict[str, set[str]] = {name: set() for *_, name in rows or []}
+    for _, spelled, name in rows or []:
+        groups[name].add(spelled)
+    choices = list(dict.fromkeys(
+        text for text, _, name in rows or [] if len(groups[name]) == 1
+    ))
+    listed = ", ".join(choices[:10]) + (" など" if choices[10:] else "")
+    start = f"当たりのクラス「{POSITIVE_CLASS}」が, "
+    absent = f"{start}データの目的変数 {target} の値にありません. "
+    export = "学習のプロジェクトを書き出し直してください"
+    if cause == "absent" and choices and not gathered:
+        reason = (f"{absent}問題の設定の当たりのクラスを, 選べる値 ({listed}) "
+                  f"に直し, {export}")
+        return reason
+
+    # 値を作り替えた手順と, その直し方. 行の集計から目的変数を外すと, まとめた
+    # 行の初めの値だけが残るので, 集計の仕方を直してもらう
+    ops = [spec["op"] for spec in specs if spec["op"] not in (
+        *SPELLING_STEPS, "label_encode"
+    )] or [spec["op"] for spec in specs if not gathered]
+    names = [f"「{STEP_NAMES.get(op, op)}」" for op in dict.fromkeys(ops)]
+    fixes = [f"{'と'.join(names)}から目的変数を外し"] if names else []
+    tail = ""
+    if gathered:
+        names.insert(0, f"「{STEP_NAMES['aggregate_rows']}」")
+        fix, tail = gathered_fix(rows)
+        fixes.insert(0, f"{names[0]}の{fix}")
+    missing = (" (プロジェクトに元のデータが無いか, データセットを作ったとき"
+               "と中身が違います)" if cause == "lost" else "")
+    reason = (absent if cause == "absent" else
+              f"{start}どのクラスになったかを決められません{missing}. ") + (
+        f"前処理の{'と'.join(names)}が, 目的変数 {target} の値を作り替えて"
+        "います. データの分析の段階で, "
+    )
+    if cause == "absent" and gathered:
+        reason += (f"「{STEP_NAMES['condition']}」を足して, 当たりにする行の"
+                   "値を「要る」, ほかの行の値を「不要」のような名前にし, "
+                   "データセットを書き出し直してください. 問題の設定の当たり"
+                   f"のクラスも, 当たりにする方の名前に直し, {export}")
+    else:
+        reason += (f"{', '.join(fixes)}, データセットを書き出し直してくだ"
+                   f"さい{tail}")
+
+    return reason
+
+
+def gathered_fix(
+    rows: Optional[list[tuple[str, str, str]]]
+) -> tuple[str, str]:
+    """
+    合計などで集計した目的変数を, 答えの行が 1 つでもあるまとまりを当たりに
+    できる形にする直し方を返す関数
+
+    Parameters
+    ----------
+    rows: Optional[list[tuple[str, str, str]]]
+        value_rows の並び
+
+    Returns
+    ----------
+    fix: str
+        行の集計の直し方
+    tail: str
+        データセットを書き出し直した後にすることの文 (無ければ空)
+    """
+    # いちばん大きい値なら最大, 0 でないいちばん小さい値なら最小. 0 と, 値が
+    # 分からないときは, どちらとも言えない
+    names = [row[0] for row in rows or []]
+    value = matched_name(POSITIVE_CLASS, names)
+    how = "最大 (max) か最小 (min) "
+    if value is not None and value != "0":
+        numbers = [float(name) for name in names if number_text(name)]
+        if len(numbers) == len(names) and float(value) == max(numbers):
+            how = "最大 (max) "
+        elif len(numbers) == len(names) and float(value) == min(numbers):
+            how = "最小 (min) "
+        else:
+            # 間の値と, 数でない値は, 当たりの行を 1 にしてから集計する
+            return (
+                "前に, 元のデータの目的変数を, 当たりの行は 1, ほかの行は 0 "
+                "の数にし, 集計の仕方を最大 (max) にし"
+            ), (". 問題の設定の当たりのクラスも「1」に直し, 学習のプロジェク"
+                "トを書き出し直してください")
+
+    return f"集計の仕方を{how}にし", ""
 
 
 def positive_number(dataset: Dataset) -> Optional[int]:
     """
     2 クラスの分類で, 当たりのクラス (POSITIVE_CLASS) の番号を返す関数
-
-    データに書いてある値として読み, 値に無いときだけデータセットのクラスと
-    して読む (番号に変えた後の番号で答えた問題もあるため)
 
     Parameters
     ----------
@@ -1192,13 +1948,12 @@ def positive_number(dataset: Dataset) -> Optional[int]:
     Returns
     ----------
     number: Optional[int]
-        クラスの番号 (2 クラスでないか, 当たりのクラスが無ければ None)
+        クラスの番号 (2 クラスでないか, 当たりのクラスを答えていなければ
+        None)
     """
-    number = None
-    classes = class_names(dataset.info.get("classes") or [])
-    for names in (written_names(dataset), classes):
-        if number is None and len(names) == 2 and POSITIVE_CLASS in names:
-            number = names.index(POSITIVE_CLASS)
+    number = read_positive(dataset)[0]
+    if len(dataset.info.get("classes") or []) != 2:
+        number = None
 
     return number
 
@@ -1226,7 +1981,7 @@ def bundle_decision(
     written: Optional[dict]
         意思決定 (当たりのクラスが無いか, 書き換えなくてよければそのまま)
     """
-    number = positive_number(dataset)
+    number = read_positive(dataset)[0]
     if decision is None or decision.get("positive") is None or number is None:
         return decision
     label = str(dataset.info["classes"][number])
@@ -1236,6 +1991,15 @@ def bundle_decision(
 
     return written
 '''
+
+# 分類: 当たりのクラスを決められなければ, 実験の出力先を作る前に止める部分
+POSITIVE_CHECK = '''
+
+    # 当たりのクラスがどのクラスかを決められなければ, 数えずに止める
+    reason = read_positive(dataset)[2]
+    if reason is not None:
+        print(reason)
+        sys.exit(1)'''
 
 # 分類: 交差エントロピーで学び, accuracy を記録
 CLASSIFICATION_STEP = '''
@@ -1416,8 +2180,8 @@ $column_decision    save_untested(experiment, split, current)
     )
 
 
-# 当たりのクラス (データに書いてある値. 問題の設定で決まっていなければ
-# None. 整数で表せる値 (1.0 など) は整数の形の文字 (1) にする)
+# 当たりのクラス (問題の設定の答え. データに書いてある値で, 答えていなければ
+# None)
 POSITIVE_CLASS = $positive
 
 # 問題の損得から決めた, 当たりのクラスの確率の境目 (ML-Quest の
@@ -1468,16 +2232,9 @@ def save_outcomes(
     ----------
     None
     """
-    # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書く (2 クラス
-    # なのに当たりのクラスが無ければ, 書かない理由を train.log に)
-    names, number = written_names(dataset), positive_number(dataset)
-    if POSITIVE_CLASS is None or len(names) != 2 or y.shape[0] == 0:
-        return
-    if number is None:
-        experiment.logger.info(
-            f"当たりのクラス {POSITIVE_CLASS} がクラス {names} に無いので, "
-            "見逃しと空振りの表は書きません"
-        )
+    # 2 クラスで当たりのクラスを答えていて, 行がある場合だけ
+    number, name = positive_number(dataset), read_positive(dataset)[1]
+    if number is None or y.shape[0] == 0:
         return
 
     # 答え (境目があれば当たりのクラスの確率と境目で)
@@ -1503,7 +2260,7 @@ def save_outcomes(
     save_evaluation(
         experiment, f"outcomes_{split}", [row], split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
-        f"({names[number]}) について、正解と答えの組み合わせごとに数えた"
+        f"({name}) について、正解と答えの組み合わせごとに数えた"
         f"行の数。{rule}。hit は正解も答えも当たりのクラス、miss は正解だけ"
         "が当たりのクラス (見逃し)、false_alarm は答えだけが当たりのクラス "
         "(空振り)、pass はどちらも当たりのクラスでない行。threshold は答え"
@@ -3387,7 +4144,7 @@ def main() -> None:
     if "valid" not in dataset.frames:
         print("データセットに検証用の分割がありません. 最も良いモデルを選ぶ"
               "ために, 検証用の割合を 0 より大きくして書き出してください")
-        sys.exit(1)
+        sys.exit(1)$positive_check
 
     # 学習用と検証用 ($scaling)
     x_train, y_train = dataset.tensors("train")
@@ -3728,6 +4485,55 @@ def outcome_threshold(decision: Optional[dict]) -> Optional[dict]:
         return None
 
     return threshold
+
+
+def positive_text(problem: dict) -> Optional[str]:
+    """
+    学習のスクリプトに書く, 当たりのクラスの答えの文字を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    text: Optional[str]
+        答えたままの文字 (答えていなければ None). 1 と 1.0 や 1 と 01 が同じ
+        値かは, データの値と照らす学習のスクリプトが決める
+    """
+    positive = active_value(problem, f"{PART}.positive")
+    text = None if positive in (None, "") else label_text(positive)
+
+    return text
+
+
+def positive_code(problem: dict) -> str:
+    """
+    当たりのクラスを読む部分の, 学習のスクリプトを作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (手元のデータの場所と読み方)
+
+    Returns
+    ----------
+    code: str
+        元の値を読むデータの定数と, 当たりのクラスの番号を決める関数
+    """
+    # 元のデータはプロジェクトの data に, 同じ名前でコピーしたもの
+    source, data = data_location(problem), None
+    if isinstance(source, str):
+        load = recipe_from(problem)["load"] or {}
+        data = {"file": f"data/{Path(source).name}",
+                "loader": load.get("loader"),
+                "options": load.get("options") or {}}
+    code = Template(POSITIVE_READING).substitute(
+        target_data=python_value(data)
+    )
+
+    return code
 
 
 def decision_costs(decision: Optional[dict]) -> Optional[dict]:
@@ -4117,9 +4923,9 @@ def training_script(
                else None)
     reads = bool(compare) or payoffs is not None
 
-    # 頭 (比べるときと損得の列を読むときだけ pandas と元のデータの読み込み.
-    # 量の損の差の表は numpy と ML-Inference の量の決め方, 損得の列の損の差の
-    # 表は ML-Inference の行動と損得の決め方)
+    # 頭 (分類と, 比べるときと損得の列を読むときだけ pandas と元のデータの
+    # 読み込み. 量の損の差の表は numpy と ML-Inference の量の決め方, 損得の列の
+    # 損の差の表は ML-Inference の行動と損得の決め方)
     head = Template(HEAD).substitute(
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),
@@ -4127,14 +4933,16 @@ def training_script(
         conclusion=literal(inference["conclusion"]),
         pandas=("\nimport numpy as np" if (reads and task ==
                 "classification") or quantity is not None else "")
-        + ("\nimport pandas as pd" if reads else ""),
+        + ("\nimport pandas as pd" if reads or task == "classification"
+           else ""),
         quantity_imports=QUANTITY_IMPORTS if quantity is not None else (
             PAYOFF_IMPORTS if payoffs is not None else ""
         ),
-        eda_names=("Dataset, load_data, load_dataset, model_inputs" if task
-                   == "classification" else "STEPS, Dataset, load_data, "
-                   "load_dataset, model_inputs") if reads
-        else "Dataset, load_dataset, model_inputs",
+        eda_names="(\n    STEP_NAMES, STEPS, Dataset, load_data, load_dataset,"
+        " model_inputs\n)" if task == "classification" else (
+            "STEPS, Dataset, load_data, load_dataset, model_inputs" if reads
+            else "Dataset, load_dataset, model_inputs"
+        ),
         # 結果の良し悪しの判定の表をいつも書くための save_evaluation
         found_names=("Experiment, Trainer, load_project_config, "
                      "save_evaluation,\n    start_experiment"
@@ -4157,14 +4965,12 @@ def training_script(
         problem, f"{PART}.output"
     ) == "position"
     if task == "classification":
-        # 当たりのクラスは, 入れたデータの確認と同じく 1 と 1.0 を同じ文字に
-        positive = active_value(problem, f"{PART}.positive")
         threshold = outcome_threshold(inference["decision"])
-        body = POSITIVE_READING + Template(CLASSIFICATION_STEP).substitute(
+        body = positive_code(problem) + Template(
+            CLASSIFICATION_STEP
+        ).substitute(
             baseline=baseline, reported=call, no_test=no_test,
-            positive=literal(None if positive in (None, "") else label_text(
-                number_or_text(str(positive))
-            )),
+            positive=literal(positive_text(problem)),
             threshold=literal(None if threshold is None else (
                 threshold["value"]
             )),
@@ -4252,6 +5058,7 @@ def training_script(
                else ""),
         quantile_check=QUANTILE_CHECK if distribution else "",
         width_check=WIDTH_CHECK if distribution else "",
+        positive_check=POSITIVE_CHECK if task == "classification" else "",
         step_args=", quantiles" if distribution else "",
         point_line=POINT_LINE if distribution else "",
         point="point" if distribution else "trainer.model",

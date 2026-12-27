@@ -35,13 +35,13 @@ from ml_quest.theme import without_theme
 # verdict_split),
 # 学習の step と正解の形 (Step, train_tensors), 学習用の DataLoader の作り方
 # (make_train_loader), 正解の列の名前, モデルへの渡し方, 指標の定数, 判定の
-# 表の分割の名前と, 骨が読み込む名前
+# 表の分割の名前, プロジェクトの場所と, 骨が読み込む名前
 SKELETON_NAMES = (
     "ConstantCaller", "ModelCaller", "SavedCaller", "count_items",
     "verdict_split",
     "Step", "train_tensors", "make_train_loader", "column_names", "feed",
     "INPUT_ROWS", "INPUT_NAMES",
-    "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS",
+    "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS", "PROJECT_DIR",
     "save_evaluation", "Dataset",
     "Experiment", "Any", "Optional", "Path", "np", "torch", "nn",
     "DataLoader", "TensorDataset",
@@ -73,7 +73,7 @@ import sys
 from typing import Any, Optional
 
 import numpy as np
-import torch
+${pandas}import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -1016,7 +1016,8 @@ def compose_script(
     output_name: str
         出力の部品の呼び方
     output: dict
-        出力の部品 (id, imports, code. 任意で, 自分で定める口 ports)
+        出力の部品 (id, imports, code. 任意で, 自分で定める口 ports と,
+        pandas を読み込むか)
     method_key: str
         作り方の部品のキー
     method: dict
@@ -1065,6 +1066,7 @@ def compose_script(
         imports=import_lines(
             merged_imports(base, output["imports"], method["imports"])
         ),
+        pandas="import pandas as pd\n" if output.get("pandas") else "",
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),
         decision=literal(stages["inference"]["decision"]),
