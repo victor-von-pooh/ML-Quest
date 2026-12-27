@@ -1280,7 +1280,8 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     if reading.measures:
         lines.append("- `measures`: 結果の確認に使う値. 既知の値を書いた行は, "
                      "その値 (`_known`) も並ぶ. 課題が解けたかは, まずここを"
-                     "見る")
+                     "見る. 比べる相手との良し悪しが分かるのは, 「小さいほど"
+                     "良い」か「大きいほど良い」と書いた値だけ")
     if reading.unknowns:
         lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)")
     if names and not reading.networks:

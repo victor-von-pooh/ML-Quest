@@ -3802,7 +3802,7 @@ def retired_method_message(problem: dict) -> Optional[str]:
                "選び直してください。")
     if method == "rule":
         message += ("規則で足りると分かっているなら、「機械学習を使いますか」"
-                    "を「使わない」にしてください。規則と学習を比べたいなら、"
+                    "を「いいえ」にしてください。規則と学習を比べたいなら、"
                     "規則を「機械学習を使わない比べる相手」に書いて"
                     "ください。")
     elif is_column_part(problem):

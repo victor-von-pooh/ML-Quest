@@ -5,6 +5,7 @@
 
 import ast
 from pathlib import Path
+import re
 
 import pandas as pd
 import pytest
@@ -12,10 +13,11 @@ import yaml
 
 from composed import FORMULAS, PART, composed
 from ml_quest import (
-    COMPOSE, OWN, answer, apply_recipe, check, data_changes, describe,
-    example_problem, handoff, inspect_data, is_composed, make_project,
-    new_problem, project_error, questions, recipe_from, record_project,
-    reread_data, skeleton_type, stale_reading
+    COMPOSE, OWN, answer, apply_recipe, attach_data, check, data_changes,
+    describe, example_problem, form_support, get_value, handoff,
+    inspect_data, is_composed, make_project, new_problem, project_error,
+    questions, recipe_from, record_project, reread_data, skeleton_type,
+    stale_reading
 )
 from ml_quest.compose_skeleton import (
     EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
@@ -119,6 +121,106 @@ def test_own_role_points_to_formulas() -> None:
     problem = answer(composed("heat"), f"{PART}.role", OWN)
     message = project_error(problem)
     assert message is not None and "「式で組み立てる」を選ぶと" in message
+
+
+def test_way_to_formulas_is_told() -> None:
+    """
+    最適化や方程式の課題を持つ人が, 機械学習を使うかの問いで止まらず, 雛形が無い
+    と言われた後も, 式を書けばよいと分かる
+    """
+    for kind in ("decide", "build", "learn"):
+        problem = answer(new_problem("x"), "issue.kind", kind)
+        texts = {item["id"]: item for item in questions(problem)}
+        assert re.search("方程式(?:を解|の中の数)", texts["ml.use"]["help"])
+        assert "使うものと式を書けば" in texts["ml.use"]["help"]
+
+    # 使わないと答えた後も, 答えを変えるようには勧めず, 道だけを伝える
+    declined = answer(problem, "ml.use", False)
+    texts = {item["id"]: item for item in questions(declined)}
+    assert texts["ml.reason"]["applies"]
+    assert "式を書いて解くこともできます" in texts["ml.reason"]["help"]
+
+    problem = answer(problem, "ml.use", True)
+    texts = {item["id"]: item for item in questions(problem)}
+    labels = {item["value"]: item["label"]
+              for item in texts[f"{PART}.keeps"]["choices"]}
+    assert "方程式の解" in labels["solution"]
+    for name, value in (("keeps", "solution"), ("materials", "rules"),
+                        ("shapes", "field"), ("clues", "formula")):
+        problem = answer(problem, f"{PART}.{name}", [value])
+    assert form_support(problem)["text"].startswith(
+        "式で書ける課題なら、「式で組み立てる」で学習のコードを書き出せます。"
+    )
+
+
+@pytest.mark.parametrize("line, row", [
+    ("誤差: norm(u - exact)", True), ("誤差: norm(uu)", False),
+    ("誤差: norm(u_t)", False),
+])
+def test_missing_name_can_be_written(
+    line: str, row: bool, tmp_path: Path
+) -> None:
+    """
+    無い名前には, 式で使うものに行を足せばよいことを先に伝え, 案内した書き方で
+    通る. 書き間違いと, 直した行の例があるときは勧めない. データを入れた後は,
+    入れるように言わない
+
+    Parameters
+    ----------
+    line: str
+        結果の確認に使う値の行
+    row: bool
+        行を足すように伝えるか
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    problem = answer(composed("heat"), KEYS[2], line)
+    given = attach_data(problem, table(tmp_path))
+    for item, asked in ((problem, True), (given, False)):
+        texts = [found["message"] for found in check(item)
+                 if found["id"] == KEYS[2]]
+        assert len(texts) == 1 and "という名前がありません。" in texts[0]
+        assert ("「式で使うもの」に、この名前の行を足して" in texts[0]) is row
+        assert ("先にデータを入れてください" in texts[0]) is asked
+        written = re.findall("「(exact[:=] ?.*?|exact = .*?)」", texts[0])
+        assert len(written) == 2 * row
+        for added in written:
+            names = f"{FORMULAS['heat'][0].strip()}\n{added}"
+            left = [found["message"] for found in check(
+                answer(item, KEYS[0], names)
+            ) if found["level"] == "error"]
+            assert not [text for text in left
+                        if "名前がありません" in text or "読めません" in text]
+
+
+def test_written_examples_can_be_read() -> None:
+    """
+    欄の説明に出る書き方は, そのまま書いて通る
+    """
+    texts = {item["id"]: item["help"] for item in questions(composed("heat"))
+             if item["id"] in KEYS}
+    rows = {key: re.findall("「([^「」]*?[:=][^「」]*)」", text)
+            for key, text in texts.items()}
+    assert "cost: 3, 5, 8" in rows[KEYS[0]]
+    assert "始め: u(x, 0) = sin(pi * x)" in rows[KEYS[1]]
+    added = [row for row in rows[KEYS[2]] if row.startswith("exact = ")]
+    problem = answer(composed("heat"), KEYS[0], "\n".join([
+        "x, t: 0..1", "D: 0.1", "u: モデル x, t -> 1", "cost: 3, 5, 8", *added
+    ]))
+    problem = answer(problem, KEYS[1], "\n".join([
+        "方程式: d(u, t) = D * d(u, x, x)", "始め: u(x, 0) = sin(pi * x)"
+    ]))
+    problem = answer(problem, KEYS[2], "\n".join([
+        *(row for row in rows[KEYS[2]] if "exact)" in row),
+        "費用 (安いほど良い): sum(cost)"
+    ]))
+    assert len(added) == 1 and "norm(exact)" in get_value(problem, KEYS[2])
+    assert project_error(problem) is None
 
 
 def test_complex_images_are_refused() -> None:

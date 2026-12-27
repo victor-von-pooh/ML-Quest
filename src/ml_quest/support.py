@@ -7,11 +7,11 @@ from typing import Optional, Sequence
 
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
-    SHORT_STEP, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES, answer_names,
-    derived_values, distance, exact_templates, is_exact, is_near,
-    joined_values, known_values, matched_values, missed_axes, missing_needs,
-    needs_sentences, own_words, role_label, role_rows, uncovered,
-    unused_text, with_derived
+    SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
+    answer_names, derived_values, distance, exact_templates, is_exact,
+    is_near, joined_values, known_values, matched_values, missed_axes,
+    missing_needs, needs_sentences, own_words, role_label, role_rows,
+    uncovered, unused_text, with_derived
 )
 from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
@@ -147,13 +147,20 @@ PHRASES = {
 # 学ばないことを表す手がかりの値
 UNLEARNED = {"clues": "unlearned"}
 
-# 始点にできる雛形も無いときの, 結論の 1 文目
-NO_TEMPLATE = "この課題に使える雛形は、まだありません。"
+# 始点にできる雛形も無いときの, 結論の書き出し. 雛形が無いことから書くと, 学習
+# のコードを書き出せないと受け取られるため, 式で書けることを先に伝える
+NO_TEMPLATE = (f"式で書ける課題なら、「{ROLE_NAMES[COMPOSE]}」で学習のコードを"
+               "書き出せます。この課題に使える雛形は、まだありません。")
 
 # 雛形が合わない所で, 先に勧めること. どの分野の課題でも, 学習のコードまで進
 # めるようにするため
 COMPOSE_STEP = (f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、使うものと式を書くだけで"
                 "学習のコードを書き出せます。")
+
+# 学ばずに解か動き方を決める課題で, 先に勧めること. 最適化や方程式を解く人は,
+# 「学ばない」を選ぶことがある
+SOLVE_STEP = (f"良さや条件を式で書けるなら、「{ROLE_NAMES[COMPOSE]}」を選ぶと、使う"
+              "ものと式を書くだけで、解くためのコードを書き出せます。")
 
 # 式でも書けない課題で, 形だけを残す案内
 OWN_STEP = (f"式で書けない課題なら、「{ROLE_NAMES[OWN]}」を選ぶと、書いた形を"
@@ -1062,6 +1069,30 @@ def is_untrained(problem: dict, answers: dict, rows: list[dict]) -> bool:
     return untrained
 
 
+def is_solvable(answers: dict) -> bool:
+    """
+    学ばずに, 良さや条件の式を解いて決めることもある課題かを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    solvable: bool
+        解か動き方を残し, 手がかりに, 目的の式, 数式, 「学ばない」のどれかを
+        選んだか (実演だけをまねる課題には勧めない)
+    """
+    clues = {UNLEARNED["clues"], "formula", "reward"}
+    solvable = bool(
+        set(SOLVED_KEEPS) & set(known_values("keeps", answers["keeps"]))
+        and clues & set(known_values("clues", answers["clues"]))
+    )
+
+    return solvable
+
+
 def needed_text(needs: list[dict]) -> str:
     """
     雛形に要るのに答えに無いものを, 画面の言葉で並べる関数
@@ -1748,8 +1779,16 @@ def next_sentences(
             "残りの問いに答えると、書いた形を要約の文で残せます。"
         ]
     else:
+        if is_solvable(answers) and role != OWN:
+            sentences.append(OWN_STEP)
         sentences.append("残りの問いに答えると、書いた形を要約の文で残せま"
                          "す。")
+    # 学ばずに解く道は, 雛形が合うときも, 学ばない課題でも伝える
+    if is_solvable(answers) and not any(
+        COMPOSE_STEP in sentence for sentence in sentences
+    ):
+        sentences.insert(len(sentences) if status == "ready" else 0,
+                         SOLVE_STEP)
     if status not in ("ready", "untrained") and active_value(
         problem, f"{PART}.builds"
     ) == ["ready"]:
@@ -2259,7 +2298,8 @@ def form_support(problem: dict) -> Optional[dict]:
         決めた課題では, どちらも雛形に触れない).
         notes: 合う雛形を使うときに必ず知らせる注意の文の並び (学習のコー
         ドが作るモデルを使って自分で求めるもの, 雛形が出せないもの, 読め
-        ない材料, 一緒に使う材料の足し方, 選ぶ出力の形. ready でなければ空)
+        ない材料, 一緒に使う材料の足し方, 選ぶ出力の形, 雛形を使わずに式で
+        解く道. ready でなければ空)
 
     Raises
     ----------
@@ -2285,6 +2325,7 @@ def form_support(problem: dict) -> Optional[dict]:
     rows = nearest_rows(answers, role,
                         active_value(problem, f"{PART}.autonomous"))
     untrained = is_untrained(problem, answers, rows)
+    solvable = is_solvable(answers)
     exact = any(is_exact(row, answers) for row in rows)
     asked = {axis: value for axis, value in answers.items() if axis != GIVEN}
     stages = [] if untrained or exact else split_stages(asked,
@@ -2309,9 +2350,15 @@ def form_support(problem: dict) -> Optional[dict]:
     # 結論
     if untrained:
         status = "untrained"
-        sentences = ["学ばない課題なので、学習のコードは要りません。",
-                     "既製のモデルをそのまま使うか、決まった手順や探索で、"
-                     "答えを求めてください。"]
+        sentences = [
+            f"良さや条件を式で書けるなら、「{ROLE_NAMES[COMPOSE]}」で、解くため"
+            "のコードを書き出せます。決まった手順や探索で答えを求めるなら、学習"
+            "のコードは要りません。"
+        ] if solvable else [
+            "学ばない課題なので、学習のコードは要りません。",
+            "既製のモデルをそのまま使うか、決まった手順や探索で、答えを求め"
+            "てください。"
+        ]
     elif exact:
         status = "ready"
         sentences = ready_sentences(answers, rows)
@@ -2329,7 +2376,8 @@ def form_support(problem: dict) -> Optional[dict]:
     notes = [*derived_sentences(answers, rows), *limit_sentences(rows),
              *limit_sentences(rows, UNREAD), *caution_sentences(rows),
              *joined,
-             *output_choice(problem, answers, rows)
+             *output_choice(problem, answers, rows),
+             *([SOLVE_STEP] if solvable else [])
              ] if status == "ready" else []
 
     # 式で組み立てると決めた後は, 雛形に足りないものは伝えない
