@@ -410,7 +410,7 @@ def quoted_names(axis: str, values: list[str], joint: str) -> str:
     Returns
     ----------
     text: str
-        「画像」か「テキスト」の形の文字
+        「画像」と「テキスト」の形の文字
     """
     text = joint.join(f"「{name}」" for name in answer_names(axis, values))
 
@@ -439,7 +439,7 @@ def described_template(answers: dict, axes: list[str]) -> str:
         values = known_values(axis, answers[axis])
         kept = [value for value in values if value != UNLEARNED.get(axis)]
         going, last = PHRASES[axis]
-        pieces.append(quoted_names(axis, kept or values, "か")
+        pieces.append(quoted_names(axis, kept or values, "と")
                       + (last if axis == axes[-1] else going))
     text = "、".join(pieces) + "雛形"
 
