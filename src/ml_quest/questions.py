@@ -81,8 +81,10 @@ OWN_ROLE = {"id": f"{PART}.role", "equals": OWN}
 TEMPLATED = [USES_ML, {"none": [OWN_ROLE]}]
 
 # 雛形がまだ決まらないか, 合う雛形が無い問題. 部品の問い (材料, 出すものの
-# 形, 手がかり) は, 雛形が決まった後は流れで問わない
-UNSETTLED = [{"any": [OWN_ROLE, {"id": f"{PART}.role", "filled": False}]}]
+# 形, 手がかり) は, 雛形が決まった後は流れで問わない. 観測から動作を決める
+# 役割は, その値を持つ雛形が無く, 部品の答えで強化学習の雛形に行き着くので問う
+UNSETTLED = [{"any": [OWN_ROLE, {"id": f"{PART}.role", "filled": False},
+                      {"id": f"{PART}.role", "equals": "act"}]}]
 
 # 動かせる物を問う場合 (残したいものが良い解か動き方か, 手がかりが報酬か
 # 実験)
@@ -1423,9 +1425,12 @@ QUESTIONS: list[dict[str, Any]] = [
      "required": False, "when": USES_ML, "ask_when": UNSETTLED,
      "choices": MATERIALS, "title": "材料の種類はどれですか",
      "help": "上で書いた、使うときに受け取るものの種類を全て選びます。学習の"
-             "ときだけ使うものは選びません。当てはまるものが無ければ、自分の"
-             "言葉で書きます。例: 指示とカメラの画像を受け取って動くアームなら"
-             "「テキスト」と「画像」。"},
+             "ときだけ使うものは選びません。ただし、環境やシミュレータの中で"
+             "試しながら学ぶなら、「環境やシミュレータ」も選びます。当てはまる"
+             "ものが無ければ、自分の言葉で書きます。例: 指示とカメラの画像を"
+             "受け取って動くアームなら「テキスト」と「画像」。関節の角度を"
+             "読んで動き、シミュレータの中で歩き方を学ぶロボットなら「時系列」"
+             "と「環境やシミュレータ」。"},
     {"id": f"{PART}.arrival", "section": 5, "kind": "choices",
      "required": False, "when": USES_ML, "choices": ARRIVALS,
      "title": "材料と答えは、どのように届きますか",
@@ -1552,7 +1557,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "Gymnasium の環境の登録名は何ですか (あれば)",
      "help": "例: CartPole-v1、Pendulum-v1。答えると、書き出す学習のスクリプトがその環境で方策を学びます。自分"
              "で作る環境 (実機とのつなぎ、自作のシミュレータ) なら空のまま。学習のプロジェクトに、環境の雛形 (env.py) も書"
-             "き出します。"},
+             "き出します。この雛形の中身は見本なので、この課題の環境に書き換え"
+             "るまで、学習は始まりません。"},
     {"id": f"{PART}.ros2", "section": 5, "kind": "boolean",
      "required": False, "when": AUTONOMOUS,
      "title": "機械を ROS2 で動かしますか",

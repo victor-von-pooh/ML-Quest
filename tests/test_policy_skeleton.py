@@ -11,7 +11,7 @@ from ml_quest import (
     answer, check, example_problem, make_project, project_error,
     questions, recipe_from
 )
-from ml_quest.policy_skeleton import fallback_value
+from ml_quest.policy_skeleton import SAMPLE_MOTION, fallback_value
 
 # 役割の場所
 PART = "ml.parts.0"
@@ -83,9 +83,9 @@ def policy_problem(env_id: str = None, metric: str = "reward") -> dict:
     return problem
 
 
-def train(project: Path) -> Path:
+def rewrite_env(project: Path) -> None:
     """
-    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
+    見本の環境 (env.py) の動きを, この課題の動きに書き換える関数
 
     Parameters
     ----------
@@ -94,12 +94,38 @@ def train(project: Path) -> Path:
 
     Returns
     ----------
+    None
+    """
+    # 見本の動きの式はコメントに残す (残しても見本とみなさない)
+    path = project / "env.py"
+    text = path.read_text(encoding="utf-8")
+    assert text.count(SAMPLE_MOTION) == 1
+    path.write_text(text.replace(
+        SAMPLE_MOTION, f"# {SAMPLE_MOTION}\n        "
+        "self.velocity = 0.8 * self.velocity + 0.1 * self.push(action)"
+    ), encoding="utf-8")
+
+
+def train(project: Path, *overrides: str) -> Path:
+    """
+    書き出した学習のスクリプトを, 別のプロセスで短く動かす関数
+
+    Parameters
+    ----------
+    project: Path
+        プロジェクトのディレクトリ
+    *overrides: str
+        短くする差分に足す config の差分
+
+    Returns
+    ----------
     run: Path
         実験のディレクトリ
     """
     # config の差分だけを渡す
-    done = subprocess.run([sys.executable, "train.py", *SHORT], cwd=project,
-                          capture_output=True, text=True, timeout=600)
+    done = subprocess.run([sys.executable, "train.py", *SHORT, *overrides],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
     assert done.returncode == 0, done.stderr[-2000:]
     runs = sorted((project / "outputs").glob("*/*/*/train.log"))
     assert len(runs) == 1
@@ -150,6 +176,7 @@ def test_policy_project(tmp_path: Path) -> None:
     )
     assert config["trainer"]["monitor_tiebreak"] == "train/reward"
     assert config["env"]["id"] == "CartPole-v1"
+    assert "try_sample" not in config["env"]
     assert config["algorithm"] == "auto"
     assert config["safety_key"] == "cost"
     assert config["guards"] == {
@@ -256,6 +283,13 @@ def test_policy_env_template(tmp_path: Path) -> None:
     assert "決めた行動 (問題): 止める" in text
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "env.py" in readme and "ProjectEnv" in readme
+
+    # 見本のままでは学習が始まらないことを, README と config に書く
+    assert ("見本の速さの式が残っていると, `python train.py` は学習を始めずに"
+            "止まる") in readme
+    assert "見本の速さの式が残っていると, 学習は始まらない" in text
+    assert config["env"]["try_sample"] is False
+    assert env.count(SAMPLE_MOTION) == 1
     assert "答えの決めた行動「止める」は番号でも値でもなく" in readme
 
 
@@ -439,6 +473,8 @@ SPACES = {
     "scalar_box": (BOX, "spaces.Box(-1.0, 1.0, (), np.float32)"),
     "box_2d": (BOX, "spaces.Box(-1.0, 1.0, (2, 2), np.float32)"),
     "discrete_start": (BOX, "spaces.Discrete(3, start=1)"),
+    "image_obs": ("spaces.Box(0, 255, (3, 8, 8), np.uint8)",
+                  "spaces.Discrete(2)"),
     "tuple_obs": ("spaces.Tuple((spaces.Discrete(2), spaces.Discrete(3)))",
                   "spaces.Discrete(2)"),
 }
@@ -594,16 +630,16 @@ def test_fallback_value() -> None:
 @pytest.mark.parametrize("env_id", ["CartPole-v1", "Pendulum-v1", None])
 def test_policy_training(tmp_path: Path, env_id: str) -> None:
     """
-    方策の雛形を書き換えずに学び, 守りと一緒に書き出した方策パッケージを
-    守り付きで確かめることを確かめる関数 (PyTorch, ML-Found, Gymnasium が
-    無ければ飛ばす)
+    登録名を答えた環境か, 書き換えた自作の環境で方策を学び, 守りと一緒に
+    書き出した方策パッケージを守り付きで確かめることを確かめる関数
+    (PyTorch, ML-Found, Gymnasium が無ければ飛ばす)
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     env_id: str
-        Gymnasium の環境の登録名 (None は自作の環境の雛形)
+        Gymnasium の環境の登録名 (None は動きを書き換えた自作の環境)
 
     Returns
     ----------
@@ -617,6 +653,8 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
         problem = answer(problem, f"{PART}.policy.fallback_action", None)
     project = tmp_path / "project"
     make_project(problem, project)
+    if env_id is None:
+        rewrite_env(project)
     run = train(project)
 
     # 評価の報酬 (valid/reward) を大きいほど良い向きで監視し, 記録する
@@ -831,10 +869,10 @@ def test_policy_env_spaces(tmp_path: Path) -> None:
                                   "cartpole_blank"])
 def test_policy_unread_fallback_training(tmp_path: Path, case: str) -> None:
     """
-    決めた行動が番号でも値でもない文か空の問題でも, 書き出した雛形が書き
-    換えずに学べ, 方策パッケージを止める動きで書き出して, 答えと違うことを
-    train.log とガードレール指標の表に残すことを確かめる関数 (PyTorch,
-    ML-Found, Gymnasium が無ければ飛ばす)
+    決めた行動が番号でも値でもない文か空の問題でも, 学習が通り, 方策
+    パッケージを止める動きで書き出して, 答えと違うことを train.log と
+    ガードレール指標の表に残すことを確かめる関数 (PyTorch, ML-Found,
+    Gymnasium が無ければ飛ばす)
 
     Parameters
     ----------
@@ -860,6 +898,8 @@ def test_policy_unread_fallback_training(tmp_path: Path, case: str) -> None:
     }[case]
     project = tmp_path / "project"
     make_project(problem, project)
+    if case == "arm_text":
+        rewrite_env(project)
     run = train(project)
 
     # 方策パッケージは止める動き. 答えと違うことを記録と表の説明に
@@ -880,3 +920,225 @@ def test_policy_unread_fallback_training(tmp_path: Path, case: str) -> None:
     if case == "arm_text":
         assert spec["action_space"]["shape"] == [6]
         assert spec["observation_space"]["shape"] == [3]
+
+
+def test_policy_sample_stop(tmp_path: Path) -> None:
+    """
+    自作の環境の雛形が見本のままなら, 学習を始めずに直し方を伝えて止まる
+    ことを確かめる関数 (ML-Found と Gymnasium が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 書き出したままと, コメントと空白だけを直した見本 (動きは同じ)
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(policy_problem(), project)
+    path = project / "env.py"
+    written = path.read_text(encoding="utf-8")
+    touched = written.replace("# TODO: 課題の動きと報酬に直す", "# 直した")
+    touched = touched.replace(
+        SAMPLE_MOTION, SAMPLE_MOTION.replace(" * ", "*") + "  # 速さ"
+    )
+    assert touched != written and SAMPLE_MOTION not in touched
+    for text in (written, touched):
+        path.write_text(text, encoding="utf-8")
+        done = subprocess.run([sys.executable, "train.py", *SHORT],
+                              cwd=project, capture_output=True, text=True,
+                              timeout=600)
+        assert done.returncode == 1, done.stderr[-2000:]
+        assert "Traceback" not in done.stderr
+        for words in ("学習を始めませんでした。", "この課題の環境に書き換える",
+                      "config の env.id に登録名を書く",
+                      "env.try_sample=true"):
+            assert words in done.stdout, done.stdout
+
+    # 結果も方策の頭の定義も残さない
+    for name in ("outputs", "trial_outputs", "models/policy.yaml"):
+        assert not (project / name).exists(), name
+
+    # 動きを書き換えれば, 見本の式をコメントに残しても見本とみなさない.
+    # Gymnasium に登録した名前で見本を作っても見本とみなす
+    path.write_text(written, encoding="utf-8")
+    code = ("import gymnasium, train; from env import ProjectEnv; "
+            "gymnasium.register('Own-v0', entry_point=ProjectEnv); "
+            "print(train.is_sample(ProjectEnv()), "
+            "train.is_sample(gymnasium.make('Own-v0')), "
+            "train.is_sample(gymnasium.make('CartPole-v1')))")
+    for expected in ("True True False", "False False False"):
+        done = subprocess.run([sys.executable, "-c", code], cwd=project,
+                              capture_output=True, text=True, timeout=600)
+        assert done.stdout.split("\n")[-2] == expected, done.stderr[-2000:]
+        if expected.startswith("True"):
+            rewrite_env(project)
+
+
+# 自分の環境の step (見本の式を使わない)
+OWN_STEP = """
+    def step(self, action):
+        self.position = 0.7 * self.position + 0.3 * self.push(action)
+        self.steps += 1
+        return self.observe(), -abs(self.position), False, False, {}
+"""
+
+# 見本 (sample.py) を継承した環境の頭
+INHERITED = """import numpy as np
+from sample import ProjectEnv as Sample
+
+
+class ProjectEnv(Sample):"""
+
+# env.py の書き換え方 (見本の式の代わりか, ファイルの全て) と, 見本とみなすか.
+# 書き換えた人を止めると先に進めないので, どちらか分からない形は止めない
+REWRITES = {
+    "括弧で折り返す": ("line", """self.velocity = (
+            0.9 * self.velocity
+            + 0.05 * self.push(action)
+        )""", True),
+    "型を書く": ("line", SAMPLE_MOTION.replace(" =", ": float =", 1), True),
+    "報酬だけ直す": ("file", INHERITED + """
+    def step(self, action):
+        result = super().step(action)
+        return (result[0], 2.0 * result[1], *result[2:])
+""", True),
+    "観測だけ直す": ("file", INHERITED + """
+    def observe(self):
+        return np.array([self.velocity, self.position], np.float32)
+""", True),
+    "コメントに残す": ("line", f"# {SAMPLE_MOTION}\n        "
+                       "self.velocity = 0.5 * self.push(action)", False),
+    "文字に残す": ("line", f'''"""
+        {SAMPLE_MOTION}
+        """
+        self.velocity = 0.5 * self.push(action)''', False),
+    "係数を変える": ("line", SAMPLE_MOTION.replace("0.9", "0.8"), False),
+    "先に返す": ("line", "self.steps += 1\n        return self.observe(), "
+                 f"0.0, False, False, {{}}\n        {SAMPLE_MOTION}", False),
+    "使わない枝に残す": ("line", f"""if False:
+            {SAMPLE_MOTION}
+        self.velocity = 0.5 * self.push(action)""", False),
+    "継承して step を書く": ("file", INHERITED + OWN_STEP, False),
+}
+
+
+def test_policy_sample_rewrites(tmp_path: Path) -> None:
+    """
+    env.py の書き換え方ごとに, 見本の動きのままかを正しく見分けることを
+    確かめる関数 (ML-Found と Gymnasium が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 書き換え方ごとに別の名前のファイルにして, 1 回で見分ける
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(policy_problem(), project)
+    written = (project / "env.py").read_text(encoding="utf-8")
+    (project / "sample.py").write_text(written, encoding="utf-8")
+    for index, (kind, text, _) in enumerate(REWRITES.values()):
+        (project / f"env_{index}.py").write_text(
+            text if kind == "file" else written.replace(SAMPLE_MOTION, text),
+            encoding="utf-8"
+        )
+    code = ("import importlib, json, train; print(json.dumps(["
+            "train.is_sample(importlib.import_module(f'env_{index}')"
+            f".ProjectEnv()) for index in range({len(REWRITES)})]))")
+    done = subprocess.run([sys.executable, "-c", code], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stderr[-2000:]
+    found = json.loads(done.stdout.split("\n")[-2])
+    assert dict(zip(REWRITES, found)) == {
+        name: sample for name, (_, _, sample) in REWRITES.items()
+    }
+
+
+def test_policy_sample_trial(tmp_path: Path) -> None:
+    """
+    見本の環境のまま試すと指定した学習の結果が, 課題の結果 (outputs の実験
+    と方策パッケージ) として残らず, 観測の数の違う環境に書き換えた後の学習
+    も止めないことを確かめる関数 (PyTorch, ML-Found, Gymnasium が無ければ
+    飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 試すと指定すると最後まで動き, 結果は別の出力先に残る
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(policy_problem(), project)
+    done = subprocess.run(
+        [sys.executable, "train.py", *SHORT, "env.try_sample=true"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert ("保存先にあるのは見本の環境で試した記録で、この課題の結果ではあり"
+            "ません。方策パッケージは作っていません。") in done.stdout
+    assert not (project / "outputs").exists()
+    runs = sorted((project / "trial_outputs").glob("*/*/*/run.json"))
+    assert len(runs) == 1
+
+    # 後ろの段階が結果として読むもの (方策パッケージ, 安全上の制約を付けた
+    # 評価の表, 問題の設定) は無く, 記録に見本の環境だったことが残る
+    run = runs[0].parent
+    for name in ("policy", "problem.yaml",
+                 "evaluations/guarded_episodes.json"):
+        assert not (run / name).exists(), name
+    words = "この課題の結果ではありません。"
+    task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
+    assert words in task["what"]
+    assert words in (run / "train.log").read_text(encoding="utf-8")
+
+    # 見本に合わせた方策の頭の定義は, プロジェクトに残らない. 自分で用意した
+    # 定義は, 試すのに使っても変わらない
+    definition = project / "models" / "policy.yaml"
+    assert not definition.exists()
+    own = (project / "trial_outputs" / "policy.yaml").read_text(
+        encoding="utf-8"
+    ) + "# 自分の定義\n"
+    definition.parent.mkdir(exist_ok=True)
+    definition.write_text(own, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "train.py", *SHORT, "env.try_sample=true"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert definition.read_text(encoding="utf-8") == own
+    definition.unlink()
+
+    # 観測の数も違うこの課題の環境に書き換えた後は, 試す指定が残っていても
+    # 課題の結果になる
+    rewrite_env(project)
+    for path, old, new in (
+        (project / "env.py", "OBS_DIM = 2", "OBS_DIM = 3"),
+        (project / "configs" / "default" / "train.yaml",
+         "2, null]", "2, null, null]"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert old in text
+        path.write_text(text.replace(old, new), encoding="utf-8")
+    run = train(project, "env.try_sample=true")
+    assert definition.is_file()
+    assert (run / "policy" / "policy.json").is_file()
+    task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
+    assert task["what"] == "押す向きを選ぶ方策"

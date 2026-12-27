@@ -3,20 +3,25 @@
 雛形が無い役割で書き出すときに返す文を確認するテスト
 """
 
+import re
+from typing import Optional
+
 import pytest
 
 from ml_quest import (
     DECISION_TYPE_NAMES, OUTPUT_NAMES, OUTPUTS, ROLE_NAMES, ROLES,
-    TARGET_KINDS, check, example_problem, project_error, questions
+    TARGET_KINDS, check, example_problem, get_value, new_problem,
+    project_error, questions
 )
-from ml_quest.problem import set_value
+from ml_quest.form import AXIS_CHOICES, FORM_NAMES, short_label
+from ml_quest.problem import role_name, set_value
 
 # 役割の場所
 PART = "ml.parts.0"
 
 # 観測から動作を決める役割の回り道のうち, 強化学習の方策の回り道の文の
 # 始まり (前は模倣学習の回り道)
-POLICY_DETOUR = "環境を Python で書いて強化学習で学ぶ方策なら"
+POLICY_DETOUR = "観測が数値の並び (関節の角度など) で、"
 
 # 位置を決めて動かす型の答え (損得は数で書く)
 MOVE = {"type": "move", "tolerance": 0.02, "failure_cost": 300}
@@ -177,69 +182,83 @@ def test_act_detour_names_all_answers() -> None:
     assert project_error(problem) is None
 
 
-def label_value(choices: list[dict], label: str) -> str:
+@pytest.mark.parametrize("skipped", [None, "keeps"])
+def test_act_policy_detour(skipped: Optional[str]) -> None:
     """
-    選択肢の名前 (括弧の前) から値を返す関数
-
-    Parameters
-    ----------
-    choices: list[dict]
-        選択肢
-    label: str
-        画面の選択肢の名前
-
-    Returns
-    ----------
-    value: str
-        選択肢の値
+    観測から動作を決める役割の強化学習の回り道の文のとおりに答えると,
+    雛形が強化学習に決まり, 続いて出る問いに答えると書き出せる. 手元に残し
+    たいものは, 流れで聞かれないので, 答えなくても同じ
     """
-    # 括弧の前の名前が同じ選択肢
-    value = next(item["value"] for item in choices
-                 if item["label"].split(" (")[0] == label)
-
-    return value
-
-
-def test_act_policy_detour() -> None:
-    """
-    観測から動作を決める役割の強化学習の方策の回り道の文の
-    とおりに答え, 続いて出る問いに答えると書き出せる
-    """
-    from ml_quest.questions import COLLECTS, METRICS, QUESTIONS
+    from ml_quest import answer
     from ml_quest.skeleton import UNWRITTEN
 
-    # 強化学習の回り道に書いた答え (「<問いの名前>は」か, 括弧の前までの
-    # 問いの題の「」の後の「には」に続く「」の中)
-    detour = POLICY_DETOUR + UNWRITTEN["act"][1].split(POLICY_DETOUR, 1)[1]
-    titles = {item["id"]: item["title"].split(" (")[0]
-              for item in QUESTIONS}
-    asked = {
-        f"{PART}.role": ("役割は", ROLES),
-        f"{PART}.output": ("出力の形は", OUTPUTS),
-        f"{PART}.evaluation.metric": ("最良を選ぶ指標は", METRICS),
-        f"{PART}.autonomous": (f"「{titles[f'{PART}.autonomous']}」には",
-                               None),
-        f"{PART}.collect": (f"「{titles[f'{PART}.collect']}」には",
-                            COLLECTS),
-    }
-    problem = act_problem()
-    for key, (head, choices) in asked.items():
-        assert head in detour, key
-        label = detour.split(head, 1)[1].split("「", 1)[1].split("」", 1)[0]
-        value = (label == "はい" if choices is None
-                 else label_value(choices, label))
-        set_value(problem, key, value)
-    assert project_error(problem) is not None
+    # 回り道に書いた答え (「<部品の名前>は」の後, 次の部品の名前までの
+    # 「」の中の選択肢の名前)
+    detour = UNWRITTEN["act"][1].split(POLICY_DETOUR, 1)[1]
+    heads = {axis: f"{FORM_NAMES[axis]}は"
+             for axis in ("keeps", "materials", "shapes", "clues")}
+    asked = {}
+    for axis, head in heads.items():
+        assert head in detour, axis
+        after = detour.split(head, 1)[1].split("と答えると", 1)[0]
+        after = min((after.split(other, 1)[0] for other in heads.values()),
+                    key=len)
+        values = {short_label(item): item["value"]
+                  for item in AXIS_CHOICES[axis]}
+        asked[axis] = [values[label] for label
+                       in re.findall("「(.*?)」", after)]
+    assert asked["materials"] == ["series", "environment"]
+    assert "画像や点群の観測は、まだ使えません" in detour
+    asked.pop(skipped, None)
 
-    # 続いて出る問い (シミュレータと安全上の制約) に答えると書き出せる
+    # 役割から答えた問題と, 雛形の無い答えを直に書いた問題
+    for problem in (answer(new_problem("歩く動き"), "ml.use", True),
+                    act_problem()):
+        set_value(problem, f"{PART}.role", "act")
+        for axis, values in asked.items():
+            assert get_value(problem, f"{PART}.role") == "act", axis
+            problem = answer(problem, f"{PART}.{axis}", values)
+        assert get_value(problem, f"{PART}.role") == "effect"
+        assert get_value(problem, f"{PART}.autonomous") is True
+        assert get_value(problem, f"{PART}.keeps") == asked.get("keeps")
+        assert f"「{role_name(problem, 'effect')}」に決まります" in detour
+
+    # 続いて出る問い (集め方と安全上の制約) に答えると書き出せる
+    assert project_error(problem) is not None
     for key, value in (
-        ("simulator", "other"),
+        ("collect", "simulator"), ("simulator", "other"),
+        ("evaluation.metric", "reward"),
         ("policy.action_limits", "選んでよい行動の番号: 0, 1, 2"),
         ("policy.stop", "観測の下限: -2,\n観測の上限: 2,"),
         ("policy.fallback", "stop"), ("policy.approver", "設備の責任者"),
     ):
-        set_value(problem, f"{PART}.{key}", value)
+        problem = answer(problem, f"{PART}.{key}", value)
     assert project_error(problem) is None
+
+
+def test_act_asks_form() -> None:
+    """
+    観測から動作を決める役割を先に選んだ人にも, 雛形を決める部品の問いを
+    流れで聞き, 選択肢には次にすることを添える
+    """
+    from ml_quest import answer
+
+    # 添える文は, 役割を選ぶ前にも出す
+    problem = answer(new_problem("歩く動き"), "ml.use", True)
+    for chosen in (None, "act"):
+        problem = answer(problem, f"{PART}.role", chosen)
+        items = {item["id"]: item for item in questions(problem)}
+        note = next(item["note"] for item in items[f"{PART}.role"]["choices"]
+                    if item["value"] == "act")
+        assert note.startswith("この役割を選んだだけでは、書き出せる雛形は")
+        for axis in ("materials", "shapes", "clues"):
+            assert items[f"{PART}.{axis}"]["ask"], axis
+            assert FORM_NAMES[axis] in note
+
+    # 雛形のある役割では, これまでどおり流れで聞かない
+    problem = answer(problem, f"{PART}.role", "predict")
+    items = {item["id"]: item for item in questions(problem)}
+    assert not items[f"{PART}.shapes"]["ask"]
 
 
 def test_move_answer_rejects_negative() -> None:

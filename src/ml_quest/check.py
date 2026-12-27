@@ -4,12 +4,13 @@ import re
 from typing import Any, Optional
 
 from ml_quest.form import (
-    FORM_NAMES, OWN, SHARED_NAMES, TRUTHS, misfit_text, unused_text
+    FORM_NAMES, OWN, SHARED_NAMES, TRUTHS, misfit_text, needs_text,
+    unused_text
 )
 from ml_quest.frames import assembly_output
 from ml_quest.names import (
     DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, OUTPUT_NAMES,
-    RETIRED_METHODS, ROLE_NAMES, TASK_NAMES
+    RETIRED_METHODS, TASK_NAMES
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,
@@ -21,8 +22,9 @@ from ml_quest.problem import (
     LEGACY_KEYS, PART_SETTLED, PART_TYPE,
     active_value, applies, choice_fits, closed, content_kind_of,
     form_answers, form_values, get_value,
-    input_fits, input_kind_of, is_answered, is_part_item, metric_range,
-    metric_recorded, unused_answers, upgrade_problem, used_value,
+    input_fits, input_kind_of, is_answered, is_part_item, lacking_needs,
+    metric_range, metric_recorded, role_name, unused_answers,
+    upgrade_problem, used_value,
     version_message, worded
 )
 from ml_quest.questions import (
@@ -619,12 +621,13 @@ def check_form(problem: dict) -> list[dict]:
     if role in (None, OWN):
         return []
     values = form_values(problem, key)
-    name = ROLE_NAMES.get(str(role), str(role))
+    name = role_name(problem, role)
     if values is not None and role not in values:
         found = [finding(
             "error", key,
-            f"{misfit_text(str(role), form_answers(problem))}雛形を選び直し"
-            "てください"
+            misfit_text(str(role), form_answers(problem),
+                        active_value(problem, f"{PART}.autonomous"))
+            + "雛形を選び直してください"
         )]
         return found
 
@@ -654,6 +657,43 @@ def check_form(problem: dict) -> list[dict]:
             f"出力の形を「{output}」にしたので、"
             f"{unused_text({'shapes': shapes})}は学びません。学ぶようにする"
             "には、書き出した学習のコードを自分で直してください"
+        ))
+
+    return found
+
+
+def check_environment(problem: dict) -> list[dict]:
+    """
+    方策を学ぶ環境があるかを確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (方策の段だけ. どの問いの答えからも, 環境やシミュレータがあると
+        分からない場合と, 環境の登録名が空で, 見本の環境を書き出す場合の
+        warning)
+    """
+    # 答えのどこにも無い環境の通知
+    if not is_policy_part(problem):
+        return []
+    key = f"{PART}.role"
+    needs = needs_text(lacking_needs(problem, active_value(problem, key)))
+    found = [finding("warning", key, needs)] if needs else []
+
+    # 見本の環境の学習は書き出したコードが止めるので, 書き出す前の通知 (今ある
+    # 記録から学ぶ答えでは, 環境を書き出さないので無し)
+    logged = active_value(problem, f"{PART}.collect") == "log"
+    if not logged and env_id_of(problem) is None:
+        found.append(finding(
+            "warning", f"{PART}.env_id",
+            "環境の登録名が空なので、書き出す環境 (env.py) は見本です。この"
+            "課題の環境に書き換えるまで、学習は始まりません。Gymnasium に"
+            "登録した環境を使うなら、登録名を答えてください。"
         ))
 
     return found
@@ -1915,6 +1955,7 @@ def answer_findings(problem: dict) -> list[dict]:
     found += check_guard(problem)
     if get_value(problem, "ml.use") is True:
         found += check_form(problem)
+        found += check_environment(problem)
         if is_column_part(problem):
             found += check_task(problem)
             found += check_columns(problem)

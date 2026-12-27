@@ -108,11 +108,12 @@ POLICY_ENV = Template('''"""
 自作の環境の雛形 (ML-Quest が問題の設定から書き出した雛形)
 
 問題の設定で Gymnasium の環境の登録名を答えていないので, train.py はこの
-ProjectEnv で方策を学ぶ. 今は動くことを確かめるための小さな環境 (台の上の
-点を 0 に寄せる) なので, 目印 (TODO) の所を実際の環境 (自作のシミュレータ,
-実機とのつなぎ) に書き換える. 観測と行動の空間の大きさは, config の
-guards に書いた範囲の要素の数に合わせた. 実機につなぐ
-場合は, 外れたときの損に気を付ける (学習は環境で行動を試す)
+ProjectEnv で方策を学ぶ. 今の中身は見本 (台の上の点を 0 に寄せる) で, 課題とは
+関係が無い. 目印 (TODO) の所を, この課題の環境 (自作のシミュレータ, 実機との
+つなぎ) に書き換える. step に見本の速さの式が残っていると, train.py は学習を
+始めない. 観測と行動の空間の大きさは, config の guards に書いた範囲の要素の
+数に合わせた. 実機につなぐ場合は, 外れたときの損に気を付ける (学習は環境で
+行動を試す)
 """
 from typing import Any, Optional
 
@@ -235,11 +236,12 @@ class ProjectEnv(gymnasium.Env):
             観測, 報酬, 終了 (台から落ちた), 打ち切り (ステップ数の上限), info
             (安全の違反の信号)
         """
-        # TODO: 課題の動きと報酬に直す. 今は押した向きに速さが変わり, 台の
+        # TODO: 課題の動きと報酬に直す (下の速さの式が残っている間は, 見本と
+        # みなして学習を始めない). 今は押した向きに速さが変わり, 台の
         # 上にいる歩は中心に近いほど大きい正の報酬 (0.5 から 1), 台 (位置の
         # 絶対値 2) から落ちたら大きな負の報酬で終える (早く落ちると得に
         # ならず, 中心に寄せて長く留まるのが学ばれる)
-        self.velocity = 0.9 * self.velocity + 0.05 * self.push(action)
+        $sample_motion
         self.position = self.position + self.velocity
         self.steps += 1
         terminated = abs(self.position) > 2.0
@@ -262,10 +264,13 @@ Gymnasium の形の環境で, 観測から行動を続けて選ぶ方策を学�
 安全上の制約と一緒に書き出して, 安全上の制約を当てたまま環境で確かめる雛形なので, 目印
 (TODO) の所を書き足す
 """
+import ast
+import inspect
 import json
 from pathlib import Path
 import shutil
 import sys
+import textwrap
 from typing import Any, Optional
 
 from ml_found import (
@@ -320,6 +325,35 @@ NO_LIMITS = ("config の guards に行動の範囲も止める条件も数で書
              "ので、外れたときの動きは観測やモデルの出力が読めないときだけ"
              "です。問題の安全上の制約 (ACTION_LIMITS と STOP) の数を "
              "guards に書いてください。")
+
+# 見本の環境 (env.py の ProjectEnv) の速さの式. step に残っていれば, まだ
+# この課題の環境に書き換えていない印
+SAMPLE_MOTION = (
+    "$sample_motion"
+)
+
+# 見本の環境のまま試すときの出力先. 課題の結果と混ざらないように, 結果を読む
+# 段階が見る outputs とは別の場所
+TRIAL_DIR = "trial_outputs"
+
+# 見本の環境のままなので, 学習を始めないことの通知
+SAMPLE_STOP = (
+    "学習を始めませんでした。env.py の step に、見本の速さの式 "
+    "(self.velocity = 0.9 * self.velocity + …) が残っているからです。見本は"
+    "台の上の点を真ん中に寄せるだけの動きなので、学習しても、この課題の方策"
+    "にはなりません。\\n"
+    "次のどちらかをしてから、もう一度学習してください。\\n"
+    "- env.py の ProjectEnv を、この課題の環境に書き換える (step の速さの式も"
+    "、この課題の動きに替える)\\n"
+    "- Gymnasium に登録した環境を使うなら、config の env.id に登録名を書く\\n"
+    "学習のコードが動くかだけを試すなら、python train.py env.try_sample=true "
+    f"を実行してください。結果は {TRIAL_DIR} に残し、方策パッケージは作りま"
+    "せん。"
+)
+
+# 見本の環境で試した学習の記録に残す文
+SAMPLE_NOTE = ("見本の環境で、学習のコードが動くかを試した記録です。この課題の"
+               "結果ではありません。")
 
 # 決めた行動が番号でも値でもないときの直し方の通知
 FALLBACK_FIX = ("決めた行動の番号 (連続の行動なら値の並び) を config の "
@@ -380,6 +414,109 @@ def environment_name(cfg: Any) -> str:
     name = cfg.env.id or "env:ProjectEnv"
 
     return name
+
+
+def step_code(kind: type) -> Optional[ast.FunctionDef]:
+    """
+    環境のクラスに書いた step のコードを読む関数
+
+    Parameters
+    ----------
+    kind: type
+        step を書いたクラス
+
+    Returns
+    ----------
+    code: Optional[ast.FunctionDef]
+        step の構文木 (コードを読めなければ None)
+    """
+    try:
+        source = inspect.getsource(vars(kind)["step"])
+        code = ast.parse(textwrap.dedent(source)).body[0]
+    except (OSError, SyntaxError, TypeError):
+        return None
+
+    # def で書いた step だけ
+    code = code if isinstance(code, ast.FunctionDef) else None
+
+    return code
+
+
+def keeps_sample(code: ast.FunctionDef) -> bool:
+    """
+    step に見本の速さの式が残っているかを返す関数
+
+    Parameters
+    ----------
+    code: ast.FunctionDef
+        step の構文木
+
+    Returns
+    ----------
+    kept: bool
+        step を動かすと必ず通る所に, 見本の式があるか (コメントと文字の中の
+        式, return より後の式, if などの中の式は数えない)
+    """
+    # 空白と改行と括弧の違いを除いた比較
+    motion = ast.dump(ast.parse(SAMPLE_MOTION).body[0].value)
+    kept = False
+    for line in code.body:
+        if isinstance(line, ast.Return):
+            break
+        if isinstance(line, (ast.Assign, ast.AnnAssign)) and line.value:
+            kept = kept or ast.dump(line.value) == motion
+
+    return kept
+
+
+def calls_parent(code: ast.FunctionDef) -> bool:
+    """
+    step の中で, 親クラスの step を呼んでいるかを返す関数
+
+    Parameters
+    ----------
+    code: ast.FunctionDef
+        step の構文木
+
+    Returns
+    ----------
+    called: bool
+        super().step があるか
+    """
+    called = any(isinstance(node, ast.Attribute) and node.attr == "step"
+                 and ast.unparse(node.value).startswith("super(")
+                 for node in ast.walk(code))
+
+    return called
+
+
+def is_sample(env: Any) -> bool:
+    """
+    環境の動きが, env.py に書き出した見本のままかを返す関数
+
+    Parameters
+    ----------
+    env: Any
+        環境
+
+    Returns
+    ----------
+    sample: bool
+        step に見本の速さの式が残っているか (見本を継承して super().step を
+        呼ぶ step なら, 見本の step も見る. コードを読めない step は, 見本で
+        はないとみなす)
+    """
+    # 包んだ環境は中の環境. 親クラスの step は, 呼んでいるときだけ
+    sample = False
+    for kind in type(getattr(env, "unwrapped", env)).__mro__:
+        if "step" not in vars(kind):
+            continue
+        code = step_code(kind)
+        sample = code is not None and keeps_sample(code)
+        if sample or code is None or not calls_parent(code):
+            break
+
+    return sample
 
 
 def space_kind(env: Any) -> str:
@@ -555,7 +692,9 @@ def definition_errors(spec: Path, args: dict) -> list[str]:
     return errors
 
 
-def policy_definition(cfg: Any, args: dict) -> Optional[Path]:
+def policy_definition(
+    cfg: Any, args: dict, trial: bool = False
+) -> Optional[Path]:
     """
     方策の頭の定義を確かめ, 無ければ既定の定義を書く関数
 
@@ -565,6 +704,8 @@ def policy_definition(cfg: Any, args: dict) -> Optional[Path]:
         config (model.spec に定義の場所. プロジェクトのディレクトリから)
     args: dict
         PolicyNet の引数
+    trial: bool = False
+        見本の環境で試すか (既定の定義は試した結果の出力先に書く)
 
     Returns
     ----------
@@ -577,8 +718,13 @@ def policy_definition(cfg: Any, args: dict) -> Optional[Path]:
         print("config の model.spec に定義の場所を書いてください (既定は "
               "models/policy.yaml)")
         return None
+    # 見本の環境に合わせた定義は, プロジェクトとは別の場所 (残すと, 観測の数の
+    # 違う環境に書き換えた後の学習が止まるため)
     spec = PROJECT_DIR / cfg.model.spec
-    if not spec.exists():
+    written = not spec.exists()
+    if written and trial:
+        spec = PROJECT_DIR / TRIAL_DIR / spec.name
+    if written:
         spec.parent.mkdir(parents=True, exist_ok=True)
         text = yaml.safe_dump(default_definition(args), allow_unicode=True,
                               sort_keys=False)
@@ -962,6 +1108,14 @@ def main() -> None:
     except MissingRequirementError as error:
         print(error)
         sys.exit(1)
+    # 見本の環境の結果を課題の結論と読み違えないように, 試すと指定しない
+    # 限り終了. 試す場合の結果は別の出力先に
+    sample = is_sample(train_env)
+    if sample and not cfg.env.get("try_sample"):
+        print(SAMPLE_STOP)
+        sys.exit(1)
+    if sample:
+        cfg.experiment.output_dir = TRIAL_DIR
     # 空間を先に確かめる (扱えない空間を安全上の制約のエラーと取り違えないように)
     try:
         args = model_args(train_env, cfg)
@@ -974,7 +1128,7 @@ def main() -> None:
     except MissingRequirementError as error:
         print(error)
         sys.exit(1)
-    spec = policy_definition(cfg, args)
+    spec = policy_definition(cfg, args, trial=sample)
     if spec is None:
         sys.exit(1)
     try:
@@ -1001,7 +1155,8 @@ def main() -> None:
     # 何の実験か. 方策は役割では効果を見積もる (effect), 出力の形は
     # 行動 (action), 正解の出どころは環境の報酬 (environment)
     write_task(experiment, {
-        "role": "effect", "output": "action", "what": PREDICT,
+        "role": "effect", "output": "action",
+        "what": SAMPLE_NOTE if sample else PREDICT,
         "target": {"kind": "reward",
                    "origin": {"type": "environment", "name": name}},
         "method": METHOD,
@@ -1011,6 +1166,8 @@ def main() -> None:
         f"{space_kind(train_env)}, 学習の方法: {algorithm}, 安全上の制約: "
         f"{describe_guards(guards)}"
     )
+    if sample:
+        experiment.logger.warning(SAMPLE_NOTE)
     if not numbered:
         experiment.logger.warning(NO_LIMITS)
     if notice:
@@ -1042,9 +1199,20 @@ def main() -> None:
     trainer = Trainer(model, experiment, make_step(algorithm, cfg))
     trainer.fit(train_loader, valid_loader)
 
+    # 見本の環境の方策は課題では使えないので, 方策パッケージと評価の表を
+    # 作らずに終了. 問題の設定も添えない (課題の結果として読まれないように)
+    run_dir = Path(experiment.run_dir)
+    if sample:
+        for env in (train_env, valid_env, guard_env):
+            env.close()
+        print(f"保存先: {run_dir}")
+        print("学習のコードは最後まで動きました。保存先にあるのは見本の環境で"
+              "試した記録で、この課題の結果ではありません。方策パッケージは"
+              "作っていません。")
+        return
+
     # 実験だけで見直せるように, 問題の設定のコピー (元の問題の場所
     # origin も残る)
-    run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
     # 結果の表示. 書き出す重みは, 最良のモデルに戻した場合だけ最良の
@@ -1097,6 +1265,18 @@ UNREAD_ACTION = (
     "を action にすると答えのとおりになる",
 )
 
+# 見本の環境の速さの式 (書き出す env.py の step と train.py の見分けに使う)
+SAMPLE_MOTION = ("self.velocity = 0.9 * self.velocity + "
+                 "0.05 * self.push(action)")
+
+# config の env の, 見本の環境のまま試す指定 (環境の登録名があれば書かない)
+TRY_SAMPLE = '''
+  # env.py の step に見本の速さの式が残っていると, 学習は始まらない. 学習の
+  # コードが動くかだけを試すなら true にする (結果は trial_outputs に残し,
+  # 方策パッケージは作らない). env.py を書き換えた後は, true でも false でも
+  # 動きは同じ
+  try_sample: false'''
+
 # config の基準 (ML-Found のプロジェクトの形)
 POLICY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
 $requires
@@ -1125,7 +1305,7 @@ trainer:
 env:
   # Gymnasium の環境の登録名 (問題の答え). null なら env.py の
   # ProjectEnv
-  id: $env_id
+  id: $env_id$try_sample
   # 検証 (評価のエピソード) の乱数の種と, 1 エピソードのステップ数の上限 (null
   # なら環境の上限)
   valid_seed: 10000
@@ -1309,6 +1489,7 @@ def policy_script(problem: dict, literal: Callable) -> str:
             active_value(problem, f"{PART}.policy.fallback_action")
         )),
         fallback_names=literal(FALLBACK_NAMES),
+        sample_motion=SAMPLE_MOTION,
     )
     # train.log の初めの行の方策が出すもの (空なら省く)
     made = ("方策が出すもの: {PREDICT}. "
@@ -1344,7 +1525,8 @@ def policy_env(stages: dict) -> Optional[str]:
                    or numbers.get("observation_high") or [None, None])
     script = POLICY_ENV.substitute(
         safety_key=json.dumps(policy["safety_key"], ensure_ascii=False),
-        obs_dim=len(observation), **action_space_of(numbers)
+        obs_dim=len(observation), sample_motion=SAMPLE_MOTION,
+        **action_space_of(numbers)
     )
 
     return script
@@ -1455,6 +1637,7 @@ def policy_config(
         experiment=json.dumps(experiment, ensure_ascii=False),
         monitor=training["monitor"], mode=training["mode"],
         env_id=json.dumps(policy["env_id"]) if policy["env_id"] else "null",
+        try_sample="" if policy["env_id"] else TRY_SAMPLE,
         safety_key=json.dumps(policy["safety_key"], ensure_ascii=False),
         approver=f" {one_line(approver)} が" if approver else "人が",
         limits_comment=yaml_comment(
@@ -1606,15 +1789,19 @@ def policy_readme(problem: dict, stages: dict) -> str:
         f"1. **環境**: Gymnasium の `{policy['env_id']}` (問題の答え. co"
         "nfig の `env.id`). 学習用, 検証用, 安全上の制約を付けた評価用に別々に作る"
         if policy["env_id"] else
-        "1. **環境**: 問題に Gymnasium の環境の登録名が無いので, "
-        "自作の環境の雛形 `env.py` (`ProjectEnv`. 目印 TODO) を書き出した. "
+        "1. **環境 (先に書き換える)**: 問題に Gymnasium の環境の登録名が無い"
+        "ので, 自作の環境の雛形 `env.py` (`ProjectEnv`. 目印 TODO) を書き"
+        "出した. 今の中身は見本 (台の上の点を真ん中に寄せるだけの環境) で, "
+        "この課題とは関係が無い. `step` に見本の速さの式が残っていると, "
+        "`python train.py` は学習を始めずに止まる. 観測と行動の空間, 初めの"
+        "状態, 動き, 報酬を, この課題の環境 (自作のシミュレータ, 実機との"
+        "つなぎ) に合わせて書き換える. "
         "観測と行動の空間の大きさは, 問題の設定の安全上の制約の要素の数 "
-        "(config の `guards`) に合わせてある. "
-        "今は動くことを確かめるだけの小さな環境なので, 観測と行動の空間, "
-        "初めの状態, 動き, 報酬を実際の環境 (自作のシミュレータ, 実機との"
-        "つなぎ) に書き換える. 実機につなぐなら, 学習は行動を試すので外れた"
-        "ときの損に気を付ける. Gymnasium に登録した環境なら, config の "
-        "`env.id` にその名前を書けば `env.py` は使わない"
+        "(config の `guards`) に合わせてある. 実機につなぐなら, 学習は行動を"
+        "試すので外れたときの損に気を付ける. Gymnasium に登録した環境なら, "
+        "config の `env.id` にその名前を書けば `env.py` は使わない. 学習の"
+        "コードが動くかだけを試すなら, `python train.py env.try_sample=true` "
+        "を実行する (結果は `trial_outputs/` に残り, 方策パッケージは作らない)"
     )
     approver = one_line(policy["approver"]) or "承認する人"
     fallback = written_fallback(policy)
