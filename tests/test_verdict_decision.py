@@ -840,6 +840,50 @@ def test_untested_current_is_not_a_win() -> None:
     assert lost.title == "いつも同じ行動をとる場合を明らかに下回りました"
 
 
+def test_part_of_rows_in_former_tables() -> None:
+    """
+    比べた行がどんな行かを書いていない, 前の学習のスクリプトの表でも,
+    常に同じ値を返す相手より行の数が少なければ, 今のやり方と何行で比べたか
+    と, 学習し直せば行番号で決められることを言う. 行の数が同じなら言わない
+    """
+    names = {"trivial_kind": "current", "trivial_name": "今のやり方 (経験)"}
+    rows = {"trivial_kind": "constant", "rows": 600, "correct": 473,
+            "trivial_correct": 405, "trivial_answer": "no"}
+    current = {**rows, **names, "rows": 78, "correct": 47,
+               "trivial_correct": 75, "trivial_answer": None}
+    always = dict(PART_FULL, value=226200, trivial_value=324000,
+                  trivial_kind="constant", diff_counts=[[-800, 200], [0, 400]])
+    part = {**PART_CURRENT, **names, "rows": 78, "value": 52400,
+            "trivial_value": 15000, "diff_counts": [[800, 60], [0, 18]]}
+    verdict = verdict_of([evaluation("trivial_test", [rows, current]),
+                          evaluation("decision_test", [always, part])])
+    advice = (
+        "は、今のやり方の値が無いか、元のデータのどの行かを決められなかった"
+        "行です。学習のプロジェクトを書き出し直してから学習し直すと、どの"
+        "行かを行番号で決めて比べます。"
+    )
+
+    assert verdict.level == "bad" and verdict.text is not None
+    assert "今のやり方 (経験) と比べられた 78 人の損は" in verdict.text
+    assert "今のやり方とは、テスト用の" not in verdict.text
+    assert verdict.text.endswith(
+        f"今のやり方と比べていない 522 人{advice}"
+    )
+    metric = verdict.metric_verdict
+    assert metric is not None and metric.text is not None
+    assert metric.text.endswith(
+        "今のやり方とは、テスト用の 600 行のうち、78 行で比べました。"
+        f"今のやり方と比べていない 522 行{advice}"
+    )
+
+    # 全ての行で比べた今のやり方と, 今のやり方でない相手
+    for other in (dict(current, rows=600, correct=473, trivial_correct=570),
+                  dict(current, trivial_kind="head", trivial_name="頭")):
+        found = verdict_of([evaluation("trivial_test", [rows, other])])
+        assert found.level == "bad" and found.text is not None
+        assert "比べていない" not in found.text
+
+
 def test_untested_chosen_on_decision() -> None:
     """
     損の差の表に, いつも同じ行動をとる場合でない相手もあれば, 今のやり方と

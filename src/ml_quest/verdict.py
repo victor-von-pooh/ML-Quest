@@ -204,6 +204,14 @@ PARTIAL_CURRENT = (
     "今のやり方と比べていない {rest} {unit}は、{left}です。",
 )
 
+# 除いた行がどんな行かを書いていない表 (行番号でそろえる前の学習の
+# スクリプトが書いた表) で, 今のやり方と比べた行が少ないときの, 除いた行の文
+PARTIAL_BEFORE = (
+    "今のやり方と比べていない {rest} {unit}は、今のやり方の値が無いか、元の"
+    "データのどの行かを決められなかった行です。学習のプロジェクトを書き出し"
+    "直してから学習し直すと、どの行かを行番号で決めて比べます。"
+)
+
 # 今のやり方と比べなかったときの判定ごとの見出し (「比べる相手」のままだと,
 # 問題の設定で答えた比べる相手に勝ったと読めるため. 色は TITLES と同じ)
 UNTESTED_TITLES: dict[VerdictLevel, str] = {
@@ -1363,15 +1371,17 @@ def with_partial(
         判定
     rows: list[dict[str, Any]]
         判定で比べた行 (全ての行で比べていなければ, split_rows に分割の行の
-        数, left_out に除いた行がどんな行かの句を持つ)
+        数, left_out に除いた行がどんな行かの句を持つ. どちらも無い表では,
+        常に同じ値を返す相手の行の数より少ない今のやり方の行を探す)
     split: str
         判定に使った分割
 
     Returns
     ----------
     added: Verdict
-        PARTIAL_COUNTED と PARTIAL_CURRENT を足した判定. 全ての行で比べたか,
-        判定できなければそのまま
+        PARTIAL_COUNTED と PARTIAL_CURRENT (除いた行の書いていない表では
+        PARTIAL_BEFORE) を足した判定. 全ての行で比べたか, 判定できなければ
+        そのまま
     """
     if verdict.level == "unknown" or not verdict.text:
         return verdict
@@ -1379,8 +1389,11 @@ def with_partial(
     # 損得の列の値が無い行は, どの相手とも数えていない. 今のやり方の値だけが
     # 無い行は, 今のやり方と比べた文で言う
     counted, current = [], []
+    whole = max((count_of(row, "rows") or 0 for row in rows
+                 if isinstance(row, dict) and is_constant_row(row)),
+                default=0)
     for row in rows:
-        part = partial_of(row)
+        part = partial_of(row, whole)
         if part is not None:
             (counted if is_constant_row(row) else current).append(part)
     unit = next((text_of(row, "unit") for row in rows
@@ -1398,7 +1411,9 @@ def with_partial(
             note += line.format(split=SPLIT_LABELS.get(split, split),
                                 total=total, unit=unit, rows=shown)
         rest = count_range(sorted(total - number for number in numbers))
-        note += rest_line.format(rest=rest, unit=unit, left=left)
+        note += (rest_line if left else PARTIAL_BEFORE).format(
+            rest=rest, unit=unit, left=left
+        )
     added = replace(verdict, text=with_note(verdict.text, note))
 
     return added
@@ -1425,7 +1440,9 @@ def count_range(numbers: list[int]) -> str:
     return text
 
 
-def partial_of(row: dict[str, Any]) -> Optional[tuple[int, int, str]]:
+def partial_of(
+    row: dict[str, Any], whole: int
+) -> Optional[tuple[int, int, str]]:
     """
     評価の 1 行から, 分割の行の一部だけで比べたときの行の数を返す関数
 
@@ -1433,17 +1450,21 @@ def partial_of(row: dict[str, Any]) -> Optional[tuple[int, int, str]]:
     ----------
     row: dict[str, Any]
         評価の 1 行
+    whole: int
+        同じ表の, 常に同じ値を返す相手と比べた行の数 (無ければ 0)
 
     Returns
     ----------
     part: Optional[tuple[int, int, str]]
-        比べた行の数, 分割の行の数, 除いた行がどんな行かの句. 全ての行で
-        比べたか, 列が無いか, 形が違えば None
+        比べた行の数, 分割の行の数, 除いた行がどんな行かの句 (書いていない
+        今のやり方の行は空). 全ての行で比べたか, 形が違えば None
     """
     if not isinstance(row, dict):
         return None
     rows, total = count_of(row, "rows"), count_of(row, "split_rows")
     left = text_of(row, "left_out")
+    if total is None and left is None and row.get("trivial_kind") == "current":
+        total, left = whole, ""
     if rows is None or total is None or left is None or rows >= total:
         return None
     part = (rows, total, left)
