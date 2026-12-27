@@ -263,6 +263,34 @@ def fitted_model(found: dict, sides: tuple, guide: str) -> dict:
     return spec
 
 
+def wave_project(root: Path, case: str) -> tuple[dict, Path, Path]:
+    """
+    問いの答えから学習のコードを書き出し, データの分析までを通す関数
+
+    Parameters
+    ----------
+    root: Path
+        一時ディレクトリ
+    case: str
+        TRAINED_CASES の名前
+
+    Returns
+    ----------
+    found: tuple[dict, Path, Path]
+        問題の設定, プロジェクト, 書き出したデータセットの場所
+    """
+    eda = pytest.importorskip("ml_eda")
+    problem, project = complex_problem(root, case), root / "project"
+    make_project(problem, project)
+    load = recipe_from(problem)["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    place = Path(record_project(problem, project)["project"]["dataset"])
+    eda.export_dataset(data, recipe_from(problem)["recipe"], place)
+
+    return problem, project, place
+
+
 def train_waves(root: Path, case: str, *extra: str) -> tuple[Path, dict]:
     """
     問いの答えから学習のコードを書き出し, データの分析, モデルの作成, 学習
@@ -285,19 +313,12 @@ def train_waves(root: Path, case: str, *extra: str) -> tuple[Path, dict]:
     eda = pytest.importorskip("ml_eda")
     modelcontrol = pytest.importorskip("ml_modelcontrol")
     sides, _, _, _, _, example = TRAINED_CASES[case]
-    problem = complex_problem(root, case)
+
+    # 書き出しと, データの分析の段階 (下書きのレシピのまま)
+    problem, project, place = wave_project(root, case)
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
     assert handoff(problem)["model"]["example"] == example
-
-    # 書き出しと, データの分析の段階 (下書きのレシピのまま)
-    project = root / "project"
-    make_project(problem, project)
-    load = recipe_from(problem)["load"]
-    data = eda.load_data(load["path"], loader=load["loader"],
-                         **(load["options"] or {}))
-    place = Path(record_project(problem, project)["project"]["dataset"])
-    eda.export_dataset(data, recipe_from(problem)["recipe"], place)
 
     # モデルの作成・選定の段階
     info = yaml.safe_load((place / "dataset.yaml").read_text("utf-8"))
@@ -764,6 +785,131 @@ def test_value_output_is_checked(tmp_path: Path, case: str) -> None:
     assert torch.equal(script.feed(torch.abs, x), x.abs())
 
 
+def example_spec(
+    name: str, target: Optional[list], dtype: str = "float32"
+) -> dict:
+    """
+    同梱の例の大きさだけを, 1 チャンネルの波に合わせた定義を返す関数
+
+    Parameters
+    ----------
+    name: str
+        例の名前
+    target: Optional[list]
+        1 件の正解の形 (1 件に 1 つの値なら None)
+    dtype: str = "float32"
+        入力の型
+
+    Returns
+    ----------
+    spec: dict
+        モデルの定義
+    """
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    spec = modelcontrol.adapt_example(name, modelcontrol.array_values(
+        name, [1, 32], target, outputs=1 if target is None else None
+    ))
+    entry, = spec["inputs"].values()
+    entry["dtype"] = dtype
+
+    return spec
+
+
+@pytest.mark.parametrize(("case", "name", "target", "advice"), [
+    ("direction", "field_to_value_1d", None, "入力のすぐ後に"),
+    ("height", "field_to_field_1d", [1, 32], "入力のすぐ後に"),
+    ("channel", "field_to_field_1d", [1, 32], "wave_to_wave_1d"),
+])
+def test_complex_input_is_checked(
+    tmp_path: Path, case: str, name: str, target: Optional[list], advice: str
+) -> None:
+    """
+    複素数の波を受け取れない例のままのモデルと, 入力の型だけを替えたモデルは,
+    足す部品を伝えて止め, 部品を足したモデルと複素数の層から始まるモデルは
+    止めないことを, 学習を動かさずに確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        TRAINED_CASES の名前
+    name: str
+        実数の層で始まる例の名前
+    target: Optional[list]
+        1 件の正解の形 (1 件に 1 つの値なら None)
+    advice: str
+        止める文に入る直し方
+
+    Returns
+    ----------
+    None
+    """
+    build_model = pytest.importorskip("ml_modelcontrol").build_model
+    torch, script = complex_script(tmp_path, case)
+    x = torch.randn(2, 1, 32, dtype=torch.complex64)
+    for dtype in ("float32", "complex64"):
+        model = build_model(example_spec(name, target, dtype))
+        with pytest.raises(ValueError, match="実数の層に, 複素数") as caught:
+            script.feed(model.eval(), x)
+        assert "complex.ToChannels" in str(caught.value)
+        assert advice in str(caught.value)
+    if case != "channel":
+        # 案内のとおりに直したモデル
+        fitted = build_model(fitted_model(
+            {"input_shape": [1, 32], "target_shape": target,
+             "outputs": 1 if target is None else None}, (True, False),
+            complex_model_hint([1, 32], target, (True, False))
+        ))
+        assert script.feed(fitted.eval(), x).shape == (2, *(target or [1]))
+        return
+
+    # 複素数の層から始まるモデルは止めず, 形の間違いは複素数のせいにしない
+    waves = build_model(example_spec("wave_to_wave_1d", target, "complex64"))
+    assert script.feed(waves.eval(), x).is_complex()
+    with pytest.raises(RuntimeError, match="channels"):
+        script.feed(waves, x.repeat(1, 3, 1))
+
+
+@pytest.mark.parametrize(("case", "name", "target"), [
+    ("turn", "field_to_value_1d", None),
+    ("height", "field_to_field_1d", [1, 32]),
+])
+def test_complex_input_stops_before_training(
+    tmp_path: Path, case: str, name: str, target: Optional[list]
+) -> None:
+    """
+    入力の側を直し忘れたモデルを置くと, 実験の出力先を作る前に, 直し方だけを
+    出して止まることを確かめる関数 (ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        TRAINED_CASES の名前
+    name: str
+        実数の層で始まる例の名前
+    target: Optional[list]
+        1 件の正解の形 (1 件に 1 つのクラスなら None)
+
+    Returns
+    ----------
+    None
+    """
+    for library in TRAINING:
+        pytest.importorskip(library)
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    _, project, _ = wave_project(tmp_path, case)
+    modelcontrol.dump_spec(example_spec(name, target),
+                           project / "models/model.yaml")
+    done = run_train(project)
+    assert done.returncode == 1, done.stderr[-2000:]
+    assert "complex.ToChannels を足し" in done.stdout
+    assert "Traceback" not in done.stderr
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
+
+
 def test_magnitude_script(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -836,6 +982,10 @@ def test_complex_with_columns(tmp_path: Path, split: bool) -> None:
     problem = apply_recipe(problem, recipe)["problem"]
     project = tmp_path / "project"
     make_project(problem, project, accept_errors=True)
+
+    # 学習の前の確認に渡すのは, 材料ごとの初めの 2 件
+    script = (project / "train.py").read_text(encoding="utf-8")
+    assert "[value[:2] for value in x_train]" in script
     dataset = project / "outputs/dataset"
     data = eda.load_data(tmp_path / "waves.npz", loader="array_file")
     eda.export_dataset(data, recipe, dataset)
@@ -865,5 +1015,6 @@ def test_complex_with_columns(tmp_path: Path, split: bool) -> None:
         assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-3000:]
         assert list((project / "outputs").glob("*/*/*/inference/*.yaml"))
     else:
-        assert done.returncode != 0
-        assert "出力は実数にする必要があります" in done.stderr
+        assert done.returncode == 1
+        assert "出力は実数にする必要があります" in done.stdout
+        assert "Traceback" not in done.stderr

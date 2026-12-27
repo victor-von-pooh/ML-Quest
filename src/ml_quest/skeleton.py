@@ -213,6 +213,73 @@ CHECK_REAL = '''def check_real(output: torch.Tensor) -> None:
 
 '''
 
+# 入力が複素数の課題で, feed がモデルを呼ぶ所に使う関数 (実数の層に複素数の値を
+# 渡すと, PyTorch の英語のエラーで止まり, 直し方が分からないため)
+CALL_MODEL = Template('''\
+def call_model(model: nn.Module, *given: Any, **named: Any) -> Any:
+    """
+    モデルを呼び, 実数の層に複素数の値が渡って計算できなければ, 直し方を伝えて
+    止める関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        モデル
+    *given: Any
+        順番で渡す入力
+    **named: Any
+        名前で渡す入力
+
+    Returns
+    ----------
+    output: Any
+        モデルの出力
+
+    Raises
+    ----------
+    ValueError
+        実数の層に複素数の値が渡った場合
+    """
+    try:
+        output = model(*given, **named)
+    except RuntimeError as error:
+        # PyTorch の文には, 計算できない値の型 (ComplexFloat など) が入る
+        if "complex" not in str(error).lower():
+            raise
+        raise ValueError(
+            "モデルの実数の層に, 複素数の値がそのまま渡っています. README の"
+            "「次にすること」の 2 でモデルを直してください ("
+$advice
+        ) from error
+
+    return output
+
+
+''')
+
+# CALL_MODEL の文に入れる直し方の行 (1 つ目が正解が実数の課題, 2 つ目が正解も
+# 複素数の課題)
+COMPLEX_INPUT_ADVICE = ('''\
+            "入力の dtype を complex64 に替え, 入力のすぐ後に "
+            "complex.ToChannels を足し, 入力のチャンネル数を受け取っている層"
+            "の in_channels を全て 2 倍にする)"''', '''\
+            "複素数の部品で組んだ例 wave_to_wave_1d か wave_to_wave_2d から始"
+            "めるか, 実数の層の前に complex.ToChannels を足し, その層の "
+            "in_channels を 2 倍にする)"''')
+
+# 値やクラスを当てる雛形で, 学習の前に 1 バッチを流す部分 (出力先を作る前)
+COMPLEX_BATCH = '''\
+    # 複素数の入力を受け取り, 実数を出すモデルかの確認 (出力先を作る前)
+    try:
+        with torch.no_grad():
+            feed(build_model(spec, seed=cfg.experiment.seed).eval(),
+                 $batch)
+    except ValueError as error:
+        print(error)
+        sys.exit(1)
+
+'''
+
 # 学習の後の評価を 1 つずつ行い, エラーが出た評価だけをやめて推論パッケージまで
 # 進む部分 (長い学習を評価の不具合で失わないため). できていない評価は実験に
 # 残し, 判定 (ml_quest.verdict の MISSING_EVALUATION) が読む. 残りの評価だけで
@@ -6208,19 +6275,50 @@ def training_script(
     if added_materials(problem):
         script = several_materials(script, FEED)
     if (stages["data"].get("complex") or {}).get("input"):
-        script = checked_output(script)
+        script = checked_input(
+            checked_output(script, bool(added_materials(problem))), False
+        )
 
     return script
 
 
-def checked_output(script: str) -> str:
+def checked_input(script: str, target: bool) -> str:
     """
-    学習のスクリプトの feed に, モデルの出力が実数かの確認を足す関数
+    学習のスクリプトの feed を, 実数の層に複素数の値が渡ったら直し方を伝えて
+    止まる呼び方に替える関数
 
     Parameters
     ----------
     script: str
         学習のスクリプト (材料が 1 つか, 2 つ以上)
+    target: bool
+        正解も複素数か
+
+    Returns
+    ----------
+    script: str
+        呼び方を替えたスクリプト
+    """
+    start = script.index("def feed(")
+    end = script.index("\n\n\n", start)
+    calls = script[start:end].replace("= model(", "= call_model(model, ")
+    guard = CALL_MODEL.substitute(advice=COMPLEX_INPUT_ADVICE[target])
+    script = script[:start] + guard + calls + script[end:]
+
+    return script
+
+
+def checked_output(script: str, several: bool) -> str:
+    """
+    値やクラスを当てる学習のスクリプトの feed に, モデルの出力が実数かの確認
+    を足し, 学習の前に 1 バッチを流して確かめる関数
+
+    Parameters
+    ----------
+    script: str
+        学習のスクリプト (材料が 1 つか, 2 つ以上)
+    several: bool
+        1 件に材料が 2 つ以上あるか
 
     Returns
     ----------
@@ -6232,6 +6330,12 @@ def checked_output(script: str) -> str:
     indent = script[script.rindex("\n", 0, place) + 1:place]
     script = (script[:start] + CHECK_REAL + script[start:place]
               + f"check_real(output)\n{indent}" + script[place:])
+
+    # 学習の前の確認 (材料が 2 つ以上なら, 材料ごとの初めの 2 件)
+    batch = "[value[:2] for value in x_train]" if several else "x_train[:2]"
+    place = script.index("    # 実験にコピーしたモデルの定義からの組み立て")
+    script = (script[:place] + Template(COMPLEX_BATCH).substitute(batch=batch)
+              + script[place:])
 
     return script
 
