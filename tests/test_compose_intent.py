@@ -283,6 +283,11 @@ PLANE = ("始点: 0, 0\n目標: 3, 4\na: 求める 40 x 2, -2..2\n"
     (RIDE, "sin(x) = 0", "sin(x)[-1] = 0", False),
     (PLANE, "p = 目標", "p[-1] = 目標", False),
     (PLANE, "p[:, 0] = 3", "p[-1, 0] = 3", False),
+    # 今の回数とほかの番号で, 表から 1 つの数を選んで進めた値
+    (f"{PLANE}\n縦: 40 回, 始め 0, 次 縦 + a[step, 1]", "縦 = 4",
+     "縦[-1] = 4", True),
+    (f"{PLANE}\n縦: 40 回, 始め 0, 次 縦 + a[39 - step, 1]", "縦 = 4",
+     "縦[-1] = 4", True),
 ])
 def test_condition_of_all_times_is_told(
     names: str, formula: str, fixed: str, wrong: bool
