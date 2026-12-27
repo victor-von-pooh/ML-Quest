@@ -546,7 +546,8 @@ def test_stages_match_single_problems(kind: Optional[str]) -> None:
     書き出せる
     """
     rng = random.Random(0)
-    pools = [["answers", "work", "finding", "solution", "model"],
+    pools = [["answers", "work", "finding", "solution", "model", "system",
+              "scene"],
              [["table"], ["table"], ["image"], ["series"], ["wave"],
               ["field"], None],
              ["class", "value", "distribution", "score", "located", "dense",
