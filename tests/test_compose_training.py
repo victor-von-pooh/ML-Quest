@@ -16,6 +16,7 @@ import pytest
 
 from composed import FORMULAS, composed
 from ml_quest import make_project, recipe_from, record_project
+from ml_quest.verdict_files import read_verdict
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol")
@@ -249,6 +250,28 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
         assert json.loads((run / "solution.json").read_text("utf-8"))
     else:
         assert list((run / "models").glob("*.yaml"))
+
+
+def test_train_tells_values_at_ends(tmp_path: Path) -> None:
+    """
+    狭く書いた範囲の端で止まった値を, 学習した実験の結果の文で伝える
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    make_project(composed("narrow"), project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    text = read_verdict(next((project / "outputs").glob("*/*/*"))).text
+    for part in (
+        "求めた「x」の 3 個のうち、1 個が書いた範囲の下の端 (-1)、1 個が上の端"
+        " (1) にあります。",
+        "求めた「z」の 2 個は全て、書いた範囲の上の端 (1) にあります。",
+        "求めた「k」は、書いた範囲の上の端 (1) にあります。",
+        "範囲を広げて学習し直してください。"
+    ):
+        assert part in text
 
 
 def test_train_uses_all_rows(tmp_path: Path) -> None:

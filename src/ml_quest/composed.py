@@ -23,6 +23,10 @@ COMPOSED_EVALUATIONS = (
     TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION
 )
 
+# 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
+# る). ファイルの名前に使えない字なので, 実験の評価の表とは重ならない
+RANGES_TABLE = "求めた値の範囲"
+
 # 式ごとの値の表の列 (これがそろわない表は, 同じ名前の別の表とみなす)
 TERM_COLUMNS = ("name", "formula", "kind", "value", "value_baseline", "worst")
 
@@ -105,10 +109,11 @@ class Rival(NamedTuple):
 
 
 class Line(NamedTuple):
-    # 1 つの値の, 比べた結果と, 数を並べた文の一部
+    # 1 つの値の, 比べた結果と, 数を並べた文の一部と, 既知の値があるか
     kind: str
     name: str
     text: str
+    known: bool = False
 
 
 class Breach(NamedTuple):
@@ -180,6 +185,9 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     caution = lost or worse or bool(found.checked.broken)
     text = "".join([
         *conclusions_of(found, rival), *nexts_of(found, lost, worse, rival),
+        *([] if lost else range_texts(
+            evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
+        )),
         *numbers_of([] if found.still else [*aims, *unaimed], rival),
         *found.checked.numbers
     ])
@@ -369,7 +377,7 @@ def value_line(
     text = f"「{name}」が {amount(value)}"
     if notes:
         text += f" ({'、'.join(notes)})"
-    line = Line(kind, name, text)
+    line = Line(kind, name, text, known is not None)
 
     return line
 
@@ -805,6 +813,85 @@ def nexts_of(
         texts = [TRADE_NEXT] if found.traded else []
 
     return texts
+
+
+def range_texts(
+    table: Any, lines: list[Line], found: Found, rival: Rival
+) -> list[str]:
+    """
+    求めた値が範囲の端で止まったことと, 範囲を広げられることの文を並べる関数
+
+    端にあるのが正しい課題も多いので, 間違いとは言わない. 条件を守って全ての既
+    知の値に届いたときと, 学習で何も動かなかったときは, 範囲を広げても良くなら
+    ないので伝えない. 既知の最良の値を超えたときは, 範囲が狭くて値が途中で止ま
+    った (0.125 まで下がるはずの所が 0.1 で止まった, など) こともあるので伝える
+
+    Parameters
+    ----------
+    table: Any
+        端にある値を数えた表 (端で止まった値が無ければ None)
+    lines: list[Line]
+        比べた値と, 向きを書いていない値
+    found: Found
+        結論にすること
+    rival: Rival
+        比べる相手
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (伝えることが無ければ空)
+    """
+    known = [line.kind for line in lines if line.known]
+    reached = not found.checked.broken and bool(known) and (
+        set(known) <= {REACHED, MATCHED}
+    )
+    if table is None or found.still or reached:
+        return []
+    texts = [end_text(row) for row in table.rows[:MAX_SHOWN]]
+    rest = len(table.rows) - MAX_SHOWN
+    if rest > 0:
+        texts.append(f"ほかに {rest} つの求める値も、範囲の端にあります。")
+    again = "探し直して" if rival.searched else "学習し直して"
+    texts.append("範囲の外にもっと良い値があるかもしれないときは、範囲を広げて"
+                 f"{again}ください。")
+
+    return texts
+
+
+def end_text(row: dict[str, Any]) -> str:
+    """
+    1 つの求める値が, 範囲のどちらの端にいくつあるかの文を返す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        端にある値を数えた表の行
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    ends = [
+        (f"{side}の端 ({amount(row[key])})", row[f"at_{key}"])
+        for side, key in (("下", "low"), ("上", "high")) if row[f"at_{key}"]
+    ]
+    count, (place, number) = row["count"], ends[0]
+    start = f"求めた「{row['name']}」"
+    if len(ends) > 1:
+        text = (f"{start}の {count:,} 個のうち、{number:,} 個が書いた範囲の"
+                f"{place}、{ends[1][1]:,} 個が{ends[1][0]} にあります。")
+    elif count == 1:
+        text = f"{start}は、書いた範囲の{place} にあります。"
+    elif number == count:
+        text = (f"{start}の {count:,} 個は全て、書いた範囲の{place} にありま"
+                "す。")
+    else:
+        text = (f"{start}の {count:,} 個のうち {number:,} 個が、書いた範囲の"
+                f"{place} にあります。")
+
+    return text
 
 
 def numbers_of(lines: list[Line], rival: Rival) -> list[str]:
