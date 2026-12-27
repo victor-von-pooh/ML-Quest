@@ -223,7 +223,8 @@ def test_best_solution_is_told_as_reached(side: Optional[str]) -> None:
 
 def test_measure_without_direction_is_only_shown() -> None:
     """
-    向きを書いていない測る値は, 比べずに数だけを出すことを確かめる関数
+    向きを書いていない測る値は, 良し悪しを付けずに数だけを出すことを確かめる関
+    数
 
     Parameters
     ----------
@@ -242,14 +243,86 @@ def test_measure_without_direction_is_only_shown() -> None:
         "ったお金」が 1,500 (学習前は 1,498) です。"
     )
 
-    # 既知の値も, 届いたかを決めずに並べる
-    text = judge(rows, {"着いた所": (None, 1.0, 0.3, 1.0)}).text
-    assert "「着いた所」が 1 (学習前は 0.3、既知の値は 1)" in text
-    assert "届き" not in text
-
     # 数にならなければ, 向きが無くても注意
     lost = judge(rows, {"使ったお金": (None, None, 1498.0)})
     assert lost.level == "unclear"
+
+
+@pytest.mark.parametrize(("value", "known", "told", "note"), [
+    (1.009, 1.0, "は既知の値に届きました。", "既知の値は 1)"),
+    (0.991, 1.0, "は既知の値に届きました。", "既知の値は 1)"),
+    (1.25, 1.0, "は既知の値とは違う値です。", "既知の値は 1、差は 25%)"),
+    (-1.0, 1.0, "は既知の値とは違う値です。", "既知の値は 1、差は 200%)"),
+    # 既知の値が 0 なら, 比べる相手の値の 1%. 差の割合は出せない
+    (0.002, 0.0, "は既知の値に届きました。", "既知の値は 0)"),
+    (0.02, 0.0, "は既知の値とは違う値です。", "既知の値は 0)")
+])
+def test_known_value_without_direction_is_told(
+    value: float, known: float, told: str, note: str
+) -> None:
+    """
+    向きを書いていない測る値も, 既知の値に届いたかを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    value: float
+        学習した後の値
+    known: float
+        既知の値
+    told: str
+        結論の文
+    note: str
+        値に添える括弧の終わり
+
+    Returns
+    ----------
+    None
+    """
+    met = "届き" in told
+    measures = {"着いた所": (None, value, 0.3, known)}
+    verdict = judge([aim("費用", 2.0, 3.0)], measures)
+    assert verdict.level == "unknown"
+    assert verdict.title == (
+        "既知の値に届きました" if met else "学習前より良い値になりました"
+    )
+    assert f"「着いた所」{told}" in verdict.text
+    assert "「費用」は学習前より良い値です。" in verdict.text
+    assert note in verdict.text
+
+    # 小さくする式の値が悪くなったことは, 届いても伝える. 学習で何も変わらなけ
+    # れば, 初めから届いていてもそのことを先に伝える
+    worse = judge([aim("費用", 3.0, 2.0)], measures)
+    assert worse.title == "学習前より悪い値があります"
+    assert f"「着いた所」{told}" in worse.text
+    still = judge([aim("費用", 2.0, 2.0)], measures)
+    assert "学習の前から値がほとんど変わっていません" in still.text
+    assert "既知の値" not in still.text
+
+
+def test_known_value_is_not_told_with_broken_conditions() -> None:
+    """
+    値を直接求める課題で条件を破っていれば, 向きを書いていない値も, 既知の値に
+    届いたとは言わないことを確かめる関数. 比べる相手だけが条件を破っているとき
+    は, 届いたことを伝える
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    measures = {"利益": (None, 10.0, 9.0, 10.0)}
+    rows = [aim("費用", 3.0, 2.0), condition("重さ", 1.0, 0.0, 1.0)]
+    broken = judge(rows, measures, rival=TRIED)
+    assert broken.title == "守れていない条件があります"
+    assert "届きました" not in broken.text
+    rows[1] = condition("重さ", 0.0, 1.0, 0.0)
+    unfair = judge(rows, measures, rival=TRIED)
+    assert unfair.title == "既知の値に届きました"
+    assert "「利益」は既知の値に届きました。" in unfair.text
+    assert "値の良し悪しは比べられません。" in unfair.text
 
 
 @pytest.mark.parametrize(("side", "value", "base", "known", "title"), [
