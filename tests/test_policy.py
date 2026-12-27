@@ -1,5 +1,6 @@
 import copy
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -254,6 +255,49 @@ def test_policy_guard_numbers() -> None:
     # 方策でなくなった古い答えは見ない
     problem = answer(problem, f"{PART}.autonomous", False)
     assert f"{PART}.policy.action_limits" not in errors_of(problem)
+
+
+@pytest.mark.parametrize("limits, words", [
+    ("行動の下限: 0", "「行動の上限」がありません。分かれば書いて"),
+    ("行動の上限: 5, 5",
+     "要素 0, 1 の「行動の下限」がありません (要素の番号は 0 から)。"),
+    ("行動の下限: , 0, 0\n行動の上限: 1, 1,",
+     "要素 0 の「行動の下限」と、要素 2 の「行動の上限」がありません"),
+    ("行動の下限: 0, 0\n行動の上限: 1, 1", None),
+    ("選んでよい行動の番号: 0, 1", None)
+])
+def test_open_action_is_told_before_training(
+    limits: str, words: Optional[str]
+) -> None:
+    """
+    連続の行動に下限か上限の無い要素があれば, 書き出しを止めずに, 分かれば書く
+    ように伝えることを確かめる関数
+
+    Parameters
+    ----------
+    limits: str
+        行動の範囲の答え
+    words: Optional[str]
+        注意に入る文 (注意が出ないなら None)
+
+    Returns
+    ----------
+    None
+    """
+    key = f"{PART}.policy.action_limits"
+    problem = answer(policy_problem(), key, limits)
+
+    # 登録名のある環境は範囲を持ち, 記録から学ぶ課題は行動を試さない
+    cases = [(problem, words is not None),
+             (answer(problem, f"{PART}.env_id", "Pendulum-v1"), False),
+             (answer(problem, f"{PART}.collect", "log"), False)]
+    for item, told in cases:
+        found = [note for note in check(item) if note["id"] == key]
+        assert [note["level"] for note in found] == ["warning"] * told
+        if told:
+            assert words in found[0]["message"]
+            assert "このままで構いません" in found[0]["message"]
+    assert is_ready(problem) == is_ready(policy_problem())
 
 
 def test_required_features() -> None:

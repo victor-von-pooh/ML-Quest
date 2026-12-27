@@ -3936,7 +3936,8 @@ def check_policy_guards(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (読めない答えは error. 空は足りない答えの確認に任せる)
+        確認 (読めない答えは error, 下限か上限の無い行動は warning. 空は足り
+        ない答えの確認に任せる)
     """
     # 文だけの答えでは書き出す方策に安全上の制約が入らないため
     found: list[dict] = []
@@ -3946,10 +3947,60 @@ def check_policy_guards(problem: dict) -> list[dict]:
         value = active_value(problem, key)
         if not isinstance(value, str) or not value.strip():
             continue
-        _, reason = guard_numbers(value, names)
+        numbers, reason = guard_numbers(value, names)
         if reason is not None:
             found.append(finding("error", key,
                                  f"{reason}. {GUARD_HELPS[key]}"))
+        elif "action_low" in names:
+            found += check_open_actions(problem, key, numbers)
+
+    return found
+
+
+def check_open_actions(
+    problem: dict, key: str, numbers: dict[str, list]
+) -> list[dict]:
+    """
+    連続の行動に下限か上限の無い要素があれば, 学習の前に伝える関数
+
+    端の無い要素は, 学習のコードが行動の範囲に広げられない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    key: str
+        行動の範囲の問いの場所
+    numbers: dict[str, list]
+        guard_numbers が読んだ, 名前ごとの数か None の並び
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (登録名のある環境は自分の範囲を持ち, 記録から学ぶ課題は行動を試さ
+        ないので, 空)
+    """
+    size = max(len(numbers.get(name, [])) for name in GUARD_PAIRS[0])
+    if env_id_of(problem) is not None or not size or (
+        active_value(problem, f"{PART}.collect") == "log"
+    ):
+        return []
+    opened = []
+    for name in GUARD_PAIRS[0]:
+        ends = numbers.get(name) or [None] * size
+        items = [str(index) for index, end in enumerate(ends) if end is None]
+        if items:
+            where = f"要素 {', '.join(items)} の" if size > 1 else ""
+            opened.append(f"{where}「{GUARD_LABELS[name]}」")
+    if not opened:
+        return []
+    count = " (要素の番号は 0 から)" if size > 1 else ""
+    found = [finding(
+        "warning", key,
+        f"{'と、'.join(opened)}がありません{count}。分かれば書いてください。下限と"
+        "上限の両方があると、その範囲に合わせた行動から学習を始めるので、学びや"
+        "すくなります。下限や上限の無い課題なら、このままで構いません"
+    )]
 
     return found
 
