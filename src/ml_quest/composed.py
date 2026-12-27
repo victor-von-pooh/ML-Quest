@@ -29,6 +29,10 @@ COMPOSED_EVALUATIONS = (
 # る). ファイルの名前に使えない字なので, 実験の評価の表とは重ならない
 RANGES_TABLE = "求めた値の範囲"
 
+# 答えをそのまま使えない理由の画面の文
+LOST_REASON = "値が数にならなかった式があります。"
+BROKEN_REASON = "守る条件を満たしていません。"
+
 # 式ごとの値の表の列 (これがそろわない表は, 同じ名前の別の表とみなす)
 TERM_COLUMNS = ("name", "formula", "kind", "value", "value_baseline", "worst")
 
@@ -116,6 +120,8 @@ class Reading(NamedTuple):
     title: str
     text: str
     split: Optional[str]
+    # 答えをそのまま使えない理由 (使えるなら None)
+    unmet: Optional[str] = None
 
 
 class Rival(NamedTuple):
@@ -214,9 +220,11 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         *numbers_of([] if found.still else [*aims, *unaimed], rival),
         *found.checked.numbers
     ])
+    unmet = (LOST_REASON if lost else
+             BROKEN_REASON if found.checked.broken else None)
     reading = Reading(
         caution=caution, title=title_of(found, lost, worse, rival), text=text,
-        split=terms.split
+        split=terms.split, unmet=unmet
     )
 
     return reading

@@ -13,7 +13,9 @@ from ml_quest.verdict import (
     MISSING_EVALUATION, MISSING_TITLE, NOT_RECORDED, Evaluation, Verdict,
     verdict_of
 )
-from ml_quest.verdict_files import MAX_COMPARE_FILES, read_verdict
+from ml_quest.verdict_files import (
+    MAX_COMPARE_FILES, read_unmet, read_verdict
+)
 
 # 比べる相手の名前 (ML-Found が書く文)
 BEFORE = "学習する前の状態"
@@ -924,3 +926,39 @@ def test_run_directory_is_read(tmp_path: Path) -> None:
     # 式ごとの値の表が無ければ, 今までどおり記録していない
     (folder / "terms.json").unlink()
     assert read_verdict(tmp_path).reason == NOT_RECORDED
+
+
+@pytest.mark.parametrize("worst, reason", [
+    (0.0, None), (5.0, "守る条件を満たしていません。")
+])
+def test_unmet_answer_is_told(
+    worst: float, reason: Optional[str], tmp_path: Path
+) -> None:
+    """
+    守る条件を破った実験は, 答えをそのまま使えない理由を返し, 守れた実験と式
+    ごとの値の表の無い実験は返さないことを確かめる関数
+
+    Parameters
+    ----------
+    worst: float
+        条件を最も大きく破った量
+    reason: Optional[str]
+        返る理由
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    assert read_unmet(tmp_path) is None
+    rows = [aim("利益", -10.0, -5.0),
+            condition("費用", worst ** 2, 1.0, worst)]
+    folder = tmp_path / "evaluations"
+    folder.mkdir()
+    (folder / "terms.json").write_text(json.dumps({
+        "name": "terms", "split": "test", "kind": "table", "rows": rows,
+        "total_rows": len(rows), "columns": list(rows[0]),
+        "better": {"value": "lower"}, "baseline": BEFORE
+    }), encoding="utf-8")
+    assert read_unmet(tmp_path) == reason
