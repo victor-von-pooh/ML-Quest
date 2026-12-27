@@ -154,6 +154,101 @@ def shaped_frame(
     return shaped
 
 
+def lead_params(dataset: Dataset) -> Optional[dict]:
+    """
+    データセットのレシピの, 正解を先へずらす手順の引数を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    params: Optional[dict]
+        lead の引数 (horizon, by, time, freq など. 無ければ None)
+    """
+    # 問題の設定ではなく, 書き出したデータセットの手順 (データの分析の段階で
+    # 期先を変えていることがある)
+    spec = next((spec for spec in dataset.recipe.get("steps") or []
+                 if spec["op"] == "lead"), None)
+    if spec is None:
+        return None
+    params = {key: value for key, value in spec.items()
+              if key not in ("op", "state")}
+
+    return params
+
+
+def lead_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
+    """
+    正解を先へずらす手順の手前まで, 元のデータに学習のときと同じ手順をかける
+    関数
+
+    行でずらす手順は並んだ行の次の値を正解にするので, 先に落とした行がある
+    と, 元のデータの次の行の値とは変わる
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット (正解を先へずらす手順があるもの)
+    frame: pd.DataFrame
+        元のデータ (表を整える手順があれば, shaped_frame で整えた表)
+
+    Returns
+    ----------
+    rows: pd.DataFrame
+        残った行の表 (行の名前は frame のまま)
+    """
+    # 目的の値の欠けた行は, 手順より前に除かれる (1〜N 期先の全ての列は元の
+    # データに無いので, 元の目的の列で見る)
+    names = [name for name in TARGETS if name in frame] or [TARGET]
+    rows = frame[frame[names].notna().all(axis=1)]
+    for spec in dataset.recipe["steps"]:
+        if spec["op"] == "lead":
+            break
+        if spec["op"] in SHAPE_STEPS:
+            continue
+        state = spec.get("state") or {}
+        params = {key: value for key, value in spec.items()
+                  if key not in ("op", "state")}
+        if "columns" in state:
+            params["columns"] = state["columns"]
+        rows = STEPS[spec["op"]].apply(rows, params, state)
+
+    return rows
+
+
+def led_values(
+    rows: pd.DataFrame, values: pd.Series, lead: dict
+) -> pd.Series:
+    """
+    元のデータの行ごとに, 正解と同じ期先の行の値を引く関数
+
+    Parameters
+    ----------
+    rows: pd.DataFrame
+        学習のときに先へずらした行の表 (lead_rows)
+    values: pd.Series
+        元のデータの行ごとの値
+    lead: dict
+        正解を先へずらす手順の引数 (lead_params)
+
+    Returns
+    ----------
+    led: pd.Series
+        行ごとの先の値 (values の行の順. 先の行が無い行と, 学習のときに
+        落とした行は欠損)
+    """
+    work = rows.assign(__value__=values.reindex(rows.index))
+    params = {**lead, "column": "__value__", "mode": "point"}
+    shifted = STEPS["lead"].apply(work, params, {})
+    led = pd.to_numeric(shifted["__value__"], errors="coerce")
+    led = led.reindex(values.index)
+
+    return led
+
+
 def row_keys(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     """
     行を見分ける値 (数にして丸めた値) の表を作る関数
@@ -257,10 +352,6 @@ BASELINE_LABEL = $label
 CURRENT = $current
 SERIES_BY = $series_by
 INTERVAL_SECONDS = $interval
-
-# 正解を先へずらす手順 (時系列の予測のレシピの lead の引数. 無ければ None).
-# 今のやり方は決める時点までに分かる値で, horizon 期先の値を答える
-LEAD = $lead
 
 # 1〜N 期先の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列
 # ごとに作る
@@ -517,7 +608,7 @@ def current_values(
     frame: pd.DataFrame
         元のデータ
     dataset: Dataset
-        分類とそろえるための引数 (使わない)
+        ML-EDA のデータセット (正解を先へずらす手順を読む)
 
     Returns
     ----------
@@ -527,23 +618,27 @@ def current_values(
     """
     # 正解の列が 1 つならその値. 1〜N 期先の全ては k 番目の列を k 期先と
     # して, まとめて予測する列はそれぞれの列で作る
+    lead = lead_params(dataset)
+    rows = frame if lead is None else lead_rows(dataset, frame)
     if not TARGETS:
-        values = column_current(frame, TARGET, LEAD)
+        values = column_current(frame, TARGET, lead, rows)
         return values
     if RANGE:
         values = pd.DataFrame({
-            name: column_current(frame, TARGET, {**LEAD, "horizon": shift})
-            for shift, name in enumerate(TARGETS, start=1)
+            name: column_current(
+                frame, TARGET, {**lead, "horizon": shift}, rows
+            ) for shift, name in enumerate(TARGETS, start=1)
         })
         return values
-    values = pd.DataFrame({name: column_current(frame, name, LEAD)
+    values = pd.DataFrame({name: column_current(frame, name, lead, rows)
                            for name in TARGETS})
 
     return values
 
 
 def column_current(
-    frame: pd.DataFrame, target: str, lead: Optional[dict]
+    frame: pd.DataFrame, target: str, lead: Optional[dict],
+    rows: pd.DataFrame
 ) -> pd.Series:
     """
     元のデータの行ごとに, 1 つの正解の列の今のやり方の値を作る関数
@@ -557,6 +652,8 @@ def column_current(
     lead: Optional[dict]
         正解を先へずらす手順の引数 (horizon はその列の何期先. 無ければ
         None)
+    rows: pd.DataFrame
+        学習のときに先へずらした行の表 (lead_rows)
 
     Returns
     ----------
@@ -565,7 +662,7 @@ def column_current(
     """
     # 列はそのまま. k 期前と平均は ML-EDA の過去の値の手順を時刻でずらす
     # 扱い (休みで日が飛んでも暦の k 期前. 系列ごと)
-    # 何期先の値を当てる場合 (LEAD), 行 t の答えは horizon 期先の時刻の
+    # 何期先の値を当てる場合 (lead), 行 t の答えは horizon 期先の時刻の
     # 値. 列は答えの時刻の行の値を引く. k 期前は, 答えの時刻の k 期前が
     # 決める時点 t より後なら, 決める時点の値をそのまま答える (k 期前が
     # まだ分からないため. k が horizon 以下なら t の値). 平均は決める時点
@@ -573,7 +670,7 @@ def column_current(
     if CURRENT["type"] == "column":
         values = pd.to_numeric(frame[CURRENT["column"]], errors="coerce")
         if lead:
-            values = led_values(frame, values, lead)
+            values = led_values(rows, values, lead)
         return values
     k = int(CURRENT["periods"])
     if lead and CURRENT["type"] == "lag":
@@ -595,39 +692,6 @@ def column_current(
     return values
 
 
-def led_values(
-    frame: pd.DataFrame, values: pd.Series, lead: dict
-) -> pd.Series:
-    """
-    元のデータの行ごとに, horizon 期先の時刻の行の値を引く関数
-
-    データセットのレシピの正解を先へずらす手順 (lead) と同じ引数でずらす
-    (先の行が無ければ欠損)
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        元のデータ
-    values: pd.Series
-        元のデータの行ごとの値
-    lead: dict
-        正解を先へずらす手順の引数 (horizon, by, time, freq)
-
-    Returns
-    ----------
-    led: pd.Series
-        行ごとの horizon 期先の値 (元のデータの行の順)
-    """
-    work = frame.copy()
-    work["__value__"] = values.to_numpy()
-    params = {**lead, "column": "__value__", "mode": "point"}
-    shifted = STEPS["lead"].apply(work, params, {})
-    led = shifted["__value__"].reindex(frame.index)
-    led = pd.to_numeric(led, errors="coerce")
-
-    return led
-
-
 def target_values(
     frame: pd.DataFrame, dataset: Dataset
 ) -> pd.Series | pd.DataFrame:
@@ -639,7 +703,7 @@ def target_values(
     frame: pd.DataFrame
         元のデータ
     dataset: Dataset
-        分類とそろえるための引数 (使わない)
+        ML-EDA のデータセット (正解を先へずらす手順を読む)
 
     Returns
     ----------
@@ -648,20 +712,19 @@ def target_values(
     """
     # 数の値 (何期先の値を当てる場合は, その期先の時刻の行の値. 1〜N 期先
     # の全ては k 番目の列が k 期先)
-    def led(name: str, lead: Optional[dict]) -> pd.Series:
-        values = pd.to_numeric(frame[name], errors="coerce")
-        return led_values(frame, values, lead) if lead else values
-
-    if not TARGETS:
-        values = led(TARGET, LEAD)
-        return values
-    if RANGE:
+    names = [TARGET] if RANGE else TARGETS or [TARGET]
+    values = frame[names].apply(pd.to_numeric, errors="coerce")
+    lead = lead_params(dataset)
+    if lead is not None:
+        rows = lead_rows(dataset, frame)
         values = pd.DataFrame({
-            name: led(TARGET, {**LEAD, "horizon": shift})
+            name: led_values(rows, values[TARGET], {**lead, "horizon": shift})
             for shift, name in enumerate(TARGETS, start=1)
+        } if RANGE else {
+            name: led_values(rows, values[name], lead) for name in names
         })
-        return values
-    values = pd.DataFrame({name: led(name, LEAD) for name in TARGETS})
+    if not TARGETS:
+        return values[TARGET]
 
     return values
 
@@ -733,6 +796,11 @@ def target_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     values = pd.Series(class_names(labels.tolist()), index=labels.index)
     values = values.map(index).reindex(frame.index).astype("float64")
 
+    # 正解を先へずらしたデータセットなら, その期先の行の値
+    lead = lead_params(dataset)
+    if lead is not None:
+        values = led_values(lead_rows(dataset, frame), values, lead)
+
     return values
 '''
 
@@ -783,7 +851,7 @@ def current_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     ----------
     values: pd.Series
         行動した行は当たりのクラス, しなかった行はもう 1 つのクラスの番号
-        (読めない行は欠損)
+        (読めない行は欠損. 先の値を当てるなら, その期先の行の値)
 
     Raises
     ----------
@@ -805,6 +873,11 @@ def current_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     values = pd.Series(float(1 - hit), index=frame.index).where(
         ~chosen, float(hit)
     ).where(known)
+
+    # 正解を先へずらしたデータセットなら, 正解の行 (その期先の行) の値
+    lead = lead_params(dataset)
+    if lead is not None:
+        values = led_values(lead_rows(dataset, frame), values, lead)
 
     return values
 
@@ -1181,7 +1254,6 @@ def baseline_code(
         current=python_value(active_value(problem, "action.current")),
         series_by=python_value(list(data["series_by"])),
         interval=python_value(get_value(problem, "data.interval_seconds")),
-        lead=python_value(lead_params(recipe_from(problem))),
         range=python_value(data.get("horizon_mode") == "range"
                            and not data.get("targets")),
         values=values, prefix=EVALUATION_PREFIX,
@@ -1260,30 +1332,6 @@ def target_names(data: dict) -> list[str]:
     names = []
 
     return names
-
-
-def lead_params(recipe: dict) -> Optional[dict]:
-    """
-    レシピの正解を先へずらす手順の引数を返す関数
-
-    Parameters
-    ----------
-    recipe: dict
-        recipe_from の結果 (recipe にレシピ)
-
-    Returns
-    ----------
-    params: Optional[dict]
-        lead の horizon, by, time, freq (無ければ None)
-    """
-    steps = (recipe.get("recipe") or {}).get("steps") or []
-    lead = next((step for step in steps if step.get("op") == "lead"), None)
-    if lead is None:
-        return None
-    params = {key: lead[key] for key in ("horizon", "by", "time", "freq")
-              if key in lead}
-
-    return params
 
 
 def reported_value(problem: dict) -> Optional[float]:
