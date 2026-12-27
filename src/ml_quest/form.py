@@ -248,6 +248,20 @@ GIVEN = "given"
 # 人によって揺れるという確認を出すため, 列やファイルと分けて残す)
 HUMAN_LABELS = {"target.source": ("human",)}
 
+# 正解か計算の結果をまねて学ぶ雛形の derived. モデルの学び方は, 残したいもの
+# が「1 件ごとの答え」のときと変わらず, 出力の使い方だけが違うもの.
+# 次は入れない. 1. 生成物と表現は, モデルの出力からは作れない. 2. 動き方は,
+# 1 件ごとの正しさでは良し悪しが分からない (前の行動で次の状況が変わる).
+# 3. 分かったことは, よく当たるモデルからでも, 因果や効果とは言えない. ほかの
+# 学び方の雛形 (異常の検知, 需要, 並び順, グループ, 効果, 値段, 強化学習,
+# 生成) は, 残したいものが変わると学ぶことも変わることがあるので, derived を
+# 持たない
+DERIVED = ("solution", "scene", "system", "foundation")
+
+# 観測の元になった状態を keeps で受ける雛形と, 状態を求めるのに使えない雛形の
+# derived
+DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
+
 # 学習の雛形ごとの, 使う部品の答えと, 組から決まる細かい答え. skeleton は
 # 雛形の型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
 # 形, clues は手がかりから正解の出どころ. kind は正解の種類 (問わない役割は
@@ -255,6 +269,8 @@ HUMAN_LABELS = {"target.source": ("human",)}
 # 答え (無い行もある). traits は雛形が受け持つ条件. needs は, 材料に無いと学習
 # できないもの (無い行もある). labels は, 選択肢の言葉が雛形の中身と違うとき
 # に, 代わりに画面に出す言葉 (問いの項目の名前と値から. 無い行もある).
+# derived は, 学習のコードが作るモデルを使って, 自分で求めるか用意すれば残せる
+# もの (keeps とは重ねない. 無い行もある. 上の DERIVED).
 # 1 つの雛形が, 組み合わせによって受けるものを変えるときは行を分ける.
 # 手元に残したいものの「モデル」は, どの雛形も学習したモデルを残すので, 表に
 # 書かずに全ての行で受ける (下の TEMPLATES)
@@ -265,21 +281,25 @@ ROWS = (
                 "series": "value", "distribution": "distribution",
                 "located": "position"},
      "clues": {"labels": "column", "simulation": "process"},
-     "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)},
-    # 先の値の予測は, 記録そのものが正解になる
+     "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
+     "traits": ("uncertainty",)},
+    # 先の値の予測は, 記録そのものが正解になる. 当てるのは記録の先の値なので,
+    # 記録の元になった状態 (雑音の無い信号など) を求めるのには使えない
     {"skeleton": "column", "role": "predict", "kind": "column",
      "keeps": ("answers",), "materials": ("series",),
      "shapes": {"value": "value", "series": "value",
                 "distribution": "distribution"},
      "clues": {"self": "column", "labels": "column"},
-     "answers": {}, "traits": ("uncertainty",)},
+     "answers": {}, "derived": DERIVED_BESIDE_SCENE,
+     "traits": ("uncertainty",)},
     # 学習のコードが読む中身のデータは 1 種類なので, 材料ごとに行を分ける
     *({"skeleton": "column", "role": "predict", "kind": "column",
        "keeps": ("answers",), "materials": (material,),
        "shapes": {"class": "class", "value": "value", "score": "value",
                   "distribution": "distribution", "located": "position"},
        "clues": {"labels": "column", "simulation": "process"},
-       "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)}
+       "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
+       "traits": ("uncertainty",)}
       for material in ("image", "text", "points")),
     # 音声の中の位置は時間の区間なので, 座標は受けない (下の segments の行)
     {"skeleton": "column", "role": "predict", "kind": "column",
@@ -287,7 +307,8 @@ ROWS = (
      "shapes": {"class": "class", "value": "value", "score": "value",
                 "distribution": "distribution"},
      "clues": {"labels": "column", "simulation": "process"},
-     "answers": {}, "also": HUMAN_LABELS, "traits": ("uncertainty",)},
+     "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
+     "traits": ("uncertainty",)},
     {"skeleton": "anomaly", "role": "predict", "kind": "anomaly",
      "keeps": ("answers",), "materials": ("table", "series", "events"),
      "shapes": {"score": "value"},
@@ -308,25 +329,26 @@ ROWS = (
      "keeps": ("answers", "scene"), "materials": ("image",),
      "shapes": {"dense": "region"},
      "clues": {"labels": "files", "simulation": "process"},
-     "answers": {}, "also": HUMAN_LABELS, "traits": ()},
+     "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED_BESIDE_SCENE,
+     "traits": ()},
     {"skeleton": "items", "role": "predict", "kind": "point_cloud",
      "keeps": ("answers", "scene", "work"), "materials": ("image",),
      "shapes": {"three_d": "shape"},
      "clues": {"labels": "files", "simulation": "process"},
-     "answers": {}, "traits": ()},
+     "answers": {}, "derived": DERIVED_BESIDE_SCENE, "traits": ()},
     *({"skeleton": "assembly", "role": "predict", "kind": "text",
        "keeps": ("answers", "work"), "materials": (material, "table"),
        "shapes": {"text": "text"}, "clues": {"labels": "column"},
-       "answers": {}, "also": HUMAN_LABELS, "traits": ()}
+       "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED, "traits": ()}
       for material in ("text", "wave", "image")),
     {"skeleton": "assembly", "role": "predict", "kind": "segments",
      "keeps": ("answers",), "materials": ("wave",),
      "shapes": {"located": "segments"}, "clues": {"labels": "column"},
-     "answers": {}, "also": HUMAN_LABELS, "traits": ()},
+     "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED, "traits": ()},
     {"skeleton": "assembly", "role": "predict", "kind": "audio",
      "keeps": ("answers", "scene", "work"), "materials": ("wave",),
      "shapes": {"series": "audio"}, "clues": {"labels": "column"},
-     "answers": {}, "traits": ()},
+     "answers": {}, "derived": DERIVED_BESIDE_SCENE, "traits": ()},
     # 決まった形の数値の配列から, 正解の配列を当てる. 計算の結果をまねる
     # 代理モデルは「後の開発で使うもの」でも選ぶ. 正解が 1 つに決まらない
     # 生成物は受けない (差の 2 乗で学ぶと, ありえる答えの平均になるため).
@@ -338,7 +360,7 @@ ROWS = (
        "shapes": {"map": "array", "field": "array", "image": "array",
                   "series": "array"},
        "clues": {"labels": "files", "simulation": "process"},
-       "answers": {}, "traits": ()}
+       "answers": {}, "derived": ("solution", "system"), "traits": ()}
       for material in ("field", "signal")),
     # 生成の雛形はノイズから作り, 使うときに受け取る材料は無い. 画像を受け
     # 取って別の画像にする課題に, 黙って選ばれないように空にする
@@ -396,6 +418,13 @@ ROWS = (
 
 # 「モデル」を足した, 雛形の表
 TEMPLATES = tuple({**row, "keeps": (*row["keeps"], "model")} for row in ROWS)
+
+# derived も手元に残したいものとして受ける, 雛形の表 (残したいものまで合う
+# 雛形が無いときだけ使う. with_derived)
+WIDER_TEMPLATES = tuple(
+    {**row, "keeps": (*row["keeps"], *row["derived"])} for row in TEMPLATES
+    if row.get("derived")
+)
 
 # 役割だけがある問題 (部品の問いより前に答えた問題) の, 手元に残したいもの
 ROLE_KEEPS = {"predict": "answers", "generate": "work", "rank": "answers",
@@ -700,6 +729,64 @@ def distance(template: dict, answers: dict) -> tuple[int, int, int, int]:
     return cost
 
 
+def with_derived(
+    answers: dict, rows: Sequence[dict], wider: Sequence[dict]
+) -> list[dict]:
+    """
+    残したいものだけが違う雛形も使えるようにした, 雛形の表を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+    rows: Sequence[dict]
+        雛形の行
+    wider: Sequence[dict]
+        derived も残したいものとして受ける行 (WIDER_TEMPLATES か, それを
+        分けたもの)
+
+    Returns
+    ----------
+    table: list[dict]
+        wider のうち答えの全てに合う行と, rows の並び. 残したいものまで合う
+        雛形が rows にあれば, rows だけ (そちらを使うため)
+    """
+    # derived を選んでいない課題 (ふつうの予測など) では, 判定を増やさない
+    kept = set(known_values("keeps", answers.get("keeps")))
+    fits = [row for row in wider
+            if kept & set(row["derived"]) and is_exact(row, answers)]
+    if fits and any(is_exact(row, answers) for row in rows):
+        fits = []
+    table = [*fits, *rows]
+
+    return table
+
+
+def derived_values(template: dict, answers: dict) -> list[str]:
+    """
+    手元に残したいもののうち, 雛形が作るモデルを使って自分で求めるものを
+    返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    values: list[str]
+        値の並び (derived を残したいものとして受ける行 (WIDER_TEMPLATES) で
+        なければ空)
+    """
+    values = [value for value
+              in matched_values(template, "keeps", answers.get("keeps"))
+              if value in template.get("derived", ())]
+
+    return values
+
+
 def near_templates(answers: dict) -> list[dict]:
     """
     部品の答えに近い雛形を返す関数
@@ -713,10 +800,12 @@ def near_templates(answers: dict) -> list[dict]:
     ----------
     templates: list[dict]
         学習のコードの始点にできる雛形の行の並び (TEMPLATES の順. 何も答えて
-        いなければ全て)
+        いなければ全て. 残したいものだけが違う雛形が使えるときは, それを
+        先頭に足す. with_derived)
     """
     # 使わない答えのある雛形も含む
-    templates = [template for template in TEMPLATES
+    table = with_derived(answers, TEMPLATES, WIDER_TEMPLATES)
+    templates = [template for template in table
                  if is_near(template, answers)]
 
     return templates
@@ -757,11 +846,14 @@ def exact_templates(answers: dict) -> list[dict]:
     Returns
     ----------
     templates: list[dict]
-        雛形の行の並び (TEMPLATES の順. 何も答えていなければ全て). 要るもの
-        が答えに無い雛形は, 学習できないので入れない
+        雛形の行の並び (TEMPLATES の順. 何も答えていなければ全て). 残したい
+        ものまで合う雛形が無ければ, 残したいものだけが違う雛形
+        (WIDER_TEMPLATES の行). 要るものが答えに無い雛形は, 学習できないので
+        入れない
     """
     # 使わない答えも足りないものも無い雛形だけ
-    templates = [template for template in TEMPLATES
+    table = with_derived(answers, TEMPLATES, WIDER_TEMPLATES)
+    templates = [template for template in table
                  if is_exact(template, answers)]
 
     return templates

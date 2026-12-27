@@ -1,7 +1,9 @@
 import copy
 from typing import Any, Optional
 
-from ml_quest.form import AXES, TEMPLATES, matched_values, own_words
+from ml_quest.form import (
+    AXES, TEMPLATES, WIDER_TEMPLATES, matched_values, own_words
+)
 from ml_quest.parts import part_index, part_problem, parts_of
 from ml_quest.problem import (
     KEEPS_KEY, PART_TYPE, answer, form_allows, get_value, upgrade_problem
@@ -248,7 +250,7 @@ def without_unfit_keeps(problem: dict, index: int, item: dict) -> dict:
         return problem
 
     # 型の役割と正解の種類の雛形
-    rows = [row for row in TEMPLATES
+    rows = [row for row in (*TEMPLATES, *WIDER_TEMPLATES)
             if row["role"] == item["answers"].get("role")
             and row["kind"] == item["answers"].get("target.kind")]
     if not keeps or any(matched_values(row, "keeps", keeps) for row in rows):
