@@ -100,14 +100,17 @@ UNREAD = {
 
 # 決まった書き方の文として学ぶ形 (form.py の WRITTEN_SHAPES) ごとの, 書き方の
 # 例と, 学習の結果からは分からないこと. 学習の結果は正解の文との文字の違いで
-# 数えるので, 数字が 1 文字だけ違い, 穴の位置がずれた図面も良い値になる
+# 数えるので, 数字が 1 文字だけ違い, 穴の位置がずれた図面も良い値になる.
+# 2 つ以上の形を並べても, 何が動くのかが分かるように, 主語を省かない
 WRITTEN_FORMS = {
-    "drawing": ("SVG や CAD のプログラム", "図面として開けるか、寸法が合うか"),
-    "program": ("Python のコードや LaTeX の式", "動くか、答えが合うか"),
-    "graph": ("頂点と辺を並べた JSON", "JSON として読めるか、つながりが"
-              "合うか"),
-    "plan": ("行うことを順に並べた箇条書きや JSON", "実行できるか、制約を守る"
-             "か"),
+    "drawing": ("SVG や CAD のプログラムのような",
+                "図面として開けるか、寸法が合うか"),
+    "program": ("Python のコードや LaTeX の式のような",
+                "プログラムが動くか、式の答えが合うか"),
+    "graph": ("頂点と辺を並べた JSON のような",
+              "JSON として読めるか、つながりが合うか"),
+    "plan": ("行うことを順に並べた箇条書きや JSON のような",
+             "手順を実行できるか、制約を守るか"),
 }
 
 # 残したいもののうち, 学習のコードが作るモデルを使って自分で求めるもの (雛形の
@@ -1149,7 +1152,9 @@ def derived_sentences(answers: dict, rows: list[dict]) -> list[str]:
     return sentences
 
 
-def written_sentences(shapes: list[str], rows: list[dict]) -> list[str]:
+def written_sentences(
+    shapes: list[str], rows: list[dict], clues: Optional[list[str]] = None
+) -> list[str]:
     """
     図面やプログラムなどを文として学ぶときの, 正解の用意のしかたと, 学習の
     結果からは分からないことの文を作る関数
@@ -1160,6 +1165,9 @@ def written_sentences(shapes: list[str], rows: list[dict]) -> list[str]:
         出すものの形の値の並び
     rows: list[dict]
         候補の雛形の行
+    clues: Optional[list[str]] = None
+        手がかりの値の並び. 正解 (labels) が無ければ, 正解の文が要ることを
+        先に伝える (None なら見ない)
 
     Returns
     ----------
@@ -1173,8 +1181,8 @@ def written_sentences(shapes: list[str], rows: list[dict]) -> list[str]:
 
     # 形ごとの書き方の例と, 出てきた文で確認すること
     forms = "".join(
-        f"「{name}」は、{WRITTEN_FORMS[shape][0]}のような、決まった書き方の"
-        "文として学びます。"
+        f"「{name}」は、{WRITTEN_FORMS[shape][0]}、決まった書き方の文として"
+        "学びます。"
         for shape, name in zip(written, answer_names("shapes", written))
     )
     checks = "、".join(WRITTEN_FORMS[shape][1] for shape in written)
@@ -1183,6 +1191,8 @@ def written_sentences(shapes: list[str], rows: list[dict]) -> list[str]:
         "学習の結果に出るのは、正解の文との文字や単語の違いです。"
         f"{checks}は、出てきた文で別に確認してください。",
     ]
+    if clues is not None and "labels" not in clues:
+        sentences.insert(0, "この雛形で始めるなら、正解の文が要ります。")
 
     return sentences
 
@@ -1364,7 +1374,8 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
     if own:
         sentences.append(own_sentence(own))
     sentences += written_sentences(
-        known_values("shapes", answers.get("shapes")), rows
+        known_values("shapes", answers.get("shapes")), rows,
+        known_values("clues", answers["clues"])
     )
     sentences += limit_sentences(rows)
 

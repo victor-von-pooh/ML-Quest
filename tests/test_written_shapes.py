@@ -11,6 +11,7 @@
 import json
 from pathlib import Path
 import sys
+from typing import Callable
 
 import pytest
 import yaml
@@ -27,6 +28,9 @@ from ml_quest.support import WRITTEN_FORMS, form_support
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_based_skeleton import run_train  # noqa: E402
 from test_form import shaped_problem  # noqa: E402
+from test_text_assembly import (  # noqa: E402
+    save_tiny_whisper, write_speech
+)
 
 # 正解の列と, 寸法の文の列の名前
 PROGRAM = "program"
@@ -36,15 +40,24 @@ REQUEST = "request"
 # 件数
 ROWS = 24
 
-# 文から文を出すときに下書きに書く, 改行を保つ既製のモデル
+# 文から文を出すときに下書きに書く, 改行を保つ既製のモデルと, 元の文が日本語の
+# ときに勧めるモデル
 WRITER = "facebook/bart-base"
+MULTILINGUAL = "google/byt5-small"
+
+# 部品の寸法の文の書き方 (幅, 奥行き, 穴の直径)
+ENGLISH = "plate {} x {} x 5 mm, center hole {} mm"
+JAPANESE = "幅 {}、奥行き {}、厚さ 5 の板。中央に直径 {} の穴"
+
+# 話した言葉を書くときには選ばないように, 既製の Whisper が決めている記号
+SYMBOLS = '"#()*+/:;<=>@[\\]^_`{|}~'
 
 # 学習に要るライブラリ
 TRAINING = ("torch", "transformers", "tokenizers", "ml_eda", "ml_found",
             "ml_inference", "ml_modelcontrol")
 
 
-def write_parts(root: Path) -> Path:
+def write_parts(root: Path, request: str = ENGLISH) -> Path:
     """
     部品の寸法の文と, その形を作る CAD のプログラムを並べた表を書く関数
 
@@ -52,6 +65,8 @@ def write_parts(root: Path) -> Path:
     ----------
     root: Path
         書く場所
+    request: str = ENGLISH
+        寸法の文の書き方 (幅, 奥行き, 穴の直径を入れる)
 
     Returns
     ----------
@@ -63,7 +78,7 @@ def write_parts(root: Path) -> Path:
     for number in range(ROWS):
         width, depth, hole = 20 + number, 10 + number % 7, 2 + number % 4
         rows.append({
-            REQUEST: f"plate {width} x {depth} x 5 mm, center hole {hole} mm",
+            REQUEST: request.format(width, depth, hole),
             PROGRAM: f"r = Workplane('XY').box({width}, {depth}, 5)\n"
                      f"r = r.faces('>Z').workplane().hole({hole})",
         })
@@ -178,9 +193,21 @@ def test_written_shape_is_ready(shape: str, material: str) -> None:
     support = form_support(problem)
     assert support["status"] == "ready"
     forms, checks = WRITTEN_FORMS[shape]
-    assert (f"は、{forms}のような、決まった書き方の文として学びます。正解の"
-            "列には、その文を入れておいてください。") in support["text"]
+    assert (f"は、{forms}、決まった書き方の文として学びます。正解の列には、"
+            "その文を入れておいてください。") in support["text"]
     assert f"{checks}は、出てきた文で別に確認してください。" in support["text"]
+    assert "正解の文が要ります" not in support["text"]
+
+
+def test_checks_name_what_is_checked() -> None:
+    """
+    図面とプログラムを一緒に選んでも, 動くか, 答えが合うかを確認するのが図面
+    だとは読めない
+    """
+    problem = answer(shaped_problem("work", "text", None, "labels"),
+                     f"{PART}.shapes", ["drawing", "program"])
+    assert ("図面として開けるか、寸法が合うか、プログラムが動くか、式の答えが"
+            "合うかは、出てきた文で") in form_support(problem)["text"]
 
 
 def test_sentences_explain_drawing() -> None:
@@ -222,12 +249,14 @@ def test_plain_text_is_not_told_about_forms() -> None:
 def test_checker_alone_is_not_ready() -> None:
     """
     正解の文が無く, 検査の合否だけで学ぶ課題には, 使えると言わない. 正解の文
-    から始める道と, 正解の用意のしかたは伝える
+    から始める道と, 正解の用意のしかたは伝える. 正解の文が要ることを先に言う
     """
     support = form_support(shaped_problem("work", "text", "program",
                                           "teacher"))
     assert support["status"] == "partial"
-    assert "決まった書き方の文として学びます" in support["text"]
+    assert ("この雛形で始めるなら、正解の文が要ります。「プログラムや数式」"
+            "は、Python のコードや LaTeX の式のような、決まった書き方の文と"
+            "して学びます。") in support["text"]
 
 
 def test_policy_plan_keeps_its_template() -> None:
@@ -244,7 +273,8 @@ def test_policy_plan_keeps_its_template() -> None:
 def test_cad_program_project(tmp_path: Path) -> None:
     """
     寸法の文から CAD のプログラムを書く課題が, 問いに答えるだけで書き出せる.
-    レシピの下書きは, 改行を保つ既製のモデルを元の文と正解の文の両方に書く
+    レシピの下書きは, 改行を保つ既製のモデルを元の文と正解の文の両方に書き,
+    元の文が日本語のときのモデルと, 改行が消えるモデルがあることも伝える
     """
     problem = written_problem(tmp_path, write_parts(tmp_path), PROGRAM,
                               "work", "text", "program", "labels")
@@ -260,12 +290,38 @@ def test_cad_program_project(tmp_path: Path) -> None:
                                        "model": WRITER, "length": 128}]
     assert any(note.startswith(f"正解の文は {WRITER} の tokenizer")
                for note in start["notes"])
-    assert any("改行や字下げも元のまま書けます" in note
-               for note in start["notes"])
+    note = next(note for note in start["notes"]
+                if note.startswith(f"{WRITER} は英語で学んだモデル"))
+    assert f"モデルを {MULTILINGUAL} に替えてください" in note
+    assert "並びの長さを超えた文は後ろが切れるので、長さも増やして" in note
+    assert "日本語の T5 は、改行や字下げを空白に変える" in note
+
+    # README も, 勧める例の翻訳のモデルのまま使わせない
     project = tmp_path / "project"
     make_project(problem, project)
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert f"の `model` を `{WRITER}` にする" in readme
+    assert f"元の文が日本語なら `{MULTILINGUAL}` にし" in readme
+    assert "例の `model_name` は, 正解の文の手順の `model` と同じ" in readme
     compile((project / "train.py").read_text(encoding="utf-8"), "train.py",
             "exec")
+
+
+def test_plain_text_keeps_example_model(tmp_path: Path) -> None:
+    """
+    文章を出す課題では, 今まで通り, 勧める例のモデルのまま下書きを作り, 改行を
+    保つモデルの話を出さない
+    """
+    problem = written_problem(tmp_path, write_parts(tmp_path), PROGRAM,
+                              "work", "text", "text", "labels")
+    start = recipe_from(problem)
+    names = {step["model"] for key in ("item_steps", "target_steps")
+             for step in start["recipe"][key]}
+    assert names == {"Helsinki-NLP/opus-mt-ja-en"}
+    make_project(problem, tmp_path / "project")
+    readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
+    for text in (readme, "".join(start["notes"])):
+        assert WRITER not in text and MULTILINGUAL not in text
 
 
 def test_svg_project_uses_same_code(tmp_path: Path) -> None:
@@ -345,14 +401,50 @@ def save_tiny_writer(root: Path, transformers: object) -> Path:
     return path
 
 
+def save_tiny_multilingual(root: Path, transformers: object) -> Path:
+    """
+    小さな T5 と, 文字を UTF-8 のバイトに分ける ByT5 の tokenizer を保存する
+    関数 (元の文が日本語のときに勧めるモデルの代わり)
+
+    Parameters
+    ----------
+    root: Path
+        保存する場所
+    transformers: object
+        transformers のモジュール
+
+    Returns
+    ----------
+    path: Path
+        保存したディレクトリ (モデルの名前に使う)
+    """
+    # ByT5 の tokenizer は語彙のファイルを持たない. 生成の始まりは詰め物の 0
+    path = root / "tiny-multilingual"
+    module: object = transformers
+    tokenizer = module.ByT5Tokenizer()  # type: ignore
+    tokenizer.save_pretrained(path)
+    torch = pytest.importorskip("torch")
+    torch.manual_seed(0)
+    module.T5ForConditionalGeneration(module.T5Config(  # type: ignore
+        vocab_size=len(tokenizer), d_model=16, d_kv=8, d_ff=32, num_layers=1,
+        num_heads=2, pad_token_id=0, eos_token_id=1, decoder_start_token_id=0
+    )).save_pretrained(path)
+
+    return path
+
+
+@pytest.mark.parametrize("save, request_text", [
+    (save_tiny_writer, ENGLISH), (save_tiny_multilingual, JAPANESE)
+])
 def test_cad_program_trains(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, save: Callable,
+    request_text: str
 ) -> None:
     """
     寸法の文から CAD のプログラムを書く課題を, 小さな BART で 2 エポック
-    微調整し, 判定の表と推論パッケージまで通す. プログラムの改行が, 学習の
-    後に比べる正解の文にも残る (ライブラリが無ければ飛ばす. ネットワークを
-    使わない)
+    微調整し, 判定の表と推論パッケージまで通す. 日本語の寸法の文なら, 勧める
+    ByT5 の代わりの小さな T5 で通す. プログラムの改行が, 学習の後に比べる
+    正解の文にも残る (ライブラリが無ければ飛ばす. ネットワークを使わない)
     """
     for name in TRAINING:
         pytest.importorskip(name)
@@ -360,11 +452,11 @@ def test_cad_program_trains(
     eda = pytest.importorskip("ml_eda")
     modelcontrol = pytest.importorskip("ml_modelcontrol")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    saved = str(save_tiny_writer(tmp_path, transformers))
+    saved = str(save(tmp_path, transformers))
 
     # 問題の設定とデータの分析の段階 (下書きのモデルを手元のものに替える)
-    problem = written_problem(tmp_path, write_parts(tmp_path), PROGRAM,
-                              "work", "text", "program", "labels")
+    problem = written_problem(tmp_path, write_parts(tmp_path, request_text),
+                              PROGRAM, "work", "text", "program", "labels")
     project = tmp_path / "project"
     make_project(problem, project)
     start = recipe_from(problem)
@@ -395,3 +487,70 @@ def test_cad_program_trains(
     bundle = yaml.safe_load((run / "inference/inference.yaml")
                             .read_text(encoding="utf-8"))
     assert bundle["output"]["form"] == "text"
+
+
+def test_symbols_are_written_from_speech(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    音声からプログラムを書く課題では, 既製の Whisper が選ばないかっこや引用符
+    も, 学習用の正解に出てくれば書ける. 小さな Whisper に同じ記号を選ばせない
+    設定を書き, 2 つの音から 2 つの行を書けるまで学んで, テスト用の CER と
+    推論の文で確かめる (ライブラリが無ければ飛ばす. ネットワークを使わない)
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    transformers = pytest.importorskip("transformers")
+    eda = pytest.importorskip("ml_eda")
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    inference = pytest.importorskip("ml_inference")
+    convert = pytest.importorskip("transformers.convert_slow_tokenizer")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+
+    # 選ばない番号に, 本物と同じ記号を足した Whisper
+    saved = save_tiny_whisper(tmp_path, transformers)
+    chars = list(convert.bytes_to_unicode().values())
+    symbols = [chars.index(symbol) for symbol in SYMBOLS]
+    for name in ("config.json", "generation_config.json"):
+        settings = json.loads((saved / name).read_text(encoding="utf-8"))
+        settings["suppress_tokens"] = [*symbols, 260]
+        (saved / name).write_text(json.dumps(settings), encoding="utf-8")
+
+    # 高い音と低い音に, かっこと引用符のあるプログラムを付けたデータ
+    folder = write_speech(tmp_path)
+    table = folder / "metadata.csv"
+    lines = [line.rsplit(",", 1) for line in table.read_text(
+        encoding="utf-8"
+    ).splitlines()[1:]]
+    codes = {"low": "go(1)", "high": "x = [2]"}
+    table.write_text("file_name,program\n" + "".join(
+        f"{name},{codes[word]}\n" for name, word in lines
+    ), encoding="utf-8")
+    problem = written_problem(tmp_path, folder, PROGRAM, "work", "wave",
+                              "program", "labels")
+    project = tmp_path / "project"
+    make_project(problem, project)
+    start = recipe_from(problem)
+    recipe, load = start["recipe"], start["load"]
+    recipe["item_steps"][-1].update(model=str(saved))
+    recipe["target_steps"][-1].update(model=str(saved), length=16)
+    recipe["split"].update(valid=0.25, test=0.25)
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    place = Path(record_project(problem, project)["project"]["dataset"])
+    eda.export_dataset(data, recipe, place)
+    spec = modelcontrol.load_example("pretrained_speech_to_text")
+    spec["nodes"]["whisper"]["params"]["model_name"] = str(saved)
+    spec["inputs"]["input_features"]["shape"] = [2, 8, 100]
+    (project / "models").mkdir(parents=True, exist_ok=True)
+    modelcontrol.dump_spec(spec, project / "models/model.yaml")
+
+    # 2 つの行を覚えるまで学習
+    done = run_train(project, "trainer.epochs=150",
+                     "optimizer.params.lr=0.01")
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert "テスト用の CER: 0.0000" in log, log[-2000:]
+    texts = inference.predict(run / "inference", folder)["prediction"]
+    assert set(texts) == set(codes.values())
