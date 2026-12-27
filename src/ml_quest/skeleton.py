@@ -55,6 +55,9 @@ from ml_quest.items_skeleton import (
     items_script, origin_lines
 )
 from ml_quest.loaders import add_train_loader
+from ml_quest.materials import (
+    REFUSED, added_materials, input_lines, material_lines, several_materials
+)
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.policy_skeleton import (
     POLICY_LIBRARIES, POLICY_MODEL, policy_config, policy_copy_script,
@@ -6144,6 +6147,10 @@ def training_script(
     script += tail
     script = add_train_loader(script)
 
+    # 1 件に材料が 2 つ以上あるときだけ, 材料の組を受け取る形に書き換える
+    if added_materials(problem):
+        script = several_materials(script, FEED)
+
     return script
 
 
@@ -6642,6 +6649,7 @@ def project_readme(
         "    - "
         + content_text(CONTENT_DATA, BASED_CONTENT_DATA, kind, problem)
     ]
+    lines += material_lines(problem)
     outputs = ("クラスの数 (softmax を付けない値)"
                if stages["model"]["outputs"] is None else "1")
     if is_column_distribution(problem):
@@ -6675,10 +6683,13 @@ def project_readme(
     else:
         compare = f"今のやり方とは比べない ({reason}ため)"
     lines += [
-        "2. **モデルの作成・選定**: 入力 1 つと出力 1 つの"
-        "モデルを組み, `models/model.yaml` に置く. "
+        "2. **モデルの作成・選定**: "
+        + ("材料ごとの入力と出力 1 つの" if added_materials(problem)
+           else "入力 1 つと出力 1 つの")
+        + "モデルを組み, `models/model.yaml` に置く. "
         + content_text(CONTENT_INPUTS, BASED_CONTENT_INPUTS, kind, problem)
         + f". 出力の大きさは {outputs}. 回帰の目的の値は train.py が標準化する",
+        *input_lines(problem),
         *based_lines(problem),
         "3. **学習・評価** (ML-Found): `python train.py` "
         "(`python train.py trainer.epochs=10` のように「項目=値」で上書き"
@@ -8225,7 +8236,16 @@ def project_files(
     files: dict
         README.md, configs/default/train.yaml, train.py の中身 (方策は
         model.py と env.py も)
+
+    Raises
+    ----------
+    ValueError
+        値やクラスを当てない問題のレシピに, 材料を足している場合
     """
+    # 材料を 2 つ以上使えるのは, 値かクラスを当てる雛形だけ
+    if added_materials(problem) and skeleton_type(problem) != "column":
+        raise ValueError(REFUSED)
+
     # 部品の組 (骨と部品が雛形の決まりを読むので, 読み込みは使うときに)
     if skeleton_type(problem) == "assembly":
         from ml_quest.assembly import assembly_files
