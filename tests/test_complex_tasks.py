@@ -21,7 +21,8 @@ import yaml
 from ml_quest import (
     answer, apply_recipe, array_model_example, attach_data, check,
     check_model_contract, handoff, inspect_data, make_project, new_problem,
-    project_error, questions, recipe_from, record_project
+    project_error, questions, recipe_from, record_project, reread_data,
+    stale_reading
 )
 from ml_quest.data import (
     MIN_ARRAY_SIZE, array_example_gap, complex_model_hint
@@ -39,6 +40,7 @@ from test_array_assembly import (  # noqa: E402
 from test_array_values import value_problem, write_values  # noqa: E402
 from test_assembly import load_script  # noqa: E402
 from test_based_skeleton import run_train  # noqa: E402
+from test_reread import answered, settings  # noqa: E402
 
 # 学習に要るライブラリ
 TRAINING = ("torch", "ml_eda", "ml_found", "ml_inference", "ml_modelcontrol")
@@ -378,6 +380,42 @@ def test_complex_trains(tmp_path: Path, case: str) -> None:
               "hologram": {MEAN_RIVAL, FLAT_RIVAL},
               "height": {MEAN_RIVAL, FLAT_RIVAL, MAGNITUDE_RIVAL}}[case]
     assert {row["trivial_name"] for row in measured} == rivals
+
+
+@pytest.mark.parametrize("case", ["height", "direction"])
+def test_complex_data_can_come_first(tmp_path: Path, case: str) -> None:
+    """
+    複素数の波を入れてから問いに答えても, 読み直すと, 答えてから入れたのと同じ
+    問題の設定と気付きになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        TRAINED_CASES の名前 (正解が配列の課題と, 表の列の課題)
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    _, material, shape, column, _, _ = TRAINED_CASES[case]
+    answers = {"keeps": ["answers"], "materials": [material],
+               "shapes": [shape], "clues": ["labels"]}
+    if column is None:
+        answers.update({"target.kind": "array", "output": "array"})
+    start = answer(new_problem("試し"), "ml.use", True)
+    source = write_waves(tmp_path / "waves.npz", case)
+    later = attach_data(answered(start, answers), source)
+    early = answered(attach_data(start, source), answers)
+    assert stale_reading(early) != []
+    again = reread_data(early)
+    assert settings(again) == settings(later)
+    assert stale_reading(again) == []
+    told = [inspect_data(problem)["findings"] for problem in (again, later)]
+    assert told[0] == told[1]
+    assert any("複素数" in item["message"] for item in told[0])
 
 
 @pytest.mark.parametrize("case", TRAINED_CASES)
