@@ -443,6 +443,37 @@ def test_unused_arrays_are_not_called_answers(
     assert project_error(many) is None
 
 
+def test_folder_arrays_are_swapped_by_name(tmp_path: Path) -> None:
+    """
+    入力と正解のフォルダに分けたデータで値を当てるときは, 効かない読み込み
+    の設定でなく, フォルダの名前の変え方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    np = pytest.importorskip("numpy")
+    problem = value_problem(write_values(tmp_path / "fields.npz"))
+    for name in ("inputs", "targets"):
+        folder = tmp_path / "pairs" / name
+        folder.mkdir(parents=True)
+        for index in range(30):
+            np.save(folder / f"{index:03d}.npy",
+                    np.full((16, 16), index, dtype="float32"))
+
+    found = inspect_data(attach_data(problem, str(tmp_path / "pairs")))
+    told = [item["message"] for item in found["findings"]
+            if "は使いません" in item["message"]]
+    assert len(told) == 1
+    assert "名前を inputs に変えて" in told[0]
+    assert "入力の配列」で選び直して" not in told[0]
+
+
 @pytest.mark.parametrize(("shape", "example", "reason"), [
     ((16, 16), "field_to_value_2d", None),
     ((1, 3, 16), None, "入力の空間 (3 × 16) に、長さが 4 より短い軸があるので、"),

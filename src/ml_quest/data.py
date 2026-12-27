@@ -1885,9 +1885,9 @@ def value_array_findings(data: Any, ready: bool) -> list[dict]:
         found.append(finding(
             "warning", "data.source",
             "目的変数に選べる列がありません。1 件に 1 つの値かクラスを、入力と"
-            "同じ順に並べた 1 次元の配列にして、.npz に足してください。フォルダ"
-            "のデータなら、metadata.csv に列を足してください。足した後に、"
-            "データを入れ直してください"
+            "同じ順に並べた 1 次元の配列にして、入力の配列と一緒に .npz に保存"
+            "してください。フォルダのデータなら、metadata.csv に列を足してくだ"
+            "さい。その後に、データを入れ直してください"
         ))
 
     # 組になる配列と, 使っていない残りの配列 (left は入力より軸の多いもので,
@@ -1903,12 +1903,18 @@ def value_array_findings(data: Any, ready: bool) -> list[dict]:
         if name and name not in (choice.get("held") or [])
     ]
     if unused:
+        # フォルダのデータの入力は名前で決まり, 読み込みの設定では替わらない
+        swap = (
+            "そのフォルダの名前を inputs に変えて、データを入れ直してください"
+            if choice.get("form") == "folder" else
+            "読み込みの設定の「入力の配列」で選び直してください"
+        )
         found.append(finding(
             "warning" if left else "info", "data.source",
             f"入力に使う配列は {arrays['input']['name']} だけで、"
             f"{'、'.join(unused)} は使いません。一緒に入力にするなら、チャンネル"
             "として重ねて 1 つの配列にしてください。別の配列を入力にするなら、"
-            "読み込みの設定の「入力の配列」で選び直してください"
+            f"{swap}"
         ))
 
     return found
