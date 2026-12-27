@@ -831,13 +831,16 @@ def test_untested_current_is_not_a_win() -> None:
         assert found.chance is None and found.p_value is None
         assert found.text.endswith(
             "今のやり方とは比べていません。目的変数を元に戻せません。"
-            "書き出し直してください。"
+            "書き出し直してください。比べるまでは、今のやり方より良いとは"
+            "言えません。"
         )
     lost = verdict_of([evaluation("decision_test", [
         dict(ALWAYS_CARRY, better="higher")
     ]), untested])
     assert lost.level == "bad"
     assert lost.title == "いつも同じ行動をとる場合を明らかに下回りました"
+    assert lost.text is not None
+    assert lost.text.endswith("書き出し直してください。")
 
 
 def test_part_of_rows_in_former_tables() -> None:

@@ -190,6 +190,10 @@ UNTESTED_RIVALS = ("その相手", "データの上の決まりで書いた相�
 # 答えていないときに, 理由の前に足す文
 UNTESTED_CURRENT = "今のやり方とは比べていません。"
 
+# 今のやり方の値があるのに比べられず, 残りの相手を上回っていても黄にした
+# ときに, 最後に足す訳 (「損が小さくなります」と見出しが食い違って見えるため)
+UNTESTED_UNCLEAR = "比べるまでは、今のやり方より良いとは言えません。"
+
 # 比べた行が評価の行の全部でないときに, 判定の文に足す文. 損得を数えた行
 # (損得の列の値が無い行があるとき) と, 今のやり方と比べた行の, 行の数と,
 # どんな行を除いたか. 言わないと, 結論だけを読む人が, 全ての行で比べたと思う
@@ -1701,7 +1705,8 @@ def with_untested(
         文に untested_note を足し, 見出しが TITLES のままなら titles の
         見出しにした判定. 今のやり方の値があるのに学習のときに比べられ
         なかったなら (次にすること next がある), 残りの相手を上回っていても
-        黄にする. 評価が無いか, 判定できなければそのまま
+        黄にし, 訳 (UNTESTED_UNCLEAR) を足す. 評価が無いか, 判定できなければ
+        そのまま
     """
     evaluation = by_name.get(UNTESTED_EVALUATION)
     note = untested_note(evaluation, split, compared)
@@ -1709,8 +1714,9 @@ def with_untested(
     if note and verdict.level != "unknown" and verdict.text:
         added = replace(verdict, text=with_note(verdict.text, note))
         if added.level == "good" and text_of(evaluation.rows[0], "next"):
+            text = with_note(verdict.text, note + UNTESTED_UNCLEAR)
             added = replace(added, level="unclear", title=TITLES["unclear"],
-                            chance=None, p_value=None)
+                            text=text, chance=None, p_value=None)
         elif added.title == TITLES[added.level]:
             added = replace(added, title=titles[added.level])
 
