@@ -3173,7 +3173,7 @@ def save_column_decision(
         if keep.any():
             chosen = base[keep].to_numpy(dtype="int64") == number
             row = decision_row(
-                model[torch.from_numpy(keep)],
+                model[torch.tensor(keep)],
                 payoff_losses(chosen, part[keep].reset_index(drop=True),
                               decision, actual[keep]),
                 current["label"], better, "current"

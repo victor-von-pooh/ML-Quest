@@ -328,6 +328,42 @@ def test_changed_source(tmp_path: Path, case: str, gap: str) -> None:
     assert any(row["reason"] in line for line in log)
 
 
+def test_wrong_dataset(tmp_path: Path) -> None:
+    """
+    元のデータが無いか, 目的変数が問題の設定と違えば, 比べないことと理由と
+    次にすることを判定の文に出すことを確かめる関数 (PyTorch と段階の
+    ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    write_orders(tmp_path)
+    module, dataset = exported(order_problem(tmp_path, "regression"),
+                               tmp_path / "project")
+    target, module.TARGET = module.TARGET, "別の列"
+    verdict, tables = judged(module, dataset, tmp_path / "target", 20.0)
+    assert "baseline_test" not in tables
+    assert (f"データセットの目的変数 ({target}) が、問題の設定の目的変数 "
+            "(別の列) と違います。目的変数を同じ列にして") in verdict.text
+
+    module.TARGET = target
+    module.DATA_FILE.unlink()
+    verdict, tables = judged(module, dataset, tmp_path / "gone", 20.0)
+    assert "baseline_test" not in tables
+    assert verdict.text.endswith(
+        "学習のプロジェクトに元のデータ (orders.csv) がありません。学習の"
+        "プロジェクトを書き出し直してから、学習し直してください。"
+    )
+
+
 def test_changed_source_payoff(tmp_path: Path) -> None:
     """
     損得を列の名前で書いた問題で, 元のデータがデータセットと合わなければ,
