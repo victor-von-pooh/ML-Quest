@@ -24,8 +24,8 @@ from ml_quest.handoff import (
 )
 from ml_quest.evaluation_names import (
     COLUMN_PREFIX_NAMES, EVALUATION_COLUMN_NAMES, EVALUATION_TITLES,
-    EXPORTED_UNIT, ITEM_COLUMN_NAMES, ORIGINAL_UNIT, evaluation_column_name,
-    evaluation_kind, target_error_unit
+    EXPORTED_UNIT, ITEM_COLUMN_NAMES, ORIGINAL_UNIT, REBUILT_UNIT,
+    evaluation_column_name, evaluation_kind, target_error_unit
 )
 from ml_quest.measurement import (
     LEFT_OUT_NAMES, Interval, difference, measured, summarize
@@ -86,7 +86,7 @@ __all__ = [
     "DECISION_TYPE_FIELD_NAMES", "DECISION_TYPE_NAMES", "EFFECT_UNIT_NAMES",
     "EVALUATION_COLUMN_NAMES", "EVALUATION_TITLES", "EXPORTED_UNIT",
     "GROUP_STABILITY_NAMES", "ITEM_COLUMN_NAMES", "ORIGINAL_UNIT",
-    "METHOD_NAMES", "RETIRED_METHODS", "UPLIFT_LEARNER_NAMES",
+    "METHOD_NAMES", "REBUILT_UNIT", "RETIRED_METHODS", "UPLIFT_LEARNER_NAMES",
     "UPLIFT_OUTCOME_NAMES", "decision_field_name",
     "evaluation_column_name", "evaluation_kind", "target_error_unit",
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASED_COLUMN_MODEL_EXAMPLES",

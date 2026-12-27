@@ -30,7 +30,7 @@ from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
     inspect_data, inspect_key, items_message, label_text
 )
-from ml_quest.evaluation_names import ORIGINAL_UNIT
+from ml_quest.evaluation_names import ORIGINAL_UNIT, REBUILT_UNIT
 from ml_quest.form import OWN
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, MISSING_PARTS, OUTPUT_PARTS, assembly_output,
@@ -180,10 +180,55 @@ REGRESSION_UNIT = '''
 # 順に元の単位へ戻す (推論パッケージの予測と同じ単位)
 UNIT_STEPS = ("log", "standardize", "minmax")
 
+# 目的変数にかけても値の単位が変わらない手順. ここにも UNIT_STEPS にも無い
+# 手順は, 値を作り直すか, 値をどう変えるかが分からないので, 前の値に戻さない
+# (推論パッケージと同じ決まり)
+SAME_UNIT_STEPS = (
+    "aggregate_rows", "fill_dates", "drop_columns", "drop_missing",
+    "drop_duplicates", "normalize_text", "filter_rows", "cast", "impute",
+    "clip", "one_hot", "datetime_parts", "lag"
+)
+
+
+def value_steps(dataset: Dataset, name: str) -> list[tuple[dict, str]]:
+    """
+    正解の列の値の単位を変えたか, 値を作り直した手順を, かけた順に返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    name: str
+        正解の列
+
+    Returns
+    ----------
+    steps: list[tuple[dict, str]]
+        手順と, その手順をかけたときの列の名前の組
+    """
+    # 1〜N 期先の全ての正解の列は, 先へずらす手順までは元の目的の列
+    recipe, steps = dataset.recipe or {}, []
+    column = name if name in (recipe.get("targets") or []) else (
+        recipe.get("target") or name
+    )
+    for spec in recipe.get("steps") or []:
+        if spec["op"] == "lead":
+            column = name
+        elif spec["op"] == "condition":
+            if column == (spec.get("name") or spec.get("column")):
+                steps.append((spec, column))
+        elif spec["op"] in ("standardize", "minmax"):
+            if column in ((spec.get("state") or {}).get("values") or {}):
+                steps.append((spec, column))
+        elif spec["op"] not in SAME_UNIT_STEPS and covers(spec, column):
+            steps.append((spec, column))
+
+    return steps
+
 
 def unit_changes(dataset: Dataset, name: str) -> list[Optional[list]]:
     """
-    正解の列の値の単位を変えた手順を, かけた順に返す関数
+    正解の列の値の単位を変えた, 元に戻せる手順を, かけた順に返す関数
 
     Parameters
     ----------
@@ -195,28 +240,43 @@ def unit_changes(dataset: Dataset, name: str) -> list[Optional[list]]:
     Returns
     ----------
     changes: list[Optional[list]]
-        手順ごとの, 引いた値と割った値の組 (対数は None)
+        手順ごとの, 引いた値と割った値の組 (対数は None). 前の値に戻せない
+        手順があれば, その後の手順だけ
     """
-    # 1〜N 期先の全ての正解の列は, 先へずらす手順までは元の目的の列
-    recipe, changes = dataset.recipe or {}, []
-    column = name if name in (recipe.get("targets") or []) else (
-        recipe.get("target") or name
-    )
-    for spec in recipe.get("steps") or []:
-        if spec["op"] == "lead":
-            column = name
-        elif spec["op"] == "condition" and column == (
-            spec.get("name") or spec.get("column")
-        ):
-            # 値を作り直すので, 前の単位には戻さない
+    changes: list = []
+    for spec, column in value_steps(dataset, name):
+        if spec["op"] not in UNIT_STEPS:
             changes = []
-        elif spec["op"] == "log" and covers(spec, column):
+        elif spec["op"] == "log":
             changes.append(None)
-        elif spec["op"] in UNIT_STEPS:
-            values = (spec.get("state") or {}).get("values") or {}
-            changes += [values[column]] if column in values else []
+        else:
+            changes.append(spec["state"]["values"][column])
 
     return changes
+
+
+def value_unit(dataset: Dataset, name: str) -> str:
+    """
+    正解の列の誤差をどの単位で数えるかを返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    name: str
+        正解の列
+
+    Returns
+    ----------
+    unit: str
+        列ごとのずれの表の value_unit (前の値に戻せない手順があれば, その
+        手順の後の値で数える)
+    """
+    rebuilt = any(spec["op"] not in UNIT_STEPS
+                  for spec, _ in value_steps(dataset, name))
+    unit = "$rebuilt_unit" if rebuilt else "$original_unit"
+
+    return unit
 
 
 def undone(dataset: Dataset, name: str, values: torch.Tensor) -> torch.Tensor:
@@ -558,6 +618,8 @@ def save_target_errors(
     常に返すモデルの MAE を, 列ごとのずれの表 (evaluations/
     target_errors_<分割>.json. 1 行が 1 つの正解の列) に書く関数
 
+    元の値に戻せない手順をかけた正解の列は, その手順の後の値で数える
+
     Parameters
     ----------
     dataset: Dataset
@@ -589,21 +651,22 @@ def save_target_errors(
     names = list(dataset.targets)
     if len(names) != y.shape[1]:
         names = [f"列 {number + 1}" for number in range(y.shape[1])]
+    units = [value_unit(dataset, name) for name in names]
     mae = (pred - y).abs().mean(dim=0)
     trivial = (means - y).abs().mean(dim=0)
     rows = [
         {"column": name, "mae": float(mae[index]),
          "trivial_mae": float(trivial[index]), "rows": int(y.shape[0]),
-         "value_unit": "$value_unit"}
+         "value_unit": units[index]}
         for index, name in enumerate(names)
     ]
     save_evaluation(
         experiment, f"target_errors_{split}", rows, split,
         better={"mae": "lower", "trivial_mae": "lower"},
         description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの MAE"
-        " (mae) を正解の列ごとに元の単位で数えた値。学習用の平均値を常に"
-        "返すモデルの MAE (trivial_mae) と並べる。1 行が 1 つの正解の"
-        "列。"
+        f" (mae) を正解の列ごとに{'か'.join(dict.fromkeys(units))}で"
+        "数えた値。学習用の平均値を常に返すモデルの MAE (trivial_mae) と"
+        "並べる。1 行が 1 つの正解の列。"
     )
 $baseline
 '''
@@ -4460,7 +4523,16 @@ $compare
         name=cfg.experiment.name$bundle_target$bundle_form
     )$decision_log
     check = info["check"]
-    if check and check["recorded"] is None:
+    if check and check.get("scaled"):
+        # 目的変数に対数変換などをかけると, 学習の記録は前処理の後の単位
+        scaled = check["scaled"]
+        experiment.logger.info(
+            f"推論パッケージ: {check['split']} の {check['metric']} "
+            f"{check['value']:,.4f} (前処理の後の単位では "
+            f"{scaled['value']:,.4f}, 同じ単位の学習の記録 "
+            f"{scaled['recorded']}, 合う: {check['matches']})"
+        )
+    elif check and check["recorded"] is None:
         experiment.logger.info(
             f"推論パッケージ: {check['split']} の {check['metric']} "
             f"{check['value']:,.4f} (監視した指標が accuracy か mae でない"
@@ -5286,14 +5358,15 @@ def training_script(
             ]
         # 英字の名前 (MAE など) だけ, 前に空白を入れる
         metric_label = label if key == metric else "二乗誤差"
-        body = REGRESSION_UNIT + COVERS + Template(step).substitute(
+        body = Template(REGRESSION_UNIT).substitute(
+            original_unit=ORIGINAL_UNIT, rebuilt_unit=REBUILT_UNIT
+        ) + COVERS + Template(step).substitute(
             key=key, expression=expression,
             distance=position_lines(problem, metric, " " * 8),
             test_distance=position_lines(problem, metric, " " * 4),
             metric_label=spaced_name(metric_label),
             test_expression=test_expression,
             test_label=spaced_name(label), baseline=baseline, reported=call,
-            value_unit=ORIGINAL_UNIT,
             no_test=no_test, quantity=Template(QUANTITY_CALL).substitute(
                 distribution=literal(distribution)
             ) if quantity is not None else ""

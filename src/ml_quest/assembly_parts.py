@@ -1221,9 +1221,9 @@ def save_tables(
     state: dict
 ) -> None:
     """
-    正解の列ごとに, モデルの元の単位の MAE と, 学習用の平均値を常に返す
-    モデルの MAE を, 列ごとのずれの表 (evaluations/target_errors_<分割>
-    .json. 1 行が 1 つの正解の列) に書く関数
+    正解の列ごとに, モデルの MAE と, 学習用の平均値を常に返すモデルの MAE
+    を, 列ごとのずれの表 (evaluations/target_errors_<分割>.json. 1 行が
+    1 つの正解の列) に, データセットを書き出したときの単位で書く関数
 
     Parameters
     ----------
@@ -1262,9 +1262,9 @@ def save_tables(
         experiment, f"target_errors_{split}", rows, split,
         better={"mae": "lower", "trivial_mae": "lower"},
         description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの MAE"
-        " (mae) を正解の列ごとに元の単位で数えた値。学習用の平均値を常に"
-        "返すモデルの MAE (trivial_mae) と並べる。1 行が 1 つの正解の"
-        "列。"
+        " (mae) を正解の列ごとに、データセットを書き出したときの単位で"
+        "数えた値。学習用の平均値を常に返すモデルの MAE (trivial_mae) と"
+        "並べる。1 行が 1 つの正解の列。"
     )
 
 
