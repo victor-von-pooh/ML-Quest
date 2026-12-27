@@ -76,6 +76,10 @@ MIN_ARRAY_SIZE = 4
 # dtype が無い)
 COMPLEX_DTYPE = "complex64"
 
+# 同じ形の配列を出す実数の例 (field_to_field) で, 入力のチャンネルの数を
+# 受け取る層の名前. 定義元は ML-ModelControl の例で, 違えばテストが落ちる
+FIELD_INPUT_LAYERS = ("enc1a", "skip")
+
 # 読み方として持たない設定 (時刻の列は答えから毎回付ける)
 VOLATILE_OPTIONS = {"time_column"}
 
@@ -502,7 +506,9 @@ def array_example_gap(
         reason = (f"入力の空間 ({size}) に、長さが {MIN_ARRAY_SIZE} より"
                   "短い軸があるので")
     elif sides[0] and not sides[1]:
-        reason = "入力が複素数、正解が実数なので"
+        reason = "入力が複素数" + (
+            "なので" if target_shape is None else "、正解が実数なので"
+        )
 
     return reason
 
@@ -541,12 +547,16 @@ def complex_model_hint(
         name = f"field_to_{'value' if target_shape is None else 'field'}"
         hint = (f"例の {name}_{space}d を元にするなら、入力の dtype を "
                 "complex64 に替え、入力のすぐ後に、実部と虚部を別々の"
-                "チャンネルに分ける部品 (complex.ToChannels) を足し、それを"
-                "受け取る層のチャンネルの数を入力の 2 倍にしてください")
+                "チャンネルに分ける部品 (complex.ToChannels) を足し、入力の"
+                "チャンネル数を受け取っている層の in_channels を全て 2 倍に"
+                "してください")
+        if target_shape is not None:
+            hint += (f" ({name} の例では {' と '.join(FIELD_INPUT_LAYERS)} の"
+                     f" {len(FIELD_INPUT_LAYERS)} つです)")
     else:
-        hint = (f"例の wave_to_wave_{space}d は、入力の dtype を float32 に"
-                "替え、入力のすぐ後に、実数を複素数にする部品 "
-                "(complex.FromRealImag) を足してから使ってください")
+        hint = (f"例の wave_to_wave_{space}d を使うときは、入力の dtype を "
+                "float32 に替え、入力のすぐ後に、実数を複素数にする部品 "
+                "(complex.FromRealImag) を足してください")
 
     return hint
 
@@ -2524,7 +2534,7 @@ def data_findings(
         elif hint is not None:
             found.append(finding(
                 "info", "data.source",
-                f"入力が実数、正解が複素数です。モデルの作成の段階で、{hint}"
+                f"入力が実数、正解が複素数です。モデルの作成の段階で{hint}"
             ))
 
     # 何期先 (データの間隔で数えた期の数との比べ)

@@ -4,7 +4,7 @@
 from string import Template
 from typing import Any, Optional, cast
 
-from ml_quest.data import MIN_ARRAY_SIZE
+from ml_quest.data import FIELD_INPUT_LAYERS, MIN_ARRAY_SIZE
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
 from ml_quest.handoff import (
     ARRAY_MODEL_EXAMPLES, COMPLEX_MODEL_EXAMPLES, DECODING_EXAMPLES,
@@ -6122,7 +6122,7 @@ output:
 ARRAY_TARGET_PIECES = {
     "complex_note": ("", """
 # 正解は複素数 (complex64). 標準化では, 位相が変わらないように平均を引かない
-# (center は 0. scale は標準偏差の代わりに, 大きさの二乗の平均の平方根).
+# (center は 0. scale は標準偏差の代わりに, 大きさの二乗平均平方根 (RMS)).
 # 誤差は, 予測と正解の差の大きさで数える (大きさの二乗は, 実部の差の二乗と
 # 虚部の差の二乗の和)"""),
     "kind": ("float32", "complex64"),
@@ -6190,10 +6190,10 @@ COMPLEX_OUTPUT_CHECKS = ("""\
 """, """\
     # 実数の正解には, 実数の出力 (複素数のままでは虚部が捨てられる)
     if isinstance(output, torch.Tensor) and output.is_complex():
-        problem = ("モデルの出力が複素数ですが, 正解は実数です. README の"
-                   "「次にすること」の 2 で, 出力を実数にしてください "
-                   "(大きさを答えにするモデルなら, 最後に complex.ToPolar を"
-                   "足し, その magnitude を出力にする)")
+        problem = ("モデルの出力が複素数ですが, 出力は実数にする必要があり"
+                   "ます. README の「次にすること」の 2 でモデルを直してくだ"
+                   "さい (大きさを答えにするモデルなら, 最後に "
+                   "complex.ToPolar を足し, その magnitude を出力にする)")
         return problem, {}
 
 """)
@@ -6318,9 +6318,9 @@ def array_data_lines(stages: dict) -> list[str]:
     # 複素数の配列は, 位相が変わらないように大きさだけをそろえる
     given, target = array_complex(stages)
     standard = (" (複素数の入力は, 位相が変わらないように平均を引かず, "
-                "大きさの二乗の平均の平方根で割る)" if given else "")
-    scale = ("大きさの二乗の平均の平方根で割って行う (位相が変わらないように"
-             "平均は引かない)" if target else "平均と標準偏差で行う")
+                "大きさの二乗平均平方根 (RMS) で割る)" if given else "")
+    scale = ("大きさの二乗平均平方根 (RMS) で割って行う (位相が変わらない"
+             "ように平均は引かない)" if target else "平均と標準偏差で行う")
     lines = [
         f"    - 目的変数 (正解の配列): `{stages['data']['target']}`, "
         "タスク: `regression`. 入力と正解は, 1 つの `.npz` の 2 つの配列 "
@@ -6370,8 +6370,11 @@ def array_model_text(stages: dict) -> str:
     elif given and not target:
         added = ("入力が複素数なので, 例の入力の `dtype` を `complex64` に"
                  "替え, 入力のすぐ後に, 実部と虚部を別々のチャンネルに分ける"
-                 "部品 `complex.ToChannels` を足し, それを受け取る層の"
-                 "チャンネルの数を入力の 2 倍にする. ")
+                 "部品 `complex.ToChannels` を足し, 入力のチャンネル数を"
+                 "受け取っている層の `in_channels` を全て 2 倍にする "
+                 "(`field_to_field` の例では "
+                 + " と ".join(f"`{name}`" for name in FIELD_INPUT_LAYERS)
+                 + f" の {len(FIELD_INPUT_LAYERS)} つ). ")
     short = ("" if target else
              f", 入力の空間の軸が {MIN_ARRAY_SIZE} より短い配列")
     text = (f"入力をデータセットの入力 (標準化した{kinds[0]}. 名前は問わない)"

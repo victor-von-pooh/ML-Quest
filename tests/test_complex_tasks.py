@@ -10,9 +10,10 @@
 
 import json
 from pathlib import Path
+import re
 import sys
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 import yaml
@@ -22,7 +23,9 @@ from ml_quest import (
     check_model_contract, handoff, inspect_data, make_project, new_problem,
     project_error, questions, recipe_from, record_project
 )
-from ml_quest.data import MIN_ARRAY_SIZE, array_example_gap
+from ml_quest.data import (
+    MIN_ARRAY_SIZE, array_example_gap, complex_model_hint
+)
 from ml_quest.evaluation_names import evaluation_column_name
 from ml_quest.handoff import COMPLEX_MODEL_EXAMPLES
 from ml_quest.questions import PART
@@ -200,16 +203,20 @@ def complex_problem(root: Path, case: str = "channel") -> dict:
     return problem
 
 
-def fitted_model(found: dict, sides: tuple) -> dict:
+def fitted_model(found: dict, sides: tuple, guide: str) -> dict:
     """
-    モデルの作成の段階で, 気付きの案内のとおりに例を替えた定義を作る関数
+    モデルの作成の段階で, 気付きの案内に書いた所だけを例から替えた定義を作る
+    関数
 
     Parameters
     ----------
     found: dict
-        array_model_example の返り値 (形と出す数)
+        形と出す数 (array_model_example の返り値. input_shape, target_shape
+        と, あれば outputs)
     sides: tuple
         入力と正解が複素数か
+    guide: str
+        気付きの文 (例のまま使える組なら読まない)
 
     Returns
     ----------
@@ -219,27 +226,37 @@ def fitted_model(found: dict, sides: tuple) -> dict:
     modelcontrol = pytest.importorskip("ml_modelcontrol")
     given, target = found["input_shape"], found["target_shape"]
     space = len(given) - 1
-    if sides[1]:
-        name, unit, shape = f"wave_to_wave_{space}d", "FromRealImag", given
-    else:
-        kind = "value" if target is None else "field"
-        name, unit = f"field_to_{kind}_{space}d", "ToChannels"
-        shape = [2 * given[0], *given[1:]]
+    name = f"wave_to_wave_{space}d"
+    if sides[0] != sides[1]:
+        named = re.search(r"例の (\w+) を", guide)
+        assert named is not None, guide
+        name = named[1]
     spec = modelcontrol.adapt_example(name, modelcontrol.array_values(
-        name, shape, target, outputs=found.get("outputs")
+        name, given, target, outputs=found.get("outputs")
     ))
     if sides[0] == sides[1]:
         return spec
 
-    # 入力のすぐ後に部品を足し, 入力を受け取っていた層をその後につなぐ
+    # 入力の型を替え, 入力のすぐ後に, 案内にある部品を足す
     (key, entry), = spec["inputs"].items()
-    entry["dtype"] = "complex64" if sides[0] else "float32"
-    entry["shape"][1] = given[0]
-    for node in spec["nodes"].values():
-        if node["inputs"] == key:
-            node["inputs"] = "changed"
-    spec["nodes"] = {"changed": {"unit": f"complex.{unit}", "inputs": key},
+    dtype = re.search(r"dtype を (\w+) に替え", guide)
+    unit = re.search(r"\((complex\.\w+)\) を足", guide)
+    assert dtype is not None and unit is not None, guide
+    entry["dtype"] = dtype[1]
+    after = [label for label, node in spec["nodes"].items()
+             if node["inputs"] == key]
+    for label in after:
+        spec["nodes"][label]["inputs"] = "changed"
+    spec["nodes"] = {"changed": {"unit": unit[1], "inputs": key},
                      **spec["nodes"]}
+
+    # 2 倍にするのは, 案内に名前のある層だけ. 名前が無ければ, 入力の次の層
+    if "in_channels を全て 2 倍に" in guide:
+        layers = re.search(r"の例では (.+) の (\d+) つです", guide)
+        labels = after if layers is None else layers[1].split(" と ")
+        assert layers is None or len(labels) == int(layers[2])
+        for label in labels:
+            spec["nodes"][label]["params"]["in_channels"] *= 2
 
     return spec
 
@@ -284,7 +301,9 @@ def train_waves(root: Path, case: str, *extra: str) -> tuple[Path, dict]:
     info = yaml.safe_load((place / "dataset.yaml").read_text("utf-8"))
     found = array_model_example(eda.model_inputs(place), info["kind"])
     assert found is not None and found["example"] == example
-    spec = fitted_model(found, sides)
+    guide = "".join(item["message"]
+                    for item in inspect_data(problem)["findings"])
+    spec = fitted_model(found, sides, guide)
     modelcontrol.dump_spec(spec, project / "models/model.yaml")
     assert check_model_contract(problem, spec) == []
 
@@ -393,7 +412,52 @@ def test_complex_sides_are_told(tmp_path: Path, case: str) -> None:
     else:
         unit = "complex.FromRealImag" if target else "complex.ToChannels"
         assert parts[case] in texts and unit in texts
-    assert ("入力が複素数、正解が実数なので" in texts) == (given and not target)
+    reasons = {"height": "入力が複素数、正解が実数なので、選べる",
+               "direction": "入力が複素数なので、選べる",
+               "turn": "入力が複素数なので、選べる"}
+    assert case in reasons or "入力が複素数" not in texts
+    assert reasons.get(case, "") in texts
+
+
+@pytest.mark.parametrize("space", [1, 2])
+@pytest.mark.parametrize(("sides", "target"), [
+    ((True, False), 3), ((True, False), None), ((False, True), 3)
+])
+def test_complex_hint_is_enough(
+    sides: tuple, target: Optional[int], space: int
+) -> None:
+    """
+    気付きの案内に書いた所だけを例から替えたモデルが, 入力から正解と同じ形と
+    型の値を出すことを確かめる関数 (例の層の名前がこの文と違えば落ちる.
+    ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    sides: tuple
+        入力と正解が複素数か
+    target: Optional[int]
+        正解のチャンネルの数 (1 件に 1 つの値なら None)
+    space: int
+        空間の軸の数
+
+    Returns
+    ----------
+    None
+    """
+    torch = pytest.importorskip("torch")
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    given = [2, *[16] * space]
+    answers = None if target is None else [target, *[16] * space]
+    guide = complex_model_hint(given, answers, sides)
+    assert guide is not None
+    found = {"input_shape": given, "target_shape": answers,
+             **({} if answers else {"outputs": 1})}
+    model = modelcontrol.build_model(fitted_model(found, sides, guide))
+    x = torch.randn(4, *given,
+                    dtype=torch.complex64 if sides[0] else torch.float32)
+    output = model(x)
+    assert list(output.shape) == [4, *(answers or [1])]
+    assert output.is_complex() == sides[1]
 
 
 def test_complex_example_limits() -> None:
@@ -440,10 +504,12 @@ def test_complex_examples_match_the_owner() -> None:
      ["complex.ToChannels", "complex.FromRealImag", "field_to_field"]),
     ("hologram", ["`wave_to_wave_2d`", "`complex.FromRealImag`"],
      ["complex.ToChannels", "field_to_field"]),
-    ("height", ["`field_to_field_1d`", "`complex.ToChannels`"],
+    ("height", ["`field_to_field_1d`", "`complex.ToChannels`",
+                "`in_channels` を全て 2 倍", "`enc1a` と `skip` の 2 つ"],
      ["complex.FromRealImag", "wave_to_wave"]),
     ("turn", ["`field_to_value_1d`", "`complex.ToChannels`", "complex64",
-              "平均は引かない"], ["complex.FromRealImag", "wave_to_wave"]),
+              "`in_channels` を全て 2 倍", "平均は引かない"],
+     ["complex.FromRealImag", "wave_to_wave", "enc1a"]),
 ])
 def test_complex_readme(
     tmp_path: Path, case: str, words: list, absent: list
@@ -555,7 +621,7 @@ def test_complex_script_state(
                         lambda path: described([1, 8], [2, 8]))
     state = array_state(torch, script, y, channels=["電波", "無音"])
 
-    # 平均は引かず, 大きさの二乗の平均の平方根で割る. 全て 0 のチャンネルは
+    # 平均は引かず, 大きさの二乗平均平方根 (RMS) で割る. 全て 0 のチャンネルは
     # 割らない
     size = float(y[:, 0].abs().pow(2).mean().sqrt())
     assert state["center"].tolist() == [0.0, 0.0]
@@ -762,4 +828,4 @@ def test_complex_with_columns(tmp_path: Path, split: bool) -> None:
         assert list((project / "outputs").glob("*/*/*/inference/*.yaml"))
     else:
         assert done.returncode != 0
-        assert "モデルの出力が複素数ですが, 正解は実数です" in done.stderr
+        assert "出力は実数にする必要があります" in done.stderr
