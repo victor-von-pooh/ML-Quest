@@ -20,6 +20,9 @@ import yaml
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
+from ml_quest.compose_role import (
+    data_columns, is_composed, read_composed, used_data
+)
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.materials import image_columns
@@ -2413,6 +2416,34 @@ def value_array_findings(data: Any, ready: bool) -> list[dict]:
     return found
 
 
+def lettered_columns(problem: dict, data: Any) -> list[str]:
+    """
+    書いた式で使う列のうち, 数でない列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    names: list[str]
+        列の名前 (式で組み立てる問題でないか, 式に直す所が残るなら空)
+    """
+    if not is_composed(problem) or data.kind not in ROW_KINDS:
+        return []
+    reading, named = read_composed(problem), data_columns(problem)
+    if reading.faults:
+        return []
+    names = [named[name] for name in used_data(problem, reading)
+             if named[name] in data.frame
+             and data.frame[named[name]].dtype.kind not in "biuf"]
+
+    return names
+
+
 def data_findings(
     problem: dict, profiled: dict, data: Any, note: Optional[str],
     suggestions: list[dict]
@@ -2476,6 +2507,16 @@ def data_findings(
             "warning", "information.columns",
             "使えるデータの列が、入れたデータの列と違います "
             "(データを入れ直すか、列を答え直してください)"
+        ))
+
+    # 書いた式で使う列 (数に直す手順はデータの分析で足すので, 警告だけ)
+    lettered = lettered_columns(problem, data)
+    if lettered:
+        found.append(finding(
+            "warning", f"{PART}.compose.names",
+            f"式で使う列 {'、'.join(lettered)} は、数の列ではありません。カテ"
+            "ゴリの列は、データの分析で「ラベルエンコード」の手順を足して、数に"
+            "直してください。文の列は、式では使えません。"
         ))
 
     # 目的の列と当たりのクラス (全ての値で, 数は数として比べる)

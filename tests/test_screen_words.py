@@ -159,7 +159,10 @@ def test_library_strings() -> None:
     for path in sorted((ROOT / "src").rglob("*.py")):
         # 雛形 (*skeleton.py) は学習のプロジェクトの README とスクリプトを
         # 書き出す. コードを読む人に向けた文なので, 関数の名前は見ない
-        functions = not path.name.endswith("skeleton.py")
+        # 式で使える関数の説明も, 式に書く名前そのものなので見ない
+        functions = not path.name.endswith(
+            ("skeleton.py", "formula_syntax.py")
+        )
         for line, text in python_strings(path):
             if not JAPANESE.search(text):
                 continue

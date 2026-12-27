@@ -18,7 +18,8 @@ from ml_quest import (
     form_support, get_value, handoff, make_project, part_problem, questions
 )
 from ml_quest.form import (
-    AXES, AXIS_CHOICES, BUILDS, OWN, TEMPLATES, is_exact, missing_needs
+    AXES, AXIS_CHOICES, BUILDS, COMPOSE, OWN, TEMPLATES, is_exact,
+    missing_needs
 )
 from ml_quest.problem import (
     form_answers, lacking_needs, role_name, set_value
@@ -119,7 +120,10 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
                       "untrained", "missing"), problem
     assert bool(support["templates"]) == (status in ("ready", "partial"))
     unused = [item["unused"] for item in support["templates"]]
-    assert all(unused) or support["needs"] or status == "ready", problem
+    # 「式で組み立てる」は雛形を使わないので, 足りないものは無い
+    assert all(unused) or support["needs"] or status == "ready" or (
+        get_value(problem, ROLE) == COMPOSE
+    ), problem
     found = set(states(support).values())
     assert found <= STATES, problem
     if status == "ready":
@@ -892,9 +896,13 @@ def test_many_shapes_are_answered_quickly() -> None:
     keeps = [choice["value"] for choice in AXIS_CHOICES["keeps"]]
     clues = [choice["value"] for choice in AXIS_CHOICES["clues"]]
     problem = formed_problem(keeps, None, shapes, clues)
-    began = time.perf_counter()
-    support = form_support(problem)
-    assert time.perf_counter() - began < 0.5
+    # ほかの処理で PC が混んでいた回を除くため, 3 回のうち一番速い時間
+    times = []
+    for _ in range(3):
+        began = time.perf_counter()
+        support = form_support(problem)
+        times.append(time.perf_counter() - began)
+    assert min(times) < 0.5
     assert support["status"] == "some_stages"
     for stage in support["stages"]:
         picks = [[item["value"] for item in stage[axis]] or whole
@@ -1265,8 +1273,10 @@ def test_policy_without_environment_is_partial(first: Optional[str]) -> None:
     )
     assert support["next"] == [
         "材料の「環境やシミュレータ」が実際にあるなら、答えに足してください。",
-        "近い雛形を使わないなら、「合う雛形は無い」を選ぶと、書いた形をその"
-        "まま残せます。"
+        "答えの全てに合わせて学ぶなら、「式で組み立てる」を選ぶと、使うもの"
+        "と式を書くだけで学習のコードを書き出せます。",
+        "式で書けない課題なら、「合う雛形は無い」を選ぶと、書いた形をそのまま"
+        "残せます。"
     ]
 
 
@@ -1347,7 +1357,11 @@ def test_control_without_environment(
         chosen = answer(problem, ROLE, role)
         support = form_support(chosen)
         assert_sound(support, chosen)
-        if role in ("effect", OWN):
+        if role == COMPOSE:
+            assert support["needs"] == [] and "雛形を使わずに" in (
+                support["text"]
+            )
+        elif role in ("effect", OWN):
             assert support["templates"] == policy
             assert support["needs"] == [ENVIRONMENT]
         else:
@@ -1520,7 +1534,8 @@ def test_summary_tells_what_is_lacking() -> None:
     合う雛形の無い課題の要約の文に, 何が足りないかを足す. 学ばない課題には,
     学習のコードを用意するようには伝えない. 合う課題の要約は増えない
     """
-    lines = describe(shaped_problem(*UNIQUE["写真から深度"]))
+    lines = describe(answer(shaped_problem(*UNIQUE["写真から深度"]), ROLE,
+                            OWN))
     assert "学習のコード: 合う雛形が無いので、自分で用意する。" in lines
     assert any(line.startswith("雛形の状況: ") and "位置ごとの値" in line
                for line in lines)

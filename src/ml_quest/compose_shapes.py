@@ -1,0 +1,1272 @@
+# 役割「式で組み立てる」の, 式の値の大きさの計算. モデルが受け取る値の大きさ
+# を, 書かなくても式から決められるようにする. 大きさだけをたどり, 値は計算し
+# ない. 画面が書いた行をその場で確かめるので, PyTorch を読まない
+import ast
+import math
+import re
+from typing import Callable, Iterable, Mapping, Optional, Union
+
+from ml_quest.compose_numbers import NAME, arithmetic, number_of
+from ml_quest.compose_lines import (
+    PORT_KINDS, Reading, plain_line
+)
+from ml_quest.formula_book import STEP, Book, Loop
+from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula
+
+# 1 回に計算する件数の軸 (数は設定で決まるので, ここでは決めない)
+ROWS = "件数"
+
+# 軸の大きさ (None は分からない軸) と, 値の大きさ (None は軸の数も分から
+# ない値)
+Size = Union[int, str, None]
+Sizes = Optional[list]
+
+# 繰り返しの外の式を表す名前 (繰り返しの名前には付けられない)
+OUTSIDE = ""
+
+# 引数と同じ大きさの値を返す関数 (引数が 2 つ以上なら, 広げてそろえた大きさ)
+SAME_SIZE = (
+    "abs", "sqrt", "exp", "log", "sin", "cos", "tan", "atan2", "sinh",
+    "cosh", "tanh", "sigmoid", "relu", "softplus", "softmax", "log_softmax",
+    "cdf", "sign", "round", "int", "clip", "where", "real", "imag", "conj",
+    "angle", "complex", "polar", "cumsum", "sort", "argsort", "fft", "ifft",
+    "fft2", "ifft2", "inv", "expm", "cross", "stop", "noise"
+)
+
+# 全体か 1 つの軸をまとめる関数と, 1 つの数を返す関数
+REDUCED = ("mean", "sum", "prod", "var", "std", "norm", "logsumexp", "count",
+           "max", "min", "argmax", "argmin")
+SINGLE = ("chamfer", "mse", "mae", "huber", "ce", "bce", "kl", "gauss_kl",
+          "nce")
+
+
+class Shapes:
+    def __init__(
+        self, reading: Reading, data: Mapping[str, Optional[list]],
+        place: Optional[str] = None,
+        held: Optional[Mapping[str, Sizes]] = None
+    ):
+        # 読んだ行と, データの名前から 1 件の形を保存
+        self.reading = reading
+        self.data = dict(data)
+
+        # どの式の大きさかを保存. 繰り返しの中の式なら, その繰り返しの名前
+        # (ほかの繰り返しの状態は, 全ての回数の値を並べたもの). 外の式なら
+        # OUTSIDE. None なら, どの状態も 1 回分の値とみなす
+        self.place = place
+
+        # 途中の量, 繰り返し, 式で書いた決まっている値の構文木を保存
+        settled = {name: text for name, text in reading.constants.items()
+                   if isinstance(text, str)}
+        self.book = Book(
+            reading.models, {**settled, **reading.values}, reading.loops
+        )
+
+        # 求めた大きさと, 求めている途中の名前を保存. 外側の繰り返しの状態
+        # (held) は, その 1 回分の値に決まっている
+        self.held = dict(held or {})
+        self.found: dict[str, Sizes] = dict(self.held)
+        self.busy: set[str] = set()
+
+    def named(self, name: str) -> Sizes:
+        """
+        名前の値の大きさを返す関数
+
+        Parameters
+        ----------
+        name: str
+            名前
+
+        Returns
+        ----------
+        sizes: Sizes
+            件数の軸を含む大きさ (分からなければ None)
+        """
+        # 自分自身に戻る式の間違いは, 突き合わせの方で伝える
+        if name in self.found:
+            return self.found[name]
+        if name in self.busy:
+            return None
+        self.busy.add(name)
+        self.found[name] = self.worked(name)
+        self.busy.discard(name)
+
+        return self.found[name]
+
+    def worked(self, name: str) -> Sizes:
+        """
+        名前の値の大きさを, 書いた行の種類ごとに求める関数
+
+        Parameters
+        ----------
+        name: str
+            名前
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (分からなければ None)
+        """
+        reading = self.reading
+        sizes: Sizes = None
+        if name == STEP or name in CONSTANTS:
+            sizes = []
+        elif name in self.data:
+            shape = self.data[name]
+            sizes = None if shape is None else [ROWS, *shape]
+        elif name in reading.places:
+            place = reading.places[name]
+            sizes = [ROWS, place.get("size", 1) if isinstance(place, dict)
+                     else 1]
+        elif name in reading.unknowns:
+            sizes = list(reading.unknowns[name].get("shape") or [])
+        elif name in self.book.rows:
+            sizes = self.tree(self.book.rows[name])
+        elif name in reading.constants:
+            sizes = table_sizes(reading.constants[name])
+        elif name in self.book.owners:
+            loop = self.book.owners[name]
+            sizes = self.state(name) if self.place in (None, loop.name) else (
+                history_sizes(loop, Shapes(
+                    reading, self.data, loop.name, self.settled()
+                ).named(name))
+            )
+        elif name in reading.outputs or name in reading.models:
+            owner = reading.outputs.get(name, name)
+            given = [self.named(item) for item in
+                     reading.models[owner].get("inputs") or []]
+            sizes = self.output(owner, name if name != owner else None, given)
+
+        return sizes
+
+    def settled(self) -> dict[str, Sizes]:
+        """
+        内側の繰り返しを計算するときに, 決まっている状態の大きさを返す関数
+
+        互いの値を使う 2 つの繰り返しを, 終わりなくたどらないために渡す
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        sizes: dict[str, Sizes]
+            今の繰り返しと, その外側の繰り返しの状態の, 1 回分の大きさ
+        """
+        sizes = {
+            name: self.found[name] for name, loop in self.book.owners.items()
+            if name in self.found and (loop.name == self.place
+                                       or name in self.held)
+        }
+
+        return sizes
+
+    def is_single(self, model: str) -> Optional[bool]:
+        """
+        1 列の値を 1 つだけ受け取るモデルかを返す関数
+
+        Parameters
+        ----------
+        model: str
+            モデルの名前
+
+        Returns
+        ----------
+        single: Optional[bool]
+            座標かデータの名前を 1 つだけ受け取り, その 1 件が 1 つの数なら
+            True (1 件の形が分からないデータなら None)
+        """
+        names = self.reading.models[model].get("inputs") or []
+        read = len(names) == 1 and (
+            names[0] in self.data or names[0] in self.reading.places
+        )
+        sizes = self.named(names[0]) if read else [ROWS]
+        single = None if sizes is None else sizes[1:] == [1]
+
+        return single
+
+    def state(self, name: str) -> Sizes:
+        """
+        繰り返しの状態の大きさを返す関数
+
+        Parameters
+        ----------
+        name: str
+            状態の名前
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (始めの値が 0 のような 1 つの数なら, 次の値に合わせる)
+        """
+        # 一緒に進む状態は互いを使うので, 先に始めの値の大きさを置いて 1 回
+        # 進めた大きさ
+        loop = self.book.owners[name]
+        starts = {state: self.tree(tree)
+                  for state, tree in loop.starts.items()}
+        kept, held = dict(self.found), self.busy
+        self.found.update(starts)
+        self.busy = set()
+        after = {state: spread(starts[state], self.tree(tree))
+                 for state, tree in loop.nexts.items()}
+
+        # 状態を使う途中の量は, 決まった大きさで求め直し
+        self.found, self.busy = {**kept, **after}, held
+
+        return after[name]
+
+    def output(
+        self, model: str, output: Optional[str], given: list[Sizes]
+    ) -> Sizes:
+        """
+        モデルが出す値の大きさを返す関数
+
+        Parameters
+        ----------
+        model: str
+            モデルの名前
+        output: Optional[str]
+            出すものの名前 (1 つだけのモデルでは None)
+        given: list[Sizes]
+            渡した値の大きさ
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (分からなければ None)
+        """
+        network = followed(self.reading, model)
+        outputs = network.get("outputs") or {}
+        port = outputs.get(output) if output else (
+            next(iter(outputs.values())) if len(outputs) == 1 else None
+        )
+        shape = None if port is None else self.item(port)
+        if shape is None:
+            return None
+
+        # 数だけを渡した値の件数は, 学習のコードが決める
+        if given and not any(item is None or item for item in given):
+            return [None, *shape]
+
+        # 件数の軸は, 渡した値と同じ
+        first = given[0] if given else None
+        if first and len(first) == 1 and first != [1]:
+            single = self.is_single(model)
+            if single is not False:
+                # 並べた点を渡すと, 出力も同じ並び
+                return None if single is None else [
+                    *first, *(shape if shape != [1] else [])
+                ]
+        received = next(iter((network.get("inputs") or {}).values()), {})
+        width = len(received["shape"]) if "shape" in received else (
+            None if first is None else max(len(first) - 1, 0)
+        )
+        rows = [ROWS] if not first or width is None else (
+            first[:len(first) - width] or [ROWS]
+        )
+        # 画像や波形のモデルは, 書いた大きさと違う大きさでも使える
+        if self.place is not None and width and width > 1 and first and (
+            first[-width:] != received.get("shape")
+        ):
+            shape = [None] * len(shape)
+        sizes = [*rows, *shape]
+
+        return sizes
+
+    def item(self, port: Mapping) -> Sizes:
+        """
+        モデルが受け取るものか出すものの, 1 件の形を返す関数
+
+        Parameters
+        ----------
+        port: Mapping
+            shape, source, like のどれかを持つ決まり
+
+        Returns
+        ----------
+        shape: Sizes
+            1 件の形 (分からなければ None)
+        """
+        name = port.get("like") or port.get("source")
+        shape = port.get("shape")
+        if shape is None and name is not None:
+            shape = one_row(self.named(name))
+
+        return shape
+
+    def tree(self, node: ast.AST) -> Sizes:
+        """
+        式の値の大きさを返す関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            式の構文木
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (分からなければ None)
+        """
+        sizes: Sizes = None
+        if isinstance(node, ast.Constant):
+            sizes = []
+        elif isinstance(node, ast.Name):
+            sizes = self.named(node.id)
+        elif isinstance(node, ast.UnaryOp):
+            sizes = self.tree(node.operand)
+        elif isinstance(node, ast.BinOp):
+            pair = (self.tree(node.left), self.tree(node.right))
+            sizes = (product_sizes(*pair) if isinstance(node.op, ast.MatMult)
+                     else spread(*pair))
+        elif isinstance(node, ast.Compare):
+            sizes = spread(self.tree(node.left),
+                           self.tree(node.comparators[0]))
+        elif isinstance(node, ast.Subscript):
+            sizes = self.chosen(node)
+        elif isinstance(node, ast.Call):
+            sizes = self.called(node)
+
+        return sizes
+
+    def called(self, node: ast.Call) -> Sizes:
+        """
+        関数かモデルを呼んだ値の大きさを返す関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            呼び出しの構文木
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (決まりの分からない関数なら None)
+        """
+        name, given = node.func.id, node.args
+        dim = next((item.value for item in node.keywords
+                    if item.arg == "dim"), None)
+        axis = None if dim is None else self.count(dim, signed=True)
+        sizes: Sizes = None
+        if name in self.reading.models:
+            sizes = self.output(name, None, [self.tree(item)
+                                             for item in given])
+        elif name == "d":
+            sizes = self.tree(given[-1])
+        elif name == "at":
+            # 点の数だけが替わる
+            sizes = self.tree(given[0])
+            sizes = [None, *sizes[1:]] if sizes else sizes
+        elif name in REDUCED and len(given) == 1:
+            sizes = [] if dim is None else without_axis(
+                self.tree(given[0]), axis
+            )
+        elif name in (*SAME_SIZE, "max", "min"):
+            sizes = spread(*(self.tree(item) for item in given))
+        elif name in SINGLE:
+            sizes = []
+        elif name in ("cat", "stack"):
+            sizes = joined([self.tree(item) for item in given], axis or 0,
+                           name == "stack")
+        elif name in COUNTED:
+            sizes = COUNTED[name]([self.count(item, signed=True)
+                                   for item in given])
+        elif name in ("reshape", "one_hot"):
+            sizes = self.tree(given[0])
+            counts = [self.count(item, signed=True) for item in given[1:]]
+            sizes = reshaped(sizes, counts) if name == "reshape" else (
+                None if sizes is None else [*sizes, *counts]
+            )
+        elif name in ARRANGED and dim is None:
+            sizes = ARRANGED[name](*(self.tree(item) for item in given))
+
+        return sizes
+
+    def count(self, node: ast.AST, signed: bool = False) -> Optional[int]:
+        """
+        式に書いた整数を返す関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            式の構文木 (決まっている値の名前も使える)
+        signed: bool = False
+            負の数も読むか (後ろから数える番号と, 残りを表す -1)
+
+        Returns
+        ----------
+        count: Optional[int]
+            整数 (決まった数でなければ None)
+        """
+        if not isinstance(node, ast.expr) or isinstance(
+            node, (ast.Slice, ast.Tuple)
+        ):
+            return None
+        text = ast.unparse(node)
+        for name in set(re.findall(NAME, text)):
+            value = self.reading.constants.get(name)
+            if isinstance(value, (int, float)):
+                text = re.sub(rf"(?<![\w.]){re.escape(name)}(?!\w)",
+                              f"({value})", text)
+        number = number_of(text)
+        count = None if number is None or number != int(number) or (
+            number < 0 and not signed
+        ) else int(number)
+
+        return count
+
+    def chosen(self, node: ast.Subscript) -> Sizes:
+        """
+        [ ] で選んだ値の大きさを返す関数
+
+        Parameters
+        ----------
+        node: ast.Subscript
+            添字の構文木
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (分からなければ None)
+        """
+        index = node.slice
+        parts = index.elts if isinstance(index, ast.Tuple) else [index]
+
+        # 2 つ以上を出すモデルの, 何番目か (途中の量に名前を付けた出力も)
+        source = node.value
+        while isinstance(source, ast.Name) and source.id in self.book.rows:
+            source = self.book.rows[source.id]
+        if isinstance(source, ast.Call):
+            model = source.func.id
+            names = list(followed(self.reading, model).get("outputs") or {})
+            place = self.count(index)
+            if len(names) > 1:
+                sizes = self.output(
+                    model, names[place], [self.tree(item)
+                                          for item in source.args]
+                ) if place is not None and place < len(names) else None
+                return sizes
+
+        # 軸ごとの, 範囲か番号
+        sizes = self.tree(node.value)
+        if sizes is None or len(parts) > len(sizes):
+            return None
+        kept: list = []
+        for size, part in zip(sizes, parts):
+            if isinstance(part, ast.Slice):
+                ends = [None if end is None else self.count(end, signed=True)
+                        for end in (part.lower, part.upper, part.step)]
+                written = [end is not None
+                           for end in (part.lower, part.upper, part.step)]
+                kept.append(slice_size(size, ends, written))
+            elif self.count(part, signed=True) is None:
+                # 番号の並びで選ぶと, その並びの大きさが入る
+                inner = self.tree(part)
+                if inner is None or len(parts) > 1 and any(
+                    not isinstance(item, ast.Slice) for item in parts
+                    if item is not part
+                ):
+                    return None
+                kept.extend(inner)
+        sizes = [*kept, *sizes[len(parts):]]
+
+        return sizes
+
+
+def history_sizes(loop: Loop, sizes: Sizes) -> Sizes:
+    """
+    繰り返しの全ての回数の値を並べた, 状態の大きさを返す関数
+
+    Parameters
+    ----------
+    loop: Loop
+        繰り返し
+    sizes: Sizes
+        1 回分の大きさ
+
+    Returns
+    ----------
+    stacked: Sizes
+        始めの値と, 1 回ごとの値を並べた大きさ (分からなければ None)
+    """
+    stacked = None if sizes is None else [loop.steps + 1, *sizes]
+
+    return stacked
+
+
+def table_sizes(item: object) -> Sizes:
+    """
+    数の表の大きさを返す関数
+
+    Parameters
+    ----------
+    item: object
+        数か, 入れ子のリスト
+
+    Returns
+    ----------
+    sizes: Sizes
+        大きさ
+    """
+    sizes = []
+    while isinstance(item, list):
+        sizes.append(len(item))
+        item = item[0] if item else None
+
+    return sizes
+
+
+def one_row(sizes: Sizes) -> Sizes:
+    """
+    件数の軸を除いた, 1 件の形を返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        値の大きさ
+
+    Returns
+    ----------
+    shape: Sizes
+        1 件の形 (分からない軸があるか, 8 個の数のように, 8 件か 8 列かを
+        決められなければ None). 1 つの数は, ML-Found が件数の分だけ並べて
+        渡すので 1 列
+    """
+    shape = None
+    if sizes is not None:
+        shape = sizes[1:] if sizes else [1]
+        if not all(isinstance(size, int) for size in shape) or (
+            len(sizes) == 1 and isinstance(sizes[0], int)
+        ):
+            shape = None
+
+    return shape
+
+
+def slice_size(
+    size: Size, ends: list[Optional[int]], written: list[bool]
+) -> Size:
+    """
+    範囲で選んだ後の, 1 つの軸の大きさを返す関数
+
+    Parameters
+    ----------
+    size: Size
+        選ぶ前の大きさ
+    ends: list[Optional[int]]
+        範囲の始め, 終わり, 間隔 (分からないか, 書いていなければ None)
+    written: list[bool]
+        始め, 終わり, 間隔を書いてあるか
+
+    Returns
+    ----------
+    chosen: Size
+        選んだ後の大きさ (分からなければ None)
+    """
+    if not any(written):
+        return size
+    known = [end is not None for end in ends] == written
+    if not known or not isinstance(size, int) or ends[2] == 0:
+        return None
+    chosen = len(range(*slice(*ends).indices(size)))
+
+    return chosen
+
+
+def spread(*given: Sizes) -> Sizes:
+    """
+    位置ごとに計算した値の大きさを返す関数
+
+    Parameters
+    ----------
+    given: Sizes
+        値の大きさ
+
+    Returns
+    ----------
+    sizes: Sizes
+        広げてそろえた大きさ (分からないか, そろわなければ None)
+    """
+    if None in given:
+        return None
+    longest = max((len(item) for item in given), default=0)
+    sizes = []
+    for index in range(longest):
+        sizes.append(wider(item[index - longest + len(item)]
+                           for item in given
+                           if index - longest + len(item) >= 0))
+
+    return sizes
+
+
+def wider(axes: Iterable[Size]) -> Size:
+    """
+    広げてそろえた後の, 1 つの軸の大きさを返す関数
+
+    Parameters
+    ----------
+    axes: Iterable[Size]
+        値ごとの, その軸の大きさ
+
+    Returns
+    ----------
+    size: Size
+        大きさ (どれも 1 なら 1. 2 つ以上あって決められなければ None)
+    """
+    kinds = {axis for axis in axes if axis != 1}
+    size = 1 if not kinds else kinds.pop() if len(kinds) == 1 else None
+
+    return size
+
+
+def without_axis(sizes: Sizes, axis: Optional[int]) -> Sizes:
+    """
+    1 つの軸をまとめた後の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        まとめる前の大きさ
+    axis: Optional[int]
+        まとめる軸 (負なら後ろから数える. 分からなければ None)
+
+    Returns
+    ----------
+    left: Sizes
+        まとめた後の大きさ (分からなければ None)
+    """
+    if sizes is None or axis is None or not -len(sizes) <= axis < len(sizes):
+        return None
+    left = [size for index, size in enumerate(sizes)
+            if index != axis % len(sizes)]
+
+    return left
+
+
+def product_sizes(left: Sizes, right: Sizes) -> Sizes:
+    """
+    行列の積の大きさを返す関数
+
+    Parameters
+    ----------
+    left: Sizes
+        左の大きさ
+    right: Sizes
+        右の大きさ
+
+    Returns
+    ----------
+    sizes: Sizes
+        積の大きさ (分からなければ None)
+    """
+    if not left or not right:
+        return None
+    if len(right) == 1:
+        sizes = left[:-1]
+    elif len(left) == 1:
+        sizes = [*right[:-2], right[-1]]
+    else:
+        front = spread(left[:-2], right[:-2])
+        sizes = None if front is None else [*front, left[-2], right[-1]]
+
+    return sizes
+
+
+def turned(sizes: Sizes) -> Sizes:
+    """
+    最後の 2 つの軸を入れ替えた大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        大きさ
+
+    Returns
+    ----------
+    swapped: Sizes
+        入れ替えた大きさ (軸が 2 つ無ければ None)
+    """
+    swapped = None if not sizes or len(sizes) < 2 else [
+        *sizes[:-2], sizes[-1], sizes[-2]
+    ]
+
+    return swapped
+
+
+def paired(first: Sizes, second: Sizes = None) -> Sizes:
+    """
+    点どうしの距離の大きさを返す関数
+
+    Parameters
+    ----------
+    first: Sizes
+        点の集まりの大きさ
+    second: Sizes = None
+        もう 1 つの点の集まりの大きさ (1 つの中の全ての組なら None)
+
+    Returns
+    ----------
+    sizes: Sizes
+        距離の並びか表の大きさ (分からなければ None)
+    """
+    if not first or second is not None and not second:
+        return None
+    count = first[0]
+    pairs = count * (count - 1) // 2 if isinstance(count, int) else None
+    sizes = [pairs] if second is None else [count, second[0]]
+
+    return sizes
+
+
+def without_last(sizes: Sizes, count: int = 1) -> Sizes:
+    """
+    最後の軸を除いた大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        大きさ
+    count: int = 1
+        除く軸の数
+
+    Returns
+    ----------
+    left: Sizes
+        除いた後の大きさ (軸が足りなければ None)
+    """
+    left = None if sizes is None or len(sizes) < count else (
+        sizes[:len(sizes) - count]
+    )
+
+    return left
+
+
+def matrix_value(sizes: Sizes) -> Sizes:
+    """
+    行列 1 つから数 1 つを求める関数の, 値の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        行列の大きさ
+
+    Returns
+    ----------
+    left: Sizes
+        行列の 2 つの軸を除いた大きさ
+    """
+    left = without_last(sizes, 2)
+
+    return left
+
+
+def next_gaps(sizes: Sizes) -> Sizes:
+    """
+    隣との差の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        大きさ
+
+    Returns
+    ----------
+    shorter: Sizes
+        最後の軸が 1 つ短い大きさ
+    """
+    shorter = None if not sizes else [
+        *sizes[:-1], sizes[-1] - 1 if isinstance(sizes[-1], int) else None
+    ]
+
+    return shorter
+
+
+def shifted(sizes: Sizes, *others: Sizes) -> Sizes:
+    """
+    ずらした値か, 1 か所を替えた値の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        大きさ
+    others: Sizes
+        ずらす数や, 替える場所と値の大きさ (使わない)
+
+    Returns
+    ----------
+    same: Sizes
+        元と同じ大きさ
+    """
+    same = sizes
+
+    return same
+
+
+def row_values(first: Sizes, second: Sizes) -> Sizes:
+    """
+    2 つの値の行ごとに 1 つの数を求める関数の, 値の大きさを返す関数
+
+    Parameters
+    ----------
+    first: Sizes
+        1 つ目の大きさ
+    second: Sizes
+        2 つ目の大きさ
+
+    Returns
+    ----------
+    sizes: Sizes
+        最後の軸を除いた大きさ
+    """
+    sizes = without_last(spread(first, second))
+
+    return sizes
+
+
+def joined(given: list[Sizes], axis: int, new: bool) -> Sizes:
+    """
+    つないだ値か, 新しい軸に並べた値の大きさを返す関数
+
+    Parameters
+    ----------
+    given: list[Sizes]
+        つなぐ値の大きさ
+    axis: int
+        つなぐ軸 (負なら後ろから数える)
+    new: bool
+        新しい軸を作って並べるか
+
+    Returns
+    ----------
+    sizes: Sizes
+        つないだ大きさ (分からないか, 軸が無ければ None)
+    """
+    if None in given or len({len(item) for item in given}) != 1:
+        return None
+    count = len(given[0]) + new
+    if not -count <= axis < count:
+        return None
+    axis %= count
+    if new:
+        same = spread(*given)
+        return [*same[:axis], len(given), *same[axis:]]
+    parts = [item[axis] for item in given]
+    total = sum(parts) if all(isinstance(part, int) for part in parts) else (
+        None
+    )
+    others = spread(*([*item[:axis], 1, *item[axis + 1:]] for item in given))
+    sizes = [*others[:axis], total, *others[axis + 1:]]
+
+    return sizes
+
+
+def reshaped(sizes: Sizes, counts: list[Optional[int]]) -> Sizes:
+    """
+    形を変えた値の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        変える前の大きさ
+    counts: list[Optional[int]]
+        書いた大きさ (-1 は残りの数)
+
+    Returns
+    ----------
+    changed: Sizes
+        変えた後の大きさ
+    """
+    if -1 not in counts:
+        return list(counts)
+    others = [count for count in counts if count != -1]
+    rest: Size = None
+    if sizes and all(isinstance(item, int) for item in [*sizes, *others]):
+        rest = math.prod(sizes) // max(math.prod(others), 1)
+    elif sizes and counts[0] == -1 and sizes[0] == ROWS:
+        # 件数の軸を残して, 1 件の中だけを変える書き方
+        rest = ROWS if None not in (*sizes, *others) and math.prod(
+            sizes[1:]
+        ) == math.prod(others) else None
+    changed = [rest if count == -1 else count for count in counts]
+
+    return changed
+
+
+def as_written(counts: list[Optional[int]]) -> Sizes:
+    """
+    zeros(3, 2) のように, 書いた数がそのまま大きさになる値の大きさを返す関数
+
+    Parameters
+    ----------
+    counts: list[Optional[int]]
+        書いた数
+
+    Returns
+    ----------
+    sizes: Sizes
+        大きさ
+    """
+    sizes = list(counts)
+
+    return sizes
+
+
+def drawn_numbers(counts: list[Optional[int]]) -> Sizes:
+    """
+    整数の乱数の大きさを返す関数
+
+    Parameters
+    ----------
+    counts: list[Optional[int]]
+        上限と, 並べる数
+
+    Returns
+    ----------
+    sizes: Sizes
+        大きさ (初めの軸は, 引く件数)
+    """
+    sizes = [ROWS, *counts[2:]]
+
+    return sizes
+
+
+def last_written(counts: list[Optional[int]]) -> Sizes:
+    """
+    arange(5) と linspace(0, 1, 50) のように, 最後の数だけ並ぶ値の大きさを
+    返す関数
+
+    Parameters
+    ----------
+    counts: list[Optional[int]]
+        書いた数
+
+    Returns
+    ----------
+    sizes: Sizes
+        大きさ
+    """
+    sizes = [counts[-1]]
+
+    return sizes
+
+
+def square(counts: list[Optional[int]]) -> Sizes:
+    """
+    単位行列の大きさを返す関数
+
+    Parameters
+    ----------
+    counts: list[Optional[int]]
+        書いた数
+
+    Returns
+    ----------
+    sizes: Sizes
+        大きさ
+    """
+    sizes = [counts[0], counts[0]]
+
+    return sizes
+
+
+# 引数に書いた数で大きさが決まる関数と, 並びや行列の形を変える関数から, 大き
+# さの決まり
+COUNTED: dict[str, Callable[[list], Sizes]] = {
+    "normal": as_written, "uniform": as_written, "zeros": as_written,
+    "randint": drawn_numbers, "arange": last_written,
+    "linspace": last_written, "eye": square
+}
+ARRANGED: dict[str, Callable[..., Sizes]] = {
+    "transpose": turned, "trace": matrix_value, "det": matrix_value,
+    "logdet": matrix_value, "dist": paired, "diff": next_gaps,
+    "roll": shifted, "put": shifted, "cosine": row_values,
+    "pick": without_last
+}
+
+
+def followed(reading: Reading, name: str) -> dict:
+    """
+    モデルの形の決まりを, 同じ形にする相手までたどって返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    network: dict
+        inputs と outputs を持つ決まり (相手が無ければ空)
+    """
+    seen = [name]
+    network = reading.networks.get(name, {})
+    while "copies" in network and network["copies"] not in seen:
+        seen.append(network["copies"])
+        network = reading.networks.get(seen[-1], {})
+
+    return network
+
+
+def formula_texts(reading: Reading) -> list[str]:
+    """
+    学習の間に計算する全ての式を, 1 つに並べる関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    texts: list[str]
+        小さくするもの, 確認に使う値, 途中の量, 繰り返しの式
+    """
+    texts = [
+        *(item["formula"] for item in reading.terms.values()),
+        *(item["formula"] for item in reading.measures.values()),
+        *reading.values.values(),
+        *(text for item in reading.states.values() for text in item.values())
+    ]
+
+    return texts
+
+
+def calls_of(reading: Reading, name: str) -> list[ast.Call]:
+    """
+    モデルを関数の形で呼んでいる所を, 全ての式から集める関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    calls: list[ast.Call]
+        呼び出しの構文木 (読めない式は飛ばす)
+    """
+    calls = []
+    for text in formula_texts(reading):
+        try:
+            tree = parse_formula(text, reading.models, mixed=True)
+        except FormulaError:
+            continue
+        calls.extend(node for node in ast.walk(tree)
+                     if isinstance(node, ast.Call) and node.func.id == name)
+
+    return calls
+
+
+def fill_ports(shapes: Shapes, name: str) -> None:
+    """
+    モデル 1 つが受け取るものの大きさを, 式から埋める関数
+
+    範囲を書いた座標には種類と範囲も付ける (ML-ModelControl の定義が, 値を
+    -1 から 1 に直してから使う). 入れたデータをそのまま受け取る所には, デー
+    タの名前を data に残す (学習のコードが, 形と範囲をデータから埋める)
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    None
+    """
+    reading = shapes.reading
+    network = reading.networks[name]
+
+    # 大きさも書いていないモデルは, 渡している値の数だけ受け取る
+    given = passed_trees(reading, name)
+    if not network["inputs"] and given:
+        network["inputs"] = {f"in{index + 1}": {}
+                             for index in range(len(given))}
+    for port, trees in zip(network["inputs"].values(), given):
+        found = [one_row(shapes.tree(tree)) for tree in trees]
+        shape = next((item for item in found if item is not None), None)
+        # 数 1 つを (件数,) で渡すモデルを, 1 列と書いた場合
+        if "shape" not in port or [port["shape"], shape] == [[1], []]:
+            port.update({} if shape is None else {"shape": shape})
+
+        # 範囲から引いた座標を渡すモデル (境界の値を渡す式もある)
+        ends = place_ends(reading, port.get("source"), trees)
+        if ends and port.get("kind") in (None, "coordinate"):
+            port.update({
+                "kind": "coordinate", "low": min(end[0] for end in ends),
+                "high": max(end[1] for end in ends)
+            })
+
+        # 入れたデータ 1 つをそのまま受け取るモデル
+        names = {tree.id if isinstance(tree, ast.Name) else None
+                 for tree in trees}
+        if len(names) == 1 and names <= set(shapes.data):
+            port["data"] = names.pop()
+
+
+def place_ends(
+    reading: Reading, source: Optional[str], trees: list[ast.AST]
+) -> list[tuple[float, float]]:
+    """
+    モデルの受け取るもの 1 つに渡す座標の, 範囲を集める関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    source: Optional[str]
+        モデルの行に書いた, 受け取るものの名前
+    trees: list[ast.AST]
+        渡している値の構文木
+
+    Returns
+    ----------
+    ends: list[tuple[float, float]]
+        範囲の下と上 (座標の名前と数のほかも渡していれば空. 範囲の名前で受け
+        取ると書いたモデルでは, その範囲だけ)
+    """
+    ends, found = [], False
+    for tree in [ast.Name(id=source)] if source in reading.places else trees:
+        place = reading.places.get(getattr(tree, "id", None))
+        number = arithmetic(tree) if place is None else None
+        if place is None and number is None:
+            return []
+        found = found or place is not None
+        ends.append(
+            (number, number) if place is None
+            else (place["low"], place["high"]) if isinstance(place, dict)
+            else tuple(place)
+        )
+    ends = ends if found else []
+
+    return ends
+
+
+def passed_trees(reading: Reading, name: str) -> list[list[ast.AST]]:
+    """
+    モデルに渡している値の式を, 受け取るもの 1 つずつにまとめる関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    given: list[list[ast.AST]]
+        受け取るものごとの, 渡している値の構文木. 括弧なしで呼ぶモデルでは
+        行に書いた名前
+    """
+    named = reading.models[name].get("inputs") or []
+    calls = [node.args for node in calls_of(reading, name) if node.args]
+    if named:
+        calls = [[ast.Name(id=source) for source in named], *calls]
+    given = [list(trees) for trees in zip(*calls)]
+
+    return given
+
+
+def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
+    """
+    モデルに書いた大きさが, 渡している値と違うことを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    fault: tuple[str, str]
+        何が合わないかの文と, 直した行の例 (合っているか, 分からなければ空)
+    """
+    reading = shapes.reading
+    ports = reading.networks[name]["inputs"]
+    trees = passed_trees(reading, name)
+    for (key, port), given in zip(ports.items(), trees):
+        written = port.get("shape")
+        for tree in given:
+            sizes = shapes.tree(tree)
+            shape = one_row(sizes)
+            # 画像や格子を読むモデルは, 縦と横や長さが違っても使える. 1 つの
+            # 数と, 件数の軸の無い 1 件だけの値も渡せる
+            if not (written and shape and sizes) or len(written) > 1 or (
+                sizes[-1] in (*written, None)
+            ):
+                continue
+            right = {**ports, key: {**port, "shape": shape}}
+            message = (
+                f"モデル {name} が受け取る大きさは {size_text(written)} と書い"
+                f"てありますが、渡している値 {ast.unparse(tree)} の 1 件の大"
+                f"きさは {size_text(shape)} です。"
+            )
+            return message, model_example(reading, name, right)
+
+    return "", ""
+
+
+def size_text(shape: list[int]) -> str:
+    """
+    1 件の形を, 画面の書き方の文字にする関数
+
+    Parameters
+    ----------
+    shape: list[int]
+        1 件の形
+
+    Returns
+    ----------
+    text: str
+        例: 3 x 64 x 64
+    """
+    text = " x ".join(str(size) for size in shape) or "1"
+
+    return text
+
+
+def model_example(
+    reading: Reading, name: str, ports: Mapping[str, Mapping]
+) -> str:
+    """
+    受け取るものを直した, モデルの行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+    ports: Mapping[str, Mapping]
+        受け取るものの, 直した形
+
+    Returns
+    ----------
+    example: str
+        モデルの行 (「->」の右は, 書いたまま)
+    """
+    # 「波形」などの種類も, 書いたまま残す
+    kinds = {kind: word for word, kind in reversed(PORT_KINDS.items())}
+    pieces = []
+    for port in ports.values():
+        size = size_text(port["shape"]) if "shape" in port else ""
+        pieces.append(" ".join(filter(None, (
+            kinds.get(port.get("kind")), port.get("source"), size
+        ))))
+    left = ", ".join(pieces)
+    if len(pieces) > 1 and not reading.models[name].get("inputs"):
+        left = f"({left})"
+    shown = plain_line(reading.lines[("names", name)][1]).replace("=>", "->")
+    example = f"{name}: モデル {left} ->{shown.partition('->')[2]}"
+
+    return example

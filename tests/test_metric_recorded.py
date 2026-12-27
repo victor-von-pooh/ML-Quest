@@ -426,9 +426,10 @@ def test_metric_types_covered() -> None:
     ----------
     None
     """
-    # 型は全て学習する. 問題の組から全て見つかり, 型の一覧に一致する
+    # 型は全て学習する. 問題の組から全て見つかり, 型の一覧に一致する (式で
+    # 組み立てる型は, 指標の代わりに書いた式の値を残す)
     found = {skeleton_type(make()) for _, make, _ in TYPE_CASES}
-    assert found == set(RECORDED) == set(SKELETON_TYPES)
+    assert found == set(RECORDED) == set(SKELETON_TYPES) - {"compose"}
 
     # 異常の検知の距離に基づく度合いは指標を問わず, 受け渡しに指標が無い
     problem = anomaly_problem(score="distance")

@@ -1,0 +1,80 @@
+# 役割「式で組み立てる」の答えの, 読み取りの入口. 3 つの欄に 1 行ずつ書いた
+# 文を読み, 直す所か, ML-Found の compose に渡す config を返す. 画面が書いた行
+# をその場で確かめるので, PyTorch を読まない
+from typing import Any, Mapping, Optional
+
+from ml_quest.compose_check import check_reading, config_formula
+from ml_quest.compose_lines import Reading, read_formulas, read_names
+
+
+def read_compose(
+    names: Optional[str], terms: Optional[str],
+    measures: Optional[str] = None,
+    data: Optional[Mapping[str, Optional[list]]] = None
+) -> Reading:
+    """
+    3 つの欄の文を読み, 直す所を確かめる関数
+
+    Parameters
+    ----------
+    names: Optional[str]
+        「式で使うもの」の答え
+    terms: Optional[str]
+        「小さくするものと、守る条件」の答え
+    measures: Optional[str] = None
+        「結果の確認に使う値」の答え
+    data: Optional[Mapping[str, Optional[list]]] = None
+        書かなくても式で使えるデータの名前から, 1 件の形 (データを見るまで
+        決まらなければ None)
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行 (直す所は faults. 無ければ compose_config に渡せる)
+    """
+    reading = Reading(heads=set(data or {}))
+    read_names(names, reading)
+    read_formulas(terms, "terms", reading)
+    read_formulas(measures, "measures", reading)
+    check_reading(reading, data or {})
+
+    return reading
+
+
+def compose_config(reading: Reading) -> dict:
+    """
+    読んだ行を, ML-Found の config の compose の形にする関数
+
+    Parameters
+    ----------
+    reading: Reading
+        read_compose の結果 (直す所の無いもの)
+
+    Returns
+    ----------
+    config: dict
+        places, constants, unknowns, models, values, loops, terms,
+        measures, best のうち, 書いたもの
+    """
+    config: dict[str, Any] = {
+        "places": reading.places,
+        "constants": {name: config_formula(item) if isinstance(item, str)
+                      else item for name, item in reading.constants.items()},
+        "unknowns": reading.unknowns, "models": reading.models,
+        "values": {name: config_formula(text)
+                   for name, text in reading.values.items()},
+        "loops": {
+            name: {"steps": loop["steps"], "state": {
+                state: {key: config_formula(text)
+                        for key, text in item.items()}
+                for state, item in loop["state"].items()
+            }} for name, loop in reading.loops.items()
+        },
+        **{part: {name: {**item, "formula": config_formula(item["formula"])}
+                  for name, item in getattr(reading, part).items()}
+           for part in ("terms", "measures")},
+        "best": reading.best
+    }
+    config = {name: part for name, part in config.items() if part}
+
+    return config

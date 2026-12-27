@@ -14,6 +14,9 @@ from ml_quest.check import (
     is_uplift_part,
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
+from ml_quest.compose_role import (
+    compose_texts, is_composed, read_composed, used_data
+)
 from ml_quest.data import (
     COMPLEX_DTYPE, EXPORT_FUNCTIONS, array_example_gap, array_input_shape,
     array_shapes, complex_sides
@@ -44,14 +47,27 @@ from ml_quest.questions import (
     FALLBACKS, FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
 )
 from ml_quest.requirements import required_features
-from ml_quest.support import NO_TEMPLATE, NOT_WHOLE, form_support
+from ml_quest.support import (
+    COMPOSE_STEP, NO_TEMPLATE, NOT_WHOLE, form_support
+)
 
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
 NO_ML = "機械学習を使わない問題は後続の段階に渡すものがありません"
 
 # 合う雛形の無い問題で, 後ろの段階が要らない理由の文 (段階の進みを出す
 # アプリがそのまま使う)
-OWN_NEEDS = "学習のコードを自分で用意する問題なので、この段階は必要ありません。"
+OWN_NEEDS = ("学習のコードを自分で用意する問題なので、この段階は必要ありませ"
+             "ん。" + COMPOSE_STEP)
+
+# 書いた式から組み立てる問題で, 要らない段階の理由の文
+COMPOSE_NEEDS = {
+    "data": "式だけで決まる課題で、手元のデータを使わないので、この段階は必要"
+            "ありません。",
+    "model": "モデルの定義は、書き出す学習のコードに標準の形で入るので、この段階"
+             "は無くても進めます。",
+    "infer": "この課題の推論パッケージは、まだ作れません。結果は、学習・評価の"
+             "段階で確かめます。",
+}
 
 # 方策の守りの項目 (ML-Found の make_guards と safety_key に渡す答え)
 POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
@@ -1165,8 +1181,9 @@ def stage_needs(
         data, model, train, infer ごとの {"needed": bool}. infer は学習を
         要するか training も持つ (どの作り方も学習するので, 機械学習を使う
         なら真. 機械学習を使わないなら偽). 合う雛形が無い問題は, 学習の
-        コードを自分で用意するので, どの段階も要らない. その理由の文を
-        reason に持つ
+        コードを自分で用意するので, どの段階も要らない. 書いた式から組み
+        立てる問題は, 学習の段階と, データを使うならデータの分析の段階だけ
+        が要る. 要らない理由の文を reason に持つ
 
     Raises
     ----------
@@ -1189,6 +1206,18 @@ def stage_needs(
             "infer": {"needed": needed, "training": needed}}
         for need in needs.values() if own else ():
             need["reason"] = OWN_NEEDS
+        return needs
+    if is_composed(problem):
+        needs = {
+            "data": {"needed": bool(used_data(
+                problem, read_composed(problem)
+            ))},
+            "model": {"needed": False}, "train": {"needed": True},
+            "infer": {"needed": False, "training": True},
+        }
+        for name, reason in COMPOSE_NEEDS.items():
+            if not needs[name]["needed"]:
+                needs[name]["reason"] = reason
         return needs
 
     # 方策と異常の検知の距離で要らない段階
@@ -1343,7 +1372,9 @@ def build_stages(problem: dict) -> dict:
                       "example": model_example(problem),
                       "project_model_spec": project["model_spec"]},
             "training": training,
-            "inference": {"decision": None if is_own(problem)
+            "inference": {"decision": None if (
+                is_own(problem) or is_composed(problem)
+            )
                           else (anomaly_decision(problem)
                                 or treat_decision(problem)
                                 or price_decision(problem)
@@ -2283,16 +2314,16 @@ def training_of(problem: dict) -> dict:
         (valid/<指標>), mode (min か max), other (その他なら書いた名前
         name と向き better の辞書. 雛形が記録しない指標なら, name は指標
         の表の値で, better は表の向き. 他は None). 異常の検知の距離に
-        基づく度合い (学習しない) の場合と, 合う雛形が無い場合は other の
+        基づく度合い (学習しない) の場合と, 雛形を使わない場合は other の
         他も全て None
     """
-    # 学習しない異常の検知の距離に基づく度合いと, 合う雛形の無い問題は指標
+    # 学習しない異常の検知の距離に基づく度合いと, 雛形を使わない問題は指標
     # を問わない
     metric = active_value(problem, f"{PART}.evaluation.metric")
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"
     )
-    if distance or is_own(problem):
+    if distance or is_own(problem) or is_composed(problem):
         training: dict[str, Any] = {"metric": None, "monitor": None,
                                     "mode": None, "other": None}
         return training
@@ -2706,10 +2737,12 @@ def describe(
     form = form_of(problem) or {"items": []}
     sentences += [f"{item['name']}: {listed_text(item['texts'])}"
                   for item in form["items"]]
-    if own:
+    composed = is_composed(problem)
+    if own or composed:
         baseline = value(problem, f"{PART}.baseline")
         sentences += [f"比べる相手: {baseline}"] if baseline else []
-        sentences += own_texts(problem)
+        sentences += (compose_texts(problem) if composed
+                      else own_texts(problem))
     consumer = value(problem, f"{PART}.consumer")
     names = {item["value"]: item["label"] for item in CONSUMERS}
     if isinstance(consumer, str) and consumer in names:
@@ -2800,6 +2833,8 @@ def own_texts(problem: dict) -> list[str]:
     if support is not None and status not in ("untrained", "ready"):
         state = support["text"].removeprefix(NO_TEMPLATE)
         texts.append(f"雛形の状況: {state.removeprefix(NOT_WHOLE)}")
+    if status != "untrained":
+        texts.append(COMPOSE_STEP)
 
     return texts
 

@@ -1,0 +1,394 @@
+"""
+役割「式で組み立てる」の問いと案内と, 後ろの段階に渡す値と, 書き出すファイル
+を確認するテスト (学習は test_compose_training.py)
+"""
+
+import ast
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from composed import FORMULAS, PART, composed
+from ml_quest import (
+    COMPOSE, OWN, answer, apply_recipe, check, data_changes, describe,
+    example_problem, handoff, inspect_data, is_composed, make_project,
+    new_problem, project_error, questions, recipe_from, record_project,
+    reread_data, skeleton_type, stale_reading
+)
+from ml_quest.compose_skeleton import (
+    EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
+    file_name
+)
+
+# 式の 3 つの問い
+KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
+
+# データを使わない課題
+FREE = [name for name in FORMULAS
+        if name not in ("squeeze", "inverse", "stores")]
+
+
+def table(root: Path) -> Path:
+    """
+    場所と時刻と温度の表を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+
+    Returns
+    ----------
+    path: Path
+        CSV のファイル
+    """
+    path = root / "records.csv"
+    rows = [index / 60 for index in range(60)]
+    pd.DataFrame({
+        "場所": rows, "時刻": rows[::-1], "温度": [row ** 2 for row in rows],
+        "計器": ["A", "B"] * 30
+    }).to_csv(path, index=False)
+
+    return path
+
+
+def test_formulas_are_asked_only_when_composed() -> None:
+    """
+    式の問いは, この役割を選んだときだけ聞き, 雛形のための問いは聞かない
+    """
+    problem = answer(answer(new_problem("x"), "issue.kind", "build"),
+                     "ml.use", True)
+    for role, expected in (("predict", False), (COMPOSE, True), (OWN, False)):
+        chosen = answer(problem, f"{PART}.role", role)
+        asked = {item["id"] for item in questions(chosen) if item["applies"]}
+        assert (set(KEYS) <= asked) == expected, role
+        assert (f"{PART}.target.source" in asked) == (role == "predict")
+        assert is_composed(chosen) == expected
+
+
+@pytest.mark.parametrize("name", FREE)
+def test_free_problem_skips_data_stage(name: str) -> None:
+    """
+    式だけで決まる課題は, 学習・評価の段階だけで進み, 直す所が無い
+    """
+    problem = composed(name)
+    assert check(problem) == []
+    assert project_error(problem) is None
+    assert skeleton_type(problem) == "compose"
+    needs = handoff(problem)["needs"]
+    assert [part for part, need in needs.items() if need["needed"]] == [
+        "train"
+    ]
+    assert "手元のデータを使わない" in needs["data"]["reason"]
+    with pytest.raises(ValueError, match="手元のデータを使わない"):
+        recipe_from(problem)
+
+
+def test_written_formulas_are_described() -> None:
+    """
+    要約の文には, 書いた式をそのまま出す
+    """
+    text = "\n".join(describe(composed("cart")))
+    assert "小さくするもの: 「力: dt * sum(f^2)」" in text
+    assert "守る条件: 「着く: 10 * (pos[-1] = 1)」「止まる:" in text
+    assert "学習のコード: 書いた式から書き出す" in text
+
+
+def test_wrong_formula_stops_before_export(tmp_path: Path) -> None:
+    """
+    式を間違えたときは, 書き出す前に, その問いの直す所として伝える
+    """
+    problem = answer(composed("heat"), KEYS[1],
+                     "方程式: d(u, t) = K * d(u, x, x)")
+    found = [item for item in check(problem) if item["level"] == "error"]
+    assert [item["id"] for item in found] == [KEYS[1]]
+    assert found[0]["message"].startswith("1 行目「方程式: ")
+    assert "K という名前がありません" in found[0]["message"]
+    assert "先にデータを入れてください" in found[0]["message"]
+    with pytest.raises(ValueError, match="K という名前がありません"):
+        make_project(problem, tmp_path / "project")
+    assert not (tmp_path / "project").exists()
+
+
+def test_own_role_points_to_formulas() -> None:
+    """
+    合う雛形は無いを選んだ問題では, 式で組み立てる道を伝える
+    """
+    problem = answer(composed("heat"), f"{PART}.role", OWN)
+    message = project_error(problem)
+    assert message is not None and "「式で組み立てる」を選ぶと" in message
+
+
+def test_complex_images_are_refused() -> None:
+    """
+    複素数の重みで書き出せるのは数の並びだけ. ほかの形では, 実部と虚部に分け
+    て渡す書き方を伝える
+    """
+    problem = answer(composed("complex"), KEYS[0], """
+s = complex(normal(8, 1, 16, 16), normal(8, 1, 16, 16))
+G: モデル 1 x 16 x 16 -> 1 x 16 x 16, 複素数
+""".strip())
+    problem = answer(problem, KEYS[1], "誤差: mean(abs(G(s) - s)^2)")
+    problem = answer(problem, KEYS[2], None)
+    message = project_error(problem)
+    assert message is not None and "実部 = real(z)" in message
+
+
+@pytest.mark.parametrize("name", FREE)
+def test_project_files(name: str, tmp_path: Path) -> None:
+    """
+    書き出すのは config, 学習のスクリプト, README で, 使わない部品は入らない
+    """
+    problem = composed(name)
+    project = tmp_path / "project"
+    written = make_project(problem, project)
+    assert {"README.md", "configs/default/train.yaml", "train.py"} <= set(
+        written
+    )
+    config = yaml.safe_load(
+        (project / "configs/default/train.yaml").read_text(encoding="utf-8")
+    )
+    script = (project / "train.py").read_text(encoding="utf-8")
+    ast.parse(script)
+    assert max(len(line) for line in script.splitlines()) <= 79
+    learned = "networks" in config
+    assert learned == (name in ("heat", "complex"))
+    assert config["requires"] == (["modelcontrol"] if learned else [])
+    assert ("ml_modelcontrol" in script) == learned
+    assert "ml_eda" not in script and "data" not in config
+
+    # 求める値だけの課題は, 途中で止まらない大きさの学習率
+    assert config["optimizer"]["params"]["lr"] == (0.001 if learned else 0.02)
+
+    # README には, 書いた式と, 結果のどこを見て何を変えるか
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    for text in FORMULAS[name]:
+        assert text.strip() in readme
+    for title in ("## 書いた式", "## 結果のどこを見るか",
+                  "## 直すときに変える所"):
+        assert title in readme
+
+
+def test_written_model_is_kept(tmp_path: Path) -> None:
+    """
+    書き出すときにモデルの定義も書く. 手で直した定義は, 書き出し直しても残す
+    """
+    modelcontrol = pytest.importorskip("ml_modelcontrol")
+    problem, project = composed("heat"), tmp_path / "project"
+    assert "models/u.yaml" in make_project(problem, project)
+    place = project / "models" / "u.yaml"
+    assert modelcontrol.validate(place) == []
+    place.write_text("name: 手で直した定義\n", encoding="utf-8")
+    assert "models/u.yaml" not in make_project(problem, project,
+                                               overwrite=True)
+    assert "手で直した定義" in place.read_text(encoding="utf-8")
+
+
+def test_table_problem(tmp_path: Path) -> None:
+    """
+    表の列は, 名前をそのまま式で使える. レシピは目的変数を決めず, 式で使わな
+    い列を落とす
+    """
+    pytest.importorskip("ml_eda")
+    problem = composed("inverse", table(tmp_path), tmp_path / "copies")
+    names = next(item for item in questions(problem) if item["id"] == KEYS[0])
+    assert names["help"].endswith(
+        "入れたデータで使える名前: 場所、時刻、温度、計器。"
+    )
+    assert handoff(problem)["needs"]["data"]["needed"] is True
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["task"] == "none" and "target" not in recipe
+    assert recipe["steps"] == [{"op": "drop_columns", "columns": ["計器"]}]
+
+    # 式で使う列を消すレシピと, 検証用の分割の無いレシピは直す所
+    assert apply_recipe(problem, recipe)["conflicts"] == []
+    for change, words in (
+        ({"steps": [{"op": "drop_columns", "columns": ["温度"]}]}, "温度"),
+        ({"split": {"method": "none"}}, "検証用の分割がありません"),
+    ):
+        found = apply_recipe(problem, {**recipe, **change})["conflicts"]
+        assert [item["level"] for item in found] == ["error"]
+        assert words in found[0]["message"]
+
+    # データの場所と, 式の名前から列の名前への表を config に書く
+    project = tmp_path / "project"
+    make_project(problem, project)
+    config = yaml.safe_load(
+        (project / "configs/default/train.yaml").read_text(encoding="utf-8")
+    )
+    assert config["data"]["names"] == {"場所": "場所", "時刻": "時刻",
+                                       "温度": "温度"}
+    assert record_project(problem, project)["project"]["dataset"] == str(
+        (project / config["data"]["dataset"]).resolve()
+    )
+    assert "steps" not in config["compose"]
+
+
+def test_all_rows_decide_one_answer(tmp_path: Path) -> None:
+    """
+    モデルの無い課題は, 表の全ての行を使って答えを決める. 分割を求めず, 分割
+    したデータセットでも, 学習のスクリプトが合わせて使う
+    """
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "stores.csv"
+    pd.DataFrame({"店": list("ABCD") * 10, "横": range(40),
+                  "縦": range(40), "量": [1, 2] * 20}).to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+    start = recipe_from(problem)
+    assert start["recipe"]["split"] == {"method": "none"}
+    assert any("分けません" in note for note in start["notes"])
+    assert not any("標準化" in note for note in start["notes"])
+    assert apply_recipe(problem, start["recipe"])["conflicts"] == []
+
+    # 更新の回数は, データを使わない課題と同じ決め方
+    project = tmp_path / "project"
+    make_project(problem, project)
+    config = yaml.safe_load(
+        (project / "configs/default/train.yaml").read_text(encoding="utf-8")
+    )
+    assert "batch_size" not in config["data"]
+    assert config["compose"]["steps"] > 0
+    script = (project / "train.py").read_text(encoding="utf-8")
+    assert "given=tensors" in script and '"valid"' not in script
+    assert max(len(line) for line in script.splitlines()) <= 79
+
+    # README の手順と, 比べる相手
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "分割しない" in readme and "検証用の分割は必ず" not in readme
+    assert TRIAL_RIVAL in readme
+
+
+def test_rewritten_formulas_keep_the_reading(tmp_path: Path) -> None:
+    """
+    データを入れた後に式を書き直しても, データの読み方は変わらないので, 読み
+    直しを勧めず, 読み直しても変わる項目が無い
+    """
+    pytest.importorskip("ml_eda")
+    problem = composed("inverse", table(tmp_path), tmp_path / "copies")
+    for text in (FORMULAS["inverse"][0], "D: 求める 1, 0..1", "D: 求める ("):
+        changed = answer(problem, KEYS[0], text.strip())
+        assert stale_reading(changed) == []
+        assert data_changes(changed, reread_data(changed)) == []
+
+
+def test_letter_columns_are_told(tmp_path: Path) -> None:
+    """
+    式で使う列が文字の列なら, 学習を始める前に, 数に直す手順を伝える
+    """
+    pytest.importorskip("ml_eda")
+    problem = composed("inverse", table(tmp_path), tmp_path / "copies")
+    for used, words in (("温度", []), ("計器", ["計器"])):
+        chosen = answer(problem, KEYS[1], (
+            f"記録との差: mse(u(場所, 時刻), {used})\n"
+            "方程式: d(u, t) = D * d(u, x, x)"
+        ))
+        found = [item["message"] for item in inspect_data(chosen)["findings"]
+                 if item["id"] == KEYS[0]]
+        assert len(found) == len(words)
+        assert all(word in message for word, message in zip(words, found))
+
+
+def test_rival_matches_ml_found() -> None:
+    """
+    README に書く比べる相手は, ML-Found が選ぶものと同じ. モデルか座標がある
+    課題と, 式ごとに動かすものを分けた課題は, 学習する前の状態と比べる
+    """
+    assert TRIAL_RIVAL in compose_readme(composed("layout"))
+    assert START_RIVAL in compose_readme(composed("heat"))
+    for names, terms in (
+        ("x: 0..1\np: 求める 3", "a: mean((p[0] + p[1] * x + p[2])^2)"),
+        ("p: 求める 3\nq: 求める 3",
+         "a (p だけ): sum(p * q)\nb (q だけ): -sum(p * q)"),
+    ):
+        problem = answer(composed("layout"), KEYS[0], names)
+        problem = answer(answer(problem, KEYS[1], terms), KEYS[2], None)
+        assert project_error(problem) is None
+        assert START_RIVAL in compose_readme(problem)
+
+
+def test_readme_tells_what_to_change() -> None:
+    """
+    README には, 式の重みの決め方と, 結果が良すぎるときに見る所を書く. 始めの
+    値の組を増やす案内は, 求める値だけの課題にだけ書く
+    """
+    layout = compose_readme(composed("layout"))
+    heat = compose_readme(composed("heat"))
+    for text in (layout, heat):
+        assert "その条件の重みを 10 倍にする" in text
+        assert "`… / 0.0003 >= 1` と書く" in text
+        assert "守る条件の書き忘れを疑う" in text
+
+    # 条件だけの課題に, 無い式の重みを上げるようには書かない
+    raised = "小さくする式の重みを 10 倍にする"
+    assert raised in layout and raised not in heat
+
+    # 条件の無い課題に, 条件を破った量の説明を書かない
+    matrix = compose_readme(composed("matrix"))
+    assert "その重みを 10 倍にする" in matrix and "破った量" not in matrix
+    assert "無作為に試した解に負けたら" in layout
+    assert "無作為に試した解に負けたら" not in heat
+
+
+def test_readme_tells_numbered_images() -> None:
+    """
+    日本語の名前と, 大文字と小文字だけが違う名前の図は, 番号の名前で残るこ
+    とを README に書く. 名前のまま残る課題には書かない
+    """
+    told = "名前を番号に替えて保存する"
+    assert told not in compose_readme(composed("cart"))
+    assert told not in compose_readme(composed("heat"))
+    for old, new in (("vel", "速さ"), ("pos", "VEL")):
+        problem = composed("cart")
+        for key, text in zip(KEYS, FORMULAS["cart"]):
+            problem = answer(problem, key, text.replace(old, new))
+        assert project_error(problem) is None
+        assert told in compose_readme(problem)
+
+
+def test_search_runs_longer(tmp_path: Path) -> None:
+    """
+    求める値だけの課題は, モデルのある課題より学習率を大きく, 更新の回数を多
+    くする (1 回の更新が軽く, 短いと条件の重みが大きいときに届かないため)
+    """
+    configs = []
+    for name in ("layout", "heat"):
+        make_project(composed(name), tmp_path / name)
+        configs.append(yaml.safe_load(
+            (tmp_path / name / "configs/default/train.yaml")
+            .read_text(encoding="utf-8")
+        ))
+    layout, heat = configs
+    assert layout["trainer"]["epochs"] > heat["trainer"]["epochs"]
+    assert layout["compose"]["steps"] == heat["compose"]["steps"]
+    rates = [item["optimizer"]["params"]["lr"] for item in configs]
+    assert rates[0] > rates[1]
+
+
+def test_model_files_ignore_case() -> None:
+    """
+    大文字と小文字だけが違うモデルも, 定義のファイルを分ける (同じファイルと
+    して扱う OS で, 片方の定義を上書きしない)
+    """
+    assert file_name("F", []) == "models/F.yaml"
+    assert file_name("f", ["models/F.yaml"]) == "models/f_2.yaml"
+    assert file_name("速さ", ["models/F.yaml"]) == "models/速さ.yaml"
+
+
+def test_epochs_follow_rows() -> None:
+    """
+    データを使う学習の長さは, 件数が違っても更新の回数がそろうように決める
+    """
+    least, most = EPOCH_LIMITS
+    assert epoch_count(10) == most and epoch_count(10 ** 6) == least
+    assert least < epoch_count(5000) < epoch_count(500) < most
+
+
+def test_templates_do_not_change() -> None:
+    """
+    雛形で書き出す問題は, 式の道に入らない
+    """
+    problem = example_problem("総菜を作る量")
+    assert not is_composed(problem)
+    assert skeleton_type(problem) == "column"
