@@ -5,9 +5,10 @@
 材料が 1 つのデータセットの学習のスクリプトは, ここを通らず 1 文字も変わらない
 """
 import re
-from typing import Any
+from typing import Any, Optional
 
-from ml_quest.problem import get_value
+from ml_quest.problem import active_value, content_kind_of, get_value
+from ml_quest.questions import BASED_METHODS, PART
 
 # モデルの入力と材料の対応 (材料が 1 つの INPUT_ROWS と feed の代わり)
 FEED = '''
@@ -61,6 +62,28 @@ def split_materials(x: Any, size: int) -> list:
     parts = list(zip(*(value.split(size) for value in x)))
 
     return parts
+
+
+def material_shapes(names: list[str], x: Any) -> str:
+    """
+    材料ごとの 1 件の形を, train.log に書く文にする関数
+
+    Parameters
+    ----------
+    names: list[str]
+        材料の名前 (dataset.yaml の materials の順)
+    x: Any
+        材料ごとの配列の並び
+
+    Returns
+    ----------
+    text: str
+        名前と 1 件の形の並び (x (3, 8, 8), columns (4,) の形)
+    """
+    text = ", ".join(f"{name} {tuple(value.shape[1:])}"
+                     for name, value in zip(names, x))
+
+    return text
 '''
 
 # main の, モデルの入力と材料の対応を決める行
@@ -92,8 +115,6 @@ SEVERAL = [
      "TensorDataset(*x_train, (y_train - center) / scale),\n        cfg.data"),
     ("TensorDataset(x_train, ", "TensorDataset(*x_train, "),
     ("TensorDataset(x_valid, ", "TensorDataset(*x_valid, "),
-    ('f"{tuple(x_train.shape[1:])}',
-     'f"{[tuple(value.shape[1:]) for value in x_train]}'),
     ("min(len(x_valid), UNCERTAINTY_ROWS)",
      "min(len(x_valid[0]), UNCERTAINTY_ROWS)"),
     ("""feed(model, x_valid[:rows]).squeeze(-1)
@@ -147,7 +168,19 @@ SEVERAL = [
     for step in [step for part in parts
                  for step in part.get("item_steps") or []]:
 """),
+    # 行のそろえは表だけを作り直す (元のデータの何行目かを知るのに, 画像や
+    # 文の中身は要らない)
+    ("""                       {**dataset.recipe, "steps": steps})
+""", """                       {**dataset.recipe, "steps": steps},
+                       read_items=False)
+"""),
 ]
+
+# 学習の前に train.log に書く, 使う表の列と材料ごとの 1 件の形 (材料が 1 つの
+# INPUTS_LOG の代わり. names は PLACES が決めた材料の名前)
+MATERIALS_LOG = ('学習に使う表の列: "\n        f"{dataset.features}. '
+                 '材料ごとの 1 件の形: "\n        '
+                 'f"{material_shapes(names, x_train)}')
 
 # 書き換えの後に残っていてはいけない, 配列が 1 つのつもりの書き方
 SINGLE = ("INPUT_ROWS", " x, y = batch", "(x_train,", "(x_valid,",
@@ -155,7 +188,8 @@ SINGLE = ("INPUT_ROWS", " x, y = batch", "(x_train,", "(x_valid,",
           "x.split(", "x.shape", "chunk.shape", "len(x) for",
           "tensors(split)[0][", "train[0], ", "(*inputs)",
           "enumerate(model_inputs(",
-          '(dataset.recipe or {}).get("item_steps")')
+          '(dataset.recipe or {}).get("item_steps")',
+          '{**dataset.recipe, "steps": steps})')
 
 # 値やクラスを当てる課題でないのに材料を足したレシピのときの, 書き出せない
 # 理由 (部品を組んで作る学習のスクリプトは, 材料が 1 つのデータセットだけ)
@@ -167,6 +201,11 @@ REFUSED = (
 # README に書く, 足した材料の種類ごとの説明 (列の名前を後ろに付ける)
 MATERIAL_TEXTS = {"table": "表の列", "text": "文の列",
                   "image": "画像の場所の列"}
+
+# README に書く, モデルの入力の中身 (先頭の材料は入れたデータの種類. None は
+# 表)
+INPUT_TEXTS = {None: "表の列", "table": "表の列", "image": "画像", "text": "文",
+               "audio": "音声", "pointcloud": "点群", "array": "数値の配列"}
 
 
 def added_materials(problem: dict) -> list[Any]:
@@ -188,6 +227,84 @@ def added_materials(problem: dict) -> list[Any]:
     found = list(found) if isinstance(found, list) else []
 
     return found
+
+
+def material_columns(recipe: Any) -> set[str]:
+    """
+    レシピの足した材料に選んだ列を返す関数
+
+    文と画像の材料は元の表から中身を読むので, 手順で落とした列でも学習に入る
+
+    Parameters
+    ----------
+    recipe: Any
+        ML-EDA のレシピ (無ければ None)
+
+    Returns
+    ----------
+    columns: set[str]
+        列の名前 (材料を足していなければ空)
+    """
+    materials = recipe.get("materials") if isinstance(recipe, dict) else None
+    columns = set()
+    for item in materials if isinstance(materials, list) else []:
+        if isinstance(item, dict):
+            names = item.get("columns") or [item.get("column")]
+            columns |= {name for name in names if isinstance(name, str)}
+
+    return columns
+
+
+def without_material(materials: list, column: str) -> list:
+    """
+    足した材料から, 1 つの列を外す関数
+
+    Parameters
+    ----------
+    materials: list
+        レシピの materials
+    column: str
+        外す列
+
+    Returns
+    ----------
+    kept: list
+        外した後の材料 (使う列が無くなった材料は除く)
+    """
+    kept = []
+    for item in materials:
+        if item.get("column") == column:
+            continue
+        names = item.get("columns")
+        if isinstance(names, list) and column in names:
+            rest = [name for name in names if name != column]
+            if not rest:
+                continue
+            item = {**item, "columns": rest}
+        kept.append(item)
+
+    return kept
+
+
+def image_columns(problem: dict) -> list[str]:
+    """
+    足した材料のうち, 画像のファイルの場所を書いた列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    columns: list[str]
+        列の名前 (画像を足していなければ空)
+    """
+    columns = [item["column"] for item in added_materials(problem)
+               if item.get("kind") == "image"
+               and isinstance(item.get("column"), str)]
+
+    return columns
 
 
 def material_lines(problem: dict) -> list[str]:
@@ -218,6 +335,66 @@ def material_lines(problem: dict) -> list[str]:
     return lines
 
 
+def size_text(size: int) -> str:
+    """
+    ファイルの大きさを, 読みやすい単位の文にする関数
+
+    Parameters
+    ----------
+    size: int
+        大きさ (バイト)
+
+    Returns
+    ----------
+    text: str
+        1,000 バイトごとの単位 (B, KB, MB, GB) の文
+    """
+    value, unit = float(size), "B"
+    for larger in ("KB", "MB", "GB"):
+        if value < 1000:
+            break
+        value, unit = value / 1000, larger
+    text = f"{value:,.0f} {unit}" if unit == "B" else f"{value:,.1f} {unit}"
+
+    return text
+
+
+def image_lines(images: Optional[dict]) -> list[str]:
+    """
+    README のデータの分析に足す, 画像のファイルのコピーの行を作る関数
+
+    Parameters
+    ----------
+    images: Optional[dict]
+        data.image_files の結果 (コピーする画像が無い課題は None)
+
+    Returns
+    ----------
+    lines: list[str]
+        行 (無ければ空)
+    """
+    if images is None:
+        return []
+    columns = ", ".join(f"`{name}`" for name in images["columns"])
+    lines = []
+    if images["files"]:
+        lines.append(
+            f"    - 列 {columns} に場所を書いた画像も, 表と同じ位置関係で "
+            f"`data` にコピーした ({len(images['files']):,} 件, 合計 "
+            f"{size_text(images['size'])})"
+        )
+    if images["missing"]:
+        lines.append(
+            f"    - 列 {columns} に場所を書いた画像のうち "
+            f"{len(images['missing']):,} 件は, 表のファイルのあるフォルダの"
+            "中に見つからず, コピーしていない "
+            f"(`{images['missing'][0]}` など). このままだとデータセットを書き"
+            "出せない. 列には, 表のファイルのあるフォルダから見た場所を書く"
+        )
+
+    return lines
+
+
 def input_lines(problem: dict) -> list[str]:
     """
     README のモデルの作成・選定に足す, 入力の名前の行を作る関数
@@ -232,14 +409,37 @@ def input_lines(problem: dict) -> list[str]:
     lines: list[str]
         行 (材料を足していなければ空)
     """
-    names = [f"`{item.get('name')}`" for item in added_materials(problem)]
+    added = added_materials(problem)
+    if not added:
+        return []
+
+    # 入力の名前と中身
+    kinds = [("x", content_kind_of(problem)),
+             *((item.get("name"), item.get("kind")) for item in added)]
+    names = ", ".join(f"`{name}` ({INPUT_TEXTS.get(kind, kind)})"
+                      for name, kind in kinds)
     lines = [
-        "    - 入力は材料ごとに 1 つで, 名前は `x` (読み込んだデータの中身), "
-        + ", ".join(names) + ". train.py は名前で渡すので, 定義に書く順は問わ"
-        "ない. 既製のモデルの前処理をかけた材料は, `model_inputs` の "
-        "`inputs` の `name` に合わせる (tokenizer の文は `input_ids` と "
-        "`attention_mask` の 2 つ)"
-    ] if names else []
+        f"    - 入力は材料ごとに 1 つで, 名前は {names}. train.py は名前で"
+        "渡すので, 定義に書く順は問わない",
+        "    - 既製のモデルの前処理か tokenizer をかけた材料は, 入力の名前が"
+        "変わる. `model_inputs` の `inputs` の `name` を見て, 定義の入力に"
+        "同じ名前を付ける. tokenizer の文は `input_ids` と `attention_mask` "
+        "の 2 つになる. 名前が重なるときは, `x_input_ids` のように材料の"
+        "名前が前に付く"
+    ]
+
+    # 文の埋め込みの大きさ (先頭の材料が文なら, 入力の形の案内にある)
+    if any(item.get("kind") == "text" for item in added):
+        lines.append(
+            "    - 足した文は語の番号で入る. 埋め込み (`nn.Embedding`) の数 "
+            "`num_embeddings` は, `model_inputs` の `inputs` の `vocabulary` "
+            "にする"
+        )
+    if active_value(problem, f"{PART}.method") in BASED_METHODS:
+        lines.append(
+            "    - 同梱の例は入力が 1 つなので, 開いた後に残りの材料の入力を"
+            "足し, 出力の手前で 1 つにつなぐ"
+        )
 
     return lines
 
@@ -301,11 +501,11 @@ def several_materials(script: str, feed: str) -> str:
             "from ml_modelcontrol import build_model, validate",
             "from ml_modelcontrol import build_model, load_spec, validate"
         )
-    left = single_forms(script)
-    if left:
+    if single_forms(script):
         raise ValueError(
             "1 件に材料を 2 つ以上使う学習のコードを、この問題の設定ではまだ"
-            f"書き出せません (材料が 1 つの書き方が残る所: {left})。"
+            "書き出せません。データの分析で、足した材料を外したレシピにして"
+            "ください。"
         )
 
     return script

@@ -1,6 +1,7 @@
 import ast
 import copy
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from typing import Any
@@ -11,11 +12,14 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, apply_recipe, attach_data, example_problem, make_project,
-    recipe_from, record_project, skeleton_type
+    answer, apply_recipe, attach_data, example_problem, get_value,
+    make_project, project_error, project_finding, recipe_from,
+    record_project, resolve_choice, skeleton_type
 )
-from ml_quest.materials import single_forms
+from ml_quest.bridge import recipe_features
+from ml_quest.materials import single_forms, size_text
 
+from test_array_values import value_problem, write_values
 from test_contract import problem_of
 
 # 件数と, 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで
@@ -28,6 +32,8 @@ COLUMNS = {"name": "columns", "kind": "table", "columns": ["price"]}
 WORDS = [{"op": "vocabulary", "length": 6}]
 TEXT = {"name": "text", "kind": "text", "column": "description",
         "item_steps": WORDS}
+PHOTO = {"name": "photo", "kind": "image", "column": "file_name",
+         "item_steps": []}
 
 # 材料の組ごとの, 先頭の材料の種類と足す材料
 CASES = {
@@ -184,6 +190,70 @@ def with_materials(problem: dict, kind: str, materials: list) -> dict:
     if kind == "text":
         recipe["item_steps"] = copy.deepcopy(WORDS)
     recipe["materials"] = copy.deepcopy(materials)
+    problem = apply_recipe(problem, recipe)["problem"]
+
+    return problem
+
+
+def write_shelves(root: Path) -> Path:
+    """
+    写真を下のフォルダに分けて置き, 表の列にその場所を書いたデータを作る
+    関数
+
+    Parameters
+    ----------
+    root: Path
+        データを置く場所
+
+    Returns
+    ----------
+    table: Path
+        表のファイル (写真の列は photo. 隣の shelf_0 と shelf_1 に写真がある)
+    """
+    folder = write_goods(root)
+    data = pd.read_csv(folder / "metadata.csv")
+    data["photo"] = [f"shelf_{index % 2}/{name}"
+                     for index, name in enumerate(data.pop("file_name"))]
+    for index, name in enumerate(data["photo"]):
+        place = folder / name
+        place.parent.mkdir(exist_ok=True)
+        (folder / f"item_{index:02d}.png").rename(place)
+    (folder / "metadata.csv").unlink()
+    table = folder / "goods.csv"
+    data.to_csv(table, index=False)
+
+    return table
+
+
+def shelves_problem(table: Path, **options: Any) -> dict:
+    """
+    write_shelves の表に, 写真を足した分類の問題の設定を作る関数
+
+    Parameters
+    ----------
+    table: Path
+        表のファイル
+    options: Any
+        attach_data に渡す引数
+
+    Returns
+    ----------
+    problem: dict
+        データとレシピを入れた問題の設定
+    """
+    pytest.importorskip("ml_eda")
+    problem = attach_data(example_problem("解約の引き止め"), str(table),
+                          **options)
+    for key, value in [("information.known", ["price"]),
+                       ("information.forbidden", []),
+                       ("action.current", None),
+                       *TASKS["classification"].items()]:
+        problem = answer(problem, key, value)
+    recipe = recipe_from(problem)["recipe"]
+    recipe["steps"] = [{"op": "drop_columns", "columns": [
+        "amount", "description", "planned", "called", "loss", "photo"
+    ]}]
+    recipe["materials"] = [{**PHOTO, "column": "photo"}]
     problem = apply_recipe(problem, recipe)["problem"]
 
     return problem
@@ -485,6 +555,254 @@ def test_materials_finetune(tmp_path: Path) -> None:
     assert "本体の出力は 1 度だけ求めて使い回しました" in log
 
 
+def test_materials_table_photo(tmp_path: Path) -> None:
+    """
+    表に写真を足した問題で, 元のデータが無くなっても, プロジェクトにコピー
+    した表と写真だけで, 行ごとの損得と今のやり方との比べまで終わることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    eda = pytest.importorskip("ml_eda")
+    project, _, source = prepared_project(tmp_path, "table", [PHOTO],
+                                          FORMS["payoff"], 2)
+    shutil.rmtree(source.parent)
+    problem = yaml.safe_load((project / "problem.yaml")
+                             .read_text(encoding="utf-8"))
+    eda.export_dataset(
+        eda.load_data(project / "data" / "metadata.csv"),
+        problem["data"]["recipe"], project / "outputs" / "dataset",
+        overwrite=True
+    )
+    run = trained_run(project)
+
+    names = {path.name for path in (run / "evaluations").glob("*.json")}
+    assert {"decision_test.json", "baseline_test.json"} <= names
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert "材料ごとの 1 件の形: x (1,), photo (3, 8, 8)" in log
+
+
+def test_materials_array_columns(tmp_path: Path) -> None:
+    """
+    数値の配列に表の列を足した問題も, 学習と推論パッケージまで止まらずに
+    終わることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    eda = pytest.importorskip("ml_eda")
+    source = write_values(tmp_path / "field.npz")
+    problem = value_problem(source)
+    recipe = recipe_from(problem)["recipe"]
+    recipe["materials"] = [{**COLUMNS, "columns": ["lift"]}]
+    problem = apply_recipe(problem, recipe)["problem"]
+    project = tmp_path / "project"
+    make_project(problem, project, accept_errors=True)
+    text = (project / "README.md").read_text(encoding="utf-8")
+    assert "`x` (数値の配列), `columns` (表の列)" in text
+
+    dataset = project / "outputs" / "dataset"
+    eda.export_dataset(eda.load_data(source), recipe, dataset)
+    (project / "models" / "model.yaml").write_text(yaml.safe_dump(
+        joined_spec(eda.model_inputs(dataset)["inputs"], 1)
+    ), encoding="utf-8")
+    log = (trained_run(project) / "train.log").read_text(encoding="utf-8")
+    assert "1 件の形: x (1, 16, 16), columns (1,)" in log
+
+
+def test_materials_photo_copy(tmp_path: Path) -> None:
+    """
+    表に場所を書いた写真を, 同じ位置関係で data にコピーし, README に件数と
+    大きさを書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    table = write_shelves(tmp_path)
+    names = pd.read_csv(table)["photo"]
+    size = sum((table.parent / name).stat().st_size for name in names)
+    project = tmp_path / "project"
+    written = make_project(shelves_problem(table), project,
+                           accept_errors=True)
+    assert written[-3:] == ["data/goods.csv", "data/shelf_0", "data/shelf_1"]
+    for name in names:
+        assert (project / "data" / name).read_bytes() == (
+            table.parent / name).read_bytes()
+    text = (project / "README.md").read_text(encoding="utf-8")
+    assert f"({COUNT} 件, 合計 {size_text(size)})" in text
+    assert "見つからず" not in text
+
+    # プロジェクトの問題の設定から, 同じ場所にも別の場所にも書き出せる
+    copied = yaml.safe_load((project / "problem.yaml")
+                            .read_text(encoding="utf-8"))
+    make_project(copied, project, overwrite=True, accept_errors=True)
+    make_project(copied, tmp_path / "again", accept_errors=True)
+    assert (tmp_path / "again" / "data" / names[0]).is_file()
+
+    # 写真だけが先にある場所は, 上書きする前に止まる
+    other = tmp_path / "other" / "data" / "shelf_0"
+    other.mkdir(parents=True)
+    (other / "item_00.png").write_bytes(b"")
+    with pytest.raises(ValueError, match="shelf_0/item_00.png が既に"):
+        make_project(copied, tmp_path / "other", accept_errors=True)
+    assert (other / "item_00.png").read_bytes() == b""
+
+
+def test_materials_photo_missing(tmp_path: Path) -> None:
+    """
+    写真が見つからないか, 表のフォルダの外を指すときは, コピーせずに README
+    で伝え, 名前の違うファイルへのリンクは中身をコピーすることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    table = write_shelves(tmp_path)
+    data = pd.read_csv(table)
+    (table.parent / data["photo"][0]).unlink()
+    outside = tmp_path / "outside.png"
+    shutil.copy(table.parent / data["photo"][1], outside)
+    (table.parent / "linked.png").symlink_to(
+        table.parent / data["photo"][2]
+    )
+    data.loc[1, "photo"] = "../outside.png"
+    data.loc[2, "photo"] = "linked.png"
+    data.to_csv(table, index=False)
+
+    project = tmp_path / "project"
+    make_project(shelves_problem(table), project, accept_errors=True)
+    text = (project / "README.md").read_text(encoding="utf-8")
+    assert f"({COUNT - 2} 件, 合計" in text
+    assert "2 件は, 表のファイルのあるフォルダの中に見つからず" in text
+    assert "`shelf_0/item_00.png` など" in text
+    linked = project / "data" / "linked.png"
+    assert linked.is_file() and not linked.is_symlink()
+    assert not (project / "outside.png").exists()
+
+
+def test_materials_photo_origin(tmp_path: Path) -> None:
+    """
+    表のファイルだけをコピーした問題の設定 (画面から入れたデータ) でも, 元の
+    表の隣から写真をコピーすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    table = write_shelves(tmp_path)
+    problem = shelves_problem(table, copy_to=tmp_path / "copied")
+    assert not (tmp_path / "copied" / "shelf_0").exists()
+    project = tmp_path / "project"
+    make_project(problem, project, accept_errors=True)
+    assert len(list((project / "data").glob("shelf_*/*.png"))) == COUNT
+
+
+@pytest.mark.parametrize("material", [TEXT, PHOTO, {
+    **COLUMNS, "columns": ["price", "description"]
+}])
+def test_materials_columns_used(tmp_path: Path, material: dict) -> None:
+    """
+    使ってはいけない列と分からない列を材料に選ぶと, 手順で落としていても
+    食い違いとして伝え, 「削除する」で材料からも外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    material: dict
+        足す材料
+
+    Returns
+    ----------
+    None
+    """
+    column = material.get("column", "description")
+    problem = goods_problem(tmp_path, "table", TASKS["classification"])
+    recipe = with_materials(problem, "table", [material])["data"]["recipe"]
+    dropped = recipe["steps"][-1]["columns"]
+    assert column in dropped
+
+    # 使ってはいけない列
+    banned = answer(problem, "information.forbidden", [column])
+    conflicts = [item for item in apply_recipe(banned, recipe)["conflicts"]
+                 if item["id"] == "information.forbidden"]
+    assert [item["level"] for item in conflicts] == ["error"]
+    assert f"{column} は足した材料にも選んでいる" in conflicts[0]["message"]
+
+    # 分からない列. 削除すると, 材料からも外れる
+    unknown = answer(problem, "information.unknown", [column])
+    result = apply_recipe(unknown, recipe)
+    assert column in [item["column"] for item in result["choices"]]
+    settled = resolve_choice(result["problem"], column, "drop")
+    left = get_value(settled, "data.recipe")
+    assert left.get("materials") == (
+        [{**material, "columns": ["price"]}] if "columns" in material
+        else None
+    )
+    assert left["steps"][-1]["columns"] == dropped
+    again = apply_recipe(settled, left)
+    assert column not in [item["column"] for item in again["choices"]]
+
+    # 分かる列に移せば, 材料のまま使う
+    kept = resolve_choice(result["problem"], column, "known")
+    assert get_value(kept, "data.recipe")["materials"] == [material]
+    assert column in kept["information"]["known"]
+
+
+def test_materials_features() -> None:
+    """
+    既製の tokenizer をかけた材料を足したときも, 学習に要る機能に
+    huggingface が入ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    step = {"op": "pretrained_tokenizer", "model": "some/model", "length": 8}
+    assert recipe_features({"materials": [TEXT]}) == []
+    assert recipe_features(
+        {"materials": [{**TEXT, "item_steps": [step]}]}
+    ) == ["huggingface"]
+
+
 @pytest.mark.parametrize("task", list(TASKS))
 @pytest.mark.parametrize("method", [
     "scratch", "head", "partial", "finetune"
@@ -547,7 +865,68 @@ def test_materials_readme(tmp_path: Path) -> None:
     text = (tmp_path / "several" / "README.md").read_text(encoding="utf-8")
     assert "材料ごとの入力と出力 1 つのモデル" in text
     assert "`columns` (表の列 `price`), `text` (文の列 `description`)" in text
-    assert "`x` (読み込んだデータの中身), `columns`, `text`" in text
+    assert "`x` (画像), `columns` (表の列), `text` (文)" in text
+    assert "`num_embeddings` は, `model_inputs` の `inputs` の" in text
+    assert "同梱の例は入力が 1 つ" not in text
+
+
+def test_materials_readme_columns(tmp_path: Path) -> None:
+    """
+    README の学習に使わない列に, 材料に選んだ列を書かず, 既製の重みを元にする
+    ときは同梱の例に入力を足すことを案内することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    problem = goods_problem(tmp_path, "table", {
+        **TASKS["classification"], "ml.parts.0.method": "finetune",
+        "information.unknown": ["description", "loss"],
+    })
+    make_project(problem, tmp_path / "single", accept_errors=True)
+    single = (tmp_path / "single" / "README.md").read_text(encoding="utf-8")
+    assert "使ってはいけない列): `description`, `loss`" in single
+
+    make_project(with_materials(problem, "table", [TEXT]),
+                 tmp_path / "several", accept_errors=True)
+    text = (tmp_path / "several" / "README.md").read_text(encoding="utf-8")
+    assert "使ってはいけない列): `loss`" in text
+    assert "同梱の例は入力が 1 つ" in text
+
+
+def test_materials_uncompared(tmp_path: Path) -> None:
+    """
+    写真に表の列を足した問題で, 今のやり方と比べない理由に, 学習に使う列が
+    無いと書かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    problem = goods_problem(tmp_path, "image", {
+        **TASKS["classification"],
+        "action.current": {"type": "column", "column": "called"},
+    })
+    make_project(problem, tmp_path / "single", accept_errors=True)
+    make_project(with_materials(problem, "image", [COLUMNS]),
+                 tmp_path / "several", accept_errors=True)
+    single, several = (
+        (tmp_path / name / "README.md").read_text(encoding="utf-8")
+        for name in ("single", "several")
+    )
+    assert "データセットに学習に使う列が無く" in single
+    assert "データセットに学習に使う列が無く" not in several
+    assert "元のデータの同じ行で比べるコードをまだ書き出せない" in several
 
 
 def test_materials_stopped(tmp_path: Path) -> None:
@@ -612,4 +991,9 @@ def test_materials_refused(tmp_path: Path) -> None:
     problem["data"]["recipe"] = {"materials": [COLUMNS]}
     with pytest.raises(ValueError, match="値かクラスを当てる問題だけ"):
         make_project(problem, tmp_path / "several", accept_errors=True)
+
+    # 書き出す前の確認も, 同じ理由を伝える
+    assert "値かクラスを当てる問題だけ" in str(project_error(problem))
+    found = project_finding(problem)
+    assert found is not None and found["id"] == "data.recipe"
     assert not (tmp_path / "several").exists()

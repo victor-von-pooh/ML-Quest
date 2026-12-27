@@ -18,6 +18,7 @@ from ml_quest.handoff import (
     column_model_example, export_split, export_stages, no_ml_message,
     project_of
 )
+from ml_quest.materials import material_columns, without_material
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, data_location, get_value, questions, set_value,
@@ -939,16 +940,18 @@ def recipe_features(recipe: Optional[dict]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        1 件ごとの前処理か正解の文の手順に既製のモデルの手順
-        (HUGGINGFACE_STEPS) があれば huggingface (ML-Found の登録簿の
-        名前). 無ければ空
+        1 件ごとの前処理 (足した材料のものも) か正解の文の手順に既製の
+        モデルの手順 (HUGGINGFACE_STEPS) があれば huggingface (ML-Found の
+        登録簿の名前). 無ければ空
     """
     # 1 件ごとの前処理と正解の文の手順. 手で書いたレシピの崩れた手順は
     # 見ない (書き出しで ML-EDA が止める)
     steps: list = []
-    for key in ("item_steps", "target_steps"):
-        found = recipe.get(key) if isinstance(recipe, dict) else None
-        steps += found if isinstance(found, list) else []
+    added = recipe.get("materials") if isinstance(recipe, dict) else None
+    for part in [recipe, *(added if isinstance(added, list) else [])]:
+        for key in ("item_steps", "target_steps"):
+            found = part.get(key) if isinstance(part, dict) else None
+            steps += found if isinstance(found, list) else []
     ops = [step.get("op") for step in steps if isinstance(step, dict)]
     names = (["huggingface"] if any(op in HUGGINGFACE_STEPS for op in ops)
              else [])
@@ -1198,6 +1201,26 @@ def recipe_columns(recipe: dict) -> tuple[set[str], int]:
     return result
 
 
+def unused_columns(recipe: dict) -> set[str]:
+    """
+    レシピで落とし, 足した材料にも選んでいない列を返す関数
+
+    Parameters
+    ----------
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    unused: set[str]
+        学習に使わない列 (材料に選んだ列は, 手順で落としても中身が学習に入る
+        ので含めない)
+    """
+    unused = recipe_columns(recipe)[0] - material_columns(recipe)
+
+    return unused
+
+
 def apply_recipe(problem: dict, recipe: dict) -> dict:
     """
     データの分析の段階で決めたレシピを問題の設定に反映する関数
@@ -1278,9 +1301,8 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     # 列の使い方と過去の値と分割の食い違い. 前の目的の列をレシピで使うなら,
     # 予測の時点で分かるかを選ぶ問い (黙って特徴にしない)
     conflicts, choices = recipe_conflicts(updated, recipe)
-    dropped, _ = recipe_columns(recipe)
     if target and old_target and target != old_target and (
-        old_target not in dropped
+        old_target not in unused_columns(recipe)
     ):
         choices = [item for item in choices
                    if item["column"] != old_target]
@@ -2180,6 +2202,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     """
     # 目的の列を落とす手順と, 使ってはいけない列を使う (書き換えずにエラー)
     dropped, smallest = recipe_columns(recipe)
+    unused = unused_columns(recipe)
     conflicts = []
     target = recipe.get("target")
     if target and target in dropped:
@@ -2189,13 +2212,16 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             "外してください"
         ))
     forbidden = [n for n in active_value(problem, "information.forbidden")
-                 or [] if n not in dropped]
+                 or [] if n not in unused]
+    chosen = [n for n in forbidden if n in material_columns(recipe)]
     if forbidden:
         conflicts.append(finding(
             "error", "information.forbidden",
             f"レシピが使ってはいけない列 {'、'.join(forbidden)} を使って"
             "います。レシピで削除するか、問題で使ってよいと決め直して"
             "ください"
+            + (f"。{'、'.join(chosen)} は足した材料にも選んでいるので、削除"
+               "するときは材料からも外してください" if chosen else "")
         ))
 
     # 分からない列を使う (分かる列に移すか, レシピで落とすかを選ぶ)
@@ -2204,7 +2230,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
          "message": f"{name} は予測の時点で分からない列ですが、レシピで使って"
                     "います。分かる列に移しますか、レシピで削除しますか"}
         for name in active_value(problem, "information.unknown") or []
-        if name not in dropped
+        if name not in unused
     ]
 
     # 分かる列を答えたのに決めていない列を使う (下書きは落とすので, 使う
@@ -2217,7 +2243,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
                         "ですが、レシピで使っています。分かる列に移しますか、"
                         "レシピで削除しますか"}
             for name in undecided_columns(problem)
-            if name not in dropped and name != group
+            if name not in unused and name != group
         ]
 
     # 決める時点で分からない期の値と, 時系列の分割
@@ -2301,7 +2327,8 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
     column: str
         列
     option: str
-        known (分かる列に移す) か drop (レシピで落とす)
+        known (分かる列に移す) か drop (レシピで落とす. 足した材料からも
+        外す)
 
     Returns
     ----------
@@ -2335,6 +2362,12 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
             last = {"op": "drop_columns", "columns": []}
             steps.append(last)
         last["columns"] = [*(last.get("columns") or []), column]
+
+    # 足した材料からも外す (材料が残らなければ, 材料が 1 つのレシピに)
+    if column in material_columns(recipe):
+        recipe["materials"] = without_material(recipe["materials"], column)
+        if not recipe["materials"]:
+            del recipe["materials"]
     set_value(updated, "data.recipe", recipe)
 
     return updated

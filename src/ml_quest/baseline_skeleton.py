@@ -6,6 +6,7 @@ from typing import Any, Callable, Optional
 from ml_quest.bridge import recipe_from
 from ml_quest.check import reported_range
 from ml_quest.data import content_kind
+from ml_quest.materials import added_materials
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value, applies, get_value, questions
 from ml_quest.questions import (
@@ -1486,7 +1487,10 @@ def baseline_reason(
     task = stages["data"]["task"]
     reason: Optional[str] = None
     kind = content_kind(stages)
-    if kind is not None:
+    if kind is not None and added_materials(problem):
+        reason = ("画像や文など, 1 件の中身で学ぶデータでは, 元のデータの同じ"
+                  "行で比べるコードをまだ書き出せない")
+    elif kind is not None:
         names = "数値の配列" if kind == "array" else "画像, 文, 音声か点群"
         reason = (f"入れたデータが 1 件の中身で学ぶ{names}で, "
                   "データセットに学習に使う列が無く, 元のデータの同じ行が"
