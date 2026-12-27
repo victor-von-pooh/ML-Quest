@@ -273,6 +273,43 @@ def restored(dataset: Dataset, values: torch.Tensor) -> torch.Tensor:
     ], dim=-1)
 
     return result
+
+
+def true_values(dataset: Dataset, split: str) -> torch.Tensor:
+    """
+    分割の正解を, 元の単位で返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    result: torch.Tensor
+        行の順の正解 (正解の列が複数なら, 最後の次元が正解の列)
+    """
+    # 単位を変えていなければ, 学習に使う値のまま
+    names = list(dataset.targets or [dataset.target])
+    if not any(unit_changes(dataset, name) for name in names):
+        return dataset.tensors(split)[1]
+
+    # 表の 64 ビットの値から戻し, 12 桁に丸める. 対数を戻した 12 は
+    # 12.000000000000002 になり, 同じ値の行や誤差が 0 の行を数えられない
+    columns = []
+    for name in names:
+        saved = dataset.frames[split][name].to_numpy(dtype="float64")
+        values = undone(dataset, name, torch.tensor(saved))
+        if values.numel():
+            top = values.abs().max().clamp(min=1e-9)
+            digits = 11 - int(torch.floor(torch.log10(top)))
+            values = torch.round(values, decimals=digits)
+        columns.append(values)
+    result = columns[0] if len(names) == 1 else torch.stack(columns, dim=-1)
+
+    return result
 '''
 
 # 回帰と予測: 目的の値を標準化して学び, 元の単位の誤差を記録
@@ -343,10 +380,10 @@ def evaluate_test(
         experiment.logger.info("テスト用の分割が無いので, 評価$no_test")
         return
     model = model.cpu().eval()
-    x, y = dataset.tensors("test")
+    x, _ = dataset.tensors("test")
     with torch.no_grad():
         pred = feed(model, x).squeeze(-1) * scale + center
-    pred, y = restored(dataset, pred), restored(dataset, y)
+    pred, y = restored(dataset, pred), true_values(dataset, "test")
     error = pred - y$test_distance
     value = $test_expression
     experiment.logger.info(f"テスト用の$test_label: {value.item():,.4f}")$reported
@@ -397,13 +434,14 @@ def save_trivial(
     # 対数などに変えた目的変数は, 元の単位に戻して比べる
     split = "test" if "test" in dataset.frames else "valid"
     model = model.cpu().eval()
-    x, y = dataset.tensors(split)
+    x, _ = dataset.tensors(split)
     with torch.no_grad():
         pred = feed(model, x).squeeze(-1) * scale + center
-    pred, y = restored(dataset, pred), restored(dataset, y)
-    mean, known = center, restored(dataset, y_train)
-    if known is not y_train:
-        y_train, mean = known, known.mean(dim=0)
+    pred, y, mean = restored(dataset, pred), true_values(dataset, split), center
+    if any(unit_changes(dataset, name)
+           for name in dataset.targets or [dataset.target]):
+        y_train = true_values(dataset, "train")
+        mean = y_train.mean(dim=0)
         mean = mean if mean.ndim else mean.item()
     save_target_errors(dataset, experiment, split, pred, y, mean)
     save_untested(experiment, split, current)$quantity
@@ -2719,15 +2757,16 @@ def possible_values(
         return values
 
     # 点の予測: 検証用の分割の先頭の行で測った予測誤差の分位点
-    x_valid, y_valid = dataset.tensors("valid")
-    rows = min(len(y_valid), UNCERTAINTY_ROWS)
+    x_valid, _ = dataset.tensors("valid")
+    rows = min(len(x_valid), UNCERTAINTY_ROWS)
     with torch.no_grad():
         prediction = restored(dataset, feed(model, x).squeeze(-1) * scale
                               + center).double()
         measured = restored(dataset, feed(model, x_valid[:rows]).squeeze(-1)
                             * scale + center).double()
     quantiles = residual_quantiles(
-        measured.numpy(), restored(dataset, y_valid[:rows]).double().numpy()
+        measured.numpy(),
+        true_values(dataset, "valid")[:rows].double().numpy()
     )
     kind = quantiles["kind"]
     values = outcomes(prediction.numpy(), kind,

@@ -819,13 +819,13 @@ def compare_baseline(
             if split == "test" or "test" not in splits:
                 current.update(missing)
             continue
-        x, y = dataset.tensors(split)
         with torch.no_grad():
-            output = model(x[keep])
+            output = model(dataset.tensors(split)[0][keep])
         base = torch.tensor(found[known].to_numpy(dtype="float64"))
         row = {"rows": int(keep.sum()), "split_rows": len(found),
                "left_out": left_out[split],
-               **scores(dataset, output, y[keep], base, center, scale)}
+               **scores(dataset, split, keep, output, base, center,
+                        scale)}
         rest = (f"残りは、{left_out[split]}です。" if left_out[split] else "")
         save_evaluation(
             experiment, f"$prefix{split}", row, split=split,
@@ -1010,7 +1010,7 @@ def check_truth(
 
 
 def scores(
-    dataset: Dataset, output: torch.Tensor, y: torch.Tensor,
+    dataset: Dataset, split: str, keep: torch.Tensor, output: torch.Tensor,
     current: torch.Tensor, center: float, scale: float
 ) -> dict:
     """
@@ -1020,10 +1020,12 @@ def scores(
     ----------
     dataset: Dataset
         ML-EDA のデータセット
+    split: str
+        分割の名前
+    keep: torch.Tensor
+        分割の行ごとの, 比べる行か
     output: torch.Tensor
-        モデルの出力 (標準化した値)
-    y: torch.Tensor
-        目的の値
+        比べる行の, モデルの出力 (標準化した値)
     current: torch.Tensor
         今のやり方の値
     center: float
@@ -1039,7 +1041,7 @@ def scores(
     """
     # 元の単位に戻した誤差
     pred = restored(dataset, output.squeeze(-1).double() * scale + center)
-    y = restored(dataset, y).double()
+    y = true_values(dataset, split)[keep].double()
     error = pred - y
     model_value = $expression.item()
     error = current - y
@@ -1206,7 +1208,7 @@ def current_values(
 
 
 def scores(
-    dataset: Dataset, output: torch.Tensor, y: torch.Tensor,
+    dataset: Dataset, split: str, keep: torch.Tensor, output: torch.Tensor,
     current: torch.Tensor, center: float, scale: float
 ) -> dict:
     """
@@ -1215,11 +1217,13 @@ def scores(
     Parameters
     ----------
     dataset: Dataset
-        回帰とそろえるための引数 (使わない)
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    keep: torch.Tensor
+        分割の行ごとの, 比べる行か
     output: torch.Tensor
-        モデルの出力 (softmax を付けない値)
-    y: torch.Tensor
-        クラスの番号
+        比べる行の, モデルの出力 (softmax を付けない値)
     current: torch.Tensor
         今のやり方が選んだクラスの番号
     center: float
@@ -1234,6 +1238,7 @@ def scores(
         (モデル - 今のやり方. 正ならモデルが良い)
     """
     # accuracy
+    y = dataset.tensors(split)[1][keep]
     model_value = (output.argmax(dim=1) == y).float().mean().item()
     base_value = (current.long() == y).float().mean().item()
     result = {"accuracy": model_value, "accuracy_baseline": base_value,

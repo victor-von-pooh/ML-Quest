@@ -414,6 +414,11 @@ def test_original_unit(tmp_path: Path, ops: tuple, value: float) -> None:
                     assert found[key] is None, key
                     continue
                 assert found[key] == pytest.approx(other[key], rel=1e-4), key
+
+            # 置く量と今のやり方の損は, 戻した跡の残らない同じ値になる
+            for key in {"trivial_value", "diff_counts"} & set(found):
+                if name == "decision_test":
+                    assert found[key] == other[key], key
     current = tables["baseline_test"][0]
     assert current["mae"] == pytest.approx(
         (rows["amount"] - wanted).abs().mean(), rel=1e-5
