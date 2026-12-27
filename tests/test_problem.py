@@ -1409,3 +1409,52 @@ def test_answer_error_names_title(key: str, value: object) -> None:
     assert key not in message and "ml.parts" not in message, message
     assert not re.search(r"[a-z]{2,}", message), message
     assert "「「" not in message and "」」" not in message, message
+
+
+def current_help(problem: dict) -> str:
+    """
+    今のやり方を書く問いの説明を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    text: str
+        問いの説明
+    """
+    text = next(item["help"] for item in questions(problem)
+                if item["id"] == "action.current")
+
+    return text
+
+
+def test_current_ahead_help() -> None:
+    """
+    今のやり方を書く問いの説明が, 先の値を当て, 列で書ける問題だけで,
+    当てる期の行の値と比べることを言うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 期先は答えた数. 1〜N 期先の全てなら範囲
+    sozai = answer(example_problem("総菜を作る量"), "ml.parts.0.horizon", 3)
+    assert "列を選ぶと、3 期先の行に入っている値と比べます。" in current_help(sozai)
+    ranged = answer(sozai, "action.decision", None)
+    ranged = answer(ranged, "ml.parts.0.horizon_mode", "range")
+    assert "列を選ぶと、1〜3 期先の行に" in current_help(ranged)
+
+    # 先の値を当てない問題と, 列を選べない問題では言わない
+    churn = example_problem("解約の引き止め")
+    unused = answer(sozai, "action.decision", {"type": "none"})
+    regression = answer(sozai, "ml.parts.0.task", "regression")
+    for problem in (churn, unused, regression):
+        assert "期先の行" not in current_help(problem)
+    assert all("ahead_help" not in item for item in questions(sozai))
