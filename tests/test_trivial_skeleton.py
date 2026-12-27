@@ -1208,6 +1208,14 @@ def test_baseline_with_shaped_rows(
         assert baseline["mae_baseline"] == 0
         counts.append(baseline["split_rows"] - baseline["rows"])
     assert (sum(counts) > 0) == (unshaped == "fill_dates")
+
+    # 今のやり方の行のある表の説明は, 列をどの行から読んだかを言う
+    for name in ("baseline_valid", "baseline_test", "trivial_test",
+                 "decision_test"):
+        text = json.loads((run / "evaluations" / f"{name}.json").read_text(
+            encoding="utf-8"
+        ))["description"]
+        assert "今のやり方には、3 期先の行の「plan」の値を使いました。" in text
     assert not (run / "evaluations" / "current_untested.json").exists()
 
 
@@ -1358,9 +1366,12 @@ def test_trivial_classification_current(tmp_path: Path, named: bool) -> None:
     assert current["correct"] <= current["rows"]
     assert 0 < current["trivial_correct"] < current["rows"]
 
-    # accuracy の比べの表と同じ行で数える
-    baseline = json.loads((run / "evaluations" / "baseline_test.json")
-                          .read_text(encoding="utf-8"))["rows"][0]
+    # accuracy の比べの表と同じ行で数える. 先の値を当てないので, 列を
+    # どの行から読んだかは言わない
+    compared = json.loads((run / "evaluations" / "baseline_test.json")
+                          .read_text(encoding="utf-8"))
+    baseline = compared["rows"][0]
+    assert "期先の行" not in compared["description"] + table["description"]
     assert baseline["rows"] == current["rows"]
     assert baseline["accuracy_baseline"] == pytest.approx(
         current["trivial_correct"] / current["rows"]

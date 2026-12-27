@@ -483,6 +483,34 @@ def blanked(frame: pd.DataFrame, added: Optional[pd.Series]) -> pd.DataFrame:
     return result
 
 
+def ahead_note(dataset: Dataset) -> str:
+    """
+    先の値を当てるときに, 列で書いた今のやり方をどの行から読んだかの文を
+    返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    note: str
+        評価の表の説明の後ろに足す文. 先の値を当てないか, 列で書いていない
+        なら空
+    """
+    lead = lead_params(dataset)
+    if lead is None or CURRENT["type"] != "column":
+        return ""
+    ahead = int(lead["horizon"])
+    span = f"1〜{ahead}" if RANGE and ahead > 1 else f"{ahead}"
+    note = (f"今のやり方には、{span} 期先の行の「{CURRENT['column']}」の"
+            "値を使いました。予測の時点より後に決めた値なら、今のやり方の"
+            "ほうが新しい情報を使っているので、今のやり方に有利な比べです。")
+
+    return note
+
+
 def compare_baseline(
     model: nn.Module, dataset: Dataset, experiment: Experiment,
     center: float, scale: float
@@ -509,7 +537,7 @@ def compare_baseline(
     current: Optional[dict]
         今のやり方の名前 (name), 判定の表に書く呼び方 (label) と, 分割
         ごとの行の順の今のやり方の値 (splits. 結果の良し悪しの判定の表にも
-        並べる). 比べなければ None
+        並べる), 評価の表の説明に足す文 (note). 比べなければ None
     """
     # 比べられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう.
     # 正解の列が 1 つのデータセットの targets は空かその列だけ)
@@ -585,12 +613,12 @@ def compare_baseline(
             description=(
                 f"{BASELINE_LABEL} との比較 (書き方 {CURRENT})。"
                 f"元のデータの同じ行が分かる {row['rows']} 行 ({len(found)} "
-                "行のうち) で求めた。"
+                f"行のうち) で求めた。{ahead_note(dataset)}"
             )
         )
         experiment.logger.info(f"{split} の今のやり方との比較: {row}")
     current = {"name": BASELINE_NAME, "label": BASELINE_LABEL,
-               "splits": found_rows}
+               "splits": found_rows, "note": ahead_note(dataset)}
 
     return current'''
 

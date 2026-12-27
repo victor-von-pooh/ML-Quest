@@ -190,6 +190,9 @@ def test_future_class_rows(tmp_path: Path, case: str) -> None:
     frame, shaped = module.shaped_frame(dataset, frame)
     target = module.target_values(frame, dataset)
     current = module.current_values(frame, dataset)
+    assert f"今のやり方には、{shift} 期先の行の「called」の値を" in (
+        module.ahead_note(dataset)
+    )
     experiment = fake_experiment(tmp_path / "run")
     for split, table in dataset.frames.items():
         fees = (table["monthly_fee"] * sd + mean).round().astype(int)
@@ -259,3 +262,10 @@ def test_horizon_from_dataset(tmp_path: Path, current: dict) -> None:
             module.target_values(frame, dataset)
         )
         assert found.tolist() == dataset.frames[split]["sales"].tolist()
+
+    # 読んだ行を言うのは, 列で書いたときだけ. 期先はデータセットの値
+    note = module.ahead_note(dataset)
+    assert ("3 期先の行の「planned」の値を" in note) == (
+        current["type"] == "column"
+    )
+    assert bool(note) == (current["type"] == "column")

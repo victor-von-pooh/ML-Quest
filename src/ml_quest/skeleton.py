@@ -332,6 +332,7 @@ def save_trivial(
             "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均値を常に"
             "返すモデルと、今のやり方) より小さい行と大きい行の数。指標の無い"
             f"行は、1 行が 1 つの相手です。{METRIC_NOTE}"
+            f"{current_note(rows, current)}"
         )
         return
     known = y_train.double()
@@ -388,7 +389,7 @@ def save_trivial(
         "の平均値、中央値、最頻値を常に返すモデルと、今のやり方) より"
         "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
         "誤差 (error) と並べる。指標の無い行は、1 行が 1 つの相手です。"
-        f"{METRIC_NOTE}"
+        f"{METRIC_NOTE}{current_note(rows, current)}"
     )
 
 
@@ -454,6 +455,28 @@ $baseline
 # 比べた行を作る関数 (結果の良し悪しの判定の表に足す. スクリプトの先頭の
 # 定数は training_script が書く)
 METRIC_COMMON = '''
+
+def current_note(rows: list, current: "Optional[dict]") -> str:
+    """
+    今のやり方と比べた行のある評価の表で, 説明の後ろに足す文を返す関数
+
+    Parameters
+    ----------
+    rows: list
+        評価の表の行
+    current: Optional[dict]
+        save_trivial の current (足す文があれば note に持つ)
+
+    Returns
+    ----------
+    note: str
+        今のやり方の行があれば note の文. 無ければ空
+    """
+    compared = any(row.get("trivial_kind") == "current" for row in rows)
+    note = (current or {}).get("note", "") if compared else ""
+
+    return note
+
 
 def save_untested(
     experiment: "Experiment", split: str, current: "Optional[dict]"
@@ -2177,6 +2200,7 @@ $column_decision    save_untested(experiment, split, current)
         "一部か全体を微調整するときは頭だけ学習したモデル) が当てた行"
         "の数。問題で答えた今のやり方の accuracy は trivial_rate。指標の"
         f"無い行は、1 行が 1 つの相手です。{METRIC_NOTE}"
+        f"{current_note(rows, current)}"
     )
 
 
@@ -2401,7 +2425,7 @@ def save_decision(
         f"どおりに行動した{kind}の合計、"
         f"trivial_value は相手の{kind}の合計。diff_mean と diff_sd は行ごと"
         "の差 (モデル − 相手) の平均と標準偏差、diff_counts は差の値と行の"
-        "数の組。1 行が 1 つの相手です。"
+        f"数の組。1 行が 1 つの相手です。{current_note(rows, current)}"
     )
 $baseline
 '''
@@ -2725,7 +2749,7 @@ def save_quantity(
         "から推論の段階と同じ決め方で置いた量の損の合計、trivial_value は"
         "相手の損の合計。diff_mean と diff_sd は行ごとの差 (モデル − 相手) "
         "の平均と標準偏差、diff_counts は差の値と行の数の組。1 行が 1 つの"
-        "相手です。"
+        f"相手です。{current_note(rows, current)}"
     )
 '''
 
@@ -2942,6 +2966,7 @@ def save_column_decision(
         f"{kind}の合計、trivial_value は相手の{kind}の合計。diff_mean と "
         "diff_sd は行ごとの差 (モデル − 相手) の平均と標準偏差、"
         "diff_counts は差の値と行の数の組。1 行が 1 つの相手です。"
+        f"{current_note(rows, current)}"
     )
 '''
 
