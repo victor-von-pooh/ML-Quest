@@ -11,7 +11,9 @@ from typing import Optional, Union
 
 import yaml
 
-from ml_quest.assembly_parts import OPTIONAL_PORTS, method_part, output_part
+from ml_quest.assembly_parts import (
+    OPTIONAL_PORTS, array_complex, method_part, output_part
+)
 from ml_quest.baseline_skeleton import predict_log
 from ml_quest.data import copy_data
 from ml_quest.handoff import build_stages
@@ -24,9 +26,10 @@ from ml_quest.questions import PART
 from ml_quest.skeleton import (
     BASED_CONTENT_INPUTS, CONTENT_INPUTS, DECISION_LOG, DROPPED_FIX,
     DROPPED_TODO, EXPERIMENT, FEED, INPUTS_LOG, TRIVIAL_METRIC_NAMES,
-    config_text, content_text, data_errors, default_decision_text,
-    errors_message, errors_section, is_decision_id, literal,
-    metric_constants, method_label, process_task, project_check, spaced_name
+    checked_input, config_text, content_text, data_errors,
+    default_decision_text, errors_message, errors_section, is_decision_id,
+    literal, metric_constants, method_label, process_task, project_check,
+    spaced_name
 )
 from ml_quest.theme import without_theme
 
@@ -1146,6 +1149,11 @@ def compose_script(
               + FEED + entries + code + defaults
               + method["code"](problem, output["id"]) + tail)
     script = add_train_loader(script)
+
+    # 入力が複素数なら, 実数の層に渡ったときの直し方
+    given, target = array_complex(stages)
+    if given:
+        script = checked_input(script, target)
 
     return script
 

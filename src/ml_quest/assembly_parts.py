@@ -4,11 +4,11 @@
 from string import Template
 from typing import Any, Optional, cast
 
-from ml_quest.data import MIN_ARRAY_SIZE
+from ml_quest.data import FIELD_INPUT_LAYERS, MIN_ARRAY_SIZE
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
 from ml_quest.handoff import (
-    ARRAY_MODEL_EXAMPLES, DECODING_EXAMPLES, DENOISE_SECONDS,
-    MULTILINGUAL_WRITER, SEGMENT_SECONDS, writer_of
+    ARRAY_MODEL_EXAMPLES, COMPLEX_MODEL_EXAMPLES, DECODING_EXAMPLES,
+    DENOISE_SECONDS, MULTILINGUAL_WRITER, SEGMENT_SECONDS, writer_of
 )
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
@@ -3983,7 +3983,7 @@ def bundle_options(state: dict) -> dict:
 ARRAY_CODE = '''
 
 # 出力の部品: 数値の配列 (出力は正解と同じ形の配列. 学習はチャンネルごとに
-# 標準化した値で行い, 元の単位で測る. 数える単位は 1 件)
+# 標準化した値で行い, 元の単位で測る. 数える単位は 1 件)$complex_note
 
 # 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
 FORM = $form
@@ -4005,8 +4005,8 @@ RELATIVE_NAME = $relative_name
 # 学習しない相手の名前 (判定の文は, この名前のまま相手を呼ぶ)
 MEAN_RIVAL = "位置ごとの平均を返すモデル"
 FLAT_RIVAL = "全ての位置で同じ平均を返すモデル"
-INPUT_RIVAL = "入力をそのまま返すモデル"
-LINEAR_RIVAL = "入力を線形に補間するモデル"
+INPUT_RIVAL = "${input_name}返すモデル"
+LINEAR_RIVAL = "${given_name}を線形に補間するモデル"
 
 # 線形の補間の呼び方 (空間の軸の数から. 4 つ以上の軸は補間の相手を置かない)
 LINEAR_MODES = {1: "linear", 2: "bilinear", 3: "trilinear"}
@@ -4056,17 +4056,14 @@ class InputCaller:
             正解の空間の大きさ)
         """
         x, _ = dataset.tensors(split)
-        prediction = x.float()
+        prediction = $read_input
         if self.scale is not None:
             prediction = original_unit(
                 prediction, torch.tensor(self.scale["center"]),
                 torch.tensor(self.scale["scale"])
             )
         if self.size is not None:
-            prediction = nn.Upsample(
-                size=tuple(self.size), mode=LINEAR_MODES[len(self.size)],
-                align_corners=False
-            )(prediction)
+$resize
 
         return prediction
 
@@ -4191,10 +4188,7 @@ def target_state(
             "して, データセットを書き出し直してください"
         )
 
-    # チャンネルごとの標準化の値 (float64 で数える. 値の変わらないチャン
-    # ネルの幅は 1 にし, 0 で割らない)
-    parts = [y_train[:, index].double() for index in range(width)]
-    scale = torch.stack([part.std() for part in parts])
+$scale_lines
     names = [str(name)
              for name in dataset.info["arrays"]["target"]["channels"]]
     state = {
@@ -4202,9 +4196,9 @@ def target_state(
         "input_shape": [int(size)
                         for size in inputs["inputs"][0]["shape"][1:]],
         "channels": names, "apart": by_channels(names),
-        "center": torch.stack([part.mean() for part in parts]),
+        "center": $center,
         "scale": torch.where(scale > 0, scale, torch.ones_like(scale)),
-        "average": y_train.mean(dim=0, dtype=torch.float64).float(),
+        "average": $average,
         "input_scale": inputs.get("input_scale"),
     }
 
@@ -4252,7 +4246,7 @@ def train_target(y: torch.Tensor, state: dict) -> tuple:
     targets: tuple
         学習用の平均と標準偏差でチャンネルごとに標準化した配列の 1 つ
     """
-    y = y.float()
+    y = $read_target
     targets = ((y - channel_values(state["center"], y))
                / channel_values(state["scale"], y),)
 
@@ -4330,9 +4324,7 @@ def batch_values(output: torch.Tensor, targets: tuple, state: dict) -> dict:
         大きいチャンネルで決まる. ベストモデルは loss で選ぶ)
     """
     # チャンネルを同じ重みで学び, 元の単位に直した誤差を記録
-    estimate, target = output.float(), targets[0]
-    loss = LOSSES[state["loss"]](estimate, target)
-    error = (estimate - target) * channel_values(state["scale"], estimate)
+$error_lines
     value = error.abs().mean() if RECORDED == "mae" else (
         error.pow(2).mean()
     )
@@ -4355,9 +4347,9 @@ def decode(output: torch.Tensor, state: dict) -> torch.Tensor:
     Returns
     ----------
     prediction: torch.Tensor
-        チャンネルごとの標準化を戻した, CPU の float32 の配列
+        チャンネルごとの標準化を戻した, CPU の $kind の配列
     """
-    prediction = original_unit(output.float(), state["center"],
+    prediction = original_unit($read_output, state["center"],
                                state["scale"]).cpu()
 
     return prediction
@@ -4489,7 +4481,7 @@ def rivals(state: dict) -> list[dict]:
               "column": None, "key": "mean_rmse", "same": "全ての件で同じ値"}]
     given, target = state["input_shape"], state["target_shape"]
     if average[0].numel() > 1:
-        flat = channel_values(state["center"], average[None])[0]
+        flat = $flat
         found.append({"name": FLAT_RIVAL,
                       "caller": ConstantCaller(flat.expand_as(average)),
                       "column": None, "key": "flat_rmse",
@@ -4497,16 +4489,16 @@ def rivals(state: dict) -> list[dict]:
     if given == target:
         found.append({"name": INPUT_RIVAL,
                       "caller": InputCaller(state["input_scale"]),
-                      "column": None, "key": "input_rmse",
-                      "same": "入力と同じ値"})
+                      "column": None, "key": "$input_key",
+                      "same": "${given_name}と同じ値"})
     elif given[0] == target[0] and len(given) == len(target) and (
         len(target) - 1 in LINEAR_MODES
     ):
         found.append({"name": LINEAR_RIVAL,
                       "caller": InputCaller(state["input_scale"],
                                             target[1:]),
-                      "column": None, "key": "linear_rmse",
-                      "same": "入力を線形に補間した値と同じ"})
+                      "column": None, "key": "$linear_key",
+                      "same": "${given_name}を線形に補間した値と同じ"})
 
     return found
 
@@ -4839,7 +4831,7 @@ def check_output(
         合わなければ何をどう直すかの文 (合えば None) と, state に足す値
         (学習の loss の名前)
     """
-    # 1 件の出力は正解と同じ形 (違えば, どの軸が違うかを伝える)
+$check_kind    # 1 件の出力は正解と同じ形 (違えば, どの軸が違うかを伝える)
     expected = (int(x.shape[0]), *state["target_shape"])
     shape = tuple(output.shape) if isinstance(output, torch.Tensor) else ()
     if shape != expected:
@@ -6124,6 +6116,138 @@ output:
 """
 
 
+# ARRAY_CODE の, 正解が実数か複素数かで替わる所 (1 つ目が実数, 2 つ目が
+# 複素数). 複素数の正解は, 位相が変わらないように平均を引かずに標準化し,
+# 誤差は差の大きさで数える
+ARRAY_TARGET_PIECES = {
+    "complex_note": ("", """
+# 正解は複素数 (complex64). 標準化では, 位相が変わらないように平均を引かない
+# (center は 0. scale は標準偏差の代わりに, 大きさの二乗平均平方根 (RMS)).
+# 誤差は, 予測と正解の差の大きさで数える (大きさの二乗は, 実部の差の二乗と
+# 虚部の差の二乗の和)"""),
+    "kind": ("float32", "complex64"),
+    "read_target": ("y.float()", "y.to(torch.complex64)"),
+    "read_output": ("output.float()", "output.to(torch.complex64)"),
+    "resize": ("""            prediction = nn.Upsample(
+                size=tuple(self.size), mode=LINEAR_MODES[len(self.size)],
+                align_corners=False
+            )(prediction)""", """            # 補間は複素数を受けないので, 実部と虚部を別々に
+            resize = nn.Upsample(
+                size=tuple(self.size), mode=LINEAR_MODES[len(self.size)],
+                align_corners=False
+            )
+            prediction = torch.complex(resize(prediction.real),
+                                       resize(prediction.imag))"""),
+    "scale_lines": ("""\
+    # チャンネルごとの標準化の値 (float64 で数える. 値の変わらないチャン
+    # ネルの幅は 1 にし, 0 で割らない)
+    parts = [y_train[:, index].double() for index in range(width)]
+    scale = torch.stack([part.std() for part in parts])""", """\
+    # チャンネルごとの標準化の値 (大きさから float64 で数える. 値が全て 0 の
+    # チャンネルの幅は 1 にし, 0 で割らない)
+    parts = [y_train[:, index].abs().double() for index in range(width)]
+    scale = torch.stack([part.pow(2).mean().sqrt() for part in parts])"""),
+    "center": ("torch.stack([part.mean() for part in parts])",
+               "torch.zeros(width, dtype=torch.float64)"),
+    "average": ("y_train.mean(dim=0, dtype=torch.float64).float()",
+                "y_train.mean(dim=0, dtype=torch.complex128).to(\n"
+                "            torch.complex64\n        )"),
+    "error_lines": ("""\
+    estimate, target = output.float(), targets[0]
+    loss = LOSSES[state["loss"]](estimate, target)
+    error = (estimate - target) * channel_values(state["scale"], estimate)""",
+                    """\
+    # (loss は複素数を受けないので, 差の大きさを 0 と比べる)
+    estimate, target = output.to(torch.complex64), targets[0]
+    gap = (estimate - target).abs()
+    loss = LOSSES[state["loss"]](gap, torch.zeros_like(gap))
+    error = gap * channel_values(state["scale"], gap)"""),
+    "flat": ('channel_values(state["center"], average[None])[0]',
+             "average.mean(dim=tuple(range(1, average.dim())),\n"
+             "                            keepdim=True)"),
+}
+
+# ARRAY_CODE の, 入力を返す相手の所 (1 つ目が入力のまま返す場合, 2 つ目が
+# 入力だけが複素数なので大きさを返す場合)
+ARRAY_INPUT_PIECES = {
+    "input_name": ("入力をそのまま", "入力の大きさを"),
+    "given_name": ("入力", "入力の大きさ"),
+    "input_key": ("input_rmse", "magnitude_rmse"),
+    "linear_key": ("linear_rmse", "linear_magnitude_rmse"),
+}
+
+# ARRAY_CODE の 1 バッチの確認で, 出力が複素数かを確かめる所. 1 つ目が正解も
+# 複素数の場合, 2 つ目が入力だけが複素数の場合 (入力も正解も実数なら無し)
+COMPLEX_OUTPUT_CHECKS = ("""\
+    # 複素数の正解には, 複素数の出力 (実数のままでは位相を学べない)
+    if isinstance(output, torch.Tensor) and not output.is_complex():
+        problem = ("モデルの出力が実数ですが, 正解は複素数です. README の"
+                   "「次にすること」の 2 で, 出力を複素数にしてください "
+                   "(実部と虚部を別々のチャンネルで出すモデルなら, 最後に "
+                   "complex.FromChannels を足す)")
+        return problem, {}
+
+""", """\
+    # 実数の正解には, 実数の出力 (複素数のままでは虚部が捨てられる)
+    if isinstance(output, torch.Tensor) and output.is_complex():
+        problem = ("モデルの出力が複素数ですが, 出力は実数にする必要があり"
+                   "ます. README の「次にすること」の 2 でモデルを直してくだ"
+                   "さい (大きさを答えにするモデルなら, 最後に "
+                   "complex.ToPolar を足し, その magnitude を出力にする)")
+        return problem, {}
+
+""")
+
+
+def array_complex(stages: dict) -> tuple[bool, bool]:
+    """
+    入れた数値の配列の, 入力と正解が複素数かを受け渡しから返す関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (data の complex. 実数だけのデータには無い)
+
+    Returns
+    ----------
+    sides: tuple[bool, bool]
+        入力と正解が複素数か
+    """
+    found = stages["data"].get("complex") or {}
+    sides = (bool(found.get("input")), bool(found.get("target")))
+
+    return sides
+
+
+def array_pieces(stages: dict) -> dict[str, str]:
+    """
+    ARRAY_CODE の, 入力と正解が複素数かで替わる所に入れる文を返す関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し
+
+    Returns
+    ----------
+    pieces: dict[str, str]
+        ARRAY_CODE の差し替える所の名前から, 入れるコード
+    """
+    # 正解が実数なら, 複素数の入力を返す相手は大きさを返す
+    given, target = array_complex(stages)
+    magnitude = given and not target
+    pieces = {name: texts[target]
+              for name, texts in ARRAY_TARGET_PIECES.items()}
+    pieces.update({name: texts[magnitude]
+                   for name, texts in ARRAY_INPUT_PIECES.items()})
+    pieces["read_input"] = ("x.to(torch.complex64)" if target
+                            else "x.abs()" if given else "x.float()")
+    pieces["check_kind"] = (COMPLEX_OUTPUT_CHECKS[0] if target
+                            else COMPLEX_OUTPUT_CHECKS[1] if given else "")
+
+    return pieces
+
+
 def array_code(problem: dict, stages: dict) -> str:
     """
     出力の部品「数値の配列」の, 学習のスクリプトに書くコードを作る関数
@@ -6133,7 +6257,8 @@ def array_code(problem: dict, stages: dict) -> str:
     problem: dict
         問題の設定 (使わない)
     stages: dict
-        受け渡し (選んだ指標から, 学習の loss の既定と記録する誤差の名前)
+        受け渡し (選んだ指標から, 学習の loss の既定と記録する誤差の名前.
+        入力と正解が複素数か)
 
     Returns
     ----------
@@ -6147,7 +6272,8 @@ def array_code(problem: dict, stages: dict) -> str:
         loss=literal("l1" if absolute else "mse"),
         recorded=literal(REGRESSION_METRICS["mae" if absolute
                                             else "rmse"][0]),
-        relative_name=literal(METRIC_NAMES["relative_l2"])
+        relative_name=literal(METRIC_NAMES["relative_l2"]),
+        **array_pieces(stages)
     )
 
     return code
@@ -6181,7 +6307,7 @@ def array_data_lines(stages: dict) -> list[str]:
     Parameters
     ----------
     stages: dict
-        受け渡し (正解の配列の列)
+        受け渡し (正解の配列の列. 入力と正解が複素数か)
 
     Returns
     ----------
@@ -6189,16 +6315,22 @@ def array_data_lines(stages: dict) -> list[str]:
         字下げした箇条の行 (正解の配列, 1 件ごとの前処理, 正解の手順,
         分け方)
     """
+    # 複素数の配列は, 位相が変わらないように大きさだけをそろえる
+    given, target = array_complex(stages)
+    standard = (" (複素数の入力は, 位相が変わらないように平均を引かず, "
+                "大きさの二乗平均平方根 (RMS) で割る)" if given else "")
+    scale = ("大きさの二乗平均平方根 (RMS) で割って行う (位相が変わらない"
+             "ように平均は引かない)" if target else "平均と標準偏差で行う")
     lines = [
         f"    - 目的変数 (正解の配列): `{stages['data']['target']}`, "
         "タスク: `regression`. 入力と正解は, 1 つの `.npz` の 2 つの配列 "
         "(先頭の軸が件) か, フォルダの `inputs` と `targets` に置いた同じ"
         "名前の `.npy` (1 件 1 ファイル) で用意する",
         ("    - 1 件ごとの前処理 (`item_steps`): `standardize_array` で入力を"
-         "チャンネルごとに標準化する"),
+         f"チャンネルごとに標準化する{standard}"),
         ("    - 正解の手順 (`target_steps`): `align_array` で正解の配列を"
          "チャンネル, 空間の順の並びにそろえる. 値は元の単位のまま書き出し, "
-         "標準化は train.py が学習用の平均と標準偏差で行う"),
+         f"標準化は train.py が学習用の{scale}"),
         ("    - 分割: 同じ計算や同じ対象から取った件があるなら, その列で"
          "グループごとに分ける (`split` の `method: group` と `column`). "
          "よく似た件が学習用とテスト用に分かれると, 新しい件での良さを高く"
@@ -6216,26 +6348,45 @@ def array_model_text(stages: dict) -> str:
     Parameters
     ----------
     stages: dict
-        受け渡し (使わない. 書き出した後にデータを替えることもあるので,
-        どの形に例があるかを全て書く)
+        受け渡し (入力と正解が複素数か. 書き出した後にデータを替えることも
+        あるので, 形は見ずに, どの形に例があるかを全て書く)
 
     Returns
     ----------
     text: str
         入力と出力の決まりと, 同梱の例の名前と形の合わせ方, 例が無い形
     """
+    # 正解が複素数なら複素数の例. 片方だけが複素数なら, 例に足す部品も
+    given, target = array_complex(stages)
+    examples = COMPLEX_MODEL_EXAMPLES if target else ARRAY_MODEL_EXAMPLES
     names = ", ".join(f"空間が {count} 次元なら `{name}`"
-                      for count, name in ARRAY_MODEL_EXAMPLES.items())
-    text = ("入力をデータセットの入力 (標準化した配列. 名前は問わない) に"
-            "し, 出力を正解と同じ形の, 標準化した配列にしたモデルを組み, "
-            "`models/model.yaml` に置く (train.py と推論パッケージが元の単位"
-            f"に戻す). 同梱の例から始められる ({names}). 例の大きさは, "
-            "ML-ModelControl の `array_values` に例の名前と 1 件の入力と"
+                      for count, name in examples.items())
+    kinds = ["複素数の配列" if side else "配列" for side in (given, target)]
+    added = ""
+    if target and not given:
+        added = ("入力が実数なので, 例の入力の `dtype` を `float32` に替え, "
+                 "入力のすぐ後に, 実数を複素数にする部品 "
+                 "`complex.FromRealImag` を足す. ")
+    elif given and not target:
+        added = ("入力が複素数なので, 例の入力の `dtype` を `complex64` に"
+                 "替え, 入力のすぐ後に, 実部と虚部を別々のチャンネルに分ける"
+                 "部品 `complex.ToChannels` を足し, 入力のチャンネル数を"
+                 "受け取っている層の `in_channels` を全て 2 倍にする "
+                 "(`field_to_field` の例では "
+                 + " と ".join(f"`{name}`" for name in FIELD_INPUT_LAYERS)
+                 + f" の {len(FIELD_INPUT_LAYERS)} つ). ")
+    short = ("" if target else
+             f", 入力の空間の軸が {MIN_ARRAY_SIZE} より短い配列")
+    text = (f"入力をデータセットの入力 (標準化した{kinds[0]}. 名前は問わない)"
+            f" にし, 出力を正解と同じ形の, 標準化した{kinds[1]}にしたモデルを"
+            "組み, `models/model.yaml` に置く (train.py と推論パッケージが"
+            f"元の単位に戻す). 同梱の例から始められる ({names}). 例の大きさ"
+            "は, ML-ModelControl の `array_values` に例の名前と 1 件の入力と"
             "正解の形を渡し, 返った値を `adapt_example` に渡して合わせる. "
-            "空間が 3 次元の配列, 入力と正解で空間の次元の数が違う配列 "
-            "(1 件に 1 つの値から場を出す, 2 次元の場から 1 次元の並びを"
-            f"出す, など), 入力の空間の軸が {MIN_ARRAY_SIZE} より短い配列に"
-            "は例が無いので, 正解と同じ形を出すモデルを自分で組む")
+            f"{added}空間が 3 次元の配列, 入力と正解で空間の次元の数が違う"
+            "配列 (1 件に 1 つの値から場を出す, 2 次元の場から 1 次元の並びを"
+            f"出す, など){short}には例が無いので, 正解と同じ形を出すモデルを"
+            "自分で組む")
 
     return text
 
