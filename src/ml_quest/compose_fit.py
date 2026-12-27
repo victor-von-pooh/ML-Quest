@@ -16,6 +16,12 @@ from ml_quest.formula_syntax import formula_names, parse_formula
 # 2 つの値の大きさが, 広げずにそろっている必要のある loss
 PAIRED = ("mse", "mae", "huber")
 
+# 食い違いの文の終わりに付ける, 式の直し方
+ALIGN_HINT = "大きさをそろえてください。"
+SINGLE_HINT = (
+    "式の全体を、合計なら sum( )、平均なら mean( ) で囲んでください。"
+)
+
 
 def misfits(shapes: Shapes) -> list[Fault]:
     """
@@ -224,8 +230,7 @@ def spread_message(
             message = (
                 " と ".join(value_text(node, sizes)
                          for node, sizes in zip(nodes, given))
-                + " は、大きさが違うので計算できません。大きさをそろえてくださ"
-                "い。"
+                + " は、大きさが違うので計算できません。" + ALIGN_HINT
             )
             return message
 
@@ -352,8 +357,8 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
     if all(isinstance(end, int) for end in ends) and ends[0] != ends[1]:
         message = (
             f"{pair} は、行列の積 @ で計算できません。左の最後の {ends[0]} と、"
-            f"右の{'行の数' if len(second) > 1 else '数'} {ends[1]} をそろえて"
-            "ください。"
+            f"右の{'行の数' if len(second) > 1 else '数'} {ends[1]} が違いま"
+            "す。" + ALIGN_HINT
         )
 
     return message
@@ -522,8 +527,7 @@ def whole_message(shapes: Shapes, tree: ast.expr) -> str:
     shape = size_text([size for size in sizes if size is not None])
     rows = f"{ROWS}の分だけ" if sizes[0] == ROWS else f"{shape} 個"
     message = (
-        f"式の値が 1 つの数になりません ({rows}並びます)。合計なら sum( )、平均"
-        "なら mean( ) で、式の全体を囲んでください。"
+        f"式の値が 1 つの数になりません ({rows}並びます)。" + SINGLE_HINT
     )
 
     return message

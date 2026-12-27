@@ -785,7 +785,12 @@ def check_sizes(
                                          .get("uneven", [])), None)
                 for item, shape in data.items()
             })
-            causes = unknown_causes(reading, name, data, traits)
+            wanted = [port["source"] for port in unsized.values()
+                      if "source" in port] + [*lost.values()]
+            causes = unknown_causes(
+                reading, name, data, traits,
+                " と ".join(dict.fromkeys(wanted)) or "渡す値"
+            )
             add_fault(reading, "names", name,
                       *unsized_message(guess, name, unsized, lost, causes))
             continue
@@ -806,7 +811,7 @@ def check_sizes(
 
 def unknown_causes(
     reading: Reading, name: str, data: Mapping[str, Optional[list]],
-    traits: Mapping[str, Mapping]
+    traits: Mapping[str, Mapping], wanted: str
 ) -> list[str]:
     """
     モデルの大きさが決まらない原因になったデータと, 直し方の文を返す関数
@@ -821,6 +826,8 @@ def unknown_causes(
         データの名前から, 1 件の形 (決まっていなければ None)
     traits: Mapping[str, Mapping]
         画像や配列の名前から, データを入れたときの形の記録
+    wanted: str
+        大きさを数で書く値の名前
 
     Returns
     ----------
@@ -834,7 +841,7 @@ def unknown_causes(
               for port in reading.networks[name]["outputs"].values()
               if "like" in port]
     used = {item for tree in trees for item in used_names(tree, book)}
-    causes = [uneven_text(item, traits.get(item))
+    causes = [uneven_text(item, traits.get(item), wanted)
               for item, shape in data.items()
               if item in used and shape is None
               and item != CONTENT_NAMES["text"]]
@@ -842,7 +849,7 @@ def unknown_causes(
     return causes
 
 
-def uneven_text(name: str, trait: Optional[Mapping]) -> str:
+def uneven_text(name: str, trait: Optional[Mapping], wanted: str) -> str:
     """
     データの 1 件の形が決まらない理由と, 直し方の文を作る関数
 
@@ -852,6 +859,8 @@ def uneven_text(name: str, trait: Optional[Mapping]) -> str:
         データの名前
     trait: Optional[Mapping]
         データを入れたときの形の記録 (無ければ None)
+    wanted: str
+        モデルの行に, 大きさを数で書く値の名前
 
     Returns
     ----------
@@ -861,8 +870,8 @@ def uneven_text(name: str, trait: Optional[Mapping]) -> str:
     found = (trait or {}).get("uneven")
     if not found:
         text = (f"{name} の 1 件の形が、まだ分かりません。データを入れ直すと、形"
-                "を読み込みます。入れ直さないなら、ここに、大きさを数で書いてく"
-                "ださい。")
+                f"を読み込みます。入れ直さないなら、モデルの行に、{wanted} の大"
+                "きさを数で書いてください。")
         return text
     shown = " と ".join(size_text(shape) for shape in found)
     if name not in UNEVEN_PARTS or len(found) < 2:
@@ -875,8 +884,8 @@ def uneven_text(name: str, trait: Optional[Mapping]) -> str:
     ) else UNEVEN_PARTS
     reason, steps = parts[name]
     text = (f"{reason}ので、{name} の 1 件の形が決まりません (例: {shown})。デー"
-            f"タの分析で「{'」か「'.join(steps)}」の手順を足してそろえ、ここに"
-            "は、そろえた後の大きさを数で書いてください。")
+            f"タの分析で「{'」か「'.join(steps)}」の手順を足してそろえ、モデル"
+            f"の行には、そろえた後の {wanted} の大きさを数で書いてください。")
 
     return text
 
@@ -918,8 +927,9 @@ def check_complex(reading: Reading, traits: Mapping[str, Mapping]) -> None:
                 reading, "names", name,
                 f"{leader} は複素数なので、モデル {name} からそのままは出せませ"
                 f"ん。「元の実部 = real({leader})」の行を足し、「->」の後を「re "
-                "は 元の実部 と同じ, im は 元の実部 と同じ」に替えて、式では "
-                "complex(re, im) と組にしてください。"
+                "は 元の実部 と同じ, im は 元の実部 と同じ」に替えて、式では「"
+                f"complex({name}(…)[0], {name}(…)[1])」のように、2 つの出力を"
+                "組にしてください。"
             )
 
 
@@ -959,11 +969,11 @@ def unsized_message(
         (f"{source} " if source else f"モデル {name} に渡す値")
         + "の大きさを、式から決められませんでした。" + "".join(causes)
     )
-    if not causes and (unsized or not inputs):
-        message += "渡す値の列の数を書いてください。"
-    if copied:
-        message += "出すものの大きさは、「と同じ」でなく数で書いてください。"
     if not causes:
+        if unsized or not inputs:
+            message += "渡す値の列の数を書いてください。"
+        if copied:
+            message += "出すものの大きさは、「と同じ」でなく数で書いてください。"
         message += "画像なら 3 x 64 x 64 のように書きます。"
     trees = dict(zip(inputs, passed_trees(reading, name)))
     filled = {

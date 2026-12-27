@@ -265,7 +265,12 @@ def test_derived_sizes_are_asked_before_export() -> None:
         terms, None, data
     ).faults
     assert len(faults) == 1
-    assert "出すものの大きさは、「と同じ」でなく数で" in faults[0].sentence
+    assert "モデルの行に、re と im の大きさを数で書いて" in faults[0].sentence
     assert "「G: モデル re 16, im 16 -> p 16, q 16」" in faults[0].sentence
+
+    # 形の記録に理由が無いときは, 出すものも数で書くように伝える
+    fault, = read_compose("半分 = text[:, 0:8]\nG: モデル 半分 -> 半分 と同じ",
+                          "a: mean(G^2)", None, {"text": None}).faults
+    assert "出すものの大きさは、「と同じ」でなく数で" in fault.message
     fixed = halves + "G: モデル re 16, im 16 -> p 16, q 16" + rest
     assert read_compose(fixed, terms, None, data).faults == []

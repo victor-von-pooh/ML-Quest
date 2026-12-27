@@ -20,7 +20,7 @@ from ml_quest import (
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
-from ml_quest.compose_role import FIT_HINT
+from ml_quest.compose_role import FIT_HINT, STOP_HINT, unfit_sentence
 from ml_quest.content_shapes import content_shapes
 
 # 式で使うものの問い
@@ -352,7 +352,9 @@ W: モデル s -> s と同じ, 複素数
     text = (tmp_path / "project/README.md").read_text(encoding="utf-8")
     assert "(`array` は 1 x 32) から決めてある" in text
     start = recipe_from(problem)
-    assert "入れたデータの 1 件の形から決めて" in "".join(start["notes"])
+    note = "".join(start["notes"])
+    assert "入れたデータの 1 件の形から決めて" in note
+    assert "変えた後の大きさを数で書いて、書き出し直してください。" in note
 
 
 @pytest.mark.parametrize(("row", "shape"), [
@@ -435,7 +437,7 @@ def test_current_shape_only_warns(
     assert messages(problem, "error") == []
     text, = messages(problem, "warning")
     assert [word for word in words if word not in text] == []
-    assert text.endswith("このままで構いません。")
+    assert FIT_HINT in text and text.endswith(STOP_HINT)
     assert project_error(problem) is None
     make_project(problem, tmp_path / "project")
 
@@ -473,7 +475,37 @@ def test_steps_of_data_are_told(
     assert messages(problem, "error") == []
     asked, unfit = messages(problem, "warning")
     assert asked.endswith("32 個を同時に進めるなら、このままで構いません。")
-    assert unfit.endswith(FIT_HINT)
+    assert unfit.endswith(f"{FIT_HINT}式を直してください。{STOP_HINT}")
+
+
+@pytest.mark.parametrize(("names", "terms", "words"), [
+    ("w: 求める 3 x 64 x 64", "差: mean((image - w)^2)", [
+        "大きさが違うので計算できません。", "式を直してください。"
+    ]),
+    ("w: 求める 64 x 2", "差: mean((image @ w)^2)", [
+        "左の最後の 8 と、右の行の数 64 が違います。", "式を直してください。"
+    ]),
+    ("左 = image[:, 0, 0]\nG: モデル 左 64 -> 1", "差: mean(G^2)", [
+        "渡している値 左 の 1 件の大きさは 8 です。",
+        "「G: モデル 左 8 -> 1」のように直してください。"
+    ]),
+    ("a: 求める", "差: a * mean(image, dim=0)[0, 0]", [
+        "1 つの数になりません (8 個並びます)。",
+        "式の全体を、合計なら sum( )、平均なら mean( ) で囲んでください。"
+    ])
+])
+def test_unfit_tells_both_ways(names: str, terms: str, words: list) -> None:
+    """
+    今の形と合わない所は, 何が合わないか, 形を変えて合わせる場合, 式を直す場合
+    の順に伝える. 直し方を先に言ってから「このままで構いません」とは続けない
+    """
+    reading = read_compose(names, terms, None, {"image": [3, 8, 8]})
+    assert reading.faults == []
+    note, = reading.unfit
+    fact, repair = words
+    assert unfit_sentence(note).endswith(
+        f"{fact}{FIT_HINT}{repair}{STOP_HINT}"
+    )
 
 
 def test_fixed_sizes_still_stop() -> None:
@@ -524,6 +556,7 @@ def test_uneven_images_are_told(
                       "差: mean(G^2)")
     text, = messages(problem, "error")
     assert [word for word in words if word not in text] == []
+    assert "そろえた後の 明るさ の大きさを数で書いて" in text
     assert "という名前がありません" not in text
     fixed = names.replace("明るさ ->", "明るさ 16 x 20 ->")
     assert messages(answer(problem, NAMES, fixed), "error") == []
@@ -532,6 +565,25 @@ def test_uneven_images_are_told(
     problem["data"].pop("shapes")
     text, = messages(problem, "error")
     assert "データを入れ直すと、形を読み込みます" in text
+    assert "モデルの行に、明るさ の大きさを数で書いてください。" in text
+
+
+def test_uneven_sizes_are_named() -> None:
+    """
+    受け取るものと出すものの両方の大きさが決まらないときは, 数で書く値を 2 つ
+    とも名前で伝える
+    """
+    reading = read_compose("""
+左 = image[:, :, 0:8]
+右 = image[:, :, 8:16]
+G: モデル 左 -> 右 と同じ
+""", "差: mean((G - 右)^2)", None, {"image": None},
+                           {"image": {"uneven": [[3, 16, 20], [3, 18, 20]]}})
+    fault, = reading.faults
+    assert fault.message.endswith(
+        "モデルの行には、そろえた後の 左 と 右 の大きさを数で書いてください。"
+    )
+    assert fault.example == "G: モデル 左 3 x 8 x 20 -> 3 x 8 x 20"
 
 
 def test_uneven_pairs_are_told() -> None:
@@ -577,6 +629,7 @@ def test_complex_data_is_told_first(
     assert all(f"「{row}」" in given for row in rows[:2])
     ports = "re は 元の実部 と同じ, im は 元の実部 と同じ"
     assert f"「{rows[2]}」" in wanted and f"「{ports}」" in wanted
+    assert "「complex(D(…)[0], D(…)[1])」のように" in wanted
     problem = answer(problem, NAMES, "\n".join([
         *rows, "E: モデル 実部, 虚部 -> 3", f"D: モデル 3 -> {ports}"
     ]))
@@ -694,7 +747,7 @@ def test_paired_arrays_have_names(
     assert apply_recipe(problem, recipe)["conflicts"] == []
     found, = apply_recipe(problem, {**recipe, "materials": []})["conflicts"]
     assert found["level"] == "error"
-    assert "表の列「poses」を、poses という名前の材料に" in found["message"]
+    assert "表の列「poses」を、「poses」という名前の材料" in found["message"]
 
 
 def test_renamed_arrays_are_told(

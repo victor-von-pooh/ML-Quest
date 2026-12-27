@@ -388,5 +388,9 @@ def test_train_stops_on_resized_images(tmp_path: Path) -> None:
                           capture_output=True, text=True, timeout=600)
     assert done.returncode == 1
     assert "書き出したときの 1 x 16 x 16 から 1 x 12 x 12 に" in done.stdout
-    assert "モデルの行に今の大きさを数で書いてから" in done.stdout
+    # 消してから直して書き出し直す順
+    assert ("models の中の定義を消してから、次のように直して書き出し直してくださ"
+            "い。問題の設定で、モデルの行に今の大きさを数で書きます。") in (
+        done.stdout
+    )
     assert not (project / "outputs" / "halves").exists()

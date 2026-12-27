@@ -144,7 +144,8 @@ COMPOSE_WHOLE_NOTE = (
 )
 COMPOSE_SHAPE_NOTE = (
     "モデルの大きさは、入れたデータの 1 件の形から決めてあります。前処理で形を変"
-    "えるなら、問題の設定で、モデルの行に、変えた後の大きさを数で書いてください。"
+    "えるなら、問題の設定で、モデルの行に、変えた後の大きさを数で書いて、書き出"
+    "し直してください。"
 )
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
@@ -1592,8 +1593,8 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
         finding(
             "error", "data.recipe",
             f"式で使う配列 {name} が、書き出す材料にありません。データの分析で、"
-            f"表の列「{traits[name]['column']}」を、{part} という名前の材料に足"
-            "してください。"
+            f"表の列「{traits[name]['column']}」を、「{part}」という名前の材料"
+            "として足してください。"
         ) for name, part in paired_names(problem, names).items()
         if part not in given
     ]

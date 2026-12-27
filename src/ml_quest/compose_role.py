@@ -1,10 +1,12 @@
 # 役割「式で組み立てる」の答えと, 問題の設定のほかの部分とのつなぎ. 入れたデ
 # ータから式で使える名前を作り, 3 つの欄の直す所と, 要約の文を返す
 import re
+from dataclasses import replace
 from typing import Optional
 
 from ml_quest.compose import read_compose
-from ml_quest.compose_lines import FIELDS, Reading
+from ml_quest.compose_fit import ALIGN_HINT, SINGLE_HINT
+from ml_quest.compose_lines import FIELDS, Fault, Reading
 from ml_quest.compose_names import (
     CONTENT_NAMES, column_names, content_names
 )
@@ -24,9 +26,10 @@ DATA_HINT = ("手元のデータの名前を使うなら、「手元のデータ
              "に、先にデータを入れてください。")
 
 
-# データの今の形と合わないことを伝える文に足す, 直さなくてよい場合
-FIT_HINT = ("今の形のままでは、学習の始めに止まることがあります。データの分析で"
-            "形を変えるなら (画像のリサイズなど)、このままで構いません。")
+# データの今の形と合わないことを伝える文に足す, 式を直さなくてよい場合
+FIT_HINT = ("データの分析で形を変えて合わせるなら (画像のリサイズなど)、式はこ"
+            "のままで構いません。合わせないなら、")
+STOP_HINT = "直さないと、学習の始めに止まります。"
 
 
 def is_composed(problem: dict) -> bool:
@@ -189,11 +192,42 @@ def compose_notes(problem: dict) -> list[tuple[str, str]]:
     notes = [] if reading.faults else [
         *((COMPOSE_KEYS[note.field], note.sentence)
           for note in reading.notes),
-        *((COMPOSE_KEYS[note.field], note.sentence + FIT_HINT)
+        *((COMPOSE_KEYS[note.field], unfit_sentence(note))
           for note in reading.unfit)
     ]
 
     return notes
+
+
+def unfit_sentence(note: Fault) -> str:
+    """
+    入れたデータの今の形と合わない所を, 式を直さなくてよい場合と, 直す場合に
+    分けて伝える文を作る関数
+
+    Parameters
+    ----------
+    note: Fault
+        合わない所
+
+    Returns
+    ----------
+    sentence: str
+        画面に出す文
+    """
+    # 直し方は, 直さなくてよい場合より後ろに置く (先に「そろえてください」と
+    # 言ってから「このままで構いません」と続けると, 逆のことを言ってしまう)
+    message, repair = note.message, "式を直してください。"
+    if note.example:
+        repair = f"「{note.example}」のように直してください。"
+    elif message.endswith(SINGLE_HINT):
+        repair = SINGLE_HINT
+    for hint in (ALIGN_HINT, SINGLE_HINT):
+        message = message.removesuffix(hint)
+    told = replace(note, example="",
+                   message=f"{message}{FIT_HINT}{repair}{STOP_HINT}")
+    sentence = told.sentence
+
+    return sentence
 
 
 def used_data(problem: dict, reading: Reading) -> list[str]:
