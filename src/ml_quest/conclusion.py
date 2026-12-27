@@ -12,6 +12,7 @@ MIN_METRIC_ROWS (まとまりがあればまとまりの数) より少ないと,
 ここでは使わない
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Optional
 
@@ -99,6 +100,40 @@ FEW_COUNTED_GROUPS = (
     "です。言い切るにはまとまりが {needed} 個以上必要です。"
 )
 FEW_GUARD = "守る線 ({name}) を"
+
+# 環境で動かした結果の限界 (画面の文)
+SIMULATED = (
+    "シミュレータでの結果です。実際の現場でも同じ結果になるかは確かめて"
+    "いません。"
+)
+TRAINED_ONCE = (
+    "学習は 1 回ずつなので、学習し直しても同じ結果になるとは限りません。"
+)
+EXTENDED = (
+    "1 度では決まらなかったので、{count} 回に増やして測り直しました。差が無い"
+    "のに差があると出る割合は、1 度だけ測るときの 2 倍ほどになります。"
+)
+SAME_STARTS = (
+    "同じ {count} 回の条件で {compared} 個の方策を比べてきたので、その条件に"
+    "たまたま合う方策を選んでいるかもしれません。条件を変えて測り直すと確か"
+    "められます。"
+)
+FEW_STARTS = (
+    "始まりの状態が {starts} 通りしか無いので、ほかの状態から始めたときの"
+    "結果は分かりません。"
+)
+NOT_REPEATED = (
+    "同じ条件でも、動かすたびに結果が変わる環境です。測り直すと数は少し"
+    "変わります。"
+)
+COPIED_LATE = (
+    "環境は、学習が終わった後にコピーしたものです。学習の後に書き換えて"
+    "いれば、学習したときの環境とは違います。"
+)
+ENVIRONMENT_CHANGED = (
+    "環境が使う {names} が学習の後に変わっているので、学習したときの環境とは"
+    "違う所があります。"
+)
 
 
 @dataclass(frozen=True)
@@ -284,6 +319,54 @@ def measured_limits(result: dict) -> list[str]:
     if result["unknown_labels"] > 0:
         limits.append(UNKNOWN_LABELS.format(count=result["unknown_labels"],
                                             unit=result["unit"]))
+
+    return limits
+
+
+def environment_limits(
+    count: int, compared: int = 2, starts: Optional[int] = None,
+    extended: bool = False, repeated: bool = True, copied_late: bool = False,
+    changed: Sequence[str] = ()
+) -> list[str]:
+    """
+    環境で方策を動かして測った結果に付ける, 答えの限界の文を作る関数
+
+    Parameters
+    ----------
+    count: int
+        1 つの方策を動かした回数
+    compared: int = 2
+        同じ条件で比べてきた方策の数 (前の問いで比べたものも含む)
+    starts: Optional[int] = None
+        始まりの状態が何通りあったか (分からなければ None)
+    extended: bool = False
+        1 度で決まらず, 回数を増やして測り直したか
+    repeated: bool = True
+        同じ条件でもう一度動かすと, 同じ動きになったか
+    copied_late: bool = False
+        環境を, 学習が終わった後にコピーしたか
+    changed: Sequence[str] = ()
+        環境が使うもののうち, 学習の後に変わったファイルやライブラリの名前
+
+    Returns
+    ----------
+    limits: list[str]
+        限界の文. 現場で確かめていないことと, 学習が 1 回ずつなことは, いつも
+        入る
+    """
+    limits = [SIMULATED, TRAINED_ONCE]
+    if extended:
+        limits.append(EXTENDED.format(count=count))
+    if compared > 2:
+        limits.append(SAME_STARTS.format(count=count, compared=compared))
+    if starts is not None and starts < count:
+        limits.append(FEW_STARTS.format(starts=starts))
+    if not repeated:
+        limits.append(NOT_REPEATED)
+    if copied_late:
+        limits.append(COPIED_LATE)
+    if changed:
+        limits.append(ENVIRONMENT_CHANGED.format(names="、".join(changed)))
 
     return limits
 

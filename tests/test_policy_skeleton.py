@@ -157,8 +157,9 @@ def test_policy_project(tmp_path: Path) -> None:
     assert set(written) == {
         "problem.yaml", "README.md", "configs/default/train.yaml",
         "configs/experiment/train.yaml", "train.py", "model.py",
+        "environment_copy.py",
     }
-    for name in ("train.py", "model.py"):
+    for name in ("train.py", "model.py", "environment_copy.py"):
         ast.parse((project / name).read_text(encoding="utf-8"))
     script = (project / "train.py").read_text(encoding="utf-8")
     assert 'APPROVER = "設備の責任者"' in script
@@ -275,6 +276,10 @@ def test_policy_env_template(tmp_path: Path) -> None:
     assert config["env"]["id"] is None
     assert config["experiment"]["name"] == "env_policy"
     assert config["safety_key"] == "unsafe"
+
+    # 成功を知らせる名前は env.py と config で同じ
+    assert config["success_key"] == "is_success"
+    assert 'SUCCESS_KEY = "is_success"' in env
     assert config["guards"]["fallback_action"] is None
     assert config["guards"]["fallback"] == "stop"
     text = (project / "configs" / "default" / "train.yaml").read_text(
@@ -627,6 +632,41 @@ def test_fallback_value() -> None:
         assert fallback_value(value) is None, value
 
 
+def test_env_reports_success(tmp_path: Path) -> None:
+    """
+    見本の環境は成功の条件を決めるまで成功を知らせず, 決めれば最後の歩の
+    info で知らせることを確かめる関数 (Gymnasium が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("gymnasium")
+    project = tmp_path / "project"
+    make_project(policy_problem(), project)
+    text = (project / "env.py").read_text(encoding="utf-8")
+    assert text.count("success = None") == 1
+    for code, told in [
+        (text, [False]),
+        (text.replace("success = None", "success = self.position < 9.0"),
+         [True, True])
+    ]:
+        space = {}
+        exec(compile(code, "env.py", "exec"), space)
+        env = space["ProjectEnv"]()
+        env.reset(seed=0)
+        info = env.step(1)[4]
+        found = ["is_success" in info]
+        if found[0]:
+            found.append(info["is_success"])
+        assert found == told
+
+
 @pytest.mark.parametrize("env_id", ["CartPole-v1", "Pendulum-v1", None])
 def test_policy_training(tmp_path: Path, env_id: str) -> None:
     """
@@ -662,6 +702,17 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
     assert (status["monitor"], status["mode"]) == ("valid/reward", "max")
     header = (run / "history.csv").read_text(encoding="utf-8").splitlines()[0]
     assert "valid/reward" in header.split(",")
+
+    # 環境が成功を知らせなければ, 成功の割合は出さない
+    assert "valid/success" not in header.split(",")
+
+    # 環境のコピー. 登録名の環境は, 名前とバージョンだけを残す
+    copied = json.loads((run / "environment" / "environment.json")
+                        .read_text(encoding="utf-8"))
+    assert copied["env_id"] == env_id and copied["left_out"] == []
+    assert copied["packages"]["gymnasium"]
+    names = [item["path"] for item in copied["files"]]
+    assert names == ([] if env_id else ["env.py", "model.py"])
 
     # 何の実験か (環境の報酬)
     task = yaml.safe_load((run / "task.yaml").read_text(encoding="utf-8"))
