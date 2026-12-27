@@ -1187,10 +1187,13 @@ def test_baseline_with_shaped_rows(
 
     # 集計しない計画は伝票ごとに値が違う (売れた数が奇数の日) ので比べない
     if unshaped == "aggregate_rows":
-        assert ("今のやり方とは比べません: 今のやり方の列 plan が, 行の集計"
-                "で集計する列に入っておらず, まとめる行の中で値が違います "
-                "(集計する列に足すと比べます)") in log
+        reason = ("今のやり方の列「plan」が、行の集計で集計する列に入って"
+                  "おらず、まとめる行の中で値が違います。集計する列に「plan」"
+                  "を足してデータセットを書き出し直してから、学習し直して"
+                  "ください。")
+        assert f"今のやり方とは比べません: {reason}" in log
         assert not (run / "evaluations" / "baseline_test.json").exists()
+        assert read_verdict(run).text.endswith(reason)
         return
     assert "今のやり方とは比べません" not in log
 
@@ -1208,6 +1211,8 @@ def test_baseline_with_shaped_rows(
         assert baseline["mae_baseline"] == 0
         counts.append(baseline["split_rows"] - baseline["rows"])
     assert (sum(counts) > 0) == (unshaped == "fill_dates")
+    left = "残りは、記録が無く、0 で埋めて足した日の行です。"
+    assert (left in read_verdict(run).text) == (counts[1] > 0)
 
     # 今のやり方の行のある表の説明は, 列をどの行から読んだかを言う
     for name in ("baseline_valid", "baseline_test", "trivial_test",

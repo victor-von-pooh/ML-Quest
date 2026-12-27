@@ -181,7 +181,7 @@ def test_payoff_columns() -> None:
 @pytest.mark.parametrize("current", [False, True])
 def test_payoff_script(tmp_path: Path, current: bool) -> None:
     """
-    損得を列の名前で書いた分類の学習のスクリプトが, 行のそろえの関数を
+    損得を列の名前で書いた分類の学習のスクリプトが, 元のデータの行を求める関数を
     1 つずつ持ち, 損の差の表を書く関数を呼ぶことを確かめる関数 (今のやり方
     と比べる部分があっても無くても)
 
@@ -211,7 +211,7 @@ def test_payoff_script(tmp_path: Path, current: bool) -> None:
     names = [node.name for node in tree.body
              if isinstance(node, ast.FunctionDef)]
     assert len(names) == len(set(names))
-    assert {"matched_current", "target_values", "payoff_values",
+    assert {"source_rows", "payoff_values",
             "save_column_decision"} <= set(names)
     assert ("compare_baseline" in names) == current
     assert 'PAYOFF_COLUMNS = ["save_value"]' in script
@@ -352,7 +352,7 @@ def train_again(project: Path) -> Path:
 
 def test_payoff_duplicate_and_no_data(tmp_path: Path) -> None:
     """
-    同じ特徴と目的の値の行で損得が違う行は数えないことと, 元のデータが
+    同じ特徴と目的の値の行で損得が違っても全ての行を数えることと, 元のデータが
     無ければ損の差の表を書かず, 理由を train.log に書いて, 判定は指標の
     ままにすることを確かめる関数 (PyTorch と段階のライブラリが無ければ
     飛ばす)
@@ -369,7 +369,6 @@ def test_payoff_duplicate_and_no_data(tmp_path: Path) -> None:
     # 問い合わせが 5 回の行は, 防げる損が 2 通りになる
     for name in TRAINING:
         pytest.importorskip(name)
-    import torch
     from ml_eda import load_dataset
 
     decision = {"type": "triage", "miss_cost": "save_value",
@@ -378,16 +377,10 @@ def test_payoff_duplicate_and_no_data(tmp_path: Path) -> None:
     project = tmp_path / "project"
     run = train_project(problem, project, 0.25, SHORT)
     dataset = load_dataset(project / "outputs" / "dataset")
-    state = next(step for step in dataset.recipe["steps"]
-                 if step["op"] == "standardize")["state"]["values"]
-    mean, sd = state["inquiries"]
-    inquiries = torch.round(torch.tensor(
-        dataset.frames["test"]["inquiries"].to_numpy()
-    ) * sd + mean)
-    assert bool((inquiries == 5).any())
     rows = json.loads((run / "evaluations" / "decision_test.json")
                       .read_text(encoding="utf-8"))["rows"]
-    assert all(row["rows"] == int((inquiries != 5).sum()) for row in rows)
+    assert all(row["rows"] == len(dataset.frames["test"]) for row in rows)
+    assert "split_rows" not in rows[0]
 
     # 元のデータが無ければ表を書かず, 判定は指標のまま
     data = [path for path in (project / "data").iterdir() if path.is_file()]

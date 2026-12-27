@@ -108,6 +108,8 @@ EVALUATION_COLUMN_NAMES = {
     },
     "trivial": {
         "rows": "比べた行の数",
+        "split_rows": "分割の行の数",
+        "left_out": "比べない行",
         "correct": "モデルが当てた数",
         "accuracy": METRIC_NAMES["accuracy"],
         "trivial_correct": "比べる相手が当てた数",
@@ -141,6 +143,8 @@ EVALUATION_COLUMN_NAMES = {
         "better": "損得の向き",
         "unit": "数え方",
         "where": "数えた所",
+        "split_rows": "分割の行の数",
+        "left_out": "数えない行",
         "reason": "判定できない理由",
     },
     "outcomes": {
@@ -161,6 +165,7 @@ EVALUATION_COLUMN_NAMES = {
         "name": "問題の設定で答えた比べる相手",
         "question": "答えると比べられる問い",
         "reason": "比べなかった理由",
+        "next": "次にすること",
     },
     "anomaly_scores": {
         "quantile": "分位",
@@ -230,6 +235,7 @@ EVALUATION_COLUMN_NAMES = {
     "baseline": {
         "rows": "今のやり方と比べた行の数",
         "split_rows": "分割の行の数",
+        "left_out": "比べない行",
         **compared_names(*METRIC_NAMES),
     },
     "ranking": {
