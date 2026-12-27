@@ -13,12 +13,12 @@ import yaml
 
 from ml_quest.form import (
     AXES, CONTENT_MATERIALS, DECIDING, GIVES, OWN, exact_templates,
-    implied_keeps, matched_values, near_templates, short_label, uncovered,
-    unused_text
+    implied_keeps, matched_values, misfit_text, near_templates, short_label,
+    uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
-    METRIC_ALIASES, ROLE_NAMES
+    METRIC_ALIASES
 )
 from ml_quest.parts import (
     PART_LINKS, PART_SECTIONS, chained_key, is_chained, is_final,
@@ -2321,10 +2321,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     if key == f"{PART}.role" and cleaned is not None and is_answered(
         get_value(problem, KEEPS_KEY)
     ) and not form_allows(problem, key, cleaned):
-        raise ValueError(
-            f"「{ROLE_NAMES.get(cleaned, cleaned)}」の雛形は、手元に残したい"
-            "もの、材料、出すものの形、手がかりの答えに合いません。"
-        )
+        raise ValueError(misfit_text(cleaned, form_answers(problem)))
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
     if key in FORM_KEYS:

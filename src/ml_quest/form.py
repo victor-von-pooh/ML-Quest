@@ -1,3 +1,5 @@
+from ml_quest.names import ROLE_NAMES
+
 # 課題の形の部品. 課題は「予測する」などの役割でなく, 手元に残したいもの,
 # 材料, 出すものの形, 手がかり, 作り方, 確かめ方の組み合わせ. 予測はその
 # 組み合わせの 1 つ. どの部品も複数選べて, 選択肢に無いものは自分の言葉
@@ -529,6 +531,31 @@ def uncovered(template: dict, answers: dict) -> dict[str, list[str]]:
     return left
 
 
+def missed_axes(template: dict, answers: dict) -> list[str]:
+    """
+    選んだ値を雛形が 1 つも使わない部品を返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    missed: list[str]
+        部品の名前の並び (答えていない部品と, 雛形が何も受け取らない材料は
+        見ない)
+    """
+    missed = [axis for axis in AXES
+              if isinstance(answers.get(axis), list) and answers[axis]
+              and template[axis]
+              and not matched_values(template, axis, answers[axis])]
+
+    return missed
+
+
 def is_near(template: dict, answers: dict) -> bool:
     """
     雛形を学習のコードの始点にできるかを返す関数
@@ -547,12 +574,8 @@ def is_near(template: dict, answers: dict) -> bool:
         うち全く使わないものが 1 つまでか (答えていない部品と, 雛形が何も
         受け取らない材料は見ない)
     """
-    # 選んだ値を 1 つも使わない部品. 入力と出力が合わなければ始点にも
-    # ならない
-    missed = [axis for axis in AXES
-              if isinstance(answers.get(axis), list) and answers[axis]
-              and template[axis]
-              and not matched_values(template, axis, answers[axis])]
+    # 入力と出力が合わなければ始点にもならない
+    missed = missed_axes(template, answers)
     near = len(missed) <= 1 and not any(axis in SHAPING for axis in missed)
 
     return near
@@ -647,5 +670,42 @@ def unused_text(left: dict[str, list[str]]) -> str:
         + "".join(f"「{name}」" for name in answer_names(axis, values))
         for axis, values in left.items()
     )
+
+    return text
+
+
+def misfit_text(role: str, answers: dict) -> str:
+    """
+    役割の雛形が, どの答えに合わないかを画面の文にする関数
+
+    Parameters
+    ----------
+    role: str
+        役割の値
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    text: str
+        画面の文 (その役割の雛形が無ければ, まだ無いことを伝える)
+    """
+    # 合わない部品が最も少ない雛形. 同じ数で合わない部品が違うなら, 1 つの
+    # 答えではなく組み合わせが合わない
+    name = ROLE_NAMES.get(role, role)
+    misses = [missed_axes(template, answers) for template in TEMPLATES
+              if template["role"] == role]
+    if not misses:
+        text = f"「{name}」の雛形は、まだありません。"
+        return text
+    least = [missed for missed in misses
+             if len(missed) == min(map(len, misses))]
+    left = {axis: known_values(axis, answers[axis])
+            + own_words(axis, answers[axis]) for axis in AXES
+            if any(axis in missed for missed in least)}
+    joint = "という答え" if all(missed == least[0] for missed in least) else (
+        "という答えの組み合わせ"
+    )
+    text = f"「{name}」の雛形は、{unused_text(left)}{joint}に合いません。"
 
     return text

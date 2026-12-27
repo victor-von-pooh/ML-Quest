@@ -468,11 +468,18 @@ def test_policy_drops_logged_collect() -> None:
 
 def test_unfit_role_is_refused() -> None:
     """
-    課題の形に合わない役割を渡すと, 別の役割に替えずにエラーにする
+    課題の形に合わない役割を渡すと, 別の役割に替えずに, どの答えに合わない
+    かを伝えるエラーにする
     """
     problem = shaped_problem("answers", "table", "class", "labels")
-    with pytest.raises(ValueError, match="答えに合いません"):
+    with pytest.raises(ValueError, match="答えに合いません") as error:
         answer(problem, ROLE, "generate")
+    assert "出すものの形の「クラス」" in str(error.value)
+    assert "材料" not in str(error.value)
+
+    # 雛形が 1 つも無い役割
+    with pytest.raises(ValueError, match="雛形は、まだありません"):
+        answer(problem, ROLE, "act")
 
 
 @pytest.mark.parametrize("axis", [*AXES, "traits", "receives", "truth"])
@@ -579,12 +586,40 @@ def test_written_answers_are_checked() -> None:
 
 def test_distant_template_is_an_error() -> None:
     """
-    手で書いたファイルで, 課題の形に近くない雛形の役割を選ぶと error になる
+    手で書いたファイルで, 課題の形に近くない雛形の役割を選ぶと, どの答えに
+    合わないかを伝える error になる
     """
     problem = shaped_problem(*UNIQUE["音声の潜在空間"])
     set_value(problem, ROLE, "predict")
     found = [item for item in check(problem) if item["id"] == ROLE]
     assert [item["level"] for item in found] == ["error"]
+    assert "出すものの形の「潜在ベクトル」" in found[0]["message"]
+
+    # 1 つずつなら合う答えは, 組み合わせが合わないと伝える
+    problem = shaped_problem(*UNIQUE["写真から深度"])
+    set_value(problem, ROLE, "predict")
+    found = [item for item in check(problem) if item["id"] == ROLE]
+    assert "材料の「画像」、出すものの形の「位置ごとの値」という答えの組み合"\
+        "わせに合いません" in found[0]["message"]
+
+
+def test_shape_outside_output_is_told() -> None:
+    """
+    1 つの雛形が受ける 2 つの形を選んだとき, 出力の形に選ばなかったほうは
+    学ばないことを, 確認の warning で伝える
+    """
+    problem = answer(shaped_problem("answers", "table", None, "labels"),
+                     f"{PART}.shapes", ["class", "value"])
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+    problem = answer(problem, f"{PART}.output", "class")
+    found = [item for item in check(problem) if item["id"] == ROLE]
+    assert [item["level"] for item in found] == ["warning"]
+    assert "「連続値」を使いません" in found[0]["message"]
+
+    # 分布は値にも答える
+    problem = answer(problem, f"{PART}.shapes", ["value", "distribution"])
+    problem = answer(problem, f"{PART}.output", "distribution")
+    assert not [item for item in check(problem) if item["id"] == ROLE]
 
 
 def test_denoising_from_own_records_has_code() -> None:
