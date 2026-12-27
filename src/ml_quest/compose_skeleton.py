@@ -1143,7 +1143,8 @@ def model_step(rows: dict[str, dict]) -> str:
     モデルの作成・選定の段階ですることの文を作る関数
 
     書き出した時点で定義があるモデルと, 初めて学習するときに書くモデルを分け
-    て伝える. 定義の無いモデルも, 学習の前に新しく作って保存できる
+    て伝える. 定義の無いモデルも, 学習の前に新しく作って保存できる. 問題を選
+    ぶと開くのは, 問題の設定に記録した, 初めに書いたモデルの定義だけ
 
     Parameters
     ----------
@@ -1161,20 +1162,25 @@ def model_step(rows: dict[str, dict]) -> str:
                  if waits_training(row) == waits)
         for waits in (False, True)
     )
-    names = "、".join(f"`{Path(row['spec']).stem}`" for row in own)
+    first, *others = own
+    names = "、".join(f"`{Path(row['spec']).stem}`" for row in others)
+    waits = waits_training(first)
     text = "".join([
         f"何もしなければ、標準の定義 ({ready}) で学習します。定義のファイルが無"
         "ければ、初めて学習するときに自動で書きます。" if ready else "",
         f"標準の定義 ({later}) は、初めて学習するときに自動で書きます。"
         if later else "",
-        "層の数や幅を変えるなら、モデルの作成・選定の段階で新しい定義を作り、"
-        "「学習のプロジェクトに保存」で保存してください。保存先には、書き出した"
-        "プロジェクトのフォルダを選び、「models/ の下の名前」に",
-        f"、変えるモデルの名前 ({names} のどれか) を" if len(own) > 1
-        else f" {names} と",
-        "書いてください。" + (
-            "定義のファイルを直接直しても構いません。" if ready else ""
-        )
+        "層の数や幅を変えるなら、モデルの作成・選定の段階でこの問題を選んでく"
+        "ださい。", "学習した後なら、" if waits else "",
+        f"定義 (`{first['spec']}`) が開くので、直してから「学習のプロジェクトに"
+        "保存」で同じ場所に保存してください。",
+        "学習の前に変えるなら、新しい定義を作り、同じように保存してください。"
+        if waits else "",
+        f"ほかのモデル ({names}) を変えるなら、新しい定義を作り、保存するとき"
+        "に「models/ の下の名前」に"
+        + ("、変えるモデルの名前を" if len(others) > 1 else f" {names} と")
+        + "書いてください。" if others else "",
+        "定義のファイルを直接直しても構いません。" if ready else ""
     ])
 
     return text

@@ -11,8 +11,8 @@ import yaml
 
 from composed import PART, composed
 from ml_quest import (
-    add_part, answer, default_name, example_problem, make_project, new_problem,
-    next_steps, stage_needs
+    add_part, answer, default_name, example_problem, handoff, make_project,
+    new_problem, next_steps, record_project, stage_needs
 )
 from ml_quest.examples import EXAMPLES
 
@@ -137,11 +137,18 @@ def test_model_step_is_the_files(
     ):
         places = "、".join(f"models/{item}.yaml" for item in names)
         assert (words.format(places) in text) == bool(names)
-    for item in ready + later:
-        assert f"「models/ の下の名前」に {item} と書いて" in text
+    item, = ready + later
+    assert f"定義 (models/{item}.yaml) が開くので" in text
+    assert ("学習した後なら、" in text) == bool(later)
+    assert "models/ の下の名前" not in text
 
-    pytest.importorskip("ml_modelcontrol")
+    # 問題を選ぶと開くのは, 問題の設定に記録した定義
     make_project(problem, tmp_path)
+    model = handoff(record_project(problem, tmp_path))["model"]
+    assert model["project_model_spec"] == str(
+        tmp_path.resolve() / "models" / f"{item}.yaml"
+    )
+    pytest.importorskip("ml_modelcontrol")
     assert sorted(item.stem for item in (tmp_path / "models").iterdir()) == (
         ready
     )
@@ -164,12 +171,15 @@ def test_model_step_names_every_model(tmp_path: Path) -> None:
     assert steps is not None
     texts = {step["stage"]: step["text"] for step in steps}
     assert texts["model"].startswith("標準の定義 (models/E.yaml、models/G.yaml)")
-    assert "変えるモデルの名前 (E、G のどれか) を書いて" in texts["model"]
+    assert "学習した後なら、定義 (models/E.yaml) が開く" in texts["model"]
+    assert "「models/ の下の名前」に G と書いて" in texts["model"]
     assert "直接直しても" not in texts["model"]
     assert "検証用の分割を必ず" in texts["data"]
     assert "破った量" not in texts["train"]
     make_project(problem, tmp_path / "project")
     assert not list((tmp_path / "project" / "models").iterdir())
+    place = record_project(problem, tmp_path / "project")["project"]
+    assert Path(place["model_spec"]).name == "E.yaml"
 
 
 def test_data_out_of_formulas_is_not_a_step(tmp_path: Path) -> None:
