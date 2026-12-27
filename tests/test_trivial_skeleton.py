@@ -822,16 +822,17 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
         (error < (median - y).abs()).sum()
     )
 
-    # 列ごとのずれの表は正解の列 1 つの 1 行 (元の単位の MAE)
+    # 列ごとのずれの表は正解の列 1 つの 1 行 (元の単位の MAE と, その目印)
     errors = read_target_errors(run, "valid")
     assert not (run / "evaluations" / "target_errors_test.json").exists()
     assert not (run / "evaluations" / "outcomes_valid.json").exists()
-    assert errors["columns"] == ["column", "mae", "trivial_mae", "rows"]
+    assert errors["columns"] == ["column", "mae", "trivial_mae", "rows",
+                                 "value_unit"]
     assert errors["rows"] == [{
         "column": "monthly_fee",
         "mae": pytest.approx(float(error.mean()), rel=1e-5),
         "trivial_mae": pytest.approx(float(trivial.mean()), rel=1e-5),
-        "rows": len(y),
+        "rows": len(y), "value_unit": "元の単位",
     }]
 
     # 料金は学べるので, 平均より誤差の小さい行の方が多い見込み
