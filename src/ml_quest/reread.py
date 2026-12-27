@@ -1,0 +1,417 @@
+"""
+データを入れた後に, 読み方に効く答えが変わったときの読み直し
+
+データを読むのは attach_data だけで, 答え (answer) は読まない. 先にデータを
+入れてから時刻の列や材料に答えると, 前の読み方のままになる. 違いを見つけ
+(stale_reading), 同じ場所を読み直し (reread_data), 読んでいる間に答えが進んで
+いれば今の答えに重ね (overlay_data), 何が変わったかを返す (data_changes)
+"""
+import copy
+from pathlib import Path
+from typing import Any
+
+from ml_quest.data import (
+    ITEMS_LOADER, READING_KEYS, array_loader, import_eda, needs_arrays,
+    put_reading, read_values
+)
+from ml_quest.parts import require_single
+from ml_quest.problem import (
+    action_columns, active_value, data_location, demonstrations_of,
+    get_value, is_answered, quoted, upgrade_problem, worded
+)
+from ml_quest.questions import (
+    CONTENT_LOADERS, INPUT_LOADERS, INPUT_NAMES, PART, QUESTIONS
+)
+
+# 読み方に効く答えの問いの識別子
+TIME_COLUMN, MATERIALS, TARGET_KIND = (
+    f"{PART}.time_column", f"{PART}.materials", f"{PART}.target.kind"
+)
+
+# numpy のファイルの, 数値の配列でない読み込みの名前. 数値の配列とどちらで読むか
+# を答えで決める
+NUMPY_LOADERS = ("npy", "pointcloud")
+
+# 問いではない, 読んだ結果の項目の名前
+READING_TITLES = {"data.loader": "データの読み方",
+                  "data.options": "読み方の設定",
+                  "data.interval_seconds": "時刻の間隔"}
+
+# 時刻の間隔の単位 (秒, 名前). 大きい順
+TIME_UNITS = ((86400, "日"), (3600, "時間"), (60, "分"))
+
+# 変わった項目の文に名前を並べる数の上限
+LISTED = 3
+
+
+def stale_reading(problem: dict) -> list[str]:
+    """
+    データを入れた後に変わった, 読み方に効く答えを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (元は変えない)
+
+    Returns
+    ----------
+    keys: list[str]
+        変わった問いの識別子 (空なら読み直しは要らない. データを入れていない
+        か, ファイルの組のデータセットなら空)
+    """
+    # 何の答えで読んだかの記録 (data.reading) が無い前の問題の設定は,
+    # 時刻の列か数値の配列に答えていれば, 1 度読み直す
+    problem = upgrade_problem(problem)
+    loader = get_value(problem, "data.loader")
+    if not isinstance(loader, str) or loader == ITEMS_LOADER:
+        return []
+    reading = get_value(problem, "data.reading")
+    reading = reading if isinstance(reading, dict) else {}
+    keys = []
+    time = active_value(problem, TIME_COLUMN) or reading.get("guessed_time")
+    if time != reading.get("time_column"):
+        keys.append(TIME_COLUMN)
+
+    # 表のファイルや画像は, 数値の配列と答えても読み方が変わらない
+    arrays = needs_arrays(problem)
+    array = CONTENT_LOADERS.get(loader) == "array"
+    if (array or loader in NUMPY_LOADERS) and arrays != reading.get(
+        "arrays", arrays and array
+    ):
+        kind = active_value(problem, TARGET_KIND) == "array"
+        keys.append(TARGET_KIND if kind else MATERIALS)
+
+    return keys
+
+
+def reread_data(problem: dict) -> dict:
+    """
+    入れたデータを, 同じ場所と読み方の設定のまま, 今の答えで読み直す関数
+
+    元の問題の設定は変えない. 使う人が変えた答えは残す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    updated: dict
+        読み直した結果を重ねた問題の設定 (ファイルの組のデータセットは,
+        答えで読み方が変わらないので読まない)
+
+    Raises
+    ----------
+    ValueError
+        データを入れていない場合, ML-EDA が無い場合, 読めない場合
+    """
+    # コピーが消えていれば元の場所から読む. 残す場所は変えない
+    problem = upgrade_problem(problem)
+    require_single(problem, "データの読み直し")
+    place = data_location(problem)
+    if place is None:
+        raise ValueError("データを入れていないので、読み直せません。")
+    if get_value(problem, "data.loader") == ITEMS_LOADER:
+        return copy.deepcopy(problem)
+    location = Path(place).expanduser().resolve()
+    try:
+        options = usable_options(problem, location)
+        values, columns = read_values(problem, location, options)
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError(f"データを読み直せません: {error}") from error
+    values["origin"] = get_value(problem, "data.origin")
+    names = kept_columns(problem, values, columns)
+    updated = put_reading(
+        problem, get_value(problem, "data.source"), values, names
+    )
+
+    return updated
+
+
+def usable_options(problem: dict, location: Path) -> dict:
+    """
+    読み直しに使う, 読み方の設定を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    location: Path
+        データの場所 (絶対パス)
+
+    Returns
+    ----------
+    options: dict
+        今の設定. 読み込みの種類が替わるなら, 新しい種類にもある設定だけ
+    """
+    # 種類が替わるのは numpy のファイルだけ. ほかは候補を調べない
+    options = active_value(problem, "data.options")
+    options = copy.deepcopy(options) if isinstance(options, dict) else {}
+    current = get_value(problem, "data.loader")
+    if not options or CONTENT_LOADERS.get(current) != "array" and (
+        current not in NUMPY_LOADERS
+    ):
+        return options
+    eda = import_eda()
+    loader = array_loader(problem, location, options) or next(
+        (item["loader"] for item in eda.detect(location, **options)), current
+    )
+    if loader != current:
+        known = {entry["name"]: entry["options"]
+                 for entry in eda.describe_loaders()}.get(loader, {})
+        options = {key: value for key, value in options.items()
+                   if key in known}
+
+    return options
+
+
+def kept_columns(
+    problem: dict, values: dict, columns: list[str]
+) -> list[str]:
+    """
+    使えるデータの列の今の答えを, 読み直した列に合わせて返す関数
+
+    同じ種類の読み込みなら, 使う人が外した列は外したまま, 足した列は足したまま
+    にする. 実演の記録で行動の歩数が変わったときは, その列だけを替える
+
+    Parameters
+    ----------
+    problem: dict
+        読み直す前の問題の設定
+    values: dict
+        読み直した結果 (READING_KEYS の項目)
+    columns: list[str]
+        読み直したデータの列の名前
+
+    Returns
+    ----------
+    names: list[str]
+        使えるデータの列 (答えていないか, 読み込みの種類が替わったら, 読んだ
+        列の全て)
+    """
+    current = get_value(problem, "information.columns")
+    if not isinstance(current, list) or not current or get_value(
+        problem, "data.loader"
+    ) not in (None, values.get("loader")):
+        return list(columns)
+    old = action_columns(demonstrations_of(problem))
+    new = action_columns(values.get("demonstrations") or {})
+    names = [name for name in current if name not in old or name in new]
+    added = [name for name in new if name not in old and name not in names]
+    if added:
+        order = {name: index for index, name in enumerate(columns)}
+        names = sorted(names + added,
+                       key=lambda name: order.get(name, len(order)))
+
+    return names
+
+
+def overlay_data(problem: dict, attached: dict, keep: bool = False) -> dict:
+    """
+    別に読んだデータの結果を, 今の問題の設定に重ねる関数
+
+    大きなデータを読んでいる間に進んだ答えを残すために使う. データの場所,
+    読んだ結果, 使えるデータの列と, 実演の記録から決まる答えだけを替える
+
+    Parameters
+    ----------
+    problem: dict
+        今の問題の設定 (元は変えない)
+    attached: dict
+        attach_data か reread_data が返した問題の設定 (元は変えない)
+    keep: bool = False
+        使えるデータの列の今の答えを残すか (読み直しなら True. 新しく
+        入れたデータなら, 読んだ列の全てに替えるので False)
+
+    Returns
+    ----------
+    updated: dict
+        重ねた問題の設定
+    """
+    # 読んだ結果でない data の項目 (レシピなど) は今のまま. ファイルの組の
+    # データセットは列を持たない
+    problem = upgrade_problem(problem)
+    for item in (problem, attached):
+        require_single(item, "データの読み込み")
+    values = {key: get_value(attached, f"data.{key}") for key in READING_KEYS}
+    columns = get_value(attached, "information.columns")
+    if values["loader"] == ITEMS_LOADER or not isinstance(columns, list):
+        columns = None
+    elif keep:
+        columns = kept_columns(problem, values, columns)
+    updated = put_reading(
+        problem, get_value(attached, "data.source"), values, columns
+    )
+
+    return updated
+
+
+def data_changes(before: dict, after: dict) -> list[dict]:
+    """
+    データを読み直す前と後で変わった項目を, 画面に出す文と一緒に返す関数
+
+    Parameters
+    ----------
+    before: dict
+        読み直す前の問題の設定
+    after: dict
+        読み直した問題の設定
+
+    Returns
+    ----------
+    changes: list[dict]
+        変わった項目の並び (画面に出る順). id (項目の場所), title (問いの題か
+        項目の名前), before, after (値. 無ければ None), text (何が変わったか
+        の文). データの場所, ファイルの大きさと時刻は含めない
+    """
+    before, after = upgrade_problem(before), upgrade_problem(after)
+    titles = {**READING_TITLES, **{
+        question["id"]: worded(after, question)["title"]
+        for question in QUESTIONS if question["id"] != "data.source"
+    }}
+    labels = {question["id"]: {
+        str(choice["value"]): choice["label"]
+        for choice in question.get("choices") or []
+        if isinstance(choice, dict)
+    } for question in QUESTIONS}
+    changes = []
+    for key, title in titles.items():
+        old, new = get_value(before, key), get_value(after, key)
+        if old == new:
+            continue
+        shown = title if key in READING_TITLES else quoted(title)
+        changes.append({
+            "id": key, "title": title, "before": copy.deepcopy(old),
+            "after": copy.deepcopy(new),
+            "text": change_text(key, shown, old, new, labels.get(key, {})),
+        })
+
+    return changes
+
+
+def change_text(
+    key: str, title: str, before: Any, after: Any, labels: dict[str, str]
+) -> str:
+    """
+    変わった項目 1 つを, 画面に出す文にする関数
+
+    Parameters
+    ----------
+    key: str
+        項目の場所
+    title: str
+        項目の名前 (問いなら, かぎ括弧で囲んだ題)
+    before: Any
+        前の値
+    after: Any
+        今の値
+    labels: dict[str, str]
+        選択肢の値から名前
+
+    Returns
+    ----------
+    text: str
+        「時刻の間隔: 1 日 → 31 日」の形の文. 名前の並びは, 増えたものと
+        減ったもの
+    """
+    # 名前の並びは長くなるので, 前と後の全ては書かない
+    names = [value or [] for value in (before, after)]
+    if all(isinstance(value, list) and all(
+        isinstance(name, str) for name in value
+    ) for value in names):
+        old, new = names
+        moves = [(listed([name for name in new if name not in old]), "追加"),
+                 (listed([name for name in old if name not in new]), "削除")]
+        parts = [f"{shown}を{verb}" for shown, verb in moves if shown]
+        text = f"{title}: {'、'.join(parts) or '順番だけが変わりました'}"
+        return text
+    text = (f"{title}: {value_text(key, before, labels)} → "
+            f"{value_text(key, after, labels)}")
+
+    return text
+
+
+def listed(names: list[str]) -> str:
+    """
+    助詞の前に置く, 名前の並びの文を作る関数 (初めの LISTED 個だけ書く)
+
+    Parameters
+    ----------
+    names: list[str]
+        名前の並び
+
+    Returns
+    ----------
+    text: str
+        「a、b 」か「a、b、c など 12 個」の形の文 (空なら空の文字列)
+    """
+    # 名前と助詞の間は空ける
+    text = "、".join(names[:LISTED])
+    if len(names) > LISTED:
+        text += f" など {len(names)} 個"
+    elif names:
+        text += " "
+
+    return text
+
+
+def value_text(key: str, value: Any, labels: dict[str, str]) -> str:
+    """
+    項目の値 1 つを, 画面に出す文にする関数
+
+    Parameters
+    ----------
+    key: str
+        項目の場所
+    value: Any
+        値
+    labels: dict[str, str]
+        選択肢の値から名前
+
+    Returns
+    ----------
+    text: str
+        選択肢なら名前, 時刻の間隔なら単位を付けた数, 読み方ならデータの種類
+        (無ければ「なし」)
+    """
+    if not is_answered(value):
+        text = "なし"
+    elif key == "data.interval_seconds":
+        text = span_text(value)
+    elif key == "data.loader":
+        kind = {**INPUT_LOADERS, **CONTENT_LOADERS}.get(value, "table")
+        text = INPUT_NAMES[kind]
+    elif isinstance(value, bool):
+        text = "はい" if value else "いいえ"
+    elif isinstance(value, dict):
+        text = "、".join(f"{name}={item}" for name, item in value.items())
+    else:
+        text = labels.get(str(value), str(value))
+
+    return text
+
+
+def span_text(seconds: float) -> str:
+    """
+    秒の長さを, 割り切れる最も大きい単位で書く関数
+
+    Parameters
+    ----------
+    seconds: float
+        長さ (秒)
+
+    Returns
+    ----------
+    text: str
+        「31 日」「10 分」「0.02 秒」の形の文
+    """
+    size, unit = next(
+        ((size, unit) for size, unit in TIME_UNITS if seconds % size == 0),
+        (1, "秒")
+    )
+    text = f"{seconds / size:g} {unit}"
+
+    return text

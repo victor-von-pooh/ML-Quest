@@ -93,6 +93,13 @@ COPY_NAME = re.compile(f"[0-9a-f]{{{COPY_DIGITS}}}")
 ITEMS_LOADER = "items"
 ITEMS_VERSIONS = (2, 3)
 
+# データを読んだ結果で決まる data の項目 (put_reading が入れる. レシピと書き出し
+# の設定のような, 読んだ結果でない項目は入れない). reading は, 読み方に効いた
+# 答え (reading_of)
+READING_KEYS = ("origin", "loader", "options", "size", "modified",
+                "text_columns", "missing_depth", "interval_seconds",
+                "reading", "demonstrations")
+
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
 TABLE_LOADERS = ("csv", "json", "parquet", "excel", "npy")
@@ -1200,9 +1207,7 @@ def attach_data(
                 )
             updated = attach_items(problem, location, copied)
             return updated
-        loader = array_loader(problem, copied or location, given)
-        data, _ = read_data(copied or location, loader, given, None)
-        check_options(import_eda(), data, given)
+        values, columns = read_values(problem, copied or location, given)
     except Exception as error:
         if fresh is not None:
             remove_path(fresh)
@@ -1210,37 +1215,185 @@ def attach_data(
             raise
         raise ValueError(f"データを読めません: {error}") from error
 
-    # 場所と読み方と列の名前 (写したなら元の場所も. 時刻の間隔も)
-    updated = answer(problem, "data.source", str(copied or location))
-    reset_export_dirs(problem, updated)
-    record = demonstration_record(import_eda(), data)
-    if record is None:
-        forget_demonstrations(updated)
+    # 場所と読んだ結果 (写したなら元の場所も)
+    values["origin"] = origin_of(problem, location, copied)
+    updated = put_reading(problem, str(copied or location), values, columns)
+
+    return updated
+
+
+def read_values(
+    problem: dict, location: Path, options: dict
+) -> tuple[dict, list[str]]:
+    """
+    データを読み, 問題の設定に残す項目と列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        ML-EDA の load_data に渡す読み方の設定
+
+    Returns
+    ----------
+    result: tuple[dict, list[str]]
+        READING_KEYS の項目 (origin を除く) と, データの列の名前
+
+    Raises
+    ----------
+    ValueError
+        ML-EDA が無い場合, 読み方の設定のエラーの場合 (読めない場合は,
+        ML-EDA のエラーのまま)
+    """
+    # 読むのは 1 回だけ. 時刻の間隔は, 答えた列か, 無ければ ML-EDA の推定した列で
+    # 求める
+    eda = import_eda()
+    loader = array_loader(problem, location, options)
+    data, _ = read_data(location, loader, options, None)
+    check_options(eda, data, options)
+    reading = reading_of(problem, data.roles.get("time"))
+    values = {
+        **source_of(data),
+        "text_columns": text_columns_of(eda, data) or None,
+        "missing_depth": missing_depth_of(data),
+        "interval_seconds": interval_of(data, reading.get("time_column")),
+        "reading": reading,
+        "demonstrations": demonstration_record(eda, data),
+    }
+    columns = [str(name) for name in data.frame.columns]
+    result = (values, columns)
+
+    return result
+
+
+def reading_of(problem: dict, guessed: Optional[str]) -> dict:
+    """
+    読み方に効いた答えを, 後で答え直したかを見るために返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    guessed: Optional[str]
+        ML-EDA が推定した時刻の列
+
+    Returns
+    ----------
+    reading: dict
+        time_column (時刻の間隔を求めた列), guessed_time (推定した時刻の列),
+        arrays (数値の配列として読む課題か). 時刻の列が無ければ arrays だけ
+    """
+    # 答えが無ければ推定した列
+    time = active_value(problem, f"{PART}.time_column") or guessed
+    reading = {"time_column": time, "guessed_time": guessed,
+               "arrays": needs_arrays(problem)}
+    reading = {key: value for key, value in reading.items()
+               if value is not None}
+
+    return reading
+
+
+def origin_of(
+    problem: dict, location: Path, copied: Optional[Path]
+) -> Optional[str]:
+    """
+    写したデータの, 元の場所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    location: Path
+        元の場所 (resolve 済み)
+    copied: Optional[Path]
+        写した場所 (写さないなら None)
+
+    Returns
+    ----------
+    origin: Optional[str]
+        元の場所 (写していないか, 分からなければ None)
+    """
+    # 今のコピーをもう一度入れたときは, 前に残した元の場所
     origin = None
     if copied == location:
         same = str(location) == get_value(problem, "data.source")
         origin = get_value(problem, "data.origin") if same else None
     elif copied is not None:
         origin = str(location)
-    set_value(updated, "data.origin", origin)
-    for key, value in source_of(data).items():
-        set_value(updated, f"data.{key}", copy.deepcopy(value))
-    set_value(updated, "data.text_columns",
-              text_columns_of(import_eda(), data) or None)
-    set_value(updated, "data.missing_depth", missing_depth_of(data))
-    time = active_value(problem, f"{PART}.time_column") or data.roles.get(
-        "time"
-    )
-    set_value(updated, "data.interval_seconds", interval_of(data, time))
-    columns = [str(name) for name in data.frame.columns]
-    updated = answer(updated, "information.columns", columns)
+
+    return origin
+
+
+def put_reading(
+    problem: dict, source: str, values: dict, columns: Optional[list[str]]
+) -> dict:
+    """
+    データを読んだ結果を, 問題の設定に重ねる関数
+
+    元の問題の設定は変えない. 読んだ結果で決まる項目だけを替え, ほかの答えは
+    残す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    source: str
+        データの場所
+    values: dict
+        READING_KEYS の項目 (無い項目は消す)
+    columns: Optional[list[str]]
+        使えるデータの列 (None なら今の答えのまま)
+
+    Returns
+    ----------
+    updated: dict
+        重ねた問題の設定
+    """
+    # 場所と読んだ結果. 実演の記録でないデータに替わったら, 前の記録が自動で
+    # 入れた答えは消す
+    updated = answer(problem, "data.source", source)
+    reset_export_dirs(problem, updated)
+    if not values.get("demonstrations"):
+        forget_demonstrations(updated)
+    for key in READING_KEYS:
+        set_value(updated, f"data.{key}", copy.deepcopy(values.get(key)))
+    if columns is not None:
+        updated = answer(updated, "information.columns", columns)
 
     # 実演の記録から決まる答え
-    if record is not None:
-        set_value(updated, "data.demonstrations", record)
+    if values.get("demonstrations"):
         fill_demonstrations(updated, problem)
 
     return updated
+
+
+def needs_arrays(problem: dict) -> bool:
+    """
+    入力か正解が数値の配列の課題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    arrays: bool
+        正解の種類か材料の答えが, 数値の配列なら True
+    """
+    # 1 件が 1 次元の配列も表でなく配列として読むので, 答えだけで決める
+    materials = active_value(problem, f"{PART}.materials")
+    arrays = isinstance(materials, list) and any(
+        name in materials for name in (*CONTENT_MATERIALS["array"], "wave")
+    )
+    arrays = arrays or active_value(
+        problem, f"{PART}.target.kind"
+    ) == "array"
+
+    return arrays
 
 
 def array_loader(
@@ -1267,11 +1420,7 @@ def array_loader(
         読み込みの名前 (入力も正解も数値の配列でないか, 配列として読める候補
         が無ければ None. None なら ML-EDA の推定のまま)
     """
-    materials = active_value(problem, f"{PART}.materials")
-    arrays = isinstance(materials, list) and any(
-        name in materials for name in (*CONTENT_MATERIALS["array"], "wave")
-    )
-    if active_value(problem, f"{PART}.target.kind") != "array" and not arrays:
+    if not needs_arrays(problem):
         return None
 
     # 候補は確率の大きい順
@@ -1393,23 +1542,12 @@ def attach_items(
     import_eda().load_items(place)
 
     # 場所と読み方 (写したなら元の場所も). 列と時刻は持たない
-    updated = answer(problem, "data.source", str(place))
-    reset_export_dirs(problem, updated)
-    origin = None
-    if copied == location:
-        same = str(location) == get_value(problem, "data.source")
-        origin = get_value(problem, "data.origin") if same else None
-    elif copied is not None:
-        origin = str(location)
     values = {
-        "origin": origin, "loader": ITEMS_LOADER, "options": None,
-        "size": size_of(place),
+        "origin": origin_of(problem, location, copied),
+        "loader": ITEMS_LOADER, "size": size_of(place),
         "modified": (place / "dataset.yaml").stat().st_mtime,
-        "interval_seconds": None, "text_columns": None,
-        "missing_depth": None,
     }
-    for key, value in values.items():
-        set_value(updated, f"data.{key}", value)
+    updated = put_reading(problem, str(place), values, None)
 
     return updated
 

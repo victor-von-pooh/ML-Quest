@@ -1,0 +1,450 @@
+"""
+データを入れた後に読み方に効く答えが変わったときの, 読み直しと重ね方を確認する
+テスト
+"""
+import copy
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from ml_quest import (
+    answer, answer_version, attach_data, check, data_changes, get_value,
+    new_problem, overlay_data, reread_data, stale_reading
+)
+
+from test_demonstrations import action_names, robot_problem, write_records
+
+PART = "ml.parts.0"
+COLUMNS = "information.columns"
+
+# 日の列 (推定される時刻の列) と, 月の列のある表の, 日の間隔と月の間隔 (秒)
+DAY, MONTH = 86400.0, 31 * 86400.0
+
+
+def write_table(path: Path) -> Path:
+    """
+    日の列 day と月の列 month のある表を書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル
+
+    Returns
+    ----------
+    path: Path
+        書いたファイル
+    """
+    count = 36
+    pd.DataFrame({
+        "day": pd.date_range("2024-01-01", periods=count),
+        "month": pd.date_range("2021-01-01", periods=count, freq="MS"),
+        "memo": np.arange(count) % 5, "sales": np.arange(count) * 1.5,
+    }).to_csv(path, index=False)
+
+    return path
+
+
+def write_waves(path: Path) -> Path:
+    """
+    1 件が 1 次元の波形と, 1 件に 1 つの値を .npz に書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル
+
+    Returns
+    ----------
+    path: Path
+        書いたファイル
+    """
+    waves = np.random.default_rng(0).normal(size=(12, 16)).astype("float32")
+    np.savez(path, x=waves, force=waves.mean(axis=1))
+
+    return path
+
+
+def answered(problem: dict, answers: dict[str, Any]) -> dict:
+    """
+    問いに順に答える関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    answers: dict[str, Any]
+        段の中の問いの名前から答え
+
+    Returns
+    ----------
+    problem: dict
+        答えた問題の設定
+    """
+    for key, value in answers.items():
+        problem = answer(problem, f"{PART}.{key}", value)
+
+    return problem
+
+
+def settings(problem: dict) -> dict:
+    """
+    比べるために, 作った時刻と変えた時刻を除いた問題の設定を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    settings: dict
+        時刻を除いた問題の設定
+    """
+    settings = {key: value for key, value in problem.items()
+                if key not in ("created_at", "updated_at")}
+
+    return settings
+
+
+@pytest.fixture
+def start() -> dict:
+    """
+    モデルを使うと答えた問題の設定を返すフィクスチャ
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    pytest.importorskip("ml_eda")
+    problem = answer(new_problem("試し"), "ml.use", True)
+
+    return problem
+
+
+# 月ごとの値の先を当てる課題の答え
+FORECAST = {"role": "predict", "target.kind": "column",
+            "task": "forecasting", "time_column": "month"}
+
+
+@pytest.mark.parametrize("name, answers, key", [
+    ("sales.csv", FORECAST, "time_column"),
+    ("waves.npz", {"materials": ["signal"]}, "materials"),
+    ("waves.npz", {"role": "predict", "target.kind": "array"}, "target.kind"),
+])
+def test_data_can_come_first(
+    start: dict, tmp_path: Path, name: str, answers: dict, key: str
+) -> None:
+    """
+    時刻の列か, 数値の配列を使うことに答える前にデータを入れても, 読み直すと,
+    答えてから入れたのと同じ問題の設定になる
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        データのファイル
+    answers: dict
+        答え
+    key: str
+        変わったと伝える問い
+
+    Returns
+    ----------
+    None
+    """
+    write = write_table if name.endswith(".csv") else write_waves
+    source = write(tmp_path / name)
+    later = attach_data(answered(start, answers), source)
+    early = answered(attach_data(start, source), answers)
+    assert settings(early) != settings(later)
+    assert stale_reading(early) == [f"{PART}.{key}"]
+    again = reread_data(early)
+    assert settings(again) == settings(later)
+    assert stale_reading(again) == []
+
+
+@pytest.mark.parametrize("cameras, materials", [
+    (("top",), ["image", "series"]), ((), ["trajectory"]),
+])
+@pytest.mark.parametrize("first", ["data", None])
+def test_records_are_overlaid(
+    tmp_path: Path, cameras: tuple, materials: list[str], first: str
+) -> None:
+    """
+    実演の記録を別に読んで今の答えに重ねても, 記録から決まる答えが入り, 直に
+    入れたのと同じ問題の設定になる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    cameras: tuple
+        カメラの名前
+    materials: list[str]
+        材料
+    first: str
+        data なら, 形に答える前に記録を入れる
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records", cameras)
+    whole = robot_problem(materials, records, first=first)
+    empty = robot_problem(materials)
+    attached = attach_data(empty, records, options={"chunk": 2})
+    joined = overlay_data(empty, attached)
+    assert get_value(joined, f"{PART}.target.column") == action_names(2)[0]
+    assert get_value(joined, f"{PART}.target.extra") == action_names(2)[1:]
+    assert settings(joined) == settings(attached)
+    names = ("target", "group_column", "split", "task")
+    assert {name: get_value(joined, f"{PART}.{name}") for name in names} == {
+        name: get_value(whole, f"{PART}.{name}") for name in names
+    }
+    assert get_value(joined, "information") == get_value(
+        whole, "information"
+    )
+
+
+def test_reading_is_not_repeated(start: dict, tmp_path: Path) -> None:
+    """
+    読み方が変わらない答え (推定と同じ時刻の列, 表のファイルでの材料) と,
+    配列として読めないファイルでは, 読み直しを求め続けない
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    table = attach_data(start, write_table(tmp_path / "sales.csv"))
+    assert stale_reading(start) == stale_reading(table) == []
+    for answers in ({**FORECAST, "time_column": "day"},
+                    {"materials": ["signal"]}):
+        assert stale_reading(answered(table, answers)) == []
+
+    # 入力と正解の配列の組でない .npy は, 読み直しても表のまま
+    np.save(tmp_path / "rows.npy", np.arange(12.0).reshape(4, 3))
+    rows = attach_data(start, tmp_path / "rows.npy")
+    rows = answered(rows, {"materials": ["signal"]})
+    if stale_reading(rows):
+        again = reread_data(rows)
+        assert stale_reading(again) == []
+
+
+def test_old_settings_are_read_once(start: dict, tmp_path: Path) -> None:
+    """
+    何の答えで読んだかの記録が無い前の問題の設定は, 時刻の列に答えていれば
+    1 度だけ読み直す. 記録の有無で, 答えのバージョンは変わらない
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source = write_table(tmp_path / "sales.csv")
+    saved = attach_data(answered(start, FORECAST), source)
+    old = copy.deepcopy(saved)
+    del old["data"]["reading"]
+    assert answer_version(old) == answer_version(saved)
+    assert stale_reading(old) == [f"{PART}.time_column"]
+    again = reread_data(old)
+    assert stale_reading(again) == []
+    assert data_changes(old, again) == []
+
+    # 時刻の列に答えていなければ読まない
+    plain = attach_data(start, source)
+    del plain["data"]["reading"]
+    assert stale_reading(plain) == []
+
+
+def test_own_answers_are_kept(start: dict, tmp_path: Path) -> None:
+    """
+    読み直しても, 使う人が外した列, レシピ, コピーの元の場所は残り, 時刻の
+    間隔だけが変わったと伝える
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source = write_table(tmp_path / "sales.csv")
+    problem = attach_data(start, source, copy_to=tmp_path / "copies")
+    problem = answer(problem, COLUMNS, ["day", "month", "sales"])
+    problem["data"]["recipe"] = {"steps": []}
+    early = answered(problem, FORECAST)
+    again = reread_data(early)
+    assert get_value(again, COLUMNS) == ["day", "month", "sales"]
+    assert get_value(again, "data.recipe") == {"steps": []}
+    assert get_value(again, "data.origin") == str(source.resolve())
+    assert get_value(again, "data.source") == get_value(early, "data.source")
+    assert data_changes(early, again) == [{
+        "id": "data.interval_seconds", "title": "時刻の間隔",
+        "before": DAY, "after": MONTH, "text": "時刻の間隔: 1 日 → 31 日",
+    }]
+
+    # コピーが消えていれば, 元の場所から読む
+    Path(get_value(early, "data.source")).unlink()
+    assert settings(reread_data(early))["data"]["interval_seconds"] == MONTH
+
+
+def test_answers_during_reading_are_kept(
+    start: dict, tmp_path: Path
+) -> None:
+    """
+    読んでいる間に進んだ答えは, 重ねた後も残る. 読み方に効く答えが進んで
+    いれば, もう 1 度読み直すと伝える
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    early = attach_data(start, write_table(tmp_path / "sales.csv"))
+    early = answered(early, FORECAST)
+    again = reread_data(early)
+    now = answered(early, {"target.column": "sales"})
+    now = answer(now, COLUMNS, ["day", "month", "sales"])
+    now["data"]["export"] = {"name": "選んだ名前"}
+    joined = overlay_data(now, again, keep=True)
+    assert get_value(joined, f"{PART}.target.column") == "sales"
+    assert get_value(joined, COLUMNS) == ["day", "month", "sales"]
+    assert get_value(joined, "data.export") == {"name": "選んだ名前"}
+    assert get_value(joined, "data.interval_seconds") == MONTH
+    assert stale_reading(joined) == []
+
+    # 新しく入れたデータなら, 読んだ列の全てに替える
+    assert "memo" in get_value(overlay_data(now, again), COLUMNS)
+    moved = answered(now, {"time_column": "day"})
+    joined = overlay_data(moved, again, keep=True)
+    assert stale_reading(joined) == [f"{PART}.time_column"]
+
+
+def test_chosen_actions_are_kept(tmp_path: Path) -> None:
+    """
+    実演の記録を別の歩数で読み直して重ねても, 正解から外した行動と, 使える
+    データの列から外した列は外したまま, 残した行動だけを新しい歩数に広げる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records", ("top",))
+    problem = robot_problem(["image", "series"], records)
+    kept = [name for name in action_names(2) if not name.endswith("tilt")]
+    problem = answered(problem, {"target.extra": kept[1:]})
+    columns = [name for name in get_value(problem, COLUMNS)
+               if name != "timestamp"]
+    problem = answer(problem, COLUMNS, columns)
+    problem["data"]["options"]["chunk"] = 3
+    again = reread_data(problem)
+    kept = [name for name in action_names(3) if not name.endswith("tilt")]
+    assert [get_value(again, f"{PART}.target.column"),
+            *get_value(again, f"{PART}.target.extra")] == kept
+    assert "timestamp" not in get_value(again, COLUMNS)
+    assert set(action_names(3)) <= set(get_value(again, COLUMNS))
+    assert not [item for item in check(again) if item["level"] == "error"
+                and item["id"] in (COLUMNS, f"{PART}.target.extra")]
+    texts = {item["id"]: item["text"]
+             for item in data_changes(problem, again)}
+    assert texts[COLUMNS] == (
+        "「使えるデータの列はどれですか」: action_2_dx、action_2_dy、"
+        "action_2_grip など 4 個を追加"
+    )
+    assert settings(overlay_data(problem, again, keep=True)) == settings(
+        again
+    )
+
+
+def test_options_follow_the_loader(start: dict, tmp_path: Path) -> None:
+    """
+    表から数値の配列に読み方が替わるときは, 新しい読み方に無い設定を外して
+    読み, 外したことを伝える
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source = write_waves(tmp_path / "waves.npz")
+    table = attach_data(start, source, options={"key": "x"})
+    early = answered(table, {"materials": ["signal"]})
+    again = reread_data(early)
+    assert get_value(again, "data.loader") == "array_file"
+    texts = [item["text"] for item in data_changes(early, again)]
+    assert texts[:2] == ["データの読み方: 表 → 数値の配列",
+                         "読み方の設定: key=x → なし"]
+
+    # 材料を答え直せば, 表に戻る
+    back = reread_data(answered(again, {"materials": ["table"]}))
+    assert get_value(back, "data.loader") == "npy"
+
+
+def test_nothing_to_read_is_told(start: dict, tmp_path: Path) -> None:
+    """
+    データを入れていないときと, 場所が消えたときは, 読み直せないと伝える
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(ValueError, match="データを入れていない"):
+        reread_data(start)
+    source = write_table(tmp_path / "sales.csv")
+    problem = attach_data(start, source)
+    source.unlink()
+    with pytest.raises(ValueError):
+        reread_data(problem)

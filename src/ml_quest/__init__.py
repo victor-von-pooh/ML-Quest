@@ -67,6 +67,9 @@ from ml_quest.repository import (
     read_repository_problem
 )
 from ml_quest.requirements import FEATURES, required_features
+from ml_quest.reread import (
+    data_changes, overlay_data, reread_data, stale_reading
+)
 from ml_quest.sensitivity import SENSITIVITY_FIELDS, decision_sensitivity
 from ml_quest.rank_width import rank_encoding
 from ml_quest.skeleton import (
@@ -119,7 +122,7 @@ __all__ = [
     "chain_of", "check",
     "check_model_contract",
     "column_model_applies", "column_model_example", "conclusion_scope",
-    "content_kind_of", "dataset_answer_version",
+    "content_kind_of", "data_changes", "dataset_answer_version",
     "decision_sensitivity", "decision_text", "decision_threshold",
     "describe", "example_problem", "form_support",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
@@ -133,16 +136,17 @@ __all__ = [
     "metric_recorded",
     "model_answer_version", "model_contract", "model_example",
     "negate", "new_problem", "open_errors",
-    "origin_part", "part_outputs", "part_problem", "part_type",
-    "part_types", "passes_any", "problem_origin",
+    "origin_part", "overlay_data", "part_outputs", "part_problem",
+    "part_type", "part_types", "passes_any", "problem_origin",
     "project_error", "project_finding", "project_of", "prune_copies",
     "question_table", "questions",
     "rank_encoding", "read_columns", "read_repository_problem",
     "recipe_decoding", "recipe_from", "recipe_model_example", "record_project",
     "remove_part",
-    "required_features", "resolve_choice", "save_problem", "section_titles",
-    "skeleton_type",
-    "stage_needs", "table_encoding", "upgrade_problem", "verb_of",
+    "required_features", "reread_data", "resolve_choice", "save_problem",
+    "section_titles", "skeleton_type",
+    "stage_needs", "stale_reading", "table_encoding", "upgrade_problem",
+    "verb_of",
     "LEFT_OUT_NAMES", "MEASURE_METHOD_NAMES", "METRIC_FORMS",
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
     "difference", "environment_limits", "evaluation_version",
