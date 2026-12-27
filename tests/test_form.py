@@ -19,7 +19,8 @@ from ml_quest.form import (
     near_templates, uncovered
 )
 from ml_quest.problem import (
-    PART_SETTLED, answer_version, dataset_answer_version, set_value
+    PART_SETTLED, answer_version, content_kind_of, dataset_answer_version,
+    set_value
 )
 from ml_quest.questions import (
     BY_ID, CHOICES_KEYS, COLLECTS, OUTPUTS, PART, ROLES, TARGET_KINDS,
@@ -468,11 +469,18 @@ def test_policy_drops_logged_collect() -> None:
 
 def test_unfit_role_is_refused() -> None:
     """
-    課題の形に合わない役割を渡すと, 別の役割に替えずにエラーにする
+    課題の形に合わない役割を渡すと, 別の役割に替えずに, どの答えに合わない
+    かを伝えるエラーにする
     """
     problem = shaped_problem("answers", "table", "class", "labels")
-    with pytest.raises(ValueError, match="答えに合いません"):
+    with pytest.raises(ValueError, match="答えに合いません") as error:
         answer(problem, ROLE, "generate")
+    assert "出すものの形の「クラス」" in str(error.value)
+    assert "材料" not in str(error.value)
+
+    # 雛形が 1 つも無い役割
+    with pytest.raises(ValueError, match="雛形は、まだありません"):
+        answer(problem, ROLE, "act")
 
 
 @pytest.mark.parametrize("axis", [*AXES, "traits", "receives", "truth"])
@@ -579,12 +587,90 @@ def test_written_answers_are_checked() -> None:
 
 def test_distant_template_is_an_error() -> None:
     """
-    手で書いたファイルで, 課題の形に近くない雛形の役割を選ぶと error になる
+    手で書いたファイルで, 課題の形に近くない雛形の役割を選ぶと, どの答えに
+    合わないかを伝える error になる
     """
     problem = shaped_problem(*UNIQUE["音声の潜在空間"])
     set_value(problem, ROLE, "predict")
     found = [item for item in check(problem) if item["id"] == ROLE]
     assert [item["level"] for item in found] == ["error"]
+    assert "出すものの形の「潜在ベクトル」" in found[0]["message"]
+
+    # 1 つずつなら合う答えは, 組み合わせが合わないと伝える
+    problem = shaped_problem(*UNIQUE["写真から深度"])
+    set_value(problem, ROLE, "predict")
+    found = [item for item in check(problem) if item["id"] == ROLE]
+    assert "材料の「画像」、出すものの形の「位置ごとの値」という答えの組み合"\
+        "わせに合いません" in found[0]["message"]
+
+
+def test_shape_outside_output_is_told() -> None:
+    """
+    1 つの雛形が受ける 2 つの形を選んだとき, 出力の形に選ばなかったほうは
+    学ばないことを, 確認の warning で伝える
+    """
+    problem = answer(shaped_problem("answers", "table", None, "labels"),
+                     f"{PART}.shapes", ["class", "value"])
+    assert not [item for item in check(problem) if item["id"] == ROLE]
+    problem = answer(problem, f"{PART}.output", "class")
+    told = "出力の形を「クラス」にしたので、出すものの形の「連続値」は学びま"\
+        "せん"
+    found = [item for item in check(problem) if told in item["message"]]
+    assert [(item["id"], item["level"]) for item in found] == [
+        (f"{PART}.output", "warning")
+    ]
+
+    # 分布は値にも答える
+    problem = answer(problem, f"{PART}.shapes", ["value", "distribution"])
+    problem = answer(problem, f"{PART}.output", "distribution")
+    assert not [item for item in check(problem)
+                if "にしたので" in item["message"] or item["id"] == ROLE]
+
+
+def test_unread_answers_are_told() -> None:
+    """
+    雛形の表では受けるが, 書き出す学習のコードが使わない答え (画像から文を
+    出すときの表の列, 座標の不確かさ) を, 確認の warning で伝える
+    """
+    for materials, shape, traits, word in (
+        (["image", "table"], "text", None, "材料の「表」"),
+        (["table"], "located", ["uncertainty"], "「不確かさを付ける」"),
+    ):
+        problem = answer(shaped_problem("answers", None, shape, "labels"),
+                         f"{PART}.materials", materials)
+        if traits is not None:
+            problem = answer(problem, f"{PART}.traits", traits)
+        set_value(problem, "data.loader", "image_folder"
+                  if "image" in materials else "csv")
+        set_value(problem, f"{PART}.role", "predict")
+        set_value(problem, f"{PART}.target.kind",
+                  "text" if shape == "text" else "column")
+        set_value(problem, f"{PART}.output",
+                  "text" if shape == "text" else "position")
+        found = [item["message"] for item in check(problem)
+                 if item["id"] == ROLE]
+        assert len(found) == 1 and word in found[0]
+
+
+def test_text_in_table_is_read(tmp_path: Path) -> None:
+    """
+    文の列が 1 つの CSV でクラスを当てる課題は, 材料を「表」と答えても, その
+    文を読むので, 「表」を使わないとは伝えない
+    """
+    source = tmp_path / "reviews.csv"
+    rows = [f"この商品は {index} 回使っても壊れず、とても気に入っています。"
+            f"色も写真のとおりで、家族からも好評でした,{index % 2}"
+            for index in range(40)]
+    source.write_text("\n".join(["review,label", *rows]), encoding="utf-8")
+    problem = answer(shaped_problem("answers", "table", "class", "labels"),
+                     f"{PART}.output", "class")
+    set_value(problem, "data.source", str(source))
+    set_value(problem, "data.loader", "csv")
+    set_value(problem, "data.text_columns", ["review"])
+    set_value(problem, "information.known", ["review"])
+    set_value(problem, f"{PART}.target.column", "label")
+    assert content_kind_of(problem) == "text"
+    assert not [item for item in check(problem) if item["id"] == ROLE]
 
 
 def test_denoising_from_own_records_has_code() -> None:

@@ -72,6 +72,7 @@ from ml_quest.skeleton import (
     SKELETON_TYPES, make_project, open_errors, project_error, project_finding,
     record_project, skeleton_type
 )
+from ml_quest.support import form_support
 from ml_quest.table_width import table_encoding
 from ml_quest.terms import negate, verb_of
 from ml_quest.theme import (
@@ -119,7 +120,7 @@ __all__ = [
     "column_model_applies", "column_model_example", "conclusion_scope",
     "content_kind_of", "dataset_answer_version",
     "decision_sensitivity", "decision_text", "decision_threshold",
-    "describe", "example_problem",
+    "describe", "example_problem", "form_support",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_array_target", "is_audio_target", "is_chained", "is_items_part",
     "is_own", "is_ready",

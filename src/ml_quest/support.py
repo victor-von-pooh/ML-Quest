@@ -1,0 +1,1058 @@
+# 課題の形の答えから, 学習のコードを書き出せるか, 書き出せないなら何が足り
+# ないかを答える. データは読まず, 答えと雛形の表 (form.py の TEMPLATES)
+# だけで決める. 答えを, 事実と違うものに変えるようには勧めない
+from itertools import combinations
+from typing import Optional
+
+from ml_quest.form import (
+    AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, OWN, TEMPLATES,
+    answer_names, is_near, known_values, matched_values, missed_axes,
+    own_words, uncovered, unused_text
+)
+from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
+from ml_quest.parts import require_single
+from ml_quest.problem import (
+    KEEPS_KEY, active_value, content_kind_of, count_values, form_answers,
+    get_value, is_answered
+)
+from ml_quest.questions import BY_ID, PART
+from ml_quest.verdict import spaced
+
+# 雛形の役割の問いの識別子
+ROLE_KEY = f"{PART}.role"
+
+# 答えを見る部品 (values と, 使わない答えを並べる順)
+SEEN_AXES = (*AXES, "traits")
+
+# ほかの出すものの形にも答える出力の形. 分布を学ぶ雛形は 0.5 の分位点を点の
+# 予測として出すので, 値と点数にも答える. クラスを学ぶ雛形はクラスごとの確率
+# も出すので, 点数にも答える. 先の値の並びには答えない (分布の雛形の正解の
+# 列は 1 つだけのため)
+ALSO_ANSWERED = {"distribution": ("value", "score"), "class": ("score",)}
+
+# 雛形が受け持つ条件のうち, 出力の形によっては付かないもの (座標は正解の列が
+# 2 つ以上で, 不確かさの幅を測らない)
+LOST_TRAITS = {"position": ("uncertainty",)}
+
+# 文を出す雛形が中身だけを読む材料 (表と一緒に選んでも, 表の列は学習に使わ
+# ない. テキストは表の 1 列にあることがあるので, 表と一緒に選べる)
+READ_ALONE = ("image", "wave")
+
+# 雛形の型と出力の形から, 雛形が学ぶことの短い名前 (役割の名前と同じに
+# なるものは入れない)
+LEARNED_NAMES = {
+    ("column", "class"): "クラスの予測",
+    ("column", "value"): "値の予測",
+    ("column", "distribution"): "分布の予測",
+    ("column", "position"): "座標の予測",
+    ("anomaly", "value"): "異常の検知",
+    ("demand", "distribution"): "需要の予測",
+    ("items", "region"): "領域の予測",
+    ("items", "shape"): "点群の予測",
+    ("assembly", "text"): "文の予測",
+    ("assembly", "segments"): "時間の区間の予測",
+    ("assembly", "audio"): "雑音の除去",
+    ("assembly", "array"): "数値の配列の予測",
+    ("generate", "image"): "画像の生成",
+    ("table", "table"): "表の生成",
+    ("uplift", "effect"): "行動の効果の見積もり",
+    ("price", "effect"): "値段の効果の見積もり",
+    ("policy", "effect"): "強化学習",
+}
+
+# 出すものの形の選択肢が指すもののうち, 雛形が出せないもの (選択肢の言葉より
+# 雛形の出力のほうが狭いときに伝える)
+LIMITS = {
+    ("column", "position"): "出せるのは 1 件ごとに決まった数の座標だけで、数の"
+    "変わるバウンディングボックスは出せません。",
+    ("items", "shape"): "出せる 3D の形は点群だけです。",
+    ("generate", "image"): "作れるのは画像だけで、動画は作れません。",
+    ("table", "table"): "作れるのは表のデータだけです。",
+    ("demand", "distribution"): "学べるのは、商品ごと、日ごとの販売数から当てる"
+    "需要だけです。",
+    ("price", "effect"): "学べるのは、値段をいくつか試した記録から見積もる、値段"
+    "ごとの売れ行きだけです。",
+}
+
+# 部品ごとの, 雛形の説明に使う言い方 (続ける形と, 雛形にかかる形. 並べる順)
+PHRASES = {
+    "materials": ("を受け取り", "を受け取る"),
+    "clues": ("を手がかりに学び", "を手がかりに学ぶ"),
+    "shapes": ("を出し", "を出す"),
+    "keeps": ("を残し", "を残す"),
+}
+
+# 学ばないことを表す手がかりの値
+UNLEARNED = {"clues": "unlearned"}
+
+# 始点にできる雛形も無いときの, 結論の 1 文目
+NO_TEMPLATE = "この課題に使える雛形は、まだありません。"
+
+
+def single_rows(row: dict) -> list[dict]:
+    """
+    雛形の行を, 学ぶ出力 1 つごとの行に分ける関数
+
+    書き出す学習のコードが学ぶ出力は 1 つなので, 1 つの行にある形でも, 別の
+    出力になるもの (クラスと連続値など) は同時に使えない
+
+    Parameters
+    ----------
+    row: dict
+        雛形の行 (TEMPLATES の 1 つ)
+
+    Returns
+    ----------
+    rows: list[dict]
+        shapes をその出力が答える形だけにして, 出力の形 output と, 元の
+        行の形から出力の形への表 outputs を足した行の並び. 材料は学習の
+        コードが読むものだけに, 条件はその出力に付くものだけにする
+    """
+    # 画像や音声から文を出すときは, 表の列を読まない
+    materials = row["materials"]
+    if row["kind"] == "text" and any(name in materials
+                                     for name in READ_ALONE):
+        materials = tuple(name for name in materials if name != "table")
+
+    # 出力ごとに, その出力が答える形
+    rows = []
+    for output in dict.fromkeys(row["shapes"].values()):
+        also = ALSO_ANSWERED.get(output, ())
+        shapes = tuple(shape for shape, value in row["shapes"].items()
+                       if value == output or shape in also)
+        traits = tuple(trait for trait in row["traits"]
+                       if trait not in LOST_TRAITS.get(output, ()))
+        rows.append({**row, "materials": materials, "shapes": shapes,
+                     "traits": traits, "output": output,
+                     "outputs": row["shapes"]})
+
+    return rows
+
+
+# 学ぶ出力 1 つごとに分けた, 雛形の表
+SINGLE_ROWS = tuple(single for row in TEMPLATES for single in single_rows(row))
+
+
+def near_rows(answers: dict) -> list[dict]:
+    """
+    部品の答えに近い雛形を, 学ぶ出力ごとに返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+
+    Returns
+    ----------
+    rows: list[dict]
+        学習のコードの始点にできる雛形の行 (SINGLE_ROWS の順)
+    """
+    # 値だけを答えた課題に, 値も出せる分布の雛形は並べない
+    shapes = known_values("shapes", answers.get("shapes"))
+    rows = [row for row in SINGLE_ROWS if is_near(row, answers)
+            and any(row["outputs"].get(shape) == row["output"]
+                    for shape in shapes)]
+
+    return rows
+
+
+def nearest_rows(answers: dict) -> list[dict]:
+    """
+    部品の答えに一番近い雛形を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+
+    Returns
+    ----------
+    rows: list[dict]
+        全く使わない部品が最も少なく, その中で使わない答えが最も少ない雛形の
+        行 (SINGLE_ROWS の順. 同じなら 1 つに絞らず全て. 始点にできる雛形が
+        無ければ空)
+    """
+    near = near_rows(answers)
+    costs = [(len(missed_axes(row, answers)),
+              count_values(uncovered(row, answers))) for row in near]
+    rows = [row for row, cost in zip(near, costs) if cost == min(costs)]
+
+    return rows
+
+
+def absent_values(answers: dict) -> dict[str, list[str]]:
+    """
+    部品の答えのうち, 使う雛形が 1 つも無いものを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    absent: dict[str, list[str]]
+        部品の名前から値の並び (自分の言葉の答えは判定できないので除く.
+        無い部品は入れない)
+    """
+    absent = {}
+    for axis in SEEN_AXES:
+        values = [value for value in known_values(axis, answers.get(axis))
+                  if not any(value in row[axis] for row in SINGLE_ROWS)]
+        if values:
+            absent[axis] = values
+
+    return absent
+
+
+def own_values(answers: dict) -> dict[str, list[str]]:
+    """
+    部品の答えのうち, 自分の言葉で書いたものを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    own: dict[str, list[str]]
+        部品の名前から自分の言葉の並び (無い部品は入れない)
+    """
+    words = {axis: own_words(axis, answers.get(axis)) for axis in SEEN_AXES}
+    own = {axis: values for axis, values in words.items() if values}
+
+    return own
+
+
+def value_state(
+    axis: str, value: str, rows: list[dict], absent: dict, own: dict
+) -> str:
+    """
+    答えた値の 1 つが, 今の候補の雛形で使えるかを返す関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前
+    value: str
+        答えた値か自分の言葉
+    rows: list[dict]
+        候補の雛形の行 (nearest_rows の結果)
+    absent: dict
+        使う雛形が無い値 (absent_values の結果)
+    own: dict
+        自分の言葉の答え (own_values の結果)
+
+    Returns
+    ----------
+    state: str
+        used (候補の全てが使う), apart (使う雛形はあるが, ほかの答えとの
+        組み合わせではまだ使えない), absent (使う雛形が無い), own_words
+        (自分の言葉なので判定できない)
+    """
+    # 候補によって使ったり使わなかったりする値は, 一緒には使えない
+    if value in own.get(axis, []):
+        state = "own_words"
+    elif value in absent.get(axis, []):
+        state = "absent"
+    elif rows and all(value in row[axis] for row in rows):
+        state = "used"
+    else:
+        state = "apart"
+
+    return state
+
+
+def answered_values(answers: dict, rows: list[dict]) -> list[dict]:
+    """
+    答えた値の 1 つずつが使えるかを, 画面の言葉と一緒に返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    values: list[dict]
+        axis, axis_name, value, label, state の並び (部品の順)
+    """
+    # 手で書いたファイルの同じ値の重なりは 1 つに
+    absent, own = absent_values(answers), own_values(answers)
+    values = []
+    for axis in SEEN_AXES:
+        answer = answers.get(axis)
+        found = known_values(axis, answer) + own_words(axis, answer)
+        for value in dict.fromkeys(found):
+            values.append({
+                "axis": axis, "axis_name": FORM_NAMES[axis], "value": value,
+                "label": answer_names(axis, [value])[0],
+                "state": value_state(axis, value, rows, absent, own)
+            })
+
+    return values
+
+
+def template_items(answers: dict, rows: list[dict]) -> list[dict]:
+    """
+    候補の雛形を, 使わない答えと一緒に返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    items: list[dict]
+        role, role_name, kind, unused の並び (同じ中身は 1 つ)
+    """
+    items = []
+    for row in rows:
+        item = {"role": row["role"], "role_name": ROLE_NAMES[row["role"]],
+                "kind": row["kind"], "unused": uncovered(row, answers)}
+        if item not in items:
+            items.append(item)
+
+    return items
+
+
+def needed_values(answers: dict, rows: list[dict]) -> list[dict]:
+    """
+    候補の雛形に要るのに, 答えに無いものを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行 (needs は部品の名前から要る値の並び. 無い行もある)
+
+    Returns
+    ----------
+    needs: list[dict]
+        axis, axis_name, value, label の並び
+    """
+    needs = []
+    for row in rows:
+        for axis, values in row.get("needs", {}).items():
+            for value in values:
+                item = {"axis": axis, "axis_name": FORM_NAMES[axis],
+                        "value": value,
+                        "label": answer_names(axis, [value])[0]}
+                if value not in known_values(axis, answers.get(axis)) and (
+                    item not in needs
+                ):
+                    needs.append(item)
+
+    return needs
+
+
+def clashing_axes(answers: dict) -> list[str]:
+    """
+    それぞれを使う雛形はあるのに, 一緒に使う雛形が無い部品を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え (使う雛形が無い値は除いたもの)
+
+    Returns
+    ----------
+    axes: list[str]
+        一番少ない数の部品の組 (PHRASES の順. 全てを一緒に使う雛形が
+        あれば空)
+    """
+    # 選んだ値を 1 つは使うかで見る. 同じ数の組の中では, 入力と出力の組を
+    # 先に, 残したいものを含む組を後に見る
+    asked = [axis for axis in ("shapes", "materials", "clues", "keeps")
+             if known_values(axis, answers.get(axis))]
+    for size in range(2, len(asked) + 1):
+        for picked in sorted(combinations(range(len(asked)), size),
+                             key=reversed_order):
+            axes = [asked[index] for index in picked]
+            if not any(
+                all(matched_values(row, axis, answers[axis])
+                    for axis in axes)
+                for row in SINGLE_ROWS
+            ):
+                found = [axis for axis in PHRASES if axis in axes]
+                return found
+
+    return []
+
+
+def reversed_order(picked: tuple[int, ...]) -> tuple[int, ...]:
+    """
+    番号の組を, 大きい番号が小さい順に並べるための鍵を返す関数
+
+    Parameters
+    ----------
+    picked: tuple[int, ...]
+        小さい順の番号の組
+
+    Returns
+    ----------
+    key: tuple[int, ...]
+        逆の順の番号の組
+    """
+    key = picked[::-1]
+
+    return key
+
+
+def quoted_names(axis: str, values: list[str], joint: str) -> str:
+    """
+    部品の値を, 「」で囲んだ画面の言葉でつなぐ関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前
+    values: list[str]
+        値の並び
+    joint: str
+        間に入れる文字
+
+    Returns
+    ----------
+    text: str
+        「画像」と「テキスト」の形の文字
+    """
+    text = joint.join(f"「{name}」" for name in answer_names(axis, values))
+
+    return text
+
+
+def described_template(answers: dict, axes: list[str]) -> str:
+    """
+    部品の答えから, それを一緒に使う雛形の説明を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    axes: list[str]
+        説明に入れる部品
+
+    Returns
+    ----------
+    text: str
+        「画像」を受け取り、「位置ごとの値」を出す雛形, の形の文字
+    """
+    # 「学ばない」は, 学ぶ手がかりとしては並べない. それだけを選んだときは
+    # 「学ばずに」
+    pieces = []
+    for axis in axes:
+        kept = [value for value in known_values(axis, answers[axis])
+                if value != UNLEARNED.get(axis)]
+        phrase = PHRASES[axis][axis == axes[-1]]
+        pieces.append(quoted_names(axis, kept, "と") + phrase if kept
+                      else ("学ばずに", "学ばずに答える")[axis == axes[-1]])
+    text = "、".join(pieces) + "雛形"
+
+    return text
+
+
+def template_names(rows: list[dict], joint: str) -> str:
+    """
+    候補の雛形の名前を, 役割ごとにまとめて返す関数
+
+    Parameters
+    ----------
+    rows: list[dict]
+        候補の雛形の行
+    joint: str
+        役割の間に入れる文字
+
+    Returns
+    ----------
+    text: str
+        「予測する」の雛形 (クラスの予測、値の予測), の形の文字 (後ろに助詞を
+        置けるように, 括弧で終われば空白を足す)
+    """
+    # 役割から, 雛形が学ぶことの名前の並び
+    learned: dict[str, list[str]] = {}
+    for row in rows:
+        names = learned.setdefault(ROLE_NAMES[row["role"]], [])
+        name = LEARNED_NAMES.get((row["skeleton"], row["output"]))
+        if name is not None and name not in names:
+            names.append(name)
+    text = joint.join(
+        spaced(f"「{role}」の雛形"
+               + (f" ({'、'.join(names)})" if names else ""))
+        for role, names in learned.items()
+    )
+
+    return text
+
+
+def is_untrained(problem: dict, answers: dict, rows: list[dict]) -> bool:
+    """
+    学ばない課題なので, 学習のコードが要らないかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    untrained: bool
+        次の 2 つがそろうか. 1. 手がかりが「学ばない」だけ. 2. 近い雛形が
+        無い, または自分で「合う雛形は無い」を選んでいる
+    """
+    # 作り方の「事前の学習をしないで使う」では決めない. 1 件ごとの最適化も
+    # 含み, 誤差を下げるコードが要ることがあるため
+    untrained = answers["clues"] == [UNLEARNED["clues"]] and (
+        not rows or active_value(problem, ROLE_KEY) == OWN
+    )
+
+    return untrained
+
+
+def needed_text(needs: list[dict]) -> str:
+    """
+    雛形に要るのに答えに無いものを, 画面の言葉で並べる関数
+
+    Parameters
+    ----------
+    needs: list[dict]
+        needed_values の結果
+
+    Returns
+    ----------
+    text: str
+        材料の「環境やシミュレータ」, の形の文字
+    """
+    grouped: dict[str, list[str]] = {}
+    for item in needs:
+        grouped.setdefault(item["axis"], []).append(item["value"])
+    text = unused_text(grouped)
+
+    return text
+
+
+def ready_sentences(
+    answers: dict, rows: list[dict], needs: list[dict]
+) -> list[str]:
+    """
+    答えの全てを使う雛形があるときの, 結論の文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        答えの全てを使う雛形の行
+    needs: list[dict]
+        雛形に要るのに, 答えに無いもの (needed_values の結果)
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び (大事な順)
+    """
+    # 要るものと, 学習のコードが読まないものも伝える
+    sentences = [f"{template_names(rows, 'と')}が、答えの全てに合います。"]
+    if needs:
+        sentences.append(f"学習には、{needed_text(needs)}も要ります。")
+    materials = known_values("materials", answers["materials"])
+    if all(row["kind"] == "text" for row in rows) and (
+        {"text", "table"} <= set(materials)
+    ):
+        sentences.append("学習に使うのは文の列だけで、表のほかの列は使いませ"
+                         "ん。")
+
+    # 別々のもの (形の違う 2 つの配列など) も一度に学べるとは受け取られない
+    # ように
+    shapes = known_values("shapes", answers["shapes"])
+    if len(shapes) > 1:
+        sentences.append("学習のコードが学ぶ出力は 1 つだけなので、"
+                         f"{quoted_names('shapes', shapes, 'と')}に一度に"
+                         "答えられるのは、同じ 1 つのことを別の形で表すとき"
+                         "だけです。")
+
+    sentences += limit_sentences(rows)
+
+    return sentences
+
+
+def limit_sentences(rows: list[dict]) -> list[str]:
+    """
+    選択肢の言葉より雛形の出力のほうが狭いときに, 出せないものの文を作る関数
+
+    Parameters
+    ----------
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (狭くないか, 候補によって違うなら空)
+    """
+    limits = {LIMITS.get((row["skeleton"], row["output"])) for row in rows}
+    limit = limits.pop() if len(limits) == 1 else None
+    sentences = [] if limit is None else [limit]
+
+    return sentences
+
+
+def rival_values(axis: str, answers: dict, rows: list[dict]) -> list[str]:
+    """
+    1 つずつなら使えるのに, 全てを一緒には使えない値を返す関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行 (nearest_rows の結果)
+
+    Returns
+    ----------
+    values: list[str]
+        どれかの雛形が使う値の並び (候補の全てが使う値だけか, 1 つだけなら
+        空)
+    """
+    # 出すものの形は, 候補に入らなかった雛形が学ぶ形も含む. ほかの部品は,
+    # 1 つだけにしたときにほかの答えが使えなくなることがあるので, 候補だけ
+    seen = near_rows(answers) if axis == "shapes" else rows
+    values = [value for value in known_values(axis, answers.get(axis))
+              if any(value in row[axis] for row in seen)]
+    if len(values) < 2 or all(value in row[axis] for row in rows
+                              for value in values):
+        values = []
+
+    return values
+
+
+def rival_sentence(axis: str, values: list[str]) -> str:
+    """
+    1 つずつなら使えるのに, 全てを一緒には使えない値を伝える文を作る関数
+
+    Parameters
+    ----------
+    axis: str
+        部品の名前
+    values: list[str]
+        値の並び (rival_values の結果. 2 つ以上)
+
+    Returns
+    ----------
+    sentence: str
+        画面の文
+    """
+    # 3 つ以上では, そのうちの幾つかを一緒に使える雛形もある
+    names, pair = unused_text({axis: values}), len(values) == 2
+    if axis == "shapes":
+        sentence = (f"学習のコードが学ぶ出力は 1 つだけなので、{names}の"
+                    "うち、一度に学べるのは"
+                    + ("どちらか 1 つだけです。" if pair else "一部だけです。"))
+    elif pair:
+        sentence = (f"{names}は、どちらか 1 つだけなら使えます。一緒に使う"
+                    "ことは、まだできません。")
+    else:
+        sentence = f"{names}のうち、一緒に使えるのは一部だけです。"
+
+    return sentence
+
+
+def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
+    """
+    近い雛形はあるが使わない答えがあるときの, 結論の文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び. 始点にできる雛形, 使う雛形が無い答え, 一度には学べ
+        ない形, 組み合わせてはまだ使えない答え, 判定できない答えの順
+    """
+    # 使わない答えが自分の言葉だけのときは, 合わないとは言い切らない.
+    # 「学ばない」は, 使えないのではなく, 学習のコードが要らない
+    absent, own = absent_values(answers), own_values(answers)
+    unlearned = answers["clues"] == [UNLEARNED["clues"]]
+    names = template_names(rows, "か")
+    if any(uncovered(row, answers) == own for row in rows):
+        sentences = [f"{names}から始められます。"]
+    else:
+        sentences = [
+            "答えの全てに合う雛形はまだありませんが、"
+            + ("学習するなら、" if unlearned else "")
+            + f"{names}から始められます。"
+        ]
+    if absent:
+        sentences.append(absent_sentence(absent))
+
+    # 1 つずつなら使える値は, 組み合わせて使えない値と分ける
+    rivals = {axis: rival_values(axis, answers, rows)
+              for axis in ("shapes", "materials", "clues", "keeps")}
+    sentences += [rival_sentence(axis, values)
+                  for axis, values in rivals.items() if values]
+    apart: dict[str, list[str]] = {}
+    for item in answered_values(answers, rows):
+        if item["state"] == "apart" and not (
+            item["value"] in rivals.get(item["axis"], [])
+            or item["axis"] == "clues" and unlearned
+        ):
+            apart.setdefault(item["axis"], []).append(item["value"])
+    if apart:
+        sentences.append(f"{unused_text(apart)}を使う雛形はありますが、この"
+                         "組み合わせではまだ使えません。")
+    if unlearned:
+        sentences.append("学ばずに答えを求めるなら、学習のコードは要りませ"
+                         "ん。")
+    if own:
+        sentences.append(own_sentence(own))
+
+    sentences += limit_sentences(rows)
+
+    return sentences
+
+
+def missing_sentences(answers: dict) -> list[str]:
+    """
+    始点にできる雛形も無いときの, 結論の文を作る関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前から答え
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び. 使う雛形が無い答え, 一緒に使う雛形が無い組み合わせ,
+        判定できない答えの順
+    """
+    # 使う雛形が無い値を除いて, 一緒に使う雛形が無い部品の組
+    absent, own = absent_values(answers), own_values(answers)
+    usable = {axis: [value for value in known_values(axis, answers.get(axis))
+                     if value not in absent.get(axis, [])]
+              for axis in PHRASES}
+    axes = clashing_axes(usable)
+
+    # 自分の言葉の答えだけが理由なら, 無いとは言い切らない
+    sentences = []
+    if absent or axes:
+        sentences.append(NO_TEMPLATE)
+    if absent:
+        sentences.append(absent_sentence(absent))
+    if axes and absent:
+        sentences.append(f"{described_template(usable, axes)}も、まだありま"
+                         "せん。")
+    elif axes:
+        sentences += [
+            f"足りないのは、{described_template(usable, axes)}です。",
+            "答えを 1 つずつ見れば使える雛形がありますが、この組み合わせで"
+            "使える雛形は、まだありません。"
+        ]
+    if own:
+        sentences.append(own_sentence(own))
+
+    return sentences
+
+
+def absent_sentence(absent: dict) -> str:
+    """
+    使う雛形が 1 つも無い答えを伝える文を作る関数
+
+    Parameters
+    ----------
+    absent: dict
+        使う雛形が無い値 (absent_values の結果. 空でないもの)
+
+    Returns
+    ----------
+    sentence: str
+        画面の文
+    """
+    # 2 つ以上のときは, 全てに対応する 1 つの雛形が無いとは読めないように
+    names = unused_text(absent)
+    sentence = (f"{names}に対応する雛形は、まだ 1 つもありません。"
+                if count_values(absent) == 1 else
+                f"{names}は、どれも対応する雛形がまだありません。")
+
+    return sentence
+
+
+def own_sentence(own: dict) -> str:
+    """
+    自分の言葉の答えは判定できないことを伝える文を作る関数
+
+    Parameters
+    ----------
+    own: dict
+        自分の言葉の答え (own_values の結果. 空でないもの)
+
+    Returns
+    ----------
+    sentence: str
+        画面の文
+    """
+    sentence = (f"{unused_text(own)}は自分の言葉の答えなので、対応する雛形が"
+                "あるかを判定できません。")
+
+    return sentence
+
+
+def next_sentences(
+    problem: dict, status: str, answers: dict, rows: list[dict],
+    needs: list[dict]
+) -> list[str]:
+    """
+    次にできることの文を作る関数
+
+    答えを, 事実と違うものに変えるようには勧めない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+    status: str
+        雛形があるか (form_support の status)
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行
+    needs: list[dict]
+        雛形に要るのに, 答えに無いもの
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び
+    """
+    role = active_value(problem, ROLE_KEY)
+    title = BY_ID[ROLE_KEY]["title"]
+    picked = role in [row["role"] for row in rows]
+    own = own_values(answers)
+    sentences = []
+    if needs:
+        sentences.append(f"{needed_text(needs)}があれば、答えに足してくださ"
+                         "い。")
+    if own:
+        sentences.append("自分の言葉の答えに当てはまる選択肢があれば、それも"
+                         "選んでください。無ければ、そのままで構いません。")
+    if status == "ready":
+        sentences += output_choice(problem, answers, rows)
+        # 部品を組み立てる雛形は, 入れたデータの中身を見て書き出す
+        needed = any(row["skeleton"] == "assembly" for row in rows)
+        sentences.append(("データを入れて、" if needed else "")
+                         + "残りの問いに答えると、学習のコードを書き出せま"
+                         "す。" if picked else
+                         f"「{title}」で、使う雛形を選んでください。")
+    elif status == "partial":
+        if not picked:
+            sentences.append(f"近い雛形から始めるなら、「{title}」で雛形を"
+                             "選んでください。")
+        sentences.append(
+            "書き出した学習のコードが自分の言葉の答えに合うかを確認し、合わ"
+            "ない所は自分で直してください。"
+            if any(uncovered(row, answers) == own for row in rows) else
+            "雛形が使わない答えの分は、書き出した学習のコードを自分で直して"
+            "ください。"
+        )
+        if role != OWN:
+            unlearned = answers["clues"] == [UNLEARNED["clues"]]
+            sentences.append(("学ばずに答えを求めるなら、" if unlearned
+                              else "近い雛形を使わないなら、")
+                             + f"「{ROLE_NAMES[OWN]}」を選ぶと、書いた形を"
+                             "そのまま残せます。")
+    elif status == "missing":
+        # 自分の言葉の答えだけが理由なら, 雛形が無いとは言い切らない
+        unsure = missing_sentences(answers)[0] != NO_TEMPLATE
+        sentences += [
+            ("当てはまる選択肢が無ければ、" if unsure else "")
+            + "学習のコードは、自分で用意してください。",
+            "残りの問いに答えると、書いた形を要約の文で残せます。"
+        ]
+    else:
+        sentences.append("残りの問いに答えると、書いた形を要約の文で残せま"
+                         "す。")
+    if status in ("partial", "missing") and active_value(
+        problem, f"{PART}.builds"
+    ) == ["ready"]:
+        sentences.append("既製のモデルをそのまま使うなら、学習のコードは要り"
+                         "ません。")
+
+    return sentences
+
+
+def output_choice(
+    problem: dict, answers: dict, rows: list[dict]
+) -> list[str]:
+    """
+    出すものの形の全てに答える出力の形を選ぶように伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        答えの全てを使う雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (選ぶ余地が無いか, もう選んでいれば空)
+    """
+    # 出すものの形ごとに出力の形が違うとき (値と分布など) だけ
+    outputs = {row["output"] for row in rows}
+    others = {row["outputs"][shape] for row in rows
+              for shape in known_values("shapes", answers["shapes"])
+              } - outputs
+    key = f"{PART}.output"
+    if len(outputs) != 1 or not others or (
+        get_value(problem, key) in list(outputs)
+    ):
+        return []
+    name = OUTPUT_NAMES[outputs.pop()]
+    sentences = [f"「{BY_ID[key]['title']}」では、「{name}」を選んでくださ"
+                 "い。"]
+
+    return sentences
+
+
+def unlearned_answers(problem: dict) -> dict[str, list[str]]:
+    """
+    選んだ雛形と出力の形が使わない答えを返す関数
+
+    1 つの雛形が受ける答えでも, 出力の形を 1 つ選ぶと使わなくなるものがある
+    ため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    left: dict[str, list[str]]
+        部品の名前から, 使わない答えの並び (役割か出力の形にまだ答えて
+        いないか, 雛形の表に無い組なら空)
+    """
+    names = ("role", "target.kind", "output")
+    role, kind, output = (active_value(problem, f"{PART}.{name}")
+                          for name in names)
+    rows = [row for row in SINGLE_ROWS
+            if (row["role"], row["output"]) == (role, output)
+            and row["kind"] in (None, kind)]
+
+    # 入れたデータの中身が決まっていれば, それを読む雛形. 選んだ材料と違う
+    # とき (表の中の文を, 材料の「表」と答えたときなど) は絞らない
+    answers = form_answers(problem)
+    contents = CONTENT_MATERIALS.get(content_kind_of(problem), ())
+    materials = known_values("materials", answers["materials"])
+    if set(contents) & set(materials):
+        rows = [row for row in rows
+                if set(contents) & set(row["materials"])] or rows
+
+    # 使わない答えが最も少ない雛形. 1 つに決まらなければ, どれも使わない
+    # ものだけ
+    lefts = [uncovered(row, answers) for row in rows]
+    least = [left for left in lefts
+             if count_values(left) == min(map(count_values, lefts))]
+    left = {}
+    for axis in SEEN_AXES:
+        values = [value for value in least[0].get(axis, [])
+                  if all(value in item.get(axis, []) for item in least)
+                  ] if least else []
+        if values:
+            left[axis] = values
+
+    return left
+
+
+def form_support(problem: dict) -> Optional[dict]:
+    """
+    課題の形の答えから, 学習のコードを書き出せるか, 書き出せないなら何が足り
+    ないかを返す関数
+
+    データは読まず, 答えだけで決める
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, part_problem で段を取り出した問題)
+
+    Returns
+    ----------
+    support: Optional[dict]
+        次の項目を持つ辞書 (機械学習を使わない問題と, 手元に残したいもの,
+        出すものの形, 手がかりの 3 つに答えていない問題は None).
+        status: ready (答えの全てを使う雛形がある), partial (近い雛形は
+        あるが, 使わない答えがある), untrained (学ばない課題なので, 学習の
+        コードは要らない), missing (始点にできる雛形も無い).
+        templates: 一番近い雛形の並び (role, role_name, kind と, 使わない
+        答え unused. 1 つに決まらなければ全て).
+        values: 答えた値の 1 つずつ (axis, axis_name, value, label と,
+        使えるか state. state は value_state を参照).
+        needs: 雛形に要るのに答えに無いもの (axis, axis_name, value,
+        label).
+        stages: 段の分け方 (今は空).
+        text: 結論の文. next: 次にできることの文の並び
+
+    Raises
+    ----------
+    ValueError
+        段に分けた問題をそのまま渡した場合
+    """
+    # 役割から補った手元に残したいものは, 使う人の答えではないので待つ
+    require_single(problem, "雛形に合うかの判定")
+    if get_value(problem, "ml.use") is not True or not is_answered(
+        get_value(problem, KEEPS_KEY)
+    ):
+        return None
+    answers = form_answers(problem)
+    if not all(known_values(axis, answers[axis])
+               or own_words(axis, answers[axis]) for axis in DECIDING):
+        return None
+
+    # 一番近い雛形と, それが使わない答え
+    rows = nearest_rows(answers)
+    items = template_items(answers, rows)
+    needs = needed_values(answers, rows)
+    if is_untrained(problem, answers, rows):
+        status, rows, items, needs = "untrained", [], [], []
+        sentences = ["学ばない課題なので、学習のコードは要りません。",
+                     "既製のモデルをそのまま使うか、決まった手順や探索で、"
+                     "答えを求めてください。"]
+    elif any(not item["unused"] for item in items):
+        status = "ready"
+        sentences = ready_sentences(answers, rows, needs)
+    elif rows:
+        status = "partial"
+        sentences = partial_sentences(answers, rows)
+    else:
+        status = "missing"
+        sentences = missing_sentences(answers)
+    support = {
+        "status": status, "templates": items,
+        "values": answered_values(answers, rows), "needs": needs,
+        "stages": [], "text": "".join(sentences),
+        "next": next_sentences(problem, status, answers, rows, needs)
+    }
+
+    return support

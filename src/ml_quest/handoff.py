@@ -39,6 +39,7 @@ from ml_quest.questions import (
     FALLBACKS, FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
 )
 from ml_quest.requirements import required_features
+from ml_quest.support import NO_TEMPLATE, form_support
 
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
 NO_ML = "機械学習を使わない問題は後続の段階に渡すものがありません"
@@ -2584,7 +2585,7 @@ def describe(
     if own:
         baseline = value(problem, f"{PART}.baseline")
         sentences += [f"比べる相手: {baseline}"] if baseline else []
-        sentences.append("学習のコード: 合う雛形が無いので、自分で用意する")
+        sentences += own_texts(problem)
     consumer = value(problem, f"{PART}.consumer")
     names = {item["value"]: item["label"] for item in CONSUMERS}
     if isinstance(consumer, str) and consumer in names:
@@ -2639,6 +2640,40 @@ def describe(
         )
 
     return [closed(text) for text in sentences]
+
+
+def own_texts(problem: dict) -> list[str]:
+    """
+    合う雛形が無い問題の, 学習のコードをどうするかの文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (合う雛形が無いと答えたもの)
+
+    Returns
+    ----------
+    texts: list[str]
+        要約の文 (自分で用意するか, 学ばないので要らないか. 雛形に足りない
+        ものがあれば, その文も)
+    """
+    # 合う雛形があっても, 自分で「合う雛形は無い」を選べる
+    support = form_support(problem)
+    status = None if support is None else support["status"]
+    if status == "untrained":
+        texts = ["学習のコード: 学ばない課題なので、要らない"]
+    elif status == "ready":
+        texts = ["学習のコード: 雛形を使わずに、自分で用意する"]
+    elif status == "partial":
+        texts = ["学習のコード: 答えの全てに合う雛形が無いので、自分で用意する"]
+    else:
+        texts = ["学習のコード: 合う雛形が無いので、自分で用意する"]
+    if support is not None and status in ("partial", "missing"):
+        texts.append(
+            f"雛形の状況: {support['text'].removeprefix(NO_TEMPLATE)}"
+        )
+
+    return texts
 
 
 def listed_text(texts: list[str]) -> str:

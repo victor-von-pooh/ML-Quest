@@ -4,12 +4,12 @@ import re
 from typing import Any, Optional
 
 from ml_quest.form import (
-    FORM_NAMES, OWN, SHARED_NAMES, TRUTHS, unused_text
+    FORM_NAMES, OWN, SHARED_NAMES, TRUTHS, misfit_text, unused_text
 )
 from ml_quest.frames import assembly_output
 from ml_quest.names import (
-    DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, RETIRED_METHODS,
-    ROLE_NAMES, TASK_NAMES
+    DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, OUTPUT_NAMES,
+    RETIRED_METHODS, ROLE_NAMES, TASK_NAMES
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,
@@ -20,7 +20,7 @@ from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
     LEGACY_KEYS, PART_SETTLED, PART_TYPE,
     active_value, applies, choice_fits, closed, content_kind_of,
-    form_values, get_value,
+    form_answers, form_values, get_value,
     input_fits, input_kind_of, is_answered, is_part_item, metric_range,
     metric_recorded, unused_answers, upgrade_problem, used_value,
     version_message, worded
@@ -37,6 +37,7 @@ from ml_quest.questions import (
     TERMS_PARTICLES, TEXT_COLUMN, TOLERANCE, UNITS, UPLIFT_ASSIGNED,
     UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
+from ml_quest.support import unlearned_answers
 from ml_quest.types import MANUAL, TYPES_BY_VALUE
 from ml_quest.verdict import spaced
 
@@ -609,8 +610,8 @@ def check_form(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (近くない雛形を選んでいれば error. 雛形が使わない答えがあれば
-        warning)
+        確認 (近くない雛形を選んでいれば, どの答えに合わないかの error.
+        雛形が使わない答えがあれば warning)
     """
     # 選べる雛形が決まるのは, 雛形を決める部品の全てに答えた後
     key = f"{PART}.role"
@@ -622,19 +623,38 @@ def check_form(problem: dict) -> list[dict]:
     if values is not None and role not in values:
         found = [finding(
             "error", key,
-            f"「{name}」の雛形は、手元に残したいもの、材料、出すものの形、"
-            "手がかりの答えに合いません。雛形を選び直してください"
+            f"{misfit_text(str(role), form_answers(problem))}雛形を選び直し"
+            "てください"
         )]
         return found
 
     # 学習のコードに入らない答えは, 書き出す前に伝える. 型を選んだときは,
-    # 残りの部品に答える前でも雛形が決まっている
+    # 残りの部品に答える前でも雛形が決まっている. 雛形が受ける答えでも, 選んだ
+    # 出力の形では使わないものがある
     left = unused_answers(problem, role)
+    for axis, values in unlearned_answers(problem).items():
+        extra = [value for value in values if value not in left.get(axis, [])]
+        if extra and axis != "shapes" and (
+            axis != "keeps" or is_answered(get_value(problem, KEEPS_KEY))
+        ):
+            left = {**left, axis: [*left.get(axis, []), *extra]}
     found = [finding(
         "warning", key,
         f"「{name}」の雛形は、{unused_text(left)}を使いません。使うように"
         "するには、書き出した学習のコードを自分で直してください"
     )] if left else []
+
+    # 出力の形を 1 つ選んだために学ばない形は, 理由も
+    shapes = [shape for shape in unlearned_answers(problem).get("shapes", [])
+              if shape not in left.get("shapes", [])]
+    if shapes:
+        output = OUTPUT_NAMES[active_value(problem, f"{PART}.output")]
+        found.append(finding(
+            "warning", f"{PART}.output",
+            f"出力の形を「{output}」にしたので、"
+            f"{unused_text({'shapes': shapes})}は学びません。学ぶようにする"
+            "には、書き出した学習のコードを自分で直してください"
+        ))
 
     return found
 
