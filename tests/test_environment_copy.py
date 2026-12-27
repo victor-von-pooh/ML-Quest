@@ -314,21 +314,22 @@ def test_copy_without_training(tmp_path: Path) -> None:
     project, outputs = tmp_path / "project", tmp_path / "project" / "outputs"
     put(project, "env.py", "used.csv", "late/1.dat", "late/2.dat", "notes.md",
         "outputs/used.pt", "outputs/old.pt", "outputs/unused.py",
-        "secret.json")
+        "secret.json", "both.bin")
     put(tmp_path, "far/1.csv", "far/2.csv", ".hidden/3.csv",
         ".matplotlib/fonts.json")
     read = ReadFiles()
     read_all(read, project, "env.py", "used.csv", "outputs/used.pt",
              "secret.json", "../far/1.csv", "../.hidden/3.csv",
              "../.matplotlib/fonts.json")
-    with read:
+    with read, (project / "both.bin").open("r+b"):
         (project / "log.txt").write_text("1", encoding="utf-8")
     (project / "notes.md").read_text(encoding="utf-8")
     place = tmp_path / "copy"
     record = copy_environment(project, place, read, {"env_id": None},
                               [outputs])
     assert {item["path"]: item["read"] for item in record["files"]} == {
-        "env.py": True, "used.csv": True, "outputs/used.pt": True
+        "env.py": True, "used.csv": True, "outputs/used.pt": True,
+        "both.bin": True
     }
     assert reasons(record) == {
         "secret.json": (True, "secret"), "1.csv": (True, "outside"),
@@ -350,7 +351,7 @@ def test_copy_without_training(tmp_path: Path) -> None:
                          .read_text(encoding="utf-8"))
     assert {item["path"]: item["read"] for item in written["files"]} == {
         "env.py": True, "used.csv": True, "outputs/used.pt": True,
-        "late/1.dat": True, "late/2.dat": False
+        "both.bin": True, "late/1.dat": True, "late/2.dat": False
     }
     assert set(reasons(written)) == {
         "secret.json", "1.csv", "2.csv", "3.csv", "notes.md", "log.txt"

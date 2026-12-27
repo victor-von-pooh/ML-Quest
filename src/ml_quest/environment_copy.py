@@ -177,12 +177,13 @@ class ReadFiles:
         ----------
         None
         """
-        # 番号で開いたファイルと, 書くために開いたファイルは除く
+        # 番号で開いたファイルと, 書くために開いたファイルは除く. 今ある
+        # ファイルを読み書き両方で開いたとき (np.memmap の既定など) は残す
         if not self.active or event != "open":
             return
         path, _, flags = args
         if not isinstance(path, (str, bytes)) or (
-            flags & (os.O_WRONLY | os.O_RDWR)
+            flags & (os.O_WRONLY | os.O_CREAT)
         ):
             return
         self.paths.add(os.path.abspath(os.fsdecode(path)))
