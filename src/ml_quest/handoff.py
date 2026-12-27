@@ -13,7 +13,9 @@ from ml_quest.check import (
     is_uplift_part,
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
-from ml_quest.data import EXPORT_FUNCTIONS, array_example_gap, array_shapes
+from ml_quest.data import (
+    EXPORT_FUNCTIONS, array_example_gap, array_input_shape, array_shapes
+)
 from ml_quest.form import (
     FORM_NAMES, GIVES, OWN, SHARED_NAMES, needs_text, short_label
 )
@@ -163,6 +165,9 @@ ASSEMBLY_MODEL_EXAMPLES = {
 # 数値の配列の同梱の例 (ML-ModelControl). キーは空間の軸の数. 3 次元は
 # データと推論では受け付けるが, 同梱の例は無い
 ARRAY_MODEL_EXAMPLES = {1: "field_to_field_1d", 2: "field_to_field_2d"}
+
+# 数値の配列から 1 件に 1 つの値やクラスを出す例. キーは空間の軸の数
+ARRAY_VALUE_EXAMPLES = {1: "field_to_value_1d", 2: "field_to_value_2d"}
 
 # 正解が数値の配列の問題の正解の種類と, 正解の配列の列の名前 (ML-EDA の
 # 数値の配列の読み込みが付ける名前. 1 つに決まるので問わない)
@@ -355,6 +360,13 @@ def model_example(problem: dict) -> Optional[str]:
     # (要らなくなった問いの古い答えは除外)
     if active_value(problem, f"{PART}.method") != "scratch":
         return None
+
+    # 列の予測の例は入力の種類とタスクで決まり, 表や画像は書き出したデータ
+    # セットから選ぶ (column_model_example). 数値の配列は空間の軸の数でも
+    # 替わるので, 入れたデータの形から返す
+    if is_column_part(problem) and content_kind_of(problem) == ARRAY_KIND:
+        example = value_example(array_input_shape(problem) or [])
+        return example
     key = (active_value(problem, f"{PART}.role"),
            "price" if is_price_part(problem)
            else "s_learner" if uplift_learner(problem) == "s_learner"
@@ -371,6 +383,28 @@ def model_example(problem: dict) -> Optional[str]:
         not is_price_part(problem)
     ):
         example = None
+
+    return example
+
+
+def value_example(input_shape: list[int]) -> Optional[str]:
+    """
+    1 件に 1 つの値やクラスを出す, 数値の配列の同梱の例の名前を返す関数
+
+    Parameters
+    ----------
+    input_shape: list[int]
+        1 件の入力の (チャンネルの数, 空間...) の形 (分からなければ空)
+
+    Returns
+    ----------
+    example: Optional[str]
+        ARRAY_VALUE_EXAMPLES の名前. 空間が 3 次元か, 軸が短すぎて合う例が
+        無ければ None
+    """
+    example = None
+    if input_shape and array_example_gap(input_shape) is None:
+        example = ARRAY_VALUE_EXAMPLES[len(input_shape) - 1]
 
     return example
 
@@ -401,7 +435,9 @@ def fitting_example(
     return example
 
 
-def array_model_example(inputs: Optional[dict]) -> Optional[dict]:
+def array_model_example(
+    inputs: Optional[dict], kind: Optional[str] = None
+) -> Optional[dict]:
     """
     数値の配列のデータセットの形から, 勧める同梱の例と, 例に渡す形を返す
     関数
@@ -416,20 +452,37 @@ def array_model_example(inputs: Optional[dict]) -> Optional[dict]:
     ----------
     inputs: Optional[dict]
         ML-EDA の model_inputs の返り値 (None はデータセットがまだ無い)
+    kind: Optional[str] = None
+        dataset.yaml の kind. 画像も数値の配列も 1 件が 3 軸になり, 入力の形
+        では見分けられないので, 正解が 1 件に 1 つの値のデータセットでは渡す
 
     Returns
     ----------
     found: Optional[dict]
-        example (ARRAY_MODEL_EXAMPLES の名前. 1 件に 1 つの値から場を出す
+        example (ARRAY_MODEL_EXAMPLES か, 正解が 1 件に 1 つの値なら
+        ARRAY_VALUE_EXAMPLES の名前. 1 件に 1 つの値から場を出す
         など, 入力と正解で空間の軸の数が違うか, 空間が 3 次元か, 入力の
         軸が短すぎて, 合う例が無ければ None) と, 1 件の形 (チャンネル,
-        空間...) の input_shape と target_shape. 正解が数値の配列の
-        データセットでなければ None
+        空間...) の input_shape と target_shape (正解が 1 件に 1 つの値なら
+        None). 正解が 1 件に 1 つの値なら, 出す数の個数の outputs も. 入力
+        が数値の配列のデータセットでなければ None
     """
-    # 正解の配列の形を持つデータセットだけ (入力は 1 つ)
     inputs = inputs or {}
     given = inputs.get("inputs") or []
     target_shape = inputs.get("target_shape")
+
+    # 正解が 1 件に 1 つの値かクラス (入力の標準化の値を持つのは数値の配列
+    # だけ)
+    if inputs.get("target_kind") is None and len(given) == 1 and (
+        kind == ARRAY_KIND or inputs.get("input_scale") is not None
+    ) and inputs.get("task") in ("classification", "regression"):
+        shape = list(given[0]["shape"][1:])
+        found = {"example": value_example(shape),
+                 "input_shape": shape, "target_shape": None,
+                 "outputs": inputs.get("outputs")}
+        return found
+
+    # 残りは, 正解の配列の形を持つデータセット
     if inputs.get("target_kind") != ARRAY_KIND or not target_shape or (
         len(given) != 1
     ):

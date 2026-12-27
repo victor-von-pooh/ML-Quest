@@ -434,7 +434,8 @@ ROLES = [
 
 # 1 件の単位
 UNITS = [
-    {"value": "row", "label": "行 (表の 1 行)"},
+    {"value": "row",
+     "label": "行 (表なら 1 行、画像なら 1 枚、数値の配列なら 1 つ)"},
     {"value": "bundle", "label": "まとまり (1 回の撮影、文書と添付)"},
     {"value": "pair", "label": "対 (入力と正解のファイル)"},
     {"value": "query", "label": "要求と候補の組"},
@@ -793,8 +794,8 @@ TASKS = [
      "label": f"{TASK_NAMES['classification']} (どれに当たるか。解約するか、"
      "不良か)"},
     {"value": "regression",
-     "label": f"{TASK_NAMES['regression']} (値。時刻の順に関係なく、行ごとの"
-     "値)"},
+     "label": f"{TASK_NAMES['regression']} (値。時刻の順に関係なく、1 件ごと"
+     "の値)"},
     {"value": "forecasting",
      "label": f"{TASK_NAMES['forecasting']} (時刻の順に、過去の値から先の"
      "値)"},
@@ -879,7 +880,7 @@ METRICS = [
      "better": "lower",
      "range": {"low": 0, "high": None},
      "figures": ["predicted_actual", "residuals"],
-     "note": "予測と正解の差の 2 乗の平均の平方根。大きく外した行ほど重く"
+     "note": "予測と正解の差の 2 乗の平均の平方根。大きく外した所ほど重く"
              "数えます。予測する値と同じ単位。",
      "fits": [{"role": "predict", "kinds": ["column"],
                "tasks": ["regression", "forecasting"]}]},
@@ -1512,7 +1513,7 @@ QUESTIONS: list[dict[str, Any]] = [
              f"元に学ぶ作り方 ({BASED_TEXT}) を選びます。重みを元に学ぶ"
              "作り方で書き出せるのは、「予測する」で、正解の種類が表の列の"
              "場合と、音声、文、画像から文を出す場合と、音声から時間の区間"
-             "を出す場合です。例: 表の予測は"
+             "を出す場合です。例: 表や数値の配列からの予測は"
              f"「{METHOD_NAMES['scratch']}」、少ない画像の分類は"
              f"「{METHOD_NAMES['head']}」。"},
     {"id": f"{PART}.target.kind", "section": 5, "kind": "choice",
@@ -1520,9 +1521,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [USES_ML, {"id": f"{PART}.role",
                         "in": ["predict", "generate", "act"]}],
      "choices": TARGET_KINDS, "title": "正解 (出力) の種類は何ですか",
-     "help": "表の列なら、続けて目的変数とタスクを問います。正解が表にまだ無"
-             "く、時刻をずらして作る値 (3 日後の降水量など) も「表の列」を選"
-             "びます。元の列 (降水量) を目的変数にして時系列の予測で何期先かを"
+     "help": "1 件に 1 つの値かクラスを予測するなら、入力が画像や数値の配列"
+             "でも「表の列」を選びます。続けて目的変数とタスクを問います。"
+             "正解が表にまだ無く、時刻をずらして作る値 (3 日後の降水量など) "
+             "も「表の列」を選びます。元の列 (降水量) を目的変数にして時系列の予測で何期先かを"
              "答えると、データの分析の段階で先の値の列を作ります。"
              "バウンディングボックス、点ごとのクラス、座標、構造化された生成物"
              "、行動は、雛形がまだ無いので、書き出すときに今できる回り道を"
@@ -1567,9 +1569,9 @@ QUESTIONS: list[dict[str, Any]] = [
              "出すところまでを扱います)。"},
     {"id": "data.source", "section": 5, "kind": "source",
      "required": False, "when": USES_ML, "title": "手元のデータはどこにありますか",
-     "help": "あれば入れます。表のデータなら、後の問いに答えの候補 (目的変数"
-             "や時刻の列など) が出て、漏れの疑いのある列も確かめられます。画面"
-             "では、データを問題の設定の保存場所にコピーします。元のファイルは"
+     "help": "あれば入れます。表や数値の配列のデータなら、後の問いに答えの"
+             "候補 (目的変数や時刻の列など) が出て、漏れの疑いのある列も確か"
+             "められます。画面では、データを問題の設定の保存場所にコピーします。元のファイルは"
              "変えません。ここまでの問いは、データを見ずに答えます。データから"
              "考え始めると、何が予測できるかが先に立つためです。"},
     {"id": "information.columns", "section": 5, "kind": "list",
@@ -1762,8 +1764,9 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
      "when": ONE_COLUMN_TARGET, "title": "目的変数はどれですか",
-     "help": "予測する値の列。正解の種類が文なら、正解の文の列。時間の区間"
-             "なら、音声のフォルダの区間の表 (segments.csv) から読み込みが"
+     "help": "予測する値の列。数値の配列のデータなら、入力の配列と一緒に"
+             "入れた、1 件に 1 つの値の列。正解の種類が文なら、正解の文の列。"
+             "時間の区間なら、音声のフォルダの区間の表 (segments.csv) から読み込みが"
              "作る列 segments。音声なら、正解の表 (metadata.csv) で雑音の"
              "無い正解の音声の場所を書いた列。"},
     {"id": f"{PART}.target.extra", "section": 5, "kind": "columns",
@@ -1884,7 +1887,9 @@ QUESTIONS: list[dict[str, Any]] = [
                  "方、素朴なやり方、前の手法のどれかを書きます。例: 場面ごとに"
                  "時間をかけて最適化した 3D、乱数で初期化した表現に同じヘッド"
                  "を付けたもの、熟練者が操作したときの成功率。"},
-     "help": "機械学習が必要かは素朴なやり方より良いかで決まります。今のやり方があれば、多くはそれと同じ。例: 前の週の同じ曜日と同じ数。"},
+     "help": "機械学習が必要かは素朴なやり方より良いかで決まります。今の"
+             "やり方があれば、多くはそれと同じ。例: 前の週の同じ曜日と同じ"
+             "数、いつも平均と同じ値。"},
     {"id": f"{PART}.consumer", "section": 5, "kind": "choice",
      "required": False, "when": USES_ML, "choices": CONSUMERS,
      "title": "出力を誰が (何が) 使いますか",

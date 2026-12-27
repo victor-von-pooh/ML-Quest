@@ -716,6 +716,12 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     example = column_model_example(problem, data.get("content_kind"))
     if example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
+    elif data.get("content_kind") == ARRAY_KIND:
+        # 数値の配列は値の大きさが決まっていないので, 標準化しないと学習が
+        # 進まない. 同じ計算から取った件は, 答えていなければ伝える
+        recipe["item_steps"] = copy.deepcopy(ARRAY_ITEM_STEPS)
+        if not group:
+            notes.append(ARRAY_GROUP_NOTE)
 
     return recipe
 
