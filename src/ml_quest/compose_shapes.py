@@ -6,8 +6,9 @@ import math
 import re
 from typing import Callable, Iterable, Mapping, Optional, Union
 
+from ml_quest.compose_numbers import NAME, arithmetic, number_of
 from ml_quest.compose_lines import (
-    NAME, PORT_KINDS, Reading, arithmetic, number_of, plain_line
+    PORT_KINDS, Reading, plain_line
 )
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula

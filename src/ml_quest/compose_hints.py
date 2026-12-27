@@ -39,7 +39,8 @@ KINDS: tuple[tuple[str, str], ...] = (
      "ます。中の層は、書き出した後に定義のファイルで変えられます。"),
     (r"求める.*(?:順番|並べ替え|順列|順序|並び順)",
      f"並べる順番を求める課題は、まだ式で書けません。{OWN_WAY}"),
-    (r"求める.*(?:0\s*/\s*1(?!\d)|0\s*か\s*1|0\s*,\s*1(?![\d.])|\d+\s*択|"
+    (r"(?:求める.*|^\s*)(?:0\s*/\s*1(?!\d)|0\s*か\s*1|0\s*,\s*1(?![\d.])|"
+     r"\d+\s*択|"
      r"[Bb]inary|のどれか|のどちらか)",
      "0 か 1 か、いくつかの中のどれかを求める課題は、まだ式で書けません。0 から "
      "1 の途中の値でもよいなら、「z: 求める 20, 0..1」のように範囲で書けます。"
@@ -100,6 +101,18 @@ SYMBOLS: tuple[tuple[str, str], ...] = (
      "番号の i は要りません。p と書くと、並んだ値の全てに同じ計算をします。例: "
      "2 乗の合計は sum(p^2)。"),
     (r"(?<!\w)[ij](?!\w)", "虚数単位は 1j と書きます。"),
+    (r"\d\s*(?:度|°|deg\b)",
+     "角度は、ラジアンで書きます。例: 30 度なら 30 * pi / 180。"),
+    (r"\d\s*%\s*(?:$|[-+*/^<>=),])",
+     "「%」は書けません。割合の数で書いてください。例: 50% なら 0.5。"),
+    (r"\d\s*[百千万億兆]",
+     "漢字の桁は書けません。数字だけで書いてください。例: 5 万なら 50000。"),
+    (r"\d\s*(?:[μmck]m|[mk]g|m?s|[kMG]?Hz|[kM]?W|円|ドル|人|個|件|回|台|本|秒|"
+     r"分|時間|日|年)(?!\w)",
+     "数の後に単位は書けません。数だけを書いてください。"),
+    (r"(?<![\w\])])\s*\[\s*[-+\d.eE]+\s*(?:,\s*[-+\d.eE]+\s*)+\]",
+     "並べた数は、「式で使うもの」に「c: 1, 2, 3」のように書いて、名前で使って"
+     "ください。"),
     (r"\)\s*\([^()]*(?:[<>]|==)[^()]*\)\s*$",
      "式の後の括弧に、条件は書けません。条件は、別の行に「下限: p >= 1」のよう"
      "に書いてください。"),
@@ -120,14 +133,17 @@ FUNCTION_WAYS: dict[str, str] = {
     "asin": "atan2(x, sqrt(1 - x^2))", "acos": "atan2(sqrt(1 - x^2), x)",
     "atan": "atan2(x, 1)", "arcsin": "atan2(x, sqrt(1 - x^2))",
     "arccos": "atan2(sqrt(1 - x^2), x)", "arctan": "atan2(x, 1)",
-    "square": "x^2", "matmul": "a @ b", "dot": "a @ b",
+    "square": "x^2", "pow": "x^2", "matmul": "a @ b", "dot": "a @ b",
+    "rmse": "sqrt(mse(a, b))", "rms": "sqrt(mean(x^2))",
+    "hypot": "sqrt(x^2 + y^2)", "cot": "1 / tan(x)", "sec": "1 / cos(x)",
     **dict.fromkeys((
         "argmax", "argmin", "argsort", "cat", "concat", "concatenate",
         "cdist", "ceil", "conv", "conv1d", "conv2d", "convolve", "cross",
-        "cumprod", "eig", "eigh", "eigvals", "eigvalsh", "einsum", "elu",
-        "erf", "expm", "floor", "gamma", "gather", "gelu", "grad", "hstack",
+        "cross_entropy", "cumprod", "eig", "eigh", "eigvals", "eigvalsh",
+        "einsum", "elu", "erf", "expm", "floor", "gamma", "gather", "gelu",
+        "grad", "hstack",
         "interp", "interpolate", "kron", "lgamma", "linspace", "arange",
-        "log_softmax", "median", "ones", "outer", "pad", "pinv",
+        "log_softmax", "mape", "median", "mod", "ones", "outer", "pad", "pinv",
         "quantile", "reshape", "solve", "stack", "svd", "topk", "tril",
         "triu", "vstack", "zeros"
     ), "")
@@ -172,6 +188,8 @@ def lost_words(line: str, example: str) -> list[str]:
     """
     書いた行の名前と数のうち, 直した行の例に残っていないものを返す関数
 
+    # の後に移したものは読まれないので, 消えたものに数える
+
     Parameters
     ----------
     line: str
@@ -185,7 +203,8 @@ def lost_words(line: str, example: str) -> list[str]:
         消えた名前と数 (同じものを 2 回書いて 1 回に減ったときも含む)
     """
     lost = list((
-        Counter(written_words(line)) - Counter(written_words(example))
+        Counter(written_words(line.split("#")[0]))
+        - Counter(written_words(example.split("#")[0]))
     ).elements())
 
     return lost

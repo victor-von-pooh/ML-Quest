@@ -2,27 +2,27 @@
 # まっている値, 求める値, モデル, 途中の量, 繰り返し), 小さくするものと守る
 # 条件, 確認に使う値を, ML-Found の compose に渡す形にする. 画面が書いた行を
 # その場で確かめるので, PyTorch を読まない
-import ast
 import copy
 import keyword
-import math
-import operator
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Iterable, Optional
 
-from ml_quest.compose_hints import lost_words, written_words
+from ml_quest.compose_hints import bracket_hint, lost_words, written_words
+from ml_quest.compose_numbers import (
+    NAME, UNIT, is_formula, measured_fix, number_of, split_unit, tidy,
+    ungrouped
+)
 from ml_quest.formula_book import STEP
 from ml_quest.formula_syntax import (
-    CONSTANTS, FUNCTIONS, FormulaError, parse_formula, split_weight
+    CONSTANTS, FUNCTIONS, FormulaError, split_weight
 )
 
 # 答えの欄の名前 (問いの識別子の終わり)
 FIELDS = ("names", "terms", "measures")
 
-# 名前と, 正の整数を並べた形 (3 x 64 x 64) の書き方
-NAME = r"[^\W\d]\w*"
+# 正の整数を並べた形 (3 x 64 x 64) の書き方
 SHAPE = r"\d+(?:\s*[x×*]\s*\d+)*"
 
 # ML-ModelControl の定義の入力と出力に使える名前
@@ -77,12 +77,6 @@ RAISED = str.maketrans({
     "⁰": "^0", "¹": "^1", "²": "^2", "³": "^3", "⁴": "^4", "⁵": "^5",
     "⁶": "^6", "⁷": "^7", "⁸": "^8", "⁹": "^9"
 })
-
-# 数だけの式で使える演算
-ARITHMETIC: dict[type, Callable] = {
-    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-    ast.Div: operator.truediv, ast.Pow: operator.pow,
-}
 
 # 範囲の行の書き方の例 (直す所を伝える文に添える)
 PLACE_EXAMPLE = "x: 0..1"
@@ -326,65 +320,6 @@ def split_outside(text: str, letters: str, most: int = -1) -> list[str]:
     return pieces
 
 
-def number_of(text: str) -> Optional[float]:
-    """
-    数と pi だけの計算の値を返す関数
-
-    Parameters
-    ----------
-    text: str
-        例: 0.1, 1/50, 2*pi
-
-    Returns
-    ----------
-    number: Optional[float]
-        値 (名前や関数を含むか, 読めなければ None)
-    """
-    try:
-        number = arithmetic(parse_formula(text))
-    except (FormulaError, ArithmeticError):
-        return None
-    if number is not None and not math.isfinite(number):
-        number = None
-
-    return number
-
-
-def arithmetic(tree: ast.expr) -> Optional[float]:
-    """
-    数と pi だけの構文木を計算する関数
-
-    Parameters
-    ----------
-    tree: ast.expr
-        構文木
-
-    Returns
-    ----------
-    number: Optional[float]
-        値 (実数でないものを含めば None)
-    """
-    number: Optional[float] = None
-    if isinstance(tree, ast.Constant) and type(tree.value) in (int, float):
-        number = tree.value
-    elif isinstance(tree, ast.Name) and tree.id in CONSTANTS:
-        number = math.pi
-    elif isinstance(tree, ast.UnaryOp):
-        inner = arithmetic(tree.operand)
-        if inner is not None:
-            number = -inner if isinstance(tree.op, ast.USub) else inner
-    elif isinstance(tree, ast.BinOp) and type(tree.op) in ARITHMETIC:
-        left, right = arithmetic(tree.left), arithmetic(tree.right)
-        if left is not None and right is not None:
-            # 大きすぎる指数で計算が終わらなくならないように, 小数で計算
-            number = ARITHMETIC[type(tree.op)](
-                left, float(right) if isinstance(tree.op, ast.Pow) else right
-            )
-            number = number if isinstance(number, (int, float)) else None
-
-    return number
-
-
 def shape_of(text: str) -> Optional[list[int]]:
     """
     「3 x 64 x 64」の形の文から, 大きさの並びを読む関数
@@ -489,9 +424,15 @@ def split_head(plain: str) -> tuple[str, str, str]:
         )
     noted = re.fullmatch(rf"({NAME})\s*\((.*)\)", head)
     if noted and sign == ":":
+        # 「p (求める): 3」の括弧をメモに移すと, 決まった数 3 に変わる
+        kept = not UNIT.fullmatch(noted.group(2)) and re.search(
+            rf"\d|求め|乱数|範囲|列|行|整数|対数|始め|{MODEL_WORDS}|モデル",
+            noted.group(2)
+        )
         raise LineError(
             "名前に括弧は使えません。単位などのメモは、# の後に書いてくだ"
-            "さい。", f"{noted.group(1)}: {body}  # {noted.group(2)}"
+            "さい。", f"{noted.group(1)}: {body}  # {noted.group(2)}",
+            () if kept else written_words(noted.group(2))
         )
     if head.endswith(("<", ">", "!")) or body.startswith("=") or "(" in head:
         raise LineError(
@@ -599,6 +540,7 @@ def read_names(text: Optional[str], reading: Reading) -> None:
     for number, shown, plain in numbered_lines(text):
         names: list[str] = []
         try:
+            check_grouped(shown, listed=True)
             head, sign, body = split_head(plain)
             names = [name for name in split_outside(head, ",") if name]
             read_named(names, sign, body, reading)
@@ -617,6 +559,73 @@ def read_names(text: Optional[str], reading: Reading) -> None:
             continue
         for name in reading.defined:
             reading.lines.setdefault(("names", name), (number, shown))
+
+
+def check_grouped(shown: str, listed: bool) -> None:
+    """
+    数に桁の区切りが無いかを確かめる関数
+
+    Parameters
+    ----------
+    shown: str
+        書いた行 (「、」を「,」に替える前のもの)
+    listed: bool
+        数を「,」で並べてよい欄か
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    LineError
+        1,000 のような数がある場合
+    """
+    number, fixed, clear = ungrouped(shown)
+    if not number:
+        return
+    usual = number.replace(",", "")
+    if clear or not listed:
+        raise LineError(
+            f"桁の区切りの「,」は使えません。{number} は {usual} と書いてくださ"
+            "い。", fixed, written_words(number)
+        )
+    raise LineError(
+        f"「{number}」は、1 つの数にも、並べた数にも読めます。1 つの数なら {usual}"
+        f"、並べた数なら {number.replace(',', ', ')} のように「,」の後を空けて書"
+        "いてください。"
+    )
+
+
+def check_power(text: str) -> None:
+    """
+    分数のべき乗を, 括弧を付けずに書いていないかを確かめる関数
+
+    x^1/2 は (x^1) / 2 と計算するので, 平方根のつもりで書くと黙って違う値になる
+
+    Parameters
+    ----------
+    text: str
+        式を含む文
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    LineError
+        ^1/2 か ^-1/2 のような所がある場合
+    """
+    found = re.search(rf"(\^|\*\*)\s*(-?)\s*1\s*/\s*([\d.]+|{NAME})", text)
+    if found is None:
+        return
+    mark, minus, under = found.groups()
+    raise LineError(
+        f"「{found.group()}」は、{minus}1 乗した値を {under} で割る計算になりま"
+        f"す。{minus}1/{under} 乗なら、「{mark}({minus}1/{under})」と括弧を付け"
+        "てください。"
+    )
 
 
 def is_named_row(row: str, reading: Reading) -> bool:
@@ -674,6 +683,7 @@ def read_named(
     LineError
         使えない名前か, 前の行と同じ名前の場合と, 残りを読めない場合
     """
+    check_power(body)
     for name in names:
         try:
             check_name(name, sign)
@@ -779,7 +789,7 @@ def read_item(
     elif sign == "=":
         reading.values[name] = body
     else:
-        reading.constants[name] = constant_of(name, body)
+        reading.constants[name] = constant_of(name, body, reading.defined)
 
 
 def is_model(body: str) -> bool:
@@ -815,7 +825,7 @@ def place_of(body: str) -> Optional[Any]:
     place: Optional[Any]
         [下限, 上限] か, 列の数も持つ辞書 (この書き方でなければ None)
     """
-    found = re.fullmatch(r"(?:(\d+)\s*列\s*,?\s*)?(.+)", body)
+    found = re.fullmatch(r"(?:範囲\s*)?(?:(\d+)\s*列\s*,?\s*)?(.+)", body)
     limits = None if found is None else range_of(found.group(2))
     if limits is None:
         return None
@@ -829,7 +839,7 @@ def place_of(body: str) -> Optional[Any]:
     return place
 
 
-def constant_of(name: str, body: str) -> Any:
+def constant_of(name: str, body: str, known: Iterable[str]) -> Any:
     """
     決まっている値を読む関数
 
@@ -839,6 +849,8 @@ def constant_of(name: str, body: str) -> Any:
         名前
     body: str
         例: 0.1, 1/50, 3, 4, 5, [[1, 2], [3, 4]], linspace(0, 1, 50)
+    known: Iterable[str]
+        前の行に書いた名前
 
     Returns
     ----------
@@ -864,12 +876,14 @@ def constant_of(name: str, body: str) -> Any:
     if value is None and is_formula(body):
         value = body
     if value is None:
-        raise unread_constant(name, body)
+        raise unread_constant(name, body, known)
 
     return value
 
 
-def unread_constant(name: str, body: str) -> LineError:
+def unread_constant(
+    name: str, body: str, known: Iterable[str]
+) -> LineError:
     """
     どの書き方にも当たらない行の, 直す所を作る関数
 
@@ -879,6 +893,8 @@ def unread_constant(name: str, body: str) -> LineError:
         名前
     body: str
         区切りの後
+    known: Iterable[str]
+        前の行に書いた名前
 
     Returns
     ----------
@@ -886,8 +902,7 @@ def unread_constant(name: str, body: str) -> LineError:
         直す所の文と, 言い切れるときだけ直した例
     """
     shape = shape_of(split_outside(body, ",")[0])
-    measured = re.fullmatch(r"([-+]?[\d.]+(?:[eE][-+]?\d+)?)\s*([^\d,.].*)",
-                            body)
+    message, fixed, swapped = measured_fix(body, known)
     if re.search(r"始め|初め|最初", body) and re.search(r"次|つぎ", body):
         count = re.match(r"(\d+)\s*[,\s]\s*", body)
         error = LineError(
@@ -900,44 +915,51 @@ def unread_constant(name: str, body: str) -> LineError:
         error = LineError(f"この書き方は読めません。{FORMS}",
                           f"{name}: 求める {body}")
     elif ".." in body and "," not in body:
+        value, unit = split_unit(body)
         error = LineError(
             f"範囲「{body}」を読めません。下と上には、数だけを書けます。例: "
-            "0..1、-pi..pi。"
+            "0..1、-pi..pi。", f"{name}: {value}  # {unit}"
+            if unit and range_of(value) else "", written_words(unit)
         )
-    elif measured and number_of(measured.group(1)) is not None:
-        error = LineError(
-            "数の後に単位は書けません。単位などのメモは、# の後に書いてくださ"
-            "い。", f"{name}: {measured.group(1)}  # {measured.group(2)}"
-        )
+    elif re.match(r"[\w.]*\(?\[", body):
+        error = unread_list(name, body)
+    elif message and "," not in body:
+        error = LineError(message, fixed and f"{name}: {fixed}", swapped)
     else:
         error = LineError(f"この書き方は読めません。{FORMS}")
 
     return error
 
 
-def is_formula(text: str) -> bool:
+def unread_list(name: str, body: str) -> LineError:
     """
-    式として読める文かを返す関数
+    並べた数を読めない行の, 直す所を作る関数
 
     Parameters
     ----------
-    text: str
-        文
+    name: str
+        名前
+    body: str
+        区切りの後. 例: [1 2 3], np.array([1, 2]), [[1, 2], [3]]
 
     Returns
     ----------
-    readable: bool
-        読めれば True (名前があるかは見ない)
+    error: LineError
+        直す所の文と, 言い切れるときだけ直した例
     """
-    called = re.findall(rf"({NAME})\s*\(", text)
-    try:
-        parse_formula(text, [name for name in called
-                             if name not in FUNCTIONS], mixed=True)
-        readable = True
-    except FormulaError:
-        readable = False
+    # NumPy などの書き方の中の, 並べた数だけを取り出す
+    inner = re.fullmatch(r"[\w.]*\((\[.*\])\)|(.*)", body)
+    fixed = re.sub(r"(?<=[\d.])\s+(?=[-\d.])", ", ",
+                   inner.group(1) or inner.group(2))
+    error = LineError(
+        (bracket_hint(body) or "この書き方は読めません。")
+        + "並べた数は「A: 1, 2, 3」、表は「A: [[1, 2], [3, 4]]」のように、行ご"
+        "との数をそろえて書きます。",
+        "" if listed_numbers(fixed) is None else f"{name}: {fixed}",
+        ("np", "numpy", "torch", "array", "tensor")
+    )
 
-    return readable
+    return error
 
 
 def listed_numbers(body: str) -> Optional[list]:
@@ -1020,13 +1042,15 @@ def unknown_of(name: str, body: str) -> dict:
         elif end is not None:
             unknown["low" if ends.group(2) == "以上" else "high"] = end
         elif rest:
-            right = plain_piece(piece)
+            value, unit = split_unit(piece)
+            right = plain_piece(value) or (value if unit else "")
             raise LineError(
                 f"「{piece}」を読めません。形 (8 x 2)、範囲 (-3..3、0 以上)、始"
                 "めの値 (始め 0)、複素数、対数を、「,」で区切って書いてくださ"
                 "い。範囲の下と上には、数だけを書けます。",
-                f"{name}: 求める {body.replace(piece, right)}" if right else "",
-                ("行", "列")
+                f"{name}: 求める {body.replace(piece, right)}"
+                + (f"  # {unit}" if unit else "") if right else "",
+                ("行", "列", "inf", *written_words(unit))
             )
     unknown = settled_unknown(unknown)
 
@@ -1050,11 +1074,17 @@ def plain_piece(piece: str) -> str:
     table = re.fullmatch(r"[(\[]\s*(\d+(?:\s*,\s*\d+)*)\s*,?\s*[)\]]|"
                          r"(\d+)\s*行\s*(\d+)\s*列", piece)
     end = re.fullmatch(r"(>=|<=|≥|≤|≧|≦)\s*([-+\d.]+)", piece)
+    dashed = re.fullmatch(r"([\d.]+)\s*-\s*([\d.]+)", piece)
+    endless = re.fullmatch(r"(-?[\d.]+?)\s*\.\.\s*(?:\+?\s*inf|∞|無限大?)", piece)
     if table:
         right = " x ".join(re.findall(r"\d+", piece))
     elif end:
         side = "以上" if end.group(1) in (">=", "≥", "≧") else "以下"
         right = f"{end.group(2)} {side}"
+    elif dashed:
+        right = "..".join(dashed.groups())
+    elif endless:
+        right = f"{endless.group(1)} 以上"
     else:
         right = ""
 
@@ -1600,6 +1630,7 @@ def read_formulas(
     found = reading.terms if place == "terms" else reading.measures
     for number, shown, plain in numbered_lines(text):
         try:
+            check_grouped(shown, listed=False)
             name, item = titled_formula(plain, number, place, reading)
         except LineError as error:
             example = error.kept_example(plain)
@@ -1645,6 +1676,7 @@ def titled_formula(
     title, formula = split_title(plain, number)
     if not formula:
         raise LineError("「:」の後に式がありません。")
+    check_power(formula)
     read = term_of if place == "terms" else measure_of
     name, item = read(title, formula, reading)
     for other in ("terms", "measures"):
@@ -1752,6 +1784,15 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     head, note = split_note(title)
     found = re.match(r"(.+)だけ(.*)$", note)
     name, moves = title, []
+    weighed = re.fullmatch(r"(?:重み|係数|[Ww]eight)\s*[:=は]?\s*([\d.]+)", note)
+    if weighed:
+        raise LineError(
+            "重みは、名前の括弧でなく、式の前に掛けてください。",
+            f"{head}: {weighed.group(1)} * {formula}"
+            if is_formula(f"2 * {formula}") and not re.search(
+                r"[-+=<>]", formula
+            ) else "", ("重み", "係数", "weight", "Weight")
+        )
     if found:
         note = found.group(1).replace("だけ", " ").strip()
         name = head or note
@@ -1817,7 +1858,8 @@ def measure_of(
     """
     item: dict = {"formula": formula, "better": "lower"}
     name, note = split_note(title)
-    words = r"大きい|小さい|最良|既知|厳密|正しい値|理論|学習の後|選ぶ"
+    words = (r"大きい|小さい|(?:高い|多い|長い|低い|少ない|短い)ほど|最[大小]化|"
+             r"[Mm](?:ax|in)imi|最良|既知|厳密|正しい値|理論|学習の後|選ぶ")
     if not name or not re.search(words, note):
         return title, item
     for piece in split_outside(note, ","):
@@ -1825,7 +1867,7 @@ def measure_of(
             r"(?:既知の)?(?:最良|既知|厳密解?|正しい値|理論値?)(?:の値)?"
             r"\s*(?:は|が|=|:)?\s*(.+)", piece
         )
-        if piece.startswith("大きい"):
+        if re.match(r"大きい|(?:高い|多い|長い)ほど|最大化|[Mm]aximi", piece):
             item["better"] = "higher"
         elif piece.endswith("選ぶ"):
             reading.best = name
@@ -1833,7 +1875,8 @@ def measure_of(
             item["final"] = True
         elif value and is_formula(value.group(1)):
             item["known"] = number_or_formula(value.group(1))
-        elif not piece.startswith("小さい"):
+        elif not re.match(r"小さい|(?:低い|少ない|短い)ほど|最小化|[Mm]inimi",
+                          piece):
             raise LineError(
                 f"「{piece}」を読めません。括弧の中に書けるのは、「大きいほど"
                 "良い」か「小さいほど良い」、「最良 12」のような既知の値、"
@@ -1842,22 +1885,3 @@ def measure_of(
             )
 
     return name, item
-
-
-def tidy(number: float) -> float:
-    """
-    整数と同じ値の小数を, 整数にする関数 (config に 10.0 でなく 10 と書く)
-
-    Parameters
-    ----------
-    number: float
-        数
-
-    Returns
-    ----------
-    tidied: float
-        整数にできれば整数
-    """
-    tidied = int(number) if float(number).is_integer() else number
-
-    return tidied

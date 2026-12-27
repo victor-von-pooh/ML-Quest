@@ -536,7 +536,12 @@ def check_formulas(checker: Checker) -> None:
 
     # 大きくしたいと書いたのに, 小さくする式
     for name, item in reading.terms.items():
-        wanted = re.search(r"大きくする|最大化|[Mm]aximi[sz]e", name)
+        # 「最大の誤差」のように, 小さくするものの名前にも「最大」は付く
+        wanted = re.search(
+            r"大き(?:く(?:する|したい)|いほど)|最大(?:化|に(?:する|したい))|"
+            r"[Mm]aximi[sz]e|\((?:最大|[Mm]ax)\)$|^(?:最大|[Mm]ax)$|"
+            r"(?:高い|多い|長い)ほど", name
+        )
         if not wanted or checker.formula_message(
             item["formula"], mixed=False
         ) or item["formula"].startswith("-"):
