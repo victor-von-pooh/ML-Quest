@@ -74,6 +74,14 @@ RELEVANT_FINDINGS = {
 ARRAY_EXAMPLE_SPACES = (1, 2)
 MIN_ARRAY_SIZE = 4
 
+# 複素数の配列の, ML-EDA の配列の説明の dtype の値 (実数の配列の説明には
+# dtype が無い)
+COMPLEX_DTYPE = "complex64"
+
+# 同じ形の配列を出す実数の例 (field_to_field) で, 入力のチャンネルの数を
+# 受け取る層の名前. 定義元は ML-ModelControl の例で, 違えばテストが落ちる
+FIELD_INPUT_LAYERS = ("enc1a", "skip")
+
 # 読み方として持たない設定 (時刻の列は答えから毎回付ける)
 VOLATILE_OPTIONS = {"time_column"}
 
@@ -302,9 +310,9 @@ def side_shapes_of(
     problem: dict
 ) -> tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]:
     """
-    入れた数値の配列のデータを読み, 1 件の入力と正解の形を返す関数
+    入れた数値の配列のデータの, 1 件の入力と正解の形を返す関数
 
-    同じデータ (場所, 読み込み, 設定, 更新の時刻) は読み直さない
+    正解の配列が無くても, 入力の形だけを返す
 
     Parameters
     ----------
@@ -317,6 +325,51 @@ def side_shapes_of(
         入力と正解の (チャンネルの数, 空間...) の形. データを入れていない
         か, 数値の配列として読めなければ, どちらも None
     """
+    shapes = array_traits(problem)[0]
+
+    return shapes
+
+
+def complex_sides(problem: dict) -> tuple[bool, bool]:
+    """
+    入れた数値の配列のデータの, 入力と正解が複素数かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    sides: tuple[bool, bool]
+        入力の配列と正解の配列が複素数か (データを入れていないか, その配列が
+        無ければ False)
+    """
+    sides = array_traits(problem)[1]
+
+    return sides
+
+
+def array_traits(problem: dict) -> tuple[
+    tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]],
+    tuple[bool, bool]
+]:
+    """
+    入れた数値の配列のデータを読み, 1 件の形と, 複素数かを返す関数
+
+    同じデータ (場所, 読み込み, 設定, 更新の時刻) は読み直さない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    traits: tuple
+        入力と正解の形の組 (side_shapes_of と同じ) と, 入力と正解が複素数か
+        の組 (complex_sides と同じ)
+    """
     # コピーがまだ無ければ元の場所. どちらも無ければ読まない
     data = get_value(problem, "data")
     source = data_location(problem)
@@ -324,21 +377,24 @@ def side_shapes_of(
         CONTENT_LOADERS.get(data.get("loader")) != "array"
         or not Path(source).exists()
     ):
-        return None, None
+        return (None, None), (False, False)
     options = json.dumps(reading_options(problem) or {}, sort_keys=True,
                          default=str)
-    shapes = cached_shapes(source, data["loader"], options,
+    traits = cached_traits(source, data["loader"], options,
                            data.get("modified"))
 
-    return shapes
+    return traits
 
 
 @functools.lru_cache(maxsize=16)
-def cached_shapes(
+def cached_traits(
     source: str, loader: str, options: str, modified: Any
-) -> tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]:
+) -> tuple[
+    tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]],
+    tuple[bool, bool]
+]:
     """
-    数値の配列のデータを読み, 1 件の入力と正解の形をキャッシュして返す関数
+    数値の配列のデータを読み, 1 件の形と, 複素数かをキャッシュして返す関数
 
     Parameters
     ----------
@@ -353,17 +409,17 @@ def cached_shapes(
 
     Returns
     ----------
-    shapes: tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]
-        入力と正解の (チャンネルの数, 空間...) の形 (読めなければ, どちらも
-        None)
+    traits: tuple
+        入力と正解の形の組 (読めなければ, どちらも None) と, 入力と正解が
+        複素数かの組 (読めなければ, どちらも False)
     """
     try:
         data, _ = read_data(source, loader, json.loads(options), None)
     except (ValueError, OSError, ImportError):
-        return None, None
-    shapes = item_shapes(data)
+        return (None, None), (False, False)
+    traits = (item_shapes(data), item_complex(data))
 
-    return shapes
+    return traits
 
 
 def item_shapes(
@@ -393,8 +449,33 @@ def item_shapes(
     return given, target
 
 
+def item_complex(data: Any) -> tuple[bool, bool]:
+    """
+    ML-EDA が読んだ数値の配列から, 入力と正解が複素数かを取り出す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    sides: tuple[bool, bool]
+        入力の配列と正解の配列が複素数か (数値の配列でないか, 正解の配列が
+        無ければ, その側は False)
+    """
+    found = (data.source or {}).get("arrays") or {}
+    given, target = (
+        isinstance(side, dict) and side.get("dtype") == COMPLEX_DTYPE
+        for side in (found.get("input"), found.get("target"))
+    )
+
+    return given, target
+
+
 def array_example_gap(
-    input_shape: Sequence[int], target_shape: Optional[Sequence[int]] = None
+    input_shape: Sequence[int], target_shape: Optional[Sequence[int]] = None,
+    sides: tuple[bool, bool] = (False, False)
 ) -> Optional[str]:
     """
     数値の配列の 1 件の形に, 合う同梱のモデルの例が無い理由を返す関数
@@ -405,6 +486,8 @@ def array_example_gap(
         1 件の入力の (チャンネルの数, 空間...) の形
     target_shape: Optional[Sequence[int]] = None
         1 件の正解の形 (並びは入力と同じ. None は 1 件に 1 つの値かクラス)
+    sides: tuple[bool, bool] = (False, False)
+        入力と正解が複素数か (complex_sides)
 
     Returns
     ----------
@@ -423,12 +506,64 @@ def array_example_gap(
     elif given != target:
         reason = (f"入力の空間は {given} 次元、正解の空間は {target} 次元で、"
                   "次元の数が違うので")
-    elif min(input_shape[1:]) < MIN_ARRAY_SIZE:
+    elif not sides[1] and min(input_shape[1:]) < MIN_ARRAY_SIZE:
         size = " × ".join(str(length) for length in input_shape[1:])
         reason = (f"入力の空間 ({size}) に、長さが {MIN_ARRAY_SIZE} より"
                   "短い軸があるので")
+    elif sides[0] and not sides[1]:
+        reason = "入力が複素数" + (
+            "なので" if target_shape is None else "、正解が実数なので"
+        )
 
     return reason
+
+
+def complex_model_hint(
+    input_shape: Sequence[int], target_shape: Optional[Sequence[int]],
+    sides: tuple[bool, bool]
+) -> Optional[str]:
+    """
+    入力と正解の片方だけが複素数の課題で, 同梱のモデルの例のどこを替えれば
+    使えるかを伝える文を作る関数
+
+    Parameters
+    ----------
+    input_shape: Sequence[int]
+        1 件の入力の (チャンネルの数, 空間...) の形
+    target_shape: Optional[Sequence[int]]
+        1 件の正解の形 (並びは入力と同じ. None は 1 件に 1 つの値かクラス)
+    sides: tuple[bool, bool]
+        入力と正解が複素数か (complex_sides)
+
+    Returns
+    ----------
+    hint: Optional[str]
+        例の名前と, 足す部品と, 替える所の文 (両方が複素数か実数なら例の
+        まま使え, 形に合う例が無ければ替えても使えないので None)
+    """
+    if sides[0] == sides[1] or array_example_gap(
+        input_shape, target_shape, (False, sides[1])
+    ) is not None:
+        return None
+
+    # 複素数を受けるのに実数を出すなら実数の例, 逆なら複素数の例から
+    space = len(input_shape) - 1
+    if sides[0]:
+        name = f"field_to_{'value' if target_shape is None else 'field'}"
+        hint = (f"例の {name}_{space}d を元にするなら、入力の dtype を "
+                "complex64 に替え、入力のすぐ後に、実部と虚部を別々の"
+                "チャンネルに分ける部品 (complex.ToChannels) を足し、入力の"
+                "チャンネル数を受け取っている層の in_channels を全て 2 倍に"
+                "してください")
+        if target_shape is not None:
+            hint += (f" ({name} の例では {' と '.join(FIELD_INPUT_LAYERS)} の"
+                     f" {len(FIELD_INPUT_LAYERS)} つです)")
+    else:
+        hint = (f"例の wave_to_wave_{space}d を使うときは、入力の dtype を "
+                "float32 に替え、入力のすぐ後に、実数を複素数にする部品 "
+                "(complex.FromRealImag) を足してください")
+
+    return hint
 
 
 def source_of(data: Any) -> dict:
@@ -2429,11 +2564,14 @@ def data_findings(
     # 数値の配列の形に合うモデルの例が無いこと (空間が 3 次元の配列は,
     # ML-EDA の気付き space_3d が伝える)
     given, answers = item_shapes(data) if array else (None, None)
-    answers = None if single else answers
+    sides = item_complex(data) if array else (False, False)
+    if single:
+        answers, sides = None, (sides[0], False)
     if given is not None and (single or answers is not None) and max(
         len(given), len(answers or ())
     ) < 4:
-        reason = array_example_gap(given, answers)
+        reason = array_example_gap(given, answers, sides)
+        hint = complex_model_hint(given, answers, sides)
         goal = ("1 件に 1 つの値かクラスを" if single
                 else "正解と同じ形の配列を")
         if reason is not None:
@@ -2441,6 +2579,12 @@ def data_findings(
                 "info", "data.source",
                 f"{reason}、選べるモデルの例がありません。モデルの作成の段階"
                 f"で、{goal}出すモデルを組み立てれば、学習と推論に使えます"
+                + (f"。{hint}" if hint else "")
+            ))
+        elif hint is not None:
+            found.append(finding(
+                "info", "data.source",
+                f"入力が実数、正解が複素数です。モデルの作成の段階で{hint}"
             ))
 
     # 何期先 (データの間隔で数えた期の数との比べ)

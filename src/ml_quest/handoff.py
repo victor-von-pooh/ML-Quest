@@ -15,7 +15,8 @@ from ml_quest.check import (
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.data import (
-    EXPORT_FUNCTIONS, array_example_gap, array_input_shape, array_shapes
+    COMPLEX_DTYPE, EXPORT_FUNCTIONS, array_example_gap, array_input_shape,
+    array_shapes, complex_sides
 )
 from ml_quest.form import (
     FORM_NAMES, GIVES, OWN, SHARED_NAMES, WRITTEN_SHAPES, known_values,
@@ -165,6 +166,10 @@ ASSEMBLY_MODEL_EXAMPLES = {
 # 数値の配列の同梱の例 (ML-ModelControl). キーは空間の軸の数. 3 次元は
 # データと推論では受け付けるが, 同梱の例は無い
 ARRAY_MODEL_EXAMPLES = {1: "field_to_field_1d", 2: "field_to_field_2d"}
+
+# 正解が複素数の配列の例. キーは空間の軸の数. 入力が実数なら, 例の入力の
+# すぐ後に複素数にする部品を足して使う (data.py の complex_model_hint)
+COMPLEX_MODEL_EXAMPLES = {1: "wave_to_wave_1d", 2: "wave_to_wave_2d"}
 
 # 数値の配列から 1 件に 1 つの値やクラスを出す例. キーは空間の軸の数
 ARRAY_VALUE_EXAMPLES = {1: "field_to_value_1d", 2: "field_to_value_2d"}
@@ -356,7 +361,8 @@ def model_example(problem: dict) -> Optional[str]:
         # データを入れる前は形が分からないので, 例も決まらない
         shapes = (array_shapes(problem) if found["method_part"] == "scratch"
                   else None)
-        example = None if shapes is None else fitting_example(*shapes)
+        example = (None if shapes is None
+                   else fitting_example(*shapes, complex_sides(problem)))
         return example
     if found is not None:
         example = ASSEMBLY_MODEL_EXAMPLES.get(
@@ -377,7 +383,8 @@ def model_example(problem: dict) -> Optional[str]:
     # セットから選ぶ (column_model_example). 数値の配列は空間の軸の数でも
     # 替わるので, 入れたデータの形から返す
     if is_column_part(problem) and content_kind_of(problem) == ARRAY_KIND:
-        example = value_example(array_input_shape(problem) or [])
+        example = value_example(array_input_shape(problem) or [],
+                                complex_sides(problem)[0])
         return example
     key = (active_value(problem, f"{PART}.role"),
            "price" if is_price_part(problem)
@@ -399,7 +406,9 @@ def model_example(problem: dict) -> Optional[str]:
     return example
 
 
-def value_example(input_shape: list[int]) -> Optional[str]:
+def value_example(
+    input_shape: list[int], complex_input: bool = False
+) -> Optional[str]:
     """
     1 件に 1 つの値やクラスを出す, 数値の配列の同梱の例の名前を返す関数
 
@@ -407,22 +416,27 @@ def value_example(input_shape: list[int]) -> Optional[str]:
     ----------
     input_shape: list[int]
         1 件の入力の (チャンネルの数, 空間...) の形 (分からなければ空)
+    complex_input: bool = False
+        入力が複素数か
 
     Returns
     ----------
     example: Optional[str]
-        ARRAY_VALUE_EXAMPLES の名前. 空間が 3 次元か, 軸が短すぎて合う例が
-        無ければ None
+        ARRAY_VALUE_EXAMPLES の名前. 空間が 3 次元か, 軸が短すぎるか, 入力が
+        複素数で, 合う例が無ければ None
     """
     example = None
-    if input_shape and array_example_gap(input_shape) is None:
+    if input_shape and array_example_gap(
+        input_shape, sides=(complex_input, False)
+    ) is None:
         example = ARRAY_VALUE_EXAMPLES[len(input_shape) - 1]
 
     return example
 
 
 def fitting_example(
-    input_shape: list[int], target_shape: list[int]
+    input_shape: list[int], target_shape: list[int],
+    sides: tuple[bool, bool] = (False, False)
 ) -> Optional[str]:
     """
     数値の配列の 1 件の形に合う, 同梱の例の名前を返す関数
@@ -433,16 +447,19 @@ def fitting_example(
         1 件の入力の (チャンネルの数, 空間...) の形
     target_shape: list[int]
         1 件の正解の形 (並びは入力と同じ)
+    sides: tuple[bool, bool] = (False, False)
+        入力と正解が複素数か
 
     Returns
     ----------
     example: Optional[str]
-        ARRAY_MODEL_EXAMPLES の名前. 合う例が無ければ (array_example_gap)
-        None
+        ARRAY_MODEL_EXAMPLES か, 正解が複素数なら COMPLEX_MODEL_EXAMPLES の
+        名前. 合う例が無ければ (array_example_gap) None
     """
     example = None
-    if array_example_gap(input_shape, target_shape) is None:
-        example = ARRAY_MODEL_EXAMPLES[len(input_shape) - 1]
+    if array_example_gap(input_shape, target_shape, sides) is None:
+        examples = COMPLEX_MODEL_EXAMPLES if sides[1] else ARRAY_MODEL_EXAMPLES
+        example = examples[len(input_shape) - 1]
 
     return example
 
@@ -471,17 +488,19 @@ def array_model_example(
     Returns
     ----------
     found: Optional[dict]
-        example (ARRAY_MODEL_EXAMPLES か, 正解が 1 件に 1 つの値なら
+        example (ARRAY_MODEL_EXAMPLES か, 正解が複素数の配列なら
+        COMPLEX_MODEL_EXAMPLES か, 正解が 1 件に 1 つの値なら
         ARRAY_VALUE_EXAMPLES の名前. 1 件に 1 つの値から場を出す
         など, 入力と正解で空間の軸の数が違うか, 空間が 3 次元か, 入力の
-        軸が短すぎて, 合う例が無ければ None) と, 1 件の形 (チャンネル,
-        空間...) の input_shape と target_shape (正解が 1 件に 1 つの値なら
-        None). 正解が 1 件に 1 つの値なら, 出す数の個数の outputs も. 入力
-        が数値の配列のデータセットでなければ None
+        軸が短すぎるか, 入力だけが複素数で, 合う例が無ければ None) と,
+        1 件の形 (チャンネル, 空間...) の input_shape と target_shape (正解が
+        1 件に 1 つの値なら None). 正解が 1 件に 1 つの値なら, 出す数の個数
+        の outputs も. 入力が数値の配列のデータセットでなければ None
     """
     inputs = inputs or {}
     given = inputs.get("inputs") or []
     target_shape = inputs.get("target_shape")
+    complex_input = bool(given) and given[0].get("dtype") == COMPLEX_DTYPE
 
     # 正解が 1 件に 1 つの値かクラス (入力の標準化の値を持つのは数値の配列
     # だけ)
@@ -489,7 +508,7 @@ def array_model_example(
         kind == ARRAY_KIND or inputs.get("input_scale") is not None
     ) and inputs.get("task") in ("classification", "regression"):
         shape = list(given[0]["shape"][1:])
-        found = {"example": value_example(shape),
+        found = {"example": value_example(shape, complex_input),
                  "input_shape": shape, "target_shape": None,
                  "outputs": inputs.get("outputs")}
         return found
@@ -502,7 +521,9 @@ def array_model_example(
 
     # 1 件の形 (先頭の件数の軸は除く) と, 空間の軸の数に合う例
     input_shape = list(given[0]["shape"][1:])
-    found = {"example": fitting_example(input_shape, list(target_shape)),
+    sides = (complex_input, inputs.get("target_dtype") == COMPLEX_DTYPE)
+    found = {"example": fitting_example(input_shape, list(target_shape),
+                                        sides),
              "input_shape": input_shape,
              "target_shape": list(target_shape)}
 
@@ -2433,6 +2454,12 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
         "content_kind": content_kind_of(problem),
         "drop": drop_columns(problem),
     }
+
+    # 複素数の配列を入れたときだけ, 入力と正解のどちらが複素数か
+    given, answers = complex_sides(problem)
+    answers = answers and data["target"] == ARRAY_TARGET
+    if given or answers:
+        data["complex"] = {"input": given, "target": answers}
 
     return data
 
