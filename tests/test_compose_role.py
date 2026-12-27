@@ -302,7 +302,17 @@ def test_readme_tells_what_to_change() -> None:
     layout = compose_readme(composed("layout"))
     heat = compose_readme(composed("heat"))
     for text in (layout, heat):
-        assert "1 から始め" in text and "守る条件の書き忘れを疑う" in text
+        assert "その条件の重みを 10 倍にする" in text
+        assert "`… / 0.0003 >= 1` と書く" in text
+        assert "守る条件の書き忘れを疑う" in text
+
+    # 条件だけの課題に, 無い式の重みを上げるようには書かない
+    raised = "小さくする式の重みを 10 倍にする"
+    assert raised in layout and raised not in heat
+
+    # 条件の無い課題に, 条件を破った量の説明を書かない
+    matrix = compose_readme(composed("matrix"))
+    assert "その重みを 10 倍にする" in matrix and "破った量" not in matrix
     assert "無作為に試した解に負けたら" in layout
     assert "無作為に試した解に負けたら" not in heat
 

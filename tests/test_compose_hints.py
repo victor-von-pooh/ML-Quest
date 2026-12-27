@@ -4,6 +4,7 @@
 るテスト
 """
 
+import math
 from typing import Optional
 
 import pytest
@@ -140,9 +141,49 @@ def test_ways_are_only_for_missing_functions() -> None:
     使えない関数の代わりの書き方は, 使える関数には付けず, そのまま読める
     """
     assert set(FUNCTION_WAYS) & set(FUNCTIONS) == set()
-    for formula in ("log(x) / log(10)", "atan2(x, sqrt(1 - x^2))",
-                    "atan2(sqrt(1 - x^2), x)", "atan2(x, 1)"):
+    for formula in set(FUNCTION_WAYS.values()) - {
+        "", "a @ b", "ce(logits, 番号)", "x^y", "sqrt(x^2 + y^2)",
+        "sqrt(mse(a, b))"
+    }:
         assert first_fault(NAMES, used_everywhere(f"{formula} = w")) is None
+
+
+@pytest.mark.parametrize(("name", "x", "value"), [
+    ("log10", 3.0, math.log10(3)), ("log2", 3.0, math.log2(3)),
+    ("asin", 0.3, math.asin(0.3)), ("arcsin", -0.3, math.asin(-0.3)),
+    ("acos", 0.3, math.acos(0.3)), ("arccos", -0.3, math.acos(-0.3)),
+    ("atan", 3.0, math.atan(3)), ("arctan", -3.0, math.atan(-3)),
+    ("asinh", 0.7, math.asinh(0.7)), ("arcsinh", -0.7, math.asinh(-0.7)),
+    ("acosh", 1.7, math.acosh(1.7)), ("arccosh", 2.0, math.acosh(2)),
+    ("atanh", 0.4, math.atanh(0.4)), ("arctanh", -0.4, math.atanh(-0.4)),
+    ("square", 3.0, 9), ("pow", 3.0, 9), ("hypot", 3.0, math.hypot(3, 2)),
+    ("cot", 0.4, math.cos(0.4) / math.sin(0.4)),
+])
+def test_ways_give_same_values(name: str, x: float, value: float) -> None:
+    """
+    「同じ値になる」と伝える書き方は, 本当に同じ値になる
+    """
+    way = FUNCTION_WAYS[name].replace("^", "**")
+    assert eval(way, {**vars(math), "x": x, "y": 2}) == pytest.approx(value)
+
+
+@pytest.mark.parametrize(("formula", "words", "other"), [
+    ("rmse(p, D)", "sqrt(mse(a, b)) と書くと、同じ値", "近い名前"),
+    ("rms(p)", "sqrt(mean(x^2)) と書くと、同じ値", "近い名前"),
+    ("d2(u, x)", "d(u, x, x) と書くと、同じ値", "近い名前"),
+    ("cross_entropy(p, D)", "ce(logits, 番号) と書くと", "近い名前"),
+    ("sec(p[0])", "sec という関数は、まだ使えません。", "同じ値"),
+    ("mod(p[0], 2)", "mod という関数は、まだ使えません。", "近い名前"),
+    ("[4, 7, 9] * p", "並べた数は、「式で使うもの」に「c: 1, 2, 3」", "モデル"),
+])
+def test_near_names_keep_the_meaning(
+    formula: str, words: str, other: str
+) -> None:
+    """
+    つづりが近いだけで値の違う関数 (rmse に mse など) を勧めない
+    """
+    message = first_fault(NAMES, used_everywhere(formula))
+    assert words in message and other not in message
 
 
 @pytest.mark.parametrize(("line", "words"), [

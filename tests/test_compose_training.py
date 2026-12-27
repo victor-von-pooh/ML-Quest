@@ -158,7 +158,7 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
 def test_train_uses_all_rows(tmp_path: Path) -> None:
     """
     モデルの無い課題は, 分割したデータセットでも全ての行で答えを決め, 守る条
-    件を破った量を学習の終わりに表示する
+    件を破った量と確認に使う値を, 学習の終わりに端末と記録に出す
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -178,9 +178,10 @@ def test_train_uses_all_rows(tmp_path: Path) -> None:
                           capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     run = next((project / "outputs").glob("*/*/*/train.log")).parent
-    assert "守る条件 北に置く: 最も大きく破った量" in (
-        run / "train.log"
-    ).read_text(encoding="utf-8")
+    for words in ("守る条件 北に置く: 最も大きく破った量",
+                  "確認に使う値 平均の距離: "):
+        assert words in done.stdout
+        assert words in (run / "train.log").read_text(encoding="utf-8")
 
     # 40 店の全てで測った距離が, 記録の値と同じで, 細かく試した最良と並ぶ
     solution = json.loads((run / "solution.json").read_text("utf-8"))

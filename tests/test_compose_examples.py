@@ -3,8 +3,9 @@
 とを確認するテスト
 """
 
+import math
 import re
-from typing import Iterator, Optional
+from typing import Any, Iterator, Optional
 
 import pytest
 
@@ -239,6 +240,117 @@ def test_missing_data_is_told_once() -> None:
     told = [fault.message for fault in faults if "image" in fault.message]
     assert len(told) == 1
     assert "ありません。名前の代わりに" in told[0]
+
+
+def value_of(formula: str, **names: Any) -> Any:
+    """
+    式を, Python の計算で値にする関数
+
+    Parameters
+    ----------
+    formula: str
+        式
+    names: Any
+        式で使う名前の値
+
+    Returns
+    ----------
+    value: Any
+        値
+    """
+    value = eval(formula.replace("^", "**"), {
+        "sum": sum, "sqrt": math.sqrt, "sin": math.sin, "log": math.log,
+        "pi": math.pi, **names
+    })
+
+    return value
+
+
+@pytest.mark.parametrize(("body", "value"), [
+    ("2 pi", 2 * math.pi), ("2pi", 2 * math.pi), ("3 sqrt(2)", 3 * 2 ** 0.5),
+    ("2 (3 + 1)", 8), ("3 k", 6), ("2 k + 1", 5), ("5 x 10^-3", 0.005),
+    ("1 + 2i", 1 + 2j), ("2i", 2j), ("3 - 4i", 3 - 4j),
+    ("1.2 * 10^-3 m", 0.0012), ("100 / 3 秒", 100 / 3), ("1 / 3 mm", 1 / 3),
+    ("3 + 2 kg", 5), ("5kg", 5), ("9.8 m/s^2", 9.8), ("10 dB", 10),
+    ("5 万", 50000), ("5万円", 50000), ("3 百万", 3000000),
+    ("1,000", 1000), ("10,000", 10000), ("1,000,000", 1000000),
+])
+def test_example_has_the_intended_number(body: str, value: Any) -> None:
+    """
+    勧めた例を写すと, 書いた人の意図と同じ数になる
+    """
+    names, terms = "p: 求める 3\nk: 2\nq: ", "a: k * abs(q) * sum(p^2)"
+    fault, = read_compose(names + body, terms).faults
+    assert fault.example.startswith("q: "), fault.sentence
+    reading = read_compose(names + fault.example.removeprefix("q: "), terms)
+    assert reading.faults == []
+    number = value_of(str(reading.constants["q"]), k=2)
+    assert number == pytest.approx(value)
+
+
+@pytest.mark.parametrize(("body", "bounds"), [
+    ("-5 to 5", [-5, 5]), ("0 - 5", [0, 5]), ("0..5 秒", [0, 5]),
+    ("求める 2, 0..1,000", [0, 1000]), ("求める 2, 0..1000 円", [0, 1000]),
+    ("求める 2, 0-1", [0, 1]),
+])
+def test_example_has_the_intended_range(body: str, bounds: list) -> None:
+    """
+    範囲の直し方の例を写すと, 書いた人の意図と同じ下と上になる
+    """
+    names, terms = "p: 求める 3\nq: ", "a: sum(p^2) * mean(q)"
+    fault, = read_compose(names + body, terms).faults
+    assert fault.example.startswith("q: "), fault.sentence
+    reading = read_compose(names + fault.example.removeprefix("q: "), terms)
+    assert reading.faults == []
+    unknown = reading.unknowns.get("q", {})
+    assert bounds == reading.places.get(
+        "q", [unknown.get("low"), unknown.get("high")]
+    )
+
+
+@pytest.mark.parametrize(("body", "words"), [
+    # 2 つの意味に読めるか, 続きを読めない値には, 値の変わる例を出さない
+    ("50%", "割合なら 0.5、百分率の値のまま使うなら 50"),
+    ("35 度", "「35 * pi / 180」"), ("30°", "「30 * pi / 180」"),
+    ("30deg", "「30 * pi / 180」"), ("1,500", "1500、並べた数なら 1, 500"),
+    ("[1,000, 2,000]", "1,000 は 1000 と"), ("10,000 円", "10,000 は 10000 と"),
+    ("2 c + 1", "「c + 1」を読めません"), ("1/2 k", "「k」を読めません"),
+    ("3 c", "「c」を読めません"), ("5 10^-3", "「10^-3」を読めません"),
+    ("0 か 1 を 3 個", "0 か 1 か、いくつかの中のどれか"),
+    ("5 ± 1", "「± 1」を読めません"), ("5 以上", "「以上」を読めません"),
+    ("2 または 3", "「または 3」を読めません"),
+    ("1 回あたり 5", "「回あたり 5」を読めません"),
+    ("4 x 4 の単位行列", "「x 4 の単位行列」を読めません"),
+])
+def test_unclear_number_has_no_example(body: str, words: str) -> None:
+    """
+    意図を言い切れない値には, 直した行の例を出さず, 選び方を文で伝える
+    """
+    fault = read_compose(
+        f"p: 求める 3\nk: 2\nq: {body}", "a: sum(p^2) * sum(q) * k"
+    ).faults[0]
+    assert words in fault.message and not fault.example, fault.sentence
+
+
+@pytest.mark.parametrize(("row", "value"), [
+    ("利益 (大きいほど良い): sum(p)", -6), ("利益 (最大): sum(p)", -6),
+    ("max: sum(p)", -6), ("利益の最大化: sum(p)", -6),
+    ("大きくする: 2 * sum(p)", -12), ("a (重み 3): sum(p)", 18),
+    ("a: ln(p[0])", math.log(2)), ("a: sum(p) - 1,000", -994),
+    ("a: 2sum(p)", 12), ("a: 2 sum(p) + 3k", 27),
+])
+def test_example_has_the_intended_formula(row: str, value: float) -> None:
+    """
+    小さくする式の例を写すと, 書いた人の意図と同じ値を小さくする
+    """
+    fault, = read_compose("p: 求める 3\nk: 5", f"{row}\nb: k * p").faults[:1]
+    assert fault.example, fault.sentence
+    reading = read_compose("p: 求める 3\nk: 5", fault.example)
+    assert reading.faults == [] or "k " in reading.faults[0].message
+    term, = reading.terms.values()
+    assert term["weight"] * value_of(
+        term["formula"], p=[2, 1, 3], k=5
+    ) == pytest.approx(value)
 
 
 def test_plain_numbers_stay_readable() -> None:

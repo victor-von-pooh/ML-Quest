@@ -432,33 +432,64 @@ def load_weights(network: torch.nn.Module, name: str, place: Path) -> None:
              [str(error)])
 '''
 
-# 守る条件を破った量を表示する関数
-BREACH_PART = '''
+# 守る条件を破った量と, 結果の確認に使う値を表示する関数
+RESULT_PART = '''
 
-def show_breaches(experiment: Experiment) -> None:
+def digits(value: Optional[float]) -> str:
     """
-    守る条件ごとに, 最も大きく破った量を表示する関数
+    表の値を, 表示する文字にする関数
 
-    値が小さくなっても, 条件を破ったままの答えは使えない. 学習の終わりに気
-    付けるように表示する
+    Parameters
+    ----------
+    value: Optional[float]
+        評価の表の値 (計算できなかった値は None)
+
+    Returns
+    ----------
+    text: str
+        4 桁までの数
+    """
+    text = "計算できない" if value is None else f"{value:.4g}"
+
+    return text
+
+
+def show_results(experiment: Experiment, cfg: Any) -> None:
+    """
+    守る条件を破った量と, 結果の確認に使う値を表示する関数
+
+    値が小さくなっても, 条件を破ったままの答えは使えない. 結果の画面を開く前
+    に気付けるように, 端末と記録の両方に出す
 
     Parameters
     ----------
     experiment: Experiment
         学習を終えた実験
+    cfg: Any
+        config
 
     Returns
     ----------
     None
     """
-    rows = [row for item in load_evaluations(experiment.run_dir)
-            if item["name"] == "terms" for row in item["rows"]]
-    for row in rows:
-        if row["worst"] is not None:
-            experiment.logger.info(
-                f"守る条件 {row['name']}: 最も大きく破った量 {row['worst']:.3g} "
-                "(0 に近いほど守れている)"
-            )
+    tables = {item["name"]: item["rows"]
+              for item in load_evaluations(experiment.run_dir)}
+    lines = [
+        f"守る条件 {row['name']}: 最も大きく破った量 {digits(row['worst'])} "
+        "(0 に近いほど守れている)"
+        for row in tables["terms"] if row["kind"] == "満たす"
+    ]
+    for name in cfg.compose.get("measures") or {}:
+        row = tables["measures"][0]
+        known = f"{name}_known"
+        lines.append(
+            f"確認に使う値 {name}: {digits(row[name])} (比べる相手 "
+            f"{digits(row[f'{name}_baseline'])}"
+            + (f"、既知の値 {digits(row[known])})" if known in row else ")")
+        )
+    for line in lines:
+        experiment.logger.info(line)
+        print(line)
 '''
 
 # 学習の流れ
@@ -493,7 +524,7 @@ $read
 
     # 学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)
     train_composition(cfg, experiment$given)
-$breach
+$result
     # 実験だけで見直せるように, 問題の設定${copy_note}のコピー
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
@@ -699,8 +730,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
                  for port in row[part].values())
     special = any("complex" in row for row in own)
     weights = any("weights" in row for row in own)
-    bounded = any(relation_of(parse_formula(item["formula"], reading.models))
-                  for item in reading.terms.values())
+    shown = bool(reading.measures) or bool(split_terms(reading)[1])
+    types = ["Any"] * bool(names or rows or shown) + ["Optional"] * shown
 
     # 頭
     modules = [
@@ -709,11 +740,11 @@ def compose_script(problem: dict, literal: Callable) -> str:
            "dump_spec, validate\n)"] if rows else [])
     ]
     parts = [HEAD.substitute(
-        typing="\nfrom typing import Any" if modules else "",
+        typing=f"\nfrom typing import {', '.join(types)}" if types else "",
         torch="\nimport torch" if modules else "",
         modules="".join(f"{line}\n" for line in modules),
         found="Experiment, load_evaluations, load_project_config, "
-              "start_experiment,\n    write_task" if bounded
+              "start_experiment,\n    write_task" if shown
         else "load_project_config, start_experiment, write_task",
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or ""))
@@ -762,16 +793,16 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
 
     # 学習の流れ
-    if bounded:
-        parts.append(BREACH_PART)
-    parts.append(main_text(rows, names, filled, bounded))
+    if shown:
+        parts.append(RESULT_PART)
+    parts.append(main_text(rows, names, filled, shown))
     script = "".join(parts)
 
     return script
 
 
 def main_text(
-    rows: dict, names: list[str], filled: bool, bounded: bool
+    rows: dict, names: list[str], filled: bool, shown: bool
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -784,8 +815,8 @@ def main_text(
         式が使うデータの名前
     filled: bool
         モデルの形をデータから埋めるか
-    bounded: bool
-        守る条件があるか
+    shown: bool
+        学習の終わりに表示する値 (守る条件か, 結果の確認に使う値) があるか
 
     Returns
     ----------
@@ -828,7 +859,7 @@ def main_text(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
         given=f", {given}" if given else "", hint=hint, task=task,
-        breach="    show_breaches(experiment)\n" if bounded else "",
+        result="    show_results(experiment, cfg)\n" if shown else "",
         copy_note="とモデルの定義" if rows else "", copy=copy
     )
 
@@ -1133,10 +1164,12 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     lines = ["結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残り, 学習・評価の"
              "段階の画面で見られる. どの値にも, 比べる相手 "
              f"({rival}) の値を並べる.", "",
-             "- `terms`: 式ごとの値. 守る条件は, 破った量の 2 乗の平均と, 最も"
-             "大きく破った量 (`worst`). 0 に近いほど守れている. 条件を破ったま"
-             "まの答えは使えないので, 学習の終わりに表示する `worst` を先に確"
-             "かめる"]
+             "- `terms`: 式ごとの値" + (
+                 ". 守る条件は, 破った量の 2 乗の平均と, 最も大きく破った量 ("
+                 "`worst`). 0 に近いほど守れている. 条件を破ったままの答えは使"
+                 "えないので, 学習の終わりに端末に出る「最も大きく破った量」を"
+                 "先に確かめる" if split_terms(reading)[1] else ""
+             )]
     if reading.measures:
         lines.append("- `measures`: 結果の確認に使う値. 既知の値を書いた行は, "
                      "その値 (`_known`) も並ぶ. 課題が解けたかは, まずここを"
@@ -1168,6 +1201,66 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     return lines
 
 
+def split_terms(reading: Reading) -> tuple[list[str], list[str]]:
+    """
+    式の名前を, 小さくする式と守る条件に分ける関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    goals: list[str]
+        小さくする式
+    limits: list[str]
+        守る条件 (=, <=, >= のある式)
+    """
+    limits = [name for name, item in reading.terms.items()
+              if relation_of(parse_formula(item["formula"], reading.models))]
+    goals = [name for name in reading.terms if name not in limits]
+
+    return goals, limits
+
+
+def weight_lines(reading: Reading) -> list[str]:
+    """
+    README の, 式の重みの決め方の行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行. 小さくする式と守る条件のどちらを上げるかを, 学習の終わ
+        りに出る値から選べるように書く
+    """
+    goals, limits = split_terms(reading)
+    if limits:
+        lines = [
+            "- 重み: `terms` の `weight`. 学習の終わりに端末に出る値を見て決め"
+            "る",
+            "  - 「最も大きく破った量」が, 許せる大きさを超えている: その条件"
+            "の重みを 10 倍にする",
+            *(["  - 条件は守れているのに, 確認に使う値が良くない: 小さくする式"
+               "の重みを 10 倍にする. 値が変わらなくなるまで続ける. 条件の重み"
+               "だけを上げると, 条件を守った所で止まる課題がある"]
+              if goals else []),
+            "  - 比べる値がとても小さい条件 (`… >= 0.0003` など) は, 破った量"
+            "も小さいので, 重みを 10 倍や 100 倍にしても守られにくい. 両辺を比"
+            "べる値で割り, `… / 0.0003 >= 1` と書く"
+        ]
+    else:
+        lines = ["- 重み: `terms` の `weight`. 小さくならない式があれば, その重"
+                 "みを 10 倍にする"]
+
+    return lines
+
+
 def change_lines(reading: Reading, rows: dict) -> list[str]:
     """
     README の「直すときに変える所」の行を作る関数
@@ -1186,9 +1279,8 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     """
     lines = ["変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問"
              "題の設定で直して書き出し直す.", "",
-             "- 式と重み: `compose` の `terms` (`formula` と `weight`). 守れない"
-             "条件があれば, その `weight` だけを大きくする. 1 から始め, 上げす"
-             "ぎない (100 を超えると, 条件だけを守った所で止まる課題がある)",
+             "- 式: `compose` の `terms` の `formula`",
+             *weight_lines(reading),
              "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
              "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
              "んど動かないなら大きくする"]
