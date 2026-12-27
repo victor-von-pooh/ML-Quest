@@ -2298,6 +2298,20 @@ POSITIVE_CHECK = '''
         print(reason)
         sys.exit(1)'''
 
+# 回帰と予測で, モデルが 1 件に出す値が 1 つのスクリプトに足す行. 1 つの平均
+# と標準偏差で学ぶので, 目的変数が複数だと学習の最後の評価で止まる
+SINGLE_CHECK = '''
+
+    # 目的変数が複数のデータセットは, 学ぶ前に止める
+    if len(dataset.targets or []) > 1:
+        print(f"データセットの目的変数が {len(dataset.targets)} 個 "
+              f"({', '.join(map(str, dataset.targets))}) あります. この学習の"
+              "プロジェクトがモデルに学ばせる値は 1 個なので, 目的変数を 1 個"
+              "にしてデータセットを書き出し直してください. まとめて予測する"
+              "なら, 問題の設定の段階で答えを変えて, 学習のプロジェクトを"
+              "書き出し直してください")
+        sys.exit(1)'''
+
 # 分類: 交差エントロピーで学び, accuracy を記録
 CLASSIFICATION_STEP = '''
 
@@ -4471,7 +4485,7 @@ def main() -> None:
     if "valid" not in dataset.frames:
         print("データセットに検証用の分割がありません. 最も良いモデルを選ぶ"
               "ために, 検証用の割合を 0 より大きくして書き出してください")
-        sys.exit(1)$positive_check
+        sys.exit(1)$positive_check$single_check
 
     # 学習用と検証用 ($scaling)
     x_train, y_train = dataset.tensors("train")
@@ -5318,6 +5332,8 @@ def training_script(
     position = task == "regression" and active_value(
         problem, f"{PART}.output"
     ) == "position"
+    several = (task != "classification" and not distribution
+               and (stages["model"]["outputs"] or 1) > 1)
     if task == "classification":
         threshold = outcome_threshold(inference["decision"])
         body = positive_code(problem) + Template(
@@ -5381,7 +5397,7 @@ def training_script(
         train_target = "(y_train - center) / scale"
         valid_target = "(y_valid - center) / scale"
         target_scale = '{"center": center, "scale": scale}'
-        if (stages["model"]["outputs"] or 1) > 1 and not distribution:
+        if several:
             # 正解の列が複数なら列ごとに標準化 (推論パッケージには数の並び.
             # 分布の出力の大きさは水準の数で, 正解の列は 1 つ)
             scaling = "目的の値は正解の列ごとに学習用の平均と標準偏差で標準化"
@@ -5415,6 +5431,8 @@ def training_script(
         quantile_check=QUANTILE_CHECK if distribution else "",
         width_check=WIDTH_CHECK if distribution else "",
         positive_check=POSITIVE_CHECK if task == "classification" else "",
+        single_check="" if task == "classification" or several
+        else SINGLE_CHECK,
         step_args=", quantiles" if distribution else "",
         point_line=POINT_LINE if distribution else "",
         point="point" if distribution else "trainer.model",

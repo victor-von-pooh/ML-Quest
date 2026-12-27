@@ -775,7 +775,9 @@ def current_rows(dataset: Dataset, experiment: Experiment) -> tuple:
             for name in answers
         ], axis=1).any(axis=1)
 
-    # 分割の行の順に並べる
+    # 分割の行の順に並べる. 正解の列が 1 つなら, 1〜N 期先の全てで N が 1 の
+    # ときも, 正解の値と同じ形の 1 列にする (表のままでは, 評価の表を書く
+    # 所で学習が止まる)
     splits, left_out = {}, {}
     for split, rows in parts.items():
         part = values.iloc[rows].reset_index(drop=True)
@@ -783,7 +785,7 @@ def current_rows(dataset: Dataset, experiment: Experiment) -> tuple:
             dataset, part.notna().all(axis=1),
             None if added is None else added.iloc[rows].reset_index(drop=True)
         )
-        splits[split] = part if TARGETS else part[TARGET]
+        splits[split] = part if len(part.columns) > 1 else part.iloc[:, 0]
     found = (splits, left_out)
 
     return found
@@ -1651,6 +1653,9 @@ def baseline_code(
         values = CLASSIFICATION_VALUES
         metric = "accuracy"
     else:
+        # 位置の指標で比べるのは正解の列が 1 つのときだけで, 位置のずれの平均は
+        # MAE と同じ値になる. 差の表は MAE で書く
+        metric = metric if metric in METRIC_EXPRESSIONS else "mae"
         expression, label = METRIC_EXPRESSIONS[metric]
         values = Template(REGRESSION_VALUES).substitute(
             key=metric, expression=expression, label=label
