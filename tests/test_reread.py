@@ -357,6 +357,34 @@ def test_answers_during_reading_are_kept(
     assert stale_reading(joined) == [f"{PART}.time_column"]
 
 
+def test_other_data_is_not_replaced(start: dict, tmp_path: Path) -> None:
+    """
+    読み直している間に別のデータを入れたか, データを外していれば, 前のデータを
+    読み直した結果は重ねない
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    early = attach_data(start, write_table(tmp_path / "sales.csv"))
+    early = answered(early, FORECAST)
+    again = reread_data(early)
+    other = attach_data(early, write_table(tmp_path / "other.csv"))
+    removed = copy.deepcopy(early)
+    removed.pop("data")
+    for now in (other, removed):
+        joined = overlay_data(now, again, keep=True)
+        assert joined == now and joined is not now
+        assert data_changes(now, joined) == []
+
+
 def test_chosen_actions_are_kept(tmp_path: Path) -> None:
     """
     実演の記録を別の歩数で読み直して重ねても, 正解から外した行動と, 使える
@@ -425,6 +453,18 @@ def test_options_follow_the_loader(start: dict, tmp_path: Path) -> None:
     texts = [item["text"] for item in data_changes(early, again)]
     assert texts == ["データの読み方: 表 → 数値の配列",
                      "読み方の設定の「配列の名前」: x → 指定なし"]
+
+    # 答えで選んでいた列が無くなれば伝える. 残っている列は伝えない
+    chosen = answered(early, {"target.column": "x0"})
+    chosen["information"]["known"] = ["x1", "x2", "x3", "x4", "path"]
+    texts = [item["text"] for item in data_changes(
+        chosen, reread_data(chosen)
+    )]
+    assert texts[2:] == [
+        "目的変数に選んでいた「x0」は、データに無くなりました。",
+        "「予測の時点で分かっている列はどれですか」で選んでいた"
+        "「x1」「x2」「x3」など 4 個は、データに無くなりました。",
+    ]
 
     # 材料を答え直せば, 表に戻る
     back = reread_data(answered(again, {"materials": ["table"]}))

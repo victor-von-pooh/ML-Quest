@@ -29,6 +29,9 @@ TIME_COLUMN, MATERIALS, TARGET_KIND = (
     f"{PART}.time_column", f"{PART}.materials", f"{PART}.target.kind"
 )
 
+# 目的変数の列の問いの識別子
+TARGET_COLUMN = f"{PART}.target.column"
+
 # numpy のファイルの, 数値の配列でない読み込みの名前. 数値の配列とどちらで読むか
 # を答えで決める
 NUMPY_LOADERS = ("npy", "pointcloud")
@@ -242,13 +245,19 @@ def overlay_data(problem: dict, attached: dict, keep: bool = False) -> dict:
     Returns
     ----------
     updated: dict
-        重ねた問題の設定
+        重ねた問題の設定 (keep なら, 読み直している間に別のデータを入れたか
+        外していれば, 今の設定のまま)
     """
-    # 読んだ結果でない data の項目 (レシピなど) は今のまま. ファイルの組の
-    # データセットは列を持たない
     problem = upgrade_problem(problem)
     for item in (problem, attached):
         require_single(item, "データの読み込み")
+    if keep and get_value(problem, "data.source") != get_value(
+        attached, "data.source"
+    ):
+        return copy.deepcopy(problem)
+
+    # 読んだ結果でない data の項目 (レシピなど) は今のまま. ファイルの組の
+    # データセットは列を持たない
     values = {key: get_value(attached, f"data.{key}") for key in READING_KEYS}
     columns = get_value(attached, "information.columns")
     if values["loader"] == ITEMS_LOADER or not isinstance(columns, list):
@@ -276,7 +285,8 @@ def data_changes(before: dict, after: dict) -> list[dict]:
     Returns
     ----------
     changes: list[dict]
-        変わった項目の並び (画面に出る順). id (項目の場所), title (問いの題か
+        変わった項目の並び (画面に出る順. 答えで選んでいた列がデータに無く
+        なったことは最後). id (項目の場所), title (問いの題か
         項目の名前), before, after (値. 無ければ None), text (何が変わったか
         の文). データの場所, ファイルの大きさと時刻, 読み直した後に聞かない
         問い, 配列や画像の列は含めない
@@ -305,6 +315,61 @@ def data_changes(before: dict, after: dict) -> list[dict]:
             "id": key, "title": title, "before": copy.deepcopy(old),
             "after": copy.deepcopy(new),
             "text": change_text(key, shown, old, new, labels.get(key, {})),
+        })
+    changes += lost_columns(before, after, titles)
+
+    return changes
+
+
+def lost_columns(
+    before: dict, after: dict, titles: dict[str, str]
+) -> list[dict]:
+    """
+    表から配列のようにデータの読み方が替わって, 答えで選んでいた列がデータに
+    無くなったことを, 画面に出す文と一緒に返す関数
+
+    答えは残るので, 前と後の値は変わらない
+
+    Parameters
+    ----------
+    before: dict
+        読み直す前の問題の設定 (バージョン 2)
+    after: dict
+        読み直した問題の設定 (バージョン 2)
+    titles: dict[str, str]
+        問いの識別子から題
+
+    Returns
+    ----------
+    changes: list[dict]
+        data_changes と同じ形の並び (選んでいた列が全て残れば空)
+    """
+    loader = get_value(before, "data.loader")
+    columns = get_value(after, "information.columns")
+    if loader in (None, get_value(after, "data.loader")) or not isinstance(
+        columns, list
+    ):
+        return []
+    changes = []
+    for question in QUESTIONS:
+        key = question["id"]
+        value = active_value(before, key)
+        if question["kind"] not in ("column", "columns") or not value:
+            continue
+        names = [name for name in (
+            value if isinstance(value, list) else [value]
+        ) if name not in columns]
+        if not names:
+            continue
+        shown = "".join(f"「{name}」" for name in names[:LISTED])
+        if len(names) > LISTED:
+            shown += f"など {len(names)} 個"
+        place = ("目的変数に" if key == TARGET_COLUMN
+                 else f"{quoted(titles[key])}で")
+        changes.append({
+            "id": key, "title": titles[key], "before": copy.deepcopy(value),
+            "after": copy.deepcopy(get_value(after, key)),
+            "text": f"{place}選んでいた{shown}は、データに無くなりました。",
         })
 
     return changes
