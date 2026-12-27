@@ -1,0 +1,374 @@
+# 役割「式で組み立てる」の, 文と, 続きを書く形の既製の言語モデルの突き合わせ.
+# 文の行の列がデータにあるか, 調整の前のモデルの相手がいるか, モデルと正解の渡
+# し方が合うかを確かめる. 画面が書いた行をその場で確かめるので, PyTorch を読
+# まない
+import ast
+from typing import Any, Mapping, Optional
+
+from ml_quest.compose_hints import READY_EXAMPLE
+from ml_quest.compose_lines import TEXT_ENDINGS, Reading
+from ml_quest.compose_shapes import followed
+from ml_quest.formula_syntax import near_names, parse_formula
+
+# 2 つ目に, 正解のトークンの番号を受け取る関数
+LABELED = ("ce", "logp", "pick")
+
+# 文の行の書き方ごとの, 列の使い方の呼び名
+USES = {"prompt": "問い", "answer": "答え", "whole": "文の全体"}
+
+
+def is_nested(value: Any) -> bool:
+    """
+    表のセルの値が, 1 つの文でなく, 発言などの並びかを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        セルの値
+
+    Returns
+    ----------
+    nested: bool
+        並びか辞書か, 発言の並びを文字にしたものなら True
+    """
+    if not isinstance(value, str):
+        return hasattr(value, "__len__")
+
+    # CSV に書いた発言の並びは, [{'role': 'user', ... の形の文字になっている
+    head = "".join(value[:40].split()).replace("'", '"')
+    nested = head.startswith(('[{"role"', '[{"content"', '[{"from"'))
+
+    return nested
+
+
+def is_ready(reading: Reading, name: str) -> bool:
+    """
+    既製のモデルか, その調整の前のモデルかを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    ready: bool
+        既製の言語モデルなら True
+    """
+    ready = "pretrained" in followed(reading, name)
+
+    return ready
+
+
+def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
+    """
+    文の行で使う列ごとの, 使い方を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    uses: dict[str, list[tuple[str, str]]]
+        列の名前から, 使い方 (USES のキー) と文の名前の並び
+    """
+    uses: dict[str, list[tuple[str, str]]] = {}
+    for name, item in reading.sequences.items():
+        for part, column in item.items():
+            use = part if "prompt" in item else "whole"
+            uses.setdefault(column, []).append((use, name))
+
+    return uses
+
+
+def text_faults(
+    reading: Reading, data: Mapping[str, Optional[list]]
+) -> list[tuple[str, str]]:
+    """
+    文の行の, 直す所を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (1 件の中身で学ぶデータなら None)
+
+    Returns
+    ----------
+    faults: list[tuple[str, str]]
+        直す行の名前と, 文
+    """
+    faults = []
+    if reading.sequences and not reading.broken and not any(
+        is_ready(reading, name) for name in reading.models
+    ):
+        faults.append((next(iter(reading.sequences)), (
+            "文を番号の並びにするには、その文を読む既製のモデルが要ります。"
+            f"「{READY_EXAMPLE}」のような行を足してください。"
+        )))
+    for column, uses in text_uses(reading).items():
+        name, kinds = uses[0][1], list(dict.fromkeys(use for use, _ in uses))
+        if column not in data:
+            near = near_names(column, data)
+            faults.append((name, (
+                f"{column} という名前がありません。"
+                + ("近い名前" if near else "使える名前")
+                + f": {'、'.join(near or data) or 'ありません'}。"
+            )))
+        elif data[column] is None:
+            faults.append((name, (
+                "「文」の行で使えるのは、表の列です。1 行に 1 件の文を入れた表 "
+                "(CSV や JSONL) のデータにしてください。"
+            )))
+        elif len(kinds) > 1:
+            faults.append((uses[-1][1], (
+                f"{column} を、{'としても、'.join(USES[kind] for kind in kinds)}"
+                "としても使っています。使い方で番号の付け方が変わるので、デー"
+                "タに同じ中身の列を別の名前で足して、そちらを使ってください。"
+            )))
+
+    # 文の行から決まる名前 (後ろに _mask と _labels を付けたもの) の重なり
+    known = [*reading.places, *reading.constants, *reading.unknowns,
+             *reading.sequences, *reading.models, *reading.outputs,
+             *reading.values, *reading.states]
+    for name in reading.sequences:
+        for text in (name + ending for ending in TEXT_ENDINGS):
+            if text in known:
+                faults.append((name, (
+                    f"{text} は、文 {name} から決まる名前です。同じ名前を付け"
+                    "た行の名前を替えてください。"
+                )))
+
+    return faults
+
+
+def settle_untuned(reading: Reading) -> list[tuple[str, str]]:
+    """
+    調整の前のモデルの行を, ML-Found の書き方に直す関数
+
+    相手が LoRA なら, 同じモデルを LoRA を切って呼ぶ (重みは 1 つで済む).
+    全ての重みを学習するなら, 始めの重みを持つもう 1 つのモデルにする
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (models と networks を直す)
+
+    Returns
+    ----------
+    faults: list[tuple[str, str]]
+        直す行の名前と, 文
+    """
+    faults = []
+    for name, model in reading.models.items():
+        owner = model.get("of")
+        if owner is None:
+            continue
+        leader = reading.models.get(owner)
+        others = [item for item in reading.models if item != name]
+        if leader is None or owner == name:
+            message = (
+                f"{owner} というモデルがありません。モデルの名前: "
+                f"{'、'.join(others) or 'ありません'}。"
+            )
+        elif "pretrained" not in reading.networks[owner]:
+            message = (
+                f"「調整の前」と書けるのは、既製のモデルだけです。{owner} は"
+                "既製のモデルではありません。"
+            )
+        elif leader.get("frozen"):
+            message = (
+                f"{owner} は固定したモデルなので、学習しても変わりません。"
+                f"この行を消して、{owner} をそのまま使ってください。"
+            )
+        else:
+            message = ""
+        if message:
+            faults.append((name, message))
+        elif leader.get("lora"):
+            reading.models[name] = {"of": owner, "lora": False}
+        else:
+            reading.models[name] = {"frozen": True}
+            reading.networks[name] = {"copies": owner}
+
+    return faults
+
+
+def language_message(
+    reading: Reading, tree: ast.expr, data: Mapping[str, Any]
+) -> str:
+    """
+    既製のモデルの呼び方と, 正解の渡し方の直す所を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.expr
+        式の構文木
+    data: Mapping[str, Any]
+        データの名前
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (無ければ空)
+    """
+    text = next((name for name in reading.sequences if name not in data),
+                "qa")
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name, given = node.func.id, node.args
+        first = getattr(given[0], "id", None) if given else None
+        if name in reading.models and is_ready(reading, name):
+            example = f"{name}({text}, {text}_mask)"
+            if first in data:
+                message = (
+                    f"既製のモデル {name} に、列 {first} をそのまま渡していま"
+                    "す。「式で使うもの」に「文」の行を書いて番号の並びにし、"
+                    f"その名前を渡してください (例: {text}: 文 {first}、"
+                    f"{example})。"
+                )
+                return message
+            if len(given) not in (1, 2):
+                message = (
+                    f"既製のモデル {name} に渡すのは、文と、文のある位置の印の "
+                    f"2 つです。{example} のように書いてください。"
+                )
+                return message
+        if name in LABELED and len(given) == 2 and (
+            getattr(given[1], "id", None) in reading.sequences
+        ):
+            wrong = given[1].id
+            message = (
+                f"{name} の 2 つ目は、{wrong} でなく {wrong}_labels にしてくださ"
+                f"い。{wrong} はモデルが読む番号で、{wrong}_labels はその次に来"
+                "る正解の番号です。"
+            )
+            return message
+
+    # 列の中身は文なので, 「文」の行で番号にするまで計算に使えない
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    column = next((column for column in text_uses(reading)
+                   if column in used and column in data), None)
+    if column is None:
+        return ""
+    name = text_uses(reading)[column][0][1]
+    message = (
+        f"{column} の中身は文なので、式で計算できません。番号の並びにした {name} "
+        "を使ってください。"
+    )
+
+    return message
+
+
+def moving_models(reading: Reading, tree: ast.AST) -> list[str]:
+    """
+    式の値を小さくするときに変わる, 既製のモデルの名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.AST
+        式の構文木
+
+    Returns
+    ----------
+    names: list[str]
+        固定していないモデルの名前 (式に出てくる順. 調整の前のモデルと, stop
+        の中だけで呼ぶモデルは変わらないので除く)
+    """
+    found, seen, trees = [], set(), [tree]
+    while trees:
+        node = trees.pop(0)
+        if isinstance(node, ast.Call) and node.func.id == "stop":
+            continue
+        if isinstance(node, ast.Name) and node.id not in seen:
+            seen.add(node.id)
+            if "pretrained" in reading.networks.get(node.id, {}) and (
+                not reading.models[node.id].get("frozen")
+            ):
+                found.append(node.id)
+            elif node.id in reading.values:
+                # 途中の量は, その式の中で呼ぶモデルをたどる
+                trees.append(parse_formula(
+                    str(reading.values[node.id]), reading.models, True
+                ))
+        trees.extend(ast.iter_child_nodes(node))
+
+    return found
+
+
+def moving_note(reading: Reading, tree: ast.expr) -> str:
+    """
+    2 つの既製のモデルを比べる式で, 両方が学習で変わることを伝える文を返す関
+    数
+
+    手本まで変わると, 両方が同じ意味の無い文を書くようになっても, 違いは小さ
+    くなり, 確認に使う値も良く見える
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.expr
+        小さくするものの式の構文木
+
+    Returns
+    ----------
+    message: str
+        画面の文 (学習で変わる既製のモデルが 1 つ以下なら空)
+    """
+    moving = moving_models(reading, tree)
+    if len(moving) < 2:
+        return ""
+
+    # kl の 1 つ目は手本
+    model = next((
+        first[0] for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and node.func.id == "kl" and node.args
+        and len(first := moving_models(reading, node.args[0])) == 1
+    ), moving[0])
+    place = reading.networks[model]["pretrained"]
+    message = (
+        f"{' と '.join(moving)} の両方が、この式で学習します。手本にするモデル"
+        "まで変わると、どちらも正しい文を書けなくなったときにも、この式の値は"
+        f"良くなります。{model} を手本にするなら、「式で使うもの」の行を"
+        f"「{model}: 既製のモデル {place}, 固定」にしてください。"
+    )
+
+    return message
+
+
+def labels_fixed(reading: Reading, tree: ast.expr) -> str:
+    """
+    正解の渡し間違いを直した式を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.expr
+        式の構文木 (直した構文木に変わる)
+
+    Returns
+    ----------
+    fixed: str
+        正解の番号を渡すように直した式
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and node.func.id in LABELED and (
+            len(node.args) == 2
+            and getattr(node.args[1], "id", None) in reading.sequences
+        ):
+            node.args[1].id += "_labels"
+    fixed = ast.unparse(tree)
+
+    return fixed

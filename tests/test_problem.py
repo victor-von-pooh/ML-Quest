@@ -1265,6 +1265,22 @@ def test_group_time_and_stratified_group() -> None:
     assert all(isinstance(item["grouped"], bool) for item in SPLITS)
 
 
+def test_given_split_column_is_not_a_group() -> None:
+    """
+    列に書いた分け方の列を, 相手をまとめる列との食い違いとして伝えない
+    """
+    problem = example_problem("解約の引き止め")
+    recipe = recipe_from(problem)["recipe"]
+    given = dict(recipe, split={"method": "given", "column": "part"})
+    assert apply_recipe(problem, given)["conflicts"] == []
+
+    # 相手をまとめる列を決めたのに, 相手ごとに分けなければ伝える
+    grouped = answer(problem, "ml.parts.0.group_column", "member_id")
+    found, = apply_recipe(grouped, given)["conflicts"]
+    assert found["id"] == "ml.parts.0.group_column"
+    assert "レシピの分割では なし" in found["message"]
+
+
 def test_split_names_match_ml_eda() -> None:
     """
     受け渡しの分割の名前とファイルの組の書き出しの分割が, ML-EDA のレシピ

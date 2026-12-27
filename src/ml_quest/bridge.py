@@ -145,6 +145,12 @@ COMPOSE_WHOLE_NOTE = (
 COMPOSE_SHAPE_NOTE = (
     "モデルの大きさは、入れたデータの 1 件の形から決めてあります。" + RESIZE_HINT
 )
+COMPOSE_TEXT_NOTE = (
+    "文の列は、文のまま書き出します。モデルが読む番号の並びにするのは、学習の"
+    "コードです。欠けた値があれば、「欠損のある行の削除」の手順で無くしてくださ"
+    "い。分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごと"
+    "にしてあります。無作為に変えると、学習に使った問いで確かめることになります。"
+)
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
     f"{ARRAY_TARGET} にしてください。"
@@ -1113,9 +1119,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     Returns
     ----------
     recipe: dict
-        ML-EDA のレシピ (無作為の分割と, 式で使わない列の削除. モデルの無い
-        課題は分割しない. 正解の配列を使うときだけ目的変数があり, 画像や音声
-        と組にした配列を使うときだけ, それを材料に足す)
+        ML-EDA のレシピ (無作為の分割と, 式で使わない列の削除. 文を番号にする
+        課題は, 問いの列でまとめて分ける. モデルの無い課題は分割しない. 正解
+        の配列を使うときだけ目的変数があり, 画像や音声と組にした配列を使うとき
+        だけ, それを材料に足す)
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
@@ -1123,6 +1130,13 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     split = {"method": "none"} if whole else {
         "method": "random", "valid": VALID_RATIO, "test": TEST_RATIO, "seed": 0
     }
+    if reading.sequences:
+        # 1 つの問いに答えや組がいくつもある表では, 行ごとに分けると, 同じ問い
+        # が学習用と検証用の両方に入る
+        asked = next((item["prompt"] for item in reading.sequences.values()
+                      if "prompt" in item),
+                     next(iter(reading.sequences.values()))["answer"])
+        split.update(method="group", column=data_columns(problem)[asked])
     recipe: dict[str, Any] = {"format_version": 1, "task": "none",
                               "steps": [], "split": split}
     if kind is None:
@@ -1151,12 +1165,13 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             {"op": "filter_rows", "column": item["column"],
              "compare": "notna"} for item in paired if item.get("lacking")
         ]
-    notes.append(COMPOSE_NOTES[kind])
+    notes.append(COMPOSE_TEXT_NOTE if reading.sequences
+                 else COMPOSE_NOTES[kind])
     if movable_shapes(reading):
         notes.append(COMPOSE_SHAPE_NOTE)
     if whole:
         notes.append(COMPOSE_WHOLE_NOTE)
-    elif kind is None:
+    elif kind is None and not reading.sequences:
         notes.append(COMPOSE_SCALE_NOTE)
 
     return recipe
@@ -2495,11 +2510,13 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             f"レシピの過去の値が {smallest} 期前から始まっていますが、決める"
             f"時点で分かるのは {min_lag} 期前からです (漏れになります)"
         ))
-    if group != written:
+    # 列に書いた分け方の列は, 相手をまとめる列ではない
+    gathered = None if method == "given" else written
+    if group != gathered:
         conflicts.append(finding(
             "warning", f"{PART}.group_column",
             f"相手をまとめる列が問題では {group or 'なし'}、レシピの"
-            f"分割では {written or 'なし'} です (どちらかに合わせてください)"
+            f"分割では {gathered or 'なし'} です (どちらかに合わせてください)"
         ))
     if active_value(problem, f"{PART}.split_time_column") and method and (
         method not in TIME_SPLITS

@@ -8987,6 +8987,9 @@ def first_network(config: dict) -> Optional[str]:
     """
     式で組み立てる課題の config から, 初めに書いたモデルの定義の場所を読む関数
 
+    自分で形を決めるモデルがあれば, 既製のモデルより先にする (既製のモデルの定
+    義は, 名前だけなので直す所が無い)
+
     Parameters
     ----------
     config: dict
@@ -8999,8 +9002,11 @@ def first_network(config: dict) -> Optional[str]:
     """
     networks = config.get("networks")
     rows = networks.values() if isinstance(networks, dict) else ()
-    spec = next((row["spec"] for row in rows
-                 if isinstance(row, dict) and row.get("spec")), None)
+    rows = sorted(
+        (row for row in rows if isinstance(row, dict) and row.get("spec")),
+        key=lambda row: "pretrained" in row
+    )
+    spec = rows[0]["spec"] if rows else None
 
     return spec
 

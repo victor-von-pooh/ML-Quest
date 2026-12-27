@@ -291,6 +291,21 @@ DERIVED = ("solution", "scene", "system", "foundation")
 # 文を出す雛形で受ける
 WRITTEN_SHAPES = ("drawing", "program", "graph", "plan")
 
+# 続きを書く形の言語モデル (GPT や Llama の形) の調整として組み立てられる課題
+# の, 部品ごとの値. 文を読んで文を書く課題だけで, 画像や音声も読むものと, 自分
+# で書いた答えに点を付けて学ぶもの (報酬) は入れない
+LANGUAGE_FORMS = {
+    "keeps": ("answers", "work", "solution", "model", "foundation"),
+    "materials": ("text", "code", "table", "model"),
+    "shapes": ("text", *WRITTEN_SHAPES),
+    "clues": ("labels", "human", "teacher", "self"),
+}
+
+# 手がかりから, 学ぶ答えの出どころ (compose_language_drafts の DRAFTS のキー. 2 つ以上
+# の手がかりがあれば, 先のもの)
+LANGUAGE_KINDS = {"human": "preference", "teacher": "distill",
+                  "labels": "answers", "self": "texts"}
+
 # 観測の元になった状態を keeps で受ける雛形と, 状態を求めるのに使えない雛形の
 # derived
 DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
@@ -973,6 +988,62 @@ def exact_templates(answers: dict) -> list[dict]:
                  if is_exact(template, answers)]
 
     return templates
+
+
+def language_kind(answers: dict) -> Optional[str]:
+    """
+    続きを書く形の言語モデルの調整として組み立てられる課題の, 学ぶ答えの出ど
+    ころを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    kind: Optional[str]
+        LANGUAGE_KINDS の値 (LANGUAGE_FORMS のほかの値か, 自分の言葉の答えが
+        あれば None)
+    """
+    for axis, allowed in LANGUAGE_FORMS.items():
+        known = known_values(axis, answers.get(axis))
+        if not known or not set(known) <= set(allowed) or (
+            own_words(axis, answers.get(axis))
+        ):
+            return None
+    if not {"text", "code"} & set(answers["materials"]):
+        return None
+    kind = next(kind for clue, kind in LANGUAGE_KINDS.items()
+                if clue in answers["clues"])
+
+    return kind
+
+
+def tunes_language(answers: dict) -> bool:
+    """
+    続きを書く形の言語モデルの調整を, 先に勧める課題かを返す関数
+
+    正解の文があって, 残したいものが 1 件ごとの答えや生成物なら, 翻訳や要約の
+    雛形で足りるので, 先には勧めない
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    tunes: bool
+        先に勧めるなら True
+    """
+    kind = language_kind(answers)
+    tunes = kind is not None and (
+        kind != "answers"
+        or known_values("keeps", answers["keeps"]) == ["model"]
+    )
+
+    return tunes
 
 
 def answer_names(axis: str, answer: object) -> list[str]:

@@ -15,7 +15,7 @@ from ml_quest.check import (
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.compose_role import (
-    compose_texts, is_composed, read_composed, used_data
+    compose_texts, is_composed, loading_options, read_composed, used_data
 )
 from ml_quest.content_shapes import COMPLEX_DTYPE
 from ml_quest.data import (
@@ -40,7 +40,7 @@ from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
     active_value, applies, closed, content_kind_of, content_version,
     data_location, form_answers, get_value, inline, is_answered,
-    lacking_needs, reading_options, role_name, upgrade_problem, used_value
+    lacking_needs, role_name, upgrade_problem, used_value
 )
 from ml_quest.questions import (
     BASED_METHODS, BY_ID, CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON,
@@ -2481,7 +2481,7 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
         "known": value(problem, "information.known") or [],
         "source": {"source": data_location(problem),
                    "loader": value(problem, "data.loader"),
-                   "options": reading_options(problem)}
+                   "options": loading_options(problem)}
         if value(problem, "data.source") else None,
         "content_kind": content_kind_of(problem),
         "drop": drop_columns(problem),

@@ -58,14 +58,15 @@ def compose_config(reading: Reading) -> dict:
     Returns
     ----------
     config: dict
-        places, constants, unknowns, models, values, loops, terms,
-        measures, best のうち, 書いたもの
+        places, constants, unknowns, sequences, models, values, loops,
+        terms, measures, best のうち, 書いたもの
     """
     config: dict[str, Any] = {
         "places": reading.places,
         "constants": {name: config_formula(item) if isinstance(item, str)
                       else item for name, item in reading.constants.items()},
-        "unknowns": reading.unknowns, "models": reading.models,
+        "unknowns": reading.unknowns, "sequences": reading.sequences,
+        "models": reading.models,
         "values": {name: config_formula(text)
                    for name, text in reading.values.items()},
         "loops": {

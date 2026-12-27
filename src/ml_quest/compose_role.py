@@ -2,12 +2,14 @@
 # ータから式で使える名前を作り, 3 つの欄の直す所と, 要約の文を返す
 import re
 from dataclasses import replace
-from typing import Optional
+from typing import Any, Optional
 
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_PARTS
 from ml_quest.compose_fit import ALIGN_HINT, EMPTY_HINT, SINGLE_HINT
-from ml_quest.compose_lines import FIELDS, Fault, Reading
+from ml_quest.compose_lines import (
+    FIELDS, Fault, Reading, is_language_row
+)
 from ml_quest.compose_names import (
     CONTENT_NAMES, TARGET_NAME, column_names, content_names
 )
@@ -16,7 +18,9 @@ from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import (
     FormulaError, formula_names, parse_formula, relation_of
 )
-from ml_quest.problem import active_value, content_kind_of, get_value
+from ml_quest.problem import (
+    active_value, content_kind_of, get_value, reading_options
+)
 from ml_quest.questions import PART
 
 # 欄の名前から, 問いの識別子
@@ -176,7 +180,8 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     reading = read_composed(problem)
     given = bool(get_value(problem, "data.source"))
     faults = [
-        (COMPOSE_KEYS[fault.field], fault.sentence + name_hint(fault, given))
+        (COMPOSE_KEYS[fault.field], fault.sentence + name_hint(fault, given)
+         + column_hint(fault, data_columns(problem)))
         for fault in reading.faults
         if active_value(problem, COMPOSE_KEYS[fault.field])
     ]
@@ -320,6 +325,86 @@ def name_hint(fault: Fault, given: bool) -> str:
     return hint
 
 
+def column_hint(fault: Fault, columns: dict[str, str]) -> str:
+    """
+    「文」の行に列の名前を表のとおりに書いたときに足す, 式での名前を返す関数
+
+    空白や記号のある列は, 式では別の名前になる. そのまま書いた行は読めないの
+    に, 書き方の説明だけでは, 何を直すのかが分からない
+
+    Parameters
+    ----------
+    fault: Fault
+        直す所
+    columns: dict[str, str]
+        式で使う名前から, 列の名前
+
+    Returns
+    ----------
+    hint: str
+        画面の文 (名前の変わる列を書いていなければ空)
+    """
+    if fault.field != "names" or not is_language_row(fault.text):
+        return ""
+    renamed = [f"「{column}」は {name}" for name, column in columns.items()
+               if name != column and column in fault.text]
+    hint = (
+        f"空白や記号のある列は、式で使う名前で書きます。{'、'.join(renamed)} "
+        "と書いてください。" if renamed else ""
+    )
+
+    return hint
+
+
+def written_columns(problem: dict) -> list[str]:
+    """
+    書いた式で, 文として使う列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    names: list[str]
+        表の列の名前 (式で組み立てない問題と, 「文」の行が無い問題では空)
+    """
+    if not is_composed(problem):
+        return []
+    columns = data_columns(problem)
+    used = [column for item in read_composed(problem).sequences.values()
+            for column in item.values()]
+    names = [columns[name] for name in dict.fromkeys(used) if name in columns]
+
+    return names
+
+
+def loading_options(problem: dict) -> Any:
+    """
+    入れたデータの読み込みの設定に, 文字のまま読む列を足して返す関数
+
+    文として学ぶ列を普通に読むと, 「001」は 1 に, 「None」と書いた答えは欠損
+    になり, 書いてある文字を学べない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    options: Any
+        reading_options の値 (文として学ぶ列があれば, as_written を足した辞書)
+    """
+    options, columns = reading_options(problem), written_columns(problem)
+    if columns:
+        options = {**(options if isinstance(options, dict) else {}),
+                   "as_written": columns}
+
+    return options
+
+
 def used_data(problem: dict, reading: Reading) -> list[str]:
     """
     式とモデルが使う, データの名前を返す関数
@@ -344,6 +429,8 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
              for part in ("inputs", "outputs")
              for port in network.get(part, {}).values()
              for key in ("source", "like")}
+    found |= {column for item in reading.sequences.values()
+              for column in item.values()}
     for text in formula_texts(reading):
         try:
             tree = parse_formula(text, reading.models, mixed=True)

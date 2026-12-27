@@ -11,13 +11,15 @@ import uuid
 import pandas as pd
 import yaml
 
+from ml_quest.compose_language_drafts import DRAFTS, drafted_kind
 from ml_quest.compose_names import names_text
 from ml_quest.form import (
-    AXES, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES, OWN, SHORT,
-    SOLVED_KEEPS, TEMPLATES, derived_values, distance, exact_templates,
-    implied_keeps, is_exact, is_near, matched_values, misfit_text,
-    missing_needs, near_templates, needs_text, role_label, role_rows,
-    shared_label, short_label, uncovered, unused_text
+    AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
+    OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
+    exact_templates, implied_keeps, is_exact, is_near, language_kind,
+    matched_values, misfit_text, missing_needs, near_templates, needs_text,
+    role_label, role_rows, shared_label, short_label, tunes_language,
+    uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -1205,10 +1207,11 @@ def settled_role(problem: dict) -> Optional[str]:
     Returns
     ----------
     role: Optional[str]
-        答えの全てを使う雛形の役割か, 近い雛形も無くて学ばない課題のとき
-        の「合う雛形は無い」 (解か動き方を残す課題では, 式を解く道もあるので
-        除く). 1 つに決まらないか, 雛形を決める部品に自分で答え終えていなけ
-        れば None
+        答えの全てを使う雛形の役割か, 続きを書く形の言語モデルを調整する課
+        題のときの「式で組み立てる」か, 近い雛形も無くて学ばない課題のとき
+        の「合う雛形は無い」 (解か動き方を残す課題では, 式を解く道もあるの
+        で除く). 1 つに決まらないか, 雛形を決める部品に自分で答え終えていな
+        ければ None
     """
     # 役割から補った答えでは決めない. 観測から動作を決める役割だけは, 動き方を
     # 残すと答えたのと同じ扱い (その値を持つ雛形は無いため)
@@ -1220,7 +1223,9 @@ def settled_role(problem: dict) -> Optional[str]:
     ):
         return None
     exact = {item["role"] for item in exact_templates(form_answers(problem))}
-    if values == list(FREE_ROLES):
+    if tunes_language(form_answers(problem)):
+        role = COMPOSE
+    elif values == list(FREE_ROLES):
         # 学ぶ課題と, 式を解いて決められる課題では, 式で組み立てるかを自分で
         # 選ぶ
         unlearned = used_value(problem, f"{PART}.clues") == ["unlearned"]
@@ -1230,6 +1235,37 @@ def settled_role(problem: dict) -> Optional[str]:
         role = exact.pop() if len(exact) == 1 else None
 
     return role
+
+
+def place_draft(problem: dict) -> None:
+    """
+    「式で組み立てる」の 3 つの欄に, 課題に合う式の例を入れる関数
+
+    書いた式は消さない. 入れるのは, 3 つの欄が全て空か, 前に入れた例のままの
+    ときだけ. 合う例が無くなれば, 例のままの欄を空に戻す
+
+    Parameters
+    ----------
+    problem: dict
+        答えを入れた後の問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    fields = {name: get_value(problem, f"{PART}.compose.{name}")
+              for name in ("names", "terms", "measures")}
+    drafted = drafted_kind(fields)
+    if drafted is None and any(map(is_answered, fields.values())):
+        return
+    kind = language_kind(form_answers(problem)) if (
+        get_value(problem, f"{PART}.role") == COMPOSE
+    ) else None
+    if kind == drafted:
+        return
+    for name in fields:
+        set_value(problem, f"{PART}.compose.{name}",
+                  None if kind is None else DRAFTS[kind][name])
 
 
 def settle_form(problem: dict, chosen: bool) -> None:
@@ -3141,6 +3177,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         # 実演をまねる課題になったときだけ (後で空にした答えを, 入れ直さない)
         if not follows_demonstrations(problem):
             fill_demonstrations(updated)
+        place_draft(updated)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
     stale = updated.get("evaluation")

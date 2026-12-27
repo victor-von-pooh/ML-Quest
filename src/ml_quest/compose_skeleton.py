@@ -1,6 +1,7 @@
 # 役割「式で組み立てる」の, 書き出すプロジェクトの中身 (config, 学習のスクリプ
 # ト, README, モデルの定義). 式は config の compose に書き, 学ばせ方は ML-Found
 # が式から決める
+from functools import partial
 import json
 import math
 from pathlib import Path
@@ -12,6 +13,14 @@ from typing import Any, Callable, Optional
 import yaml
 
 from ml_quest.compose import compose_config
+from ml_quest.compose_language_skeleton import (
+    AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, LANGUAGE_BATCH,
+    LANGUAGE_CONFIG, LANGUAGE_EPOCHS, LANGUAGE_LIBRARY, LANGUAGE_SPLIT,
+    LANGUAGE_UPDATES, LORA_LIBRARY, NUMBER_LINES, NUMBER_PART, READY_PART,
+    TEXT_VALUES, TRAINER_LINES, WHOLE_LINES, fixed_names, language_changes,
+    language_rate, language_results, learned_names, merge_lines, ready_names,
+    ready_spec, rename_ready
+)
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, size_text
 from ml_quest.compose_role import (
@@ -26,7 +35,7 @@ from ml_quest.formula_syntax import (
 from ml_quest.handoff import describe
 from ml_quest.names import TASK_NAMES
 from ml_quest.problem import active_value, content_kind_of
-from ml_quest.questions import PART
+from ml_quest.questions import BY_ID, PART
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
 DATA_LIBRARY = "eda"
@@ -146,17 +155,17 @@ $collect
 $values''')
 
 # 分割ごとに取り出す行 (モデルのある課題)
-SPLIT_ROWS = '''\
+SPLIT_ROWS = Template('''\
     if not {"train", "valid"} <= set(dataset.frames):
         stop("データセットに、学習用と検証用の分割がそろっていません。", [
             "データの分析で、検証用の割合を 0 より大きくして書き出してくださ"
             "い。"
         ])
     names = dict(cfg.data.names)
-    tensors = {split: split_values(dataset, split, names)
+    tensors = {split: split_values(dataset, split, names$texts)
                for split in ("train", "valid", "test")
                if split in dataset.frames}
-'''
+''')
 
 # 全ての行を取り出す行 (求める値だけの課題)
 ALL_ROWS = '''\
@@ -303,12 +312,12 @@ def make_networks(cfg: Any$data_argument) -> dict:
         spec = PROJECT_DIR / shape["spec"]
         if not spec.is_file():
             spec.parent.mkdir(parents=True, exist_ok=True)
-            dump_spec(write_spec(shape$tensors), spec)
+            dump_spec($written, spec)
         issues = [issue["message"] for issue in validate(spec)
                   if issue["severity"] == "error"]
         if issues:
             stop(f"{spec} の定義に、直す所があります。", issues)
-        networks[name] = build_model(spec)$after
+        networks[name] = $built$after
 
     return networks
 ''')
@@ -628,7 +637,7 @@ $read
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, $task)
     experiment.logger.info(f"問題: {PROBLEM_NAME}. 作るもの: {PREDICT}")
-$noticed
+$noticed$before
     # 学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)
     train_composition(cfg, experiment$given)
 $result
@@ -663,10 +672,10 @@ scheduler:
 trainer:
   # 学習の長さ ($length)
   epochs: $epochs
-
+$trainer
 # 書いた式. 問題の設定の画面と同じ書き方で直せる. weight は式ごとの重み, known
 # は比べる既知の値
-$compose$sizes$networks$data''')
+$compose$sizes$networks$data$language''')
 
 # 式の値を計算する点の数と, 1 エポックの更新の回数
 SIZES = {
@@ -719,7 +728,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         モデルの名前から, spec (定義の場所), inputs と outputs (名前から
         shape, kind, low, high, cycles, data), width, depth, complex,
         weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
-        コードが, 形を実際のデータの 1 件と同じにする
+        コードが, 形を実際のデータの 1 件と同じにする. 既製のモデルは spec と
+        pretrained だけで, LoRA を切って呼ぶだけのモデルの行は無い
     """
     data = data_shapes(problem)
     shapes = Shapes(reading, data)
@@ -731,8 +741,13 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
                 leader = reading.networks[leader]["copies"]
             rows[name] = {"copies": leader}
             continue
+        if "of" in network:
+            continue
         taken = [other["spec"] for other in rows.values() if "spec" in other]
         row: dict[str, Any] = {"spec": file_name(name, taken)}
+        if "pretrained" in network:
+            rows[name] = {**row, "pretrained": network["pretrained"]}
+            continue
         for part in ("inputs", "outputs"):
             row[part] = {}
             for key, port in network[part].items():
@@ -804,12 +819,15 @@ def compose_libraries(problem: dict) -> list[str]:
     Returns
     ----------
     libraries: list[str]
-        ML-Found の登録簿の名前 (どちらも使わなければ空)
+        ML-Found の登録簿の名前 (どれも使わなければ空)
     """
     reading = read_composed(problem)
     libraries = [name for name, used in (
         (DATA_LIBRARY, used_data(problem, reading)),
-        (MODEL_LIBRARY, reading.networks)
+        (MODEL_LIBRARY, reading.networks),
+        (LANGUAGE_LIBRARY, ready_names(reading)),
+        (LORA_LIBRARY, any(model.get("lora")
+                           for model in reading.models.values()))
     ) if used]
 
     return libraries
@@ -835,7 +853,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     rows, names = network_rows(problem, reading), used_data(problem, reading)
     table = content_kind_of(problem) not in CONTENT_NAMES
     paired = bool(paired_names(problem, names))
-    own = [row for row in rows.values() if "copies" not in row]
+    own = [row for row in rows.values() if "inputs" in row]
+    ready, texts = ready_names(reading), bool(reading.sequences)
     filled = any("data" in port for row in own
                  for part in ("inputs", "outputs")
                  for port in row[part].values())
@@ -848,15 +867,24 @@ def compose_script(problem: dict, literal: Callable) -> str:
     modules = [
         *(["from ml_eda import Dataset, load_dataset"] if names else []),
         *(["from ml_modelcontrol import (\n    build_model, default_spec, "
-           "dump_spec, validate\n)"] if rows else [])
+           f"dump_spec, {'load_spec, ' if ready else ''}validate\n)"] if own
+          else ["from ml_modelcontrol import (\n    build_model, dump_spec, "
+                "load_spec, validate\n)"] if ready
+          else ["from ml_modelcontrol import build_model, dump_spec, validate"]
+          if rows else [])
+    ]
+    found = [
+        *(["Experiment", "load_evaluations"] if shown else []),
+        "load_project_config", *(["save_evaluation"] if texts else []),
+        "start_experiment", "write_task"
     ]
     parts = [HEAD.substitute(
         typing=f"\nfrom typing import {', '.join(types)}" if types else "",
-        torch="\nimport torch" if modules else "",
+        torch=("\nimport torch" if modules else "") + (
+            "\nfrom transformers import AutoTokenizer" if texts else ""
+        ),
         modules="".join(f"{line}\n" for line in modules),
-        found="Experiment, load_evaluations, load_project_config, "
-              "start_experiment,\n    write_task" if shown
-        else "load_project_config, start_experiment, write_task",
+        found="\n    ".join(textwrap.wrap(", ".join(found), 75)),
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or ""))
     )]
@@ -864,15 +892,24 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(DATA_PART.substitute(
             tensors="分割の名前から, 名前を付けたデータ" if rows
             else "名前から, 全ての行のデータ",
-            collect=SPLIT_ROWS if rows else ALL_ROWS,
-            values=COLUMN_VALUES if table else MATERIAL_VALUES if paired
+            collect=ALL_ROWS if not rows else SPLIT_ROWS.substitute(
+                texts=", text_uses(cfg)" if texts else ""
+            ),
+            values=TEXT_VALUES if texts else COLUMN_VALUES if table
+            else MATERIAL_VALUES if paired
             else CONTENT_VALUES
         ))
+    if texts:
+        parts.append(NUMBER_PART)
 
     # モデルの定義と組み立て
     if special:
         parts.append(COMPLEX_PART)
-    if rows:
+    if ready:
+        parts.append(READY_PART.substitute(
+            title=BY_ID[COMPOSE_KEYS["names"]]["title"]
+        ))
+    if own:
         plain = "default_spec(row[\"inputs\"], row[\"outputs\"], **settings)"
         parts.append(WRITER_PART.substitute(
             argument=", tensors: dict" if filled else "",
@@ -897,11 +934,28 @@ def compose_script(problem: dict, literal: Callable) -> str:
             "\n            load_weights(networks[name], name,"
             "\n                         PROJECT_DIR / row[\"weights\"])"
         ) if weights else ""
+        after += WHOLE_LINES if any(
+            not reading.models[name].get("lora")
+            for name in learned_names(reading)
+        ) else ""
+        written = f"write_spec(shape{', tensors' if filled else ''})"
+        written = written if not ready else (
+            "ready_spec(shape[\"pretrained\"], PROJECT_DIR)" + (
+                f"\n                      if \"pretrained\" in shape else "
+                f"{written}" if own else ""
+            )
+        )
         parts.append(MODEL_PART.substitute(
             data_argument=", tensors: dict" if filled else "",
             data_document="\n    tensors: dict\n        分割の名前から, 名前を"
                           "付けたデータ" if filled else "",
-            tensors=", tensors" if filled else "", after=after
+            written=written, after=after,
+            built="build_model(spec)" if not ready else (
+                "build_ready(name, shape[\"pretrained\"], spec)" + (
+                    " if (\n            \"pretrained\" in shape\n        ) "
+                    "else build_model(spec)" if own else ""
+                )
+            )
         ))
 
     # 学習の流れ
@@ -909,15 +963,14 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(SHAPES_PART)
     if shown:
         parts.append(RESULT_PART)
-    parts.append(main_text(rows, names, filled, shown,
-                           bool(reading.measured)))
+    parts.append(main_text(rows, names, filled, shown, reading))
     script = "".join(parts)
 
     return script
 
 
 def main_text(
-    rows: dict, names: list[str], filled: bool, shown: bool, measured: bool
+    rows: dict, names: list[str], filled: bool, shown: bool, reading: Reading
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -932,8 +985,8 @@ def main_text(
         モデルの形をデータから埋めるか
     shown: bool
         学習の終わりに表示する値 (守る条件か, 結果の確認に使う値) があるか
-    measured: bool
-        今のデータの形から決めた大きさがあるか
+    reading: Reading
+        読んだ行
 
     Returns
     ----------
@@ -946,6 +999,18 @@ def main_text(
     if rows:
         read.append(f"    networks = make_networks("
                     f"cfg{', tensors' if filled else ''})")
+    before, result = "", "    show_results(experiment, cfg)\n" * shown
+    if reading.sequences:
+        written = partial(json.dumps, ensure_ascii=False)
+        ready, learned = ready_names(reading), learned_names(reading)
+        read.append(NUMBER_LINES.substitute(ready="networks" if (
+            len(ready) == len(rows)
+        ) else f"{{name: networks[name] for name in {written(ready)}}}"))
+        before = BEFORE_LINES.substitute(learned=written(learned))
+        fixed = fixed_names(reading)
+        if fixed:
+            before += FIXED_LINES.substitute(fixed=written(fixed))
+        result += AFTER_LINES.substitute(fixed="fixed" if fixed else "{}")
     task = "{\"what\": PREDICT or None}" if not names else (
         "{\n        \"what\": PREDICT or None,\n"
         "        \"dataset\": {\n"
@@ -967,9 +1032,9 @@ def main_text(
     )
     # データの形が変わっていれば, 定義を消すだけでは直らないので, 直し方は 1 つ
     # だけを伝える
-    advice = "" if not rows else (
+    advice = "" if not any("inputs" in row for row in rows.values()) else (
         f"\n        errors += changed_shapes(cfg, tensors, True) or [\n{hint}"
-        "        ]" if measured else
+        "        ]" if reading.measured else
         f"\n        errors.append(\n{hint}        )"
     )
     noted = [word for word, used in (("データ", names), ("モデル", rows))
@@ -982,9 +1047,8 @@ def main_text(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
         given=f", {given}" if given else "", advice=advice, task=task,
-        noticed=NOTICE_LINES if measured else "",
-        result=("    show_results(experiment, cfg)\n" if shown else "")
-        + (REPEAT_LINES if measured else ""),
+        noticed=NOTICE_LINES if reading.measured else "", before=before,
+        result=result + (REPEAT_LINES if reading.measured else ""),
         copy_note="とモデルの定義" if rows else "", copy=copy
     )
 
@@ -1044,7 +1108,10 @@ def compose_yaml(title: str, part: Any) -> str:
     return text
 
 
-def epoch_count(rows: Optional[int]) -> int:
+def epoch_count(
+    rows: Optional[int], updates: int = UPDATES, batch: int = BATCH_SIZE,
+    limits: tuple[int, int] = EPOCH_LIMITS
+) -> int:
     """
     データを使う学習の, エポック数を件数から決める関数
 
@@ -1052,15 +1119,21 @@ def epoch_count(rows: Optional[int]) -> int:
     ----------
     rows: Optional[int]
         入れたデータの件数 (分からなければ None)
+    updates: int = UPDATES
+        更新の回数の目安
+    batch: int = BATCH_SIZE
+        1 回の更新に使う件数
+    limits: tuple[int, int] = EPOCH_LIMITS
+        エポック数の下と上
 
     Returns
     ----------
     epochs: int
-        更新の回数が UPDATES ほどになるエポック数
+        更新の回数が updates ほどになるエポック数
     """
-    batches = math.ceil((rows or 1000) * TRAIN_RATIO / BATCH_SIZE)
-    least, most = EPOCH_LIMITS
-    epochs = min(max(math.ceil(UPDATES / batches), least), most)
+    batches = math.ceil((rows or 1000) * TRAIN_RATIO / batch)
+    least, most = limits
+    epochs = min(max(math.ceil(updates / batches), least), most)
 
     return epochs
 
@@ -1100,10 +1173,14 @@ def compose_text(
     large = any(len(port.get("shape", [0, 0])) > 1 for row in rows.values()
                 for part in ("inputs", "outputs")
                 for port in row.get(part, {}).values())
+    ready = bool(ready_names(reading))
     networks = "" if not rows else (
         "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
         "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
-        "直してから\n# 定義を消す\n" + compose_yaml("networks", rows)
+        "直してから\n# 定義を消す\n" + (
+            "# 既製のモデルは, pretrained に書いた名前の重みを読む\n"
+            if ready else ""
+        ) + compose_yaml("networks", rows)
     )
     data = "" if not names else (
         "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
@@ -1115,7 +1192,8 @@ def compose_text(
         ) + "\n"
         + compose_yaml("data", {
             "dataset": COMPOSE_DATASET,
-            **({"batch_size": BATCH_SIZE} if batched else {}),
+            **({"batch_size": LANGUAGE_BATCH if ready else BATCH_SIZE}
+               if batched else {}),
             "names": data_names(problem, names)
         })
         + ("" if not reading.measured else (
@@ -1127,19 +1205,24 @@ def compose_text(
         ))
     )
     updates = UPDATES if rows else SEARCH_UPDATES
+    epochs = updates // STEPS if not batched else epoch_count(
+        count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
+    ) if ready else epoch_count(count)
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
-        device="" if large or active_value(problem, "ml.gpu") else (
+        device="" if large or ready or active_value(problem, "ml.gpu") else (
             "  # 小さな計算は CPU の方が速い (GPU を使うなら cuda か mps)\n"
             "  device: cpu\n"
         ),
-        lr=MODEL_RATE if rows else SEARCH_RATE,
-        epochs=epoch_count(count) if batched else updates // STEPS,
+        lr=language_rate(reading) if ready
+        else MODEL_RATE if rows else SEARCH_RATE, epochs=epochs,
         length="学習用のデータを 1 回使い切るまでが 1 エポック" if batched
         else "更新の回数は epochs × compose.steps",
         compose=compose_yaml("compose", compose_config(reading)),
-        sizes=sizes, networks=networks, data=data
+        sizes=sizes, networks=networks, data=data,
+        trainer=TRAINER_LINES if ready else "",
+        language=LANGUAGE_CONFIG if reading.sequences else ""
     )
 
     return text
@@ -1207,6 +1290,7 @@ def compose_readme(problem: dict) -> str:
 
     lines += ["## 次にすること", "", *step_lines(problem)]
     lines += ["", "## 結果のどこを見るか", "", *result_lines(reading, names)]
+    lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "", *change_lines(reading, rows)]
     text = "\n".join(lines) + "\n"
 
@@ -1247,7 +1331,7 @@ def compose_steps(problem: dict) -> list[dict]:
             f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
             f"ます。{RESIZE_HINT}"
         ) if sizes else ""
-        split = (
+        split = LANGUAGE_SPLIT if reading.sequences else (
             "検証用の分割を必ず作ってください。式は、ここで書き出した値で計算"
             "します。モデルの出力の目標にする値が 0 から大きく離れているなら、"
             "「標準化」の手順を足してください。" if rows else
@@ -1261,7 +1345,8 @@ def compose_steps(problem: dict) -> list[dict]:
                     f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
                     f"せん。{added}{split}{sized}"
         })
-    if any("spec" in row for row in rows.values()):
+    # 既製のモデルだけなら, モデルの段階ですることは無い
+    if any("spec" in row and "pretrained" not in row for row in rows.values()):
         steps.append({"stage": "model", "optional": True,
                       "text": model_step(rows)})
     limits = split_terms(reading)[1]
@@ -1290,14 +1375,17 @@ def model_step(rows: dict[str, dict]) -> str:
     Parameters
     ----------
     rows: dict[str, dict]
-        config の networks (定義を持つモデルが 1 つ以上)
+        config の networks (既製でない, 定義を持つモデルが 1 つ以上)
 
     Returns
     ----------
     text: str
         画面の文
     """
-    own = [row for row in rows.values() if "spec" in row]
+    loaded = "、".join(f"`{row['spec']}`" for row in rows.values()
+                      if "pretrained" in row)
+    own = [row for row in rows.values()
+           if "spec" in row and "pretrained" not in row]
     ready, later = (
         "、".join(f"`{row['spec']}`" for row in own
                  if waits_training(row) == waits)
@@ -1307,6 +1395,8 @@ def model_step(rows: dict[str, dict]) -> str:
     names = "、".join(f"`{Path(row['spec']).stem}`" for row in others)
     waits = waits_training(first)
     text = "".join([
+        f"既製のモデル ({loaded}) は、既製の重みを読んで学習します。"
+        if loaded else "",
         f"何もしなければ、標準の定義 ({ready}) で学習します。定義のファイルが無"
         "ければ、初めて学習するときに自動で書きます。" if ready else "",
         f"標準の定義 ({later}) は、初めて学習するときに自動で書きます。"
@@ -1343,7 +1433,7 @@ def waits_training(row: dict) -> bool:
     """
     waits = "complex" in row or any(
         "data" in port for part in ("inputs", "outputs")
-        for port in row[part].values()
+        for port in row.get(part, {}).values()
     )
 
     return waits
@@ -1455,6 +1545,9 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
         lines.append("- 日本語の名前と, 大文字と小文字だけが違う名前の図は, "
                      "`path_2` や `field_1_0` のように名前を番号に替えて保存"
                      "する. 元の名前は, 図の説明と列の名前に残る")
+    if reading.sequences:
+        lines += language_results(reading)
+        return lines
 
     lines += ["", "結果が良すぎるときは, 守る条件の書き忘れを疑う (例: 腕が 1 歩"
               "で障害物を飛び越えていて, ぶつからないことになっている)."]
@@ -1565,7 +1658,9 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
             " の形). 書き出し直さずに試すなら, `networks` のモデルが受け取る "
             f"`{fixed[0]}` に `cycles: 20` を足し, `models/` の定義を消す"
         ]
-    if rows:
+    if reading.sequences:
+        lines += language_changes(reading)
+    if any("inputs" in row for row in rows.values()):
         lines.append("- モデルの形: `models/` の定義 (場所は `networks` の "
                      "`spec`). 定義を消し, `networks` の `width` と `depth` を"
                      "足すか変えると, 次の学習で定義を書き直す")
@@ -1623,8 +1718,9 @@ def write_models(problem: dict, path: Path) -> list[str]:
 
     学習のスクリプトも, 定義が無ければ同じ形から書く. ここで書くのは, 学習す
     る前にモデルの作成の段階で開けるようにするため. 書かないのは, 同じ場所に
-    定義が既にあるとき (手で直した定義を消さない), 形がデータで決まるとき,
-    複素数の重みのとき, ML-ModelControl が入っていないとき
+    定義が既にあるとき (手で直した定義を消さない. 既製のモデルの名前だけは新
+    しくする), 形がデータで決まるとき, 複素数の重みのとき, ML-ModelControl が
+    入っていないとき
 
     Parameters
     ----------
@@ -1638,16 +1734,22 @@ def write_models(problem: dict, path: Path) -> list[str]:
     written: list[str]
         書いた定義の場所 (プロジェクトのディレクトリから)
     """
+    rows = network_rows(problem, read_composed(problem))
+    written = [row["spec"] for row in rows.values()
+               if "pretrained" in row and (path / row["spec"]).is_file()
+               and rename_ready(path / row["spec"], row["pretrained"], path)]
     try:
         from ml_modelcontrol import default_spec, dump_spec
     except ImportError:
-        return []
-    written = []
-    rows = network_rows(problem, read_composed(problem))
+        return written
     for row in rows.values():
         if "copies" in row or waits_training(row) or (
             (path / row["spec"]).exists()
         ):
+            continue
+        if "pretrained" in row:
+            dump_spec(ready_spec(row["pretrained"], path), path / row["spec"])
+            written.append(row["spec"])
             continue
         settings = {key: row[key] for key in ("width", "depth") if key in row}
         dump_spec(default_spec(row["inputs"], row["outputs"], **settings),

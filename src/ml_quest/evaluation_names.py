@@ -17,6 +17,7 @@ SPLIT_EVALUATIONS = (
     "anomaly_top", "anomaly", "qini_curve", "uplift", "price",
     "demand_levels", "demand", "baseline", "ranking", "search",
     "text_examples", "segment_errors", "column_distance", "items",
+    "written",
 )
 
 # 評価の種類 (分割の付く評価は分割を除いた名前) の画面の名前
@@ -41,6 +42,7 @@ EVALUATION_TITLES = {
     "search": (f"{METRIC_NAMES['recall_at_k']} と "
                f"{METRIC_NAMES['ndcg_at_k']}"),
     "text_examples": "正解の文とモデルが出した文の例",
+    "written": "学習の前と後に、モデルが実際に書いた文",
     "segment_errors": "クラスごとの区間の秒",
     "column_distance": METRIC_NAMES["column_distance"],
     "items": "1 件ごとの誤差",
@@ -266,6 +268,14 @@ EVALUATION_COLUMN_NAMES = {
         "prediction": "モデルが出した文",
         "errors": "誤った文字の数",
         "characters": "正解の文字の数",
+    },
+    # 言語モデルの調整の, 学習に使っていない件に書かせた文 (1 行が 1 件)
+    "written": {
+        "model": "モデル",
+        "prompt": "読ませた文",
+        "target": "正解の文",
+        "prediction": "学習した後に書いた文",
+        "before": "学習する前に書いた文",
     },
     # 時間の区間の部品のクラスごとの秒 (1 行が 1 つのクラス)
     "segment_errors": {
