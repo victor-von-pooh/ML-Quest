@@ -1,25 +1,33 @@
 """
 式を組み立てて学習した実験 (ML-Found の compose) の結果を伝える文
 
-実験が残す 2 つの表 (evaluations/terms.json の式ごとの値と,
-evaluations/measures.json の測る値) を読み, 比べる相手より良くなったかと, 条件を
-守れたかを文にする. 正解の無い課題もあり, 値が悪くても作ったものを使えることが
-あるので, 良し悪しは決めない. 悪くなった値と, 守れていない条件があるかだけを
-呼ぶ側 (ml_quest.verdict) に返す
+実験が残す表 (evaluations/terms.json の式ごとの値と, evaluations/measures.json の
+測る値) を読み, 比べる相手より良くなったかと, 条件を守れたかを文にする. 文は,
+結論, 次にすること, 数の順に並べる. 正解の無い課題もあり, 値が悪くても作ったもの
+を使えることがあるので, 良し悪しは決めない. 悪くなった値と, 守れていない条件があ
+るかだけを呼ぶ側 (ml_quest.verdict) に返す
 
 ファイルは読まない. 評価の表は ml_quest.verdict の EvaluationLike の形で受け取る
 """
 
 import math
+import re
 from typing import Any, NamedTuple, Optional
 
-# 式ごとの値の表と, 測る値の表の名前
+# 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
+# 表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
-COMPOSED_EVALUATIONS = (TERMS_EVALUATION, MEASURES_EVALUATION)
+SEARCH_EVALUATION = "search"
+COMPOSED_EVALUATIONS = (
+    TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION
+)
 
 # 式ごとの値の表の列 (これがそろわない表は, 同じ名前の別の表とみなす)
 TERM_COLUMNS = ("name", "formula", "kind", "value", "value_baseline", "worst")
+
+# 最も大きく破った量の, 比べる値の大きさに対する割合の列 (無い実験もある)
+SHARE_COLUMN = "worst_share"
 
 # 式ごとの値の表の kind の値 (満たす式は条件)
 AIM_KIND = "小さくする"
@@ -29,39 +37,48 @@ CONDITION_KIND = "満たす"
 BASELINE_SUFFIX = "_baseline"
 KNOWN_SUFFIX = "_known"
 
-# モデルを学習する課題の比べる相手の名前 (ML-Found が書く文と同じ). ほかの名前
-# は, 求める値だけの課題の, 無作為に試した中で最も良い解
+# 比べる相手の名前 (ML-Found が書く文と同じ). モデルを学習する課題とデータのある
+# 課題は BEFORE, 求める値だけの課題は TRIED
 BEFORE = "学習する前の状態"
+TRIED = re.compile(r"無作為に ([\d,]+) 回試した中で最も良い解")
 
 # 同じとみなす差の割合と, 届いたとみなす既知の最良の値との差の割合. 計算の丸め
 # で「150 は 150 より悪い」と伝えないため
 SAME_SHARE = 0.001
 REACHED_SHARE = 0.01
 
-# 守れているとみなす破った量 (単精度の計算の丸めの分)
+# 守れているとみなす破った量 (単精度の計算の丸めの分) と, 比べる値の大きさに対す
+# る割合. 割合があれば割合で見る. 需要 850 に 0.00006 足りないのは守れていて, 幅
+# 0.0001 を 0.00006 破ったのは守れていないため
 ROUNDING = 1e-6
+KEPT_SHARE = 0.001
 
-# モデルを学習する課題で, 守れているとみなす破った量 (2 乗の平均) の, 学習する前
-# に全ての条件を破っていた量に対する割合 (1 / MET_PART). モデルの出力は方程式や
-# 端の条件をちょうどには満たさないので, 減ったかで分ける. 条件ごとの学習する前
-# の値と比べないのは, 右辺が 0 の方程式は, 学習する前のほぼ平らな出力でも満た
-# しているため
+# モデルを学習する課題で, 守れているとみなす破った量 (2 乗の平均) の, 学習の前に
+# 全ての条件を破っていた量に対する割合 (1 / MET_PART). モデルの出力は方程式や端
+# の条件をちょうどには満たさないので, 減ったかで分ける. 条件ごとの学習の前の値と
+# 比べないのは, 右辺が 0 の方程式は, 学習の前のほぼ平らな出力でも満たしているた
+# め
 MET_PART = 100
 
 # 文に並べる名前と, 守れていない条件の数の上限
 MAX_SHOWN = 3
 
-# 値の比べた結果
-LOST, WORSE, SAME, BETTER, REACHED, ALONE = (
-    "lost", "worse", "same", "better", "reached", "alone"
+# 値の比べた結果. PLAIN は向きを書いていない値 (比べずに数だけを出す)
+LOST, WORSE, OVER, REACHED, BETTER, SAME, ALONE, PLAIN = (
+    "lost", "worse", "over", "reached", "better", "same", "alone", "plain"
 )
+
+# 結論に並べる順
+TOLD_KINDS = (OVER, REACHED, BETTER, WORSE, SAME, ALONE)
 
 LOST_TITLE = "計算できなかった値があります"
 HELD_TITLE = "条件を守れています"
-LOST_NEXT = "学習率を下げるか、式を確認してください。"
-WORSE_NEXT = (
+USABLE_NEXT = (
     "値が悪くても使えることはあるので、結果の中身も見て決めてください。"
 )
+STILL_NEXT = "学習率か式を確認してください。"
+OVER_NEXT = "書き忘れた条件が無いかを確認してください。"
+UNFAIR_NEXT = "値と結果の中身を見て決めてください。"
 TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます。"
 
 
@@ -73,19 +90,52 @@ class Reading(NamedTuple):
     split: Optional[str]
 
 
-class Told(NamedTuple):
-    # 1 つの値か条件について, 比べた結果と伝える文
+class Rival(NamedTuple):
+    # 比べる相手. name は文の中での呼び名, note は数の前に 1 回だけ出す説明,
+    # learned は学習の前の値と比べるか, searched は勾配を使わずに探した課題か
+    name: str
+    note: str
+    learned: bool
+    searched: bool
+
+
+class Line(NamedTuple):
+    # 1 つの値の, 比べた結果と, 数を並べた文の一部
     kind: str
+    name: str
     text: str
 
 
 class Breach(NamedTuple):
     # 条件を破った量. value と base は学習した後と比べる相手の 2 乗の平均,
-    # worst は最も大きい所
+    # worst は最も大きい量, met は計算の丸めの分とみなせるか, gap は破った量の
+    # 呼び方
     name: str
     value: float
     base: float
     worst: float
+    met: bool
+    gap: str
+
+
+class Checked(NamedTuple):
+    # 条件を見た結果. lost は破った量が数にならなかった名前, broken は守れてい
+    # ない名前, kept は守れている条件の文, numbers は破った量の文
+    lost: list[str]
+    broken: list[str]
+    kept: str
+    numbers: list[str]
+
+
+class Found(NamedTuple):
+    # 結論にすること. names は比べた結果から値の名前 (良し悪しを言わない値は
+    # 除く), unfair は比べる相手だけが守れていない条件, traded は片方が良く片方
+    # が悪い式か, still は学習で何も動かなかったか
+    names: dict[str, list[str]]
+    checked: Checked
+    unfair: list[str]
+    traded: bool
+    still: bool
 
 
 def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
@@ -105,50 +155,31 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     terms = evaluations.get(TERMS_EVALUATION)
     if terms is None or not is_terms(terms):
         return None
-    rival = getattr(terms, "baseline", None) or "比べる相手"
-
-    # 測る値があればそれだけを比べ, 無ければ小さくする式の値を比べる
+    rival = rival_of(terms, evaluations.get(SEARCH_EVALUATION))
     measured = measure_lines(evaluations.get(MEASURES_EVALUATION), rival)
-    aims = measured or [
-        value_line(row["name"], finite_of(row, "value"),
-                   finite_of(row, "value_baseline"), None, False, rival)
-        for row in terms.rows if row["kind"] == AIM_KIND
-    ]
-    kinds = {line.kind for line in aims}
-    broken, kept = condition_lines(terms.rows, rival)
-    lost = LOST in kinds or any(line.kind == LOST for line in broken)
 
-    # 悪い値を注意としない 3 つの場合. 条件を守って既知の最良の値に届いていれば,
-    # ほかの測る値は最良の解での値. 比べる相手だけが条件を破っていれば, 値の良
-    # さは条件を破った分. 小さくする式どうしは, 片方を下げると片方が上がること
-    # がある
-    solved = rival != BEFORE and REACHED in kinds and not broken
-    unfair = [] if broken else rival_breaks(terms.rows, rival)
-    traded = not measured and {WORSE, BETTER} <= kinds
-    worse = WORSE in kinds and not (solved or unfair or traded)
-    title = title_of(kinds, lost, worse, bool(broken), rival)
-
-    # 注意する所から先に並べる
-    order = (LOST, WORSE, REACHED, BETTER, SAME, ALONE)
-    if not worse:
-        order = (LOST, REACHED, BETTER, WORSE, SAME, ALONE)
-    values = [line.text for kind in order for line in aims
-              if line.kind == kind]
-    unmet = shown_conditions(broken)
-    head = [*unmet, *values] if broken and not worse else [*values, *unmet]
-    after = []
-    if lost:
-        after = [LOST_NEXT]
-    elif worse:
-        after = [WORSE_NEXT]
-    elif WORSE in kinds and unfair:
-        after = [f"{rival}は条件{listed(unfair)}を守れていないので、値だけで"
-                 "は比べられません。"]
-    elif traded:
-        after = [TRADE_NEXT]
+    # 向きのある測る値があればそれだけを比べ, 無ければ小さくする式の値を比べる
+    aims = [line for line in measured if line.kind != PLAIN]
+    plain = [line for line in measured if line.kind == PLAIN]
+    traded = not aims
+    if traded:
+        aims = [
+            value_line(row["name"], finite_of(row, "value"),
+                       finite_of(row, "value_baseline"), None, "lower", rival)
+            for row in terms.rows if row["kind"] == AIM_KIND
+        ]
+    found = found_of(terms.rows, aims, traded, rival)
+    lost = bool(found.names.get(LOST) or found.checked.lost)
+    worse = bool(found.names.get(WORSE)) and not found.traded
+    caution = lost or worse or bool(found.checked.broken)
+    text = "".join([
+        *conclusions_of(found, rival), *nexts_of(found, lost, worse, rival),
+        *numbers_of([] if found.still else [*aims, *plain], rival),
+        *found.checked.numbers
+    ])
     reading = Reading(
-        caution=lost or worse or bool(broken), title=title,
-        text="".join([*head, *kept, *after]), split=terms.split
+        caution=caution, title=title_of(found, lost, worse, rival), text=text,
+        split=terms.split
     )
 
     return reading
@@ -211,7 +242,40 @@ def finite_of(row: dict[str, Any], column: str) -> Optional[float]:
     return number
 
 
-def measure_lines(evaluation: Any, rival: str) -> list[Told]:
+def rival_of(terms: Any, search: Any) -> Rival:
+    """
+    比べる相手の, 文の中での呼び名を決める関数
+
+    Parameters
+    ----------
+    terms: Any
+        式ごとの値の表
+    search: Any
+        試した回数の表 (勾配を使わずに探した課題でなければ None)
+
+    Returns
+    ----------
+    rival: Rival
+        比べる相手
+    """
+    name = getattr(terms, "baseline", None) or ""
+    tried = TRIED.fullmatch(name)
+    if name == BEFORE:
+        # 求める値だけの課題もデータがあればここに入るので, 「学習前のモデル」
+        # とは書かない
+        called, note = "学習前", ""
+    elif tried is not None:
+        called = "ランダム探索"
+        note = f"比べる相手は{called} ({tried[1]} 回) の最良解です。"
+    else:
+        called = "比べる相手"
+        note = f"比べる相手は「{name}」です。" if name else ""
+    rival = Rival(called, note, name == BEFORE, search is not None)
+
+    return rival
+
+
+def measure_lines(evaluation: Any, rival: Rival) -> list[Line]:
     """
     測る値の表の値を, 1 つずつ比べる関数
 
@@ -219,12 +283,12 @@ def measure_lines(evaluation: Any, rival: str) -> list[Told]:
     ----------
     evaluation: Any
         測る値の表 (無ければ None)
-    rival: str
-        比べる相手の名前
+    rival: Rival
+        比べる相手
 
     Returns
     ----------
-    lines: list[Told]
+    lines: list[Line]
         比べた結果 (測る値の表が無いか, 形が違えば空)
     """
     if evaluation is None or evaluation.kind != "table" or not (
@@ -240,8 +304,7 @@ def measure_lines(evaluation: Any, rival: str) -> list[Told]:
         value_line(
             name, finite_of(row, name),
             finite_of(row, f"{name}{BASELINE_SUFFIX}"),
-            finite_of(row, f"{name}{KNOWN_SUFFIX}"),
-            better.get(name) == "higher", rival
+            finite_of(row, f"{name}{KNOWN_SUFFIX}"), better.get(name), rival
         ) for name in row if f"{name}{BASELINE_SUFFIX}" in row
     ]
 
@@ -250,8 +313,8 @@ def measure_lines(evaluation: Any, rival: str) -> list[Told]:
 
 def value_line(
     name: str, value: Optional[float], base: Optional[float],
-    known: Optional[float], higher: bool, rival: str
-) -> Told:
+    known: Optional[float], side: Optional[str], rival: Rival
+) -> Line:
     """
     1 つの値を, 比べる相手の値と既知の最良の値に照らす関数
 
@@ -265,53 +328,152 @@ def value_line(
         比べる相手の値
     known: Optional[float]
         既知の最良の値 (無ければ None)
-    higher: bool
-        大きいほど良ければ True
-    rival: str
-        比べる相手の名前
+    side: Optional[str]
+        向き (lower か higher). ほかは向きが分からないので比べない
+    rival: Rival
+        比べる相手
 
     Returns
     ----------
-    line: Told
-        比べた結果と文
+    line: Line
+        比べた結果と, 数を並べた文の一部
     """
     if value is None:
-        return Told(LOST, f"「{name}」は数になりませんでした (nan か無限大)。")
-    head = f"「{name}」は {amount(value)} で、"
-    if known is not None:
-        gap = (value - known) if higher else (known - value)
-        margin = REACHED_SHARE * abs(known or base or 0.0)
-        if gap > margin:
-            return Told(REACHED, f"{head}既知の最良の値 ({amount(known)}) より"
-                                 "良い値です。")
-        if gap >= -margin:
-            return Told(REACHED, f"{head}既知の最良の値 ({amount(known)}) に届"
-                                 "きました。")
-    if base is None:
-        return Told(ALONE, f"「{name}」は {amount(value)} です。{rival}では計算"
-                           "できなかったので、比べていません。")
+        return Line(LOST, name, "")
+    kind = PLAIN
+    if side in ("lower", "higher"):
+        kind = kind_of(value, base, known, side == "higher")
 
-    # 比べる相手との差
-    gain = (value - base) if higher else (base - value)
-    if abs(gain) <= SAME_SHARE * max(abs(value), abs(base)):
-        kind, side = SAME, "とほぼ同じ値です。"
-    elif gain > 0:
-        kind, side = BETTER, "より良い値です。"
-    else:
-        side = "大きい" if higher else "小さい"
-        kind = WORSE
-        side = f"より悪い値です ({side}ほど良い値として比べました)。"
-    rest = "" if known is None else (
-        f"既知の最良の値 ({amount(known)}) には届いていません。"
-    )
-    line = Told(kind, f"{head}{rival} ({amount(base)}) {side}{rest}")
+    # 括弧に入れる, 照らした値
+    notes = [] if base is None else [f"{rival.name}は {amount(base)}"]
+    if known is not None:
+        called = "既知の値" if kind == PLAIN else "既知の最良の値"
+        notes.append(f"{called}は {amount(known)}")
+    if kind == WORSE:
+        notes.append("大きいほど良い値" if side == "higher" else
+                     "小さいほど良い値")
+    text = f"「{name}」が {amount(value)}"
+    if notes:
+        text += f" ({'、'.join(notes)})"
+    line = Line(kind, name, text)
 
     return line
 
 
-def condition_lines(
-    rows: list[dict[str, Any]], rival: str
-) -> tuple[list[Told], list[str]]:
+def kind_of(
+    value: float, base: Optional[float], known: Optional[float], higher: bool
+) -> str:
+    """
+    向きのある値の, 比べた結果を返す関数
+
+    Parameters
+    ----------
+    value: float
+        学習した後の値
+    base: Optional[float]
+        比べる相手の値 (数でなければ None)
+    known: Optional[float]
+        既知の最良の値 (無ければ None)
+    higher: bool
+        大きいほど良ければ True
+
+    Returns
+    ----------
+    kind: str
+        比べた結果
+    """
+    if known is not None:
+        gain = (value - known) if higher else (known - value)
+        margin = REACHED_SHARE * abs(known or base or 0.0)
+        if gain >= -margin:
+            return OVER if gain > margin else REACHED
+    if base is None:
+        kind = ALONE
+    elif is_same(value, base):
+        kind = SAME
+    else:
+        kind = BETTER if (value > base) == higher else WORSE
+
+    return kind
+
+
+def is_same(value: Optional[float], base: Optional[float]) -> bool:
+    """
+    2 つの値がほぼ同じかを返す関数
+
+    Parameters
+    ----------
+    value: Optional[float]
+        値
+    base: Optional[float]
+        比べる値
+
+    Returns
+    ----------
+    same: bool
+        どちらも数で, 差が SAME_SHARE 以下なら True
+    """
+    same = value is not None and base is not None and (
+        abs(value - base) <= SAME_SHARE * max(abs(value), abs(base))
+    )
+
+    return same
+
+
+def found_of(
+    rows: list[dict[str, Any]], aims: list[Line], alone: bool, rival: Rival
+) -> Found:
+    """
+    比べた値と条件から, 結論にすることを選ぶ関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        式ごとの値の表の行
+    aims: list[Line]
+        比べた値
+    alone: bool
+        向きのある測る値が無く, 小さくする式の値を比べたか
+    rival: Rival
+        比べる相手
+
+    Returns
+    ----------
+    found: Found
+        結論にすること
+    """
+    checked = checked_conditions(rows, rival)
+    names: dict[str, list[str]] = {}
+    for line in aims:
+        names.setdefault(line.kind, []).append(line.name)
+
+    # 値を直接求める課題で, 良し悪しを言わない 3 つの場合. 条件を破っていれば,
+    # 値の良さは条件を破った分. 比べる相手だけが条件を破っていても同じ. 条件を
+    # 守って既知の最良の値に届いていれば, ほかの測る値は最良の解での値
+    unfair: list[str] = []
+    muted: tuple[str, ...] = ()
+    if not rival.learned:
+        if checked.broken:
+            muted = TOLD_KINDS
+        elif OVER in names or REACHED in names:
+            muted = (WORSE,)
+        elif WORSE in names:
+            unfair = rival_breaks(rows)
+            muted = TOLD_KINDS if unfair else ()
+    names = {kind: names[kind] for kind in names if kind not in muted}
+
+    # 小さくする式どうしは, 片方を下げると片方が上がることがある
+    traded = alone and WORSE in names and BETTER in names
+    still = rival.learned and set(names) == {SAME} and all(
+        is_same(finite_of(row, "value"), finite_of(row, "value_baseline"))
+        for row in rows
+    )
+    result = Found(names, checked, unfair, traded, still)
+
+    return result
+
+
+def checked_conditions(rows: list[dict[str, Any]], rival: Rival) -> Checked:
     """
     満たす式を, 守れていないものと守れているものに分ける関数
 
@@ -319,70 +481,142 @@ def condition_lines(
     ----------
     rows: list[dict[str, Any]]
         式ごとの値の表の行
-    rival: str
-        比べる相手の名前
+    rival: Rival
+        比べる相手
 
     Returns
     ----------
-    broken: list[Told]
-        守れていない条件の文
-    kept: list[str]
-        ほかの条件をまとめた文 (無ければ空)
+    checked: Checked
+        条件を見た結果
     """
-    broken, breaches = [], []
+    lost, breaches = [], []
     for row in rows:
         if row["kind"] != CONDITION_KIND:
             continue
-        value, worst = finite_of(row, "value"), finite_of(row, "worst")
-        if value is None or worst is None:
-            broken.append(Told(LOST, f"条件「{row['name']}」を破った量は、数に"
-                                     "なりませんでした (nan か無限大)。"))
-            continue
-        breaches.append(Breach(
-            row["name"], value, finite_of(row, "value_baseline") or 0.0, worst
-        ))
-    exact = [breach.name for breach in breaches if breach.worst <= ROUNDING]
-    if rival == BEFORE and len(exact) < len(breaches):
-        told, kept = learned_conditions(breaches, rival)
-        broken += told
-    else:
-        broken += [
-            Told(WORSE, broken_text(breach)) for breach in breaches
-            if breach.worst > ROUNDING
-        ]
-        kept = [f"条件{listed(exact)}は守れています。"] if exact else []
+        breach = breach_of(row, rival)
+        if breach is None:
+            lost.append(row["name"])
+        else:
+            breaches.append(breach)
+    broken = [breach for breach in breaches if not breach.met]
+    if broken and rival.learned:
+        return learned_conditions(lost, breaches)
 
-    return broken, kept
+    # 比べる値に対してわずかに破っているものは, 破った量も伝える
+    met = [breach for breach in breaches if breach.met]
+    near = [breach for breach in met if breach.worst > ROUNDING]
+    kept = f"条件{names_of(met)}は{'ほぼ' if near else ''}守れています。"
+    shown = (broken or near)[:MAX_SHOWN]
+    amounts = "、".join(
+        f"「{breach.name}」が {amount(breach.worst)}" for breach in shown
+    )
+    checked = Checked(
+        lost=lost, broken=[breach.name for breach in broken],
+        kept=kept if met else "",
+        numbers=[f"最大の違反量は{amounts} です。"] if shown else []
+    )
+
+    return checked
 
 
-def rival_breaks(rows: list[dict[str, Any]], rival: str) -> list[str]:
+def breach_of(row: dict[str, Any], rival: Rival) -> Optional[Breach]:
     """
-    比べる相手の解が破っている条件の名前を返す関数
+    式ごとの値の表の満たす式の行から, 破った量を取り出す関数
 
     Parameters
     ----------
-    rows: list[dict[str, Any]]
-        式ごとの値の表の行
-    rival: str
-        比べる相手の名前
+    row: dict[str, Any]
+        行
+    rival: Rival
+        比べる相手
 
     Returns
     ----------
-    names: list[str]
-        条件の名前 (モデルを学習する課題では, 学習する前の状態は条件を破って
-        いるのが普通なので空)
+    breach: Optional[Breach]
+        破った量 (数でなければ None)
     """
-    names = [] if rival == BEFORE else [
-        row["name"] for row in rows if row["kind"] == CONDITION_KIND
-        and (finite_of(row, "value_baseline") or 0.0) > ROUNDING ** 2
-    ]
+    value, worst = finite_of(row, "value"), finite_of(row, "worst")
+    if value is None or worst is None:
+        return None
 
-    return names
+    # 順番や個数を探す課題は, 1,000 個のうち 1 個の違いも破ったことになるので,
+    # 割合も計算の丸めの分だけにする
+    share = finite_of(row, SHARE_COLUMN)
+    if share is None:
+        met = worst <= ROUNDING
+    elif rival.searched:
+        met = min(worst, share) <= ROUNDING
+    else:
+        met = share <= KEPT_SHARE
+
+    # 等式で破った量は残差. 大小の式が混ざるときは, どちらも指す違反量
+    breach = Breach(
+        name=row["name"], value=value,
+        base=finite_of(row, "value_baseline") or 0.0, worst=worst, met=met,
+        gap="違反量" if re.search("[<>]", str(row["formula"])) else "残差"
+    )
+
+    return breach
 
 
-def broken_text(breach: Breach) -> str:
+def learned_conditions(lost: list[str], breaches: list[Breach]) -> Checked:
     """
-    条件を破った量の文を返す関数
+    モデルを学習する課題の条件を, 学習で破った量が減ったかで分ける関数
+
+    Parameters
+    ----------
+    lost: list[str]
+        破った量が数にならなかった条件の名前
+    breaches: list[Breach]
+        条件を破った量
+
+    Returns
+    ----------
+    checked: Checked
+        条件を見た結果
+    """
+    before = sum(breach.base for breach in breaches)
+    after = sum(breach.value for breach in breaches)
+    single = len(breaches) == 1
+    gap = "残差" if {breach.gap for breach in breaches} == {"残差"} else (
+        "違反量"
+    )
+    if after * MET_PART <= before:
+        most = max(breaches, key=lambda breach: breach.worst)
+        total = "" if single else "の合計"
+        return Checked(
+            lost=lost, broken=[],
+            kept=f"条件{names_of(breaches)}はほぼ守れています。",
+            numbers=[f"{gap}の 2 乗平均{total}は {amount(before)} から "
+                     f"{amount(after)} に減り、最大の{gap}は「{most.name}」の "
+                     f"{amount(most.worst)} です。"]
+        )
+
+    # 1 つずつでは割合に収まる条件しか無ければ, 最も大きいもの
+    unmet = [breach for breach in breaches if not breach.met]
+    broken = [breach for breach in unmet if breach.value * MET_PART > before]
+    broken = broken or [max(unmet, key=lambda breach: breach.value)]
+    numbers = [shrink_text(breach) for breach in broken[:MAX_SHOWN]]
+    rest = [breach for breach in breaches if breach not in broken]
+    if rest:
+        most = max(rest, key=lambda breach: breach.worst)
+        numbers.append(f"ほかの条件の最大の{gap}は「{most.name}」の "
+                       f"{amount(most.worst)} です。")
+    numbers.append(
+        f"{'' if single else '全ての条件の合計で、'}2 乗平均が学習前の "
+        f"{MET_PART} 分の 1 以下になることを、守れた目安にしています。"
+    )
+    checked = Checked(
+        lost=lost, broken=[breach.name for breach in broken], kept="",
+        numbers=numbers
+    )
+
+    return checked
+
+
+def shrink_text(breach: Breach) -> str:
+    """
+    守れていない条件を破った量が, 学習でどう変わったかの文を返す関数
 
     Parameters
     ----------
@@ -392,142 +626,235 @@ def broken_text(breach: Breach) -> str:
     Returns
     ----------
     text: str
-        最も大きく破った量の文
+        学習の前と後の 2 乗平均と, 最も大きい量の文
     """
-    text = (f"条件「{breach.name}」を、最も大きい所で {amount(breach.worst)} 破"
-            "っています。")
+    before, after = amount(breach.base), amount(breach.value)
+    if is_same(breach.value, breach.base):
+        change = f"{before} からほとんど変わらず"
+    elif breach.value > breach.base:
+        change = f"{before} から {after} に増え"
+    else:
+        change = f"{before} から {after} までしか減らず"
+    text = (f"「{breach.name}」の{breach.gap}の 2 乗平均は {change}、最大の"
+            f"{breach.gap}は {amount(breach.worst)} です。")
 
     return text
 
 
-def learned_conditions(
-    breaches: list[Breach], rival: str
-) -> tuple[list[Told], list[str]]:
+def rival_breaks(rows: list[dict[str, Any]]) -> list[str]:
     """
-    モデルを学習する課題の条件を, 学習で破った量が減ったかで分ける関数
+    比べる相手の解が破っている条件の名前を返す関数
 
     Parameters
     ----------
-    breaches: list[Breach]
-        条件を破った量
-    rival: str
-        比べる相手の名前 (学習する前の状態)
+    rows: list[dict[str, Any]]
+        式ごとの値の表の行
 
     Returns
     ----------
-    broken: list[Told]
-        守れていない条件の文
-    kept: list[str]
-        ほかの条件をまとめた文
+    names: list[str]
+        条件の名前
     """
-    before = sum(breach.base for breach in breaches)
-    after = sum(breach.value for breach in breaches)
-    if after * MET_PART <= before:
-        most = max(breaches, key=lambda breach: breach.worst)
-        names = listed([breach.name for breach in breaches])
-        total = "合わせて " if len(breaches) > 1 else ""
-        kept = [
-            f"条件{names}を破った量の 2 乗の平均は、{total}{amount(after)} で、"
-            f"{rival} ({amount(before)}) の {MET_PART} 分の 1 以下です。最も大き"
-            f"く破った所は「{most.name}」の {amount(most.worst)} です。"
-        ]
-        return [], kept
-
-    # 1 つずつでは割合に収まる条件しか無ければ, 最も大きいもの
-    left = [breach for breach in breaches if breach.value * MET_PART > before]
-    left = left or [max(breaches, key=lambda breach: breach.value)]
-    broken = []
-    for breach in left:
-        side = "より増えました" if breach.value > breach.base else (
-            f"の {MET_PART} 分の 1 までは減っていません"
-        )
-        broken.append(Told(
-            WORSE, f"{broken_text(breach)}破った量の 2 乗の平均は "
-            f"{amount(breach.value)} で、{rival} ({amount(breach.base)}) "
-            f"{side}。"
-        ))
-    rest = [breach for breach in breaches if breach not in left]
-    most = max(rest, key=lambda breach: breach.worst, default=None)
-    kept = [] if most is None else [
-        f"ほかの条件で最も大きく破った所は「{most.name}」の "
-        f"{amount(most.worst)} です。"
+    names = [
+        row["name"] for row in rows if row["kind"] == CONDITION_KIND
+        and (finite_of(row, "value_baseline") or 0.0) > ROUNDING ** 2
     ]
 
-    return broken, kept
+    return names
 
 
-def shown_conditions(broken: list[Told]) -> list[str]:
+def conclusions_of(found: Found, rival: Rival) -> list[str]:
     """
-    守れていない条件の文を, 上限の数まで並べる関数
+    結論の文を並べる関数
 
     Parameters
     ----------
-    broken: list[Told]
-        守れていない条件の文
+    found: Found
+        結論にすること
+    rival: Rival
+        比べる相手
 
     Returns
     ----------
     texts: list[str]
-        並べる文 (残りは数だけ)
+        文. 数にならなかったもの, 守れていない条件, 値, 守れている条件の順
     """
-    texts = [line.text for line in broken[:MAX_SHOWN]]
-    if len(broken) > MAX_SHOWN:
-        texts.append(
-            f"守れていない条件は、ほかに {len(broken) - MAX_SHOWN} つあります。"
-        )
+    names, checked, texts = found.names, found.checked, []
+    if LOST in names:
+        texts.append(f"{listed(names[LOST])}は数になりませんでした (nan か無限"
+                     "大)。")
+    if checked.lost:
+        texts.append(f"条件{listed(checked.lost)}を破った量は数になりませんで"
+                     "した (nan か無限大)。")
+    if checked.broken:
+        texts.append(f"条件{listed(checked.broken)}が守れていません。")
+    if found.unfair:
+        texts.append(f"{rival.name}の最良解は条件{listed(found.unfair)}を守れ"
+                     "ていないので、値の良し悪しは比べられません。")
+    if found.still:
+        texts.append("学習の前から値がほとんど変わっていません "
+                     f"({listed(names[SAME])})。")
+    else:
+        endings = {
+            OVER: "既知の最良の値を超えました。",
+            REACHED: "既知の最良の値に届きました。",
+            BETTER: f"{rival.name}より良い値です。",
+            WORSE: f"{rival.name}より悪い値です。",
+            SAME: f"{rival.name}とほぼ同じ値です。",
+            ALONE: f"{rival.name}の値を計算できなかったので、比べていません。"
+        }
+        texts += [f"{listed(names[kind])}は{endings[kind]}"
+                  for kind in TOLD_KINDS if kind in names]
+    if checked.kept:
+        texts.append(checked.kept)
 
     return texts
 
 
-def title_of(
-    kinds: set[str], lost: bool, worse: bool, broken: bool, rival: str
-) -> str:
+def nexts_of(
+    found: Found, lost: bool, worse: bool, rival: Rival
+) -> list[str]:
+    """
+    次にすることの文を並べる関数
+
+    Parameters
+    ----------
+    found: Found
+        結論にすること
+    lost: bool
+        数にならなかった値があるか
+    worse: bool
+        注意する悪い値があるか
+    rival: Rival
+        比べる相手
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (することが無ければ空)
+    """
+    broken = found.checked.broken
+    if lost:
+        texts = ["式を確認してください。" if rival.searched else
+                 "学習率を下げるか、式を確認してください。"]
+    elif found.still:
+        texts = [STILL_NEXT]
+    elif broken and rival.learned:
+        texts = ["学習の回数を増やすか、その条件の重みを大きくして、学習し直し"
+                 "てください。"]
+    elif broken:
+        # 値を直接求める課題では, 重みを大きくすると, 条件の境目から動けずに悪
+        # い値で止まることがあるので勧めない
+        again = "試す回数を増やして探し直してください。" if (
+            rival.searched
+        ) else "学習の回数を増やして学習し直してください。"
+        check = "条件どうしが同時に守れるかも" if len(broken) > 1 else (
+            "条件を守れる値があるかも"
+        )
+        texts = [again, f"{check}確認してください。"]
+    elif worse:
+        again = "試す回数を増やして、探し直すこともできます。" if (
+            rival.searched
+        ) else "学習の回数や学習率を変えて、学習し直すこともできます。"
+        texts = [USABLE_NEXT, again]
+    elif OVER in found.names:
+        texts = [OVER_NEXT]
+    elif found.unfair:
+        texts = [UNFAIR_NEXT]
+    else:
+        texts = [TRADE_NEXT] if found.traded else []
+
+    return texts
+
+
+def numbers_of(lines: list[Line], rival: Rival) -> list[str]:
+    """
+    値の数の文を並べる関数
+
+    Parameters
+    ----------
+    lines: list[Line]
+        比べた値と, 向きを書いていない値
+    rival: Rival
+        比べる相手
+
+    Returns
+    ----------
+    texts: list[str]
+        比べる相手の説明と, 数を並べた文 (数が無ければ空)
+    """
+    shown = "、".join(line.text for line in lines if line.kind != LOST)
+    texts = [f"値は{shown} です。"] if shown else []
+    if shown and rival.note:
+        texts.insert(0, rival.note)
+
+    return texts
+
+
+def title_of(found: Found, lost: bool, worse: bool, rival: Rival) -> str:
     """
     結果の見出しを決める関数
 
     Parameters
     ----------
-    kinds: set[str]
-        値の比べた結果
+    found: Found
+        結論にすること
     lost: bool
         数にならなかった値があるか
     worse: bool
         注意する悪い値があるか
-    broken: bool
-        守れていない条件があるか
-    rival: str
-        比べる相手の名前
+    rival: Rival
+        比べる相手
 
     Returns
     ----------
     title: str
         見出し
     """
-    against = "学習の前" if rival == BEFORE else "比べる相手"
+    names, broken = found.names, bool(found.checked.broken)
     if lost:
         title = LOST_TITLE
     elif worse and broken:
-        title = f"{against}より悪い値と、守れていない条件があります"
+        title = f"{rival.name}より悪い値と、守れていない条件があります"
     elif worse:
-        title = f"{against}より悪い値があります"
+        title = f"{rival.name}より悪い値があります"
     elif broken:
         title = "守れていない条件があります"
-    elif REACHED in kinds:
+    elif OVER in names:
+        title = "既知の最良の値を超えました"
+    elif REACHED in names:
         title = "既知の最良の値に届きました"
-    elif {WORSE, BETTER} <= kinds:
-        title = f"{against}より良い値と悪い値があります"
-    elif WORSE in kinds:
-        title = HELD_TITLE
-    elif BETTER in kinds:
-        title = f"{against}より良い値になりました"
-    elif SAME in kinds:
-        title = f"{against}とほぼ同じ値です"
-    elif ALONE in kinds:
-        title = f"{against}とは比べていません"
+    elif found.traded:
+        title = f"{rival.name}より良い値と悪い値があります"
+    elif BETTER in names:
+        title = f"{rival.name}より良い値になりました"
+    elif SAME in names:
+        title = f"{rival.name}とほぼ同じ値です"
+    elif ALONE in names:
+        title = f"{rival.name}とは比べていません"
     else:
         title = HELD_TITLE
 
     return title
+
+
+def names_of(breaches: list[Breach]) -> str:
+    """
+    条件の名前をかぎ括弧で並べる関数
+
+    Parameters
+    ----------
+    breaches: list[Breach]
+        条件を破った量
+
+    Returns
+    ----------
+    text: str
+        並べた名前
+    """
+    text = listed([breach.name for breach in breaches])
+
+    return text
 
 
 def listed(names: list[str]) -> str:
