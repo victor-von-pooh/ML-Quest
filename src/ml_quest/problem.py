@@ -56,6 +56,10 @@ FORM_DETAILS = ("role", "target.kind", "output", "target.source",
 # 出すものの形か手がかりの選んだ値から決まる答えと, その部品の名前
 FORM_PAIRS = {"output": "shapes", "target.source": "clues"}
 
+# 選択肢を今の答えと入れたデータの種類で絞る目印. どれも持たない選択肢は,
+# when の条件だけで決まる (choice_fits)
+CHOICE_MARKS = {"roles", "fits", "inputs"}
+
 # バージョン 1 の場所と, バージョン 2 で移した先 (バージョン 1 の名前でも読み書きできるように)
 LEGACY_KEYS = {
     "ml.predict": f"{PART}.what",
@@ -1007,6 +1011,11 @@ def choice_fits(problem: dict, choice: dict) -> bool:
     if "when" in choice and not applies(problem, choice):
         fits = False
         return fits
+    # 絞る目印の無い選択肢では, 答えとデータの種類を調べない (ほとんどの
+    # 選択肢に目印が無く, 問いを並べるたびに全ての選択肢を見るため)
+    if not CHOICE_MARKS & choice.keys():
+        fits = True
+        return fits
 
     # 答えた項目だけでの比較
     answers = {"role": get_value(problem, f"{PART}.role"),
@@ -1064,11 +1073,14 @@ def input_fits(problem: dict, choice: dict) -> bool:
     fits: bool
         合うか (inputs が無いか, 入れたデータの種類が分からなければ True)
     """
+    # 種類で絞らない選択肢では, 入れたデータの種類を調べない
+    if "inputs" not in choice:
+        fits = True
+        return fits
+
     # データを入れる前と, 種類の決まらない読み込みでは絞らない
     kind = input_kind_of(problem)
-    fits = "inputs" not in choice or kind is None or (
-        kind in choice["inputs"]
-    )
+    fits = kind is None or kind in choice["inputs"]
 
     return fits
 

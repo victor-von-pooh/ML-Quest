@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ml-quest"
-version = "0.1.3"
+version = "0.1.4"
 description = "機械学習をもとにした課題解決のために, 問題を設定するライブラリ"
 readme = "README.md"
 license = "MIT"
