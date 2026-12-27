@@ -7,7 +7,8 @@ from typing import Any, Optional, cast
 from ml_quest.data import MIN_ARRAY_SIZE
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
 from ml_quest.handoff import (
-    ARRAY_MODEL_EXAMPLES, DECODING_EXAMPLES, DENOISE_SECONDS, SEGMENT_SECONDS
+    ARRAY_MODEL_EXAMPLES, DECODING_EXAMPLES, DENOISE_SECONDS,
+    MULTILINGUAL_WRITER, SEGMENT_SECONDS, writer_of
 )
 from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
@@ -1520,6 +1521,37 @@ def output_width(dataset: Dataset, inputs: dict) -> int:
     return width
 
 
+def unwritten_tokens(
+    numbers: list, y_train: torch.Tensor, start: int
+) -> list:
+    """
+    既製のモデルが選ばない番号から, 学習用の正解の文に出てくるものを除く関数
+
+    Whisper は, 話した言葉を書くときに要らない記号 (かっこ, 引用符, 等号など)
+    を選ばない番号に入れている. 除かないと, プログラムや SVG のように記号を
+    含む文を, 正しく学んだモデルでも書けない
+
+    Parameters
+    ----------
+    numbers: list
+        既製のモデルの生成の設定の, 選ばない番号の並び
+    y_train: torch.Tensor
+        学習用の分割の正解 (件数, 2, 並びの長さ). 番号の並びと注意のマスク
+    start: int
+        先頭の始まりの番号の数 (文に入らないので見ない)
+
+    Returns
+    ----------
+    kept: list
+        学習用の正解の文に 1 度も出てこない番号の並び
+    """
+    ids, mask = y_train[:, 0, start:], y_train[:, 1, start:]
+    written = set(ids[mask > 0].unique().tolist())
+    kept = [number for number in numbers if number not in written]
+
+    return kept
+
+
 def suppressed_tokens(model: str, revision: Optional[str]) -> tuple:
     """
     既製のモデルの生成の設定から, 選ばない番号と最初の 1 語でだけ選ばない
@@ -1581,10 +1613,11 @@ def target_state(
         (answer), 正解の文が空白で単語に区切られているか (spaced.
         spaced_texts). autoregressive は, 始まりの番号 (prefix. ML-EDA が
         tokenizer の先頭の番号か, モデルの設定の始まりの番号 start から
-        決めたもの), 終わりの番号 (eos), 選ばない番号 (suppress,
-        begin_suppress), 生成する番号の数 (steps) も. ctc は, 空白の番号
-        (blank), 分割ごとの 1 件ごとに要る出力の刻みの数 (needs. ctc_needs),
-        空の prefix と None の eos も
+        決めたもの), 終わりの番号 (eos), 選ばない番号 (suppress. 学習用の
+        正解に出てくるものは除く. begin_suppress は最初の 1 語だけ), 生成
+        する番号の数 (steps) も. ctc は, 空白の番号 (blank), 分割ごとの
+        1 件ごとに要る出力の刻みの数 (needs. ctc_needs), 空の prefix と
+        None の eos も
 
     Raises
     ----------
@@ -1619,6 +1652,9 @@ def target_state(
         state.update(ctc_state(found, dataset))
     else:
         state.update(generation_state(found, model, revision))
+        state["suppress"] = unwritten_tokens(
+            state["suppress"], y_train, len(state["prefix"])
+        )
 
     # 学習しない相手は, 学習用で最も多い正解の文を常に返すモデル. WER を
     # 参考に足すかも, 同じ学習用の正解の文で決める
@@ -6251,6 +6287,18 @@ def text_data_lines(stages: dict) -> list[str]:
          "言語や課題を受けるモデルなら `language` と `task` も書ける"),
     ]
 
+    # 決まった書き方の文を出すなら, 改行と字下げが残る既製のモデル
+    writer = writer_of(stages)
+    if writer is not None:
+        lines.append(
+            "    - 文を番号にする既製のモデル: 元の文と正解の文の両方の手順の"
+            f" `model` を `{writer}` にする (翻訳のモデルや日本語の T5 は, "
+            "改行と字下げを空白に変えるので向かない). 元の文が日本語なら "
+            f"`{MULTILINGUAL_WRITER}` にし, 並びの長さ `length` を増やす "
+            "(日本語の 1 文字を 3 個の番号に分けるため. 長さを超えた文は後ろ"
+            "が切れる)"
+        )
+
     # 戻し方 ctc の例があれば, 戻し方がモデルで決まることと特徴の抽出の秒
     if (stages["model"]["example"], "ctc") in DECODING_EXAMPLES:
         lines.append(
@@ -6295,7 +6343,9 @@ def text_model_text(stages: dict) -> str:
     text = (f"入力を, {data}と, `decoder_input_ids` (教師の文の番号の"
             "並び) にし, 出力を語彙ごとの logits にしたモデルを組み, "
             "`models/model.yaml` に置く"
-            + (f". 同梱の例 `{example}` から始められる" if example else ""))
+            + (f". 同梱の例 `{example}` から始められる" if example else "")
+            + (". 例の `model_name` は, 正解の文の手順の `model` と同じ名前に"
+               "替える" if writer_of(stages) is not None else ""))
 
     # 戻し方 ctc の例があれば, CTC の頭を持つ既製のモデルの組み方も
     ctc = DECODING_EXAMPLES.get((example, "ctc"))

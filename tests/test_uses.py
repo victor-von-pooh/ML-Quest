@@ -170,7 +170,7 @@ def test_template_part_can_use_own_part() -> None:
     problem = umbrella_problem()
     problem = add_part(problem, "説明文")
     for name, value in zip(("keeps", "materials", "shapes", "clues"),
-                           UNIQUE["文から建物の図面"]):
+                           UNIQUE["文から 3D の形"]):
         problem = answer(problem, f"ml.parts.2.{name}", [value])
     assert link_ids(problem) == {
         "ml.parts.0.uses": False, "ml.parts.1.from": False,
@@ -250,7 +250,7 @@ def last_own_problem() -> dict:
         {"part": "傘", "output": "傘", "column": "傘"}
     ])
     for name, value in zip(("keeps", "materials", "shapes", "clues"),
-                           UNIQUE["文から建物の図面"]):
+                           UNIQUE["文から 3D の形"]):
         problem = answer(problem, f"ml.parts.2.{name}", [value])
     problem = answer(problem, "action.part", "説明文")
     for item in questions(problem):

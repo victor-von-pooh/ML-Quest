@@ -262,6 +262,10 @@ HUMAN_LABELS = {"target.source": ("human",)}
 # 持たない
 DERIVED = ("solution", "scene", "system", "foundation")
 
+# 決まった書き方の文として学ぶ, 出すものの形. どれも文字の並びで表せるので,
+# 文を出す雛形で受ける
+WRITTEN_SHAPES = ("drawing", "program", "graph", "plan")
+
 # 観測の元になった状態を keeps で受ける雛形と, 状態を求めるのに使えない雛形の
 # derived
 DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
@@ -346,9 +350,12 @@ ROWS = (
      "shapes": {"three_d": "shape"},
      "clues": {"labels": "files", "simulation": "process"},
      "answers": {}, "derived": DERIVED_BESIDE_SCENE, "traits": ()},
+    # 図面やプログラムも, 正解の列に SVG やコードの文が入っていれば, 文章と
+    # 同じコードで学べる
     *({"skeleton": "assembly", "role": "predict", "kind": "text",
        "keeps": ("answers", "work"), "materials": (material, "table"),
-       "shapes": {"text": "text"}, "clues": {"labels": "column"},
+       "shapes": dict.fromkeys(("text", *WRITTEN_SHAPES), "text"),
+       "clues": {"labels": "column"},
        "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED, "traits": ()}
       for material in ("text", "wave", "image")),
     {"skeleton": "assembly", "role": "predict", "kind": "segments",

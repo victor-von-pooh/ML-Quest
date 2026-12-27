@@ -17,7 +17,8 @@ from ml_quest.data import (
     EXPORT_FUNCTIONS, array_example_gap, array_input_shape, array_shapes
 )
 from ml_quest.form import (
-    FORM_NAMES, GIVES, OWN, SHARED_NAMES, needs_text, short_label
+    FORM_NAMES, GIVES, OWN, SHARED_NAMES, WRITTEN_SHAPES, known_values,
+    needs_text, short_label
 )
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, DEFAULT_DECODING, assembly_output, method_part
@@ -263,6 +264,18 @@ EXAMPLE_TARGET_STEPS = {
     ],
     "pretrained_audio_segments": [{"op": "segment_frames"}],
 }
+
+# 図面やプログラムのように決まった書き方の文 (form.py の WRITTEN_SHAPES) を
+# 文から出すときに, 勧める同梱の例の代わりにレシピの下書きに書く既製のモデル.
+# 翻訳の Marian の tokenizer は改行を空白に変えるので, プログラムの行と字下げ
+# が消える. BART は改行も記号も元の文のまま戻せる. モデルの定義で文を出す
+# ノードの部品 (AutoModelForSeq2SeqLM) は同じ
+WRITTEN_MODELS = {"pretrained_text_to_text": "facebook/bart-base"}
+
+# 元の文が日本語のときに勧める既製のモデル. 文字を UTF-8 のバイトに分けるので
+# どの言語も読めて, 改行と字下げも残る. 日本語だけで学んだ T5 は, 翻訳の
+# Marian と同じく改行を空白に変える
+MULTILINGUAL_WRITER = "google/byt5-small"
 
 # 学習の監視を loss で行う指標と, config の注記に書く数え方 (文を生成するか
 # 区間に戻してから比で数えるので, バッチの平均で書けず, 毎エポックの生成と
@@ -621,6 +634,32 @@ def assembly_of(problem: dict) -> Optional[dict]:
     }
 
     return assembly
+
+
+def writer_of(stages: dict) -> Optional[str]:
+    """
+    決まった書き方の文 (図面やプログラムなど) を文から出す課題で, 勧める例の
+    モデルの代わりに使う既製のモデルを返す関数
+
+    Parameters
+    ----------
+    stages: dict
+        受け渡し (課題の形の答え form と, 勧める同梱の例 model.example)
+
+    Returns
+    ----------
+    model: Optional[str]
+        WRITTEN_MODELS の既製のモデルの名前 (決まった書き方の文を出さないか,
+        例のモデルのままで改行が残るなら None)
+    """
+    items = (stages.get("form") or {}).get("items", [])
+    shapes = next((item["value"] for item in items
+                   if item["id"] == f"{PART}.shapes"), None)
+    written = set(known_values("shapes", shapes)) & set(WRITTEN_SHAPES)
+    model = (WRITTEN_MODELS.get(stages["model"]["example"] or "")
+             if written else None)
+
+    return model
 
 
 def assembly_data(problem: dict) -> dict:

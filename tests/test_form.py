@@ -45,6 +45,10 @@ PLAIN = [
     ("answers", "image", "dense", "labels", "predict", "mask"),
     ("scene", "image", "three_d", "labels", "predict", "point_cloud"),
     ("work", "text", "text", "labels", "predict", "text"),
+    ("work", "text", "program", "labels", "predict", "text"),
+    ("work", "image", "drawing", "labels", "predict", "text"),
+    ("answers", "image", "graph", "labels", "predict", "text"),
+    ("answers", "text", "plan", "labels", "predict", "text"),
     ("answers", "wave", "located", "labels", "predict", "segments"),
     ("scene", "wave", "series", "labels", "predict", "audio"),
     ("answers", "field", "map", "labels", "predict", "array"),
@@ -69,7 +73,7 @@ UNIQUE = {
     "計算の条件の表から場": ("answers", "table", "map", "simulation"),
     "写真と指示で動くアーム": ("behavior", "image", "motion", "human"),
     "ルートを頂点と辺から解く": ("solution", "graph", "order", "reward"),
-    "文から建物の図面": ("work", "text", "drawing", "teacher"),
+    "文から 3D の形": ("work", "text", "three_d", "teacher"),
 }
 
 

@@ -14,9 +14,9 @@ from ml_quest.data import (
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
     ARRAY_KIND, ARRAY_TARGET, DENOISE_SECONDS, EXAMPLE_ITEM_STEPS,
-    EXAMPLE_TARGET_STEPS, SEGMENT_SECONDS, assembly_of, build_stages,
-    column_model_example, export_split, export_stages, no_ml_message,
-    project_of
+    EXAMPLE_TARGET_STEPS, MULTILINGUAL_WRITER, SEGMENT_SECONDS, assembly_of,
+    build_stages, column_model_example, export_split, export_stages,
+    no_ml_message, project_of, writer_of
 )
 from ml_quest.materials import material_columns, without_material
 from ml_quest.parts import require_single
@@ -455,7 +455,8 @@ def recipe_from(problem: dict) -> dict:
         recipe = demand_recipe(data, notes)
     elif is_text_target(problem):
         recipe = text_recipe(data, stages["model"]["example"],
-                             assembly_of(problem) is not None, notes)
+                             assembly_of(problem) is not None, notes,
+                             writer_of(stages))
     elif is_segments_target(problem):
         recipe = segments_recipe(data, stages["model"]["example"], notes)
     elif is_audio_target(problem):
@@ -728,7 +729,8 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
 
 
 def text_recipe(
-    data: dict, example: Optional[str], drafted: bool, notes: list
+    data: dict, example: Optional[str], drafted: bool, notes: list,
+    writer: Optional[str] = None
 ) -> dict:
     """
     正解が文の問題のレシピの雛形を作る関数
@@ -744,6 +746,9 @@ def text_recipe(
         EXAMPLE_TARGET_STEPS の手順がある場合だけ下書きに入れる)
     notes: list
         通知の文の並び (書き足す)
+    writer: Optional[str] = None
+        勧める例のモデルの代わりに書く, 改行や字下げが残る既製のモデル
+        (writer_of の値. None なら例のモデルのまま)
 
     Returns
     ----------
@@ -775,12 +780,25 @@ def text_recipe(
     recipe["target_steps"] = copy.deepcopy(target_steps)
     if example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
-    model = target_steps[-1]["model"]
+
+    # 改行や字下げが残る既製のモデルに替えるなら, 元の文と正解の文の両方
+    if writer is not None:
+        for name in ("item_steps", "target_steps"):
+            recipe[name][-1]["model"] = writer
+    model = recipe["target_steps"][-1]["model"]
     notes.append(f"正解の文は {model} の tokenizer で番号に"
                  "します。モデルの定義で文を出すノードと同じモデルにして"
                  "ください。tokenizer が言語や課題を受けるモデルなら、"
                  "正解の文の手順に language と task を足せます。"
                  "長い文があれば並びの長さを増やしてください。")
+    if writer is not None:
+        notes.append(f"{writer} は英語で学んだモデルで、改行や字下げも元の"
+                     "まま書けます。元の文が日本語なら、元の文と正解の文の"
+                     f"両方の手順のモデルを {MULTILINGUAL_WRITER} に替えてく"
+                     "ださい。日本語の 1 文字を 3 個に分けて数えるモデルで、"
+                     "並びの長さを超えた文は後ろが切れるので、長さも増やして"
+                     "ください。翻訳のモデルや日本語の T5 は、改行や字下げを"
+                     "空白に変えるので、この課題には向きません。")
 
     return recipe
 
