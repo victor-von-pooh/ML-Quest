@@ -8983,6 +8983,28 @@ def project_place(path: Path, value: Any) -> Optional[str]:
     return place
 
 
+def first_network(config: dict) -> Optional[str]:
+    """
+    式で組み立てる課題の config から, 初めに書いたモデルの定義の場所を読む関数
+
+    Parameters
+    ----------
+    config: dict
+        書き出した config
+
+    Returns
+    ----------
+    spec: Optional[str]
+        config に書いた場所 (モデルの無い課題と, ほかの課題では None)
+    """
+    networks = config.get("networks")
+    rows = networks.values() if isinstance(networks, dict) else ()
+    spec = next((row["spec"] for row in rows
+                 if isinstance(row, dict) and row.get("spec")), None)
+
+    return spec
+
+
 def record_project(
     problem: dict, path: Union[str, Path],
     part: Optional[Union[str, int]] = None
@@ -9007,7 +9029,8 @@ def record_project(
     ----------
     updated: dict
         project (path, dataset, model_spec. どれも絶対パス. モデルの定義を
-        config に書いていなければ model_spec は None) を入れた問題の設定
+        config に書いていなければ model_spec は None. 式で組み立てる課題で
+        は, 初めに書いたモデルの定義) を入れた問題の設定
 
     Raises
     ----------
@@ -9035,7 +9058,9 @@ def record_project(
     record = {
         "path": str(place),
         "dataset": project_place(place, data.get("dataset")),
-        "model_spec": project_place(place, model.get("spec")),
+        "model_spec": project_place(
+            place, model.get("spec") or first_network(loaded)
+        ),
     }
     if is_chained(updated):
         if part is None:
