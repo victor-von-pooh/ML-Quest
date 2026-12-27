@@ -2,9 +2,10 @@
 CI の学習のテストを, 同時に回すジョブに分けるスクリプト
 
 何番目のジョブかと, ジョブの数を渡すと, そのジョブで回すテストのファイルを 1 行
-に 1 つ出す. ファイルの名前の順に, ジョブへ 1 つずつ配る. かかる時間の表は持た
-ない (テストを足すたびに直すことになるため). ファイルごとに分けるのは, module
-の範囲の fixture を何度も作らないようにするため
+に 1 つ出す. 大きいファイルから順に, 合計の大きさが一番小さいジョブへ配る.
+大きさを時間の目安にして, かかる時間の表は持たない (テストを足すたびに直すこと
+になるため). ファイルごとに分けるのは, module の範囲の fixture を何度も作らな
+いようにするため
 """
 from pathlib import Path
 import sys
@@ -46,7 +47,16 @@ def shard_files(index: int, count: int, root: Path = ROOT) -> list[str]:
         for pattern in PATTERNS
         for path in (root / "tests").rglob(pattern)
     })
-    files = found[index::count]
+    shards: list[list[str]] = [[] for _ in range(count)]
+    loads = [0] * count
+    sizes = {name: (root / name).stat().st_size for name in found}
+    for name in sorted(found, key=lambda name: (-sizes[name], name)):
+        lightest = loads.index(min(loads))
+        shards[lightest].append(name)
+
+        # 空のファイルも, 同じジョブに偏らないように 1 と数える
+        loads[lightest] += sizes[name] or 1
+    files = sorted(shards[index])
     if not files:
         raise ValueError(f"{index} 番目のジョブに回すテストが無い")
 
