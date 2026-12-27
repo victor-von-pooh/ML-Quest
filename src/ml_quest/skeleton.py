@@ -1450,7 +1450,7 @@ def gathered_pairs(frame: pd.DataFrame, dataset: Dataset) -> pd.DataFrame:
     return pairs
 
 
-def raw_values(dataset: Dataset) -> Optional[tuple[list, list, int]]:
+def raw_values(dataset: Dataset) -> Optional[tuple[list, list, list]]:
     """
     プロジェクトにコピーした元のデータの, 目的の列の値の種類を返す関数
 
@@ -1461,10 +1461,11 @@ def raw_values(dataset: Dataset) -> Optional[tuple[list, list, int]]:
 
     Returns
     ----------
-    values: Optional[tuple[list, list, int]]
+    values: Optional[tuple[list, list, list]]
         データに書いてある値と, 表を整えた後の値の組の種類 (合計などの集計が
-        無ければ 2 つは同じ) と, 書いてある値の種類の数 (データか列が無いか,
-        読めなければ None)
+        無ければ 2 つは同じ) と, 書いてある値の種類の全て (データか列が無い
+        か, 読めなければ None). 合計などで集計すると, ほかの値の行もある
+        まとまりにしか無い 0 は, 組には出ない
     """
     target = dataset.target
     path = PROJECT_DIR / TARGET_DATA["file"] if TARGET_DATA else None
@@ -1474,24 +1475,23 @@ def raw_values(dataset: Dataset) -> Optional[tuple[list, list, int]]:
         frame = load_data(path, loader=TARGET_DATA["loader"],
                           **TARGET_DATA["options"]).frame
         values = frame[target].dropna().drop_duplicates().tolist()
+
+        # 記録の無い日を埋める手順は, 値が 0 の行を足す
+        if any(spec["op"] == "fill_dates" and covers(spec, target)
+               for spec in dataset.recipe["steps"]):
+            values = list(dict.fromkeys([*values, 0]))
         if is_gathered(dataset):
             pairs = gathered_pairs(frame, dataset).dropna().drop_duplicates()
-            return (pairs["written"].tolist(), pairs["value"].tolist(),
-                    len(values))
+            return pairs["written"].tolist(), pairs["value"].tolist(), values
     except (ImportError, OSError, KeyError, ValueError, TypeError):
         return None
 
-    # 記録の無い日を埋める手順は, 値が 0 の行を足す
-    if any(spec["op"] == "fill_dates" and covers(spec, target)
-           for spec in dataset.recipe["steps"]):
-        values = [*values, 0]
-
-    return values, values, len(set(values))
+    return values, values, values
 
 
 def value_rows(
     dataset: Dataset
-) -> tuple[Optional[list[tuple[str, str, str]]], bool]:
+) -> tuple[Optional[list[tuple[str, str, str]]], bool, list]:
     """
     データに書いてある値ごとに, データセットのどのクラスになったかを返す
     関数
@@ -1508,6 +1508,8 @@ def value_rows(
         並び. 分からなければ None
     many: bool
         値の種類が CLASS_KINDS より多いか
+    kinds: list
+        書いてある値の種類の全て (raw_values. 分からなければ空)
     """
     # 書き方をそろえる手順と, その後の手順
     target, specs = dataset.target, target_specs(dataset)
@@ -1525,7 +1527,7 @@ def value_rows(
     found = [(raw_values(dataset), specs[:head])
              if head or kept is None else (None, [])]
     if kept is not None:
-        found.append(((kept, kept, len(kept)), []))
+        found.append(((kept, kept, kept), []))
     for known, spelling in found:
         if known is None:
             continue
@@ -1545,10 +1547,11 @@ def value_rows(
         # データセットのクラスがそろわなければ, 別の時点のデータなので使わない
         # (学習用の分割に無い値のクラス -1 は, 残っている値からは作れない)
         if set(classes) - {"-1"} <= {label for *_, label in rows}:
-            many = max(known[2], values.nunique()) > CLASS_KINDS
-            return [row for row in rows if row[2] in classes], many
+            many = max(len(known[2]), values.nunique()) > CLASS_KINDS
+            rows = [row for row in rows if row[2] in classes]
+            return rows, many, known[2]
 
-    return None, False
+    return None, False, []
 
 
 def made_rows(dataset: Dataset) -> list[list[tuple[str, str]]]:
@@ -1656,6 +1659,13 @@ def positive_label(
     alone = any(len(groups[name]) == 1 for name in labels)
     named = made_labels(answer, made)
 
+    # 答えの文字のままの値がデータにあり, 条件で付けた値とは書き方が違う (01 と
+    # 1 など) なら, 条件で付けた値としては読まない
+    if value == answer and all(
+        text != answer for pairs in made for text, _ in pairs
+    ):
+        named = set()
+
     # 書いてある値に決めるのは, 条件で付けた値として読んでも同じクラスか, 値の
     # 1 種類ずつがクラスになったか, ほかの値の混ざらないクラスになったとき
     single = not many and all(len(texts) == 1 for texts in groups.values())
@@ -1715,14 +1725,14 @@ def read_positive(
         return FOUND[key]
 
     classes = class_names(dataset.info.get("classes") or [])
-    (rows, many), made = value_rows(dataset), made_rows(dataset)
+    (rows, many, kinds), made = value_rows(dataset), made_rows(dataset)
     label, value, cause = positive_label(POSITIVE_CLASS, rows, made, many)
     if label is not None:
         found = classes.index(label), value, None
     elif made:
         found = None, None, split_reason(dataset, rows, made, many, cause)
     else:
-        found = None, None, changed_reason(dataset, rows, cause)
+        found = None, None, changed_reason(dataset, rows, kinds, cause)
     FOUND[key] = found
 
     return found
@@ -1848,7 +1858,8 @@ def split_reason(
 
 
 def changed_reason(
-    dataset: Dataset, rows: Optional[list[tuple[str, str, str]]], cause: str
+    dataset: Dataset, rows: Optional[list[tuple[str, str, str]]],
+    kinds: list, cause: str
 ) -> str:
     """
     目的変数を条件で分けていないデータセットで, 当たりのクラスを決められない
@@ -1860,6 +1871,8 @@ def changed_reason(
         ML-EDA のデータセット
     rows: Optional[list[tuple[str, str, str]]]
         value_rows の並び
+    kinds: list
+        書いてある値の種類の全て (value_rows)
     cause: str
         決められない理由 (positive_label)
 
@@ -1897,7 +1910,7 @@ def changed_reason(
     tail = ""
     if gathered:
         names.insert(0, f"「{STEP_NAMES['aggregate_rows']}」")
-        fix, tail = gathered_fix(rows)
+        fix, tail = gathered_fix(kinds)
         fixes.insert(0, f"{names[0]}の{fix}")
     missing = (" (プロジェクトに元のデータが無いか, データセットを作ったとき"
                "と中身が違います)" if cause == "lost" else "")
@@ -1918,17 +1931,15 @@ def changed_reason(
     return reason
 
 
-def gathered_fix(
-    rows: Optional[list[tuple[str, str, str]]]
-) -> tuple[str, str]:
+def gathered_fix(kinds: list) -> tuple[str, str]:
     """
     合計などで集計した目的変数を, 答えの行が 1 つでもあるまとまりを当たりに
     できる形にする直し方を返す関数
 
     Parameters
     ----------
-    rows: Optional[list[tuple[str, str, str]]]
-        value_rows の並び
+    kinds: list
+        書いてある値の種類の全て (value_rows)
 
     Returns
     ----------
@@ -1937,26 +1948,32 @@ def gathered_fix(
     tail: str
         データセットを書き出し直した後にすることの文 (無ければ空)
     """
-    # いちばん大きい値なら最大, 0 でないいちばん小さい値なら最小. 0 と, 値が
-    # 分からないときは, どちらとも言えない
-    names = [row[0] for row in rows or []]
+    # いちばん大きい値なら最大, いちばん小さい値なら最小. 0 は, 0 だけの
+    # まとまりのことか, 0 が 1 つでもあるまとまりのことかで直し方が変わる
+    # (文字の列は, 最大と最小で集計できない)
+    names = class_names(kinds)
     value = matched_name(POSITIVE_CLASS, names)
-    how = "最大 (max) か最小 (min) "
-    if value is not None and value != "0":
-        numbers = [float(name) for name in names if number_text(name)]
-        if len(numbers) == len(names) and float(value) == max(numbers):
-            how = "最大 (max) "
-        elif len(numbers) == len(names) and float(value) == min(numbers):
-            how = "最小 (min) "
-        else:
-            # 間の値と, 数でない値は, 当たりの行を 1 にしてから集計する
+    numbers = [float(name) for kind, name in zip(kinds, names)
+               if not isinstance(kind, str) and number_text(name)]
+    if value is not None and len(numbers) == len(names):
+        if value == "0" and min(numbers) == 0:
             return (
-                "前に, 元のデータの目的変数を, 当たりの行は 1, ほかの行は 0 "
-                "の数にし, 集計の仕方を最大 (max) にし"
-            ), (". 問題の設定の当たりのクラスも「1」に直し, 学習のプロジェク"
-                "トを書き出し直してください")
+                "集計の仕方を, 0 だけのまとまりを当たりにするなら最大 (max), "
+                "0 が 1 つでもあるまとまりを当たりにするなら最小 (min) にし"
+            ), ""
+        if float(value) == max(numbers):
+            return "集計の仕方を最大 (max) にし", ""
+        if float(value) == min(numbers):
+            return "集計の仕方を最小 (min) にし", ""
 
-    return f"集計の仕方を{how}にし", ""
+    # 間の値と, 文字の値と, 値が分からないときは, 当たりの行を 1 にしてから
+    # 集計する
+    fix = ("前に, 元のデータの目的変数を, 当たりの行は 1, ほかの行は 0 の数"
+           "にし, 集計の仕方を最大 (max) にし")
+    tail = (". 問題の設定の当たりのクラスも「1」に直し, 学習のプロジェクトを"
+            "書き出し直してください")
+
+    return fix, tail
 
 
 def positive_number(dataset: Dataset) -> Optional[int]:

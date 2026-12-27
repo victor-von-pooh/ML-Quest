@@ -253,6 +253,15 @@ CHOSEN_TITLES: dict[VerdictLevel, str] = {
 # 入れると, 相手が増えたときに文の形が崩れるため)
 HARDEST_NOTE = "比べた相手のうち、最も手強い相手と比べた結果です。"
 
+# 損の差の表で, どの行でもモデルと損得が同じ相手があるときに, モデルの損得の
+# 文の後に足す文. {names} には同じだった相手の名前を「と、」でつないで入れる.
+# 残りの相手を全て上回ったときは, 上回った相手 ({beaten}) を前に並べる (判定
+# が黄になる理由の, 同じだった相手で文を終えるため). REST_NOTE は, 残りの相手
+# が 2 つ以上のときに HARDEST_NOTE の代わりに足す文
+SAME_LINE = "{names}とは、どの{unit}でも{noun}が同じです。"
+BEATEN_LINE = "{beaten}よりは{noun}が{side}なりますが、"
+REST_NOTE = "残りの相手のうち、最も手強い相手と比べた結果です。"
+
 # 判定の表で, 常に同じ値を返す相手でない相手とも比べたときに,
 # HARDEST_NOTE の代わりに足す文. {name} には色を決めた相手の呼び方を
 # 入れる. 比べた相手を並べた文 (CHOSEN_COMPARED) と同じ呼び方にし, どの
@@ -3067,9 +3076,56 @@ def decision_tails(
     return result
 
 
+def rival_name(row: dict[str, Any]) -> str:
+    """
+    損の差の表の行の, 相手の名前を返す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        損の差の表の 1 行
+
+    Returns
+    ----------
+    name: str
+        相手の名前 (無ければ「比べる相手」)
+    """
+    name = text_of(row, "trivial_name") or "比べる相手"
+
+    return name
+
+
+def is_same_row(row: dict[str, Any]) -> bool:
+    """
+    損の差の表の 1 行が, どの行でもモデルと損得の同じ相手かを返す関数
+
+    モデルの答えが「いつも行動する」と同じ行動になったときなど
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        損の差の表の 1 行 (判定できたもの)
+
+    Returns
+    ----------
+    same: bool
+        差が全て 0 か (差の値ごとの数が無ければ, 平均と標準偏差がどちらも
+        0 か)
+    """
+    good, counts = diff_counts_of(row, count_of(row, "rows") or 0)
+    if counts is not None:
+        same = all(value == 0.0 for value, count in counts if count)
+        return same
+    same = (good and finite_of(row, "diff_mean") == 0.0
+            and number_of(row, "diff_sd") == 0.0)
+
+    return same
+
+
 def decision_line(
     row: dict[str, Any], level: VerdictLevel, split: str, rows: int,
-    better: str, value: float, trivial_value: float
+    better: str, value: float, trivial_value: float, same: list[str],
+    beaten: list[str]
 ) -> str:
     """
     損の差の表の 1 行の判定の文を作る関数
@@ -3090,6 +3146,11 @@ def decision_line(
         モデルの答えどおりに行動した損得の合計
     trivial_value: float
         相手の損得の合計
+    same: list[str]
+        どの行でもモデルと損得が同じ相手の名前 (この行の相手がそうなら, 相手の
+        値の文は書かない)
+    beaten: list[str]
+        この行の相手と損得が同じときに文に並べる, 上回った相手の名前
 
     Returns
     ----------
@@ -3097,18 +3158,30 @@ def decision_line(
         「問題の設定で決めた損得で数えると、<数えた所> <N> <数え方>の損は
         <値> でした。」に相手の値の文を続けた文. 緑と赤は相手の値の文の
         後に, 主語を「モデルの答えどおりに行動した方」と書いた比べた
-        結果の文を足し, どちらの損が小さいかを一通りに読めるようにする
+        結果の文を足し, どちらの損が小さいかを一通りに読めるようにする.
+        損得が同じ相手があれば, 相手の値の文の前に SAME_LINE を入れる (上回った
+        相手は BEATEN_LINE でその前に並べる)
     """
     # 数えた所, 数え方, 相手の名前 (無ければ分割の名前, 行, 比べる相手)
     where = text_of(row, "where") or f"{SPLIT_LABELS.get(split, split)}の"
     unit = text_of(row, "unit") or "行"
-    rival = particle_ready(text_of(row, "trivial_name") or "比べる相手")
+    rival = particle_ready(rival_name(row))
     noun, good_side, bad_side = DECISION_WORDS[better]
     count = f"{rows:,} {unit}"
     text = (
         f"問題の設定で決めた損得で数えると、{where} {count}の{noun}は "
         f"{decision_amount(value)} でした。"
     )
+    if beaten:
+        text += BEATEN_LINE.format(
+            beaten=particle_ready("と、".join(beaten)), noun=noun,
+            side=good_side
+        )
+    if same:
+        text += SAME_LINE.format(names=particle_ready("と、".join(same)),
+                                 unit=unit, noun=noun)
+    if is_same_row(row):
+        return text
 
     # 相手の値の文 (黄は差があるとは言えないこと)
     shown = decision_amount(trivial_value)
@@ -3124,7 +3197,8 @@ def decision_line(
 
 
 def judge_decision_row(
-    row: dict[str, Any], split: str
+    row: dict[str, Any], split: str, same: Optional[list[str]] = None,
+    beaten: Optional[list[str]] = None
 ) -> tuple[Verdict, float]:
     """
     損の差の表の 1 行 (1 つの相手) から判定する関数
@@ -3136,13 +3210,18 @@ def judge_decision_row(
         か diff_mean と diff_sd. 任意で trivial_name, unit, where, reason)
     split: str
         使った分割 (test か valid)
+    same: Optional[list[str]] = None
+        文に入れる, どの行でもモデルと損得が同じ相手の名前 (無ければ, この
+        行の相手がそうなら, その名前)
+    beaten: Optional[list[str]] = None
+        文に入れる, 上回った相手の名前 (decision_line)
 
     Returns
     ----------
     result: tuple[Verdict, float]
-        判定 (measure は decision) と, 良い向きの片側の確率 (判定できなければ
-        0). 書く側が判定できない理由 (reason) を書いた行は, 他の列によらず
-        その理由で判定できない
+        判定 (measure は decision) と, 相手の手強さ (大きいほど手強い.
+        rival_strength. 判定できなければ 0). 書く側が判定できない理由
+        (reason) を書いた行は, 他の列によらずその理由で判定できない
     """
     # 書く側が表の前提を満たさないと分かったときの理由
     reason = text_of(row, "reason")
@@ -3174,18 +3253,58 @@ def judge_decision_row(
     level = level_of(good_tail, bad_tail)
     p_value = good_tail if good_side else bad_tail
 
-    # 文と判定
+    # 文と判定 (差の無い相手には, 差が偶然で起きる見込みを言わない)
+    alone = is_same_row(row)
+    if same is None:
+        same = [rival_name(row)] if alone else []
     text = decision_line(
-        row, level, split, rows, better, value, trivial_value
+        row, level, split, rows, better, value, trivial_value, same,
+        beaten or []
     )
     verdict = Verdict(
         level=level, title=TITLES[level], text=text,
-        chance=chance_line(p_value), split=split, rows=rows,
-        p_value=p_value, measure="decision"
+        chance=None if alone else chance_line(p_value), split=split,
+        rows=rows, p_value=p_value, measure="decision"
     )
-    result = (verdict, good_tail)
+    result = (verdict, rival_strength(level, good_tail, bad_tail, alone))
 
     return result
+
+
+def rival_strength(
+    level: VerdictLevel, good_tail: float, bad_tail: float, same: bool
+) -> float:
+    """
+    損の差の表の相手の手強さを返す関数
+
+    良い向きの片側の確率だけでは, 損得が全く同じ相手や 1 行だけ違う相手でも
+    1 になり, モデルがはっきり負けた相手より手強いことになる. 判定の色を先に
+    見て, 同じ色の中を確率で並べる
+
+    Parameters
+    ----------
+    level: VerdictLevel
+        その相手との判定 (good, unclear, bad)
+    good_tail: float
+        良い向きの片側の確率
+    bad_tail: float
+        悪い向きの片側の確率
+    same: bool
+        どの行でもモデルと損得が同じ相手か
+
+    Returns
+    ----------
+    strength: float
+        手強さ. 上回った相手は 0 から 1, 損得が同じ相手は 1, 差があるとは
+        言えない相手は 1 から 2, 下回った相手は 2 から 3
+    """
+    strength = good_tail
+    if level == "bad":
+        strength = 3.0 - bad_tail
+    elif level == "unclear":
+        strength = 1.0 if same else 1.0 + good_tail
+
+    return strength
 
 
 def decision_verdict(rows: list[dict[str, Any]], split: str) -> Verdict:
@@ -3229,23 +3348,33 @@ def decision_judgment(
     Returns
     ----------
     found: tuple[Verdict, list[dict[str, Any]]]
-        良い向きの片側の確率が最も大きい相手 (同じなら先の行) との判定
-        (measure は decision) と, その行の 1 つの並び. 判定できた相手が
-        2 つ以上なら, 文に HARDEST_NOTE を添える. 全ての行が判定できなければ
-        最初の行の判定と空の並び. 行が無ければ形の違いと空の並び
+        最も手強い相手 (rival_strength. 同じなら先の行) との判定 (measure は
+        decision) と, その行の 1 つの並び. 判定できた相手が 2 つ以上なら,
+        文に HARDEST_NOTE を添える. どの行でもモデルと損得が同じ相手があれば,
+        その名前と, 残りの相手との比べ (最も手強い相手の値か, 全て上回った
+        こと) を文に書く. 全ての行が判定できなければ最初の行の判定と空の
+        並び. 行が無ければ形の違いと空の並び
     """
     if not rows:
         return replace(unknown(BAD_SHAPE), measure="decision"), []
-    pairs = [(row, *judge_decision_row(row, split)) for row in rows]
-    judged_rows = [pair for pair in pairs if pair[1].level != "unknown"]
-    if not judged_rows:
-        return pairs[0][1], []
-    tails = [tail for _, _, tail in judged_rows]
-    row, chosen, _ = judged_rows[tails.index(max(tails))]
-    if len(judged_rows) > 1:
-        chosen = replace(
-            chosen, text=f"{chosen.text}{HARDEST_NOTE}"
-        )
-    found = (chosen, [row])
+    judged_rows = [
+        (row, *judge_decision_row(row, split)) for row in rows
+    ]
+    usable = [item for item in judged_rows if item[1].level != "unknown"]
+    if not usable:
+        return judged_rows[0][1], []
+    row, chosen, _ = max(usable, key=lambda item: item[2])
+    note = HARDEST_NOTE if len(usable) > 1 else ""
+
+    # 損得が同じ相手があれば, その名前も文に書く. 同じ相手で色が決まるのは,
+    # 残りの相手を全て上回ったとき
+    same = [rival_name(item[0]) for item in usable if is_same_row(item[0])]
+    if same:
+        rest = [rival_name(item[0]) for item in usable
+                if not is_same_row(item[0])]
+        beaten = rest if is_same_row(row) else []
+        chosen, _ = judge_decision_row(row, split, same, beaten)
+        note = REST_NOTE if len(rest) > 1 and not beaten else ""
+    found = (replace(chosen, text=f"{chosen.text}{note}"), [row])
 
     return found
