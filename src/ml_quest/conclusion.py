@@ -41,6 +41,9 @@ REACHED = "使ってよい線に届いています。"
 MISSED = "使ってよい線に届いていません。"
 GUARD_MISSED = "守る線 ({name}) を守れていません。"
 SIMPLE_REACHED = "ただし、簡単なやり方でも同じ線に届きます。"
+SIMPLE_UNCHECKED = (
+    "ただし、簡単なやり方でも届く線かは、確かめられていません。"
+)
 BEATS_CURRENT = "使ってよい線は決まっていませんが、今のやり方より良い結果です。"
 LOSES_CURRENT = "今のやり方より悪い結果です。"
 SIMPLE_BEATS_CURRENT = "ただし、簡単なやり方でも今のやり方より良くなります。"
@@ -82,6 +85,11 @@ UNKNOWN_LABELS = (
 ONE_SIDED = "片方でしか測れなかった件が {count} {unit}あり、比べていません。"
 RARE = "{count} {unit}では、まれな違いは見つからないことがあります。"
 SIMPLE_UNSURE = "簡単なやり方でも足りるかは、はっきりしません。"
+SIMPLE_ABSENT = "簡単なやり方とは比べていません。"
+BEHIND_CURRENT = (
+    "使ってよい線には届いていますが、数は今のやり方のほうが良いです。手間や"
+    "時間を減らすためでなければ、線を見直してください。"
+)
 FEW_COUNTED = (
     "{place}数えた件が {count} {unit}と少ないので、90% 信頼区間は目安です。"
     "言い切るには {needed} {unit}以上必要です。"
@@ -347,7 +355,11 @@ def judge_usable(
 
     守る線, 使ってよい線, 今のやり方, 簡単なやり方の順に見る. 線が無ければ
     今のやり方を線の代わりにし, それも無ければ簡単なやり方と比べる. 割合で
-    ない項目を数えた件が少なければ, 良くても条件付きまでにする
+    ない項目を数えた件が少なければ, 良くても条件付きまでにする.
+
+    簡単なやり方の結果が無ければ, 線に届いても条件付きまでにする. 何も
+    学べていないモデルでも届く緩い線かもしれないため. 今のやり方より良い
+    ときは, 今していることより良いのは確かなので, 限界に書くだけにする
 
     Parameters
     ----------
@@ -358,7 +370,8 @@ def judge_usable(
     current: Optional[dict] = None
         今のやり方を同じ評価で測った結果
     simple: Optional[dict] = None
-        簡単なやり方 (いつも同じ答えを返すなど) を同じ評価で測った結果
+        簡単なやり方 (いつも同じ答えを返すなど) を同じ評価で測った結果.
+        測れなければ None
 
     Returns
     ----------
@@ -384,7 +397,7 @@ def judge_usable(
 
     # 主な項目. 使えないと分かっていれば, 守る線の不明は答えを変えない
     if line is not None:
-        answer = judge_line(result, line, simple)
+        answer = judge_line(result, line, current, simple)
     elif current is not None:
         answer = judge_current(result, current, simple)
     else:
@@ -411,10 +424,15 @@ def judge_usable(
 
 
 def judge_line(
-    result: dict, line: float, simple: Optional[dict]
+    result: dict, line: float, current: Optional[dict],
+    simple: Optional[dict]
 ) -> Usable:
     """
     使ってよい線に届いたかで答える関数
+
+    今のやり方のほうが良くても, 答えは変えずに限界に書く. 人が時間をかけて
+    いることを任せる課題では, 数が今のやり方に届かなくても使う価値がある
+    ため
 
     Parameters
     ----------
@@ -422,6 +440,8 @@ def judge_line(
         測った結果
     line: float
         使ってよい線
+    current: Optional[dict]
+        今のやり方の結果
     simple: Optional[dict]
         簡単なやり方の結果
 
@@ -437,15 +457,23 @@ def judge_line(
         return Usable("bad", [MISSED])
     if side == "unsure":
         return Usable("unknown", [], [main["reason"] or WIDE_LINE])
-    if simple is None:
-        return Usable("good", [REACHED])
+
+    # 今のやり方のほうが, はっきり良いか
+    limits = []
+    if current is not None:
+        gap = difference(result, current, main["name"], main["form"])
+        if difference_side(gap, main["better"]) == "missed":
+            limits.append(BEHIND_CURRENT)
 
     # 簡単なやり方も同じ線に届くか
+    if simple is None:
+        return Usable("unclear", [REACHED, SIMPLE_UNCHECKED], [], limits)
     rival = simple["metrics"][0]
     side = side_of(rival["low"], rival["high"], line, main["better"])
     if side == "reached":
-        return Usable("unclear", [REACHED, SIMPLE_REACHED])
-    limits = [SIMPLE_UNSURE] if side == "unsure" else []
+        return Usable("unclear", [REACHED, SIMPLE_REACHED], [], limits)
+    if side == "unsure":
+        limits.append(SIMPLE_UNSURE)
     answer = Usable("good", [REACHED], [], limits)
 
     return answer
@@ -480,7 +508,7 @@ def judge_current(
     if side == "unsure":
         return Usable("unknown", [], [gap.reason or WIDE_DIFFERENCE])
     if simple is None:
-        return Usable("good", [BEATS_CURRENT])
+        return Usable("good", [BEATS_CURRENT], [], [SIMPLE_ABSENT])
 
     # 簡単なやり方でも今のやり方より良くなるか
     gap = difference(simple, current, main["name"], main["form"])
