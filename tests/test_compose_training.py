@@ -320,7 +320,7 @@ def test_complex_data_stops_before_training(
     assert done.returncode == 1
     assert "target は複素数なので" in done.stdout
     assert "complex(実部, 虚部)" in done.stdout
-    assert not (project / "outputs" / "waves").exists()
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
 
 
 def test_train_stops_on_edited_formula(tmp_path: Path) -> None:
@@ -396,7 +396,7 @@ def test_train_stops_on_resized_images(tmp_path: Path) -> None:
     )
     # 定義を消すだけでは直らないので, その直し方は一緒に出さない
     assert "次の学習で書き直します" not in done.stdout
-    assert not (project / "outputs" / "halves").exists()
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
 
 
 def test_train_tells_shifted_images(tmp_path: Path) -> None:
@@ -420,5 +420,5 @@ def test_train_tells_shifted_images(tmp_path: Path) -> None:
     told = "書き出したときの 1 x 16 x 16 から 1 x 16 x 32 に変わっています。"
     assert done.stdout.count(told) == 2
     assert "それでよければ、直さなくて構いません。" in done.stdout
-    logs = (project / "outputs" / "halves").rglob("*.log")
-    assert any(told in log.read_text(encoding="utf-8") for log in logs)
+    log = next((project / "outputs").glob("*/*/*/train.log"))
+    assert told in log.read_text(encoding="utf-8")
