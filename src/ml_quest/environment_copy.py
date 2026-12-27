@@ -120,15 +120,21 @@ REWRITTEN = (
 
 
 class ReadFiles:
+    # 記録しているものと, ファイルを開いたことを受け取るフックを付けたか. フック
+    # は外せず, 増えるほど Python 全体が遅くなるので, 1 つを全ての記録で使う
+    active: list["ReadFiles"] = []
+    hooked = False
+
     def __init__(self):
         # 親クラスのコンストラクタを呼び出す
         super(ReadFiles, self).__init__()
 
-        # 読んだファイル, 記録しているか, 先に読み込んであるモジュールを保存
+        # 読んだファイルと, 先に読み込んであるモジュールを保存
         self.paths = set()
-        self.active = False
         self.loaded = set(sys.modules)
-        sys.addaudithook(self.note)
+        if not ReadFiles.hooked:
+            sys.addaudithook(ReadFiles.note)
+            ReadFiles.hooked = True
 
     def __enter__(self) -> "ReadFiles":
         """
@@ -143,7 +149,7 @@ class ReadFiles:
         self: ReadFiles
             この記録
         """
-        self.active = True
+        ReadFiles.active.append(self)
 
         return self
 
@@ -160,9 +166,10 @@ class ReadFiles:
         ----------
         None
         """
-        self.active = False
+        ReadFiles.active.remove(self)
 
-    def note(self, event: str, args: tuple) -> None:
+    @staticmethod
+    def note(event: str, args: tuple) -> None:
         """
         開いたファイルの場所を記録する関数 (Python が開くたびに呼ぶ)
 
@@ -179,14 +186,15 @@ class ReadFiles:
         """
         # 番号で開いたファイルと, 書くために開いたファイルは除く. 今ある
         # ファイルを読み書き両方で開いたとき (np.memmap の既定など) は残す
-        if not self.active or event != "open":
+        if event != "open" or not ReadFiles.active:
             return
         path, _, flags = args
         if not isinstance(path, (str, bytes)) or (
             flags & (os.O_WRONLY | os.O_CREAT)
         ):
             return
-        self.paths.add(os.path.abspath(os.fsdecode(path)))
+        for read in ReadFiles.active:
+            read.paths.add(os.path.abspath(os.fsdecode(path)))
 
     def forget(self, name: str) -> None:
         """
