@@ -254,10 +254,12 @@ HUMAN_LABELS = {"target.source": ("human",)}
 # 1 件ごとの正しさでは良し悪しが分からない (前の行動で次の状況が変わる).
 # 3. 分かったことは, よく当たるモデルからでも, 因果や効果とは言えない. ほかの
 # 学び方の雛形 (異常の検知, 需要, 並び順, グループ, 効果, 値段, 強化学習,
-# 生成) は, 残したいものが変わると学ぶことも変わるので, derived を持たない
+# 生成) は, 残したいものが変わると学ぶことも変わることがあるので, derived を
+# 持たない
 DERIVED = ("solution", "scene", "system", "foundation")
 
-# 観測の元になった状態を keeps で受ける雛形の derived
+# 観測の元になった状態を keeps で受ける雛形と, 状態を求めるのに使えない雛形の
+# derived
 DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
 
 # 学習の雛形ごとの, 使う部品の答えと, 組から決まる細かい答え. skeleton は
@@ -281,13 +283,15 @@ ROWS = (
      "clues": {"labels": "column", "simulation": "process"},
      "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
      "traits": ("uncertainty",)},
-    # 先の値の予測は, 記録そのものが正解になる
+    # 先の値の予測は, 記録そのものが正解になる. 当てるのは記録の先の値なので,
+    # 記録の元になった状態 (雑音の無い信号など) を求めるのには使えない
     {"skeleton": "column", "role": "predict", "kind": "column",
      "keeps": ("answers",), "materials": ("series",),
      "shapes": {"value": "value", "series": "value",
                 "distribution": "distribution"},
      "clues": {"self": "column", "labels": "column"},
-     "answers": {}, "derived": DERIVED, "traits": ("uncertainty",)},
+     "answers": {}, "derived": DERIVED_BESIDE_SCENE,
+     "traits": ("uncertainty",)},
     # 学習のコードが読む中身のデータは 1 種類なので, 材料ごとに行を分ける
     *({"skeleton": "column", "role": "predict", "kind": "column",
        "keeps": ("answers",), "materials": (material,),

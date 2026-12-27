@@ -1138,7 +1138,7 @@ def test_type_replaces_unfit_keeps() -> None:
     手元に残したいものだけに答えた後で型を選ぶと, 合わない答えは型の役割の
     ものに替わり, 合う答えは残る
     """
-    for kept, left in (("scene", None), ("answers", ["answers"]),
+    for kept, left in (("work", None), ("answers", ["answers"]),
                        ("model", ["model"])):
         problem = apply_type(shaped_problem(kept), 0, "classification")
         assert get_value(problem, f"{PART}.keeps") == left

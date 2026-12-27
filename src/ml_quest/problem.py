@@ -732,15 +732,19 @@ def form_values(
         return None
 
     # 選んだ役割の雛形 (動き方を役割から補っていれば, 強化学習だけ). 答えの
-    # 全てを使う雛形があれば, それだけ. 残したいものだけが違う雛形なら, 前に
-    # 選んだ答えが消えないように, 近い雛形の値も選べるまま
+    # 全てを使う雛形があれば, それだけ. 残したいものだけが違う雛形なら, 自分で
+    # 選んだ役割の答えが消えないように, 近い雛形の値も選べるまま. 自動で
+    # 決まった役割では残さない (部品を答え直した後も前の雛形が残り, 別の学習の
+    # コードを書き出すため)
     kind = get_value(problem, f"{PART}.target.kind")
     near = [item for item in near_templates(answers)
             if role in (None, item["role"])
             and (kept or item["answers"].get("autonomous") is True)]
     exact = [item for item in near if is_exact(item, answers)]
-    templates = near if any(derived_values(item, answers)
-                            for item in exact) else exact or near
+    chosen = get_value(problem, f"{PART}.{PART_SETTLED}") is None
+    templates = near if chosen and any(
+        derived_values(item, answers) for item in exact
+    ) else exact or near
 
     # 役割の値が同じ効果の見積もりと強化学習は, 画面に出ている名前のほうだけ
     if role is not None and len(policy_answers(templates)) > 1:

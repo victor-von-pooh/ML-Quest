@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from ml_quest import (
-    answer, check, example_problem, form_support, get_value, make_project,
-    new_problem, questions
+    answer, apply_type, check, example_problem, form_support, get_value,
+    make_project, new_problem, questions
 )
 from ml_quest.form import (
     AXES, KEEPS, OWN, TEMPLATES, WIDER_TEMPLATES, exact_templates, is_exact,
@@ -39,13 +39,14 @@ KEEP_NAMES = {item["value"]: short_label(item) for item in KEEPS}
 CASES = {
     "計算をまねて良い解を探す": (
         ("solution", "table", "series", "simulation"),
-        "学習のコードが作るのは、「時系列や波形」を出すモデルです。「良い解」"
-        "は、そのモデルの出力を使って自分で求めてください。"),
+        "学習のコードが作るのは、「時系列や波形」を出すモデルです。そのモデル"
+        "の出力がそのまま「良い解」にならないときは、出力を使って自分で求めて"
+        "ください。"),
     "文の良さの点数を後で使う": (
         ("foundation", "text", "score", "labels"),
         "学習のコードが作るのは、「スコア」を出すモデルです。「後の開発で使う"
-        "もの」がモデルでないときは、そのモデルを使って自分で用意してくださ"
-        "い。"),
+        "もの」がデータセットやベンチマークなどのときは、そのモデルを使って"
+        "自分で用意してください。"),
     "書類の仕分けをシステムに入れる": (
         ("system", "text", "class", "labels"),
         "学習のコードが作るのは、「クラス」を出すモデルです。「複数の部品をつ"
@@ -288,7 +289,7 @@ def test_kept_and_derived_together() -> None:
     support = form_support(problem)
     assert support["status"] == "ready"
     assert get_value(problem, f"{PART}.target.kind") == "column"
-    assert "「良い解」は、そのモデルの出力を使って" in support["notes"][0]
+    assert "「良い解」にならないときは" in support["notes"][0]
     assert "「1 件ごとの答え」" not in "".join(support["notes"])
 
     # 手で書いたファイルの, 同じ値の重なり
@@ -296,8 +297,9 @@ def test_kept_and_derived_together() -> None:
         ["solution", "solution"], ["image"], ["class", "class"], ["labels"]
     ))
     assert twice["notes"] == [
-        "学習のコードが作るのは、「クラス」を出すモデルです。「良い解」は、"
-        "そのモデルの出力を使って自分で求めてください。"
+        "学習のコードが作るのは、「クラス」を出すモデルです。そのモデルの出力"
+        "がそのまま「良い解」にならないときは、出力を使って自分で求めて"
+        "ください。"
     ]
 
 
@@ -328,6 +330,69 @@ def test_saved_choice_is_kept(kind: str, output: str) -> None:
     assert len(texts) == (kind == "demand")
     assert all("「後の開発で使うもの」を使いません" in text
                for text in texts)
+
+
+@pytest.mark.parametrize("before, axis, after", [
+    (("solution", "table", "value", "labels"), "clues", ["simulation"]),
+    (("solution", "table", "value", "labels"), "keeps", ["system"]),
+    (("solution", "table", "value", "labels"), "keeps",
+     ["answers", "solution"]),
+    (("system", "series", "value", "self"), "clues", ["simulation"])
+])
+def test_changed_answer_replaces_the_template(
+    before: tuple, axis: str, after: list
+) -> None:
+    """
+    部品を答え直すと, 自動で決まった前の雛形は残らず, 初めからその答えに
+    した問題と同じ雛形になる
+    """
+    problem = shaped_problem(*before)
+    assert form_support(problem)["status"] == "ready"
+    changed = answer(problem, f"{PART}.{axis}", after)
+    fresh = new_problem("試し")
+    for key, value in (("issue.kind", "build"), ("ml.use", True)):
+        fresh = answer(fresh, key, value)
+    for name, value in zip(AXES, before):
+        fresh = answer(fresh, f"{PART}.{name}",
+                       after if name == axis else [value])
+    for name in ("target.kind", "target.source", "output"):
+        key = f"{PART}.{name}"
+        assert get_value(changed, key) == get_value(fresh, key)
+    assert form_support(changed) == form_support(fresh)
+
+
+def test_parts_written_as_a_mapping_can_be_read() -> None:
+    """
+    段の並びを, 番号をキーにした辞書で書いたファイルでも, 問いを並べられる
+    """
+    problem = formed_problem(["solution"], ["table"], ["value"], ["labels"])
+    problem["ml"]["parts"] = {"0": problem["ml"]["parts"][0]}
+    assert questions(problem)
+
+
+@pytest.mark.parametrize("shape", ["series", "value"])
+def test_forecast_does_not_recover_a_state(shape: str) -> None:
+    """
+    正解の無い時系列から雑音の無い信号などを取り出す課題に, 先の値を予測する
+    雛形で書き出せるとは言わない
+    """
+    support = form_support(shaped_problem("scene", "series", shape, "self"))
+    assert support["status"] == "partial"
+
+    # 本当の状態を測った記録があれば, 値の予測として学べる
+    measured = shaped_problem("scene", "series", shape, "labels")
+    assert form_support(measured)["status"] == "ready"
+
+
+@pytest.mark.parametrize("keep", ["solution", "system"])
+def test_type_keeps_the_answer(keep: str) -> None:
+    """
+    型を選んでも, その型のモデルを使って自分で求めるものの答えは消えない
+    """
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem = answer(problem, f"{PART}.keeps", [keep])
+    typed = apply_type(problem, 0, "classification")
+    assert get_value(typed, f"{PART}.keeps") == [keep]
 
 
 def test_own_choice_stays() -> None:
@@ -381,7 +446,7 @@ def test_stages_need_no_sharing(keeps: list) -> None:
     assert all(stage["keeps"] == [] for stage in support["stages"])
     assert "手元に残したいものが" not in support["text"]
     assert support["text"].count("自分で求めてください。") == 1
-    assert "「良い解」は、段のモデルの出力を使って自分で求めてください。" in (
+    assert "段のモデルの出力がそのまま「良い解」にならないときは" in (
         support["text"]
     )
 
