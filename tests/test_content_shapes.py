@@ -20,6 +20,7 @@ from ml_quest import (
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
+from ml_quest.compose_role import FIT_HINT
 from ml_quest.content_shapes import content_shapes
 
 # 式で使うものの問い
@@ -427,7 +428,7 @@ def test_current_shape_only_warns(
 ) -> None:
     """
     今のデータの形とだけ合わない式は, データの分析で形を変えれば合うので, 伝え
-    るだけで書き出しは止めない
+    るだけで書き出しは止めない. ほかに直す所が残る間は伝えない
     """
     problem = written(monkeypatch, tmp_path,
                       write_waves(tmp_path / "waves.npz"), names, terms)
@@ -437,6 +438,42 @@ def test_current_shape_only_warns(
     assert text.endswith("このままで構いません。")
     assert project_error(problem) is None
     make_project(problem, tmp_path / "project")
+
+    # 直す所が残る間は, 直す所だけを伝える
+    problem = answer(problem, f"{PART}.compose.names",
+                     f"{names}\nw = normal(64, 5)\nH: モデル 8 -> 1")
+    problem = answer(problem, f"{PART}.compose.terms",
+                     f"{terms} + mean(H(w)^2)")
+    assert len(messages(problem, "error")) == 1
+    assert messages(problem, "warning") == []
+
+
+def test_steps_of_data_are_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    波を 1 回に 1 つずつ使う繰り返しで, step を付け忘れたら, 入れた波の長さか
+    ら気付いて伝える. 今の形と合わないだけの所と違い, 形を変えればよいとは言
+    わない
+    """
+    source = write_waves(tmp_path / "waves.npz")
+    names = "a: 求める\nv: {} 回, 始め 0, 次 v + a * real(波{})\n波 = array[:, 0]"
+    terms = "差: mean(v[-1]^2) + mean(abs(array[:, 0, 0:9] - 波)^2)"
+    problem = written(monkeypatch, tmp_path, source, names.format(32, ""),
+                      "差: mean(v[-1]^2)")
+    told, = messages(problem, "error")
+    assert "次の値は 件数 x 32 個に広がります。" in told
+    problem = answer(problem, f"{PART}.compose.names",
+                     names.format(32, "[:, step]"))
+    assert messages(problem, "error") == messages(problem, "warning") == []
+
+    # 回数が波の長さと違えば, 止めずに確かめる
+    problem = answer(problem, f"{PART}.compose.names", names.format(8, ""))
+    problem = answer(problem, f"{PART}.compose.terms", terms)
+    assert messages(problem, "error") == []
+    asked, unfit = messages(problem, "warning")
+    assert asked.endswith("32 個を同時に進めるなら、このままで構いません。")
+    assert unfit.endswith(FIT_HINT)
 
 
 def test_fixed_sizes_still_stop() -> None:
