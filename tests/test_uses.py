@@ -395,12 +395,12 @@ def test_guard_is_told_only_for_last_part() -> None:
     assert not any(note in line for line in describe(problem, 0))
 
 
-@pytest.mark.parametrize("role, kind", [
-    ("generate", None), ("act", None), ("predict", "text"),
-    ("predict", "mask"),
+@pytest.mark.parametrize("role, kind, autonomous", [
+    ("generate", None, None), ("act", None, None), ("effect", None, True),
+    ("predict", "text", None), ("predict", "mask", None),
 ])
 def test_part_without_column_inputs_asks_uses(
-    role: str, kind: Optional[str]
+    role: str, kind: Optional[str], autonomous: Optional[bool]
 ) -> None:
     """
     前の段が表の列を予測しても, 表の列を入力にしない雛形の段では, 列の
@@ -414,10 +414,17 @@ def test_part_without_column_inputs_asks_uses(
     problem["ml"]["parts"][1] = {"id": "傘", "role": role, "from": links}
     if kind is not None:
         set_value(problem, "ml.parts.1.target.kind", kind)
+    if autonomous is not None:
+        set_value(problem, "ml.parts.1.autonomous", autonomous)
     assert asked_links(problem) == ["ml.parts.1.uses"]
     assert "ml.parts.1.from" not in link_ids(problem)
     assert "ml.parts.1.from" not in errors_of(problem)
     assert links_of(problem, 1, "from") == []
+
+    # 人が決める効果の見積もりは記録の表で学ぶので, 列のつなぎを読む
+    if autonomous:
+        set_value(problem, "ml.parts.1.autonomous", False)
+        assert links_of(problem, 1, "from") == links
 
     # 表の列を入力にする雛形に戻した段
     problem["ml"]["parts"][1] = part
