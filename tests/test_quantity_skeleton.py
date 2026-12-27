@@ -25,9 +25,14 @@ DECISION = {"type": "quantity", "under_cost": 3, "over_cost": 1,
                 "step": 10.0}),
     ({"type": "quantity", "under_cost": 2, "over_cost": 1, "stock": 5},
      {"under_cost": 2.0, "over_cost": 1.0, "stock": 5.0, "step": 1.0}),
-    ({"type": "quantity", "under_cost": "loss", "over_cost": 1}, None),
+    ({"type": "quantity", "under_cost": "loss", "over_cost": 0},
+     {"under_cost": "loss", "over_cost": 0.0, "stock": 0.0, "step": 1.0}),
     ({"type": "quantity", "under_cost": 1, "over_cost": 1,
+      "stock": "stock"},
+     {"under_cost": 1.0, "over_cost": 1.0, "stock": "stock", "step": 1.0}),
+    ({"type": "quantity", "under_cost": 0, "over_cost": 0,
       "stock": "stock"}, None),
+    ({"type": "quantity", "under_cost": "loss"}, None),
     ({"type": "quantity", "under_cost": 0, "over_cost": 0}, None),
     ({"type": "quantity", "under_cost": 1, "over_cost": 1, "step": 0},
      None),
@@ -36,8 +41,8 @@ DECISION = {"type": "quantity", "under_cost": 3, "over_cost": 1,
 ])
 def test_quantity_costs(decision: dict, expected: dict) -> None:
     """
-    量の損の差の表を書くのは, 量を決める型で損得, 今ある量, 刻みが数の
-    ときだけであることを確かめる関数
+    量の損の差の表を書くのは, 量を決める型で損得が決まるときだけで, 列の
+    名前で書いた損得と今ある量は列の名前のまま返すことを確かめる関数
 
     Parameters
     ----------
