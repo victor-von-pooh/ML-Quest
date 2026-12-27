@@ -1,0 +1,92 @@
+# 役割「式で組み立てる」の欄を書くときに, 画面が表にして出すもの (式に書ける名前
+# と, 関数の一覧). 書いた行と, 式を読むところの表から作り, 別の一覧は持たない
+import re
+
+from ml_quest.compose_names import TARGET_NAME
+from ml_quest.compose_numbers import is_formula
+from ml_quest.compose_role import data_columns, data_shapes, read_composed
+from ml_quest.compose_shapes import REDUCED, SAME_SIZE
+from ml_quest.formula_syntax import FUNCTIONS
+from ml_quest.problem import content_kind_of
+
+# 1 件の中身で学ぶデータの種類から, 名前の意味
+CONTENT_TEXTS = {"image": "データの画像", "text": "データの文",
+                 "audio": "データの音声", "pointcloud": "データの点群",
+                 "array": "データの配列"}
+
+# 引数の数の下限から, 説明に式として読める例が無い関数の, 括弧の中
+ARGUMENTS = {1: "x", 2: "a, b", 3: "a, b, c"}
+
+# 1 つの軸に沿って計算し, 軸を書かなければ最後の軸を使う関数
+ALONG = (*SAME_SIZE, "diff", "roll")
+
+
+def known_names(problem: dict) -> list[dict]:
+    """
+    小さくするもの, 守る条件, 確認に使う値の式に書ける名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    known: list[dict]
+        名前ごとの name と text. 「式で使うもの」に書いた名前では, 書いた行 (直
+        す所のある行は除く). 入れたデータの名前では, データの何か
+    """
+    reading = read_composed(problem)
+    given, columns = data_shapes(problem), data_columns(problem)
+    kind = content_kind_of(problem)
+    known = [{"name": name, "text": reading.lines["names", name][1]}
+             for name in reading.defined]
+    for name in given:
+        if name in reading.defined:
+            continue
+        if name == TARGET_NAME and kind in CONTENT_TEXTS:
+            text = "正解の配列"
+        elif kind in CONTENT_TEXTS:
+            text = CONTENT_TEXTS[kind]
+        else:
+            column = columns[name]
+            text = "データの列" + (f"「{column}」" if column != name else "")
+        known.append({"name": name, "text": text})
+
+    return known
+
+
+def formula_functions() -> list[dict]:
+    """
+    式に使える関数の一覧を, 画面が表にできる形で返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    rows: list[dict]
+        関数ごとの name, write (式として読める書き方の例), means (意味の画面
+        の文)
+    """
+    rows = []
+    for name, item in FUNCTIONS.items():
+        options, means = item["options"] or (), item["label"]
+        write = f"{name}({ARGUMENTS[item['args'][0]]})"
+        found = re.search(rf"\b{name}\([^()]*\)", means)
+        if found and is_formula(found.group(0)):
+            write = found.group(0)
+
+            # 書き方だけを伝える文は, write と同じになるので除く
+            means = re.sub(
+                rf"。{name}\([^()]*\)(?: のように書く)?$", "", means
+            )
+        if "dim" in options and name in REDUCED:
+            write = f"{write[:-1]}, dim=1)"
+            means += "。dim=1 を付けると、件ごとに計算する"
+        elif "dim" in options and name in ALONG:
+            means += "。dim で軸を選べる (書かなければ最後の軸)"
+        rows.append({"name": name, "write": write, "means": means})
+
+    return rows
