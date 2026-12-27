@@ -13,13 +13,14 @@ import pytest
 
 from ml_quest import (
     EXAMPLES, answer, check, describe, example_problem, form_support,
-    get_value, part_problem
+    get_value, part_problem, questions
 )
-from ml_quest import support as support_module
-from ml_quest.form import AXES, AXIS_CHOICES, BUILDS, OWN, TEMPLATES
-from ml_quest.problem import set_value
+from ml_quest.form import (
+    AXES, AXIS_CHOICES, BUILDS, OWN, TEMPLATES, missing_needs
+)
+from ml_quest.problem import lacking_needs, role_name, set_value
 from ml_quest.questions import PART
-from ml_quest.support import LEARNED_NAMES, LIMITS, SINGLE_ROWS
+from ml_quest.support import LEARNED_NAMES, LIMITS, SINGLE_ROWS, UNREAD
 from test_form import PLAIN, ROLE, UNIQUE, shaped_problem
 from test_parts import umbrella_problem
 
@@ -111,11 +112,12 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
     assert status in ("ready", "partial", "untrained", "missing"), problem
     assert bool(support["templates"]) == (status in ("ready", "partial"))
     unused = [item["unused"] for item in support["templates"]]
-    assert all(unused) or status == "ready", problem
+    assert all(unused) or support["needs"] or status == "ready", problem
     found = set(states(support).values())
     assert found <= STATES, problem
     if status == "ready":
         assert not any(unused) and found == {"used"}, problem
+        assert support["needs"] == [], problem
     if status in ("missing", "untrained"):
         assert "used" not in found, problem
     assert 1 <= support["text"].count("。") <= 7, problem
@@ -126,16 +128,24 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
         plain = re.sub(r"「[^」]*」", "", text)
         assert not [word for word in (*ADVICE, *INNER) if word in plain], text
 
+        # 雛形の名前の後の括弧に, 同じ名前を重ねない
+        for name, learned in re.findall(r"「([^」]*)」の雛形 \(([^)]*)\)",
+                                        text):
+            assert name not in learned.split("、"), text
+
 
 def test_every_template_is_ready() -> None:
     """
-    雛形の表の行から作れる組は, どれも書き出せると答える
+    雛形の表の行から作れる組は, 雛形に要るものが答えにあれば, どれも書き
+    出せると答える
     """
     for row in TEMPLATES:
         for keep, material, shape, clue in product(
             row["keeps"], row["materials"] or (None,), row["shapes"],
             row["clues"]
         ):
+            if missing_needs(row, {"materials": material and [material]}):
+                continue
             problem = formed_problem([keep], material and [material],
                                      [shape], [clue])
             support = form_support(problem)
@@ -504,30 +514,292 @@ def test_own_words_are_not_judged() -> None:
         assert "まだありません" not in item["text"]
 
 
-def test_needed_material_is_told(monkeypatch: pytest.MonkeyPatch) -> None:
+def policy_answers(*materials: str, first: Optional[str] = None) -> dict:
     """
-    雛形の行に要るものが書いてあれば, 答えに無いときだけ伝える
+    動き方を報酬から学ぶ課題に, 画面と同じ順に答えた問題の設定を作る関数
+
+    Parameters
+    ----------
+    *materials: str
+        材料
+    first: Optional[str] = None
+        課題の形より先に選ぶ役割 (None は選ばない)
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
     """
-    rows = tuple(
-        {**row, "materials": ("environment", "table"),
-         "needs": {"materials": ("environment",)}}
-        if row["skeleton"] == "policy" else row for row in SINGLE_ROWS
+    problem = shaped_problem()
+    if first is not None:
+        problem = answer(problem, ROLE, first)
+    for axis, values in zip(AXES, (["behavior"], list(materials), ["motion"],
+                                   ["reward"])):
+        problem = answer(problem, f"{PART}.{axis}", values)
+
+    return problem
+
+
+# 環境やシミュレータが答えに無いときに, needs に入るもの
+ENVIRONMENT = {"axis": "materials", "axis_name": "材料",
+               "value": "environment", "label": "環境やシミュレータ"}
+
+
+@pytest.mark.parametrize("first", [None, "act"])
+@pytest.mark.parametrize("materials", [
+    ("environment",), ("series", "environment"), ("table", "environment"),
+])
+def test_policy_with_environment_is_ready(
+    materials: tuple, first: Optional[str]
+) -> None:
+    """
+    環境があれば, 観測の数値を一緒に選んでも, 観測から動作を決める役割から
+    始めても, 強化学習の雛形で書き出せると答える. 読めない観測も伝える
+    """
+    problem = policy_answers(*materials, first=first)
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == "ready" and support["needs"] == []
+    assert [item["role_name"] for item in support["templates"]] == [
+        "強化学習"
+    ]
+    assert support["text"] == (
+        "「強化学習」の雛形が、答えの全てに合います。観測に使えるのは数値の"
+        "並びだけで、画像や点群はまだ使えません。"
     )
-    monkeypatch.setattr(support_module, "SINGLE_ROWS", rows)
-    lacking = form_support(formed_problem(["behavior"], ["table"],
-                                          ["motion"], ["reward"]))
-    assert lacking["status"] == "ready"
-    assert lacking["needs"] == [{
-        "axis": "materials", "axis_name": "材料", "value": "environment",
-        "label": "環境やシミュレータ"
+    assert support["next"] == [
+        "残りの問いに答えると、学習のコードを書き出せます。"
+    ]
+
+
+@pytest.mark.parametrize("first", [None, "act"])
+def test_policy_without_environment_is_partial(first: Optional[str]) -> None:
+    """
+    観測の数値だけなら, 環境が無いと学べないことと理由を伝える. 環境がある
+    ことにする答えは勧めず, 雛形も選ばせない
+    """
+    problem = policy_answers("series", first=first)
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == "partial"
+    assert support["needs"] == [ENVIRONMENT]
+    assert support["templates"] == [{
+        "role": "effect", "role_name": "強化学習", "kind": None, "unused": {}
     }]
-    assert "学習には、材料の「環境やシミュレータ」も要ります" in (
-        lacking["text"]
+    assert support["text"] == (
+        "一番近いのは「強化学習」の雛形ですが、「環境やシミュレータ」が無いと"
+        "、この雛形では学べません。行動を試し、その結果から学ぶためです。今"
+        "ある記録だけから方策を学ぶ雛形は、まだありません。"
     )
-    enough = form_support(formed_problem(
-        ["behavior"], ["table", "environment"], ["motion"], ["reward"]
-    ))
-    assert enough["status"] == "ready" and enough["needs"] == []
+    assert support["next"] == [
+        "材料の「環境やシミュレータ」が実際にあるなら、答えに足してください。",
+        "近い雛形を使わないなら、「合う雛形は無い」を選ぶと、書いた形をその"
+        "まま残せます。"
+    ]
+
+
+@pytest.mark.parametrize("materials, status, role", [
+    (["series", "environment"], "ready", "effect"),
+    (["series"], "partial", "act"), (["trajectory"], "missing", "act"),
+])
+@pytest.mark.parametrize("last", [False, True])
+def test_act_is_supported_without_keeps(
+    materials: list[str], status: str, role: str, last: bool
+) -> None:
+    """
+    観測から動作を決める役割を選び, 添え書きのとおりに材料, 出すものの形,
+    手がかりだけに答えても, 雛形があるかと何が足りないかを答える. 役割を
+    最後に選んでも同じ. 雛形が決まらない間は, 選んだ役割を消さない
+    """
+    steps = [(ROLE, "act"), (f"{PART}.materials", materials),
+             (f"{PART}.shapes", ["motion"]), (f"{PART}.clues", ["reward"])]
+    problem = shaped_problem()
+    for key, value in [*steps[1:], steps[0]] if last else steps:
+        problem = answer(problem, key, value)
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == status
+    assert get_value(problem, ROLE) == role
+    kept = ["behavior"] if role == "effect" else None
+    assert get_value(problem, f"{PART}.keeps") == kept
+    assert states(support)["keeps", "behavior"] == (
+        "apart" if status == "missing" else "used"
+    )
+    assert support["needs"] == ([ENVIRONMENT] if status == "partial" else [])
+
+
+def test_other_roles_wait_for_keeps() -> None:
+    """
+    観測から動作を決める役割のほかは, 手元に残したいものに自分で答えるまで
+    判定しない
+    """
+    for role in ("effect", "predict", "own"):
+        problem = formed_problem(None, ["series"], ["motion"], ["reward"],
+                                 role=role)
+        assert form_support(problem) is None, role
+
+
+@pytest.mark.parametrize("shape", ["value", "class", "motion"])
+@pytest.mark.parametrize("materials", [
+    ["series"], ["table"], ["table", "series"],
+])
+def test_control_without_environment(
+    materials: list[str], shape: str
+) -> None:
+    """
+    シミュレータの無い空調の制御には, 使わない答えのある予測の雛形より先に,
+    環境だけが足りない強化学習の雛形を伝える. 役割を選んだ後は, 選んだ
+    雛形について伝える
+    """
+    problem = shaped_problem()
+    for axis, values in zip(AXES, (["behavior"], materials, [shape],
+                                   ["reward"])):
+        problem = answer(problem, f"{PART}.{axis}", values)
+    assert get_value(problem, ROLE) is None
+    support = form_support(problem)
+    assert_sound(support, problem)
+    policy = [{"role": "effect", "role_name": "強化学習", "kind": None,
+               "unused": {}}]
+    assert support["templates"] == policy
+    assert support["needs"] == [ENVIRONMENT]
+    assert support["text"].startswith(
+        "一番近いのは「強化学習」の雛形ですが、「環境やシミュレータ」が無いと"
+    )
+
+    # 近い雛形はどれも選べる. 選んだ雛形について伝える
+    choices = next(item["choices"] for item in questions(problem)
+                   if item["id"] == ROLE)
+    for role in [item["value"] for item in choices]:
+        chosen = answer(problem, ROLE, role)
+        support = form_support(chosen)
+        assert_sound(support, chosen)
+        if role in ("effect", OWN):
+            assert support["templates"] == policy
+            assert support["needs"] == [ENVIRONMENT]
+        else:
+            assert {item["role"] for item in support["templates"]} == {role}
+            assert support["needs"] == []
+            assert "環境やシミュレータ" not in support["text"]
+
+
+def test_only_lack_is_always_told() -> None:
+    """
+    環境さえあれば答えの全てに合う課題では, 答えの全てに合うほかの雛形が
+    無い限り, 強化学習の雛形と, 環境が足りないことを必ず伝える
+    """
+    policy = next(row for row in TEMPLATES if row["skeleton"] == "policy")
+    seen = 0
+    for keeps, materials, shapes, clues in product(
+        policy["keeps"], (["table"], ["series"], ["table", "series"]),
+        policy["shapes"], policy["clues"]
+    ):
+        problem = formed_problem([keeps], materials, [shapes], [clues])
+        support = form_support(problem)
+        assert_sound(support, problem)
+        if support["status"] == "ready":
+            assert "強化学習" not in support["text"], problem
+            continue
+        assert [item["role_name"] for item in support["templates"]] == [
+            "強化学習"
+        ], problem
+        assert support["needs"] == [ENVIRONMENT], problem
+        assert "「環境やシミュレータ」が無いと" in support["text"], problem
+        seen += 1
+    assert seen > 40
+
+
+def test_chosen_role_keeps_better_template() -> None:
+    """
+    近いだけの雛形を選んだ後も, 答えの全てに合う雛形があれば, そちらを
+    伝える (合う雛形が無いとは言わない)
+    """
+    problem = shaped_problem("solution", "table", "value", "reward")
+    assert form_support(problem)["status"] == "ready"
+    chosen = answer(problem, ROLE, "effect")
+    support = form_support(chosen)
+    assert_sound(support, chosen)
+    assert support["status"] == "ready"
+    assert [item["role"] for item in support["templates"]] == ["predict"]
+
+
+def test_environment_goes_with_observations() -> None:
+    """
+    環境と一緒に使う表を, どちらか 1 つだけなら使えるとは言わない
+    """
+    problem = formed_problem(["behavior", "finding"],
+                             ["table", "environment"], ["value", "score"],
+                             ["reward", "experiment"])
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert "(行動の効果の見積もり、強化学習)" in support["text"]
+    assert "材料の「表」「環境やシミュレータ」は" not in support["text"]
+    assert "手がかりの「報酬や目的関数」「実験や介入の記録」は" in (
+        support["text"]
+    )
+
+
+@pytest.mark.parametrize("collect, status", [
+    ("simulator", "ready"), ("online", "ready"), ("log", "partial"),
+    (None, "partial"),
+])
+def test_collecting_in_environment_is_enough(
+    collect: Optional[str], status: str
+) -> None:
+    """
+    環境で試して集めると答えていれば, 材料に環境を選んでいなくても足りない
+    とは言わない. 確認と役割の選択肢の文も同じ判断にする
+    """
+    problem = answer(policy_answers("series"), ROLE, "effect")
+    problem = answer(problem, f"{PART}.collect", collect)
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == status
+    lacking = status == "partial"
+    assert support["needs"] == ([ENVIRONMENT] if lacking else [])
+    assert lacking == bool(lacking_needs(problem, "effect"))
+    assert lacking == any(item["id"] == ROLE for item in check(problem))
+    choices = next(item["choices"] for item in questions(problem)
+                   if item["id"] == ROLE)
+    assert lacking == any("学べません" in choice.get("note", "")
+                          for choice in choices)
+
+
+@pytest.mark.parametrize("materials", [
+    ("image", "environment"), ("image", "series", "environment"),
+])
+def test_policy_does_not_read_images(materials: tuple) -> None:
+    """
+    カメラを見て動くロボットの課題には, 環境があっても, 画像の観測はまだ
+    使えないと伝える
+    """
+    problem = policy_answers(*materials)
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == "partial" and support["needs"] == []
+    assert states(support)["materials", "image"] == "apart"
+    assert support["text"].endswith(
+        "観測に使えるのは数値の並びだけで、画像や点群はまだ使えません。"
+    )
+
+
+def test_names_match_the_choices() -> None:
+    """
+    雛形の名前は, 役割の問いの選択肢の名前と同じになる (強化学習と効果の
+    見積もりは, 役割の値が同じ)
+    """
+    for keeps, materials, shapes, clues in product(
+        (["behavior"], ["finding"], ["model"], ["behavior", "finding"]),
+        (None, ["table"], ["environment"], ["table", "environment"]),
+        (["value"], ["motion"], ["score"], ["value", "score"]),
+        (["reward"], ["experiment"], ["reward", "experiment"])
+    ):
+        problem = formed_problem(keeps, materials, shapes, clues)
+        support = form_support(problem)
+        assert_sound(support, problem)
+        for item in support["templates"]:
+            assert item["role_name"] == role_name(problem, item["role"]), (
+                problem
+            )
 
 
 def test_template_names_are_complete() -> None:
@@ -539,7 +811,8 @@ def test_template_names_are_complete() -> None:
     assert {pair for pair in pairs if pair not in LEARNED_NAMES} == {
         ("rank", "ranking"), ("group", "cluster")
     }
-    assert set(LEARNED_NAMES) <= pairs and set(LIMITS) <= pairs
+    assert set(LEARNED_NAMES) <= pairs
+    assert set(LIMITS) <= pairs and set(UNREAD) <= pairs
 
 
 @pytest.mark.parametrize("axis", [*AXES, "traits", "builds"])

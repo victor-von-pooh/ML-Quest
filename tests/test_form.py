@@ -3,6 +3,7 @@
 決め, 合う雛形が無い課題では学習のコードを書き出さないことを確認するテスト
 """
 
+from itertools import product
 from pathlib import Path
 from typing import Optional
 
@@ -16,11 +17,11 @@ from ml_quest import (
 )
 from ml_quest.form import (
     AXES, AXIS_CHOICES, DECIDING, OWN, TEMPLATES, exact_templates,
-    near_templates, uncovered
+    missing_needs, near_templates, needs_text, uncovered
 )
 from ml_quest.problem import (
     PART_SETTLED, answer_version, content_kind_of, dataset_answer_version,
-    set_value
+    set_value, upgrade_problem
 )
 from ml_quest.questions import (
     BY_ID, CHOICES_KEYS, COLLECTS, OUTPUTS, PART, ROLES, TARGET_KINDS,
@@ -160,6 +161,16 @@ def test_templates_use_known_values() -> None:
             item["value"] for item in COLLECTS
         }
         assert template["kind"] in kinds and template["role"] in roles
+
+        # 要るものは雛形が使う値で, 画面の言葉を替えるのは雛形の答えの値だけ
+        for axis, needed in template.get("needs", {}).items():
+            assert set(needed) <= set(template[axis]), template
+        labels = template.get("labels", {})
+        assert set(labels) <= {"role", "output"}
+        assert set(labels.get("role", ())) <= {template["role"]}
+        assert set(labels.get("output", ())) <= set(
+            template["shapes"].values()
+        )
     assert {item["skeleton"] for item in TEMPLATES} == set(SKELETON_TYPES)
 
 
@@ -716,6 +727,273 @@ def test_policy_asks_how_to_collect() -> None:
     problem = shaped_problem("behavior", "environment", "motion", "reward")
     assert get_value(problem, f"{PART}.autonomous") is True
     assert by_id(problem)[f"{PART}.collect"]["ask"]
+
+
+def policy_choice(problem: dict) -> Optional[dict]:
+    """
+    強化学習の雛形の選択肢を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    choice: Optional[dict]
+        役割の問いの選択肢 (選択肢に無ければ None)
+    """
+    # 保存する値は効果の見積もりと同じ
+    choice = next((item for item in by_id(problem)[ROLE]["choices"]
+                   if item["value"] == "effect"), None)
+
+    return choice
+
+
+@pytest.mark.parametrize("materials", [
+    ["environment"], ["series", "environment"], ["table", "environment"],
+    ["table", "series", "environment"],
+])
+def test_policy_uses_observations(materials: list[str]) -> None:
+    """
+    環境のほかに観測の数値を材料に選んでも, 答えの全てを使う雛形として
+    強化学習に決まる. 保存する値は変わらず, 画面の名前だけが変わる
+    """
+    problem = shaped_problem("behavior", None, "motion", "reward")
+    problem = answer(problem, f"{PART}.materials", materials)
+    assert get_value(problem, ROLE) == "effect"
+    assert get_value(problem, f"{PART}.output") == "effect"
+    assert get_value(problem, f"{PART}.autonomous") is True
+    role = by_id(problem)[ROLE]
+    assert role["value_label"] == "強化学習"
+    choice = policy_choice(problem)
+    assert choice["label"].startswith("強化学習 (") and "note" not in choice
+    output = by_id(problem)[f"{PART}.output"]
+    assert output["value_label"] == "行動"
+    problem = answer(problem, f"{PART}.what", "次の動かし方")
+    assert any("強化学習" in line for line in describe(problem))
+    assert not any("効果を見積もる" in line for line in describe(problem))
+
+
+@pytest.mark.parametrize("materials", [["series"], ["table"]])
+def test_policy_needs_environment(materials: list[str]) -> None:
+    """
+    観測の数値だけで環境を答えていない課題には, 強化学習を近い雛形として
+    出し, 自動では決めずに, 環境が無いと学べないことを伝える
+    """
+    problem = shaped_problem("behavior", None, "motion", "reward")
+    problem = answer(problem, f"{PART}.materials", materials)
+    assert get_value(problem, ROLE) is None
+    note = policy_choice(problem)["note"]
+    assert note.startswith(
+        "「環境やシミュレータ」が無いと、この雛形では学べません。"
+    )
+    assert note.endswith("今ある記録だけから方策を学ぶ雛形は、まだありませ"
+                         "ん。")
+
+    # 選んでも同じことを確認で伝える. 環境で試して集めると答えれば消える
+    problem = answer(problem, ROLE, "effect")
+    told = [(item["level"], item["message"]) for item in check(problem)
+            if item["id"] == ROLE]
+    assert told == [("warning", note)]
+    problem = answer(problem, f"{PART}.what", "次の動かし方")
+    assert f"方策を学ぶ環境: {note}" in describe(problem)
+
+    # 環境で試して集めるか, 環境の登録名を答えれば, 足りないとは言わない
+    for name, value in (("collect", "simulator"), ("collect", "online"),
+                        ("env_id", "CartPole-v1")):
+        ready = answer(problem, f"{PART}.{name}", value)
+        assert not [item for item in check(ready) if item["id"] == ROLE]
+        assert not any("学べません" in line for line in describe(ready))
+
+
+def test_policy_does_not_take_unread_materials() -> None:
+    """
+    強化学習の雛形が読めない材料は, 環境があっても使わない答えとして伝え,
+    環境も無ければ雛形を出さない
+    """
+    for material, name in (("image", "画像"), ("points", "点群"),
+                           ("trajectory", "軌跡")):
+        problem = shaped_problem("behavior", None, "motion", "reward")
+        problem = answer(problem, f"{PART}.materials",
+                         [material, "environment"])
+        assert get_value(problem, ROLE) is None
+        assert policy_choice(problem)["note"] == (
+            f"この雛形が使わない答え: 材料の「{name}」"
+        )
+        problem = answer(problem, f"{PART}.materials", [material])
+        assert policy_choice(problem) is None
+
+
+def test_unfit_policy_is_named() -> None:
+    """
+    課題の形に合わない強化学習の雛形を選んだときも, 雛形の名前で, 合わない
+    答えと足りないものを伝える
+    """
+    problem = shaped_problem("behavior", "image", "motion", "reward")
+    told = ("「強化学習」の雛形は、材料の「画像」という答えに合いません。"
+            "「環境やシミュレータ」が無いと、この雛形では学べません。")
+    with pytest.raises(ValueError) as error:
+        answer(problem, ROLE, "effect")
+    assert str(error.value).startswith(told)
+    set_value(problem, ROLE, "effect")
+    found = [item for item in check(problem) if item["id"] == ROLE]
+    assert [item["level"] for item in found] == ["error"]
+    assert found[0]["message"].startswith(told)
+
+
+def test_unfit_effect_is_not_called_policy() -> None:
+    """
+    効果の見積もりと答えた問題が課題の形に合わないときは, どの組でも強化
+    学習とは呼ばない. 方策と答えた問題では強化学習と呼ぶ
+    """
+    names = {False: "効果を見積もる", True: "強化学習"}
+    told = {name: 0 for name in names.values()}
+    for chosen, keeps, material, shape in product(
+        names, ("behavior", "solution", "work"),
+        ("series", "environment", "image"), ("motion", "value", "text")
+    ):
+        problem = answer(new_problem("試し"), "ml.use", True)
+        for key, value in (
+            ("keeps", [keeps]), ("materials", [material]),
+            ("shapes", [shape]), ("clues", ["reward"]), ("role", "effect"),
+            ("autonomous", chosen),
+        ):
+            set_value(problem, f"{PART}.{key}", value)
+        for item in check(problem):
+            if item["id"] == ROLE and item["level"] == "error":
+                told[names[chosen]] += 1
+                assert item["message"].startswith(
+                    f"「{names[chosen]}」の雛形は、"
+                ), problem
+    assert min(told.values()) > 5
+
+
+def test_effect_tells_unused_reward() -> None:
+    """
+    効果の見積もりと答えた問題では, 強化学習の雛形なら使う答え (報酬) も,
+    使わない答えとして伝え続ける
+    """
+    problem = answer(new_problem("値引きの効果"), "ml.use", True)
+    for key, value in (
+        ("keeps", ["model"]), ("materials", ["table"]),
+        ("shapes", ["value"]), ("clues", ["reward"]), ("role", "effect"),
+        ("autonomous", False),
+    ):
+        set_value(problem, f"{PART}.{key}", value)
+    told = [item["message"] for item in check(problem) if item["id"] == ROLE]
+    assert len(told) == 1 and told[0].startswith(
+        "「効果を見積もる」の雛形は、手がかりの「報酬や目的関数」を使いません。"
+    )
+
+
+@pytest.mark.parametrize("steps", [
+    [("role", "act")], [("keeps", ["behavior"])],
+    [("role", "act"), ("materials", ["series"]), ("shapes", ["motion"]),
+     ("clues", ["reward"])],
+    [("keeps", ["behavior"]), ("materials", ["series"]),
+     ("shapes", ["value"]), ("clues", ["reward"])],
+])
+def test_picking_policy_answers_it(steps: list[tuple]) -> None:
+    """
+    画面に「強化学習」と出した選択肢を選べば, 続けて自分で行動を選ぶことと
+    動き方も答えになり, 名前が効果の見積もりに戻らない
+    """
+    problem = answer(new_problem("歩く動き"), "ml.use", True)
+    for name, value in steps:
+        problem = answer(problem, f"{PART}.{name}", value)
+    assert policy_choice(problem)["label"].startswith("強化学習 (")
+    problem = answer(problem, ROLE, "effect")
+    assert get_value(problem, f"{PART}.autonomous") is True
+    assert get_value(problem, f"{PART}.keeps") == ["behavior"]
+    items = by_id(problem)
+    assert items[ROLE]["value_label"] == "強化学習"
+    assert not items[f"{PART}.autonomous"]["ask"]
+    assert "効果を見積もる" not in (project_error(problem) or "")
+
+    # 環境の登録名を答えていないことも, 選んだすぐ後から伝える
+    assert any(item["id"] == f"{PART}.env_id" for item in check(problem))
+
+
+@pytest.mark.parametrize("steps", [
+    [], [("keeps", ["finding"])], [("autonomous", False)],
+    [("keeps", ["finding"]), ("materials", ["table"]),
+     ("shapes", ["score"]), ("clues", ["experiment"]), ("role", None)],
+])
+def test_picking_effect_adds_nothing(steps: list[tuple]) -> None:
+    """
+    画面に「効果を見積もる」と出した選択肢を選んだ人の答えは, 今までどおり
+    で, 方策とも動き方とも書き足さない
+    """
+    problem = answer(new_problem("だれに送るか"), "ml.use", True)
+    for name, value in steps:
+        problem = answer(problem, f"{PART}.{name}", value)
+    assert policy_choice(problem)["label"].startswith("効果を見積もる (")
+    chosen = answer(problem, ROLE, "effect")
+    for name in ("keeps", "autonomous"):
+        key = f"{PART}.{name}"
+        assert get_value(chosen, key) == get_value(problem, key), name
+    assert by_id(chosen)[ROLE]["value_label"] == "効果を見積もる"
+
+
+def test_missing_needs_waits_for_answer() -> None:
+    """
+    材料に答える前は, 環境が無いとは決めない. 要るものの無い雛形は, 何を
+    答えても足りないものが無い
+    """
+    policy = next(item for item in TEMPLATES
+                  if item["skeleton"] == "policy")
+    for answers in ({}, {"materials": []}, {"materials": ["environment"]}):
+        assert missing_needs(policy, answers) == {}
+    lacking = missing_needs(policy, {"materials": ["series"]})
+    assert lacking == {"materials": ["environment"]}
+    assert needs_text(lacking) and needs_text({}) == ""
+    assert all(missing_needs(item, {"materials": ["series"]}) == {}
+               for item in TEMPLATES if "needs" not in item)
+
+
+def test_effect_keeps_its_name() -> None:
+    """
+    行動の効果を見積もる課題と, 課題の形に答える前の役割の選択肢は, 画面の
+    名前が変わらない
+    """
+    before = answer(new_problem("だれに送るか"), "ml.use", True)
+    uplift = shaped_problem("finding", "table", "score", "experiment")
+    for problem in (before, uplift):
+        assert policy_choice(problem)["label"].startswith("効果を見積もる (")
+    assert by_id(uplift)[ROLE]["value_label"] == "効果を見積もる"
+    assert by_id(uplift)[f"{PART}.output"]["value_label"] == "行動ごとの差"
+
+
+@pytest.mark.parametrize("role, materials", [
+    ("effect", ["environment"]), ("own", ["series"]),
+    ("own", ["series", "environment"]), ("act", ["trajectory"]),
+])
+def test_saved_policy_problems_open(role: str, materials: list[str]) -> None:
+    """
+    前に保存した動き方の課題は, 開いても, 課題の形ではない問いに答えても,
+    雛形の答えが変わらない
+    """
+    problem = answer(new_problem("歩く動き"), "ml.use", True)
+    for key, value in (
+        ("keeps", ["behavior"]), ("materials", materials),
+        ("shapes", ["motion"]), ("clues", ["reward"]), ("role", role),
+    ):
+        set_value(problem, f"{PART}.{key}", value)
+    if role == "effect":
+        set_value(problem, f"{PART}.output", "effect")
+        set_value(problem, f"{PART}.autonomous", True)
+    opened = upgrade_problem(problem)
+    assert opened["ml"]["parts"] == problem["ml"]["parts"]
+    edited = answer(opened, "issue.pain", "転ばずに歩かせたい")
+    for item in (opened, edited):
+        assert get_value(item, ROLE) == role and describe(item)
+        assert by_id(item)[ROLE]["value"] == role
+        # 観測から動作を決める役割は, 課題の形に合う雛形が無いので選び直す
+        assert (role == "act") == any(
+            found["level"] == "error" and found["id"] == ROLE
+            for found in check(item)
+        )
 
 
 def test_types_follow_form() -> None:

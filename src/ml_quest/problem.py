@@ -12,9 +12,10 @@ import pandas as pd
 import yaml
 
 from ml_quest.form import (
-    AXES, CONTENT_MATERIALS, DECIDING, GIVES, OWN, exact_templates,
-    implied_keeps, matched_values, misfit_text, near_templates, short_label,
-    uncovered, unused_text
+    AXES, CONTENT_MATERIALS, DECIDING, GIVEN, GIVES, OWN, TEMPLATES,
+    distance, exact_templates, implied_keeps, is_near, matched_values,
+    misfit_text, missing_needs, near_templates, needs_text, role_label,
+    role_rows, shared_label, short_label, uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -45,6 +46,16 @@ FORMAT_VERSION = 3
 
 # 手元に残したいものの問いの識別子
 KEEPS_KEY = f"{PART}.keeps"
+
+# 観測から動作を決める役割に添える文 (この役割の値を持つ雛形は無いので,
+# 課題の形に答えて雛形を決めてもらう)
+ACT_NOTE = (
+    "この役割を選んだだけでは、書き出せる雛形は決まりません。材料、出すものの"
+    "形、手がかりに答えると、使える雛形があるかが分かります。"
+)
+
+# 環境やシミュレータがあると分かる, 行動の結果のデータの集め方
+IN_ENVIRONMENT = ("simulator", "online")
 
 # 答えたら, 雛形に渡す細かい答えをそろえ直す問い
 FORM_KEYS = tuple(f"{PART}.{name}" for name in (*AXES, "traits", "role"))
@@ -630,13 +641,14 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
             continue
         # 指標の選択肢には, 結果を読む画面と同じ意味の文 (範囲と, 上限に
         # 届かない文を含む)
-        # 役割には, 雛形が使わない答え
+        # 役割には, 雛形が使わない答えと, 雛形に足りないもの
         note = (metric_note(choice["value"], problem)
                 if "note" in choice else None)
         if question["id"] == f"{PART}.role":
             note = role_note(problem, choice["value"])
+        label = template_label(problem, question["id"], choice["value"])
         choices.append(
-            {"value": choice["value"], "label": choice["label"]}
+            {"value": choice["value"], "label": label or choice["label"]}
             | ({"fields": copy.deepcopy(choice["fields"])}
                if "fields" in choice else {})
             | ({"note": note} if note is not None else {})
@@ -658,11 +670,19 @@ def form_answers(problem: dict) -> dict:
     ----------
     answers: dict
         部品の名前 (form.py の AXES と traits) から答え (手元に残したいもの
-        は, 答えが無ければ役割から決まるもの. 他は答えが無ければ None)
+        は, 答えが無ければ役割から決まるもの. 他は答えが無ければ None).
+        GIVEN には, 部品の問いで選んでいなくても, あると分かるもの
     """
     # 部品の名前は段の中の項目の名前と同じ
     answers = {axis: used_value(problem, f"{PART}.{axis}")
                for axis in (*AXES, "traits")}
+
+    # 材料に選んでいなくても, 環境で試して集めるか, 環境の登録名を答えていれば
+    # あると分かる環境
+    if active_value(problem, f"{PART}.collect") in IN_ENVIRONMENT or (
+        is_answered(active_value(problem, f"{PART}.env_id"))
+    ):
+        answers[GIVEN] = {"materials": ["environment"]}
 
     return answers
 
@@ -787,18 +807,25 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
         答えが最も少ないもの. 答えていない部品は入れない. 近い雛形が
         無ければ空)
     """
-    # 正解の種類まで決まっていれば, その雛形だけ
+    # 正解の種類や, 続けて行動を選ぶか (方策か) まで決まっていれば, その雛形
+    # だけ
     answers = form_answers(problem)
     kind = get_value(problem, f"{PART}.target.kind")
-    templates = [item for item in near_templates(answers)
-                 if item["role"] == role]
+    templates = role_rows(role, active_value(problem, f"{PART}.autonomous"),
+                          near_templates(answers))
     chosen = [item for item in templates if item["kind"] == kind] or templates
 
     # 材料を 2 種類選んでいれば, 入れたデータを読む雛形
     materials = CONTENT_MATERIALS.get(content_kind_of(problem), ())
     reading = [item for item in chosen
                if set(materials) & set(item["materials"])]
-    lefts = [uncovered(item, answers) for item in reading or chosen]
+    items = reading or chosen
+
+    # 足りないものがある雛形は, そろえば答えの全てに合うときと, 学べる雛形が
+    # ほかに無いときだけ
+    items = [item for item in items if not missing_needs(item, answers)
+             or not uncovered(item, answers)] or items
+    lefts = [uncovered(item, answers) for item in items]
     left = min(lefts, key=count_values, default={})
 
     # 役割から補った手元に残したいものは, 使う人の答えではないので, 雛形を
@@ -808,6 +835,136 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
                 if axis != "keeps"}
 
     return left
+
+
+def closest_rows(problem: dict, role: Any) -> list[dict]:
+    """
+    役割の雛形のうち, 課題の形の答えに一番近いものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    rows: list[dict]
+        distance が最も小さい雛形の行 (同じなら全て. 続けて行動を選ぶか
+        (方策か) に答えていれば, その答えに合う雛形だけ. 近い雛形が無ければ,
+        役割の雛形の全てから選ぶ)
+    """
+    answers = form_answers(problem)
+    chosen = role_rows(role, active_value(problem, f"{PART}.autonomous"))
+    rows = [row for row in chosen if is_near(row, answers)] or chosen
+    costs = [distance(row, answers) for row in rows]
+    rows = [row for row, cost in zip(rows, costs) if cost == min(costs)]
+
+    return rows
+
+
+def fitting_rows(problem: dict, role: Any) -> list[dict]:
+    """
+    役割の雛形のうち, 画面の名前を決めるのに使うものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    rows: list[dict]
+        続けて行動を選ぶか (方策か) に答えていれば, その答えに合う雛形の行.
+        答える前は, 課題の形に一番近い雛形の行
+    """
+    chosen = active_value(problem, f"{PART}.autonomous")
+    rows = (role_rows(role, chosen) if isinstance(chosen, bool)
+            else closest_rows(problem, role))
+
+    return rows
+
+
+def lacking_needs(problem: dict, role: Any) -> dict[str, list[str]]:
+    """
+    役割の雛形が学習するのに要るのに, 課題の形の答えに無いものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    lacking: dict[str, list[str]]
+        部品の名前から, 答えに無い値の並び (一番近い雛形のもの. 役割の雛形が
+        無ければ空)
+    """
+    answers = form_answers(problem)
+    lacking = next((missing_needs(row, answers)
+                    for row in closest_rows(problem, role)), {})
+
+    return lacking
+
+
+def template_label(problem: dict, key: str, value: Any) -> Optional[str]:
+    """
+    選択肢の言葉が雛形の中身と違うときに, 代わりに出す言葉を返す関数
+
+    方策の雛形は, 保存する役割の値が効果の見積もりと同じなので, 名前を値だけ
+    では決められない. 値は変えずに, 画面の言葉だけを雛形に合わせる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+    value: Any
+        選択肢の値
+
+    Returns
+    ----------
+    label: Optional[str]
+        雛形の表の labels の言葉 (言葉を替えない選択肢なら None)
+    """
+    # 役割の選択肢はその役割の雛形, 出力の形は今の役割の雛形
+    name = key.removeprefix(f"{PART}.")
+    role = value if name == "role" else get_value(problem, f"{PART}.role")
+    if not isinstance(value, str) or not any(
+        row["role"] == role and value in row.get("labels", {}).get(name, {})
+        for row in TEMPLATES
+    ):
+        return None
+    label = shared_label(name, value, fitting_rows(problem, role))
+
+    return label
+
+
+def role_name(problem: dict, role: Any) -> str:
+    """
+    役割の値から, 今の答えのもとでの画面の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    name: str
+        名前 (方策の雛形なら「強化学習」. 知らない値はそのままの文字)
+    """
+    name = role_label(str(role), fitting_rows(problem, role))
+
+    return name
 
 
 def count_values(left: dict[str, list[str]]) -> int:
@@ -832,7 +989,7 @@ def count_values(left: dict[str, list[str]]) -> int:
 
 def role_note(problem: dict, role: Any) -> Optional[str]:
     """
-    役割の選択肢に添える, 雛形が使わない答えの文を返す関数
+    役割の選択肢に添える, 雛形が使わない答えと足りないものの文を返す関数
 
     Parameters
     ----------
@@ -844,15 +1001,24 @@ def role_note(problem: dict, role: Any) -> Optional[str]:
     Returns
     ----------
     note: Optional[str]
-        使わない答えの文 (全てを使うか, 雛形を決める部品の全てには答えて
-        いないなら None)
+        使わない答えの文と足りないものの文 (全てを使い, 足りないものも無いか,
+        雛形を決める部品の全てには答えていないなら None). 観測から動作を
+        決める役割では, 次に答えると良い問いの文
     """
-    # 使わない答えがあるときだけ. 手元に残したいものを今の役割から補って
-    # いる間は, ほかの役割と比べても意味が無い
+    # 観測から動作を決める役割は, 役割を選ぶ前か, 選んだ後だけ (ほかの役割に
+    # 答えた問題の画面は変えない)
+    if role == "act" and get_value(problem, f"{PART}.role") in (None, "act"):
+        return ACT_NOTE
+
+    # 使わない答えか足りないものがあるときだけ (手元に残したいものを今の
+    # 役割から補っている間は, ほかの役割と比べても意味が無いので None)
     if form_values(problem, f"{PART}.role") is None:
         return None
     left = unused_answers(problem, role)
-    note = f"この雛形が使わない答え: {unused_text(left)}" if left else None
+    unused = f"この雛形が使わない答え: {unused_text(left)}" if left else ""
+    needs = needs_text(lacking_needs(problem, role))
+    note = (f"{unused}。{needs}" if unused and needs
+            else unused or needs or None)
 
     return note
 
@@ -873,9 +1039,14 @@ def settled_role(problem: dict) -> Optional[str]:
         無い」. 1 つに決まらないか, 雛形を決める部品に自分で答え終えて
         いなければ None
     """
-    # 役割から補った答えでは決めない
-    values = form_values(problem, f"{PART}.role")
-    if values is None or not is_answered(get_value(problem, KEEPS_KEY)):
+    # 役割から補った答えでは決めない. 観測から動作を決める役割だけは, 動き方を
+    # 残すと答えたのと同じ扱い (その値を持つ雛形は無いため)
+    key = f"{PART}.role"
+    values = form_values(problem, key)
+    if values is None or (
+        get_value(problem, key) != "act"
+        and not is_answered(get_value(problem, KEEPS_KEY))
+    ):
         return None
     exact = {item["role"] for item in exact_templates(form_answers(problem))}
     if values == [OWN]:
@@ -913,6 +1084,11 @@ def settle_form(problem: dict, chosen: bool) -> None:
     part = next(iter(parts_of(problem)), {})
     role = part.get("role")
     settled = settled_role(problem)
+
+    # 観測から動作を決める役割は動き方を残す役割. 雛形の役割に替わっても
+    # 分かるように, 手元に残したいものにも同じ答え
+    if role == "act" and settled is not None:
+        set_value(problem, KEEPS_KEY, used_value(problem, KEEPS_KEY))
     values = form_values(problem, key)
     automatic = part.pop(PART_SETTLED, None) == role and not chosen
     if role is not None and (
@@ -945,6 +1121,32 @@ def settle_form(problem: dict, chosen: bool) -> None:
             set_value(problem, place, usual[0])
 
 
+def pick_template(problem: dict, rows: list[dict]) -> None:
+    """
+    画面に雛形の名前で出した役割を選んだ後に, その雛形から決まる答えを
+    入れる関数
+
+    役割の値だけでは, 同じ値のほかの雛形と区別できないため
+
+    Parameters
+    ----------
+    problem: dict
+        役割の答えを入れた後の問題の設定 (書き換える)
+    rows: list[dict]
+        選択肢の名前を決めた雛形の行 (fitting_rows の結果)
+
+    Returns
+    ----------
+    None
+    """
+    # どの行でも同じ答えだけ. 手元に残したいものは, 空のときだけ
+    for name, value in rows[0]["answers"].items():
+        if all(row["answers"].get(name) == value for row in rows):
+            set_value(problem, f"{PART}.{name}", value)
+    if not is_answered(get_value(problem, KEEPS_KEY)):
+        set_value(problem, KEEPS_KEY, used_value(problem, KEEPS_KEY))
+
+
 def value_label(
     problem: dict, question: dict, value: Any
 ) -> Optional[str]:
@@ -970,6 +1172,12 @@ def value_label(
     label: Optional[str]
         選択肢の名前 (説明の括弧の前). 答えが選択肢の値でなければ None
     """
+    # 雛形ごとに言葉を替える選択肢は, 画面の選択肢と同じ名前
+    shown = template_label(problem, question["id"], value)
+    if shown is not None:
+        label = short_label({"label": shown})
+        return label
+
     # 今の答えに合う選択肢があればその名前 (画面の選択肢と同じ). 合う
     # 選択肢が無く, 同じ値の選択肢の名前がそろわないとき (分類の
     # cross-entropy loss と他の役割の loss) は, どれの答えか分からない
@@ -2333,9 +2541,16 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     if key == f"{PART}.role" and cleaned is not None and is_answered(
         get_value(problem, KEEPS_KEY)
     ) and not form_allows(problem, key, cleaned):
-        raise ValueError(misfit_text(cleaned, form_answers(problem)))
+        raise ValueError(misfit_text(
+            cleaned, form_answers(problem),
+            active_value(problem, f"{PART}.autonomous")
+        ))
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
+    if key == f"{PART}.role" and template_label(
+        problem, key, cleaned
+    ) is not None:
+        pick_template(updated, fitting_rows(problem, cleaned))
     if key in FORM_KEYS:
         settle_form(updated, chosen=key == f"{PART}.role")
 

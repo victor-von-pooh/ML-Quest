@@ -1,3 +1,5 @@
+from typing import Optional, Sequence
+
 from ml_quest.names import ROLE_NAMES
 
 # 課題の形の部品. 課題は「予測する」などの役割でなく, 手元に残したいもの,
@@ -229,6 +231,19 @@ SHARED_NAMES = {
 AXIS_CHOICES = {"keeps": KEEPS, "materials": MATERIALS, "shapes": SHAPES,
                 "clues": CLUES, "traits": TRAITS}
 
+# 雛形に要るもの (部品の名前と値) ごとの, それが無いと学習できない理由の文の
+# 並び
+NEED_REASONS = {
+    ("materials", "environment"): (
+        "行動を試し、その結果から学ぶためです。",
+        "今ある記録だけから方策を学ぶ雛形は、まだありません。",
+    ),
+}
+
+# 部品の答え (辞書) のうち, 部品の問いで選んでいなくても, ほかの問いの答えから
+# あると分かるものを入れる項目の名前
+GIVEN = "given"
+
 # 正解の出どころで, 自動では入れないが選べる値 (人が付けた正解は, 付ける
 # 人によって揺れるという確認を出すため, 列やファイルと分けて残す)
 HUMAN_LABELS = {"target.source": ("human",)}
@@ -237,7 +252,9 @@ HUMAN_LABELS = {"target.source": ("human",)}
 # 雛形の型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
 # 形, clues は手がかりから正解の出どころ. kind は正解の種類 (問わない役割は
 # None). answers は役割のほかに決まる答え. also は自動では入れないが選べる
-# 答え (無い行もある). traits は雛形が受け持つ条件.
+# 答え (無い行もある). traits は雛形が受け持つ条件. needs は, 材料に無いと学習
+# できないもの (無い行もある). labels は, 選択肢の言葉が雛形の中身と違うとき
+# に, 代わりに画面に出す言葉 (問いの項目の名前と値から. 無い行もある).
 # 1 つの雛形が, 組み合わせによって受けるものを変えるときは行を分ける.
 # 手元に残したいものの「モデル」は, どの雛形も学習したモデルを残すので, 表に
 # 書かずに全ての行で受ける (下の TEMPLATES)
@@ -356,9 +373,18 @@ ROWS = (
      "shapes": {"value": "effect"},
      "clues": {"experiment": "intervention"},
      "answers": {"autonomous": False, "collect": "log"}, "traits": ()},
-    # 順番や割り当ても, 環境の中で 1 つずつ選ぶ行動として学べる
+    # 順番や割り当ても, 環境の中で 1 つずつ選ぶ行動として学べる. 観測は環境が
+    # 1 歩ごとに返す数値の並び (1 次元) だけを読むので, 材料は表と時系列まで.
+    # 画像と点群は読めない. この雛形は記録から学ばないので, 軌跡は使わない
     {"skeleton": "policy", "role": "effect", "kind": None,
-     "keeps": ("behavior", "solution"), "materials": ("environment",),
+     "keeps": ("behavior", "solution"),
+     "materials": ("environment", "table", "series"),
+     "needs": {"materials": ("environment",)},
+     "labels": {
+         "role": {"effect": "強化学習 (環境の中で試しながら、観測から次の行動"
+                  "を決める方策を学ぶ)"},
+         "output": {"effect": "行動 (観測ごとに決める次の行動)"},
+     },
      "shapes": {"motion": "effect", "class": "effect", "value": "effect",
                 "order": "effect", "assignment": "effect", "set": "effect",
                 "plan": "effect"},
@@ -556,6 +582,68 @@ def missed_axes(template: dict, answers: dict) -> list[str]:
     return missed
 
 
+def role_rows(
+    role: object, autonomous: object = None,
+    rows: Sequence[dict] = TEMPLATES
+) -> list[dict]:
+    """
+    雛形の行のうち, 役割の答えに合うものを返す関数
+
+    効果の見積もりと方策は同じ役割の値なので, 続けて自分で行動を選ぶかの
+    答えで分ける
+
+    Parameters
+    ----------
+    role: object
+        役割の答え
+    autonomous: object = None
+        続けて自分で行動を選ぶか (方策か) の答え (答える前は None)
+    rows: Sequence[dict] = TEMPLATES
+        選ぶ元の雛形の行
+
+    Returns
+    ----------
+    found: list[dict]
+        その役割の行の並び (方策かの答えに合う行が無ければ, 役割の行の全て)
+    """
+    chosen = [row for row in rows if row["role"] == role]
+    found = [row for row in chosen if isinstance(autonomous, bool)
+             and row["answers"].get("autonomous") is autonomous] or chosen
+
+    return found
+
+
+def missing_needs(template: dict, answers: dict) -> dict[str, list[str]]:
+    """
+    雛形が学習するのに要るのに, 答えに無いものを, 部品ごとに返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES) から答え (GIVEN に, ほかの問いの答えから分かる
+        もの)
+
+    Returns
+    ----------
+    lacking: dict[str, list[str]]
+        部品の名前から, 答えに無い値の並び (そろっている部品と, まだ
+        答えていない部品は入れない)
+    """
+    # 答え終えた部品だけの, 足りない値
+    lacking = {}
+    for axis, needed in template.get("needs", {}).items():
+        answer = answers.get(axis)
+        known = [*known_values(axis, answer),
+                 *answers.get(GIVEN, {}).get(axis, ())]
+        names = [value for value in needed if value not in known]
+        if isinstance(answer, list) and answer and names:
+            lacking[axis] = names
+
+    return lacking
+
+
 def is_near(template: dict, answers: dict) -> bool:
     """
     雛形を学習のコードの始点にできるかを返す関数
@@ -572,13 +660,44 @@ def is_near(template: dict, answers: dict) -> bool:
     near: bool
         材料と出すものの形で選んだ値を 1 つは使い, 残したいものと手がかりの
         うち全く使わないものが 1 つまでか (答えていない部品と, 雛形が何も
-        受け取らない材料は見ない)
+        受け取らない材料は見ない). 雛形に要るものが答えに無いことも, 使わない
+        もの 1 つと数える
     """
     # 入力と出力が合わなければ始点にもならない
     missed = missed_axes(template, answers)
-    near = len(missed) <= 1 and not any(axis in SHAPING for axis in missed)
+    lacking = missing_needs(template, answers)
+    near = len(missed) + len(lacking) <= 1 and not any(
+        axis in SHAPING for axis in missed
+    )
 
     return near
+
+
+def distance(template: dict, answers: dict) -> tuple[int, int, int, int]:
+    """
+    部品の答えから雛形までの遠さを返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+
+    Returns
+    ----------
+    cost: tuple[int, int, int, int]
+        使わない答えがあるか, 全く使わない部品と足りないものの数, 足りない
+        ものの数, 使わない答えの数 (小さいほど近い. 足りないものがそろえば
+        答えの全てに合う雛形は, 使わない答えのある雛形より先. ほかは, 同じ
+        数なら学べる雛形が先)
+    """
+    lacking = len(missing_needs(template, answers))
+    unused = sum(map(len, uncovered(template, answers).values()))
+    cost = (int(unused > 0), len(missed_axes(template, answers)) + lacking,
+            lacking, unused)
+
+    return cost
 
 
 def near_templates(answers: dict) -> list[dict]:
@@ -603,6 +722,29 @@ def near_templates(answers: dict) -> list[dict]:
     return templates
 
 
+def is_exact(template: dict, answers: dict) -> bool:
+    """
+    雛形が部品の答えの全てを使い, 要るものもそろっているかを返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES と traits) から答え
+
+    Returns
+    ----------
+    exact: bool
+        使わない答えも, 自分の言葉の答えも, 足りないものも無いか
+    """
+    exact = not uncovered(template, answers) and not missing_needs(
+        template, answers
+    )
+
+    return exact
+
+
 def exact_templates(answers: dict) -> list[dict]:
     """
     部品の答えの全てを使う雛形を返す関数
@@ -615,11 +757,12 @@ def exact_templates(answers: dict) -> list[dict]:
     Returns
     ----------
     templates: list[dict]
-        雛形の行の並び (TEMPLATES の順. 何も答えていなければ全て)
+        雛形の行の並び (TEMPLATES の順. 何も答えていなければ全て). 要るもの
+        が答えに無い雛形は, 学習できないので入れない
     """
-    # 使わない答えも, 自分の言葉の答えも無い行だけ
+    # 使わない答えも足りないものも無い雛形だけ
     templates = [template for template in TEMPLATES
-                 if not uncovered(template, answers)]
+                 if is_exact(template, answers)]
 
     return templates
 
@@ -674,7 +817,103 @@ def unused_text(left: dict[str, list[str]]) -> str:
     return text
 
 
-def misfit_text(role: str, answers: dict) -> str:
+def shared_label(
+    name: str, value: object, rows: list[dict]
+) -> Optional[str]:
+    """
+    選択肢の言葉の代わりに出す, 雛形の言葉を返す関数
+
+    Parameters
+    ----------
+    name: str
+        段の中の項目の名前 (role か output)
+    value: object
+        選択肢の値
+    rows: list[dict]
+        雛形の行
+
+    Returns
+    ----------
+    label: Optional[str]
+        雛形の表の labels の言葉 (全ての行が同じ言葉を持つときだけ. 他は
+        None)
+    """
+    labels = {row.get("labels", {}).get(name, {}).get(value) for row in rows}
+    label = labels.pop() if len(labels) == 1 else None
+
+    return label
+
+
+def role_label(role: str, rows: list[dict]) -> str:
+    """
+    役割の値から, その雛形の画面の名前を返す関数
+
+    Parameters
+    ----------
+    role: str
+        役割の値
+    rows: list[dict]
+        その役割の雛形の行
+
+    Returns
+    ----------
+    name: str
+        名前 (方策の雛形だけなら「強化学習」. 知らない値はそのままの文字)
+    """
+    label = shared_label("role", role, rows)
+    name = (ROLE_NAMES.get(role, role) if label is None
+            else short_label({"label": label}))
+
+    return name
+
+
+def needs_sentences(lacking: dict[str, list[str]]) -> list[str]:
+    """
+    雛形に要るのに答えに無いものを, 画面の文にする関数
+
+    Parameters
+    ----------
+    lacking: dict[str, list[str]]
+        部品の名前から, 答えに無い値 (missing_needs の結果)
+
+    Returns
+    ----------
+    sentences: list[str]
+        「「環境やシミュレータ」が無いと、この雛形では学べません。」の形の文と
+        理由の並び (足りないものが無ければ空)
+    """
+    # 足りないものごとに, 事実と理由
+    sentences = []
+    for axis, values in lacking.items():
+        for value, name in zip(values, answer_names(axis, values)):
+            sentences += [f"「{name}」が無いと、この雛形では学べません。",
+                          *NEED_REASONS.get((axis, value), ())]
+
+    return sentences
+
+
+def needs_text(lacking: dict[str, list[str]]) -> str:
+    """
+    雛形に要るのに答えに無いものを, 1 続きの画面の文にする関数
+
+    Parameters
+    ----------
+    lacking: dict[str, list[str]]
+        部品の名前から, 答えに無い値 (missing_needs の結果)
+
+    Returns
+    ----------
+    text: str
+        needs_sentences の文をつないだもの (足りないものが無ければ空の文字)
+    """
+    text = "".join(needs_sentences(lacking))
+
+    return text
+
+
+def misfit_text(
+    role: str, answers: dict, autonomous: object = None
+) -> str:
     """
     役割の雛形が, どの答えに合わないかを画面の文にする関数
 
@@ -684,6 +923,8 @@ def misfit_text(role: str, answers: dict) -> str:
         役割の値
     answers: dict
         部品の名前 (AXES) から答え
+    autonomous: object = None
+        続けて自分で行動を選ぶか (方策か) の答え (答える前は None)
 
     Returns
     ----------
@@ -692,20 +933,26 @@ def misfit_text(role: str, answers: dict) -> str:
     """
     # 合わない部品が最も少ない雛形. 同じ数で合わない部品が違うなら, 1 つの
     # 答えではなく組み合わせが合わない
-    name = ROLE_NAMES.get(role, role)
-    misses = [missed_axes(template, answers) for template in TEMPLATES
-              if template["role"] == role]
+    rows = role_rows(role, autonomous)
+    misses = [missed_axes(template, answers) for template in rows]
     if not misses:
-        text = f"「{name}」の雛形は、まだありません。"
+        text = f"「{ROLE_NAMES.get(role, role)}」の雛形は、まだありません。"
         return text
-    least = [missed for missed in misses
-             if len(missed) == min(map(len, misses))]
+    fewest = min(map(len, misses))
+    closest = [row for row, missed in zip(rows, misses)
+               if len(missed) == fewest]
+    least = [missed for missed in misses if len(missed) == fewest]
     left = {axis: known_values(axis, answers[axis])
             + own_words(axis, answers[axis]) for axis in AXES
             if any(axis in missed for missed in least)}
     joint = "という答え" if all(missed == least[0] for missed in least) else (
         "という答えの組み合わせ"
     )
-    text = f"「{name}」の雛形は、{unused_text(left)}{joint}に合いません。"
+    text = (f"「{role_label(role, closest)}」の雛形は、{unused_text(left)}"
+            f"{joint}に合いません。")
+
+    # 合わない答えとは別の, 足りないものの文
+    if len(closest) == 1:
+        text += needs_text(missing_needs(closest[0], answers))
 
     return text

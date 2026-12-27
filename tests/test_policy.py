@@ -539,6 +539,33 @@ def test_env_id() -> None:
         assert errors_of(problem) == [f"{PART}.env_id"], name
 
 
+def test_sample_env_is_told() -> None:
+    """
+    環境の登録名が空なら, 書き出す環境が見本で, 書き換えるまで学習が
+    始まらないことを, 書き出す前の確認で伝えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # データの集め方に答えていなくても伝える. 登録名を答えるか, 今ある記録
+    # から学ぶか, 方策でなければ伝えない
+    key = f"{PART}.env_id"
+    for collect in ("simulator", "online", None):
+        problem = answer(policy_problem(), f"{PART}.collect", collect)
+        told = [item for item in check(problem) if item["id"] == key]
+        assert [item["level"] for item in told] == ["warning"], collect
+        assert "学習は始まりません。" in told[0]["message"]
+    for problem in (answer(policy_problem(), key, "CartPole-v1"),
+                    answer(policy_problem(), f"{PART}.collect", "log"),
+                    effect_problem()):
+        assert not [item for item in check(problem) if item["id"] == key]
+
+
 def test_model_answer_version_ignores_other_answers() -> None:
     """
     モデルの定義の形に効く答えのバージョンが, 形に効かない答えと安全上の

@@ -9,12 +9,13 @@ from ml_quest.check import (
     GUARD_NAMES, check, check_parts, env_id_of, guard_numbers,
     is_anomaly_part, is_column_part,
     is_demand_part, is_generate_part, is_group_part,
-    is_items_part, is_price_part, is_rank_part, is_uplift_part,
+    is_items_part, is_policy_part, is_price_part, is_rank_part,
+    is_uplift_part,
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.data import EXPORT_FUNCTIONS, array_example_gap, array_shapes
 from ml_quest.form import (
-    FORM_NAMES, GIVES, OWN, SHARED_NAMES, short_label
+    FORM_NAMES, GIVES, OWN, SHARED_NAMES, needs_text, short_label
 )
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, DEFAULT_DECODING, assembly_output, method_part
@@ -29,8 +30,9 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
     active_value, applies, closed, content_kind_of, content_version,
-    data_location, get_value, inline, is_answered, reading_options,
-    upgrade_problem,
+    data_location, get_value, inline, is_answered, lacking_needs,
+    reading_options,
+    role_name, upgrade_problem,
     used_value
 )
 from ml_quest.questions import (
@@ -2565,7 +2567,8 @@ def describe(
     own = is_own(problem)
     if what:
         tasks = {item["value"]: item["label"].split(" ")[0] for item in TASKS}
-        role = ROLE_NAMES.get(str(value(problem, f"{PART}.role")), "")
+        chosen = value(problem, f"{PART}.role")
+        role = role_name(problem, chosen) if str(chosen) in ROLE_NAMES else ""
         task = tasks.get(str(value(problem, f"{PART}.task")), "")
         target = value(problem, f"{PART}.target.column")
         details = [part for part in (
@@ -2610,8 +2613,13 @@ def describe(
     ):
         sentences.append(policy_text(problem))
     env_id = env_id_of(problem)
+    needs = needs_text(lacking_needs(problem, "effect")) if (
+        is_policy_part(problem)
+    ) else ""
     if env_id:
         sentences.append(f"方策を学ぶ環境: Gymnasium の {env_id}")
+    elif needs:
+        sentences.append(f"方策を学ぶ環境: {needs}")
     rank = rank_of(problem)
     if rank and rank["user"] and rank["item"]:
         sentences.append(
