@@ -5,10 +5,11 @@ from typing import Optional
 
 from ml_quest.compose_fit import PAIRED, first_column, outer_rows
 from ml_quest.compose_lines import Fault
+from ml_quest.compose_names import size_text
 from ml_quest.compose_numbers import arithmetic
 from ml_quest.compose_repair import like_written, titled
 from ml_quest.compose_shapes import (
-    OUTSIDE, REDUCED, ROWS, SINGLE, Shapes, Sizes, size_text
+    OUTSIDE, REDUCED, ROWS, SINGLE, Shapes, Sizes
 )
 from ml_quest.formula_book import STEP, Loop
 from ml_quest.formula_syntax import formula_names, parse_formula

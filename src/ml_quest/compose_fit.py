@@ -7,19 +7,29 @@ from typing import Iterable, Optional
 
 from ml_quest.compose_lines import Fault
 from ml_quest.compose_shapes import (
-    OUTSIDE, REDUCED, ROWS, SAME_SIZE, Shapes, Sizes, followed, size_text,
-    spread
+    OUTSIDE, REDUCED, ROWS, SAME_SIZE, Shapes, Sizes, followed, spread
 )
+from ml_quest.compose_names import size_text
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import formula_names, parse_formula
 
 # 2 つの値の大きさが, 広げずにそろっている必要のある loss
 PAIRED = ("mse", "mae", "huber")
 
+# 範囲で選んだ所が空のときの文. mean では学習の始めに止まるが, sum では 0 に
+# なって黙って進む
+EMPTY_HINT = "で選べる値がありません。"
 
-def check_fit(shapes: Shapes) -> None:
+# 食い違いの文の終わりに付ける, 式の直し方
+ALIGN_HINT = "大きさをそろえてください。"
+SINGLE_HINT = (
+    "式の全体を、合計なら sum( )、平均なら mean( ) で囲んでください。"
+)
+
+
+def misfits(shapes: Shapes) -> list[Fault]:
     """
-    全ての式の大きさの食い違いを, 直す所に足す関数
+    全ての式の, 大きさの食い違いを返す関数
 
     Parameters
     ----------
@@ -28,7 +38,8 @@ def check_fit(shapes: Shapes) -> None:
 
     Returns
     ----------
-    None
+    found: list[Fault]
+        行ごとの食い違い (無いか, 大きさが分からなければ空)
     """
     reading, book = shapes.reading, shapes.book
 
@@ -54,7 +65,7 @@ def check_fit(shapes: Shapes) -> None:
           for name in outer_rows(book, [tree for _, _, tree in written])),
         *((*item, outer, None) for item in written)
     ]
-    told = set()
+    found, told = [], set()
     for place, name, tree, sizes, steps in trees:
         message = misfit(sizes, tree, steps) or (
             whole_message(sizes, tree) if place != "names" else ""
@@ -62,7 +73,29 @@ def check_fit(shapes: Shapes) -> None:
         if message and (place, name) not in told:
             told.add((place, name))
             number, shown = reading.lines[(place, name)]
-            reading.faults.append(Fault(place, number, shown, message))
+            found.append(Fault(place, number, shown, message))
+
+    return found
+
+
+def empty_slices(shapes: Shapes) -> list[Fault]:
+    """
+    [ ] の範囲で選んだ所が空になる式を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ (直す所の無い行のもの)
+
+    Returns
+    ----------
+    found: list[Fault]
+        行ごとの食い違い (無ければ空)
+    """
+    found = [fault for fault in misfits(shapes)
+             if EMPTY_HINT in fault.message]
+
+    return found
 
 
 def loop_rows(book: Book, loop: Loop) -> list[str]:
@@ -221,8 +254,7 @@ def spread_message(
             message = (
                 " と ".join(value_text(node, sizes)
                          for node, sizes in zip(nodes, given))
-                + " は、大きさが違うので計算できません。大きさをそろえてくださ"
-                "い。"
+                + " は、大きさが違うので計算できません。" + ALIGN_HINT
             )
             return message
 
@@ -349,8 +381,8 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
     if all(isinstance(end, int) for end in ends) and ends[0] != ends[1]:
         message = (
             f"{pair} は、行列の積 @ で計算できません。左の最後の {ends[0]} と、"
-            f"右の{'行の数' if len(second) > 1 else '数'} {ends[1]} をそろえて"
-            "ください。"
+            f"右の{'行の数' if len(second) > 1 else '数'} {ends[1]} が違いま"
+            "す。" + ALIGN_HINT
         )
 
     return message
@@ -360,7 +392,7 @@ def index_message(
     shapes: Shapes, node: ast.Subscript, steps: Optional[int]
 ) -> str:
     """
-    [ ] の番号に当たる値が無いことを伝える関数
+    [ ] の番号や範囲に当たる値が無いことを伝える関数
 
     Parameters
     ----------
@@ -397,8 +429,18 @@ def index_message(
             f"{ast.unparse(node.value)} は 1 つの数なので、[ ] で選べません。"
         )
         return message
-    for size, part in zip(sizes, parts):
-        if not isinstance(size, int) or isinstance(part, ast.Slice):
+    for axis, (size, part) in enumerate(zip(sizes, parts), 1):
+        if not isinstance(size, int):
+            continue
+        if isinstance(part, ast.Slice):
+            if size and shapes.ranged(size, part) == 0:
+                last = f"から {size - 1} まで" if size > 1 else "だけ"
+                message = (
+                    f"{ast.unparse(node)} {EMPTY_HINT}"
+                    f"{value_text(node.value, sizes)} の {axis} つ目の軸にある"
+                    f"番号は 0 {last}です。"
+                )
+                return message
             continue
         looped = any(isinstance(item, ast.Name) and item.id == STEP
                      for item in ast.walk(part))
@@ -519,8 +561,7 @@ def whole_message(shapes: Shapes, tree: ast.expr) -> str:
     shape = size_text([size for size in sizes if size is not None])
     rows = f"{ROWS}の分だけ" if sizes[0] == ROWS else f"{shape} 個"
     message = (
-        f"式の値が 1 つの数になりません ({rows}並びます)。合計なら sum( )、平均"
-        "なら mean( ) で、式の全体を囲んでください。"
+        f"式の値が 1 つの数になりません ({rows}並びます)。" + SINGLE_HINT
     )
 
     return message

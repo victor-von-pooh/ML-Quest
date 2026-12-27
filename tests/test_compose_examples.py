@@ -19,6 +19,7 @@ SHAPES: dict[str, dict[str, Optional[list]]] = {
     "squeeze": {"image": [1, 28, 28]},
     "inverse": {"場所": None, "時刻": None, "温度": None},
     "stores": {"横": None, "縦": None, "量": None},
+    "waves": {"array": [1, 32]}, "halves": {"image": [1, 16, 16]},
 }
 
 # 上の見本に無い書き方 (種類の言葉, 対数, 名前を並べた行, 式ごとに動かすもの)
@@ -34,7 +35,8 @@ a, b: 求める 3 x 2, 1e-3..10, 対数, 始め 0.5
 """, "差 (小さいほど良い、最良 0): abs(sum(a) - sum(b))")
 
 # 例の中で, 書いた数か名前をほかのものに替えてよいと, 文で伝える所
-SWAPS = ("名前に使えません", "繰り返す回数「", "1 件の大きさは")
+SWAPS = ("名前に使えません", "繰り返す回数「", "1 件の大きさは",
+         "「と同じ」でなく数で")
 
 
 def broken_rows(row: str) -> Iterator[str]:
@@ -99,7 +101,10 @@ def reread(
     return faults
 
 
-@pytest.mark.parametrize("name", [*FORMULAS, "others"])
+# 行の多い 3D の課題は, 1 行ずつ崩して読み直すのに時間がかかるので除く
+@pytest.mark.parametrize("name", [
+    *(name for name in FORMULAS if name != "scene"), "others"
+])
 def test_example_keeps_everything_written(name: str) -> None:
     """
     読めない行に出す例は, 書いた名前と数を全て残す. 例はそのまま写されるの

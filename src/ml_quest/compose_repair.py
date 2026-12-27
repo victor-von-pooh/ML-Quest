@@ -254,8 +254,8 @@ def spelled_bars(checker: "Checker", text: str) -> str:
 
 def spelled_words(checker: "Checker", text: str) -> str:
     """
-    大文字と小文字だけが違う名前, np. などの付いた関数, 名前だけが違う同じ計
-    算の関数を直す関数
+    大文字と小文字だけが違う名前, 元のフォルダか列の名前, np. などの付いた関
+    数, 名前だけが違う同じ計算の関数を直す関数
 
     Parameters
     ----------
@@ -277,9 +277,12 @@ def spelled_words(checker: "Checker", text: str) -> str:
         if word in usable or word in CONSTANTS:
             continue
         # 1 文字の D と d や, 2 文字の名前は, 別の物のことが多い
-        same = [name for name in dict.fromkeys(usable)
-                if name.lower() == word.lower()
-                and len(name) > (1 if called else 2)]
+        renamed = None if called else checker.renamed.get(word)
+        same = [renamed] if renamed else [
+            name for name in dict.fromkeys(usable)
+            if name.lower() == word.lower()
+            and len(name) > (1 if called else 2)
+        ]
         right = SAME_FUNCTIONS.get(word) if called and not same else (
             same[0] if len(same) == 1 else None
         )

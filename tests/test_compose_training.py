@@ -34,6 +34,12 @@ RESULTS = {
                                               "experiment.device=cpu")),
     "inverse": ("D の値", 0.1, 0.2, ("trainer.epochs=300",
                                      "compose.points=128")),
+    "waves": ("波の強さとの比", 0.0, 0.3, ("trainer.epochs=150",
+                                           "experiment.device=cpu")),
+    "scene": ("平均の色との比", 0.0, 0.5, ("trainer.epochs=400",
+                                           "experiment.device=cpu")),
+    "halves": ("平均の画像との比", 0.0, 0.7, ("trainer.epochs=60",
+                                              "experiment.device=cpu")),
 }
 
 
@@ -90,6 +96,92 @@ def write_records(root: Path) -> Path:
     return path
 
 
+def write_waves(root: Path) -> Path:
+    """
+    周波数と位相の違う, 1 チャンネルの複素数の波を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+
+    Returns
+    ----------
+    path: Path
+        .npz のファイル
+    """
+    numbers = np.random.default_rng(0)
+    speed, start = numbers.uniform((-0.4, -3), (0.4, 3), (320, 2)).T
+    phase = speed[:, None] * np.arange(32) + start[:, None]
+    path = root / "waves.npz"
+    np.savez(path, x=np.exp(1j * phase)[:, None].astype("complex64"))
+
+    return path
+
+
+def view_poses(count: int) -> np.ndarray:
+    """
+    原点の周りから原点を写す, カメラの位置と向きを作る関数
+
+    Parameters
+    ----------
+    count: int
+        数
+
+    Returns
+    ----------
+    poses: np.ndarray
+        1 つが 3 x 4 の行列 (横, 縦, 前の向きと, カメラの位置)
+    """
+    numbers = np.random.default_rng(0)
+    away, helper = numbers.normal(size=(2, count, 3))
+    away /= np.linalg.norm(away, axis=1, keepdims=True)
+    side = np.cross(-away, helper)
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    poses = np.stack([side, np.cross(-away, side), -away, 2 * away], axis=2)
+
+    return poses.astype("float32")
+
+
+def write_scene(root: Path, count: int = 60) -> Path:
+    """
+    表面の向きで色の決まる球を, 違う場所から写した写真と, カメラの位置を書く
+    関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+    count: int = 60
+        写真の数
+
+    Returns
+    ----------
+    path: Path
+        images と poses のあるディレクトリ
+    """
+    image_module = pytest.importorskip("PIL.Image")
+    path = root / "scene"
+    for name in ("images", "poses"):
+        (path / name).mkdir(parents=True)
+    down, across = np.meshgrid(*[(np.arange(8) - 3.5) / 8] * 2, indexing="ij")
+    for index, pose in enumerate(view_poses(count)):
+        # 1 画素ずつの光線が, 半径 0.6 の球に当たる場所
+        rays = np.stack([across, down, np.ones((8, 8))], -1) @ pose[:, :3].T
+        eye = pose[:, 3]
+        square, middle = (rays ** 2).sum(-1), rays @ eye
+        inside = middle ** 2 - square * (eye @ eye - 0.6 ** 2)
+        far = (-middle - np.sqrt(np.maximum(inside, 0))) / square
+        colors = 0.5 + 0.5 * (eye + far[..., None] * rays) / 0.6
+        pixels = (colors * (inside > 0)[..., None] * 255).round()
+        image_module.fromarray(pixels.astype("uint8")).save(
+            path / "images" / f"{index:04}.png"
+        )
+        np.save(path / "poses" / f"{index:04}.npy", pose)
+
+    return path
+
+
 def export_dataset(
     problem: dict, project: Path, changes: Optional[dict] = None
 ) -> None:
@@ -127,7 +219,9 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
     """
     for module in TRAINING:
         pytest.importorskip(module)
-    writer = {"squeeze": write_images, "inverse": write_records}.get(name)
+    writer = {"squeeze": write_images, "inverse": write_records,
+              "waves": write_waves, "halves": write_images,
+              "scene": write_scene}.get(name)
     source = None if writer is None else writer(tmp_path)
     problem = composed(name, source, tmp_path / "copies")
     project = tmp_path / "project"
@@ -140,6 +234,7 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    assert "変わっています" not in done.stdout
     run = next((project / "outputs").glob("*/*/*"))
     assert (run / "problem.yaml").is_file()
     found = pytest.importorskip("ml_found")
@@ -203,8 +298,8 @@ def test_complex_data_stops_before_training(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    複素数のデータを実数のモデルにそのまま使うと, 学習を始める前に, 実部と虚
-    部に分ける書き方を示して止まる
+    形の記録が無い問題の設定で, 複素数のデータを実数のモデルにそのまま使うと,
+    学習を始める前に, 実部と虚部に分ける書き方を示して止まる
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -217,6 +312,7 @@ def test_complex_data_stops_before_training(
         "誤差: mean(abs(G(array) - target)^2)", ""
     ))
     problem = composed("waves", path, tmp_path / "copies")
+    problem["data"].pop("shapes")
     make_project(problem, project)
     export_dataset(problem, project)
     done = subprocess.run([sys.executable, "train.py"], cwd=project,
@@ -224,7 +320,7 @@ def test_complex_data_stops_before_training(
     assert done.returncode == 1
     assert "target は複素数なので" in done.stdout
     assert "complex(実部, 虚部)" in done.stdout
-    assert not (project / "outputs" / "waves").exists()
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
 
 
 def test_train_stops_on_edited_formula(tmp_path: Path) -> None:
@@ -242,3 +338,87 @@ def test_train_stops_on_edited_formula(tmp_path: Path) -> None:
     assert done.returncode == 1
     assert "式に、直す所があります。" in done.stdout and "g" in done.stdout
     assert not (project / "outputs").exists()
+
+
+def test_scene_reads_poses_by_name(tmp_path: Path) -> None:
+    """
+    写真と組にしたカメラの位置は, 書き出したデータセットから, 式に書いた名前で,
+    写真と同じ順に読める
+    """
+    eda = pytest.importorskip("ml_eda")
+    pytest.importorskip("ml_eda.paired")
+    pytest.importorskip("torch")
+    source, project = write_scene(tmp_path, count=12), tmp_path / "project"
+    problem = composed("scene", source, tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project)
+    place = record_project(problem, project)["project"]["dataset"]
+    dataset = eda.load_dataset(place)
+    read = 0
+    for split in ("train", "valid", "test"):
+        materials = dataset.materials(split)
+        assert set(materials) == {"x", "poses"}
+        assert materials["x"].shape[1:] == (3, 8, 8)
+        for image, pose in zip(*map(np.asarray, materials.values())):
+            # 写真 1 枚ごとに違う位置と, 同じ番号の写真
+            number = int(np.abs(view_poses(12) - pose).sum((1, 2)).argmin())
+            assert np.allclose(view_poses(12)[number], pose)
+            pixels = pytest.importorskip("PIL.Image").open(
+                source / "images" / f"{number:04}.png"
+            )
+            assert np.allclose(np.asarray(pixels).transpose(2, 0, 1) / 255,
+                               image, atol=1e-6)
+            read += 1
+    assert read == 12
+
+
+def test_train_stops_on_resized_images(tmp_path: Path) -> None:
+    """
+    モデルの大きさを決めた後に, データの分析で画像の大きさを変え, 式を計算でき
+    なくなったときは, 何がどう変わったかと直し方を示して止まる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    problem = composed("halves", write_images(tmp_path), tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project, {"item_steps": [
+        {"op": "resize", "height": 12, "width": 12}
+    ]})
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 1
+    assert "書き出したときの 1 x 16 x 16 から 1 x 12 x 12 に" in done.stdout
+    # 消してから直して書き出し直す順
+    assert ("models の中の定義を消してから、次のように直して書き出し直してくださ"
+            "い。問題の設定で、モデルの行に今の大きさを数で書きます。") in (
+        done.stdout
+    )
+    # 定義を消すだけでは直らないので, その直し方は一緒に出さない
+    assert "次の学習で書き直します" not in done.stdout
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
+
+
+def test_train_tells_shifted_images(tmp_path: Path) -> None:
+    """
+    画像の幅を広げても計算できる式は, 番号で選ぶ所がずれて, 書いたつもりと違う
+    課題を学ぶことがある. 止めずに, 学習の前と結果の後に伝え, 記録にも残す
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    problem = composed("halves", write_images(tmp_path), tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project, {"item_steps": [
+        {"op": "resize", "height": 16, "width": 32}
+    ]})
+    done = subprocess.run(
+        [sys.executable, "train.py", "trainer.epochs=1"], cwd=project,
+        capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    told = "書き出したときの 1 x 16 x 16 から 1 x 16 x 32 に変わっています。"
+    assert done.stdout.count(told) == 2
+    assert "それでよければ、直さなくて構いません。" in done.stdout
+    log = next((project / "outputs").glob("*/*/*/train.log"))
+    assert told in log.read_text(encoding="utf-8")

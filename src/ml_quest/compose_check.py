@@ -3,19 +3,24 @@
 # 画面が書いた行をその場で確かめるので, PyTorch を読まない
 import ast
 import re
+from dataclasses import replace
 from typing import Mapping, Optional
 
-from ml_quest.compose_fit import check_fit, outer_rows
+from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_hints import (
     USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
 from ml_quest.compose_intent import check_intent
 from ml_quest.compose_lines import Fault, Reading, split_outside, way_word
+from ml_quest.compose_names import (
+    CONTENT_NAMES, plain_name, renamed_data, size_text
+)
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, split_rows, titled
 )
 from ml_quest.compose_shapes import (
-    Shapes, calls_of, fill_ports, followed, model_example, size_mismatch
+    Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
+    passed_trees, size_mismatch
 )
 from ml_quest.formula_book import STEP, Book
 from ml_quest.formula_syntax import (
@@ -28,14 +33,35 @@ UNSEARCHED: dict[str, str] = {
     "order": "順列", "integer": "整数", "binary": "0/1", "choice": "選択"
 }
 
+# データの名前から, 件ごとに形が違うことの言い方と, そろえるデータの分析の手順
+# (手順の名前の定義元は ML-EDA)
+UNEVEN_PARTS = {
+    CONTENT_NAMES["image"]: ("画像の大きさがそろっていない", ("画像のリサイズ",)),
+    CONTENT_NAMES["audio"]: ("音声の長さがそろっていない", ("長さの統一",)),
+    CONTENT_NAMES["pointcloud"]: ("点の数がそろっていない", ("点の数の統一",)),
+}
+
+# チャンネルの数だけが違う画像と音声
+UNEVEN_CHANNELS = {
+    CONTENT_NAMES["image"]: ("色の形式が違う画像が混ざっている",
+                             ("RGB への変換", "グレースケール化")),
+    CONTENT_NAMES["audio"]: ("チャンネルの数が違う音声が混ざっている",
+                             ("チャンネル数の統一",)),
+}
+
 
 class Checker:
     def __init__(
-        self, reading: Reading, data: Mapping[str, Optional[list]]
+        self, reading: Reading, data: Mapping[str, Optional[list]],
+        traits: Mapping[str, Mapping]
     ):
         # 読んだ行と, データの名前から 1 件の形を保存
         self.reading = reading
         self.data = dict(data)
+
+        # 式には書けない元のフォルダか列の名前から, 式で使う名前を保存
+        self.renamed = {plain_name(origin): name for name, origin
+                        in renamed_data(traits).items()}
 
         # 式で使える名前と, そのうち d と at で使える名前 (モデルのほか) を保存
         self.names = [*self.data, *reading.defined, *sorted(reading.broken)]
@@ -155,7 +181,9 @@ class Checker:
             # 数式で決まった意味を持つ 1 文字と, 番号の付いた名前
             usual = re.fullmatch(r"[eijknT]|\w+_[ijkn]|[Ee]pochs?", word)
             hint = symbol_hint(text) if usual else ""
-            if looped and len(word) == 1:
+            if word in self.renamed:
+                hint = self.renamed_text(word)
+            elif looped and len(word) == 1:
                 hint = f"今の回数は {STEP} (0 から) と書きます。"
             elif re.search(rf"\[\s*{re.escape(word)}\s*\]", text) and (
                 word in ("end", "last", "最後", "最終", "終わり")
@@ -176,6 +204,27 @@ class Checker:
         explained = hint or message
 
         return explained
+
+    def renamed_text(self, name: str) -> str:
+        """
+        元のフォルダか列の名前を書いたときの, 式での名前の文を作る関数
+
+        Parameters
+        ----------
+        name: str
+            書いた名前
+
+        Returns
+        ----------
+        text: str
+            文 (名前が替わった配列でなければ空)
+        """
+        usable = self.renamed.get(name)
+        text = (
+            f"入れたデータの「{name}」は、式では {usable} と書きます。"
+        ) if usable else ""
+
+        return text
 
     def call_message(self, tree: ast.expr) -> str:
         """
@@ -240,7 +289,8 @@ class Checker:
 
 
 def check_reading(
-    reading: Reading, data: Mapping[str, Optional[list]]
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping]
 ) -> None:
     """
     読んだ行を突き合わせ, 直す所を足す関数
@@ -251,12 +301,14 @@ def check_reading(
         読んだ行 (直す所を faults に足す)
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形 (決まっていなければ None)
+    traits: Mapping[str, Mapping]
+        画像や配列の名前から, データを入れたときの形の記録
 
     Returns
     ----------
     None
     """
-    checker = Checker(reading, data)
+    checker = Checker(reading, data, traits)
     check_data(reading, data)
     check_constants(checker)
     check_values(checker)
@@ -265,11 +317,18 @@ def check_reading(
     if not reading.faults:
         check_learned(reading)
     if not reading.faults:
-        check_sizes(reading, data)
+        check_sizes(reading, data, traits)
+    if not reading.faults:
+        check_complex(reading, traits)
     if not reading.faults:
         check_intent(Shapes(reading, data))
+
+    # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
+    # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所
     if not reading.faults:
-        check_fit(Shapes(reading, data))
+        reading.faults += misfits(Shapes(reading, opened(data, UNEVEN_PARTS)))
+    if not (reading.faults or reading.unfit):
+        reading.unfit += misfits(Shapes(reading, data))
     name_kinds(checker)
     reading.faults.sort(key=fault_place)
 
@@ -492,6 +551,20 @@ def check_models(checker: Checker) -> None:
                 continue
             if source in checker.names and source not in reading.models:
                 continue
+            renamed = checker.renamed_text(source)
+            if renamed:
+                # 同じ行のほかの名前も直した例
+                example = re.sub(
+                    r"\w+", lambda found: checker.renamed.get(
+                        found[0], found[0]
+                    ) if found[0] not in checker.names else found[0],
+                    reading.lines["names", name][1]
+                )
+                add_fault(
+                    reading, "names", name,
+                    f"{source} という名前がありません。{renamed}", example
+                )
+                continue
             near = near_names(source, checker.names)
             usable = near or [item for item in checker.names
                               if item not in reading.models]
@@ -658,7 +731,8 @@ def check_learned(reading: Reading) -> None:
 
 
 def check_sizes(
-    reading: Reading, data: Mapping[str, Optional[list]]
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping]
 ) -> None:
     """
     モデルが受け取るものの大きさを式から埋め, 決められない所を足す関数
@@ -666,15 +740,22 @@ def check_sizes(
     Parameters
     ----------
     reading: Reading
-        読んだ行 (直す所の無いもの. networks に大きさを埋める)
+        読んだ行 (直す所の無いもの. networks に大きさを埋め, 今のデータの形
+        から決めたら, その形を measured に残す)
     data: Mapping[str, Optional[list]]
-        データの名前から, 1 件の形 (データを見るまで決まらなければ None)
+        データの名前から, 1 件の形 (決まっていなければ None)
+    traits: Mapping[str, Mapping]
+        画像や配列の名前から, データを入れたときの形の記録
 
     Returns
     ----------
     None
     """
-    shapes = Shapes(reading, data)
+    # 配列には, 形を変えるデータの分析の手順が無い. ただし, 入れるデータを替え
+    # ると変わるので, モデルの大きさを決めた形としては残す
+    shapes, settled, fixed = (Shapes(reading, sizes) for sizes in (
+        data, opened(data, UNEVEN_PARTS), opened(data, data)
+    ))
     for name, network in reading.networks.items():
         if "copies" in network:
             continue
@@ -687,30 +768,71 @@ def check_sizes(
                 f"{'、'.join(map(str, sorted(counts)))} つ)。そろえてください。"
             )
             continue
-        fill_ports(shapes, name)
-        message, example = size_mismatch(shapes, name)
+        measured = fill_ports(shapes, fixed, name)
+        message, example = size_mismatch(settled, name)
         if message:
             add_fault(reading, "names", name, message, example)
             continue
 
-        # 形を見るまで決まらないデータは, 学習のコードが埋める. 途中の量は,
-        # データから計算したものでも埋められない
-        opened = {key: port for key, port in network["inputs"].items()
-                  if "shape" not in port and data.get(
-                      port.get("source"), [0]) is not None}
+        # データをそのまま渡す所の形は, 学習のコードが埋める. データから計算
+        # した途中の量の形は埋められないので, 今のデータの形から決める
+        unsized = {key: port for key, port in network["inputs"].items()
+                   if "shape" not in port
+                   and port.get("data", port.get("source")) not in data}
         copied = {key: port["like"] for key, port in network["outputs"].items()
-                  if shapes.item(port) is None and port["like"] not in data}
-        if opened or copied or not network["inputs"]:
+                  if "like" in port and port["like"] not in data}
+        lost = {key: like for key, like in copied.items()
+                if item_shape(shapes.named(like)) is None}
+        if unsized or lost or not network["inputs"]:
+            wanted = " と ".join(dict.fromkeys([
+                *(port["source"] for port in unsized.values()
+                  if "source" in port), *lost.values()
+            ])) or "渡す値"
+
+            # 選んだ所が空で大きさが決まらないなら, 選び方を伝える. 形を変えて
+            # 合わせるなら, 変えた後の大きさは今は分からないので数で書く
+            emptied = empty_slices(settled) or [
+                replace(fault, message=(
+                    f"{fault.message}データの分析で形を変えて合わせるなら、モ"
+                    f"デル {name} の行に、変えた後の {wanted} の大きさを数で書"
+                    "いてください。"
+                )) for fault in empty_slices(shapes)
+            ]
+            if emptied:
+                reading.faults += emptied
+                break
+
+            # 例には, 件ごとに違う形のうち, 最も多いものから決まる大きさ
+            guess = Shapes(reading, {
+                item: shape or next(iter(traits.get(item, {})
+                                         .get("uneven", [])), None)
+                for item, shape in data.items()
+            })
+            causes = unknown_causes(reading, name, data, traits, wanted)
             add_fault(reading, "names", name,
-                      *unsized_message(reading, name, opened, copied))
+                      *unsized_message(guess, name, unsized, lost, causes))
+            continue
+        message, example = size_mismatch(shapes, name)
+        if message:
+            number, shown = reading.lines[("names", name)]
+            reading.unfit.append(
+                Fault("names", number, shown, message, example)
+            )
+        measured += [ast.Name(id=like) for like in copied.values()
+                     if item_shape(fixed.named(like)) is None]
+        for tree in measured:
+            reading.measured.update({
+                item: data[item] for item in used_names(tree, shapes.book)
+                if data.get(item) not in (None, [1])
+            })
 
 
-def unsized_message(
-    reading: Reading, name: str, opened: Mapping[str, Mapping],
-    copied: Mapping[str, str]
-) -> tuple[str, str]:
+def unknown_causes(
+    reading: Reading, name: str, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping], wanted: str
+) -> list[str]:
     """
-    受け取るものと出すものの大きさが決まらないときの, 文と例を作る関数
+    モデルの大きさが決まらない原因になったデータと, 直し方の文を返す関数
 
     Parameters
     ----------
@@ -718,11 +840,137 @@ def unsized_message(
         読んだ行
     name: str
         モデルの名前
-    opened: Mapping[str, Mapping]
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    traits: Mapping[str, Mapping]
+        画像や配列の名前から, データを入れたときの形の記録
+    wanted: str
+        大きさを数で書く値の名前
+
+    Returns
+    ----------
+    causes: list[str]
+        文 (モデルに渡す値と, 出すものの相手が使うデータの, 形が決まらない
+        もの 1 つずつ. 無ければ空)
+    """
+    book = Shapes(reading, data).book
+    trees = [tree for given in passed_trees(reading, name) for tree in given]
+    trees += [ast.Name(id=port["like"])
+              for port in reading.networks[name]["outputs"].values()
+              if "like" in port]
+    used = {item for tree in trees for item in used_names(tree, book)}
+    causes = [uneven_text(item, traits.get(item), wanted)
+              for item, shape in data.items()
+              if item in used and shape is None
+              and item != CONTENT_NAMES["text"]]
+
+    return causes
+
+
+def uneven_text(name: str, trait: Optional[Mapping], wanted: str) -> str:
+    """
+    データの 1 件の形が決まらない理由と, 直し方の文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        データの名前
+    trait: Optional[Mapping]
+        データを入れたときの形の記録 (無ければ None)
+    wanted: str
+        モデルの行に, 大きさを数で書く値の名前
+
+    Returns
+    ----------
+    text: str
+        件ごとに形が違うのか, 形が分からないのかと, 直し方
+    """
+    found = (trait or {}).get("uneven")
+    if not found:
+        text = (f"{name} の 1 件の形が、まだ分かりません。データを入れ直すと、形"
+                f"を読み込みます。入れ直さないなら、モデルの行に、{wanted} の大"
+                "きさを数で書いてください。")
+        return text
+    shown = " と ".join(size_text(shape) for shape in found)
+    if name not in UNEVEN_PARTS or len(found) < 2:
+        text = (f"配列 {name} の形が件ごとに違うので、1 件の形が決まりません (最"
+                f"も多い形は {shown})。形をそろえて保存し、データを入れ直してく"
+                "ださい。")
+        return text
+    parts = UNEVEN_CHANNELS if name in UNEVEN_CHANNELS and (
+        found[0][1:] == found[1][1:]
+    ) else UNEVEN_PARTS
+    reason, steps = parts[name]
+    text = (f"{reason}ので、{name} の 1 件の形が決まりません (例: {shown})。デー"
+            f"タの分析で「{'」か「'.join(steps)}」の手順を足してそろえ、モデル"
+            f"の行には、そろえた後の {wanted} の大きさを数で書いてください。")
+
+    return text
+
+
+def check_complex(reading: Reading, traits: Mapping[str, Mapping]) -> None:
+    """
+    複素数のデータを, 実数のモデルにそのまま使っていないかを確かめる関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (モデルの大きさを埋めたもの)
+    traits: Mapping[str, Mapping]
+        画像や配列の名前から, データを入れたときの形の記録
+
+    Returns
+    ----------
+    None
+    """
+    inner = {name for name, trait in traits.items() if trait.get("complex")}
+    for name, network in reading.networks.items():
+        if network.get("complex"):
+            continue
+        given = [port.get("data", port.get("source"))
+                 for port in network.get("inputs", {}).values()]
+        wanted = [port.get("like")
+                  for port in network.get("outputs", {}).values()]
+        source = next((item for item in given if item in inner), None)
+        leader = next((item for item in wanted if item in inner), None)
+        if source is not None:
+            add_fault(
+                reading, "names", name,
+                f"{source} は複素数なので、モデル {name} にはそのまま渡せませ"
+                f"ん。「実部 = real({source})」と「虚部 = imag({source})」の 2 "
+                "行を足し、その 2 つをモデルに渡してください。"
+            )
+        if leader is not None:
+            add_fault(
+                reading, "names", name,
+                f"{leader} は複素数なので、モデル {name} からそのままは出せませ"
+                f"ん。「元の実部 = real({leader})」の行を足し、「->」の後を「re "
+                "は 元の実部 と同じ, im は 元の実部 と同じ」に替えて、式では「"
+                f"complex({name}(…)[0], {name}(…)[1])」のように、2 つの出力を"
+                "組にしてください。"
+            )
+
+
+def unsized_message(
+    guess: Shapes, name: str, unsized: Mapping[str, Mapping],
+    copied: Mapping[str, str], causes: list[str]
+) -> tuple[str, str]:
+    """
+    受け取るものと出すものの大きさが決まらないときの, 文と例を作る関数
+
+    Parameters
+    ----------
+    guess: Shapes
+        名前ごとの大きさ (件ごとに形の違うデータは, 最も多い形とみなしたもの)
+    name: str
+        モデルの名前
+    unsized: Mapping[str, Mapping]
         受け取るもののうち, 大きさの決まらないもの
     copied: Mapping[str, str]
         出すもののうち, 同じ形にする相手の大きさが決まらないものから, 相手の
         名前
+    causes: list[str]
+        形の決まらないデータと, 直し方の文 (unknown_causes)
 
     Returns
     ----------
@@ -731,27 +979,54 @@ def unsized_message(
     example: str
         直した行の例
     """
+    reading = guess.reading
     inputs = reading.networks[name]["inputs"]
-    source = next((port["source"] for port in opened.values()
+    source = next((port["source"] for port in unsized.values()
                    if "source" in port), next(iter(copied.values()), None))
     message = (
         (f"{source} " if source else f"モデル {name} に渡す値")
-        + "の大きさを、式から決められませんでした。"
-        + ("渡す値の列の数を書いてください。" if opened or not inputs else "")
-        + ("出すものの大きさは、「と同じ」でなく数で書いてください。" if copied
-           else "") + "画像なら 3 x 64 x 64 のように書きます。"
+        + "の大きさを、式から決められませんでした。" + "".join(causes)
     )
+    if not causes:
+        if unsized or not inputs:
+            message += "渡す値の列の数を書いてください。"
+        if copied:
+            message += "出すものの大きさは、「と同じ」でなく数で書いてください。"
+        message += "画像なら 3 x 64 x 64 のように書きます。"
+    trees = dict(zip(inputs, passed_trees(reading, name)))
     filled = {
-        key: {"shape": [16], **port} if key in opened else port
-        for key, port in inputs.items()
+        key: {"shape": shown_shape(guess.tree(trees[key][0])), **port}
+        if key in unsized else port for key, port in inputs.items()
     } or {"in1": {"shape": [16]}}
     example = model_example(reading, name, filled)
     for leader in copied.values():
         example = re.sub(
-            rf"(?:は\s*)?(?<!\w){leader}\s*と同じ(?:形|大きさ)?", "16", example
+            rf"(?:は\s*)?(?<!\w){leader}\s*と同じ(?:形|大きさ)?",
+            size_text(shown_shape(guess.named(leader))), example
         )
 
     return message, example
+
+
+def shown_shape(sizes: Optional[list]) -> list[int]:
+    """
+    大きさを数で書く例に出す, 1 件の形を返す関数
+
+    Parameters
+    ----------
+    sizes: Optional[list]
+        値の大きさ (分からなければ None)
+
+    Returns
+    ----------
+    shape: list[int]
+        1 件の形. 決まらなければ, 列の数だけでも分かっていればその数, 分からな
+        ければ 16
+    """
+    last = sizes[-1] if sizes and len(sizes) > 1 else None
+    shape = item_shape(sizes) or [last if isinstance(last, int) else 16]
+
+    return shape
 
 
 def used_names(tree: ast.expr, book: Book) -> set[str]:

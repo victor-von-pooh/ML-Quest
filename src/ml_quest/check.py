@@ -2085,8 +2085,8 @@ def check_compose(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (直す行ごとに error, 書いたとおりでよいかを見る行ごとに
-        warning. 式で組み立てない問題では空)
+        確認 (直す行ごとに error, 書いたとおりでよいかを見る行と, 入れたデータ
+        の今の形と合わない行ごとに warning. 式で組み立てない問題では空)
     """
     if not is_composed(problem):
         return []

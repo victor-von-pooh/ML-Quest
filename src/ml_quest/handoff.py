@@ -17,9 +17,10 @@ from ml_quest.check import (
 from ml_quest.compose_role import (
     compose_texts, is_composed, read_composed, used_data
 )
+from ml_quest.content_shapes import COMPLEX_DTYPE
 from ml_quest.data import (
-    COMPLEX_DTYPE, EXPORT_FUNCTIONS, array_example_gap, array_input_shape,
-    array_shapes, complex_sides
+    EXPORT_FUNCTIONS, array_example_gap, array_input_shape, array_shapes,
+    complex_sides
 )
 from ml_quest.form import (
     FORM_NAMES, GIVES, OWN, SHARED_NAMES, WRITTEN_SHAPES, known_values,

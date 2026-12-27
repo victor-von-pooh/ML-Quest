@@ -2,9 +2,11 @@
 # と, 関数の一覧). 書いた行と, 式を読むところの表から作り, 別の一覧は持たない
 import re
 
-from ml_quest.compose_names import TARGET_NAME
+from ml_quest.compose_names import TARGET_NAME, renamed_data
 from ml_quest.compose_numbers import is_formula
-from ml_quest.compose_role import data_columns, data_shapes, read_composed
+from ml_quest.compose_role import (
+    data_columns, data_shapes, data_traits, paired_names, read_composed
+)
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.formula_syntax import FUNCTIONS
 from ml_quest.problem import content_kind_of
@@ -39,6 +41,8 @@ def known_names(problem: dict) -> list[dict]:
     reading = read_composed(problem)
     given, columns = data_shapes(problem), data_columns(problem)
     kind = content_kind_of(problem)
+    paired = paired_names(problem, list(given))
+    renamed = renamed_data(data_traits(problem))
     known = [{"name": name, "text": reading.lines["names", name][1]}
              for name in reading.defined]
     for name in given:
@@ -46,6 +50,11 @@ def known_names(problem: dict) -> list[dict]:
             continue
         if name == TARGET_NAME and kind in CONTENT_TEXTS:
             text = "正解の配列"
+        elif name in paired:
+            # 写真と一緒に入れたカメラの位置など. 名前を替えたら元の名前も
+            text = f"{CONTENT_TEXTS[kind]}と組にした配列" + (
+                f"「{renamed[name]}」" if name in renamed else ""
+            )
         elif kind in CONTENT_TEXTS:
             text = CONTENT_TEXTS[kind]
         else:

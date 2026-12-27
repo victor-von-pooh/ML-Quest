@@ -589,7 +589,8 @@ def worded(problem: dict, question: dict) -> dict:
         get_value(problem, "data.source")
     ):
         given = names_text(content_kind_of(problem),
-                           get_value(problem, "information.columns"))
+                           get_value(problem, "information.columns"),
+                           get_value(problem, "data.shapes"))
         item = {**item, "help": item["help"] + given}
 
     return item
@@ -3633,11 +3634,12 @@ def has_place(node: Any, parts: list[str]) -> bool:
 
 
 # 答えのバージョンから除く項目 (名前, 時刻, 場所の記録, データの場所, 読み方に
-# 効いた答えの記録, データの分析の段階の書き出しの結果)
+# 効いた答えの記録, 1 件の形 (データの大きさと更新の時刻から決まる), データの
+# 分析の段階の書き出しの結果)
 VERSION_EXCLUDED = (
     "name", "created_at", "updated_at", "project", "origin", "origin_part",
-    "theme", "data.source", "data.origin", "data.reading", "data.recipe",
-    "data.export"
+    "theme", "data.source", "data.origin", "data.reading", "data.shapes",
+    "data.recipe", "data.export"
 )
 
 # 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)

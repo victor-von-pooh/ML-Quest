@@ -10,7 +10,8 @@ from ml_quest.check import (
 )
 from ml_quest.compose_names import TARGET_NAME
 from ml_quest.compose_role import (
-    data_columns, is_composed, read_composed, takes_all_rows, used_data
+    RESIZE_HINT, data_columns, data_traits, is_composed, movable_shapes,
+    paired_names, read_composed, takes_all_rows, used_data
 )
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
@@ -140,6 +141,9 @@ COMPOSE_SCALE_NOTE = (
 COMPOSE_WHOLE_NOTE = (
     "学習するモデルが無く、データの全ての行を使って 1 つの答えを決めるので、学"
     "習用と検証用に分けません。"
+)
+COMPOSE_SHAPE_NOTE = (
+    "モデルの大きさは、入れたデータの 1 件の形から決めてあります。" + RESIZE_HINT
 )
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
@@ -1110,7 +1114,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     ----------
     recipe: dict
         ML-EDA のレシピ (無作為の分割と, 式で使わない列の削除. モデルの無い
-        課題は分割しない. 正解の配列を使うときだけ目的変数がある)
+        課題は分割しない. 正解の配列を使うときだけ目的変数があり, 画像や音声
+        と組にした配列を使うときだけ, それを材料に足す)
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
@@ -1133,7 +1138,22 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
     if kind == "text":
         recipe["item_steps"] = [{"op": "vocabulary"}]
+
+    # 画像や音声と組にした配列. 配列の無い件は, 書き出しで止まるので除く
+    traits = data_traits(problem)
+    paired = [traits[name] for name in paired_names(problem, names)]
+    if paired:
+        recipe["materials"] = [
+            {"name": item["material"], "kind": "array",
+             "column": item["column"]} for item in paired
+        ]
+        recipe["steps"] = [
+            {"op": "filter_rows", "column": item["column"],
+             "compare": "notna"} for item in paired if item.get("lacking")
+        ]
     notes.append(COMPOSE_NOTES[kind])
+    if movable_shapes(reading):
+        notes.append(COMPOSE_SHAPE_NOTE)
     if whole:
         notes.append(COMPOSE_WHOLE_NOTE)
     elif kind is None:
@@ -1561,6 +1581,21 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
             ))
     elif TARGET_NAME in names and recipe.get("target") != ARRAY_TARGET:
         conflicts.append(finding("error", "data.recipe", COMPOSE_TARGET_NOTE))
+
+    # 画像や音声と組にした配列 (学習のコードは, この名前で受け取る)
+    added = recipe.get("materials")
+    given = {str(item.get("name")) for item in added
+             if isinstance(item, dict)} if isinstance(added, list) else set()
+    traits = data_traits(problem)
+    conflicts += [
+        finding(
+            "error", "data.recipe",
+            f"式で使う配列 {name} が、書き出す材料にありません。データの分析で、"
+            f"表の列「{traits[name]['column']}」を、「{part}」という名前の材料"
+            "として足してください。"
+        ) for name, part in paired_names(problem, names).items()
+        if part not in given
+    ]
 
     # 検証用の分割 (全ての行を使う課題では, 分けても合わせて使うので求めない)
     split = recipe.get("split")

@@ -1,11 +1,16 @@
 # 役割「式で組み立てる」の答えと, 問題の設定のほかの部分とのつなぎ. 入れたデ
 # ータから式で使える名前を作り, 3 つの欄の直す所と, 要約の文を返す
 import re
+from dataclasses import replace
 from typing import Optional
 
 from ml_quest.compose import read_compose
+from ml_quest.compose_check import UNEVEN_PARTS
+from ml_quest.compose_fit import ALIGN_HINT, EMPTY_HINT, SINGLE_HINT
 from ml_quest.compose_lines import FIELDS, Fault, Reading
-from ml_quest.compose_names import column_names, content_names
+from ml_quest.compose_names import (
+    CONTENT_NAMES, TARGET_NAME, column_names, content_names
+)
 from ml_quest.compose_shapes import formula_texts
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import (
@@ -24,6 +29,21 @@ DATA_HINT = ("手元のデータの名前なら、「手元のデータはどこ
 # 名前が無いと伝える文 (名前の後に, 似た名前か, 使える名前の一覧が続く)
 UNKNOWN_NAME = re.compile(
     r"(\w+) という名前がありません。((?:近い|使える)名前|名前の代わり|$)"
+)
+
+
+# データの今の形と合わないことを伝える文に足す, 式を直さなくてよい場合
+FIT_HINT = ("データの分析で形を変えて合わせるなら ({step}など)、式はこのままで"
+            "構いません。合わせないなら、")
+STOP_HINT = "直さないと、学習の始めに止まります。"
+LOST_HINT = "直さないと、この値を使わずに学習するか、学習の始めに止まります。"
+
+# モデルの大きさをデータの形から決めた課題で, 前処理で形を変えるときにすること
+# (書き出し直しても, 前に書いた定義は残る)
+RESIZE_HINT = (
+    "前処理で形を変えるなら、書き出したプロジェクトの models の中の定義を消し、"
+    "問題の設定で、モデルの行に、変えた後の大きさを数で書いて、書き出し直してくだ"
+    "さい。"
 )
 
 
@@ -65,6 +85,28 @@ def data_columns(problem: dict) -> dict[str, str]:
     return columns
 
 
+def data_traits(problem: dict) -> dict[str, dict]:
+    """
+    入れた画像や配列の, データを入れたときに残した 1 件の形の記録を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, content_shapes の記録 (表と文か, 記録の無い前の問題の
+        設定では空)
+    """
+    traits = get_value(problem, "data.shapes")
+    kept = content_kind_of(problem) in CONTENT_NAMES
+    traits = traits if kept and isinstance(traits, dict) else {}
+
+    return traits
+
+
 def data_shapes(problem: dict) -> dict[str, Optional[list]]:
     """
     入れたデータの, 式で使える名前と 1 件の形を返す関数
@@ -77,13 +119,16 @@ def data_shapes(problem: dict) -> dict[str, Optional[list]]:
     Returns
     ----------
     shapes: dict[str, Optional[list]]
-        名前から 1 件の形 (表の列は 1 列. データを読むまで決まらない中身は
+        名前から 1 件の形 (表の列は 1 列. 件ごとに違うか, 分からないものは
         None. データを入れていなければ空)
     """
     if not get_value(problem, "data.source"):
         return {}
-    names = content_names(content_kind_of(problem))
-    shapes: dict[str, Optional[list]] = {name: None for name in names}
+    traits = data_traits(problem)
+    names = content_names(content_kind_of(problem), traits)
+    shapes: dict[str, Optional[list]] = {
+        name: traits.get(name, {}).get("shape") for name in names
+    }
     if not names:
         shapes = {name: [1] for name in data_columns(problem)}
 
@@ -107,7 +152,7 @@ def read_composed(problem: dict) -> Reading:
     texts = [active_value(problem, key) for key in COMPOSE_KEYS.values()]
     reading = read_compose(
         *(text if isinstance(text, str) else None for text in texts),
-        data_shapes(problem)
+        data_shapes(problem), data_traits(problem)
     )
 
     return reading
@@ -141,7 +186,8 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
 
 def compose_notes(problem: dict) -> list[tuple[str, str]]:
     """
-    3 つの欄の, 書いたとおりでよいかの確認を求める所を返す関数
+    3 つの欄の, 書いたとおりでよいかの確認を求める所と, 入れたデータの今の形と
+    合わない所を返す関数
 
     Parameters
     ----------
@@ -154,10 +200,90 @@ def compose_notes(problem: dict) -> list[tuple[str, str]]:
         問いの識別子と文 (直す所が残る間は空)
     """
     reading = read_composed(problem)
-    notes = [(COMPOSE_KEYS[note.field], note.sentence)
-             for note in reading.notes if not reading.faults]
+    step = movable_step(CONTENT_NAMES.get(content_kind_of(problem)))
+    notes = [] if reading.faults else [
+        *((COMPOSE_KEYS[note.field], note.sentence)
+          for note in reading.notes),
+        *((COMPOSE_KEYS[note.field], unfit_sentence(note, step))
+          for note in reading.unfit)
+    ]
 
     return notes
+
+
+def movable_step(name: Optional[str]) -> str:
+    """
+    データの形を変える, データの分析の手順の名前を返す関数
+
+    Parameters
+    ----------
+    name: Optional[str]
+        データの名前 (画像, 音声, 点の集まりのほかは, 形を変える手順が無い)
+
+    Returns
+    ----------
+    step: str
+        手順の名前 (無ければ空)
+    """
+    step = UNEVEN_PARTS[name][1][0] if name in UNEVEN_PARTS else ""
+
+    return step
+
+
+def movable_shapes(reading: Reading) -> dict[str, list]:
+    """
+    モデルの大きさを決めた形のうち, データの分析の手順で変えられるものを返す
+    関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    shapes: dict[str, list]
+        データの名前から, 1 件の形
+    """
+    shapes = {name: shape for name, shape in reading.measured.items()
+              if movable_step(name)}
+
+    return shapes
+
+
+def unfit_sentence(note: Fault, step: str) -> str:
+    """
+    入れたデータの今の形と合わない所を, 式を直さなくてよい場合と, 直す場合に
+    分けて伝える文を作る関数
+
+    Parameters
+    ----------
+    note: Fault
+        合わない所
+    step: str
+        形を変える, データの分析の手順の名前
+
+    Returns
+    ----------
+    sentence: str
+        画面に出す文
+    """
+    # 直し方は, 直さなくてよい場合より後ろに置く (先に「そろえてください」と
+    # 言ってから「このままで構いません」と続けると, 逆のことを言ってしまう)
+    message, repair = note.message, "式を直してください。"
+    if note.example:
+        repair = f"「{note.example}」のように直してください。"
+    elif message.endswith(SINGLE_HINT):
+        repair = SINGLE_HINT
+    for hint in (ALIGN_HINT, SINGLE_HINT):
+        message = message.removesuffix(hint)
+    result = LOST_HINT if EMPTY_HINT in message else STOP_HINT
+    told = replace(note, example="", message=(
+        f"{message}{FIT_HINT.format(step=step)}{repair}{result}"
+    ))
+    sentence = told.sentence
+
+    return sentence
 
 
 def name_hint(fault: Fault, given: bool) -> str:
@@ -180,11 +306,15 @@ def name_hint(fault: Fault, given: bool) -> str:
     if found is None:
         return ""
 
-    # 近い名前か, 直した行の例があれば, 書き間違いなので行を足すように勧めない
+    # 近い名前か, 直した行の例があれば, 書き間違いなので行を足すように勧めない.
+    # データを入れた後の target などは, 入れていないデータの名前なので勧めない
     name, label = found.groups()
+    missing = given and name in (*CONTENT_NAMES.values(), TARGET_NAME)
     row = ("「式で使うもの」に、この名前の行を足してください。決まった値なら"
            f"「{name}: 3, 5, 8」、式で計算する量なら「{name} = 2 * pi」のように"
-           "書きます。" if label == "使える名前" and not fault.example else "")
+           "書きます。" if (
+               label == "使える名前" and not fault.example and not missing
+           ) else "")
     hint = row + ("" if given else DATA_HINT)
 
     return hint
@@ -223,6 +353,29 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
     names = [name for name in data_shapes(problem) if name in found]
 
     return names
+
+
+def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
+    """
+    式で使うデータのうち, 画像や音声と組にした配列の, 材料の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    paired: dict[str, str]
+        式の名前から, データセットの材料の名前 (無ければ空)
+    """
+    traits = data_traits(problem)
+    paired = {name: traits[name]["material"] for name in names
+              if "material" in traits.get(name, {})}
+
+    return paired
 
 
 def takes_all_rows(problem: dict, reading: Reading) -> bool:
