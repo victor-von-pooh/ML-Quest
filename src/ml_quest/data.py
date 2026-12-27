@@ -2431,6 +2431,8 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     """
     書いた式で使う列のうち, 数でない列の名前を返す関数
 
+    文として学ぶ列は, 数に直すと学べないので除く
+
     Parameters
     ----------
     problem: dict
@@ -2448,8 +2450,9 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     reading, named = read_composed(problem), data_columns(problem)
     if reading.faults:
         return []
-    names = [named[name] for name in used_data(problem, reading)
-             if named[name] in data.frame
+    used, written = used_data(problem, reading), written_columns(problem)
+    names = [named[name] for name in used
+             if named[name] in data.frame and named[name] not in written
              and data.frame[named[name]].dtype.kind not in "biuf"]
 
     return names
@@ -2528,7 +2531,8 @@ def data_findings(
             "warning", f"{PART}.compose.names",
             f"式で使う列 {'、'.join(lettered)} は、数の列ではありません。カテ"
             "ゴリの列は、データの分析で「ラベルエンコード」の手順を足して、数に"
-            "直してください。文の列は、式では使えません。"
+            "直してください。言語モデルに文として学ばせる列なら、「qa: 文 問いの"
+            "列 に続けて 答えの列」のような行を足して使います。"
         ))
 
     # 目的の列と当たりのクラス (全ての値で, 数は数として比べる)

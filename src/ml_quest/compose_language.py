@@ -34,9 +34,18 @@ def is_nested(value: Any) -> bool:
     if not isinstance(value, str):
         return hasattr(value, "__len__")
 
-    # CSV に書いた発言の並びは, [{'role': 'user', ... の形の文字になっている
-    head = "".join(value[:40].split()).replace("'", '"')
-    nested = head.startswith(('[{"role"', '[{"content"', '[{"from"'))
+    # CSV に書いた発言の並びは, [{'role': 'user', 'content': ... の形の文字にな
+    # っている ({"messages": [...]} のように, 外側が辞書のものもある)
+    if not value.lstrip().startswith(("[", "{")):
+        return False
+    plain = "".join(value.split()).replace("'", '"')
+    opened = plain.startswith('[{"') or (
+        plain.startswith('{"') and ':[{"' in plain
+    )
+    nested = opened and any(
+        all(f'"{key}":' in plain for key in keys)
+        for keys in (("role", "content"), ("from", "value"))
+    )
 
     return nested
 

@@ -15,7 +15,7 @@ import yaml
 
 from composed import FORMULAS, composed
 from ml_quest import (
-    COMPOSE, answer, attach_data, get_value, handoff, inspect_data,
+    COMPOSE, answer, attach_data, check, get_value, handoff, inspect_data,
     make_project, new_problem, next_steps, recipe_from, record_project
 )
 from ml_quest.compose import compose_config, read_compose
@@ -221,6 +221,10 @@ def test_moving_teacher_is_told(
     ([{"role": "user", "content": "x"}], True), ({"content": "x"}, True),
     ("[{'role': 'user', 'content': 'x'}]", True),
     ('[ {"from": "human", "value": "x"}]', True),
+    ("[{'value': 'x', 'from': 'human'}]", True),
+    ('{"id": 1, "messages": [{"role": "user", "content": "x"}]}', True),
+    ('{"items": [{"name": "x", "count": 2}]}', False),
+    ('{"content": "x"}', False),
     ("[1, 2] を並べ替えて", False), ("role", False), ("", False), (3, False),
     (float("nan"), False),
 ])
@@ -406,6 +410,36 @@ def test_texts_are_read_as_written(tmp_path: Path) -> None:
                      encoding="utf-8")
     other = composed("inverse", table, tmp_path / "copies")
     assert "as_written" not in (recipe_from(other)["load"]["options"] or {})
+
+
+@pytest.mark.parametrize("kind", list(CLUES))
+def test_written_task_has_no_warning(kind: str, tmp_path: Path) -> None:
+    """
+    正しく書けた課題では, データを入れても, 直す所も確認を求める所も出ない
+    """
+    problem = tuned(kind, write_talks(tmp_path), tmp_path / "copies",
+                    "Qwen/Small", "Qwen/Large")
+    found = inspect_data(problem)["findings"] + check(problem)
+    assert [item["message"] for item in found
+            if item["level"] in ("error", "warning")] == []
+
+
+def test_other_letters_are_warned(tmp_path: Path) -> None:
+    """
+    文の行に書いていない文字の列を式で使うと, 数に直す手順と, 文として学ぶと
+    きの書き方を伝える
+    """
+    table = write_talks(tmp_path, count=60)
+    frame = pd.read_csv(table)
+    frame["kind"] = ["甲", "乙"] * 30
+    frame.to_csv(table, index=False)
+    problem = answer(tuned("answers", table, tmp_path / "copies",
+                           "Qwen/Small"),
+                     f"{PART}.compose.measures", "平均: mean(kind)")
+    told, = [item["message"] for item in inspect_data(problem)["findings"]
+             if item["id"] == f"{PART}.compose.names"]
+    assert told.startswith("式で使う列 kind は、数の列ではありません。")
+    assert "「ラベルエンコード」" in told and "「qa: 文 問いの列" in told
 
 
 @pytest.mark.parametrize("name", ["talks.jsonl", "talks.csv"])
