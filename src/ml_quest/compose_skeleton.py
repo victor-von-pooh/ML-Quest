@@ -217,18 +217,21 @@ HELD_TEXTS = Template('''\
         ).tolist()
         held = {kinds[spot]
                 for spot in order[:max(1, round(len(kinds) * $ratio))]}
-        parts = {split: [row for row, text in enumerate(asked)
-                         if (text in held) == (split == "valid")]
-                 for split in ("train", "valid")}
-        tensors = {**{split: {
-            name: value[rows] if isinstance(value, torch.Tensor)
-            else [value[row] for row in rows] for name, value in whole.items()
-        } for split, rows in parts.items()}, **{
-            split: values for split, values in tensors.items()
-            if split != "train"
-        }}
+        rest = {split: tensors[split] for split in tensors if split != "train"}
+        for split in ("train", "valid"):
+            rows = [row for row, text in enumerate(asked)
+                    if (text in held) == (split == "valid")]
+            tensors[split] = {
+                name: value[rows] if isinstance(value, torch.Tensor)
+                else [value[row] for row in rows]
+                for name, value in whole.items()
+            }
         print(f"検証用の分割が無いので, 学習用の {len(asked):,} 件のうち "
-              f"{len(parts['valid']):,} 件を検証用に使います.")
+              f"{len(rows):,} 件を検証用に使います.")
+
+        # 学習の後に文を書かせるのは, 最後の分割
+        tensors = {split: tensors[split] for split in ("train", "valid")}
+        tensors.update(rest)
 ''')
 
 # 全ての行を取り出す行 (求める値だけの課題)
@@ -1321,9 +1324,8 @@ def compose_text(
             )
         ))
     )
-    updates, count = UPDATES if rows else SEARCH_UPDATES, train_count(
-        problem, count
-    )
+    updates = UPDATES if rows else SEARCH_UPDATES
+    count = train_count(problem, count)
     epochs = updates // STEPS if not batched else epoch_count(
         count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
     ) if ready else epoch_count(count)

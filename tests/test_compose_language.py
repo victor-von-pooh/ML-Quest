@@ -385,6 +385,30 @@ def test_same_question_stays_together(kind: str, tmp_path: Path) -> None:
     assert split["valid"] and split["test"]
 
 
+@pytest.mark.parametrize("splits", [
+    ["train", "val", "test"], ["train", "train", "test"]
+])
+def test_written_split_is_kept(splits: list[str], tmp_path: Path) -> None:
+    """
+    分け方が書いてある表は, 問いの列でまとめずに, 書いてあるとおりに分ける. 検証
+    用が無ければ, 学習のコードが, 学習用の問いの一部を検証用にする
+    """
+    table = write_talks(tmp_path, count=60)
+    pd.read_csv(table).assign(split=splits * 20).to_csv(table, index=False)
+    problem = tuned("answers", table, tmp_path / "copies", "Qwen/Small")
+    drafted = recipe_from(problem)
+    assert drafted["recipe"]["split"] == {"method": "given", "column": "split"}
+    project = tmp_path / "project"
+    make_project(problem, project)
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "列「split」に書いてある分け方のとおりに" in readme
+    for text in ("".join(drafted["notes"]), readme):
+        assert "グループごとに" not in text
+    script = (project / "train.py").read_text(encoding="utf-8")
+    assert ('asked = whole["question"]' in script) is ("val" not in splits)
+    compile(script, "train.py", "exec")
+
+
 def test_texts_are_read_as_written(tmp_path: Path) -> None:
     """
     文として学ぶ列は, 数や欠損に見える文も, ファイルにある文字のまま渡す. ほ
