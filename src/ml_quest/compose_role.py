@@ -1,5 +1,6 @@
 # 役割「式で組み立てる」の答えと, 問題の設定のほかの部分とのつなぎ. 入れたデ
 # ータから式で使える名前を作り, 3 つの欄の直す所と, 要約の文を返す
+import re
 from typing import Optional
 
 from ml_quest.compose import read_compose
@@ -126,7 +127,8 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     hint = "" if get_value(problem, "data.source") else DATA_HINT
     faults = [
         (COMPOSE_KEYS[fault.field], fault.sentence + (
-            hint if "という名前がありません" in fault.message else ""
+            hint if re.search("という名前がありません。(?:近い|使える)名前",
+                              fault.message) else ""
         )) for fault in reading.faults
         if active_value(problem, COMPOSE_KEYS[fault.field])
     ]
@@ -161,6 +163,31 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
     names = [name for name in data_shapes(problem) if name in found]
 
     return names
+
+
+def takes_all_rows(problem: dict, reading: Reading) -> bool:
+    """
+    データを分割せず, 全ての行をまとめて使う課題かを返す関数
+
+    倉庫の場所を店の表から決めるような, モデルの無い課題では, 表の全ての行が
+    1 つの答えを決める. 学習用の行だけで求めると, 残りの行を無視した答えが,
+    正しい答えのように見えてしまう
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    whole: bool
+        データを使い, 学習するモデルが無いか
+    """
+    whole = bool(used_data(problem, reading)) and not reading.networks
+
+    return whole
 
 
 def compose_texts(problem: dict) -> list[str]:

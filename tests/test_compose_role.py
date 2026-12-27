@@ -13,18 +13,20 @@ import yaml
 from composed import FORMULAS, PART, composed
 from ml_quest import (
     COMPOSE, OWN, answer, apply_recipe, check, describe, example_problem,
-    handoff, is_composed, make_project, new_problem, project_error,
-    questions, recipe_from, record_project, skeleton_type
+    handoff, inspect_data, is_composed, make_project, new_problem,
+    project_error, questions, recipe_from, record_project, skeleton_type
 )
 from ml_quest.compose_skeleton import (
-    EPOCH_LIMITS, compose_readme, epoch_count, file_name
+    EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
+    file_name
 )
 
 # 式の 3 つの問い
 KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
 
 # データを使わない課題
-FREE = [name for name in FORMULAS if name not in ("squeeze", "inverse")]
+FREE = [name for name in FORMULAS
+        if name not in ("squeeze", "inverse", "stores")]
 
 
 def table(root: Path) -> Path:
@@ -221,6 +223,75 @@ def test_table_problem(tmp_path: Path) -> None:
         (project / config["data"]["dataset"]).resolve()
     )
     assert "steps" not in config["compose"]
+
+
+def test_all_rows_decide_one_answer(tmp_path: Path) -> None:
+    """
+    モデルの無い課題は, 表の全ての行を使って答えを決める. 分割を求めず, 分割
+    したデータセットでも, 学習のスクリプトが合わせて使う
+    """
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "stores.csv"
+    pd.DataFrame({"店": list("ABCD") * 10, "横": range(40),
+                  "縦": range(40), "量": [1, 2] * 20}).to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+    start = recipe_from(problem)
+    assert start["recipe"]["split"] == {"method": "none"}
+    assert any("分けません" in note for note in start["notes"])
+    assert not any("標準化" in note for note in start["notes"])
+    assert apply_recipe(problem, start["recipe"])["conflicts"] == []
+
+    # 更新の回数は, データを使わない課題と同じ決め方
+    project = tmp_path / "project"
+    make_project(problem, project)
+    config = yaml.safe_load(
+        (project / "configs/default/train.yaml").read_text(encoding="utf-8")
+    )
+    assert "batch_size" not in config["data"]
+    assert config["compose"]["steps"] > 0
+    script = (project / "train.py").read_text(encoding="utf-8")
+    assert "given=tensors" in script and '"valid"' not in script
+    assert max(len(line) for line in script.splitlines()) <= 79
+
+    # README の手順と, 比べる相手
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "分割しない" in readme and "検証用の分割は必ず" not in readme
+    assert TRIAL_RIVAL in readme
+
+
+def test_letter_columns_are_told(tmp_path: Path) -> None:
+    """
+    式で使う列が文字の列なら, 学習を始める前に, 数に直す手順を伝える
+    """
+    pytest.importorskip("ml_eda")
+    problem = composed("inverse", table(tmp_path), tmp_path / "copies")
+    for used, words in (("温度", []), ("計器", ["計器"])):
+        chosen = answer(problem, KEYS[1], (
+            f"記録との差: mse(u(場所, 時刻), {used})\n"
+            "方程式: d(u, t) = D * d(u, x, x)"
+        ))
+        found = [item["message"] for item in inspect_data(chosen)["findings"]
+                 if item["id"] == KEYS[0]]
+        assert len(found) == len(words)
+        assert all(word in message for word, message in zip(words, found))
+
+
+def test_rival_matches_ml_found() -> None:
+    """
+    README に書く比べる相手は, ML-Found が選ぶものと同じ. モデルか座標がある
+    課題と, 式ごとに動かすものを分けた課題は, 学習する前の状態と比べる
+    """
+    assert TRIAL_RIVAL in compose_readme(composed("layout"))
+    assert START_RIVAL in compose_readme(composed("heat"))
+    for names, terms in (
+        ("x: 0..1\np: 求める 3", "a: mean((p[0] + p[1] * x + p[2])^2)"),
+        ("p: 求める 3\nq: 求める 3",
+         "a (p だけ): sum(p * q)\nb (q だけ): -sum(p * q)"),
+    ):
+        problem = answer(composed("layout"), KEYS[0], names)
+        problem = answer(answer(problem, KEYS[1], terms), KEYS[2], None)
+        assert project_error(problem) is None
+        assert START_RIVAL in compose_readme(problem)
 
 
 def test_readme_tells_what_to_change() -> None:

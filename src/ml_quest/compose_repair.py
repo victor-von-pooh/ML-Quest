@@ -1,0 +1,724 @@
+# 役割「式で組み立てる」の, 直した行の例. 意味が変わらないと言い切れる書き間違
+# いだけを直す. つづりの近い別の関数に替えるような例は, 学習が終わってから答え
+# の間違いに気付くことになるので作らない
+import keyword
+import re
+from typing import TYPE_CHECKING, Iterable, Optional
+
+from ml_quest.compose_hints import USABLE
+from ml_quest.compose_lines import NAME, plain_line, split_outside
+from ml_quest.formula_syntax import (
+    CONSTANTS, FUNCTIONS, FormulaError, formula_names, parse_formula,
+    relation_of
+)
+
+if TYPE_CHECKING:
+    from ml_quest.compose_check import Checker
+
+# 微分をほかの書き方で書いた所 (du/dx, ∂u/∂x, ∂^2u/∂x^2)
+FRACTION = re.compile(
+    rf"(?:(?<!\w)d|∂)(?:\^(\d))?\s*({NAME})\s*/\s*[d∂]\s*({NAME}?)"
+    r"(?:\^(\d))?(?![\w∂^])"
+)
+
+# 名前が違うだけで, 同じ計算をする関数
+SAME_FUNCTIONS = {"ln": "log", "arctan2": "atan2", "average": "mean"}
+
+# np. や torch. を外しても同じ計算になる関数と数
+PLAIN_FUNCTIONS = (
+    "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan2", "arctan2", "exp",
+    "log", "sqrt", "abs", "sign", "mean", "average", "sum", "real", "imag",
+    "conj", "angle", "sigmoid", "pi"
+)
+PREFIX = re.compile(
+    r"(?<!\w)(?:np|numpy|jnp|torch|math)\.(?=(?:"
+    + "|".join(PLAIN_FUNCTIONS) + r")(?!\w))"
+)
+
+# 最後の値の書き方
+LAST = re.compile(r"\[\s*(?:end|last|最後|最終|終わり)\s*\]")
+
+# 式の部分 (数, 名前, 空白, 2 文字の記号, そのほかの 1 文字)
+PIECE = re.compile(
+    rf"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:j(?!\w))?|{NAME}|\s+|\*\*|"
+    r"[<>=!]=|.", re.DOTALL
+)
+
+
+def repaired(
+    checker: "Checker", text: str, looped: bool = False, mixed: bool = True
+) -> str:
+    """
+    よくある書き間違いを直した式を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        合わない式
+    looped: bool = False
+        繰り返しの中で計算する式か
+    mixed: bool = True
+        条件を 0 か 1 の値として計算に混ぜてよいか
+
+    Returns
+    ----------
+    fixed: str
+        直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
+    """
+    steps = (spelled_bars, spelled_words, spelled_slopes, spelled_places,
+             spelled_products)
+    fixed = plain_line(text).replace("**", "^")
+    if any(keyword.iskeyword(word) and word not in checker.names
+           for word in re.findall(NAME, fixed)):
+        return ""
+    for step in steps:
+        fixed = step(checker, fixed)
+        if fixed and not checker.formula_message(fixed, looped, mixed):
+            return fixed
+
+    return ""
+
+
+def like_written(fixed: str, shown: str) -> str:
+    """
+    直した式の記号を, 書いた行の記号にそろえる関数
+
+    Parameters
+    ----------
+    fixed: str
+        直した式
+    shown: str
+        書いた行
+
+    Returns
+    ----------
+    text: str
+        == を =, ** を ^ に戻した式 (書いた行にあれば, そのまま)
+    """
+    text = fixed
+    for inner, usual in (("==", "="), ("**", "^")):
+        if inner not in shown:
+            text = text.replace(inner, usual)
+
+    return text
+
+
+def short_message(message: str, fixed: str) -> str:
+    """
+    直した例があるときに, 要らない説明を除く関数
+
+    Parameters
+    ----------
+    message: str
+        直す所の文
+    fixed: str
+        直した式 (無ければ空)
+
+    Returns
+    ----------
+    short: str
+        使えるものの一覧と, 関数でなく変数だった場合の書き方を除いた文 (直した
+        式が無ければ, 元の文)
+    """
+    short = message
+    if fixed:
+        short = message.replace(USABLE, "")
+        if "という関数は使えません。" in short:
+            short = short.partition("。")[0] + "。"
+
+    return short
+
+
+def split_rows(checker: "Checker", name: str, text: str) -> str:
+    """
+    1 行に 2 つ以上書いた条件を, 1 つずつの行に分ける例を作る関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        行の名前
+    text: str
+        式. 例: 0 <= p <= 1, p >= 0 and q >= 0
+
+    Returns
+    ----------
+    example: str
+        例の文. 例: 「範囲: 0 <= p」と「範囲 2: p <= 1」の 2 行 (分けた 1 つず
+        つが, それだけで条件として読めなければ空)
+    """
+    rows = []
+    for part in re.split(r"\s+and\s+|\s*(?:かつ|&&?|∧)\s*", text):
+        pieces = re.split(r"\s*(<=|>=|<|>|≤|≥|≦|≧)\s*", part)
+        rows += [" ".join(pieces[index:index + 3])
+                 for index in range(0, len(pieces) - 2, 2)] or [part]
+    rows = [row.strip() for row in rows]
+    if len(rows) < 2 or not all(is_condition(checker, row) for row in rows):
+        return ""
+    titles = [name, *(f"{name} {number}"
+                      for number in range(2, len(rows) + 1))]
+    example = "と".join(
+        f"「{title}: {row}」" for title, row in zip(titles, rows)
+    ) + f"の {len(rows)} 行"
+
+    return example
+
+
+def is_condition(checker: "Checker", text: str) -> bool:
+    """
+    それだけで, 守る条件として読める式かを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    condition: bool
+        直す所の無い条件なら True
+    """
+    if checker.formula_message(text, mixed=False):
+        return False
+    try:
+        tree = parse_formula(text, checker.models)
+    except FormulaError:
+        return False
+    condition = relation_of(tree) is not None
+
+    return condition
+
+
+def spelled_bars(checker: "Checker", text: str) -> str:
+    """
+    |x| を abs(x) に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの (使わない)
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式 (|| を含む式は, 長さのつもりのことが多いので直さない)
+    """
+    pieces = text.split("|")
+    even = len(pieces) % 2 == 1 and "||" not in text and all(
+        piece.count("(") == piece.count(")") for piece in pieces[1::2]
+    )
+    spelled = "".join(
+        f"abs({piece})" if index % 2 else piece
+        for index, piece in enumerate(pieces)
+    ) if even else text
+
+    return spelled
+
+
+def spelled_words(checker: "Checker", text: str) -> str:
+    """
+    大文字と小文字だけが違う名前, np. などの付いた関数, 名前だけが違う同じ計
+    算の関数を直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式
+    """
+    spelled = LAST.sub("[-1]", PREFIX.sub("", text))
+    spelled = re.sub(r"(?<!\w)axis\s*=", "dim=", spelled)
+    for word in dict.fromkeys(re.findall(NAME, spelled)):
+        called = re.search(rf"(?<!\w){re.escape(word)}\s*\(", spelled)
+        usable = [*FUNCTIONS, *checker.models] if called else checker.names
+        if word in usable or word in CONSTANTS:
+            continue
+        # 1 文字の D と d や, 2 文字の名前は, 別の物のことが多い
+        same = [name for name in dict.fromkeys(usable)
+                if name.lower() == word.lower()
+                and len(name) > (1 if called else 2)]
+        right = SAME_FUNCTIONS.get(word) if called and not same else (
+            same[0] if len(same) == 1 else None
+        )
+        if right is not None:
+            spelled = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", right,
+                             spelled)
+
+    return spelled
+
+
+def spelled_slopes(checker: "Checker", text: str) -> str:
+    """
+    u_xx, du/dx, u'' の形の微分を, d(u, x, x) に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式
+    """
+    spelled = text
+    for found in list(FRACTION.finditer(text)):
+        count, name, place, times = found.groups()
+        defined = any(f"d{item}" in checker.names for item in (name, place))
+        if count == times and not defined and moves_with(
+            checker, name, place
+        ):
+            order = ", ".join([place] * int(count or 1))
+            spelled = spelled.replace(found.group(), f" d({name}, {order})")
+    for name, marks in set(re.findall(rf"({NAME})(['′]+)", spelled)):
+        inputs = model_inputs(checker, name)
+        if len(inputs) == 1 and inputs[0] in checker.reading.places:
+            order = ", ".join(inputs * len(marks))
+            spelled = re.sub(rf"(?<!\w){re.escape(name)}{marks}(?!['′])",
+                             f"d({name}, {order})", spelled)
+    for word in set(re.findall(NAME, spelled)):
+        head, line, tail = word.rpartition("_")
+        order = split_places(tail, checker.moving) if line else []
+        if word not in checker.names and order and all(
+            moves_with(checker, head, place) for place in order
+        ):
+            spelled = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)",
+                             f"d({head}, {', '.join(order)})", spelled)
+    spelled = re.sub(r"(?<=[(\s])\s+", "", spelled).strip()
+
+    return spelled
+
+
+def moves_with(checker: "Checker", name: str, place: str) -> bool:
+    """
+    名前の値が, 座標か求める値によって変わるかを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        微分される名前
+    place: str
+        微分する名前
+
+    Returns
+    ----------
+    moves: bool
+        place を受け取るモデルか, place を使って計算した量なら True (拡散の
+        x_t のように, 番号のつもりで付けた名前を微分にしない)
+    """
+    if place not in checker.moving:
+        return False
+    seen: set[str] = set()
+    names = [name]
+    while names:
+        item = names.pop()
+        if item in seen:
+            continue
+        seen.add(item)
+        names += model_inputs(checker, item)
+        text = checker.reading.values.get(item)
+        if text is not None:
+            try:
+                names += formula_names(parse_formula(
+                    text, checker.models, mixed=True
+                ))
+            except FormulaError:
+                continue
+    moves = name != place and place in seen
+
+    return moves
+
+
+def model_inputs(checker: "Checker", name: str) -> list[str]:
+    """
+    モデルか, モデルが出すものの, 受け取るものの名前を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        名前
+
+    Returns
+    ----------
+    inputs: list[str]
+        行に名前で書いた, 受け取るもの (モデルでなければ空)
+    """
+    reading = checker.reading
+    owner = reading.outputs.get(name, name)
+    inputs = list(reading.models.get(owner, {}).get("inputs") or [])
+
+    return inputs
+
+
+def split_places(text: str, places: Iterable[str]) -> list[str]:
+    """
+    u_xt の xt のように続けて書いた座標を, 名前に分ける関数
+
+    Parameters
+    ----------
+    text: str
+        続けて書いた座標
+    places: Iterable[str]
+        座標の名前
+
+    Returns
+    ----------
+    order: list[str]
+        座標の名前 (分けられなければ空)
+    """
+    longest = sorted(places, key=len, reverse=True)
+    order: list[str] = []
+    while text:
+        name = next((item for item in longest if text.startswith(item)), None)
+        if name is None:
+            return []
+        order.append(name)
+        text = text[len(name):]
+
+    return order
+
+
+def spelled_places(checker: "Checker", text: str) -> str:
+    """
+    d(u, x)(0, t) と u(x, t=0) のように書いた, 決めた場所での値を直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式. 例: at(d(u, x), x=0), u(x, 0)
+    """
+    spelled, start = text, 0
+    while True:
+        found = re.compile(rf"(?<!\w)({NAME})\s*\(").search(spelled, start)
+        if found is None:
+            return spelled
+        start = found.end()
+        end = closing(spelled, start - 1)
+        if end is None:
+            return spelled
+        name, given = found.group(1), split_outside(spelled[start:end], ",")
+        after = re.match(r"\s*\(", spelled[end + 1:])
+        right: Optional[str] = None
+        if name == "d" and after:
+            last = closing(spelled, end + after.end())
+            if last is not None:
+                right = value_at(
+                    checker, spelled[found.start():end + 1], given,
+                    split_outside(spelled[end + 1 + after.end():last], ",")
+                )
+                end = last
+        elif name in checker.reading.models:
+            right = named_call(checker, name, given)
+        if right is not None:
+            spelled = spelled[:found.start()] + right + spelled[end + 1:]
+
+
+def closing(text: str, start: int) -> Optional[int]:
+    """
+    開いた括弧に当たる, 閉じる括弧の場所を返す関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    start: int
+        開いた括弧の場所
+
+    Returns
+    ----------
+    place: Optional[int]
+        閉じる括弧の場所 (閉じていなければ None)
+    """
+    depth = 0
+    for index in range(start, len(text)):
+        depth += (text[index] in "([") - (text[index] in ")]")
+        if depth == 0:
+            return index
+
+    return None
+
+
+def value_at(
+    checker: "Checker", slope: str, given: list[str], places: list[str]
+) -> Optional[str]:
+    """
+    d(u, x)(0, t) の形を, at で場所を決めた微分に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    slope: str
+        微分. 例: d(u, x)
+    given: list[str]
+        微分の括弧の中. 例: u, x
+    places: list[str]
+        後の括弧の中. 例: 0, t
+
+    Returns
+    ----------
+    fixed: Optional[str]
+        直した式 (後の括弧の値が, モデルの受け取るものと 1 つずつ対応しなけれ
+        ば None)
+    """
+    inputs = model_inputs(checker, given[0])
+    if not inputs or len(inputs) != len(places) or not all(places):
+        return None
+    moved = [f"{name}={place}" for name, place in zip(inputs, places)
+             if name != place]
+    fixed = f"at({slope}, {', '.join(moved)})" if moved else slope
+
+    return fixed
+
+
+def named_call(
+    checker: "Checker", name: str, given: list[str]
+) -> Optional[str]:
+    """
+    u(x, t=0) の形の呼び方を, 渡す値を順に並べた形に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        モデルの名前
+    given: list[str]
+        括弧の中. 例: x, t=0
+
+    Returns
+    ----------
+    fixed: Optional[str]
+        直した式. 例: u(x, 0) (名前を付けていないか, 受け取るものと合わなけれ
+        ば None)
+    """
+    inputs = model_inputs(checker, name)
+    pairs = [re.fullmatch(rf"({NAME})\s*=(?!=)\s*(.+)", item)
+             for item in given]
+    plain = [item for item, pair in zip(given, pairs) if pair is None]
+    named = {pair.group(1): pair.group(2) for pair in pairs if pair}
+    rest = inputs[len(plain):]
+    if not named or not set(named) <= set(rest) or (
+        plain and set(named) != set(rest)
+    ):
+        return None
+    values = [*plain, *(named.get(item, item) for item in rest)]
+    fixed = f"{name}({', '.join(values)})"
+
+    return fixed
+
+
+def spelled_products(checker: "Checker", text: str) -> str:
+    """
+    書き忘れた掛け算の * を足す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: sin(2 pi x)
+
+    Returns
+    ----------
+    spelled: str
+        直した式. 例: sin(2*pi*x) (1/2x のように, どこまで掛けるかが二通りに読
+        める式は空)
+    """
+    pieces = PIECE.findall(text)
+    spelled: list[str] = []
+    for index, piece in enumerate(pieces):
+        before = next((item for item in reversed(spelled)
+                       if not item.isspace()), "")
+        near = bool(spelled) and not spelled[-1].isspace()
+        if not piece.isspace() and is_product(
+            checker, spelled, before, piece, near
+        ):
+            if is_unclear(spelled, near):
+                return ""
+            while spelled[-1].isspace():
+                spelled.pop()
+            spelled.append("*")
+        spelled.append(piece)
+    text = "".join(spelled)
+
+    return text
+
+
+def is_product(
+    checker: "Checker", pieces: list[str], before: str, after: str,
+    near: bool
+) -> bool:
+    """
+    並んだ 2 つの間に, 掛け算の * を書き忘れているかを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    pieces: list[str]
+        後の部分より前の, 式の部分
+    before: str
+        前の部分. 例: 2, x, )
+    after: str
+        後の部分. 例: x, (
+    near: bool
+        間に空白が無いか
+
+    Returns
+    ----------
+    missing: bool
+        書き忘れと言い切れれば True (関数やモデルの名前の後と, 呼び出しの後
+        の括弧は, 場所や番号を渡すつもりのことがあるので False)
+    """
+    word, opened = re.fullmatch(NAME, after), after == "("
+    if not (word or opened) or not before:
+        return False
+    if re.match(r"[\d.]", before) and before != ".":
+        missing = True
+    elif before == ")":
+        missing = bool(word) or not is_call(pieces)
+    elif before == "]":
+        missing = bool(word)
+    elif re.fullmatch(NAME, before):
+        single = before in CONSTANTS or isinstance(
+            checker.reading.constants.get(before), (int, float)
+        )
+        usable = before in checker.names or before in CONSTANTS
+        missing = usable and before not in FUNCTIONS and (
+            bool(word) or single
+        )
+    else:
+        missing = False
+
+    return missing
+
+
+def is_call(pieces: list[str]) -> bool:
+    """
+    最後の閉じる括弧が, 関数かモデルの呼び出しの括弧かを返す関数
+
+    Parameters
+    ----------
+    pieces: list[str]
+        閉じる括弧までの, 式の部分
+
+    Returns
+    ----------
+    called: bool
+        開く括弧の前に, 名前か括弧があれば True
+    """
+    start = group_start([item for item in pieces if not item.isspace()])
+    called = start is not None and start[1]
+
+    return called
+
+
+def group_start(pieces: list[str]) -> Optional[tuple[int, bool]]:
+    """
+    最後の値が始まる場所を返す関数
+
+    Parameters
+    ----------
+    pieces: list[str]
+        式の部分 (空白を除いたもの)
+
+    Returns
+    ----------
+    start: Optional[tuple[int, bool]]
+        始まる場所と, 呼び出しか添字か (括弧の数が合わなければ None)
+    """
+    index, called = len(pieces) - 1, False
+    while index >= 0 and pieces[index] in (")", "]"):
+        depth = 0
+        while index >= 0:
+            depth += (pieces[index] in (")", "]")) - (
+                pieces[index] in ("(", "[")
+            )
+            if depth == 0:
+                break
+            index -= 1
+        if index < 0:
+            return None
+        before = pieces[index - 1] if index else ""
+        if not re.fullmatch(NAME, before) and before not in (")", "]"):
+            break
+        called = True
+        index -= 1
+    start = (index, called)
+
+    return start
+
+
+def is_unclear(pieces: list[str], near: bool) -> bool:
+    """
+    足した * が, 前の割り算やべき乗のどこまで掛かるかが二通りに読めるかを返す
+    関数
+
+    Parameters
+    ----------
+    pieces: list[str]
+        * を足す所までの, 式の部分
+    near: bool
+        間に空白が無いか
+
+    Returns
+    ----------
+    unclear: bool
+        1/2x (2x で割るか, 半分の x か) や 2^2x のように, 言い切れなければ
+        True
+    """
+    plain = [item for item in pieces if not item.isspace()]
+    start = group_start(plain)
+    if start is None:
+        return True
+    index = start[0]
+    powered = False
+    while index > 0:
+        before = plain[index - 1]
+        signed = before in ("-", "+") and index > 1 and (
+            plain[index - 2] in ("^", "**", "/", "*", "@", "%")
+        )
+        if signed:
+            index -= 1
+            before = plain[index - 1]
+        if before in ("/", "@", "%"):
+            return True
+        if before not in ("^", "**"):
+            break
+        # x^2 y は x^2 に y を掛けるとしか読めないが, 2^2x は二通りに読める
+        if near and not powered and re.match(r"[\d.]", plain[-1]):
+            return True
+        powered = True
+        start = group_start(plain[:index - 1])
+        if start is None:
+            return True
+        index = start[0]
+
+    return False

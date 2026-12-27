@@ -7,7 +7,7 @@ import re
 from typing import Callable, Iterable, Mapping, Optional, Union
 
 from ml_quest.compose_lines import NAME, Reading, arithmetic, number_of
-from ml_quest.formula_book import STEP, Book
+from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula
 
 # 1 回に計算する件数の軸 (数は設定で決まるので, ここでは決めない)
@@ -17,6 +17,9 @@ ROWS = "件数"
 # ない値)
 Size = Union[int, str, None]
 Sizes = Optional[list]
+
+# 繰り返しの外の式を表す名前 (繰り返しの名前には付けられない)
+OUTSIDE = ""
 
 # 引数と同じ大きさの値を返す関数 (引数が 2 つ以上なら, 広げてそろえた大きさ)
 SAME_SIZE = (
@@ -35,10 +38,18 @@ SINGLE = ("chamfer", "mse", "mae", "huber", "ce", "bce", "kl", "gauss_kl",
 
 
 class Shapes:
-    def __init__(self, reading: Reading, data: Mapping[str, Optional[list]]):
+    def __init__(
+        self, reading: Reading, data: Mapping[str, Optional[list]],
+        place: Optional[str] = None
+    ):
         # 読んだ行と, データの名前から 1 件の形を保存
         self.reading = reading
         self.data = dict(data)
+
+        # どの式の大きさかを保存. 繰り返しの中の式なら, その繰り返しの名前
+        # (ほかの繰り返しの状態は, 全ての回数の値を並べたもの). 外の式なら
+        # OUTSIDE. None なら, どの状態も 1 回分の値とみなす
+        self.place = place
 
         # 途中の量, 繰り返し, 式で書いた決まっている値の構文木を保存
         settled = {name: text for name, text in reading.constants.items()
@@ -108,7 +119,11 @@ class Shapes:
         elif name in reading.constants:
             sizes = table_sizes(reading.constants[name])
         elif name in self.book.owners:
-            sizes = self.state(name)
+            loop = self.book.owners[name]
+            sizes = self.state(name) if self.place in (None, loop.name) else (
+                history_sizes(loop, Shapes(reading, self.data, loop.name)
+                              .named(name))
+            )
         elif name in reading.outputs or name in reading.models:
             owner = reading.outputs.get(name, name)
             given = [self.named(item) for item in
@@ -176,6 +191,10 @@ class Shapes:
         if shape is None:
             return None
 
+        # 数だけを渡した値の件数は, 学習のコードが決める
+        if given and not any(item is None or item for item in given):
+            return [None, *shape]
+
         # 件数の軸は, 渡した値と同じ
         first = given[0] if given else None
         received = next(iter((network.get("inputs") or {}).values()), {})
@@ -185,6 +204,11 @@ class Shapes:
         rows = [ROWS] if not first or width is None else (
             first[:len(first) - width] or [ROWS]
         )
+        # 画像や波形のモデルは, 書いた大きさと違う大きさでも使える
+        if self.place is not None and width and width > 1 and first and (
+            first[-width:] != received.get("shape")
+        ):
+            shape = [None] * len(shape)
         sizes = [*rows, *shape]
 
         return sizes
@@ -387,6 +411,27 @@ class Shapes:
         sizes = [*kept, *sizes[len(parts):]]
 
         return sizes
+
+
+def history_sizes(loop: Loop, sizes: Sizes) -> Sizes:
+    """
+    繰り返しの全ての回数の値を並べた, 状態の大きさを返す関数
+
+    Parameters
+    ----------
+    loop: Loop
+        繰り返し
+    sizes: Sizes
+        1 回分の大きさ
+
+    Returns
+    ----------
+    stacked: Sizes
+        始めの値と, 1 回ごとの値を並べた大きさ (分からなければ None)
+    """
+    stacked = None if sizes is None else [loop.steps + 1, *sizes]
+
+    return stacked
 
 
 def table_sizes(item: object) -> Sizes:

@@ -14,9 +14,11 @@ from ml_quest.compose import compose_config
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, data_columns, data_shapes, read_composed, used_data
+    COMPOSE_KEYS, data_columns, data_shapes, read_composed, takes_all_rows,
+    used_data
 )
 from ml_quest.compose_shapes import Shapes
+from ml_quest.formula_syntax import parse_formula, relation_of
 from ml_quest.handoff import describe
 from ml_quest.problem import active_value, content_kind_of
 from ml_quest.questions import PART
@@ -49,6 +51,10 @@ BATCH_SIZE = 64
 TRAIN_RATIO = 0.7
 EPOCH_LIMITS = (20, 1000)
 
+# 値を求める課題の README に書く, 比べる相手 (ML-Found が選ぶものに合わせる)
+TRIAL_RIVAL = "無作為に何度も試した中で最も良い解"
+START_RIVAL = "学習する前の状態"
+
 # 学習のスクリプトの頭と, main までの関数
 HEAD = Template('''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
@@ -63,7 +69,7 @@ import sys$typing
 from omegaconf import OmegaConf$torch
 
 ${modules}from ml_found import (
-    load_project_config, start_experiment, write_task
+    $found
 )
 from ml_found.compose import definition_errors, train_composition
 
@@ -110,7 +116,7 @@ def read_data(cfg: Any) -> tuple[dict, dict]:
     Returns
     ----------
     tensors: dict
-        分割の名前から, 名前を付けたデータ
+        $tensors
     info: dict
         データセットの説明 (dataset.yaml の中身)
     """
@@ -121,6 +127,14 @@ def read_data(cfg: Any) -> tuple[dict, dict]:
             "さい。"
         ])
     dataset: Dataset = load_dataset(place)
+$collect
+    return tensors, dataset.info
+
+
+$values''')
+
+# 分割ごとに取り出す行 (モデルのある課題)
+SPLIT_ROWS = '''\
     if not {"train", "valid"} <= set(dataset.frames):
         stop("データセットに、学習用と検証用の分割がそろっていません。", [
             "データの分析で、検証用の割合を 0 より大きくして書き出してくださ"
@@ -130,11 +144,16 @@ def read_data(cfg: Any) -> tuple[dict, dict]:
     tensors = {split: split_values(dataset, split, names)
                for split in ("train", "valid", "test")
                if split in dataset.frames}
+'''
 
-    return tensors, dataset.info
-
-
-$values''')
+# 全ての行を取り出す行 (求める値だけの課題)
+ALL_ROWS = '''\
+    names = dict(cfg.data.names)
+    # 全ての行が 1 つの答えを決めるので, 分割があっても合わせて使う
+    splits = [split_values(dataset, split, names) for split in dataset.frames]
+    tensors = {name: torch.cat([values[name] for values in splits])
+               for name in names}
+'''
 
 # 表の列を取り出す関数
 COLUMN_VALUES = '''\
@@ -278,8 +297,16 @@ FILL_LINES = '''    for part in ("inputs", "outputs"):
         for port in row[part].values():
             if "data" not in port:
                 continue
-            values = tensors["train"][port.pop("data")]
+            data = port.pop("data")
+            values = tensors["train"][data]
             port.setdefault("shape", list(values.shape[1:]))
+            if values.is_complex():
+                stop(f"{data} は複素数なので、このモデルにはそのまま使えません。", [
+                    "問題の設定で、「式で使うもの」に「実部 = real(z)」と「虚部 "
+                    "= imag(z)」のように書き、その 2 つをモデルに渡してくださ"
+                    "い。複素数を出すときも、実部と虚部の 2 つを出し、complex"
+                    "(実部, 虚部) で組にします。"
+                ])
             low, high = float(values.min()), float(values.max())
             # 1 列の値は, 範囲を渡すと定義が -1 から 1 に直して使う
             if part == "inputs" and port["shape"] == [1] and (
@@ -405,6 +432,35 @@ def load_weights(network: torch.nn.Module, name: str, place: Path) -> None:
              [str(error)])
 '''
 
+# 守る条件を破った量を表示する関数
+BREACH_PART = '''
+
+def show_breaches(experiment: Experiment) -> None:
+    """
+    守る条件ごとに, 最も大きく破った量を表示する関数
+
+    値が小さくなっても, 条件を破ったままの答えは使えない. 学習の終わりに気
+    付けるように表示する
+
+    Parameters
+    ----------
+    experiment: Experiment
+        学習を終えた実験
+
+    Returns
+    ----------
+    None
+    """
+    rows = [row for item in load_evaluations(experiment.run_dir)
+            if item["name"] == "terms" for row in item["rows"]]
+    for row in rows:
+        if row["worst"] is not None:
+            experiment.logger.info(
+                f"守る条件 {row['name']}: 最も大きく破った量 {row['worst']:.3g} "
+                "(0 に近いほど守れている)"
+            )
+'''
+
 # 学習の流れ
 MAIN = Template('''
 
@@ -425,7 +481,7 @@ def main() -> None:
 $read
     # 出力先を作る前に, 全ての式を 1 回計算して確認
     definition = OmegaConf.to_container(cfg.compose, resolve=True)
-    errors = definition_errors(definition, $networks, $tensors)
+    errors = definition_errors(definition$given)
     if errors:$hint
         stop("式に、直す所があります。configs/default/train.yaml の compose を直"
              "してください。", errors)
@@ -436,8 +492,8 @@ $read
     experiment.logger.info(f"問題: {PROBLEM_NAME}. 作るもの: {PREDICT}")
 
     # 学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)
-    train_composition(cfg, experiment, $networks, $tensors)
-
+    train_composition(cfg, experiment$given)
+$breach
     # 実験だけで見直せるように, 問題の設定${copy_note}のコピー
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
@@ -470,8 +526,8 @@ trainer:
   # 学習の長さ ($length)
   epochs: $epochs
 
-# 書いた式. 式の書き方と使える関数は, 問題の設定の画面と同じ. weight は式ごとの
-# 重み, known は比べる既知の値
+# 書いた式. 問題の設定の画面と同じ書き方で直せる. weight は式ごとの重み, known
+# は比べる既知の値
 $compose$sizes$networks$data''')
 
 # 式の値を計算する点の数と, 1 エポックの更新の回数
@@ -643,6 +699,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
                  for port in row[part].values())
     special = any("complex" in row for row in own)
     weights = any("weights" in row for row in own)
+    bounded = any(relation_of(parse_formula(item["formula"], reading.models))
+                  for item in reading.terms.values())
 
     # 頭
     modules = [
@@ -654,11 +712,17 @@ def compose_script(problem: dict, literal: Callable) -> str:
         typing="\nfrom typing import Any" if modules else "",
         torch="\nimport torch" if modules else "",
         modules="".join(f"{line}\n" for line in modules),
+        found="Experiment, load_evaluations, load_project_config, "
+              "start_experiment,\n    write_task" if bounded
+        else "load_project_config, start_experiment, write_task",
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or ""))
     )]
     if names:
         parts.append(DATA_PART.substitute(
+            tensors="分割の名前から, 名前を付けたデータ" if rows
+            else "名前から, 全ての行のデータ",
+            collect=SPLIT_ROWS if rows else ALL_ROWS,
             values=COLUMN_VALUES if table else CONTENT_VALUES
         ))
 
@@ -698,13 +762,17 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
 
     # 学習の流れ
-    parts.append(main_text(rows, names, filled))
+    if bounded:
+        parts.append(BREACH_PART)
+    parts.append(main_text(rows, names, filled, bounded))
     script = "".join(parts)
 
     return script
 
 
-def main_text(rows: dict, names: list[str], filled: bool) -> str:
+def main_text(
+    rows: dict, names: list[str], filled: bool, bounded: bool
+) -> str:
     """
     学習のスクリプトの main の関数を作る関数
 
@@ -716,6 +784,8 @@ def main_text(rows: dict, names: list[str], filled: bool) -> str:
         式が使うデータの名前
     filled: bool
         モデルの形をデータから埋めるか
+    bounded: bool
+        守る条件があるか
 
     Returns
     ----------
@@ -750,11 +820,15 @@ def main_text(rows: dict, names: list[str], filled: bool) -> str:
     )
     noted = [word for word, used in (("データ", names), ("モデル", rows))
              if used]
+
+    # モデルの無い課題のデータは, 分割ごとの件でなく, 毎回渡す全ての行
+    given = ("networks, tensors" if rows and names else "networks" if rows
+             else "given=tensors" if names else "")
     text = MAIN.substitute(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
-        networks="networks" if rows else "None",
-        tensors="tensors" if names else "None", hint=hint, task=task,
+        given=f", {given}" if given else "", hint=hint, task=task,
+        breach="    show_breaches(experiment)\n" if bounded else "",
         copy_note="とモデルの定義" if rows else "", copy=copy
     )
 
@@ -814,7 +888,7 @@ def compose_yaml(title: str, part: Any) -> str:
     return text
 
 
-def epoch_count(rows: Optional[int], updates: int = UPDATES) -> int:
+def epoch_count(rows: Optional[int]) -> int:
     """
     データを使う学習の, エポック数を件数から決める関数
 
@@ -822,17 +896,15 @@ def epoch_count(rows: Optional[int], updates: int = UPDATES) -> int:
     ----------
     rows: Optional[int]
         入れたデータの件数 (分からなければ None)
-    updates: int = UPDATES
-        更新の回数の目安
 
     Returns
     ----------
     epochs: int
-        更新の回数が updates ほどになるエポック数
+        更新の回数が UPDATES ほどになるエポック数
     """
     batches = math.ceil((rows or 1000) * TRAIN_RATIO / BATCH_SIZE)
     least, most = EPOCH_LIMITS
-    epochs = min(max(math.ceil(updates / batches), least), most)
+    epochs = min(max(math.ceil(UPDATES / batches), least), most)
 
     return epochs
 
@@ -861,10 +933,11 @@ def compose_text(
     """
     reading = read_composed(problem)
     rows, names = network_rows(problem, reading), used_data(problem, reading)
+    batched = bool(names) and not takes_all_rows(problem, reading)
 
     # 点と更新の回数は, 使うものだけ
     sizes = "".join(text for name, text in SIZES.items() if (
-        reading.places if name == "points" else not names
+        reading.places if name == "points" else not batched
     ))
 
     # 画像などを読まないモデルは小さく, CPU の方が速い
@@ -882,7 +955,8 @@ def compose_text(
                               if content_kind_of(problem) in CONTENT_NAMES
                               else " (列)") + "\n"
         + compose_yaml("data", {
-            "dataset": COMPOSE_DATASET, "batch_size": BATCH_SIZE,
+            "dataset": COMPOSE_DATASET,
+            **({"batch_size": BATCH_SIZE} if batched else {}),
             "names": data_names(problem, names)
         })
     )
@@ -895,8 +969,8 @@ def compose_text(
             "  device: cpu\n"
         ),
         lr=MODEL_RATE if rows else SEARCH_RATE,
-        epochs=epoch_count(count, updates) if names else updates // STEPS,
-        length="学習用のデータを 1 回使い切るまでが 1 エポック" if names
+        epochs=epoch_count(count) if batched else updates // STEPS,
+        length="学習用のデータを 1 回使い切るまでが 1 エポック" if batched
         else "更新の回数は epochs × compose.steps",
         compose=compose_yaml("compose", compose_config(reading)),
         sizes=sizes, networks=networks, data=data
@@ -992,9 +1066,13 @@ def step_lines(rows: dict, names: list[str]) -> list[str]:
         steps.append(
             "**データの分析** (ML-EDA): 入れたデータを, このフォルダの "
             f"`{COMPOSE_DATASET}` に書き出す. 目的変数は決めない "
-            "(`task: none`). 検証用の分割は必ず作る. 式の値は, ここで書き出し"
-            "た値の単位になる. モデルに当てさせる値が 0 から大きく離れている"
-            "なら, 「標準化」の手順を足す"
+            "(`task: none`). " + (
+                "検証用の分割は必ず作る. 式の値は, ここで書き出した値の単位に"
+                "なる. モデルに当てさせる値が 0 から大きく離れているなら, 「標"
+                "準化」の手順を足す" if rows else
+                "全ての行を使って答えを決めるので, 分割しない. 式の値は, ここ"
+                "で書き出した値の単位になる"
+            )
         )
     if rows:
         places = ", ".join(f"`{row['spec']}`" for row in rows.values()
@@ -1010,6 +1088,29 @@ def step_lines(rows: dict, names: list[str]) -> list[str]:
     lines = [f"{index}. {step}" for index, step in enumerate(steps, 1)]
 
     return lines
+
+
+def is_search(reading: Reading) -> bool:
+    """
+    結果を, 無作為に試した解と比べる課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    search: bool
+        求める値だけを, 1 つの合計で決める課題か. モデルか座標がある課題と,
+        式ごとに動かすものを分けた課題では, 学習する前の状態と比べる
+    """
+    search = bool(reading.unknowns) and not (
+        reading.networks or reading.places
+        or any("moves" in term for term in reading.terms.values())
+    )
+
+    return search
 
 
 def result_lines(reading: Reading, names: list[str]) -> list[str]:
@@ -1028,20 +1129,23 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     lines: list[str]
         箇条書きの行
     """
-    rival = ("無作為に何度も試した中で最も良い解"
-             if reading.unknowns and not (reading.models or names)
-             else "学習する前の状態")
+    rival = TRIAL_RIVAL if is_search(reading) else START_RIVAL
     lines = ["結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残り, 学習・評価の"
              "段階の画面で見られる. どの値にも, 比べる相手 "
              f"({rival}) の値を並べる.", "",
              "- `terms`: 式ごとの値. 守る条件は, 破った量の 2 乗の平均と, 最も"
-             "大きく破った量 (`worst`). 0 に近いほど守れている"]
+             "大きく破った量 (`worst`). 0 に近いほど守れている. 条件を破ったま"
+             "まの答えは使えないので, 学習の終わりに表示する `worst` を先に確"
+             "かめる"]
     if reading.measures:
         lines.append("- `measures`: 結果を確かめる値. 既知の値を書いた行は, "
                      "その値 (`_known`) も並ぶ. 課題が解けたかは, まずここを"
                      "見る")
     if reading.unknowns:
         lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)")
+    if names and not reading.networks:
+        lines.append("- データの全ての行を使って求めた値なので, 使っていない行"
+                     "にも合うかは, この結果からは分からない")
     if reading.places and reading.models:
         lines.append("- `field_<モデルの名前>_<列の番号>`: 座標だけを受け取るモ"
                      "デルが学んだ値の図")
@@ -1088,7 +1192,7 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     if reading.unknowns:
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
-    if reading.unknowns and not reading.models:
+    if is_search(reading):
         lines.append("- 始めの値の組の数: 無作為に試した解に負けたら, 始めの値"
                      "を増やす. 1 組だけから始めると, 良くない所で止まる課題が"
                      "多い. `p: 求める 2` なら `p: 求める 16 x 2` のように組の"

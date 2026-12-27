@@ -10,7 +10,7 @@ from ml_quest.check import (
 )
 from ml_quest.compose_names import TARGET_NAME
 from ml_quest.compose_role import (
-    data_columns, is_composed, read_composed, used_data
+    data_columns, is_composed, read_composed, takes_all_rows, used_data
 )
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
@@ -120,10 +120,8 @@ ARRAY_STEP_NOTE = ("正解の配列は、データの分析の段階で (チャ�
 # 書いた式で学ぶ問題の下書きで, 1 件の中身の種類ごとに決めることの通知. 式は
 # 書き出した値をそのまま使うので, 値を変える手順は下書きに入れない
 COMPOSE_NOTES = {
-    None: "式の値は、ここで書き出した値の単位になります。モデルに当てさせる値"
-          "が 0 から大きく離れているなら、「標準化」の手順を足してください。欠"
-          "けた値があれば、「欠損の補完」か「欠損のある行の削除」の手順で無くし"
-          "てください。",
+    None: "式の値は、ここで書き出した値の単位になります。欠けた値があれば、"
+          "「欠損の補完」か「欠損のある行の削除」の手順で無くしてください。",
     "image": "画像の大きさがそろわないなら、1 件ごとの前処理に「画像のリサイズ」"
              "を足してください。灰色とカラーが混ざるなら、どちらかにそろえてくだ"
              "さい。式の image は、0 から 1 の画素の値になります。",
@@ -135,6 +133,14 @@ COMPOSE_NOTES = {
                   "ださい。",
     "array": ARRAY_GROUP_NOTE,
 }
+COMPOSE_SCALE_NOTE = (
+    "モデルに当てさせる値が 0 から大きく離れているなら、「標準化」の手順を足し"
+    "てください。"
+)
+COMPOSE_WHOLE_NOTE = (
+    "学習するモデルが無く、データの全ての行を使って 1 つの答えを決めるので、学"
+    "習用と検証用に分けません。"
+)
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
     f"{ARRAY_TARGET} にしてください。"
@@ -1103,13 +1109,15 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     Returns
     ----------
     recipe: dict
-        ML-EDA のレシピ (無作為の分割と, 式で使わない列の削除. 正解の配列を
-        使うときだけ目的変数がある)
+        ML-EDA のレシピ (無作為の分割と, 式で使わない列の削除. モデルの無い
+        課題は分割しない. 正解の配列を使うときだけ目的変数がある)
     """
-    kind = content_kind_of(problem)
-    names = used_data(problem, read_composed(problem))
-    split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
-             "seed": 0}
+    kind, reading = content_kind_of(problem), read_composed(problem)
+    names = used_data(problem, reading)
+    whole = takes_all_rows(problem, reading)
+    split = {"method": "none"} if whole else {
+        "method": "random", "valid": VALID_RATIO, "test": TEST_RATIO, "seed": 0
+    }
     recipe: dict[str, Any] = {"format_version": 1, "task": "none",
                               "steps": [], "split": split}
     if kind is None:
@@ -1126,6 +1134,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     if kind == "text":
         recipe["item_steps"] = [{"op": "vocabulary"}]
     notes.append(COMPOSE_NOTES[kind])
+    if whole:
+        notes.append(COMPOSE_WHOLE_NOTE)
+    elif kind is None:
+        notes.append(COMPOSE_SCALE_NOTE)
 
     return recipe
 
@@ -1535,7 +1547,8 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
         apply_recipe と同じ形 (答えは変えず, 選ぶ問いは無い)
     """
     # 式で使う列の削除と, 正解の配列の列
-    names = used_data(problem, read_composed(problem))
+    reading = read_composed(problem)
+    names = used_data(problem, reading)
     conflicts = []
     if content_kind_of(problem) is None:
         columns, (dropped, _) = data_columns(problem), recipe_columns(recipe)
@@ -1549,10 +1562,12 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
     elif TARGET_NAME in names and recipe.get("target") != ARRAY_TARGET:
         conflicts.append(finding("error", "data.recipe", COMPOSE_TARGET_NOTE))
 
-    # 検証用の分割
+    # 検証用の分割 (全ての行を使う課題では, 分けても合わせて使うので求めない)
     split = recipe.get("split")
     split = split if isinstance(split, dict) else {}
-    if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
+    if not takes_all_rows(problem, reading) and (
+        split.get("method", "random") == "none" or split.get("valid", 1) == 0
+    ):
         conflicts.append(finding("error", "data.recipe", COMPOSE_VALID_NOTE))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,

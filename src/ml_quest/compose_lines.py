@@ -74,13 +74,15 @@ ARITHMETIC: dict[type, Callable] = {
     ast.Div: operator.truediv, ast.Pow: operator.pow,
 }
 
-# 種類ごとの, 1 行の書き方の例 (直す所を伝える文に添える)
-EXAMPLES = {
-    "place": "x: 0..1", "constant": "D: 0.1",
-    "unknown": "p: 求める 8 x 2, -3..3", "model": "u: モデル x, t -> 1",
-    "value": "f = d(u, x)",
-    "loop": "pos: 100 回, 始め x0, 次 pos + dt * vel",
-}
+# 範囲の行の書き方の例 (直す所を伝える文に添える)
+PLACE_EXAMPLE = "x: 0..1"
+
+# どの書き方にも当たらない行に並べる, 書き方の一覧
+FORMS = (
+    "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
+    "-3..3」、モデル「u: モデル x, t -> 1」、計算して作る量「f = d(u, x)」、繰"
+    "り返し「pos: 100 回, 始め x0, 次 pos + dt * vel」です。"
+)
 
 
 class LineError(ValueError):
@@ -434,7 +436,7 @@ def split_head(plain: str) -> tuple[str, str, str]:
             "名前の後に「:」か「=」がありません。",
             f"{words[0]}: {words[1]}" if len(words) == 2 and re.fullmatch(
                 NAME, words[0]
-            ) else EXAMPLES["place"]
+            ) else PLACE_EXAMPLE
         )
     head, sign = plain[:found.start()].strip(), found.group()
     body = plain[found.end():].strip()
@@ -447,7 +449,7 @@ def split_head(plain: str) -> tuple[str, str, str]:
     noted = re.fullmatch(rf"({NAME})\s*\((.*)\)", head)
     if noted and sign == ":":
         raise LineError(
-            f"名前に括弧は使えません。単位などの覚え書きは、# の後に書いて"
+            "名前に括弧は使えません。単位などの覚え書きは、# の後に書いて"
             "ください。", f"{noted.group(1)}: {body}  # {noted.group(2)}"
         )
     if head.endswith(("<", ">", "!")) or body.startswith("=") or "(" in head:
@@ -457,7 +459,7 @@ def split_head(plain: str) -> tuple[str, str, str]:
         )
     if not body:
         raise LineError(
-            f"「{sign}」の後が空です。", EXAMPLES["place"].replace(
+            f"「{sign}」の後が空です。", PLACE_EXAMPLE.replace(
                 "x", head, 1
             ) if sign == ":" else f"{head} = 2 * pi"
         )
@@ -522,7 +524,7 @@ def check_taken(name: str, body: str) -> None:
     LineError
         使えない名前の場合
     """
-    called = body.startswith("モデル") or "->" in body
+    called = is_model(body)
     if (called and name in FUNCTIONS) or (
         name in TAKEN_NAMES and (called or body.startswith("求める"))
     ):
@@ -617,13 +619,22 @@ def read_item(
                 reading.unknowns[name] = unknown_of(name, unknown.group(1))
         return
     if len(names) > 1:
+        # 値を 1 つにした行の [0, 1] は, 決まっている 2 つの数とも読める
+        ends = re.fullmatch(
+            r"[\[(]\s*([^,\s]+)\s*,\s*([^,\s]+)\s*[\])]|"
+            r"([\d.]+)\s*-\s*([\d.]+)",
+            body
+        )
+        limits = [end for end in ends.groups() if end] if ends else []
         raise LineError(
-            "名前を 2 つ以上並べて書けるのは、範囲と求める値だけです。1 行に "
-            "1 つずつ書いてください。"
+            "名前を 2 つ以上並べて書けるのは、範囲と求める値だけです。" + (
+                "範囲は「..」でつないでください。" if limits else
+                "1 行に 1 つずつ書いてください。"
+            ), f"{', '.join(names)}: {'..'.join(limits)}" if limits else ""
         )
     name = names[0]
     repeated = re.match(r"(\S+?)\s*回(?!\w)\s*(.*)$", body)
-    if body.startswith("モデル") or "->" in body:
+    if is_model(body):
         reading.models[name], reading.networks[name] = model_of(name, body)
     elif repeated:
         add_state(name, repeated.group(1), repeated.group(2), reading)
@@ -631,6 +642,25 @@ def read_item(
         reading.values[name] = body
     else:
         reading.constants[name] = constant_of(name, body)
+
+
+def is_model(body: str) -> bool:
+    """
+    モデルの行かを返す関数
+
+    Parameters
+    ----------
+    body: str
+        区切りの後
+
+    Returns
+    ----------
+    called: bool
+        「モデル」で始まるか, 矢印があれば True
+    """
+    called = body.startswith("モデル") or "->" in body or "=>" in body
+
+    return called
 
 
 def place_of(body: str) -> Optional[Any]:
@@ -696,14 +726,52 @@ def constant_of(name: str, body: str) -> Any:
     if value is None and is_formula(body):
         value = body
     if value is None:
-        shape = shape_of(split_outside(body, ",")[0])
-        raise LineError(
-            f"「{body}」は、範囲、数、式、「求める」、「モデル」、「回」のどの"
-            "書き方にも当たりません。",
-            f"{name}: 求める {body}" if shape else EXAMPLES["constant"]
-        )
+        raise unread_constant(name, body)
 
     return value
+
+
+def unread_constant(name: str, body: str) -> LineError:
+    """
+    どの書き方にも当たらない行の, 直す所を作る関数
+
+    Parameters
+    ----------
+    name: str
+        名前
+    body: str
+        区切りの後
+
+    Returns
+    ----------
+    error: LineError
+        直す所の文と, 言い切れるときだけ直した例
+    """
+    shape = shape_of(split_outside(body, ",")[0])
+    measured = re.fullmatch(r"([-+]?[\d.]+(?:[eE][-+]?\d+)?)\s*([^\d,.].*)",
+                            body)
+    if shape:
+        error = LineError(f"この書き方は読めません。{FORMS}",
+                          f"{name}: 求める {body}")
+    elif ".." in body and "," not in body:
+        error = LineError(
+            f"範囲「{body}」を読めません。下と上には、数だけを書けます。例: "
+            "0..1、-pi..pi。"
+        )
+    elif re.search(r"始め|初め|最初", body) and re.search(r"次|つぎ", body):
+        error = LineError(
+            "繰り返しには、始めの値の前に、繰り返す回数を書いてください。",
+            f"{name}: 100 回, {body}"
+        )
+    elif measured and number_of(measured.group(1)) is not None:
+        error = LineError(
+            "数の後に単位は書けません。単位などの覚え書きは、# の後に書いてく"
+            "ださい。", f"{name}: {measured.group(1)}  # {measured.group(2)}"
+        )
+    else:
+        error = LineError(f"この書き方は読めません。{FORMS}")
+
+    return error
 
 
 def is_formula(text: str) -> bool:
@@ -811,15 +879,44 @@ def unknown_of(name: str, body: str) -> dict:
         elif end is not None:
             unknown["low" if ends.group(2) == "以上" else "high"] = end
         elif rest:
+            right = plain_piece(piece)
             raise LineError(
-                f"「{piece}」を読めません。形 (8 x 2)、範囲 (-3..3)、始め 0、"
-                "複素数、対数、整数、0/1、順列 12、4 択を、「,」で区切って書い"
-                "てください。",
-                f"{name}: 求める 8 x 2, -3..3"
+                f"「{piece}」を読めません。形 (8 x 2)、範囲 (-3..3、0 以上)、始"
+                "めの値 (始め 0)、複素数、対数を、「,」で区切って書いてくださ"
+                "い。範囲の下と上には、数だけを書けます。",
+                f"{name}: 求める {body.replace(piece, right)}" if right else ""
             )
     unknown = settled_unknown(name, unknown)
 
     return unknown
+
+
+def plain_piece(piece: str) -> str:
+    """
+    求める値の形と範囲を, ほかの書き方からこの画面の書き方に直す関数
+
+    Parameters
+    ----------
+    piece: str
+        読めなかった項目. 例: (8, 2), 8 行 2 列, >= 0
+
+    Returns
+    ----------
+    right: str
+        直した項目. 例: 8 x 2, 0 以上 (言い切れなければ空)
+    """
+    table = re.fullmatch(r"[(\[]\s*(\d+(?:\s*,\s*\d+)*)\s*,?\s*[)\]]|"
+                         r"(\d+)\s*行\s*(\d+)\s*列", piece)
+    end = re.fullmatch(r"(>=|<=|≥|≤|≧|≦)\s*([-+\d.]+)", piece)
+    if table:
+        right = " x ".join(re.findall(r"\d+", piece))
+    elif end:
+        side = "以上" if end.group(1) in (">=", "≥", "≧") else "以下"
+        right = f"{end.group(2)} {side}"
+    else:
+        right = ""
+
+    return right
 
 
 def number_or_formula(text: str) -> Any:
@@ -917,7 +1014,7 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
     LineError
         読めない項目がある場合
     """
-    body = re.sub(r"^モデル\s*[,:]?\s*", "", body)
+    body = re.sub(r"^モデル\s*[,:]?\s*", "", body).replace("=>", "->")
     left, arrow, right = (part.strip() for part in body.partition("->"))
     model: dict = {}
     network: dict = {}
@@ -944,7 +1041,7 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
             "さい。", f"{name}: モデル x, t -> 1"
         )
     network["inputs"] = input_ports(name, left, right, model) if left else {}
-    network["outputs"] = output_ports(name, outputs, model)
+    network["outputs"] = output_ports(name, left, outputs, model)
 
     return model, network
 
@@ -1072,10 +1169,14 @@ def input_ports(name: str, left: str, right: str, model: dict) -> dict:
     for index, piece in enumerate(pieces):
         port = port_of(piece)
         if port is None or "like" in port:
+            # 「ネットワーク x」「model x」のように, 前に語を付けた行
+            rest = left.partition(" ")[2].strip()
+            read = [port_of(item) for item in split_outside(rest, ",")]
             raise LineError(
                 f"受け取るもの「{piece}」を読めません。名前 (x) か、大きさ "
                 "(16、3 x 64 x 64) で書いてください。",
-                f"{name}: モデル x, t -> {right}"
+                f"{name}: モデル {rest} -> {right}"
+                if index == 0 and None not in read else ""
             )
         source = port.pop("name", None)
         named.append(source)
@@ -1094,7 +1195,9 @@ def input_ports(name: str, left: str, right: str, model: dict) -> dict:
     return ports
 
 
-def output_ports(name: str, outputs: list[dict], model: dict) -> dict:
+def output_ports(
+    name: str, left: str, outputs: list[dict], model: dict
+) -> dict:
     """
     モデルが出すものを, 定義の出力の名前ごとにまとめる関数
 
@@ -1102,6 +1205,8 @@ def output_ports(name: str, outputs: list[dict], model: dict) -> dict:
     ----------
     name: str
         モデルの名前
+    left: str
+        「->」の左 (直した例に使う)
     outputs: list[dict]
         読んだ出すもの
     model: dict
@@ -1121,8 +1226,11 @@ def output_ports(name: str, outputs: list[dict], model: dict) -> dict:
     for port in outputs:
         if "shape" not in port and "like" not in port:
             raise LineError(
-                f"出すもの {port['name']} の大きさがありません。",
-                f"{name}: モデル x -> {port['name']} 8"
+                f"出すもの {port['name']} の大きさがありません。大きさは「"
+                f"{port['name']} 8」のように名前の後に、受け取るものなどと同じ"
+                f"大きさなら「{port['name']} と同じ」と書いてください。",
+                f"{name}: モデル {left} -> {port['name']} と同じ"
+                if port["name"] in split_outside(left, ",") else ""
             )
         if port.get("name") and not PORT_NAME.match(port["name"]):
             raise LineError(

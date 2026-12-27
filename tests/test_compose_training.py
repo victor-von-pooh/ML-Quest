@@ -8,11 +8,13 @@ from pathlib import Path
 import random
 import subprocess
 import sys
+from typing import Optional
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from composed import composed
+from composed import FORMULAS, composed
 from ml_quest import make_project, recipe_from, record_project
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
@@ -87,9 +89,11 @@ def write_records(root: Path) -> Path:
     return path
 
 
-def export_dataset(problem: dict, project: Path) -> None:
+def export_dataset(
+    problem: dict, project: Path, changes: Optional[dict] = None
+) -> None:
     """
-    レシピの下書きのまま, データセットを書き出す関数
+    レシピの下書きから, データセットを書き出す関数
 
     Parameters
     ----------
@@ -97,6 +101,8 @@ def export_dataset(problem: dict, project: Path) -> None:
         データを入れた問題の設定
     project: Path
         書き出したプロジェクトのディレクトリ
+    changes: Optional[dict] = None
+        レシピの下書きから変える項目 (無ければ下書きのまま)
 
     Returns
     ----------
@@ -108,7 +114,8 @@ def export_dataset(problem: dict, project: Path) -> None:
     data = eda.load_data(load["path"], loader=load["loader"],
                          **(load["options"] or {}))
     place = record_project(problem, project)["project"]["dataset"]
-    eda.export_dataset(data, start["recipe"], Path(place))
+    eda.export_dataset(data, {**start["recipe"], **(changes or {})},
+                       Path(place))
 
 
 @pytest.mark.parametrize("name", list(RESULTS))
@@ -146,6 +153,76 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
         assert json.loads((run / "solution.json").read_text("utf-8"))
     else:
         assert list((run / "models").glob("*.yaml"))
+
+
+def test_train_uses_all_rows(tmp_path: Path) -> None:
+    """
+    モデルの無い課題は, 分割したデータセットでも全ての行で答えを決め, 守る条
+    件を破った量を学習の終わりに表示する
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    stores = pd.DataFrame({
+        "横": numbers.uniform(0, 100, 40), "縦": numbers.uniform(0, 100, 40),
+        "量": numbers.integers(1, 9, 40)
+    })
+    path, project = tmp_path / "stores.csv", tmp_path / "project"
+    stores.to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project, {"split": {
+        "method": "random", "valid": 0.2, "test": 0.2, "seed": 0
+    }})
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    assert "守る条件 北に置く: 最も大きく破った量" in (
+        run / "train.log"
+    ).read_text(encoding="utf-8")
+
+    # 40 店の全てで測った距離が, 記録の値と同じで, 細かく試した最良と並ぶ
+    solution = json.loads((run / "solution.json").read_text("utf-8"))
+    places = stores[["横", "縦"]].to_numpy(dtype=float)
+    grid = np.stack(np.meshgrid(np.linspace(0, 100, 201),
+                                np.linspace(10, 100, 181)), -1).reshape(-1, 2)
+    spots = np.concatenate([np.reshape(solution["倉庫"], (1, 2)), grid])
+    lengths = np.linalg.norm(places[:, None] - spots[None], axis=-1)
+    reached, *tried = np.average(lengths, axis=0, weights=stores["量"])
+    found = pytest.importorskip("ml_found")
+    rows = {item["name"]: item["rows"]
+            for item in found.load_evaluations(str(run))}
+    assert rows["measures"][0]["平均の距離"] == pytest.approx(reached, rel=1e-4)
+    assert reached <= min(tried) * 1.0001
+
+
+def test_complex_data_stops_before_training(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    複素数のデータを実数のモデルにそのまま使うと, 学習を始める前に, 実部と虚
+    部に分ける書き方を示して止まる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    path, project = tmp_path / "waves.npz", tmp_path / "project"
+    wave = numbers.standard_normal((40, 1, 16)).astype("float32")
+    np.savez(path, x=wave, y=(wave * 1j).astype("complex64"))
+    monkeypatch.setitem(FORMULAS, "waves", (
+        "G: モデル array -> target と同じ",
+        "誤差: mean(abs(G(array) - target)^2)", ""
+    ))
+    problem = composed("waves", path, tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 1
+    assert "target は複素数なので" in done.stdout
+    assert "complex(実部, 虚部)" in done.stdout
+    assert not (project / "outputs" / "waves").exists()
 
 
 def test_train_stops_on_edited_formula(tmp_path: Path) -> None:
