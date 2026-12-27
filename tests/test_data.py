@@ -1,3 +1,5 @@
+import os
+import shutil
 import sys
 from pathlib import Path
 from typing import Optional
@@ -11,6 +13,7 @@ from ml_quest import (
 )
 from ml_quest.data import matched_value
 from ml_quest.examples import example_problem
+from ml_quest.problem import set_value
 from ml_quest.skeleton import POSITIVE_READING
 from test_items_skeleton import kind_problem
 
@@ -463,6 +466,190 @@ def test_unreadable_folder_not_copied(tmp_path: Path) -> None:
     assert not copies.exists() or not list(copies.rglob("*"))
 
 
+def refused(path: Path, copies: Optional[Path] = None) -> str:
+    """
+    データを入れて, 断られた文を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        データの場所
+    copies: Optional[Path] = None
+        コピー先 (None なら写さない)
+
+    Returns
+    ----------
+    message: str
+        断られた文
+    """
+    # OS のエラーのまま出れば, ここで落ちる
+    with pytest.raises(ValueError) as caught:
+        attach_data(column_problem("開けない"), path, copy_to=copies)
+    message = str(caught.value)
+
+    return message
+
+
+@pytest.mark.parametrize("copied", [False, True])
+def test_unopened_place(tmp_path: Path, copied: bool) -> None:
+    """
+    データの場所を開けないときに, 理由と直し方を日本語で出し, OS の英語の
+    文と長い場所を出さないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    copied: bool
+        コピーして入れるか (画面はコピーして入れる)
+
+    Returns
+    ----------
+    None
+    """
+    # 場所が無い, ファイルをフォルダと取り違えた, 権限の無いフォルダと
+    # その中のファイル. 権限は確かめた後に戻す (片付けられるように)
+    pytest.importorskip("ml_eda")
+    copies = tmp_path / "copies" if copied else None
+    table = tmp_path / "shop.csv"
+    table.write_text("a,b\n1,2\n", encoding="utf-8")
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    shutil.copy(table, closed / "shop.csv")
+    lost = refused(tmp_path / "lost.csv", copies)
+    mixed = refused(table / "shop.csv", copies)
+    closed.chmod(0)
+    try:
+        if os.access(closed, os.X_OK):
+            pytest.skip("権限で止まらないユーザーでの実行")
+        folder = refused(closed, copies)
+        inside = refused(closed / "shop.csv", copies)
+    finally:
+        closed.chmod(0o700)
+    assert "lost.csv が見つかりません。" in lost
+    assert "shop.csv はフォルダではなくファイルです。" in mixed
+    for message in (folder, inside):
+        assert "closed は、読み出しの権限が無くて中を読めません。" in message
+    for message in (lost, mixed, folder, inside):
+        assert "選び直してください。" in message
+        assert "Errno" not in message and str(tmp_path) not in message
+    # 途中までのコピーも残さない
+    assert copies is None or not list(copies.rglob("*.*"))
+
+
+def test_unopened_copy(tmp_path: Path) -> None:
+    """
+    フォルダの中に写せないファイルがあるときと, コピー先に書けないときの
+    文を確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 写せないファイルは全て調べた後にまとめて断られる. 名前は 3 つまで
+    pytest.importorskip("ml_eda")
+    folder = tmp_path / "words"
+    folder.mkdir()
+    for name in "abcde":
+        (folder / f"{name}.txt").write_text("文\n", encoding="utf-8")
+    copies = tmp_path / "copies"
+    (folder / "e.txt").unlink()
+    (folder / "e.txt").symlink_to(tmp_path / "gone.txt")
+    message = refused(folder, copies)
+    assert "コピーできないファイルが 1 個あります (e.txt)。" in message
+    for name in "abcd":
+        (folder / f"{name}.txt").chmod(0)
+    if os.access(folder / "a.txt", os.R_OK):
+        pytest.skip("権限で止まらないユーザーでの実行")
+    message = refused(folder, copies)
+    assert "4 個あります (a.txt、b.txt、c.txt など)。" in message
+    assert "[" not in message and str(tmp_path) not in message
+
+    # 選んだデータではなくコピー先のせいだと分かる文
+    table = tmp_path / "shop.csv"
+    table.write_text("a,b\n1,2\n", encoding="utf-8")
+    wall = tmp_path / "wall"
+    wall.mkdir()
+    wall.chmod(0o500)
+    message = refused(table, wall / "in")
+    wall.chmod(0o700)
+    assert "コピー先の in に書き込めません。" in message
+    assert "選び直して" not in message
+
+
+def test_place_changed_later(tmp_path: Path) -> None:
+    """
+    データを入れた後に, 消したかフォルダに替えたか権限を外した場所の直す所を
+    日本語で出すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ場所を, 権限, フォルダ, 無しの順に変えて読み直す
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "shop.csv"
+    path.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+    problem = attach_data(column_problem("後で変わる"), path)
+    path.chmod(0)
+    closed = inspect_data(problem)["findings"]
+    readable = os.access(path, os.R_OK)
+    path.unlink()
+    path.mkdir()
+    folder = inspect_data(problem)["findings"]
+    path.rmdir()
+    lost = inspect_data(problem)["findings"]
+    expected = [
+        (folder, "shop.csv はファイルではなくフォルダです。"),
+        (lost, "shop.csv が見つかりません。"),
+    ]
+    if not readable:
+        expected.append((closed, "shop.csv は、読み出しの権限が無くて"))
+    for findings, text in expected:
+        (item,) = findings
+        assert item["level"] == "error" and item["id"] == "data.source"
+        assert text in item["message"]
+        assert "Errno" not in item["message"]
+
+
+def test_items_place_lost(tmp_path: Path) -> None:
+    """
+    入れたファイルの組のデータセットが無くなったときに, 直す所を出すことを
+    確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 説明のファイルだけが無いときと, フォルダごと無いとき
+    problem = kind_problem("mask")
+    place = tmp_path / "masks"
+    place.mkdir()
+    set_value(problem, "data.source", str(place))
+    set_value(problem, "data.loader", "items")
+    (bare,) = inspect_data(problem)["findings"]
+    place.rmdir()
+    (lost,) = inspect_data(problem)["findings"]
+    assert bare["level"] == lost["level"] == "error"
+    assert "dataset.yaml が見つかりません。" in bare["message"]
+    assert "masks が見つかりません。" in lost["message"]
+
+
 def test_readable_copied(tmp_path: Path) -> None:
     """
     普通の CSV と画像のフォルダは, コピーの前の判定で止めずにコピーする
@@ -588,10 +775,14 @@ def test_unreadable_and_missing_eda(
     with pytest.raises(ValueError, match="読め"):
         attach_data(problem, broken)
 
-    # ML-EDA が無い
+    # ML-EDA が無い. 直す所は, 句点を重ねずに入れ方まで出す
     monkeypatch.setitem(sys.modules, "ml_eda", None)
+    monkeypatch.setattr("importlib.util.find_spec", {}.get)
     with pytest.raises(ValueError, match="ML-EDA"):
         attach_data(problem, broken)
+    (item,) = inspect_data(problem)["findings"]
+    assert "。ML-EDA を入れると、この直すところは消えます。" in item["message"]
+    assert "。。" not in item["message"]
 
 
 def test_series_by_two_columns(tmp_path: Path) -> None:
