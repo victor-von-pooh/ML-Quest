@@ -4057,8 +4057,12 @@ def chained_check(problem: dict) -> list[dict]:
                     item["level"], chained_key(problem, index, key),
                     f"「{name}」の段: {item['message']}"
                 ))
-            elif key == "action.decision" and index < count - 1:
-                # 途中の段は損得と制約を持たないので, それが要る雛形は置けない
+            elif key == "action.decision" and index < count - 1 and (
+                item["level"] == "error"
+            ):
+                # 途中の段は損得と制約を持たないので, それが要る雛形は置けない.
+                # 決まりで自動に決める使い道の warning は, 途中の段でも書き
+                # 出せるので伝えない
                 found.append(finding(
                     item["level"], f"ml.parts.{index}.role",
                     f"「{name}」の段: この段の雛形は、最後の段にだけ置けます。"

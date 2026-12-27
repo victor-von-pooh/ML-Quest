@@ -287,6 +287,19 @@ def test_wrong_order_is_told(name: str, kind: str, tmp_path: Path) -> None:
         assert make_project(problem, tmp_path / "x", part=0)
 
 
+@pytest.mark.parametrize("name", ["総菜を作る量", "解約の引き止め"])
+def test_rule_can_stay_in_the_middle(name: str) -> None:
+    """
+    使い道が決まりで自動に決めることでも, 列の予測は途中の段に置けるので,
+    最後の段にしか置けないとは伝えない
+    """
+    problem = example_problem(name)
+    assert problem["ml"]["parts"][0]["consumer"] == "rule"
+    problem = add_part(problem, "次の段")
+    assert [item for item in check(problem)
+            if "最後の段にだけ置けます" in item["message"]] == []
+
+
 @pytest.mark.parametrize("kind", ["build", "learn", "decide", None])
 def test_check_agrees_with_the_table(kind: Optional[str]) -> None:
     """

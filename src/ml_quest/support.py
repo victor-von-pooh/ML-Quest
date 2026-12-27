@@ -1364,11 +1364,13 @@ def split_reasons(answers: dict, stages: list[dict]) -> list[str]:
     sentences: list[str]
         画面の文 (学べる段が 1 つなら空)
     """
-    # 全ての形を一度に学べる雛形があれば, それが使わない答えが理由
+    # 全ての形を一度に学べる雛形があれば, それが使わない答えが理由 (要る
+    # ものが答えに無い雛形は, 使えるように読めるので挙げない)
     learned = [shape for stage in stages for shape in stage["shapes"]]
     whole = [row for row in near_rows(answers)
              if set(learned) <= set(row["shapes"])
-             and not missed_axes(row, answers)]
+             and not missed_axes(row, answers)
+             and not missing_needs(row, answers)]
     if len(stages) < 2:
         sentences = []
     elif whole:
@@ -1533,24 +1535,27 @@ def stage_sentences(
     Returns
     ----------
     sentences: list[str]
-        画面の文の並び. 段に分ける理由, 学べる段とその条件, どの段も使わ
+        画面の文の並び. 学べる段とその条件, 段に分ける理由, どの段も使わ
         ない答えとその理由, 別々に学ぶことの注意, 雛形が出せないものの順
     """
-    # 分ける理由を伝えるのは, 学べる段が 2 つ以上あるときだけ
+    # 分ければ学べるという結論が先. 理由を先にすると, 学べない課題と読み
+    # 違えやすいため
     ready = [stage for stage in stages if stage["ready"]]
-    sentences = split_reasons(answers, ready)
     premises = premise_sentences(answers, ready)
     whole = len(ready) == len(stages)
     target = f"{stages_text(ready)}" + (
         f"の {len(ready)} つ" if len(ready) > 2 else ""
     )
-    sentences.append(
+    sentences = [
         f"課題を{target if whole else '段'}に"
         + ("分け、次の条件がそろえば、" if premises else "分ければ、")
         + ("どの段のモデルも" if whole else f"{stages_text(ready)}のモデルは")
-        + "、今ある雛形で学習できます。"
-    )
-    sentences += premises
+        + "、今ある雛形で学習できます。",
+        *premises
+    ]
+
+    # 分ける理由を伝えるのは, 学べる段が 2 つ以上あるときだけ
+    sentences += split_reasons(answers, ready)
 
     # どの段も使わない答えは, 理由ごとに. 要るものが足りない雛形だけが使う
     # 答えは, 何が足りないかを後で伝える

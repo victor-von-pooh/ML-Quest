@@ -632,6 +632,34 @@ def test_three_stages_are_counted() -> None:
         "を出す段の 3 つに分ければ、どの段のモデルも" in support["text"]
 
 
+def test_split_conclusion_comes_first() -> None:
+    """
+    段に分ければ学べる課題では, 学べるという結論が, 一度には学べない理由より
+    先
+    """
+    text = form_support(formed_problem(
+        ["answers"], ["image"], ["class", "dense"], ["labels"]
+    ))["text"]
+    assert text.startswith("課題を「クラス」を出す段と「位置ごとのクラス」を"
+                           "出す段に分ければ、どの段のモデルも、今ある雛形で"
+                           "学習できます。")
+    assert "一度に学べるのはどちらか 1 つだけです。" in text
+
+
+def test_lacking_template_is_not_offered() -> None:
+    """
+    環境が答えに無い課題では, 並び順と値を強化学習の雛形で一度に学べるように
+    読める文を出さない
+    """
+    support = form_support(formed_problem(
+        ["answers", "solution"], ["table"], ["order", "value"],
+        ["labels", "reward"]
+    ))
+    assert support["status"] == "stages"
+    assert "一度に学ぶ雛形はありますが" not in support["text"]
+    assert "一度に学べるのはどちらか 1 つだけです。" in support["text"]
+
+
 def test_clues_are_chosen_per_stage() -> None:
     """
     段によって使う手がかりが違えば, 学べると言う条件と, 段ごとに何を選ぶか
