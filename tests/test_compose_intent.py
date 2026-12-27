@@ -172,6 +172,13 @@ def test_last_value_of_loop_is_explained(formula: str) -> None:
     ("mean(p) = 需要", "mean(p, dim=1) = 需要[:, 0]"),
     ("max(p) <= 2 * 需要", "max(p, dim=1) <= (2 * 需要)[:, 0]"),
     ("sum(p) = 需要[:, 0]", "sum(p, dim=1) = 需要[:, 0]"),
+    # loss と, 差の 2 乗
+    ("mse(sum(p), 需要)", "mse(sum(p, dim=1), 需要[:, 0])"),
+    ("10 * mae(需要, sum(p))", "10 * mae(需要[:, 0], sum(p, dim=1))"),
+    ("huber(mean(p), 需要)", "huber(mean(p, dim=1), 需要[:, 0])"),
+    ("mean((sum(p) - 需要)^2)", "mean((sum(p, dim=1) - 需要[:, 0])^2)"),
+    ("mean(abs(2 * 需要 - sum(p^2)))",
+     "mean(abs((2 * 需要)[:, 0] - sum(p^2, dim=1)))"),
 ])
 def test_pooled_condition_is_told(formula: str, fixed: str) -> None:
     """
@@ -191,7 +198,14 @@ def test_pooled_value_is_told_elsewhere() -> None:
     message, = sentences(SHARED + "合計 = sum(p)", "需給: 合計 = 需要")
     assert "1 件ごとの合計は、sum(p, dim=1) と書きます。" in message
     message, = sentences(SHARED, "a: mean(p)", "割合: mean(sum(p) > 需要)")
-    assert "「sum(p, dim=1) > 需要[:, 0]」のように書きます。" in message
+    fixed = "割合: mean(sum(p, dim=1) > 需要[:, 0])"
+    assert f"「{fixed}」のように書きます。" in message
+    assert sentences(SHARED, "a: mean(p)", fixed) == []
+    message, = sentences(SHARED + "差 = sum(p) - 需要", "需給: mean(差^2)")
+    assert message.startswith("3 行目「差 = sum(p) - 需要」: ")
+    fixed = "差 = sum(p, dim=1) - 需要[:, 0]"
+    assert f"「{fixed}」のように書きます。" in message
+    assert sentences(SHARED + fixed, "需給: mean(差^2)") == []
     message, = sentences(SHARED, "ずれ: mse(p, 2 * p) <= 需要")
     assert "まとめた値どうしを比べてください。" in message
 
@@ -199,6 +213,11 @@ def test_pooled_value_is_told_elsewhere() -> None:
 @pytest.mark.parametrize("formula", [
     "sum(p) = sum(需要)", "mean(p) = 0", "sum(p^2) <= 3", "p = mean(p)",
     "sum(q) = 需要", "sum(需要) = q", "p / sum(p) = q[0]",
+    "sum(枠) <= 上限", "max(枠) <= sum(枠)",
+    # 平均で答えたときの誤差と, 平均や最大からの差
+    "mse(mean(需要), 需要) >= mean(p)", "mean((p - mean(p))^2) <= 1",
+    "mean(max(p) - p) <= 1", "mean((sum(p) - 3)^2) = 0",
+    "mean((需要 - sum(需要) / 100)^2) >= mean(p)", "mse(p, 0) <= 1",
 ])
 def test_right_conditions_are_accepted(formula: str) -> None:
     """
@@ -206,7 +225,8 @@ def test_right_conditions_are_accepted(formula: str) -> None:
     でない値の合計を止めない
     """
     assert sentences(
-        SHARED + "q: 求める 20", f"条件: {formula}\na: mean(p) + sum(q^2)"
+        SHARED + "q: 求める 20\n枠: 求める 8 x 1\n上限: 求める 1",
+        f"条件: {formula}\na: mean(p) + sum(q^2) + sum(枠) + 上限[0]"
     ) == []
 
 
@@ -228,3 +248,70 @@ def test_help_shows_one_step_and_one_row() -> None:
     assert "次 pos + dt * vel[step]" in names and "pos[-1]" in names
     assert "sum(p, dim=1) = y[:, 0]" in terms
     assert "a[step]" in FORMULAS["crane"][0]
+
+
+@pytest.mark.parametrize(("formula", "fixed", "words"), [
+    ("sum(量) = 需要", "sum(量, dim=0) = 需要", "1 列ごとの合計なら"),
+    ("mse(sum(量), 供給)", "mse(sum(量, dim=1), 供給)", "1 行ごとの合計なら"),
+    ("sum(枠) = 需要", "sum(枠, dim=1) = 需要", "1 列ごとなら、dim=0 に"),
+])
+def test_pooled_table_is_told(formula: str, fixed: str, words: str) -> None:
+    """
+    表の合計を, 行か列ごとの値と比べたときも, まとめる軸の書き方を伝える
+    """
+    names = ("供給: 3, 5\n需要: 2, 4, 2\n量: 求める 2 x 3\n枠: 求める 3 x 3")
+    rest = "\nb: sum(量^2) + sum(枠^2)"
+    message, = sentences(names, f"届ける: {formula}{rest}")
+    assert words in message and f"「届ける: {fixed}」のように" in message
+    assert sentences(names, f"届ける: {fixed}{rest}") == []
+
+
+# 荷の位置を進める課題と, 縦と横の位置を進める課題
+RIDE = MOVED + "x: 40 回, 始め 0, 次 x + dt * a[step]\n手先 = 2 * x"
+PLANE = ("始点: 0, 0\n目標: 3, 4\na: 求める 40 x 2, -2..2\n"
+         "p: 40 回, 始め 始点, 次 p + a[step]")
+
+
+@pytest.mark.parametrize(("names", "formula", "fixed", "wrong"), [
+    # 始めの値と違う数には, どう動かしてもそろわない
+    (RIDE, "x = 3", "x[-1] = 3", True),
+    (RIDE, "10 * (3 = x)", "10 * (3 = x[-1])", True),
+    (RIDE, "x = dt", "x[-1] = dt", True),
+    # 全ての時刻で守る課題のこともある
+    (RIDE, "x = 0", "x[-1] = 0", False),
+    (RIDE, "手先 = 6", "手先[-1] = 6", False),
+    (RIDE, "sin(x) = 0", "sin(x)[-1] = 0", False),
+    (PLANE, "p = 目標", "p[-1] = 目標", False),
+    (PLANE, "p[:, 0] = 3", "p[-1, 0] = 3", False),
+])
+def test_condition_of_all_times_is_told(
+    names: str, formula: str, fixed: str, wrong: bool
+) -> None:
+    """
+    繰り返しで進めた値を 1 つの値にそろえる条件は, 全ての時刻の条件になるの
+    で, 最後の時刻だけの書き方を伝える. 始めの値だけで破ると分かるときのほか
+    は, 止めずに確認を求める
+    """
+    terms = f"着く: {formula}\n力: sum(a^2)"
+    reading = read_compose(names, terms)
+    note, = reading.faults if wrong else reading.notes
+    assert [bool(reading.faults), bool(reading.notes)] == [wrong, not wrong]
+    assert "全ての時刻で" in note.sentence
+    assert f"「着く: {fixed}」と書きます。" in note.sentence
+    assert ("このままで構いません。" in note.sentence) is not wrong
+    fixed = read_compose(names, terms.replace(formula, fixed))
+    assert fixed.faults == fixed.notes == []
+
+
+@pytest.mark.parametrize("formula", [
+    "x <= 3", "x[-1] = 3", "x[1:] = 3", "x = 道", "x[-1] = x[0]",
+    "sum(x) = 3", "a = 0", "x[20] = 1", "mean((x - 3)^2)",
+])
+def test_right_times_are_accepted(formula: str) -> None:
+    """
+    範囲を守る条件, 時刻を選んだ条件, 時刻ごとの値にそろえる条件には, 確認も
+    求めない
+    """
+    reading = read_compose(f"{RIDE}\n道: 求める 41",
+                           f"条件: {formula}\n力: sum(a^2) + sum(道^2)")
+    assert reading.faults == reading.notes == []
