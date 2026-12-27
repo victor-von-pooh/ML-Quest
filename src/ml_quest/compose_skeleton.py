@@ -13,6 +13,7 @@ from typing import Any, Callable, Optional
 import yaml
 
 from ml_quest.compose import compose_config
+from ml_quest.compose_follow import follow_path
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_language_skeleton import (
     AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, LANGUAGE_BATCH,
@@ -757,10 +758,7 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
     rows: dict[str, dict] = {}
     for name, network in reading.networks.items():
         if "copies" in network:
-            leader = network["copies"]
-            while "copies" in reading.networks[leader]:
-                leader = reading.networks[leader]["copies"]
-            rows[name] = {"copies": leader}
+            rows[name] = {"copies": follow_path(reading, name)[-1]}
             continue
         if "of" in network:
             continue

@@ -8,6 +8,7 @@ from typing import Mapping, Optional
 
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
+from ml_quest.compose_follow import follow_fault, follow_misfits
 from ml_quest.compose_hints import (
     USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
@@ -349,9 +350,11 @@ def check_reading(
     # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
     # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所
     if not reading.faults:
-        reading.faults += misfits(Shapes(reading, opened(data, UNEVEN_PARTS)))
+        settled = Shapes(reading, opened(data, UNEVEN_PARTS))
+        reading.faults += follow_misfits(settled) or misfits(settled)
     if not (reading.faults or reading.unfit):
-        reading.unfit += misfits(Shapes(reading, data))
+        today = Shapes(reading, data)
+        reading.unfit += follow_misfits(today) or misfits(today)
     if not reading.faults:
         note_moving(reading)
     name_kinds(checker)
@@ -588,6 +591,10 @@ def check_models(checker: Checker) -> None:
                     f"使えるモデル: {'、'.join(others)}。" if others else ""
                 )
             )
+        elif leader in reading.networks:
+            message, example = follow_fault(reading, name)
+            if message:
+                add_fault(reading, "names", name, message, example)
         sources = [
             item.get("source") or item.get("like")
             for part in ("inputs", "outputs")

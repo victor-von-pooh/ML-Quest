@@ -245,7 +245,7 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     assert max(len(line) for line in script.splitlines()) <= 79
     learned = "networks" in config
     assert learned == (
-        name in ("heat", "spring", "complex", "antenna", "quantum")
+        name in ("heat", "spring", "average", "complex", "antenna", "quantum")
     )
     # モデルの無い課題でも, 式の計算に ML-ModelControl を使う
     assert config["requires"] == ["modelcontrol"]

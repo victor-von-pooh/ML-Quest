@@ -28,6 +28,7 @@ RESULTS = {
                                     "compose.points=128")),
     "spring": ("相対誤差", 0.0, 0.05, ("trainer.epochs=60",)),
     "layout": ("一番近い組", 0.99, 1.01, ()),
+    "average": ("平均の相対誤差", 0.0, 0.2, ("trainer.epochs=60",)),
     "matrix": ("行列のずれ", 0.0, 0.01, ()),
     "cart": ("力の 2 乗の合計", 11.9, 12.5, ("trainer.epochs=60",)),
     "crane": ("残ったずれ", 0.0, 0.01, ("trainer.epochs=60",)),
