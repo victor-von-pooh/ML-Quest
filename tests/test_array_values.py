@@ -388,8 +388,59 @@ def test_candidates_are_value_columns(tmp_path: Path) -> None:
     assert f"{PART}.target.column" not in {
         item["id"] for item in lacking["suggestions"]
     }
-    assert any("正解の配列がありません" in item["message"]
-               for item in lacking["findings"])
+    texts = [item["message"] for item in lacking["findings"]]
+    assert any("目的変数に選べる列がありません" in text for text in texts)
+    assert not any("数値の配列を予測する課題" in text for text in texts)
+
+
+@pytest.mark.parametrize(("names", "level", "unused"), [
+    (("temperature", "pressure"), "info", "pressure"),
+    (("x", "y"), "info", "y"),
+    (("x", "y", "p"), "info", "y、p"),
+    (("x", "deep"), "warning", "deep"),
+])
+def test_unused_arrays_are_not_called_answers(
+    tmp_path: Path, names: tuple, level: str, unused: str
+) -> None:
+    """
+    配列がいくつもあるデータで値を当てるとき, 使わない配列を正解と呼ばずに,
+    使わないことと, 一緒に入力にする方法を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: tuple
+        配列の名前 (先頭が入力に選ばれるもの)
+    level: str
+        期待する重大度 (入力より軸の多い配列が残れば warning)
+    unused: str
+        期待する, 使わない配列の名前
+
+    Returns
+    ----------
+    None
+    """
+    np = pytest.importorskip("numpy")
+    problem = value_problem(write_values(tmp_path / "fields.npz"))
+
+    # deep は, 件数も軸の数も違うので正解の候補にならない配列
+    fields = {
+        name: np.random.default_rng(index).normal(
+            size=(30, 2, 3, 16, 16) if name == "deep" else (60, 16, 16)
+        ).astype("float32")
+        for index, name in enumerate(names)
+    }
+    source = tmp_path / "many.npz"
+    np.savez(source, force=np.linspace(0, 1, 60), **fields)
+    many = attach_data(problem, str(source))
+    found = [item for item in inspect_data(many)["findings"]
+             if item["id"] == "data.source"]
+    told = [item for item in found if "は使いません" in item["message"]]
+    assert [item["level"] for item in told] == [level]
+    assert f"{names[0]} だけで、{unused} は使いません" in told[0]["message"]
+    assert not any("正解は" in item["message"] for item in found)
+    assert project_error(many) is None
 
 
 @pytest.mark.parametrize(("shape", "example", "reason"), [

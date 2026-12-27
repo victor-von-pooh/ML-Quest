@@ -1860,6 +1860,60 @@ def label_text(value: Any) -> str:
     return text
 
 
+def value_array_findings(data: Any, ready: bool) -> list[dict]:
+    """
+    数値の配列から 1 件に 1 つの値やクラスを当てる課題で, 正解の列が無いこと
+    と, 入力に使わない配列を伝える関数
+
+    ML-EDA の気付きは, 組になる配列を正解と呼ぶので, 正解が列の課題では代わ
+    りにこの文を使う
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (数値の配列)
+    ready: bool
+        目的変数に選べる列があるか
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning と info)
+    """
+    found = []
+    if not ready:
+        found.append(finding(
+            "warning", "data.source",
+            "目的変数に選べる列がありません。1 件に 1 つの値かクラスを、入力と"
+            "同じ順に並べた 1 次元の配列にして、.npz に足してください。フォルダ"
+            "のデータなら、metadata.csv に列を足してください。足した後に、"
+            "データを入れ直してください"
+        ))
+
+    # 組になる配列と, 使っていない残りの配列 (left は入力より軸の多いもので,
+    # 座標の格子などを入力に選んだ疑いがある)
+    source = data.source or {}
+    arrays = source.get("arrays") or {}
+    choice = source.get("array_choice") or {}
+    paired = arrays.get("target") or {}
+    left = list(choice.get("left") or [])
+    names = [paired.get("name"), *(choice.get("others") or []), *left]
+    unused = [
+        str(name) for name in dict.fromkeys(names)
+        if name and name not in (choice.get("held") or [])
+    ]
+    if unused:
+        found.append(finding(
+            "warning" if left else "info", "data.source",
+            f"入力に使う配列は {arrays['input']['name']} だけで、"
+            f"{'、'.join(unused)} は使いません。一緒に入力にするなら、チャンネル"
+            "として重ねて 1 つの配列にしてください。別の配列を入力にするなら、"
+            "読み込みの設定の「入力の配列」で選び直してください"
+        ))
+
+    return found
+
+
 def data_findings(
     problem: dict, profiled: dict, data: Any, note: Optional[str],
     suggestions: list[dict]
@@ -1999,9 +2053,14 @@ def data_findings(
 
     # 1 件に 1 つの値やクラスを予測する課題は, 正解の配列が無くてよい (選べる
     # 列があれば目的変数の候補に出る)
-    single = active_value(problem, f"{PART}.target.kind") == "column" and bool(
+    valued = array and active_value(
+        problem, f"{PART}.target.kind"
+    ) == "column"
+    single = valued and bool(
         (profiled.get("items") or {}).get("value_columns")
     )
+    if valued:
+        found += value_array_findings(data, single)
 
     # 数値の配列の形に合うモデルの例が無いこと (空間が 3 次元の配列は,
     # ML-EDA の気付き space_3d が伝える)
@@ -2031,7 +2090,13 @@ def data_findings(
     for item in profiled["findings"]:
         if item["code"] == "irregular_interval" and paneled:
             continue
-        if item["code"] == "no_target_array" and single:
+        # 値やクラスを当てる課題では, 正解の配列の代わりに
+        # value_array_findings が伝える
+        if item["code"] == "no_target_array" and valued:
+            continue
+        if item["code"] == "guessed_arrays" and valued and not (
+            raw.get("array_choice") or {}
+        ).get("missed"):
             continue
         if item["code"] in RELEVANT_FINDINGS:
             found.append(finding(
