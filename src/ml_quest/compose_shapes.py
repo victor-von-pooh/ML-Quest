@@ -4,7 +4,7 @@
 import ast
 import math
 import re
-from typing import Callable, Iterable, Mapping, Optional, Union
+from typing import Callable, Container, Iterable, Mapping, Optional, Union
 
 from ml_quest.compose_numbers import NAME, arithmetic, number_of
 from ml_quest.compose_lines import (
@@ -266,9 +266,11 @@ class Shapes:
         rows = [ROWS] if not first or width is None else (
             first[:len(first) - width] or [ROWS]
         )
-        # 画像や波形のモデルは, 書いた大きさと違う大きさでも使える
+        # 画像や波形のモデルは, 書いた大きさ (データをそのまま受け取るなら, 今
+        # のデータの形) と違う大きさでも使える
+        wanted = received.get("shape", self.data.get(received.get("data")))
         if self.place is not None and width and width > 1 and first and (
-            first[-width:] != received.get("shape")
+            first[-width:] != wanted
         ):
             shape = [None] * len(shape)
         sizes = [*rows, *shape]
@@ -480,11 +482,7 @@ class Shapes:
         kept: list = []
         for size, part in zip(sizes, parts):
             if isinstance(part, ast.Slice):
-                ends = [None if end is None else self.count(end, signed=True)
-                        for end in (part.lower, part.upper, part.step)]
-                written = [end is not None
-                           for end in (part.lower, part.upper, part.step)]
-                kept.append(slice_size(size, ends, written))
+                kept.append(self.ranged(size, part))
             elif self.count(part, signed=True) is None:
                 # 番号の並びで選ぶと, その並びの大きさが入る
                 inner = self.tree(part)
@@ -497,6 +495,29 @@ class Shapes:
         sizes = [*kept, *sizes[len(parts):]]
 
         return sizes
+
+    def ranged(self, size: Size, part: ast.Slice) -> Size:
+        """
+        1 つの軸から範囲で選んだ後の, 軸の大きさを返す関数
+
+        Parameters
+        ----------
+        size: Size
+            選ぶ前の大きさ
+        part: ast.Slice
+            範囲の構文木
+
+        Returns
+        ----------
+        chosen: Size
+            選んだ後の大きさ (選べる値が無ければ 0, 分からなければ None)
+        """
+        places = (part.lower, part.upper, part.step)
+        ends = [None if end is None else self.count(end, signed=True)
+                for end in places]
+        chosen = slice_size(size, ends, [end is not None for end in places])
+
+        return chosen
 
 
 def history_sizes(loop: Loop, sizes: Sizes) -> Sizes:
@@ -586,12 +607,14 @@ def item_shape(sizes: Sizes) -> Sizes:
     Returns
     ----------
     shape: Sizes
-        1 件の形 (決められなければ None)
+        1 件の形 (決められないか, 値が 1 つも無ければ None)
     """
     shape = one_row(sizes)
     if shape is None and sizes and ROWS in sizes[1:]:
         last = len(sizes) - sizes[::-1].index(ROWS)
         shape = one_row([ROWS, *sizes[last:]]) or None
+    if shape is not None and 0 in shape:
+        shape = None
 
     return shape
 
@@ -1114,24 +1137,27 @@ def calls_of(reading: Reading, name: str) -> list[ast.Call]:
     return calls
 
 
-def opened(data: Mapping[str, Optional[list]]) -> dict[str, Optional[list]]:
+def opened(
+    data: Mapping[str, Optional[list]], movable: Container[str]
+) -> dict[str, Optional[list]]:
     """
-    データの 1 件の形から, 書き出すまでに変わりうるものを外す関数
+    データの 1 件の形から, 変わりうるものを外す関数
 
-    画像や配列の形は, データの分析の手順 (リサイズなど) で変わる. 表の列は,
-    どれも 1 件に 1 つの値のまま
+    表の列は, どれも 1 件に 1 つの値のまま変わらない
 
     Parameters
     ----------
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形
+    movable: Container[str]
+        形が変わりうるデータの名前
 
     Returns
     ----------
     fixed: dict[str, Optional[list]]
         データの名前から, 変わらない形 (変わりうるものは None)
     """
-    fixed = {name: shape if shape == [1] else None
+    fixed = {name: None if name in movable and shape != [1] else shape
              for name, shape in data.items()}
 
     return fixed

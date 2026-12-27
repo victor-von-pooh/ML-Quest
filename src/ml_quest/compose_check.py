@@ -3,9 +3,10 @@
 # 画面が書いた行をその場で確かめるので, PyTorch を読まない
 import ast
 import re
+from dataclasses import replace
 from typing import Mapping, Optional
 
-from ml_quest.compose_fit import misfits, outer_rows
+from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_hints import (
     USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
@@ -322,10 +323,10 @@ def check_reading(
     if not reading.faults:
         check_intent(Shapes(reading, data))
 
-    # 画像や配列の形は, データの分析の手順で変えられる. 変わらない大きさだけで
+    # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
     # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所
     if not reading.faults:
-        reading.faults += misfits(Shapes(reading, opened(data)))
+        reading.faults += misfits(Shapes(reading, opened(data, UNEVEN_PARTS)))
     if not (reading.faults or reading.unfit):
         reading.unfit += misfits(Shapes(reading, data))
     name_kinds(checker)
@@ -750,7 +751,11 @@ def check_sizes(
     ----------
     None
     """
-    shapes, fixed = Shapes(reading, data), Shapes(reading, opened(data))
+    # 配列には, 形を変えるデータの分析の手順が無い. ただし, 入れるデータを替え
+    # ると変わるので, モデルの大きさを決めた形としては残す
+    shapes, settled, fixed = (Shapes(reading, sizes) for sizes in (
+        data, opened(data, UNEVEN_PARTS), opened(data, data)
+    ))
     for name, network in reading.networks.items():
         if "copies" in network:
             continue
@@ -764,7 +769,7 @@ def check_sizes(
             )
             continue
         measured = fill_ports(shapes, fixed, name)
-        message, example = size_mismatch(fixed, name)
+        message, example = size_mismatch(settled, name)
         if message:
             add_fault(reading, "names", name, message, example)
             continue
@@ -779,18 +784,31 @@ def check_sizes(
         lost = {key: like for key, like in copied.items()
                 if item_shape(shapes.named(like)) is None}
         if unsized or lost or not network["inputs"]:
+            wanted = " と ".join(dict.fromkeys([
+                *(port["source"] for port in unsized.values()
+                  if "source" in port), *lost.values()
+            ])) or "渡す値"
+
+            # 選んだ所が空で大きさが決まらないなら, 選び方を伝える. 形を変えて
+            # 合わせるなら, 変えた後の大きさは今は分からないので数で書く
+            emptied = empty_slices(settled) or [
+                replace(fault, message=(
+                    f"{fault.message}データの分析で形を変えて合わせるなら、モ"
+                    f"デル {name} の行に、変えた後の {wanted} の大きさを数で書"
+                    "いてください。"
+                )) for fault in empty_slices(shapes)
+            ]
+            if emptied:
+                reading.faults += emptied
+                break
+
             # 例には, 件ごとに違う形のうち, 最も多いものから決まる大きさ
             guess = Shapes(reading, {
                 item: shape or next(iter(traits.get(item, {})
                                          .get("uneven", [])), None)
                 for item, shape in data.items()
             })
-            wanted = [port["source"] for port in unsized.values()
-                      if "source" in port] + [*lost.values()]
-            causes = unknown_causes(
-                reading, name, data, traits,
-                " と ".join(dict.fromkeys(wanted)) or "渡す値"
-            )
+            causes = unknown_causes(reading, name, data, traits, wanted)
             add_fault(reading, "names", name,
                       *unsized_message(guess, name, unsized, lost, causes))
             continue

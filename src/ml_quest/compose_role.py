@@ -5,7 +5,8 @@ from dataclasses import replace
 from typing import Optional
 
 from ml_quest.compose import read_compose
-from ml_quest.compose_fit import ALIGN_HINT, SINGLE_HINT
+from ml_quest.compose_check import UNEVEN_PARTS
+from ml_quest.compose_fit import ALIGN_HINT, EMPTY_HINT, SINGLE_HINT
 from ml_quest.compose_lines import FIELDS, Fault, Reading
 from ml_quest.compose_names import (
     CONTENT_NAMES, column_names, content_names
@@ -27,9 +28,10 @@ DATA_HINT = ("手元のデータの名前を使うなら、「手元のデータ
 
 
 # データの今の形と合わないことを伝える文に足す, 式を直さなくてよい場合
-FIT_HINT = ("データの分析で形を変えて合わせるなら (画像のリサイズなど)、式はこ"
-            "のままで構いません。合わせないなら、")
+FIT_HINT = ("データの分析で形を変えて合わせるなら ({step}など)、式はこのままで"
+            "構いません。合わせないなら、")
 STOP_HINT = "直さないと、学習の始めに止まります。"
+LOST_HINT = "直さないと、この値を使わずに学習するか、学習の始めに止まります。"
 
 # モデルの大きさをデータの形から決めた課題で, 前処理で形を変えるときにすること
 # (書き出し直しても, 前に書いた定義は残る)
@@ -197,17 +199,58 @@ def compose_notes(problem: dict) -> list[tuple[str, str]]:
         問いの識別子と文 (直す所が残る間は空)
     """
     reading = read_composed(problem)
+    step = movable_step(CONTENT_NAMES.get(content_kind_of(problem)))
     notes = [] if reading.faults else [
         *((COMPOSE_KEYS[note.field], note.sentence)
           for note in reading.notes),
-        *((COMPOSE_KEYS[note.field], unfit_sentence(note))
+        *((COMPOSE_KEYS[note.field], unfit_sentence(note, step))
           for note in reading.unfit)
     ]
 
     return notes
 
 
-def unfit_sentence(note: Fault) -> str:
+def movable_step(name: Optional[str]) -> str:
+    """
+    データの形を変える, データの分析の手順の名前を返す関数
+
+    Parameters
+    ----------
+    name: Optional[str]
+        データの名前 (画像, 音声, 点の集まりのほかは, 形を変える手順が無い)
+
+    Returns
+    ----------
+    step: str
+        手順の名前 (無ければ空)
+    """
+    step = UNEVEN_PARTS[name][1][0] if name in UNEVEN_PARTS else ""
+
+    return step
+
+
+def movable_shapes(reading: Reading) -> dict[str, list]:
+    """
+    モデルの大きさを決めた形のうち, データの分析の手順で変えられるものを返す
+    関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    shapes: dict[str, list]
+        データの名前から, 1 件の形
+    """
+    shapes = {name: shape for name, shape in reading.measured.items()
+              if movable_step(name)}
+
+    return shapes
+
+
+def unfit_sentence(note: Fault, step: str) -> str:
     """
     入れたデータの今の形と合わない所を, 式を直さなくてよい場合と, 直す場合に
     分けて伝える文を作る関数
@@ -216,6 +259,8 @@ def unfit_sentence(note: Fault) -> str:
     ----------
     note: Fault
         合わない所
+    step: str
+        形を変える, データの分析の手順の名前
 
     Returns
     ----------
@@ -231,8 +276,10 @@ def unfit_sentence(note: Fault) -> str:
         repair = SINGLE_HINT
     for hint in (ALIGN_HINT, SINGLE_HINT):
         message = message.removesuffix(hint)
-    told = replace(note, example="",
-                   message=f"{message}{FIT_HINT}{repair}{STOP_HINT}")
+    result = LOST_HINT if EMPTY_HINT in message else STOP_HINT
+    told = replace(note, example="", message=(
+        f"{message}{FIT_HINT.format(step=step)}{repair}{result}"
+    ))
     sentence = told.sentence
 
     return sentence

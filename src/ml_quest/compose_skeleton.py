@@ -15,8 +15,8 @@ from ml_quest.compose import compose_config
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, size_text
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, data_columns, data_shapes, paired_names, read_composed,
-    takes_all_rows, used_data
+    COMPOSE_KEYS, data_columns, data_shapes, movable_shapes, paired_names,
+    read_composed, takes_all_rows, used_data
 )
 from ml_quest.compose_shapes import Shapes
 from ml_quest.formula_syntax import parse_formula, relation_of
@@ -348,11 +348,12 @@ FILL_LINES = '''    for part in ("inputs", "outputs"):
                 port.update({"kind": "coordinate", "low": low, "high": high})
 '''
 
-# 式を計算できないときに, モデルの大きさを決めた形が変わっていないかを調べる
-# 関数 (大きさを今のデータの形から決めた課題だけ)
+# モデルの大きさを決めた形が, 変わっていないかを調べる関数 (大きさを今のデータ
+# の形から決めた課題だけ). 形が変わっても計算できる式は, 番号で選ぶ所がずれて,
+# 書いたつもりと違う課題を学ぶことがあるので, 止めずに伝える
 SHAPES_PART = '''
 
-def changed_shapes(cfg: Any, tensors: dict) -> list[str]:
+def changed_shapes(cfg: Any, tensors: dict, stopped: bool) -> list[str]:
     """
     モデルの大きさを決めたときと, 今のデータセットの, 1 件の形の違いを返す
     関数
@@ -363,6 +364,8 @@ def changed_shapes(cfg: Any, tensors: dict) -> list[str]:
         config (data.shapes)
     tensors: dict
         分割の名前から, 名前を付けたデータ
+    stopped: bool
+        式を計算できずに止まるか
 
     Returns
     ----------
@@ -379,8 +382,15 @@ def changed_shapes(cfg: Any, tensors: dict) -> list[str]:
                 f"{name} の 1 件の形が、書き出したときの {before} から {now} に"
                 "変わっています。モデルの大きさは、前の形から決めたままです。"
             )
+    if lines and not stopped:
+        lines.append(
+            "式は計算できるので、このまま学習します。ただし、[0:8] のように番"
+            "号で選ぶ所があれば、前の形のときと違う所を選びます。それでよけれ"
+            "ば、直さなくて構いません。"
+        )
     if lines:
         lines.append(
+            ("" if stopped else "直すなら、") +
             "models の中の定義を消してから、次のように直して書き出し直してくだ"
             "さい。問題の設定で、モデルの行に今の大きさを数で書きます。入れる"
             "データを替えたときは、数を書く代わりに、データを入れ直します。"
@@ -566,6 +576,18 @@ def show_results(experiment: Experiment, cfg: Any) -> None:
         print(line)
 '''
 
+# 形が変わっても計算できたときに, 学習の前と, 結果の後に伝える行
+NOTICE_LINES = '''
+    # データの形が, モデルの大きさを決めたときから変わっていれば伝える
+    changed = changed_shapes(cfg, tensors, False)
+    for line in changed:
+        experiment.logger.warning(line)
+        print(line)
+'''
+REPEAT_LINES = '''    for line in changed:
+        print(line)
+'''
+
 # 学習の流れ
 MAIN = Template('''
 
@@ -587,7 +609,7 @@ $read
     # 出力先を作る前に, 全ての式を 1 回計算して確認
     definition = OmegaConf.to_container(cfg.compose, resolve=True)
     errors = definition_errors(definition$given)
-    if errors:$changed$hint
+    if errors:$advice
         stop("式に、直す所があります。configs/default/train.yaml の compose を直"
              "してください。", errors)
 
@@ -595,7 +617,7 @@ $read
     experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
     write_task(experiment, $task)
     experiment.logger.info(f"問題: {PROBLEM_NAME}. 作るもの: {PREDICT}")
-
+$noticed
     # 学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)
     train_composition(cfg, experiment$given)
 $result
@@ -927,10 +949,16 @@ def main_text(
         "            place.parent.mkdir(parents=True, exist_ok=True)\n"
         "            shutil.copy(PROJECT_DIR / row.spec, place)\n"
     )
-    hint = "" if not rows else (
-        "\n        errors.append(\n            \"受け取るものや出すものの形を変"
-        "えたときは、models の中の定義を消すと、\"\n            \"次の学習で書き"
-        "直します。\"\n        )"
+    hint = (
+        "            \"受け取るものや出すものの形を変えたときは、models の中の定義"
+        "を消すと、\"\n            \"次の学習で書き直します。\"\n"
+    )
+    # データの形が変わっていれば, 定義を消すだけでは直らないので, 直し方は 1 つ
+    # だけを伝える
+    advice = "" if not rows else (
+        f"\n        errors += changed_shapes(cfg, tensors, True) or [\n{hint}"
+        "        ]" if measured else
+        f"\n        errors.append(\n{hint}        )"
     )
     noted = [word for word, used in (("データ", names), ("モデル", rows))
              if used]
@@ -941,10 +969,10 @@ def main_text(
     text = MAIN.substitute(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
-        given=f", {given}" if given else "", hint=hint, task=task,
-        changed="\n        errors += changed_shapes(cfg, tensors)" if measured
-        else "",
-        result="    show_results(experiment, cfg)\n" if shown else "",
+        given=f", {given}" if given else "", advice=advice, task=task,
+        noticed=NOTICE_LINES if measured else "",
+        result=("    show_results(experiment, cfg)\n" if shown else "")
+        + (REPEAT_LINES if measured else ""),
         copy_note="とモデルの定義" if rows else "", copy=copy
     )
 
@@ -1167,7 +1195,7 @@ def compose_readme(problem: dict) -> str:
 
     lines += ["## 次にすること", "", *step_lines(
         rows, names, list(paired_names(problem, names).values()),
-        reading.measured
+        movable_shapes(reading)
     )]
     lines += ["", "## 結果のどこを見るか", "", *result_lines(reading, names)]
     lines += ["", "## 直すときに変える所", "", *change_lines(reading, rows)]

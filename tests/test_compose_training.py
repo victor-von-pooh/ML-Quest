@@ -234,6 +234,7 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    assert "変わっています" not in done.stdout
     run = next((project / "outputs").glob("*/*/*"))
     assert (run / "problem.yaml").is_file()
     found = pytest.importorskip("ml_found")
@@ -393,4 +394,31 @@ def test_train_stops_on_resized_images(tmp_path: Path) -> None:
             "い。問題の設定で、モデルの行に今の大きさを数で書きます。") in (
         done.stdout
     )
+    # 定義を消すだけでは直らないので, その直し方は一緒に出さない
+    assert "次の学習で書き直します" not in done.stdout
     assert not (project / "outputs" / "halves").exists()
+
+
+def test_train_tells_shifted_images(tmp_path: Path) -> None:
+    """
+    画像の幅を広げても計算できる式は, 番号で選ぶ所がずれて, 書いたつもりと違う
+    課題を学ぶことがある. 止めずに, 学習の前と結果の後に伝え, 記録にも残す
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    problem = composed("halves", write_images(tmp_path), tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project, {"item_steps": [
+        {"op": "resize", "height": 16, "width": 32}
+    ]})
+    done = subprocess.run(
+        [sys.executable, "train.py", "trainer.epochs=1"], cwd=project,
+        capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    told = "書き出したときの 1 x 16 x 16 から 1 x 16 x 32 に変わっています。"
+    assert done.stdout.count(told) == 2
+    assert "それでよければ、直さなくて構いません。" in done.stdout
+    logs = (project / "outputs" / "halves").rglob("*.log")
+    assert any(told in log.read_text(encoding="utf-8") for log in logs)

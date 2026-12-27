@@ -16,6 +16,10 @@ from ml_quest.formula_syntax import formula_names, parse_formula
 # 2 つの値の大きさが, 広げずにそろっている必要のある loss
 PAIRED = ("mse", "mae", "huber")
 
+# 範囲で選んだ所が空のときの文. mean では学習の始めに止まるが, sum では 0 に
+# なって黙って進む
+EMPTY_HINT = "で選べる値がありません。"
+
 # 食い違いの文の終わりに付ける, 式の直し方
 ALIGN_HINT = "大きさをそろえてください。"
 SINGLE_HINT = (
@@ -70,6 +74,26 @@ def misfits(shapes: Shapes) -> list[Fault]:
             told.add((place, name))
             number, shown = reading.lines[(place, name)]
             found.append(Fault(place, number, shown, message))
+
+    return found
+
+
+def empty_slices(shapes: Shapes) -> list[Fault]:
+    """
+    [ ] の範囲で選んだ所が空になる式を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ (直す所の無い行のもの)
+
+    Returns
+    ----------
+    found: list[Fault]
+        行ごとの食い違い (無ければ空)
+    """
+    found = [fault for fault in misfits(shapes)
+             if EMPTY_HINT in fault.message]
 
     return found
 
@@ -368,7 +392,7 @@ def index_message(
     shapes: Shapes, node: ast.Subscript, steps: Optional[int]
 ) -> str:
     """
-    [ ] の番号に当たる値が無いことを伝える関数
+    [ ] の番号や範囲に当たる値が無いことを伝える関数
 
     Parameters
     ----------
@@ -405,8 +429,18 @@ def index_message(
             f"{ast.unparse(node.value)} は 1 つの数なので、[ ] で選べません。"
         )
         return message
-    for size, part in zip(sizes, parts):
-        if not isinstance(size, int) or isinstance(part, ast.Slice):
+    for axis, (size, part) in enumerate(zip(sizes, parts), 1):
+        if not isinstance(size, int):
+            continue
+        if isinstance(part, ast.Slice):
+            if size and shapes.ranged(size, part) == 0:
+                last = f"から {size - 1} まで" if size > 1 else "だけ"
+                message = (
+                    f"{ast.unparse(node)} {EMPTY_HINT}"
+                    f"{value_text(node.value, sizes)} の {axis} つ目の軸にある"
+                    f"番号は 0 {last}です。"
+                )
+                return message
             continue
         looped = any(isinstance(item, ast.Name) and item.id == STEP
                      for item in ast.walk(part))

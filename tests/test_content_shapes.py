@@ -21,12 +21,15 @@ from ml_quest import (
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
 from ml_quest.compose_role import (
-    FIT_HINT, RESIZE_HINT, STOP_HINT, unfit_sentence
+    FIT_HINT, LOST_HINT, RESIZE_HINT, STOP_HINT, movable_step, unfit_sentence
 )
 from ml_quest.content_shapes import content_shapes
 
 # 式で使うものの問い
 NAMES = f"{PART}.compose.names"
+
+# 画像の課題で, 形を変えて合わせる場合の文
+RESIZED = FIT_HINT.format(step="画像のリサイズ")
 
 # 件数
 ITEMS = 12
@@ -351,12 +354,46 @@ W: モデル s -> s と同じ, 複素数
     assert sizes == {"E": [[[1, 32], [1, 32]], [[3]]],
                      "D": [[[3]], [[1, 32], [1, 32]]], "W": [[[32]], [[32]]]}
     assert config["data"]["shapes"] == {"array": [1, 32]}
+
+    # 配列には形を変える手順が無いので, 変えるときの案内は出さない
     text = (tmp_path / "project/README.md").read_text(encoding="utf-8")
-    assert "(`array` は 1 x 32) から決めてある" in text
-    start = recipe_from(problem)
-    note = "".join(start["notes"])
+    assert "から決めてある" not in text
+    assert "から決めて" not in "".join(recipe_from(problem)["notes"])
+
+
+def test_resizing_is_told_before_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    画像の形からモデルの大きさを決めた課題では, 前処理で形を変えるときにするこ
+    とを, README とデータの分析の案内に書く
+    """
+    problem = written(monkeypatch, tmp_path, write_images(
+        tmp_path / "images", [(16, 16)]
+    ), "左 = image[:, :, :, 0:8]\nG: モデル 左 -> 左 と同じ",
+        "差: mse(G(左), 左)")
+    assert messages(problem, "error") == []
+    make_project(problem, tmp_path / "project")
+    text = (tmp_path / "project/README.md").read_text(encoding="utf-8")
+    assert "(`image` は 1 x 16 x 16) から決めてある" in text
+    note = "".join(recipe_from(problem)["notes"])
     assert "入れたデータの 1 件の形から決めて" in note
     assert note.endswith(RESIZE_HINT)
+
+
+def test_way_to_reshape_follows_data() -> None:
+    """
+    形を変えて合わせる手順の名前は, データの種類に合わせる
+    """
+    reading = read_compose(
+        "音 = audio[:, 0]\nw: 求める 4000", "差: mean((音 - w)^2)", None,
+        {"audio": [1, 8000]}
+    )
+    note, = reading.unfit
+    text = unfit_sentence(note, movable_step("audio"))
+    assert "合わせるなら (長さの統一など)、" in text
+    assert movable_step("points") == "点の数の統一"
+    assert movable_step("array") == movable_step(None) == ""
 
 
 @pytest.mark.parametrize(("row", "shape"), [
@@ -421,10 +458,13 @@ def test_whole_data_keeps_no_size(
 
 
 @pytest.mark.parametrize(("names", "terms", "words"), [
-    ("s = real(array)[:, 0]\nG: モデル 16 -> 1", "差: mean(G(s)^2)",
+    ("s = image[:, 0, 0]\nG: モデル 16 -> 1", "差: mean(G(s)^2)",
      ["受け取る大きさは 16", "1 件の大きさは 32", "G: モデル 32 -> 1"]),
-    ("s = real(array)[:, 0]\nz = normal(64, 16)\nG: モデル z -> 16",
+    ("s = image[:, 0, 0]\nz = normal(64, 16)\nG: モデル z -> 16",
      "差: mean((G - s)^2)", ["G (64 x 16) と s (件数 x 32)"]),
+    # 画像をそのまま受け取るモデルの, 出す大きさ
+    ("G: モデル image -> 1 x 32 x 16", "差: mse(G(image), image)",
+     ["G(image) (件数 x 1 x 32 x 16) と image (件数 x 1 x 32 x 32)"]),
 ])
 def test_current_shape_only_warns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: str, terms: str,
@@ -434,12 +474,13 @@ def test_current_shape_only_warns(
     今のデータの形とだけ合わない式は, データの分析で形を変えれば合うので, 伝え
     るだけで書き出しは止めない. ほかに直す所が残る間は伝えない
     """
-    problem = written(monkeypatch, tmp_path,
-                      write_waves(tmp_path / "waves.npz"), names, terms)
+    problem = written(monkeypatch, tmp_path, write_images(
+        tmp_path / "images", [(32, 32)]
+    ), names, terms)
     assert messages(problem, "error") == []
     text, = messages(problem, "warning")
     assert [word for word in words if word not in text] == []
-    assert FIT_HINT in text and text.endswith(STOP_HINT)
+    assert RESIZED in text and text.endswith(STOP_HINT)
     assert project_error(problem) is None
     make_project(problem, tmp_path / "project")
 
@@ -456,13 +497,13 @@ def test_steps_of_data_are_told(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    波を 1 回に 1 つずつ使う繰り返しで, step を付け忘れたら, 入れた波の長さか
-    ら気付いて伝える. 今の形と合わないだけの所と違い, 形を変えればよいとは言
-    わない
+    画像の 1 行を 1 回に 1 つずつ使う繰り返しで, step を付け忘れたら, 入れた画
+    像の幅から気付いて伝える. 今の形と合わないだけの所と違い, 形を変えればよ
+    いとは言わない
     """
-    source = write_waves(tmp_path / "waves.npz")
-    names = "a: 求める\nv: {} 回, 始め 0, 次 v + a * real(波{})\n波 = array[:, 0]"
-    terms = "差: mean(v[-1]^2) + mean(abs(array[:, 0, 0:9] - 波)^2)"
+    source = write_images(tmp_path / "images", [(8, 32)])
+    names = "a: 求める\nv: {} 回, 始め 0, 次 v + a * 波{}\n波 = image[:, 0, 0]"
+    terms = "差: mean(v[-1]^2) + mean((image[:, 0, 0, 0:9] - 波)^2)"
     problem = written(monkeypatch, tmp_path, source, names.format(32, ""),
                       "差: mean(v[-1]^2)")
     told, = messages(problem, "error")
@@ -471,13 +512,13 @@ def test_steps_of_data_are_told(
                      names.format(32, "[:, step]"))
     assert messages(problem, "error") == messages(problem, "warning") == []
 
-    # 回数が波の長さと違えば, 止めずに確かめる
+    # 回数が画像の幅と違えば, 止めずに確かめる
     problem = answer(problem, f"{PART}.compose.names", names.format(8, ""))
     problem = answer(problem, f"{PART}.compose.terms", terms)
     assert messages(problem, "error") == []
     asked, unfit = messages(problem, "warning")
     assert asked.endswith("32 個を同時に進めるなら、このままで構いません。")
-    assert unfit.endswith(f"{FIT_HINT}式を直してください。{STOP_HINT}")
+    assert unfit.endswith(f"{RESIZED}式を直してください。{STOP_HINT}")
 
 
 @pytest.mark.parametrize(("names", "terms", "words"), [
@@ -505,9 +546,67 @@ def test_unfit_tells_both_ways(names: str, terms: str, words: list) -> None:
     assert reading.faults == []
     note, = reading.unfit
     fact, repair = words
-    assert unfit_sentence(note).endswith(
-        f"{fact}{FIT_HINT}{repair}{STOP_HINT}"
+    assert unfit_sentence(note, "画像のリサイズ").endswith(
+        f"{fact}{RESIZED}{repair}{STOP_HINT}"
     )
+
+
+@pytest.mark.parametrize(("names", "terms", "words"), [
+    ("s = array[:, 0]\nG: モデル 16 -> 1", "差: mean(G(s)^2)",
+     "渡している値 s の 1 件の大きさは 32 です。"),
+    ("G: モデル array -> 1 x 16", "差: mse(G(array), array)",
+     "G(array) (件数 x 1 x 16) と array (件数 x 1 x 32) は、大きさが違う"),
+    ("w: 求める 3 x 3", "差: mean((poses @ w)^2)",
+     "左の最後の 4 と、右の行の数 3 が違います。")
+])
+def test_array_misfits_stop(names: str, terms: str, words: str) -> None:
+    """
+    配列には, 形を変えるデータの分析の手順が無いので, 今の形と合わない所を,
+    書き出す前に直す所にする. 形を変えればよいとは言わない
+    """
+    reading = read_compose(names, terms, None,
+                           {"array": [1, 32], "poses": [3, 4]})
+    fault, = reading.faults
+    assert words in fault.sentence and "データの分析" not in fault.sentence
+    assert reading.unfit == []
+
+
+def test_empty_selection_is_told() -> None:
+    """
+    範囲で選んだ所が空になる式は, 選べる番号を伝える. 配列では直す所にし, 画
+    像では, 形を変えて合わせる場合の書き方も伝える. 大きさを 0 とは決めない
+    """
+    names = "上 = {}[:, 6:12]\nG: モデル 上 -> 上 と同じ"
+    terms = "差: mean((G - 上)^2)"
+    reading = read_compose(names.format("array"), terms, None,
+                           {"array": [1, 12, 12, 12]})
+    fault, = reading.faults
+    assert fault.message == (
+        "array[:, 6:12] で選べる値がありません。array (件数 x 1 x 12 x 12 x 12)"
+        " の 2 つ目の軸にある番号は 0 だけです。"
+    )
+    fault, = read_compose(names.format("image"), terms, None,
+                          {"image": [3, 8, 8]}).faults
+    assert "2 つ目の軸にある番号は 0 から 2 までです。" in fault.message
+    assert "モデル G の行に、変えた後の 上 の大きさを数で書いて" in fault.message
+
+    # 大きさを数で書けば, 知らせるだけで書き出せる
+    sized = names.format("image").replace(
+        "上 -> 上 と同じ", "上 6 x 8 x 8 -> 6 x 8 x 8"
+    )
+    reading = read_compose(sized, terms, None, {"image": [3, 8, 8]})
+    assert reading.faults == []
+    note, = reading.unfit
+    assert unfit_sentence(note, "画像のリサイズ").endswith(
+        f"{RESIZED}式を直してください。{LOST_HINT}"
+    )
+
+    # 選ぶ所が空でなくても, 計算した値が 1 つも無いとき
+    reading = read_compose(
+        "差分 = diff(array[:, 0], dim=1)\nG: モデル 差分 -> 3",
+        "差: mean(G^2)", None, {"array": [4, 1]}
+    )
+    assert "決められませんでした" in reading.faults[0].message
 
 
 def test_fixed_sizes_still_stop() -> None:

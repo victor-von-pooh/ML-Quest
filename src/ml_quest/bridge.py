@@ -10,8 +10,8 @@ from ml_quest.check import (
 )
 from ml_quest.compose_names import TARGET_NAME
 from ml_quest.compose_role import (
-    RESIZE_HINT, data_columns, data_traits, is_composed, paired_names,
-    read_composed, takes_all_rows, used_data
+    RESIZE_HINT, data_columns, data_traits, is_composed, movable_shapes,
+    paired_names, read_composed, takes_all_rows, used_data
 )
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
@@ -1152,7 +1152,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
              "compare": "notna"} for item in paired if item.get("lacking")
         ]
     notes.append(COMPOSE_NOTES[kind])
-    if reading.measured:
+    if movable_shapes(reading):
         notes.append(COMPOSE_SHAPE_NOTE)
     if whole:
         notes.append(COMPOSE_WHOLE_NOTE)
