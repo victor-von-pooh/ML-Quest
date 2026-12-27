@@ -29,9 +29,10 @@ OUTSIDE = ""
 SAME_SIZE = (
     "abs", "sqrt", "exp", "log", "sin", "cos", "tan", "atan2", "sinh",
     "cosh", "tanh", "sigmoid", "relu", "softplus", "softmax", "log_softmax",
-    "cdf", "sign", "round", "int", "clip", "where", "real", "imag", "conj",
-    "angle", "complex", "polar", "cumsum", "sort", "argsort", "fft", "ifft",
-    "fft2", "ifft2", "inv", "expm", "cross", "stop", "noise", "uniform_noise"
+    "cdf", "sign", "round", "floor", "ceil", "int", "clip", "where", "real",
+    "imag", "conj", "angle", "complex", "polar", "cumsum", "cumprod", "sort",
+    "argsort", "fft", "ifft", "fft2", "ifft2", "inv", "expm", "cross", "stop",
+    "noise", "uniform_noise"
 )
 
 # 全体か 1 つの軸をまとめる関数と, 1 つの数を返す関数
@@ -1444,7 +1445,7 @@ def square(counts: list[Optional[int]]) -> Sizes:
 # さの決まり
 COUNTED: dict[str, Callable[[list], Sizes]] = {
     "normal": as_written, "uniform": as_written, "zeros": as_written,
-    "randint": drawn_numbers, "arange": last_written,
+    "ones": as_written, "randint": drawn_numbers, "arange": last_written,
     "linspace": last_written, "eye": square
 }
 ARRANGED: dict[str, Callable[..., Sizes]] = {

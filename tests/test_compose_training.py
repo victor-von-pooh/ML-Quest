@@ -42,6 +42,7 @@ RESULTS = {
                                            "experiment.device=cpu")),
     "halves": ("平均の画像との比", 0.0, 0.7, ("trainer.epochs=60",
                                               "experiment.device=cpu")),
+    "layers": ("膜の枚数", 18.0, 18.0, ("trainer.epochs=60",)),
     "pipes": ("損失の合計", 24.2, 24.7, ("trainer.epochs=60",)),
     "arm": ("手先のずれ", 0.0, 0.02, ("trainer.epochs=60",)),
     "transport": ("費用の合計", 12.8, 13.4, ("trainer.epochs=60",)),

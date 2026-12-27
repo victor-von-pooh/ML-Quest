@@ -121,6 +121,9 @@ def test_unclear_formula_has_no_example(formula: str) -> None:
     ("p.where(p > A[0].min(), 0) = 1", "where(p > min(A[0]), p, 0) = 1"),
     ("np.einsum('ij,j->i', A, p) = 1", "einsum('ij,j->i', A, p) = 1"),
     ("p[end] = 1", "p[-1] = 1"),
+    ("np.ceil(p) = 1", "ceil(p) = 1"),
+    ("cumprod(p, 0) = 1", "cumprod(p, dim=0) = 1"),
+    ("A = ones((3, 3))", "A = ones(3, 3)"),
 ])
 def test_example_keeps_meaning(formula: str, fixed: str) -> None:
     """
@@ -177,6 +180,7 @@ def test_ways_are_only_for_missing_functions() -> None:
     ("cot", 0.4, math.cos(0.4) / math.sin(0.4)), ("erf", 0.7, math.erf(0.7)),
     ("gelu", -0.7, -0.35 * (1 + math.erf(-0.7 / math.sqrt(2)))),
     ("elu", -0.7, math.exp(-0.7) - 1), ("elu", 0.7, 0.7),
+    ("mod", 5.3, 5.3 % 2), ("mod", -0.5, -0.5 % 2),
 ])
 def test_ways_give_same_values(name: str, x: float, value: float) -> None:
     """

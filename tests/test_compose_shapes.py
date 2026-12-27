@@ -43,9 +43,9 @@ v: 求める 3
 
 # 引数と同じ形の値を返す関数と, 1 つの数を返す関数
 PLAIN = ("abs", "exp", "sin", "cos", "tan", "sinh", "cosh", "tanh",
-         "sigmoid", "relu", "softplus", "softmax", "sign", "round", "real",
-         "conj", "angle", "sort", "fft", "ifft", "fft2", "ifft2", "roll",
-         "stop", "noise", "sqrt", "log")
+         "sigmoid", "relu", "softplus", "softmax", "sign", "round", "floor",
+         "ceil", "real", "conj", "angle", "sort", "fft", "ifft", "fft2",
+         "ifft2", "roll", "stop", "noise", "sqrt", "log")
 PAIRS = ("atan2", "complex", "polar")
 WHOLE = ("mean", "sum", "prod", "max", "min", "var", "std", "norm",
          "logsumexp", "count")
@@ -75,7 +75,8 @@ FORMULAS = [
     "reshape(a, 2, 6)", "reshape(a, 2, -1)", "reshape(a, -1)",
     "cat(a, b)", "cat(a, b, dim=1)", "cat(a, 縦長, dim=0)",
     "stack(a, b)", "stack(a, b, dim=1)", "stack(a, b, dim=-1)",
-    "stack(v[0], 2, 3)", "zeros(2, 3)", "arange(数 + 2)", "arange(6) / 5",
+    "stack(v[0], 2, 3)", "zeros(2, 3)", "ones(数, 3)", "arange(数 + 2)",
+    "arange(6) / 5",
     "linspace(0, 1, 9)", "one_hot(番号, 数)", "argsort(a, dim=0)",
     "log_softmax(a, dim=1)", "cdf(a)", "int(a)",
     # 行列
@@ -96,7 +97,7 @@ FORMULAS = [
     "resample(正方, a[:, 0:2])",
     # 確率と乱数
     "logp(見込み, 正しい番号)", "kl(a, b, a[:, 0] > 0)", "pick(a)",
-    "uniform_noise(a)", "cumsum(a, dim=0)"
+    "uniform_noise(a)", "cumsum(a, dim=0)", "cumprod(a)", "cumprod(a, dim=0)"
 ]
 
 

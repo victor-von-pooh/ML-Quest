@@ -173,7 +173,7 @@ FUNCTION_WAYS: dict[str, str] = {
     "conv1d": "conv(x, w)", "conv2d": "conv(x, w)",
     "flatten": "reshape(x, -1)", "diagonal": "einsum('ii->i', A)",
     "outer": "einsum('i,j->ij', a, b)", "cdist": "dist(a, b)",
-    "ones": "1 + zeros(3, 2)", "eigvalsh": "eigh(A)[0]",
+    "eigvalsh": "eigh(A)[0]", "mod": "x % y",
     "rand_like": "uniform_noise(x)", "randn_like": "noise(x)",
     **dict.fromkeys(("segment_sum", "scatter_add", "scatter_sum",
                      "index_add"), "sum_at(v, 番号, 番号の数)"),
@@ -185,10 +185,9 @@ FUNCTION_WAYS: dict[str, str] = {
     "erf": "2 * cdf(x * sqrt(2)) - 1", "gelu": "x * cdf(x)",
     "elu": "max(x, exp(min(x, 0)) - 1)",
     **dict.fromkeys((
-        "ceil", "convolve", "cumprod", "eig", "eigvals", "floor", "gamma",
-        "gather", "grad", "hstack", "interp", "interpolate", "kron", "lgamma",
-        "mape", "median", "mod", "pad", "pinv", "quantile", "sec", "topk",
-        "tril", "triu", "vstack"
+        "convolve", "eig", "eigvals", "gamma", "gather", "grad", "hstack",
+        "interp", "interpolate", "kron", "lgamma", "mape", "median", "pad",
+        "pinv", "quantile", "sec", "topk", "tril", "triu", "vstack"
     ), "")
 }
 
