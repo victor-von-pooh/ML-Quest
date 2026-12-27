@@ -1115,7 +1115,8 @@ def current_problem(
     current: Any = ("column", "planned"), source: Any = "data/data.csv"
 ) -> dict[str, Any]:
     """
-    今のやり方をデータの上の決まりで答えた, 列を予測する問題の設定を作る関数
+    今のやり方をデータの上の決まりで答え, 損得は答えていない, 列を予測する
+    問題の設定を作る関数
 
     Parameters
     ----------
@@ -1139,8 +1140,7 @@ def current_problem(
         ("ml.parts.0.baseline", "計画の値"), *changes,
     ):
         set_value(problem, key, value)
-    set_value(problem, "action.decision",
-              {"type": "quantity", "under_cost": 3, "over_cost": 1})
+    set_value(problem, "action.decision", {"type": "none"})
     if current is not None:
         field = "column" if current[0] == "column" else "periods"
         set_value(problem, "action.current",

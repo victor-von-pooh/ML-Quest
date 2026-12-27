@@ -29,11 +29,15 @@ from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
 from ml_quest.questions import PART
+from ml_quest.skeleton import answers_payoff, uncountable_reason
 from ml_quest.verdict import (
     DECISION_EVALUATIONS,
     MISSING_EVALUATION,
     NOT_RECORDED,
     SILENT_ADVICE,
+    SILENT_COUNT_ADVICE,
+    SILENT_UNCOUNTED,
+    UNCOUNTABLE_EVALUATION,
     UNREADABLE,
     UNTESTED_EVALUATION,
     VERDICT_EVALUATIONS,
@@ -729,14 +733,15 @@ def note_silent_current(
     names: Optional[set[str]] = None
 ) -> list[Evaluation]:
     """
-    今のやり方を答えたのに, 比べたかどうかを何も残していない実験の評価に,
-    今のやり方と比べなかったことの評価を足す関数
+    今のやり方や損得を答えたのに, 比べたか, 数えたかを何も残していない実験の
+    評価に, 比べなかったことと, 損得で数えなかったことの評価を足す関数
 
-    前の学習のスクリプトは, 今のやり方の値をどの行にも合わせられないと,
-    train.log に書くだけで評価には何も残さない. そのまま判定すると, 常に
-    同じ値を返すモデルに勝っただけで「比べる相手を上回りました」になる.
-    ML-Dashboard の実験の画面も評価を自分で読んで verdict_of に渡すので,
-    先にこの関数を通す (read_verdict と判定が食い違わないように)
+    前の学習のスクリプトは, 今のやり方の値をどの行にも合わせられないときと,
+    損得で数えられないときに, train.log に書くだけで評価には何も残さない.
+    そのまま判定すると, 常に同じ値を返すモデルに指標で勝っただけで
+    「比べる相手を上回りました」になる. ML-Dashboard の実験の画面も評価を
+    自分で読んで verdict_of に渡すので, 先にこの関数を通す (read_verdict と
+    判定が食い違わないように)
 
     Parameters
     ----------
@@ -755,7 +760,38 @@ def note_silent_current(
         比べられる問題 (answers_current) で, 判定に使う分割の表に今の
         やり方の行が無く, 今のやり方との差の表 (baseline_<分割>) も
         比べなかったことの評価も, できていない評価の記録も無ければ, 比べ
-        なかったことの評価を足した並び. 他は evaluations のまま
+        なかったことの評価を足した並び. 損得で数えなかったことの評価
+        (silent_payoff) も足す. 他は evaluations のまま
+    """
+    payoff = silent_payoff(evaluations, problem)
+    noted = [*silent_current(evaluations, problem, names),
+             *([] if payoff is None else [payoff])]
+
+    return noted
+
+
+def silent_current(
+    evaluations: list[Evaluation], problem: Optional[dict],
+    names: Optional[set[str]]
+) -> list[Evaluation]:
+    """
+    今のやり方と比べたかどうかを何も残していない実験の評価に, 比べなかった
+    ことの評価を足す関数
+
+    Parameters
+    ----------
+    evaluations: list[Evaluation]
+        実験の評価
+    problem: Optional[dict]
+        実験にコピーした問題の設定 (無ければ None)
+    names: Optional[set[str]]
+        実験の評価のファイルの名前 (note_silent_current と同じ)
+
+    Returns
+    ----------
+    noted: list[Evaluation]
+        比べなかったことの評価を足した並び (note_silent_current に書いた条件
+        のとき). 他は evaluations のまま
     """
     # 評価だけで分かることを先に見る (問題の受け渡しを作るのは, 今の
     # やり方の行も記録も無いときだけ)
@@ -778,6 +814,57 @@ def note_silent_current(
         name=UNTESTED_EVALUATION, split=split, kind="table", rows=[row],
         total_rows=1, columns=list(row)
     )]
+
+    return noted
+
+
+def silent_payoff(
+    evaluations: list[Evaluation], problem: Optional[dict]
+) -> Optional[Evaluation]:
+    """
+    損得を答えたのに損の差の表が無い実験で, 損得で数えていないことの評価を
+    作る関数
+
+    Parameters
+    ----------
+    evaluations: list[Evaluation]
+        実験の評価
+    problem: Optional[dict]
+        実験にコピーした問題の設定 (無ければ None)
+
+    Returns
+    ----------
+    noted: Optional[Evaluation]
+        今の学習のスクリプトなら数える課題 (answers_payoff) は, 数えたか分から
+        ないという理由と次にすることの表 (decision_<分割>). 数える仕組みが
+        まだ無い課題 (uncountable_reason) は, その理由の表
+        (decision_uncountable). 損の差の表がある, 損得を答えていない, 判定の表
+        が無い, 損得で数える評価の途中でエラーが出た (できていない評価の
+        記録がある) のどれかなら None
+    """
+    # 評価だけで分かることを先に見る (問題の受け渡しを作るのは, 損の差の表が
+    # 無いときだけ)
+    by_name = {evaluation.name: evaluation for evaluation in evaluations}
+    tables = judged_tables(by_name)
+    if tables is None or problem is None or tables[2] is not None:
+        return None
+    split, name = tables[0], UNCOUNTABLE_EVALUATION
+    try:
+        reason = uncountable_reason(problem)
+        silent = MISSING_EVALUATION not in by_name and answers_payoff(problem)
+    except PROBLEM_ERRORS:
+        return None
+    if reason is not None:
+        row = {"reason": reason}
+    elif silent:
+        # 学習のスクリプトの save_uncounted が書く評価と同じ形
+        name = next(name for name, part in DECISION_EVALUATIONS
+                    if part == split)
+        row = {"reason": SILENT_UNCOUNTED, "next": SILENT_COUNT_ADVICE}
+    else:
+        return None
+    noted = Evaluation(name=name, split=split, kind="table", rows=[row],
+                       total_rows=1, columns=list(row))
 
     return noted
 

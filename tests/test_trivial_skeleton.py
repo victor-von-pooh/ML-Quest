@@ -868,12 +868,26 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     assert "action.current" in untested["rows"][0]["reason"]
     assert untested["rows"][0]["reason"].endswith("、action.current)。")
     text = read_verdict(run).text
-    assert text is not None and text.endswith(
+    assert text is not None and (
         "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
         "比べています。問題の設定で答えた比べる相手「"
         f"{untested['rows'][0]['name']}」とは比べていません。その相手とも"
         "比べるには、「今のやり方をデータでどう書きますか」に答えて学習し"
         "直してください。"
+    ) in text
+
+    # 引き止めの損得は数を予測する課題では使えず, 直すところとして残した
+    # まま書き出しているので, 損得で数えていないことも判定の文に足す
+    uncounted = json.loads((run / "evaluations" / "decision_valid.json")
+                           .read_text(encoding="utf-8"))
+    assert [list(item) for item in uncounted["rows"]] == [
+        ["rows", "reason", "next"]
+    ]
+    assert text.endswith(
+        "問題の設定で答えた損得では数えていません。損得と制約の答えに直す"
+        "ところを残したまま、学習のプロジェクトを書き出しています。答えを"
+        "直して学習のプロジェクトを書き出し直してから、学習し直してくださ"
+        "い。損得で数えるまでは、比べる相手より良いとは言えません。"
     )
 
 

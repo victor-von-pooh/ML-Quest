@@ -407,9 +407,9 @@ def test_payoff_duplicate_and_no_data(tmp_path: Path) -> None:
 
 def test_payoff_no_rows(tmp_path: Path) -> None:
     """
-    損得の列が全ての行で欠損なら, 損の差の表を書かず, 理由を train.log に
-    書いて, 判定は指標のままにすることを確かめる関数 (PyTorch と段階の
-    ライブラリが無ければ飛ばす)
+    損得の列が全ての行で欠損なら, 損得で数えていない理由と次にすることを
+    表と train.log に書き, 判定でも伝えることを確かめる関数 (PyTorch と
+    段階のライブラリが無ければ飛ばす)
 
     Parameters
     ----------
@@ -427,7 +427,17 @@ def test_payoff_no_rows(tmp_path: Path) -> None:
         "false_alarm_cost": 2000,
     }, "missing")
     run = train_project(problem, tmp_path / "project", 0.25, SHORT)
-    assert not (run / "evaluations" / "decision_test.json").exists()
+    [row] = json.loads((run / "evaluations" / "decision_test.json")
+                       .read_text(encoding="utf-8"))["rows"]
+    assert row["reason"] == (
+        "テスト用のどの行でも、損得の列に使える値が入っていません。"
+    )
+    assert row["next"].startswith(
+        "元のデータの「save_value」に 0 以上の数を入れて、"
+    )
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "test: 損得の値が分かる行が無いので, 損の差の表は書きません" in log
-    assert read_verdict(run).measure == "metric"
+    assert ("test: 問題の設定で答えた損得では数えていません: "
+            f"{row['reason']}{row['next']}") in log
+    verdict = read_verdict(run)
+    assert verdict.measure == "metric" and verdict.level != "good"
+    assert row["reason"] + row["next"] in verdict.text

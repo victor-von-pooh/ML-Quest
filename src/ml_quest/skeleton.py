@@ -46,7 +46,7 @@ from ml_quest.group_skeleton import (
 )
 from ml_quest.handoff import (
     ARRAY_KIND, ARRAY_MONITOR_NOTE, BASED_METHODS, COLUMN_QUANTILES,
-    LOSS_MONITORED, build_stages, describe,
+    LOSS_MONITORED, build_stages, decision_of, describe,
     export_stages, is_column_distribution, is_own, target_count
 )
 from ml_quest.bridge import origin_of, recipe_features, recipe_from
@@ -73,8 +73,8 @@ from ml_quest.parts import (
     require_single
 )
 from ml_quest.problem import (
-    active_value, applies, content_kind_of, data_location, get_value,
-    questions, set_value, skips_payoff, upgrade_problem
+    DECISION_FIELDS, active_value, applies, content_kind_of, data_location,
+    get_value, questions, set_value, skips_payoff, upgrade_problem
 )
 from ml_quest.rank_skeleton import (
     RANK_DATASET, RANK_LIBRARIES, rank_config, rank_name, rank_readme,
@@ -2340,6 +2340,32 @@ def positive_number(dataset: Dataset) -> Optional[int]:
     return number
 
 
+def class_reason(dataset: Dataset) -> tuple[str, str]:
+    """
+    当たりのクラスとほかの 1 つのクラスに分かれていないデータセットで, 損得
+    を数えられない理由を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    found: tuple[str, str]
+        理由と, 次にすること
+    """
+    names = "、".join(map(str, dataset.info.get("classes") or []))
+    found = (
+        f"行動が要るクラス ({POSITIVE_CLASS}) と、ほかの 1 つのクラスだけに"
+        f"分かれるデータセットではありません (クラス: {names})。",
+        "2 つのクラスになるようにデータセットを書き出し直してから、学習し直"
+        "してください。"
+    )
+
+    return found
+
+
 def bundle_decision(
     dataset: Dataset, decision: Optional[dict]
 ) -> Optional[dict]:
@@ -2597,8 +2623,7 @@ THRESHOLD_INCLUSIVE = $inclusive
 
 # 問題で決めた損得 (「振り分ける」は見逃しと空振りの損, 「対象を選ぶ」は
 # 価値, 効果, 費用). 損の差の表 (evaluations/decision_<分割>.json) を書く
-# のに使う.
-# 境目が決まらなければ None で, 損の差の表は書かない
+# のに使う. 境目が決まらなければ None で, 損の差の表は書かない
 DECISION_COSTS = $costs
 
 # 損の差の表の, いつも行動する相手といつも行動しない相手の名前と, 行の
@@ -2736,8 +2761,9 @@ def save_decision(
     行動は推論の段階と同じ境目 (THRESHOLD) で決める. 相手は, いつも行動
     する場合, いつも行動しない場合, 今のやり方 (比べられる場合. 今の
     やり方の値が分かる行だけで数える), 足した相手 (相手の確率から
-    同じ境目で行動を決める). 損得が数で決まらないか, 2
-    クラスで当たりのクラスがクラスに無いか, 行が無ければ書かない
+    同じ境目で行動を決める). 2 クラスで当たりのクラスがクラスに
+    無ければ, 数えられなかった理由だけの 1 行を書く (save_uncounted).
+    損得が数で決まらないか, 行が無ければ書かない
 
     Parameters
     ----------
@@ -2763,11 +2789,12 @@ def save_decision(
     None
     """
     # 損得と境目が決まり, 当たりのクラスがクラスにある場合だけ
+    if DECISION_COSTS is None or THRESHOLD is None or y.shape[0] == 0:
+        return
     number = positive_number(dataset)
-    if (
-        DECISION_COSTS is None or THRESHOLD is None or number is None
-        or y.shape[0] == 0
-    ):
+    if number is None:
+        save_uncounted(experiment, split, int(y.shape[0]),
+                       *class_reason(dataset))
         return
     actual = y == number
     model = decision_losses(act_rows(probability[:, number]), actual)
@@ -2810,6 +2837,88 @@ def save_decision(
     )
 $baseline
 '''
+
+# 問題の設定で答えた損得で数えられなかった理由を書く関数 (分類の雛形と, 書き
+# 出すときに数えられないと分かった回帰の雛形で使う)
+UNCOUNTED_STEP = '''
+
+
+def save_uncounted(
+    experiment: Experiment, split: str, count: int, reason: str, advice: str
+) -> None:
+    """
+    問題の設定で答えた損得で数えられなかった理由を, 損の差の表
+    (evaluations/decision_<分割>.json) に理由だけの 1 行で書く関数
+
+    ML-Quest の判定が読み, 指標で比べただけの結果を「上回りました」と
+    言わず, 数えていないことと次にすることを判定の文に足す
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (evaluations/ と train.log に書く)
+    split: str
+        評価した分割 (test か valid)
+    count: int
+        分割の行の数
+    reason: str
+        数えられなかった理由
+    advice: str
+        数えられるようにするために, 次にすること
+
+    Returns
+    ----------
+    None
+    """
+    experiment.logger.info(
+        f"{split}: 問題の設定で答えた損得では数えていません: {reason}{advice}"
+    )
+    save_evaluation(
+        experiment, f"decision_{split}",
+        [{"rows": count, "reason": reason, "next": advice}], split,
+        description="問題の設定で答えた損得で数えられなかった理由です。"
+        "reason は理由、next は次にすることです。"
+    )
+'''
+
+# 書き出すときに数えられないと分かった理由の定数と, それを書く呼び出し
+UNCOUNTED_NOTE = '''
+
+# 問題の設定で答えた損得で数えられない理由と, 次にすること
+UNCOUNTED_REASON = $reason
+UNCOUNTED_NEXT = $advice
+'''
+UNCOUNTED_CALL = """
+    attempt(experiment, "問題の設定の損得で数えた差", save_uncounted,
+            experiment, split, int(y.shape[0]), UNCOUNTED_REASON,
+            UNCOUNTED_NEXT)"""
+
+# 損得と制約に直すところを残したまま書き出したときと, データを入れずに損得を
+# 列の名前で書いたときの, 損得で数えられない理由と次にすること
+DROPPED_UNCOUNTED = (
+    "損得と制約の答えに直すところを残したまま、学習のプロジェクトを書き出し"
+    "ています。",
+    "答えを直して学習のプロジェクトを書き出し直してから、学習し直してくださ"
+    "い。"
+)
+NO_DATA_UNCOUNTED = (
+    "損得を列の名前で書いていますが、学習のプロジェクトに元のデータが入って"
+    "いません。",
+    "問題の設定にデータを入れて学習のプロジェクトを書き出し直してから、学習"
+    "し直してください。"
+)
+
+# 学習の後の評価で損得を数える意思決定の型と, 損得を答えても数える仕組みが
+# まだ無い書き方の理由 (判定の文に出す)
+COUNTED_DECISIONS = ("quantity", "select", "triage")
+UNCOUNTABLE = {
+    "quantity": "「量を決める」の損得か今ある量を列の名前で書いた課題は、まだ損"
+    "得で数えられません。",
+    "uplift": "行動の効果を確率の差で書いた「対象を選ぶ」課題は、まだ損得で数え"
+    "られません。",
+    "content": "画像や文などの中身から学ぶ課題で、列の名前で書いた損得は、まだ"
+    "数えられません。",
+}
 
 # 損の差の表の 1 行を作る関数 (分類の雛形と, 量を決める型の回帰の雛形
 # で使う. 数え方 DECISION_UNIT はそれぞれの雛形が書く)
@@ -3159,9 +3268,7 @@ PAYOFF_COLUMNS = $columns
 PAYOFF_LIMITS = ("budget", "budget_cost", "capacity")
 
 
-def payoff_values(
-    dataset: Dataset, experiment: Experiment, split: str
-) -> Optional[pd.DataFrame]:
+def payoff_values(dataset: Dataset, split: str) -> pd.DataFrame:
     """
     分割の行ごとに, 損得を書いた列の値を元のデータの同じ行から読む関数
 
@@ -3169,46 +3276,82 @@ def payoff_values(
     ----------
     dataset: Dataset
         ML-EDA のデータセット
-    experiment: Experiment
-        実験 (数えない理由を train.log に書く)
     split: str
         分割の名前
 
     Returns
     ----------
-    values: Optional[pd.DataFrame]
-        分割の行の順の損得の列の値 (数にできない値は欠損). 損得の値が
-        決まらないデータセットなら None
+    values: pd.DataFrame
+        分割の行の順の損得の列の値 (数にできない値と, 0 埋めで足した行の値は
+        欠損)
 
     Raises
     ----------
     NotComparable
-        元のデータとデータセットが合わない場合
+        目的変数が問題の設定と違う場合, 行の集計でまとめる行の中で損得の値が
+        違う場合と, 元のデータとデータセットが合わない場合
     Exception
         元のデータが無いか, 読めない場合 (できていない評価として残す)
     """
-    # 表を整える手順があると, まとめた行と足した行の損得が決まらない
-    reason = None
     if dataset.target != TARGET:
-        reason = (f"データセットの目的変数 {dataset.target} が問題の "
-                  f"{TARGET} と違います")
-    elif shape_specs(dataset):
-        reason = ("レシピに表を整える手順 (行の集計か記録の無い日の 0 埋め) "
-                  "があり, まとめた行と足した行の損得の値が決まりません")
-    if reason:
-        experiment.logger.info(f"損得の列で損の差の表は書きません: {reason}")
-        return None
+        raise NotComparable(
+            f"データセットの目的変数 ({dataset.target}) が、問題の設定の目的"
+            f"変数 ({TARGET}) と違います。",
+            "目的変数を同じ列にしてデータセットを書き出し直してから、学習し"
+            "直してください。"
+        )
 
-    # 元のデータの損得の列 (数にする) から, 分割の行の値を読む. 読めない
-    # エラーは受け止めない (損得で数えられなかったのに, 指標だけで
-    # 「上回りました」と判定しないように, できていない評価として残すため)
+    # 元のデータを読む. 読めないエラーは受け止めない (損得で数えられなかった
+    # のに, 指標だけで「上回りました」と判定しないように, できていない評価と
+    # して残すため)
     data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
-    frame = data.frame.reset_index(drop=True)
+    source = data.frame.reset_index(drop=True)
+    for column in PAYOFF_COLUMNS:
+        if is_mixed(dataset, source, column):
+            raise NotComparable(
+                f"損得の列「{column}」が、行の集計で集計する列に入っておらず"
+                "、まとめる行の中で値が違います。",
+                f"集計する列に「{column}」を足してデータセットを書き出し直し"
+                "てから、学習し直してください。"
+            )
+
+    # 表を整える手順があれば, 整えた表の損得の列 (数にする) から, 分割の行の
+    # 値を読む. 0 埋めで足した行の損得は分からないので欠損にする
+    frame, shaped = shaped_frame(dataset, source)
     payoffs = frame[PAYOFF_COLUMNS].apply(pd.to_numeric, errors="coerce")
+    for column in PAYOFF_COLUMNS if shaped else []:
+        payoffs = blanked(
+            payoffs, filled_rows(dataset, source, frame, column), column
+        )
     rows = source_rows(dataset, data, frame)[split]
     values = payoffs.iloc[rows].reset_index(drop=True)
 
     return values
+
+
+def usable_columns() -> str:
+    """
+    どの列に, どの範囲の数を入れれば損得で数えられるかの文を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    text: str
+        「<列>」に 0 以上の数 (防げる割合の列は 0 から 1 の数) を「、」で
+        つないだ文
+    """
+    text = "、".join(
+        f"「{column}」に {'0 から 1 の数' if share else '0 以上の数'}"
+        for column, share in (
+            (column, column == DECISION.get("effect"))
+            for column in PAYOFF_COLUMNS
+        )
+    )
+
+    return text
 
 
 def payoff_losses(
@@ -3258,8 +3401,8 @@ def save_column_decision(
     数えるのは, 損得の値が元のデータから分かり, 推論の段階が決める行
     (amounts_of で欠けていない行) だけ. 相手は, いつも行動する場合,
     いつも行動しない場合と, 今のやり方 (比べられる場合. 数えた行のうち今の
-    やり方の値が分かる行だけ). 元のデータとデータセットが合わなければ, 判定
-    できない理由だけの 1 行を書く
+    やり方の値が分かる行だけ). 数えられる行が無いか, 損得の値が決まらなければ,
+    数えられなかった理由だけの 1 行を書く (save_uncounted)
 
     Parameters
     ----------
@@ -3281,22 +3424,17 @@ def save_column_decision(
     ----------
     None
     """
-    # 2 クラスで当たりのクラスがクラスにあり, 損得の列の値が読める場合だけ
+    # 2 クラスで当たりのクラスがクラスにあり, 損得の列の値が決まる場合だけ
+    count = int(y.shape[0])
+    if count == 0:
+        return
     number = positive_number(dataset)
-    if number is None or y.shape[0] == 0:
-        return
     try:
-        found = payoff_values(dataset, experiment, split)
+        if number is None:
+            raise NotComparable(*class_reason(dataset))
+        found = payoff_values(dataset, split)
     except NotComparable as error:
-        reason = "".join(error.args)
-        experiment.logger.info(f"損得の列で損の差の表は書きません: {reason}")
-        save_evaluation(
-            experiment, f"decision_{split}",
-            [{"rows": int(y.shape[0]), "reason": reason}], split,
-            description="問題の設定で決めた損得で判定できなかった理由です。"
-        )
-        return
-    if found is None:
+        save_uncounted(experiment, split, count, *error.args)
         return
 
     # 推論の段階が決める行 (損得が欠けておらず, 範囲の中の行)
@@ -3309,8 +3447,11 @@ def save_column_decision(
     _, missing = amounts_of(part, decision)
     usable = ~missing
     if not usable.any():
-        experiment.logger.info(
-            f"{split}: 損得の値が分かる行が無いので, 損の差の表は書きません"
+        save_uncounted(
+            experiment, split, count,
+            f"{TRIVIAL_SPLITS[split]}のどの行でも、損得の列に使える値が入って"
+            "いません。",
+            f"元のデータの{usable_columns()}を入れて、{REWRITE}"
         )
         return
     part = part[usable].reset_index(drop=True)
@@ -5135,6 +5276,71 @@ def payoff_columns(decision: Optional[dict]) -> Optional[list[str]]:
     return columns
 
 
+def uncountable_reason(problem: dict) -> Optional[str]:
+    """
+    問題の設定で答えた損得で数える仕組みが, 学習のスクリプトにまだ無い
+    課題なら, その理由を返す関数
+
+    答えやデータを直しても数えられないので, 判定の色は変えず, 損得で数えて
+    いないことだけを判定の文で伝える (直し方を伝えられる理由は, 学習の
+    スクリプトが save_uncounted で書く)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    reason: Optional[str]
+        理由の文. 損得を答えていないか, 損得で数えられる課題なら None
+    """
+    # 損得を答えた列の予測だけ (値段と発注の判断は, 自分の雛形で数える)
+    problem = upgrade_problem(problem)
+    decision = decision_of(problem) or {}
+    kind = decision.get("type")
+    if kind not in COUNTED_DECISIONS or skeleton_type(problem) != "column":
+        return None
+
+    # 行ごとに損得が変わる書き方と, 効果の書き方
+    named = any(isinstance(decision.get(name), str)
+                for name in DECISION_FIELDS[kind])
+    reason = None
+    if kind == "quantity" and named:
+        reason = UNCOUNTABLE["quantity"]
+    elif decision.get("effect_kind") == "uplift":
+        reason = UNCOUNTABLE["uplift"]
+    elif named and content_kind_of(problem):
+        reason = UNCOUNTABLE["content"]
+
+    return reason
+
+
+def answers_payoff(problem: dict) -> bool:
+    """
+    学習のスクリプトが, 問題の設定で答えた損得で数える課題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    counted: bool
+        損得の表か, 数えられなかった理由のどちらかを必ず残す課題か
+    """
+    problem = upgrade_problem(problem)
+    decision = decision_of(problem) or {}
+    counted = (
+        decision.get("type") in COUNTED_DECISIONS
+        and skeleton_type(problem) == "column"
+        and uncountable_reason(problem) is None
+    )
+
+    return counted
+
+
 def always_names(problem: dict) -> tuple[str, str]:
     """
     損の差の表の, いつも行動する相手といつも行動しない相手の名前を返す
@@ -5409,6 +5615,17 @@ def training_script(
                else None)
     reads = "compare_baseline" in compare or payoffs is not None
 
+    # 損得を答えたのに, 書き出すときに数えられないと分かれば, 理由を書く
+    uncounted = None
+    if answers_payoff(problem):
+        if dropped:
+            uncounted = DROPPED_UNCOUNTED
+        elif data_file is None and payoff_columns(inference["decision"]):
+            uncounted = NO_DATA_UNCOUNTED
+    note = Template(UNCOUNTED_NOTE).substitute(
+        reason=literal(uncounted[0]), advice=literal(uncounted[1])
+    ) if uncounted is not None else ""
+
     # 頭 (分類と, 比べるときと損得の列を読むときだけ pandas と元のデータの
     # 読み込み. 量の損の差の表は numpy と ML-Inference の量の決め方, 損得の列の
     # 損の差の表は ML-Inference の行動と損得の決め方)
@@ -5475,8 +5692,10 @@ def training_script(
             costs=literal(decision_costs(inference["decision"])),
             always=literal(always_names(problem)),
             unit=literal(decision_unit(problem)),
-            column_decision=PAYOFF_CALL if payoffs is not None else ""
-        ) + DECISION_ROW
+            column_decision=PAYOFF_CALL if payoffs is not None else (
+                f"{UNCOUNTED_CALL[1:]}\n" if note else ""
+            )
+        ) + UNCOUNTED_STEP + note + DECISION_ROW
         if payoffs is not None:
             # 行のそろえは, 今のやり方と比べる部分が無ければ足す
             if not (reason is None and data_file is not None):
@@ -5510,8 +5729,10 @@ def training_script(
             test_label=spaced_name(label), baseline=baseline, reported=call,
             no_test=no_test, quantity=Template(QUANTITY_CALL).substitute(
                 distribution=literal(distribution)
-            ) if quantity is not None else ""
+            ) if quantity is not None else UNCOUNTED_CALL if note else ""
         )
+        if note:
+            body += UNCOUNTED_STEP + note
         if quantity is not None:
             body += DECISION_ROW + Template(QUANTITY_STEP).substitute(
                 costs=literal(quantity), unit=literal(decision_unit(problem))
