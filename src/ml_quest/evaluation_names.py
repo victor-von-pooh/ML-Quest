@@ -315,6 +315,12 @@ EVALUATION_COLUMN_NAMES = {
 # なる. 学習の途中の曲線と検証用の MAE は, 目印があってもデータセットの単位
 ORIGINAL_UNIT = "元の単位"
 
+# value_unit の列の, もう 1 つの値. 目的変数に, 前の値に戻せない手順 (条件で
+# 列を作る, ラベルエンコード, 後から登録した手順) をかけた列は, その手順の後の
+# 値で数えたことの目印. 後にかけた対数などは戻してあるが, 元の値ではないので,
+# 元のデータの値や, 他の単位の値とは比べられない
+REBUILT_UNIT = "前処理で作り直した値の単位"
+
 # value_unit の列が無い表の値の単位. データセットを書き出したときの単位のまま
 # なので, 目的変数を対数などで変えていれば, ORIGINAL_UNIT の値とは比べられない
 EXPORTED_UNIT = "書き出したときの単位"
@@ -361,11 +367,13 @@ def target_error_unit(rows: list[dict[str, Any]]) -> str:
     Returns
     ----------
     unit: str
-        value_unit の列の値 (今の雛形は ORIGINAL_UNIT). 列が無い表は
-        EXPORTED_UNIT
+        value_unit の列の値 (今の雛形は ORIGINAL_UNIT か REBUILT_UNIT. 正解の
+        列で違えば REBUILT_UNIT). 列が無い表は EXPORTED_UNIT
     """
-    unit = next((row["value_unit"] for row in rows if row.get("value_unit")),
-                EXPORTED_UNIT)
+    units = [row["value_unit"] for row in rows if row.get("value_unit")]
+    unit = REBUILT_UNIT if REBUILT_UNIT in units else next(
+        iter(units), EXPORTED_UNIT
+    )
 
     return unit
 

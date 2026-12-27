@@ -440,15 +440,21 @@ def test_evaluation_kind():
 def test_target_error_unit():
     """
     列ごとのずれの表の値の単位は, 目印の列から読む. 列の無い表は, データ
-    セットを書き出したときの単位
+    セットを書き出したときの単位. 作り直した値の列が 1 つでもあれば, 表の
+    全体を元の単位とは言わない
     """
-    from ml_quest import EXPORTED_UNIT, ORIGINAL_UNIT, target_error_unit
+    from ml_quest import (
+        EXPORTED_UNIT, ORIGINAL_UNIT, REBUILT_UNIT, target_error_unit
+    )
 
     row = {"column": "amount", "mae": 1.0, "trivial_mae": 2.0, "rows": 3}
     marked = {**row, "value_unit": ORIGINAL_UNIT}
     assert target_error_unit([marked]) == ORIGINAL_UNIT
     assert target_error_unit([row]) == EXPORTED_UNIT != ORIGINAL_UNIT
     assert target_error_unit([]) == EXPORTED_UNIT
+    rebuilt = {**row, "column": "count", "value_unit": REBUILT_UNIT}
+    assert target_error_unit([marked, rebuilt]) == REBUILT_UNIT
+    assert len({ORIGINAL_UNIT, REBUILT_UNIT, EXPORTED_UNIT}) == 3
 
 
 def test_compared_column_names():
