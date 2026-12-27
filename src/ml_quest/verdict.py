@@ -14,6 +14,7 @@ total_rows を持つもの (Evaluation か同じ属性のもの) で渡す
 
 import json
 import math
+from bisect import bisect_left, bisect_right
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Optional, Protocol, Sequence
 
@@ -272,12 +273,29 @@ HARDEST_NOTE = "比べた相手のうち、最も手強い相手と比べた結�
 
 # 損の差の表で, どの行でもモデルと損得が同じ相手があるときに, モデルの損得の
 # 文の後に足す文. {names} には同じだった相手の名前を「と、」でつないで入れる.
+# SAME_PART_LINE は, その相手とは一部の行 ({count}) でしか比べていないとき.
 # 残りの相手を全て上回ったときは, 上回った相手 ({beaten}) を前に並べる (判定
-# が黄になる理由の, 同じだった相手で文を終えるため). REST_NOTE は, 残りの相手
-# が 2 つ以上のときに HARDEST_NOTE の代わりに足す文
+# が黄になる理由の, 同じだった相手か比べられない相手で文を終えるため).
+# BEATEN_PART は, 上回った相手と比べた行の数がモデルの損得を数えた行の数と
+# 違うときの {beaten}. REST_NOTE は, 残りの相手が 2 つ以上のときに
+# HARDEST_NOTE の代わりに足す文
 SAME_LINE = "{names}とは、どの{unit}でも{noun}が同じです。"
-BEATEN_LINE = "{beaten}よりは{noun}が{side}なりますが、"
+SAME_PART_LINE = "{names}とは、比べられた {count}では{noun}が同じです。"
+BEATEN_LINE = "{beaten}より{topic}{noun}が{side}なりますが、"
+BEATEN_PART = "{count}では、{names}"
 REST_NOTE = "残りの相手のうち、最も手強い相手と比べた結果です。"
+
+# 損の差の表に判定できない相手があるときに, 文の終わりに足す文. 言わないと,
+# 残りの相手に勝っただけで, その相手にも勝ったと読める. 1 つ目は行が少なく
+# 差の値ごとの数も無い相手, 2 つ目は他の理由の相手, 3 つ目は両方の損得
+UNDECIDED_FEW = (
+    "{rival}とは、{count}しか比べられず、{unit}ごとの差の記録も無いので、差が"
+    "偶然かどうかを決められません。"
+)
+UNDECIDED_LINE = "{rival}とは比べられません。{reason}"
+UNDECIDED_VALUES = (
+    "この {count}の{noun}は、モデルが {value}、{rival}が {trivial} です。"
+)
 
 # 判定の表で, 常に同じ値を返す相手でない相手とも比べたときに,
 # HARDEST_NOTE の代わりに足す文. {name} には色を決めた相手の呼び方を
@@ -436,24 +454,27 @@ TOO_LARGE = "判定に使う数が大きすぎます。"
 # 割合の丸めで誤った判定になるため)
 MAX_ROWS = 10 ** 9
 
-# 損の差の表を並べ替え検定で判定できない理由 (値ごとの数が無い表と, 和の
-# 種類が多すぎる表で, 行が MIN_METRIC_ROWS 未満のとき)
+# 損の差の表を並べ替え検定で判定できない理由 (値ごとの数が無い表で, 行が
+# MIN_METRIC_ROWS 未満のとき)
 NO_DIFF_COUNTS = (
     "行が少なく、損の差の値ごとの数を記録していないので判定できません。"
 )
-TOO_MANY_SUMS = (
-    "行が少なく、損の差の値の種類が多すぎるので判定できません。"
-)
 
 # 並べ替え検定でたたみ込む和の種類の上限と, たたみ込み全体で足す項の数の
-# 上限 (超えれば和の種類が多すぎるとみなし, 正規分布の近似にする. 判定は
-# 進捗の GET のたびに求め直すので, 1 回を 1 秒ほどに収めるため)
+# 上限 (超えれば和の種類が多すぎるとみなし, 差のある行が MIN_METRIC_ROWS 未満
+# なら行を半分ずつに分けて数え, 以上なら正規分布の近似にする. 判定は進捗の
+# GET のたびに求め直すので, 1 回を 1 秒ほどに収めるため)
 MAX_SUMS = 100_000
 MAX_FLIP_TERMS = 2_000_000
 
 # 差の値を丸める小数の桁と, 二項分布の項を打ち切る先頭の項との比
 DIFF_DIGITS = 9
 FLIP_CUTOFF = 1e-20
+
+# 相手の手強さを, 求めた片側の確率のまま並べる下限. 小さい確率は項の打ち切り
+# と丸めで 0 になり, どの相手も同じ手強さになるので, 対数で近似する
+# (far_log)
+RELIABLE_TAIL = 1e-12
 
 # 損の差の表の向きごとの, 損得の名前と, 良い向きと悪い向きの言い方
 # (「なります」の前に置く形)
@@ -3045,9 +3066,16 @@ def sign_flip_tails(
     Returns
     ----------
     tails: Optional[tuple[float, float]]
-        実際の和以下の確率と実際の和以上の確率. 和の種類が MAX_SUMS を
-        超えるか, たたみ込み全体で足す項が MAX_FLIP_TERMS を超えれば None
+        実際の和以下の確率と実際の和以上の確率. 差のある行が
+        MIN_METRIC_ROWS 以上で, 和の種類が MAX_SUMS を超えるか, たたみ込み
+        全体で足す項が MAX_FLIP_TERMS を超えれば None
     """
+    # 行が少なく差の値がばらばらなら, 行を半分ずつに分けて数える
+    moved = [count for value, count in counts if value != 0.0]
+    if (sum(moved) < MIN_METRIC_ROWS
+            and math.prod(count + 1 for count in moved) > MAX_SUMS):
+        return halved_tails(counts)
+
     # 値の順に, 値ごとの和の分布をたたみ込む (差が 0 の行は和を変えない)
     sums: dict[float, float] = {0.0: 1.0}
     work = 0
@@ -3077,6 +3105,50 @@ def sign_flip_tails(
         chance for total, chance in sums.items() if total >= observed - margin
     )
     tails = (min(1.0, below), min(1.0, above))
+
+    return tails
+
+
+def halved_tails(counts: list[tuple[float, int]]) -> tuple[float, float]:
+    """
+    sign_flip_tails と同じ確率を, 行を半分ずつに分けて数える関数
+
+    符号の入れ替え方は 29 行で 2 の 29 乗通りあるが, 半分ずつの和 (2 の 15 乗
+    通りまで) を並べておき, 片方の和ごとに合わせて実際の和以下になる数を数え
+    れば, 全ての入れ替え方を数えたのと同じになる
+
+    Parameters
+    ----------
+    counts: list[tuple[float, int]]
+        差の値と行の数の組 (差が 0 でない行は MIN_METRIC_ROWS 未満)
+
+    Returns
+    ----------
+    tails: tuple[float, float]
+        実際の和以下の確率と実際の和以上の確率
+    """
+    # 半分ずつの行の, 符号を入れ替えた全ての和
+    values = [value for value, count in counts if value != 0.0
+              for _ in range(count)]
+    halves: list[list[float]] = []
+    for part in (values[::2], values[1::2]):
+        sums = [0.0]
+        for value in part:
+            sums = [total + value for total in sums] + [
+                total - value for total in sums
+            ]
+        halves.append(sorted(sums))
+    first, second = halves
+
+    # 実際の和の両側 (浮動小数の丸めで実際の和を落とさない幅を許す)
+    observed = sum(values)
+    margin = 1e-9 * sum(abs(value) for value in values)
+    below = sum(bisect_right(second, observed + margin - total)
+                for total in first)
+    above = sum(len(second) - bisect_left(second, observed - margin - total)
+                for total in first)
+    ways = len(first) * len(second)
+    tails = (below / ways, above / ways)
 
     return tails
 
@@ -3147,8 +3219,8 @@ def decision_tails(
     result: tuple[Optional[tuple[float, float, bool]], Optional[str]]
         (良い向きの片側の確率, 悪い向きの片側の確率, 実際の差が良い向きか
         (差が 0 も含む)) と, 判定できない理由. 値ごとの数があれば並べ替え
-        検定. 無いか和の種類が多すぎれば, MIN_METRIC_ROWS 行以上なら差の
-        平均の正規分布の近似, 未満なら判定できない
+        検定. 数が無いか和の種類が多すぎれば差の平均の正規分布の近似で, 数が
+        無く MIN_METRIC_ROWS 行未満なら判定できない
     """
     good, counts = diff_counts_of(row, rows)
     diff_mean = finite_of(row, "diff_mean")
@@ -3171,8 +3243,7 @@ def decision_tails(
 
     # 無いか和の種類が多すぎれば, 行が多いときだけ正規分布の近似
     if rows < MIN_METRIC_ROWS:
-        reason = NO_DIFF_COUNTS if counts is None else TOO_MANY_SUMS
-        return None, reason
+        return None, NO_DIFF_COUNTS
     if diff_mean is None or diff_sd is None:
         return None, BAD_SHAPE
     upper, lower = normal_tails(sign * diff_mean, diff_sd, rows)
@@ -3227,10 +3298,77 @@ def is_same_row(row: dict[str, Any]) -> bool:
     return same
 
 
+def rivals_by_count(
+    rows: list[dict[str, Any]]
+) -> list[tuple[int, str]]:
+    """
+    損の差の表の行の相手を, 比べた行の数ごとにまとめる関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        損の差の表の行 (判定できたもの)
+
+    Returns
+    ----------
+    groups: list[tuple[int, str]]
+        行の数と, 「と、」でつないだ相手の名前の組 (行の数の多い順)
+    """
+    names: dict[int, list[str]] = {}
+    for row in rows:
+        names.setdefault(count_of(row, "rows") or 0, []).append(
+            rival_name(row)
+        )
+    groups = [(count, particle_ready("と、".join(names[count])))
+              for count in sorted(names, reverse=True)]
+
+    return groups
+
+
+def beaten_text(
+    beaten: list[dict[str, Any]], rows: int, total: int, unit: str,
+    words: tuple[str, str]
+) -> str:
+    """
+    上回った相手を並べる文の前半を作る関数
+
+    Parameters
+    ----------
+    beaten: list[dict[str, Any]]
+        上回った相手の行 (1 つ以上)
+    rows: int
+        文の始めに書いた, モデルの損得を数えた行の数
+    total: int
+        表の中で最も多く数えた行の数
+    unit: str
+        数え方
+    words: tuple[str, str]
+        損か得の言葉と, 良い向きの言葉
+
+    Returns
+    ----------
+    text: str
+        BEATEN_LINE. 相手と比べた行の数が rows と違えば, 数ごとに BEATEN_PART
+        で書く
+    """
+    noun, side = words
+    groups = rivals_by_count(beaten)
+    if [count for count, _ in groups] == [rows]:
+        return BEATEN_LINE.format(beaten=groups[0][1], topic="は", noun=noun,
+                                  side=side)
+    parts = [BEATEN_PART.format(
+        count=f"{'' if count >= total else '比べられた '}{count:,} {unit}",
+        names=names
+    ) for count, names in groups]
+    text = BEATEN_LINE.format(beaten="より、".join(parts), topic="", noun=noun,
+                              side=side)
+
+    return text
+
+
 def decision_line(
-    row: dict[str, Any], level: VerdictLevel, split: str, rows: int,
-    better: str, value: float, trivial_value: float, same: list[str],
-    beaten: list[str]
+    row: dict[str, Any], level: VerdictLevel, split: str, total: int,
+    same: list[dict[str, Any]], beaten: list[dict[str, Any]]
 ) -> str:
     """
     損の差の表の 1 行の判定の文を作る関数
@@ -3238,24 +3376,20 @@ def decision_line(
     Parameters
     ----------
     row: dict[str, Any]
-        損の差の表の 1 行 (任意で trivial_name, unit, where)
+        損の差の表の 1 行 (判定できたもの. 任意で trivial_name, unit, where)
     level: VerdictLevel
         判定
     split: str
         使った分割
-    rows: int
-        数えた行の数
-    better: str
-        損得の向き (lower か higher)
-    value: float
-        モデルの答えどおりに行動した損得の合計
-    trivial_value: float
-        相手の損得の合計
-    same: list[str]
-        どの行でもモデルと損得が同じ相手の名前 (この行の相手がそうなら, 相手の
+    total: int
+        表の中で最も多く数えた行の数. この行の数が少なければ, 一部の行で
+        数えたことを書く
+    same: list[dict[str, Any]]
+        どの行でもモデルと損得が同じ相手の行 (この行の相手がそうなら, 相手の
         値の文は書かない)
-    beaten: list[str]
-        この行の相手と損得が同じときに文に並べる, 上回った相手の名前
+    beaten: list[dict[str, Any]]
+        残りの相手を全て上回ったのに黄になるときに並べる, 上回った相手の行
+        (あれば, 相手の値の文は書かない)
 
     Returns
     ----------
@@ -3269,27 +3403,28 @@ def decision_line(
     """
     # 数えた所, 数え方, 相手の名前 (無ければ分割の名前, 行, 比べる相手)
     where = text_of(row, "where") or f"{SPLIT_LABELS.get(split, split)}の"
-    unit = text_of(row, "unit") or "行"
+    unit = text_of(row, "unit") or ROW_UNIT
     rival = particle_ready(rival_name(row))
-    noun, good_side, bad_side = DECISION_WORDS[better]
+    noun, good_side, bad_side = DECISION_WORDS[row["better"]]
+    rows = count_of(row, "rows") or 0
     count = f"{rows:,} {unit}"
-    text = (
-        f"問題の設定で決めた損得で数えると、{where} {count}の{noun}は "
-        f"{decision_amount(value)} でした。"
+    counted = count if rows >= total else (
+        f"{total:,} {unit}のうち、{rival}と比べられた {count}"
     )
+    value = decision_amount(finite_of(row, "value") or 0.0)
+    text = (f"問題の設定で決めた損得で数えると、{where} {counted}の{noun}は "
+            f"{value} でした。")
     if beaten:
-        text += BEATEN_LINE.format(
-            beaten=particle_ready("と、".join(beaten)), noun=noun,
-            side=good_side
-        )
-    if same:
-        text += SAME_LINE.format(names=particle_ready("と、".join(same)),
-                                 unit=unit, noun=noun)
-    if is_same_row(row):
+        text += beaten_text(beaten, rows, total, unit, (noun, good_side))
+    for number, names in rivals_by_count(same):
+        line = SAME_LINE if number >= total else SAME_PART_LINE
+        text += line.format(names=names, unit=unit, noun=noun,
+                            count=f"{number:,} {unit}")
+    if beaten or is_same_row(row):
         return text
 
     # 相手の値の文 (黄は差があるとは言えないこと)
-    shown = decision_amount(trivial_value)
+    shown = decision_amount(finite_of(row, "trivial_value") or 0.0)
     if level == "unclear":
         text += f"{rival}の{noun}は {shown} で、差があるとは言えません。"
     else:
@@ -3301,9 +3436,43 @@ def decision_line(
     return text
 
 
+def undecided_text(row: dict[str, Any], reason: str) -> str:
+    """
+    判定できない相手と, その理由の文を作る関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        損の差の表の, 判定できない行
+    reason: str
+        判定できない理由 (judge_decision_row)
+
+    Returns
+    ----------
+    text: str
+        UNDECIDED_FEW か UNDECIDED_LINE. モデルと相手の損得が分かれば,
+        UNDECIDED_VALUES を続ける
+    """
+    unit = text_of(row, "unit") or ROW_UNIT
+    rival = particle_ready(rival_name(row))
+    rows, better = count_of(row, "rows"), row.get("better")
+    count = f"{rows or 0:,} {unit}"
+    line = UNDECIDED_FEW if reason == NO_DIFF_COUNTS else UNDECIDED_LINE
+    text = line.format(rival=rival, count=count, unit=unit, reason=reason)
+    value, trivial = (finite_of(row, column)
+                      for column in ("value", "trivial_value"))
+    if (rows and value is not None and trivial is not None
+            and isinstance(better, str) and better in DECISION_WORDS):
+        text += UNDECIDED_VALUES.format(
+            count=count, noun=DECISION_WORDS[better][0], rival=rival,
+            value=decision_amount(value), trivial=decision_amount(trivial)
+        )
+
+    return text
+
+
 def judge_decision_row(
-    row: dict[str, Any], split: str, same: Optional[list[str]] = None,
-    beaten: Optional[list[str]] = None
+    row: dict[str, Any], split: str
 ) -> tuple[Verdict, float]:
     """
     損の差の表の 1 行 (1 つの相手) から判定する関数
@@ -3315,11 +3484,6 @@ def judge_decision_row(
         か diff_mean と diff_sd. 任意で trivial_name, unit, where, reason)
     split: str
         使った分割 (test か valid)
-    same: Optional[list[str]] = None
-        文に入れる, どの行でもモデルと損得が同じ相手の名前 (無ければ, この
-        行の相手がそうなら, その名前)
-    beaten: Optional[list[str]] = None
-        文に入れる, 上回った相手の名前 (decision_line)
 
     Returns
     ----------
@@ -3360,42 +3524,124 @@ def judge_decision_row(
 
     # 文と判定 (差の無い相手には, 差が偶然で起きる見込みを言わない)
     alone = is_same_row(row)
-    if same is None:
-        same = [rival_name(row)] if alone else []
-    text = decision_line(
-        row, level, split, rows, better, value, trivial_value, same,
-        beaten or []
-    )
     verdict = Verdict(
-        level=level, title=TITLES[level], text=text,
+        level=level, title=TITLES[level],
+        text=decision_line(row, level, split, rows, [row] if alone else [],
+                           []),
         chance=None if alone else chance_line(p_value), split=split,
         rows=rows, p_value=p_value, measure="decision"
     )
-    result = (verdict, rival_strength(level, good_tail, bad_tail, alone))
+    result = (verdict, rival_strength(row, level, good_tail, bad_tail))
 
     return result
 
 
+def far_log(row: dict[str, Any]) -> float:
+    """
+    損の差が偶然で起きる片側の確率の対数を, 0 に近い確率でも桁を落とさずに
+    求める関数
+
+    差の値ごとの数があれば, 符号を入れ替えた和の分布の端を鞍点の近似で,
+    無ければ, 差の平均を正規分布の端の近似で求める
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        損の差の表の 1 行 (判定できて, 差が 0 でないもの)
+
+    Returns
+    ----------
+    chance: float
+        実際の差の向きの片側の確率の自然対数 (差がどの行も同じで, 値ごとの
+        数が無ければ, 負の無限大)
+    """
+    rows = count_of(row, "rows") or 0
+    _, counts = diff_counts_of(row, rows)
+    if counts is None:
+        mean, spread = (abs(finite_of(row, column) or 0.0)
+                        for column in ("diff_mean", "diff_sd"))
+        if spread == 0.0:
+            return -math.inf
+        z = mean * math.sqrt(rows) / spread
+        return -z * z / 2 - math.log(z * math.sqrt(2 * math.pi))
+
+    # 差の向きが 1 通りなら, 全ての符号がそろう 1 通りだけ
+    moved = [(value, count) for value, count in counts if value and count]
+    if len({value > 0 for value, _ in moved}) == 1:
+        return -sum(count for _, count in moved) * math.log(2)
+
+    # 傾けた分布の平均が実際の和になる傾き (鞍点) を, はさみうちで探す
+    top = max(abs(value) for value, _ in moved)
+    sizes = [(abs(value) / top, count) for value, count in moved]
+    observed = abs(sum(value * count for value, count in moved)) / top
+    low, high = 0.0, 1.0
+    while tilted_sum(sizes, high) < observed and high < 1e6:
+        high *= 2
+    for _ in range(60):
+        middle = (low + high) / 2
+        if tilted_sum(sizes, middle) < observed:
+            low = middle
+        else:
+            high = middle
+
+    # 鞍点での確率の対数 (log cosh は大きい値で溢れない形)
+    growth = sum(
+        count * (high * size + math.log1p(math.exp(-2 * high * size))
+                 - math.log(2))
+        for size, count in sizes
+    )
+    curve = sum(count * size ** 2 * (1 - math.tanh(high * size) ** 2)
+                for size, count in sizes)
+    chance = growth - high * observed
+    if curve > 0:
+        chance -= math.log(high * math.sqrt(2 * math.pi * curve))
+
+    return chance
+
+
+def tilted_sum(sizes: list[tuple[float, int]], tilt: float) -> float:
+    """
+    符号を入れ替えた和の分布を傾けたときの, 和の平均を返す関数
+
+    Parameters
+    ----------
+    sizes: list[tuple[float, int]]
+        差の大きさと行の数の組
+    tilt: float
+        傾き (0 なら平均は 0, 大きいほど全ての符号がそろった和に近づく)
+
+    Returns
+    ----------
+    mean: float
+        和の平均
+    """
+    mean = sum(count * size * math.tanh(tilt * size) for size, count in sizes)
+
+    return mean
+
+
 def rival_strength(
-    level: VerdictLevel, good_tail: float, bad_tail: float, same: bool
+    row: dict[str, Any], level: VerdictLevel, good_tail: float,
+    bad_tail: float
 ) -> float:
     """
     損の差の表の相手の手強さを返す関数
 
     良い向きの片側の確率だけでは, 損得が全く同じ相手や 1 行だけ違う相手でも
     1 になり, モデルがはっきり負けた相手より手強いことになる. 判定の色を先に
-    見て, 同じ色の中を確率で並べる
+    見て, 同じ色の中を確率で並べる. はっきり勝つか負けた相手の確率は 0 に
+    近く, そのままでは差が付かないので, 対数で並べる
 
     Parameters
     ----------
+    row: dict[str, Any]
+        損の差の表の 1 行 (判定できたもの)
     level: VerdictLevel
         その相手との判定 (good, unclear, bad)
     good_tail: float
         良い向きの片側の確率
     bad_tail: float
         悪い向きの片側の確率
-    same: bool
-        どの行でもモデルと損得が同じ相手か
 
     Returns
     ----------
@@ -3403,11 +3649,15 @@ def rival_strength(
         手強さ. 上回った相手は 0 から 1, 損得が同じ相手は 1, 差があるとは
         言えない相手は 1 から 2, 下回った相手は 2 から 3
     """
-    strength = good_tail
-    if level == "bad":
-        strength = 3.0 - bad_tail
-    elif level == "unclear":
-        strength = 1.0 if same else 1.0 + good_tail
+    if level == "unclear":
+        strength = 1.0 if is_same_row(row) else 1.0 + good_tail
+        return strength
+
+    # 確率の対数 (0 以下) を, 確率が小さいほど 0 に近い 0 から 1 の値にする
+    tail = good_tail if level == "good" else bad_tail
+    chance = math.log(tail) if tail > RELIABLE_TAIL else far_log(row)
+    size = 1.0 / (1.0 - min(chance, 0.0))
+    strength = size if level == "good" else 3.0 - size
 
     return strength
 
@@ -3457,8 +3707,10 @@ def decision_judgment(
         decision) と, その行の 1 つの並び. 判定できた相手が 2 つ以上なら,
         文に HARDEST_NOTE を添える. どの行でもモデルと損得が同じ相手があれば,
         その名前と, 残りの相手との比べ (最も手強い相手の値か, 全て上回った
-        こと) を文に書く. 全ての行が判定できなければ最初の行の判定と空の
-        並び. 行が無ければ形の違いと空の並び
+        こと) を文に書く. 判定できない相手があれば, その相手と理由を文に書き,
+        残りの相手を全て上回っていても黄にする (そのときの並びは, 判定でき
+        ない行). 全ての行が判定できなければ最初の行の判定と空の並び. 行が
+        無ければ形の違いと空の並び
     """
     if not rows:
         return replace(unknown(BAD_SHAPE), measure="decision"), []
@@ -3469,17 +3721,28 @@ def decision_judgment(
     if not usable:
         return judged_rows[0][1], []
     row, chosen, _ = max(usable, key=lambda item: item[2])
-    note = HARDEST_NOTE if len(usable) > 1 else ""
+    undecided = [(item[0], item[1].reason or BAD_SHAPE)
+                 for item in judged_rows if item[1].level == "unknown"]
+    decided_by = [row]
 
-    # 損得が同じ相手があれば, その名前も文に書く. 同じ相手で色が決まるのは,
-    # 残りの相手を全て上回ったとき
-    same = [rival_name(item[0]) for item in usable if is_same_row(item[0])]
-    if same:
-        rest = [rival_name(item[0]) for item in usable
-                if not is_same_row(item[0])]
-        beaten = rest if is_same_row(row) else []
-        chosen, _ = judge_decision_row(row, split, same, beaten)
-        note = REST_NOTE if len(rest) > 1 and not beaten else ""
-    found = (replace(chosen, text=f"{chosen.text}{note}"), [row])
+    # 損得が同じ相手か判定できない相手があれば, 残りの相手を全て上回っても
+    # 黄にして, 上回った相手の名前を並べる
+    same = [item[0] for item in usable if is_same_row(item[0])]
+    rest = [item[0] for item in usable if not is_same_row(item[0])]
+    beaten = []
+    if is_same_row(row) or (undecided and chosen.level == "good"):
+        beaten = rest
+    if undecided and chosen.level == "good":
+        chosen = replace(chosen, level="unclear", title=TITLES["unclear"],
+                         chance=None, p_value=None)
+        decided_by = [item for item, _ in undecided]
+
+    # 文 (比べた行の数が相手ごとに違えば, 数も書く)
+    total = max(count_of(item, "rows") or 0 for item in rows)
+    text = decision_line(row, chosen.level, split, total, same, beaten)
+    if len(rest) > 1 and not beaten:
+        text += REST_NOTE if same else HARDEST_NOTE
+    text += "".join(undecided_text(*item) for item in undecided)
+    found = (replace(chosen, text=text), decided_by)
 
     return found
