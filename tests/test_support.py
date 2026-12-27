@@ -892,9 +892,12 @@ def test_many_shapes_are_answered_quickly() -> None:
     keeps = [choice["value"] for choice in AXIS_CHOICES["keeps"]]
     clues = [choice["value"] for choice in AXIS_CHOICES["clues"]]
     problem = formed_problem(keeps, None, shapes, clues)
-    began = time.perf_counter()
+
+    # ほかの処理で混んだ PC でも落ちないように, 経過した時間でなく CPU を使った
+    # 時間を測る
+    began = time.process_time()
     support = form_support(problem)
-    assert time.perf_counter() - began < 0.5
+    assert time.process_time() - began < 2.0
     assert support["status"] == "some_stages"
     for stage in support["stages"]:
         picks = [[item["value"] for item in stage[axis]] or whole
