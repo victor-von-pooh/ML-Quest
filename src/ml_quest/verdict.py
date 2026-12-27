@@ -16,6 +16,7 @@ import json
 import math
 from bisect import bisect_left, bisect_right
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from typing import Any, Literal, Optional, Protocol, Sequence
 
 from ml_quest.names import METRIC_NAMES
@@ -575,6 +576,11 @@ NO_DIFF_COUNTS = (
 # GET のたびに求め直すので, 1 回を 1 秒ほどに収めるため)
 MAX_SUMS = 100_000
 MAX_FLIP_TERMS = 2_000_000
+
+# 覚えておく, 並べ替え検定の結果の数 (一度に見比べる表の数より少ないと, 見て
+# いくうちに古いものから消えて使い回せない. 雛形の表なら, 全て覚えても 16 MB
+# ほど)
+TAILS_KEPT = 4096
 
 # 差の値を丸める小数の桁と, 二項分布の項を打ち切る先頭の項との比
 DIFF_DIGITS = 9
@@ -3719,15 +3725,19 @@ def flip_terms(value: float, count: int) -> list[tuple[float, float]]:
     return terms
 
 
+@lru_cache(maxsize=TAILS_KEPT)
 def sign_flip_tails(
-    counts: list[tuple[float, int]]
+    counts: tuple[tuple[float, int], ...]
 ) -> Optional[tuple[float, float]]:
     """
     行ごとの差の和を, 差の符号を入れ替える並べ替え検定で比べる関数
 
+    差の値の種類が多いと 1 秒ほどかかるので, 一度求めた確率は覚えておく (アプリ
+    は, 画面を開くたびに同じ結果の判定を求める)
+
     Parameters
     ----------
-    counts: list[tuple[float, int]]
+    counts: tuple[tuple[float, int], ...]
         差の値と行の数の組
 
     Returns
@@ -3776,7 +3786,9 @@ def sign_flip_tails(
     return tails
 
 
-def halved_tails(counts: list[tuple[float, int]]) -> tuple[float, float]:
+def halved_tails(
+    counts: Sequence[tuple[float, int]]
+) -> tuple[float, float]:
     """
     sign_flip_tails と同じ確率を, 行を半分ずつに分けて数える関数
 
@@ -3786,7 +3798,7 @@ def halved_tails(counts: list[tuple[float, int]]) -> tuple[float, float]:
 
     Parameters
     ----------
-    counts: list[tuple[float, int]]
+    counts: Sequence[tuple[float, int]]
         差の値と行の数の組 (差が 0 でない行は MIN_METRIC_ROWS 未満)
 
     Returns
@@ -3923,7 +3935,7 @@ def decision_tails(
 
     # 値ごとの数があれば, 並べ替え検定 (損は実際の和以下が良い向き)
     if counts is not None:
-        tails = sign_flip_tails(counts)
+        tails = sign_flip_tails(tuple(counts))
         if tails is not None:
             observed = sum(value * count for value, count in counts)
             below, above = tails if better == "lower" else tails[::-1]

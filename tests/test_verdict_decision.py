@@ -654,7 +654,7 @@ def test_many_kinds_in_few_rows() -> None:
         ways = [0.0]
         for value in values:
             ways = [way + sign * value for way in ways for sign in (1, -1)]
-        tails = sign_flip_tails([(value, 1) for value in values])
+        tails = sign_flip_tails(tuple((value, 1) for value in values))
         assert tails == pytest.approx((
             sum(way <= total + 1e-9 for way in ways) / len(ways),
             sum(way >= total - 1e-9 for way in ways) / len(ways),
@@ -674,9 +674,11 @@ def test_many_kinds_in_few_rows() -> None:
 
     # 差のある行が 29 行でもすぐ求まり, 30 行からは近似
     start = time.perf_counter()
-    assert sign_flip_tails([(size, 1) for size in sizes]) == (1.0, 2 ** -29)
+    tails = sign_flip_tails(tuple((size, 1) for size in sizes))
+    assert tails == (1.0, 2 ** -29)
     assert time.perf_counter() - start < 2.0
-    assert sign_flip_tails([(size, 1) for size in [*sizes, 0.7]]) is None
+    more = [*sizes, 0.7]
+    assert sign_flip_tails(tuple((size, 1) for size in more)) is None
     assert decision_verdict([dict(
         row, rows=30, diff_mean=0.4, diff_sd=0.3,
         diff_counts=[[size, 1] for size in [*sizes, 0.7]]
@@ -720,8 +722,8 @@ def test_counts_from_file_text() -> None:
 def test_many_kinds_stay_fast() -> None:
     """
     値が 64 種類で 100 行ずつの表は, たたみ込みで足す項が上限を超えるので
-    並べ替え検定をやめ, 1 秒ほどで正規分布の近似で判定する (判定は進捗の
-    GET のたびに求め直すため)
+    並べ替え検定をやめ, 1 秒ほどで正規分布の近似で判定する. 判定は進捗の
+    GET のたびに求め直すので, 2 度目からは覚えてある確率を使う
     """
     counts = [[index + 1, 100] for index in range(64)]
     rows = 64 * 100
@@ -731,21 +733,27 @@ def test_many_kinds_stay_fast() -> None:
         "better": "lower",
     }
     started = time.perf_counter()
-    tails = sign_flip_tails([(float(value), count)
-                             for value, count in counts])
-    verdict = decision_verdict([row], "test")
+    tails = sign_flip_tails(tuple((float(value), count)
+                                  for value, count in counts))
     elapsed = time.perf_counter() - started
 
     assert tails is None
-    assert verdict.level == "bad"
     assert elapsed < 3.0
+
+    # 同じ表の判定は, 一度求めた確率を使う
+    before = sign_flip_tails.cache_info()
+    verdict = decision_verdict([row], "test")
+    after = sign_flip_tails.cache_info()
+
+    assert verdict.level == "bad"
+    assert (after.hits - before.hits, after.misses - before.misses) == (1, 0)
 
 
 def test_sign_flip_tails_symmetric() -> None:
     """
     並べ替え検定の確率: 差が全て同じ符号の n 行は, 片側が 2 の -n 乗
     """
-    tails = sign_flip_tails([(2.0, 6), (0.0, 3)])
+    tails = sign_flip_tails(((2.0, 6), (0.0, 3)))
 
     assert tails is not None
     below, above = tails
