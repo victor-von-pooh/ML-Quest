@@ -359,6 +359,144 @@ def test_misused_names_are_told(
     assert words in "".join(text for _, text in compose_faults(problem))
 
 
+# 頂点ごとの値と辺ごとの値と, 網ごとの値を取り違えた式と, 伝える文. 右端は, 文
+# に出る直し方から, そのとおりに直した式. M は 1 つの数を 3 つ受け取るモデル
+MIXED = [
+    # 位置ごとの計算. 頂点と辺と網の, 3 つの組
+    ("高さ + edge_重さ", "高さ は頂点ごとの値、edge_重さ は辺ごとの値なので、", {
+        "高さ[from_]": "高さ[from_] + edge_重さ",
+        "sum_at(edge_重さ, to, 高さ)": "高さ + sum_at(edge_重さ, to, 高さ)"
+    }),
+    ("高さ * p - 使う水", "高さ * p は頂点ごとの値、使う水 はグラフごとの値な", {
+        "使う水[graph]": "高さ * p - 使う水[graph]",
+        "sum_at(高さ * p, graph, 使う水)":
+            "sum_at(高さ * p, graph, 使う水) - 使う水"
+    }),
+    ("edge_重さ - 使う水", "edge_重さ は辺ごとの値、使う水 はグラフごとの値な", {
+        "使う水[graph[from_]]": "edge_重さ - 使う水[graph[from_]]",
+        "sum_at(edge_重さ, graph[from_], 使う水)":
+            "sum_at(edge_重さ, graph[from_], 使う水) - 使う水"
+    }),
+    ("max(高さ, edge_重さ)", "高さ は頂点ごとの値、edge_重さ は辺ごとの値なの",
+     {"高さ[from_]": "max(高さ[from_], edge_重さ)"}),
+    ("cat(高さ, edge_重さ, dim=1)", "高さ は頂点ごとの値、edge_重さ は辺ごと",
+     {"高さ[from_]": "cat(高さ[from_], edge_重さ, dim=1)"}),
+
+    # モデルに一緒に渡す値
+    ("M(高さ, edge_重さ, 使う水)", "モデル M に一緒には渡せません。", {
+        "M(高さ[from_], edge_重さ, 使う水[graph[from_]])":
+            "M(高さ[from_], edge_重さ, 使う水[graph[from_]])"
+    }),
+
+    # 番号で選ぶ値. 数の多い方から選ぶと, 学習では止まらない
+    ("edge_重さ[from_]", "from_ は頂点の番号なので、辺ごとの値の edge_重さ か",
+     {"edge_重さ": "edge_重さ"}),
+    ("使う水[from_]", "from_ は頂点の番号なので、グラフごとの値の 使う水 から",
+     {"使う水[graph[from_]]": "使う水[graph[from_]]"}),
+
+    # 番号ごとにまとめる値と, まとめた後の数
+    ("sum_at(高さ, to, 高さ)", "高さ は頂点ごとの値、to は辺ごとの番号なので",
+     {"sum_at(高さ[from_], to, 高さ)": "sum_at(高さ[from_], to, 高さ)"}),
+    ("sum_at(高さ, from_, 高さ)", "高さ は頂点ごとの値、from_ は辺ごとの番号",
+     {"sum_at(高さ[to], from_, 高さ)": "sum_at(高さ[to], from_, 高さ)"}),
+    ("sum_at(edge_重さ, graph, nodes)", "graph は頂点ごとの番号なので、", {
+        "sum_at(edge_重さ, graph[from_], nodes)":
+            "sum_at(edge_重さ, graph[from_], nodes)"
+    }),
+    ("sum_at(edge_重さ, to, edge_重さ)", "to は頂点の番号なので、sum_at の 3",
+     {"sum_at(edge_重さ, to, 高さ)": "sum_at(edge_重さ, to, 高さ)"}),
+]
+
+
+@pytest.fixture(scope="module")
+def water(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """
+    水道の網を入れた問題の設定を返す関数
+
+    Parameters
+    ----------
+    tmp_path_factory: pytest.TempPathFactory
+        ファイルを置く場所を作るもの
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    problem = graph_problem(write_water(tmp_path_factory.mktemp("water")))
+
+    return problem
+
+
+def faults_of(problem: dict, names: str, terms: str) -> str:
+    """
+    2 つの欄に答えたときの, 直す所の文をつないで返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定
+    names: str
+        式で使うもの
+    terms: str
+        小さくするものと守る条件
+
+    Returns
+    ----------
+    text: str
+        直す所の文 (無ければ空)
+    """
+    for key, value in (("names", names), ("terms", terms)):
+        problem = answer(problem, f"{PART}.compose.{key}", value)
+    text = "".join(text for _, text in compose_faults(problem))
+
+    return text
+
+
+@pytest.mark.parametrize(("formula", "words", "fixes"), MIXED)
+def test_mixed_sides_are_told(
+    water: dict, formula: str, words: str, fixes: dict
+) -> None:
+    """
+    頂点ごとの値と辺ごとの値の取り違えは, どの名前が何ごとの値かと, そろえた式
+    を伝え, そのとおりに直すと直す所が無くなる
+    """
+    names = "p: 求める 1\nM: モデル 1, 1, 1 -> 1"
+    used = "\n使う: mean(M(高さ, 高さ, 高さ)^2)"
+    text = faults_of(water, names, f"差: mean(({formula} - p)^2){used}")
+    assert words in text
+    for shown, fixed in fixes.items():
+        assert f"「{shown}」" in text or text.endswith(shown)
+        assert faults_of(water, names,
+                         f"差: mean(({fixed} - p)^2){used}") == ""
+
+
+def test_model_named_alone_tells_its_values(water: dict) -> None:
+    """
+    名前だけで書いたモデルは, モデルの行に書いた値の取り違えを伝える
+    """
+    names = "M: モデル 高さ, edge_重さ -> 1"
+    text = faults_of(water, names, "差: mean(M^2)")
+    assert "モデル M に一緒には渡せません。「M(高さ[from_], edge_重さ)」" in text
+
+    # 呼び出しでそろえていれば, 行の書き方は大きさだけに使う
+    assert faults_of(water, names,
+                     "差: mean(M(高さ[from_], edge_重さ)^2)") == ""
+
+
+def test_history_is_not_chosen_by_nodes(tmp_path: Path) -> None:
+    """
+    繰り返しの外で, 状態を頂点の番号で選ぶと, 何回目の値かを先に選ぶ書き方を伝
+    える
+    """
+    problem = graph_problem(write_roads(tmp_path))
+    text = faults_of(problem, WAYS, "差: mse(t[終点], 道のり[終点])")
+    assert "t は、始めの値と 5 回分の値の並びなので、頂点の番号の 終点 で" in text
+    assert "「t[-1][終点]」" in text
+    assert faults_of(problem, WAYS,
+                     "差: mse(t[-1][終点], 道のり[終点])") == ""
+
+
 # 値を当てる課題として, 雛形の全てに合う答え
 VALUES = {
     "keeps": ["answers"], "shapes": ["value"], "clues": ["labels"],

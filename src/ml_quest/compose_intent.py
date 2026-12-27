@@ -10,7 +10,7 @@ from ml_quest.compose_numbers import arithmetic
 from ml_quest.compose_repair import like_written, titled
 from ml_quest.compose_search import skipped_message
 from ml_quest.compose_shapes import (
-    OUTSIDE, REDUCED, ROWS, SINGLE, Shapes, Sizes
+    OUTSIDE, REDUCED, ROWS, ROW_WORDS, SINGLE, Shapes, Sizes, is_rows
 )
 from ml_quest.formula_book import STEP, Loop
 from ml_quest.formula_syntax import formula_names, parse_formula
@@ -326,25 +326,34 @@ def pooled_message(
     if side is None:
         return ""
     other, single = pair[1 - side], given[1 - side]
-    pooled = pooled_call(shapes, pair[side], single[0] == ROWS)
+    listed = is_rows(single[0])
+    pooled = pooled_call(shapes, pair[side], listed)
     if pooled is None or is_usual(shapes, node, pair[side], other, pooled):
         return ""
     axes = pooled_axes(shapes, pooled, single)
     word = POOLED_WORDS.get(pooled.func.id, "まとめた値")
     joint = "を" if word == "まとめた値" else "の"
-    unit = "1 件" if single[0] == ROWS else "1 行" if axes[:1] == [1] else (
-        "1 列"
+
+    # グラフのデータでは, まとめた値と比べる値が, 別のものごとのことがある
+    each = ROW_WORDS.get(single[0], "件")
+    whole = next((ROW_WORDS[sizes[0]] for sizes in map(
+        shapes.tree, pooled.args
+    ) if sizes and is_rows(sizes[0])), each)
+    unit = "1 件" if single[0] == ROWS else each if listed else (
+        "1 行" if axes[:1] == [1] else "1 列"
     )
-    if single[0] == ROWS:
-        message = (f"{written(pooled)} は全ての件{joint}{word}なので、件ごとの"
-                   f" {written(other)} とは比べられません。")
+    if listed:
+        message = (f"{written(pooled)} は全ての{whole}{joint}{word}なので、"
+                   f"{each}ごとの {written(other)} とは比べられません。")
     elif axes:
         message = (f"{written(pooled)} は全体{joint}{word}で、1 つの数です。"
                    f"{single[0]} 個並ぶ {written(other)} とは比べられません。")
     else:
         return ""
     if not axes:
-        message += "件ごとの値どうしか、まとめた値どうしを比べてください。"
+        message += (
+            f"{each}ごとの値どうしか、まとめた値どうしを比べてください。"
+        )
 
         return message
     fixed = f"{written(pooled)[:-1]}, dim={axes[0]})"
@@ -696,7 +705,7 @@ def pooled_call(
             node.func.id in SINGLE
             or node.func.id in REDUCED and len(node.args) == 1
         ) and (not listed or any(
-            (shapes.tree(item) or [None])[0] == ROWS for item in node.args
+            is_rows((shapes.tree(item) or [None])[0]) for item in node.args
         )):
             return node
         waiting += [*ast.iter_child_nodes(node)]

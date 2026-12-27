@@ -8,7 +8,7 @@ import keyword
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from ml_quest.compose_hints import (
     READY_EXAMPLE, bracket_hint, lost_words, written_words
@@ -359,6 +359,10 @@ class Reading:
 
     # 後の行も含めて, 使える名前 (「2 m」の m が単位か名前かを見分ける)
     heads: set[str] = field(default_factory=set)
+
+    # グラフのデータの名前から, 何ごとの値か (per) と番号の指す相手
+    # (points_to) などの記録. ほかのデータでは空
+    graph: dict[str, Mapping] = field(default_factory=dict)
 
     # 直す所と, 直す所のある行で付けようとした名前 (その名前を使う式まで
     # 「無い名前」と伝えないため)

@@ -10,8 +10,11 @@ from typing import Callable, Iterable, Optional
 from ml_quest.compose_lines import Fault
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
-    GROUPED, OUTSIDE, REDUCED, ROWS, SAME_SIZE, SOLVERS, Shapes, Sizes,
-    PARTS, followed, is_listed, spread
+    GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROWS, SAME_SIZE, SOLVERS,
+    Shapes, Sizes, followed, is_listed, is_rows, spread
+)
+from ml_quest.compose_sides import (
+    given_message, grouped_sides_message, number_message, sides_message
 )
 from ml_quest.compose_names import size_text
 from ml_quest.formula_book import STEP, Book, Loop
@@ -253,6 +256,9 @@ def misfit(shapes: Shapes, tree: ast.AST, steps: Optional[int]) -> str:
     """
     chosen = [node.value for node in ast.walk(tree)
               if isinstance(node, ast.Subscript)]
+    called = [node.func for node in ast.walk(tree)
+              if isinstance(node, ast.Call)]
+    reading = shapes.reading
     for node in reversed(list(ast.walk(tree))):
         message = "" if node is tree or node in chosen else (
             parts_message(shapes, node)
@@ -272,6 +278,15 @@ def misfit(shapes: Shapes, tree: ast.AST, steps: Optional[int]) -> str:
             message = index_message(shapes, node, steps)
         elif isinstance(node, ast.Call):
             message = call_message(shapes, node)
+        elif isinstance(node, ast.Name) and node not in called and (
+            node.id in reading.models or node.id in reading.outputs
+        ):
+            # 名前だけで書いたモデルには, モデルの行に書いた値を渡す
+            owner = reading.outputs.get(node.id, node.id)
+            message = given_message(shapes, owner, [
+                ast.Name(id=name)
+                for name in reading.models[owner].get("inputs") or []
+            ])
         else:
             message = ""
         if message:
@@ -353,8 +368,9 @@ def spread_message(
         直す所の文 (合っていれば空)
     """
     given = [shapes.tree(node) for node in nodes]
-    if None in given:
-        return ""
+    message = sides_message(shapes, nodes)
+    if message or None in given:
+        return message
     longest = max(len(sizes) for sizes in given)
     for index in range(1, longest + 1):
         axes = {sizes[-index] for sizes in given if len(sizes) >= index}
@@ -363,7 +379,7 @@ def spread_message(
 
         # 件数と数の組は, 件数しだいで計算できるので, 直し方が分かるときだけ
         hint = kept_hint(shapes, nodes, given, strict) if (
-            wrong or ROWS in axes and known - {1}
+            wrong or any(map(is_rows, axes)) and known - {1}
         ) else ""
         if wrong or hint:
             message = (
@@ -384,7 +400,7 @@ def spread_message(
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
                 "軸の数が違うので計算できません。" + (
                     columns_hint([(left, first), (right, second)])
-                    if first[0] == second[0] == ROWS else
+                    if first[0] == second[0] and is_rows(first[0]) else
                     one_column_hint([(left, first), (right, second)]) or
                     row_pair_hint(shapes, [(left, first), (right, second)]) or
                     "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のよう"
@@ -670,7 +686,7 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
                   "す。"
         return message
     ends = (first[-1], second[0] if len(second) == 1 else second[-2])
-    if all(isinstance(end, int) for end in ends) and ends[0] != ends[1]:
+    if differ(*ends):
         message = (
             f"{pair} は、行列の積 @ で計算できません。左の最後の {ends[0]} と、"
             f"右の{'行の数' if len(second) > 1 else '数'} {ends[1]} が違いま"
@@ -715,6 +731,9 @@ def index_message(
         return ""
     if len(parts) > len(sizes):
         return extra_message(shapes, node, sizes)
+    message = number_message(shapes, node)
+    if message:
+        return message
     for axis, (size, part) in enumerate(zip(sizes, parts), 1):
         if not isinstance(size, int):
             continue
@@ -861,7 +880,9 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
         直す所の文 (合っていれば空)
     """
     name = node.func.id
-    if name in shapes.reading.models or not node.args:
+    if name in shapes.reading.models:
+        return given_message(shapes, name, node.args)
+    if not node.args:
         return ""
     message = axes_message(shapes, node)
     dim = next((item.value for item in node.keywords if item.arg == "dim"),
@@ -970,14 +991,17 @@ def differ(*sizes: object) -> bool:
     Parameters
     ----------
     sizes: object
-        比べる軸の大きさ (件数と, 分からない軸は比べない)
+        比べる軸の大きさ (分からない軸は比べない. 件数の軸は, 頂点の数と辺の
+        数のように, グラフのデータのものどうしだけ比べる)
 
     Returns
     ----------
     different: bool
-        違う数があれば True
+        違うものがあれば True
     """
-    different = len({size for size in sizes if isinstance(size, int)}) > 1
+    kinds = [{size for size in sizes if isinstance(size, int)},
+             {size for size in sizes if size in PER_ROWS.values()}]
+    different = any(len(kind) > 1 for kind in kinds)
 
     return different
 
@@ -1050,6 +1074,7 @@ def joined_message(shapes: Shapes, node: ast.Call) -> str:
             "ください。"
         ) if any(differ(*(sizes[place] for sizes in given))
                  for place in others) else ""
+        message = message and (sides_message(shapes, node.args) or message)
 
     return message
 
@@ -1139,6 +1164,9 @@ def grouped_message(shapes: Shapes, node: ast.Call) -> str:
     message: str
         直す所の文 (合っていれば空)
     """
+    message = grouped_sides_message(shapes, node)
+    if message:
+        return message
     name = node.func.id
     value, index = (shapes.tree(item) for item in node.args[:2])
     dim = next((item.value for item in node.keywords if item.arg == "dim"),
@@ -1212,7 +1240,7 @@ def contracted_message(shapes: Shapes, node: ast.Call) -> str:
     message = "" if wrong is None else (
         f"einsum の軸 {wrong} の大きさが、値によって違います ("
         + " と ".join(str(size) for size in dict.fromkeys(known[wrong])
-                      if isinstance(size, int)) + ")。"
+                      if size not in (None, ROWS)) + ")。"
     )
 
     return message
@@ -1351,7 +1379,7 @@ def whole_message(shapes: Shapes, tree: ast.expr) -> str:
     ):
         return ""
     shape = size_text([size for size in sizes if size is not None])
-    rows = f"{ROWS}の分だけ" if sizes[0] == ROWS else f"{shape} 個"
+    rows = f"{sizes[0]}の分だけ" if is_rows(sizes[0]) else f"{shape} 個"
     message = (
         f"式の値が 1 つの数になりません ({rows}並びます)。" + SINGLE_HINT
     )
