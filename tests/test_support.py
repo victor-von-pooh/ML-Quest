@@ -200,7 +200,10 @@ def test_every_template_is_ready() -> None:
             row["keeps"], row["materials"] or (None,), row["shapes"],
             row["clues"]
         ):
-            if missing_needs(row, {"materials": material and [material]}):
+            if missing_needs(row, {
+                "keeps": [keep], "materials": material and [material],
+                "clues": [clue]
+            }):
                 continue
             problem = formed_problem([keep], material and [material],
                                      [shape], [clue])
@@ -1257,8 +1260,8 @@ def test_policy_without_environment_is_partial(first: Optional[str]) -> None:
     }]
     assert support["text"] == (
         "一番近いのは「強化学習」の雛形ですが、「環境やシミュレータ」が無いと"
-        "、この雛形では学べません。行動を試し、その結果から学ぶためです。今"
-        "ある記録だけから方策を学ぶ雛形は、まだありません。"
+        "、この雛形では学べません。行動を試し、その結果から学ぶためです。"
+        "報酬の付いた記録だけから方策を学ぶ雛形は、まだありません。"
     )
     assert support["next"] == [
         "材料の「環境やシミュレータ」が実際にあるなら、答えに足してください。",

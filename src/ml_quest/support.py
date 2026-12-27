@@ -17,11 +17,18 @@ from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
-    KEEPS_KEY, active_value, content_kind_of, count_values, form_answers,
-    get_value, is_answered, picks_behavior
+    KEEPS_KEY, active_value, content_kind_of, count_values,
+    follows_demonstrations, form_answers, get_value, is_answered,
+    picks_behavior
 )
 from ml_quest.questions import BY_ID, PART
 from ml_quest.verdict import spaced
+
+# 実演をまねる課題で, データを入れる前に伝える入れ方
+RECORDED_HINT = (
+    "ロボットの実演の記録を LeRobot の形のフォルダで入れると、正解にする"
+    "行動、学習に使う列、レシピに足す材料、実演ごとの分割が自動で決まります。"
+)
 
 # 雛形の役割の問いの識別子
 ROLE_KEY = f"{PART}.role"
@@ -1130,8 +1137,9 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
                          "答えられるのは、同じ 1 つのことを別の形で表すとき"
                          "だけです。")
 
-    # 雛形が出せないものと, 読めない材料
-    sentences += limit_sentences(rows) + limit_sentences(rows, UNREAD)
+    # 雛形が出せないものと, 読めない材料と, 必ず伝える注意
+    sentences += [*limit_sentences(rows), *limit_sentences(rows, UNREAD),
+                  *caution_sentences(rows)]
 
     return sentences
 
@@ -1317,6 +1325,27 @@ def limit_sentences(rows: list[dict], limited: dict = LIMITS) -> list[str]:
     return sentences
 
 
+def caution_sentences(rows: list[dict]) -> list[str]:
+    """
+    雛形を使うときに必ず伝える注意の文を返す関数
+
+    Parameters
+    ----------
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (雛形の表の caution. 無いか, 候補によって違うなら空)
+    """
+    cautions = {row.get("caution") for row in rows}
+    caution = cautions.pop() if len(cautions) == 1 else None
+    sentences = [] if caution is None else [caution]
+
+    return sentences
+
+
 def rival_values(axis: str, answers: dict, rows: list[dict]) -> list[str]:
     """
     1 つずつなら使えるのに, 全てを一緒には使えない値を返す関数
@@ -1452,7 +1481,7 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
         known_values("shapes", answers.get("shapes")), rows,
         known_values("clues", answers["clues"])
     )
-    sentences += limit_sentences(rows)
+    sentences += limit_sentences(rows) + caution_sentences(rows)
 
     return sentences
 
@@ -1615,6 +1644,10 @@ def next_sentences(
         sentences += stage_steps(problem, answers, stages, needs)
     elif status == "ready":
         sentences += output_choice(problem, answers, rows)
+        if follows_demonstrations(problem) and not get_value(
+            problem, "data.source"
+        ):
+            sentences.append(RECORDED_HINT)
         # 部品を組み立てる雛形は, 入れたデータの中身を見て書き出す
         needed = any(row["skeleton"] == "assembly" for row in rows)
         sentences.append(("データを入れて、" if needed else "")
@@ -1851,7 +1884,7 @@ def stage_limits(answers: dict, stages: list[dict]) -> list[str]:
         sentences += [f"{name}では、{limit}" for limit in (
             *written_sentences(stage["shapes"], rows),
             *text_only_sentences(answers, rows), *limit_sentences(rows),
-            *limit_sentences(rows, UNREAD)
+            *limit_sentences(rows, UNREAD), *caution_sentences(rows)
         )]
 
     return sentences
@@ -2233,7 +2266,8 @@ def form_support(problem: dict) -> Optional[dict]:
     joined = joined_sentences(problem, answers, rows)
     sentences += joined
     notes = [*derived_sentences(answers, rows), *limit_sentences(rows),
-             *limit_sentences(rows, UNREAD), *joined,
+             *limit_sentences(rows, UNREAD), *caution_sentences(rows),
+             *joined,
              *output_choice(problem, answers, rows)
              ] if status == "ready" else []
     support = {

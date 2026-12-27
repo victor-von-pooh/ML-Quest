@@ -134,7 +134,8 @@ def answered_problem(problem: dict, values: tuple) -> dict:
 def test_table_has_one_place_to_edit() -> None:
     """
     自分で求めるものは雛形の表の行だけで決まり, 残したいものと重ならず, どの
-    値にも画面の文がある. 正解か計算の結果をまねて学ぶ雛形だけが持つ
+    値にも画面の文がある. 正解か計算の結果をまねて学ぶ雛形だけが持つ (人の
+    実演をまねる雛形が残すのは動き方なので, 持たない)
     """
     found = {(row["skeleton"], row["kind"]) for row in WIDER_TEMPLATES}
     assert found == {
@@ -146,7 +147,10 @@ def test_table_has_one_place_to_edit() -> None:
         derived = set(row.get("derived", ()))
         assert not derived & {*row["keeps"], *NEVER}, row
         assert derived <= set(DERIVED_STEPS), row
-        assert bool(derived) == ((row["skeleton"], row["kind"]) in found), row
+        assert bool(derived) == (
+            (row["skeleton"], row["kind"]) in found
+            and "behavior" not in row["keeps"]
+        ), row
 
 
 @pytest.mark.parametrize("name", CASES)

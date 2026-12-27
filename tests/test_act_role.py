@@ -20,7 +20,7 @@ from ml_quest.problem import role_name, set_value
 PART = "ml.parts.0"
 
 # 観測から動作を決める役割の回り道のうち, 強化学習の方策の回り道の文の
-# 始まり (前は模倣学習の回り道)
+# 始まり (前は, 人の実演をまねる回り道)
 POLICY_DETOUR = "観測が数値の並び (関節の角度など) で、"
 
 # 位置を決めて動かす型の答え (損得は数で書く)
@@ -149,36 +149,76 @@ def act_problem() -> dict:
     return problem
 
 
-def test_act_detour_names_all_answers() -> None:
+def detour_answers(detour: str) -> dict[str, list[str]]:
     """
-    観測から動作を決める役割の模倣学習の回り道の文は変える
-    答えを全て書き, その答えにすると書き出せる (最初の問題は, 役割,
-    正解の種類, 出力の形を全て雛形の無い値にする)
+    回り道の文に書いた, 課題の形の部品の答えを読む関数
+
+    Parameters
+    ----------
+    detour: str
+        回り道の文 (「<部品の名前>は」の後, 次の部品の名前までの「」の中に,
+        選択肢の名前を書いたもの)
+
+    Returns
+    ----------
+    asked: dict[str, list[str]]
+        部品の名前から, 選択肢の値の並び
     """
+    heads = {axis: f"{FORM_NAMES[axis]}は"
+             for axis in ("keeps", "materials", "shapes", "clues")}
+    asked = {}
+    for axis, head in heads.items():
+        assert head in detour, axis
+        after = detour.split(head, 1)[1].split("と答えると", 1)[0]
+        after = min((after.split(other, 1)[0] for other in heads.values()),
+                    key=len)
+        values = {short_label(item): item["value"]
+                  for item in AXIS_CHOICES[axis]}
+        asked[axis] = [values[label] for label
+                       in re.findall("「(.*?)」", after)]
+
+    return asked
+
+
+@pytest.mark.parametrize("skipped", [None, "keeps"])
+def test_act_imitation_detour(skipped: Optional[str]) -> None:
+    """
+    観測から動作を決める役割の, 人の実演があるときの回り道の文のとおりに
+    答えると, 雛形が「実演をまねる」に決まり, 続いて出る問いに答えると書き
+    出せる. 手元に残したいものは, 答えなくても同じ
+    """
+    from ml_quest import answer
+    from ml_quest.form import IMITATION_NAME
     from ml_quest.skeleton import UNWRITTEN
 
-    # 文に書いた答え (画面の選択肢の名前. 模倣学習の回り道の「<問いの
-    # 名前>は」の後, 次の問いの名前までに書く)
-    changed = {"役割": "予測する", "正解の種類": "表の列", "出力の形": "値"}
     detour = UNWRITTEN["act"][1].split(POLICY_DETOUR, 1)[0]
-    for title, label in changed.items():
-        assert f"{title}は" in detour, title
-        after = detour.split(f"{title}は", 1)[1]
-        after = min((after.split(f"{other}は", 1)[0] for other in changed),
-                    key=len)
-        assert f"「{label}」" in after, title
+    asked = detour_answers(detour)
+    assert asked == {"keeps": ["behavior"], "materials": ["image", "series"],
+                     "shapes": ["motion"], "clues": ["human"]}
+    assert f"「{IMITATION_NAME}」に決まり" in detour
+    asked.pop(skipped, None)
 
-    # 文に書いた名前を値に戻して答えると書き出せる
-    tables = {"役割": (f"{PART}.role", ROLES),
-              "正解の種類": (f"{PART}.target.kind", TARGET_KINDS),
-              "出力の形": (f"{PART}.output", OUTPUTS)}
-    problem = act_problem()
+    problem = answer(new_problem("腕の動き"), "issue.kind", "build")
+    problem = answer(problem, "ml.use", True)
+    problem = answer(problem, f"{PART}.role", "act")
+    for axis, values in asked.items():
+        assert get_value(problem, f"{PART}.role") == "act", axis
+        problem = answer(problem, f"{PART}.{axis}", values)
+    assert get_value(problem, f"{PART}.role") == "predict"
+    assert role_name(problem, "predict").startswith(IMITATION_NAME)
+
+    # 1 時刻を 1 行にした表の列を答えて, 残りの必須の問いに答える
     assert project_error(problem) is not None
-    for title, label in changed.items():
-        key, choices = tables[title]
-        value = next(item["value"] for item in choices
-                     if item["label"].split(" (")[0] == label)
-        set_value(problem, key, value)
+    given = {"information.columns": ["x", "y", "dx", "dy"],
+             "information.known": ["x", "y"],
+             f"{PART}.target.column": "dx", f"{PART}.task": "regression",
+             f"{PART}.method": "scratch", f"{PART}.evaluation.metric": "mae"}
+    while left := [item for item in questions(problem) if item["applies"]
+                   and item["required"] and not item["answered"]]:
+        choices = left[0].get("choices") or [{"value": "試しの答え"}]
+        problem = answer(problem, left[0]["id"], given.get(
+            left[0]["id"], choices[0]["value"]
+        ))
     assert project_error(problem) is None
 
 
@@ -192,21 +232,8 @@ def test_act_policy_detour(skipped: Optional[str]) -> None:
     from ml_quest import answer
     from ml_quest.skeleton import UNWRITTEN
 
-    # 回り道に書いた答え (「<部品の名前>は」の後, 次の部品の名前までの
-    # 「」の中の選択肢の名前)
     detour = UNWRITTEN["act"][1].split(POLICY_DETOUR, 1)[1]
-    heads = {axis: f"{FORM_NAMES[axis]}は"
-             for axis in ("keeps", "materials", "shapes", "clues")}
-    asked = {}
-    for axis, head in heads.items():
-        assert head in detour, axis
-        after = detour.split(head, 1)[1].split("と答えると", 1)[0]
-        after = min((after.split(other, 1)[0] for other in heads.values()),
-                    key=len)
-        values = {short_label(item): item["value"]
-                  for item in AXIS_CHOICES[axis]}
-        asked[axis] = [values[label] for label
-                       in re.findall("「(.*?)」", after)]
+    asked = detour_answers(detour)
     assert asked["materials"] == ["series", "environment"]
     assert "画像や点群の観測は、まだ使えません" in detour
     asked.pop(skipped, None)

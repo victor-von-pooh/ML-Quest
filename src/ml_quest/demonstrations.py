@@ -1,0 +1,290 @@
+"""
+ロボットの実演の記録 (LeRobot の形のフォルダ) を入れた課題で, 記録から決まる
+答えとレシピの下書きを作る部分
+
+列の名前と下書きの元は, データを入れたときに ML-EDA が返した値 (問題の設定の
+data.demonstrations) だけを使い, 列の名前からは推測しない
+"""
+import copy
+from typing import Any, Optional
+
+from ml_quest.problem import (
+    active_value, demonstrations_of, follows_demonstrations
+)
+from ml_quest.questions import PART
+from ml_quest.recipe_columns import (
+    material_columns, without_column, without_material
+)
+
+# 実演をまねる課題の train.py で, 正解の標準化の後に足す行
+STILL_ACTIONS = """
+    # 学習用の全ての行で同じ行動 (動かさない軸) は, 標準偏差が 0 なので割らない
+    scale[y_train.amax(dim=0) == y_train.amin(dim=0)] = 1.0"""
+
+# 状態の列をまとめた材料の名前 (ML-EDA の下書きと同じ)
+STATE_MATERIAL = "robot_state"
+
+
+def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
+    """
+    ML-EDA が読んだ実演の記録から, 問題の設定に残すものを返す関数
+
+    Parameters
+    ----------
+    eda: Any
+        ML-EDA
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    record: Optional[dict]
+        cameras (カメラの列), state (状態の列), action (行動の名前 names と,
+        まとめる歩数 steps), episodes (実演の数), recipe (レシピの下書き).
+        実演の記録でなければ None
+    """
+    found = (data.source or {}).get("demonstrations")
+    if not isinstance(found, dict):
+        return None
+    record = {name: copy.deepcopy(found[name])
+              for name in ("cameras", "state", "action", "episodes")}
+    record["recipe"] = eda.demonstration_recipe(data)
+
+    return record
+
+
+def drafted_recipe(problem: dict) -> Optional[dict]:
+    """
+    実演をまねる課題の, レシピの下書きを返す関数
+
+    ML-EDA の下書きから, 正解にしない行動と, 学習に使わないと答えた列を外す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    recipe: Optional[dict]
+        ML-EDA のレシピ. 実演をまねる課題でないか, 実演の記録を入れていないか,
+        目的変数を行動でない列に変えていれば None (ふつうの下書きを使う)
+    """
+    record = demonstrations_of(problem)
+    first = active_value(problem, f"{PART}.target.column")
+    if not follows_demonstrations(problem) or not record or (
+        first not in record["recipe"]["targets"]
+    ):
+        return None
+    # 正解は, 行動の順に並べ直す (答えた順のままだと, 推論で歩ごとの行動に
+    # 戻せない. 先頭は目的変数にする ML-EDA の決まり)
+    extra = active_value(problem, f"{PART}.target.extra") or []
+    order = record["recipe"]["targets"]
+    targets = [first, *(name for name in order if name in extra),
+               *(name for name in extra if name not in order)]
+    recipe = {"format_version": 1, "target": first,
+              **copy.deepcopy(record["recipe"])}
+    recipe["task"] = active_value(problem, f"{PART}.task") or recipe["task"]
+    recipe["targets"] = targets
+
+    # 学習に使わない列 (分割に使う列は, 落としても元の表の列で分けられる)
+    known = active_value(problem, "information.known") or []
+    columns = active_value(problem, "information.columns") or []
+    unused = [name for name in columns
+              if name not in known and name not in targets] if known else []
+    recipe = without_columns(recipe, unused, bool(record["cameras"]))
+    recipe = with_state(recipe, record, known)
+    if len(targets) == 1:
+        del recipe["targets"]
+
+    return recipe
+
+
+def without_columns(recipe: dict, names: list[str], imaged: bool) -> dict:
+    """
+    レシピの下書きから, 学習に使わない列を外す関数
+
+    Parameters
+    ----------
+    recipe: dict
+        レシピの下書き
+    names: list[str]
+        使わない列
+    imaged: bool
+        読み込んだデータが画像か. 画像のほかに学習に使うのは, 足した材料の列
+        だけなので, 材料から外せば足りる. 表では, 残した列の全てを学習に使う
+        ので, 落とす手順に入れる
+
+    Returns
+    ----------
+    recipe: dict
+        外した後のレシピ (材料が残らなければ materials の無いレシピ)
+    """
+    recipe = {**recipe, "materials": recipe.get("materials") or []}
+    for name in names:
+        recipe["steps"] = without_column(recipe["steps"], name)
+        recipe["materials"] = without_material(recipe["materials"], name)
+    if not imaged:
+        recipe["steps"] = [
+            {"op": "drop_columns", "columns": names}, *(
+                step for step in recipe["steps"]
+                if step.get("op") != "drop_columns"
+            )
+        ] if names else recipe["steps"]
+    if not recipe["materials"]:
+        del recipe["materials"]
+
+    return recipe
+
+
+def with_state(recipe: dict, record: dict, known: list[str]) -> dict:
+    """
+    カメラのある実演の下書きに, 学習に使うと答えたほかの数の列を足す関数
+
+    Parameters
+    ----------
+    recipe: dict
+        レシピの下書き
+    record: dict
+        実演の記録 (demonstration_record の結果)
+    known: list[str]
+        予測の時点で分かっている列の答え
+
+    Returns
+    ----------
+    recipe: dict
+        状態の材料に列を足したレシピ (足す列が無ければ同じ中身)
+    """
+    # カメラの無い表では, 落とさない列の全てを学習に使う
+    texts = {item["column"] for item in record["recipe"].get("materials", [])
+             if item["kind"] == "text"}
+    added = [name for name in known
+             if name not in {*record["cameras"], *record["state"], *texts}]
+    if not record["cameras"] or not added:
+        return recipe
+    materials = list(recipe.get("materials") or [])
+    state = next((item for item in materials
+                  if item["name"] == STATE_MATERIAL), None)
+    columns = [*(state["columns"] if state else []), *added]
+    filled = {"name": STATE_MATERIAL, "kind": "table", "columns": columns}
+    recipe = {
+        **recipe, "materials": [filled, *(item for item in materials
+                                          if item is not state)],
+        "steps": [{"op": "standardize", "columns": columns}],
+    }
+
+    return recipe
+
+
+def idle_columns(problem: dict, recipe: dict) -> set[str]:
+    """
+    カメラのある実演の, 学習に使わない列を返す関数
+
+    画像のデータでは, 表の列は, 足した材料に選んだものだけを学習に使う
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    names: set[str]
+        列の名前 (カメラのある実演でなければ空)
+    """
+    cameras = demonstrations_of(problem).get("cameras") or []
+    if not cameras:
+        return set()
+    columns = active_value(problem, "information.columns") or []
+    names = {*columns} - material_columns(recipe) - {cameras[0]}
+
+    return names
+
+
+def score_lines(problem: dict) -> list[str]:
+    """
+    README の学習・評価に足す, 評価の値の読み方の行を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    lines: list[str]
+        行 (実演をまねる課題でなければ空)
+    """
+    lines = [
+        "    - 評価の値は, 実演の行動との差. 差が小さくても, 動かしたときに"
+        "課題が成功するとは限らない (自分の動きで実演に無い状況に入ると, "
+        "ずれが重なる). 成功した割合は, 実機かシミュレータで動かして数える"
+    ] if follows_demonstrations(problem) else []
+
+    return lines
+
+
+def action_lines(problem: dict) -> list[str]:
+    """
+    README の推論に足す, 予測を歩ごとの行動の配列にする方法の行を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    lines: list[str]
+        行 (全ての歩の行動を正解にした課題でなければ, 配列に戻せないので空)
+    """
+    recipe = drafted_recipe(problem)
+    if recipe is None:
+        return []
+    record = demonstrations_of(problem)
+    learned = recipe.get("targets") or [recipe["target"]]
+    steps, names = record["action"]["steps"], record["action"]["names"]
+    lines = [
+        "    - 予測は行動の列ごとに 1 列で出る. `ml_inference` の "
+        "`actions_of` に推論パッケージと `predict` の結果を渡すと, (件数, "
+        f"{steps}, {len(names)}) の配列になる (2 つ目が歩, 3 つ目が行動)"
+    ] if learned == record["recipe"]["targets"] else []
+
+    return lines
+
+
+def demonstration_lines(problem: dict) -> list[str]:
+    """
+    README のデータの分析に足す, 実演の記録の行を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+
+    Returns
+    ----------
+    lines: list[str]
+        行 (実演をまねる課題でないか, 実演の記録を入れていなければ空)
+    """
+    record = demonstrations_of(problem)
+    if not record or not follows_demonstrations(problem):
+        return []
+    action = record["action"]
+    steps, names = action["steps"], ", ".join(
+        f"`{name}`" for name in action["names"]
+    )
+    ahead = (f"その時刻から先の {steps} 歩分の" if steps > 1
+             else "その時刻の")
+    lines = [
+        f"    - 1 行が実演の 1 時刻. 正解は{ahead}行動 ({names})"
+        + (". 1 度に出す歩数は, 読み込みの設定 `chunk` で選ぶ. まとめると良く"
+           "なるとは限らないので, 歩数を変えて, 動かしたときの成功で比べる"
+           if steps > 1 else ""),
+        "    - 分割は実演ごと (同じ実演の時刻は隣どうしでほとんど同じなので, "
+        "行ごとに分けると評価が実際より良く出る)"
+    ]
+
+    return lines

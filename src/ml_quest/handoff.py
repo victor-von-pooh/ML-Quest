@@ -2533,12 +2533,13 @@ def drop_columns(problem: dict) -> list[str]:
     ため (比べる相手としてだけ使う). ユーザーが予測の時点で分かる列に
     入れた場合は落とさない (確認が注意を出す). 分かる列を答えたときは,
     使ってよいか決めていない列も落とす (分かる列は学習に使ってよい列
-    なので, それ以外を使うと答えが漏れうるため. 相手をまとめる列は
-    分割に使うので残す). 画像, 文, 音声, 点群のファイルの読み込みでは,
-    ファイル一覧の ID のような列 (FILE_ID_COLUMNS) も落とす (使っては
-    いけない列を問わないため. 予測の時点で分かる列も問わないので, 分かる
-    列の答えに関わらず落とす). 数値の配列では, ファイルの場所は学習に使われ
-    ず, 1 件ごとの誤差の表が件の名前に使うので落とさない
+    なので, それ以外を使うと答えが漏れうるため. 相手をまとめる列も, 落と
+    しても ML-EDA が元の表の値で分割するので残さない). 画像, 文, 音声,
+    点群のファイルの読み込みでは, ファイル一覧の ID のような列
+    (FILE_ID_COLUMNS) も落とす (使ってはいけない列を問わないため. 予測の
+    時点で分かる列も問わないので, 分かる列の答えに関わらず落とす).
+    数値の配列では, ファイルの場所は学習に使われず, 1 件ごとの誤差の表が件の
+    名前に使うので落とさない
 
     Parameters
     ----------
@@ -2561,9 +2562,7 @@ def drop_columns(problem: dict) -> list[str]:
             and current.get("column") not in known):
         names = names + [current.get("column")]
     if known:
-        group = value(problem, f"{PART}.group_column")
-        names = names + [name for name in undecided_columns(problem)
-                         if name != group]
+        names = names + undecided_columns(problem)
     loader = get_value(problem, "data.loader")
     if isinstance(loader, str) and loader in CONTENT_LOADERS and (
         CONTENT_LOADERS[loader] != ARRAY_KIND

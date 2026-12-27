@@ -20,12 +20,14 @@ import yaml
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
+from ml_quest.demonstrations import demonstration_record
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.materials import image_columns
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    DECISION_NAMES, active_value, answer, applies, data_location, get_value,
-    reading_options, set_value, skips_payoff, upgrade_problem
+    DECISION_NAMES, active_value, answer, applies, data_location,
+    demonstration_answers, fill_demonstrations, get_value, reading_options,
+    set_value, skips_payoff, upgrade_problem
 )
 from ml_quest.questions import (
     BY_ID, CONTENT_LOADERS, FILE_ID_COLUMNS, PART, TEXT_COLUMN
@@ -1163,7 +1165,9 @@ def attach_data(
     updated: dict
         data (source, origin, loader, options, size, modified,
         interval_seconds, text_columns, missing_depth) と
-        information.columns を入れた問題の設定
+        information.columns を入れた問題の設定. ロボットの実演の記録なら,
+        data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
+        使う列, 実演ごとの分割) も
 
     Raises
     ----------
@@ -1227,6 +1231,12 @@ def attach_data(
     set_value(updated, "data.interval_seconds", interval_of(data, time))
     columns = [str(name) for name in data.frame.columns]
     updated = answer(updated, "information.columns", columns)
+
+    # 実演の記録から決まる答え
+    record = demonstration_record(import_eda(), data)
+    if record is not None:
+        set_value(updated, "data.demonstrations", record)
+        fill_demonstrations(updated, demonstration_answers(problem))
 
     return updated
 

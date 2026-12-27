@@ -17,7 +17,9 @@ from ml_quest import (
 from ml_quest.evaluation_names import EVALUATION_COLUMN_NAMES
 from ml_quest.data import content_kind
 from ml_quest.problem import content_kind_of
-from ml_quest.questions import CONTENT_DATA, CONTENT_LOADERS
+from ml_quest.questions import (
+    CONTENT_DATA, CONTENT_LOADERS, DEMONSTRATION_LOADER
+)
 
 # 画像, 文, 音声, 点群と, 文の列を持つ表の 2 クラスの合成のデータの, クラスの
 # 名前と当たりのクラス
@@ -864,13 +866,13 @@ def test_content_loaders() -> None:
     assert sorted(CONTENT_DATA[0]["in"]) == sorted(CONTENT_LOADERS)
 
     # ML-EDA の登録簿で kind が画像, 文, 音声, 点群か数値の配列の読み込みと,
-    # 写した対応が同じ
+    # 写した対応が同じ (実演の記録は, カメラが無ければ表になるので除く)
     eda = pytest.importorskip("ml_eda")
     kinds = {
         name: loader.kind for name, loader in eda.LOADERS.items()
         if getattr(loader, "kind", None) in (
             "image", "text", "audio", "pointcloud", "array"
-        )
+        ) and name != DEMONSTRATION_LOADER
     }
     assert kinds == CONTENT_LOADERS
 

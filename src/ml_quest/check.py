@@ -23,7 +23,7 @@ from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
     LEGACY_KEYS, PART_SETTLED, PART_TYPE,
     active_value, applies, choice_fits, closed, content_kind_of,
-    form_answers, form_values, get_value,
+    follows_demonstrations, form_answers, form_values, get_value,
     input_fits, input_kind_of, is_answered, is_part_item, lacking_needs,
     metric_range, metric_recorded, role_name, unused_answers,
     upgrade_problem, used_value,
@@ -664,6 +664,15 @@ def check_form(problem: dict) -> list[dict]:
         ))
     found += check_joined(problem, role)
 
+    # 実演をまねる課題の評価の値は, 動かしたときの成功を表さない
+    if follows_demonstrations(problem):
+        found.append(finding(
+            "info", f"{PART}.evaluation.metric",
+            "評価の値は、実演の行動との差です。差が小さくても、動かしたときに"
+            "課題が成功するとは限りません。成功した割合は、実機かシミュレータ"
+            "で動かして数えてください"
+        ))
+
     return found
 
 
@@ -1226,6 +1235,13 @@ def check_columns(problem: dict) -> list[dict]:
     return found
 
 
+# 相手をまとめる列を学習に使うときの注意 (反映の選ぶ問いと, 確認の文)
+GROUP_LEARNED = (
+    "学習に使うと、モデルが相手ごとの答えを覚えてしまい、学習に無い相手では"
+    "外れやすくなります。"
+)
+
+
 def undecided_columns(problem: dict) -> list[str]:
     """
     予測の時点で使ってよいか決めていない列を返す関数
@@ -1303,6 +1319,20 @@ def check_information(problem: dict) -> list[dict]:
             "error", f"{PART}.time_column",
             "時刻の列が使わない列に入っています。時刻は予測の時点で分かる列に"
             "入れてください"
+        ))
+
+    # 相手ごとに分けるのに, 相手をまとめる列を学習にも使う (時刻の順で分ける
+    # なら, 同じ相手の先の期間を当てるのに使えるので伝えない)
+    group = active_value(problem, f"{PART}.group_column")
+    timed = active_value(problem, f"{PART}.task") == "forecasting" or (
+        active_value(problem, f"{PART}.split_time_column")
+    )
+    if group and group in known and not timed:
+        found.append(finding(
+            "warning", "information.known",
+            f"{group} は分割に使う列 (同じ相手の行をまとめる列) ですが、予測の"
+            f"時点で分かる列にも入っています。{GROUP_LEARNED}分かる列から"
+            "外してください (外しても分割には使えます)"
         ))
 
     # 決めていない列 (目的, まとめて予測する, 時刻, 系列の列は除く)
