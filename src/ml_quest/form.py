@@ -215,6 +215,9 @@ DECIDING = ("keeps", "shapes", "clues")
 # コードの始点にもならないため)
 SHAPING = ("materials", "shapes")
 
+# 部品ごとの, 値が 1 つ合ったときに一緒に使える値を書く, 雛形の行の項目
+BESIDE = {"materials": "added", "clues": "along"}
+
 # 課題の形の答えの, 段の中の項目の名前から短い名前 (要約の文, 受け渡しの
 # 値, 雛形が使わない答えを伝える文に使う. 要約に並べる順)
 FORM_NAMES = {
@@ -242,13 +245,15 @@ AXIS_CHOICES = {"keeps": KEEPS, "materials": MATERIALS, "shapes": SHAPES,
 NEED_REASONS = {
     ("materials", "environment"): (
         "行動を試し、その結果から学ぶためです。",
-        "今ある記録だけから方策を学ぶ雛形は、まだありません。",
+        "報酬の付いた記録だけから方策を学ぶ雛形は、まだありません。",
     ),
     ("materials", "capture"): (
         "画素ごとの深度をカメラの位置で 3D の点に戻し、その点を入力にする"
         "ためです。",
         "写真だけから 3D の形を作る雛形は、まだありません。",
     ),
+    ("clues", "human"): ("実演の行動を正解にして学ぶためです。",),
+    ("keeps", "behavior"): ("実演の行動を当てるモデルを作るためです。",),
 }
 
 # 部品の答え (辞書) のうち, 部品の問いで選んでいなくても, ほかの問いの答えから
@@ -283,6 +288,15 @@ WRITTEN_SHAPES = ("drawing", "program", "graph", "plan")
 # derived
 DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
 
+# 実演をまねる雛形の, 画面の言葉と, 必ず伝える注意 (評価の値が良くても, 動かし
+# たときの成功は分からないため)
+IMITATION_NAME = "実演をまねる"
+IMITATION_CAUTION = (
+    "学ぶのは、実演の行動をまねることだけです。実演に無い状況での動きと、"
+    "動かしたときに課題が成功するかは、評価の値からは分かりません。実機か"
+    "シミュレータで動かして確認してください。"
+)
+
 # 学習の雛形ごとの, 使う部品の答えと, 組から決まる細かい答え. skeleton は
 # 雛形の型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
 # 形, clues は手がかりから正解の出どころ. kind は正解の種類 (問わない役割は
@@ -292,6 +306,8 @@ DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
 # に, 代わりに画面に出す言葉 (問いの項目の名前と値から. 無い行もある).
 # derived は, 学習のコードが作るモデルを使って, 自分で求めるか用意すれば残せる
 # もの (keeps とは重ねない. 無い行もある. 上の DERIVED).
+# caution は, その雛形を使うときに必ず伝える注意 (無い行もある). along は,
+# clues の 1 つが合うときに, 一緒に選んでもよい手がかり (無い行もある).
 # added は, materials の 1 つを読み込んだデータの 1 件に足せる材料 (無い行も
 # ある. materials のどれも選んでいない課題では使わない).
 # 1 つの雛形が, 組み合わせによって受けるものを変えるときは行を分ける.
@@ -448,6 +464,34 @@ ROWS = (
      "answers": {"autonomous": True},
      "also": {"collect": ("simulator", "online")},
      "traits": ("streaming",)},
+    # 実演の行動を, 1 時刻ごとの正解の列として当てる (behavior cloning). 先の
+    # 何歩かの行動も, 複数の正解の列として一度に出す. 値やクラスは, 好みの点数
+    # や, 行動でない正解のこともあるので, 動き方を残し, 実演から学ぶときだけ
+    # 合う (needs と, 一緒に選んでもよいだけの「正解がある」で分ける)
+    *({"skeleton": "column", "role": "predict", "kind": "column",
+       "keeps": ("behavior",), "materials": materials,
+       "needs": {"clues": ("human",)}, "answers": {}, "also": HUMAN_LABELS,
+       "labels": {"role": {"predict": f"{IMITATION_NAME} (人の実演を正解に"
+                           "して、観測から先の行動を出す。模倣学習、behavior "
+                           "cloning)"}},
+       "caution": IMITATION_CAUTION,
+       "added": () if materials == ("points",) else (
+           *ADDED_MATERIALS, "trajectory"
+       ),
+       "traits": ("conditioned", "streaming"), **shaped}
+      for shaped in (
+          {"shapes": {"motion": "value"},
+           "clues": {"human": "column", "labels": "column"}},
+          {"shapes": {"motion": "value", "value": "value", "series": "value",
+                      "class": "class"},
+           "clues": {"human": "column"}, "along": ("labels",),
+           "needs": {"clues": ("human",), "keeps": ("behavior",)}},
+      )
+      for materials in (
+          ("trajectory", "table", "series", "events"), ("image",),
+          ("text",), ("points",), ("wave",),
+          *((material,) for material in CONTENT_MATERIALS["array"])
+      )),
 )
 
 # 「モデル」を足した, 雛形の表
@@ -582,15 +626,15 @@ def matched_values(template: dict, axis: str, answer: object) -> list[str]:
     ----------
     matched: list[str]
         雛形の表にある値 (材料は, 読み込むデータに当たる値があれば, 1 件に
-        足せる値も)
+        足せる値も. 手がかりは, 合う値があれば, 一緒に選んでもよい値も)
     """
     # 自分の言葉の答えは, 雛形の表に無いとみなす
     known = known_values(axis, answer)
     matched = [value for value in known if value in template[axis]]
-    if axis == "materials" and matched:
-        added = template.get("added", ())
+    if matched and axis in BESIDE:
+        beside = template.get(BESIDE[axis], ())
         matched = [value for value in known
-                   if value in template[axis] or value in added]
+                   if value in template[axis] or value in beside]
 
     return matched
 

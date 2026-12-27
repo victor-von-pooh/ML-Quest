@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.check import (
-    check_group, check_parts, check_shape, check_v1, finding,
+    GROUP_LEARNED, check_group, check_parts, check_shape, check_v1, finding,
     is_anomaly_part, is_column_part, is_demand_part, is_generate_part,
     is_group_part, is_items_part, is_policy_part, is_price_part,
     is_uplift_part, split_errors, undecided_columns
@@ -11,6 +11,7 @@ from ml_quest.check import (
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
 )
+from ml_quest.demonstrations import drafted_recipe, idle_columns
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
     ARRAY_KIND, ARRAY_TARGET, DENOISE_SECONDS, EXAMPLE_ITEM_STEPS,
@@ -18,7 +19,6 @@ from ml_quest.handoff import (
     build_stages, column_model_example, export_split, export_stages,
     no_ml_message, project_of, writer_of
 )
-from ml_quest.materials import material_columns, without_material
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, data_location, get_value, questions, set_value,
@@ -26,6 +26,9 @@ from ml_quest.problem import (
 )
 from ml_quest.questions import (
     DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS
+)
+from ml_quest.recipe_columns import (
+    material_columns, without_column, without_material
 )
 
 # レシピの分割の割合の既定値 (データの分析の段階で変えられる)
@@ -648,6 +651,12 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     recipe: dict
         ML-EDA のレシピ
     """
+    # 実演の記録は, 読み込みが決めた下書きから
+    drafted = drafted_recipe(problem)
+    if drafted is not None:
+        drafted["split"] = draft_split(data, drafted["split"])
+        return drafted
+
     # 除く列
     steps: list[dict] = []
     if data["drop"]:
@@ -689,25 +698,9 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     if data["task"] in STANDARDIZED_TASKS:
         steps.append({"op": "standardize", "columns": "auto"})
 
-    # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば
-    # グループごと, 分類は層化, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
-    # を通知する
-    method = data["split"]
-    group = data.get("group_column")
-    split: dict[str, Any] = {"method": method, "valid": VALID_RATIO,
-                             "test": TEST_RATIO, "seed": 0}
-    if group:
-        split["column"] = group
-    if method == "time" and data["task"] != "forecasting" and (
-        data.get("time_column")
-    ):
-        # 時系列の予測でない分類と回帰は, 時系列として読まなくても時刻の
-        # 順に分けられるように, 時刻の列を分割の設定 (split) に書く (ML-EDA
-        # の split.time)
-        split["time"] = data["time_column"]
     recipe = {
         "format_version": 1, "target": data["target"], "task": data["task"],
-        "steps": steps, "split": split,
+        "steps": steps, "split": draft_split(data),
     }
     if data.get("targets"):
         # 正解の列が複数 (ML-EDA の targets)
@@ -722,10 +715,47 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         # 数値の配列は値の大きさが決まっていないので, 標準化しないと学習が
         # 進まない. 同じ計算から取った件は, 答えていなければ伝える
         recipe["item_steps"] = copy.deepcopy(ARRAY_ITEM_STEPS)
-        if not group:
+        if not data.get("group_column"):
             notes.append(ARRAY_GROUP_NOTE)
 
     return recipe
+
+
+def draft_split(data: dict, ratios: Optional[dict] = None) -> dict:
+    """
+    受け渡しの値から, レシピの分割の下書きを作る関数
+
+    Parameters
+    ----------
+    data: dict
+        受け渡しのデータの分析の値
+    ratios: Optional[dict] = None
+        検証用とテスト用の割合 valid と test を持つ分割 (None なら既定の割合)
+
+    Returns
+    ----------
+    split: dict
+        レシピの split
+    """
+    # 分割は受け渡しの値 (時系列は時刻の順, 相手をまとめる列があれば
+    # グループごと, 分類は層化, 他は無作為). 時刻の順でも相手の列を書くと, 重なり
+    # を通知する
+    ratios = ratios or {"valid": VALID_RATIO, "test": TEST_RATIO}
+    method = data["split"]
+    group = data.get("group_column")
+    split: dict[str, Any] = {"method": method, "valid": ratios["valid"],
+                             "test": ratios["test"], "seed": 0}
+    if group:
+        split["column"] = group
+    if method == "time" and data["task"] != "forecasting" and (
+        data.get("time_column")
+    ):
+        # 時系列の予測でない分類と回帰は, 時系列として読まなくても時刻の
+        # 順に分けられるように, 時刻の列を分割の設定 (split) に書く (ML-EDA
+        # の split.time)
+        split["time"] = data["time_column"]
+
+    return split
 
 
 def text_recipe(
@@ -1219,12 +1249,14 @@ def recipe_columns(recipe: dict) -> tuple[set[str], int]:
     return result
 
 
-def unused_columns(recipe: dict) -> set[str]:
+def unused_columns(problem: dict, recipe: dict) -> set[str]:
     """
     レシピで落とし, 足した材料にも選んでいない列を返す関数
 
     Parameters
     ----------
+    problem: dict
+        問題の設定
     recipe: dict
         ML-EDA のレシピ
 
@@ -1232,9 +1264,10 @@ def unused_columns(recipe: dict) -> set[str]:
     ----------
     unused: set[str]
         学習に使わない列 (材料に選んだ列は, 手順で落としても中身が学習に入る
-        ので含めない)
+        ので含めない. カメラのある実演では, 材料に選んでいない列も)
     """
-    unused = recipe_columns(recipe)[0] - material_columns(recipe)
+    unused = (recipe_columns(recipe)[0] - material_columns(recipe)
+              ) | idle_columns(problem, recipe)
 
     return unused
 
@@ -1320,7 +1353,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     # 予測の時点で分かるかを選ぶ問い (黙って特徴にしない)
     conflicts, choices = recipe_conflicts(updated, recipe)
     if target and old_target and target != old_target and (
-        old_target not in unused_columns(recipe)
+        old_target not in unused_columns(updated, recipe)
     ):
         choices = [item for item in choices
                    if item["column"] != old_target]
@@ -2220,7 +2253,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     """
     # 目的の列を落とす手順と, 使ってはいけない列を使う (書き換えずにエラー)
     dropped, smallest = recipe_columns(recipe)
-    unused = unused_columns(recipe)
+    unused = unused_columns(problem, recipe)
     conflicts = []
     target = recipe.get("target")
     if target and target in dropped:
@@ -2252,16 +2285,25 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     ]
 
     # 分かる列を答えたのに決めていない列を使う (下書きは落とすので, 使う
-    # なら分かる列に移す. 相手をまとめる列は分割に使うので除く)
+    # なら分かる列に移す). 相手をまとめる列は, 相手ごとに分けるなら削除を先に
+    # 勧め, 時刻の順で分けるなら, 手がかりになるので尋ねない
+    split = recipe.get("split") or {}
+    method, written = split.get("method"), split.get("column") or None
     group = active_value(problem, f"{PART}.group_column")
+    grouping = (group, written) if method in GROUP_SPLITS else ()
     if active_value(problem, "information.known"):
         choices += [
+            {"column": name, "options": ["drop", "known"],
+             "message": f"{name} は分割に使う列ですが、レシピで学習にも使って"
+                        f"います。{GROUP_LEARNED}レシピで削除しますか (削除"
+                        "しても分割には使えます)、分かる列に移しますか"}
+            if name in grouping else
             {"column": name, "options": ["known", "drop"],
              "message": f"{name} は予測の時点で使ってよいか決めていない列"
                         "ですが、レシピで使っています。分かる列に移しますか、"
                         "レシピで削除しますか"}
             for name in undecided_columns(problem)
-            if name not in unused and name != group
+            if name not in unused and (name in grouping or name != group)
         ]
 
     # 決める時点で分からない期の値と, 時系列の分割
@@ -2272,9 +2314,6 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             f"レシピの過去の値が {smallest} 期前から始まっていますが、決める"
             f"時点で分かるのは {min_lag} 期前からです (漏れになります)"
         ))
-    method = (recipe.get("split") or {}).get("method")
-    group = active_value(problem, f"{PART}.group_column")
-    written = (recipe.get("split") or {}).get("column") or None
     if group != written:
         conflicts.append(finding(
             "warning", f"{PART}.group_column",
@@ -2389,41 +2428,6 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
     set_value(updated, "data.recipe", recipe)
 
     return updated
-
-
-def without_column(steps: list, column: str) -> list:
-    """
-    過去の値と落とす手順の他の手順の対象から, 列を外す関数
-
-    Parameters
-    ----------
-    steps: list
-        レシピの手順
-    column: str
-        外す列
-
-    Returns
-    ----------
-    kept: list
-        外した後の手順 (対象が無くなった手順は除く)
-    """
-    # columns を持つ手順は列を外し, 1 つの列 (column) の手順は除く
-    kept = []
-    for step in steps:
-        if step.get("op") in ("lag", "drop_columns"):
-            kept.append(step)
-            continue
-        if step.get("column") == column:
-            continue
-        names = step.get("columns")
-        if isinstance(names, list) and column in names:
-            rest = [name for name in names if name != column]
-            if not rest:
-                continue
-            step = {**step, "columns": rest}
-        kept.append(step)
-
-    return kept
 
 
 def apply_group(problem: dict, group: dict) -> dict:

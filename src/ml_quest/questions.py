@@ -93,9 +93,12 @@ MOVES = [USES_ML, OWN_ROLE,
                   {"id": f"{PART}.clues",
                    "has": ["reward", "experiment"]}]}]
 
-# 安全を文で問う場合 (合う雛形の無い問題で, 動き方を残す. 雛形のある方策
-# は, 範囲と止める条件を数で問う)
-MOVING = [USES_ML, OWN_ROLE, {"id": f"{PART}.keeps", "has": ["behavior"]}]
+# 安全を文で問う場合 (動き方を残す問題で, 合う雛形が無いか, 実演をまねる. 強化
+# 学習は, 範囲と止める条件を数で問う)
+MOVING = [USES_ML, {"id": f"{PART}.keeps", "has": ["behavior"]},
+          {"any": [OWN_ROLE,
+                   {"all": [{"id": f"{PART}.role", "equals": "predict"},
+                            {"id": f"{PART}.clues", "has": ["human"]}]}]}]
 
 # 比べる正解があるかを流れで問う場合 (学習の手がかりに正解があると答えた
 # 問題には, 流れでは重ねて問わない)
@@ -125,6 +128,10 @@ CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
 # データセットは中身が決まらないので絞らない)
 INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
                  "excel": "table", "capture": "capture"}
+
+# ロボットの実演の記録の, ML-EDA の読み込みの名前 (ML-EDA の kind は画像だが,
+# カメラの無い記録は表になるので, CONTENT_LOADERS には入れない)
+DEMONSTRATION_LOADER = "lerobot"
 
 # 表のファイルの読み込みの名前
 TABLE_FILE_LOADERS = [loader for loader, kind in INPUT_LOADERS.items()
@@ -1800,9 +1807,12 @@ QUESTIONS: list[dict[str, Any]] = [
      "title": "同じ相手の行をまとめる列はどれですか (分割をまたがせない)",
      "help": "1 人の会員、1 台の機械、1 回の撮影に行が何行もあるとき、学習と"
              "確認に同じ相手が入ると、確認が甘くなる (覚えた相手を当てるだけに"
-             "なる)。書くと、データの分析の段階で相手ごとに分けます。1 件の単位"
-             "が「まとまり」なら、まとまりを表す列を書きます。例: member_id、"
-             "shot_id。無ければ空のまま。"},
+             "なる)。書くと、データの分析の段階で相手ごとに分けます。分けるため"
+             "だけに使う列なので、予測の時点で分かる列には入れません。ただし、"
+             "時刻の順で分ける課題では、使ってはいけない列に入れない限り、店の"
+             "違いのような手がかりとして学習にも使います。1 件の単位が「まと"
+             "まり」なら、まとまりを表す列を書きます。例: member_id、shot_id。"
+             "無ければ空のまま。"},
     {"id": f"{PART}.positive", "section": 5, "kind": "text",
      "required": False,
      "when": [*COLUMN_TARGET,

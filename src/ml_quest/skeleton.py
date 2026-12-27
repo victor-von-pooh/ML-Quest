@@ -31,6 +31,9 @@ from ml_quest.data import (
     dataset_info, image_files, inspect_data, inspect_key, items_message,
     label_text
 )
+from ml_quest.demonstrations import (
+    STILL_ACTIONS, action_lines, demonstration_lines, score_lines
+)
 from ml_quest.evaluation_names import ORIGINAL_UNIT, REBUILT_UNIT
 from ml_quest.form import OWN
 from ml_quest.frames import (
@@ -58,7 +61,7 @@ from ml_quest.items_skeleton import (
 from ml_quest.loaders import add_train_loader
 from ml_quest.materials import (
     MATERIALS_LOG, REFUSED, added_materials, image_lines, input_lines,
-    material_columns, material_lines, several_materials
+    material_lines, several_materials
 )
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.policy_skeleton import (
@@ -79,12 +82,14 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_FIELDS, active_value, applies, content_kind_of, data_location,
-    get_value, questions, set_value, skips_payoff, upgrade_problem
+    follows_demonstrations, get_value, questions, set_value, skips_payoff,
+    upgrade_problem
 )
 from ml_quest.rank_skeleton import (
     RANK_DATASET, RANK_LIBRARIES, rank_config, rank_name, rank_readme,
     rank_script
 )
+from ml_quest.recipe_columns import material_columns
 from ml_quest.table_skeleton import (
     TABLE_LIBRARIES, table_config, table_readme, table_script
 )
@@ -6101,7 +6106,9 @@ def training_script(
             # 分布の出力の大きさは水準の数で, 正解の列は 1 つ)
             scaling = "目的の値は正解の列ごとに学習用の平均と標準偏差で標準化"
             scale_lines = ("    center, scale = y_train.mean(dim=0), "
-                           "y_train.std(dim=0)")
+                           "y_train.std(dim=0)") + (
+                STILL_ACTIONS if follows_demonstrations(problem) else ""
+            )
             target_scale = ('{"center": center.tolist(), '
                             '"scale": scale.tolist()}')
     tail = Template(MAIN).substitute(
@@ -6558,9 +6565,10 @@ def column_lines(data: dict, used: set[str]) -> list[str]:
         lines.append("    - 学習に使ってよい列 (予測の時点で分かる列): "
                      + ", ".join(f"`{name}`" for name in data["known"]))
     drop = [name for name in data["drop"] if name not in used]
+    split = ", 分割にだけ使う列" if data.get("group_column") in drop else ""
     if drop:
         lines.append("    - 学習に使わない列 (予測の時点で分からない列と, "
-                     "使ってはいけない列): "
+                     f"使ってはいけない列{split}): "
                      + ", ".join(f"`{name}`" for name in drop))
 
     return lines
@@ -6655,14 +6663,15 @@ def project_readme(
             "値から先の値を当てる形になる"
         )
     kind = content_kind(stages)
-    used = material_columns(get_value(problem, "data.recipe"))
+    used = material_columns({"materials": added_materials(problem)})
     lines += column_lines(data, used) if kind is None else [
         "    - "
         + content_text(CONTENT_DATA, BASED_CONTENT_DATA, kind, problem)
     ]
-    lines += material_lines(problem)
+    lines += material_lines(problem) + demonstration_lines(problem)
     outputs = ("クラスの数 (softmax を付けない値)"
-               if stages["model"]["outputs"] is None else "1")
+               if stages["model"]["outputs"] is None
+               else str(stages["model"]["outputs"]))
     if is_column_distribution(problem):
         outputs = (
             "分位点の水準の数 (config の `model.quantiles`. 既定は "
@@ -6707,10 +6716,12 @@ def project_readme(
         "できる). 結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残る. "
         f"検証用の `{stages['training']['monitor']}` が最も良いモデルを選ぶ. "
         + TRIVIAL_SENTENCE + compare + MISSING_SENTENCE,
+        *score_lines(problem),
         "4. **推論**: 実験の中の `inference/` を登録する. "
         + default_decision_text(problem, dropped)
         + (f". 予測するのは, 決める時点の行から {horizon} 期先の値"
            if horizon else ""),
+        *action_lines(problem),
         "", "`train.py` は出発点なので, 問題に合わせて書き足す. 問題を変えた"
         "ら, 書き出し直すか手で直す.", "",
     ]

@@ -71,7 +71,8 @@ UNIQUE = {
     "音声の潜在空間": ("representation", "wave", "latent", "self"),
     "写真から深度": ("answers", "image", "map", "labels"),
     "計算の条件の表から場": ("answers", "table", "map", "simulation"),
-    "写真と指示で動くアーム": ("behavior", "image", "motion", "human"),
+    "写真を見て報酬で動きを学ぶアーム": ("behavior", "image", "motion",
+                         "reward"),
     "ルートを頂点と辺から解く": ("solution", "graph", "order", "reward"),
     "文から 3D の形": ("work", "text", "three_d", "teacher"),
 }
@@ -344,7 +345,7 @@ def test_order_of_answers_does_not_matter() -> None:
 
 @pytest.mark.parametrize("case", [
     ({"role": "act", "output": "action", "target.source": "human"},
-     "motion", "human"),
+     "order", "human"),
     ({"role": "generate", "target.kind": "text", "output": "text",
       "target.source": "self"}, "text", "self"),
 ])
@@ -770,11 +771,16 @@ def test_unmatched_source_has_no_code(source: str) -> None:
 
 def test_moving_problem_asks_safety() -> None:
     """
-    動き方を残す課題では, 合う雛形が無くても安全のために守ることを聞く
+    動き方を残す課題では, 合う雛形が無くても安全のために守ることを聞く.
+    人の実演をまねる課題でも聞き, 動かせるものは, 雛形が決めるので聞かない
     """
     key = f"{PART}.safety"
-    moving = by_id(shaped_problem(*UNIQUE["写真と指示で動くアーム"]))
+    moving = by_id(shaped_problem(
+        *UNIQUE["写真を見て報酬で動きを学ぶアーム"]
+    ))
     assert moving[key]["ask"] and moving[f"{PART}.movable"]["ask"]
+    copied = by_id(shaped_problem("behavior", "image", "motion", "human"))
+    assert copied[key]["ask"] and f"{PART}.movable" not in copied
     assert key not in by_id(shaped_problem(*UNIQUE["音声の潜在空間"]))
 
 
@@ -846,8 +852,8 @@ def test_policy_needs_environment(materials: list[str]) -> None:
     assert note.startswith(
         "「環境やシミュレータ」が無いと、この雛形では学べません。"
     )
-    assert note.endswith("今ある記録だけから方策を学ぶ雛形は、まだありませ"
-                         "ん。")
+    assert note.endswith("報酬の付いた記録だけから方策を学ぶ雛形は、まだあり"
+                         "ません。")
 
     # 選んでも同じことを確認で伝える. 環境で試して集めると答えれば消える
     problem = answer(problem, ROLE, "effect")

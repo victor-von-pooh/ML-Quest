@@ -7,6 +7,7 @@
 import re
 from typing import Any, Optional
 
+from ml_quest.demonstrations import drafted_recipe
 from ml_quest.form import CONTENT_MATERIALS, joined_values, uncovered
 from ml_quest.problem import (
     active_value, content_kind_of, count_values, form_answers, get_value,
@@ -207,7 +208,7 @@ MATERIAL_TEXTS = {"table": "表の列", "text": "文の列",
                   "image": "画像の場所の列"}
 
 # 表の列として学習に使う材料の答え
-COLUMN_MATERIALS = ("table", "series", "events")
+COLUMN_MATERIALS = ("table", "series", "events", "trajectory")
 
 # README に書く, モデルの入力の中身 (先頭の材料は入れたデータの種類. None は
 # 表)
@@ -217,7 +218,7 @@ INPUT_TEXTS = {None: "表の列", "table": "表の列", "image": "画像", "text
 
 def added_materials(problem: dict) -> list[Any]:
     """
-    反映したレシピの, 1 件に足した材料を返す関数
+    レシピの, 1 件に足した材料を返す関数
 
     Parameters
     ----------
@@ -227,9 +228,10 @@ def added_materials(problem: dict) -> list[Any]:
     Returns
     ----------
     found: list[Any]
-        レシピの materials (無ければ空)
+        反映したレシピの materials (無ければ空. 反映する前の, 実演をまねる
+        課題では, 下書きのもの)
     """
-    recipe = get_value(problem, "data.recipe")
+    recipe = get_value(problem, "data.recipe") or drafted_recipe(problem)
     found = recipe.get("materials") if isinstance(recipe, dict) else None
     found = list(found) if isinstance(found, list) else []
 
@@ -272,63 +274,6 @@ def waiting_materials(problem: dict, role: Any) -> list[str]:
     waiting = [value for value in waiting if value not in taken]
 
     return waiting
-
-
-def material_columns(recipe: Any) -> set[str]:
-    """
-    レシピの足した材料に選んだ列を返す関数
-
-    文と画像の材料は元の表から中身を読むので, 手順で落とした列でも学習に入る
-
-    Parameters
-    ----------
-    recipe: Any
-        ML-EDA のレシピ (無ければ None)
-
-    Returns
-    ----------
-    columns: set[str]
-        列の名前 (材料を足していなければ空)
-    """
-    materials = recipe.get("materials") if isinstance(recipe, dict) else None
-    columns = set()
-    for item in materials if isinstance(materials, list) else []:
-        if isinstance(item, dict):
-            names = item.get("columns") or [item.get("column")]
-            columns |= {name for name in names if isinstance(name, str)}
-
-    return columns
-
-
-def without_material(materials: list, column: str) -> list:
-    """
-    足した材料から, 1 つの列を外す関数
-
-    Parameters
-    ----------
-    materials: list
-        レシピの materials
-    column: str
-        外す列
-
-    Returns
-    ----------
-    kept: list
-        外した後の材料 (使う列が無くなった材料は除く)
-    """
-    kept = []
-    for item in materials:
-        if item.get("column") == column:
-            continue
-        names = item.get("columns")
-        if isinstance(names, list) and column in names:
-            rest = [name for name in names if name != column]
-            if not rest:
-                continue
-            item = {**item, "columns": rest}
-        kept.append(item)
-
-    return kept
 
 
 def image_columns(problem: dict) -> list[str]:

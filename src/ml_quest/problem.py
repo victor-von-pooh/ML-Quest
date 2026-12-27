@@ -30,7 +30,7 @@ from ml_quest.parts import (
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
     BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
-    FINAL_PART_QUESTION, IMPLIED, INPUT_LOADERS,
+    DEMONSTRATION_LOADER, FINAL_PART_QUESTION, IMPLIED, INPUT_LOADERS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
@@ -488,7 +488,8 @@ def used_value(problem: dict, key: str) -> Any:
     value = get_value(problem, key)
     if key == KEEPS_KEY and not is_answered(value):
         value = implied_keeps(
-            get_value(problem, f"{PART}.role"),
+            "act" if imitates(problem) else get_value(problem,
+                                                      f"{PART}.role"),
             get_value(problem, f"{PART}.autonomous")
         ) or None
 
@@ -770,7 +771,7 @@ def form_values(
     if not kept and not moving:
         return None
 
-    # 選んだ役割の雛形 (動き方を役割から補っていれば, 強化学習だけ). 答えの
+    # 選んだ役割の雛形 (動き方を役割から補っていれば, それを残す雛形だけ). 答えの
     # 全てを使う雛形があれば, それだけ. 残したいものだけが違う雛形なら, 自分で
     # 選んだ役割の答えが消えないように, 近い雛形の値も選べるまま. 自動で
     # 決まった役割では残さない (部品を答え直した後も前の雛形が残り, 別の学習の
@@ -778,7 +779,7 @@ def form_values(
     kind = get_value(problem, f"{PART}.target.kind")
     near = [item for item in near_templates(answers)
             if role in (None, item["role"])
-            and (kept or item["answers"].get("autonomous") is True)]
+            and (kept or "behavior" in item["keeps"])]
     exact = [item for item in near if is_exact(item, answers)]
     chosen = get_value(problem, f"{PART}.{PART_SETTLED}") is None
     templates = near if chosen and any(
@@ -836,16 +837,39 @@ def picks_behavior(problem: dict) -> bool:
     Returns
     ----------
     behavior: bool
-        観測から動作を決める役割か, 強化学習 (続けて行動を選ぶと答えた
-        効果の見積もり) か
+        観測から動作を決める役割か, そこから決まった実演をまねる雛形か, 強化
+        学習 (続けて行動を選ぶと答えた効果の見積もり) か
     """
     role = get_value(problem, f"{PART}.role")
-    behavior = role == "act" or (
+    behavior = role == "act" or imitates(problem) or (
         role == "effect"
         and get_value(problem, f"{PART}.autonomous") is True
     )
 
     return behavior
+
+
+def imitates(problem: dict) -> bool:
+    """
+    観測から動作を決める役割から自動で決まった, 実演をまねる雛形かを返す関数
+
+    この雛形の役割の値は予測と同じなので, 手元に残したいものに答えていないと
+    きは, 役割を自動で決めた印だけが, 動き方を残すことを覚えている
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: bool
+        役割が予測で, 観測から動作を決める役割から自動で決まったか
+    """
+    found = (get_value(problem, f"{PART}.role") == "predict"
+             and get_value(problem, f"{PART}.{PART_SETTLED}") == "act")
+
+    return found
 
 
 def policy_answers(rows: list[dict]) -> set:
@@ -978,7 +1002,12 @@ def closest_rows(problem: dict, role: Any) -> list[dict]:
         (方策か) に答えていれば, その答えに合う雛形だけ. 近い雛形が無ければ,
         役割の雛形の全てから選ぶ)
     """
+    # 「予測する」を選ぶと, 役割から補う手元に残したいものも替わる
     answers = form_answers(problem)
+    if role == "predict" and not imitates(problem) and not is_answered(
+        get_value(problem, KEEPS_KEY)
+    ):
+        answers["keeps"] = implied_keeps(role)
     chosen = role_rows(role, active_value(problem, f"{PART}.autonomous"))
     rows = [row for row in chosen if is_near(row, answers)] or chosen
     costs = [distance(row, answers) for row in rows]
@@ -1001,12 +1030,12 @@ def fitting_rows(problem: dict, role: Any) -> list[dict]:
     Returns
     ----------
     rows: list[dict]
-        続けて行動を選ぶか (方策か) に答えていれば, その答えに合う雛形の行.
-        答える前は, 課題の形に一番近い雛形の行
+        効果の見積もりで, 続けて行動を選ぶか (方策か) に答えていれば, その
+        答えに合う雛形の行. 他は, 課題の形に一番近い雛形の行
     """
     chosen = active_value(problem, f"{PART}.autonomous")
-    rows = (role_rows(role, chosen) if isinstance(chosen, bool)
-            else closest_rows(problem, role))
+    rows = (role_rows(role, chosen) if role == "effect"
+            and isinstance(chosen, bool) else closest_rows(problem, role))
 
     return rows
 
@@ -1205,8 +1234,11 @@ def settle_form(problem: dict, chosen: bool) -> None:
     # 問題の役割は, 選べなくなったときだけ消す
     key = f"{PART}.role"
     part = next(iter(parts_of(problem)), {})
+    moving = picks_behavior(problem)
+    kept = ({name: get_value(problem, f"{PART}.{name}")
+             for name in FORM_DETAILS} if imitates(problem) else {})
     mark = part.pop(PART_SETTLED, None)
-    if mark == "act" and not chosen and picks_behavior(problem):
+    if mark == "act" and not chosen and moving:
         restore_act(problem)
     role = part.get("role")
     settled = settled_role(problem)
@@ -1236,7 +1268,8 @@ def settle_form(problem: dict, chosen: bool) -> None:
     if role in (None, OWN):
         return
 
-    # 細かい答えも, 選べないものは消し, 1 つに決まるものは入れる
+    # 細かい答えも, 選べないものは消し, 1 つに決まるものは入れる. 実演をまねる
+    # 雛形に決め直したときは, 選んでいた答えを戻す
     for name in FORM_DETAILS:
         place = f"{PART}.{name}"
         values = form_values(problem, place)
@@ -1246,6 +1279,9 @@ def settle_form(problem: dict, chosen: bool) -> None:
         if value is not None and value not in values:
             set_value(problem, place, None)
             value = None
+        if value is None and kept.get(name) in values:
+            value = kept[name]
+            set_value(problem, place, value)
         usual = form_values(problem, place, also=False) or []
         if value is None and len(usual) == 1:
             set_value(problem, place, usual[0])
@@ -1253,8 +1289,8 @@ def settle_form(problem: dict, chosen: bool) -> None:
 
 def restore_act(problem: dict) -> None:
     """
-    観測から動作を決める役割から自動で決めた強化学習を, 選んだ役割に戻す
-    関数
+    観測から動作を決める役割から自動で決めた雛形 (強化学習か, 実演をまねる
+    雛形) を, 選んだ役割に戻す関数
 
     答えを変えた後に決め直すため. 雛形から決まった答えも消す (また決まれば
     入る)
@@ -1268,7 +1304,7 @@ def restore_act(problem: dict) -> None:
     ----------
     None
     """
-    for name in ("autonomous", "output", "target.source"):
+    for name in ("autonomous", "output", "target.source", "target.kind"):
         set_value(problem, f"{PART}.{name}", None)
     set_value(problem, f"{PART}.role", "act")
 
@@ -1757,6 +1793,10 @@ def content_kind_of(problem: dict) -> Optional[str]:
         image (画像), text (文), audio (音声), pointcloud (点群) か
         array (数値の配列). 表と時系列と, データを入れていなければ None
     """
+    # 実演の記録は, カメラがあれば画像
+    if demonstrations_of(problem).get("cameras"):
+        return "image"
+
     # 読み込みの名前と, 表の中の文の列を文として読む設定 (入力の文の列の
     # 答えも含む)
     loader = get_value(problem, "data.loader")
@@ -1782,6 +1822,308 @@ def content_kind_of(problem: dict) -> Optional[str]:
     return kind
 
 
+def demonstrations_of(problem: dict) -> dict:
+    """
+    入れた実演の記録から, 問題の設定に残したものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    record: dict
+        demonstrations.demonstration_record の結果 (実演の記録を入れていなけ
+        れば空)
+    """
+    record = get_value(problem, "data.demonstrations")
+    record = (record if isinstance(record, dict) and get_value(
+        problem, "data.loader"
+    ) == DEMONSTRATION_LOADER else {})
+
+    return record
+
+
+def follows_demonstrations(problem: dict) -> bool:
+    """
+    人の実演をまねて行動を出す課題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    found: bool
+        役割が予測で, 手がかりに人の実演を選び, 動き方を残すか動作の系列を
+        出すか
+    """
+    answers = form_answers(problem)
+    found = (active_value(problem, f"{PART}.role") == "predict"
+             and "human" in (answers["clues"] or [])
+             and ("behavior" in (answers["keeps"] or [])
+                  or "motion" in (answers["shapes"] or [])))
+
+    return found
+
+
+def demonstration_answers(problem: dict) -> dict:
+    """
+    実演の記録から決まる答えを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    answers: dict
+        問いの識別子から答え. 正解はこれからの行動, 学習に使うのはカメラと状態と
+        指示の文, 分割は実演ごと. 残りの列 (実演の番号や時刻) は使ってはいけ
+        ない列 (実演の記録を入れていなければ空)
+    """
+    record = demonstrations_of(problem)
+    if not record:
+        return {}
+    recipe = record["recipe"]
+    first, *extra = recipe["targets"]
+    texts = [item["column"] for item in recipe.get("materials") or []
+             if item["kind"] == "text"]
+    known = [*record["cameras"], *record["state"], *texts]
+    columns = get_value(problem, "information.columns") or []
+    answers = {
+        f"{PART}.task": recipe["task"], f"{PART}.target.column": first,
+        f"{PART}.target.extra": extra,
+        f"{PART}.group_column": recipe["split"]["column"],
+        "information.known": known,
+        "information.forbidden": [name for name in columns
+                                  if name not in (*recipe["targets"], *known)]
+    }
+
+    return answers
+
+
+def left_actions(problem: dict) -> list[str]:
+    """
+    実演をまねる課題で, 正解から外した行動の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    names: list[str]
+        1 歩でも正解に無い行動の名前 (実演の記録を入れていないか, 目的変数を
+        行動でない列に変えていれば空)
+    """
+    actions = action_columns(demonstrations_of(problem))
+    first, *extra = chosen_targets(problem)
+    if first not in actions or not follows_demonstrations(problem):
+        return []
+    names = list(dict.fromkeys(
+        name for column, name in actions.items()
+        if column not in (first, *extra)
+    ))
+
+    return names
+
+
+def action_columns(record: dict) -> dict[str, str]:
+    """
+    実演の記録の, 正解にする列から, 行動の名前を引く辞書を作る関数
+
+    Parameters
+    ----------
+    record: dict
+        実演の記録 (demonstrations_of の結果)
+
+    Returns
+    ----------
+    actions: dict[str, str]
+        列の名前 (歩の順に, その中を行動の順に並べる) から行動の名前 (記録が
+        空なら空)
+    """
+    if not record:
+        return {}
+    names = record["action"]["names"] * record["action"]["steps"]
+    actions = dict(zip(record["recipe"]["targets"], names))
+
+    return actions
+
+
+def chosen_targets(problem: dict) -> list:
+    """
+    答えた正解の列を, 目的変数から順に返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    targets: list
+        列の名前 (目的変数に答えていなければ, 先頭は None)
+    """
+    targets = [get_value(problem, f"{PART}.target.column"),
+               *(get_value(problem, f"{PART}.target.extra") or [])]
+
+    return targets
+
+
+def widened_targets(problem: dict, before: dict) -> list[str]:
+    """
+    前の記録で選んでいた行動を, 入れ直した記録の歩数に広げた正解を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        新しい記録を入れた問題の設定 (正解の答えは前のまま)
+    before: dict
+        前の問題の設定
+
+    Returns
+    ----------
+    targets: list[str]
+        1 歩でも正解にしていた行動の, 新しい記録の全ての歩の列と, 選んで
+        いた行動でない列 (同じ名前の行動が無ければ空)
+    """
+    old = action_columns(demonstrations_of(before))
+    new = action_columns(demonstrations_of(problem))
+    columns = get_value(problem, "information.columns") or []
+    chosen = chosen_targets(problem)
+    names = {old[column] for column in chosen if column in old}
+    targets = [column for column, name in new.items() if name in names]
+    if targets:
+        targets += [column for column in chosen
+                    if column in columns and column not in {*old, *new}]
+
+    return targets
+
+
+def fill_demonstrations(problem: dict, before: Optional[dict] = None) -> None:
+    """
+    実演をまねる課題で, 実演の記録から決まる答えを入れる関数
+
+    使う人が決めた答えは変えない. 記録を入れ直したときは, 選んでいた行動を
+    新しい歩数に広げ, 使う列と使わない列は, 無くなった列を外して新しく増えた
+    列を足す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+    before: Optional[dict] = None
+        記録を入れ直す前の問題の設定 (自動で入れた答えだけを替えるため)
+
+    Returns
+    ----------
+    None
+    """
+    if not demonstrations_of(problem) or not follows_demonstrations(problem):
+        return
+    old = demonstration_answers(before) if before else {}
+    found = demonstration_answers(problem)
+    columns = get_value(problem, "information.columns") or []
+    first, extra = f"{PART}.target.column", f"{PART}.target.extra"
+
+    # 正解は, 目的変数とまとめて予測する列を 1 組として, 変えたかを見る
+    chosen = chosen_targets(problem)
+    if old and chosen[0] in action_columns(demonstrations_of(before)) and (
+        chosen != [old[first], *old[extra]]
+    ):
+        same = all(name in columns for name in chosen) and (
+            demonstrations_of(before)["action"]
+            == demonstrations_of(problem)["action"]
+        )
+        kept = chosen if same else widened_targets(problem, before)
+        if kept:
+            found[first], *found[extra] = kept
+            for key in (first, extra):
+                set_value(problem, key, None)
+
+    # 使う列と使わない列の順
+    for key, value in found.items():
+        current = get_value(problem, key)
+        names = current if isinstance(current, list) else [current]
+        gone = [name for name in names if name not in columns]
+        if key.startswith("information.") and old and is_answered(
+            current
+        ) and current != old[key]:
+            value = merged_columns(problem, before, key, value)
+        elif is_answered(current) and current != old.get(key) and (
+            not gone or key == f"{PART}.task"
+        ):
+            continue
+        set_value(problem, key, copy.deepcopy(value) or None)
+
+
+def merged_columns(
+    problem: dict, before: dict, key: str, value: list[str]
+) -> list[str]:
+    """
+    使う人が変えた列の答えを, 入れ直した記録の列に合わせて返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        新しい記録を入れた問題の設定
+    before: dict
+        前の問題の設定
+    key: str
+        問いの識別子 (information.known か information.forbidden)
+    value: list[str]
+        新しい記録から決まる答え
+
+    Returns
+    ----------
+    names: list[str]
+        前の答えのうち新しい記録にもある列と, 新しく増えた列 (使わない列には,
+        増えた行動の列のうち正解にしないものも)
+    """
+    columns = get_value(problem, "information.columns") or []
+    added = [name for name in columns
+             if name not in (get_value(before, "information.columns") or [])]
+    if key == "information.forbidden":
+        used = {*chosen_targets(problem),
+                *(get_value(problem, "information.known") or [])}
+        value = [name for name in columns if name not in used]
+    names = [name for name in get_value(problem, key) if name in columns]
+    names += [name for name in value if name in added and name not in names]
+
+    return names or value
+
+
+def forget_demonstrations(problem: dict) -> None:
+    """
+    実演の記録と, 記録が自動で入れた答えを消す関数 (別のデータに替えるとき)
+
+    使う人が変えた答えは残す. 正解の列は, 目的変数とまとめて予測する列を
+    1 組として見る
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える. 実演の記録が無ければ変えない)
+
+    Returns
+    ----------
+    None
+    """
+    pair = {f"{PART}.target.column", f"{PART}.target.extra"}
+    same = {key for key, value in demonstration_answers(problem).items()
+            if get_value(problem, key) == (value or None)}
+    for key in same if pair <= same else same - pair:
+        set_value(problem, key, None)
+    if isinstance(problem.get("data"), dict):
+        problem["data"].pop("demonstrations", None)
+
+
 def input_kind_of(problem: dict) -> Optional[str]:
     """
     入れたデータの種類を, 出力の形と正解の種類の選択肢を絞るために返す
@@ -1802,7 +2144,8 @@ def input_kind_of(problem: dict) -> Optional[str]:
     # 1 件の中身で学ぶ種類を先に (表の中の文の列を文として読む場合も)
     loader = get_value(problem, "data.loader")
     kind = content_kind_of(problem) or (
-        INPUT_LOADERS.get(loader) if isinstance(loader, str) else None
+        "table" if loader == DEMONSTRATION_LOADER
+        else INPUT_LOADERS.get(loader) if isinstance(loader, str) else None
     )
 
     return kind
@@ -2703,8 +3046,14 @@ def answer(problem: dict, key: str, value: Any) -> dict:
     set_value(updated, key, cleaned)
     if key == f"{PART}.role" and cleaned == "effect":
         pick_template(updated, fitting_rows(problem, cleaned))
+    # 今と同じ「実演をまねる」を選び直しても, 動き方を残すことは変わらない
     if key in FORM_KEYS:
-        settle_form(updated, chosen=key == f"{PART}.role")
+        settle_form(updated, chosen=key == f"{PART}.role" and not (
+            imitates(problem) and cleaned == "predict"
+        ))
+        # 実演をまねる課題になったときだけ (後で空にした答えを, 入れ直さない)
+        if not follows_demonstrations(problem):
+            fill_demonstrations(updated)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
     stale = updated.get("evaluation")
@@ -2715,6 +3064,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
 
     # データの場所を変えたら, 前の読み方は使わない (attach_data で読み直す)
     if key == "data.source" and get_value(problem, key) != cleaned:
+        forget_demonstrations(updated)
         for name in ("loader", "options", "size", "modified"):
             set_value(updated, f"data.{name}", None)
 
@@ -3352,8 +3702,15 @@ def version_without(
     version: str
         sha256 の 16 進の文字列 (64 文字)
     """
-    # 除く項目の消去 (コピーと元で同じ答えが同じバージョンになるように)
+    # 除く項目の消去 (コピーと元で同じ答えが同じバージョンになるように). 実演
+    # をまねる雛形の, 印だけが覚えている動き方は, 答えた問題と同じように書く
     content = copy.deepcopy(upgrade_problem(problem))
+    for part in parts_of(content):
+        if isinstance(part, dict) and part.get("role") == "predict" and (
+            part.get(PART_SETTLED) == "act"
+            and not is_answered(part.get("keeps"))
+        ):
+            part["keeps"] = implied_keeps("act")
     for key in excluded:
         remove_value(content, key.split("."))
 
