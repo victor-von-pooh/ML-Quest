@@ -1981,7 +1981,7 @@ def demonstration_answers(problem: dict) -> dict:
 
 def left_actions(problem: dict) -> list[str]:
     """
-    実演をまねる課題で, 正解から外した行動の名前を返す関数
+    実演をまねる課題で, 正解に入っていない行動の名前を返す関数
 
     Parameters
     ----------

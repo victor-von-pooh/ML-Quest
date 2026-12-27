@@ -238,8 +238,8 @@ def action_lines(problem: dict) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        行 (実演の記録の行動を正解にする課題でなければ空. 正解から外した行動
-        があれば, 配列に戻せないことを書く)
+        行 (実演の記録の行動を正解にする課題でなければ空. 正解に無い行動があれ
+        ば, 配列に戻せないことを書く)
     """
     recipe = drafted_recipe(problem)
     if recipe is None:
@@ -249,7 +249,7 @@ def action_lines(problem: dict) -> list[str]:
     steps, names = record["action"]["steps"], record["action"]["names"]
     left = ", ".join(f"`{name}`" for name in left_actions(problem))
     if left:
-        return ["    - 予測は行動の列ごとに 1 列で出る. 正解から外した行動 "
+        return ["    - 予測は行動の列ごとに 1 列で出る. 正解に入っていない行動 "
                 f"({left}) があるので, 歩ごとの行動の配列 (`ml_inference` の "
                 "`actions_of`) では受け取れない"]
     lines = [
