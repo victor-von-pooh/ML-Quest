@@ -5,10 +5,12 @@ ML-Quest が方策を学ぶプロジェクトに書き出し, train.py が呼ぶ
 書き換えても, 学習したときの環境で前の方策と今の方策を比べられるように残す.
 書き足す所は無い
 
-- コピーするもの: 環境が読んだファイル, Python のコード, シミュレータが読む
+- コピーするもの: 環境が読んだファイルと, 同じフォルダの同じ拡張子のファイル
+  (始まりのたびに選んで読む地図など), Python のコード, シミュレータが読む
   ロボットや物の形のファイル
 - コピーせずに名前を残すもの: 大きいファイル, プロジェクトの外のファイル,
-  鍵や認証の情報が入っていそうなファイル, 環境が使うか分からないファイル
+  鍵や認証の情報が入っていそうなファイル, 読めないファイル, 環境が使うか
+  分からないファイル
 
 実験の environment/ に, プロジェクトと同じ並びのコピー (files/) と, 一覧
 (environment.json) を置く. 一覧の項目は次のとおり
@@ -20,13 +22,15 @@ ML-Quest が方策を学ぶプロジェクトに書き出し, train.py が呼ぶ
 - copied_late: 学習が終わった後にコピーしたか
 - project_dir: コピー元のプロジェクトのディレクトリ
 - files, left_out: コピーしたファイルと, しなかったファイル (file_record).
-  left_out_count は, コピーしなかったファイルの全ての数
+  left_out_count は, コピーしなかったファイルの全ての数 (環境が使うか分から
+  ないファイルは, 多ければ一覧に全ては残さない)
 - packages: 環境が使うライブラリのバージョン
 """
 from functools import partial
 import hashlib
 import importlib.metadata
 import importlib.util
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -41,10 +45,10 @@ from xml.etree import ElementTree
 COPY_DIR = "files"
 COPY_LIST = "environment.json"
 
-# コピーする大きさの合計の上限 (バイト) と, コピーしなかったファイルを一覧に
-# 残す数の上限 (実験ごとに残るので, 大きなデータはコピーしない)
+# コピーする大きさの合計の上限 (バイト. 実験ごとに残るので, 大きなデータは
+# コピーしない) と, 環境が使うか分からないファイルを一覧に残す数の上限
 COPY_LIMIT = 50 * 1024 ** 2
-LIST_LIMIT = 100
+LIST_LIMIT = 1000
 
 # 環境のファイルとみなさない, OS のファイルの場所とライブラリ (開発中の場所
 # から読み込むことがあるもの)
@@ -52,31 +56,67 @@ SYSTEM_DIRS = ("/System", "/Library", "/usr", "/etc", "/private/etc", "/dev",
                "/proc", "/sys")
 LIBRARIES = ("ml_found", "ml_modelcontrol")
 
-# プロジェクトの雛形と一緒に書き出した, 環境が使わないファイルと設定の場所
+# 図を描くライブラリなどが書くキャッシュのフォルダ (プロジェクトの外にあれば,
+# 環境のファイルとみなさない)
+CACHE_DIRS = {".matplotlib", "matplotlib", "fontconfig"}
+
+# プロジェクトの雛形と一緒に書き出したか, ライブラリを入れるときに使う, 環境が
+# 使わないファイルと設定の場所
 PROJECT_FILES = ("train.py", "environment_copy.py", "README.md",
-                 "problem.yaml", "models/policy.yaml")
+                 "problem.yaml", "models/policy.yaml", "pyproject.toml",
+                 "uv.lock", "requirements.txt")
 PROJECT_DIRS = ("configs",)
 
-# 鍵や認証の情報が入っていそうなファイルの名前の語と拡張子 (環境が読んでも
-# コピーしない. 実験は人に渡すことがあるため)
+# 鍵や認証の情報が入っていそうなファイルの名前の語, 語の並び, 名前の全体,
+# 拡張子, フォルダの名前 (環境が読んでもコピーしない. 実験は人に渡すことが
+# あるため)
 SECRET_WORDS = {"secret", "secrets", "credential", "credentials", "password",
-                "passwords", "passwd", "token", "tokens", "apikey", "rsa",
-                "ed25519"}
+                "passwords", "passwd", "token", "tokens", "apikey", "apikeys",
+                "rsa", "ed25519", "auth", "oauth", "netrc", "htpasswd"}
+SECRET_PHRASES = ("service account",)
+SECRET_NAMES = {"kaggle"}
 SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".env", ".keystore"}
+SECRET_DIRS = {"secret", "secrets", "credential", "credentials"}
+
+# 名前の最後が key か keys のとき, 鍵とみなす拡張子と, 前にある語 (door_key.py
+# や key.stl のような, 環境の中の物を外さないため)
+KEY_SUFFIXES = {"", ".txt", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg",
+                ".conf", ".csv"}
+KEY_WORDS = {"api", "access", "private", "ssh", "encryption", "openai",
+             "anthropic", "aws", "gcp", "azure", "google", "hf"}
 
 # シミュレータが読むモデルのファイル (MuJoCo, URDF, SDF) の拡張子と, 一番外の
 # 要素の名前
 MODEL_SUFFIXES = {".xml", ".urdf", ".sdf", ".mjcf"}
 MODEL_TAGS = ("mujoco", "mujocoinclude", "robot", "sdf")
 
-# 環境が読むのに, コピーしなかった理由の通知
-LEFT_REASONS = {
+# コピーしなかった理由ごとの通知. 環境が読んだと分かっているものと, 使うかも
+# しれないもの (外のファイルは, 読んだものだけを知らせる)
+READ_REASONS = {
     "large": "環境が読む {names} は大きいので、実験にコピーしていません。",
     "secret": "環境が読む {names} は鍵や認証の情報が入っているかもしれない"
               "ので、実験にコピーしていません。",
     "outside": "環境が読む {names} はプロジェクトの外にあるので、実験に"
                "コピーしていません。",
+    "failed": "環境が読む {names} を読めなかったので、実験にコピーして"
+              "いません。",
 }
+OTHER_REASONS = {
+    "large": "環境が使うかもしれない {names} は、コピーの合計が大きくなり"
+             "すぎるので、実験にコピーしていません。",
+    "failed": "環境が使うかもしれない {names} を読めなかったので、実験に"
+              "コピーしていません。",
+    "unknown": "{names} は、環境が使うか分からないので、実験にコピーして"
+               "いません。",
+}
+KEEP_THEM = (
+    "環境が使うファイルを書き換えたり消したりすると、この方策を学習したときと"
+    "同じ環境で動かせなくなります。"
+)
+REWRITTEN = (
+    "環境が使う {names} が学習の途中で書き換えられたので、学習に使った中身と"
+    "実験に残した中身が違うかもしれません。"
+)
 
 
 class ReadFiles:
@@ -147,6 +187,48 @@ class ReadFiles:
             return
         self.paths.add(os.path.abspath(os.fsdecode(path)))
 
+    def forget(self, name: str) -> None:
+        """
+        読み込んだモジュールのファイルを, 記録から除く関数
+
+        Parameters
+        ----------
+        name: str
+            モジュールの名前
+
+        Returns
+        ----------
+        None
+        """
+        spec = sys.modules[name].__spec__
+        self.paths -= {os.path.abspath(place)
+                       for place in (spec.origin, spec.cached) if place}
+
+    def add_classes(self, env: Any) -> None:
+        """
+        環境のクラスを書いたファイルを, 読んだファイルに足す関数
+
+        記録を始める前に読み込んであると, 環境を作っても開かないため
+
+        Parameters
+        ----------
+        env: Any
+            環境 (包んだ環境なら, 中の環境のクラスも足す)
+
+        Returns
+        ----------
+        None
+        """
+        seen: list = []
+        while env is not None and not any(env is item for item in seen):
+            seen.append(env)
+            for kind in type(env).__mro__:
+                module = sys.modules.get(kind.__module__)
+                place = getattr(module, "__file__", None)
+                if place:
+                    self.paths.add(os.path.abspath(place))
+            env = getattr(env, "__dict__", {}).get("env")
+
 
 def file_record(
     path: Path, name: str, read: bool, reason: Optional[str] = None
@@ -163,28 +245,79 @@ def file_record(
     read: bool
         環境が読んだと分かっているか
     reason: Optional[str] = None
-        コピーしなかった理由 (LEFT_REASONS のキー. コピーしたなら None)
+        コピーしなかった理由 (READ_REASONS か OTHER_REASONS のキー. コピー
+        したなら None)
 
     Returns
     ----------
     record: dict
         path, read, reason, size (バイト), modified (更新した時刻), sha256
-        (読んでいないファイルと, 鍵が入っていそうなファイルは None)
+        (読んでいないファイルと, 鍵が入っていそうなファイルと, 読めない
+        ファイルは None), rewritten (学習の途中で書き換えられたか)
     """
     # 後で書き換えたかを見分けるハッシュ. 大きなファイルは少しずつ読む
     digest = None
     if read and reason != "secret":
         total = hashlib.sha256()
-        with path.open("rb") as file:
-            for block in iter(partial(file.read, 1024 ** 2), b""):
-                total.update(block)
-        digest = total.hexdigest()
-    state = path.stat()
-    record = {"path": name, "read": read, "reason": reason,
-              "size": state.st_size, "modified": state.st_mtime_ns,
-              "sha256": digest}
+        try:
+            with path.open("rb") as file:
+                for block in iter(partial(file.read, 1024 ** 2), b""):
+                    total.update(block)
+            digest = total.hexdigest()
+        except OSError:
+            digest = None
+    size, modified = file_state(path)
+    record = {"path": name, "read": read, "reason": reason, "size": size,
+              "modified": modified, "sha256": digest, "rewritten": False}
 
     return record
+
+
+def file_state(path: Path) -> tuple[int, int]:
+    """
+    ファイルの大きさと, 更新した時刻を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    state: tuple[int, int]
+        大きさ (バイト) と, 更新した時刻 (ナノ秒). 調べられなければ 0
+    """
+    try:
+        found = path.stat()
+    except OSError:
+        return 0, 0
+    state = (found.st_size, found.st_mtime_ns)
+
+    return state
+
+
+def library_dirs() -> list[Path]:
+    """
+    ライブラリと OS のファイルの場所を集める関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    places: list[Path]
+        ディレクトリ
+    """
+    places = [Path(place).resolve()
+              for place in sysconfig.get_paths().values()]
+    places += [Path(place) for place in SYSTEM_DIRS]
+    for name in LIBRARIES:
+        spec = importlib.util.find_spec(name)
+        if spec is not None and spec.origin:
+            places.append(Path(spec.origin).resolve().parent)
+
+    return places
 
 
 def split_read(
@@ -205,33 +338,33 @@ def split_read(
     inside: list[Path]
         プロジェクトの中のファイル (プロジェクトのディレクトリからの場所)
     outside: list[Path]
-        外のファイル (ライブラリ, OS のファイル, 隠しフォルダの中は除く)
+        外のファイル (ライブラリ, OS のファイル, 図を描くライブラリの
+        キャッシュは除く)
     """
-    # ライブラリの場所
-    libraries = [Path(place).resolve()
-                 for place in sysconfig.get_paths().values()]
-    libraries += [Path(place) for place in SYSTEM_DIRS]
-    for name in LIBRARIES:
-        spec = importlib.util.find_spec(name)
-        if spec is not None and spec.origin:
-            libraries.append(Path(spec.origin).resolve().parent)
+    # 仮想環境のフォルダや /usr/src に置いたプロジェクトもあるので, プロジェ
+    # クトの中かを先に見る. 中では, 置いてある仮想環境のライブラリだけを除く
+    libraries = library_dirs()
+    within = [place for place in libraries
+              if place != project and place.is_relative_to(project)]
 
-    # 先にコンパイルしてあるモジュール (.pyc) は元のファイル. プロジェクトに
-    # 置いた仮想環境の中のライブラリも除く
+    # 先にコンパイルしてあるモジュール (.pyc) は元のファイル
     inside, outside = set(), set()
     for text in paths:
         path = Path(text)
         if path.suffix == ".pyc" and path.parent.name == "__pycache__":
             path = Path(importlib.util.source_from_cache(text))
-        real = path.resolve()
-        if not path.is_file() or any(real.is_relative_to(place)
-                                     for place in libraries):
+        if not path.is_file():
             continue
-        if path.is_relative_to(project):
-            inside.add(path.relative_to(project))
-        elif real.is_relative_to(project):
-            inside.add(real.relative_to(project))
-        elif not any(part.startswith(".") for part in real.parts):
+        real = path.resolve()
+        name = next((item.relative_to(project) for item in (path, real)
+                     if item.is_relative_to(project)), None)
+        places = libraries if name is None else within
+        if any(item.is_relative_to(place) for item in (path, real)
+               for place in places):
+            continue
+        if name is not None:
+            inside.add(name)
+        elif not CACHE_DIRS & set(real.parts):
             outside.add(real)
 
     return sorted(inside), sorted(outside)
@@ -251,11 +384,20 @@ def may_hold_secret(path: Path) -> bool:
     secret: bool
         . で始まる名前 (.env など) か, 鍵らしい名前や拡張子か
     """
-    # tokenizer.py などを取り違えないように, 語に区切って比べる
+    # tokenizer.py や key_points.json を取り違えないように, 語に区切って比べる
+    # (accessToken のような, 大文字の区切りも)
     hidden = any(part.startswith(".") for part in path.parts)
-    words = set(re.split("[^a-z0-9]+", path.stem.lower()))
-    secret = (hidden or path.suffix.lower() in SECRET_SUFFIXES
-              or bool(words & SECRET_WORDS))
+    folders = {part.lower() for part in path.parts[:-1]}
+    spaced = re.sub("([a-z0-9])([A-Z])", r"\1 \2", path.stem).lower()
+    words = [word for word in re.split("[^a-z0-9]+", spaced) if word]
+    phrase, suffix = " ".join(words), path.suffix.lower()
+    ends = bool(words) and words[-1] in ("key", "keys") and (
+        suffix in KEY_SUFFIXES or bool(KEY_WORDS & set(words))
+    )
+    secret = (hidden or ends or suffix in SECRET_SUFFIXES
+              or bool(folders & SECRET_DIRS)
+              or bool(SECRET_WORDS & set(words)) or phrase in SECRET_NAMES
+              or any(item in phrase for item in SECRET_PHRASES))
 
     return secret
 
@@ -278,7 +420,8 @@ def project_files(project: Path, results: list[Path]) -> list[Path]:
         一緒に書き出した文書と設定, 鍵が入っていそうなファイルは除く)
     """
     # 中を見ない場所を除きながら, 下のディレクトリへ
-    skipped = {*results, *(project / name for name in PROJECT_DIRS)}
+    skipped = {*results, *(project / name for name in PROJECT_DIRS),
+               *library_dirs()}
     files = []
     for place, folders, names in os.walk(project):
         base = Path(place)
@@ -318,11 +461,8 @@ def simulator_files(project: Path, files: list[Path]) -> set[Path]:
     for path in files:
         if path.suffix.lower() not in MODEL_SUFFIXES:
             continue
-        try:
-            root = ElementTree.parse(project / path).getroot()
-        except ElementTree.ParseError:
-            continue
-        if root.tag not in MODEL_TAGS:
+        root = read_model(project / path)
+        if root is None or root.tag not in MODEL_TAGS:
             continue
 
         # 物の形や模様のファイルは, 属性か要素の中に名前が書いてある
@@ -333,6 +473,66 @@ def simulator_files(project: Path, files: list[Path]) -> set[Path]:
     chosen |= {path for path in files if path.name in named}
 
     return chosen
+
+
+def read_model(path: Path) -> Optional[ElementTree.Element]:
+    """
+    XML のファイルを読む関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    root: Optional[ElementTree.Element]
+        一番外の要素 (XML として読めなければ None)
+    """
+    try:
+        content = path.read_bytes()
+        try:
+            root = ElementTree.fromstring(content)
+        except ValueError:
+            # (Shift_JIS のような文字コードは, 文字に直してから読む)
+            head = re.match(rb"\s*<\?xml[^>]*?encoding=.([\w.-]+)[^>]*>",
+                            content)
+            if head is None:
+                return None
+            text = content[head.end():].decode(head[1].decode())
+            root = ElementTree.fromstring(text)
+    except (OSError, ValueError, LookupError, ElementTree.ParseError):
+        return None
+
+    return root
+
+
+def near_files(paths: list[Path]) -> list[Path]:
+    """
+    外のファイルと同じフォルダにある, 同じ拡張子のファイルを集める関数
+
+    Parameters
+    ----------
+    paths: list[Path]
+        環境が読んだ, プロジェクトの外のファイル
+
+    Returns
+    ----------
+    near: list[Path]
+        ほかのファイル (フォルダと拡張子ごとに LIST_LIMIT 個まで)
+    """
+    near: list[Path] = []
+    for folder, suffix in sorted({(path.parent, path.suffix)
+                                  for path in paths}):
+        try:
+            found = (item for item in folder.iterdir()
+                     if item.suffix == suffix and item.is_file()
+                     and item not in paths)
+            near += islice(found, LIST_LIMIT)
+        except OSError:
+            continue
+
+    return sorted(near)
 
 
 def copy_files(
@@ -352,7 +552,8 @@ def copy_files(
         環境が読んだファイル
     others: list[Path]
         プロジェクトのほかのファイル. Python のコードと, シミュレータが読む
-        ファイルだけをコピーする
+        ファイルと, 環境が読んだものと同じフォルダの同じ拡張子のファイル
+        だけをコピーする
     used: int = 0
         先にコピーしたファイルの大きさの合計 (バイト)
 
@@ -363,28 +564,38 @@ def copy_files(
     left: list[dict]
         コピーしなかったファイルの一覧
     """
-    # 環境が読んだものを先に, 大きさの合計の上限まで
+    # 環境が読んだもの, コードとシミュレータが読むもの, 同じフォルダのものの
+    # 順に, 大きさの合計の上限まで
     simulator = simulator_files(project, others)
+    kinds = {(path.parent, path.suffix) for path in read}
+    ranks = {path: 1 if path.suffix == ".py" or path in simulator
+             else 2 if (path.parent, path.suffix) in kinds else 3
+             for path in others}
+    ranks.update(dict.fromkeys(read, 0))
     files: list[dict] = []
     left: list[dict] = []
-    for path in [*read, *sorted(set(others) - set(read))]:
-        source = project / path
-        name = path.as_posix()
-        known = path in read
-        size = source.stat().st_size
+    for path in sorted(ranks, key=lambda item: (ranks[item], item)):
+        source, target = project / path, place / path
+        name, known = path.as_posix(), ranks[path] == 0
+        size, _ = file_state(source)
         reason = None
         if known and may_hold_secret(path):
             reason = "secret"
-        elif not (known or path.suffix == ".py" or path in simulator):
+        elif ranks[path] == 3:
             reason = "unknown"
         elif used + size > COPY_LIMIT:
             reason = "large"
+        else:
+            # 読めないファイルがあっても, ほかのファイルはコピーする
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+            except OSError:
+                target.unlink(missing_ok=True)
+                reason = "failed"
         if reason:
             left.append(file_record(source, name, known, reason))
             continue
-        target = place / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
         files.append(file_record(target, name, known))
         used += size
 
@@ -417,29 +628,33 @@ def package_versions(loaded: set[str]) -> dict[str, str]:
     return versions
 
 
-def copy_notice(left: list[dict]) -> str:
+def copy_notice(items: list[dict]) -> str:
     """
     環境が使うのに, 実験にコピーしなかったファイルの通知を作る関数
 
     Parameters
     ----------
-    left: list[dict]
-        コピーしなかったファイルの一覧
+    items: list[dict]
+        コピーしなかったファイルと, 学習の途中で書き換えられたファイルの一覧
 
     Returns
     ----------
     notice: str
         通知の文 (無ければ空)
     """
-    # 理由ごとに名前を挙げる (使うか分からないものは一覧と train.log だけ)
+    # 理由ごとに名前を挙げる
     notice = ""
-    for reason, text in LEFT_REASONS.items():
-        names = [item["path"] for item in left if item["reason"] == reason]
-        if names:
-            notice += text.format(names=shown_names(names))
+    for read, reasons in ((True, READ_REASONS), (False, OTHER_REASONS)):
+        for reason, text in reasons.items():
+            names = [item["path"] for item in items
+                     if item["read"] is read and item["reason"] == reason]
+            if names:
+                notice += text.format(names=shown_names(names))
     if notice:
-        notice += ("書き換えたり消したりすると、この方策を学習したときと同じ"
-                   "環境で動かせなくなります。")
+        notice += KEEP_THEM
+    names = [item["path"] for item in items if item["rewritten"]]
+    if names:
+        notice += REWRITTEN.format(names=shown_names(names))
 
     return notice
 
@@ -473,7 +688,8 @@ def write_copy_list(place: Path, record: dict) -> None:
     place: Path
         コピーを置くディレクトリ
     record: dict
-        一覧 (left_out は多ければ初めの LIST_LIMIT 件だけを書く)
+        一覧 (環境が使うか分からないファイルは, 初めの LIST_LIMIT 件だけを
+        書く)
 
     Returns
     ----------
@@ -481,8 +697,11 @@ def write_copy_list(place: Path, record: dict) -> None:
     """
     # 環境が読んだと分かっているものを先に
     left = sorted(record["left_out"], key=lambda item: not item["read"])
+    unknown = [item for item in left if item["reason"] == "unknown"]
+    shown = [item for item in left if item["reason"] != "unknown"]
     text = json.dumps({
-        **record, "left_out": left[:LIST_LIMIT], "left_out_count": len(left)
+        **record, "left_out": shown + unknown[:LIST_LIMIT],
+        "left_out_count": len(left)
     }, ensure_ascii=False, indent=2)
     (place / COPY_LIST).write_text(text, encoding="utf-8")
 
@@ -520,8 +739,7 @@ def copy_environment(
     others = project_files(project, results) if inside else []
     place.mkdir(parents=True, exist_ok=True)
     files, left = copy_files(project, place / COPY_DIR, inside, others)
-    left += [file_record(path, str(path), True, "outside")
-             for path in outside]
+    left += outside_records(outside)
     record = {
         "format_version": 1, **details, "project_dir": str(project),
         "files": files, "left_out": left,
@@ -530,6 +748,32 @@ def copy_environment(
     write_copy_list(place, record)
 
     return record
+
+
+def outside_records(paths: list[Path]) -> list[dict]:
+    """
+    プロジェクトの外のファイルの一覧を作る関数
+
+    Parameters
+    ----------
+    paths: list[Path]
+        環境が読んだ, 外のファイル
+
+    Returns
+    ----------
+    records: list[dict]
+        読んだファイルと, 同じフォルダの同じ拡張子のファイル (後で環境が
+        初めて読んだときに, 学習のときと同じ中身かを確かめられるように)
+    """
+    records = [
+        file_record(path, str(path), read,
+                    "secret" if may_hold_secret(Path(path.name))
+                    else "outside")
+        for read, found in ((True, paths), (False, near_files(paths)))
+        for path in found
+    ]
+
+    return records
 
 
 def add_late_files(
@@ -545,38 +789,101 @@ def add_late_files(
     record: dict
         学習の前のコピーの一覧
     read: ReadFiles
-        学習の間に読んだファイルも入った記録
+        学習の間に読んだファイルの記録
     results: list[Path]
         実験の結果を置くディレクトリ (学習の間は ML-Found も中を読むので,
         ここのファイルは足さない)
 
     Returns
     ----------
-    left: list[dict]
-        途中で初めて読んだもののうち, コピーしなかったファイルの一覧
+    told: list[dict]
+        使う人に知らせるもの (途中で初めて読んで, コピーしなかったファイルと,
+        学習の途中で書き換えられたファイル) の一覧
     """
-    # 学習の前に, 読んだと分かっていたか, コピーしてあったものは除く
+    # 読んだもののうち, 実験の結果でないもの
     project = Path(record["project_dir"])
     inside, outside = split_read(project, read.paths)
-    known = {item["path"] for item in [*record["files"], *record["left_out"]]
-             if item["read"] or item["reason"] is None}
     places = [folder.resolve() for folder in results]
-    late = [path for path in inside if path.as_posix() not in known
-            and not any((project / path).resolve().is_relative_to(folder)
-                        for folder in places)]
-    far = [path for path in outside if str(path) not in known
-           and not any(path.is_relative_to(folder) for folder in places)]
-    if not late and not far:
+    found = {name: path for name, path in [
+        *((path.as_posix(), project / path) for path in inside),
+        *((str(path), path) for path in outside)
+    ] if not any(path.resolve().is_relative_to(folder) for folder in places)}
+
+    # 学習の前に, 読んだと分かっていたか, コピーしてあったもの. 学習の途中で
+    # 書き換えられていれば, どちらの中身で学習したか分からない
+    before = {item["path"]: item
+              for item in [*record["files"], *record["left_out"]]}
+    known = {name for name, item in before.items()
+             if item["read"] or item["reason"] is None}
+    changed = {name for name in known & set(found)
+               if is_rewritten(found[name], before[name])}
+    late = [path for path in inside if path.as_posix() in found
+            and path.as_posix() not in known]
+    far = [path for path in outside
+           if str(path) in found and str(path) not in known]
+
+    # 使うかもしれないとしてコピーしたもののうち, 学習で読んだもの
+    copied = [
+        file_record(place / COPY_DIR / item["path"], item["path"], True)
+        if item["path"] in found and not item["read"] else item
+        for item in record["files"]
+    ]
+    told = [item for item in [*copied, *record["left_out"]]
+            if item["path"] in changed]
+
+    # 使うか分からないとしていたファイルは, 選び直す
+    unsure = [item for item in record["left_out"]
+              if item["reason"] == "unknown"]
+    used = sum(item["size"] for item in record["files"])
+    files, left = copy_files(
+        project, place / COPY_DIR, late,
+        [Path(item["path"]) for item in unsure] if late else [], used
+    )
+    left += [item for item in outside_records(far)
+             if item["read"] or item["path"] not in before]
+    for item in [*files, *left]:
+        first = before.get(item["path"])
+        if (first is not None and item["read"]
+                and is_rewritten(project / item["path"], first)):
+            told.append(item)
+    for item in told:
+        item["rewritten"] = True
+    if not late and not far and not told and copied == record["files"]:
         return []
 
-    # 使うか分からないとしていたファイルは, 読んだファイルとして書き直す
-    names = {path.as_posix() for path in late}
-    used = sum(item["size"] for item in record["files"])
-    files, left = copy_files(project, place / COPY_DIR, late, [], used)
-    left += [file_record(path, str(path), True, "outside") for path in far]
-    kept = [item for item in record["left_out"] if item["path"] not in names]
+    # 選び直しても使うか分からないものは, 学習の前の大きさと時刻のまま残す
+    chosen = {item["path"] for item in [*files, *left]
+              if item["reason"] != "unknown"}
     write_copy_list(place, {
-        **record, "files": record["files"] + files, "left_out": kept + left
+        **record, "files": copied + files,
+        "left_out": [
+            *(item for item in record["left_out"]
+              if item["path"] not in chosen),
+            *(item for item in left if item["path"] in chosen)
+        ]
     })
+    told += [item for item in left if item["path"] in chosen
+             and not item["rewritten"]]
 
-    return left
+    return told
+
+
+def is_rewritten(source: Path, item: dict) -> bool:
+    """
+    ファイルが, 一覧を作ったときから書き換えられたかを返す関数
+
+    Parameters
+    ----------
+    source: Path
+        ファイル
+    item: dict
+        一覧の 1 件
+
+    Returns
+    ----------
+    rewritten: bool
+        大きさか, 更新した時刻が違うか
+    """
+    rewritten = file_state(source) != (item["size"], item["modified"])
+
+    return rewritten

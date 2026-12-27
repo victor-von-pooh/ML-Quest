@@ -307,14 +307,21 @@ import textwrap
 from typing import Any, Optional
 
 from environment_copy import (
-    ReadFiles, add_late_files, copy_environment, copy_notice, shown_names
+    ReadFiles, add_late_files, copy_environment, copy_notice
 )
 from ml_found import (
     Experiment, MissingRequirementError, Trainer, load_project_config,
     require, save_evaluation, start_experiment, write_task
 )
-from model import PolicyNet
 import yaml
+
+# 環境が読むファイルの記録 (後で実験にコピーする). model.py が env.py を読み
+# 込むことがあるので, モデルを読み込む前から記録する (model.py は環境のファイル
+# ではないので除く)
+READ = ReadFiles()
+with READ:
+    from model import PolicyNet
+READ.forget("model")
 
 # このプロジェクトのディレクトリ (ML-Found のプロジェクト)
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -379,6 +386,12 @@ ENVIRONMENT_DIR = "environment"
 COPY_FAILED = ("環境のファイルを実験にコピーできませんでした ({error})。学習は"
                "続けます。この後で環境を書き換えると、この方策を学習したとき"
                "と同じ環境で動かせなくなります。")
+NOTHING_COPIED = ("環境 ({name}) を書いたファイルを、実験にコピーできません"
+                  "でした。この後で環境を書き換えると、この方策を学習した"
+                  "ときと同じ環境で動かせなくなります。")
+
+# 自作の環境 (env:ProjectEnv) を書いたファイル
+OWN_ENVIRONMENT = {"env.py", "env/__init__.py"}
 
 # 見本の環境のままなので, 学習を始めないことの通知
 SAMPLE_STOP = (
@@ -661,8 +674,36 @@ def results_dirs(cfg: Any) -> list[Path]:
     return places
 
 
+def read_environment(cfg: Any) -> None:
+    """
+    環境が読むファイルを調べるために, 環境を 1 度だけ作って初めの状態にする
+    関数
+
+    学習に使う環境で試すと, 初めの状態に戻す回数が 1 回増えて, 回をまたいで
+    状態を持つ環境では学習の始まりがずれるので, 別に作る
+
+    Parameters
+    ----------
+    cfg: Any
+        config (env, experiment.seed)
+
+    Returns
+    ----------
+    None
+    """
+    # 環境のエラーは, 学習に使う環境を作るときか学習で同じものが出る
+    try:
+        with READ:
+            env = make_environment(cfg)
+            READ.add_classes(env)
+            env.reset(seed=cfg.experiment.seed)
+            env.close()
+    except Exception:
+        return
+
+
 def keep_environment(
-    experiment: Experiment, cfg: Any, env: Any, read: ReadFiles
+    experiment: Experiment, cfg: Any
 ) -> Optional[dict]:
     """
     学習に使う環境のファイルを, 学習の前に実験にコピーする関数
@@ -673,25 +714,16 @@ def keep_environment(
         実験 (environment/ にコピーと一覧を置く)
     cfg: Any
         config (env, experiment, success_key)
-    env: Any
-        学習用の環境
-    read: ReadFiles
-        環境を作る間に読んだファイルの記録
 
     Returns
     ----------
     record: Optional[dict]
         コピーの一覧 (コピーできなければ None)
     """
-    # 初めの状態にするときに初めて読むファイルも記録する (学習は同じ種で
-    # もう一度初めの状態にするので, 結果は変わらない)
-    with read:
-        env.reset(seed=cfg.experiment.seed)
-
     # コピーに失敗しても学習は止めない (どんなエラーでも知らせて続ける)
     place = Path(experiment.run_dir) / ENVIRONMENT_DIR
     try:
-        record = copy_environment(PROJECT_DIR, place, read, {
+        record = copy_environment(PROJECT_DIR, place, READ, {
             "env_id": cfg.env.id or None,
             "entry_point": None if cfg.env.id else environment_name(cfg),
             "max_episode_steps": cfg.env.max_episode_steps,
@@ -699,30 +731,24 @@ def keep_environment(
         }, results_dirs(cfg))
     except Exception as error:
         shutil.rmtree(place, ignore_errors=True)
-        experiment.logger.warning(COPY_FAILED.format(error=error))
+        tell(experiment, COPY_FAILED.format(error=error))
         return None
 
     # コピーしたものと, しなかったもの
-    if record["files"]:
+    names = {item["path"] for item in record["files"]}
+    if names:
         experiment.logger.info(
             f"学習に使う環境のコピー: {ENVIRONMENT_DIR}/ (ファイル "
-            f"{len(record['files'])} 個)"
+            f"{len(names)} 個)"
         )
-    unknown = [item["path"] for item in record["left_out"]
-               if item["reason"] == "unknown"]
-    if unknown:
-        experiment.logger.info(
-            "環境が使うか分からないのでコピーしていないファイル: "
-            f"{shown_names(unknown)}"
-        )
-    tell_left(experiment, record["left_out"])
+    if not cfg.env.id and not OWN_ENVIRONMENT & names:
+        tell(experiment, NOTHING_COPIED.format(name=environment_name(cfg)))
+    tell(experiment, copy_notice(record["left_out"]))
 
     return record
 
 
-def keep_late_files(
-    experiment: Experiment, cfg: Any, record: dict, read: ReadFiles
-) -> None:
+def keep_late_files(experiment: Experiment, cfg: Any, record: dict) -> None:
     """
     環境が学習の途中で初めて読んだファイルを, 実験のコピーに足す関数
 
@@ -734,8 +760,6 @@ def keep_late_files(
         config (experiment.output_dir)
     record: dict
         学習の前のコピーの一覧
-    read: ReadFiles
-        学習の間に読んだファイルも入った記録
 
     Returns
     ----------
@@ -743,30 +767,29 @@ def keep_late_files(
     """
     # 学習は終わっているので, 失敗しても方策パッケージは作る
     try:
-        left = add_late_files(Path(experiment.run_dir) / ENVIRONMENT_DIR,
-                              record, read, results_dirs(cfg))
+        told = add_late_files(Path(experiment.run_dir) / ENVIRONMENT_DIR,
+                              record, READ, results_dirs(cfg))
     except Exception as error:
-        experiment.logger.warning(COPY_FAILED.format(error=error))
+        tell(experiment, COPY_FAILED.format(error=error))
         return
-    tell_left(experiment, left)
+    tell(experiment, copy_notice(told))
 
 
-def tell_left(experiment: Experiment, left: list[dict]) -> None:
+def tell(experiment: Experiment, notice: str) -> None:
     """
-    環境が読むのにコピーしなかったファイルを知らせる関数
+    環境のコピーについての通知を, 記録と画面の両方に出す関数
 
     Parameters
     ----------
     experiment: Experiment
         実験 (train.log に記録)
-    left: list[dict]
-        コピーしなかったファイルの一覧
+    notice: str
+        通知の文 (空なら何もしない)
 
     Returns
     ----------
     None
     """
-    notice = copy_notice(left)
     if notice:
         experiment.logger.warning(notice)
         print(notice)
@@ -1275,13 +1298,11 @@ def main() -> None:
         sys.exit(1)
 
     # 学習用, 検証用, 安全上の制約を付けた評価用の環境は別に作る. 安全上の制約も学習の前に
-    # 作る. Gymnasium が足りないか安全上の制約がエラーなら, 出力先を作る前に止める.
-    # 初めの環境を作る間に読んだファイルは, 後で実験にコピーする
-    read = ReadFiles()
+    # 作る. Gymnasium が足りないか安全上の制約がエラーなら, 出力先を作る前に止める
     try:
         require("rl")
-        with read:
-            train_env = make_environment(cfg)
+        read_environment(cfg)
+        train_env = make_environment(cfg)
         valid_env = make_environment(cfg)
         guard_env = make_environment(cfg)
     except MissingRequirementError as error:
@@ -1357,7 +1378,7 @@ def main() -> None:
     # 見本の環境では方策パッケージを作らないので, コピーもしない
     copied = None
     if not sample:
-        copied = keep_environment(experiment, cfg, train_env, read)
+        copied = keep_environment(experiment, cfg)
 
     # 1 エポックは rollout.episodes のエピソード (batch_episodes ごとに
     # 更新), 検証は別の種のエピソードを最もスコアの高い行動 (連続の行動は
@@ -1382,10 +1403,11 @@ def main() -> None:
         safety_key=cfg.safety_key, success_key=cfg.success_key
     )
     trainer = Trainer(model, experiment, make_step(algorithm, cfg))
-    with read:
+    READ.paths.clear()
+    with READ:
         trainer.fit(train_loader, valid_loader)
     if copied is not None:
-        keep_late_files(experiment, cfg, copied, read)
+        keep_late_files(experiment, cfg, copied)
 
     # 見本の環境の方策は課題では使えないので, 方策パッケージと評価の表を
     # 作らずに終了. 問題の設定も添えない (課題の結果として読まれないように)
@@ -2058,8 +2080,10 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "`outputs/<実験の名前>/<日付>/<時刻>/` に残る (`task.yaml`, 学習の"
         "記録). 学習に使った環境のファイルも `environment/` にコピーする"
         " (`environment_copy.py`). 後で環境を書き換えても, 前の方策と今の"
-        "方策を同じ環境で比べられる. 大きいファイル, プロジェクトの外の"
-        "ファイル, 鍵が入っていそうなファイルはコピーせず, 名前を知らせて "
+        "方策を同じ環境で比べられる. 環境が読んだファイルと同じフォルダに"
+        "ある, 同じ拡張子のファイルもコピーする (始まりのたびに選んで読む"
+        "地図など). 大きいファイル, プロジェクトの外のファイル, 鍵が入って"
+        "いそうなファイルはコピーせず, 名前を知らせて "
         "`environment/environment.json` に残す",
         "4. **方策パッケージと安全上の制約を付けた評価** (ML-Inference): 学習"
         "の後に, 安全上の制約と一緒に実験の中の `policy/` に方策パッケージを書き出し, "

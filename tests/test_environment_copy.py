@@ -1,9 +1,13 @@
 import ast
+import importlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import sysconfig
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,7 +15,9 @@ from ml_quest import environment_copy, environment_limits, make_project
 from ml_quest.environment_copy import (
     ReadFiles, add_late_files, copy_environment, copy_notice, may_hold_secret
 )
-from test_policy_skeleton import TRAINING, policy_problem, rewrite_env, train
+from test_policy_skeleton import (
+    SHORT, TRAINING, policy_problem, rewrite_env, train
+)
 
 # 隣のモジュール, 初めに読むデータ, 途中で初めて読むデータ, シミュレータが
 # 読む形のファイル, 外のファイル, 鍵のファイルを使う環境. 成功の印を返す
@@ -197,8 +203,16 @@ def test_copier_needs_no_library() -> None:
 @pytest.mark.parametrize("name, secret", [
     (".env", True), (".aws/config", True), ("credentials.json", True),
     ("api_token.txt", True), ("service.pem", True), ("id_rsa", True),
-    ("prod.env", True), ("env.py", False), ("tokenizer.py", False),
-    ("keyboard.json", False), ("data/wind.csv", False)
+    ("prod.env", True), ("api_key.txt", True), ("openai_key.json", True),
+    ("private_key.txt", True), ("API-KEYS.yaml", True), ("api_key.py", True),
+    ("service_account.json", True), ("serviceAccountKey.json", True),
+    ("auth.json", True), ("accessToken.json", True), ("kaggle.json", True),
+    ("secrets/db.json", True), ("env.py", False), ("tokenizer.py", False),
+    ("keyboard.json", False), ("data/wind.csv", False),
+    ("key_points.json", False), ("keyPoints.json", False),
+    ("door_key.py", False), ("meshes/key.stl", False),
+    ("monkey.json", False), ("kaggle_maps.csv", False),
+    ("author.json", False), ("accounts.csv", False)
 ])
 def test_secret_names(name: str, secret: bool) -> None:
     """
@@ -219,6 +233,69 @@ def test_secret_names(name: str, secret: bool) -> None:
     assert may_hold_secret(Path(name)) is secret
 
 
+def put(project: Path, *names: str) -> None:
+    """
+    名前を中身にしたファイルを置く関数
+
+    Parameters
+    ----------
+    project: Path
+        置くディレクトリ
+    *names: str
+        ファイルの場所
+
+    Returns
+    ----------
+    None
+    """
+    for name in names:
+        path = project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+
+
+def read_all(read: ReadFiles, project: Path, *names: str) -> None:
+    """
+    記録しながらファイルを読む関数
+
+    Parameters
+    ----------
+    read: ReadFiles
+        記録
+    project: Path
+        ファイルのあるディレクトリ
+    *names: str
+        ファイルの場所
+
+    Returns
+    ----------
+    None
+    """
+    with read:
+        for name in names:
+            (project / name).read_bytes()
+
+
+def reasons(record: dict) -> dict:
+    """
+    コピーしなかったファイルの名前と理由を返す関数
+
+    Parameters
+    ----------
+    record: dict
+        一覧
+
+    Returns
+    ----------
+    found: dict
+        ファイルの名前ごとの, 環境が読んだかと理由
+    """
+    found = {Path(item["path"]).name: (item["read"], item["reason"])
+             for item in record["left_out"]}
+
+    return found
+
+
 def test_copy_without_training(tmp_path: Path) -> None:
     """
     読んだ記録からコピーするファイルを選び, 後から読んだファイルを足すことを
@@ -234,49 +311,216 @@ def test_copy_without_training(tmp_path: Path) -> None:
     None
     """
     # 前の実験の結果は, 環境が読んだものだけをコピーする
-    project = tmp_path / "project"
-    outputs = project / "outputs"
-    outputs.mkdir(parents=True)
-    for name in ("env.py", "used.csv", "later.csv", "unused.csv",
-                 "outputs/used.pt", "outputs/unused.py", "secret.json"):
-        (project / name).write_text(name, encoding="utf-8")
-    (tmp_path / "far.csv").write_text("1", encoding="utf-8")
+    project, outputs = tmp_path / "project", tmp_path / "project" / "outputs"
+    put(project, "env.py", "used.csv", "late/1.dat", "late/2.dat", "notes.md",
+        "outputs/used.pt", "outputs/old.pt", "outputs/unused.py",
+        "secret.json")
+    put(tmp_path, "far/1.csv", "far/2.csv", ".hidden/3.csv",
+        ".matplotlib/fonts.json")
     read = ReadFiles()
+    read_all(read, project, "env.py", "used.csv", "outputs/used.pt",
+             "secret.json", "../far/1.csv", "../.hidden/3.csv",
+             "../.matplotlib/fonts.json")
     with read:
-        for name in ("env.py", "used.csv", "outputs/used.pt", "secret.json",
-                     "../far.csv"):
-            (project / name).read_text(encoding="utf-8")
         (project / "log.txt").write_text("1", encoding="utf-8")
-    (project / "unused.csv").read_text(encoding="utf-8")
+    (project / "notes.md").read_text(encoding="utf-8")
     place = tmp_path / "copy"
     record = copy_environment(project, place, read, {"env_id": None},
                               [outputs])
     assert {item["path"]: item["read"] for item in record["files"]} == {
         "env.py": True, "used.csv": True, "outputs/used.pt": True
     }
-    left = {Path(item["path"]).name: item["reason"]
-            for item in record["left_out"]}
-    assert left == {"secret.json": "secret", "far.csv": "outside",
-                    "later.csv": "unknown", "unused.csv": "unknown",
-                    "log.txt": "unknown"}
+    assert reasons(record) == {
+        "secret.json": (True, "secret"), "1.csv": (True, "outside"),
+        "2.csv": (False, "outside"), "3.csv": (True, "outside"),
+        "1.dat": (False, "unknown"), "2.dat": (False, "unknown"),
+        "notes.md": (False, "unknown"), "log.txt": (False, "unknown")
+    }
     notice = copy_notice(record["left_out"])
-    assert "secret.json は鍵や" in notice and "far.csv は" in notice
-    assert "later.csv" not in notice
+    assert "secret.json は鍵や" in notice and "3.csv、" in notice
+    assert "1.csv はプロジェクトの外" in notice
+    assert "log.txt、notes.md は、環境が使うか分からないので" in notice
+    assert "2.csv" not in notice
 
     # 学習の間に読んだもの. 実験の結果は ML-Found も読むので足さない
-    with read:
-        for name in ("later.csv", "outputs/unused.py"):
-            (project / name).read_text(encoding="utf-8")
+    read.paths.clear()
+    read_all(read, project, "used.csv", "late/1.dat", "outputs/unused.py")
     assert add_late_files(place, record, read, [outputs]) == []
     written = json.loads((place / "environment.json")
                          .read_text(encoding="utf-8"))
-    assert {item["path"] for item in written["files"]} == {
-        "env.py", "used.csv", "outputs/used.pt", "later.csv"
+    assert {item["path"]: item["read"] for item in written["files"]} == {
+        "env.py": True, "used.csv": True, "outputs/used.pt": True,
+        "late/1.dat": True, "late/2.dat": False
     }
-    assert "later.csv" not in {item["path"] for item in written["left_out"]}
-    assert (place / "files" / "later.csv").read_text(
+    assert set(reasons(written)) == {
+        "secret.json", "1.csv", "2.csv", "3.csv", "notes.md", "log.txt"
+    }
+    assert (place / "files" / "late" / "1.dat").read_text(
         encoding="utf-8"
-    ) == "later.csv"
+    ) == "late/1.dat"
+
+
+def test_unread_maps_are_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    始まりのたびに選んで読む地図のうち, 学習の間に選ばれなかったものもコピー
+    し, 上限で入らないものを知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        大きさの上限の差し替えに使用
+
+    Returns
+    ----------
+    None
+    """
+    project = tmp_path / "project"
+    maps = [f"maps/{index}.json" for index in range(8)]
+    put(project, "env.py", "sim.py", "maps/readme.txt", *maps)
+    read = ReadFiles()
+    read_all(read, project, "env.py", "maps/5.json")
+    record = copy_environment(project, tmp_path / "all", read, {}, [])
+    assert {item["path"] for item in record["files"]} == {
+        "env.py", "sim.py", *maps
+    }
+
+    # 読んだものとコードを先に入れ, 残りは入る分だけ
+    size = sum(len(name) for name in ("env.py", "sim.py", *maps[:3]))
+    monkeypatch.setattr(environment_copy, "COPY_LIMIT", size)
+    record = copy_environment(project, tmp_path / "some", read, {}, [])
+    assert {item["path"] for item in record["files"]} == {
+        "env.py", "sim.py", "maps/5.json", "maps/0.json", "maps/1.json"
+    }
+    notice = copy_notice(record["left_out"])
+    assert "環境が使うかもしれない maps/2.json、maps/3.json" in notice
+    assert "コピーの合計が大きくなりすぎる" in notice
+
+
+def test_loaded_environment_is_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    記録を始める前に読み込んだ環境のファイルも, プロジェクトがライブラリの
+    場所の下にあってもコピーし, 中の仮想環境はコピーしないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        ライブラリの場所と読み込む場所の差し替えに使用
+
+    Returns
+    ----------
+    None
+    """
+    project = tmp_path / "venv" / "project"
+    put(project, "lib/site-packages/tool.py", "map.txt")
+    (project / "early_env.py").write_text("class Env:\n    pass\n",
+                                          encoding="utf-8")
+    libraries = sysconfig.get_paths()
+    monkeypatch.setattr(environment_copy.sysconfig, "get_paths", lambda: {
+        **libraries, "data": str(tmp_path / "venv"),
+        "purelib": str(project / "lib" / "site-packages")
+    })
+    monkeypatch.syspath_prepend(str(project))
+    env = importlib.import_module("early_env").Env()
+    monkeypatch.delitem(sys.modules, "early_env", raising=False)
+    monkeypatch.setitem(sys.modules, "early_env", SimpleNamespace(
+        __file__=str(project / "early_env.py")
+    ))
+    read = ReadFiles()
+    read.add_classes(SimpleNamespace(env=env))
+    read_all(read, project, "map.txt", "lib/site-packages/tool.py")
+    record = copy_environment(project, tmp_path / "copy", read, {}, [])
+    assert {item["path"]: item["read"] for item in record["files"]} == {
+        "early_env.py": True, "map.txt": True
+    }
+    assert record["left_out"] == []
+
+
+def test_rewritten_files_are_told(tmp_path: Path) -> None:
+    """
+    学習の途中で読んだファイルが書き換えられていれば, 学習に使った中身と違う
+    かもしれないと知らせ, 読まなかったものは知らせないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    project = tmp_path / "project"
+    put(project, "env.py", "wind.csv", "late/slope.txt", "late/same.dat",
+        "memo.md")
+    put(tmp_path, "far.csv")
+    read = ReadFiles()
+    read_all(read, project, "env.py", "wind.csv", "../far.csv")
+    place = tmp_path / "copy"
+    record = copy_environment(project, place, read, {}, [])
+
+    # 学習の間に読んだ後で, 書き換える (env.py は読み直していない)
+    read.paths.clear()
+    read_all(read, project, "wind.csv", "late/slope.txt", "late/same.dat",
+             "../far.csv")
+    for name in ("env.py", "wind.csv", "late/slope.txt", "memo.md",
+                 "../far.csv"):
+        (project / name).write_text("9.0", encoding="utf-8")
+    told = add_late_files(place, record, read, [])
+    names = {Path(item["path"]).name for item in told}
+    assert names == {"wind.csv", "slope.txt", "far.csv"}
+    notice = copy_notice(told)
+    assert "late/slope.txt" in notice and "学習の途中で書き換え" in notice
+    written = json.loads((place / "environment.json")
+                         .read_text(encoding="utf-8"))
+    assert {Path(item["path"]).name
+            for item in [*written["files"], *written["left_out"]]
+            if item["rewritten"]} == names
+
+
+def test_unreadable_files_are_skipped(tmp_path: Path) -> None:
+    """
+    読めないファイルや変わった文字コードのファイルがあっても, ほかのファイル
+    をコピーし, 読めなかったものを知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    project = tmp_path / "project"
+    put(project, "env.py", "closed.py", "broken.xml", "robot/arm.stl")
+    head = '<?xml version="1.0" encoding="{}"?>\n<mujoco model="腕">'
+    for name, code in (("jis.xml", "Shift_JIS"), ("odd.xml", "unknown-8")):
+        (project / "robot" / name).write_bytes(
+            (head.format(code) + '<mesh file="arm.stl"/></mujoco>')
+            .encode("shift_jis")
+        )
+    (project / "closed.py").chmod(0)
+    if os.access(project / "closed.py", os.R_OK):
+        pytest.skip("どのファイルも読める利用者")
+    read = ReadFiles()
+    read_all(read, project, "env.py")
+    record = copy_environment(project, tmp_path / "copy", read, {}, [])
+    assert {item["path"] for item in record["files"]} == {
+        "env.py", "robot/jis.xml", "robot/arm.stl"
+    }
+    assert reasons(record) == {
+        "closed.py": (False, "failed"), "broken.xml": (False, "unknown"),
+        "odd.xml": (False, "unknown")
+    }
+    assert "closed.py を読めなかったので" in copy_notice(record["left_out"])
 
 
 def test_environment_is_copied(tmp_path: Path) -> None:
@@ -325,7 +569,7 @@ def test_environment_is_copied(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "環境が読む credentials.json は鍵や認証の情報が" in log
     assert "shared.json はプロジェクトの外にあるので" in log
-    assert "customers.csv、labels.xml" in log
+    assert "customers.csv、labels.xml は、環境が使うか分からない" in log
 
     # 環境の名前と条件, 成功の割合
     assert record["env_id"] is None
@@ -422,6 +666,87 @@ def test_failed_copy_keeps_training(tmp_path: Path) -> None:
     assert "環境のファイルを実験にコピーできませんでした" in log
 
 
+def test_training_starts_are_kept(tmp_path: Path) -> None:
+    """
+    回をまたいで状態を持つ環境でも, 調べるために学習の始まりをずらさないこと
+    と, model.py が先に環境を読み込んでも, そのとき読んだデータまでコピーする
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(policy_problem(None), project)
+    rewrite_env(project)
+    env = project / "env.py"
+    code = env.read_text(encoding="utf-8")
+    assert code.count("        self.steps = 0\n        result = ") == 1
+    env.write_text(code.replace("class ProjectEnv", (
+        "LEVEL = open('level.txt').read()\n\n\nclass ProjectEnv"
+    )).replace("        self.steps = 0\n        result = ", (
+        "        self.steps = 0\n"
+        "        self.count = getattr(self, 'count', 0) + 1\n"
+        "        with open('starts.log', 'a') as file:\n"
+        "            file.write(f'{id(self)} {self.count} {seed}\\n')\n"
+        "        result = "
+    )), encoding="utf-8")
+    (project / "level.txt").write_text("3", encoding="utf-8")
+    model = project / "model.py"
+    model.write_text(model.read_text(encoding="utf-8").replace(
+        "import torch\n", "from env import ProjectEnv  # noqa: F401\n"
+        "import torch\n", 1
+    ), encoding="utf-8")
+    run = train(project)
+
+    # 初めの 1 回は調べるための環境, 次は学習用の環境の 1 回目
+    starts = [line.split() for line in
+              (project / "starts.log").read_text().splitlines()]
+    assert starts[0][1:] == ["1", "0"] and starts[1][1:] == ["1", "0"]
+    files = {item["path"] for item in copy_list(run)["files"]
+             if item["read"]}
+    assert {"env.py", "level.txt"} <= files
+
+
+def test_environment_outside_project(tmp_path: Path) -> None:
+    """
+    自作の環境のファイルがプロジェクトの中に無ければ, コピーしていないことを
+    画面にも知らせるのを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project = tmp_path / "project"
+    make_project(policy_problem(None), project)
+    rewrite_env(project)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shutil.move(project / "env.py", shared / "env.py")
+    done = subprocess.run(
+        [sys.executable, "train.py", *SHORT], cwd=project,
+        capture_output=True, text=True, timeout=600,
+        env={**os.environ, "PYTHONPATH": str(shared)}
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "を書いたファイルを、実験にコピーできませんでした" in done.stdout
+    assert "env.py はプロジェクトの外にあるので" in done.stdout
+
+
 def test_environment_limits() -> None:
     """
     環境で動かした結果の限界の文に, いつも入るものと, 条件が当てはまるとき
@@ -435,15 +760,16 @@ def test_environment_limits() -> None:
     ----------
     None
     """
-    # 実機と学習の回数のことは, いつも入る
+    # 現場と学習の回数のことは, いつも入る
     always = environment_limits(100)
     assert len(always) == 2
-    assert "実機" in always[0] and "学習し直しても" in always[1]
+    assert "実際の現場" in always[0] and "学習し直しても" in always[1]
     assert environment_limits(100, starts=100) == always
 
     # 当てはまるものだけを足す
     for given, word in [
         ({"extended": True}, "100 回に増やして"),
+        ({"extended": True}, "2 倍ほど"),
         ({"compared": 3}, "3 個の方策"), ({"starts": 4}, "4 通り"),
         ({"repeated": False}, "動かすたびに"),
         ({"copied_late": True}, "学習が終わった後にコピー"),
