@@ -9,8 +9,7 @@ from ml_quest.form import (
 from ml_quest.frames import assembly_output
 from ml_quest.names import (
     DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, OUTPUT_NAMES,
-    RETIRED_METHODS,
-    ROLE_NAMES, TASK_NAMES
+    RETIRED_METHODS, ROLE_NAMES, TASK_NAMES
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,

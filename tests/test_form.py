@@ -19,7 +19,8 @@ from ml_quest.form import (
     near_templates, uncovered
 )
 from ml_quest.problem import (
-    PART_SETTLED, answer_version, dataset_answer_version, set_value
+    PART_SETTLED, answer_version, content_kind_of, dataset_answer_version,
+    set_value
 )
 from ml_quest.questions import (
     BY_ID, CHOICES_KEYS, COLLECTS, OUTPUTS, PART, ROLES, TARGET_KINDS,
@@ -649,6 +650,27 @@ def test_unread_answers_are_told() -> None:
         found = [item["message"] for item in check(problem)
                  if item["id"] == ROLE]
         assert len(found) == 1 and word in found[0]
+
+
+def test_text_in_table_is_read(tmp_path: Path) -> None:
+    """
+    文の列が 1 つの CSV でクラスを当てる課題は, 材料を「表」と答えても, その
+    文を読むので, 「表」を使わないとは伝えない
+    """
+    source = tmp_path / "reviews.csv"
+    rows = [f"この商品は {index} 回使っても壊れず、とても気に入っています。"
+            f"色も写真のとおりで、家族からも好評でした,{index % 2}"
+            for index in range(40)]
+    source.write_text("\n".join(["review,label", *rows]), encoding="utf-8")
+    problem = answer(shaped_problem("answers", "table", "class", "labels"),
+                     f"{PART}.output", "class")
+    set_value(problem, "data.source", str(source))
+    set_value(problem, "data.loader", "csv")
+    set_value(problem, "data.text_columns", ["review"])
+    set_value(problem, "information.known", ["review"])
+    set_value(problem, f"{PART}.target.column", "label")
+    assert content_kind_of(problem) == "text"
+    assert not [item for item in check(problem) if item["id"] == ROLE]
 
 
 def test_denoising_from_own_records_has_code() -> None:

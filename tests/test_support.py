@@ -304,6 +304,35 @@ def test_near_template_tells_what_is_left() -> None:
     assert "点群だけです" in support["text"]
 
 
+def test_partial_always_tells_why() -> None:
+    """
+    近い雛形があるときは, 使わない答えを必ず文で伝える. 「どちらか 1 つだけ
+    なら使えます」は, 片方だけにすると残りの答えを減らさずに使えるときだけ
+    """
+    names = {(axis, choice["value"]): choice["label"].split(" (")[0]
+             for axis, choices in AXIS_CHOICES.items() for choice in choices}
+    axes = [[choice["value"] for choice in AXIS_CHOICES[axis]]
+            for axis in AXES]
+    # 全ての組は多いので, 間を飛ばして試す
+    for values in list(product(*axes))[::7]:
+        support = form_support(formed_problem(*([value] for value in values)))
+        if support["status"] != "partial":
+            continue
+        for item in support["templates"]:
+            for axis, unused in item["unused"].items():
+                assert all(
+                    f"「{names[axis, value]}」" in support["text"]
+                    or value == "unlearned" for value in unused
+                ), values
+
+    # 「分かったこと」だけにすると「正解がある」が使えなくなるので, 選べる
+    # とは言わない
+    kept = form_support(formed_problem(["answers", "finding"], ["table"],
+                                       ["value"], ["labels"]))
+    assert "どちらか 1 つだけなら" not in kept["text"]
+    assert "「分かったこと」を使う雛形はありますが" in kept["text"]
+
+
 def test_ties_are_not_narrowed() -> None:
     """
     同じだけ近い雛形が 2 つあれば, 1 つに絞らない. どちらかしか使わない
@@ -354,7 +383,7 @@ def test_one_output_can_answer_two_shapes() -> None:
                      f"{PART}.shapes", ["value", "distribution"])
     support = form_support(problem)
     assert support["status"] == "ready"
-    assert "同じ対象についての答えなら" in support["text"]
+    assert "同じ 1 つのことを別の形で表すときだけ" in support["text"]
     advice = "「出力の形は何ですか」では、「分布」を選んでください。"
     assert advice in support["next"]
     problem = answer(problem, f"{PART}.output", "distribution")

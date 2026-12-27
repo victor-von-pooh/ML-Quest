@@ -453,7 +453,7 @@ def described_template(answers: dict, axes: list[str]) -> str:
                 if value != UNLEARNED.get(axis)]
         phrase = PHRASES[axis][axis == axes[-1]]
         pieces.append(quoted_names(axis, kept, "と") + phrase if kept
-                      else ("学ばずに", "学ばない")[axis == axes[-1]])
+                      else ("学ばずに", "学ばずに答える")[axis == axes[-1]])
     text = "、".join(pieces) + "雛形"
 
     return text
@@ -577,11 +577,14 @@ def ready_sentences(
     # ように
     shapes = known_values("shapes", answers["shapes"])
     if len(shapes) > 1:
-        sentences.append("学習のコードが学ぶ出力は 1 つだけです。"
-                         f"{quoted_names('shapes', shapes, 'と')}が同じ対"
-                         "象についての答えなら、まとめて答えられます。")
+        sentences.append("学習のコードが学ぶ出力は 1 つだけなので、"
+                         f"{quoted_names('shapes', shapes, 'と')}に一度に"
+                         "答えられるのは、同じ 1 つのことを別の形で表すとき"
+                         "だけです。")
 
-    return [*sentences, *limit_sentences(rows)]
+    sentences += limit_sentences(rows)
+
+    return sentences
 
 
 def limit_sentences(rows: list[dict]) -> list[str]:
@@ -621,15 +624,16 @@ def rival_values(axis: str, answers: dict, rows: list[dict]) -> list[str]:
     Returns
     ----------
     values: list[str]
-        始点にできる雛形のどれかが使う値の並び (候補の全てが使う値だけなら
+        どれかの雛形が使う値の並び (候補の全てが使う値だけか, 1 つだけなら
         空)
     """
-    # 候補に入らなかった雛形が使う値も含む. 「学ばない」は並べない
-    near = near_rows(answers)
+    # 出すものの形は, 候補に入らなかった雛形が学ぶ形も含む. ほかの部品は,
+    # 1 つだけにしたときにほかの答えが使えなくなることがあるので, 候補だけ
+    seen = near_rows(answers) if axis == "shapes" else rows
     values = [value for value in known_values(axis, answers.get(axis))
-              if any(value in row[axis] for row in near)
-              and value != UNLEARNED.get(axis)]
-    if all(value in row[axis] for row in rows for value in values):
+              if any(value in row[axis] for row in seen)]
+    if len(values) < 2 or all(value in row[axis] for row in rows
+                              for value in values):
         values = []
 
     return values
@@ -703,12 +707,12 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
     rivals = {axis: rival_values(axis, answers, rows)
               for axis in ("shapes", "materials", "clues", "keeps")}
     sentences += [rival_sentence(axis, values)
-                  for axis, values in rivals.items() if len(values) > 1]
+                  for axis, values in rivals.items() if values]
     apart: dict[str, list[str]] = {}
     for item in answered_values(answers, rows):
-        if item["state"] == "apart" and (
-            item["value"] not in rivals.get(item["axis"], [])
-            and item["value"] != UNLEARNED.get(item["axis"])
+        if item["state"] == "apart" and not (
+            item["value"] in rivals.get(item["axis"], [])
+            or item["axis"] == "clues" and unlearned
         ):
             apart.setdefault(item["axis"], []).append(item["value"])
     if apart:
@@ -720,7 +724,9 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
     if own:
         sentences.append(own_sentence(own))
 
-    return [*sentences, *limit_sentences(rows)]
+    sentences += limit_sentences(rows)
+
+    return sentences
 
 
 def missing_sentences(answers: dict) -> list[str]:
@@ -954,14 +960,17 @@ def unlearned_answers(problem: dict) -> dict[str, list[str]]:
             if (row["role"], row["output"]) == (role, output)
             and row["kind"] in (None, kind)]
 
-    # 入れたデータの中身が決まっていれば, それを読む雛形
-    materials = CONTENT_MATERIALS.get(content_kind_of(problem), ())
-    rows = [row for row in rows
-            if set(materials) & set(row["materials"])] or rows
+    # 入れたデータの中身が決まっていれば, それを読む雛形. 選んだ材料と違う
+    # とき (表の中の文を, 材料の「表」と答えたときなど) は絞らない
+    answers = form_answers(problem)
+    contents = CONTENT_MATERIALS.get(content_kind_of(problem), ())
+    materials = known_values("materials", answers["materials"])
+    if set(contents) & set(materials):
+        rows = [row for row in rows
+                if set(contents) & set(row["materials"])] or rows
 
     # 使わない答えが最も少ない雛形. 1 つに決まらなければ, どれも使わない
     # ものだけ
-    answers = form_answers(problem)
     lefts = [uncovered(row, answers) for row in rows]
     least = [left for left in lefts
              if count_values(left) == min(map(count_values, lefts))]
