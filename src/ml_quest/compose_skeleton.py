@@ -13,13 +13,14 @@ from typing import Any, Callable, Optional
 import yaml
 
 from ml_quest.compose import compose_config
+from ml_quest.compose_language import asked_name
 from ml_quest.compose_language_skeleton import (
     AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, LANGUAGE_BATCH,
-    LANGUAGE_CONFIG, LANGUAGE_EPOCHS, LANGUAGE_LIBRARY, LANGUAGE_SPLIT,
-    LANGUAGE_UPDATES, LORA_LIBRARY, NUMBER_LINES, NUMBER_PART, READY_PART,
-    TEXT_VALUES, TRAINER_LINES, WHOLE_LINES, fixed_names, language_changes,
-    language_rate, language_results, learned_names, merge_lines, ready_names,
-    ready_spec, rename_ready
+    LANGUAGE_CONFIG, LANGUAGE_EPOCHS, LANGUAGE_GROUPS, LANGUAGE_LIBRARY,
+    LANGUAGE_TEXTS, LANGUAGE_UPDATES, LORA_LIBRARY, NUMBER_LINES, NUMBER_PART,
+    READY_PART, TEXT_VALUES, TRAINER_LINES, WHOLE_LINES, fixed_names,
+    language_changes, language_rate, language_results, learned_names,
+    merge_lines, ready_names, ready_spec, rename_ready
 )
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, size_text
@@ -34,7 +35,7 @@ from ml_quest.formula_syntax import (
 )
 from ml_quest.handoff import describe
 from ml_quest.names import TASK_NAMES
-from ml_quest.problem import active_value, content_kind_of
+from ml_quest.problem import active_value, content_kind_of, get_value
 from ml_quest.questions import BY_ID, PART
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
@@ -59,10 +60,12 @@ SEARCH_UPDATES = 6000
 UPDATES = 3000
 STEPS = 20
 
-# データを 1 回に渡す件数, 学習用の分割の割合, エポック数の下と上 (件数が多
-# くても何度かは見せ, 少なくても終わらなくならないように)
+# データを 1 回に渡す件数, 無作為に分けるときの学習用の割合, 元の分け方に検証用
+# が無いときに学習用から分ける割合, エポック数の下と上 (件数が多くても何度かは
+# 見せ, 少なくても終わらなくならないように)
 BATCH_SIZE = 64
 TRAIN_RATIO = 0.7
+HELD_RATIO = 0.15
 EPOCH_LIMITS = (20, 1000)
 
 # 値を求める課題の README に書く, 比べる相手 (ML-Found が選ぶものに合わせる)
@@ -154,17 +157,78 @@ $collect
 
 $values''')
 
-# 分割ごとに取り出す行 (モデルのある課題)
-SPLIT_ROWS = Template('''\
+# 分割がそろっているかを確認する行 (モデルのある課題)
+SPLIT_CHECK = '''\
     if not {"train", "valid"} <= set(dataset.frames):
         stop("データセットに、学習用と検証用の分割がそろっていません。", [
-            "データの分析で、検証用の割合を 0 より大きくして書き出してくださ"
-            "い。"
+            "データの分析で、検証用の割合を 0 より大きくするか、分け方の列に "
+            "valid と書いた行を入れて、書き出してください。"
         ])
+'''
+
+# 検証用の無い分け方が書いてあるデータで, 分割を確認する行
+HELD_CHECK = '''\
+    if len(dataset.frames.get("train", ())) < 2:
+        stop("データセットに、学習用の分割が 2 件以上ありません。", [
+            "データの分析で、学習用の件数を増やして書き出してください。"
+        ])
+'''
+
+# 分割ごとに取り出す行
+SPLIT_ROWS = Template('''\
     names = dict(cfg.data.names)
     tensors = {split: split_values(dataset, split, names$texts)
                for split in ("train", "valid", "test")
                if split in dataset.frames}
+''')
+
+# 学習用の一部を検証用にする行
+HELD_ROWS = Template('''\
+    # 元の分け方には検証用が無い. テスト用は最後の確認に残し, 学習用から分ける
+    if "valid" not in tensors:
+        count = len(dataset.frames["train"])
+        held = max(1, round(count * $ratio))
+        order = torch.randperm(
+            count, generator=torch.Generator().manual_seed(0)
+        )
+        whole = tensors["train"]
+        tensors["valid"], tensors["train"] = (
+            {name: value[rows] for name, value in whole.items()}
+            for rows in (order[:held], order[held:])
+        )
+        print(f"検証用の分割が無いので, 学習用の {count:,} 件のうち {held:,} 件"
+              "を検証用に使います.")
+''')
+
+# 文の列のあるデータで, 学習用の問いの一部を検証用にする行
+HELD_TEXTS = Template('''\
+    # 元の分け方には検証用が無い. テスト用は最後の確認に残し, 学習用から分ける.
+    # 同じ問いの行は, 同じ側に入れる
+    if "valid" not in tensors:
+        whole = tensors["train"]
+        asked = whole[$asked]
+        kinds = list(dict.fromkeys(asked))
+        if len(kinds) < 2:
+            stop("学習用の問いが 1 種類だけなので、検証用に分けられません。", [
+                "データの分析で、学習用の件数を増やして書き出してください。"
+            ])
+        order = torch.randperm(
+            len(kinds), generator=torch.Generator().manual_seed(0)
+        ).tolist()
+        held = {kinds[spot]
+                for spot in order[:max(1, round(len(kinds) * $ratio))]}
+        parts = {split: [row for row, text in enumerate(asked)
+                         if (text in held) == (split == "valid")]
+                 for split in ("train", "valid")}
+        tensors = {**{split: {
+            name: value[rows] if isinstance(value, torch.Tensor)
+            else [value[row] for row in rows] for name, value in whole.items()
+        } for split, rows in parts.items()}, **{
+            split: values for split, values in tensors.items()
+            if split != "train"
+        }}
+        print(f"検証用の分割が無いので, 学習用の {len(asked):,} 件のうち "
+              f"{len(parts['valid']):,} 件を検証用に使います.")
 ''')
 
 # 全ての行を取り出す行 (求める値だけの課題)
@@ -892,9 +956,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(DATA_PART.substitute(
             tensors="分割の名前から, 名前を付けたデータ" if rows
             else "名前から, 全ての行のデータ",
-            collect=ALL_ROWS if not rows else SPLIT_ROWS.substitute(
-                texts=", text_uses(cfg)" if texts else ""
-            ),
+            collect=split_lines(problem, reading) if rows else ALL_ROWS,
             values=TEXT_VALUES if texts else COLUMN_VALUES if table
             else MATERIAL_VALUES if paired
             else CONTENT_VALUES
@@ -1108,8 +1170,63 @@ def compose_yaml(title: str, part: Any) -> str:
     return text
 
 
+def split_lines(problem: dict, reading: Reading) -> str:
+    """
+    データセットから, 分割ごとのデータを取り出す行を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    lines: str
+        read_data の途中の行 (データに書いてある分け方に検証用が無ければ, 学習
+        用の一部を検証用にする行も)
+    """
+    given, texts = get_value(problem, "data.split"), bool(reading.sequences)
+    rows = SPLIT_ROWS.substitute(texts=", text_uses(cfg)" if texts else "")
+    if not given or "valid" in given["counts"]:
+        lines = SPLIT_CHECK + rows
+    elif texts:
+        lines = HELD_CHECK + rows + HELD_TEXTS.substitute(
+            ratio=HELD_RATIO, asked=json.dumps(asked_name(reading),
+                                               ensure_ascii=False)
+        )
+    else:
+        lines = HELD_CHECK + rows + HELD_ROWS.substitute(ratio=HELD_RATIO)
+
+    return lines
+
+
+def train_count(problem: dict, rows: Optional[int]) -> int:
+    """
+    学習用のデータの件数の目安を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    rows: Optional[int]
+        入れたデータの件数 (分からなければ None)
+
+    Returns
+    ----------
+    count: int
+        件数 (データに分け方が書いてあれば, その学習用の件数)
+    """
+    given = get_value(problem, "data.split")
+    count = (given["counts"]["train"] if given
+             else math.ceil((rows or 1000) * TRAIN_RATIO))
+
+    return count
+
+
 def epoch_count(
-    rows: Optional[int], updates: int = UPDATES, batch: int = BATCH_SIZE,
+    count: int, updates: int = UPDATES, batch: int = BATCH_SIZE,
     limits: tuple[int, int] = EPOCH_LIMITS
 ) -> int:
     """
@@ -1117,8 +1234,8 @@ def epoch_count(
 
     Parameters
     ----------
-    rows: Optional[int]
-        入れたデータの件数 (分からなければ None)
+    count: int
+        学習用のデータの件数
     updates: int = UPDATES
         更新の回数の目安
     batch: int = BATCH_SIZE
@@ -1131,7 +1248,7 @@ def epoch_count(
     epochs: int
         更新の回数が updates ほどになるエポック数
     """
-    batches = math.ceil((rows or 1000) * TRAIN_RATIO / batch)
+    batches = math.ceil(count / batch)
     least, most = limits
     epochs = min(max(math.ceil(updates / batches), least), most)
 
@@ -1204,7 +1321,9 @@ def compose_text(
             )
         ))
     )
-    updates = UPDATES if rows else SEARCH_UPDATES
+    updates, count = UPDATES if rows else SEARCH_UPDATES, train_count(
+        problem, count
+    )
     epochs = updates // STEPS if not batched else epoch_count(
         count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
     ) if ready else epoch_count(count)
@@ -1331,10 +1450,19 @@ def compose_steps(problem: dict) -> list[dict]:
             f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
             f"ます。{RESIZE_HINT}"
         ) if sizes else ""
-        split = LANGUAGE_SPLIT if reading.sequences else (
-            "検証用の分割を必ず作ってください。式は、ここで書き出した値で計算"
-            "します。モデルの出力の目標にする値が 0 から大きく離れているなら、"
-            "「標準化」の手順を足してください。" if rows else
+        given = get_value(problem, "data.split")
+        divided = "検証用の分割を必ず作ってください。" if not given else (
+            f"分割は、列「{given['column']}」に書いてある分け方のとおりにしてく"
+            "ださい。" + ("" if "valid" in given["counts"] else
+                       "検証用が無いので、学習のコードが、学習用の "
+                       f"{HELD_RATIO:.0%} を検証用に使います。")
+        )
+        split = f"{divided}{LANGUAGE_TEXTS}" + (
+            "" if given else LANGUAGE_GROUPS
+        ) if reading.sequences else (
+            f"{divided}式は、ここで書き出した値で計算します。モデルの出力の目標"
+            "にする値が 0 から大きく離れているなら、「標準化」の手順を足してくだ"
+            "さい。" if rows else
             "全ての行を使って答えを決めるので、分割しないでください。式は、ここ"
             "で書き出した値で計算します。"
         )
