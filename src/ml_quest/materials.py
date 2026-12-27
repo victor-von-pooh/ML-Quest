@@ -7,7 +7,11 @@
 import re
 from typing import Any, Optional
 
-from ml_quest.problem import active_value, content_kind_of, get_value
+from ml_quest.form import CONTENT_MATERIALS, joined_values, uncovered
+from ml_quest.problem import (
+    active_value, content_kind_of, count_values, form_answers, get_value,
+    reading_rows
+)
 from ml_quest.questions import BASED_METHODS, PART
 
 # モデルの入力と材料の対応 (材料が 1 つの INPUT_ROWS と feed の代わり)
@@ -202,6 +206,9 @@ REFUSED = (
 MATERIAL_TEXTS = {"table": "表の列", "text": "文の列",
                   "image": "画像の場所の列"}
 
+# 表の列として学習に使う材料の答え
+COLUMN_MATERIALS = ("table", "series", "events")
+
 # README に書く, モデルの入力の中身 (先頭の材料は入れたデータの種類. None は
 # 表)
 INPUT_TEXTS = {None: "表の列", "table": "表の列", "image": "画像", "text": "文",
@@ -227,6 +234,44 @@ def added_materials(problem: dict) -> list[Any]:
     found = list(found) if isinstance(found, list) else []
 
     return found
+
+
+def waiting_materials(problem: dict, role: Any) -> list[str]:
+    """
+    一緒に使うと答えた材料のうち, まだレシピに足していないものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    waiting: list[str]
+        材料の答えの値の並び (データを入れる前は, 一緒に使う材料の全て. 材料を
+        一緒に使わない課題か, 全て足したレシピなら空)
+    """
+    # 使わない答えが最も少ない雛形のうち, 足す材料が最も少ないもの
+    answers = form_answers(problem)
+    rows = reading_rows(problem, role)
+    costs = [count_values(uncovered(row, answers)) for row in rows]
+    joined = [joined_values(row, answers) for row, cost in zip(rows, costs)
+              if cost == min(costs)]
+    waiting = min(joined, key=len, default=[])
+    content = content_kind_of(problem)
+    if content is None and get_value(problem, "data.loader") is None:
+        return waiting
+
+    # 読み込んだデータと, レシピに足した材料は済み
+    taken = {*CONTENT_MATERIALS.get(content, COLUMN_MATERIALS)}
+    for item in added_materials(problem):
+        kind = item.get("kind") if isinstance(item, dict) else None
+        taken |= {*COLUMN_MATERIALS} if kind == "table" else {kind}
+    waiting = [value for value in waiting if value not in taken]
+
+    return waiting
 
 
 def material_columns(recipe: Any) -> set[str]:
