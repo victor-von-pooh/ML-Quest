@@ -79,6 +79,36 @@ def test_cart_config() -> None:
     assert config["measures"]["力の 2 乗"]["known"] == 12
 
 
+@pytest.mark.parametrize(("body", "shape"), [
+    ("", []), ("0..5", []), ("始め 1", []), ("複素数", []), ("1", [1]),
+    ("1 個, 0..5", [1]), ("8 x 2, -3..3", [8, 2]),
+])
+def test_unknown_without_count_is_one_number(body: str, shape: list) -> None:
+    """
+    個数を書かない求める値は 1 つの数で, 1 個と書いた値は 1 個の並び
+    """
+    reading = read_compose(f"k: 求める {body}", "a: sum(abs(k))")
+    assert reading.faults == []
+    assert compose_config(reading)["unknowns"]["k"]["shape"] == shape
+
+
+@pytest.mark.parametrize(("row", "words"), [
+    ("p: 求める, 始め zeros(3)", "「p: 求める 3, 始め zeros(3)」のように"),
+    ("p: 求める -1..1, 始め zeros(3, 2)", "「p: 求める 3 x 2, -1..1, 始め"),
+    ("p: 求める 2, 始め zeros(3)", "求める値の大きさと合いません。"),
+    ("p: 求める 3, 始め zeros(3) + zeros(2)", "大きさが違うので計算できませ"),
+    ("p: 求める 2 x 3, 始め zeros(2, 1)", ""),
+    ("p: 求める 2 x 3, 始め zeros(3)", ""),
+])
+def test_size_of_start_is_checked(row: str, words: str) -> None:
+    """
+    始めの値の大きさが求める値に合わない行は, 学習を始める前に伝える
+    """
+    told = [fault.sentence
+            for fault in read_compose(row, "a: sum(p^2)").faults]
+    assert len(told) == bool(words) and words in "".join(told)
+
+
 @pytest.mark.parametrize(("names", "terms", "field", "line", "words"), [
     ("x: 1..0\nu: モデル x -> 1", "a: u = 0", "names", 1, "「0..1」と書いて"),
     ("x: 0..1\nx: 0..2\nu: モデル x -> 1", "a: u = 0", "names", 2,

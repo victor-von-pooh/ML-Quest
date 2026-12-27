@@ -46,6 +46,7 @@ RESULTS = {
     "arm": ("手先のずれ", 0.0, 0.02, ("trainer.epochs=60",)),
     "transport": ("費用の合計", 12.8, 13.4, ("trainer.epochs=60",)),
     "column": ("沈む量", 13.4, 13.8, ("trainer.epochs=60",)),
+    "stiffness": ("ばねの強さ", 1.98, 2.02, ("trainer.epochs=60",)),
     # 始めからくぼみがあると, 1 つ隣のくぼみ (ずれは約 1) で止まる
     "valley": ("底からのずれ", 0.0, 0.05, ("trainer.epochs=60",)),
     "hologram": ("受けた波との比", 0.0, 0.4, ("trainer.epochs=40",

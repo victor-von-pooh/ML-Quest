@@ -154,3 +154,29 @@ def test_sizes_match_ml_found(formula: str) -> None:
         values_of(NAMES), generator=torch.Generator().manual_seed(0)
     ))
     assert Shapes(read_compose(NAMES, ""), {}).tree(tree) == [*value.shape]
+
+
+@pytest.mark.parametrize(("names", "sizes"), [
+    # 1 つの数で始めて, 係数の大きさになる. 途中の量を挟んでも同じ
+    ("k: 求める\nx: 9 回, 始め 1, 次 x + v\nv: 9 回, 始め 0, 次 v - k * x",
+     {"x": [], "v": []}),
+    ("k: 求める 1\nx: 9 回, 始め 1, 次 x + v\nv: 9 回, 始め 0, 次 v - k * x",
+     {"x": [1], "v": [1]}),
+    ("k: 求める 3\nx: 9 回, 始め 1, 次 x + v\nv: 9 回, 始め 0, 次 v - 力\n"
+     "力 = k * x", {"x": [3], "v": [3], "力": [3]}),
+    # 大きさが 3 つ先の状態まで伝わる
+    ("k: 求める 2\na: 9 回, 始め 1, 次 a + b\nb: 9 回, 始め 0, 次 b + c\n"
+     "c: 9 回, 始め 0, 次 c + e\ne: 9 回, 始め 0, 次 e - k * a",
+     dict.fromkeys("abce", [2])),
+    ("k: 求める 3\nx: 9 回, 始め 1, 次 x + v\n"
+     "v: 9 回, 始め 0, 次 v - sum(k * x)", {"x": [], "v": []}),
+    # 進めるたびに長くなる状態だけは, 大きさが決まらない
+    ("k: 求める 3\nx: 9 回, 始め zeros(1), 次 cat(x, k)\n"
+     "y: 9 回, 始め 0, 次 y + k", {"x": None, "y": [3]}),
+])
+def test_states_reach_their_sizes(names: str, sizes: dict) -> None:
+    """
+    一緒に進む状態の 1 回分の大きさは, 何回か進めた後に決まる大きさになる
+    """
+    shapes = Shapes(read_compose(names, ""), {})
+    assert {name: shapes.named(name) for name in sizes} == sizes

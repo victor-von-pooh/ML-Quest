@@ -210,23 +210,30 @@ class Shapes:
         Returns
         ----------
         sizes: Sizes
-            大きさ (始めの値が 0 のような 1 つの数なら, 次の値に合わせる)
+            大きさ (始めの値が 0 のような 1 つの数なら, 次の値に合わせる. 回
+            を進めるたびに変わり続けるなら None)
         """
-        # 一緒に進む状態は互いを使うので, 先に始めの値の大きさを置いて 1 回
-        # 進めた大きさ
         loop = self.book.owners[name]
         starts = {state: self.tree(tree)
                   for state, tree in loop.starts.items()}
         kept, held = dict(self.found), self.busy
-        self.found.update(starts)
-        self.busy = set()
-        after = {state: spread(starts[state], self.tree(tree))
-                 for state, tree in loop.nexts.items()}
 
-        # 状態を使う途中の量は, 決まった大きさで求め直し
-        self.found, self.busy = {**kept, **after}, held
+        # 一緒に進む状態は互いを使うので, 始めの値の大きさから, 変わらなくな
+        # るまで進める. 1 つの状態の大きさは, 状態の数だけ進めれば全てに伝わ
+        # る. 状態を使う途中の量は, 進めるたびに求め直し
+        before, after = {}, starts
+        for _ in range(2 * len(starts) + 1):
+            if after == before:
+                break
+            before = after
+            self.found, self.busy = {**kept, **before}, set()
+            after = {state: spread(starts[state], self.tree(tree))
+                     for state, tree in loop.nexts.items()}
+        sizes = {state: size if size == before[state] else None
+                 for state, size in after.items()}
+        self.found, self.busy = {**kept, **sizes}, held
 
-        return after[name]
+        return sizes[name]
 
     def output(
         self, model: str, output: Optional[str], given: list[Sizes]

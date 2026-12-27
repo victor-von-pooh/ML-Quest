@@ -1253,8 +1253,9 @@ def unknown_of(name: str, body: str) -> dict:
     Returns
     ----------
     unknown: dict
-        shape (書かなければ [1]) と, low, high, start, complex, log,
-        integer, binary, order (並べるものの数), choice (選べるものの数)
+        shape (個数を書かなければ [] で, 1 つの数) と, low, high, start,
+        complex, log, integer, binary, order (並べるものの数), choice (選べ
+        るものの数)
 
     Raises
     ----------
@@ -1399,7 +1400,7 @@ def settled_unknown(unknown: dict) -> dict:
     if len(kinds) > 1:
         raise LineError(f"{'と'.join(kinds)}は、一緒に選べません。")
     settled = dict(unknown) if "order" in unknown else {
-        "shape": unknown.pop("shape", [1]), **unknown
+        "shape": unknown.pop("shape", []), **unknown
     }
 
     return settled
