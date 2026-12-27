@@ -80,6 +80,9 @@ MAX_SOLUTION_BYTES = 2 * 1024 * 1024
 # このライブラリは ML-Found に依存しないので値をコピーする)
 MAX_EVALUATION_BYTES = 20 * 1024 * 1024
 
+# 式の実験の表を読めないときの画面の文
+UNREAD_REASON = "評価の記録を読めないので、守る条件を満たしたかが分かりません。"
+
 # trivial_<分割> の表が無いときに, 比べる相手との差の表を探して読む評価の
 # ファイルの数の上限 (名前の順に先頭から). 進捗の GET のたびに evaluations/
 # の全てを見ないため. ML-Quest の雛形が書く評価は数個なので足りる
@@ -581,6 +584,36 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     evaluations += range_evaluations(folder.parent)
 
     return evaluations
+
+
+def read_unmet(run_dir: Path) -> Optional[str]:
+    """
+    式を組み立てて学習した実験の答えを, そのまま使えない理由を読む関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    reason: Optional[str]
+        守る条件を満たしていないか, 値が数にならなかったことを伝える画面の
+        文. 使えるか, 式ごとの値の表が無い実験 (学習が最後まで進んでいない
+        か, 式の実験でない) は None. 表を読めないときは, そのことを伝える文
+    """
+    folder = run_dir / EVALUATIONS_DIR
+    try:
+        evaluations = composed_evaluations(
+            folder, verdict_file_paths(folder, every=True)
+        )
+    except (OSError, ValueError, RecursionError):
+        return UNREAD_REASON
+    reading = composed_reading(
+        {evaluation.name: evaluation for evaluation in evaluations}
+    )
+
+    return reading.unmet if reading else None
 
 
 def range_evaluations(run_dir: Path) -> list[Evaluation]:
