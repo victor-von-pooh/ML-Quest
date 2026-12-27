@@ -439,6 +439,79 @@ def test_direction_of_measures_is_read() -> None:
     assert "大きいほど良いかも書いて" in fault.message
 
 
+@pytest.mark.parametrize(("better", "titles"), [
+    ("lower", [
+        "費用 (大きいほど悪い)", "費用 (高いほど困る)", "費用 (高いと悪い)",
+        "費用 (大きくしたくない)", "費用 (大きくなるほど悪い)",
+        "費用 (高くなると困る)", "費用 (大きい方が良くない)",
+        "費用 (大きいほど望ましくない)", "費用 (大きいのは困る)",
+        "費用 (大きいほど危険)", "費用が高いほど悪い", "費用 (最大にしたくない)",
+        "費用 (小さいほど良い、大きいほど悪い)", "損失 (小さいほど良い)",
+        "最大の費用 (小さいほど良い)", "利益の最大化 (小さいほど良い)",
+        "悪い点の数 (少ないほど良い)", "err (higher is worse)",
+        "err (lower is better, higher is worse)", "err (more is bad)",
+        "差 (0 から遠いほど悪い)"
+    ]),
+    ("higher", [
+        "ずれ (少ないほど悪い)", "速さ (低いほど困る)", "利益が少ないほど悪い",
+        "利益 (小さくなると困る)", "利益 (大きいほど良くなる)",
+        "利益 (大きいほど良く小さいほど悪い)", "余裕 (小さいほど危ない)",
+        "余裕 (大きい値が良い)", "悪さ (大きいほど良い)",
+        "acc (lower is worse)", "差 (0 に近いほど悪い)",
+        "差 (0 から離れるほど良い)", "利益の最大化問題"
+    ]),
+    (None, [
+        "上位の平均 (大きい 3 つ)", "平均 (高い所だけ)",
+        "大きいほど選ばれやすい確率"
+    ])
+])
+def test_bad_direction_is_turned(
+    better: Optional[str], titles: list[str]
+) -> None:
+    """
+    「少ないほど悪い」のように悪い方を書いた向きは, 良い方に直して読む
+    """
+    for title in titles:
+        reading = read_compose(
+            "p: 求める 3", "a: sum(p^2)", f"{title}: abs(p[0])"
+        )
+        assert reading.faults == [], title
+        measure, = reading.measures.values()
+        assert measure.get("better") == better, title
+
+
+@pytest.mark.parametrize("title", [
+    "利益 (大きいほど良いとは限らない)", "利益 (大きいほど悪くない)",
+    "利益 (大きいほど良い、小さいほど良い)", "利益 (大きいほど安い)",
+    "利益 (大きいほど損が少ない)", "お金 (増えるほど悪い)",
+    "お金 (増えると困る)", "処理 (速いほど悪い)", "acc (larger is not better)",
+    "差 (0 に近いほど良いとは限らない)"
+])
+def test_undecided_direction_is_asked(title: str) -> None:
+    """
+    良い向きを決められない書き方は, どちらかに決めずに書き直すように伝える
+    """
+    fault, = read_compose(
+        "p: 求める 3", "a: sum(p^2)", f"{title}: abs(p[0])"
+    ).faults
+    assert "どちらが良いのかを読めません。" in fault.message
+    assert "ほど良い」" in fault.message
+
+
+def test_term_with_bad_direction_is_kept() -> None:
+    """
+    小さくする式の名前に「大きいほど悪い」と書いても, 大きくしたい値とは読まな
+    い. 「少ないほど悪い」は大きくしたい値と読んで伝える
+    """
+    kept = "費用 (大きいほど悪い): sum(p^2)"
+    assert read_compose("p: 求める 3", kept, "").faults == []
+    fault, = read_compose(
+        "p: 求める 3", "利益 (少ないほど悪い): sum(p)\n下限: p >= 0", ""
+    ).faults
+    assert "大きくしたいものは、式の前に - を付けて" in fault.message
+    assert fault.example == "利益 (少ないほど悪い): -sum(p)"
+
+
 @pytest.mark.parametrize(("row", "example"), [
     ("処理 (速いほど良い): p[0]", ""),
     ("処理 (速いほど良い、学習の後だけ): p[0]", ""),
@@ -450,6 +523,7 @@ def test_direction_of_measures_is_read() -> None:
      "比 (小さいほど良い): abs(p[0] / p[1] - 1)"),
     ("温度 (-3 に近い方が良い): p[0]", "温度 (小さいほど良い): abs(p[0] + 3)"),
     ("比 (1 に近いほど良い、最良 1): p[0]", ""),
+    ("比 (1 から離れるほど悪い): p[0]", "比 (小さいほど良い): abs(p[0] - 1)"),
 ])
 def test_unread_direction_is_asked(row: str, example: str) -> None:
     """

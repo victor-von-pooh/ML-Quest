@@ -63,13 +63,18 @@ MET_PART = 100
 # 文に並べる名前と, 守れていない条件の数の上限
 MAX_SHOWN = 3
 
-# 値の比べた結果. PLAIN は向きを書いていない値 (比べずに数だけを出す)
-LOST, WORSE, OVER, REACHED, BETTER, SAME, ALONE, PLAIN = (
-    "lost", "worse", "over", "reached", "better", "same", "alone", "plain"
+# 値の比べた結果. 向きを書いていない値は, 既知の値があれば届いたか (MATCHED) 違
+# うか (APART) だけを見て, 無ければ比べずに数だけを出す (PLAIN)
+LOST, WORSE, OVER, REACHED, BETTER, SAME, ALONE, MATCHED, APART, PLAIN = (
+    "lost", "worse", "over", "reached", "better", "same", "alone", "matched",
+    "apart", "plain"
 )
 
+# 向きを書いていない値の結果
+UNAIMED_KINDS = (MATCHED, APART, PLAIN)
+
 # 結論に並べる順
-TOLD_KINDS = (OVER, REACHED, BETTER, WORSE, SAME, ALONE)
+TOLD_KINDS = (OVER, REACHED, MATCHED, BETTER, WORSE, SAME, ALONE, APART)
 
 LOST_TITLE = "計算できなかった値があります"
 HELD_TITLE = "条件を守れています"
@@ -159,8 +164,8 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     measured = measure_lines(evaluations.get(MEASURES_EVALUATION), rival)
 
     # 向きのある測る値があればそれだけを比べ, 無ければ小さくする式の値を比べる
-    aims = [line for line in measured if line.kind != PLAIN]
-    plain = [line for line in measured if line.kind == PLAIN]
+    aims = [line for line in measured if line.kind not in UNAIMED_KINDS]
+    unaimed = [line for line in measured if line.kind in UNAIMED_KINDS]
     traded = not aims
     if traded:
         aims = [
@@ -168,13 +173,14 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
                        finite_of(row, "value_baseline"), None, "lower", rival)
             for row in terms.rows if row["kind"] == AIM_KIND
         ]
-    found = found_of(terms.rows, aims, traded, rival)
+    told = [line for line in [*aims, *unaimed] if line.kind != PLAIN]
+    found = found_of(terms.rows, told, traded, rival)
     lost = bool(found.names.get(LOST) or found.checked.lost)
     worse = bool(found.names.get(WORSE)) and not found.traded
     caution = lost or worse or bool(found.checked.broken)
     text = "".join([
         *conclusions_of(found, rival), *nexts_of(found, lost, worse, rival),
-        *numbers_of([] if found.still else [*aims, *plain], rival),
+        *numbers_of([] if found.still else [*aims, *unaimed], rival),
         *found.checked.numbers
     ])
     reading = Reading(
@@ -329,7 +335,8 @@ def value_line(
     known: Optional[float]
         既知の最良の値 (無ければ None)
     side: Optional[str]
-        向き (lower か higher). ほかは向きが分からないので比べない
+        向き (lower か higher). ほかは向きが分からないので, 既知の値に届いた
+        かだけを見る
     rival: Rival
         比べる相手
 
@@ -343,12 +350,19 @@ def value_line(
     kind = PLAIN
     if side in ("lower", "higher"):
         kind = kind_of(value, base, known, side == "higher")
+    elif known is not None:
+        kind = MATCHED if abs(value - known) <= margin_of(known, base) else (
+            APART
+        )
 
     # 括弧に入れる, 照らした値
     notes = [] if base is None else [f"{rival.name}は {amount(base)}"]
     if known is not None:
-        called = "既知の値" if kind == PLAIN else "既知の最良の値"
+        called = "既知の値" if kind in UNAIMED_KINDS else "既知の最良の値"
         notes.append(f"{called}は {amount(known)}")
+    if kind == APART and known:
+        share = 100 * abs(value - known) / abs(known)
+        notes.append(f"差は {amount(share)}%")
     if kind == WORSE:
         notes.append("大きいほど良い値" if side == "higher" else
                      "小さいほど良い値")
@@ -384,7 +398,7 @@ def kind_of(
     """
     if known is not None:
         gain = (value - known) if higher else (known - value)
-        margin = REACHED_SHARE * abs(known or base or 0.0)
+        margin = margin_of(known, base)
         if gain >= -margin:
             return OVER if gain > margin else REACHED
     if base is None:
@@ -395,6 +409,27 @@ def kind_of(
         kind = BETTER if (value > base) == higher else WORSE
 
     return kind
+
+
+def margin_of(known: float, base: Optional[float]) -> float:
+    """
+    既知の値に届いたとみなす差を返す関数
+
+    Parameters
+    ----------
+    known: float
+        既知の値
+    base: Optional[float]
+        比べる相手の値. 既知の値が 0 のときの, 差の大きさの目安
+
+    Returns
+    ----------
+    margin: float
+        届いたとみなす差
+    """
+    margin = REACHED_SHARE * abs(known or base or 0.0)
+
+    return margin
 
 
 def is_same(value: Optional[float], base: Optional[float]) -> bool:
@@ -431,7 +466,7 @@ def found_of(
     rows: list[dict[str, Any]]
         式ごとの値の表の行
     aims: list[Line]
-        比べた値
+        比べた値と, 既知の値に届いたかを見た値
     alone: bool
         向きのある測る値が無く, 小さくする式の値を比べたか
     rival: Rival
@@ -459,12 +494,15 @@ def found_of(
             muted = (WORSE,)
         elif WORSE in names:
             unfair = rival_breaks(rows)
-            muted = TOLD_KINDS if unfair else ()
+            muted = tuple(
+                kind for kind in TOLD_KINDS if kind not in UNAIMED_KINDS
+            ) if unfair else ()
     names = {kind: names[kind] for kind in names if kind not in muted}
 
     # 小さくする式どうしは, 片方を下げると片方が上がることがある
     traded = alone and WORSE in names and BETTER in names
-    still = rival.learned and set(names) == {SAME} and all(
+    aimed = set(names) - set(UNAIMED_KINDS)
+    still = rival.learned and aimed == {SAME} and all(
         is_same(finite_of(row, "value"), finite_of(row, "value_baseline"))
         for row in rows
     )
@@ -698,10 +736,12 @@ def conclusions_of(found: Found, rival: Rival) -> list[str]:
         endings = {
             OVER: "既知の最良の値を超えました。",
             REACHED: "既知の最良の値に届きました。",
+            MATCHED: "既知の値に届きました。",
             BETTER: f"{rival.name}より良い値です。",
             WORSE: f"{rival.name}より悪い値です。",
             SAME: f"{rival.name}とほぼ同じ値です。",
-            ALONE: f"{rival.name}の値を計算できなかったので、比べていません。"
+            ALONE: f"{rival.name}の値を計算できなかったので、比べていません。",
+            APART: "既知の値とは違う値です。"
         }
         texts += [f"{listed(names[kind])}は{endings[kind]}"
                   for kind in TOLD_KINDS if kind in names]
@@ -824,6 +864,8 @@ def title_of(found: Found, lost: bool, worse: bool, rival: Rival) -> str:
         title = "既知の最良の値を超えました"
     elif REACHED in names:
         title = "既知の最良の値に届きました"
+    elif MATCHED in names:
+        title = "既知の値に届きました"
     elif found.traded:
         title = f"{rival.name}より良い値と悪い値があります"
     elif BETTER in names:

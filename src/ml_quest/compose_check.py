@@ -548,8 +548,8 @@ def check_formulas(checker: Checker) -> None:
 
     # 大きくしたいと書いたのに, 小さくする式
     for name, item in reading.terms.items():
-        wanted = way_word(name, item["formula"])
-        if not wanted or checker.formula_message(
+        way, wanted = way_word(name, item["formula"])
+        if way != "higher" or checker.formula_message(
             item["formula"], mixed=False
         ) or item["formula"].startswith("-"):
             continue
