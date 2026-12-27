@@ -53,6 +53,9 @@ KEEPS_KEY = f"{PART}.keeps"
 # 式で使うものの問いの識別子 (説明に, 入れたデータの名前を足す)
 NAMES_KEY = f"{PART}.compose.names"
 
+# 式を書く問いのうち, 「式で使うもの」に書いた名前を使うものの識別子
+FORMULA_KEYS = (f"{PART}.compose.terms", f"{PART}.compose.measures")
+
 # 観測から動作を決める役割に添える文 (この役割の値を持つ雛形は無いので,
 # 課題の形に答えて雛形を決めてもらう)
 ACT_NOTE = (
@@ -2313,8 +2316,14 @@ def questions(problem: dict) -> list[dict]:
         問い (id, section, kind, multiline, ask, title, help, required,
         choices) に,
         value, answered, applies を足したものの並び. 選ぶ問いで答えが
-        選択肢の値なら, その名前 (value_label) も足す
+        選択肢の値なら, その名前 (value_label) も足す. 式を書く問いには, 書
+        き方の見本 (examples. write はそのまま写せる 1 行, means は意味) も
+        あり, 式に書ける名前 (known. name と, 書いた行かデータの何かを表す
+        text) も足す
     """
+    # 式に書ける名前は, この問題の設定を読むモジュールが作る
+    from ml_quest.compose_guide import known_names
+
     # 画面に出す順 (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行).
     # 段に分けた問題は段ごとに
     problem = upgrade_problem(problem)
@@ -2348,6 +2357,10 @@ def questions(problem: dict) -> list[dict]:
         item["value"] = copy.deepcopy(value)
         item["answered"] = is_answered(value)
         item["applies"] = applies(problem, question)
+        if "examples" in item:
+            item["examples"] = copy.deepcopy(item["examples"])
+        if question["id"] in FORMULA_KEYS:
+            item["known"] = known_names(problem) if item["applies"] else []
         # 流れで問う印は, ask_when の条件を満たすときだけ残す
         item["ask"] = question["ask"] and applies(
             problem, {"when": question.get("ask_when")}

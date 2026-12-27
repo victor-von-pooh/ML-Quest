@@ -1,0 +1,165 @@
+"""
+式を書く欄の横に画面が出すもの (書き方の見本, 式に書ける名前, 関数の一覧) を確
+認するテスト
+"""
+
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from composed import FORMULAS, PART, composed
+from ml_quest import (
+    add_part, answer, attach_data, formula_functions, new_problem, questions
+)
+from ml_quest.compose import read_compose
+from ml_quest.compose_samples import (
+    MEASURE_SAMPLES, NAME_SAMPLES, TERM_SAMPLES
+)
+from ml_quest.formula_syntax import FUNCTIONS, parse_formula
+
+# 式の 3 つの欄の問い
+KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
+
+
+def items_of(problem: dict) -> dict[str, dict]:
+    """
+    問いの項目を, 識別子から引けるように返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    items: dict[str, dict]
+        識別子から, 問いの項目
+    """
+    items = {item["id"]: item for item in questions(problem)}
+
+    return items
+
+
+def test_samples_can_be_copied() -> None:
+    """
+    3 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める
+    """
+    samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES)
+    reading = read_compose(*(
+        "\n".join(row["write"] for row in rows) for rows in samples
+    ))
+    assert [fault.sentence for fault in reading.faults] == []
+
+    # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
+    # 並んだ係数, 求める値の範囲)
+    written = "\n".join(row["write"] for rows in samples for row in rows)
+    for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
+                 "p: 求める 3, 50..600"):
+        assert part in written
+    for rows in samples:
+        assert all(row["means"].endswith("。") for row in rows)
+        assert all("\n" not in row["write"] for row in rows)
+
+
+def test_samples_are_only_in_formula_questions() -> None:
+    """
+    見本は式の 3 つの問いだけにあり, 受け取った側が変えても元の表は変わらない
+    """
+    items = items_of(composed("heat"))
+    assert [key for key, item in items.items() if "examples" in item] == KEYS
+    assert [key for key, item in items.items() if "known" in item] == KEYS[1:]
+    items[KEYS[0]]["examples"].clear()
+    assert items_of(composed("heat"))[KEYS[0]]["examples"] == NAME_SAMPLES
+
+
+def test_known_names_are_the_written_lines() -> None:
+    """
+    式に書ける名前は, 書いた行と一緒に返す. 直す所のある行の名前は除き, 何も書い
+    ていなければ空. 段に分けた問題では, その段の名前だけを返す
+    """
+    problem = composed("heat")
+    known = items_of(problem)[KEYS[1]]["known"]
+    lines = FORMULAS["heat"][0].strip().splitlines()
+    assert [row["name"] for row in known] == ["x", "t", "D", "u", "正解"]
+    assert [row["text"] for row in known] == [
+        lines[0], lines[0], lines[1], lines[2], lines[3]
+    ]
+    assert items_of(problem)[KEYS[2]]["known"] == known
+
+    broken = answer(problem, KEYS[0], "D: 0.1\nu: モデル")
+    assert [row["name"] for row in items_of(broken)[KEYS[1]]["known"]] == ["D"]
+    empty = answer(problem, KEYS[0], None)
+    assert items_of(empty)[KEYS[1]]["known"] == []
+    assert items_of(new_problem("x"))[KEYS[1]]["known"] == []
+
+    chained = items_of(add_part(problem, "次の段"))
+    assert chained[KEYS[1]]["known"] == known
+    assert chained[KEYS[1].replace("parts.0", "parts.1")]["known"] == []
+
+
+def test_loops_and_outputs_are_known() -> None:
+    """
+    繰り返しで進める値と, 求める値も, 書いた行と一緒に返す
+    """
+    known = {row["name"]: row["text"]
+             for row in items_of(composed("cart"))[KEYS[1]]["known"]}
+    assert {"dt", "f", "pos", "vel"} == set(known)
+    assert known["f"].startswith("f: 求める 50")
+    assert "繰り" in known["pos"] or "回" in known["pos"]
+
+
+def test_data_names_are_known(tmp_path: Path) -> None:
+    """
+    データを入れると, 列の名前も返す. 式で使うために替えた名前には, 元の列の名前
+    を添える. 式で使うものに同じ名前を書いたら, 書いた行だけを返す
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "plants.csv"
+    pd.DataFrame({
+        "需要": range(20), "気温 (度)": range(20), "2 日前": range(20)
+    }).to_csv(path, index=False)
+    problem = attach_data(composed("heat"), str(path),
+                          copy_to=str(tmp_path / "copies"))
+    known = items_of(problem)[KEYS[2]]["known"]
+    assert known[5:] == [
+        {"name": "需要", "text": "データの列"},
+        {"name": "気温_度", "text": "データの列「気温 (度)」"},
+        {"name": "x_2_日前", "text": "データの列「2 日前」"}
+    ]
+
+
+def test_every_function_is_listed() -> None:
+    """
+    関数の一覧は, 式を読むところの表と同じ名前を, 同じ順で返す. 書き方の例は, 式
+    として読める
+    """
+    rows = formula_functions()
+    assert [row["name"] for row in rows] == list(FUNCTIONS)
+    for row in rows:
+        assert row["write"].startswith(f"{row['name']}(")
+        parse_formula(row["write"], mixed=True)
+        assert row["means"] and not row["means"].endswith("。")
+
+    table = {row["name"]: row for row in rows}
+    assert table["sum"] == {
+        "name": "sum", "write": "sum(x, dim=1)",
+        "means": "合計。dim=1 を付けると、件ごとに計算する"
+    }
+    assert table["count"]["write"] == "count(x > 0, dim=1)"
+    assert table["clip"] == {
+        "name": "clip", "write": "clip(x, 下限, 上限)", "means": "範囲に収める"
+    }
+
+    # 式として読めない例 (0 か 1) は, 意味の方に残す
+    assert table["bce"]["write"] == "bce(a, b)"
+    assert "bce(logits, 0 か 1)" in table["bce"]["means"]

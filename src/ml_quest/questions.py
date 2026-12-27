@@ -1,5 +1,8 @@
 from typing import Any
 
+from ml_quest.compose_samples import (
+    MEASURE_SAMPLES, NAME_SAMPLES, TERM_SAMPLES
+)
 from ml_quest.form import (
     ARRIVALS, BUILDS, CHECKS, CLUES, COMPOSE, FREE_ROLES, GIVES, HELD, KEEPS,
     MATERIALS, OWN, SHAPES, TRAITS, TRUTHS, UPKEEPS
@@ -1921,7 +1924,7 @@ QUESTIONS: list[dict[str, Any]] = [
                  "(1 週間分の気温の推移など)。"}
          for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.compose.names", "section": 5, "kind": "text",
-     "required": True, "when": COMPOSED,
+     "required": True, "when": COMPOSED, "examples": NAME_SAMPLES,
      "title": "式で使うものは何ですか",
      "help": "1 行に 1 つ、「名前: 値や範囲」か「名前 = 式」の形で書きます。範囲か"
              "ら取る座標は「x, t: 0..1」、決まっている値は「D: 0.1」と書きます。"
@@ -1934,7 +1937,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "時刻の値は、式の中で pos[-1] と書きます。手元のデータを入れると、"
              "データの名前は、書かなくても式で使えます。"},
     {"id": f"{PART}.compose.terms", "section": 5, "kind": "text",
-     "required": True, "when": COMPOSED,
+     "required": True, "when": COMPOSED, "examples": TERM_SAMPLES,
      "title": "小さくするものと、守る条件は何ですか",
      "help": "1 行に 1 つ、「名前: 式」の形で書きます。「力: sum(f^2)」のような式は"
              "小さくするもの、「方程式: d(u, t) = D * d(u, x, x)」のように =、"
@@ -2201,7 +2204,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "使うときに初めて出会うものを隠します。例: 見たことの無い場所で"
              "使うなら「場所」、来月に使うなら「時期」。"},
     {"id": f"{PART}.compose.measures", "section": 8, "kind": "text",
-     "required": False, "when": COMPOSED,
+     "required": False, "when": COMPOSED, "examples": MEASURE_SAMPLES,
      "title": "結果の確認に使う値は何ですか",
      "help": "学習の後に、答えが合っているかを読む値です。1 行に 1 つ、「相対誤"
              "差: norm(u - exact) / norm(exact)」のように書きます。大きいほど"
