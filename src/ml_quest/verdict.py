@@ -194,6 +194,14 @@ UNTESTED_CURRENT = "今のやり方とは比べていません。"
 # ときに, 最後に足す訳 (「損が小さくなります」と見出しが食い違って見えるため)
 UNTESTED_UNCLEAR = "比べるまでは、今のやり方より良いとは言えません。"
 
+# 今のやり方をデータの上の決まりで答えたのに, 比べた行も比べなかったことの
+# 評価も無いとき (前の学習のスクリプトは, 今のやり方の値をどの行にも
+# 合わせられないと何も書かずに終わる) の, 次にすることの文
+SILENT_ADVICE = (
+    "比べるには、学習のプロジェクトを書き出し直してから、学習し直して"
+    "ください。"
+)
+
 # 比べた行が評価の行の全部でないときに, 判定の文に足す文. 損得を数えた行
 # (損得の列の値が無い行があるとき) と, 今のやり方と比べた行の, 行の数と,
 # どんな行を除いたか. 言わないと, 結論だけを読む人が, 全ての行で比べたと思う
@@ -1303,17 +1311,9 @@ def verdict_of(
         evaluations = [with_unit(evaluation, unit)
                        for evaluation in evaluations]
     by_name = {evaluation.name: evaluation for evaluation in evaluations}
-    for (name, split), (decision_name, _) in zip(
-        VERDICT_EVALUATIONS, DECISION_EVALUATIONS
-    ):
-        evaluation = by_name.get(name)
-        if evaluation is not None and evaluation.split != split:
-            evaluation = None
-        decision = by_name.get(decision_name)
-        if decision is not None and decision.split != split:
-            decision = None
-        if evaluation is None and decision is None:
-            continue
+    tables = judged_tables(by_name)
+    if tables is not None:
+        split, evaluation, decision = tables
         metric = (
             trivial_verdict(evaluation, by_name, split)
             if evaluation is not None else None
@@ -1325,6 +1325,67 @@ def verdict_of(
     verdict = unit_of(diff_verdict(evaluations), unit)
 
     return verdict
+
+
+def judged_tables(
+    by_name: dict[str, EvaluationLike]
+) -> Optional[tuple[str, Optional[EvaluationLike], Optional[EvaluationLike]]]:
+    """
+    判定に使う分割と, その分割の判定の表と損の差の表を選ぶ関数
+
+    Parameters
+    ----------
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価
+
+    Returns
+    ----------
+    tables: Optional[tuple[str, Optional[EvaluationLike],
+        Optional[EvaluationLike]]]
+        分割 (テスト用が先. 無ければ検証用), trivial_<分割> の評価と
+        decision_<分割> の評価 (どちらか片方は None のことがある). 名前と
+        分割の合う表がどちらも無ければ None
+    """
+    for (name, split), (decision_name, _) in zip(
+        VERDICT_EVALUATIONS, DECISION_EVALUATIONS
+    ):
+        evaluation = by_name.get(name)
+        if evaluation is not None and evaluation.split != split:
+            evaluation = None
+        decision = by_name.get(decision_name)
+        if decision is not None and decision.split != split:
+            decision = None
+        if evaluation is not None or decision is not None:
+            return split, evaluation, decision
+
+    return None
+
+
+def has_current_row(evaluation: Optional[EvaluationLike]) -> bool:
+    """
+    判定の表か損の差の表に, 今のやり方と比べた行があるかを返す関数
+
+    Parameters
+    ----------
+    evaluation: Optional[EvaluationLike]
+        trivial_<分割> か decision_<分割> の評価 (無ければ None)
+
+    Returns
+    ----------
+    found: bool
+        種類 (trivial_kind) が current の行か, 種類を書いていない古い行と
+        知らない種類の行で, 常に同じ答えを返す相手でない行 (今のやり方の
+        名前だけを書いた行) があれば True. 微調整の前のモデルと頭だけ学習した
+        モデルの行は数えない
+    """
+    rows = evaluation.rows if evaluation is not None else None
+    found = isinstance(rows, list) and any(
+        isinstance(row, dict) and not is_constant_row(row)
+        and row.get("trivial_kind") not in ("before", "head")
+        for row in rows
+    )
+
+    return found
 
 
 def trivial_verdict(

@@ -10,13 +10,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from ml_quest import verdict_files
-from ml_quest.verdict import BAD_SHAPE, NOT_RECORDED, UNREADABLE
+from ml_quest import example_problem, verdict_files
+from ml_quest.problem import set_value
+from ml_quest.verdict import (
+    BAD_SHAPE, NOT_RECORDED, SILENT_ADVICE, UNREADABLE, Evaluation, verdict_of
+)
 from ml_quest.verdict_files import (
     MAX_COMPARE_FILES,
     MAX_EVALUATION_BYTES,
     evaluation_problem,
+    note_silent_current,
     read_plain_file,
     read_verdict,
 )
@@ -1080,3 +1085,312 @@ def test_untested_alone(tmp_path: Path) -> None:
     write_evaluation(run_dir, "current_untested",
                      [{"name": "a", "question": "", "reason": "b"}])
     assert read_verdict(run_dir).reason == NOT_RECORDED
+
+
+# 前の学習のスクリプトが書いた, 常に同じ値を返すモデルとだけ比べた判定の表の
+# 行 (順に緑, 黄, 赤) と, 種類を書いていない行, 今のやり方と比べた行
+CONSTANT_ROWS = {
+    level: [{"rows": 120, "better_rows": better, "worse_rows": 120 - better,
+             "trivial_answer": 7.5, "trivial_kind": "constant",
+             "trivial_name": "常に平均値 (7.5) を返すモデル"}]
+    for level, better in (("good", 100), ("unclear", 61), ("bad", 20))
+}
+OLD_ROWS = [{key: value for key, value in CONSTANT_ROWS["good"][0].items()
+             if key != "trivial_kind"}]
+CURRENT_ROW = {"rows": 120, "better_rows": 90, "worse_rows": 30,
+               "trivial_answer": None, "trivial_kind": "current",
+               "trivial_name": "今のやり方 (計画の値)"}
+
+# 損の差の表の, いつも同じ行動をとる場合とだけ比べた行
+DECISION_ROWS = [{
+    "rows": 120, "value": 95.0, "trivial_value": 455.0, "diff_mean": -3.0,
+    "diff_sd": 4.0, "better": "lower", "trivial_answer": 9.0,
+    "trivial_name": "常に学習用データの 75% 分位点 (9) を答える場合",
+    "trivial_kind": "constant",
+}]
+
+
+def current_problem(
+    changes: tuple[tuple[str, Any], ...] = (),
+    current: Any = ("column", "planned"), source: Any = "data/data.csv"
+) -> dict[str, Any]:
+    """
+    今のやり方をデータの上の決まりで答えた, 列を予測する問題の設定を作る関数
+
+    Parameters
+    ----------
+    changes: tuple[tuple[str, Any], ...] = ()
+        答えを変える問いと値
+    current: Any = ("column", "planned")
+        今のやり方の種類と値 (None なら文だけで答えた問題)
+    source: Any = "data/data.csv"
+        データの場所 (None ならデータを入れていない)
+
+    Returns
+    ----------
+    problem: dict[str, Any]
+        問題の設定
+    """
+    problem = example_problem("解約の引き止め")
+    for key, value in (
+        ("ml.parts.0.task", "regression"), ("ml.parts.0.output", "value"),
+        ("ml.parts.0.target.column", "amount"),
+        ("ml.parts.0.evaluation.metric", "mae"),
+        ("ml.parts.0.baseline", "計画の値"), *changes,
+    ):
+        set_value(problem, key, value)
+    set_value(problem, "action.decision",
+              {"type": "quantity", "under_cost": 3, "over_cost": 1})
+    if current is not None:
+        field = "column" if current[0] == "column" else "periods"
+        set_value(problem, "action.current",
+                  {"type": current[0], field: current[1]})
+    set_value(problem, "data.source", source)
+
+    return problem
+
+
+def write_run(
+    run_dir: Path, tables: dict[str, list[dict[str, Any]]],
+    problem: Any = None
+) -> Path:
+    """
+    評価と問題の設定のコピーのある実験のディレクトリを作る関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+    tables: dict[str, list[dict[str, Any]]]
+        評価の名前から行 (分割は名前の末尾. 分割の無い名前は test)
+    problem: Any = None
+        問題の設定 (文字ならそのまま書き, None なら書かない)
+
+    Returns
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+    """
+    for name, rows in tables.items():
+        split = "valid" if name.endswith("valid") else "test"
+        write_evaluation(run_dir, name, saved_rows(rows), split)
+    if problem is not None:
+        text = problem if isinstance(problem, str) else yaml.safe_dump(
+            problem, allow_unicode=True
+        )
+        (run_dir / "problem.yaml").write_text(text, encoding="utf-8")
+
+    return run_dir
+
+
+@pytest.mark.parametrize(("tables", "before", "after"), [
+    ({"trivial_test": CONSTANT_ROWS["good"]}, "good", "unclear"),
+    ({"trivial_test": CONSTANT_ROWS["unclear"]}, "unclear", "unclear"),
+    ({"trivial_test": CONSTANT_ROWS["bad"]}, "bad", "bad"),
+    ({"trivial_test": OLD_ROWS}, "good", "unclear"),
+    ({"trivial_valid": CONSTANT_ROWS["good"]}, "good", "unclear"),
+    ({"trivial_test": CONSTANT_ROWS["good"],
+      "decision_test": DECISION_ROWS}, "good", "unclear"),
+    ({"decision_test": DECISION_ROWS}, "good", "unclear"),
+    ({"trivial_test": CONSTANT_ROWS["good"],
+      "baseline_valid": [{"rows": 9}]}, "good", "unclear"),
+    ({"trivial_test": CONSTANT_ROWS["good"] + [
+        {**CURRENT_ROW, "trivial_kind": "head",
+         "trivial_name": "頭だけ学習したモデル"}]}, "good", "unclear"),
+])
+def test_silent_current(
+    tmp_path: Path, tables: dict[str, list[dict[str, Any]]], before: str,
+    after: str
+) -> None:
+    """
+    今のやり方を答えたのに比べたかどうかの記録が無い実験は, 比べていない
+    ことと比べ方を文に出し, 残りの相手を上回っていても緑にしないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    tables: dict[str, list[dict[str, Any]]]
+        評価の名前から行
+    before: str
+        問題の設定のコピーが無いときの判定
+    after: str
+        今のやり方を答えた問題の設定のコピーがあるときの判定
+
+    Returns
+    ----------
+    None
+    """
+    plain = read_verdict(write_run(tmp_path / "plain", tables))
+    run_dir = write_run(tmp_path / "run", tables, current_problem())
+    verdict = read_verdict(run_dir)
+    assert (plain.level, verdict.level) == (before, after)
+    assert "今のやり方" not in plain.text
+
+    # 文は, 答えた相手の名前, 比べ方, (黄に変えたときの) 訳の順
+    assert verdict.text.startswith(plain.text)
+    note = f"問題の設定で答えた比べる相手「計画の値」とは比べていません。{SILENT_ADVICE}"
+    assert note in verdict.text
+    changed = verdict.text.endswith(
+        "比べるまでは、今のやり方より良いとは言えません。"
+    )
+    assert changed == (before == "good")
+    if before != "good":
+        assert verdict.title.startswith("常に同じ値を返すモデル")
+
+    # 損の差の表で判定しても, 指標の判定に同じことを書く
+    if verdict.metric_verdict is not None:
+        assert note in verdict.metric_verdict.text
+
+
+def test_silent_current_without_name(tmp_path: Path) -> None:
+    """
+    比べる相手の名前を答えていない問題では, 「今のやり方」と呼ぶことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    problem = current_problem((("ml.parts.0.baseline", None),))
+    run_dir = write_run(
+        tmp_path, {"trivial_test": CONSTANT_ROWS["good"]}, problem
+    )
+    assert f"今のやり方とは比べていません。{SILENT_ADVICE}" in (
+        read_verdict(run_dir).text
+    )
+
+
+# 判定を変えない実験の, 評価の名前から行と, 問題の設定
+FORECAST = (("ml.parts.0.task", "forecasting"),)
+UNCHANGED = {
+    "今のやり方と比べた": (
+        {"trivial_test": CONSTANT_ROWS["good"] + [CURRENT_ROW]},
+        current_problem()),
+    "種類の無い行で比べた": (
+        {"trivial_test": OLD_ROWS + [
+            {**CURRENT_ROW, "trivial_kind": None}]}, current_problem()),
+    "名前だけの行で比べた": (
+        {"trivial_test": OLD_ROWS + [
+            {**CURRENT_ROW, "trivial_kind": None,
+             "trivial_name": "計画の値"}]}, current_problem()),
+    "損の差の表だけで比べた": (
+        {"trivial_test": CONSTANT_ROWS["good"], "decision_test": [
+            *DECISION_ROWS, {**DECISION_ROWS[0], "trivial_kind": "current",
+                             "trivial_name": "今のやり方 (計画の値)"}]},
+        current_problem()),
+    "判定の表だけで比べた": (
+        {"trivial_test": CONSTANT_ROWS["good"] + [CURRENT_ROW],
+         "decision_test": DECISION_ROWS}, current_problem()),
+    "別の表で比べた": (
+        {"trivial_test": CONSTANT_ROWS["good"],
+         "baseline_test": [{"rows": 120}]}, current_problem()),
+    "比べなかった記録がある": (
+        {"trivial_test": CONSTANT_ROWS["good"], "current_untested": [
+            {"name": "計画の値", "question": "", "reason": "理由。"}]},
+        current_problem()),
+    "文だけで答えた": (
+        {"trivial_test": CONSTANT_ROWS["good"]},
+        current_problem(current=None)),
+    "データを入れていない": (
+        {"trivial_test": CONSTANT_ROWS["good"]},
+        current_problem(source=None)),
+    "正解の列が複数で値が 1 列": (
+        {"trivial_test": CONSTANT_ROWS["good"]},
+        current_problem((("ml.parts.0.target.extra", ["fee"]),))),
+    "時刻の間隔が分からない": (
+        {"trivial_test": CONSTANT_ROWS["good"]},
+        current_problem(FORECAST, current=("lag", 7))),
+    "差の表で判定した": (
+        {"other_test": [{"mae": 1.0, "mae_diff": -0.5}]}, current_problem()),
+    "問題の設定が無い": ({"trivial_test": CONSTANT_ROWS["good"]}, None),
+    "問題の設定を読めない": (
+        {"trivial_test": CONSTANT_ROWS["good"]}, "- ["),
+    "問題の設定の形が違う": (
+        {"trivial_test": CONSTANT_ROWS["good"]},
+        "format_version: 3\nml: 5\naction: [1]\n"),
+    "役割の答えの形が違う": (
+        {"trivial_test": CONSTANT_ROWS["good"]},
+        current_problem((("ml.parts.0.role", [1]),))),
+}
+
+
+@pytest.mark.parametrize("case", list(UNCHANGED))
+def test_silent_current_unchanged(tmp_path: Path, case: str) -> None:
+    """
+    今のやり方と比べた実験, 比べなかった記録のある実験, 比べる値の無い
+    問題の実験では, 判定が問題の設定に左右されないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        UNCHANGED の名前
+
+    Returns
+    ----------
+    None
+    """
+    tables, problem = UNCHANGED[case]
+    plain = read_verdict(write_run(tmp_path / "plain", tables))
+    verdict = read_verdict(write_run(tmp_path / "run", tables, problem))
+    assert verdict == plain
+    assert SILENT_ADVICE not in (verdict.text or "")
+
+
+def test_broken_untested_is_recorded(tmp_path: Path) -> None:
+    """
+    比べなかった記録のファイルが壊れていて読めないときは, 記録が無いものと
+    して扱わないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = write_run(tmp_path, {"trivial_test": CONSTANT_ROWS["good"]},
+                        current_problem())
+    (run_dir / "evaluations" / "current_untested.json").write_text("{")
+    assert read_verdict(run_dir).level == "good"
+
+
+def test_note_silent_current_from_evaluations() -> None:
+    """
+    評価を自分で読んだ側が渡しても, read_verdict と同じ決まりで記録を足し,
+    元の並びを変えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    table = Evaluation(
+        name="trivial_test", split="test", kind="table",
+        rows=CONSTANT_ROWS["good"], total_rows=1
+    )
+    other = Evaluation(
+        name="baseline_test", split="test", kind="table",
+        rows=[{"rows": 120}], total_rows=1
+    )
+    given = [table]
+    noted = note_silent_current(given, current_problem())
+    assert verdict_of(noted).level == "unclear"
+    assert given == [table]
+    assert note_silent_current([table, other], current_problem()) == [
+        table, other
+    ]
+    assert note_silent_current(given, None) == given

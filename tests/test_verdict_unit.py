@@ -17,7 +17,9 @@ from ml_quest.verdict import (
     judge_classification,
     verdict_of,
 )
-from ml_quest.verdict_files import read_verdict, run_unit
+from ml_quest.verdict_files import (
+    problem_unit, read_verdict, run_problem
+)
 
 
 def trivial(rows: list[dict[str, Any]]) -> Evaluation:
@@ -135,7 +137,7 @@ def test_unknown_keeps_unit() -> None:
     assert verdict_of([], "件").unit == "件"
 
 
-def test_run_unit(tmp_path: Path) -> None:
+def test_problem_unit(tmp_path: Path) -> None:
     """
     実験にコピーした問題の設定から単位を決め, 判定の文をその単位で数える
     ことを確かめる関数
@@ -156,7 +158,7 @@ def test_run_unit(tmp_path: Path) -> None:
         "name": "trivial_test", "split": "test", "kind": "table",
         "columns": list(CLASS_ROW), "rows": [CLASS_ROW],
     }), encoding="utf-8")
-    assert run_unit(tmp_path) == "行"
+    assert problem_unit(run_problem(tmp_path)) == "行"
     assert (read_verdict(tmp_path).text or "").startswith("テスト用の 120 行")
 
     # 音声の問題の設定のコピーがあれば件
@@ -164,16 +166,16 @@ def test_run_unit(tmp_path: Path) -> None:
     (tmp_path / "problem.yaml").write_text(
         yaml.safe_dump(problem, allow_unicode=True), encoding="utf-8"
     )
-    assert run_unit(tmp_path) == "件"
+    assert problem_unit(run_problem(tmp_path)) == "件"
     verdict = read_verdict(tmp_path)
     assert verdict.unit == "件"
     assert (verdict.text or "").startswith("テスト用の 120 件")
 
     # 読めないコピーは行 (判定を止めない)
     (tmp_path / "problem.yaml").write_text("- [", encoding="utf-8")
-    assert run_unit(tmp_path) == "行"
+    assert problem_unit(run_problem(tmp_path)) == "行"
     (tmp_path / "problem.yaml").write_text("name: x\n", encoding="utf-8")
-    assert run_unit(tmp_path) == "行"
+    assert problem_unit(run_problem(tmp_path)) == "行"
 
 
 def test_item_column_names() -> None:

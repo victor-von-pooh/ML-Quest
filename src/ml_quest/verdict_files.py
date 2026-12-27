@@ -25,16 +25,22 @@ from typing import Any, Optional
 
 import yaml
 
-from ml_quest.problem import count_unit, upgrade_problem
+from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
+from ml_quest.handoff import build_stages
+from ml_quest.problem import active_value, count_unit, upgrade_problem
+from ml_quest.questions import PART
 from ml_quest.verdict import (
     DECISION_EVALUATIONS,
     NOT_RECORDED,
+    SILENT_ADVICE,
     UNREADABLE,
     UNTESTED_EVALUATION,
     VERDICT_EVALUATIONS,
     Evaluation,
     Verdict,
     ROW_UNIT,
+    has_current_row,
+    judged_tables,
     unknown,
     verdict_of,
 )
@@ -43,7 +49,7 @@ from ml_quest.verdict import (
 EVALUATIONS_DIR = "evaluations"
 
 # 実験にコピーした問題の設定のファイルと, 読む大きさの上限 (判定の文で
-# 数える単位を決めるためだけに読む)
+# 数える単位と, 今のやり方をデータの上の決まりで答えたかを知るために読む)
 RUN_PROBLEM_FILE = "problem.yaml"
 MAX_PROBLEM_BYTES = 1024 * 1024
 
@@ -66,6 +72,13 @@ MAX_COMPARE_CACHE = 1024
 
 # キャッシュに無いことを表す値 (値の None は「差の表になれない」の意味)
 MISSING = object()
+
+# 実験にコピーした問題の設定の形が違うときに出るエラー (手で直した
+# ファイルなど. 判定は止めずに, 問題の設定が無いものとして続ける)
+PROBLEM_ERRORS = (
+    ValueError, TypeError, KeyError, AttributeError, IndexError,
+    RecursionError, yaml.YAMLError,
+)
 
 # 1 つの評価で残す行の上限 (多い場合は先頭だけ)
 MAX_EVALUATION_ROWS = 2000
@@ -581,29 +594,35 @@ def read_verdict(run_dir: Path) -> Verdict:
     verdict: Verdict
         読めて形の合う評価で判定した結果. 悪いファイルは飛ばし, 判定に
         使う名前のファイルが無ければ記録していない. 調べられない場所や,
-        深すぎる入れ子などの予期しないエラーは判定できない
+        深すぎる入れ子などの予期しないエラーは判定できない. 今のやり方を
+        答えたのに比べたかどうかの記録が無ければ, 比べていないものとして
+        判定する (note_silent_current)
     """
     folder = run_dir / EVALUATIONS_DIR
     try:
         files = verdict_file_paths(folder)
+        every = verdict_file_paths(folder, every=True)
         if files:
             evaluations = load_evaluations(folder, files)
         else:
             # 比べる相手との差の表を探す (数を絞り, キャッシュを使う)
-            files = verdict_file_paths(folder, every=True)
-            if not files:
+            if not every:
                 return unknown(NOT_RECORDED)
-            evaluations = compare_evaluations(folder, files)
+            evaluations = compare_evaluations(folder, every)
     except (OSError, ValueError, RecursionError):
         return unknown(UNREADABLE)
-    verdict = verdict_of(evaluations, run_unit(run_dir))
+    problem = run_problem(run_dir)
+    evaluations = note_silent_current(
+        evaluations, problem, {path.stem for path in every}
+    )
+    verdict = verdict_of(evaluations, problem_unit(problem))
 
     return verdict
 
 
-def run_unit(run_dir: Path) -> str:
+def run_problem(run_dir: Path) -> Optional[dict]:
     """
-    実験にコピーした問題の設定から, 判定の文で数える単位を返す関数
+    実験にコピーした問題の設定を読む関数
 
     Parameters
     ----------
@@ -612,25 +631,136 @@ def run_unit(run_dir: Path) -> str:
 
     Returns
     ----------
-    unit: str
-        count_unit の単位. コピーが無い, リンクである, 大きすぎる, 読めない
-        ときは行 (判定を止めないため)
+    problem: Optional[dict]
+        今の形にそろえた問題の設定. コピーが無い, リンクである, 大きすぎる,
+        読めないときは None (判定を止めないため)
     """
     content = read_plain_file(
         run_dir / RUN_PROBLEM_FILE, None, MAX_PROBLEM_BYTES
     )
     if content is None:
-        return ROW_UNIT
+        return None
     try:
         problem = yaml.safe_load(content.decode("utf-8"))
         version = problem.get("format_version") if isinstance(
             problem, dict
         ) else None
         if not isinstance(version, int) or isinstance(version, bool):
-            return ROW_UNIT
-        unit = count_unit(upgrade_problem(problem, RUN_PROBLEM_FILE))
-    except (ValueError, TypeError, KeyError, AttributeError,
-            RecursionError, yaml.YAMLError):
+            return None
+        problem = upgrade_problem(problem, RUN_PROBLEM_FILE)
+    except PROBLEM_ERRORS:
+        problem = None
+
+    return problem
+
+
+def problem_unit(problem: Optional[dict]) -> str:
+    """
+    問題の設定から, 判定の文で数える単位を返す関数
+
+    Parameters
+    ----------
+    problem: Optional[dict]
+        run_problem が読んだ問題の設定
+
+    Returns
+    ----------
+    unit: str
+        count_unit の単位. 問題の設定が無いか, 形が違って決められなければ行
+        (判定を止めないため)
+    """
+    try:
+        unit = count_unit(problem)
+    except PROBLEM_ERRORS:
         unit = ROW_UNIT
 
     return unit
+
+
+def note_silent_current(
+    evaluations: list[Evaluation], problem: Optional[dict],
+    names: Optional[set[str]] = None
+) -> list[Evaluation]:
+    """
+    今のやり方を答えたのに, 比べたかどうかを何も残していない実験の評価に,
+    今のやり方と比べなかったことの評価を足す関数
+
+    前の学習のスクリプトは, 今のやり方の値をどの行にも合わせられないと,
+    train.log に書くだけで評価には何も残さない. そのまま判定すると, 常に
+    同じ値を返すモデルに勝っただけで「比べる相手を上回りました」になる.
+    ML-Dashboard の実験の画面も評価を自分で読んで verdict_of に渡すので,
+    先にこの関数を通す (read_verdict と判定が食い違わないように)
+
+    Parameters
+    ----------
+    evaluations: list[Evaluation]
+        実験の評価
+    problem: Optional[dict]
+        実験にコピーした問題の設定 (無ければ None)
+    names: Optional[set[str]] = None
+        実験の評価のファイルの名前 (拡張子を除く. 読まなかったものも含む).
+        evaluations が実験の全ての評価なら要らない
+
+    Returns
+    ----------
+    noted: list[Evaluation]
+        今のやり方をデータの上の決まりで答えていて, 学習のスクリプトが
+        比べられる問題 (answers_current) で, 判定に使う分割の表に今の
+        やり方の行が無く, 今のやり方との差の表 (baseline_<分割>) も
+        比べなかったことの評価も無ければ, その評価を足した並び. 他は
+        evaluations のまま
+    """
+    # 評価だけで分かることを先に見る (問題の受け渡しを作るのは, 今の
+    # やり方の行も記録も無いときだけ)
+    by_name = {evaluation.name: evaluation for evaluation in evaluations}
+    tables = judged_tables(by_name)
+    if tables is None or problem is None:
+        return evaluations
+    split, *judged = tables
+    recorded = {UNTESTED_EVALUATION, f"{EVALUATION_PREFIX}{split}"}
+    if any(has_current_row(table) for table in judged) or (
+        recorded & (set(by_name) | (names or set()))
+    ) or not answers_current(problem):
+        return evaluations
+
+    # 学習のスクリプトの save_untested が書く評価と同じ形
+    row = {"name": active_value(problem, f"{PART}.baseline") or "",
+           "question": "", "reason": "", "next": SILENT_ADVICE}
+    noted = [*evaluations, Evaluation(
+        name=UNTESTED_EVALUATION, split=split, kind="table", rows=[row],
+        total_rows=1, columns=list(row)
+    )]
+
+    return noted
+
+
+def answers_current(problem: dict) -> bool:
+    """
+    今のやり方をデータの上の決まりで答えていて, 学習のスクリプトがその値と
+    比べられる問題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        実験にコピーした問題の設定
+
+    Returns
+    ----------
+    answered: bool
+        書き出す学習のスクリプトに今のやり方と比べる部分が入る
+        (baseline_reason が None) なら True. 文だけで答えた, データを入れて
+        いない, 今のやり方の値を作れないなどの問題と, 形が違って
+        確かめられない問題は False
+    """
+    # 書き出すときと同じ関数で確かめる (実験のコピーではデータの場所が
+    # プロジェクトの中を指す. ファイルが今もあるかは見ない)
+    try:
+        source = active_value(problem, "data.source")
+        data_file = Path(source) if isinstance(source, str) else None
+        answered = baseline_reason(
+            problem, build_stages(problem), data_file
+        ) is None
+    except PROBLEM_ERRORS:
+        answered = False
+
+    return answered
