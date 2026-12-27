@@ -33,6 +33,8 @@ MATERIALS = [
     {"value": "events", "label": "イベントのログ (購入や閲覧の履歴など、不規則な時刻の記録)"},
     {"value": "image", "label": "画像"},
     {"value": "video", "label": "動画"},
+    {"value": "capture", "label": "カメラの位置と深度が分かる撮影 (同じ場面をいくつもの"
+     "向きから撮ったもの)"},
     {"value": "wave", "label": "音声や波形"},
     {"value": "signal", "label": "計測の生データ (顕微鏡、MRI、レーダーなど)"},
     {"value": "points", "label": "点群"},
@@ -242,6 +244,11 @@ NEED_REASONS = {
         "行動を試し、その結果から学ぶためです。",
         "今ある記録だけから方策を学ぶ雛形は、まだありません。",
     ),
+    ("materials", "capture"): (
+        "画素ごとの深度をカメラの位置で 3D の点に戻し、その点を入力にする"
+        "ためです。",
+        "写真だけから 3D の形を作る雛形は、まだありません。",
+    ),
 }
 
 # 部品の答え (辞書) のうち, 部品の問いで選んでいなくても, ほかの問いの答えから
@@ -345,8 +352,12 @@ ROWS = (
      "clues": {"labels": "files", "simulation": "process"},
      "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED_BESIDE_SCENE,
      "traits": ()},
+    # 撮影には画像も入っているので, 画像と一緒に選べる. 写真だけでは入力の点を
+    # 作れないので, 撮影が要る
     {"skeleton": "items", "role": "predict", "kind": "point_cloud",
-     "keeps": ("answers", "scene", "work"), "materials": ("image",),
+     "keeps": ("answers", "scene", "work"),
+     "materials": ("image", "capture"),
+     "needs": {"materials": ("capture",)},
      "shapes": {"three_d": "shape"},
      "clues": {"labels": "files", "simulation": "process"},
      "answers": {}, "derived": DERIVED_BESIDE_SCENE, "traits": ()},
@@ -793,13 +804,14 @@ def with_derived(
     Returns
     ----------
     table: list[dict]
-        wider のうち答えの全てに合う行と, rows の並び. 残したいものまで合う
+        wider のうち使わない答えの無い行 (要るものが答えに無い行も, 何が
+        足りないかを伝えるために含む) と, rows の並び. 残したいものまで合う
         雛形が rows にあれば, rows だけ (そちらを使うため)
     """
     # derived を選んでいない課題 (ふつうの予測など) では, 判定を増やさない
     kept = set(known_values("keeps", answers.get("keeps")))
     fits = [row for row in wider
-            if kept & set(row["derived"]) and is_exact(row, answers)]
+            if kept & set(row["derived"]) and not uncovered(row, answers)]
     if fits and any(is_exact(row, answers) for row in rows):
         fits = []
     table = [*fits, *rows]

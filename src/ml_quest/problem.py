@@ -658,6 +658,31 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
     return choices
 
 
+def holds_captures(problem: dict) -> bool:
+    """
+    カメラの位置と深度のある撮影のデータを入れているかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    held: bool
+        撮影のフォルダか, 撮影と点群の対を書き出したデータセットを入れて
+        いるか
+    """
+    # 書き出したデータセットは, 正解の種類で中身を見分ける
+    loader = get_value(problem, "data.loader")
+    held = loader == "capture" or (
+        loader == "items"
+        and get_value(problem, f"{PART}.target.kind") == "point_cloud"
+    )
+
+    return held
+
+
 def form_answers(problem: dict) -> dict:
     """
     課題の形の部品の答えを, 部品の名前ごとに返す関数
@@ -679,11 +704,16 @@ def form_answers(problem: dict) -> dict:
                for axis in (*AXES, "traits")}
 
     # 材料に選んでいなくても, 環境で試して集めるか, 環境の登録名を答えていれば
-    # あると分かる環境
+    # あると分かる環境と, 入れたデータから分かる, カメラの位置と深度のある撮影
+    given = []
     if active_value(problem, f"{PART}.collect") in IN_ENVIRONMENT or (
         is_answered(active_value(problem, f"{PART}.env_id"))
     ):
-        answers[GIVEN] = {"materials": ["environment"]}
+        given.append("environment")
+    if holds_captures(problem):
+        given.append("capture")
+    if given:
+        answers[GIVEN] = {"materials": given}
 
     return answers
 

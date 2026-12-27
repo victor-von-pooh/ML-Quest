@@ -43,7 +43,7 @@ PLAIN = [
     ("answers", "events", "score", "self", "predict", "anomaly"),
     ("solution", "table", "value", "labels", "predict", "demand"),
     ("answers", "image", "dense", "labels", "predict", "mask"),
-    ("scene", "image", "three_d", "labels", "predict", "point_cloud"),
+    ("scene", "capture", "three_d", "labels", "predict", "point_cloud"),
     ("work", "text", "text", "labels", "predict", "text"),
     ("work", "text", "program", "labels", "predict", "text"),
     ("work", "image", "drawing", "labels", "predict", "text"),
@@ -260,7 +260,7 @@ def test_unused_answers_are_shown() -> None:
     選択肢に添える. 選んだ後は確認の warning で伝える
     """
     # 再描画の誤差で学ぶ 3D (点群の雛形は正解の点群と比べて学ぶ)
-    problem = shaped_problem("model", "image", "three_d", "formula")
+    problem = shaped_problem("model", "capture", "three_d", "formula")
     assert get_value(problem, ROLE) is None
     role = by_id(problem)[ROLE]
     assert role["required"] and not role["answered"]

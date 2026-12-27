@@ -4,7 +4,8 @@ import re
 from typing import Any, Optional
 
 from ml_quest.form import (
-    FORM_NAMES, OWN, SHARED_NAMES, TRUTHS, misfit_text, needs_text,
+    FORM_NAMES, OWN, SHARED_NAMES, TEMPLATES, TRUTHS, misfit_text,
+    missing_needs, needs_text,
     unused_text
 )
 from ml_quest.frames import assembly_output
@@ -704,6 +705,34 @@ def check_joined(problem: dict, role: Any) -> list[dict]:
         text + "学習のコードは、そのレシピを問題の設定に反映した後に書き出し"
         "てください。"
     )]
+
+    return found
+
+
+def check_captures(problem: dict) -> list[dict]:
+    """
+    点群を出す雛形に要る撮影があるかを確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (点群を出す段で, 材料にも入れたデータにも, カメラの位置と深度が
+        分かる撮影が無い場合の warning)
+    """
+    # 近い雛形として自分で選んだ場合も, データを用意する前に伝える
+    kind = "point_cloud"
+    if not is_items_part(problem) or (
+        active_value(problem, f"{PART}.target.kind") != kind
+    ):
+        return []
+    row = next(row for row in TEMPLATES if row["kind"] == kind)
+    needs = needs_text(missing_needs(row, form_answers(problem)))
+    found = [finding("warning", f"{PART}.materials", needs)] if needs else []
 
     return found
 
@@ -2002,6 +2031,7 @@ def answer_findings(problem: dict) -> list[dict]:
     if get_value(problem, "ml.use") is True:
         found += check_form(problem)
         found += check_environment(problem)
+        found += check_captures(problem)
         if is_column_part(problem):
             found += check_task(problem)
             found += check_columns(problem)
