@@ -70,6 +70,9 @@ COMPOSE_NEEDS = {
              "段階で確かめます。",
 }
 
+# 学習するモデルが無く, 求める値がある問題で, 推論の段階が要らない理由の文
+ANSWER_NEEDS = "求めた値そのものが答えです。"
+
 # 方策の守りの項目 (ML-Found の make_guards と safety_key に渡す答え)
 POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
                "safety_key", "approver"]
@@ -1184,7 +1187,9 @@ def stage_needs(
         なら真. 機械学習を使わないなら偽). 合う雛形が無い問題は, 学習の
         コードを自分で用意するので, どの段階も要らない. 書いた式から組み
         立てる問題は, 学習の段階と, データを使うならデータの分析の段階だけ
-        が要る. 要らない理由の文を reason に持つ
+        が要る. 要らない理由の文を reason に持つ. そのうち求める値があって学
+        習するモデルが無い問題は, infer に answers (答えの表があるか) の真を
+        持つ
 
     Raises
     ----------
@@ -1209,16 +1214,18 @@ def stage_needs(
             need["reason"] = OWN_NEEDS
         return needs
     if is_composed(problem):
+        reading = read_composed(problem)
         needs = {
-            "data": {"needed": bool(used_data(
-                problem, read_composed(problem)
-            ))},
+            "data": {"needed": bool(used_data(problem, reading))},
             "model": {"needed": False}, "train": {"needed": True},
             "infer": {"needed": False, "training": True},
         }
         for name, reason in COMPOSE_NEEDS.items():
             if not needs[name]["needed"]:
                 needs[name]["reason"] = reason
+        # 求めた値そのものが答えの問題は, 後ろの段階が答えの表を出す
+        if reading.unknowns and not reading.models:
+            needs["infer"].update(answers=True, reason=ANSWER_NEEDS)
         return needs
 
     # 方策と異常の検知の距離で要らない段階
