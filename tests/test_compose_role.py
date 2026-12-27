@@ -258,7 +258,7 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     ast.parse(script)
     assert max(len(line) for line in script.splitlines()) <= 79
     learned = "networks" in config
-    assert learned == (name in ("heat", "complex"))
+    assert learned == (name in ("heat", "spring", "complex"))
     assert config["requires"] == (["modelcontrol"] if learned else [])
     assert ("ml_modelcontrol" in script) == learned
     assert "ml_eda" not in script and "data" not in config

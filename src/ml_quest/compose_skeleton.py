@@ -714,9 +714,9 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
     ----------
     rows: dict[str, dict]
         モデルの名前から, spec (定義の場所), inputs と outputs (名前から
-        shape, kind, low, high, data), width, depth, complex, weights か,
-        copies (同じ形にする相手). data はデータの名前で, 学習のコードが, 形
-        を実際のデータの 1 件と同じにする
+        shape, kind, low, high, cycles, data), width, depth, complex,
+        weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
+        コードが, 形を実際のデータの 1 件と同じにする
     """
     data = data_shapes(problem)
     shapes = Shapes(reading, data)
@@ -742,7 +742,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
                 shape = port.get("shape") if held else shapes.item(port)
                 row[part][key] = {
                     **({} if shape is None else {"shape": shape}),
-                    **{item: port[item] for item in ("kind", "low", "high")
+                    **{item: port[item]
+                       for item in ("kind", "low", "high", "cycles")
                        if item in port},
                     **({"data": source} if held else {})
                 }
@@ -1503,7 +1504,12 @@ def weight_lines(reading: Reading) -> list[str]:
               if goals else []),
             "  - 比べる値がとても小さい条件 (`… >= 0.0003` など) は, 破った量"
             "も小さいので, 重みを 10 倍や 100 倍にしても守られにくい. 両辺を比"
-            "べる値で割り, `… / 0.0003 >= 1` と書く"
+            "べる値で割り, `… / 0.0003 >= 1` と書く",
+            *(["  - 上下する回数を書いた課題で, 条件は守れているのに, 確認に使う"
+               "値が良くない: 始めや端の値を決める条件の重みを 10 倍にする. 値"
+               "が良くならなくなるまで続ける. 何度も上下するモデルでは, 微分を"
+               "含む式の値が大きく, ほかの条件が後回しになりやすい"]
+              if reading.cycles else [])
         ]
     else:
         lines = ["- 重み: `terms` の `weight`. 小さくならない式があれば, その重"
@@ -1538,6 +1544,18 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     if reading.places:
         lines.append("- 範囲から引く点の数: `compose.points`. 細かい変化を捉え"
                      "られないなら増やす")
+    fixed = [name for name in reading.places if name not in reading.cycles]
+    if fixed and any(port.get("kind") == "coordinate" for row in rows.values()
+                     for port in row.get("inputs", {}).values()):
+        lines += [
+            "- 値が上下する回数: 波や細かい模様のように, 座標の範囲の中で値が何"
+            "度も上下するなら, およその回数を書く (山と谷の 1 組で 1 回). 書か"
+            "ないと, 2 回以上上下する値はほとんど学べず, 学習を長くしても誤差が"
+            "下がらない",
+            f"  - 書く所は, 問題の設定の座標の行 (`{fixed[0]}: 0..1, 20 回上下`"
+            " の形). 書き出し直さずに試すなら, `networks` のモデルが受け取る "
+            f"`{fixed[0]}` に `cycles: 20` を足し, `models/` の定義を消す"
+        ]
     if rows:
         lines.append("- モデルの形: `models/` の定義 (場所は `networks` の "
                      "`spec`). 定義を消し, `networks` の `width` と `depth` を"

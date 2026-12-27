@@ -758,6 +758,43 @@ def test_unmoved_training_is_told_once() -> None:
         assert "学習率" not in judge(given[0], measures, given[1]).text
 
 
+@pytest.mark.parametrize("formula", [
+    "d(u, t, t) == c**2 * d(u, x, x)", "at(u, x=0) == 0",
+])
+def test_untrained_wave_is_told_to_write_cycles(formula: str) -> None:
+    """
+    座標を受け取るモデルが学べていないときだけ, 値が上下する回数を書くことを勧
+    めることを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        座標で微分するか, 座標の値を決めた式
+
+    Returns
+    ----------
+    None
+    """
+    told = "「x: 0..10, 20 回上下」のように、およその回数を書くと"
+    poor = condition("波", 0.4, 0.5, 1.2, formula=formula)
+    assert told in judge([poor]).text
+
+    # 条件は守れていても値が悪い
+    good = condition("波", 1e-4, 0.5, 0.02, formula=formula)
+    assert told in judge([good], {"誤差": ("lower", 2.0, 1.0)}).text
+    assert told not in judge([good], {"誤差": ("lower", 0.1, 1.0)}).text
+
+    # 学習で何も動かなかった
+    still = condition("波", 0.5, 0.5, 1.2, formula=formula)
+    assert told in judge([still], {"誤差": ("lower", 1.0, 1.0)}).text
+
+    # 数にならなかったときは学習率が先. 座標の無い課題では勧めない
+    lost = condition("波", float("nan"), 0.5, 1.2, formula=formula)
+    assert told not in judge([lost]).text
+    assert told not in judge([{**poor, "formula": "rand(3) == u(0)"}]).text
+    assert told not in judge([poor], rival=TRIED).text
+
+
 def test_traded_terms_are_not_a_caution() -> None:
     """
     測る値が無い課題で, 小さくする式の片方が良く片方が悪いときは, 注意とせずに

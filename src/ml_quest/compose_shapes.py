@@ -1168,10 +1168,10 @@ def fill_ports(shapes: Shapes, fixed: Shapes, name: str) -> list[ast.AST]:
     """
     モデル 1 つが受け取るものの大きさを, 式から埋める関数
 
-    範囲を書いた座標には種類と範囲も付ける (ML-ModelControl の定義が, 値を
-    -1 から 1 に直してから使う). 入れたデータをそのまま受け取る所には, 形を
-    書かずに, データの名前を data に残す (学習のコードが, 実際のデータから埋
-    める)
+    範囲を書いた座標には種類と範囲と, 書いてあれば上下する回数も付ける
+    (ML-ModelControl の定義が, 値を -1 から 1 に直し, 回数に合うモデルにする).
+    入れたデータをそのまま受け取る所には, 形を書かずに, データの名前を data に
+    残す (学習のコードが, 実際のデータから埋める)
 
     Parameters
     ----------
@@ -1226,8 +1226,35 @@ def fill_ports(shapes: Shapes, fixed: Shapes, name: str) -> list[ast.AST]:
                 "kind": "coordinate", "low": min(end[0] for end in ends),
                 "high": max(end[1] for end in ends)
             })
+            waved = [reading.cycles[place]
+                     for place in passed_places(port.get("source"), trees)
+                     if place in reading.cycles]
+            port.update({"cycles": max(waved)} if waved else {})
 
     return measured
+
+
+def passed_places(
+    source: Optional[str], trees: list[ast.AST]
+) -> list[Optional[str]]:
+    """
+    モデルの受け取るもの 1 つにそのまま渡している, 名前を並べる関数
+
+    Parameters
+    ----------
+    source: Optional[str]
+        モデルの行に書いた, 受け取るものの名前
+    trees: list[ast.AST]
+        渡している値の構文木
+
+    Returns
+    ----------
+    names: list[Optional[str]]
+        名前 (名前でない式は None)
+    """
+    names = [source, *(getattr(tree, "id", None) for tree in trees)]
+
+    return names
 
 
 def place_ends(

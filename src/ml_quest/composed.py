@@ -97,6 +97,18 @@ OVER_NEXT = "書き忘れた条件が無いかを確認してください。"
 UNFAIR_NEXT = "値と結果の中身を見て決めてください。"
 TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます。"
 
+# 座標で微分する式か, 座標の値を決めた式. 座標を受け取るモデルのある課題にだけ
+# 書く (この表だけからは, 書いた回数も, ほかの式の座標も分からない)
+PLACED = re.compile(r"(?<![\w.])(?:d|at)\(")
+
+# 座標を受け取るモデルが学べていないときに勧めること. 回数を書かないモデルは,
+# 2 回以上上下する値をほとんど学べず, 学習を長くしても変わらない
+CYCLES_NEXT = (
+    "波や音のように何度も上下する値を求める課題で、座標の行に回数を書いていない"
+    "なら、「x: 0..10, 20 回上下」のように、およその回数を書くと学べることがあり"
+    "ます。"
+)
+
 
 class Reading(NamedTuple):
     # caution は悪くなった値か守れていない条件があるか, split は使った分割
@@ -149,12 +161,14 @@ class Checked(NamedTuple):
 class Found(NamedTuple):
     # 結論にすること. names は比べた結果から値の名前 (良し悪しを言わない値は
     # 除く), unfair は比べる相手だけが守れていない条件, traded は片方が良く片方
-    # が悪い式か, still は学習で何も動かなかったか
+    # が悪い式か, still は学習で何も動かなかったか, placed は座標を受け取るモデ
+    # ルを学習した課題か
     names: dict[str, list[str]]
     checked: Checked
     unfair: list[str]
     traded: bool
     still: bool
+    placed: bool
 
 
 def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
@@ -523,7 +537,10 @@ def found_of(
         is_same(finite_of(row, "value"), finite_of(row, "value_baseline"))
         for row in rows
     )
-    result = Found(names, checked, unfair, traded, still)
+    placed = rival.learned and any(
+        PLACED.search(str(row["formula"])) for row in rows
+    )
+    result = Found(names, checked, unfair, traded, still, placed)
 
     return result
 
@@ -902,6 +919,8 @@ def nexts_of(
         texts = [UNFAIR_NEXT]
     else:
         texts = [TRADE_NEXT] if found.traded else []
+    if found.placed and not lost and (found.still or broken or worse):
+        texts.append(CYCLES_NEXT)
 
     return texts
 
