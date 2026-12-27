@@ -556,8 +556,8 @@ def lasting_message(
         (moved, last_value(moved))
     ]).visit(tree))
     message = (
-        f"{written(moved)} は、始めの値と {loop.steps} 回分の値の並びです。全"
-        f"ての時刻で {written(goal)} にする条件になります。"
+        f"{written(moved)} は、始めの値と {loop.steps} 回分の値の並びです。こ"
+        f"の式は、全ての時刻で {written(goal)} にする条件になります。"
     )
 
     # 始めの値が違う数だと, どう動かしても守れない
