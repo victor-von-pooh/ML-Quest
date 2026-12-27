@@ -178,14 +178,12 @@ COUNTABLE = {
     "列の振り分け": NAMED,
     "列の選択": {**CLASS, "action.decision": SELECT},
     "数の量": {**AMOUNT, "action.decision": QUANTITY},
+    "列の量": {**AMOUNT, "action.decision": {**QUANTITY,
+                                          "under_cost": "loss"}},
+    "今ある量が列": {**AMOUNT, "action.decision": {**QUANTITY,
+                                             "stock": "loss"}},
 }
 UNCOUNTED = {
-    "列の量": ("quantity", {
-        **AMOUNT, "action.decision": {**QUANTITY, "under_cost": "loss"}
-    }),
-    "今ある量が列": ("quantity", {
-        **AMOUNT, "action.decision": {**QUANTITY, "stock": "loss"}
-    }),
     "確率の差": ("uplift", {**CLASS, "action.decision": {
         **SELECT, "effect_kind": "uplift", "effect_goal": "reduce"
     }}),
@@ -459,6 +457,19 @@ BLOCKED: dict[str, tuple[Any, ...]] = {
         {**AMOUNT, "action.decision": {**QUANTITY, "under_cost": 0,
                                        "over_cost": 0}},
         None, None, True, "直すところを残したまま", "答えを直して"
+    ),
+    "量の空の列": (
+        COUNTABLE["列の量"], lambda frame: frame.assign(loss=None), None,
+        True, "どの行でも、損得の列に使える値が", "「loss」に 0 以上の数を入れて"
+    ),
+    "今ある量の空の列": (
+        COUNTABLE["今ある量が列"], lambda frame: frame.assign(loss=-1), None,
+        True, "どの行でも、今ある量の列に使える値が",
+        "「loss」に 0 以上の数を入れて"
+    ),
+    "データの無い量の列": (
+        COUNTABLE["列の量"], None, None, False,
+        "損得を列の名前で書いていますが", "データを入れて"
     ),
     "データの無い列": (
         {"information.known": ["signal", "months", "loss"], **NAMED},

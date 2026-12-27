@@ -2893,8 +2893,8 @@ UNCOUNTED_CALL = """
             experiment, split, int(y.shape[0]), UNCOUNTED_REASON,
             UNCOUNTED_NEXT)"""
 
-# 損得と制約に直すところを残したまま書き出したときと, データを入れずに損得を
-# 列の名前で書いたときの, 損得で数えられない理由と次にすること
+# 損得と制約に直すところを残したまま書き出したときと, データを入れずに損得か
+# 今ある量を列の名前で書いたときの, 損得で数えられない理由と次にすること
 DROPPED_UNCOUNTED = (
     "損得と制約の答えに直すところを残したまま、学習のプロジェクトを書き出し"
     "ています。",
@@ -2902,8 +2902,8 @@ DROPPED_UNCOUNTED = (
     "い。"
 )
 NO_DATA_UNCOUNTED = (
-    "損得を列の名前で書いていますが、学習のプロジェクトに元のデータが入って"
-    "いません。",
+    "{what}を列の名前で書いていますが、学習のプロジェクトに元のデータが入っ"
+    "ていません。",
     "問題の設定にデータを入れて学習のプロジェクトを書き出し直してから、学習"
     "し直してください。"
 )
@@ -2912,8 +2912,6 @@ NO_DATA_UNCOUNTED = (
 # まだ無い書き方の理由 (判定の文に出す)
 COUNTED_DECISIONS = ("quantity", "select", "triage")
 UNCOUNTABLE = {
-    "quantity": "「量を決める」の損得か今ある量を列の名前で書いた課題は、まだ損"
-    "得で数えられません。",
     "uplift": "行動の効果を確率の差で書いた「対象を選ぶ」課題は、まだ損得で数え"
     "られません。",
     "content": "画像や文などの中身から学ぶ課題で、列の名前で書いた損得は、まだ"
@@ -2947,7 +2945,8 @@ def decision_row(
     better: str
         損は lower, 得は higher
     kind: str
-        相手の種類 (constant, current, before, head)
+        相手の種類 (constant, current, before, head,
+        no_prediction)
 
     Returns
     ----------
@@ -2983,13 +2982,58 @@ def decision_row(
     return row
 '''
 
+# 損得の値が分かる行だけで数えた損の差の表の行に足す列を決める関数 (損得を
+# 列の名前で書いた分類の雛形と, 量を決める型の回帰の雛形で使う)
+LEFT_PART = '''
+
+
+def left_part(
+    usable: np.ndarray, left: str, current: Optional[dict] = None,
+    split: str = "", keep: Optional[np.ndarray] = None
+) -> dict:
+    """
+    分割の全ての行で数えていないときに, 損の差の表の行に足す列を返す関数
+
+    Parameters
+    ----------
+    usable: np.ndarray
+        分割の行ごとの, 損得の値が分かる行か
+    left: str
+        損得の値が分からない行がどんな行かの文
+    current: Optional[dict] = None
+        今のやり方の行なら, save_trivial の current
+    split: str = ""
+        今のやり方の行なら, 評価した分割 (test か valid)
+    keep: Optional[np.ndarray] = None
+        今のやり方の行なら, 損得の値が分かる行ごとの, 今のやり方の値も
+        分かる行か
+
+    Returns
+    ----------
+    part: dict
+        分割の行の数 (split_rows) と, 数えない行がどんな行かの文
+        (left_out). 全ての行で数えれば空
+    """
+    whole = bool(usable.all())
+    if current is not None and whole:
+        return compared_part(current, split, int(keep.sum()))
+    if whole:
+        return {}
+    if current is not None and not keep.all():
+        left = f"{left}と、{current['left_out'][split]}"
+    part = {"split_rows": len(usable), "left_out": left}
+
+    return part
+'''
+
 # 量を決める型の回帰の雛形: 推論の段階と同じ決め方で置く量を決め, 損の差の
 # 表を書く関数 (training_script が損得の定数を入れて body の後ろに足す)
 QUANTITY_STEP = '''
 
 # 問題で決めた量の損得 (1 単位足りないときの損 under_cost, 1 単位余った
 # ときの損 over_cost, 今ある量 stock, 量の刻み step). 損の差の表
-# (evaluations/decision_<分割>.json) を書くのに使う
+# (evaluations/decision_<分割>.json) を書くのに使う. 刻みの他は列の名前でも
+# 書け, 行ごとの値は元のデータの同じ行から読む
 QUANTITY_COSTS = $costs
 
 # 損の差の表の行の数え方 (問題で答えた対象の数え方. 無ければ None)
@@ -3061,7 +3105,37 @@ def possible_values(
     return values
 
 
-def placed_levels(possible: np.ndarray) -> np.ndarray:
+def quantity_amounts(
+    frame: pd.DataFrame
+) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """
+    行ごとの損と今ある量と, 量を決められる行の目印を, 推論の段階と同じ関数
+    で返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        列の名前で書いた項目の, 行ごとの値 (payoff_values. 全て数で書いた
+        なら, 行の数だけを使う)
+
+    Returns
+    ----------
+    found: tuple[dict[str, np.ndarray], np.ndarray]
+        量を決められる行の under_cost, over_cost, stock と, frame の行ごと
+        の, 量を決められる行か (値が無いか負の行は決めない)
+    """
+    values, missing = amounts_of(
+        frame, {"type": "quantity", **QUANTITY_COSTS}
+    )
+    found = ({name: value[~missing] for name, value in values.items()},
+             ~missing)
+
+    return found
+
+
+def placed_levels(
+    possible: np.ndarray, amounts: dict[str, np.ndarray]
+) -> np.ndarray:
     """
     ありうる実際の値から, 推論の段階と同じ決め方で置く量を決める関数
 
@@ -3072,6 +3146,8 @@ def placed_levels(possible: np.ndarray) -> np.ndarray:
     ----------
     possible: np.ndarray
         (行の数, 99) のありうる実際の値
+    amounts: dict[str, np.ndarray]
+        行ごとの損と今ある量 (quantity_amounts)
 
     Returns
     ----------
@@ -3079,43 +3155,41 @@ def placed_levels(possible: np.ndarray) -> np.ndarray:
         行ごとの置いた量 (今ある量 + 足す量)
     """
     # 足りない損が 0 の行は足さない
-    count = len(possible)
-    under = np.full(count, QUANTITY_COSTS["under_cost"])
-    over = np.full(count, QUANTITY_COSTS["over_cost"])
-    stock = np.full(count, QUANTITY_COSTS["stock"])
-    index = quantile_index()
-    tau = under / np.maximum(under + over, 1e-12)
-    goal = possible[np.arange(count), index]
+    under, over = amounts["under_cost"], amounts["over_cost"]
+    stock = amounts["stock"]
+    goal = possible[np.arange(len(possible)), quantile_index(amounts)]
     action = best_amount(goal, stock, QUANTITY_COSTS["step"], possible,
                          under, over)
-    action = np.where(tau <= 0, 0.0, action)
-    level = stock + action
+    level = stock + np.where(under <= 0, 0.0, action)
 
     return level
 
 
-def quantile_index() -> int:
+def quantile_index(amounts: dict[str, np.ndarray]) -> np.ndarray:
     """
     置く量の目指す点 (1 % から 99 % の点の並びの番号) を返す関数
 
     Parameters
     ----------
-    None
+    amounts: dict[str, np.ndarray]
+        行ごとの損と今ある量 (quantity_amounts)
 
     Returns
     ----------
-    index: int
-        損の比 τ を百分位に丸め, 1 % から 99 % に収めた点の番号 (0 から)
+    index: np.ndarray
+        行ごとの, 損の比 τ を百分位に丸め, 1 % から 99 % に収めた点の番号
+        (0 から)
     """
-    under = QUANTITY_COSTS["under_cost"]
-    over = QUANTITY_COSTS["over_cost"]
-    tau = under / max(under + over, 1e-12)
-    index = int(np.clip(np.round(tau * 100), 1, 99)) - 1
+    under, over = amounts["under_cost"], amounts["over_cost"]
+    tau = under / np.maximum(under + over, 1e-12)
+    index = np.clip(np.round(tau * 100).astype(int), 1, 99) - 1
 
     return index
 
 
-def rounded_level(value: np.ndarray) -> np.ndarray:
+def rounded_level(
+    value: np.ndarray, amounts: dict[str, np.ndarray]
+) -> np.ndarray:
     """
     答えた量どおりに置く量を, 今ある量と刻みにそろえる関数
 
@@ -3123,6 +3197,8 @@ def rounded_level(value: np.ndarray) -> np.ndarray:
     ----------
     value: np.ndarray
         行ごとの答えた量
+    amounts: dict[str, np.ndarray]
+        行ごとの損と今ある量 (quantity_amounts)
 
     Returns
     ----------
@@ -3130,14 +3206,15 @@ def rounded_level(value: np.ndarray) -> np.ndarray:
         今ある量 + 足す量 (答えた量から今ある量を引いた量を刻みで丸め, 0
         より下は 0. ML-Inference の予測の値どおりに置くやり方と同じ)
     """
-    stock = QUANTITY_COSTS["stock"]
-    step = QUANTITY_COSTS["step"]
+    stock, step = amounts["stock"], QUANTITY_COSTS["step"]
     level = stock + np.maximum(np.round((value - stock) / step) * step, 0)
 
     return level
 
 
-def quantity_losses(level: np.ndarray, y: torch.Tensor) -> torch.Tensor:
+def quantity_losses(
+    level: np.ndarray, y: torch.Tensor, amounts: dict[str, np.ndarray]
+) -> torch.Tensor:
     """
     置いた量と実際の値から, 行ごとの損を求める関数
 
@@ -3147,32 +3224,77 @@ def quantity_losses(level: np.ndarray, y: torch.Tensor) -> torch.Tensor:
         行ごとの置いた量
     y: torch.Tensor
         行ごとの実際の値
+    amounts: dict[str, np.ndarray]
+        行ごとの損と今ある量 (quantity_amounts)
 
     Returns
     ----------
     values: torch.Tensor
         行ごとの損 (足りない量 × under_cost + 余った量 × over_cost)
     """
-    count = len(level)
     values = torch.from_numpy(quantity_cost(
         np.asarray(level, dtype=float), y.double().numpy(),
-        np.full(count, QUANTITY_COSTS["under_cost"]),
-        np.full(count, QUANTITY_COSTS["over_cost"])
+        amounts["under_cost"], amounts["over_cost"]
     ))
 
     return values
 
 
+def quantile_rival(
+    y_train: torch.Tensor, amounts: dict[str, np.ndarray]
+) -> tuple[np.ndarray, str, str, Optional[float]]:
+    """
+    予測を使わずに, 学習用の分位点から量を決める相手を返す関数
+
+    目指す点の水準がどの行も同じなら, 常に学習用の分位点 (同じ水準) を
+    答える場合. 行ごとに違えば, 学習用の分位点からモデルと同じ決め方で行
+    ごとに決める場合 (いつも同じ量を答える相手だと, 何も学べていないモデル
+    でも, 行ごとの損に合わせて量を変えるだけで勝つため)
+
+    Parameters
+    ----------
+    y_train: torch.Tensor
+        学習用の分割の実際の値
+    amounts: dict[str, np.ndarray]
+        行ごとの損と今ある量 (quantity_amounts)
+
+    Returns
+    ----------
+    rival: tuple[np.ndarray, str, str, Optional[float]]
+        行ごとの置いた量, 相手の名前, 種類 (constant か no_prediction),
+        いつも答える値 (丸めない数. 名前の値は有効数字 4 桁に丸まるため.
+        行ごとに違えば None)
+    """
+    index = quantile_index(amounts)
+    points = np.percentile(y_train.double().numpy(), np.arange(1, 100))
+    if (index == index[0]).all():
+        answer = float(points[index[0]])
+        rival = (
+            rounded_level(np.full(len(index), answer), amounts),
+            f"常に学習用データの {index[0] + 1}% 分位点 ({answer:.4g}) を"
+            "答える場合", "constant", answer
+        )
+        return rival
+    rival = (
+        placed_levels(np.tile(points, (len(index), 1)), amounts),
+        "予測を使わずにいつもの量の分布だけで決める場合", "no_prediction",
+        None
+    )
+
+    return rival
+
+
 def save_quantity(
     model: nn.Module, dataset: Dataset, experiment: Experiment, split: str,
     y: torch.Tensor, y_train: torch.Tensor, center: float, scale: float,
-    current: Optional[dict], distribution: bool
+    current: Optional[dict], distribution: bool,
+    named: Optional[dict] = None
 ) -> None:
     """
     推論の段階と同じ決め方で置いた量の損と, 比べる相手の損の差を, 損の差
     の表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
 
-    相手は, 常に学習用の分位点 (置く量の目指す点と同じ水準) を答える場合と,
+    相手は, 予測を使わずに学習用の分位点から決める場合 (quantile_rival) と,
     今のやり方 (比べられる場合. 今のやり方の値が分かる行だけで
     数え, 今ある量より少なければ今ある量). 正解の列が複数か, 行が無ければ
     書かない
@@ -3199,6 +3321,9 @@ def save_quantity(
         今のやり方 (分割ごとの置いた量 splits と, 表に書く呼び方 label)
     distribution: bool
         出力の形が分布の雛形か (model は MedianModel)
+    named: Optional[dict] = None
+        損か今ある量を列の名前で書いたときの, 行ごとの値 amounts と, 表に
+        書く文 (payoff_words). 全て数で書いたなら None
 
     Returns
     ----------
@@ -3207,65 +3332,133 @@ def save_quantity(
     # 正解の列が 1 つで, 行がある場合だけ (推論の段階も量を決めない)
     if y.ndim != 1 or y.shape[0] == 0:
         return
+
+    # 行ごとの損と今ある量の値が分かる行だけで数える
+    amounts, usable = quantity_amounts(
+        pd.DataFrame(index=range(len(y))) if named is None
+        else named["amounts"]
+    )
     x, _ = dataset.tensors(split)
     model = model.cpu().eval()
-    level = placed_levels(possible_values(model, dataset, x, center, scale,
-                                          distribution))
-    losses = quantity_losses(level, y)
-
-    # 常に学習用の分位点を答える相手 (目指す点と同じ水準. 答える値は
-    # trivial_answer に数のまま書く. 名前の値は有効数字 4 桁に丸まるため)
-    percent = quantile_index() + 1
-    answer = float(np.percentile(y_train.double().numpy(), percent))
-    rival = rounded_level(np.full(len(level), answer))
+    possible = possible_values(model, dataset, x, center, scale,
+                               distribution)[usable]
+    y = y[torch.tensor(usable)]
+    losses = quantity_losses(placed_levels(possible, amounts), y, amounts)
+    level, name, kind, answer = quantile_rival(y_train, amounts)
+    words = named or {}
+    left = words.get("left", "")
     rows = [decision_row(
-        losses, quantity_losses(rival, y),
-        f"常に学習用データの {percent}% 分位点 ({answer:.4g}) を答える場合",
-        "lower", "constant"
-    ) | {"trivial_answer": answer}]
+        losses, quantity_losses(level, y, amounts), name, "lower", kind
+    ) | {"trivial_answer": answer, **left_part(usable, left)}]
 
     # 今のやり方 (値が分かる行だけで数える)
     found = (current or {}).get("splits", {}).get(split)
-    if found is not None and bool(found.notna().any()):
-        keep = torch.tensor(found.notna().to_numpy())
-        base = np.maximum(found[found.notna()].to_numpy(dtype="float64"),
-                          QUANTITY_COSTS["stock"])
+    if found is not None and bool(found[usable].notna().any()):
+        found = found[usable]
+        keep = found.notna().to_numpy()
+        part = {name: value[keep] for name, value in amounts.items()}
+        base = np.maximum(found[keep].to_numpy(dtype="float64"),
+                          part["stock"])
+        kept = torch.tensor(keep)
         rows.append(decision_row(
-            losses[keep], quantity_losses(base, y[keep]), current["label"],
-            "lower", "current"
+            losses[kept], quantity_losses(base, y[kept], part),
+            current["label"], "lower", "current"
         ) | {"trivial_answer": None,
-             **compared_part(current, split, int(keep.sum()))})
+             **left_part(usable, left, current, split, keep)})
+    if named is not None:
+        rows = [{**row, "where": f"{named['where']}{TRIVIAL_SPLITS[split]}の"}
+                for row in rows]
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
         description="問題の設定で決めた損得で数えた損の表です。"
-        f"{TRIVIAL_SPLITS[split]}の分割で数えました。value はモデルの答え"
-        "から推論の段階と同じ決め方で置いた量の損の合計、trivial_value は"
-        "相手の損の合計。diff_mean と diff_sd は行ごとの差 (モデル − 相手) "
-        "の平均と標準偏差、diff_counts は差の値と行の数の組。1 行が 1 つの"
-        f"相手です。{current_note(rows, current)}"
+        f"{TRIVIAL_SPLITS[split]}の分割{words.get('counted', '')}で数えまし"
+        "た。value はモデルの答えから推論の段階と同じ決め方で置いた量の損の"
+        "合計、trivial_value は相手の損の合計。diff_mean と diff_sd は行ごと"
+        "の差 (モデル − 相手) の平均と標準偏差、diff_counts は差の値と行の数"
+        f"の組。1 行が 1 つの相手です。{current_note(rows, current)}"
     )
+'''
+
+# 損か今ある量を列の名前で書いた量の雛形: 行ごとの値を元のデータの同じ行から
+# 読んでから, 損の差の表を書く関数 (PAYOFF_VALUES と QUANTITY_STEP の後ろに
+# 足す)
+COLUMN_QUANTITY_STEP = '''
+
+
+def save_column_quantity(
+    model: nn.Module, dataset: Dataset, experiment: Experiment, split: str,
+    y: torch.Tensor, y_train: torch.Tensor, center: float, scale: float,
+    current: Optional[dict], distribution: bool
+) -> None:
+    """
+    損か今ある量を列の名前で書いた問題で, 行ごとの値を元のデータから読んで
+    損の差の表を書く関数. 数えられる行が無いか, 行ごとの値が決まらなければ,
+    数えられなかった理由だけの 1 行を書く (save_uncounted)
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習した後のモデル
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (evaluations/ と train.log に書く)
+    split: str
+        評価した分割 (test か valid)
+    y: torch.Tensor
+        分割の実際の値
+    y_train: torch.Tensor
+        学習用の分割の実際の値
+    center: float
+        目的の値の中心 (学習用の平均)
+    scale: float
+        目的の値の幅 (学習用の標準偏差)
+    current: Optional[dict]
+        今のやり方 (save_quantity と同じ)
+    distribution: bool
+        出力の形が分布の雛形か (model は MedianModel)
+
+    Returns
+    ----------
+    None
+    """
+    count = int(y.shape[0])
+    if count == 0:
+        return
+    try:
+        amounts = payoff_values(dataset, split)
+    except NotComparable as error:
+        save_uncounted(experiment, split, count, *error.args)
+        return
+    if not quantity_amounts(amounts)[1].any():
+        save_uncounted(experiment, split, count, *unusable_reason(split))
+        return
+    save_quantity(model, dataset, experiment, split, y, y_train, center,
+                  scale, current, distribution,
+                  {"amounts": amounts, **payoff_words()})
 '''
 
 # 量の損の差の表を書く呼び出しと, そのための読み込み (ML-Inference の
 # 推論パッケージが予測誤差を測る関数と, 量を決める関数)
 QUANTITY_CALL = '''
-    attempt(experiment, "問題の設定の損得で数えた差", save_quantity, model,
-            dataset, experiment, split, y, y_train, center, scale, current,
-            $distribution)'''
+    attempt(experiment, "問題の設定の損得で数えた差", $save,
+            model, dataset, experiment, split, y, y_train, center, scale,
+            current, $distribution)'''
 QUANTITY_IMPORTS = '''
-from ml_inference.decision import best_amount, outcomes, quantity_cost
+from ml_inference.decision import (
+    amounts_of, best_amount, outcomes, quantity_cost
+)
 from ml_inference.uncertainty import UNCERTAINTY_ROWS, residual_quantiles'''
 
-# 損得を列の名前で書いた分類の雛形: 行ごとの損得の値を元のデータの同じ行から
-# 読み, 推論の段階と同じ関数で行動と損得を決めて, 損の差の表を書く関数
-# (training_script が body の後ろに足す. 行のそろえは ALIGN の関数)
-PAYOFF_STEP = '''
+# 損得を列の名前で書いた雛形: 行ごとの損得の値を元のデータの同じ行から読む
+# 関数と, その文 (training_script が body の後ろに足す. 行のそろえは ALIGN の
+# 関数)
+PAYOFF_VALUES = '''
 
 # 損得を列の名前で書いた項目の列 (行ごとの値は, 元のデータの同じ行から読む)
+# と, その呼び方
 PAYOFF_COLUMNS = $columns
-
-# 損の差の表で使わない件数と費用の上限 (損得を数で書いた問題の表と同じ)
-PAYOFF_LIMITS = ("budget", "budget_cost", "capacity")
+PAYOFF_WHAT = $what
 
 
 def payoff_values(dataset: Dataset, split: str) -> pd.DataFrame:
@@ -3309,7 +3502,7 @@ def payoff_values(dataset: Dataset, split: str) -> pd.DataFrame:
     for column in PAYOFF_COLUMNS:
         if is_mixed(dataset, source, column):
             raise NotComparable(
-                f"損得の列「{column}」が、行の集計で集計する列に入っておらず"
+                f"{PAYOFF_WHAT}の列「{column}」が、行の集計で集計する列に入っておらず"
                 "、まとめる行の中で値が違います。",
                 f"集計する列に「{column}」を足してデータセットを書き出し直し"
                 "てから、学習し直してください。"
@@ -3352,6 +3545,63 @@ def usable_columns() -> str:
     )
 
     return text
+
+
+def unusable_reason(split: str) -> tuple[str, str]:
+    """
+    どの行でも損得の値が分からないときの, 理由と次にすることを返す関数
+
+    Parameters
+    ----------
+    split: str
+        評価した分割 (test か valid)
+
+    Returns
+    ----------
+    found: tuple[str, str]
+        理由と, 次にすること
+    """
+    found = (
+        f"{TRIVIAL_SPLITS[split]}のどの行でも、{PAYOFF_WHAT}の列に使える値が"
+        "入っていません。",
+        f"元のデータの{usable_columns()}を入れて、{REWRITE}"
+    )
+
+    return found
+
+
+def payoff_words() -> dict[str, str]:
+    """
+    損得の値が分かる行だけで数えたことを, 損の差の表に書く文を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    words: dict[str, str]
+        数えた行の呼び方 (where. 後ろに分割の名前), 数えない行がどんな行か
+        (left), 表の説明に入れる文 (counted. 「の分割」の後ろ)
+    """
+    names = f"{PAYOFF_WHAT}の列 ({', '.join(PAYOFF_COLUMNS)})"
+    words = {
+        "where": f"{PAYOFF_WHAT}の値が分かる",
+        "left": f"{PAYOFF_WHAT}の列 ({'、'.join(PAYOFF_COLUMNS)}) の値が無い"
+        "か、使えない値の行",
+        "counted": f"のうち、{names} の値が元のデータから分かる行で、行ごとの"
+        "値",
+    }
+
+    return words
+'''
+
+# 損得を列の名前で書いた分類の雛形: 推論の段階と同じ関数で行動と損得を決めて,
+# 損の差の表を書く関数 (PAYOFF_VALUES の後ろに足す)
+PAYOFF_STEP = '''
+
+# 損の差の表で使わない件数と費用の上限 (損得を数で書いた問題の表と同じ)
+PAYOFF_LIMITS = ("budget", "budget_cost", "capacity")
 
 
 def payoff_losses(
@@ -3447,12 +3697,7 @@ def save_column_decision(
     _, missing = amounts_of(part, decision)
     usable = ~missing
     if not usable.any():
-        save_uncounted(
-            experiment, split, count,
-            f"{TRIVIAL_SPLITS[split]}のどの行でも、損得の列に使える値が入って"
-            "いません。",
-            f"元のデータの{usable_columns()}を入れて、{REWRITE}"
-        )
+        save_uncounted(experiment, split, count, *unusable_reason(split))
         return
     part = part[usable].reset_index(drop=True)
     actual = (y.numpy() == number)[usable]
@@ -3473,11 +3718,8 @@ def save_column_decision(
         decision_row(model, payoff_losses(~every, part, decision, actual),
                      never, better, "constant"),
     ]
-    left = (f"損得の列 ({'、'.join(PAYOFF_COLUMNS)}) の値が無いか、使えない"
-            "値の行")
-    if len(part) < len(usable):
-        rows = [{**row, "split_rows": len(usable), "left_out": left}
-                for row in rows]
+    words = payoff_words()
+    rows = [{**row, **left_part(usable, words["left"])} for row in rows]
 
     # 今のやり方は, 数えた行のうち値が分かる行だけで数える
     base = (current or {}).get("splits", {}).get(split)
@@ -3492,24 +3734,17 @@ def save_column_decision(
                               decision, actual[keep]),
                 current["label"], better, "current"
             )
-            if len(part) == len(usable):
-                row |= compared_part(current, split, int(keep.sum()))
-            elif keep.all():
-                row |= {"split_rows": len(usable), "left_out": left}
-            else:
-                row |= {"split_rows": len(usable), "left_out":
-                        f"{left}と、{current['left_out'][split]}"}
-            rows.append(row)
-    where = f"損得の値が分かる{TRIVIAL_SPLITS[split]}の"
+            rows.append(row | left_part(usable, words["left"], current,
+                                        split, keep))
+    where = f"{words['where']}{TRIVIAL_SPLITS[split]}の"
     for row in rows:
         row["where"] = where
     kind = "損" if decision["type"] == "triage" else "得"
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
         description=f"問題の設定で決めた損得で数えた{kind}の表です。"
-        f"{TRIVIAL_SPLITS[split]}の分割のうち、損得の列 "
-        f"({', '.join(PAYOFF_COLUMNS)}) の値が元のデータから分かる行で、"
-        "行ごとの損得で数えました。value はモデルの答えどおりに行動した"
+        f"{TRIVIAL_SPLITS[split]}の分割{words['counted']}で数えました。"
+        "value はモデルの答えどおりに行動した"
         f"{kind}の合計、trivial_value は相手の{kind}の合計。diff_mean と "
         "diff_sd は行ごとの差 (モデル − 相手) の平均と標準偏差、"
         "diff_counts は差の値と行の数の組。1 行が 1 つの相手です。"
@@ -5205,25 +5440,30 @@ def quantity_costs(decision: Optional[dict]) -> Optional[dict]:
     ----------
     costs: Optional[dict]
         under_cost, over_cost, stock (書かなければ 0), step (書かなければ
-        1). 量を決める型でないか, 損得, 今ある量, 刻みのどれかを列の名前で
-        書いたか (行ごとに値が変わる), 境目が決まらないか (損が 2 つとも 0),
-        刻みが 0 以下なら None
+        1). 刻みの他は, 列の名前で書いた項目なら列の名前のまま. 量を決める
+        型でないか, 損得が欠けているか, 損が 2 つとも 0 か, 刻みが 0 以下
+        なら None
     """
-    # 境目が分位点の水準で決まる量を決める型だけ (推論の段階と同じ値から)
-    threshold = decision_threshold(decision)
-    if threshold is None or decision is None or (
-        decision.get("type") != "quantity"
-    ):
+    if not isinstance(decision, dict) or decision.get("type") != "quantity":
         return None
-    found = {"stock": 0.0, "step": 1.0}
+    found: dict[str, Any] = {"stock": 0.0, "step": 1.0}
     for name in ("under_cost", "over_cost", "stock", "step"):
         value = decision.get(name)
         if value is None and name in found:
             continue
+        if isinstance(value, str) and value.strip() and name != "step":
+            found[name] = value
+            continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         found[name] = float(value)
-    if found["step"] <= 0:
+
+    # 損が数なら, 境目が決まる (2 つとも 0 でない) 場合だけ
+    losses = (found["under_cost"], found["over_cost"])
+    if found["step"] <= 0 or (
+        decision_threshold(decision) is None
+        and not any(isinstance(value, str) for value in losses)
+    ):
         return None
     costs = {name: found[name]
              for name in ("under_cost", "over_cost", "stock", "step")}
@@ -5233,7 +5473,7 @@ def quantity_costs(decision: Optional[dict]) -> Optional[dict]:
 
 def payoff_columns(decision: Optional[dict]) -> Optional[list[str]]:
     """
-    分類の雛形が行ごとの損得で損の差の表を書くのに使う, 損得を書いた列の
+    雛形が行ごとの損得で損の差の表を書くのに使う, 損得か今ある量を書いた列の
     名前を返す関数
 
     Parameters
@@ -5246,9 +5486,16 @@ def payoff_columns(decision: Optional[dict]) -> Optional[list[str]]:
     columns: Optional[list[str]]
         損得を書いた列の名前 (書いた順. 同じ列は 1 つ). 「振り分ける」か
         「対象を選ぶ」(効果は防げる割合) で, 当たりのクラスがあり, 損得の
-        どれかを列の名前で書いたときだけ返す. 損得を全て数で書いたときと,
-        条件に合わないときは None
+        どれかを列の名前で書いたときと, 「量を決める」で損か今ある量を列の
+        名前で書いたときだけ返す. 損得を全て数で書いたときと, 条件に合わ
+        ないときは None
     """
+    # 量を決める型は, 損と今ある量 (quantity_costs と同じ条件)
+    costs = quantity_costs(decision)
+    if costs is not None:
+        named = [value for value in costs.values() if isinstance(value, str)]
+        return list(dict.fromkeys(named)) or None
+
     # 当たりのクラスが無い問題と, 効果が uplift の問題は対象外 (損得を数で
     # 書いた問題は decision_costs の表)
     if not isinstance(decision, dict) or (
@@ -5274,6 +5521,30 @@ def payoff_columns(decision: Optional[dict]) -> Optional[list[str]]:
         return None
 
     return columns
+
+
+def payoff_name(decision: Optional[dict]) -> str:
+    """
+    列の名前で書いた項目の呼び方を返す関数
+
+    Parameters
+    ----------
+    decision: Optional[dict]
+        受け渡しの推論の意思決定
+
+    Returns
+    ----------
+    name: str
+        「損得」. 「量を決める」で今ある量を列の名前で書いていれば,
+        「損得と今ある量」か「今ある量」
+    """
+    costs = quantity_costs(decision) or {}
+    losses = any(isinstance(costs.get(name), str)
+                 for name in ("under_cost", "over_cost"))
+    if not isinstance(costs.get("stock"), str):
+        return "損得"
+
+    return "損得と今ある量" if losses else "今ある量"
 
 
 def uncountable_reason(problem: dict) -> Optional[str]:
@@ -5306,9 +5577,7 @@ def uncountable_reason(problem: dict) -> Optional[str]:
     named = any(isinstance(decision.get(name), str)
                 for name in DECISION_FIELDS[kind])
     reason = None
-    if kind == "quantity" and named:
-        reason = UNCOUNTABLE["quantity"]
-    elif decision.get("effect_kind") == "uplift":
+    if decision.get("effect_kind") == "uplift":
         reason = UNCOUNTABLE["uplift"]
     elif named and content_kind_of(problem):
         reason = UNCOUNTABLE["content"]
@@ -5603,16 +5872,19 @@ def training_script(
     # テスト用の分割が無いときの記録 (答えた値と並べるなら, それも)
     no_test = "せず, 答えた値とも並べません" if call else "しません"
 
-    # 量を決める型で損得が数なら, 推論の段階と同じ決め方で置く量の損の差の
-    # 表を書く (回帰と予測だけ)
-    quantity = (quantity_costs(inference["decision"])
-                if task != "classification" else None)
+    # 量を決める型なら, 推論の段階と同じ決め方で置く量の損の差の表を書く
+    # (回帰と予測だけ)
+    decision = inference["decision"]
+    quantity = (quantity_costs(decision) if task != "classification"
+                else None)
 
-    # 分類で損得を列の名前で書いたなら, 行ごとの損得の値を元のデータの同じ
+    # 損得か今ある量を列の名前で書いたなら, 行ごとの値を元のデータの同じ
     # 行から読み, 推論の段階と同じ関数で損の差の表を書く (表のデータだけ)
-    payoffs = (payoff_columns(inference["decision"]) if task ==
-               "classification" and data_file is not None and kind is None
-               else None)
+    named = (payoff_columns(decision) if quantity is not None
+             or task == "classification" else None)
+    payoffs = named if data_file is not None and kind is None else None
+    if named is not None and payoffs is None:
+        quantity = None
     reads = "compare_baseline" in compare or payoffs is not None
 
     # 損得を答えたのに, 書き出すときに数えられないと分かれば, 理由を書く
@@ -5620,15 +5892,27 @@ def training_script(
     if answers_payoff(problem):
         if dropped:
             uncounted = DROPPED_UNCOUNTED
-        elif data_file is None and payoff_columns(inference["decision"]):
-            uncounted = NO_DATA_UNCOUNTED
+        elif data_file is None and named is not None:
+            uncounted = (NO_DATA_UNCOUNTED[0].format(
+                what=payoff_name(decision)
+            ), NO_DATA_UNCOUNTED[1])
     note = Template(UNCOUNTED_NOTE).substitute(
         reason=literal(uncounted[0]), advice=literal(uncounted[1])
     ) if uncounted is not None else ""
 
-    # 頭 (分類と, 比べるときと損得の列を読むときだけ pandas と元のデータの
-    # 読み込み. 量の損の差の表は numpy と ML-Inference の量の決め方, 損得の列の
-    # 損の差の表は ML-Inference の行動と損得の決め方)
+    # 行ごとの損得を読む部分 (行のそろえは, 今のやり方と比べる部分が無ければ
+    # 足す)
+    reading = ""
+    if payoffs is not None:
+        if not (reason is None and data_file is not None):
+            reading = align_code(problem, stages, data_file, literal)
+        reading += LEFT_PART + Template(PAYOFF_VALUES).substitute(
+            columns=literal(payoffs), what=literal(payoff_name(decision))
+        )
+
+    # 頭 (分類と量の損の差の表と, 比べるときと損得の列を読むときだけ pandas と
+    # 元のデータの読み込み. 量の損の差の表は numpy と ML-Inference の量の
+    # 決め方, 損得の列の損の差の表は ML-Inference の行動と損得の決め方)
     standard = ["from copy import deepcopy", "from importlib import metadata"
                 ] if based else []
     if reads:
@@ -5641,8 +5925,8 @@ def training_script(
         conclusion=literal(inference["conclusion"]),
         pandas=("\nimport numpy as np" if reads or quantity is not None
                 else "")
-        + ("\nimport pandas as pd" if reads or task == "classification"
-           else ""),
+        + ("\nimport pandas as pd" if reads or quantity is not None
+           or task == "classification" else ""),
         quantity_imports=QUANTITY_IMPORTS if quantity is not None else (
             PAYOFF_IMPORTS if payoffs is not None else ""
         ),
@@ -5697,12 +5981,7 @@ def training_script(
             )
         ) + UNCOUNTED_STEP + note + DECISION_ROW
         if payoffs is not None:
-            # 行のそろえは, 今のやり方と比べる部分が無ければ足す
-            if not (reason is None and data_file is not None):
-                body += align_code(problem, stages, data_file, literal)
-            body += Template(PAYOFF_STEP).substitute(
-                columns=literal(payoffs)
-            )
+            body += reading + PAYOFF_STEP
         scaling = "分類は番号のまま"
         scale_lines = "    center, scale = 0.0, 1.0"
         train_target, valid_target = "y_train", "y_valid"
@@ -5728,15 +6007,21 @@ def training_script(
             test_expression=test_expression,
             test_label=spaced_name(label), baseline=baseline, reported=call,
             no_test=no_test, quantity=Template(QUANTITY_CALL).substitute(
-                distribution=literal(distribution)
+                distribution=literal(distribution),
+                save="save_quantity" if payoffs is None
+                else "save_column_quantity"
             ) if quantity is not None else UNCOUNTED_CALL if note else ""
         )
-        if note:
+        if note or payoffs is not None:
             body += UNCOUNTED_STEP + note
         if quantity is not None:
-            body += DECISION_ROW + Template(QUANTITY_STEP).substitute(
+            body += DECISION_ROW + (reading or LEFT_PART) + Template(
+                QUANTITY_STEP
+            ).substitute(
                 costs=literal(quantity), unit=literal(decision_unit(problem))
             )
+        if payoffs is not None:
+            body += COLUMN_QUANTITY_STEP
         scaling = "目的の値は学習用の平均と標準偏差で標準化"
         scale_lines = ("    center, scale = y_train.mean().item(), "
                        "y_train.std().item()")

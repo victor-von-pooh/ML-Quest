@@ -300,11 +300,15 @@ DECISION_UNTESTED_RIVAL = "いつも同じ行動をとる場合"
 # 判定の表と損の差の表の相手の行の種類 (trivial_kind) の値と, 判定の文と
 # 見出しでの呼び方. constant は常に同じ答えを返すモデル (損の差の表では
 # いつも同じ行動をとる場合. 呼び方は表ごとに渡す), current は今のやり方,
-# before は微調整の前のモデル, head は既製の特徴の上に頭だけ学習したモデル
+# before は微調整の前のモデル, head は既製の特徴の上に頭だけ学習したモデル,
+# no_prediction は予測を使わずに, 学習用の正解の分布からモデルと同じ決め方で
+# 行ごとに決める場合 (損得が行ごとに違う課題. 行動が行ごとに変わるので
+# constant ではない)
 KIND_NAMES: dict[str, str] = {
     "current": "今のやり方",
     "before": "微調整の前のモデル",
     "head": "既製の特徴の上に頭だけ学習したモデル",
+    "no_prediction": "予測を使わずに決める場合",
 }
 
 # 見出しに並べる呼び方が長すぎるときの, 短い呼び方 (「<呼び方>など」に
@@ -313,6 +317,7 @@ KIND_SHORT_NAMES: dict[str, str] = {
     "current": "今のやり方",
     "before": "微調整の前のモデル",
     "head": "頭だけ学習したモデル",
+    "no_prediction": "予測を使わずに決める場合",
 }
 
 # 見出しに相手の呼び方を全て並べる長さの上限 (文字の数)
@@ -1174,6 +1179,32 @@ def is_constant_row(row: dict[str, Any]) -> bool:
     return constant
 
 
+def is_current_row(row: dict[str, Any]) -> bool:
+    """
+    判定の表か損の差の表の行が, 今のやり方と比べた行かを返す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行
+
+    Returns
+    ----------
+    current: bool
+        種類 (trivial_kind) が current なら True, KIND_NAMES の他の種類
+        (微調整の前のモデルなど) なら False. 種類の無い古い行と知らない種類の
+        行は, 常に同じ答えを返す相手でない行 (今のやり方の名前だけを書いた
+        行) なら True
+    """
+    kind = row.get("trivial_kind")
+    if isinstance(kind, str) and kind in KIND_NAMES:
+        current = kind == "current"
+    else:
+        current = not is_constant_row(row)
+
+    return current
+
+
 def verdict_from_row(
     row: dict[str, Any], split: str, item_metric: Optional[str] = None
 ) -> Verdict:
@@ -1548,18 +1579,14 @@ def has_current_row(evaluation: Optional[EvaluationLike]) -> bool:
     Returns
     ----------
     found: bool
-        種類 (trivial_kind) が current の行か, 種類を書いていない古い行と
-        知らない種類の行で, 常に同じ答えを返す相手でない行 (今のやり方の
-        名前だけを書いた行) があれば True. 微調整の前のモデルと頭だけ学習した
-        モデルの行と, 損得で数えられなかった理由だけの行は数えない
+        今のやり方の行 (is_current_row) があれば True. 損得で数えられなかった
+        理由だけの行は数えない
     """
     if evaluation is None or uncounted_row(evaluation) is not None:
         return False
     rows = evaluation.rows
     found = isinstance(rows, list) and any(
-        isinstance(row, dict) and not is_constant_row(row)
-        and row.get("trivial_kind") not in ("before", "head")
-        for row in rows
+        isinstance(row, dict) and is_current_row(row) for row in rows
     )
 
     return found
@@ -1636,7 +1663,7 @@ def with_partial(
     rows: list[dict[str, Any]]
         判定で比べた行 (全ての行で比べていなければ, split_rows に分割の行の
         数, left_out に除いた行がどんな行かの句を持つ. どちらも無い表では,
-        常に同じ値を返す相手の行の数より少ない今のやり方の行を探す)
+        他の相手の行の数より少ない今のやり方の行を探す)
     split: str
         判定に使った分割
 
@@ -1654,12 +1681,12 @@ def with_partial(
     # 無い行は, 今のやり方と比べた文で言う
     counted, current = [], []
     whole = max((count_of(row, "rows") or 0 for row in rows
-                 if isinstance(row, dict) and is_constant_row(row)),
+                 if isinstance(row, dict) and not is_current_row(row)),
                 default=0)
     for row in rows:
         part = partial_of(row, whole)
         if part is not None:
-            (counted if is_constant_row(row) else current).append(part)
+            (current if is_current_row(row) else counted).append(part)
     unit = next((text_of(row, "unit") for row in rows
                  if text_of(row, "unit")), ROW_UNIT)
     note = ""

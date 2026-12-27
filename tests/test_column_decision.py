@@ -176,8 +176,6 @@ def test_payoff_columns() -> None:
               "cost": "cost", "positive": "yes"}
     assert payoff_columns(select) == ["value", "cost"]
     assert payoff_columns(dict(select, effect_kind="uplift")) is None
-    assert payoff_columns({"type": "quantity", "under_cost": "loss",
-                           "over_cost": 1, "positive": "yes"}) is None
     assert payoff_columns(None) is None
 
 
