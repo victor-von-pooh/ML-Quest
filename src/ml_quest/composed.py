@@ -14,6 +14,8 @@ import math
 import re
 from typing import Any, NamedTuple, Optional
 
+from ml_quest.formula_syntax import FUNCTIONS
+
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
 # 表の名前
 TERMS_EVALUATION = "terms"
@@ -63,6 +65,11 @@ KEPT_SHARE = 0.001
 # 比べないのは, 右辺が 0 の方程式は, 学習の前のほぼ平らな出力でも満たしているた
 # め
 MET_PART = 100
+
+# 式で呼んでいる関数とモデルの名前, モデルの値を使わない関数, 片側の 0
+CALLED = re.compile(r"([^\W\d]\w*)\(")
+STEADY = set(FUNCTIONS) - {"at", "d"}
+ZERO = re.compile(r"\s*0(\.0*)?\s*")
 
 # 文に並べる名前と, 守れていない条件の数の上限
 MAX_SHOWN = 3
@@ -119,13 +126,15 @@ class Line(NamedTuple):
 class Breach(NamedTuple):
     # 条件を破った量. value と base は学習した後と比べる相手の 2 乗の平均,
     # worst は最も大きい量, met は計算の丸めの分とみなせるか, gap は破った量の
-    # 呼び方
+    # 呼び方, slope は微分を含む式か, aimed は決まった値に合わせる式か
     name: str
     value: float
     base: float
     worst: float
     met: bool
     gap: str
+    slope: bool
+    aimed: bool
 
 
 class Checked(NamedTuple):
@@ -596,13 +605,41 @@ def breach_of(row: dict[str, Any], rival: Rival) -> Optional[Breach]:
         met = share <= KEPT_SHARE
 
     # 等式で破った量は残差. 大小の式が混ざるときは, どちらも指す違反量
+    formula = str(row["formula"])
     breach = Breach(
         name=row["name"], value=value,
         base=finite_of(row, "value_baseline") or 0.0, worst=worst, met=met,
-        gap="違反量" if re.search("[<>]", str(row["formula"])) else "残差"
+        gap="違反量" if re.search("[<>]", formula) else "残差",
+        slope="d" in CALLED.findall(formula), aimed=has_aim(formula)
     )
 
     return breach
+
+
+def has_aim(formula: str) -> bool:
+    """
+    モデルの出力を決まった値に合わせる条件かを返す関数
+
+    0 に合わせる条件と, モデルの値どうしを合わせる条件は含めない. 学習の前の出
+    力がどこでも 0 に近いだけで満たしてしまい, 学習の前に破っていた量が, 正解の
+    大きさの目安にならないため
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+
+    Returns
+    ----------
+    aimed: bool
+        決まった値に合わせる条件か
+    """
+    sides = re.split("==|[<>]=?", formula)
+    aimed = not any(ZERO.fullmatch(side) for side in sides) and any(
+        STEADY.issuperset(CALLED.findall(side)) for side in sides
+    )
+
+    return aimed
 
 
 def learned_conditions(lost: list[str], breaches: list[Breach]) -> Checked:
@@ -627,7 +664,8 @@ def learned_conditions(lost: list[str], breaches: list[Breach]) -> Checked:
     gap = "残差" if {breach.gap for breach in breaches} == {"残差"} else (
         "違反量"
     )
-    if after * MET_PART <= before:
+    broken = unmet_breaches(breaches)
+    if not broken:
         most = max(breaches, key=lambda breach: breach.worst)
         total = "" if single else "の合計"
         return Checked(
@@ -638,26 +676,79 @@ def learned_conditions(lost: list[str], breaches: list[Breach]) -> Checked:
                      f"{amount(most.worst)} です。"]
         )
 
-    # 1 つずつでは割合に収まる条件しか無ければ, 最も大きいもの
-    unmet = [breach for breach in breaches if not breach.met]
-    broken = [breach for breach in unmet if breach.value * MET_PART > before]
-    broken = broken or [max(unmet, key=lambda breach: breach.value)]
     numbers = [shrink_text(breach) for breach in broken[:MAX_SHOWN]]
     rest = [breach for breach in breaches if breach not in broken]
     if rest:
         most = max(rest, key=lambda breach: breach.worst)
         numbers.append(f"ほかの条件の最大の{gap}は「{most.name}」の "
                        f"{amount(most.worst)} です。")
-    numbers.append(
-        f"{'' if single else '全ての条件の合計で、'}2 乗平均が学習前の "
-        f"{MET_PART} 分の 1 以下になることを、守れた目安にしています。"
-    )
+    total = "" if single else "全ての条件の合計で、"
+    if len(condition_groups(breaches)) > 1:
+        total = "全ての条件の合計と、微分を含まない条件の合計の両方で、"
+    numbers.append(f"{total}2 乗平均が学習前の {MET_PART} 分の 1 以下になること"
+                   "を、守れた目安にしています。")
     checked = Checked(
         lost=lost, broken=[breach.name for breach in broken], kept="",
         numbers=numbers
     )
 
     return checked
+
+
+def unmet_breaches(breaches: list[Breach]) -> list[Breach]:
+    """
+    モデルを学習する課題で, 学習しても守れていない条件を選ぶ関数
+
+    Parameters
+    ----------
+    breaches: list[Breach]
+        条件を破った量
+
+    Returns
+    ----------
+    broken: list[Breach]
+        守れていない条件 (書いた順)
+    """
+    names = set()
+    for group in condition_groups(breaches):
+        limit = sum(breach.base for breach in group) / MET_PART
+        unmet = [breach for breach in group if not breach.met]
+        if unmet and sum(breach.value for breach in group) > limit:
+            # 1 つずつでは割合に収まる条件しか無ければ, 最も大きいもの
+            most = max(unmet, key=lambda breach: breach.value)
+            names |= {breach.name for breach in unmet
+                      if breach.value > limit or breach is most}
+    broken = [breach for breach in breaches if breach.name in names]
+
+    return broken
+
+
+def condition_groups(breaches: list[Breach]) -> list[list[Breach]]:
+    """
+    破った量の合計が減ったかを見る, 条件の組を返す関数
+
+    始めや端の値を決める条件は, 方程式と分けても見る. 何度も上下するモデルで
+    は, 学習の前の方程式の残差が何千にもなり, 全ての条件の合計だけでは, 始めの
+    値がほとんど合っていなくても守れたことになるため. 途中の量の行に書いた微分
+    は, 式の表からは分からないので, 値の条件とみなす
+
+    Parameters
+    ----------
+    breaches: list[Breach]
+        条件を破った量
+
+    Returns
+    ----------
+    groups: list[list[Breach]]
+        全ての条件と, 分けて見るときは微分を含まない条件
+    """
+    values = [breach for breach in breaches if not breach.slope]
+    split = len(values) < len(breaches) and any(
+        breach.aimed for breach in values
+    )
+    groups = [breaches, values] if split else [breaches]
+
+    return groups
 
 
 def shrink_text(breach: Breach) -> str:

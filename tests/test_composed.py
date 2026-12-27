@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 import pytest
 
+from ml_quest.composed import has_aim
 from ml_quest.verdict import (
     MISSING_EVALUATION, MISSING_TITLE, NOT_RECORDED, Evaluation, Verdict,
     verdict_of
@@ -433,6 +434,121 @@ def test_equation_is_told_by_how_much_it_shrank() -> None:
     verdict = judge(rows)
     assert verdict.level == "unclear"
     assert verdict.text.startswith("条件「甲」が守れていません。")
+
+
+# 弦の振動 (3 回 x 3 回上下) を学習した後の, 式, 破った量の 2 乗の平均 (後と前),
+# 最も大きく破った量. 前の 5 つは条件の重みが 10, 後の 5 つは 1,000
+STRING = {
+    "波": ("d(u, t, t) == d(u, x, x)", 6220.0),
+    "始め": ("at(u, t=0) == sin(6 * pi * x)", 0.8),
+    "始めの速さ": ("at(d(u, t), t=0) == 0", 6.42),
+    "左の端": ("at(u, x=0) == 0", 0.0726),
+    "右の端": ("at(u, x=1) == 0", 0.155)
+}
+LIGHT = [(0.155, 2.87), (0.294, 0.835), (0.0222, 0.382), (0.0117, 0.305),
+         (0.0123, 0.299)]
+HEAVY = [(0.302, 3.56), (1e-5, 0.0089), (0.0095, 0.36), (2.04e-5, 0.0172),
+         (9.84e-6, 0.00802)]
+
+
+def test_start_and_ends_are_told_apart_from_equation() -> None:
+    """
+    学習の前の方程式の残差が大きいだけでは, 始めや端の値を守れたことにしない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    light, heavy = (
+        [condition(name, value, base, worst, formula=formula)
+         for (name, (formula, base)), (value, worst)
+         in zip(STRING.items(), found)]
+        for found in (LIGHT, HEAVY)
+    )
+
+    # 正解との相対誤差は 0.94. 全ての条件の合計は 1 万分の 1 になっている
+    verdict = judge(light, {"相対誤差": ("lower", 0.9367, 1.265)})
+    assert verdict.level == "unclear"
+    assert verdict.title == "守れていない条件があります"
+    assert verdict.text.startswith(
+        "条件「始め」「左の端」「右の端」が守れていません。"
+    )
+    assert "ほぼ守れています" not in verdict.text
+    assert "「始め」の残差の 2 乗平均は 0.8 から 0.294 まで" in verdict.text
+    assert verdict.text.endswith(
+        "ほかの条件の最大の残差は「波」の 2.87 です。全ての条件の合計と、微分"
+        "を含まない条件の合計の両方で、2 乗平均が学習前の 100 分の 1 以下にな"
+        "ることを、守れた目安にしています。"
+    )
+
+    # 正解との相対誤差は 0.0096
+    verdict = judge(heavy, {"相対誤差": ("lower", 0.0096, 1.265)})
+    assert verdict.level == "unknown"
+    assert "条件「波」「始め」「始めの速さ」など 5 つはほぼ守れています。" in (
+        verdict.text
+    )
+
+
+def test_zero_ends_alone_are_not_told_apart() -> None:
+    """
+    端の値が 0 の条件だけなら, 分けて見ないことを確かめる関数. 学習の前の出力
+    がたまたま 0 に近く, 正解の大きさ (10 ほど) と比べて小さなずれでも, 学習の
+    前より増えて見えるため
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    heat = "d(u, t) == d(u, x, x) + 10 * pi**2 * sin(pi * x)"
+    rows = [condition("熱", 1.03, 4830.0, 20.5, formula=heat),
+            condition("始め", 0.0179, 0.00362, 0.413, formula="u(x, 0) == 0"),
+            condition("端", 0.00863, 0.000864, 0.411,
+                      formula="at(u, x=0) == at(u, x=1)")]
+    verdict = judge(rows, {"相対誤差": ("lower", 0.0069, 1.002)})
+    assert verdict.level == "unknown"
+    assert "条件「熱」「始め」「端」はほぼ守れています。" in verdict.text
+
+    # 方程式も減り足りなければ, 目安は今までどおり合計だけ
+    rows[0]["value"] = 100.0
+    verdict = judge(rows)
+    assert verdict.text.startswith("条件「熱」が守れていません。")
+    assert "。全ての条件の合計で、2 乗平均が" in verdict.text
+
+
+@pytest.mark.parametrize(("formula", "aimed"), [
+    ("at(u, t=0) == sin(6 * pi * x)", True), ("u(0) == 1", True),
+    ("exp(-x) == u(x, 0)", True), ("u == y", True), ("g(w) <= 1", True),
+    ("u(x, 0) == 0", False), ("0.0 == at(u, x=1)", False),
+    ("at(u, x=0) == at(u, x=1)", False), ("u(x) == v(x)", False),
+    ("g(w) >= 0", False)
+])
+def test_condition_with_a_fixed_value_is_found(
+    formula: str, aimed: bool
+) -> None:
+    """
+    モデルの出力を決まった値に合わせる条件を見分けることを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+    aimed: bool
+        決まった値に合わせる条件か
+
+    Returns
+    ----------
+    None
+    """
+    assert has_aim(formula) is aimed
 
 
 def test_single_and_unequal_conditions_are_worded() -> None:
