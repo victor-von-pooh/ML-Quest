@@ -30,9 +30,9 @@ from ml_quest.parts import (
 )
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
-    BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
+    AHEAD, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
     DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FREE_ROLE, IMPLIED,
-    INPUT_LOADERS,
+    INPUT_LOADERS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
@@ -1859,6 +1859,60 @@ def demonstrations_of(problem: dict) -> dict:
     ) == DEMONSTRATION_LOADER else {})
 
     return record
+
+
+def chosen_steps(problem: dict) -> Optional[int]:
+    """
+    答えた, 1 度に出す行動の歩数を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    steps: Optional[int]
+        歩数 (答えていなければ 1. 1 以上の整数でなければ None)
+    """
+    steps = get_value(problem, AHEAD)
+    if steps is None:
+        steps = 1
+    elif not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
+        steps = None
+
+    return steps
+
+
+def steps_fault(problem: dict) -> Optional[str]:
+    """
+    答えた 1 度に出す行動の歩数が, 入れた実演の記録と合わない理由を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    reason: Optional[str]
+        多すぎて読めないか, まだ読み直していないことを伝える画面の文 (合って
+        いるか, 実演の記録を入れていないか, 1 以上の整数でない答えなら None)
+    """
+    action = demonstrations_of(problem).get("action")
+    steps = chosen_steps(problem)
+    if not action or steps in (None, action["steps"]):
+        return None
+    most = MAX_ACTIONS // len(action["names"])
+    if steps > most:
+        reason = (f"1 歩の行動が {len(action['names'])} 個なので、1 度に出す行動"
+                  f"の歩数は {most} 以下にしてください。")
+    else:
+        reason = (f"データは、1 度に {action['steps']} 歩分の行動を出す形で読み"
+                  f"込んであります。{steps} 歩分にするには、データを読み直して"
+                  "ください。")
+
+    return reason
 
 
 def follows_demonstrations(problem: dict) -> bool:

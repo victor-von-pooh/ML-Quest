@@ -11,7 +11,7 @@ from typing import Any, Optional
 from ml_quest.problem import (
     active_value, demonstrations_of, follows_demonstrations, left_actions
 )
-from ml_quest.questions import PART
+from ml_quest.questions import AHEAD_TITLE, PART
 from ml_quest.recipe_columns import (
     material_columns, without_column, without_material
 )
@@ -282,14 +282,15 @@ def demonstration_lines(problem: dict) -> list[str]:
     steps, names = action["steps"], ", ".join(
         f"`{name}`" for name in action["names"]
     )
-    ahead = (f"その時刻から先の {steps} 歩分の" if steps > 1
+    ahead = (f"その時刻から {steps} 歩分の" if steps > 1
              else "その時刻の")
     lines = [
         f"    - 1 行が実演の 1 時刻. 正解は{ahead}行動 ({names})"
-        + ("" if steps > 1 else ". 何歩か先までまとめて出すこともできる")
-        + ". 1 度に出す歩数は, データの読み込みの設定 `chunk` で選ぶ (変えたら"
-        "データを入れ直す). まとめて出すと続く動きがばらばらになりにくいが, "
-        "良くなるとは限らないので, 動かしたときの成功で比べる",
+        + ("" if steps > 1 else ". 何歩分かをまとめて出すこともできる")
+        + ". 1 度に出す行動の歩数 (action chunking のチャンクの長さ) は, 問い"
+        f"「{AHEAD_TITLE}」の答えで決まる (変えたら, データを読み直して書き出し"
+        "直す). まとめて出すと, 動きが滑らかにつながりやすくなる. 長いほど良いとは"
+        "限らないので, 動かしたときの成功率で比べる",
         "    - 分割は実演ごと (同じ実演の時刻は隣どうしでほとんど同じなので, "
         "行ごとに分けると評価が実際より良く出る)"
     ]

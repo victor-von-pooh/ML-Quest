@@ -13,11 +13,16 @@ import pandas as pd
 import pytest
 
 from ml_quest import (
-    answer, answer_version, attach_data, check, data_changes, get_value,
-    new_problem, overlay_data, reread_data, stale_reading
+    answer, answer_version, attach_data, check, data_changes, form_support,
+    get_value, make_project, new_problem, overlay_data, questions,
+    reread_data, stale_reading
 )
+from ml_quest.questions import AHEAD, AHEAD_TITLE, MAX_ACTIONS
+from ml_quest.support import ahead_hint
 
-from test_demonstrations import action_names, robot_problem, write_records
+from test_demonstrations import (
+    ACTION, action_names, finished, robot_problem, write_records
+)
 
 PART = "ml.parts.0"
 COLUMNS = "information.columns"
@@ -406,7 +411,7 @@ def test_chosen_actions_are_kept(tmp_path: Path) -> None:
     columns = [name for name in get_value(problem, COLUMNS)
                if name != "timestamp"]
     problem = answer(problem, COLUMNS, columns)
-    problem["data"]["options"]["chunk"] = 3
+    problem = answered(problem, {"target.steps": 3})
     again = reread_data(problem)
     kept = [name for name in action_names(3) if not name.endswith("tilt")]
     assert [get_value(again, f"{PART}.target.column"),
@@ -417,6 +422,7 @@ def test_chosen_actions_are_kept(tmp_path: Path) -> None:
                 and item["id"] in (COLUMNS, f"{PART}.target.extra")]
     texts = {item["id"]: item["text"]
              for item in data_changes(problem, again)}
+    assert "data.options" not in texts and AHEAD not in texts
     assert texts[COLUMNS] == (
         "「使えるデータの列はどれですか」: action_2_dx、action_2_dy、"
         "action_2_grip など 4 個を追加"
@@ -424,6 +430,157 @@ def test_chosen_actions_are_kept(tmp_path: Path) -> None:
     assert settings(overlay_data(problem, again, keep=True)) == settings(
         again
     )
+
+
+@pytest.mark.parametrize("cameras, materials", [
+    (("top",), ["image", "series"]), ((), ["trajectory"]),
+])
+def test_steps_are_asked(
+    tmp_path: Path, cameras: tuple, materials: list[str]
+) -> None:
+    """
+    実演の記録を入れたときだけ, 1 度に出す行動の歩数を聞く. 答えて読み直すと,
+    その歩数で入れたのと同じ問題の設定になり, 答えを消すと 1 歩に戻る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    cameras: tuple
+        カメラの名前
+    materials: list[str]
+        材料
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records", cameras)
+    empty = robot_problem(materials)
+    single = attach_data(empty, records)
+    for problem, asked in ((empty, False), (single, True)):
+        found = {item["id"]: item for item in questions(problem)}[AHEAD]
+        assert found["applies"] is asked
+        assert (found["kind"], found["ask"]) == ("number", True)
+        assert stale_reading(problem) == []
+
+    early = answer(single, AHEAD, 4)
+    assert stale_reading(early) == [AHEAD]
+    again = reread_data(early)
+    whole = attach_data(empty, records, options={"chunk": 4})
+    assert settings(again) == settings(whole)
+    assert get_value(whole, AHEAD) == 4 and stale_reading(again) == []
+    assert get_value(again, f"{PART}.target.extra") == action_names(4)[1:]
+
+    # 別に読んで重ねても同じ. 答えを消すと 1 歩に戻る
+    assert settings(overlay_data(empty, whole)) == settings(whole)
+    back = answer(again, AHEAD, None)
+    assert stale_reading(back) == [AHEAD]
+    assert settings(reread_data(back)) == settings(single)
+
+    # 別の場所の記録に入れ替えても, 答えた歩数で読む
+    other = attach_data(again, write_records(tmp_path / "other", cameras))
+    assert stale_reading(other) == []
+    assert get_value(other, "information.columns") == get_value(
+        again, "information.columns"
+    )
+
+
+@pytest.mark.parametrize("steps", [0, 2.5])
+def test_wrong_steps_are_told(tmp_path: Path, steps: float) -> None:
+    """
+    1 以上の整数でない歩数では読み直さず, 直すように伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    steps: float
+        答えた歩数
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records")
+    problem = answer(robot_problem(["trajectory"], records), AHEAD, steps)
+    assert stale_reading(problem) == []
+    assert [item["message"] for item in check(problem)
+            if item["id"] == AHEAD] == [
+        "1 度に出す行動の歩数は 1 以上の整数にしてください。"
+    ]
+
+
+def test_unread_steps_are_told(tmp_path: Path) -> None:
+    """
+    歩数を答えてからデータを読み直すまでは, 答えと違う歩数の方策を書き出さない.
+    読み直すように伝え, 答え方の案内は出さない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records")
+    single = finished(robot_problem(["trajectory"], records, steps=1))
+    early = answer(single, AHEAD, 4)
+    text = ("データは、1 度に 1 歩分の行動を出す形で読み込んであります。4 歩分に"
+            "するには、データを読み直してください。")
+    assert [(item["level"], item["message"]) for item in check(early)
+            if item["id"] == AHEAD] == [("error", text)]
+    told = form_support(early)["next"]
+    assert text in told and ahead_hint(True) not in told
+    with pytest.raises(ValueError, match="読み直してください"):
+        make_project(early, tmp_path / "early")
+
+    again = reread_data(early)
+    assert AHEAD not in [item["id"] for item in check(again)]
+    make_project(again, tmp_path / "again")
+    readme = (tmp_path / "again/README.md").read_text(encoding="utf-8")
+    assert "正解はその時刻から 4 歩分の行動" in readme
+
+    # 答えを消した後も, 読み直すまでは同じ
+    back = answer(again, AHEAD, None)
+    assert any("1 歩分にするには" in item["message"] for item in check(back))
+
+
+def test_too_many_steps_are_told(tmp_path: Path) -> None:
+    """
+    多すぎる歩数では読み直さず, 問いの答えをいくつ以下にするかを伝える.
+    画面に無い読み込みの設定の名前は出さない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    limits = pytest.importorskip("ml_eda.demonstrations")
+    assert MAX_ACTIONS == limits.MAX_ACTIONS
+    most = MAX_ACTIONS // len(ACTION)
+    records = write_records(tmp_path / "records")
+    problem = robot_problem(["trajectory"], records)
+    assert stale_reading(answer(problem, AHEAD, most)) == [AHEAD]
+    problem = answer(problem, AHEAD, most + 1)
+    assert stale_reading(problem) == []
+    assert [item["message"] for item in check(problem)
+            if item["id"] == AHEAD] == [
+        f"1 歩の行動が {len(ACTION)} 個なので、1 度に出す行動の歩数は {most} 以下"
+        "にしてください。"
+    ]
+
+    # 別の記録に入れ替えたときの, ML-EDA のエラー
+    with pytest.raises(ValueError, match=f"歩数を {most} 以下") as caught:
+        attach_data(problem, write_records(tmp_path / "other"))
+    assert f"問い「{AHEAD_TITLE}」" in str(caught.value)
+    assert "読み込みの設定" not in str(caught.value)
 
 
 def test_options_follow_the_loader(start: dict, tmp_path: Path) -> None:
@@ -514,6 +671,9 @@ def test_option_keys_are_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
     keys = {key for entry in eda.describe_loaders()
             for key in entry["options"]}
     assert {"time_column", "input_axis", "chunk"} <= keys
+
+    # まとめる歩数は, 使う人が問いで答えたものなので伝えない
+    keys.remove("chunk")
     values = {"kind": ["table"], "input_axis": ["none", "first", "last"],
               "target_axis": ["none", "first", "last"],
               "episode_end": ["repeat", "drop"], "cameras": ["none", "上"]}
