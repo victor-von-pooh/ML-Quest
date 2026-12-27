@@ -301,14 +301,16 @@ ROWS = (
        "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
        "traits": ("uncertainty",)}
       for material in ("image", "text", "points")),
-    # 音声の中の位置は時間の区間なので, 座標は受けない (下の segments の行)
-    {"skeleton": "column", "role": "predict", "kind": "column",
-     "keeps": ("answers",), "materials": ("wave",),
-     "shapes": {"class": "class", "value": "value", "score": "value",
-                "distribution": "distribution"},
-     "clues": {"labels": "column", "simulation": "process"},
-     "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
-     "traits": ("uncertainty",)},
+    # 音声の中の位置は時間の区間なので, 座標は受けない (下の segments の行).
+    # 数値の配列 (場, 計測の生データ) からも, 位置のほかの同じものを出せる
+    *({"skeleton": "column", "role": "predict", "kind": "column",
+       "keeps": ("answers",), "materials": (material,),
+       "shapes": {"class": "class", "value": "value", "score": "value",
+                  "distribution": "distribution"},
+       "clues": {"labels": "column", "simulation": "process"},
+       "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
+       "traits": ("uncertainty",)}
+      for material in ("wave", *CONTENT_MATERIALS["array"])),
     {"skeleton": "anomaly", "role": "predict", "kind": "anomaly",
      "keeps": ("answers",), "materials": ("table", "series", "events"),
      "shapes": {"score": "value"},

@@ -1485,8 +1485,10 @@ def baseline_reason(
     current = active_value(problem, "action.current")
     task = stages["data"]["task"]
     reason: Optional[str] = None
-    if content_kind(stages) is not None:
-        reason = ("入れたデータが 1 件の中身で学ぶ画像, 文, 音声か点群で, "
+    kind = content_kind(stages)
+    if kind is not None:
+        names = "数値の配列" if kind == "array" else "画像, 文, 音声か点群"
+        reason = (f"入れたデータが 1 件の中身で学ぶ{names}で, "
                   "データセットに学習に使う列が無く, 元のデータの同じ行が"
                   "分からない")
     elif not isinstance(current, dict) or "type" not in current:

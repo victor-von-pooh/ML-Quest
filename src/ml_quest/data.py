@@ -20,6 +20,7 @@ import yaml
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
+from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, data_location, get_value,
@@ -236,11 +237,32 @@ def cached_roles(
     return found
 
 
+def array_input_shape(problem: dict) -> Optional[list[int]]:
+    """
+    入れた数値の配列のデータの, 1 件の入力の形を返す関数
+
+    正解の配列の無いデータ (1 件に 1 つの値やクラスを予測する課題) でも使う
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    shape: Optional[list[int]]
+        入力の (チャンネルの数, 空間...) の形. データを入れていないか, 数値の
+        配列として読めなければ None
+    """
+    given = side_shapes_of(problem)[0]
+    shape = None if given is None else list(given)
+
+    return shape
+
+
 def array_shapes(problem: dict) -> Optional[tuple[list[int], list[int]]]:
     """
     入れた数値の配列のデータの, 1 件の入力と正解の形を返す関数
-
-    同じデータ (場所, 読み込み, 設定, 更新の時刻) は読み直さない
 
     Parameters
     ----------
@@ -253,6 +275,33 @@ def array_shapes(problem: dict) -> Optional[tuple[list[int], list[int]]]:
         入力と正解の (チャンネルの数, 空間...) の形. データを入れていない
         か, 数値の配列として読めないか, 正解の配列が無ければ None
     """
+    given, target = side_shapes_of(problem)
+    if given is None or target is None:
+        return None
+    shapes = (list(given), list(target))
+
+    return shapes
+
+
+def side_shapes_of(
+    problem: dict
+) -> tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]:
+    """
+    入れた数値の配列のデータを読み, 1 件の入力と正解の形を返す関数
+
+    同じデータ (場所, 読み込み, 設定, 更新の時刻) は読み直さない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    shapes: tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]
+        入力と正解の (チャンネルの数, 空間...) の形. データを入れていない
+        か, 数値の配列として読めなければ, どちらも None
+    """
     # コピーがまだ無ければ元の場所. どちらも無ければ読まない
     data = get_value(problem, "data")
     source = data_location(problem)
@@ -260,12 +309,11 @@ def array_shapes(problem: dict) -> Optional[tuple[list[int], list[int]]]:
         CONTENT_LOADERS.get(data.get("loader")) != "array"
         or not Path(source).exists()
     ):
-        return None
+        return None, None
     options = json.dumps(reading_options(problem) or {}, sort_keys=True,
                          default=str)
-    found = cached_shapes(source, data["loader"], options,
-                          data.get("modified"))
-    shapes = None if found is None else (list(found[0]), list(found[1]))
+    shapes = cached_shapes(source, data["loader"], options,
+                           data.get("modified"))
 
     return shapes
 
@@ -273,7 +321,7 @@ def array_shapes(problem: dict) -> Optional[tuple[list[int], list[int]]]:
 @functools.lru_cache(maxsize=16)
 def cached_shapes(
     source: str, loader: str, options: str, modified: Any
-) -> Optional[tuple[tuple[int, ...], tuple[int, ...]]]:
+) -> tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]:
     """
     数値の配列のデータを読み, 1 件の入力と正解の形をキャッシュして返す関数
 
@@ -290,14 +338,14 @@ def cached_shapes(
 
     Returns
     ----------
-    shapes: Optional[tuple[tuple[int, ...], tuple[int, ...]]]
-        入力と正解の (チャンネルの数, 空間...) の形 (読めないか, 正解の配列
-        が無ければ None)
+    shapes: tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]
+        入力と正解の (チャンネルの数, 空間...) の形 (読めなければ, どちらも
+        None)
     """
     try:
         data, _ = read_data(source, loader, json.loads(options), None)
     except (ValueError, OSError, ImportError):
-        return None
+        return None, None
     shapes = item_shapes(data)
 
     return shapes
@@ -305,7 +353,7 @@ def cached_shapes(
 
 def item_shapes(
     data: Any
-) -> Optional[tuple[tuple[int, ...], tuple[int, ...]]]:
+) -> tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]:
     """
     ML-EDA が読んだ数値の配列から, 1 件の入力と正解の形を取り出す関数
 
@@ -316,23 +364,22 @@ def item_shapes(
 
     Returns
     ----------
-    shapes: Optional[tuple[tuple[int, ...], tuple[int, ...]]]
+    shapes: tuple[Optional[tuple[int, ...]], Optional[tuple[int, ...]]]
         入力と正解の (チャンネルの数, 空間...) の形 (数値の配列でないか,
-        正解の配列が無ければ None)
+        正解の配列が無ければ, その側は None)
     """
     found = (data.source or {}).get("arrays") or {}
-    sides = [found.get(key) for key in ("input", "target")]
-    if not all(isinstance(side, dict) and side.get("shape")
-               for side in sides):
-        return None
-    given, target = (tuple(int(size) for size in side["shape"])
-                     for side in sides)
+    given, target = (
+        tuple(int(size) for size in side["shape"])
+        if isinstance(side, dict) and side.get("shape") else None
+        for side in (found.get("input"), found.get("target"))
+    )
 
     return given, target
 
 
 def array_example_gap(
-    input_shape: Sequence[int], target_shape: Sequence[int]
+    input_shape: Sequence[int], target_shape: Optional[Sequence[int]] = None
 ) -> Optional[str]:
     """
     数値の配列の 1 件の形に, 合う同梱のモデルの例が無い理由を返す関数
@@ -341,8 +388,8 @@ def array_example_gap(
     ----------
     input_shape: Sequence[int]
         1 件の入力の (チャンネルの数, 空間...) の形
-    target_shape: Sequence[int]
-        1 件の正解の形 (並びは入力と同じ)
+    target_shape: Optional[Sequence[int]] = None
+        1 件の正解の形 (並びは入力と同じ. None は 1 件に 1 つの値かクラス)
 
     Returns
     ----------
@@ -350,10 +397,12 @@ def array_example_gap(
         「…なので」か「…ので」で終わる理由 (合う例があれば None)
     """
     # 空間の軸の数が同じで, 例のある数で, 縮められる長さの組だけに例がある
-    given, target = len(input_shape) - 1, len(target_shape) - 1
+    given = len(input_shape) - 1
+    target = given if target_shape is None else len(target_shape) - 1
     reason = None
     if given == target and given not in ARRAY_EXAMPLE_SPACES:
-        reason = f"入力と正解の空間が {given} 次元なので"
+        sides = "入力" if target_shape is None else "入力と正解"
+        reason = f"{sides}の空間が {given} 次元なので"
     elif math.prod(input_shape) == 1:
         reason = "入力が 1 件に 1 つの値なので"
     elif given != target:
@@ -1029,10 +1078,10 @@ def array_loader(
     problem: dict, location: Path, options: dict
 ) -> Optional[str]:
     """
-    正解が数値の配列の課題で, 数値の配列として読める読み込みを返す関数
+    入力か正解が数値の配列の課題で, 数値の配列として読める読み込みを返す関数
 
     1 件が 1 次元の配列だと, 件を並べた配列は表と同じ 2 次元になり, ML-EDA
-    の推定は表の読み込みを先にする. 正解の種類の答えで見分ける
+    の推定は表の読み込みを先にする. 正解の種類か材料の答えで見分ける
 
     Parameters
     ----------
@@ -1046,10 +1095,14 @@ def array_loader(
     Returns
     ----------
     loader: Optional[str]
-        読み込みの名前 (正解が数値の配列でないか, 配列として読める候補が
-        無ければ None. None なら ML-EDA の推定のまま)
+        読み込みの名前 (入力も正解も数値の配列でないか, 配列として読める候補
+        が無ければ None. None なら ML-EDA の推定のまま)
     """
-    if active_value(problem, f"{PART}.target.kind") != "array":
+    materials = active_value(problem, f"{PART}.materials")
+    arrays = isinstance(materials, list) and any(
+        name in materials for name in (*CONTENT_MATERIALS["array"], "wave")
+    )
+    if active_value(problem, f"{PART}.target.kind") != "array" and not arrays:
         return None
 
     # 候補は確率の大きい順
@@ -1558,6 +1611,30 @@ def target_candidates(
     return names
 
 
+def made_columns(profiled: dict) -> set[str]:
+    """
+    数値の配列の読み込みが作った, 目的変数に選べない列を返す関数
+
+    Parameters
+    ----------
+    profiled: dict
+        ML-EDA の profile の結果
+
+    Returns
+    ----------
+    names: set[str]
+        件の名前と統計 (最小, 最大, 平均) などの列. 数値の配列でないか, 1 件に
+        1 つの値の列を答えない ML-EDA なら空
+    """
+    # 1 件に 1 つの値の正解に選べる列は, ML-EDA が分析の結果で答える
+    values = (profiled.get("items") or {}).get("value_columns")
+    if values is None:
+        return set()
+    names = {str(name) for name in profiled["columns"]} - set(values)
+
+    return names
+
+
 def text_suggestions(
     problem: dict, profiled: dict, data: Any
 ) -> list[dict]:
@@ -1639,8 +1716,10 @@ def suggestions_of(
     series = series_columns(problem, profiled, data, skip)
 
     # 目的の列 (答えたタスクに合う型. 正解が数値の配列なら列を問わない)
-    candidates = target_candidates(profiled, skip | set(times) | set(series),
-                                   task)
+    made = made_columns(profiled)
+    unfit = skip | set(times) | set(series) | made
+    cause = "読み込みが作った列" if made else "時刻と系列の列"
+    candidates = target_candidates(profiled, unfit, task)
     kind = active_value(problem, f"{PART}.target.kind")
     if kind == "text":
         items += text_suggestions(problem, profiled, data)
@@ -1648,20 +1727,19 @@ def suggestions_of(
         items.append(suggestion(
             f"{PART}.target.column", candidates,
             "答えたタスクに合う型の列 (回帰と予測は数、分類は種類の少ない"
-            "列。ID のような列、定数の列、時刻と系列の列は除く)"
+            f"列。ID のような列、定数の列、{cause}は除く)"
         ))
 
     # まとめて予測する列 (回帰と時系列の予測. 数の列のうち, 目的変数と
     # 目的の列の候補から除く列は除く)
     if task in ("regression", "forecasting"):
-        extra = [name for name in target_candidates(
-            profiled, skip | set(times) | set(series), task
-        ) if name not in (target, time)]
+        extra = [name for name in target_candidates(profiled, unfit, task)
+                 if name not in (target, time)]
         if extra:
             items.append(suggestion(
                 f"{PART}.target.extra", extra,
-                "数の列 (目的変数、ID のような列、定数の列、時刻と系列の列"
-                "は除く)"
+                "数の列 (目的変数、ID のような列、定数の列、"
+                f"{cause}は除く)"
             ))
 
     # タスク (まだ答えていない場合だけ) と当たりのクラス
@@ -1780,6 +1858,66 @@ def label_text(value: Any) -> str:
     text = str(value)
 
     return text
+
+
+def value_array_findings(data: Any, ready: bool) -> list[dict]:
+    """
+    数値の配列から 1 件に 1 つの値やクラスを当てる課題で, 正解の列が無いこと
+    と, 入力に使わない配列を伝える関数
+
+    ML-EDA の気付きは, 組になる配列を正解と呼ぶので, 正解が列の課題では代わ
+    りにこの文を使う
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (数値の配列)
+    ready: bool
+        目的変数に選べる列があるか
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (warning と info)
+    """
+    found = []
+    if not ready:
+        found.append(finding(
+            "warning", "data.source",
+            "目的変数に選べる列がありません。1 件に 1 つの値かクラスを、入力と"
+            "同じ順に並べた 1 次元の配列にして、入力の配列と一緒に .npz に保存"
+            "してください。フォルダのデータなら、metadata.csv に列を足してくだ"
+            "さい。その後に、データを入れ直してください"
+        ))
+
+    # 組になる配列と, 使っていない残りの配列 (left は入力より軸の多いもので,
+    # 座標の格子などを入力に選んだ疑いがある)
+    source = data.source or {}
+    arrays = source.get("arrays") or {}
+    choice = source.get("array_choice") or {}
+    paired = arrays.get("target") or {}
+    left = list(choice.get("left") or [])
+    names = [paired.get("name"), *(choice.get("others") or []), *left]
+    unused = [
+        str(name) for name in dict.fromkeys(names)
+        if name and name not in (choice.get("held") or [])
+    ]
+    if unused:
+        # フォルダのデータの入力は名前で決まり, 読み込みの設定では替わらない
+        swap = (
+            "そのフォルダの名前を inputs に変えて、データを入れ直してください"
+            if choice.get("form") == "folder" else
+            "読み込みの設定の「入力の配列」で選び直してください"
+        )
+        found.append(finding(
+            "warning" if left else "info", "data.source",
+            f"入力に使う配列は {arrays['input']['name']} だけで、"
+            f"{'、'.join(unused)} は使いません。一緒に入力にするなら、チャンネル"
+            "として重ねて 1 つの配列にしてください。別の配列を入力にするなら、"
+            f"{swap}"
+        ))
+
+    return found
 
 
 def data_findings(
@@ -1904,17 +2042,47 @@ def data_findings(
                 "なら使ってよい)"
             ))
 
+    # 材料を答える前に入れた 1 次元の配列は, 表として読まれている (正解も数値
+    # の配列の課題では, 書き出せない理由の文が入れ直し方を伝える)
+    source = data_location(problem)
+    if (
+        source and data.kind in ROW_KINDS
+        and active_value(problem, f"{PART}.target.kind") != "array"
+        and array_loader(problem, Path(source), {}) is not None
+    ):
+        found.append(finding(
+            "warning", "data.source",
+            "入れたデータを表として読んでいます。1 件が 1 つの波形や計測の"
+            "配列なら、同じデータを入れ直してください。答えた材料に合わせて、"
+            "数値の配列として読み直します"
+        ))
+
+    # 1 件に 1 つの値やクラスを予測する課題は, 正解の配列が無くてよい (選べる
+    # 列があれば目的変数の候補に出る)
+    valued = array and active_value(
+        problem, f"{PART}.target.kind"
+    ) == "column"
+    single = valued and bool(
+        (profiled.get("items") or {}).get("value_columns")
+    )
+    if valued:
+        found += value_array_findings(data, single)
+
     # 数値の配列の形に合うモデルの例が無いこと (空間が 3 次元の配列は,
     # ML-EDA の気付き space_3d が伝える)
-    shapes = item_shapes(data) if array else None
-    if shapes is not None and max(map(len, shapes)) < 4:
-        reason = array_example_gap(*shapes)
+    given, answers = item_shapes(data) if array else (None, None)
+    answers = None if single else answers
+    if given is not None and (single or answers is not None) and max(
+        len(given), len(answers or ())
+    ) < 4:
+        reason = array_example_gap(given, answers)
+        goal = ("1 件に 1 つの値かクラスを" if single
+                else "正解と同じ形の配列を")
         if reason is not None:
             found.append(finding(
                 "info", "data.source",
                 f"{reason}、選べるモデルの例がありません。モデルの作成の段階"
-                "で、正解と同じ形の配列を出すモデルを組み立てれば、学習と推論"
-                "に使えます"
+                f"で、{goal}出すモデルを組み立てれば、学習と推論に使えます"
             ))
 
     # 何期先 (データの間隔で数えた期の数との比べ)
@@ -1927,6 +2095,14 @@ def data_findings(
     )
     for item in profiled["findings"]:
         if item["code"] == "irregular_interval" and paneled:
+            continue
+        # 値やクラスを当てる課題では, 正解の配列の代わりに
+        # value_array_findings が伝える
+        if item["code"] == "no_target_array" and valued:
+            continue
+        if item["code"] == "guessed_arrays" and valued and not (
+            raw.get("array_choice") or {}
+        ).get("missed"):
             continue
         if item["code"] in RELEVANT_FINDINGS:
             found.append(finding(
