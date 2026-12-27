@@ -27,6 +27,7 @@ from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.materials import image_columns
+from ml_quest.open_errors import missing_reason, open_reason
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, chosen_steps,
@@ -750,13 +751,16 @@ def dataset_info(location: Union[str, Path]) -> Optional[dict]:
         dataset.yaml が読めないか, 辞書でない場合
     """
     # ML-EDA に頼らない YAML の直接の読み込み (バージョンの確認は呼ぶ側)
+    # 開けないフォルダでは, 在るかを見る所でエラーになる
     path = Path(location) / "dataset.yaml"
-    if not path.is_file():
-        info = None
-        return info
     try:
+        if not path.is_file():
+            info = None
+            return info
         info = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+    except OSError as error:
+        raise ValueError(open_reason(error, path)) from error
+    except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} を読めません: {error}") from error
     if not isinstance(info, dict):
         raise ValueError(f"{path} の中身が辞書ではありません。")
@@ -1356,7 +1360,9 @@ def attach_data(
             remove_path(fresh)
         if isinstance(error, ValueError):
             raise
-        raise ValueError(f"データを読めません: {error}") from error
+        root = fresh.parent if fresh is not None else None
+        reason = open_reason(error, location, root)
+        raise ValueError(f"データを読めません: {reason}") from error
 
     # 場所と読んだ結果 (コピーしたなら元の場所も)
     values["origin"] = origin_of(problem, location, copied)
@@ -1756,12 +1762,17 @@ def items_overview(problem: dict, location: str) -> dict:
         件数, 正解の種類と出どころの info, バージョン 3 の中身の手順の info, 役割
         に合わなければ error)
     """
-    # 説明から件数, 分割, 正解の種類と出どころ (読めなければ error)
+    # 説明から件数, 分割, 正解の種類と出どころ (無いか読めなければ error)
+    place = Path(location)
+    message = None
     try:
-        info = dataset_info(location) or {}
+        info = dataset_info(place)
     except ValueError as error:
+        info, message = None, str(error)
+    if info is None:
+        absent = place / "dataset.yaml" if place.is_dir() else place
         result = {"overview": None, "suggestions": [], "findings": [
-            finding("error", "data.source", str(error))
+            finding("error", "data.source", message or missing_reason(absent))
         ]}
         return result
     target = info.get("target")
@@ -3298,9 +3309,10 @@ def analyze_data(problem: dict) -> Optional[dict]:
         )
     except Exception as error:
         # ML-EDA が無いだけなら, 入れれば消えることも
-        message = f"データを読めません: {error}"
+        message = f"データを読めません: {open_reason(error, Path(source))}"
         if importlib.util.find_spec("ml_eda") is None:
-            message += "。ML-EDA を入れると、この直すところは消えます"
+            message = (message.removesuffix("。")
+                       + "。ML-EDA を入れると、この直すところは消えます")
         result = {"overview": None, "suggestions": [], "findings": [
             finding("error", "data.source", message)
         ]}
