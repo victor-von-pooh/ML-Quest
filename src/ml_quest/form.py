@@ -33,8 +33,8 @@ MATERIALS = [
     {"value": "events", "label": "イベントのログ (購入や閲覧の履歴など、不規則な時刻の記録)"},
     {"value": "image", "label": "画像"},
     {"value": "video", "label": "動画"},
-    {"value": "capture", "label": "カメラの位置と深度が分かる撮影 (同じ場面をいくつもの"
-     "向きから撮ったもの)"},
+    {"value": "capture", "label": "カメラの位置と深度が分かる撮影 (1 つの場面をいくつもの"
+     "向きから撮ったもの。場面はいくつも要り、3D の形を出すなら、場面ごとに正解の点群も要る)"},
     {"value": "wave", "label": "音声や波形"},
     {"value": "signal", "label": "計測の生データ (顕微鏡、MRI、レーダーなど)"},
     {"value": "points", "label": "点群"},
@@ -254,6 +254,12 @@ NEED_REASONS = {
 # 部品の答え (辞書) のうち, 部品の問いで選んでいなくても, ほかの問いの答えから
 # あると分かるものを入れる項目の名前
 GIVEN = "given"
+
+# 部品の問いで選んでいても, 入れたデータを見ると足りないものを入れる項目の
+# 名前 (部品の名前から, 値と, 何が足りないかの文). 今は撮影の深度だけなので,
+# どうすればよいかの文も 1 つ
+SHORT = "short"
+SHORT_STEP = "深度のある撮影があれば、データを入れ直してください。"
 
 # 正解の出どころで, 自動では入れないが選べる値 (人が付けた正解は, 付ける
 # 人によって揺れるという確認を出すため, 列やファイルと分けて残す)
@@ -708,7 +714,7 @@ def missing_needs(template: dict, answers: dict) -> dict[str, list[str]]:
         雛形の行
     answers: dict
         部品の名前 (AXES) から答え (GIVEN に, ほかの問いの答えから分かる
-        もの)
+        もの. SHORT に, 入れたデータに足りないもの)
 
     Returns
     ----------
@@ -722,7 +728,9 @@ def missing_needs(template: dict, answers: dict) -> dict[str, list[str]]:
         answer = answers.get(axis)
         known = [*known_values(axis, answer),
                  *answers.get(GIVEN, {}).get(axis, ())]
-        names = [value for value in needed if value not in known]
+        short = answers.get(SHORT, {}).get(axis, {})
+        names = [value for value in needed
+                 if value not in known or value in short]
         if isinstance(answer, list) and answer and names:
             lacking[axis] = names
 
@@ -1016,7 +1024,9 @@ def role_label(role: str, rows: list[dict]) -> str:
     return name
 
 
-def needs_sentences(lacking: dict[str, list[str]]) -> list[str]:
+def needs_sentences(
+    lacking: dict[str, list[str]], answers: dict
+) -> list[str]:
     """
     雛形に要るのに答えに無いものを, 画面の文にする関数
 
@@ -1024,6 +1034,8 @@ def needs_sentences(lacking: dict[str, list[str]]) -> list[str]:
     ----------
     lacking: dict[str, list[str]]
         部品の名前から, 答えに無い値 (missing_needs の結果)
+    answers: dict
+        部品の名前 (AXES) から答え (SHORT に, 入れたデータに足りないもの)
 
     Returns
     ----------
@@ -1031,17 +1043,19 @@ def needs_sentences(lacking: dict[str, list[str]]) -> list[str]:
         「「環境やシミュレータ」が無いと、この雛形では学べません。」の形の文と
         理由の並び (足りないものが無ければ空)
     """
-    # 足りないものごとに, 事実と理由
+    # 足りないものごとに, 事実と理由. データを入れていれば, その中身の事実
     sentences = []
     for axis, values in lacking.items():
+        short = answers.get(SHORT, {}).get(axis, {})
         for value, name in zip(values, answer_names(axis, values)):
-            sentences += [f"「{name}」が無いと、この雛形では学べません。",
+            fact = short.get(value, f"「{name}」が無いと")
+            sentences += [f"{fact}、この雛形では学べません。",
                           *NEED_REASONS.get((axis, value), ())]
 
     return sentences
 
 
-def needs_text(lacking: dict[str, list[str]]) -> str:
+def needs_text(lacking: dict[str, list[str]], answers: dict) -> str:
     """
     雛形に要るのに答えに無いものを, 1 続きの画面の文にする関数
 
@@ -1049,13 +1063,15 @@ def needs_text(lacking: dict[str, list[str]]) -> str:
     ----------
     lacking: dict[str, list[str]]
         部品の名前から, 答えに無い値 (missing_needs の結果)
+    answers: dict
+        部品の名前 (AXES) から答え (SHORT に, 入れたデータに足りないもの)
 
     Returns
     ----------
     text: str
         needs_sentences の文をつないだもの (足りないものが無ければ空の文字)
     """
-    text = "".join(needs_sentences(lacking))
+    text = "".join(needs_sentences(lacking, answers))
 
     return text
 
@@ -1102,6 +1118,6 @@ def misfit_text(
 
     # 合わない答えとは別の, 足りないものの文
     if len(closest) == 1:
-        text += needs_text(missing_needs(closest[0], answers))
+        text += needs_text(missing_needs(closest[0], answers), answers)
 
     return text

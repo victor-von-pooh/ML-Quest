@@ -1124,9 +1124,10 @@ def test_missing_needs_waits_for_answer() -> None:
                   if item["skeleton"] == "policy")
     for answers in ({}, {"materials": []}, {"materials": ["environment"]}):
         assert missing_needs(policy, answers) == {}
-    lacking = missing_needs(policy, {"materials": ["series"]})
+    answers = {"materials": ["series"]}
+    lacking = missing_needs(policy, answers)
     assert lacking == {"materials": ["environment"]}
-    assert needs_text(lacking) and needs_text({}) == ""
+    assert needs_text(lacking, answers) and needs_text({}, answers) == ""
     assert all(missing_needs(item, {"materials": ["series"]}) == {}
                for item in TEMPLATES if "needs" not in item)
 

@@ -33,10 +33,8 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_NAMES, DECISION_OPTIONS, OPTION_NAMES,
     active_value, applies, closed, content_kind_of, content_version,
-    data_location, get_value, inline, is_answered, lacking_needs,
-    reading_options,
-    role_name, upgrade_problem,
-    used_value
+    data_location, form_answers, get_value, inline, is_answered,
+    lacking_needs, reading_options, role_name, upgrade_problem, used_value
 )
 from ml_quest.questions import (
     BASED_METHODS, BY_ID, CONSUMERS, CONTENT_LOADERS, DEMAND_HORIZON,
@@ -2705,9 +2703,9 @@ def describe(
     ):
         sentences.append(policy_text(problem))
     env_id = env_id_of(problem)
-    needs = needs_text(lacking_needs(problem, "effect")) if (
-        is_policy_part(problem)
-    ) else ""
+    needs = needs_text(
+        lacking_needs(problem, "effect"), form_answers(problem)
+    ) if is_policy_part(problem) else ""
     if env_id:
         sentences.append(f"方策を学ぶ環境: Gymnasium の {env_id}")
     elif needs:

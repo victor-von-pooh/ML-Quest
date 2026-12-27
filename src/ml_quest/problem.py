@@ -12,7 +12,7 @@ import pandas as pd
 import yaml
 
 from ml_quest.form import (
-    AXES, CONTENT_MATERIALS, DECIDING, GIVEN, GIVES, OWN, TEMPLATES,
+    AXES, CONTENT_MATERIALS, DECIDING, GIVEN, GIVES, OWN, SHORT, TEMPLATES,
     derived_values, distance, exact_templates, implied_keeps, is_exact,
     is_near, matched_values, misfit_text, missing_needs, near_templates,
     needs_text, role_label, role_rows, shared_label, short_label, uncovered,
@@ -670,12 +670,13 @@ def holds_captures(problem: dict) -> bool:
     Returns
     ----------
     held: bool
-        撮影のフォルダか, 撮影と点群の対を書き出したデータセットを入れて
-        いるか
+        全てに深度のある撮影のフォルダか, 撮影と点群の対を書き出した
+        データセットを入れているか
     """
     # 書き出したデータセットは, 正解の種類で中身を見分ける
     loader = get_value(problem, "data.loader")
-    held = loader == "capture" or (
+    lacking = get_value(problem, "data.missing_depth")
+    held = (loader == "capture" and not lacking) or (
         loader == "items"
         and get_value(problem, f"{PART}.target.kind") == "point_cloud"
     )
@@ -697,7 +698,8 @@ def form_answers(problem: dict) -> dict:
     answers: dict
         部品の名前 (form.py の AXES と traits) から答え (手元に残したいもの
         は, 答えが無ければ役割から決まるもの. 他は答えが無ければ None).
-        GIVEN には, 部品の問いで選んでいなくても, あると分かるもの
+        GIVEN には, 部品の問いで選んでいなくても, あると分かるもの,
+        SHORT には, 選んでいても, 入れたデータに足りないもの
     """
     # 部品の名前は段の中の項目の名前と同じ
     answers = {axis: used_value(problem, f"{PART}.{axis}")
@@ -714,6 +716,13 @@ def form_answers(problem: dict) -> dict:
         given.append("capture")
     if given:
         answers[GIVEN] = {"materials": given}
+
+    # 材料に撮影を選んでいても, 入れた撮影に深度が無ければ, 足りないもの
+    count = get_value(problem, "data.missing_depth")
+    if count:
+        answers[SHORT] = {"materials": {
+            "capture": f"入れた撮影のうち {count} 件には深度が無いので"
+        }}
 
     return answers
 
@@ -1130,7 +1139,7 @@ def role_note(problem: dict, role: Any) -> Optional[str]:
         return None
     left = unused_answers(problem, role)
     unused = f"この雛形が使わない答え: {unused_text(left)}" if left else ""
-    needs = needs_text(lacking_needs(problem, role))
+    needs = needs_text(lacking_needs(problem, role), form_answers(problem))
     note = (f"{unused}。{needs}" if unused and needs
             else unused or needs or None)
 
