@@ -1,14 +1,14 @@
 """
 データを入れた後に, 読み方に効く答えが変わったときの読み直し
 
-データを読むのは attach_data だけで, 答え (answer) は読まない. 先にデータを
-入れてから時刻の列や材料に答えると, 前の読み方のままになる. 違いを見つけ
+答える関数 (answer) はデータを読み直さない. 先にデータを入れてから時刻の列や
+材料に答えると, 前の読み方のままになる. 違いを見つけ
 (stale_reading), 同じ場所を読み直し (reread_data), 読んでいる間に答えが進んで
 いれば今の答えに重ね (overlay_data), 何が変わったかを返す (data_changes)
 """
 import copy
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from ml_quest.data import (
     ITEMS_LOADER, READING_KEYS, array_loader, import_eda, needs_arrays,
@@ -16,11 +16,12 @@ from ml_quest.data import (
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    action_columns, active_value, data_location, demonstrations_of,
-    get_value, is_answered, quoted, upgrade_problem, worded
+    action_columns, active_value, applies, data_location,
+    demonstrations_of, get_value, is_answered, quoted, upgrade_problem,
+    worded
 )
 from ml_quest.questions import (
-    CONTENT_LOADERS, INPUT_LOADERS, INPUT_NAMES, PART, QUESTIONS
+    BY_ID, CONTENT_LOADERS, INPUT_LOADERS, INPUT_NAMES, PART, QUESTIONS
 )
 
 # 読み方に効く答えの問いの識別子
@@ -43,6 +44,17 @@ TIME_UNITS = ((86400, "日"), (3600, "時間"), (60, "分"))
 # 変わった項目の文に名前を並べる数の上限
 LISTED = 3
 
+# 読み方の設定の, 決まった値の名前 (設定の名前は ML-EDA の OPTION_NAMES から
+# 引く)
+AXIS_NAMES = {"none": "軸なし", "first": "先頭", "last": "最後"}
+OPTION_VALUES = {
+    "kind": {"table": "表"},
+    "input_axis": AXIS_NAMES,
+    "target_axis": AXIS_NAMES,
+    "episode_end": {"repeat": "最後の行動を繰り返す", "drop": "その行を除く"},
+    "cameras": {"none": "使わない"},
+}
+
 
 def stale_reading(problem: dict) -> list[str]:
     """
@@ -59,8 +71,9 @@ def stale_reading(problem: dict) -> list[str]:
         変わった問いの識別子 (空なら読み直しは要らない. データを入れていない
         か, ファイルの組のデータセットなら空)
     """
-    # 何の答えで読んだかの記録 (data.reading) が無い前の問題の設定は,
-    # 時刻の列か数値の配列に答えていれば, 1 度読み直す
+    # 何の答えで読んだかの記録 (data.reading) が無い前の問題の設定は, 時刻の列に
+    # 答えているか, 数値の配列と答えたのに .npy などを表や点群のまま読んで
+    # いれば, 1 度読み直す
     problem = upgrade_problem(problem)
     loader = get_value(problem, "data.loader")
     if not isinstance(loader, str) or loader == ITEMS_LOADER:
@@ -265,7 +278,8 @@ def data_changes(before: dict, after: dict) -> list[dict]:
     changes: list[dict]
         変わった項目の並び (画面に出る順). id (項目の場所), title (問いの題か
         項目の名前), before, after (値. 無ければ None), text (何が変わったか
-        の文). データの場所, ファイルの大きさと時刻は含めない
+        の文). データの場所, ファイルの大きさと時刻, 読み直した後に聞かない
+        問い, 配列や画像の列は含めない
     """
     before, after = upgrade_problem(before), upgrade_problem(after)
     titles = {**READING_TITLES, **{
@@ -277,10 +291,14 @@ def data_changes(before: dict, after: dict) -> list[dict]:
         for choice in question.get("choices") or []
         if isinstance(choice, dict)
     } for question in QUESTIONS}
+
+    # 配列や画像の列は, ファイルの場所や値の範囲の一覧で, 使う人は選ばない
+    if get_value(after, "data.loader") in CONTENT_LOADERS:
+        titles.pop("information.columns")
     changes = []
     for key, title in titles.items():
         old, new = get_value(before, key), get_value(after, key)
-        if old == new:
+        if old == new or key in BY_ID and not applies(after, BY_ID[key]):
             continue
         shown = title if key in READING_TITLES else quoted(title)
         changes.append({
@@ -315,21 +333,116 @@ def change_text(
     ----------
     text: str
         「時刻の間隔: 1 日 → 31 日」の形の文. 名前の並びは, 増えたものと
-        減ったもの
+        減ったもの. 画面の言葉で書けない値なら, 変わったことだけ
     """
+    if key == "data.options":
+        text = options_text(title, before or {}, after or {})
+        return text
+    if not (is_plain(before) and is_plain(after)):
+        text = f"{title}が変わりました。"
+        return text
+
     # 名前の並びは長くなるので, 前と後の全ては書かない
     names = [value or [] for value in (before, after)]
-    if all(isinstance(value, list) and all(
-        isinstance(name, str) for name in value
-    ) for value in names):
-        old, new = names
+    if all(isinstance(value, list) for value in names):
+        old, new = ([labels.get(str(name), str(name)) for name in value]
+                    for value in names)
         moves = [(listed([name for name in new if name not in old]), "追加"),
                  (listed([name for name in old if name not in new]), "削除")]
         parts = [f"{shown}を{verb}" for shown, verb in moves if shown]
-        text = f"{title}: {'、'.join(parts) or '順番だけが変わりました'}"
+        text = f"{title}: {'、'.join(parts) or '順番だけが変わりました。'}"
         return text
     text = (f"{title}: {value_text(key, before, labels)} → "
             f"{value_text(key, after, labels)}")
+
+    return text
+
+
+def is_plain(value: Any) -> bool:
+    """
+    値をそのまま文に書けるかを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+
+    Returns
+    ----------
+    plain: bool
+        文字列, 数, 真偽値か, 文字列と数だけのリスト, または None か.
+        辞書は内部のキーを持つので書けない
+    """
+    items = value if isinstance(value, list) else [value]
+    plain = value is None or all(isinstance(item, (str, int, float))
+                                 for item in items)
+
+    return plain
+
+
+def options_text(title: str, before: dict, after: dict) -> str:
+    """
+    読み方の設定の変わった分を, 画面に出す文にする関数
+
+    Parameters
+    ----------
+    title: str
+        項目の名前
+    before: dict
+        前の設定
+    after: dict
+        今の設定
+
+    Returns
+    ----------
+    text: str
+        「読み方の設定の「配列の名前」: x → 指定なし」の形の文. 名前か値を
+        画面の言葉で書けない設定が 1 つでもあれば, 変わったことだけを書く
+    """
+    # 設定の内部のキーと値は, コードを書かない人には読めないので出さない
+    try:
+        known = import_eda().OPTION_NAMES
+    except ValueError:
+        known = {}
+    parts = []
+    for key in {**before, **after}:
+        if key in before and key in after and before[key] == after[key]:
+            continue
+        old, new = option_text(key, before), option_text(key, after)
+        if key not in known or old is None or new is None:
+            return f"{title}が変わりました。"
+        parts.append(f"「{known[key]}」: {old} → {new}")
+    text = f"{title}の{'、'.join(parts)}"
+
+    return text
+
+
+def option_text(key: str, options: dict) -> Optional[str]:
+    """
+    読み方の設定の値 1 つを, 画面に出す文にする関数
+
+    Parameters
+    ----------
+    key: str
+        設定の内部のキー
+    options: dict
+        読み方の設定
+
+    Returns
+    ----------
+    text: Optional[str]
+        値の文 (画面の言葉で書けなければ None)
+    """
+    # 空白だけの値 (区切り文字のタブなど) は, 書いても見えない
+    if key not in options:
+        return "指定なし"
+    value = options[key]
+    if not is_plain(value) or not str(value).strip():
+        text = None
+    elif isinstance(value, list):
+        text = listed([str(item) for item in value]).strip() or "なし"
+    else:
+        text = value_text("data.options", value, OPTION_VALUES.get(key, {}))
 
     return text
 
@@ -386,8 +499,6 @@ def value_text(key: str, value: Any, labels: dict[str, str]) -> str:
         text = INPUT_NAMES[kind]
     elif isinstance(value, bool):
         text = "はい" if value else "いいえ"
-    elif isinstance(value, dict):
-        text = "、".join(f"{name}={item}" for name, item in value.items())
     else:
         text = labels.get(str(value), str(value))
 

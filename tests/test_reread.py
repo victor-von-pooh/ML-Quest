@@ -3,6 +3,8 @@
 テスト
 """
 import copy
+import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -399,7 +401,7 @@ def test_chosen_actions_are_kept(tmp_path: Path) -> None:
 def test_options_follow_the_loader(start: dict, tmp_path: Path) -> None:
     """
     表から数値の配列に読み方が替わるときは, 新しい読み方に無い設定を外して
-    読み, 外したことを伝える
+    読み, 外したことを伝える. 配列の列 (場所や値の範囲) の変化は伝えない
 
     Parameters
     ----------
@@ -414,16 +416,119 @@ def test_options_follow_the_loader(start: dict, tmp_path: Path) -> None:
     """
     source = write_waves(tmp_path / "waves.npz")
     table = attach_data(start, source, options={"key": "x"})
-    early = answered(table, {"materials": ["signal"]})
+    early = answered(table, {
+        "keeps": ["answers"], "materials": ["signal"], "shapes": ["value"],
+        "clues": ["labels"]
+    })
     again = reread_data(early)
     assert get_value(again, "data.loader") == "array_file"
     texts = [item["text"] for item in data_changes(early, again)]
-    assert texts[:2] == ["データの読み方: 表 → 数値の配列",
-                         "読み方の設定: key=x → なし"]
+    assert texts == ["データの読み方: 表 → 数値の配列",
+                     "読み方の設定の「配列の名前」: x → 指定なし"]
 
     # 材料を答え直せば, 表に戻る
     back = reread_data(answered(again, {"materials": ["table"]}))
     assert get_value(back, "data.loader") == "npy"
+
+
+def options_text(before: dict, after: dict) -> str:
+    """
+    読み方の設定だけが変わったときに, 画面に出す文を返す関数
+
+    Parameters
+    ----------
+    before: dict
+        前の設定
+    after: dict
+        今の設定
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    problems = [new_problem("試し"), new_problem("試し")]
+    for problem, options in zip(problems, (before, after)):
+        problem["data"] = {"options": options}
+    changes = data_changes(*problems)
+    assert [item["id"] for item in changes] == ["data.options"]
+
+    return changes[0]["text"]
+
+
+def test_option_keys_are_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    ML-EDA の読み方の設定は, 内部のキーと決まった値ではなく日本語の名前で
+    伝える. 名前か値を画面の言葉で書けなければ, 変わったことだけを伝える
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        ML-EDA を読み込めないときの再現
+
+    Returns
+    ----------
+    None
+    """
+    eda = pytest.importorskip("ml_eda")
+    keys = {key for entry in eda.describe_loaders()
+            for key in entry["options"]}
+    assert {"time_column", "input_axis", "chunk"} <= keys
+    values = {"kind": ["table"], "input_axis": ["none", "first", "last"],
+              "target_axis": ["none", "first", "last"],
+              "episode_end": ["repeat", "drop"], "cameras": ["none", "上"]}
+    for key in keys:
+        name = eda.OPTION_NAMES[key]
+        for value in [*values.get(key, ["値"]), 3, True, ["値", 2]]:
+            for text in (options_text({key: value}, {}),
+                         options_text({}, {key: value})):
+                assert text.startswith(f"読み方の設定の「{name}」: ")
+                assert not re.search("[A-Za-z_=]", text), text
+
+    # 2 つ以上なら並べる. 変わらない設定は書かない
+    assert options_text(
+        {"time_column": "d", "sep": ";"},
+        {"target": "y", "input_axis": "first", "sep": ";"}
+    ) == ("読み方の設定の「日時の列」: d → 指定なし、"
+          "「正解の配列」: 指定なし → y、"
+          "「入力のチャンネルの軸」: 指定なし → 先頭")
+
+    # 名前の無い設定, 条件から作る列のような辞書, 見えない文字, ML-EDA が無いとき
+    told = "読み方の設定が変わりました。"
+    for options in ({"unknown_key": 1}, {"derive": [{"name": "x"}]},
+                    {"sep": "\t"}, {"key": "x", "unknown_key": 1}):
+        assert options_text(options, {}) == told
+    monkeypatch.setitem(sys.modules, "ml_eda", None)
+    assert options_text({"key": "x"}, {}) == told
+
+
+def test_nested_answers_are_not_spelled_out(start: dict) -> None:
+    """
+    辞書の答えは, 内部のキーを並べずに変わったことだけを伝える. 並びの順だけが
+    変わったときと, 選択肢の並びも画面の言葉で伝える
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+
+    Returns
+    ----------
+    None
+    """
+    before = answered(start, {"role": "predict", "target.kind": "column"})
+    before = answer(before, COLUMNS, ["a", "b"])
+    after = answer(before, COLUMNS, ["b", "a"])
+    after = answered(after, {"materials": ["table", "text"]})
+    after = answer(after, "action.decision",
+                   {"type": "quantity", "under_cost": 1})
+    texts = {item["id"]: item["text"]
+             for item in data_changes(before, after)}
+    assert texts[COLUMNS] == (
+        "「使えるデータの列はどれですか」: 順番だけが変わりました。"
+    )
+    assert texts[f"{PART}.materials"].endswith("」: 表、テキスト を追加")
+    assert texts["action.decision"].endswith("」が変わりました。")
 
 
 def test_nothing_to_read_is_told(start: dict, tmp_path: Path) -> None:

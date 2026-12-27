@@ -1215,7 +1215,7 @@ def attach_data(
             raise
         raise ValueError(f"データを読めません: {error}") from error
 
-    # 場所と読んだ結果 (写したなら元の場所も)
+    # 場所と読んだ結果 (コピーしたなら元の場所も)
     values["origin"] = origin_of(problem, location, copied)
     updated = put_reading(problem, str(copied or location), values, columns)
 
@@ -1271,7 +1271,7 @@ def read_values(
 
 def reading_of(problem: dict, guessed: Optional[str]) -> dict:
     """
-    読み方に効いた答えを, 後で答え直したかを見るために返す関数
+    後で答え直されたかを調べられるように, 読み方に効いた答えを返す関数
 
     Parameters
     ----------
@@ -1300,7 +1300,7 @@ def origin_of(
     problem: dict, location: Path, copied: Optional[Path]
 ) -> Optional[str]:
     """
-    写したデータの, 元の場所を返す関数
+    コピーしたデータの, 元の場所を返す関数
 
     Parameters
     ----------
@@ -1309,12 +1309,12 @@ def origin_of(
     location: Path
         元の場所 (resolve 済み)
     copied: Optional[Path]
-        写した場所 (写さないなら None)
+        コピーした場所 (コピーしないなら None)
 
     Returns
     ----------
     origin: Optional[str]
-        元の場所 (写していないか, 分からなければ None)
+        元の場所 (コピーしていないか, 分からなければ None)
     """
     # 今のコピーをもう一度入れたときは, 前に残した元の場所
     origin = None
@@ -1528,7 +1528,7 @@ def attach_items(
     location: Path
         元の場所 (resolve 済み)
     copied: Optional[Path]
-        写した場所 (写さないなら None)
+        コピーした場所 (コピーしないなら None)
 
     Returns
     ----------
@@ -1541,7 +1541,7 @@ def attach_items(
     place = copied or location
     import_eda().load_items(place)
 
-    # 場所と読み方 (写したなら元の場所も). 列と時刻は持たない
+    # 場所と読み方 (コピーしたなら元の場所も). 列と時刻は持たない
     values = {
         "origin": origin_of(problem, location, copied),
         "loader": ITEMS_LOADER, "size": size_of(place),
