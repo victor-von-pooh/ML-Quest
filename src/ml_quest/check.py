@@ -8,6 +8,7 @@ from ml_quest.form import (
     unused_text
 )
 from ml_quest.frames import assembly_output
+from ml_quest.materials import waiting_materials
 from ml_quest.names import (
     DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, OUTPUT_NAMES,
     RETIRED_METHODS, TASK_NAMES
@@ -615,7 +616,8 @@ def check_form(problem: dict) -> list[dict]:
     ----------
     found: list[dict]
         確認 (近くない雛形を選んでいれば, どの答えに合わないかの error.
-        雛形が使わない答えがあれば warning)
+        雛形が使わない答えがあれば warning. 一緒に使う材料をレシピに足して
+        いなければ, 足し方の info か warning)
     """
     # 選べる雛形が決まるのは, 雛形を決める部品の全てに答えた後
     key = f"{PART}.role"
@@ -660,6 +662,48 @@ def check_form(problem: dict) -> list[dict]:
             f"{unused_text({'shapes': shapes})}は学びません。学ぶようにする"
             "には、書き出した学習のコードを自分で直してください"
         ))
+    found += check_joined(problem, role)
+
+    return found
+
+
+def check_joined(problem: dict, role: Any) -> list[dict]:
+    """
+    一緒に使うと答えた材料を, レシピに足したかを確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        選んだ役割の値
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (足していない材料があれば, 足し方. レシピを反映する前は info,
+        足さないまま反映した後は warning)
+    """
+    waiting = waiting_materials(problem, role)
+    if not waiting:
+        return []
+
+    # どの材料を足すかは, データを入れるまで分からない
+    names = unused_text({"materials": waiting})
+    if content_kind_of(problem) is None and (
+        get_value(problem, "data.loader") is None
+    ):
+        text = (f"{names}を一緒に使うには、データの分析で、読み込んだデータ"
+                "のほかの材料をレシピに足してください。")
+    else:
+        text = (f"{names}は、このままでは学習に使いません。使うなら、データの"
+                "分析で、レシピの材料に足してください。")
+    made = isinstance(get_value(problem, "data.recipe"), dict)
+    found = [finding(
+        "warning" if made else "info", f"{PART}.materials",
+        text + "学習のコードは、そのレシピを問題の設定に反映した後に書き出し"
+        "てください。"
+    )]
 
     return found
 

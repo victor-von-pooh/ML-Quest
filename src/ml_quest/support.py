@@ -8,10 +8,11 @@ from typing import Optional, Sequence
 from ml_quest.form import (
     AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, OWN, TEMPLATES,
     WIDER_TEMPLATES, answer_names, derived_values, distance, exact_templates,
-    is_exact, is_near, known_values, matched_values, missed_axes,
-    missing_needs, needs_sentences, own_words, role_label, role_rows,
-    uncovered, unused_text, with_derived
+    is_exact, is_near, joined_values, known_values, matched_values,
+    missed_axes, missing_needs, needs_sentences, own_words, role_label,
+    role_rows, uncovered, unused_text, with_derived
 )
+from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
@@ -706,7 +707,8 @@ def stage_items(answers: dict, stages: list[dict]) -> list[dict]:
 
 
 def value_state(
-    axis: str, value: str, rows: list[dict], absent: dict, own: dict
+    axis: str, value: str, answers: dict, rows: list[dict], absent: dict,
+    own: dict
 ) -> str:
     """
     答えた値の 1 つが, 今の候補の雛形で使えるかを返す関数
@@ -717,6 +719,8 @@ def value_state(
         部品の名前
     value: str
         答えた値か自分の言葉
+    answers: dict
+        部品の名前から答え
     rows: list[dict]
         候補の雛形の行 (nearest_rows の結果)
     absent: dict
@@ -736,7 +740,8 @@ def value_state(
         state = "own_words"
     elif value in absent.get(axis, []):
         state = "absent"
-    elif rows and all(value in row[axis] for row in rows):
+    elif rows and all(value in matched_values(row, axis, answers.get(axis))
+                      for row in rows):
         state = "used"
     else:
         state = "apart"
@@ -770,7 +775,8 @@ def answered_values(answers: dict, rows: list[dict]) -> list[dict]:
             values.append({
                 "axis": axis, "axis_name": FORM_NAMES[axis], "value": value,
                 "label": answer_names(axis, [value])[0],
-                "state": value_state(axis, value, rows, absent, own)
+                "state": value_state(axis, value, answers, rows, absent,
+                                     own)
             })
 
     return values
@@ -1160,6 +1166,39 @@ def text_only_sentences(answers: dict, rows: list[dict]) -> list[str]:
     return sentences
 
 
+def joined_sentences(
+    problem: dict, answers: dict, rows: list[dict]
+) -> list[str]:
+    """
+    種類の違う材料を一緒に使うときに, することを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+    answers: dict
+        部品の名前から答え
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (読み込んだデータだけで足りる雛形があるか, レシピにもう
+        材料を足していれば空)
+    """
+    # 読み込むデータは分からないことがあるので, どれを足すかは決めない
+    joined = [] if added_materials(problem) else [
+        joined_values(row, answers) for row in rows
+    ]
+    sentences = [
+        f"{unused_text({'materials': joined[0]})}は、一緒に使えます。データの"
+        "分析で、読み込んだデータのほかの材料をレシピに足してください。"
+    ] if joined and all(joined) else []
+
+    return sentences
+
+
 def limit_sentences(rows: list[dict], limited: dict = LIMITS) -> list[str]:
     """
     選択肢の言葉より雛形のできることのほうが狭いときに, できないことの文を
@@ -1206,12 +1245,15 @@ def rival_values(axis: str, answers: dict, rows: list[dict]) -> list[str]:
     # 出すものの形は, 候補に入らなかった雛形が学ぶ形も含む. ほかの部品は,
     # 1 つだけにしたときにほかの答えが使えなくなることがあるので, 候補だけ
     seen = near_rows(answers) if axis == "shapes" else rows
+    used = {value for row in seen
+            for value in matched_values(row, axis, answers.get(axis))}
     values = [value for value in known_values(axis, answers.get(axis))
-              if any(value in row[axis] for row in seen)]
+              if value in used]
     needed = {value for row in rows
               for value in row.get("needs", {}).get(axis, ())}
     if len(values) < 2 or needed & set(values) or all(
-        value in row[axis] for row in rows for value in values
+        set(values) <= set(matched_values(row, axis, answers.get(axis)))
+        for row in rows
     ):
         values = []
 
@@ -2022,7 +2064,7 @@ def form_support(problem: dict) -> Optional[dict]:
         text: 結論の文. next: 次にできることの文の並び.
         notes: 合う雛形を使うときに必ず知らせる注意の文の並び (学習のコー
         ドが作るモデルを使って自分で求めるもの, 雛形が出せないもの, 読め
-        ない材料, 選ぶ出力の形. ready でなければ空)
+        ない材料, 一緒に使う材料の足し方, 選ぶ出力の形. ready でなければ空)
 
     Raises
     ----------
@@ -2063,8 +2105,9 @@ def form_support(problem: dict) -> Optional[dict]:
         stage["row"] for stage in lacking_stages(answers, stages)
     ] if stages else rows)
     values = answered_values(answers, [
-        {axis: {value for row in rows for value in row[axis]}
-         for axis in SEEN_AXES}
+        {axis: {value for row in rows for value in matched_values(
+            row, axis, answers.get(axis)
+        )} for axis in SEEN_AXES}
     ] if stages else rows)
 
     # 結論
@@ -2085,8 +2128,10 @@ def form_support(problem: dict) -> Optional[dict]:
     else:
         status = "missing"
         sentences = missing_sentences(answers)
+    joined = joined_sentences(problem, answers, rows)
+    sentences += joined
     notes = [*derived_sentences(answers, rows), *limit_sentences(rows),
-             *limit_sentences(rows, UNREAD),
+             *limit_sentences(rows, UNREAD), *joined,
              *output_choice(problem, answers, rows)
              ] if status == "ready" else []
     support = {

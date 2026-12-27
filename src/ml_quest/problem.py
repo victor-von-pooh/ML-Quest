@@ -853,6 +853,38 @@ def form_allows(problem: dict, key: str, value: Any) -> bool:
     return allowed
 
 
+def reading_rows(problem: dict, role: Any) -> list[dict]:
+    """
+    役割の近い雛形のうち, 入れたデータを読むものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    role: Any
+        役割の値
+
+    Returns
+    ----------
+    rows: list[dict]
+        雛形の行 (正解の種類と, 続けて行動を選ぶか (方策か) に答えていれば,
+        その答えに合うものだけ. 近い雛形が無ければ空)
+    """
+    # 正解の種類や, 続けて行動を選ぶか (方策か) まで決まっていれば, その雛形
+    # だけ
+    kind = get_value(problem, f"{PART}.target.kind")
+    templates = role_rows(role, active_value(problem, f"{PART}.autonomous"),
+                          near_templates(form_answers(problem)))
+    chosen = [item for item in templates if item["kind"] == kind] or templates
+
+    # 材料を 2 種類選んでいれば, 入れたデータを読む雛形
+    materials = CONTENT_MATERIALS.get(content_kind_of(problem), ())
+    rows = [item for item in chosen
+            if set(materials) & set(item["materials"])] or chosen
+
+    return rows
+
+
 def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
     """
     課題の形の答えのうち, 役割の雛形が使わないものを返す関数
@@ -871,22 +903,10 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
         答えが最も少ないもの. 答えていない部品は入れない. 近い雛形が
         無ければ空)
     """
-    # 正解の種類や, 続けて行動を選ぶか (方策か) まで決まっていれば, その雛形
-    # だけ
-    answers = form_answers(problem)
-    kind = get_value(problem, f"{PART}.target.kind")
-    templates = role_rows(role, active_value(problem, f"{PART}.autonomous"),
-                          near_templates(answers))
-    chosen = [item for item in templates if item["kind"] == kind] or templates
-
-    # 材料を 2 種類選んでいれば, 入れたデータを読む雛形
-    materials = CONTENT_MATERIALS.get(content_kind_of(problem), ())
-    reading = [item for item in chosen
-               if set(materials) & set(item["materials"])]
-    items = reading or chosen
-
     # 足りないものがある雛形は, そろえば答えの全てに合うときと, 学べる雛形が
     # ほかに無いときだけ
+    answers = form_answers(problem)
+    items = reading_rows(problem, role)
     items = [item for item in items if not missing_needs(item, answers)
              or not uncovered(item, answers)] or items
     lefts = [uncovered(item, answers) for item in items]

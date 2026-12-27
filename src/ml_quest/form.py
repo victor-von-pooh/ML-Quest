@@ -199,6 +199,10 @@ CONTENT_MATERIALS = {"image": ("image",), "text": ("text",),
                      "audio": ("wave",), "pointcloud": ("points",),
                      "array": ("field", "signal")}
 
+# 値やクラスを当てる雛形で, 読み込んだデータの 1 件に足せる材料 (ML-EDA の
+# レシピの materials. 時系列とイベントのログは, 表の列として足す)
+ADDED_MATERIALS = ("table", "series", "events", "image", "text")
+
 # 雛形が合うかを決める部品 (段の中の項目の名前. 使わない答えを伝える順)
 AXES = ("keeps", "materials", "shapes", "clues")
 
@@ -271,6 +275,8 @@ DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
 # に, 代わりに画面に出す言葉 (問いの項目の名前と値から. 無い行もある).
 # derived は, 学習のコードが作るモデルを使って, 自分で求めるか用意すれば残せる
 # もの (keeps とは重ねない. 無い行もある. 上の DERIVED).
+# added は, materials の 1 つを読み込んだデータの 1 件に足せる材料 (無い行も
+# ある. materials のどれも選んでいない課題では使わない).
 # 1 つの雛形が, 組み合わせによって受けるものを変えるときは行を分ける.
 # 手元に残したいものの「モデル」は, どの雛形も学習したモデルを残すので, 表に
 # 書かずに全ての行で受ける (下の TEMPLATES)
@@ -282,7 +288,7 @@ ROWS = (
                 "located": "position"},
      "clues": {"labels": "column", "simulation": "process"},
      "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
-     "traits": ("uncertainty",)},
+     "added": ADDED_MATERIALS, "traits": ("uncertainty",)},
     # 先の値の予測は, 記録そのものが正解になる. 当てるのは記録の先の値なので,
     # 記録の元になった状態 (雑音の無い信号など) を求めるのには使えない
     {"skeleton": "column", "role": "predict", "kind": "column",
@@ -291,14 +297,16 @@ ROWS = (
                 "distribution": "distribution"},
      "clues": {"self": "column", "labels": "column"},
      "answers": {}, "derived": DERIVED_BESIDE_SCENE,
-     "traits": ("uncertainty",)},
-    # 学習のコードが読む中身のデータは 1 種類なので, 材料ごとに行を分ける
+     "added": ADDED_MATERIALS, "traits": ("uncertainty",)},
+    # 読み込むデータの中身は 1 種類なので, 材料ごとに行を分ける. 点群は, 1 件
+    # ごとの表の列を持たないので, 材料を足せない
     *({"skeleton": "column", "role": "predict", "kind": "column",
        "keeps": ("answers",), "materials": (material,),
        "shapes": {"class": "class", "value": "value", "score": "value",
                   "distribution": "distribution", "located": "position"},
        "clues": {"labels": "column", "simulation": "process"},
        "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
+       "added": () if material == "points" else ADDED_MATERIALS,
        "traits": ("uncertainty",)}
       for material in ("image", "text", "points")),
     # 音声の中の位置は時間の区間なので, 座標は受けない (下の segments の行).
@@ -309,7 +317,7 @@ ROWS = (
                   "distribution": "distribution"},
        "clues": {"labels": "column", "simulation": "process"},
        "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
-       "traits": ("uncertainty",)}
+       "added": ADDED_MATERIALS, "traits": ("uncertainty",)}
       for material in ("wave", *CONTENT_MATERIALS["array"])),
     {"skeleton": "anomaly", "role": "predict", "kind": "anomaly",
      "keeps": ("answers",), "materials": ("table", "series", "events"),
@@ -549,13 +557,41 @@ def matched_values(template: dict, axis: str, answer: object) -> list[str]:
     Returns
     ----------
     matched: list[str]
-        雛形の表にある値
+        雛形の表にある値 (材料は, 読み込むデータに当たる値があれば, 1 件に
+        足せる値も)
     """
     # 自分の言葉の答えは, 雛形の表に無いとみなす
-    matched = [value for value in known_values(axis, answer)
-               if value in template[axis]]
+    known = known_values(axis, answer)
+    matched = [value for value in known if value in template[axis]]
+    if axis == "materials" and matched:
+        added = template.get("added", ())
+        matched = [value for value in known
+                   if value in template[axis] or value in added]
 
     return matched
+
+
+def joined_values(template: dict, answers: dict) -> list[str]:
+    """
+    雛形が, 読み込んだデータの 1 件に材料を足して一緒に使う値を返す関数
+
+    Parameters
+    ----------
+    template: dict
+        雛形の行
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    values: list[str]
+        材料の値の並び (読み込んだデータだけで足りるなら空)
+    """
+    values = matched_values(template, "materials", answers.get("materials"))
+    if all(value in template["materials"] for value in values):
+        values = []
+
+    return values
 
 
 def uncovered(template: dict, answers: dict) -> dict[str, list[str]]:
