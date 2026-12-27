@@ -30,6 +30,7 @@ from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
     inspect_data, inspect_key, items_message, label_text
 )
+from ml_quest.evaluation_names import ORIGINAL_UNIT
 from ml_quest.form import OWN
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, MISSING_PARTS, OUTPUT_PARTS, assembly_output,
@@ -102,7 +103,7 @@ HEAD = '''"""
 
 雛形なので, 問題に合わせて書き足す
 """
-${metadata_import}from pathlib import Path
+${standard_imports}from pathlib import Path
 import shutil
 import sys
 from typing import Optional
@@ -169,6 +170,151 @@ def feed(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
     output = model(*[x[:, row] for row in INPUT_ROWS])
 
     return output
+'''
+
+# 回帰と予測: 対数などに変えた目的変数の値を, 元の単位に戻す部分 (手順が目的の
+# 列にかかるかを見る関数は, 後ろで足す)
+REGRESSION_UNIT = '''
+
+# 目的変数の値の単位を変える手順 (ML-EDA). 予測と正解を比べるときは, 逆の
+# 順に元の単位へ戻す (推論パッケージの予測と同じ単位)
+UNIT_STEPS = ("log", "standardize", "minmax")
+
+
+def unit_changes(dataset: Dataset, name: str) -> list[Optional[list]]:
+    """
+    正解の列の値の単位を変えた手順を, かけた順に返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    name: str
+        正解の列
+
+    Returns
+    ----------
+    changes: list[Optional[list]]
+        手順ごとの, 引いた値と割った値の組 (対数は None)
+    """
+    # 1〜N 期先の全ての正解の列は, 先へずらす手順までは元の目的の列
+    recipe, changes = dataset.recipe or {}, []
+    column = name if name in (recipe.get("targets") or []) else (
+        recipe.get("target") or name
+    )
+    for spec in recipe.get("steps") or []:
+        if spec["op"] == "lead":
+            column = name
+        elif spec["op"] == "condition" and column == (
+            spec.get("name") or spec.get("column")
+        ):
+            # 値を作り直すので, 前の単位には戻さない
+            changes = []
+        elif spec["op"] == "log" and covers(spec, column):
+            changes.append(None)
+        elif spec["op"] in UNIT_STEPS:
+            values = (spec.get("state") or {}).get("values") or {}
+            changes += [values[column]] if column in values else []
+
+    return changes
+
+
+def undone(dataset: Dataset, name: str, values: torch.Tensor) -> torch.Tensor:
+    """
+    1 つの正解の列の値を, 元の単位に戻す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    name: str
+        正解の列
+    values: torch.Tensor
+        データセットの単位の値 (予測か正解)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        元の単位の値 (単位を変えていなければ, 渡した値のまま)
+    """
+    result = values
+    for change in reversed(unit_changes(dataset, name)):
+        if change is None:
+            result = torch.expm1(result.double())
+        else:
+            result = result.double() * change[1] + change[0]
+
+    return result
+
+
+def restored(dataset: Dataset, values: torch.Tensor) -> torch.Tensor:
+    """
+    予測か正解の値を, 元の単位に戻す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    values: torch.Tensor
+        データセットの単位の値 (正解の列が複数なら, 最後の次元が正解の列)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        元の単位の値 (単位を変えていなければ, 渡した値のまま)
+    """
+    names = list(dataset.targets or [dataset.target])
+    if not any(unit_changes(dataset, name) for name in names):
+        return values
+    if len(names) == 1:
+        result = undone(dataset, names[0], values)
+        return result
+    result = torch.stack([
+        undone(dataset, name, values[..., place]).double()
+        for place, name in enumerate(names)
+    ], dim=-1)
+
+    return result
+
+
+def true_values(dataset: Dataset, split: str) -> torch.Tensor:
+    """
+    分割の正解を, 元の単位で返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    result: torch.Tensor
+        行の順の正解 (正解の列が複数なら, 最後の次元が正解の列)
+    """
+    # 単位を変えていなければ, 学習に使う値のまま
+    names = list(dataset.targets or [dataset.target])
+    if not any(unit_changes(dataset, name) for name in names):
+        return dataset.tensors(split)[1]
+
+    # 表の 64 ビットの値から戻し, 12 桁に丸める. 対数を戻した 12 は
+    # 12.000000000000002 になり, 同じ値の行や誤差が 0 の行を数えられない.
+    # 標準化を戻した 0 に残る跡は, 学習用の値の大きさで決まる
+    columns = []
+    for name in names:
+        values, known = (undone(dataset, name, torch.tensor(
+            dataset.frames[part][name].to_numpy(dtype="float64")
+        )) for part in (split, "train"))
+        if values.numel():
+            top = max(values.abs().max(), known.abs().max() / 1000)
+            top = top.clamp(min=1e-9)
+            digits = 11 - int(torch.floor(torch.log10(top)))
+            values = torch.round(values, decimals=digits)
+        columns.append(values)
+    result = columns[0] if len(names) == 1 else torch.stack(columns, dim=-1)
+
+    return result
 '''
 
 # 回帰と予測: 目的の値を標準化して学び, 元の単位の誤差を記録
@@ -239,9 +385,10 @@ def evaluate_test(
         experiment.logger.info("テスト用の分割が無いので, 評価$no_test")
         return
     model = model.cpu().eval()
-    x, y = dataset.tensors("test")
+    x, _ = dataset.tensors("test")
     with torch.no_grad():
         pred = feed(model, x).squeeze(-1) * scale + center
+    pred, y = restored(dataset, pred), true_values(dataset, "test")
     error = pred - y$test_distance
     value = $test_expression
     experiment.logger.info(f"テスト用の$test_label: {value.item():,.4f}")$reported
@@ -279,7 +426,7 @@ def save_trivial(
     current: Optional[dict] = None
         今のやり方の名前 (name), 表に書く呼び方 (label. 「今のやり方」か
         「今のやり方 (<名前>)」) と分割ごとの値 (splits). 今のやり方と比べる
-        部分が返す (元のデータの行とそろえられない行は欠損). 問題で答えた
+        部分が返す (今のやり方の値が分からない行は欠損). 問題で答えた
         今のやり方の値と並べるなら, 名前 (name), 値 (reported), 指標
         (metric) と指標の画面の名前 (metric_name). 比べないなら, 比べ
         なかったこと (untested. save_untested が書く)
@@ -288,13 +435,21 @@ def save_trivial(
     ----------
     None
     """
-    # 相手の値は学習用の分割だけから決める (同じ値の相手は 1 つにする)
+    # 相手の値は学習用の分割だけから決める (同じ値の相手は 1 つにする).
+    # 対数などに変えた目的変数は, 元の単位に戻して比べる
     split = "test" if "test" in dataset.frames else "valid"
     model = model.cpu().eval()
-    x, y = dataset.tensors(split)
+    x, _ = dataset.tensors(split)
     with torch.no_grad():
         pred = feed(model, x).squeeze(-1) * scale + center
-    save_target_errors(dataset, experiment, split, pred, y, center)
+    pred, y = restored(dataset, pred), true_values(dataset, split)
+    mean = center
+    if any(unit_changes(dataset, name)
+           for name in dataset.targets or [dataset.target]):
+        y_train = true_values(dataset, "train")
+        mean = y_train.mean(dim=0)
+        mean = mean if mean.ndim else mean.item()
+    save_target_errors(dataset, experiment, split, pred, y, mean)
     save_untested(experiment, split, current)$quantity
     error = (pred - y).abs()
     found = (current or {}).get("splits", {}).get(split)
@@ -302,9 +457,9 @@ def save_trivial(
         # 正解の列が複数なら, 相手は学習用の列ごとの平均と, 列ごとに作った
         # 今のやり方で, 行ごとの列の平均の誤差で比べる (評価の表の値は数か
         # 文字なので, 平均は「, 」でつないだ文字)
-        trivial = (center - y).abs().mean(dim=1)
+        trivial = (mean - y).abs().mean(dim=1)
         error = error.mean(dim=1)
-        answer = ", ".join(f"{value:.4g}" for value in center.tolist())
+        answer = ", ".join(f"{value:.4g}" for value in mean.tolist())
         rows = [{
             "rows": int(y.shape[0]),
             "better_rows": int((error < trivial).sum()),
@@ -324,9 +479,9 @@ def save_trivial(
                 "worse_rows": int((error[keep].double() > trivial).sum()),
                 "trivial_answer": None,
                 "trivial_name": current["label"], "trivial_kind": "current",
-            })
+            } | compared_part(current, split, int(keep.sum())))
         rows += regression_metric_rows(dataset, split, pred, y, y_train,
-                                       center, current)
+                                       mean, current)
         save_evaluation(
             experiment, f"trivial_{split}", rows, split,
             description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの絶対誤差"
@@ -338,7 +493,7 @@ def save_trivial(
         return
     known = y_train.double()
     values, counts = torch.unique(known, return_counts=True)
-    rivals = [("平均値", center), ("中央値", float(known.median()))]
+    rivals = [("平均値", mean), ("中央値", float(known.median()))]
     if counts.numel() and int(counts.max()) >= 0.1 * known.numel():
         rivals.append(("最頻値", float(values[counts.argmax()])))
     rows: list = []
@@ -357,7 +512,7 @@ def save_trivial(
             "trivial_kind": "constant",
         })
 
-    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    # 今のやり方は, 値が分かる行だけで数える
     if found is not None and bool(found.notna().any()):
         keep = torch.tensor(found.notna().to_numpy())
         base = torch.tensor(found[found.notna()].to_numpy(dtype="float64"))
@@ -368,7 +523,7 @@ def save_trivial(
             "worse_rows": int((error[keep].double() > trivial).sum()),
             "trivial_answer": None,
             "trivial_name": current["label"], "trivial_kind": "current",
-        })
+        } | compared_part(current, split, int(keep.sum())))
 
     # 問題で答えた今のやり方の誤差 (別のデータで数えた値. テスト用だけ)
     reported = (current or {}).get("reported")
@@ -382,7 +537,7 @@ def save_trivial(
             "trivial_name": current["name"], "trivial_kind": "current",
         })
     rows += regression_metric_rows(dataset, split, pred, y, y_train,
-                                   center, current)
+                                   mean, current)
     label = TRIVIAL_SPLITS[split]
     save_evaluation(
         experiment, f"trivial_{split}", rows, split,
@@ -438,7 +593,8 @@ def save_target_errors(
     trivial = (means - y).abs().mean(dim=0)
     rows = [
         {"column": name, "mae": float(mae[index]),
-         "trivial_mae": float(trivial[index]), "rows": int(y.shape[0])}
+         "trivial_mae": float(trivial[index]), "rows": int(y.shape[0]),
+         "value_unit": "$value_unit"}
         for index, name in enumerate(names)
     ]
     save_evaluation(
@@ -456,6 +612,33 @@ $baseline
 # 比べた行を作る関数 (結果の良し悪しの判定の表に足す. スクリプトの先頭の
 # 定数は training_script が書く)
 METRIC_COMMON = '''
+
+def compared_part(current: dict, split: str, rows: int) -> dict:
+    """
+    今のやり方と比べた行が分割の全ての行でないときに, 評価の表の行に足す
+    列を返す関数
+
+    Parameters
+    ----------
+    current: dict
+        save_trivial の current
+    split: str
+        評価した分割 (test か valid)
+    rows: int
+        比べた行の数
+
+    Returns
+    ----------
+    part: dict
+        分割の行の数 (split_rows) と, 比べない行がどんな行かの文
+        (left_out). 全ての行と比べれば空
+    """
+    total = len(current["splits"][split])
+    left = (current.get("left_out") or {}).get(split)
+    part = {} if rows == total else {"split_rows": total, "left_out": left}
+
+    return part
+
 
 def current_note(rows: list, current: "Optional[dict]") -> str:
     """
@@ -498,7 +681,8 @@ def save_untested(
     current: Optional[dict]
         save_trivial の current. 比べなかったときだけ untested (問題の
         設定で答えた比べる相手の名前 name, 答えると比べられる問い question,
-        理由 reason) を持つ
+        理由 reason. 学習のときに比べられないと分かったなら, 次にすること
+        next も) を持つ
 
     Returns
     ----------
@@ -510,7 +694,8 @@ def save_untested(
     save_evaluation(
         experiment, "current_untested", [untested], split,
         description="今のやり方と比べなかったこと。name は問題の設定で答えた"
-        "比べる相手、question は答えると比べられる問い、reason は理由です。"
+        "比べる相手、question は答えると比べられる問い、reason は理由、next "
+        "は次にすることです。"
     )
 
 
@@ -769,7 +954,7 @@ def position_metric_rows(
             rows.append(metric_row(
                 model_rows[keep], (values - y[keep]).norm(dim=1), column,
                 current["label"], "current"
-            ))
+            ) | compared_part(current, split, int(keep.sum())))
 
     return rows
 
@@ -843,7 +1028,7 @@ def regression_metric_rows(
             rows.append(metric_row(
                 model_rows[keep], row_errors(values - y[keep, index]),
                 column, current["label"], "current"
-            ))
+            ) | compared_part(current, split, int(keep.sum())))
 
     # 問題で答えた今のやり方の値 (別のデータで数えた値. テスト用だけ)
     reported = (current or {}).get("reported")
@@ -953,7 +1138,7 @@ def classification_metric_rows(
             rows.append({**row, "correct": correct})
         return rows
 
-    # accuracy: 最頻値と今のやり方 (そろえられた行だけ)
+    # accuracy: 最頻値と今のやり方 (値が分かる行だけ)
     hits = (pred == y).double()
     answer = int(torch.bincount(y_train).argmax())
     label = classes[answer] if answer < len(classes) else answer
@@ -966,7 +1151,8 @@ def classification_metric_rows(
         base = torch.tensor(found[found.notna()].to_numpy(dtype="int64"))
         row = metric_row(hits[keep], (base == y[keep]).double(), column,
                          current["label"], "current")
-        rows.append({**row, "correct": int(hits[keep].sum())})
+        rows.append({**row, "correct": int(hits[keep].sum()),
+                     **compared_part(current, split, int(keep.sum()))})
 
     # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)
     reported = (current or {}).get("reported")
@@ -2033,6 +2219,13 @@ def bundle_decision(
     return written
 '''
 
+# 手順が目的の列にかかるかを見る関数 (回帰と予測では, REGRESSION_UNIT の後ろに
+# 足す)
+COVERS = POSITIVE_READING[
+    POSITIVE_READING.index("\n\ndef covers("):
+    POSITIVE_READING.index("\n\ndef target_specs(")
+]
+
 # 分類: 当たりのクラスを決められなければ, 実験の出力先を作る前に止める部分
 POSITIVE_CHECK = '''
 
@@ -2141,8 +2334,8 @@ def save_trivial(
         回帰とそろえるための引数 (使わない)
     current: Optional[dict] = None
         今のやり方の名前 (name), 表に書く呼び方 (label) と分割ごとの選んだ
-        クラスの番号 (splits). 今のやり方と比べる部分が返す (元のデータの行とそろえられない行は
-        欠損). 問題で答えた今のやり方の accuracy と並べるなら, 名前 (name) と
+        クラスの番号 (splits). 今のやり方と比べる部分が返す
+        (今のやり方の値が分からない行は欠損). 問題で答えた今のやり方の accuracy と並べるなら, 名前 (name) と
         値 (reported). 比べないなら, 比べなかったこと (untested.
         save_untested が書く)
     added: Optional[list] = None
@@ -2178,7 +2371,7 @@ $column_decision    save_untested(experiment, split, current)
         "trivial_kind": "constant",
     }]
 
-    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    # 今のやり方は, 値が分かる行だけで数える
     found = (current or {}).get("splits", {}).get(split)
     if found is not None and bool(found.notna().any()):
         keep = torch.tensor(found.notna().to_numpy())
@@ -2189,7 +2382,7 @@ $column_decision    save_untested(experiment, split, current)
             "trivial_correct": int((base == y[keep]).sum()),
             "trivial_answer": None,
             "trivial_name": current["label"], "trivial_kind": "current",
-        })
+        } | compared_part(current, split, int(keep.sum())))
 
     # 問題で答えた今のやり方の accuracy (別のデータで数えた値. テスト用だけ)
     reported = (current or {}).get("reported")
@@ -2371,8 +2564,8 @@ def save_decision(
     表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
 
     行動は推論の段階と同じ境目 (THRESHOLD) で決める. 相手は, いつも行動
-    する場合, いつも行動しない場合, 今のやり方 (比べられる場合. 元の
-    データの行とそろえられた行だけで数える), 足した相手 (相手の確率から
+    する場合, いつも行動しない場合, 今のやり方 (比べられる場合. 今の
+    やり方の値が分かる行だけで数える), 足した相手 (相手の確率から
     同じ境目で行動を決める). 損得が数で決まらないか, 2
     クラスで当たりのクラスがクラスに無いか, 行が無ければ書かない
 
@@ -2420,7 +2613,7 @@ def save_decision(
                      "constant"),
     ]
 
-    # 今のやり方は, 元のデータの行とそろえられた行だけで数える
+    # 今のやり方は, 値が分かる行だけで数える
     found = (current or {}).get("splits", {}).get(split)
     if found is not None and bool(found.notna().any()):
         keep = torch.tensor(found.notna().to_numpy())
@@ -2428,7 +2621,7 @@ def save_decision(
         rows.append(decision_row(
             model[keep], decision_losses(base == number, actual[keep]),
             current["label"], better, "current"
-        ))
+        ) | compared_part(current, split, int(keep.sum())))
 
     # 足した相手 (同じ行で数えた出力)
     for name, rival, kind in added or []:
@@ -2554,14 +2747,14 @@ def possible_values(
     Returns
     ----------
     values: np.ndarray
-        (行の数, 99) のありうる実際の値
+        (行の数, 99) のありうる実際の値 (元の単位)
     """
     # 分布: 行ごとに小さい順に並べた分位点の, 1 % から 99 % への直線の補い
     if distribution:
         levels = model.levels
         with torch.no_grad():
-            found = (feed(model.model, x) * scale
-                     + center).double().numpy()
+            found = restored(dataset, feed(model.model, x) * scale
+                             + center).double().numpy()
         found = np.sort(found, axis=1)
         grid = np.arange(1, 100) / 100
         values = np.vstack([
@@ -2571,15 +2764,17 @@ def possible_values(
         return values
 
     # 点の予測: 検証用の分割の先頭の行で測った予測誤差の分位点
-    x_valid, y_valid = dataset.tensors("valid")
-    rows = min(len(y_valid), UNCERTAINTY_ROWS)
+    x_valid, _ = dataset.tensors("valid")
+    rows = min(len(x_valid), UNCERTAINTY_ROWS)
     with torch.no_grad():
-        prediction = (feed(model, x).squeeze(-1) * scale
-                      + center).double()
-        measured = (feed(model, x_valid[:rows]).squeeze(-1) * scale
-                    + center).double()
-    quantiles = residual_quantiles(measured.numpy(),
-                                   y_valid[:rows].double().numpy())
+        prediction = restored(dataset, feed(model, x).squeeze(-1) * scale
+                              + center).double()
+        measured = restored(dataset, feed(model, x_valid[:rows]).squeeze(-1)
+                            * scale + center).double()
+    quantiles = residual_quantiles(
+        measured.numpy(),
+        true_values(dataset, "valid")[:rows].double().numpy()
+    )
     kind = quantiles["kind"]
     values = outcomes(prediction.numpy(), kind,
                       np.asarray(quantiles[kind], dtype=float))
@@ -2699,7 +2894,7 @@ def save_quantity(
     の表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
 
     相手は, 常に学習用の分位点 (置く量の目指す点と同じ水準) を答える場合と,
-    今のやり方 (比べられる場合. 元のデータの行とそろえられた行だけで
+    今のやり方 (比べられる場合. 今のやり方の値が分かる行だけで
     数え, 今ある量より少なければ今ある量). 正解の列が複数か, 行が無ければ
     書かない
 
@@ -2750,7 +2945,7 @@ def save_quantity(
         "lower", "constant"
     ) | {"trivial_answer": answer}]
 
-    # 今のやり方 (元のデータの行とそろえられた行だけで数える)
+    # 今のやり方 (値が分かる行だけで数える)
     found = (current or {}).get("splits", {}).get(split)
     if found is not None and bool(found.notna().any()):
         keep = torch.tensor(found.notna().to_numpy())
@@ -2759,7 +2954,8 @@ def save_quantity(
         rows.append(decision_row(
             losses[keep], quantity_losses(base, y[keep]), current["label"],
             "lower", "current"
-        ) | {"trivial_answer": None})
+        ) | {"trivial_answer": None,
+             **compared_part(current, split, int(keep.sum()))})
     save_evaluation(
         experiment, f"decision_{split}", rows, split,
         description="問題の設定で決めた損得で数えた損の表です。"
@@ -2798,9 +2994,6 @@ def payoff_values(
     """
     分割の行ごとに, 損得を書いた列の値を元のデータの同じ行から読む関数
 
-    元のデータにデータセットの前処理をかけ, 学習に使う列と目的の値が
-    そろう行を同じ行とみなす (今のやり方と比べる部分と同じそろえ方)
-
     Parameters
     ----------
     dataset: Dataset
@@ -2813,19 +3006,21 @@ def payoff_values(
     Returns
     ----------
     values: Optional[pd.DataFrame]
-        分割の行の順の損得の列の値 (欠損になるのは, 数にできない値,
-        そろえられない行, 同じ値の行で損得が違う行). 読めなければ None
+        分割の行の順の損得の列の値 (数にできない値は欠損). 読めなければ
+        None
+
+    Raises
+    ----------
+    NotComparable
+        元のデータとデータセットが合わない場合
     """
-    # そろえられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう.
-    # 表を整える手順があると, まとめた行と足した行の損得が決まらない)
+    # 表を整える手順があると, まとめた行と足した行の損得が決まらない
     reason = None
     if not DATA_FILE.exists():
         reason = f"{DATA_FILE} がありません"
     elif dataset.target != TARGET:
         reason = (f"データセットの目的変数 {dataset.target} が問題の "
                   f"{TARGET} と違います")
-    elif not dataset.features:
-        reason = "学習に使う列が無いので, 元のデータの行とそろえられません"
     elif shape_specs(dataset):
         reason = ("レシピに表を整える手順 (行の集計か記録の無い日の 0 埋め) "
                   "があり, まとめた行と足した行の損得の値が決まりません")
@@ -2833,13 +3028,15 @@ def payoff_values(
         experiment.logger.info(f"損得の列で損の差の表は書きません: {reason}")
         return None
 
-    # 元のデータの損得の列 (数にする) を, 分割の行とそろえる
+    # 元のデータの損得の列 (数にする) から, 分割の行の値を読む
     try:
         data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
         frame = data.frame.reset_index(drop=True)
         payoffs = frame[PAYOFF_COLUMNS].apply(pd.to_numeric, errors="coerce")
-        target = target_values(frame, dataset)
-        values = matched_current(dataset, split, frame, payoffs, target)
+        rows = source_rows(dataset, data, frame)[split]
+        values = payoffs.iloc[rows].reset_index(drop=True)
+    except NotComparable:
+        raise
     except (OSError, KeyError, ValueError, TypeError) as error:
         experiment.logger.info(f"損得の列で損の差の表は書きません: {error}")
         return None
@@ -2893,8 +3090,9 @@ def save_column_decision(
     (ML-Inference の decide_triage, decide_select と realized) で決める.
     数えるのは, 損得の値が元のデータから分かり, 推論の段階が決める行
     (amounts_of で欠けていない行) だけ. 相手は, いつも行動する場合,
-    いつも行動しない場合と, 今のやり方 (比べられる場合. 数えた行のうち元の
-    データの行とそろえられた行だけ)
+    いつも行動しない場合と, 今のやり方 (比べられる場合. 数えた行のうち今の
+    やり方の値が分かる行だけ). 元のデータとデータセットが合わなければ, 判定
+    できない理由だけの 1 行を書く
 
     Parameters
     ----------
@@ -2920,7 +3118,17 @@ def save_column_decision(
     number = positive_number(dataset)
     if number is None or y.shape[0] == 0:
         return
-    found = payoff_values(dataset, experiment, split)
+    try:
+        found = payoff_values(dataset, experiment, split)
+    except NotComparable as error:
+        reason = "".join(error.args)
+        experiment.logger.info(f"損得の列で損の差の表は書きません: {reason}")
+        save_evaluation(
+            experiment, f"decision_{split}",
+            [{"rows": int(y.shape[0]), "reason": reason}], split,
+            description="問題の設定で決めた損得で判定できなかった理由です。"
+        )
+        return
     if found is None:
         return
 
@@ -2957,20 +3165,33 @@ def save_column_decision(
         decision_row(model, payoff_losses(~every, part, decision, actual),
                      never, better, "constant"),
     ]
+    left = (f"損得の列 ({'、'.join(PAYOFF_COLUMNS)}) の値が無いか、使えない"
+            "値の行")
+    if len(part) < len(usable):
+        rows = [{**row, "split_rows": len(usable), "left_out": left}
+                for row in rows]
 
-    # 今のやり方は, 数えた行のうち元のデータの行とそろえられた行だけで数える
+    # 今のやり方は, 数えた行のうち値が分かる行だけで数える
     base = (current or {}).get("splits", {}).get(split)
     if base is not None:
         base = base[usable].reset_index(drop=True)
         keep = base.notna().to_numpy()
         if keep.any():
             chosen = base[keep].to_numpy(dtype="int64") == number
-            rows.append(decision_row(
-                model[torch.from_numpy(keep)],
+            row = decision_row(
+                model[torch.tensor(keep)],
                 payoff_losses(chosen, part[keep].reset_index(drop=True),
                               decision, actual[keep]),
                 current["label"], better, "current"
-            ))
+            )
+            if len(part) == len(usable):
+                row |= compared_part(current, split, int(keep.sum()))
+            elif keep.all():
+                row |= {"split_rows": len(usable), "left_out": left}
+            else:
+                row |= {"split_rows": len(usable), "left_out":
+                        f"{left}と、{current['left_out'][split]}"}
+            rows.append(row)
     where = f"損得の値が分かる{TRIVIAL_SPLITS[split]}の"
     for row in rows:
         row["where"] = where
@@ -4975,26 +5196,32 @@ def training_script(
     payoffs = (payoff_columns(inference["decision"]) if task ==
                "classification" and data_file is not None and kind is None
                else None)
-    reads = bool(compare) or payoffs is not None
+    reads = "compare_baseline" in compare or payoffs is not None
 
     # 頭 (分類と, 比べるときと損得の列を読むときだけ pandas と元のデータの
     # 読み込み. 量の損の差の表は numpy と ML-Inference の量の決め方, 損得の列の
     # 損の差の表は ML-Inference の行動と損得の決め方)
+    standard = ["from copy import deepcopy", "from importlib import metadata"
+                ] if based else []
+    if reads:
+        standard += ["from dataclasses import replace",
+                     "from io import StringIO"]
     head = Template(HEAD).substitute(
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),
         decision=literal(inference["decision"]),
         conclusion=literal(inference["conclusion"]),
-        pandas=("\nimport numpy as np" if (reads and task ==
-                "classification") or quantity is not None else "")
+        pandas=("\nimport numpy as np" if reads or quantity is not None
+                else "")
         + ("\nimport pandas as pd" if reads or task == "classification"
            else ""),
         quantity_imports=QUANTITY_IMPORTS if quantity is not None else (
             PAYOFF_IMPORTS if payoffs is not None else ""
         ),
-        eda_names="(\n    STEP_NAMES, STEPS, Dataset, load_data, load_dataset,"
-        " model_inputs\n)" if task == "classification" else (
-            "STEPS, Dataset, load_data, load_dataset, model_inputs" if reads
+        eda_names="(\n    STEP_NAMES, STEPS, Data, Dataset, load_data, "
+        "load_dataset,\n    model_inputs, prepare\n)" if reads else (
+            "(\n    STEP_NAMES, STEPS, Dataset, load_data, load_dataset,"
+            " model_inputs\n)" if task == "classification"
             else "Dataset, load_dataset, model_inputs"
         ),
         # 結果の良し悪しの判定の表をいつも書くための save_evaluation
@@ -5006,8 +5233,9 @@ def training_script(
             "(\n    build_model, load_spec, pretrained_info, validate\n)"
             if based else "build_model, validate"
         ),
-        metadata_import=("from copy import deepcopy\n"
-                         "from importlib import metadata\n") if based else "",
+        standard_imports="".join(
+            f"{line}\n" for line in sorted(standard, key=str.split)
+        ),
     )
 
     # タスクごとの step と評価 (回帰と予測で出力の形が分布なら, 分位点を
@@ -5058,13 +5286,14 @@ def training_script(
             ]
         # 英字の名前 (MAE など) だけ, 前に空白を入れる
         metric_label = label if key == metric else "二乗誤差"
-        body = Template(step).substitute(
+        body = REGRESSION_UNIT + COVERS + Template(step).substitute(
             key=key, expression=expression,
             distance=position_lines(problem, metric, " " * 8),
             test_distance=position_lines(problem, metric, " " * 4),
             metric_label=spaced_name(metric_label),
             test_expression=test_expression,
             test_label=spaced_name(label), baseline=baseline, reported=call,
+            value_unit=ORIGINAL_UNIT,
             no_test=no_test, quantity=Template(QUANTITY_CALL).substitute(
                 distribution=literal(distribution)
             ) if quantity is not None else ""
@@ -5647,7 +5876,7 @@ def project_readme(
         compare = (
             "今のやり方との比べを, 検証用とテスト用の評価の表 "
             f"(`evaluations/{EVALUATION_PREFIX}valid.json` と "
-            f"`{EVALUATION_PREFIX}test.json`. 元のデータの同じ行が分かる行"
+            f"`{EVALUATION_PREFIX}test.json`. 今のやり方の値が分かる行"
             "だけで求める) に書く"
         )
     elif kind is not None and reported_value(problem) is not None:

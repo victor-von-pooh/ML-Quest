@@ -95,7 +95,7 @@ def week_problem(root: Path) -> dict:
 
 def script_rows(
     problem: dict, project: Path, recipe: dict, load: dict
-) -> tuple[Any, Any, Any]:
+) -> tuple[Any, Any]:
     """
     学習のスクリプトとデータセットを書き出し, 学習せずに読む関数
 
@@ -112,9 +112,8 @@ def script_rows(
 
     Returns
     ----------
-    found: tuple[Any, Any, Any]
-        train.py のモジュール, データセット, 学習のスクリプトが読む元の
-        データの表
+    found: tuple[Any, Any]
+        train.py のモジュールと, データセット
     """
     eda = pytest.importorskip("ml_eda")
     make_project(problem, project, accept_errors=True)
@@ -123,9 +122,7 @@ def script_rows(
     folder = project / "outputs" / "dataset"
     eda.export_dataset(data, recipe, folder)
     module = load_script(project, f"lead_{project.name}")
-    frame = module.load_data(module.DATA_FILE, loader=module.LOADER,
-                             **module.OPTIONS).frame
-    found = (module, eda.load_dataset(folder), frame.reset_index(drop=True))
+    found = (module, eda.load_dataset(folder))
 
     return found
 
@@ -172,7 +169,7 @@ def test_future_class_rows(tmp_path: Path, case: str) -> None:
                      "columns": ["inquiries"], "how": "count"}, keep],
     }
     recipe["steps"] = [*first.get(case, []), lead, *recipe["steps"]]
-    module, dataset, frame = script_rows(
+    module, dataset = script_rows(
         problem, tmp_path / "project", recipe, start["load"]
     )
 
@@ -187,24 +184,22 @@ def test_future_class_rows(tmp_path: Path, case: str) -> None:
         step for step in dataset.recipe["steps"] if step["op"] == "standardize"
     )["state"]["values"]["monthly_fee"]
     names = module.class_names(dataset.info["classes"])
-    frame, shaped = module.shaped_frame(dataset, frame)
-    target = module.target_values(frame, dataset)
-    current = module.current_values(frame, dataset)
+    shaped = bool(module.shape_specs(dataset))
+    experiment = fake_experiment(tmp_path / "run")
+    current, left_out = module.current_rows(dataset, experiment)
     assert f"今のやり方には、{shift} 期先の行の「called」の値を" in (
         module.ahead_note(dataset)
     )
-    experiment = fake_experiment(tmp_path / "run")
     for split, table in dataset.frames.items():
         fees = (table["monthly_fee"] * sd + mean).round().astype(int)
         wanted = later.loc[fees]
         labels = [names[int(value)] for value in dataset.tensors(split)[1]]
         assert labels == wanted["churned"].tolist()
-        found = module.matched_current(dataset, split, frame, current, target,
-                                       shaped)
-        assert found.notna().all()
-        assert [names[int(value)] for value in found] == (
-            wanted["called"].tolist()
-        )
+        if split != "train":
+            assert left_out[split] is None
+            assert [names[int(value)] for value in current[split]] == (
+                wanted["called"].tolist()
+            )
 
         # 損得の列は, 推論で渡す行 (予測する行) の値. 表を整えると読まない
         payoffs = module.payoff_values(dataset, experiment, split)
@@ -253,15 +248,14 @@ def test_horizon_from_dataset(tmp_path: Path, current: dict) -> None:
     recipe["steps"].append({"op": "one_hot", "columns": ["store", "item"]})
     next(step for step in recipe["steps"]
          if step["op"] == "lead")["horizon"] = 3
-    module, dataset, frame = script_rows(
+    module, dataset = script_rows(
         problem, tmp_path / "project", recipe, start["load"]
     )
+    found, _ = module.current_rows(dataset, fake_experiment(tmp_path / "run"))
     for split in ("valid", "test"):
-        found = module.matched_current(
-            dataset, split, frame, module.current_values(frame, dataset),
-            module.target_values(frame, dataset)
+        assert found[split].tolist() == (
+            dataset.frames[split]["sales"].tolist()
         )
-        assert found.tolist() == dataset.frames[split]["sales"].tolist()
 
     # 読んだ行を言うのは, 列で書いたときだけ. 期先はデータセットの値
     note = module.ahead_note(dataset)

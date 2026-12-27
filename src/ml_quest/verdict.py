@@ -166,10 +166,11 @@ DECISION_EVALUATIONS: tuple[tuple[str, str], ...] = (
 SPLIT_LABELS = {"test": "テスト用", "valid": "検証用"}
 
 # 今のやり方と比べなかったことを書く評価の名前 (学習のスクリプトが, 判定の表
-# と同じ分割で書く. 1 行で, 列は name, question, reason). 判定の文に, 何と
-# 比べたかと, 問題の設定で答えた比べる相手とは比べていないことを足すため.
-# 足さないと, 常に中央値を返すモデルに勝っただけで, ユーザーは自分が書いた
-# 相手 (前の日と同じ, など) に勝ったと誤解する
+# と同じ分割で書く. 1 行で, 列は name, question, reason と, 学習のときに
+# 比べられないと分かったときの next). 判定の文に, 何と比べたかと, 問題の設定で
+# 答えた比べる相手とは比べていないことを足すため. 足さないと, 常に中央値を
+# 返すモデルに勝っただけで, ユーザーは自分が書いた相手 (前の日と同じ, など)
+# に勝ったと誤解する
 UNTESTED_EVALUATION = "current_untested"
 
 # 今のやり方と比べなかったときに判定の文に足す文 (順に, 何と比べたか,
@@ -184,6 +185,36 @@ UNTESTED_QUESTION = (
     "{rival}とも比べるには、「{question}」に答えて学習し直してください。"
 )
 UNTESTED_RIVALS = ("その相手", "データの上の決まりで書いた相手")
+
+# 学習のときに今のやり方と比べられないと分かり, 問題の設定で比べる相手の名前を
+# 答えていないときに, 理由の前に足す文
+UNTESTED_CURRENT = "今のやり方とは比べていません。"
+
+# 今のやり方の値があるのに比べられず, 残りの相手を上回っていても黄にした
+# ときに, 最後に足す訳 (「損が小さくなります」と見出しが食い違って見えるため)
+UNTESTED_UNCLEAR = "比べるまでは、今のやり方より良いとは言えません。"
+
+# 比べた行が評価の行の全部でないときに, 判定の文に足す文. 損得を数えた行
+# (損得の列の値が無い行があるとき) と, 今のやり方と比べた行の, 行の数と,
+# どんな行を除いたか. 言わないと, 結論だけを読む人が, 全ての行で比べたと思う
+# ため. 比べた行の数が判定の文にあれば, 除いた行の文だけを足す
+PARTIAL_COUNTED = (
+    "損得は、{split}の {total:,} {unit}のうち、{rows} {unit}で数えました。",
+    "数えていない {rest} {unit}は、{left}です。",
+)
+PARTIAL_CURRENT = (
+    "今のやり方とは、{split}の {total:,} {unit}のうち、{rows} {unit}で"
+    "比べました。",
+    "今のやり方と比べていない {rest} {unit}は、{left}です。",
+)
+
+# 除いた行がどんな行かを書いていない表 (行番号でそろえる前の学習の
+# スクリプトが書いた表) で, 今のやり方と比べた行が少ないときの, 除いた行の文
+PARTIAL_BEFORE = (
+    "今のやり方と比べていない {rest} {unit}は、今のやり方の値が無いか、元の"
+    "データのどの行かを決められなかった行です。学習のプロジェクトを書き出し"
+    "直してから学習し直すと、どの行かを行番号で決めて比べます。"
+)
 
 # 今のやり方と比べなかったときの判定ごとの見出し (「比べる相手」のままだと,
 # 問題の設定で答えた比べる相手に勝ったと読めるため. 色は TITLES と同じ)
@@ -1348,8 +1379,123 @@ def trivial_verdict(
             judged, chosen, compared, untested is None, constant
         )
     verdict = with_untested(judged, by_name, split, compared, titles)
+    verdict = with_partial(verdict, decided, split)
 
     return verdict
+
+
+def with_partial(
+    verdict: Verdict, rows: list[dict[str, Any]], split: str
+) -> Verdict:
+    """
+    比べた行が評価の行の全部でないときに, 何行のうち何行で比べたかと, どんな
+    行を除いたかを判定の文に足す関数
+
+    Parameters
+    ----------
+    verdict: Verdict
+        判定
+    rows: list[dict[str, Any]]
+        判定で比べた行 (全ての行で比べていなければ, split_rows に分割の行の
+        数, left_out に除いた行がどんな行かの句を持つ. どちらも無い表では,
+        常に同じ値を返す相手の行の数より少ない今のやり方の行を探す)
+    split: str
+        判定に使った分割
+
+    Returns
+    ----------
+    added: Verdict
+        PARTIAL_COUNTED と PARTIAL_CURRENT (除いた行の書いていない表では
+        PARTIAL_BEFORE) を足した判定. 全ての行で比べたか, 判定できなければ
+        そのまま
+    """
+    if verdict.level == "unknown" or not verdict.text:
+        return verdict
+
+    # 損得の列の値が無い行は, どの相手とも数えていない. 今のやり方の値だけが
+    # 無い行は, 今のやり方と比べた文で言う
+    counted, current = [], []
+    whole = max((count_of(row, "rows") or 0 for row in rows
+                 if isinstance(row, dict) and is_constant_row(row)),
+                default=0)
+    for row in rows:
+        part = partial_of(row, whole)
+        if part is not None:
+            (counted if is_constant_row(row) else current).append(part)
+    unit = next((text_of(row, "unit") for row in rows
+                 if text_of(row, "unit")), ROW_UNIT)
+    note = ""
+    for (line, rest_line), parts in ((PARTIAL_COUNTED, counted),
+                                     (PARTIAL_CURRENT, current)):
+        if not parts or (parts is current and set(parts) <= set(counted)):
+            continue
+        # 正解の列ごとに行の数が違えば, 少ない列から多い列まで
+        _, total, left = min(parts)
+        numbers = sorted({count for count, _, _ in parts})
+        shown = count_range(numbers)
+        if f"比べられた {shown} {unit}" not in verdict.text:
+            note += line.format(split=SPLIT_LABELS.get(split, split),
+                                total=total, unit=unit, rows=shown)
+        rest = count_range(sorted(total - number for number in numbers))
+        note += (rest_line if left else PARTIAL_BEFORE).format(
+            rest=rest, unit=unit, left=left
+        )
+    added = replace(verdict, text=with_note(verdict.text, note))
+
+    return added
+
+
+def count_range(numbers: list[int]) -> str:
+    """
+    行の数を, 文に出す形にする関数
+
+    Parameters
+    ----------
+    numbers: list[int]
+        小さい順の行の数 (1 つ以上)
+
+    Returns
+    ----------
+    text: str
+        桁区切りの数. 2 つ以上なら「<最も小さい数>〜<最も大きい数>」
+    """
+    text = "〜".join(f"{number:,}" for number in dict.fromkeys(
+        (numbers[0], numbers[-1])
+    ))
+
+    return text
+
+
+def partial_of(
+    row: dict[str, Any], whole: int
+) -> Optional[tuple[int, int, str]]:
+    """
+    評価の 1 行から, 分割の行の一部だけで比べたときの行の数を返す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行
+    whole: int
+        同じ表の, 常に同じ値を返す相手と比べた行の数 (無ければ 0)
+
+    Returns
+    ----------
+    part: Optional[tuple[int, int, str]]
+        比べた行の数, 分割の行の数, 除いた行がどんな行かの句 (書いていない
+        今のやり方の行は空). 全ての行で比べたか, 形が違えば None
+    """
+    if not isinstance(row, dict):
+        return None
+    rows, total = count_of(row, "rows"), count_of(row, "split_rows")
+    left = text_of(row, "left_out")
+    if total is None and left is None and row.get("trivial_kind") == "current":
+        total, left = whole, ""
+    if rows is None or total is None or left is None or rows >= total:
+        return None
+    part = (rows, total, left)
+
+    return part
 
 
 def named_rivals(
@@ -1587,13 +1733,21 @@ def with_untested(
     ----------
     added: Verdict
         文に untested_note を足し, 見出しが TITLES のままなら titles の
-        見出しにした判定. 評価が無いか, 判定できなければそのまま
+        見出しにした判定. 今のやり方の値があるのに学習のときに比べられ
+        なかったなら (次にすること next がある), 残りの相手を上回っていても
+        黄にし, 訳 (UNTESTED_UNCLEAR) を足す. 評価が無いか, 判定できなければ
+        そのまま
     """
-    note = untested_note(by_name.get(UNTESTED_EVALUATION), split, compared)
+    evaluation = by_name.get(UNTESTED_EVALUATION)
+    note = untested_note(evaluation, split, compared)
     added = verdict
     if note and verdict.level != "unknown" and verdict.text:
         added = replace(verdict, text=with_note(verdict.text, note))
-        if added.title == TITLES[added.level]:
+        if added.level == "good" and text_of(evaluation.rows[0], "next"):
+            text = with_note(verdict.text, note + UNTESTED_UNCLEAR)
+            added = replace(added, level="unclear", title=TITLES["unclear"],
+                            text=text, chance=None, p_value=None)
+        elif added.title == TITLES[added.level]:
             added = replace(added, title=titles[added.level])
 
     return added
@@ -1642,6 +1796,7 @@ def decision_of(
             DECISION_UNTESTED_TITLES, DECISION_UNTESTED_RIVAL
         )
         verdict = with_untested(judged, by_name, split, compared, titles)
+        verdict = with_partial(verdict, evaluation.rows, split)
     verdict = replace(
         verdict, metric_verdict=metric,
         columns=metric.columns if metric is not None else ()
@@ -1672,7 +1827,9 @@ def untested_note(
     note: Optional[str]
         何と比べたかの文. 問題の設定で答えた比べる相手の名前 (name) があれば,
         その相手とは比べていないことの文. 答えると比べられる問い
-        (question) があれば, その問いに答えてから学習し直すことの文.
+        (question) があれば, その問いに答えてから学習し直すことの文. 学習の
+        ときに比べられないと分かり, 次にすること (next) があれば, 理由
+        (reason) とその文.
         評価が無いか, 分割か形が合わなければ None
     """
     # 1 行の表で, 判定と同じ分割のものだけを使う
@@ -1684,9 +1841,9 @@ def untested_note(
     ):
         return None
     row = evaluation.rows[0]
-    name, question = (
-        value.strip() if isinstance(value, str) else ""
-        for value in (row.get("name"), row.get("question"))
+    name, question, reason, advice = (
+        text_of(row, key) or ""
+        for key in ("name", "question", "reason", "next")
     )
 
     # 何と比べたか, 答えた相手とは比べていないこと, 答えると比べる問い
@@ -1697,6 +1854,8 @@ def untested_note(
         note += UNTESTED_QUESTION.format(
             question=question, rival=UNTESTED_RIVALS[0 if name else 1]
         )
+    if advice:
+        note += f"{'' if name else UNTESTED_CURRENT}{reason}{advice}"
 
     return note
 

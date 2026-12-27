@@ -7,7 +7,7 @@ ML-Inference の検索の推論パッケージが持つ評価 (推論の段階�
 持つ
 """
 
-from typing import Optional
+from typing import Any, Optional
 
 from ml_quest.names import METRIC_NAMES
 
@@ -109,6 +109,8 @@ EVALUATION_COLUMN_NAMES = {
     },
     "trivial": {
         "rows": "比べた行の数",
+        "split_rows": "分割の行の数",
+        "left_out": "比べない行",
         "correct": "モデルが当てた数",
         "accuracy": METRIC_NAMES["accuracy"],
         "trivial_correct": "比べる相手が当てた数",
@@ -144,6 +146,8 @@ EVALUATION_COLUMN_NAMES = {
         "better": "損得の向き",
         "unit": "数え方",
         "where": "数えた所",
+        "split_rows": "分割の行の数",
+        "left_out": "数えない行",
         "reason": "判定できない理由",
     },
     "outcomes": {
@@ -159,11 +163,13 @@ EVALUATION_COLUMN_NAMES = {
         "mae": "平均のずれ",
         "trivial_mae": "平均を答えた場合のずれ",
         "rows": "行の数",
+        "value_unit": "値の単位",
     },
     "current_untested": {
         "name": "問題の設定で答えた比べる相手",
         "question": "答えると比べられる問い",
         "reason": "比べなかった理由",
+        "next": "次にすること",
     },
     "anomaly_scores": {
         "quantile": "分位",
@@ -233,6 +239,7 @@ EVALUATION_COLUMN_NAMES = {
     "baseline": {
         "rows": "今のやり方と比べた行の数",
         "split_rows": "分割の行の数",
+        "left_out": "比べない行",
         **compared_names(*METRIC_NAMES),
     },
     "ranking": {
@@ -302,6 +309,16 @@ EVALUATION_COLUMN_NAMES = {
     },
 }
 
+# 列ごとのずれの表 (target_errors_<分割>) の value_unit の列の値. 目的変数を
+# 対数, 標準化, 最小最大で変えたデータセットでも, 元の単位に戻して数えたこと
+# の目印. 同じ実験の判定の表, 損の差の表, テスト用の MAE の記録も同じ単位に
+# なる. 学習の途中の曲線と検証用の MAE は, 目印があってもデータセットの単位
+ORIGINAL_UNIT = "元の単位"
+
+# value_unit の列が無い表の値の単位. データセットを書き出したときの単位のまま
+# なので, 目的変数を対数などで変えていれば, ORIGINAL_UNIT の値とは比べられない
+EXPORTED_UNIT = "書き出したときの単位"
+
 # 名前がデータで決まる列の, 評価の種類ごとの, 名前の始まりと画面の名前
 # ({name} に始まりの後ろの名前を入れる. ML-Inference の件ごとの表と同じ
 # 列の名前). 列の名前 1 つからは evaluation_column_name で引く
@@ -327,6 +344,30 @@ ITEM_COLUMN_NAMES = {
         "rows": "数えた件の数",
     },
 }
+
+
+def target_error_unit(rows: list[dict[str, Any]]) -> str:
+    """
+    列ごとのずれの表 (target_errors_<分割>) から, 回帰と予測の実験の値を
+    どの単位で数えたかを返す関数
+
+    前の実験と単位の違う値を並べないように, 実験を並べる画面が使う
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        表の行
+
+    Returns
+    ----------
+    unit: str
+        value_unit の列の値 (今の雛形は ORIGINAL_UNIT). 列が無い表は
+        EXPORTED_UNIT
+    """
+    unit = next((row["value_unit"] for row in rows if row.get("value_unit")),
+                EXPORTED_UNIT)
+
+    return unit
 
 
 def evaluation_column_name(kind: str, column: str) -> Optional[str]:

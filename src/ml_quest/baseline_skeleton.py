@@ -25,24 +25,42 @@ DEFAULT_NAME = "今のやり方"
 # 部分 BASELINE と, 損得を列の名前で書いた問題の損の差の表が使う)
 ALIGN = '''
 
-# プロジェクトにコピーした元のデータと読み方, 目的の列と時刻の列. 元の
-# データの行は, 前処理した学習に使う列と目的の値でデータセットの行とそろえる
+# プロジェクトにコピーした元のデータと読み方, 目的の列. データセットの行が
+# 元のデータの何行目かは, 書き出したときと同じ手順をかけ直して求める
 DATA_FILE = PROJECT_DIR / $data_file
 LOADER = $loader
 OPTIONS = $options
 TARGET = $target
-TIME_COLUMN = $time_column
-
-# まとめて予測する正解の列 (データセットの targets. 1 つなら空)
-TARGETS = $targets
-
-# 前処理した値を同じ行とみなす桁 (小数の誤差の除外)
-DIGITS = 6
 
 # 表を整える手順 (ML-EDA の行の集計と記録の無い日の 0 埋め. レシピの先頭
 # にだけ置ける. 行の数が変わる)
 SHAPE_STEPS = ("aggregate_rows", "fill_dates")
-$target_code
+
+# かけ直した値とデータセットの値で, 同じとみなす違い (列の最も大きい値に対する
+# 割合). 書き出した機械と学習する機械が違うと, 平均などの最後の桁が変わるため
+ROUNDING = 1e-9
+
+# 元のデータの行とそろえる分割の画面の名前. 正解の無い行の分割 (unlabeled) は
+# 比べに使わないので, 入れない
+SPLIT_WORDS = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
+
+# 元のデータとデータセットが合わないときに, 次にすること
+REWRITE = ("学習のプロジェクトとデータセットの両方を書き出し直してから、"
+           "学習し直してください。")
+
+# 元のデータが同じでも合わないときの訳と, 次にすること. 同じ手順でも, 分割の
+# 分け方や列の並びは, 使うライブラリのバージョンで変わることがある
+OTHER_VERSION = ("データを変えていなければ、書き出したときと今とで、pandas か "
+                 "ML-EDA のバージョンが違うためです。")
+SAME_VERSION = ("pandas と ML-EDA は、書き出すときと学習するときで同じ"
+                "バージョンにしてください。")
+
+
+class NotComparable(ValueError):
+    """
+    元のデータの行と比べられないことのエラー (理由の文と, 次にすることの文)
+    """
+
 
 def shape_specs(dataset: Dataset) -> list[dict]:
     """
@@ -66,6 +84,163 @@ def shape_specs(dataset: Dataset) -> list[dict]:
         specs.append(spec)
 
     return specs
+
+
+def same_values(made: pd.Series, saved: pd.Series) -> bool:
+    """
+    かけ直した列とデータセットの列が, 全ての行で同じ値かを返す関数
+
+    Parameters
+    ----------
+    made: pd.Series
+        かけ直した列
+    saved: pd.Series
+        データセットの列 (行の数は同じ)
+
+    Returns
+    ----------
+    same: bool
+        同じか (欠損どうしは同じ. 小数のある列だけ, ROUNDING までの違いを
+        同じとみなす)
+    """
+    if all(pd.api.types.is_numeric_dtype(column) for column in (made, saved)):
+        left = made.to_numpy(dtype="float64", na_value=np.nan)
+        right = saved.to_numpy(dtype="float64", na_value=np.nan)
+        sizes = np.abs(right[np.isfinite(right)])
+        limit = 0.0
+        if (sizes % 1 != 0).any():
+            limit = ROUNDING * float(sizes.max())
+        with np.errstate(invalid="ignore"):
+            close = (left == right) | (np.abs(left - right) <= limit)
+        close |= np.isnan(left) & np.isnan(right)
+        return bool(close.all())
+
+    # 日時と文字は, 欠損の場所と値がそのまま同じこと
+    known = made.notna().to_numpy()
+    if (known != saved.notna().to_numpy()).any():
+        return False
+    left, right = made[known], saved[known]
+    if not all(pd.api.types.is_datetime64_any_dtype(column)
+               for column in (left, right)):
+        left, right = left.astype(str), right.astype(str)
+    same = bool((left.to_numpy() == right.to_numpy()).all())
+
+    return same
+
+
+def table_gap(made: dict, dataset: Dataset) -> Optional[str]:
+    """
+    かけ直した分割ごとの表と, データセットの表の違いを探す関数
+
+    Parameters
+    ----------
+    made: dict
+        かけ直した分割ごとの表
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    gap: Optional[str]
+        SPLIT_WORDS の分割で最初に見つけた違い (全て同じなら None)
+    """
+    if any((split in made) != (split in dataset.frames)
+           for split in SPLIT_WORDS):
+        return "分割の分け方が違います"
+    for split, word in SPLIT_WORDS.items():
+        if split not in made:
+            continue
+        table, saved = made[split], dataset.frames[split]
+        if list(table.columns) != list(saved.columns):
+            return f"{word}の列の並びが違います"
+        if len(table) != len(saved):
+            return (f"{word}の行が、作り直すと {len(table):,} 行、データ"
+                    f"セットでは {len(saved):,} 行です")
+
+        # csv で書き出したデータセットは, 同じように 1 度書いて読んだ値と
+        # 比べる (日時が文字になるなど, 読んだ値の型が変わるため)
+        if dataset.info["splits"][split]["file"].endswith(".csv"):
+            table = pd.read_csv(StringIO(table.to_csv(index=False)))
+        for name in saved.columns:
+            if not same_values(table[name], saved[name]):
+                return f"{word}の列「{name}」の値が違います"
+
+    return None
+
+
+def source_rows(
+    dataset: Dataset, data: Data, frame: pd.DataFrame
+) -> dict[str, list[int]]:
+    """
+    分割の行ごとに, 元のデータの何行目かを返す関数
+
+    書き出したときと同じ手順を元のデータにかけ直し, できた表がデータセットと
+    全て同じことを確かめてから, かけ直しで分かる行の番号を使う. 値の近い行を
+    探すことはしない (同じ値の行がいくつもあると, どの行かを決められない)
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    data: Data
+        読み込んだ元のデータ
+    frame: pd.DataFrame
+        元のデータの表 (表を整える手順があれば, かけた後の表)
+
+    Returns
+    ----------
+    places: dict[str, list[int]]
+        分割の名前から, 分割の行の順の, frame の行の位置
+
+    Raises
+    ----------
+    NotComparable
+        同じ手順をかけられないか, できた表がデータセットと違う場合
+    """
+    # 表を整える手順は frame にかけてあるので, 残りの手順だけをかける
+    steps = dataset.recipe["steps"][len(shape_specs(dataset)):]
+    try:
+        made = prepare(replace(data, frame=frame),
+                       {**dataset.recipe, "steps": steps})
+        gap = table_gap(made.frames, dataset)
+    except (KeyError, TypeError, ValueError) as error:
+        gap = f"同じ手順をかけられません: {error}"
+    if gap is not None:
+        raise NotComparable(
+            f"元のデータ ({DATA_FILE.name}) から作り直した表が、データセットと"
+            f"合いません ({gap})。データセットを書き出した後に、元のデータが"
+            f"変わったためと思われます。{OTHER_VERSION}",
+            f"{REWRITE}{SAME_VERSION}"
+        )
+
+    return made.positions
+'''
+
+# 今のやり方の値を作り, 検証用とテスト用で学習したモデルと比べる部分 (元の
+# データの行をそろえる部分 ALIGN の後ろに置く)
+BASELINE = '''
+
+# 比べる相手 (今のやり方). 問題の設定の今のやり方 (action.current) を,
+# プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
+# モデルと同じ行で比べる
+BASELINE_NAME = $name
+BASELINE_LABEL = $label
+CURRENT = $current
+SERIES_BY = $series_by
+INTERVAL_SECONDS = $interval
+
+# 1〜N 期先の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列
+# ごとに作る
+RANGE = $range
+
+# 時刻の列と, まとめて予測する正解の列 (データセットの targets. 1 つなら
+# 空)
+TIME_COLUMN = $time_column
+TARGETS = $targets
+
+# 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
+# 列にも広げる)
+BETTER = $better
 
 
 def name_list(value: object) -> list[str]:
@@ -180,6 +355,32 @@ def lead_params(dataset: Dataset) -> Optional[dict]:
     return params
 
 
+def step_rows(rows: pd.DataFrame, spec: dict) -> pd.DataFrame:
+    """
+    レシピの 1 つの手順を, 学習のときの当てはめのままかける関数
+
+    Parameters
+    ----------
+    rows: pd.DataFrame
+        手前の手順までかけた表
+    spec: dict
+        レシピの手順
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        かけた表 (行の名前は rows のまま)
+    """
+    state = spec.get("state") or {}
+    params = {key: value for key, value in spec.items()
+              if key not in ("op", "state")}
+    if "columns" in state:
+        params["columns"] = state["columns"]
+    result = STEPS[spec["op"]].apply(rows, params, state)
+
+    return result
+
+
 def lead_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
     """
     正解を先へずらす手順の手前まで, 元のデータに学習のときと同じ手順をかける
@@ -207,159 +408,72 @@ def lead_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
     for spec in dataset.recipe["steps"]:
         if spec["op"] == "lead":
             break
-        if spec["op"] in SHAPE_STEPS:
-            continue
-        state = spec.get("state") or {}
-        params = {key: value for key, value in spec.items()
-                  if key not in ("op", "state")}
-        if "columns" in state:
-            params["columns"] = state["columns"]
-        rows = STEPS[spec["op"]].apply(rows, params, state)
+        if spec["op"] not in SHAPE_STEPS:
+            rows = step_rows(rows, spec)
 
     return rows
 
 
-def led_values(
-    rows: pd.DataFrame, values: pd.Series, lead: dict
-) -> pd.Series:
+def answer_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
     """
-    元のデータの行ごとに, 正解と同じ期先の行の値を引く関数
+    元のデータの行ごとに, 正解の値を読む行の位置を返す関数
 
-    Parameters
-    ----------
-    rows: pd.DataFrame
-        学習のときに先へずらした行の表 (lead_rows)
-    values: pd.Series
-        元のデータの行ごとの値
-    lead: dict
-        正解を先へずらす手順の引数 (lead_params)
-
-    Returns
-    ----------
-    led: pd.Series
-        行ごとの先の値 (values の行の順. 先の行が無い行と, 学習のときに
-        落とした行は欠損)
-    """
-    work = rows.assign(__value__=values.reindex(rows.index))
-    params = {**lead, "column": "__value__", "mode": "point"}
-    shifted = STEPS["lead"].apply(work, params, {})
-    led = pd.to_numeric(shifted["__value__"], errors="coerce")
-    led = led.reindex(values.index)
-
-    return led
-
-
-def row_keys(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """
-    行を見分ける値 (数にして丸めた値) の表を作る関数
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        表
-    columns: list[str]
-        使う列
-
-    Returns
-    ----------
-    keys: pd.DataFrame
-        数にして DIGITS 桁に丸めた表 (日時は数, 数にできない値は欠損)
-    """
-    # 列ごとに数にしてから丸め
-    keys = frame[columns].apply(pd.to_numeric, errors="coerce")
-    keys = keys.astype("float64").round(DIGITS)
-
-    return keys
-
-
-def matched_current(
-    dataset: Dataset, split: str, frame: pd.DataFrame,
-    current: pd.Series, target: pd.Series, shaped: bool = False
-) -> pd.Series:
-    """
-    分割の行ごとに, 元のデータの同じ行の今のやり方の値を引く関数
-
-    元のデータにデータセットの前処理をかけ, 学習に使う列と目的の値が
-    そろう行を同じ行とみなす
+    先の値を当てるデータセットでは, 学習のときと同じ手順で先へずらした行.
+    当てなければその行自身
 
     Parameters
     ----------
     dataset: Dataset
         ML-EDA のデータセット
-    split: str
-        分割の名前
     frame: pd.DataFrame
         元のデータ (表を整える手順があれば, shaped_frame で整えた表)
-    current: pd.Series | pd.DataFrame
-        元のデータの行ごとの今のやり方の値 (正解の列が複数なら列ごと)
-    target: pd.Series | pd.DataFrame
-        元のデータの行ごとの目的の値 (分類はクラスの番号. 正解の列が
-        複数なら列ごと)
-    shaped: bool = False
-        frame が整えた表か (整えた表に表を整える手順をかけ直すと,
-        個数の集計などが数え直しになる)
 
     Returns
     ----------
-    found: pd.Series | pd.DataFrame
-        分割の行の順の今のやり方の値 (見つからない行と, 同じ値の行で
-        今のやり方が違う行は欠損. 正解の列が複数なら列ごと)
+    answers: pd.DataFrame
+        正解の列ごとの, 行の位置 (先の行が無い行と, 学習のときに落とした
+        行は欠損)
     """
-    # 元のデータの前処理した値 (データセットに時刻の列が残っていれば時刻も)
-    # と, 同じ値の行で 1 つに決まる今のやり方
-    names = TARGETS or [TARGET]
-    targets = target.to_frame(TARGET) if target.ndim == 1 else target
-    columns = [*dataset.features, *names]
-    raw = (dataset.transform(frame, shaped=True) if shaped
-           else dataset.transform(frame))
-    for name in names:
-        raw[name] = targets[name].to_numpy()
-    if TIME_COLUMN in dataset.frames[split] and TIME_COLUMN in frame:
-        columns.append(TIME_COLUMN)
-        raw[TIME_COLUMN] = pd.to_datetime(frame[TIME_COLUMN]).to_numpy()
-    raw = row_keys(raw, columns)
-    values = (current.to_frame("__current__") if current.ndim == 1
-              else current.add_prefix("__current__"))
-    picked = list(values.columns)
-    for name in picked:
-        raw[name] = values[name].to_numpy()
-    grouped = raw.dropna().groupby(columns)[picked]
-    single = grouped.nunique().max(axis=1) == 1
-    table = grouped.first()[single].reset_index()
+    names, lead = TARGETS or [TARGET], lead_params(dataset)
+    if lead is None:
+        answers = pd.DataFrame({name: frame.index for name in names},
+                               index=frame.index)
+        return answers
 
-    # 分割の行の順に引く (left の merge は左の並びのまま)
-    rows = dataset.frames[split].copy()
-    if TIME_COLUMN in columns:
-        rows[TIME_COLUMN] = pd.to_datetime(rows[TIME_COLUMN])
-    rows = row_keys(rows, columns)
-    found = rows.merge(table, on=columns, how="left")[picked]
-    if current.ndim == 1:
-        return found["__current__"]
-    found.columns = list(current.columns)
+    # 正解の代わりに, 行の位置を先へずらす. 1〜N 期先の全ては, k 番目の
+    # 列が k 期先
+    rows = lead_rows(dataset, frame)
+    rows = rows.assign(__row__=rows.index)
+    answers = {}
+    for shift, name in enumerate(names, start=1):
+        params = {**lead, "column": "__row__", "mode": "point",
+                  "horizon": shift if RANGE else lead["horizon"]}
+        answers[name] = STEPS["lead"].apply(rows, params, {})["__row__"]
+    answers = pd.DataFrame(answers).reindex(frame.index)
+
+    return answers
+
+
+def values_at(values: pd.Series, rows: pd.Series) -> pd.Series:
+    """
+    行ごとに, 決めた位置の行の値を引く関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        元のデータの行ごとの値
+    rows: pd.Series
+        行ごとの, 値を読む行の位置 (answer_rows の列)
+
+    Returns
+    ----------
+    found: pd.Series
+        引いた値 (位置が欠損の行は欠損)
+    """
+    found = values.reindex(rows)
+    found.index = rows.index
 
     return found
-'''
-
-# 今のやり方の値を作り, 検証用とテスト用で学習したモデルと比べる部分 (元の
-# データの行をそろえる部分 ALIGN の後ろに置く)
-BASELINE = '''
-
-# 比べる相手 (今のやり方). 問題の設定の今のやり方 (action.current) を,
-# プロジェクトにコピーした元のデータの上で作り, 検証用とテスト用で学習した
-# モデルと同じ行で比べる
-BASELINE_NAME = $name
-BASELINE_LABEL = $label
-CURRENT = $current
-SERIES_BY = $series_by
-INTERVAL_SECONDS = $interval
-
-# 1〜N 期先の全てを当てるか (k 番目の列が k 期先). 今のやり方は正解の列
-# ごとに作る
-RANGE = $range
-
-# 評価の表の列ごとの指標の向き (ML-Found が同じ指標の _baseline と _diff の
-# 列にも広げる)
-BETTER = $better
 $values
 
 def mixed_current(dataset: Dataset, frame: pd.DataFrame) -> Optional[str]:
@@ -379,8 +493,8 @@ def mixed_current(dataset: Dataset, frame: pd.DataFrame) -> Optional[str]:
 
     Returns
     ----------
-    reason: Optional[str]
-        比べない理由 (比べられれば None)
+    column: Optional[str]
+        値が違う今のやり方の列 (比べられれば None)
     """
     # 列で書いた今のやり方が, まとめる列にも集計する列にも無い集計だけ
     column = CURRENT.get("column") if CURRENT["type"] == "column" else None
@@ -396,12 +510,7 @@ def mixed_current(dataset: Dataset, frame: pd.DataFrame) -> Optional[str]:
         keys["__current__"] = frame[column].to_numpy()
         kinds = keys.groupby(by, dropna=False)["__current__"].nunique()
         if bool((kinds > 1).any()):
-            reason = (
-                f"今のやり方の列 {column} が, 行の集計で集計する列に入って"
-                "おらず, まとめる行の中で値が違います (集計する列に足すと"
-                "比べます)"
-            )
-            return reason
+            return column
 
     return None
 
@@ -483,6 +592,26 @@ def blanked(frame: pd.DataFrame, added: Optional[pd.Series]) -> pd.DataFrame:
     return result
 
 
+def ahead_span(lead: dict) -> str:
+    """
+    何期先を当てるかの言い方を返す関数
+
+    Parameters
+    ----------
+    lead: dict
+        正解を先へずらす手順の引数 (lead_params)
+
+    Returns
+    ----------
+    span: str
+        3 か, 1〜N 期先の全てなら 1〜3 の形
+    """
+    ahead = int(lead["horizon"])
+    span = f"1〜{ahead}" if RANGE and ahead > 1 else f"{ahead}"
+
+    return span
+
+
 def ahead_note(dataset: Dataset) -> str:
     """
     先の値を当てるときに, 列で書いた今のやり方をどの行から読んだかの文を
@@ -502,19 +631,168 @@ def ahead_note(dataset: Dataset) -> str:
     lead = lead_params(dataset)
     if lead is None or CURRENT["type"] != "column":
         return ""
-    ahead = int(lead["horizon"])
-    span = f"1〜{ahead}" if RANGE and ahead > 1 else f"{ahead}"
-    note = (f"今のやり方には、{span} 期先の行の「{CURRENT['column']}」の"
-            "値を使いました。予測の時点より後に決めた値なら、今のやり方の"
-            "ほうが新しい情報を使っているので、今のやり方に有利な比べです。")
+    note = (f"今のやり方には、{ahead_span(lead)} 期先の行の"
+            f"「{CURRENT['column']}」の値を使いました。予測の時点より後に"
+            "決めた値なら、今のやり方のほうが新しい情報を使っているので、"
+            "今のやり方に有利な比べです。")
 
     return note
+
+
+def left_out_text(
+    dataset: Dataset, known: pd.Series, added: Optional[pd.Series]
+) -> Optional[str]:
+    """
+    今のやり方と比べない行が, どんな行かの文を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    known: pd.Series
+        分割の行ごとの, 今のやり方の値が分かるか
+    added: Optional[pd.Series]
+        分割の行ごとの, 正解が 0 埋めで足した日の行か (無ければ None)
+
+    Returns
+    ----------
+    text: Optional[str]
+        「〜行」で終わる名詞の句 (全ての行と比べれば None). 訳が 2 つあれば
+        行の数も書く
+    """
+    # 0 埋めで足した日の行と, ほかの行 (今のやり方の書き方で訳が決まる)
+    filled = 0 if added is None else int((~known & added).sum())
+    rest = int((~known).sum()) - filled
+    lead = lead_params(dataset)
+    if CURRENT["type"] == "column":
+        ahead = f"{ahead_span(lead)} 期先の" if lead is not None else ""
+        reason = f"{ahead}「{CURRENT['column']}」の列{UNREAD}行"
+    elif CURRENT["type"] == "lag":
+        reason = f"{CURRENT['periods']} 期前の値が無い行"
+    else:
+        reason = f"直前の {CURRENT['periods']} 期の平均を求められない行"
+    counts = [(count, words) for count, words in (
+        (rest, reason), (filled, "記録が無く、0 で埋めて足した日の行")
+    ) if count]
+    text = "と、".join(
+        words if len(counts) == 1 else f"{words} ({count:,} 行)"
+        for count, words in counts
+    ) or None
+
+    return text
+
+
+def check_dataset(dataset: Dataset) -> None:
+    """
+    今のやり方と比べられるデータセットかを確かめる関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    NotComparable
+        元のデータが無いか, 目的変数が問題の設定と違う場合
+    """
+    # 正解の列が 1 つのデータセットの targets は空かその列だけ
+    if not DATA_FILE.exists():
+        raise NotComparable(
+            f"学習のプロジェクトに元のデータ ({DATA_FILE.name}) がありません。",
+            "学習のプロジェクトを書き出し直してから、学習し直してください。"
+        )
+    found, wanted = list(dataset.targets or [dataset.target]), TARGETS
+    if found != (wanted or [TARGET]):
+        raise NotComparable(
+            f"データセットの目的変数 ({'、'.join(map(str, found))}) が、問題"
+            f"の設定の目的変数 ({'、'.join(wanted or [TARGET])}) と違います。",
+            "目的変数を同じ列にしてデータセットを書き出し直してから、学習し"
+            "直してください。"
+        )
+
+
+def current_rows(dataset: Dataset, experiment: Experiment) -> tuple:
+    """
+    検証用とテスト用の分割の行ごとに, 今のやり方の値を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    experiment: Experiment
+        実験 (train.log に書く)
+
+    Returns
+    ----------
+    found: tuple[dict, dict]
+        分割の名前から, 分割の行の順の今のやり方の値 (分からない行は欠損.
+        正解の列が複数なら列ごと) と, 比べない行がどんな行かの文
+        (left_out_text)
+
+    Raises
+    ----------
+    NotComparable
+        元のデータの行と比べられない場合
+    """
+    # 表を整える手順があれば, 整えた表の行で今のやり方の値を作る. 列で
+    # 書いた今のやり方が集計されず, まとめる行の中で値が違えば比べない
+    check_dataset(dataset)
+    data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
+    source = data.frame.reset_index(drop=True)
+    column = mixed_current(dataset, source)
+    if column is not None:
+        raise NotComparable(
+            f"今のやり方の列「{column}」が、行の集計で集計する列に入っておらず"
+            "、まとめる行の中で値が違います。",
+            f"集計する列に「{column}」を足してデータセットを書き出し直してから"
+            "、学習し直してください。"
+        )
+    frame, shaped = shaped_frame(dataset, source)
+    places = source_rows(dataset, data, frame)
+
+    # 正解を読む行の値がデータセットの正解と同じことを確かめてから, 今の
+    # やり方の値を作る. 0 埋めで足した行は今のやり方が分からないので外す
+    answers = answer_rows(dataset, frame)
+    parts = {split: places[split] for split in ("valid", "test")
+             if split in dataset.frames}
+    check_truth(dataset, frame, answers, parts)
+    added = filled_rows(dataset, source, frame) if shaped else None
+    if added is not None:
+        experiment.logger.info(
+            f"記録の無い日の 0 埋めで足した {int(added.sum())} 行は, "
+            f"今のやり方の列 {CURRENT['column']} が 0 で埋める列に無く"
+            ", 値が分からないので比べません"
+        )
+    values = current_values(blanked(frame, added), dataset, answers)
+    if added is not None:
+        added = pd.concat([
+            values_at(added.astype(float), answers[name]) == 1
+            for name in answers
+        ], axis=1).any(axis=1)
+
+    # 分割の行の順に並べる
+    splits, left_out = {}, {}
+    for split, rows in parts.items():
+        part = values.iloc[rows].reset_index(drop=True)
+        left_out[split] = left_out_text(
+            dataset, part.notna().all(axis=1),
+            None if added is None else added.iloc[rows].reset_index(drop=True)
+        )
+        splits[split] = part if TARGETS else part[TARGET]
+    found = (splits, left_out)
+
+    return found
 
 
 def compare_baseline(
     model: nn.Module, dataset: Dataset, experiment: Experiment,
     center: float, scale: float
-) -> Optional[dict]:
+) -> dict:
     """
     検証用とテスト用で学習したモデルと今のやり方を同じ行で比べ, 評価の表
     (evaluations/baseline_<分割>.json) に書く関数
@@ -534,100 +812,102 @@ def compare_baseline(
 
     Returns
     ----------
-    current: Optional[dict]
-        今のやり方の名前 (name), 判定の表に書く呼び方 (label) と, 分割
+    current: dict
+        今のやり方の名前 (name), 判定の表に書く呼び方 (label), 分割
         ごとの行の順の今のやり方の値 (splits. 結果の良し悪しの判定の表にも
-        並べる), 評価の表の説明に足す文 (note). 比べなければ None
+        並べる), 比べない行がどんな行かの文 (left_out) と, 評価の表の説明に
+        足す文 (note). 比べなければ, 比べなかったこと (untested) だけ
     """
-    # 比べられる形か (学習に使う列が無いと, 目的の値で行を選んでしまう.
-    # 正解の列が 1 つのデータセットの targets は空かその列だけ)
-    targets = list(dataset.targets or [])
-    targets = targets if len(targets) > 1 else []
-    reason = None
-    if not DATA_FILE.exists():
-        reason = f"{DATA_FILE} がありません"
-    elif dataset.target != (TARGETS or [TARGET])[0]:
-        reason = (f"データセットの目的変数 {dataset.target} が問題の "
-                  f"{(TARGETS or [TARGET])[0]} と違います")
-    elif targets != TARGETS:
-        reason = (f"データセットの正解の列 {dataset.targets} が問題の "
-                  f"{TARGETS} と違います")
-    elif not dataset.features:
-        reason = "学習に使う列が無いので, 元のデータの行とそろえられません"
-    if reason:
-        experiment.logger.info(f"今のやり方とは比べません: {reason}")
-        return None
-
-    # 元のデータと, 行ごとの今のやり方と目的の値, 分割ごとの行のそろえ
-    # (作れなければ通知だけ. 学習と推論パッケージは済んでいる)
+    # 分割ごとの今のやり方の値 (作れなければ, 理由と次にすることを判定の
+    # 文に出す. 学習と推論パッケージは済んでいるので止めない)
     try:
-        # 表を整える手順があれば, 整えた表の行で今のやり方と目的の値を作る.
-        # 列で書いた今のやり方が集計されず, まとめる行の中で値が違えば
-        # 比べない. 0 埋めで足した行は今のやり方が分からないので外す
-        data = load_data(DATA_FILE, loader=LOADER, **OPTIONS)
-        source = data.frame.reset_index(drop=True)
-        mixed = mixed_current(dataset, source)
-        if mixed is not None:
-            raise ValueError(mixed)
-        frame, shaped = shaped_frame(dataset, source)
-        added = filled_rows(dataset, source, frame) if shaped else None
-        if added is not None:
-            experiment.logger.info(
-                f"記録の無い日の 0 埋めで足した {int(added.sum())} 行は, "
-                f"今のやり方の列 {CURRENT['column']} が 0 で埋める列に無く"
-                ", 値が分からないので比べません"
-            )
-        current = current_values(blanked(frame, added), dataset)
-        target = target_values(frame, dataset)
-        found_rows = {
-            split: matched_current(
-                dataset, split, frame, current, target, shaped
-            )
-            for split in ("valid", "test") if split in dataset.frames
-        }
+        splits, left_out = current_rows(dataset, experiment)
+    except NotComparable as error:
+        current = untested(experiment, *error.args)
+        return current
     except (OSError, KeyError, ValueError, TypeError) as error:
-        experiment.logger.info(f"今のやり方とは比べません: {error}")
-        return None
+        current = untested(
+            experiment, f"今のやり方の値を読めませんでした ({error})。", REWRITE
+        )
+        return current
 
     # 分割ごとに, 今のやり方の分かる行だけで比べる
+    current = {"name": BASELINE_NAME, "label": BASELINE_LABEL,
+               "splits": splits, "left_out": left_out,
+               "note": ahead_note(dataset)}
     model = model.cpu().eval()
-    for split, found in found_rows.items():
+    for split, found in splits.items():
         # 正解の列が複数なら, 全ての列の今のやり方が分かる行
         known = found.notna() if found.ndim == 1 else found.notna().all(1)
         keep = torch.tensor(known.to_numpy())
         if not bool(keep.any()):
-            experiment.logger.info(
-                f"{split}: 今のやり方と比べられる行がありません (元のデータ"
-                "とデータセットの行がそろわないか, 今のやり方の値が欠損している)"
+            reason = (f"{SPLIT_WORDS[split]}の分割に、今のやり方の値が分かる"
+                      f"行がありません。どの行も、{left_out[split]}です。")
+            missing = untested(
+                experiment, reason, "今のやり方の書き方か、元のデータの値を"
+                "見直してから、学習し直してください。"
             )
+            # 判定に使う分割 (テスト用があればテスト用) なら, 判定の文にも
+            if split == "test" or "test" not in splits:
+                current.update(missing)
             continue
-        x, y = dataset.tensors(split)
         with torch.no_grad():
-            output = model(x[keep])
+            output = model(dataset.tensors(split)[0][keep])
         base = torch.tensor(found[known].to_numpy(dtype="float64"))
         row = {"rows": int(keep.sum()), "split_rows": len(found),
-               **scores(output, y[keep], base, center, scale)}
+               "left_out": left_out[split],
+               **scores(dataset, split, keep, output, base, center,
+                        scale)}
+        rest = (f"残りは、{left_out[split]}です。" if left_out[split] else "")
         save_evaluation(
             experiment, f"$prefix{split}", row, split=split,
             baseline=BASELINE_NAME, better=BETTER,
             description=(
                 f"{BASELINE_LABEL} との比較 (書き方 {CURRENT})。"
-                f"元のデータの同じ行が分かる {row['rows']} 行 ({len(found)} "
-                f"行のうち) で求めた。{ahead_note(dataset)}"
+                f"今のやり方の値が分かる {row['rows']} 行 ({len(found)} "
+                f"行のうち) で求めた。{rest}{current['note']}"
             )
         )
         experiment.logger.info(f"{split} の今のやり方との比較: {row}")
-    current = {"name": BASELINE_NAME, "label": BASELINE_LABEL,
-               "splits": found_rows, "note": ahead_note(dataset)}
 
-    return current'''
+    return current
+
+
+def untested(experiment: Experiment, reason: str, advice: str) -> dict:
+    """
+    今のやり方と比べなかったことを train.log に書き, 判定の文に足す形で返す
+    関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験 (train.log に書く)
+    reason: str
+        比べない理由
+    advice: str
+        次にすること
+
+    Returns
+    ----------
+    found: dict
+        untested (save_untested が評価の表に書く)
+    """
+    experiment.logger.info(f"今のやり方とは比べません: {reason}{advice}")
+    found = {"untested": {"name": BASELINE_NAME, "question": "",
+                          "reason": reason, "next": advice}}
+
+    return found'''
 
 # 回帰と予測: 今のやり方の値は目的の値と同じ単位
 REGRESSION_VALUES = '''
 
+# 今のやり方の列から値を読めない行の言い方
+UNREAD = "に数が入っていない"
+
+
 def current_values(
-    frame: pd.DataFrame, dataset: Dataset
-) -> pd.Series | pd.DataFrame:
+    frame: pd.DataFrame, dataset: Dataset, answers: pd.DataFrame
+) -> pd.DataFrame:
     """
     元のデータの行ごとに, 今のやり方の値を作る関数
 
@@ -637,72 +917,58 @@ def current_values(
         元のデータ
     dataset: Dataset
         ML-EDA のデータセット (正解を先へずらす手順を読む)
+    answers: pd.DataFrame
+        行ごとの, 正解を読む行の位置 (answer_rows)
 
     Returns
     ----------
-    values: pd.Series | pd.DataFrame
-        今のやり方の値 (前の期の値が無い行は欠損. 正解の列が複数なら
-        TARGETS の列ごと)
+    values: pd.DataFrame
+        正解の列ごとの今のやり方の値 (前の期の値が無い行は欠損)
     """
-    # 正解の列が 1 つならその値. 1〜N 期先の全ては k 番目の列を k 期先と
-    # して, まとめて予測する列はそれぞれの列で作る
-    lead = lead_params(dataset)
-    rows = frame if lead is None else lead_rows(dataset, frame)
-    if not TARGETS:
-        values = column_current(frame, TARGET, lead, rows)
-        return values
-    if RANGE:
-        values = pd.DataFrame({
-            name: column_current(
-                frame, TARGET, {**lead, "horizon": shift}, rows
-            ) for shift, name in enumerate(TARGETS, start=1)
-        })
-        return values
-    values = pd.DataFrame({name: column_current(frame, name, lead, rows)
-                           for name in TARGETS})
+    # 列は, 正解と同じ行の値. 過去の値は, 1〜N 期先の全てなら k 番目の
+    # 列を k 期先とし, まとめて予測する列はそれぞれの列で作る
+    lead, values = lead_params(dataset), {}
+    for shift, name in enumerate(answers, start=1):
+        if CURRENT["type"] == "column":
+            column = pd.to_numeric(frame[CURRENT["column"]], errors="coerce")
+            values[name] = values_at(column, answers[name])
+            continue
+        horizon = 0 if lead is None else int(lead["horizon"])
+        values[name] = past_values(
+            frame, TARGET if RANGE else name, shift if RANGE else horizon
+        )
+    values = pd.DataFrame(values)
 
     return values
 
 
-def column_current(
-    frame: pd.DataFrame, target: str, lead: Optional[dict],
-    rows: pd.DataFrame
+def past_values(
+    frame: pd.DataFrame, target: str, horizon: int
 ) -> pd.Series:
     """
-    元のデータの行ごとに, 1 つの正解の列の今のやり方の値を作る関数
+    元のデータの行ごとに, k 期前の値か直前の k 期の平均を求める関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         元のデータ
     target: str
-        今のやり方の値を作る目的の列 (k 期前と平均で使う)
-    lead: Optional[dict]
-        正解を先へずらす手順の引数 (horizon はその列の何期先. 無ければ
-        None)
-    rows: pd.DataFrame
-        学習のときに先へずらした行の表 (lead_rows)
+        目的の列
+    horizon: int
+        何期先を当てるか (その行の値を当てるなら 0)
 
     Returns
     ----------
     values: pd.Series
         今のやり方の値 (前の期の値が無い行は欠損)
     """
-    # 列はそのまま. k 期前と平均は ML-EDA の過去の値の手順を時刻でずらす
-    # 扱い (休みで日が飛んでも暦の k 期前. 系列ごと)
-    # 何期先の値を当てる場合 (lead), 行 t の答えは horizon 期先の時刻の
-    # 値. 列は答えの時刻の行の値を引く. k 期前は, 答えの時刻の k 期前が
-    # 決める時点 t より後なら, 決める時点の値をそのまま答える (k 期前が
-    # まだ分からないため. k が horizon 以下なら t の値). 平均は決める時点
-    # で求めた値
-    if CURRENT["type"] == "column":
-        values = pd.to_numeric(frame[CURRENT["column"]], errors="coerce")
-        if lead:
-            values = led_values(rows, values, lead)
-        return values
+    # ML-EDA の過去の値の手順を時刻でずらす扱い (休みで日が飛んでも暦の
+    # k 期前. 系列ごと). k 期前は, 答えの時刻の k 期前が決める時点より後
+    # なら, 決める時点の値をそのまま答える (k 期前がまだ分からないため).
+    # 平均は決める時点で求めた値
     k = int(CURRENT["periods"])
-    if lead and CURRENT["type"] == "lag":
-        k = k - int(lead["horizon"])
+    if CURRENT["type"] == "lag" and horizon:
+        k -= horizon
         if k <= 0:
             values = pd.to_numeric(frame[target], errors="coerce")
             return values
@@ -720,56 +986,125 @@ def column_current(
     return values
 
 
-def target_values(
-    frame: pd.DataFrame, dataset: Dataset
-) -> pd.Series | pd.DataFrame:
+def lossy_steps(
+    dataset: Dataset, frame: pd.DataFrame, name: str
+) -> list[str]:
     """
-    元のデータの行ごとの目的の値を返す関数
+    目的変数の値を, 元に戻せない値に変えた手順の名前を返す関数
+
+    行を絞る手順や型の変換のように, 目的変数にかかっていても値の変わらない
+    手順は, 外しても比べられるようにならないので入れない
 
     Parameters
     ----------
-    frame: pd.DataFrame
-        元のデータ
     dataset: Dataset
-        ML-EDA のデータセット (正解を先へずらす手順を読む)
+        ML-EDA のデータセット
+    frame: pd.DataFrame
+        元のデータ (表を整える手順があれば, shaped_frame で整えた表)
+    name: str
+        正解の列
 
     Returns
     ----------
-    values: pd.Series | pd.DataFrame
-        目的の値 (数でない値は欠損. 正解の列が複数なら TARGETS の列ごと)
+    names: list[str]
+        手順の画面の名前 (かけた順)
     """
-    # 数の値 (何期先の値を当てる場合は, その期先の時刻の行の値. 1〜N 期先
-    # の全ては k 番目の列が k 期先)
-    names = [TARGET] if RANGE else TARGETS or [TARGET]
-    values = frame[names].apply(pd.to_numeric, errors="coerce")
-    lead = lead_params(dataset)
-    if lead is not None:
-        rows = lead_rows(dataset, frame)
-        values = pd.DataFrame({
-            name: led_values(rows, values[TARGET], {**lead, "horizon": shift})
-            for shift, name in enumerate(TARGETS, start=1)
-        } if RANGE else {
-            name: led_values(rows, values[name], lead) for name in names
-        })
-    if not TARGETS:
-        return values[TARGET]
+    # 1〜N 期先の全ての正解の列は, 先へずらす手順までは元の目的の列
+    column = TARGET if RANGE else name
+    rows, names = frame[frame[column].notna()], []
+    for spec in dataset.recipe["steps"]:
+        if spec["op"] in SHAPE_STEPS:
+            continue
+        if spec["op"] == "lead":
+            # レシピの手順は, ずらす列の名前を持たない
+            rows = step_rows(rows, {**spec, "column": column})
+            column = name
+            continue
+        before, rows = rows, step_rows(rows, spec)
+        if spec["op"] not in UNIT_STEPS and covers(spec, column):
+            old, new = (
+                pd.to_numeric(part[column], errors="coerce").reindex(
+                    rows.index
+                ).astype("float64") for part in (before, rows)
+            )
+            if not old.equals(new):
+                names.append(STEP_NAMES.get(spec["op"], spec["op"]))
 
-    return values
+    return names
+
+
+def check_truth(
+    dataset: Dataset, frame: pd.DataFrame, answers: pd.DataFrame,
+    places: dict[str, list[int]]
+) -> None:
+    """
+    元の単位に戻したデータセットの正解が, 元のデータの値と同じことを
+    確かめる関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    frame: pd.DataFrame
+        元のデータ
+    answers: pd.DataFrame
+        行ごとの, 正解を読む行の位置 (answer_rows)
+    places: dict[str, list[int]]
+        分割の行ごとの, 元のデータの行の位置
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    NotComparable
+        違う値がある場合 (外れ値を切り詰めたなど, 元の値に戻せない手順が
+        目的変数にかかっている)
+    """
+    for name in answers:
+        source = TARGET if RANGE else name
+        numbers = pd.to_numeric(frame[source], errors="coerce")
+        raw = values_at(numbers, answers[name])
+
+        # 許す違いは列全体の大きさから決める. 分割の正解だけから決めると,
+        # 全て 0 の分割で, 標準化を戻したときの丸めの違いも許せない
+        sizes = numbers.astype("float64").abs()
+        limit = ROUNDING * sizes[np.isfinite(sizes)].max()
+        for split, rows in places.items():
+            saved = torch.tensor(
+                dataset.frames[split][name].to_numpy(dtype="float64")
+            )
+            saved = undone(dataset, name, saved)
+            wanted = torch.tensor(raw.iloc[rows].to_numpy(dtype="float64"))
+            if bool(((saved - wanted).abs() <= limit).all()):
+                continue
+            steps = "、".join(lossy_steps(dataset, frame, name))
+            raise NotComparable(
+                f"目的変数「{source}」の値が元のデータと違い、元に戻せません"
+                f"{f' (値を変えた手順: {steps})' if steps else ''}。",
+                "データの分析の段階で、目的変数の値を変える手順を外して"
+                "データセットを書き出し直してから、学習し直してください。"
+            )
 
 
 def scores(
-    output: torch.Tensor, y: torch.Tensor, current: torch.Tensor,
-    center: float, scale: float
+    dataset: Dataset, split: str, keep: torch.Tensor, output: torch.Tensor,
+    current: torch.Tensor, center: float, scale: float
 ) -> dict:
     """
     モデルと今のやり方の ${label} と, その差を求める関数
 
     Parameters
     ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    keep: torch.Tensor
+        分割の行ごとの, 比べる行か
     output: torch.Tensor
-        モデルの出力 (標準化した値)
-    y: torch.Tensor
-        目的の値
+        比べる行の, モデルの出力 (標準化した値)
     current: torch.Tensor
         今のやり方の値
     center: float
@@ -784,8 +1119,8 @@ def scores(
         今のやり方. 負ならモデルが良い)
     """
     # 元の単位に戻した誤差
-    pred = output.squeeze(-1).double() * scale + center
-    y = y.double()
+    pred = restored(dataset, output.squeeze(-1).double() * scale + center)
+    y = true_values(dataset, split)[keep].double()
     error = pred - y
     model_value = $expression.item()
     error = current - y
@@ -796,9 +1131,55 @@ def scores(
     return result
 '''
 
-# 分類: 元のデータの目的の値をクラスの番号にする部分 (元のデータの行を
-# そろえる部分 ALIGN に入れる. 前処理は POSITIVE_READING の関数でかける)
-CLASSIFICATION_TARGET = '''
+# 分類: 今のやり方は当たりのクラスに回したか (行動したか) の列
+CLASSIFICATION_VALUES = '''
+
+# 今のやり方の列から値を読めない行の言い方 (書き方は acted が読む言葉)
+UNREAD = ("が、行動したかを読み取れる書き方 (yes と no、はいといいえ、済と未、"
+          "1 と 0 のどれか) でない")
+
+
+def check_truth(
+    dataset: Dataset, frame: pd.DataFrame, answers: pd.DataFrame,
+    places: dict[str, list[int]]
+) -> None:
+    """
+    先の値を当てるときに, 正解を読む行の値がデータセットの正解と同じことを
+    確かめる関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    frame: pd.DataFrame
+        元のデータ
+    answers: pd.DataFrame
+        行ごとの, 正解を読む行の位置 (answer_rows)
+    places: dict[str, list[int]]
+        分割の行ごとの, 元のデータの行の位置
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    NotComparable
+        違う値がある場合
+    """
+    # 先へずらさなければ, 正解を読むのは分割の行と同じ行
+    lead = lead_params(dataset)
+    if lead is None:
+        return
+    raw = values_at(target_values(frame, dataset), answers[TARGET])
+    for split, rows in places.items():
+        saved = dataset.frames[split][TARGET].to_numpy(dtype="float64")
+        if (raw.iloc[rows].to_numpy() != saved).any():
+            raise NotComparable(
+                f"{ahead_span(lead)} 期先の行の「{TARGET}」の値が、データ"
+                "セットの正解と違います。", REWRITE
+            )
+
 
 def target_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     """
@@ -824,16 +1205,8 @@ def target_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     values = pd.Series(class_names(labels.tolist()), index=labels.index)
     values = values.map(index).reindex(frame.index).astype("float64")
 
-    # 正解を先へずらしたデータセットなら, その期先の行の値
-    lead = lead_params(dataset)
-    if lead is not None:
-        values = led_values(lead_rows(dataset, frame), values, lead)
-
     return values
-'''
 
-# 分類: 今のやり方は当たりのクラスに回したか (行動したか) の列
-CLASSIFICATION_VALUES = '''
 
 def acted(column: pd.Series) -> pd.Series:
     """
@@ -864,7 +1237,9 @@ def acted(column: pd.Series) -> pd.Series:
     return flags
 
 
-def current_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
+def current_values(
+    frame: pd.DataFrame, dataset: Dataset, answers: pd.DataFrame
+) -> pd.DataFrame:
     """
     元のデータの行ごとに, 今のやり方が選んだクラスの番号を作る関数
 
@@ -874,24 +1249,30 @@ def current_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
         元のデータ
     dataset: Dataset
         ML-EDA のデータセット (クラスの名前)
+    answers: pd.DataFrame
+        行ごとの, 正解を読む行の位置 (answer_rows)
 
     Returns
     ----------
-    values: pd.Series
-        行動した行は当たりのクラス, しなかった行はもう 1 つのクラスの番号
-        (読めない行は欠損. 先の値を当てるなら, その期先の行の値)
+    values: pd.DataFrame
+        目的の列の名前の 1 列. 行動した行は当たりのクラス, しなかった行は
+        もう 1 つのクラスの番号 (読めない行は欠損. 先の値を当てるなら,
+        その期先の行の値)
 
     Raises
     ----------
-    ValueError
+    NotComparable
         2 クラスでない場合
     """
     # 2 クラスで, 当たりのクラスがあること
     hit = positive_number(dataset)
     if hit is None:
-        raise ValueError(
-            f"当たりのクラス {POSITIVE_CLASS} のある 2 クラスの分類だけ比べ"
-            f"ます (クラス: {class_names(dataset.info['classes'])})"
+        names = "、".join(class_names(dataset.info["classes"]))
+        raise NotComparable(
+            f"行動が要るクラス ({POSITIVE_CLASS}) と、ほかの 1 つのクラスだけ"
+            f"に分かれるデータセットではありません (クラス: {names})。",
+            "2 つのクラスになるようにデータセットを書き出し直してから、学習"
+            "し直してください。"
         )
 
     # 行動したかから, 選んだクラス
@@ -901,28 +1282,28 @@ def current_values(frame: pd.DataFrame, dataset: Dataset) -> pd.Series:
     values = pd.Series(float(1 - hit), index=frame.index).where(
         ~chosen, float(hit)
     ).where(known)
-
-    # 正解を先へずらしたデータセットなら, 正解の行 (その期先の行) の値
-    lead = lead_params(dataset)
-    if lead is not None:
-        values = led_values(lead_rows(dataset, frame), values, lead)
+    values = pd.DataFrame({TARGET: values_at(values, answers[TARGET])})
 
     return values
 
 
 def scores(
-    output: torch.Tensor, y: torch.Tensor, current: torch.Tensor,
-    center: float, scale: float
+    dataset: Dataset, split: str, keep: torch.Tensor, output: torch.Tensor,
+    current: torch.Tensor, center: float, scale: float
 ) -> dict:
     """
     モデルと今のやり方の accuracy と, その差を求める関数
 
     Parameters
     ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    keep: torch.Tensor
+        分割の行ごとの, 比べる行か
     output: torch.Tensor
-        モデルの出力 (softmax を付けない値)
-    y: torch.Tensor
-        クラスの番号
+        比べる行の, モデルの出力 (softmax を付けない値)
     current: torch.Tensor
         今のやり方が選んだクラスの番号
     center: float
@@ -937,6 +1318,7 @@ def scores(
         (モデル - 今のやり方. 正ならモデルが良い)
     """
     # accuracy
+    y = dataset.tensors(split)[1][keep]
     model_value = (output.argmax(dim=1) == y).float().mean().item()
     base_value = (current.long() == y).float().mean().item()
     result = {"accuracy": model_value, "accuracy_baseline": base_value,
@@ -1286,6 +1668,8 @@ def baseline_code(
                            and not data.get("targets")),
         values=values, prefix=EVALUATION_PREFIX,
         better=python_value({metric: metric_better(metric)}),
+        time_column=literal(data["time_column"]),
+        targets=python_value(target_names(data)),
     )
 
     return code
@@ -1312,8 +1696,8 @@ def align_code(
     Returns
     ----------
     code: str
-        元のデータの読み方と目的の列の定数, 表を整える手順と行のそろえの
-        関数 (分類は目的の値をクラスの番号にする関数も)
+        元のデータの読み方と目的の列の定数と, 分割の行が元のデータの何行目か
+        を求める関数
     """
     # 元のデータの読み方はデータの分析の段階と同じ
     data = stages["data"]
@@ -1323,10 +1707,6 @@ def align_code(
         loader=literal(load.get("loader")),
         options=python_value(load.get("options") or {}),
         target=literal(data["target"]),
-        time_column=literal(data["time_column"]),
-        targets=python_value(target_names(data)),
-        target_code=CLASSIFICATION_TARGET
-        if data["task"] == "classification" else "",
     )
 
     return code

@@ -1081,6 +1081,7 @@ def test_same_as_column(
         new_errors = read_table(new, f"target_errors_{split}")
         assert len(old_errors) == len(new_errors) >= 1
         for found, expected in zip(new_errors, old_errors):
+            expected.pop("value_unit")
             assert set(found) == set(expected)
             for key, value in expected.items():
                 assert_same(found[key], value, FLOAT32)

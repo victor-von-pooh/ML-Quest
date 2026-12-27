@@ -1247,7 +1247,8 @@ def save_tables(
     if error.shape[0] == 0:
         return
 
-    # 絶対誤差の 1 件ごとの数の, 列ごとの平均
+    # 絶対誤差の 1 件ごとの数の, 列ごとの平均. 対数などで変えた目的変数は
+    # 元の単位に戻さないので, 元の単位の目印 (value_unit) は付けない
     means = torch.as_tensor(state["center"], dtype=torch.float64).reshape(-1)
     trivial, _ = count_items(ConstantCaller(means), dataset, split, "mae",
                              state)

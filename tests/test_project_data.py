@@ -1338,7 +1338,7 @@ def test_baseline_in_skeleton(tmp_path: Path) -> None:
         assert max(len(line) for line in script.splitlines()) <= 79
         names = {node.name for node in tree.body
                  if isinstance(node, ast.FunctionDef)}
-        assert {"current_values", "matched_current",
+        assert {"current_values", "source_rows",
                 "compare_baseline"} <= names
         assert "current = compare_baseline(" in script
         # 推論パッケージ作りで止まっても比べの表が残るように, パッケージの前に比べる.

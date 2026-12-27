@@ -810,6 +810,83 @@ def test_untested_note_on_decision() -> None:
     assert "常に同じ値を返すモデルとだけ比べています。" in metric.text
 
 
+def test_untested_current_is_not_a_win() -> None:
+    """
+    今のやり方の値があるのに学習のときに比べられなかった (次にすること next
+    がある) なら, 残りの相手を上回っていても黄にし, 理由と次にすることを
+    言う. 下回っていれば赤のまま
+    """
+    untested = evaluation("current_untested", [{
+        "name": "", "question": "", "reason": "目的変数を元に戻せません。",
+        "next": "書き出し直してください。",
+    }])
+    verdict = verdict_of([
+        evaluation("trivial_test", trivial_rows()),
+        evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY]), untested,
+    ])
+    for found in (verdict, verdict.metric_verdict):
+        assert found is not None and found.text is not None
+        assert found.level == "unclear"
+        assert found.title == "比べる相手と差があるとは言えません"
+        assert found.chance is None and found.p_value is None
+        assert found.text.endswith(
+            "今のやり方とは比べていません。目的変数を元に戻せません。"
+            "書き出し直してください。比べるまでは、今のやり方より良いとは"
+            "言えません。"
+        )
+    lost = verdict_of([evaluation("decision_test", [
+        dict(ALWAYS_CARRY, better="higher")
+    ]), untested])
+    assert lost.level == "bad"
+    assert lost.title == "いつも同じ行動をとる場合を明らかに下回りました"
+    assert lost.text is not None
+    assert lost.text.endswith("書き出し直してください。")
+
+
+def test_part_of_rows_in_former_tables() -> None:
+    """
+    比べた行がどんな行かを書いていない, 前の学習のスクリプトの表でも,
+    常に同じ値を返す相手より行の数が少なければ, 今のやり方と何行で比べたか
+    と, 学習し直せば行番号で決められることを言う. 行の数が同じなら言わない
+    """
+    names = {"trivial_kind": "current", "trivial_name": "今のやり方 (経験)"}
+    rows = {"trivial_kind": "constant", "rows": 600, "correct": 473,
+            "trivial_correct": 405, "trivial_answer": "no"}
+    current = {**rows, **names, "rows": 78, "correct": 47,
+               "trivial_correct": 75, "trivial_answer": None}
+    always = dict(PART_FULL, value=226200, trivial_value=324000,
+                  trivial_kind="constant", diff_counts=[[-800, 200], [0, 400]])
+    part = {**PART_CURRENT, **names, "rows": 78, "value": 52400,
+            "trivial_value": 15000, "diff_counts": [[800, 60], [0, 18]]}
+    verdict = verdict_of([evaluation("trivial_test", [rows, current]),
+                          evaluation("decision_test", [always, part])])
+    advice = (
+        "は、今のやり方の値が無いか、元のデータのどの行かを決められなかった"
+        "行です。学習のプロジェクトを書き出し直してから学習し直すと、どの"
+        "行かを行番号で決めて比べます。"
+    )
+
+    assert verdict.level == "bad" and verdict.text is not None
+    assert "今のやり方 (経験) と比べられた 78 人の損は" in verdict.text
+    assert "今のやり方とは、テスト用の" not in verdict.text
+    assert verdict.text.endswith(
+        f"今のやり方と比べていない 522 人{advice}"
+    )
+    metric = verdict.metric_verdict
+    assert metric is not None and metric.text is not None
+    assert metric.text.endswith(
+        "今のやり方とは、テスト用の 600 行のうち、78 行で比べました。"
+        f"今のやり方と比べていない 522 行{advice}"
+    )
+
+    # 全ての行で比べた今のやり方と, 今のやり方でない相手
+    for other in (dict(current, rows=600, correct=473, trivial_correct=570),
+                  dict(current, trivial_kind="head", trivial_name="頭")):
+        found = verdict_of([evaluation("trivial_test", [rows, other])])
+        assert found.level == "bad" and found.text is not None
+        assert "比べていない" not in found.text
+
+
 def test_untested_chosen_on_decision() -> None:
     """
     損の差の表に, いつも同じ行動をとる場合でない相手もあれば, 今のやり方と
