@@ -484,9 +484,10 @@ class Shapes:
             if isinstance(part, ast.Slice):
                 kept.append(self.ranged(size, part))
             elif self.count(part, signed=True) is None:
-                # 番号の並びで選ぶと, その並びの大きさが入る
+                # 番号の並びで選ぶと, その並びの大きさが入る (今の回数のよう
+                # な 1 つの番号なら, 何も入らない)
                 inner = self.tree(part)
-                if inner is None or len(parts) > 1 and any(
+                if inner is None or inner and len(parts) > 1 and any(
                     not isinstance(item, ast.Slice) for item in parts
                     if item is not part
                 ):

@@ -432,13 +432,45 @@ def test_left_axis_stays_left(
         told = [item for item in check(problem) if item["level"] != "info"]
         assert [item["id"] for item in told] == [f"{PART}.target.extra"]
         assert "(tilt)" in told[0]["message"]
-        assert "外さなくても" in told[0]["message"]
+        assert "(動かさない軸) も、正解に入れて" in told[0]["message"]
 
     # 書き出したプロジェクトでも伝える
     make_project(problem, tmp_path / "project")
     readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
-    assert "正解から外した行動 (`tilt`)" in readme
+    assert "正解に入っていない行動 (`tilt`)" in readme
     assert "では受け取れない" in readme
+
+
+def test_new_axes_are_not_called_removed(tmp_path: Path) -> None:
+    """
+    軸を 1 つ外した後に, 軸の名前が違う記録に入れ替えると, 新しい軸は正解に入ら
+    ない. 使う人が外した軸ではないので, 外したとは言わない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    first = write_records(tmp_path / "first")
+    second = write_records(tmp_path / "second")
+    path = second / "meta" / "info.json"
+    info = json.loads(path.read_text(encoding="utf-8"))
+    info["features"]["action"]["names"] = ["dx", "dz", "turn", "grip"]
+    path.write_text(json.dumps(info), encoding="utf-8")
+
+    problem = answer(
+        robot_problem(["trajectory"], first), f"{PART}.target.extra",
+        [name for name in action_names(2)[1:] if "tilt" not in name]
+    )
+    problem = attach_data(problem, second, options={"chunk": 2})
+    told = [item["message"] for item in check(problem)
+            if item["id"] == f"{PART}.target.extra"]
+    assert len(told) == 1 and "外した" not in told[0]
+    assert "正解に入っていない行動があります (dz、turn)" in told[0]
 
 
 @pytest.mark.parametrize("known", [None, ["state_x"]])

@@ -680,10 +680,9 @@ def check_form(problem: dict) -> list[dict]:
     if left:
         found.append(finding(
             "warning", f"{PART}.target.extra",
-            f"正解から外した行動があります ({'、'.join(left)})。学習はできます"
-            "が、予測を、歩ごとの行動の配列では受け取れなくなります。いつも同じ"
-            "値の行動 (動かさない軸) があっても学習は進むので、外さなくても"
-            "構いません"
+            f"正解に入っていない行動があります ({'、'.join(left)})。学習はでき"
+            "ますが、予測を、歩ごとの行動の配列では受け取れなくなります。いつも"
+            "同じ値の行動 (動かさない軸) も、正解に入れて学習できます"
         ))
 
     return found
@@ -1376,7 +1375,7 @@ def check_information(problem: dict) -> list[dict]:
         ))
 
     # 決めていない列 (目的, まとめて予測する, 時刻, 系列の列は除く. 相手ごと
-    # に分ける列と, 実演をまねる課題で正解から外した行動は, 学習に使わないと
+    # に分ける列と, 実演をまねる課題で正解に入れない行動は, 学習に使わないと
     # 決まっている)
     settled = {group, *(action_columns(demonstrations_of(problem))
                         if follows_demonstrations(problem) else ())}

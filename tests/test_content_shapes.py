@@ -20,6 +20,7 @@ from ml_quest import (
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
+from ml_quest.compose_guide import known_names
 from ml_quest.compose_role import (
     FIT_HINT, LOST_HINT, RESIZE_HINT, STOP_HINT, movable_step, unfit_sentence
 )
@@ -883,6 +884,9 @@ def test_paired_arrays_have_names(
     ]
     first = next_steps(problem)[0]["text"]
     assert "材料に、組にした配列 poses を足してください。" in first
+    known = {item["name"]: item["text"] for item in known_names(problem)}
+    assert known["image"] == "データの画像"
+    assert known["poses"] == "データの画像と組にした配列"
     config = config_of(problem, tmp_path / "project")
     assert config["data"]["names"] == {"image": "x", "poses": "poses"}
     assert config["networks"]["G"]["inputs"]["in1"]["shape"] == [3]
@@ -919,6 +923,10 @@ G: モデル target -> 3
                 if item["id"] == NAMES)
     assert "array (3 x 4、元の名前は「カメラの位置」)" in text
     assert "target_array (3 x 4、元の名前は「target」)" in text
+    known = {item["name"]: item["text"] for item in known_names(problem)}
+    assert known["image"] == "データの画像"
+    assert known["array"] == "データの画像と組にした配列「カメラの位置」"
+    assert known["target_array"] == "データの画像と組にした配列「target」"
     found = messages(problem, "error")
     for text, origin, name, row in zip(
         found, ("カメラの位置", "target", "target"),

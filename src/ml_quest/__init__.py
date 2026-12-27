@@ -12,6 +12,7 @@ from ml_quest.conclusion import (
     judge_usable
 )
 from ml_quest.contract import check_model_contract, model_contract
+from ml_quest.compose_guide import formula_functions
 from ml_quest.data import (
     COPY_NAME, attach_data, inspect_data, inspect_key, prune_copies
 )
@@ -126,6 +127,7 @@ __all__ = [
     "content_kind_of", "data_changes", "dataset_answer_version",
     "decision_sensitivity", "decision_text", "decision_threshold",
     "default_name", "describe", "example_problem", "form_support",
+    "formula_functions",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_array_target", "is_audio_target", "is_chained", "is_items_part",
     "is_composed", "is_own", "is_ready",
