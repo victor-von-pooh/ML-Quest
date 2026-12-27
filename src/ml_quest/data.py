@@ -23,6 +23,7 @@ from ml_quest.check import (
 from ml_quest.compose_role import (
     data_columns, is_composed, read_composed, used_data
 )
+from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.materials import image_columns
@@ -77,10 +78,6 @@ RELEVANT_FINDINGS = {
 ARRAY_EXAMPLE_SPACES = (1, 2)
 MIN_ARRAY_SIZE = 4
 
-# 複素数の配列の, ML-EDA の配列の説明の dtype の値 (実数の配列の説明には
-# dtype が無い)
-COMPLEX_DTYPE = "complex64"
-
 # 同じ形の配列を出す実数の例 (field_to_field) で, 入力のチャンネルの数を
 # 受け取る層の名前. 定義元は ML-ModelControl の例で, 違えばテストが落ちる
 FIELD_INPUT_LAYERS = ("enc1a", "skip")
@@ -113,8 +110,8 @@ ITEMS_VERSIONS = (2, 3)
 # の設定のような, 読んだ結果でない項目は入れない). reading は, 読み方に効いた
 # 答え (reading_of)
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
-                "text_columns", "missing_depth", "interval_seconds",
-                "reading", "demonstrations")
+                "text_columns", "missing_depth", "shapes",
+                "interval_seconds", "reading", "demonstrations")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -1314,7 +1311,7 @@ def attach_data(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, missing_depth) と
+        interval_seconds, text_columns, missing_depth, shapes) と
         information.columns を入れた問題の設定. ロボットの実演の記録なら,
         data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
         使う列, 実演ごとの分割) も
@@ -1415,6 +1412,7 @@ def read_values(
         **source_of(data),
         "text_columns": text_columns_of(eda, data) or None,
         "missing_depth": missing_depth_of(data),
+        "shapes": content_shapes(data),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
         "demonstrations": demonstration_record(eda, data),
@@ -1722,8 +1720,8 @@ def attach_items(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, missing_depth) を入れた問題の設定
-        (列の名前は入れない)
+        interval_seconds, text_columns, missing_depth, shapes) を入れた問題
+        の設定 (列の名前は入れない)
     """
     # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location
@@ -2493,10 +2491,11 @@ def data_findings(
     if get_value(problem, "data.modified") not in (None, raw.get(
         "modified"
     )) or get_value(problem, "data.size") not in (None, raw.get("size")):
+        shaped = get_value(problem, "data.shapes") is not None
         found.append(finding(
             "warning", "data.source",
             "データを入れた後にファイルが変わりました。入れ直すと、使える"
-            "データの列も読み込み直します"
+            f"データの列{'と、1 件の形' if shaped else ''}も読み込み直します"
         ))
     added = added_columns(problem, data)
     columns = [str(name) for name in data.frame.columns
@@ -2640,8 +2639,11 @@ def data_findings(
         if item["code"] == "irregular_interval" and paneled:
             continue
         # 値やクラスを当てる課題では, 正解の配列の代わりに
-        # value_array_findings が伝える
-        if item["code"] == "no_target_array" and valued:
+        # value_array_findings が伝える. 式で組み立てる課題では, 式が正解を使う
+        # ときだけ要り, 無ければ式の確認が伝える
+        if item["code"] == "no_target_array" and (
+            valued or is_composed(problem)
+        ):
             continue
         if item["code"] == "guessed_arrays" and valued and not (
             raw.get("array_choice") or {}

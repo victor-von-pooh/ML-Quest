@@ -213,6 +213,13 @@ class Reading:
     # 止めずに, 書いたとおりでよいかの確認を求める所
     notes: list[Fault] = field(default_factory=list)
 
+    # 入れたデータの今の形とは合わない所 (データの分析の手順で形を変えれば合う
+    # ので, 直す所とは分ける)
+    unfit: list[Fault] = field(default_factory=list)
+
+    # モデルの大きさを決めるのに使ったデータの名前から, 1 件の形
+    measured: dict[str, list] = field(default_factory=dict)
+
     # 最良の時点を選ぶ値として書いた, 確認に使う値の名前
     best: Optional[str] = None
 

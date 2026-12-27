@@ -5,7 +5,9 @@ from typing import Optional
 
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS, Reading
-from ml_quest.compose_names import column_names, content_names
+from ml_quest.compose_names import (
+    CONTENT_NAMES, column_names, content_names
+)
 from ml_quest.compose_shapes import formula_texts
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import (
@@ -20,6 +22,11 @@ COMPOSE_KEYS = {name: f"{PART}.compose.{name}" for name in FIELDS}
 # 名前が無いと伝える文に足す, データを使うときの案内
 DATA_HINT = ("手元のデータの名前を使うなら、「手元のデータはどこにありますか」"
              "に、先にデータを入れてください。")
+
+
+# データの今の形と合わないことを伝える文に足す, 直さなくてよい場合
+FIT_HINT = ("今の形のままでは、学習の始めに止まることがあります。データの分析で"
+            "形を変えるなら (画像のリサイズなど)、このままで構いません。")
 
 
 def is_composed(problem: dict) -> bool:
@@ -60,6 +67,28 @@ def data_columns(problem: dict) -> dict[str, str]:
     return columns
 
 
+def data_traits(problem: dict) -> dict[str, dict]:
+    """
+    入れた画像や配列の, データを入れたときに残した 1 件の形の記録を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, content_shapes の記録 (表と文か, 記録の無い前の問題の
+        設定では空)
+    """
+    traits = get_value(problem, "data.shapes")
+    kept = content_kind_of(problem) in CONTENT_NAMES
+    traits = traits if kept and isinstance(traits, dict) else {}
+
+    return traits
+
+
 def data_shapes(problem: dict) -> dict[str, Optional[list]]:
     """
     入れたデータの, 式で使える名前と 1 件の形を返す関数
@@ -72,13 +101,16 @@ def data_shapes(problem: dict) -> dict[str, Optional[list]]:
     Returns
     ----------
     shapes: dict[str, Optional[list]]
-        名前から 1 件の形 (表の列は 1 列. データを読むまで決まらない中身は
+        名前から 1 件の形 (表の列は 1 列. 件ごとに違うか, 分からないものは
         None. データを入れていなければ空)
     """
     if not get_value(problem, "data.source"):
         return {}
-    names = content_names(content_kind_of(problem))
-    shapes: dict[str, Optional[list]] = {name: None for name in names}
+    traits = data_traits(problem)
+    names = content_names(content_kind_of(problem), traits)
+    shapes: dict[str, Optional[list]] = {
+        name: traits.get(name, {}).get("shape") for name in names
+    }
     if not names:
         shapes = {name: [1] for name in data_columns(problem)}
 
@@ -102,7 +134,7 @@ def read_composed(problem: dict) -> Reading:
     texts = [active_value(problem, key) for key in COMPOSE_KEYS.values()]
     reading = read_compose(
         *(text if isinstance(text, str) else None for text in texts),
-        data_shapes(problem)
+        data_shapes(problem), data_traits(problem)
     )
 
     return reading
@@ -140,7 +172,8 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
 
 def compose_notes(problem: dict) -> list[tuple[str, str]]:
     """
-    3 つの欄の, 書いたとおりでよいかの確認を求める所を返す関数
+    3 つの欄の, 書いたとおりでよいかの確認を求める所と, 入れたデータの今の形と
+    合わない所を返す関数
 
     Parameters
     ----------
@@ -153,8 +186,12 @@ def compose_notes(problem: dict) -> list[tuple[str, str]]:
         問いの識別子と文 (直す所が残る間は空)
     """
     reading = read_composed(problem)
-    notes = [(COMPOSE_KEYS[note.field], note.sentence)
-             for note in reading.notes if not reading.faults]
+    notes = [] if reading.faults else [
+        *((COMPOSE_KEYS[note.field], note.sentence)
+          for note in reading.notes),
+        *((COMPOSE_KEYS[note.field], note.sentence + FIT_HINT)
+          for note in reading.unfit)
+    ]
 
     return notes
 
@@ -192,6 +229,29 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
     names = [name for name in data_shapes(problem) if name in found]
 
     return names
+
+
+def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
+    """
+    式で使うデータのうち, 画像や音声と組にした配列の, 材料の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    paired: dict[str, str]
+        式の名前から, データセットの材料の名前 (無ければ空)
+    """
+    traits = data_traits(problem)
+    paired = {name: traits[name]["material"] for name in names
+              if "material" in traits.get(name, {})}
+
+    return paired
 
 
 def takes_all_rows(problem: dict, reading: Reading) -> bool:

@@ -10,6 +10,7 @@ from ml_quest.compose_numbers import NAME, arithmetic, number_of
 from ml_quest.compose_lines import (
     PORT_KINDS, Reading, plain_line
 )
+from ml_quest.compose_names import size_text
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula
 
@@ -274,6 +275,32 @@ class Shapes:
 
         return sizes
 
+    def answered(self, node: ast.Call, output: Optional[str]) -> Sizes:
+        """
+        関数の形で呼んだモデルが出す値の大きさを返す関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            モデルの呼び出しの構文木
+        output: Optional[str]
+            出すものの名前 (1 つだけのモデルでは None)
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (分からなければ None)
+        """
+        # 入れたデータは, 形が分からなくても 1 件ずつ並ぶ. 計算した値は, 軸の
+        # 数が分からなければ, 出す値の軸の数も分からない
+        given = [self.tree(item) for item in node.args]
+        read = [isinstance(item, ast.Name) and item.id in self.data
+                for item in node.args]
+        unclear = bool(given) and given[0] is None and not read[0]
+        sizes = None if unclear else self.output(node.func.id, output, given)
+
+        return sizes
+
     def item(self, port: Mapping) -> Sizes:
         """
         モデルが受け取るものか出すものの, 1 件の形を返す関数
@@ -291,7 +318,7 @@ class Shapes:
         name = port.get("like") or port.get("source")
         shape = port.get("shape")
         if shape is None and name is not None:
-            shape = one_row(self.named(name))
+            shape = item_shape(self.named(name))
 
         return shape
 
@@ -350,8 +377,7 @@ class Shapes:
         axis = None if dim is None else self.count(dim, signed=True)
         sizes: Sizes = None
         if name in self.reading.models:
-            sizes = self.output(name, None, [self.tree(item)
-                                             for item in given])
+            sizes = self.answered(node, None)
         elif name == "d":
             sizes = self.tree(given[-1])
         elif name == "at":
@@ -442,10 +468,9 @@ class Shapes:
             names = list(followed(self.reading, model).get("outputs") or {})
             place = self.count(index)
             if len(names) > 1:
-                sizes = self.output(
-                    model, names[place], [self.tree(item)
-                                          for item in source.args]
-                ) if place is not None and place < len(names) else None
+                sizes = self.answered(source, names[place]) if (
+                    place is not None and place < len(names)
+                ) else None
                 return sizes
 
         # 軸ごとの, 範囲か番号
@@ -540,6 +565,33 @@ def one_row(sizes: Sizes) -> Sizes:
             len(sizes) == 1 and isinstance(sizes[0], int)
         ):
             shape = None
+
+    return shape
+
+
+def item_shape(sizes: Sizes) -> Sizes:
+    """
+    大きさを書いていないモデルの, 1 件の形を決める関数
+
+    写真ごとに選んだ光線の上の点 (件数 x 24 x 件数 x 3) や, 点の組の差 (件数 x
+    件数 x 2) のように件数の軸が 2 つ以上ある値は, 最後の件数の軸より後ろが 1
+    件. 大きさを書いた行と比べるときは, 5 点の組をまとめて 5 x 2 と書いたのか
+    を決められないので, one_row を使う
+
+    Parameters
+    ----------
+    sizes: Sizes
+        値の大きさ
+
+    Returns
+    ----------
+    shape: Sizes
+        1 件の形 (決められなければ None)
+    """
+    shape = one_row(sizes)
+    if shape is None and sizes and ROWS in sizes[1:]:
+        last = len(sizes) - sizes[::-1].index(ROWS)
+        shape = one_row([ROWS, *sizes[last:]]) or None
 
     return shape
 
@@ -1062,24 +1114,51 @@ def calls_of(reading: Reading, name: str) -> list[ast.Call]:
     return calls
 
 
-def fill_ports(shapes: Shapes, name: str) -> None:
+def opened(data: Mapping[str, Optional[list]]) -> dict[str, Optional[list]]:
+    """
+    データの 1 件の形から, 書き出すまでに変わりうるものを外す関数
+
+    画像や配列の形は, データの分析の手順 (リサイズなど) で変わる. 表の列は,
+    どれも 1 件に 1 つの値のまま
+
+    Parameters
+    ----------
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+
+    Returns
+    ----------
+    fixed: dict[str, Optional[list]]
+        データの名前から, 変わらない形 (変わりうるものは None)
+    """
+    fixed = {name: shape if shape == [1] else None
+             for name, shape in data.items()}
+
+    return fixed
+
+
+def fill_ports(shapes: Shapes, fixed: Shapes, name: str) -> list[ast.AST]:
     """
     モデル 1 つが受け取るものの大きさを, 式から埋める関数
 
     範囲を書いた座標には種類と範囲も付ける (ML-ModelControl の定義が, 値を
-    -1 から 1 に直してから使う). 入れたデータをそのまま受け取る所には, デー
-    タの名前を data に残す (学習のコードが, 形と範囲をデータから埋める)
+    -1 から 1 に直してから使う). 入れたデータをそのまま受け取る所には, 形を
+    書かずに, データの名前を data に残す (学習のコードが, 実際のデータから埋
+    める)
 
     Parameters
     ----------
     shapes: Shapes
         名前ごとの大きさ
+    fixed: Shapes
+        データの分析の手順で変わらない形だけから求めた, 名前ごとの大きさ
     name: str
         モデルの名前
 
     Returns
     ----------
-    None
+    measured: list[ast.AST]
+        今のデータの形から大きさを決めた値の構文木
     """
     reading = shapes.reading
     network = reading.networks[name]
@@ -1089,9 +1168,26 @@ def fill_ports(shapes: Shapes, name: str) -> None:
     if not network["inputs"] and given:
         network["inputs"] = {f"in{index + 1}": {}
                              for index in range(len(given))}
+    measured: list[ast.AST] = []
     for port, trees in zip(network["inputs"].values(), given):
-        found = [one_row(shapes.tree(tree)) for tree in trees]
+        # 入れたデータ 1 つをそのまま受け取るモデル
+        names = {tree.id if isinstance(tree, ast.Name) else None
+                 for tree in trees}
+        if len(names) == 1 and names <= set(shapes.data):
+            port["data"] = names.pop()
+
+        # データの分析の手順で変わらない大きさを先に使う
+        found = [item_shape(sizes.tree(tree)) for sizes in (fixed, shapes)
+                 for tree in trees]
         shape = next((item for item in found if item is not None), None)
+        if port.get("data", port.get("source")) in shapes.data and (
+            shape != [1]
+        ):
+            shape = None
+        elif "shape" not in port and shape is not None and not any(
+            item is not None for item in found[:len(trees)]
+        ):
+            measured += trees
         # 数 1 つを (件数,) で渡すモデルを, 1 列と書いた場合
         if "shape" not in port or [port["shape"], shape] == [[1], []]:
             port.update({} if shape is None else {"shape": shape})
@@ -1104,11 +1200,7 @@ def fill_ports(shapes: Shapes, name: str) -> None:
                 "high": max(end[1] for end in ends)
             })
 
-        # 入れたデータ 1 つをそのまま受け取るモデル
-        names = {tree.id if isinstance(tree, ast.Name) else None
-                 for tree in trees}
-        if len(names) == 1 and names <= set(shapes.data):
-            port["data"] = names.pop()
+    return measured
 
 
 def place_ends(
@@ -1214,25 +1306,6 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
             return message, model_example(reading, name, right)
 
     return "", ""
-
-
-def size_text(shape: list[int]) -> str:
-    """
-    1 件の形を, 画面の書き方の文字にする関数
-
-    Parameters
-    ----------
-    shape: list[int]
-        1 件の形
-
-    Returns
-    ----------
-    text: str
-        例: 3 x 64 x 64
-    """
-    text = " x ".join(str(size) for size in shape) or "1"
-
-    return text
 
 
 def model_example(

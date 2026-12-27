@@ -26,8 +26,10 @@ from ml_quest.compose_skeleton import (
 KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
 
 # データを使わない課題
-FREE = [name for name in FORMULAS
-        if name not in ("squeeze", "inverse", "stores")]
+FREE = [
+    name for name in FORMULAS
+    if name not in ("squeeze", "inverse", "stores", "waves", "halves", "scene")
+]
 
 
 def table(root: Path) -> Path:

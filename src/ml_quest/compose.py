@@ -10,7 +10,8 @@ from ml_quest.compose_lines import Reading, read_formulas, read_names
 def read_compose(
     names: Optional[str], terms: Optional[str],
     measures: Optional[str] = None,
-    data: Optional[Mapping[str, Optional[list]]] = None
+    data: Optional[Mapping[str, Optional[list]]] = None,
+    traits: Optional[Mapping[str, Mapping]] = None
 ) -> Reading:
     """
     3 つの欄の文を読み, 直す所を確かめる関数
@@ -24,19 +25,23 @@ def read_compose(
     measures: Optional[str] = None
         「結果の確認に使う値」の答え
     data: Optional[Mapping[str, Optional[list]]] = None
-        書かなくても式で使えるデータの名前から, 1 件の形 (データを見るまで
-        決まらなければ None)
+        書かなくても式で使えるデータの名前から, 1 件の形 (決まっていなければ
+        None)
+    traits: Optional[Mapping[str, Mapping]] = None
+        画像や配列の名前から, データを入れたときの形の記録 (data.shapes. 件ご
+        とに形が違うことと, 複素数かを読む)
 
     Returns
     ----------
     reading: Reading
-        読んだ行 (直す所は faults. 無ければ compose_config に渡せる)
+        読んだ行 (直す所は faults. 無ければ compose_config に渡せる. データの
+        今の形とだけ合わない所は notes)
     """
     reading = Reading(heads=set(data or {}))
     read_names(names, reading)
     read_formulas(terms, "terms", reading)
     read_formulas(measures, "measures", reading)
-    check_reading(reading, data or {})
+    check_reading(reading, data or {}, traits or {})
 
     return reading
 

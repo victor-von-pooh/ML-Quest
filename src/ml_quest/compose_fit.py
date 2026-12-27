@@ -7,9 +7,9 @@ from typing import Iterable, Optional
 
 from ml_quest.compose_lines import Fault
 from ml_quest.compose_shapes import (
-    OUTSIDE, REDUCED, ROWS, SAME_SIZE, Shapes, Sizes, followed, size_text,
-    spread
+    OUTSIDE, REDUCED, ROWS, SAME_SIZE, Shapes, Sizes, followed, spread
 )
+from ml_quest.compose_names import size_text
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import formula_names, parse_formula
 
@@ -17,9 +17,9 @@ from ml_quest.formula_syntax import formula_names, parse_formula
 PAIRED = ("mse", "mae", "huber")
 
 
-def check_fit(shapes: Shapes) -> None:
+def misfits(shapes: Shapes) -> list[Fault]:
     """
-    全ての式の大きさの食い違いを, 直す所に足す関数
+    全ての式の, 大きさの食い違いを返す関数
 
     Parameters
     ----------
@@ -28,7 +28,8 @@ def check_fit(shapes: Shapes) -> None:
 
     Returns
     ----------
-    None
+    found: list[Fault]
+        行ごとの食い違い (無いか, 大きさが分からなければ空)
     """
     reading, book = shapes.reading, shapes.book
 
@@ -54,7 +55,7 @@ def check_fit(shapes: Shapes) -> None:
           for name in outer_rows(book, [tree for _, _, tree in written])),
         *((*item, outer, None) for item in written)
     ]
-    told = set()
+    found, told = [], set()
     for place, name, tree, sizes, steps in trees:
         message = misfit(sizes, tree, steps) or (
             whole_message(sizes, tree) if place != "names" else ""
@@ -62,7 +63,9 @@ def check_fit(shapes: Shapes) -> None:
         if message and (place, name) not in told:
             told.add((place, name))
             number, shown = reading.lines[(place, name)]
-            reading.faults.append(Fault(place, number, shown, message))
+            found.append(Fault(place, number, shown, message))
+
+    return found
 
 
 def loop_rows(book: Book, loop: Loop) -> list[str]:

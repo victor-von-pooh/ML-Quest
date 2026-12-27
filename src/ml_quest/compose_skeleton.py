@@ -6,16 +6,17 @@ import math
 from pathlib import Path
 import re
 from string import Template
+import textwrap
 from typing import Any, Callable, Optional
 
 import yaml
 
 from ml_quest.compose import compose_config
 from ml_quest.compose_lines import FIELDS, Reading
-from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
+from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, size_text
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, data_columns, data_shapes, read_composed, takes_all_rows,
-    used_data
+    COMPOSE_KEYS, data_columns, data_shapes, paired_names, read_composed,
+    takes_all_rows, used_data
 )
 from ml_quest.compose_shapes import Shapes
 from ml_quest.formula_syntax import parse_formula, relation_of
@@ -231,6 +232,38 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     return values
 '''
 
+# 材料が 2 つ以上あるデータの, 1 件ごとの中身を取り出す関数
+MATERIAL_VALUES = '''\
+def split_values(dataset: Dataset, split: str, names: dict) -> dict:
+    """
+    分割 1 つの, 1 件ごとの中身と, 組にした配列を取り出す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    names: dict
+        式の名前から, 材料の名前 (1 件の中身は x)
+
+    Returns
+    ----------
+    values: dict
+        式の名前から, (件数, 1 件の形) の値
+    """
+    parts = dataset.materials(split)
+    missing = [part for part in names.values() if part not in parts]
+    if missing:
+        stop("データセットに、式で使う配列がありません。", [
+            f"データの分析で、材料に {part} を足して書き出してください。"
+            for part in missing
+        ])
+    values = {name: torch.tensor(parts[part]) for name, part in names.items()}
+
+    return values
+'''
+
 # モデルを用意する関数
 MODEL_PART = Template('''
 
@@ -313,6 +346,48 @@ FILL_LINES = '''    for part in ("inputs", "outputs"):
                 low < high and "kind" not in port
             ):
                 port.update({"kind": "coordinate", "low": low, "high": high})
+'''
+
+# 式を計算できないときに, モデルの大きさを決めた形が変わっていないかを調べる
+# 関数 (大きさを今のデータの形から決めた課題だけ)
+SHAPES_PART = '''
+
+def changed_shapes(cfg: Any, tensors: dict) -> list[str]:
+    """
+    モデルの大きさを決めたときと, 今のデータセットの, 1 件の形の違いを返す
+    関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (data.shapes)
+    tensors: dict
+        分割の名前から, 名前を付けたデータ
+
+    Returns
+    ----------
+    lines: list[str]
+        違いと直し方の文 (同じなら空)
+    """
+    lines = []
+    for name, shape in cfg.data.shapes.items():
+        before, now = (" x ".join(map(str, sizes)) for sizes in (
+            shape, tensors["train"][name].shape[1:]
+        ))
+        if before != now:
+            lines.append(
+                f"{name} の 1 件の形が、書き出したときの {before} から {now} に"
+                "変わっています。モデルの大きさは、前の形から決めたままです。"
+            )
+    if lines:
+        lines.append(
+            "問題の設定で、モデルの行に今の大きさを数で書いてから書き出し直し"
+            "てください。入れるデータを替えたなら、数を書く代わりに、データを"
+            "入れ直してください。書き出し直す前に、models の中の定義を消しま"
+            "す。"
+        )
+
+    return lines
 '''
 
 # 複素数の重みのモデルの定義を書く関数
@@ -513,7 +588,7 @@ $read
     # 出力先を作る前に, 全ての式を 1 回計算して確認
     definition = OmegaConf.to_container(cfg.compose, resolve=True)
     errors = definition_errors(definition$given)
-    if errors:$hint
+    if errors:$changed$hint
         stop("式に、直す所があります。configs/default/train.yaml の compose を直"
              "してください。", errors)
 
@@ -611,8 +686,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
     rows: dict[str, dict]
         モデルの名前から, spec (定義の場所), inputs と outputs (名前から
         shape, kind, low, high, data), width, depth, complex, weights か,
-        copies (同じ形にする相手). data はデータの名前で, 形をデータの 1 件
-        と同じにする
+        copies (同じ形にする相手). data はデータの名前で, 学習のコードが, 形
+        を実際のデータの 1 件と同じにする
     """
     data = data_shapes(problem)
     shapes = Shapes(reading, data)
@@ -629,16 +704,18 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         for part in ("inputs", "outputs"):
             row[part] = {}
             for key, port in network[part].items():
-                shape = shapes.item(port)
-                source = port.get("data") or (
-                    None if shape is not None
-                    else port.get("like") or port.get("source")
+                # データの中身と同じ形にする所には, 書いた数だけを残す (デー
+                # タの分析の手順で変わった形を, 学習のコードが埋める)
+                source = port.get("data", port.get("like", port.get("source")))
+                held = source in data and (
+                    data[source] != [1] or "data" in port
                 )
+                shape = port.get("shape") if held else shapes.item(port)
                 row[part][key] = {
                     **({} if shape is None else {"shape": shape}),
                     **{item: port[item] for item in ("kind", "low", "high")
                        if item in port},
-                    **({"data": source} if source in data else {})
+                    **({"data": source} if held else {})
                 }
         row.update({key: network[key] for key in
                     ("width", "depth", "complex", "weights")
@@ -724,6 +801,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     reading = read_composed(problem)
     rows, names = network_rows(problem, reading), used_data(problem, reading)
     table = content_kind_of(problem) not in CONTENT_NAMES
+    paired = bool(paired_names(problem, names))
     own = [row for row in rows.values() if "copies" not in row]
     filled = any("data" in port for row in own
                  for part in ("inputs", "outputs")
@@ -754,7 +832,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
             tensors="分割の名前から, 名前を付けたデータ" if rows
             else "名前から, 全ての行のデータ",
             collect=SPLIT_ROWS if rows else ALL_ROWS,
-            values=COLUMN_VALUES if table else CONTENT_VALUES
+            values=COLUMN_VALUES if table else MATERIAL_VALUES if paired
+            else CONTENT_VALUES
         ))
 
     # モデルの定義と組み立て
@@ -793,16 +872,19 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
 
     # 学習の流れ
+    if reading.measured:
+        parts.append(SHAPES_PART)
     if shown:
         parts.append(RESULT_PART)
-    parts.append(main_text(rows, names, filled, shown))
+    parts.append(main_text(rows, names, filled, shown,
+                           bool(reading.measured)))
     script = "".join(parts)
 
     return script
 
 
 def main_text(
-    rows: dict, names: list[str], filled: bool, shown: bool
+    rows: dict, names: list[str], filled: bool, shown: bool, measured: bool
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -817,6 +899,8 @@ def main_text(
         モデルの形をデータから埋めるか
     shown: bool
         学習の終わりに表示する値 (守る条件か, 結果の確認に使う値) があるか
+    measured: bool
+        今のデータの形から決めた大きさがあるか
 
     Returns
     ----------
@@ -859,6 +943,8 @@ def main_text(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
         given=f", {given}" if given else "", hint=hint, task=task,
+        changed="\n        errors += changed_shapes(cfg, tensors)" if measured
+        else "",
         result="    show_results(experiment, cfg)\n" if shown else "",
         copy_note="とモデルの定義" if rows else "", copy=copy
     )
@@ -982,14 +1068,24 @@ def compose_text(
     )
     data = "" if not names else (
         "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
-        "ら, データの\n# 中の名前" + (" (x は 1 件の中身, y は正解)"
-                              if content_kind_of(problem) in CONTENT_NAMES
-                              else " (列)") + "\n"
+        "ら, データの\n# 中の名前" + (
+            " (列)" if content_kind_of(problem) not in CONTENT_NAMES
+            else " (x は 1 件の中身, ほかは組にした配列)"
+            if paired_names(problem, names)
+            else " (x は 1 件の中身, y は正解)"
+        ) + "\n"
         + compose_yaml("data", {
             "dataset": COMPOSE_DATASET,
             **({"batch_size": BATCH_SIZE} if batched else {}),
             "names": data_names(problem, names)
         })
+        + ("" if not reading.measured else (
+            "  # networks の大きさを決めた, 入れたデータの 1 件の形. 書き出したデ"
+            "ータセットと\n  # 違うために式を計算できなければ, 学習の始めに伝える"
+            "\n" + textwrap.indent(
+                compose_yaml("shapes", reading.measured), "  "
+            )
+        ))
     )
     updates = UPDATES if rows else SEARCH_UPDATES
     text = CONFIG.substitute(
@@ -1024,10 +1120,12 @@ def data_names(problem: dict, names: list[str]) -> dict[str, str]:
     Returns
     ----------
     places: dict[str, str]
-        表なら列の名前, 1 件の中身で学ぶデータなら x (中身) か y (正解)
+        表なら列の名前, 1 件の中身で学ぶデータなら x (中身) か y (正解) か, 組
+        にした配列の材料の名前
     """
     if content_kind_of(problem) in CONTENT_NAMES:
-        places = {name: "y" if name == TARGET_NAME else "x"
+        paired = paired_names(problem, names)
+        places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
                   for name in names}
     else:
         columns = data_columns(problem)
@@ -1068,7 +1166,10 @@ def compose_readme(problem: dict) -> str:
             lines += [f"{title}:", "", "```text",
                       *written.strip().splitlines(), "```", ""]
 
-    lines += ["## 次にすること", "", *step_lines(rows, names)]
+    lines += ["## 次にすること", "", *step_lines(
+        rows, names, list(paired_names(problem, names).values()),
+        reading.measured
+    )]
     lines += ["", "## 結果のどこを見るか", "", *result_lines(reading, names)]
     lines += ["", "## 直すときに変える所", "", *change_lines(reading, rows)]
     text = "\n".join(lines) + "\n"
@@ -1076,7 +1177,9 @@ def compose_readme(problem: dict) -> str:
     return text
 
 
-def step_lines(rows: dict, names: list[str]) -> list[str]:
+def step_lines(
+    rows: dict, names: list[str], paired: list[str], measured: dict
+) -> list[str]:
     """
     README の「次にすること」の行を作る関数
 
@@ -1086,6 +1189,10 @@ def step_lines(rows: dict, names: list[str]) -> list[str]:
         config の networks
     names: list[str]
         式が使うデータの名前
+    paired: list[str]
+        式が使う, 画像や音声と組にした配列の材料の名前
+    measured: dict
+        モデルの大きさを決めた, データの名前から 1 件の形
 
     Returns
     ----------
@@ -1097,13 +1204,22 @@ def step_lines(rows: dict, names: list[str]) -> list[str]:
         steps.append(
             "**データの分析** (ML-EDA): 入れたデータを, このフォルダの "
             f"`{COMPOSE_DATASET}` に書き出す. 目的変数は決めない "
-            "(`task: none`). " + (
+            "(`task: none`). " + ("" if not paired else (
+                f"材料に, 組にした配列 {', '.join(f'`{it}`' for it in paired)} "
+                "を足す. "
+            )) + (
                 "検証用の分割は必ず作る. 式の値は, ここで書き出した値の単位に"
                 "なる. モデルに当てさせる値が 0 から大きく離れているなら, 「標"
                 "準化」の手順を足す" if rows else
                 "全ての行を使って答えを決めるので, 分割しない. 式の値は, ここ"
                 "で書き出した値の単位になる"
-            )
+            ) + ("" if not measured else (
+                ". モデルの大きさは, 入れたデータの 1 件の形 ("
+                + ", ".join(f"`{name}` は {size_text(shape)}"
+                            for name, shape in measured.items())
+                + ") から決めてある. 前処理で形を変えるなら, 問題の設定で, モ"
+                "デルの行に, 変えた後の大きさを数で書いてから書き出し直す"
+            ))
         )
     if rows:
         places = ", ".join(f"`{row['spec']}`" for row in rows.values()
