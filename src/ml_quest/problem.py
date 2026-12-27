@@ -12,7 +12,7 @@ import pandas as pd
 import yaml
 
 from ml_quest.form import (
-    AXES, CONTENT_MATERIALS, DECIDING, GIVEN, GIVES, OWN, TEMPLATES,
+    AXES, CONTENT_MATERIALS, DECIDING, GIVEN, GIVES, OWN, SHORT, TEMPLATES,
     derived_values, distance, exact_templates, implied_keeps, is_exact,
     is_near, matched_values, misfit_text, missing_needs, near_templates,
     needs_text, role_label, role_rows, shared_label, short_label, uncovered,
@@ -658,6 +658,32 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
     return choices
 
 
+def holds_captures(problem: dict) -> bool:
+    """
+    カメラの位置と深度のある撮影のデータを入れているかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    held: bool
+        全てに深度のある撮影のフォルダか, 撮影と点群の対を書き出した
+        データセットを入れているか
+    """
+    # 書き出したデータセットは, 正解の種類で中身を見分ける
+    loader = get_value(problem, "data.loader")
+    lacking = get_value(problem, "data.missing_depth")
+    held = (loader == "capture" and not lacking) or (
+        loader == "items"
+        and get_value(problem, f"{PART}.target.kind") == "point_cloud"
+    )
+
+    return held
+
+
 def form_answers(problem: dict) -> dict:
     """
     課題の形の部品の答えを, 部品の名前ごとに返す関数
@@ -672,18 +698,31 @@ def form_answers(problem: dict) -> dict:
     answers: dict
         部品の名前 (form.py の AXES と traits) から答え (手元に残したいもの
         は, 答えが無ければ役割から決まるもの. 他は答えが無ければ None).
-        GIVEN には, 部品の問いで選んでいなくても, あると分かるもの
+        GIVEN には, 部品の問いで選んでいなくても, あると分かるもの,
+        SHORT には, 選んでいても, 入れたデータに足りないもの
     """
     # 部品の名前は段の中の項目の名前と同じ
     answers = {axis: used_value(problem, f"{PART}.{axis}")
                for axis in (*AXES, "traits")}
 
     # 材料に選んでいなくても, 環境で試して集めるか, 環境の登録名を答えていれば
-    # あると分かる環境
+    # あると分かる環境と, 入れたデータから分かる, カメラの位置と深度のある撮影
+    given = []
     if active_value(problem, f"{PART}.collect") in IN_ENVIRONMENT or (
         is_answered(active_value(problem, f"{PART}.env_id"))
     ):
-        answers[GIVEN] = {"materials": ["environment"]}
+        given.append("environment")
+    if holds_captures(problem):
+        given.append("capture")
+    if given:
+        answers[GIVEN] = {"materials": given}
+
+    # 材料に撮影を選んでいても, 入れた撮影に深度が無ければ, 足りないもの
+    count = get_value(problem, "data.missing_depth")
+    if count:
+        answers[SHORT] = {"materials": {
+            "capture": f"入れた撮影のうち {count} 件には深度が無いので"
+        }}
 
     return answers
 
@@ -1100,7 +1139,7 @@ def role_note(problem: dict, role: Any) -> Optional[str]:
         return None
     left = unused_answers(problem, role)
     unused = f"この雛形が使わない答え: {unused_text(left)}" if left else ""
-    needs = needs_text(lacking_needs(problem, role))
+    needs = needs_text(lacking_needs(problem, role), form_answers(problem))
     note = (f"{unused}。{needs}" if unused and needs
             else unused or needs or None)
 

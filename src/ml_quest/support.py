@@ -6,11 +6,12 @@ from itertools import combinations
 from typing import Optional, Sequence
 
 from ml_quest.form import (
-    AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, OWN, TEMPLATES,
-    WIDER_TEMPLATES, WRITTEN_SHAPES, answer_names, derived_values, distance,
-    exact_templates, is_exact, is_near, joined_values, known_values,
-    matched_values, missed_axes, missing_needs, needs_sentences, own_words,
-    role_label, role_rows, uncovered, unused_text, with_derived
+    AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
+    SHORT_STEP, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES, answer_names,
+    derived_values, distance, exact_templates, is_exact, is_near,
+    joined_values, known_values, matched_values, missed_axes, missing_needs,
+    needs_sentences, own_words, role_label, role_rows, uncovered,
+    unused_text, with_derived
 )
 from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
@@ -91,11 +92,13 @@ LIMITS = {
     "ごとの売れ行きだけです。",
 }
 
-# 材料のうち, 雛形が読めないもの. 環境のように, 観測の中身が答えから分から
-# ない材料があるので, 合うと答えるときにも伝える
+# 材料のうち, 雛形が読めないもの. 環境の観測や撮影の中の写真のように, 答え
+# からは読めないと分からない材料があるので, 合うと答えるときにも伝える
 UNREAD = {
     ("policy", "effect"): "観測に使えるのは数値の並びだけで、画像や点群はまだ"
     "使えません。",
+    ("items", "shape"): "学習に使うのは深度とカメラの位置だけで、写真の色や模様は"
+    "使いません。",
 }
 
 # 決まった書き方の文として学ぶ形 (form.py の WRITTEN_SHAPES) ごとの, 書き方の
@@ -1065,6 +1068,34 @@ def needed_text(needs: list[dict]) -> str:
     return text
 
 
+def supply_text(needs: list[dict], answers: dict) -> str:
+    """
+    雛形に要るのに足りないものを, どうそろえるかの文を作る関数
+
+    Parameters
+    ----------
+    needs: list[dict]
+        needed_values の結果
+    answers: dict
+        部品の名前から答え (SHORT に, 入れたデータに足りないもの)
+
+    Returns
+    ----------
+    text: str
+        答えに足すものと, 入れ直すデータの文
+    """
+    # 入れたデータに足りないものは, 答えに足しても学べない
+    short = answers.get(SHORT, {})
+    added = [item for item in needs
+             if item["value"] not in short.get(item["axis"], {})]
+    text = (f"{needed_text(added)}が実際にあるなら、答えに足してください。"
+            if added else "")
+    if len(added) < len(needs):
+        text += SHORT_STEP
+
+    return text
+
+
 def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
     """
     答えの全てを使う雛形があるときの, 結論の文を作る関数
@@ -1378,7 +1409,7 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
     absent, own = absent_values(answers), own_values(answers)
     unlearned = answers["clues"] == [UNLEARNED["clues"]]
     names = template_names(rows, "か")
-    facts = needs_sentences(missing_needs(rows[0], answers))
+    facts = needs_sentences(missing_needs(rows[0], answers), answers)
     if facts:
         sentences = [f"一番近いのは{names}ですが、{facts.pop(0)}"]
     elif any(uncovered(row, answers) == own for row in rows):
@@ -1407,7 +1438,10 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
     if apart:
         sentences.append(f"{unused_text(apart)}を使う雛形はありますが、この"
                          "組み合わせではまだ使えません。")
-    if any("materials" in uncovered(row, answers) for row in rows):
+    # 撮影が無くて学べないときに, 撮影の中の写真の使い方までは伝えない
+    if any("materials" in uncovered(row, answers) for row in rows) and (
+        "capture" not in missing_needs(rows[0], answers).get("materials", [])
+    ):
         sentences += limit_sentences(rows, UNREAD)
     if unlearned:
         sentences.append("学ばずに答えを求めるなら、学習のコードは要りませ"
@@ -1573,8 +1607,7 @@ def next_sentences(
 
     # 足りないものは, 実際にあるときだけ足す答え
     if needs and not stages:
-        sentences.append(f"{needed_text(needs)}が実際にあるなら、答えに足し"
-                         "てください。")
+        sentences.append(supply_text(needs, answers))
     if own:
         sentences.append("自分の言葉の答えに当てはまる選択肢があれば、それも"
                          "選んでください。無ければ、そのままで構いません。")
@@ -1890,7 +1923,7 @@ def stage_sentences(
         sentences.append(absent_sentence(left["absent"]))
     sentences += apart_sentences(answers, left.get("apart", {}))
     for stage in lacking:
-        facts = needs_sentences(missing_needs(stage["row"], answers))
+        facts = needs_sentences(missing_needs(stage["row"], answers), answers)
         sentences += [
             f"{stages_text([stage])}に一番近いのは"
             f"{template_names([stage['row']], 'か')}ですが、{facts[0]}",
@@ -1980,9 +2013,9 @@ def stage_steps(
             and not stage["ready"] and stage not in lacking]
     alone = [stage for stage in stages if stage["row"] is None]
     if lacking:
-        sentences.append(f"{stages_text(lacking)}では、{needed_text(needs)}が"
-                         "実際にあるなら、答えに足してください。無ければ、学習"
-                         "のコードを自分で用意してください。")
+        sentences.append(f"{stages_text(lacking)}では、"
+                         f"{supply_text(needs, answers)}無ければ、学習のコード"
+                         "を自分で用意してください。")
     if near:
         sentences.append(f"{stages_text(near)}では、近い雛形を選び、書き出した"
                          "学習のコードを自分で直してください。")
@@ -2153,12 +2186,13 @@ def form_support(problem: dict) -> Optional[dict]:
                or own_words(axis, answers[axis]) for axis in DECIDING):
         return None
 
-    # 一番近い雛形. 段に分けるなら, 学べる段の雛形
+    # 一番近い雛形. 段に分けるなら, 学べる段の雛形 (ほかの問いの答えから分かる
+    # ものは, 分けた後の段に引き継がれない)
     rows = nearest_rows(answers, role,
                         active_value(problem, f"{PART}.autonomous"))
     untrained = is_untrained(problem, answers, rows)
     exact = any(is_exact(row, answers) for row in rows)
-    asked = {axis: answers[axis] for axis in SEEN_AXES}
+    asked = {axis: value for axis, value in answers.items() if axis != GIVEN}
     stages = [] if untrained or exact else split_stages(asked,
                                                         must_join(problem))
     if untrained:

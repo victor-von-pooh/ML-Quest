@@ -354,7 +354,7 @@ def test_near_template_tells_what_is_left() -> None:
     """
     近い雛形があれば, どれから始められて, 何を使わないかを返す
     """
-    problem = shaped_problem("model", "image", "three_d", "formula")
+    problem = shaped_problem("model", "capture", "three_d", "formula")
     support = form_support(problem)
     assert support["status"] == "partial"
     assert support["templates"] == [{
@@ -1125,8 +1125,8 @@ def test_ready_made_model_is_conditional() -> None:
     作り方の「事前の学習をしないで使う」には 1 件ごとの最適化も含むので, 学習
     のコードが要らないとは言い切らず, 足りないものも伝える
     """
-    problem = formed_problem(["scene"], ["image"], ["three_d"], ["formula"],
-                             role=OWN, builds=["ready"])
+    problem = formed_problem(["scene"], ["capture"], ["three_d"],
+                             ["formula"], role=OWN, builds=["ready"])
     support = form_support(problem)
     assert support["status"] == "partial"
     assert "数式や観測の仕組み" in support["text"]

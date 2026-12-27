@@ -511,6 +511,38 @@ def added_columns(problem: dict, data: Any) -> set[str]:
     return names
 
 
+def missing_depth_of(data: Any) -> Optional[int]:
+    """
+    入れた撮影のうち, 深度の画像が 1 枚も無いものを数える関数
+
+    写真からカメラの位置だけを求めた撮影も読めるので, 深度を入力に使う雛形で
+    学べるかを, データを入れたときに見分ける
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    count: Optional[int]
+        深度の無い撮影の数 (撮影でないか, 全てに深度があるか, 深度を読めない
+        環境で分からなければ None)
+    """
+    # 撮影の表の depth_source は, 位置の分かる枚に深度の画像が無ければ空. 読め
+    # なかった撮影と, 位置の分かる枚が無い撮影は, 深度の有無が分からないので
+    # 数えない
+    source = data.source or {}
+    if source.get("loader") != "capture" or not source.get("depth_read"):
+        return None
+    frame = data.frame
+    lacking = (frame["depth_source"].isna() & frame["error"].isna()
+               & (frame["tracked"] > 0))
+    count = int(lacking.sum()) or None
+
+    return count
+
+
 def text_columns_of(eda: Any, data: Any) -> list[str]:
     """
     表のデータの, ML-EDA が文と見る列の名前を返す関数
@@ -1130,8 +1162,8 @@ def attach_data(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns) と information.columns を入れた
-        問題の設定
+        interval_seconds, text_columns, missing_depth) と
+        information.columns を入れた問題の設定
 
     Raises
     ----------
@@ -1188,6 +1220,7 @@ def attach_data(
         set_value(updated, f"data.{key}", copy.deepcopy(value))
     set_value(updated, "data.text_columns",
               text_columns_of(import_eda(), data) or None)
+    set_value(updated, "data.missing_depth", missing_depth_of(data))
     time = active_value(problem, f"{PART}.time_column") or data.roles.get(
         "time"
     )
@@ -1340,8 +1373,8 @@ def attach_items(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns) を入れた問題の設定 (列の名前は
-        入れない)
+        interval_seconds, text_columns, missing_depth) を入れた問題の設定
+        (列の名前は入れない)
     """
     # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location
@@ -1361,6 +1394,7 @@ def attach_items(
         "size": size_of(place),
         "modified": (place / "dataset.yaml").stat().st_mtime,
         "interval_seconds": None, "text_columns": None,
+        "missing_depth": None,
     }
     for key, value in values.items():
         set_value(updated, f"data.{key}", value)

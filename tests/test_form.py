@@ -43,7 +43,7 @@ PLAIN = [
     ("answers", "events", "score", "self", "predict", "anomaly"),
     ("solution", "table", "value", "labels", "predict", "demand"),
     ("answers", "image", "dense", "labels", "predict", "mask"),
-    ("scene", "image", "three_d", "labels", "predict", "point_cloud"),
+    ("scene", "capture", "three_d", "labels", "predict", "point_cloud"),
     ("work", "text", "text", "labels", "predict", "text"),
     ("work", "text", "program", "labels", "predict", "text"),
     ("work", "image", "drawing", "labels", "predict", "text"),
@@ -260,7 +260,7 @@ def test_unused_answers_are_shown() -> None:
     選択肢に添える. 選んだ後は確認の warning で伝える
     """
     # 再描画の誤差で学ぶ 3D (点群の雛形は正解の点群と比べて学ぶ)
-    problem = shaped_problem("model", "image", "three_d", "formula")
+    problem = shaped_problem("model", "capture", "three_d", "formula")
     assert get_value(problem, ROLE) is None
     role = by_id(problem)[ROLE]
     assert role["required"] and not role["answered"]
@@ -1124,9 +1124,10 @@ def test_missing_needs_waits_for_answer() -> None:
                   if item["skeleton"] == "policy")
     for answers in ({}, {"materials": []}, {"materials": ["environment"]}):
         assert missing_needs(policy, answers) == {}
-    lacking = missing_needs(policy, {"materials": ["series"]})
+    answers = {"materials": ["series"]}
+    lacking = missing_needs(policy, answers)
     assert lacking == {"materials": ["environment"]}
-    assert needs_text(lacking) and needs_text({}) == ""
+    assert needs_text(lacking, answers) and needs_text({}, answers) == ""
     assert all(missing_needs(item, {"materials": ["series"]}) == {}
                for item in TEMPLATES if "needs" not in item)
 

@@ -194,14 +194,17 @@ def test_every_derived_answer_is_ready() -> None:
         for keep, material, shape, clue in product(
             row["derived"], row["materials"], row["shapes"], row["clues"]
         ):
-            problem = formed_problem([keep], [material], [shape], [clue])
+            # 要る材料がある雛形では, それも一緒に選ぶ
+            needed = row.get("needs", {}).get("materials", ())
+            materials = list(dict.fromkeys([material, *needed]))
+            problem = formed_problem([keep], materials, [shape], [clue])
             support = form_support(problem)
             assert_sound(support, problem)
             assert support["status"] == "ready", problem
             notes = [note for note in support["notes"]
                      if note.startswith(HEAD)]
             strict = any(is_exact(one, {
-                "keeps": [keep], "materials": [material], "shapes": [shape],
+                "keeps": [keep], "materials": materials, "shapes": [shape],
                 "clues": [clue]
             }) for one in TEMPLATES)
             assert len(notes) == (not strict), problem

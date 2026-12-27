@@ -4,8 +4,8 @@ import re
 from typing import Any, Optional
 
 from ml_quest.form import (
-    FORM_NAMES, OWN, SHARED_NAMES, TRUTHS, misfit_text, needs_text,
-    unused_text
+    FORM_NAMES, OWN, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES, TRUTHS,
+    misfit_text, missing_needs, needs_text, unused_text
 )
 from ml_quest.frames import assembly_output
 from ml_quest.materials import waiting_materials
@@ -708,6 +708,38 @@ def check_joined(problem: dict, role: Any) -> list[dict]:
     return found
 
 
+def check_captures(problem: dict) -> list[dict]:
+    """
+    点群を出す雛形に要る撮影があるかを確かめる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (点群を出す段で, 材料にも入れたデータにも, カメラの位置と深度が
+        分かる撮影が無い場合と, 入れた撮影に深度が無い場合の warning)
+    """
+    # 近い雛形として自分で選んだ場合も, データを用意する前に伝える
+    kind = "point_cloud"
+    if not is_items_part(problem) or (
+        active_value(problem, f"{PART}.target.kind") != kind
+    ):
+        return []
+    row = next(row for row in TEMPLATES if row["kind"] == kind)
+    answers = form_answers(problem)
+    needs = needs_text(missing_needs(row, answers), answers)
+    if needs and SHORT in answers:
+        found = [finding("warning", "data.source", needs + SHORT_STEP)]
+    else:
+        found = [finding("warning", f"{PART}.materials", needs)] * bool(needs)
+
+    return found
+
+
 def check_environment(problem: dict) -> list[dict]:
     """
     方策を学ぶ環境があるかを確かめる関数
@@ -728,7 +760,8 @@ def check_environment(problem: dict) -> list[dict]:
     if not is_policy_part(problem):
         return []
     key = f"{PART}.role"
-    needs = needs_text(lacking_needs(problem, active_value(problem, key)))
+    needs = needs_text(lacking_needs(problem, active_value(problem, key)),
+                       form_answers(problem))
     found = [finding("warning", key, needs)] if needs else []
 
     # 見本の環境の学習は書き出したコードが止めるので, 書き出す前の通知 (今ある
@@ -2002,6 +2035,7 @@ def answer_findings(problem: dict) -> list[dict]:
     if get_value(problem, "ml.use") is True:
         found += check_form(problem)
         found += check_environment(problem)
+        found += check_captures(problem)
         if is_column_part(problem):
             found += check_task(problem)
             found += check_columns(problem)
