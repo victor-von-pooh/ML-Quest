@@ -4,7 +4,7 @@ import re
 from typing import Optional
 
 from ml_quest.compose import read_compose
-from ml_quest.compose_lines import FIELDS, Reading
+from ml_quest.compose_lines import FIELDS, Fault, Reading
 from ml_quest.compose_names import column_names, content_names
 from ml_quest.compose_shapes import formula_texts
 from ml_quest.form import COMPOSE
@@ -18,8 +18,13 @@ from ml_quest.questions import PART
 COMPOSE_KEYS = {name: f"{PART}.compose.{name}" for name in FIELDS}
 
 # 名前が無いと伝える文に足す, データを使うときの案内
-DATA_HINT = ("手元のデータの名前を使うなら、「手元のデータはどこにありますか」"
-             "に、先にデータを入れてください。")
+DATA_HINT = ("手元のデータの名前なら、「手元のデータはどこにありますか」に、先"
+             "にデータを入れてください。")
+
+# 名前が無いと伝える文 (名前の後に, 似た名前か, 使える名前の一覧が続く)
+UNKNOWN_NAME = re.compile(
+    r"(\w+) という名前がありません。((?:近い|使える)名前|名前の代わり|$)"
+)
 
 
 def is_composed(problem: dict) -> bool:
@@ -124,14 +129,10 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
         の確認が伝えるので除く
     """
     reading = read_composed(problem)
-    hint = "" if get_value(problem, "data.source") else DATA_HINT
+    given = bool(get_value(problem, "data.source"))
     faults = [
-        (COMPOSE_KEYS[fault.field], fault.sentence + (
-            hint if re.search(
-                "という名前がありません。(?:(?:近い|使える)名前|名前の代わり|$)",
-                fault.message
-            ) else ""
-        )) for fault in reading.faults
+        (COMPOSE_KEYS[fault.field], fault.sentence + name_hint(fault, given))
+        for fault in reading.faults
         if active_value(problem, COMPOSE_KEYS[fault.field])
     ]
 
@@ -157,6 +158,36 @@ def compose_notes(problem: dict) -> list[tuple[str, str]]:
              for note in reading.notes if not reading.faults]
 
     return notes
+
+
+def name_hint(fault: Fault, given: bool) -> str:
+    """
+    名前が無いと伝える文の後に足す, 名前を使えるようにする方法を返す関数
+
+    Parameters
+    ----------
+    fault: Fault
+        直す所
+    given: bool
+        手元のデータを入れたか
+
+    Returns
+    ----------
+    hint: str
+        画面の文 (名前が無いこと以外の直す所なら空)
+    """
+    found = UNKNOWN_NAME.search(fault.message)
+    if found is None:
+        return ""
+
+    # 近い名前か, 直した行の例があれば, 書き間違いなので行を足すように勧めない
+    name, label = found.groups()
+    row = ("「式で使うもの」に、この名前の行を足してください。決まった値なら"
+           f"「{name}: 3, 5, 8」、式で計算する量なら「{name} = 2 * pi」のように"
+           "書きます。" if label == "使える名前" and not fault.example else "")
+    hint = row + ("" if given else DATA_HINT)
+
+    return hint
 
 
 def used_data(problem: dict, reading: Reading) -> list[str]:

@@ -18,7 +18,7 @@ PART = "ml.parts.0"
 
 # 選べない作り方 (学習しない作り方) と, 案内の文に入る言葉
 RETIRED = {
-    "rule": ("「規則」", "「使わない」", "機械学習を使わない比べる相手"),
+    "rule": ("「規則」", "「いいえ」", "機械学習を使わない比べる相手"),
     "pretrained": ("「既製のモデルをそのまま」", "重みを元に学ぶ作り方",
                    "重みは使いません"),
 }
@@ -250,12 +250,12 @@ def test_ml_use_help() -> None:
     ----------
     None
     """
-    # 使わないは要らないと分かっているときの答え. 確かめたいなら使うと
+    # 「いいえ」は要らないと分かっているときの答え. 確かめたいなら「はい」と
     # 答えて比べる相手に入れる
     item = next(entry for entry in questions(example_problem("総菜を作る量"))
                 if entry["id"] == "ml.use")
     assert "分かっているときの答え" in item["help"]
-    assert "「使う」と答え" in item["help"]
+    assert "「はい」と答え" in item["help"]
     assert "比べる相手" in item["help"]
 
 

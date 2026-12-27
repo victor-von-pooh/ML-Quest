@@ -26,7 +26,8 @@ from ml_quest.problem import (
 )
 from ml_quest.questions import PART
 from ml_quest.support import (
-    LEARNED_NAMES, LIMITS, SINGLE_ROWS, UNREAD, ends_chain, near_rows
+    LEARNED_NAMES, LIMITS, SINGLE_ROWS, SOLVE_STEP, UNREAD, ends_chain,
+    near_rows
 )
 from test_form import PLAIN, ROLE, UNIQUE, shaped_problem
 from test_parts import umbrella_problem
@@ -230,9 +231,11 @@ def test_plain_answers_are_ready(case: tuple) -> None:
     assert (role, kind) in [(item["role"], item["kind"])
                             for item in support["templates"]]
 
-    # データの中身を見て書き出す雛形では, データも要ると伝える
+    # データの中身を見て書き出す雛形では, データも要ると伝える. 目的の式がある
+    # 動き方では, 式で解く道も続ける
     needs_data = kind in ("text", "segments", "audio", "array")
-    assert support["next"][-1] == (
+    guides = [text for text in support["next"] if text != SOLVE_STEP]
+    assert guides[-1] == (
         ("データを入れて、" if needs_data else "")
         + "残りの問いに答えると、学習のコードを書き出せます。"
     )
@@ -327,6 +330,7 @@ def test_absent_and_apart_are_told_apart() -> None:
     assert states(absent)["materials", "graph"] == "absent"
     assert states(absent)["shapes", "order"] == "apart"
     assert absent["text"] == (
+        "式で書ける課題なら、「式で組み立てる」で学習のコードを書き出せます。"
         "この課題に使える雛形は、まだありません。材料の「グラフ」に対応する"
         "雛形は、まだ 1 つもありません。"
     )
@@ -340,6 +344,7 @@ def test_absent_and_apart_are_told_apart() -> None:
     apart = form_support(shaped_problem("answers", "image", "map", "labels"))
     assert set(states(apart).values()) == {"apart"}
     assert apart["text"] == (
+        "式で書ける課題なら、「式で組み立てる」で学習のコードを書き出せます。"
         "この課題に使える雛形は、まだありません。足りないのは、「画像」を"
         "受け取り、「位置ごとの値」を出す雛形です。1 つずつなら、どの答えに"
         "も、使える雛形があります。"
@@ -951,14 +956,14 @@ def test_broken_materials_do_not_stop(materials: list, status: str) -> None:
 
 def test_notes_tell_the_limits_of_a_ready_template() -> None:
     """
-    合う雛形があるときは, 出せないもの, 読めない材料, 選ぶ出力の形を, 必ず
-    知らせる注意として返す. 合う雛形が無ければ空
+    合う雛形があるときは, 出せないもの, 読めない材料, 選ぶ出力の形, 式で解く
+    道を, 必ず知らせる注意として返す. 合う雛形が無ければ空
     """
     cases = [
         ((["answers"], ["image"], ["located"], ["labels"]),
          ["出せるのは 1 件ごとに決まった数の座標だけで、"]),
         ((["behavior"], ["environment"], ["motion"], ["reward"]),
-         ["観測に使えるのは数値の並びだけで、"]),
+         ["観測に使えるのは数値の並びだけで、", SOLVE_STEP]),
         ((["answers"], ["table"], ["value", "distribution"], ["labels"]),
          ["「出力の形は何ですか」では、「分布」を選んでください。"]),
         ((["answers"], ["table"], ["class"], ["labels"]), []),
@@ -1157,6 +1162,72 @@ def test_untrained_needs_no_code() -> None:
     assert "ありません" not in support["text"]
 
 
+@pytest.mark.parametrize("keep, solvable", [
+    ("solution", True), ("behavior", True), ("representation", False)
+])
+def test_unlearned_solution_can_use_formulas(
+    keep: str, solvable: bool
+) -> None:
+    """
+    解か動き方を残す課題では, 「学ばない」を選んでも, 式で組み立てる道を先に伝
+    え, 「合う雛形は無い」を自動では入れない
+
+    Parameters
+    ----------
+    keep: str
+        手元に残したいもの
+    solvable: bool
+        式で組み立てる道を伝えるか
+
+    Returns
+    ----------
+    None
+    """
+    problem = shaped_problem(keep, "graph", "order", "unlearned")
+    support = form_support(problem)
+    assert support["status"] == "untrained"
+    assert get_value(problem, ROLE) == (None if solvable else OWN)
+    assert ("「式で組み立てる」" in support["text"]) is solvable
+    assert ("「式で組み立てる」" in support["next"][0]) is solvable
+    assert "学習のコードは要りません" in support["text"]
+
+    # 自分で「合う雛形は無い」を選んだ後の, 要約の文にも残す
+    chosen = answer(problem, ROLE, OWN)
+    assert form_support(chosen)["status"] == "untrained"
+    assert any("「式で組み立てる」" in line
+               for line in describe(chosen)) is solvable
+
+
+@pytest.mark.parametrize("answers, told", [
+    (("solution", "table", "distribution", "reward"), True),
+    (("behavior", "environment", "motion", "reward"), True),
+    (("solution", "table", "value", "labels"), False),
+    (("answers", "events", "score", "unlearned"), False),
+])
+def test_fitting_template_tells_formulas(
+    answers: tuple[str, ...], told: bool
+) -> None:
+    """
+    雛形が合っても, 解か動き方を目的の式で決める課題では, 式で解く道を伝える
+
+    Parameters
+    ----------
+    answers: tuple[str, ...]
+        課題の形の答え
+    told: bool
+        式で解く道を伝えるか
+
+    Returns
+    ----------
+    None
+    """
+    support = form_support(shaped_problem(*answers))
+    assert support["status"] == "ready"
+    for sentences in (support["next"], support["notes"]):
+        assert any("「式で組み立てる」" in sentence
+                   for sentence in sentences) is told
+
+
 def test_unlearned_with_near_template() -> None:
     """
     学ばないと答えても近い雛形があれば, 学習するときの始点も伝える.「合う
@@ -1247,7 +1318,7 @@ def test_policy_with_environment_is_ready(
         "並びだけで、画像や点群はまだ使えません。"
     )
     assert support["next"] == [
-        "残りの問いに答えると、学習のコードを書き出せます。"
+        "残りの問いに答えると、学習のコードを書き出せます。", SOLVE_STEP
     ]
 
 
@@ -1538,8 +1609,9 @@ def test_summary_tells_what_is_lacking() -> None:
     assert "学習のコード: 合う雛形が無いので、自分で用意する。" in lines
     assert any(line.startswith("雛形の状況: ") and "位置ごとの値" in line
                for line in lines)
-    untrained = describe(shaped_problem("solution", "graph", "order",
-                                        "unlearned"))
+    untrained = describe(answer(
+        shaped_problem("solution", "graph", "order", "unlearned"), ROLE, OWN
+    ))
     assert "学習のコード: 学ばない課題なので、要らない。" in untrained
     assert not [line for line in untrained if "雛形" in line]
     plain = shaped_problem("answers", "table", "class", "labels")
