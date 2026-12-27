@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from typing import Optional
 
 import pytest
 import yaml
@@ -916,8 +917,8 @@ def test_policy_unread_fallback(tmp_path: Path) -> None:
 
 def test_policy_env_spaces(tmp_path: Path) -> None:
     """
-    自作の環境の雛形の観測と行動の空間が, 安全上の制約の答えの要素の数に
-    合うことを確かめる関数
+    自作の環境の雛形の観測と行動の空間が, 安全上の制約の答えの要素の数と
+    範囲に合うことを確かめる関数
 
     Parameters
     ----------
@@ -932,7 +933,14 @@ def test_policy_env_spaces(tmp_path: Path) -> None:
     # 答え (観測 2 要素と番号 3 つ)
     numbered = answer(policy_problem(), f"{PART}.policy.action_limits",
                       "選んでよい行動の番号: 0, 4")
-    cases = ((arm_problem(), "OBS_DIM = 3", "shape=(6,)"),
+    mixed = answer(policy_problem(), f"{PART}.policy.action_limits",
+                   "行動の下限: -50, 0, 0\n行動の上限: 50, 0.08,")
+    long = answer(policy_problem(), f"{PART}.policy.action_limits",
+                  "行動の下限: " + ", ".join(["-100.25"] * 20))
+    cases = ((arm_problem(), "OBS_DIM = 3", "low=np.array(["),
+             (mixed, "OBS_DIM = 2",
+              "high=np.array([50, 0.08, np.inf], dtype=np.float32)"),
+             (long, "OBS_DIM = 2", "high=np.array([\n"),
              (numbered, "OBS_DIM = 2", "spaces.Discrete(5)"),
              (policy_problem(), "OBS_DIM = 2", "spaces.Discrete(3)"))
     for index, (problem, obs, action) in enumerate(cases):
@@ -953,11 +961,99 @@ def test_policy_env_spaces(tmp_path: Path) -> None:
         assert observation.shape == (3,)
         assert isinstance(made.action_space, gymnasium.spaces.Box)
         assert made.action_space.shape == (6,)
+        assert made.action_space.low.tolist() == [-1.0] * 6
+        assert made.action_space.high.tolist() == [1.0] * 6
         result = made.step(made.action_space.sample())
         assert result[0].shape == (3,)
     finally:
         sys.path.remove(str(tmp_path / "project_0"))
         sys.modules.pop("env", None)
+
+
+@pytest.mark.parametrize(("limits", "params", "open_items"), [
+    ("行動の下限: -50, 0, 0\n行動の上限: 50, 0.08,",
+     {"low": [-50.0, 0.0, None], "high": [50.0, 0.08, None]}, "2"),
+    ("行動の下限: -1, -1\n行動の上限: 1, 1", None, None),
+    ("行動の下限: -1, 0\n行動の上限: 1,", None, "1")
+])
+def test_policy_action_range(
+    tmp_path: Path, limits: str, params: Optional[dict],
+    open_items: Optional[str]
+) -> None:
+    """
+    連続の行動の範囲が -1 から 1 でなければ, 元の単位に広げる部品を置いて
+    学習し, 方策パッケージからも同じ単位の行動が返ることを確かめる関数
+    (PyTorch, ML-Found, Gymnasium が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    limits: str
+        行動の範囲の答え
+    params: Optional[dict]
+        定義に書く範囲 (部品を置かなければ None)
+    open_items: Optional[str]
+        端が無いと伝える要素の番号 (無ければ None)
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    problem = answer(policy_problem(), f"{PART}.policy.action_limits", limits)
+    problem = answer(problem, f"{PART}.policy.fallback_action", None)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    rewrite_env(project)
+    run = train(project)
+
+    # 定義の最後の部品と, 端の無い要素の通知
+    definition = yaml.safe_load((run / "policy" / "model.yaml").read_text(
+        encoding="utf-8"
+    ))
+    part = definition["nodes"].get("range")
+    assert (part or {}).get("params") == params
+    assert definition["outputs"] == {"action": "range" if params else "head"}
+    log = (run / "train.log").read_text(encoding="utf-8")
+    assert ("行動の範囲に広げません" in log) == (open_items is not None)
+    if open_items:
+        assert f"行動の要素 {open_items} (0 から数える) は" in log
+
+    # 始めの行動が範囲に合っているので, ML-Found は警告しない
+    assert "範囲に合っていません" not in log
+
+    # 書き出した方策は, 学習したモデルの出力と同じ単位の行動を返す
+    ml_inference = pytest.importorskip("ml_inference")
+    import torch
+    from ml_modelcontrol import build_model
+    trained = torch.load(run / "final_model.pt", weights_only=True)
+    actor = build_model(run / "policy" / "model.yaml", seed=0)
+    actor.load_state_dict({
+        key.removeprefix("actor."): value for key, value in trained.items()
+        if key.startswith("actor.")
+    })
+    with torch.no_grad():
+        want = actor(torch.tensor([[0.3, -0.2]]))[0].tolist()
+    got = ml_inference.load_policy(run / "policy").act([0.3, -0.2])
+    guards = json.loads((run / "policy" / "policy.json").read_text(
+        encoding="utf-8"
+    ))["guards"]
+    for index, value in enumerate(want):
+        low, high = (guards[side][index]
+                     for side in ("action_low", "action_high"))
+        value = value if low is None else max(value, low)
+        value = value if high is None else min(value, high)
+        assert got["action"][index] == pytest.approx(value, rel=1e-5)
+
+    # 広げる幅と真ん中は, 推論パッケージの重みにも残る
+    kept = torch.load(run / "policy" / "policy.pt", weights_only=True)
+    assert ("nodes.range.action_scale" in kept) == (params is not None)
+    if params:
+        assert kept["nodes.range.action_scale"].tolist() == pytest.approx(
+            [50, 0.04, 1]
+        )
 
 
 @pytest.mark.parametrize("case", ["cartpole_text", "arm_text",
