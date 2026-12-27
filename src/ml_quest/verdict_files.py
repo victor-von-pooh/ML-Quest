@@ -29,11 +29,16 @@ from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
 from ml_quest.questions import PART
-from ml_quest.skeleton import answers_payoff, uncountable_reason
+from ml_quest.skeleton import (
+    answers_payoff, needs_plain_rival, uncountable_reason
+)
 from ml_quest.verdict import (
     DECISION_EVALUATIONS,
     MISSING_EVALUATION,
     NOT_RECORDED,
+    PLAIN_ADVICE,
+    PLAIN_EVALUATION,
+    PLAIN_REASON,
     SILENT_ADVICE,
     SILENT_COUNT_ADVICE,
     SILENT_UNCOUNTED,
@@ -46,6 +51,7 @@ from ml_quest.verdict import (
     ROW_UNIT,
     has_current_row,
     judged_tables,
+    uncounted_row,
     unknown,
     verdict_of,
 )
@@ -761,11 +767,13 @@ def note_silent_current(
         やり方の行が無く, 今のやり方との差の表 (baseline_<分割>) も
         比べなかったことの評価も, できていない評価の記録も無ければ, 比べ
         なかったことの評価を足した並び. 損得で数えなかったことの評価
-        (silent_payoff) も足す. 他は evaluations のまま
+        (silent_payoff) と, 予測を使わずに決める場合と比べていないことの評価
+        (silent_plain) も足す. 他は evaluations のまま
     """
-    payoff = silent_payoff(evaluations, problem)
+    found = (silent_payoff(evaluations, problem),
+             silent_plain(evaluations, problem))
     noted = [*silent_current(evaluations, problem, names),
-             *([] if payoff is None else [payoff])]
+             *(evaluation for evaluation in found if evaluation is not None)]
 
     return noted
 
@@ -865,6 +873,53 @@ def silent_payoff(
         return None
     noted = Evaluation(name=name, split=split, kind="table", rows=[row],
                        total_rows=1, columns=list(row))
+
+    return noted
+
+
+def silent_plain(
+    evaluations: list[Evaluation], problem: Optional[dict]
+) -> Optional[Evaluation]:
+    """
+    損得を列の名前で書いた課題なのに, 損の差の表に予測を使わずに決める相手の
+    行が無い実験で, その相手と比べていないことの評価を作る関数
+
+    前の学習のスクリプトは, いつも同じ行動をとる場合と今のやり方だけと比べて
+    いたため
+
+    Parameters
+    ----------
+    evaluations: list[Evaluation]
+        実験の評価
+    problem: Optional[dict]
+        実験にコピーした問題の設定 (無ければ None)
+
+    Returns
+    ----------
+    noted: Optional[Evaluation]
+        理由と次にすることの 1 行の表 (decision_no_prediction). 相手の行が
+        ある, 損の差の表が無いか数えられなかった理由だけ, 相手の要らない課題
+        (needs_plain_rival) のどれかなら None
+    """
+    tables = judged_tables({evaluation.name: evaluation
+                            for evaluation in evaluations})
+    if tables is None or problem is None or tables[2] is None:
+        return None
+    split, _, table = tables
+    if uncounted_row(table) is not None or any(
+        isinstance(row, dict) and row.get("trivial_kind") == "no_prediction"
+        for row in table.rows or []
+    ):
+        return None
+    try:
+        needed = needs_plain_rival(problem)
+    except PROBLEM_ERRORS:
+        needed = False
+    if not needed:
+        return None
+    row = {"reason": PLAIN_REASON, "next": PLAIN_ADVICE}
+    noted = Evaluation(name=PLAIN_EVALUATION, split=split, kind="table",
+                       rows=[row], total_rows=1, columns=list(row))
 
     return noted
 
