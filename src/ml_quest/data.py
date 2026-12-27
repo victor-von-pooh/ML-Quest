@@ -598,10 +598,39 @@ def source_of(data: Any) -> dict:
     raw = data.source or {}
     options = {key: value for key, value in (raw.get("options") or {}).items()
                if key not in VOLATILE_OPTIONS}
+    if data.kind == "graph":
+        options = {**graph_options(raw), **options}
     source = {"loader": raw.get("loader"), "options": options or None,
               "size": raw.get("size"), "modified": raw.get("modified")}
 
     return source
+
+
+def graph_options(source: dict) -> dict:
+    """
+    グラフを分けた列を, 読み方の設定の形で返す関数
+
+    グラフの番号の列は, ML-EDA が値からも見つける. 後から中身の違うデータを読む
+    と違う分け方になることがあるので, 書き出しや読み直しで同じ列を使うために残す
+
+    Parameters
+    ----------
+    source: dict
+        ML-EDA の Data の source (グラフ)
+
+    Returns
+    ----------
+    options: dict
+        graph_column と node_column (表ごとに列の名前が違うか, 1 枚のグラフなら
+        空)
+    """
+    used = source.get("name_columns") or {}
+    groups = {used.get("node_graph"), used.get("edge_graph")}
+    options = {}
+    if len(groups) == 1 and None not in groups and used.get("node"):
+        options = {"graph_column": groups.pop(), "node_column": used["node"]}
+
+    return options
 
 
 def content_kind(stages: dict) -> Optional[str]:
@@ -617,8 +646,9 @@ def content_kind(stages: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        image (画像), text (文), audio (音声), pointcloud (点群) か
-        array (数値の配列). 表と時系列と, データを入れていなければ None
+        image (画像), text (文), audio (音声), pointcloud (点群), array
+        (数値の配列) か graph (グラフ). 表と時系列と, データを入れていなければ
+        None
     """
     kind = stages["data"].get("content_kind")
 

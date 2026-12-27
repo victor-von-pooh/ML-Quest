@@ -865,13 +865,13 @@ def test_content_loaders() -> None:
     # 学習に使ってよい列の答えを見る条件には, 写した読み込みの名前を全て使う
     assert sorted(CONTENT_DATA[0]["in"]) == sorted(CONTENT_LOADERS)
 
-    # ML-EDA の登録簿で kind が画像, 文, 音声, 点群か数値の配列の読み込みと,
-    # 写した対応が同じ (実演の記録は, カメラが無ければ表になるので除く)
+    # ML-EDA の登録簿で kind が画像, 文, 音声, 点群, 数値の配列かグラフの読み
+    # 込みと, 写した対応が同じ (実演の記録は, カメラが無ければ表になるので除く)
     eda = pytest.importorskip("ml_eda")
     kinds = {
         name: loader.kind for name, loader in eda.LOADERS.items()
         if getattr(loader, "kind", None) in (
-            "image", "text", "audio", "pointcloud", "array"
+            "image", "text", "audio", "pointcloud", "array", "graph"
         ) and name != DEMONSTRATION_LOADER
     }
     assert kinds == CONTENT_LOADERS

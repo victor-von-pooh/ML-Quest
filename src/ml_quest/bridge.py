@@ -9,10 +9,11 @@ from ml_quest.check import (
     is_uplift_part, split_errors, undecided_columns
 )
 from ml_quest.compose_language import asked_name
-from ml_quest.compose_names import TARGET_NAME
+from ml_quest.compose_names import OWNER, TARGET_NAME, plain_name
 from ml_quest.compose_role import (
     RESIZE_HINT, data_columns, data_traits, is_composed, movable_shapes,
-    paired_names, read_composed, takes_all_rows, used_data
+    paired_names, read_composed, takes_all_rows, used_data,
+    written_split
 )
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
@@ -136,6 +137,9 @@ COMPOSE_NOTES = {
     "pointcloud": "点の数がそろわないなら、1 件ごとの前処理で点の数をそろえてく"
                   "ださい。",
     "array": ARRAY_GROUP_NOTE,
+    "graph": "書き出す列には、式で使うものだけを選んであります。グラフのデータで"
+             "は、「標準化」などの手順をまだ使えません。値が 0 から大きく離れてい"
+             "るなら、式の中で「x / 1000」のように割ってください。",
 }
 COMPOSE_SCALE_NOTE = (
     "モデルに当てさせる値が 0 から大きく離れているなら、「標準化」の手順を足し"
@@ -179,10 +183,21 @@ COMPOSE_SINGLE_NOTE = (
 COMPOSE_LACKING_NOTE = (
     "列「{columns}」の値が無い件は、書き出すときに除きます。"
 )
+COMPOSE_GRAPH_SPLIT_NOTE = (
+    "列「{column}」に書いてある分け方は、グラフのデータではまだ使えないので、無作"
+    "為に分けます。"
+)
+COMPOSE_GRAPHS_NOTE = (
+    "学習するモデルが無く、全てのグラフを使って 1 つの答えを決めるので、グラフを"
+    "分けられません。分け方を「全て学習用」にしてください。"
+)
 COMPOSE_VALID_NOTE = (
     "検証用の分割がありません。学習のコードは検証用のデータで式の値を確かめる"
     "ので、検証用の割合を 0 より大きくしてください。"
 )
+
+# グラフのレシピの鍵から, 画面での呼び名
+GRAPH_PARTS = {"nodes": "頂点", "edges": "辺", "graphs": "グラフ"}
 
 # 区間の下書きの通知で, 長さをそろえる手順と秒数の引数を呼ぶ画面の名前.
 # 持ち主は ML-EDA の STEP_NAMES と PARAM_NAMES. ML-Quest の中心は ML-EDA に
@@ -1155,7 +1170,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
     whole = takes_all_rows(problem, reading)
-    given = None if whole else get_value(problem, "data.split")
+    given = None if whole else written_split(problem)
     split: dict[str, Any] = {"method": "none"}
     if given:
         split = {"method": "given", "column": given["column"]}
@@ -1169,7 +1184,9 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                      column=data_columns(problem)[asked_name(reading)])
     recipe: dict[str, Any] = {"format_version": 1, "task": "none",
                               "steps": [], "split": split}
-    if kind is None:
+    if kind == "graph":
+        recipe = graph_recipe(problem, names, split)
+    elif kind is None:
         # 式で使わない列は落とす (文や時刻の列が残ると, 書き出しで止まる)
         columns = data_columns(problem)
         used = {columns[name] for name in names}
@@ -1200,10 +1217,11 @@ def compose_recipe(problem: dict, notes: list) -> dict:
            for column in traits.get(name, {}).get("whole", [])]
         + ([given["column"]] if given and given.get("lacking") else [])
     )
-    recipe["steps"] = [
-        {"op": "filter_rows", "column": column, "compare": "notna"}
-        for column in lacking
-    ] + recipe["steps"]
+    if lacking:
+        recipe["steps"] = [
+            {"op": "filter_rows", "column": column, "compare": "notna"}
+            for column in lacking
+        ] + recipe["steps"]
     notes.append(COMPOSE_TEXT_NOTE if reading.sequences
                  else COMPOSE_NOTES[kind])
     if reading.sequences and not given:
@@ -1222,6 +1240,9 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     unused = None if whole else get_value(problem, "data.unused_split")
     if unused:
         notes.append(unused_text(unused))
+    written = None if whole or given else get_value(problem, "data.split")
+    if written:
+        notes.append(COMPOSE_GRAPH_SPLIT_NOTE.format(column=written["column"]))
     if movable_shapes(reading):
         notes.append(COMPOSE_SHAPE_NOTE)
     if whole:
@@ -1230,6 +1251,83 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         notes.append(COMPOSE_SCALE_NOTE)
 
     return recipe
+
+
+def graph_recipe(problem: dict, names: list[str], split: dict) -> dict:
+    """
+    グラフのデータのレシピの雛形を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書いた式で学ぶ, グラフのデータの問題)
+    names: list[str]
+        式で使うデータの名前
+    split: dict
+        分け方
+
+    Returns
+    ----------
+    recipe: dict
+        ML-EDA のグラフのレシピ (1 枚を 1 件とし, 式で使う列だけを書き出す.
+        同じ網を何度も記録したグラフは, 網の違いで分ける. 1 枚だけなら分けない)
+    """
+    traits = data_traits(problem)
+    recipe: dict[str, Any] = {
+        "format_version": 1, "unit": "graph", "nodes": [], "edges": [],
+        "graphs": []
+    }
+    for part, column, array in graph_arrays(traits, names):
+        item = column if array == column else {"column": column,
+                                               "name": array}
+        if item not in recipe[part]:
+            recipe[part].append(item)
+
+    # 網が 1 つだけなら, 記録した時ごとに分ける. テスト用は, 3 つに分けられる
+    # ときだけ
+    owner = traits.get(OWNER, {})
+    count, networks = owner.get("count", 0), owner.get("networks", 0)
+    if count == 1:
+        recipe["unit"] = "whole"
+    else:
+        shared = networks == 1
+        recipe["split"] = split if split["method"] == "none" else {
+            **split, "same_network": "shared" if shared else "separate",
+            **({} if (count if shared else networks) > 2 else {"test": 0})
+        }
+
+    return recipe
+
+
+def graph_arrays(
+    traits: dict[str, dict], names: list[str]
+) -> list[tuple[str, str, str]]:
+    """
+    式で使う名前から, グラフのデータの書き出す列を返す関数
+
+    Parameters
+    ----------
+    traits: dict[str, dict]
+        データを入れたときに残した記録 (data.shapes)
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    arrays: list[tuple[str, str, str]]
+        レシピの鍵 (nodes, edges, graphs), 元の列, 書き出す配列の名前. つなが
+        りを表す番号と数は, いつも書き出されるので除く
+    """
+    arrays = []
+    for name in names:
+        # 値のあるなしの印は, 元の列と一緒に書き出される
+        trait = traits.get(name, {})
+        trait = traits.get(trait.get("known_of"), trait)
+        if "column" in trait and "points_to" not in trait:
+            arrays.append((f"{trait['per']}s", trait["column"],
+                           trait["array"]))
+
+    return arrays
 
 
 def anomaly_recipe(data: dict, notes: list) -> dict:
@@ -1640,7 +1738,9 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
     reading = read_composed(problem)
     names = used_data(problem, reading)
     conflicts = []
-    if content_kind_of(problem) is None:
+    if content_kind_of(problem) == "graph":
+        conflicts += graph_conflicts(problem, names, recipe)
+    elif content_kind_of(problem) is None:
         columns, (dropped, _) = data_columns(problem), recipe_columns(recipe)
         lost = [columns[name] for name in names if columns[name] in dropped]
         if lost:
@@ -1679,6 +1779,54 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
               "choices": []}
 
     return result
+
+
+def graph_conflicts(
+    problem: dict, names: list[str], recipe: dict
+) -> list[dict]:
+    """
+    グラフのデータのレシピの, 式で使う列の抜けと, 分け方の食い違いを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+    recipe: dict
+        ML-EDA のグラフのレシピ
+
+    Returns
+    ----------
+    conflicts: list[dict]
+        食い違い (確認の形. どれも error)
+    """
+    # 書き出す列を選んでいないレシピは, 使える列を全て書き出す
+    lost = []
+    for part, column, array in graph_arrays(data_traits(problem), names):
+        chosen = recipe.get(part)
+        given = [(column, plain_name(column))] if chosen is None else [
+            (item.get("column"), item.get("name") or plain_name(
+                str(item.get("column"))
+            )) if isinstance(item, dict) else (item, plain_name(str(item)))
+            for item in chosen
+        ]
+        if (column, array) not in given:
+            label = f"「{column}」" + (
+                "" if array == column else f" (名前は {array})"
+            )
+            lost.append(f"{GRAPH_PARTS[part]}の列{label}")
+    conflicts = [] if not lost else [finding(
+        "error", "data.recipe",
+        f"式で使う{'、'.join(dict.fromkeys(lost))}が、書き出す列にありません。"
+        "データの分析で足してください。"
+    )]
+    method = (recipe.get("split") or {}).get("method", "none")
+    if takes_all_rows(problem, read_composed(problem)) and method != "none":
+        conflicts.append(finding("error", "data.recipe",
+                                 COMPOSE_GRAPHS_NOTE))
+
+    return conflicts
 
 
 def column_conflicts(problem: dict, recipe: dict) -> list[dict]:

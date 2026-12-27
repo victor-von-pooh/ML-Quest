@@ -1849,8 +1849,9 @@ def content_kind_of(problem: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        image (画像), text (文), audio (音声), pointcloud (点群) か
-        array (数値の配列). 表と時系列と, データを入れていなければ None
+        image (画像), text (文), audio (音声), pointcloud (点群), array
+        (数値の配列) か graph (グラフ). 表と時系列と, データを入れていなければ
+        None
     """
     # 実演の記録は, カメラがあれば画像
     if demonstrations_of(problem).get("cameras"):

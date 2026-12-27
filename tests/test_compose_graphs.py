@@ -1,0 +1,450 @@
+"""
+大きさの違うグラフが何枚も入ったデータを, 役割「式で組み立てる」で, 頂点と辺の
+列の名前のまま式に書き, 学習の終わりまで進めることを確認するテスト
+"""
+
+from pathlib import Path
+import subprocess
+import sys
+from typing import Any, Optional
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from composed import PART
+from ml_quest import (
+    answer, apply_recipe, attach_data, make_project, new_problem,
+    next_steps, project_error, questions, recipe_from, record_project
+)
+from ml_quest.bridge import graph_recipe
+from ml_quest.compose_role import compose_faults
+from ml_quest.content_shapes import COUNTED_COLUMNS, MAX_KINDS
+
+pytest.importorskip("ml_eda.graphset")
+
+# 学習まで通すのに要るもの (CI の train のジョブで入れる)
+TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol")
+
+# 分け方
+SPLIT = {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0}
+
+# 道のりの短い方を, 辺の両方の向きに何度も伝える式
+WAYS = (
+    "M: モデル 1 -> 1\n"
+    "t: 5 回, 始め 5 * (1 - 駅), 次 min(t, "
+    "min_at(t[始点] + M(長さ), 終点, t), min_at(t[終点] + M(長さ), 始点, t))"
+)
+FAR = "差との比 (小さいほど良い): " \
+      "norm(t[-1] - 道のり) / norm(道のり - mean(道のり))"
+
+# 課題の名前から, 式で使うもの, 小さくするものと守る条件, 確認に使う値, 確認に
+# 使う値の上限, config の差分. 答えのある課題, 答えが無く条件だけの課題, モデル
+# の無い課題
+TASKS = {
+    "ways": (WAYS, "差: mse(t[-1], 道のり)", FAR, 0.2,
+             ("trainer.epochs=150",)),
+    "rules": (WAYS + "\nu = t[-1]",
+              "大きく: -mean(u)\n行き: 100 * (u[終点] - u[始点] <= 長さ)\n"
+              "帰り: 100 * (u[始点] - u[終点] <= 長さ)", FAR, 0.2,
+              ("trainer.epochs=150",)),
+    "ratio": ("k: 求める 1, 0..5",
+              "差: mean((abs(道のり[終点] - 道のり[始点]) - k * 長さ)^2)",
+              "1 とのずれ (小さいほど良い): abs(k - 1)", 0.01, ()),
+}
+
+
+def write_water(root: Path) -> Path:
+    """
+    名前のぶつかる列, 文字の列, 欠けた値と, 網ごとの表を持つ, 水道の網を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+
+    Returns
+    ----------
+    path: Path
+        頂点, 辺, 網の表のあるフォルダ
+    """
+    path = root / "water"
+    path.mkdir()
+    sizes = {f"地区{index}": 4 + index for index in range(6)}
+    pd.DataFrame([
+        {"地区": town, "弁": index, "高さ": index * 0.5, "max": 1.5,
+         "種類": ("タンク", "蛇口", "継ぎ目")[index % 3], "重さ": index + 1.0,
+         "水 圧": index * 0.1 if index else None, "nodes": 2.0,
+         "メモ": f"{town}-{index}"}
+        for town, size in sizes.items() for index in range(size)
+    ]).to_csv(path / "nodes.csv", index=False)
+    pd.DataFrame([
+        {"地区": town, "from": index - 1, "to": index, "重さ": index * 2.0,
+         "材": ("鉄", "樹脂")[index % 2]}
+        for town, size in sizes.items() for index in range(1, size)
+    ]).to_csv(path / "edges.csv", index=False)
+    pd.DataFrame({"地区": list(sizes), "使う水": np.arange(6) * 1.5}).to_csv(
+        path / "graphs.csv", index=False
+    )
+
+    return path
+
+
+def write_roads(root: Path, count: int = 30) -> Path:
+    """
+    町ごとに大きさの違う道の網と, 駅までの道のりを書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+    count: int = 30
+        町の数
+
+    Returns
+    ----------
+    path: Path
+        頂点と辺の表のあるフォルダ
+    """
+    path, numbers = root / "roads", np.random.default_rng(0)
+    path.mkdir()
+    nodes, edges = [], []
+    for town in range(count):
+        # 駅から枝分かれする道. 辺を書く向きは 1 つおきに逆
+        size, far = 6 + town % 5, [0.0]
+        for index in range(1, size):
+            start = (index - 1) // 2
+            length = float(numbers.uniform(0.2, 1.0))
+            far.append(far[start] + length)
+            ends = (start, index) if index % 2 else (index, start)
+            edges.append({"町": f"町{town}", "始点": f"P{ends[0]}",
+                          "終点": f"P{ends[1]}", "長さ": length})
+        nodes += [{"町": f"町{town}", "交差点": f"P{index}",
+                   "駅": int(index == 0), "道のり": way}
+                  for index, way in enumerate(far)]
+    pd.DataFrame(nodes).to_csv(path / "nodes.csv", index=False)
+    pd.DataFrame(edges).to_csv(path / "edges.csv", index=False)
+
+    return path
+
+
+def graph_problem(
+    source: Path, names: str = "", terms: str = "", measures: str = "",
+    copies: Optional[Path] = None
+) -> dict:
+    """
+    グラフのデータを入れ, 式で組み立てる問題の設定を作る関数
+
+    Parameters
+    ----------
+    source: Path
+        グラフのデータ
+    names: str = ""
+        式で使うもの (空なら, 式の問いに答えない)
+    terms: str = ""
+        小さくするものと守る条件
+    measures: str = ""
+        結果の確認に使う値
+    copies: Optional[Path] = None
+        データをコピーする場所
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    problem = new_problem("道の網")
+    for key, value in (
+        ("issue.kind", "build"), ("issue.pain", "駅までの道のりを知りたい。"),
+        ("ml.use", True), (f"{PART}.keeps", ["solution"]),
+        (f"{PART}.what", "交差点ごとの道のり"), (f"{PART}.role", "compose")
+    ):
+        problem = answer(problem, key, value)
+    problem = attach_data(problem, str(source),
+                          copy_to=str(copies) if copies else None)
+    for key, value in (
+        ("compose.names", names), ("compose.terms", terms),
+        ("compose.measures", measures), ("baseline", "今の解き方")
+    ):
+        problem = answer(problem, f"{PART}.{key}", value) if value else problem
+    problem = answer(problem, "verification.success", "今の解き方より良い")
+
+    return problem
+
+
+def names_help(problem: dict) -> str:
+    """
+    「式で使うものは何ですか」の説明を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    text: str
+        問いの説明
+    """
+    text = next(item["help"] for item in questions(problem)
+                if item["id"] == f"{PART}.compose.names")
+
+    return text
+
+
+def loaded(problem: dict) -> Any:
+    """
+    レシピの下書きに書いた読み方で, データを読む関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定
+
+    Returns
+    ----------
+    data: Any
+        ML-EDA の Data
+    """
+    import ml_eda
+
+    load = recipe_from(problem)["load"]
+    data = ml_eda.load_data(load["path"], loader=load["loader"],
+                            **(load["options"] or {}))
+
+    return data
+
+
+def test_names_match_dataset(tmp_path: Path) -> None:
+    """
+    式で使えると伝えた名前は, ML-EDA が書き出す配列と 1 つずつ合い, 何ごとの値か
+    と種類の数も同じになる
+    """
+    import ml_eda
+    from ml_eda import graphset
+
+    problem = graph_problem(write_water(tmp_path), "p: 求める 1",
+                            "差: mean((高さ - p)^2)")
+    traits = problem["data"]["shapes"]
+    assert {"高さ", "max_", "node_重さ", "edge_重さ", "node_nodes", "水_圧",
+            "水_圧_known", "種類", "材", "使う水", "from_", "to"} <= set(traits)
+    assert "メモ" not in traits and "地区" not in traits
+
+    # 使える名前を全て書き出す
+    recipe = graph_recipe(problem, list(traits), SPLIT)
+    data = loaded(problem)
+    ml_eda.export_dataset(data, recipe, tmp_path / "dataset")
+    dataset = ml_eda.load_dataset(tmp_path / "dataset")
+    assert set(dataset.joined("train", numpy=True)) == {
+        trait["array"] for trait in traits.values()
+    }
+    for item in dataset.info["arrays"]:
+        trait = next(trait for trait in traits.values()
+                     if trait["array"] == item["name"])
+        assert trait["per"] == item["per"]
+        assert trait.get("kinds") == (len(item["kinds"]) if "kinds" in item
+                                      else None)
+
+    # 書き写した上限と, ML-EDA が数えて作る列
+    assert MAX_KINDS == graphset.MAX_KINDS
+    assert set(data.frame.columns) - {"使う水", "地区"} >= set(COUNTED_COLUMNS)
+
+
+def test_help_shows_both_ways(tmp_path: Path) -> None:
+    """
+    問いの説明は, グラフの枚数と, 頂点と辺の列の名前と, どちらの向きにもつなが
+    る道の書き方を伝える
+    """
+    text = names_help(graph_problem(write_roads(tmp_path)))
+    for words in (
+        "列「町」の値ごとに分けた 30 枚のグラフです。",
+        "頂点ごとの値: 駅、道のり。辺ごとの値: 長さ。",
+        "辺の両端の頂点の番号: 始点、終点。",
+        "「sum_at(駅[始点], 終点, 駅) + sum_at(駅[終点], 始点, 駅)」のように",
+    ):
+        assert words in text
+
+    # 名前の替わった列と, 文字の列の使い方
+    text = names_help(graph_problem(write_water(tmp_path)))
+    for words in ("max_ (元の名前は「max」)", "node_重さ (元の名前は「重さ」)",
+                  "モデルには one_hot(種類, 3) を渡す",
+                  "水_圧_known (水_圧 の値があれば 1、欠けていれば 0)"):
+        assert words in text
+
+
+def test_known_names_tell_what_they_belong_to(tmp_path: Path) -> None:
+    """
+    使える名前の一覧は, 1 つずつ, 頂点と辺とグラフのどれごとの値かを伝える
+    """
+    problem = graph_problem(write_water(tmp_path), "p: 求める 1")
+    known = next(item["known"] for item in questions(problem)
+                 if item["id"] == f"{PART}.compose.terms")
+    texts = {item["name"]: item["text"] for item in known}
+    assert texts["p"] == "p: 求める 1"
+    assert texts["高さ"] == "頂点ごとの値"
+    assert texts["edge_重さ"] == "辺ごとの値 (元の名前は「重さ」)"
+    assert texts["使う水"] == "グラフごとの値"
+    assert texts["種類"].startswith("頂点ごとの値 (3 種類の番号。")
+    assert texts["from_"] == "辺の始まりの頂点の番号"
+    assert texts["graph"] == "頂点がどのグラフのものかの番号"
+
+    # 辺の両端は, 列の名前だけを出す. ほかに抜けている名前は無い
+    assert set(problem["data"]["shapes"]) - set(texts) == {"src", "dst"}
+
+
+def test_dividing_column_is_kept(tmp_path: Path) -> None:
+    """
+    グラフを分けた列は設定に残し, 後から分け方の変わるデータを読んでも同じ列で
+    分ける
+    """
+    source = write_roads(tmp_path)
+    problem = graph_problem(source, *TASKS["ways"][:3])
+    kept = {"graph_column": "町", "node_column": "交差点"}
+    assert problem["data"]["options"] == kept
+    assert recipe_from(problem)["load"]["options"] == kept
+
+    # 別の列でも分けられる表に替わっても, 残した列で読む
+    for name in ("nodes.csv", "edges.csv"):
+        table = pd.read_csv(source / name)
+        table.insert(0, "graph", 0)
+        table.to_csv(source / name, index=False)
+    assert loaded(problem).source["name_columns"]["node_graph"] == "町"
+
+
+def test_recipe_holds_used_columns(tmp_path: Path) -> None:
+    """
+    レシピの下書きは, 式で使う列だけを書き出し, 抜けた列と, 分けられない課題の
+    分け方を食い違いとして伝える
+    """
+    source = write_roads(tmp_path)
+    problem = graph_problem(source, *TASKS["ways"][:3])
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["unit"] == "graph"
+    assert recipe["nodes"] == ["駅", "道のり"] and recipe["edges"] == ["長さ"]
+    assert apply_recipe(problem, recipe)["conflicts"] == []
+    found = apply_recipe(problem, {**recipe, "nodes": ["駅"]})["conflicts"]
+    assert "式で使う頂点の列「道のり」が、書き出す列にありません。" in (
+        found[0]["message"]
+    )
+
+    # モデルの無い課題は, 全てのグラフを使う
+    problem = graph_problem(source, *TASKS["ratio"][:3])
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["split"]["method"] == "none"
+    found = apply_recipe(problem, {**recipe, "split": SPLIT})["conflicts"]
+    assert "グラフを分けられません。" in found[0]["message"]
+
+
+@pytest.mark.parametrize(("names", "terms", "words"), [
+    ("M: モデル from_, 高さ -> 1", "差: mean(M(from_, 高さ)^2)",
+     "from_ は番号なので、モデル M にはそのまま渡せません。"
+     "高さ[from_] のように、番号で選んだ値を渡してください。"),
+    ("M: モデル 種類, 高さ -> 1", "差: mean(M(種類, 高さ)^2)",
+     "「種類の印 = one_hot(種類, 3)」の行を足し、"),
+    ("M: モデル 高さ -> 種類 と同じ", "差: ce(M(高さ), 種類)",
+     "「種類 と同じ」を種類の数の 3 に替え、"),
+    ("M: モデル 高さ -> 1", "差: mse(M(高さ), max)",
+     "入れたデータの「max」は、式では max_ と書きます。"),
+    ("M: モデル 高さ -> 1", "差: mse(M(高さ), 重さ)",
+     "式では node_重さ か edge_重さ と書きます。"),
+])
+def test_misused_names_are_told(
+    tmp_path: Path, names: str, terms: str, words: str
+) -> None:
+    """
+    番号をそのままモデルに渡す行と, 元の列の名前のままの行に, 直し方を伝える
+    """
+    problem = graph_problem(write_water(tmp_path), names, terms)
+    assert words in "".join(text for _, text in compose_faults(problem))
+
+
+def test_other_roles_point_to_formulas(tmp_path: Path) -> None:
+    """
+    グラフから学ぶ雛形は無いので, ほかの役割で全て答えても書き出しで落ちず, 式
+    で組み立てる道を伝える
+    """
+    problem = graph_problem(write_water(tmp_path))
+    for key, value in (
+        ("role", "predict"), ("target.kind", "column"),
+        ("target.source", "column"), ("target.column", "使う水"),
+        ("output", "value"), ("task", "regression"), ("method", "scratch"),
+        ("evaluation.metric", "mae"), ("unit", "row")
+    ):
+        problem = answer(problem, f"{PART}.{key}", value)
+    message = project_error(problem)
+    assert message is not None and "「式で組み立てる」を選ぶと" in message
+    with pytest.raises(ValueError, match="グラフのデータから学ぶ雛形は"):
+        make_project(problem, tmp_path / "project")
+
+
+def test_single_network_is_told(tmp_path: Path) -> None:
+    """
+    1 枚だけのグラフは, まだ書き出せないことを, 書き出す前に伝える. 頂点の名前
+    が町ごとに違うので 1 枚と読まれた表は, 文のとおりに直せば書き出せる
+    """
+    source = write_roads(tmp_path, 8)
+    for name, columns in (("nodes", ["交差点"]), ("edges", ["始点", "終点"])):
+        table = pd.read_csv(source / f"{name}.csv")
+        for column in columns:
+            table[column] = table["町"] + table[column]
+        table.to_csv(source / f"{name}.csv", index=False)
+    told = str(project_error(graph_problem(source, *TASKS["ways"][:3])))
+    assert "グラフが 1 枚だけ" in told and "両方で graph_id に" in told
+    for name in ("nodes", "edges"):
+        table = pd.read_csv(source / f"{name}.csv")
+        table.rename(columns={"町": "graph_id"}).to_csv(
+            source / f"{name}.csv", index=False
+        )
+    assert project_error(graph_problem(source, *TASKS["ways"][:3])) is None
+
+
+def test_written_split_is_not_used_silently(tmp_path: Path) -> None:
+    """
+    グラフごとの分け方の列があっても, グラフのデータではまだ使えないので, 無作為
+    に分けることを伝える
+    """
+    source = write_roads(tmp_path)
+    towns = [f"町{index}" for index in range(30)]
+    pd.DataFrame({
+        "町": towns, "split": ["train"] * 20 + ["test"] * 10
+    }).to_csv(source / "graphs.csv", index=False)
+    problem = graph_problem(source, *TASKS["ways"][:3])
+    assert problem["data"]["split"]["column"] == "split"
+    drafted = recipe_from(problem)
+    assert drafted["recipe"]["split"]["method"] == "random"
+    assert any("列「split」に書いてある分け方は、グラフのデータではまだ使えない"
+               in note for note in drafted["notes"])
+    assert apply_recipe(problem, drafted["recipe"])["conflicts"] == []
+
+
+@pytest.mark.parametrize("name", list(TASKS))
+def test_train_from_tables(name: str, tmp_path: Path) -> None:
+    """
+    頂点と辺の表を入れて式に答えると, 書き出した学習のコードが書き換えずに終わ
+    り, 確認に使う値が良くなる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    import ml_eda
+    import ml_found
+
+    names, terms, measures, most, changes = TASKS[name]
+    problem = graph_problem(write_roads(tmp_path), names, terms, measures,
+                            tmp_path / "copies")
+    assert compose_faults(problem) == []
+    project = tmp_path / "project"
+    make_project(problem, project)
+    place = record_project(problem, project)["project"]["dataset"]
+    ml_eda.export_dataset(loaded(problem), recipe_from(problem)["recipe"],
+                          Path(place))
+    done = subprocess.run([sys.executable, "train.py", *changes],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*"))
+    rows = {item["name"]: item["rows"]
+            for item in ml_found.load_evaluations(str(run))}
+    reached = next(iter(rows["measures"][0].values()))
+    assert 0 <= reached <= most, rows["measures"]
+    text = next_steps(problem)[0]["text"]
+    assert "グラフの 1 枚を 1 件にし" in text

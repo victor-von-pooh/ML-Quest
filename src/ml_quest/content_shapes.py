@@ -1,11 +1,15 @@
 # 入れたデータの 1 件の形. 役割「式で組み立てる」の式で, データを見れば分かる数
 # を書かなくてよいように, データを入れたときに問題の設定の data.shapes に残す.
 # 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
-from typing import Any, Optional
+import keyword
+from typing import Any, Container, Optional
 
 import pandas as pd
 
-from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, usable_name
+from ml_quest.compose_names import (
+    CONTENT_NAMES, EDGE_COUNT, LINK_NAMES, NODE_COUNT, OWNER, SOURCE_END,
+    TARGET_END, TARGET_NAME, plain_name, usable_name
+)
 
 # 1 件の形の軸を持つ, ML-EDA の表の列 (並びは, 学習のコードに届く軸の順)
 SIZE_COLUMNS = {
@@ -19,6 +23,12 @@ FIXED_SIZES = {"pointcloud": (3,)}
 # 複素数の配列の, ML-EDA の配列の説明の dtype の値 (実数の配列の説明には
 # dtype が無い)
 COMPLEX_DTYPE = "complex64"
+
+# グラフの頂点か辺の文字の列を, 番号にして使える種類の数の上限と, 1 枚を 1 行に
+# した表のうち, ML-EDA が数えて作る列 (どちらも ML-EDA の書き出しと同じ. 食い違
+# いはテストで確かめる)
+MAX_KINDS = 50
+COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
 
 
 def content_shapes(data: Any) -> Optional[dict[str, dict]]:
@@ -38,8 +48,12 @@ def content_shapes(data: Any) -> Optional[dict[str, dict]]:
         ある件だけの形なら, 欠けることのある配列の列). 画像や音声と組にした配列
         では, さらに material (データセットの中の名前), column (場所を持つ列),
         lacking (配列の無い件があれば True). 形の分からないものは空の辞書.
-        表と文では None (表の列はどれも 1 つの値, 文の長さは語彙の手順で決まる)
+        グラフでは graph_traits の記録. 表と文では None (表の列はどれも 1 つの
+        値, 文の長さは語彙の手順で決まる)
     """
+    if data.kind == "graph":
+        shapes = graph_traits(data)
+        return shapes
     source, name = data.source or {}, CONTENT_NAMES.get(data.kind)
     shapes: dict[str, dict] = {}
     if data.kind == "array":
@@ -125,3 +139,133 @@ def table_trait(kind: str, frame: pd.DataFrame) -> dict:
         trait = {"uneven": found} if len(found) > 1 else {"shape": found[0]}
 
     return trait
+
+
+def graph_traits(data: Any) -> dict[str, dict]:
+    """
+    グラフのデータの, 式で使う名前ごとの記録を作る関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (グラフ)
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, per (node, edge, graph のどれごとに 1 つか), shape
+        (数の値は 1 列, 番号は空), array (書き出す配列の名前), column (元の
+        列). 番号なら, 指す相手 points_to (node か graph) か, 種類の数 kinds
+        (欠けた値があれば, それも 1 種類に数える).
+        値のあるなしの印なら known_of. 名前 graph には, グラフの枚数 count,
+        つながりの違う網の数 networks, 分けた列 column も入る
+    """
+    used = (data.source or {}).get("name_columns") or {}
+    traits: dict[str, dict] = {
+        "node": {"per": "node", "shape": [], "array": "node"},
+        OWNER: {"per": "node", "shape": [], "array": OWNER,
+                "points_to": "graph", "count": len(data.graphs),
+                "networks": len(set(data.graphs.networks.tolist()))},
+        SOURCE_END: {"per": "edge", "shape": [], "array": SOURCE_END,
+                     "points_to": "node"},
+        TARGET_END: {"per": "edge", "shape": [], "array": TARGET_END,
+                     "points_to": "node"},
+        NODE_COUNT: {"per": "graph", "shape": [1], "array": NODE_COUNT},
+        EDGE_COUNT: {"per": "graph", "shape": [1], "array": EDGE_COUNT},
+    }
+    group = used.get("node_graph") or used.get("edge_graph")
+    if group:
+        traits[OWNER]["column"] = str(group)
+
+    # 辺の両端は, データの列の名前でも使える
+    for end, key in ((SOURCE_END, "from"), (TARGET_END, "to")):
+        if used.get(key):
+            name = usable_name(str(used[key]), ())
+            traits.setdefault(name, {**traits[end], "column": str(used[key])})
+
+    # 書き出せる列. 頂点と辺で同じ名前の列と, つながりの名前と同じ列は, node_
+    # や edge_ を前に付ける
+    columns, links = graph_columns(data), list(traits)
+    owners: dict[str, set] = {name: {"link"} for name in links}
+    for per, column, _ in columns:
+        owners.setdefault(plain_name(column), set()).add(per)
+    arrays: set[str] = set(LINK_NAMES)
+    for per, column, values in columns:
+        name = plain_name(column)
+        name = usable_name(name if owners[name] == {per}
+                           else f"{per}_{name}", traits)
+        numeric = pd.api.types.is_numeric_dtype(values)
+        empty = bool(values.isna().any())
+        array = array_name(name, arrays)
+        arrays.add(array)
+        traits[name] = {
+            "per": per, "shape": [1] if numeric else [], "array": array,
+            "column": column,
+            # 欠けた値は, 最後の番号になる
+            **({} if numeric else {"kinds": int(values.nunique()) + empty})
+        }
+        if empty:
+            traits[usable_name(f"{name}_known", traits)] = {
+                "per": per, "shape": [1], "array": f"{array}_known",
+                "known_of": name
+            }
+
+    return traits
+
+
+def graph_columns(data: Any) -> list[tuple[str, str, pd.Series]]:
+    """
+    グラフのデータの, 数か番号にして書き出せる列を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (グラフ)
+
+    Returns
+    ----------
+    columns: list[tuple[str, str, pd.Series]]
+        何ごとに 1 つの値か (node, edge, graph) と, 列の名前と, 値. 頂点か辺の
+        列から作ったグラフの列は除く
+    """
+    frames = {"node": data.graphs.nodes, "edge": data.graphs.edges,
+              "graph": data.frame}
+    columns = []
+    for per, frame in frames.items():
+        held = {name for _, name, _ in columns}
+        for name in frame.columns:
+            if per == "graph" and (name in COUNTED_COLUMNS or name in held):
+                continue
+            values = frame[name]
+            kinds = values.nunique()
+            texts = values.dropna().map(lambda value: isinstance(value, str))
+            if pd.api.types.is_numeric_dtype(values) or (
+                texts.all() and kinds <= MAX_KINDS and kinds < len(texts)
+            ):
+                columns.append((per, str(name), values))
+
+    return columns
+
+
+def array_name(name: str, taken: Container[str]) -> str:
+    """
+    式で使う名前から, 書き出す配列の名前を決める関数
+
+    Parameters
+    ----------
+    name: str
+        式で使う名前
+    taken: Container[str]
+        ほかの配列の名前
+
+    Returns
+    ----------
+    array: str
+        同じ名前か, ML-EDA で使えない終わりの _ を外した名前 (ほかと重なれ
+        ば, 前に x_ を付ける)
+    """
+    array = name.rstrip("_")
+    while array in taken or keyword.iskeyword(array):
+        array = f"x_{array}"
+
+    return array

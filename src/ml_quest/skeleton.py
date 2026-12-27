@@ -33,7 +33,8 @@ from ml_quest.data import (
 )
 from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.compose_skeleton import (
-    compose_files, compose_libraries, compose_steps, write_models
+    compose_files, compose_libraries, compose_reason, compose_steps,
+    write_models
 )
 from ml_quest.demonstrations import (
     STILL_ACTIONS, action_lines, demonstration_lines, score_lines
@@ -7253,6 +7254,12 @@ OWN_MESSAGE = (
     "ます。近い雛形が出ていれば、それを選んでも書き出せます。"
 )
 
+# グラフのデータを, 式で組み立てる以外の雛形で書き出そうとしたときの文
+GRAPH_MESSAGE = (
+    "頂点の表と辺の表を合わせたグラフのデータから学ぶ雛形は、まだありません。"
+    + COMPOSE_STEP
+)
+
 # 予測の雛形が使えない, 正解の出どころ (正解と比べずに学ぶもの)
 UNMATCHED_SOURCES = ("objective", "instruction")
 
@@ -7337,9 +7344,15 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         reason = (f"{PART}.role", OWN_MESSAGE)
         return reason
 
-    # 式で組み立てる問題は, 書いた式だけで決まる
+    # 式で組み立てる問題は, 書いた式と, グラフの枚数で決まる
     if is_composed(problem):
-        return None
+        reason = compose_reason(problem)
+        return reason
+
+    # グラフは, 式で組み立てるほかに学ぶ雛形が無い
+    if content_kind_of(problem) == "graph":
+        reason = (f"{PART}.role", GRAPH_MESSAGE)
+        return reason
 
     # 古い問題の設定に残った選べない作り方 (学習しない作り方) は, 選び
     # 直すまで書き出さない (別の作り方に読み替えない)
@@ -8472,7 +8485,10 @@ def next_steps(
     upgraded = upgrade_problem(problem)
     if part is not None:
         upgraded = part_problem(upgraded, part)
-    if kind != "compose" or read_composed(upgraded).faults:
+    if (
+        kind != "compose" or read_composed(upgraded).faults
+        or compose_reason(upgraded) is not None
+    ):
         return None
     steps = [{**step, "text": step["text"].replace("`", "")}
              for step in compose_steps(upgraded)]
