@@ -5,8 +5,11 @@ import re
 import unicodedata
 from typing import Any, Container, Mapping, Optional
 
-from ml_quest.formula_book import STEP
+from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import CONSTANTS, FUNCTIONS
+
+# 列の名前には使えない, 式で意味の決まっている名前
+FIXED_NAMES = (*FUNCTIONS, *CONSTANTS, STEP, PROGRESS)
 
 # 1 件の中身で学ぶデータの種類から, 式で使う名前
 CONTENT_NAMES = {"image": "image", "text": "text", "audio": "audio",
@@ -59,9 +62,7 @@ def usable_name(text: str, taken: Container[str]) -> str:
         に _ を付ける
     """
     name = plain_name(text)
-    while name in taken or name in (*FUNCTIONS, *CONSTANTS, STEP) or (
-        keyword.iskeyword(name)
-    ):
+    while name in taken or name in FIXED_NAMES or keyword.iskeyword(name):
         name += "_"
 
     return name

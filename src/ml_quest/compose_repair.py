@@ -24,17 +24,40 @@ FRACTION = re.compile(
 )
 
 # 名前が違うだけで, 同じ計算をする関数
-SAME_FUNCTIONS = {"ln": "log", "arctan2": "atan2", "average": "mean"}
+SAME_FUNCTIONS = {"ln": "log", "arctan2": "atan2", "average": "mean",
+                  "concat": "cat", "concatenate": "cat", "view": "reshape"}
 
 # np. や torch. を外しても同じ計算になる関数と数
 PLAIN_FUNCTIONS = (
     "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan2", "arctan2", "exp",
     "log", "sqrt", "abs", "sign", "mean", "average", "sum", "real", "imag",
-    "conj", "angle", "sigmoid", "pi"
+    "conj", "angle", "sigmoid", "pi", "cat", "concat", "concatenate", "stack",
+    "reshape", "einsum", "arange", "where"
 )
 PREFIX = re.compile(
-    r"(?<!\w)(?:np|numpy|jnp|torch|math)\.(?=(?:"
-    + "|".join(PLAIN_FUNCTIONS) + r")(?!\w))"
+    r"(?<!\w)(?:np|numpy|jnp|torch|math)\.(?:"
+    r"linalg\.(?=(?:solve|inv|det|norm)(?!\w))|"
+    r"(?=(?:" + "|".join(PLAIN_FUNCTIONS) + r")(?!\w)))"
+)
+
+# 値か大きさを並べて渡す関数の呼び出し. NumPy や PyTorch では, 並びを [ ] か
+# ( ) で囲む
+LISTED = re.compile(
+    r"(?<!\w)(?:cat|stack|reshape|zeros|normal|uniform)\s*(?=\()"
+)
+
+# 値の後に付けて書いた関数. 例: a.reshape(2, 3)
+METHOD = re.compile(
+    rf"(?<![\w.])({NAME}(?:\[[^\[\]]*\])?)\.({NAME})(?=\()"
+)
+
+# NumPy や PyTorch で, 値の次に軸の番号を書ける関数. max と min だけは, 値を 2
+# つ並べる書き方と見分けられないので, 値の後に付けて書いたときだけ直す
+AXIS_SECOND = ("argmax", "argmin", "argsort", "cumsum", "log_softmax",
+               "logsumexp", "mean", "prod", "softmax", "sort", "std", "sum",
+               "var")
+WITH_AXIS = re.compile(
+    r"(?<![\w.])(?:" + "|".join(AXIS_SECOND) + r")(?=\()"
 )
 
 # 最後の値の書き方
@@ -69,10 +92,12 @@ def repaired(
     fixed: str
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
-    steps = (spelled_bars, spelled_words, spelled_slopes, spelled_places,
-             spelled_products)
+    steps = (spelled_bars, spelled_words, spelled_lists, spelled_slopes,
+             spelled_places, spelled_products)
     fixed = plain_line(text).replace("**", "^")
+    # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
+           and word not in ("True", "False")
            for word in re.findall(NAME, fixed)):
         return ""
     for step in steps:
@@ -271,6 +296,7 @@ def spelled_words(checker: "Checker", text: str) -> str:
     """
     spelled = LAST.sub("[-1]", PREFIX.sub("", text))
     spelled = re.sub(r"(?<!\w)axis\s*=", "dim=", spelled)
+    spelled = re.sub(r"(?<!\w)keepdims\s*=", "keepdim=", spelled)
     for word in dict.fromkeys(re.findall(NAME, spelled)):
         called = re.search(rf"(?<!\w){re.escape(word)}\s*\(", spelled)
         usable = [*FUNCTIONS, *checker.models] if called else checker.names
@@ -291,6 +317,93 @@ def spelled_words(checker: "Checker", text: str) -> str:
                              spelled)
 
     return spelled
+
+
+def spelled_lists(checker: "Checker", text: str) -> str:
+    """
+    cat([a, b], 1) と reshape(a, (2, 3)) の並びを囲む括弧を外し, a.sum(1) と
+    sum(a, 1) を sum(a, dim=1) に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式
+    """
+    # 後ろの呼び出しから順に直すと, 前の始まりの位置がずれない
+    spelled = text
+    for found in reversed(list(METHOD.finditer(spelled))):
+        value, name = found.groups()
+        end = closing(spelled, found.end())
+        if name not in FUNCTIONS or end is None or (
+            value.split("[")[0] not in checker.names
+        ):
+            continue
+        rest = split_outside(spelled[found.end() + 1:end], ",")
+        if name in (*AXIS_SECOND, "max", "min"):
+            rest = [axis_named(rest[0]), *rest[1:]]
+
+        # where だけは, 値の前に条件を書く
+        pieces = [rest[0], value, *rest[1:]] if name == "where" else [
+            value, *rest
+        ]
+        spelled = (f"{spelled[:found.start()]}{name}("
+                   f"{', '.join(filter(None, pieces))}){spelled[end + 1:]}")
+    for found in reversed(list(WITH_AXIS.finditer(spelled))):
+        end = closing(spelled, found.end())
+        if end is None:
+            continue
+        value, *rest = split_outside(spelled[found.end() + 1:end], ",")
+        pieces = [value, *map(axis_named, rest[:1]), *rest[1:]]
+        spelled = (f"{spelled[:found.end()]}({', '.join(pieces)})"
+                   f"{spelled[end + 1:]}")
+
+    for found in reversed(list(LISTED.finditer(spelled))):
+        start, end = found.end(), closing(spelled, found.end())
+        if end is None:
+            continue
+        pieces = split_outside(spelled[start + 1:end], ",")
+        inside = [
+            piece[1:-1].strip()
+            if piece[:1] in ("[", "(") and closing(piece, 0) == len(piece) - 1
+            and len(split_outside(piece[1:-1], ",")) > 1 else piece
+            for piece in pieces
+        ]
+
+        # 並びの次に書いた数は, つなぐ値でなく軸の番号
+        if found.group().strip() in ("cat", "stack") and (
+            inside[0] != pieces[0]
+        ):
+            inside[1:2] = map(axis_named, inside[1:2])
+        spelled = (f"{spelled[:start]}({', '.join(filter(None, inside))})"
+                   f"{spelled[end + 1:]}")
+
+    return spelled
+
+
+def axis_named(piece: str) -> str:
+    """
+    軸の番号だけを書いた引数を, dim= の書き方に直す関数
+
+    Parameters
+    ----------
+    piece: str
+        引数の 1 つ
+
+    Returns
+    ----------
+    named: str
+        例: dim=1 (番号だけでなければ, そのまま)
+    """
+    named = f"dim={piece}" if re.fullmatch(r"-?\d+", piece) else piece
+
+    return named
 
 
 def spelled_slopes(checker: "Checker", text: str) -> str:

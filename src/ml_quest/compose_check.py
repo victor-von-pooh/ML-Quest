@@ -22,7 +22,7 @@ from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
     passed_places, passed_trees, size_mismatch
 )
-from ml_quest.formula_book import STEP, Book
+from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
     FormulaError, clean_text, formula_error, formula_names, near_names,
     parse_formula, relation_of
@@ -96,7 +96,8 @@ class Checker:
             ))
         except FormulaError:
             return message
-        moving = next((name for name in names if name in self.names
+        moving = next((name for name in names
+                       if name in (*self.names, PROGRESS)
                        and name not in usable), None)
         if moving is not None:
             message = (
@@ -126,7 +127,7 @@ class Checker:
         message: str
             直す所の文 (無ければ空)
         """
-        names = [*self.names, STEP] if looped else self.names
+        names = [*self.names, PROGRESS, *([STEP] if looped else [])]
         message = formula_error(text, names, self.moving, self.models, mixed)
         if message is None:
             message = self.call_message(
@@ -139,6 +140,8 @@ class Checker:
             )
         else:
             message = self.explained(text, message, looped)
+        message = message.replace(f"、{PROGRESS}。",
+                                  f"、{PROGRESS} (学習の進み具合)。")
 
         return message
 
@@ -703,8 +706,8 @@ def check_learned(reading: Reading) -> None:
         add_fault(
             reading, "names", wrong,
             f"{STEP} は、繰り返しの今の回数です。{wrong} は繰り返しの外の式でも"
-            "使っているので、値が決まりません。学習の進み具合で変わる値は、まだ"
-            "式で書けません。"
+            "使っているので、値が決まりません。学習の進み具合は、"
+            f"{PROGRESS} (0 から 1) と書きます。"
         )
         return
 

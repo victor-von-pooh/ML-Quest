@@ -18,8 +18,11 @@ from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, data_columns, data_shapes, movable_shapes,
     paired_names, read_composed, takes_all_rows, used_data
 )
-from ml_quest.compose_shapes import Shapes
-from ml_quest.formula_syntax import parse_formula, relation_of
+from ml_quest.compose_shapes import Shapes, formula_texts
+from ml_quest.formula_book import PROGRESS
+from ml_quest.formula_syntax import (
+    formula_names, parse_formula, relation_of
+)
 from ml_quest.handoff import describe
 from ml_quest.names import TASK_NAMES
 from ml_quest.problem import active_value, content_kind_of
@@ -1426,6 +1429,12 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
                      "その値 (`_known`) も並ぶ. 課題が解けたかは, まずここを"
                      "見る. 比べる相手との良し悪しが分かるのは, 「小さいほど"
                      "良い」か「大きいほど良い」と書いた値だけ")
+    if any(PROGRESS in formula_names(parse_formula(
+        text, reading.models, mixed=True
+    )) for text in formula_texts(reading)):
+        lines.append(f"- `{PROGRESS}` を使う式: 残る値は, `{PROGRESS}` を 1 と"
+                     "して計算したもの. 学習の途中に端末に出る学習用の値は, そ"
+                     f"の時点の `{PROGRESS}` で計算するので, 比べられない")
     if reading.unknowns:
         lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)")
     if names and not reading.networks:

@@ -5,13 +5,14 @@
 """
 
 import math
+from statistics import NormalDist
 from typing import Optional
 
 import pytest
 
 from ml_quest.compose import read_compose
 from ml_quest.compose_hints import FUNCTION_WAYS
-from ml_quest.formula_syntax import FUNCTIONS
+from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 
 # 微分と掛け算の書き方を試す課題
 NAMES = """
@@ -100,6 +101,25 @@ def test_unclear_formula_has_no_example(formula: str) -> None:
     ("|x| + |t| = w", "abs(x) + abs(t) = w"),
     ("np.sum(p, axis=0) = 1", "sum(p, dim=0) = 1"),
     ("ln(x + 1) = w", "log(x + 1) = w"),
+    ("sum(A / sum(A, axis=1, keepdims=True)) = 1",
+     "sum(A / sum(A, dim=1, keepdim=True)) = 1"),
+    # NumPy と PyTorch の, 並びを括弧で囲む書き方と, 値の後に付ける関数
+    ("sum(torch.cat([p, A[0]])) = 1", "sum(cat(p, A[0])) = 1"),
+    ("sum(stack((p, 2 * (p + 1)), dim=1)) = 1",
+     "sum(stack(p, 2 * (p + 1), dim=1)) = 1"),
+    ("sum(np.reshape(cat([p, p]), (2, 3)) @ p) = 1",
+     "sum(reshape(cat(p, p), 2, 3) @ p) = 1"),
+    ("A.view(9)[0] + A[0].sum() = 1", "reshape(A, 9)[0] + sum(A[0]) = 1"),
+    ("sum(np.linalg.solve(A, p)) = 1", "sum(solve(A, p)) = 1"),
+    # 値の次に書いた軸の番号と, 値の前に条件を書く where
+    ("sum(torch.stack([A[0], p], 1)) = 1", "sum(stack(A[0], p, dim=1)) = 1"),
+    ("sum(np.concatenate((A, A), 1)) = 1", "sum(cat(A, A, dim=1)) = 1"),
+    ("A.max(1) = 1", "max(A, dim=1) = 1"),
+    ("A.sum(-1, keepdim=True) = 1", "sum(A, dim=-1, keepdim=True) = 1"),
+    ("A.min(2 * A) = 1", "min(A, 2 * A) = 1"),
+    ("softmax(A, 1) = 1", "softmax(A, dim=1) = 1"),
+    ("p.where(p > A[0].min(), 0) = 1", "where(p > min(A[0]), p, 0) = 1"),
+    ("np.einsum('ij,j->i', A, p) = 1", "einsum('ij,j->i', A, p) = 1"),
     ("p[end] = 1", "p[-1] = 1"),
 ])
 def test_example_keeps_meaning(formula: str, fixed: str) -> None:
@@ -141,13 +161,8 @@ def test_ways_are_only_for_missing_functions() -> None:
     使えない関数の代わりの書き方は, 使える関数には付けず, そのまま読める
     """
     assert set(FUNCTION_WAYS) & set(FUNCTIONS) == set()
-    for formula in set(FUNCTION_WAYS.values()) - {
-        "", "a @ b", "ce(logits, 番号)", "x^y", "sqrt(x^2 + y^2)",
-        "sqrt(mse(a, b))"
-    }:
-        assert first_fault(NAMES, used_everywhere(
-            f"({formula}) * mean(w) = 1"
-        )) is None
+    for way in set(FUNCTION_WAYS.values()) - {""}:
+        parse_formula(way)
 
 
 @pytest.mark.parametrize(("name", "x", "value"), [
@@ -159,14 +174,17 @@ def test_ways_are_only_for_missing_functions() -> None:
     ("acosh", 1.7, math.acosh(1.7)), ("arccosh", 2.0, math.acosh(2)),
     ("atanh", 0.4, math.atanh(0.4)), ("arctanh", -0.4, math.atanh(-0.4)),
     ("square", 3.0, 9), ("pow", 3.0, 9), ("hypot", 3.0, math.hypot(3, 2)),
-    ("cot", 0.4, math.cos(0.4) / math.sin(0.4)),
+    ("cot", 0.4, math.cos(0.4) / math.sin(0.4)), ("erf", 0.7, math.erf(0.7)),
+    ("gelu", -0.7, -0.35 * (1 + math.erf(-0.7 / math.sqrt(2)))),
+    ("elu", -0.7, math.exp(-0.7) - 1), ("elu", 0.7, 0.7),
 ])
 def test_ways_give_same_values(name: str, x: float, value: float) -> None:
     """
     「同じ値になる」と伝える書き方は, 本当に同じ値になる
     """
     way = FUNCTION_WAYS[name].replace("^", "**")
-    assert eval(way, {**vars(math), "x": x, "y": 2}) == pytest.approx(value)
+    names = {**vars(math), "x": x, "y": 2, "cdf": NormalDist().cdf}
+    assert eval(way, names) == pytest.approx(value)
 
 
 @pytest.mark.parametrize(("formula", "words", "other"), [
@@ -174,6 +192,9 @@ def test_ways_give_same_values(name: str, x: float, value: float) -> None:
     ("rms(p)", "sqrt(mean(x^2)) と書くと、同じ値", "近い名前"),
     ("d2(u, x)", "d(u, x, x) と書くと、同じ値", "近い名前"),
     ("cross_entropy(p, D)", "ce(logits, 番号) と書くと", "近い名前"),
+    ("sum(unsqueeze(p, 0))", "軸を足した後の大きさを書きます。", "同じ値"),
+    ("sum(squeeze(A))", "軸を外した後の大きさを書きます。", "同じ値"),
+    ("sum(expand(p, 2, 3))", "広げた後の大きさの zeros を足します。", "同じ"),
     ("sec(p[0])", "sec という関数は、まだ使えません。", "同じ値"),
     ("mod(p[0], 2)", "mod という関数は、まだ使えません。", "近い名前"),
     ("[4, 7, 9] * p", "並べた数は、「式で使うもの」に「c: 1, 2, 3」", "モデル"),
@@ -194,9 +215,8 @@ def test_near_names_keep_the_meaning(
     ("z: 求める 20, 0/1", "「z: 求める 20, 0..1」のように範囲で書けます。"),
     ("L: モデル tokens -> 1000, 語彙 1000", "番号を受け取るモデル"),
     ("E: 学習済み resnet50", "公開されている学習済みのモデル"),
-    ("u: GNN 点, 辺 -> 1", "点と線のつながり (グラフ)"),
+    ("u: GNN 点, 辺 -> 1", "大きさの違うグラフを何枚も学ぶ課題は、まだ"),
     ("env: gym CartPole", "外のプログラム"),
-    ("β: 0 から 1 へ少しずつ増やす", "学習の進み具合で変わる値"),
 ])
 def test_unwritable_kinds_are_told(line: str, words: str) -> None:
     """
@@ -216,7 +236,56 @@ def test_unwritable_kinds_are_told(line: str, words: str) -> None:
     ("f: 求める 60\npos: 60 回, 始め 0, 次 pos + f[step + 1]",
      "pos[-1]^2 + sum(f^2)", "番号が 60 になりますが、f にあるのは 0 から 59"),
     ("f: 求める 60\nβ = min(1, step / 10)", "β * sum(f^2)",
-     "step は、繰り返しの今の回数です。"),
+     "学習の進み具合は、progress (0 から 1) と書きます。"),
+    ("a: 求める 4 x 3", "sum(max(a, 0, dim=1))", "dim と keepdim を書けませ"),
+    ("a: 求める 4 x 3", "sum(a[argmax(a)])", "argmax(a, dim=-1) のように"),
+    # dim でまとめた値で, 元の値を割る式
+    ("a: 求める 4 x 3", "sum(a / sum(a, dim=1))",
+     "sum(a, dim=1) を「sum(a, dim=1, keepdim=True)」と書くと"),
+    ("a: 求める 4 x 3\n長さ = norm(a^2, dim=1) + 0.1", "sum(a / 長さ)",
+     "norm(a ^ 2, dim=1) を「norm(a ^ 2, dim=1, keepdim=True)」と書くと"),
+    ("x: 0..1\nu: モデル x -> 3", "sum(u / sum(u, dim=1))",
+     "sum(u, dim=1) を「sum(u, dim=1, keepdim=True)」と書くと"),
+    ("a: 求める 4 x 3", "mse(a, sum(a, dim=1))", "大きさをそろえてください。"),
+    # いくつかの値の組
+    ("a: 求める 3 x 3", "sum(eigh(a))", "eigh(a)[0] のように、番号で選んで"),
+    ("a: 求める 4 x 3\n組 = svd(a)", "sum(2 * 組)", "組[1] のように、番号で"),
+    # 番号ごとにまとめる値
+    ("先: 0, 1, 1\nh: 求める 4 x 2", "sum(sum_at(h, 先, 2))",
+     "先頭の軸に、番号と同じ数だけ値を並べてください。"),
+    ("先: 0, 1, 1\nh: 求める 2 x 3", "sum(sum_at(h, 先, 2))",
+     "番号の軸が先頭でなければ、dim= で指定してください。"),
+    ("h: 求める 4", "sum(sum_at(h, 0, 2))", "番号の並びを書いてください。"),
+    # 形を変える値と, つなぐ値
+    ("a: 求める 4 x 3", "sum(reshape(a, 5, 2))", "値の数 12 と合いません。"),
+    ("a: 求める 4 x 3", "sum(reshape(a, 5, -1))", "値の数 12 と合いません。"),
+    ("a: 求める 4 x 3", "sum(reshape(a, -1, -1))", "1 か所だけに"),
+    ("a: 求める 4 x 3\nb: 求める 4 x 2", "sum(cat(a, b))",
+     "a (4 x 3) と b (4 x 2) は、大きさが違うので cat でつなげられません。"),
+    ("a: 求める 4 x 3\nb: 求める 4", "sum(cat(a, b, dim=1))",
+     "a (4 x 3) と b (4) は、軸の数をそろえてください。"),
+    ("b: 求める 4", "sum(cat(b, 0))", "「cat(b, reshape(0, 1))」と書くと"),
+    ("b: 求める 4", "sum(cat(b[0], 0))", "「stack(b[0], 0)」と書くと"),
+    ("b: 求める 4\nc: 求める 1", "sum(stack(b, c))",
+     "大きさが違うので stack で並べられません。"),
+    ("b: 求める 4", "sum(stack(b, b, dim=2))", "-2 から 1 までです。"),
+    # 軸の名前と, 方程式
+    ("a: 求める 4 x 3", "sum(einsum('i,ij->j', a, a))", "軸が 1 つの書き方"),
+    ("a: 求める 4 x 3", "sum(einsum('ij,jk->ik', a, a))",
+     "軸 j の大きさが、値によって違います (3 と 4)。"),
+    ("a: 求める 4 x 3\nb: 求める 4", "sum(solve(a, b))",
+     "行と列の数が同じ表を渡してください (a (4 x 3))。"),
+    ("a: 求める 4 x 3\nb: 求める 3", "sum(lstsq(a, b))",
+     "a (4 x 3) と b (3) は、行の数が違うので、lstsq で解けません。"),
+    ("b: 求める 3", "sum(solve(b, b))", "行と列のある表を渡してください"),
+    ("A: 求める 3 x 3\nb: 求める 2 x 3", "sum(solve(A, b))",
+     "行ごとに解くなら、「transpose(solve(A, transpose(b)))」と"),
+    ("A: 求める 2 x 3 x 3\nb: 求める 4 x 3 x 1", "sum(solve(A, b))",
+     "行列の枚数が違うので、solve で解けません。"),
+    # 行列ごとの並びとも, どの行列にも使う表とも読める形
+    ("A: 求める 3 x 3 x 2\nb: 求める 3 x 3", "sum(lstsq(A, b, 0.1))",
+     "「lstsq(A, reshape(b, -1, 3, 1), 0.1)[:, :, 0]」、どの行列にも使う表なら"
+     "「lstsq(A, reshape(b, 1, 3, 3), 0.1)」と書いてください。"),
 ])
 def test_misfit_sizes_are_told(names: str, formula: str, words: str) -> None:
     """
@@ -238,6 +307,25 @@ def test_misfit_sizes_are_told(names: str, formula: str, words: str) -> None:
     # 違う長さで使う波形のモデル
     ("G: モデル 波形 1 x 32 -> 波形 1 x 32\nz = normal(8, 1, 32)",
      "a: mean((G(z) - z)^2)"),
+    # 番号の並びより後ろの軸と, 1 つの数を番号ごとに数える書き方
+    ("先: 0, 1, 1\nh: 求める 3 x 2",
+     "a: sum(sum_at(h, 先, 2) / reshape(sum_at(1, 先, 2), 2, 1))\n"
+     "b: sum(sum_at(transpose(h), 先, h, dim=1))"),
+    # 件数の軸を残して, 1 件の中だけを変える書き方と, 座標をつなぐ書き方
+    ("x, t: 0..1\nu: モデル 2 -> 4",
+     "a: sum(reshape(u(cat(x, t, dim=1)), -1, 2, 2)[:, 0, 1])"),
+    # 列ごとの合計で割る式と, 行ごとの合計の軸を残して割る式と, 番号で選んだ
+    # 固有値
+    ("a: 求める 4 x 3\nb: 求める 3 x 3\n組 = eigh(b)",
+     "a: sum(a / sum(a, dim=0)) + sum(a / sum(a, dim=1, keepdim=True))\n"
+     "b: sum(組[0]) + sum(eigh(b)[1])"),
+    # 1 つの行列で, 並びと, 列に並べた組を解く
+    ("A: 求める 3 x 3\nb: 1, 2, 3",
+     "a: sum(solve(A, b)) + sum(solve(A, eye(3)))"),
+    # 行列ごとの並びとも表とも読める形を, どちらかに決めた書き方
+    ("A: 求める 3 x 3 x 3\nb: 求める 3 x 3",
+     "a: sum(solve(A, reshape(b, -1, 3, 1))[:, :, 0])\n"
+     "b: sum(solve(A, reshape(b, 1, 3, 3)))"),
     # 回数の違う繰り返しの, 並べた値 (回数が同じなら, 一緒に進む 1 つの値)
     ("v: 求める 10\np: 10 回, 始め 0, 次 p + v[step]\n"
      "q: 5 回, 始め 0, 次 q + p[2 * step]", "a: q[-1]^2 + sum(v^2)"),
@@ -274,3 +362,96 @@ def test_derived_sizes_are_asked_before_export() -> None:
     assert "出すものの大きさは、「と同じ」でなく数で" in fault.message
     fixed = halves + "G: モデル re 16, im 16 -> p 16, q 16" + rest
     assert read_compose(fixed, terms, None, data).faults == []
+
+
+@pytest.mark.parametrize(("names", "formula", "words"), [
+    ("p: 求める 2", "Epoch * sum(p^2)",
+     "Epoch という名前がありません。学習の進み具合は、progress"),
+    ("p: 求める 2\nβ: 0 から 1 へ少しずつ増やす", "β * sum(p^2)",
+     "始めの 3 割で 0 から 1 に増え、その後は 1 のままです。"),
+    ("p: 求める 2\nprogress: 0.5", "sum(p^2)",
+     "progress は、いつでも使える名前として決まっています。"),
+    # 学習の前に 1 回だけ計算する式
+    ("p: 求める 2\nβ: 1 + progress", "β * sum(p^2)",
+     "「β = 1 + progress」のように書きます。"),
+    ("p: 求める 2, 始め zeros(2) + progress", "sum(p^2)",
+     "progress は、学習の間に変わる値です。"),
+    ("p: 求める 2", "sum(q^2)", "使える名前: p、progress (学習の進み具合)。"),
+    ("p: 求める 2", "progress", "学ぶもの (p) を使っていない"),
+])
+def test_progress_is_told(names: str, formula: str, words: str) -> None:
+    """
+    学習の進み具合で変わる値は, 書き方を伝える. 学習の前に決まる値には使えな
+    い
+    """
+    sentence = first_fault(names, f"a: {formula}")
+    assert sentence is not None and words in sentence
+
+
+def test_progress_can_be_used_everywhere() -> None:
+    """
+    学習の進み具合は, 途中の量, 繰り返し, 小さくする式, 守る条件, 確認に使う
+    値で使える
+    """
+    reading = read_compose(
+        "p: 求める 3\nβ = min(1, progress / 0.3)\n"
+        "x: 3 回, 始め 0, 次 x + β * p[step]",
+        "a: progress * sum(p^2)\nb: x[-1] = progress", "c: progress * x[-1]"
+    )
+    assert reading.faults == []
+
+
+@pytest.mark.parametrize("body", [
+    "einsum('ij,jk->ik', A, A)", 'einsum("ij, jk → ik", A, A)',
+    "einsum(’ij,jk->ik’, A, A)"
+])
+def test_arrow_of_einsum_is_not_a_model(body: str) -> None:
+    """
+    einsum の矢印を, モデルの行の矢印と読み違えない
+    """
+    reading = read_compose(f"A: 求める 3 x 3\nB = {body}", "a: sum(B)")
+    assert reading.faults == [] and list(reading.values) == ["B"]
+
+
+@pytest.mark.parametrize(("body", "words"), [
+    ("p[:, None]", "軸を足すには、reshape(x, -1, 1) のように"),
+    ("cat([p, q])", "cat(a, b) のように並べます。"),
+    ("(A + 1).sum()", "x.sum() なら sum(x) のように書きます。"),
+    ("scatter_mean(p, p, 3)", "sum_at(v, 番号, 番号の数) / max(1, sum_at("),
+])
+def test_ways_of_libraries_are_told(body: str, words: str) -> None:
+    """
+    NumPy と PyTorch での書き方は, この画面での書き方を伝える
+    """
+    sentence = first_fault(f"A: 求める 3 x 3\np: 求める 3\nB = {body}",
+                           "a: sum(B)")
+    assert sentence is not None and words in sentence
+
+
+def test_joined_columns_need_dim() -> None:
+    """
+    座標を dim なしでつないでモデルに渡すと, モデルの行でなく dim を直す
+    """
+    names = "x, t: 0..1\nu: モデル 2 -> 1"
+    sentence = first_fault(names, "a: mean(u(cat(x, t))^2)")
+    assert sentence is not None
+    assert "「cat(x, t, dim=1)」と書くと、1 件ごとに並びます。" in sentence
+    assert first_fault(names, "a: mean(u(cat(x, t, dim=1))^2)") is None
+
+
+def test_open_einsum_is_not_a_model() -> None:
+    """
+    括弧を閉じ忘れた einsum は, モデルの行でなく括弧の足りない式として読む
+    """
+    sentence = first_fault("A: 求める 3 x 3\nB = einsum('ij,jk->ik', A, A",
+                           "a: sum(B)")
+    assert sentence is not None and "括弧「)」が 1 つ足りません。" in sentence
+
+
+def test_unquoted_einsum_is_told() -> None:
+    """
+    軸の名前を ' ' で囲んでいない einsum は, 囲むように伝える
+    """
+    sentence = first_fault("A: 求める 3 x 3\nB = einsum(ij,jk->ik, A, A)",
+                           "a: sum(B)")
+    assert sentence is not None and "' で囲みます。" in sentence

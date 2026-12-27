@@ -83,17 +83,22 @@ def formula_functions() -> list[dict]:
     for name, item in FUNCTIONS.items():
         options, means = item["options"] or (), item["label"]
         write = f"{name}({ARGUMENTS[item['args'][0]]})"
-        found = re.search(rf"\b{name}\([^()]*\)", means)
+
+        # 「書き方は sum_at と同じ」の関数は, その関数の例の名前を替える
+        same = re.search(r"書き方は (\w+) と同じ", means)
+        shown = same.group(1) if same else name
+        found = re.search(rf"\b{shown}(\([^()]*\))", FUNCTIONS[shown]["label"])
         if found and is_formula(found.group(0)):
-            write = found.group(0)
+            write = f"{name}{found.group(1)}"
 
             # 書き方だけを伝える文は, write と同じになるので除く
             means = re.sub(
                 rf"。{name}\([^()]*\)(?: のように書く)?$", "", means
             )
         if "dim" in options and name in REDUCED:
-            write = f"{write[:-1]}, dim=1)"
-            means += "。dim=1 を付けると、件ごとに計算する"
+            write = re.sub(r"(, (keep)?dim=[^,()]+)*\)$", ", dim=1)", write)
+            head, mark, rest = means.partition("。")
+            means = f"{head}。dim=1 を付けると、件ごとに計算する{mark}{rest}"
         elif "dim" in options and name in ALONG:
             means += "。dim で軸を選べる (書かなければ最後の軸)"
         rows.append({"name": name, "write": write, "means": means})

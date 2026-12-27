@@ -1,0 +1,156 @@
+"""
+役割「式で組み立てる」の形の計算が, ML-Found で計算した値の形と同じになること
+を確認するテスト
+"""
+
+import re
+from typing import Any
+
+import pytest
+
+from ml_quest.compose import read_compose
+from ml_quest.compose_shapes import ROWS, Shapes
+from ml_quest.formula_syntax import FUNCTIONS, parse_formula
+
+# 形の分かる値. 番号のほかは, 学習で求める値
+NAMES = """
+番号: 0, 2, 1, 1, 0, 2, 2
+組: [[0, 1, 2], [2, 1, 0]]
+数: 3
+a: 求める 4 x 3
+b: 求める 4 x 3
+v: 求める 3
+辺: 求める 7 x 2
+横: 求める 5 x 7
+正方: 求める 3 x 3
+束: 求める 6 x 3 x 3
+束の右: 求める 6 x 3
+束の表: 求める 6 x 3 x 2
+縦長: 求める 8 x 3
+縦長の右: 求める 8
+縦長の表: 求める 8 x 2
+波: 求める 2 x 32
+絵: 求める 2 x 8 x 9
+窓: 求める 3 x 3
+束の波: 求める 6 x 2 x 20
+混ぜる: 求める 4 x 2 x 3
+束の絵: 求める 6 x 2 x 9 x 8
+混ぜる窓: 求める 4 x 2 x 3 x 3
+場所: 求める 2 x 5 x 2
+見込み: 求める 2 x 3 x 4
+正しい番号: [[0, 1, 2], [3, 0, 1]]
+"""
+
+# 引数と同じ形の値を返す関数と, 1 つの数を返す関数
+PLAIN = ("abs", "exp", "sin", "cos", "tan", "sinh", "cosh", "tanh",
+         "sigmoid", "relu", "softplus", "softmax", "sign", "round", "real",
+         "conj", "angle", "sort", "fft", "ifft", "fft2", "ifft2", "roll",
+         "stop", "noise", "sqrt", "log")
+PAIRS = ("atan2", "complex", "polar")
+WHOLE = ("mean", "sum", "prod", "max", "min", "var", "std", "norm",
+         "logsumexp", "count")
+LOSSES = ("mse", "mae", "huber", "bce", "kl", "gauss_kl", "nce", "chamfer")
+
+# NAMES の値を使う式. 微分 (d) と場所を決めた値 (at) のほかの全ての関数を使う
+FORMULAS = [
+    *(f"{name}(a, 1)" if name == "roll" else f"{name}(a)" for name in PLAIN),
+    *(f"{name}(a, b)" for name in (*PAIRS, *LOSSES)),
+    *(f"{name}(a)" for name in WHOLE),
+    *(f"{name}(a, dim=0)" for name in WHOLE),
+    "imag(1j * a)", "max(a, b)", "min(a, 0)", "clip(a, 0, 1)",
+    "where(a > 0, a, b)",
+    "ce(縦長[0:7], 番号)", "diff(波)", "transpose(a)", "trace(束)",
+    "det(正方)", "logdet(eye(3))", "inv(束)", "dist(a)", "dist(a, 縦長)",
+    "cosine(a, b)", "normal(5, 2)", "uniform(5, 2)",
+    # まとめた軸を残す
+    "sum(a, dim=1, keepdim=True)", "mean(a, dim=0, keepdim=True)",
+    "max(a, dim=-1, keepdim=True)", "norm(a, keepdim=True)",
+    "sum(a, dim=1, keepdim=False)", "argmax(a, dim=1, keepdim=True)",
+    "argmin(a, dim=0)", "argmax(v)", "a / sum(a, dim=1, keepdim=True)",
+    # 番号ごとにまとめる
+    "sum_at(辺, 番号, 数)", "sum_at(辺[:, 0], 番号, v)", "sum_at(1, 番号, 数)",
+    "max_at(横, 番号, 数, dim=1)", "min_at(横, 番号, 5, dim=-1)",
+    "sum_at(正方[0:2], 組, 数)", "a[番号]", "put(a, 1, v)",
+    # 形
+    "reshape(a, 2, 6)", "reshape(a, 2, -1)", "reshape(a, -1)",
+    "cat(a, b)", "cat(a, b, dim=1)", "cat(a, 縦長, dim=0)",
+    "stack(a, b)", "stack(a, b, dim=1)", "stack(a, b, dim=-1)",
+    "stack(v[0], 2, 3)", "zeros(2, 3)", "arange(数 + 2)", "arange(6) / 5",
+    "linspace(0, 1, 9)", "one_hot(番号, 数)", "argsort(a, dim=0)",
+    "log_softmax(a, dim=1)", "cdf(a)", "int(a)",
+    # 行列
+    "einsum('ij,kj->ik', a, b)", "einsum('ij->j', a)",
+    "einsum('bij,bj->bi', 束, 束の右)", "einsum('ij,ij->', a, b)",
+    "solve(正方, v)", "solve(正方, eye(3))", "solve(正方, 縦長の表[0:3])",
+    "solve(束, 束の右)", "solve(束, 束の表)", "solve(束, v)",
+    "lstsq(縦長, 縦長の右)", "lstsq(縦長, 縦長の表)",
+    "lstsq(縦長, 縦長の右, 0.1)", "lstsq(束, 束の右, 0.1)",
+    "expm(正方)", "cross(a, b)", "cross(a, v)", "svd(a)[0]", "svd(a)[1]",
+    "svd(a)[2]", "svd(縦長)[0][:, 0]", "eigh(正方 + transpose(正方))[0]",
+    "eigh(正方 + transpose(正方))[1]",
+    # 波と画像
+    "stft(波, 8, 4)", "abs(stft(波, 9, 3))", "stft(波, 5, 2)", "conv(波, v)",
+    "conv(波, v, stride=2, pad=1)", "conv(絵, 窓, pad=1)",
+    "conv(束の波, 混ぜる, stride=3)", "conv(束の絵, 混ぜる窓, pad=2)",
+    "resample(絵, 場所)", "resample(波, 場所[:, :, 0:1])",
+    "resample(正方, a[:, 0:2])",
+    # 確率と乱数
+    "logp(見込み, 正しい番号)", "kl(a, b, a[:, 0] > 0)", "pick(a)",
+    "uniform_noise(a)", "cumsum(a, dim=0)"
+]
+
+
+def values_of(names: str) -> dict[str, Any]:
+    """
+    「式で使うもの」に書いた形の値を, 乱数で作る関数
+
+    Parameters
+    ----------
+    names: str
+        「式で使うもの」の答え
+
+    Returns
+    ----------
+    values: dict[str, Any]
+        名前から, 書いた数か, 形のとおりの乱数
+    """
+    torch = pytest.importorskip("torch")
+    generator = torch.Generator().manual_seed(0)
+    reading = read_compose(names, "")
+    values = {
+        **{name: torch.tensor(item) if isinstance(item, list) else item
+           for name, item in reading.constants.items()},
+        **{name: torch.randn(item["shape"], generator=generator)
+           for name, item in reading.unknowns.items()}
+    }
+
+    return values
+
+
+def test_every_function_has_a_shape() -> None:
+    """
+    形の決まりを足し忘れた関数が無い (乱数の件数だけは, 設定で決まる)
+    """
+    shapes = Shapes(read_compose(NAMES, ""), {})
+    used = {name for formula in FORMULAS
+            for name in re.findall(r"(\w+)\(", formula)}
+    assert set(FUNCTIONS) - used == {"d", "at", "randint"}
+    for formula in FORMULAS:
+        sizes = shapes.tree(parse_formula(formula))
+        assert sizes is not None and None not in sizes, formula
+    assert shapes.tree(parse_formula("randint(3, 5, 2)")) == [ROWS, 2]
+
+
+@pytest.mark.parametrize("formula", FORMULAS)
+def test_sizes_match_ml_found(formula: str) -> None:
+    """
+    書き出す前に計算した形は, ML-Found で計算した値の形と同じ
+    """
+    torch = pytest.importorskip("torch")
+    scope = pytest.importorskip("ml_found.compose.scope")
+    found = pytest.importorskip("ml_found.formula")
+    tree = parse_formula(formula)
+    value = found.compute(tree, scope.Scope(
+        values_of(NAMES), generator=torch.Generator().manual_seed(0)
+    ))
+    assert Shapes(read_compose(NAMES, ""), {}).tree(tree) == [*value.shape]

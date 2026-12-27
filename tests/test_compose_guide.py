@@ -151,10 +151,20 @@ def test_every_function_is_listed() -> None:
         assert row["means"] and not row["means"].endswith("。")
 
     table = {row["name"]: row for row in rows}
-    assert table["sum"] == {
-        "name": "sum", "write": "sum(x, dim=1)",
-        "means": "合計。dim=1 を付けると、件ごとに計算する"
+    assert table["norm"] == {
+        "name": "norm", "write": "norm(x, dim=1)",
+        "means": "長さ (2 乗の合計の平方根)。dim=1 を付けると、件ごとに計算する"
     }
+
+    # 説明の例に dim があっても, 書き方の例の dim は 1 つだけ
+    assert table["sum"]["write"] == "sum(x, dim=1)"
+    assert table["sum"]["means"].startswith(
+        "合計。dim=1 を付けると、件ごとに計算する。sum(x, dim=1, keepdim=True) は"
+    )
+    assert table["argmax"]["write"] == "argmax(x, dim=1)"
+
+    # 書き方がほかの関数と同じものは, その関数の例と同じ引数
+    assert table["max_at"]["write"] == "max_at(v, i, n)"
     assert table["count"]["write"] == "count(x > 0, dim=1)"
     assert table["clip"] == {
         "name": "clip", "write": "clip(x, 下限, 上限)", "means": "範囲に収める"

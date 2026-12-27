@@ -10,6 +10,9 @@ from ml_quest.formula_syntax import (
 # 繰り返しの中で使う, 今の回数 (0 から) の名前
 STEP = "step"
 
+# 学習の進み具合の名前. 学習の間に 0 から 1 に進み, 検証とテストでは 1
+PROGRESS = "progress"
+
 
 class Loop:
     def __init__(self, name: str, settings: Mapping, models: Iterable[str]):
@@ -33,9 +36,20 @@ class Book:
         loops: Optional[Mapping[str, Mapping]] = None,
         trees: Iterable[ast.expr] = ()
     ):
-        # モデルを括弧なしで書いたときに渡す名前と, 出力に付けた名前を保存
-        self.models = {name: tuple((item or {}).get("inputs") or ())
-                       for name, item in (models or {}).items()}
+        # モデルを括弧なしで書いたときに渡す名前と, 名前を付けて渡すときの
+        # モデルの引数の名前を保存 (別の行のモデルを呼ぶ行は, 書かなければ
+        # 元の行と同じ)
+        given = {name: (item or {}).get("inputs") or (
+            (models or {}).get((item or {}).get("of")) or {}
+        ).get("inputs") or () for name, item in (models or {}).items()}
+        self.models = {
+            name: tuple(item.values() if isinstance(item, Mapping) else item)
+            for name, item in given.items()
+        }
+        self.takes = {name: tuple(item) for name, item in given.items()
+                      if isinstance(item, Mapping)}
+
+        # モデルの出力に付けた名前を保存
         self.outputs = {
             output: name for name, item in (models or {}).items()
             for output in (item or {}).get("outputs") or ()

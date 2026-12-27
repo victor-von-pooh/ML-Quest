@@ -16,6 +16,8 @@ import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 
+from ml_quest.formula_syntax import FUNCTIONS as FORMULA_FUNCTIONS
+
 # リポジトリの根
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +33,8 @@ WORDS = [
     )
 ]
 
-# 画面の文に出る関数の名前 (コードを書かない人には意味が分からない)
+# 画面の文に出る関数の名前 (コードを書かない人には意味が分からない). 式で使え
+# る関数は, 画面の欄に書く名前そのものなので見ない
 FUNCTION = re.compile(
     r"(?<![\w.])describe_[a-z_]+|(?<![\w.])[a-z]+(?:_[a-z0-9]+)+\("
 )
@@ -66,7 +69,8 @@ def found_words(text: str, functions: bool = True) -> list[str]:
     code = "\n" in text.strip() or text.strip("'\"` ").startswith("#")
     if functions and not code:
         found += [f"{match.group(0)} (関数の名前)"
-                  for match in FUNCTION.finditer(text)]
+                  for match in FUNCTION.finditer(text)
+                  if match.group(0).rstrip("(") not in FORMULA_FUNCTIONS]
 
     return found
 
@@ -159,10 +163,7 @@ def test_library_strings() -> None:
     for path in sorted((ROOT / "src").rglob("*.py")):
         # 雛形 (*skeleton.py) は学習のプロジェクトの README とスクリプトを
         # 書き出す. コードを読む人に向けた文なので, 関数の名前は見ない
-        # 式で使える関数の説明も, 式に書く名前そのものなので見ない
-        functions = not path.name.endswith(
-            ("skeleton.py", "formula_syntax.py")
-        )
+        functions = not path.name.endswith("skeleton.py")
         for line, text in python_strings(path):
             if not JAPANESE.search(text):
                 continue
