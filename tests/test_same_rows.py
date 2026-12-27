@@ -422,6 +422,14 @@ def test_original_unit(tmp_path: Path, ops: tuple, value: float) -> None:
         (rows["amount"] - rows["planned"]).abs().mean()
     )
 
+    # train.log に書くテスト用の MAE も元の単位
+    log: list = []
+    module.evaluate_test(constant_model(module, dataset, value), dataset,
+                         SimpleNamespace(logger=SimpleNamespace(
+                             info=log.append
+                         )), 0.0, 1.0)
+    assert log == [f"テスト用の MAE: {current['mae']:,.4f}"]
+
 
 def test_lost_unit(tmp_path: Path) -> None:
     """
