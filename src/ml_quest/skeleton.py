@@ -437,7 +437,8 @@ def save_trivial(
     x, _ = dataset.tensors(split)
     with torch.no_grad():
         pred = feed(model, x).squeeze(-1) * scale + center
-    pred, y, mean = restored(dataset, pred), true_values(dataset, split), center
+    pred, y = restored(dataset, pred), true_values(dataset, split)
+    mean = center
     if any(unit_changes(dataset, name)
            for name in dataset.targets or [dataset.target]):
         y_train = true_values(dataset, "train")

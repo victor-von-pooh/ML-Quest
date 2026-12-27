@@ -190,17 +190,19 @@ UNTESTED_RIVALS = ("その相手", "データの上の決まりで書いた相�
 # 答えていないときに, 理由の前に足す文
 UNTESTED_CURRENT = "今のやり方とは比べていません。"
 
-# 比べた行が評価の行の全部でないときに, 判定の文に足す文. 順に, 今のやり方と
-# 比べた行, 損得を数えた行 (損得の列の値が無い行があるとき), どんな行を
-# 除いたか. 言わないと, 結論だけを読む人が, 全ての行で比べたと思うため
+# 比べた行が評価の行の全部でないときに, 判定の文に足す文. 損得を数えた行
+# (損得の列の値が無い行があるとき) と, 今のやり方と比べた行の, 行の数と,
+# どんな行を除いたか. 言わないと, 結論だけを読む人が, 全ての行で比べたと思う
+# ため. 比べた行の数が判定の文にあれば, 除いた行の文だけを足す
+PARTIAL_COUNTED = (
+    "損得は、{split}の {total:,} {unit}のうち、{rows} {unit}で数えました。",
+    "数えていない {rest} {unit}は、{left}です。",
+)
 PARTIAL_CURRENT = (
     "今のやり方とは、{split}の {total:,} {unit}のうち、{rows} {unit}で"
-    "比べました。"
+    "比べました。",
+    "今のやり方と比べていない {rest} {unit}は、{left}です。",
 )
-PARTIAL_COUNTED = (
-    "損得は、{split}の {total:,} {unit}のうち、{rows} {unit}で数えました。"
-)
-PARTIAL_REST = "残りは、{left}です。"
 
 # 今のやり方と比べなかったときの判定ごとの見出し (「比べる相手」のままだと,
 # 問題の設定で答えた比べる相手に勝ったと読めるため. 色は TITLES と同じ)
@@ -1368,8 +1370,8 @@ def with_partial(
     Returns
     ----------
     added: Verdict
-        PARTIAL_CURRENT か PARTIAL_COUNTED と PARTIAL_REST を足した判定. 全ての
-        行で比べたか, 判定できなければそのまま
+        PARTIAL_COUNTED と PARTIAL_CURRENT を足した判定. 全ての行で比べたか,
+        判定できなければそのまま
     """
     if verdict.level == "unknown" or not verdict.text:
         return verdict
@@ -1381,27 +1383,46 @@ def with_partial(
         part = partial_of(row)
         if part is not None:
             (counted if is_constant_row(row) else current).append(part)
+    unit = next((text_of(row, "unit") for row in rows
+                 if text_of(row, "unit")), ROW_UNIT)
     note = ""
-    for line, parts in ((PARTIAL_COUNTED, counted),
-                        (PARTIAL_CURRENT, current)):
-        if not parts or (line == PARTIAL_CURRENT and set(parts) <= set(
-            counted
-        )):
+    for (line, rest_line), parts in ((PARTIAL_COUNTED, counted),
+                                     (PARTIAL_CURRENT, current)):
+        if not parts or (parts is current and set(parts) <= set(counted)):
             continue
         # 正解の列ごとに行の数が違えば, 少ない列から多い列まで
-        numbers = sorted({count for count, _, _ in parts})
-        shown = "〜".join(f"{number:,}" for number in dict.fromkeys(
-            (numbers[0], numbers[-1])
-        ))
         _, total, left = min(parts)
-        unit = next((text_of(row, "unit") for row in rows
-                     if text_of(row, "unit")), ROW_UNIT)
-        note += line.format(split=SPLIT_LABELS.get(split, split),
-                            total=total, unit=unit, rows=shown)
-        note += PARTIAL_REST.format(left=left)
+        numbers = sorted({count for count, _, _ in parts})
+        shown = count_range(numbers)
+        if f"比べられた {shown} {unit}" not in verdict.text:
+            note += line.format(split=SPLIT_LABELS.get(split, split),
+                                total=total, unit=unit, rows=shown)
+        rest = count_range(sorted(total - number for number in numbers))
+        note += rest_line.format(rest=rest, unit=unit, left=left)
     added = replace(verdict, text=with_note(verdict.text, note))
 
     return added
+
+
+def count_range(numbers: list[int]) -> str:
+    """
+    行の数を, 文に出す形にする関数
+
+    Parameters
+    ----------
+    numbers: list[int]
+        小さい順の行の数 (1 つ以上)
+
+    Returns
+    ----------
+    text: str
+        桁区切りの数. 2 つ以上なら「<最も小さい数>〜<最も大きい数>」
+    """
+    text = "〜".join(f"{number:,}" for number in dict.fromkeys(
+        (numbers[0], numbers[-1])
+    ))
+
+    return text
 
 
 def partial_of(row: dict[str, Any]) -> Optional[tuple[int, int, str]]:
@@ -1657,13 +1678,19 @@ def with_untested(
     ----------
     added: Verdict
         文に untested_note を足し, 見出しが TITLES のままなら titles の
-        見出しにした判定. 評価が無いか, 判定できなければそのまま
+        見出しにした判定. 今のやり方の値があるのに学習のときに比べられ
+        なかったなら (次にすること next がある), 残りの相手を上回っていても
+        黄にする. 評価が無いか, 判定できなければそのまま
     """
-    note = untested_note(by_name.get(UNTESTED_EVALUATION), split, compared)
+    evaluation = by_name.get(UNTESTED_EVALUATION)
+    note = untested_note(evaluation, split, compared)
     added = verdict
     if note and verdict.level != "unknown" and verdict.text:
         added = replace(verdict, text=with_note(verdict.text, note))
-        if added.title == TITLES[added.level]:
+        if added.level == "good" and text_of(evaluation.rows[0], "next"):
+            added = replace(added, level="unclear", title=TITLES["unclear"],
+                            chance=None, p_value=None)
+        elif added.title == TITLES[added.level]:
             added = replace(added, title=titles[added.level])
 
     return added

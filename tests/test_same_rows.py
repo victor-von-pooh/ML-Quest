@@ -264,7 +264,7 @@ def test_repeated_rows(tmp_path: Path, task: str) -> None:
         else (rows[column] == rows[target]).mean()
     )
     assert "split_rows" not in current
-    assert "のうち、120" not in verdict.text and "残りは" not in verdict.text
+    assert "のうち、" not in verdict.text and "いない" not in verdict.text
 
 
 @pytest.mark.parametrize("case, gap", [
@@ -507,10 +507,14 @@ def test_partly_compared(tmp_path: Path, task: str) -> None:
             assert row.get("split_rows") == (120 if part else None)
             assert row.get("left_out") == (left if part else None)
     unit = tables["decision_test"][0]["unit"]
-    assert (f"今のやり方とは、テスト用の 120 {unit}のうち、{known} {unit}で"
-            f"比べました。残りは、{left}です。") in verdict.text
+    assert f"比べられた {known} {unit}" in verdict.text
+    assert verdict.text.endswith(
+        f"今のやり方と比べていない {120 - known} {unit}は、{left}です。"
+    )
+    assert "今のやり方とは、テスト用の" not in verdict.text
     assert (f"今のやり方とは、テスト用の 120 行のうち、{known} 行で比べまし"
-            f"た。残りは、{left}です。") in verdict.metric_verdict.text
+            f"た。今のやり方と比べていない {120 - known} 行は、{left}です。"
+            ) in verdict.metric_verdict.text
 
 
 def test_nothing_known(tmp_path: Path) -> None:
@@ -568,7 +572,7 @@ def test_partly_known_payoff(tmp_path: Path) -> None:
     assert len(set(counts)) == 1 and counts[0] < 120
     left = "損得の列 (save_value) の値が無いか、使えない値の行"
     counted = (f"損得は、テスト用の 120 人のうち、{counts[0]} 人で数えました。"
-               f"残りは、{left}です。")
+               f"数えていない {120 - counts[0]} 人は、{left}です。")
     assert verdict.text.endswith(counted)
 
     # 今のやり方の値も無い行があれば, 今のやり方と比べた人の数も言う
@@ -577,8 +581,10 @@ def test_partly_known_payoff(tmp_path: Path) -> None:
     verdict, tables = judged(module, dataset, tmp_path / "less", 1.0)
     fewer = tables["decision_test"][-1]["rows"]
     assert fewer < counts[0]
-    assert (f"{counted}今のやり方とは、テスト用の 120 人のうち、{fewer} 人で"
-            f"比べました。残りは、{left}と、「called」の列から") in verdict.text
+    assert f"{counts[0]} 人のうち、今のやり方" in verdict.text
+    assert f"と比べられた {fewer} 人の損は" in verdict.text
+    assert (f"{counted}今のやり方と比べていない {120 - fewer} 人は、{left}と"
+            "、「called」の列から") in verdict.text
 
 
 def test_written_as_csv(tmp_path: Path) -> None:

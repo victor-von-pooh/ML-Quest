@@ -810,6 +810,36 @@ def test_untested_note_on_decision() -> None:
     assert "常に同じ値を返すモデルとだけ比べています。" in metric.text
 
 
+def test_untested_current_is_not_a_win() -> None:
+    """
+    今のやり方の値があるのに学習のときに比べられなかった (次にすること next
+    がある) なら, 残りの相手を上回っていても黄にし, 理由と次にすることを
+    言う. 下回っていれば赤のまま
+    """
+    untested = evaluation("current_untested", [{
+        "name": "", "question": "", "reason": "目的変数を元に戻せません。",
+        "next": "書き出し直してください。",
+    }])
+    verdict = verdict_of([
+        evaluation("trivial_test", trivial_rows()),
+        evaluation("decision_test", [ALWAYS_CARRY, NEVER_CARRY]), untested,
+    ])
+    for found in (verdict, verdict.metric_verdict):
+        assert found is not None and found.text is not None
+        assert found.level == "unclear"
+        assert found.title == "比べる相手と差があるとは言えません"
+        assert found.chance is None and found.p_value is None
+        assert found.text.endswith(
+            "今のやり方とは比べていません。目的変数を元に戻せません。"
+            "書き出し直してください。"
+        )
+    lost = verdict_of([evaluation("decision_test", [
+        dict(ALWAYS_CARRY, better="higher")
+    ]), untested])
+    assert lost.level == "bad"
+    assert lost.title == "いつも同じ行動をとる場合を明らかに下回りました"
+
+
 def test_untested_chosen_on_decision() -> None:
     """
     損の差の表に, いつも同じ行動をとる場合でない相手もあれば, 今のやり方と

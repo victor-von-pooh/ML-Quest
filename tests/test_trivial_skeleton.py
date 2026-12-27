@@ -1211,7 +1211,7 @@ def test_baseline_with_shaped_rows(
         assert baseline["mae_baseline"] == 0
         counts.append(baseline["split_rows"] - baseline["rows"])
     assert (sum(counts) > 0) == (unshaped == "fill_dates")
-    left = "残りは、記録が無く、0 で埋めて足した日の行です。"
+    left = "行は、記録が無く、0 で埋めて足した日の行です。"
     assert (left in read_verdict(run).text) == (counts[1] > 0)
 
     # 今のやり方の行のある表の説明は, 列をどの行から読んだかを言う
