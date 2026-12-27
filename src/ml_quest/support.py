@@ -14,7 +14,7 @@ from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     KEEPS_KEY, active_value, content_kind_of, count_values, form_answers,
-    get_value, is_answered
+    get_value, is_answered, picks_behavior
 )
 from ml_quest.questions import BY_ID, PART
 from ml_quest.verdict import spaced
@@ -1069,11 +1069,12 @@ def form_support(problem: dict) -> Optional[dict]:
         段に分けた問題をそのまま渡した場合
     """
     # 役割から補った手元に残したいものは, 使う人の答えではないので待つ. 観測
-    # から動作を決める役割だけは, 動き方を残すと答えたのと同じ扱い
+    # から動作を決める役割と強化学習だけは, 動き方を残すと答えたのと同じ扱い
     require_single(problem, "雛形に合うかの判定")
     role = active_value(problem, ROLE_KEY)
     if get_value(problem, "ml.use") is not True or (
-        role != "act" and not is_answered(get_value(problem, KEEPS_KEY))
+        not picks_behavior(problem)
+        and not is_answered(get_value(problem, KEEPS_KEY))
     ):
         return None
     answers = form_answers(problem)

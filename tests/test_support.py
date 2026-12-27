@@ -620,8 +620,7 @@ def test_act_is_supported_without_keeps(
     assert_sound(support, problem)
     assert support["status"] == status
     assert get_value(problem, ROLE) == role
-    kept = ["behavior"] if role == "effect" else None
-    assert get_value(problem, f"{PART}.keeps") == kept
+    assert get_value(problem, f"{PART}.keeps") is None
     assert states(support)["keeps", "behavior"] == (
         "apart" if status == "missing" else "used"
     )
@@ -630,13 +629,16 @@ def test_act_is_supported_without_keeps(
 
 def test_other_roles_wait_for_keeps() -> None:
     """
-    観測から動作を決める役割のほかは, 手元に残したいものに自分で答えるまで
-    判定しない
+    観測から動作を決める役割と強化学習のほかは, 手元に残したいものに自分で
+    答えるまで判定しない
     """
     for role in ("effect", "predict", "own"):
         problem = formed_problem(None, ["series"], ["motion"], ["reward"],
                                  role=role)
         assert form_support(problem) is None, role
+    policy = formed_problem(None, ["series"], ["motion"], ["reward"],
+                            role="effect", autonomous=True)
+    assert form_support(policy)["needs"] == [ENVIRONMENT]
 
 
 @pytest.mark.parametrize("shape", ["value", "class", "motion"])

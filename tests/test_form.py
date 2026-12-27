@@ -3,6 +3,7 @@
 決め, 合う雛形が無い課題では学習のコードを書き出さないことを確認するテスト
 """
 
+import copy
 from itertools import product
 from pathlib import Path
 from typing import Optional
@@ -11,13 +12,13 @@ import pytest
 
 from ml_quest import (
     EXAMPLES, answer, apply_type, check, describe, example_problem,
-    get_value, handoff, make_project, new_problem, part_types,
+    form_support, get_value, handoff, make_project, new_problem, part_types,
     project_error, project_finding, questions, section_titles,
     skeleton_type, stage_needs
 )
 from ml_quest.form import (
     AXES, AXIS_CHOICES, DECIDING, OWN, TEMPLATES, exact_templates,
-    missing_needs, near_templates, needs_text, uncovered
+    missing_needs, near_templates, needs_text, short_label, uncovered
 )
 from ml_quest.problem import (
     PART_SETTLED, answer_version, content_kind_of, dataset_answer_version,
@@ -896,23 +897,144 @@ def test_effect_tells_unused_reward() -> None:
 ])
 def test_picking_policy_answers_it(steps: list[tuple]) -> None:
     """
-    画面に「強化学習」と出した選択肢を選べば, 続けて自分で行動を選ぶことと
-    動き方も答えになり, 名前が効果の見積もりに戻らない
+    画面に「強化学習」と出した選択肢を選べば, 続けて自分で行動を選ぶことも
+    答えになり, 名前が効果の見積もりに戻らない. 動き方は, 答えていなければ
+    書き込まず, 役割から補う
     """
     problem = answer(new_problem("歩く動き"), "ml.use", True)
     for name, value in steps:
         problem = answer(problem, f"{PART}.{name}", value)
     assert policy_choice(problem)["label"].startswith("強化学習 (")
+    kept = get_value(problem, f"{PART}.keeps")
     problem = answer(problem, ROLE, "effect")
     assert get_value(problem, f"{PART}.autonomous") is True
-    assert get_value(problem, f"{PART}.keeps") == ["behavior"]
+    assert get_value(problem, f"{PART}.keeps") == kept
     items = by_id(problem)
+    assert items[f"{PART}.keeps"]["value"] == ["behavior"]
     assert items[ROLE]["value_label"] == "強化学習"
     assert not items[f"{PART}.autonomous"]["ask"]
     assert "効果を見積もる" not in (project_error(problem) or "")
 
     # 環境の登録名を答えていないことも, 選んだすぐ後から伝える
     assert any(item["id"] == f"{PART}.env_id" for item in check(problem))
+
+
+# 役割の選択肢を出す前の答え (材料, 出すものの形, 手がかり. 空は答えない)
+SHAPES_BEFORE_ROLE = [
+    ([], [], []), (["series"], ["motion"], ["labels"]),
+    (["series"], ["motion"], ["reward"]),
+    (["series", "environment"], ["score"], ["labels"]),
+    (["environment"], ["score"], ["reward"]),
+    (["table"], ["value"], ["labels"]),
+    (["table"], ["value"], ["reward", "experiment"]),
+    (["table"], ["score"], ["experiment"]), (["table"], ["order"], []),
+]
+
+
+@pytest.mark.parametrize("first", [
+    [], [("role", "act")], [("role", "act"), ("role", "effect")],
+    [("role", "act"), ("role", "effect"), ("role", "rank")],
+    [("role", "effect"), ("autonomous", True)],
+    [("role", "effect"), ("autonomous", False)],
+])
+@pytest.mark.parametrize("keeps", [None, "behavior", "solution", "finding"])
+def test_shown_role_stays_after_picking(
+    first: list[tuple], keeps: Optional[str]
+) -> None:
+    """
+    画面に出ている役割の選択肢は, どれを選んでも, その役割と名前が残り,
+    ほかの部品の答えを書き足さない. 観測から動作を決める役割だけは, 答えの
+    全てに合えば強化学習に決まる
+    """
+    picked = 0
+    for values in SHAPES_BEFORE_ROLE:
+        problem = answer(new_problem("試し"), "ml.use", True)
+        for name, value in first:
+            problem = answer(problem, f"{PART}.{name}", value)
+        for axis, value in zip(AXES, ([keeps] if keeps else [], *values)):
+            problem = answer(problem, f"{PART}.{axis}", value)
+        for choice in by_id(problem)[ROLE]["choices"]:
+            chosen = answer(problem, ROLE, choice["value"])
+            role = by_id(chosen)[ROLE]
+            shown = [(choice["value"], short_label(choice))]
+            if choice["value"] == "act":
+                shown.append(("effect", "強化学習"))
+            assert (role["value"], role["value_label"]) in shown, (
+                values, choice["value"]
+            )
+            for axis in AXES:
+                key = f"{PART}.{axis}"
+                assert get_value(chosen, key) == get_value(problem, key)
+            picked += 1
+    assert picked > len(SHAPES_BEFORE_ROLE)
+
+
+def test_policy_leaves_no_behavior() -> None:
+    """
+    観測から動作を決める役割, 強化学習, ランキングの順に選び直した人に,
+    答えていない動き方が残らず, 初めからランキングを選んだ人と同じになる
+    """
+    found = []
+    for roles in (["act", "effect", "rank"], ["rank"]):
+        problem = answer(new_problem("おすすめ"), "ml.use", True)
+        for role in roles:
+            problem = answer(problem, ROLE, role)
+        for axis, value in (("materials", "table"), ("shapes", "order"),
+                            ("clues", "labels")):
+            problem = answer(problem, f"{PART}.{axis}", [value])
+        assert get_value(problem, ROLE) == "rank"
+        assert get_value(problem, f"{PART}.keeps") is None
+        assert not [item for item in check(problem) if item["id"] == ROLE]
+        found.append((check(problem), by_id(problem)[ROLE],
+                      form_support(problem)))
+    assert found[0] == found[1]
+
+
+@pytest.mark.parametrize("axis, other", [
+    ("clues", ["labels"]), ("shapes", ["text"]), ("materials", ["image"]),
+])
+def test_act_comes_back(axis: str, other: list[str]) -> None:
+    """
+    観測から動作を決める役割から強化学習に決まった後に, 答えを空に戻すか
+    合わない答えに変えると, 選んだ役割に戻り, 答え直せばまた決まる
+    """
+    answers = {"materials": ["series", "environment"], "shapes": ["motion"],
+               "clues": ["reward"]}
+    problem = answer(answer(new_problem("歩く動き"), "ml.use", True), ROLE,
+                     "act")
+    for name, value in answers.items():
+        problem = answer(problem, f"{PART}.{name}", value)
+    assert get_value(problem, ROLE) == "effect"
+    assert get_value(problem, f"{PART}.output") == "effect"
+    settled = copy.deepcopy(problem["ml"]["parts"])
+    values = [other] if axis == "materials" else [None, other]
+    for value in values:
+        changed = answer(problem, f"{PART}.{axis}", value)
+        assert get_value(changed, ROLE) == "act"
+        for name in ("keeps", "autonomous", "output", "target.source"):
+            assert get_value(changed, f"{PART}.{name}") is None, name
+        again = answer(changed, f"{PART}.{axis}", answers[axis])
+        assert again["ml"]["parts"] == settled
+
+
+@pytest.mark.parametrize("shape", ["value", "class"])
+@pytest.mark.parametrize("first", [False, True])
+def test_effect_answers_with_both_clues(shape: str, first: bool) -> None:
+    """
+    値段を変えた記録と報酬の両方がある課題で「効果を見積もる」を選ぶと,
+    役割を先に選んでも後に選んでも, その雛形の答えが入る
+    """
+    steps = [(f"{PART}.keeps", ["solution"]),
+             (f"{PART}.materials", ["table"]), (f"{PART}.shapes", [shape]),
+             (f"{PART}.clues", ["experiment", "reward"])]
+    problem = answer(new_problem("値段"), "ml.use", True)
+    for key, value in ([(ROLE, "effect"), *steps] if first
+                       else [*steps, (ROLE, "effect")]):
+        problem = answer(problem, key, value)
+    assert by_id(problem)[ROLE]["value_label"] == "効果を見積もる"
+    assert get_value(problem, f"{PART}.autonomous") is False
+    assert get_value(problem, f"{PART}.target.source") == "intervention"
+    assert get_value(problem, f"{PART}.collect") == "log"
 
 
 @pytest.mark.parametrize("steps", [

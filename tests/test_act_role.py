@@ -220,7 +220,7 @@ def test_act_policy_detour(skipped: Optional[str]) -> None:
             problem = answer(problem, f"{PART}.{axis}", values)
         assert get_value(problem, f"{PART}.role") == "effect"
         assert get_value(problem, f"{PART}.autonomous") is True
-        assert get_value(problem, f"{PART}.keeps") == ["behavior"]
+        assert get_value(problem, f"{PART}.keeps") == asked.get("keeps")
         assert f"「{role_name(problem, 'effect')}」に決まります" in detour
 
     # 続いて出る問い (集め方と安全上の制約) に答えると書き出せる
