@@ -233,7 +233,7 @@ def spread_message(
             message = (
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
                 "軸の数が違うので計算できません。" + (
-                    "[:, 0] で選んだ所を [:, 0:1] と書くと、軸の数がそろいます。"
+                    columns_hint([(left, first), (right, second)])
                     if first[0] == second[0] == ROWS else
                     "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のよう"
                     "な 1 行の表にしてください。"
@@ -242,6 +242,51 @@ def spread_message(
             return message
 
     return ""
+
+
+def columns_hint(pair: list[tuple[ast.expr, list]]) -> str:
+    """
+    件ごとに 1 つの数と, 件ごとに並んだ数の, 軸の数のそろえ方を返す関数
+
+    Parameters
+    ----------
+    pair: list[tuple[ast.expr, list]]
+        2 つの値と, その大きさ (どちらも件数の軸で始まる)
+
+    Returns
+    ----------
+    hint: str
+        そろえ方の文
+    """
+    # 1 列の値は, 列を選ぶと件ごとに 1 つの数になる
+    (_, few), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
+    hint = "[:, 0] で選んだ所を [:, 0:1] と書くと、軸の数がそろいます。"
+    if len(few) == 1 and sizes[1:] == [1]:
+        hint = f"{first_column(wide)} と書くと、軸の数がそろいます。"
+
+    return hint
+
+
+def first_column(node: ast.expr) -> str:
+    """
+    1 列の値から, 件ごとの数を選ぶ式を作る関数
+
+    Parameters
+    ----------
+    node: ast.expr
+        1 列の値
+
+    Returns
+    ----------
+    text: str
+        例: y[:, 0], (a - b)[:, 0]
+    """
+    text = ast.unparse(ast.Subscript(
+        value=node, slice=ast.parse("x[:, 0]", mode="eval").body.slice,
+        ctx=ast.Load()
+    )).replace("**", "^")
+
+    return text
 
 
 def is_mixed(first: list, second: list) -> bool:

@@ -28,6 +28,7 @@ RESULTS = {
     "layout": ("一番近い組", 0.99, 1.01, ()),
     "matrix": ("行列のずれ", 0.0, 0.01, ()),
     "cart": ("力の 2 乗の合計", 11.9, 12.5, ("trainer.epochs=60",)),
+    "crane": ("残ったずれ", 0.0, 0.01, ("trainer.epochs=60",)),
     "complex": ("直さないときとの比", 0.0, 0.5, ()),
     "squeeze": ("平均の画像との比", 0.0, 0.5, ("trainer.epochs=300",
                                               "experiment.device=cpu")),
@@ -149,7 +150,7 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
         [line for line in problem["ml"]["parts"][0]["compose"]["terms"]
          .splitlines() if line]
     )
-    if name in ("layout", "matrix", "cart"):
+    if name in ("layout", "matrix", "cart", "crane"):
         assert json.loads((run / "solution.json").read_text("utf-8"))
     else:
         assert list((run / "models").glob("*.yaml"))

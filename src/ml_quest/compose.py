@@ -32,7 +32,7 @@ def read_compose(
     reading: Reading
         読んだ行 (直す所は faults. 無ければ compose_config に渡せる)
     """
-    reading = Reading()
+    reading = Reading(heads=set(data or {}))
     read_names(names, reading)
     read_formulas(terms, "terms", reading)
     read_formulas(measures, "measures", reading)

@@ -314,6 +314,10 @@ def test_example_has_the_intended_range(body: str, bounds: list) -> None:
     ("35 度", "「35 * pi / 180」"), ("30°", "「30 * pi / 180」"),
     ("30deg", "「30 * pi / 180」"), ("1,500", "1500、並べた数なら 1, 500"),
     ("[1,000, 2,000]", "1,000 は 1000 と"), ("10,000 円", "10,000 は 10000 と"),
+    # 「,」の後を空けた所と空けない所が混ざれば, 並べた数の中でも区切りに見える
+    ("[1,200, 2,500]", "「1,200」は、1 つの数にも、並べた数にも読めます。"),
+    ("[1,200、2,500]", "「1,200」は、1 つの数にも、並べた数にも読めます。"),
+    ("[[1,200, 2,500], [3,100, 4,200]]", "「1,200」は、1 つの数にも、並べた数"),
     ("2 c + 1", "「c + 1」を読めません"), ("1/2 k", "「k」を読めません"),
     ("3 c", "「c」を読めません"), ("5 10^-3", "「10^-3」を読めません"),
     ("0 か 1 を 3 個", "0 か 1 か、いくつかの中のどれか"),
@@ -332,8 +336,31 @@ def test_unclear_number_has_no_example(body: str, words: str) -> None:
     assert words in fault.message and not fault.example, fault.sentence
 
 
+def test_later_names_are_not_units() -> None:
+    """
+    後の行で書いた名前は, 単位と決めてメモに移さない. 移すと, 掛け算が消える
+    """
+    terms = "a: w * sum(p^2)"
+    fault, = read_compose("p: 求める 3\nw: 2 m\nm: 3", terms).faults
+    assert "掛け算なら「2 * m」、単位のメモなら「2  # m」" in fault.message
+    assert fault.example == ""
+    for names in ("w: 2 m", "w: 2 m\n長さ: 3", "w: 2 m\n長さ 3 m"):
+        fault = read_compose(f"p: 求める 3\n{names}", terms).faults[0]
+        assert fault.example == "w: 2  # m"
+    fault, = read_compose("p: 求める 3\nm: 2 m", "a: m * sum(p^2)").faults
+    assert fault.example == "m: 2  # m"
+
+    # 入れたデータの列の名前も同じ
+    fault, = read_compose("p: 求める 3\nw: 2 m", terms, None,
+                          {"m": [1]}).faults
+    assert fault.example == ""
+
+
 @pytest.mark.parametrize(("row", "value"), [
     ("利益 (大きいほど良い): sum(p)", -6), ("利益 (最大): sum(p)", -6),
+    ("利益 (大きく): sum(p)", -6), ("利益 (大きい方が良い): sum(p)", -6),
+    ("利益 (MAX): sum(p)", -6), ("利益を最大限にする: sum(p)", -6),
+    ("Maximize 利益: sum(p)", -6), ("利益 (円、大きいほど良い): sum(p)", -6),
     ("max: sum(p)", -6), ("利益の最大化: sum(p)", -6),
     ("大きくする: 2 * sum(p)", -12), ("a (重み 3): sum(p)", 18),
     ("a: ln(p[0])", math.log(2)), ("a: sum(p) - 1,000", -994),
@@ -360,13 +387,16 @@ def test_plain_numbers_stay_readable() -> None:
     """
     reading = read_compose(
         "p: 求める 3\nA: 100, 200, 300\nB: 100、200、300\n"
-        "C: [100,200,300]\nz = normal(256,128)",
+        "C: [100,200,300]\nz = normal(256,128)\n"
+        "D: [[120,250,300], [400,500,600]]",
         "a: sum((A + B + C) * p) * mean(z)\n最大の誤差: max(abs(p))\n"
-        "b: sum(p)^(1/2) + sum(p)^2 / 3"
+        "b: sum(p)^(1/2) + sum(p)^2 / 3\nc: sum(D @ p)\n"
+        "最大の長さ: max(p)\n長さ (最大): max(p)\n重み (大きさ): norm(p)"
     )
     assert reading.faults == []
     assert reading.constants["A"] == reading.constants["B"] == [100, 200, 300]
     assert reading.constants["C"] == [100, 200, 300]
+    assert reading.constants["D"] == [[120, 250, 300], [400, 500, 600]]
 
 
 def test_direction_of_measures_is_read() -> None:
@@ -376,9 +406,27 @@ def test_direction_of_measures_is_read() -> None:
     reading = read_compose(
         "p: 求める 3", "a: sum(p^2)",
         "利益 (最大化): sum(p)\n精度 (高いほど良い): max(p)\n"
-        "誤差 (最大): max(abs(p))\n長さ (短いほど良い): norm(p)"
+        "合計 (大きく): sum(p)\n平均 (大きい方が良い、最良 1): mean(p)\n"
+        "最小 (MAX): min(p)\n利益の最大化: sum(p)\n"
+        "誤差 (最大): max(abs(p))\n長さ (短いほど良い): norm(p)\n"
+        "重み (大きさ): norm(p)"
     )
     assert reading.faults == []
     assert [item["better"] for item in reading.measures.values()] == [
-        "higher", "higher", "lower", "lower"
+        *["higher"] * 6, *["lower"] * 3
     ]
+    assert reading.measures["平均"]["known"] == 1
+
+
+@pytest.mark.parametrize("formula", ["sum(-p)", "0 - sum(p)", "3 * sum(-p)"])
+def test_turned_formula_is_not_turned_again(formula: str) -> None:
+    """
+    既に - のある式には, もう 1 つ - を付ける例を出さず, 向きを確かめる文にす
+    る. 写すと, 元の向きに戻ってしまう
+    """
+    fault, = read_compose("p: 求める 3", f"利益の最大化: {formula}").faults
+    assert fault.example == ""
+    assert "既に - を付けて" in fault.message
+    assert "名前から「最大化」を外してください。" in fault.message
+    assert read_compose("p: 求める 3", f"利益: {formula}").faults == []
+    assert read_compose("p: 求める 3", "利益の最大化: -sum(p)").faults == []

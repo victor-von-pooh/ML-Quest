@@ -12,9 +12,10 @@ import yaml
 
 from composed import FORMULAS, PART, composed
 from ml_quest import (
-    COMPOSE, OWN, answer, apply_recipe, check, describe, example_problem,
-    handoff, inspect_data, is_composed, make_project, new_problem,
-    project_error, questions, recipe_from, record_project, skeleton_type
+    COMPOSE, OWN, answer, apply_recipe, check, data_changes, describe,
+    example_problem, handoff, inspect_data, is_composed, make_project,
+    new_problem, project_error, questions, recipe_from, record_project,
+    reread_data, skeleton_type, stale_reading
 )
 from ml_quest.compose_skeleton import (
     EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
@@ -257,6 +258,19 @@ def test_all_rows_decide_one_answer(tmp_path: Path) -> None:
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "分割しない" in readme and "検証用の分割は必ず" not in readme
     assert TRIAL_RIVAL in readme
+
+
+def test_rewritten_formulas_keep_the_reading(tmp_path: Path) -> None:
+    """
+    データを入れた後に式を書き直しても, データの読み方は変わらないので, 読み
+    直しを勧めず, 読み直しても変わる項目が無い
+    """
+    pytest.importorskip("ml_eda")
+    problem = composed("inverse", table(tmp_path), tmp_path / "copies")
+    for text in (FORMULAS["inverse"][0], "D: 求める 1, 0..1", "D: 求める ("):
+        changed = answer(problem, KEYS[0], text.strip())
+        assert stale_reading(changed) == []
+        assert data_changes(changed, reread_data(changed)) == []
 
 
 def test_letter_columns_are_told(tmp_path: Path) -> None:

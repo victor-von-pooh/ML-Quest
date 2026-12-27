@@ -3,7 +3,9 @@ import math
 import re
 from typing import Any, Optional
 
-from ml_quest.compose_role import compose_faults, is_composed
+from ml_quest.compose_role import (
+    compose_faults, compose_notes, is_composed
+)
 from ml_quest.form import (
     FORM_NAMES, FREE_ROLES, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES,
     TRUTHS, misfit_text, missing_needs, needs_text, unused_text
@@ -2079,12 +2081,17 @@ def check_compose(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (直す行ごとに error. 式で組み立てない問題では空)
+        確認 (直す行ごとに error, 書いたとおりでよいかを見る行ごとに
+        warning. 式で組み立てない問題では空)
     """
+    if not is_composed(problem):
+        return []
     found = [
-        finding("error", key, message)
-        for key, message in compose_faults(problem)
-    ] if is_composed(problem) else []
+        *(finding("error", key, message)
+          for key, message in compose_faults(problem)),
+        *(finding("warning", key, message)
+          for key, message in compose_notes(problem))
+    ]
 
     return found
 

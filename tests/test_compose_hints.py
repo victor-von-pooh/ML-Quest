@@ -145,7 +145,9 @@ def test_ways_are_only_for_missing_functions() -> None:
         "", "a @ b", "ce(logits, 番号)", "x^y", "sqrt(x^2 + y^2)",
         "sqrt(mse(a, b))"
     }:
-        assert first_fault(NAMES, used_everywhere(f"{formula} = w")) is None
+        assert first_fault(NAMES, used_everywhere(
+            f"({formula}) * mean(w) = 1"
+        )) is None
 
 
 @pytest.mark.parametrize(("name", "x", "value"), [

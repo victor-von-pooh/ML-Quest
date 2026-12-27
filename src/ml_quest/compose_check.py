@@ -9,9 +9,10 @@ from ml_quest.compose_fit import check_fit, outer_rows
 from ml_quest.compose_hints import (
     USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
-from ml_quest.compose_lines import Fault, Reading, split_outside
+from ml_quest.compose_intent import check_intent
+from ml_quest.compose_lines import Fault, Reading, split_outside, way_word
 from ml_quest.compose_repair import (
-    like_written, repaired, short_message, split_rows
+    like_written, repaired, short_message, split_rows, titled
 )
 from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, model_example, size_mismatch
@@ -134,7 +135,16 @@ class Checker:
             画面に出す文 (言い換えられなければ, 元の文)
         """
         word = message.split(" ")[0]
-        if "という関数は使えません" in message:
+        state = next((name for name in self.reading.states if re.search(
+            rf"(?<!\w){name}\s*(?:\(|(?:の\s*)?(?:最後|最終|終わり))|"
+            rf"(?:最後|最終)の?\s*{name}(?!\w)", text
+        )), None)
+        if state is not None:
+            hint = (
+                f"{state} は、繰り返しで進める値です。最後の時刻の値は {state}"
+                f"[-1]、始めの値は {state}[0] と書きます。"
+            )
+        elif "という関数は使えません" in message:
             hint = function_hint(message) or symbol_hint(word) or (
                 f"{message}モデルを呼ぶなら、使える名前: "
                 f"{'、'.join(self.models)}。"
@@ -256,6 +266,8 @@ def check_reading(
         check_learned(reading)
     if not reading.faults:
         check_sizes(reading, data)
+    if not reading.faults:
+        check_intent(Shapes(reading, data))
     if not reading.faults:
         check_fit(Shapes(reading, data))
     name_kinds(checker)
@@ -536,12 +548,7 @@ def check_formulas(checker: Checker) -> None:
 
     # 大きくしたいと書いたのに, 小さくする式
     for name, item in reading.terms.items():
-        # 「最大の誤差」のように, 小さくするものの名前にも「最大」は付く
-        wanted = re.search(
-            r"大き(?:く(?:する|したい)|いほど)|最大(?:化|に(?:する|したい))|"
-            r"[Mm]aximi[sz]e|\((?:最大|[Mm]ax)\)$|^(?:最大|[Mm]ax)$|"
-            r"(?:高い|多い|長い)ほど", name
-        )
+        wanted = way_word(name, item["formula"])
         if not wanted or checker.formula_message(
             item["formula"], mixed=False
         ) or item["formula"].startswith("-"):
@@ -553,49 +560,22 @@ def check_formulas(checker: Checker) -> None:
                 whole = f"({whole})"
             if weight != 1:
                 whole = f"{weight} * {whole}"
+            # 向きを逆にした式にもう 1 つ - を付けると, 元の向きに戻る
+            turned = any(isinstance(node, (ast.Sub, ast.USub))
+                         for node in ast.walk(tree))
             add_fault(
                 reading, "terms", name,
                 "この欄に書いた式は、小さくします。大きくしたいものは、式の前に "
-                "- を付けてください。",
-                titled(reading, "terms", name, "-" + like_written(
-                    whole, reading.lines[("terms", name)][1]
-                ))
+                "- を付けてください。" + (
+                    "既に - を付けて向きを逆にしてあるなら、名前から"
+                    f"「{wanted}」を外してください。" if turned else ""
+                ),
+                "" if turned else titled(
+                    reading, "terms", name, "-" + like_written(
+                        whole, reading.lines[("terms", name)][1]
+                    )
+                )
             )
-
-
-def titled(
-    reading: Reading, place: str, name: str, formula: str, count: int = 1
-) -> str:
-    """
-    式だけを替えた行を, 書いた名前のまま作る関数
-
-    「識別 (C だけ)」や「半径 (大きいほど良い)」の括弧を落とすと, 直した行を
-    写したときに, 動かすものや向きが黙って変わる
-
-    Parameters
-    ----------
-    reading: Reading
-        読んだ行
-    place: str
-        欄の名前 (terms か measures)
-    name: str
-        式の名前
-    formula: str
-        替えた式
-    count: int = 1
-        1 行を分けたときの何行目か (2 行目からは, 名前に番号を付ける)
-
-    Returns
-    ----------
-    line: str
-        直した行 (名前を書いていない行なら, 式だけ)
-    """
-    title, *rest = split_outside(reading.lines[(place, name)][1], ":：", 1)
-    if count > 1:
-        title = title.replace(name, f"{name} {count}", 1)
-    line = f"{title}: {formula}" if rest else formula
-
-    return line
 
 
 def check_learned(reading: Reading) -> None:

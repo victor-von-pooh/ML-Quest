@@ -138,6 +138,27 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     return faults
 
 
+def compose_notes(problem: dict) -> list[tuple[str, str]]:
+    """
+    3 つの欄の, 書いたとおりでよいかの確認を求める所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    notes: list[tuple[str, str]]
+        問いの識別子と文 (直す所が残る間は空)
+    """
+    reading = read_composed(problem)
+    notes = [(COMPOSE_KEYS[note.field], note.sentence)
+             for note in reading.notes if not reading.faults]
+
+    return notes
+
+
 def used_data(problem: dict, reading: Reading) -> list[str]:
     """
     式とモデルが使う, データの名前を返す関数

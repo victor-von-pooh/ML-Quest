@@ -6,7 +6,9 @@ import re
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from ml_quest.compose_hints import USABLE
-from ml_quest.compose_lines import NAME, plain_line, split_outside
+from ml_quest.compose_lines import (
+    NAME, Reading, plain_line, split_outside
+)
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, FormulaError, formula_names, parse_formula,
     relation_of
@@ -103,6 +105,41 @@ def like_written(fixed: str, shown: str) -> str:
             text = text.replace(inner, usual)
 
     return text
+
+
+def titled(
+    reading: Reading, place: str, name: str, formula: str, count: int = 1
+) -> str:
+    """
+    式だけを替えた行を, 書いた名前のまま作る関数
+
+    「識別 (C だけ)」や「半径 (大きいほど良い)」の括弧を落とすと, 直した行を
+    写したときに, 動かすものや向きが黙って変わる
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    place: str
+        欄の名前 (terms か measures)
+    name: str
+        式の名前
+    formula: str
+        替えた式
+    count: int = 1
+        1 行を分けたときの何行目か (2 行目からは, 名前に番号を付ける)
+
+    Returns
+    ----------
+    line: str
+        直した行 (名前を書いていない行なら, 式だけ)
+    """
+    title, *rest = split_outside(reading.lines[(place, name)][1], ":：", 1)
+    if count > 1:
+        title = title.replace(name, f"{name} {count}", 1)
+    line = f"{title}: {formula}" if rest else formula
+
+    return line
 
 
 def short_message(message: str, fixed: str) -> str:

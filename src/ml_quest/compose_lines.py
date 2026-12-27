@@ -81,11 +81,34 @@ RAISED = str.maketrans({
 # 範囲の行の書き方の例 (直す所を伝える文に添える)
 PLACE_EXAMPLE = "x: 0..1"
 
+# 値の良い向きを表す語. 括弧の中 (ends) は初めの語で見て, 名前 (named) は途中に
+# あっても見る. 「最大の誤差」のように値の説明にも付く語 (alone) は, 語だけが
+# 書いてあって, 式がその関数を使わないときだけ向きと読む. 大文字と小文字は区別
+# しない. 小さくする式の欄と, 確認に使う値の欄の両方で使う
+WAYS = {
+    "higher": {
+        "ends": r"大き(?:く|け|い(?!(?:方|ほう)$))|(?:高|多|長)い(?:ほど|方|"
+                r"ほう)|最大(?:化|限|に)|maximi[sz]",
+        "named": r"大き(?:く(?:する|したい|$)|い(?:ほど|(?:方|ほう)が))|"
+                 r"(?:高|多|長)い(?:ほど|(?:方|ほう)が)|最大(?:化|限|に(?:する|"
+                 r"したい))|maximi[sz]e",
+        "alone": r"最大|大きい(?:方|ほう)|max(?:imum)?", "function": "max"
+    },
+    "lower": {
+        "ends": r"小さ(?:く|け|い(?!(?:方|ほう)$))|(?:低|少な|短)い(?:ほど|方|"
+                r"ほう)|最小(?:化|限|に)|minimi[sz]",
+        "named": r"小さ(?:く(?:する|したい|$)|い(?:ほど|(?:方|ほう)が))|"
+                 r"(?:低|少な|短)い(?:ほど|(?:方|ほう)が)|最小(?:化|限|に(?:する|"
+                 r"したい))|minimi[sz]e",
+        "alone": r"最小|小さい(?:方|ほう)|min(?:imum)?", "function": "min"
+    }
+}
+
 # どの書き方にも当たらない行に並べる, 書き方の一覧
 FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
     "-3..3」、モデル「u: モデル x, t -> 1」、計算して作る量「f = d(u, x)」、繰"
-    "り返し「pos: 100 回, 始め x0, 次 pos + dt * vel」です。"
+    "り返し「pos: 100 回, 始め x0, 次 pos + dt * vel[step]」です。"
 )
 
 
@@ -179,10 +202,16 @@ class Reading:
         default_factory=dict
     )
 
+    # 後の行も含めて, 使える名前 (「2 m」の m が単位か名前かを見分ける)
+    heads: set[str] = field(default_factory=set)
+
     # 直す所と, 直す所のある行で付けようとした名前 (その名前を使う式まで
     # 「無い名前」と伝えないため)
     faults: list[Fault] = field(default_factory=list)
     broken: set[str] = field(default_factory=set)
+
+    # 止めずに, 書いたとおりでよいかの確認を求める所
+    notes: list[Fault] = field(default_factory=list)
 
     # 最良の時点を選ぶ値として書いた, 確認に使う値の名前
     best: Optional[str] = None
@@ -537,7 +566,12 @@ def read_names(text: Optional[str], reading: Reading) -> None:
     ----------
     None
     """
-    for number, shown, plain in numbered_lines(text):
+    lines = numbered_lines(text)
+    for _, _, plain in lines:
+        head, *rest = re.split("[:=]", plain, maxsplit=1)
+        named = [re.match(NAME, name) for name in split_outside(head, ",")]
+        reading.heads.update(item.group() for item in named if item and rest)
+    for number, shown, plain in lines:
         names: list[str] = []
         try:
             check_grouped(shown, listed=True)
@@ -789,7 +823,9 @@ def read_item(
     elif sign == "=":
         reading.values[name] = body
     else:
-        reading.constants[name] = constant_of(name, body, reading.defined)
+        reading.constants[name] = constant_of(
+            name, body, {*reading.heads, *reading.defined} - {name}
+        )
 
 
 def is_model(body: str) -> bool:
@@ -850,7 +886,7 @@ def constant_of(name: str, body: str, known: Iterable[str]) -> Any:
     body: str
         例: 0.1, 1/50, 3, 4, 5, [[1, 2], [3, 4]], linspace(0, 1, 50)
     known: Iterable[str]
-        前の行に書いた名前
+        使える名前 (後の行のものも含む)
 
     Returns
     ----------
@@ -894,7 +930,7 @@ def unread_constant(
     body: str
         区切りの後
     known: Iterable[str]
-        前の行に書いた名前
+        使える名前 (後の行のものも含む)
 
     Returns
     ----------
@@ -1756,6 +1792,42 @@ def split_note(title: str) -> tuple[str, str]:
     return name, note
 
 
+def way_word(title: str, formula: str, way: str = "higher") -> str:
+    """
+    名前か括弧の中に書いた, 値の良い向きの語を返す関数
+
+    Parameters
+    ----------
+    title: str
+        名前. 例: 利益の最大化, 半径 (大きいほど良い, 最良 0.1667)
+    formula: str
+        式
+    way: str = "higher"
+        向き (higher か lower)
+
+    Returns
+    ----------
+    word: str
+        向きの語. 例: 最大化, 大きいほど良い (書いていなければ空)
+    """
+    words = WAYS[way]
+    name, note = split_note(title)
+    pieces = split_outside(note, ",")
+    found = re.search(words["named"], name, re.IGNORECASE)
+    word = found.group() if found else next(
+        (piece for piece in pieces
+         if re.match(words["ends"], piece, re.IGNORECASE)), ""
+    )
+    if not word and not re.search(
+        rf"(?<!\w){words['function']}\s*\(", formula
+    ):
+        word = next((piece for piece in (name, *pieces) if re.fullmatch(
+            words["alone"], piece, re.IGNORECASE
+        )), "")
+
+    return word
+
+
 def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     """
     小さくするものか, 守る条件の 1 行を読む関数
@@ -1856,27 +1928,32 @@ def measure_of(
     LineError
         括弧の中の値を読めない場合
     """
-    item: dict = {"formula": formula, "better": "lower"}
     name, note = split_note(title)
-    words = (r"大きい|小さい|(?:高い|多い|長い|低い|少ない|短い)ほど|最[大小]化|"
-             r"[Mm](?:ax|in)imi|最良|既知|厳密|正しい値|理論|学習の後|選ぶ")
-    if not name or not re.search(words, note):
+    pieces = split_outside(note, ",")
+    better = "higher" if way_word(title, formula) else "lower"
+    item: dict = {"formula": formula, "better": better}
+    words = "最良|既知|厳密|正しい値|理論|学習の後|選ぶ"
+    if not name or not re.search(words, note) and not any(
+        way_word(f"({piece})", formula, way) for piece in pieces
+        for way in WAYS
+    ):
         return title, item
-    for piece in split_outside(note, ","):
+    for piece in pieces:
         value = re.fullmatch(
             r"(?:既知の)?(?:最良|既知|厳密解?|正しい値|理論値?)(?:の値)?"
             r"\s*(?:は|が|=|:)?\s*(.+)", piece
         )
-        if re.match(r"大きい|(?:高い|多い|長い)ほど|最大化|[Mm]aximi", piece):
-            item["better"] = "higher"
+        toward = next((way for way in WAYS
+                       if way_word(f"({piece})", formula, way)), None)
+        if toward:
+            item["better"] = toward
         elif piece.endswith("選ぶ"):
             reading.best = name
         elif piece.startswith("学習の後"):
             item["final"] = True
         elif value and is_formula(value.group(1)):
             item["known"] = number_or_formula(value.group(1))
-        elif not re.match(r"小さい|(?:低い|少ない|短い)ほど|最小化|[Mm]inimi",
-                          piece):
+        else:
             raise LineError(
                 f"「{piece}」を読めません。括弧の中に書けるのは、「大きいほど"
                 "良い」か「小さいほど良い」、「最良 12」のような既知の値、"

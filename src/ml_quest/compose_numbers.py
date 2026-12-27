@@ -165,13 +165,13 @@ def ungrouped(row: str) -> tuple[str, str, bool]:
     text = unicodedata.normalize("NFKC", row.split("#")[0])
     found = []
     for item in GROUPED.finditer(text):
-        before = text[:item.start()]
+        opened, inside = innermost(text, item.start())
         # 関数に渡す値 (normal(256,128)) は, 区切りとは読まない
-        if before.count("(") > before.count(")"):
+        if opened == "(":
             continue
-        listed = before.count("[") > before.count("]")
+        # 並べた数の中では, 「,」の後を空けた所と空けない所が混ざるときだけ
         zero = re.search(r",0", item.group()) is not None
-        if zero or not listed:
+        if zero or not opened or re.search(r",\s|\s,|、", inside):
             found.append((item, zero))
     fixed = text
     for item, _ in reversed(found):
@@ -180,6 +180,41 @@ def ungrouped(row: str) -> tuple[str, str, bool]:
     number = found[0][0].group() if found else ""
 
     return number, fixed, all(zero for _, zero in found)
+
+
+def innermost(text: str, place: int) -> tuple[str, str]:
+    """
+    文の中の位置を囲む, 一番内側の括弧を返す関数
+
+    Parameters
+    ----------
+    text: str
+        文
+    place: int
+        位置
+
+    Returns
+    ----------
+    opened: str
+        開き括弧 (囲む括弧が無ければ空)
+    inside: str
+        括弧の中 (内側の括弧も含む. 囲む括弧が無ければ文の全体)
+    """
+    waiting: list[int] = []
+    for index, letter in enumerate(text[:place]):
+        if letter in "([":
+            waiting.append(index)
+        elif letter in ")]" and waiting:
+            waiting.pop()
+    if not waiting:
+        return "", text
+    start, depth = waiting[-1] + 1, 0
+    end = start
+    while end < len(text) and (depth or text[end] not in ")]"):
+        depth += (text[end] in "([") - (text[end] in ")]")
+        end += 1
+
+    return text[start - 1], text[start:end]
 
 
 def split_measured(body: str) -> tuple[str, str]:
@@ -241,7 +276,7 @@ def measured_fix(
     body: str
         区切りの後. 例: 5 kg, 5 万, 50%, 2 pi, 1 + 2i
     known: Iterable[str]
-        ほかの行に書いた名前
+        ほかの行に書いた名前 (後の行のものも含む)
 
     Returns
     ----------
@@ -301,5 +336,10 @@ def measured_fix(
         # 「1/2 k」は, k が分母に入るかを言い切れないので, 数 1 つだけ
         message = "掛け算は、間に * を書きます。"
         fixed, swapped = timed, ("x",)
+        if UNIT.fullmatch(rest):
+            message = (f"「{rest}」は、ほかの行の名前にも、単位にも読めます。掛"
+                       f"け算なら「{timed}」、単位のメモなら「{head}  # {rest}」"
+                       "と書いてください。")
+            fixed, swapped = "", ()
 
     return message, fixed, swapped
