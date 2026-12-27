@@ -325,10 +325,10 @@ def test_absent_and_apart_are_told_apart() -> None:
     )
 
     # 2 つ以上のときは, 全てに対応する 1 つの雛形が無いとは読めない文
-    both = form_support(shaped_problem("solution", "graph", "drawing",
+    both = form_support(shaped_problem("solution", "graph", "weights",
                                        "reward"))
-    assert "材料の「グラフ」、出すものの形の「図面や CAD の操作列」は、どれも"\
-        "対応する雛形がまだありません。" in both["text"]
+    assert "材料の「グラフ」、出すものの形の「モデルの重み」は、どれも対応する"\
+        "雛形がまだありません。" in both["text"]
 
     apart = form_support(shaped_problem("answers", "image", "map", "labels"))
     assert set(states(apart).values()) == {"apart"}
@@ -731,7 +731,7 @@ def test_some_stages_tell_each_reason() -> None:
     一部の段だけ学べるときは, 学べない形の理由を分けて伝える
     """
     support = form_support(formed_problem(
-        ["answers"], ["wave"], ["class", "graph", "map", "graph",
+        ["answers"], ["wave"], ["class", "weights", "map", "weights",
                                 "三味線の譜面"],
         ["labels"]
     ))
@@ -740,7 +740,7 @@ def test_some_stages_tell_each_reason() -> None:
         True, False, False, False
     ]
     for text in ("「クラス」を出す段のモデルは、今ある雛形で学習できます。",
-                 "「グラフや木」に対応する雛形は、まだ 1 つもありません。",
+                 "「モデルの重み」に対応する雛形は、まだ 1 つもありません。",
                  "「位置ごとの値」を出す雛形はありますが、ほかの答え (手元に"
                  "残したいもの、材料、手がかり) と組み合わせては、まだ使え"
                  "ません。",

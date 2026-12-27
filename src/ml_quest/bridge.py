@@ -11,12 +11,13 @@ from ml_quest.check import (
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
 )
+from ml_quest.form import WRITTEN_SHAPES, known_values
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.handoff import (
     ARRAY_KIND, ARRAY_TARGET, DENOISE_SECONDS, EXAMPLE_ITEM_STEPS,
-    EXAMPLE_TARGET_STEPS, SEGMENT_SECONDS, assembly_of, build_stages,
-    column_model_example, export_split, export_stages, no_ml_message,
-    project_of
+    EXAMPLE_TARGET_STEPS, SEGMENT_SECONDS, WRITTEN_MODELS, assembly_of,
+    build_stages, column_model_example, export_split, export_stages,
+    no_ml_message, project_of
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
@@ -453,8 +454,11 @@ def recipe_from(problem: dict) -> dict:
     elif is_demand_part(problem):
         recipe = demand_recipe(data, notes)
     elif is_text_target(problem):
+        shapes = known_values("shapes", active_value(problem,
+                                                     f"{PART}.shapes"))
         recipe = text_recipe(data, stages["model"]["example"],
-                             assembly_of(problem) is not None, notes)
+                             assembly_of(problem) is not None, notes,
+                             bool(set(shapes) & set(WRITTEN_SHAPES)))
     elif is_segments_target(problem):
         recipe = segments_recipe(data, stages["model"]["example"], notes)
     elif is_audio_target(problem):
@@ -727,7 +731,8 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
 
 
 def text_recipe(
-    data: dict, example: Optional[str], drafted: bool, notes: list
+    data: dict, example: Optional[str], drafted: bool, notes: list,
+    written: bool = False
 ) -> dict:
     """
     正解が文の問題のレシピの雛形を作る関数
@@ -743,6 +748,9 @@ def text_recipe(
         EXAMPLE_TARGET_STEPS の手順がある場合だけ下書きに入れる)
     notes: list
         通知の文の並び (書き足す)
+    written: bool = False
+        図面やプログラムのように, 決まった書き方の文を出すか (勧める例の
+        代わりに WRITTEN_MODELS の既製のモデルを書く)
 
     Returns
     ----------
@@ -774,12 +782,21 @@ def text_recipe(
     recipe["target_steps"] = copy.deepcopy(target_steps)
     if example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
-    model = target_steps[-1]["model"]
+
+    # 改行や字下げが消えない既製のモデルに替えるなら, 元の文と正解の文の両方
+    if written and example in WRITTEN_MODELS:
+        for name in ("item_steps", "target_steps"):
+            recipe[name][-1]["model"] = WRITTEN_MODELS[example]
+    model = recipe["target_steps"][-1]["model"]
     notes.append(f"正解の文は {model} の tokenizer で番号に"
                  "します。モデルの定義で文を出すノードと同じモデルにして"
                  "ください。tokenizer が言語や課題を受けるモデルなら、"
                  "正解の文の手順に language と task を足せます。"
                  "長い文があれば並びの長さを増やしてください。")
+    if written and example in WRITTEN_MODELS:
+        notes.append(f"{model} は英語で学んだモデルで、改行や字下げも元の"
+                     "まま書けます。元の文が日本語なら、元の文と正解の文の"
+                     "両方の手順を、日本語で学んだ同じモデルに替えられます。")
 
     return recipe
 

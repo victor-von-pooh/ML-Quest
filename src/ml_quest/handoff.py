@@ -264,6 +264,13 @@ EXAMPLE_TARGET_STEPS = {
     "pretrained_audio_segments": [{"op": "segment_frames"}],
 }
 
+# 図面やプログラムのように決まった書き方の文 (form.py の WRITTEN_SHAPES) を
+# 文から出すときに, 勧める同梱の例の代わりにレシピの下書きに書く既製のモデル.
+# 翻訳の Marian の tokenizer は改行を空白に変えるので, プログラムの行と字下げ
+# が消える. BART は改行も記号も元の文のまま戻せる. モデルの定義で文を出す
+# ノードの部品 (AutoModelForSeq2SeqLM) は同じ
+WRITTEN_MODELS = {"pretrained_text_to_text": "facebook/bart-base"}
+
 # 学習の監視を loss で行う指標と, config の注記に書く数え方 (文を生成するか
 # 区間に戻してから比で数えるので, バッチの平均で書けず, 毎エポックの生成と
 # 戻しも重いため. 判定の表とテスト用の評価はこの指標で数える)

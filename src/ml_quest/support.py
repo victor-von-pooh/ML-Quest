@@ -7,7 +7,8 @@ from typing import Optional, Sequence
 
 from ml_quest.form import (
     AXES, CONTENT_MATERIALS, DECIDING, FORM_NAMES, OWN, TEMPLATES,
-    WIDER_TEMPLATES, answer_names, derived_values, distance, exact_templates,
+    WIDER_TEMPLATES, WRITTEN_SHAPES, answer_names, derived_values, distance,
+    exact_templates,
     is_exact, is_near, known_values, matched_values, missed_axes,
     missing_needs, needs_sentences, own_words, role_label, role_rows,
     uncovered, unused_text, with_derived
@@ -95,6 +96,18 @@ LIMITS = {
 UNREAD = {
     ("policy", "effect"): "観測に使えるのは数値の並びだけで、画像や点群はまだ"
     "使えません。",
+}
+
+# 決まった書き方の文として学ぶ形 (form.py の WRITTEN_SHAPES) ごとの, 書き方の
+# 例と, 学習の結果からは分からないこと. 学習の結果は正解の文との文字の違いで
+# 数えるので, 数字が 1 文字だけ違い, 穴の位置がずれた図面も良い値になる
+WRITTEN_FORMS = {
+    "drawing": ("SVG や CAD のプログラム", "図面として開けるか、寸法が合うか"),
+    "program": ("Python のコードや LaTeX の式", "動くか、答えが合うか"),
+    "graph": ("頂点と辺を並べた JSON", "JSON として読めるか、つながりが"
+              "合うか"),
+    "plan": ("行うことを順に並べた箇条書きや JSON", "実行できるか、制約を守る"
+             "か"),
 }
 
 # 残したいもののうち, 学習のコードが作るモデルを使って自分で求めるもの (雛形の
@@ -1065,6 +1078,8 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
     names = template_names(rows, "と")
     sentences = [f"{names}で、学習のコードを書き出せます。" if steps else
                  f"{names}が、答えの全てに合います。", *steps,
+                 *written_sentences(known_values("shapes", answers["shapes"]),
+                                    rows),
                  *text_only_sentences(answers, rows)]
 
     # 別々のもの (形の違う 2 つの配列など) も一度に学べるとは受け取られない
@@ -1134,6 +1149,44 @@ def derived_sentences(answers: dict, rows: list[dict]) -> list[str]:
     return sentences
 
 
+def written_sentences(shapes: list[str], rows: list[dict]) -> list[str]:
+    """
+    図面やプログラムなどを文として学ぶときの, 正解の用意のしかたと, 学習の
+    結果からは分からないことの文を作る関数
+
+    Parameters
+    ----------
+    shapes: list[str]
+        出すものの形の値の並び
+    rows: list[dict]
+        候補の雛形の行
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (文を出す雛形に, WRITTEN_SHAPES の形を渡すときだけ. 他は空)
+    """
+    # 文章だけを出す課題には出さない
+    written = [shape for shape in shapes if shape in WRITTEN_SHAPES]
+    if not written or any(row["output"] != "text" for row in rows):
+        return []
+
+    # 形ごとの書き方の例と, 出てきた文で確認すること
+    forms = "".join(
+        f"「{name}」は、{WRITTEN_FORMS[shape][0]}のような、決まった書き方の"
+        "文として学びます。"
+        for shape, name in zip(written, answer_names("shapes", written))
+    )
+    checks = "、".join(WRITTEN_FORMS[shape][1] for shape in written)
+    sentences = [
+        f"{forms}正解の列には、その文を入れておいてください。",
+        "学習の結果に出るのは、正解の文との文字や単語の違いです。"
+        f"{checks}は、出てきた文で別に確認してください。",
+    ]
+
+    return sentences
+
+
 def text_only_sentences(answers: dict, rows: list[dict]) -> list[str]:
     """
     表の中の文だけを学ぶときに, 使わない列の文を作る関数
@@ -1148,11 +1201,12 @@ def text_only_sentences(answers: dict, rows: list[dict]) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        画面の文 (文を出す雛形に, テキストと表を渡すときだけ. 他は空)
+        画面の文 (文を出す雛形に, 表を渡すときだけ. 他は空)
     """
+    # 数値だけの表は使えないので, 表だけを選んだときにも伝える
     materials = known_values("materials", answers["materials"])
     alone = all(row["kind"] == "text" for row in rows) and (
-        {"text", "table"} <= set(materials)
+        "table" in materials
     )
     sentences = ["学習に使うのは文の列だけで、表のほかの列は使いません。"
                  ] if alone else []
@@ -1309,6 +1363,9 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
                          "ん。")
     if own:
         sentences.append(own_sentence(own))
+    sentences += written_sentences(
+        known_values("shapes", answers.get("shapes")), rows
+    )
     sentences += limit_sentences(rows)
 
     return sentences
@@ -1707,6 +1764,7 @@ def stage_limits(answers: dict, stages: list[dict]) -> list[str]:
                              "形に一度に答えられるのは、同じ 1 つのことを別の"
                              "形で表すときだけです。")
         sentences += [f"{name}では、{limit}" for limit in (
+            *written_sentences(stage["shapes"], rows),
             *text_only_sentences(answers, rows), *limit_sentences(rows),
             *limit_sentences(rows, UNREAD)
         )]
