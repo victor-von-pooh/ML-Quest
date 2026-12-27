@@ -5,7 +5,9 @@ test_compose_training.py)
 """
 
 import json
+import re
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Optional
 
 import numpy as np
@@ -18,7 +20,7 @@ from ml_quest import (
     inspect_data, make_project, new_problem, recipe_from, reread_data,
     stale_reading
 )
-from ml_quest.given_split import given_split
+from ml_quest.given_split import given_split, unused_text
 
 # カメラの位置から写真を描く式
 VIEW = ("F: モデル camera_pose -> image と同じ",
@@ -140,6 +142,27 @@ def export_rows(problem: dict, place: Path) -> dict[str, int]:
     return rows
 
 
+def read_table(columns: dict[str, Any]) -> SimpleNamespace:
+    """
+    ML-EDA の Data の代わりに, 表だけを持つものを作る関数
+
+    Parameters
+    ----------
+    columns: dict[str, Any]
+        足す列の名前から値
+
+    Returns
+    ----------
+    data: SimpleNamespace
+        frame (3 行の表) と source (空)
+    """
+    data = SimpleNamespace(
+        source={}, frame=pd.DataFrame({"a": range(3), **columns})
+    )
+
+    return data
+
+
 def errors(problem: dict) -> list[str]:
     """
     式の問いの直す所の文を返す関数
@@ -237,10 +260,20 @@ def test_role_can_come_later(tmp_path: Path) -> None:
 
     other = answer(again, key, "generate")
     assert stale_reading(other) == [key]
+    again_text = "1 回の撮影を 1 件として読み直します"
+    assert again_text in "".join(
+        item["message"] for item in inspect_data(other)["findings"]
+    )
     back = reread_data(other)
+    assert again_text not in "".join(
+        item["message"] for item in inspect_data(back)["findings"]
+    )
     assert back["data"]["loader"] == CAPTURE
     assert back["data"].get("shapes") is None
     assert stale_reading(back) == []
+
+    # 機械学習を使わないと答えれば, 役割の問いが無いので読み直さない
+    assert stale_reading(answer(again, "ml.use", False)) == []
 
 
 def test_reading_is_not_repeated(tmp_path: Path) -> None:
@@ -366,23 +399,104 @@ def test_split_column_of_table(
     assert recipe_from(whole)["recipe"]["split"] == {"method": "none"}
 
 
-@pytest.mark.parametrize("columns", [
-    # 分割の名前でない値, 学習用だけ, 数, 分け方の列が 2 つ, 学習用が無い
-    {"split": ["train", "val", "other"]}, {"split": ["train"] * 3},
-    {"split": [1, 2, 3]}, {"split": [None] * 3},
-    {"split": ["train", "val", "test"], "fold": ["test", "train", "train"]},
-    {"split": ["val", "test", "test"]}, {},
+@pytest.mark.parametrize("columns, unused, words", [
+    # どの分割か決められない値. 分け方の列が 2 つ
+    ({"split": ["train", "val", "other"]},
+     {"column": "split", "values": ["other"]}, "列「split」に分け方が.*「other」を"),
+    ({"split": ["train", "holdout", None]},
+     {"column": "split", "values": ["holdout"]}, "「holdout」を学習用"),
+    ({"split": ["other", "test", "train"]},
+     {"column": "split", "values": ["other"]}, "無作為に分けます"),
+    ({"split": ["train", "eval", " "]},
+     {"column": "split", "values": ["eval", " "]}, "「eval」、空白だけの値を"),
+    ({"part": ["学習", "評価", "検証"]},
+     {"column": "part", "values": ["学習", "評価", "検証"]}, "「学習」、「評価」"),
+    ({"split": ["train", "val", "test"], "fold": ["test", "train", "train"]},
+     {"columns": ["split", "fold"]}, "2 つあり \\(「split」「fold」\\)"),
+    # 分け方の列でないもの. 学習用だけ, 学習用が無い
+    ({"kind": ["train", "bus", "car"]}, None, ""),
+    ({"split": ["train"] * 3}, None, ""), ({"split": [1, 2, 3]}, None, ""),
+    ({"split": [None] * 3}, None, ""),
+    ({"split": ["val", "test", "test"]}, None, ""), ({}, None, ""),
 ])
-def test_unclear_split_is_not_used(columns: dict[str, Any]) -> None:
+def test_unclear_split_is_told(
+    columns: dict[str, Any], unused: Optional[dict], words: str
+) -> None:
     """
-    分け方と言い切れない列は使わない
+    分け方と言い切れない列は使わず, 分け方のようなら, 使えない理由を伝える
     """
-    class Read:
-        """ML-EDA の Data の代わり"""
-        source: dict = {}
-        frame = pd.DataFrame({"a": range(3), **columns})
+    found = given_split(read_table(columns), NAMES)
+    assert found == {"split": None, "unused_split": unused}
+    if unused is not None:
+        assert re.search(words, unused_text(unused))
 
-    assert given_split(Read(), NAMES) is None
+
+def test_same_split_twice() -> None:
+    """
+    書き方だけが違う分け方の列が 2 つあれば, 先の列を使う
+    """
+    found = given_split(read_table({
+        "split": ["train", "val", "test"], "Set": ["Training", "valid", "TEST"]
+    }), NAMES)
+    assert found["split"]["column"] == "split"
+    assert found["unused_split"] is None
+
+
+@pytest.mark.parametrize("splits, unread", [
+    ({"train": 8, "holdout": 4}, ["transforms_holdout.json"]),
+    ({"train": 7, "test": 3, "eval": 2}, ["transforms_eval.json"]),
+    # 場面ごとのファイルで, 分け方ではない
+    ({"kitchen": 6, "garden": 6}, None),
+])
+def test_unread_split_files_are_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, splits: dict,
+    unread: Optional[list[str]]
+) -> None:
+    """
+    どの分割か分からないファイルの写真は, ほかの写真と一緒に無作為に分けること
+    を, データを入れた画面とレシピの下書きで伝える
+    """
+    source = write_scene(tmp_path / "scene", splits)
+    problem = view_problem(monkeypatch, tmp_path, source)
+    start = recipe_from(problem)
+    assert start["recipe"]["split"]["method"] == "random"
+    assert get_value(problem, "data.split") is None
+    unused = get_value(problem, "data.unused_split")
+    assert unused == (None if unread is None else {"files": unread})
+    texts = [item["message"] for item in inspect_data(problem)["findings"]]
+    for notes in (start["notes"], texts):
+        told = [text for text in notes if "全ての写真を無作為に" in text]
+        assert len(told) == (unread is not None)
+        assert all(name in told[0] for name in unread or ())
+    kept = answer_version(problem)
+    problem["data"].pop("unused_split", None)
+    assert answer_version(problem) == kept
+
+
+def test_unused_split_of_whole_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    モデルの無い課題は全ての行を使うので, 使えない分け方を伝えない. 学習用が 1
+    件だけで検証用の無い分け方は, 学習を始められないことを先に伝える
+    """
+    path = tmp_path / "table.csv"
+    table = pd.DataFrame({"a": range(8), "b": range(8),
+                          "split": ["train"] * 6 + ["holdout"] * 2})
+    table.to_csv(path, index=False)
+    learned = ("F: モデル a -> b と同じ", "差: mse(F(a), b)", "")
+    for texts, told in ((learned, 1),
+                        (("p: 求める 1", "差: mean((a - p)^2)", ""), 0)):
+        problem = view_problem(monkeypatch, tmp_path, path, texts)
+        for notes in (recipe_from(problem)["notes"], [
+            item["message"] for item in inspect_data(problem)["findings"]
+        ]):
+            assert sum("「holdout」" in text for text in notes) == told
+
+    table.assign(split=["train"] + ["test"] * 7).to_csv(path, index=False)
+    problem = view_problem(monkeypatch, tmp_path, path, learned)
+    notes = "".join(recipe_from(problem)["notes"])
+    assert "学習を始められません" in notes and "無作為に選んだ" not in notes
 
 
 def test_group_is_not_asked_for_written_split(tmp_path: Path) -> None:

@@ -11,10 +11,10 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
-from ml_quest.compose_role import is_composed
 from ml_quest.data import (
     CAPTURE_LOADER, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS, STEPS_OPTION,
-    answered_loader, import_eda, needs_arrays, put_reading, read_values
+    answered_loader, import_eda, needs_arrays, photos_changed, put_reading,
+    read_values
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
@@ -114,12 +114,8 @@ def stale_reading(problem: dict) -> list[str]:
     ):
         keys.append(AHEAD)
 
-    # 写真を集めただけのフォルダは, 役割が変わっても読み方が変わらない (記録
-    # photos が無い)
-    composed = is_composed(problem)
-    if (loader == CAPTURE_LOADER or "photos" in reading) and (
-        composed != reading.get("photos", False)
-    ):
+    # 撮影の写真を 1 枚ずつ読むか
+    if photos_changed(problem):
         keys.append(ROLE)
 
     return keys

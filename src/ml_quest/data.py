@@ -22,13 +22,13 @@ from ml_quest.check import (
 )
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_role import (
-    data_columns, is_composed, loading_options, read_composed, used_data,
-    written_columns
+    data_columns, is_composed, loading_options, read_composed,
+    takes_all_rows, used_data, written_columns
 )
 from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.form import CONTENT_MATERIALS
-from ml_quest.given_split import given_split
+from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
 from ml_quest.open_errors import missing_reason, open_reason
 from ml_quest.parts import require_single
@@ -124,7 +124,8 @@ PHOTO_LOADER = "image_folder"
 # 答え (reading_of)
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
                 "text_columns", "missing_depth", "shapes", "split",
-                "interval_seconds", "reading", "demonstrations")
+                "unused_split", "interval_seconds", "reading",
+                "demonstrations")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -1327,10 +1328,10 @@ def attach_data(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, missing_depth, shapes, split) と
-        information.columns を入れた問題の設定. ロボットの実演の記録なら,
-        data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
-        使う列, 実演ごとの分割) も
+        interval_seconds, text_columns, missing_depth, shapes, split,
+        unused_split) と information.columns を入れた問題の設定. ロボットの
+        実演の記録なら, data.demonstrations と, 記録から決まる答え (正解に
+        する行動, 学習に使う列, 実演ごとの分割) も
 
     Raises
     ----------
@@ -1435,7 +1436,7 @@ def read_values(
         "shapes": content_shapes(data),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
-        "split": given_split(data, eda.recipe.GIVEN_SPLITS),
+        **given_split(data, eda.recipe.GIVEN_SPLITS),
         "demonstrations": demonstration_record(eda, data),
     }
     columns = [str(name) for name in data.frame.columns]
@@ -1666,6 +1667,35 @@ def photo_loader(
     return loader
 
 
+def photos_changed(problem: dict) -> bool:
+    """
+    撮影の写真を 1 枚ずつ読むかどうかが, データを読んだときの役割から変わったかを
+    返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    changed: bool
+        読み直しが要るか (写真を集めただけのフォルダは, 役割が変わっても読み方
+        が変わらず, 記録 photos が無い. 機械学習を使わないと答えていれば, 役割の
+        問いが無いので False)
+    """
+    reading = get_value(problem, "data.reading")
+    reading = reading if isinstance(reading, dict) else {}
+    read = get_value(problem, "data.loader") == CAPTURE_LOADER or (
+        "photos" in reading
+    )
+    changed = read and applies(problem, BY_ID[f"{PART}.role"]) and (
+        is_composed(problem) != reading.get("photos", False)
+    )
+
+    return changed
+
+
 def array_loader(
     problem: dict, location: Path, options: dict
 ) -> Optional[str]:
@@ -1804,8 +1834,8 @@ def attach_items(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, missing_depth, shapes, split) を入れた問題
-        の設定 (列の名前は入れない)
+        interval_seconds, text_columns, missing_depth, shapes, split,
+        unused_split) を入れた問題の設定 (列の名前は入れない)
     """
     # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location
@@ -2693,6 +2723,22 @@ def data_findings(
             "ラの位置を使えません。同じデータを入れ直してください。写真 1 枚を 1 "
             "件として読み直します"
         ))
+
+    # 式で組み立てると答えて入れた撮影は, 写真 1 枚を 1 件として読まれている
+    if data.kind != CAPTURE_LOADER and photos_changed(problem):
+        found.append(finding(
+            "warning", "data.source",
+            "入れたデータを、写真 1 枚を 1 件として読んでいます。式で組み立てない"
+            "課題では、1 回の撮影を 1 件として使います。同じデータを入れ直してくだ"
+            "さい。1 回の撮影を 1 件として読み直します"
+        ))
+
+    # 分け方が書いてあるようでも, 使えないとき
+    unused = get_value(problem, "data.unused_split")
+    if unused and is_composed(problem) and not takes_all_rows(
+        problem, read_composed(problem)
+    ):
+        found.append(finding("warning", "data.source", unused_text(unused)))
 
     # 1 件に 1 つの値やクラスを予測する課題は, 正解の配列が無くてよい (選べる
     # 列があれば目的変数の候補に出る)

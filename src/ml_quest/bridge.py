@@ -19,7 +19,7 @@ from ml_quest.data import (
 )
 from ml_quest.demonstrations import drafted_recipe, idle_columns
 from ml_quest.generate_skeleton import CONDITION_TASKS
-from ml_quest.given_split import SPLIT_TITLES
+from ml_quest.given_split import SPLIT_TITLES, unused_text
 from ml_quest.handoff import (
     ARRAY_KIND, ARRAY_TARGET, DENOISE_SECONDS, EXAMPLE_ITEM_STEPS,
     EXAMPLE_TARGET_STEPS, MULTILINGUAL_WRITER, SEGMENT_SECONDS, assembly_of,
@@ -165,8 +165,16 @@ COMPOSE_SPLIT_NOTE = (
     "データに書いてある分け方 ({counts}) のとおりに分けます。"
 )
 COMPOSE_HELD_NOTE = (
-    "その分け方には検証用が無いので、学習のコードが、学習用の一部を検証用に使い"
-    "ます。"
+    "その分け方には検証用が無いので、学習のコードが、学習用から無作為に選んだ一部"
+    "を検証用に使います。同じ人や同じ場所の件がいくつもあるデータでは、学習用と検"
+    "証用の両方に分かれて、検証用の値が実際より良く出ることがあります。避けるに"
+    "は、検証用にする件を valid と書いた分け方にしてから、データを入れ直してくだ"
+    "さい。"
+)
+COMPOSE_SINGLE_NOTE = (
+    "その分け方には検証用が無く、学習用も 1 件だけなので、検証用に使う件が無く、"
+    "学習を始められません。学習用を 2 件以上にするか、検証用の件を足してから、"
+    "データを入れ直してください。"
 )
 COMPOSE_LACKING_NOTE = (
     "列「{columns}」の値が無い件は、書き出すときに除きます。"
@@ -1209,7 +1217,11 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             for name, count in counts.items()
         )))
         if "valid" not in counts:
-            notes.append(COMPOSE_HELD_NOTE)
+            notes.append(COMPOSE_SINGLE_NOTE if counts["train"] < 2
+                         else COMPOSE_HELD_NOTE)
+    unused = None if whole else get_value(problem, "data.unused_split")
+    if unused:
+        notes.append(unused_text(unused))
     if movable_shapes(reading):
         notes.append(COMPOSE_SHAPE_NOTE)
     if whole:
