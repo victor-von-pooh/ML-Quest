@@ -2,6 +2,7 @@
 損の差の表 (decision_<分割>) で決める判定のテスト
 """
 
+import itertools
 import json
 import math
 import time
@@ -14,10 +15,11 @@ from ml_quest.verdict import (
     BAD_SHAPE,
     MAX_SUMS,
     NO_DIFF_COUNTS,
-    TOO_MANY_SUMS,
     Evaluation,
     Verdict,
+    decision_judgment,
     decision_verdict,
+    judge_decision_row,
     sign_flip_tails,
     verdict_of,
 )
@@ -47,6 +49,23 @@ NEVER_CARRY = {
     "diff_counts": [[-5, 114], [1, 74], [0, 360]], "better": "lower",
     "unit": "日",
 }
+
+
+# モデルの損が 200 の 100 行の, 差の値と行の数の組ごとの, 相手の損と判定と
+# 文. near は 1 行だけ違う相手で, 良い向きの片側の確率が 1 になる
+AGAINST: dict[str, tuple[list[list[int]], int, str, str]] = {
+    "same": ([[0, 100]], 200, "unclear", ""),
+    "win": ([[-5, 30], [1, 30], [0, 40]], 320, "good",
+            "同じ 100 行で、{}の損は 320 でした。モデルの答えどおりに行動した"
+            "方が、損が小さくなります。"),
+    "near": ([[1, 1], [0, 99]], 199, "unclear",
+             "{}の損は 199 で、差があるとは言えません。"),
+    "lose": ([[5, 30], [-1, 30], [0, 40]], 80, "bad",
+             "同じ 100 行で、{}の損は 80 でした。モデルの答えどおりに行動した"
+             "方が、損が大きくなります。"),
+}
+RIVALS = ("いつも連絡する場合", "いつも連絡しない場合",
+          "今のやり方 (電話した人)")
 
 
 def evaluation(
@@ -154,10 +173,320 @@ def test_hardest_rival_decides() -> None:
         assert verdict.level == "unclear"
         assert verdict.rows == 11
         assert verdict.text is not None
-        assert "テスト用の 11 日の損は 10 でした。" in verdict.text
+        assert (
+            "テスト用の 548 日のうち、いつも傘を持っていく場合と比べられた "
+            "11 日の損は 10 でした。"
+        ) in verdict.text
         assert verdict.text.endswith(
             "比べた相手のうち、最も手強い相手と比べた結果です。"
         )
+
+
+def listed(rows: list[dict[str, Any]]) -> str:
+    """
+    相手の名前を, 判定の文に並べる形にする関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        損の差の表の行
+
+    Returns
+    ----------
+    text: str
+        「と、」でつないだ名前 (括弧で終われば後ろに空白)
+    """
+    text = "と、".join(row["trivial_name"] for row in rows)
+    text += " " if text.endswith(")") else ""
+
+    return text
+
+
+@pytest.mark.parametrize("found", list(itertools.product(
+    AGAINST, repeat=3
+)))
+def test_same_rival_does_not_hide_others(found: tuple[str, ...]) -> None:
+    """
+    3 つの相手との勝ち負けの全ての組み合わせで, いちばん悪い判定の色になり,
+    どの行でも損が同じ相手と, 残りの相手との勝ち負けの両方を文で言う. 表の
+    行の順には左右されない
+
+    Parameters
+    ----------
+    found: tuple[str, ...]
+        相手ごとの, モデルと比べた結果 (AGAINST)
+
+    Returns
+    ----------
+    None
+    """
+    table = [{
+        "rows": 100, "value": 200, "trivial_name": name,
+        "trivial_value": AGAINST[result][1], "better": "lower",
+        "diff_counts": AGAINST[result][0],
+    } for name, result in zip(RIVALS, found)]
+    levels = [AGAINST[result][2] for result in found]
+    level = next(level for level in ("bad", "unclear", "good")
+                 if level in levels)
+    order = ("lose", "near", "win")
+    rest = [result for result in found if result != "same"]
+    for rows in itertools.permutations(table):
+        verdict, chosen = decision_judgment(list(rows), "test")
+        assert verdict.level == level
+        assert len(chosen) == 1
+        assert levels[RIVALS.index(chosen[0]["trivial_name"])] == level
+
+        # モデルの損の後に, 残りを全て上回っていれば上回った相手と損が同じ
+        # 相手, 他は損が同じ相手と, 残りのうち最も手強い相手の値
+        text = ("問題の設定で決めた損得で数えると、テスト用の 100 行の損は "
+                "200 でした。")
+        same = listed([row for row in rows if row["trivial_value"] == 200])
+        beaten = listed([row for row in rows if row["trivial_value"] == 320])
+        if same and rest and set(rest) == {"win"}:
+            text += f"{beaten}よりは損が小さくなりますが、"
+        if same:
+            text += f"{same}とは、どの行でも損が同じです。"
+        if rest and (not same or set(rest) != {"win"}):
+            hard = min(rest, key=order.index)
+            text += AGAINST[hard][3].format(listed([next(
+                row for row in rows if row["trivial_value"] == AGAINST[hard][1]
+            )]))
+            if not same:
+                text += "比べた相手のうち、最も手強い相手と比べた結果です。"
+            elif len(rest) > 1:
+                text += "残りの相手のうち、最も手強い相手と比べた結果です。"
+        assert verdict.text == text
+
+        # 損の同じ相手で色が決まれば, 偶然で起きる見込みは言わない
+        assert (verdict.chance is None) == (
+            level == "unclear" and "near" not in found
+        )
+
+
+def test_same_rival_without_counts() -> None:
+    """
+    差の値ごとの数が無い表でも, 平均と標準偏差がどちらも 0 なら損が同じ相手
+    とみる
+    """
+    row = {
+        "rows": 40, "value": 60, "trivial_name": "今のやり方",
+        "trivial_value": 60, "diff_mean": 0.0, "diff_sd": 0.0,
+        "better": "higher", "unit": "日",
+    }
+    verdict = decision_verdict([row], "test")
+    varied = decision_verdict([dict(row, diff_sd=1.0)], "test")
+
+    assert verdict.level == varied.level == "unclear"
+    assert verdict.text == (
+        "問題の設定で決めた損得で数えると、テスト用の 40 日の得は 60 でした。"
+        "今のやり方とは、どの日でも得が同じです。"
+    )
+    assert varied.text is not None
+    assert varied.text.endswith("今のやり方の得は 60 で、差があるとは言えま"
+                                "せん。")
+
+
+def test_clearest_loss_decides() -> None:
+    """
+    はっきり下回った相手が 2 つあれば, 悪い向きの片側の確率が小さい方で
+    判定する (良い向きの確率はどちらも 1 に近く, 差が付かない)
+    """
+    little = {
+        "rows": 100, "value": 200, "trivial_name": "いつも連絡する場合",
+        "trivial_value": 190, "better": "lower",
+        "diff_counts": [[1, 10], [0, 90]],
+    }
+    much = {
+        "rows": 100, "value": 200, "trivial_name": "今のやり方",
+        "trivial_value": 80, "better": "lower",
+        "diff_counts": [[5, 30], [-1, 30], [0, 40]],
+    }
+    for rows in ([little, much], [much, little]):
+        verdict, chosen = decision_judgment(rows, "test")
+        assert verdict.level == "bad"
+        assert chosen == [much]
+
+
+def test_clear_losses_keep_order() -> None:
+    """
+    どちらの相手にもはっきり下回り, 片側の確率がどちらも 0 に近くても, 表の
+    行の順によらず確率が小さい方で判定する (上回った相手どうしも同じ)
+    """
+    # 600 人のうち 120 人が解約し, モデルはそのうち 60 人にだけ連絡しない.
+    # 連絡しない人が 40 人なら, どちらの確率も 0 にならない
+    for missed in (40, 60, 120):
+        value = 5000 * missed + 800 * 408
+        always = {
+            "rows": 600, "value": value, "better": "lower",
+            "trivial_name": "いつも連絡する場合", "trivial_value": 800 * 480,
+            "diff_counts": [[5000, missed], [-800, 72],
+                            [0, 528 - missed]],
+        }
+        current = {
+            "rows": 600, "value": value, "better": "lower",
+            "trivial_name": "今のやり方", "trivial_value": 70000,
+            "diff_counts": [[5000, missed - 14], [800, 408],
+                            [0, 206 - missed]],
+        }
+        for rows in ([always, current], [current, always]):
+            verdict, chosen = decision_judgment(rows, "test")
+            assert verdict.level == "bad" and chosen == [current]
+            assert "今のやり方の損は 70,000 でした。" in (verdict.text or "")
+
+            # 損と得を入れ替えると, どちらも上回り, 手強いのは差の小さい方
+            verdict, chosen = decision_judgment(
+                [dict(row, better="higher") for row in rows], "test"
+            )
+            assert verdict.level == "good"
+            assert chosen[0]["trivial_name"] == "いつも連絡する場合"
+
+
+def test_strength_follows_chance() -> None:
+    """
+    相手の手強さが, 整数で数えた片側の確率の順に並ぶことを確かめる関数.
+    確率が 0 に近いときの近似も, 値ごとの数の無い表も同じ順になる
+    """
+    # 下回った行が多いほど確率が小さい. 200 行なら 10 の -2 乗から -60 乗
+    strengths, chances = [], []
+    for lost in range(115, 201, 5):
+        row = {
+            "rows": 200, "value": 200, "trivial_value": 100,
+            "better": "lower", "diff_counts": [[1, lost], [-1, 200 - lost]],
+        }
+        verdict, strength = judge_decision_row(row, "test")
+        assert verdict.level == "bad" and 2.0 < strength < 3.0
+        strengths.append(strength)
+
+        # 向きが逆なら, 確率が小さいほど手強くない相手
+        verdict, weakness = judge_decision_row(dict(row, better="higher"),
+                                               "test")
+        assert verdict.level == "good"
+        assert weakness == pytest.approx(3.0 - strength, rel=1e-6)
+        ways = sum(math.comb(200, count) for count in range(lost, 201))
+        chances.append(math.log(ways) - 200 * math.log(2))
+    assert strengths == sorted(strengths) and len(set(strengths)) == 18
+    for strength, chance in zip(strengths, chances):
+        assert 1 - 1 / (3.0 - strength) == pytest.approx(chance, rel=0.02)
+
+    # 全ての行で下回れば, 符号が全てそろう 1 通りだけの確率
+    _, strength = judge_decision_row({
+        "rows": 90, "value": 300, "trivial_value": 100, "better": "lower",
+        "diff_counts": [[5, 30], [1, 30], [0.01, 30]],
+    }, "test")
+    assert 1 - 1 / (3.0 - strength) == pytest.approx(-90 * math.log(2),
+                                                     rel=1e-9)
+
+    # 値ごとの数の無い表. 標準偏差が 0 なら, いちばん手強い
+    found = [judge_decision_row({
+        "rows": 4000, "value": 200, "trivial_value": 100, "better": "lower",
+        "diff_mean": 1.0, "diff_sd": spread,
+    }, "test")[1] for spread in (30.0, 5.0, 1.0, 0.5, 0.0)]
+    assert found == sorted(found) and len(set(found)) == 5
+    assert found[-1] == 3.0
+
+
+# 600 人のうち, 今のやり方の列が埋まっているのが 94 人だけの表の相手
+PART_FULL = {
+    "rows": 600, "better": "lower", "unit": "人",
+    "trivial_name": "いつも電話する場合",
+}
+PART_CURRENT = {
+    "rows": 94, "better": "lower", "unit": "人",
+    "trivial_name": "今のやり方 (列「電話」)",
+}
+
+
+def test_part_of_rows_in_same_line() -> None:
+    """
+    損が同じ相手と一部の行でしか比べていなければ, 「どの人でも」と言わずに
+    比べた人数を言う
+    """
+    always = dict(PART_FULL, value=388000, trivial_value=388000,
+                  diff_counts=[[0, 600]])
+    never = dict(PART_FULL, value=388000, trivial_value=345000,
+                 trivial_name="いつも電話しない場合",
+                 diff_counts=[[800, 485], [-3000, 115]])
+    current = dict(PART_CURRENT, value=16800, trivial_value=16800,
+                   diff_counts=[[0, 94]])
+    verdict = decision_verdict([always, never, current], "test")
+
+    assert verdict.level == "unclear"
+    assert verdict.text == (
+        "問題の設定で決めた損得で数えると、テスト用の 600 人の損は 388,000 "
+        "でした。いつも電話する場合とは、どの人でも損が同じです。今のやり方 "
+        "(列「電話」) とは、比べられた 94 人では損が同じです。いつも電話しない"
+        "場合の損は 345,000 で、差があるとは言えません。"
+    )
+
+
+def test_part_of_rows_in_beaten_line() -> None:
+    """
+    上回った相手と損が同じ相手で比べた行の数が違えば, それぞれの人数を言う
+    """
+    always = dict(PART_FULL, value=200000, trivial_value=388000,
+                  diff_counts=[[-800, 235], [0, 365]])
+    never = dict(PART_FULL, value=200000, trivial_value=575000,
+                 trivial_name="いつも電話しない場合",
+                 diff_counts=[[-5000, 90], [800, 94], [0, 416]])
+    current = dict(PART_CURRENT, value=16800, trivial_value=16800,
+                   diff_counts=[[0, 94]])
+    for rows in itertools.permutations([always, never, current]):
+        verdict, chosen = decision_judgment(list(rows), "test")
+        beaten = listed([row for row in rows if row is not current])
+        assert verdict.level == "unclear" and chosen == [current]
+        assert verdict.text == (
+            "問題の設定で決めた損得で数えると、テスト用の 600 人のうち、今の"
+            "やり方 (列「電話」) と比べられた 94 人の損は 16,800 でした。600 人"
+            f"では、{beaten}より損が小さくなりますが、今のやり方 (列「電話」) "
+            "とは、比べられた 94 人では損が同じです。"
+        )
+
+    # 全員で比べた相手と損が同じで, 一部の人で比べた相手を上回る
+    same = dict(always, trivial_value=200000, diff_counts=[[0, 600]])
+    won = dict(current, trivial_value=60000,
+               diff_counts=[[-800, 54], [0, 40]])
+    assert decision_verdict([same, never, won], "test").text == (
+        "問題の設定で決めた損得で数えると、テスト用の 600 人の損は 200,000 "
+        "でした。600 人では、いつも電話しない場合より、比べられた 94 人では、"
+        "今のやり方 (列「電話」) より損が小さくなりますが、いつも電話する場合"
+        "とは、どの人でも損が同じです。"
+    )
+
+
+@pytest.mark.parametrize("sign, side", [(1, "大きく"), (-1, "小さく")])
+def test_part_of_rows_in_rival_line(sign: int, side: str) -> None:
+    """
+    一部の行でしか比べていない相手との勝ち負けの文は, 何人のうち何人で比べた
+    かを言う
+
+    Parameters
+    ----------
+    sign: int
+        差の向き (1 なら今のやり方を下回る)
+    side: str
+        文の, 損の大小の言葉
+
+    Returns
+    ----------
+    None
+    """
+    never = dict(PART_FULL, value=200000, trivial_value=2000000,
+                 trivial_name="いつも電話しない場合",
+                 diff_counts=[[-5000, 360], [0, 240]])
+    current = dict(PART_CURRENT, value=60000,
+                   trivial_value=60000 - sign * 9600,
+                   diff_counts=[[sign * 800, 12], [0, 82]])
+    verdict = decision_verdict([never, current], "test")
+    shown = "50,400" if sign == 1 else "69,600"
+
+    assert verdict.level == ("bad" if sign == 1 else "good")
+    assert verdict.text == (
+        "問題の設定で決めた損得で数えると、テスト用の 600 人のうち、今のやり方 "
+        "(列「電話」) と比べられた 94 人の損は 60,000 でした。同じ 94 人で、"
+        f"今のやり方 (列「電話」) の損は {shown} でした。モデルの答えどおりに"
+        f"行動した方が、損が{side}なります。比べた相手のうち、最も手強い相手と"
+        "比べた結果です。"
+    )
 
 
 def test_bad_against_rival() -> None:
@@ -231,7 +560,8 @@ def test_small_table_without_counts_is_unknown() -> None:
 def test_reason_from_writer_is_unknown() -> None:
     """
     書く側が判定できない理由 (reason) を書いた相手は, 数があっても理由の
-    まま灰になり, 他の相手があればその相手で判定することを確かめる関数
+    まま灰になり, 他の相手を上回っても, その相手がいる間は黄にして理由を文で
+    言うことを確かめる関数
     """
     reason = "商品の id の列が無いので、判定できません。"
     blank = {"rows": 0, "value": None, "trivial_value": None,
@@ -243,40 +573,114 @@ def test_reason_from_writer_is_unknown() -> None:
         assert verdict.level == "unknown"
         assert verdict.reason == reason
         assert verdict.measure == "decision"
-    # 理由が空の相手は今までどおり判定し, 理由のある相手は数えない
+    # 理由が空の相手は今までどおり判定する
     assert decision_verdict([dict(ALWAYS_CARRY, reason=None)],
                             "test").level == "good"
-    chosen = decision_verdict([blank, ALWAYS_CARRY], "test")
-    assert chosen.level == "good" and "比べた相手のうち" not in chosen.text
+    found, rows = decision_judgment(
+        [dict(blank, trivial_name="今の値段"), ALWAYS_CARRY], "test"
+    )
+    assert found.level == "unclear" and rows[0]["reason"] == reason
+    assert found.title == "比べる相手と差があるとは言えません"
+    assert found.chance is None and found.p_value is None
+    assert found.text == (
+        "問題の設定で決めた損得で数えると、テスト用の 548 日の損は 174 でし"
+        "た。いつも傘を持っていく場合よりは損が小さくなりますが、今の値段とは"
+        f"比べられません。{reason}"
+    )
 
 
-def test_too_many_sums_is_unknown() -> None:
+@pytest.mark.parametrize("found", list(itertools.product(
+    AGAINST, repeat=2
+)))
+def test_undecided_rival_is_told(found: tuple[str, ...]) -> None:
     """
-    和の種類が多すぎる表は, 30 行未満なら灰で, 理由の文が値ごとの数の無い
-    表と分かれる. 30 行以上なら正規分布の近似で判定
+    行が少なく, 差の値ごとの数も無くて判定できない相手がいれば, 残りの相手との
+    勝ち負けの全ての組み合わせで, 相手と理由と両方の損を文で言い, 残りを全て
+    上回っていても上回ったと言わない
+
+    Parameters
+    ----------
+    found: tuple[str, ...]
+        残りの相手ごとの, モデルと比べた結果 (AGAINST)
+
+    Returns
+    ----------
+    None
     """
-    # 値の違う 20 行 (平方根の値なので和が重ならず, 和の種類は 2 の 20 乗で
-    # 上限を超える)
-    counts = [
-        [round(math.sqrt(index + 2) / 10, 9), 1] for index in range(20)
-    ]
-    row = {
-        "rows": 20, "value": 10, "trivial_value": 5, "diff_mean": 0.25,
-        "diff_sd": 0.08, "diff_counts": counts, "better": "lower",
+    table = [{
+        "rows": 100, "value": 200, "trivial_name": name,
+        "trivial_value": AGAINST[result][1], "better": "lower",
+        "diff_counts": AGAINST[result][0],
+    } for name, result in zip(RIVALS, found)]
+    few = {
+        "rows": 25, "value": 1200, "trivial_name": RIVALS[2],
+        "trivial_value": 120, "diff_mean": 43.2, "diff_sd": 60.0,
+        "better": "lower",
     }
-    small = decision_verdict([row], "test")
-    many = counts + [
-        [round(math.sqrt(index + 30) / 10, 9), 1] for index in range(10)
-    ]
-    large = decision_verdict([dict(
-        row, rows=30, diff_counts=many, diff_sd=0.3
-    )], "test")
+    told = (
+        "今のやり方 (電話した人) とは、25 行しか比べられず、行ごとの差の記録も"
+        "無いので、差が偶然かどうかを決められません。この 25 行の損は、モデルが "
+        "1,200、今のやり方 (電話した人) が 120 です。"
+    )
+    alone, _ = decision_judgment(table, "test")
+    for rows in ([*table, few], [few, *table]):
+        verdict, chosen = decision_judgment(rows, "test")
+        assert verdict.text is not None and alone.text is not None
+        assert verdict.text.endswith(told)
+        if alone.level == "good":
+            assert verdict.level == "unclear" and chosen == [few]
+            assert verdict.text == (
+                "問題の設定で決めた損得で数えると、テスト用の 100 行の損は 200 "
+                f"でした。{listed(table)}よりは損が小さくなりますが、{told}"
+            )
+        else:
+            assert verdict.level == alone.level and chosen != [few]
+            assert verdict.text == alone.text + told
 
-    assert 2 ** 20 > MAX_SUMS
-    assert small.level == "unknown"
-    assert small.reason == TOO_MANY_SUMS
-    assert small.reason != NO_DIFF_COUNTS
-    assert large.level == "bad"
+
+def test_many_kinds_in_few_rows() -> None:
+    """
+    差の値がどの行も違い, 和の種類が多すぎる表も, 30 行未満なら符号の入れ替え方
+    を全て数えたのと同じ確率で判定する. 30 行以上なら正規分布の近似
+    """
+    # 値の違う 18 行 (平方根の値なので和が重ならず, 和の種類は 2 の 18 乗で
+    # 上限を超える). 差の向きを行ごとに変える
+    sizes = [round(math.sqrt(index + 2) / 10, 9) for index in range(29)]
+    assert 2 ** 18 > MAX_SUMS
+    for minus in (0, 3, 5, 9):
+        values = [-size if index < minus else size
+                  for index, size in enumerate(sizes[:18])]
+        total = sum(values)
+        ways = [0.0]
+        for value in values:
+            ways = [way + sign * value for way in ways for sign in (1, -1)]
+        tails = sign_flip_tails([(value, 1) for value in values])
+        assert tails == pytest.approx((
+            sum(way <= total + 1e-9 for way in ways) / len(ways),
+            sum(way >= total - 1e-9 for way in ways) / len(ways),
+        ), abs=1e-5)
+
+    # 25 日の損が今のやり方の 10 倍なら, 日ごとの差がばらばらでも赤
+    counts = [[size * 100, 1] for size in sizes[:25]]
+    row = {
+        "rows": 25, "value": 1000, "trivial_value": 100, "better": "lower",
+        "trivial_name": "今のやり方", "diff_counts": counts, "unit": "日",
+    }
+    never = dict(row, trivial_value=5000, trivial_name="いつも置かない場合",
+                 diff_counts=[[-160, 25]])
+    verdict = decision_verdict([never, row], "test")
+    assert verdict.level == "bad" and "比べられ" not in (verdict.text or "")
+    assert "今のやり方の損は 100 でした。" in (verdict.text or "")
+
+    # 差のある行が 29 行でもすぐ求まり, 30 行からは近似
+    start = time.perf_counter()
+    assert sign_flip_tails([(size, 1) for size in sizes]) == (1.0, 2 ** -29)
+    assert time.perf_counter() - start < 2.0
+    assert sign_flip_tails([(size, 1) for size in [*sizes, 0.7]]) is None
+    assert decision_verdict([dict(
+        row, rows=30, diff_mean=0.4, diff_sd=0.3,
+        diff_counts=[[size, 1] for size in [*sizes, 0.7]]
+    )], "test").level == "bad"
 
 
 @pytest.mark.parametrize("change", [
