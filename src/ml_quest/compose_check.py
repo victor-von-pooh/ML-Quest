@@ -20,7 +20,7 @@ from ml_quest.compose_repair import (
 )
 from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
-    passed_trees, size_mismatch
+    passed_places, passed_trees, size_mismatch
 )
 from ml_quest.formula_book import STEP, Book
 from ml_quest.formula_syntax import (
@@ -321,6 +321,7 @@ def check_reading(
     if not reading.faults:
         check_complex(reading, traits)
     if not reading.faults:
+        check_cycles(reading)
         check_intent(Shapes(reading, data))
 
     # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
@@ -825,6 +826,41 @@ def check_sizes(
                 item: data[item] for item in used_names(tree, shapes.book)
                 if data.get(item) not in (None, [1])
             })
+
+
+def check_cycles(reading: Reading) -> None:
+    """
+    書いた上下する回数を, どのモデルも使わない座標を, 確認を求める所に足す関数
+
+    回数は, 座標をそのまま受け取るモデルの形だけを変える. 計算してから渡す座標
+    (u(2 * x) など) や, モデルを使わない式では何も変わらない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの. notes に足す)
+
+    Returns
+    ----------
+    None
+    """
+    used = {
+        place for name, network in reading.networks.items()
+        if "copies" not in network
+        for port, trees in zip(network["inputs"].values(),
+                               passed_trees(reading, name))
+        if "cycles" in port
+        for place in passed_places(port.get("source"), trees)
+    }
+    for name in reading.cycles:
+        if name not in used:
+            number, shown = reading.lines[("names", name)]
+            reading.notes.append(Fault(
+                "names", number, shown,
+                f"{name} の上下する回数は使われません。回数が効くのは、「u: モデ"
+                f"ル {name} -> 1」のように、{name} をそのまま受け取るモデルだけ"
+                "です。"
+            ))
 
 
 def unknown_causes(

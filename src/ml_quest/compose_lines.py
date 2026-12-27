@@ -166,6 +166,18 @@ MAYBE_WAY = re.compile(
     r")\S*|.*\b(?:better|worse)\b.*", re.IGNORECASE
 )
 
+# 座標の範囲の後に書く, 値が上下する回数. 「20 回」だけでは, 何の回数かが分から
+# ないので読まない
+CYCLES = re.compile(
+    r"(?P<range>.+?)[\s,(]+(?P<head>(?:約|およそ|だいたい)?\s*(?:上下\s*(?:する\s*"
+    r")?(?:回数\s*)?)?)(?P<count>[\d.]+)\s*(?P<tail>回|周期|サイクル)\s*(?:"
+    r"ほど|くらい|ぐらい)?\s*(?P<way>(?:上下|振動|往復)?(?:する|します)?)\)?"
+)
+
+# 座標の範囲の後に書けること
+AFTER_RANGE = ("範囲の後に書けるのは、範囲の中で値が上下するおよその回数だけです "
+               "(山と谷の 1 組で 1 回と数えます)。例: 「x: 0..10, 20 回上下」。")
+
 # どの書き方にも当たらない行に並べる, 書き方の一覧
 FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
@@ -258,6 +270,9 @@ class Reading:
 
     # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり
     networks: dict[str, dict] = field(default_factory=dict)
+
+    # 座標の名前から, 範囲の中で値が上下する回数 (書いたものだけ)
+    cycles: dict[str, float] = field(default_factory=dict)
 
     # 欄と名前から, 行の番号と書いた行
     lines: dict[tuple[str, str], tuple[int, str]] = field(
@@ -861,11 +876,13 @@ def read_item(
         raise LineError(f"「{sign}」の前に、名前がありません。",
                         row_of("x", sign, body))
     unknown = re.match(r"求める\s*[,:]?\s*(.*)$", body)
+    body, cycles = (body, None) if unknown else cycles_of(names, body)
     place = None if unknown else place_of(body)
     if unknown or place:
         for name in names:
             if place:
                 reading.places[name] = copy.copy(place)
+                reading.cycles.update({} if cycles is None else {name: cycles})
             else:
                 reading.unknowns[name] = unknown_of(name, unknown.group(1))
         return
@@ -914,6 +931,47 @@ def is_model(body: str) -> bool:
     called = body.startswith("モデル") or "->" in body or "=>" in body
 
     return called
+
+
+def cycles_of(
+    names: list[str], body: str
+) -> tuple[str, Optional[float]]:
+    """
+    座標の行の終わりから, 範囲の中で値が上下する回数を読む関数
+
+    Parameters
+    ----------
+    names: list[str]
+        座標の名前 (直した行の例に使う)
+    body: str
+        区切りの後. 例: 0..10, 20 回上下
+
+    Returns
+    ----------
+    rest: str
+        回数を除いた文. 例: 0..10 (回数を書いていなければ, そのまま)
+    cycles: Optional[float]
+        回数 (書いていなければ None)
+
+    Raises
+    ----------
+    LineError
+        回数が 0 の場合と, 何の回数かを書いていない場合
+    """
+    found = CYCLES.fullmatch(body)
+    if found is None or place_of(found["range"]) is None:
+        return body, None
+    rest, count = found["range"], number_of(found["count"])
+    if found["tail"] == "回" and not ("上下" in found["head"]
+                                      or found["way"]) or not count:
+        raise LineError(
+            AFTER_RANGE if count else "上下する回数は、0 より大きい数で書いてく"
+            "ださい。", f"{', '.join(names)}: {rest}, {found['count']} 回上下"
+            if count else "", ("回",)
+        )
+    cycles = int(count) if count == int(count) else count
+
+    return rest, cycles
 
 
 def place_of(body: str) -> Optional[Any]:
@@ -1019,6 +1077,8 @@ def unread_constant(
     elif shape:
         error = LineError(f"この書き方は読めません。{FORMS}",
                           f"{name}: 求める {body}")
+    elif "," in body and range_of(split_outside(body, ",")[0]):
+        error = LineError(AFTER_RANGE)
     elif ".." in body and "," not in body:
         value, unit = split_unit(body)
         error = LineError(

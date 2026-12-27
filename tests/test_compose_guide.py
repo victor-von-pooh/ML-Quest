@@ -52,10 +52,10 @@ def test_samples_can_be_copied() -> None:
     assert [fault.sentence for fault in reading.faults] == []
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
-    # 並んだ係数, 求める値の範囲)
+    # 並んだ係数, 求める値の範囲, 上下する回数)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
-                 "p: 求める 3, 50..600"):
+                 "p: 求める 3, 50..600", "20 回上下"):
         assert part in written
     for rows in samples:
         assert all(row["means"].endswith("。") for row in rows)
