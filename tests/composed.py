@@ -10,7 +10,8 @@ from ml_quest import answer, attach_data, new_problem, questions
 # 役割の場所
 PART = "ml.parts.0"
 
-# 課題の名前から, 式で使うもの, 小さくするものと守る条件, 結果の確認に使う値
+# 課題の名前から, 式で使うもの, 小さくするものと守る条件, 結果の確認に使う値,
+# 学習の後に使う値 (書かない課題もある)
 FORMULAS = {
     # 座標から値を出すモデルを, 方程式だけで学ぶ
     "heat": ("""
@@ -23,7 +24,7 @@ u: モデル x, t -> 1
 始め: 10 * (u(x, 0) = sin(pi * x))
 左端: 10 * (u(0, t) = 0)
 右端: 10 * (u(1, t) = 0)
-""", "相対誤差 (小さいほど良い): norm(u - 正解) / norm(正解)"),
+""", "相対誤差 (小さいほど良い): norm(u - 正解) / norm(正解)", "温度: u(x, t)"),
     # 10 秒の間に 5 回揺れるばねの動きを, 運動の式だけで学ぶ
     "spring": ("""
 t: 0..10, 5 回上下
@@ -38,7 +39,8 @@ u: モデル t -> 1
     "layout": ("p: 求める 8 x 2, -3..3", """
 近さ: mean(dist(p))
 間隔: 10 * (dist(p) >= 1)
-""", "一番近い組 (大きいほど良い、最良 1): min(dist(p))"),
+""", "一番近い組 (大きいほど良い、最良 1): min(dist(p))",
+               "真ん中からの距離: norm(p, dim=1)"),
     # 学ぶモデルの重みの平均を取るモデルで答える (平均を取るモデルの幅と深さ
     # は書かない)
     "average": ("""
@@ -101,7 +103,7 @@ E: モデル image -> 8
 G: モデル 8 -> image と同じ
 """, "戻す誤差: mse(G(E(image)), image)", """
 平均の画像との比: mse(G(E(image)), image) / mean((image - mean(image, dim=0))^2)
-"""),
+""", "戻した画像: G(E(image))"),
     # 複素数の波を, 4 つの数に縮めて戻す
     "waves": ("""
 波 = array[:, 0]
@@ -117,7 +119,7 @@ G: モデル 4 -> re は 実部 と同じ, im は 虚部 と同じ
     "hologram": ("G: モデル 複素数 array -> target と同じ",
                  "戻す誤差: mse(G(array), target)", """
 受けた波との比: norm(G(array) - target) / norm(array - target)
-"""),
+""", "戻した波 (array, target と並べる): G(array)"),
     # アンテナ 8 本で受けた電波の波形から, 電波の来た向きを求める
     "antenna": ("""
 向き: -0.8..0.8
@@ -341,7 +343,7 @@ def composed(
         (f"{PART}.what", "式の値を小さくする値"),
         (f"{PART}.role", "compose"),
         *((f"{PART}.compose.{part}", text) for part, text in
-          zip(("names", "terms", "measures"), texts)),
+          zip(("names", "terms", "measures", "uses"), texts)),
         (f"{PART}.baseline", "今の解き方"),
         ("verification.success", "今の解き方より良い"),
     ]

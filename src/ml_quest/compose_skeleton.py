@@ -1500,7 +1500,7 @@ def compose_readme(problem: dict) -> str:
 
     # 書いた行をそのまま
     titles = dict(zip(FIELDS, ("式で使うもの", "小さくするものと, 守る条件",
-                               "結果の確認に使う値")))
+                               "結果の確認に使う値", "学習の後に使う値")))
     lines += ["", "## 書いた式", ""]
     for field, title in titles.items():
         written = active_value(problem, COMPOSE_KEYS[field])
@@ -1787,6 +1787,11 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
         lines.append(f"- `{PROGRESS}` を使う式: 残る値は, `{PROGRESS}` を 1 と"
                      "して計算したもの. 学習の途中に端末に出る学習用の値は, そ"
                      f"の時点の `{PROGRESS}` で計算するので, 比べられない")
+    if reading.uses:
+        shown = ", ".join(f"`{name}`" for name in reading.uses)
+        lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
+                     "に, テスト用のデータで計算した画像, 線の図, 表が並ぶ. 図"
+                     "は始めの 4 件, 表は始めの 200 件まで")
     if reading.unknowns:
         numbered = any(searched_kind(item) in ("order", "choice")
                        for item in reading.unknowns.values())
@@ -1958,6 +1963,9 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
                      "る. 学習に 3〜4 倍の時間がかかり, 課題によっては誤差も大"
                      "きくなる. 実部 `real(…)` と虚部 `imag(…)` を分けて渡す形"
                      "でも学習し, 確認に使う値を比べる")
+    if reading.uses:
+        lines.append("- 学習の後に使う値: `compose` の `uses`. 変えても, 学習の"
+                     "結果は変わらない")
     if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")

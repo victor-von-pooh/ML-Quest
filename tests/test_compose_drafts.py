@@ -21,8 +21,9 @@ from ml_quest import (
 )
 from ml_quest.compose_role import compose_faults
 
-# 式の 3 つの問い
-KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
+# 式を書く問い
+KEYS = [f"{PART}.compose.{name}"
+        for name in ("names", "terms", "measures", "uses")]
 
 # 1 文字ずつ変えて通す課題の答え (方程式, 手元のデータ, 互いの値を使う繰り返し)
 TYPED = {
@@ -34,7 +35,7 @@ TYPED = {
     )
 }
 
-# 3 つの欄を直に読む関数. 残りの関数は, これらと同じ読み方を通る
+# 式の欄を直に読む関数. 残りの関数は, これらと同じ読み方を通る
 READERS = ("check", "stage_needs", "describe")
 
 # 段に分けた問題の全体に, 画面が呼ぶ関数 (ほかは段ごとに呼ぶ)

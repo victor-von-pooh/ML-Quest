@@ -1,20 +1,22 @@
-# 役割「式で組み立てる」の答えの, 読み取りの入口. 3 つの欄に 1 行ずつ書いた
+# 役割「式で組み立てる」の答えの, 読み取りの入口. 4 つの欄に 1 行ずつ書いた
 # 文を読み, 直す所か, ML-Found の compose に渡す config を返す. 画面が書いた行
 # をその場で確かめるので, PyTorch を読まない
 from typing import Any, Mapping, Optional
 
 from ml_quest.compose_check import check_reading, config_formula
 from ml_quest.compose_lines import Reading, read_formulas, read_names
+from ml_quest.compose_uses import check_uses
 
 
 def read_compose(
     names: Optional[str], terms: Optional[str],
     measures: Optional[str] = None,
     data: Optional[Mapping[str, Optional[list]]] = None,
-    traits: Optional[Mapping[str, Mapping]] = None
+    traits: Optional[Mapping[str, Mapping]] = None,
+    uses: Optional[str] = None
 ) -> Reading:
     """
-    3 つの欄の文を読み, 直す所を確かめる関数
+    4 つの欄の文を読み, 直す所を確かめる関数
 
     Parameters
     ----------
@@ -30,6 +32,8 @@ def read_compose(
     traits: Optional[Mapping[str, Mapping]] = None
         画像や配列の名前から, データを入れたときの形の記録 (data.shapes. 件ご
         とに形が違うことと, 複素数かを読む)
+    uses: Optional[str] = None
+        「学習の後に使う値」の答え
 
     Returns
     ----------
@@ -41,7 +45,9 @@ def read_compose(
     read_names(names, reading)
     read_formulas(terms, "terms", reading)
     read_formulas(measures, "measures", reading)
+    read_formulas(uses, "uses", reading)
     check_reading(reading, data or {}, traits or {})
+    check_uses(reading, data or {}, traits or {})
 
     return reading
 
@@ -59,7 +65,7 @@ def compose_config(reading: Reading) -> dict:
     ----------
     config: dict
         places, constants, unknowns, sequences, models, values, loops,
-        terms, measures, best のうち, 書いたもの
+        terms, measures, uses, best のうち, 書いたもの
     """
     config: dict[str, Any] = {
         "places": reading.places,
@@ -79,6 +85,10 @@ def compose_config(reading: Reading) -> dict:
         **{part: {name: {**item, "formula": config_formula(item["formula"])}
                   for name, item in getattr(reading, part).items()}
            for part in ("terms", "measures")},
+        "uses": {name: {key: list(map(config_formula, value))
+                        if key == "beside" else config_formula(value)
+                        for key, value in item.items()}
+                 for name, item in reading.uses.items()},
         "best": reading.best
     }
     config = {name: part for name, part in config.items() if part}

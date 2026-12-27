@@ -18,7 +18,7 @@ from ml_quest.compose_language import (
     is_ready, language_message, moving_note, settle_untuned, text_faults
 )
 from ml_quest.compose_lines import (
-    Fault, Reading, is_language_row, split_outside, way_word
+    FIELDS, Fault, Reading, is_language_row, split_outside, way_word
 )
 from ml_quest.compose_names import (
     CONTENT_NAMES, LINK_NAMES, plain_name, renamed_data, size_text
@@ -435,7 +435,7 @@ def fault_place(fault: Fault) -> tuple[int, int]:
     place: tuple[int, int]
         欄の順と行の番号
     """
-    place = (("names", "terms", "measures").index(fault.field), fault.line)
+    place = (FIELDS.index(fault.field), fault.line)
 
     return place
 
