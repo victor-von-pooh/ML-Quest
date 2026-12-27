@@ -35,8 +35,9 @@ from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, chosen_steps,
     data_location,
-    fill_demonstrations, forget_demonstrations, get_value, reading_options,
-    set_value, skips_payoff, upgrade_problem
+    fill_demonstrations, forget_demonstrations, get_value, holds_graphs,
+    is_chained, reading_options, set_value, settle_form, skips_payoff,
+    upgrade_problem
 )
 from ml_quest.questions import (
     AHEAD, AHEAD_TITLE, BY_ID, CONTENT_LOADERS, DEMONSTRATION_LOADER,
@@ -1606,6 +1607,12 @@ def put_reading(
     # 実演の記録から決まる答え
     if values.get("demonstrations"):
         fill_demonstrations(updated, problem)
+
+    # グラフのデータに替わったか, ほかのデータに替わったら, 選べる役割が変わる
+    if holds_graphs(updated) != holds_graphs(problem) and (
+        not is_chained(updated)
+    ):
+        settle_form(updated, chosen=False)
 
     return updated
 

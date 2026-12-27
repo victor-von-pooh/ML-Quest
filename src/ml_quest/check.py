@@ -27,11 +27,10 @@ from ml_quest.problem import (
     LEGACY_KEYS, PART_SETTLED, PART_TYPE, action_columns,
     active_value, applies, choice_fits, closed, content_kind_of,
     demonstrations_of, follows_demonstrations, form_answers, form_values,
-    get_value, input_fits, input_kind_of, is_answered, is_part_item,
-    lacking_needs, left_actions,
-    metric_range, metric_recorded, role_name, steps_fault, unused_answers,
-    upgrade_problem, used_value,
-    version_message, worded
+    get_value, holds_graphs, input_fits, input_kind_of, is_answered,
+    is_part_item, lacking_needs, left_actions, metric_range,
+    metric_recorded, role_name, steps_fault, unused_answers, upgrade_problem,
+    used_value, version_message, worded
 )
 from ml_quest.questions import (
     AHEAD, ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID,
@@ -46,7 +45,7 @@ from ml_quest.questions import (
     TERMS_PARTICLES, TEXT_COLUMN, TOLERANCE, UNITS, UPLIFT_ASSIGNED,
     UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
-from ml_quest.support import unlearned_answers
+from ml_quest.support import COMPOSE_STEP, unlearned_answers
 from ml_quest.types import MANUAL, TYPES_BY_VALUE
 from ml_quest.verdict import spaced
 
@@ -631,11 +630,13 @@ def check_form(problem: dict) -> list[dict]:
     values = form_values(problem, key)
     name = role_name(problem, role)
     if values is not None and role not in values:
+        # グラフから学ぶ雛形はまだ無いので, 選び直す先は 1 つ
+        step = (COMPOSE_STEP.rstrip("。") if holds_graphs(problem)
+                else "雛形を選び直してください")
         found = [finding(
             "error", key,
             misfit_text(str(role), form_answers(problem),
-                        active_value(problem, f"{PART}.autonomous"))
-            + "雛形を選び直してください"
+                        active_value(problem, f"{PART}.autonomous")) + step
         )]
         return found
 
