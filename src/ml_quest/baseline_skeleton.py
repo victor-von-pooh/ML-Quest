@@ -40,12 +40,20 @@ SHAPE_STEPS = ("aggregate_rows", "fill_dates")
 # 割合). 書き出した機械と学習する機械が違うと, 平均などの最後の桁が変わるため
 ROUNDING = 1e-9
 
-# 分割の画面の名前
+# 元のデータの行とそろえる分割の画面の名前. 正解の無い行の分割 (unlabeled) は
+# 比べに使わないので, 入れない
 SPLIT_WORDS = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
 
 # 元のデータとデータセットが合わないときに, 次にすること
 REWRITE = ("学習のプロジェクトとデータセットの両方を書き出し直してから、"
            "学習し直してください。")
+
+# 元のデータが同じでも合わないときの訳と, 次にすること. 同じ手順でも, 分割の
+# 分け方や列の並びは, 使うライブラリのバージョンで変わることがある
+OTHER_VERSION = ("データを変えていなければ、書き出したときと今とで、pandas か "
+                 "ML-EDA のバージョンが違うためです。")
+SAME_VERSION = ("pandas と ML-EDA は、書き出すときと学習するときで同じ"
+                "バージョンにしてください。")
 
 
 class NotComparable(ValueError):
@@ -134,12 +142,15 @@ def table_gap(made: dict, dataset: Dataset) -> Optional[str]:
     Returns
     ----------
     gap: Optional[str]
-        最初に見つけた違い (全て同じなら None)
+        SPLIT_WORDS の分割で最初に見つけた違い (全て同じなら None)
     """
-    if set(made) != set(dataset.frames):
+    if any((split in made) != (split in dataset.frames)
+           for split in SPLIT_WORDS):
         return "分割の分け方が違います"
-    for split, saved in dataset.frames.items():
-        word, table = SPLIT_WORDS.get(split, split), made[split]
+    for split, word in SPLIT_WORDS.items():
+        if split not in made:
+            continue
+        table, saved = made[split], dataset.frames[split]
         if list(table.columns) != list(saved.columns):
             return f"{word}の列の並びが違います"
         if len(table) != len(saved):
@@ -198,7 +209,8 @@ def source_rows(
         raise NotComparable(
             f"元のデータ ({DATA_FILE.name}) から作り直した表が、データセットと"
             f"合いません ({gap})。データセットを書き出した後に、元のデータが"
-            "変わったためと思われます。", REWRITE
+            f"変わったためと思われます。{OTHER_VERSION}",
+            f"{REWRITE}{SAME_VERSION}"
         )
 
     return made.positions
@@ -343,6 +355,32 @@ def lead_params(dataset: Dataset) -> Optional[dict]:
     return params
 
 
+def step_rows(rows: pd.DataFrame, spec: dict) -> pd.DataFrame:
+    """
+    レシピの 1 つの手順を, 学習のときの当てはめのままかける関数
+
+    Parameters
+    ----------
+    rows: pd.DataFrame
+        手前の手順までかけた表
+    spec: dict
+        レシピの手順
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        かけた表 (行の名前は rows のまま)
+    """
+    state = spec.get("state") or {}
+    params = {key: value for key, value in spec.items()
+              if key not in ("op", "state")}
+    if "columns" in state:
+        params["columns"] = state["columns"]
+    result = STEPS[spec["op"]].apply(rows, params, state)
+
+    return result
+
+
 def lead_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
     """
     正解を先へずらす手順の手前まで, 元のデータに学習のときと同じ手順をかける
@@ -370,14 +408,8 @@ def lead_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
     for spec in dataset.recipe["steps"]:
         if spec["op"] == "lead":
             break
-        if spec["op"] in SHAPE_STEPS:
-            continue
-        state = spec.get("state") or {}
-        params = {key: value for key, value in spec.items()
-                  if key not in ("op", "state")}
-        if "columns" in state:
-            params["columns"] = state["columns"]
-        rows = STEPS[spec["op"]].apply(rows, params, state)
+        if spec["op"] not in SHAPE_STEPS:
+            rows = step_rows(rows, spec)
 
     return rows
 
@@ -810,7 +842,7 @@ def compare_baseline(
         keep = torch.tensor(known.to_numpy())
         if not bool(keep.any()):
             reason = (f"{SPLIT_WORDS[split]}の分割に、今のやり方の値が分かる"
-                      f"行がありません (全て、{left_out[split]}です)。")
+                      f"行がありません。どの行も、{left_out[split]}です。")
             missing = untested(
                 experiment, reason, "今のやり方の書き方か、元のデータの値を"
                 "見直してから、学習し直してください。"
@@ -954,6 +986,53 @@ def past_values(
     return values
 
 
+def lossy_steps(
+    dataset: Dataset, frame: pd.DataFrame, name: str
+) -> list[str]:
+    """
+    目的変数の値を, 元に戻せない値に変えた手順の名前を返す関数
+
+    行を絞る手順や型の変換のように, 目的変数にかかっていても値の変わらない
+    手順は, 外しても比べられるようにならないので入れない
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    frame: pd.DataFrame
+        元のデータ (表を整える手順があれば, shaped_frame で整えた表)
+    name: str
+        正解の列
+
+    Returns
+    ----------
+    names: list[str]
+        手順の画面の名前 (かけた順)
+    """
+    # 1〜N 期先の全ての正解の列は, 先へずらす手順までは元の目的の列
+    column = TARGET if RANGE else name
+    rows, names = frame[frame[column].notna()], []
+    for spec in dataset.recipe["steps"]:
+        if spec["op"] in SHAPE_STEPS:
+            continue
+        if spec["op"] == "lead":
+            # レシピの手順は, ずらす列の名前を持たない
+            rows = step_rows(rows, {**spec, "column": column})
+            column = name
+            continue
+        before, rows = rows, step_rows(rows, spec)
+        if spec["op"] not in UNIT_STEPS and covers(spec, column):
+            old, new = (
+                pd.to_numeric(part[column], errors="coerce").reindex(
+                    rows.index
+                ).astype("float64") for part in (before, rows)
+            )
+            if not old.equals(new):
+                names.append(STEP_NAMES.get(spec["op"], spec["op"]))
+
+    return names
+
+
 def check_truth(
     dataset: Dataset, frame: pd.DataFrame, answers: pd.DataFrame,
     places: dict[str, list[int]]
@@ -985,25 +1064,25 @@ def check_truth(
     """
     for name in answers:
         source = TARGET if RANGE else name
-        raw = values_at(pd.to_numeric(frame[source], errors="coerce"),
-                        answers[name])
+        numbers = pd.to_numeric(frame[source], errors="coerce")
+        raw = values_at(numbers, answers[name])
+
+        # 許す違いは列全体の大きさから決める. 分割の正解だけから決めると,
+        # 全て 0 の分割で, 標準化を戻したときの丸めの違いも許せない
+        sizes = numbers.astype("float64").abs()
+        limit = ROUNDING * sizes[np.isfinite(sizes)].max()
         for split, rows in places.items():
             saved = torch.tensor(
                 dataset.frames[split][name].to_numpy(dtype="float64")
             )
             saved = undone(dataset, name, saved)
             wanted = torch.tensor(raw.iloc[rows].to_numpy(dtype="float64"))
-            limit = ROUNDING * wanted.abs().max()
             if bool(((saved - wanted).abs() <= limit).all()):
                 continue
-            steps = "、".join(
-                STEP_NAMES[spec["op"]] for spec in dataset.recipe["steps"]
-                if spec["op"] not in ("lag", "lead", *UNIT_STEPS)
-                and covers(spec, source)
-            )
+            steps = "、".join(lossy_steps(dataset, frame, name))
             raise NotComparable(
                 f"目的変数「{source}」の値が元のデータと違い、元に戻せません"
-                f"{f' (かけた手順: {steps})' if steps else ''}。",
+                f"{f' (値を変えた手順: {steps})' if steps else ''}。",
                 "データの分析の段階で、目的変数の値を変える手順を外して"
                 "データセットを書き出し直してから、学習し直してください。"
             )
@@ -1055,8 +1134,9 @@ def scores(
 # 分類: 今のやり方は当たりのクラスに回したか (行動したか) の列
 CLASSIFICATION_VALUES = '''
 
-# 今のやり方の列から値を読めない行の言い方
-UNREAD = "から、行動したかを読み取れない"
+# 今のやり方の列から値を読めない行の言い方 (書き方は acted が読む言葉)
+UNREAD = ("が、行動したかを読み取れる書き方 (yes と no、はいといいえ、済と未、"
+          "1 と 0 のどれか) でない")
 
 
 def check_truth(

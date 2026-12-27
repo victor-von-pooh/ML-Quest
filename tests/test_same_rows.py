@@ -7,7 +7,8 @@ from typing import Any, Optional
 import pytest
 
 from ml_quest import (
-    answer, attach_data, example_problem, make_project, recipe_from
+    ORIGINAL_UNIT, answer, attach_data, example_problem, make_project,
+    recipe_from, target_error_unit
 )
 from ml_quest.verdict_files import read_verdict
 
@@ -366,7 +367,8 @@ def test_changed_source(tmp_path: Path, case: str, gap: str) -> None:
         row["reason"]
     )
     assert gap in row["reason"]
-    assert row["next"] == module.REWRITE
+    assert "pandas か ML-EDA のバージョンが違うためです。" in row["reason"]
+    assert row["next"] == module.REWRITE + module.SAME_VERSION
     assert verdict.text.endswith(row["reason"] + row["next"])
     assert verdict.metric_verdict.text.endswith(row["next"])
     assert "いつも同じ行動をとる場合とだけ比べています。" in verdict.text
@@ -439,7 +441,7 @@ def test_changed_source_payoff(tmp_path: Path) -> None:
     assert list(tables["decision_test"][0]) == ["rows", "reason"]
     assert (verdict.measure, verdict.level) == ("decision", "unknown")
     assert "データセットと合いません" in verdict.reason
-    assert verdict.reason.endswith(module.REWRITE)
+    assert verdict.reason.endswith(module.REWRITE + module.SAME_VERSION)
     assert verdict.metric_verdict.level != "unknown"
 
 
@@ -500,6 +502,7 @@ def test_original_unit(tmp_path: Path, ops: tuple, value: float) -> None:
             for key in {"trivial_value", "diff_counts"} & set(found):
                 if name == "decision_test":
                     assert found[key] == other[key], key
+    assert target_error_unit(tables["target_errors_test"]) == ORIGINAL_UNIT
     current = tables["baseline_test"][0]
     assert current["mae"] == pytest.approx(
         (rows["amount"] - wanted).abs().mean(), rel=1e-5
@@ -517,16 +520,22 @@ def test_original_unit(tmp_path: Path, ops: tuple, value: float) -> None:
     assert log == [f"テスト用の MAE: {current['mae']:,.4f}"]
 
 
-def test_lost_unit(tmp_path: Path) -> None:
+@pytest.mark.parametrize("steps", [
+    (), ({"op": "lead", "horizon": 2},),
+])
+def test_lost_unit(tmp_path: Path, steps: tuple) -> None:
     """
     外れ値を切り詰めた目的変数は元の値に戻せないので, 今のやり方と比べず,
-    理由と次にすることを出すことを確かめる関数 (PyTorch と段階のライブラリが
+    理由と次にすることを出すことと, 目的変数にかかっていても値を変えない
+    手順は理由に並べないことを確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    steps: tuple
+        外れ値の切り詰めより前の手順
 
     Returns
     ----------
@@ -537,15 +546,57 @@ def test_lost_unit(tmp_path: Path) -> None:
     write_orders(tmp_path)
     module, dataset = exported(
         order_problem(tmp_path, "regression"), tmp_path / "project",
-        ({"op": "clip", "columns": ["amount"], "factor": 0.0},)
+        (*steps, {"op": "filter_rows", "column": "amount", "compare": ">",
+                  "value": 12},
+         {"op": "drop_missing", "columns": ["amount"]},
+         {"op": "cast", "columns": ["amount"], "to": "float"},
+         {"op": "clip", "columns": ["amount"], "factor": 0.0},
+         {"op": "standardize", "columns": ["amount"]})
     )
     verdict, tables = judged(module, dataset, tmp_path / "run", 20.0)
     assert "baseline_test" not in tables
     row = tables["current_untested"][0]
-    assert "元に戻せません" in row["reason"]
-    assert module.STEP_NAMES["clip"] in row["reason"]
+    assert row["reason"].endswith(
+        f"元に戻せません (値を変えた手順: {module.STEP_NAMES['clip']})。"
+    )
     assert "目的変数の値を変える手順を外して" in row["next"]
     assert verdict.text.endswith(row["reason"] + row["next"])
+
+
+@pytest.mark.parametrize("op", ["standardize", "minmax", "log"])
+def test_zero_answers(tmp_path: Path, op: str) -> None:
+    """
+    評価の行の正解が全て 0 でも, 元の単位に戻して今のやり方と比べ, 戻した
+    0 に丸めの跡が残らないことを確かめる関数 (PyTorch と段階のライブラリが
+    無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    op: str
+        目的変数にかける手順
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    raw = write_orders(tmp_path)
+    problem = order_problem(tmp_path, "regression")
+    _, marked = exported(problem, tmp_path / "marked", kept=("member_id",))
+    rows = raw["member_id"].isin(marked.frames["test"]["member_id"])
+    # 標準化を戻した 0 が 1.4e-14 になる値
+    raw["amount"] *= 3.3
+    raw.loc[rows, "amount"] = 0.0
+    raw.to_csv(tmp_path / "orders.csv", index=False)
+    problem = order_problem(tmp_path, "regression")
+    module, dataset = exported(problem, tmp_path / "project",
+                               ({"op": op, "columns": ["amount"]},))
+    _, tables = judged(module, dataset, tmp_path / "run", 0.5)
+    assert tables["baseline_test"][0]["rows"] == 120
+    assert (module.true_values(dataset, "test") == 0).all()
 
 
 @pytest.mark.parametrize("task", ["classification", "regression"])
@@ -580,7 +631,8 @@ def test_partly_compared(tmp_path: Path, task: str) -> None:
 
     verdict, tables = judged(module, dataset, tmp_path / "run", 20.0)
     left = ("「planned」の列に数が入っていない行" if task == "regression"
-            else "「called」の列から、行動したかを読み取れない行")
+            else "「called」の列が、行動したかを読み取れる書き方 (yes と no、"
+            "はいといいえ、済と未、1 と 0 のどれか) でない行")
     for name in ("trivial_test", "decision_test"):
         for row in tables[name]:
             part = row.get("trivial_kind") == "current"
@@ -598,7 +650,14 @@ def test_partly_compared(tmp_path: Path, task: str) -> None:
             ) in verdict.metric_verdict.text
 
 
-def test_nothing_known(tmp_path: Path) -> None:
+@pytest.mark.parametrize("task, column, value, left", [
+    ("regression", "planned", "未定", "に数が入っていない行です。"),
+    ("classification", "called", "対応済み",
+     " (yes と no、はいといいえ、済と未、1 と 0 のどれか) でない行です。"),
+])
+def test_nothing_known(
+    tmp_path: Path, task: str, column: str, value: str, left: str
+) -> None:
     """
     今のやり方の値がどの行にも無ければ, 比べなかったことと次にすることを
     判定の文に出すことを確かめる関数 (PyTorch と段階のライブラリが無ければ
@@ -608,6 +667,14 @@ def test_nothing_known(tmp_path: Path) -> None:
     ----------
     tmp_path: Path
         一時ディレクトリ
+    task: str
+        タスク
+    column: str
+        今のやり方の列
+    value: str
+        どの行にも書く, 今のやり方の値として読めない文字
+    left: str
+        どんな行かの文の終わり
 
     Returns
     ----------
@@ -616,12 +683,14 @@ def test_nothing_known(tmp_path: Path) -> None:
     for name in TRAINING:
         pytest.importorskip(name)
     raw = write_orders(tmp_path)
-    module, dataset = exported(order_problem(tmp_path, "regression"),
+    module, dataset = exported(order_problem(tmp_path, task),
                                tmp_path / "project")
-    raw.assign(planned="未定").to_csv(module.DATA_FILE, index=False)
-    verdict, tables = judged(module, dataset, tmp_path / "run", 20.0)
+    raw.assign(**{column: value}).to_csv(module.DATA_FILE, index=False)
+    verdict, tables = judged(module, dataset, tmp_path / "run", 1.0)
     assert "baseline_test" not in tables
-    assert "今のやり方の値が分かる行がありません" in verdict.text
+    assert ("テスト用の分割に、今のやり方の値が分かる行がありません。どの行も"
+            f"、「{column}」の列") in verdict.text
+    assert f"{left}今のやり方の書き方か、" in verdict.text
     assert verdict.text.endswith("見直してから、学習し直してください。")
 
 
@@ -665,7 +734,7 @@ def test_partly_known_payoff(tmp_path: Path) -> None:
     assert f"{counts[0]} 人のうち、今のやり方" in verdict.text
     assert f"と比べられた {fewer} 人の損は" in verdict.text
     assert (f"{counted}今のやり方と比べていない {120 - fewer} 人は、{left}と"
-            "、「called」の列から") in verdict.text
+            "、「called」の列が") in verdict.text
 
 
 def test_written_as_csv(tmp_path: Path) -> None:
@@ -755,6 +824,40 @@ def test_same_values(tmp_path: Path) -> None:
         (words, pd.Series(["a", None, "c"]), False),
     ):
         assert module.same_values(made, saved) is same
+
+
+def test_unlabeled_ignored(tmp_path: Path) -> None:
+    """
+    比べに使わない分割 unlabeled (正解の無い行) の違いでは断らず, 比べに使う
+    分割の違いは探すことを確かめる関数 (PyTorch と段階のライブラリが無ければ
+    飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    write_orders(tmp_path)
+    module, dataset = exported(order_problem(tmp_path, "regression"),
+                               tmp_path / "project")
+    made = {name: frame.copy() for name, frame in dataset.frames.items()}
+    assert module.table_gap(made, dataset) is None
+    extra = made["test"].head(3)
+    assert module.table_gap({**made, "unlabeled": extra}, dataset) is None
+    dataset.frames["unlabeled"] = extra.assign(months=0)
+    assert module.table_gap(made, dataset) is None
+    assert module.table_gap({**made, "unlabeled": extra}, dataset) is None
+
+    made["test"]["months"] = 0
+    assert "テスト用の列「months」" in module.table_gap(made, dataset)
+    del made["test"]
+    assert module.table_gap(made, dataset) == "分割の分け方が違います"
 
 
 def test_answer_rows_checked(tmp_path: Path) -> None:

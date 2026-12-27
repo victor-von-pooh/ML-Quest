@@ -30,6 +30,7 @@ from ml_quest.data import (
     ITEMS_KINDS, TABLE_LOADERS, content_kind, copy_data, dataset_info,
     inspect_data, inspect_key, items_message, label_text
 )
+from ml_quest.evaluation_names import ORIGINAL_UNIT
 from ml_quest.form import OWN
 from ml_quest.frames import (
     ASSEMBLY_PAIRS, MISSING_PARTS, OUTPUT_PARTS, assembly_output,
@@ -298,13 +299,16 @@ def true_values(dataset: Dataset, split: str) -> torch.Tensor:
         return dataset.tensors(split)[1]
 
     # 表の 64 ビットの値から戻し, 12 桁に丸める. 対数を戻した 12 は
-    # 12.000000000000002 になり, 同じ値の行や誤差が 0 の行を数えられない
+    # 12.000000000000002 になり, 同じ値の行や誤差が 0 の行を数えられない.
+    # 標準化を戻した 0 に残る跡は, 学習用の値の大きさで決まる
     columns = []
     for name in names:
-        saved = dataset.frames[split][name].to_numpy(dtype="float64")
-        values = undone(dataset, name, torch.tensor(saved))
+        values, known = (undone(dataset, name, torch.tensor(
+            dataset.frames[part][name].to_numpy(dtype="float64")
+        )) for part in (split, "train"))
         if values.numel():
-            top = values.abs().max().clamp(min=1e-9)
+            top = max(values.abs().max(), known.abs().max() / 1000)
+            top = top.clamp(min=1e-9)
             digits = 11 - int(torch.floor(torch.log10(top)))
             values = torch.round(values, decimals=digits)
         columns.append(values)
@@ -589,7 +593,8 @@ def save_target_errors(
     trivial = (means - y).abs().mean(dim=0)
     rows = [
         {"column": name, "mae": float(mae[index]),
-         "trivial_mae": float(trivial[index]), "rows": int(y.shape[0])}
+         "trivial_mae": float(trivial[index]), "rows": int(y.shape[0]),
+         "value_unit": "$value_unit"}
         for index, name in enumerate(names)
     ]
     save_evaluation(
@@ -5288,6 +5293,7 @@ def training_script(
             metric_label=spaced_name(metric_label),
             test_expression=test_expression,
             test_label=spaced_name(label), baseline=baseline, reported=call,
+            value_unit=ORIGINAL_UNIT,
             no_test=no_test, quantity=Template(QUANTITY_CALL).substitute(
                 distribution=literal(distribution)
             ) if quantity is not None else ""

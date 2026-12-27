@@ -437,6 +437,20 @@ def test_evaluation_kind():
         assert kind in EVALUATION_COLUMN_NAMES
 
 
+def test_target_error_unit():
+    """
+    列ごとのずれの表の値の単位は, 目印の列から読む. 列の無い表は, データ
+    セットを書き出したときの単位
+    """
+    from ml_quest import EXPORTED_UNIT, ORIGINAL_UNIT, target_error_unit
+
+    row = {"column": "amount", "mae": 1.0, "trivial_mae": 2.0, "rows": 3}
+    marked = {**row, "value_unit": ORIGINAL_UNIT}
+    assert target_error_unit([marked]) == ORIGINAL_UNIT
+    assert target_error_unit([row]) == EXPORTED_UNIT != ORIGINAL_UNIT
+    assert target_error_unit([]) == EXPORTED_UNIT
+
+
 def test_compared_column_names():
     """
     比べる相手との差の表の列は, 指標の名前に比べる相手の値か差を添えた名前
