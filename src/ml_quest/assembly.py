@@ -952,7 +952,16 @@ def main() -> None:
         name=cfg.experiment.name$bundle_target, **bundle_options(state)
     )$decision_log
     check = info["check"]
-    if check and check["recorded"] is None:
+    if check and check.get("scaled"):
+        # 目的変数に対数変換などをかけると, 学習の記録は前処理の後の単位
+        scaled = check["scaled"]
+        experiment.logger.info(
+            f"推論パッケージ: {check['split']} の {check['metric']} "
+            f"{check['value']:,.4f} (前処理の後の単位では "
+            f"{scaled['value']:,.4f}, 同じ単位の学習の記録 "
+            f"{scaled['recorded']}, 合う: {check['matches']})"
+        )
+    elif check and check["recorded"] is None:
         experiment.logger.info(
             f"推論パッケージ: {check['split']} の {check['metric']} "
             f"{check['value']:,.4f} (監視した指標が accuracy か mae でない"
