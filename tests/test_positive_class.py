@@ -2,11 +2,13 @@ import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
-from typing import Optional
+from typing import Any, Optional
 
 import pytest
 
-from ml_quest import answer, attach_data, example_problem, make_project
+from ml_quest import (
+    answer, attach_data, example_problem, make_project, recipe_from
+)
 from ml_quest.assembly import write_assembly
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -14,20 +16,123 @@ from test_assembly import (  # noqa: E402
     copy_inputs, fake_experiment, load_script, read_table
 )
 from test_trivial_skeleton import (  # noqa: E402
-    TRAINING, read_outcomes, train_project, trained_model, write_members
+    TRAINING, read_outcomes, run_training, train_project, trained_model,
+    write_inputs, write_members
 )
 
-# 解約した会員としなかった会員の値, 当たりのクラスの答え, 番号に変えて学習
-# するか, 当たりのクラスの番号, 推論パッケージの意思決定に書くクラス.
-# 番号は値の文字の順 (継続が 0, 解約が 1)
+
+def step(op: str, **params: Any) -> dict:
+    """
+    目的の列にかける前処理の手順を作る関数
+
+    Parameters
+    ----------
+    op: str
+        手順の名前 (ML-EDA)
+    **params: Any
+        手順の設定
+
+    Returns
+    ----------
+    spec: dict
+        レシピの手順
+    """
+    spec = {"op": op, "columns": ["churned"], **params}
+
+    return spec
+
+
+def condition(value: Any, compare: str = "==", **params: Any) -> dict:
+    """
+    目的の列を条件で作り替える手順を作る関数
+
+    Parameters
+    ----------
+    value: Any
+        比べる値
+    compare: str = "=="
+        比べ方
+    **params: Any
+        合う行と合わない行の値 (positive, negative. 省けば 1 と 0)
+
+    Returns
+    ----------
+    spec: dict
+        レシピの手順
+    """
+    spec = {"op": "condition", "column": "churned", "compare": compare,
+            "value": value, **params}
+
+    return spec
+
+
+ENCODE, NAMED = step("label_encode"), {"positive": "要る", "negative": "不要"}
+
+# 解約した会員としなかった会員の値, 当たりのクラスの答え, 前処理の手順, 当たり
+# のクラスの番号, 推論パッケージの意思決定に書くクラス. 番号に変えるときの
+# 番号は値の順 (継続が 0, 解約が 1)
 READINGS = [
-    (("解約", "継続"), "解約", True, 1, "1"),
-    ((1, 2), "1", True, 0, "0"),
-    ((1, 2), "2", True, 1, "1"),
-    (("解約", "継続"), "0", True, 0, "0"),
-    (("yes", "no"), "yes", False, 1, "yes"),
-    ((1, 0), "1", False, 1, "1"),
+    (("解約", "継続"), "解約", (ENCODE,), 1, "1"),
+    ((1, 2), "1", (ENCODE,), 0, "0"),
+    ((1, 2), "2", (ENCODE,), 1, "1"),
+    (("yes", "no"), "yes", (), 1, "yes"),
+    ((1, 0), "1", (), 1, "1"),
+    # 番号に変えた後の型の変換, 番号の形の文字, 逆の番号を付ける条件
+    ((1, 2), "1", (ENCODE, step("cast", to="float")), 0, "0"),
+    (("01", "02"), "01", (ENCODE,), 0, "0"),
+    (("1.0", "2.0"), "2.0", (), 1, "2.0"),
+    ((1, 2), "1", (condition(2),), 0, "0"),
 ]
+
+# 解約した会員の 1 と, しなかった会員の 2 にかける手順. ML-EDA の手順のうち,
+# 目的の列を消すもの (one_hot, drop_columns, datetime_parts) は, かけると
+# データセットを作れない. 時刻の列が要る日付の抜けを埋める手順と, 行の値が
+# 先の行の値になる手順 (lead) は, 下の test_untouched_steps で確かめる
+NUMBER_STEPS = {
+    "無し": [], "番号": [ENCODE], "番号を 2 回": [ENCODE, ENCODE],
+    "番号と小数": [ENCODE, step("cast", to="float")],
+    "番号と文字": [ENCODE, step("cast", to="str")],
+    "番号 2 回の間に文字": [ENCODE, step("cast", to="str"), ENCODE],
+    "番号 2 回の間に小数と文字": [ENCODE, step("cast", to="float"),
+                                  step("cast", to="str"), ENCODE],
+    "番号とカテゴリ": [ENCODE, step("cast", to="category")],
+    "番号と日時": [ENCODE, step("cast", to="datetime")],
+    "番号と小数と文字": [ENCODE, step("cast", to="float"),
+                         step("cast", to="str")],
+    "番号と表記": [ENCODE, step("cast", to="str"), step("normalize_text")],
+    "文字と番号": [step("cast", to="str"), ENCODE],
+    "小数": [step("cast", to="float")],
+    "文字": [step("cast", to="str")],
+    "条件 2 → 1": [condition(2)],
+    "条件 1 → 0": [condition(1, positive=0, negative=1)],
+    "条件 1 → 1": [condition(1)],
+    "条件 1 より大きい": [condition(1, ">")],
+    "条件で名前": [condition(2, **NAMED)],
+    "番号と条件": [ENCODE, condition(0)],
+    "条件と番号": [condition(2), ENCODE],
+    "条件で名前と番号": [condition(2, **NAMED), ENCODE],
+    "名前も書いた条件": [condition(2, name="churned")],
+    "ほかの列と一緒の番号": [
+        step("label_encode", columns=["months", "churned"]), condition(0)
+    ],
+    "番号の後にほかの列と一緒の小数": [ENCODE, step(
+        "cast", to="float", columns=["months", "churned"]
+    )],
+    "ほかの列と一緒の最小と最大": [step("minmax",
+                                        columns=["months", "churned"])],
+    "最小と最大": [step("minmax")], "標準化": [step("standardize")],
+    "対数": [step("log")], "切り詰め": [step("clip")],
+    "番号と最小と最大": [ENCODE, step("minmax")],
+    "最小と最大と番号": [step("minmax"), ENCODE],
+    "欠損を埋める": [step("impute", strategy="most_frequent")],
+    "欠損の行を除く": [step("drop_missing")],
+    "重複を除く": [{"op": "drop_duplicates"}],
+    "行を絞る": [{"op": "filter_rows", "column": "churned", "compare": "in",
+                  "value": [1, 2]}],
+    "過去の値": [step("lag", lags=[1])],
+    "集計の最大": [{"op": "aggregate_rows", "by": ["member_id"],
+                    "columns": ["churned"], "how": "max"}],
+}
 
 
 def labeled_problem(
@@ -43,7 +148,8 @@ def labeled_problem(
     root: Path
         データとコピーを置く場所
     labels: tuple
-        解約した会員としなかった会員の値
+        解約した会員としなかった会員の値 (3 つなら, 問い合わせが 2 回と 3 回
+        の会員が 2 つ目で, もっと少ない会員が 3 つ目)
     positive: str
         当たりのクラスの答え
     decision: Optional[dict] = None
@@ -54,13 +160,21 @@ def labeled_problem(
     problem: dict
         データを入れた問題の設定
     """
-    # 防げる損の列は, 損得を列の名前で書く問題で使う
+    # 防げる損の列は, 損得を列の名前で書く問題で使う. 番号の形の文字は, CSV
+    # では数になるので parquet に書く
     pd = pytest.importorskip("pandas")
     path = write_members(root, called=True)
     frame = pd.read_csv(path)
-    frame["churned"] = frame["churned"].map(dict(zip(("yes", "no"), labels)))
+    frame["churned"] = [
+        labels[0] if asked >= 4 else labels[1 if asked >= 2 else -1]
+        for asked in frame["inquiries"]
+    ]
     frame["save_value"] = 1000 + 100 * frame["months"]
-    frame.to_csv(path, index=False)
+    if str(labels[0])[:1].isdigit() and isinstance(labels[0], str):
+        path = root / "members.parquet"
+        frame.to_parquet(path, index=False)
+    else:
+        frame.to_csv(path, index=False)
     problem = attach_data(example_problem("解約の引き止め"), str(path),
                           copy_to=str(root / "copies"))
     for key, value in (("ml.parts.0.positive", positive),
@@ -94,14 +208,14 @@ def described(run: Path) -> str:
     return text
 
 
-@pytest.mark.parametrize("labels, positive, encoded, number, label", READINGS)
+@pytest.mark.parametrize("labels, positive, steps, number, label", READINGS)
 def test_positive_is_written_value(
-    tmp_path: Path, labels: tuple, positive: str, encoded: bool, number: int,
+    tmp_path: Path, labels: tuple, positive: str, steps: tuple, number: int,
     label: str
 ) -> None:
     """
-    当たりのクラスを, 番号に変えて学習したデータセットでもデータに書いて
-    ある値として読み, 値に無いときだけ番号として読むことを確かめる関数
+    当たりのクラスを, 前処理で値を書き換えて学習したデータセットでも, データ
+    に書いてある値として読むことを確かめる関数
 
     見逃しと空振りの表, 損の差の表, 今のやり方, 推論パッケージの意思決定が
     全て同じクラスを当たりとする. 部品の組の雛形も同じ (PyTorch と段階の
@@ -115,8 +229,8 @@ def test_positive_is_written_value(
         解約した会員としなかった会員の値
     positive: str
         当たりのクラスの答え
-    encoded: bool
-        目的の列を番号に変えてから学習するか
+    steps: tuple
+        目的の列にかける前処理の手順
     number: int
         当たりのクラスの番号
     label: str
@@ -135,7 +249,7 @@ def test_positive_is_written_value(
     problem = labeled_problem(tmp_path, labels, positive)
     project = tmp_path / "project"
     run = train_project(problem, project, 0.25, ["trainer.epochs=2"],
-                        encoded=encoded)
+                        steps=steps)
 
     # 正解が当たりのクラスかは, クラスの番号でなく問い合わせの回数 (4 回
     # 以上なら解約) で決める
@@ -145,16 +259,14 @@ def test_positive_is_written_value(
                     == "standardize")["state"]["values"]["inquiries"]
     asked = torch.tensor(dataset.frames["test"]["inquiries"].to_numpy())
     churned = torch.round(asked * sd + mean) >= 4
-    named = {str(labels[0]): True, str(labels[1]): False}
-    hit = named.get(positive, labels[number] == "継続")
-    actual = churned if hit else ~churned
+    actual = churned if positive == str(labels[0]) else ~churned
 
     # 見逃しと空振りの表 (境目は 1500 / (24000 × 0.2))
     with torch.no_grad():
         output = trained_model(run)(x)
     chosen = torch.nn.Softmax(dim=1)(output)[:, number] > 0.3125
     outcomes = read_outcomes(run, "test")
-    written = f"当たりのクラス ({positive if positive in named else '継続'}) "
+    written = f"当たりのクラス ({positive}) "
     assert written in described(run)
     assert outcomes == {
         "rows": len(x), "hit": int((actual & chosen).sum()),
@@ -226,7 +338,7 @@ def test_column_costs_use_written_value(tmp_path: Path) -> None:
     })
     project = tmp_path / "project"
     run = train_project(problem, project, 0.25, ["trainer.epochs=2"],
-                        encoded=True)
+                        steps=(ENCODE,))
 
     # いつも連絡する相手の損は, 解約しなかった会員 (値の 2, 番号の 1) の数
     # だけの空振り. 損得の列の値は全ての行で読める
@@ -240,39 +352,482 @@ def test_column_costs_use_written_value(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("steps, names", [
-    # 番号に変える手順だけ (1 や 1.0 は同じ文字. 値の無い番号はそのまま)
-    ([("label_encode", ["churned"], ["1", "2"])], ["1", "2", "-1"]),
-    # 別の列を番号に変えた手順と, 目的の列を書き換えない手順
-    ([("label_encode", ["plan"], ["a", "b"])], ["0", "1", "-1"]),
-    ([("label_encode", ["churned"], ["1", "2"]),
-      ("standardize", ["churned"], [])], ["1", "2", "-1"]),
-    # 番号に変えた後に書き換えた値は, 元に戻せない
-    ([("label_encode", ["churned"], ["1", "2"]),
-      ("cast", ["churned"], [])], ["0", "1", "-1"]),
-    ([("label_encode", ["churned"], ["1", "2"]),
-      ("condition", ["churned"], [])], ["0", "1", "-1"]),
-    # 書き換えた後に番号に変えたら, 書き換えた値まで戻す
-    ([("condition", ["churned"], []),
-      ("label_encode", ["churned"], ["0", "1"])], ["0", "1", "-1"]),
-    # 番号に変える手順が 2 回
-    ([("label_encode", ["churned"], ["b", "a"]),
-      ("label_encode", ["churned"], ["1", "0"])], ["a", "b", "-1"]),
-])
-def test_written_names(tmp_path: Path, steps: list, names: list) -> None:
+def class_readings(
+    root: Path, labels: tuple, steps: list, answers: tuple
+) -> tuple[dict, dict, Any]:
     """
-    データセットのクラスを, 番号に変える手順の間だけ元の値に戻すことを
-    確かめる関数 (学習のスクリプトを読むので, PyTorch と段階のライブラリが
+    前処理の手順をかけたデータセットを作り, 学習のスクリプトが答えごとに
+    当たりとする会員の値を調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        データとプロジェクトを置く場所
+    labels: tuple
+        会員の値 (labeled_problem)
+    steps: list
+        足す前処理の手順
+    answers: tuple
+        当たりのクラスの答え
+
+    Returns
+    ----------
+    counted: dict
+        答えごとの, 当たりのクラスになった会員の値の並び (決められなければ
+        None)
+    reasons: dict
+        答えごとの, 決められない理由 (決まれば None)
+    module: Any
+        学習のスクリプトのモジュール
+    """
+    from ml_eda import load_data, load_dataset
+
+    root.mkdir(parents=True, exist_ok=True)
+    problem = labeled_problem(root, labels, answers[0])
+    project = root / "project"
+    write_inputs(problem, project, 0.25, 2, tuple(steps))
+    dataset = load_dataset(project / "outputs" / "dataset")
+    module = load_script(project, f"read_{abs(hash(str(root)))}")
+
+    # データセットの行の会員の値は, 学習に使わない列の無いデータセットの
+    # 代わりに, 標準化の前に戻した問い合わせの回数から決める
+    pd = pytest.importorskip("pandas")
+    every = pd.concat(dataset.frames.values())
+    mean, sd = next(spec for spec in dataset.recipe["steps"] if spec["op"]
+                    == "standardize")["state"]["values"]["inquiries"]
+    values = [
+        str(labels[0] if asked >= 4 else labels[1 if asked >= 2 else -1])
+        for asked in (every["inquiries"] * sd + mean).round()
+    ]
+    numbers = pd.concat([
+        pd.Series(dataset.tensors(split)[1].numpy()) for split in
+        dataset.frames
+    ]).tolist()
+
+    counted, reasons = {}, {}
+    for positive in answers:
+        module.POSITIVE_CLASS = positive
+        number, _, reasons[positive] = module.read_positive(dataset)
+        counted[positive] = None if number is None else sorted({
+            value for value, found in zip(values, numbers) if found == number
+        })
+
+    # 今のやり方との比べで, 元のデータの行をクラスの番号にした値も同じ
+    load = recipe_from(problem)["load"]
+    frame = load_data(load["path"], loader=load["loader"],
+                      **(load["options"] or {})).frame
+    module.TARGET = "churned"
+    found = module.target_values(frame, dataset)
+    pairs = set(zip(frame["churned"].map(str), found))
+    assert pairs == set(zip(values, map(float, numbers)))
+
+    return counted, reasons, module
+
+
+@pytest.mark.parametrize("name", NUMBER_STEPS)
+def test_every_step_reads_written_value(tmp_path: Path, name: str) -> None:
+    """
+    目的の列にどの種類の前処理の手順をかけても, 当たりのクラスの答えを
+    データに書いてある値として読むことを確かめる関数 (PyTorch と段階の
+    ライブラリが無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        手順の並びの名前
+
+    Returns
+    ----------
+    None
+    """
+    for library in TRAINING:
+        pytest.importorskip(library)
+    counted, _, _ = class_readings(tmp_path, (1, 2), NUMBER_STEPS[name],
+                                   ("1", "2"))
+    assert counted == {"1": ["1"], "2": ["2"]}
+
+
+# データの値の種類, 目的の列の手順, 答えごとの当たりのクラス (決めずに止める
+# なら None)
+VALUE_CASES = {
+    # 番号の形の文字. 01 と 1 は別の番号かもしれない
+    "01": (("01", "02"), [], {"01": "01", "02": "02", "1": None}),
+    "01 と番号": (("01", "02"), [ENCODE], {"01": "0", "02": "1", "1": None}),
+    "1.0": (("1.0", "2.0"), [], {"1.0": "1.0", "1": "1.0", "2": "2.0"}),
+    "1.0 と番号": (("1.0", "2.0"), [ENCODE],
+                   {"1.0": "0", "1": "0", "2.0": "1"}),
+    "全角": (("１", "２"), [ENCODE], {"１": "0", "1": "0", "２": "1"}),
+    "全角と表記": (("１", "２"), [step("normalize_text"), ENCODE],
+                   {"１": "0", "1": "0", "2": "1"}),
+    "空白と表記": (("1 ", " 2"), [step("normalize_text"), ENCODE],
+                   {"1": "0", "2": "1"}),
+    "0.5": ((0.5, 1.5), [ENCODE], {"0.5": "0", "0.50": "0", "1": None}),
+    "1 と 01": ((1, 2), [ENCODE], {"01": "0", "1.0": "0", "0": None}),
+    "1 と 1.0": (("1", "1.0"), [], {"1": "1", "1.0": "1.0", "1.00": None}),
+    # 文字と真偽値. 番号に変えた後の番号や, 真偽値の代わりの数では答えない
+    "文字と番号": (("解約", "継続"), [ENCODE],
+                   {"解約": "1", "継続": "0", "1": None, "0": None}),
+    "真偽値": ((True, False), [], {"True": "True", "1": None}),
+    "真偽値と番号": ((True, False), [ENCODE], {"True": "1", "1": None}),
+    # 書き方をそろえた後の値で答えてもよい
+    "表記": (("Yes", "No"), [step("normalize_text", lowercase=True)],
+             {"Yes": "yes", "yes": "yes", "No": "no"}),
+    "表記と番号": (("Yes", "No"), [step("normalize_text", lowercase=True),
+                                  ENCODE], {"Yes": "1", "yes": "1"}),
+    # 条件で付けた名前と, データに書いてある値のどちらで答えてもよい
+    "条件の数": (("解約", "継続"), [condition("解約")],
+                 {"解約": "1", "1": "1", "継続": "0", "0": "0"}),
+    "条件の名前": ((1, 2), [condition(2, **NAMED), ENCODE],
+                   {"2": "1", "要る": "1", "1": "0", "不要": "0"}),
+    # 3 種類の値. まとめた側は決めない
+    "3 種類": ((1, 2, 3), [ENCODE], {"1": "0", "3": "2"}),
+    "3 種類と条件": ((1, 2, 3), [condition(2)],
+                     {"2": "1", "1": None, "3": None, "0": "0"}),
+    "3 種類と逆の番号の条件": ((1, 2, 3), [
+        condition(1, positive=0, negative=1)
+    ], {"1": None, "2": None}),
+    "3 種類と同じ数の条件": ((1, 2, 3), [condition(1)],
+                             {"1": "1", "2": None}),
+    # 欠損の行は, 前処理の前に除かれる
+    "欠損": ((1, 2, None), [step("cast", to="int"), condition(2)],
+             {"1": "0", "2": "1"}),
+    "欠損を埋める": ((1, 2, None), [
+        step("impute", strategy="constant", value=0), condition(1)
+    ], {"1": "1", "2": "0"}),
+    # 四分位数で切り詰めて, 1 が 2 と同じ値になる場合
+    "まとめた切り詰め": ((1, 2, 9, 9, 9, 9), [step("clip", factor=0)],
+                         {"9": "9", "1": None, "2": None}),
+    # 条件に合う行が無ければ, 合う行の値のクラスも無い
+    "合う行が無い条件": ((1, 2), [condition(3, **NAMED)],
+                         {"要る": None, "不要": "不要", "1": None}),
+    # 値を足し合わせると, 元の値には戻せない
+    "集計の合計": ((1, 2), [{"op": "aggregate_rows", "by": ["key"],
+                             "columns": ["churned"], "how": "sum"}],
+                   {"1": None, "2": None}),
+}
+
+
+@pytest.fixture(scope="module")
+def script(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """
+    分類の雛形の学習のスクリプトを読む fixture (PyTorch と段階のライブラリ
+    が無ければ飛ばす)
+
+    Parameters
+    ----------
+    tmp_path_factory: pytest.TempPathFactory
+        一時ディレクトリを作る口
+
+    Returns
+    ----------
+    module: Any
+        学習のスクリプトのモジュール
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    root = tmp_path_factory.mktemp("script")
+    make_project(example_problem("解約の引き止め"), root, accept_errors=True)
+    module = load_script(root, "positive_script")
+
+    return module
+
+
+def export_values(
+    script: Any, root: Path, values: tuple, steps: list
+) -> Any:
+    """
+    値の種類を繰り返す表のデータセットを作り, 学習のスクリプトがその表を元の
+    データとして読むようにする関数
+
+    Parameters
+    ----------
+    script: Any
+        学習のスクリプトのモジュール
+    root: Path
+        データとデータセットを置く場所
+    values: tuple
+        目的の列の値の種類
+    steps: list
+        目的の列の手順
+
+    Returns
+    ----------
+    dataset: Any
+        ML-EDA のデータセット
+    """
+    import pandas as pd
+    from ml_eda import export_dataset, load_data, load_dataset
+
+    (root / "data").mkdir()
+    rows = 20 * len(values)
+    pd.DataFrame({
+        "key": range(rows), "x": [index % 10 for index in range(rows)],
+        "churned": list(values) * 20,
+    }).to_parquet(root / "data" / "members.parquet", index=False)
+    data = load_data(root / "data" / "members.parquet")
+    recipe = {"format_version": 1, "target": "churned",
+              "task": "classification", "steps": steps,
+              "split": {"method": "random", "valid": 0.2, "test": 0.2,
+                        "seed": 0}}
+    export_dataset(data, recipe, root / "dataset")
+    script.PROJECT_DIR = root
+    script.TARGET_DATA = {"file": "data/members.parquet", "loader": None,
+                          "options": {}}
+    dataset = load_dataset(root / "dataset")
+
+    return dataset
+
+
+@pytest.mark.parametrize("name", VALUE_CASES)
+def test_positive_by_values(
+    script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """
+    当たりのクラスの答えを, データに書いてある値か条件の手順で付けた名前と
+    して読み, どのクラスか決められなければ番号を返さないことを確かめる関数
+
+    Parameters
+    ----------
+    script: Any
+        学習のスクリプトのモジュール
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        答えを差し替える fixture
+    name: str
+        値と手順の名前 (VALUE_CASES)
+
+    Returns
+    ----------
+    None
+    """
+    values, steps, expected = VALUE_CASES[name]
+    dataset = export_values(script, tmp_path, values, steps)
+    classes, found = script.class_names(dataset.info["classes"]), {}
+    for positive in expected:
+        monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
+        number, value, reason = script.read_positive(dataset)
+        assert (number is None) == (value is None) == (reason is not None)
+        found[positive] = None if number is None else classes[number]
+        pair = None if len(classes) != 2 else number
+        assert script.positive_number(dataset) == pair
+
+        # 推論パッケージの意思決定は, クラスの数に関わらず同じクラス
+        written = script.bundle_decision(dataset, {"positive": positive})
+        assert written == {"positive": positive if number is None else
+                           str(dataset.info["classes"][number])}
+    assert found == expected
+
+    # 当たりのクラスを答えていなければ, 決めるものが無い
+    monkeypatch.setattr(script, "POSITIVE_CLASS", None)
+    assert script.read_positive(dataset) == (None, None, None)
+
+
+def test_untouched_steps(
+    script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    先の行の値にする手順と, 記録の無い日を 0 で埋める手順でも, データに
+    書いてある値として読むことを確かめる関数
+
+    Parameters
+    ----------
+    script: Any
+        学習のスクリプトのモジュール
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        答えを差し替える fixture
+
+    Returns
+    ----------
+    None
+    """
+    from ml_eda.recipe import STEPS
+
+    assert set(script.UNTOUCHED_STEPS + script.SPELLING_STEPS) <= set(STEPS)
+    dataset = export_values(script, tmp_path, (1, 2), [
+        {"op": "lead", "horizon": 1}, ENCODE
+    ])
+    for positive, number in (("1", 0), ("2", 1)):
+        monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
+        assert script.read_positive(dataset) == (number, positive, None)
+
+    # 埋めた 0 も, 条件に合わない側にまとまった値の 1 つ
+    steps = [{"op": "fill_dates", "time": "day", "columns": ["churned"]},
+             condition(1)]
+    for fills, found in ((steps, None), (steps[1:], 0)):
+        dataset = SimpleNamespace(
+            path=str(fills), target="churned", recipe={"steps": fills},
+            info={"classes": [0, 1]}
+        )
+        monkeypatch.setattr(script, "POSITIVE_CLASS", "2")
+        assert script.read_positive(dataset)[0] == found
+
+
+@pytest.mark.parametrize("steps, positive, number", [
+    ([ENCODE], "1", 0), ([ENCODE, step("cast", to="float")], "2", 1),
+    ([step("cast", to="str"), ENCODE], "2", 1), ([], "2", 1),
+    ([condition(2)], "1", None), ([condition(2)], "2", None),
+    ([condition(2, **NAMED)], "要る", 1), ([condition(2, **NAMED)], "2", None),
+])
+@pytest.mark.parametrize("changed", ["無い", "別の値", "読めない"])
+def test_positive_without_data(
+    script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: list,
+    positive: str, number: Optional[int], changed: str
+) -> None:
+    """
+    元のデータがプロジェクトに無いか, データセットを作ったときと違えば,
+    データセットに残っている値だけで決めることを確かめる関数
+
+    Parameters
+    ----------
+    script: Any
+        学習のスクリプトのモジュール
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        答えと元のデータを差し替える fixture
+    steps: list
+        目的の列の手順
+    positive: str
+        当たりのクラスの答え
+    number: Optional[int]
+        当たりのクラスの番号 (決められなければ None)
+    changed: str
+        元のデータがどう変わったか
+
+    Returns
+    ----------
+    None
+    """
+    import pandas as pd
+
+    dataset = export_values(script, tmp_path, (1, 2), steps)
+    path = tmp_path / "data" / "members.parquet"
+    if changed == "無い":
+        monkeypatch.setattr(script, "TARGET_DATA", None)
+    elif changed == "別の値":
+        pd.DataFrame({"churned": ["8", "9"]}).to_parquet(path, index=False)
+    else:
+        path.write_bytes(b"x")
+    monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
+    found = script.read_positive(dataset)
+    assert found[0] == number
+    if number is None:
+        assert "元のデータが無いか" in found[2] or "作った値なのか" in found[2]
+
+
+def test_value_without_class(
+    script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    データに書いてあっても, データセットのクラスに無い値は選べないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    script: Any
+        学習のスクリプトのモジュール
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        答えを差し替える fixture
+
+    Returns
+    ----------
+    None
+    """
+    import pandas as pd
+
+    dataset = export_values(script, tmp_path, (1, 2), [
+        step("cast", to="str"), ENCODE
+    ])
+    pd.DataFrame({"churned": [1, 2, 3]}).to_parquet(
+        tmp_path / "data" / "members.parquet", index=False
+    )
+    for positive, number in (("2", 1), ("3", None)):
+        monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
+        found = script.read_positive(dataset)
+        assert found[0] == number
+    assert "選べる値 (1, 2) に直し" in found[2]
+
+
+@pytest.mark.parametrize("name, positive, told", [
+    ("文字と番号", "1", [
+        "当たりのクラス「1」が, データの目的変数 churned の値にありません. "
+        "問題の設定の当たりのクラスを, 選べる値 (継続, 解約) に直し, 学習の"
+        "プロジェクトを書き出し直してください"
+    ]),
+    ("3 種類と条件", "1", [
+        "当たりのクラス「1」が, データの目的変数 churned に書いてある値なのか"
+        ", 前処理の「条件で列を作る」で作った値なのかを決められません",
+        "選べる値 (2) に直し", "「要る」と「不要」のような名前にし"
+    ]),
+    ("3 種類と条件", "3", [
+        "当たりのクラス「3」は, 前処理の「条件で列を作る」で, ほかの値と同じ"
+        "クラスになっています", "選べる値 (2) に直し",
+        "「要る」と「不要」のような名前にし"
+    ]),
+    ("まとめた切り詰め", "1", [
+        "目的変数 churned の値を作り替えています", "選べる値 (9) に直し",
+        "この手順から目的変数を外し"
+    ]),
+    ("合う行が無い条件", "要る", [
+        "当たりのクラス「要る」が, データの目的変数 churned の値にありません",
+        "選べる値 (不要) に直し"
+    ]),
+    ("集計の合計", "1", [
+        "前処理の「行の集計」が, 目的変数 churned の値を作り替えています",
+        "この手順から目的変数を外し, データセットを書き出し直してください"
+    ]),
+])
+def test_positive_reasons(
+    script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str,
+    positive: str, told: list[str]
+) -> None:
+    """
+    当たりのクラスを決められないときの文が, 理由と直し方を言うことを確かめる
+    関数
+
+    Parameters
+    ----------
+    script: Any
+        学習のスクリプトのモジュール
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        答えを差し替える fixture
+    name: str
+        値と手順の名前 (VALUE_CASES)
+    positive: str
+        当たりのクラスの答え
+    told: list[str]
+        文に入る部分
+
+    Returns
+    ----------
+    None
+    """
+    values, steps, _ = VALUE_CASES[name]
+    dataset = export_values(script, tmp_path, values, steps)
+    monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
+    reason = script.read_positive(dataset)[2]
+    assert [part for part in told if part not in reason] == []
+
+
+def test_training_stops_before_run(tmp_path: Path) -> None:
+    """
+    当たりのクラスを決められなければ, 実験を始める前に理由を言って止まり,
+    実験の出力先を作らないことを確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
-    steps: list
-        前処理の手順 (名前, 列, 番号に変える前の値)
-    names: list
-        クラスの名前
 
     Returns
     ----------
@@ -280,14 +835,18 @@ def test_written_names(tmp_path: Path, steps: list, names: list) -> None:
     """
     for name in TRAINING:
         pytest.importorskip(name)
-    make_project(example_problem("解約の引き止め"), tmp_path,
-                 accept_errors=True)
-    module = load_script(tmp_path, f"names_{tmp_path.name}")
-    recipe = {"steps": [
-        {"op": op, "column": columns[0],
-         "state": {"columns": columns, "categories": {columns[0]: values}}}
-        for op, columns, values in steps
-    ]}
-    dataset = SimpleNamespace(target="churned", recipe=recipe,
-                              info={"classes": [0, 1, -1]})
-    assert module.written_names(dataset) == names
+    problem = labeled_problem(tmp_path, ("解約", "継続"), "1")
+    projects = [tmp_path / "columns", tmp_path / "parts"]
+    write_inputs(problem, projects[0], 0.25, steps=(ENCODE,))
+    write_assembly(problem, projects[1], accept_errors=True)
+    copy_inputs(projects[0], projects[1])
+    for project in projects:
+        done = run_training(project, ["trainer.epochs=1"])
+        assert done.returncode == 1, done.stderr[-2000:]
+        assert "当たりのクラス「1」が, データの目的変数 churned の値に" in (
+            done.stdout
+        )
+        assert "Traceback" not in done.stderr
+        assert [path.name for path in (project / "outputs").iterdir()] == [
+            "dataset"
+        ]

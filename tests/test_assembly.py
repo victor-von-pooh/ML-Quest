@@ -836,7 +836,9 @@ def test_port_names() -> None:
         )
         code = part["code"](*chosen)
         imported = {item for names in part["imports"].values()
-                    for item in names}
+                    for item in names} | (
+            {"pd"} if part.get("pandas") else set()
+        )
         assert outside_names(code)[0] <= allowed | imported, name
     for key, part in ASSEMBLY_METHODS.items():
         imported = {item for names in part["imports"].values()

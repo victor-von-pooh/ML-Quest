@@ -189,6 +189,33 @@ def test_select_rule() -> None:
     assert result["base"]["limit"] is None
 
 
+def test_loss_needs_known_class(tmp_path: Path) -> None:
+    """
+    振り分けの今のやり方の損は, 当たりのクラスがデータの値に無ければ, 当たり
+    を 0 行と数えずに理由を言うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 見逃し 30 行と空振り 30 行
+    pytest.importorskip("ml_eda")
+    problem = triage_problem(tmp_path)
+    assert inspect_data(problem)["baseline"]["total"] == 30 * 10 + 30 * 1
+
+    problem = answer(problem, "ml.parts.0.positive", "わるい")
+    reason = ("当たりのクラス わるい が目的変数 label の値に無いので、"
+              "今のやり方の損は求めません。")
+    assert inspect_data(problem)["baseline"] == {"reason": reason}
+    result = decision_sensitivity(problem, {"miss_cost": [1, 10]})
+    assert result["data"] is None and reason in result["notes"]
+
+
 def test_triage_alternatives(tmp_path: Path) -> None:
     """
     振り分けの型で, 今のやり方と素朴なやり方の損と, 最も損の小さいやり方の

@@ -4,7 +4,6 @@
 from string import Template
 from typing import Any, Optional, cast
 
-from ml_quest.data import label_text, number_or_text
 from ml_quest.frames import ASSEMBLY_PAIRS, FRAMES, TEXT_DECODINGS
 from ml_quest.handoff import (
     DECODING_EXAMPLES, DENOISE_SECONDS, SEGMENT_SECONDS
@@ -13,8 +12,8 @@ from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value
 from ml_quest.questions import BASED_METHODS, PART
 from ml_quest.skeleton import (
-    POSITIVE_READING, REGRESSION_METRICS, based_step, literal, method_label,
-    outcome_threshold
+    REGRESSION_METRICS, based_step, literal, method_label, outcome_threshold,
+    positive_code, positive_text
 )
 
 # 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
@@ -96,8 +95,8 @@ CLASS_CODE = '''
 # 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
 FORM = $form
 
-# 当たりのクラス (データに書いてある値. 問題の設定で決まっていなければ
-# None. 整数で表せる値 (1.0 など) は整数の形の文字 (1))
+# 当たりのクラス (問題の設定の答え. データに書いてある値で, 答えていなければ
+# None)
 POSITIVE_CLASS = $positive
 
 # 問題の損得から決めた, 当たりのクラスの確率の境目 (ML-Quest の
@@ -157,7 +156,17 @@ def target_state(
     state: dict
         クラスの数 (width), クラスの名前 (classes), 学習用の最頻値 (mode)
         と割合 (share)
+
+    Raises
+    ----------
+    ValueError
+        当たりのクラスがどのクラスかを決められない場合
     """
+    # 当たりのクラスは, 推測で数えずに学習の前に止める
+    reason = read_positive(dataset)[2]
+    if reason is not None:
+        raise ValueError(reason)
+
     # 学習しない相手の答えは ML-Inference が学習用の分割だけから決めた値
     found = class_rivals(y_train.numpy(), width)
     state = {
@@ -601,17 +610,10 @@ def save_tables(
     ----------
     None
     """
-    # 2 クラスで当たりのクラスがクラスにあり, 行がある場合だけ書き出し
-    # (2 クラスなのに当たりのクラスが無ければ, 書かない理由を train.log に)
+    # 2 クラスで当たりのクラスを答えていて, 行がある場合だけ書き出し
     _, y = dataset.tensors(split)
-    names, number = written_names(dataset), positive_number(dataset)
-    if POSITIVE_CLASS is None or len(names) != 2 or y.shape[0] == 0:
-        return
-    if number is None:
-        experiment.logger.info(
-            f"当たりのクラス {POSITIVE_CLASS} がクラス {names} に無いので, "
-            "見逃しと空振りの表は書きません"
-        )
+    number, name = positive_number(dataset), read_positive(dataset)[1]
+    if number is None or y.shape[0] == 0:
         return
 
     # 答え (境目があれば, float32 の logits の softmax と境目で)
@@ -641,7 +643,7 @@ def save_tables(
     save_evaluation(
         experiment, f"outcomes_{split}", [row], split,
         description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
-        f"({names[number]}) について、正解と答えの組み合わせごとに数えた"
+        f"({name}) について、正解と答えの組み合わせごとに数えた"
         f"行の数。{rule}。hit は正解も答えも当たりのクラス、miss は正解だけ"
         "が当たりのクラス (見逃し)、false_alarm は答えだけが当たりのクラス "
         "(空振り)、pass はどちらも当たりのクラスでない行。threshold は答え"
@@ -4651,14 +4653,10 @@ def class_code(problem: dict, stages: dict) -> str:
     code: str
         部品の決まった口を定めるコード
     """
-    # 当たりのクラスは, 入れたデータの確認と同じく 1 と 1.0 を同じ文字に
-    positive = active_value(problem, f"{PART}.positive")
     threshold = outcome_threshold(stages["inference"]["decision"])
-    code = POSITIVE_READING + Template(CLASS_CODE).substitute(
+    code = positive_code(problem) + Template(CLASS_CODE).substitute(
         form=literal(ASSEMBLY_OUTPUTS["クラス"]["form"]),
-        positive=literal(None if positive in (None, "") else label_text(
-            number_or_text(str(positive))
-        )),
+        positive=literal(positive_text(problem)),
         threshold=literal(None if threshold is None else threshold["value"]),
         inclusive=literal(threshold is not None and threshold["inclusive"]),
     )
@@ -5278,7 +5276,8 @@ def text_model_text(stages: dict) -> str:
 # TEXT_DECODINGS), width は最後の次元の大きさのキー (数はコードの
 # output_width が求める), metrics は判定の表とテスト用の評価で数えられる
 # 指標, form は推論パッケージの出力の形 (ML-Inference の FORM_NAMES),
-# imports は学習のスクリプトがライブラリから読む名前, code はコードを作る
+# imports は学習のスクリプトがライブラリから読む名前, 任意の pandas は学習の
+# スクリプトで pandas を pd として読み込むか, code はコードを作る
 # 関数, size は README の出力の大きさの文を作る関数. 任意の ports は, 定め
 # なくてよい口 (OPTIONAL_PORTS) のうち部品が定めるもの. 任意の selectable は
 # 最良を選ぶ指標に選べる指標 (無ければ metrics. metrics に無い指標を選ぶと,
@@ -5295,7 +5294,11 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "procedure": None, "width": "classes",
         "metrics": ("accuracy", "loss"), "form": "class",
         "ports": ("bundle_decision",),
-        "imports": {"ml_inference": ("class_rivals", "item_scores")},
+        "imports": {
+            "ml_eda": ("STEPS", "STEP_NAMES", "load_data"),
+            "ml_inference": ("class_rivals", "item_scores"),
+        },
+        "pandas": True,
         "code": class_code, "size": class_size,
     },
     "値": {
