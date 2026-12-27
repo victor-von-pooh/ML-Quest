@@ -4,23 +4,29 @@
 """
 
 import copy
+import random
 import re
-from itertools import combinations, product
+import time
+from itertools import chain, combinations, product
 from pathlib import Path
 from typing import Any, Optional
 
 import pytest
 
 from ml_quest import (
-    EXAMPLES, answer, check, describe, example_problem, form_support,
-    get_value, part_problem, questions
+    EXAMPLES, add_part, answer, check, describe, example_problem,
+    form_support, get_value, handoff, make_project, part_problem, questions
 )
 from ml_quest.form import (
-    AXES, AXIS_CHOICES, BUILDS, OWN, TEMPLATES, missing_needs
+    AXES, AXIS_CHOICES, BUILDS, OWN, TEMPLATES, is_exact, missing_needs
 )
-from ml_quest.problem import lacking_needs, role_name, set_value
+from ml_quest.problem import (
+    form_answers, lacking_needs, role_name, set_value
+)
 from ml_quest.questions import PART
-from ml_quest.support import LEARNED_NAMES, LIMITS, SINGLE_ROWS, UNREAD
+from ml_quest.support import (
+    LEARNED_NAMES, LIMITS, SINGLE_ROWS, UNREAD, ends_chain, near_rows
+)
 from test_form import PLAIN, ROLE, UNIQUE, shaped_problem
 from test_parts import umbrella_problem
 
@@ -107,9 +113,10 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
     """
     assert support is not None, problem
     assert list(support) == ["status", "templates", "values", "needs",
-                             "stages", "text", "next"], problem
+                             "stages", "text", "next", "notes"], problem
     status = support["status"]
-    assert status in ("ready", "partial", "untrained", "missing"), problem
+    assert status in ("ready", "stages", "some_stages", "partial",
+                      "untrained", "missing"), problem
     assert bool(support["templates"]) == (status in ("ready", "partial"))
     unused = [item["unused"] for item in support["templates"]]
     assert all(unused) or support["needs"] or status == "ready", problem
@@ -120,7 +127,32 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
         assert support["needs"] == [], problem
     if status in ("missing", "untrained"):
         assert "used" not in found, problem
-    assert 1 <= support["text"].count("。") <= 7, problem
+
+    # 段は, 選んだ形を 1 つずつ, どれかの段だけに入れる
+    stages = support["stages"]
+    assert bool(stages) == (status in ("stages", "some_stages")), problem
+    if stages:
+        assert sorted(shape for stage in stages for shape in stage["shapes"]
+                      ) == sorted(set(problem["ml"]["parts"][0]["shapes"]))
+        ready = [stage["ready"] for stage in stages]
+        assert any(ready) and all(ready) == (status == "stages"), problem
+        assert (found == {"used"}) == (status == "stages"), problem
+        for stage in stages:
+            assert list(stage) == ["shapes", "labels", "role", "role_name",
+                                   "ready", "keeps", "clues"], problem
+            assert (stage["role"] is None) == (stage["role_name"] is None)
+            assert stage["role"] or not stage["ready"], problem
+
+        # 段ごとに選び直すものは, 全ての段に入れるか, どの段にも入れない
+        picks = [bool(stage[axis]) for stage in stages if stage["ready"]
+                 for axis in ("keeps", "clues")]
+        assert all(picks) or not any(picks), problem
+
+    # 必ず知らせる注意は, 合う雛形があるときだけ. 結論か次の文にもある
+    assert not support["notes"] or status == "ready", problem
+    assert all(note in support["text"] or note in support["next"]
+               for note in support["notes"]), problem
+    assert 1 <= support["text"].count("。") <= 12, problem
     assert support["next"], problem
     for text in (support["text"], *support["next"]):
         assert text.endswith("。") and "、、" not in text, text
@@ -132,6 +164,30 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
         for name, learned in re.findall(r"「([^」]*)」の雛形 \(([^)]*)\)",
                                         text):
             assert name not in learned.split("、"), text
+
+
+def with_value(problem: dict, key: str, value: Any) -> dict:
+    """
+    1 つの項目に値を入れた問題の設定を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        項目の場所
+    value: Any
+        入れる値
+
+    Returns
+    ----------
+    updated: dict
+        値を入れた問題の設定 (元は変えない)
+    """
+    updated = copy.deepcopy(problem)
+    set_value(updated, key, value)
+
+    return updated
 
 
 def test_every_template_is_ready() -> None:
@@ -278,9 +334,8 @@ def test_absent_and_apart_are_told_apart() -> None:
     assert set(states(apart).values()) == {"apart"}
     assert apart["text"] == (
         "この課題に使える雛形は、まだありません。足りないのは、「画像」を"
-        "受け取り、「位置ごとの値」を出す雛形です。答えを 1 つずつ見れば"
-        "使える雛形がありますが、この組み合わせで使える雛形は、まだありま"
-        "せん。"
+        "受け取り、「位置ごとの値」を出す雛形です。1 つずつなら、どの答えに"
+        "も、使える雛形があります。"
     )
 
 
@@ -367,21 +422,588 @@ def test_ties_are_not_narrowed() -> None:
     (["image"], ["class", "dense"], "labels"),
     (["series"], ["series", "distribution"], "self"),
 ])
-def test_two_outputs_are_not_ready(
+def test_two_outputs_split_into_stages(
     materials: list, shapes: list, clue: str
 ) -> None:
     """
     書き出す学習のコードが学ぶ出力は 1 つなので, 別の出力になる形を 2 つ
-    選んだ課題は, 同じ役割の雛形が両方を受けても, 書き出せるとは言わない
+    選んだ課題は, 書き出せるとは言わずに, 段の分け方を返す
     """
     support = form_support(formed_problem(["answers"], materials, shapes,
                                           [clue]))
+    assert support["status"] == "stages"
+    assert [stage["shapes"] for stage in support["stages"]] == [
+        [shape] for shape in shapes
+    ]
+    assert "一度に学べるのはどちらか 1 つだけです" in support["text"]
+    assert "段の出力どうしが食い違うことがあります。" in support["text"]
+
+    # どの段も同じ答えのままでよければ, 条件も段ごとの選び直しも伝えない
+    assert "のときに学習できます" not in support["text"]
+    assert all(stage["keeps"] == stage["clues"] == []
+               for stage in support["stages"])
+    assert not [text for text in support["next"]
+                if text.startswith("手がかりは")]
+    assert "「段を足す」" in support["next"][0]
+
+
+def subsets(values: list) -> list[list]:
+    """
+    空でない部分を全て返す関数
+
+    Parameters
+    ----------
+    values: list
+        値の並び
+
+    Returns
+    ----------
+    found: list[list]
+        部分の並び
+    """
+    found = [list(part) for part in chain.from_iterable(
+        combinations(values, size) for size in range(1, len(values) + 1)
+    )]
+
+    return found
+
+
+def ready_parts(
+    keeps: list, materials: Optional[list], shapes: list, clues: list,
+    kind: Optional[str]
+) -> list[tuple]:
+    """
+    その段だけの問題にすると書き出せる, 答えの組を総当たりで返す関数
+
+    Parameters
+    ----------
+    keeps: list
+        手元に残したいもの (分ける前の答え. 下も同じ)
+    materials: Optional[list]
+        材料
+    shapes: list
+        出すものの形
+    clues: list
+        手がかり
+    kind: Optional[str]
+        課題の種類
+
+    Returns
+    ----------
+    found: list[tuple]
+        段で出す形と, その段で使う残したいものと手がかりと, 最後の段にしか
+        置けないかの組
+    """
+    found = []
+    for part, kept, used in product(subsets(shapes), subsets(keeps),
+                                    subsets(clues)):
+        problem = formed_problem(kept, materials, part, used)
+        if form_support(problem)["status"] == "ready":
+            answers = form_answers(problem)
+            rows = [row for row in near_rows(answers)
+                    if is_exact(row, answers)]
+            ends = all(ends_chain(row, kind not in ("build", "learn"))
+                       for row in rows)
+            found.append((set(part), set(kept) | set(used), ends))
+
+    return found
+
+
+def fewest_stages(parts: list[tuple], shapes: set, wanted: set) -> int:
+    """
+    書き出せる段の組み合わせのうち, 最も少ない段の数を総当たりで返す関数
+
+    Parameters
+    ----------
+    parts: list[tuple]
+        書き出せる段 (ready_parts の結果)
+    shapes: set
+        どれかの段で出す形
+    wanted: set
+        どれかの段で使う残したいものと手がかり
+
+    Returns
+    ----------
+    count: int
+        段の数 (組み合わせが無いか, 最後の段にしか置けない段が 2 つ以上
+        要るなら 0)
+    """
+    counts = [size for size in range(1, len(shapes) + 1)
+              for picked in combinations(parts, size)
+              if set().union(*(part for part, _, _ in picked)) == shapes
+              and wanted <= set().union(*(used for _, used, _ in picked))
+              and sum(ends for _, _, ends in picked) < 2]
+    count = min(counts, default=0)
+
+    return count
+
+
+@pytest.mark.parametrize("kind", ["build", "decide", None])
+def test_stages_match_single_problems(kind: Optional[str]) -> None:
+    """
+    段の分け方が, 段ごとの問題で書き出せるかを総当たりで調べた結果と合う.
+    どの答えもどれかの段で使い, 段の数は最も少なく, 段ごとの答えのままで
+    書き出せる
+    """
+    rng = random.Random(0)
+    pools = [["answers", "work", "finding", "solution", "model"],
+             [["table"], ["table"], ["image"], ["series"], ["wave"],
+              ["field"], None],
+             ["class", "value", "distribution", "score", "located", "dense",
+              "text", "set", "order", "series", "image", "dataset", "map"],
+             ["labels", "self", "experiment", "weak", "reward", "formula"]]
+    seen, refused = set(), 0
+    for _ in range(100):
+        answers = (rng.sample(pools[0], rng.choice([1, 1, 2])),
+                   rng.choice(pools[1]), rng.sample(pools[2], 3),
+                   rng.sample(pools[3], rng.choice([1, 2])))
+        keeps, materials, shapes, clues = answers
+        support = form_support(with_value(formed_problem(*answers),
+                                          "issue.kind", kind))
+        parts = ready_parts(*answers, kind)
+        learned = set().union(*(part for part, _, _ in parts))
+        count = fewest_stages(parts, set(shapes), {*keeps, *clues})
+
+        # 学べない形が残るときは, 使わない答えがその段のものかもしれない
+        if count:
+            expected = "ready" if count == 1 else "stages"
+        elif learned != set(shapes) and fewest_stages(parts, learned, set()):
+            expected = "some_stages"
+        else:
+            expected = None
+            refused += bool(learned)
+        assert support["status"] == expected or (
+            expected is None and support["status"] in ("partial", "missing")
+        ), answers
+        stages = support["stages"]
+        assert expected != "stages" or len(stages) == count, answers
+
+        # 段ごとに返した答えのままで, 段だけの問題が書き出せるかと同じ
+        for stage in stages:
+            kept, used = [[item["value"] for item in stage[axis]] or whole
+                          for axis, whole in (("keeps", keeps),
+                                              ("clues", clues))]
+            alone = form_support(formed_problem(kept, materials,
+                                                stage["shapes"], used))
+            assert stage["ready"] == (alone["status"] == "ready"), answers
+            assert not stage["ready"] or stage["role"] in [
+                item["role"] for item in alone["templates"]
+            ], answers
+        seen.add(support["status"])
+    assert {"stages", "some_stages", "partial", "missing"} <= seen
+    assert refused
+
+
+def test_one_output_stays_in_one_stage() -> None:
+    """
+    1 つの出力で答えられる値と分布は同じ段にまとめ, 段を必要なだけにする
+    """
+    support = form_support(formed_problem(
+        ["answers"], ["table"], ["value", "class", "distribution"],
+        ["labels"]
+    ))
+    assert support["stages"] == [
+        {"shapes": ["value", "distribution"], "labels": ["連続値", "分布"],
+         "role": "predict", "role_name": "予測する", "ready": True,
+         "keeps": [], "clues": []},
+        {"shapes": ["class"], "labels": ["クラス"],
+         "role": "predict", "role_name": "予測する", "ready": True,
+         "keeps": [], "clues": []},
+    ]
+    assert "「連続値」「分布」を出す段と「クラス」を出す段に分ければ" in (
+        support["text"]
+    )
+
+    # 別々の値と分布も一度に学べるとは受け取られないように
+    assert "2 つの形に一度に答えられるのは、同じ 1 つのことを" in (
+        support["text"]
+    )
+
+
+def test_three_stages_are_counted() -> None:
+    """
+    3 つ以上の段は「、」で並べ, 幾つに分けるかも伝える
+    """
+    support = form_support(formed_problem(
+        ["answers"], ["image"], ["class", "value", "dense"], ["labels"]
+    ))
+    assert support["status"] == "stages"
+    assert "課題を「クラス」を出す段、「連続値」を出す段、「位置ごとのクラス」"\
+        "を出す段の 3 つに分ければ、どの段のモデルも" in support["text"]
+
+
+def test_split_conclusion_comes_first() -> None:
+    """
+    段に分ければ学べる課題では, 学べるという結論が, 一度には学べない理由より
+    先
+    """
+    text = form_support(formed_problem(
+        ["answers"], ["image"], ["class", "dense"], ["labels"]
+    ))["text"]
+    assert text.startswith("課題を「クラス」を出す段と「位置ごとのクラス」を"
+                           "出す段に分ければ、どの段のモデルも、今ある雛形で"
+                           "学習できます。")
+    assert "一度に学べるのはどちらか 1 つだけです。" in text
+
+
+def test_lacking_template_is_not_offered() -> None:
+    """
+    環境が答えに無い課題では, 並び順と値を強化学習の雛形で一度に学べるように
+    読める文を出さない
+    """
+    support = form_support(formed_problem(
+        ["answers", "solution"], ["table"], ["order", "value"],
+        ["labels", "reward"]
+    ))
+    assert support["status"] == "stages"
+    assert "一度に学ぶ雛形はありますが" not in support["text"]
+    assert "一度に学べるのはどちらか 1 つだけです。" in support["text"]
+
+
+def test_clues_are_chosen_per_stage() -> None:
+    """
+    段によって使う手がかりが違えば, 学べると言う条件と, 段ごとに何を選ぶか
+    を, 文と値の両方で伝える
+    """
+    support = form_support(formed_problem(["answers"], ["table"],
+                                          ["class", "set"],
+                                          ["labels", "self"]))
+    assert support["status"] == "stages"
+    assert "次の条件がそろえば、どの段のモデルも" in support["text"]
+    for text in ("「クラス」を出す段は、手がかりが「正解がある」のときに学習"
+                 "できます。",
+                 "「集合やグループ」を出す段は、手がかりが「データ自身」のとき"
+                 "に学習できます。"):
+        assert text in support["text"]
+    assert "手がかりは、「クラス」を出す段では「正解がある」、「集合やグループ"\
+        "」を出す段では「データ自身」を選んでください。" in support["next"]
+
+    # 段ごとに違うのが手がかりだけでも, 残したいものも全ての段に入れる
+    kept = [{"value": "answers", "label": "1 件ごとの答え"}]
+    assert [(stage["keeps"], stage["clues"])
+            for stage in support["stages"]] == [
+        (kept, [{"value": "labels", "label": "正解がある"}]),
+        (kept, [{"value": "self", "label": "データ自身"}])
+    ]
+
+
+def test_split_reason_names_the_unused_clue() -> None:
+    """
+    1 つの雛形が両方の形を出せても, 手がかりの全てを使うなら 2 つの段. その
+    雛形が使えない手がかりを, 分ける理由として伝える
+    """
+    both = form_support(formed_problem(["answers"], ["table"],
+                                       ["class", "set"],
+                                       ["self", "experiment"]))
+    assert both["status"] == "stages"
+    assert [stage["shapes"] for stage in both["stages"]] == [["class"],
+                                                             ["set"]]
+    assert "一度に学ぶ雛形はありますが、その雛形では、手がかりの「実験や介入の"\
+        "記録」が使えません。" in both["text"]
+    assert "学ぶ出力は 1 つだけ" not in both["text"]
+
+
+def test_unused_clue_stops_the_split() -> None:
+    """
+    どの段も使わない手がかりが残れば, 分ければ学べるとは言わない
+    """
+    left = form_support(formed_problem(["answers"], ["image"],
+                                       ["class", "dense"],
+                                       ["labels", "formula"]))
+    assert left["status"] == "partial" and left["stages"] == []
+
+
+def test_consistent_outputs_are_not_promised() -> None:
+    """
+    出力どうしを整合させる条件を選んだ課題には, 分ければ学べるとは言わない
+    """
+    support = form_support(formed_problem(
+        ["answers"], ["image"], ["class", "dense"], ["labels"],
+        traits=["mixed"]
+    ))
     assert support["status"] == "partial"
-    assert "学ぶ出力は 1 つだけ" in support["text"]
-    for shape in shapes:
-        assert states(support)["shapes", shape] == "apart"
-    assert [item["unused"] for item in support["templates"]
-            if len(item["unused"]["shapes"]) != 1] == []
+    assert states(support)["traits", "mixed"] == "absent"
+
+
+def test_some_stages_tell_each_reason() -> None:
+    """
+    一部の段だけ学べるときは, 学べない形の理由を分けて伝える
+    """
+    support = form_support(formed_problem(
+        ["answers"], ["wave"], ["class", "graph", "map", "graph",
+                                "三味線の譜面"],
+        ["labels"]
+    ))
+    assert support["status"] == "some_stages"
+    assert [stage["ready"] for stage in support["stages"]] == [
+        True, False, False, False
+    ]
+    for text in ("「クラス」を出す段のモデルは、今ある雛形で学習できます。",
+                 "「グラフや木」に対応する雛形は、まだ 1 つもありません。",
+                 "「位置ごとの値」を出す雛形はありますが、ほかの答え (手元に"
+                 "残したいもの、材料、手がかり) と組み合わせては、まだ使え"
+                 "ません。",
+                 "「三味線の譜面」は自分の言葉の答えなので、"):
+        assert text in support["text"]
+
+
+def test_unused_clue_is_told_with_some_stages() -> None:
+    """
+    一部の段だけ学べるときに, どの段も使わない手がかりが残れば, それも
+    伝える. 既製のモデルを使うなら, 学習のコードが要らないことも伝える
+    """
+    support = form_support(formed_problem(
+        ["answers"], ["image"], ["class", "map"],
+        ["labels", "formula", "teacher"], role=OWN, builds=["ready"]
+    ))
+    assert support["status"] == "some_stages"
+    assert "手がかりの「数式や観測の仕組み」「別のモデルや検証器」は、どれも"\
+        "対応する雛形がまだありません。" in support["text"]
+    assert support["next"][-1].startswith("既製のモデルをそのまま使うなら")
+
+
+def test_near_stage_has_a_start() -> None:
+    """
+    近い雛形しか無い段は, 書き出せるとは言わずに, 始点にする雛形を返す
+    """
+    support = form_support(formed_problem(
+        ["answers"], ["image"], ["class", "dense"], ["labels"],
+        traits=["uncertainty"]
+    ))
+    assert support["status"] == "some_stages"
+    assert support["stages"][1] == {
+        "shapes": ["dense"], "labels": ["位置ごとのクラス"],
+        "role": "predict", "role_name": "予測する", "ready": False,
+        "keeps": [], "clues": []
+    }
+
+    # 使えないのは条件との組み合わせで, 形そのものではない
+    assert "「位置ごとのクラス」を出す雛形はありますが、付けたい条件の「不確か"\
+        "さを付ける」と一緒には、まだ使えません。" in support["text"]
+    assert any("「位置ごとのクラス」を出す段では、近い雛形を選び" in text
+               for text in support["next"])
+
+
+def test_stage_without_environment_is_told() -> None:
+    """
+    環境の無い強化学習の段は, 学べるとは言わずに, 足りないものを伝える
+    """
+    support = form_support(formed_problem(
+        ["answers", "behavior"], ["table"], ["class", "motion"],
+        ["labels", "reward"]
+    ))
+    assert support["status"] == "some_stages"
+    assert support["needs"] == [ENVIRONMENT]
+    assert [(stage["role_name"], stage["ready"])
+            for stage in support["stages"]] == [("予測する", True),
+                                                ("強化学習", False)]
+    assert "「動作の系列」を出す段に一番近いのは「強化学習」の雛形ですが、「環境"\
+        "やシミュレータ」が無いと、この雛形では学べません。" in support["text"]
+    assert any(text.startswith("「動作の系列」を出す段では、材料の「環境やシミュ"
+                               "レータ」が実際にあるなら、")
+               for text in support["next"])
+
+
+def test_only_environment_missing_is_not_split() -> None:
+    """
+    環境さえあれば 1 つの雛形が答えの全てに合う課題は, 段に分けない
+    """
+    problem = formed_problem(["behavior"], ["table"], ["value", "motion"],
+                             ["reward"])
+    support = form_support(problem)
+    assert_sound(support, problem)
+    assert support["status"] == "partial" and support["stages"] == []
+    assert support["needs"] == [ENVIRONMENT]
+
+
+@pytest.mark.parametrize("kind", ["build", "learn", "decide", None])
+def test_deciding_problem_is_told_to_join(kind: Optional[str]) -> None:
+    """
+    何かを決める課題には, 後ろの段で前の段の出力を使う必要があることを伝え,
+    種類に答えていない課題には, 決める課題ならと条件を付ける
+    """
+    problem = with_value(formed_problem(
+        ["answers"], ["table"], ["class", "value"], ["labels"]
+    ), "issue.kind", kind)
+    found = [text for text in form_support(problem)["next"]
+             if "前の段の出力を入力に使う必要があります。" in text]
+    heads = {"decide": "何かを決める課題なので、",
+             None: "出力を使って何かを決める課題なら、"}
+    assert len(found) == (kind in heads)
+    assert all(text.startswith(heads[kind]) for text in found)
+
+
+def test_many_shapes_are_answered_quickly() -> None:
+    """
+    材料に答えず, 出すものの形を全て選んでも, 待たずに答える. 学べると言う
+    形は, その形だけの課題でも学べる
+    """
+    shapes = [choice["value"] for choice in AXIS_CHOICES["shapes"]]
+    keeps = [choice["value"] for choice in AXIS_CHOICES["keeps"]]
+    clues = [choice["value"] for choice in AXIS_CHOICES["clues"]]
+    problem = formed_problem(keeps, None, shapes, clues)
+    began = time.perf_counter()
+    support = form_support(problem)
+    assert time.perf_counter() - began < 0.5
+    assert support["status"] == "some_stages"
+    for stage in support["stages"]:
+        picks = [[item["value"] for item in stage[axis]] or whole
+                 for axis, whole in (("keeps", keeps), ("clues", clues))]
+        alone = form_support(formed_problem(picks[0], None, stage["shapes"],
+                                            picks[1]))
+        assert stage["ready"] == (alone["status"] == "ready"), stage
+
+
+def test_dropping_plans_keeps_the_best_split(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    雛形の組が多すぎて途中で落としても, 段の数と使わない答えは, 落とさない
+    ときと同じになる
+    """
+    problem = formed_problem(
+        ["answers", "behavior", "model", "finding", "scene",
+         "representation"], None,
+        ["drawing", "value", "located", "distribution", "series", "score",
+         "plan", "dense", "text"],
+        ["prior", "reward", "formula", "labels"]
+    )
+    support = form_support(problem)
+    monkeypatch.setattr("ml_quest.support.MOST_PLANS", 10 ** 9)
+    whole = form_support(problem)
+    assert len(support["stages"]) == len(whole["stages"])
+    assert support["values"] == whole["values"]
+
+
+@pytest.mark.parametrize("materials, status", [
+    ([1], "missing"), ([None, {}], "missing"), ([1, "table"], "ready"),
+])
+def test_broken_materials_do_not_stop(materials: list, status: str) -> None:
+    """
+    手で書いたファイルの, 文字でない材料でも止まらず, 雛形が無いとは言い
+    切らない
+    """
+    support = form_support(formed_problem(["answers"], materials, ["class"],
+                                          ["labels"]))
+    assert support["status"] == status
+    if status == "missing":
+        assert support["text"] == ("材料の答えを読めないので、使える雛形が"
+                                   "あるかを判定できません。")
+        assert support["next"][0] == "材料を選び直してください。"
+
+
+def test_notes_tell_the_limits_of_a_ready_template() -> None:
+    """
+    合う雛形があるときは, 出せないもの, 読めない材料, 選ぶ出力の形を, 必ず
+    知らせる注意として返す. 合う雛形が無ければ空
+    """
+    cases = [
+        ((["answers"], ["image"], ["located"], ["labels"]),
+         ["出せるのは 1 件ごとに決まった数の座標だけで、"]),
+        ((["behavior"], ["environment"], ["motion"], ["reward"]),
+         ["観測に使えるのは数値の並びだけで、"]),
+        ((["answers"], ["table"], ["value", "distribution"], ["labels"]),
+         ["「出力の形は何ですか」では、「分布」を選んでください。"]),
+        ((["answers"], ["table"], ["class"], ["labels"]), []),
+        ((["answers"], ["image"], ["class", "located"], ["labels"]), []),
+    ]
+    for answers, heads in cases:
+        problem = formed_problem(*answers)
+        support = form_support(problem)
+        assert_sound(support, problem)
+        assert (support["status"] == "ready") == (len(answers[2]) == 1
+                                                  or bool(heads))
+        assert len(support["notes"]) == len(heads), answers
+        for note, head in zip(support["notes"], heads):
+            assert note.startswith(head), note
+
+
+# 前の段の出力を使わない, 2 つ目の段の答え (材料, 出すものの形と, 残りの
+# 答え)
+SECOND_STAGES = {
+    "図形の写真の仕分け (自前の学習)": ("image", "dense", {
+        "unit": "pair", "output": "region", "target.source": "files",
+        "method": "scratch", "target.kind": "mask", "what": "傷の領域",
+        "baseline": "今のやり方", "evaluation.metric": "iou",
+    }),
+    "解約の引き止め": ("table", "value", {
+        "unit": "row", "output": "value", "target.source": "column",
+        "method": "scratch", "target.kind": "column", "what": "月の料金",
+        "baseline": "平均", "task": "regression",
+        "target.column": "monthly_fee",
+        "information.columns": ["plan", "months", "monthly_fee", "churned"],
+        "information.known": ["plan", "months"], "evaluation.metric": "mae",
+    }),
+}
+
+
+@pytest.mark.parametrize("name", SECOND_STAGES)
+@pytest.mark.parametrize("kind", ["build", "learn", "decide"])
+def test_split_problem_exports_each_stage(
+    name: str, kind: str, tmp_path: Path
+) -> None:
+    """
+    返した分け方のとおりに段を足して選ぶと, 段ごとに書き出せると答え,
+    残りの必須の問いに答え終えて, 学習のコードを書き出せる. 何かを決める
+    課題の表の段だけは, 前の段の出力をつなぐまで error が残る
+    """
+    material, shape, others = SECOND_STAGES[name]
+    problem = answer(example_problem(name), "issue.kind", kind)
+    for axis, values in zip(AXES, (["answers"], [material], ["class", shape],
+                                   ["labels"])):
+        problem = answer(problem, f"{PART}.{axis}", values)
+    stages = form_support(problem)["stages"]
+    assert [stage["shapes"] for stage in stages] == [["class"], [shape]]
+
+    # 画面と同じに, 段を足して段ごとに形を選ぶ
+    problem = add_part(problem, "2 つ目")
+    problem = answer(problem, "ml.parts.0.id", "1 つ目")
+    for index, stage in enumerate(stages):
+        for axis, values in zip(AXES, (["answers"], [material],
+                                       stage["shapes"], ["labels"])):
+            problem = answer(problem, f"ml.parts.{index}.{axis}", values)
+        assert form_support(part_problem(problem, index))["status"] == "ready"
+    for key, value in {"role": stages[1]["role"], **others}.items():
+        problem = answer(problem, f"ml.parts.1.{key}", value)
+    problem = answer(problem, "action.part", "2 つ目")
+    if kind == "decide":
+        problem = answer(problem, "action.decision", {"type": "none"})
+
+    # 決める課題の表の段だけ, つなぎが必須
+    link = "ml.parts.1.from"
+    required = [link] if (kind, material) == ("decide", "table") else []
+    assert [item["id"] for item in questions(problem) if item["applies"]
+            and item["required"] and not item["answered"]] == required
+    assert [item["id"] for item in check(problem)
+            if item["level"] == "error"] == required
+    if required:
+        problem = answer(problem, link, [
+            {"part": "1 つ目", "output": "churned", "column": "churned"}
+        ])
+        assert not [item for item in check(problem)
+                    if item["level"] == "error"]
+
+    # 並べた段は, つながないことを 1 文で伝えるだけ
+    texts = [item["message"] for item in check(problem)
+             if "段の出力を使わないものとして扱います" in item["message"]]
+    assert len(texts) == (kind != "decide")
+    if kind != "decide":
+        assert not [item for item in check(problem)
+                    if "受け取っていません" in item["message"]
+                    or "つないでいません" in item["message"]]
+
+    # 段ごとの受け渡しの値と, 学習のコード
+    assert describe(problem)
+    for index, part in enumerate(("1 つ目", "2 つ目")):
+        given = handoff(problem, part=part)
+        assert given["part"]["output"] == get_value(
+            problem, f"ml.parts.{index}.output"
+        )
+        assert bool(given["chain"]["inputs"]) == (
+            index == 1 and bool(required)
+        )
+        written = make_project(problem, tmp_path / part, part=part)
+        assert "train.py" in [Path(file).name for file in written]
 
 
 def test_one_output_can_answer_two_shapes() -> None:
@@ -726,11 +1348,12 @@ def test_chosen_role_keeps_better_template() -> None:
 
 def test_environment_goes_with_observations() -> None:
     """
-    環境と一緒に使う表を, どちらか 1 つだけなら使えるとは言わない
+    環境と一緒に使う表を, どちらか 1 つだけなら使えるとは言わない (出力
+    どうしを整合させる条件があるので, 段に分けない課題)
     """
     problem = formed_problem(["behavior", "finding"],
                              ["table", "environment"], ["value", "score"],
-                             ["reward", "experiment"])
+                             ["reward", "experiment"], traits=["mixed"])
     support = form_support(problem)
     assert_sound(support, problem)
     assert "(行動の効果の見積もり、強化学習)" in support["text"]
@@ -857,6 +1480,20 @@ def test_summary_tells_what_is_lacking() -> None:
     assert not [line for line in untrained if "雛形" in line]
     plain = shaped_problem("answers", "table", "class", "labels")
     assert not [line for line in describe(plain) if "雛形" in line]
+
+    # 近い雛形があるときは, 合う雛形が無いことを 2 行とも言わない
+    near = describe(answer(answer(plain, f"{PART}.clues",
+                                  ["labels", "formula"]), ROLE, OWN))
+    assert "学習のコード: 答えの全てに合う雛形が無いので、自分で用意する。"\
+        in near
+    assert any(line.startswith("雛形の状況: 「予測する」の雛形")
+               for line in near)
+
+    # 段に分ければ学べるときは, 分け方も残す
+    split = answer(answer(plain, f"{PART}.shapes", ["class", "value"]),
+                   ROLE, OWN)
+    assert any(line.startswith("雛形の状況: ") and "段に分ければ" in line
+               for line in describe(split))
 
     # 合う雛形があるのに使わないと決めたとき
     chosen = answer(plain, ROLE, OWN)

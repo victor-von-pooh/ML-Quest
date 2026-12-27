@@ -24,8 +24,8 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     PART_LINKS, PART_SECTIONS, chained_key, is_chained, is_final,
-    link_choices, links_columns, links_of, local_key, merge_part, part_key,
-    part_name, part_problem, parts_of, passes_any
+    link_choices, links_columns, links_of, local_key, merge_part, must_join,
+    part_key, part_name, part_problem, parts_of, passes_any
 )
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
@@ -1943,10 +1943,12 @@ def link_items(problem: dict, index: int) -> list[dict]:
     ----------
     items: list[dict]
         前の段の出力の列とのつなぎと, ほかの段から受け取るもの (parts は
-        選べる段の名前) の問い. つなぎは, 列だけを渡せる問題では必須
+        選べる段の名前) の問い. つなぎは, 列だけを渡せる問題で, 前の段の
+        出力を必ず使う課題 (must_join) なら必須
     """
     # 何でも渡せる問題では, 何も受け取らずに渡すだけの段もあるので任意に
-    # し, 2 段目からは流れで聞く (列をつないだ段には聞かない)
+    # し, 2 段目からは流れで聞く (列をつないだ段には聞かない). 段を並べて
+    # よい課題のつなぎも, 任意にして流れで聞く
     items = []
     free = passes_any(problem)
     joined = False
@@ -1957,8 +1959,8 @@ def link_items(problem: dict, index: int) -> list[dict]:
         if free and isinstance(links["value"], list):
             links["value"] = links_of(problem, index, "from") or None
             links["answered"] = bool(links["value"])
-        links["required"] = not free
-        links["ask"] = free
+        links["required"] = must_join(problem) and not free
+        links["ask"] = not links["required"]
         items.append(links)
         joined = links["answered"]
     if free:

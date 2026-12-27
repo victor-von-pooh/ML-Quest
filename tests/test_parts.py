@@ -569,6 +569,92 @@ def test_chain_findings() -> None:
     assert found[0]["message"].startswith("「天気」の段: ")
 
 
+def test_parallel_stages_need_no_link() -> None:
+    """
+    作る課題と知る課題では, 前の段の出力を使わない段を並べられる. 何かを
+    決める課題と, 種類を答えていない課題では, つなぐまで error
+    """
+    key = "ml.parts.1.from"
+    linked = umbrella_problem()
+    for kind in ("build", "learn", "decide", None):
+        whole = answer(linked, "issue.kind", kind)
+        problem = answer(whole, key, None)
+        item = {item["id"]: item for item in questions(problem)}[key]
+        parallel = kind in ("build", "learn")
+
+        # 問いは今までどおり出し, 任意なら流れで聞く
+        assert item["applies"] and not item["answered"]
+        assert item["required"] == (not parallel)
+        assert item["ask"] == parallel
+        assert ("答えなくてかまいません" in item["help"]) == parallel
+        assert errors_of(problem) == ([] if parallel else [key])
+
+        # つながない段は, 何期先までをまとめて当てる段の後ろにも置ける
+        ranged = answer(problem, "ml.parts.0.horizon_mode", "range")
+        assert ("ml.parts.0.horizon_mode" in errors_of(ranged)) == (
+            not parallel
+        )
+
+        # つなげば, どの種類でも今までと同じ確認
+        joined = answer(whole, "ml.parts.0.horizon_mode", "range")
+        assert "ml.parts.0.horizon_mode" in errors_of(joined)
+        assert not [item for item in check(whole)
+                    if "使わないものとして" in item["message"]]
+
+
+@pytest.mark.parametrize("kind", ["build", "learn"])
+def test_forgotten_link_is_warned(kind: str) -> None:
+    """
+    前の段が予測する列を予測の時点で分かる列に選んだのに, つないでいない
+    段には, 列の名前を入れて warning を出す. 選んでいなければ info だけ
+    """
+    key = "ml.parts.1.information.known"
+    problem = answer(answer(umbrella_problem(), "issue.kind", kind),
+                     "ml.parts.1.from", None)
+    problem = answer(problem, "ml.parts.1.information.unknown", None)
+    predicted = part_outputs(problem, 0)
+    forgot = answer(problem, key, ["日付", *predicted])
+    found = {item["id"]: item for item in check(forgot)
+             if item["id"] in (key, "ml.parts.1.from")}
+    assert list(found) == [key] and found[key]["level"] == "warning"
+    for name in (*predicted, "「天気」の段", "前の段とつないでいません"):
+        assert name in found[key]["message"]
+
+    # 前の段が予測しない列だけなら, 並べた段として扱うことだけを伝える
+    apart = answer(answer(problem, key, ["日付"]),
+                   "ml.parts.1.information.unknown", [*predicted, "雲量"])
+    found = {item["id"]: item for item in check(apart)
+             if item["id"] in (key, "ml.parts.1.from")}
+    assert list(found) == ["ml.parts.1.from"]
+    assert found["ml.parts.1.from"]["level"] == "info"
+    assert found["ml.parts.1.from"]["message"].startswith(
+        "「傘」の段は、ほかの段の出力を使わないものとして扱います。"
+    )
+
+
+@pytest.mark.parametrize("kind", ["build", "decide"])
+def test_unused_middle_stage_is_told(kind: str) -> None:
+    """
+    3 段目が 1 段目だけを使い, 2 段目の出力をどの段も使わないときは, つなぎ
+    忘れに気付けるように, 作る課題でも 1 つだけ伝える
+    """
+    # 1 段目と同じ列を予測する段を, 間に入れる
+    problem = answer(umbrella_problem(), "issue.kind", kind)
+    middle = copy.deepcopy(problem["ml"]["parts"][0])
+    problem["ml"]["parts"].insert(1, {**middle, "id": "別の天気"})
+    problem = upgrade_problem(problem)
+    texts = [item["message"] for item in check(problem)
+             if item["id"] == "ml.parts.1.id"]
+    told = ["「別の天気」の段の出力は、ほかのどの段も使いません。成果物として"
+            "残すなら、そのままで構いません。"]
+    assert texts == (told if kind == "build" else [])
+
+    # どの段もつながない問題では, 並べた段の 1 つずつには伝えない
+    apart = answer(problem, "ml.parts.2.from", None)
+    assert not [item for item in check(apart)
+                if "ほかのどの段も使いません" in item["message"]]
+
+
 def test_linked_columns_are_known() -> None:
     """
     つないだ列を, 分かる列に選ばなくてもその段の分かる列として扱い,

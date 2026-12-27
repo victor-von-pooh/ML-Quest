@@ -14,8 +14,9 @@ from ml_quest.names import (
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,
-    is_own_part, is_undecided_part, linked_columns, links_columns, links_of,
-    part_key, part_name, part_outputs, part_problem, parts_of, passes_any
+    is_own_part, is_undecided_part, link_choices, linked_columns,
+    links_columns, links_of, must_join, part_key, part_name, part_outputs,
+    part_problem, parts_of, passes_any
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
@@ -34,7 +35,8 @@ from ml_quest.questions import (
     DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, ISSUE_KINDS,
     KINDS_WITHOUT_DECISION, METHODS, METRICS,
-    NOT_COUNTED, OUTPUTS, PART, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
+    NOT_COUNTED, OUTPUTS, PART, PART_LINKS_QUESTION, PART_USES_QUESTION,
+    PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
     TERMS_PARTICLES, TEXT_COLUMN, TOLERANCE, UNITS, UPLIFT_ASSIGNED,
     UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
@@ -4055,6 +4057,20 @@ def chained_check(problem: dict) -> list[dict]:
                     item["level"], chained_key(problem, index, key),
                     f"「{name}」の段: {item['message']}"
                 ))
+            elif key == "action.decision" and index < count - 1 and (
+                item["level"] == "error"
+            ):
+                # 途中の段は損得と制約を持たないので, それが要る雛形は置けない.
+                # 決まりで自動に決める使い道の warning は, 途中の段でも書き
+                # 出せるので伝えない
+                found.append(finding(
+                    item["level"], f"ml.parts.{index}.role",
+                    f"「{name}」の段: この段の雛形は、最後の段にだけ置けます。"
+                    "学習に使う損得と制約の答えを、最後の段だけが持つためです。"
+                    "この段を消して最後に足し直すか、最後の段"
+                    f"「{part_name(problem, count - 1)}」でこの雛形を選んで"
+                    "ください。"
+                ))
             elif is_part_item(key) or key == PART:
                 message = item["message"].replace(
                     f"{PART}.", f"ml.parts.{index}."
@@ -4111,8 +4127,11 @@ def chain_findings(problem: dict) -> list[dict]:
     # 出力の列をつなぐ段では, 何期先の当て方を range にできない. 何でも渡せる
     # 問題で見るのは, 列をつないだ段だけ. ほかの段は列の名前が要らないので
     # 何でもよいが, 作ったものを使う段が無ければ伝える. 後ろに雛形をまだ
-    # 決めていない段があるうちは, 何でも渡せる問題になりうるので伝えない
+    # 決めていない段があるうちは, 何でも渡せる問題になりうるので伝えない.
+    # 段を並べてよい課題では, 作ったものをほかのどの段も使わない段があって
+    # よい (つないだ段もある問題では, つなぎ忘れに気付けるように伝える)
     free = passes_any(problem)
+    joined = must_join(problem)
     linked, taken = [
         {str(link.get("part")).strip() for index in range(count)
          for link in links_of(problem, index, key)} for key in PART_LINKS
@@ -4120,8 +4139,18 @@ def chain_findings(problem: dict) -> list[dict]:
     for index in range(count - 1):
         projected = part_problem(problem, index)
         own = is_own_part(problem, index)
+        settled = not any(is_undecided_part(problem, later)
+                          for later in range(index + 1, count))
+        if not joined and settled and linked | taken and (
+            names[index] not in linked | taken
+        ):
+            found.append(finding(
+                "info", f"ml.parts.{index}.id",
+                f"「{names[index]}」の段の出力は、ほかのどの段も使いません。"
+                "成果物として残すなら、そのままで構いません。"
+            ))
         if own or (free and names[index] not in linked):
-            if names[index] not in linked | taken:
+            if joined and names[index] not in linked | taken:
                 found.append(finding(
                     "warning", f"ml.parts.{index + 1}.uses",
                     f"「{names[index]}」の段で作ったものを、ほかのどの段も"
@@ -4130,10 +4159,7 @@ def chain_findings(problem: dict) -> list[dict]:
                     "ください。"
                 ))
             continue
-        if names[index] not in linked and any(
-            is_undecided_part(problem, later)
-            for later in range(index + 1, count)
-        ):
+        if names[index] not in linked and not (joined and settled):
             continue
         if is_column_part(projected) and active_value(
             projected, f"{PART}.horizon_mode"
@@ -4171,7 +4197,7 @@ def chain_findings(problem: dict) -> list[dict]:
         unused = [output for output in part_outputs(problem, index)
                   if (names[index], output) not in used]
         if unused and names[index] not in taken and (
-            not free or names[index] in linked
+            names[index] in linked or (joined and not free)
         ):
             found.append(finding(
                 "warning", f"ml.parts.{index}.target",
@@ -4251,10 +4277,13 @@ def link_findings(
     # つなぎが無い段は前の段と切れている. 段の間で何でも渡せる問題では,
     # 何も受け取らずに渡すだけの段 (教師や評価器を作る段) もあるので, 作った
     # ものを使う段が無いことだけを chain_findings が伝える. 雛形を決める前の
-    # 段も, つなげる列が無ければ問わない (links_columns)
+    # 段も, つなげる列が無ければ問わない (links_columns). 段を並べてよい課題
+    # では, つなぎが無い段を, 前の段の出力を使わない段とみなす
     key = f"ml.parts.{index}.from"
     name = names[index]
     links = links_of(problem, index, "from")
+    if not links and not must_join(problem):
+        return apart_findings(problem, index, name)
     if not links and (passes_any(problem)
                       or not links_columns(problem, index)):
         return []
@@ -4311,6 +4340,89 @@ def link_findings(
         "なることがあります。"
     ))
     found += mixed_time_findings(problem, index, names, links)
+    if not must_join(problem):
+        found += known_findings(problem, index, name,
+                                PART_LINKS_QUESTION["title"])
+
+    return found
+
+
+def apart_findings(problem: dict, index: int, name: str) -> list[dict]:
+    """
+    段を並べてよい課題で, 前の段の出力の列をつないでいない段を通知する関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上. 作る課題か知る課題)
+    index: int
+        段の番号 (1 以上. 前の段の出力の列をつないでいない段)
+    name: str
+        段の名前
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (前の段が予測する列を, 予測の時点で分かる列に選んでいれば
+        warning, ほかは info が 1 つ. 雛形をまだ決めていない段と, ほかの段
+        から何かを受け取る段と, 受け取るものを聞かない段は空)
+    """
+    if links_columns(problem, index):
+        key, title = "from", PART_LINKS_QUESTION["title"]
+    elif passes_any(problem):
+        key, title = "uses", PART_USES_QUESTION["title"]
+    else:
+        return []
+    if is_undecided_part(problem, index) or links_of(problem, index, "uses"):
+        return []
+
+    found = known_findings(problem, index, name, title) or [finding(
+        "info", f"ml.parts.{index}.{key}",
+        f"「{name}」の段は、ほかの段の出力を使わないものとして扱います。使う"
+        f"なら、「{title}」で選んでください。"
+    )]
+
+    return found
+
+
+def known_findings(
+    problem: dict, index: int, name: str, title: str
+) -> list[dict]:
+    """
+    前の段が予測する列を, つながずに予測の時点で分かる列に選んだ段を通知
+    する関数
+
+    学習では本当の値を読むのに, 使うときは前の段の予測しか無いことがある
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段が 2 つ以上. 作る課題か知る課題)
+    index: int
+        段の番号 (1 以上)
+    name: str
+        段の名前
+    title: str
+        前の段の出力を選ぶ問いの題
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (その列があれば warning が 1 つ)
+    """
+    known = active_value(part_problem(problem, index), "information.known")
+    known = known if isinstance(known, list) else []
+    linked = linked_columns(problem, index)
+    mixed = [f"{choice['output']} (「{choice['part']}」の段)"
+             for choice in link_choices(problem, index)
+             if choice["output"] in known and choice["output"] not in linked]
+    found = [finding(
+        "warning", f"ml.parts.{index}.information.known",
+        f"「{name}」の段: 前の段が予測する列 {'、'.join(mixed)} を、予測の時点"
+        "で分かる列に選んでいますが、前の段とつないでいません。前の段の予測を"
+        f"使うなら、「{title}」で選んでください。その列の本当の値が予測の時点"
+        "で分かるなら、そのままで構いません。"
+    )] if mixed else []
 
     return found
 

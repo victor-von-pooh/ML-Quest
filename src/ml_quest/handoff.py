@@ -41,7 +41,7 @@ from ml_quest.questions import (
     FALLBACKS, FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
 )
 from ml_quest.requirements import required_features
-from ml_quest.support import NO_TEMPLATE, form_support
+from ml_quest.support import NO_TEMPLATE, NOT_WHOLE, form_support
 
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
 NO_ML = "機械学習を使わない問題は後続の段階に渡すものがありません"
@@ -2672,14 +2672,13 @@ def own_texts(problem: dict) -> list[str]:
         texts = ["学習のコード: 学ばない課題なので、要らない"]
     elif status == "ready":
         texts = ["学習のコード: 雛形を使わずに、自分で用意する"]
-    elif status == "partial":
+    elif status in ("stages", "some_stages", "partial"):
         texts = ["学習のコード: 答えの全てに合う雛形が無いので、自分で用意する"]
     else:
         texts = ["学習のコード: 合う雛形が無いので、自分で用意する"]
-    if support is not None and status in ("partial", "missing"):
-        texts.append(
-            f"雛形の状況: {support['text'].removeprefix(NO_TEMPLATE)}"
-        )
+    if support is not None and status not in ("untrained", "ready"):
+        state = support["text"].removeprefix(NO_TEMPLATE)
+        texts.append(f"雛形の状況: {state.removeprefix(NOT_WHOLE)}")
 
     return texts
 

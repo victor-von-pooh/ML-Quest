@@ -2,6 +2,7 @@ import copy
 from typing import Any, Optional, Union
 
 from ml_quest.form import OWN
+from ml_quest.questions import KINDS_WITHOUT_DECISION
 
 # 段が 2 つ以上の問題で, 段の中に置く項目 (段が 1 つなら上に置く)
 PART_SECTIONS = ("data", "information", "project")
@@ -438,6 +439,29 @@ def passes_any(problem: Any) -> bool:
     )
 
     return passes
+
+
+def must_join(problem: Any) -> bool:
+    """
+    前の段の出力を, 後ろの段で必ず使う課題かを返す関数
+
+    Parameters
+    ----------
+    problem: Any
+        問題の設定
+
+    Returns
+    ----------
+    joined: bool
+        出力を使って何かを決める課題か, 課題の種類を答えていない問題か (段が
+        切れると, 決めることに届かない). 作る課題と知る課題では, 段ごとに
+        別の出力を並べて学んでよい
+    """
+    issue = problem.get("issue") if isinstance(problem, dict) else None
+    kind = issue.get("kind") if isinstance(issue, dict) else None
+    joined = kind not in KINDS_WITHOUT_DECISION
+
+    return joined
 
 
 def is_undecided_part(problem: Any, index: int) -> bool:
