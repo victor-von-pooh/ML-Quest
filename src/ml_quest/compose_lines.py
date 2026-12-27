@@ -14,7 +14,7 @@ from ml_quest.compose_numbers import (
     NAME, UNIT, is_formula, measured_fix, never_negative, number_of,
     split_unit, tidy, ungrouped
 )
-from ml_quest.formula_book import STEP
+from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, FormulaError, split_weight
 )
@@ -77,6 +77,9 @@ RAISED = str.maketrans({
     "⁰": "^0", "¹": "^1", "²": "^2", "³": "^3", "⁴": "^4", "⁵": "^5",
     "⁶": "^6", "⁷": "^7", "⁸": "^8", "⁹": "^9"
 })
+
+# 日本語の入力で打たれる引用符 (einsum の 1 つ目を囲む) から, 式の引用符
+QUOTES = str.maketrans(dict.fromkeys("‘’“”", "'"))
 
 # 範囲の行の書き方の例 (直す所を伝える文に添える)
 PLACE_EXAMPLE = "x: 0..1"
@@ -360,6 +363,7 @@ def plain_line(text: str) -> str:
     # x² の 2 が x2 にならないように, 上付きの数字を先に読み替え
     plain = unicodedata.normalize("NFKC", str(text).translate(RAISED))
     plain = plain.replace("、", ",").replace("−", "-").replace("→", "->")
+    plain = plain.translate(QUOTES)
     plain = plain.split("#")[0].strip().rstrip("。")
 
     return plain
@@ -567,7 +571,7 @@ def check_name(name: str, sign: str) -> None:
     LineError
         使えない名前の場合
     """
-    if name in (*CONSTANTS, STEP):
+    if name in (*CONSTANTS, STEP, PROGRESS):
         raise LineError(
             f"{name} は、いつでも使える名前として決まっています。別の名前に"
             "してください。", f"{name}_1"
@@ -909,9 +913,14 @@ def is_model(body: str) -> bool:
     Returns
     ----------
     called: bool
-        「モデル」で始まるか, 矢印があれば True
+        「モデル」で始まるか, 括弧の外に矢印があれば True (einsum の
+        'ij,jk->ik' の矢印は, 引用符の中)
     """
-    called = body.startswith("モデル") or "->" in body or "=>" in body
+    outside, before = re.sub(r"'[^']*'", "", body), ""
+    while outside != before:
+        before = outside
+        outside = re.sub(r"\([^()]*\)|\[[^\[\]]*\]", "", before)
+    called = body.startswith("モデル") or bool(re.search("[-=]>", outside))
 
     return called
 

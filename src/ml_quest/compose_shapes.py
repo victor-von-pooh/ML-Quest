@@ -11,7 +11,7 @@ from ml_quest.compose_lines import (
     PORT_KINDS, Reading, plain_line
 )
 from ml_quest.compose_names import size_text
-from ml_quest.formula_book import STEP, Book, Loop
+from ml_quest.formula_book import PROGRESS, STEP, Book, Loop
 from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula
 
 # 1 回に計算する件数の軸 (数は設定で決まるので, ここでは決めない)
@@ -31,7 +31,7 @@ SAME_SIZE = (
     "cosh", "tanh", "sigmoid", "relu", "softplus", "softmax", "log_softmax",
     "cdf", "sign", "round", "int", "clip", "where", "real", "imag", "conj",
     "angle", "complex", "polar", "cumsum", "sort", "argsort", "fft", "ifft",
-    "fft2", "ifft2", "inv", "expm", "cross", "stop", "noise"
+    "fft2", "ifft2", "inv", "expm", "cross", "stop", "noise", "uniform_noise"
 )
 
 # 全体か 1 つの軸をまとめる関数と, 1 つの数を返す関数
@@ -39,6 +39,14 @@ REDUCED = ("mean", "sum", "prod", "var", "std", "norm", "logsumexp", "count",
            "max", "min", "argmax", "argmin")
 SINGLE = ("chamfer", "mse", "mae", "huber", "ce", "bce", "kl", "gauss_kl",
           "nce")
+
+# 番号ごとにまとめる関数と, 方程式を解く関数
+GROUPED = ("sum_at", "min_at", "max_at")
+SOLVERS = ("solve", "lstsq")
+
+# 複素数になることのある書き方 (stft の周波数の数が, 実数の波と変わる)
+COMPLEX_CALLS = ("complex", "polar", "conj", "fft", "ifft", "fft2", "ifft2",
+                 "stft")
 
 
 class Shapes:
@@ -110,7 +118,7 @@ class Shapes:
         """
         reading = self.reading
         sizes: Sizes = None
-        if name == STEP or name in CONSTANTS:
+        if name in (*CONSTANTS, STEP, PROGRESS):
             sizes = []
         elif name in self.data:
             shape = self.data[name]
@@ -387,9 +395,10 @@ class Shapes:
             sizes = self.tree(given[0])
             sizes = [None, *sizes[1:]] if sizes else sizes
         elif name in REDUCED and len(given) == 1:
-            sizes = [] if dim is None else without_axis(
-                self.tree(given[0]), axis
-            )
+            sizes = folded_sizes(self.tree(given[0]), axis, dim is None, any(
+                item.arg == "keepdim" and item.value.value
+                for item in node.keywords
+            ))
         elif name in (*SAME_SIZE, "max", "min"):
             sizes = spread(*(self.tree(item) for item in given))
         elif name in SINGLE:
@@ -406,10 +415,86 @@ class Shapes:
             sizes = reshaped(sizes, counts) if name == "reshape" else (
                 None if sizes is None else [*sizes, *counts]
             )
+        elif name in GROUPED:
+            sizes = grouped_sizes(self.tree(given[0]), self.tree(given[1]),
+                                  self.slots(given[2]), axis or 0)
+        elif name == "einsum":
+            sizes = contracted_sizes(
+                given[0].value, [self.tree(item) for item in given[1:]]
+            )
+        elif name in SOLVERS:
+            sizes = solved_sizes(*(self.tree(item) for item in given[:2]))
+        elif name == "stft":
+            sizes = framed_sizes(self.tree(given[0]), *(
+                self.count(item) for item in given[1:]
+            ), self.is_real(given[0]))
+        elif name == "conv":
+            sizes = filtered_sizes(*(self.tree(item) for item in given), {
+                item.arg: self.count(item.value) for item in node.keywords
+            })
         elif name in ARRANGED and dim is None:
             sizes = ARRANGED[name](*(self.tree(item) for item in given))
 
         return sizes
+
+    def slots(self, node: ast.AST) -> Size:
+        """
+        番号ごとにまとめる関数の 3 つ目から, 番号の数を返す関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            数か, 長さを合わせる並びの構文木
+
+        Returns
+        ----------
+        size: Size
+            番号の数 (分からなければ None)
+        """
+        sizes = self.tree(node)
+        size = sizes[0] if sizes else self.count(node)
+
+        return size
+
+    def is_real(self, node: ast.AST) -> bool:
+        """
+        式の値が, 必ず実数だと言えるかを返す関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            式の構文木
+
+        Returns
+        ----------
+        real: bool
+            複素数になりうる値を使わなければ True (入れたデータの array と
+            target は, 複素数のことがある)
+        """
+        waiting, seen = [node], set()
+        while waiting:
+            item = waiting.pop()
+            if isinstance(item, ast.Constant) and isinstance(
+                item.value, complex
+            ) or isinstance(item, ast.Call) and item.func.id in COMPLEX_CALLS:
+                return False
+            if not isinstance(item, ast.Name) or item.id in seen:
+                waiting += ast.iter_child_nodes(item)
+                continue
+            seen.add(item.id)
+            owner = self.reading.outputs.get(item.id, item.id)
+            if item.id in ("array", "target") and item.id in self.data or (
+                followed(self.reading, owner).get("complex")
+            ):
+                return False
+            loop = self.book.owners.get(item.id)
+            waiting += [self.book.rows[item.id]] if (
+                item.id in self.book.rows
+            ) else [] if loop is None else [
+                *loop.starts.values(), *loop.nexts.values()
+            ]
+
+        return True
 
     def count(self, node: ast.AST, signed: bool = False) -> Optional[int]:
         """
@@ -465,6 +550,12 @@ class Shapes:
         source = node.value
         while isinstance(source, ast.Name) and source.id in self.book.rows:
             source = self.book.rows[source.id]
+        if isinstance(source, ast.Call) and source.func.id in PARTS:
+            place = self.count(index)
+            parts = PARTS[source.func.id](self.tree(source.args[0]))
+            sizes = parts[place] if place in range(len(parts)) else None
+
+            return sizes
         if isinstance(source, ast.Call):
             model = source.func.id
             names = list(followed(self.reading, model).get("outputs") or {})
@@ -718,6 +809,306 @@ def without_axis(sizes: Sizes, axis: Optional[int]) -> Sizes:
             if index != axis % len(sizes)]
 
     return left
+
+
+def folded_sizes(
+    sizes: Sizes, axis: Optional[int], whole: bool, kept: bool
+) -> Sizes:
+    """
+    全体か 1 つの軸をまとめた後の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        まとめる前の大きさ
+    axis: Optional[int]
+        まとめる軸 (分からなければ None)
+    whole: bool
+        軸を書かずに, 全体をまとめるか
+    kept: bool
+        まとめた軸を, 長さ 1 で残すか (keepdim=True)
+
+    Returns
+    ----------
+    folded: Sizes
+        まとめた後の大きさ (分からなければ None)
+    """
+    folded = [] if whole else without_axis(sizes, axis)
+    if kept and whole:
+        folded = None if sizes is None else [1] * len(sizes)
+    elif kept and folded is not None:
+        folded.insert(axis % len(sizes), 1)
+
+    return folded
+
+
+def grouped_sizes(value: Sizes, index: Sizes, count: Size, axis: int) -> Sizes:
+    """
+    番号が同じ値をまとめた後の大きさを返す関数
+
+    Parameters
+    ----------
+    value: Sizes
+        まとめる値の大きさ (1 つの数なら, 全ての番号に同じ数を使う)
+    index: Sizes
+        番号の大きさ
+    count: Size
+        番号の数
+    axis: int
+        番号が並ぶ, 値の軸
+
+    Returns
+    ----------
+    sizes: Sizes
+        番号の軸を, 番号の数に替えた大きさ (分からなければ None)
+    """
+    if value is None or not index:
+        return None
+    if not value:
+        value, axis = index, 0
+    if not -len(value) <= axis < len(value):
+        return None
+    axis %= len(value)
+    sizes = [*value[:axis], count, *value[axis + len(index):]]
+
+    return sizes
+
+
+def contracted_sizes(subscripts: str, given: list[Sizes]) -> Sizes:
+    """
+    einsum の値の大きさを返す関数
+
+    Parameters
+    ----------
+    subscripts: str
+        値ごとの軸の名前と, 残す軸の名前. 例: ij,jk->ik
+    given: list[Sizes]
+        渡した値の大きさ
+
+    Returns
+    ----------
+    sizes: Sizes
+        残す軸の大きさ (値の大きさが分からない軸は None)
+    """
+    terms, kept = subscripts.replace(" ", "").split("->")
+    known: dict[str, Size] = {}
+    for term, sizes in zip(terms.split(","), given):
+        for name, size in zip(term, sizes or []):
+            known[name] = known.get(name) or size
+    sizes = [known.get(name) for name in kept]
+
+    return sizes
+
+
+def is_listed(table: Sizes, target: Sizes) -> bool:
+    """
+    方程式の右の値が, 解く組 1 つ (並び) かを返す関数
+
+    Parameters
+    ----------
+    table: Sizes
+        左の行列の大きさ
+    target: Sizes
+        右の値の大きさ
+
+    Returns
+    ----------
+    listed: bool
+        並びなら True (組を列に並べた表なら False)
+    """
+    listed = len(target) < 2 or target == table[:-1]
+
+    return listed
+
+
+def solved_sizes(table: Sizes, target: Sizes) -> Sizes:
+    """
+    連立方程式か最小 2 乗法の解の大きさを返す関数
+
+    Parameters
+    ----------
+    table: Sizes
+        左の行列の大きさ
+    target: Sizes
+        右の値の大きさ
+
+    Returns
+    ----------
+    sizes: Sizes
+        解の大きさ (分からなければ None)
+    """
+    if target is None or table is None or len(table) < 2:
+        return None
+    # 分からない軸があると, 並びか表かを決められない
+    if len(target) == len(table) - 1 and len(target) > 1 and (
+        None in (*table, *target)
+    ):
+        return None
+    if is_listed(table, target):
+        return [*table[:-2], table[-1]]
+    front = spread(table[:-2], target[:-2])
+    sizes = None if front is None else [*front, table[-1], target[-1]]
+
+    return sizes
+
+
+def framed_sizes(sizes: Sizes, window: Size, step: Size, real: bool) -> Sizes:
+    """
+    短い区間ごとのフーリエ変換の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        波の大きさ
+    window: Size
+        1 つの区間の長さ
+    step: Size
+        ずらす数
+    real: bool
+        必ず実数の波か (複素数の波は, 負の周波数の分だけ増える)
+
+    Returns
+    ----------
+    framed: Sizes
+        最後の軸を, 周波数と時刻の数に替えた大きさ
+    """
+    if not sizes:
+        return None
+    bins = window // 2 + 1 if real and window else None
+
+    # 区間の中央を時刻に合わせるので, 両端に区間の半分ずつ足した長さで数える
+    known = isinstance(sizes[-1], int) and window and step
+    times = (sizes[-1] - window % 2) // step + 1 if known else None
+    framed = [*sizes[:-1], bins, times]
+
+    return framed
+
+
+def filtered_sizes(
+    sizes: Sizes, kernel: Sizes, options: Mapping[str, Size]
+) -> Sizes:
+    """
+    畳み込んだ値の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        値の大きさ
+    kernel: Sizes
+        フィルタか, チャンネルを混ぜる重みの大きさ
+    options: Mapping[str, Size]
+        動かす幅 (stride) と, 端に足す数 (pad)
+
+    Returns
+    ----------
+    filtered: Sizes
+        畳み込んだ後の大きさ (分からなければ None)
+    """
+    mixes = len(kernel or []) > 2
+    axes = len(kernel or []) - 2 * mixes
+    if not sizes or not axes or len(sizes) < axes + 2 * mixes:
+        return None
+    step, margin = options.get("stride", 1), options.get("pad", 0)
+    places = [
+        (size + 2 * margin - width) // step + 1
+        if isinstance(size, int) and isinstance(width, int)
+        and step and margin is not None else None
+        for size, width in zip(sizes[-axes:], kernel[-axes:])
+    ]
+    front = [sizes[0], kernel[0]] if mixes else sizes[:-axes]
+    filtered = [*front, *places]
+
+    return filtered
+
+
+def picked_sizes(sizes: Sizes, places: Sizes) -> Sizes:
+    """
+    格子の値を, 決めた場所で取り出した大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        格子の値の大きさ
+    places: Sizes
+        場所の大きさ (最後の軸が, 格子の軸の数)
+
+    Returns
+    ----------
+    picked: Sizes
+        格子の軸を, 場所の数に替えた大きさ (分からなければ None)
+    """
+    axes = places[-1] if places else None
+    if sizes is None or not isinstance(axes, int) or axes > len(sizes):
+        return None
+    front = sizes[:len(sizes) - axes]
+    picked = [*front, *places[len(front):-1]]
+
+    return picked
+
+
+def first_axis(sizes: Sizes, *others: Sizes) -> Sizes:
+    """
+    1 件ごとに 1 つの数を求める関数の, 値の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        大きさ
+    others: Sizes
+        正しい番号の大きさ (使わない)
+
+    Returns
+    ----------
+    rows: Sizes
+        先頭の軸だけの大きさ
+    """
+    rows = sizes[:1] if sizes else None
+
+    return rows
+
+
+def singular_sizes(sizes: Sizes) -> list[Sizes]:
+    """
+    特異値分解の, 3 つの値の大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        行列の大きさ
+
+    Returns
+    ----------
+    parts: list[Sizes]
+        左の特異ベクトル, 特異値, 右の特異ベクトルの大きさ
+    """
+    if sizes is None or len(sizes) < 2:
+        return [None] * 3
+    *front, rows, columns = sizes
+    count = min(rows, columns) if isinstance(rows, int) and isinstance(
+        columns, int
+    ) else None
+    parts = [[*front, rows, count], [*front, count], [*front, columns, count]]
+
+    return parts
+
+
+def eigen_sizes(sizes: Sizes) -> list[Sizes]:
+    """
+    対称な行列の, 固有値と固有ベクトルの大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        行列の大きさ
+
+    Returns
+    ----------
+    parts: list[Sizes]
+        固有値と, 固有ベクトルの大きさ
+    """
+    parts = [None if not sizes else sizes[:-1], sizes]
+
+    return parts
 
 
 def product_sizes(left: Sizes, right: Sizes) -> Sizes:
@@ -1057,7 +1448,12 @@ ARRANGED: dict[str, Callable[..., Sizes]] = {
     "transpose": turned, "trace": matrix_value, "det": matrix_value,
     "logdet": matrix_value, "dist": paired, "diff": next_gaps,
     "roll": shifted, "put": shifted, "cosine": row_values,
-    "pick": without_last
+    "pick": without_last, "resample": picked_sizes, "logp": first_axis
+}
+
+# 2 つ以上の値を返す関数から, 値ごとの大きさの決まり
+PARTS: dict[str, Callable[[Sizes], list[Sizes]]] = {
+    "svd": singular_sizes, "eigh": eigen_sizes
 }
 
 
@@ -1324,6 +1720,14 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
                 sizes[-1] in (*written, None)
             ):
                 continue
+            lined = columns_joined(tree)
+            if lined and (shapes.tree(lined) or [None])[-1] in written:
+                message = (
+                    f"モデル {name} に渡している {ast.unparse(tree)} は、件数"
+                    "が増える向きに値をつなぎます。"
+                    f"「{ast.unparse(lined)}」と書くと、1 件ごとに並びます。"
+                )
+                return message, ""
             right = {**ports, key: {**port, "shape": shape}}
             message = (
                 f"モデル {name} が受け取る大きさは {size_text(written)} と書い"
@@ -1333,6 +1737,30 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
             return message, model_example(reading, name, right)
 
     return "", ""
+
+
+def columns_joined(tree: ast.expr) -> Optional[ast.Call]:
+    """
+    向きを書かずに値をつないだ式を, 1 件ごとに並べる式に直す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        モデルに渡す値の式
+
+    Returns
+    ----------
+    lined: Optional[ast.Call]
+        dim=1 を足した式 (向きを書いた cat か, cat でなければ None)
+    """
+    lined = ast.Call(
+        func=tree.func, args=tree.args,
+        keywords=[ast.keyword(arg="dim", value=ast.Constant(value=1))]
+    ) if isinstance(tree, ast.Call) and tree.func.id == "cat" and (
+        not tree.keywords
+    ) else None
+
+    return lined
 
 
 def model_example(

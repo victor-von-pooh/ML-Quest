@@ -2,16 +2,21 @@
 # で止まる前に, その行で伝える. 大きさがはっきり分かる所だけを確かめる (件数や,
 # データを読むまで分からない大きさは, 学習のコードが始めに確かめる)
 import ast
+import copy
 import itertools
-from typing import Iterable, Optional
+import math
+from typing import Callable, Iterable, Optional
 
 from ml_quest.compose_lines import Fault
 from ml_quest.compose_shapes import (
-    OUTSIDE, REDUCED, ROWS, SAME_SIZE, Shapes, Sizes, followed, spread
+    GROUPED, OUTSIDE, REDUCED, ROWS, SAME_SIZE, SOLVERS, Shapes, Sizes,
+    PARTS, followed, is_listed, spread
 )
 from ml_quest.compose_names import size_text
 from ml_quest.formula_book import STEP, Book, Loop
-from ml_quest.formula_syntax import formula_names, parse_formula
+from ml_quest.formula_syntax import (
+    FUNCTIONS, formula_names, parse_formula
+)
 
 # 2 つの値の大きさが, 広げずにそろっている必要のある loss
 PAIRED = ("mse", "mae", "huber")
@@ -25,6 +30,12 @@ ALIGN_HINT = "大きさをそろえてください。"
 SINGLE_HINT = (
     "式の全体を、合計なら sum( )、平均なら mean( ) で囲んでください。"
 )
+
+# いくつかの値を返す関数の, よく使う値の番号と, 番号ごとの中身
+PART_TEXTS = {
+    "svd": (1, "特異値は [1]、左と右の特異ベクトルは [0] と [2] です。"),
+    "eigh": (0, "固有値は [0]、固有ベクトルは [1] です。")
+}
 
 
 def misfits(shapes: Shapes) -> list[Fault]:
@@ -179,7 +190,14 @@ def misfit(shapes: Shapes, tree: ast.AST, steps: Optional[int]) -> str:
     message: str
         直す所の文 (無いか, 大きさが分からなければ空)
     """
+    chosen = [node.value for node in ast.walk(tree)
+              if isinstance(node, ast.Subscript)]
     for node in reversed(list(ast.walk(tree))):
+        message = "" if node is tree or node in chosen else (
+            parts_message(shapes, node)
+        )
+        if message:
+            return message
         if isinstance(node, ast.BinOp):
             pair = [node.left, node.right]
             message = (
@@ -199,6 +217,36 @@ def misfit(shapes: Shapes, tree: ast.AST, steps: Optional[int]) -> str:
             return message
 
     return ""
+
+
+def parts_message(shapes: Shapes, node: ast.AST) -> str:
+    """
+    いくつかの値を返す関数を, 番号で選ばずに使っていることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        [ ] を付けていない, 式の部分
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (1 つの値なら空)
+    """
+    source = node
+    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
+        source = shapes.book.rows[source.id]
+    if not isinstance(source, ast.Call) or source.func.id not in PARTS:
+        return ""
+    (place, parts), text = PART_TEXTS[source.func.id], ast.unparse(node)
+    message = (
+        f"{text} は、いくつかの値の組です。{text}[{place}] のように、番号で選"
+        f"んでください。{parts}"
+    )
+
+    return message
 
 
 def value_text(node: ast.AST, sizes: Sizes) -> str:
@@ -250,11 +298,17 @@ def spread_message(
     for index in range(1, longest + 1):
         axes = {sizes[-index] for sizes in given if len(sizes) >= index}
         known = {axis for axis in axes if isinstance(axis, int)}
-        if len(known if strict else known - {1}) > 1:
+        wrong = len(known if strict else known - {1}) > 1
+
+        # 件数と数の組は, 件数しだいで計算できるので, 直し方が分かるときだけ
+        hint = kept_hint(shapes, nodes, given, strict) if (
+            wrong or ROWS in axes and known - {1}
+        ) else ""
+        if wrong or hint:
             message = (
                 " と ".join(value_text(node, sizes)
                          for node, sizes in zip(nodes, given))
-                + " は、大きさが違うので計算できません。" + ALIGN_HINT
+                + f" は、大きさが違うので計算できません。{hint or ALIGN_HINT}"
             )
             return message
 
@@ -274,6 +328,108 @@ def spread_message(
             return message
 
     return ""
+
+
+def kept_hint(
+    shapes: Shapes, nodes: list[ast.expr], given: list[list], strict: bool
+) -> str:
+    """
+    dim でまとめた値を, 軸を残してまとめると大きさがそろうときの, 書き方を返す
+    関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    nodes: list[ast.expr]
+        計算する値
+    given: list[list]
+        値の大きさ
+    strict: bool
+        1 つだけの軸も広げないか
+
+    Returns
+    ----------
+    hint: str
+        書き方の文 (2 つの値の計算でないか, それでもそろわなければ空)
+    """
+    if len(nodes) != 2:
+        return ""
+    for node, other in zip(nodes, reversed(given)):
+        keeper = AxisKeeper(shapes)
+        sizes = shapes.tree(keeper.visit(copy.deepcopy(node)))
+        if len(keeper.kept) == 1 and sizes and (
+            sizes == other if strict else all(
+                size == axis or 1 in (size, axis)
+                for size, axis in zip(reversed(sizes), reversed(other))
+            )
+        ):
+            (before, after), = keeper.kept.items()
+            hint = (f"{before} を「{after}」と書くと、まとめた軸が長さ 1 で残"
+                    "って、大きさがそろいます。")
+            return hint
+
+    return ""
+
+
+class AxisKeeper(ast.NodeTransformer):
+    def __init__(self, shapes: Shapes):
+        # 親クラスのコンストラクタを呼び出す
+        super().__init__()
+
+        # 名前ごとの大きさと, 直した呼び出しの前と後の文
+        self.shapes, self.kept = shapes, {}
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        """
+        途中の量の名前を, まとめた軸を残した式に替える関数
+
+        Parameters
+        ----------
+        node: ast.Name
+            名前
+
+        Returns
+        ----------
+        kept: ast.expr
+            軸を残した式 (直す所の無い名前は, そのまま)
+        """
+        row, count = self.shapes.book.rows.get(node.id), len(self.kept)
+        tree = self.visit(copy.deepcopy(row)) if row is not None else node
+        kept = tree if len(self.kept) > count else node
+
+        return kept
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        """
+        dim を書いてまとめた呼び出しに, keepdim=True を足す関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            呼び出しの構文木
+
+        Returns
+        ----------
+        node: ast.expr
+            keepdim=True を足した呼び出し (まとめる関数でなければ, そのまま)
+        """
+        before, options = ast.unparse(node), {
+            item.arg: item.value for item in node.keywords
+        }
+        node.args = [self.visit(item) for item in node.args]
+        if node.func.id in REDUCED and "dim" in options and (
+            "keepdim" in FUNCTIONS[node.func.id]["options"]
+        ) and not getattr(options.get("keepdim"), "value", False):
+            node.keywords = [
+                ast.keyword(arg="dim", value=options["dim"]),
+                ast.keyword(arg="keepdim", value=ast.Constant(value=True))
+            ]
+            self.kept[before.replace("**", "^")] = (
+                ast.unparse(node).replace("**", "^")
+            )
+
+        return node
 
 
 def columns_hint(pair: list[tuple[ast.expr, list]]) -> str:
@@ -516,7 +672,10 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
     message = ""
     dim = next((item.value for item in node.keywords if item.arg == "dim"),
                None)
-    if dim is not None and name in (*REDUCED, *SAME_SIZE, "diff", "roll"):
+    if name in ("max", "min") and node.keywords and len(node.args) > 1:
+        message = (f"{name} に値を 2 つ以上並べるときは、dim と keepdim を書け"
+                   "ません。")
+    elif dim is not None and name in (*REDUCED, *SAME_SIZE, "diff", "roll"):
         sizes, axis = shapes.tree(node.args[0]), shapes.count(dim, True)
         if sizes is not None and axis is not None and not (
             -len(sizes) <= axis < len(sizes)
@@ -533,8 +692,362 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
         message = spread_message(shapes, node.args, strict=True)
     elif name in (*SAME_SIZE, "max", "min") and len(node.args) > 1:
         message = spread_message(shapes, node.args)
+    elif name in CHECKS:
+        message = CHECKS[name](shapes, node)
 
     return message
+
+
+def differ(*sizes: object) -> bool:
+    """
+    はっきり分かる軸の大きさが, そろっていないかを返す関数
+
+    Parameters
+    ----------
+    sizes: object
+        比べる軸の大きさ (件数と, 分からない軸は比べない)
+
+    Returns
+    ----------
+    different: bool
+        違う数があれば True
+    """
+    different = len({size for size in sizes if isinstance(size, int)}) > 1
+
+    return different
+
+
+def place_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    最大か最小の番号を, どの軸で取るかを書いていないことを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        argmax か argmin の呼び出し (dim の無いもの)
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (軸が 1 つなら空)
+    """
+    name, value = node.func.id, node.args[0]
+    sizes = shapes.tree(value)
+    message = (
+        f"{value_text(value, sizes)} には軸が {len(sizes)} つあります。どの軸"
+        f"で番号を取るかを、{name}({ast.unparse(value).replace('**', '^')}, "
+        "dim=-1) のように書いてください。"
+    ) if sizes and len(sizes) > 1 else ""
+
+    return message
+
+
+def joined_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    つなぐ値か並べる値の, 大きさの食い違いを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        cat か stack の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っていれば空)
+    """
+    name = node.func.id
+    given = [shapes.tree(item) for item in node.args]
+    dim = next((item.value for item in node.keywords if item.arg == "dim"),
+               ast.Constant(value=0))
+    axis = shapes.count(dim, signed=True)
+    if None in given or axis is None:
+        return ""
+    texts = " と ".join(map(value_text, node.args, given))
+    count = len(given[0]) + (name == "stack")
+    if name == "cat" and [] in given or len({*map(len, given)}) > 1:
+        message = (f"{texts} は、軸の数をそろえてください。"
+                   f"{lined_hint(node, given)}")
+    elif not -count <= axis < count:
+        message = (f"dim={axis} に当たる軸がありません。{name} の dim に書ける"
+                   f"のは、{-count} から {count - 1} までです。")
+    else:
+        others = [place for place in range(len(given[0]))
+                  if name == "stack" or place != axis % count]
+        message = (
+            f"{texts} は、大きさが違うので {name} で"
+            f"{'並べ' if name == 'stack' else 'つなげ'}られません。"
+            f"{'' if name == 'stack' else 'つなぐ軸のほかの'}大きさをそろえて"
+            "ください。"
+        ) if any(differ(*(sizes[place] for sizes in given))
+                 for place in others) else ""
+
+    return message
+
+
+def lined_hint(node: ast.Call, given: list[list]) -> str:
+    """
+    1 つの数を並べる書き方を返す関数
+
+    Parameters
+    ----------
+    node: ast.Call
+        cat か stack の呼び出し
+    given: list[list]
+        渡した値の大きさ
+
+    Returns
+    ----------
+    hint: str
+        書き方の文 (1 つの数が無いか, 表に足すものなら空)
+    """
+    texts = [ast.unparse(item).replace("**", "^") for item in node.args]
+    if [] not in given or max(map(len, given)) > 1:
+        return ""
+
+    # 並びに足すときは, 1 個の並びに直す
+    mixed = any(given)
+    called = "cat" if mixed else "stack"
+    listed = ", ".join(
+        f"reshape({text}, 1)" if mixed and not sizes else text
+        for text, sizes in zip(texts, given)
+    )
+    hint = f"「{called}({listed})」と書くと、1 つの並びになります。"
+
+    return hint
+
+
+def reshape_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    変えた後の形が, 値の数と合わないことを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        reshape の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 数が決まらなければ空)
+    """
+    value, *counts = node.args
+    sizes = shapes.tree(value)
+    counts = [shapes.count(item, signed=True) for item in counts]
+    if counts.count(-1) > 1:
+        return "reshape の -1 は、1 か所だけに書いてください。"
+    if sizes is None or not all(
+        isinstance(size, int) for size in (*sizes, *counts)
+    ):
+        return ""
+    total = math.prod(sizes)
+    fixed = math.prod(count for count in counts if count != -1)
+    fits = not total % max(fixed, 1) if -1 in counts else fixed == total
+    message = "" if fits else (
+        f"reshape の大きさ ({size_text(counts)}) が、"
+        f"{value_text(value, sizes)} の値の数 {total} と合いません。掛けて "
+        f"{total} になる大きさか、1 か所に -1 を書いてください。"
+    )
+
+    return message
+
+
+def grouped_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    番号と, まとめる値の数が合わないことを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        sum_at, min_at, max_at の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っていれば空)
+    """
+    name = node.func.id
+    value, index = (shapes.tree(item) for item in node.args[:2])
+    dim = next((item.value for item in node.keywords if item.arg == "dim"),
+               None)
+    axis = 0 if dim is None else shapes.count(dim, signed=True)
+    if index == []:
+        return f"{name} の 2 つ目には、番号の並びを書いてください。"
+    if not value or index is None or axis is None:
+        return ""
+    if not -len(value) <= axis < len(value):
+        message = (f"dim={axis} に当たる軸が、"
+                   f"{value_text(node.args[0], value)} にありません。")
+        return message
+    part = value[axis % len(value):][:len(index)]
+    message = "" if len(part) == len(index) and not any(
+        map(differ, part, index)
+    ) else (
+        f"{value_text(node.args[0], value)} と、番号の並び "
+        f"{value_text(node.args[1], index)} の数が合いません。"
+        f"{'先頭' if dim is None else f'dim={axis} '}の軸に、番号と同じ数だけ"
+        "値を並べてください。" + (
+            "番号の軸が先頭でなければ、dim= で指定してください。"
+            if dim is None and len(value) > len(index) else ""
+        )
+    )
+
+    return message
+
+
+def contracted_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    einsum に書いた軸の名前と, 渡した値の大きさの食い違いを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        einsum の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っていれば空)
+    """
+    terms = node.args[0].value.replace(" ", "").split("->")[0].split(",")
+    known: dict[str, list] = {}
+    for term, item in zip(terms, node.args[1:]):
+        sizes = shapes.tree(item)
+        if sizes is None:
+            continue
+        if len(term) != len(sizes):
+            message = (
+                f"einsum の {term} は軸が {len(term)} つの書き方ですが、渡した"
+                f" {value_text(item, sizes)} の軸は {len(sizes)} つです。"
+            )
+            return message
+        for name, size in zip(term, sizes):
+            known.setdefault(name, []).append(size)
+    wrong = next((name for name, sizes in known.items() if differ(*sizes)),
+                 None)
+    message = "" if wrong is None else (
+        f"einsum の軸 {wrong} の大きさが、値によって違います ("
+        + " と ".join(str(size) for size in dict.fromkeys(known[wrong])
+                      if isinstance(size, int)) + ")。"
+    )
+
+    return message
+
+
+def solved_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    方程式の左の行列と右の値の, 大きさの食い違いを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        solve か lstsq の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っていれば空)
+    """
+    name = node.func.id
+    table, target = (shapes.tree(item) for item in node.args[:2])
+    if table is None:
+        return ""
+    left = value_text(node.args[0], table)
+    if len(table) < 2:
+        message = (f"{name} の 1 つ目には、行と列のある表を渡してください "
+                   f"({left})。")
+        return message
+    if name == "solve" and differ(*table[-2:]):
+        message = (
+            "solve の 1 つ目には、行と列の数が同じ表を渡してください "
+            f"({left})。違うときは、lstsq で、差が最小になる解を求められます。"
+        )
+        return message
+    if not target:
+        return ""
+    listed, right = is_listed(table, target), ast.unparse(node.args[1])
+    rows = target[-1] if listed else target[-2]
+    if differ(rows, table[-2]):
+        turned = solved_text(node, f"transpose({right})", "transpose({})")
+        advice = "" if len(target) < 2 or target[-1] != table[-2] else (
+            f"{right} の行ごとに解くなら、「{turned}」と書いてください。"
+        )
+        message = (f"{left} と {value_text(node.args[1], target)} は、行の数が"
+                   f"違うので、{name} で解けません。{advice}")
+        return message
+
+    # 行列の枚数は, 同じか, どちらかが 1 枚
+    fits = not any(differ(*pair) and 1 not in pair for pair in zip(
+        reversed(table[:-2]), reversed(target[:-2])
+    ))
+    if not listed and not fits:
+        message = (f"{left} と {value_text(node.args[1], target)} は、行列の枚"
+                   f"数が違うので、{name} で解けません。")
+        return message
+
+    # 行列ごとの並びとも, どの行列にも使う表とも読める形は, ML-Found が断る
+    shape = ", ".join(map(str, target[1:]))
+    axes = ", ".join(":" * len(target))
+    single = solved_text(node, f"reshape({right}, -1, {shape}, 1)")
+    whole = solved_text(node, f"reshape({right}, 1, {target[0]}, {shape})")
+    message = (
+        f"{value_text(node.args[1], target)} は、行列ごとに 1 つずつの並びと"
+        f"も、どの行列にも使う {rows} 行の表とも読めます。1 つずつの並びなら「"
+        f"{single}[{axes}, 0]」、どの行列にも使う表なら「{whole}」と書いてくだ"
+        "さい。"
+    ) if listed and fits and target[-2:-1] == [rows] != [1] and all(
+        isinstance(size, int) for size in target
+    ) else ""
+
+    return message
+
+
+def solved_text(node: ast.Call, right: str, form: str = "{}") -> str:
+    """
+    右の値を書き換えた, 方程式を解く式を返す関数
+
+    Parameters
+    ----------
+    node: ast.Call
+        solve か lstsq の呼び出し
+    right: str
+        右の値の新しい書き方
+    form: str = "{}"
+        解いた値を囲む書き方
+
+    Returns
+    ----------
+    text: str
+        書き換えた式
+    """
+    given = [ast.unparse(item) for item in node.args]
+    given[1] = right
+    text = form.format(f"{node.func.id}({', '.join(given)})")
+    text = text.replace("**", "^")
+
+    return text
+
+
+# 関数から, 渡した値の大きさの確かめ方
+CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
+    "argmax": place_message, "argmin": place_message, "cat": joined_message,
+    "stack": joined_message, "reshape": reshape_message,
+    "einsum": contracted_message,
+    **dict.fromkeys(GROUPED, grouped_message),
+    **dict.fromkeys(SOLVERS, solved_message)
+}
 
 
 def whole_message(shapes: Shapes, tree: ast.expr) -> str:

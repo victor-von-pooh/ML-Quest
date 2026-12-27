@@ -5,10 +5,19 @@ from collections import Counter
 import re
 from typing import Iterable, Optional
 
+from ml_quest.formula_book import PROGRESS
+
 # まだ書けない課題で, 形だけを残す道
 OWN_WAY = (
     "この部分が要る課題なら、「合う雛形は無い」を選ぶと、書いた形をそのまま残"
     "せます。"
+)
+
+# 学習の進み具合で変わる値の書き方
+PROGRESS_WAY = (
+    f"学習の進み具合は、{PROGRESS} (学習の間に 0 から 1 に進む) と書きます。"
+    f"例: 「β = min(1, {PROGRESS} / 0.3)」は、始めの 3 割で 0 から 1 に増え、"
+    "その後は 1 のままです。"
 )
 
 # 「式で使うもの」の行に出てくる語と, その行に書けることの案内. 上から順に探
@@ -29,9 +38,12 @@ KINDS: tuple[tuple[str, str], ...] = (
      "ん。動きを式で書けるなら、「pos: 100 回, 始め x0, 次 pos + dt * vel」の"
      f"ように、繰り返しで書けます。{OWN_WAY}"),
     (r"\bG[NC]N\b|(?<!\w)(?:グラフ|隣接行列|辺)(?!\w)",
-     "点と線のつながり (グラフ) を受け取るモデルは、まだ式で書けません。つなが"
-     "りを行列 A で持っているなら、f(A @ x) のように、掛けた値をモデルに渡せま"
-     f"す。{OWN_WAY}"),
+     "点と線のつながり (グラフ) は、辺ごとの頂点の番号で書きます。辺の元の頂点"
+     "を「元: 0, 0, 1」、先の頂点を「先: 1, 2, 2」のように書くと、各頂点に届く"
+     "値の合計は sum_at(h[元], 先, h) です (h は頂点ごとの値)。これを普通のモ"
+     "デルに渡します。大きさの違うグラフを何枚も学ぶ課題は、まだ式で書けませ"
+     "ん。"
+     f"{OWN_WAY}"),
     (r"[Tt]ransformer|U-?[Nn]et|\bCNN\b|\bRNN\b|LSTM|\bGRU\b|[Rr]es[Nn]et|"
      r"\bViT\b|\bMLP\b|注意機構|畳み込み",
      "モデルの種類は、ここでは選べません。受け取るものと出すものだけを「u: モデ"
@@ -49,8 +61,7 @@ KINDS: tuple[tuple[str, str], ...] = (
      "整数を求める課題は、まだ式で書けません。途中の値でもよいなら、「n: 求める "
      f"5, 0..10」のように範囲で書けます。{OWN_WAY}"),
     (r"\b[Ee]pochs?\b|エポック|少しずつ|徐々に|だんだん|学習の進み",
-     "学習の進み具合で変わる値は、まだ式で書けません。決まった数で書いてくださ"
-     "い。"),
+     PROGRESS_WAY),
     (r"~\s*(?:N|Normal|正規分布|U|Uniform|一様分布)\b",
      "乱数は、「=」の後に関数で書きます。例: 「z = mu + noise(mu)」(mu と同じ形"
      "の標準正規分布)、「z = uniform(256, 2)」(0 から 1 を 256 件 2 列)。"),
@@ -61,6 +72,8 @@ KINDS: tuple[tuple[str, str], ...] = (
 
 # 式の中の記号と語から, この画面での書き方
 SYMBOLS: tuple[tuple[str, str], ...] = (
+    (r"\beinsum\(\s*[A-Za-z, ]+->",
+     "einsum の軸の名前は、einsum('ij,jk->ik', a, b) のように ' で囲みます。"),
     (r"\bs\.?t\.|subject to",
      "小さくするものと守る条件は、行を分けて書きます。例: 「力: sum(p^2)」と「"
      "下限: p >= 1」。"),
@@ -88,14 +101,25 @@ SYMBOLS: tuple[tuple[str, str], ...] = (
     (r"もし|\bif\b|それ以外",
      "条件で選ぶときは where(条件, 成り立つ所, 他の所) と書きます。例: where(x "
      "> 0, x, 0)。"),
-    (r"['′]", "u を x で微分した値は d(u, x)、2 回微分した値は d(u, x, x) と書"
-              "きます。"),
+    (r"^(?!.*\beinsum\b).*['′]",
+     "u を x で微分した値は d(u, x)、2 回微分した値は d(u, x, x) と書きます。"),
     (r"\bd\(\s*\w+\s*\)\s*/\s*d\(",
      "u を x で微分した値は d(u, x)、2 回微分した値は d(u, x, x) と書きます。"),
     (r"\.T\b|(?:\^|\*\*)\s*(?:T\b|⊤)", "転置は transpose(A) と書きます。"),
     (r"・", "掛け算は * と書きます。"),
+    (r"\[[^\[\]]*\b(?:None|newaxis)\b",
+     "軸を足すには、reshape(x, -1, 1) のように、足した後の大きさを書きます。"),
+    (r"(?<!\w)(?:cat|stack|concat(?:enate)?)\(\s*(?:\[|\([^()]*,)",
+     "cat と stack に渡す値は、[ ] や ( ) で囲まずに、cat(a, b) のように並べま"
+     "す。"),
+    (r"(?<!\w)(?:reshape|zeros|normal|uniform)\((?:[^()\[\]]*,)?\s*"
+     r"[\[(]\s*-?\w+\s*,",
+     "大きさは、[ ] や ( ) で囲まずに、reshape(x, 2, 3) や zeros(2, 3) のよう"
+     "に並べます。"),
     (r"\b(?:np|numpy|torch|math)\.",
      "関数は、np. や torch. を付けずに sin(x) のように書きます。"),
+    (r"[\w\])]\.[^\W\d]\w*\(",
+     "関数は、値の後に付けずに、x.sum() なら sum(x) のように書きます。"),
     (r"(?<!\w)e\s*(?:\^|\*\*)", "e のべき乗は exp(x) と書きます。"),
     (r"\[\s*[ijkn]\s*\]|(?<=\w)_[ijkn]\b",
      "番号の i は要りません。p と書くと、並んだ値の全てに同じ計算をします。例: "
@@ -123,8 +147,7 @@ SYMBOLS: tuple[tuple[str, str], ...] = (
      "値を並べて渡すモデルは、受け取るものを 1 つずつ書きます。例: 「u: モデル "
      "x, y -> 1」と書き、u(x, y) と呼びます。"),
     (r"\b[Ee]pochs?\b",
-     "学習の進み具合で変わる値は、まだ式で書けません。決まった数で書いてくださ"
-     "い。"),
+     PROGRESS_WAY),
 )
 
 # この画面では使えない関数から, 同じ値になる書き方 (無ければ空)
@@ -141,16 +164,41 @@ FUNCTION_WAYS: dict[str, str] = {
     "rmse": "sqrt(mse(a, b))", "rms": "sqrt(mean(x^2))",
     "hypot": "sqrt(x^2 + y^2)", "cot": "1 / tan(x)", "d2": "d(u, x, x)",
     "cross_entropy": "ce(logits, 番号)",
+    "concat": "cat(a, b)", "concatenate": "cat(a, b)",
+    "conv1d": "conv(x, w)", "conv2d": "conv(x, w)",
+    "flatten": "reshape(x, -1)", "diagonal": "einsum('ii->i', A)",
+    "outer": "einsum('i,j->ij', a, b)", "cdist": "dist(a, b)",
+    "ones": "1 + zeros(3, 2)", "eigvalsh": "eigh(A)[0]",
+    "rand_like": "uniform_noise(x)", "randn_like": "noise(x)",
+    **dict.fromkeys(("segment_sum", "scatter_add", "scatter_sum",
+                     "index_add"), "sum_at(v, 番号, 番号の数)"),
+    **dict.fromkeys(("segment_mean", "scatter_mean", "mean_at"),
+                    "sum_at(v, 番号, 番号の数) / max(1, sum_at(0 * v + 1, 番"
+                    "号, 番号の数))"),
+    **dict.fromkeys(("segment_max", "scatter_max"),
+                    "max_at(v, 番号, 番号の数)"),
+    "erf": "2 * cdf(x * sqrt(2)) - 1", "gelu": "x * cdf(x)",
+    "elu": "max(x, exp(min(x, 0)) - 1)",
     **dict.fromkeys((
-        "arange", "argmax", "argmin", "argsort", "cat", "cdist", "ceil",
-        "concat", "concatenate", "conv", "conv1d", "conv2d", "convolve",
-        "cross", "cumprod", "eig", "eigh", "eigvals", "eigvalsh", "einsum",
-        "elu", "erf", "expm", "floor", "gamma", "gather", "gelu", "grad",
-        "hstack", "interp", "interpolate", "kron", "lgamma", "linspace",
-        "log_softmax", "mape", "median", "mod", "ones", "outer", "pad", "pinv",
-        "quantile", "reshape", "sec", "solve", "stack", "svd", "topk", "tril",
-        "triu", "vstack", "zeros"
+        "ceil", "convolve", "cumprod", "eig", "eigvals", "floor", "gamma",
+        "gather", "grad", "hstack", "interp", "interpolate", "kron", "lgamma",
+        "mape", "median", "mod", "pad", "pinv", "quantile", "sec", "topk",
+        "tril", "triu", "vstack"
     ), "")
+}
+
+# この画面では使えない, 形を変える関数から, 書き方. 元の大きさで書く数が変わる
+SHAPE_WAYS: dict[str, str] = {
+    "view": "reshape(x, 2, 3) のように、変えた後の大きさを書きます。",
+    "unsqueeze": "reshape(x, 1, 3) や reshape(x, 3, 1) のように、軸を足した後"
+                 "の大きさを書きます。",
+    "squeeze": "reshape(x, 4, 3) のように、長さ 1 の軸を外した後の大きさを書き"
+               "ます。",
+    "permute": "einsum('ijk->kij', x) のように、-> の後に、並べ替えた後の軸の"
+               "順を書きます。",
+    **dict.fromkeys(("expand", "broadcast_to"),
+                    "x + zeros(3, 2) のように、広げた後の大きさの zeros を足し"
+                    "ます。")
 }
 
 # 式に使えるもの (どこが違うかを言い切れないときに並べる)
@@ -301,11 +349,12 @@ def function_hint(message: str) -> Optional[str]:
         案内 (数式で普通に使う関数でなければ None)
     """
     name = message.split(" ")[0]
-    if name not in FUNCTION_WAYS:
+    if name not in (*FUNCTION_WAYS, *SHAPE_WAYS):
         return None
-    way = FUNCTION_WAYS[name]
+    way = FUNCTION_WAYS.get(name)
     hint = f"{name} という関数は、まだ使えません。" + (
-        f"{way} と書くと、同じ値になります。" if way else ""
+        f"{way} と書くと、同じ値になります。" if way
+        else SHAPE_WAYS.get(name, "")
     )
 
     return hint

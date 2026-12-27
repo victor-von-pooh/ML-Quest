@@ -41,6 +41,12 @@ RESULTS = {
                                            "experiment.device=cpu")),
     "halves": ("平均の画像との比", 0.0, 0.7, ("trainer.epochs=60",
                                               "experiment.device=cpu")),
+    "pipes": ("損失の合計", 24.2, 24.7, ("trainer.epochs=60",)),
+    "arm": ("手先のずれ", 0.0, 0.02, ("trainer.epochs=60",)),
+    "transport": ("費用の合計", 12.8, 13.4, ("trainer.epochs=60",)),
+    "column": ("沈む量", 13.4, 13.8, ("trainer.epochs=60",)),
+    # 始めからくぼみがあると, 1 つ隣のくぼみ (ずれは約 1) で止まる
+    "valley": ("底からのずれ", 0.0, 0.05, ("trainer.epochs=60",)),
 }
 
 
@@ -246,10 +252,10 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
         [line for line in problem["ml"]["parts"][0]["compose"]["terms"]
          .splitlines() if line]
     )
-    if name in ("layout", "matrix", "cart", "crane"):
-        assert json.loads((run / "solution.json").read_text("utf-8"))
-    else:
+    if "モデル" in FORMULAS[name][0]:
         assert list((run / "models").glob("*.yaml"))
+    else:
+        assert json.loads((run / "solution.json").read_text("utf-8"))
 
 
 def test_train_tells_values_at_ends(tmp_path: Path) -> None:

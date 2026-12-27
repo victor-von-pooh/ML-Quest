@@ -1944,8 +1944,10 @@ QUESTIONS: list[dict[str, Any]] = [
              "量は「f = d(u, x)」 (u を x で微分)、繰り返して進める量は「pos: "
              "50 回, 始め 0, 次 pos + dt * vel[step]」と書きます。step は今の回"
              "数 (0 から) で、vel[step] は 50 個並べた vel の 1 回分です。最後の"
-             "時刻の値は、式の中で pos[-1] と書きます。手元のデータを入れると、"
-             "データの名前は、書かなくても式で使えます。"},
+             "時刻の値は、式の中で pos[-1] と書きます。progress は、学習の間に"
+             " 0 から 1 に進む数です。「β = progress」のように、少しずつ強くし"
+             "たい重みに使います。手元のデータを入れると、データの名前は、書か"
+             "なくても式で使えます。"},
     {"id": f"{PART}.compose.terms", "section": 5, "kind": "text",
      "required": True, "when": COMPOSED, "examples": TERM_SAMPLES,
      "title": "小さくするものと、守る条件は何ですか",
