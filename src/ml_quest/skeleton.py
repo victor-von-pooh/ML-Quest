@@ -182,6 +182,37 @@ def feed(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
     return output
 '''
 
+# 入力が複素数の課題の feed に足す, モデルの出力が実数かの確認 (実数の正解に
+# 複素数の出力を渡すと, PyTorch の英語のエラーで止まり, 直し方が分からないため)
+CHECK_REAL = '''def check_real(output: torch.Tensor) -> None:
+    """
+    モデルの出力が, 正解と同じ実数かを確かめる関数
+
+    Parameters
+    ----------
+    output: torch.Tensor
+        モデルの出力
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        出力が複素数の場合
+    """
+    if output.is_complex():
+        raise ValueError(
+            "モデルの出力が複素数ですが, 正解は実数です. README の「次に"
+            "すること」の 2 で, 出力を実数にしてください (複素数の部品の後に "
+            "complex.ToChannels を足し, 実部と虚部を別々のチャンネルに分けて"
+            "から, 実数の層につなぐ)"
+        )
+
+
+'''
+
 # 学習の後の評価を 1 つずつ行い, エラーが出た評価だけをやめて推論パッケージまで
 # 進む部分 (長い学習を評価の不具合で失わないため). できていない評価は実験に
 # 残し, 判定 (ml_quest.verdict の MISSING_EVALUATION) が読む. 残りの評価だけで
@@ -5174,6 +5205,12 @@ CONTENT_DATA = {
               "前処理 (`item_steps`) の `standardize_array` で, チャンネル"
               "ごとに学習用の平均と標準偏差で標準化する. 件ごとに大きさが"
               "違う配列は, 切り出すか間引いてそろえてから保存し直す"),
+    "complex": ("学ぶのは 1 件の複素数の配列の中身で, 読み込みが作る表の列 "
+                "(`path`, `min`, `max` など) は学習に使わない. レシピの 1 件"
+                "ごとの前処理 (`item_steps`) の `standardize_array` で, "
+                "チャンネルごとに, 学習用の大きさの二乗の平均の平方根で割る "
+                "(位相が変わらないように平均は引かない). 件ごとに配列の形が"
+                "違うデータは, 切り出すか間引いてそろえてから保存し直す"),
 }
 
 # 既製の重みを元に学ぶときだけ, README のデータの分析と入力の形の案内に
@@ -5231,6 +5268,15 @@ CONTENT_INPUTS = {
               "`model_inputs(<データセット>)` の `inputs` の `shape` と "
               "`dtype`). 数値の配列は `[None, チャンネル, 空間の大きさ...]` "
               "の float32 (チャンネルごとに標準化した値)"),
+    "complex": ("入力の形は書き出したデータセットから決まる (ML-EDA の "
+                "`model_inputs(<データセット>)` の `inputs` の `shape` と "
+                "`dtype`). 複素数の配列は `[None, チャンネル, 空間の大きさ"
+                "...]` の complex64 (チャンネルごとに大きさをそろえた値). "
+                "同梱の例 `field_to_value_1d` か `field_to_value_2d` (末尾は"
+                "空間の次元の数) を元にするなら, 入力の `dtype` を "
+                "`complex64` に替え, 入力のすぐ後に, 実部と虚部を別々の"
+                "チャンネルに分ける部品 `complex.ToChannels` を足し, それを"
+                "受け取る層のチャンネルの数を入力の 2 倍にする"),
 }
 
 # 結果の良し悪しの判定の表に列ごとに比べる指標の画面の名前 (ML-Quest の
@@ -6160,6 +6206,31 @@ def training_script(
     # 1 件に材料が 2 つ以上あるときだけ, 材料の組を受け取る形に書き換える
     if added_materials(problem):
         script = several_materials(script, FEED)
+    if (stages["data"].get("complex") or {}).get("input"):
+        script = checked_output(script)
+
+    return script
+
+
+def checked_output(script: str) -> str:
+    """
+    学習のスクリプトの feed に, モデルの出力が実数かの確認を足す関数
+
+    Parameters
+    ----------
+    script: str
+        学習のスクリプト (材料が 1 つか, 2 つ以上)
+
+    Returns
+    ----------
+    script: str
+        確認を足したスクリプト
+    """
+    start = script.index("def feed(")
+    place = script.index("return output", start)
+    indent = script[script.rindex("\n", 0, place) + 1:place]
+    script = (script[:start] + CHECK_REAL + script[start:place]
+              + f"check_real(output)\n{indent}" + script[place:])
 
     return script
 
@@ -6662,7 +6733,11 @@ def project_readme(
             "の値の手順の後, 値を学ぶ手順より前に置く). 1 行は決める時点の"
             "値から先の値を当てる形になる"
         )
+
+    # 複素数の配列は, 標準化のしかたとモデルの入力が実数の配列と違う
     kind = content_kind(stages)
+    if (data.get("complex") or {}).get("input"):
+        kind = "complex"
     used = material_columns({"materials": added_materials(problem)})
     lines += column_lines(data, used) if kind is None else [
         "    - "
@@ -6852,7 +6927,8 @@ def content_text(
     Parameters
     ----------
     texts: dict
-        データの種類ごとの案内 (CONTENT_DATA か CONTENT_INPUTS)
+        データの種類ごとの案内 (CONTENT_DATA か CONTENT_INPUTS. キーは
+        content_kind の値と, 複素数の配列の complex)
     based: dict
         既製の重みを元に学ぶときに足す文 (BASED_CONTENT_DATA か
         BASED_CONTENT_INPUTS)

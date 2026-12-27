@@ -291,6 +291,10 @@ EVALUATION_COLUMN_NAMES = {
                       f"{METRIC_NAMES['rmse']}"),
         "input_rmse": f"入力をそのまま返すモデルの {METRIC_NAMES['rmse']}",
         "linear_rmse": f"入力を線形に補間するモデルの {METRIC_NAMES['rmse']}",
+        "magnitude_rmse": ("入力の大きさを返すモデルの "
+                           f"{METRIC_NAMES['rmse']}"),
+        "linear_magnitude_rmse": ("入力の大きさを線形に補間するモデルの "
+                                  f"{METRIC_NAMES['rmse']}"),
     },
     # 表の生成の列ごとの分布の近さ (1 行が 1 つの列と, 最後に全ての列の平均)
     "column_distance": {
