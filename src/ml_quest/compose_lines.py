@@ -224,8 +224,13 @@ BESIDE = re.compile(
 # 軸 1 つを分ける数の下限と上限 (ML-Found が受け付ける範囲)
 LEAST_CELLS, MOST_CELLS = 8, 256
 
-# 使う値の名前の括弧に書く, 立体にする印と, 軸 1 つを分ける数
+# 使う値の名前の括弧に書く, 立体にする印, 軸 1 つを分ける数, 配列の 1 マスの大き
+# さ (立体の座標は mm として開かれるので, 単位は mm だけを読む)
 SOLID, FINENESS = "立体", re.compile(r"細かさ\s*[:=は]?\s*(\S+)")
+CELL = re.compile(
+    r"(?:1|一)\s*マス(?:の(?:大きさ|幅|長さ))?\s*[:=は]?\s*(.+)"
+)
+CELL_SIZE = re.compile(r"\d+(?:\.\d+)?")
 
 # 値の向きを書いたつもりの語. どちらの向きとも読めないまま捨てると, 良し悪しを
 # 比べないことに気付けない. 速さと時間の両方に使う「速いほど」も, 向きは決めない
@@ -2763,44 +2768,101 @@ def measure_of(
     return name, item
 
 
-def solid_note(note: str) -> Optional[int]:
+def solid_note(note: str) -> dict:
     """
-    名前の括弧の中から, 立体の表面を取り出す細かさを読む関数
+    名前の括弧の中から, 立体の表面を取り出す決まりを読む関数
 
     Parameters
     ----------
     note: str
-        括弧の中. 例: 立体, 細かさ 256
+        括弧の中. 例: 立体, 細かさ 256. 立体, 1 マス 2.5
 
     Returns
     ----------
-    cells: Optional[int]
-        軸 1 つを分ける数 (立体とだけ書いてあれば 0, 立体の決まりでなければ
-        None)
+    item: dict
+        surface (軸 1 つを分ける数. 書いていなければ True) と, 書いてあれば cell
+        (1 マスの大きさ). 立体の決まりでなければ空
 
     Raises
     ----------
     LineError
         使えない数の場合
     """
-    pieces = split_outside(note, ",、")
-    found = [FINENESS.fullmatch(piece) for piece in pieces]
-    if not all(piece == SOLID or match for piece, match
-               in zip(pieces, found)):
-        return None
-    texts = [match.group(1) for match in found if match]
-    if not texts:
-        return 0
-    if not texts[-1].isdecimal() or not (
-        LEAST_CELLS <= int(texts[-1]) <= MOST_CELLS
-    ):
+    item: dict = {}
+    for piece in split_outside(note, ",、"):
+        fineness, cell = FINENESS.fullmatch(piece), CELL.fullmatch(piece)
+        if fineness:
+            item["surface"] = cells_of(fineness.group(1))
+        elif cell:
+            item["cell"] = cell_of(cell.group(1))
+        elif piece != SOLID:
+            return {}
+        item.setdefault("surface", True)
+
+    return item
+
+
+def cells_of(text: str) -> int:
+    """
+    立体の軸 1 つを分ける数を読む関数
+
+    Parameters
+    ----------
+    text: str
+        数. 例: 256
+
+    Returns
+    ----------
+    cells: int
+        分ける数
+
+    Raises
+    ----------
+    LineError
+        使えない数の場合
+    """
+    if not text.isdecimal() or not LEAST_CELLS <= int(text) <= MOST_CELLS:
         raise LineError(
             f"細かさは、立体の軸 1 つを分ける数です。{LEAST_CELLS} から "
             f"{MOST_CELLS} の整数で書いてください (書かなければ 128)。"
         )
-    cells = int(texts[-1])
+    cells = int(text)
 
     return cells
+
+
+def cell_of(text: str) -> Any:
+    """
+    配列の 1 マスの大きさを読む関数
+
+    Parameters
+    ----------
+    text: str
+        数か, 軸ごとの 3 つの数. 例: 2.5, 1 x 1 x 2.5
+
+    Returns
+    ----------
+    cell: Any
+        大きさ (軸ごとに書いてあれば 3 つの数の並び)
+
+    Raises
+    ----------
+    LineError
+        使えない数の場合
+    """
+    texts = [re.sub(r"\s*(?:mm|ミリ)$", "", part.strip())
+             for part in re.split(r"[xX×*]", text)]
+    sizes = [number_or_formula(part) for part in texts
+             if CELL_SIZE.fullmatch(part)]
+    if len(sizes) != len(texts) or len(sizes) not in (1, 3) or 0 in sizes:
+        raise LineError(
+            "1 マスの大きさは、0 より大きい数で書いてください。例: 「形 (立体、1 "
+            "マス 2.5): p >= 0.5」。軸ごとに違うなら「1 マス 1 x 1 x 2.5」と書き"
+            "ます。単位は mm とみなします。"
+        )
+    cell = sizes[0] if len(sizes) == 1 else sizes
+
+    return cell
 
 
 def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
@@ -2821,7 +2883,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     name: str
         並べる値と立体の決まりを除いた名前 (書いていなければ式)
     item: dict
-        ML-Found の uses の 1 つ (formula, beside, surface)
+        ML-Found の uses の 1 つ (formula, beside, surface, cell)
 
     Raises
     ----------
@@ -2848,8 +2910,8 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
                 "切って、「(受け, 送り と並べる)」のように書いてください。"
             )
         item["beside"] = beside
-    elif solid_note(note) is not None:
-        item["surface"] = solid_note(note) or True
+    elif note and solid_note(note):
+        item.update(solid_note(note))
     else:
         name = title
     if name in reading.uses:

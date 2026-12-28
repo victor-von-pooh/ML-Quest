@@ -113,6 +113,13 @@ def solid_message(
     count = given_count(data, given) if given else (
         sum(axis_sizes(reading, data, tree).values())
     )
+    if "cell" in item:
+        message = (
+            "1 マスの大きさを書けるのは、3 つの軸を持つ配列の立体です。この式の"
+            "立体の大きさは、座標の範囲で決まるので、「1 マス …」を消してくださ"
+            "い。"
+        )
+        return message
     if count is not None and count != 3:
         message = (
             f"立体にするには、座標が 3 つ必要です (この式の座標は {count} つ)。"

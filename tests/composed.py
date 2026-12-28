@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 
 from ml_quest import answer, attach_data, new_problem, questions
@@ -387,3 +388,30 @@ def shop_problem(root: Path, order: int) -> dict:
         problem = answer(problem, f"{PART}.compose.{part}", text)
 
     return problem
+
+
+def read_stl(path: Path) -> tuple[float, np.ndarray]:
+    """
+    STL のファイルを読み, 体積と頂点を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    volume: float
+        囲む体積
+    corners: np.ndarray
+        (三角形の数, 3, 3) の, 3 つの頂点の座標
+    """
+    # 80 バイトの見出しと三角形の数の後に, 50 バイトずつ並ぶ (始めの 12 バイトが
+    # 向き, 続く 36 バイトが 3 つの頂点)
+    rows = np.frombuffer(path.read_bytes()[84:], np.uint8).reshape(-1, 50)
+    corners = np.frombuffer(rows[:, 12:48].tobytes(), "<f4").reshape(-1, 3, 3)
+    volume = float((corners[:, 0] * np.cross(
+        corners[:, 1], corners[:, 2]
+    )).sum() / 6)
+
+    return volume, corners

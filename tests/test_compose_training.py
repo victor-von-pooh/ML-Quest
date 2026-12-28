@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed, shop_problem
+from composed import FORMULAS, PART, composed, read_stl, shop_problem
 from ml_quest import answer, make_project, recipe_from, record_project
 from ml_quest.compose_samples import (
     SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES
@@ -466,12 +466,7 @@ def test_train_gives_a_printable_shape(tmp_path: Path) -> None:
     run = next((project / "outputs").glob("*/*/*/train.log")).parent
     assert (run / "samples" / "use_1" / "final.png").is_file()
 
-    # STL は, 80 バイトの見出しと三角形の数の後に, 50 バイトずつ並ぶ (始めの
-    # 12 バイトが向き, 続く 36 バイトが 3 つの頂点)
-    held = (run / "samples" / "use_1_stl" / "final.stl").read_bytes()
-    rows = np.frombuffer(held[84:], np.uint8).reshape(-1, 50)
-    corners = np.frombuffer(rows[:, 12:48].tobytes(), "<f4").reshape(-1, 3, 3)
-    volume = (corners[:, 0] * np.cross(corners[:, 1], corners[:, 2])).sum() / 6
+    volume, corners = read_stl(run / "samples" / "use_1_stl" / "final.stl")
     assert volume == pytest.approx(2 * np.pi**2 * 0.6 * 0.25**2, rel=0.05)
     assert abs(corners).max(axis=(0, 1)) == pytest.approx(
         [0.85, 0.85, 0.25], abs=0.05
