@@ -26,7 +26,7 @@ from ml_quest.compose_voxels import (
     is_array
 )
 from ml_quest.formula_book import STEP
-from ml_quest.formula_syntax import DRAWS, parse_formula
+from ml_quest.formula_syntax import DRAWS, FUNCTIONS, parse_formula
 
 # 雑音から作る式で使う, 作る件の数の名前 (ML-Found が見本を作るときに渡す)
 COUNT = "件数"
@@ -34,6 +34,9 @@ COUNT = "件数"
 # 候補の数の上限と, 2 つの値を同じ形のまま近づける関数
 MOST_SAMPLES = 3
 NEARED = ("mse", "mae", "huber")
+
+# 1 件ごとに求める値から作った値の候補に添える, どの件の値かを伝える文
+SEEN = "学習に使った件で計算した値です。初めて見る件の結果ではありません。"
 
 # 数を決めて乱数を引く関数から, 引数の何番目が件の数か
 PLACED = {"normal": 0, "uniform": 0, "randint": 1}
@@ -221,14 +224,22 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         item.setdefault(form.key, True)
     elif not message:
         message = line_message(reading, checker.data, item)
-    for text in item.get("beside", []):
-        other, mixed = use_kind(checker, text)
+    others = [(text, *use_kind(checker, text))
+              for text in item.get("beside", [])]
+
+    # 1 件ごとに求める値のある課題では, 求めた値とデータの行がそろえば並べられる
+    joined = each_names(reading) and {DATA, FIXED} <= {
+        kind, *(other for _, other, _ in others)
+    }
+    for text, other, mixed in others:
         paired = other == kind or {other, kind} == {DATA, DRAWN}
+        if joined and {other, kind} <= {DATA, FIXED}:
+            paired = meets_rows(checker, formula, text)
         if not message and (not paired or mixed and other == DATA):
             message = (
                 f"並べる値「{text}」は、使う値と件や点がそろわないので、並べら"
                 "れません。同じデータか、同じ座標から決まる値を書いてください。"
-            )
+            ) + each_advice(checker, {formula: kind, text: other})
         elif not message and kind == other == DATA:
             message = unpaired_message(checker, formula, text)
     fault = Fault("uses", number, shown, message) if message else None
@@ -276,6 +287,97 @@ def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
     )
 
     return kind, places
+
+
+def meets_rows(checker: Checker, *texts: str) -> bool:
+    """
+    データの 1 件ごとに求める値かデータから作った値の, 行がそろうかを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    *texts: str
+        横に並べる値の式
+
+    Returns
+    ----------
+    met: bool
+        どれも全ての件の値か, どれも選んだ件の値なら True (大きさが分からない式
+        は, そろうとみなす. ML-Found が, 学習の前に行の数を確かめる)
+    """
+    reading = checker.reading
+    shapes = Shapes(reading, checker.data, OUTSIDE)
+    rowed = each_names(reading) | {*checker.data} - {*reading.defined}
+    trees = [parse_formula(text, reading.models, mixed=True)
+             for text in texts]
+    if not all(used_names(tree, shapes.book) & rowed for tree in trees):
+        return False
+
+    # 始めの 8 件のように選んだ値では, 先頭の軸だけが分からない (None)
+    sizes = [shapes.tree(tree) for tree in trees]
+    met = None in sizes or all(sizes) and len({size[0] for size in sizes}) == 1
+
+    return met
+
+
+def each_advice(checker: Checker, kinds: Mapping[str, str]) -> str:
+    """
+    件の数を数で書いた求める値に, 1 件ごとに求める書き方を伝える文を作る関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    kinds: Mapping[str, str]
+        並べられない 2 つの式から, 何から決まるか
+
+    Returns
+    ----------
+    advice: str
+        書き方を伝える文 (データの横に, 112 x 4 のように件の数から書いた求める値
+        を使う値を並べる行でなければ空)
+    """
+    reading = checker.reading
+    if {*kinds.values()} != {DATA, FIXED} or reading.graph or (
+        reading.law is not None
+    ):
+        return ""
+    text = next(text for text, kind in kinds.items() if kind == FIXED)
+    used = used_names(parse_formula(text, reading.models, mixed=True),
+                      Shapes(reading, checker.data).book)
+    for name, item in reading.unknowns.items():
+        count, *rest = item.get("shape") or [1]
+        if name in used and count > 1 and rest and not item.get("each"):
+            advice = (
+                f"{name} の {count} がデータの件の数なら、「{name}: 求める 件ご"
+                f"と {size_text(rest)}」のように書くと、データと並べられます。"
+            )
+            return advice
+
+    return ""
+
+
+def each_names(reading: Reading) -> set[str]:
+    """
+    学習するモデルと一緒に, データの 1 件ごとに求める値の名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    names: set[str]
+        名前 (グラフのデータでは, 1 件が何行かになるので空)
+    """
+    if reading.graph or reading.law is not None or not reading.networks:
+        return set()
+    names = {name for name, item in reading.unknowns.items()
+             if item.get("each")}
+
+    return names
 
 
 def uses_text(checker: Checker, text: str) -> bool:
@@ -424,7 +526,9 @@ def unpaired_message(checker: Checker, text: str, other: str) -> str:
     return message
 
 
-def use_samples(reading: Reading) -> list[dict]:
+def use_samples(
+    reading: Reading, data: Optional[Mapping[str, Optional[list]]] = None
+) -> list[dict]:
     """
     書いた式で使っているモデルと求める値から, 使う値の書き方の候補を作る関数
 
@@ -432,6 +536,9 @@ def use_samples(reading: Reading) -> list[dict]:
     ----------
     reading: Reading
         読んだ行
+    data: Optional[Mapping[str, Optional[list]]] = None
+        データの名前から, 1 件の形 (決まっていなければ None). 1 件ごとに求める値
+        から作った値の横に並べるデータを探すときに使う
 
     Returns
     ----------
@@ -457,21 +564,26 @@ def use_samples(reading: Reading) -> list[dict]:
         isinstance(node, ast.Name) and node.id == COUNT
         for node in ast.walk(call)
     ))
-    samples = aimed_samples(reading, calls)
+    data = data or {}
+    samples = aimed_samples(reading, data, calls)
     for call in calls[:MOST_SAMPLES - len(samples)]:
-        beside = beside_names(reading, call)
+        beside = beside_names(reading, data, call)
         note = f" ({', '.join(beside)} と並べる)" if beside else ""
+        seen = SEEN if uses_each(reading, call) else ""
         samples.append({
             "write": f"{call.func.id} の値{note}: {ast.unparse(call)}",
-            "means": f"学習したモデル {call.func.id} の計算です。名前は、中身の"
-                     "分かるものに替えられます。"
+            "means": f"学習したモデル {call.func.id} の計算です。{seen}名前は、中"
+                     "身の分かるものに替えられます。"
         })
     samples.extend(solids[:MOST_SAMPLES])
 
     return samples
 
 
-def aimed_samples(reading: Reading, calls: list[ast.Call]) -> list[dict]:
+def aimed_samples(
+    reading: Reading, data: Mapping[str, Optional[list]],
+    calls: list[ast.Call]
+) -> list[dict]:
     """
     データに近づける式から, 学習の後に使う値の書き方の候補を作る関数
 
@@ -482,6 +594,8 @@ def aimed_samples(reading: Reading, calls: list[ast.Call]) -> list[dict]:
     ----------
     reading: Reading
         読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
     calls: list[ast.Call]
         学習の後にモデルを使う呼び出し (同じ式は候補にしない)
 
@@ -498,7 +612,7 @@ def aimed_samples(reading: Reading, calls: list[ast.Call]) -> list[dict]:
                         if owner in models}
     made = {ast.unparse(call) for call in calls}
     found: dict[str, ast.expr] = {}
-    for written, side, aim in nearings(reading, [
+    for written, side, aim in nearings(reading, data, [
         item["formula"] for item in (*reading.terms.values(),
                                      *reading.measures.values())
     ]):
@@ -507,11 +621,19 @@ def aimed_samples(reading: Reading, calls: list[ast.Call]) -> list[dict]:
             used & {*reading.places}
         ):
             found.setdefault(aim, written)
-    samples = [{
-        "write": f"{aim} の予想 ({aim} と並べる): {ast.unparse(written)}",
-        "means": f"{aim} に近づけた値です。学習に使っていないデータで計算し、"
-                 f"{aim} と並べます。名前は、中身の分かるものに替えられます。"
-    } for aim, written in list(found.items())[:MOST_SAMPLES - 1]]
+
+    # 1 件ごとに求める値のある課題では, ほかの件に対応する値が無い
+    rows = "学習に使った件" if each_names(reading) else (
+        "学習に使っていないデータ"
+    )
+    samples = []
+    for aim, written in list(found.items())[:MOST_SAMPLES - 1]:
+        title = f"{aim} の予想" if aim.isidentifier() else "データの予想"
+        samples.append({
+            "write": f"{title} ({aim} と並べる): {ast.unparse(written)}",
+            "means": f"{aim} に近づけた値です。{rows}で計算し、{aim} と並べ"
+                     "ます。名前は、中身の分かるものに替えられます。"
+        })
 
     return samples
 
@@ -598,7 +720,9 @@ class Counted(ast.NodeTransformer):
         return turned
 
 
-def beside_names(reading: Reading, call: ast.Call) -> list[str]:
+def beside_names(
+    reading: Reading, data: Mapping[str, Optional[list]], call: ast.Call
+) -> list[str]:
     """
     モデルの計算と並べて見せると分かりやすい, データの名前を返す関数
 
@@ -606,6 +730,8 @@ def beside_names(reading: Reading, call: ast.Call) -> list[str]:
     ----------
     reading: Reading
         読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
     call: ast.Call
         モデルの呼び出し
 
@@ -613,10 +739,14 @@ def beside_names(reading: Reading, call: ast.Call) -> list[str]:
     ----------
     names: list[str]
         渡したデータと, 近づける相手のデータ (近づける相手が無ければ空.
-        ML-Found が, 渡したデータだけを並べる)
+        ML-Found が, 渡したデータだけを並べる). 件の数を数で書いた求める値だけ
+        を渡す呼び出しは, データと並べられないので空
     """
     made = {*reading.defined, *reading.broken}
-    aims = [aim for _, side, aim in nearings(reading, formula_texts(reading))
+    if is_settled(reading, call):
+        return []
+    aims = [aim for _, side, aim
+            in nearings(reading, data, formula_texts(reading))
             if ast.unparse(side) == ast.unparse(call)]
     given = [item.id for item in call.args
              if isinstance(item, ast.Name) and item.id not in made]
@@ -626,7 +756,8 @@ def beside_names(reading: Reading, call: ast.Call) -> list[str]:
 
 
 def nearings(
-    reading: Reading, texts: Iterable[str]
+    reading: Reading, data: Mapping[str, Optional[list]],
+    texts: Iterable[str]
 ) -> list[tuple[ast.expr, ast.expr, str]]:
     """
     データに近づける値と, 近づける相手の組を集める関数
@@ -635,26 +766,122 @@ def nearings(
     ----------
     reading: Reading
         読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
     texts: Iterable[str]
         調べる式
 
     Returns
     ----------
     found: list[tuple[ast.expr, ast.expr, str]]
-        書いたとおりの式, 途中の量の名前なら中身に替えた式, 相手のデータの名前
+        書いたとおりの式, 途中の量の名前なら中身に替えた式, 相手のデータの名前.
+        1 件ごとに求める値から作った値では, 引き算で近づけた相手と, データから計
+        算した相手の式も含む
     """
     made = {*reading.defined, *reading.broken}
     found = []
     for text in texts:
         for node in ast.walk(parse_formula(text, reading.models, True)):
-            if not isinstance(node, ast.Call) or node.func.id not in NEARED:
+            called = isinstance(node, ast.Call) and node.func.id in NEARED
+            if called:
+                first, second = node.args[:2]
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub):
+                first, second = node.left, node.right
+            else:
                 continue
-            for written, other in (node.args[:2], node.args[1::-1]):
+            for written, other in ((first, second), (second, first)):
                 side = written
                 if isinstance(side, ast.Name) and side.id in reading.values:
                     side = parse_formula(reading.values[side.id],
                                          reading.models, True)
-                if isinstance(other, ast.Name) and other.id not in made:
-                    found.append((written, side, other.id))
+                named = isinstance(other, ast.Name) and other.id not in made
+                if called and named or uses_each(reading, side) and (
+                    is_given(reading, data, other)
+                ):
+                    aim = ast.unparse(other).replace("**", "^")
+                    found.append((written, side, aim))
 
     return found
+
+
+def uses_each(reading: Reading, tree: ast.expr) -> bool:
+    """
+    式が, 学習するモデルと一緒に 1 件ごとに求める値を使うかを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    used: bool
+        途中の量を通してでも使っていれば True
+    """
+    each = each_names(reading)
+    used = bool(each and used_names(tree, Shapes(reading, {}).book) & each)
+
+    return used
+
+
+def is_settled(reading: Reading, tree: ast.expr) -> bool:
+    """
+    式が, 件の数を数で書いた求める値だけから決まるかを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    settled: bool
+        求める値を使い, 1 件ごとに求める値も, データも, 座標も, 乱数も使わなけれ
+        ば True
+    """
+    used = used_names(tree, Shapes(reading, {}).book)
+    fixed = {*reading.defined, *FUNCTIONS} - {*reading.places, *DRAWS}
+    settled = not used.isdisjoint(reading.unknowns) and used <= fixed and (
+        not uses_each(reading, tree)
+    )
+
+    return settled
+
+
+def is_given(
+    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
+) -> bool:
+    """
+    式が, データだけから決まる件ごとの値かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    given: bool
+        データを使い, 求める値もモデルも座標も使わず, 先頭の軸に件が並べば True
+        (大きさが分からない式は, 並ぶとみなす)
+    """
+    shapes = Shapes(reading, data, OUTSIDE)
+    used = used_names(tree, shapes.book)
+    learned = {*reading.unknowns, *reading.models, *reading.networks,
+               *reading.outputs, *reading.places, *reading.states}
+    if used & learned or not used & {*data}:
+        return False
+    sizes = shapes.tree(tree)
+    given = sizes is None or bool(sizes) and (
+        sizes[0] is None or is_rows(sizes[0])
+    )
+
+    return given
