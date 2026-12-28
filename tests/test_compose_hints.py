@@ -120,7 +120,7 @@ def test_unclear_formula_has_no_example(formula: str) -> None:
     ("p.where(p > A[0].min(), 0) = 1", "where(p > min(A[0]), p, 0) = 1"),
     ("np.einsum('ij,j->i', A, p) = 1", "einsum('ij,j->i', A, p) = 1"),
     ("p[end] = 1", "p[-1] = 1"),
-    ("np.ceil(p) = 1", "ceil(p) = 1"),
+    ("p * np.ceil(p) = 1", "p * ceil(p) = 1"),
     ("cumprod(p, 0) = 1", "cumprod(p, dim=0) = 1"),
     ("A = ones((3, 3))", "A = ones(3, 3)"),
 ])
@@ -431,7 +431,7 @@ def test_misfit_sizes_are_told(names: str, formula: str, words: str) -> None:
      "近さ = T(札) @ transpose(T(札))\n"
      "同じ = reshape(番号, 128, 1) == reshape(番号, 1, 128)",
      "a: -mean(同じ * 近さ)\n"
-     "b: mean(one_hot(argmax(近さ, dim=1), 128) * 同じ)"),
+     "b: mean(one_hot(argmax(近さ, dim=1), 128) * 同じ * 近さ)"),
 ])
 def test_fitting_sizes_are_accepted(names: str, terms: str) -> None:
     """

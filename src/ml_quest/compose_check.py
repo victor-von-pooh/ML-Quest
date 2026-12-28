@@ -33,7 +33,9 @@ from ml_quest.compose_repair import (
     label_places, like_written, repaired, short_message, spelled_pointed,
     spelled_sides, split_rows, titled
 )
-from ml_quest.compose_search import check_searched, note_named_rows
+from ml_quest.compose_search import (
+    check_searched, check_stepped, note_named_rows
+)
 from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
     passed_places, passed_trees, read_data, size_mismatch
@@ -416,6 +418,8 @@ def check_reading(
     if not reading.faults:
         settled = Shapes(reading, opened(data, UNEVEN_PARTS))
         reading.faults += follow_misfits(settled) or misfits(settled)
+    if not reading.faults:
+        check_stepped(reading)
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)
         reading.unfit += follow_misfits(today) or misfits(today)

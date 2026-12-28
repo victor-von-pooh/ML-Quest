@@ -102,6 +102,74 @@ def test_unusable_together_is_told(
         assert part in "\n".join(texts)
 
 
+# 良い品と悪い品の点数の間に, 合格の線を引く
+SCORES = "良い = normal(300) + 1\n悪い = normal(300)\n"
+# 引いた番号が当たりのときに, 1 点もらう
+CHOSEN = """方針: モデル 場面 -> 3
+場面: normal(64, 4)
+手 = pick(softmax(方針(場面)))
+点 = where(手 == argmax(場面[:, :3], dim=1), 1, 0)"""
+
+
+@pytest.mark.parametrize(("names", "terms", "stepped"), [
+    # 個数, 順位, 四捨五入で決まる値は, 少し動かしても変わらない
+    (SCORES + "線: 求める -3..3", "損: mean(良い < 線) + mean(悪い >= 線)",
+     {"損": "線"}),
+    ("重み: 求める 2, 0..1\n特徴: [[1, 5], [4, 1], [2, 2]]\n値打ち: 3, 8, 2\n"
+     "順 = argsort(-(特徴 @ 重み))", "損: -値打ち[順[0]]", {"損": "重み"}),
+    ("x: 求める 3, 0..9", "損: sum((round(x) - 4)^2)", {"損": "x"}),
+    # 式の一部が滑らかでも, 境目の値はとびとびにしか伝わらない
+    ("点: 求める 0..40\n量: 求める 1..60\n在庫: 50 回, 始め 20, 次 max(在庫 - 3"
+     ", 0) + where(在庫 < 点, 量, 0)", "費用: mean(在庫)", {"費用": "点"}),
+    ("x: 求める 3, 0..1", "損: sum((x - 0.3)^2)\n個数: count(x > 0.5) <= 1",
+     {"個数": "x"}),
+    # 滑らかに変わる式は, これまでどおり勾配で学習する
+    ("x: 求める 3, 0..1", "損: sum(max(x - 0.3, 0)) + max(x)", {}),
+    ("x: 求める 3, 0..1", "損: sum(where(x > 0.5, x, 1 - x))", {}),
+    ("x: 求める 3, 0..1\n重さ: 2, 3, 4", "損: -sum(x)\n上限: sum(x * 重さ) <= 5",
+     {}),
+])
+def test_stepped_terms_are_searched(
+    names: str, terms: str, stepped: dict[str, str]
+) -> None:
+    """
+    少し動かしても値の変わらない式があれば, 連続の値だけの課題でも, 試しながら
+    探す設定にする
+    """
+    reading = read_compose(names, terms)
+    assert [fault.sentence for fault in reading.faults] == []
+    assert reading.stepped == stepped
+    assert compose_config(reading).get("search", False) is bool(stepped)
+
+
+@pytest.mark.parametrize(("names", "terms", "words"), [
+    (SCORES + "線: 求める", "損: mean(良い < 線) + mean(悪い >= 線)",
+     ["「線」を少しだけ動かしても、「損」の値は変わりません。", "範囲を書いて"]),
+    (SCORES + "線: 求める -3..3, 始め 0", "損: mean(良い < 線)",
+     ["「線」を少しだけ動かしても", "「始め」を消して"]),
+    (CHOSEN, "損: -mean(点)",
+     ["「方針」を少しだけ動かしても、「損」の値は変わりません。",
+      "log 確率を点数に掛けて"]),
+])
+def test_stepped_terms_tell_what_to_write(
+    names: str, terms: str, words: list[str]
+) -> None:
+    """
+    とびとびに変わる式で足りないものは, 理由と, 代わりの書き方を伝える
+    """
+    text = "\n".join(sentences(names, terms))
+    for part in words:
+        assert part in text
+
+
+def test_advised_formula_is_accepted() -> None:
+    """
+    引いた番号の点数を大きくする課題は, 案内した log 確率の書き方なら止めない
+    """
+    advised = "損: -mean(点 * sum(log_softmax(方針(場面)) * one_hot(手, 3), dim=1))"
+    assert sentences(CHOSEN, advised, "当たり: mean(点)") == []
+
+
 @pytest.mark.parametrize(("body", "words"), [
     ("8 か所の順番", "「順: 求める 順列 8」のように「求める」を付けて"),
     ("6, 3 択", "「z: 求める 6, 3 択」のように「求める」を付けて"),

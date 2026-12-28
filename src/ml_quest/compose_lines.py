@@ -490,6 +490,10 @@ class Reading:
     # 最良の時点を選ぶ値として書いた, 確認に使う値の名前
     best: Optional[str] = None
 
+    # 個数や順位のように, 値がとびとびにしか変わらない式の名前から, 学ぶものの名前
+    # (あれば, 連続の値も, 勾配を使わずに試しながら探す)
+    stepped: dict[str, str] = field(default_factory=dict)
+
     @property
     def states(self) -> dict[str, dict]:
         """

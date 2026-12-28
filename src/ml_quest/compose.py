@@ -162,7 +162,7 @@ def compose_config(reading: Reading) -> dict:
     ----------
     config: dict
         places, constants, unknowns, sequences, models, values, loops,
-        terms, measures, uses, best のうち, 書いたもの
+        terms, measures, uses, best, search のうち, 使うもの
     """
     balanced = balanced_names(reading)
     config: dict[str, Any] = {
@@ -192,7 +192,7 @@ def compose_config(reading: Reading) -> dict:
                         if key == "formula" else value
                         for key, value in item.items()}
                  for name, item in reading.uses.items()},
-        "best": reading.best
+        "best": reading.best, "search": bool(reading.stepped)
     }
     config = {name: part for name, part in config.items() if part}
 
