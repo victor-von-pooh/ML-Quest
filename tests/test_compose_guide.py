@@ -19,9 +19,10 @@ from ml_quest.compose_samples import (
     LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, LATENT_USE_SAMPLES,
     LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, LAW_USE_SAMPLES, MEASURE_SAMPLES,
     MOVE_NAME_SAMPLES, MOVE_TERM_SAMPLES, MOVE_USE_SAMPLES,
-    NAME_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES,
-    SCAN_USE_SAMPLES, SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES,
-    SEARCH_USE_SAMPLES, TERM_SAMPLES, USE_SAMPLES
+    NAME_SAMPLES, PATH_MEASURE_SAMPLES, PATH_NAME_SAMPLES, PATH_TERM_SAMPLES,
+    PATH_USE_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES,
+    SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, SEARCH_USE_SAMPLES,
+    TERM_SAMPLES, USE_SAMPLES
 )
 from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 
@@ -59,7 +60,8 @@ def test_samples_can_be_copied() -> None:
     4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
     試しながら探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生
     成を学ぶ課題, 式を形から探す課題, 格子を育てる課題, 動きのモデルと動かし方を学
-    ぶ課題の見本は, それぞれだけで別の 1 つの課題として読める
+    ぶ課題, 障害物を避ける道を求める課題の見本は, それぞれだけで別の 1 つの課題と
+    して読める
     """
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
                 SEARCH_USE_SAMPLES)
@@ -69,8 +71,10 @@ def test_samples_can_be_copied() -> None:
     sought = (LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, [], LAW_USE_SAMPLES)
     grown = (GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, [], GROW_USE_SAMPLES)
     moved = (MOVE_NAME_SAMPLES, MOVE_TERM_SAMPLES, [], MOVE_USE_SAMPLES)
+    avoided = (PATH_NAME_SAMPLES, PATH_TERM_SAMPLES, PATH_MEASURE_SAMPLES,
+               PATH_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
-    others = (searched, scanned, latent, sought, grown, moved)
+    others = (searched, scanned, latent, sought, grown, moved, avoided)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
@@ -78,7 +82,7 @@ def test_samples_can_be_copied() -> None:
         (scanned, {name: [1] for name in SCANNED}),
         (latent, {"image": [3, 64, 64]}),
         (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None),
-        (moved, {name: [1] for name in MOVED})
+        (moved, {name: [1] for name in MOVED}), (avoided, None)
     ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)

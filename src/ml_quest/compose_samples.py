@@ -7,8 +7,8 @@
 # LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本, LAW_ は, 測った値
 # の表 (x, z, y の列) に合う式を形から探す見本, GROW_ は, 近くのマスだけを見る規
 # 則を繰り返して, 格子の絵を育てる見本, MOVE_ は, 動かした記録の表 (回, 位置, 速
-# さ, 力 の列) から, 動きのモデルと動かし方を学ぶ見本. 同じように, それぞれだけで
-# 1 つの課題として読める
+# さ, 力 の列) から, 動きのモデルと動かし方を学ぶ見本, PATH_ は, 障害物を避けて進
+# む道を求める見本. 同じように, それぞれだけで 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -187,6 +187,38 @@ MOVE_USE_SAMPLES = [
     {"write": "操作 (力 と並べる): P(今)",
      "means": "学んだ動かし方で決めた操作を、記録した力の横に並べた表。"}
 ]
+PATH_NAME_SAMPLES = [
+    {"write": "柱: [[1, 1.2], [2, 1.6]]",
+     "means": "避けるもの。1 行が 1 本の柱の、横と縦の位置です。"},
+    {"write": "道: 求める 20 x 2, 0..3",
+     "means": "20 個の時刻の、横と縦の位置。1 行が 1 つの時刻です。"},
+    {"write": "細かい道 = between(道, 10)",
+     "means": "時刻と時刻の間を直線で 10 等分した点も並べた道。道の点だけを柱"
+              "から離すと、1 歩で柱を飛び越えた動きも、離れていることになりま"
+              "す。ロボットの腕なら、関節の角度を先にこう分けて、そこから手先の"
+              "位置を計算します。"}
+]
+PATH_TERM_SAMPLES = [
+    {"write": "動きの大きさ: sum(diff(道, dim=0)^2)",
+     "means": "1 歩ごとの動きの 2 乗の合計。短く、同じ速さで進む道になりま"
+              "す。"},
+    {"write": "出発: 道[0] = [0, 0]", "means": "初めの時刻の位置。"},
+    {"write": "着く先: 道[-1] = [3, 3]", "means": "最後の時刻の位置。"},
+    {"write": "避ける: dist(細かい道, 柱) >= 0.5",
+     "means": "どの点も、どの柱からも 0.5 以上離します。dist は、2 つの表の行ど"
+              "うしの距離です。"},
+    {"write": "歩幅: norm(diff(道, dim=0), dim=1) <= 0.3",
+     "means": "1 歩で進む長さの上限。上限が無いと、1 歩をとても大きくして、10 "
+              "等分した点の間で柱を飛び越える答えが出ることがあります。"}
+]
+PATH_MEASURE_SAMPLES = [
+    {"write": "柱までの近さ (大きいほど良い): min(dist(between(道, 100), 柱))",
+     "means": "一番近づいた所の距離。0.5 より小さければ、避けきれていませ"
+              "ん。解く式より細かく分けて確かめます。"}
+]
+PATH_USE_SAMPLES = [
+    {"write": "進み方: 道", "means": "20 個の時刻の位置の表と図。"}
+]
 NAME_SAMPLES = [
     {"write": "x, t: 0..1",
      "means": "座標。0 から 1 の範囲から点を取って、式を確かめます。"},
@@ -225,7 +257,8 @@ NAME_SAMPLES = [
     *LATENT_NAME_SAMPLES,
     *LAW_NAME_SAMPLES,
     *GROW_NAME_SAMPLES,
-    *MOVE_NAME_SAMPLES
+    *MOVE_NAME_SAMPLES,
+    *PATH_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -254,7 +287,8 @@ TERM_SAMPLES = [
     *LATENT_TERM_SAMPLES,
     *LAW_TERM_SAMPLES,
     *GROW_TERM_SAMPLES,
-    *MOVE_TERM_SAMPLES
+    *MOVE_TERM_SAMPLES,
+    *PATH_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -264,7 +298,8 @@ MEASURE_SAMPLES = [
               "に添えます。"},
     {"write": "着いた位置: v[-1]",
      "means": "値だけを見るもの。どちらが良いかを書かなければ、良し悪しは比べ"
-              "ません。"}
+              "ません。"},
+    *PATH_MEASURE_SAMPLES
 ]
 USE_SAMPLES = [
     {"write": "温度: u(x, t)",
@@ -280,5 +315,6 @@ USE_SAMPLES = [
     *LATENT_USE_SAMPLES,
     *LAW_USE_SAMPLES,
     *GROW_USE_SAMPLES,
-    *MOVE_USE_SAMPLES
+    *MOVE_USE_SAMPLES,
+    *PATH_USE_SAMPLES
 ]

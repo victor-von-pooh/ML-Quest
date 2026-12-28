@@ -23,7 +23,7 @@ WRAPPED = ("mean", "sum", "abs", "sqrt", "norm")
 
 # 前か後ろの行の値を使う関数
 ORDERED_CALLS = ("roll", "diff", "cumsum", "cumprod", "sort", "fft", "ifft",
-                 "conv", "stft")
+                 "conv", "stft", "between")
 
 # 学習の前に伝える, かかる時間と, 見つけた式の選び方
 LAW_STEP = (
