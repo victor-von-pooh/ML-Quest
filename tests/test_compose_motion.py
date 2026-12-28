@@ -19,7 +19,7 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import MOTION_DRAFTS
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.support import form_support
+from ml_quest.support import SOLVED, form_support
 from test_compose_rows import train
 from test_compose_training import TRAINING
 
@@ -34,6 +34,8 @@ FORMS = {
     "world": {"clues": ["self"], "keeps": ["foundation"],
               "shapes": ["environment"]},
     "imitation": {"clues": ["human"]},
+    "plan": {"clues": ["formula"], "keeps": ["solution"],
+             "materials": ["model"]},
     "path": {"clues": ["formula"], "keeps": ["solution"],
              "materials": ["rules"]},
 }
@@ -117,6 +119,32 @@ def write_records(root: Path, kind: str) -> Path:
     return path
 
 
+def finished(problem: dict) -> dict:
+    """
+    残りの必須の問いに答え, 答え残しが無いことを確認する関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    problem: dict
+        必須の問いに全て答えた問題の設定
+    """
+    for key, value in (
+        ("issue.pain", "動き方を決めたい。"), (f"{PART}.what", "動き方"),
+        (f"{PART}.baseline", "今の動かし方"),
+        ("verification.success", "今の動かし方より良い")
+    ):
+        problem = answer(problem, key, value)
+    assert [item["id"] for item in questions(problem) if item["applies"]
+            and item["required"] and not item["answered"]] == []
+
+    return problem
+
+
 @pytest.mark.parametrize("kind", list(MOTION_DRAFTS))
 def test_draft_is_correct(kind: str) -> None:
     """
@@ -124,7 +152,7 @@ def test_draft_is_correct(kind: str) -> None:
     """
     reading = read_compose(
         **{name: MOTION_DRAFTS[kind][name] for name in FIELDS},
-        data=None if kind == "path" else COLUMNS
+        data=None if kind in SOLVED else COLUMNS
     )
     assert [fault.sentence for fault in reading.faults] == []
     assert [note.sentence for note in reading.notes] == []
@@ -235,7 +263,9 @@ def test_records_without_environment_are_told() -> None:
     assert "「式で組み立てる」に式の例があります" in support["text"]
 
 
-@pytest.mark.parametrize("kind", list(MOTION_DRAFTS))
+@pytest.mark.parametrize("kind", [
+    kind for kind in MOTION_DRAFTS if kind != "plan"
+])
 def test_draft_is_trained(kind: str, tmp_path: Path) -> None:
     """
     課題の形に答えてデータを入れるだけで, 欄に何も書かずに学習の終わりまで通る
@@ -247,14 +277,50 @@ def test_draft_is_trained(kind: str, tmp_path: Path) -> None:
     if kind != "path":
         problem = attach_data(problem, str(write_records(tmp_path, kind)),
                               copy_to=str(tmp_path / "copies"))
-    for key, value in (
-        ("issue.pain", "動き方を決めたい。"), (f"{PART}.what", "動き方"),
-        (f"{PART}.baseline", "今の動かし方"),
-        ("verification.success", "今の動かし方より良い")
-    ):
-        problem = answer(problem, key, value)
-    assert [item["id"] for item in questions(problem) if item["applies"]
-            and item["required"] and not item["answered"]] == []
+    problem = finished(problem)
     assert compose_faults(problem) == compose_notes(problem) == []
     _, measures = train(problem, tmp_path, "trainer.epochs=2")
     assert measures and all(map(np.isfinite, measures.values()))
+
+
+def test_planning_is_told_after_world() -> None:
+    """
+    動きのモデルを学ぶ課題の案内に出る答えを選ぶと, 計画の式の例が入る
+    """
+    learned = answer(shaped(**FORMS["world"]), f"{PART}.role", COMPOSE)
+    told = "".join(form_support(learned)["next"])
+    assert "「良い解」" in told and "「学習済みのモデル」" in told
+    assert "「動作の系列」" in told
+    planned = answer(shaped(**FORMS["plan"]), f"{PART}.role", COMPOSE)
+    assert get_value(planned, f"{PART}.shapes") == ["motion"]
+    assert written_of(planned) == MOTION_DRAFTS["plan"]
+
+
+def test_learned_model_plans(tmp_path: Path) -> None:
+    """
+    記録から学んだ動きのモデルを, 重みの場所を書くだけで計画に使える. 求めた操
+    作で台車を本物の式で動かすと, 何もしないときより目標に近付く
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    learned = answer(shaped(**FORMS["world"]), f"{PART}.role", COMPOSE)
+    learned = attach_data(learned, str(write_records(tmp_path, "world")),
+                          copy_to=str(tmp_path / "copies"))
+    train(finished(learned), tmp_path / "learned", "trainer.epochs=30")
+    weights = next((tmp_path / "learned").rglob("final_model.pt"))
+    problem = answer(shaped(**FORMS["plan"]), f"{PART}.role", COMPOSE)
+    names = written_of(problem)["names"]
+    assert "重み outputs/final_model.pt" in names
+
+    # 短い時間で解くために, 3 秒分だけを計画する
+    problem = answer(problem, f"{PART}.compose.names", names.replace(
+        "outputs/final_model.pt", str(weights)
+    ).replace("60", "30") + "\n本物: 30 回, 始め 始めの状態, 次 本物 @ [[1, 0],"
+        " [0.1, 1]] + 操作[step] * [[0, 0.1]]")
+    problem = answer(problem, f"{PART}.compose.measures",
+                     "本物で着いた先: norm(本物[-1])")
+    _, measures = train(finished(problem), tmp_path / "plan",
+                        "optimizer.params.lr=0.02", "trainer.epochs=10")
+
+    # 何もしないと, 速さ -0.5 のまま位置 -0.7 まで進み, 大きさは 0.86 になる
+    assert measures["本物で着いた先"] < 0.3

@@ -339,6 +339,11 @@ MOTION_FORMS = {
               "shapes": ("motion", "value", "environment"),
               "clues": ("self", "labels", "experiment"),
               "needs": {"keeps": "foundation", "materials": "trajectory"}},
+    # 学習済みの動きのモデルの中で, 操作の並びを解く
+    "plan": {"keeps": ("solution",), "materials": ("model", "rules"),
+             "shapes": ("motion",),
+             "clues": ("formula", "reward", "self", "unlearned"),
+             "needs": {"materials": "model"}},
     # 障害物を避ける道を, 式だけで解く
     "path": {"keeps": ("solution",), "materials": ("rules",),
              "shapes": ("motion",),
