@@ -99,12 +99,47 @@ def misfits(shapes: Shapes) -> list[Fault]:
         message = misfit(sizes, tree, steps) or (
             whole_message(sizes, tree) if place != "names" else ""
         )
+        if steps is not None and message.endswith(ALIGN_HINT):
+            message += state_hint(sizes, tree)
         if message and (place, name) not in told:
             told.add((place, name))
             number, shown = reading.lines[(place, name)]
             found.append(Fault(place, number, shown, message))
 
     return found
+
+
+def state_hint(shapes: Shapes, tree: ast.AST) -> str:
+    """
+    繰り返しの中の式で, 前の回までの値を選ぶつもりの書き方があれば, 選べるもの
+    を伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        繰り返しの中の, 名前ごとの大きさ
+    tree: ast.AST
+        繰り返しの次の値の式か, その中で使う途中の量
+
+    Returns
+    ----------
+    hint: str
+        文 (状態から範囲で選んでいなければ空)
+    """
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Subscript) or not isinstance(
+            node.value, ast.Name
+        ) or node.value.id not in shapes.book.owners:
+            continue
+        index = node.slice
+        first = index.elts[0] if isinstance(index, ast.Tuple) else index
+        if isinstance(first, ast.Slice):
+            state = value_text(node.value, shapes.tree(node.value))
+            hint = (f"繰り返しの中で使う式の {state} は、今の回の値だけです。"
+                    "前の回までの値は選べません。")
+            return hint
+
+    return ""
 
 
 def empty_slices(shapes: Shapes) -> list[Fault]:
@@ -389,7 +424,7 @@ def spread_message(
                          for node, sizes in zip(nodes, given))
                 + " は、大きさが違うので計算できません。" + (
                     hint or one_column_hint(shapes, list(zip(nodes, given)))
-                    or ALIGN_HINT
+                    or point_table_hint(shapes, nodes, given) or ALIGN_HINT
                 )
             )
             return message
@@ -403,8 +438,7 @@ def spread_message(
                 columns_hint(shapes, pair)
                 if first[0] == second[0] and is_rows(first[0]) else
                 one_column_hint(shapes, pair) or row_pair_hint(shapes, pair) or
-                "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のような 1 "
-                "行の表にしてください。"
+                front_axes_hint(pair)
             )
             message = (
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
@@ -440,6 +474,14 @@ def kept_hint(
         書き方の文 (2 つの値の計算でないか, それでもそろわなければ空)
     """
     if len(nodes) != 2:
+        return ""
+
+    # 軸の数が同じで, 件数と数だけが違う組は, 件数しだいで計算できる正しい式かも
+    # しれない. 軸を残すと別の計算になるので勧めない
+    first, second = given
+    if len(first) == len(second) and not any(
+        differ(*pair) for pair in zip(first, second)
+    ):
         return ""
     for node, other in zip(nodes, reversed(given)):
         keeper = AxisKeeper(shapes)
@@ -623,6 +665,84 @@ def every_pair_hint(
     )
 
     return hint
+
+
+def front_axes_hint(pair: list[tuple[ast.expr, list]]) -> str:
+    """
+    軸の少ない方の値の前に, 長さ 1 の軸を足す書き方を返す関数
+
+    番号や座標の並びは, 計算して作ることが多く, 数を並べた表に書き直せない. 書い
+    た式をそのまま使える書き方を伝える
+
+    Parameters
+    ----------
+    pair: list[tuple[ast.expr, list]]
+        2 つの値と, その大きさ
+
+    Returns
+    ----------
+    hint: str
+        書き方の文
+    """
+    (few, count), (_, sizes) = sorted(pair, key=lambda item: len(item[1]))
+    if sum(map(is_rows, count)) > 1:
+        return "軸の数をそろえてください。"
+    shape = ", ".join([*["1"] * (len(sizes) - len(count)), *(
+        "-1" if is_rows(size) else str(size) for size in count
+    )])
+    text = ast.unparse(few).replace("**", "^")
+    hint = (
+        f"件ごとに並びの全てと計算するなら、{text} を reshape({text}, {shape}) "
+        "と書きます。" if is_rows(sizes[0]) and len(count) == 1 else
+        f"{text} を reshape({text}, {shape}) と書くと、軸の数がそろいます。"
+    )
+
+    return hint
+
+
+def point_table_hint(
+    shapes: Shapes, nodes: list[ast.expr], given: list[list]
+) -> str:
+    """
+    点どうしの表のつもりで, 1 つの点の並びだけを dist に渡した式の, 直し方を返す
+    関数
+
+    dist(p) は, 2 点の組を 1 回ずつ並べた値 (20 点なら 190 個) で, 20 x 20 の表
+    ではない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    nodes: list[ast.expr]
+        計算する値
+    given: list[list]
+        値の大きさ
+
+    Returns
+    ----------
+    hint: str
+        書き方の文 (点の数の表と計算する, dist を使う式でなければ空)
+    """
+    # 途中の量の名前で書いた値も, 式までたどる
+    rows = shapes.book.rows
+    used = {name for node in nodes for word in formula_names(node)
+            for name in shapes.book.reach(word) if name in rows}
+    trees = [*nodes, *(rows[name] for name in sorted(used))]
+    calls = [item for tree in trees for item in ast.walk(tree)
+             if isinstance(item, ast.Call) and item.func.id == "dist"
+             and len(item.args) == 1]
+    for call in calls:
+        points = shapes.tree(call.args[0])
+        if points and points[:1] * 2 in given:
+            text = ast.unparse(call.args[0]).replace("**", "^")
+            hint = (
+                f"dist({text}) は、2 点の組を 1 回ずつ並べた値です。全ての点ど"
+                f"うしの表にするなら、dist({text}, {text}) と書きます。"
+            )
+            return hint
+
+    return ""
 
 
 def row_pair_hint(

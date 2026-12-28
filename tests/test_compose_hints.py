@@ -299,6 +299,16 @@ def test_unwritable_kinds_are_told(line: str, words: str) -> None:
     ("x: 0..1\nu: モデル x -> 3", "sum(u / sum(u, dim=1))",
      "sum(u, dim=1) を「sum(u, dim=1, keepdim=True)」と書くと"),
     ("a: 求める 4 x 3", "mse(a, sum(a, dim=1))", "大きさをそろえてください。"),
+    # 点どうしの表のつもりで, 2 点の組を並べた値を使う式 (途中の量を通しても)
+    ("p: 求める 20 x 2", "sum((dist(p) <= 1) * (1 - eye(20)))",
+     "dist(p, p) と書きます。"),
+    ("p: 求める 20 x 2\n近い = where(dist(2 * p) <= 1, 1, 0)",
+     "sum(p^2) + sum(近い * (1 - eye(20)))",
+     "dist(2 * p, 2 * p) と書きます。"),
+    # 繰り返しの中で, 前の回までの値を選ぶつもりの式
+    ("a: 求める 6\n数え = sum(済み[:-1] * eye(6))\n"
+     "済み: 6 回, 始め zeros(6), 次 済み + a * 数え", "sum(済み[-1]^2)",
+     "済み (6) は、今の回の値だけです。前の回までの値は選べません。"),
     # いくつかの値の組
     ("a: 求める 3 x 3", "sum(eigh(a))", "eigh(a)[0] のように、番号で選んで"),
     ("a: 求める 4 x 3\n組 = svd(a)", "sum(2 * 組)", "組[1] のように、番号で"),
@@ -390,6 +400,12 @@ def test_misfit_sizes_are_told(names: str, formula: str, words: str) -> None:
     # 回数の違う繰り返しの, 並べた値 (回数が同じなら, 一緒に進む 1 つの値)
     ("v: 求める 10\np: 10 回, 始め 0, 次 p + v[step]\n"
      "q: 5 回, 始め 0, 次 q + p[2 * step]", "a: q[-1]^2 + sum(v^2)"),
+    # 128 件の乱数から, 当てた件の番号の表と, 128 x 128 の正解の表を作る式
+    ("番号 = randint(4, 128)\n札 = one_hot(番号, 4)\nT: モデル 札 -> 16\n"
+     "近さ = T(札) @ transpose(T(札))\n"
+     "同じ = reshape(番号, 128, 1) == reshape(番号, 1, 128)",
+     "a: -mean(同じ * 近さ)\n"
+     "b: mean(one_hot(argmax(近さ, dim=1), 128) * 同じ)"),
 ])
 def test_fitting_sizes_are_accepted(names: str, terms: str) -> None:
     """
@@ -426,6 +442,31 @@ def test_every_pair_is_told(
     sentence = first_fault(names, f"a: sum(abs({formula}))")
     assert sentence is not None and f"全ての組を計算するなら、{way}" in sentence
     assert first_fault(names, f"a: sum(abs({fixed}))") is None
+
+
+@pytest.mark.parametrize(("names", "formula", "way", "fixed"), [
+    # 1 行の表と, 前にもう 1 つ軸のある値
+    ("横: [[0, 1, 2, 3]]\nc: 求める 2", "(横 - reshape(c, 2, 1, 1))^2",
+     "横 を reshape(横, 1, 1, 4) と書くと、軸の数がそろいます。",
+     "(reshape(横, 1, 1, 4) - reshape(c, 2, 1, 1))^2"),
+    # 数を並べた表に書き直せない値
+    ("d: 求める 4 x 3", "reshape(d, 4, 3, 1) * eye(3)",
+     "eye(3) を reshape(eye(3), 1, 3, 3) と書くと、軸の数がそろいます。",
+     "reshape(d, 4, 3, 1) * reshape(eye(3), 1, 3, 3)"),
+    ("k: 求める 5\nx = arange(64) / 64", "sin(reshape(k, 5, 1, 1) * x)",
+     "x を reshape(x, 1, 1, 64) と書くと、軸の数がそろいます。",
+     "sin(reshape(k, 5, 1, 1) * reshape(x, 1, 1, 64))")
+])
+def test_front_axes_are_told(
+    names: str, formula: str, way: str, fixed: str
+) -> None:
+    """
+    軸の数の違う値には, 書いた式をそのまま使える直し方を伝える. そのとおりに直
+    した式には, 直す所が残らない
+    """
+    sentence = first_fault(names, f"a: sum({formula})")
+    assert sentence is not None and sentence.endswith(way)
+    assert first_fault(names, f"a: sum({fixed})") is None
 
 
 def test_every_pair_of_data_rows_needs_reshape() -> None:
