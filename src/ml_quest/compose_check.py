@@ -41,6 +41,7 @@ from ml_quest.compose_shapes import (
     passed_places, passed_trees, read_data, size_mismatch
 )
 from ml_quest.compose_slopes import check_slopes
+from ml_quest.compose_starts import starts_faults
 from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
     FormulaError, List, clean_text, formula_error, formula_names, near_names,
@@ -420,6 +421,9 @@ def check_reading(
         reading.faults += follow_misfits(settled) or misfits(settled)
     if not reading.faults:
         check_stepped(reading)
+    if not reading.faults:
+        for fault in starts_faults(reading, read_data(reading, data)):
+            add_fault(reading, "names", *fault)
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)
         reading.unfit += follow_misfits(today) or misfits(today)

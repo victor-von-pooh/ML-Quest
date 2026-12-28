@@ -352,6 +352,33 @@ def test_train_tells_values_at_ends(tmp_path: Path) -> None:
         assert part in text
 
 
+def test_train_keeps_the_best_of_many_starts(tmp_path: Path) -> None:
+    """
+    求める値の行に「始め 16 通り」と書くと, 元に戻らない始めの値があっても, 元の
+    波に戻った答えを残し, 何通りが同じ答えに着いたかを結果の文で伝える
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    make_project(composed("phase"), project)
+    done = subprocess.run([sys.executable, "train.py", "trainer.epochs=100"],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*"))
+    found = pytest.importorskip("ml_found")
+    rows = {item["name"]: item["rows"]
+            for item in found.load_evaluations(str(run))}
+    gaps = [row["元の波とのずれ"] for row in rows["starts"]]
+    solved = sum(gap < 0.01 for gap in gaps)
+    assert len(gaps) == 16 and 1 < solved < 16
+    assert rows["measures"][0]["元の波とのずれ"] < 0.01
+    assert ("始めの値を 16 通り試した中で、最も良い答えです。ほかに "
+            f"{solved - 1} 通りが、ほぼ同じ良さの答えに着きました。") in (
+        read_verdict(run).text
+    )
+
+
 def test_train_uses_all_rows(tmp_path: Path) -> None:
     """
     モデルの無い課題は, 分割したデータセットでも全ての行で答えを決め, 守る条

@@ -27,12 +27,13 @@ import yaml
 
 from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
 from ml_quest.composed import (
-    COMPOSED_EVALUATIONS, RANGES_TABLE, composed_reading
+    COMPOSED_EVALUATIONS, RANGES_TABLE, STARTS_TABLE, composed_reading
 )
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
 from ml_quest.questions import PART
 from ml_quest.range_ends import movable_ranges, range_rows
+from ml_quest.start_rows import start_rows
 from ml_quest.skeleton import (
     answers_payoff, needs_plain_rival, uncountable_reason
 )
@@ -569,8 +570,8 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     Returns
     ----------
     evaluations: list[Evaluation]
-        2 つの表と, 範囲の端で止まった求める値の表 (式ごとの値の表が無い実験
-        では空)
+        式ごとの値などの表と, 範囲の端で止まった求める値の表と, 始めの値を何
+        通り試したかの表 (式ごとの値の表が無い実験では空)
     """
     names = {f"{name}.json" for name in COMPOSED_EVALUATIONS}
     evaluations = load_evaluations(
@@ -581,7 +582,8 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
         {evaluation.name: evaluation for evaluation in evaluations}
     ) is None:
         return []
-    evaluations += range_evaluations(folder.parent)
+    evaluations += [*range_evaluations(folder.parent),
+                    *start_evaluations(folder.parent, evaluations)]
 
     return evaluations
 
@@ -646,6 +648,41 @@ def range_evaluations(run_dir: Path) -> list[Evaluation]:
     )] if rows else []
 
     return evaluations
+
+
+def start_evaluations(
+    run_dir: Path, evaluations: list[Evaluation]
+) -> list[Evaluation]:
+    """
+    始めの値を何通り試し, いくつが同じ良さになったかの表を作る関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+    evaluations: list[Evaluation]
+        実験が残した評価の表
+
+    Returns
+    ----------
+    found: list[Evaluation]
+        1 つの表. 始めの値を何通りも試せない課題か, 設定を読めないときは空
+        (判定を止めないため)
+    """
+    try:
+        rows = start_rows(
+            yaml.safe_load(read_plain_file(
+                run_dir / RUN_CONFIG_FILE, None, MAX_CONFIG_BYTES
+            ) or b""), {item.name: item for item in evaluations}
+        )
+    except PROBLEM_ERRORS:
+        rows = []
+    found = [Evaluation(
+        name=STARTS_TABLE, split=None, kind="table", rows=rows,
+        total_rows=len(rows), columns=list(rows[0])
+    )] if rows else []
+
+    return found
 
 
 def compare_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
