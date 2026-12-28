@@ -4,7 +4,7 @@ import re
 from typing import Any, Optional
 
 from ml_quest.compose_role import (
-    compose_faults, compose_notes, is_composed
+    compose_faults, compose_notes, is_composed, unneeded_keys
 )
 from ml_quest.form import (
     FORM_NAMES, FREE_ROLES, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES,
@@ -590,8 +590,11 @@ def check_missing(problem: dict) -> list[dict]:
     """
     # 今の答えのもとで要る問いだけ
     found: list[dict] = []
+    unneeded = unneeded_keys(problem)
     for question in QUESTIONS:
-        if not question["required"] or not applies(problem, question):
+        if not question["required"] or question["id"] in unneeded or (
+            not applies(problem, question)
+        ):
             continue
         # 手元に残したいものは, 役割だけに答えた問題なら役割から決まる
         value = (used_value(problem, KEEPS_KEY)

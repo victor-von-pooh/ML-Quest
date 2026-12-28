@@ -42,6 +42,9 @@ READINGS_KEPT = 16
 DATA_HINT = ("手元のデータの名前なら、「手元のデータはどこにありますか」に、先"
              "にデータを入れてください。")
 
+# 学ぶものを書いた行の目印
+LEARNED_WORDS = re.compile("求め|モデル")
+
 # 名前が無いと伝える文 (名前の後に, 似た名前か, 使える名前の一覧が続く)
 UNKNOWN_NAME = re.compile(
     r"(\w+) という名前がありません。((?:近い|使える)名前|名前の代わり|$)"
@@ -272,6 +275,39 @@ def packed_reading(answers: Answers) -> bytes:
     packed = pickle.dumps(read_compose(**answers.given))
 
     return packed
+
+
+def unneeded_keys(problem: dict) -> tuple[str, ...]:
+    """
+    計算だけの課題で, 答えなくてよくなる問いの識別子を返す関数
+
+    最短経路や乱数で値段を出す計算のように, 書いた計算の答えだけを見る課題に
+    は, 小さくするものも, 比べる相手も無い
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    keys: tuple[str, ...]
+        問いの識別子 (計算だけの課題でなければ空)
+    """
+    if not is_composed(problem) or active_value(
+        problem, COMPOSE_KEYS["terms"]
+    ):
+        return ()
+    reading = read_composed(problem)
+
+    # 求める値かモデルの行を読めなかっただけの課題は, 計算だけとはみなさない
+    lost = any(fault.field == "names" and LEARNED_WORDS.search(fault.text)
+               for fault in reading.faults)
+    keys = (COMPOSE_KEYS["terms"], f"{PART}.baseline") if (
+        reading.calculated and not lost
+    ) else ()
+
+    return keys
 
 
 def compose_faults(problem: dict) -> list[tuple[str, str]]:

@@ -2451,6 +2451,7 @@ def questions(problem: dict) -> list[dict]:
     """
     # 式に書ける名前は, この問題の設定を読むモジュールが作る
     from ml_quest.compose_guide import known_names, own_samples
+    from ml_quest.compose_role import unneeded_keys
 
     # 画面に出す順 (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行).
     # 段に分けた問題は段ごとに
@@ -2460,6 +2461,7 @@ def questions(problem: dict) -> list[dict]:
         return items
     items: list[dict] = []
     known: Optional[list[dict]] = None
+    unneeded = unneeded_keys(problem)
     for question in QUESTIONS:
         value = get_value(problem, question["id"])
         item = {key: item for key, item in worded(problem, question).items()
@@ -2486,6 +2488,7 @@ def questions(problem: dict) -> list[dict]:
         item["value"] = copy.deepcopy(value)
         item["answered"] = is_answered(value)
         item["applies"] = applies(problem, question)
+        item["required"] = item["required"] and item["id"] not in unneeded
         if "examples" in item:
             item["examples"] = copy.deepcopy(item["examples"])
         if question["id"] in FORMULA_KEYS:

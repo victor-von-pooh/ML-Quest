@@ -73,6 +73,10 @@ COMPOSE_NEEDS = {
 # 学習するモデルが無く, 求める値がある問題で, 推論の段階が要らない理由の文
 ANSWER_NEEDS = "求めた値そのものが答えです。"
 
+# 計算だけの問題で, 推論の段階が要らない理由の文
+CALCULATED_NEEDS = ("計算した値そのものが答えです。学習・評価の段階の結果で見ら"
+                    "れます。")
+
 # 式を形から探す問題で, 推論の段階が要らない理由の文
 LAW_NEEDS = ("見つけた式そのものが答えです。学習・評価の段階の結果に、長さごとの"
              "式が並びます。")
@@ -1232,6 +1236,8 @@ def stage_needs(
             needs["infer"].update(answers=True, reason=ANSWER_NEEDS)
         if reading.law is not None:
             needs["infer"]["reason"] = LAW_NEEDS
+        if reading.calculated:
+            needs["infer"]["reason"] = CALCULATED_NEEDS
         return needs
 
     # 方策と異常の検知の距離で要らない段階

@@ -538,6 +538,27 @@ class Reading:
     starts: dict[str, int] = field(default_factory=dict)
 
     @property
+    def calculated(self) -> bool:
+        """
+        学ぶものが無く, 書いた計算をそのまま行う課題かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        calculated: bool
+            小さくするもの, 守る条件, 求める値, モデルのどれも無く, 結果の確認に
+            使う値か, 学習の後に使う値があれば True
+        """
+        calculated = bool(self.measures or self.uses) and not (
+            self.terms or self.unknowns or self.models
+        )
+
+        return calculated
+
+    @property
     def states(self) -> dict[str, dict]:
         """
         繰り返しの状態を, 名前から引けるように返す関数

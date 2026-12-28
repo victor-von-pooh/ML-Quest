@@ -6,7 +6,9 @@
 結論, 次にすること, 数の順に並べる. 正解の無い課題もあり, 値が悪くても作ったもの
 を使えることがあるので, 良し悪しは決めない. 悪くなった値と, 守れていない条件があ
 るかだけを呼ぶ側 (ml_quest.verdict) に返す. 式を形から探した課題では, 見つけた式
-と, 測った値とのずれ (evaluations/laws.json) を文にする
+と, 測った値とのずれ (evaluations/laws.json) を文にする. 学ぶものが無い計算だけ
+の課題には式ごとの値の表も比べる相手も無いので, 既知の値に届いたかと, 乱数を変え
+て計算した値の幅 (evaluations/calculated.json) を文にする
 
 ファイルは読まない. 評価の表は ml_quest.verdict の EvaluationLike の形で受け取る
 """
@@ -20,15 +22,16 @@ from ml_quest.formula_syntax import FUNCTIONS
 
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
 # 表, 式を形から探した課題だけにある, 長さごとの式の表, 始めの値を何通りも試した
-# 課題だけにある, 組ごとの表の名前
+# 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
 LAWS_EVALUATION = "laws"
 STARTS_EVALUATION = "starts"
+CALCULATED_EVALUATION = "calculated"
 COMPOSED_EVALUATIONS = (
     TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION,
-    STARTS_EVALUATION
+    STARTS_EVALUATION, CALCULATED_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
@@ -52,6 +55,13 @@ TERM_COLUMNS = ("name", "formula", "kind", "value", "value_baseline", "worst")
 
 # 長さごとの式の表の列 (error は, ずれを測った値の標準偏差で割った割合)
 LAW_COLUMNS = ("chosen", "formula", "size", "error", "exact")
+
+# 計算した式の表の列と, 乱数を使う計算だけにある, 乱数を変えて計算した値の幅の列
+CALCULATED_COLUMNS = ("name", "formula", "kind", "value")
+SPREAD_COLUMNS = ("lowest", "highest", "mean", "count")
+
+# 計算した式の表の kind の値 (学習の後に使う値. 値は見本に残る)
+USED_KIND = "学習の後に使う値"
 
 # 結果に使った式より短くても勧める式の, ずれの割合の上限. 結果に使った式の 2 倍か,
 # 0.1% の大きい方 (とても小さい余分な項の付いた式が, 結果に使われることがある)
@@ -118,6 +128,7 @@ TOLD_KINDS = (OVER, REACHED, MATCHED, BETTER, WORSE, SAME, ALONE, APART)
 
 LOST_TITLE = "計算できなかった値があります"
 HELD_TITLE = "条件を守れています"
+CALCULATED_TITLE = "計算が終わりました"
 USABLE_NEXT = (
     "値が悪くても使えることはあるので、結果の中身も見て決めてください。"
 )
@@ -236,10 +247,13 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     Returns
     ----------
     reading: Optional[Reading]
-        見出しと文. 式ごとの値の表が無ければ None
+        見出しと文. 式ごとの値の表が無く, 計算だけの課題でもなければ None
     """
     terms = evaluations.get(TERMS_EVALUATION)
-    if terms is None or not is_terms(terms):
+    if terms is None:
+        return calculated_reading(evaluations.get(CALCULATED_EVALUATION),
+                                  evaluations.get(MEASURES_EVALUATION))
+    if not is_terms(terms):
         return None
     rival = rival_of(terms, evaluations.get(SEARCH_EVALUATION))
     measured = measure_lines(evaluations.get(MEASURES_EVALUATION), rival)
@@ -281,6 +295,174 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     )
 
     return reading
+
+
+def calculated_reading(calculated: Any, measures: Any) -> Optional[Reading]:
+    """
+    学ぶものが無い, 計算だけの課題の結果を伝える文を作る関数
+
+    比べる相手が無いので, 既知の値に届いたかと, 乱数による値の幅を伝える
+
+    Parameters
+    ----------
+    calculated: Any
+        計算した式の表 (EvaluationLike. 無ければ None)
+    measures: Any
+        測る値の表 (無ければ None)
+
+    Returns
+    ----------
+    reading: Optional[Reading]
+        見出しと文. 計算した式の表が無ければ None
+    """
+    if not is_calculated(calculated):
+        return None
+    lines = plain_lines(measures)
+    names = {kind: [line.name for line in lines if line.kind == kind]
+             for kind in {line.kind for line in lines}}
+    endings = {
+        LOST: "数になりませんでした (nan か無限大)。",
+        OVER: "既知の最良の値を超えました。",
+        REACHED: "既知の最良の値に届きました。",
+        MATCHED: "既知の値に届きました。", APART: "既知の値とは違う値です。"
+    }
+    lost = LOST in names
+    texts = [f"{listed(names[kind])}は{ending}"
+             for kind, ending in endings.items() if kind in names]
+    if lost:
+        texts.append("0 で割る所や、log と sqrt に 0 以下の値が入る所が無いか"
+                     "を確認してください。")
+    texts += [*spread_texts(calculated.rows),
+              *numbers_of(lines, Rival("", "", False, False))]
+    used = [row["name"] for row in calculated.rows if row["kind"] == USED_KIND]
+    if used:
+        texts.append(f"{listed(used)}は、「見本」で見られます。")
+    title = LOST_TITLE if lost else (
+        "既知の値とは違う値があります" if APART in names
+        else "既知の値に届きました" if {OVER, REACHED, MATCHED} & set(names)
+        else CALCULATED_TITLE
+    )
+    reading = Reading(
+        caution=lost, title=title, text="".join(texts),
+        split=calculated.split, unmet=LOST_REASON if lost else None
+    )
+
+    return reading
+
+
+def is_calculated(evaluation: Any) -> bool:
+    """
+    計算した式の表の形かを返す関数
+
+    Parameters
+    ----------
+    evaluation: Any
+        評価 (EvaluationLike. 無ければ None)
+
+    Returns
+    ----------
+    shaped: bool
+        列がそろい, 全ての行が名前を持てば True
+    """
+    rows = getattr(evaluation, "rows", None)
+    shaped = (
+        evaluation is not None and evaluation.kind == "table"
+        and isinstance(rows, list) and 0 < len(rows) == evaluation.total_rows
+        and all(
+            isinstance(row, dict) and set(CALCULATED_COLUMNS) <= set(row)
+            and isinstance(row["name"], str) for row in rows
+        )
+    )
+
+    return shaped
+
+
+def plain_lines(evaluation: Any) -> list[Line]:
+    """
+    比べる相手の無い, 測る値の表の値を 1 つずつ見る関数
+
+    Parameters
+    ----------
+    evaluation: Any
+        測る値の表 (無ければ None)
+
+    Returns
+    ----------
+    lines: list[Line]
+        既知の値と比べた結果 (測る値の表が無いか, 形が違えば空)
+    """
+    if not is_measures(evaluation):
+        return []
+    row, lines = evaluation.rows[0], []
+    better = getattr(evaluation, "better", None) or {}
+    for name in row:
+        if name.endswith(KNOWN_SUFFIX) and (
+            name.removesuffix(KNOWN_SUFFIX) in row
+        ):
+            continue
+        known = finite_of(row, f"{name}{KNOWN_SUFFIX}")
+        line = value_line(name, finite_of(row, name), None, known,
+                          better.get(name), Rival("", "", False, False))
+
+        # 向きを書いた値に比べる相手が無いのは, 計算できなかったからではない
+        if line.kind == ALONE:
+            line = line._replace(kind=PLAIN if known is None else APART)
+        lines.append(line)
+
+    return lines
+
+
+def spread_texts(rows: list[dict[str, Any]]) -> list[str]:
+    """
+    乱数を変えて計算した値の幅を文にする関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        計算した式の表の行
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (幅のある値が無ければ空)
+    """
+    wide = [row for row in rows if None not in [
+        finite_of(row, name) for name in SPREAD_COLUMNS
+    ] and row["lowest"] < row["highest"]]
+    if not wide:
+        return []
+    shown = "、".join(
+        f"「{row['name']}」が {amount(row['lowest'])} から "
+        f"{amount(row['highest'])} (平均 {amount(row['mean'])})"
+        for row in wide[:MAX_SHOWN]
+    )
+    texts = [f"乱数を変えて {amount(wide[0]['count'])} 回計算すると、{shown} で"
+             "した。"]
+
+    return texts
+
+
+def is_measures(evaluation: Any) -> bool:
+    """
+    測る値の表の形かを返す関数
+
+    Parameters
+    ----------
+    evaluation: Any
+        評価 (EvaluationLike. 無ければ None)
+
+    Returns
+    ----------
+    shaped: bool
+        値を 1 行に並べた表なら True
+    """
+    shaped = (
+        evaluation is not None and evaluation.kind == "table"
+        and isinstance(evaluation.rows, list) and len(evaluation.rows) == 1
+        and isinstance(evaluation.rows[0], dict)
+    )
+
+    return shaped
 
 
 def is_laws(evaluation: Any) -> bool:
@@ -530,10 +712,7 @@ def measure_lines(evaluation: Any, rival: Rival) -> list[Line]:
     lines: list[Line]
         比べた結果 (測る値の表が無いか, 形が違えば空)
     """
-    if evaluation is None or evaluation.kind != "table" or not (
-        isinstance(evaluation.rows, list) and len(evaluation.rows) == 1
-        and isinstance(evaluation.rows[0], dict)
-    ):
+    if not is_measures(evaluation):
         return []
     row = evaluation.rows[0]
     better = getattr(evaluation, "better", None) or {}

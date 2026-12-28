@@ -104,6 +104,9 @@ TRIAL_RIVAL = "無作為に何度も試した中で最も良い解"
 START_RIVAL = "学習する前の状態"
 LAW_RIVAL = "いつも平均を答える式"
 
+# 計算だけの課題で, 学習を始めると何をするかの画面の文
+CALCULATED_STEP = "学ぶものが無いので、書いた計算を 1 回だけ行って終わります。"
+
 # README の手順の頭に書く, 後ろの段階の名前と, 使うライブラリ
 STEP_STAGES = {
     "data": ("データの分析", "ML-EDA"),
@@ -115,8 +118,8 @@ STEP_STAGES = {
 HEAD = Template('''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-問題に書いた式は config の compose にあり, ML-Found がその式のとおりに学習する.
-式, 重み, 学習率を変えるときは, このファイルでなく config を直す
+問題に書いた式は config の compose にあり, ML-Found がその式のとおりに$does.
+${changed}を変えるときは, このファイルでなく config を直す
 """
 from pathlib import Path
 import shutil
@@ -957,23 +960,43 @@ $lines
     for name in cfg.compose.get("measures") or {}:
         row = tables["measures"][0]
         known = f"{name}_known"
-        lines.append(
-            f"確認に使う値 {name}: {digits(row[name])} (比べる相手 "
-            f"{digits(row[f'{name}_baseline'])}"
-            + (f"、既知の値 {digits(row[known])})" if known in row else ")")
-        )
+$measure
     for line in lines:
         experiment.logger.info(line)
         print(line)
 ''')
 
-# 端末に出す理由と, 出す行 (守る条件がある課題と, 式を形から探す課題)
+# 確認に使う値の行 (比べる相手のある課題と, 計算だけの課題)
+RIVAL_MEASURE = '''\
+        lines.append(
+            f"確認に使う値 {name}: {digits(row[name])} (比べる相手 "
+            f"{digits(row[f'{name}_baseline'])}"
+            + (f"、既知の値 {digits(row[known])})" if known in row else ")")
+        )'''
+PLAIN_MEASURE = '''\
+        lines.append(
+            f"確認に使う値 {name}: {digits(row[name])}"
+            + (f" (既知の値 {digits(row[known])})" if known in row else "")
+        )'''
+
+# 端末に出す理由と, 出す行 (守る条件がある課題, 式を形から探す課題, 計算だけの課
+# 題)
 LIMIT_REASON = '''\
 値が小さくなっても, 条件を破ったままの答えは使えない. 結果の画面を開く前
     に気付けるように, 端末と記録の両方に出す'''
 LAW_REASON = '''\
 結果に使う式は 1 つだけ. 誤差が同じくらいの短い式に気付けるように, 端末と記
     録の両方に並べる'''
+SPREAD_REASON = '''\
+乱数を使う計算の値は, 乱数を変えると変わる. 1 回の値だけを見て決めないよう
+    に, 端末と記録の両方に出す'''
+SPREAD_LINES = '''\
+    lines = [
+        f"乱数を変えて {row['count']} 回計算した {row['name']}: "
+        f"{digits(row['lowest'])} から {digits(row['highest'])} "
+        f"(平均 {digits(row['mean'])})" for row in tables["calculated"]
+        if row.get("count")
+    ]'''
 LIMIT_LINES = '''\
     lines = [
         f"守る条件 {row['name']}: 最も大きく破った量 {digits(row['worst'])} "
@@ -1018,7 +1041,7 @@ MAIN = Template('''
 
 def main() -> None:
     """
-    問題に書いた式で学習し, 結果を実験に残す関数
+    問題に書いた$work, 結果を実験に残す関数
 
     Parameters
     ----------
@@ -1043,7 +1066,7 @@ $read
     write_task(experiment, $task)
     experiment.logger.info(f"問題: {PROBLEM_NAME}. 作るもの: {PREDICT}")
 $noticed$before
-    # 学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)
+    # $saved
     train_composition(cfg, experiment$given$named)
 $result
     # 実験だけで見直せるように, 問題の設定${copy_note}のコピー
@@ -1127,6 +1150,12 @@ SIZES = {
     "points": "  # 範囲から 1 回に引く点の数\n  points: 512\n",
     "steps": f"  # 1 エポックの更新の回数\n  steps: {STEPS}\n",
 }
+
+# 計算だけの課題で, 1 回の計算に使う点の数
+DRAWN_POINTS = (
+    "  # 範囲から引く点の数. 増やすと, 乱数による値の幅が狭くなる\n"
+    "  check_points: 20000\n"
+)
 
 # 試しながら探す課題の, 進み具合を記録する回数と, 試す回数の変え方. 試す回数
 # は, 書かなければ ML-Found が求める値の数から決める
@@ -1418,6 +1447,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ),
         talks="\nfrom ml_found.compose.conversations import (\n"
               "    NUMBER_FAULTS, number_conversations\n)" if talks else "",
+        does="計算する" if reading.calculated else "学習する",
+        changed="式" if reading.calculated else "式, 重み, 学習率",
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or ""))
     )]
@@ -1530,10 +1561,14 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(SHAPES_PART)
     if shown:
         parts.append(RESULT_PART.substitute(
-            lines=LAW_LINES if reading.law else LIMIT_LINES,
+            lines=LAW_LINES if reading.law else SPREAD_LINES
+            if reading.calculated else LIMIT_LINES,
             shown="長さごとに一番良かった式" if reading.law
+            else "乱数を変えて計算した値の幅" if reading.calculated
             else "守る条件を破った量",
-            reason=LAW_REASON if reading.law else LIMIT_REASON
+            reason=LAW_REASON if reading.law else SPREAD_REASON
+            if reading.calculated else LIMIT_REASON,
+            measure=PLAIN_MEASURE if reading.calculated else RIVAL_MEASURE
         ))
     parts.append(main_text(rows, names, split, filled, shown, reading))
     script = "".join(parts)
@@ -1664,7 +1699,11 @@ def main_text(
         noticed=NOTICE_LINES.substitute(tensors=sized) if reading.measured
         else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
-        copy_note="とモデルの定義" if rows else "", copy=copy
+        copy_note="とモデルの定義" if rows else "", copy=copy,
+        work="計算を行い" if reading.calculated else "式で学習し",
+        saved="計算と結果の保存 (確認に使う値, 学習の後に使う値の図と表)"
+        if reading.calculated else
+        "学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)"
     )
 
     return text
@@ -1904,6 +1943,8 @@ def compose_text(
     sizes = "".join(text for name, text in SIZES.items() if (
         reading.places if name == "points" else not (batched or searched)
     )) + (SEARCH_SIZE if searched and not law else "")
+    if reading.calculated:
+        sizes = DRAWN_POINTS if reading.places else ""
 
     # 画像などを読まないモデルは小さく, CPU の方が速い
     large = any(len(port.get("shape", [0, 0])) > 1 for row in rows.values()
@@ -1969,12 +2010,16 @@ def compose_text(
             "  # 小さな計算は CPU の方が速い (GPU を使うなら cuda か mps)\n"
             "  device: cpu\n"
         ),
-        optimizer="" if searched else OPTIMIZER.substitute(
+        optimizer="" if searched or (
+            reading.calculated
+        ) else OPTIMIZER.substitute(
             lr=language_rate(reading) if ready or tuned
             else MODEL_RATE if rows else FOUND_RATE
         ),
-        epochs=epochs,
-        length="進み具合を記録する回数. 変えても, 試す式の数は変わらない" if law
+        epochs=1 if reading.calculated else epochs,
+        length="学ぶものが無いので, 書いた計算を 1 回だけ行う"
+        if reading.calculated else
+        "進み具合を記録する回数. 変えても, 試す式の数は変わらない" if law
         else "学習の長さ (学習用のデータを 1 回使い切るまでが 1 エポック)"
         if batched
         else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
@@ -2061,8 +2106,10 @@ def compose_readme(problem: dict) -> str:
                       *written.strip().splitlines(), "```", ""]
 
     lines += ["## 次にすること", "", *step_lines(problem)]
-    lines += ["", "## 結果のどこを見るか", "", *result_lines(
-        reading, bool(names) and takes_all_rows(problem, reading)
+    whole = bool(names) and takes_all_rows(problem, reading)
+    lines += ["", "## 結果のどこを見るか", "", *(
+        calculated_results(reading, whole) if reading.calculated
+        else result_lines(reading, whole)
     )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
@@ -2123,6 +2170,8 @@ def compose_steps(problem: dict) -> list[dict]:
             f"{divided}式は、ここで書き出した値で計算します。モデルの出力の目標"
             "にする値が 0 から大きく離れているなら、「標準化」の手順を足してくだ"
             "さい。" if rows else
+            "全ての行を元の順のまま使うので、分割も並べ替えもしないでください。"
+            "式は、ここで書き出した値で計算します。" if reading.calculated else
             "全ての行を使って答えを決めるので、分割しないでください。式は、ここ"
             "で書き出した値で計算します。"
         )
@@ -2147,6 +2196,7 @@ def compose_steps(problem: dict) -> list[dict]:
                 "始める前に全ての式を 1 回計算し、直す所があれば、その式の名前"
                 "と直し方を示して止まります。終わったら、同じ段階で結果を見てく"
                 "ださい。" + (
+                    CALCULATED_STEP if reading.calculated else
                     LAW_STEP if reading.law else
                     "守る条件があるので、最も大きく破った量を先に確認してくださ"
                     "い。" if limits else ""
@@ -2448,6 +2498,45 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
 
     lines += ["", "結果が良すぎるときは, 守る条件の書き忘れを疑う (例: 腕が 1 歩"
               "で障害物を飛び越えていて, ぶつからないことになっている)."]
+
+    return lines
+
+
+def calculated_results(reading: Reading, whole: bool) -> list[str]:
+    """
+    README の「結果のどこを見るか」の行を, 計算だけの課題で作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    whole: bool
+        データを使うか
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行
+    """
+    lines = ["結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残り, 学習・評価の"
+             "段階の画面で見られる. 学ぶものが無いので, 学習の曲線と比べる相手は"
+             "無い.", ""]
+    if reading.measures:
+        lines += [
+            "- `measures`: 結果の確認に使う値. 既知の値を書いた行は, その値 (`"
+            "_known`) も並ぶ",
+            "- `calculated`: 書いた式と値. 乱数を使う計算では, 乱数を変えて 5 回"
+            "計算した値の, 最も小さい値 (`lowest`), 最も大きい値 (`highest`), "
+            "平均 (`mean`) も並ぶ"
+        ]
+    if reading.uses:
+        shown = ", ".join(f"`{name}`" for name in reading.uses)
+        lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
+                     "に, 計算した画像, 線の図, 表が並ぶ")
+    if reading.loops:
+        lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
+    if whole:
+        lines.append("- 入れたデータは, 分割せずに, 全ての行を元の順のまま渡す")
 
     return lines
 
@@ -2765,6 +2854,15 @@ def change_lines(
     lines: list[str]
         箇条書きの行
     """
+    if reading.calculated:
+        lines = [
+            "変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問題"
+            "の設定で直して書き出し直す.", "",
+            "- 式: `compose` の `measures` と `uses`, 途中の量は `values`",
+            *(["- 範囲から引く点の数: `compose.check_points`. 値の幅が広いなら増"
+               "やす"] if reading.places else [])
+        ]
+        return lines
     lines = ["変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問"
              "題の設定で直して書き出し直す.", "",
              "- 式: `compose` の `terms` の `formula`",
