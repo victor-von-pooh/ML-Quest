@@ -4,6 +4,7 @@
 # その場で確かめるので, PyTorch を読まない
 from collections import Counter
 import copy
+import itertools
 import keyword
 import re
 import unicodedata
@@ -36,6 +37,12 @@ SHAPE = r"\d+(?:\s*[x×*]\s*\d+)*"
 # ML-ModelControl の定義の入力と出力に使える名前
 PORT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 EXPORT_NAMES = ("self", "torch", "nn", "ops", "result", "_pick")
+
+# 受け取るものと出すものの, 名前と大きさの間に書ける言葉と, 括弧に入れた大きさ
+# (括弧の前の名前は無くてもよい)
+SIZED = re.compile(
+    rf"(\S.*?)\s*(?:は|[:=])\s*({SHAPE})|(\S.*?)?\s*\(\s*({SHAPE})\s*\)"
+)
 
 # 受け取るものと出すものの前に書ける種類の言葉から, ML-ModelControl の
 # default_spec の種類
@@ -2475,7 +2482,9 @@ def plain_option(text: str) -> str:
         PERIODIC_WORDS.fullmatch(text)
     ) else ""
     for word, others in OTHER_OPTIONS.items():
-        found = re.fullmatch(rf"(?:{others})\s*[=:は]?\s*(\d+)", text)
+        found = re.fullmatch(
+            rf"(?:{word}(?=\s*[=:は])|{others})\s*[=:は]?\s*(\d+)", text
+        )
         if found:
             option = f"{word} {found.group(1)}"
     near = None if OPTION.match(text) else NEAR_WORDS.fullmatch(text)
@@ -2637,7 +2646,8 @@ def port_of(text: str) -> Optional[dict]:
     ----------
     text: str
         例: x, 3 x 64 x 64, recon 3 x 64 x 64, 点の集まり 100 x 3,
-        複素数 波形 1 x 64, image と同じ
+        複素数 波形 1 x 64, image と同じ, 速度 は 2, mean: 2, 圧力 (1),
+        (3 x 64)
 
     Returns
     ----------
@@ -2652,6 +2662,9 @@ def port_of(text: str) -> Optional[dict]:
         port = {"name": alike.group(1), "like": alike.group(2)}
         port = {key: value for key, value in port.items() if value}
         return port
+    sized = SIZED.fullmatch(text)
+    if sized:
+        text = " ".join(filter(None, sized.groups()))
     kinds = "|".join(PORT_KINDS)
     found = re.fullmatch(
         rf"(?:(複素数)(?:の|(?=[\s\d]))\s*)?(?:({kinds})(?=[\s\d])\s*)?"
@@ -2768,9 +2781,9 @@ def input_ports(name: str, left: str, right: str, model: dict) -> dict:
             )
         source = port.pop("name", None)
         named.append(source)
-        key = source if source and PORT_NAME.match(source) and (
-            not keyword.iskeyword(source) and source not in EXPORT_NAMES
-        ) else f"in{index + 1}"
+        key = source if source and is_port_name(source) else (
+            f"in{index + 1}"
+        )
         ports[key] = {**({"source": source} if source else {}), **port}
     if None in named and set(named) != {None}:
         raise LineError(
@@ -2803,12 +2816,13 @@ def output_ports(
     Returns
     ----------
     ports: dict
-        定義の出力の名前から, shape, kind, like
+        定義の出力の名前から, shape, kind, like. 書いた名前が定義に使えなけれ
+        ば out1, out2 のように番号の名前にする (式では, 書いた名前を使う)
 
     Raises
     ----------
     LineError
-        名前か大きさが足りない場合と, 定義に使えない名前の場合
+        名前か大きさが足りない場合
     """
     names = [port.get("name") for port in outputs]
     for port in outputs:
@@ -2820,25 +2834,52 @@ def output_ports(
                 f"{name}: モデル {left} -> {port['name']} と同じ"
                 if port["name"] in split_outside(left, ",") else ""
             )
-        if port.get("name") and not PORT_NAME.match(port["name"]):
-            raise LineError(
-                f"出すものの名前「{port['name']}」は使えません。英数字と _ "
-                "だけにしてください。例: 「f: モデル x -> mean 8, scale 8」。"
-            )
     if len(outputs) > 1 and None in names:
         raise LineError(
             "2 つ以上のものを出すモデルでは、出すもの 1 つずつに名前を付けて"
-            "ください。例: 「f: モデル x -> mean 8, scale 8」。"
+            "ください。例: 「f: モデル x -> 平均 8, 広さ 8」。式では、平均 か "
+            "f(x)[0] のように使います。"
         )
+    for source in names:
+        if source is not None and names.count(source) > 1:
+            raise LineError(
+                f"出すものに「{source}」という名前を 2 回使っています。1 つずつ"
+                "違う名前にしてください。"
+            )
     if names != [None]:
         model["outputs"] = names
+    free = (key for key in map("out{}".format, itertools.count(1))
+            if key not in names)
     ports = {
-        port.get("name") or "out": {
+        "out" if source is None
+        else source if is_port_name(source) else next(free): {
             key: value for key, value in port.items() if key != "name"
-        } for port in outputs
+        } for source, port in zip(names, outputs)
     }
 
     return ports
+
+
+def is_port_name(name: str) -> bool:
+    """
+    ML-ModelControl の定義の入力と出力に使える名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        書いた名前
+
+    Returns
+    ----------
+    usable: bool
+        英数字と _ だけで, Python の言葉や書き出したコードの名前と重ならなけれ
+        ば True
+    """
+    usable = PORT_NAME.match(name) is not None and (
+        not keyword.iskeyword(name) and name not in EXPORT_NAMES
+    )
+
+    return usable
 
 
 def add_state(name: str, count: str, body: str, reading: Reading) -> None:

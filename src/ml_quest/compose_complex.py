@@ -158,9 +158,9 @@ def complex_names(shapes: Shapes, waves: set[str]) -> set[str]:
     for name in reading.networks:
         ports = followed(reading, name).get("outputs") or {}
         # 同じ形にするモデルは, 出すものの名前だけを自分の行に書ける
-        keys = reading.networks[name].get("outputs") or ports
+        keys = reading.models[name].get("outputs") or ()
         names.update(key for key, port in zip(keys, ports.values())
-                     if port.get("complex") and key in reading.outputs)
+                     if port.get("complex"))
         if any(port.get("complex") for port in ports.values()):
             names.add(name)
 

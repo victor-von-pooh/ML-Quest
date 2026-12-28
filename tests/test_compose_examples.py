@@ -37,7 +37,7 @@ a, b: 求める 3 x 2, 1e-3..10, 対数, 始め 0.5
 
 # 例の中で, 書いた数か名前をほかのものに替えてよいと, 文で伝える所
 SWAPS = ("名前に使えません", "繰り返す回数「", "1 件の大きさは",
-         "「と同じ」でなく数で")
+         "「と同じ」でなく数で", "大きさだけを書きます")
 
 
 def broken_rows(row: str) -> Iterator[str]:
@@ -168,6 +168,11 @@ def test_example_keeps_everything_written(name: str) -> None:
      "u: モデル x -> 1, 深さ 3"),
     ("u: モデル x -> 1, width 64", "途中の層の大きさは「幅」",
      "u: モデル x -> 1, 幅 64"),
+    # 出すものの名前と読むと, 幅 64 のつもりの行が 2 つの値を出すモデルになる
+    ("u: モデル x -> 速度 2, 幅 は 64", "途中の層の大きさは「幅」",
+     "u: モデル x -> 速度 2, 幅 64"),
+    ("u: モデル x -> 速度 2, 速度 1", "「速度」という名前を 2 回", ""),
+    ("u: モデル x -> 速度 2, 1", "式では、平均 か f(x)[0] のように", ""),
     ("for i in range(3)", "for 文は書けません。繰り返しは、「pos: 100 回, ", ""),
     ("for i in range(3):", "for 文は書けません。繰り返しは、「pos: 100 回, ",
      ""),
@@ -244,6 +249,76 @@ def test_unread_formula_keeps_its_note(
     """
     fault, *_ = read_compose("p: 求める 3", terms).faults
     assert words in fault.sentence and fault.example == example
+
+
+@pytest.mark.parametrize("written", [
+    "速度 2, 圧力 1", "速度 は 2, 圧力 は 1", "速度: 2, 圧力: 1",
+    "速度 = 2, 圧力 = 1", "速度 (2), 圧力 (1)", "速度は 2, 圧力は 1"
+])
+def test_outputs_have_any_name(written: str) -> None:
+    """
+    モデルが出すものは, 日本語の名前でも, 名前と大きさの間に言葉や記号があっても
+    読む. 式では, その名前か番号で使い, どちらでも大きさが分かる. モデルの定義に
+    書く名前は英数字にする
+    """
+    names = f"x, y: 0..1\n流れ: モデル x, y -> {written}, 深さ 3"
+    reading = read_compose(
+        names, "a: mean(速度^2) + mean(流れ(x, y)[1]^2)\nb: 速度[:, 1] = 0"
+    )
+    assert reading.faults == []
+    config = compose_config(reading)
+    assert config["models"]["流れ"]["outputs"] == ["速度", "圧力"]
+    assert reading.networks["流れ"]["outputs"] == {
+        "out1": {"shape": [2]}, "out2": {"shape": [1]}
+    }
+    assert reading.networks["流れ"]["depth"] == 3
+
+    # 大きさの違う値を足す式は, 名前で書いても番号で書いても止まる
+    for wrong in ("速度 + zeros(5)", "流れ(x, y)[0] + zeros(5)"):
+        fault, = read_compose(names, f"a: mean({wrong})").faults
+        assert "大きさが違うので計算できません" in fault.message
+
+
+def test_mixed_output_names_stay_apart() -> None:
+    """
+    定義に使える名前はそのまま使い, 使えない名前に付ける番号の名前は, 書いた名前
+    と重ねない. 種類の言葉だけを付けた 1 つの値は, 名前の無い値のまま
+    """
+    reading = read_compose(
+        "f: モデル 3 -> 平均 2, out1 4, self 1, scale 5\n"
+        "g: モデル 3 -> 画像 (1 x 8 x 8)\nh: モデル 3 -> 温度 1\n"
+        "e = normal(6, 3)",
+        "a: mean(f(e)[0]) + mean(g(e)) + mean(h(e)^2)"
+    )
+    assert reading.faults == []
+    assert reading.networks["f"]["outputs"] == {
+        "out2": {"shape": [2]}, "out1": {"shape": [4]},
+        "out3": {"shape": [1]}, "scale": {"shape": [5]}
+    }
+    assert reading.networks["g"]["outputs"] == {
+        "out": {"shape": [1, 8, 8], "kind": "image"}
+    }
+    assert "outputs" not in compose_config(reading)["models"]["g"]
+
+
+def test_output_named_after_data_loses_its_name() -> None:
+    """
+    出すものが 1 つのモデルで, 出すものに当てたいデータの名前を付けた行は, 名前を
+    外した行を例に出す. 例は写せば読める
+    """
+    data = {"面積": [1], "価格": [1]}
+    for port, size in (("価格 1", "1"), ("価格 は 1", "1"), ("価格 (1)", "(1)")):
+        row = f"T: モデル 面積 -> {port}, 深さ 3"
+        fault, = read_compose(row, "a: mse(T(面積), 価格)", data=data).faults
+        assert "出すものが 1 つなら、大きさだけを" in fault.message
+        assert fault.example == f"T: モデル 面積 -> {size}, 深さ 3"
+        assert not read_compose(
+            fault.example, "a: mse(T(面積), 価格)", data=data
+        ).faults
+    fault, = read_compose(
+        "T: モデル 面積 -> 価格 1, 広さ 1", "a: mean(T(面積)[0])", data=data
+    ).faults
+    assert "名前を替えてください" in fault.message
 
 
 def test_moved_parts_can_be_listed() -> None:

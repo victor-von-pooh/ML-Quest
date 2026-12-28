@@ -641,7 +641,23 @@ def check_data(
     None
     """
     for name in reading.defined:
-        if name in data:
+        if name not in data:
+            continue
+        model = reading.outputs.get(name)
+        place = ("names", model)
+        if model is not None and len(
+            reading.models[model]["outputs"]
+        ) == 1 and place in reading.lines:
+            # 出すものが 1 つなら, 名前は無くてよい
+            number, shown = reading.lines[place]
+            reading.faults.append(Fault(
+                "names", number, shown,
+                f"{name} は、入れたデータの名前なので、出すものの名前には使えま"
+                "せん。出すものが 1 つなら、大きさだけを書きます。",
+                re.sub(rf"(->\s*){re.escape(name)}[\s:=は]*", r"\1", shown,
+                       count=1)
+            ))
+        else:
             add_fault(
                 reading, "names", name,
                 f"{name} は、入れたデータの名前です。書かなくても式で使えます。"

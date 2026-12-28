@@ -303,9 +303,14 @@ class Shapes:
                                1 if network.get("whole") else 2)
             )]
             return sizes
-        outputs = network.get("outputs") or {}
+        # 式で使う名前は, 定義の出力の名前と違うことがある (日本語の名前など)
+        outputs = dict(network.get("outputs") or {})
+        ports = list(outputs.values())
+        outputs.update(zip(
+            self.reading.models[model].get("outputs") or [], ports
+        ))
         port = outputs.get(output) if output else (
-            next(iter(outputs.values())) if len(outputs) == 1 else None
+            ports[0] if len(ports) == 1 else None
         )
         shape = None if port is None else self.item(port)
         if shape is None:
