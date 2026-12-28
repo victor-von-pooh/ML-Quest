@@ -1269,7 +1269,7 @@ def settled_role(problem: dict) -> Optional[str]:
     return role
 
 
-def talk_names(problem: dict) -> list[str]:
+def talk_names(problem: dict) -> dict[str, bool]:
     """
     入れた表の, 会話 (発言の並び) の入った列の, 式で使う名前を返す関数
 
@@ -1280,13 +1280,19 @@ def talk_names(problem: dict) -> list[str]:
 
     Returns
     ----------
-    names: list[str]
-        式で使う名前 (列の並びの順. 会話の列が無ければ空)
+    names: dict[str, bool]
+        式で使う名前 (列の並びの順. 会話の列が無ければ空) から, 途中からの会話
+        だけが入っているか
     """
-    talks = get_value(problem, "data.talk_columns")
-    talks = talks if isinstance(talks, list) else []
+    talks, continued = (
+        value if isinstance(value, list) else [] for value in (
+            get_value(problem, f"data.{key}")
+            for key in ("talk_columns", "continued_columns")
+        )
+    )
     columns = column_names(get_value(problem, "information.columns"))
-    names = [name for name, column in columns.items() if column in talks]
+    names = {name: column in continued for name, column in columns.items()
+             if column in talks}
 
     return names
 

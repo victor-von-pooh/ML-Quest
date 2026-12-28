@@ -1,7 +1,7 @@
 # 役割「式で組み立てる」の 3 つの欄に入れる, 続きを書く形の言語モデルの調整の
 # 式の例. 課題の形の答え (手がかり) に合う例を選び, 使う人は列とモデルの名前
 # だけを書き替える. 問いの答えから決めるので, 問題の設定のモジュールを読まない
-from typing import Mapping, Optional, Sequence
+from typing import Mapping, Optional
 
 # 例で使う, 学習するモデルと教師のモデル (Hugging Face の名前)
 SMALL_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
@@ -76,8 +76,13 @@ TALKS = {
     "texts": {"doc: 文 text": "doc: 会話 {0}"},
 }
 
+# 途中までの発言が別の列にあるデータの, その列の名前
+FRONT = "prompt"
 
-def draft_of(kind: str, talks: Sequence[str] = ()) -> dict[str, str]:
+
+def draft_of(
+    kind: str, talks: Optional[Mapping[str, bool]] = None
+) -> dict[str, str]:
     """
     入れたデータに合う, 3 つの欄の例を返す関数
 
@@ -85,8 +90,9 @@ def draft_of(kind: str, talks: Sequence[str] = ()) -> dict[str, str]:
     ----------
     kind: str
         例の名前 (DRAFTS のキー)
-    talks: Sequence[str] = ()
-        データの, 会話の入った列の, 式で使う名前
+    talks: Optional[Mapping[str, bool]] = None
+        データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
+        いるか
 
     Returns
     ----------
@@ -97,22 +103,54 @@ def draft_of(kind: str, talks: Sequence[str] = ()) -> dict[str, str]:
     draft = dict(DRAFTS[kind])
     if not talks:
         return draft
-    good = [name for name in talks if "reject" not in name.lower()]
     for row, talk in TALKS[kind].items():
-        # 選ばれた会話と選ばれなかった会話は, 取り違えると逆を学ぶので, 名前
-        # で分からなければ, 列の名前を書き替えてもらう. 1 つの列から学ぶとき
-        # も, 選ばれなかった会話は後に回す
-        wanted = row.split()[-1]
-        column = (good or talks)[0] if kind != "preference" else next(
-            (name for name in talks if wanted in name.lower()), wanted
+        wanted = row.split()[-1] if kind == "preference" else None
+        draft["names"] = draft["names"].replace(
+            row, talk.format(talk_body(talks, wanted))
         )
-        draft["names"] = draft["names"].replace(row, talk.format(column))
 
     return draft
 
 
+def talk_body(talks: Mapping[str, bool], wanted: Optional[str]) -> str:
+    """
+    「会話」の後に書く, 列の名前を決める関数
+
+    Parameters
+    ----------
+    talks: Mapping[str, bool]
+        会話の入った列の名前から, 途中からの会話だけが入っているか
+    wanted: Optional[str]
+        選好ペアの列の名前に入る語 (選好ペアでなければ None)
+
+    Returns
+    ----------
+    body: str
+        例: messages, prompt に続けて chosen
+    """
+    # 問いを分けたデータでは, 問いの列の名前は prompt のことが多い. 見つからな
+    # いときも prompt と書き, 使う人に書き替えてもらう
+    asks = [name for name in talks
+            if name.lower() == FRONT and not talks[name]]
+    others = [name for name in talks if name not in asks]
+    if wanted is None:
+        # 初めからの会話の列を先に選ぶ. 選ばれなかった会話は後に回す
+        others.sort(key=lambda name: ("reject" in name.lower(), talks[name]))
+        column = next(iter(others), "completion")
+    else:
+        # 選ばれた会話と選ばれなかった会話は, 取り違えると逆を学ぶので, 名前
+        # で分からなければ, 列の名前を書き替えてもらう
+        column = next((name for name in others if wanted in name.lower()),
+                      wanted)
+    parted = talks.get(column, bool(asks) or any(talks.values()))
+    body = f"{next(iter(asks), FRONT)} に続けて {column}" if parted else column
+
+    return body
+
+
 def drafted_kind(
-    fields: Mapping[str, Optional[str]], talks: Sequence[str] = ()
+    fields: Mapping[str, Optional[str]],
+    talks: Optional[Mapping[str, bool]] = None
 ) -> Optional[str]:
     """
     3 つの欄の今の中身が, 手を入れていない例かを返す関数
@@ -121,8 +159,9 @@ def drafted_kind(
     ----------
     fields: Mapping[str, Optional[str]]
         欄の名前 (names, terms, measures) から, 今の答え
-    talks: Sequence[str] = ()
-        データの, 会話の入った列の, 式で使う名前
+    talks: Optional[Mapping[str, bool]] = None
+        データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
+        いるか
 
     Returns
     ----------

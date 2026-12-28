@@ -133,7 +133,9 @@ def write_rows(path: Path, rows: list[dict]) -> Path:
     return path
 
 
-def write_dialogues(root: Path, kind: str, count: int = 1200) -> Path:
+def write_dialogues(
+    root: Path, kind: str, count: int = 1200, parted: bool = False
+) -> Path:
     """
     2 往復の会話の JSONL を書く関数
 
@@ -145,6 +147,9 @@ def write_dialogues(root: Path, kind: str, count: int = 1200) -> Path:
         学ぶ答えの出どころ (preference なら, 2 つ目の答えだけが違う会話の組)
     count: int = 1200
         件数
+    parted: bool = False
+        2 つ目の問いまでを prompt の列に分け, 続きの答えだけを completion (選好
+        ペアなら chosen と rejected) の列に入れるか
 
     Returns
     ----------
@@ -160,6 +165,12 @@ def write_dialogues(root: Path, kind: str, count: int = 1200) -> Path:
          for name, (first, last) in names.items()}
         for ask in questions_of(count, 1)
     ]
+    if parted:
+        rows = [
+            {"prompt": next(iter(row.values()))[:3],
+             **{name.replace("messages", "completion"): talk[3:]
+                for name, talk in row.items()}} for row in rows
+        ]
     path = write_rows(root / "talks.jsonl", rows)
 
     return path

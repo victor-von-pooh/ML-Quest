@@ -1967,7 +1967,8 @@ QUESTIONS: list[dict[str, Any]] = [
              "たい重みに使います。手元のデータを入れると、データの名前は、書か"
              "なくても式で使えます。言語モデルの調整なら、「qa: 文 question に続"
              "けて answer」 (問いの列と答えの列) か「qa: 会話 messages」 (何往復も"
-             "ある会話の列)、「policy: 既製のモデル "
+             "ある会話の列。途中までの発言が別の列なら「会話 prompt に続けて ch"
+             "osen」)、「policy: 既製のモデル "
              "Qwen/Qwen2.5-0.5B-Instruct, LoRA 8」、「base: policy の調整の前」、"
              "「teacher: 既製のモデル …, 固定」と書き、式では "
              "policy(qa, qa_mask) と qa_labels (正解) を使います。"},
