@@ -439,6 +439,61 @@ def test_train_shows_data_beside_the_answer(tmp_path: Path) -> None:
     assert shown["積む物"].tolist() == chosen.tolist()
 
 
+def test_train_predicts_between_measured_points(tmp_path: Path) -> None:
+    """
+    30 個の測定の表からガウス過程の 3 つの値を求めると, 測っていない 101 個の点
+    での予測と, 次に測る点が残る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    draws = np.random.default_rng(0)
+    place = np.sort(draws.uniform(0, 8, 30))
+    level = np.sin(place) + 0.1 * draws.normal(size=30)
+    path, project = tmp_path / "survey.csv", tmp_path / "project"
+    pd.DataFrame({"場所": place, "強さ": level}).to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+    for part, text in {
+        "names": "長さ: 求める 0.1..10, 対数\n高さ: 求める 0.1..10, 対数\n"
+                 "雑音: 求める 0.01..1, 対数\n"
+                 "K = 高さ^2 * exp(-(場所 - transpose(場所))^2 / (2 * 長さ^2))"
+                 " + 雑音^2 * eye(30)\n"
+                 "点 = reshape(linspace(0, 10, 101), 101, 1)\n"
+                 "近さ = 高さ^2 * exp(-(点 - transpose(場所))^2 / (2 * 長さ^2))"
+                 "\n予測 = 近さ @ solve(K, 強さ)\n"
+                 "幅 = sqrt(高さ^2 - sum(近さ * transpose(solve(K, transpose("
+                 "近さ))), dim=1))",
+        "terms": "負の対数尤度: 0.5 * sum(強さ * solve(K, 強さ))"
+                 " + 0.5 * logdet(K)",
+        "measures": None,
+        "uses": "予測の曲線 (点, 幅 と並べる): 予測\n"
+                "次に測る所: 点[argmax(幅)]"
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    found = json.loads((run / "solution.json").read_text("utf-8"))
+
+    # 求めた値から NumPy で計算し直した予測と同じで, 測った範囲では元の曲線に近い
+    points = np.linspace(0, 10, 101)
+    close = [found["高さ"]**2 * np.exp(
+        -(side[:, None] - place)**2 / (2 * found["長さ"]**2)
+    ) for side in (place, points)]
+    solved = np.linalg.solve(close[0] + found["雑音"]**2 * np.eye(30), level)
+    shown = pd.read_csv(run / "samples" / "use_1" / "final.csv")
+    assert np.allclose(shown["点"], points)
+    assert np.allclose(shown["予測の曲線"], close[1] @ solved, atol=1e-2)
+    inside = points <= 8
+    assert np.abs(shown["予測の曲線"] - np.sin(points))[inside].max() < 0.2
+
+    # 測った範囲から一番離れた点を, 次に測る所に選ぶ
+    spot = pd.read_csv(run / "samples" / "use_2" / "final.csv")
+    assert spot["次に測る所"].tolist() == [10]
+
+
 def test_train_gives_a_printable_shape(tmp_path: Path) -> None:
     """
     輪の表面で測った点の表と, 画面の見本の行だけで, STL のファイルが残る. 読み直
