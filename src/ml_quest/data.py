@@ -30,6 +30,7 @@ from ml_quest.compose_rows import source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
+from ml_quest.folder_pairs import separate_text, with_pairs
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
@@ -82,6 +83,11 @@ RELEVANT_FINDINGS = {
 # 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. カメラの座標系の
 # 向きを知らないと光線の式を書けないので, 式で組み立てる課題で伝える
 CAMERA_FINDINGS = "camera"
+
+# 組にした画像や音声の相手が欠けたり, 大きさや周波数が違ったりすることの, ML-EDA
+# の気付き. 相手を式で使うので, 式で組み立てる課題で伝える
+PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
+                 "paired_rates", "unpaired_files"}
 
 # 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と,
 # 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 定義
@@ -1544,6 +1550,7 @@ def read_values(
     eda = import_eda()
     options = with_steps(problem, location, options)
     loader = answered_loader(problem, location, options)
+    options, folders = with_pairs(problem, location, options, loader, eda)
     try:
         data, _ = read_data(location, loader, options, None)
     except ValueError as error:
@@ -1557,6 +1564,8 @@ def read_values(
     reading = reading_of(problem, data.roles.get("time"))
     if loader == PHOTO_LOADER or data.source["loader"] == CAPTURE_LOADER:
         reading["photos"] = is_composed(problem)
+    if folders is not None:
+        reading["folders"] = folders
     talks = talk_columns_of(eda, data)
     values = {
         **source_of(data),
@@ -1625,7 +1634,8 @@ def reading_of(problem: dict, guessed: Optional[str]) -> dict:
         time_column (時刻の間隔を求めた列), guessed_time (推定した時刻の列),
         arrays (数値の配列として読む課題か). 時刻の列が無ければ arrays だけ.
         撮影のフォルダでは, read_values が photos (写真 1 枚を 1 件として読む
-        課題か) を足す
+        課題か) を足す. 組に見えるフォルダでは folders (with_pairs の記録) を
+        足す
     """
     # 答えが無ければ推定した列
     time = active_value(problem, f"{PART}.time_column") or guessed
@@ -2888,6 +2898,11 @@ def data_findings(
             "さい。1 回の撮影を 1 件として読み直します"
         ))
 
+    # 組にも見えるフォルダを, 1 つずつ別のデータとして読んだとき
+    separate = separate_text(problem)
+    if separate:
+        found.append(finding("info", "data.source", separate))
+
     # 分け方が書いてあるようでも, 使えないとき
     unused = get_value(problem, "data.unused_split")
     if unused and is_composed(problem) and not takes_all_rows(
@@ -2955,7 +2970,10 @@ def data_findings(
         ).get("missed"):
             continue
         if item["code"] in RELEVANT_FINDINGS or (
-            is_composed(problem) and item["code"].startswith(CAMERA_FINDINGS)
+            is_composed(problem) and (
+                item["code"].startswith(CAMERA_FINDINGS)
+                or item["code"] in PAIR_FINDINGS
+            )
         ):
             found.append(finding(
                 "warning" if item["severity"] == "warning" else "info",

@@ -5,7 +5,7 @@
 import ast
 import math
 import re
-from typing import Mapping, Optional, Sequence
+from typing import Container, Mapping, Optional, Sequence
 
 from ml_quest.compose_hints import LATENT_EXAMPLE, OTHER_MODELS
 from ml_quest.compose_lines import Reading
@@ -550,7 +550,8 @@ def fed_names(reading: Reading, kind: str) -> dict[str, dict]:
 
 
 def fitting_steps(
-    reading: Reading, kind: str, shape: Optional[list]
+    reading: Reading, kind: str, shape: Optional[list],
+    files: Sequence[str] = ()
 ) -> list[dict]:
     """
     公開のモデルに渡せる値にそろえる, レシピの 1 件ごとの前処理を返す関数
@@ -563,6 +564,9 @@ def fitting_steps(
         データの 1 件の中身の種類 (READS のキー)
     shape: Optional[list]
         画像か音の 1 件の形 (分からないか, そろっていなければ None)
+    files: Sequence[str] = ()
+        組にした画像の名前 (大きさの手順は, 件の側に書くと相手にもかかるので,
+        相手だけを渡すモデルにも合わせる)
 
     Returns
     ----------
@@ -578,9 +582,12 @@ def fitting_steps(
                  {"op": "mix_channels", "channels": 1}]
         return steps
     steps = [] if shape and shape[0] == 3 else [{"op": "rgb"}]
-    network = fed_names(reading, IMAGE).get(CONTENT_NAMES["image"])
-    if network is None:
+    fed = fed_names(reading, IMAGE)
+    given = [fed[name] for name in (CONTENT_NAMES["image"], *files)
+             if name in fed]
+    if not given:
         return steps
+    network = min(given, key=lambda item: "part" in item)
     size = latent_size(shape) if "part" in network else (
         [image_side(network["pretrained"])] * 2
     )
@@ -590,7 +597,9 @@ def fitting_steps(
     return steps
 
 
-def fitting_text(reading: Reading, names: Sequence[str]) -> str:
+def fitting_text(
+    reading: Reading, names: Sequence[str], files: Container[str] = ()
+) -> str:
     """
     データの分析の段階での, 画像と音のそろえ方を伝える文を作る関数
 
@@ -600,6 +609,9 @@ def fitting_text(reading: Reading, names: Sequence[str]) -> str:
         読んだ行
     names: Sequence[str]
         式で使うデータの名前
+    files: Container[str] = ()
+        組にした画像か音声の名前 (件の側と同じ手順がかかるので, 配列のように
+        前もってそろえておくことを求めない)
 
     Returns
     ----------
@@ -640,12 +652,13 @@ def fitting_text(reading: Reading, names: Sequence[str]) -> str:
             f"3 x {side} x {side} の形" if side else
             f"3 x 高さ x 幅 (高さと幅は {LATENT_STEP} の倍数) の形"
         ) + "で、値が 0 から 1 の配列にしておいてください。"
-        for name, side in sides.items() if name in names and name != picture
+        for name, side in sides.items()
+        if name in names and name != picture and name not in files
     ]
     texts += [
         f"{name} は、{SOUND_RATE:,} Hz の 1 チャンネルの波形で、値が -1 から 1 "
         "の配列にしておいてください。" for name in fed_names(reading, SOUND)
-        if name in names and name != sound
+        if name in names and name != sound and name not in files
     ]
     text = "".join(texts)
 

@@ -10,6 +10,7 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.compose_uses import use_samples
+from ml_quest.folder_pairs import KIND_WORDS
 from ml_quest.formula_syntax import FUNCTIONS
 from ml_quest.problem import content_kind_of
 
@@ -61,12 +62,17 @@ def known_names(problem: dict) -> list[dict]:
         if name == TARGET_NAME and kind in CONTENT_TEXTS:
             text = "正解の配列"
         elif name in paired:
-            # 写真と一緒に入れたカメラの位置など. 名前を替えたら元の名前も
-            text = f"{CONTENT_TEXTS[kind]}と組にした配列" + (
-                f"「{renamed[name]}」" if name in renamed else ""
-            )
+            # 写真と一緒に入れたカメラの位置など. 名前を替えたら元の名前も.
+            # 画像どうしや音声どうしの組では, どちらがどれか分かるように, フォル
+            # ダの名前をいつも出す
+            trait = traits[name]
+            origin = trait["column"] if "kind" in trait else renamed.get(name)
+            text = (f"{CONTENT_TEXTS[kind]}と組にした"
+                    f"{KIND_WORDS.get(trait.get('kind'), '配列')}"
+                    + (f"「{origin}」" if origin else ""))
         elif kind in CONTENT_TEXTS:
-            text = CONTENT_TEXTS[kind]
+            folder = traits.get(name, {}).get("folder")
+            text = CONTENT_TEXTS[kind] + (f"「{folder}」" if folder else "")
         else:
             column = columns[name]
             text = "データの列" + (f"「{column}」" if column != name else "")
