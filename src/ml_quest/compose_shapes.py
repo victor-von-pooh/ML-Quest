@@ -1093,9 +1093,11 @@ def filtered_sizes(
     filtered: Sizes
         畳み込んだ後の大きさ (分からなければ None)
     """
-    mixes = len(kernel or []) > 2
-    axes = len(kernel or []) - 2 * mixes
-    if not sizes or not axes or len(sizes) < axes + 2 * mixes:
+    if not sizes or not kernel:
+        return None
+    mixes = mixes_channels(sizes, kernel)
+    axes = len(kernel) - 2 * mixes
+    if len(sizes) < axes + 2 * mixes:
         return None
     step, margin = options.get("stride", 1), options.get("pad", 0)
     places = [
@@ -1108,6 +1110,30 @@ def filtered_sizes(
     filtered = [*front, *places]
 
     return filtered
+
+
+def mixes_channels(sizes: list, kernel: list) -> bool:
+    """
+    conv に渡す重みが, フィルタでなくチャンネルを混ぜる重みかを返す関数
+
+    3 つの軸の重みは, 値の軸が 3 つなら長さの並びのチャンネルを混ぜる重み, 4 つ
+    以上なら立体のフィルタになる
+
+    Parameters
+    ----------
+    sizes: list
+        値の大きさ
+    kernel: list
+        重みの大きさ
+
+    Returns
+    ----------
+    mixes: bool
+        (出す数, 入れる数, 場所…) の重みなら True
+    """
+    mixes = len(kernel) > 3 or len(kernel) == 3 and len(sizes) <= 3
+
+    return mixes
 
 
 def picked_sizes(sizes: Sizes, places: Sizes) -> Sizes:

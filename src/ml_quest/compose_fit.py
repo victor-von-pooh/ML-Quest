@@ -12,7 +12,7 @@ from ml_quest.compose_lines import Fault
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
     GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROWS, SAME_SIZE, SOLVERS,
-    Shapes, Sizes, followed, is_listed, is_rows, spread
+    Shapes, Sizes, followed, is_listed, is_rows, mixes_channels, spread
 )
 from ml_quest.compose_sides import (
     given_message, grouped_sides_message, number_message, sides_message
@@ -454,8 +454,8 @@ def kept_hint(
     shapes: Shapes, nodes: list[ast.expr], given: list[list], strict: bool
 ) -> str:
     """
-    dim でまとめた値を, 軸を残してまとめると大きさがそろうときの, 書き方を返す
-    関数
+    dim でまとめた値の軸を残すか, 畳み込みの端に 0 を足すと大きさがそろうとき
+    の, 書き方を返す関数
 
     Parameters
     ----------
@@ -483,24 +483,33 @@ def kept_hint(
         differ(*pair) for pair in zip(first, second)
     ):
         return ""
-    for node, other in zip(nodes, reversed(given)):
-        keeper = AxisKeeper(shapes)
-        sizes = shapes.tree(keeper.visit(copy.deepcopy(node)))
-        if len(keeper.kept) == 1 and sizes and (
-            sizes == other if strict else all(
-                size == axis or 1 in (size, axis)
-                for size, axis in zip(reversed(sizes), reversed(other))
-            )
-        ):
-            (before, after), = keeper.kept.items()
-            hint = (f"{before} を「{after}」と書くと、まとめた軸が長さ 1 で残"
-                    "って、大きさがそろいます。")
-            return hint
+    for keeper_type in (AxisKeeper, EdgeKeeper):
+        for node, other in zip(nodes, reversed(given)):
+            keeper = keeper_type(shapes)
+            sizes = shapes.tree(keeper.visit(copy.deepcopy(node)))
+            if len(keeper.kept) in range(1, keeper.most + 1) and sizes and (
+                sizes == other if strict else all(
+                    size == axis or 1 in (size, axis)
+                    for size, axis in zip(reversed(sizes), reversed(other))
+                )
+            ):
+                # 重ねて書いた呼び出しは, 外側の書き方に内側の直し方も入る
+                changes = "、".join(
+                    f"{before} を「{after}」"
+                    for before, after in keeper.kept.items()
+                    if not any(before != other and before in other
+                               for other in keeper.kept)
+                )
+                hint = f"{changes}と書くと、{keeper.gain}、大きさがそろいます。"
+                return hint
 
     return ""
 
 
 class AxisKeeper(ast.NodeTransformer):
+    # 直す呼び出しの数の上限と, 直すと何が良くなるかの文
+    most, gain = 1, "まとめた軸が長さ 1 で残って"
+
     def __init__(self, shapes: Shapes):
         # 親クラスのコンストラクタを呼び出す
         super().__init__()
@@ -552,6 +561,43 @@ class AxisKeeper(ast.NodeTransformer):
             node.keywords = [
                 ast.keyword(arg="dim", value=options["dim"]),
                 ast.keyword(arg="keepdim", value=ast.Constant(value=True))
+            ]
+            self.kept[before.replace("**", "^")] = (
+                ast.unparse(node).replace("**", "^")
+            )
+
+        return node
+
+
+class EdgeKeeper(AxisKeeper):
+    # 畳み込みを重ねた式では, 全ての畳み込みを直す
+    most, gain = 4, "端で小さくならず"
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        """
+        端に 0 を足していない畳み込みに, 元の大きさを保つ pad= を足す関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            呼び出しの構文木
+
+        Returns
+        ----------
+        node: ast.expr
+            pad= を足した呼び出し (幅が偶数か 1 のフィルタ, 軸ごとに幅の違うフ
+            ィルタ, 動かす幅を書いた畳み込みでは, そのまま)
+        """
+        before = ast.unparse(node)
+        sizes = [self.shapes.tree(item) for item in node.args[:2]]
+        node.args = [self.visit(item) for item in node.args]
+        if node.func.id != "conv" or node.keywords or not all(sizes):
+            return node
+        widths = set(sizes[1][2 * mixes_channels(*sizes):])
+        width = widths.pop() if len(widths) == 1 else None
+        if isinstance(width, int) and width > 1 and width % 2:
+            node.keywords = [
+                ast.keyword(arg="pad", value=ast.Constant(value=width // 2))
             ]
             self.kept[before.replace("**", "^")] = (
                 ast.unparse(node).replace("**", "^")
@@ -1132,6 +1178,48 @@ def axes_message(shapes: Shapes, node: ast.Call) -> str:
     return ""
 
 
+def filter_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    畳み込みのフィルタか重みの大きさが, 値に合わないことを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        conv の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 大きさが分からなければ空)
+    """
+    sizes, kernel = (shapes.tree(item) for item in node.args[:2])
+    if sizes is None or kernel is None:
+        return ""
+    mixes = mixes_channels(sizes, kernel)
+    axes = len(kernel) - 2 * mixes
+    value, weight = map(value_text, node.args, (sizes, kernel))
+    message = ""
+    if axes > 3 or len(sizes) != len(kernel) and mixes or len(sizes) < axes:
+        message = (
+            f"{value} と {weight} の軸の数が合いません。w が 長さ、縦 x 横、奥行"
+            "き x 縦 x 横 なら、x の最後の軸に掛けるフィルタです。w が 出す数 "
+            "x 入れる数 x 縦 x 横 なら、x は 件数 x 入れる数 x 縦 x 横 です。"
+        )
+    elif mixes and differ(sizes[1], kernel[1]):
+        message = (
+            f"{weight} の 2 つ目の {kernel[1]} は入れる数なので、{value} の 2 つ"
+            f"目の {sizes[1]} と同じにしてください。" + (
+                "立体 1 つに 奥行き x 縦 x 横 のフィルタを掛けるなら、"
+                f"stack({ast.unparse(node.args[0]).replace('**', '^')}) のように"
+                "先頭に軸を 1 つ足してください。" if len(kernel) == 3 else ""
+            )
+        )
+
+    return message
+
+
 def lone_axis_message(shapes: Shapes, node: ast.Call) -> str:
     """
     最後の軸に値が 1 つしか無いのに, その軸に沿って計算することを伝える関数
@@ -1532,7 +1620,7 @@ def solved_text(node: ast.Call, right: str, form: str = "{}") -> str:
 CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
-    "einsum": contracted_message,
+    "einsum": contracted_message, "conv": filter_message,
     **dict.fromkeys(GROUPED, grouped_message),
     **dict.fromkeys(SOLVERS, solved_message)
 }
