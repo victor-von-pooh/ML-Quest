@@ -889,7 +889,7 @@ def test_paired_arrays_have_names(
     assert config["networks"]["G"]["inputs"]["in1"]["shape"] == [3]
     text = (tmp_path / "project/train.py").read_text(encoding="utf-8")
     assert "dataset.materials(split)" in text
-    assert "dataset.tensors(split)" not in text
+    assert "dataset.arrays(split)" not in text
 
     # 式で使う配列を材料から外したレシピは, 直す所
     assert apply_recipe(problem, recipe)["conflicts"] == []
@@ -952,7 +952,8 @@ def test_single_material_script_is_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    材料が 1 つのデータでは, 学習のコードは今までどおり tensors で受け取る
+    材料が 1 つのデータでは, 学習のコードは, 材料の名前を使わずに中身の配列を受
+    け取る
     """
     problem = written(monkeypatch, tmp_path,
                       write_images(tmp_path / "images", [(8, 8, 3)]),
@@ -960,7 +961,7 @@ def test_single_material_script_is_kept(
                       "差: mse(D(E), image)")
     make_project(problem, tmp_path / "project")
     text = (tmp_path / "project/train.py").read_text(encoding="utf-8")
-    assert "dataset.tensors(split)" in text and "materials" not in text
+    assert "dataset.arrays(split)" in text and "materials" not in text
     assert "materials" not in recipe_from(problem)["recipe"]
     first = next_steps(problem)[0]["text"]
     assert "組にした配列" not in first and "モデルの大きさは" not in first
