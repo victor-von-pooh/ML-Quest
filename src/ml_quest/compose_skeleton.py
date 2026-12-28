@@ -34,7 +34,7 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
-from ml_quest.compose_talks import asked_talk, has_talks
+from ml_quest.compose_talks import asked_talk, has_fronts, has_talks
 from ml_quest.formula_book import PROGRESS
 from ml_quest.formula_syntax import (
     formula_names, parse_formula, relation_of
@@ -1017,7 +1017,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
                   for port in row["inputs"].values())
     weights = any("weights" in row for row in own)
     shown = bool(reading.measures) or bool(split_terms(reading)[1])
-    types = ["Any"] * bool(names or rows or shown) + ["Optional"] * shown
+    types = ["Any"] * bool(names or rows or shown) + ["Optional"] * (
+        shown or has_fronts(reading)
+    )
 
     # 頭
     talks = has_talks(reading)

@@ -9,10 +9,10 @@ from typing import Any
 
 import yaml
 
-from ml_quest.compose_language import is_nested, talk_columns
+from ml_quest.compose_language import is_nested, talk_fronts
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_talks import (
-    TALK_PART, asked_talk, counted_text, has_talks, has_texts
+    asked_talk, counted_text, has_fronts, has_talks, has_texts, talk_part
 )
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前 (LoRA
@@ -589,11 +589,15 @@ TEXT_PARTS = '''\
 TALK_PARTS = '''\
         uses[item["answer"]] = "talk"
 '''
+FRONT_PARTS = '''\
+        uses.update({item[part]: "talk" for part in ("prompt", "answer")
+                     if part in item})
+'''
 BOTH_PARTS = '''\
         if "prompt" in item:
-            uses[item["prompt"]] = "prompt"
-        uses[item["answer"]] = "answer" if "prompt" in item else (
-            "talk" if "scored" in item else "whole"
+            uses[item["prompt"]] = "talk" if "scored" in item else "prompt"
+        uses[item["answer"]] = "talk" if "scored" in item else (
+            "answer" if "prompt" in item else "whole"
         )
 '''
 TEXT_ASKED = '''\
@@ -609,6 +613,14 @@ TALK_ASKED = Template('''\
               for split, values in tensors.items()}
     asked = {split: [text for text in texts if text is not None]
              for split, texts in starts.items()}
+''')
+FRONT_ASKED = Template('''\
+    # 会話は初めの user の発言までを, ただの文は全体を比べる
+    column = $column
+    asked = {split: [
+        conversations.conversation_start(value) or str(value)
+        for value in values[column]
+    ] for split, values in tensors.items()}
 ''')
 
 # 分割 1 つの列を番号の並びにする行
@@ -643,9 +655,15 @@ TEXT_SAMPLE = '''\
 TEXT_SAMPLE_WORDS = """\
 読ませる番号の並び ids と, その文 prompt と, 正解の文 target (問いが無
         ければ, 文の前の半分を読ませ, 後ろの半分を正解とする)"""
-TALK_SAMPLE = '''\
+TALK_WHOLE = '''\
     whole, marks = ids[item["answer"]][row], ids[item["scored"]][row]
-
+'''
+FRONT_WHOLE = '''\
+    front = ids[item["prompt"]][row]
+    whole = front + ids[item["answer"]][row]
+    marks = [0] * len(front) + ids[item["scored"]][row]
+'''
+TALK_SAMPLE = '''
     # 最後の assistant の発言の始まり. そこから後ろは, 全て正解の番号
     start = len(marks) - marks[::-1].index(0)
     sample = {
@@ -675,8 +693,9 @@ def text_values(reading: Reading) -> str:
         split_values の関数と, それが使う関数
     """
     talks, texts = has_talks(reading), has_texts(reading)
+    nested = texts or has_fronts(reading)
     text = TEXT_VALUES.substitute(
-        nested=f"{inspect.getsource(is_nested)}\n\n" if texts else "",
+        nested=f"{inspect.getsource(is_nested)}\n\n" if nested else "",
         kinds="と".join(["文"] * texts + ["会話"] * talks),
         forms="か, ".join(["文字の並び"] * texts + ["発言の並び"] * talks),
         cells=TALK_CELLS * talks + TEXT_CELLS * texts
@@ -701,12 +720,17 @@ def number_part(reading: Reading) -> str:
     """
     talks, texts = has_talks(reading), has_texts(reading)
     both, column = talks and texts, asked_talk(reading)
-    first = "scored" in next(iter(reading.sequences.values()))
+    item = next(iter(reading.sequences.values()))
+    first, parted = "scored" in item, "prompt" in item
+    whole = FRONT_WHOLE if parted else TALK_WHOLE
+    fronts = has_fronts(reading)
+    starts = FRONT_ASKED if fronts else TALK_ASKED
     uses = [*(["prompt (問い)", "answer (答え)", "whole (文の全体)"]
               if texts else []), *(["talk (会話)"] if talks else [])]
     text = NUMBER_PART.substitute(
         uses=", ".join(uses),
-        parts=BOTH_PARTS if both else TALK_PARTS if talks else TEXT_PARTS
+        parts=BOTH_PARTS if both else FRONT_PARTS if fronts
+        else TALK_PARTS if talks else TEXT_PARTS
     )
     if texts:
         text += ROW_PART.substitute(
@@ -714,16 +738,16 @@ def number_part(reading: Reading) -> str:
             whole="\n             if \"scored\" not in item" if both else ""
         )
     if talks:
-        text += TALK_PART
+        text += talk_part(reading)
     text += SPLIT_PART.substitute(
-        asked=TEXT_ASKED if column is None else TALK_ASKED.substitute(
+        asked=TEXT_ASKED if column is None else starts.substitute(
             column=json.dumps(column, ensure_ascii=False)
         ),
         same="文" if column is None else "初めの user の発言まで",
         numbering=(BOTH_NUMBERS if both else TALK_NUMBERS if talks
                    else TEXT_NUMBERS).rstrip("\n"),
         sample=TALK_SAMPLE_WORDS if first else TEXT_SAMPLE_WORDS,
-        making=TALK_SAMPLE if first else TEXT_SAMPLE,
+        making=whole + TALK_SAMPLE if first else TEXT_SAMPLE,
         ends="sample[\"ends\"]" if first else "tokenizer.eos_token_id",
         counting=inspect.getsource(counted_text)
     )
@@ -774,7 +798,7 @@ def language_config(reading: Reading) -> str:
     """
     if not reading.sequences:
         return ""
-    talks = len(talk_columns(reading))
+    talks = len(talk_fronts(reading))
     long = (
         "これより長い件は, 学習にも評価にも使わない (問いと答えを合わせたトーク"
         "ン)"

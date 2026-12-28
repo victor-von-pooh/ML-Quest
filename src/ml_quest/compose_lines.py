@@ -91,7 +91,9 @@ LORA_RANK = 8
 TEXT_LINE = re.compile(
     rf"文\s+(?:({NAME}?)\s*に続けて\s*({NAME})|({NAME}))$"
 )
-TALK_LINE = re.compile(rf"会話\s+({NAME})$")
+TALK_LINE = re.compile(
+    rf"会話\s+(?:({NAME}?)\s*に続けて\s*({NAME})|({NAME}))$"
+)
 READY_LINE = re.compile(r"既製のモデル\s*[,:]?\s*(.*)$")
 UNTUNED_LINE = re.compile(rf"({NAME}?)\s*の\s*調整の?前(?:のモデル)?$")
 LANGUAGE_LINE = re.compile(
@@ -1754,8 +1756,8 @@ def read_language(name: str, body: str, reading: Reading) -> None:
     name: str
         名前
     body: str
-        例: 文 question に続けて answer, 会話 messages, 既製のモデル
-        Qwen/Qwen3-0.6B, LoRA 8, policy の調整の前
+        例: 文 question に続けて answer, 会話 messages, 会話 prompt に続けて
+        chosen, 既製のモデル Qwen/Qwen3-0.6B, LoRA 8, policy の調整の前
     reading: Reading
         読んだものを足す先
 
@@ -1776,8 +1778,13 @@ def read_language(name: str, body: str, reading: Reading) -> None:
             "prompt": prompt, "answer": answer
         }
     elif talk:
-        reading.sequences[name] = {"answer": talk.group(1),
-                                   "scored": talk.group(1) + SCORED}
+        # 前の発言が別の列にある会話は, その列を正解の無い部分として渡す
+        front, rest, whole = talk.groups()
+        answer = rest or whole
+        reading.sequences[name] = {
+            **({"prompt": front} if front else {}),
+            "answer": answer, "scored": answer + SCORED
+        }
     elif ready:
         reading.models[name], reading.networks[name] = ready_model_of(
             name, ready.group(1)
@@ -1794,8 +1801,9 @@ def read_language(name: str, body: str, reading: Reading) -> None:
         )
     elif body.startswith("会話"):
         raise LineError(
-            "「会話」の後には、発言の並びが入った列を 1 つだけ書きます。user の"
-            "発言も assistant の発言も、その列から読みます。",
+            "「会話」の後には、user と assistant の発言の並びが入った列を書きま"
+            "す。途中までの発言が別の列に入っているなら、「会話 prompt に続けて "
+            "chosen」のように、2 つの列を「に続けて」でつなぎます。",
             f"{name}: 会話 messages"
         )
     else:

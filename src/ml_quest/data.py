@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Iterable, Optional, Sequence, Union
 import uuid
 
 import numpy as np
@@ -23,10 +23,10 @@ from ml_quest.check import (
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_role import (
     data_columns, is_composed, loading_options, read_composed,
-    row_count_message, takes_all_rows, talking_columns, used_data,
-    written_columns
+    row_count_message, takes_all_rows, talking_columns, talking_fronts,
+    used_data, written_columns
 )
-from ml_quest.compose_talks import counted_text, read_talks
+from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.form import CONTENT_MATERIALS
@@ -126,9 +126,9 @@ PHOTO_LOADER = "image_folder"
 # の設定のような, 読んだ結果でない項目は入れない). reading は, 読み方に効いた
 # 答え (reading_of)
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
-                "text_columns", "talk_columns", "missing_depth", "shapes",
-                "split", "unused_split", "interval_seconds", "reading",
-                "demonstrations")
+                "text_columns", "talk_columns", "continued_columns",
+                "missing_depth", "shapes", "split", "unused_split",
+                "interval_seconds", "reading", "demonstrations")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -807,6 +807,68 @@ def talk_columns_of(eda: Any, data: Any) -> list[str]:
     return names
 
 
+def continued_columns_of(eda: Any, data: Any, talks: list[str]) -> list[str]:
+    """
+    会話の入った列のうち, 途中からの会話だけが入った列の名前を返す関数
+
+    問いを別の列に分けたデータでは, 答えの列の会話が assistant の発言から始ま
+    る
+
+    Parameters
+    ----------
+    eda: Any
+        ML-EDA
+    data: Any
+        ML-EDA の Data
+    talks: list[str]
+        会話の入った列の名前 (talk_columns_of の値)
+
+    Returns
+    ----------
+    names: list[str]
+        列の名前 (初めの TALK_ROWS 行の会話の半分より多くが, assistant の発言
+        から始まる列)
+    """
+    names = [
+        str(name) for name in data.frame.columns if str(name) in talks
+        and speaks_at(eda.conversations,
+                      data.frame[name].dropna().head(TALK_ROWS),
+                      0, "assistant")
+    ] if talks else []
+
+    return names
+
+
+def speaks_at(tools: Any, values: Iterable, place: int, role: str) -> bool:
+    """
+    半分より多くの会話で, 決まった位置の発言が, 決まった役割かを返す関数
+
+    形の違う会話が少しだけ混ざったデータでも, 列の使い方を見分けられるようにす
+    る
+
+    Parameters
+    ----------
+    tools: Any
+        ml_eda.conversations
+    values: Iterable
+        会話の列の値 (会話として読めない値は見ない)
+    place: int
+        発言の位置 (0 なら初め, -1 なら最後)
+    role: str
+        役割 (user か assistant)
+
+    Returns
+    ----------
+    spoken: bool
+        その役割の会話の方が多ければ True (会話が無ければ False)
+    """
+    talks = list(filter(None, map(tools.messages_of, values)))
+    count = sum(tools.role_of(talk[place]) == role for talk in talks)
+    spoken = 2 * count > len(talks)
+
+    return spoken
+
+
 def dataset_info(location: Union[str, Path]) -> Optional[dict]:
     """
     ML-EDA の書き出したデータセットの説明を返す関数
@@ -1392,10 +1454,11 @@ def attach_data(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, talk_columns, missing_depth,
-        shapes, split, unused_split) と information.columns を入れた問題の
-        設定. ロボットの実演の記録なら, data.demonstrations と, 記録から決
-        まる答え (正解にする行動, 学習に使う列, 実演ごとの分割) も
+        interval_seconds, text_columns, talk_columns, continued_columns,
+        missing_depth, shapes, split, unused_split) と
+        information.columns を入れた問題の設定. ロボットの実演の記録なら,
+        data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
+        使う列, 実演ごとの分割) も
 
     Raises
     ----------
@@ -1493,10 +1556,12 @@ def read_values(
     reading = reading_of(problem, data.roles.get("time"))
     if loader == PHOTO_LOADER or data.source["loader"] == CAPTURE_LOADER:
         reading["photos"] = is_composed(problem)
+    talks = talk_columns_of(eda, data)
     values = {
         **source_of(data),
         "text_columns": text_columns_of(eda, data) or None,
-        "talk_columns": talk_columns_of(eda, data) or None,
+        "talk_columns": talks or None,
+        "continued_columns": continued_columns_of(eda, data, talks) or None,
         "missing_depth": missing_depth_of(data),
         "shapes": content_shapes(data),
         "interval_seconds": interval_of(data, reading.get("time_column")),
@@ -1909,8 +1974,9 @@ def attach_items(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, talk_columns, missing_depth,
-        shapes, split, unused_split) を入れた問題の設定 (列の名前は入れない)
+        interval_seconds, text_columns, talk_columns, continued_columns,
+        missing_depth, shapes, split, unused_split) を入れた問題の設定 (列の
+        名前は入れない)
     """
     # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location
@@ -3504,14 +3570,20 @@ def talk_findings(problem: dict, data: Any) -> list[dict]:
         確認 (全ての行をそのまま使えるか, 会話の列を使わなければ空). 1 行も使
         えなければ error, 半分以上を使えなければ warning, ほかは info
     """
-    columns = [column for column in talking_columns(problem)
-               if column in data.frame]
-    if not columns:
+    fronts = {column: front
+              for column, front in talking_fronts(problem).items()
+              if {column, front or column} <= set(data.frame)}
+    if not fronts:
         return []
+    columns = [column for column in talking_columns(problem)
+               if column in (*fronts, *fronts.values())]
     frame = data.frame[columns].dropna()
     tools = importlib.import_module("ml_eda.conversations")
     _, lost, changed = read_talks(tools, {
-        column: list(frame[column]) for column in columns
+        column: list(frame[column]) if front is None else [
+            joined_talk(tools, *pair)
+            for pair in zip(frame[front], frame[column])
+        ] for column, front in fronts.items()
     })
     text = counted_text(len(frame), lost, changed)
     if not text:
@@ -3519,15 +3591,16 @@ def talk_findings(problem: dict, data: Any) -> list[dict]:
     listed = "、".join(columns)
     level, advice = "info", ""
     if len(lost) == len(frame):
-        level, advice = "error", (
-            "学習に使える会話がありません。1 行に 1 つの会話を、role (user か "
-            "assistant) と content の並びで入れた列を選んでください。1 つの文が"
-            "入った列なら、「会話」でなく「文」の行に書きます。"
+        level, advice = "error", "学習に使える会話がありません。" + (
+            talk_advice(tools, frame, fronts)
+            or "1 行に 1 つの会話を、role (user か assistant) と content の並び"
+            "で入れた列を選んでください。1 つの文が入った列なら、「会話」でなく"
+            "「文」の行に書きます。"
         )
     elif 2 * len(lost) >= len(frame):
-        level, advice = "warning", (
-            "半分以上の会話を学習に使えません。理由を見て、データを直してくださ"
-            "い。"
+        level, advice = "warning", "半分以上の会話を学習に使えません。" + (
+            talk_advice(tools, frame, fronts)
+            or "理由を見て、データを直してください。"
         )
     first = "" if not lost else (
         "使わない初めの行は、データの "
@@ -3537,6 +3610,48 @@ def talk_findings(problem: dict, data: Any) -> list[dict]:
                      f"会話の列 {listed}: {text}{first}{advice}")]
 
     return found
+
+
+def talk_advice(tools: Any, frame: pd.DataFrame, fronts: dict) -> str:
+    """
+    会話の列のほとんどを使えないときの, 式の行の直し方を返す関数
+
+    Parameters
+    ----------
+    tools: Any
+        ml_eda.conversations
+    frame: pd.DataFrame
+        会話の列の表
+    fronts: dict
+        会話を学ぶ列の名前から, その前に付ける列の名前 (talking_fronts の値)
+
+    Returns
+    ----------
+    advice: str
+        画面の文 (列の使い方が理由でなければ空)
+    """
+    for column, front in fronts.items():
+        values = frame[column]
+        if front is None and speaks_at(tools, values, 0, "assistant"):
+            return (
+                f"列 {column} の会話は、assistant の発言から始まっています。そ"
+                "の前の発言が別の列にあるなら、「会話 prompt に続けて "
+                f"{column}」のように、2 つの列をつないで書いてください。"
+            )
+        if front is None and speaks_at(tools, values, -1, "user"):
+            return (
+                f"列 {column} の会話は、user の発言で終わっています。その答え"
+                f"が別の列にあるなら、「会話 {column} に続けて answer」のように"
+                "、2 つの列をつないで書いてください。"
+            )
+        if front is not None and speaks_at(tools, values, 0, "user"):
+            return (
+                f"列 {column} の会話は、user の発言から始まっています。会話の全"
+                f"体が入っているなら、{front} をつながずに「会話 {column}」と書"
+                "いてください。"
+            )
+
+    return ""
 
 
 def sentence_columns(problem: dict) -> list[str]:
@@ -3597,10 +3712,10 @@ def unwritten_result(problem: dict, source: str) -> Optional[dict]:
     Returns
     ----------
     result: Optional[dict]
-        nested_result の値 (文として学ぶ列が無いか, ほかの理由で読めなければ
-        None)
+        nested_result の値 (文か会話として学ぶ列が無いか, ほかの理由で読めな
+        ければ None)
     """
-    written = sentence_columns(problem)
+    written = written_columns(problem)
     if not written:
         return None
     try:
@@ -3608,7 +3723,12 @@ def unwritten_result(problem: dict, source: str) -> Optional[dict]:
                             dict(reading_options(problem) or {}), None)
     except (ValueError, OSError, ImportError):
         return None
-    nested = nested_columns(data.frame, written)
+
+    # 会話の行の列は, 会話の並びなら直す所が無い
+    talks, spoken = talking_columns(problem), import_eda().is_conversation
+    nested = [column for column in nested_columns(data.frame, written)
+              if column not in talks
+              or not any(map(spoken, data.frame[column]))]
     result = nested_result(problem, data.frame, nested) if nested else None
 
     return result

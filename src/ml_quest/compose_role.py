@@ -12,7 +12,7 @@ from ml_quest.compose_check import UNEVEN_PARTS
 from ml_quest.compose_fit import (
     ALIGN_HINT, EMPTY_HINT, SINGLE_HINT, index_message
 )
-from ml_quest.compose_language import talk_columns
+from ml_quest.compose_language import talk_columns, talk_fronts
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row
 )
@@ -379,13 +379,15 @@ def name_hint(fault: Fault, given: bool) -> str:
         return ""
 
     # 近い名前か, 直した行の例があれば, 書き間違いなので行を足すように勧めない.
-    # データを入れた後の target などは, 入れていないデータの名前なので勧めない
+    # データを入れた後の target などは, 入れていないデータの名前なので勧めない.
+    # 文と会話の行に書くのは表の列なので, 数や式の行を足しても直らない
     name, label = found.groups()
     missing = given and name in (*CONTENT_NAMES.values(), TARGET_NAME)
     row = ("「式で使うもの」に、この名前の行を足してください。決まった値なら"
            f"「{name}: 3, 5, 8」、式で計算する量なら「{name} = 2 * pi」のように"
            "書きます。" if (
                label == "使える名前" and not fault.example and not missing
+               and not (fault.field == "names" and is_language_row(fault.text))
            ) else "")
     hint = row + ("" if given else DATA_HINT)
 
@@ -469,6 +471,33 @@ def talking_columns(problem: dict) -> list[str]:
              if name in columns]
 
     return names
+
+
+def talking_fronts(problem: dict) -> dict[str, Optional[str]]:
+    """
+    書いた式で会話を学ぶ列ごとの, 途中までの発言の入った列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    fronts: dict[str, Optional[str]]
+        assistant の発言を正解にする, 表の列の名前から, その前に付ける列の名
+        前 (1 つの列に会話の全体があれば None). 表に無い列を使う行は除く
+    """
+    if not is_composed(problem):
+        return {}
+    columns = data_columns(problem)
+    fronts = {
+        columns[answer]: columns.get(front)
+        for answer, front in talk_fronts(read_composed(problem)).items()
+        if answer in columns and (front is None or front in columns)
+    }
+
+    return fronts
 
 
 def loading_options(problem: dict) -> Any:

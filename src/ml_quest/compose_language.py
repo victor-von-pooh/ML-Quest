@@ -15,7 +15,7 @@ LABELED = ("ce", "logp", "pick")
 
 # 文と会話の行の書き方ごとの, 列の使い方の呼び名
 USES = {"prompt": "問い", "answer": "答え", "whole": "文の全体",
-        "talk": "会話"}
+        "talk": "会話の全体", "front": "会話の前の部分", "rest": "会話の続き"}
 
 
 def is_nested(value: Any) -> bool:
@@ -88,13 +88,39 @@ def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
     """
     uses: dict[str, list[tuple[str, str]]] = {}
     for name, item in reading.sequences.items():
-        whole = "talk" if "scored" in item else "whole"
-        for part in ("prompt", "answer"):
+        talk, parted = "scored" in item, "prompt" in item
+        kinds = {
+            "prompt": "front" if talk else "prompt",
+            "answer": ("rest" if talk else "answer") if parted else (
+                "talk" if talk else "whole"
+            )
+        }
+        for part, use in kinds.items():
             if part in item:
-                use = part if "prompt" in item else whole
                 uses.setdefault(item[part], []).append((use, name))
 
     return uses
+
+
+def talk_fronts(reading: Reading) -> dict[str, Optional[str]]:
+    """
+    会話の行で正解にする列ごとの, 前の発言の入った列を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    fronts: dict[str, Optional[str]]
+        assistant の発言を正解にする列の, 式での名前から, その前に付ける列の
+        名前 (1 つの列に会話の全体があれば None. 書いた順)
+    """
+    fronts = {item["answer"]: item.get("prompt")
+              for item in reading.sequences.values() if "scored" in item}
+
+    return fronts
 
 
 def talk_columns(reading: Reading) -> list[str]:
@@ -109,11 +135,11 @@ def talk_columns(reading: Reading) -> list[str]:
     Returns
     ----------
     columns: list[str]
-        列の名前 (書いた順. 重なりは除く)
+        列の名前 (前に付ける列も入れる. 重なりは除く)
     """
     columns = list(dict.fromkeys(
-        item["answer"] for item in reading.sequences.values()
-        if "scored" in item
+        name for answer, front in talk_fronts(reading).items()
+        for name in (front, answer) if name is not None
     ))
 
     return columns
@@ -166,9 +192,13 @@ def text_faults(
             "文を番号の並びにするには、その文を読む既製のモデルが要ります。"
             f"「{READY_EXAMPLE}」のような行を足してください。"
         )))
+    talks = talk_columns(reading)
     for column, uses in text_uses(reading).items():
         name, kinds = uses[0][1], list(dict.fromkeys(use for use, _ in uses))
-        if column not in data:
+        if data and column not in data and kinds == ["front"]:
+            faults += [(name, front_message(reading, name, data))
+                       for _, name in uses]
+        elif column not in data:
             near = near_names(column, data)
             faults.append((name, (
                 f"{column} という名前がありません。"
@@ -176,7 +206,7 @@ def text_faults(
                 + f": {'、'.join(near or data) or 'ありません'}。"
             )))
         elif data[column] is None:
-            row, unit = ("会話", "1 つの会話") if "talk" in kinds else (
+            row, unit = ("会話", "1 つの会話") if column in talks else (
                 "文", "1 件の文"
             )
             faults.append((name, (
@@ -189,7 +219,16 @@ def text_faults(
                 "としても使っています。使い方で番号の付け方が変わるので、デー"
                 "タに同じ中身の列を別の名前で足して、そちらを使ってください。"
             )))
-        elif "talk" in kinds and column + SCORED in data:
+        elif kinds == ["rest"] and len({
+            reading.sequences[name]["prompt"] for _, name in uses
+        }) > 1:
+            # 正解にする所は, 前に付けた会話によって変わる
+            faults.append((uses[-1][1], (
+                f"{column} を、違う列の続きとして 2 回使っています。前に付ける列"
+                "ごとに番号の付け方が変わるので、データに同じ中身の列を別の名前"
+                "で足して、そちらを使ってください。"
+            )))
+        elif kinds[0] in ("talk", "rest") and column + SCORED in data:
             # 正解にする所の印を, 同じ名前で列に足す
             faults.append((name, (
                 f"データに {column + SCORED} という列があります。会話 {column} "
@@ -210,6 +249,39 @@ def text_faults(
                 )))
 
     return faults
+
+
+def front_message(
+    reading: Reading, name: str, data: Mapping[str, Any]
+) -> str:
+    """
+    会話の前に付ける列がデータに無いことと, 書く列の選び方を伝える文を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        会話の行の名前
+    data: Mapping[str, Any]
+        データの名前
+
+    Returns
+    ----------
+    message: str
+        画面の文
+    """
+    front, answer = (reading.sequences[name][part]
+                     for part in ("prompt", "answer"))
+    left = [column for column in data if column not in talk_columns(reading)]
+    message = (
+        f"データに {front} という列がありません。{front} の所には、{answer} より"
+        "前の発言 (初めの問いなど) が入った列の名前を書いてください。"
+    ) + (f"使える名前: {'、'.join(left)}。" if left else (
+        "その列が表に無ければ、足した表を入れ直してください。"
+    ))
+
+    return message
 
 
 def settle_untuned(reading: Reading) -> list[tuple[str, str]]:
@@ -286,6 +358,7 @@ def language_message(
     """
     text = next((name for name in reading.sequences if name not in data),
                 "qa")
+    uses = text_uses(reading)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -299,12 +372,19 @@ def language_message(
                     f"のは文だけです。{first} は渡せません。{OTHER_MODELS}"
                 )
                 return message
-            if first in data:
-                row = "会話" if first in talk_columns(reading) else "文"
+            if first in data and first in talk_columns(reading):
+                row = uses[first][0][1]
                 message = (
                     f"既製のモデル {name} に、列 {first} をそのまま渡していま"
-                    f"す。「式で使うもの」に「{row}」の行を書いて番号の並びに"
-                    f"し、その名前を渡してください (例: {text}: {row} {first}、"
+                    f"す。会話を番号の並びにした {row} を使い、{name}({row}, "
+                    f"{row}_mask) のように書いてください。"
+                )
+                return message
+            if first in data:
+                message = (
+                    f"既製のモデル {name} に、列 {first} をそのまま渡していま"
+                    "す。「式で使うもの」に「文」の行を書いて番号の並びにし、そ"
+                    f"の名前を渡してください (例: {text}: 文 {first}、"
                     f"{example})。"
                 )
                 return message
@@ -327,14 +407,13 @@ def language_message(
 
     # 列の中身は文なので, 「文」の行で番号にするまで計算に使えない
     used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-    column = next((column for column in text_uses(reading)
+    column = next((column for column in uses
                    if column in used and column in data), None)
     if column is None:
         return ""
-    name = text_uses(reading)[column][0][1]
     message = (
-        f"{column} の中身は文なので、式で計算できません。番号の並びにした {name} "
-        "を使ってください。"
+        f"{column} の中身は文なので、式で計算できません。番号の並びにした "
+        f"{uses[column][0][1]} を使ってください。"
     )
 
     return message
