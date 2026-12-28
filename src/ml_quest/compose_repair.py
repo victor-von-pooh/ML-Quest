@@ -31,9 +31,9 @@ SAME_FUNCTIONS = {"ln": "log", "arctan2": "atan2", "average": "mean",
 # np. や torch. を外しても同じ計算になる関数と数
 PLAIN_FUNCTIONS = (
     "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan2", "arctan2", "exp",
-    "log", "sqrt", "abs", "sign", "mean", "average", "sum", "real", "imag",
-    "conj", "angle", "sigmoid", "pi", "cat", "concat", "concatenate", "stack",
-    "reshape", "einsum", "arange", "where"
+    "log", "sqrt", "abs", "sign", "floor", "ceil", "mean", "average", "sum",
+    "real", "imag", "conj", "angle", "sigmoid", "pi", "cat", "concat",
+    "concatenate", "stack", "reshape", "einsum", "arange", "where"
 )
 PREFIX = re.compile(
     r"(?<!\w)(?:np|numpy|jnp|torch|math)\.(?:"
@@ -44,7 +44,7 @@ PREFIX = re.compile(
 # 値か大きさを並べて渡す関数の呼び出し. NumPy や PyTorch では, 並びを [ ] か
 # ( ) で囲む
 LISTED = re.compile(
-    r"(?<!\w)(?:cat|stack|reshape|zeros|normal|uniform)\s*(?=\()"
+    r"(?<!\w)(?:cat|stack|reshape|zeros|ones|normal|uniform)\s*(?=\()"
 )
 
 # 値の後に付けて書いた関数. 例: a.reshape(2, 3)
@@ -54,9 +54,9 @@ METHOD = re.compile(
 
 # NumPy や PyTorch で, 値の次に軸の番号を書ける関数. max と min だけは, 値を 2
 # つ並べる書き方と見分けられないので, 値の後に付けて書いたときだけ直す
-AXIS_SECOND = ("argmax", "argmin", "argsort", "cumsum", "log_softmax",
-               "logsumexp", "mean", "prod", "softmax", "sort", "std", "sum",
-               "var")
+AXIS_SECOND = ("argmax", "argmin", "argsort", "cumprod", "cumsum",
+               "log_softmax", "logsumexp", "mean", "prod", "softmax", "sort",
+               "std", "sum", "var")
 WITH_AXIS = re.compile(
     r"(?<![\w.])(?:" + "|".join(AXIS_SECOND) + r")(?=\()"
 )
