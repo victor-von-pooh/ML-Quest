@@ -4,6 +4,7 @@
 """
 
 from pathlib import Path
+import re
 import subprocess
 import sys
 from typing import Any, Optional
@@ -19,6 +20,7 @@ from ml_quest import (
     record_project
 )
 from ml_quest.bridge import graph_recipe
+from ml_quest.compose_guide import own_samples
 from ml_quest.compose_role import compose_faults
 from ml_quest.content_shapes import COUNTED_COLUMNS, MAX_KINDS
 
@@ -512,6 +514,128 @@ def test_history_is_not_chosen_by_nodes(tmp_path: Path) -> None:
                      "差: mse(t[-1][終点], 道のり[終点])") == ""
 
 
+# 学習の後に使う値の行と, 伝える文 (そのまま使える行では空). 頂点ごと, 辺ごと,
+# グラフごとの値と, 違うものごとの値を並べた行, 全てのグラフをまとめた行
+USES = [
+    ("予想 (道のり と並べる): t[-1]", ""),
+    ("道の重み (長さ, 道のり[始点] と並べる): M(長さ)", ""),
+    ("町ごとの合計 (nodes と並べる): sum_at(t[-1], graph, nodes)", ""),
+    ("全ての回: t", ""),
+    ("近い所: t[-1] <= 1", ""),
+    ("予想 (長さ と並べる): t[-1]",
+     "使う値は頂点ごとの値、並べる値「長さ」は辺ごとの値なので、横に並べられま"
+     "せん。別の行に分けて書いてください。「sum_at(長さ, 終点, 駅)」のように頂"
+     "点ごとの値にすると、並べられます。"),
+    ("道の重み (道のり と並べる): M(長さ)", "「道のり[始点]」のように辺ごとの"),
+    ("合計 (道のり と並べる): sum_at(t[-1], graph, nodes)",
+     "「sum_at(道のり, graph, nodes)」のようにグラフごとの値にすると、"),
+    # 繰り返しの全ての回の値は, 先頭の軸が頂点でないので, 直し方の例を出さない
+    ("道の重み (t と並べる): M(長さ)",
+     "並べる値「t」は頂点ごとの値なので、横に並べられません。別の行に分けて書い"
+     "てください。"),
+    ("全ての回 (長さ と並べる): t", "「sum_at(長さ, 終点, 駅)」のように頂点"),
+    ("平均: mean(t[-1])",
+     "頂点や辺ごとの値にならず、全てのグラフで 1 つの数になっています。頂点、辺"
+     "、グラフのどれかの 1 つごとに値が決まる式にしてください。グラフごとの合計"
+     "なら、「sum_at(t[-1], graph, nodes)」と書きます。"),
+    ("合計: sum(M(長さ))", "「sum_at(M(長さ), graph[始点], nodes)」と書きます"),
+    ("一番遠い所: max(t[-1])", "決まる式にしてください。全てをまとめた値を"),
+]
+
+
+@pytest.fixture(scope="module")
+def roads(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """
+    道の網から道のりを学ぶ問題の設定を返す関数
+
+    Parameters
+    ----------
+    tmp_path_factory: pytest.TempPathFactory
+        ファイルを置く場所を作るもの
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    problem = graph_problem(write_roads(tmp_path_factory.mktemp("roads")),
+                            *TASKS["ways"][:3])
+
+    return problem
+
+
+def use_faults(problem: dict, line: str) -> str:
+    """
+    学習の後に使う値に 1 行だけ書いたときの, 直す所の文をつないで返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定
+    line: str
+        使う値の行
+
+    Returns
+    ----------
+    text: str
+        直す所の文 (無ければ空)
+    """
+    text = "".join(text for _, text in compose_faults(
+        answer(problem, f"{PART}.compose.uses", line)
+    ))
+
+    return text
+
+
+@pytest.mark.parametrize(("line", "words"), USES)
+def test_values_of_each_side_are_used(
+    roads: dict, line: str, words: str
+) -> None:
+    """
+    頂点ごと, 辺ごと, グラフごとの値は, 学習の後に使う値に書ける. 違うものごと
+    の値を並べた行と, 全てのグラフをまとめた行には, 直し方を伝える
+    """
+    text = use_faults(roads, line)
+    assert words in text and bool(words) == bool(text)
+
+    # 文に出る直し方のとおりに書くと, 直す所が無くなる
+    for fixed in re.findall(
+        r"「([^「」]*[(\[][^「」]*)」(?:のように|と書き)", text
+    ):
+        head, formula = line.split(": ", 1)
+        note = re.search(r"\((.*) と並べる\)", head)
+        again = f"{head}: {fixed}" if note is None else (
+            f"{head.replace(note.group(1), fixed)}: {formula}"
+        )
+        assert use_faults(roads, again) == ""
+
+
+@pytest.mark.parametrize(("names", "terms", "lines"), [
+    # 繰り返しの中で使うモデルは, 繰り返しの最後の値が答え
+    (WAYS, "差: mse(t[-1], 道のり)",
+     ["道のり の予想 (道のり と並べる): t[-1]", "M の値: M(長さ)"]),
+    ("M: モデル 駅 -> 1\n遠さ = 3 * M(駅)",
+     "差: mse(遠さ, 道のり)\n長さの差: mae(遠さ[終点] - 遠さ[始点], 長さ)",
+     ["道のり の予想 (道のり と並べる): 遠さ",
+      "長さ の予想 (長さ と並べる): 遠さ[終点] - 遠さ[始点]",
+      "M の値: M(駅)"]),
+    # モデルの出す値をそのまま近づける課題は, モデルの候補に並べるデータを足す
+    ("M: モデル 駅 -> 1", "差: mse(M(駅), 道のり)",
+     ["M の値 (駅, 道のり と並べる): M(駅)"]),
+])
+def test_answers_of_graphs_are_suggested(
+    roads: dict, names: str, terms: str, lines: list[str]
+) -> None:
+    """
+    データに近づけた値を, そのまま写せる候補の先頭に出す. 写した行に直す所は無い
+    """
+    problem = answer(roads, f"{PART}.compose.names", names)
+    problem = answer(answer(problem, f"{PART}.compose.terms", terms),
+                     f"{PART}.compose.measures", None)
+    assert [row["write"] for row in own_samples(problem)] == lines
+    assert use_faults(problem, "\n".join(lines)) == ""
+
+
 # 値を当てる課題として, 雛形の全てに合う答え
 VALUES = {
     "keeps": ["answers"], "shapes": ["value"], "clues": ["labels"],
@@ -719,7 +843,8 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
     """
     頂点と辺の表を入れて式に答えると, 書き出した学習のコードが書き換えずに終わ
     り, 確認に使う値が良くなる. 検証用の無い分け方が書いてあれば, 学習用の一部を
-    検証用に使う
+    検証用に使う. 使う値に候補の行を写すと, 学習に使っていないグラフの, 頂点ごと
+    と辺ごとの表が残る
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -732,6 +857,8 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
         write_split(source, ["train"] * 24 + ["test"] * 6)
     problem = graph_problem(source, names, terms, measures,
                             tmp_path / "copies")
+    lines = [row["write"] for row in own_samples(problem)]
+    problem = answer(problem, f"{PART}.compose.uses", "\n".join(lines) or None)
     assert compose_faults(problem) == []
     project = tmp_path / "project"
     make_project(problem, project)
@@ -748,5 +875,13 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
             for item in ml_found.load_evaluations(str(run))}
     reached = next(iter(rows["measures"][0].values()))
     assert 0 <= reached <= most, rows["measures"]
+    if name == "ways":
+        tables = [pd.read_csv(run / f"samples/use_{index}/final.csv")
+                  for index in (1, 2)]
+        counts = [table.groupby("件").size().tolist() for table in tables]
+        gap = tables[0]["道のり の予想"] - tables[0]["道のり"]
+        assert len(counts[0]) == 6 and {*tables[1]} >= {"長さ", "M の値"}
+        assert counts[0] == [count + 1 for count in counts[1]]
+        assert gap.abs().max() < 1
     text = next_steps(problem)[0]["text"]
     assert "グラフの 1 枚を 1 件にし" in text
