@@ -11,8 +11,8 @@ from ml_quest.compose_lines import (
     NAME, Reading, plain_line, split_outside
 )
 from ml_quest.formula_syntax import (
-    CONSTANTS, FUNCTIONS, FormulaError, formula_names, parse_formula,
-    relation_of
+    CONSTANTS, FUNCTIONS, SPREAD, FormulaError, formula_names,
+    parse_formula, relation_of
 )
 
 if TYPE_CHECKING:
@@ -43,8 +43,12 @@ PREFIX = re.compile(
 
 # 値か大きさを並べて渡す関数の呼び出し. NumPy や PyTorch では, 並びを [ ] か
 # ( ) で囲む
-LISTED = re.compile(
-    r"(?<!\w)(?:cat|stack|reshape|zeros|ones|normal|uniform)\s*(?=\()"
+LISTED = re.compile(rf"(?<!\w)(?:{'|'.join(SPREAD)})\s*(?=\()")
+
+# 並びを作る NumPy と PyTorch の関数の呼び出し. 例: np.array([2, 0])
+ARRAYED = re.compile(
+    r"(?<![\w.])(?:(?:np|numpy|jnp|torch)\.)?"
+    r"(?:array|asarray|tensor|as_tensor|Tensor)\s*(?=\(\s*[\[(])"
 )
 
 # 値の後に付けて書いた関数. 例: a.reshape(2, 3)
@@ -469,8 +473,8 @@ def spelled_words(checker: "Checker", text: str) -> str:
 
 def spelled_lists(checker: "Checker", text: str) -> str:
     """
-    cat([a, b], 1) と reshape(a, (2, 3)) の並びを囲む括弧を外し, a.sum(1) と
-    sum(a, 1) を sum(a, dim=1) に直す関数
+    cat([a, b], 1) と reshape(a, (2, 3)) の並びを囲む括弧と, np.array([a, b]) の
+    [ ] の外を外し, a.sum(1) と sum(a, 1) を sum(a, dim=1) に直す関数
 
     Parameters
     ----------
@@ -512,27 +516,61 @@ def spelled_lists(checker: "Checker", text: str) -> str:
         spelled = (f"{spelled[:found.end()]}({', '.join(pieces)})"
                    f"{spelled[end + 1:]}")
 
+    for found in reversed(list(ARRAYED.finditer(spelled))):
+        end = closing(spelled, found.end())
+        if end is None:
+            continue
+        listed, *rest = split_outside(spelled[found.end() + 1:end], ",")
+        inner = unwrapped(listed)
+
+        # (a + b) の括弧は, 並びでなく計算の順. 値の型 (dtype=float など) は, 計
+        # 算するときに決まる
+        if inner is not None and all("=" in item for item in rest) and (
+            listed.startswith("[") or len(split_outside(inner, ",")) > 1
+        ):
+            spelled = f"{spelled[:found.start()]}[{inner}]{spelled[end + 1:]}"
     for found in reversed(list(LISTED.finditer(spelled))):
         start, end = found.end(), closing(spelled, found.end())
         if end is None:
             continue
         pieces = split_outside(spelled[start + 1:end], ",")
-        inside = [
-            piece[1:-1].strip()
-            if piece[:1] in ("[", "(") and closing(piece, 0) == len(piece) - 1
-            and len(split_outside(piece[1:-1], ",")) > 1 else piece
-            for piece in pieces
-        ]
+        name = found.group().strip()
+        place = SPREAD[name]
+        inner = unwrapped(pieces[place]) if len(pieces) > place else None
 
-        # 並びの次に書いた数は, つなぐ値でなく軸の番号
-        if found.group().strip() in ("cat", "stack") and (
-            inside[0] != pieces[0]
+        # 並びの次に書いた数は, つなぐ値でなく軸の番号. cat([0, 0], x) のよう
+        # に, 並べた値と別の値をつなぐ式は, そのまま読める
+        rest = pieces[place + 1:]
+        if name in ("cat", "stack"):
+            rest[:1] = map(axis_named, rest[:1])
+        if inner is None or len(split_outside(inner, ",")) < 2 or any(
+            "=" not in item for item in filter(None, rest)
         ):
-            inside[1:2] = map(axis_named, inside[1:2])
-        spelled = (f"{spelled[:start]}({', '.join(filter(None, inside))})"
-                   f"{spelled[end + 1:]}")
+            continue
+        inside = filter(None, [*pieces[:place], inner, *rest])
+        spelled = f"{spelled[:start]}({', '.join(inside)}){spelled[end + 1:]}"
 
     return spelled
+
+
+def unwrapped(piece: str) -> Optional[str]:
+    """
+    [ ] か ( ) で囲んだ並びの, 中の文字を返す関数
+
+    Parameters
+    ----------
+    piece: str
+        引数の 1 つ
+
+    Returns
+    ----------
+    inner: Optional[str]
+        例: [a, b] なら a, b (全体を 1 組の括弧で囲んだものでなければ None)
+    """
+    wrapped = piece[:1] in ("[", "(") and closing(piece, 0) == len(piece) - 1
+    inner = piece[1:-1].strip() if wrapped else None
+
+    return inner
 
 
 def axis_named(piece: str) -> str:

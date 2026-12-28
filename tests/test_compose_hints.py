@@ -194,7 +194,7 @@ def test_ways_give_same_values(name: str, x: float, value: float) -> None:
     ("sum(tril(A))", "A が 4 × 4 なら where(", "まだ使えません"),
     ("sec(p[0])", "sec という関数は、まだ使えません。", "同じ値"),
     ("mod(p[0], 2)", "x % 2 と書きます。", "近い名前"),
-    ("[4, 7, 9] * p", "並べた数は、「式で使うもの」に「c: 1, 2, 3」", "モデル"),
+    ("p[[1, 0]] = 1", "番号の並びには名前を付けて、x[番号]", "モデル"),
 ])
 def test_near_names_keep_the_meaning(
     formula: str, words: str, other: str
@@ -207,7 +207,7 @@ def test_near_names_keep_the_meaning(
 
 
 @pytest.mark.parametrize(("body", "fixed"), [
-    ("[[4, 2], [3, 1]]", "[[4, 2], [3, 1]]"),
+    ("[4 2 3]", "[4, 2, 3]"),
     ("array([[4, 2], [3, 1]])", "[[4, 2], [3, 1]]"),
     ("np.array([4, 2, 3], dtype=float)", "[4, 2, 3]"),
     ("torch.tensor([4.5, 2])", "[4.5, 2]")
@@ -225,20 +225,23 @@ def test_listed_numbers_are_rewritten(body: str, fixed: str) -> None:
     assert read_compose(f"{names}\nc: {fixed}", term).faults == []
 
 
-@pytest.mark.parametrize(("formula", "words"), [
-    ("sum(p * array([4, 2]))", "「式で使うもの」に「c: 1, 2, 3」のように"),
-    ("sum(p * np.array([4, 2]))", "「式で使うもの」に「c: 1, 2, 3」のように"),
-    ("sum(tensor([p[0], 2]))", "stack(a, b) と書きます。"),
+@pytest.mark.parametrize(("formula", "fixed"), [
+    ("sum(p * array([4, 2]))", "sum(p * [4, 2])"),
+    ("sum(p * np.array((4, 2), dtype=float))", "sum(p * [4, 2])"),
+    ("sum(tensor([p[0], 2]))", "sum([p[0], 2])"),
     # 名前が array のデータに掛けたつもりの式
-    ("sum(array(p))", "変数 array に掛けるなら array * (…)")
+    ("sum(array(p))", "")
 ])
-def test_listing_functions_are_told(formula: str, words: str) -> None:
+def test_listing_functions_are_told(formula: str, fixed: str) -> None:
     """
-    式の中で数や値の並びを作る関数には, この画面での並べ方を伝える
+    式の中で数や値の並びを作る関数には, この画面での並べ方を伝え, 直した例はそ
+    のまま読める
     """
-    faults = read_compose("p: 求める 2", f"a: {formula}").faults
-    assert len(faults) == 1 and words in faults[0].sentence
-    assert ("掛けるなら" in faults[0].sentence) == ("掛けるなら" in words)
+    fault, = read_compose("p: 求める 2", f"a: {formula}").faults
+    words = "[2, 0] のように書きます。" if fixed else "array に掛けるなら"
+    assert words in fault.sentence
+    assert fault.example == (fixed and f"a: {fixed}")
+    assert not fixed or read_compose("p: 求める 2", fault.example).faults == []
 
 
 @pytest.mark.parametrize(("line", "words"), [
@@ -280,9 +283,9 @@ def test_unwritable_kinds_are_told(line: str, words: str) -> None:
     ("k: 求める\nx: 2 回, 始め 1, 次 x + k", "sum(x[:, 0])",
      "選べる番号は 1 つまでです (2 つ書いてあります)。「x」と書いてくださ"),
     ("k: 求める\nx: 2 回, 始め 1, 次 x + k", "x[-1, 0]", "「x[-1]」と書いて"),
-    ("k: 求める\nq: 求める", "sum(cat(k, 2 * q))", "「stack(k, 2 * q)」と書"),
+    ("k: 求める\nq: 求める", "sum(cat(k, 2 * q))", "「[k, 2 * q]」と書くと"),
     ("k: 求める\nb: 求める 4", "sum(stack(k, b))",
-     "「cat(reshape(k, 1), b)」と書くと、1 つの並びになります。"),
+     "「cat([k], b)」と書くと、1 つの並びになります。"),
     ("k: 求める", "sum(fft(k))", "並んだ値を渡してください。k は 1 つの"),
     ("k: 求める\na: 求める 4 x 4", "sum(solve(a, k))", "k は 1 つの数です。"),
     ("b: 求める 4", "det(b)", "行と列のある表を渡してください。b は 1 つの"),
@@ -313,8 +316,9 @@ def test_unwritable_kinds_are_told(line: str, words: str) -> None:
      "a (4 x 3) と b (4 x 2) は、大きさが違うので cat でつなげられません。"),
     ("a: 求める 4 x 3\nb: 求める 4", "sum(cat(a, b, dim=1))",
      "a (4 x 3) と b (4) は、軸の数をそろえてください。"),
-    ("b: 求める 4", "sum(cat(b, 0))", "「cat(b, reshape(0, 1))」と書くと"),
-    ("b: 求める 4", "sum(cat(b[0], 0))", "「stack(b[0], 0)」と書くと"),
+    ("b: 求める 4", "sum(cat(b, 0))", "「cat(b, [0])」と書くと"),
+    ("b: 求める 4", "sum(cat(b[0], 0))", "「[b[0], 0]」と書くと"),
+    ("b: 求める 4", "sum([b, 0])", "「cat(b, [0])」と書くと"),
     ("b: 求める 4\nc: 求める 1", "sum(stack(b, c))",
      "大きさが違うので stack で並べられません。"),
     ("b: 求める 4", "sum(stack(b, b, dim=2))", "-2 から 1 までです。"),
@@ -375,6 +379,14 @@ def test_misfit_sizes_are_told(names: str, formula: str, words: str) -> None:
     ("A: 求める 3 x 3 x 3\nb: 求める 3 x 3",
      "a: sum(solve(A, reshape(b, -1, 3, 1))[:, :, 0])\n"
      "b: sum(solve(A, reshape(b, 1, 3, 3)))"),
+    # 式の中に並べた値. 鎖の端, 的の位置, 投げたときの始めの状態, 複素数の並び
+    ("p: 求める 21 x 2", "右: p[20] = [2, 0]\n左: p[0] = [0, 0]"),
+    ("速さ, 角: 求める\n状態: 100 回, 始め [0, 0, 速さ * cos(角), 速さ * sin(角"
+     ")], 次 状態 + 0.01 * [状態[2], 状態[3], 0, -9.8]",
+     "的: 状態[-1, 0:2] = [10, 1]"),
+    ("初 = complex([1.0, 0], [0.0, 0])\nU: 求める 2 x 2, 複素数",
+     "a: sum(abs(U @ 初 - [0, 1])^2) + sum(cat([0, 0], abs(U[0])))"),
+    ("a: 求める 2\nc = [3, -1.5]", "a: sum([[1, 0], [0, 1]] @ a * c)"),
     # 回数の違う繰り返しの, 並べた値 (回数が同じなら, 一緒に進む 1 つの値)
     ("v: 求める 10\np: 10 回, 始め 0, 次 p + v[step]\n"
      "q: 5 回, 始め 0, 次 q + p[2 * step]", "a: q[-1]^2 + sum(v^2)"),
@@ -386,6 +398,57 @@ def test_fitting_sizes_are_accepted(names: str, terms: str) -> None:
     assert [fault.sentence for fault in read_compose(
         names, terms
     ).faults] == []
+
+
+@pytest.mark.parametrize(("names", "formula", "way", "fixed"), [
+    ("x: 求める 30", "reshape(x, 30, 1) - x",
+     "x を reshape(x, 1, 30) と書きます。1 つずつ計算するなら、reshape(x, 30, 1)"
+     " を reshape(x, 30, 1)[:, 0] と", "reshape(x, 30, 1) - reshape(x, 1, 30)"),
+    # 途中の量にした式, 2 つの座標の並び, 数の違う 2 つの並び
+    ("x: 求める 30\n列 = reshape(x, -1, 1)", "列 - 2 * x",
+     "2 * x を reshape(2 * x, 1, 30) と", "列 - reshape(2 * x, 1, 30)"),
+    ("p: 求める 30 x 2", "reshape(p, 30, 1, 2) - p",
+     "p を reshape(p, 1, 30, 2) と",
+     "reshape(p, 30, 1, 2) - reshape(p, 1, 30, 2)"),
+    ("p: 求める 30 x 2", "p[:, 0:1] - p[:, 0]",
+     "p[:, 0] を reshape(p[:, 0], 1, 30) と", "p[:, 0:1] - reshape(p[:, 0], "
+     "1, 30)"),
+    ("a: 求める 5\nb: 求める 3", "reshape(a, 5, 1) - b",
+     "b を reshape(b, 1, 3) と", "reshape(a, 5, 1) - reshape(b, 1, 3)"),
+])
+def test_every_pair_is_told(
+    names: str, formula: str, way: str, fixed: str
+) -> None:
+    """
+    並びの全ての組を計算するつもりの式には, 組の作り方を伝える. 1 列の値を並び
+    に戻すことだけを勧めると, 同じ値どうしの差が全て 0 のまま学習が進む
+    """
+    sentence = first_fault(names, f"a: sum(abs({formula}))")
+    assert sentence is not None and f"全ての組を計算するなら、{way}" in sentence
+    assert first_fault(names, f"a: sum(abs({fixed}))") is None
+
+
+def test_every_pair_of_data_rows_needs_reshape() -> None:
+    """
+    データの 1 列とモデルの出力の軸の数の違いは, 件ごとの計算の書き間違いなの
+    で, reshape で軸を作った式のほかには, 全ての組の作り方を勧めない
+    """
+    names, data = "u: モデル x -> 1", {"x": [1], "y": []}
+    for formula, told in (("u(x) - y", False),
+                          ("reshape(y, -1, 1) - y", True)):
+        fault, = read_compose(names, f"a: mean(({formula})^2) + mean(u(x))",
+                              None, data).faults
+        assert ("全ての組" in fault.sentence) == told
+        assert "[:, 0] と書" in fault.sentence
+
+
+def test_listed_inputs_are_told() -> None:
+    """
+    モデルに渡す値を [ ] で 1 つにまとめた式には, 並べて渡す書き方を伝える
+    """
+    names = "x, t: 0..1\nu: モデル x, t -> 1"
+    sentence = first_fault(names, "a: mean(u([x, 2 * t])^2)")
+    assert sentence is not None and "u(x, 2 * t) と書いてください" in sentence
 
 
 def test_derived_sizes_are_asked_before_export() -> None:
@@ -464,7 +527,7 @@ def test_arrow_of_einsum_is_not_a_model(body: str) -> None:
 
 @pytest.mark.parametrize(("body", "words"), [
     ("p[:, None]", "軸を足すには、reshape(x, -1, 1) のように"),
-    ("cat([p, q])", "cat(a, b) のように並べます。"),
+    ("cat([p, q])", "[ ] や ( ) で囲まずに cat(p, q) と書いて"),
     ("(A + 1).sum()", "x.sum() なら sum(x) のように書きます。"),
     ("scatter_mean(p, p, 3)", "sum_at(A, i, 4) / max(1, sum_at("),
 ])

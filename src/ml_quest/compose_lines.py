@@ -120,11 +120,11 @@ READY_NAME = re.compile(r"[\w.-]+/[\w.-]+(?:\s*,.*)?$")
 # 既製のモデルの名前の後に書ける, 学習の決まりと出すもの
 READY_OPTION = r"LoRA\s*\d*|固定|全体|encoder|decoder"
 
-# 数だけを並べた行. 「=」でつなぐと, 式として読まれる. 例: [[1, 2], [3, 4]],
-# np.array([1, 2], dtype=float)
+# 数だけを並べた行. 「=」でつないでも, 決まっている値として読む. 例: [[1, 2],
+# [3, 4]]. np.array([1, 2], dtype=float) の形の行には, 直した例を出す
 LISTED = re.compile(
-    r"\[[-+\d.eE,\s\[\]]*\]|"
-    r"[\w.]+\(\[[-+\d.eE,\s\[\]]*\](?:\s*,\s*\w+\s*=\s*[\w.]+)*\)"
+    r"\[[-+\d.eE,\s\[\]]*\]|[\w.]*(?:array|[Tt]ensor)"
+    r"\(\[[-+\d.eE,\s\[\]]*\](?:\s*,\s*\w+\s*=\s*[\w.]+)*\)"
 )
 
 # 上付きの数字から, 式の書き方
@@ -1265,7 +1265,10 @@ def read_item(
     elif repeated:
         add_state(name, repeated.group(1), repeated.group(2), reading)
     elif sign == "=" and LISTED.fullmatch(body):
-        raise unread_list(name, body)
+        numbers = listed_numbers(body) if body.startswith("[") else None
+        if numbers is None:
+            raise unread_list(name, body)
+        reading.constants[name] = numbers
     elif sign == "=":
         reading.values[name] = body
     else:
