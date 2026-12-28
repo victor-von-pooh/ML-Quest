@@ -182,6 +182,32 @@ def test_config_shows_where_to_change_starts(tmp_path: Path) -> None:
         assert yaml.safe_load(text)["compose"].get("starts") == count
 
 
+@pytest.mark.parametrize(("names", "terms", "told", "other"), [
+    ("x: 求める 3, 始め 16 通り", BOWL, "多くの課題で 2〜5 倍になる", "試す数に比例"),
+    # まとめて計算できない微分の式では, 1 組ずつ計算する
+    ("t: 0..1\nx: 求める 3\nf = x[0] * t + x[1] * t^2",
+     "傾き: mean((d(f, t) - 1)^2) + x[2]^2",
+     "16 倍ほどになる (試す数に比例して延びる)", "2〜5 倍")
+])
+def test_project_tells_time_of_starts(
+    names: str, terms: str, told: str, other: str, tmp_path: Path
+) -> None:
+    """
+    試す数を増やすと学習の時間が何倍になるかを, その課題に当てはまる方だけ, 数を
+    変える config と README に書く
+    """
+    problem = composed("layout")
+    for part, text in (("names", names), ("terms", terms), ("measures", None),
+                       ("uses", None)):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    make_project(problem, tmp_path / "project")
+    text = (tmp_path / "project/configs/default/train.yaml").read_text("utf-8")
+    line = next(line for line in text.splitlines()
+                if line.startswith("# starts は, 始めの値を試す数"))
+    for text in (line, compose_readme(problem)):
+        assert told in text and other not in text
+
+
 def test_stepped_terms_do_not_offer_starts(tmp_path: Path) -> None:
     """
     値がとびとびに変わる式を小さくする課題は, 求める値が連続でも, 試しながら探
