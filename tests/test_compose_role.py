@@ -645,6 +645,64 @@ def test_search_runs_longer(tmp_path: Path) -> None:
     assert rates[0] > rates[1]
 
 
+@pytest.mark.parametrize(("names", "guess", "own"), [
+    # モデルと一緒に求める値. 平均を追うモデルがあっても同じ
+    ("f: モデル x -> 1\n癖: 求める 3, -5..5", "f(x) + 癖[0]", True),
+    ("f: モデル x -> 1\ng: モデル x -> 1, f を 0.01 で追う\n癖: 求める 3",
+     "f(x) + 0.1 * g(x) + 癖[0]", True),
+    # モデルだけ, 求める値だけ
+    ("f: モデル x -> 1", "f(x)", False),
+    ("癖: 求める 3, -5..5", "癖[0] + 癖[1] * x", False)
+])
+def test_values_beside_models_have_their_own_rate(
+    tmp_path: Path, names: str, guess: str, own: bool
+) -> None:
+    """
+    モデルと一緒に求める値は, モデルに合う小さい学習率では動ききらないので, 求め
+    る値だけの学習率を書く. 結果を見て変える所として, README にも書く
+    """
+    problem = composed("heat")
+    for key, text in zip(KEYS, (
+        f"x: 0..1\n{names}", f"合わせる: mean(({guess} - x)^2)",
+        f"ずれ: mean(abs({guess} - x))", f"予想 (x と並べる): {guess}"
+    )):
+        problem = answer(problem, key, text)
+    make_project(problem, tmp_path / "project")
+    written = (tmp_path / "project/configs/default/train.yaml").read_text(
+        encoding="utf-8"
+    )
+    config = yaml.safe_load(written)
+    models = "models" in config["compose"]
+    assert config["compose"].get("unknown_lr") == (0.02 if own else None)
+    assert config["optimizer"]["params"]["lr"] == (0.001 if models else 0.02)
+    readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
+    assert ("`compose` の `unknown_lr` で決める" in readme) == own
+    assert ("# unknown_lr は, 求める値だけの学習率" in written) == own
+    assert "# 1 件ごとに求める値は" not in written
+
+
+def test_config_tells_the_rate_of_values_for_each_row(tmp_path: Path) -> None:
+    """
+    1 件ごとに求める値は, ML-Found が件の渡し方から学習率を決めるので, そのことを
+    config に書く
+    """
+    pytest.importorskip("ml_eda")
+    data = tmp_path / "stores.csv"
+    rows = {name: [1.0, 2.0, 3.0] for name in ("横", "縦", "量")}
+    pd.DataFrame(rows).to_csv(data, index=False)
+    problem = composed("stores", data, tmp_path / "copies")
+    for key, text in zip(KEYS, (
+        "z: 求める 件ごと 2\nG: モデル z -> 1", "合わせる: mse(G(z), 量)", None, None
+    )):
+        problem = answer(problem, key, text)
+    make_project(problem, tmp_path / "project")
+    written = (tmp_path / "project/configs/default/train.yaml").read_text(
+        encoding="utf-8"
+    )
+    assert yaml.safe_load(written)["compose"]["unknown_lr"] == 0.02
+    assert "# 1 件ごとに求める値は, 件を小分けに渡すとき" in written
+
+
 def test_model_files_ignore_case() -> None:
     """
     大文字と小文字だけが違うモデルも, 定義のファイルを分ける (同じファイルと
