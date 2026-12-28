@@ -762,27 +762,24 @@ def test_complex_data_is_told_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    複素数の配列をそのままモデルに使うと, 書き出す前に, 実部と虚部に分ける書き
-    方を伝える. 文のとおりに直せば書き出せる
+    複素数の配列をそのままモデルに渡すと, 書き出す前に, 複素数のまま計算する書
+    き方と, 実部と虚部に分ける書き方を伝える. どちらの文のとおりに直しても書き
+    出せる
     """
     problem = written(monkeypatch, tmp_path,
                       write_waves(tmp_path / "waves.npz"),
                       "E: モデル array -> 3\nD: モデル 3 -> array と同じ",
                       "差: mean(abs(D(E) - array)^2)")
-    given, wanted = messages(problem, "error")
-    rows = ["実部 = real(array)", "虚部 = imag(array)",
-            "元の実部 = real(array)"]
-    assert all(f"「{row}」" in given for row in rows[:2])
-    ports = "re は 元の実部 と同じ, im は 元の実部 と同じ"
-    assert f"「{rows[2]}」" in wanted and f"「{ports}」" in wanted
-    assert "「complex(D(…)[0], D(…)[1])」のように" in wanted
-    problem = answer(problem, NAMES, "\n".join([
-        *rows, "E: モデル 実部, 虚部 -> 3", f"D: モデル 3 -> {ports}"
-    ]))
-    problem = answer(problem, f"{PART}.compose.terms",
-                     "差: mean(abs(complex(D(E)[0], D(E)[1]) - array)^2)")
-    assert messages(problem, "error") == messages(problem, "warning") == []
-    assert project_error(problem) is None
+    told, = messages(problem, "error")
+    marked = "E: モデル 複素数 array -> 3"
+    rows = ["実部 = real(array)", "虚部 = imag(array)"]
+    assert all(f"「{row}」" in told for row in (marked, *rows))
+    for lines in ([marked], [*rows, "E: モデル 実部, 虚部 -> 3"]):
+        fixed = answer(problem, NAMES, "\n".join([
+            *lines, "D: モデル 3 -> array と同じ"
+        ]))
+        assert messages(fixed, "error") == messages(fixed, "warning") == []
+        assert project_error(fixed) is None
 
 
 def test_shapes_do_not_make_project_old(tmp_path: Path) -> None:

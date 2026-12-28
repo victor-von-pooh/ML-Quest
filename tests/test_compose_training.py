@@ -48,6 +48,10 @@ RESULTS = {
     "column": ("沈む量", 13.4, 13.8, ("trainer.epochs=60",)),
     # 始めからくぼみがあると, 1 つ隣のくぼみ (ずれは約 1) で止まる
     "valley": ("底からのずれ", 0.0, 0.05, ("trainer.epochs=60",)),
+    "hologram": ("受けた波との比", 0.0, 0.4, ("trainer.epochs=40",
+                                              "experiment.device=cpu")),
+    "antenna": ("向きのずれ", 0.0, 0.05, ("trainer.epochs=30",)),
+    "quantum": ("解とのずれ", 0.0, 0.1, ("trainer.epochs=60",)),
 }
 
 
@@ -123,6 +127,38 @@ def write_waves(root: Path) -> Path:
     phase = speed[:, None] * np.arange(32) + start[:, None]
     path = root / "waves.npz"
     np.savez(path, x=np.exp(1j * phase)[:, None].astype("complex64"))
+
+    return path
+
+
+def write_hologram(root: Path) -> Path:
+    """
+    3 つの点から出た光を離れた所で受けた複素数の画像と, 元の面での画像を, 組
+    で書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+
+    Returns
+    ----------
+    path: Path
+        .npz のファイル
+    """
+    numbers = np.random.default_rng(0)
+    down, across = np.meshgrid(*[np.arange(16)] * 2, indexing="ij")
+    tops, lefts = numbers.uniform(3, 13, (2, 256, 3, 1, 1))
+    phases = numbers.uniform(-3, 3, (256, 3, 1, 1))
+    spots = np.exp(-((down - tops) ** 2 + (across - lefts) ** 2) / 4)
+    source = (spots * np.exp(1j * phases)).sum(axis=1)
+
+    # 離れた所まで進むと, 細かい模様ほど位相が大きくずれる
+    square = np.add.outer(*[np.fft.fftfreq(16) ** 2] * 2)
+    seen = np.fft.ifft2(np.fft.fft2(source) * np.exp(40j * square))
+    path = root / "hologram.npz"
+    np.savez(path, x=seen[:, None].astype("complex64"),
+             y=source[:, None].astype("complex64"))
 
     return path
 
@@ -229,7 +265,7 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
         pytest.importorskip(module)
     writer = {"squeeze": write_images, "inverse": write_records,
               "waves": write_waves, "halves": write_images,
-              "scene": write_scene}.get(name)
+              "scene": write_scene, "hologram": write_hologram}.get(name)
     source = None if writer is None else writer(tmp_path)
     problem = composed(name, source, tmp_path / "copies")
     project = tmp_path / "project"
@@ -329,7 +365,8 @@ def test_complex_data_stops_before_training(
 ) -> None:
     """
     形の記録が無い問題の設定で, 複素数のデータを実数のモデルにそのまま使うと,
-    学習を始める前に, 実部と虚部に分ける書き方を示して止まる
+    学習を始める前に, 複素数のまま渡す書き方と, 実部と虚部に分ける書き方を示
+    して止まる
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -349,7 +386,8 @@ def test_complex_data_stops_before_training(
                           capture_output=True, text=True, timeout=600)
     assert done.returncode == 1
     assert "target は複素数なので" in done.stdout
-    assert "complex(実部, 虚部)" in done.stdout
+    assert "モデル 複素数 z -> 1" in done.stdout
+    assert "実部 = real(z)" in done.stdout
     assert not list((project / "outputs").glob("*/*/*/train.log"))
 
 

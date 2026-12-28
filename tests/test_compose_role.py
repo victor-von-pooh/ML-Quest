@@ -30,7 +30,8 @@ KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
 # データを使わない課題
 FREE = [
     name for name in FORMULAS
-    if name not in ("squeeze", "inverse", "stores", "waves", "halves", "scene")
+    if name not in ("squeeze", "inverse", "stores", "waves", "halves", "scene",
+                    "hologram")
 ]
 
 
@@ -225,21 +226,6 @@ def test_written_examples_can_be_read() -> None:
     assert project_error(problem) is None
 
 
-def test_complex_images_are_refused() -> None:
-    """
-    複素数の重みで書き出せるのは数の並びだけ. ほかの形では, 実部と虚部に分け
-    て渡す書き方を伝える
-    """
-    problem = answer(composed("complex"), KEYS[0], """
-s = complex(normal(8, 1, 16, 16), normal(8, 1, 16, 16))
-G: モデル 1 x 16 x 16 -> 1 x 16 x 16, 複素数
-""".strip())
-    problem = answer(problem, KEYS[1], "誤差: mean(abs(G(s) - s)^2)")
-    problem = answer(problem, KEYS[2], None)
-    message = project_error(problem)
-    assert message is not None and "実部 = real(z)" in message
-
-
 @pytest.mark.parametrize("name", FREE)
 def test_project_files(name: str, tmp_path: Path) -> None:
     """
@@ -258,7 +244,9 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     ast.parse(script)
     assert max(len(line) for line in script.splitlines()) <= 79
     learned = "networks" in config
-    assert learned == (name in ("heat", "spring", "complex"))
+    assert learned == (
+        name in ("heat", "spring", "complex", "antenna", "quantum")
+    )
     assert config["requires"] == (["modelcontrol"] if learned else [])
     assert ("ml_modelcontrol" in script) == learned
     assert "ml_eda" not in script and "data" not in config

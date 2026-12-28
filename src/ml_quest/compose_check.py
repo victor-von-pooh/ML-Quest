@@ -6,6 +6,7 @@ import re
 from dataclasses import replace
 from typing import Mapping, Optional
 
+from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_hints import (
     USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
@@ -340,7 +341,7 @@ def check_reading(
     if not reading.faults:
         check_sizes(reading, data, traits)
     if not reading.faults:
-        check_complex(reading, traits)
+        check_complex(Shapes(reading, data), traits)
     if not reading.faults:
         check_cycles(reading)
         check_intent(Shapes(reading, data))
@@ -1006,49 +1007,6 @@ def uneven_text(name: str, trait: Optional[Mapping], wanted: str) -> str:
             f"の行には、そろえた後の {wanted} の大きさを数で書いてください。")
 
     return text
-
-
-def check_complex(reading: Reading, traits: Mapping[str, Mapping]) -> None:
-    """
-    複素数のデータを, 実数のモデルにそのまま使っていないかを確かめる関数
-
-    Parameters
-    ----------
-    reading: Reading
-        読んだ行 (モデルの大きさを埋めたもの)
-    traits: Mapping[str, Mapping]
-        画像や配列の名前から, データを入れたときの形の記録
-
-    Returns
-    ----------
-    None
-    """
-    inner = {name for name, trait in traits.items() if trait.get("complex")}
-    for name, network in reading.networks.items():
-        if network.get("complex"):
-            continue
-        given = [port.get("data", port.get("source"))
-                 for port in network.get("inputs", {}).values()]
-        wanted = [port.get("like")
-                  for port in network.get("outputs", {}).values()]
-        source = next((item for item in given if item in inner), None)
-        leader = next((item for item in wanted if item in inner), None)
-        if source is not None:
-            add_fault(
-                reading, "names", name,
-                f"{source} は複素数なので、モデル {name} にはそのまま渡せませ"
-                f"ん。「実部 = real({source})」と「虚部 = imag({source})」の 2 "
-                "行を足し、その 2 つをモデルに渡してください。"
-            )
-        if leader is not None:
-            add_fault(
-                reading, "names", name,
-                f"{leader} は複素数なので、モデル {name} からそのままは出せませ"
-                f"ん。「元の実部 = real({leader})」の行を足し、「->」の後を「re "
-                "は 元の実部 と同じ, im は 元の実部 と同じ」に替えて、式では「"
-                f"complex({name}(…)[0], {name}(…)[1])」のように、2 つの出力を"
-                "組にしてください。"
-            )
 
 
 def unsized_message(

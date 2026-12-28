@@ -20,6 +20,7 @@ SHAPES: dict[str, dict[str, Optional[list]]] = {
     "inverse": {"場所": None, "時刻": None, "温度": None},
     "stores": {"横": None, "縦": None, "量": None},
     "waves": {"array": [1, 32]}, "halves": {"image": [1, 16, 16]},
+    "hologram": {"array": [1, 16, 16], "target": [1, 16, 16]},
 }
 
 # 上の見本に無い書き方 (種類の言葉, 対数, 名前を並べた行, 式ごとに動かすもの)
