@@ -17,7 +17,8 @@ from ml_quest.compose_shapes import (
     OUTSIDE, ROWS, Shapes, formula_texts, opened, passed_trees
 )
 from ml_quest.compose_solids import (
-    is_solid, line_message, side_message, slice_note, solid_message
+    given_names, is_solid, line_message, side_message, slice_note,
+    solid_message
 )
 from ml_quest.formula_book import STEP
 from ml_quest.formula_syntax import DRAWS, parse_formula
@@ -79,6 +80,11 @@ def check_uses(
         Shapes(reading, sizes, OUTSIDE)
         for sizes in (opened(data, UNEVEN_PARTS), data)
     )
+    measured = any(
+        given_names(reading, data, parse_formula(item["formula"],
+                                                 reading.models))
+        for item in reading.terms.values()
+    )
     for name, item in reading.uses.items():
         number, shown = reading.lines[("uses", name)]
         for text in (item["formula"], *item.get("beside", [])):
@@ -92,12 +98,14 @@ def check_uses(
                 if message:
                     found.append(Fault("uses", number, shown, message))
                     break
-        message = side_message(reading, item) if "surface" in item else ""
+        solid = "surface" in item
+        message = side_message(reading, item, measured) if solid else (
+            slice_note(reading, data, item)
+        )
         if message:
-            reading.faults.append(Fault("uses", number, shown, message))
-        note = "" if "surface" in item else slice_note(reading, data, item)
-        if note:
-            reading.notes.append(Fault("uses", number, shown, note))
+            (reading.faults if solid and measured else reading.notes).append(
+                Fault("uses", number, shown, message)
+            )
 
 
 def passed_message(shapes: Shapes, tree: ast.AST) -> str:

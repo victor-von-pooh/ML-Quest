@@ -55,7 +55,8 @@ def read(
     ("表面: mean(at(g, x=横, y=奥, z=高さ)^2)",),
     ("表面: mse(f(横, 奥, 高さ), 0)", "余計な面: mean(exp(-20 * abs(g)))"),
     ("表面: norm(f(横, 奥, 高さ)[:, 0] / 3)", "形: mean(cos(f) * f^4)"),
-    ("向き: mean(abs(-d(f, x) * f * where(x > 0, 1, 2)))",)
+    ("向き: mean(abs(-d(f, x) * f * where(x > 0, 1, 2)))",
+     "表面: mean(f(横, 奥, 高さ)^2)")
 ])
 @pytest.mark.parametrize("use", ["形: f(x, y, z) <= 0", "形: g >= 0.1"])
 def test_loose_side_is_told(use: str, terms: tuple[str, ...]) -> None:
@@ -135,6 +136,23 @@ def test_other_uses_are_not_told(use: str, model: str) -> None:
     """
     reading = read(use, SURFACE, SLOPE, model=model)
     assert [fault.sentence for fault in reading.faults] == []
+
+
+def test_even_problem_is_asked() -> None:
+    """
+    データを使わない課題では, どちらの側になっても正しい答えのことがある (2 つの
+    相に分かれる計算など). 止めずに, 始めの値で決まることを伝える
+    """
+    terms = ("井戸: mean((f^2 - 1)^2)",
+             "境目: 0.01 * mean(d(f, x)^2 + d(f, y)^2 + d(f, z)^2)",
+             "量: mean(f) = 0")
+    reading = read("相: f >= 0", *terms)
+    note, = reading.notes
+    assert reading.faults == [] and note.field == "uses"
+    assert "どちら側が中になるかは、始めの値で決まります。" in note.message
+
+    settled = read("相: f >= 0", *terms, "端: f(0, y, z) = 1")
+    assert settled.faults == settled.notes == []
 
 
 @pytest.mark.parametrize(("names", "use", "row"), [

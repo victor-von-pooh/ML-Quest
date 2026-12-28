@@ -3,6 +3,7 @@
 import ast
 import copy
 import math
+import re
 from typing import Mapping, Optional
 
 from ml_quest.compose_check import used_names
@@ -16,6 +17,12 @@ from ml_quest.formula_syntax import (
 # 整数を返す関数. 正解の番号と等しいかを 1 件ごとに見る式と, 表面の式を見分ける
 WHOLE_NUMBERS = {"argmax", "argmin", "round", "floor", "ceil", "sign",
                  "randint"}
+
+# 時刻を表す座標の名前. 平面と時刻の式は, 書かれるとおりの図のままにし, 時刻を高さ
+# にした立体は, 印を書いたときだけにする
+TIME_NAME = re.compile(
+    r"t|tau|τ|日時|[秒分日月年]|.*(?:時刻|時間|time).*", re.IGNORECASE
+)
 
 # 範囲の真ん中から端までのうち, 物があってよい所の割合. 残りは必ず物の外側にする
 BOXED = 0.9
@@ -33,9 +40,11 @@ def is_solid(
     """
     使う値の式を, 立体の表面として受け取るかを返す関数
 
-    印を書かなくても, 範囲を決めた 3 つの座標を比べる式は立体にする. 座標がデー
-    タの列の式では, 「<= 0.5」は 1 件ごとの判定としても読めるので, 決まった数と
-    等しい所だけを立体の表面とみなす
+    印を書かなくても, 範囲を決めた 3 つの座標を比べる式は立体にする. ただし, 平面
+    の図を時刻や条件の値ごとに見る課題と見分けられるように, x, y, z という名前
+    か, 1 行にまとめて書いた 3 つの座標だけにする. 座標がデータの列の式では, 「<=
+    0.5」は 1 件ごとの判定としても読めるので, 決まった数と等しい所だけを立体の
+    表面とみなす
 
     Parameters
     ----------
@@ -56,8 +65,14 @@ def is_solid(
     if "surface" in item or relation is None or "beside" in item:
         return "surface" in item
     given = given_names(reading, data, tree)
+    axes = given or axis_sizes(reading, data, tree)
+    if any(map(TIME_NAME.fullmatch, axes)):
+        return False
     if not given:
-        solid = place_count(reading, data, tree) == 3
+        rows = {reading.lines["names", name][0] for name in axes}
+        solid = sum(axes.values()) == 3 and (
+            len(rows) == 1 or {name.lower() for name in axes} <= {*"xyz"}
+        )
         return solid
     sides = [given_names(reading, data, side)
              for side in (tree.left, tree.comparators[0])]
@@ -96,7 +111,7 @@ def solid_message(
         return message
     given = given_names(reading, data, tree)
     count = given_count(data, given) if given else (
-        place_count(reading, data, tree)
+        sum(axis_sizes(reading, data, tree).values())
     )
     if count is not None and count != 3:
         message = (
@@ -146,7 +161,7 @@ def line_message(
         直す所の文 (範囲を決めた座標を = で比べる式でなければ空)
     """
     tree = parse_formula(item["formula"], reading.models, mixed=True)
-    count = place_count(reading, data, tree)
+    count = sum(axis_sizes(reading, data, tree).values())
     if relation_of(tree) != "==" or not count or given_names(
         reading, data, tree
     ):
@@ -157,11 +172,18 @@ def line_message(
             f" つ)。{fixed_way(reading, tree)}"
         )
         return message
-    lower = f"{ast.unparse(tree.left)} <= {ast.unparse(tree.comparators[0])}"
+    left, right = ast.unparse(tree.left), ast.unparse(tree.comparators[0])
     message = (
         f"= で表面を受け取れるのは、座標が 3 つの式です (この式の座標は {count} "
-        f"つ)。「{lower}」と書くと、条件を満たす所が 1、ほかが 0 の図になり、そ"
-        "の境目が等しい所です。"
+        "つ)。" if count != 3 else
+        "この式は、1 つの断面の図になります。等しい所だけの図では、ほとんどの点"
+        "が 0 で何も見えません。"
+    ) + (
+        f"「{left} <= {right}」と書くと、条件を満たす所が 1、ほかが 0 の図になり"
+        "、その境目が等しい所です。"
+    ) + (
+        "3 つの座標を軸にした立体で受け取るなら、名前の後に「(立体)」と書いてく"
+        "ださい。" if count == 3 else ""
     )
 
     return message
@@ -171,7 +193,7 @@ def slice_note(
     reading: Reading, data: Mapping[str, Optional[list]], item: dict
 ) -> str:
     """
-    座標が 4 つ以上ある式で, 立体を受け取る書き方を伝える文を返す関数
+    1 つの断面の図になる式で, 立体を受け取る書き方を伝える文を返す関数
 
     Parameters
     ----------
@@ -185,14 +207,24 @@ def slice_note(
     Returns
     ----------
     note: str
-        確認を求める文 (4 つ以上の座標を比べる式でなければ空)
+        確認を求める文 (3 つ以上の座標を比べる式でないか, 平面と時刻の式なら
+        空)
     """
     tree = parse_formula(item["formula"], reading.models, mixed=True)
-    if relation_of(tree) is None or place_count(reading, data, tree) <= 3:
+    axes = axis_sizes(reading, data, tree)
+    count = sum(axes.values())
+    timed = any(map(TIME_NAME.fullmatch, axes))
+    if relation_of(tree) is None or "beside" in item or (
+        count < 3 or count == 3 and timed
+    ):
         return ""
     note = (
-        "座標が 4 つ以上あるので、1 つの断面で、条件を満たす所を示す図になります"
-        f"。立体の図と STL のファイルを受け取るなら、{fixed_way(reading, tree)}"
+        "1 つの断面で、条件を満たす所を示す図になります。立体の図と STL のファイ"
+        "ルを受け取るなら、" + (
+            f"{fixed_way(reading, tree)}" if count > 3 else
+            f"{'、'.join(axes)} を軸にすることを、名前の後の「(立体)」で伝えて"
+            "ください。"
+        )
     )
 
     return note
@@ -219,8 +251,8 @@ def fixed_way(reading: Reading, tree: ast.Compare) -> str:
     if any(isinstance(reading.places[name], dict) for name in names):
         return "残りの座標を、決まった数に替えてください。"
 
-    # x, y, z と書いた座標を残す. 無ければ, 初めに書いた 3 つを残す
-    kept = sorted(names, key=lambda name: name not in ("x", "y", "z"))[:3]
+    # 時刻を先に決める. ほかの座標は, 初めに書いた 3 つを残す
+    kept = sorted(names, key=lambda name: bool(TIME_NAME.fullmatch(name)))[:3]
     middles = {name: sum(reading.places[name]) / 2
                for name in names if name not in kept}
     left = Fixed(reading, middles).visit(copy.deepcopy(tree.left))
@@ -303,13 +335,14 @@ class Fixed(ast.NodeTransformer):
         return turned
 
 
-def side_message(reading: Reading, item: dict) -> str:
+def side_message(reading: Reading, item: dict, measured: bool) -> str:
     """
     学習しても, 立体のどちら側が中かが決まらないことを伝える文を返す関数
 
     測った点で値が 0 になることと, 傾きの長さが 1 になることは, モデルの値の正負
     を逆にしても同じように満たせる. 点の座標だけから表面を学ぶと, 範囲の外側ま
-    で中になったり, 余計な面が残ったりする
+    で中になったり, 余計な面が残ったりする. データを使わない課題では, 2 つの相に
+    分かれる計算のように, どちらの側になっても正しい答えのことがある
 
     Parameters
     ----------
@@ -317,26 +350,41 @@ def side_message(reading: Reading, item: dict) -> str:
         読んだ行 (直す所の無いもの)
     item: dict
         使う値 (立体にするもの)
+    measured: bool
+        データを使って学ぶ課題か
 
     Returns
     ----------
     message: str
-        直す所の文 (どちら側が中かが決まるなら空)
+        データを使う課題では直す所の文, 使わない課題では確認を求める文 (どちら
+        側が中かが決まるなら空)
     """
     tree = parse_formula(item["formula"], reading.models, mixed=True)
     names = loose_models(reading, tree)
     if not names:
         return ""
-    row = outside_row(reading, tree)
     message = (
         f"{names[0]} の値の正負を逆にしても、「小さくするものと守る条件」の値はど"
-        "れも変わらないので、学習しても、どちら側が中かが決まりません。" + (
-            f"「{row}」を「小さくするものと守る条件」に足してください。範囲の端"
-            "の近くを、必ず物の外側にする式です。" if row else
-            "物の外側になる所の値を決める式を、「小さくするものと守る条件」に足し"
-            "てください。"
-        )
+        "れも変わらないので、"
     )
+    row = outside_row(reading, tree)
+    if not measured:
+        message += (
+            "どちら側が中になるかは、始めの値で決まります。決めたいときは、中か外"
+            "になる所の値を決める式を、「小さくするものと守る条件」に足してくださ"
+            "い。"
+        )
+    elif row:
+        message += (
+            f"学習しても、どちら側が中かが決まりません。「{row}」を「小さくするも"
+            "のと守る条件」に足してください。範囲の端の近くを、必ず物の外側にする"
+            "式です。"
+        )
+    else:
+        message += (
+            "学習しても、どちら側が中かが決まりません。物の外側になる所の値を決め"
+            "る式を、「小さくするものと守る条件」に足してください。"
+        )
 
     return message
 
@@ -436,11 +484,11 @@ def given_count(
     return count
 
 
-def place_count(
+def axis_sizes(
     reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
-) -> int:
+) -> dict[str, int]:
     """
-    立体の軸になる, 範囲を決めた座標の数を返す関数
+    立体の軸になる, 範囲を決めた座標を返す関数
 
     x^2 + y^2 <= 0.25 のように 3 つの座標の 1 つを省いた式は, 省いた向きに長い
     柱になるので, 省いた座標も数える. 4 つ以上の座標を使う式では, at(u, t=1) の
@@ -457,19 +505,20 @@ def place_count(
 
     Returns
     ----------
-    count: int
-        座標の数 (座標を使わない式では 0)
+    sizes: dict[str, int]
+        座標の名前から, その名前が持つ軸の数 (座標を使わない式では空)
     """
     used = used_names(tree, Shapes(reading, data).book)
-    sizes = {name: item.get("size", 1) if isinstance(item, dict) else 1
+    whole = {name: item.get("size", 1) if isinstance(item, dict) else 1
              for name, item in reading.places.items()}
-    count = sum(size for name, size in sizes.items() if name in used)
-    if count and sum(sizes.values()) == 3:
-        count = 3
-    elif count > 3:
+    sizes = {name: size for name, size in whole.items() if name in used}
+    if sizes and sum(whole.values()) == 3:
+        sizes = whole
+    elif sum(sizes.values()) > 3:
         fixed = {part.arg for node in ast.walk(tree)
                  if isinstance(node, ast.Call) and node.func.id == "at"
                  for part in node.keywords}
-        count -= sum(sizes[name] for name in fixed & sizes.keys())
+        sizes = {name: size for name, size in sizes.items()
+                 if name not in fixed}
 
-    return count
+    return sizes
