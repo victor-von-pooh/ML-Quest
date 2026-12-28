@@ -6,6 +6,7 @@
 import ast
 from pathlib import Path
 import re
+from typing import Optional
 from unittest.mock import Mock
 
 import numpy as np
@@ -608,6 +609,63 @@ def test_readme_offers_starts_only_when_usable() -> None:
         text = compose_readme(composed(name))
         assert "試す回数" in text
         assert "starts" not in text and "始めの値を試す" not in text
+
+
+@pytest.mark.parametrize(("name", "rows", "able"), [
+    # 値だけを直接求める課題
+    ("phase", None, True), ("stiffness", None, True),
+    ("narrow", None, True), ("layers", None, True),
+    # 守る条件, 学習の進み具合, 試しながら探す課題, モデル
+    ("layout", None, False), ("cart", None, False),
+    ("valley", None, False), ("tour", None, False), ("heat", None, False),
+    # 式ごとに動かすものを分けた課題と, 途中の量で stop を使う課題
+    ("layout", ("p: 求める 3\nq: 求める 3",
+                "a (p だけ): sum(p * q)\nb (q だけ): -sum(p * q)"), False),
+    ("layout", ("p: 求める 3\n目標 = stop(p) + 1", "a: sum((p - 目標)^2)"),
+     False),
+    # 更新のたびに引き直す乱数と, 1 度だけ引く乱数
+    ("layout", ("p: 求める 3\n揺れ = normal(64, 3)",
+                "a: mean((p + 揺れ - 1)^2)"), False),
+    ("layout", ("p: 求める 3\n揺れ: normal(64, 3)",
+                "a: mean((p + 揺れ - 1)^2)"), True)
+])
+def test_stops_early_only_when_total_tells_goodness(
+    name: str, rows: Optional[tuple[str, str]], able: bool, tmp_path: Path
+) -> None:
+    """
+    値だけを直接求める課題では, 良くならなくなったら途中で終わるように書き出し,
+    見え方を README に書く. 値が止まって見えた後に良くなる課題には書かない
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    rows: Optional[tuple[str, str]]
+        書き直す「式で使うもの」と「小さくするものと、守る条件」
+    able: bool
+        途中で終えてよい課題か
+    tmp_path: Path
+        書き出す場所
+
+    Returns
+    ----------
+    None
+    """
+    problem = composed(name)
+    if rows is not None:
+        for key, text in zip(KEYS, (*rows, None, None)):
+            problem = answer(problem, key, text)
+    assert project_error(problem) is None
+    make_project(problem, tmp_path / name)
+    config = yaml.safe_load(
+        (tmp_path / name / "configs/default/train.yaml")
+        .read_text(encoding="utf-8")
+    )
+    told = "「Early Stopping」の行に出る" in compose_readme(problem)
+    assert told is able
+    assert config["trainer"].get("early_stopping") == (
+        {"use": True, "patience": 30} if able else None
+    )
 
 
 def test_readme_tells_numbered_images() -> None:
