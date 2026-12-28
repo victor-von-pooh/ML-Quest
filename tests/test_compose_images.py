@@ -18,9 +18,9 @@ from composed import FORMULAS, PART, composed
 from looking import PULL, WIDTH, linked, save_eyes, write_pictures
 from ml_quest import answer, get_value, make_project, next_steps, recipe_from
 from ml_quest.compose import compose_config, read_compose
-from ml_quest.compose_image_skeleton import feeding_first
-from ml_quest.compose_images import family_of, image_side
 from ml_quest.compose_language_skeleton import rename_ready
+from ml_quest.compose_public import family_of, image_side
+from ml_quest.compose_public_skeleton import feeding_first
 from ml_quest.compose_role import read_composed
 from ml_quest.compose_skeleton import network_rows
 from test_assembly import load_script
@@ -131,8 +131,7 @@ def test_image_model_is_kept_as_published(
      ("names", 1), "画像を小さな表現に変えるか、そこから画像を作るモデルです。"
                    "この種類の公開のモデルは、式ではまだ使えません。"),
     ("E: 既製のモデル facebook/wav2vec2-base", "a: mean(E(image)^2)",
-     ("names", 1), "音のモデルです。この種類の公開のモデルは、式ではまだ使えま"
-                   "せん。"),
+     ("terms", 1), "E は音のモデルなので、image は渡せません。"),
     ("E: 既製のモデル google-bert/bert-base-uncased", "a: mean(E(image)^2)",
      ("names", 1), "文を特徴に変えるモデルです。"),
     # 書けない指定
@@ -142,7 +141,7 @@ def test_image_model_is_kept_as_published(
      ("names", 1), "microsoft/resnet-50 には、LoRA を足せる層がありません。"),
     ("E: 既製のモデル Qwen/Qwen2.5-0.5B, 全体\nqa: 文 image に続けて age",
      "a: mean(E(qa, qa_mask)^2)", ("names", 1),
-     "「全体」を付けられるのは、画像のモデルだけです。"),
+     "「全体」を付けられるのは、画像と音のモデルだけです。"),
     # 画像でないもの
     (f"E: 既製のモデル {DINO}", "a: mean(E(age)^2)", ("terms", 1),
      "E は画像のモデルなので、age は渡せません。"),
@@ -277,7 +276,7 @@ def test_other_projects_have_no_image_parts(tmp_path: Path) -> None:
     for name in ("train.py", "configs/default/train.yaml", "README.md"):
         text = (tmp_path / "project" / name).read_text(encoding="utf-8")
         for part in ("read_terms", "sample_value", "public_models",
-                     "ImageFeatures", "公開"):
+                     "ImageFeatures", "AudioFeatures", "sound_rate", "公開"):
             assert part not in text
 
 

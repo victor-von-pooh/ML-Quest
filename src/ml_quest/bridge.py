@@ -8,11 +8,11 @@ from ml_quest.check import (
     is_group_part, is_items_part, is_policy_part, is_price_part,
     is_uplift_part, split_errors, undecided_columns
 )
-from ml_quest.compose_images import picture_steps, picture_text
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, plain_name
 )
+from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
     RESIZE_HINT, data_columns, data_shapes, data_traits, is_composed,
     movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
@@ -1180,8 +1180,9 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         ML-EDA のレシピ. 分割は, データに書いてある分け方 (無ければ無作為で, 文
         を番号にする課題は, 問いの列でまとめて分ける. モデルの無い課題は分割し
         ない). 式で使わない列は削除する. 正解の配列を使うときだけ目的変数があり,
-        画像や音声と組にした配列を使うときだけ, それを材料に足す. 公開の画像の
-        モデルに渡す画像は, 色の数と大きさをそのモデルに合わせる
+        画像や音声と組にした配列を使うときだけ, それを材料に足す. 公開のモデル
+        に渡す画像の色の数と大きさ, 音の周波数とチャンネルの数は, そのモデルに
+        合わせる
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
@@ -1215,10 +1216,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
     if kind == "text":
         recipe["item_steps"] = [{"op": "vocabulary"}]
-    pictures = "" if kind != "image" else picture_text(reading, names)
-    if pictures:
-        shape = data_shapes(problem).get(CONTENT_NAMES["image"])
-        recipe["item_steps"] = picture_steps(reading, shape)
+    fitting = fitting_text(reading, names) if kind in READS else ""
+    if fitting:
+        shape = data_shapes(problem).get(CONTENT_NAMES[kind])
+        recipe["item_steps"] = fitting_steps(reading, kind, shape)
 
     # 画像や音声と組にした配列
     traits = data_traits(problem)
@@ -1244,7 +1245,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         ] + recipe["steps"]
     notes += [*([COMPOSE_TEXT_NOTE] if has_texts(reading) else []),
               *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
-        pictures or COMPOSE_NOTES[kind]
+        fitting or COMPOSE_NOTES[kind]
     ]
     if reading.sequences and not given:
         notes.append(COMPOSE_ASKED_NOTE if asked_talk(reading) is None

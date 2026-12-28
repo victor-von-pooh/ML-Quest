@@ -13,9 +13,6 @@ from ml_quest.compose_follow import follow_fault, follow_misfits
 from ml_quest.compose_hints import (
     LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
-from ml_quest.compose_images import (
-    image_message, is_image, picture_message, settle_ready
-)
 from ml_quest.compose_intent import check_intent
 from ml_quest.compose_language import (
     is_language, is_ready, language_message, moving_note, settle_untuned,
@@ -26,6 +23,9 @@ from ml_quest.compose_lines import (
 )
 from ml_quest.compose_names import (
     CONTENT_NAMES, LINK_NAMES, plain_name, renamed_data, size_text
+)
+from ml_quest.compose_public import (
+    fitting_message, is_public, public_message, settle_ready
 )
 from ml_quest.compose_repair import (
     label_places, like_written, repaired, short_message, spelled_sides,
@@ -280,7 +280,7 @@ class Checker:
         """
         networks = self.reading.networks
         message = language_message(self.reading, tree, self.data) or (
-            image_message(self.reading, tree, self.data)
+            public_message(self.reading, tree, self.data)
         )
         if message:
             return message
@@ -919,9 +919,9 @@ def check_sizes(
         data, opened(data, UNEVEN_PARTS), opened(data, data)
     ))
     for name, network in reading.networks.items():
-        if is_image(reading, name):
+        if is_public(reading, name):
             # 今の形と合わないだけの所は, レシピの下書きがそろえる
-            message = picture_message(settled, name)
+            message = fitting_message(settled, name)
             if message:
                 add_fault(reading, "names", name, message)
         if "copies" in network or is_ready(reading, name):
@@ -945,9 +945,9 @@ def check_sizes(
             add_fault(reading, "names", name, message, example)
             continue
 
-        # データをそのまま渡す所の形と, 公開の画像のモデルの特徴から計算した値
-        # の形は, 学習のコードが埋める. データから計算した途中の量の形は埋めら
-        # れないので, 今のデータの形から決める
+        # データをそのまま渡す所の形と, 公開のモデルの特徴から計算した値の形は,
+        # 学習のコードが埋める. データから計算した途中の量の形は埋められないの
+        # で, 今のデータの形から決める
         fill_fed(shapes, name)
         unsized = {key: port for key, port in network["inputs"].items()
                    if not {"shape", "formula"} & set(port)
@@ -1003,11 +1003,11 @@ def check_sizes(
 
 def fill_fed(shapes: Shapes, name: str) -> None:
     """
-    公開の画像のモデルの特徴から計算した値を受け取るか, それと同じ形を出すモ
-    デルに, その値の式を残す関数
+    公開のモデルの特徴から計算した値を受け取るか, それと同じ形を出すモデルに,
+    その値の式を残す関数
 
     特徴の数はモデルごとに違い, 読んでみるまで分からない. 学習のコードが, 先に
-    画像のモデルを読んでこの式を計算し, 残りのモデルの形を決める
+    公開のモデルを読んでこの式を計算し, 残りのモデルの形を決める
 
     Parameters
     ----------
@@ -1029,7 +1029,7 @@ def fill_fed(shapes: Shapes, name: str) -> None:
     ]
     for port, trees in ports:
         fed = [ast.unparse(tree) for tree in trees if any(
-            is_image(reading, item) for item in used_names(tree, shapes.book)
+            is_public(reading, item) for item in used_names(tree, shapes.book)
             if item in reading.models
         )]
         if fed and "shape" not in port:

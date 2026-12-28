@@ -15,14 +15,6 @@ import yaml
 from ml_quest.compose import compose_config
 from ml_quest.compose_check import used_names
 from ml_quest.compose_follow import follow_path
-from ml_quest.compose_image_skeleton import (
-    FED_NOTE, IMAGE_NOTE, TERMS_LINES, TERMS_PART, TUNED_BATCH, TUNED_EPOCHS,
-    TUNED_LINES, TUNED_UPDATES, fed_lines, fed_part, feeding_first,
-    image_changes, image_results, tunes_image
-)
-from ml_quest.compose_images import (
-    image_names, image_side, kept_text, picture_text
-)
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_language_skeleton import (
     AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, LANGUAGE_BATCH,
@@ -35,6 +27,14 @@ from ml_quest.compose_language_skeleton import (
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, size_text
+)
+from ml_quest.compose_public import (
+    IMAGE, SOUND, fitting_text, image_side, kept_text, public_names
+)
+from ml_quest.compose_public_skeleton import (
+    FED_NOTE, PUBLIC_NOTE, SOUND_PART, TERMS_LINES, TERMS_PART, TUNED_BATCH,
+    TUNED_EPOCHS, TUNED_LINES, TUNED_UPDATES, fed_lines, fed_part,
+    feeding_first, public_changes, public_results, tunes_public
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, data_columns, data_shapes, data_traits,
@@ -589,7 +589,7 @@ def make_networks(cfg: Any$data_argument) -> dict:
         名前からモデル
     """
     rows = OmegaConf.to_container(cfg.networks, resolve=True)
-    networks = {}
+$rate    networks = {}
     for name, row in rows.items():
         # 追いかけるモデルは, 相手と同じ定義
         shape = rows[row.get("copies", name)]
@@ -601,7 +601,7 @@ def make_networks(cfg: Any$data_argument) -> dict:
                   if issue["severity"] == "error"]
         if issues:
             stop(f"{spec} の定義に、直す所があります。", issues)
-        networks[name] = $built$after
+$fitted        networks[name] = $built$after
 
     return networks
 ''')
@@ -989,10 +989,10 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         モデルの名前から, spec (定義の場所), inputs と outputs (名前から
         shape, kind, low, high, cycles, complex, data), width, depth,
         weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
-        コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開の画像の
-        モデルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 既製
-        のモデルは spec と pretrained だけ (画像のモデルでは reads, side, gives
-        も) で, LoRA を切って呼ぶだけのモデルの行は無い
+        コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開のモデ
+        ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 既製のモ
+        デルは spec と pretrained だけ (画像と音のモデルでは reads と gives, 画
+        像では side も) で, LoRA を切って呼ぶだけのモデルの行は無い
     """
     data = data_shapes(problem)
     shapes = Shapes(reading, data)
@@ -1010,7 +1010,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
             if "reads" in network:
                 rows[name].update({
                     "reads": network["reads"],
-                    "side": image_side(network["pretrained"]),
+                    **({"side": image_side(network["pretrained"])}
+                       if network["reads"] == IMAGE else {}),
                     "gives": "summary" if network.get("whole") else "features"
                 })
             continue
@@ -1132,7 +1133,7 @@ def compose_libraries(problem: dict) -> list[str]:
     libraries = [name for name, used in (
         (DATA_LIBRARY, used_data(problem, reading)),
         (MODEL_LIBRARY, True),
-        (LANGUAGE_LIBRARY, ready_names(reading) or image_names(reading)),
+        (LANGUAGE_LIBRARY, ready_names(reading) or public_names(reading)),
         (LORA_LIBRARY, any(model.get("lora")
                            for model in reading.models.values()))
     ) if used]
@@ -1162,8 +1163,11 @@ def compose_script(problem: dict, literal: Callable) -> str:
     table, graph = kind not in CONTENT_NAMES, kind == "graph"
     paired = bool(paired_names(problem, names))
     own = [row for row in rows.values() if "inputs" in row]
-    images, texts = image_names(reading), bool(reading.sequences)
-    ready = ready_names(reading) or images
+    public, texts = public_names(reading), bool(reading.sequences)
+    ready = ready_names(reading) or public
+
+    # 音のモデルに渡す音の周波数は, 音のデータの手順からしか分からない
+    sounded = bool(public_names(reading, SOUND)) and kind == SOUND and names
     ports = [port for row in own for part in ("inputs", "outputs")
              for port in row[part].values()]
     fed = any("formula" in port for port in ports)
@@ -1183,9 +1187,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
            "load_dataset"] if names else []),
         *(["from ml_modelcontrol import (\n    build_model, default_spec, "
            f"dump_spec, {'load_spec, ' if ready else ''}"
-           f"{'pretrained_info, ' if images else ''}validate\n)"] if own
+           f"{'pretrained_info, ' if public else ''}validate\n)"] if own
           else ["from ml_modelcontrol import (\n    build_model, dump_spec, "
-                f"load_spec, {'pretrained_info, ' if images else ''}"
+                f"load_spec, {'pretrained_info, ' if public else ''}"
                 "validate\n)"] if ready
           else ["from ml_modelcontrol import build_model, dump_spec, validate"]
           if rows else [])
@@ -1195,7 +1199,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     found = [
         *(["Experiment", "load_evaluations"] if shown else []),
         "load_project_config",
-        *(["save_evaluation"] if texts or images else []),
+        *(["save_evaluation"] if texts or public else []),
         "start_experiment", "write_task"
     ]
     parts = [HEAD.substitute(
@@ -1240,10 +1244,12 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(READY_PART.substitute(
             title=BY_ID[COMPOSE_KEYS["names"]]["title"]
         ))
-    if images:
+    if public:
         parts.append(TERMS_PART.substitute(
             title=BY_ID[COMPOSE_KEYS["names"]]["title"]
         ))
+    if sounded:
+        parts.append(SOUND_PART)
     if own:
         parts += [fed_part(bool(names))] if fed else []
         fill = FILL_LINES
@@ -1300,6 +1306,11 @@ def compose_script(problem: dict, literal: Callable) -> str:
             data_document="\n    tensors: dict\n        分割の名前から, 名前を"
                           "付けたデータ" if given else "",
             written=written, after=after,
+            rate="    rate = sound_rate(cfg)\n" if sounded else "",
+            fitted=(
+                "        if shape.get(\"reads\") == \"audio\":\n"
+                "            set_rate(spec, rate)\n"
+            ) if sounded else "",
             built="build_model(spec)" if not ready else (
                 "build_ready(name, shape, spec)" + (
                     " if (\n            \"pretrained\" in shape\n        ) "
@@ -1350,11 +1361,11 @@ def main_text(
         read.append(f"    networks = make_networks("
                     f"cfg{', tensors' if filled and names else ''})")
     before, result = "", "    show_results(experiment, cfg)\n" * shown
-    images = image_names(reading)
-    if images:
+    public = public_names(reading)
+    if public:
         before = TERMS_LINES
         read.append("    terms = read_terms("
-                    f"cfg, {json.dumps(images, ensure_ascii=False)})")
+                    f"cfg, {json.dumps(public, ensure_ascii=False)})")
     if reading.sequences:
         written = partial(json.dumps, ensure_ascii=False)
         ready, learned = ready_names(reading), learned_names(reading)
@@ -1648,15 +1659,15 @@ def compose_text(
     large = any(len(port.get("shape", [0, 0])) > 1 for row in rows.values()
                 for part in ("inputs", "outputs")
                 for port in row.get(part, {}).values())
-    ready, images = bool(ready_names(reading)), bool(image_names(reading))
-    tuned = tunes_image(reading)
+    ready, public = bool(ready_names(reading)), bool(public_names(reading))
+    tuned = tunes_public(reading)
     networks = "" if not rows else (
         "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
         "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
         "直してから\n# 定義を消す\n" + (
             "# 既製のモデルは, pretrained に書いた名前の重みを読む\n"
             if ready else ""
-        ) + (IMAGE_NOTE if images else "") + (FED_NOTE if any(
+        ) + (PUBLIC_NOTE if public else "") + (FED_NOTE if any(
             "formula" in port for row in rows.values()
             for part in ("inputs", "outputs")
             for port in row.get(part, {}).values()
@@ -1698,7 +1709,7 @@ def compose_text(
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
-        device="" if large or ready or images or (
+        device="" if large or ready or public or (
             active_value(problem, "ml.gpu")
         ) else (
             "  # 小さな計算は CPU の方が速い (GPU を使うなら cuda か mps)\n"
@@ -1847,7 +1858,7 @@ def compose_steps(problem: dict) -> list[dict]:
             "text": "入れたデータを、書き出したプロジェクトの "
                     f"`{COMPOSE_DATASET}` に書き出してください。タスクは"
                     f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
-                    f"せん。{added}{picture_text(reading, names)}{split}{sized}"
+                    f"せん。{added}{fitting_text(reading, names)}{split}{sized}"
         })
     # 既製のモデルだけなら, モデルの段階ですることは無い
     kept = kept_text(reading)
@@ -1921,7 +1932,7 @@ def model_step(rows: dict[str, dict]) -> str:
     text: str
         画面の文
     """
-    # 画像の公開のモデルの扱いは, 別の文 (kept_text) で伝える
+    # 特徴を取り出す公開のモデルの扱いは, 別の文 (kept_text) で伝える
     loaded = "、".join(f"`{row['spec']}`" for row in rows.values()
                       if "pretrained" in row and "reads" not in row)
     own = [row for row in rows.values()
@@ -2109,7 +2120,7 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
         lines.append("- 日本語の名前と, 大文字と小文字だけが違う名前の図は, "
                      "`path_2` や `field_1_0` のように名前を番号に替えて保存"
                      "する. 元の名前は, 図の説明と列の名前に残る")
-    lines += image_results(reading)
+    lines += public_results(reading)
     if reading.sequences:
         lines += language_results(reading)
         return lines
@@ -2239,7 +2250,7 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
             " の形). 書き出し直さずに試すなら, `networks` のモデルが受け取る "
             f"`{fixed[0]}` に `cycles: 20` を足し, `models/` の定義を消す"
         ]
-    lines += image_changes(reading)
+    lines += public_changes(reading)
     if reading.sequences:
         lines += language_changes(reading)
     if any("inputs" in row for row in rows.values()):

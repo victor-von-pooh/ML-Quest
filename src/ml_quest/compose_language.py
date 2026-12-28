@@ -5,7 +5,9 @@
 import ast
 from typing import Any, Mapping, Optional
 
-from ml_quest.compose_hints import IMAGE_EXAMPLE, READY_EXAMPLE
+from ml_quest.compose_hints import (
+    IMAGE_EXAMPLE, READY_EXAMPLE, SOUND_EXAMPLE
+)
 from ml_quest.compose_lines import SCORED, TEXT_ENDINGS, Reading
 from ml_quest.compose_shapes import followed
 from ml_quest.formula_syntax import near_names, parse_formula
@@ -65,7 +67,7 @@ def is_ready(reading: Reading, name: str) -> bool:
     Returns
     ----------
     ready: bool
-        既製の言語モデルか, 画像の公開のモデルなら True
+        既製の言語モデルか, 画像か音の公開のモデルなら True
     """
     ready = "pretrained" in followed(reading, name)
 
@@ -393,8 +395,9 @@ def language_message(
                 message = (
                     f"既製のモデル {name} は続きを書く言語モデルなので、渡せる"
                     f"のは文だけです。{first} は渡せません。画像の特徴を使うな"
-                    f"ら、「{IMAGE_EXAMPLE}」のように、画像のモデルの名前を書"
-                    "いてください。"
+                    f"ら「{IMAGE_EXAMPLE}」、音の特徴を使うなら「"
+                    f"{SOUND_EXAMPLE}」のように、そのモデルの名前を書いてくだ"
+                    "さい。"
                 )
                 return message
             if first in data and first in talk_columns(reading):

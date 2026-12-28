@@ -1,13 +1,14 @@
-# 役割「式で組み立てる」で, 画像の公開のモデルを使うときの, 書き出すコードと文の
-# 部分. 公開のモデルの利用条件を学習の前に確かめて結果に残し, 特徴を受け取るモデ
-# ルの大きさは, 特徴を計算してみて決める
+# 役割「式で組み立てる」で, 特徴を取り出す公開のモデル (画像と音) を使うときの,
+# 書き出すコードと文の部分. 公開のモデルの利用条件を学習の前に確かめて結果に残
+# し, 特徴を受け取るモデルの大きさは, 特徴を計算してみて決める. 音のモデルには,
+# データセットの音のサンプリング周波数を伝える
 from string import Template
 from typing import Any
 
-from ml_quest.compose_images import image_names, kept_text
 from ml_quest.compose_lines import Reading
+from ml_quest.compose_public import kept_text, public_names
 
-# LoRA で画像のモデルも学習するときの, 1 回に渡す件数と更新の回数の目安と, エポ
+# LoRA で公開のモデルも学習するときの, 1 回に渡す件数と更新の回数の目安と, エポ
 # ック数の下と上. 固定するなら特徴は 1 回計算するだけなので, ほかの課題と同じ
 TUNED_BATCH = 16
 TUNED_UPDATES = 1000
@@ -22,10 +23,11 @@ TUNED_LINES = '''\
 '''
 
 # config の networks の前に書く説明
-IMAGE_NOTE = (
-    "# 公開の画像のモデルは, pretrained に書いた名前の重みを読む. side は画像"
-    "の高さと\n# 幅, gives は出すもの (summary は 1 枚に 1 本の特徴, features "
-    "は位置ごとの特徴)\n"
+PUBLIC_NOTE = (
+    "# 特徴を取り出す公開のモデルは, pretrained に書いた名前の重みを読む. reads"
+    " は読むも\n# の (image は画像, audio は音), gives は出すもの (summary は 1 "
+    "件に 1 本の特徴,\n# features は画像の位置か音の刻みごとの特徴), side は画像"
+    "の高さと幅\n"
 )
 FED_NOTE = (
     "# formula は, その式の値と同じ形にする所. 公開のモデルの特徴の数で決まるの"
@@ -37,7 +39,7 @@ TERMS_PART = Template('''
 
 def read_terms(cfg: Any, names: list) -> list:
     """
-    公開の画像のモデルの, 利用条件を調べる関数
+    特徴を取り出す公開のモデルの, 利用条件を調べる関数
 
     条件が書かれていないモデルと, 申請の要るモデルは, 作ったものを使えるかが
     分からないので, 学習を始める前に終える. ネットワークにつながらずに読めない
@@ -48,7 +50,7 @@ def read_terms(cfg: Any, names: list) -> list:
     cfg: Any
         config (networks)
     names: list
-        公開の画像のモデルの名前
+        公開のモデルの名前
 
     Returns
     ----------
@@ -58,14 +60,20 @@ def read_terms(cfg: Any, names: list) -> list:
     """
     rows = []
     for name in names:
-        spec = load_spec(PROJECT_DIR / cfg.networks[name].spec)
-        info = pretrained_info("hf.ImageFeatures", ready_params(spec))
+        row = cfg.networks[name]
+        unit, sample = {
+            "image": ("hf.ImageFeatures", "facebook/dinov2-small"),
+            "audio": ("hf.AudioFeatures", "ntu-spml/distilhubert")
+        }[row.reads]
+        info = pretrained_info(
+            unit, ready_params(load_spec(PROJECT_DIR / row.spec))
+        )
         if info is None:
             continue
         if info["unknown_reason"] in ("not_written", "gated"):
             stop(f"モデル {name}「{info['model']}」は使えません。", [
                 info["message"],
-                "facebook/dinov2-small のような、利用条件の分かる別のモデルを、"
+                f"{sample} のような、利用条件の分かる別のモデルを、"
                 f"問題の設定の「$title」の {name} の行に書いて、"
                 "同じ場所に書き出し直してください。"
             ])
@@ -210,9 +218,64 @@ def fed_part(data: bool) -> str:
     return part
 
 
-def image_results(reading: Reading) -> list[str]:
+# 音のモデルに, データセットの音のサンプリング周波数を伝える関数
+SOUND_PART = '''
+
+def sound_rate(cfg: Any) -> int:
     """
-    README の「結果のどこを見るか」の, 画像の公開のモデルの行を作る関数
+    データセットの音のサンプリング周波数を, データの分析の手順から読む関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (data.dataset)
+
+    Returns
+    ----------
+    rate: int
+        1 秒の標本の数 (分からなければ, 直す所を表示して終える)
+    """
+    recipe = OmegaConf.load(PROJECT_DIR / cfg.data.dataset / "recipe.yaml")
+    rates = [step.rate for step in recipe.get("item_steps") or []
+             if step.op == "resample"]
+    if not rates:
+        stop("音のサンプリング周波数が分かりません。", [
+            "公開の音のモデルは、学習したときと違う周波数の音を渡しても、止まら"
+            "ずに違う特徴を返します。データの分析で「リサンプリング」を足し、モ"
+            "デルが学習した周波数 (多くは 16,000 Hz) にそろえて、書き出し直して"
+            "ください。"
+        ])
+    rate = int(rates[-1])
+
+    return rate
+
+
+def set_rate(spec: Path, rate: int) -> None:
+    """
+    音のモデルの定義の周波数を, データセットの音に合わせる関数
+
+    Parameters
+    ----------
+    spec: Path
+        定義の場所 (違えば書き替える)
+    rate: int
+        1 秒の標本の数
+
+    Returns
+    ----------
+    None
+    """
+    definition = load_spec(spec)
+    params = ready_params(definition)
+    if params.get("sampling_rate", rate) != rate:
+        params["sampling_rate"] = rate
+        dump_spec(definition, spec)
+'''
+
+
+def public_results(reading: Reading) -> list[str]:
+    """
+    README の「結果のどこを見るか」の, 特徴を取り出す公開のモデルの行を作る関数
 
     Parameters
     ----------
@@ -222,9 +285,9 @@ def image_results(reading: Reading) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        箇条書きの行 (画像の公開のモデルが無ければ空)
+        箇条書きの行 (公開のモデルが無ければ空)
     """
-    lines = [] if not image_names(reading) else [
+    lines = [] if not public_names(reading) else [
         "- `public_models`: 使った公開のモデルの, 名前, バージョン, ライセンス"
         ". 作ったものを配るか商用で使う前に, 注意の列を読む"
     ]
@@ -232,9 +295,9 @@ def image_results(reading: Reading) -> list[str]:
     return lines
 
 
-def image_changes(reading: Reading) -> list[str]:
+def public_changes(reading: Reading) -> list[str]:
     """
-    README の「直すときに変える所」の, 画像の公開のモデルの行を作る関数
+    README の「直すときに変える所」の, 特徴を取り出す公開のモデルの行を作る関数
 
     Parameters
     ----------
@@ -244,13 +307,13 @@ def image_changes(reading: Reading) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        箇条書きの行 (画像の公開のモデルが無ければ空)
+        箇条書きの行 (公開のモデルが無ければ空)
     """
-    if not image_names(reading):
+    if not public_names(reading):
         return []
     text = kept_text(reading).replace("、", ", ").replace("。", ". ").strip()
-    lines = [f"- 公開の画像のモデル: {text}"]
-    if any(reading.models[name].get("lora") for name in image_names(reading)):
+    lines = [f"- 公開のモデル: {text}"]
+    if any(reading.models[name].get("lora") for name in public_names(reading)):
         lines.append(
             "- LoRA の大きさ: `compose.models` の `lora`. 大きいほど多くを変え"
             "られる. メモリが足りなければ `data.batch_size` を減らす"
@@ -259,9 +322,9 @@ def image_changes(reading: Reading) -> list[str]:
     return lines
 
 
-def tunes_image(reading: Reading) -> bool:
+def tunes_public(reading: Reading) -> bool:
     """
-    画像の公開のモデルも学習するかを返す関数
+    特徴を取り出す公開のモデルも学習するかを返す関数
 
     Parameters
     ----------
@@ -271,10 +334,10 @@ def tunes_image(reading: Reading) -> bool:
     Returns
     ----------
     tunes: bool
-        LoRA を足した画像のモデルがあれば True
+        LoRA を足した画像か音のモデルがあれば True
     """
     tunes = any(reading.models[name].get("lora")
-                for name in image_names(reading))
+                for name in public_names(reading))
 
     return tunes
 

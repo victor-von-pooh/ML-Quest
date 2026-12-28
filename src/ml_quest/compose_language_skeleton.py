@@ -1084,8 +1084,8 @@ def ready_spec(row: Any, root: Path) -> dict:
     ----------
     row: Any
         config の networks の行 (pretrained に, Hugging Face の名前か重みのフォ
-        ルダ. 画像のモデルなら, reads に image, side に画像の高さと幅, gives に
-        出すもの)
+        ルダ. 画像と音のモデルでは, reads に読むもの (image か audio), gives に
+        出すもの, 画像なら side に高さと幅)
     root: Path
         フォルダの場所の元にするディレクトリ (学習のプロジェクト)
 
@@ -1106,6 +1106,20 @@ def ready_spec(row: Any, root: Path) -> dict:
             "nodes": {"body": {
                 "unit": "hf.ImageFeatures", "params": {"model_name": place},
                 "inputs": {"image": "image"}
+            }},
+            "outputs": {row["gives"]: f"body:{row['gives']}"}
+        }
+        return spec
+    if row.get("reads") == "audio":
+        # 周波数は, 学習のコードが, データセットの音に合わせて書き替える
+        spec = {
+            "format_version": 1, "name": "default",
+            "description": "公開の音のモデル。-1 から 1 の波形の特徴を出す。",
+            "inputs": {"audio": {"shape": [2, 16000]}},
+            "nodes": {"body": {
+                "unit": "hf.AudioFeatures",
+                "params": {"model_name": place, "sampling_rate": 16000},
+                "inputs": {"audio": "audio"}
             }},
             "outputs": {row["gives"]: f"body:{row['gives']}"}
         }
@@ -1148,7 +1162,7 @@ def ready_params(spec: dict) -> dict:
     found = [node["params"] for node in (nodes or {}).values()
              if isinstance(node, dict) and isinstance(node.get("params"), dict)
              and node.get("unit") in ("hf.AutoModelForCausalLM",
-                                      "hf.ImageFeatures")]
+                                      "hf.ImageFeatures", "hf.AudioFeatures")]
     params = found[0] if len(found) == 1 else {}
 
     return params
@@ -1182,8 +1196,9 @@ def replaced_name(text: str, shown: str) -> str:
         name, unit = parts(node.get("params")).get("model_name"), (
             getattr(node.get("unit"), "value", None)
         )
-        if name is not None and unit in ("hf.AutoModelForCausalLM",
-                                         "hf.ImageFeatures"):
+        if name is not None and unit in (
+            "hf.AutoModelForCausalLM", "hf.ImageFeatures", "hf.AudioFeatures"
+        ):
             fixed = "".join([text[:name.start_mark.index], shown,
                              text[name.end_mark.index:]])
 
@@ -1195,8 +1210,8 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
     前に書き出した定義の, 既製のモデルの名前だけを新しくする関数
 
     定義は手で直せるので, 書き出し直しても残す. 名前まで残すと, 画面で選んだ
-    ものと違うモデルが学習される. モデルの種類か, 画像のモデルの出すものが替わ
-    ったときは, 定義の全体を書き直す
+    ものと違うモデルが学習される. モデルの種類か, 画像と音のモデルの出すもの
+    が替わったときは, 定義の全体を書き直す
 
     Parameters
     ----------
@@ -1258,7 +1273,7 @@ def turned_ready(spec: dict, fresh: dict) -> bool:
     Returns
     ----------
     turned: bool
-        部品が違うか, 出すものだけを 位置ごとの特徴 と 1 枚に 1 本の特徴 の間で
+        部品が違うか, 出すものだけを 位置ごとの特徴 と 1 件に 1 本の特徴 の間で
         替えたなら True (手で足した出力は残すため, ほかの違いは見ない)
     """
     units = [{node.get("unit") for node in item["nodes"].values()
@@ -1337,7 +1352,12 @@ def stop_loading(name: str, place: str, error: Exception) -> None:
     # 使う許可が要る重みのエラーには, 次にすることが書いてある
     allowed, cause = getattr(error, "gated", None), error.__cause__ or error
     text = str(cause).strip() or type(cause).__name__
+    # ML-ModelControl の部品が断ったときは, 直し方が日本語で書いてある
+    advised = any("ぁ" <= letter <= "ん" for letter in text)
     lines = [str(allowed)] if allowed else [
+        text, "モデルを替えるなら、問題の設定の「$title」の "
+        f"{name} の行を直して、同じ場所に書き出し直してください。"
+    ] if advised else [
         "名前が間違っているなら、問題の設定の「$title」の行を直して、同じ場所に"
         "書き出し直してください。書けるのは、Hugging Face の「持ち主/名前」か、"
         "重みを置いたフォルダの場所です。",
