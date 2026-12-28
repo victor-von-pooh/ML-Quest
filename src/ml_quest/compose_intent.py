@@ -13,7 +13,7 @@ from ml_quest.compose_shapes import (
     OUTSIDE, REDUCED, ROWS, ROW_WORDS, SINGLE, Shapes, Sizes, is_rows
 )
 from ml_quest.formula_book import STEP, Loop
-from ml_quest.formula_syntax import formula_names, parse_formula
+from ml_quest.formula_syntax import Lister, formula_names, parse_formula
 
 # 座標や向きの成分に多い数. この数までの並びは, 同時に進めても確認を求めない
 FEW = 4
@@ -456,6 +456,7 @@ def read_part(text: str) -> ast.expr:
         構文木
     """
     node = ast.parse(text.replace("^", "**"), mode="eval").body
+    node = Lister().visit(node)
 
     return node
 

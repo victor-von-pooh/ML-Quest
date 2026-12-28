@@ -501,9 +501,10 @@ class Stepper:
         """
         emitted = node
         if isinstance(node, ast.Call):
-            emitted = ast.Call(func=node.func, keywords=node.keywords, args=[
-                self.emit(item, level, shift) for item in node.args
-            ])
+            emitted = type(node)(
+                func=node.func, keywords=node.keywords,
+                args=[self.emit(item, level, shift) for item in node.args]
+            )
         elif isinstance(node, ast.UnaryOp):
             emitted = ast.UnaryOp(
                 op=node.op, operand=self.emit(node.operand, level, shift)

@@ -40,7 +40,7 @@ from ml_quest.compose_shapes import (
 from ml_quest.compose_slopes import check_slopes
 from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
-    FormulaError, clean_text, formula_error, formula_names, near_names,
+    FormulaError, List, clean_text, formula_error, formula_names, near_names,
     parse_formula, relation_of
 )
 
@@ -323,9 +323,17 @@ class Checker:
                 followed(self.reading, name).get("inputs") or {}
             )
             if wanted and count != wanted:
+                # u([x, t]) のように, 渡す値を 1 つに並べた書き方
+                listed = node.args[0] if count == 1 else None
+                given = ast.unparse(listed)[1:-1].replace("**", "^") if (
+                    isinstance(listed, List) and len(listed.args) == wanted
+                ) else ""
                 message = (
                     f"モデル {name} に渡す値の数が合いません ({count} つ)。"
                     f"受け取るのは {wanted} つです。"
+                ) + (
+                    f"[ ] で囲まずに、{name}({given}) と書いてください。"
+                    if given else ""
                 )
                 return message
         for name in formula_names(tree):

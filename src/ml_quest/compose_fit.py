@@ -7,7 +7,7 @@ import itertools
 import math
 from typing import Callable, Iterable, Optional
 
-from ml_quest.compose_laws import column_of, law_column
+from ml_quest.compose_laws import column_of, followed_row, law_column
 from ml_quest.compose_lines import Fault
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
@@ -20,7 +20,7 @@ from ml_quest.compose_sides import (
 from ml_quest.compose_names import size_text
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import (
-    FUNCTIONS, formula_names, parse_formula
+    FUNCTIONS, List, formula_names, parse_formula
 )
 
 # 2 つの値の大きさが, 広げずにそろっている必要のある loss
@@ -399,16 +399,17 @@ def spread_message(
     for (left, first), (right, second) in pairs:
         if is_mixed(first, second):
             pair = [(left, first), (right, second)]
+            aligned = (
+                columns_hint(shapes, pair)
+                if first[0] == second[0] and is_rows(first[0]) else
+                one_column_hint(shapes, pair) or row_pair_hint(shapes, pair) or
+                "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のような 1 "
+                "行の表にしてください。"
+            )
             message = (
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
-                "軸の数が違うので計算できません。" + (
-                    columns_hint(shapes, pair)
-                    if first[0] == second[0] and is_rows(first[0]) else
-                    one_column_hint(shapes, pair) or
-                    row_pair_hint(shapes, pair) or
-                    "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のよう"
-                    "な 1 行の表にしてください。"
-                )
+                "軸の数が違うので計算できません。"
+                f"{every_pair_hint(shapes, pair) or aligned}"
             )
             return message
 
@@ -569,6 +570,57 @@ def one_column_hint(
     (_, few), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
     hint = (f"{first_column(shapes, wide)} と書くと、軸の数がそろいます。"
             if len(few) == 1 and sizes == [*few, 1] else "")
+
+    return hint
+
+
+def every_pair_hint(
+    shapes: Shapes, pair: list[tuple[ast.expr, list]]
+) -> str:
+    """
+    並びの全ての組を計算するつもりの式に, 組の作り方を伝える文を返す関数
+
+    reshape(x, 30, 1) - x は, 30 個の x の全ての組の差のつもりの式. 1 列の値を並
+    びに戻すことだけを勧めると, 差が全て 0 の計算が, 止まらずに進んでしまう
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    pair: list[tuple[ast.expr, list]]
+        2 つの値と, その大きさ
+
+    Returns
+    ----------
+    hint: str
+        書き方の文 (同じ値を使う式か, 形を変えて長さ 1 の軸を作った式でなければ
+        空. データの件どうしの組は, 形を変えた式だけ)
+    """
+    (few, count), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
+    if sizes[1:] != [1, *count[1:]] or 1 in (count[0], sizes[0]) or (
+        is_rows(count[0]) != is_rows(sizes[0])
+    ):
+        return ""
+
+    # reshape で作った軸は, 組を作るためのもの. 同じ値を使う式は, どちらのつもり
+    # かを言い切れないので, 両方の書き方を並べる
+    made = followed_row(shapes.book, wide)
+    turned = isinstance(made, ast.Call) and made.func.id == "reshape"
+    used, others = (
+        {name for word in formula_names(node)
+         for name in shapes.book.reach(word)} for node in (few, wide)
+    )
+    if not turned and (is_rows(count[0]) or not used & others):
+        return ""
+    shape = ", ".join(str(-1 if is_rows(size) else size) for size in count)
+    texts = [ast.unparse(node).replace("**", "^") for node in (few, wide)]
+    hint = (
+        f"全ての組を計算するなら、{texts[0]} を reshape({texts[0]}, 1, {shape}) "
+        "と書きます。"
+    ) + (
+        f"1 つずつ計算するなら、{texts[1]} を {first_column(shapes, wide)} と書"
+        "きます。" if sizes[0] == count[0] else ""
+    )
 
     return hint
 
@@ -1077,8 +1129,9 @@ def joined_message(shapes: Shapes, node: ast.Call) -> str:
     else:
         others = [place for place in range(len(given[0]))
                   if name == "stack" or place != axis % count]
+        called = "" if isinstance(node, List) else f" {name} で"
         message = (
-            f"{texts} は、大きさが違うので {name} で"
+            f"{texts} は、大きさが違うので{called}"
             f"{'並べ' if name == 'stack' else 'つなげ'}られません。"
             f"{'' if name == 'stack' else 'つなぐ軸のほかの'}大きさをそろえて"
             "ください。"
@@ -1109,14 +1162,12 @@ def lined_hint(node: ast.Call, given: list[list]) -> str:
     if [] not in given or max(map(len, given)) > 1:
         return ""
 
-    # 並びに足すときは, 1 個の並びに直す
+    # 並びに足すときは, 1 個の並びにする
     mixed = any(given)
-    called = "cat" if mixed else "stack"
-    listed = ", ".join(
-        f"reshape({text}, 1)" if mixed and not sizes else text
-        for text, sizes in zip(texts, given)
-    )
-    hint = f"「{called}({listed})」と書くと、1 つの並びになります。"
+    listed = ", ".join(f"[{text}]" if mixed and not sizes else text
+                       for text, sizes in zip(texts, given))
+    whole = f"cat({listed})" if mixed else f"[{listed}]"
+    hint = f"「{whole}」と書くと、1 つの並びになります。"
 
     return hint
 
