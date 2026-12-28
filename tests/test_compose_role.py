@@ -78,6 +78,23 @@ def test_formulas_are_asked_only_when_composed() -> None:
         assert is_composed(chosen) == expected
 
 
+def test_results_are_asked_after_formulas() -> None:
+    """
+    学習の後に見る値の 2 つの問いは, 式の問いの次に, 同じ節で順に聞く. 必須の問
+    いの無い節に置くと, 画面が問わないまま書き出しへ進むため
+    """
+    problem = composed("heat")
+    for key in KEYS[2:]:
+        problem = answer(problem, key, None)
+    items = [item for item in questions(problem) if item["applies"]]
+    start = [item["id"] for item in items].index(KEYS[0])
+    found = items[start:start + 5]
+    assert [item["id"] for item in found] == [*KEYS, f"{PART}.baseline"]
+    assert {item["section"] for item in found} == {5}
+    assert [item["id"] for item in found
+            if item["ask"] and not item["answered"]] == KEYS[2:]
+
+
 @pytest.mark.parametrize("name", FREE)
 def test_free_problem_skips_data_stage(name: str) -> None:
     """
