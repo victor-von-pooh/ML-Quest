@@ -139,6 +139,41 @@ def check_searched(reading: Reading) -> None:
         reading.faults.append(Fault(place, number, shown, message))
 
 
+def note_named_rows(reading: Reading) -> None:
+    """
+    番号の数と同じ数だけ並べた名前を, 結果の表の行の名前と読んだことを伝える関数
+
+    「道順: 求める 順列 4, [倉庫, 駅, 港, 北]」は, 4 つの順番を求め, 1 つずつに
+    付けた名前と読む. 並べるものの名前のつもりなら, 別の課題になる
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (確認を求める文を notes に足す)
+
+    Returns
+    ----------
+    None
+    """
+    for name, item in reading.unknowns.items():
+        count = item.get("order") or item.get("choice")
+        labels = item.get("rows")
+        if not count or not labels or "names" in item or (
+            item["shape"] != [count]
+        ):
+            continue
+        shown = ", ".join([*labels[:3], *(["…"] if count > 3 else [])])
+        number, line = reading.lines[("names", name)]
+        reading.notes.append(Fault("names", number, line, (
+            f"[{shown}] を、求める {count} つの順番の、1 つずつの名前と読みまし"
+            f"た。1 つの順番を求めるなら、並べるものの名前を「{name}: 求める 順"
+            f"列 [{shown}]」のように書いてください。"
+        ) if "order" in item else (
+            f"[{shown}] を、選んで決める {count} か所の名前と読みました。選ばれ"
+            f"るものの名前なら、「選択 [{shown}]」のように書いてください。"
+        )))
+
+
 def searched_span(item: dict) -> Optional[tuple[int, int]]:
     """
     試しながら探す求める値が取る, 最小と最大を返す関数

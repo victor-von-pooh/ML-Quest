@@ -2197,16 +2197,21 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
                                 for item in reading.uses.values()) else ""
                      ))
     labeled = any(key in item for item in reading.unknowns.values()
-                  for key in ("rows", "columns"))
+                  for key in ("rows", "columns", "names"))
     if reading.unknowns:
         numbered = any(searched_kind(item) in ("order", "choice")
                        for item in reading.unknowns.values())
         lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)" + (
-            ". 順番と選択の値は, 0 から数えた番号" if numbered else ""
+            ". 順番と選択の値は, 0 から数えた番号" + (
+                ". 名前を付けたものは, 横に名前が並ぶ" if any(
+                    "names" in item for item in reading.unknowns.values()
+                ) else ""
+            ) if numbered else ""
         ))
         if labeled:
-            lines.append("- `solution_<名前>`: 行か列に名前を付けた求める値の"
-                         "表. 「見本」から CSV を保存できる")
+            lines.append("- `solution_<名前>`: 行, 列, 番号が指すもののどれかに"
+                         "名前を付けた求める値の表. 「見本」から CSV を保存でき"
+                         "る")
     if is_searched(reading):
         lines.append("- `search`: 試した回数 (`tried`), 小さくする式の合計 (`c"
                      "ost`), 守る条件を破った量 (`broken`). 残るのは試した中で"

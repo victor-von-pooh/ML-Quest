@@ -273,7 +273,8 @@ def test_project_tells_how_to_search(name: str, tmp_path: Path) -> None:
     readme = (tmp_path / "project" / "README.md").read_text(encoding="utf-8")
     assert "試す回数" in readme and "`search`" in readme
     assert "学習率" not in readme and "10 倍か 100 倍" not in readme
-    assert ("0 から数えた番号" in readme) == (name in ("tour", "crew"))
+    for words in ("0 から数えた番号. 名前を付けたものは, 横に名前", "solution_<"):
+        assert (words in readme) == (name in ("tour", "crew"))
 
 
 def test_other_projects_keep_the_rate(tmp_path: Path) -> None:

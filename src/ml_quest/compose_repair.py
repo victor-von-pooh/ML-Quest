@@ -93,8 +93,9 @@ def repaired(
     fixed: str
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
-    steps = (spelled_sides, spelled_bars, spelled_words, spelled_lists,
-             spelled_slopes, spelled_places, spelled_products, spelled_labels)
+    steps = (spelled_sides, spelled_pointed, spelled_bars, spelled_words,
+             spelled_lists, spelled_slopes, spelled_places, spelled_products,
+             spelled_labels)
     fixed = plain_line(text).replace("**", "^")
     # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
@@ -334,6 +335,67 @@ def spelled_sides(checker: "Checker", text: str) -> str:
             if chosen != pieces:
                 spelled = (f"{spelled[:place.end()]}[{', '.join(chosen)}]"
                            f"{spelled[end + 1:]}")
+
+    return spelled
+
+
+def pointed_places(checker: "Checker") -> dict[str, tuple[str, int]]:
+    """
+    順番と選択の番号が指すものの名前から, 番号を引く表を作る関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+
+    Returns
+    ----------
+    places: dict[str, tuple[str, int]]
+        名前から, 求める値の名前と番号 (式で使える名前と, 求める値によって番号
+        が違う名前は除く)
+    """
+    found: dict[str, list[tuple[str, int]]] = {}
+    for name, item in checker.reading.unknowns.items():
+        for label, index in label_places(item.get("names", [])).items():
+            found.setdefault(label, []).append((name, index))
+    places = {
+        label: pairs[0] for label, pairs in found.items()
+        if label not in checker.names and (
+            len({index for _, index in pairs}) == 1
+        )
+    }
+
+    return places
+
+
+def spelled_pointed(checker: "Checker", text: str) -> str:
+    """
+    順番と選択の番号が指すものの名前を, 番号に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: 道順[0] = 倉庫
+
+    Returns
+    ----------
+    spelled: str
+        直した式. 例: 道順[0] = 0
+    """
+    places = pointed_places(checker)
+    if not places:
+        return text
+
+    # 後ろに ( が続く語は, 名前と同じつづりの関数
+    words = "|".join(map(re.escape, sorted(places, key=len, reverse=True)))
+    numbered = re.sub(
+        rf"(?<![\w.])['\"「]?({words})['\"」]?(?!\w|\s*\()",
+        lambda found: str(places[found.group(1)][1]), text
+    )
+    # 「倉庫 = 1」のように数だけになる式は, 何を求めるかが分からない
+    spelled = numbered if re.search(NAME, numbered) else text
 
     return spelled
 
