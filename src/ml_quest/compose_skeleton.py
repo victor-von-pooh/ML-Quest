@@ -100,7 +100,7 @@ from pathlib import Path
 import shutil
 import sys$typing
 
-from omegaconf import OmegaConf$torch
+${numpy}from omegaconf import OmegaConf$torch
 
 ${modules}from ml_found import (
     $found
@@ -466,6 +466,34 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     return values
 '''
 
+# 配列をファイルに置いたまま開く関数
+OPEN_VALUES = '''\
+
+
+def open_values(values: np.ndarray) -> torch.Tensor:
+    """
+    配列を, 全てメモリに読み込まずに tensor にする関数
+
+    画像の枚数が多いとメモリに入らないので, ファイルに置いたまま, 使う件だけを
+    読む
+
+    Parameters
+    ----------
+    values: np.ndarray
+        ML-EDA のデータセットの配列
+
+    Returns
+    ----------
+    opened: torch.Tensor
+        同じ値 (書き替えても, ファイルの中身は変わらない)
+    """
+    if isinstance(values, np.memmap):
+        values = np.load(values.filename, mmap_mode="c", allow_pickle=False)
+    opened = torch.from_numpy(values)
+
+    return opened
+'''
+
 # 1 件ごとの中身と正解を取り出す関数
 CONTENT_VALUES = '''\
 def split_values(dataset: Dataset, split: str, names: dict) -> dict:
@@ -486,14 +514,15 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     values: dict
         式の名前から, (件数, 1 件の形) の値
     """
-    parts = dict(zip(("x", "y"), dataset.tensors(split)))
+    inputs, target = dataset.arrays(split)
+    parts = {"x": inputs} if target is None else {"x": inputs, "y": target}
     missing = [name for name, part in names.items() if part not in parts]
     if missing:
         stop("データセットに、正解がありません。", [
             f"式で {name} を使うなら、データの分析で正解も入れて書き出してく"
             "ださい。" for name in missing
         ])
-    values = {name: parts[part] for name, part in names.items()}
+    values = {name: open_values(parts[part]) for name, part in names.items()}
 
     return values
 '''
@@ -525,7 +554,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
             f"データの分析で、材料に {part} を足して書き出してください。"
             for part in missing
         ])
-    values = {name: torch.tensor(parts[part]) for name, part in names.items()}
+    values = {name: open_values(parts[part]) for name, part in names.items()}
 
     return values
 '''
@@ -1128,6 +1157,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
           else ["from ml_modelcontrol import build_model, dump_spec, validate"]
           if rows else [])
     ]
+    # 1 件の中身を, ファイルに置いた配列で書き出すデータ
+    stored = bool(names) and not (texts or table or graph)
     found = [
         *(["Experiment", "load_evaluations"] if shown else []),
         "load_project_config", *(["save_evaluation"] if texts else []),
@@ -1138,6 +1169,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
         torch=("\nimport torch" if modules else "") + (
             "\nfrom transformers import AutoTokenizer" if texts else ""
         ),
+        numpy="import numpy as np\n" if stored else "",
         modules="".join(f"{line}\n" for line in modules),
         found="\n    ".join(textwrap.wrap(", ".join(found), 75)),
         talks="\nfrom ml_found.compose.conversations import (\n"
@@ -1157,8 +1189,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
             ),
             values=text_values(reading) if texts
             else COLUMN_VALUES if table
-            else GRAPH_VALUES if graph else MATERIAL_VALUES if paired
-            else CONTENT_VALUES
+            else GRAPH_VALUES if graph
+            else (MATERIAL_VALUES if paired else CONTENT_VALUES) + OPEN_VALUES
         ))
     if texts:
         parts.append(number_part(reading))
