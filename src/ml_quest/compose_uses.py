@@ -7,7 +7,7 @@ from typing import Mapping, Optional
 from ml_quest.compose_check import UNEVEN_PARTS, Checker, used_names
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_language import is_language
-from ml_quest.compose_lines import Fault, Reading
+from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
@@ -17,8 +17,8 @@ from ml_quest.compose_shapes import (
     OUTSIDE, ROWS, Shapes, formula_texts, opened, passed_trees
 )
 from ml_quest.compose_solids import (
-    given_names, is_solid, line_message, side_message, slice_note,
-    solid_message
+    form_message, given_names, line_message, side_message, slice_note,
+    written_form
 )
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
@@ -98,15 +98,15 @@ def check_uses(
                 if message:
                     found.append(Fault("uses", number, shown, message))
                     break
-        solid = "surface" in item
-        message = side_message(reading, item, measured) if solid else (
+        formed = form_of(item) is not None
+        message = side_message(reading, item, measured) if formed else (
             slice_note(reading, data, item) or array_note(
                 reading, data, name, item,
                 use_kind(checker, item["formula"])[0]
             )
         )
         if message:
-            (reading.faults if solid and measured else reading.notes).append(
+            (reading.faults if formed and measured else reading.notes).append(
                 Fault("uses", number, shown, message)
             )
 
@@ -161,7 +161,8 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     name: str
         使う値の名前
     item: dict
-        使う値の式と, 並べて見せる値の式 (立体にする式なら surface を足す)
+        使う値の式と, 並べて見せる値の式 (立体にする式なら surface, 輪郭にする
+        式なら outline を足す)
 
     Returns
     ----------
@@ -213,14 +214,13 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         )
     elif kind in (DATA, PLACES) and not whole:
         message = gathered_message(checker, formula, kind)
-    if not message and "surface" in item and is_array(
-        reading, checker.data, item
-    ):
+    form = None if message else written_form(reading, checker.data, item)
+    if form_of(item) and form and is_array(reading, checker.data, item):
         message = array_message(reading, checker.data, name, item, kind)
         item.setdefault("cell", 1)
-    elif not message and is_solid(reading, checker.data, item):
-        message = solid_message(reading, checker.data, item)
-        item.setdefault("surface", True)
+    elif form:
+        message = form_message(reading, checker.data, item, form)
+        item.setdefault(form.key, True)
     elif not message:
         message = line_message(reading, checker.data, item)
     for text in item.get("beside", []):
@@ -344,7 +344,7 @@ def use_samples(reading: Reading) -> list[dict]:
     ----------
     samples: list[dict]
         候補ごとの write (そのまま写せる行) と means (画面の文). 学習するモデル
-        も, 立体になる求める値も無い課題と, 文を書く既製のモデルでは空
+        も, 立体か輪郭になる求める値も無い課題と, 文を書く既製のモデルでは空
     """
     calls = [call for name, network in reading.networks.items()
              if "inputs" in network

@@ -1,5 +1,6 @@
-# 役割「式で組み立てる」の, 学習の後に使う値の行のうち, 立体の表面を受け取る行. 立
-# 体にする式かを決め, 座標の数を確かめる. 計算はしないので PyTorch を読まない
+# 役割「式で組み立てる」の, 学習の後に使う値の行のうち, 立体の表面か平面の形の輪郭
+# を受け取る行. 形にする式かを決め, 座標の数を確かめる. 計算はしないので PyTorch を
+# 読まない
 import ast
 import copy
 import math
@@ -8,13 +9,15 @@ from typing import Mapping, Optional
 
 from ml_quest.compose_check import used_names
 from ml_quest.compose_flips import loose_models
-from ml_quest.compose_lines import Reading
+from ml_quest.compose_lines import (
+    FLAT, FLAT_WAY, FORMED, SOLID, Form, Reading, form_of
+)
 from ml_quest.compose_shapes import OUTSIDE, ROWS, Shapes
 from ml_quest.formula_syntax import (
     constant_number, parse_formula, relation_of
 )
 
-# 整数を返す関数. 正解の番号と等しいかを 1 件ごとに見る式と, 表面の式を見分ける
+# 整数を返す関数. 正解の番号と等しいかを 1 件ごとに見る式と, 形の式を見分ける
 WHOLE_NUMBERS = {"argmax", "argmin", "round", "floor", "ceil", "sign",
                  "randint"}
 
@@ -27,24 +30,18 @@ TIME_NAME = re.compile(
 # 範囲の真ん中から端までのうち, 物があってよい所の割合. 残りは必ず物の外側にする
 BOXED = 0.9
 
-# 立体にする式の書き方
-SOLID_WAY = (
-    "表面だけなら「表面: f(x, y, z) = 0」、中の詰まった立体なら「形: f(x, y, z) "
-    "<= 0」のように書いてください。"
-)
 
-
-def is_solid(
+def written_form(
     reading: Reading, data: Mapping[str, Optional[list]], item: dict
-) -> bool:
+) -> Optional[Form]:
     """
-    使う値の式を, 立体の表面として受け取るかを返す関数
+    使う値の式を, 立体の表面か平面の形の輪郭として受け取るかを返す関数
 
     印を書かなくても, 範囲を決めた 3 つの座標を比べる式は立体にする. ただし, 平面
     の図を時刻や条件の値ごとに見る課題と見分けられるように, x, y, z という名前
-    か, 1 行にまとめて書いた 3 つの座標だけにする. 座標がデータの列の式では, 「<=
-    0.5」は 1 件ごとの判定としても読めるので, 決まった数と等しい所だけを立体の
-    表面とみなす
+    か, 1 行にまとめて書いた 3 つの座標だけにする. 2 つの座標の式では, 「<= 0.5」
+    は条件を満たす所の図としても読めるので, 決まった数と等しい所だけを線にする.
+    座標がデータの列の式も, 1 件ごとの判定と見分けられるように, 同じ扱いにする
 
     Parameters
     ----------
@@ -53,43 +50,48 @@ def is_solid(
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形 (決まっていなければ None)
     item: dict
-        使う値 (formula, 書いてあれば surface)
+        使う値 (formula, 書いてあれば surface か outline)
 
     Returns
     ----------
-    solid: bool
-        立体の表面として受け取るなら True
+    form: Optional[Form]
+        受け取る形 (図か表のままなら None)
     """
     tree = parse_formula(item["formula"], reading.models, mixed=True)
     relation = relation_of(tree)
-    if "surface" in item or relation is None or "beside" in item:
-        return "surface" in item
+    if form_of(item) or relation is None or "beside" in item:
+        return form_of(item)
     given = given_names(reading, data, tree)
-    axes = given or axis_sizes(reading, data, tree)
-    if any(map(TIME_NAME.fullmatch, axes)):
-        return False
-    if not given:
-        rows = {reading.lines["names", name][0] for name in axes}
-        solid = sum(axes.values()) == 3 and (
-            len(rows) == 1 or {name.lower() for name in axes} <= {*"xyz"}
-        )
-        return solid
     sides = [given_names(reading, data, side)
              for side in (tree.left, tree.comparators[0])]
     called = {node.func.id for node in ast.walk(tree)
               if isinstance(node, ast.Call)}
-    solid = relation == "==" and not all(sides) and (
-        not called & WHOLE_NUMBERS and given_count(data, given) == 3
-    )
+    lone = relation == "==" and not all(sides) and not called & WHOLE_NUMBERS
+    for form in FORMED:
+        axes = given or axis_sizes(reading, data, tree, form.size)
+        if any(map(TIME_NAME.fullmatch, axes)):
+            continue
+        if given:
+            fits = lone and given_count(data, given) == form.size
+        elif form is SOLID:
+            rows = {reading.lines["names", name][0] for name in axes}
+            fits = sum(axes.values()) == 3 and (
+                len(rows) == 1 or {name.lower() for name in axes} <= {*"xyz"}
+            )
+        else:
+            fits = relation == "==" and sum(axes.values()) == form.size
+        if fits:
+            return form
 
-    return solid
+    return None
 
 
-def solid_message(
-    reading: Reading, data: Mapping[str, Optional[list]], item: dict
+def form_message(
+    reading: Reading, data: Mapping[str, Optional[list]], item: dict,
+    form: Form
 ) -> str:
     """
-    立体の表面を受け取れない式の, 直す所の文を返す関数
+    立体の表面か平面の形の輪郭を受け取れない式の, 直す所の文を返す関数
 
     Parameters
     ----------
@@ -98,47 +100,58 @@ def solid_message(
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形 (決まっていなければ None)
     item: dict
-        使う値 (formula と surface)
+        使う値 (formula と, 書いてあれば surface, outline, cell)
+    form: Form
+        受け取る形
 
     Returns
     ----------
     message: str
         直す所の文 (無ければ空)
     """
-    tree = parse_formula(item["formula"], reading.models, mixed=True)
+    tree, mark = parse_formula(item["formula"], reading.models, mixed=True), (
+        form.mark
+    )
     if relation_of(tree) is None:
-        message = f"立体にする式には、= か <= か >= が必要です。{SOLID_WAY}"
+        noted = "" if form is SOLID else f" ({mark})"
+        message = (
+            f"{mark}にする式には、= か <= か >= が必要です。{form.edge}だけなら"
+            f"「{form.edge}: {form.call} = 0」、{form.whole}なら「形{noted}: "
+            f"{form.call} <= 0」のように書いてください。"
+        )
         return message
     given = given_names(reading, data, tree)
     count = given_count(data, given) if given else (
-        sum(axis_sizes(reading, data, tree).values())
+        sum(axis_sizes(reading, data, tree, form.size).values())
     )
     if "cell" in item:
         message = (
-            "1 マスの大きさを書けるのは、3 つの軸を持つ配列の立体です。この式の"
-            "立体の大きさは、座標の範囲で決まるので、「1 マス …」を消してくださ"
-            "い。"
+            f"1 マスの大きさを書けるのは、{form.size} つの軸を持つ配列の{mark}で"
+            f"す。この式の{mark}の大きさは、座標の範囲で決まるので、「1 マス …」"
+            "を消してください。"
         )
         return message
-    if count is not None and count != 3:
+    if count is not None and count != form.size:
         message = (
-            f"立体にするには、座標が 3 つ必要です (この式の座標は {count} つ)。"
-            "「式で使うもの」に「x, y, z: -1..1」のような行を書いて、その名前で"
-            "式を書いてください。"
+            f"{mark}にするには、座標が {form.size} つ必要です (この式の座標は "
+            f"{count} つ)。「式で使うもの」に「{form.axes}: -1..1」のような行を"
+            "書いて、その名前で式を書いてください。"
         )
-        if not given and count > 3:
+        if not given and count > form.size:
             message = (
-                f"立体にするには、座標が 3 つの式にします (この式の座標は {count} "
-                f"つ)。{fixed_way(reading, tree)}"
+                f"{mark}にするには、座標が {form.size} つの式にします (この式の座"
+                f"標は {count} つ)。{fixed_way(reading, tree, form.size)}"
             )
+        elif count == FLAT.size:
+            message += FLAT_WAY
         return message
     sizes = Shapes(reading, data, OUTSIDE).tree(tree)
     held = [size for size in sizes or [] if size != ROWS]
     message = ""
     if None not in held and math.prod(held) != 1:
         message = (
-            f"1 点の値が {math.prod(held)} 個あるので、表面を決められません。"
-            "f(x, y, z)[:, 0] のように、1 つを選んでください。"
+            f"1 点の値が {math.prod(held)} 個あるので、{form.edge}を決められませ"
+            f"ん。{form.call}[:, 0] のように、1 つを選んでください。"
         )
 
     return message
@@ -148,8 +161,8 @@ def line_message(
     reading: Reading, data: Mapping[str, Optional[list]], item: dict
 ) -> str:
     """
-    立体にならない座標の数で, 等しい所だけを受け取ろうとした式を伝える文を返す関
-    数
+    立体にも輪郭にもならない座標で, 等しい所だけを受け取ろうとした式を伝える文を
+    返す関数
 
     点ごとに等しいかを調べる図では, ほとんどの点が 0 になり, 何も見えない
 
@@ -160,7 +173,7 @@ def line_message(
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形 (決まっていなければ None)
     item: dict
-        使う値 (立体にしないもの)
+        使う値 (立体にも輪郭にもしないもの)
 
     Returns
     ----------
@@ -181,17 +194,20 @@ def line_message(
         return message
     left, right = ast.unparse(tree.left), ast.unparse(tree.comparators[0])
     message = (
-        f"= で表面を受け取れるのは、座標が 3 つの式です (この式の座標は {count} "
-        "つ)。" if count != 3 else
-        "この式は、1 つの断面の図になります。等しい所だけの図では、ほとんどの点"
-        "が 0 で何も見えません。"
+        "= で等しい所を受け取れるのは、座標が 2 つか 3 つの式です (この式の座標は"
+        f" {count} つ)。" if count == 1 else
+        ("この式は、1 つの断面の図になります。" if count == 3 else "")
+        + "等しい所だけの図では、ほとんどの点が 0 で何も見えません。"
     ) + (
         f"「{left} <= {right}」と書くと、条件を満たす所が 1、ほかが 0 の図になり"
         "、その境目が等しい所です。"
-    ) + (
-        "3 つの座標を軸にした立体で受け取るなら、名前の後に「(立体)」と書いてく"
-        "ださい。" if count == 3 else ""
     )
+    if count > 1:
+        form = SOLID if count == 3 else FLAT
+        message += (
+            f"{count} つの座標を軸にした{form.file}で受け取るなら、名前の後に「("
+            f"{form.mark})」と書いてください。"
+        )
 
     return message
 
@@ -200,7 +216,7 @@ def slice_note(
     reading: Reading, data: Mapping[str, Optional[list]], item: dict
 ) -> str:
     """
-    1 つの断面の図になる式で, 立体を受け取る書き方を伝える文を返す関数
+    条件を満たす所の図になる式で, 立体か輪郭を受け取る書き方を伝える文を返す関数
 
     Parameters
     ----------
@@ -209,22 +225,28 @@ def slice_note(
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形 (決まっていなければ None)
     item: dict
-        使う値 (立体にしないもの)
+        使う値 (立体にも輪郭にもしないもの)
 
     Returns
     ----------
     note: str
-        確認を求める文 (3 つ以上の座標を比べる式でないか, 平面と時刻の式なら
-        空)
+        確認を求める文 (2 つ以上の座標を比べる式でないか, 3 つまでの座標に時刻が
+        入る式なら空)
     """
     tree = parse_formula(item["formula"], reading.models, mixed=True)
     axes = axis_sizes(reading, data, tree)
     count = sum(axes.values())
     timed = any(map(TIME_NAME.fullmatch, axes))
     if relation_of(tree) is None or "beside" in item or (
-        count < 3 or count == 3 and timed
+        count < 2 or count <= 3 and timed
     ):
         return ""
+    if count == 2:
+        note = (
+            f"条件を満たす所を示す図になります。{FLAT.file}を受け取るなら、名前の"
+            f"後に「({FLAT.mark})」と書いてください。"
+        )
+        return note
     note = (
         "1 つの断面で、条件を満たす所を示す図になります。立体の図と STL のファイ"
         "ルを受け取るなら、" + (
@@ -237,16 +259,20 @@ def slice_note(
     return note
 
 
-def fixed_way(reading: Reading, tree: ast.Compare) -> str:
+def fixed_way(
+    reading: Reading, tree: ast.Compare, size: int = SOLID.size
+) -> str:
     """
-    座標を 3 つに減らす書き方を伝える文を返す関数
+    座標を 3 つか 2 つに減らす書き方を伝える文を返す関数
 
     Parameters
     ----------
     reading: Reading
         読んだ行
     tree: ast.Compare
-        4 つ以上の座標を比べる式
+        座標の多過ぎる, 比べる式
+    size: int = SOLID.size
+        残す座標の数
 
     Returns
     ----------
@@ -258,8 +284,10 @@ def fixed_way(reading: Reading, tree: ast.Compare) -> str:
     if any(isinstance(reading.places[name], dict) for name in names):
         return "残りの座標を、決まった数に替えてください。"
 
-    # 時刻を先に決める. ほかの座標は, 初めに書いた 3 つを残す
-    kept = sorted(names, key=lambda name: bool(TIME_NAME.fullmatch(name)))[:3]
+    # 時刻を先に決める. ほかの座標は, 初めに書いたものから残す
+    kept = sorted(
+        names, key=lambda name: bool(TIME_NAME.fullmatch(name))
+    )[:size]
     middles = {name: sum(reading.places[name]) / 2
                for name in names if name not in kept}
     left = Fixed(reading, middles).visit(copy.deepcopy(tree.left))
@@ -344,7 +372,7 @@ class Fixed(ast.NodeTransformer):
 
 def side_message(reading: Reading, item: dict, measured: bool) -> str:
     """
-    学習しても, 立体のどちら側が中かが決まらないことを伝える文を返す関数
+    学習しても, 形のどちら側が中かが決まらないことを伝える文を返す関数
 
     測った点で値が 0 になることと, 傾きの長さが 1 になることは, モデルの値の正負
     を逆にしても同じように満たせる. 点の座標だけから表面を学ぶと, 範囲の外側ま
@@ -356,7 +384,7 @@ def side_message(reading: Reading, item: dict, measured: bool) -> str:
     reading: Reading
         読んだ行 (直す所の無いもの)
     item: dict
-        使う値 (立体にするもの)
+        使う値 (立体か輪郭にするもの)
     measured: bool
         データを使って学ぶ課題か
 
@@ -374,7 +402,7 @@ def side_message(reading: Reading, item: dict, measured: bool) -> str:
         f"{names[0]} の値の正負を逆にしても、「小さくするものと守る条件」の値はど"
         "れも変わらないので、"
     )
-    row = outside_row(reading, tree)
+    row = outside_row(reading, tree, form_of(item).size)
     if not measured:
         message += (
             "どちら側が中になるかは、始めの値で決まります。決めたいときは、中か外"
@@ -396,7 +424,7 @@ def side_message(reading: Reading, item: dict, measured: bool) -> str:
     return message
 
 
-def outside_row(reading: Reading, tree: ast.Compare) -> str:
+def outside_row(reading: Reading, tree: ast.Compare, size: int) -> str:
     """
     範囲の端の近くを必ず物の外側にする, 小さくするものの行を返す関数
 
@@ -405,17 +433,19 @@ def outside_row(reading: Reading, tree: ast.Compare) -> str:
     reading: Reading
         読んだ行
     tree: ast.Compare
-        立体の表面の式
+        形の式
+    size: int
+        形の座標の数
 
     Returns
     ----------
     row: str
-        そのまま写せる行 (範囲を決めた 3 つの座標の式でなければ空)
+        そのまま写せる行 (範囲を決めた座標の数が合わなければ空)
     """
     used = used_names(tree, Shapes(reading, {}).book)
     ends = {name: limits for name, limits in reading.places.items()
             if name in used and isinstance(limits, list)}
-    if len(ends) != 3:
+    if len(ends) != size:
         return ""
     parts = []
     for name, (low, high) in ends.items():
@@ -492,14 +522,15 @@ def given_count(
 
 
 def axis_sizes(
-    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
+    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr,
+    count: int = SOLID.size
 ) -> dict[str, int]:
     """
-    立体の軸になる, 範囲を決めた座標を返す関数
+    立体か輪郭の軸になる, 範囲を決めた座標を返す関数
 
     x^2 + y^2 <= 0.25 のように 3 つの座標の 1 つを省いた式は, 省いた向きに長い
-    柱になるので, 省いた座標も数える. 4 つ以上の座標を使う式では, at(u, t=1) の
-    ように場所を決めた座標を数えない
+    柱になるので, 省いた座標も数える. 座標を多く使う式では, at(u, t=1) のように
+    場所を決めた座標を数えない
 
     Parameters
     ----------
@@ -509,6 +540,8 @@ def axis_sizes(
         データの名前から, 1 件の形
     tree: ast.expr
         式の構文木
+    count: int = SOLID.size
+        形の軸の数
 
     Returns
     ----------
@@ -519,9 +552,9 @@ def axis_sizes(
     whole = {name: item.get("size", 1) if isinstance(item, dict) else 1
              for name, item in reading.places.items()}
     sizes = {name: size for name, size in whole.items() if name in used}
-    if sizes and sum(whole.values()) == 3:
+    if sizes and sum(whole.values()) == count:
         sizes = whole
-    elif sum(sizes.values()) > 3:
+    elif sum(sizes.values()) > count:
         fixed = {part.arg for node in ast.walk(tree)
                  if isinstance(node, ast.Call) and node.func.id == "at"
                  for part in node.keywords}

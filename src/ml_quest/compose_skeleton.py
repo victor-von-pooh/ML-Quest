@@ -2095,6 +2095,12 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
                          "ソフトで開ける STL のファイル (名前の最後が `_stl`)"
                          if any("surface" in item
                                 for item in reading.uses.values()) else ""
+                     ) + (
+                         ". 平面の形は, 輪郭の図と, CAD で開ける DXF (図面) のフ"
+                         "ァイル (名前の最後が `_dxf`). 図面は座標の 1 を 1 mm "
+                         "とみなしている"
+                         if any("outline" in item
+                                for item in reading.uses.values()) else ""
                      ))
     labeled = any(key in item for item in reading.unknowns.values()
                   for key in ("rows", "columns"))
@@ -2378,10 +2384,15 @@ def change_lines(
                          if any("surface" in item and "cell" not in item
                                 for item in reading.uses.values()) else ""
                      ) + (
-                         ". 配列から受け取る立体の大きさは, `cell` に書いた 1 "
-                         "マスの大きさで決まる. 物があるとみなす値は, 式の数を変"
-                         "える" if any("cell" in item for item
-                                       in reading.uses.values()) else ""
+                         ". 輪郭の線が粗ければ, `outline` に軸 1 つを分ける数 ("
+                         "true は 512, 最大 2048) を書く"
+                         if any("outline" in item and "cell" not in item
+                                for item in reading.uses.values()) else ""
+                     ) + (
+                         ". 配列から受け取る立体と輪郭の大きさは, `cell` に書い"
+                         "た 1 マスの大きさで決まる. 物があるとみなす値は, 式の"
+                         "数を変える" if any("cell" in item for item
+                                             in reading.uses.values()) else ""
                      ))
     if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"

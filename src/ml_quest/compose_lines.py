@@ -8,7 +8,7 @@ import keyword
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_hints import (
     IMAGE_EXAMPLE, LATENT_EXAMPLE, READY_EXAMPLE, SOUND_EXAMPLE, bracket_hint,
@@ -218,12 +218,42 @@ BESIDE = re.compile(
     r"(?:て(?:見る|比べる|出す|見せる)?|る)?(?:もの|値)?\s*[:は]?\s*"
 )
 
-# 軸 1 つを分ける数の下限と上限 (ML-Found が受け付ける範囲)
-LEAST_CELLS, MOST_CELLS = 8, 256
+# 軸 1 つを分ける数の下限 (ML-Found が受け付ける範囲)
+LEAST_CELLS = 8
 
-# 使う値の名前の括弧に書く, 立体にする印, 軸 1 つを分ける数, 配列の 1 マスの大き
-# さ (立体の座標は mm として開かれるので, 単位は mm だけを読む)
-SOLID, FINENESS = "立体", re.compile(r"細かさ\s*[:=は]?\s*(\S+)")
+
+class Form(NamedTuple):
+    # 使う値の式から, CAD のファイルで受け取る形. ML-Found の uses の項目の名前, 名
+    # 前の括弧に書く印, 座標の数, 軸 1 つを分ける数の決まった値と上限, 文に書く言
+    # 葉 (座標, 式の例, 表面か線か, 中のある形, ファイル)
+    key: str
+    mark: str
+    size: int
+    cells: int
+    most: int
+    axes: str
+    call: str
+    edge: str
+    whole: str
+    file: str
+
+
+SOLID = Form("surface", "立体", 3, 128, 256, "x, y, z", "f(x, y, z)", "表面",
+             "中の詰まった立体", "立体の図と STL のファイル")
+FLAT = Form("outline", "輪郭", 2, 512, 2048, "x, y", "f(x, y)", "線",
+            "中を塗った形", "輪郭の図と DXF (図面) のファイル")
+FORMED = (SOLID, FLAT)
+
+# 立体とみなした行が平面の形だったときに, 直す所の文に足す書き方
+FLAT_WAY = (f"平面の形なら、名前の後に「({FLAT.mark})」か「({FLAT.mark}、細かさ "
+            f"1024)」のように書くと、{FLAT.file}で受け取れます。")
+
+# 名前の括弧に書く印. 図面のつもりの書き方も読む
+MARKS = {"立体": SOLID, "輪郭": FLAT, "図面": FLAT}
+
+# 使う値の名前の括弧に書く, 軸 1 つを分ける数と, 配列の 1 マスの大きさ (座標は mm
+# として開かれるので, 単位は mm だけを読む)
+FINENESS = re.compile(r"細かさ\s*[:=は]?\s*(\S+)")
 CELL = re.compile(
     r"(?:1|一)\s*マス(?:の(?:大きさ|幅|長さ))?\s*[:=は]?\s*(.+)"
 )
@@ -2773,48 +2803,78 @@ def measure_of(
     return name, item
 
 
-def solid_note(note: str) -> dict:
+def form_of(item: dict) -> Optional[Form]:
     """
-    名前の括弧の中から, 立体の表面を取り出す決まりを読む関数
+    使う値を, CAD のファイルで受け取る形を返す関数
+
+    Parameters
+    ----------
+    item: dict
+        使う値 (ML-Found の uses の 1 つ)
+
+    Returns
+    ----------
+    form: Optional[Form]
+        立体か輪郭 (どちらでもなければ None)
+    """
+    form = next((form for form in FORMED if form.key in item), None)
+
+    return form
+
+
+def form_note(note: str) -> dict:
+    """
+    名前の括弧の中から, 立体か輪郭を取り出す決まりを読む関数
 
     Parameters
     ----------
     note: str
-        括弧の中. 例: 立体, 細かさ 256. 立体, 1 マス 2.5
+        括弧の中. 例: 立体, 細かさ 256. 輪郭, 1 マス 2.5
 
     Returns
     ----------
     item: dict
-        surface (軸 1 つを分ける数. 書いていなければ True) と, 書いてあれば cell
-        (1 マスの大きさ). 立体の決まりでなければ空
+        surface か outline (軸 1 つを分ける数. 書いていなければ True) と, 書いて
+        あれば cell (1 マスの大きさ). 形の決まりでなければ空
 
     Raises
     ----------
     LineError
-        使えない数の場合
+        使えない数の場合と, 立体と輪郭の両方を書いた場合
     """
-    item: dict = {}
-    for piece in split_outside(note, ",、"):
+    pieces = split_outside(note, ",、")
+    forms = list(dict.fromkeys(
+        MARKS[piece] for piece in pieces if piece in MARKS
+    ))
+    form, item = forms[0] if forms else SOLID, {}
+    for piece in pieces:
         fineness, cell = FINENESS.fullmatch(piece), CELL.fullmatch(piece)
         if fineness:
-            item["surface"] = cells_of(fineness.group(1))
+            item[form.key] = cells_of(fineness.group(1), form)
         elif cell:
-            item["cell"] = cell_of(cell.group(1))
-        elif piece != SOLID:
+            item["cell"] = cell_of(cell.group(1), form)
+        elif piece not in MARKS:
             return {}
-        item.setdefault("surface", True)
+    if len(forms) > 1:
+        raise LineError(
+            "「立体」と「輪郭」は、どちらか 1 つだけを書いてください。両方を受け"
+            "取るなら、名前を変えて 2 行に分けます。"
+        )
+    item.setdefault(form.key, True)
 
     return item
 
 
-def cells_of(text: str) -> int:
+def cells_of(text: str, form: Form) -> int:
     """
-    立体の軸 1 つを分ける数を読む関数
+    形の軸 1 つを分ける数を読む関数
 
     Parameters
     ----------
     text: str
         数. 例: 256
+    form: Form
+        受け取る形
 
     Returns
     ----------
@@ -2826,29 +2886,32 @@ def cells_of(text: str) -> int:
     LineError
         使えない数の場合
     """
-    if not text.isdecimal() or not LEAST_CELLS <= int(text) <= MOST_CELLS:
+    if not text.isdecimal() or not LEAST_CELLS <= int(text) <= form.most:
         raise LineError(
-            f"細かさは、立体の軸 1 つを分ける数です。{LEAST_CELLS} から "
-            f"{MOST_CELLS} の整数で書いてください (書かなければ 128)。"
+            f"細かさは、{form.mark}の軸 1 つを分ける数です。{LEAST_CELLS} から "
+            f"{form.most} の整数で書いてください (書かなければ {form.cells})。"
+            + (FLAT_WAY if form is SOLID else "")
         )
     cells = int(text)
 
     return cells
 
 
-def cell_of(text: str) -> Any:
+def cell_of(text: str, form: Form) -> Any:
     """
     配列の 1 マスの大きさを読む関数
 
     Parameters
     ----------
     text: str
-        数か, 軸ごとの 3 つの数. 例: 2.5, 1 x 1 x 2.5
+        数か, 軸ごとの数. 例: 2.5, 1 x 1 x 2.5
+    form: Form
+        受け取る形
 
     Returns
     ----------
     cell: Any
-        大きさ (軸ごとに書いてあれば 3 つの数の並び)
+        大きさ (軸ごとに書いてあれば数の並び)
 
     Raises
     ----------
@@ -2859,11 +2922,15 @@ def cell_of(text: str) -> Any:
              for part in re.split(r"[xX×*]", text)]
     sizes = [number_or_formula(part) for part in texts
              if CELL_SIZE.fullmatch(part)]
-    if len(sizes) != len(texts) or len(sizes) not in (1, 3) or 0 in sizes:
+    if len(sizes) != len(texts) or len(sizes) not in (1, form.size) or (
+        0 in sizes
+    ):
+        each = ("「1 マス 1 x 1 x 2.5」と" if form is SOLID
+                else "横、縦の順に「1 マス 1 x 2.5」と")
         raise LineError(
-            "1 マスの大きさは、0 より大きい数で書いてください。例: 「形 (立体、1 "
-            "マス 2.5): p >= 0.5」。軸ごとに違うなら「1 マス 1 x 1 x 2.5」と書き"
-            "ます。単位は mm とみなします。"
+            "1 マスの大きさは、0 より大きい数で書いてください。例: 「形 ("
+            f"{form.mark}、1 マス 2.5): p >= 0.5」。軸ごとに違うなら{each}書きま"
+            "す。単位は mm とみなします。"
         )
     cell = sizes[0] if len(sizes) == 1 else sizes
 
@@ -2886,9 +2953,9 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     Returns
     ----------
     name: str
-        並べる値と立体の決まりを除いた名前 (書いていなければ式)
+        並べる値と形の決まりを除いた名前 (書いていなければ式)
     item: dict
-        ML-Found の uses の 1 つ (formula, beside, surface, cell)
+        ML-Found の uses の 1 つ (formula, beside, surface, outline, cell)
 
     Raises
     ----------
@@ -2915,8 +2982,8 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
                 "切って、「(受け, 送り と並べる)」のように書いてください。"
             )
         item["beside"] = beside
-    elif note and solid_note(note):
-        item.update(solid_note(note))
+    elif note and form_note(note):
+        item.update(form_note(note))
     else:
         name = title
     if name in reading.uses:

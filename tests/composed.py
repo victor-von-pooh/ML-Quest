@@ -415,3 +415,33 @@ def read_stl(path: Path) -> tuple[float, np.ndarray]:
     )).sum() / 6)
 
     return volume, corners
+
+
+def read_dxf(path: Path) -> list[np.ndarray]:
+    """
+    DXF のファイルの折れ線を読み, 閉じていることを確かめて, 線ごとの点を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    lines: list[np.ndarray]
+        線ごとの, (点の数, 2) の座標
+    """
+    # 項目の番号と値が, 1 行ずつ交互に並ぶ. 折れ線の 70 番は, 閉じていれば 1
+    rows = path.read_text(encoding="ascii").splitlines()
+    name, lines = "", []
+    for code, value in zip(map(int, rows[::2]), rows[1::2]):
+        if code == 0:
+            name = value
+            lines += [[]] if name == "POLYLINE" else []
+        elif name == "POLYLINE" and code == 70:
+            assert value == "1"
+        elif name == "VERTEX" and code in (10, 20):
+            lines[-1].append(float(value))
+    lines = [np.array(line).reshape(-1, 2) for line in lines]
+
+    return lines
