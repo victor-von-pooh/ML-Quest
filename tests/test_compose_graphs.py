@@ -14,8 +14,9 @@ import pytest
 
 from composed import PART
 from ml_quest import (
-    answer, apply_recipe, attach_data, make_project, new_problem,
-    next_steps, project_error, questions, recipe_from, record_project
+    answer, apply_recipe, attach_data, form_support, make_project,
+    new_problem, next_steps, project_error, questions, recipe_from,
+    record_project
 )
 from ml_quest.bridge import graph_recipe
 from ml_quest.compose_role import compose_faults
@@ -358,22 +359,118 @@ def test_misused_names_are_told(
     assert words in "".join(text for _, text in compose_faults(problem))
 
 
-def test_other_roles_point_to_formulas(tmp_path: Path) -> None:
+# 値を当てる課題として, 雛形の全てに合う答え
+VALUES = {
+    "keeps": ["answers"], "shapes": ["value"], "clues": ["labels"],
+    "materials": ["table"], "role": "predict", "target.kind": "column",
+    "target.source": "column", "output": "value", "task": "regression",
+    "method": "scratch", "evaluation.metric": "mae", "unit": "row"
+}
+
+
+def answered(problem: dict, values: dict) -> dict:
     """
-    グラフから学ぶ雛形は無いので, ほかの役割で全て答えても書き出しで落ちず, 式
-    で組み立てる道を伝える
+    段の中の問いに, 続けて答える関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    values: dict
+        問いの名前から答え
+
+    Returns
+    ----------
+    problem: dict
+        答えた後の問題の設定
     """
-    problem = graph_problem(write_water(tmp_path))
-    for key, value in (
-        ("role", "predict"), ("target.kind", "column"),
-        ("target.source", "column"), ("target.column", "使う水"),
-        ("output", "value"), ("task", "regression"), ("method", "scratch"),
-        ("evaluation.metric", "mae"), ("unit", "row")
-    ):
+    for key, value in values.items():
         problem = answer(problem, f"{PART}.{key}", value)
+
+    return problem
+
+
+def role_of(problem: dict) -> tuple:
+    """
+    役割の問いの, 今の答えと選択肢を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    role: tuple
+        答えと, 選択肢の値の並び
+    """
+    item = next(item for item in questions(problem)
+                if item["id"] == f"{PART}.role")
+    role = (item["value"], [choice["value"] for choice in item["choices"]])
+
+    return role
+
+
+def test_graphs_alone_point_to_formulas(tmp_path: Path) -> None:
+    """
+    グラフのデータだけを入れた課題でも, 課題の形に答えた後でも, 雛形が合うと言
+    わずに, 式で組み立てることを理由と一緒に勧める
+    """
+    problem = answer(new_problem("道の網"), "ml.use", True)
+    assert form_support(problem) is None
+    problem = attach_data(problem, str(write_roads(tmp_path)))
+    for given in ({}, {"keeps": ["answers"]}, {
+        key: VALUES[key] for key in ("keeps", "shapes", "clues", "materials")
+    }):
+        support = form_support(answered(problem, given))
+        assert support["status"] == "missing" and support["templates"] == []
+        assert support["text"].startswith("入れたデータは、頂点と辺のグラフ")
+        assert "材料の「グラフ」に対応する雛形は、まだ" in support["text"]
+        assert "「式で組み立てる」を選びます" in support["next"][0]
+        assert role_of(answered(problem, given)) == (None, ["compose", "own"])
+    with pytest.raises(ValueError, match="「予測する」の雛形は、材料の「グラ"):
+        answer(problem, f"{PART}.role", "predict")
+
+
+def test_order_of_answers_does_not_matter(tmp_path: Path) -> None:
+    """
+    値を当てる課題として答え終えてからグラフのデータを入れても, 同じ案内になり,
+    表のデータに入れ直せば, 決まっていた役割に戻る
+    """
+    table = tmp_path / "table.csv"
+    pd.DataFrame({"a": range(30), "b": range(30)}).to_csv(table, index=False)
+    problem = attach_data(answer(new_problem("値"), "ml.use", True), str(table))
+    problem = answered(problem, {
+        key: VALUES[key] for key in ("keeps", "shapes", "clues")
+    })
+    assert role_of(problem)[0] == "predict"
+    swapped = attach_data(problem, str(write_roads(tmp_path)))
+    assert role_of(swapped) == (None, ["compose", "own"])
+    assert form_support(swapped)["status"] == "missing"
+    assert role_of(attach_data(swapped, str(table)))[0] == "predict"
+
+    # 自分で選んだ「式で組み立てる」は, データを入れ直しても残る
+    chosen = answer(swapped, f"{PART}.role", "compose")
+    assert role_of(attach_data(chosen, str(table)))[0] == "compose"
+
+
+def test_saved_roles_do_not_break_export(tmp_path: Path) -> None:
+    """
+    前に保存した, ほかの役割で答え終えた設定でも, 書き出しで落ちず, 式で組み立
+    てる道を伝える
+    """
+    table = tmp_path / "table.csv"
+    pd.DataFrame({"使う水": range(30), "b": range(30)}).to_csv(table,
+                                                            index=False)
+    problem = attach_data(answer(new_problem("値"), "ml.use", True), str(table))
+    problem = answered(problem, {**VALUES, "target.column": "使う水"})
+    graphs = graph_problem(write_water(tmp_path))
+    problem = {**problem, "data": graphs["data"],
+               "information": graphs["information"]}
     message = project_error(problem)
-    assert message is not None and "「式で組み立てる」を選ぶと" in message
-    with pytest.raises(ValueError, match="グラフのデータから学ぶ雛形は"):
+    assert message is not None and "材料の「グラフ」という答えに合" in message
+    assert "「式で組み立てる」を選ぶと" in message
+    with pytest.raises(ValueError, match="「式で組み立てる」を選ぶと"):
         make_project(problem, tmp_path / "project")
 
 

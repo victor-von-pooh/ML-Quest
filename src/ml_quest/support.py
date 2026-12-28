@@ -20,7 +20,7 @@ from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
     KEEPS_KEY, active_value, chosen_steps, content_kind_of, count_values,
     demonstrations_of, follows_demonstrations, form_answers, get_value,
-    is_answered, picks_behavior, steps_fault
+    holds_graphs, is_answered, picks_behavior, steps_fault
 )
 from ml_quest.questions import AHEAD_TITLE, BY_ID, PART
 from ml_quest.verdict import spaced
@@ -152,6 +152,9 @@ UNLEARNED = {"clues": "unlearned"}
 # のコードを書き出せないと受け取られるため, 式で書けることを先に伝える
 NO_TEMPLATE = (f"良し悪しを数の式で書けるなら、「{ROLE_NAMES[COMPOSE]}」で学習の"
                "コードを書き出せます。この課題に使える雛形は、まだありません。")
+
+# 材料の問いで選んでいなくても, 入れたデータから材料が分かるときの, 結論の頭
+GRAPH_REASON = "入れたデータは、頂点と辺のグラフです。"
 
 # 雛形が合わない所で, 先に勧めること. どの分野の課題でも, 学習のコードまで進
 # めるようにするため
@@ -2348,7 +2351,8 @@ def form_support(problem: dict) -> Optional[dict]:
     ----------
     support: Optional[dict]
         次の項目を持つ辞書 (機械学習を使わない問題と, 手元に残したいもの,
-        出すものの形, 手がかりの 3 つに答えていない問題は None).
+        出すものの形, 手がかりの 3 つに答えていない問題は None. グラフのデータ
+        では, 合う雛形が無いことが先に決まるので, 答えていなくても返す).
         status: ready (答えの全てを使い, 要るものもそろう雛形がある. 残し
         たいものだけが違っても, 雛形が作るモデルを使って自分で求められる
         ときを含む. 自分ですることは notes が伝える),
@@ -2385,26 +2389,31 @@ def form_support(problem: dict) -> Optional[dict]:
     # から動作を決める役割と強化学習だけは, 動き方を残すと答えたのと同じ扱い
     require_single(problem, "雛形に合うかの判定")
     role = active_value(problem, ROLE_KEY)
-    if get_value(problem, "ml.use") is not True or (
+    graph = holds_graphs(problem)
+    if get_value(problem, "ml.use") is not True or not graph and (
         not picks_behavior(problem)
         and not is_answered(get_value(problem, KEEPS_KEY))
     ):
         return None
     answers = form_answers(problem)
-    if not all(known_values(axis, answers[axis])
-               or own_words(axis, answers[axis]) for axis in DECIDING):
+    if not graph and not all(
+        known_values(axis, answers[axis]) or own_words(axis, answers[axis])
+        for axis in DECIDING
+    ):
         return None
 
-    # 一番近い雛形. 段に分けるなら, 学べる段の雛形 (ほかの問いの答えから分かる
-    # ものは, 分けた後の段に引き継がれない)
-    rows = nearest_rows(answers, role,
-                        active_value(problem, f"{PART}.autonomous"))
+    # 一番近い雛形 (グラフのデータを読む雛形は無い). 段に分けるなら, 学べる段の
+    # 雛形 (ほかの問いの答えから分かるものは, 分けた後の段に引き継がれない)
+    rows = [] if graph else nearest_rows(
+        answers, role, active_value(problem, f"{PART}.autonomous")
+    )
     untrained = is_untrained(problem, answers, rows)
     solvable = is_solvable(answers)
     exact = any(is_exact(row, answers) for row in rows)
     asked = {axis: value for axis, value in answers.items() if axis != GIVEN}
-    stages = [] if untrained or exact else split_stages(asked,
-                                                        must_join(problem))
+    stages = [] if untrained or exact or graph else split_stages(
+        asked, must_join(problem)
+    )
     if untrained:
         rows = []
     elif stages:
@@ -2445,7 +2454,9 @@ def form_support(problem: dict) -> Optional[dict]:
         sentences = partial_sentences(answers, rows)
     else:
         status = "missing"
-        sentences = missing_sentences(answers)
+        sentences = [
+            *([GRAPH_REASON] if graph else []), *missing_sentences(answers)
+        ]
     joined = joined_sentences(problem, answers, rows)
     sentences += joined
     notes = [*derived_sentences(answers, rows), *limit_sentences(rows),
