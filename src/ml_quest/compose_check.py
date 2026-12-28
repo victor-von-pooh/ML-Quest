@@ -29,10 +29,10 @@ from ml_quest.compose_public import (
     fitting_message, is_public, public_message, settle_ready
 )
 from ml_quest.compose_repair import (
-    label_places, like_written, repaired, short_message, spelled_sides,
-    split_rows, titled
+    label_places, like_written, repaired, short_message, spelled_pointed,
+    spelled_sides, split_rows, titled
 )
-from ml_quest.compose_search import check_searched
+from ml_quest.compose_search import check_searched, note_named_rows
 from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
     passed_places, passed_trees, read_data, size_mismatch
@@ -192,6 +192,9 @@ class Checker:
         elif spelled_sides(self, text) != text:
             hint = ("行と列の名前は、結果の表の見出しです。式では、0 から数え"
                     "た番号で書いてください。")
+        elif spelled_pointed(self, text) != text:
+            hint = ("番号が指すものの名前は、結果の表に並べる言葉です。式では、0"
+                    " から数えた番号で書いてください。")
         elif "という関数は使えません" in message:
             # array([1, 2]) の array は, 掛ける変数ではなく, 並びを作る関数
             listed = re.search(rf"{LIST_CALL}.*", text)
@@ -378,6 +381,7 @@ def check_reading(
     check_formulas(checker)
     if reading.law is None:
         check_searched(reading)
+        note_named_rows(reading)
     elif not reading.faults:
         check_law(reading)
     if not reading.faults:

@@ -67,6 +67,12 @@ RESULTS = {
     "count": ("費用の合計", 375, 375, ()),
 }
 
+# 番号が指すものに名前を付けた課題から, 求める値の名前と, 番号 0 からの名前
+NAMED = {
+    "tour": ("順", ["倉庫", "駅", "港", "市場", "北", "南", "東", "西"]),
+    "crew": ("担当", ["佐藤", "鈴木", "田中"]),
+}
+
 
 def write_images(root: Path) -> Path:
     """
@@ -308,9 +314,17 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
     if "モデル" in FORMULAS[name][0]:
         assert list((run / "models").glob("*.yaml"))
     else:
-        assert json.loads((run / "solution.json").read_text("utf-8"))
+        solution = json.loads((run / "solution.json").read_text("utf-8"))
+        assert solution
         # 行か列に名前を付けた求める値は, その名前の表になる
         assert ("横" in rows["solution"][0]) == ("[横, 縦]" in FORMULAS[name][0])
+    if name in NAMED:
+        title, labels = NAMED[name]
+        table = pd.read_csv(run / "samples" / "solution_1" / "final.csv")
+        assert table[title].tolist() == solution[title]
+        assert table[f"{title} (名前)"].tolist() == [
+            labels[number] for number in solution[title]
+        ]
 
 
 def test_train_tells_values_at_ends(tmp_path: Path) -> None:

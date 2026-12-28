@@ -295,6 +295,8 @@ CHOSEN = re.compile(
     r"(\d+)\s*択|選択\s*(\d+)|(\d+)\s*(?:つ|個|種類|通り)(?:の(?:中|うち))?"
     r"(?:から|の)\s*(?:1\s*つ|どれか)(?:を選ぶ)?"
 )
+# 数の代わりに名前を並べた, 順番と選択の項目 (前の語, 並べた名前, 後の語)
+NAMED_LIST = re.compile(r"([^\[\]]*)(\[[^\[\]]*\])([^\[\]]*)")
 EITHER = re.compile(r"0\s*(?:/|か)\s*1(?![\d.])|するか(?:どうか|しないか)")
 
 # データの 1 件ごとに求める値の書き方 (後に 1 件分の形が続く)
@@ -316,11 +318,12 @@ MAX_WHOLE = 2 ** 24
 # 求める値の行に, 種類を文で書いたときの案内 (上から順に探す)
 SEARCH_WAYS = (
     (r"順番|順列|順序|並べ替え|並び順",
-     "並べる順番は、「順: 求める 順列 8」のように、並べるものの数を続けて書きま"
-     "す。"),
+     "並べる順番は、「順: 求める 順列 8」のように、並べるものの数か、「順列 [倉"
+     "庫, 駅, 港]」のように、並べるものの名前を続けて書きます。"),
     (r"どれか|どちらか|選[択ぶん]|[Cc]hoice",
      "いくつかの中の 1 つは、「担当: 求める 6, 3 択」のように書きます (6 個のそ"
-     "れぞれが、0 から 2 のどれか)。"),
+     "れぞれが、0 から 2 のどれか)。名前を付けるなら、「担当: 求める 6, 選択 ["
+     "佐藤, 鈴木, 田中]」と書きます。"),
     (r"するか|[Bb]inary|[Bb]ool",
      "するかしないかは、「z: 求める 20, 0/1」のように書きます。"),
     (r"[Ii]nt(?:eger)?\b", "整数は、「n: 求める 5, 整数, 0..10」のように書きます。"),
@@ -1708,8 +1711,9 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     unknown: dict
         shape (個数を書かなければ [] で, 1 つの数) と, low, high, start,
         complex, log, integer, binary, order (並べるものの数), choice (選べ
-        るものの数), rows, columns (結果の表の行と列の名前), each (デー
-        タの 1 件ごとに求めるなら True. shape は 1 件分の形)
+        るものの数), names (order と choice の番号が指すものの名前), rows,
+        columns (結果の表の行と列の名前), each (データの 1 件ごとに求めるな
+        ら True. shape は 1 件分の形)
 
     Raises
     ----------
@@ -1729,14 +1733,11 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
             continue
         if repeated := EACH.match(piece):
             piece = piece[repeated.end():]
-        sized = next((
-            (key, found) for key, form in (("order", ORDERED),
-                                           ("choice", CHOSEN))
-            if (found := form.fullmatch(piece))
-        ), None)
-        if sized:
-            key, found = sized
-            unknown[key] = int(next(filter(None, found.groups())))
+        numbered = numbered_piece(name, body, piece)
+        if numbered:
+            key, count, pointed = numbered
+            unknown.update({key: count, **({"names": pointed} if pointed
+                                           else {})})
             continue
         # 付けた名前の中の語 (整数の列 など) は, 種類とは読まない
         before, listed, after = re.fullmatch(
@@ -1754,10 +1755,7 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
         end = end_of(ends.group(1), numbers) if ends else None
         sides = [] if limits or end is not None else named_sides(name, rest)
         if sides and "shape" in unknown:
-            raise LineError(
-                "行や列の名前は、数の代わりに書きます。行と列は「x」でつないで"
-                f"ください。例: 「{name}: 求める {NAMED_EXAMPLE}」。"
-            )
+            raise second_names(name, pieces, piece, len(sides))
         if sides and "each" in unknown:
             # 結果の表は 1 行が 1 件なので, 名前は列にだけ付けられる
             if any(side[0] for side in sides[:-1]):
@@ -1799,6 +1797,146 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     check_ends(name, body, unknown, labels)
 
     return unknown
+
+
+def numbered_kind(text: str) -> Optional[tuple[str, int]]:
+    """
+    順番か選択の書き方から, 種類と数を読む関数
+
+    Parameters
+    ----------
+    text: str
+        例: 順列 8, 3 択, 6 か所の順番
+
+    Returns
+    ----------
+    found: Optional[tuple[str, int]]
+        order か choice と, その数 (どちらでもなければ None)
+    """
+    found = next((
+        (key, int(next(filter(None, sized.groups()))))
+        for key, form in (("order", ORDERED), ("choice", CHOSEN))
+        if (sized := form.fullmatch(text))
+    ), None)
+
+    return found
+
+
+def numbered_piece(
+    name: str, body: str, piece: str
+) -> Optional[tuple[str, int, list[str]]]:
+    """
+    順番か選択の項目から, 種類と数と, 番号が指すものの名前を読む関数
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    body: str
+        「求める」の後 (直した行の例に使う)
+    piece: str
+        項目. 例: 順列 8, 順列 [倉庫, 駅, 港], 3 択 [佐藤, 鈴木, 田中]
+
+    Returns
+    ----------
+    found: Optional[tuple[str, int, list[str]]]
+        order か choice と, その数と, 番号 0 からの名前 (数だけを書いたら空).
+        順番でも選択でもなければ None
+
+    Raises
+    ----------
+    LineError
+        名前として読めないものを並べた場合と, 数と名前の数が違う場合
+    """
+    named = NAMED_LIST.fullmatch(piece)
+    if named is None:
+        sized = numbered_kind(piece)
+        return None if sized is None else (*sized, [])
+    head, listed, tail = map(str.strip, named.groups())
+    count = len(split_outside(listed[1:-1], ","))
+    written = numbered_kind(f"{head} {tail.removeprefix('の')}".strip())
+    found = written or numbered_kind(
+        f"{head} {count}" if head else f"{count} 個{tail}"
+    )
+    if found is None:
+        return None
+    key, size = found
+    word, act, example = (
+        ("順列", "並べる", "[倉庫, 駅, 港]") if key == "order"
+        else ("選択", "選ぶ", "[佐藤, 鈴木, 田中]")
+    )
+    if listed_numbers(listed) is not None:
+        # 数の並びは, 個数か, 選ぶ値そのもののつもりで書いたもの
+        plain = f"{word} {listed[1:-1].strip() if count == 1 else count}"
+        raise LineError(
+            f"数は、[ ] を付けずに「{plain}」と書いてください。"
+            if count == 1 else
+            f"「{listed}」は数なので、名前としては読めません。{act}値が数なら、"
+            f"「候補: {listed[1:-1].strip()}」の行を足し、この行には「{plain}」"
+            f"と書いて、式では 候補[{name}] と書いてください。部屋の番号のように"
+            "数が名前なら、「101 号室」のように、数でない語を足してください。",
+            f"{name}: 求める {body.replace(piece, plain)}" if count == 1 else ""
+        )
+    labels = side_labels(listed, f"{word} {example}")
+    if count < 2:
+        raise LineError(
+            f"「{listed}」には、名前が 1 つしかありません。{act}ものの名前を、番"
+            f"号 0 から順に全て並べてください。例: 「{word} {example}」。入れた表"
+            "にある名前も、表の行の順に並べて書きます。"
+        )
+    if written and size != count:
+        raise LineError(
+            f"数は {size:,} ですが、名前は {count:,} 個あります。番号 0 から順に"
+            f"、{size:,} 個の名前を並べるか、数を消して「{word} {listed}」と書い"
+            "てください。"
+        )
+
+    return key, size, labels
+
+
+def second_names(
+    name: str, pieces: list[str], piece: str, axes: int
+) -> LineError:
+    """
+    求める値の個数を書いた後に, もう 1 つ並べた名前の, 直す所を作る関数
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    pieces: list[str]
+        「求める」の後を「,」で区切ったもの
+    piece: str
+        後に書いた名前の並び. 例: [佐藤, 鈴木, 田中]
+    axes: int
+        並びの数 ([東, 西] x [朝, 夜] なら 2)
+
+    Returns
+    ----------
+    error: LineError
+        直す所の文と, 言い切れるときだけ直した例
+    """
+    message = (
+        "行や列の名前は、数の代わりに書きます。行と列は「x」でつないでください"
+        f"。例: 「{name}: 求める {NAMED_EXAMPLE}」。"
+    )
+    fixed, count = "", len(split_outside(piece[1:-1], ","))
+    sized = next((item for item in pieces if numbered_kind(item)), "")
+    kind, size = numbered_kind(sized) or ("choice", 0)
+    if axes == 1 and size == count:
+        word = "順列" if kind == "order" else "選択"
+        rest = [f"{word} {piece}" if item == sized else item
+                for item in pieces if item != piece]
+        message = "番号が指すものの名前は、数の代わりに並べます。"
+        fixed = f"{name}: 求める {', '.join(rest)}"
+    elif axes == 1 and not sized and len(pieces) == 2 and count > 1:
+        message += (
+            f"{count} つの中から 1 つずつ選ぶなら、「{name}: 求める {pieces[0]}"
+            f", 選択 {piece}」と書きます。"
+        )
+    error = LineError(message, fixed, written_words(sized))
+
+    return error
 
 
 def check_ends(
@@ -1889,29 +2027,50 @@ def named_sides(name: str, text: str) -> list[list[str]]:
         size is None and not named for size, named in zip(sizes, listed)
     ) or (len(pieces) == 1 and listed_numbers(text) is not None):
         return []
-    sides = [
-        [label.strip().strip("'\"「」").strip()
-         for label in split_outside(piece[1:-1], ",")]
-        if named else [""] * size[0]
-        for piece, size, named in zip(pieces, sizes, listed)
-    ]
-    for piece, side, named in zip(pieces, sides, listed):
-        if named and "" in side:
-            raise LineError(
-                f"「{piece}」に、空の名前があります。余分な「,」を消してくださ"
-                "い。" if len(side) > 1 else
-                f"「{piece}」に、名前がありません。例: 「{name}: 求める "
-                f"{NAMED_EXAMPLE}」。"
-            )
-        same = [label for label, count in Counter(side).items()
-                if named and count > 1]
-        if same:
-            raise LineError(
-                f"同じ名前が 2 つ以上あります ({'、'.join(same)})。結果の表で"
-                "見分けられる名前にしてください。"
-            )
+    example = f"{name}: 求める {NAMED_EXAMPLE}"
+    sides = [side_labels(piece, example) if named else [""] * size[0]
+             for piece, size, named in zip(pieces, sizes, listed)]
 
     return sides
+
+
+def side_labels(listed: str, example: str) -> list[str]:
+    """
+    [ ] の中に並べた名前を読む関数
+
+    Parameters
+    ----------
+    listed: str
+        並べた名前. 例: [旋盤, 炉]
+    example: str
+        名前が無いときに見せる書き方
+
+    Returns
+    ----------
+    labels: list[str]
+        名前の並び
+
+    Raises
+    ----------
+    LineError
+        空の名前か, 同じ名前がある場合
+    """
+    labels = [label.strip().strip("'\"「」").strip()
+              for label in split_outside(listed[1:-1], ",")]
+    if "" in labels:
+        raise LineError(
+            f"「{listed}」に、空の名前があります。余分な「,」を消してください。"
+            if len(labels) > 1 else
+            f"「{listed}」に、名前がありません。例: 「{example}」。"
+        )
+    same = [label for label, count in Counter(labels).items() if count > 1]
+    if same:
+        raise LineError(
+            f"同じ名前が 2 つ以上あります ({'、'.join(same)})。結果の表で見分け"
+            "られる名前にしてください。"
+        )
+
+    return labels
 
 
 def labeled_shape(name: str, sides: list[list[str]]) -> dict:
@@ -2037,17 +2196,20 @@ def settled_unknown(unknown: dict) -> dict:
     counted = next((key for key in ("order", "choice") if key in unknown), "")
     if counted and (
         unknown[counted] < 2
-        or not set(unknown) <= {counted, "shape", "rows", "columns", "each"}
+        or not set(unknown) <= {counted, "names", "shape", "rows", "columns",
+                                "each"}
     ):
         word = "順列 12" if counted == "order" else "4 択"
         raise LineError(
-            f"{'順列' if counted == 'order' else '選択'}には、2 以上の数と、"
-            f"いくつ求めるかだけを書けます。例: 「r: 求める {word}, 3 個」。"
+            f"{'順列' if counted == 'order' else '選択'}には、2 以上の数か名前の"
+            "並びと、いくつ求めるかだけを書けます。例: 「r: 求める "
+            f"{word}, 3 個」。"
         )
     # 順列の結果の表は, 1 行が 1 つの並べ替えになる
     if "order" in unknown and "columns" in unknown:
-        raise LineError("順列で名前を付けられるのは、いくつ求めるかの所だけで"
-                        "す。例: 「r: 求める 順列 5, [車 1, 車 2]」。")
+        raise LineError("順列で名前を付けられるのは、並べるものと、いくつ求める"
+                        "かの所だけです。例: 「r: 求める 順列 [倉庫, 駅, 港], ["
+                        "車 1, 車 2]」。")
     if "log" in unknown and not (
         limited and min(flat_numbers(unknown["low"])) > 0
     ):
