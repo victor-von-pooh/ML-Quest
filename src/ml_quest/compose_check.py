@@ -359,6 +359,13 @@ def check_reading(
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)
         reading.unfit += follow_misfits(today) or misfits(today)
+
+    # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
+    # で, そのとおりに書くと別の間違いになることがある
+    unfit = {(fault.field, fault.line) for fault in reading.unfit}
+    reading.notes = [] if reading.faults else [
+        note for note in reading.notes if (note.field, note.line) not in unfit
+    ]
     if not reading.faults:
         note_moving(reading)
     name_kinds(checker)

@@ -157,6 +157,24 @@ def test_skipped_places_are_noted() -> None:
     assert read_compose(rows.format(5), terms).notes == []
 
 
+@pytest.mark.parametrize(("rows", "term"), [
+    ("", "sum(費用[担当, arange(3)])"),
+    ("\n払う = 費用[担当, arange(3)]", "sum(払う)"),
+])
+def test_wrong_formula_is_not_noted(rows: str, term: str) -> None:
+    """
+    行と列を逆に書いた式には, 直す所だけを伝える. 選ばれない所の確認も出すと,
+    そのとおりに 3 択と書いて別の間違いになる
+    """
+    names = f"費用: [[3, 1], [2, 4], [5, 6]]\n担当: 求める 3, 2 択{rows}"
+    wrong = read_compose(names, f"費用の合計: {term}", f"払う額: {term}")
+    assert "番号 arange(3) は 0 から 2 まで" in wrong.faults[0].message
+    assert wrong.notes == []
+    swapped = read_compose(*(text.replace("担当, arange(3)", "arange(3), 担当")
+                             for text in (names, f"費用の合計: {term}")))
+    assert (swapped.faults, swapped.notes) == ([], [])
+
+
 @pytest.mark.parametrize(("formula", "words"), [
     ("sum((横 - roll(横, 1))^2)", "「roll(横, 1, dim=0)」と書いてください。"),
     ("sum(diff(横)^2)", "「diff(横, dim=0)」と書いてください。"),
