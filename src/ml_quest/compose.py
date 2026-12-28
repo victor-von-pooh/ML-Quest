@@ -90,6 +90,7 @@ def compose_config(reading: Reading) -> dict:
            for part in ("terms", "measures")},
         "uses": {name: {key: list(map(config_formula, value))
                         if key == "beside" else config_formula(value)
+                        if key == "formula" else value
                         for key, value in item.items()}
                  for name, item in reading.uses.items()},
         "best": reading.best

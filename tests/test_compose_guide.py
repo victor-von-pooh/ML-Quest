@@ -15,13 +15,17 @@ from ml_quest import (
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
-    MEASURE_SAMPLES, NAME_SAMPLES, SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES,
+    MEASURE_SAMPLES, NAME_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES,
+    SCAN_USE_SAMPLES, SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES,
     SEARCH_USE_SAMPLES, TERM_SAMPLES, USE_SAMPLES
 )
 from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 
 # 式の 4 つの欄の問い
 KEYS = [f"{PART}.compose.{name}" for name in FIELDS]
+
+# スキャンした点の見本が使う, 入れた表の列
+SCANNED = ("横", "奥", "高さ", "nx")
 
 
 def items_of(problem: dict) -> dict[str, dict]:
@@ -45,31 +49,36 @@ def items_of(problem: dict) -> dict[str, dict]:
 
 def test_samples_can_be_copied() -> None:
     """
-    4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 終わりに
-    並ぶ, 試しながら探す課題の見本は, それだけで別の 1 つの課題として読める
+    4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
+    試しながら探す課題の見本と, スキャンした点から表面を学ぶ課題の見本は, それぞ
+    れだけで別の 1 つの課題として読める
     """
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
                 SEARCH_USE_SAMPLES)
+    scanned = (SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, [], SCAN_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
-    first = [rows[:len(rows) - len(more)]
-             for rows, more in zip(samples, searched)]
-    for each in (first, searched):
+    first = [rows[:len(rows) - len(more) - len(last)]
+             for rows, more, last in zip(samples, searched, scanned)]
+    for each in (first, searched, scanned):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)
             for field, rows in zip(FIELDS, each)
-        })
+        }, data={name: [1] for name in SCANNED} if each is scanned else None)
         assert [fault.sentence for fault in reading.faults] == []
-        assert reading.terms and reading.unknowns
-    assert [rows + list(more) for rows, more in zip(first, searched)] == (
-        list(samples)
-    )
+        assert reading.terms and (
+            reading.notes == [] if each is scanned else reading.unknowns
+        )
+    assert [rows + more + last for rows, more, last in zip(
+        first, map(list, searched), map(list, scanned)
+    )] == list(samples)
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
-    # 並んだ係数, 求める値の範囲, 上下する回数, 順番, 選択, 0 か 1 か, 整数)
+    # 並んだ係数, 求める値の範囲, 上下する回数, 順番, 選択, 0 か 1 か, 整数, 立
+    # 体)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
                  "p: 求める 3, 50..600", "20 回上下", "順列 4", "2 択", "0/1",
-                 "整数, 0..10"):
+                 "整数, 0..10", "f(x, y, z) <= 0"):
         assert part in written
     for rows in samples:
         assert all(row["means"].endswith("。") for row in rows)
