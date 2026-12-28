@@ -26,6 +26,7 @@ from ml_quest.compose_names import (
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, split_rows, titled
 )
+from ml_quest.compose_search import check_searched
 from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
     passed_places, passed_trees, size_mismatch
@@ -35,11 +36,6 @@ from ml_quest.formula_syntax import (
     FormulaError, clean_text, formula_error, formula_names, near_names,
     parse_formula, relation_of
 )
-
-# 学習のコードがまだ探せない, 求める値の種類 (config の項目から, 画面の言葉)
-UNSEARCHED: dict[str, str] = {
-    "order": "順列", "integer": "整数", "binary": "0/1", "choice": "選択"
-}
 
 # データの名前から, 件ごとに形が違うことの言い方と, そろえるデータの分析の手順
 # (手順の名前の定義元は ML-EDA)
@@ -344,6 +340,7 @@ def check_reading(
     check_values(checker)
     check_models(checker)
     check_formulas(checker)
+    check_searched(reading)
     if not reading.faults:
         check_learned(reading)
     if not reading.faults:
@@ -528,7 +525,7 @@ def check_constants(checker: Checker) -> None:
 
 def check_values(checker: Checker) -> None:
     """
-    途中の量と繰り返しの式と, 求める値の種類を確かめる関数
+    途中の量と繰り返しの式を確かめる関数
 
     Parameters
     ----------
@@ -540,13 +537,6 @@ def check_values(checker: Checker) -> None:
     None
     """
     reading = checker.reading
-    for name, item in reading.unknowns.items():
-        word = next((label for key, label in UNSEARCHED.items()
-                     if key in item), None)
-        if word:
-            # 行の語から決まる案内 (name_kinds) に替わる
-            add_fault(reading, "names", name,
-                      f"{word}を求める課題は、まだ式で書けません。")
 
     # 途中の量は, 繰り返しの中で使うことがあるので step も使える
     written = {

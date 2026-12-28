@@ -14,7 +14,8 @@ from ml_quest import (
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_samples import (
-    MEASURE_SAMPLES, NAME_SAMPLES, TERM_SAMPLES
+    MEASURE_SAMPLES, NAME_SAMPLES, SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES,
+    TERM_SAMPLES
 )
 from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 
@@ -43,19 +44,29 @@ def items_of(problem: dict) -> dict[str, dict]:
 
 def test_samples_can_be_copied() -> None:
     """
-    3 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める
+    3 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 終わりに
+    並ぶ, 試しながら探す課題の見本は, それだけで別の 1 つの課題として読める
     """
+    searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [])
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES)
-    reading = read_compose(*(
-        "\n".join(row["write"] for row in rows) for rows in samples
-    ))
-    assert [fault.sentence for fault in reading.faults] == []
+    first = [rows[:len(rows) - len(more)]
+             for rows, more in zip(samples, searched)]
+    for each in (first, searched):
+        reading = read_compose(*(
+            "\n".join(row["write"] for row in rows) for rows in each
+        ))
+        assert [fault.sentence for fault in reading.faults] == []
+        assert reading.terms and reading.unknowns
+    assert [rows + list(more) for rows, more in zip(first, searched)] == (
+        list(samples)
+    )
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
-    # 並んだ係数, 求める値の範囲, 上下する回数)
+    # 並んだ係数, 求める値の範囲, 上下する回数, 順番, 選択, 0 か 1 か, 整数)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
-                 "p: 求める 3, 50..600", "20 回上下"):
+                 "p: 求める 3, 50..600", "20 回上下", "順列 4", "2 択", "0/1",
+                 "整数, 0..10"):
         assert part in written
     for rows in samples:
         assert all(row["means"].endswith("。") for row in rows)

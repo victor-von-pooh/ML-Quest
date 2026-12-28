@@ -23,7 +23,7 @@ from ml_quest.check import (
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_role import (
     data_columns, is_composed, loading_options, read_composed,
-    takes_all_rows, used_data, written_columns
+    row_count_message, takes_all_rows, used_data, written_columns
 )
 from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
@@ -2633,7 +2633,11 @@ def data_findings(
             f"データが {rows} 件なので、学習用と検証用に分けられず、学習でき"
             "ません。2 件以上のデータを入れてください"
         ))
-    elif rows < FEW_ROWS:
+    elif rows < FEW_ROWS and not (
+        # 全ての行で 1 つの答えを決める課題では, 少なくても足りている
+        is_composed(problem)
+        and takes_all_rows(problem, read_composed(problem))
+    ):
         found.append(finding(
             "warning", "data.source",
             f"データが {rows} {unit}と少なく、機械学習で学べることは限られ"
@@ -2670,6 +2674,11 @@ def data_findings(
             "直してください。言語モデルに文として学ばせる列なら、「qa: 文 問いの"
             "列 に続けて 答えの列」のような行を足して使います。"
         ))
+
+    # 求める順番や選択の数と, データの件数
+    counted = row_count_message(problem, rows) if is_composed(problem) else ""
+    if counted:
+        found.append(finding("warning", f"{PART}.compose.names", counted))
 
     # 目的の列と当たりのクラス (全ての値で, 数は数として比べる)
     target = active_value(problem, f"{PART}.target.column")

@@ -72,8 +72,8 @@ class Shapes:
             reading.models, {**settled, **reading.values}, reading.loops
         )
 
-        # 求めた大きさと, 求めている途中の名前を保存. 外側の繰り返しの状態
-        # (held) は, その 1 回分の値に決まっている
+        # 求めた大きさと, 求めている途中の名前を保存. 外側の繰り返しの状態と,
+        # 件数を数えたデータの大きさ (held) は, 先に決まっている
         self.held = dict(held or {})
         self.found: dict[str, Sizes] = dict(self.held)
         self.busy: set[str] = set()
@@ -132,7 +132,10 @@ class Shapes:
             # 文の長さは, 1 回に渡す組ごとに変わる
             sizes = [ROWS, None]
         elif name in reading.unknowns:
-            sizes = list(reading.unknowns[name].get("shape") or [])
+            # 順番は, 並べる数が最後の軸になる
+            item = reading.unknowns[name]
+            sizes = [*(item.get("shape") or []),
+                     *([item["order"]] if "order" in item else [])]
         elif name in self.book.rows:
             sizes = self.tree(self.book.rows[name])
         elif name in reading.constants:
@@ -581,6 +584,18 @@ class Shapes:
         sizes = self.tree(node.value)
         if sizes is None or len(parts) > len(sizes):
             return None
+        if len(parts) > 1 and not any(
+            isinstance(part, ast.Slice) for part in parts
+        ):
+            # 全ての軸を番号で選ぶ費用[人, 仕事] は, 番号どうしをそろえた大き
+            # さになる (1 つの番号は, どの大きさにもそろう)
+            picked = spread(*(
+                [] if self.count(part, signed=True) is not None
+                else self.tree(part) for part in parts
+            ))
+            sizes = None if picked is None else [*picked, *sizes[len(parts):]]
+
+            return sizes
         kept: list = []
         for size, part in zip(sizes, parts):
             if isinstance(part, ast.Slice):
