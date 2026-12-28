@@ -5,8 +5,9 @@
 # の見本に分けて後に並べ, この見本だけで別の 1 つの課題として読めるようにする.
 # SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本,
 # LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本, LAW_ は, 測った値
-# の表 (x, z, y の列) に合う式を形から探す見本. 同じように, それぞれだけで 1 つの
-# 課題として読める
+# の表 (x, z, y の列) に合う式を形から探す見本, GROW_ は, 近くのマスだけを見る規
+# 則を繰り返して, 格子の絵を育てる見本. 同じように, それぞれだけで 1 つの課題とし
+# て読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -123,6 +124,36 @@ LAW_USE_SAMPLES = [
     {"write": "式の値 (y と並べる): f(x, z)",
      "means": "見つけた式で計算した値を、測った y の横に並べた表。"}
 ]
+GROW_NAME_SAMPLES = [
+    {"write": "横の位置 = reshape(arange(24) - 12, 1, 24)",
+     "means": "格子の真ん中から測った、マスごとの横の位置。"},
+    {"write": "目標 = where(abs(sqrt(横の位置^2 + reshape(横の位置, 24, 1)^2) - "
+              "5) < 1, 1, 0)",
+     "means": "育てたい絵。縦 24、横 24 の格子に描いた輪です。絵や場のデータを"
+              "入れたら、この行の代わりに、その名前を使います。"},
+    {"write": "種 = reshape(one_hot(300, 576), 1, 1, 24, 24) * ones(1, 8, 1, 1"
+              ")",
+     "means": "始めの格子。真ん中の 1 マスだけが 1 で、ほかは 0 です。1 マスに "
+              "8 個の数を持たせます。"},
+    {"write": "R: モデル 8 x 24 x 24 -> 8 x 24 x 24, 1 マス先まで, 端がつなが"
+              "る",
+     "means": "どのマスも同じ規則で、縦、横、斜めの隣までの値から、次に足す値を"
+              "決めるモデル。セルオートマトンや、熱や波が隣へ伝わる課題に使いま"
+              "す。立体の格子は 1 x 12 x 12 x 12 のように書きます。「端がつなが"
+              "る」と書くと、右の端の隣が左の端になります。端の影響が無いので、"
+              "この規則は、もっと大きい格子でも同じ輪を育てます。"},
+    {"write": "s: 10 回, 始め 種, 次 s + R(s)",
+     "means": "規則を 10 回繰り返して育てた格子。1 回ごとに、1 マス先まで伝わり"
+              "ます。"}
+]
+GROW_TERM_SAMPLES = [
+    {"write": "絵: mse(s[-1, 0, 0], 目標)",
+     "means": "10 回育てた後の格子の、1 つ目の数を、育てたい絵に近づけます。"}
+]
+GROW_USE_SAMPLES = [
+    {"write": "育つ様子: s[:, 0, 0]",
+     "means": "1 回ごとの格子。左から順に並べた絵になります。"}
+]
 NAME_SAMPLES = [
     {"write": "x, t: 0..1",
      "means": "座標。0 から 1 の範囲から点を取って、式を確かめます。"},
@@ -159,7 +190,8 @@ NAME_SAMPLES = [
     *SEARCH_NAME_SAMPLES,
     *SCAN_NAME_SAMPLES,
     *LATENT_NAME_SAMPLES,
-    *LAW_NAME_SAMPLES
+    *LAW_NAME_SAMPLES,
+    *GROW_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -186,7 +218,8 @@ TERM_SAMPLES = [
     *SEARCH_TERM_SAMPLES,
     *SCAN_TERM_SAMPLES,
     *LATENT_TERM_SAMPLES,
-    *LAW_TERM_SAMPLES
+    *LAW_TERM_SAMPLES,
+    *GROW_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -210,5 +243,6 @@ USE_SAMPLES = [
     *SEARCH_USE_SAMPLES,
     *SCAN_USE_SAMPLES,
     *LATENT_USE_SAMPLES,
-    *LAW_USE_SAMPLES
+    *LAW_USE_SAMPLES,
+    *GROW_USE_SAMPLES
 ]

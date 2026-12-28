@@ -64,7 +64,8 @@ DATA_LIBRARY = "eda"
 MODEL_LIBRARY = "modelcontrol"
 LATENT_LIBRARY = "diffusers"
 
-# 端がつながるモデルの, 形の軸の数から決める種類 (ほかは grid)
+# 端がつながるモデルと, 近くのマスだけを見るモデルの, 形の軸の数から決める種類
+# (ほかは grid)
 PERIODIC_KINDS = {2: "wave", 3: "image"}
 
 # データの分析の段階がデータセットを書き出す場所 (プロジェクトのディレクトリ
@@ -746,13 +747,14 @@ $fill    spec = default_spec(row["inputs"], row["outputs"], **settings)
     return spec
 ''')
 
-# 端がつながるモデルで, データの形から種類を決める行 (FILL_LINES の, 形を
-# 埋めた後に足す)
+# 端がつながるモデルと, 近くのマスだけを見るモデルで, データの形から種類を決め
+# る行 (FILL_LINES の, 形を埋めた後に足す)
 SHAPE_LINE = ('            port.setdefault("shape", list(values.shape[1:]))'
               '\n')
 PERIODIC_LINES = '''            axes = len(port["shape"])
             if axes > 1 and any(
-                "periodic" in taken for taken in row["inputs"].values()
+                {"periodic", "near"} & set(taken)
+                for taken in row["inputs"].values()
             ):
                 kind = {2: "wave", 3: "image"}.get(axes, "grid")
                 port.setdefault("kind", kind)
@@ -1200,8 +1202,10 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         row.update({key: network[key] for key in
                     ("width", "depth", "weights")
                     if key in network})
-        if network.get("periodic"):
-            mark_periodic(row)
+        marks = {key: network[key] for key in ("periodic", "near")
+                 if key in network}
+        if marks:
+            mark_grids(row, marks)
         rows[name] = row
 
     # 特徴から形を決めるモデルは, その式が使うモデルの後に組み立てる
@@ -1217,14 +1221,17 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
     return rows
 
 
-def mark_periodic(row: dict) -> None:
+def mark_grids(row: dict, marks: dict[str, Any]) -> None:
     """
-    端がつながるモデルの形に, periodic と種類を書き足す関数
+    端がつながるモデルと, 近くのマスだけを見るモデルの形に, その印と種類を書き足
+    す関数
 
     Parameters
     ----------
     row: dict
         モデル 1 つの config の形 (足す先)
+    marks: dict[str, Any]
+        受け取るものに書く印 (端がつながるなら periodic, 見る広さは near)
 
     Returns
     ----------
@@ -1233,7 +1240,7 @@ def mark_periodic(row: dict) -> None:
     for part in ("inputs", "outputs"):
         for port in row[part].values():
             if part == "inputs":
-                port["periodic"] = True
+                port.update(marks)
 
             # データの形にする所の種類は, 学習のコードが形を見て埋める
             axes = len(port.get("shape") or ())
@@ -1419,7 +1426,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     if own:
         parts += [fed_part(bool(names))] if fed else []
         fill = FILL_LINES
-        if any("periodic" in port for row in own
+        if any({"periodic", "near"} & set(port) for row in own
                for port in row.get("inputs", {}).values()):
             fill = fill.replace(SHAPE_LINE, SHAPE_LINE + PERIODIC_LINES)
         if graph:

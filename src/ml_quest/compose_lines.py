@@ -70,7 +70,8 @@ PERIODIC = "端がつながる"
 
 # モデルの細かい決まりの書き方 (出すものの名前と見分ける)
 OPTION = re.compile(
-    rf"(?:(?:幅|深さ)\s*\d+|複素数|固定|端がつながる|重み\s+\S+|{NAME}\s*を.*追う)$"
+    rf"(?:(?:幅|深さ)\s*\d+|複素数|固定|端がつながる|\d+\s*マス先まで"
+    rf"|重み\s+\S+|{NAME}\s*を.*追う)$"
 )
 
 # 層の数と幅の, ほかの言い方
@@ -84,6 +85,19 @@ OTHER_OPTIONS = {
 PERIODIC_WORDS = re.compile(
     r"(?!.*(?:ない|なし|と同じ))(?:周期|トーラス|巡回|torus|periodic|circular"
     r"|(?:両?端|格子)[^\d,]*(?:つな|繋|継))[^\d,]*", re.IGNORECASE
+)
+
+# 近くのマスだけを見るモデルの決まり「1 マス先まで」の, ほかの言い方. 数の無い
+# ものと, 囲むマスの数で書いたもの (8 近傍) は 1 マスとみなす. 畳み込みの幅で書い
+# たものは, 中央から端までの数に直す
+NEAR_WORDS = re.compile(
+    r"(?:半径|radius|near)\s*[=:は]?\s*(?P<near>\d+)(?:\s*マス)?"
+    r"|(?P<far>\d+)\s*(?:マス|セル|格子点?|点|cells?)\s*(?:先|隣|だけ|まで)+"
+    r"(?:を?見る)?"
+    r"|(?:カーネル|フィルタ|kernel)(?:の?(?:幅|サイズ)|[ _]?size)?\s*[=:は]?\s*"
+    r"(?P<wide>\d+)"
+    r"|(?:4|6|8|26)\s*近傍|(?:(?:隣|近く|近傍|周り|周囲)(?:の?(?:マス|セル|点))?"
+    r"|局所(?:的)?)(?:だけ|まで|のみ)*(?:を?見る)?|local", re.IGNORECASE
 )
 
 # モデルの行の初めに書かれやすい, 「モデル」と同じ意味の語
@@ -2342,7 +2356,8 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
     network: dict
         inputs と outputs (名前から shape と kind の辞書. 受け取るものを
         書かなければ inputs は空で, 式から決める), width, depth, complex,
-        weights, copies (同じ形にする相手のモデル. ほかの決まりより優先する)
+        periodic, near, weights, copies (同じ形にする相手のモデル. ほかの決ま
+        りより優先する)
 
     Raises
     ----------
@@ -2372,6 +2387,8 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
                 f"「{piece}」を読めません。" + (
                     "格子の端が反対の端につながるモデルには「端がつながる」と書"
                     "きます。" if usual == PERIODIC else
+                    "近くのマスだけを見るモデルには、見る広さを「1 マス先まで」"
+                    "のように書きます。" if usual.endswith("マス先まで") else
                     "層の数は「深さ」、途中の層の大きさは「幅」で書きます。"
                 ),
                 f"{name}: モデル {left} -> {right.replace(piece, usual)}",
@@ -2427,18 +2444,19 @@ def arrowed(given: str) -> str:
 
 def plain_option(text: str) -> str:
     """
-    層の数, 幅, 端のつながりを, ほかの言い方からこの画面の書き方に直す関数
+    層の数, 幅, 端のつながり, 見る広さを, ほかの言い方からこの画面の書き方に直
+    す関数
 
     Parameters
     ----------
     text: str
-        「->」の後の項目. 例: 層 3, width 64, 周期境界
+        「->」の後の項目. 例: 層 3, width 64, 周期境界, 半径 1
 
     Returns
     ----------
     option: str
-        直した項目. 例: 深さ 3, 幅 64, 端がつながる (この画面の書き方と, ほか
-        の項目なら空)
+        直した項目. 例: 深さ 3, 幅 64, 端がつながる, 1 マス先まで (この画面の
+        書き方と, ほかの項目なら空)
     """
     option = PERIODIC if text != PERIODIC and (
         PERIODIC_WORDS.fullmatch(text)
@@ -2447,6 +2465,10 @@ def plain_option(text: str) -> str:
         found = re.fullmatch(rf"(?:{others})\s*[=:は]?\s*(\d+)", text)
         if found:
             option = f"{word} {found.group(1)}"
+    near = None if OPTION.match(text) else NEAR_WORDS.fullmatch(text)
+    if near:
+        count = int(near["near"] or near["far"] or int(near["wide"] or 3) // 2)
+        option = f"{max(count, 1)} マス先まで"
 
     return option
 
@@ -2665,6 +2687,7 @@ def read_option(text: str, model: dict, network: dict) -> None:
         rf"({NAME})\s*を\s*(?:([\d.eE+-]+)\s*(?:で|ずつ)\s*)?追う", text
     )
     rate = number_of(followed.group(2) or "0.01") if followed else None
+    viewed = re.fullmatch(r"(\d+)\s*マス先まで", text)
     if sized and int(sized.group(2)):
         network["width" if sized.group(1) == "幅" else "depth"] = int(
             sized.group(2)
@@ -2675,6 +2698,8 @@ def read_option(text: str, model: dict, network: dict) -> None:
         model["frozen"] = True
     elif text == "端がつながる":
         network["periodic"] = True
+    elif viewed and int(viewed.group(1)):
+        network["near"] = int(viewed.group(1))
     elif re.match(r"重み\s", text):
         network["weights"] = text[2:].strip()
     elif followed and rate is not None and 0 < rate <= 1:
@@ -2683,7 +2708,8 @@ def read_option(text: str, model: dict, network: dict) -> None:
         raise LineError(
             f"「{text}」を読めません。出すものの大きさ (1、3 x 64 x 64) の後"
             "に書けるのは、幅 128、深さ 4、複素数、固定、端がつながる、"
-            "重み weights.pth、online を 0.01 で追う、です。例: 「f: モデル x, t -> 1, 幅 128」。"
+            "1 マス先まで、重み weights.pth、online を 0.01 で追う、です。例: "
+            "「f: モデル x, t -> 1, 幅 128」。"
         )
 
 

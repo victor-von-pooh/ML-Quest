@@ -15,6 +15,7 @@ from ml_quest import (
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
+    GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, GROW_USE_SAMPLES,
     LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, LATENT_USE_SAMPLES,
     LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, LAW_USE_SAMPLES, MEASURE_SAMPLES,
     NAME_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES,
@@ -53,8 +54,8 @@ def test_samples_can_be_copied() -> None:
     """
     4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
     試しながら探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生
-    成を学ぶ課題, 式を形から探す課題の見本は, それぞれだけで別の 1 つの課題とし
-    て読める
+    成を学ぶ課題, 式を形から探す課題, 格子を育てる課題の見本は, それぞれだけで別
+    の 1 つの課題として読める
     """
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
                 SEARCH_USE_SAMPLES)
@@ -62,15 +63,16 @@ def test_samples_can_be_copied() -> None:
     latent = (LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, [],
               LATENT_USE_SAMPLES)
     sought = (LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, [], LAW_USE_SAMPLES)
+    grown = (GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, [], GROW_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
-    others = (searched, scanned, latent, sought)
+    others = (searched, scanned, latent, sought, grown)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
         (first, None), (searched, None),
         (scanned, {name: [1] for name in SCANNED}),
         (latent, {"image": [3, 64, 64]}),
-        (sought, {name: [1] for name in ("x", "z", "y")})
+        (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None)
     ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)
@@ -85,12 +87,12 @@ def test_samples_can_be_copied() -> None:
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
     # 並んだ係数, 求める値の範囲, 1 つずつ違う範囲, 上下する回数, 順番,
-    # 選択, 0 か 1 か, 整数, 立体)
+    # 選択, 0 か 1 か, 整数, 立体, 近くだけを見る規則)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
                  "p: 求める 3, 50..600", "0..最大", "20 回上下",
                  "順列 [倉庫, ", "選択 [佐藤, ", "0/1", "整数, 0..10",
-                 "f(x, y, z) <= 0"):
+                 "f(x, y, z) <= 0", "1 マス先まで"):
         assert part in written
     assert "f(x, z) = y" in written
     for rows in samples:

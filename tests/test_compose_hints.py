@@ -535,6 +535,25 @@ def test_misfits_in_loops_are_told(rows: str, line: int, words: str) -> None:
 
 
 @pytest.mark.parametrize("row", [
+    # 画像を育てる規則と, 立体の広がり方の規則 (途中の量を通しても)
+    "a: 求める 1 x 2 x 8 x 8\nA: 求める 4 x 2 x 3 x 3\nB: 求める 2 x 4 x 1 x 1\n"
+    "s: 3 回, 始め a, 次 s + conv(relu(conv(s, A)), B)",
+    "a: 求める 2 x 6 x 6 x 6\nA: 求める 3 x 3 x 3\n足す = conv(s, A)\n"
+    "s: 3 回, 始め a, 次 s + 足す"
+])
+def test_edges_in_loops_are_told(row: str) -> None:
+    """
+    繰り返しの中の畳み込みで pad を書き忘れて, 端で小さくなった式には, そのまま
+    写せる直し方を伝える. そのとおりに直すと, 直す所が残らない
+    """
+    fault, = read_compose(row, "a: sum(s[-1]^2)").faults
+    assert "conv(s, A) を「conv(s, A, pad=1)」と書くと" in fault.message
+
+    fixed = row.replace("conv(s, A)", "conv(s, A, pad=1)")
+    assert read_compose(fixed, "a: sum(s[-1]^2)").faults == []
+
+
+@pytest.mark.parametrize("row", [
     "s: 9 回, 始め 始, 次 s + cat(s[:, 1:2], -s @ reshape(k, 2, 1), dim=1)",
     # 進めるたびに長くなる値と, 1 つの数から広がる値
     "s: 9 回, 始め zeros(1), 次 cat(s, k)", "s: 9 回, 始め 0, 次 s + k",
