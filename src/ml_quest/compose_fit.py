@@ -386,6 +386,7 @@ def spread_message(
                     columns_hint([(left, first), (right, second)])
                     if first[0] == second[0] == ROWS else
                     one_column_hint([(left, first), (right, second)]) or
+                    row_pair_hint(shapes, [(left, first), (right, second)]) or
                     "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のよう"
                     "な 1 行の表にしてください。"
                 )
@@ -543,6 +544,49 @@ def one_column_hint(pair: list[tuple[ast.expr, list]]) -> str:
     (_, few), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
     hint = (f"{first_column(wide)} と書くと、軸の数がそろいます。"
             if len(few) == 1 and sizes == [*few, 1] else "")
+
+    return hint
+
+
+def row_pair_hint(
+    shapes: Shapes, pair: list[tuple[ast.expr, list]]
+) -> str:
+    """
+    データの 1 列と, 求める値の並びの, 計算のしかたの選び方を返す関数
+
+    荷物の表の価値と, 荷物ごとに積むかどうかのように, 行と 1 つずつ対応すること
+    が多い. 並びを 1 行の表に直すことだけを勧めると, 全ての行と全ての求める値を
+    掛け合わせた別の計算が, 止まらずに進んでしまう
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    pair: list[tuple[ast.expr, list]]
+        2 つの値と, その大きさ
+
+    Returns
+    ----------
+    hint: str
+        選び方の文 (件数 x 1 の値と, 求める値の並びの組でなければ空)
+    """
+    (few, count), (column, sizes) = sorted(pair, key=lambda item: len(item[1]))
+    unknowns = shapes.reading.unknowns
+    found = [name for name in unknowns if any(
+        name in shapes.book.reach(used) for used in formula_names(few)
+    )]
+    if len(count) != 1 or sizes != [ROWS, 1] or not found:
+        return ""
+
+    # 順列は, 形を 1 行の表に変えて書けない
+    wide = [name for name in found if unknowns[name].get("shape") == count
+            and "order" not in unknowns[name]]
+    hint = (
+        f"1 件ごとに 1 つずつ計算するなら、{first_column(column)} と書きます。"
+    ) + (
+        f"どの件でも {wide[0]} の全てと計算するなら、{wide[0]} の形を "
+        f"1 x {count[0]} と書きます。" if wide else ""
+    )
 
     return hint
 

@@ -221,6 +221,36 @@ def test_order_is_compared_with_rows(
         assert len(messages) == 1 and words in messages[0]
 
 
+@pytest.mark.parametrize(("names", "term", "words", "fixed"), [
+    ("積む: 求める 4, 0/1", "-sum(価値 * 積む)", (
+        "1 件ごとに 1 つずつ計算するなら、価値[:, 0] と書きます。どの件でも 積"
+        "む の全てと計算するなら、積む の形を 1 x 4 と書きます。"
+    ), "-sum(価値[:, 0] * 積む)"),
+    # 途中の量を通して使う値
+    ("積む: 求める 4, 0/1\n残す = 1 - 積む", "sum(価値 * 残す)",
+     "積む の形を 1 x 4 と書きます。", "sum(価値[:, 0] * 残す)"),
+    # 形を 1 行の表に変えて書けない順列では, 1 件ごとの書き方だけを伝える
+    ("順位: 求める 順列 4", "sum(価値 * 順位)",
+     "価値[:, 0] と書きます。", "sum(価値[:, 0] * 順位)"),
+    # 求める値を使わない並びは, 1 件ごとに対応する値とは限らない
+    ("k: 求める\n刻み = linspace(0, 1, 5)", "k * sum(価値 * 刻み)",
+     "並びを [[0, 1, 2]] のような 1 行の表にしてください。", None)
+])
+def test_column_and_answer_are_paired_by_row(
+    names: str, term: str, words: str, fixed: Optional[str]
+) -> None:
+    """
+    表の列と求める値の並びを掛けると, 1 件ごとに計算する書き方を先に伝え, そのと
+    おりに直した式には直す所が残らない
+    """
+    data = {"価値": [1]}
+    faults = read_compose(names, f"合計: {term}", None, data).faults
+    assert len(faults) == 1 and faults[0].sentence.endswith(words)
+    if fixed is not None:
+        assert "[[0, 1, 2]]" not in faults[0].sentence
+        assert read_compose(names, f"合計: {fixed}", None, data).faults == []
+
+
 @pytest.mark.parametrize("name", SEARCHED)
 def test_project_tells_how_to_search(name: str, tmp_path: Path) -> None:
     """
