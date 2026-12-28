@@ -261,6 +261,10 @@ CHOSEN = re.compile(
 )
 EITHER = re.compile(r"0\s*(?:/|か)\s*1(?![\d.])|するか(?:どうか|しないか)")
 
+# データの 1 件ごとに求める値の書き方 (後に 1 件分の形が続く)
+EACH = re.compile(r"(?:データの\s*)?(?:1\s*)?(?:件|行|枚)ごとに?"
+                  r"(?![^\s\d\[x×*])\s*(?:[x×*]\s*)?")
+
 # 整数で求められる値の大きさの上限 (ML-Found と同じ. 式の中で 1 の違いを表せる
 # 大きさ)
 MAX_WHOLE = 2 ** 24
@@ -275,7 +279,10 @@ SEARCH_WAYS = (
      "れぞれが、0 から 2 のどれか)。"),
     (r"するか|[Bb]inary|[Bb]ool",
      "するかしないかは、「z: 求める 20, 0/1」のように書きます。"),
-    (r"[Ii]nt(?:eger)?\b", "整数は、「n: 求める 5, 整数, 0..10」のように書きます。")
+    (r"[Ii]nt(?:eger)?\b", "整数は、「n: 求める 5, 整数, 0..10」のように書きます。"),
+    (r"ごと|毎|\b[Ee]ach\b",
+     "データの 1 件ごとに求める値は、「z: 求める 件ごと 16」のように、「件ごと」"
+     "の後に 1 件分の形を書きます (1 件に 1 つなら「z: 求める 件ごと」)。")
 )
 
 # 求める値の種類の語と, ML-Found の項目の名前
@@ -288,7 +295,8 @@ NAMED_EXAMPLE = "[東, 西, 南] x [朝, 夜]"
 # どの書き方にも当たらない行に並べる, 書き方の一覧
 FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
-    "-3..3」、求める順番「順: 求める 順列 8」、モデル「u: モデル x, t -> 1」、"
+    "-3..3」、データの 1 件ごとに求める値「z: 求める 件ごと 16」、求める順番「"
+    "順: 求める 順列 8」、モデル「u: モデル x, t -> 1」、"
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
     "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
     f"essages」、既製のモデル「{READY_EXAMPLE}」「{IMAGE_EXAMPLE}」「"
@@ -1347,7 +1355,8 @@ def unknown_of(name: str, body: str) -> dict:
     unknown: dict
         shape (個数を書かなければ [] で, 1 つの数) と, low, high, start,
         complex, log, integer, binary, order (並べるものの数), choice (選べ
-        るものの数), rows, columns (結果の表の行と列の名前)
+        るものの数), rows, columns (結果の表の行と列の名前), each (デー
+        タの 1 件ごとに求めるなら True. shape は 1 件分の形)
 
     Raises
     ----------
@@ -1361,6 +1370,9 @@ def unknown_of(name: str, body: str) -> dict:
         if first:
             unknown["start"] = number_or_formula(first.group(1))
             continue
+        if repeated := EACH.match(piece):
+            unknown["each"] = True
+            piece = piece[repeated.end():]
         sized = next((
             (key, found) for key, form in (("order", ORDERED),
                                            ("choice", CHOSEN))
@@ -1389,7 +1401,17 @@ def unknown_of(name: str, body: str) -> dict:
                 "行や列の名前は、数の代わりに書きます。行と列は「x」でつないで"
                 f"ください。例: 「{name}: 求める {NAMED_EXAMPLE}」。"
             )
-        if sides:
+        if sides and "each" in unknown:
+            # 結果の表は 1 行が 1 件なので, 名前は列にだけ付けられる
+            if any(side[0] for side in sides[:-1]):
+                raise LineError(
+                    "「件ごと」の値で名前を付けられるのは、結果の表の列になる最"
+                    f"後の並びだけです。例: 「{name}: 求める 件ごと x [横, 縦]"
+                    "」。"
+                )
+            unknown.update(shape=[len(side) for side in sides],
+                           columns=sides[-1])
+        elif sides:
             unknown.update(labeled_shape(name, sides))
         elif shape and "shape" not in unknown:
             unknown["shape"] = shape
@@ -1599,7 +1621,7 @@ def settled_unknown(unknown: dict) -> dict:
     counted = next((key for key in ("order", "choice") if key in unknown), "")
     if counted and (
         unknown[counted] < 2
-        or not set(unknown) <= {counted, "shape", "rows", "columns"}
+        or not set(unknown) <= {counted, "shape", "rows", "columns", "each"}
     ):
         word = "順列 12" if counted == "order" else "4 択"
         raise LineError(

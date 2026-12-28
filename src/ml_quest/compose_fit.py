@@ -146,7 +146,8 @@ def start_misfits(shapes: Shapes) -> list[Fault]:
             continue
         tree = parse_formula(item["start"], reading.models, True)
         message, count = misfit(shapes, tree, None), ""
-        sizes, whole = shapes.tree(tree), item["shape"]
+        sizes = shapes.tree(tree)
+        whole = [*shapes.count_axis(item), *item["shape"]]
         if not message and sizes and None not in sizes and (
             len(sizes) > len(whole)
             or any(size != 1 and differ(size, axis) for size, axis in zip(

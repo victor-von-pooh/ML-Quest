@@ -483,6 +483,48 @@ def test_train_gives_a_printable_shape(tmp_path: Path) -> None:
     assert len(spots) - len(edges) + len(faces) == 0
 
 
+def test_train_finds_values_for_each_row(tmp_path: Path) -> None:
+    """
+    件の数を書かずに求めた値の行は, 表では全ての行の数, 画像では学習に使う枚
+    数になる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    goods = tmp_path / "goods.csv"
+    pd.DataFrame({"価値": [6, 10, 12, 7, 3, 9],
+                  "重さ": [1, 2, 3, 2, 1, 3]}).to_csv(goods, index=False)
+    for name, source, texts in (
+        ("stores", goods, (
+            "積む: 求める 件ごと, 0/1",
+            "価値の合計: -sum(価値[:, 0] * 積む)\n"
+            "上限: sum(重さ[:, 0] * 積む) <= 7", None, None
+        )),
+        ("squeeze", write_images(tmp_path), (
+            "z: 求める 件ごと 4\nG: モデル z -> image と同じ",
+            "戻す誤差: mse(G(z), image)", None, "戻した画像: G(z)"
+        ))
+    ):
+        problem = composed(name, source, tmp_path / name / "copies")
+        for part, text in zip(("names", "terms", "measures", "uses"), texts):
+            problem = answer(problem, f"{PART}.compose.{part}", text)
+        project = tmp_path / name / "project"
+        make_project(problem, project)
+        export_dataset(problem, project)
+        changes = ("trainer.epochs=2", "experiment.device=cpu")
+        done = subprocess.run([
+            sys.executable, "train.py", *(changes if name == "squeeze" else ())
+        ], cwd=project, capture_output=True, text=True, timeout=600)
+        assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+        run = next((project / "outputs").glob("*/*/*/train.log")).parent
+        found = json.loads((run / "solution.json").read_text("utf-8"))
+        if name == "stores":
+            # 価値の合計が 23 を超える組は, どれも重さが 7 を超える
+            assert found["積む"] == [1, 1, 1, 0, 1, 0]
+        else:
+            # 160 枚のうち, 検証用とテスト用を除いた枚数
+            assert np.shape(found["z"]) == (112, 4)
+
+
 def test_complex_data_stops_before_training(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
