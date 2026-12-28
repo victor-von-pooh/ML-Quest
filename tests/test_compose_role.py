@@ -6,12 +6,14 @@
 import ast
 from pathlib import Path
 import re
+from unittest.mock import Mock
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, PART, composed, shop_problem
 from ml_quest import (
     COMPOSE, OWN, answer, apply_recipe, attach_data, check, data_changes,
     describe, example_problem, form_support, get_value, handoff,
@@ -19,7 +21,9 @@ from ml_quest import (
     questions, recipe_from, record_project, reread_data, skeleton_type,
     stale_reading
 )
+from ml_quest import compose_role
 from ml_quest.compose_lines import FIELDS
+from ml_quest.compose_role import compose_faults, compose_notes, read_composed
 from ml_quest.compose_skeleton import (
     EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
     file_name
@@ -357,6 +361,81 @@ def test_all_rows_decide_one_answer(tmp_path: Path) -> None:
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "分割しないで" in readme and "検証用の分割を必ず" not in readme
     assert TRIAL_RIVAL in readme
+
+
+def test_same_formulas_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    画面は, 答えが変わるたびに, 確認と問いの一覧を続けて呼ぶ. その間に同じ式を
+    読むのは 1 回だけ. 答えを直したら読み直す
+    """
+    problem = composed("layout")
+    reader = Mock(wraps=compose_role.read_compose)
+    monkeypatch.setattr(compose_role, "read_compose", reader)
+    compose_role.packed_reading.cache_clear()
+    for _ in range(2):
+        check(problem)
+        questions(problem)
+    assert reader.call_count == 1
+
+    changed = answer(problem, KEYS[1], "近さ: mean(dist(q))")
+    assert "q という名前がありません" in compose_faults(changed)[0][1]
+    assert compose_faults(problem) == []
+    assert reader.call_count == 2
+
+
+def test_kept_reading_is_not_rewritten() -> None:
+    """
+    読んだ行を呼び出した側が書き換えても, 次に読んだ結果は変わらない
+    """
+    problem = composed("layout")
+    first, second = read_composed(problem), read_composed(problem)
+    assert first == second and first is not second
+    first.unknowns["p"]["shape"][0] = 3
+    first.lines.clear()
+    first.faults.append(None)
+    assert read_composed(problem) == second
+
+
+def test_changed_data_is_read_again(tmp_path: Path) -> None:
+    """
+    式が同じでも, データを入れ替えたときと, 使う列を変えたときは, 前に読んだ結
+    果を返さない
+    """
+    pytest.importorskip("ml_eda")
+    problem = shop_problem(tmp_path, 8)
+    assert compose_faults(problem) == []
+
+    # 縦の列の無い表に入れ替え, 元の表に戻す
+    path = tmp_path / "short.csv"
+    pd.DataFrame({"横": [2, 8, 5], "量": [3, 3, 3]}).to_csv(path, index=False)
+    swapped = attach_data(problem, path)
+    assert "縦 という名前がありません" in compose_faults(swapped)[0][1]
+    assert compose_faults(problem) == []
+
+    # 使う列だけを変えた設定. 同じ辞書をその場で書き換えても, 読み直す
+    problem["information"]["columns"].remove("縦")
+    assert "縦 という名前がありません" in compose_faults(problem)[0][1]
+    problem["information"]["columns"].append("縦")
+    assert compose_faults(problem) == []
+
+
+def test_changed_shape_is_read_again(tmp_path: Path) -> None:
+    """
+    入れた配列の 1 件の形の記録が変わると, 式が同じでも, 合わない所を伝え直す
+    """
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "waves.npy"
+    np.save(path, np.zeros((12, 4, 6), dtype="float32"))
+    problem = answer(composed("hologram", path, tmp_path / "copies"),
+                     KEYS[0], "W: 求める 6 x 2")
+    problem = answer(problem, KEYS[1], "小さく: mean((array @ W)^2)")
+    problem = answer(problem, KEYS[2], None)
+    problem = answer(problem, KEYS[3], None)
+    assert compose_faults(problem) == compose_notes(problem) == []
+    problem["data"]["shapes"]["array"]["shape"][-1] = 5
+    assert "行列の積 @ で計算できません" in str(
+        compose_faults(problem) + compose_notes(problem)
+    )
 
 
 def test_rewritten_formulas_keep_the_reading(tmp_path: Path) -> None:

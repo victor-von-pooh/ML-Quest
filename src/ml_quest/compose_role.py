@@ -1,8 +1,10 @@
 # 役割「式で組み立てる」の答えと, 問題の設定のほかの部分とのつなぎ. 入れたデ
 # ータから式で使える名前を作り, 4 つの欄の直す所と, 要約の文を返す
 import ast
+import functools
+import pickle
 import re
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from ml_quest.compose import read_compose
@@ -30,6 +32,10 @@ from ml_quest.questions import PART
 
 # 欄の名前から, 問いの識別子
 COMPOSE_KEYS = {name: f"{PART}.compose.{name}" for name in FIELDS}
+
+# 読んだ式を残しておく件数. 画面は答えを 1 つ変えるたびに, 確認と問いの一覧で同
+# じ式を何度も読む. 段に分けた問題では, 段ごとの式を順に読む
+READINGS_KEPT = 16
 
 # 名前が無いと伝える文に足す, データを使うときの案内
 DATA_HINT = ("手元のデータの名前なら、「手元のデータはどこにありますか」に、先"
@@ -181,13 +187,46 @@ def read_composed(problem: dict) -> Reading:
     """
     texts = {name: active_value(problem, key)
              for name, key in COMPOSE_KEYS.items()}
-    reading = read_compose(
-        data=data_shapes(problem), traits=data_traits(problem),
+    given = {
+        "data": data_shapes(problem), "traits": data_traits(problem),
         **{name: text if isinstance(text, str) else None
            for name, text in texts.items()}
-    )
+    }
+    reading = pickle.loads(packed_reading(Answers(repr(given), given)))
 
     return reading
+
+
+@dataclass(frozen=True)
+class Answers:
+    # 式を読むのに使う全ての値と, それを書き出した文. 文が同じなら, 同じ答えとし
+    # て扱う (値は辞書なので, そのままでは比べる鍵にできない)
+    text: str
+    given: dict[str, Any] = field(compare=False)
+
+
+@functools.lru_cache(maxsize=READINGS_KEPT)
+def packed_reading(answers: Answers) -> bytes:
+    """
+    答えを読んだ結果を, 書き換えられない形で返す関数
+
+    同じ答えなら, 前に読んだ結果を返す. 読んだ行は config を作る所などにそのまま
+    渡るので, 呼び出した側が書き換えても残した結果が変わらないように, バイト列に
+    して残す
+
+    Parameters
+    ----------
+    answers: Answers
+        読むのに使う値
+
+    Returns
+    ----------
+    packed: bytes
+        read_compose の結果を pickle にしたもの
+    """
+    packed = pickle.dumps(read_compose(**answers.given))
+
+    return packed
 
 
 def compose_faults(problem: dict) -> list[tuple[str, str]]:
