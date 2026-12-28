@@ -29,7 +29,7 @@ from ml_quest.compose_names import (
 )
 from ml_quest.compose_near import check_near, note_whole
 from ml_quest.compose_public import (
-    fitting_message, is_public, public_message, settle_ready
+    feature_kind, fitting_message, is_public, public_message, settle_ready
 )
 from ml_quest.compose_repair import (
     label_places, like_written, repaired, short_message, spelled_pointed,
@@ -1116,7 +1116,8 @@ def fill_fed(shapes: Shapes, name: str) -> None:
     shapes: Shapes
         名前ごとの大きさ
     name: str
-        モデルの名前 (networks の受け取るものと出すものに formula を足す)
+        モデルの名前 (networks の受け取るものと出すものに formula を足す. 刻み
+        か位置ごとの特徴なら, 軸の並びの印 axes も足す)
 
     Returns
     ----------
@@ -1136,6 +1137,13 @@ def fill_fed(shapes: Shapes, name: str) -> None:
         )]
         if fed and "shape" not in port:
             port["formula"] = config_formula(fed[0])
+
+        # 近くのマスだけを見るモデルは, 特徴を先に並べた値だけを読む
+        kinds = {feature_kind(shapes, tree) for tree in trees}
+        if len(kinds) == 1 and "" not in kinds and not (
+            {"near", "periodic"} & set(network)
+        ):
+            port["axes"] = kinds.pop()
 
 
 def check_cycles(reading: Reading) -> None:

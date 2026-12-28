@@ -6,7 +6,7 @@
 
 import ast
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 import yaml
@@ -169,6 +169,79 @@ def test_written_project(tmp_path: Path) -> None:
     assert spec["nodes"]["body"]["params"] == {
         "model_name": BERT, "sampling_rate": 24000
     }
+
+
+@pytest.mark.parametrize(("place", "names", "taken", "made"), [
+    # 刻みごとの特徴と, 並びの変わらない計算
+    (BERT, "P: モデル h -> h と同じ", "series", "series"),
+    (BERT, "g = transpose(h)\nP: モデル g -> h と同じ", "wave", "series"),
+    (BERT, "g = h[:, 1:] / norm(h[:, 1:], dim=2, keepdim=True)\n"
+     "P: モデル g -> 1", "series", None),
+    (BERT, "g = cat(stop(h), noise(h), dim=2)\nP: モデル g -> 1", "series",
+     None),
+    # 1 つの刻みの特徴, 刻みどうしの近さ, 全体の特徴
+    (BERT, "g = h[:, 0]\nP: モデル g -> 1", None, None),
+    (BERT, "g = h @ transpose(h)\nP: モデル g -> 1", None, None),
+    (f"{BERT}, 全体", "P: モデル h -> 1", None, None),
+    # 画像の位置ごとの特徴と, 縦と横のある潜在表現
+    ("facebook/dinov2-small", "P: モデル h -> 1", "series", None),
+    ("madebyollin/taesd, encoder", "P: モデル h -> 1", None, None)
+])
+def test_order_of_features(
+    place: str, names: str, taken: Optional[str], made: Optional[str]
+) -> None:
+    """
+    公開のモデルの特徴の軸が, 並び x 特徴 (series) か 特徴 x 並び (wave) かは,
+    式から決める. 分からなければ印を付けない
+    """
+    data = {"audio": [1, 16000], "image": [3, 224, 224]}
+    source = "audio" if BERT in place else "image"
+    given = "g" if "g =" in names else "h"
+    reading = read_compose(
+        f"E: 既製のモデル {place}\nh = E({source})\n{names}",
+        f"a: mean(P({given})^2)", None, data
+    )
+    assert reading.faults == []
+    ports = reading.networks["P"]
+    assert ports["inputs"][given].get("axes") == taken
+    assert ports["outputs"]["out"].get("axes") == made
+
+
+@pytest.mark.parametrize(("word", "kind", "channels"), [
+    ("", "series", 768), ("時系列 ", "series", 768), ("波形 ", "wave", 49)
+])
+def test_model_follows_sound_in_time(
+    word: str, kind: str, channels: int, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    特徴の数が刻みの数より多くても, 刻みに沿って読むモデルを組み立てる. 種類の
+    言葉を書いていれば, その言葉のとおりに組み立てる
+    """
+    problem, project = sound_problem(tmp_path, count=6), tmp_path / "project"
+    for part, text in (
+        ("names", f"E: 既製のモデル {BERT}\nh = E(audio)\n"
+                  f"P: モデル {word}h -> 1 x 100"), ("terms", "a: mean(P(h)^2)")
+    ):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    make_project(problem, project)
+    config = yaml.safe_load(
+        (project / "configs/default/train.yaml").read_text(encoding="utf-8")
+    )
+    row = config["networks"]["P"]
+    assert row["inputs"] == {"h": {"kind": kind, "formula": "h"}}
+
+    # 公開のモデルを読む代わりに, 1 秒の音の特徴と同じ形の値を渡す
+    torch = pytest.importorskip("torch")
+    for module in ("omegaconf", "ml_modelcontrol", "ml_found"):
+        pytest.importorskip(module)
+    script = load_script(project, "write_spec")
+    monkeypatch.setattr(script, "fed_values",
+                        lambda *given: torch.zeros(2, 49, 768))
+    spec = script.write_spec(row, {}, None, {})
+    first = next(node for node in spec["nodes"].values()
+                 if node["unit"] == "nn.Conv1d")
+    assert first["params"]["in_channels"] == channels
 
 
 @pytest.fixture(scope="module")
