@@ -48,7 +48,7 @@ def test_heat_config() -> None:
         "models": {"u": {"inputs": ["x", "t"]}},
         "values": {"正解": "exp(-D * pi**2 * t) * sin(pi * x)"},
         "terms": {
-            "方程式": {"formula": "d(u, t) == D * d(u, x, x)", "weight": 1},
+            "方程式": {"formula": "d(u, t) == D * d(u, x, x)"},
             "始め": {"formula": "u(x, 0) == sin(pi * x)", "weight": 10},
         },
         "measures": {"相対誤差": {

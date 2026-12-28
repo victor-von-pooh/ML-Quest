@@ -14,6 +14,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 from composed import FORMULAS, PART, composed, read_stl, shop_problem
 from ml_quest import answer, make_project, recipe_from, record_project
@@ -34,6 +35,9 @@ RESULTS = {
     "spring": ("相対誤差", 0.0, 0.05, ("trainer.epochs=100",)),
     "beam": ("相対誤差", 0.0, 0.05, ("trainer.epochs=60",
                                      "compose.points=128")),
+    # 重みをどこにも書かなくても, 端の条件を守って, 最も小さい形になる
+    "film": ("細い所の半径", 2.2, 2.35, ("trainer.epochs=60",
+                                         "compose.points=128")),
     "layout": ("一番近い組", 0.99, 1.01, ()),
     "average": ("平均の相対誤差", 0.0, 0.2, ("trainer.epochs=60",)),
     "matrix": ("行列のずれ", 0.0, 0.01, ()),
@@ -377,6 +381,62 @@ def test_train_keeps_the_best_of_many_starts(tmp_path: Path) -> None:
             f"{solved - 1} 通りが、ほぼ同じ良さの答えに着きました。") in (
         read_verdict(run).text
     )
+
+
+@pytest.mark.parametrize(("written", "changes"), [
+    # 値だけを求める課題では, 始めの値の組ごとに条件を守らせる
+    (("p: 求める 8 x 2, -3..3, 始め 4 通り",
+      "近さ: mean(dist(p))\n間隔: dist(p) >= 1"), ()),
+    # 座標を使う条件は, 書いていない重みを 1 として学習する
+    (("t: 0..1\nc: 求める 2, 始め 4 通り\n"
+      "f = c[0] * sin(pi * t) + c[1] * sin(3 * pi * t)",
+      "伸び: mean(d(f, t)^2)\n山: f >= 1 - 8 * (t - 0.5)^2"),
+     ("trainer.epochs=20",))
+])
+def test_train_starts_without_written_weights(
+    written: tuple[str, str], changes: tuple[str, ...], tmp_path: Path
+) -> None:
+    """
+    始めの値を何通りも試す課題でも, 重みを書いていない条件のある config のまま学
+    習を終え, 値だけを求める課題では条件を守る
+
+    Parameters
+    ----------
+    written: tuple[str, str]
+        「式で使うもの」と「小さくするものと、守る条件」の答え
+    changes: tuple[str, ...]
+        config の差分
+    tmp_path: Path
+        書き出す場所
+
+    Returns
+    ----------
+    None
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    problem = composed("layout")
+    for part, text in zip(("names", "terms", "measures", "uses"),
+                          (*written, None, None)):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    config = yaml.safe_load(
+        (project / "configs/default/train.yaml").read_text(encoding="utf-8")
+    )["compose"]
+    assert config["starts"] == 4
+    assert not [item for item in config["terms"].values() if "weight" in item]
+    done = subprocess.run([sys.executable, "train.py", *changes],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*"))
+    found = pytest.importorskip("ml_found")
+    rows = {item["name"]: item["rows"]
+            for item in found.load_evaluations(str(run))}
+    assert len(rows["starts"]) == 4 and rows["terms"][1]["worst"] is not None
+    if not changes:
+        assert rows["terms"][1]["worst"] < 0.001
 
 
 def test_train_uses_all_rows(tmp_path: Path) -> None:

@@ -12,7 +12,7 @@ from typing import Any, Callable, Optional
 
 import yaml
 
-from ml_quest.compose import balanced_names, compose_config
+from ml_quest.compose import balanced_names, compose_config, is_held
 from ml_quest.compose_check import used_names
 from ml_quest.compose_follow import follow_path
 from ml_quest.compose_language import asked_name
@@ -1061,8 +1061,7 @@ ${optimizer}trainer:
   # $length
   epochs: $epochs
 $trainer
-# 書いた式. 問題の設定の画面と同じ書き方で直せる. weight は式ごとの重み, known
-# は比べる既知の値
+# 書いた式. 問題の設定の画面と同じ書き方で直せる. known は比べる既知の値
 $weighing$compose$sizes$networks$data$language''')
 
 # README に書く, 比べる値がとても小さい条件の書き方
@@ -1072,11 +1071,26 @@ SMALL_LINE = (
     "`… / 0.0003 >= 1` と書く"
 )
 
-# 条件の重みを ML-Found が自動で決める課題の config に足す説明
-WEIGHING = (
+# config に書く, 式の重みの説明. 順に, = の条件どうしの重みを学習の前に決める課
+# 題, 条件の強さを学習しながら決める課題 (次は, 始めの値を何通りも試せるときに足す
+# 行), ほかの課題
+BALANCED_WEIGHING = (
     "# = の条件には weight を書いていないので, 条件どうしの重みは, 学習の前に"
     "自動で\n# 決まる. 自分で決めるときは, その条件に weight: 10 のように書く"
     "\n"
+)
+HELD_WEIGHING = (
+    "# 守る条件の強さは, weight を書かなければ, 学習しながら, 守れていない分だ"
+    "け自動で\n# 上がる. 自分で決めるときは, その条件に weight: 10 のように書"
+    "く\n"
+)
+SINGLE_WEIGHING = (
+    "# starts を 2 以上にすると, 座標を使う条件は自動では上がらず, 1 のままにな"
+    "る\n"
+)
+PLAIN_WEIGHING = (
+    "# 式の重みを変えるときは, その式に weight: 10 のように書く (書いていない"
+    "式は 1)\n"
 )
 
 # 学習率の決め方 (試しながら探す課題では使わない)
@@ -1945,7 +1959,7 @@ def compose_text(
         if batched
         else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
         else "学習の長さ (更新の回数は epochs × compose.steps)",
-        weighing=WEIGHING if balanced_names(reading) else "",
+        weighing=weighing_text(reading, names),
         compose=compose_yaml("compose", compose_config(
             reading, can_restart(reading, names)
         )),
@@ -2510,8 +2524,8 @@ def direct_lines(reading: Reading, names: list[str]) -> list[str]:
     more = "始めの値を試す数を増やす (増やし方は下)"
     lines = [
         "- 重み: `terms` の `weight`. 条件を守らせる強さは, 式と値の大きさを学"
-        "習の前に測って自動で決める. 条件の重みは 1 のままにする. 大きくする"
-        "と, 残りの式が十分に小さくならないことがある",
+        "習の前に測って自動で決める. 条件に `weight` は書かない. 大きな重みを"
+        "書くと, 残りの式が十分に小さくならないことがある",
         *(["  - 小さくする式が 2 つ以上あるので, どれを優先するかは, その式ど"
            "うしの重みの比で決める"] if len(goals) > 1 else []),
         "  - 「最も大きく破った量」が, 許せる大きさを超えている: まず "
@@ -2526,6 +2540,80 @@ def direct_lines(reading: Reading, names: list[str]) -> list[str]:
     ]
 
     return lines
+
+
+def held_lines(reading: Reading, names: list[str]) -> list[str]:
+    """
+    README の, 条件の強さを学習しながら決める課題の, 重みの行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        小さくする式と守る条件を一緒に書いた, 読んだ行
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行. 自動で上がらない条件は, その課題にありえるものだけを書く
+    """
+    goals, _ = split_terms(reading)
+    plain = [
+        *(["1 件ごとにデータと等しくする条件 (測った値に合わせる式とみなす)"]
+          if names else []),
+        *(["互いに相手が動かすものを使う式の条件 (競わせるモデルなど)"]
+          if any("moves" in item for item in reading.terms.values()) else [])
+    ]
+    lines = [
+        "- 重み: 条件を守らせる強さは, `weight` を書かなければ, 学習しなが"
+        "ら, 守れていない分だけ自動で上がる. どの条件の強さを自動で決めたかは,"
+        " 学習のログと, 式ごとの結果 (`terms`) の説明に出る. `weight` を書いた"
+        "条件は, 書いた重みのまま学習する",
+        *([f"  - 自動では上がらない条件: {', '.join(plain)}"]
+          if plain else []),
+        *(["  - 小さくする式が 2 つ以上あるので, どれを優先するかは, その式ど"
+           "うしの `weight` の比で決める"] if len(goals) > 1 else []),
+        "  - 「最も大きく破った量」が, 許せる大きさを超えている: 条件に "
+        "`weight` を書いていれば消し, `trainer.epochs` を 3 倍にする. それでも"
+        "超える条件" + ("と, 自動では上がらない条件" if plain else "") + "には, "
+        "`weight: 10` のように書き, 守れるまで 10 倍ずつ大きくする",
+        "  - 条件は守れているのに, 確認に使う値が良くない: `trainer.epochs` を"
+        " 3 倍にする",
+        "  - 比べる値がとても小さい条件 (`… >= 0.0003` など) も, そのまま書い"
+        "てよい. 破った量も小さく出るので, 守れたかは `terms` の "
+        "`worst_share` (比べる値の大きさに対する割合) で見る"
+    ]
+
+    return lines
+
+
+def weighing_text(reading: Reading, names: list[str]) -> str:
+    """
+    config に書く, 式の重みの説明を選ぶ関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    text: str
+        コメントの行
+    """
+    if is_held(reading) and not is_direct(reading, names):
+        text = HELD_WEIGHING + (
+            SINGLE_WEIGHING if can_restart(reading, names) else ""
+        )
+    elif balanced_names(reading):
+        text = BALANCED_WEIGHING
+    else:
+        text = PLAIN_WEIGHING
+
+    return text
 
 
 def balanced_lines(reading: Reading) -> list[str]:
@@ -2593,6 +2681,8 @@ def weight_lines(reading: Reading, names: list[str]) -> list[str]:
                  "に守る"]
     elif limits and is_direct(reading, names):
         lines = direct_lines(reading, names)
+    elif is_held(reading):
+        lines = held_lines(reading, names)
     elif balanced_names(reading, written=True):
         lines = balanced_lines(reading)
     elif limits:
@@ -2756,6 +2846,10 @@ def restart_lines(reading: Reading) -> list[str]:
     lines.append("  - 学習の時間は, 16 通りで, 多くの課題では 2〜5 倍, 計算の重"
                  "い課題では 10 倍ほどになる. 式に微分 `d(…)` があると, 試す数"
                  "に比例して延びる")
+    if is_held(reading) and reading.places:
+        lines.append("  - 2 通り以上にすると, 座標を使う条件の強さは自動では上が"
+                     "らない. 守れなくなったら, その条件に `weight: 10` のように"
+                     "書き, 守れるまで 10 倍ずつ大きくする")
 
     return lines
 
