@@ -21,6 +21,14 @@ from ml_quest.formula_syntax import (
 # 2 つの値の大きさが, 広げずにそろっている必要のある loss
 PAIRED = ("mse", "mae", "huber")
 
+# 渡す値に必要な軸の数. 1 つの数か並びを渡すと, 計算の始めに止まる
+AXES = {
+    **dict.fromkeys(("conv", "cross", "diff", "fft", "ifft", "put",
+                     "resample", "roll"), 1),
+    **dict.fromkeys(("det", "eigh", "expm", "fft2", "ifft2", "inv", "logdet",
+                     "svd", "trace", "transpose"), 2)
+}
+
 # 範囲で選んだ所が空のときの文. mean では学習の始めに止まるが, sum では 0 に
 # なって黙って進む
 EMPTY_HINT = "で選べる値がありません。"
@@ -76,7 +84,7 @@ def misfits(shapes: Shapes) -> list[Fault]:
           for name in outer_rows(book, [tree for _, _, tree in written])),
         *((*item, outer, None) for item in written)
     ]
-    found, told = [], set()
+    found, told = start_misfits(outer), set()
     for place, name, tree, sizes, steps in trees:
         message = misfit(sizes, tree, steps) or (
             whole_message(sizes, tree) if place != "names" else ""
@@ -105,6 +113,53 @@ def empty_slices(shapes: Shapes) -> list[Fault]:
     """
     found = [fault for fault in misfits(shapes)
              if EMPTY_HINT in fault.message]
+
+    return found
+
+
+def start_misfits(shapes: Shapes) -> list[Fault]:
+    """
+    求める値と, その始めの値の式の, 大きさの食い違いを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        繰り返しの外の, 名前ごとの大きさ
+
+    Returns
+    ----------
+    found: list[Fault]
+        行ごとの食い違い (無いか, 大きさが分からなければ空)
+    """
+    reading, found = shapes.reading, []
+    for name, item in reading.unknowns.items():
+        if not isinstance(item.get("start"), str) or "shape" not in item:
+            continue
+        tree = parse_formula(item["start"], reading.models, True)
+        message, count = misfit(shapes, tree, None), ""
+        sizes, whole = shapes.tree(tree), item["shape"]
+        if not message and sizes and None not in sizes and (
+            len(sizes) > len(whole)
+            or any(size != 1 and differ(size, axis) for size, axis in zip(
+                sizes, whole[len(whole) - len(sizes):]
+            ))
+        ):
+            # 個数を書き忘れた行だけ, 始めの値の大きさを足した行を見せる
+            count = "" if whole else size_text(sizes)
+            message = (
+                f"始めの値 {value_text(tree, sizes)} の大きさが、求める値の"
+                "大きさと合いません。" if whole else
+                f"個数を書かないと 1 つの数になり、始めの値 "
+                f"{value_text(tree, sizes)} が入りません。"
+            )
+        if message:
+            number, shown = reading.lines[("names", name)]
+            head, word, rest = shown.partition("求める")
+            mark = "" if rest.lstrip().startswith(",") else ","
+            found.append(Fault(
+                "names", number, shown, message,
+                f"{head}{word} {count}{mark}{rest}" if count and word else ""
+            ))
 
     return found
 
@@ -308,7 +363,10 @@ def spread_message(
             message = (
                 " と ".join(value_text(node, sizes)
                          for node, sizes in zip(nodes, given))
-                + f" は、大きさが違うので計算できません。{hint or ALIGN_HINT}"
+                + " は、大きさが違うので計算できません。" + (
+                    hint or one_column_hint(list(zip(nodes, given)))
+                    or ALIGN_HINT
+                )
             )
             return message
 
@@ -321,6 +379,7 @@ def spread_message(
                 "軸の数が違うので計算できません。" + (
                     columns_hint([(left, first), (right, second)])
                     if first[0] == second[0] == ROWS else
+                    one_column_hint([(left, first), (right, second)]) or
                     "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のよう"
                     "な 1 行の表にしてください。"
                 )
@@ -446,11 +505,38 @@ def columns_hint(pair: list[tuple[ast.expr, list]]) -> str:
     hint: str
         そろえ方の文
     """
+    hint = one_column_hint(pair) or (
+        "[:, 0] で選んだ所を [:, 0:1] と書くと、軸の数がそろいます。"
+    )
+
+    return hint
+
+
+def one_column_hint(pair: list[tuple[ast.expr, list]]) -> str:
+    """
+    1 列の表と, 同じ数だけ並んだ値の, 軸の数のそろえ方を返す関数
+
+    1 個と書いた値 (k: 求める 1) は 1 個の並びなので, それを使って進めた状態は
+    1 列の表になり, 時刻ごとの記録と並べ方が違う. 1 つの数を出すモデルの出力も
+    1 列の表になる
+
+    Parameters
+    ----------
+    pair: list[tuple[ast.expr, list]]
+        2 つの値と, その大きさ
+
+    Returns
+    ----------
+    hint: str
+        そろえ方の文 (1 列の表と並びの組でなければ空)
+    """
+    if len(pair) != 2:
+        return ""
+
     # 1 列の値は, 列を選ぶと件ごとに 1 つの数になる
     (_, few), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
-    hint = "[:, 0] で選んだ所を [:, 0:1] と書くと、軸の数がそろいます。"
-    if len(few) == 1 and sizes[1:] == [1]:
-        hint = f"{first_column(wide)} と書くと、軸の数がそろいます。"
+    hint = (f"{first_column(wide)} と書くと、軸の数がそろいます。"
+            if len(few) == 1 and sizes == [*few, 1] else "")
 
     return hint
 
@@ -578,13 +664,7 @@ def index_message(
     if sizes is None:
         return ""
     if len(parts) > len(sizes):
-        message = (
-            f"{value_text(node.value, sizes)} から [ ] で選べる番号は "
-            f"{len(sizes)} つまでです ({len(parts)} つ書いてあります)。"
-            if sizes else
-            f"{ast.unparse(node.value)} は 1 つの数なので、[ ] で選べません。"
-        )
-        return message
+        return extra_message(shapes, node, sizes)
     for axis, (size, part) in enumerate(zip(sizes, parts), 1):
         if not isinstance(size, int):
             continue
@@ -619,6 +699,60 @@ def index_message(
             return message
 
     return ""
+
+
+def extra_message(shapes: Shapes, node: ast.Subscript, sizes: list) -> str:
+    """
+    軸の数より多い [ ] の番号の, 直し方を伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Subscript
+        添字の構文木
+    sizes: list
+        選ばれる値の大きさ
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    """
+    index, name = node.slice, ast.unparse(node.value)
+    parts = index.elts if isinstance(index, ast.Tuple) else [index]
+
+    # 余った番号が 1 つ目か全てを選ぶだけのものなら, 外すと同じ値になる
+    spare = all(ast.unparse(part) == ":" or shapes.count(part, True)
+                in (0, -1) for part in parts[len(sizes):])
+    kept = parts[:len(sizes)]
+    if all(ast.unparse(part) == ":" for part in kept):
+        plain = name
+    else:
+        plain = ast.unparse(ast.Subscript(
+            value=node.value, ctx=ast.Load(), slice=kept[0]
+            if len(kept) == 1 else ast.Tuple(elts=kept, ctx=ast.Load())
+        ))
+    if not sizes:
+        shown = ast.unparse(ast.Subscript(
+            value=ast.Name(id="x"), slice=index, ctx=ast.Load()
+        ))[1:]
+        number = shapes.count(index, True)
+        count = 3 if number is None else max(number + 1, -number)
+        message = f"{name} は 1 つの数なので、{shown} " + (
+            "は要りません。" if spare else "で選べません。" + (
+                f"いくつか求めるなら、「{name}: 求める {count}」のように、個数"
+                "を書いてください。" if name in shapes.reading.unknowns else ""
+            )
+        )
+    else:
+        message = (
+            f"{value_text(node.value, sizes)} から [ ] で選べる番号は "
+            f"{len(sizes)} つまでです ({len(parts)} つ書いてあります)。"
+            + (f"「{plain}」と書いてください。" if spare else "")
+        )
+
+    return message.replace("**", "^")
 
 
 class LastStep(ast.NodeTransformer):
@@ -669,9 +803,11 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
     name = node.func.id
     if name in shapes.reading.models or not node.args:
         return ""
-    message = ""
+    message = axes_message(shapes, node)
     dim = next((item.value for item in node.keywords if item.arg == "dim"),
                None)
+    if message:
+        return message
     if name in ("max", "min") and node.keywords and len(node.args) > 1:
         message = (f"{name} に値を 2 つ以上並べるときは、dim と keepdim を書け"
                    "ません。")
@@ -696,6 +832,39 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
         message = CHECKS[name](shapes, node)
 
     return message
+
+
+def axes_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    並びか表が必要な関数に, 軸の足りない値を渡していることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        呼び出しの構文木
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (足りているか, 大きさが分からなければ空)
+    """
+    name = node.func.id
+    need = AXES.get(name, 0)
+    given = node.args[:2 if name in ("conv", "cross", "resample") else 1]
+    for item in given:
+        sizes = shapes.tree(item)
+        if sizes is not None and len(sizes) < need:
+            text = ast.unparse(item).replace("**", "^")
+            kind = "1 つの並び" if sizes else "1 つの数"
+            message = (
+                f"{name} には、{'並んだ値' if need == 1 else '行と列のある表'}"
+                f"を渡してください。{text} は {kind}です。"
+            )
+            return message
+
+    return ""
 
 
 def differ(*sizes: object) -> bool:
@@ -975,9 +1144,14 @@ def solved_message(shapes: Shapes, node: ast.Call) -> str:
             f"({left})。違うときは、lstsq で、差が最小になる解を求められます。"
         )
         return message
+    right = ast.unparse(node.args[1])
     if not target:
-        return ""
-    listed, right = is_listed(table, target), ast.unparse(node.args[1])
+        message = (
+            f"{name} の 2 つ目には、並んだ値を渡してください。{right} は 1 つ"
+            "の数です。"
+        ) if target == [] and differ(table[-2], 1) else ""
+        return message
+    listed = is_listed(table, target)
     rows = target[-1] if listed else target[-2]
     if differ(rows, table[-2]):
         turned = solved_text(node, f"transpose({right})", "transpose({})")
