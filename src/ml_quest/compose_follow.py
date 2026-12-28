@@ -22,7 +22,7 @@ SIZE_WORDS = {"width": "幅", "depth": "深さ"}
 PORT_WORDS = {"inputs": "受け取るもの", "outputs": "出すもの"}
 
 # 追うモデルの行に要らない決まりの, 初めの語 (形と始めの重みは相手と同じ)
-SHAPE_OPTIONS = ("幅", "深さ", "複素数", "重み")
+SHAPE_OPTIONS = ("幅", "深さ", "複素数", "端がつながる", "重み")
 
 
 def follow_path(reading: Reading, name: str) -> list[str]:
@@ -212,6 +212,8 @@ def option_differences(
         may_be_complex(target, port) for port in outputs
     ):
         found.append(f"複素数 ({name} だけに書いてある)")
+    if network.get("periodic") and not target.get("periodic"):
+        found.append(f"端がつながる ({name} だけに書いてある)")
     weights = network.get("weights")
     if weights is not None and weights != target.get("weights"):
         found.append(f"始めの重み ({name} の行にもファイルが書いてある)")
