@@ -252,7 +252,8 @@ AXIS_CHOICES = {"keeps": KEEPS, "materials": MATERIALS, "shapes": SHAPES,
 NEED_REASONS = {
     ("materials", "environment"): (
         "行動を試し、その結果から学ぶためです。",
-        "報酬の付いた記録だけから方策を学ぶ雛形は、まだありません。",
+        f"報酬の付いた記録だけから動き方を学ぶなら、「{ROLE_NAMES['compose']}」"
+        "に式の例があります。",
     ),
     ("materials", "capture"): (
         "画素ごとの深度をカメラの位置で 3D の点に戻し、その点を入力にする"
@@ -305,6 +306,45 @@ LANGUAGE_FORMS = {
 # の手がかりがあれば, 先のもの)
 LANGUAGE_KINDS = {"human": "preference", "teacher": "distill",
                   "labels": "answers", "self": "texts"}
+
+# 動き方を決める課題のうち, 式の例から組み立てられるもの (compose_motion_drafts
+# の MOTION_DRAFTS のキー) ごとの, 部品の値. needs は, どれも選んでいるときだけ
+# 合う値で, 先に合ったものを使う. 記録は, 1 行が 1 つの時刻の, 数値の列の表とし
+# て読む. 画像や点群を見て動く課題は, 例の式を大きく書き替えることになるので
+# 入れない
+RECORDS = ("trajectory", "table", "series")
+MOTION_FORMS = {
+    # 記録から, 動きのモデルと動かし方を学ぶ
+    "model": {"keeps": ("behavior", "model"), "materials": RECORDS,
+              "shapes": ("motion", "value"),
+              "clues": ("reward", "self", "formula", "experiment"),
+              "needs": {"keeps": "behavior", "clues": "self"}},
+    # 報酬の付いた記録だけから, 動かし方を学ぶ
+    "rewards": {"keeps": ("behavior", "model"), "materials": RECORDS,
+                "shapes": ("motion", "value"),
+                "clues": ("reward", "experiment"),
+                "needs": {"keeps": "behavior", "clues": "reward"}},
+    # 報酬の付いた記録だけから, 番号で選ぶ行動を学ぶ
+    "choices": {"keeps": ("behavior", "model"), "materials": RECORDS,
+                "shapes": ("class",), "clues": ("reward", "experiment"),
+                "needs": {"keeps": "behavior", "clues": "reward"}},
+    # 実演をまねる動かし方を学び, 続けて動かして確かめる
+    "imitation": {"keeps": ("behavior", "model"), "materials": RECORDS,
+                  "shapes": ("motion", "value"),
+                  "clues": ("human", "labels", "self"),
+                  "needs": {"keeps": "behavior", "clues": "human"}},
+    # 記録から, 後の開発で使う動きのモデルを学ぶ
+    "world": {"keeps": ("foundation", "model"),
+              "materials": RECORDS,
+              "shapes": ("motion", "value", "environment"),
+              "clues": ("self", "labels", "experiment"),
+              "needs": {"keeps": "foundation", "materials": "trajectory"}},
+    # 障害物を避ける道を, 式だけで解く
+    "path": {"keeps": ("solution",), "materials": ("rules",),
+             "shapes": ("motion",),
+             "clues": ("formula", "reward", "unlearned"),
+             "needs": {}},
+}
 
 # 観測の元になった状態を keeps で受ける雛形と, 状態を求めるのに使えない雛形の
 # derived
@@ -1044,6 +1084,34 @@ def tunes_language(answers: dict) -> bool:
     )
 
     return tunes
+
+
+def motion_kind(answers: dict) -> Optional[str]:
+    """
+    動き方を決める課題のうち, 式の例から組み立てられるものの名前を返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    kind: Optional[str]
+        MOTION_FORMS のキー (合うものが無いか, 自分の言葉の答えがあれば None).
+        障害物を避ける道は記録が要らないので, 材料に答えていなくても合う
+    """
+    if any(own_words(axis, answers.get(axis)) for axis in AXES):
+        return None
+    known = {axis: known_values(axis, answers.get(axis)) for axis in AXES}
+    kind = next((name for name, form in MOTION_FORMS.items() if all(
+        set(known[axis]) <= set(form[axis])
+        and (known[axis] or axis == "materials" and name == "path")
+        for axis in AXES
+    ) and all(value in known[axis] for axis, value in form["needs"].items())),
+                None)
+
+    return kind
 
 
 def answer_names(axis: str, answer: object) -> list[str]:

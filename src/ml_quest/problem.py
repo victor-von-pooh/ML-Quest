@@ -11,15 +11,16 @@ import uuid
 import pandas as pd
 import yaml
 
-from ml_quest.compose_language_drafts import draft_of, drafted_kind
+from ml_quest.compose_drafts import example_of, placed_kind
+from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_names import column_names, names_text
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
     OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
     exact_templates, implied_keeps, is_exact, is_near, language_kind,
-    matched_values, misfit_text, missing_needs, near_templates, needs_text,
-    role_label, role_rows, shared_label, short_label, tunes_language,
-    uncovered, unused_text
+    matched_values, misfit_text, missing_needs, motion_kind, near_templates,
+    needs_text, role_label, role_rows, shared_label, short_label,
+    tunes_language, uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -1240,10 +1241,10 @@ def settled_role(problem: dict) -> Optional[str]:
     ----------
     role: Optional[str]
         答えの全てを使う雛形の役割か, 続きを書く形の言語モデルを調整する課
-        題のときの「式で組み立てる」か, 近い雛形も無くて学ばない課題のとき
-        の「合う雛形は無い」 (解か動き方を残す課題では, 式を解く道もあるの
-        で除く). 1 つに決まらないか, 雛形を決める部品に自分で答え終えていな
-        ければ None
+        題と, 式の例がある動きの課題のときの「式で組み立てる」か, 近い雛形も
+        無くて学ばない課題のときの「合う雛形は無い」 (解か動き方を残す課題で
+        は, 式を解く道もあるので除く). 1 つに決まらないか, 雛形を決める部品に
+        自分で答え終えていなければ None
     """
     # 役割から補った答えでは決めない. 観測から動作を決める役割だけは, 動き方を
     # 残すと答えたのと同じ扱い (その値を持つ雛形は無いため)
@@ -1255,7 +1256,13 @@ def settled_role(problem: dict) -> Optional[str]:
     ):
         return None
     exact = {item["role"] for item in exact_templates(form_answers(problem))}
-    if tunes_language(form_answers(problem)):
+
+    # 式の例は, 手元に残したいものに自分で答えてから入れる. 役割から補った答え
+    # のまま式で組み立てる役割に替えると, 雛形があるかを答えられなくなる
+    drafted = is_answered(get_value(problem, KEEPS_KEY)) and not exact and (
+        motion_kind(form_answers(problem)) is not None
+    )
+    if tunes_language(form_answers(problem)) or drafted:
         role = COMPOSE
     elif values == list(FREE_ROLES):
         # 学ぶ課題と, 式を解いて決められる課題では, 式で組み立てるかを自分で
@@ -1297,9 +1304,9 @@ def talk_names(problem: dict) -> dict[str, bool]:
     return names
 
 
-def tuning_kind(problem: dict) -> Optional[str]:
+def draft_kind(problem: dict) -> Optional[str]:
     """
-    入れる言語モデルの調整の例を, 役割と課題の形の答えから決める関数
+    入れる式の例を, 役割と課題の形の答えから決める関数
 
     Parameters
     ----------
@@ -1309,10 +1316,11 @@ def tuning_kind(problem: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        例の名前 (DRAFTS のキー. 式で組み立てる役割でないか, 続きを書く形の言語
-        モデルの調整でなければ None)
+        例の名前 (compose_drafts を参照. 式で組み立てる役割でないか, 例のある
+        課題でなければ None)
     """
-    kind = language_kind(form_answers(problem)) if (
+    answers = form_answers(problem)
+    kind = language_kind(answers) or motion_kind(answers) if (
         get_value(problem, f"{PART}.role") == COMPOSE
     ) else None
 
@@ -1321,10 +1329,10 @@ def tuning_kind(problem: dict) -> Optional[str]:
 
 def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     """
-    「式で組み立てる」の 3 つの欄に, 課題とデータに合う式の例を入れる関数
+    「式で組み立てる」の 4 つの欄に, 課題とデータに合う式の例を入れる関数
 
-    書いた式は消さない. 入れるのは, 3 つの欄が全て空か, 前に入れた例のままの
-    ときだけ. 合う例が無くなれば, 例のままの欄を空に戻す
+    書いた式は消さない. 入れるのは, 例を入れる欄が全て空か, 前に入れた例のま
+    まのときだけ. 合う例が無くなれば, 例のままの欄を空に戻す
 
     Parameters
     ----------
@@ -1340,18 +1348,20 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     None
     """
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
-              for name in ("names", "terms", "measures")}
-    drafted = drafted_kind(fields, talk_names(before or problem))
-    emptied = before is not None and tuning_kind(before) is not None
-    if drafted is None and (
-        emptied or any(map(is_answered, fields.values()))
-    ):
+              for name in FIELDS}
+    talks = talk_names(before or problem)
+    drafted = placed_kind(fields, talks)
+    kind = draft_kind(problem)
+    draft = example_of(kind, talk_names(problem))
+    emptied = before is not None and draft_kind(before) is not None
+    if drafted is None and (emptied or any(
+        is_answered(text) for name, text in fields.items()
+        if name in draft or name != "uses"
+    )):
         return
-    kind = tuning_kind(problem)
     if kind == drafted and (before is None or kind is None):
         return
-    draft = {} if kind is None else draft_of(kind, talk_names(problem))
-    for name in fields:
+    for name in {**example_of(drafted, talks), **draft}:
         set_value(problem, f"{PART}.compose.{name}", draft.get(name))
 
 

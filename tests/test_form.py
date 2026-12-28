@@ -851,18 +851,18 @@ def test_policy_uses_observations(materials: list[str]) -> None:
 @pytest.mark.parametrize("materials", [["series"], ["table"]])
 def test_policy_needs_environment(materials: list[str]) -> None:
     """
-    観測の数値だけで環境を答えていない課題には, 強化学習を近い雛形として
-    出し, 自動では決めずに, 環境が無いと学べないことを伝える
+    観測の数値だけで環境を答えていない課題は, 式の例から組み立てる役割になる.
+    強化学習も近い雛形として出し, 環境が無いと学べないことを伝える
     """
     problem = shaped_problem("behavior", None, "motion", "reward")
     problem = answer(problem, f"{PART}.materials", materials)
-    assert get_value(problem, ROLE) is None
+    assert get_value(problem, ROLE) == COMPOSE
     note = policy_choice(problem)["note"]
     assert note.startswith(
         "「環境やシミュレータ」が無いと、この雛形では学べません。"
     )
-    assert note.endswith("報酬の付いた記録だけから方策を学ぶ雛形は、まだあり"
-                         "ません。")
+    assert note.endswith("報酬の付いた記録だけから動き方を学ぶなら、「式で組"
+                         "み立てる」に式の例があります。")
 
     # 選んでも同じことを確認で伝える. 環境で試して集めると答えれば消える
     problem = answer(problem, ROLE, "effect")

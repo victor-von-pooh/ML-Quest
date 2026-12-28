@@ -13,8 +13,8 @@ import pytest
 
 from composed import FORMULAS, PART, composed
 from ml_quest import (
-    answer, apply_recipe, make_project, project_error, questions, recipe_from,
-    record_project
+    answer, apply_recipe, get_value, make_project, project_error, questions,
+    recipe_from, record_project
 )
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_lines import Reading
@@ -362,7 +362,7 @@ def test_order_of_row_values_is_found(
 
 def train(problem: dict, root: Path, *changes: str) -> tuple[str, dict]:
     """
-    書き出して, データセットを作り, 学習の終わりまで通す関数
+    書き出して, データがあればデータセットを作り, 学習の終わりまで通す関数
 
     Parameters
     ----------
@@ -382,7 +382,8 @@ def train(problem: dict, root: Path, *changes: str) -> tuple[str, dict]:
     """
     project = root / "project"
     make_project(problem, project)
-    export_dataset(problem, project)
+    if get_value(problem, "data.source"):
+        export_dataset(problem, project)
     done = subprocess.run([sys.executable, "train.py", *changes], cwd=project,
                           capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
