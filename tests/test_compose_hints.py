@@ -213,6 +213,41 @@ def test_near_names_keep_the_meaning(
     assert words in message and other not in message
 
 
+@pytest.mark.parametrize(("body", "fixed"), [
+    ("[[4, 2], [3, 1]]", "[[4, 2], [3, 1]]"),
+    ("array([[4, 2], [3, 1]])", "[[4, 2], [3, 1]]"),
+    ("np.array([4, 2, 3], dtype=float)", "[4, 2, 3]"),
+    ("torch.tensor([4.5, 2])", "[4.5, 2]")
+])
+def test_listed_numbers_are_rewritten(body: str, fixed: str) -> None:
+    """
+    数の並びや表を「=」と NumPy の書き方で書いた行には,「:」でつないだ行を示し,
+    そのとおりに直すと読める
+    """
+    names, term = "p: 求める 2", "a: sum(p^2) + sum(c)"
+    faults = read_compose(f"{names}\nc = {body}", term).faults
+    assert [(fault.line, fault.example) for fault in faults] == [
+        (2, f"c: {fixed}")
+    ]
+    assert read_compose(f"{names}\nc: {fixed}", term).faults == []
+
+
+@pytest.mark.parametrize(("formula", "words"), [
+    ("sum(p * array([4, 2]))", "「式で使うもの」に「c: 1, 2, 3」のように"),
+    ("sum(p * np.array([4, 2]))", "「式で使うもの」に「c: 1, 2, 3」のように"),
+    ("sum(tensor([p[0], 2]))", "stack(a, b) と書きます。"),
+    # 名前が array のデータに掛けたつもりの式
+    ("sum(array(p))", "変数 array に掛けるなら array * (…)")
+])
+def test_listing_functions_are_told(formula: str, words: str) -> None:
+    """
+    式の中で数や値の並びを作る関数には, この画面での並べ方を伝える
+    """
+    faults = read_compose("p: 求める 2", f"a: {formula}").faults
+    assert len(faults) == 1 and words in faults[0].sentence
+    assert ("掛けるなら" in faults[0].sentence) == ("掛けるなら" in words)
+
+
 @pytest.mark.parametrize(("line", "words"), [
     ("L: モデル tokens -> 1000, 語彙 1000", "番号を受け取るモデル"),
     ("E: 学習済み resnet50", "公開されている学習済みのモデル"),
