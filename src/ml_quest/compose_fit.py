@@ -74,7 +74,7 @@ def misfits(shapes: Shapes) -> list[Fault]:
     reading, book = shapes.reading, shapes.book
 
     # 繰り返しの式と, その中で使う途中の量 (今の回数の最後の値も確かめる)
-    inner = {loop.name: Shapes(reading, shapes.data, loop.name)
+    inner = {loop.name: loop_shapes(shapes, loop)
              for loop in book.loops.values()}
     trees = [("names", name, loop.nexts[name], inner[loop.name], loop.steps)
              for name, loop in book.owners.items()]
@@ -141,6 +141,39 @@ def state_hint(shapes: Shapes, tree: ast.AST) -> str:
             return hint
 
     return ""
+
+
+def loop_shapes(shapes: Shapes, loop: Loop) -> Shapes:
+    """
+    繰り返しの中の式を確かめる, 名前ごとの大きさを返す関数
+
+    次の値の式に食い違いがあると, 進めた後の状態の大きさが決まらず, 食い違いそ
+    のものを見つけられない. 1 回目の計算では, 状態は始めの値の大きさをしている
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    loop: Loop
+        繰り返し
+
+    Returns
+    ----------
+    inner: Shapes
+        繰り返しの中の, 名前ごとの大きさ. 状態の大きさが決まらなければ, 始めの
+        値の大きさにしたもの (始めの値が 1 つの数なら, 次の値に合わせて広がるの
+        で, 決まらないまま)
+    """
+    inner = Shapes(shapes.reading, shapes.data, loop.name)
+    sizes = [inner.named(name) for name in loop.starts]
+    if all(size is not None and None not in size for size in sizes):
+        return inner
+    outer = Shapes(shapes.reading, shapes.data, OUTSIDE)
+    inner = Shapes(shapes.reading, shapes.data, loop.name)
+    inner.found.update({name: outer.tree(tree) or None
+                        for name, tree in loop.starts.items()})
+
+    return inner
 
 
 def empty_slices(shapes: Shapes) -> list[Fault]:

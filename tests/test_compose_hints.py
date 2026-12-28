@@ -509,6 +509,43 @@ def test_every_pair_of_data_rows_needs_reshape() -> None:
         assert "[:, 0] と書" in fault.sentence
 
 
+# 3 台の位置と速さを, 2 つの強さで動かす課題
+CARTS = "始: [[1, 0], [-0.8, 0.5], [0.5, -1]]\nk: 求める 2\n"
+
+
+@pytest.mark.parametrize(("rows", "line", "words"), [
+    ("s: 9 回, 始め 始, 次 s + cat(s[:, 1:2], -s @ k, dim=1)", 3,
+     "s[:, 1:2] (3 x 1) と -s @ k (3) は、軸の数をそろえてください。"),
+    ("押す = -s @ k\ns: 9 回, 始め 始, 次 s + cat(s[:, 1:2], 押す, dim=1)", 4,
+     "s[:, 1:2] (3 x 1) と 押す (3) は、軸の数をそろえてください。"),
+    ("s: 9 回, 始め 始, 次 s @ ones(3, 3) + sum(k)", 3,
+     "s (3 x 2) と ones(3, 3) (3 x 3) は、行列の積 @ で計算できません。"),
+    # 一緒に進む, 始めの値が 1 つの数の状態があるとき
+    ("s: 9 回, 始め 始, 次 s @ ones(3, 3) + v\n"
+     "v: 9 回, 始め 0, 次 v + sum(k)", 3, "行列の積 @ で計算できません。"),
+])
+def test_misfits_in_loops_are_told(rows: str, line: int, words: str) -> None:
+    """
+    繰り返しの次の値の式の大きさが合わないと, 状態の大きさも決まらないが, 1 回
+    目の計算の食い違いとして伝える
+    """
+    fault, = read_compose(CARTS + rows, "a: sum(s^2)").faults
+    assert (fault.field, fault.line) == ("names", line)
+    assert words in fault.message
+
+
+@pytest.mark.parametrize("row", [
+    "s: 9 回, 始め 始, 次 s + cat(s[:, 1:2], -s @ reshape(k, 2, 1), dim=1)",
+    # 進めるたびに長くなる値と, 1 つの数から広がる値
+    "s: 9 回, 始め zeros(1), 次 cat(s, k)", "s: 9 回, 始め 0, 次 s + k",
+])
+def test_right_loops_are_accepted(row: str) -> None:
+    """
+    大きさの合う繰り返しは, 状態の大きさが変わるものも止めない
+    """
+    assert read_compose(CARTS + row, "a: sum(s[-1]^2) + sum(k)").faults == []
+
+
 def test_listed_inputs_are_told() -> None:
     """
     モデルに渡す値を [ ] で 1 つにまとめた式には, 並べて渡す書き方を伝える
