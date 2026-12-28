@@ -4,7 +4,9 @@ import ast
 import copy
 from typing import Iterable, Mapping, Optional
 
-from ml_quest.compose_check import UNEVEN_PARTS, Checker, used_names
+from ml_quest.compose_check import (
+    UNEVEN_PARTS, Checker, called_names, used_names
+)
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_language import is_language
 from ml_quest.compose_laws import law_samples, splits_rows
@@ -25,7 +27,7 @@ from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
     is_array
 )
-from ml_quest.formula_book import STEP
+from ml_quest.formula_book import STEP, Book
 from ml_quest.formula_syntax import DRAWS, FUNCTIONS, parse_formula
 
 # 雑音から作る式で使う, 作る件の数の名前 (ML-Found が見本を作るときに渡す)
@@ -265,9 +267,9 @@ def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
     places: list[str]
         使っている, 範囲から取る座標の名前
     """
-    reading = checker.reading
-    used = used_names(parse_formula(text, reading.models, mixed=True),
-                      Shapes(reading, checker.data).book)
+    reading, book = checker.reading, Shapes(checker.reading, checker.data).book
+    tree = parse_formula(text, reading.models, mixed=True)
+    used = used_names(tree, book)
     places = [name for name in reading.places if name in used]
 
     # 学習するモデルの無い課題では, いつも全ての件を一度に使うので, データは決ま
@@ -280,13 +282,49 @@ def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
     given = used & set(checker.data) - set(reading.defined)
 
     # 「件数」はその課題では表の行の数に決まるので, 乱数で作る値に数えない
-    drawn = {*DRAWS, COUNT} if reading.networks else {*DRAWS}
+    counted = bool(reading.networks) and COUNT in used
     kind = (
         DATA if parted and given else PLACES if places
-        else DRAWN if used & drawn else FIXED
+        else DRAWN if counted or redrawn(reading, book, tree, used) else FIXED
     )
 
     return kind, places
+
+
+def redrawn(
+    reading: Reading, book: Book, tree: ast.expr, used: set[str]
+) -> bool:
+    """
+    計算するたびに乱数を引き直す値かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    book: Book
+        途中の量と繰り返しの式
+    tree: ast.expr
+        式の構文木
+    used: set[str]
+        式の計算に要る全ての名前
+
+    Returns
+    ----------
+    fresh: bool
+        式か, 「=」の行か, 繰り返しの中で乱数を引くなら True. 「:」の行の乱数
+        は, 1 度だけ引いてずっと同じ値を使うので, 決まっている値と同じ
+    """
+    loops = {id(loop): loop for name, loop in book.owners.items()
+             if name in used}
+    trees = [
+        tree, *(row for name, row in book.rows.items()
+                if name in used and name not in reading.constants),
+        *(row for loop in loops.values()
+          for row in (*loop.starts.values(), *loop.nexts.values()))
+    ]
+    fresh = any(name in DRAWS for row in trees for name in called_names(row))
+
+    return fresh
 
 
 def meets_rows(checker: Checker, *texts: str) -> bool:
