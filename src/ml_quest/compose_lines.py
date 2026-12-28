@@ -235,6 +235,9 @@ BESIDE = re.compile(
 # 軸 1 つを分ける数の下限 (ML-Found が受け付ける範囲)
 LEAST_CELLS = 8
 
+# 小さくするものと同じ名前の, 確認に使う値の名前に足す言葉
+CHECKED = "確認"
+
 
 class Form(NamedTuple):
     # 使う値の式から, CAD のファイルで受け取る形. ML-Found の uses の項目の名前, 名
@@ -2906,6 +2909,13 @@ def read_formulas(
             continue
         found[name] = item
         reading.lines[(place, name)] = (number, shown)
+        first = name.removesuffix(f" ({CHECKED})")
+        if place == "measures" and ("terms", first) in reading.lines:
+            reading.notes.append(Fault(place, number, shown, (
+                f"「{first}」は「小さくするものと、守る条件」の欄にもある名前な"
+                f"ので、確認に使う値は「{name}」と表示して見分けられるようにしま"
+                "す。"
+            )))
 
 
 def titled_formula(
@@ -2927,8 +2937,9 @@ def titled_formula(
 
     Returns
     ----------
-    name: str
-        括弧の中の決まりを除いた名前
+    told: str
+        括弧の中の決まりを除いた名前. 小さくするものと同じ名前の確認に使う値に
+        は, 見分けられるように言葉を足す
     item: dict
         ML-Found の terms か measures か uses の 1 つ
 
@@ -2947,8 +2958,12 @@ def titled_formula(
     read = term_of if place == "terms" else measure_of
     title = named_unit(title)
     name, item = read(title, formula, reading)
+    # 小さくする緩めた値と, 確認する本当の値は, 同じ名前で書くのが自然
+    told = f"{name} ({CHECKED})" if place == "measures" and (
+        ("terms", name) in reading.lines
+    ) else name
     for other in ("terms", "measures"):
-        if (other, name) in reading.lines:
+        if (other, told) in reading.lines:
             raise LineError(
                 f"「{name}」という名前を 2 回使っています。結果を見分けられる"
                 "ように、別の名前にしてください。",
@@ -2962,7 +2977,7 @@ def titled_formula(
             f"{title.replace(name, right, 1)}: {formula}"
         )
 
-    return name, item
+    return told, item
 
 
 def is_titled_row(
