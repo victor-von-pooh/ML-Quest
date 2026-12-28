@@ -289,6 +289,9 @@ class Shapes:
         sizes: Sizes
             大きさ (分からなければ None)
         """
+        # 形から探す式は, 受け取った値を位置ごとに計算する
+        if model == self.reading.law:
+            return spread(*given)
         network = followed(self.reading, model)
         if "reads" in network:
             # 位置と特徴の数, 潜在表現の大きさは, 公開のモデルを読むまで分からな

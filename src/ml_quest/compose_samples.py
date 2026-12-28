@@ -4,8 +4,9 @@
 # を使う. 順番, 選択, 0 か 1 か, 整数はモデルと一緒に求められないので, SEARCH_
 # の見本に分けて後に並べ, この見本だけで別の 1 つの課題として読めるようにする.
 # SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本,
-# LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本. 同じように, それ
-# ぞれだけで 1 つの課題として読める
+# LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本, LAW_ は, 測った値
+# の表 (x, z, y の列) に合う式を形から探す見本. 同じように, それぞれだけで 1 つの
+# 課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -102,6 +103,24 @@ LATENT_USE_SAMPLES = [
     {"write": "作った画像: Dec(r[-1])",
      "means": "学んだモデルが作った画像。画像のファイルになります。"}
 ]
+LAW_NAME_SAMPLES = [
+    {"write": "f: 求める式 x, z",
+     "means": "測った値に合う式を、形から探します。x と z は、式が受け取る値の名"
+              "前です。使える関数は sqrt、sin、cos、exp、log で、「f: 求める式 "
+              "x, z, 関数 sin, 長さ 10 まで」のように絞れます。学習するモデルや"
+              "求める値とは、一緒に使えません。"}
+]
+LAW_TERM_SAMPLES = [
+    {"write": "合わせる: f(x, z) = y",
+     "means": "f の値を、測った y に合わせます。x、z、y は、入れた表の列です。時"
+              "刻の順に並んだ表なら、「合わせる: f(x[1:-1], z[1:-1]) = (y[2:] - "
+              "y[:-2]) / (2 * 0.01)」のように、前後の行の差から求めた、y の変化"
+              "の速さにも合わせられます (0.01 は行の間の時間)。"}
+]
+LAW_USE_SAMPLES = [
+    {"write": "式の値 (y と並べる): f(x, z)",
+     "means": "見つけた式で計算した値を、測った y の横に並べた表。"}
+]
 NAME_SAMPLES = [
     {"write": "x, t: 0..1",
      "means": "座標。0 から 1 の範囲から点を取って、式を確かめます。"},
@@ -133,7 +152,8 @@ NAME_SAMPLES = [
      "means": "分かっている正しい答え。pi は円周率です。"},
     *SEARCH_NAME_SAMPLES,
     *SCAN_NAME_SAMPLES,
-    *LATENT_NAME_SAMPLES
+    *LATENT_NAME_SAMPLES,
+    *LAW_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -156,7 +176,8 @@ TERM_SAMPLES = [
      "means": "最後の値。v[-1] は、50 回進めた後の v です。"},
     *SEARCH_TERM_SAMPLES,
     *SCAN_TERM_SAMPLES,
-    *LATENT_TERM_SAMPLES
+    *LATENT_TERM_SAMPLES,
+    *LAW_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -179,5 +200,6 @@ USE_SAMPLES = [
               "ます。"},
     *SEARCH_USE_SAMPLES,
     *SCAN_USE_SAMPLES,
-    *LATENT_USE_SAMPLES
+    *LATENT_USE_SAMPLES,
+    *LAW_USE_SAMPLES
 ]

@@ -4,7 +4,9 @@
 from typing import Any, Mapping, Optional
 
 from ml_quest.compose_check import check_reading, config_formula
-from ml_quest.compose_lines import Reading, read_formulas, read_names
+from ml_quest.compose_lines import (
+    LAW_BUDGET, LAW_SIZE, Reading, read_formulas, read_names
+)
 from ml_quest.compose_uses import check_uses
 
 
@@ -55,6 +57,31 @@ def read_compose(
     return reading
 
 
+def law_config(law: dict) -> dict:
+    """
+    形から探す式の行に, 書いていない決まりを足す関数
+
+    書き出した後で, 長さと試す式の数を config から変えられるように, 書かなかった
+    ときの値もそのまま並べる
+
+    Parameters
+    ----------
+    law: dict
+        読んだ行の models の 1 つ (inputs と formula)
+
+    Returns
+    ----------
+    config: dict
+        ML-Found の models の 1 つ
+    """
+    written = law["formula"] if isinstance(law["formula"], dict) else {}
+    config = {"inputs": law["inputs"], "formula": {
+        "size": LAW_SIZE, "budget": LAW_BUDGET, **written
+    }}
+
+    return config
+
+
 def compose_config(reading: Reading) -> dict:
     """
     読んだ行を, ML-Found の config の compose の形にする関数
@@ -75,7 +102,8 @@ def compose_config(reading: Reading) -> dict:
         "constants": {name: config_formula(item) if isinstance(item, str)
                       else item for name, item in reading.constants.items()},
         "unknowns": reading.unknowns, "sequences": reading.sequences,
-        "models": reading.models,
+        "models": {name: law_config(item) if "formula" in item else item
+                   for name, item in reading.models.items()},
         "values": {name: config_formula(text)
                    for name, text in reading.values.items()},
         "loops": {

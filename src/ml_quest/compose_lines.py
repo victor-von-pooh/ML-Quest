@@ -295,6 +295,14 @@ EITHER = re.compile(r"0\s*(?:/|か)\s*1(?![\d.])|するか(?:どうか|しない
 EACH = re.compile(r"(?:データの\s*)?(?:1\s*)?(?:件|行|枚)ごとに?"
                   r"(?![^\s\d\[x×*])\s*(?:[x×*]\s*)?")
 
+# 形から探す式の行の書き方と, 四則のほかに使える関数, 式の長さの上限, 書かなか
+# ったときの長さと試す式の数 (どれも ML-Found と同じ)
+LAW_LINE = re.compile(r"求める\s*(?:数?式|関数)(?!\w)\s*[,:]?\s*(.*)$")
+LAW_FUNCTIONS = ("sqrt", "sin", "cos", "exp", "log")
+LONGEST_LAW = 30
+LAW_SIZE = 16
+LAW_BUDGET = 100_000
+
 # 整数で求められる値の大きさの上限 (ML-Found と同じ. 式の中で 1 の違いを表せる
 # 大きさ)
 MAX_WHOLE = 2 ** 24
@@ -312,7 +320,10 @@ SEARCH_WAYS = (
     (r"[Ii]nt(?:eger)?\b", "整数は、「n: 求める 5, 整数, 0..10」のように書きます。"),
     (r"ごと|毎|\b[Ee]ach\b",
      "データの 1 件ごとに求める値は、「z: 求める 件ごと 16」のように、「件ごと」"
-     "の後に 1 件分の形を書きます (1 件に 1 つなら「z: 求める 件ごと」)。")
+     "の後に 1 件分の形を書きます (1 件に 1 つなら「z: 求める 件ごと」)。"),
+    (r"式|関数",
+     "データに合う式を形から探すなら、「f: 求める式 x, z」のように、式が受け取る"
+     "値の名前を並べます。")
 )
 
 # 求める値の種類の語と, ML-Found の項目の名前
@@ -326,7 +337,8 @@ NAMED_EXAMPLE = "[東, 西, 南] x [朝, 夜]"
 FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
     "-3..3」、データの 1 件ごとに求める値「z: 求める 件ごと 16」、求める順番「"
-    "順: 求める 順列 8」、モデル「u: モデル x, t -> 1」、"
+    "順: 求める 順列 8」、形から探す式「f: 求める式 x, z」、モデル「u: モデル "
+    "x, t -> 1」、"
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
     "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
     f"essages」、既製のモデル「{READY_EXAMPLE}」「{IMAGE_EXAMPLE}」「"
@@ -419,7 +431,8 @@ class Reading:
     uses: dict[str, dict] = field(default_factory=dict)
 
     # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり (既製のモデ
-    # ルは pretrained に名前, 調整の前のモデルは of に相手だけ)
+    # ルは pretrained に名前, 調整の前のモデルは of に相手だけ. 形から探す式には
+    # 層が無いので, models にだけ入れて, ここには入れない)
     networks: dict[str, dict] = field(default_factory=dict)
 
     # 座標の名前から, 範囲の中で値が上下する回数 (書いたものだけ)
@@ -492,6 +505,25 @@ class Reading:
                    for output in item.get("outputs", [])}
 
         return outputs
+
+    @property
+    def law(self) -> Optional[str]:
+        """
+        形から探す式の名前を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        law: Optional[str]
+            「求める式」と書いた, 初めの行の名前 (無ければ None)
+        """
+        law = next((name for name, item in self.models.items()
+                    if "formula" in item), None)
+
+        return law
 
     @property
     def texts(self) -> list[str]:
@@ -704,6 +736,15 @@ def split_head(plain: str) -> tuple[str, str, str]:
     head, sign = plain[:found.start()].strip(), found.group()
     body = plain[found.end():].strip()
     called = re.fullmatch(rf"({NAME})\s*\((?:{NAME}|[\s,])+\)", head)
+    law = LAW_LINE.match(body) if called else None
+    if law:
+        # 「f(x, z): 求める式」は, 括弧の中が受け取る値の名前
+        taken = head[head.index("(") + 1:-1].strip()
+        rest = law.group(1)
+        raise LineError(
+            "式が受け取る値の名前は、「求める式」の後に書いてください。",
+            f"{called.group(1)}: 求める式 {taken}{', ' if rest else ''}{rest}"
+        )
     if called and sign == "=" and not body.startswith("="):
         raise LineError(
             f"関数の形では書けません。括弧を外して、{called.group(1)} だけを"
@@ -800,15 +841,17 @@ def check_taken(name: str, body: str) -> None:
     LineError
         使えない名前の場合
     """
-    called = is_model(body) or body.startswith("既製のモデル") or (
+    law = LAW_LINE.match(body) is not None
+    called = law or is_model(body) or body.startswith("既製のモデル") or (
         UNTUNED_LINE.match(body) is not None
     )
     if (called and name in FUNCTIONS) or (
         name in TAKEN_NAMES and (called or body.startswith("求める"))
     ):
         raise LineError(
-            f"{name} は、{'モデル' if called else '求める値'}には付けられない"
-            "名前です。別の名前にしてください。", f"{name}_1"
+            f"{name} は、"
+            f"{'求める式' if law else 'モデル' if called else '求める値'}には"
+            "付けられない名前です。別の名前にしてください。", f"{name}_1"
         )
 
 
@@ -1052,6 +1095,14 @@ def read_item(
     if not names:
         raise LineError(f"「{sign}」の前に、名前がありません。",
                         row_of("x", sign, body))
+    if law := LAW_LINE.match(body):
+        if len(names) > 1:
+            raise LineError(
+                "求める式は、1 つの問題に 1 つだけ書けます。別の問題に分けて、1 "
+                "つずつ探してください。", f"{names[0]}: {body}"
+            )
+        reading.models[names[0]] = law_of(names[0], law.group(1))
+        return
     unknown = re.match(r"求める\s*[,:]?\s*(.*)$", body)
     body, cycles = (body, None) if unknown else cycles_of(names, body)
     place = None if unknown else place_of(body)
@@ -1093,6 +1144,123 @@ def read_item(
         reading.constants[name] = constant_of(
             name, body, {*reading.heads, *reading.defined} - {name}
         )
+
+
+def law_of(name: str, body: str) -> dict:
+    """
+    形から探す式の, 受け取る値の名前と探し方を読む関数
+
+    Parameters
+    ----------
+    name: str
+        式の名前
+    body: str
+        「求める式」の後. 例: x, z, 関数 sin exp, 長さ 10 まで
+
+    Returns
+    ----------
+    law: dict
+        ML-Found の models の 1 つ. inputs (受け取る値の名前) と formula (探し
+        方の functions と size. 書いていなければ True)
+
+    Raises
+    ----------
+    LineError
+        受け取る値の名前が無い場合と, 読めない項目がある場合
+    """
+    example = f"{name}: 求める式 x, z"
+    body, *arrow = re.split(r"\s*[-=]>", body, maxsplit=1)
+    if arrow:
+        raise LineError(
+            "求める式が出すのは、いつも 1 つの数です。「->」の後は要りません。",
+            f"{name}: 求める式 {body}", tuple(written_words(arrow[0]))
+        )
+    inputs: list[str] = []
+    settings: dict[str, Any] = {}
+    for piece in filter(None, split_outside(body, ",")):
+        used = re.fullmatch(r"(?:使う)?関数\s*[:は]?\s*(.+)", piece)
+        longest = re.fullmatch(
+            r"(?:式の)?長さ\s*[:は]?\s*(\d+)\s*(?:まで|以下|以内)?", piece
+        )
+        if piece in ("四則だけ", "四則のみ", "関数なし") or used and (
+            used.group(1) in ("なし", "無し")
+        ):
+            settings["functions"] = []
+        elif used:
+            settings["functions"] = law_functions(name, used.group(1))
+        elif piece in LAW_FUNCTIONS and "functions" in settings:
+            # 「関数 sin, exp」と, 関数の名前も「,」で区切った書き方
+            settings["functions"].append(piece)
+        elif longest:
+            settings["size"] = int(longest.group(1))
+        elif piece in FUNCTIONS:
+            raise LineError(
+                f"{piece} は関数の名前なので、式が受け取る値の名前にはできませ"
+                "ん。" + (f"使う関数なら、「関数 {piece}」と書きます。"
+                          if piece in LAW_FUNCTIONS else "")
+            )
+        elif re.fullmatch(NAME, piece):
+            check_name(piece, ":")
+            inputs.append(piece)
+        else:
+            listed = piece.split()
+            raise LineError(
+                f"「{piece}」を読めません。書けるのは、式が受け取る値の名前「x"
+                ", z」、使う関数「関数 sin exp」、長さの上限「長さ 10 まで」です"
+                "。「,」で区切ってください。",
+                f"{name}: 求める式 {body.replace(piece, ', '.join(listed))}"
+                if all(re.fullmatch(NAME, item) for item in listed) else ""
+            )
+    doubled = [item for item, count in Counter(inputs).items() if count > 1]
+    if not inputs or doubled:
+        raise LineError(
+            f"{doubled[0]} を 2 回書いています。受け取る値には、1 つずつ違う名前"
+            "を付けてください。" if doubled else
+            "式が受け取る値の名前がありません。見つけた式は、この名前で書きます。"
+            f"例: 「{example}」。"
+        )
+    if not 1 <= settings.get("size", 1) <= LONGEST_LAW:
+        raise LineError(
+            f"式の長さの上限は、1 から {LONGEST_LAW} の整数で書いてください。長"
+            "さは、名前、数、四則、累乗、関数の数の合計です。書かなければ "
+            f"{LAW_SIZE} です。"
+        )
+    law = {"inputs": inputs, "formula": settings or True}
+
+    return law
+
+
+def law_functions(name: str, text: str) -> list[str]:
+    """
+    形から探す式に使う, 四則のほかの関数を読む関数
+
+    Parameters
+    ----------
+    name: str
+        式の名前
+    text: str
+        「関数」の後. 例: sin exp
+
+    Returns
+    ----------
+    functions: list[str]
+        関数の名前
+
+    Raises
+    ----------
+    LineError
+        使えない関数がある場合
+    """
+    functions = [item for item in re.split(r"[\s・と]+", text) if item]
+    wrong = [item for item in functions if item not in LAW_FUNCTIONS]
+    if wrong:
+        raise LineError(
+            f"求める式 {name} に、{'、'.join(wrong)} という関数は使えません。使え"
+            f"るのは {'、'.join(LAW_FUNCTIONS)} です。どれも使わないなら、「四則"
+            "だけ」と書きます。"
+        )
+
+    return functions
 
 
 def is_model(body: str) -> bool:

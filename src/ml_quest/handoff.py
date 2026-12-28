@@ -73,6 +73,10 @@ COMPOSE_NEEDS = {
 # 学習するモデルが無く, 求める値がある問題で, 推論の段階が要らない理由の文
 ANSWER_NEEDS = "求めた値そのものが答えです。"
 
+# 式を形から探す問題で, 推論の段階が要らない理由の文
+LAW_NEEDS = ("見つけた式そのものが答えです。学習・評価の段階の結果に、長さごとの"
+             "式が並びます。")
+
 # 方策の守りの項目 (ML-Found の make_guards と safety_key に渡す答え)
 POLICY_KEYS = ["action_limits", "stop", "fallback", "fallback_action",
                "safety_key", "approver"]
@@ -1226,6 +1230,8 @@ def stage_needs(
         # 求めた値そのものが答えの問題は, 後ろの段階が答えの表を出す
         if reading.unknowns and not reading.models:
             needs["infer"].update(answers=True, reason=ANSWER_NEEDS)
+        if reading.law is not None:
+            needs["infer"]["reason"] = LAW_NEEDS
         return needs
 
     # 方策と異常の検知の距離で要らない段階

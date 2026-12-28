@@ -7,6 +7,7 @@ from typing import Mapping, Optional
 from ml_quest.compose_check import UNEVEN_PARTS, Checker, used_names
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_language import is_language
+from ml_quest.compose_laws import law_samples
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import (
@@ -344,8 +345,11 @@ def use_samples(reading: Reading) -> list[dict]:
     ----------
     samples: list[dict]
         候補ごとの write (そのまま写せる行) と means (画面の文). 学習するモデル
-        も, 立体か輪郭になる求める値も無い課題と, 文を書く既製のモデルでは空
+        も, 立体か輪郭になる求める値も, 形から探す式も無い課題と, 文を書く既製の
+        モデルでは空
     """
+    if reading.law is not None:
+        return law_samples(reading)
     calls = [call for name, network in reading.networks.items()
              if "inputs" in network
              for call in [model_use(reading, name)] if call is not None]

@@ -2745,9 +2745,12 @@ def data_findings(
             "ません。2 件以上のデータを入れてください"
         ))
     elif rows < FEW_ROWS and not (
-        # 全ての行で 1 つの答えを決める課題では, 少なくても足りている
-        is_composed(problem)
-        and takes_all_rows(problem, read_composed(problem))
+        # 全ての行で 1 つの答えを決める課題と, 式を形から探す課題では, 少なく
+        # ても足りている
+        is_composed(problem) and (
+            read_composed(problem).law is not None
+            or takes_all_rows(problem, read_composed(problem))
+        )
     ):
         found.append(finding(
             "warning", "data.source",
