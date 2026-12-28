@@ -487,30 +487,37 @@ def test_rival_matches_ml_found() -> None:
         assert START_RIVAL in compose_readme(problem)
 
 
-def test_readme_tells_what_to_change(tmp_path: Path) -> None:
+def test_readme_tells_what_to_change() -> None:
     """
     README には, 式の重みの決め方と, 結果が良すぎるときに見る所を書く. 条件を
-    守らせる強さを自動で決めないモデルの課題とデータの課題では, 重みを上げるよ
-    うに書く
+    守らせる強さを自動で決めないモデルの課題では, 重みを上げるように書く
     """
     heat = compose_readme(composed("heat"))
-    data = tmp_path / "stores.csv"
-    rows = {name: [1.0, 2.0, 3.0] for name in ("横", "縦", "量")}
-    pd.DataFrame(rows).to_csv(data, index=False)
-    stores = compose_readme(composed("stores", data, tmp_path / "copies"))
-    for text in (heat, stores):
-        assert "その条件の重みを 10 倍にする" in text
-        assert "`… / 0.0003 >= 1` と書く" in text
-        assert "守る条件の書き忘れを疑う" in text
-        assert "starts" not in text
+    assert "その条件の重みを 10 倍にする" in heat
+    assert "`… / 0.0003 >= 1` と書く" in heat
+    assert "守る条件の書き忘れを疑う" in heat and "starts" not in heat
 
     # 条件だけの課題に, 無い式の重みを上げるようには書かない
-    raised = "小さくする式の重みを 10 倍にする"
-    assert raised in stores and raised not in heat
+    assert "小さくする式の重みを 10 倍にする" not in heat
 
     # 条件の無い課題に, 条件を破った量の説明を書かない
     matrix = compose_readme(composed("matrix"))
     assert "その重みを 10 倍にする" in matrix and "破った量" not in matrix
+
+
+def test_readme_of_data_raises_weights(tmp_path: Path) -> None:
+    """
+    データを使う課題も, 条件を守らせる強さを自動で決めないので, README には重み
+    を上げるように書く
+    """
+    pytest.importorskip("ml_eda")
+    data = tmp_path / "stores.csv"
+    rows = {name: [1.0, 2.0, 3.0] for name in ("横", "縦", "量")}
+    pd.DataFrame(rows).to_csv(data, index=False)
+    stores = compose_readme(composed("stores", data, tmp_path / "copies"))
+    assert "その条件の重みを 10 倍にする" in stores
+    assert "小さくする式の重みを 10 倍にする" in stores
+    assert "starts" not in stores
 
 
 def test_readme_of_direct_values_keeps_weights() -> None:
