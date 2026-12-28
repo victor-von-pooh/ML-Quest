@@ -6,15 +6,16 @@ import ast
 from typing import Any, Mapping, Optional
 
 from ml_quest.compose_hints import READY_EXAMPLE
-from ml_quest.compose_lines import TEXT_ENDINGS, Reading
+from ml_quest.compose_lines import SCORED, TEXT_ENDINGS, Reading
 from ml_quest.compose_shapes import followed
 from ml_quest.formula_syntax import near_names, parse_formula
 
 # 2 つ目に, 正解のトークンの番号を受け取る関数
 LABELED = ("ce", "logp", "pick")
 
-# 文の行の書き方ごとの, 列の使い方の呼び名
-USES = {"prompt": "問い", "answer": "答え", "whole": "文の全体"}
+# 文と会話の行の書き方ごとの, 列の使い方の呼び名
+USES = {"prompt": "問い", "answer": "答え", "whole": "文の全体",
+        "talk": "会話"}
 
 
 def is_nested(value: Any) -> bool:
@@ -73,7 +74,7 @@ def is_ready(reading: Reading, name: str) -> bool:
 
 def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
     """
-    文の行で使う列ごとの, 使い方を返す関数
+    文と会話の行で使う列ごとの, 使い方を返す関数
 
     Parameters
     ----------
@@ -87,11 +88,35 @@ def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
     """
     uses: dict[str, list[tuple[str, str]]] = {}
     for name, item in reading.sequences.items():
-        for part, column in item.items():
-            use = part if "prompt" in item else "whole"
-            uses.setdefault(column, []).append((use, name))
+        whole = "talk" if "scored" in item else "whole"
+        for part in ("prompt", "answer"):
+            if part in item:
+                use = part if "prompt" in item else whole
+                uses.setdefault(item[part], []).append((use, name))
 
     return uses
+
+
+def talk_columns(reading: Reading) -> list[str]:
+    """
+    会話の行で使う列の, 式での名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    columns: list[str]
+        列の名前 (書いた順. 重なりは除く)
+    """
+    columns = list(dict.fromkeys(
+        item["answer"] for item in reading.sequences.values()
+        if "scored" in item
+    ))
+
+    return columns
 
 
 def asked_name(reading: Reading) -> str:
@@ -106,7 +131,7 @@ def asked_name(reading: Reading) -> str:
     Returns
     ----------
     name: str
-        問いの列 (問いの無い文なら, 文の全体の列)
+        問いの列 (問いの無い文と会話なら, その列)
     """
     items = list(reading.sequences.values())
     name = next((item["prompt"] for item in items if "prompt" in item),
@@ -151,15 +176,25 @@ def text_faults(
                 + f": {'、'.join(near or data) or 'ありません'}。"
             )))
         elif data[column] is None:
+            row, unit = ("会話", "1 つの会話") if "talk" in kinds else (
+                "文", "1 件の文"
+            )
             faults.append((name, (
-                "「文」の行で使えるのは、表の列です。1 行に 1 件の文を入れた表 "
-                "(CSV や JSONL) のデータにしてください。"
+                f"「{row}」の行で使えるのは、表の列です。1 行に {unit}を入れた"
+                "表 (CSV や JSONL) のデータにしてください。"
             )))
         elif len(kinds) > 1:
             faults.append((uses[-1][1], (
                 f"{column} を、{'としても、'.join(USES[kind] for kind in kinds)}"
                 "としても使っています。使い方で番号の付け方が変わるので、デー"
                 "タに同じ中身の列を別の名前で足して、そちらを使ってください。"
+            )))
+        elif "talk" in kinds and column + SCORED in data:
+            # 正解にする所の印を, 同じ名前で列に足す
+            faults.append((name, (
+                f"データに {column + SCORED} という列があります。会話 {column} "
+                "の正解にする所を、同じ名前で書き出すので、列の名前を替えてくだ"
+                "さい。"
             )))
 
     # 文の行から決まる名前 (後ろに _mask と _labels を付けたもの) の重なり
@@ -259,10 +294,11 @@ def language_message(
         if name in reading.models and is_ready(reading, name):
             example = f"{name}({text}, {text}_mask)"
             if first in data:
+                row = "会話" if first in talk_columns(reading) else "文"
                 message = (
                     f"既製のモデル {name} に、列 {first} をそのまま渡していま"
-                    "す。「式で使うもの」に「文」の行を書いて番号の並びにし、"
-                    f"その名前を渡してください (例: {text}: 文 {first}、"
+                    f"す。「式で使うもの」に「{row}」の行を書いて番号の並びに"
+                    f"し、その名前を渡してください (例: {text}: {row} {first}、"
                     f"{example})。"
                 )
                 return message

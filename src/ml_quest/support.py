@@ -20,7 +20,7 @@ from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
     KEEPS_KEY, active_value, chosen_steps, content_kind_of, count_values,
     demonstrations_of, follows_demonstrations, form_answers, get_value,
-    holds_graphs, is_answered, picks_behavior, steps_fault
+    holds_graphs, is_answered, picks_behavior, steps_fault, talk_names
 )
 from ml_quest.questions import AHEAD_TITLE, BY_ID, PART
 from ml_quest.verdict import spaced
@@ -1575,16 +1575,25 @@ def language_guides(problem: dict, answers: dict) -> list[str]:
     kind = language_kind(answers)
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in ("names", "terms", "measures")}
-    sentences = [] if drafted_kind(fields) is None else [
-        f"{LANGUAGE_DRAFTS[kind]}の例を入れました。"
+    talks = talk_names(problem)
+    drafted = drafted_kind(fields, talks) is not None
+    sentences = [] if not drafted else [
+        f"{LANGUAGE_DRAFTS[kind]}の例を"
+        f"{'、データの会話の列に合わせて' if talks else ''}入れました。"
         f"「{BY_ID[f'{PART}.compose.names']['title']}」で、列の名前とモデルの"
         "名前を、自分のものに書き替えてください。"
     ]
-    if kind == "distill":
+    if drafted and not talks and kind in ("answers", "preference"):
+        sentences.append(
+            "何往復もある会話 (user と assistant の発言の並び) の列があるデータ"
+            "を入れると、会話のまま学ぶ例に替わります。"
+        )
+    if kind == "distill" and not talks:
         sentences.append(
             "表には、問いの列のほかに、答えの列も要ります。教師の確率は、その答え"
             "の文に沿って、トークンごとに比べます。"
         )
+    if kind == "distill":
         sentences.append(
             "教師のモデルではなく、検査の合否や採点を手がかりにするなら、良い"
             f"答えと悪い答えの組を作り、「{BY_ID[f'{PART}.clues']['title']}」で"

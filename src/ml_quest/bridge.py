@@ -15,6 +15,7 @@ from ml_quest.compose_role import (
     paired_names, read_composed, takes_all_rows, used_data,
     written_split
 )
+from ml_quest.compose_talks import asked_talk, has_talks, has_texts
 from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
 )
@@ -160,6 +161,16 @@ COMPOSE_TEXT_NOTE = (
 COMPOSE_ASKED_NOTE = (
     "分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにして"
     "あります。無作為に変えると、学習に使った問いで確かめることになります。"
+)
+COMPOSE_TALK_NOTE = (
+    "会話の列は、発言の並びのまま書き出します。モデルの対話の書き方で番号の並び"
+    "にするのは、学習のコードです。欠けた値があれば、「欠損のある行の削除」の手順"
+    "で無くしてください。"
+)
+COMPOSE_START_NOTE = (
+    "分割は、初めの user の発言までが同じ会話がいつも同じ側に入るように、会話の列"
+    "でグループごとにしてあります。無作為に変えると、学習に使った会話の始まりで確"
+    "かめることになります。"
 )
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
@@ -1222,10 +1233,13 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             {"op": "filter_rows", "column": column, "compare": "notna"}
             for column in lacking
         ] + recipe["steps"]
-    notes.append(COMPOSE_TEXT_NOTE if reading.sequences
-                 else COMPOSE_NOTES[kind])
+    notes += [*([COMPOSE_TEXT_NOTE] if has_texts(reading) else []),
+              *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
+        COMPOSE_NOTES[kind]
+    ]
     if reading.sequences and not given:
-        notes.append(COMPOSE_ASKED_NOTE)
+        notes.append(COMPOSE_ASKED_NOTE if asked_talk(reading) is None
+                     else COMPOSE_START_NOTE)
     if lacking:
         notes.append(COMPOSE_LACKING_NOTE.format(columns="」「".join(lacking)))
     if given:

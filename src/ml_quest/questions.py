@@ -1966,7 +1966,8 @@ QUESTIONS: list[dict[str, Any]] = [
              " 0 から 1 に進む数です。「β = progress」のように、少しずつ強くし"
              "たい重みに使います。手元のデータを入れると、データの名前は、書か"
              "なくても式で使えます。言語モデルの調整なら、「qa: 文 question に続"
-             "けて answer」 (問いの列と答えの列)、「policy: 既製のモデル "
+             "けて answer」 (問いの列と答えの列) か「qa: 会話 messages」 (何往復も"
+             "ある会話の列)、「policy: 既製のモデル "
              "Qwen/Qwen2.5-0.5B-Instruct, LoRA 8」、「base: policy の調整の前」、"
              "「teacher: 既製のモデル …, 固定」と書き、式では "
              "policy(qa, qa_mask) と qa_labels (正解) を使います。"},

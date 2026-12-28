@@ -1,5 +1,7 @@
-# 言語モデルの調整の課題で使う, 手元で作る小さな言語モデルと, 規則から作る表
-# (テストで使う). 問いは数字の並びで, 答えは最後の数字を決めた形で書いたもの
+# 言語モデルの調整の課題で使う, 手元で作る小さな言語モデルと, 規則から作る表と
+# 会話 (テストで使う). 問いは数字の並びで, 答えは最後の数字を決めた形で書いた
+# もの
+import json
 from pathlib import Path
 import random
 from typing import Optional
@@ -23,6 +25,16 @@ END, UNKNOWN = "<end>", "<unk>"
 
 # 調整の課題の表の列ごとの, 最後の数字から答えを作る決まり
 ANSWERS = {"answer": "{0}{0}{0}", "chosen": "{0}", "rejected": "{0}{0}"}
+
+# 会話の 2 つ目の問い. 1 つ目の問いの最後の数字を, もう一度答える. 数字が入って
+# いないので, 前の発言を読まないと答えられない
+AGAIN = "0>"
+
+# 対話の書き方. 発言を並べ, assistant の発言の後ろにだけ, 終わりの印を付ける
+CHAT = (
+    "{% for message in messages %}{{ message.content }}"
+    "{% if message.role == 'assistant' %}" + END + "{% endif %}{% endfor %}"
+)
 
 
 def questions_of(count: int, seed: int) -> list[str]:
@@ -78,9 +90,84 @@ def write_talks(root: Path, count: int = 1200) -> Path:
     return path
 
 
+def spoken(*texts: str) -> list[dict]:
+    """
+    user から交互に話す会話を作る関数
+
+    Parameters
+    ----------
+    texts: str
+        発言の文
+
+    Returns
+    ----------
+    messages: list[dict]
+        role と content の辞書の並び
+    """
+    messages = [
+        {"role": ("user", "assistant")[place % 2], "content": text}
+        for place, text in enumerate(texts)
+    ]
+
+    return messages
+
+
+def write_rows(path: Path, rows: list[dict]) -> Path:
+    """
+    1 行に 1 件の JSONL を書く関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    rows: list[dict]
+        件ごとの列の値
+
+    Returns
+    ----------
+    path: Path
+        書いたファイル
+    """
+    path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+
+    return path
+
+
+def write_dialogues(root: Path, kind: str, count: int = 1200) -> Path:
+    """
+    2 往復の会話の JSONL を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+    kind: str
+        学ぶ答えの出どころ (preference なら, 2 つ目の答えだけが違う会話の組)
+    count: int = 1200
+        件数
+
+    Returns
+    ----------
+    path: Path
+        ファイル
+    """
+    names = {"messages": ("answer", "answer")} if kind != "preference" else {
+        "chosen": ("chosen", "chosen"), "rejected": ("chosen", "rejected")
+    }
+    rows = [
+        {name: spoken(ask, ANSWERS[first].format(ask[-2]),
+                      AGAIN, ANSWERS[last].format(ask[-2]))
+         for name, (first, last) in names.items()}
+        for ask in questions_of(count, 1)
+    ]
+    path = write_rows(root / "talks.jsonl", rows)
+
+    return path
+
+
 def save_speaker(
     root: Path, width: int = 64, steps: int = 200, spare: int = 0,
-    letters: str = LETTERS
+    letters: str = LETTERS, chat: Optional[str] = None
 ) -> Path:
     """
     小さな言語モデルと tokenizer を, 既製の重みの代わりに保存する関数
@@ -98,6 +185,8 @@ def save_speaker(
         出力に足す, 使わない番号の数
     letters: str = LETTERS
         語彙の並び
+    chat: Optional[str] = None
+        対話の書き方 (無ければ, 問いのすぐ後に答えを続けるモデル)
 
     Returns
     ----------
@@ -117,6 +206,7 @@ def save_speaker(
     tokenizer = transformers.PreTrainedTokenizerFast(
         tokenizer_object=inner, eos_token=END, unk_token=UNKNOWN
     )
+    tokenizer.chat_template = chat
     path = root / f"speaker-{width}-{spare}-{letters[0]}"
     tokenizer.save_pretrained(path)
 

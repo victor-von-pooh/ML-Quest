@@ -9,8 +9,11 @@ from typing import Any
 
 import yaml
 
-from ml_quest.compose_language import is_nested
+from ml_quest.compose_language import is_nested, talk_columns
 from ml_quest.compose_lines import Reading
+from ml_quest.compose_talks import (
+    TALK_PART, asked_talk, counted_text, has_talks, has_texts
+)
 
 # 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前 (LoRA
 # を使うときは 2 つ目も)
@@ -41,6 +44,14 @@ LANGUAGE_GROUPS = (
     "分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにし"
     "てください (画面では、初めからそうなっています)。"
 )
+TALK_TEXTS = (
+    "会話の列は、発言の並びのまま書き出してください (番号の並びにするのは "
+    "`train.py` です)。"
+)
+TALK_GROUPS = (
+    "分割は、同じ始まりの会話がいつも同じ側に入るように、会話の列でグループごと"
+    "にしてください (画面では、初めからそうなっています)。"
+)
 
 # config の学習の節に足す行
 TRAINER_LINES = f'''\
@@ -54,24 +65,23 @@ TRAINER_LINES = f'''\
 '''
 
 # config の文の節
-LANGUAGE_CONFIG = '''
-# 文の扱い
-language:
+CHAT_LINES = '''\
   # 問いを, モデルの対話の書き方で包むか. auto なら, 書き方を持つモデルだけ
   chat: auto
-  # これより長い件は, 学習にも評価にも使わない (問いと答えを合わせたトークン)
+'''
+LANGUAGE_CONFIG = Template('''
+# 文の扱い
+language:
+$chat  # $long
   max_tokens: 1024
   # 学習の前と後に, 実際に答えを書かせる件数と, 1 件に書かせるトークンの上限
   written: 8
   new_tokens: 128
-'''
+''')
 
 # 表の列を取り出す関数 (文の列は文字のまま)
-TEXT_VALUES = f'''\
-{inspect.getsource(is_nested)}
-
-''' + '''\
-def split_values(
+TEXT_VALUES = Template('''\
+${nested}def split_values(
     dataset: Dataset, split: str, names: dict, texts: dict
 ) -> dict:
     """
@@ -86,12 +96,12 @@ def split_values(
     names: dict
         式の名前から, 列の名前
     texts: dict
-        文の列の, 式の名前 (text_uses の値)
+        ${kinds}の列の, 式の名前から使い方 (text_uses の値)
 
     Returns
     ----------
     values: dict
-        式の名前から, 文字の並びか, (件数, 1) の値
+        式の名前から, ${forms}か, (件数, 1) の値
     """
     frame, values, faults = dataset.frames[split], {}, []
     for name, column in names.items():
@@ -102,15 +112,7 @@ def split_values(
                 f"列 {column} に、欠けた値があります。データの分析で「欠損のあ"
                 "る行の削除」の手順を足してください。"
             )
-        elif name in texts and any(map(is_nested, frame[column])):
-            faults.append(
-                f"列 {column} には、1 行に 1 つの文でなく、発言などの並びが入っ"
-                "ています。1 行に 1 組の、問いの列と答えの列に分けてくださ"
-                "い。"
-            )
-        elif name in texts:
-            values[name] = [str(value) for value in frame[column]]
-        elif frame[column].dtype.kind not in "biuf":
+${cells}        elif frame[column].dtype.kind not in "biuf":
             faults.append(
                 f"列 {column} は数の列ではありません。文として使うなら、式で使"
                 "うものに「文」の行を書いてください。"
@@ -123,10 +125,26 @@ def split_values(
         stop(f"データセット ({split}) に、式で使えない列があります。", faults)
 
     return values
+''')
+
+# 会話の列と文の列の, 値を取り出す行
+TALK_CELLS = '''\
+        elif texts.get(name) == "talk":
+            values[name] = list(frame[column])
+'''
+TEXT_CELLS = '''\
+        elif name in texts and any(map(is_nested, frame[column])):
+            faults.append(
+                f"列 {column} には、1 行に 1 つの文でなく、発言などの並びが入っ"
+                "ています。会話なら、問題の設定の「文」の行を「会話 …」に替えて"
+                "、書き出し直してください。"
+            )
+        elif name in texts:
+            values[name] = [str(value) for value in frame[column]]
 '''
 
 # 文を番号の並びにする関数
-NUMBER_PART = '''
+NUMBER_PART = Template('''
 
 def text_uses(cfg: Any) -> dict:
     """
@@ -140,14 +158,11 @@ def text_uses(cfg: Any) -> dict:
     Returns
     ----------
     uses: dict
-        列の名前から, prompt (問い), answer (答え), whole (文の全体)
+        列の名前から, $uses
     """
     uses = {}
     for item in cfg.compose.sequences.values():
-        if "prompt" in item:
-            uses[item["prompt"]] = "prompt"
-        uses[item["answer"]] = "answer" if "prompt" in item else "whole"
-
+$parts
     return uses
 
 
@@ -223,7 +238,10 @@ def read_tokenizer(networks: dict) -> Any:
             model.resize_token_embeddings(min(counts.values()))
 
     return tokenizer
+''')
 
+# 文の列を番号の並びにする関数
+ROW_PART = Template('''
 
 def numbered(tokenizer: Any, use: str, text: str, chat: bool) -> list:
     """
@@ -265,6 +283,51 @@ def numbered(tokenizer: Any, use: str, text: str, chat: bool) -> list:
     return ids
 
 
+def number_rows(cfg: Any, tokenizer: Any, values: dict) -> tuple:
+    """
+    文の列を番号の並びにする関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (compose.sequences と language)
+    tokenizer: Any
+        tokenizer
+    values: dict
+        分割 1 つの, 名前を付けたデータ (文の列は文字の並び)
+
+    Returns
+    ----------
+    ids: dict
+        文の列の名前から, 番号の並び
+    lost: dict
+        使わない件の番号から, 理由
+    changed: dict
+        一部だけを使う件 (文の列では, いつも空)
+    """
+    uses, limit = text_uses(cfg), int(cfg.language.max_tokens)
+    chat = bool(tokenizer.chat_template) if cfg.language.chat == "auto" else (
+        bool(cfg.language.chat)
+    )
+    ids = {name: [numbered(tokenizer, use, text, chat)
+                  for text in values[name]]
+           for name, use in uses.items()$chosen}
+    items = [list(item.values())
+             for item in cfg.compose.sequences.values()$whole]
+    lost = {
+        row: f"トークンの数が上限の {limit} を超える"
+        for row in range(len(ids[items[0][0]])) if any(
+            sum(len(ids[column][row]) for column in item) > limit
+            for item in items
+        )
+    }
+
+    return ids, lost, {}
+''')
+
+# 番号の並びにする行を, 分割ごとにまとめる関数
+SPLIT_PART = Template('''
+
 def repeated_notes(cfg: Any, tensors: dict) -> list:
     """
     学習用と同じ問いが, 検証用かテスト用にもあることを伝える文を作る関数
@@ -274,25 +337,23 @@ def repeated_notes(cfg: Any, tensors: dict) -> list:
     cfg: Any
         config (compose.sequences)
     tensors: dict
-        分割の名前から, 名前を付けたデータ (文の列は文字の並び)
+        分割の名前から, 名前を付けたデータ (番号の並びにする前)
 
     Returns
     ----------
     notes: list
         分割ごとの文 (同じ問いが無ければ空)
     """
-    # 問いが無ければ, 文の全体を比べる
-    first = next(iter(cfg.compose.sequences.values()))
-    column = first.get("prompt", first["answer"])
-    learned, notes = set(tensors["train"][column]), []
-    for split, values in tensors.items():
-        count = sum(text in learned for text in values[column])
+$asked
+    learned, notes = set(asked["train"]), []
+    for split, texts in asked.items():
+        count = sum(text in learned for text in texts)
         if split != "train" and count:
             notes.append(
-                f"{split}: {len(values[column])} 件のうち {count} 件は、列 "
-                f"{column} の文が学習用にもあるので、覚えた答えを書けるかを確か"
-                "めることになります。データの分析で、分割をグループごとにし、こ"
-                "の列で分けてください。"
+                f"{split}: {len(texts)} 件のうち {count} 件は、列 {column} の"
+                "${same}が学習用にもあるので、"
+                "覚えた答えを書けるかを確かめることになります。データの分析で、"
+                "分割をグループごとにし、この列で分けてください。"
             )
 
     return notes
@@ -300,7 +361,7 @@ def repeated_notes(cfg: Any, tensors: dict) -> list:
 
 def number_texts(
     cfg: Any, tokenizer: Any, tensors: dict
-) -> tuple[dict, list, list]:
+) -> tuple[dict, list, list, dict]:
     """
     文の列を番号の並びにし, 答えを書かせる件を選ぶ関数
 
@@ -311,57 +372,51 @@ def number_texts(
     tokenizer: Any
         tokenizer
     tensors: dict
-        分割の名前から, 名前を付けたデータ (文の列は文字の並び)
+        分割の名前から, 名前を付けたデータ (番号の並びにする前)
 
     Returns
     ----------
     tensors: dict
-        文の列を番号の並びにしたデータ (長すぎる件を除いたもの)
+        文の列を番号の並びにしたデータ (使わない件を除いたもの)
     samples: list
-        答えを書かせる件 (ids, prompt, target の辞書)
+        答えを書かせる件 (sample_of の値)
     notes: list
-        学習用と同じ問いの件の数と, 除いた件の数の文
+        学習用と同じ問いの件の数の文
+    counted: dict
+        分割の名前から, 全ての件数と, 使わない件の理由と, 一部だけを使う件の
+        使い方
     """
-    uses, limit = text_uses(cfg), int(cfg.language.max_tokens)
-    items = list(cfg.compose.sequences.values())
-    chat = bool(tokenizer.chat_template) if cfg.language.chat == "auto" else (
-        bool(cfg.language.chat)
-    )
-    found, notes, samples = {}, repeated_notes(cfg, tensors), []
+    found, counted, samples = {}, {}, []
     for split, values in tensors.items():
-        ids = {name: [numbered(tokenizer, use, text, chat)
-                      for text in values[name]]
-               for name, use in uses.items()}
-        count = len(ids[next(iter(ids))])
-        kept = [row for row in range(count) if all(
-            sum(len(ids[column][row]) for column in item.values()) <= limit
-            for item in items
-        )]
-        if count > len(kept):
-            notes.append(
-                f"{split}: {count} 件のうち {count - len(kept)} 件は、{limit} "
-                "トークンより長いので使いません。"
-            )
+$numbering
+        count = len(next(iter(values.values())))
+        counted[split] = (count, lost, changed)
+        kept = [row for row in range(count) if row not in lost]
         if not kept:
-            stop(f"{split} に、使える長さの件がありません。", [
-                *notes, "config の language の max_tokens を大きくしてください。"
+            # 学習の画面は, 止まった理由に最後の 1 行を出す
+            stop(f"{split} に、使える件がありません。", [
+                f"{split} の {counted_text(*counted[split])}トークンの数が理由"
+                "なら、config の language の max_tokens を大きくしてください。"
             ])
+        values = {**values, **ids}
         found[split] = {
-            name: [ids[name][row] for row in kept] if name in ids
-            else value[kept] for name, value in values.items()
+            name: value[kept] if isinstance(value, torch.Tensor)
+            else [value[row] for row in kept] for name, value in values.items()
         }
 
-        # 最後の分割 (テスト用か, 無ければ検証用) から, 1 つ目の文の行の件
+        # 最後の分割 (テスト用か, 無ければ検証用) から, 1 つ目の行の件
+        item = next(iter(cfg.compose.sequences.values()))
         samples = [
-            sample_of(tokenizer, items[0], values, ids, row)
+            sample_of(tokenizer, item, values, tensors[split], row)
             for row in kept[:int(cfg.language.written)]
         ]
+    notes = repeated_notes(cfg, tensors)
 
-    return found, samples, notes
+    return found, samples, notes, counted
 
 
 def sample_of(
-    tokenizer: Any, item: Any, values: dict, ids: dict, row: int
+    tokenizer: Any, item: Any, ids: dict, values: dict, row: int
 ) -> dict:
     """
     答えを書かせる 1 件を作る関数
@@ -371,33 +426,20 @@ def sample_of(
     tokenizer: Any
         tokenizer
     item: Any
-        文の行 (prompt と answer. 問いが無ければ answer だけ)
-    values: dict
-        文字のままのデータ
+        config の compose.sequences の 1 つ
     ids: dict
         番号の並びにしたデータ
+    values: dict
+        番号の並びにする前のデータ
     row: int
         件の番号
 
     Returns
     ----------
     sample: dict
-        読ませる番号の並び ids と, その文 prompt と, 正解の文 target (問いが無
-        ければ, 文の前の半分を読ませ, 後ろの半分を正解とする)
+        $sample
     """
-    if "prompt" in item:
-        sample = {"ids": ids[item["prompt"]][row],
-                  "prompt": values[item["prompt"]][row],
-                  "target": values[item["answer"]][row]}
-    else:
-        whole = ids[item["answer"]][row]
-        half = max(len(whole) // 2, 1)
-        sample = {"ids": whole[:half],
-                  "prompt": tokenizer.decode(whole[:half],
-                                             skip_special_tokens=True),
-                  "target": tokenizer.decode(whole[half:],
-                                             skip_special_tokens=True)}
-
+$making
     return sample
 
 
@@ -438,7 +480,7 @@ def written_texts(
                 ids, attention_mask=torch.ones_like(ids), do_sample=False,
                 temperature=None, top_p=None, top_k=None, use_cache=True,
                 max_new_tokens=int(cfg.language.new_tokens),
-                eos_token_id=tokenizer.eos_token_id,
+                eos_token_id=$ends,
                 pad_token_id=tokenizer.eos_token_id
             )
         texts.append(tokenizer.decode(whole[0, ids.shape[1]:],
@@ -492,7 +534,261 @@ def save_written(
                 for model in fixed
             )
         )
+
+
+$counting
+
+def save_counted(experiment: Any, counted: dict) -> None:
+    """
+    学習に使わない件と, 一部だけを使う件の数を, 記録と表に残す関数
+
+    Parameters
+    ----------
+    experiment: Any
+        実験
+    counted: dict
+        分割の名前から, 件数と理由 (number_texts の値)
+
+    Returns
+    ----------
+    None
+    """
+    rows, fewer = [], []
+    for split, (count, lost, changed) in counted.items():
+        few = 2 * len(lost) >= count
+        fewer += [split] if few else []
+        text = counted_text(count, lost, changed)
+        if text:
+            log = experiment.logger.warning if few else experiment.logger.info
+            log(f"{split}: {text}" + (
+                "使わない件が半分以上です。データと max_tokens を見直してくださ"
+                "い。" if few else ""
+            ))
+        whole = count - len(lost) - len(changed)
+        rows.append({"分割": split, "扱い": "全体を使う", "件数": whole})
+        for words, reasons in (("一部だけを使う", list(changed.values())),
+                               ("使わない", list(lost.values()))):
+            rows += [{"分割": split, "扱い": f"{words}: {reason}",
+                      "件数": reasons.count(reason)}
+                     for reason in dict.fromkeys(reasons)]
+    if len(rows) > len(counted):
+        save_evaluation(
+            experiment, "used_rows", rows, "train",
+            title=f"注意: {'、'.join(fewer)} の半分以上の件を使っていません"
+            if fewer else "学習と評価に使った件数",
+            description="学習と評価に使う件と、使わない件の数。理由ごとに 1 行。"
+        )
+''')
+
+# 書き出すコードの, 列の使い方と, 文の問いか会話の始まりを取り出す行
+TEXT_PARTS = '''\
+        if "prompt" in item:
+            uses[item["prompt"]] = "prompt"
+        uses[item["answer"]] = "answer" if "prompt" in item else "whole"
 '''
+TALK_PARTS = '''\
+        uses[item["answer"]] = "talk"
+'''
+BOTH_PARTS = '''\
+        if "prompt" in item:
+            uses[item["prompt"]] = "prompt"
+        uses[item["answer"]] = "answer" if "prompt" in item else (
+            "talk" if "scored" in item else "whole"
+        )
+'''
+TEXT_ASKED = '''\
+    # 問いが無ければ, 文の全体を比べる
+    first = next(iter(cfg.compose.sequences.values()))
+    column = first.get("prompt", first["answer"])
+    asked = {split: values[column] for split, values in tensors.items()}
+'''
+TALK_ASKED = Template('''\
+    # 会話は, 初めの user の発言までを比べる
+    column = $column
+    starts = {split: map(conversations.conversation_start, values[column])
+              for split, values in tensors.items()}
+    asked = {split: [text for text in texts if text is not None]
+             for split, texts in starts.items()}
+''')
+
+# 分割 1 つの列を番号の並びにする行
+TEXT_NUMBERS = '''\
+        ids, lost, changed = number_rows(cfg, tokenizer, values)
+'''
+TALK_NUMBERS = '''\
+        ids, lost, changed = number_talks(cfg, tokenizer, values)
+'''
+BOTH_NUMBERS = TEXT_NUMBERS + '''\
+        talks, unused, cut = number_talks(cfg, tokenizer, values)
+        ids.update(talks)
+        lost = {**unused, **lost}
+        changed = {row: how for row, how in cut.items() if row not in lost}
+'''
+
+# 答えを書かせる件を作る行と, その説明
+TEXT_SAMPLE = '''\
+    if "prompt" in item:
+        sample = {"ids": ids[item["prompt"]][row],
+                  "prompt": values[item["prompt"]][row],
+                  "target": values[item["answer"]][row]}
+    else:
+        whole = ids[item["answer"]][row]
+        half = max(len(whole) // 2, 1)
+        sample = {"ids": whole[:half],
+                  "prompt": tokenizer.decode(whole[:half],
+                                             skip_special_tokens=True),
+                  "target": tokenizer.decode(whole[half:],
+                                             skip_special_tokens=True)}
+'''
+TEXT_SAMPLE_WORDS = """\
+読ませる番号の並び ids と, その文 prompt と, 正解の文 target (問いが無
+        ければ, 文の前の半分を読ませ, 後ろの半分を正解とする)"""
+TALK_SAMPLE = '''\
+    whole, marks = ids[item["answer"]][row], ids[item["scored"]][row]
+
+    # 最後の assistant の発言の始まり. そこから後ろは, 全て正解の番号
+    start = len(marks) - marks[::-1].index(0)
+    sample = {
+        "ids": whole[:start],
+        "prompt": tokenizer.decode(whole[:start], skip_special_tokens=True),
+        "target": tokenizer.decode(whole[start:], skip_special_tokens=True),
+        "ends": sorted({tokenizer.eos_token_id, whole[-1]})
+    }
+'''
+TALK_SAMPLE_WORDS = """\
+最後の assistant の発言の前までの番号の並び ids と, その文 prompt と,
+        正解の発言 target と, 出たら書き終える番号 ends"""
+
+
+def text_values(reading: Reading) -> str:
+    """
+    書き出すコードの, 表の列を取り出す関数を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (文か会話の行が 1 つ以上)
+
+    Returns
+    ----------
+    text: str
+        split_values の関数と, それが使う関数
+    """
+    talks, texts = has_talks(reading), has_texts(reading)
+    text = TEXT_VALUES.substitute(
+        nested=f"{inspect.getsource(is_nested)}\n\n" if texts else "",
+        kinds="と".join(["文"] * texts + ["会話"] * talks),
+        forms="か, ".join(["文字の並び"] * texts + ["発言の並び"] * talks),
+        cells=TALK_CELLS * talks + TEXT_CELLS * texts
+    )
+
+    return text
+
+
+def number_part(reading: Reading) -> str:
+    """
+    書き出すコードの, 文と会話を番号の並びにする関数を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (文か会話の行が 1 つ以上)
+
+    Returns
+    ----------
+    text: str
+        tokenizer を読む所から, 書かせた文を残す所まで
+    """
+    talks, texts = has_talks(reading), has_texts(reading)
+    both, column = talks and texts, asked_talk(reading)
+    first = "scored" in next(iter(reading.sequences.values()))
+    uses = [*(["prompt (問い)", "answer (答え)", "whole (文の全体)"]
+              if texts else []), *(["talk (会話)"] if talks else [])]
+    text = NUMBER_PART.substitute(
+        uses=", ".join(uses),
+        parts=BOTH_PARTS if both else TALK_PARTS if talks else TEXT_PARTS
+    )
+    if texts:
+        text += ROW_PART.substitute(
+            chosen=" if use != \"talk\"" if both else "",
+            whole="\n             if \"scored\" not in item" if both else ""
+        )
+    if talks:
+        text += TALK_PART
+    text += SPLIT_PART.substitute(
+        asked=TEXT_ASKED if column is None else TALK_ASKED.substitute(
+            column=json.dumps(column, ensure_ascii=False)
+        ),
+        same="文" if column is None else "初めの user の発言まで",
+        numbering=(BOTH_NUMBERS if both else TALK_NUMBERS if talks
+                   else TEXT_NUMBERS).rstrip("\n"),
+        sample=TALK_SAMPLE_WORDS if first else TEXT_SAMPLE_WORDS,
+        making=TALK_SAMPLE if first else TEXT_SAMPLE,
+        ends="sample[\"ends\"]" if first else "tokenizer.eos_token_id",
+        counting=inspect.getsource(counted_text)
+    )
+
+    return text
+
+
+def language_split(reading: Reading, given: bool) -> str:
+    """
+    データの分析の段階の手順に足す, 文と会話の列の書き出し方と分け方の文を作
+    る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (文か会話の行が 1 つ以上)
+    given: bool
+        分け方がデータに書いてあるか
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    talk = asked_talk(reading) is not None
+    text = LANGUAGE_TEXTS * has_texts(reading) + TALK_TEXTS * has_talks(
+        reading
+    )
+    if not given:
+        text += TALK_GROUPS if talk else LANGUAGE_GROUPS
+
+    return text
+
+
+def language_config(reading: Reading) -> str:
+    """
+    config の, 文の扱いの節を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    text: str
+        language の節 (文も会話も使わなければ空)
+    """
+    if not reading.sequences:
+        return ""
+    talks = len(talk_columns(reading))
+    long = (
+        "これより長い件は, 学習にも評価にも使わない (問いと答えを合わせたトーク"
+        "ン)"
+        if not talks else
+        "トークンの数の上限. これより長い会話は, 入る所までの往復を使う"
+        if talks == 1 else
+        "トークンの数の上限. どちらかがこれより長い会話の組は使わない"
+    )
+    text = LANGUAGE_CONFIG.substitute(
+        chat=CHAT_LINES if has_texts(reading) else "", long=long
+    )
+
+    return text
+
 
 # モデルを組み立てた後に, 全ての重みを学習するモデルを float32 にする行
 WHOLE_LINES = '''
@@ -506,12 +802,15 @@ WHOLE_LINES = '''
 # main の中で, 文を番号の並びにする行
 NUMBER_LINES = Template('''\
     tokenizer = read_tokenizer($ready)
-    tensors, samples, notes = number_texts(cfg, tokenizer, tensors)''')
+    tensors, samples, notes, counted = number_texts(
+        cfg, tokenizer, tensors
+    )''')
 
 # main の中で, 学習の前と後に書かせる行
 BEFORE_LINES = Template('''
     for note in notes:
         experiment.logger.info(note)
+    save_counted(experiment, counted)
 
     # 学習する前に書く文
     learned = $learned
@@ -666,6 +965,9 @@ def language_results(reading: Reading) -> list[str]:
             f"ているかは, 表の答え (`target`) でなく, この列と比べる"
             for name in fixed
         ),
+        "- `used_rows`: 学習と評価に使わない件と, 一部だけを使う件の, 理由ごとの"
+        "数 (全ての件をそのまま使うなら出ない). 使わない件が多ければ, データを直"
+        "して入れ直す",
         "- `trained_weights.pt`: 学習した重み" + (
             " (LoRA の足した重みだけ. 使い方は下の「学習したモデルを使う」)"
             if added else ""
@@ -738,9 +1040,10 @@ def language_changes(reading: Reading) -> list[str]:
         "- メモリ: 足りなければ `data.batch_size` を減らし, 同じ割合で "
         "`trainer.accumulate_grad_batches` を増やす. 長い件が要らなければ "
         "`language.max_tokens` を減らす",
-        "- 問いの渡し方: `language.chat`. 対話の書き方を持つモデルでは, 問いをユ"
-        "ーザーの発言として渡す. false なら, 問いの文のすぐ後に答えの文を続け"
-        "る (間の改行や記号は, 列の文に入れておく)"
+        *(["- 問いの渡し方: `language.chat`. 対話の書き方を持つモデルでは, 問い"
+           "をユーザーの発言として渡す. false なら, 問いの文のすぐ後に答えの文"
+           "を続ける (間の改行や記号は, 列の文に入れておく)"]
+          if has_texts(reading) else [])
     ]
     if any(model.get("lora") for model in reading.models.values()):
         lines.append(
