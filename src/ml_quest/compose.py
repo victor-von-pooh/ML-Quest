@@ -15,7 +15,8 @@ from ml_quest.compose_search import is_searched
 from ml_quest.compose_shapes import Shapes
 from ml_quest.compose_starts import starts_count
 from ml_quest.compose_uses import check_uses
-from ml_quest.formula_syntax import parse_formula, relation_of
+from ml_quest.formula_book import PROGRESS, Book
+from ml_quest.formula_syntax import DRAWS, parse_formula, relation_of
 
 # 求める値の学習率. 小さい学習率では途中で止まりやすい (円を詰める課題で, 0.005
 # では 3 回のうち 2 回が止まり, 0.02 では 3 回とも最良に届いた). モデルに合う
@@ -201,6 +202,45 @@ def is_held(reading: Reading) -> bool:
     held = not any("stop" in used_names(tree, book) for tree in trees)
 
     return held
+
+
+def can_stop_early(reading: Reading, names: list[str]) -> bool:
+    """
+    良くならなくなったら, 学習を途中で終えてよい課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    able: bool
+        値だけを直接求め, 小さくする式の合計がいつも答えの良さを表す課題なら
+        True. 次の課題は, 値が止まって見えた後に良くなるので, 最後まで続ける.
+        守る条件のある課題 (条件を守らせる強さが後から上がる), 学習の進み具合で
+        式が変わる課題, 式ごとに動かすものを分けた課題と stop を使う課題 (合計
+        が良さを表さない), 乱数を引く課題 (学習率が下がるまで値が揺れる)
+    """
+    direct = bool(reading.unknowns) and not (
+        reading.models or reading.places or reading.sequences or names
+    )
+    if not direct or is_searched(reading):
+        return False
+    trees = [parse_formula(item["formula"], reading.models)
+             for item in reading.terms.values()]
+    split = any("moves" in item for item in reading.terms.values())
+    if split or any(map(relation_of, trees)):
+        return False
+
+    # 1 度だけ引いて使い続ける乱数 (「:」の行) は値を揺らさないので, たどらない
+    book = Book(reading.models, reading.values, reading.loops)
+    used = set().union(*(used_names(tree, book) for tree in trees))
+    able = used.isdisjoint({"stop", PROGRESS, *DRAWS})
+
+    return able
 
 
 def term_config(item: Mapping[str, Any]) -> dict:

@@ -13,7 +13,8 @@ from typing import Any, Callable, Optional
 import yaml
 
 from ml_quest.compose import (
-    FOUND_RATE, balanced_names, compose_config, has_own_rate, is_held
+    FOUND_RATE, balanced_names, can_stop_early, compose_config, has_own_rate,
+    is_held
 )
 from ml_quest.compose_check import used_names
 from ml_quest.compose_follow import follow_path
@@ -1145,6 +1146,16 @@ scheduler:
 
 ''')
 
+# 値だけを直接求める課題の学習を, 途中で終える決まり. 多くの課題では, 決めた長さ
+# の 1〜3 割で答えが変わらなくなる
+STOP_LINES = '''\
+  # 30 エポック続けて良くならなければ, 途中で終わる. 終わったエポックと, 答えに
+  # 使った最も良いエポックは, 学習の終わりに端末の「Early Stopping」の行に出る
+  early_stopping:
+    use: true
+    patience: 30
+'''
+
 # 式の値を計算する点の数と, 1 エポックの更新の回数
 SIZES = {
     "points": "  # 範囲から 1 回に引く点の数\n  points: 512\n",
@@ -2031,7 +2042,8 @@ def compose_text(
             reading, can_restart(reading)
         )),
         sizes=sizes, networks=networks, data=data,
-        trainer=TRAINER_LINES if ready else TUNED_LINES if tuned else "",
+        trainer=TRAINER_LINES if ready else TUNED_LINES if tuned
+        else STOP_LINES if can_stop_early(reading, names) else "",
         language=language_config(reading)
     )
 
@@ -2880,6 +2892,11 @@ def change_lines(
     else:
         lines += [
             "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
+            *(["  - 30 エポック続けて良くならなければ, 途中で終わる. 終わったエ"
+               "ポックと, 答えに使った最も良いエポックは, 学習の終わりに端末の"
+               "「Early Stopping」の行に出る. 最後まで続けるなら, `trainer.earl"
+               "y_stopping.use` を false にする"]
+              if can_stop_early(reading, names) else []),
             "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
             "んど動かないなら大きくする" + (
                 ". 求める値の学習率は別に, `compose` の `unknown_lr` で決める"

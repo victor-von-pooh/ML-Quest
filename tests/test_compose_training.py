@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 from typing import Optional
@@ -381,6 +382,32 @@ def test_train_keeps_the_best_of_many_starts(tmp_path: Path) -> None:
             f"{solved - 1} 通りが、ほぼ同じ良さの答えに着きました。") in (
         read_verdict(run).text
     )
+
+
+def test_train_ends_once_the_answer_is_settled(tmp_path: Path) -> None:
+    """
+    値だけを直接求める課題では, 答えが変わらなくなると学習が途中で終わり, 終わっ
+    たエポックと最も良いエポックを端末に出し, 最良の答えを残す
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    make_project(composed("layers"), project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    shown = done.stdout + done.stderr
+    assert done.returncode == 0, shown[-2000:]
+    ended = re.search(
+        r"Early Stopping \(エポック (\d+)\)、ベストモデルのエポック: (\d+)", shown
+    )
+    assert ended is not None, shown[-2000:]
+    last, best = map(int, ended.groups())
+    assert last - best == 30 and last < 300
+    run = next((project / "outputs").glob("*/*/*"))
+    found = pytest.importorskip("ml_found")
+    rows = {item["name"]: item["rows"]
+            for item in found.load_evaluations(str(run))}
+    assert rows["measures"][0]["膜の枚数"] == 18
 
 
 @pytest.mark.parametrize(("written", "changes"), [
