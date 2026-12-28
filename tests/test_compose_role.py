@@ -489,25 +489,78 @@ def test_rival_matches_ml_found() -> None:
 
 def test_readme_tells_what_to_change() -> None:
     """
-    README には, 式の重みの決め方と, 結果が良すぎるときに見る所を書く. 始めの
-    値の組を増やす案内は, 求める値だけの課題にだけ書く
+    README には, 式の重みの決め方と, 結果が良すぎるときに見る所を書く. 条件を
+    守らせる強さを自動で決めないモデルの課題では, 重みを上げるように書く
     """
-    layout = compose_readme(composed("layout"))
     heat = compose_readme(composed("heat"))
-    for text in (layout, heat):
-        assert "その条件の重みを 10 倍にする" in text
-        assert "`… / 0.0003 >= 1` と書く" in text
-        assert "守る条件の書き忘れを疑う" in text
+    assert "その条件の重みを 10 倍にする" in heat
+    assert "`… / 0.0003 >= 1` と書く" in heat
+    assert "守る条件の書き忘れを疑う" in heat and "starts" not in heat
 
     # 条件だけの課題に, 無い式の重みを上げるようには書かない
-    raised = "小さくする式の重みを 10 倍にする"
-    assert raised in layout and raised not in heat
+    assert "小さくする式の重みを 10 倍にする" not in heat
 
     # 条件の無い課題に, 条件を破った量の説明を書かない
     matrix = compose_readme(composed("matrix"))
     assert "その重みを 10 倍にする" in matrix and "破った量" not in matrix
-    assert "無作為に試した解に負けたら" in layout
-    assert "無作為に試した解に負けたら" not in heat
+
+
+def test_readme_of_data_raises_weights(tmp_path: Path) -> None:
+    """
+    データを使う課題も, 条件を守らせる強さを自動で決めないので, README には重み
+    を上げるように書く
+    """
+    pytest.importorskip("ml_eda")
+    data = tmp_path / "stores.csv"
+    rows = {name: [1.0, 2.0, 3.0] for name in ("横", "縦", "量")}
+    pd.DataFrame(rows).to_csv(data, index=False)
+    stores = compose_readme(composed("stores", data, tmp_path / "copies"))
+    assert "その条件の重みを 10 倍にする" in stores
+    assert "小さくする式の重みを 10 倍にする" in stores
+    assert "starts" not in stores
+
+
+def test_readme_of_direct_values_keeps_weights() -> None:
+    """
+    値だけを求める課題の README では, 条件の重みを上げるようには書かず, 学習の
+    長さと始めの値の組を先に変えるように書く
+    """
+    for name in ("layout", "cart", "arm", "transport", "column"):
+        text = compose_readme(composed(name))
+        assert "条件の重みは 1 のままにする" in text
+        assert "重みを 10 倍" not in text and "両辺を比べる値で" not in text
+        assert "`trainer.epochs` を 3 倍にする. まだ超えていれば, " in text
+        assert text.count("`starts: 16` を足す") == 3
+        assert "`worst_share`" in text and "守る条件の書き忘れを疑う" in text
+
+    # 小さくする式が 2 つ以上なら, その間の優先の決め方も書く
+    weighed = "その式どうしの重みの比で決める"
+    layout = composed("layout")
+    assert weighed not in compose_readme(layout)
+    layout = answer(layout, KEYS[1], (
+        "近さ: mean(dist(p))\n中央: sum(p^2)\n間隔: dist(p) >= 1"
+    ))
+    assert weighed in compose_readme(layout)
+
+
+def test_readme_offers_starts_only_when_usable() -> None:
+    """
+    始めの値の組を増やす starts は, ML-Found が受け取らない課題では勧めない.
+    始めの値を全て決めた課題と, 式ごとに動かすものを分けた課題がこれに当たる
+    """
+    for names, terms in (
+        ("p: 求める 3, 始め 1", "a: sum(p^2)\nb: sum(p) = 1"),
+        ("p: 求める 3\nq: 求める 3",
+         "a (p だけ): sum(p * q)\nb (q だけ): -sum(p * q)\nc: sum(p) = 1"),
+    ):
+        problem = composed("layout")
+        for key, text in zip(KEYS, (names, terms, None, None)):
+            problem = answer(problem, key, text)
+        assert project_error(problem) is None
+        text = compose_readme(problem)
+        assert "条件の重みは 1 のままにする" in text
+        assert "`trainer.epochs` を 3 倍にする. それでも超えるなら" in text
+        assert "starts" not in text
 
 
 def test_readme_tells_numbered_images() -> None:
@@ -529,7 +582,7 @@ def test_readme_tells_numbered_images() -> None:
 def test_search_runs_longer(tmp_path: Path) -> None:
     """
     求める値だけの課題は, モデルのある課題より学習率を大きく, 更新の回数を多
-    くする (1 回の更新が軽く, 短いと条件の重みが大きいときに届かないため)
+    くする (1 回の更新が軽く, 短いと守る条件のある課題で届かないため)
     """
     configs = []
     for name in ("layout", "heat"):

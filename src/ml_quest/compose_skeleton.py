@@ -64,7 +64,7 @@ MODEL_RATE = 0.001
 # 更新の回数の目安 (求める値だけの課題と, モデルのある課題) と, データが無い
 # ときの 1 エポックの更新の回数. データがあるときは, 件数から同じくらいの回数
 # になるエポック数にする. 求める値だけの課題は 1 回の更新が軽いので, 守る条件
-# の重みが大きくても届くように長くする
+# があっても届くように長くする
 SEARCH_UPDATES = 6000
 UPDATES = 3000
 STEPS = 20
@@ -1721,7 +1721,8 @@ def compose_readme(problem: dict) -> str:
     lines += ["## 次にすること", "", *step_lines(problem)]
     lines += ["", "## 結果のどこを見るか", "", *result_lines(reading, names)]
     lines += merge_lines(reading)
-    lines += ["", "## 直すときに変える所", "", *change_lines(reading, rows)]
+    lines += ["", "## 直すときに変える所", "",
+              *change_lines(reading, rows, names)]
     text = "\n".join(lines) + "\n"
 
     return text
@@ -2070,7 +2071,94 @@ def split_terms(reading: Reading) -> tuple[list[str], list[str]]:
     return goals, limits
 
 
-def weight_lines(reading: Reading) -> list[str]:
+def is_direct(reading: Reading, names: list[str]) -> bool:
+    """
+    条件を守らせる強さを, ML-Found が自動で決める課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    direct: bool
+        モデル, 座標, データのどれも使わず, 値だけを求める課題か. ほかの課題で
+        は, 書いた重みがそのまま強さになる
+    """
+    direct = bool(reading.unknowns) and not (
+        reading.networks or reading.places or names
+    )
+
+    return direct
+
+
+def can_restart(reading: Reading, names: list[str]) -> bool:
+    """
+    始めの値の組を増やす starts を, config に足せる課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    able: bool
+        値だけを 1 つの合計で決め, 始めの値を全ては書いていない課題か
+    """
+    able = is_search(reading) and is_direct(reading, names) and any(
+        item.get("start") is None for item in reading.unknowns.values()
+    )
+
+    return able
+
+
+def direct_lines(reading: Reading, names: list[str]) -> list[str]:
+    """
+    README の, 値だけを求める課題の重みの決め方の行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        守る条件のある, 読んだ行
+    names: list[str]
+        式が使うデータの名前
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行. 条件の重みを上げると, 残りの式が小さくなるのが遅くなる
+        ので, 学習の長さと始めの値の組を先に変えるように書く
+    """
+    goals, _ = split_terms(reading)
+    restart = can_restart(reading, names)
+    lines = [
+        "- 重み: `terms` の `weight`. 条件を守らせる強さは, 式と値の大きさを学"
+        "習の前に測って自動で決める. 条件の重みは 1 のままにする. 大きくする"
+        "と, 残りの式が十分に小さくならないことがある",
+        *(["  - 小さくする式が 2 つ以上あるので, どれを優先するかは, その式ど"
+           "うしの重みの比で決める"] if len(goals) > 1 else []),
+        "  - 「最も大きく破った量」が, 許せる大きさを超えている: まず "
+        "`trainer.epochs` を 3 倍にする. " + (
+            "まだ超えていれば, `compose` に `starts: 16` を足す. " if restart
+            else ""
+        ) + "それでも超えるなら, 条件どうしが同時に守れるかを見直す",
+        *(["  - 条件は守れているのに, 確認に使う値が良くない: `compose` に "
+           "`starts: 16` を足す"] if goals and restart else []),
+        "  - 比べる値がとても小さい条件 (`… >= 0.0003` など) も, そのまま書い"
+        "てよい. 破った量も小さく出るので, 守れたかは `terms` の "
+        "`worst_share` (比べる値の大きさに対する割合) で見る"
+    ]
+
+    return lines
+
+
+def weight_lines(reading: Reading, names: list[str]) -> list[str]:
     """
     README の, 式の重みの決め方の行を作る関数
 
@@ -2078,6 +2166,8 @@ def weight_lines(reading: Reading) -> list[str]:
     ----------
     reading: Reading
         読んだ行
+    names: list[str]
+        式が使うデータの名前
 
     Returns
     ----------
@@ -2091,6 +2181,8 @@ def weight_lines(reading: Reading) -> list[str]:
         lines = ["- 重み: `terms` の `weight`. 小さくする式が 2 つ以上あるとき"
                  "に, どちらを優先するかを決める. 守る条件は, 重みに関わらず先"
                  "に守る"]
+    elif limits and is_direct(reading, names):
+        lines = direct_lines(reading, names)
     elif limits:
         lines = [
             "- 重み: `terms` の `weight`. 学習の終わりに端末に出る値を見て決め"
@@ -2117,7 +2209,9 @@ def weight_lines(reading: Reading) -> list[str]:
     return lines
 
 
-def change_lines(reading: Reading, rows: dict) -> list[str]:
+def change_lines(
+    reading: Reading, rows: dict, names: list[str]
+) -> list[str]:
     """
     README の「直すときに変える所」の行を作る関数
 
@@ -2127,6 +2221,8 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
         読んだ行
     rows: dict
         config の networks
+    names: list[str]
+        式が使うデータの名前
 
     Returns
     ----------
@@ -2136,7 +2232,7 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     lines = ["変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問"
              "題の設定で直して書き出し直す.", "",
              "- 式: `compose` の `terms` の `formula`",
-             *weight_lines(reading)]
+             *weight_lines(reading, names)]
     if is_searched(reading):
         lines += [
             "- 試す回数: `compose` の `search` の `budget`. 条件を守れていない"
@@ -2191,11 +2287,11 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
-    if is_search(reading) and not is_searched(reading):
-        lines.append("- 始めの値の組の数: 無作為に試した解に負けたら, `compose`"
-                     " に `starts: 16` を足す. 始めの値の違う 16 組を同時に解"
-                     "いて, 最も良い組を残す. 1 組だけから始めると, 良くない所"
-                     "で止まる課題が多い")
+    if can_restart(reading, names):
+        lines.append("- 始めの値の組の数: 無作為に試した解に負けたか, 種を変え"
+                     "ると答えが変わるなら, `compose` に `starts: 16` を足す. "
+                     "始めの値の違う 16 組を同時に解いて, 最も良い組を残す. 1 "
+                     "組だけから始めると, 良くない所で止まる課題が多い")
 
     return lines
 
