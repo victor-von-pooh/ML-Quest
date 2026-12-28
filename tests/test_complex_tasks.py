@@ -52,6 +52,9 @@ LINEAR_MAGNITUDE_RIVAL = "入力の大きさを線形に補間するモデル"
 # 合成の波の件数
 ITEMS = 120
 
+# データセットの説明に書かれる, 複素数の入力の型
+WAVE_DTYPE = "complex64"
+
 # 学習まで通す組. 名前ごとに, 入力と正解が複素数か, 材料, 出すものの形, 正解
 # の列 (配列なら None), 最良を選ぶ指標, 勧める例 (無ければ None)
 TRAINED_CASES = {
@@ -602,7 +605,7 @@ def test_complex_readme(
 def test_real_project_has_no_complex(tmp_path: Path, answers: str) -> None:
     """
     実数の配列の課題の受け渡しと書き出しに, 複素数の話が入らないことを
-    確かめる関数
+    確かめる関数 (書き出した後に替わったデータを断る所は除く)
 
     Parameters
     ----------
@@ -622,6 +625,8 @@ def test_real_project_has_no_complex(tmp_path: Path, answers: str) -> None:
     make_project(problem, tmp_path / "project")
     for name in ("train.py", "README.md"):
         text = (tmp_path / "project" / name).read_text(encoding="utf-8")
+        text = re.sub(r"\ndef check_kinds\(.+?\n\n\n", "\n", text,
+                      flags=re.DOTALL)
         assert "複素" not in text and "complex" not in text, name
         assert "${" not in text, name
 
@@ -652,6 +657,57 @@ def complex_script(root: Path, case: str) -> tuple[Any, Any]:
     return torch, script
 
 
+@pytest.mark.parametrize("written, given, target, changed", [
+    ("real", True, True, "入力は実数ではなく複素数、正解は実数ではなく複素数"),
+    ("real", False, True, "データセットの正解は実数ではなく複素数"),
+    ("real", True, False, "データセットの入力は実数ではなく複素数"),
+    ("channel", False, False,
+     "入力は複素数ではなく実数、正解は複素数ではなく実数"),
+    ("height", True, True, "データセットの正解は実数ではなく複素数"),
+])
+def test_changed_kind_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str,
+    given: bool, target: bool, changed: str
+) -> None:
+    """
+    学習のコードを書き出した後に実数と複素数が替わったデータセットを, 学習の
+    前に, 替わった所と直し方を伝えて止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+    written: str
+        書き出したときの課題 (real か, TRAINED_CASES の名前)
+    given: bool
+        替わった後の入力が複素数か
+    target: bool
+        替わった後の正解が複素数か
+    changed: str
+        文に書かれる, 替わった所
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    torch = pytest.importorskip("torch")
+    make_project(array_problem(tmp_path) if written == "real"
+                 else complex_problem(tmp_path, written),
+                 tmp_path / "project")
+    script = load_script(tmp_path / "project", f"changed_{written}_train")
+    monkeypatch.setattr(script, "model_inputs", lambda path: described(
+        [1, 8], [1, 8], dtype=WAVE_DTYPE if given else "float32"
+    ))
+    y = torch.ones(6, 1, 8, dtype=torch.complex64 if target else torch.float32)
+    with pytest.raises(ValueError, match=changed) as caught:
+        array_state(torch, script, y)
+    assert "書き出し直してください" in str(caught.value)
+
+
 def test_complex_script_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -677,7 +733,8 @@ def test_complex_script_state(
         torch.zeros(6, 8, dtype=torch.complex64)
     ], dim=1)
     monkeypatch.setattr(script, "model_inputs",
-                        lambda path: described([1, 8], [2, 8]))
+                        lambda path: described([1, 8], [2, 8],
+                                               dtype=WAVE_DTYPE))
     state = array_state(torch, script, y, channels=["電波", "無音"])
 
     # 平均は引かず, 大きさの二乗平均平方根 (RMS) で割る. 全て 0 のチャンネルは
@@ -741,7 +798,8 @@ def test_complex_script_rivals(
 
     # 位置ごとの平均, 全体の平均, 元の単位に戻した入力
     monkeypatch.setattr(script, "model_inputs",
-                        lambda path: described([1, 2], [1, 2], scale))
+                        lambda path: described([1, 2], [1, 2], scale,
+                                               WAVE_DTYPE))
     rivals = script.rivals(array_state(torch, script, y))
     assert [item["name"] for item in rivals] == [MEAN_RIVAL, FLAT_RIVAL,
                                                  INPUT_RIVAL]
@@ -753,7 +811,8 @@ def test_complex_script_rivals(
 
     # 空間の大きさが違えば, 実部と虚部を別々に補間する
     monkeypatch.setattr(script, "model_inputs",
-                        lambda path: described([1, 2], [1, 4], scale))
+                        lambda path: described([1, 2], [1, 4], scale,
+                                               WAVE_DTYPE))
     fine = y.repeat_interleave(2, dim=2)
     found = script.rivals(array_state(torch, script, fine))
     assert found[-1]["name"] == LINEAR_RIVAL
@@ -938,7 +997,7 @@ def test_magnitude_script(
         (4, LINEAR_MAGNITUDE_RIVAL, "linear_magnitude_rmse", [[10, 8, 4, 2]])
     ):
         monkeypatch.setattr(script, "model_inputs", lambda path, size=size:
-                            described([1, 2], [1, size], scale))
+                            described([1, 2], [1, size], scale, WAVE_DTYPE))
         state = array_state(torch, script,
                             y.repeat_interleave(size // 2, dim=2))
         rival = script.rivals(state)[-1]
