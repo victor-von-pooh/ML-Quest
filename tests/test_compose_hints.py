@@ -495,6 +495,87 @@ def test_joined_columns_need_dim() -> None:
     assert first_fault(names, "a: mean(u(cat(x, t, dim=1))^2)") is None
 
 
+# モデルが受け取る大きさ, 1 件ごとに並んでいない値を渡す式, 直す所の文の言葉, 文
+# に出る直し方
+LINED = [
+    ("2", "w(stack(x, z))", "stack(x, z) は、先頭に新しい軸を作るので、値が 1 "
+     "件ごとに並びません。", "cat(x, z, dim=1)"),
+    ("2", "w(stack(x, z, dim=-3))", "値が 1 件ごとに並びません。",
+     "cat(x, z, dim=1)"),
+    ("2", "w(stack(x, z, dim=1))", "stack(x, z, dim=1) の 1 件の大きさは 2 x 1 "
+     "です。", "cat(x, z, dim=1)"),
+    ("2", "w(cat(x, z, dim=0))", "件数が増える向きに値をつなぎます。",
+     "cat(x, z, dim=1)"),
+    ("4", "w(stack(位置^2, 速さ))", "値が 1 件ごとに並びません。",
+     "cat(位置 ^ 2, 速さ, dim=1)"),
+
+    # 1 列を選んだ値は, つなぐ軸が無い
+    ("2", "w(stack(x[:, 0], z[:, 0]))", "値が 1 件ごとに並びません。",
+     "stack(x[:, 0], z[:, 0], dim=1)"),
+    ("2 x 1", "w(stack(x, z))", "値が 1 件ごとに並びません。",
+     "stack(x, z, dim=1)"),
+
+    # 時刻ごとの値と画像
+    ("50 x 2", "w(stack(波, 揺れ))", "値が 1 件ごとに並びません。",
+     "cat(波, 揺れ, dim=2)"),
+    ("画像 6 x 32 x 32", "w(cat(前, 後))", "件数が増える向きに値をつなぎます。",
+     "cat(前, 後, dim=1)"),
+]
+SIZES = {"x": [1], "z": [1], "位置": [2], "速さ": [2], "波": [50, 1],
+         "揺れ": [50, 1], "前": [3, 32, 32], "後": [3, 32, 32]}
+
+
+@pytest.mark.parametrize(("size", "formula", "words", "fixed"), LINED)
+def test_values_are_lined_by_rows(
+    size: str, formula: str, words: str, fixed: str
+) -> None:
+    """
+    1 件ごとに並んでいない値をモデルに渡すと, モデルの行でなく並べ方の直し方を
+    伝え, そのとおりに直すと直す所が無くなる. 途中の量にした式でも同じ
+    """
+    names = f"w: モデル {size} -> 1"
+    given = formula[2:-1]
+    for lines, terms, shown in [
+        (names, f"a: mean({formula}^2)", fixed),
+        (f"{names}\nv = {given}", "a: mean(w(v)^2)", f"v = {fixed}"),
+    ]:
+        fault, = read_compose(lines, terms, None, SIZES).faults
+        assert words in fault.message and fault.example == ""
+        assert f"「{shown}」と書くと、1 件" in fault.message
+        assert read_compose(lines.replace(given, fixed),
+                            terms.replace(given, fixed), None,
+                            SIZES).faults == []
+
+
+@pytest.mark.parametrize(("size", "formula"), [
+    # 並べた値のどちらにも同じモデルを当てる式
+    ("1", "w(stack(x, z))"), ("1", "w(cat(x, z))"), ("2", "w(cat(位置, 速さ))"),
+    # 書いた大きさのとおりに並べた値と, 全ての件を 1 つにまとめた値
+    ("2 x 1", "w(stack(x, z, dim=1))"), ("40 x 1", "w(stack(x, z))"),
+    ("画像 3 x 32 x 32", "w(cat(前, 後))"),
+])
+def test_lined_values_are_accepted(size: str, formula: str) -> None:
+    """
+    書いた大きさに合う並べ方には, 並べ方の直し方を出さない
+    """
+    reading = read_compose(f"w: モデル {size} -> 1", f"a: mean({formula}^2)",
+                           None, SIZES)
+    assert reading.faults == []
+
+
+def test_stacked_values_are_lined_before_the_size() -> None:
+    """
+    stack で並べ, 受け取る数も違うときは, 並べ方, モデルの行の順に伝える
+    """
+    names, data = "w: モデル 2 -> 1", {"x": [1], "y": [1], "z": [1]}
+    fault, = read_compose(names, "a: mean(w(stack(x, y, z))^2)", None,
+                          data).faults
+    assert "「cat(x, y, z, dim=1)」と書くと、1 件ごとに" in fault.message
+    fault, = read_compose(names, "a: mean(w(cat(x, y, z, dim=1))^2)", None,
+                          data).faults
+    assert fault.example == "w: モデル 3 -> 1"
+
+
 def test_open_einsum_is_not_a_model() -> None:
     """
     括弧を閉じ忘れた einsum は, モデルの行でなく括弧の足りない式として読む

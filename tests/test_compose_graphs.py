@@ -484,6 +484,21 @@ def test_model_named_alone_tells_its_values(water: dict) -> None:
                      "差: mean(M(高さ[from_], edge_重さ)^2)") == ""
 
 
+def test_stacked_values_are_lined_by_edges(water: dict) -> None:
+    """
+    頂点ごとか辺ごとの値を stack で並べてモデルに渡すと, cat で並べる書き方を伝
+    える. 頂点ごとの値と辺ごとの値を混ぜていれば, 先にその取り違えを伝える
+    """
+    names = "w: モデル 2 -> 1"
+    for given in ("高さ, 高さ^2", "edge_重さ, 高さ[from_]"):
+        fixed = f"cat({given.replace('^', ' ^ ')}, dim=1)"
+        text = faults_of(water, names, f"差: mean(w(stack({given}))^2)")
+        assert f"「{fixed}」と書くと、1 件ごとに並びます。" in text
+        assert faults_of(water, names, f"差: mean(w({fixed})^2)") == ""
+    text = faults_of(water, names, "差: mean(w(stack(edge_重さ, 高さ)))")
+    assert "高さ は頂点ごとの値" in text and "1 件ごとに並びます" not in text
+
+
 def test_history_is_not_chosen_by_nodes(tmp_path: Path) -> None:
     """
     繰り返しの外で, 状態を頂点の番号で選ぶと, 何回目の値かを先に選ぶ書き方を伝
