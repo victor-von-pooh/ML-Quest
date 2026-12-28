@@ -38,6 +38,7 @@ from ml_quest.compose_repair import (
 from ml_quest.compose_search import (
     check_searched, check_stepped, note_named_rows
 )
+from ml_quest.compose_settled import settle_rows
 from ml_quest.compose_shapes import (
     OUTSIDE, Shapes, calls_of, fill_ports, followed, item_shape,
     model_example, opened, passed_places, passed_trees, read_data,
@@ -400,6 +401,7 @@ def check_reading(
     ----------
     None
     """
+    settle_rows(reading)
     checker = Checker(reading, data, traits)
     check_data(reading, data)
     check_constants(checker)
