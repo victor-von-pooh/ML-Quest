@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional
 
 from ml_quest.compose_hints import (
-    IMAGE_EXAMPLE, READY_EXAMPLE, SOUND_EXAMPLE, bracket_hint, lost_words,
-    written_words
+    IMAGE_EXAMPLE, LATENT_EXAMPLE, READY_EXAMPLE, SOUND_EXAMPLE, bracket_hint,
+    lost_words, written_words
 )
 from ml_quest.compose_numbers import (
     NAME, UNIT, is_formula, measured_fix, never_negative, number_of,
@@ -115,7 +115,7 @@ LANGUAGE_LINE = re.compile(
 READY_NAME = re.compile(r"[\w.-]+/[\w.-]+(?:\s*,.*)?$")
 
 # 既製のモデルの名前の後に書ける, 学習の決まりと出すもの
-READY_OPTION = r"LoRA\s*\d*|固定|全体"
+READY_OPTION = r"LoRA\s*\d*|固定|全体|encoder|decoder"
 
 # 数だけを並べた行. 「=」でつなぐと, 式として読まれる. 例: [[1, 2], [3, 4]],
 # np.array([1, 2], dtype=float)
@@ -292,7 +292,7 @@ FORMS = (
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
     "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
     f"essages」、既製のモデル「{READY_EXAMPLE}」「{IMAGE_EXAMPLE}」「"
-    f"{SOUND_EXAMPLE}」です。"
+    f"{SOUND_EXAMPLE}」「{LATENT_EXAMPLE}」です。"
 )
 
 
@@ -1855,8 +1855,9 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
         れば lora. 学習しないなら frozen)
     network: dict
         pretrained (Hugging Face の名前か, フォルダの場所) と, 「全体」と書いて
-        あれば whole. 言語モデル, 画像のモデル, 音のモデルのどれかは, データを
-        見てから決める (compose_public.settle_ready)
+        あれば whole, VAE の使い方を書いてあれば part (encoder か decoder). 言
+        語モデル, 画像のモデル, 音のモデル, VAE のどれかは, データを見てから決
+        める (compose_public.settle_ready)
 
     Raises
     ----------
@@ -1891,12 +1892,15 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
             model["frozen"] = True
         elif text == "全体":
             network["whole"] = True
+        elif text.lower() in ("encoder", "decoder"):
+            network["part"] = text.lower()
         else:
             raise LineError(
                 f"「{text}」を読めません。既製のモデルの名前の後に書けるのは、"
                 "LoRA 8 (数は rank)、固定、全体 (画像と音のモデルで、1 件に 1 "
-                "本の特徴) です。何も書かなければ、言語モデルは全ての重みを学習"
-                "し、画像と音のモデルは固定します。",
+                "本の特徴)、encoder と decoder (VAE で、画像を潜在表現に移す側"
+                "と、画像に戻す側) です。何も書かなければ、言語モデルは全ての重"
+                "みを学習し、画像と音のモデルは固定します。",
                 f"{name}: 既製のモデル {place}, LoRA 8"
             )
     if "lora" in model and "frozen" in model:

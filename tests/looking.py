@@ -1,5 +1,5 @@
-# 特徴を取り出す公開のモデルを式で使う課題の, 手元で作る小さなモデル (画像と音)
-# と, 組にしたデータ (同じ形で色の違う 2 枚の画像と, 同じ高さの並びで音色の違う
+# 公開のモデルを式で使う課題の, 手元で作る小さなモデル (画像, 音, 潜在表現) と,
+# 組にしたデータ (同じ形で色の違う 2 枚の画像と, 同じ高さの並びで音色の違う
 # 2 本の音. テストで使う)
 import wave
 from pathlib import Path
@@ -80,6 +80,33 @@ def save_eyes(path: Path) -> Path:
         size={"shortest_edge": SIDE},
         crop_size={"height": SIDE, "width": SIDE},
         image_mean=[0.485, 0.456, 0.406], image_std=[0.229, 0.224, 0.225]
+    ).save_pretrained(path)
+
+    return path
+
+
+def save_vae(path: Path) -> Path:
+    """
+    重みが乱数の, 縦横を 8 分の 1 に縮める小さな VAE を保存する関数
+
+    Parameters
+    ----------
+    path: Path
+        書く場所
+
+    Returns
+    ----------
+    path: Path
+        モデルのフォルダ
+    """
+    torch = pytest.importorskip("torch")
+    diffusers = pytest.importorskip("diffusers")
+    torch.manual_seed(0)
+    diffusers.AutoencoderKL(
+        block_out_channels=(4, 4, 4, 4), layers_per_block=1,
+        down_block_types=("DownEncoderBlock2D",) * 4,
+        up_block_types=("UpDecoderBlock2D",) * 4, norm_num_groups=2,
+        latent_channels=4
     ).save_pretrained(path)
 
     return path

@@ -24,10 +24,10 @@ TUNED_LINES = '''\
 
 # config の networks の前に書く説明
 PUBLIC_NOTE = (
-    "# 特徴を取り出す公開のモデルは, pretrained に書いた名前の重みを読む. reads"
-    " は読むも\n# の (image は画像, audio は音), gives は出すもの (summary は 1 "
-    "件に 1 本の特徴,\n# features は画像の位置か音の刻みごとの特徴), side は画像"
-    "の高さと幅\n"
+    "# 公開のモデルは, pretrained に書いた名前の重みを読む. reads は読むもの\n"
+    "# (image は画像, audio は音, latent は潜在表現), gives は出すもの\n"
+    "# (summary は 1 件に 1 本の特徴, features は画像の位置か音の刻みごとの\n"
+    "# 特徴), side は画像の高さと幅\n"
 )
 FED_NOTE = (
     "# formula は, その式の値と同じ形にする所. 公開のモデルの特徴の数で決まるの"
@@ -39,7 +39,7 @@ TERMS_PART = Template('''
 
 def read_terms(cfg: Any, names: list) -> list:
     """
-    特徴を取り出す公開のモデルの, 利用条件を調べる関数
+    言語モデルでない公開のモデルの, 利用条件を調べる関数
 
     条件が書かれていないモデルと, 申請の要るモデルは, 作ったものを使えるかが
     分からないので, 学習を始める前に終える. ネットワークにつながらずに読めない
@@ -63,8 +63,9 @@ def read_terms(cfg: Any, names: list) -> list:
         row = cfg.networks[name]
         unit, sample = {
             "image": ("hf.ImageFeatures", "facebook/dinov2-small"),
-            "audio": ("hf.AudioFeatures", "ntu-spml/distilhubert")
-        }[row.reads]
+            "audio": ("hf.AudioFeatures", "ntu-spml/distilhubert"),
+            "latent": ("hf.LatentEncoder", "madebyollin/taesd")
+        }["latent" if row.gives == "latent" else row.reads]
         info = pretrained_info(
             unit, ready_params(load_spec(PROJECT_DIR / row.spec))
         )

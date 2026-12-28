@@ -859,7 +859,7 @@ def check_learned(reading: Reading) -> None:
             parse_formula(item["formula"], reading.models, mixed=True)
             for item in reading.measures.values()
         ))
-    ))
+    )) | after_names(reading, book)
     leaders = {item.get("follows") for item in reading.models.values()}
     for name in reading.models:
         if name not in {*called, *learned, *leaders}:
@@ -1306,6 +1306,37 @@ def shown_shape(sizes: Optional[list]) -> list[int]:
     shape = item_shape(sizes) or [last if isinstance(last, int) else 16]
 
     return shape
+
+
+def after_names(reading: Reading, book: Book) -> set[str]:
+    """
+    学習の後に使う値の計算に要る, 全ての名前を集める関数
+
+    潜在表現を画像に戻すモデルのように, 学習の後にだけ使うモデルもある
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    book: Book
+        途中の量と繰り返しの式
+
+    Returns
+    ----------
+    names: set[str]
+        名前 (読めない式があれば, 全てのモデルを使うとみなす. その式の直す所は
+        compose_uses.check_uses が伝える)
+    """
+    names: set[str] = set()
+    for item in reading.uses.values():
+        for text in (item["formula"], *item.get("beside", [])):
+            try:
+                tree = parse_formula(text, reading.models, mixed=True)
+            except FormulaError:
+                return set(reading.models)
+            names |= used_names(tree, book)
+
+    return names
 
 
 def used_names(tree: ast.expr, book: Book) -> set[str]:

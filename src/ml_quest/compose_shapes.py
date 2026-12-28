@@ -270,9 +270,14 @@ class Shapes:
         """
         network = followed(self.reading, model)
         if "reads" in network:
-            # 位置と特徴の数は, 公開のモデルを読むまで分からない
+            # 位置と特徴の数, 潜在表現の大きさは, 公開のモデルを読むまで分からな
+            # い. 潜在表現から戻した画像は, 3 つの色を持つ
             rows = given[0][:1] if given and given[0] else [ROWS]
-            sizes = [*rows, *[None] * (1 if network.get("whole") else 2)]
+            sizes = [*rows, *(
+                [3, None, None] if network.get("part") == "decoder"
+                else [None] * (3 if "part" in network else
+                               1 if network.get("whole") else 2)
+            )]
             return sizes
         outputs = network.get("outputs") or {}
         port = outputs.get(output) if output else (
