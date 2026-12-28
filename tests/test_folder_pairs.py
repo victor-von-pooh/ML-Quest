@@ -14,7 +14,7 @@ import pytest
 
 from ml_quest import (
     answer, attach_data, check, inspect_data, make_project, new_problem,
-    next_steps, recipe_from, reread_data, stale_reading
+    next_steps, questions, recipe_from, reread_data, stale_reading
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.folder_pairs import FOLDER_KINDS, FOLDERS_OPTION, PAIR_WAY
@@ -246,6 +246,10 @@ def test_pictures_are_read_as_pairs(tmp_path: Path) -> None:
     known = {item["name"]: item["text"] for item in known_names(problem)}
     assert known["image"] == "データの画像「blur」"
     assert known["sharp"] == "データの画像と組にした画像「sharp」"
+    text = next(item["help"] for item in questions(problem)
+                if item["id"] == NAMES)
+    assert ("image (3 x 12 x 16、フォルダ「blur」の画像)、"
+            "sharp (3 x 12 x 16、組の相手)。") in text
     assert [item["message"] for item in check(problem)
             if item["level"] == "error" and ".compose." in item["id"]] == []
     assert recipe_from(problem)["recipe"]["materials"] == [

@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from ml_quest.compose_names import CONTENT_NAMES, usable_name
+from ml_quest.compose_names import CONTENT_NAMES, KIND_WORDS, usable_name
 from ml_quest.compose_role import (
     COMPOSE_KEYS, data_traits, is_composed, paired_names, read_composed
 )
@@ -19,9 +19,6 @@ FOLDER_KINDS = {"image_folder": "image", "audio_folder": "audio"}
 # FOLDER_WAYS の写し. 同じことをテストで確かめる)
 FOLDERS_OPTION = "folders"
 PAIR_WAY = "pair"
-
-# データの種類の画面での名前
-KIND_WORDS = {"image": "画像", "audio": "音声"}
 
 
 def paired_files(problem: dict, names: list[str]) -> list[str]:

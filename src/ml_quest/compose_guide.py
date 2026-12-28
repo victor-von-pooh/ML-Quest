@@ -2,7 +2,9 @@
 # と, 関数の一覧). 書いた行と, 式を読むところの表から作り, 別の一覧は持たない
 import re
 
-from ml_quest.compose_names import TARGET_NAME, graph_names, renamed_data
+from ml_quest.compose_names import (
+    KIND_WORDS, TARGET_NAME, graph_names, renamed_data
+)
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
     data_columns, data_shapes, data_traits, paired_names, read_composed,
@@ -10,7 +12,6 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.compose_uses import use_samples
-from ml_quest.folder_pairs import KIND_WORDS
 from ml_quest.formula_syntax import FUNCTIONS
 from ml_quest.problem import content_kind_of
 
