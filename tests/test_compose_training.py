@@ -17,6 +17,7 @@ import pytest
 
 from composed import FORMULAS, PART, composed, read_stl, shop_problem
 from ml_quest import answer, make_project, recipe_from, record_project
+from ml_quest.compose_guide import own_samples
 from ml_quest.compose_samples import (
     SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES
 )
@@ -558,7 +559,7 @@ def test_train_gives_a_printable_shape(tmp_path: Path) -> None:
 def test_train_finds_values_for_each_row(tmp_path: Path) -> None:
     """
     件の数を書かずに求めた値の行は, 表では全ての行の数, 画像では学習に使う枚
-    数になる
+    数になる. 画像では, 元の画像と戻した画像を並べて残す
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -573,7 +574,8 @@ def test_train_finds_values_for_each_row(tmp_path: Path) -> None:
         )),
         ("squeeze", write_images(tmp_path), (
             "z: 求める 件ごと 4\nG: モデル z -> image と同じ",
-            "戻す誤差: mse(G(z), image)", None, "戻した画像: G(z)"
+            "戻す誤差: mse(G(z), image)", None,
+            "戻した画像 (image と並べる): G(z)"
         ))
     ):
         problem = composed(name, source, tmp_path / name / "copies")
@@ -595,6 +597,58 @@ def test_train_finds_values_for_each_row(tmp_path: Path) -> None:
         else:
             # 160 枚のうち, 検証用とテスト用を除いた枚数
             assert np.shape(found["z"]) == (112, 4)
+
+            # 元の画像は, 黒地に 6 x 6 の白い四角のまま残る
+            made, given = (np.load(run / "samples" / folder / "final.npy")
+                           for folder in ("use_1", "use_1_beside_1"))
+            assert made.shape == given.shape == (112, 1, 16, 16)
+            assert ((given > 0.5).sum((1, 2, 3)) == 36).all()
+            assert (run / "samples" / "use_1_picture" / "final.png").is_file()
+            index = json.loads(
+                (run / "samples" / "index.json").read_text("utf-8")
+            )
+            assert any("上から image、戻した画像" in row["caption"]
+                       for row in index["samples"])
+
+
+def test_train_shows_columns_beside_values_for_each_row(
+    tmp_path: Path
+) -> None:
+    """
+    表の 3 列を 1 件に 1 つの値へ縮める課題では, 画面の候補の行だけで, 元の列と
+    戻した列が同じ行に並ぶ
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    size = np.random.default_rng(0).uniform(-1, 1, 60)
+    path, project = tmp_path / "parts.csv", tmp_path / "project"
+    pd.DataFrame({"縦": size, "横": 2 * size, "奥": -size}).to_csv(
+        path, index=False
+    )
+    problem = composed("stores", path, tmp_path / "copies")
+    for part, text in {
+        "names": "z: 求める 件ごと 1\nD: モデル z -> 3",
+        "terms": "戻す誤差: mean((D(z) - cat(縦, 横, 奥, dim=1))^2)",
+        "measures": None, "uses": None
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    sample, = own_samples(problem)
+    problem = answer(problem, f"{PART}.compose.uses", sample["write"])
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([
+        sys.executable, "train.py", "trainer.epochs=300",
+        "optimizer.params.lr=0.01", "experiment.device=cpu"
+    ], cwd=project, capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    shown = pd.read_csv(run / "samples" / "use_1" / "final.csv")
+    given, made = np.split(shown.iloc[:, 1:].to_numpy(), 2, axis=1)
+    assert np.allclose(given, given[:, :1] * [1, 2, -1], atol=1e-5)
+    assert np.isclose(given[:, :1], size, atol=1e-5).any(1).all()
+
+    # 行がずれていれば, 戻した値と元の値の差は, 値の散らばりほど大きい
+    assert np.abs(made - given).mean() < 0.1 * given.std()
 
 
 def test_train_keeps_listed_ranges_for_each_row(tmp_path: Path) -> None:
