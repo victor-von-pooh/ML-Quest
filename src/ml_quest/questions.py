@@ -1976,7 +1976,12 @@ QUESTIONS: list[dict[str, Any]] = [
              "osen」)、「policy: 既製のモデル "
              "Qwen/Qwen2.5-0.5B-Instruct, LoRA 8」、「base: policy の調整の前」、"
              "「teacher: 既製のモデル …, 固定」と書き、式では "
-             "policy(qa, qa_mask) と qa_labels (正解) を使います。"},
+             "policy(qa, qa_mask) と qa_labels (正解) を使います。画像の特徴を"
+             "使う課題なら、「E: 既製のモデル facebook/dinov2-small」と書き、式"
+             "では E(image) (1 枚ごとに、場所ごとの特徴を並べたもの) を使いま"
+             "す。「, 全体」を付けると、1 枚に 1 本の特徴になります。画像のモデ"
+             "ルの重みは、学習では変えません。変えるなら「, LoRA 8」を付けま"
+             "す。"},
     {"id": f"{PART}.compose.terms", "section": 5, "kind": "text",
      "required": True, "when": COMPOSED, "examples": TERM_SAMPLES,
      "title": "小さくするものと、守る条件は何ですか",

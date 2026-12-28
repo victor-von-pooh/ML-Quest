@@ -193,31 +193,6 @@ def test_faults_tell_how_to_fix(
     assert faults[0].sentence.endswith("。")
 
 
-@pytest.mark.parametrize(("place", "line"), [
-    ("stabilityai/sd-vae-ft-mse", 1), ("facebook/dinov2-base", 1),
-    ("openai/clip-vit-base-patch32", 1), ("facebook/wav2vec2-base, 固定", 1),
-    ("google-bert/bert-base-uncased", 1), ("../models/resnet50", 1),
-    # 名前では分からないモデルは, 渡したものから分かる
-    ("someone/encoder", 2), ("vit/some-model", 2)
-])
-def test_image_models_are_not_told_to_read_texts(
-    place: str, line: int
-) -> None:
-    """
-    画像や音のモデルを書くと, 文の行を足すようには言わず, 式では使えないことを伝
-    える
-    """
-    faults = read_compose(
-        f"E: 既製のモデル {place}\nz = E(image)", "a: mean(z^2)", None,
-        {"image": [3, 256, 256]}
-    ).faults
-    assert faults[0].line == line
-    assert "画像や音などの公開のモデルは、式ではまだ使えません。" in (
-        faults[0].sentence
-    )
-    assert not any("文 image" in fault.sentence for fault in faults)
-
-
 @pytest.mark.parametrize("place", [
     "Qwen/Qwen2.5-0.5B-Instruct", "sbintuitions/sarashina2.2-0.5b",
     "meta-llama/Llama-3.2-1B", "microsoft/phi-2", "apple/OpenELM-270M",
@@ -648,7 +623,7 @@ def test_other_definition_is_left(text: str, tmp_path: Path) -> None:
     """
     spec = tmp_path / "policy.yaml"
     spec.write_text(text, encoding="utf-8")
-    assert not rename_ready(spec, "Qwen/Next", tmp_path)
+    assert not rename_ready(spec, {"pretrained": "Qwen/Next"}, tmp_path)
     assert spec.read_text(encoding="utf-8") == text
 
 

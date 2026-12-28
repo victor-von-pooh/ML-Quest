@@ -5,7 +5,7 @@
 import ast
 from typing import Any, Mapping, Optional
 
-from ml_quest.compose_hints import OTHER_MODELS, READY_EXAMPLE
+from ml_quest.compose_hints import IMAGE_EXAMPLE, READY_EXAMPLE
 from ml_quest.compose_lines import SCORED, TEXT_ENDINGS, Reading
 from ml_quest.compose_shapes import followed
 from ml_quest.formula_syntax import near_names, parse_formula
@@ -65,11 +65,34 @@ def is_ready(reading: Reading, name: str) -> bool:
     Returns
     ----------
     ready: bool
-        既製の言語モデルなら True
+        既製の言語モデルか, 画像の公開のモデルなら True
     """
     ready = "pretrained" in followed(reading, name)
 
     return ready
+
+
+def is_language(reading: Reading, name: str) -> bool:
+    """
+    既製の言語モデルか, その調整の前のモデルかを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    language: bool
+        続きを書く形の言語モデルなら True
+    """
+    language = is_ready(reading, name) and (
+        "reads" not in followed(reading, name)
+    )
+
+    return language
 
 
 def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
@@ -186,7 +209,7 @@ def text_faults(
     """
     faults = []
     if reading.sequences and not reading.broken and not any(
-        is_ready(reading, name) for name in reading.models
+        is_language(reading, name) for name in reading.models
     ):
         faults.append((next(iter(reading.sequences)), (
             "文を番号の並びにするには、その文を読む既製のモデルが要ります。"
@@ -364,12 +387,14 @@ def language_message(
             continue
         name, given = node.func.id, node.args
         first = getattr(given[0], "id", None) if given else None
-        if name in reading.models and is_ready(reading, name):
+        if name in reading.models and is_language(reading, name):
             example = f"{name}({text}, {text}_mask)"
             if first in data and data[first] != [1]:
                 message = (
                     f"既製のモデル {name} は続きを書く言語モデルなので、渡せる"
-                    f"のは文だけです。{first} は渡せません。{OTHER_MODELS}"
+                    f"のは文だけです。{first} は渡せません。画像の特徴を使うな"
+                    f"ら、「{IMAGE_EXAMPLE}」のように、画像のモデルの名前を書"
+                    "いてください。"
                 )
                 return message
             if first in data and first in talk_columns(reading):
@@ -443,7 +468,8 @@ def moving_models(reading: Reading, tree: ast.AST) -> list[str]:
             continue
         if isinstance(node, ast.Name) and node.id not in seen:
             seen.add(node.id)
-            if "pretrained" in reading.networks.get(node.id, {}) and (
+            network = reading.networks.get(node.id, {})
+            if "pretrained" in network and "reads" not in network and (
                 not reading.models[node.id].get("frozen")
             ):
                 found.append(node.id)

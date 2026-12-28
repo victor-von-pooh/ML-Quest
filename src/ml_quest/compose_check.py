@@ -13,9 +13,13 @@ from ml_quest.compose_follow import follow_fault, follow_misfits
 from ml_quest.compose_hints import (
     LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
+from ml_quest.compose_images import (
+    image_message, is_image, picture_message, settle_ready
+)
 from ml_quest.compose_intent import check_intent
 from ml_quest.compose_language import (
-    is_ready, language_message, moving_note, settle_untuned, text_faults
+    is_language, is_ready, language_message, moving_note, settle_untuned,
+    text_faults
 )
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row, split_outside, way_word
@@ -275,7 +279,9 @@ class Checker:
             直す所の文 (無ければ空)
         """
         networks = self.reading.networks
-        message = language_message(self.reading, tree, self.data)
+        message = language_message(self.reading, tree, self.data) or (
+            image_message(self.reading, tree, self.data)
+        )
         if message:
             return message
         for node in ast.walk(tree):
@@ -314,7 +320,7 @@ class Checker:
         for name in formula_names(tree):
             owner = self.reading.outputs.get(name, name)
             model = self.reading.models.get(owner)
-            if model is not None and is_ready(self.reading, owner):
+            if model is not None and is_language(self.reading, owner):
                 text = next(iter(self.reading.sequences), "qa")
                 message = (
                     f"既製のモデル {name} には、{name}({text}, {text}_mask) の"
@@ -355,7 +361,8 @@ def check_reading(
     checker = Checker(reading, data, traits)
     check_data(reading, data)
     check_constants(checker)
-    for name, message in (*text_faults(reading, data),
+    for name, message in (*settle_ready(reading, data),
+                          *text_faults(reading, data),
                           *settle_untuned(reading)):
         add_fault(reading, "names", name, message)
     check_values(checker)
@@ -912,6 +919,11 @@ def check_sizes(
         data, opened(data, UNEVEN_PARTS), opened(data, data)
     ))
     for name, network in reading.networks.items():
+        if is_image(reading, name):
+            # 今の形と合わないだけの所は, レシピの下書きがそろえる
+            message = picture_message(settled, name)
+            if message:
+                add_fault(reading, "names", name, message)
         if "copies" in network or is_ready(reading, name):
             continue
         counts = {len(node.args) for node in calls_of(reading, name)
@@ -933,13 +945,16 @@ def check_sizes(
             add_fault(reading, "names", name, message, example)
             continue
 
-        # データをそのまま渡す所の形は, 学習のコードが埋める. データから計算
-        # した途中の量の形は埋められないので, 今のデータの形から決める
+        # データをそのまま渡す所の形と, 公開の画像のモデルの特徴から計算した値
+        # の形は, 学習のコードが埋める. データから計算した途中の量の形は埋めら
+        # れないので, 今のデータの形から決める
+        fill_fed(shapes, name)
         unsized = {key: port for key, port in network["inputs"].items()
-                   if "shape" not in port
+                   if not {"shape", "formula"} & set(port)
                    and port.get("data", port.get("source")) not in data}
         copied = {key: port["like"] for key, port in network["outputs"].items()
-                  if "like" in port and port["like"] not in data}
+                  if "like" in port and "formula" not in port
+                  and port["like"] not in data}
         lost = {key: like for key, like in copied.items()
                 if item_shape(shapes.named(like)) is None}
         if unsized or lost or not network["inputs"]:
@@ -984,6 +999,41 @@ def check_sizes(
                 item: data[item] for item in used_names(tree, shapes.book)
                 if data.get(item) not in (None, [], [1])
             })
+
+
+def fill_fed(shapes: Shapes, name: str) -> None:
+    """
+    公開の画像のモデルの特徴から計算した値を受け取るか, それと同じ形を出すモ
+    デルに, その値の式を残す関数
+
+    特徴の数はモデルごとに違い, 読んでみるまで分からない. 学習のコードが, 先に
+    画像のモデルを読んでこの式を計算し, 残りのモデルの形を決める
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    name: str
+        モデルの名前 (networks の受け取るものと出すものに formula を足す)
+
+    Returns
+    ----------
+    None
+    """
+    reading = shapes.reading
+    network = reading.networks[name]
+    ports = [
+        *zip(network["inputs"].values(), passed_trees(reading, name)),
+        *((port, [ast.Name(id=port["like"])])
+          for port in network["outputs"].values() if "like" in port)
+    ]
+    for port, trees in ports:
+        fed = [ast.unparse(tree) for tree in trees if any(
+            is_image(reading, item) for item in used_names(tree, shapes.book)
+            if item in reading.models
+        )]
+        if fed and "shape" not in port:
+            port["formula"] = config_formula(fed[0])
 
 
 def check_cycles(reading: Reading) -> None:

@@ -265,12 +265,13 @@ def test_other_definition_stops(
     make_project(problem, project)
     script = load_script(project, "named_train")
     spec = project / "models/policy.yaml"
-    script.build_ready("policy", str(speaker), spec)
+    row = {"pretrained": str(speaker)}
+    script.build_ready("policy", row, spec)
     spec.write_text(spec.read_text(encoding="utf-8").replace(
         str(speaker), "Qwen/Other"
     ), encoding="utf-8")
     with pytest.raises(SystemExit):
-        script.build_ready("policy", str(speaker), spec)
+        script.build_ready("policy", row, spec)
     assert "定義の名前は Qwen/Other" in capsys.readouterr().out
 
 

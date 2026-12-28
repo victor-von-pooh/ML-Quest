@@ -1,0 +1,313 @@
+# 役割「式で組み立てる」で, 画像の公開のモデルを使うときの, 書き出すコードと文の
+# 部分. 公開のモデルの利用条件を学習の前に確かめて結果に残し, 特徴を受け取るモデ
+# ルの大きさは, 特徴を計算してみて決める
+from string import Template
+from typing import Any
+
+from ml_quest.compose_images import image_names, kept_text
+from ml_quest.compose_lines import Reading
+
+# LoRA で画像のモデルも学習するときの, 1 回に渡す件数と更新の回数の目安と, エポ
+# ック数の下と上. 固定するなら特徴は 1 回計算するだけなので, ほかの課題と同じ
+TUNED_BATCH = 16
+TUNED_UPDATES = 1000
+TUNED_EPOCHS = (3, 100)
+
+# LoRA で学習するときに, config の学習の節に足す行
+TUNED_LINES = '''\
+  # 学習した重みだけを保存 (公開のモデルの重みは入れない)
+  checkpoint:
+    trainable_only: true
+    final_trainable_only: true
+'''
+
+# config の networks の前に書く説明
+IMAGE_NOTE = (
+    "# 公開の画像のモデルは, pretrained に書いた名前の重みを読む. side は画像"
+    "の高さと\n# 幅, gives は出すもの (summary は 1 枚に 1 本の特徴, features "
+    "は位置ごとの特徴)\n"
+)
+FED_NOTE = (
+    "# formula は, その式の値と同じ形にする所. 公開のモデルの特徴の数で決まるの"
+    "で, 学習の\n# 始めに計算して決める\n"
+)
+
+# 公開のモデルの利用条件を調べる関数
+TERMS_PART = Template('''
+
+def read_terms(cfg: Any, names: list) -> list:
+    """
+    公開の画像のモデルの, 利用条件を調べる関数
+
+    条件が書かれていないモデルと, 申請の要るモデルは, 作ったものを使えるかが
+    分からないので, 学習を始める前に終える. ネットワークにつながらずに読めない
+    ときは, その注意を残して続ける
+
+    Parameters
+    ----------
+    cfg: Any
+        config (networks)
+    names: list
+        公開の画像のモデルの名前
+
+    Returns
+    ----------
+    rows: list
+        モデルごとの, 名前, モデル, バージョン, ライセンス, 注意 (定義を直し
+        て, 公開の重みを読まなくしたモデルは除く)
+    """
+    rows = []
+    for name in names:
+        spec = load_spec(PROJECT_DIR / cfg.networks[name].spec)
+        info = pretrained_info("hf.ImageFeatures", ready_params(spec))
+        if info is None:
+            continue
+        if info["unknown_reason"] in ("not_written", "gated"):
+            stop(f"モデル {name}「{info['model']}」は使えません。", [
+                info["message"],
+                "facebook/dinov2-small のような、利用条件の分かる別のモデルを、"
+                f"問題の設定の「$title」の {name} の行に書いて、"
+                "同じ場所に書き出し直してください。"
+            ])
+        rows.append({
+            "名前": name, "モデル": info["model"],
+            "バージョン": info["pinned_revision"] or info["revision"] or "",
+            "ライセンス": info["license"] or "不明",
+            "注意": info["message"] if info["alert"] else "商用で使えます。"
+        })
+
+    return rows
+
+
+def save_terms(experiment: Any, rows: list) -> None:
+    """
+    使った公開のモデルの利用条件を, 記録と表に残す関数
+
+    Parameters
+    ----------
+    experiment: Any
+        実験
+    rows: list
+        モデルごとの利用条件 (read_terms)
+
+    Returns
+    ----------
+    None
+    """
+    for row in rows:
+        text = f"公開のモデル {row['名前']} ({row['モデル']}): {row['注意']}"
+        experiment.logger.info(text)
+        print(text)
+    if rows:
+        save_evaluation(
+            experiment, "public_models", rows, "train",
+            title="使った公開のモデル",
+            description="公開のモデルの名前と、利用の条件。"
+        )
+''')
+
+# main の中で, 学習の前に利用条件を残す行
+TERMS_LINES = '''
+    # 使う公開のモデルの利用条件
+    save_terms(experiment, terms)
+'''
+
+
+# 公開のモデルの特徴から計算する値を, 学習の前に求める関数
+FED_PART = Template('''
+
+def fed_values(cfg: Any, formula: str, networks: dict$argument) -> Any:
+    """
+    公開のモデルの特徴から計算する値を, 始めの 2 件で求める関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (compose)
+    formula: str
+        値の式
+    networks: dict
+        先に組み立てたモデル$document
+
+    Returns
+    ----------
+    values: Any
+        始めの 2 件の値 (計算できなければ, 直す所を表示して終える)
+    """
+    try:
+        values = sample_value(cfg.compose, formula, networks$given)
+    except ValueError as error:
+        stop("公開のモデルの特徴を計算できません。", [str(error)])
+
+    return values
+''')
+
+
+def fed_lines(fill: str, data: bool) -> str:
+    """
+    モデルの形をデータから埋める行を, 式の値からも決める行にする関数
+
+    Parameters
+    ----------
+    fill: str
+        データから形を埋める行 (compose_skeleton.FILL_LINES)
+    data: bool
+        データを使う課題か
+
+    Returns
+    ----------
+    lines: str
+        公開のモデルの特徴から計算した値は, 始めの 2 件で計算して形を決める行.
+        2 件だけでは値の範囲は分からないので, 範囲は書かない
+    """
+    lines = fill
+    for old, new in (
+        ("            if \"data\" not in port:\n",
+         "            fed = \"formula\" in port\n"
+         "            if not fed and \"data\" not in port:\n"),
+        ("            data = port.pop(\"data\")\n",
+         "            data = port.pop(\"formula\" if fed else \"data\")\n"),
+        ("            values = tensors[",
+         "            values = fed_values(\n"
+         "                cfg, data, networks, tensors\n"
+         "            ) if fed else tensors["),
+        ("port[\"shape\"] == [1] and (\n",
+         "port[\"shape\"] == [1] and not fed and (\n")
+    ) if data else (
+        ("            if \"data\" not in port:\n",
+         "            if \"formula\" not in port:\n"),
+        ("            data = port.pop(\"data\")\n",
+         "            data = port.pop(\"formula\")\n"),
+        ("            values = tensors[\"train\"][data]\n",
+         "            values = fed_values(cfg, data, networks)\n")
+    ):
+        lines = lines.replace(old, new)
+
+    return lines
+
+
+def fed_part(data: bool) -> str:
+    """
+    公開のモデルの特徴から計算する値を求める関数の, 書き出すコードを返す関数
+
+    Parameters
+    ----------
+    data: bool
+        データを使う課題か
+
+    Returns
+    ----------
+    part: str
+        fed_values の定義
+    """
+    part = FED_PART.substitute(
+        argument=", tensors: dict" if data else "",
+        document="\n    tensors: dict\n        分割の名前から, 名前を付けたデー"
+                 "タ" if data else "",
+        given=", tensors" if data else ""
+    )
+
+    return part
+
+
+def image_results(reading: Reading) -> list[str]:
+    """
+    README の「結果のどこを見るか」の, 画像の公開のモデルの行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行 (画像の公開のモデルが無ければ空)
+    """
+    lines = [] if not image_names(reading) else [
+        "- `public_models`: 使った公開のモデルの, 名前, バージョン, ライセンス"
+        ". 作ったものを配るか商用で使う前に, 注意の列を読む"
+    ]
+
+    return lines
+
+
+def image_changes(reading: Reading) -> list[str]:
+    """
+    README の「直すときに変える所」の, 画像の公開のモデルの行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行 (画像の公開のモデルが無ければ空)
+    """
+    if not image_names(reading):
+        return []
+    text = kept_text(reading).replace("、", ", ").replace("。", ". ").strip()
+    lines = [f"- 公開の画像のモデル: {text}"]
+    if any(reading.models[name].get("lora") for name in image_names(reading)):
+        lines.append(
+            "- LoRA の大きさ: `compose.models` の `lora`. 大きいほど多くを変え"
+            "られる. メモリが足りなければ `data.batch_size` を減らす"
+        )
+
+    return lines
+
+
+def tunes_image(reading: Reading) -> bool:
+    """
+    画像の公開のモデルも学習するかを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    tunes: bool
+        LoRA を足した画像のモデルがあれば True
+    """
+    tunes = any(reading.models[name].get("lora")
+                for name in image_names(reading))
+
+    return tunes
+
+
+def feeding_first(rows: dict[str, dict], uses: dict[str, set]) -> dict:
+    """
+    config の networks の行を, 組み立てる順に並べる関数
+
+    Parameters
+    ----------
+    rows: dict[str, dict]
+        モデルの名前から, 形
+    uses: dict[str, set]
+        モデルの名前から, 形を決める式が使うモデルの名前
+
+    Returns
+    ----------
+    ordered: dict[str, dict]
+        公開のモデルが先で, 形を決める式が使うモデルの後ろに並べた行 (形を決め
+        る式の無い課題では, 書いた順のまま)
+    """
+    if not any(uses.values()):
+        return rows
+    left: dict[str, Any] = dict(sorted(
+        rows.items(), key=lambda item: "pretrained" not in item[1]
+    ))
+    ordered: dict[str, dict] = {}
+    while left:
+        # 互いに形を決め合う行 (どれも先に組み立てられない) は, 書いた順のまま
+        # にして, 学習のコードが理由を伝える
+        name = next((name for name in left
+                     if not uses.get(name, set()) & (set(left) - {name})),
+                    next(iter(left)))
+        ordered[name] = left.pop(name)
+
+    return ordered

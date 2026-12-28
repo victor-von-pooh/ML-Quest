@@ -269,6 +269,11 @@ class Shapes:
             大きさ (分からなければ None)
         """
         network = followed(self.reading, model)
+        if "reads" in network:
+            # 位置と特徴の数は, 公開のモデルを読むまで分からない
+            rows = given[0][:1] if given and given[0] else [ROWS]
+            sizes = [*rows, *[None] * (1 if network.get("whole") else 2)]
+            return sizes
         outputs = network.get("outputs") or {}
         port = outputs.get(output) if output else (
             next(iter(outputs.values())) if len(outputs) == 1 else None

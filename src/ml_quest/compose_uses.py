@@ -6,7 +6,7 @@ from typing import Mapping, Optional
 
 from ml_quest.compose_check import UNEVEN_PARTS, Checker, used_names
 from ml_quest.compose_fit import misfit
-from ml_quest.compose_language import is_ready
+from ml_quest.compose_language import is_language
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import (
@@ -262,7 +262,7 @@ def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
 
 def uses_text(checker: Checker, text: str) -> bool:
     """
-    文か既製のモデルを使う式かを返す関数
+    文か既製の言語モデルを使う式かを返す関数
 
     Parameters
     ----------
@@ -274,13 +274,15 @@ def uses_text(checker: Checker, text: str) -> bool:
     Returns
     ----------
     used: bool
-        文の行の名前か既製のモデルを, 途中の量を通してでも使っていれば True
+        文の行の名前か既製の言語モデルを, 途中の量を通してでも使っていれば
+        True
     """
     reading = checker.reading
     names = used_names(parse_formula(text, reading.models, mixed=True),
                        Shapes(reading, checker.data).book)
     used = not names.isdisjoint(reading.texts) or any(
-        name in names and is_ready(reading, name) for name in reading.models
+        name in names and is_language(reading, name)
+        for name in reading.models
     )
 
     return used
