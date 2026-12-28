@@ -129,6 +129,15 @@ TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます
 # 条件どうしの重みを自動で決められる課題で, 条件を守れていないときに勧めること
 BALANCED_NEXT = "条件に重みを書いているなら、消すと自動で決まります。"
 
+# 小さくする式と条件を一緒に書いた課題で, 条件を守れていないときに勧めること. 競
+# わせるモデルの課題のように, 条件の強さを自動で決めない課題もある (この表だけか
+# らは分からない)
+HELD_NEXTS = [
+    "学習の回数を増やして、学習し直してください。",
+    "条件に重みを書いているなら、消すと自動で決まることがあります。",
+    "それでも守れない条件には、大きな重みを書いてください。"
+]
+
 # 試しながら探した課題で, 無作為に試した答えと値が同じときに伝えること. 組み合
 # わせの少ない課題では, どちらも最良に届いていることが多い
 SEARCHED_NEXT = (
@@ -1097,11 +1106,10 @@ def nexts_of(
                  "学習率を下げるか、式を確認してください。"]
     elif found.still:
         texts = [STILL_NEXT]
+    elif broken and rival.learned and not found.aimless:
+        texts = HELD_NEXTS
     elif broken and found.balanced:
-        texts = ["学習の回数を増やして、学習し直してください。" if (
-            found.aimless
-        ) else "小さくする式の重みを 10 分の 1 にして、学習し直してください。",
-            BALANCED_NEXT]
+        texts = ["学習の回数を増やして、学習し直してください。", BALANCED_NEXT]
     elif broken and rival.learned:
         texts = ["学習の回数を増やすか、その条件の重みを大きくして、学習し直し"
                  "てください。"]
@@ -1129,7 +1137,7 @@ def nexts_of(
     else:
         texts = [TRADE_NEXT] if found.traded else []
     if found.placed and not lost and (found.still or broken or worse):
-        texts.append(CYCLES_NEXT)
+        texts = [*texts, CYCLES_NEXT]
 
     return texts
 

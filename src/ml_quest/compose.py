@@ -3,12 +3,13 @@
 # をその場で確かめるので, PyTorch を読まない
 from typing import Any, Mapping, Optional
 
-from ml_quest.compose_check import check_reading, config_formula
+from ml_quest.compose_check import check_reading, config_formula, used_names
 from ml_quest.compose_draws import check_draws
 from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Reading, read_formulas, read_names
 )
 from ml_quest.compose_search import is_searched
+from ml_quest.compose_shapes import Shapes
 from ml_quest.compose_starts import starts_count
 from ml_quest.compose_uses import check_uses
 from ml_quest.formula_syntax import parse_formula, relation_of
@@ -125,7 +126,40 @@ def balanced_names(reading: Reading, written: bool = False) -> list[str]:
     return names
 
 
-def term_config(item: Mapping[str, Any], balanced: bool) -> dict:
+def is_held(reading: Reading) -> bool:
+    """
+    守る条件の強さを, ML-Found が学習しながら決める課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    held: bool
+        小さくする式と守る条件を一緒に書いた課題なら True. 値だけを求める課題は,
+        呼ぶ側が先に除く (強さを学習の前に決める). 始めの値を何通りも試す課題で
+        は, 書いていない重みは 1 のままになる. 条件によっては, 強さを変えずに学
+        習する (1 件ごとにデータと等しくする条件など)
+    """
+    trees = [parse_formula(item["formula"], reading.models)
+             for item in reading.terms.values()]
+    mixed = len({relation_of(tree) is None for tree in trees}) == 2
+    special = (
+        is_searched(reading) or reading.sequences or starts_count(reading) > 1
+    )
+    if not mixed or special:
+        return False
+
+    # stop を使う課題では, 式の合計が良さを表さない
+    book = Shapes(reading, {}).book
+    held = not any("stop" in used_names(tree, book) for tree in trees)
+
+    return held
+
+
+def term_config(item: Mapping[str, Any]) -> dict:
     """
     読んだ式 1 つを, ML-Found の config の形にする関数
 
@@ -133,19 +167,15 @@ def term_config(item: Mapping[str, Any], balanced: bool) -> dict:
     ----------
     item: Mapping[str, Any]
         読んだ式 (formula と, 書いてあれば weight, moves)
-    balanced: bool
-        重みを ML-Found が自動で決める条件か
 
     Returns
     ----------
     term: dict
-        config の terms の 1 つ. weight は, 自動で決めない式なら, 書いていなく
-        ても 1 と書き出す (実験ごとに変える所を見つけられるように)
+        config の terms の 1 つ. ML-Found は, weight の無い条件の強さを自動で決
+        め, 書いた条件は (1 と書いても) その重みのまま学習するので, 書いていな
+        い重みは書き出さない
     """
-    term = {"formula": config_formula(item["formula"]),
-            **({} if balanced else {"weight": item.get("weight", 1)}),
-            **{key: value for key, value in item.items()
-               if key not in ("formula", "weight")}}
+    term = {**item, "formula": config_formula(item["formula"])}
 
     return term
 
@@ -168,7 +198,7 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
         places, constants, unknowns, sequences, models, values, loops,
         terms, measures, uses, best, search, starts のうち, 使うもの
     """
-    balanced, count = balanced_names(reading), starts_count(reading)
+    count = starts_count(reading)
     config: dict[str, Any] = {
         "places": reading.places,
         "constants": {name: config_formula(item) if isinstance(item, str)
@@ -185,7 +215,7 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
                 for state, item in loop["state"].items()
             }} for name, loop in reading.loops.items()
         },
-        "terms": {name: term_config(item, name in balanced)
+        "terms": {name: term_config(item)
                   for name, item in reading.terms.items()},
         "measures": {
             name: {**item, "formula": config_formula(item["formula"])}

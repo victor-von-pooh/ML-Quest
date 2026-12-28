@@ -176,7 +176,7 @@ def project_of(
     written = "" if count is None else f", {count} 回上下"
     monkeypatch.setitem(FORMULAS, "ripple", (
         f"x: 0..10{written}\nu: モデル x -> 1",
-        "誤差: mse(u, sin(4 * pi * x))\n始め: u(0) = 0", ""
+        "波: u = sin(4 * pi * x)\n上限: u <= 1", ""
     ))
     project = tmp_path / f"project{count}"
     make_project(composed("ripple"), project)

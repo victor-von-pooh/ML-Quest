@@ -250,8 +250,8 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     assert max(len(line) for line in script.splitlines()) <= 79
     learned = "networks" in config
     assert learned == (
-        name in ("heat", "spring", "beam", "average", "complex", "antenna",
-                 "quantum")
+        name in ("heat", "spring", "beam", "film", "average", "complex",
+                 "antenna", "quantum")
     )
     # モデルの無い課題でも, 式の計算に ML-ModelControl を使う
     assert config["requires"] == ["modelcontrol"]
@@ -503,24 +503,32 @@ def test_readme_tells_what_to_change() -> None:
     # 条件だけの課題に, 無い式の重みを上げるようには書かない
     assert "小さくする式の重みを 10 倍にする" not in bound
 
+    # 決まった数として扱う値を使う課題では, 小さくする式と一緒に書いた条件の強
+    # さも自動で決めない
+    fixed = compose_readme(answer(composed("heat"), KEYS[1], (
+        "差: mean((u - stop(u))^2)\n上限: u <= 1"
+    )))
+    assert "その条件の重みを 10 倍にする" in fixed
+    assert "小さくする式の重みを 10 倍にする" in fixed
+
     # 条件の無い課題に, 条件を破った量の説明を書かない
     matrix = compose_readme(composed("matrix"))
     assert "その重みを 10 倍にする" in matrix and "破った量" not in matrix
 
 
-def test_readme_of_data_raises_weights(tmp_path: Path) -> None:
+def test_readme_of_data_tells_fitted_terms(tmp_path: Path) -> None:
     """
-    データを使う課題も, 条件を守らせる強さを自動で決めないので, README には重み
-    を上げるように書く
+    データを使う課題の README では, 測った値に合わせる条件の強さは自動で上がら
+    ないことを書く
     """
     pytest.importorskip("ml_eda")
     data = tmp_path / "stores.csv"
     rows = {name: [1.0, 2.0, 3.0] for name in ("横", "縦", "量")}
     pd.DataFrame(rows).to_csv(data, index=False)
     stores = compose_readme(composed("stores", data, tmp_path / "copies"))
-    assert "その条件の重みを 10 倍にする" in stores
-    assert "小さくする式の重みを 10 倍にする" in stores
-    assert "starts" not in stores
+    assert "学習しながら, 守れていない分だけ自動で上がる" in stores
+    assert "自動では上がらない条件: 1 件ごとにデータと等しくする条件" in stores
+    assert "重みを 10 倍" not in stores and "starts" not in stores
 
 
 def test_readme_of_direct_values_keeps_weights() -> None:
@@ -530,7 +538,7 @@ def test_readme_of_direct_values_keeps_weights() -> None:
     """
     for name in ("layout", "cart", "arm", "transport", "column"):
         text = compose_readme(composed(name))
-        assert "条件の重みは 1 のままにする" in text
+        assert "条件に `weight` は書かない" in text
         assert "重みを 10 倍" not in text and "両辺を比べる値で" not in text
         assert "`trainer.epochs` を 3 倍にする. まだ超えていれば, " in text
         assert text.count("始めの値を試す数を増やす (増やし方は下)") == 2
@@ -563,7 +571,7 @@ def test_readme_offers_starts_only_when_usable() -> None:
             problem = answer(problem, key, text)
         assert project_error(problem) is None
         text = compose_readme(problem)
-        assert "条件の重みは 1 のままにする" in text
+        assert "条件に `weight` は書かない" in text
         assert "`trainer.epochs` を 3 倍にする. それでも超えるなら" in text
         assert "starts" not in text and "通り」" not in text
 
