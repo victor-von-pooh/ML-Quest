@@ -49,6 +49,8 @@ def sound_problem(
     problem: dict
         問題の設定
     """
+    # 入れたデータの形を読むので, ML-EDA の無い環境では飛ばす
+    pytest.importorskip("ml_eda")
     source = write_sounds(root, **sounds)
     problem = composed("squeeze", source, root / "copies")
     names = linked(place, option, first="audio")
