@@ -24,7 +24,8 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, LINK_NAMES, plain_name, renamed_data, size_text
 )
 from ml_quest.compose_repair import (
-    like_written, repaired, short_message, split_rows, titled
+    label_places, like_written, repaired, short_message, spelled_sides,
+    split_rows, titled
 )
 from ml_quest.compose_search import check_searched
 from ml_quest.compose_shapes import (
@@ -182,6 +183,9 @@ class Checker:
                 f"{state} は、繰り返しで進める値です。最後の時刻の値は {state}"
                 f"[-1]、始めの値は {state}[0] と書きます。"
             )
+        elif spelled_sides(self, text) != text:
+            hint = ("行と列の名前は、結果の表の見出しです。式では、0 から数え"
+                    "た番号で書いてください。")
         elif "という関数は使えません" in message:
             hint = function_hint(message) or symbol_hint(word) or (
                 f"{message}モデルを呼ぶなら、使える名前: "
@@ -193,8 +197,20 @@ class Checker:
             # 数式で決まった意味を持つ 1 文字と, 番号の付いた名前
             usual = re.fullmatch(r"[eijknT]|\w+_[ijkn]|[Ee]pochs?", word)
             hint = symbol_hint(text) if usual else ""
+            labeled = next((
+                (name, key) for name, item in self.reading.unknowns.items()
+                for key in ("rows", "columns")
+                if word in label_places(item.get(key, []))
+            ), None)
             if word in self.origins.values():
                 hint = self.renamed_text(word)
+            elif labeled:
+                name, key = labeled
+                hint = (
+                    f"{name} の{'行' if key == 'rows' else '列'}に付けた名前は"
+                    f"、結果の表の見出しです。式では、{name}[0] のように、0 か"
+                    "ら数えた番号で値を選びます。"
+                )
             elif looped and len(word) == 1:
                 hint = f"今の回数は {STEP} (0 から) と書きます。"
             elif re.search(rf"\[\s*{re.escape(word)}\s*\]", text) and (

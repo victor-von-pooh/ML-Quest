@@ -93,8 +93,8 @@ def repaired(
     fixed: str
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
-    steps = (spelled_bars, spelled_words, spelled_lists, spelled_slopes,
-             spelled_places, spelled_products, spelled_labels)
+    steps = (spelled_sides, spelled_bars, spelled_words, spelled_lists,
+             spelled_slopes, spelled_places, spelled_products, spelled_labels)
     fixed = plain_line(text).replace("**", "^")
     # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
@@ -276,6 +276,88 @@ def spelled_bars(checker: "Checker", text: str) -> str:
     ) if even else text
 
     return spelled
+
+
+def spelled_sides(checker: "Checker", text: str) -> str:
+    """
+    求める値の行と列の名前で選んだ所を, 番号に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: p[旋盤, 横]
+
+    Returns
+    ----------
+    spelled: str
+        直した式. 例: p[0, 0] (列の名前だけなら p[:, 0])
+    """
+    spelled = text
+    for name, item in checker.reading.unknowns.items():
+        sizes, tables = item.get("shape") or [], {}
+        # 計算をそろえるために足した長さ 1 の軸は, 名前の並ぶ軸ではない
+        for key, axes in (("rows", list(range(len(sizes)))),
+                          ("columns", list(range(len(sizes)))[::-1])):
+            labels = item.get(key)
+            if labels:
+                axis = next(axis for axis in axes
+                            if sizes[axis] == len(labels))
+                tables[axis] = label_places(labels)
+        found = [] if not tables else list(
+            re.finditer(rf"(?<!\w){re.escape(name)}\s*(?=\[)", spelled)
+        )
+        for place in reversed(found):
+            end = closing(spelled, place.end())
+            if end is None:
+                continue
+            pieces = [piece.strip("'\"「」") for piece in split_outside(
+                spelled[place.end() + 1:end], ","
+            )]
+            # 列の名前だけを書いた p[横] は, 全ての行の横
+            if len(pieces) == 1 and not any(
+                pieces[0] in table for axis, table in tables.items()
+                if axis == 0
+            ):
+                axis = next((axis for axis, table in tables.items()
+                             if pieces[0] in table), 0)
+                pieces = [":"] * axis + pieces
+            chosen = [
+                str(tables[axis][piece])
+                if piece in tables.get(axis, {}) and piece not in checker.names
+                else piece for axis, piece in enumerate(pieces)
+            ]
+            if chosen != pieces:
+                spelled = (f"{spelled[:place.end()]}[{', '.join(chosen)}]"
+                           f"{spelled[end + 1:]}")
+
+    return spelled
+
+
+def label_places(labels: list[str]) -> dict[str, int]:
+    """
+    行か列の名前から, 0 から数えた番号を引く表を作る関数
+
+    Parameters
+    ----------
+    labels: list[str]
+        名前の並び
+
+    Returns
+    ----------
+    places: dict[str, int]
+        名前から番号. 「横 (m)」のように単位を添えた名前は, 単位を除いた名前
+        でも引ける (同じ名前になるものは除く)
+    """
+    bare = [re.sub(r"\s*\([^()]*\)$", "", label) for label in labels]
+    places = {
+        **{label: index for index, label in enumerate(bare)
+           if bare.count(label) == 1},
+        **{label: index for index, label in enumerate(labels)}
+    }
+
+    return places
 
 
 def spelled_words(checker: "Checker", text: str) -> str:
