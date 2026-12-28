@@ -259,6 +259,10 @@ def test_passed_size_is_told() -> None:
     )
     fault, = read(line, "mean(T(cat(z[:, 0:4], z[:, 4:8])))").faults
     assert ", dim=1)」と書くと、1 件ごとに並びます。" in fault.message
+    fault, = read(line, "mean(T(stack(z[:, 0:4], z[:, 4:8])))").faults
+    assert "「cat(z[:, 0:4], z[:, 4:8], dim=1)」と書くと、1 件ごとに" in (
+        fault.message
+    )
 
 
 def test_images_of_other_sizes_are_accepted() -> None:

@@ -325,23 +325,54 @@ def follow_misfits(shapes: Shapes) -> list[Fault]:
             ))
             continue
         passed = [
-            (tree, port["shape"], shape)
+            (port["shape"], tree)
             for port, trees in zip(target.get("inputs", {}).values(),
                                    passed_trees(reading, name))
-            for tree in trees
-            for shape in [wrong_size(shapes, port.get("shape"), tree)]
-            if shape
+            for tree in trees if port.get("shape")
         ]
-        if passed:
-            tree, wanted, shape = passed[0]
-            message = joined_message(shapes, name, wanted, tree) or (
-                f"モデル {name} が受け取る大きさは、{leader} と同じ "
-                f"{size_text(wanted)} です。渡している値 {ast.unparse(tree)} の "
-                f"1 件の大きさは {size_text(shape)} なので、合いません。"
-            )
+        message = next(filter(None, (
+            joined_message(shapes, name, wanted, tree)
+            or passed_message(shapes, name, wanted, tree)
+            for wanted, tree in passed
+        )), "")
+        if message:
             found.append(Fault("names", number, shown, message))
 
     return found
+
+
+def passed_message(
+    shapes: Shapes, name: str, wanted: list, tree: ast.expr
+) -> str:
+    """
+    追うモデルに渡している値の大きさが, 相手の受け取る大きさと違うことを伝える
+    関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    name: str
+        追うモデルの名前
+    wanted: list
+        相手が受け取る 1 件の形
+    tree: ast.expr
+        渡している値の構文木
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 分からなければ空)
+    """
+    shape = wrong_size(shapes, wanted, tree)
+    leader = shapes.reading.networks[name]["copies"]
+    message = (
+        f"モデル {name} が受け取る大きさは、{leader} と同じ {size_text(wanted)}"
+        f" です。渡している値 {ast.unparse(tree)} の 1 件の大きさは "
+        f"{size_text(shape)} なので、合いません。"
+    ) if shape else ""
+
+    return message
 
 
 def port_sizes(

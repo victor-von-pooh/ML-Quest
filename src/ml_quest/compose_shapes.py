@@ -1820,12 +1820,12 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
     for (key, port), given in zip(ports.items(), trees):
         written = port.get("shape")
         for tree in given:
-            shape = wrong_size(shapes, written, tree)
-            if shape is None:
-                continue
             message = joined_message(shapes, name, written, tree)
             if message:
                 return message, ""
+            shape = wrong_size(shapes, written, tree)
+            if shape is None:
+                continue
             right = {**ports, key: {**port, "shape": shape}}
             message = (
                 f"モデル {name} が受け取る大きさは {size_text(written)} と書い"
@@ -1838,10 +1838,10 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
 
 
 def joined_message(
-    shapes: Shapes, name: str, written: list, tree: ast.expr
+    shapes: Shapes, name: str, written: Optional[list], tree: ast.expr
 ) -> str:
     """
-    モデルに渡す値を, 件数が増える向きにつないでいることを伝える関数
+    モデルに渡す値の並べ方を変えれば, 受け取る大きさに合うことを伝える関数
 
     Parameters
     ----------
@@ -1849,47 +1849,117 @@ def joined_message(
         名前ごとの大きさ
     name: str
         モデルの名前
-    written: list
-        受け取る 1 件の形
+    written: Optional[list]
+        受け取る 1 件の形 (決まっていなければ None)
     tree: ast.expr
-        渡している値の構文木 (大きさが合わないもの)
+        渡している値の構文木
 
     Returns
     ----------
     message: str
-        直す所の文 (つなぐ向きを変えても合わないか, つないでいなければ空)
+        直す所の文 (今のままで合うか, 並べ方を変えても合わないか, cat か
+        stack で並べた値でなければ空)
     """
-    lined = columns_joined(tree)
-    message = (
-        f"モデル {name} に渡している {ast.unparse(tree)} は、件数が増える向きに"
-        f"値をつなぎます。「{ast.unparse(lined)}」と書くと、1 件ごとに並びます。"
-    ) if lined and (shapes.tree(lined) or [None])[-1] in written else ""
+    # 途中の量なら, その行に書いた式を直す
+    head = f"{tree.id} = " if isinstance(tree, ast.Name) else ""
+    call = shapes.book.rows.get(tree.id) if head else tree
+    if not written or not isinstance(call, ast.Call) or (
+        call.func.id not in ("cat", "stack")
+    ):
+        return ""
+    sizes = shapes.tree(call)
+    ends = sizes[-len(written):] if sizes else [None]
+    if None in ends or ends == written:
+        return ""
+
+    # 先頭の軸に並べると, 件数が増えるか, 件数の軸が後ろにずれる. ずれた値は,
+    # 受け取る大きさの数が違っていても, 先に並べ方を直す
+    dim = next((item.value for item in call.keywords if item.arg == "dim"),
+               ast.Constant(value=0))
+    first = shapes.count(dim, signed=True) in (0, -len(sizes))
+    moved = first and call.func.id == "stack" and len(written) == 1 and (
+        not is_rows(ends[-1])
+    )
+    joins = [item for item in rowwise_joins(shapes, call)
+             if one_row(shapes.tree(item))]
+    lined = next(
+        (item for item in joins if is_given_as(shapes.tree(item), written)),
+        joins[0] if joins and moved else None
+    )
+    if lined is None:
+        return ""
+
+    shown, better = (f"{head}{ast.unparse(item)}".replace("**", "^")
+                     for item in (call, lined))
+    shape = one_row(sizes)
+    message = ""
+    if first:
+        way = ("件数が増える向きに値をつなぎます。" if call.func.id == "cat"
+               else "先頭に新しい軸を作るので、値が 1 件ごとに並びません。")
+        message = (f"モデル {name} に渡している {shown} は、{way}「{better}」と"
+                   "書くと、1 件ごとに並びます。")
+    elif shape:
+        message = (
+            f"モデル {name} が受け取る大きさは {size_text(written)} ですが、渡し"
+            f"ている値 {shown} の 1 件の大きさは {size_text(shape)} です。「"
+            f"{better}」と書くと、1 件の大きさが {size_text(written)} になりま"
+            "す。"
+        )
 
     return message
 
 
-def columns_joined(tree: ast.expr) -> Optional[ast.Call]:
+def rowwise_joins(shapes: Shapes, call: ast.Call) -> list[ast.Call]:
     """
-    向きを書かずに値をつないだ式を, 1 件ごとに並べる式に直す関数
+    値を並べた式を, 1 件ごとに並べる式に直したものを返す関数
 
     Parameters
     ----------
-    tree: ast.expr
-        モデルに渡す値の式
+    shapes: Shapes
+        名前ごとの大きさ
+    call: ast.Call
+        cat か stack の呼び出し
 
     Returns
     ----------
-    lined: Optional[ast.Call]
-        dim=1 を足した式 (向きを書いた cat か, cat でなければ None)
+    joins: list[ast.Call]
+        案内する順の式. 1 件の中の初めの軸か最後の軸でつなぐ cat と, 1 件が
+        1 つの数の値を並べる stack (件数がそろっていないか, 分からなければ空)
     """
-    lined = ast.Call(
-        func=tree.func, args=tree.args,
-        keywords=[ast.keyword(arg="dim", value=ast.Constant(value=1))]
-    ) if isinstance(tree, ast.Call) and tree.func.id == "cat" and (
-        not tree.keywords
-    ) else None
+    given = [shapes.tree(item) for item in call.args]
+    aligned = all(given) and len({sizes[0] for sizes in given}) == 1
+    ways = [("cat", axis) for axis in dict.fromkeys([1, len(given[0]) - 1])
+            if axis] + [("stack", 1)] if aligned else []
+    joins = [ast.Call(
+        func=ast.Name(id=called), args=call.args,
+        keywords=[ast.keyword(arg="dim", value=ast.Constant(value=axis))]
+    ) for called, axis in ways]
 
-    return lined
+    return joins
+
+
+def is_given_as(sizes: Sizes, written: list) -> bool:
+    """
+    値の 1 件が, モデルの受け取る大きさのとおりに並んでいるかを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        件数の軸を含む大きさ (分からなければ None)
+    written: list
+        受け取る 1 件の形
+
+    Returns
+    ----------
+    given: bool
+        件数の軸の後ろが, 受け取る大きさと同じなら True. 1 つの並びを受け取る
+        モデルは時刻ごとの値も読めるので, 最後の軸だけを比べる
+    """
+    given = bool(sizes) and len(sizes) > 1 and (
+        sizes[-1:] == written or sizes[1:] == written
+    )
+
+    return given
 
 
 def wrong_size(
