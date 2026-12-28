@@ -7,7 +7,9 @@ from ml_quest.compose_check import check_reading, config_formula
 from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Reading, read_formulas, read_names
 )
+from ml_quest.compose_search import is_searched
 from ml_quest.compose_uses import check_uses
+from ml_quest.formula_syntax import parse_formula, relation_of
 
 
 def read_compose(
@@ -82,6 +84,69 @@ def law_config(law: dict) -> dict:
     return config
 
 
+def balanced_names(reading: Reading, written: bool = False) -> list[str]:
+    """
+    ML-Found が重みを自動で決める条件の名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+    written: bool = False
+        条件に重みを書いたために自動で決まらない課題でも, 名前を返すか (書い
+        た重みを消せば, 自動で決まる)
+
+    Returns
+    ----------
+    names: list[str]
+        範囲から点を引き, 1 つの合計でモデルを学習する課題の, = の条件. ほかの
+        課題と, = の条件が 1 つだけの課題では空
+    """
+    names = [
+        name for name, item in reading.terms.items()
+        if relation_of(parse_formula(item["formula"], reading.models)) == "=="
+    ]
+    learned = any(
+        not any(model.get(key) for key in ("frozen", "follows", "of"))
+        for model in reading.models.values()
+    )
+    special = (
+        is_searched(reading) or reading.sequences
+        or any("moves" in item for item in reading.terms.values())
+    )
+    if not (reading.places and learned) or special or len(names) < 2:
+        return []
+    if not written and any("weight" in reading.terms[name] for name in names):
+        return []
+
+    return names
+
+
+def term_config(item: Mapping[str, Any], balanced: bool) -> dict:
+    """
+    読んだ式 1 つを, ML-Found の config の形にする関数
+
+    Parameters
+    ----------
+    item: Mapping[str, Any]
+        読んだ式 (formula と, 書いてあれば weight, moves)
+    balanced: bool
+        重みを ML-Found が自動で決める条件か
+
+    Returns
+    ----------
+    term: dict
+        config の terms の 1 つ. weight は, 自動で決めない式なら, 書いていなく
+        ても 1 と書き出す (実験ごとに変える所を見つけられるように)
+    """
+    term = {"formula": config_formula(item["formula"]),
+            **({} if balanced else {"weight": item.get("weight", 1)}),
+            **{key: value for key, value in item.items()
+               if key not in ("formula", "weight")}}
+
+    return term
+
+
 def compose_config(reading: Reading) -> dict:
     """
     読んだ行を, ML-Found の config の compose の形にする関数
@@ -97,6 +162,7 @@ def compose_config(reading: Reading) -> dict:
         places, constants, unknowns, sequences, models, values, loops,
         terms, measures, uses, best のうち, 書いたもの
     """
+    balanced = balanced_names(reading)
     config: dict[str, Any] = {
         "places": reading.places,
         "constants": {name: config_formula(item) if isinstance(item, str)
@@ -113,9 +179,12 @@ def compose_config(reading: Reading) -> dict:
                 for state, item in loop["state"].items()
             }} for name, loop in reading.loops.items()
         },
-        **{part: {name: {**item, "formula": config_formula(item["formula"])}
-                  for name, item in getattr(reading, part).items()}
-           for part in ("terms", "measures")},
+        "terms": {name: term_config(item, name in balanced)
+                  for name, item in reading.terms.items()},
+        "measures": {
+            name: {**item, "formula": config_formula(item["formula"])}
+            for name, item in reading.measures.items()
+        },
         "uses": {name: {key: list(map(config_formula, value))
                         if key == "beside" else config_formula(value)
                         if key == "formula" else value

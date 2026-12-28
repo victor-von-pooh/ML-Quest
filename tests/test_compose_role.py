@@ -250,7 +250,8 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     assert max(len(line) for line in script.splitlines()) <= 79
     learned = "networks" in config
     assert learned == (
-        name in ("heat", "spring", "average", "complex", "antenna", "quantum")
+        name in ("heat", "spring", "beam", "average", "complex", "antenna",
+                 "quantum")
     )
     # モデルの無い課題でも, 式の計算に ML-ModelControl を使う
     assert config["requires"] == ["modelcontrol"]
@@ -492,13 +493,15 @@ def test_readme_tells_what_to_change() -> None:
     README には, 式の重みの決め方と, 結果が良すぎるときに見る所を書く. 条件を
     守らせる強さを自動で決めないモデルの課題では, 重みを上げるように書く
     """
-    heat = compose_readme(composed("heat"))
-    assert "その条件の重みを 10 倍にする" in heat
-    assert "`… / 0.0003 >= 1` と書く" in heat
-    assert "守る条件の書き忘れを疑う" in heat and "starts" not in heat
+    bound = compose_readme(answer(composed("heat"), KEYS[1], (
+        "方程式: d(u, t) = D * d(u, x, x)\n上限: u <= 1"
+    )))
+    assert "その条件の重みを 10 倍にする" in bound
+    assert "`… / 0.0003 >= 1` と書く" in bound
+    assert "守る条件の書き忘れを疑う" in bound and "starts" not in bound
 
     # 条件だけの課題に, 無い式の重みを上げるようには書かない
-    assert "小さくする式の重みを 10 倍にする" not in heat
+    assert "小さくする式の重みを 10 倍にする" not in bound
 
     # 条件の無い課題に, 条件を破った量の説明を書かない
     matrix = compose_readme(composed("matrix"))

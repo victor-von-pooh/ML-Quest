@@ -23,7 +23,7 @@ from ml_quest.compose_ranges import (
 )
 from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import (
-    CONSTANTS, FUNCTIONS, FormulaError, split_weight
+    CONSTANTS, FUNCTIONS, FormulaError, clean_text, split_weight
 )
 
 # 答えの欄の名前 (問いの識別子の終わり)
@@ -3087,7 +3087,7 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     name: str
         動かすものを除いた名前
     item: dict
-        ML-Found の terms の 1 つ (formula, weight, moves)
+        ML-Found の terms の 1 つ (formula と, 書いてあれば weight, moves)
 
     Raises
     ----------
@@ -3130,12 +3130,16 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
                 f"{'、'.join(learned) or 'ありません'}。"
             )
 
-    # 重みは, 実験ごとに変えられるように config に出す
+    # 重みは, 実験ごとに変えられるように config に出す. 書いていないことも残す
+    # (自動で決める課題がある). 書いた重みを分けると, 残りの式が元と変わる
     try:
         weight, rest = split_weight(formula, reading.models)
+        written = rest != clean_text(formula)
     except FormulaError:
-        weight, rest = 1.0, formula
-    item: dict = {"formula": rest, "weight": tidy(weight)}
+        rest, written = formula, False
+    item: dict = {"formula": rest}
+    if written:
+        item["weight"] = tidy(weight)
     if moves:
         item["moves"] = moves
 
