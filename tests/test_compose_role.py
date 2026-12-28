@@ -247,7 +247,8 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     assert learned == (
         name in ("heat", "spring", "complex", "antenna", "quantum")
     )
-    assert config["requires"] == (["modelcontrol"] if learned else [])
+    # モデルの無い課題でも, 式の計算に ML-ModelControl を使う
+    assert config["requires"] == ["modelcontrol"]
     assert ("ml_modelcontrol" in script) == learned
     assert "ml_eda" not in script and "data" not in config
 

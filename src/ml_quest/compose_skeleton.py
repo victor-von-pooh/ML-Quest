@@ -38,7 +38,7 @@ from ml_quest.names import TASK_NAMES
 from ml_quest.problem import active_value, content_kind_of, get_value
 from ml_quest.questions import BY_ID, PART
 
-# 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
+# 学習に要るライブラリの, ML-Found の登録簿の機能の名前
 DATA_LIBRARY = "eda"
 MODEL_LIBRARY = "modelcontrol"
 
@@ -796,7 +796,7 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
 
 def compose_libraries(problem: dict) -> list[str]:
     """
-    学習のスクリプトが読み込むライブラリの, 機能の名前を返す関数
+    学習に要るライブラリの, 機能の名前を返す関数
 
     Parameters
     ----------
@@ -806,12 +806,13 @@ def compose_libraries(problem: dict) -> list[str]:
     Returns
     ----------
     libraries: list[str]
-        ML-Found の登録簿の名前 (どれも使わなければ空)
+        ML-Found の登録簿の名前 (MODEL_LIBRARY はいつも入る)
     """
+    # モデルの無い課題でも, 式の計算に ML-ModelControl を使う
     reading = read_composed(problem)
     libraries = [name for name, used in (
         (DATA_LIBRARY, used_data(problem, reading)),
-        (MODEL_LIBRARY, reading.networks),
+        (MODEL_LIBRARY, True),
         (LANGUAGE_LIBRARY, ready_names(reading)),
         (LORA_LIBRARY, any(model.get("lora")
                            for model in reading.models.values()))
