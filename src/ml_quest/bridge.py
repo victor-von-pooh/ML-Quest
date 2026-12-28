@@ -17,7 +17,10 @@ from ml_quest.compose_role import (
     RESIZE_HINT, data_columns, data_shapes, data_traits, is_composed,
     is_single_graph,
     movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
-    written_split
+    used_rows, written_split
+)
+from ml_quest.compose_rows import (
+    lost_rows, row_places, row_steps, row_text, run_column
 )
 from ml_quest.compose_talks import asked_talk, has_talks, has_texts
 from ml_quest.data import (
@@ -1222,16 +1225,26 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                      column=data_columns(problem)[asked_name(reading)])
     recipe: dict[str, Any] = {"format_version": 1, "task": "none",
                               "steps": [], "split": split}
+    beside: list[dict] = []
     if kind == "graph":
         recipe = graph_recipe(problem, names, split)
     elif kind is None:
-        # 式で使わない列は落とす (文や時刻の列が残ると, 書き出しで止まる)
-        columns = data_columns(problem)
-        used = {columns[name] for name in names}
+        # 前後の行の値を並べてから, 式で使わない列を落とす (文や時刻の列が残る
+        # と, 書き出しで止まる)
+        columns, near = data_columns(problem), used_rows(reading, names)
+        used = {columns[name] for name in names if name not in near}
+        for place in row_places(near, columns).values():
+            used.update([place] if isinstance(place, str) else place)
         dropped = [column for column in columns.values()
                    if column not in used]
-        recipe["steps"] = ([{"op": "drop_columns", "columns": dropped}]
-                           if dropped else [])
+        beside = row_steps(near, columns)
+        recipe["steps"] = beside + (
+            [{"op": "drop_columns", "columns": dropped}] if dropped else []
+        )
+        run = run_column(near, columns)
+        if run and split["method"] == "random":
+            split.update(method="group", column=run)
+        notes += row_text(near, run is not None, split["method"])
     elif TARGET_NAME in names:
         recipe.update({"target": ARRAY_TARGET, "task": "regression",
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
@@ -1252,7 +1265,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         ]
 
     # 配列か分け方の無い件は書き出しで止まり, 深度の画像などは式の形に合わない
-    # ので, 使わない列を落とす前に除く
+    # ので, 使わない列を落とす前に除く. 前後の行の値は, 行が抜ける前に並べる
     lacking = dict.fromkeys(
         [item["column"] for item in paired if item.get("lacking")]
         + [column for name in names
@@ -1260,10 +1273,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         + ([given["column"]] if given and given.get("lacking") else [])
     )
     if lacking:
-        recipe["steps"] = [
+        recipe["steps"][len(beside):len(beside)] = [
             {"op": "filter_rows", "column": column, "compare": "notna"}
             for column in lacking
-        ] + recipe["steps"]
+        ]
     notes += [*([COMPOSE_TEXT_NOTE] if has_texts(reading) else []),
               *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
         fitting or COMPOSE_NOTES[kind]
@@ -1798,7 +1811,16 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
         conflicts += graph_conflicts(problem, names, recipe)
     elif content_kind_of(problem) is None:
         columns, (dropped, _) = data_columns(problem), recipe_columns(recipe)
-        lost = [columns[name] for name in names if columns[name] in dropped]
+        near = used_rows(reading, names)
+        lost = [columns[name] for name in names
+                if name not in near and columns[name] in dropped]
+        absent = lost_rows(near, columns, recipe)
+        if absent:
+            conflicts.append(finding(
+                "error", "data.recipe",
+                f"式で使う {'、'.join(absent)} を作る手順が、レシピにありません"
+                "。「前後の行の値を並べる」の手順を元に戻してください。"
+            ))
         if lost:
             conflicts.append(finding(
                 "error", "data.recipe",

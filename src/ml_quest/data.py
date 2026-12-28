@@ -26,6 +26,7 @@ from ml_quest.compose_role import (
     row_count_message, takes_all_rows, talking_columns, talking_fronts,
     used_data, written_columns
 )
+from ml_quest.compose_rows import source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
@@ -2697,7 +2698,8 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     reading, named = read_composed(problem), data_columns(problem)
     if reading.faults:
         return []
-    used, written = used_data(problem, reading), written_columns(problem)
+    written = written_columns(problem)
+    used = source_names(reading.rows, used_data(problem, reading))
     names = [named[name] for name in used
              if named[name] in data.frame and named[name] not in written
              and data.frame[named[name]].dtype.kind not in "biuf"]

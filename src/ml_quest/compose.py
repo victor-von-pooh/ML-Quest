@@ -3,11 +3,14 @@
 # をその場で確かめるので, PyTorch を読まない
 from typing import Any, Mapping, Optional
 
-from ml_quest.compose_check import check_reading, config_formula, used_names
+from ml_quest.compose_check import (
+    add_fault, check_reading, config_formula, used_names
+)
 from ml_quest.compose_draws import check_draws
 from ml_quest.compose_lines import (
-    LAW_BUDGET, LAW_SIZE, Reading, read_formulas, read_names
+    LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
+from ml_quest.compose_rows import row_faults, row_notes, row_shapes
 from ml_quest.compose_search import is_searched
 from ml_quest.compose_shapes import Shapes
 from ml_quest.compose_starts import starts_count
@@ -56,11 +59,47 @@ def read_compose(
     read_formulas(terms, "terms", reading)
     read_formulas(measures, "measures", reading)
     read_formulas(uses, "uses", reading)
-    check_reading(reading, data or {}, traits or {})
-    check_uses(reading, data or {}, traits or {})
-    check_draws(reading, data or {})
+    noted = check_rows(reading, data or {})
+
+    # 前後の行の値は, 書き出した後はデータの列と同じ
+    data = {**(data or {}), **row_shapes(reading.rows)}
+    check_reading(reading, data, traits or {})
+    check_uses(reading, data, traits or {})
+    check_draws(reading, data)
+    reading.notes += [] if reading.faults else noted
 
     return reading
+
+
+def check_rows(
+    reading: Reading, data: Mapping[str, Optional[list]]
+) -> list[Fault]:
+    """
+    前後の行の値に名前を付ける行の直す所を足し, 確認を求める所を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所を faults に足す)
+    data: Mapping[str, Optional[list]]
+        入れたデータの名前から, 1 件の形
+
+    Returns
+    ----------
+    notes: list[Fault]
+        確認を求める所 (直す所があれば空)
+    """
+    # 表の列はどれも, 1 件に 1 つの値
+    table = all(shape == [1] for shape in data.values())
+    faults = row_faults(reading.rows, data, table)
+    for fault in faults:
+        add_fault(reading, "names", *fault)
+    notes = [] if faults else [
+        Fault("names", *reading.lines["names", note.name], note.message)
+        for note in row_notes(reading.rows, data)
+    ]
+
+    return notes
 
 
 def law_config(law: dict) -> dict:

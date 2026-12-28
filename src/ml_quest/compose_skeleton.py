@@ -38,10 +38,11 @@ from ml_quest.compose_public_skeleton import (
     feeding_first, public_changes, public_results, tunes_public
 )
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, RESIZE_HINT, data_columns, data_shapes, data_traits,
-    is_single_graph, movable_shapes, paired_names, read_composed,
-    takes_all_rows, used_data, written_split
+    COMPOSE_KEYS, RESIZE_HINT, data_columns, data_traits, is_single_graph,
+    movable_shapes, paired_names, read_composed, read_shapes, takes_all_rows,
+    used_data, used_rows, written_split
 )
+from ml_quest.compose_rows import row_places
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
 from ml_quest.compose_starts import (
@@ -567,26 +568,29 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     Returns
     ----------
     values: dict
-        式の名前から, (件数, 1) の値
+        式の名前から, (件数, 列の数) の値
     """
     frame, values, faults = dataset.frames[split], {}, []
-    for name, column in names.items():
-        if column not in frame:
-            faults.append(f"列 {column} が、データセットにありません。")
-        elif frame[column].dtype.kind not in "biuf":
-            faults.append(
-                f"列 {column} は数の列ではありません。データの分析で数に直して"
-                "ください。"
-            )
-        elif frame[column].isna().any():
-            faults.append(
-                f"列 {column} に、欠けた値があります。データの分析で「欠損の補"
-                "完」か「欠損のある行の削除」の手順を足してください。"
-            )
-        else:
+    for name, written in names.items():
+        # 列は 1 つか, 前後の何行かの値を並べた列
+        columns = [written] if isinstance(written, str) else list(written)
+        for column in columns:
+            if column not in frame:
+                faults.append(f"列 {column} が、データセットにありません。")
+            elif frame[column].dtype.kind not in "biuf":
+                faults.append(
+                    f"列 {column} は数の列ではありません。データの分析で数に直"
+                    "してください。"
+                )
+            elif frame[column].isna().any():
+                faults.append(
+                    f"列 {column} に、欠けた値があります。データの分析で「欠損"
+                    "の補完」か「欠損のある行の削除」の手順を足してください。"
+                )
+        if not faults:
             values[name] = torch.tensor(
-                frame[column].to_numpy(dtype="float32", copy=True)
-            )[:, None]
+                frame[columns].to_numpy(dtype="float32", copy=True)
+            )
     if faults:
         stop(f"データセット ({split}) に、式で使えない列があります。", faults)
 
@@ -1171,7 +1175,7 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         の特徴を取り出すモデルでは side も) で, LoRA を切って呼ぶだけのモデル
         の行は無い
     """
-    data = data_shapes(problem)
+    data = read_shapes(problem, reading)
     shapes = Shapes(reading, data)
     rows: dict[str, dict] = {}
     for name, network in reading.networks.items():
@@ -1717,11 +1721,11 @@ def split_lines(problem: dict, reading: Reading) -> str:
     Returns
     ----------
     lines: str
-        read_data の途中の行 (データに書いてある分け方に検証用が無ければ, 学習
-        用の一部を検証用にする行も)
+        read_data の途中の行 (データに書いてある分け方に検証用が無いか, 回ごとに
+        分けると検証用が無くなることがあれば, 学習用の一部を検証用にする行も)
     """
-    graph, held = content_kind_of(problem) == "graph", lacks_valid(problem)
-    texts = bool(reading.sequences)
+    graph, texts = content_kind_of(problem) == "graph", bool(reading.sequences)
+    held = lacks_valid(problem) or bool(reading.rows)
     if graph:
         lines = (GRAPH_HELD_CHECK if held else GRAPH_CHECK) + GRAPH_ROWS
     else:
@@ -1971,7 +1975,7 @@ def compose_text(
     return text
 
 
-def data_names(problem: dict, names: list[str]) -> dict[str, str]:
+def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     """
     式で使うデータの名前から, データの中の名前を引く表を作る関数
 
@@ -1984,8 +1988,9 @@ def data_names(problem: dict, names: list[str]) -> dict[str, str]:
 
     Returns
     ----------
-    places: dict[str, str]
-        表なら列の名前, 1 件の中身で学ぶデータなら x (中身) か y (正解) か, 組
+    places: dict[str, Any]
+        表なら列の名前 (何行かの値を並べた名前では, 列の並び), 1 件の中身で学ぶデ
+        ータなら x (中身) か y (正解) か, 組
         にした配列の材料の名前. グラフなら, 書き出した値の名前
     """
     if content_kind_of(problem) == "graph":
@@ -1998,8 +2003,9 @@ def data_names(problem: dict, names: list[str]) -> dict[str, str]:
         places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
                   for name in names}
     else:
-        columns = data_columns(problem)
-        places = {name: columns[name] for name in names}
+        columns, reading = data_columns(problem), read_composed(problem)
+        made = row_places(used_rows(reading, names), columns)
+        places = {name: made.get(name, columns.get(name)) for name in names}
 
     return places
 

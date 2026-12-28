@@ -21,6 +21,7 @@ from ml_quest.compose_numbers import (
 from ml_quest.compose_ranges import (
     crossed_text, flat_numbers, is_fitting, misfit_text
 )
+from ml_quest.compose_rows import ROW_EXAMPLE, is_row_line, rows_of
 from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, FormulaError, clean_text, split_weight
@@ -387,7 +388,8 @@ FORMS = (
     "x, t -> 1」、"
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
     "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
-    f"essages」、既製のモデル「{READY_EXAMPLE}」「{IMAGE_EXAMPLE}」「"
+    f"essages」、続けて記録した表の次の行「{ROW_EXAMPLE}」、既製のモデル「"
+    f"{READY_EXAMPLE}」「{IMAGE_EXAMPLE}」「"
     f"{SOUND_EXAMPLE}」「{LATENT_EXAMPLE}」です。"
 )
 
@@ -475,6 +477,10 @@ class Reading:
     terms: dict[str, dict] = field(default_factory=dict)
     measures: dict[str, dict] = field(default_factory=dict)
     uses: dict[str, dict] = field(default_factory=dict)
+
+    # 前後の行の値に付けた名前から, 元の列と行のずれと回の分け方 (compose_rows).
+    # 書き出した後は入れたデータと同じ扱いなので, defined には入れない
+    rows: dict[str, dict] = field(default_factory=dict)
 
     # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり (既製のモデ
     # ルは pretrained に名前, 調整の前のモデルは of に相手だけ. 形から探す式には
@@ -1073,7 +1079,7 @@ def read_names(text: Optional[str], reading: Reading) -> None:
                 if not keyword.iskeyword(name)
             )
             continue
-        for name in reading.defined:
+        for name in (*reading.defined, *reading.rows):
             reading.lines.setdefault(("names", name), (number, shown))
 
 
@@ -1212,7 +1218,7 @@ def read_named(
                 str(error), error.example and row_of(renamed, sign, body),
                 written_words(name)
             ) from error
-        if name in reading.defined:
+        if name in (*reading.defined, *reading.rows):
             before = reading.lines[("names", name)][0]
             raise LineError(
                 f"{name} は {before} 行目でも書いています。どちらかの名前を替"
@@ -1253,7 +1259,7 @@ def read_item(
     Parameters
     ----------
     names: list[str]
-        行の頭の名前 (範囲と求める値だけは, 2 つ以上を並べてよい)
+        行の頭の名前 (範囲, 求める値, 前後の行の値だけは, 2 つ以上を並べてよい)
     sign: str
         区切り (: か =)
     body: str
@@ -1281,6 +1287,12 @@ def read_item(
             )
         reading.models[names[0]] = law_of(names[0], law.group(1))
         return
+    if is_row_line(body):
+        rows, fault = rows_of(names, body)
+        if fault.message:
+            raise LineError(fault.message, fault.example)
+        reading.rows.update(rows)
+        return
     unknown = re.match(r"求める\s*[,:]?\s*(.*)$", body)
     body, cycles = (body, None) if unknown else cycles_of(
         names, body, reading.numbers
@@ -1307,7 +1319,8 @@ def read_item(
         )
         limits = [end for end in ends.groups() if end] if ends else []
         raise LineError(
-            "名前を 2 つ以上並べて書けるのは、範囲と求める値だけです。" + (
+            "名前を 2 つ以上並べて書けるのは、範囲、求める値、前後の行の値だけ"
+            "です。" + (
                 "範囲は「..」でつないでください。" if limits else
                 "1 行に 1 つずつ書いてください。"
             ), f"{', '.join(names)}: {'..'.join(limits)}" if limits else ""

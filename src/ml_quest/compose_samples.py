@@ -6,8 +6,9 @@
 # SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本,
 # LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本, LAW_ は, 測った値
 # の表 (x, z, y の列) に合う式を形から探す見本, GROW_ は, 近くのマスだけを見る規
-# 則を繰り返して, 格子の絵を育てる見本. 同じように, それぞれだけで 1 つの課題とし
-# て読める
+# 則を繰り返して, 格子の絵を育てる見本, MOVE_ は, 動かした記録の表 (回, 位置, 速
+# さ, 力 の列) から, 動きのモデルと動かし方を学ぶ見本. 同じように, それぞれだけで
+# 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -154,6 +155,38 @@ GROW_USE_SAMPLES = [
     {"write": "育つ様子: s[:, 0, 0]",
      "means": "1 回ごとの格子。左から順に並べた絵になります。"}
 ]
+MOVE_NAME_SAMPLES = [
+    {"write": "次の位置, 次の速さ: 位置, 速さ の次の行, 回 ごと",
+     "means": "ロボットや乗り物を動かしながら、続けて記録した表の、次の行の"
+              "値。回の列の番号が同じ行の中だけで並べます。「力 の 3 行前」や「"
+              "力 の 0..9 行先」(10 行分を 1 件に並べる) とも書けます。回の列が"
+              "無ければ、「, 時刻 で区切る」と書きます。式の中に 位置[1:] と書"
+              "くと、回の最後の行と、次の回の始めの行も組になります。"},
+    {"write": "今 = cat(位置, 速さ, dim=1)",
+     "means": "2 つの列を並べた、今の状態。"},
+    {"write": "W: モデル 2, 1 -> 2",
+     "means": "今の状態と操作から、次の行までの変化を当てるモデル (世界モデ"
+              "ル)。"},
+    {"write": "P: モデル 2 -> 1",
+     "means": "今の状態から、操作を決めるモデル (方策)。"},
+    {"write": "予測: 50 回, 始め 2 * uniform(128, 2) - 1, 次 予測 + W(予測, P(予"
+              "測))",
+     "means": "128 通りの始めの状態から、P の操作で W の中を 50 回進めた状"
+              "態。本物を動かさずに、先を試します。"}
+]
+MOVE_TERM_SAMPLES = [
+    {"write": "動きのまね (W だけ): 100 * mse(W(今, 力), cat(次の位置 - 位置, 次"
+              "の速さ - 速さ, dim=1))",
+     "means": "W の答えを、記録した次の行までの変化に合わせます。「(W だけ)」と"
+              "書いた式は、W だけを動かします。"},
+    {"write": "動かし方 (P だけ): mean(予測^2) + mean(P(予測)^2)",
+     "means": "W の中で進めた先の、状態の大きさと操作の大きさ。P だけを動かす"
+              "ので、W が楽な答えに変わることはありません。"}
+]
+MOVE_USE_SAMPLES = [
+    {"write": "操作 (力 と並べる): P(今)",
+     "means": "学んだ動かし方で決めた操作を、記録した力の横に並べた表。"}
+]
 NAME_SAMPLES = [
     {"write": "x, t: 0..1",
      "means": "座標。0 から 1 の範囲から点を取って、式を確かめます。"},
@@ -191,7 +224,8 @@ NAME_SAMPLES = [
     *SCAN_NAME_SAMPLES,
     *LATENT_NAME_SAMPLES,
     *LAW_NAME_SAMPLES,
-    *GROW_NAME_SAMPLES
+    *GROW_NAME_SAMPLES,
+    *MOVE_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -219,7 +253,8 @@ TERM_SAMPLES = [
     *SCAN_TERM_SAMPLES,
     *LATENT_TERM_SAMPLES,
     *LAW_TERM_SAMPLES,
-    *GROW_TERM_SAMPLES
+    *GROW_TERM_SAMPLES,
+    *MOVE_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -244,5 +279,6 @@ USE_SAMPLES = [
     *SCAN_USE_SAMPLES,
     *LATENT_USE_SAMPLES,
     *LAW_USE_SAMPLES,
-    *GROW_USE_SAMPLES
+    *GROW_USE_SAMPLES,
+    *MOVE_USE_SAMPLES
 ]

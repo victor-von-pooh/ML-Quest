@@ -108,7 +108,8 @@ READINGS = [
 # 解約した会員の 1 と, しなかった会員の 2 にかける手順. ML-EDA の手順のうち,
 # 目的の列を消すもの (one_hot, drop_columns, datetime_parts) は, かけると
 # データセットを作れない. 時刻の列が要る日付の抜けを埋める手順と, 行の値が
-# 先の行の値になる手順 (lead) は, 下の test_untouched_steps で確かめる
+# 先の行の値になる手順 (lead) と, 標準化より前にしか置けない, 前後の行の値を並
+# べる手順は, 下の test_untouched_steps で確かめる
 NUMBER_STEPS = {
     "無し": [], "番号": [ENCODE], "番号を 2 回": [ENCODE, ENCODE],
     "番号と小数": [ENCODE, step("cast", to="float")],
@@ -733,8 +734,8 @@ def test_untouched_steps(
     script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    先の行の値にする手順と, 記録の無い日を 0 で埋める手順でも, データに
-    書いてある値として読むことを確かめる関数
+    先の行の値にする手順, 前の行の値を並べる手順, 記録の無い日を 0 で埋める手
+    順でも, データに書いてある値として読むことを確かめる関数
 
     Parameters
     ----------
@@ -752,12 +753,15 @@ def test_untouched_steps(
     from ml_eda.recipe import STEPS
 
     assert set(script.UNTOUCHED_STEPS + script.SPELLING_STEPS) <= set(STEPS)
-    dataset = export_values(script, tmp_path, (1, 2), [
-        {"op": "lead", "horizon": 1}, ENCODE
-    ])
-    for positive, number in (("1", 0), ("2", 1)):
-        monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
-        assert script.read_positive(dataset) == (number, positive, None)
+    for number, moved in enumerate((
+        {"op": "lead", "horizon": 1}, step("neighbor_rows", offsets=[-1])
+    )):
+        root = tmp_path / str(number)
+        root.mkdir()
+        dataset = export_values(script, root, (1, 2), [moved, ENCODE])
+        for positive, place in (("1", 0), ("2", 1)):
+            monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
+            assert script.read_positive(dataset) == (place, positive, None)
 
     # 埋めた 0 も, 条件に合わない側にまとまった値の 1 つ
     steps = [{"op": "fill_dates", "time": "day", "columns": ["churned"]},
