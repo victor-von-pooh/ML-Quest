@@ -221,6 +221,12 @@ BESIDE = re.compile(
     r"(?:て(?:見る|比べる|出す|見せる)?|る)?(?:もの|値)?\s*[:は]?\s*"
 )
 
+# 軸 1 つを分ける数の下限と上限 (ML-Found が受け付ける範囲)
+LEAST_CELLS, MOST_CELLS = 8, 256
+
+# 使う値の名前の括弧に書く, 立体にする印と, 軸 1 つを分ける数
+SOLID, FINENESS = "立体", re.compile(r"細かさ\s*[:=は]?\s*(\S+)")
+
 # 値の向きを書いたつもりの語. どちらの向きとも読めないまま捨てると, 良し悪しを
 # 比べないことに気付けない. 速さと時間の両方に使う「速いほど」も, 向きは決めない
 MAYBE_WAY = re.compile(
@@ -2757,6 +2763,46 @@ def measure_of(
     return name, item
 
 
+def solid_note(note: str) -> Optional[int]:
+    """
+    名前の括弧の中から, 立体の表面を取り出す細かさを読む関数
+
+    Parameters
+    ----------
+    note: str
+        括弧の中. 例: 立体, 細かさ 256
+
+    Returns
+    ----------
+    cells: Optional[int]
+        軸 1 つを分ける数 (立体とだけ書いてあれば 0, 立体の決まりでなければ
+        None)
+
+    Raises
+    ----------
+    LineError
+        使えない数の場合
+    """
+    pieces = split_outside(note, ",、")
+    found = [FINENESS.fullmatch(piece) for piece in pieces]
+    if not all(piece == SOLID or match for piece, match
+               in zip(pieces, found)):
+        return None
+    texts = [match.group(1) for match in found if match]
+    if not texts:
+        return 0
+    if not texts[-1].isdecimal() or not (
+        LEAST_CELLS <= int(texts[-1]) <= MOST_CELLS
+    ):
+        raise LineError(
+            f"細かさは、立体の軸 1 つを分ける数です。{LEAST_CELLS} から "
+            f"{MOST_CELLS} の整数で書いてください (書かなければ 128)。"
+        )
+    cells = int(texts[-1])
+
+    return cells
+
+
 def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     """
     学習の後に使う値の 1 行を読む関数
@@ -2764,7 +2810,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     Parameters
     ----------
     title: str
-        名前. 例: 戻した信号 (受け, 送り と並べる)
+        名前. 例: 戻した信号 (受け, 送り と並べる), 形 (細かさ 256)
     formula: str
         式
     reading: Reading
@@ -2773,14 +2819,14 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     Returns
     ----------
     name: str
-        並べる値を除いた名前 (書いていなければ式)
+        並べる値と立体の決まりを除いた名前 (書いていなければ式)
     item: dict
-        ML-Found の uses の 1 つ (formula, beside)
+        ML-Found の uses の 1 つ (formula, beside, surface)
 
     Raises
     ----------
     LineError
-        並べる値を読めない場合と, 同じ名前を 2 回使った場合
+        括弧の中を読めない場合と, 同じ名前を 2 回使った場合
     """
     if re.fullmatch(r"\d+ 行目の式", title):
         title = formula
@@ -2802,6 +2848,8 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
                 "切って、「(受け, 送り と並べる)」のように書いてください。"
             )
         item["beside"] = beside
+    elif solid_note(note) is not None:
+        item["surface"] = solid_note(note) or True
     else:
         name = title
     if name in reading.uses:

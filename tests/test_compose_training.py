@@ -17,6 +17,9 @@ import pytest
 
 from composed import FORMULAS, PART, composed, shop_problem
 from ml_quest import answer, make_project, recipe_from, record_project
+from ml_quest.compose_samples import (
+    SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES
+)
 from ml_quest.verdict_files import read_verdict
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
@@ -433,6 +436,56 @@ def test_train_shows_data_beside_the_answer(tmp_path: Path) -> None:
     shown = pd.read_csv(run / "samples" / "use_1" / "final.csv")
     assert shown[["価値", "重さ"]].equals(goods)
     assert shown["積む物"].tolist() == chosen.tolist()
+
+
+def test_train_gives_a_printable_shape(tmp_path: Path) -> None:
+    """
+    輪の表面で測った点の表と, 画面の見本の行だけで, STL のファイルが残る. 読み直
+    した形は, 穴が 1 つの 1 つの塊で, 体積と大きさが元の輪と合う
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    turn, tube = np.random.default_rng(0).uniform(0, 2 * np.pi, (2, 2_000))
+    wide = 0.6 + 0.25 * np.cos(tube)
+    path, project = tmp_path / "scan.csv", tmp_path / "project"
+    pd.DataFrame({"横": wide * np.cos(turn), "奥": wide * np.sin(turn),
+                  "高さ": 0.25 * np.sin(tube)}).to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+
+    # 終わりの見本は, 面の向きの列がある表だけで使う式
+    for part, rows in (("names", SCAN_NAME_SAMPLES),
+                       ("terms", SCAN_TERM_SAMPLES[:-1]), ("measures", []),
+                       ("uses", SCAN_USE_SAMPLES)):
+        problem = answer(problem, f"{PART}.compose.{part}",
+                         "\n".join(row["write"] for row in rows) or None)
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    assert (run / "samples" / "use_1" / "final.png").is_file()
+
+    # STL は, 80 バイトの見出しと三角形の数の後に, 50 バイトずつ並ぶ (始めの
+    # 12 バイトが向き, 続く 36 バイトが 3 つの頂点)
+    held = (run / "samples" / "use_1_stl" / "final.stl").read_bytes()
+    rows = np.frombuffer(held[84:], np.uint8).reshape(-1, 50)
+    corners = np.frombuffer(rows[:, 12:48].tobytes(), "<f4").reshape(-1, 3, 3)
+    volume = (corners[:, 0] * np.cross(corners[:, 1], corners[:, 2])).sum() / 6
+    assert volume == pytest.approx(2 * np.pi**2 * 0.6 * 0.25**2, rel=0.05)
+    assert abs(corners).max(axis=(0, 1)) == pytest.approx(
+        [0.85, 0.85, 0.25], abs=0.05
+    )
+
+    # 頂点の数 - 辺の数 + 面の数は, 穴が 1 つの塊だけなら 0 (余計な塊は 1 つにつ
+    # き 2 を足す)
+    spots, faces = np.unique(corners.reshape(-1, 3), axis=0,
+                             return_inverse=True)
+    faces = np.sort(faces.reshape(-1, 3), axis=1)
+    edges = np.unique(np.concatenate([
+        faces[:, pair] for pair in ([0, 1], [1, 2], [0, 2])
+    ]), axis=0)
+    assert len(spots) - len(edges) + len(faces) == 0
 
 
 def test_complex_data_stops_before_training(

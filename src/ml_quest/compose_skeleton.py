@@ -1965,7 +1965,12 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
         shown = ", ".join(f"`{name}`" for name in reading.uses)
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
                      "に, テスト用のデータで計算した画像, 線の図, 表が並ぶ. 図"
-                     "は始めの 4 件, 表は始めの 200 件まで")
+                     "は始めの 4 件, 表は始めの 200 件まで" + (
+                         ". 立体は, 斜め上から見た図と, CAD や 3D プリンターの"
+                         "ソフトで開ける STL のファイル (名前の最後が `_stl`)"
+                         if any("surface" in item
+                                for item in reading.uses.values()) else ""
+                     ))
     labeled = any(key in item for item in reading.unknowns.values()
                   for key in ("rows", "columns"))
     if reading.unknowns:
@@ -2145,7 +2150,12 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
                      "でも学習し, 確認に使う値を比べる")
     if reading.uses:
         lines.append("- 学習の後に使う値: `compose` の `uses`. 変えても, 学習の"
-                     "結果は変わらない")
+                     "結果は変わらない" + (
+                         ". 立体の細かい所が消えたら, `surface` に軸 1 つを分け"
+                         "る数 (true は 128, 最大 256) を書く"
+                         if any("surface" in item
+                                for item in reading.uses.values()) else ""
+                     ))
     if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")

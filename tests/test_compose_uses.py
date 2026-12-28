@@ -19,8 +19,10 @@ from ml_quest.compose_uses import use_samples
 USES = f"{PART}.compose.uses"
 
 # 受けた波形を送った波形に戻す課題, 場所と時刻から温度を出す課題, 雑音から波形
-# を作る課題, 画像を縮めて戻す課題, 8 つの点を並べる課題, 荷物の表から積む物を選
-# ぶ課題の, 式で使うもの, 小さくするもの, データの形
+# を作る課題, 画像を縮めて戻す課題, 8 つの点を並べる課題, 3 つの座標から表面まで
+# の距離を出す課題, 測った点から表面を学ぶ課題, 時刻もある課題, 平面の熱を時刻ご
+# とに見る課題, 平面の流れを速さごとに見る課題, 向きごとに範囲の違う課題, 荷物の
+# 表から積む物を選ぶ課題の, 式で使うもの, 小さくするもの, データの形
 TASKS = {
     "wave": ("G: モデル 波形 1 x 64 -> 波形 1 x 64\n戻し = G(受け)",
              "誤差: mse(戻し, 送り)", {"受け": [1, 64], "送り": [1, 64]}),
@@ -34,6 +36,19 @@ TASKS = {
                 "G: モデル 8 -> 画像 1 x 16 x 16",
                 "誤差: mse(G(E(image)), image)", {"image": [1, 16, 16]}),
     "place": ("p: 求める 8 x 2, -3..3", "広がり: sum(p^2)", None),
+    "shape": ("x, y, z: -1..1\nf: モデル x, y, z -> 1",
+              "差: mean((f - (sqrt(x^2 + y^2 + z^2) - 0.5))^2)", None),
+    "scan": ("f: モデル 横, 奥, 高さ -> 1", "差: mean((f(横, 奥, 高さ) - 番号)^2)",
+             {"横": [1], "奥": [1], "高さ": [1], "番号": [1]}),
+    "flow": ("t: 0..1\nx, y, z: -1..1\nf: モデル t, x, y, z -> 1\nu = f - t",
+             "差: mean((f - t * x)^2)", None),
+    "plane": ("x, y: 0..1\nt: 0..1\nu: モデル x, y, t -> 1",
+              "熱: d(u, t) = d(u, x, x) + d(u, y, y)\n始め: u(x, y, 0) = x",
+              None),
+    "speeds": ("x, y: 0..1\n速さ: 0.1..2\nu: モデル x, y, 速さ -> 1",
+               "流れ: 速さ * d(u, x) = d(u, y, y)\n入口: u(0, y, 速さ) = 1", None),
+    "tank": ("x: 0..2\ny: 0..1\nz: 0..3\nu: モデル x, y, z -> 1",
+             "差: mean((u - x)^2)", None),
     "goods": ("積む: 求める 4, 0/1",
               "価値の合計: -sum(価値[:, 0] * 積む)\n"
               "上限: sum(重さ[:, 0] * 積む) <= 6", {"価値": [1], "重さ": [1]})
@@ -116,7 +131,135 @@ def test_use_is_read(name: str, line: str, title: str, found: dict) -> None:
     assert compose_config(reading)["uses"] == {title: found}
 
 
+@pytest.mark.parametrize(("name", "line", "title", "cells"), [
+    ("shape", "表面: f(x, y, z) = 0", "表面", True),
+    ("shape", "形: f <= 0", "形", True),
+    ("shape", "形: 0.5 >= abs(x) + abs(y) + abs(z)", "形", True),
+    ("shape", "形 (細かさ 256): f <= 0", "形", 256),
+    ("shape", "形 (立体、細かさ 64): f <= 0", "形", 64),
+    # 向きの決まりでない括弧は, 名前の一部
+    ("shape", "椅子 (黒): f <= 0", "椅子 (黒)", True),
+    # 省いた座標の向きに長い柱
+    ("shape", "柱: x^2 + y^2 <= 0.25", "柱", True),
+    # 座標がデータの列なら, 決まった数と等しい所だけを表面とみなす
+    ("scan", "表面: f(横, 奥, 高さ) = 0", "表面", True),
+    ("scan", "形 (立体): f(横, 奥, 高さ) <= 0", "形", True),
+    ("scan", "判定: f(横, 奥, 高さ) <= 0.5", "判定", None),
+    ("scan", "当たり: f(横, 奥, 高さ) = 番号", "当たり", None),
+    ("scan", "当たり: round(f(横, 奥, 高さ)) = 1", "当たり", None),
+    # 時刻を決めれば, 残りの 3 つの座標の立体
+    ("flow", "形: f(0.5, x, y, z) <= 0", "形", True),
+    ("flow", "形: at(f, t=1) <= 0", "形", True),
+    # 名前が x, y, z なら, 1 行ずつ書いた座標も立体の軸
+    ("tank", "濃い所: u >= 0.5", "濃い所", True),
+    # 3 つ目の座標が時刻や条件の値なら, 印を書いたときだけ立体にする
+    ("plane", "暖かい所: u >= 0.5", "暖かい所", None),
+    ("plane", "暖かい所: at(u, t=0.5) >= 0.5", "暖かい所", None),
+    ("plane", "暖かい所 (立体): u >= 0.5", "暖かい所", True),
+    ("plane", "暖かい所 (細かさ 64): u >= 0.5", "暖かい所", 64),
+    ("speeds", "速い所: u >= 0.5", "速い所", None),
+    ("speeds", "速い所 (立体): u >= 0.5", "速い所", True),
+    # ほかの値と並べる式, 比べない式, 座標が 2 つの式は, 今までどおりの図と表
+    ("shape", "中 (x と並べる): f <= 0", "中", None),
+    ("shape", "距離: f", "距離", None),
+    ("heat", "暖かい所: u >= 0.5", "暖かい所", None)
+])
+def test_solid_is_read(
+    name: str, line: str, title: str, cells: Optional[int]
+) -> None:
+    """
+    3 つの座標を比べる式を, 立体の表面として ML-Found に渡す
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    line: str
+        使う値の行
+    title: str
+        使う値の名前
+    cells: Optional[int]
+        軸 1 つを分ける数 (決めていなければ True, 立体にしない式なら None)
+
+    Returns
+    ----------
+    None
+    """
+    reading = read(name, line)
+    assert [fault.sentence for fault in reading.faults] == []
+    use = compose_config(reading)["uses"][title]
+    assert use.get("surface") is cells or use["surface"] == cells
+
+
+@pytest.mark.parametrize(("formula", "fixed"), [
+    ("f <= 0", "f(0.5, x, y, z) <= 0"),
+    ("f(t, x, y, z) >= t", "f(0.5, x, y, z) >= 0.5"),
+    ("u[:, 0] <= 0", "at(u, t=0.5)[:, 0] <= 0"),
+    ("abs(d(f, t)) <= 0.1", "abs(at(d(f, t), t=0.5)) <= 0.1")
+])
+def test_moving_solid_is_told(formula: str, fixed: str) -> None:
+    """
+    時刻もある式は 1 つの断面の図にし, 立体で受け取る書き方を伝える. その式を写
+    せば立体になる
+
+    Parameters
+    ----------
+    formula: str
+        4 つの座標を比べる式
+    fixed: str
+        時刻を決まった数に替えた式
+
+    Returns
+    ----------
+    None
+    """
+    reading = read("flow", f"形: {formula}")
+    note, = reading.notes
+    assert reading.faults == [] and "surface" not in reading.uses["形"]
+    assert note.field == "uses" and f"「{fixed}」のように" in note.message
+
+    turned = read("flow", f"形: {fixed}")
+    assert turned.faults == turned.notes == []
+    assert turned.uses["形"]["surface"] is True
+
+
+def test_unsure_solid_is_asked() -> None:
+    """
+    3 つ目の座標が立体の軸か分からなければ, 断面の図になることを伝える. 平面と
+    時刻の式では, 時刻ごとに見る図が普通なので伝えない
+    """
+    note, = read("speeds", "速い所: u >= 0.5").notes
+    assert "x、y、速さ を軸にすることを、名前の後の「(立体)」で" in note.message
+    for name, line in (("speeds", "速い所 (立体): u >= 0.5"),
+                       ("speeds", "速さ: u"), ("plane", "暖かい所: u >= 0.5")):
+        assert read(name, line).notes == []
+
+
 @pytest.mark.parametrize(("name", "line", "told"), [
+    ("shape", "形 (立体): f",
+     "立体にする式には、= か <= か >= が必要です。表面だけなら「表面: f(x, y, z)"
+     " = 0」、中の詰まった立体なら「形: f(x, y, z) <= 0」のように"),
+    ("shape", "形 (細かさ 1000): f <= 0", "8 から 256 の整数で書いてください"),
+    ("shape", "形 (細かさ 細かい): f <= 0", "8 から 256 の整数で書いてください"),
+    ("shape", "形: cat(x, y, z, dim=1) <= 0", "1 点の値が 3 個あるので"),
+    ("shape", "形: mean(f) <= 0", "全ての点で 1 つの数になっています。"),
+    ("heat", "所 (立体): u <= 0.5",
+     "座標が 3 つ必要です (この式の座標は 2 つ)。"),
+    ("flow", "形 (立体): f <= 0",
+     "(この式の座標は 4 つ)。t を決まった数に替えて、「f(0.5, x, y, z) <= 0」の"
+     "ように書いてください。"),
+    ("flow", "表面: f(t, x, y, z) = 0",
+     "(この式の座標は 4 つ)。t を決まった数に替えて、「f(0.5, x, y, z) = 0」のよ"
+     "うに書いてください。"),
+    ("place", "形 (立体): p <= 0", "(この式の座標は 0 つ)。"),
+    # 等しい所だけの図は, ほとんどの点が 0 で何も見えない
+    ("plane", "線: u = 0.5",
+     "「u <= 0.5」と書くと、条件を満たす所が 1、ほかが 0 の図になり、その境目が"
+     "等しい所です。3 つの座標を軸にした立体で受け取るなら、名前の後に「(立体)」"
+     "と書いてください。"),
+    ("heat", "線: u = 0.5",
+     "= で表面を受け取れるのは、座標が 3 つの式です (この式の座標は 2 つ)。「u "
+     "<= 0.5」と書くと"),
     ("wave", "信号: G(受ケ)", "受ケ という名前がありません。"),
     ("wave", "信号 (送リ と並べる): G(受け)",
      "並べる値「送リ」の書き方が合いません。送リ という名前がありません。"),

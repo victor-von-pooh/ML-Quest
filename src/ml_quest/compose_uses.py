@@ -16,6 +16,10 @@ from ml_quest.compose_search import is_searched
 from ml_quest.compose_shapes import (
     OUTSIDE, ROWS, Shapes, formula_texts, opened, passed_trees
 )
+from ml_quest.compose_solids import (
+    given_names, is_solid, line_message, side_message, slice_note,
+    solid_message
+)
 from ml_quest.formula_book import STEP
 from ml_quest.formula_syntax import DRAWS, parse_formula
 
@@ -76,6 +80,11 @@ def check_uses(
         Shapes(reading, sizes, OUTSIDE)
         for sizes in (opened(data, UNEVEN_PARTS), data)
     )
+    measured = any(
+        given_names(reading, data, parse_formula(item["formula"],
+                                                 reading.models))
+        for item in reading.terms.values()
+    )
     for name, item in reading.uses.items():
         number, shown = reading.lines[("uses", name)]
         for text in (item["formula"], *item.get("beside", [])):
@@ -89,6 +98,14 @@ def check_uses(
                 if message:
                     found.append(Fault("uses", number, shown, message))
                     break
+        solid = "surface" in item
+        message = side_message(reading, item, measured) if solid else (
+            slice_note(reading, data, item)
+        )
+        if message:
+            (reading.faults if solid and measured else reading.notes).append(
+                Fault("uses", number, shown, message)
+            )
 
 
 def passed_message(shapes: Shapes, tree: ast.AST) -> str:
@@ -141,7 +158,7 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     name: str
         使う値の名前
     item: dict
-        使う値の式と, 並べて見せる値の式
+        使う値の式と, 並べて見せる値の式 (立体にする式なら surface を足す)
 
     Returns
     ----------
@@ -193,6 +210,11 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         )
     elif kind in (DATA, PLACES) and not whole:
         message = gathered_message(checker, formula, kind)
+    if not message and is_solid(reading, checker.data, item):
+        message = solid_message(reading, checker.data, item)
+        item.setdefault("surface", True)
+    elif not message:
+        message = line_message(reading, checker.data, item)
     for text in item.get("beside", []):
         other, mixed = use_kind(checker, text)
         paired = other == kind or {other, kind} == {DATA, DRAWN} or (
