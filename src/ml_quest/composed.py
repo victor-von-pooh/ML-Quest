@@ -101,6 +101,13 @@ OVER_NEXT = "書き忘れた条件が無いかを確認してください。"
 UNFAIR_NEXT = "値と結果の中身を見て決めてください。"
 TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます。"
 
+# 試しながら探した課題で, 無作為に試した答えと値が同じときに伝えること. 組み合
+# わせの少ない課題では, どちらも最良に届いていることが多い
+SEARCHED_NEXT = (
+    "組み合わせの少ない課題では、どちらも最も良い答えに届いていることがありま"
+    "す。試す回数を増やして探し直し、値が変わらなければ、この答えを使えます。"
+)
+
 # 座標で微分する式か, 座標の値を決めた式. 座標を受け取るモデルのある課題にだけ
 # 書く (この表だけからは, 書いた回数も, ほかの式の座標も分からない)
 PLACED = re.compile(r"(?<![\w.])(?:d|at)\(")
@@ -925,6 +932,8 @@ def nexts_of(
         texts = [OVER_NEXT]
     elif found.unfair:
         texts = [UNFAIR_NEXT]
+    elif rival.searched and set(found.names) == {SAME}:
+        texts = [SEARCHED_NEXT]
     else:
         texts = [TRADE_NEXT] if found.traded else []
     if found.placed and not lost and (found.still or broken or worse):

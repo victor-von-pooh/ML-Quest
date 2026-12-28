@@ -2,6 +2,7 @@
 役割「式で組み立てる」で書き出したプロジェクトを, 学習の終わりまで通すテスト
 """
 
+import itertools
 import json
 import math
 from pathlib import Path
@@ -14,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, composed
+from composed import FORMULAS, composed, shop_problem
 from ml_quest import make_project, recipe_from, record_project
 from ml_quest.verdict_files import read_verdict
 
@@ -55,6 +56,11 @@ RESULTS = {
                                               "experiment.device=cpu")),
     "antenna": ("向きのずれ", 0.0, 0.05, ("trainer.epochs=30",)),
     "quantum": ("解とのずれ", 0.0, 0.1, ("trainer.epochs=60",)),
+    # 試しながら探す課題は, 全ての組を試した最良の答えと同じになる
+    "tour": ("道のりの合計", 27.8568, 27.8570, ()),
+    "crew": ("費用の合計", 17, 17, ()),
+    "pack": ("価値の合計", 22, 22, ()),
+    "count": ("費用の合計", 375, 375, ()),
 }
 
 
@@ -361,6 +367,29 @@ def test_train_uses_all_rows(tmp_path: Path) -> None:
             for item in found.load_evaluations(str(run))}
     assert rows["measures"][0]["平均の距離"] == pytest.approx(reached, rel=1e-4)
     assert reached <= min(tried) * 1.0001
+
+
+def test_train_orders_rows_of_a_table(tmp_path: Path) -> None:
+    """
+    店の表から求めた回る順番は, 全ての順番を試した最も短い道のりと同じになる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    problem, project = shop_problem(tmp_path, 8), tmp_path / "project"
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*"))
+    order = json.loads((run / "solution.json").read_text("utf-8"))["順"]
+    shops = pd.read_csv(tmp_path / "stores.csv")[["横", "縦"]].to_numpy()
+    lengths = np.linalg.norm(shops[:, None] - shops[None], axis=-1)
+    tours = np.array([(0, *rest) for rest in
+                      itertools.permutations(range(1, 8))] + [tuple(order)])
+    totals = lengths[tours, np.roll(tours, -1, axis=1)].sum(axis=1)
+    assert sorted(order) == list(range(8))
+    assert totals[-1] == pytest.approx(totals.min())
 
 
 def test_complex_data_stops_before_training(

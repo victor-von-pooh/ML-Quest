@@ -1,19 +1,23 @@
 # 役割「式で組み立てる」の答えと, 問題の設定のほかの部分とのつなぎ. 入れたデ
 # ータから式で使える名前を作り, 3 つの欄の直す所と, 要約の文を返す
+import ast
 import re
 from dataclasses import replace
 from typing import Any, Optional
 
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_PARTS
-from ml_quest.compose_fit import ALIGN_HINT, EMPTY_HINT, SINGLE_HINT
+from ml_quest.compose_fit import (
+    ALIGN_HINT, EMPTY_HINT, SINGLE_HINT, index_message
+)
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row
 )
 from ml_quest.compose_names import (
     CONTENT_NAMES, TARGET_NAME, column_names, content_names
 )
-from ml_quest.compose_shapes import formula_texts
+from ml_quest.compose_search import is_searched, skipped_message
+from ml_quest.compose_shapes import OUTSIDE, Shapes, formula_texts
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import (
     FormulaError, formula_names, parse_formula, relation_of
@@ -509,6 +513,49 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
     whole = bool(used_data(problem, reading)) and not reading.networks
 
     return whole
+
+
+def row_count_message(problem: dict, rows: int) -> str:
+    """
+    求める順番や選択の数が, 入れたデータの件数と合わないことを伝える関数
+
+    式を書く画面では件数が分からないので, データを読む確認で, 件数を入れて確
+    かめる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    rows: int
+        データの件数
+
+    Returns
+    ----------
+    message: str
+        画面の文 (合っているか, データの件を番号で選ばなければ空)
+    """
+    reading = read_composed(problem)
+    if reading.faults or not is_searched(reading):
+        return ""
+    data = data_shapes(problem)
+    shapes = Shapes(reading, data, OUTSIDE, {
+        name: None if shape is None else [rows, *shape]
+        for name, shape in data.items()
+    })
+    trees = [*shapes.book.rows.values(), *(
+        parse_formula(item["formula"], reading.models, True)
+        for item in (*reading.terms.values(), *reading.measures.values())
+    )]
+    messages = (
+        message for tree in trees for message in (
+            *(index_message(shapes, node, None) for node in ast.walk(tree)
+              if isinstance(node, ast.Subscript)),
+            skipped_message(shapes, tree)
+        ) if message
+    )
+    message = next(messages, "")
+
+    return message
 
 
 def compose_texts(problem: dict) -> list[str]:

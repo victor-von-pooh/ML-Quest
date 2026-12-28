@@ -204,12 +204,41 @@ CYCLES = re.compile(
 AFTER_RANGE = ("範囲の後に書けるのは、範囲の中で値が上下するおよその回数だけです "
                "(山と谷の 1 組で 1 回と数えます)。例: 「x: 0..10, 20 回上下」。")
 
+# 並べる順番と, いくつかの中の 1 つと, するかしないかの書き方
+ORDERED = re.compile(
+    r"(?:順列|順番|並べ替え|並び順)\s*(\d+)\s*個?|"
+    r"(\d+)\s*(?:個|か所|箇所|件|人|台|つ)?\s*の\s*(?:順列|順番|並べ替え|並び順)"
+)
+CHOSEN = re.compile(
+    r"(\d+)\s*択|選択\s*(\d+)|(\d+)\s*(?:つ|個|種類|通り)(?:の(?:中|うち))?"
+    r"(?:から|の)\s*(?:1\s*つ|どれか)(?:を選ぶ)?"
+)
+EITHER = re.compile(r"0\s*(?:/|か)\s*1(?![\d.])|するか(?:どうか|しないか)")
+
+# 整数で求められる値の大きさの上限 (ML-Found と同じ. 式の中で 1 の違いを表せる
+# 大きさ)
+MAX_WHOLE = 2 ** 24
+
+# 求める値の行に, 種類を文で書いたときの案内 (上から順に探す)
+SEARCH_WAYS = (
+    (r"順番|順列|順序|並べ替え|並び順",
+     "並べる順番は、「順: 求める 順列 8」のように、並べるものの数を続けて書きま"
+     "す。"),
+    (r"どれか|どちらか|選[択ぶん]|[Cc]hoice",
+     "いくつかの中の 1 つは、「担当: 求める 6, 3 択」のように書きます (6 個のそ"
+     "れぞれが、0 から 2 のどれか)。"),
+    (r"するか|[Bb]inary|[Bb]ool",
+     "するかしないかは、「z: 求める 20, 0/1」のように書きます。"),
+    (r"[Ii]nt(?:eger)?\b", "整数は、「n: 求める 5, 整数, 0..10」のように書きます。")
+)
+
 # どの書き方にも当たらない行に並べる, 書き方の一覧
 FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
-    "-3..3」、モデル「u: モデル x, t -> 1」、計算して作る量「f = d(u, x)」、繰"
-    "り返し「pos: 100 回, 始め x0, 次 pos + dt * vel[step]」、文「qa: 文 "
-    f"question に続けて answer」、既製のモデル「{READY_EXAMPLE}」です。"
+    "-3..3」、求める順番「順: 求める 順列 8」、モデル「u: モデル x, t -> 1」、"
+    "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
+    "t * vel[step]」、文「qa: 文 question に続けて answer」、既製のモデル「"
+    f"{READY_EXAMPLE}」です。"
 )
 
 
@@ -1269,12 +1298,16 @@ def unknown_of(name: str, body: str) -> dict:
         if first:
             unknown["start"] = number_or_formula(first.group(1))
             continue
-        sized = re.fullmatch(r"(?:順列\s*(\d+)|(\d+)\s*択)", piece)
+        sized = next((
+            (key, found) for key, form in (("order", ORDERED),
+                                           ("choice", CHOSEN))
+            if (found := form.fullmatch(piece))
+        ), None)
         if sized:
-            key = "order" if sized.group(1) else "choice"
-            unknown[key] = int(sized.group(1) or sized.group(2))
+            key, found = sized
+            unknown[key] = int(next(filter(None, found.groups())))
             continue
-        rest = piece
+        rest = EITHER.sub("0/1", piece)
         for word, key in (("複素数", "complex"), ("対数", "log"),
                           ("整数", "integer"), ("0/1", "binary")):
             if word in rest:
@@ -1292,10 +1325,15 @@ def unknown_of(name: str, body: str) -> dict:
         elif rest:
             value, unit = split_unit(piece)
             right = plain_piece(value) or (value if unit else "")
+            way = next((text for words, text in SEARCH_WAYS
+                        if re.search(words, piece)), "")
+            if way:
+                raise LineError(f"「{piece}」を読めません。{way}")
             raise LineError(
                 f"「{piece}」を読めません。形 (8 x 2)、範囲 (-3..3、0 以上)、始"
-                "めの値 (始め 0)、複素数、対数を、「,」で区切って書いてくださ"
-                "い。範囲の下と上には、数だけを書けます。",
+                "めの値 (始め 0)、種類 (整数、0/1、順列 8、3 択、複素数、対数) "
+                "を、「,」で区切って書いてください。範囲の下と上には、数だけを"
+                "書けます。",
                 f"{name}: 求める {body.replace(piece, right)}"
                 + (f"  # {unit}" if unit else "") if right else "",
                 ("行", "列", "inf", *written_words(unit))
@@ -1392,8 +1430,27 @@ def settled_unknown(unknown: dict) -> dict:
         raise LineError("対数の範囲で探すには、0 より大きい下限と、上限が"
                         "必要です。例: 「a: 求める 1e-6..1e-2, 対数」。")
     if "integer" in unknown and not limited:
-        raise LineError("整数を求めるには、範囲が必要です。例: 「n: 求める 整"
-                        "数 5, 0..10」。")
+        raise LineError("整数を求めるには、範囲が必要です。例: 「n: 求める 5,"
+                        " 整数, 0..10」。")
+    word = next((word for key, word in (("integer", "整数"), ("binary", "0/1"))
+                 if key in unknown), "")
+    if word and "start" in unknown:
+        raise LineError(f"{word} を求めるときは、範囲の全体から探すので、始めの"
+                        "値は使いません。「始め」を消してください。")
+    if "binary" in unknown and {"low", "high"} & set(unknown):
+        raise LineError("0/1 は 0 か 1 だけなので、範囲は書けません。範囲の中の"
+                        "整数を求めるなら、「n: 求める 5, 整数, 0..10」と書いて"
+                        "ください。")
+    if "integer" in unknown:
+        ends = (unknown["low"], unknown["high"])
+        if any(end != int(end) for end in ends):
+            raise LineError("整数の範囲の下と上には、整数を書いてください。例: "
+                            "「n: 求める 5, 整数, 0..10」。")
+        if max(map(abs, ends)) > MAX_WHOLE:
+            raise LineError(
+                f"整数の範囲は、-{MAX_WHOLE:,} から {MAX_WHOLE:,} までで書いて"
+                "ください。円を千円にするなど、単位を大きくすると収まります。"
+            )
     kinds = [word for word, key in (("複素数", "complex"), ("対数", "log"),
                                     ("整数", "integer"), ("0/1", "binary"))
              if key in unknown]

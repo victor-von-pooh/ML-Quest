@@ -8,6 +8,7 @@ from ml_quest.compose_lines import Fault
 from ml_quest.compose_names import size_text
 from ml_quest.compose_numbers import arithmetic
 from ml_quest.compose_repair import like_written, titled
+from ml_quest.compose_search import skipped_message
 from ml_quest.compose_shapes import (
     OUTSIDE, REDUCED, ROWS, SINGLE, Shapes, Sizes
 )
@@ -54,6 +55,8 @@ def check_intent(shapes: Shapes) -> None:
         )), ""), True
         if place == "terms" and not message:
             message, wrong = lasting_message(outer, tree, name)
+        if not message:
+            message, wrong = skipped_message(outer, tree), False
         if message:
             number, shown = reading.lines[(place, name)]
             (reading.faults if wrong else reading.notes).append(

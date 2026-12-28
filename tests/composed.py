@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Optional
 
+import pandas as pd
+
 from ml_quest import answer, attach_data, new_problem, questions
 
 # 役割の場所
@@ -245,6 +247,47 @@ u: モデル x, t -> 1
 運ぶ距離: mean(量 * 距離)
 北に置く: 倉庫[0, 0, 1] >= 10
 """, "平均の距離: sum(量 * 距離) / sum(量)"),
+    # 8 か所を 1 回ずつ回って戻る, 配送の順番
+    "tour": ("""
+横: [2, 8, 5, 1, 9, 4, 7, 3]
+縦: [3, 1, 7, 8, 6, 2, 9, 5]
+順: 求める 順列 8
+x = 横[順]
+y = 縦[順]
+""", """
+道のり: sum(sqrt((x - roll(x, 1))^2 + (y - roll(y, 1))^2))
+""", """
+道のりの合計 (最良 27.857): sum(norm(stack(x - roll(x, 1), y - roll(y, 1)), dim=0))
+"""),
+    # 6 つの仕事を 3 人に割り当てる. 1 人の持ち時間には上限がある
+    "crew": ("""
+時間: [4, 3, 6, 2, 5, 4]
+費用: [[3, 5, 4], [2, 4, 6], [7, 3, 5], [2, 2, 3], [4, 6, 3], [5, 3, 4]]
+担当: 求める 6, 3 択
+持ち時間 = sum_at(時間, 担当, 3)
+""", """
+払う費用: sum(費用[arange(6), 担当])
+上限: 持ち時間 <= 9
+""", "費用の合計 (小さいほど良い): sum(費用[arange(6), 担当])"),
+    # 重さの上限の中で, 積む荷物を選ぶ
+    "pack": ("""
+重さ: [3, 4, 5, 9, 14, 6]
+価値: [3, 4, 4, 10, 15, 7]
+積む: 求める 6, 0/1
+""", """
+損: -sum(価値 * 積む)
+重さの上限: sum(重さ * 積む) <= 20
+""", "価値の合計 (大きいほど良い、最良 22): sum(価値 * 積む)"),
+    # 必要な量を満たす, 一番安い個数の組
+    "count": ("""
+単価: [30, 45, 80]
+量: [[2, 4, 7], [5, 3, 9]]
+必要: [31, 40]
+個数: 求める 3, 整数, 0..20
+""", """
+払う費用: sum(単価 * 個数)
+足りる: sum(量 * 個数, dim=1) >= 必要
+""", "費用の合計 (小さいほど良い): sum(単価 * 個数)"),
     # 答えの一部が, 狭く書いた範囲の外にある
     "narrow": ("""
 x: 求める 3, -1..1
@@ -309,5 +352,36 @@ def composed(
     left = [item["id"] for item in questions(problem)
             if item["applies"] and item["required"] and not item["answered"]]
     assert left == []
+
+    return problem
+
+
+def shop_problem(root: Path, order: int) -> dict:
+    """
+    8 つの店の表から, 回る順番を求める問題の設定を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        表を書く場所
+    order: int
+        順列の数
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    path = root / "stores.csv"
+    pd.DataFrame({
+        "横": [2, 8, 5, 1, 9, 4, 7, 3], "縦": [3, 1, 7, 8, 6, 2, 9, 5],
+        "量": [3] * 8
+    }).to_csv(path, index=False)
+    problem = composed("stores", path, root / "copies")
+    texts = (f"順: 求める 順列 {order}\nx = 横[順]\ny = 縦[順]",
+             "道のり: sum(sqrt((x - roll(x, 1, dim=0))^2 + (y - roll(y, 1, dim="
+             "0))^2))", None)
+    for part, text in zip(("names", "terms", "measures"), texts):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
 
     return problem

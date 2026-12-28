@@ -252,8 +252,13 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     assert ("ml_modelcontrol" in script) == learned
     assert "ml_eda" not in script and "data" not in config
 
-    # 求める値だけの課題は, 途中で止まらない大きさの学習率
-    assert config["optimizer"]["params"]["lr"] == (0.001 if learned else 0.02)
+    # 求める値だけの課題は, 途中で止まらない大きさの学習率. 試しながら探す課
+    # 題には, 学習率が無い
+    if name in ("tour", "crew", "pack", "count"):
+        assert "optimizer" not in config
+    else:
+        rate = config["optimizer"]["params"]["lr"]
+        assert rate == (0.001 if learned else 0.02)
 
     # README には, 書いた式と, 結果のどこを見て何を変えるか
     readme = (project / "README.md").read_text(encoding="utf-8")

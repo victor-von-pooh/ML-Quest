@@ -674,6 +674,34 @@ def test_breach_is_seen_by_its_share(
         assert f"最大の違反量は「需要」が {worst:.4g} です。" in verdict.text
 
 
+@pytest.mark.parametrize(("value", "searched", "told"), [
+    (3.0, True, True), (2.0, True, False), (3.0, False, False)
+])
+def test_same_value_as_random_search_can_be_best(
+    value: float, searched: bool, told: bool
+) -> None:
+    """
+    試しながら探した課題で, 無作為に試した答えと同じ値のときだけ, どちらも最も
+    良い答えのことがあると伝えることを確かめる関数
+
+    Parameters
+    ----------
+    value: float
+        求めた答えの値 (無作為に試した答えは 3)
+    searched: bool
+        勾配を使わずに探した課題か
+    told: bool
+        伝えるか
+
+    Returns
+    ----------
+    None
+    """
+    verdict = judge([aim("費用", value, 3.0)], None, TRIED, searched)
+    assert ("どちらも最も良い答えに届いていることがあります。"
+            in verdict.text) == told
+
+
 def test_rival_that_breaks_conditions_is_not_better() -> None:
     """
     比べる相手だけが条件を破っているときは, 値の良し悪しを言わないことを確かめ

@@ -32,6 +32,7 @@ from ml_quest.compose_role import (
     movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
     written_split
 )
+from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
 from ml_quest.formula_book import PROGRESS
 from ml_quest.formula_syntax import (
@@ -790,10 +791,19 @@ CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き�
 $requires
 experiment:
   name: $experiment
-  # 乱数の種. 始めの値で結果が変わる課題では, 変えて何回か試す
+  # 乱数の種. 種で結果が変わる課題では, 変えて何回か試す
   seed: 0
 $device
-optimizer:
+${optimizer}trainer:
+  # $length
+  epochs: $epochs
+$trainer
+# 書いた式. 問題の設定の画面と同じ書き方で直せる. weight は式ごとの重み, known
+# は比べる既知の値
+$compose$sizes$networks$data$language''')
+
+# 学習率の決め方 (試しながら探す課題では使わない)
+OPTIMIZER = Template('''optimizer:
   name: Adam
   params:
     lr: $lr
@@ -803,19 +813,21 @@ scheduler:
   params:
     T_max: auto
 
-trainer:
-  # 学習の長さ ($length)
-  epochs: $epochs
-$trainer
-# 書いた式. 問題の設定の画面と同じ書き方で直せる. weight は式ごとの重み, known
-# は比べる既知の値
-$compose$sizes$networks$data$language''')
+''')
 
 # 式の値を計算する点の数と, 1 エポックの更新の回数
 SIZES = {
     "points": "  # 範囲から 1 回に引く点の数\n  points: 512\n",
     "steps": f"  # 1 エポックの更新の回数\n  steps: {STEPS}\n",
 }
+
+# 試しながら探す課題の, 進み具合を記録する回数と, 試す回数の変え方. 試す回数
+# は, 書かなければ ML-Found が求める値の数から決める
+SEARCH_EPOCHS = 50
+SEARCH_SIZE = '''  # 試す回数は, 求める値の数から自動で決まる. 増やすなら, 次の 2 行の # を外す
+  # search:
+  #   budget: 100000
+'''
 
 
 def file_name(name: str, taken: list[str]) -> str:
@@ -1359,9 +1371,10 @@ def compose_text(
     size = GRAPH_BATCH_SIZE if kind == "graph" else BATCH_SIZE
 
     # 点と更新の回数は, 使うものだけ
+    searched = is_searched(reading)
     sizes = "".join(text for name, text in SIZES.items() if (
-        reading.places if name == "points" else not batched
-    ))
+        reading.places if name == "points" else not (batched or searched)
+    )) + (SEARCH_SIZE if searched else "")
 
     # 画像などを読まないモデルは小さく, CPU の方が速い
     large = any(len(port.get("shape", [0, 0])) > 1 for row in rows.values()
@@ -1401,9 +1414,11 @@ def compose_text(
     )
     updates = UPDATES if rows else SEARCH_UPDATES
     count = train_count(problem, count)
-    epochs = updates // STEPS if not batched else epoch_count(
-        count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
-    ) if ready else epoch_count(count, batch=size)
+    epochs = SEARCH_EPOCHS if searched else updates // STEPS
+    if batched:
+        epochs = epoch_count(
+            count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
+        ) if ready else epoch_count(count, batch=size)
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
@@ -1411,10 +1426,15 @@ def compose_text(
             "  # 小さな計算は CPU の方が速い (GPU を使うなら cuda か mps)\n"
             "  device: cpu\n"
         ),
-        lr=language_rate(reading) if ready
-        else MODEL_RATE if rows else SEARCH_RATE, epochs=epochs,
-        length="学習用のデータを 1 回使い切るまでが 1 エポック" if batched
-        else "更新の回数は epochs × compose.steps",
+        optimizer="" if searched else OPTIMIZER.substitute(
+            lr=language_rate(reading) if ready
+            else MODEL_RATE if rows else SEARCH_RATE
+        ),
+        epochs=epochs,
+        length="学習の長さ (学習用のデータを 1 回使い切るまでが 1 エポック)"
+        if batched
+        else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
+        else "学習の長さ (更新の回数は epochs × compose.steps)",
         compose=compose_yaml("compose", compose_config(reading)),
         sizes=sizes, networks=networks, data=data,
         trainer=TRAINER_LINES if ready else "",
@@ -1768,7 +1788,15 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
                      "して計算したもの. 学習の途中に端末に出る学習用の値は, そ"
                      f"の時点の `{PROGRESS}` で計算するので, 比べられない")
     if reading.unknowns:
-        lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)")
+        numbered = any(searched_kind(item) in ("order", "choice")
+                       for item in reading.unknowns.values())
+        lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)" + (
+            ". 順番と選択の値は, 0 から数えた番号" if numbered else ""
+        ))
+    if is_searched(reading):
+        lines.append("- `search`: 試した回数 (`tried`), 小さくする式の合計 (`c"
+                     "ost`), 守る条件を破った量 (`broken`). 残るのは試した中で"
+                     "最も良い答えで, 最良とは限らない")
     if names and not reading.networks:
         lines.append("- データの全ての行を使って求めた値なので, 使っていない行"
                      "にも合うかは, この結果からは分からない")
@@ -1836,7 +1864,12 @@ def weight_lines(reading: Reading) -> list[str]:
         りに出る値から選べるように書く
     """
     goals, limits = split_terms(reading)
-    if limits:
+    if is_searched(reading):
+        # 試しながら探す課題では, 条件を守った答えを重みに関わらず先に選ぶ
+        lines = ["- 重み: `terms` の `weight`. 小さくする式が 2 つ以上あるとき"
+                 "に, どちらを優先するかを決める. 守る条件は, 重みに関わらず先"
+                 "に守る"]
+    elif limits:
         lines = [
             "- 重み: `terms` の `weight`. 学習の終わりに端末に出る値を見て決め"
             "る",
@@ -1881,10 +1914,21 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
     lines = ["変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問"
              "題の設定で直して書き出し直す.", "",
              "- 式: `compose` の `terms` の `formula`",
-             *weight_lines(reading),
-             "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
-             "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
-             "んど動かないなら大きくする"]
+             *weight_lines(reading)]
+    if is_searched(reading):
+        lines += [
+            "- 試す回数: `compose` の `search` の `budget`. 条件を守れていない"
+            "か, 無作為に試した答えより良くならなければ, `search` の表の `trie"
+            "d` の 10 倍にする. 増やしても値が変わらなければ, 最良に近い",
+            "- 乱数の種: `experiment.seed`. 種を変えて値が変わるなら, まだ最良"
+            "には届いていない"
+        ]
+    else:
+        lines += [
+            "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
+            "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
+            "んど動かないなら大きくする"
+        ]
     if reading.places:
         lines.append("- 範囲から引く点の数: `compose.points`. 細かい変化を捉え"
                      "られないなら増やす")
@@ -1914,10 +1958,10 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
                      "る. 学習に 3〜4 倍の時間がかかり, 課題によっては誤差も大"
                      "きくなる. 実部 `real(…)` と虚部 `imag(…)` を分けて渡す形"
                      "でも学習し, 確認に使う値を比べる")
-    if reading.unknowns:
+    if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
-    if is_search(reading):
+    if is_search(reading) and not is_searched(reading):
         lines.append("- 始めの値の組の数: 無作為に試した解に負けたら, 始めの値"
                      "を増やす. 1 組だけから始めると, 良くない所で止まる課題が"
                      "多い. `p: 求める 2` なら `p: 求める 16 x 2` のように組の"

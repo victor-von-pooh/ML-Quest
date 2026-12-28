@@ -8,6 +8,7 @@ import math
 from typing import Callable, Iterable, Optional
 
 from ml_quest.compose_lines import Fault
+from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
     GROUPED, OUTSIDE, REDUCED, ROWS, SAME_SIZE, SOLVERS, Shapes, Sizes,
     PARTS, followed, is_listed, spread
@@ -28,6 +29,11 @@ AXES = {
     **dict.fromkeys(("det", "eigh", "expm", "fft2", "ifft2", "inv", "logdet",
                      "svd", "trace", "transpose"), 2)
 }
+
+# dim= を書かなければ, 最後の軸に沿って計算する関数. 表の列 (件数 x 1) にその
+# まま使うと, 1 つの値だけの計算になり, エラーも出ずに進む
+LAST_AXIS = ("roll", "diff", "cumsum", "sort", "argsort", "fft", "ifft",
+             "softmax", "log_softmax")
 
 # 範囲で選んだ所が空のときの文. mean では学習の始めに止まるが, sum では 0 に
 # なって黙って進む
@@ -684,6 +690,16 @@ def index_message(
             LastStep(place).visit(ast.parse(ast.unparse(part), mode="eval")
                                   .body) for place in (0, steps - 1)
         ]
+        span = None if looped else number_span(shapes, part)
+        if span is not None and span[0] < span[1] and (
+            span[0] < -size or span[1] >= size
+        ):
+            message = (
+                f"{ast.unparse(node)} の番号 {ast.unparse(part)} は {span[0]} "
+                f"から {span[1]} までですが、{ast.unparse(node.value)} にあるの"
+                f"は 0 から {size - 1} までです。"
+            )
+            return message
         for place in places:
             number = shapes.count(place, signed=True)
             if number is None or -size <= number < size:
@@ -824,6 +840,8 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
                 f"{ast.unparse(node.args[0])} は 1 つの数なので、dim は要りま"
                 "せん。"
             )
+    elif dim is None and name in LAST_AXIS:
+        message = lone_axis_message(shapes, node)
     elif name in PAIRED:
         message = spread_message(shapes, node.args, strict=True)
     elif name in (*SAME_SIZE, "max", "min") and len(node.args) > 1:
@@ -865,6 +883,40 @@ def axes_message(shapes: Shapes, node: ast.Call) -> str:
             return message
 
     return ""
+
+
+def lone_axis_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    最後の軸に値が 1 つしか無いのに, その軸に沿って計算することを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        LAST_AXIS の関数の, dim= の無い呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (値が並んでいるか, 大きさが分からなければ空)
+    """
+    sizes = shapes.tree(node.args[0])
+    if not sizes or sizes[-1] != 1:
+        return ""
+    axes = [axis for axis, size in enumerate(sizes) if size != 1]
+    if not axes:
+        return ""
+    right = copy.deepcopy(node)
+    right.keywords.append(ast.keyword("dim", ast.Constant(axes[-1])))
+    message = (
+        f"{ast.unparse(node)} は最後の軸に沿って計算しますが、"
+        f"{value_text(node.args[0], sizes)} の最後の軸には、値が 1 つしかあり"
+        f"ません。{'先頭' if axes[-1] == 0 else f'{axes[-1] + 1} つ目'}の軸に沿"
+        f"って計算するなら、「{ast.unparse(right)}」と書いてください。"
+    )
+
+    return message
 
 
 def differ(*sizes: object) -> bool:
@@ -1050,6 +1102,15 @@ def grouped_message(shapes: Shapes, node: ast.Call) -> str:
     axis = 0 if dim is None else shapes.count(dim, signed=True)
     if index == []:
         return f"{name} の 2 つ目には、番号の並びを書いてください。"
+    span = number_span(shapes, node.args[1])
+    count = shapes.slots(node.args[2]) if len(node.args) > 2 else None
+    if span and isinstance(count, int) and span[1] >= count:
+        message = (
+            f"{name} の番号 {ast.unparse(node.args[1])} は {span[0]} から "
+            f"{span[1]} までなので、3 つ目の数は {span[1] + 1} 以上にしてくだ"
+            f"さい (今は {count})。"
+        )
+        return message
     if not value or index is None or axis is None:
         return ""
     if not -len(value) <= axis < len(value):
