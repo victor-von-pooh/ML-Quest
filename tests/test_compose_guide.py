@@ -88,7 +88,8 @@ def test_samples_can_be_copied() -> None:
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
                  "p: 求める 3, 50..600", "0..最大", "20 回上下",
-                 "順列 [倉庫, ", "選択 [佐藤, ", "0/1", "整数, 0..10", "f(x, y, z) <= 0"):
+                 "順列 [倉庫, ", "選択 [佐藤, ", "0/1", "整数, 0..10",
+                 "f(x, y, z) <= 0"):
         assert part in written
     assert "f(x, z) = y" in written
     for rows in samples:
