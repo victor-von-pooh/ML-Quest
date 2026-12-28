@@ -26,6 +26,7 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, LINK_NAMES, NODE_COUNT, is_one_network, plain_name,
     renamed_data, size_text
 )
+from ml_quest.compose_near import check_near, note_whole
 from ml_quest.compose_public import (
     fitting_message, is_public, public_message, settle_ready
 )
@@ -409,8 +410,10 @@ def check_reading(
         check_slopes(Shapes(reading, data))
     if not reading.faults:
         check_periodic(Shapes(reading, data))
+        check_near(Shapes(reading, data))
     if not reading.faults:
         check_cycles(reading)
+        note_whole(Shapes(reading, data))
         check_intent(Shapes(reading, data))
 
     # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
@@ -449,7 +452,8 @@ def check_periodic(shapes: Shapes) -> None:
     端がつながるモデルの, 受け取るものと出すものが, 同じ大きさの実数の格子かを
     確かめる関数
 
-    大きさがまだ分からないものは確かめない
+    大きさがまだ分からないものは確かめない. 近くのマスだけを見るモデルは, 使え
+    る形が違うので compose_near で確かめる
 
     Parameters
     ----------
@@ -462,7 +466,9 @@ def check_periodic(shapes: Shapes) -> None:
     """
     reading = shapes.reading
     for name, network in reading.networks.items():
-        if not network.get("periodic") or "inputs" not in network:
+        if not network.get("periodic") or "inputs" not in network or (
+            "near" in network
+        ):
             continue
         ports = [*network["inputs"].values(), *network["outputs"].values()]
         found = [

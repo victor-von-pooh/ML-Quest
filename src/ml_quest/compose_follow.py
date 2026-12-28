@@ -2,12 +2,14 @@
 # モデル). 相手と形が違うと学習を始められないので, 形は相手の行だけで決める. 追う
 # モデルの行に違う形を書いていたら, 書き出す前に伝える
 import ast
+from string import digits
 from typing import Any, Mapping
 
 from ml_quest.compose_lines import (
     OPTION, PORT_KINDS, Fault, Reading, plain_line, split_outside
 )
 from ml_quest.compose_names import size_text
+from ml_quest.compose_near import near_text
 from ml_quest.compose_shapes import (
     Shapes, followed, joined_message, passed_trees, wrong_size
 )
@@ -21,8 +23,9 @@ DEFAULT_SIZES = {"width": 64, "depth": 3}
 SIZE_WORDS = {"width": "幅", "depth": "深さ"}
 PORT_WORDS = {"inputs": "受け取るもの", "outputs": "出すもの"}
 
-# 追うモデルの行に要らない決まりの, 初めの語 (形と始めの重みは相手と同じ)
-SHAPE_OPTIONS = ("幅", "深さ", "複素数", "端がつながる", "重み")
+# 追うモデルの行に要らない決まりの, 初めの語 (形と始めの重みは相手と同じ. 数は
+# 「1 マス先まで」の初め)
+SHAPE_OPTIONS = ("幅", "深さ", "複素数", "端がつながる", "重み", *digits)
 
 
 def follow_path(reading: Reading, name: str) -> list[str]:
@@ -214,6 +217,12 @@ def option_differences(
         found.append(f"複素数 ({name} だけに書いてある)")
     if network.get("periodic") and not target.get("periodic"):
         found.append(f"端がつながる ({name} だけに書いてある)")
+    near = network.get("near", target.get("near"))
+    if near != target.get("near"):
+        found.append(near_text(near) + (
+            f" ({leader} は {near_text(target['near'])})" if "near" in target
+            else f" ({name} だけに書いてある)"
+        ))
     weights = network.get("weights")
     if weights is not None and weights != target.get("weights"):
         found.append(f"始めの重み ({name} の行にもファイルが書いてある)")
