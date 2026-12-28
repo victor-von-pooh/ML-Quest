@@ -27,6 +27,7 @@ from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
 )
 from ml_quest.demonstrations import drafted_recipe, idle_columns
+from ml_quest.folder_pairs import paired_files
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.given_split import SPLIT_TITLES, unused_text
 from ml_quest.handoff import (
@@ -1250,18 +1251,24 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
     if kind == "text":
         recipe["item_steps"] = [{"op": "vocabulary"}]
-    fitting = fitting_text(reading, names) if kind in READS else ""
+    traits, files = data_traits(problem), paired_files(problem, names)
+    fitting = fitting_text(reading, names, files) if kind in READS else ""
     if fitting:
         shape = data_shapes(problem).get(CONTENT_NAMES[kind])
-        recipe["item_steps"] = fitting_steps(reading, kind, shape)
+        recipe["item_steps"] = fitting_steps(reading, kind, shape, files)
 
-    # 画像や音声と組にした配列
-    traits = data_traits(problem)
+    # 画像や音声と組にした, 配列と画像と音声
     paired = [traits[name] for name in paired_names(problem, names)]
     if paired:
+        # 画像と音声には, 件の側の大きさや周波数の手順を, 同じ値でかける
+        # (片方だけ変わると, 画素や時刻がずれる)
         recipe["materials"] = [
-            {"name": item["material"], "kind": "array",
-             "column": item["column"]} for item in paired
+            {"name": item["material"], "kind": item.get("kind", "array"),
+             "column": item["column"],
+             **({"align": True} if "kind" in item else {}),
+             **({"item_steps": copy.deepcopy(item["steps"])}
+                if item.get("steps") else {})}
+            for item in paired
         ]
 
     # 配列か分け方の無い件は書き出しで止まり, 深度の画像などは式の形に合わない
@@ -1838,9 +1845,8 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
     conflicts += [
         finding(
             "error", "data.recipe",
-            f"式で使う配列 {name} が、書き出す材料にありません。データの分析で、"
-            f"表の列「{traits[name]['column']}」を、「{part}」という名前の材料"
-            "として足してください。"
+            f"式で使う {name} が、書き出す材料にありません。データの分析の「書き"
+            f"出す材料」で、「{part}」を選んでください。"
         ) for name, part in paired_names(problem, names).items()
         if part not in given
     ]

@@ -1,6 +1,7 @@
 # 入れたデータの 1 件の形. 役割「式で組み立てる」の式で, データを見れば分かる数
 # を書かなくてよいように, データを入れたときに問題の設定の data.shapes に残す.
 # 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
+import copy
 import keyword
 from typing import Any, Container, Mapping, Optional
 
@@ -50,9 +51,11 @@ def content_shapes(
     shapes: Optional[dict[str, dict]]
         式で使う名前から, shape (1 件の形), uneven (件ごとに違うときだけ. 多い
         順に 2 つまでの形), complex (複素数なら True), whole (組にした配列が全て
-        ある件だけの形なら, 欠けることのある配列の列). 画像や音声と組にした配列
-        では, さらに material (データセットの中の名前), column (場所を持つ列),
-        lacking (配列の無い件があれば True). 形の分からないものは空の辞書.
+        ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
+        んだ画像か音声なら, そのフォルダの名前). 画像や音声と組にしたものでは,
+        さらに material (データセットの中の名前), column (場所を持つ列), lacking
+        (相手の無い件があれば True). 組にしたのが画像か音声なら kind (種類) と,
+        件の側とそろえる手順があれば steps. 形の分からないものは空の辞書.
         グラフでは graph_traits の記録. 表と文では None (表の列はどれも 1 つの
         値, 文の長さは語彙の手順で決まる)
     """
@@ -70,15 +73,21 @@ def content_shapes(
     elif data.kind in SIZE_COLUMNS:
         shapes[name] = table_trait(data.kind, data.frame)
 
-    # 画像や音声の 1 件ごとに組にした配列
-    paired = source.get("paired_arrays") or []
+    # 画像や音声の 1 件ごとに組にした, 配列と画像と音声
+    files = source.get("paired_files") or []
+    if files and files[0].get("main"):
+        shapes[name]["folder"] = files[0]["main"]
+    paired = [*(source.get("paired_arrays") or []), *files]
     partial = [item["column"] for item in paired
                if item.get("missing") or item.get("unreadable")]
     for item in paired:
         shapes[usable_name(item["name"], shapes)] = {
             **array_trait(item), "material": item["name"],
             "column": item["column"],
-            **({"lacking": True} if item["column"] in partial else {})
+            **({"lacking": True} if item["column"] in partial else {}),
+            **({"kind": item["kind"]} if item.get("kind") else {}),
+            **({"steps": copy.deepcopy(item["steps"])}
+               if item.get("steps") else {})
         }
 
     # 深度つきの撮影では, カメラの位置の無い深度の画像も写真と一緒に並ぶ. 配列

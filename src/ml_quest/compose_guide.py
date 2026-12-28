@@ -2,7 +2,9 @@
 # と, 関数の一覧). 書いた行と, 式を読むところの表から作り, 別の一覧は持たない
 import re
 
-from ml_quest.compose_names import TARGET_NAME, graph_names, renamed_data
+from ml_quest.compose_names import (
+    KIND_WORDS, TARGET_NAME, graph_names, renamed_data
+)
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
     data_columns, data_shapes, data_traits, paired_names, read_composed,
@@ -61,12 +63,17 @@ def known_names(problem: dict) -> list[dict]:
         if name == TARGET_NAME and kind in CONTENT_TEXTS:
             text = "正解の配列"
         elif name in paired:
-            # 写真と一緒に入れたカメラの位置など. 名前を替えたら元の名前も
-            text = f"{CONTENT_TEXTS[kind]}と組にした配列" + (
-                f"「{renamed[name]}」" if name in renamed else ""
-            )
+            # 写真と一緒に入れたカメラの位置など. 名前を替えたら元の名前も.
+            # 画像どうしや音声どうしの組では, どちらがどれか分かるように, フォル
+            # ダの名前をいつも出す
+            trait = traits[name]
+            origin = trait["column"] if "kind" in trait else renamed.get(name)
+            text = (f"{CONTENT_TEXTS[kind]}と組にした"
+                    f"{KIND_WORDS.get(trait.get('kind'), '配列')}"
+                    + (f"「{origin}」" if origin else ""))
         elif kind in CONTENT_TEXTS:
-            text = CONTENT_TEXTS[kind]
+            folder = traits.get(name, {}).get("folder")
+            text = CONTENT_TEXTS[kind] + (f"「{folder}」" if folder else "")
         else:
             column = columns[name]
             text = "データの列" + (f"「{column}」" if column != name else "")

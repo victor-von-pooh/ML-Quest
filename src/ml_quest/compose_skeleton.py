@@ -53,6 +53,7 @@ from ml_quest.compose_starts import (
     starts_fault
 )
 from ml_quest.compose_talks import asked_talk, has_fronts, has_talks
+from ml_quest.folder_pairs import materials_text, paired_files
 from ml_quest.formula_book import PROGRESS
 from ml_quest.formula_syntax import (
     formula_names, parse_formula, relation_of
@@ -2085,12 +2086,9 @@ def compose_steps(problem: dict) -> list[dict]:
         steps.append({"stage": "data", "optional": False,
                       "text": graph_step(problem, divides)})
     elif names:
-        # 画像や音声と組にした配列と, データの形から決めたモデルの大きさ
-        paired = "、".join(f"`{part}`"
-                          for part in paired_names(problem, names).values())
-        added = f"材料に、組にした配列 {paired} を足してください。" if (
-            paired
-        ) else ""
+        # 画像や音声と組にしたものと, データの形から決めたモデルの大きさ
+        added = materials_text(problem, names)
+        fitting = fitting_text(reading, names, paired_files(problem, names))
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in movable_shapes(reading).items())
         sized = (
@@ -2121,7 +2119,7 @@ def compose_steps(problem: dict) -> list[dict]:
             "text": "入れたデータを、書き出したプロジェクトの "
                     f"`{COMPOSE_DATASET}` に書き出してください。タスクは"
                     f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
-                    f"せん。{added}{fitting_text(reading, names)}{split}{sized}"
+                    f"せん。{added}{fitting}{split}{sized}"
         })
     # 既製のモデルだけなら, モデルの段階ですることは無い
     kept = kept_text(reading)
