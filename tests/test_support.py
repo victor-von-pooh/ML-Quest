@@ -1325,10 +1325,11 @@ def test_policy_with_environment_is_ready(
 @pytest.mark.parametrize("first", [None, "act"])
 def test_policy_without_environment_is_partial(first: Optional[str]) -> None:
     """
-    観測の数値だけなら, 環境が無いと学べないことと理由を伝える. 環境がある
-    ことにする答えは勧めず, 雛形も選ばせない
+    観測の数値だけの課題で強化学習を選ぶと, 環境が無いと学べないことと理由と,
+    記録だけから学ぶ式の例があることを伝える. 環境があることにする答えは勧め
+    ない
     """
-    problem = policy_answers("series", first=first)
+    problem = answer(policy_answers("series", first=first), ROLE, "effect")
     support = form_support(problem)
     assert_sound(support, problem)
     assert support["status"] == "partial"
@@ -1339,7 +1340,8 @@ def test_policy_without_environment_is_partial(first: Optional[str]) -> None:
     assert support["text"] == (
         "一番近いのは「強化学習」の雛形ですが、「環境やシミュレータ」が無いと"
         "、この雛形では学べません。行動を試し、その結果から学ぶためです。"
-        "報酬の付いた記録だけから方策を学ぶ雛形は、まだありません。"
+        "報酬の付いた記録だけから動き方を学ぶなら、「式で組み立てる」に式の例"
+        "があります。"
     )
     assert support["next"] == [
         "材料の「環境やシミュレータ」が実際にあるなら、答えに足してください。",
@@ -1402,24 +1404,23 @@ def test_control_without_environment(
     materials: list[str], shape: str
 ) -> None:
     """
-    シミュレータの無い空調の制御には, 使わない答えのある予測の雛形より先に,
-    環境だけが足りない強化学習の雛形を伝える. 役割を選んだ後は, 選んだ
-    雛形について伝える
+    シミュレータの無い空調の制御では, 記録だけから学ぶ式の例が入り, 環境があれ
+    ば強化学習の雛形で学べることも伝える. 役割を選んだ後は, 選んだ雛形について
+    伝える. 合う雛形は無いと選べば, 使わない答えのある予測の雛形より先に, 環境
+    だけが足りない強化学習の雛形を伝える
     """
     problem = shaped_problem()
     for axis, values in zip(AXES, (["behavior"], materials, [shape],
                                    ["reward"])):
         problem = answer(problem, f"{PART}.{axis}", values)
-    assert get_value(problem, ROLE) is None
+    assert get_value(problem, ROLE) == COMPOSE
     support = form_support(problem)
     assert_sound(support, problem)
     policy = [{"role": "effect", "role_name": "強化学習", "kind": None,
                "unused": {}}]
-    assert support["templates"] == policy
-    assert support["needs"] == [ENVIRONMENT]
-    assert support["text"].startswith(
-        "一番近いのは「強化学習」の雛形ですが、「環境やシミュレータ」が無いと"
-    )
+    assert support["needs"] == []
+    assert any("「環境やシミュレータ」も選ぶと、「強化学習」の雛形で学べます。"
+               in text for text in support["next"])
 
     # 近い雛形はどれも選べる. 選んだ雛形について伝える
     choices = next(item["choices"] for item in questions(problem)
@@ -1429,9 +1430,8 @@ def test_control_without_environment(
         support = form_support(chosen)
         assert_sound(support, chosen)
         if role == COMPOSE:
-            assert support["needs"] == [] and "雛形を使わずに" in (
-                support["text"]
-            )
+            assert support["needs"] == []
+            assert support["text"].startswith("報酬の付いた記録だけから")
         elif role in ("effect", OWN):
             assert support["templates"] == policy
             assert support["needs"] == [ENVIRONMENT]

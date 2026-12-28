@@ -8053,9 +8053,10 @@ def policy_reason(problem: dict) -> Optional[tuple[str, str]]:
     message = None
     if collect == "log":
         key = f"{PART}.collect"
-        message = ("方策の雛形は環境で行動を試して学びます. 今ある記録"
-                   "から方策を学ぶ雛形はまだありません (行動の結果の集め方"
-                   "を, 実際に試すかシミュレータにしてください)")
+        message = ("方策の雛形は、環境で行動を試して学びます。今ある記録だけか"
+                   f"ら学ぶなら、役割を「{ROLE_NAMES['compose']}」にすると、式"
+                   "の例から始められます。試せる環境があるなら、行動の結果の集"
+                   "め方を、実際に試すかシミュレータにしてください。")
     elif metric not in ("reward", "loss", "other"):
         key = f"{PART}.evaluation.metric"
         message = (

@@ -5,14 +5,15 @@
 from itertools import combinations
 from typing import Optional, Sequence
 
-from ml_quest.compose_language_drafts import drafted_kind
+from ml_quest.compose_drafts import placed_kind
+from ml_quest.compose_lines import FIELDS
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
     answer_names, derived_values, distance, exact_templates, is_exact,
     is_near, joined_values, known_values, language_kind, matched_values,
-    missed_axes, missing_needs, needs_sentences, own_words, role_label,
-    role_rows, uncovered, unused_text, with_derived
+    missed_axes, missing_needs, motion_kind, needs_sentences, own_words,
+    role_label, role_rows, uncovered, unused_text, with_derived
 )
 from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
@@ -187,6 +188,33 @@ LANGUAGE_DRAFTS = {
     "distill": "教師のモデルのトークンごとの確率をまねる式",
     "texts": "文の続きを当てる式",
 }
+
+# 動き方を決める課題で, 入れた例の説明と, 式だけで書いた課題の結論の文
+# (form.motion_kind の値から)
+MOTION_DRAFTS = {
+    "rewards": ("操作の良さ (先までの報酬の見込み) と、それが良くなる操作を、記録"
+                "だけから学ぶ式", "報酬の付いた記録だけから動かし方を学ぶ課題"),
+    "choices": ("行動ごとの良さ (先までの報酬の見込み) を記録だけから学び、一番良"
+                "い行動を選ぶ式", "報酬の付いた記録だけから行動の選び方を学ぶ課"
+                "題"),
+    "model": ("記録から動きのモデルを学び、その中で続けて動かしながら、動かし方"
+              "を学ぶ式", "動きのモデルの中で動かし方を学ぶ課題"),
+    "imitation": ("実演をまねる動かし方と、動きのモデルを学び、その中で続けて動"
+                  "かして確かめる式", "実演をまねて動かし方を学ぶ課題"),
+    "world": ("操作の付いた記録から、動きのモデル (世界モデル) を学ぶ式", "動きの"
+              "モデルを学ぶ課題"),
+    "path": ("障害物を避けて進む道を求める式", "動きを式で解く課題"),
+}
+
+# そのうち, 報酬の列から学ぶもの
+RATED = ("rewards", "choices")
+
+# 実演をまねる雛形が合う課題で, 続けて動かした結果も見たい人に伝えること
+IMITATION_STEP = (
+    "まねた動かし方で続けて動かした結果も見たいなら、"
+    f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、同じ記録から動きのモデルも学び、その"
+    "中で動かして確かめる式の例が入ります。"
+)
 
 # 式でも書けない課題で, 形だけを残す案内
 OWN_STEP = ("人が見たり聞いたりして決めるしかないなら、"
@@ -1195,6 +1223,8 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
                  *text_only_sentences(answers, rows)]
     if language_kind(answers) and all(row["kind"] == "text" for row in rows):
         sentences.append(LANGUAGE_STEP)
+    if motion_kind(answers) == "imitation":
+        sentences.append(IMITATION_STEP)
 
     # 別々のもの (形の違う 2 つの配列など) も一度に学べるとは受け取られない
     # ように
@@ -1576,7 +1606,7 @@ def language_guides(problem: dict, answers: dict) -> list[str]:
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in ("names", "terms", "measures")}
     talks = talk_names(problem)
-    drafted = drafted_kind(fields, talks) is not None
+    drafted = placed_kind(fields, talks) is not None
     sentences = [] if not drafted else [
         f"{LANGUAGE_DRAFTS[kind]}の例を"
         f"{'、データの会話の列に合わせて' if talks else ''}入れました。"
@@ -1607,6 +1637,87 @@ def language_guides(problem: dict, answers: dict) -> list[str]:
             f"MarianMT など) を使うなら、「{BY_ID[ROLE_KEY]['title']}」で"
             f"「{ROLE_NAMES['predict']}」を選んでください。"
         )
+    sentences.append("残りの問いに答えると、学習のコードを書き出せます。")
+
+    return sentences
+
+
+def motion_guides(problem: dict, answers: dict) -> list[str]:
+    """
+    動き方を決める課題で, 式の例のどこを直すかと, 例のままでは分からないことと,
+    ほかの進め方の文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (役割が「式で組み立てる」)
+    answers: dict
+        部品の名前から答え (motion_kind が値を返すもの)
+
+    Returns
+    ----------
+    sentences: list[str]
+        次にできることの文の並び
+    """
+    kind = motion_kind(answers)
+    names, terms = (BY_ID[f"{PART}.compose.{name}"]["title"]
+                    for name in ("names", "terms"))
+    clues = BY_ID[f"{PART}.clues"]["title"]
+    drafted = placed_kind({
+        name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
+    }) is not None
+
+    # 例に手を入れた後は, 例の話をしない
+    sentences = [] if not drafted else [
+        f"{MOTION_DRAFTS[kind][0]}の例を入れました。" + (
+            f"「{names}」と「{terms}」で、障害物の場所、始めと終わりの場所、離"
+            "す距離を、自分のものに書き直してください。" if kind == "path" else
+            f"「{names}」で、列の名前と、モデルが受け取る数と出す数を、自分のも"
+            "のに書き直してください。"
+        )
+    ]
+    if kind == "path":
+        sentences.append(
+            "ロボットの腕なら、関節の角度を求める値にして、そこから手先や肘の位"
+            "置を計算します。"
+        )
+    else:
+        sentences.append(
+            "表は、1 行が 1 つの時刻の記録です。続けて動かした 1 回ごとの番号と"
+            f"、状態と操作{'と報酬' if kind in RATED else ''}の列が要ります。"
+        )
+    if kind in RATED:
+        sentences += [
+            "確認に使う値は記録だけから計算した見込みなので、動かしたときに成功"
+            "するかは分かりません。実機かシミュレータで動かして確認してください"
+            "。",
+            "試しながら学べる環境があるなら、"
+            f"「{BY_ID[f'{PART}.materials']['title']}」で「"
+            f"{answer_names('materials', ['environment'])[0]}」も選ぶと、"
+            f"「{LEARNED_NAMES['policy', 'effect']}」の雛形で学べます。"
+        ]
+    elif kind == "world":
+        sentences.append(
+            "動きのモデルは、続けて進めるほどずれがたまります。「10 行先の状態の"
+            "ずれ」で、何行先まで使えるかを確認してください。記録に無い状態では"
+            "、当てになりません。"
+        )
+    elif kind != "path":
+        sentences.append(
+            "動きのモデルの中では、記録したそれぞれの状態から続けて動かします。"
+            "記録に無い状態では当てにならないので、うまくいった動かし方も、実機"
+            "かシミュレータで確認してください。"
+        )
+    if kind == "rewards":
+        sentences += [
+            "成功した行にだけ報酬 1 が付く記録なら、報酬の行を「次の報酬: 報酬"
+            " の次の行, 回 ごと」で取り出し、「0.1 * 報酬 + 0.95 * 遅いQ(…)」"
+            "を「次の報酬 + 0.95 * (1 - 次の報酬) * 遅いQ(…)」と書き直してく"
+            "ださい。",
+            f"良さを位置や操作の式で書けるなら、「{clues}」で「"
+            f"{answer_names('clues', ['self'])[0]}」も選ぶと、動きのモデルを記録"
+            "から学び、その中で動かし方を学ぶ例に替わります。"
+        ]
     sentences.append("残りの問いに答えると、学習のコードを書き出せます。")
 
     return sentences
@@ -2473,7 +2584,8 @@ def form_support(problem: dict) -> Optional[dict]:
              *joined,
              *output_choice(problem, answers, rows),
              *([SOLVE_STEP] if solvable else []),
-             *([LANGUAGE_STEP] if LANGUAGE_STEP in sentences else [])
+             *(step for step in (LANGUAGE_STEP, IMITATION_STEP)
+               if step in sentences)
              ] if status == "ready" else []
 
     # 式で組み立てると決めた後は, 雛形に足りないものは伝えない
@@ -2485,6 +2597,11 @@ def form_support(problem: dict) -> Optional[dict]:
         sentences = ["続きを書く形の言語モデル (GPT や Llama の形) の調整とし"
                      "て、書いた式から学習のコードを組み立てます。"]
         guides = language_guides(problem, answers)
+    elif role == COMPOSE and motion_kind(answers) is not None:
+        status, needs, notes = "partial", [], []
+        sentences = [f"{MOTION_DRAFTS[motion_kind(answers)][1]}として、書いた"
+                     "式から学習のコードを組み立てます。"]
+        guides = motion_guides(problem, answers)
     elif role == COMPOSE:
         needs = []
         sentences = ["雛形を使わずに、書いた式から学習のコードを組み立てます"
