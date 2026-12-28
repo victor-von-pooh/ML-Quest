@@ -234,10 +234,11 @@ def test_order_is_compared_with_rows(
      "価値[:, 0] と書きます。", "sum(価値[:, 0] * 順位)"),
     # 求める値を使わない並びは, 1 件ごとに対応する値とは限らない
     ("k: 求める\n刻み = linspace(0, 1, 5)", "k * sum(価値 * 刻み)",
-     "並びを [[0, 1, 2]] のような 1 行の表にしてください。", None)
+     "刻み を reshape(刻み, 1, 5) と書きます。",
+     "k * sum(価値 * reshape(刻み, 1, 5))")
 ])
 def test_column_and_answer_are_paired_by_row(
-    names: str, term: str, words: str, fixed: Optional[str]
+    names: str, term: str, words: str, fixed: str
 ) -> None:
     """
     表の列と求める値の並びを掛けると, 1 件ごとに計算する書き方を先に伝え, そのと
@@ -246,9 +247,7 @@ def test_column_and_answer_are_paired_by_row(
     data = {"価値": [1]}
     faults = read_compose(names, f"合計: {term}", None, data).faults
     assert len(faults) == 1 and faults[0].sentence.endswith(words)
-    if fixed is not None:
-        assert "[[0, 1, 2]]" not in faults[0].sentence
-        assert read_compose(names, f"合計: {fixed}", None, data).faults == []
+    assert read_compose(names, f"合計: {fixed}", None, data).faults == []
 
 
 @pytest.mark.parametrize("name", SEARCHED)
