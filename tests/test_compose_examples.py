@@ -424,6 +424,36 @@ def test_plain_numbers_stay_readable() -> None:
     assert reading.constants["D"] == [[120, 250, 300], [400, 500, 600]]
 
 
+def test_measure_may_share_name_with_term() -> None:
+    """
+    小さくする緩めた値と, 確認する本当の値は, 同じ名前で書ける. 見分けられるよう
+    に言葉を足した名前と, 足したことを伝える文を返す. 同じ欄の中の同じ名前は止める
+    """
+    names, terms = "p: 求める 3", "距離: sum(p^2)\n広さ (dB): mean(p)"
+    reading = read_compose(
+        names, terms, "距離 (最良 0): norm(p)\n広さ (dB): max(p)\n幅: min(p)"
+    )
+    assert reading.faults == []
+    assert list(reading.terms) == ["距離", "広さ (dB)"]
+    assert compose_config(reading)["measures"] == {
+        "距離 (確認)": {"formula": "norm(p)", "known": 0},
+        "広さ (dB) (確認)": {"formula": "max(p)"}, "幅": {"formula": "min(p)"}
+    }
+    assert [(note.field, note.line) for note in reading.notes] == [
+        ("measures", 1), ("measures", 2)
+    ]
+    assert "「距離 (確認)」と表示して" in reading.notes[0].message
+
+    for goals, checks in (
+        (terms, "距離: norm(p)\n距離: max(p)"),
+        (terms, "幅: norm(p)\n幅: max(p)"),
+        (f"{terms}\n距離: max(p)", None)
+    ):
+        fault, = read_compose(names, goals, checks).faults
+        assert "という名前を 2 回使っています" in fault.message
+        assert " 2: max(p)" in fault.example
+
+
 def test_direction_of_measures_is_read() -> None:
     """
     確認に使う値の向きは, 「大きいほど」のほかの言い方でも読む. 向きの無い値
