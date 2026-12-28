@@ -150,13 +150,19 @@ UNLEARNED = {"clues": "unlearned"}
 
 # 始点にできる雛形も無いときの, 結論の書き出し. 雛形が無いことから書くと, 学習
 # のコードを書き出せないと受け取られるため, 式で書けることを先に伝える
-NO_TEMPLATE = (f"式で書ける課題なら、「{ROLE_NAMES[COMPOSE]}」で学習のコードを"
-               "書き出せます。この課題に使える雛形は、まだありません。")
+NO_TEMPLATE = (f"良し悪しを数の式で書けるなら、「{ROLE_NAMES[COMPOSE]}」で学習の"
+               "コードを書き出せます。この課題に使える雛形は、まだありません。")
 
 # 雛形が合わない所で, 先に勧めること. どの分野の課題でも, 学習のコードまで進
 # めるようにするため
 COMPOSE_STEP = (f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、使うものと式を書くだけで"
                 "学習のコードを書き出せます。")
+
+# 「式で組み立てる」と「合う雛形は無い」の選び分け. 何を式で書けばよいかが分か
+# るように, 例を添える
+CHOOSE_COMPOSE = ("良し悪しを数の式で書けるなら (例: 元の入力と作り直した出力の差"
+                  "を小さくする、方程式を満たす)、"
+                  f"「{ROLE_NAMES[COMPOSE]}」を選びます。")
 
 # 学ばずに解か動き方を決める課題で, 先に勧めること. 最適化や方程式を解く人は,
 # 「学ばない」を選ぶことがある
@@ -180,8 +186,8 @@ LANGUAGE_DRAFTS = {
 }
 
 # 式でも書けない課題で, 形だけを残す案内
-OWN_STEP = (f"式で書けない課題なら、「{ROLE_NAMES[OWN]}」を選ぶと、書いた形を"
-            "そのまま残せます。")
+OWN_STEP = ("人が見たり聞いたりして決めるしかないなら、"
+            f"「{ROLE_NAMES[OWN]}」を選びます。")
 
 # 近い雛形が, 答えの一部を使わないときの, 結論の書き出し
 NOT_WHOLE = "答えの全てに合う雛形はまだありませんが、"
@@ -1830,7 +1836,7 @@ def next_sentences(
                           "選ぶと、書いた形をそのまま残せます。"
                           ] if role != OWN else []
         else:
-            sentences.append("答えの全てに合わせて学ぶなら、" + COMPOSE_STEP)
+            sentences.append("答えの全てに合わせて学ぶ場合、" + CHOOSE_COMPOSE)
             sentences += [OWN_STEP] if role != OWN else []
     elif status == "missing":
         # 自分の言葉の答えだけが理由なら, 雛形が無いとは言い切らない
@@ -1838,12 +1844,12 @@ def next_sentences(
         broken = unread_axes(answers)
         if broken:
             sentences.append(f"{'と'.join(broken)}を選び直してください。")
-        guide = f"「{title}」で" if role is None else ""
+        guide = f"「{title}」では、" if role is None else ""
         sentences += [
             ("当てはまる選択肢が無ければ、" if unsure else "")
-            + guide + COMPOSE_STEP,
+            + guide + CHOOSE_COMPOSE,
             OWN_STEP if role != OWN else
-            "式で書けない課題なら、学習のコードを自分で用意してください。"
+            "式で書けないなら、学習のコードを自分で用意してください。"
             "残りの問いに答えると、書いた形を要約の文で残せます。"
         ]
     else:
@@ -1853,7 +1859,8 @@ def next_sentences(
                          "す。")
     # 学ばずに解く道は, 雛形が合うときも, 学ばない課題でも伝える
     if is_solvable(answers) and not any(
-        COMPOSE_STEP in sentence for sentence in sentences
+        step in sentence for sentence in sentences
+        for step in (COMPOSE_STEP, CHOOSE_COMPOSE)
     ):
         sentences.insert(len(sentences) if status == "ready" else 0,
                          SOLVE_STEP)
