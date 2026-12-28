@@ -248,7 +248,8 @@ def test_unreadable_model_is_told(speaker: Path, tmp_path: Path) -> None:
     told = done.stdout + done.stderr
     assert done.returncode != 0 and "Traceback" not in told
     for words in ("policy「nobody/no-such-model」を読み込めません",
-                  "「式で使うものは何ですか」の行を直して", "ネットワーク"):
+                  "「式で使うものは何ですか」の policy の行を直して",
+                  "ネットワークを使わない設定"):
         assert words in told
     assert not (project / "outputs/compose").exists()
 
