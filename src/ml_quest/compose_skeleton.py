@@ -48,6 +48,9 @@ from ml_quest.questions import BY_ID, PART
 DATA_LIBRARY = "eda"
 MODEL_LIBRARY = "modelcontrol"
 
+# 端がつながるモデルの, 形の軸の数から決める種類 (ほかは grid)
+PERIODIC_KINDS = {2: "wave", 3: "image"}
+
 # データの分析の段階がデータセットを書き出す場所 (プロジェクトのディレクトリ
 # から)
 COMPOSE_DATASET = "outputs/dataset"
@@ -588,6 +591,18 @@ $fill    spec = default_spec(row["inputs"], row["outputs"], **settings)
     return spec
 ''')
 
+# 端がつながるモデルで, データの形から種類を決める行 (FILL_LINES の, 形を
+# 埋めた後に足す)
+SHAPE_LINE = ('            port.setdefault("shape", list(values.shape[1:]))'
+              '\n')
+PERIODIC_LINES = '''            axes = len(port["shape"])
+            if axes > 1 and any(
+                "periodic" in taken for taken in row["inputs"].values()
+            ):
+                kind = {2: "wave", 3: "image"}.get(axes, "grid")
+                port.setdefault("kind", kind)
+'''
+
 # データの 1 件の形と範囲を埋める行
 FILL_LINES = '''    for part in ("inputs", "outputs"):
         for port in row[part].values():
@@ -973,9 +988,35 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         row.update({key: network[key] for key in
                     ("width", "depth", "weights")
                     if key in network})
+        if network.get("periodic"):
+            mark_periodic(row)
         rows[name] = row
 
     return rows
+
+
+def mark_periodic(row: dict) -> None:
+    """
+    端がつながるモデルの形に, periodic と種類を書き足す関数
+
+    Parameters
+    ----------
+    row: dict
+        モデル 1 つの config の形 (足す先)
+
+    Returns
+    ----------
+    None
+    """
+    for part in ("inputs", "outputs"):
+        for port in row[part].values():
+            if part == "inputs":
+                port["periodic"] = True
+
+            # データの形にする所の種類は, 学習のコードが形を見て埋める
+            axes = len(port.get("shape") or ())
+            if axes > 1:
+                port.setdefault("kind", PERIODIC_KINDS.get(axes, "grid"))
 
 
 def compose_reason(problem: dict) -> Optional[tuple[str, str]]:
@@ -1130,13 +1171,17 @@ def compose_script(problem: dict, literal: Callable) -> str:
             title=BY_ID[COMPOSE_KEYS["names"]]["title"]
         ))
     if own:
+        fill = FILL_LINES
+        if any("periodic" in port for row in own
+               for port in row.get("inputs", {}).values()):
+            fill = fill.replace(SHAPE_LINE, SHAPE_LINE + PERIODIC_LINES)
         parts.append(WRITER_PART.substitute(
             argument=", tensors: dict" if filled else "",
             document="\n    tensors: dict\n        分割の名前から, 名前を付けた"
                      "データ (形を埋める)" if filled else "",
-            fill="" if not filled else FILL_LINES if not graph
+            fill="" if not filled else fill if not graph
             # グラフの値は, 選んでから使う入れ物
-            else FILL_LINES.replace("[data]\n", "[data][:]\n")
+            else fill.replace("[data]\n", "[data][:]\n")
         ))
     if weights:
         parts.append(WEIGHTS_PART)

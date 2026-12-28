@@ -369,6 +369,8 @@ def check_reading(
     if not reading.faults:
         check_complex(Shapes(reading, data), traits)
     if not reading.faults:
+        check_periodic(Shapes(reading, data))
+    if not reading.faults:
         check_cycles(reading)
         check_intent(Shapes(reading, data))
 
@@ -391,6 +393,61 @@ def check_reading(
         note_moving(reading)
     name_kinds(checker)
     reading.faults.sort(key=fault_place)
+
+
+def check_periodic(shapes: Shapes) -> None:
+    """
+    端がつながるモデルの, 受け取るものと出すものが, 同じ大きさの実数の格子かを
+    確かめる関数
+
+    大きさがまだ分からないものは確かめない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ (直す所の無い行のもの)
+
+    Returns
+    ----------
+    None
+    """
+    reading = shapes.reading
+    for name, network in reading.networks.items():
+        if not network.get("periodic") or "inputs" not in network:
+            continue
+        ports = [*network["inputs"].values(), *network["outputs"].values()]
+        found = [
+            shapes.data.get(port["data"]) if "data" in port
+            else shapes.item(port) for port in ports
+        ]
+        sizes = [item for item in found
+                 if item is not None and None not in item]
+        grids = [item[1:] for item in sizes]
+        message = ""
+        if any(port.get("complex") for port in ports):
+            message = (
+                f"モデル {name} は端がつながるので、複素数は使えません。実部と"
+                "虚部を分けて、実数で渡してください。"
+            )
+        elif any(len(item) < 2 for item in sizes):
+            message = (
+                f"モデル {name} は端がつながるので、受け取るものと出すものは、"
+                "チャンネルと格子が並ぶ大きさ (1 x 64、3 x 32 x 32) にしてくだ"
+                "さい。"
+            )
+        elif any(grid != grids[0] for grid in grids):
+            message = (
+                f"モデル {name} は端がつながるので、受け取るものと出すものの格"
+                "子の大きさをそろえてください (今は "
+                + "、".join(size_text(item) for item in sizes) + ")。"
+            )
+        elif any(min(grid) < 4 for grid in grids):
+            message = (
+                f"モデル {name} は端がつながるので、格子の大きさは、どの軸も "
+                "4 以上にしてください。"
+            )
+        if message:
+            add_fault(reading, "names", name, message)
 
 
 def note_moving(reading: Reading) -> None:

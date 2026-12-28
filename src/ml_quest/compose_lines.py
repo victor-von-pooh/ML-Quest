@@ -63,7 +63,7 @@ TAKEN_NAMES = frozenset((
 
 # モデルの細かい決まりの書き方 (出すものの名前と見分ける)
 OPTION = re.compile(
-    rf"(?:(?:幅|深さ)\s*\d+|複素数|固定|重み\s+\S+|{NAME}\s*を.*追う)$"
+    rf"(?:(?:幅|深さ)\s*\d+|複素数|固定|端がつながる|重み\s+\S+|{NAME}\s*を.*追う)$"
 )
 
 # 層の数と幅の, ほかの言い方
@@ -1962,6 +1962,8 @@ def read_option(text: str, model: dict, network: dict) -> None:
         network["complex"] = True
     elif text == "固定":
         model["frozen"] = True
+    elif text == "端がつながる":
+        network["periodic"] = True
     elif re.match(r"重み\s", text):
         network["weights"] = text[2:].strip()
     elif followed and rate is not None and 0 < rate <= 1:
@@ -1969,8 +1971,8 @@ def read_option(text: str, model: dict, network: dict) -> None:
     else:
         raise LineError(
             f"「{text}」を読めません。出すものの大きさ (1、3 x 64 x 64) の後"
-            "に書けるのは、幅 128、深さ 4、複素数、固定、重み weights.pth、"
-            "online を 0.01 で追う、です。例: 「f: モデル x, t -> 1, 幅 128」。"
+            "に書けるのは、幅 128、深さ 4、複素数、固定、端がつながる、"
+            "重み weights.pth、online を 0.01 で追う、です。例: 「f: モデル x, t -> 1, 幅 128」。"
         )
 
 
