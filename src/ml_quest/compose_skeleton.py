@@ -1214,6 +1214,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
                 shape = port.get("shape") if held else shapes.item(port)
                 row[part][key] = {
                     **({} if shape is None else {"shape": shape}),
+                    # 書いた種類があれば, 下の行で上書きする
+                    **({"kind": port["axes"]} if "axes" in port else {}),
                     **{item: port[item]
                        for item in ("kind", "low", "high", "cycles", "complex")
                        if item in port},

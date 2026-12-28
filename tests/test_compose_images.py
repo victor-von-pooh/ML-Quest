@@ -214,7 +214,7 @@ def test_model_shape_waits_for_features(tmp_path: Path) -> None:
     rows = network_rows(copied, read_composed(copied))
     assert list(rows) == ["E", "Q"] and rows["E"]["gives"] == "features"
     assert rows["Q"]["inputs"] == {"image": {"data": "image"}}
-    assert rows["Q"]["outputs"] == {"out": {"formula": "h"}}
+    assert rows["Q"]["outputs"] == {"out": {"kind": "series", "formula": "h"}}
 
 
 def test_models_feeding_each_other_keep_order() -> None:

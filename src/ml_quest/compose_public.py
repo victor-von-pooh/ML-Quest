@@ -10,11 +10,17 @@ from typing import Container, Mapping, Optional, Sequence
 from ml_quest.compose_hints import LATENT_EXAMPLE, OTHER_MODELS
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import CONTENT_NAMES, size_text
-from ml_quest.compose_shapes import Shapes, followed, passed_trees
+from ml_quest.compose_shapes import (
+    SAME_SIZE, Shapes, followed, passed_trees
+)
 
 # 公開のモデルが読むものの印 (networks の reads) から, 画面での呼び方
 IMAGE, SOUND, LATENT = "image", "audio", "latent"
 READS = {IMAGE: "画像", SOUND: "音", LATENT: "潜在表現"}
+
+# 音の刻みか画像の位置ごとの特徴の, 軸の並びの印 (default_spec の種類. series
+# は 刻みか位置 x 特徴, wave は 特徴 x 刻みか位置) から, transpose した後の印
+TURNED_FEATURES = {"series": "wave", "wave": "series"}
 
 # 読むものの印から, それを読むモデルの画面での呼び方
 READERS = {IMAGE: "画像のモデル", SOUND: "音のモデル",
@@ -250,6 +256,52 @@ def is_public(reading: Reading, name: str, kind: str = "") -> bool:
     public = reads == kind if kind else reads in READS
 
     return public
+
+
+def feature_kind(shapes: Shapes, node: ast.AST) -> str:
+    """
+    公開のモデルの, 音の刻みか画像の位置ごとの特徴から計算した値の, 軸の並びを
+    返す関数
+
+    default_spec は, 2 つの軸のうち大きい方を, 刻みか位置が並ぶ軸とみなす. 特徴
+    の数の方が大きいことも多いので, 式から決めて伝える
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        値の構文木
+
+    Returns
+    ----------
+    kind: str
+        series (刻みか位置 x 特徴) か wave (特徴 x 刻みか位置). 1 件の軸が 2
+        つでないか, 並びが分からなければ空
+    """
+    sizes = shapes.tree(node)
+    rows, called = shapes.book.rows, isinstance(node, ast.Call)
+    name = node.func.id if called else getattr(node, "id", "")
+    if sizes is None or len(sizes) != 3:
+        kind = ""
+    elif called and is_public(shapes.reading, name):
+        kind = "series"
+    elif called and name == "transpose":
+        kind = TURNED_FEATURES.get(feature_kind(shapes, node.args[0]), "")
+    elif isinstance(node, ast.Name):
+        kind = feature_kind(shapes, rows[name]) if name in rows else ""
+    elif called and name not in (*SAME_SIZE, "cat") or (
+        isinstance(getattr(node, "op", None), ast.MatMult)
+    ):
+        kind = ""
+    else:
+        # 位置ごとの計算では, 並びの分かる値にそろえる. 長さ 1 の軸を残してまと
+        # めた値などは, 並びが分からなくてもよい
+        parts = node.args if called else ast.iter_child_nodes(node)
+        kinds = {feature_kind(shapes, item) for item in parts} - {""}
+        kind = kinds.pop() if len(kinds) == 1 else ""
+
+    return kind
 
 
 def public_names(reading: Reading, kind: str = "") -> list[str]:
