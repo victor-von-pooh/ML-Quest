@@ -32,8 +32,8 @@ from ml_quest.compose_public import (
     feature_kind, fitting_message, is_public, public_message, settle_ready
 )
 from ml_quest.compose_repair import (
-    label_places, like_written, repaired, short_message, spelled_pointed,
-    spelled_sides, split_rows, titled
+    label_places, like_written, moves_with, repaired, short_message,
+    spelled_pointed, spelled_sides, split_rows, titled
 )
 from ml_quest.compose_search import (
     check_searched, check_stepped, note_named_rows
@@ -192,6 +192,8 @@ class Checker:
             rf"(?<!\w){name}\s*(?:\(|(?:の\s*)?(?:最後|最終|終わり))|"
             rf"(?:最後|最終)の?\s*{name}(?!\w)", text
         )), None)
+        place = next((name for name in self.reading.places
+                      if moves_with(self, word, name)), None)
         if state is not None:
             hint = (
                 f"{state} は、繰り返しで進める値です。最後の時刻の値は {state}"
@@ -203,6 +205,13 @@ class Checker:
         elif spelled_pointed(self, text) != text:
             hint = ("番号が指すものの名前は、結果の表に並べる言葉です。式では、0"
                     " から数えた番号で書いてください。")
+        elif "という関数は使えません" in message and (
+            word in self.reading.values and place is not None
+        ):
+            hint = (
+                f"{word} は、計算して作る値です。{place} が 0 の所の値は at("
+                f"{word}, {place}=0)、掛け算は {word} * (…) と書きます。"
+            )
         elif "という関数は使えません" in message:
             # array([1, 2]) の array は, 掛ける変数ではなく, 並びを作る関数
             listed = re.search(rf"{LIST_CALL}.*", text)

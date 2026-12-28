@@ -718,8 +718,28 @@ def moves_with(checker: "Checker", name: str, place: str) -> bool:
         place を受け取るモデルか, place を使って計算した量なら True (拡散の
         x_t のように, 番号のつもりで付けた名前を微分にしない)
     """
-    if place not in checker.moving:
-        return False
+    moves = (name != place and place in checker.moving
+             and place in used_names(checker, name))
+
+    return moves
+
+
+def used_names(checker: "Checker", name: str) -> set[str]:
+    """
+    名前の値を計算するのに使う, 全ての名前を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        モデルか, 途中の量の名前
+
+    Returns
+    ----------
+    seen: set[str]
+        途中の量とモデルをたどって見つけた名前 (初めの名前を含む)
+    """
     seen: set[str] = set()
     names = [name]
     while names:
@@ -736,9 +756,8 @@ def moves_with(checker: "Checker", name: str, place: str) -> bool:
                 ))
             except FormulaError:
                 continue
-    moves = name != place and place in seen
 
-    return moves
+    return seen
 
 
 def model_inputs(checker: "Checker", name: str) -> list[str]:
@@ -794,7 +813,8 @@ def split_places(text: str, places: Iterable[str]) -> list[str]:
 
 def spelled_places(checker: "Checker", text: str) -> str:
     """
-    d(u, x)(0, t) と u(x, t=0) のように書いた, 決めた場所での値を直す関数
+    d(u, x)(0, t) と u(x, t=0) のように書いた, 決めた場所での値を直す関数.
+    途中の量 v の v(0, t) は at(v, x=0) に直す
 
     Parameters
     ----------
@@ -830,6 +850,12 @@ def spelled_places(checker: "Checker", text: str) -> str:
                 end = last
         elif name in checker.reading.models:
             right = named_call(checker, name, given)
+        elif name in checker.reading.values:
+            right = None if (
+                # v(x + 1) は, 掛け算の * を忘れた式とも読める
+                len(given) == 1
+                and not re.fullmatch(rf"(?:{NAME}\s*=)?\s*-?[\d.]+", given[0])
+            ) else pinned_value(checker, name, name, given)
         if right is not None:
             spelled = spelled[:found.start()] + right + spelled[end + 1:]
 
@@ -882,6 +908,8 @@ def value_at(
         直した式 (後の括弧の値が, モデルの受け取るものと 1 つずつ対応しなけれ
         ば None)
     """
+    if given[0] in checker.reading.values:
+        return pinned_value(checker, given[0], slope, places)
     inputs = model_inputs(checker, given[0])
     if not inputs or len(inputs) != len(places) or not all(places):
         return None
@@ -925,6 +953,63 @@ def named_call(
         return None
     values = [*plain, *(named.get(item, item) for item in rest)]
     fixed = f"{name}({', '.join(values)})"
+
+    return fixed
+
+
+def pinned_value(
+    checker: "Checker", name: str, value: str, given: list[str]
+) -> Optional[str]:
+    """
+    途中の量を v(0, t) の形で書いた所を, at で場所を決めた値に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        途中の量の名前
+    value: str
+        場所を決める値. 例: v, d(v, x)
+    given: list[str]
+        括弧の中. 例: 0, t
+
+    Returns
+    ----------
+    fixed: Optional[str]
+        直した式. 例: at(v, x=0) (どの値がどの座標のものかを決められなければ
+        None)
+    """
+    places = [place for place in checker.reading.places
+              if moves_with(checker, name, place)]
+    pairs = [re.fullmatch(rf"({NAME})\s*=(?!=)\s*(.+)", item)
+             for item in given]
+    named = {pair.group(1): pair.group(2) for pair in pairs if pair}
+    plain = [item for item, pair in zip(given, pairs) if pair is None]
+    used = used_names(checker, name)
+    orders = {tuple(model_inputs(checker, model)) for model in checker.models
+              if model in used}
+    order = next(iter(orders)) if len(orders) == 1 else ()
+    if not named and len(order) == len(given) and {*order} <= {*places}:
+        # 使っているモデルが受け取る順に並べて書いたもの
+        pinned = dict(zip(order, given))
+    else:
+        # 順が分からなくても, 残りの座標と値が 1 つずつなら決まる
+        rest = [place for place in places if place not in (*named, *plain)]
+        values = [item for item in plain if item not in places]
+        if not {*named} <= {*places} or len(rest) > 1 or (
+            len(rest) != len(values)
+        ):
+            return None
+        pinned = {**named, **dict(zip(rest, values))}
+    moved = {place: item for place, item in pinned.items() if item != place}
+
+    # 座標を入れ替えて書いた v(t, x) は, どちらのつもりか分からない
+    if any(item in places for item in moved.values()):
+        return None
+    written = ", ".join(f"{place}={moved[place]}" for place in places
+                        if place in moved)
+    fixed = f"at({value}, {written})" if moved else value
 
     return fixed
 

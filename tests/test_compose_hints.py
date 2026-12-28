@@ -267,6 +267,57 @@ def test_listing_functions_are_told(formula: str, fixed: str) -> None:
     assert not fixed or read_compose("p: 求める 2", fault.example).faults == []
 
 
+# 計算して作る値の, 座標を決めた値の書き方を試す課題. both は, 受け取る順の違
+# う 2 つのモデルを使う
+VALUES = """
+x, t: 0..1
+N: モデル x, t -> 1
+M: モデル t, x -> 1
+v = x^2 + t * N
+both = N * M
+bump = exp(-t) * sin(x)
+one = x^2
+"""
+
+
+@pytest.mark.parametrize(("formula", "fixed"), [
+    ("v(-1, t) = v(1, t)", "at(v, x=-1) = at(v, x=1)"),
+    ("v(x, 0) = x^2", "at(v, t=0) = x^2"),
+    ("v(0, 0) = 1", "at(v, x=0, t=0) = 1"),
+    ("v(x, t=0) = 1", "at(v, t=0) = 1"),
+    ("d(v, x)(0, t) = 1", "at(d(v, x), x=0) = 1"),
+    ("both(0, t) = 1", "at(both, x=0) = 1"),
+    ("bump(x, 0) = v", "at(bump, t=0) = v"),
+    ("one(0) = v", "at(one, x=0) = v")
+])
+def test_called_values_are_pinned(formula: str, fixed: str) -> None:
+    """
+    計算して作る値を, モデルのように呼んだ式には, at で座標を決めた行の例を出
+    す. 例は, そのまま書けば読める
+    """
+    terms = "a: {}\nb: mean(v) + mean(both) + mean(bump) + mean(one)"
+    sentence = first_fault(VALUES, terms.format(formula))
+    assert f"「a: {fixed}」" in sentence
+    assert first_fault(VALUES, terms.format(fixed)) is None
+
+
+@pytest.mark.parametrize("formula", [
+    # 受け取る順が決まらないか, 座標を入れ替えたか, 値が足りないか, 掛け算か分
+    # からない
+    "both(0, 1) = 1", "bump(0, 0) = 1", "v(t, x) = 1", "v(1) = 1",
+    "one(x + 1) = 1"
+])
+def test_unclear_call_has_both_ways(formula: str) -> None:
+    """
+    どちらのつもりか決められない式には, 例を出さず, 座標を決める書き方と, 掛け
+    算の書き方の両方を伝える
+    """
+    name = formula.partition("(")[0]
+    sentence = first_fault(VALUES, f"a: {formula}\nb: mean(v) + mean(both)")
+    assert f"at({name}, x=0)、掛け算は {name} * (…)" in sentence
+    assert "「a: " not in sentence.partition("」: ")[2]
+
+
 @pytest.mark.parametrize(("line", "words"), [
     ("L: モデル tokens -> 1000, 語彙 1000", "番号を受け取るモデル"),
     ("E: 学習済み resnet50", "公開されている学習済みのモデル"),
