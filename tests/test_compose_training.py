@@ -15,8 +15,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, composed, shop_problem
-from ml_quest import make_project, recipe_from, record_project
+from composed import FORMULAS, PART, composed, shop_problem
+from ml_quest import answer, make_project, recipe_from, record_project
 from ml_quest.verdict_files import read_verdict
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
@@ -294,10 +294,13 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
     rows = {item["name"]: item["rows"]
             for item in found.load_evaluations(str(run))}
     assert least <= rows["measures"][0][measure] <= most
+    written = problem["ml"]["parts"][0]["compose"]
     assert len(rows["terms"]) == len(
-        [line for line in problem["ml"]["parts"][0]["compose"]["terms"]
-         .splitlines() if line]
+        [line for line in written["terms"].splitlines() if line]
     )
+
+    # 学習の後に使う値を書いた課題では, 図か表の見本が残る
+    assert (run / "samples" / "use_1").is_dir() == bool(written.get("uses"))
     if "モデル" in FORMULAS[name][0]:
         assert list((run / "models").glob("*.yaml"))
     else:
@@ -390,6 +393,44 @@ def test_train_orders_rows_of_a_table(tmp_path: Path) -> None:
     totals = lengths[tours, np.roll(tours, -1, axis=1)].sum(axis=1)
     assert sorted(order) == list(range(8))
     assert totals[-1] == pytest.approx(totals.min())
+
+
+def test_train_shows_data_beside_the_answer(tmp_path: Path) -> None:
+    """
+    荷物の表から積む物を選ぶと, 積むかどうかの横に, その荷物の価値と重さが並ん
+    だ表が残る. 選んだ組は, 全ての組を試した最良と同じ価値になる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    goods = pd.DataFrame({"価値": [6, 10, 12, 7, 3, 9],
+                          "重さ": [1, 2, 3, 2, 1, 3]})
+    path, project = tmp_path / "goods.csv", tmp_path / "project"
+    goods.to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+    texts = ("積む: 求める 6, 0/1",
+             "価値の合計: -sum(価値[:, 0] * 積む)\n"
+             "上限: sum(重さ[:, 0] * 積む) <= 7", None,
+             "積む物 (価値, 重さ と並べる): 積む")
+    for part, text in zip(("names", "terms", "measures", "uses"), texts):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    chosen = np.array(json.loads((run / "solution.json").read_text("utf-8"))[
+        "積む"
+    ])
+    rows = np.array(list(itertools.product((0, 1), repeat=6)))
+    fits = rows[rows @ goods["重さ"].to_numpy() <= 7]
+    assert chosen @ goods["重さ"] <= 7
+    assert chosen @ goods["価値"] == (fits @ goods["価値"].to_numpy()).max()
+
+    # 表には, 書いた順に並べた値と, 積むかどうかが入る
+    shown = pd.read_csv(run / "samples" / "use_1" / "final.csv")
+    assert shown[["価値", "重さ"]].equals(goods)
+    assert shown["積む物"].tolist() == chosen.tolist()
 
 
 def test_complex_data_stops_before_training(

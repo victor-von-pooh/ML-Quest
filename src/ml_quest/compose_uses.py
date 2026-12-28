@@ -1,0 +1,461 @@
+# 役割「式で組み立てる」の, 学習の後に使う値の行. 並べて見せる値を読み, 式を確か
+# め, 書いた式から書き方の候補を作る. 計算はしないので PyTorch を読まない
+import ast
+import copy
+from typing import Mapping, Optional
+
+from ml_quest.compose_check import UNEVEN_PARTS, Checker, used_names
+from ml_quest.compose_fit import misfit
+from ml_quest.compose_language import is_ready
+from ml_quest.compose_lines import Fault, Reading
+from ml_quest.compose_names import size_text
+from ml_quest.compose_repair import (
+    like_written, repaired, short_message, titled
+)
+from ml_quest.compose_search import is_searched
+from ml_quest.compose_shapes import (
+    OUTSIDE, ROWS, Shapes, formula_texts, opened, passed_trees
+)
+from ml_quest.formula_book import STEP
+from ml_quest.formula_syntax import DRAWS, parse_formula
+
+# 雑音から作る式で使う, 作る件の数の名前 (ML-Found が見本を作るときに渡す)
+COUNT = "件数"
+
+# 値が何から決まるか. データの件, 範囲から取る座標, 乱数, どれも使わない (決ま
+# っている値と求めた値だけ)
+DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
+
+# 候補の数の上限と, 2 つの値を同じ形のまま近づける関数
+MOST_SAMPLES = 3
+NEARED = ("mse", "mae", "huber")
+
+# 数を決めて乱数を引く関数から, 引数の何番目が件の数か
+PLACED = {"normal": 0, "uniform": 0, "randint": 1}
+
+
+def check_uses(
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping]
+) -> None:
+    """
+    学習の後に使う値の式を確かめ, 直す所を足す関数
+
+    ML-Found は, 使うときと違う答えになる式 (ほかの件の値を使うものなど) を,
+    学習の前に試して止める. ここでは, 書いた行だけで分かるものを先に伝える
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (faults か unfit に足す)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    traits: Mapping[str, Mapping]
+        画像や配列の名前から, データを入れたときの形の記録
+
+    Returns
+    ----------
+    None
+    """
+    if not reading.uses:
+        return
+    checker = Checker(reading, data, traits)
+    if COUNT not in checker.names:
+        checker.names.append(COUNT)
+        checker.moving.append(COUNT)
+    for name, item in reading.uses.items():
+        fault = use_fault(checker, name, item)
+        if fault is not None:
+            reading.faults.append(fault)
+    if reading.faults:
+        return
+
+    # 大きさの食い違い. 形を変えられるデータの今の形とだけ合わない所は, 分け
+    # て伝える
+    fixed, current = (
+        Shapes(reading, sizes, OUTSIDE)
+        for sizes in (opened(data, UNEVEN_PARTS), data)
+    )
+    for name, item in reading.uses.items():
+        number, shown = reading.lines[("uses", name)]
+        for text in (item["formula"], *item.get("beside", [])):
+            tree = parse_formula(text, reading.models, mixed=True)
+            for shapes, found in (
+                (fixed, reading.faults), (current, reading.unfit)
+            ):
+                message = misfit(shapes, tree, None) or (
+                    passed_message(shapes, tree)
+                )
+                if message:
+                    found.append(Fault("uses", number, shown, message))
+                    break
+
+
+def passed_message(shapes: Shapes, tree: ast.AST) -> str:
+    """
+    モデルに渡している値の大きさが, 学習のときと違うことを伝える文を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.AST
+        使う値の構文木
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 大きさが分からなければ空)
+    """
+    for node in ast.walk(tree):
+        network = shapes.reading.networks.get(
+            node.func.id if isinstance(node, ast.Call) else None, {}
+        )
+        ports = network.get("inputs", {}).values()
+        for port, given in zip(ports, getattr(node, "args", [])):
+            written, sizes = port.get("shape"), shapes.tree(given)
+
+            # 画像や波形のモデルは, 大きさが違っても使える
+            if not (written and sizes) or len(written) > 1 or (
+                sizes[-1] in (*written, None)
+            ):
+                continue
+            message = (
+                f"モデル {node.func.id} が受け取る値は 1 件に "
+                f"{size_text(written)} 個ですが、{ast.unparse(given)} は 1 件"
+                f"に {sizes[-1]} 個です。"
+            )
+            return message
+
+    return ""
+
+
+def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
+    """
+    使う値 1 つの, 直す所を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: dict
+        使う値の式と, 並べて見せる値の式
+
+    Returns
+    ----------
+    fault: Optional[Fault]
+        直す所 (無ければ None)
+    """
+    reading, formula = checker.reading, item["formula"]
+    number, shown = reading.lines[("uses", name)]
+    message = checker.formula_message(formula)
+    if message:
+        fixed = like_written(repaired(checker, formula, mixed=True), shown)
+        return Fault(
+            "uses", number, shown, short_message(message, fixed),
+            titled(reading, "uses", name, fixed) if fixed else ""
+        )
+    for text in item.get("beside", []):
+        message = checker.formula_message(text)
+        if message:
+            return Fault("uses", number, shown,
+                         f"並べる値「{text}」の書き方が合いません。{message}")
+
+    # 式や途中の量に直す所が残る間は, 何から決まる値かを決められない
+    if reading.faults:
+        return None
+    if any(uses_text(checker, text)
+           for text in (formula, *item.get("beside", []))):
+        return Fault(
+            "uses", number, shown,
+            "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
+            "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
+            "さい。"
+        )
+    if name in checker.names and formula.strip() != name:
+        return Fault(
+            "uses", number, shown,
+            f"「{name}」は、式で使っている名前と同じです。図や表で見分けられる"
+            "ように、別の名前にしてください。",
+            f"{name}の見本: {formula}"
+        )
+    kind, places = use_kind(checker, formula)
+
+    # 試しながら探す課題では, いつも全ての件を一度に計算するので, 件をまとめた
+    # 値も, 求めた値の横に並べた件ごとのデータも残せる
+    whole = is_searched(reading) and not places
+    if kind == DATA and places:
+        message = (
+            f"データと、範囲から取る座標 ({'、'.join(places)}) の両方は使えませ"
+            "ん。どちらか一方だけの式にしてください。"
+        )
+    elif kind in (DATA, PLACES) and not whole:
+        message = gathered_message(checker, formula, kind)
+    for text in item.get("beside", []):
+        other, mixed = use_kind(checker, text)
+        paired = other == kind or {other, kind} == {DATA, DRAWN} or (
+            whole and {other, kind} == {DATA, FIXED}
+        )
+        if not message and (not paired or mixed and other == DATA):
+            message = (
+                f"並べる値「{text}」は、使う値と件や点がそろわないので、並べら"
+                "れません。同じデータか、同じ座標から決まる値を書いてください。"
+            )
+    fault = Fault("uses", number, shown, message) if message else None
+
+    return fault
+
+
+def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
+    """
+    式の値が何から決まるかと, 使っている座標を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    kind: str
+        DATA, PLACES, DRAWN, FIXED のどれか
+    places: list[str]
+        使っている, 範囲から取る座標の名前
+    """
+    reading = checker.reading
+    used = used_names(parse_formula(text, reading.models, mixed=True),
+                      Shapes(reading, checker.data).book)
+    places = [name for name in reading.places if name in used]
+    kind = (
+        DATA if used & set(checker.data) - set(reading.defined)
+        else PLACES if places else DRAWN if used & {*DRAWS, COUNT} else FIXED
+    )
+
+    return kind, places
+
+
+def uses_text(checker: Checker, text: str) -> bool:
+    """
+    文か既製のモデルを使う式かを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    used: bool
+        文の行の名前か既製のモデルを, 途中の量を通してでも使っていれば True
+    """
+    reading = checker.reading
+    names = used_names(parse_formula(text, reading.models, mixed=True),
+                       Shapes(reading, checker.data).book)
+    used = not names.isdisjoint(reading.texts) or any(
+        name in names and is_ready(reading, name) for name in reading.models
+    )
+
+    return used
+
+
+def gathered_message(checker: Checker, text: str, kind: str) -> str:
+    """
+    全ての件か点をまとめた値になっていることを伝える文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+    kind: str
+        値が何から決まるか (DATA か PLACES)
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (件ごとに並ぶか, 大きさが分からなければ空)
+    """
+    reading = checker.reading
+    sizes = Shapes(reading, checker.data, OUTSIDE).tree(
+        parse_formula(text, reading.models, mixed=True)
+    )
+    if sizes is None or ROWS in sizes or None in sizes:
+        return ""
+    unit = "件" if kind == DATA else "点"
+    whole = f" {size_text(sizes)} の値 1 つ" if sizes else " 1 つの数"
+    message = (
+        f"{unit}ごとの値にならず、全ての{unit}で{whole}になっています。1 {unit}"
+        "ごとに値が決まる式にしてください。まとめた値を見たいときは、「結果の確"
+        "認に使う値」に書いてください。"
+    )
+
+    return message
+
+
+def use_samples(reading: Reading) -> list[dict]:
+    """
+    書いた式で使っているモデルの計算から, 使う値の書き方の候補を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    samples: list[dict]
+        候補ごとの write (そのまま写せる行) と means (画面の文). 学習するモデル
+        の無い課題と, 文を書く既製のモデルでは空
+    """
+    calls = [call for name, network in reading.networks.items()
+             if "inputs" in network
+             for call in [model_use(reading, name)] if call is not None]
+
+    # ほかのモデルに渡す途中の値より, 最後に出る値を先に並べる. 雑音から作る課
+    # 題では, 作った値を見分けるモデルより, 作るモデルを先に並べる
+    # (同じ式かは文字で比べる. 組み立てた構文木は, Python のバージョンで ast.dump
+    # の中身が変わる)
+    inner = {ast.unparse(node) for call in calls for item in call.args
+             for node in ast.walk(item) if isinstance(node, ast.Call)}
+    calls.sort(key=lambda call: (ast.unparse(call) in inner) != any(
+        isinstance(node, ast.Name) and node.id == COUNT
+        for node in ast.walk(call)
+    ))
+    samples = []
+    for call in calls[:MOST_SAMPLES]:
+        beside = beside_names(reading, call)
+        note = f" ({', '.join(beside)} と並べる)" if beside else ""
+        samples.append({
+            "write": f"{call.func.id} の値{note}: {ast.unparse(call)}",
+            "means": f"学習したモデル {call.func.id} の計算です。名前は、中身の"
+                     "分かるものに替えられます。"
+        })
+
+    return samples
+
+
+def model_use(reading: Reading, name: str) -> Optional[ast.Call]:
+    """
+    書いた式から, 学習の後にモデルを使うときの呼び出しを作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    call: Optional[ast.Call]
+        呼び出し. 雑音を渡すモデルでは, 作る数を件数に替えたもの (繰り返しの中
+        だけで使うモデルなら None)
+    """
+    inside = {STEP, *reading.states}
+    for trees in zip(*passed_trees(reading, name)):
+        args = [Counted(reading).visit(copy.deepcopy(tree)) for tree in trees]
+        used = {node.id for tree in args for node in ast.walk(tree)
+                if isinstance(node, ast.Name)}
+        if not used & inside:
+            return ast.Call(func=ast.Name(id=name), args=args, keywords=[])
+
+    return None
+
+
+class Counted(ast.NodeTransformer):
+    # 決まった数の雑音を, 件数の数だけの雑音に替える部分. 例: z = normal(256, 4)
+    # の z を normal(件数, 4) にする
+    def __init__(self, reading: Reading):
+        # 読んだ行を保存
+        self.reading = reading
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        """
+        途中の量の名前が決まった数の雑音なら, 式に替える関数
+
+        Parameters
+        ----------
+        node: ast.Name
+            名前
+
+        Returns
+        ----------
+        turned: ast.AST
+            替えた式 (雑音でなければ受け取ったもの)
+        """
+        text = self.reading.values.get(node.id)
+        drawn = None if text is None else (
+            parse_formula(text, self.reading.models, True)
+        )
+        turned = self.visit_Call(drawn) if isinstance(drawn, ast.Call) and (
+            drawn.func.id in PLACED
+        ) else node
+
+        return turned
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        """
+        雑音を引く数を替える関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            関数かモデルの呼び出し
+
+        Returns
+        ----------
+        turned: ast.AST
+            替えた呼び出し
+        """
+        args = [self.visit(item) for item in node.args]
+        place = PLACED.get(node.func.id)
+        if place is not None and isinstance(args[place], ast.Constant):
+            args[place] = ast.Name(id=COUNT)
+        turned = ast.Call(func=node.func, args=args, keywords=node.keywords)
+
+        return turned
+
+
+def beside_names(reading: Reading, call: ast.Call) -> list[str]:
+    """
+    モデルの計算と並べて見せると分かりやすい, データの名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    call: ast.Call
+        モデルの呼び出し
+
+    Returns
+    ----------
+    names: list[str]
+        渡したデータと, 近づける相手のデータ (近づける相手が無ければ空.
+        ML-Found が, 渡したデータだけを並べる)
+    """
+    made = {*reading.defined, *reading.broken}
+    aims = []
+    for text in formula_texts(reading):
+        for node in ast.walk(parse_formula(text, reading.models, True)):
+            if not isinstance(node, ast.Call) or node.func.id not in NEARED:
+                continue
+            for side, other in (node.args[:2], node.args[1::-1]):
+                if isinstance(side, ast.Name) and side.id in reading.values:
+                    side = parse_formula(reading.values[side.id],
+                                         reading.models, True)
+                if ast.unparse(side) == ast.unparse(call) and isinstance(
+                    other, ast.Name
+                ) and other.id not in made:
+                    aims.append(other.id)
+    given = [item.id for item in call.args
+             if isinstance(item, ast.Name) and item.id not in made]
+    names = list(dict.fromkeys([*given, *aims])) if aims else []
+
+    return names

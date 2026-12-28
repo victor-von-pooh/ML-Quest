@@ -19,13 +19,14 @@ from ml_quest import (
     questions, recipe_from, record_project, reread_data, skeleton_type,
     stale_reading
 )
+from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_skeleton import (
     EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
     file_name
 )
 
-# 式の 3 つの問い
-KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
+# 式を書く問い
+KEYS = [f"{PART}.compose.{name}" for name in FIELDS]
 
 # データを使わない課題
 FREE = [
@@ -400,8 +401,9 @@ def test_rival_matches_ml_found() -> None:
         ("p: 求める 3\nq: 求める 3",
          "a (p だけ): sum(p * q)\nb (q だけ): -sum(p * q)"),
     ):
-        problem = answer(composed("layout"), KEYS[0], names)
-        problem = answer(answer(problem, KEYS[1], terms), KEYS[2], None)
+        problem = composed("layout")
+        for key, text in zip(KEYS, (names, terms, None, None)):
+            problem = answer(problem, key, text)
         assert project_error(problem) is None
         assert START_RIVAL in compose_readme(problem)
 

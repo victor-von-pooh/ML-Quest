@@ -13,14 +13,15 @@ from ml_quest import (
     add_part, answer, attach_data, formula_functions, new_problem, questions
 )
 from ml_quest.compose import read_compose
+from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
     MEASURE_SAMPLES, NAME_SAMPLES, SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES,
-    TERM_SAMPLES
+    SEARCH_USE_SAMPLES, TERM_SAMPLES, USE_SAMPLES
 )
 from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 
-# 式の 3 つの欄の問い
-KEYS = [f"{PART}.compose.{name}" for name in ("names", "terms", "measures")]
+# 式の 4 つの欄の問い
+KEYS = [f"{PART}.compose.{name}" for name in FIELDS]
 
 
 def items_of(problem: dict) -> dict[str, dict]:
@@ -44,17 +45,19 @@ def items_of(problem: dict) -> dict[str, dict]:
 
 def test_samples_can_be_copied() -> None:
     """
-    3 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 終わりに
+    4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 終わりに
     並ぶ, 試しながら探す課題の見本は, それだけで別の 1 つの課題として読める
     """
-    searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [])
-    samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES)
+    searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
+                SEARCH_USE_SAMPLES)
+    samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
     first = [rows[:len(rows) - len(more)]
              for rows, more in zip(samples, searched)]
     for each in (first, searched):
-        reading = read_compose(*(
-            "\n".join(row["write"] for row in rows) for rows in each
-        ))
+        reading = read_compose(**{
+            field: "\n".join(row["write"] for row in rows)
+            for field, rows in zip(FIELDS, each)
+        })
         assert [fault.sentence for fault in reading.faults] == []
         assert reading.terms and reading.unknowns
     assert [rows + list(more) for rows, more in zip(first, searched)] == (
@@ -75,7 +78,7 @@ def test_samples_can_be_copied() -> None:
 
 def test_samples_are_only_in_formula_questions() -> None:
     """
-    見本は式の 3 つの問いだけにあり, 受け取った側が変えても元の表は変わらない
+    見本は式の 4 つの問いだけにあり, 受け取った側が変えても元の表は変わらない
     """
     items = items_of(composed("heat"))
     assert [key for key, item in items.items() if "examples" in item] == KEYS

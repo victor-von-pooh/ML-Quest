@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の答えと, 問題の設定のほかの部分とのつなぎ. 入れたデ
-# ータから式で使える名前を作り, 3 つの欄の直す所と, 要約の文を返す
+# ータから式で使える名前を作り, 4 つの欄の直す所と, 要約の文を返す
 import ast
 import re
 from dataclasses import replace
@@ -17,7 +17,7 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, TARGET_NAME, column_names, content_names
 )
 from ml_quest.compose_search import is_searched, skipped_message
-from ml_quest.compose_shapes import OUTSIDE, Shapes, formula_texts
+from ml_quest.compose_shapes import OUTSIDE, Shapes, formula_texts, use_texts
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import (
     FormulaError, formula_names, parse_formula, relation_of
@@ -166,7 +166,7 @@ def data_shapes(problem: dict) -> dict[str, Optional[list]]:
 
 def read_composed(problem: dict) -> Reading:
     """
-    3 つの欄の答えを読み, 直す所を確かめる関数
+    4 つの欄の答えを読み, 直す所を確かめる関数
 
     Parameters
     ----------
@@ -178,10 +178,12 @@ def read_composed(problem: dict) -> Reading:
     reading: Reading
         読んだ行
     """
-    texts = [active_value(problem, key) for key in COMPOSE_KEYS.values()]
+    texts = {name: active_value(problem, key)
+             for name, key in COMPOSE_KEYS.items()}
     reading = read_compose(
-        *(text if isinstance(text, str) else None for text in texts),
-        data_shapes(problem), data_traits(problem)
+        data=data_shapes(problem), traits=data_traits(problem),
+        **{name: text if isinstance(text, str) else None
+           for name, text in texts.items()}
     )
 
     return reading
@@ -189,7 +191,7 @@ def read_composed(problem: dict) -> Reading:
 
 def compose_faults(problem: dict) -> list[tuple[str, str]]:
     """
-    3 つの欄の直す所を, 画面の文で返す関数
+    4 つの欄の直す所を, 画面の文で返す関数
 
     Parameters
     ----------
@@ -216,7 +218,7 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
 
 def compose_notes(problem: dict) -> list[tuple[str, str]]:
     """
-    3 つの欄の, 書いたとおりでよいかの確認を求める所と, 入れたデータの今の形と
+    4 つの欄の, 書いたとおりでよいかの確認を求める所と, 入れたデータの今の形と
     合わない所を返す関数
 
     Parameters
@@ -456,7 +458,7 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
              for key in ("source", "like")}
     found |= {column for item in reading.sequences.values()
               for column in item.values()}
-    for text in formula_texts(reading):
+    for text in [*formula_texts(reading), *use_texts(reading)]:
         try:
             tree = parse_formula(text, reading.models, mixed=True)
         except FormulaError:
@@ -570,14 +572,13 @@ def compose_texts(problem: dict) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        要約の文 (小さくするもの, 守る条件, 結果の確認に使う値, 学習のコ
-        ード.
-        答えていないものは無し)
+        要約の文 (小さくするもの, 守る条件, 結果の確認に使う値, 学習の後に使
+        う値, 学習のコード. 答えていないものは無し)
     """
     reading = read_composed(problem)
     parts: dict[str, list[str]] = {
         "小さくするもの": [], "守る条件": [],
-        "結果の確認に使う値": []
+        "結果の確認に使う値": [], "学習の後に使う値": []
     }
     for name, item in reading.terms.items():
         try:
@@ -590,10 +591,10 @@ def compose_texts(problem: dict) -> list[str]:
         parts["守る条件" if relation else "小さくするもの"].append(
             f"「{reading.lines['terms', name][1]}」"
         )
-    parts["結果の確認に使う値"] = [
-        f"「{reading.lines['measures', name][1]}」"
-        for name in reading.measures
-    ]
+    for title, place in (("結果の確認に使う値", "measures"),
+                         ("学習の後に使う値", "uses")):
+        parts[title] = [f"「{reading.lines[place, name][1]}」"
+                        for name in getattr(reading, place)]
     texts = [f"{title}: {''.join(rows)}" for title, rows in parts.items()
              if rows]
     texts.append("学習のコード: 書いた式から書き出す")

@@ -8,6 +8,7 @@ from ml_quest.compose_role import (
     data_columns, data_shapes, data_traits, paired_names, read_composed
 )
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
+from ml_quest.compose_uses import use_samples
 from ml_quest.formula_syntax import FUNCTIONS
 from ml_quest.problem import content_kind_of
 
@@ -25,7 +26,8 @@ ALONG = (*SAME_SIZE, "diff", "roll")
 
 def known_names(problem: dict) -> list[dict]:
     """
-    小さくするもの, 守る条件, 確認に使う値の式に書ける名前を返す関数
+    小さくするもの, 守る条件, 確認に使う値, 学習の後に使う値の式に書ける名前を
+    返す関数
 
     Parameters
     ----------
@@ -70,6 +72,28 @@ def known_names(problem: dict) -> list[dict]:
         known.append({"name": name, "text": text})
 
     return known
+
+
+def own_samples(problem: dict) -> list[dict]:
+    """
+    書いた式で使っているモデルから, 学習の後に使う値の書き方の候補を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    samples: list[dict]
+        候補ごとの write (そのまま写せる行) と means (画面の文). ほかの欄に直す
+        所が残る間は空
+    """
+    reading = read_composed(problem)
+    broken = any(fault.field != "uses" for fault in reading.faults)
+    samples = [] if broken else use_samples(reading)
+
+    return samples
 
 
 def formula_functions() -> list[dict]:

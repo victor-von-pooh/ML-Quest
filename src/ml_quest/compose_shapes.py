@@ -1536,6 +1536,28 @@ def formula_texts(reading: Reading) -> list[str]:
     return texts
 
 
+def use_texts(reading: Reading) -> list[str]:
+    """
+    学習の後に使う値と, 並べて見せる値の式を, 1 つに並べる関数
+
+    学習の間は計算しないので, モデルの大きさを決めるときには使わない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    texts: list[str]
+        式
+    """
+    texts = [text for item in reading.uses.values()
+             for text in (item["formula"], *item.get("beside", []))]
+
+    return texts
+
+
 def calls_of(reading: Reading, name: str) -> list[ast.Call]:
     """
     モデルを関数の形で呼んでいる所を, 全ての式から集める関数

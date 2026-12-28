@@ -1,0 +1,276 @@
+"""
+役割「式で組み立てる」の, 学習の後に使う値の行の読み取り, 直す所, 書き方の候補,
+書き出すファイルを確認するテスト
+"""
+
+from pathlib import Path
+from typing import Optional
+
+import pytest
+import yaml
+
+from composed import PART, composed
+from ml_quest import answer, make_project, questions
+from ml_quest.compose import compose_config, read_compose
+from ml_quest.compose_lines import Reading
+from ml_quest.compose_samples import USE_SAMPLES
+from ml_quest.compose_uses import use_samples
+
+USES = f"{PART}.compose.uses"
+
+# 受けた波形を送った波形に戻す課題, 場所と時刻から温度を出す課題, 雑音から波形
+# を作る課題, 画像を縮めて戻す課題, 8 つの点を並べる課題, 荷物の表から積む物を選
+# ぶ課題の, 式で使うもの, 小さくするもの, データの形
+TASKS = {
+    "wave": ("G: モデル 波形 1 x 64 -> 波形 1 x 64\n戻し = G(受け)",
+             "誤差: mse(戻し, 送り)", {"受け": [1, 64], "送り": [1, 64]}),
+    "heat": ("x, t: 0..1\nu: モデル x, t -> 1",
+             "熱: d(u, t) = d(u, x, x)\n始め: u(x, 0) = sin(pi * x)", None),
+    "make": ("z = normal(256, 4)\nG: モデル z -> 64\nC: モデル 64 -> 1",
+             "作る (G だけ): mean(softplus(-C(G(z))))\n"
+             "識別 (C だけ): mean(softplus(-C(波))) + mean(softplus(C(G(z))))",
+             {"波": [64]}),
+    "squeeze": ("E: モデル 画像 1 x 16 x 16 -> 8\n"
+                "G: モデル 8 -> 画像 1 x 16 x 16",
+                "誤差: mse(G(E(image)), image)", {"image": [1, 16, 16]}),
+    "place": ("p: 求める 8 x 2, -3..3", "広がり: sum(p^2)", None),
+    "goods": ("積む: 求める 4, 0/1",
+              "価値の合計: -sum(価値[:, 0] * 積む)\n"
+              "上限: sum(重さ[:, 0] * 積む) <= 6", {"価値": [1], "重さ": [1]})
+}
+
+
+def read(name: str, uses: Optional[str] = None) -> Reading:
+    """
+    課題の行と, 学習の後に使う値の行を読む関数
+
+    Parameters
+    ----------
+    name: str
+        課題の名前 (TASKS の鍵)
+    uses: Optional[str] = None
+        学習の後に使う値の行
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    names, terms, data = TASKS[name]
+    reading = read_compose(names, terms, data=data, uses=uses)
+
+    return reading
+
+
+@pytest.mark.parametrize(("name", "line", "title", "found"), [
+    ("wave", "戻した信号: G(受け)", "戻した信号", {"formula": "G(受け)"}),
+    ("wave", "戻した信号 (受け、送り と並べる): G(受け)", "戻した信号",
+     {"formula": "G(受け)", "beside": ["受け", "送り"]}),
+    ("wave", "差 (受けと送りを並べて見る): 戻し - 送り", "差",
+     {"formula": "戻し - 送り", "beside": ["受け", "送り"]}),
+    ("wave", "信号 (並べる: 受け, 2 * 送り): 戻し", "信号",
+     {"formula": "戻し", "beside": ["受け", "2 * 送り"]}),
+    # 名前を書かなければ, 式を名前にする. 途中の量をそのまま使うときは, 同じ名
+    # 前でよい
+    ("wave", "G(受け)", "G(受け)", {"formula": "G(受け)"}),
+    ("wave", "戻し: 戻し", "戻し", {"formula": "戻し"}),
+    # 波形のモデルは, 学習のときと違う長さでも使える
+    ("wave", "始めの半分: G(受け[:, :, 0:32])", "始めの半分",
+     {"formula": "G(受け[:, :, 0:32])"}),
+    ("wave", "比 (dB): 20 * log(abs(戻し))", "比 (dB)",
+     {"formula": "20 * log(abs(戻し))"}),
+    ("heat", "傾き: d(u, x)", "傾き", {"formula": "d(u, x)"}),
+    ("heat", "真ん中: at(u, x=0.5)", "真ん中", {"formula": "at(u, x=0.5)"}),
+    ("make", "波形 (波 と並べる): G(normal(件数, 4))", "波形",
+     {"formula": "G(normal(件数, 4))", "beside": ["波"]}),
+    ("place", "距離: norm(p, dim=1)", "距離", {"formula": "norm(p, dim=1)"}),
+    # 試しながら探す課題は, 全ての件を一度に使うので, 求めた値の横にデータを並
+    # べることも, 合計を残すこともできる
+    ("goods", "積む物 (価値, 重さ と並べる): 積む", "積む物",
+     {"formula": "積む", "beside": ["価値", "重さ"]}),
+    ("goods", "重さの合計: sum(重さ[:, 0] * 積む)", "重さの合計",
+     {"formula": "sum(重さ[:, 0] * 積む)"})
+])
+def test_use_is_read(name: str, line: str, title: str, found: dict) -> None:
+    """
+    使う値と並べる値を, ML-Found の uses の形に読む
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    line: str
+        使う値の行
+    title: str
+        使う値の名前
+    found: dict
+        ML-Found の uses の 1 つ
+
+    Returns
+    ----------
+    None
+    """
+    reading = read(name, line)
+    assert [fault.sentence for fault in reading.faults] == []
+    assert reading.unfit == []
+    assert compose_config(reading)["uses"] == {title: found}
+
+
+@pytest.mark.parametrize(("name", "line", "told"), [
+    ("wave", "信号: G(受ケ)", "受ケ という名前がありません。"),
+    ("wave", "信号 (送リ と並べる): G(受け)",
+     "並べる値「送リ」の書き方が合いません。送リ という名前がありません。"),
+    ("wave", "信号 (並べる): G(受け)", "「並べる」を読めません。"),
+    ("wave", "戻し: G(受け)", "「戻しの見本: G(受け)」のように書きます。"),
+    ("wave", "信号: G(受け)\n信号: G(送り)",
+     "「信号 2: G(送り)」のように書きます。"),
+    # 1 件ごとに決まらない値と, 件のそろわない値
+    ("wave", "平均: mean(G(受け))",
+     "全ての件で 1 つの数になっています。1 件ごとに値が決まる式に"),
+    ("wave", "平均の波: mean(戻し, dim=0)", "全ての件で 1 x 64 の値 1 つに"),
+    ("heat", "平均: mean(u)", "全ての点で 1 つの数になっています。"),
+    ("heat", "温度 (pi と並べる): u",
+     "並べる値「pi」は、使う値と件や点がそろわないので、並べられません。"),
+    ("make", "波形: G(normal(件数, 5))",
+     "モデル G が受け取る値は 1 件に 4 個ですが、normal(件数, 5) は 1 件に 5 "
+     "個です。"),
+    ("make", "波形: G(波)", "1 件に 4 個ですが、波 は 1 件に 64 個です。")
+])
+def test_wrong_use_is_told(name: str, line: str, told: str) -> None:
+    """
+    使えない式は, 書き出す前に, 学習の後に使う値の行の直す所として伝える
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    line: str
+        使う値の行
+    told: str
+        文の一部
+
+    Returns
+    ----------
+    None
+    """
+    fault, = read(name, line).faults
+    assert (fault.field, fault.line) == ("uses", len(line.splitlines()))
+    assert told in fault.sentence
+
+
+def test_count_is_only_for_uses() -> None:
+    """
+    件数という名前は, 学習の式では使えない. データと座標の両方は使えない
+    """
+    names, _, data = TASKS["make"]
+    reading = read_compose(names, "誤差: mse(G(normal(件数, 4)), 波)",
+                           data=data)
+    assert "件数 という名前がありません" in reading.faults[0].sentence
+
+    reading = read_compose("x: 0..1\nu: モデル 2 -> 1",
+                           "誤差: mse(u(cat(x, x, dim=1)), 0 * x)",
+                           data={"y": [1]}, uses="両方: y * x")
+    assert "データと、範囲から取る座標 (x) の両方は使えません" in (
+        reading.faults[0].sentence
+    )
+
+
+@pytest.mark.parametrize(("name", "lines"), [
+    ("wave", ["G の値 (受け, 送り と並べる): G(受け)"]),
+    ("heat", ["u の値: u(x, t)"]),
+    # 作るモデルを, 見分けるモデルより先に出す
+    ("make", ["G の値: G(normal(件数, 4))",
+              "C の値: C(G(normal(件数, 4)))"]),
+    # 最後に出る値を, 途中の値より先に出す
+    ("squeeze", ["G の値 (image と並べる): G(E(image))", "E の値: E(image)"]),
+    ("place", [])
+])
+def test_uses_are_suggested(name: str, lines: list[str]) -> None:
+    """
+    書いた式で使っているモデルから, そのまま写せる行を候補にする
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    lines: list[str]
+        候補の行
+
+    Returns
+    ----------
+    None
+    """
+    assert [row["write"] for row in use_samples(read(name))] == lines
+    copied = read(name, "\n".join(lines))
+    assert [fault.sentence for fault in copied.faults] == []
+
+
+def test_model_inside_loop_is_not_suggested() -> None:
+    """
+    繰り返しの中だけで使うモデルは, 1 回分の値を渡せないので候補にしない
+    """
+    reading = read_compose(
+        "F: モデル 2 -> 1\npos: 50 回, 始め normal(64, 2), 次 pos + F(pos)",
+        "着く: mean(pos[-1]^2)"
+    )
+    assert reading.faults == [] and use_samples(reading) == []
+
+
+def test_question_shows_own_uses_first() -> None:
+    """
+    問いの見本の先頭に, 書いた式から作った候補を並べる. ほかの欄に直す所が残る
+    間は, 決まった見本だけにする
+    """
+    problem = answer(composed("heat"), USES, "平均: mean(u)")
+    items = {item["id"]: item for item in questions(problem)}
+    assert [row["write"] for row in items[USES]["examples"]] == [
+        "u の値: u(x, t)", *(row["write"] for row in USE_SAMPLES)
+    ]
+    assert not items[USES]["required"] and items[USES]["ask"]
+
+    broken = answer(problem, f"{PART}.compose.terms", "方程式: d(w, t) = 0")
+    items = {item["id"]: item for item in questions(broken)}
+    assert items[USES]["examples"] == USE_SAMPLES
+
+
+def test_uses_are_written_only_when_answered(tmp_path: Path) -> None:
+    """
+    書いた式は config と README に出る. 書かなければ, uses の項目ごと書かない
+    (uses を知らない ML-Found でも学習できるように)
+    """
+    for name, count in (("heat", 1), ("spring", 0)):
+        problem = composed(name)
+        make_project(problem, tmp_path / name)
+        config = yaml.safe_load((
+            tmp_path / name / "configs/default/train.yaml"
+        ).read_text(encoding="utf-8"))
+        text = (tmp_path / name / "README.md").read_text(encoding="utf-8")
+        assert len(config["compose"].get("uses", {})) == count
+        assert text.count("学習の後に使う値 (`温度`)") == count
+        assert text.count("学習の後に使う値:\n\n```text") == count
+
+
+@pytest.mark.parametrize("line", [
+    "答え: policy(qa, qa_mask)", "読んだ文: qa", "答え: 出力"
+])
+def test_written_texts_are_not_uses(line: str) -> None:
+    """
+    既製のモデルが書く文は, 書かなくても表に残る. 使う値の欄に書いたら, それを
+    伝え, 候補にも出さない
+
+    Parameters
+    ----------
+    line: str
+        使う値の行
+
+    Returns
+    ----------
+    None
+    """
+    names = ("qa: 文 問い に続けて 答え\npolicy: 既製のモデル Qwen/Small, LoRA 8\n"
+             "出力 = policy(qa, qa_mask)")
+    reading = read_compose(names, "誤差: ce(出力, qa_labels)",
+                           data={"問い": [1], "答え": [1]}, uses=line)
+    fault, = reading.faults
+    assert fault.field == "uses" and "書かなくても表になります。" in fault.message
+    assert use_samples(reading) == []

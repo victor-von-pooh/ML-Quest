@@ -1,7 +1,7 @@
 from typing import Any
 
 from ml_quest.compose_samples import (
-    MEASURE_SAMPLES, NAME_SAMPLES, TERM_SAMPLES
+    MEASURE_SAMPLES, NAME_SAMPLES, TERM_SAMPLES, USE_SAMPLES
 )
 from ml_quest.form import (
     ARRIVALS, BUILDS, CHECKS, CLUES, COMPOSE, FREE_ROLES, GIVES, HELD, KEEPS,
@@ -2252,6 +2252,19 @@ QUESTIONS: list[dict[str, Any]] = [
              "い、最良 1.5): sum(r)」のように添えます。この欄に書かなければ、小"
              "さくするものの値だけで結果を見ます。結果が良すぎるときは、守る条"
              "件の書き忘れを疑ってください。"},
+    {"id": f"{PART}.compose.uses", "section": 8, "kind": "text",
+     "required": False, "when": COMPOSED, "examples": USE_SAMPLES,
+     "title": "学習の後に使う値は何ですか",
+     "help": "学習が終わった後に、実際に受け取って使う値です。1 行に 1 つ、「戻"
+             "した信号: G(受け)」のように、名前と式を書きます。学習の後に、テス"
+             "ト用のデータで計算した画像、波形、数値の表が、実験の「見本」に出"
+             "ます。受けた信号や正解と並べて見比べるなら、「戻した信号 (受け, "
+             "送り と並べる): G(受け)」のように添えます。雑音から作る課題では「"
+             "作った波形: G(normal(件数, 4))」のように、作る数を件数と書きます"
+             "。書けるのは、1 件ごとに決まる値です。全ての件の平均のような値は"
+             "、上の「結果の確認に使う値」に書きます。求める値は、ここに書かな"
+             "くても表になります。この欄に何を書いても、学習の結果は変わりませ"
+             "ん。"},
     {"id": f"{PART}.evaluation.metric", "section": 8, "kind": "choice",
      "required": True, "when": TRAINED, "choices": METRICS,
      "title": "最も良いモデルを何で選びますか",
@@ -2381,7 +2394,7 @@ ASKED = {
     f"{PART}.materials", f"{PART}.shapes", f"{PART}.clues",
     f"{PART}.movable", f"{PART}.builds", f"{PART}.checks", f"{PART}.truth",
     f"{PART}.held", f"{PART}.safety", f"{PART}.collect", "ml.upkeep",
-    f"{PART}.compose.measures",
+    f"{PART}.compose.measures", f"{PART}.compose.uses",
 }
 
 # 部品の問い (複数選べて, 自分の言葉でも書ける問い)

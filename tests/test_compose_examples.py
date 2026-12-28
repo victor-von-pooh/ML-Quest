@@ -12,7 +12,7 @@ import pytest
 from composed import FORMULAS
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_hints import lost_words
-from ml_quest.compose_lines import Fault
+from ml_quest.compose_lines import FIELDS, Fault, Reading
 
 # データの名前を使う課題の, 名前から 1 件の形
 SHAPES: dict[str, dict[str, Optional[list]]] = {
@@ -67,6 +67,28 @@ def broken_rows(row: str) -> Iterator[str]:
             yield f"{head}{changed}{tail}"
 
 
+def read_texts(name: str, texts: list[list[str]]) -> Reading:
+    """
+    課題の欄の行を読む関数
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    texts: list[list[str]]
+        欄ごとの行 (「学習の後に使う値」が無い課題では 3 つ)
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    answers = dict(zip(FIELDS, ("\n".join(rows) for rows in texts)))
+    reading = read_compose(**answers, data=SHAPES.get(name))
+
+    return reading
+
+
 def reread(
     name: str, texts: list[list[str]], fault: Fault
 ) -> list[Fault]:
@@ -78,7 +100,7 @@ def reread(
     name: str
         課題の名前
     texts: list[list[str]]
-        3 つの欄の行
+        欄ごとの行
     fault: Fault
         例のある直す所
 
@@ -87,16 +109,15 @@ def reread(
     faults: list[Fault]
         写した行に残る直す所
     """
-    place = ("names", "terms", "measures").index(fault.field)
+    place = FIELDS.index(fault.field)
     fixed = [list(rows) for rows in texts]
     fixed[place][fault.line - 1:fault.line] = (
         re.findall("「(.+?)」", fault.example)
         if fault.example.startswith("「") else [fault.example]
     )
     faults = [
-        item for item in read_compose(
-            *("\n".join(rows) for rows in fixed), SHAPES.get(name)
-        ).faults if (item.field, item.line) == (fault.field, fault.line)
+        item for item in read_texts(name, fixed).faults
+        if (item.field, item.line) == (fault.field, fault.line)
     ]
 
     return faults
@@ -114,17 +135,14 @@ def test_example_keeps_everything_written(name: str) -> None:
     """
     texts = [text.strip().split("\n")
              for text in {**FORMULAS, "others": OTHERS}[name]]
-    assert read_compose(*("\n".join(rows) for rows in texts),
-                        SHAPES.get(name)).faults == []
+    assert read_texts(name, texts).faults == []
     count = 0
-    for place, row in ((place, row) for place in range(3)
+    for place, row in ((place, row) for place in range(len(texts))
                        for row in range(len(texts[place]))):
         for broken in dict.fromkeys(broken_rows(texts[place][row])):
             tried = [list(rows) for rows in texts]
             tried[place][row] = broken
-            for fault in read_compose(
-                *("\n".join(rows) for rows in tried), SHAPES.get(name)
-            ).faults:
+            for fault in read_texts(name, tried).faults:
                 if not fault.example:
                     continue
                 count += 1

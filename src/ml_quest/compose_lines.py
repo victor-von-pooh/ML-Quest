@@ -22,7 +22,7 @@ from ml_quest.formula_syntax import (
 )
 
 # 答えの欄の名前 (問いの識別子の終わり)
-FIELDS = ("names", "terms", "measures")
+FIELDS = ("names", "terms", "measures", "uses")
 
 # 正の整数を並べた形 (3 x 64 x 64) の書き方
 SHAPE = r"\d+(?:\s*[x×*]\s*\d+)*"
@@ -183,6 +183,12 @@ NEAR = re.compile(
     r"(?:ほど|方|ほう)"
 )
 
+# 使う値の名前の括弧に書く, 「と並べる」か「並べる:」の部分
+BESIDE = re.compile(
+    r"\s*(?:を?(?:横|隣)に|を?一緒に|と|も|を)?\s*並べ"
+    r"(?:て(?:見る|比べる|出す|見せる)?|る)?(?:もの|値)?\s*[:は]?\s*"
+)
+
 # 値の向きを書いたつもりの語. どちらの向きとも読めないまま捨てると, 良し悪しを
 # 比べないことに気付けない. 速さと時間の両方に使う「速いほど」も, 向きは決めない
 MAYBE_WAY = re.compile(
@@ -324,6 +330,7 @@ class Reading:
     loops: dict[str, dict] = field(default_factory=dict)
     terms: dict[str, dict] = field(default_factory=dict)
     measures: dict[str, dict] = field(default_factory=dict)
+    uses: dict[str, dict] = field(default_factory=dict)
 
     # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり (既製のモデ
     # ルは pretrained に名前, 調整の前のモデルは of に相手だけ)
@@ -2039,14 +2046,15 @@ def read_formulas(
     text: Optional[str], place: str, reading: Reading
 ) -> None:
     """
-    「小さくするものと、守る条件」か「結果の確認に使う値」の行を読む関数
+    「小さくするものと、守る条件」か「結果の確認に使う値」か「学習の後に使う
+    値」の行を読む関数
 
     Parameters
     ----------
     text: Optional[str]
         答えの文
     place: str
-        欄の名前 (terms か measures)
+        欄の名前 (terms か measures か uses)
     reading: Reading
         読んだものを足す先
 
@@ -2054,7 +2062,7 @@ def read_formulas(
     ----------
     None
     """
-    found = reading.terms if place == "terms" else reading.measures
+    found = getattr(reading, place)
     for number, shown, plain in numbered_lines(text):
         try:
             check_grouped(shown, listed=False)
@@ -2084,7 +2092,7 @@ def titled_formula(
     number: int
         行の番号
     place: str
-        欄の名前 (terms か measures)
+        欄の名前 (terms か measures か uses)
     reading: Reading
         この行より前までに読んだもの
 
@@ -2093,7 +2101,7 @@ def titled_formula(
     name: str
         括弧の中の決まりを除いた名前
     item: dict
-        ML-Found の terms か measures の 1 つ
+        ML-Found の terms か measures か uses の 1 つ
 
     Raises
     ----------
@@ -2104,6 +2112,9 @@ def titled_formula(
     if not formula:
         raise LineError("「:」の後に式がありません。")
     check_power(formula)
+    if place == "uses":
+        name, item = use_of(title, formula, reading)
+        return name, item
     read = term_of if place == "terms" else measure_of
     name, item = read(title, formula, reading)
     for other in ("terms", "measures"):
@@ -2549,6 +2560,63 @@ def measure_of(
             f"最良の時点を「{name}」で選ぶには、値が小さいほど良いか、大きいほ"
             "ど良いかも書いてください。例: 「半径 (大きいほど良い、最良の時点を"
             "選ぶ): min(r)」。"
+        )
+
+    return name, item
+
+
+def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
+    """
+    学習の後に使う値の 1 行を読む関数
+
+    Parameters
+    ----------
+    title: str
+        名前. 例: 戻した信号 (受け, 送り と並べる)
+    formula: str
+        式
+    reading: Reading
+        この行より前までに読んだもの
+
+    Returns
+    ----------
+    name: str
+        並べる値を除いた名前 (書いていなければ式)
+    item: dict
+        ML-Found の uses の 1 つ (formula, beside)
+
+    Raises
+    ----------
+    LineError
+        並べる値を読めない場合と, 同じ名前を 2 回使った場合
+    """
+    if re.fullmatch(r"\d+ 行目の式", title):
+        title = formula
+    name, note = split_note(title)
+    item: dict = {"formula": formula}
+    if "並べ" in note:
+        rest = BESIDE.sub("", note, 1).strip(" ,")
+        beside = split_outside(rest, ",")
+
+        # 「受けと送り」は, 1 つの名前としても読めてしまう
+        parts = re.split(r"\s*と\s*", rest)
+        if len(beside) == 1 and rest not in reading.heads and (
+            reading.heads.issuperset(parts) or not is_formula(rest)
+        ):
+            beside = parts
+        if not all(piece and is_formula(piece) for piece in beside):
+            raise LineError(
+                f"「{note}」を読めません。並べて見せる値は、名前か式を「,」で区"
+                "切って、「(受け, 送り と並べる)」のように書いてください。"
+            )
+        item["beside"] = beside
+    else:
+        name = title
+    if name in reading.uses:
+        raise LineError(
+            f"「{name}」という名前を 2 回使っています。図や表で見分けられるよ"
+            "うに、別の名前にしてください。",
+            f"{title.replace(name, f'{name} 2', 1)}: {formula}"
         )
 
     return name, item
