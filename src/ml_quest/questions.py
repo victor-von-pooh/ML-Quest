@@ -1983,7 +1983,11 @@ QUESTIONS: list[dict[str, Any]] = [
              "、式では E(audio) (1 本ごとに、短い時間の刻みごとの特徴を並べたも"
              "の) を使います。どちらも「, 全体」を付けると、1 件に 1 本の特徴に"
              "なります。画像と音のモデルの重みは、学習では変えません。変えるな"
-             "ら「, LoRA 8」を付けます。"},
+             "ら「, LoRA 8」を付けます。画像の生成を潜在表現の中で学ぶ課題なら"
+             "、公開の VAE を「Enc: 既製のモデル madebyollin/taesd, encoder」と"
+             "「Dec: 既製のモデル madebyollin/taesd, decoder」の 2 行に書き、式"
+             "では Enc(image) (画像の潜在表現) と Dec(z) (潜在表現から戻した画"
+             "像) を使います。"},
     {"id": f"{PART}.compose.terms", "section": 5, "kind": "text",
      "required": True, "when": COMPOSED, "examples": TERM_SAMPLES,
      "title": "小さくするものと、守る条件は何ですか",

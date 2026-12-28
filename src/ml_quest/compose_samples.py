@@ -3,8 +3,9 @@
 # 件, 確認に使う値, 学習の後に使う値の見本は, 「式で使うもの」の見本の名前だけ
 # を使う. 順番, 選択, 0 か 1 か, 整数はモデルと一緒に求められないので, SEARCH_
 # の見本に分けて後に並べ, この見本だけで別の 1 つの課題として読めるようにする.
-# SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本で, 同じ
-# ように, これだけで 1 つの課題として読める
+# SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本,
+# LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本. 同じように, それ
+# ぞれだけで 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -71,6 +72,36 @@ SCAN_USE_SAMPLES = [
      "means": "立体。3 つの座標を <= で比べると、条件を満たす側が詰まった形が、"
               "図と STL のファイルになります。表面だけなら = と書きます。"}
 ]
+LATENT_NAME_SAMPLES = [
+    {"write": "Enc: 既製のモデル madebyollin/taesd, encoder",
+     "means": "公開の VAE の、画像を潜在表現に移す側。縦横が 8 分の 1 の小さな"
+              "表現になるので、画像の生成を手元の PC で学べます。重みは変えませ"
+              "ん。"},
+    {"write": "Dec: 既製のモデル madebyollin/taesd, decoder",
+     "means": "同じ VAE の、潜在表現を画像に戻す側。"},
+    {"write": "z = Enc(image)",
+     "means": "入れた画像の潜在表現。image は、入れたデータの画像です。"},
+    {"write": "e = noise(z)", "means": "z と同じ形の乱数。"},
+    {"write": "t = uniform_noise(z[:, :1, 0, 0])",
+     "means": "1 枚ごとの時刻。0 が画像、1 が乱数です。"},
+    {"write": "w = reshape(t, -1, 1, 1, 1)",
+     "means": "潜在表現に掛けられる形に直した時刻。"},
+    {"write": "x = (1 - w) * z + w * e",
+     "means": "時刻 t での、画像と乱数の間の潜在表現。"},
+    {"write": "V: モデル x, t -> z と同じ",
+     "means": "学習するモデル。x が進む速度を、潜在表現と同じ形で出します。"},
+    {"write": "r: 40 回, 始め noise(z), 次 r - V(r, 1 - step / 40) / 40",
+     "means": "学んだ速度で、乱数から画像の潜在表現まで、40 回に分けて進めた"
+              "値。"}
+]
+LATENT_TERM_SAMPLES = [
+    {"write": "速度: mean((V(x, t) - (e - z))^2)",
+     "means": "潜在表現の中で画像の生成を学ぶ式 (flow matching)。"}
+]
+LATENT_USE_SAMPLES = [
+    {"write": "作った画像: Dec(r[-1])",
+     "means": "学んだモデルが作った画像。画像のファイルになります。"}
+]
 NAME_SAMPLES = [
     {"write": "x, t: 0..1",
      "means": "座標。0 から 1 の範囲から点を取って、式を確かめます。"},
@@ -101,7 +132,8 @@ NAME_SAMPLES = [
     {"write": "exact = exp(-D * pi^2 * t) * sin(pi * x)",
      "means": "分かっている正しい答え。pi は円周率です。"},
     *SEARCH_NAME_SAMPLES,
-    *SCAN_NAME_SAMPLES
+    *SCAN_NAME_SAMPLES,
+    *LATENT_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -123,7 +155,8 @@ TERM_SAMPLES = [
     {"write": "着く: v[-1] = 1",
      "means": "最後の値。v[-1] は、50 回進めた後の v です。"},
     *SEARCH_TERM_SAMPLES,
-    *SCAN_TERM_SAMPLES
+    *SCAN_TERM_SAMPLES,
+    *LATENT_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -145,5 +178,6 @@ USE_SAMPLES = [
      "means": "求めた値を使った計算。求めた値そのものは、書かなくても表になり"
               "ます。"},
     *SEARCH_USE_SAMPLES,
-    *SCAN_USE_SAMPLES
+    *SCAN_USE_SAMPLES,
+    *LATENT_USE_SAMPLES
 ]

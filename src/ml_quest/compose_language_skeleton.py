@@ -1084,8 +1084,8 @@ def ready_spec(row: Any, root: Path) -> dict:
     ----------
     row: Any
         config の networks の行 (pretrained に, Hugging Face の名前か重みのフォ
-        ルダ. 画像と音のモデルでは, reads に読むもの (image か audio), gives に
-        出すもの, 画像なら side に高さと幅)
+        ルダ. 言語モデル以外では, reads に読むもの (image, audio, latent),
+        gives に出すもの, 画像の特徴を取り出すなら side に高さと幅)
     root: Path
         フォルダの場所の元にするディレクトリ (学習のプロジェクト)
 
@@ -1097,6 +1097,23 @@ def ready_spec(row: Any, root: Path) -> dict:
     place = str(row["pretrained"])
     folder = root / place
     place = str(folder.resolve()) if folder.is_dir() else place
+    if "latent" in (row.get("reads"), row.get("gives")):
+        # VAE の, 画像を潜在表現に移す側か, 画像に戻す側. 大きさの違う画像も読
+        # め, 潜在表現の形は VAE ごとに違うので, 形は書かない
+        encodes = row["gives"] == "latent"
+        spec = {
+            "format_version": 1, "name": "default",
+            "description": "公開の VAE。0 から 1 の画像と潜在表現の間を行き来"
+                           "する。",
+            "inputs": {row["reads"]: {}},
+            "nodes": {"body": {
+                "unit": "hf.LatentEncoder" if encodes else "hf.LatentDecoder",
+                "params": {"model_name": place},
+                "inputs": {row["reads"]: row["reads"]}
+            }},
+            "outputs": {row["gives"]: "body"}
+        }
+        return spec
     if row.get("reads") == "image":
         # 出すものは, 位置ごとの特徴 (features) か, 1 枚に 1 本の特徴 (summary)
         spec = {
@@ -1161,8 +1178,10 @@ def ready_params(spec: dict) -> dict:
     nodes = spec.get("nodes") if isinstance(spec, dict) else None
     found = [node["params"] for node in (nodes or {}).values()
              if isinstance(node, dict) and isinstance(node.get("params"), dict)
-             and node.get("unit") in ("hf.AutoModelForCausalLM",
-                                      "hf.ImageFeatures", "hf.AudioFeatures")]
+             and node.get("unit") in (
+                 "hf.AutoModelForCausalLM", "hf.ImageFeatures",
+                 "hf.AudioFeatures", "hf.LatentEncoder", "hf.LatentDecoder"
+             )]
     params = found[0] if len(found) == 1 else {}
 
     return params
@@ -1197,7 +1216,8 @@ def replaced_name(text: str, shown: str) -> str:
             getattr(node.get("unit"), "value", None)
         )
         if name is not None and unit in (
-            "hf.AutoModelForCausalLM", "hf.ImageFeatures", "hf.AudioFeatures"
+            "hf.AutoModelForCausalLM", "hf.ImageFeatures", "hf.AudioFeatures",
+            "hf.LatentEncoder", "hf.LatentDecoder"
         ):
             fixed = "".join([text[:name.start_mark.index], shown,
                              text[name.end_mark.index:]])

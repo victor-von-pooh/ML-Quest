@@ -15,6 +15,7 @@ from ml_quest import (
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
+    LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, LATENT_USE_SAMPLES,
     MEASURE_SAMPLES, NAME_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES,
     SCAN_USE_SAMPLES, SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES,
     SEARCH_USE_SAMPLES, TERM_SAMPLES, USE_SAMPLES
@@ -50,27 +51,32 @@ def items_of(problem: dict) -> dict[str, dict]:
 def test_samples_can_be_copied() -> None:
     """
     4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
-    試しながら探す課題の見本と, スキャンした点から表面を学ぶ課題の見本は, それぞ
-    れだけで別の 1 つの課題として読める
+    試しながら探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生
+    成を学ぶ課題の見本は, それぞれだけで別の 1 つの課題として読める
     """
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
                 SEARCH_USE_SAMPLES)
     scanned = (SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, [], SCAN_USE_SAMPLES)
+    latent = (LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, [],
+              LATENT_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
-    first = [rows[:len(rows) - len(more) - len(last)]
-             for rows, more, last in zip(samples, searched, scanned)]
-    for each in (first, searched, scanned):
+    others = (searched, scanned, latent)
+    first = [rows[:len(rows) - sum(map(len, more))]
+             for rows, *more in zip(samples, *others)]
+    for each, data in (
+        (first, None), (searched, None),
+        (scanned, {name: [1] for name in SCANNED}),
+        (latent, {"image": [3, 64, 64]})
+    ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)
             for field, rows in zip(FIELDS, each)
-        }, data={name: [1] for name in SCANNED} if each is scanned else None)
+        }, data=data)
         assert [fault.sentence for fault in reading.faults] == []
-        assert reading.terms and (
-            reading.notes == [] if each is scanned else reading.unknowns
-        )
-    assert [rows + more + last for rows, more, last in zip(
-        first, map(list, searched), map(list, scanned)
-    )] == list(samples)
+        assert reading.terms and (reading.unknowns or reading.notes == [])
+    assert [sum(map(list, parts), []) for parts in zip(first, *others)] == (
+        list(samples)
+    )
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
     # 並んだ係数, 求める値の範囲, 上下する回数, 順番, 選択, 0 か 1 か, 整数, 立

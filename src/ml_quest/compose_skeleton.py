@@ -29,7 +29,7 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, size_text
 )
 from ml_quest.compose_public import (
-    IMAGE, SOUND, fitting_text, image_side, kept_text, public_names
+    IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, public_names
 )
 from ml_quest.compose_public_skeleton import (
     FED_NOTE, PUBLIC_NOTE, SOUND_PART, TERMS_LINES, TERMS_PART, TUNED_BATCH,
@@ -56,6 +56,7 @@ from ml_quest.questions import BY_ID, PART
 # 学習に要るライブラリの, ML-Found の登録簿の機能の名前
 DATA_LIBRARY = "eda"
 MODEL_LIBRARY = "modelcontrol"
+LATENT_LIBRARY = "diffusers"
 
 # 端がつながるモデルの, 形の軸の数から決める種類 (ほかは grid)
 PERIODIC_KINDS = {2: "wave", 3: "image"}
@@ -991,8 +992,9 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
         コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開のモデ
         ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 既製のモ
-        デルは spec と pretrained だけ (画像と音のモデルでは reads と gives, 画
-        像では side も) で, LoRA を切って呼ぶだけのモデルの行は無い
+        デルは spec と pretrained だけ (言語モデル以外では reads と gives, 画像
+        の特徴を取り出すモデルでは side も) で, LoRA を切って呼ぶだけのモデル
+        の行は無い
     """
     data = data_shapes(problem)
     shapes = Shapes(reading, data)
@@ -1011,8 +1013,10 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
                 rows[name].update({
                     "reads": network["reads"],
                     **({"side": image_side(network["pretrained"])}
-                       if network["reads"] == IMAGE else {}),
-                    "gives": "summary" if network.get("whole") else "features"
+                       if network["reads"] == IMAGE and "part" not in network
+                       else {}),
+                    "gives": PARTS[network["part"]][1] if "part" in network
+                    else "summary" if network.get("whole") else "features"
                 })
             continue
         for part in ("inputs", "outputs"):
@@ -1133,7 +1137,12 @@ def compose_libraries(problem: dict) -> list[str]:
     libraries = [name for name, used in (
         (DATA_LIBRARY, used_data(problem, reading)),
         (MODEL_LIBRARY, True),
-        (LANGUAGE_LIBRARY, ready_names(reading) or public_names(reading)),
+        (LANGUAGE_LIBRARY, ready_names(reading) or any(
+            "part" not in reading.networks[name]
+            for name in public_names(reading)
+        )),
+        (LATENT_LIBRARY, any("part" in network
+                             for network in reading.networks.values())),
         (LORA_LIBRARY, any(model.get("lora")
                            for model in reading.models.values()))
     ) if used]

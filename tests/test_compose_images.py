@@ -127,9 +127,9 @@ def test_image_model_is_kept_as_published(
 
 @pytest.mark.parametrize(("names", "terms", "place", "words"), [
     # まだ使えない種類
-    ("E: 既製のモデル stabilityai/sd-vae-ft-mse", "a: mean(E(image)^2)",
-     ("names", 1), "画像を小さな表現に変えるか、そこから画像を作るモデルです。"
-                   "この種類の公開のモデルは、式ではまだ使えません。"),
+    ("E: 既製のモデル stabilityai/sdxl-turbo", "a: mean(E(image)^2)",
+     ("names", 1), "文から画像を作るモデルです。この種類の公開のモデルは、式で"
+                   "はまだ使えません。"),
     ("E: 既製のモデル facebook/wav2vec2-base", "a: mean(E(image)^2)",
      ("terms", 1), "E は音のモデルなので、image は渡せません。"),
     ("E: 既製のモデル google-bert/bert-base-uncased", "a: mean(E(image)^2)",
