@@ -518,17 +518,28 @@ def test_readme_tells_what_to_change() -> None:
 
 def test_readme_of_data_tells_fitted_terms(tmp_path: Path) -> None:
     """
-    データを使う課題の README では, 測った値に合わせる条件の強さは自動で上がら
-    ないことを書く
+    データでモデルを学習する課題の README では, 測った値に合わせる条件の強さは自
+    動で上がらないことを書く. 値だけを求める課題では, 毎回全ての行を使い, どの条
+    件の強さも学習の前に決まるので, データの無い課題と同じことを書く
     """
     pytest.importorskip("ml_eda")
     data = tmp_path / "stores.csv"
     rows = {name: [1.0, 2.0, 3.0] for name in ("横", "縦", "量")}
     pd.DataFrame(rows).to_csv(data, index=False)
-    stores = compose_readme(composed("stores", data, tmp_path / "copies"))
-    assert "学習しながら, 守れていない分だけ自動で上がる" in stores
-    assert "自動では上がらない条件: 1 件ごとにデータと等しくする条件" in stores
-    assert "重みを 10 倍" not in stores and "starts" not in stores
+    problem = composed("stores", data, tmp_path / "copies")
+    direct = compose_readme(problem)
+    assert "条件に `weight` は書かない" in direct
+    assert "の行に「, 始め 16 通り」と書き足して書き出し直す" in direct
+    for part, text in (("names", "f: モデル 横 -> 1"),
+                       ("terms", "小さく: mean(f(横)^2)\n合わせる: f(横) = 量"),
+                       ("measures", None), ("uses", None)):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    fitted = compose_readme(problem)
+    assert "学習しながら, 守れていない分だけ自動で上がる" in fitted
+    assert "自動では上がらない条件: 1 件ごとにデータと等しくする条件" in fitted
+    for text in (direct, fitted):
+        assert "重みを 10 倍" not in text
+    assert "starts" not in fitted
 
 
 def test_readme_of_direct_values_keeps_weights() -> None:

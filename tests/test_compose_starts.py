@@ -103,8 +103,9 @@ def test_unclear_counts_are_explained(body: str, words: str) -> None:
     ("t: 0..1\nu: モデル t -> 1\nx: 求める, 0..5, 始め 16 通り",
      "揺れ: d(u, t) = x * u\n始め: u(0) = 1",
      "モデルを学習する課題では使えません。", "x: 求める 0..5"),
-    ("x: 求める 3, 始め 16 通り", "差: mean((x[0] - 値)^2)",
-     "データを使う課題では使えません。", "x: 求める 3"),
+    ("f: モデル 値 -> 1\nx: 求める 3, 始め 16 通り",
+     "差: mean((f(値)[:, 0] + x[0] - 値)^2)",
+     "モデルを学習する課題では使えません。", "x: 求める 3"),
     ("x: 求める 3, 始め 16 通り\ny: 求める 3",
      "攻め (x だけ): sum(x * y)\n守り (y だけ): -sum(x * y)\n和: sum(x) = 1",
      "1 つの値で比べられない", "x: 求める 3"),
@@ -127,6 +128,26 @@ def test_starts_are_refused_before_export(
     assert fault.example == example
     fixed = names.replace(fault.text, example)
     assert read_compose(fixed, terms, None, data).faults == []
+
+
+@pytest.mark.parametrize(("names", "terms", "shape"), [
+    ("x: 求める 3, 始め 16 通り", "差: mean((x[0] - 値)^2)", {"shape": [3]}),
+    # 1 件ごとに求める値
+    ("z: 求める 件ごと 2, 始め 16 通り", "差: mean((sum(z^2, dim=1) - 値)^2)",
+     {"shape": [2], "each": True})
+])
+def test_starts_are_usable_with_data(
+    names: str, terms: str, shape: dict
+) -> None:
+    """
+    モデルの無い課題は, 入れたデータの全ての行を毎回使うので, 始めの値を何通り
+    も試せる
+    """
+    reading = read_compose(names, terms, None, {"値": []})
+    assert reading.faults == []
+    config = compose_config(reading)
+    assert config["starts"] == 16
+    assert [*config["unknowns"].values()] == [shape]
 
 
 def test_starts_are_usable_when_the_best_is_told() -> None:

@@ -46,7 +46,7 @@ def start_rows(
     unknowns, terms = rows_of(parts, "unknowns"), rows_of(parts, "terms")
     if not unknowns or starts_fault(
         unknowns, parts.get("models") or {}, terms, parts.get("best"),
-        bool(config.get("data")), bool(parts.get("search"))
+        bool(parts.get("search"))
     ):
         return []
     name = next(name for name, item in unknowns.items()
