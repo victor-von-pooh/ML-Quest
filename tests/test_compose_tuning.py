@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pandas as pd
 import pytest
 
 from ml_quest import make_project
@@ -168,6 +169,26 @@ def test_model_writes_wanted_answers(
     written = merged_texts(tmp_path / "project", run,
                            [row["prompt"] for row in rows])
     assert written == [row["prediction"] for row in rows]
+
+
+def test_questions_are_held_out_together(
+    speaker: Path, tmp_path: Path
+) -> None:
+    """
+    検証用の無い分け方が書いてある表では, 同じ問いの行を分けずに学習用の一部を検
+    証用にして, 学習が終わる. 答えは, テスト用の問いに書かせる
+    """
+    table = write_talks(tmp_path, count=60)
+    talks = pd.read_csv(table)
+    talks["split"] = ["train"] * 40 + ["test"] * 20
+    pd.concat([talks, talks]).to_csv(table, index=False)
+    run = train(tuned("answers", table, tmp_path / "copies", speaker),
+                tmp_path / "project")
+    asked = {row["prompt"] for row in results_of(run)["written_test"]}
+    assert asked <= set(talks["question"][40:])
+    logs = "".join(path.read_text(encoding="utf-8")
+                   for path in run.glob("**/*.log"))
+    assert logs and "学習用にもある" not in logs
 
 
 def test_student_copies_teacher(speaker: Path, tmp_path: Path) -> None:

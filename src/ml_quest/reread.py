@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.data import (
-    ITEMS_LOADER, READING_KEYS, STEPS_OPTION, array_loader, import_eda,
-    needs_arrays, put_reading, read_values
+    CAPTURE_LOADER, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS, STEPS_OPTION,
+    answered_loader, import_eda, needs_arrays, photos_changed, put_reading,
+    read_values
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
@@ -27,8 +28,9 @@ from ml_quest.questions import (
 )
 
 # 読み方に効く答えの問いの識別子
-TIME_COLUMN, MATERIALS, TARGET_KIND = (
-    f"{PART}.time_column", f"{PART}.materials", f"{PART}.target.kind"
+TIME_COLUMN, MATERIALS, TARGET_KIND, ROLE = (
+    f"{PART}.time_column", f"{PART}.materials", f"{PART}.target.kind",
+    f"{PART}.role"
 )
 
 # 目的変数の列の問いの識別子
@@ -37,6 +39,10 @@ TARGET_COLUMN = f"{PART}.target.column"
 # numpy のファイルの, 数値の配列でない読み込みの名前. 数値の配列とどちらで読むか
 # を答えで決める
 NUMPY_LOADERS = ("npy", "pointcloud")
+
+# 撮影のフォルダの読み込みの名前. 1 件を 1 回の撮影とするか写真 1 枚とするかを,
+# 役割で決める
+CAPTURE_LOADERS = (CAPTURE_LOADER, PHOTO_LOADER)
 
 # 問いではない, 読んだ結果の項目の名前
 READING_TITLES = {"data.loader": "データの読み方",
@@ -107,6 +113,10 @@ def stale_reading(problem: dict) -> list[str]:
         steps * len(action["names"]) <= MAX_ACTIONS
     ):
         keys.append(AHEAD)
+
+    # 撮影の写真を 1 枚ずつ読むか
+    if photos_changed(problem):
+        keys.append(ROLE)
 
     return keys
 
@@ -211,18 +221,19 @@ def usable_options(problem: dict, location: Path) -> dict:
         今の設定 (まとめる歩数を除く. 答えから足す). 読み込みの種類が
         替わるなら, 新しい種類にもある設定だけ
     """
-    # 種類が替わるのは numpy のファイルだけ. ほかは候補を調べない
+    # 種類が替わるのは numpy のファイルと撮影のフォルダだけなので, ほかは候補を
+    # 調べない
     options = active_value(problem, "data.options")
     options = copy.deepcopy(options) if isinstance(options, dict) else {}
     if demonstrations_of(problem):
         options.pop(STEPS_OPTION, None)
     current = get_value(problem, "data.loader")
     if not options or CONTENT_LOADERS.get(current) != "array" and (
-        current not in NUMPY_LOADERS
+        current not in (*NUMPY_LOADERS, *CAPTURE_LOADERS)
     ):
         return options
     eda = import_eda()
-    loader = array_loader(problem, location, options) or next(
+    loader = answered_loader(problem, location, options) or next(
         (item["loader"] for item in eda.detect(location, **options)), current
     )
     if loader != current:

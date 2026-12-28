@@ -22,12 +22,13 @@ from ml_quest.check import (
 )
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_role import (
-    data_columns, is_composed, loading_options, read_composed, used_data,
-    written_columns
+    data_columns, is_composed, loading_options, read_composed,
+    takes_all_rows, used_data, written_columns
 )
 from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.form import CONTENT_MATERIALS
+from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
 from ml_quest.open_errors import missing_reason, open_reason
 from ml_quest.parts import require_single
@@ -74,6 +75,10 @@ RELEVANT_FINDINGS = {
     "grouped_items",
 }
 
+# 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. カメラの座標系の
+# 向きを知らないと光線の式を書けないので, 式で組み立てる課題で伝える
+CAMERA_FINDINGS = "camera"
+
 # 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と,
 # 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 定義
 # 元は ML-ModelControl. ML-Quest 本体は ML-ModelControl に依存しないので
@@ -109,12 +114,18 @@ COPY_NAME = re.compile(f"[0-9a-f]{{{COPY_DIGITS}}}")
 ITEMS_LOADER = "items"
 ITEMS_VERSIONS = (2, 3)
 
+# 1 つの場面の写真とカメラの位置のフォルダを, 1 回の撮影として読む読み込みと,
+# 写真 1 枚を 1 件として読む読み込みの名前
+CAPTURE_LOADER = "capture"
+PHOTO_LOADER = "image_folder"
+
 # データを読んだ結果で決まる data の項目 (put_reading が入れる. レシピと書き出し
 # の設定のような, 読んだ結果でない項目は入れない). reading は, 読み方に効いた
 # 答え (reading_of)
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
-                "text_columns", "missing_depth", "shapes",
-                "interval_seconds", "reading", "demonstrations")
+                "text_columns", "missing_depth", "shapes", "split",
+                "unused_split", "interval_seconds", "reading",
+                "demonstrations")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -1317,10 +1328,10 @@ def attach_data(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, missing_depth, shapes) と
-        information.columns を入れた問題の設定. ロボットの実演の記録なら,
-        data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
-        使う列, 実演ごとの分割) も
+        interval_seconds, text_columns, missing_depth, shapes, split,
+        unused_split) と information.columns を入れた問題の設定. ロボットの
+        実演の記録なら, data.demonstrations と, 記録から決まる答え (正解に
+        する行動, 学習に使う列, 実演ごとの分割) も
 
     Raises
     ----------
@@ -1404,7 +1415,7 @@ def read_values(
     # 求める
     eda = import_eda()
     options = with_steps(problem, location, options)
-    loader = array_loader(problem, location, options)
+    loader = answered_loader(problem, location, options)
     try:
         data, _ = read_data(location, loader, options, None)
     except ValueError as error:
@@ -1416,6 +1427,8 @@ def read_values(
         )) from error
     check_options(eda, data, options)
     reading = reading_of(problem, data.roles.get("time"))
+    if loader == PHOTO_LOADER or data.source["loader"] == CAPTURE_LOADER:
+        reading["photos"] = is_composed(problem)
     values = {
         **source_of(data),
         "text_columns": text_columns_of(eda, data) or None,
@@ -1423,6 +1436,7 @@ def read_values(
         "shapes": content_shapes(data),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
+        **given_split(data, eda.recipe.GIVEN_SPLITS),
         "demonstrations": demonstration_record(eda, data),
     }
     columns = [str(name) for name in data.frame.columns]
@@ -1478,7 +1492,9 @@ def reading_of(problem: dict, guessed: Optional[str]) -> dict:
     ----------
     reading: dict
         time_column (時刻の間隔を求めた列), guessed_time (推定した時刻の列),
-        arrays (数値の配列として読む課題か). 時刻の列が無ければ arrays だけ
+        arrays (数値の配列として読む課題か). 時刻の列が無ければ arrays だけ.
+        撮影のフォルダでは, read_values が photos (写真 1 枚を 1 件として読む
+        課題か) を足す
     """
     # 答えが無ければ推定した列
     time = active_value(problem, f"{PART}.time_column") or guessed
@@ -1588,6 +1604,96 @@ def needs_arrays(problem: dict) -> bool:
     ) == "array"
 
     return arrays
+
+
+def answered_loader(
+    problem: dict, location: Path, options: dict
+) -> Optional[str]:
+    """
+    答えに合わせて, ML-EDA の推定とは違う読み方をするときの読み込みを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        ML-EDA の読み込みの設定 (推定に使うものだけ ML-EDA が使う)
+
+    Returns
+    ----------
+    loader: Optional[str]
+        読み込みの名前 (None なら ML-EDA の推定のまま)
+    """
+    loader = array_loader(problem, location, options)
+    if loader is None:
+        loader = photo_loader(problem, location, options)
+
+    return loader
+
+
+def photo_loader(
+    problem: dict, location: Path, options: dict
+) -> Optional[str]:
+    """
+    式で組み立てる課題で, 撮影の写真を 1 枚ずつ読む読み込みを返す関数
+
+    写真とカメラの位置のフォルダは, ML-EDA の推定では 1 行が 1 回の撮影の表に
+    なり, 式で写真もカメラの位置も使えない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        ML-EDA の読み込みの設定 (推定に使うものだけ ML-EDA が使う)
+
+    Returns
+    ----------
+    loader: Optional[str]
+        読み込みの名前 (式で組み立てないか, 推定が撮影でないか, 写真が無ければ
+        None)
+    """
+    if not is_composed(problem):
+        return None
+    found = [item["loader"]
+             for item in import_eda().detect(location, **options)]
+    capture = found[:1] == [CAPTURE_LOADER] and PHOTO_LOADER in found
+    loader = PHOTO_LOADER if capture else None
+
+    return loader
+
+
+def photos_changed(problem: dict) -> bool:
+    """
+    撮影の写真を 1 枚ずつ読むかどうかが, データを読んだときの役割から変わったかを
+    返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    changed: bool
+        読み直しが要るか (写真を集めただけのフォルダは, 役割が変わっても読み方
+        が変わらず, 記録 photos が無い. 機械学習を使わないと答えていれば, 役割の
+        問いが無いので False)
+    """
+    reading = get_value(problem, "data.reading")
+    reading = reading if isinstance(reading, dict) else {}
+    read = get_value(problem, "data.loader") == CAPTURE_LOADER or (
+        "photos" in reading
+    )
+    changed = read and applies(problem, BY_ID[f"{PART}.role"]) and (
+        is_composed(problem) != reading.get("photos", False)
+    )
+
+    return changed
 
 
 def array_loader(
@@ -1728,8 +1834,8 @@ def attach_items(
     ----------
     updated: dict
         data (source, origin, loader, options, size, modified,
-        interval_seconds, text_columns, missing_depth, shapes) を入れた問題
-        の設定 (列の名前は入れない)
+        interval_seconds, text_columns, missing_depth, shapes, split,
+        unused_split) を入れた問題の設定 (列の名前は入れない)
     """
     # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location
@@ -2607,6 +2713,33 @@ def data_findings(
             "数値の配列として読み直します"
         ))
 
+    # 役割を答える前に入れた撮影は, 1 回の撮影が 1 件の表として読まれている
+    if source and data.kind == CAPTURE_LOADER and (
+        photo_loader(problem, Path(source), {}) is not None
+    ):
+        found.append(finding(
+            "warning", "data.source",
+            "入れたデータを、1 回の撮影を 1 件として読んでいるので、式で写真とカメ"
+            "ラの位置を使えません。同じデータを入れ直してください。写真 1 枚を 1 "
+            "件として読み直します"
+        ))
+
+    # 式で組み立てると答えて入れた撮影は, 写真 1 枚を 1 件として読まれている
+    if data.kind != CAPTURE_LOADER and photos_changed(problem):
+        found.append(finding(
+            "warning", "data.source",
+            "入れたデータを、写真 1 枚を 1 件として読んでいます。式で組み立てない"
+            "課題では、1 回の撮影を 1 件として使います。同じデータを入れ直してくだ"
+            "さい。1 回の撮影を 1 件として読み直します"
+        ))
+
+    # 分け方が書いてあるようでも, 使えないとき
+    unused = get_value(problem, "data.unused_split")
+    if unused and is_composed(problem) and not takes_all_rows(
+        problem, read_composed(problem)
+    ):
+        found.append(finding("warning", "data.source", unused_text(unused)))
+
     # 1 件に 1 つの値やクラスを予測する課題は, 正解の配列が無くてよい (選べる
     # 列があれば目的変数の候補に出る)
     valued = array and active_value(
@@ -2666,7 +2799,9 @@ def data_findings(
             raw.get("array_choice") or {}
         ).get("missed"):
             continue
-        if item["code"] in RELEVANT_FINDINGS:
+        if item["code"] in RELEVANT_FINDINGS or (
+            is_composed(problem) and item["code"].startswith(CAMERA_FINDINGS)
+        ):
             found.append(finding(
                 "warning" if item["severity"] == "warning" else "info",
                 "data.source", f"データの気付き: {item['message']}"

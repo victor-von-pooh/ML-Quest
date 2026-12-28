@@ -8,6 +8,7 @@ from ml_quest.check import (
     is_group_part, is_items_part, is_policy_part, is_price_part,
     is_uplift_part, split_errors, undecided_columns
 )
+from ml_quest.compose_language import asked_name
 from ml_quest.compose_names import TARGET_NAME
 from ml_quest.compose_role import (
     RESIZE_HINT, data_columns, data_traits, is_composed, movable_shapes,
@@ -18,6 +19,7 @@ from ml_quest.data import (
 )
 from ml_quest.demonstrations import drafted_recipe, idle_columns
 from ml_quest.generate_skeleton import CONDITION_TASKS
+from ml_quest.given_split import SPLIT_TITLES, unused_text
 from ml_quest.handoff import (
     ARRAY_KIND, ARRAY_TARGET, DENOISE_SECONDS, EXAMPLE_ITEM_STEPS,
     EXAMPLE_TARGET_STEPS, MULTILINGUAL_WRITER, SEGMENT_SECONDS, assembly_of,
@@ -149,12 +151,33 @@ COMPOSE_SHAPE_NOTE = (
 COMPOSE_TEXT_NOTE = (
     "文の列は、文のまま書き出します。モデルが読む番号の並びにするのは、学習の"
     "コードです。欠けた値があれば、「欠損のある行の削除」の手順で無くしてくださ"
-    "い。分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごと"
-    "にしてあります。無作為に変えると、学習に使った問いで確かめることになります。"
+    "い。"
+)
+COMPOSE_ASKED_NOTE = (
+    "分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにして"
+    "あります。無作為に変えると、学習に使った問いで確かめることになります。"
 )
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
     f"{ARRAY_TARGET} にしてください。"
+)
+COMPOSE_SPLIT_NOTE = (
+    "データに書いてある分け方 ({counts}) のとおりに分けます。"
+)
+COMPOSE_HELD_NOTE = (
+    "その分け方には検証用が無いので、学習のコードが、学習用から無作為に選んだ一部"
+    "を検証用に使います。同じ人や同じ場所の件がいくつもあるデータでは、学習用と検"
+    "証用の両方に分かれて、検証用の値が実際より良く出ることがあります。避けるに"
+    "は、検証用にする件を valid と書いた分け方にしてから、データを入れ直してくだ"
+    "さい。"
+)
+COMPOSE_SINGLE_NOTE = (
+    "その分け方には検証用が無く、学習用も 1 件だけなので、検証用に使う件が無く、"
+    "学習を始められません。学習用を 2 件以上にするか、検証用の件を足してから、"
+    "データを入れ直してください。"
+)
+COMPOSE_LACKING_NOTE = (
+    "列「{columns}」の値が無い件は、書き出すときに除きます。"
 )
 COMPOSE_VALID_NOTE = (
     "検証用の分割がありません。学習のコードは検証用のデータで式の値を確かめる"
@@ -1124,24 +1147,26 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     Returns
     ----------
     recipe: dict
-        ML-EDA のレシピ (無作為の分割と, 式で使わない列の削除. 文を番号にする
-        課題は, 問いの列でまとめて分ける. モデルの無い課題は分割しない. 正解
-        の配列を使うときだけ目的変数があり, 画像や音声と組にした配列を使うとき
-        だけ, それを材料に足す)
+        ML-EDA のレシピ. 分割は, データに書いてある分け方 (無ければ無作為で, 文
+        を番号にする課題は, 問いの列でまとめて分ける. モデルの無い課題は分割し
+        ない). 式で使わない列は削除する. 正解の配列を使うときだけ目的変数があり,
+        画像や音声と組にした配列を使うときだけ, それを材料に足す
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
     whole = takes_all_rows(problem, reading)
-    split = {"method": "none"} if whole else {
-        "method": "random", "valid": VALID_RATIO, "test": TEST_RATIO, "seed": 0
-    }
-    if reading.sequences:
+    given = None if whole else get_value(problem, "data.split")
+    split: dict[str, Any] = {"method": "none"}
+    if given:
+        split = {"method": "given", "column": given["column"]}
+    elif not whole:
+        split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
+                 "seed": 0}
+    if reading.sequences and not given:
         # 1 つの問いに答えや組がいくつもある表では, 行ごとに分けると, 同じ問い
         # が学習用と検証用の両方に入る
-        asked = next((item["prompt"] for item in reading.sequences.values()
-                      if "prompt" in item),
-                     next(iter(reading.sequences.values()))["answer"])
-        split.update(method="group", column=data_columns(problem)[asked])
+        split.update(method="group",
+                     column=data_columns(problem)[asked_name(reading)])
     recipe: dict[str, Any] = {"format_version": 1, "task": "none",
                               "steps": [], "split": split}
     if kind is None:
@@ -1158,7 +1183,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     if kind == "text":
         recipe["item_steps"] = [{"op": "vocabulary"}]
 
-    # 画像や音声と組にした配列. 配列の無い件は, 書き出しで止まるので除く
+    # 画像や音声と組にした配列
     traits = data_traits(problem)
     paired = [traits[name] for name in paired_names(problem, names)]
     if paired:
@@ -1166,12 +1191,37 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             {"name": item["material"], "kind": "array",
              "column": item["column"]} for item in paired
         ]
-        recipe["steps"] = [
-            {"op": "filter_rows", "column": item["column"],
-             "compare": "notna"} for item in paired if item.get("lacking")
-        ]
+
+    # 配列か分け方の無い件は書き出しで止まり, 深度の画像などは式の形に合わない
+    # ので, 使わない列を落とす前に除く
+    lacking = dict.fromkeys(
+        [item["column"] for item in paired if item.get("lacking")]
+        + [column for name in names
+           for column in traits.get(name, {}).get("whole", [])]
+        + ([given["column"]] if given and given.get("lacking") else [])
+    )
+    recipe["steps"] = [
+        {"op": "filter_rows", "column": column, "compare": "notna"}
+        for column in lacking
+    ] + recipe["steps"]
     notes.append(COMPOSE_TEXT_NOTE if reading.sequences
                  else COMPOSE_NOTES[kind])
+    if reading.sequences and not given:
+        notes.append(COMPOSE_ASKED_NOTE)
+    if lacking:
+        notes.append(COMPOSE_LACKING_NOTE.format(columns="」「".join(lacking)))
+    if given:
+        counts = given["counts"]
+        notes.append(COMPOSE_SPLIT_NOTE.format(counts="、".join(
+            f"{SPLIT_TITLES[name]} {count:,} 件"
+            for name, count in counts.items()
+        )))
+        if "valid" not in counts:
+            notes.append(COMPOSE_SINGLE_NOTE if counts["train"] < 2
+                         else COMPOSE_HELD_NOTE)
+    unused = None if whole else get_value(problem, "data.unused_split")
+    if unused:
+        notes.append(unused_text(unused))
     if movable_shapes(reading):
         notes.append(COMPOSE_SHAPE_NOTE)
     if whole:
@@ -2489,7 +2539,8 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     # なら分かる列に移す). 相手をまとめる列は, 相手ごとに分けるなら削除を先に
     # 勧め, 時刻の順で分けるなら, 手がかりになるので尋ねない
     split = recipe.get("split") or {}
-    method, written = split.get("method"), split.get("column") or None
+    method = split.get("method")
+    written = (split.get("column") or None) if method != "given" else None
     group = active_value(problem, f"{PART}.group_column")
     grouping = (group, written) if method in GROUP_SPLITS else ()
     if active_value(problem, "information.known"):

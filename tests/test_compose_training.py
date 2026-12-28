@@ -391,6 +391,40 @@ def test_complex_data_stops_before_training(
     assert not list((project / "outputs").glob("*/*/*/train.log"))
 
 
+def test_train_holds_out_from_training(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    検証用の無い分け方が書いてあるデータでは, 学習用の一部を検証用にして学習が
+    終わる. テスト用は, 書いてあるとおりに残る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    path, project = tmp_path / "table.csv", tmp_path / "project"
+    given = numbers.uniform(-1, 1, 60)
+    pd.DataFrame({
+        "a": given, "b": given ** 2, "split": ["train"] * 40 + ["test"] * 20
+    }).to_csv(path, index=False)
+    monkeypatch.setitem(FORMULAS, "held", (
+        "F: モデル a -> b と同じ", "差: mse(F(a), b)", ""
+    ))
+    problem = composed("held", path, tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run(
+        [sys.executable, "train.py", "trainer.epochs=3",
+         "experiment.device=cpu"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    assert "学習用の 40 件のうち 6 件を検証用に使います." in done.stdout
+    eda = pytest.importorskip("ml_eda")
+    place = record_project(problem, project)["project"]["dataset"]
+    frames = eda.load_dataset(place).frames
+    assert sorted(frames["test"]["a"]) == pytest.approx(sorted(given[40:]))
+
+
 def test_train_stops_on_edited_formula(tmp_path: Path) -> None:
     """
     config の式を直して間違えたときは, 実験を作る前に, 直す式を示して止まる

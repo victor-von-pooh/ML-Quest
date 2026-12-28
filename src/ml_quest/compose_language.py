@@ -94,6 +94,27 @@ def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
     return uses
 
 
+def asked_name(reading: Reading) -> str:
+    """
+    同じ問いの行をまとめるときに見る列の, 式での名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (文の行が 1 つ以上)
+
+    Returns
+    ----------
+    name: str
+        問いの列 (問いの無い文なら, 文の全体の列)
+    """
+    items = list(reading.sequences.values())
+    name = next((item["prompt"] for item in items if "prompt" in item),
+                items[0]["answer"])
+
+    return name
+
+
 def text_faults(
     reading: Reading, data: Mapping[str, Optional[list]]
 ) -> list[tuple[str, str]]:

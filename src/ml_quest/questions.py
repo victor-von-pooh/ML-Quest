@@ -1270,8 +1270,7 @@ SPLITS = [
               "クラスの割合をそろえて。分類だけ)",
      "grouped": True},
     {"value": "given",
-     "label": f"{SPLIT_NAMES['given']} (train、valid、test を書いた列のとおり"
-              "に)",
+     "label": f"{SPLIT_NAMES['given']} (train、valid、test などの値のとおりに)",
      "grouped": False},
     {"value": "none", "label": f"{SPLIT_NAMES['none']} (全て学習用)",
      "grouped": False},
