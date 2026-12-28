@@ -363,6 +363,7 @@ def test_unwritable_kinds_are_told(line: str, words: str) -> None:
     ("k: 求める", "sum(fft(k))", "並んだ値を渡してください。k は 1 つの"),
     ("k: 求める\na: 求める 4 x 4", "sum(solve(a, k))", "k は 1 つの数です。"),
     ("b: 求める 4", "det(b)", "行と列のある表を渡してください。b は 1 つの"),
+    ("b: 求める 4", "sum(istft(b, 8, 4))", "行と列のある表を渡してください。"),
     ("a: 求める 4 x 3", "sum(max(a, 0, dim=1))", "dim と keepdim を書けませ"),
     ("a: 求める 4 x 3", "sum(a[argmax(a)])", "argmax(a, dim=-1) のように"),
     # dim でまとめた値で, 元の値を割る式

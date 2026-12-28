@@ -145,12 +145,14 @@ def test_complex_values_are_followed(formula: str) -> None:
 @pytest.mark.parametrize("formula", [
     "z = real(array)", "z = abs(array)", "z = angle(array)^2",
     "z = abs(fft(array)) + 1", "z = target",
+    "z = istft(stft(real(array), 16, 8), 16, 8)",
     "z = eigh(array @ conj(transpose(array)))[0]",
     "z = svd(array @ conj(transpose(array)))[1]",
 ])
 def test_real_values_are_not_stopped(formula: str) -> None:
     """
-    実部, 大きさ, 位相, 固有値, 特異値は実数なので, そのまま実数のモデルに渡せる
+    実部, 大きさ, 位相, 固有値, 特異値, 表から戻した波は実数なので, そのまま実
+    数のモデルに渡せる
 
     Parameters
     ----------

@@ -31,8 +31,8 @@ PAIRED = ("mse", "mae", "huber")
 AXES = {
     **dict.fromkeys(("between", "conv", "cross", "diff", "fft", "ifft", "put",
                      "resample", "roll"), 1),
-    **dict.fromkeys(("det", "eigh", "expm", "fft2", "ifft2", "inv", "logdet",
-                     "svd", "trace", "transpose"), 2)
+    **dict.fromkeys(("det", "eigh", "expm", "fft2", "ifft2", "inv", "istft",
+                     "logdet", "svd", "trace", "transpose"), 2)
 }
 
 # dim= を書かなければ, 最後の軸に沿って計算する関数. 表の列 (件数 x 1) にその

@@ -56,7 +56,7 @@ SOLVERS = ("solve", "lstsq")
 
 # 複素数になることのある書き方 (stft の周波数の数が, 実数の波と変わる)
 COMPLEX_CALLS = ("complex", "polar", "conj", "fft", "ifft", "fft2", "ifft2",
-                 "stft")
+                 "stft", "istft")
 
 
 class Shapes:
@@ -492,6 +492,8 @@ class Shapes:
             sizes = framed_sizes(self.tree(given[0]), *(
                 self.count(item) for item in given[1:]
             ), self.is_real(given[0]))
+        elif name == "istft":
+            sizes = self.waved(node)
         elif name == "conv":
             sizes = filtered_sizes(*(self.tree(item) for item in given), {
                 item.arg: self.count(item.value) for item in node.keywords
@@ -520,6 +522,58 @@ class Shapes:
 
         return size
 
+    def waved(self, node: ast.Call) -> Sizes:
+        """
+        周波数と時刻の表を戻した, 波形の大きさを返す関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            istft の呼び出し
+
+        Returns
+        ----------
+        sizes: Sizes
+            最後の 2 つの軸を, 波形の長さに替えた大きさ
+        """
+        table = self.tree(node.args[0])
+        if table is None or len(table) < 2:
+            return None
+        step, times = self.count(node.args[2]), table[-1]
+        length: Size = None
+        if len(node.args) > 3:
+            # 長さか, 長さを合わせる波形
+            wave = self.tree(node.args[3])
+            length = wave[-1] if wave else self.count(node.args[3])
+        elif isinstance(times, int) and step:
+            length = (times - 1) * step
+        sizes = [*table[:-2], length]
+
+        return sizes
+
+    def returns_real(self, node: ast.AST) -> bool:
+        """
+        周波数と時刻の表を, 実数の波に戻す呼び出しかを返す関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            式の部分
+
+        Returns
+        ----------
+        real: bool
+            istft の呼び出しで, 周波数の数が実数の波のものなら True
+        """
+        if not isinstance(node, ast.Call) or node.func.id != "istft":
+            return False
+        table, window = self.tree(node.args[0]), self.count(node.args[1])
+        real = bool(table and window) and len(table) > 1 and (
+            table[-2] == window // 2 + 1
+        )
+
+        return real
+
     def is_real(self, node: ast.AST) -> bool:
         """
         式の値が, 必ず実数だと言えるかを返す関数
@@ -538,6 +592,8 @@ class Shapes:
         waiting, seen = [node], set()
         while waiting:
             item = waiting.pop()
+            if self.returns_real(item):
+                continue
             if isinstance(item, ast.Constant) and isinstance(
                 item.value, complex
             ) or isinstance(item, ast.Call) and item.func.id in COMPLEX_CALLS:

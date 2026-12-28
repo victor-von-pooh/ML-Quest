@@ -16,9 +16,11 @@ from ml_quest.compose_shapes import (
 )
 from ml_quest.formula_syntax import parse_formula
 
-# 複素数を渡しても実数を返す関数と, 実数を渡しても複素数を返す関数
+# 複素数を渡しても実数を返す関数と, 実数を渡しても複素数を返す関数. istft は, 音
+# のような実数の波に戻すものとみなす. 複素数の波に戻すかは, 周波数の数で決まる.
+# そのときは, 学習の始めに形を計算した所で, 「複素数」を付けるように伝わる
 REAL_RESULTS = ("real", "imag", "abs", "angle", "norm", "count", "mse", "mae",
-                "huber", "dist", "chamfer", "cosine")
+                "huber", "dist", "chamfer", "cosine", "istft")
 COMPLEX_RESULTS = ("complex", "polar", "fft", "ifft", "fft2", "ifft2", "stft")
 
 # 組で返す関数の, いつも実数になる値の番号 (特異値と固有値)
