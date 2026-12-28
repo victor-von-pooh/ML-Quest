@@ -399,7 +399,7 @@ def test_example_has_the_intended_formula(row: str, value: float) -> None:
     reading = read_compose("p: 求める 3\nk: 5", fault.example)
     assert reading.faults == [] or "k " in reading.faults[0].message
     term, = reading.terms.values()
-    assert term["weight"] * value_of(
+    assert term.get("weight", 1) * value_of(
         term["formula"], p=[2, 1, 3], k=5
     ) == pytest.approx(value)
 

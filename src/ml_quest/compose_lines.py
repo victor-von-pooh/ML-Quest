@@ -3087,7 +3087,7 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     name: str
         動かすものを除いた名前
     item: dict
-        ML-Found の terms の 1 つ (formula, weight, moves)
+        ML-Found の terms の 1 つ (formula と, 書いてあれば weight, moves)
 
     Raises
     ----------
@@ -3130,12 +3130,15 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
                 f"{'、'.join(learned) or 'ありません'}。"
             )
 
-    # 重みは, 実験ごとに変えられるように config に出す
+    # 重みは, 実験ごとに変えられるように config に出す. 書いていないことも残す
+    # (自動で決める課題がある)
     try:
         weight, rest = split_weight(formula, reading.models)
     except FormulaError:
-        weight, rest = 1.0, formula
-    item: dict = {"formula": rest, "weight": tidy(weight)}
+        weight, rest = None, formula
+    item: dict = {"formula": rest}
+    if weight is not None:
+        item["weight"] = tidy(weight)
     if moves:
         item["moves"] = moves
 

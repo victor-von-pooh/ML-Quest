@@ -114,6 +114,9 @@ OVER_NEXT = "書き忘れた条件が無いかを確認してください。"
 UNFAIR_NEXT = "値と結果の中身を見て決めてください。"
 TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます。"
 
+# 条件どうしの重みを自動で決められる課題で, 条件を守れていないときに勧めること
+BALANCED_NEXT = "条件に重みを書いているなら、消すと自動で決まります。"
+
 # 試しながら探した課題で, 無作為に試した答えと値が同じときに伝えること. 組み合
 # わせの少ない課題では, どちらも最良に届いていることが多い
 SEARCHED_NEXT = (
@@ -188,13 +191,16 @@ class Found(NamedTuple):
     # 結論にすること. names は比べた結果から値の名前 (良し悪しを言わない値は
     # 除く), unfair は比べる相手だけが守れていない条件, traded は片方が良く片方
     # が悪い式か, still は学習で何も動かなかったか, placed は座標を受け取るモデ
-    # ルを学習した課題か
+    # ルを学習した課題か, balanced は条件どうしの重みを自動で決められる課題か,
+    # aimless は小さくする式の無い課題か
     names: dict[str, list[str]]
     checked: Checked
     unfair: list[str]
     traded: bool
     still: bool
     placed: bool
+    balanced: bool
+    aimless: bool
 
 
 def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
@@ -712,7 +718,16 @@ def found_of(
     placed = rival.learned and any(
         PLACED.search(str(row["formula"])) for row in rows
     )
-    result = Found(names, checked, unfair, traded, still, placed)
+
+    # ML-Found は, 等しくする条件が 2 つ以上あれば重みを自動で決められる
+    limits = [str(row["formula"]) for row in rows
+              if row["kind"] == CONDITION_KIND]
+    balanced = placed and sum(
+        not re.search("[<>]", formula) for formula in limits
+    ) > 1
+    aimless = len(limits) == len(rows)
+    result = Found(names, checked, unfair, traded, still, placed, balanced,
+                   aimless)
 
     return result
 
@@ -1067,6 +1082,11 @@ def nexts_of(
                  "学習率を下げるか、式を確認してください。"]
     elif found.still:
         texts = [STILL_NEXT]
+    elif broken and found.balanced:
+        texts = ["学習の回数を増やして、学習し直してください。" if (
+            found.aimless
+        ) else "小さくする式の重みを 10 分の 1 にして、学習し直してください。",
+            BALANCED_NEXT]
     elif broken and rival.learned:
         texts = ["学習の回数を増やすか、その条件の重みを大きくして、学習し直し"
                  "てください。"]
