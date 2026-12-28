@@ -3,6 +3,7 @@
 # 含むどれかを決め, 渡している値がそのモデルに合うかを確かめる. 画面が書いた行を
 # その場で確かめるので, PyTorch を読まない
 import ast
+import math
 import re
 from typing import Mapping, Optional, Sequence
 
@@ -68,7 +69,7 @@ COLOR_STEP = "RGB への変換"
 IMAGE_SIDE = 224
 
 # VAE は縦横を 8 分の 1 に縮めるので, 画像の高さと幅はこの数の倍数. 大きい画像は
-# 手元の PC で学べる大きさにする
+# 手元の PC で学べる大きさ (LATENT_SIDE の 2 乗の画素の数) にする
 LATENT_STEP, LATENT_LIMIT, LATENT_SIDE = 8, 512, 256
 
 # 公開の音のモデルのほとんどが学習した, 音のサンプリング周波数
@@ -502,12 +503,17 @@ def latent_size(shape: Optional[list]) -> list[int]:
     Returns
     ----------
     size: list[int]
-        高さと幅 (今の大きさに一番近い, VAE が読める大きさ)
+        高さと幅 (今の大きさに一番近い, VAE が読める大きさ. 大きい画像は, 縦横
+        の比を保って縮める)
     """
     sides = (shape or [])[1:]
-    if not sides or max(sides) > LATENT_LIMIT:
+    if not sides:
         return [LATENT_SIDE, LATENT_SIDE]
-    size = [max(round(side / LATENT_STEP), 1) * LATENT_STEP for side in sides]
+    scale = LATENT_SIDE / math.sqrt(math.prod(sides)) if (
+        max(sides) > LATENT_LIMIT
+    ) else 1
+    size = [max(round(side * scale / LATENT_STEP), 1) * LATENT_STEP
+            for side in sides]
 
     return size
 
