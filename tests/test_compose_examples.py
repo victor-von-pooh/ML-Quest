@@ -454,6 +454,45 @@ def test_measure_may_share_name_with_term() -> None:
         assert " 2: max(p)" in fault.example
 
 
+def test_shared_name_can_choose_the_best() -> None:
+    """
+    小さくするものと同じ名前の値で最良の時点を選ぶと, 設定の best は, 言葉を足し
+    た後の名前になる. ML-Found もその設定を断らない
+    """
+    reading = read_compose("p: 求める 3", "高さ: sum(p^2)", (
+        "高さ (小さいほど良い、最良の時点を選ぶ): max(p^2)"
+    ))
+    assert reading.faults == []
+    config = compose_config(reading)
+    assert config["best"] == "高さ (確認)"
+    assert list(config["measures"]) == ["高さ (確認)"]
+    pytest.importorskip("torch")
+    found = pytest.importorskip("ml_found.compose.definition")
+    assert found.definition_errors(config) == []
+
+
+@pytest.mark.parametrize(("terms", "row", "words"), [
+    ("和: sum(arange(5) * x)", "和 (小さいほど良い、最良の時点を選ぶ): sum(x)",
+     "いつも残すので、「最良の時点を選ぶ」は使いません。消してください。"),
+    # 読めない行と, 直した行の例の名前は, 選ぶ値の名前にしない
+    ("和: sum(arange(5) * x)", "量 (最良の時点を選ぶ): sum(x)",
+     "値が小さいほど良いか、大きいほど良いかも書いてください。"),
+    ("和: sum(arange(5) * x)\n和 (確認): sum(x)",
+     "和 (小さいほど良い、最良の時点を選ぶ): sum(x)",
+     "「和」という名前を 2 回使っています。")
+])
+def test_order_with_the_best_row_is_told(
+    terms: str, row: str, words: str
+) -> None:
+    """
+    順番を求める課題に「最良の時点を選ぶ」と書いた行は, 小さくするものと同じ名前
+    でも, 読めない行でも, 途中で止まらずに直す所として伝える
+    """
+    fault, = read_compose("x: 求める 順列 5", terms, row).faults
+    assert (fault.field, fault.line) == ("measures", 1)
+    assert words in fault.message
+
+
 def test_direction_of_measures_is_read() -> None:
     """
     確認に使う値の向きは, 「大きいほど」のほかの言い方でも読む. 向きの無い値
