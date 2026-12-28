@@ -134,11 +134,12 @@ def written_split(problem: dict) -> Optional[dict]:
     Returns
     ----------
     split: Optional[dict]
-        given_split の記録 (書いていないか, ML-EDA が列に書いた分け方で書き出せ
-        ないグラフのデータなら None)
+        given_split の記録 (書いていないか, 分け方の無いグラフがあれば None. ML-
+        EDA は, グラフを 1 枚ずつ除いて書き出せない)
     """
-    graph = content_kind_of(problem) == "graph"
-    split = None if graph else get_value(problem, "data.split")
+    split = get_value(problem, "data.split")
+    if split and split.get("lacking") and content_kind_of(problem) == "graph":
+        return None
 
     return split
 

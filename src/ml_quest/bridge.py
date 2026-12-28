@@ -195,8 +195,9 @@ COMPOSE_LACKING_NOTE = (
     "列「{columns}」の値が無い件は、書き出すときに除きます。"
 )
 COMPOSE_GRAPH_SPLIT_NOTE = (
-    "列「{column}」に書いてある分け方は、グラフのデータではまだ使えないので、無作"
-    "為に分けます。"
+    "列「{column}」に分け方の書いていないグラフがあるので、無作為に分けます。書い"
+    "てあるとおりに分けるなら、どのグラフにも train、valid、test のどれかを書いて"
+    "から、データを入れ直してください。"
 )
 COMPOSE_GRAPHS_NOTE = (
     "学習するモデルが無く、全てのグラフを使って 1 つの答えを決めるので、グラフを"
@@ -1284,7 +1285,8 @@ def graph_recipe(problem: dict, names: list[str], split: dict) -> dict:
     ----------
     recipe: dict
         ML-EDA のグラフのレシピ (1 枚を 1 件とし, 式で使う列だけを書き出す.
-        同じ網を何度も記録したグラフは, 網の違いで分ける. 1 枚だけなら分けない)
+        分け方が書いてあれば, そのとおりに分ける. 無ければ, 同じ網を何度も記録
+        したグラフは, 網の違いで分ける. 1 枚だけなら分けない)
     """
     traits = data_traits(problem)
     recipe: dict[str, Any] = {
@@ -1305,7 +1307,7 @@ def graph_recipe(problem: dict, names: list[str], split: dict) -> dict:
         recipe["unit"] = "whole"
     else:
         shared = networks == 1
-        recipe["split"] = split if split["method"] == "none" else {
+        recipe["split"] = split if split["method"] != "random" else {
             **split, "same_network": "shared" if shared else "separate",
             **({} if (count if shared else networks) > 2 else {"test": 0})
         }

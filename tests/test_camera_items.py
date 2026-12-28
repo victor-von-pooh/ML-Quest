@@ -31,7 +31,8 @@ PHOTOS, CAPTURE = "image_folder", "capture"
 
 # 分け方の列に書ける値と, 分割の名前
 NAMES = {"train": "train", "training": "train", "val": "valid",
-         "valid": "valid", "test": "test"}
+         "valid": "valid", "test": "test", "学習": "train",
+         "検証": "valid"}
 
 
 def write_scene(
@@ -369,18 +370,23 @@ def test_written_split_is_drafted(
     assert answer_version(problem) == kept
 
 
+@pytest.mark.parametrize("words", [
+    ("Train", "val", "test"), ("学習", "検証", "テスト")
+])
 def test_split_column_of_table(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, words: tuple[str, ...]
 ) -> None:
     """
-    表の列に書いてある分け方も使う. 分け方の無い行は除き, 分け方の列は学習に渡
-    さない. モデルの無い課題では, 全ての行を使うので分けない
+    表の列に書いてある分け方も, 日本語で書いてあっても使う. 分け方の無い行は除
+    き, 分け方の列は学習に渡さない. モデルの無い課題では, 全ての行を使うので分け
+    ない
     """
+    train, valid, held = words
     eda = pytest.importorskip("ml_eda")
     path = tmp_path / "table.csv"
     pd.DataFrame({
         "a": np.arange(12.0), "b": np.arange(12.0) * 2,
-        "subset": ["Train"] * 6 + ["val"] * 3 + ["test"] * 2 + [None]
+        "subset": [train] * 6 + [valid] * 3 + [held] * 2 + [None]
     }).to_csv(path, index=False)
     problem = view_problem(monkeypatch, tmp_path, path, (
         "F: モデル a -> b と同じ", "差: mse(F(a), b)", ""
@@ -389,6 +395,10 @@ def test_split_column_of_table(
         "column": "subset", "counts": {"train": 6, "valid": 3, "test": 2},
         "lacking": True
     }
+    told = [item["message"] for item in inspect_data(problem)["findings"]]
+    told += recipe_from(problem)["notes"]
+    assert problem["data"].get("unused_split") is None
+    assert not any("決められない" in text for text in told)
     assert export_rows(problem, tmp_path / "dataset") == {
         "train": 6, "valid": 3, "test": 2
     }
@@ -412,7 +422,7 @@ def test_split_column_of_table(
     ({"split": ["train", "eval", " "]},
      {"column": "split", "values": ["eval", " "]}, "「eval」、空白だけの値を"),
     ({"part": ["学習", "評価", "検証"]},
-     {"column": "part", "values": ["学習", "評価", "検証"]}, "「学習」、「評価」"),
+     {"column": "part", "values": ["評価"]}, "「評価」を学習用"),
     ({"split": ["train", "val", "test"], "fold": ["test", "train", "train"]},
      {"columns": ["split", "fold"]}, "2 つあり \\(「split」「fold」\\)"),
     # 分け方の列でないもの. 学習用だけ, 学習用が無い

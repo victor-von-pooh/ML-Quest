@@ -189,18 +189,18 @@ SPLIT_ROWS = Template('''\
                if split in dataset.frames}
 ''')
 
-# 学習用の一部を検証用にする行
+# 学習用の一部を検証用にする行 (グラフのデータでも使う)
 HELD_ROWS = Template('''\
     # 元の分け方には検証用が無い. テスト用は最後の確認に残し, 学習用から分ける
     if "valid" not in tensors:
-        count = len(dataset.frames["train"])
+        count = $count
         held = max(1, round(count * $ratio))
         order = torch.randperm(
             count, generator=torch.Generator().manual_seed(0)
         )
         whole = tensors["train"]
         tensors["valid"], tensors["train"] = (
-            {name: value[rows] for name, value in whole.items()}
+            {name: $picked for name, value in whole.items()}
             for rows in (order[:held], order[held:])
         )
         print(f"検証用の分割が無いので, 学習用の {count:,} 件のうち {held:,} 件"
@@ -257,15 +257,28 @@ ALL_ROWS = '''\
                for name in names}
 '''
 
-# 分割ごとに取り出す行と, 全てのグラフを取り出す行 (グラフのデータ)
-GRAPH_ROWS = '''\
+# グラフのデータで, 分割がそろっているかを確認する行と, 検証用の無い分け方が書い
+# てあるときに確認する行, 分割ごとに取り出す行, 全てのグラフを取り出す行
+GRAPH_CHECK = '''\
     if dataset.info.get("unit") != "graph" or not (
         {"train", "valid"} <= set(dataset.info["splits"])
     ):
         stop("データセットに、学習用と検証用のグラフがそろっていません。", [
             "データの分析で、グラフの 1 枚を 1 件にし、検証用の割合を 0 より大"
-            "きくして書き出してください。"
+            "きくするか、分け方の列に valid と書いたグラフを入れて、書き出して"
+            "ください。"
         ])
+'''
+GRAPH_HELD_CHECK = '''\
+    if dataset.info.get("unit") != "graph" or (
+        dataset.info["splits"].get("train", {}).get("graphs", 0) < 2
+    ):
+        stop("データセットに、学習用のグラフが 2 枚以上ありません。", [
+            "データの分析で、グラフの 1 枚を 1 件にし、学習用のグラフを増やして"
+            "書き出してください。"
+        ])
+'''
+GRAPH_ROWS = '''\
     names = dict(cfg.data.names)
     tensors = {split: split_values(dataset, split, names)
                for split in ("train", "valid", "test")
@@ -363,6 +376,47 @@ def split_values(dataset: Any, split: str, names: dict) -> dict:
               for name, part in names.items()}
 
     return values
+'''
+
+# 選んだグラフだけを持つ入れ物 (学習用の一部を検証用にするとき)
+PICKED_GRAPHS = '''\
+class Picked:
+    def __init__(self, values: Any, rows: torch.Tensor):
+        # グラフの番号で選べる値と, 持つグラフの番号を保存
+        self.values, self.rows = values, rows
+
+    def __len__(self) -> int:
+        """
+        グラフの枚数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        count: int
+            枚数
+        """
+        return len(self.rows)
+
+    def __getitem__(self, index: Any) -> torch.Tensor:
+        """
+        持っているグラフから選んだものの値を返す関数
+
+        Parameters
+        ----------
+        index: Any
+            持っているグラフの中での, 番号の並びか範囲
+
+        Returns
+        ----------
+        rows: torch.Tensor
+            選んだグラフの値をつなげたもの
+        """
+        return self.values[self.rows[index]]
+
+
 '''
 
 # 表の列を取り出す関数
@@ -1051,12 +1105,14 @@ def compose_script(problem: dict, literal: Callable) -> str:
         predict=literal(str(active_value(problem, f"{PART}.what") or ""))
     )]
     if names:
+        if graph and rows and lacks_valid(problem):
+            parts.append(PICKED_GRAPHS)
         parts.append(DATA_PART.substitute(
             tensors="分割の名前から, 名前を付けたデータ" if rows
             else "名前から, 全ての行のデータ",
             collect=(
-                (GRAPH_ROWS if rows else ALL_GRAPHS) if graph
-                else split_lines(problem, reading) if rows else ALL_ROWS
+                split_lines(problem, reading) if rows
+                else ALL_GRAPHS if graph else ALL_ROWS
             ),
             values=text_values(reading) if texts
             else COLUMN_VALUES if table
@@ -1289,24 +1345,81 @@ def split_lines(problem: dict, reading: Reading) -> str:
         read_data の途中の行 (データに書いてある分け方に検証用が無ければ, 学習
         用の一部を検証用にする行も)
     """
-    given, texts = written_split(problem), bool(reading.sequences)
-    rows = SPLIT_ROWS.substitute(texts=", text_uses(cfg)" if texts else "")
-    if not given or "valid" in given["counts"]:
-        lines = SPLIT_CHECK + rows
-    elif texts:
+    graph, held = content_kind_of(problem) == "graph", lacks_valid(problem)
+    texts = bool(reading.sequences)
+    if graph:
+        lines = (GRAPH_HELD_CHECK if held else GRAPH_CHECK) + GRAPH_ROWS
+    else:
+        lines = (HELD_CHECK if held else SPLIT_CHECK) + SPLIT_ROWS.substitute(
+            texts=", text_uses(cfg)" if texts else ""
+        )
+    if held and texts:
         name = json.dumps(asked_name(reading), ensure_ascii=False)
         talk = asked_talk(reading) is not None
-        lines = HELD_CHECK + rows + HELD_TEXTS.substitute(
+        lines += HELD_TEXTS.substitute(
             ratio=HELD_RATIO,
             asked=TALK_STARTS.substitute(name=name) if talk
             else f"whole[{name}]",
             same="初めの user の発言までが同じ会話は" if talk else
             "同じ問いの行は", kind="会話の始まり" if talk else "問い"
         )
-    else:
-        lines = HELD_CHECK + rows + HELD_ROWS.substitute(ratio=HELD_RATIO)
+    elif held:
+        lines += HELD_ROWS.substitute(
+            ratio=HELD_RATIO,
+            count='dataset.info["splits"]["train"]["graphs"]' if graph
+            else 'len(dataset.frames["train"])',
+            picked="Picked(value, rows)" if graph else "value[rows]"
+        )
 
     return lines
+
+
+def lacks_valid(problem: dict) -> bool:
+    """
+    データに書いてある分け方に, 検証用が無いかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    lacking: bool
+        無いか (分け方が書いていなければ False. 検証用の割合を決めて分ける)
+    """
+    given = written_split(problem)
+    lacking = bool(given) and "valid" not in given["counts"]
+
+    return lacking
+
+
+def dividing_text(problem: dict) -> str:
+    """
+    データの分析の段階での, 分け方の選び方を伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (学習するモデルのあるもの)
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    given = written_split(problem)
+    text = "検証用の分割を必ず作ってください。" if not given else (
+        f"分割は、列「{given['column']}」に書いてある分け方のとおりにしてくだ"
+        "さい。"
+    )
+    if lacks_valid(problem):
+        text += (
+            "検証用が無いので、学習のコードが、学習用の "
+            f"{HELD_RATIO:.0%} を検証用に使います。"
+        )
+
+    return text
 
 
 def train_count(problem: dict, rows: Optional[int]) -> int:
@@ -1560,7 +1673,7 @@ def compose_steps(problem: dict) -> list[dict]:
     steps = []
     if names and content_kind_of(problem) == "graph":
         steps.append({"stage": "data", "optional": False,
-                      "text": graph_step(bool(rows))})
+                      "text": graph_step(problem, bool(rows))})
     elif names:
         # 画像や音声と組にした配列と, データの形から決めたモデルの大きさ
         paired = "、".join(f"`{part}`"
@@ -1574,15 +1687,9 @@ def compose_steps(problem: dict) -> list[dict]:
             f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
             f"ます。{RESIZE_HINT}"
         ) if sizes else ""
-        given = written_split(problem)
-        divided = "検証用の分割を必ず作ってください。" if not given else (
-            f"分割は、列「{given['column']}」に書いてある分け方のとおりにしてく"
-            "ださい。" + ("" if "valid" in given["counts"] else
-                       "検証用が無いので、学習のコードが、学習用の "
-                       f"{HELD_RATIO:.0%} を検証用に使います。")
-        )
+        divided = dividing_text(problem)
         split = divided + language_split(
-            reading, bool(given)
+            reading, bool(written_split(problem))
         ) if reading.sequences else (
             f"{divided}式は、ここで書き出した値で計算します。モデルの出力の目標"
             "にする値が 0 から大きく離れているなら、「標準化」の手順を足してくだ"
@@ -1616,12 +1723,14 @@ def compose_steps(problem: dict) -> list[dict]:
     return steps
 
 
-def graph_step(learned: bool) -> str:
+def graph_step(problem: dict, learned: bool) -> str:
     """
     グラフのデータで, データの分析の段階ですることの文を作る関数
 
     Parameters
     ----------
+    problem: dict
+        問題の設定 (グラフのデータのもの)
     learned: bool
         学習するモデルがあるか (無ければ, 全てのグラフを使って答えを決める)
 
@@ -1631,7 +1740,7 @@ def graph_step(learned: bool) -> str:
         画面の文
     """
     split = (
-        "検証用の分割を必ず作ってください。" if learned else
+        dividing_text(problem) if learned else
         "全てのグラフを使って答えを決めるので、分け方は「全て学習用」にしてくだ"
         "さい。"
     )

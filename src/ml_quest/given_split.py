@@ -12,11 +12,10 @@ import pandas as pd
 # 分割の名前と, 画面に出す名前 (数える順)
 SPLIT_TITLES = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
 
-# 分け方として読めなくても, 分け方を書いたとみなす値. eval や holdout は, データ
-# によって検証用のこともテスト用のこともあるので, どちらかに決めない
-TRAIN_WORDS = ("学習", "学習用", "訓練", "訓練用")
-REST_WORDS = ("検証", "検証用", "テスト", "テスト用", "評価", "評価用",
-              "eval", "evaluation", "holdout", "hold-out")
+# 学習用でない分け方を書いたとみなす値のうち, 分け方として読めないもの. eval や
+# holdout は, データによって検証用のこともテスト用のこともあるので, どちらかに決
+# めない
+REST_WORDS = ("評価", "評価用", "eval", "evaluation", "holdout", "hold-out")
 
 # 大きな表の全ての列を数えないように, 初めに見る値の数
 SAMPLED = 200
@@ -124,7 +123,7 @@ def unread_files(files: list[str], names: Mapping[str, str]) -> list[str]:
         if path.name.lower().startswith(SCENE_FILE)
     }
     unread = [file for file, title in titles.items() if title not in names]
-    known = any(title in names or title in (*TRAIN_WORDS, *REST_WORDS)
+    known = any(title in names or title in REST_WORDS
                 for title in titles.values())
 
     return unread if known and len(titles) > 1 else []
@@ -155,7 +154,7 @@ def column_split(
     # 大きな表の全ての列を数えないように, 一部の値で見分ける
     if column not in frame:
         return None
-    train = {*TRAIN_WORDS, *(key for key in names if names[key] == "train")}
+    train = {key for key in names if names[key] == "train"}
     rest = {*REST_WORDS, *(key for key in names if key not in train)}
     step = max(1, len(frame) // SAMPLED)
     first = frame[column].dropna().iloc[:1]

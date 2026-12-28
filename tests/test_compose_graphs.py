@@ -648,30 +648,78 @@ def test_single_network_is_told(tmp_path: Path) -> None:
     assert project_error(graph_problem(source, *TASKS["ways"][:3])) is None
 
 
-def test_written_split_is_not_used_silently(tmp_path: Path) -> None:
+def write_split(source: Path, splits: list[Optional[str]]) -> None:
     """
-    グラフごとの分け方の列があっても, グラフのデータではまだ使えないので, 無作為
-    に分けることを伝える
+    グラフごとの表に, 分け方の列を書く関数
+
+    Parameters
+    ----------
+    source: Path
+        頂点と辺の表のあるフォルダ (write_roads の結果)
+    splits: list[Optional[str]]
+        町ごとの分け方
+
+    Returns
+    ----------
+    None
+    """
+    pd.DataFrame({
+        "町": [f"町{index}" for index in range(len(splits))], "split": splits
+    }).to_csv(source / "graphs.csv", index=False)
+
+
+@pytest.mark.parametrize("splits, words", [
+    (["train"] * 18 + ["val"] * 6 + ["test"] * 6, "学習用 18 件、検証用 6 件"),
+    (["train"] * 20 + ["test"] * 10, "検証用が無いので"),
+])
+def test_written_split_is_drafted(
+    tmp_path: Path, splits: list[str], words: str
+) -> None:
+    """
+    グラフごとの表に書いてある分け方を, レシピの下書きで使い, そのとおりに書き出
+    せる. モデルの無い課題では, 全てのグラフを使うので分けない
+    """
+    import ml_eda
+
+    source = write_roads(tmp_path)
+    write_split(source, splits)
+    problem = graph_problem(source, *TASKS["ways"][:3])
+    drafted = recipe_from(problem)
+    assert drafted["recipe"]["split"] == {"method": "given", "column": "split"}
+    assert words in "".join(drafted["notes"])
+    assert "列「split」に書いてある分け方" in next_steps(problem)[0]["text"]
+    assert apply_recipe(problem, drafted["recipe"])["conflicts"] == []
+    info = ml_eda.export_dataset(loaded(problem), drafted["recipe"],
+                                 tmp_path / "dataset")
+    assert info["splits"]["train"]["graphs"] == splits.count("train")
+    assert info["splits"]["test"]["graphs"] == splits.count("test")
+
+    whole = graph_problem(source, *TASKS["ratio"][:3])
+    assert recipe_from(whole)["recipe"]["split"] == {"method": "none"}
+
+
+def test_partly_written_split_is_told(tmp_path: Path) -> None:
+    """
+    分け方の書いていないグラフがあれば, 無作為に分けることと, 使えるようにする直
+    し方を伝える
     """
     source = write_roads(tmp_path)
-    towns = [f"町{index}" for index in range(30)]
-    pd.DataFrame({
-        "町": towns, "split": ["train"] * 20 + ["test"] * 10
-    }).to_csv(source / "graphs.csv", index=False)
+    write_split(source, ["train"] * 20 + ["test"] * 8 + [None] * 2)
     problem = graph_problem(source, *TASKS["ways"][:3])
-    assert problem["data"]["split"]["column"] == "split"
     drafted = recipe_from(problem)
     assert drafted["recipe"]["split"]["method"] == "random"
-    assert any("列「split」に書いてある分け方は、グラフのデータではまだ使えない"
-               in note for note in drafted["notes"])
-    assert apply_recipe(problem, drafted["recipe"])["conflicts"] == []
+    assert any("列「split」に分け方の書いていないグラフがある" in note
+               for note in drafted["notes"])
 
 
-@pytest.mark.parametrize("name", list(TASKS))
-def test_train_from_tables(name: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("name, written", [
+    *((name, False) for name in TASKS), ("ways", True)
+])
+def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
     """
     頂点と辺の表を入れて式に答えると, 書き出した学習のコードが書き換えずに終わ
-    り, 確認に使う値が良くなる
+    り, 確認に使う値が良くなる. 検証用の無い分け方が書いてあれば, 学習用の一部を
+    検証用に使う
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -679,7 +727,10 @@ def test_train_from_tables(name: str, tmp_path: Path) -> None:
     import ml_found
 
     names, terms, measures, most, changes = TASKS[name]
-    problem = graph_problem(write_roads(tmp_path), names, terms, measures,
+    source = write_roads(tmp_path)
+    if written:
+        write_split(source, ["train"] * 24 + ["test"] * 6)
+    problem = graph_problem(source, names, terms, measures,
                             tmp_path / "copies")
     assert compose_faults(problem) == []
     project = tmp_path / "project"
@@ -691,6 +742,7 @@ def test_train_from_tables(name: str, tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    assert ("24 件のうち 4 件を検証用に" in done.stdout) == written
     run = next((project / "outputs").glob("*/*/*"))
     rows = {item["name"]: item["rows"]
             for item in ml_found.load_evaluations(str(run))}
