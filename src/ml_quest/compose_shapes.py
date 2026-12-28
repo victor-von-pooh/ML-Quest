@@ -1754,21 +1754,11 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
     for (key, port), given in zip(ports.items(), trees):
         written = port.get("shape")
         for tree in given:
-            sizes = shapes.tree(tree)
-            shape = one_row(sizes)
-            # 画像や格子を読むモデルは, 縦と横や長さが違っても使える. 1 つの
-            # 数と, 件数の軸の無い 1 件だけの値も渡せる
-            if not (written and shape and sizes) or len(written) > 1 or (
-                sizes[-1] in (*written, None)
-            ):
+            shape = wrong_size(shapes, written, tree)
+            if shape is None:
                 continue
-            lined = columns_joined(tree)
-            if lined and (shapes.tree(lined) or [None])[-1] in written:
-                message = (
-                    f"モデル {name} に渡している {ast.unparse(tree)} は、件数"
-                    "が増える向きに値をつなぎます。"
-                    f"「{ast.unparse(lined)}」と書くと、1 件ごとに並びます。"
-                )
+            message = joined_message(shapes, name, written, tree)
+            if message:
                 return message, ""
             right = {**ports, key: {**port, "shape": shape}}
             message = (
@@ -1779,6 +1769,37 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
             return message, model_example(reading, name, right)
 
     return "", ""
+
+
+def joined_message(
+    shapes: Shapes, name: str, written: list, tree: ast.expr
+) -> str:
+    """
+    モデルに渡す値を, 件数が増える向きにつないでいることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    name: str
+        モデルの名前
+    written: list
+        受け取る 1 件の形
+    tree: ast.expr
+        渡している値の構文木 (大きさが合わないもの)
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (つなぐ向きを変えても合わないか, つないでいなければ空)
+    """
+    lined = columns_joined(tree)
+    message = (
+        f"モデル {name} に渡している {ast.unparse(tree)} は、件数が増える向きに"
+        f"値をつなぎます。「{ast.unparse(lined)}」と書くと、1 件ごとに並びます。"
+    ) if lined and (shapes.tree(lined) or [None])[-1] in written else ""
+
+    return message
 
 
 def columns_joined(tree: ast.expr) -> Optional[ast.Call]:
@@ -1803,6 +1824,38 @@ def columns_joined(tree: ast.expr) -> Optional[ast.Call]:
     ) else None
 
     return lined
+
+
+def wrong_size(
+    shapes: Shapes, written: Optional[list], tree: ast.AST
+) -> Optional[list]:
+    """
+    モデルに渡している値の 1 件の形を, 受け取る大きさと合わなければ返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    written: Optional[list]
+        受け取る 1 件の形 (決まっていなければ None)
+    tree: ast.AST
+        渡している値の構文木
+
+    Returns
+    ----------
+    shape: Optional[list]
+        渡している値の 1 件の形 (合っているか, 分からなければ None)
+    """
+    # 画像や格子を読むモデルは, 縦と横や長さが違っても使える. 1 つの数と, 件数
+    # の軸の無い 1 件だけの値も渡せる
+    sizes = shapes.tree(tree)
+    shape = one_row(sizes)
+    if not (written and shape and sizes) or len(written) > 1 or (
+        sizes[-1] in (*written, None)
+    ):
+        return None
+
+    return shape
 
 
 def model_example(

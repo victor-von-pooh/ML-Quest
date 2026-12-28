@@ -1,8 +1,10 @@
 # 役割「式で組み立てる」の, 式の値が実数か複素数か. 計算はせず, 書いた行だけか
 # ら求め, モデルの受け取るものと出すものに書き込む
 import ast
+from itertools import zip_longest
 from typing import Mapping, Optional
 
+from ml_quest.compose_follow import follow_path
 from ml_quest.compose_lines import (
     Fault, Reading, plain_line, split_outside
 )
@@ -47,10 +49,11 @@ def check_complex(shapes: Shapes, traits: Mapping[str, Mapping]) -> None:
 
     # 出すものは, モデルの行に「複素数」と書いたものと, 複素数と同じ形にす
     # るもの. 途中の量の種類は出すものの種類で決まるので, 先に決める. 既製の
-    # モデルと, ほかのモデルと同じ形にするモデルには, 受け取るものの形が無い
+    # モデルには受け取るものの形が無く, ほかのモデルと同じ形にするモデルの形は,
+    # 相手の行だけで決まる
     waves = {name for name, trait in traits.items() if trait.get("complex")}
     networks = {name: network for name, network in reading.networks.items()
-                if "inputs" in network}
+                if "inputs" in network and "copies" not in network}
     for network in networks.values():
         for port in network["outputs"].values():
             if network.get("complex"):
@@ -62,12 +65,16 @@ def check_complex(shapes: Shapes, traits: Mapping[str, Mapping]) -> None:
                 port["complex"] = True
     names = complex_names(shapes, waves)
 
-    # 受け取るものは, 渡している値で決まる
+    # 受け取るものは, 渡している値で決まる (同じ形にするモデルに渡す値も見る)
     for name, network in networks.items():
+        given = zip_longest(*(
+            passed_trees(reading, item) for item in reading.networks
+            if follow_path(reading, item)[-1] == name
+        ), fillvalue=[])
         for place, (port, trees) in enumerate(zip(
-            network["inputs"].values(), passed_trees(reading, name)
+            network["inputs"].values(), given
         )):
-            passed = next((tree for tree in trees
+            passed = next((tree for tree in sum(trees, [])
                            if is_complex(reading, tree, names)), None)
             if passed is not None and network.get("complex"):
                 port["complex"] = True
@@ -150,7 +157,9 @@ def complex_names(shapes: Shapes, waves: set[str]) -> set[str]:
     }
     for name in reading.networks:
         ports = followed(reading, name).get("outputs") or {}
-        names.update(key for key, port in ports.items()
+        # 同じ形にするモデルは, 出すものの名前だけを自分の行に書ける
+        keys = reading.networks[name].get("outputs") or ports
+        names.update(key for key, port in zip(keys, ports.values())
                      if port.get("complex") and key in reading.outputs)
         if any(port.get("complex") for port in ports.values()):
             names.add(name)

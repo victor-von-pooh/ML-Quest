@@ -1424,7 +1424,7 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
     network: dict
         inputs と outputs (名前から shape と kind の辞書. 受け取るものを
         書かなければ inputs は空で, 式から決める), width, depth, complex,
-        weights, copies (同じ形にする相手のモデル)
+        weights, copies (同じ形にする相手のモデル. ほかの決まりより優先する)
 
     Raises
     ----------
@@ -1462,9 +1462,11 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
         else:
             read_option(piece, model, network)
 
-    # 相手を追いかけるモデルは, 相手と同じ形
-    if not arrow and "follows" in model:
+    # 相手を追いかけるモデルは, 相手と同じ形. 自分の形も書いてあれば, 相手と
+    # 同じかを確かめるために読む (compose_follow)
+    if "follows" in model:
         network["copies"] = model["follows"]
+    if not arrow and "copies" in network:
         return model, network
     if not arrow or not outputs:
         raise LineError(
