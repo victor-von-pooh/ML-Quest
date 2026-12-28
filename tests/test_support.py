@@ -330,7 +330,7 @@ def test_absent_and_apart_are_told_apart() -> None:
     assert states(absent)["materials", "graph"] == "absent"
     assert states(absent)["shapes", "order"] == "apart"
     assert absent["text"] == (
-        "式で書ける課題なら、「式で組み立てる」で学習のコードを書き出せます。"
+        "良し悪しを数の式で書けるなら、「式で組み立てる」で学習のコードを書き出せます。"
         "この課題に使える雛形は、まだありません。材料の「グラフ」に対応する"
         "雛形は、まだ 1 つもありません。"
     )
@@ -344,7 +344,7 @@ def test_absent_and_apart_are_told_apart() -> None:
     apart = form_support(shaped_problem("answers", "image", "map", "labels"))
     assert set(states(apart).values()) == {"apart"}
     assert apart["text"] == (
-        "式で書ける課題なら、「式で組み立てる」で学習のコードを書き出せます。"
+        "良し悪しを数の式で書けるなら、「式で組み立てる」で学習のコードを書き出せます。"
         "この課題に使える雛形は、まだありません。足りないのは、「画像」を"
         "受け取り、「位置ごとの値」を出す雛形です。1 つずつなら、どの答えに"
         "も、使える雛形があります。"
@@ -1343,10 +1343,11 @@ def test_policy_without_environment_is_partial(first: Optional[str]) -> None:
     )
     assert support["next"] == [
         "材料の「環境やシミュレータ」が実際にあるなら、答えに足してください。",
-        "答えの全てに合わせて学ぶなら、「式で組み立てる」を選ぶと、使うもの"
-        "と式を書くだけで学習のコードを書き出せます。",
-        "式で書けない課題なら、「合う雛形は無い」を選ぶと、書いた形をそのまま"
-        "残せます。"
+        "答えの全てに合わせて学ぶ場合、良し悪しを数の式で書けるなら (例: 元の"
+        "入力と作り直した出力の差を小さくする、方程式を満たす)、「式で組み立"
+        "てる」を選びます。",
+        "人が見たり聞いたりして決めるしかないなら、「合う雛形は無い」を選びま"
+        "す。"
     ]
 
 

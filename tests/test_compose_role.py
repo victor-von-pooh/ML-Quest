@@ -151,7 +151,7 @@ def test_way_to_formulas_is_told() -> None:
                         ("shapes", "field"), ("clues", "formula")):
         problem = answer(problem, f"{PART}.{name}", [value])
     assert form_support(problem)["text"].startswith(
-        "式で書ける課題なら、「式で組み立てる」で学習のコードを書き出せます。"
+        "良し悪しを数の式で書けるなら、「式で組み立てる」で学習のコードを書き出せます。"
     )
 
 
