@@ -10,6 +10,7 @@ from ml_quest.compose_language import labels_fixed
 from ml_quest.compose_lines import (
     NAME, Reading, plain_line, split_outside
 )
+from ml_quest.compose_logic import UNEQUAL, spelled_logic
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, SPREAD, FormulaError, formula_names,
     parse_formula, relation_of
@@ -17,6 +18,9 @@ from ml_quest.formula_syntax import (
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
+
+# 使えない書き方の文のうち, 直した例があれば要らない説明 (formula_syntax の unusable)
+ONLY_WAY = "数、名前、四則、比べる記号、決まった関数、添字だけで書いてください。"
 
 # 微分をほかの書き方で書いた所 (du/dx, ∂u/∂x, ∂^2u/∂x^2)
 FRACTION = re.compile(
@@ -97,10 +101,12 @@ def repaired(
     fixed: str
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
-    steps = (spelled_sides, spelled_pointed, spelled_bars, spelled_words,
-             spelled_lists, spelled_slopes, spelled_places, spelled_products,
-             spelled_labels)
-    fixed = plain_line(text).replace("**", "^")
+    steps = (spelled_sides, spelled_pointed, spelled_bars, spelled_logic,
+             spelled_words, spelled_lists, spelled_slopes, spelled_places,
+             spelled_products, spelled_labels)
+    # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
+    # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
+    fixed = spelled_logic(checker, plain_line(text).replace("**", "^"))
     # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
            and word not in ("True", "False")
@@ -128,11 +134,14 @@ def like_written(fixed: str, shown: str) -> str:
     Returns
     ----------
     text: str
-        == を =, ** を ^ に戻した式 (書いた行にあれば, そのまま)
+        == を =, ** を ^ に戻した式 (書いた行にあれば, そのまま. 違うかを比べる
+        記号を直した「1 - (a == b)」の == は, 条件と見分けられるように残す)
     """
     text = fixed
     for inner, usual in (("==", "="), ("**", "^")):
-        if inner not in shown:
+        if inner not in shown and not (
+            inner == "==" and UNEQUAL.search(shown)
+        ):
             text = text.replace(inner, usual)
 
     return text
@@ -192,7 +201,7 @@ def short_message(message: str, fixed: str) -> str:
     """
     short = message
     if fixed:
-        short = message.replace(USABLE, "")
+        short = message.replace(USABLE, "").replace(ONLY_WAY, "")
         if "という関数は使えません。" in short:
             short = short.partition("。")[0] + "。"
 
