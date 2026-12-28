@@ -218,6 +218,14 @@ NEAR = re.compile(
     r"(?:ほど|方|ほう)"
 )
 
+# 確認に使う値の名前の括弧に書いた注釈のうち, 向きか既知の値か学習の決まりの書き
+# 間違いかもしれないもの. 数のある注釈も, 既知の値のつもりかもしれない
+NOTED = re.compile(r"\d|最|既知|厳密|正しい|正解|理論|学習|選|良|いい|best",
+                   re.IGNORECASE)
+
+# 単位の「/」の代わりに, 名前に残す記号 (U+2215)
+UNIT_SLASH = "\N{DIVISION SLASH}"
+
 # 使う値の名前の括弧に書く, 「と並べる」か「並べる:」の部分
 BESIDE = re.compile(
     r"\s*(?:を?(?:横|隣)に|を?一緒に|と|も|を)?\s*並べ"
@@ -2929,6 +2937,7 @@ def titled_formula(
         name, item = use_of(title, formula, reading)
         return name, item
     read = term_of if place == "terms" else measure_of
+    title = named_unit(title)
     name, item = read(title, formula, reading)
     for other in ("terms", "measures"):
         if (other, name) in reading.lines:
@@ -3005,6 +3014,32 @@ def split_note(title: str) -> tuple[str, str]:
     note = title[index + 1:-1].strip() if closed else ""
 
     return name, note
+
+
+def named_unit(title: str) -> str:
+    """
+    名前の括弧に書いた単位の「/」を, 名前に使える割り算の記号に替える関数
+
+    「/」は, 学習の記録で指標の名前を分ける文字なので, 名前には使えない. 速さ
+    (m/s) のような単位は, 見た目の同じ記号に替えて残す
+
+    Parameters
+    ----------
+    title: str
+        例: 速さ (m/s、小さいほど良い)
+
+    Returns
+    ----------
+    title: str
+        替えた名前 (単位でない「/」は, そのまま)
+    """
+    head, note = split_note(title)
+    pieces = [piece.replace("/", UNIT_SLASH) if UNIT.fullmatch(piece)
+              else piece for piece in split_outside(note, ",")]
+    if "/" in note and head:
+        title = f"{head} ({', '.join(pieces)})"
+
+    return title
 
 
 def way_told(word: str, text: str) -> str:
@@ -3329,7 +3364,7 @@ def measure_of(
     Returns
     ----------
     name: str
-        向きと既知の値を除いた名前
+        向きと既知の値を除いた名前 (単位などの注釈は, 括弧に残す)
     item: dict
         ML-Found の measures の 1 つ (formula, better, known, final). better
         は, 向きを書いた値にだけ付ける (使ったお金や着いた位置のような値に,
@@ -3352,6 +3387,7 @@ def measure_of(
             or way_word(f"({piece})", formula)[0]]
     if not name or not ways and not re.search(words, note):
         return title, item
+    kept, chosen = [], False
     for piece in pieces:
         value = re.fullmatch(
             r"(?:既知の)?(?:最良|既知|厳密解?|正しい値|理論値?)(?:の値)?"
@@ -3360,19 +3396,26 @@ def measure_of(
         if piece in ways:
             continue
         if piece.endswith("選ぶ"):
-            reading.best = name
+            chosen = True
         elif piece.startswith("学習の後"):
             item["final"] = True
         elif value and is_formula(value.group(1)):
             item["known"] = number_or_formula(value.group(1))
+        elif UNIT.fullmatch(piece) or piece and not NOTED.search(piece):
+            # 単位などの注釈は, 結果の表でも見えるように名前に残す
+            kept.append(piece)
         else:
             raise LineError(
                 f"「{piece}」を読めません。括弧の中に書けるのは、「大きいほど"
                 "良い」か「小さいほど良い」、「最良 12」のような既知の値、"
-                "「学習の後だけ」、「最良の時点を選ぶ」です。例: 「半径 (大きい"
-                "ほど良い、最良 12): min(r)」。"
+                "「学習の後だけ」、「最良の時点を選ぶ」と、mm のような単位で"
+                "す。例: 「半径 (mm、大きいほど良い、最良 12): min(r)」。"
             )
-    if reading.best == name and "better" not in item:
+    if kept:
+        name += f" ({'、'.join(kept)})"
+    if chosen:
+        reading.best = name
+    if chosen and "better" not in item:
         raise LineError(
             f"最良の時点を「{name}」で選ぶには、値が小さいほど良いか、大きいほ"
             "ど良いかも書いてください。例: 「半径 (大きいほど良い、最良の時点を"
