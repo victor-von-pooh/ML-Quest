@@ -541,6 +541,26 @@ def test_progress_is_told(names: str, formula: str, words: str) -> None:
     assert sentence is not None and words in sentence
 
 
+@pytest.mark.parametrize(("line", "formula", "example"), [
+    ("π: モデル x -> 1", "mean(π(x)^2)", "pi_1: モデル x -> 1"),
+    ("π: 求める 3", "sum(π^2)", "pi_1: 求める 3"),
+    ("π_old: モデル x -> 1", "mean(π_old(x)^2)", "pi_old: モデル x -> 1"),
+])
+def test_pi_as_a_name_is_told(line: str, formula: str, example: str) -> None:
+    """
+    式の π は円周率として読むので, 名前を付けた行で, 別の名前にするように伝え
+    る. 式の中の円周率は止めない
+    """
+    names = "x: 0..1\n"
+    fault = read_compose(names + line, f"a: {formula}").faults[0]
+    assert (fault.field, fault.line) == ("names", 2)
+    assert fault.message.startswith("π は、円周率として読むので、")
+    assert fault.example == example
+    assert read_compose(
+        f"{names}k: 求める\n波 = k * sin(2 * π * x)", "a: mean((波 - x)^2)"
+    ).faults == []
+
+
 def test_progress_can_be_used_everywhere() -> None:
     """
     学習の進み具合は, 途中の量, 繰り返し, 小さくする式, 守る条件, 確認に使う
