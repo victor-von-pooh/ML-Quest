@@ -1,6 +1,7 @@
 # 役割「式で組み立てる」の, 書き出すプロジェクトの中身 (config, 学習のスクリプ
 # ト, README, モデルの定義). 式は config の compose に書き, 学ばせ方は ML-Found
 # が式から決める
+import ast
 from functools import partial
 import json
 import math
@@ -1133,6 +1134,9 @@ EACH_RATE = (
     "動で上がる\n"
 )
 
+# 始めの値を何通りも試せる課題の config に足す, 試す数の説明の始め
+STARTS_LINE = "# starts は, 始めの値を試す数. "
+
 # 学習率の決め方 (試しながら探す課題では使わない)
 OPTIMIZER = Template('''optimizer:
   name: Adam
@@ -2036,7 +2040,9 @@ def compose_text(
         else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
         else "学習の長さ (更新の回数は epochs × compose.steps)",
         weighing=weighing_text(reading, names) + (
-            rate_text(reading) if has_own_rate(reading) else ""
+            rate_text(reading) if has_own_rate(reading)
+            else STARTS_LINE + f"{starts_time(reading)}\n"
+            if can_restart(reading) else ""
         ),
         compose=compose_yaml("compose", compose_config(
             reading, can_restart(reading)
@@ -2960,6 +2966,37 @@ def change_lines(
     return lines
 
 
+def starts_time(reading: Reading) -> str:
+    """
+    始めの値を試す数を増やすと, 学習の時間が何倍になるかの文を作る関数
+
+    ML-Found は始めの値の違う組をまとめて計算し, できない式だけを 1 組ずつ計算
+    する. 式の中で微分 d(…) を使う課題は, いつも 1 組ずつになる
+
+    Parameters
+    ----------
+    reading: Reading
+        始めの値を何通りも試せる, 読んだ行
+
+    Returns
+    ----------
+    text: str
+        config のコメントと README に書く文
+    """
+    sloped = any(
+        isinstance(node, ast.Call) and node.func.id == "d"
+        for text in formula_texts(reading)
+        for node in ast.walk(parse_formula(text, reading.models, mixed=True))
+    )
+    text = f"{USUAL_STARTS} 通りにすると, 学習の時間は" + (
+        f" {USUAL_STARTS} 倍ほどになる (試す数に比例して延びる)" if sloped
+        else "多くの課題で 2〜5 倍になる. 計算の重い課題では, 10 倍を超えることも"
+        "ある"
+    )
+
+    return text
+
+
 def restart_lines(reading: Reading) -> list[str]:
     """
     README の, 始めの値を何通りも試す方法の行を作る関数
@@ -2997,9 +3034,7 @@ def restart_lines(reading: Reading) -> list[str]:
                 f"」に直して書き出し直す. {told}{more} にする"
             )
         ]
-    lines.append("  - 学習の時間は, 16 通りで, 多くの課題では 2〜5 倍, 計算の重"
-                 "い課題では 10 倍ほどになる. 式に微分 `d(…)` があると, 試す数"
-                 "に比例して延びる")
+    lines.append(f"  - {starts_time(reading)}")
     if is_held(reading) and reading.places:
         lines.append("  - 2 通り以上にすると, 座標を使う条件の強さは自動では上が"
                      "らない. 守れなくなったら, その条件に `weight: 10` のように"
