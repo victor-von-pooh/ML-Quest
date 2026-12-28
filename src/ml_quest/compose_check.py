@@ -3,6 +3,7 @@
 # 画面が書いた行をその場で確かめるので, PyTorch を読まない
 import ast
 import re
+from collections import Counter
 from dataclasses import replace
 from typing import Mapping, Optional
 
@@ -20,7 +21,7 @@ from ml_quest.compose_lines import (
     Fault, Reading, is_language_row, split_outside, way_word
 )
 from ml_quest.compose_names import (
-    CONTENT_NAMES, plain_name, renamed_data, size_text
+    CONTENT_NAMES, LINK_NAMES, plain_name, renamed_data, size_text
 )
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, split_rows, titled
@@ -66,9 +67,14 @@ class Checker:
         self.reading = reading
         self.data = dict(data)
 
-        # 式には書けない元のフォルダか列の名前から, 式で使う名前を保存
-        self.renamed = {plain_name(origin): name for name, origin
+        # 式には書けない元のフォルダか列の名前から, 式で使う名前を保存. グラフの
+        # 頂点と辺の両方にある列には名前が 2 つあり, どちらのつもりかを決められ
+        # ないので, 直した例には使わない
+        self.origins = {name: plain_name(origin) for name, origin
                         in renamed_data(traits).items()}
+        counts = Counter(self.origins.values())
+        self.renamed = {origin: name for name, origin in self.origins.items()
+                        if counts[origin] == 1}
 
         # 式で使える名前と, そのうち d と at で使える名前 (モデルのほか) を保存
         self.names = [*self.data, *reading.defined, *sorted(reading.broken)]
@@ -191,7 +197,7 @@ class Checker:
             # 数式で決まった意味を持つ 1 文字と, 番号の付いた名前
             usual = re.fullmatch(r"[eijknT]|\w+_[ijkn]|[Ee]pochs?", word)
             hint = symbol_hint(text) if usual else ""
-            if word in self.renamed:
+            if word in self.origins.values():
                 hint = self.renamed_text(word)
             elif looped and len(word) == 1:
                 hint = f"今の回数は {STEP} (0 から) と書きます。"
@@ -229,7 +235,8 @@ class Checker:
         text: str
             文 (名前が替わった配列でなければ空)
         """
-        usable = self.renamed.get(name)
+        usable = " か ".join(key for key, origin in self.origins.items()
+                            if origin == name)
         text = (
             f"入れたデータの「{name}」は、式では {usable} と書きます。"
         ) if usable else ""
@@ -608,7 +615,7 @@ def check_models(checker: Checker) -> None:
             renamed = checker.renamed_text(source)
             if renamed:
                 # 同じ行のほかの名前も直した例
-                example = re.sub(
+                example = "" if source not in checker.renamed else re.sub(
                     r"\w+", lambda found: checker.renamed.get(
                         found[0], found[0]
                     ) if found[0] not in checker.names else found[0],
@@ -841,6 +848,10 @@ def check_sizes(
                 f"{'、'.join(map(str, sorted(counts)))} つ)。そろえてください。"
             )
             continue
+        message = number_message(reading, name, traits)
+        if message:
+            add_fault(reading, "names", name, message)
+            continue
         measured = fill_ports(shapes, fixed, name)
         message, example = size_mismatch(settled, name)
         if message:
@@ -896,7 +907,7 @@ def check_sizes(
         for tree in measured:
             reading.measured.update({
                 item: data[item] for item in used_names(tree, shapes.book)
-                if data.get(item) not in (None, [1])
+                if data.get(item) not in (None, [], [1])
             })
 
 
@@ -933,6 +944,84 @@ def check_cycles(reading: Reading) -> None:
                 f"ル {name} -> 1」のように、{name} をそのまま受け取るモデルだけ"
                 "です。"
             ))
+
+
+def number_message(
+    reading: Reading, name: str, traits: Mapping[str, Mapping]
+) -> str:
+    """
+    グラフのデータの番号を, モデルにそのまま渡していることを伝える関数
+
+    番号の大きさには意味が無いので, 小数にして渡しても学べない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの記録
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (無ければ空)
+    """
+    numbers = {item for item, trait in traits.items()
+               if trait.get("shape") == []}
+    given = [tree.id for trees in passed_trees(reading, name)
+             for tree in trees if isinstance(tree, ast.Name)]
+    wanted = [port.get("like")
+              for port in reading.networks[name]["outputs"].values()]
+    passed = next((item for item in given if item in numbers), None)
+    copied = next((item for item in wanted if item in numbers), None)
+    kinds = traits.get(passed or copied, {}).get("kinds")
+    message = ""
+    if passed is not None:
+        message = (
+            f"{passed} は番号なので、モデル {name} にはそのまま渡せません。"
+        ) + (
+            f"「{passed}の印 = one_hot({passed}, {kinds})」の行を足し、"
+            f"{passed} の代わりに {passed}の印 を渡してください。" if kinds
+            else f"{picked_example(passed, traits)}番号で選んだ値を渡してくださ"
+            "い。"
+        )
+    elif copied is not None:
+        message = (
+            f"{copied} は番号なので、モデル {name} からそのままは出せません。"
+        ) + (
+            f"「{copied} と同じ」を種類の数の {kinds} に替え、小さくする式を"
+            f"「ce({name}(…), {copied})」の形にしてください。" if kinds
+            else "出すものの大きさは、「と同じ」でなく数で書いてください。"
+        )
+
+    return message
+
+
+def picked_example(name: str, traits: Mapping[str, Mapping]) -> str:
+    """
+    番号で値を選ぶ書き方の例を作る関数
+
+    Parameters
+    ----------
+    name: str
+        番号の名前
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの記録
+
+    Returns
+    ----------
+    example: str
+        例: 「高さ[始点] のように、」 (番号が指す頂点かグラフの値が無ければ空)
+    """
+    target = traits[name].get("points_to")
+    held = next((item for item, trait in traits.items()
+                 if trait["per"] == target and trait["shape"]
+                 and item not in LINK_NAMES), None)
+    example = f"{held}[{name}] のように、" if held else ""
+
+    return example
 
 
 def unknown_causes(

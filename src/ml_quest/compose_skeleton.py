@@ -24,10 +24,13 @@ from ml_quest.compose_language_skeleton import (
     merge_lines, ready_names, ready_spec, rename_ready
 )
 from ml_quest.compose_lines import FIELDS, Reading
-from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, size_text
+from ml_quest.compose_names import (
+    CONTENT_NAMES, OWNER, TARGET_NAME, size_text
+)
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, RESIZE_HINT, data_columns, data_shapes, movable_shapes,
-    paired_names, read_composed, takes_all_rows, used_data
+    COMPOSE_KEYS, RESIZE_HINT, data_columns, data_shapes, data_traits,
+    movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
+    written_split
 )
 from ml_quest.compose_shapes import Shapes, formula_texts
 from ml_quest.formula_book import PROGRESS
@@ -36,7 +39,7 @@ from ml_quest.formula_syntax import (
 )
 from ml_quest.handoff import describe
 from ml_quest.names import TASK_NAMES
-from ml_quest.problem import active_value, content_kind_of, get_value
+from ml_quest.problem import active_value, content_kind_of
 from ml_quest.questions import BY_ID, PART
 
 # 学習に要るライブラリの, ML-Found の登録簿の機能の名前
@@ -61,10 +64,11 @@ SEARCH_UPDATES = 6000
 UPDATES = 3000
 STEPS = 20
 
-# データを 1 回に渡す件数, 無作為に分けるときの学習用の割合, 元の分け方に検証用
-# が無いときに学習用から分ける割合, エポック数の下と上 (件数が多くても何度かは
-# 見せ, 少なくても終わらなくならないように)
+# データを 1 回に渡す件数 (1 枚に何十もの頂点があるグラフは少なく), 無作為に分け
+# るときの学習用の割合, 元の分け方に検証用が無いときに学習用から分ける割合, エポ
+# ック数の下と上 (件数が多くても何度かは見せ, 少なくても終わらなくならないように)
 BATCH_SIZE = 64
+GRAPH_BATCH_SIZE = 16
 TRAIN_RATIO = 0.7
 HELD_RATIO = 0.15
 EPOCH_LIMITS = (20, 1000)
@@ -242,6 +246,114 @@ ALL_ROWS = '''\
     splits = [split_values(dataset, split, names) for split in dataset.frames]
     tensors = {name: torch.cat([values[name] for values in splits])
                for name in names}
+'''
+
+# 分割ごとに取り出す行と, 全てのグラフを取り出す行 (グラフのデータ)
+GRAPH_ROWS = '''\
+    if dataset.info.get("unit") != "graph" or not (
+        {"train", "valid"} <= set(dataset.info["splits"])
+    ):
+        stop("データセットに、学習用と検証用のグラフがそろっていません。", [
+            "データの分析で、グラフの 1 枚を 1 件にし、検証用の割合を 0 より大"
+            "きくして書き出してください。"
+        ])
+    names = dict(cfg.data.names)
+    tensors = {split: split_values(dataset, split, names)
+               for split in ("train", "valid", "test")
+               if split in dataset.info["splits"]}
+'''
+ALL_GRAPHS = '''\
+    # 全てのグラフが 1 つの答えを決めるので, 1 つにつなげて使う
+    if dataset.info.get("unit") != "graph" or (
+        list(dataset.info["splits"]) != ["train"]
+    ):
+        stop("データセットのグラフが、いくつかの分割に分かれています。", [
+            "全てのグラフを使って 1 つの答えを決めます。データの分析で、分け方"
+            "を「全て学習用」にして書き出してください。"
+        ])
+    names = dict(cfg.data.names)
+    tensors = {name: values[:] for name, values
+               in split_values(dataset, "train", names).items()}
+'''
+
+# 頂点と辺の値を取り出す関数
+GRAPH_VALUES = '''\
+class Rows:
+    def __init__(self, values: Any):
+        # グラフの番号で選べる, 頂点か辺かグラフごとの値を保存
+        self.values = values
+
+    def __len__(self) -> int:
+        """
+        グラフの枚数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        count: int
+            枚数
+        """
+        return len(self.values)
+
+    def __getitem__(self, index: Any) -> torch.Tensor:
+        """
+        選んだグラフの値を, 式で使う形にして返す関数
+
+        Parameters
+        ----------
+        index: Any
+            グラフの番号の並びか範囲
+
+        Returns
+        ----------
+        rows: torch.Tensor
+            選んだグラフの値をつなげた, (件数, 1) の小数
+        """
+        rows = self.values[index].float()[:, None]
+
+        return rows
+
+
+def split_values(dataset: Any, split: str, names: dict) -> dict:
+    """
+    分割 1 つの, 頂点と辺とグラフの値を取り出す関数
+
+    1 枚ごとに大きさが違うので, 値は, グラフの番号で選ぶと, 選んだ分だけをつな
+    げて返す入れ物にする
+
+    Parameters
+    ----------
+    dataset: Any
+        ML-EDA のグラフのデータセット
+    split: str
+        分割の名前
+    names: dict
+        式の名前から, 書き出した値の名前
+
+    Returns
+    ----------
+    values: dict
+        式の名前から, グラフの番号で選べる値. 辺の両端などの番号は整数の並び,
+        ほかは (件数, 1)
+    """
+    parts = dataset.joined(split)
+    missing = [part for part in names.values() if part not in parts]
+    if missing:
+        stop("データセットに、式で使う値がありません。", [
+            f"データの分析で、書き出す列に {part} を足してください。"
+            for part in dict.fromkeys(missing)
+        ])
+    numbers = {"node", "graph", *(
+        item["name"] for item in dataset.info["arrays"]
+        if item["dtype"] == "int64"
+    )}
+    values = {name: parts[part] if part in numbers else Rows(parts[part])
+              for name, part in names.items()}
+
+    return values
 '''
 
 # 表の列を取り出す関数
@@ -792,6 +904,42 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
     return rows
 
 
+def compose_reason(problem: dict) -> Optional[tuple[str, str]]:
+    """
+    式は読めても, 学習のコードをまだ書き出せない理由を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (役割が「式で組み立てる」)
+
+    Returns
+    ----------
+    reason: Optional[tuple[str, str]]
+        直すために変える問いの識別子と, エラーメッセージ (書き出せるなら
+        None)
+    """
+    reading = read_composed(problem)
+    if reading.faults or content_kind_of(problem) != "graph" or (
+        not used_data(problem, reading)
+    ):
+        return None
+    count = data_traits(problem).get(OWNER, {}).get("count")
+    reason = None
+    if count is None:
+        reason = ("data.source",
+                  "グラフの枚数と、頂点と辺の列が、まだ分かりません。データを入"
+                  "れ直してください。")
+    elif count == 1:
+        reason = ("data.source",
+                  "読んだグラフが 1 枚だけなので、学習のコードをまだ書き出せま"
+                  "せん。1 つの表に何枚ものグラフが入っているなら、どのグラフの"
+                  "行かを書いた列の名前を、頂点の表と辺の表の両方で graph_id に"
+                  "替えて、データを入れ直してください。")
+
+    return reason
+
+
 def compose_libraries(problem: dict) -> list[str]:
     """
     学習に要るライブラリの, 機能の名前を返す関数
@@ -837,7 +985,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     """
     reading = read_composed(problem)
     rows, names = network_rows(problem, reading), used_data(problem, reading)
-    table = content_kind_of(problem) not in CONTENT_NAMES
+    kind = content_kind_of(problem)
+    table, graph = kind not in CONTENT_NAMES, kind == "graph"
     paired = bool(paired_names(problem, names))
     own = [row for row in rows.values() if "inputs" in row]
     ready, texts = ready_names(reading), bool(reading.sequences)
@@ -879,9 +1028,12 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(DATA_PART.substitute(
             tensors="分割の名前から, 名前を付けたデータ" if rows
             else "名前から, 全ての行のデータ",
-            collect=split_lines(problem, reading) if rows else ALL_ROWS,
+            collect=(
+                (GRAPH_ROWS if rows else ALL_GRAPHS) if graph
+                else split_lines(problem, reading) if rows else ALL_ROWS
+            ),
             values=TEXT_VALUES if texts else COLUMN_VALUES if table
-            else MATERIAL_VALUES if paired
+            else GRAPH_VALUES if graph else MATERIAL_VALUES if paired
             else CONTENT_VALUES
         ))
     if texts:
@@ -899,7 +1051,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
             argument=", tensors: dict" if filled else "",
             document="\n    tensors: dict\n        分割の名前から, 名前を付けた"
                      "データ (形を埋める)" if filled else "",
-            fill=FILL_LINES if filled else ""
+            fill="" if not filled else FILL_LINES if not graph
+            # グラフの値は, 選んでから使う入れ物
+            else FILL_LINES.replace("[data]\n", "[data][:]\n")
         ))
     if weights:
         parts.append(WEIGHTS_PART)
@@ -1108,7 +1262,7 @@ def split_lines(problem: dict, reading: Reading) -> str:
         read_data の途中の行 (データに書いてある分け方に検証用が無ければ, 学習
         用の一部を検証用にする行も)
     """
-    given, texts = get_value(problem, "data.split"), bool(reading.sequences)
+    given, texts = written_split(problem), bool(reading.sequences)
     rows = SPLIT_ROWS.substitute(texts=", text_uses(cfg)" if texts else "")
     if not given or "valid" in given["counts"]:
         lines = SPLIT_CHECK + rows
@@ -1139,7 +1293,7 @@ def train_count(problem: dict, rows: Optional[int]) -> int:
     count: int
         件数 (データに分け方が書いてあれば, その学習用の件数)
     """
-    given = get_value(problem, "data.split")
+    given = written_split(problem)
     count = (given["counts"]["train"] if given
              else math.ceil((rows or 1000) * TRAIN_RATIO))
 
@@ -1201,6 +1355,8 @@ def compose_text(
     reading = read_composed(problem)
     rows, names = network_rows(problem, reading), used_data(problem, reading)
     batched = bool(names) and not takes_all_rows(problem, reading)
+    kind = content_kind_of(problem)
+    size = GRAPH_BATCH_SIZE if kind == "graph" else BATCH_SIZE
 
     # 点と更新の回数は, 使うものだけ
     sizes = "".join(text for name, text in SIZES.items() if (
@@ -1223,14 +1379,15 @@ def compose_text(
     data = "" if not names else (
         "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
         "ら, データの\n# 中の名前" + (
-            " (列)" if content_kind_of(problem) not in CONTENT_NAMES
+            " (列)" if kind not in CONTENT_NAMES
+            else " (頂点と辺とグラフの値)" if kind == "graph"
             else " (x は 1 件の中身, ほかは組にした配列)"
             if paired_names(problem, names)
             else " (x は 1 件の中身, y は正解)"
         ) + "\n"
         + compose_yaml("data", {
             "dataset": COMPOSE_DATASET,
-            **({"batch_size": LANGUAGE_BATCH if ready else BATCH_SIZE}
+            **({"batch_size": LANGUAGE_BATCH if ready else size}
                if batched else {}),
             "names": data_names(problem, names)
         })
@@ -1246,7 +1403,7 @@ def compose_text(
     count = train_count(problem, count)
     epochs = updates // STEPS if not batched else epoch_count(
         count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
-    ) if ready else epoch_count(count)
+    ) if ready else epoch_count(count, batch=size)
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
@@ -1282,9 +1439,13 @@ def data_names(problem: dict, names: list[str]) -> dict[str, str]:
     ----------
     places: dict[str, str]
         表なら列の名前, 1 件の中身で学ぶデータなら x (中身) か y (正解) か, 組
-        にした配列の材料の名前
+        にした配列の材料の名前. グラフなら, 書き出した値の名前
     """
-    if content_kind_of(problem) in CONTENT_NAMES:
+    if content_kind_of(problem) == "graph":
+        traits = data_traits(problem)
+        places = {name: traits.get(name, {}).get("array", name)
+                  for name in names}
+    elif content_kind_of(problem) in CONTENT_NAMES:
         paired = paired_names(problem, names)
         places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
                   for name in names}
@@ -1357,7 +1518,10 @@ def compose_steps(problem: dict) -> list[dict]:
     reading = read_composed(problem)
     rows, names = network_rows(problem, reading), used_data(problem, reading)
     steps = []
-    if names:
+    if names and content_kind_of(problem) == "graph":
+        steps.append({"stage": "data", "optional": False,
+                      "text": graph_step(bool(rows))})
+    elif names:
         # 画像や音声と組にした配列と, データの形から決めたモデルの大きさ
         paired = "、".join(f"`{part}`"
                           for part in paired_names(problem, names).values())
@@ -1370,7 +1534,7 @@ def compose_steps(problem: dict) -> list[dict]:
             f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
             f"ます。{RESIZE_HINT}"
         ) if sizes else ""
-        given = get_value(problem, "data.split")
+        given = written_split(problem)
         divided = "検証用の分割を必ず作ってください。" if not given else (
             f"分割は、列「{given['column']}」に書いてある分け方のとおりにしてく"
             "ださい。" + ("" if "valid" in given["counts"] else
@@ -1410,6 +1574,36 @@ def compose_steps(problem: dict) -> list[dict]:
     })
 
     return steps
+
+
+def graph_step(learned: bool) -> str:
+    """
+    グラフのデータで, データの分析の段階ですることの文を作る関数
+
+    Parameters
+    ----------
+    learned: bool
+        学習するモデルがあるか (無ければ, 全てのグラフを使って答えを決める)
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    split = (
+        "検証用の分割を必ず作ってください。" if learned else
+        "全てのグラフを使って答えを決めるので、分け方は「全て学習用」にしてくだ"
+        "さい。"
+    )
+    text = (
+        f"入れたデータを、書き出したプロジェクトの `{COMPOSE_DATASET}` に書き出し"
+        "てください。グラフの 1 枚を 1 件にし、式で使う列だけを書き出します。"
+        f"{split}式は、ここで書き出した値で計算します。グラフのデータでは、「標"
+        "準化」などの手順をまだ使えません。値が 0 から大きく離れているなら、式の"
+        "中で「x / 1000」のように割ってください。"
+    )
+
+    return text
 
 
 def model_step(rows: dict[str, dict]) -> str:

@@ -2,7 +2,7 @@
 # と, 関数の一覧). 書いた行と, 式を読むところの表から作り, 別の一覧は持たない
 import re
 
-from ml_quest.compose_names import TARGET_NAME, renamed_data
+from ml_quest.compose_names import TARGET_NAME, graph_names, renamed_data
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
     data_columns, data_shapes, data_traits, paired_names, read_composed
@@ -42,9 +42,16 @@ def known_names(problem: dict) -> list[dict]:
     given, columns = data_shapes(problem), data_columns(problem)
     kind = content_kind_of(problem)
     paired = paired_names(problem, list(given))
-    renamed = renamed_data(data_traits(problem))
+    traits = data_traits(problem)
+    renamed = renamed_data(traits)
     known = [{"name": name, "text": reading.lines["names", name][1]}
              for name in reading.defined]
+    if kind == "graph":
+        # 1 つずつ, 頂点と辺とグラフのどれごとの値かが違う
+        texts = graph_names(traits) if given and traits else {}
+        known += [{"name": name, "text": text} for name, text in texts.items()
+                  if name not in reading.defined]
+        given = {}
     for name in given:
         if name in reading.defined:
             continue

@@ -13,10 +13,20 @@ FIXED_NAMES = (*FUNCTIONS, *CONSTANTS, STEP, PROGRESS)
 
 # 1 件の中身で学ぶデータの種類から, 式で使う名前
 CONTENT_NAMES = {"image": "image", "text": "text", "audio": "audio",
-                 "pointcloud": "points", "array": "array"}
+                 "pointcloud": "points", "array": "array", "graph": "graph"}
 
 # 正解の配列もあるデータの, 正解の名前
 TARGET_NAME = "target"
+
+# グラフのデータの, つながりを表す名前 (グラフの中の頂点の番号, 頂点がどのグラ
+# フのものか, 辺の両端, グラフごとの頂点と辺の数). ML-EDA が書き出す配列の名前
+# と同じ
+SOURCE_END, TARGET_END, OWNER = "src", "dst", "graph"
+NODE_COUNT, EDGE_COUNT = "nodes", "edges"
+LINK_NAMES = ("node", OWNER, SOURCE_END, TARGET_END, NODE_COUNT, EDGE_COUNT)
+
+# グラフのデータの値が, 何ごとに 1 つかの呼び名
+PER_NAMES = {"node": "頂点", "edge": "辺", "graph": "グラフ"}
 
 # 問いの説明に並べる名前の数の上限
 SHOWN_NAMES = 20
@@ -212,6 +222,9 @@ def names_text(
     text: str
         文 (使える名前が無ければ空)
     """
+    if kind == "graph" and shapes:
+        text = graph_text(shapes)
+        return text
     inside = content_names(kind, shapes)
     names = inside or list(column_names(columns))
     renamed = renamed_data(shapes or {})
@@ -227,3 +240,152 @@ def names_text(
     text += f"、ほか {rest} 個。" if rest > 0 else "。" if names else ""
 
     return text
+
+
+def graph_text(shapes: Mapping[str, Mapping]) -> str:
+    """
+    グラフのデータで使える名前と, 頂点の値と辺の値のつなぎ方の文を作る関数
+
+    Parameters
+    ----------
+    shapes: Mapping[str, Mapping]
+        データを入れたときに残した記録 (data.shapes)
+
+    Returns
+    ----------
+    text: str
+        問いの説明に足す文
+    """
+    owner = shapes[OWNER]
+    groups = f"列「{owner['column']}」の値ごとに分けた " if (
+        owner.get("column")
+    ) else ""
+    text = f"入れたデータは、{groups}{owner['count']:,} 枚のグラフです。"
+
+    # 頂点, 辺, グラフごとの値 (番号とつながりは, 使い方と一緒に後で並べる)
+    renamed = renamed_data(shapes)
+    for per, word in PER_NAMES.items():
+        names = [name for name, trait in shapes.items()
+                 if trait["per"] == per and name not in LINK_NAMES
+                 and "points_to" not in trait]
+        shown = [
+            name + number_text(name, shapes[name], renamed.get(name))
+            for name in names[:SHOWN_NAMES]
+        ]
+        rest = len(names) - SHOWN_NAMES
+        text += "" if not names else (
+            f"{word}ごとの値: {'、'.join(shown)}"
+            + (f"、ほか {rest} 個。" if rest > 0 else "。")
+        )
+    first, last = end_names(shapes)
+    text += (
+        f"辺の両端の頂点の番号: {first}、{last}。頂点がどのグラフのものかの番号"
+        f": {OWNER}。グラフごとの頂点と辺の数: {NODE_COUNT}、{EDGE_COUNT}。"
+    )
+
+    # 値のつなぎ方. 辺は書いた向きだけなので, 両方の向きの書き方も
+    held = next((name for name, trait in shapes.items()
+                 if trait["per"] == "node" and trait.get("shape")), None)
+    if held is not None:
+        reached = f"sum_at({held}[{first}], {last}, {held})"
+        returned = f"sum_at({held}[{last}], {first}, {held})"
+        text += (
+            f"「{held}[{first}]」は、辺ごとの、{first} の頂点の {held} です。"
+            f"「{reached}」は、{held}[{first}] を、{last} の頂点ごとに合計した"
+            f"値です (最小は min_at、最大は max_at)。辺の表の 1 行は、{first} か"
+            f"ら {last} への一方向です。どちらの向きにもつながる道や線なら、「"
+            f"{reached} + {returned}」のように、両端を入れ替えた式も足します。グ"
+            f"ラフごとの合計は「sum_at({held}, {OWNER}, {NODE_COUNT})」です。"
+        )
+
+    return text
+
+
+def graph_names(shapes: Mapping[str, Mapping]) -> dict[str, str]:
+    """
+    グラフのデータで使える名前の 1 つずつの, 意味の文を返す関数
+
+    Parameters
+    ----------
+    shapes: Mapping[str, Mapping]
+        データを入れたときに残した記録 (data.shapes)
+
+    Returns
+    ----------
+    texts: dict[str, str]
+        式で使う名前から, 画面の一覧に出す文. 辺の両端は, データの列の名前があ
+        ればその名前だけ
+    """
+    first, last = end_names(shapes)
+    texts = {
+        "node": "グラフの中での頂点の番号",
+        OWNER: "頂点がどのグラフのものかの番号",
+        first: "辺の始まりの頂点の番号",
+        last: "辺の終わりの頂点の番号",
+        NODE_COUNT: "グラフごとの頂点の数",
+        EDGE_COUNT: "グラフごとの辺の数"
+    }
+    renamed = renamed_data(shapes)
+    texts |= {
+        name: f"{PER_NAMES[trait['per']]}ごとの値"
+              + number_text(name, trait, renamed.get(name))
+        for name, trait in shapes.items()
+        if name not in LINK_NAMES and "points_to" not in trait
+    }
+
+    return texts
+
+
+def number_text(name: str, trait: Mapping, origin: Optional[str]) -> str:
+    """
+    グラフのデータの値 1 つの, 名前の後ろに付ける括弧の文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        式で使う名前
+    trait: Mapping
+        data.shapes の 1 つ
+    origin: Optional[str]
+        式で使う名前と違うときの, 元の列の名前
+
+    Returns
+    ----------
+    text: str
+        文字の列なら番号の使い方, 値のあるなしの印ならその意味 (書くことが無
+        ければ空)
+    """
+    words = []
+    if "kinds" in trait:
+        words.append(f"{trait['kinds']} 種類の番号。モデルには one_hot({name}, "
+                     f"{trait['kinds']}) を渡す")
+    if "known_of" in trait:
+        words.append(f"{trait['known_of']} の値があれば 1、欠けていれば 0")
+    if origin:
+        words.append(f"元の名前は「{origin}」")
+    text = f" ({'、'.join(words)})" if words else ""
+
+    return text
+
+
+def end_names(shapes: Mapping[str, Mapping]) -> tuple[str, str]:
+    """
+    辺の両端の頂点の番号の, 画面に出す名前を返す関数
+
+    Parameters
+    ----------
+    shapes: Mapping[str, Mapping]
+        データを入れたときに残した記録 (data.shapes)
+
+    Returns
+    ----------
+    names: tuple[str, str]
+        データの列の名前 (始点, 終点など). 列の名前が無ければ src と dst
+    """
+    names = {end: end for end in (SOURCE_END, TARGET_END)}
+    for name, trait in shapes.items():
+        if trait.get("array") in names and trait.get("column"):
+            names[trait["array"]] = name
+    ends = (names[SOURCE_END], names[TARGET_END])
+
+    return ends

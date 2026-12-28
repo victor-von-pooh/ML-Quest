@@ -130,7 +130,8 @@ COLUMN_TARGET = [USES_ML, {"id": f"{PART}.role", "equals": "predict"},
 # kind. 食い違いはテストで確かめる)
 CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
                    "audio_folder": "audio", "pointcloud": "pointcloud",
-                   "array_file": "array", "array_folder": "array"}
+                   "array_file": "array", "array_folder": "array",
+                   "graph": "graph"}
 
 # 選択肢を入力の種類で絞るときの, 読み込みの名前から決まる入力の種類
 # (1 件の中身で学ぶ種類は CONTENT_LOADERS から決まる. npy と書き出した
@@ -330,12 +331,12 @@ UPLIFT_ASSIGNED = ("split", "effect", "treated", "control", "treatment",
                    "outcome")
 
 # 読み方だけで 1 件の中身で学ぶと決まるデータ (画像, 文, 音声, 点群, 数値の
-# 配列の読み込みと, 表の中の文の列を文として読む設定). 学習に使ってよい列は
-# 問わない
+# 配列, グラフの読み込みと, 表の中の文の列を文として読む設定). 学習に使ってよい
+# 列は問わない
 CONTENT_DATA = [{"id": "data.loader", "in": list(CONTENT_LOADERS)},
                 {"id": "data.options.text_column", "filled": True}]
 
-# 表の列の無いデータ (画像, 文, 音声, 点群, 数値の配列のファイルの読み込み).
+# 表の列の無いデータ (画像, 文, 音声, 点群, 数値の配列, グラフの読み込み).
 # 表の中の文の列を文として読む設定は, 表の列があるので含めない
 CONTENT_FILES = [{"id": "data.loader", "in": list(CONTENT_LOADERS)}]
 
@@ -473,7 +474,8 @@ UNITS = [
 # 入力の種類の名前 (選択肢が入れたデータに合わないときの文に使う)
 INPUT_NAMES = {"table": "表", "image": "画像", "text": "文",
                "audio": "音声", "pointcloud": "点群",
-               "array": "数値の配列", "capture": "多視点の撮影"}
+               "array": "数値の配列", "graph": "グラフ",
+               "capture": "多視点の撮影"}
 
 # 出力の形 (roles は合う役割. inputs は合う入力の種類で, 入れたデータの
 # 種類が分かるときだけ絞る. inputs の無い形はどの入力でも選べる)

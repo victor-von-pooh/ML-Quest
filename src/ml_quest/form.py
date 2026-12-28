@@ -206,7 +206,7 @@ FREE_ROLES = (COMPOSE, OWN)
 # の配列は, 場も計測の生データも同じ読み込みで受けるので 2 つ)
 CONTENT_MATERIALS = {"image": ("image",), "text": ("text",),
                      "audio": ("wave",), "pointcloud": ("points",),
-                     "array": ("field", "signal")}
+                     "array": ("field", "signal"), "graph": ("graph",)}
 
 # 値やクラスを当てる雛形で, 読み込んだデータの 1 件に足せる材料 (ML-EDA の
 # レシピの materials. 時系列とイベントのログは, 表の列として足す)

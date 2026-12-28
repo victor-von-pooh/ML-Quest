@@ -111,6 +111,27 @@ def data_traits(problem: dict) -> dict[str, dict]:
     return traits
 
 
+def written_split(problem: dict) -> Optional[dict]:
+    """
+    書き出しで使う, 入れたデータに書いてある分け方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    split: Optional[dict]
+        given_split の記録 (書いていないか, ML-EDA が列に書いた分け方で書き出せ
+        ないグラフのデータなら None)
+    """
+    graph = content_kind_of(problem) == "graph"
+    split = None if graph else get_value(problem, "data.split")
+
+    return split
+
+
 def data_shapes(problem: dict) -> dict[str, Optional[list]]:
     """
     入れたデータの, 式で使える名前と 1 件の形を返す関数
