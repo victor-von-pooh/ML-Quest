@@ -328,7 +328,9 @@ def pooled_message(
     other, single = pair[1 - side], given[1 - side]
     listed = is_rows(single[0])
     pooled = pooled_call(shapes, pair[side], listed)
-    if pooled is None or is_usual(shapes, node, pair[side], other, pooled):
+    if pooled is None or is_border(tree, node, pooled) or is_usual(
+        shapes, node, pair[side], other, pooled
+    ):
         return ""
     axes = pooled_axes(shapes, pooled, single)
     word = POOLED_WORDS.get(pooled.func.id, "まとめた値")
@@ -370,6 +372,37 @@ def pooled_message(
         message += f"1 列ごとなら、dim={axes[1]} にします。"
 
     return message
+
+
+def is_border(tree: ast.expr, node: ast.AST, pooled: ast.Call) -> bool:
+    """
+    最大, 最小, 平均などを境目にして, 1 つずつの値との大小を見る所かを返す関数
+
+    「mean(点数 > max(正常の点数))」は, 境目を超えた割合を数える普通の式. 式の
+    全体が大小の条件なら, 件ごとにまとめるつもりの書き間違いのことがあり, 合計
+    は件数が増えるほど大きくなるので, どちらも境目とはみなさない
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の全体
+    node: ast.AST
+        2 つの値を比べる所
+    pooled: ast.Call
+        1 つの数にまとめている所
+
+    Returns
+    ----------
+    border: bool
+        境目との大小を見る所なら True
+    """
+    border = (
+        node is not tree and isinstance(node, ast.Compare)
+        and not isinstance(node.ops[0], (ast.Eq, ast.NotEq))
+        and pooled.func.id != "sum"
+    )
+
+    return border
 
 
 def is_usual(
@@ -709,7 +742,10 @@ def pooled_call(
             is_rows((shapes.tree(item) or [None])[0]) for item in node.args
         )):
             return node
-        waiting += [*ast.iter_child_nodes(node)]
+        # x[番号] の番号は, どの値を選ぶかだけを決め, 値をまとめない
+        waiting += [node.value] if isinstance(node, ast.Subscript) else [
+            *ast.iter_child_nodes(node)
+        ]
 
     return None
 

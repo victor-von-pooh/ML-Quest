@@ -230,6 +230,23 @@ def test_right_conditions_are_accepted(formula: str) -> None:
     ) == []
 
 
+@pytest.mark.parametrize("formula", [
+    # 並べた値から番号で選んだ境目 (番号の計算だけに件数を使う)
+    "mean(ずれ <= sort(ずれ[:, 0])[ceil(0.9 * count(組 == 1))])",
+    "mean(ずれ <= 並べた[count(組 == 1) - 1])",
+    # 一部の件の最大, 別の値の平均を境目にする
+    "count((組 == 2) * (ずれ > max(where(組 == 1, ずれ, 0)))) / count(組 == 2)",
+    "mean(where(ずれ >= mean(需要), 1, 0))",
+])
+def test_borders_are_accepted(formula: str) -> None:
+    """
+    決めた境目と 1 件ごとの値の大小を式の途中で見るときは, 止めない
+    """
+    names = (f"{SHARED}組 = randint(3, 100, 1)\nずれ = abs(p[:, 0:1] - 需要)\n"
+             "並べた = sort(ずれ[:, 0])")
+    assert sentences(names, "a: mean(p)", f"割合: {formula}") == []
+
+
 def test_one_column_is_matched_by_choosing() -> None:
     """
     1 件ごとの合計を 1 列の値と比べたときは, 列を選ぶ書き方を伝える
