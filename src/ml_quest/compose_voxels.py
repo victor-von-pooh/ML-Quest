@@ -9,7 +9,7 @@ from ml_quest.compose_lines import (
     FLAT, FLAT_WAY, FORMED, SOLID, Form, Reading, form_of
 )
 from ml_quest.compose_names import size_text
-from ml_quest.compose_shapes import OUTSIDE, Shapes
+from ml_quest.compose_shapes import OUTSIDE, ROWS, Shapes
 from ml_quest.compose_solids import axis_sizes, given_names
 from ml_quest.formula_syntax import parse_formula, relation_of
 
@@ -48,15 +48,16 @@ def is_array(
     ----------
     array: bool
         配列なら True. 座標がデータの列の式では, どのデータも 1 件が 1 つの列に
-        なる
+        なり, 値も件ごとに並ぶ (大きさの分からない式は, 件ごとに並ぶとみなす)
     """
     tree = parse_formula(item["formula"], reading.models, mixed=True)
     if axis_sizes(reading, data, tree):
         return False
     shapes = [data[name] for name in given_names(reading, data, tree)]
+    sizes = Shapes(reading, data, OUTSIDE).tree(tree)
     array = not shapes or "cell" in item or any(
         shape is not None and len(shape) > 1 for shape in shapes
-    )
+    ) or sizes is not None and not {ROWS, None} & {*sizes}
 
     return array
 

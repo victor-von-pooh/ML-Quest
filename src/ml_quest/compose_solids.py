@@ -61,7 +61,7 @@ def written_form(
     relation = relation_of(tree)
     if form_of(item) or relation is None or "beside" in item:
         return form_of(item)
-    given = given_names(reading, data, tree)
+    given = column_axes(reading, data, tree)
     sides = [given_names(reading, data, side)
              for side in (tree.left, tree.comparators[0])]
     called = {node.func.id for node in ast.walk(tree)
@@ -120,7 +120,7 @@ def form_message(
             f"{form.call} <= 0」のように書いてください。"
         )
         return message
-    given = given_names(reading, data, tree)
+    given = column_axes(reading, data, tree)
     count = given_count(data, given) if given else (
         sum(axis_sizes(reading, data, tree, form.size).values())
     )
@@ -182,9 +182,7 @@ def line_message(
     """
     tree = parse_formula(item["formula"], reading.models, mixed=True)
     count = sum(axis_sizes(reading, data, tree).values())
-    if relation_of(tree) != "==" or not count or given_names(
-        reading, data, tree
-    ):
+    if relation_of(tree) != "==" or not count:
         return ""
     if count > 3:
         message = (
@@ -467,6 +465,41 @@ def outside_row(reading: Reading, tree: ast.Compare, size: int) -> str:
            f"relu(0.1 {sign} {left}), 0))").replace("**", "^")
 
     return row
+
+
+def column_axes(
+    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
+) -> set[str]:
+    """
+    形の軸とみなす, データの列の名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    names: set[str]
+        式が使うデータの名前. 範囲を決めた座標も使う式では, その座標が軸になる
+        ので空. 学習するモデルが無く, 座標のある課題でも, データは決まっている
+        値で, 軸の範囲を決められないので空. 件ごとに並ばない値の式 (全ての件の
+        合計など) でも空
+    """
+    # 大きさの中に件の数も分からない所も無ければ, 値は件ごとに並ばない
+    sizes = Shapes(reading, data, OUTSIDE).tree(tree)
+    settled = reading.places and not reading.networks or (
+        sizes is not None and not {ROWS, None} & {*sizes}
+    )
+    names = set() if settled or axis_sizes(reading, data, tree) else (
+        given_names(reading, data, tree)
+    )
+
+    return names
 
 
 def given_names(

@@ -7,13 +7,12 @@ from typing import Mapping, Optional
 from ml_quest.compose_check import UNEVEN_PARTS, Checker, used_names
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_language import is_language
-from ml_quest.compose_laws import law_samples
+from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
-from ml_quest.compose_search import is_searched
 from ml_quest.compose_shapes import (
     OUTSIDE, ROWS, Shapes, formula_texts, opened, passed_trees
 )
@@ -205,15 +204,12 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         )
     kind, places = use_kind(checker, formula)
 
-    # 試しながら探す課題では, いつも全ての件を一度に計算するので, 件をまとめた
-    # 値も, 求めた値の横に並べた件ごとのデータも残せる
-    whole = is_searched(reading) and not places
     if kind == DATA and places:
         message = (
             f"データと、範囲から取る座標 ({'、'.join(places)}) の両方は使えませ"
             "ん。どちらか一方だけの式にしてください。"
         )
-    elif kind in (DATA, PLACES) and not whole:
+    elif kind in (DATA, PLACES):
         message = gathered_message(checker, formula, kind)
     form = None if message else written_form(reading, checker.data, item)
     if form_of(item) and form and is_array(reading, checker.data, item):
@@ -226,9 +222,7 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         message = line_message(reading, checker.data, item)
     for text in item.get("beside", []):
         other, mixed = use_kind(checker, text)
-        paired = other == kind or {other, kind} == {DATA, DRAWN} or (
-            whole and {other, kind} == {DATA, FIXED}
-        )
+        paired = other == kind or {other, kind} == {DATA, DRAWN}
         if not message and (not paired or mixed and other == DATA):
             message = (
                 f"並べる値「{text}」は、使う値と件や点がそろわないので、並べら"
@@ -261,9 +255,21 @@ def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
     used = used_names(parse_formula(text, reading.models, mixed=True),
                       Shapes(reading, checker.data).book)
     places = [name for name in reading.places if name in used]
+
+    # 学習するモデルの無い課題では, いつも全ての件を一度に使うので, データは決ま
+    # っている値と同じ. 件をまとめた値 (新しい点での予測など) も, 座標と一緒に計
+    # 算した値も, 求めた値の横に並べたデータも残せる. 形から探す式の課題は, 行を
+    # 学習用とテスト用に分けるときだけ, 件ごとの値になる
+    parted = reading.networks if reading.law is None else (
+        splits_rows(reading, checker.data)
+    )
+    given = used & set(checker.data) - set(reading.defined)
+
+    # 「件数」はその課題では表の行の数に決まるので, 乱数で作る値に数えない
+    drawn = {*DRAWS, COUNT} if reading.networks else {*DRAWS}
     kind = (
-        DATA if used & set(checker.data) - set(reading.defined)
-        else PLACES if places else DRAWN if used & {*DRAWS, COUNT} else FIXED
+        DATA if parted and given else PLACES if places
+        else DRAWN if used & drawn else FIXED
     )
 
     return kind, places
