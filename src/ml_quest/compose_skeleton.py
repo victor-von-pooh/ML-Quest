@@ -2281,8 +2281,13 @@ def change_lines(
                      "結果は変わらない" + (
                          ". 立体の細かい所が消えたら, `surface` に軸 1 つを分け"
                          "る数 (true は 128, 最大 256) を書く"
-                         if any("surface" in item
+                         if any("surface" in item and "cell" not in item
                                 for item in reading.uses.values()) else ""
+                     ) + (
+                         ". 配列から受け取る立体の大きさは, `cell` に書いた 1 "
+                         "マスの大きさで決まる. 物があるとみなす値は, 式の数を変"
+                         "える" if any("cell" in item for item
+                                       in reading.uses.values()) else ""
                      ))
     if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
