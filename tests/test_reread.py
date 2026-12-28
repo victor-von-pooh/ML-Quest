@@ -14,8 +14,9 @@ import pytest
 
 from ml_quest import (
     answer, answer_version, attach_data, check, data_changes, form_support,
-    get_value, make_project, new_problem, overlay_data, questions,
-    reread_data, stale_reading
+    example_problem, get_value, make_project, new_problem, overlay_data,
+    project_error, questions, recipe_from, reread_data, stale_message,
+    stale_reading
 )
 from ml_quest.questions import AHEAD, AHEAD_TITLE, MAX_ACTIONS
 from ml_quest.support import ahead_hint
@@ -286,6 +287,69 @@ def test_old_settings_are_read_once(start: dict, tmp_path: Path) -> None:
     plain = attach_data(start, source)
     del plain["data"]["reading"]
     assert stale_reading(plain) == []
+
+
+def test_work_waits_for_rereading(start: dict, tmp_path: Path) -> None:
+    """
+    時刻の列を変えて読み直す前は, 前の間隔のまま前処理の手順と学習のプロジェ
+    クトを作らずに, 何を読み直すかを伝える. 「それでも書き出す」でも作らない.
+    読み直すと, 答えてから入れたのと同じものができる
+
+    Parameters
+    ----------
+    start: dict
+        問題の設定
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source = write_table(tmp_path / "sales.csv")
+    monthly = example_problem("総菜を作る量")
+    for key, value in {
+        COLUMNS: ["day", "month", "memo", "sales"],
+        f"{PART}.series_by": None, f"{PART}.time_column": "month",
+        "information.known": ["memo"], "information.unknown": None,
+    }.items():
+        monthly = answer(monthly, key, value)
+    later = attach_data(monthly, source)
+    early = answer(attach_data(
+        answer(monthly, f"{PART}.time_column", "day"), source
+    ), f"{PART}.time_column", "month")
+    assert get_value(early, "data.interval_seconds") == DAY
+    message = stale_message(early)
+    assert message.startswith(
+        "入れたデータの読み方が、「時刻の列はどれですか」の今の答えと合っていま"
+        "せん。"
+    )
+    project = tmp_path / "project"
+    for work in (
+        lambda: recipe_from(early), lambda: make_project(early, project),
+        lambda: make_project(early, project, accept_errors=True),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            work()
+    assert not project.exists() and project_error(early) is None
+
+    # どの時刻の列で読んだかの記録が無い前の問題の設定は, 止めない. 時刻の列に
+    # 答えない課題に替えたら, 間隔を使わない
+    old = copy.deepcopy(later)
+    del old["data"]["reading"]
+    assert stale_reading(old) != [] and recipe_from(old) == recipe_from(later)
+    other = answer(later, f"{PART}.task", "regression")
+    assert stale_reading(other) != [] and stale_message(other) is None
+
+    # 読み直した後と, 時刻の列を元に戻したとき
+    again = reread_data(early)
+    assert stale_message(again) is None
+    assert recipe_from(again) == recipe_from(later)
+    assert f"{int(MONTH)}s" in str(recipe_from(again)["recipe"])
+    assert "train.py" in make_project(again, project)
+    back = answer(early, f"{PART}.time_column", "day")
+    assert stale_message(back) is None
+    assert f"{int(DAY)}s" in str(recipe_from(back)["recipe"])
 
 
 def test_own_answers_are_kept(start: dict, tmp_path: Path) -> None:

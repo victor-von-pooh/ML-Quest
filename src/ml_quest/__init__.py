@@ -70,7 +70,7 @@ from ml_quest.repository import (
 )
 from ml_quest.requirements import FEATURES, required_features
 from ml_quest.reread import (
-    data_changes, overlay_data, reread_data, stale_reading
+    data_changes, overlay_data, reread_data, stale_message, stale_reading
 )
 from ml_quest.sensitivity import SENSITIVITY_FIELDS, decision_sensitivity
 from ml_quest.rank_width import rank_encoding
@@ -148,8 +148,8 @@ __all__ = [
     "remove_part",
     "required_features", "reread_data", "resolve_choice", "save_problem",
     "section_titles", "skeleton_type",
-    "stage_needs", "stale_reading", "table_encoding", "upgrade_problem",
-    "verb_of",
+    "stage_needs", "stale_message", "stale_reading", "table_encoding",
+    "upgrade_problem", "verb_of",
     "LEFT_OUT_NAMES", "MEASURE_METHOD_NAMES", "METRIC_FORMS",
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
     "difference", "environment_limits", "evaluation_version",

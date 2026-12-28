@@ -102,6 +102,7 @@ from ml_quest.questions import (
     OUTPUTS, PART, ROLES, SPLIT_NAMES, TARGET_KINDS, TARGET_SOURCES,
     TEXT_COLUMN, TOLERANCE
 )
+from ml_quest.reread import stale_message
 from ml_quest.support import COMPOSE_STEP
 from ml_quest.terms import negate, verb_of
 from ml_quest.theme import without_theme
@@ -7080,7 +7081,8 @@ def project_error(
     Returns
     ----------
     message: Optional[str]
-        エラーメッセージ (書き出せるなら None. 書き出し先のファイルは見ない)
+        エラーメッセージ (書き出せるなら None. 書き出し先のファイルと, 入れた
+        データの読み直しが要るか (stale_message) は見ない)
     """
     # 段に分けた問題は選んだ段. 骨組みを組めない理由の文だけ
     try:
@@ -8833,7 +8835,8 @@ def make_project(
     ----------
     ValueError
         渡せない問題の設定の場合, 書き出せない役割の場合, 入れた
-        データセットが役割に合わない場合, 確認の error
+        データセットが役割に合わない場合, 入れたデータを今の答えで読み直して
+        いない場合 (reread_data で読み直す), 確認の error
         (open_errors) が残り accept_errors でない場合, 上書きしない既に
         あるファイルがある場合と, 元の場所が書き出すコピーそのものの場合
     """
@@ -8853,6 +8856,7 @@ def make_project(
             whole, part_index(whole, chosen), current_key
         )
     error, exportable = project_check(problem)
+    error = stale_message(problem) if error is None else error
     if error is not None:
         raise ValueError(error)
 
