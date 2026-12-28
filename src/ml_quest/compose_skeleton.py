@@ -1973,7 +1973,7 @@ def compose_text(
         else "学習の長さ (更新の回数は epochs × compose.steps)",
         weighing=weighing_text(reading, names),
         compose=compose_yaml("compose", compose_config(
-            reading, can_restart(reading, names)
+            reading, can_restart(reading)
         )),
         sizes=sizes, networks=networks, data=data,
         trainer=TRAINER_LINES if ready else TUNED_LINES if tuned else "",
@@ -2465,7 +2465,7 @@ def split_terms(reading: Reading) -> tuple[list[str], list[str]]:
     return goals, limits
 
 
-def is_direct(reading: Reading, names: list[str]) -> bool:
+def is_direct(reading: Reading) -> bool:
     """
     条件を守らせる強さを, ML-Found が自動で決める課題かを返す関数
 
@@ -2473,23 +2473,22 @@ def is_direct(reading: Reading, names: list[str]) -> bool:
     ----------
     reading: Reading
         読んだ行
-    names: list[str]
-        式が使うデータの名前
 
     Returns
     ----------
     direct: bool
-        モデル, 座標, データのどれも使わず, 値だけを求める課題か. ほかの課題で
-        は, 書いた重みがそのまま強さになる
+        モデルも座標も使わず, 値だけを求める課題か. 入れたデータは毎回全ての行
+        を使うので, 条件が学習の間に変わらない. ほかの課題では, 書いた重みがそ
+        のまま強さになる
     """
     direct = bool(reading.unknowns) and not (
-        reading.networks or reading.places or names
+        reading.networks or reading.places
     )
 
     return direct
 
 
-def can_restart(reading: Reading, names: list[str]) -> bool:
+def can_restart(reading: Reading) -> bool:
     """
     始めの値を何通りも試せる課題かを返す関数
 
@@ -2497,8 +2496,6 @@ def can_restart(reading: Reading, names: list[str]) -> bool:
     ----------
     reading: Reading
         読んだ行
-    names: list[str]
-        式が使うデータの名前
 
     Returns
     ----------
@@ -2507,13 +2504,13 @@ def can_restart(reading: Reading, names: list[str]) -> bool:
     """
     able = bool(reading.unknowns) and not starts_fault(
         reading.unknowns, reading.models, reading.terms, reading.best,
-        bool(names), bool(reading.stepped)
+        bool(reading.stepped)
     )
 
     return able
 
 
-def direct_lines(reading: Reading, names: list[str]) -> list[str]:
+def direct_lines(reading: Reading) -> list[str]:
     """
     README の, 値だけを求める課題の重みの決め方の行を作る関数
 
@@ -2521,8 +2518,6 @@ def direct_lines(reading: Reading, names: list[str]) -> list[str]:
     ----------
     reading: Reading
         守る条件のある, 読んだ行
-    names: list[str]
-        式が使うデータの名前
 
     Returns
     ----------
@@ -2531,7 +2526,7 @@ def direct_lines(reading: Reading, names: list[str]) -> list[str]:
         ので, 学習の長さと始めの値を試す数を先に変えるように書く
     """
     goals, _ = split_terms(reading)
-    restart = can_restart(reading, names)
+    restart = can_restart(reading)
     more = "始めの値を試す数を増やす (増やし方は下)"
     lines = [
         "- 重み: `terms` の `weight`. 条件を守らせる強さは, 式と値の大きさを学"
@@ -2615,9 +2610,9 @@ def weighing_text(reading: Reading, names: list[str]) -> str:
     text: str
         コメントの行
     """
-    if is_held(reading) and not is_direct(reading, names):
+    if is_held(reading) and not is_direct(reading):
         text = HELD_WEIGHING + (
-            SINGLE_WEIGHING if can_restart(reading, names) else ""
+            SINGLE_WEIGHING if can_restart(reading) else ""
         )
     elif balanced_names(reading):
         text = BALANCED_WEIGHING
@@ -2690,8 +2685,8 @@ def weight_lines(reading: Reading, names: list[str]) -> list[str]:
         lines = ["- 重み: `terms` の `weight`. 小さくする式が 2 つ以上あるとき"
                  "に, どちらを優先するかを決める. 守る条件は, 重みに関わらず先"
                  "に守る"]
-    elif limits and is_direct(reading, names):
-        lines = direct_lines(reading, names)
+    elif limits and is_direct(reading):
+        lines = direct_lines(reading)
     elif is_held(reading):
         lines = held_lines(reading, names)
     elif balanced_names(reading, written=True):
@@ -2811,7 +2806,7 @@ def change_lines(
     if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
-    if can_restart(reading, names):
+    if can_restart(reading):
         lines += restart_lines(reading)
 
     return lines

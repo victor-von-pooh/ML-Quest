@@ -112,14 +112,15 @@ def is_settled(item: Mapping[str, Any]) -> bool:
 
 def starts_fault(
     unknowns: Mapping[str, Mapping], models: Mapping,
-    terms: Mapping[str, Mapping], best: Optional[str], data: bool,
-    stepped: bool
+    terms: Mapping[str, Mapping], best: Optional[str], stepped: bool
 ) -> str:
     """
     始めの値を何通りも試せない課題で, その理由を返す関数
 
     ML-Found が starts を受け取らない課題と同じ. 問いに書いた行と, 書き出した
-    config のどちらからも聞けるように, 要るものだけを受け取る
+    config のどちらからも聞けるように, 要るものだけを受け取る. 入れたデータは,
+    モデルの無い課題なら毎回全ての行を使うので, 何通り試しても同じ式になる. 小
+    分けに渡すのは, モデルを学習する課題だけ
 
     Parameters
     ----------
@@ -131,8 +132,6 @@ def starts_fault(
         小さくする式と守る条件
     best: Optional[str]
         最良の時点を選ぶ値の名前
-    data: bool
-        入れたデータを使うか
     stepped: bool
         小さくする式か守る条件の値がとびとびに変わり, 勾配を使わずに探すか
 
@@ -161,11 +160,6 @@ def starts_fault(
             "題では、書かなくても、範囲の中の多くの答えを試して一番良いものを残"
             "します。始めの値の数は消してください。"
         )
-    elif data:
-        message = (
-            "始めの値を何通りも試せるのは、求める値だけで決まる課題です。入れた"
-            f"データを使う課題では使えません。{SEED_WAY}"
-        )
     elif moved and held:
         message = (
             "「(… だけ)」で式ごとに動かすものを分け、守る条件もある課題では、ど"
@@ -189,9 +183,7 @@ def starts_fault(
     return message
 
 
-def starts_faults(
-    reading: Reading, names: list[str]
-) -> list[tuple[str, str, str]]:
+def starts_faults(reading: Reading) -> list[tuple[str, str, str]]:
     """
     始めの値を何通り試すかの, 直す所を並べる関数
 
@@ -199,8 +191,6 @@ def starts_faults(
     ----------
     reading: Reading
         読んだ行 (ほかに直す所の無いもの)
-    names: list[str]
-        式が使うデータの名前
 
     Returns
     ----------
@@ -215,7 +205,7 @@ def starts_faults(
                       if other != reading.starts[first]), "")
     message = starts_fault(
         reading.unknowns, reading.models, reading.terms, reading.best,
-        bool(names), bool(reading.stepped)
+        bool(reading.stepped)
     )
     if message:
         faults = [(first, message, changed_starts(reading, first))]

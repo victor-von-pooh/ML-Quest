@@ -435,7 +435,7 @@ def check_reading(
     if not reading.faults:
         check_stepped(reading)
     if not reading.faults:
-        for fault in starts_faults(reading, read_data(reading, data)):
+        for fault in starts_faults(reading):
             add_fault(reading, "names", *fault)
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)

@@ -482,6 +482,51 @@ def test_train_uses_all_rows(tmp_path: Path) -> None:
     assert reached <= min(tried) * 1.0001
 
 
+def test_train_tries_many_starts_on_data(tmp_path: Path) -> None:
+    """
+    データを入れた課題でも, 始めの値を何通りも試して, 本当の速さに届いた答えを残
+    す. 1 件ごとに求める値がある課題でも同じ
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    times = np.sort(numbers.uniform(0, 3, 60))
+    waves = np.sin(7 * times + 0.5)
+    waves[[10, 40]] += [1.5, -1.2]
+    path, project = tmp_path / "waves.csv", tmp_path / "project"
+    pd.DataFrame({"t": times, "y": waves}).to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+    for part, text in (
+        ("names", "速さ: 求める, 0..12, 始め 16 通り\n強さ: 求める 2\n"
+                  "外れ: 求める 件ごと\n"
+                  "見込み = 強さ[0] * sin(速さ * t[:, 0]) + 強さ[1] * cos(速さ *"
+                  " t[:, 0]) + 外れ"),
+        ("terms", "合わせる: mse(見込み, y[:, 0])\n"
+                  "外れは少なく: 0.05 * mean(abs(外れ))"),
+        ("measures", "速さのずれ (最良 0): abs(速さ - 7)"),
+        ("uses", "外れた量: 外れ")
+    ):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py", "trainer.epochs=60"],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*"))
+    found = pytest.importorskip("ml_found")
+    rows = {item["name"]: item["rows"]
+            for item in found.load_evaluations(str(run))}
+    gaps = [row["速さのずれ"] for row in rows["starts"]]
+    assert len(gaps) == 16 and 0 < sum(gap < 0.1 for gap in gaps) < 16
+    assert rows["measures"][0]["速さのずれ"] < 0.1
+    solution = json.loads((run / "solution.json").read_text("utf-8"))
+    assert len(solution["外れ"]) == 60
+    assert "始めの値を 16 通り試した中で、最も良い答えです。" in (
+        read_verdict(run).text
+    )
+
+
 def test_train_orders_rows_of_a_table(tmp_path: Path) -> None:
     """
     店の表から求めた回る順番は, 全ての順番を試した最も短い道のりと同じになる
