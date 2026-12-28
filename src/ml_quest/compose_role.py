@@ -12,6 +12,7 @@ from ml_quest.compose_check import UNEVEN_PARTS
 from ml_quest.compose_fit import (
     ALIGN_HINT, EMPTY_HINT, SINGLE_HINT, index_message
 )
+from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_language import talk_columns, talk_fronts
 from ml_quest.compose_laws import splits_rows
 from ml_quest.compose_lines import (
@@ -603,7 +604,8 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
     正しい答えのように見えてしまう. 式を形から探す課題では, 1 行ずつの式なら
     分けて, 使っていない行で確かめる. 隣の行を使う式なら, 時刻の順を崩さない
     ように分けない. 1 枚だけのグラフは, 頂点と辺がつながっていて分けられない
-    ので, モデルがあっても毎回全て使う
+    ので, モデルがあっても毎回全て使う. 行の組か順に頼る式がある課題も, 分け
+    ると行がそろわないので, モデルがあっても毎回全ての行を使う
 
     Parameters
     ----------
@@ -618,10 +620,16 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
         データを使い, 分割しないか
     """
     names = used_data(problem, reading)
-    whole = bool(names) and (is_single_graph(problem) or not (
-        reading.networks if reading.law is None
-        else splits_rows(reading, names)
-    ))
+    if not names:
+        whole = False
+    elif is_single_graph(problem):
+        whole = True
+    elif reading.law is not None:
+        whole = not splits_rows(reading, names)
+    else:
+        whole = not reading.networks or joins_rows(
+            reading, data_shapes(problem)
+        )
 
     return whole
 

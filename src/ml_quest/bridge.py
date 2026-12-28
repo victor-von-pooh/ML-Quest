@@ -160,6 +160,16 @@ COMPOSE_NETWORK_NOTE = (
 COMPOSE_MARKS_NOTE = (
     "学習用、検証用、テスト用の答えは、学習のコードが、書き出した値から決めます。"
 )
+COMPOSE_JOINED_NOTE = (
+    "表の行を組ごとにまとめるか、決まった順に使う式があるので、学習では毎回、全て"
+    "の行を元の順で一度に使います。学習用と検証用には分けないので、使っていない行"
+    "にも合うかは、この学習の結果からは分かりません。行が多いほど、学習に時間がか"
+    "かります。"
+)
+COMPOSE_JOINED_SPLIT = (
+    "表の行を組ごとにまとめるか、決まった順に使う式があるので、行を分けると正しく"
+    "計算できません。分け方を「全て学習用」にしてください。"
+)
 COMPOSE_SHAPE_NOTE = (
     "モデルの大きさは、入れたデータの 1 件の形から決めてあります。" + RESIZE_HINT
 )
@@ -1193,7 +1203,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         ない). 式で使わない列は削除する. 正解の配列を使うときだけ目的変数があり,
         画像や音声と組にした配列を使うときだけ, それを材料に足す. 公開のモデル
         に渡す画像の色の数と大きさ, 音の周波数とチャンネルの数は, そのモデルに
-        合わせる
+        合わせる. 行の組か順に頼る式のある課題も分割しない
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
@@ -1286,7 +1296,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             marks=COMPOSE_MARKS_NOTE if marked else ""
         ))
     elif whole:
-        notes.append(COMPOSE_WHOLE_NOTE)
+        notes.append(COMPOSE_JOINED_NOTE if reading.networks
+                     else COMPOSE_WHOLE_NOTE)
     elif kind is None and not reading.sequences:
         notes.append(COMPOSE_SCALE_NOTE)
 
@@ -1815,10 +1826,16 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
     # 検証用の分割 (全ての行を使う課題では, 分けても合わせて使うので求めない)
     split = recipe.get("split")
     split = split if isinstance(split, dict) else {}
-    if not takes_all_rows(problem, reading) and (
-        split.get("method", "random") == "none" or split.get("valid", 1) == 0
+    parted = split.get("method", "random") != "none"
+    if not takes_all_rows(problem, reading):
+        if not parted or split.get("valid", 1) == 0:
+            conflicts.append(finding("error", "data.recipe",
+                                     COMPOSE_VALID_NOTE))
+    elif parted and reading.networks and reading.law is None and (
+        content_kind_of(problem) != "graph"
     ):
-        conflicts.append(finding("error", "data.recipe", COMPOSE_VALID_NOTE))
+        conflicts.append(finding("error", "data.recipe",
+                                 COMPOSE_JOINED_SPLIT))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
     result = {"problem": problem, "changes": [], "conflicts": conflicts,
               "choices": []}
