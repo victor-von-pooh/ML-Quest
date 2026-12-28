@@ -10,12 +10,19 @@ from ml_quest.compose_numbers import NAME, arithmetic, number_of
 from ml_quest.compose_lines import (
     PORT_KINDS, Reading, plain_line
 )
-from ml_quest.compose_names import size_text
+from ml_quest.compose_names import PER_NAMES, size_text
 from ml_quest.formula_book import PROGRESS, STEP, Book, Loop
 from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula
 
 # 1 回に計算する件数の軸 (数は設定で決まるので, ここでは決めない)
 ROWS = "件数"
+
+# グラフのデータの値の, 件数の軸 (頂点と辺とグラフは, 数が違う)
+PER_ROWS = {per: f"{word}の数" for per, word in PER_NAMES.items()}
+
+# 件数の軸から, 並ぶもの 1 つの呼び名
+ROW_WORDS = {ROWS: "件", **{PER_ROWS[per]: word
+                            for per, word in PER_NAMES.items()}}
 
 # 軸の大きさ (None は分からない軸) と, 値の大きさ (None は軸の数も分から
 # ない値)
@@ -123,7 +130,9 @@ class Shapes:
             sizes = []
         elif name in self.data:
             shape = self.data[name]
-            sizes = None if shape is None else [ROWS, *shape]
+            per = reading.graph.get(name, {}).get("per")
+            rows = PER_ROWS.get(per, ROWS)
+            sizes = None if shape is None else [rows, *shape]
         elif name in reading.places:
             place = reading.places[name]
             sizes = [ROWS, place.get("size", 1) if isinstance(place, dict)
@@ -728,13 +737,33 @@ def item_shape(sizes: Sizes) -> Sizes:
         1 件の形 (決められないか, 値が 1 つも無ければ None)
     """
     shape = one_row(sizes)
-    if shape is None and sizes and ROWS in sizes[1:]:
-        last = len(sizes) - sizes[::-1].index(ROWS)
+    if shape is None and any(map(is_rows, (sizes or [])[1:])):
+        last = max(index for index, size in enumerate(sizes, 1)
+                   if is_rows(size))
         shape = one_row([ROWS, *sizes[last:]]) or None
     if shape is not None and 0 in shape:
         shape = None
 
     return shape
+
+
+def is_rows(size: Size) -> bool:
+    """
+    件数の軸の大きさかを返す関数
+
+    Parameters
+    ----------
+    size: Size
+        1 つの軸の大きさ
+
+    Returns
+    ----------
+    rows: bool
+        件数か, グラフのデータの頂点, 辺, グラフの数なら True
+    """
+    rows = isinstance(size, str)
+
+    return rows
 
 
 def slice_size(
@@ -1376,9 +1405,9 @@ def reshaped(sizes: Sizes, counts: list[Optional[int]]) -> Sizes:
     rest: Size = None
     if sizes and all(isinstance(item, int) for item in [*sizes, *others]):
         rest = math.prod(sizes) // max(math.prod(others), 1)
-    elif sizes and counts[0] == -1 and sizes[0] == ROWS:
+    elif sizes and counts[0] == -1 and is_rows(sizes[0]):
         # 件数の軸を残して, 1 件の中だけを変える書き方
-        rest = ROWS if None not in (*sizes, *others) and math.prod(
+        rest = sizes[0] if None not in (*sizes, *others) and math.prod(
             sizes[1:]
         ) == math.prod(others) else None
     changed = [rest if count == -1 else count for count in counts]

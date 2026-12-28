@@ -41,7 +41,10 @@ def read_compose(
         読んだ行 (直す所は faults. 無ければ compose_config に渡せる. データの
         今の形とだけ合わない所は notes)
     """
-    reading = Reading(heads=set(data or {}))
+    reading = Reading(heads=set(data or {}), graph={
+        name: trait for name, trait in (traits or {}).items()
+        if "per" in trait
+    })
     read_names(names, reading)
     read_formulas(terms, "terms", reading)
     read_formulas(measures, "measures", reading)
