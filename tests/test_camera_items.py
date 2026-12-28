@@ -18,7 +18,7 @@ from composed import FORMULAS, PART, composed
 from ml_quest import (
     answer, answer_version, apply_recipe, attach_data, check, get_value,
     inspect_data, make_project, new_problem, recipe_from, reread_data,
-    stale_reading
+    stale_message, stale_reading
 )
 from ml_quest.given_split import given_split, unused_text
 
@@ -231,7 +231,8 @@ def test_capture_stays_for_other_roles(
 def test_role_can_come_later(tmp_path: Path) -> None:
     """
     データを入れた後に式で組み立てると答えても, 読み直すと, 答えてから入れたの
-    と同じ読み方になる. ほかの役割に変えると, 場面を 1 件とした読み方に戻る
+    と同じ読み方になる. ほかの役割に変えると, 場面を 1 件とした読み方に戻る.
+    読み直すまでは, レシピの下書きと学習のプロジェクトを作らない
     """
     pytest.importorskip("ml_eda")
     source = str(write_scene(tmp_path / "scene"))
@@ -241,6 +242,7 @@ def test_role_can_come_later(tmp_path: Path) -> None:
     early = attach_data(start, source, options={"min_confidence": 100})
     early = answer(early, key, "compose")
     assert stale_reading(early) == [key]
+    assert "どの雛形から始めますか" in stale_message(early)
     assert "入れ直してください" in "".join(
         item["message"] for item in inspect_data(early)["findings"]
     )
@@ -250,7 +252,7 @@ def test_role_can_come_later(tmp_path: Path) -> None:
     )
     assert again["data"] == later["data"]
     assert again["information"] == later["information"]
-    assert stale_reading(again) == []
+    assert stale_reading(again) == [] and stale_message(again) is None
     assert answer_version(again) == answer_version(later)
 
     # 読み方の記録が無い前の問題の設定も, 1 度だけ読み直す
