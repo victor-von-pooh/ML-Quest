@@ -925,6 +925,14 @@ def check_name(name: str, sign: str) -> None:
             f"{name} は、いつでも使える名前として決まっています。別の名前に"
             "してください。", f"{name}_1"
         )
+    if "π" in name:
+        # 式の π は pi と読むので, 名前に含むと, 名前を使った行の方で止まる
+        plain = name.replace("π", "pi")
+        raise LineError(
+            "π は、円周率として読むので、名前に使えません。別の名前にして、式の"
+            "中の π も同じ名前に替えてください。",
+            f"{plain}_1" if plain in CONSTANTS else plain
+        )
     if keyword.iskeyword(name):
         raise LineError(
             f"{name} は、式の中では名前に使えません。別の名前にしてください。",
