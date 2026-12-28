@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
 from ml_quest.compose_hints import (
-    READY_EXAMPLE, bracket_hint, lost_words, written_words
+    OTHER_MODELS, READY_EXAMPLE, bracket_hint, lost_words, written_words
 )
 from ml_quest.compose_numbers import (
     NAME, UNIT, is_formula, measured_fix, never_negative, number_of,
@@ -100,6 +100,20 @@ LANGUAGE_LINE = re.compile(
 
 # 既製のモデルを名前だけで書いた行 (Hugging Face の「持ち主/名前」の形)
 READY_NAME = re.compile(r"[\w.-]+/[\w.-]+(?:\s*,.*)?$")
+
+# 公開されているモデルの名前のうち, 続きを書く言語モデルではないと分かる種類
+OTHER_FAMILIES = re.compile(
+    r"(?:^|[_.-])(?:vae|clip|siglip|dino(?:v\d)?|vit|resnet|convnext|swin|"
+    r"unet|stable-diffusion|wav2vec|hubert|whisper|encodec|bert|roberta|t5)"
+    r"(?![^\W\d_])", re.IGNORECASE
+)
+
+# 数だけを並べた行. 「=」でつなぐと, 式として読まれる. 例: [[1, 2], [3, 4]],
+# np.array([1, 2], dtype=float)
+LISTED = re.compile(
+    r"\[[-+\d.eE,\s\[\]]*\]|"
+    r"[\w.]+\(\[[-+\d.eE,\s\[\]]*\](?:\s*,\s*\w+\s*=\s*[\w.]+)*\)"
+)
 
 # 上付きの数字から, 式の書き方
 RAISED = str.maketrans({
@@ -1008,6 +1022,8 @@ def read_item(
         reading.models[name], reading.networks[name] = model_of(name, body)
     elif repeated:
         add_state(name, repeated.group(1), repeated.group(2), reading)
+    elif sign == "=" and LISTED.fullmatch(body):
+        raise unread_list(name, body)
     elif sign == "=":
         reading.values[name] = body
     else:
@@ -1244,7 +1260,9 @@ def unread_list(name: str, body: str) -> LineError:
         直す所の文と, 言い切れるときだけ直した例
     """
     # NumPy などの書き方の中の, 並べた数だけを取り出す
-    inner = re.fullmatch(r"[\w.]*\((\[.*\])\)|(.*)", body)
+    inner = re.fullmatch(
+        r"[\w.]*\((\[.*\])(?:\s*,\s*\w+\s*=\s*[\w.]+)*\)|(.*)", body
+    )
     fixed = re.sub(r"(?<=[\d.])\s+(?=[-\d.])", ", ",
                    inner.group(1) or inner.group(2))
     error = LineError(
@@ -1252,7 +1270,7 @@ def unread_list(name: str, body: str) -> LineError:
         + "並べた数は「A: 1, 2, 3」、表は「A: [[1, 2], [3, 4]]」のように、行ご"
         "との数をそろえて書きます。",
         "" if listed_numbers(fixed) is None else f"{name}: {fixed}",
-        ("np", "numpy", "torch", "array", "tensor")
+        ("np", "numpy", "torch", "array", "tensor", "dtype", "float", "int")
     )
 
     return error
@@ -1815,6 +1833,9 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
             + ", ".join(["Qwen/Qwen2.5-0.5B-Instruct",
                          *filter(None, [place, *options])])
         )
+    if OTHER_FAMILIES.search(place.rstrip("/").rsplit("/", 1)[-1]):
+        raise LineError(f"{place} は、続きを書く形の言語モデルではありません。"
+                        + OTHER_MODELS)
     # 「, 」が抜けると, 学習の決まりまでモデルの名前として読み, 全ての重みを学
     # 習してしまう
     joined = re.fullmatch(r"(.*\S)\s+(LoRA\s*\d*|固定)", place, re.IGNORECASE)

@@ -5,7 +5,7 @@
 import ast
 from typing import Any, Mapping, Optional
 
-from ml_quest.compose_hints import READY_EXAMPLE
+from ml_quest.compose_hints import OTHER_MODELS, READY_EXAMPLE
 from ml_quest.compose_lines import SCORED, TEXT_ENDINGS, Reading
 from ml_quest.compose_shapes import followed
 from ml_quest.formula_syntax import near_names, parse_formula
@@ -293,6 +293,12 @@ def language_message(
         first = getattr(given[0], "id", None) if given else None
         if name in reading.models and is_ready(reading, name):
             example = f"{name}({text}, {text}_mask)"
+            if first in data and data[first] != [1]:
+                message = (
+                    f"既製のモデル {name} は続きを書く言語モデルなので、渡せる"
+                    f"のは文だけです。{first} は渡せません。{OTHER_MODELS}"
+                )
+                return message
             if first in data:
                 row = "会話" if first in talk_columns(reading) else "文"
                 message = (

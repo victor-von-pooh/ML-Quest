@@ -11,7 +11,7 @@ from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_follow import follow_fault, follow_misfits
 from ml_quest.compose_hints import (
-    USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
+    LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
 from ml_quest.compose_intent import check_intent
 from ml_quest.compose_language import (
@@ -187,7 +187,12 @@ class Checker:
             hint = ("行と列の名前は、結果の表の見出しです。式では、0 から数え"
                     "た番号で書いてください。")
         elif "という関数は使えません" in message:
-            hint = function_hint(message) or symbol_hint(word) or (
+            # array([1, 2]) の array は, 掛ける変数ではなく, 並びを作る関数
+            listed = re.search(rf"{LIST_CALL}.*", text)
+            hint = function_hint(message) or symbol_hint(
+                listed.group() if listed and listed.group().startswith(word)
+                else word
+            ) or (
                 f"{message}モデルを呼ぶなら、使える名前: "
                 f"{'、'.join(self.models)}。"
                 if self.models and "近い名前" not in message
