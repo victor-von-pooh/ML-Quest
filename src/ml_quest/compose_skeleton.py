@@ -24,6 +24,7 @@ from ml_quest.compose_language_skeleton import (
     language_split, learned_names, merge_lines, number_part, ready_names,
     ready_spec, rename_ready, text_values
 )
+from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, size_text
@@ -91,6 +92,7 @@ EPOCH_LIMITS = (20, 1000)
 # 値を求める課題の README に書く, 比べる相手 (ML-Found が選ぶものに合わせる)
 TRIAL_RIVAL = "無作為に何度も試した中で最も良い解"
 START_RIVAL = "学習する前の状態"
+LAW_RIVAL = "いつも平均を答える式"
 
 # README の手順の頭に書く, 後ろの段階の名前と, 使うライブラリ
 STEP_STAGES = {
@@ -788,7 +790,7 @@ def load_weights(network: torch.nn.Module, name: str, place: Path) -> None:
 '''
 
 # 守る条件を破った量と, 結果の確認に使う値を表示する関数
-RESULT_PART = '''
+RESULT_PART = Template('''
 
 def digits(value: Optional[float]) -> str:
     """
@@ -811,10 +813,9 @@ def digits(value: Optional[float]) -> str:
 
 def show_results(experiment: Experiment, cfg: Any) -> None:
     """
-    守る条件を破った量と, 結果の確認に使う値を表示する関数
+    ${shown}と, 結果の確認に使う値を表示する関数
 
-    値が小さくなっても, 条件を破ったままの答えは使えない. 結果の画面を開く前
-    に気付けるように, 端末と記録の両方に出す
+    $reason
 
     Parameters
     ----------
@@ -829,11 +830,7 @@ def show_results(experiment: Experiment, cfg: Any) -> None:
     """
     tables = {item["name"]: item["rows"]
               for item in load_evaluations(experiment.run_dir)}
-    lines = [
-        f"守る条件 {row['name']}: 最も大きく破った量 {digits(row['worst'])} "
-        "(0 に近いほど守れている)"
-        for row in tables["terms"] if row["kind"] == "満たす"
-    ]
+$lines
     for name in cfg.compose.get("measures") or {}:
         row = tables["measures"][0]
         known = f"{name}_known"
@@ -845,16 +842,39 @@ def show_results(experiment: Experiment, cfg: Any) -> None:
     for line in lines:
         experiment.logger.info(line)
         print(line)
-'''
+''')
+
+# 端末に出す理由と, 出す行 (守る条件がある課題と, 式を形から探す課題)
+LIMIT_REASON = '''\
+値が小さくなっても, 条件を破ったままの答えは使えない. 結果の画面を開く前
+    に気付けるように, 端末と記録の両方に出す'''
+LAW_REASON = '''\
+結果に使う式は 1 つだけ. 誤差が同じくらいの短い式に気付けるように, 端末と記
+    録の両方に並べる'''
+LIMIT_LINES = '''\
+    lines = [
+        f"守る条件 {row['name']}: 最も大きく破った量 {digits(row['worst'])} "
+        "(0 に近いほど守れている)"
+        for row in tables["terms"] if row["kind"] == "満たす"
+    ]'''
+LAW_LINES = '''\
+    lines = ["長さごとに一番良かった式 (誤差は、0 なら全ての行に合い、1 ならいつ"
+             "も平均を答えるのと同じ):"]
+    lines += [
+        f"{'*' if row['chosen'] else ' '} 長さ {row['size']}: {row['formula']} "
+        f"(誤差 {digits(row['error'])})" for row in tables["laws"]
+    ]
+    lines.append("* の式を結果に使いました。誤差が同じくらいなら、短い式も選べ"
+                 "ます。")'''
 
 # 形が変わっても計算できたときに, 学習の前と, 結果の後に伝える行
-NOTICE_LINES = '''
+NOTICE_LINES = Template('''
     # データの形が, モデルの大きさを決めたときから変わっていれば伝える
-    changed = changed_shapes(cfg, tensors, False)
+    changed = changed_shapes(cfg, $tensors, False)
     for line in changed:
         experiment.logger.warning(line)
         print(line)
-'''
+''')
 REPEAT_LINES = '''    for line in changed:
         print(line)
 '''
@@ -1171,6 +1191,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     kind = content_kind_of(problem)
     table, graph = kind not in CONTENT_NAMES, kind == "graph"
     paired = bool(paired_names(problem, names))
+    split = bool(names) and not takes_all_rows(problem, reading)
     own = [row for row in rows.values() if "inputs" in row]
     public, texts = public_names(reading), bool(reading.sequences)
     ready = ready_names(reading) or public
@@ -1229,17 +1250,17 @@ def compose_script(problem: dict, literal: Callable) -> str:
         predict=literal(str(active_value(problem, f"{PART}.what") or ""))
     )]
     if names:
-        if graph and rows and lacks_valid(problem):
+        if graph and split and lacks_valid(problem):
             parts.append(PICKED_GRAPHS)
         parts.append(DATA_PART.substitute(
-            tensors="分割の名前から, 名前を付けたデータ" if rows
+            tensors="分割の名前から, 名前を付けたデータ" if split
             else "名前から, 全ての行のデータ",
             collect=(
-                split_lines(problem, reading) if rows
+                split_lines(problem, reading) if split
                 else ALL_GRAPHS if graph else ALL_ROWS
             ),
             values=text_values(reading) if texts
-            else COLUMN_VALUES if table
+            else column_values(reading) if table
             else GRAPH_VALUES if graph
             else (MATERIAL_VALUES if paired else CONTENT_VALUES) + OPEN_VALUES
         ))
@@ -1332,15 +1353,45 @@ def compose_script(problem: dict, literal: Callable) -> str:
     if reading.measured:
         parts.append(SHAPES_PART)
     if shown:
-        parts.append(RESULT_PART)
-    parts.append(main_text(rows, names, filled, shown, reading))
+        parts.append(RESULT_PART.substitute(
+            lines=LAW_LINES if reading.law else LIMIT_LINES,
+            shown="長さごとに一番良かった式" if reading.law
+            else "守る条件を破った量",
+            reason=LAW_REASON if reading.law else LIMIT_REASON
+        ))
+    parts.append(main_text(rows, names, split, filled, shown, reading))
     script = "".join(parts)
 
     return script
 
 
+def column_values(reading: Reading) -> str:
+    """
+    表の列を取り出す関数を作る関数
+
+    式を形から探す課題では, 差分で速さや加速度を求めると, 単精度の丸めが何万倍に
+    もなって式のずれに混ざるので, 倍精度のまま読む
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    text: str
+        split_values の関数
+    """
+    text = COLUMN_VALUES if reading.law is None else COLUMN_VALUES.replace(
+        '"float32"', '"float64"'
+    )
+
+    return text
+
+
 def main_text(
-    rows: dict, names: list[str], filled: bool, shown: bool, reading: Reading
+    rows: dict, names: list[str], split: bool, filled: bool, shown: bool,
+    reading: Reading
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -1351,6 +1402,8 @@ def main_text(
         config の networks
     names: list[str]
         式が使うデータの名前
+    split: bool
+        データを分割して使うか (しなければ, 全ての行を毎回渡す)
     filled: bool
         モデルの形をデータから埋めるか
     shown: bool
@@ -1366,9 +1419,11 @@ def main_text(
     read = ["    torch.manual_seed(int(cfg.experiment.seed))"] if rows else []
     if names:
         read.append("    tensors, info = read_data(cfg)")
+    # 分割しないデータは, 全ての行を学習用とみなしてモデルの形を決める
+    sized = "tensors" if split else "{\"train\": tensors}"
     if rows:
         read.append(f"    networks = make_networks("
-                    f"cfg{', tensors' if filled and names else ''})")
+                    f"cfg{f', {sized}' if filled and names else ''})")
     before, result = "", "    show_results(experiment, cfg)\n" * shown
     public = public_names(reading)
     if public:
@@ -1408,21 +1463,25 @@ def main_text(
     # データの形が変わっていれば, 定義を消すだけでは直らないので, 直し方は 1 つ
     # だけを伝える
     advice = "" if not any("inputs" in row for row in rows.values()) else (
-        f"\n        errors += changed_shapes(cfg, tensors, True) or [\n{hint}"
+        f"\n        errors += changed_shapes(cfg, {sized}, True) or [\n{hint}"
         "        ]" if reading.measured else
         f"\n        errors.append(\n{hint}        )"
     )
     noted = [word for word, used in (("データ", names), ("モデル", rows))
              if used]
 
-    # モデルの無い課題のデータは, 分割ごとの件でなく, 毎回渡す全ての行
-    given = ("networks, tensors" if rows and names else "networks" if rows
-             else "given=tensors" if names else "")
+    # 分割しない課題のデータは, 分割ごとの件でなく, 毎回渡す全ての行
+    given = ", ".join([
+        *(["networks"] if rows else []),
+        *([] if not names else ["given=tensors"] if not split
+          else ["tensors"] if rows else ["tensors=tensors"])
+    ])
     text = MAIN.substitute(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
         given=f", {given}" if given else "", advice=advice, task=task,
-        noticed=NOTICE_LINES if reading.measured else "", before=before,
+        noticed=NOTICE_LINES.substitute(tensors=sized) if reading.measured
+        else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
         copy_note="とモデルの定義" if rows else "", copy=copy
     )
@@ -1659,10 +1718,11 @@ def compose_text(
     size = GRAPH_BATCH_SIZE if kind == "graph" else BATCH_SIZE
 
     # 点と更新の回数は, 使うものだけ
-    searched = is_searched(reading)
+    law = reading.law is not None
+    searched = is_searched(reading) or law
     sizes = "".join(text for name, text in SIZES.items() if (
         reading.places if name == "points" else not (batched or searched)
-    )) + (SEARCH_SIZE if searched else "")
+    )) + (SEARCH_SIZE if searched and not law else "")
 
     # 画像などを読まないモデルは小さく, CPU の方が速い
     large = any(len(port.get("shape", [0, 0])) > 1 for row in rows.values()
@@ -1695,7 +1755,7 @@ def compose_text(
             "dataset": COMPOSE_DATASET,
             **({"batch_size": LANGUAGE_BATCH if ready
                 else TUNED_BATCH if tuned else size}
-               if batched else {}),
+               if batched and not law else {}),
             "names": data_names(problem, names)
         })
         + ("" if not reading.measured else (
@@ -1709,7 +1769,7 @@ def compose_text(
     updates = UPDATES if rows else SEARCH_UPDATES
     count = train_count(problem, count)
     epochs = SEARCH_EPOCHS if searched else updates // STEPS
-    if batched:
+    if batched and not law:
         epochs = epoch_count(
             count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
         ) if ready else epoch_count(
@@ -1729,7 +1789,8 @@ def compose_text(
             else MODEL_RATE if rows else SEARCH_RATE
         ),
         epochs=epochs,
-        length="学習の長さ (学習用のデータを 1 回使い切るまでが 1 エポック)"
+        length="進み具合を記録する回数. 変えても, 試す式の数は変わらない" if law
+        else "学習の長さ (学習用のデータを 1 回使い切るまでが 1 エポック)"
         if batched
         else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
         else "学習の長さ (更新の回数は epochs × compose.steps)",
@@ -1807,7 +1868,9 @@ def compose_readme(problem: dict) -> str:
                       *written.strip().splitlines(), "```", ""]
 
     lines += ["## 次にすること", "", *step_lines(problem)]
-    lines += ["", "## 結果のどこを見るか", "", *result_lines(reading, names)]
+    lines += ["", "## 結果のどこを見るか", "", *result_lines(
+        reading, bool(names) and takes_all_rows(problem, reading)
+    )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
               *change_lines(reading, rows, names)]
@@ -1836,10 +1899,11 @@ def compose_steps(problem: dict) -> list[dict]:
     """
     reading = read_composed(problem)
     rows, names = network_rows(problem, reading), used_data(problem, reading)
+    divides = not takes_all_rows(problem, reading)
     steps = []
     if names and content_kind_of(problem) == "graph":
         steps.append({"stage": "data", "optional": False,
-                      "text": graph_step(problem, bool(rows))})
+                      "text": graph_step(problem, divides)})
     elif names:
         # 画像や音声と組にした配列と, データの形から決めたモデルの大きさ
         paired = "、".join(f"`{part}`"
@@ -1857,6 +1921,12 @@ def compose_steps(problem: dict) -> list[dict]:
         split = divided + language_split(
             reading, bool(written_split(problem))
         ) if reading.sequences else (
+            f"{divided}見つける式は、ここで書き出した値の式になります。元の単位"
+            "のまま使うなら、「標準化」の手順は足さないでください。"
+            if reading.law and divides else
+            "ほかの行の値も使う式なので、分割も並べ替えもしないでください。見つ"
+            "ける式は、ここで書き出した値の式になります。元の単位のまま使うなら"
+            "、「標準化」の手順は足さないでください。" if reading.law else
             f"{divided}式は、ここで書き出した値で計算します。モデルの出力の目標"
             "にする値が 0 から大きく離れているなら、「標準化」の手順を足してくだ"
             "さい。" if rows else
@@ -1884,6 +1954,7 @@ def compose_steps(problem: dict) -> list[dict]:
                 "始める前に全ての式を 1 回計算し、直す所があれば、その式の名前"
                 "と直し方を示して止まります。終わったら、同じ段階で結果を見てく"
                 "ださい。" + (
+                    LAW_STEP if reading.law else
                     "守る条件があるので、最も大きく破った量を先に確認してくださ"
                     "い。" if limits else ""
                 )
@@ -1892,7 +1963,7 @@ def compose_steps(problem: dict) -> list[dict]:
     return steps
 
 
-def graph_step(problem: dict, learned: bool) -> str:
+def graph_step(problem: dict, divides: bool) -> str:
     """
     グラフのデータで, データの分析の段階ですることの文を作る関数
 
@@ -1900,8 +1971,8 @@ def graph_step(problem: dict, learned: bool) -> str:
     ----------
     problem: dict
         問題の設定 (グラフのデータのもの)
-    learned: bool
-        学習するモデルがあるか (無ければ, 全てのグラフを使って答えを決める)
+    divides: bool
+        データを分けるか (分けなければ, 全てのグラフを使って答えを決める)
 
     Returns
     ----------
@@ -1909,7 +1980,7 @@ def graph_step(problem: dict, learned: bool) -> str:
         画面の文
     """
     split = (
-        dividing_text(problem) if learned else
+        dividing_text(problem) if divides else
         "全てのグラフを使って答えを決めるので、分け方は「全て学習用」にしてくだ"
         "さい。"
     )
@@ -2049,7 +2120,7 @@ def is_search(reading: Reading) -> bool:
     return search
 
 
-def result_lines(reading: Reading, names: list[str]) -> list[str]:
+def result_lines(reading: Reading, whole: bool) -> list[str]:
     """
     README の「結果のどこを見るか」の行を作る関数
 
@@ -2057,15 +2128,17 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     ----------
     reading: Reading
         読んだ行
-    names: list[str]
-        式が使うデータの名前
+    whole: bool
+        データを使い, 分割しないか
 
     Returns
     ----------
     lines: list[str]
         箇条書きの行
     """
-    rival = TRIAL_RIVAL if is_search(reading) else START_RIVAL
+    rival = LAW_RIVAL if reading.law else (
+        TRIAL_RIVAL if is_search(reading) else START_RIVAL
+    )
     lines = ["結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残り, 学習・評価の"
              "段階の画面で見られる. どの値にも, 比べる相手 "
              f"({rival}) の値を並べる.", "",
@@ -2073,12 +2146,18 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
                  ". 守る条件は, 破った量の 2 乗の平均と, 最も大きく破った量 ("
                  "`worst`). 0 に近いほど守れている. 条件を破ったままの答えは使"
                  "えないので, 学習の終わりに端末に出る「最も大きく破った量」を"
-                 "先に確かめる" if split_terms(reading)[1] else ""
+                 "先に確かめる" if split_terms(reading)[1] and (
+                     reading.law is None
+                 ) else ""
              )]
+    if reading.law:
+        lines += law_results(reading.law)
     if reading.measures:
         lines.append("- `measures`: 結果の確認に使う値. 既知の値を書いた行は, "
-                     "その値 (`_known`) も並ぶ. 課題が解けたかは, まずここを"
-                     "見る. 比べる相手との良し悪しが分かるのは, 「小さいほど"
+                     "その値 (`_known`) も並ぶ. " + (
+                         "" if reading.law else
+                         "課題が解けたかは, まずここを見る. "
+                     ) + "比べる相手との良し悪しが分かるのは, 「小さいほど"
                      "良い」か「大きいほど良い」と書いた値だけ")
     if any(PROGRESS in formula_names(parse_formula(
         text, reading.models, mixed=True
@@ -2089,8 +2168,8 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     if reading.uses:
         shown = ", ".join(f"`{name}`" for name in reading.uses)
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
-                     "に, テスト用のデータで計算した画像, 線の図, 表が並ぶ. 図"
-                     "は始めの 4 件, 表は始めの 200 件まで" + (
+                     f"に, {'全ての行' if whole else 'テスト用のデータ'}で計算"
+                     "した画像, 線の図, 表が並ぶ. 図は始めの 4 件, 表は始めの 200 件まで" + (
                          ". 立体は, 斜め上から見た図と, CAD や 3D プリンターの"
                          "ソフトで開ける STL のファイル (名前の最後が `_stl`)"
                          if any("surface" in item
@@ -2117,7 +2196,7 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
         lines.append("- `search`: 試した回数 (`tried`), 小さくする式の合計 (`c"
                      "ost`), 守る条件を破った量 (`broken`). 残るのは試した中で"
                      "最も良い答えで, 最良とは限らない")
-    if names and not reading.networks:
+    if whole:
         lines.append("- データの全ての行を使って求めた値なので, 使っていない行"
                      "にも合うかは, この結果からは分からない")
     if reading.places and reading.models:
@@ -2139,6 +2218,8 @@ def result_lines(reading: Reading, names: list[str]) -> list[str]:
     lines += public_results(reading)
     if reading.sequences:
         lines += language_results(reading)
+        return lines
+    if reading.law:
         return lines
 
     lines += ["", "結果が良すぎるときは, 守る条件の書き忘れを疑う (例: 腕が 1 歩"
@@ -2331,8 +2412,10 @@ def change_lines(
     lines = ["変えるのは `configs/default/train.yaml`. 式を大きく変えるなら, 問"
              "題の設定で直して書き出し直す.", "",
              "- 式: `compose` の `terms` の `formula`",
-             *weight_lines(reading, names)]
-    if is_searched(reading):
+             *([] if reading.law else weight_lines(reading, names))]
+    if reading.law:
+        lines += law_changes(reading.law)
+    elif is_searched(reading):
         lines += [
             "- 試す回数: `compose` の `search` の `budget`. 条件を守れていない"
             "か, 無作為に試した答えより良くならなければ, `search` の表の `trie"

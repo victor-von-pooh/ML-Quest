@@ -363,7 +363,7 @@ def pooled_message(
         return message
     changes = [(pooled, read_part(fixed))]
     if single[1:]:
-        changes.append((other, read_part(first_column(other))))
+        changes.append((other, read_part(first_column(shapes, other))))
     row = shown_row(shapes, place, name, Swapped(changes).visit(tree))
     message += f"{unit}ごとの{word}なら、「{row}」のように書きます。"
     if len(axes) > 1:

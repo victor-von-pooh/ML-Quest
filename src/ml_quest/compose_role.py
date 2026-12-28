@@ -13,6 +13,7 @@ from ml_quest.compose_fit import (
     ALIGN_HINT, EMPTY_HINT, SINGLE_HINT, index_message
 )
 from ml_quest.compose_language import talk_columns, talk_fronts
+from ml_quest.compose_laws import splits_rows
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row
 )
@@ -578,7 +579,9 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
 
     倉庫の場所を店の表から決めるような, モデルの無い課題では, 表の全ての行が
     1 つの答えを決める. 学習用の行だけで求めると, 残りの行を無視した答えが,
-    正しい答えのように見えてしまう
+    正しい答えのように見えてしまう. 式を形から探す課題では, 1 行ずつの式なら
+    分けて, 使っていない行で確かめる. 隣の行を使う式なら, 時刻の順を崩さない
+    ように分けない
 
     Parameters
     ----------
@@ -590,9 +593,13 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
     Returns
     ----------
     whole: bool
-        データを使い, 学習するモデルが無いか
+        データを使い, 分割しないか
     """
-    whole = bool(used_data(problem, reading)) and not reading.networks
+    names = used_data(problem, reading)
+    whole = bool(names) and not (
+        reading.networks if reading.law is None
+        else splits_rows(reading, names)
+    )
 
     return whole
 
@@ -652,12 +659,15 @@ def compose_texts(problem: dict) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        要約の文 (小さくするもの, 守る条件, 結果の確認に使う値, 学習の後に使
-        う値, 学習のコード. 答えていないものは無し)
+        要約の文 (小さくするもの, 守る条件かデータから見つける式, 結果の確認に
+        使う値, 学習の後に使う値, 学習のコード. 答えていないものは無し)
     """
     reading = read_composed(problem)
+    aim, limit = "小さくするもの", (
+        "守る条件" if reading.law is None else "データから見つける式"
+    )
     parts: dict[str, list[str]] = {
-        "小さくするもの": [], "守る条件": [],
+        aim: [], limit: [],
         "結果の確認に使う値": [], "学習の後に使う値": []
     }
     for name, item in reading.terms.items():
@@ -668,7 +678,7 @@ def compose_texts(problem: dict) -> list[str]:
         except FormulaError:
             continue
         # 書いた行をそのまま (式を直した形では, 自分の書いた式に見えない)
-        parts["守る条件" if relation else "小さくするもの"].append(
+        parts[limit if relation else aim].append(
             f"「{reading.lines['terms', name][1]}」"
         )
     for title, place in (("結果の確認に使う値", "measures"),

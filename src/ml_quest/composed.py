@@ -5,7 +5,8 @@
 測る値) を読み, 比べる相手より良くなったかと, 条件を守れたかを文にする. 文は,
 結論, 次にすること, 数の順に並べる. 正解の無い課題もあり, 値が悪くても作ったもの
 を使えることがあるので, 良し悪しは決めない. 悪くなった値と, 守れていない条件があ
-るかだけを呼ぶ側 (ml_quest.verdict) に返す
+るかだけを呼ぶ側 (ml_quest.verdict) に返す. 式を形から探した課題では, 見つけた式
+と, 測った値とのずれ (evaluations/laws.json) を文にする
 
 ファイルは読まない. 評価の表は ml_quest.verdict の EvaluationLike の形で受け取る
 """
@@ -17,12 +18,13 @@ from typing import Any, NamedTuple, Optional
 from ml_quest.formula_syntax import FUNCTIONS
 
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
-# 表の名前
+# 表, 式を形から探した課題だけにある, 長さごとの式の表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
+LAWS_EVALUATION = "laws"
 COMPOSED_EVALUATIONS = (
-    TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION
+    TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
@@ -35,6 +37,17 @@ BROKEN_REASON = "守る条件を満たしていません。"
 
 # 式ごとの値の表の列 (これがそろわない表は, 同じ名前の別の表とみなす)
 TERM_COLUMNS = ("name", "formula", "kind", "value", "value_baseline", "worst")
+
+# 長さごとの式の表の列 (error は, ずれを測った値の標準偏差で割った割合)
+LAW_COLUMNS = ("chosen", "formula", "size", "error", "exact")
+
+# 結果に使った式より短くても勧める式の, ずれの割合の上限. 結果に使った式の 2 倍か,
+# 0.1% の大きい方 (とても小さい余分な項の付いた式が, 結果に使われることがある)
+SHORT_TIMES = 2
+SHORT_SHARE = 0.001
+
+# いつも平均を答えるのと変わらないとみなす, ずれの割合
+FLAT_SHARE = 0.9
 
 # 最も大きく破った量の, 比べる値の大きさに対する割合の列 (無い実験もある)
 SHARE_COLUMN = "worst_share"
@@ -203,6 +216,9 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         return None
     rival = rival_of(terms, evaluations.get(SEARCH_EVALUATION))
     measured = measure_lines(evaluations.get(MEASURES_EVALUATION), rival)
+    laws = evaluations.get(LAWS_EVALUATION)
+    if laws is not None and is_laws(laws):
+        return law_reading(laws, numbers_of(measured, rival))
 
     # 向きのある測る値があればそれだけを比べ, 無ければ小さくする式の値を比べる
     aims = [line for line in measured if line.kind not in UNAIMED_KINDS]
@@ -235,6 +251,147 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     )
 
     return reading
+
+
+def is_laws(evaluation: Any) -> bool:
+    """
+    長さごとの式の表の形かを返す関数
+
+    Parameters
+    ----------
+    evaluation: Any
+        評価 (EvaluationLike)
+
+    Returns
+    ----------
+    shaped: bool
+        列がそろい, 結果に使った式が 1 つだけあれば True
+    """
+    rows = evaluation.rows
+    shaped = (
+        evaluation.kind == "table" and isinstance(rows, list)
+        and 0 < len(rows) == evaluation.total_rows
+        and all(
+            isinstance(row, dict) and set(LAW_COLUMNS) <= set(row)
+            and isinstance(row["formula"], str)
+            and finite_of(row, "size") is not None for row in rows
+        ) and sum(row["chosen"] is True for row in rows) == 1
+    )
+
+    return shaped
+
+
+def law_reading(laws: Any, numbers: list[str]) -> Reading:
+    """
+    式を形から探した実験の結果を伝える文を作る関数
+
+    元の式が見つかったかは, 測ったときの誤差を知らないと決められないので, ずれの
+    大きさと, 比べ方を伝える
+
+    Parameters
+    ----------
+    laws: Any
+        長さごとの式の表 (EvaluationLike)
+    numbers: list[str]
+        測る値の数の文
+
+    Returns
+    ----------
+    reading: Reading
+        見出しと文
+    """
+    chosen = next(row for row in laws.rows if row["chosen"] is True)
+    error, start = finite_of(chosen, "error"), (
+        f"見つけた式は「{chosen['formula']}」です。"
+    )
+    lost = error is None
+    flat = not lost and error >= FLAT_SHARE
+    if lost:
+        title, texts = LOST_TITLE, [
+            start, "確認に使った値の中に、この式で計算できない行があります。",
+            "式を探した値と範囲が違わないかを確認してください。"
+        ]
+    elif flat:
+        title, texts = "値に合う式は見つかりませんでした", [
+            f"一番良かった式「{chosen['formula']}」でも、いつも平均を答えるのと"
+            "ほとんど変わりません。",
+            "式が受け取る値が足りているかと、使う関数が足りているかを確認して"
+            "ください。長い式は、見つからないことがあります。"
+        ]
+    elif chosen["exact"] is True and error < SHORT_SHARE:
+        title, texts = "全ての行に合う式が見つかりました", [
+            start, "計算の丸めの範囲で、式を探した全ての行に合います。"
+        ]
+    else:
+        title = f"見つけた式のずれは {share_text(error)}です"
+        texts = [
+            start, "ずれは、測った値の標準偏差に対する割合です。",
+            *short_texts(laws.rows, chosen, error),
+            "長さごとの式は、評価の「laws」の表で見比べられます。",
+            "ずれが、測ったときの誤差と同じくらいなら、測った値に十分に合って"
+            "います。それより大きければ、元の式はまだ見つかっていません。長い"
+            "式は、見つからないことがあります。"
+        ]
+    reading = Reading(
+        caution=lost or flat, title=title, text="".join([*texts, *numbers]),
+        split=laws.split, unmet=LOST_REASON if lost else None
+    )
+
+    return reading
+
+
+def short_texts(
+    rows: list[dict[str, Any]], chosen: dict[str, Any], error: float
+) -> list[str]:
+    """
+    結果に使った式と同じくらい合う, もっと短い式を勧める文を返す関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        長さごとの式の表の行
+    chosen: dict[str, Any]
+        結果に使った式の行
+    error: float
+        結果に使った式のずれの割合
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (そのような式が無ければ空)
+    """
+    limit = max(SHORT_TIMES * error, SHORT_SHARE)
+    near = [
+        row for row in rows if row["size"] < chosen["size"]
+        and finite_of(row, "error") is not None and row["error"] <= limit
+    ]
+    if not near:
+        return []
+    row = min(near, key=lambda item: item["size"])
+    texts = [f"もっと短い「{row['formula']}」でも、ずれは "
+             f"{share_text(row['error'])}です。短い式の方が、元の式に近いこと"
+             "が多いです。"]
+
+    return texts
+
+
+def share_text(share: float) -> str:
+    """
+    割合を, 「です」の前に置く百分率の文字にする関数
+
+    Parameters
+    ----------
+    share: float
+        割合 (0 以上)
+
+    Returns
+    ----------
+    text: str
+        例: 「1.02% 」 (とても小さければ「0.001% 未満」)
+    """
+    text = "0.001% 未満" if share < 1e-5 else f"{amount(100 * share)}% "
+
+    return text
 
 
 def is_terms(evaluation: Any) -> bool:

@@ -7,6 +7,7 @@ import itertools
 import math
 from typing import Callable, Iterable, Optional
 
+from ml_quest.compose_laws import column_of, law_column
 from ml_quest.compose_lines import Fault
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
@@ -387,7 +388,7 @@ def spread_message(
                 " と ".join(value_text(node, sizes)
                          for node, sizes in zip(nodes, given))
                 + " は、大きさが違うので計算できません。" + (
-                    hint or one_column_hint(list(zip(nodes, given)))
+                    hint or one_column_hint(shapes, list(zip(nodes, given)))
                     or ALIGN_HINT
                 )
             )
@@ -397,13 +398,14 @@ def spread_message(
     pairs = itertools.combinations(zip(nodes, given), 2)
     for (left, first), (right, second) in pairs:
         if is_mixed(first, second):
+            pair = [(left, first), (right, second)]
             message = (
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
                 "軸の数が違うので計算できません。" + (
-                    columns_hint([(left, first), (right, second)])
+                    columns_hint(shapes, pair)
                     if first[0] == second[0] and is_rows(first[0]) else
-                    one_column_hint([(left, first), (right, second)]) or
-                    row_pair_hint(shapes, [(left, first), (right, second)]) or
+                    one_column_hint(shapes, pair) or
+                    row_pair_hint(shapes, pair) or
                     "件ごとに並びの全てと計算するなら、並びを [[0, 1, 2]] のよう"
                     "な 1 行の表にしてください。"
                 )
@@ -515,12 +517,14 @@ class AxisKeeper(ast.NodeTransformer):
         return node
 
 
-def columns_hint(pair: list[tuple[ast.expr, list]]) -> str:
+def columns_hint(shapes: Shapes, pair: list[tuple[ast.expr, list]]) -> str:
     """
     件ごとに 1 つの数と, 件ごとに並んだ数の, 軸の数のそろえ方を返す関数
 
     Parameters
     ----------
+    shapes: Shapes
+        名前ごとの大きさ
     pair: list[tuple[ast.expr, list]]
         2 つの値と, その大きさ (どちらも件数の軸で始まる)
 
@@ -529,14 +533,16 @@ def columns_hint(pair: list[tuple[ast.expr, list]]) -> str:
     hint: str
         そろえ方の文
     """
-    hint = one_column_hint(pair) or (
+    hint = one_column_hint(shapes, pair) or (
         "[:, 0] で選んだ所を [:, 0:1] と書くと、軸の数がそろいます。"
     )
 
     return hint
 
 
-def one_column_hint(pair: list[tuple[ast.expr, list]]) -> str:
+def one_column_hint(
+    shapes: Shapes, pair: list[tuple[ast.expr, list]]
+) -> str:
     """
     1 列の表と, 同じ数だけ並んだ値の, 軸の数のそろえ方を返す関数
 
@@ -546,6 +552,8 @@ def one_column_hint(pair: list[tuple[ast.expr, list]]) -> str:
 
     Parameters
     ----------
+    shapes: Shapes
+        名前ごとの大きさ
     pair: list[tuple[ast.expr, list]]
         2 つの値と, その大きさ
 
@@ -559,7 +567,7 @@ def one_column_hint(pair: list[tuple[ast.expr, list]]) -> str:
 
     # 1 列の値は, 列を選ぶと件ごとに 1 つの数になる
     (_, few), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
-    hint = (f"{first_column(wide)} と書くと、軸の数がそろいます。"
+    hint = (f"{first_column(shapes, wide)} と書くと、軸の数がそろいます。"
             if len(few) == 1 and sizes == [*few, 1] else "")
 
     return hint
@@ -599,7 +607,8 @@ def row_pair_hint(
     wide = [name for name in found if unknowns[name].get("shape") == count
             and "order" not in unknowns[name]]
     hint = (
-        f"1 件ごとに 1 つずつ計算するなら、{first_column(column)} と書きます。"
+        f"1 件ごとに 1 つずつ計算するなら、{first_column(shapes, column)} と書"
+        "きます。"
     ) + (
         f"どの件でも {wide[0]} の全てと計算するなら、{wide[0]} の形を "
         f"1 x {count[0]} と書きます。" if wide else ""
@@ -608,24 +617,24 @@ def row_pair_hint(
     return hint
 
 
-def first_column(node: ast.expr) -> str:
+def first_column(shapes: Shapes, node: ast.expr) -> str:
     """
     1 列の値から, 件ごとの数を選ぶ式を作る関数
 
     Parameters
     ----------
+    shapes: Shapes
+        名前ごとの大きさ
     node: ast.expr
         1 列の値
 
     Returns
     ----------
     text: str
-        例: y[:, 0], (a - b)[:, 0]
+        例: y[:, 0], (a - b)[:, 0], f(x[:, 0]) (f は形から探す式)
     """
-    text = ast.unparse(ast.Subscript(
-        value=node, slice=ast.parse("x[:, 0]", mode="eval").body.slice,
-        ctx=ast.Load()
-    )).replace("**", "^")
+    chosen = law_column(shapes, node) or column_of(node)
+    text = ast.unparse(chosen).replace("**", "^")
 
     return text
 

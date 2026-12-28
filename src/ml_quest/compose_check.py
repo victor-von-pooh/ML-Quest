@@ -18,6 +18,7 @@ from ml_quest.compose_language import (
     is_language, is_ready, language_message, moving_note, settle_untuned,
     text_faults
 )
+from ml_quest.compose_laws import check_given, check_law, law_message
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row, split_outside, way_word
 )
@@ -36,6 +37,7 @@ from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
     passed_places, passed_trees, read_data, size_mismatch
 )
+from ml_quest.compose_slopes import check_slopes
 from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
     FormulaError, clean_text, formula_error, formula_names, near_names,
@@ -286,6 +288,7 @@ class Checker:
         networks = self.reading.networks
         message = language_message(self.reading, tree, self.data) or (
             public_message(self.reading, tree, self.data)
+            or law_message(self.reading, tree, self.names)
         )
         if message:
             return message
@@ -373,7 +376,10 @@ def check_reading(
     check_values(checker)
     check_models(checker)
     check_formulas(checker)
-    check_searched(reading)
+    if reading.law is None:
+        check_searched(reading)
+    elif not reading.faults:
+        check_law(reading)
     if not reading.faults:
         check_learned(reading)
         check_each(reading, data)
@@ -381,6 +387,10 @@ def check_reading(
         check_sizes(reading, data, traits)
     if not reading.faults:
         check_complex(Shapes(reading, data), traits)
+    if not reading.faults:
+        check_given(Shapes(reading, data), traits)
+    if not reading.faults:
+        check_slopes(Shapes(reading, data))
     if not reading.faults:
         check_periodic(Shapes(reading, data))
     if not reading.faults:
