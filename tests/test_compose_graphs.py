@@ -3,6 +3,7 @@
 列の名前のまま式に書き, 学習の終わりまで進めることを確認するテスト
 """
 
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -43,7 +44,8 @@ FAR = "差との比 (小さいほど良い): " \
 
 # 課題の名前から, 式で使うもの, 小さくするものと守る条件, 確認に使う値, 確認に
 # 使う値の上限, config の差分. 答えのある課題, 答えが無く条件だけの課題, モデル
-# の無い課題
+# の無い課題, モデルを使わずに町ごとの値を求める課題 (辺に配る値, 頂点に配る値,
+# 町ごとにまとめた値と比べる値)
 TASKS = {
     "ways": (WAYS, "差: mse(t[-1], 道のり)", FAR, 0.2,
              ("trainer.epochs=150",)),
@@ -54,6 +56,14 @@ TASKS = {
     "ratio": ("k: 求める 1, 0..5",
               "差: mean((abs(道のり[終点] - 道のり[始点]) - k * 長さ)^2)",
               "1 とのずれ (小さいほど良い): abs(k - 1)", 0.01, ()),
+    "towns": ("s: 求める 件ごと 1\nu: 求める 件ごと 1\nv: 求める 件ごと 1",
+              "道: mean((長さ - s[graph[始点]])^2)\n"
+              "点: mean((道のり - u[graph])^2)\n"
+              "町: mean((v * nodes - sum_at(道のり, graph, v))^2)",
+              "平均とのずれ (小さいほど良い): "
+              "max(abs(s - sum_at(長さ, graph[始点], s) / edges)) + "
+              "max(abs(u - sum_at(道のり, graph, u) / nodes)) + "
+              "max(abs(u - v))", 0.01, ()),
 }
 
 
@@ -838,6 +848,28 @@ def test_partly_written_split_is_told(tmp_path: Path) -> None:
                for note in drafted["notes"])
 
 
+@pytest.mark.parametrize(("names", "terms", "filled"), [
+    ("s: 求める 件ごと 1", "差: mean((道のり - s[graph])^2)", True),
+    ("k: 求める 1", "差: mean((k * 長さ - 1)^2)", True),
+    ("s: 求める 件ごと 1\nM: モデル 1 -> 1",
+     "差: mean((M(道のり) - s[graph])^2)", False)
+])
+def test_values_of_graphs_follow_their_count(
+    names: str, terms: str, filled: bool, tmp_path: Path
+) -> None:
+    """
+    グラフをつなげて使う課題では, 1 枚ごとに求める値の数を, 頂点の数でなくデータ
+    セットに書いてあるグラフの枚数にする. 分割する課題では, 学習用のグラフの数に
+    なるので決めない
+    """
+    problem = graph_problem(write_roads(tmp_path), names, terms)
+    assert compose_faults(problem) == []
+    make_project(problem, tmp_path / "project")
+    script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
+    line = 'count = info["splits"]["train"]["graphs"]'
+    assert (line in script) == filled
+
+
 @pytest.mark.parametrize("name, written", [
     *((name, False) for name in TASKS), ("ways", True)
 ])
@@ -885,5 +917,10 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
         assert len(counts[0]) == 6 and {*tables[1]} >= {"長さ", "M の値"}
         assert counts[0] == [count + 1 for count in counts[1]]
         assert gap.abs().max() < 1
+    if name == "towns":
+        solved = json.loads((run / "solution.json").read_text())
+        assert {key: len(value) for key, value in solved.items()} == {
+            "s": 30, "u": 30, "v": 30
+        }
     text = next_steps(problem)[0]["text"]
     assert "グラフの 1 枚を 1 件にし" in text

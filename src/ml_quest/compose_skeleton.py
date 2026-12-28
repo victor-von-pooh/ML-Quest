@@ -977,6 +977,17 @@ LAW_LINES = '''\
     lines.append("* の式を結果に使いました。誤差が同じくらいなら、短い式も選べ"
                  "ます。")'''
 
+# グラフ 1 枚ごとに求める値の数を決める行. つなげた頂点や辺の値と一緒に渡すと,
+# 行の数からは枚数が分からない
+GRAPH_COUNT_LINES = '''\
+    # 「件ごと」(each) に求める値は, グラフの枚数だけ用意する
+    count = info["splits"]["train"]["graphs"]
+    for name, item in cfg.compose.unknowns.items():
+        if item.get("each"):
+            OmegaConf.update(cfg, f"compose.unknowns.{name}", {
+                "each": False, "shape": [count, *(item.get("shape") or [])]
+            }, force_add=True)'''
+
 # 形が変わっても計算できたときに, 学習の前と, 結果の後に伝える行
 NOTICE_LINES = Template('''
     # データの形が, モデルの大きさを決めたときから変わっていれば伝える
@@ -1540,6 +1551,10 @@ def main_text(
     read = ["    torch.manual_seed(int(cfg.experiment.seed))"] if rows else []
     if names:
         read.append("    tensors, info = read_data(cfg)")
+    if names and not split and reading.unknowns and reading.graph and (
+        not is_one_network(reading.graph)
+    ):
+        read.append(GRAPH_COUNT_LINES)
     # 分割しないデータは, 全ての行を学習用とみなしてモデルの形を決める
     sized = "tensors" if split else "{\"train\": tensors}"
     if rows:
