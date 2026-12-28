@@ -910,19 +910,24 @@ def check_learned(reading: Reading) -> None:
             add_fault(reading, "names", name, str(error))
             return
 
-    # 学ぶもの
+    # 学ぶもの (計算だけの課題には無い)
     learned = [
         *(name for name, item in reading.models.items()
           if not any(item.get(key) for key in ("frozen", "follows", "of"))),
         *reading.unknowns
     ]
-    if not learned:
+    if not learned and not reading.calculated:
         ready = next((f"{name}: 既製のモデル {network['pretrained']}, LoRA 8"
                       for name, network in reading.networks.items()
                       if "pretrained" in network), None)
         reading.faults.append(Fault(
-            "names", 0, "", "学ぶものがありません。求める値か、学ぶモデルを "
-            "1 つ以上書いてください。", ready or "p: 求める 8 x 2, -3..3"
+            "names", 0, "", "学ぶものがありません。" + (
+                "" if reading.models else "計算した値を見るだけなら、" + (
+                    "「小さくするものと、守る条件」を空にして、"
+                    if reading.terms else ""
+                ) + "「結果の確認に使う値」に式を書いてください。学習するなら、"
+            ) + "求める値か、学ぶモデルを 1 つ以上書いてください。",
+            ready or "p: 求める 8 x 2, -3..3"
         ))
         return
 
