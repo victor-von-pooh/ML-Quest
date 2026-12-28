@@ -16,6 +16,9 @@ FIXED_NAMES = (*FUNCTIONS, *CONSTANTS, STEP, PROGRESS)
 CONTENT_NAMES = {"image": "image", "text": "text", "audio": "audio",
                  "pointcloud": "points", "array": "array", "graph": "graph"}
 
+# 組にできる種類の, 画面での名前
+KIND_WORDS = {"image": "画像", "audio": "音声"}
+
 # 正解の配列もあるデータの, 正解の名前
 TARGET_NAME = "target"
 
@@ -172,7 +175,9 @@ def size_text(shape: Any) -> str:
     return text
 
 
-def trait_text(trait: Mapping, origin: Optional[str] = None) -> str:
+def trait_text(
+    trait: Mapping, origin: Optional[str] = None, noun: str = ""
+) -> str:
     """
     1 件の形の記録 1 つを, 名前の後ろに付ける括弧の文にする関数
 
@@ -182,11 +187,14 @@ def trait_text(trait: Mapping, origin: Optional[str] = None) -> str:
         data.shapes の 1 つ
     origin: Optional[str] = None
         式で使う名前と違うときの, 元のフォルダか列の名前
+    noun: str = ""
+        組の片方の, 種類の名前 (KIND_WORDS の値)
 
     Returns
     ----------
     text: str
-        例: 「 (1 x 32、複素数)」 (書くことが無ければ空)
+        例: 「 (1 x 32、複素数)」「 (3 x 32 x 32、フォルダ「blur」の画像)」 (書
+        くことが無ければ空)
     """
     words = []
     if trait.get("shape"):
@@ -195,6 +203,13 @@ def trait_text(trait: Mapping, origin: Optional[str] = None) -> str:
         words.append("件ごとに違う形")
     if trait.get("complex"):
         words.append("複素数")
+
+    # 組のどちらかと, 件の側のフォルダの名前 (式の名前は image か audio になり,
+    # フォルダの名前が残らないため)
+    if trait.get("folder"):
+        words.append(f"フォルダ「{trait['folder']}」の{noun}")
+    elif trait.get("kind"):
+        words.append("組の相手")
     if origin:
         words.append(f"元の名前は「{origin}」")
     text = f" ({'、'.join(words)})" if words else ""
@@ -230,7 +245,8 @@ def names_text(
     names = inside or list(column_names(columns))
     renamed = renamed_data(shapes or {})
     traits = {name: trait_text((shapes or {}).get(name) or {},
-                               renamed.get(name)) for name in inside}
+                               renamed.get(name), KIND_WORDS.get(kind, ""))
+              for name in inside}
     shown = "、".join(f"{name}{traits.get(name, '')}"
                       for name in names[:SHOWN_NAMES])
     rest = len(names) - SHOWN_NAMES
