@@ -42,6 +42,9 @@ from ml_quest.compose_role import (
     movable_shapes, paired_names, read_composed, read_shapes, takes_all_rows,
     used_data, used_rows, written_split
 )
+from ml_quest.compose_row_names import (
+    listed_text, names_argument, names_part
+)
 from ml_quest.compose_rows import row_places
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
@@ -1041,7 +1044,7 @@ $read
     experiment.logger.info(f"問題: {PROBLEM_NAME}. 作るもの: {PREDICT}")
 $noticed$before
     # 学習と結果の保存 (比べる相手, 式ごとの値, 確認に使う値, 求めた値, 図)
-    train_composition(cfg, experiment$given)
+    train_composition(cfg, experiment$given$named)
 $result
     # 実験だけで見直せるように, 問題の設定${copy_note}のコピー
     run_dir = Path(experiment.run_dir)
@@ -1425,6 +1428,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
     if marked:
         parts.append(MARKS_PART)
+    parts.append(names_part(reading))
     if texts:
         parts.append(number_part(reading))
 
@@ -1644,7 +1648,8 @@ def main_text(
     text = MAIN.substitute(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
-        given=f", {given}" if given else "", advice=advice, task=task,
+        given=f", {given}" if given else "",
+        named=names_argument(reading, split), advice=advice, task=task,
         noticed=NOTICE_LINES.substitute(tensors=sized) if reading.measured
         else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
@@ -2355,7 +2360,7 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
         )
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
                      f"に, {rows}で計算した画像, 線の図, 表が並ぶ. 図は始め"
-                     "の 4 件, 表は始めの 200 件まで" + (
+                     f"の 4 件まで, {listed_text(reading)}" + (
                          ". 立体は, 斜め上から見た図と, CAD や 3D プリンターの"
                          "ソフトで開ける STL のファイル (名前の最後が `_stl`)"
                          if any("surface" in item

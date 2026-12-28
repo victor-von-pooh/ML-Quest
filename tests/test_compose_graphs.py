@@ -13,6 +13,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 from composed import PART
 from ml_quest import (
@@ -870,6 +871,38 @@ def test_values_of_graphs_follow_their_count(
     assert (line in script) == filled
 
 
+@pytest.mark.parametrize(("line", "side"), [
+    ("予想 (道のり と並べる): t[-1]", "node"),
+    ("道の重み (長さ と並べる): M(長さ)", "edge"),
+    ("町ごとの合計: sum_at(t[-1], graph, nodes)", "graph"),
+    ("全ての回: t", None)
+])
+def test_rows_of_uses_are_named(
+    roads: dict, line: str, side: Optional[str], tmp_path: Path
+) -> None:
+    """
+    使う値の表には, その行が指す頂点, 辺, グラフの名前を並べる. 1 行がどれでも
+    ない値には並べず, 名前を取り出すコードも書き出さない
+    """
+    problem = answer(roads, f"{PART}.compose.uses", line)
+    make_project(problem, tmp_path / "project")
+    config = yaml.safe_load((
+        tmp_path / "project/configs/default/train.yaml"
+    ).read_text(encoding="utf-8"))
+    script, readme = (
+        (tmp_path / "project" / name).read_text(encoding="utf-8")
+        for name in ("train.py", "README.md")
+    )
+    use = next(iter(config["compose"]["uses"].values()))
+    assert use.get("rows") == side
+    assert ("def read_names(" in script) == (side is not None)
+    assert ("row_names={" in script) == (side is not None)
+    assert ("どの頂点や辺の値かは, 名前の列で分かる" in readme) == (
+        side is not None
+    )
+    assert "全ての件が並ぶ" in readme
+
+
 @pytest.mark.parametrize("name, written", [
     *((name, False) for name in TASKS), ("ways", True)
 ])
@@ -878,7 +911,7 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
     頂点と辺の表を入れて式に答えると, 書き出した学習のコードが書き換えずに終わ
     り, 確認に使う値が良くなる. 検証用の無い分け方が書いてあれば, 学習用の一部を
     検証用に使う. 使う値に候補の行を写すと, 学習に使っていないグラフの, 頂点ごと
-    と辺ごとの表が残る
+    と辺ごとの表が, 入れた表の名前と一緒に残る
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -891,7 +924,9 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
         write_split(source, ["train"] * 24 + ["test"] * 6)
     problem = graph_problem(source, names, terms, measures,
                             tmp_path / "copies")
-    lines = [row["write"] for row in own_samples(problem)]
+    lines = [row["write"] for row in own_samples(problem)] + (
+        ["町の平均: u"] if name == "towns" else []
+    )
     problem = answer(problem, f"{PART}.compose.uses", "\n".join(lines) or None)
     assert compose_faults(problem) == []
     project = tmp_path / "project"
@@ -917,10 +952,29 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
         assert len(counts[0]) == 6 and {*tables[1]} >= {"長さ", "M の値"}
         assert counts[0] == [count + 1 for count in counts[1]]
         assert gap.abs().max() < 1
+
+        # 並べた名前から, 入れた表の同じ行に戻れる
+        for table, side, keys, value in (
+            (tables[0], "nodes", {"頂点の名前": "交差点"}, "道のり"),
+            (tables[1], "edges", {"始点の名前": "始点",
+                                  "終点の名前": "終点"}, "長さ")
+        ):
+            keys = {"グラフの名前": "町", **keys}
+            found = table[[*keys, value]].rename(columns=keys).merge(
+                pd.read_csv(source / f"{side}.csv"), on=[*keys.values()],
+                suffixes=("", "_元")
+            )
+            assert len(found) == len(table)
+            assert np.allclose(found[value], found[f"{value}_元"], atol=1e-5)
     if name == "towns":
         solved = json.loads((run / "solution.json").read_text())
         assert {key: len(value) for key, value in solved.items()} == {
             "s": 30, "u": 30, "v": 30
         }
+        table = pd.read_csv(run / "samples/use_1/final.csv")
+        ways = pd.read_csv(source / "nodes.csv").groupby("町")["道のり"].mean()
+        assert len(table) == 30
+        assert np.allclose(table["町の平均"], ways[table["グラフの名前"]],
+                           atol=0.01)
     text = next_steps(problem)[0]["text"]
     assert "グラフの 1 枚を 1 件にし" in text
