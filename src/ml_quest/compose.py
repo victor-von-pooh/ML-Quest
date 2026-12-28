@@ -4,6 +4,7 @@
 from typing import Any, Mapping, Optional
 
 from ml_quest.compose_check import check_reading, config_formula
+from ml_quest.compose_draws import check_draws
 from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Reading, read_formulas, read_names
 )
@@ -55,6 +56,7 @@ def read_compose(
     read_formulas(uses, "uses", reading)
     check_reading(reading, data or {}, traits or {})
     check_uses(reading, data or {}, traits or {})
+    check_draws(reading, data or {})
 
     return reading
 
