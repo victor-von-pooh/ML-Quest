@@ -9,7 +9,7 @@ from typing import Any
 
 import yaml
 
-from ml_quest.compose_language import is_nested, talk_fronts
+from ml_quest.compose_language import is_language, is_nested, talk_fronts
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_talks import (
     asked_talk, counted_text, has_fronts, has_talks, has_texts, talk_part
@@ -879,7 +879,7 @@ AutoTokenizer.from_pretrained(place).save_pretrained("tuned")
 
 def ready_names(reading: Reading) -> list[str]:
     """
-    既製のモデルの名前を返す関数
+    既製の言語モデルの名前を返す関数
 
     Parameters
     ----------
@@ -891,11 +891,8 @@ def ready_names(reading: Reading) -> list[str]:
     names: list[str]
         重みを別に持つモデルの名前 (LoRA を切って呼ぶだけのものは除く)
     """
-    names = [
-        name for name, network in reading.networks.items()
-        if "pretrained" in network
-        or "pretrained" in reading.networks.get(network.get("copies"), {})
-    ]
+    names = [name for name, network in reading.networks.items()
+             if "of" not in network and is_language(reading, name)]
 
     return names
 
@@ -935,8 +932,9 @@ def fixed_names(reading: Reading) -> list[str]:
         「固定」と書いたモデルの名前 (調整の前のモデルは除く. 書く文が, 学習
         する前の文と同じなので)
     """
-    names = [name for name, network in reading.networks.items()
-             if "pretrained" in network and reading.models[name].get("frozen")]
+    names = [name for name in ready_names(reading)
+             if "pretrained" in reading.networks[name]
+             and reading.models[name].get("frozen")]
 
     return names
 
@@ -1078,14 +1076,16 @@ def language_changes(reading: Reading) -> list[str]:
     return lines
 
 
-def ready_spec(place: str, root: Path) -> dict:
+def ready_spec(row: Any, root: Path) -> dict:
     """
-    既製の言語モデルの定義を書く関数
+    既製のモデルの定義を書く関数
 
     Parameters
     ----------
-    place: str
-        Hugging Face の名前か, 重みのフォルダ
+    row: Any
+        config の networks の行 (pretrained に, Hugging Face の名前か重みのフォ
+        ルダ. 画像と音のモデルでは, reads に読むもの (image か audio), gives に
+        出すもの, 画像なら side に高さと幅)
     root: Path
         フォルダの場所の元にするディレクトリ (学習のプロジェクト)
 
@@ -1094,7 +1094,36 @@ def ready_spec(place: str, root: Path) -> dict:
     spec: dict
         ML-ModelControl の定義
     """
+    place = str(row["pretrained"])
     folder = root / place
+    place = str(folder.resolve()) if folder.is_dir() else place
+    if row.get("reads") == "image":
+        # 出すものは, 位置ごとの特徴 (features) か, 1 枚に 1 本の特徴 (summary)
+        spec = {
+            "format_version": 1, "name": "default",
+            "description": "公開の画像のモデル。0 から 1 の画像の特徴を出す。",
+            "inputs": {"image": {"shape": [2, 3, row["side"], row["side"]]}},
+            "nodes": {"body": {
+                "unit": "hf.ImageFeatures", "params": {"model_name": place},
+                "inputs": {"image": "image"}
+            }},
+            "outputs": {row["gives"]: f"body:{row['gives']}"}
+        }
+        return spec
+    if row.get("reads") == "audio":
+        # 周波数は, 学習のコードが, データセットの音に合わせて書き替える
+        spec = {
+            "format_version": 1, "name": "default",
+            "description": "公開の音のモデル。-1 から 1 の波形の特徴を出す。",
+            "inputs": {"audio": {"shape": [2, 16000]}},
+            "nodes": {"body": {
+                "unit": "hf.AudioFeatures",
+                "params": {"model_name": place, "sampling_rate": 16000},
+                "inputs": {"audio": "audio"}
+            }},
+            "outputs": {row["gives"]: f"body:{row['gives']}"}
+        }
+        return spec
     spec = {
         "format_version": 1, "name": "default",
         "description": "既製の言語モデル。続きのトークンごとの点を出す。",
@@ -1105,8 +1134,7 @@ def ready_spec(place: str, root: Path) -> dict:
         },
         "nodes": {"lm": {
             "unit": "hf.AutoModelForCausalLM",
-            "params": {"model_name": str(folder.resolve())
-                       if folder.is_dir() else place},
+            "params": {"model_name": place},
             "inputs": {"input_ids": "input_ids",
                        "attention_mask": "attention_mask"}
         }},
@@ -1118,7 +1146,7 @@ def ready_spec(place: str, root: Path) -> dict:
 
 def ready_params(spec: dict) -> dict:
     """
-    定義の中の, 既製の言語モデルの部品の引数を返す関数
+    定義の中の, 既製のモデルの部品の引数を返す関数
 
     Parameters
     ----------
@@ -1133,7 +1161,8 @@ def ready_params(spec: dict) -> dict:
     nodes = spec.get("nodes") if isinstance(spec, dict) else None
     found = [node["params"] for node in (nodes or {}).values()
              if isinstance(node, dict) and isinstance(node.get("params"), dict)
-             and node.get("unit") == "hf.AutoModelForCausalLM"]
+             and node.get("unit") in ("hf.AutoModelForCausalLM",
+                                      "hf.ImageFeatures", "hf.AudioFeatures")]
     params = found[0] if len(found) == 1 else {}
 
     return params
@@ -1141,12 +1170,12 @@ def ready_params(spec: dict) -> dict:
 
 def replaced_name(text: str, shown: str) -> str:
     """
-    定義の文の, 既製の言語モデルの名前の所だけを書き替える関数
+    定義の文の, 既製のモデルの名前の所だけを書き替える関数
 
     Parameters
     ----------
     text: str
-        定義の文 (YAML. 既製の言語モデルの部品が 1 つで, 名前がある)
+        定義の文 (YAML. 既製のモデルの部品が 1 つで, 名前がある)
     shown: str
         新しい名前 (引用符で囲んだもの)
 
@@ -1167,33 +1196,36 @@ def replaced_name(text: str, shown: str) -> str:
         name, unit = parts(node.get("params")).get("model_name"), (
             getattr(node.get("unit"), "value", None)
         )
-        if name is not None and unit == "hf.AutoModelForCausalLM":
+        if name is not None and unit in (
+            "hf.AutoModelForCausalLM", "hf.ImageFeatures", "hf.AudioFeatures"
+        ):
             fixed = "".join([text[:name.start_mark.index], shown,
                              text[name.end_mark.index:]])
 
     return fixed
 
 
-def rename_ready(file: Path, place: str, root: Path) -> bool:
+def rename_ready(file: Path, row: dict, root: Path) -> bool:
     """
     前に書き出した定義の, 既製のモデルの名前だけを新しくする関数
 
     定義は手で直せるので, 書き出し直しても残す. 名前まで残すと, 画面で選んだ
-    ものと違うモデルが学習される
+    ものと違うモデルが学習される. モデルの種類か, 画像と音のモデルの出すもの
+    が替わったときは, 定義の全体を書き直す
 
     Parameters
     ----------
     file: Path
         定義の場所
-    place: str
-        新しい, Hugging Face の名前か重みのフォルダ
+    row: dict
+        config の networks の行 (ready_spec に渡すもの)
     root: Path
         学習のプロジェクト
 
     Returns
     ----------
     renamed: bool
-        書き替えたか (名前が同じか, 既製のモデルの部品が 1 つに決まらなければ
+        書き替えたか (同じモデルか, 既製のモデルの部品が 1 つに決まらなければ
         False)
     """
     text = file.read_text(encoding="utf-8")
@@ -1202,8 +1234,14 @@ def rename_ready(file: Path, place: str, root: Path) -> bool:
     except yaml.YAMLError:
         # 読めない定義は, 学習のコードが直す所を伝える
         return False
-    params = ready_params(spec)
-    name = ready_params(ready_spec(place, root))["model_name"]
+    params, fresh = ready_params(spec), ready_spec(row, root)
+    name = ready_params(fresh)["model_name"]
+    if params and turned_ready(spec, fresh):
+        file.write_text(
+            yaml.safe_dump(fresh, allow_unicode=True, sort_keys=False),
+            encoding="utf-8"
+        )
+        return True
     if params.get("model_name", name) == name:
         return False
 
@@ -1221,22 +1259,51 @@ def rename_ready(file: Path, place: str, root: Path) -> bool:
     return True
 
 
+def turned_ready(spec: dict, fresh: dict) -> bool:
+    """
+    既製のモデルの定義の, 種類か出すものが替わったかを返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        前に書き出した定義 (既製のモデルの部品が 1 つ)
+    fresh: dict
+        新しく書く定義
+
+    Returns
+    ----------
+    turned: bool
+        部品が違うか, 出すものだけを 位置ごとの特徴 と 1 件に 1 本の特徴 の間で
+        替えたなら True (手で足した出力は残すため, ほかの違いは見ない)
+    """
+    units = [{node.get("unit") for node in item["nodes"].values()
+              if isinstance(node, dict)} for item in (spec, fresh)]
+    gives = [list(item.get("outputs") or {}) for item in (spec, fresh)]
+    turned = not units[1] <= units[0] or (
+        gives[0] != gives[1]
+        and all(item in (["features"], ["summary"]) for item in gives)
+    )
+
+    return turned
+
+
 # 学習のスクリプトに書く, 定義を書く関数 (書き出すときに使うものと同じ) と, 定
 # 義から組み立てる関数
 READY_PART = Template(
     f"\n\n{inspect.getsource(ready_spec)}\n\n{inspect.getsource(ready_params)}"
     '''
 
-def build_ready(name: str, place: str, spec: Path) -> torch.nn.Module:
+def build_ready(name: str, row: Any, spec: Path) -> torch.nn.Module:
     """
-    既製の言語モデルを, 定義から組み立てる関数
+    既製のモデルを, 定義から組み立てる関数
 
     Parameters
     ----------
     name: str
         モデルの名前
-    place: str
-        config の pretrained (Hugging Face の名前か, 重みのフォルダ)
+    row: Any
+        config の networks の行 (pretrained に, Hugging Face の名前か重みのフォ
+        ルダ)
     spec: Path
         定義の場所
 
@@ -1246,7 +1313,8 @@ def build_ready(name: str, place: str, spec: Path) -> torch.nn.Module:
         重みを読んだモデル
     """
     # 名前が違うと, config に残る名前と違うモデルが学習される
-    chosen = ready_params(ready_spec(place, PROJECT_DIR))["model_name"]
+    place = row["pretrained"]
+    chosen = ready_params(ready_spec(row, PROJECT_DIR))["model_name"]
     named = ready_params(load_spec(spec)).get("model_name", chosen)
     if named not in (place, chosen):
         stop(f"モデル {name} の名前が、設定と定義で違います。", [
@@ -1284,7 +1352,12 @@ def stop_loading(name: str, place: str, error: Exception) -> None:
     # 使う許可が要る重みのエラーには, 次にすることが書いてある
     allowed, cause = getattr(error, "gated", None), error.__cause__ or error
     text = str(cause).strip() or type(cause).__name__
+    # ML-ModelControl の部品が断ったときは, 直し方が日本語で書いてある
+    advised = any("ぁ" <= letter <= "ん" for letter in text)
     lines = [str(allowed)] if allowed else [
+        text, "モデルを替えるなら、問題の設定の「$title」の "
+        f"{name} の行を直して、同じ場所に書き出し直してください。"
+    ] if advised else [
         "名前が間違っているなら、問題の設定の「$title」の行を直して、同じ場所に"
         "書き出し直してください。書けるのは、Hugging Face の「持ち主/名前」か、"
         "重みを置いたフォルダの場所です。",

@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional
 
 from ml_quest.compose_hints import (
-    OTHER_MODELS, READY_EXAMPLE, bracket_hint, lost_words, written_words
+    IMAGE_EXAMPLE, READY_EXAMPLE, SOUND_EXAMPLE, bracket_hint, lost_words,
+    written_words
 )
 from ml_quest.compose_numbers import (
     NAME, UNIT, is_formula, measured_fix, never_negative, number_of,
@@ -113,12 +114,8 @@ LANGUAGE_LINE = re.compile(
 # 既製のモデルを名前だけで書いた行 (Hugging Face の「持ち主/名前」の形)
 READY_NAME = re.compile(r"[\w.-]+/[\w.-]+(?:\s*,.*)?$")
 
-# 公開されているモデルの名前のうち, 続きを書く言語モデルではないと分かる種類
-OTHER_FAMILIES = re.compile(
-    r"(?:^|[_.-])(?:vae|clip|siglip|dino(?:v\d)?|vit|resnet|convnext|swin|"
-    r"unet|stable-diffusion|wav2vec|hubert|whisper|encodec|bert|roberta|t5)"
-    r"(?![^\W\d_])", re.IGNORECASE
-)
+# 既製のモデルの名前の後に書ける, 学習の決まりと出すもの
+READY_OPTION = r"LoRA\s*\d*|固定|全体"
 
 # 数だけを並べた行. 「=」でつなぐと, 式として読まれる. 例: [[1, 2], [3, 4]],
 # np.array([1, 2], dtype=float)
@@ -294,7 +291,8 @@ FORMS = (
     "-3..3」、求める順番「順: 求める 順列 8」、モデル「u: モデル x, t -> 1」、"
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
     "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
-    f"essages」、既製のモデル「{READY_EXAMPLE}」です。"
+    f"essages」、既製のモデル「{READY_EXAMPLE}」「{IMAGE_EXAMPLE}」「"
+    f"{SOUND_EXAMPLE}」です。"
 )
 
 
@@ -1856,7 +1854,9 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
         ML-Found の models の 1 つ (学習するなら checkpointing と, 書いてあ
         れば lora. 学習しないなら frozen)
     network: dict
-        pretrained (Hugging Face の名前か, フォルダの場所)
+        pretrained (Hugging Face の名前か, フォルダの場所) と, 「全体」と書いて
+        あれば whole. 言語モデル, 画像のモデル, 音のモデルのどれかは, データを
+        見てから決める (compose_public.settle_ready)
 
     Raises
     ----------
@@ -1865,19 +1865,16 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
     """
     place, *options = split_outside(body, ",")
     place = place.removeprefix("https://huggingface.co/")
-    if not place or re.fullmatch(r"LoRA\s*\d*|固定", place, re.IGNORECASE):
+    if not place or re.fullmatch(READY_OPTION, place, re.IGNORECASE):
         raise LineError(
             "既製のモデルの名前がありません。Hugging Face の名前か、重みを置い"
             "たフォルダの場所を書いてください。", f"{name}: 既製のモデル "
             + ", ".join(["Qwen/Qwen2.5-0.5B-Instruct",
                          *filter(None, [place, *options])])
         )
-    if OTHER_FAMILIES.search(place.rstrip("/").rsplit("/", 1)[-1]):
-        raise LineError(f"{place} は、続きを書く形の言語モデルではありません。"
-                        + OTHER_MODELS)
     # 「, 」が抜けると, 学習の決まりまでモデルの名前として読み, 全ての重みを学
     # 習してしまう
-    joined = re.fullmatch(r"(.*\S)\s+(LoRA\s*\d*|固定)", place, re.IGNORECASE)
+    joined = re.fullmatch(rf"(.*\S)\s+({READY_OPTION})", place, re.IGNORECASE)
     if joined:
         raise LineError(
             f"「{joined.group(2)}」の前に「, 」がないので、モデルの名前の続きと"
@@ -1885,17 +1882,22 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
             + ", ".join([*joined.groups(), *options])
         )
     model: dict = {}
+    network: dict = {"pretrained": place}
     for text in options:
         tuned = re.fullmatch(r"LoRA\s*(\d*)", text, re.IGNORECASE)
         if tuned and int(tuned.group(1) or LORA_RANK):
             model["lora"] = int(tuned.group(1) or LORA_RANK)
         elif text == "固定":
             model["frozen"] = True
+        elif text == "全体":
+            network["whole"] = True
         else:
             raise LineError(
                 f"「{text}」を読めません。既製のモデルの名前の後に書けるのは、"
-                "LoRA 8 (数は rank) と、固定です。何も書かなければ、全ての"
-                "重みを学習します。", f"{name}: 既製のモデル {place}, LoRA 8"
+                "LoRA 8 (数は rank)、固定、全体 (画像と音のモデルで、1 件に 1 "
+                "本の特徴) です。何も書かなければ、言語モデルは全ての重みを学習"
+                "し、画像と音のモデルは固定します。",
+                f"{name}: 既製のモデル {place}, LoRA 8"
             )
     if "lora" in model and "frozen" in model:
         raise LineError(
@@ -1905,7 +1907,6 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
     # 学習するモデルは, 途中の計算を捨ててメモリを減らす (長い文ほど効く)
     if "frozen" not in model:
         model["checkpointing"] = True
-    network = {"pretrained": place}
 
     return model, network
 
