@@ -101,7 +101,8 @@ FORMULAS = [
     "conv(stack(立体[0, 0]), 立体の窓, stride=2)",
     "conv(立体, 立体を混ぜる窓, stride=2, pad=1)",
     "resample(絵, 場所)", "resample(波, 場所[:, :, 0:1])",
-    "resample(正方, a[:, 0:2])",
+    "resample(正方, a[:, 0:2])", "between(a, 5)", "between(絵[0, :, 0], 1)",
+    "between(束, 4)",
     # 確率と乱数
     "logp(見込み, 正しい番号)", "kl(a, b, a[:, 0] > 0)", "pick(a)",
     "uniform_noise(a)", "cumsum(a, dim=0)", "cumprod(a)", "cumprod(a, dim=0)"

@@ -10,6 +10,7 @@ from typing import Mapping, Optional
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_follow import follow_fault, follow_misfits
+from ml_quest.compose_gaps import check_gaps
 from ml_quest.compose_hints import (
     LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
@@ -38,8 +39,9 @@ from ml_quest.compose_search import (
     check_searched, check_stepped, note_named_rows
 )
 from ml_quest.compose_shapes import (
-    Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
-    passed_places, passed_trees, read_data, size_mismatch
+    OUTSIDE, Shapes, calls_of, fill_ports, followed, item_shape,
+    model_example, opened, passed_places, passed_trees, read_data,
+    size_mismatch
 )
 from ml_quest.compose_slopes import check_slopes
 from ml_quest.compose_starts import starts_faults
@@ -416,6 +418,8 @@ def check_reading(
         check_cycles(reading)
         note_whole(Shapes(reading, data))
         check_intent(Shapes(reading, data))
+    if not reading.faults:
+        check_gaps(Shapes(reading, data, OUTSIDE))
 
     # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
     # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所

@@ -118,8 +118,10 @@ def is_joined(
                 has_rows(shapes, part, 0) for part in node.args[:2]
             )
         elif name in IN_ORDER:
+            # between は, いつも始めの軸 (行) の間に点を足す
+            last = 0 if name == "between" else -1
             joined = ordered and has_rows(
-                shapes, node.args[0], -1 if axis is None else int(axis)
+                shapes, node.args[0], last if axis is None else int(axis)
             )
         elif name == "reshape":
             joined = ordered and stacks_rows(shapes, node)

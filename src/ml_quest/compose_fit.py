@@ -29,7 +29,7 @@ PAIRED = ("mse", "mae", "huber")
 
 # 渡す値に必要な軸の数. 1 つの数か並びを渡すと, 計算の始めに止まる
 AXES = {
-    **dict.fromkeys(("conv", "cross", "diff", "fft", "ifft", "put",
+    **dict.fromkeys(("between", "conv", "cross", "diff", "fft", "ifft", "put",
                      "resample", "roll"), 1),
     **dict.fromkeys(("det", "eigh", "expm", "fft2", "ifft2", "inv", "logdet",
                      "svd", "trace", "transpose"), 2)
