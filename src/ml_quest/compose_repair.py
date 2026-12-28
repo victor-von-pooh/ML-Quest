@@ -296,7 +296,10 @@ def spelled_sides(checker: "Checker", text: str) -> str:
     """
     spelled = text
     for name, item in checker.reading.unknowns.items():
-        sizes, tables = item.get("shape") or [], {}
+        # データの 1 件ごとに求める値では, 件の軸が先頭に付く
+        sizes, tables = [
+            *([None] if item.get("each") else []), *(item.get("shape") or [])
+        ], {}
         # 計算をそろえるために足した長さ 1 の軸は, 名前の並ぶ軸ではない
         for key, axes in (("rows", list(range(len(sizes)))),
                           ("columns", list(range(len(sizes)))[::-1])):

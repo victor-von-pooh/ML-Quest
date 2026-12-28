@@ -12,7 +12,9 @@ from ml_quest.compose_lines import (
 )
 from ml_quest.compose_names import PER_NAMES, size_text
 from ml_quest.formula_book import PROGRESS, STEP, Book, Loop
-from ml_quest.formula_syntax import CONSTANTS, FormulaError, parse_formula
+from ml_quest.formula_syntax import (
+    CONSTANTS, FormulaError, formula_names, parse_formula
+)
 
 # 1 回に計算する件数の軸 (数は設定で決まるので, ここでは決めない)
 ROWS = "件数"
@@ -143,7 +145,7 @@ class Shapes:
         elif name in reading.unknowns:
             # 順番は, 並べる数が最後の軸になる
             item = reading.unknowns[name]
-            sizes = [*(item.get("shape") or []),
+            sizes = [*self.count_axis(item), *(item.get("shape") or []),
                      *([item["order"]] if "order" in item else [])]
         elif name in self.book.rows:
             sizes = self.tree(self.book.rows[name])
@@ -163,6 +165,25 @@ class Shapes:
             sizes = self.output(owner, name if name != owner else None, given)
 
         return sizes
+
+    def count_axis(self, item: Mapping) -> list[Size]:
+        """
+        求める値の形の先頭に付く, 件数の軸を返す関数
+
+        Parameters
+        ----------
+        item: Mapping
+            求める値の設定
+
+        Returns
+        ----------
+        axis: list[Size]
+            データの 1 件ごとに求める値なら, 件数の軸 1 つ (グラフのデータの 1
+            件は, 1 枚のグラフ). ほかの値では空
+        """
+        rows = PER_ROWS["graph"] if self.reading.graph else ROWS
+
+        return [rows] if item.get("each") else []
 
     def settled(self) -> dict[str, Sizes]:
         """
@@ -1573,6 +1594,39 @@ def formula_texts(reading: Reading) -> list[str]:
     ]
 
     return texts
+
+
+def read_data(reading: Reading, data: Iterable[str]) -> list[str]:
+    """
+    データのうち, 式とモデルが使うものの名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所があってもよい. 読めない式は飛ばす)
+    data: Iterable[str]
+        データの名前
+
+    Returns
+    ----------
+    names: list[str]
+        使うデータの名前 (使わなければ空)
+    """
+    found = {port.get(key) for network in reading.networks.values()
+             for part in ("inputs", "outputs")
+             for port in network.get(part, {}).values()
+             for key in ("source", "like")}
+    found |= {column for item in reading.sequences.values()
+              for column in item.values()}
+    for text in [*formula_texts(reading), *use_texts(reading)]:
+        try:
+            tree = parse_formula(text, reading.models, mixed=True)
+        except FormulaError:
+            continue
+        found |= set(formula_names(tree))
+    names = [name for name in data if name in found]
+
+    return names
 
 
 def use_texts(reading: Reading) -> list[str]:

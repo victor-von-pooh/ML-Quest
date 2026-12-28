@@ -20,11 +20,9 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, TARGET_NAME, column_names, content_names
 )
 from ml_quest.compose_search import is_searched, skipped_message
-from ml_quest.compose_shapes import OUTSIDE, Shapes, formula_texts, use_texts
+from ml_quest.compose_shapes import OUTSIDE, Shapes, read_data
 from ml_quest.form import COMPOSE
-from ml_quest.formula_syntax import (
-    FormulaError, formula_names, parse_formula, relation_of
-)
+from ml_quest.formula_syntax import FormulaError, parse_formula, relation_of
 from ml_quest.problem import (
     active_value, content_kind_of, get_value, reading_options
 )
@@ -546,19 +544,7 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
     names: list[str]
         データの名前 (使わなければ空)
     """
-    found = {port.get(key) for network in reading.networks.values()
-             for part in ("inputs", "outputs")
-             for port in network.get(part, {}).values()
-             for key in ("source", "like")}
-    found |= {column for item in reading.sequences.values()
-              for column in item.values()}
-    for text in [*formula_texts(reading), *use_texts(reading)]:
-        try:
-            tree = parse_formula(text, reading.models, mixed=True)
-        except FormulaError:
-            continue
-        found |= set(formula_names(tree))
-    names = [name for name in data_shapes(problem) if name in found]
+    names = read_data(reading, data_shapes(problem))
 
     return names
 

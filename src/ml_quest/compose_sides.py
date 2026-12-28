@@ -260,12 +260,124 @@ def given_message(
     return message
 
 
+def is_fixed(shapes: Shapes, size: Size) -> bool:
+    """
+    軸の大きさが, 渡すグラフの枚数に依らない数かを返す関数
+
+    モデルの無い課題では, 全てのグラフを一度に渡すので, 番号は数え直されない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    size: Size
+        1 つの軸の大きさ
+
+    Returns
+    ----------
+    fixed: bool
+        何枚かずつ渡す課題で, 数の決まった軸なら True
+    """
+    fixed = isinstance(size, int) and bool(shapes.reading.networks)
+
+    return fixed
+
+
+def held_unknown(
+    shapes: Shapes, node: ast.AST, size: Size
+) -> Optional[str]:
+    """
+    値の計算に使う, 数を決めて求める値の名前を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        値の構文木 (名前を付けた途中の量もたどる)
+    size: Size
+        選ぶ軸の大きさ
+
+    Returns
+    ----------
+    name: Optional[str]
+        その大きさの軸を持つ求める値の名前 (無ければ None)
+    """
+    names = [item.id for item in ast.walk(node) if isinstance(item, ast.Name)]
+    for name in names:
+        item = shapes.reading.unknowns.get(name) or {}
+        if size in (item.get("shape") or []):
+            return name
+        row = shapes.book.rows.get(name)
+        found = None if row is None else held_unknown(shapes, row, size)
+        if found:
+            return found
+
+    return None
+
+
+def recounted_message(
+    shapes: Shapes, value: ast.AST, part: ast.AST, size: int
+) -> str:
+    """
+    数を決めた値を, 渡すたびに数え直す番号で選んでいることを伝える関数
+
+    学習では, 何枚かのグラフをつなげて渡す. 番号はその中の何番目かなので, 止まら
+    ずに, 別のグラフか頂点の値を選ぶ
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    value: ast.AST
+        選ばれる値の構文木
+    part: ast.AST
+        番号の構文木 (頂点かグラフの番号)
+    size: int
+        選ぶ軸の大きさ
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    """
+    text, index = shown(value), shown(part)
+    if pointed(shapes, part) == "node":
+        message = (
+            f"学習ではグラフを何枚かつなげて渡すので、{index} は、つなげた全ての"
+            f"頂点の中の番号です。数を決めた {text} からは、別の頂点の値を選んで"
+            f"しまいます。どのグラフも頂点が同じなら、{index} の代わりに、グラフ"
+            f"の中での番号の「node[{index}]」で選んでください。"
+        )
+        return message
+    message = (
+        f"学習ではグラフを何枚かずつ渡し、{index} の番号は、そのたびに 0 から数"
+        f"え直します。数を決めた {text} からは、別のグラフの値を選んでしまいます"
+        "。"
+    )
+    name = held_unknown(shapes, value, size)
+    if name is None:
+        message += ("グラフごとに決まった値は、グラフごとの表に列として入れて、そ"
+                    "の名前を使ってください。")
+        return message
+    rest = list(shapes.reading.unknowns[name]["shape"])
+    rest.remove(size)
+    form = " x ".join(map(str, rest))
+    message += (
+        f"グラフ 1 枚ごとに求めるなら、「{name}: 求める 件ごと"
+        f"{f' {form}' if form else ''}」と書いて、「{name}[{index}]」のように選"
+        "んでください。"
+    )
+
+    return message
+
+
 def number_message(shapes: Shapes, node: ast.Subscript) -> str:
     """
     [ ] の番号が, 選ばれる値の並びとは別のものの番号なことを伝える関数
 
     頂点の番号で辺ごとの値を選んでも, 辺の方が多ければ止まらず, 関係の無い辺の
-    値になる
+    値になる. 数を決めた値を選んだときも, 渡すたびに番号を数え直すので同じ
 
     Parameters
     ----------
@@ -300,6 +412,8 @@ def number_message(shapes: Shapes, node: ast.Subscript) -> str:
                 "い。"
             )
             return message
+        if side is None and is_fixed(shapes, size):
+            return recounted_message(shapes, node.value, part, size)
         if side is None:
             continue
         wanted = first_side(shapes.tree(part))
@@ -354,13 +468,18 @@ def grouped_sides_message(shapes: Shapes, node: ast.Call) -> str:
             f"は{PER_NAMES[sides[1]]}ごとの番号なので、{name} でまとめられませ"
             f"ん。「{name}({', '.join(texts)})」と書いてください。"
         )
-    elif None not in (target, sides[2]) and sides[2] != target:
+    elif target is not None and sides[2] != target and (
+        sides[2] or sizes[2] and is_fixed(shapes, sizes[2][0])
+    ):
         fixed = (f"{name}({shown(value)}, {shown(index)}, "
                  f"{counted_name(traits, target)})")
+        held = f"{PER_NAMES[sides[2]]}ごとの値" if sides[2] else (
+            "数を決めた値で、渡したグラフの数と合いません"
+        )
         message = (
             f"{shown(index)} は{PER_NAMES[target]}の番号なので、{name} の 3 つ"
             f"目には、{PER_NAMES[target]}ごとの値を書いてください ("
-            f"{shown(count)} は{PER_NAMES[sides[2]]}ごとの値です)。例: {fixed}"
+            f"{shown(count)} は{held}{'です' if sides[2] else ''})。例: {fixed}"
         )
 
     return message

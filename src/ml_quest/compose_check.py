@@ -34,7 +34,7 @@ from ml_quest.compose_repair import (
 from ml_quest.compose_search import check_searched
 from ml_quest.compose_shapes import (
     Shapes, calls_of, fill_ports, followed, item_shape, model_example, opened,
-    passed_places, passed_trees, size_mismatch
+    passed_places, passed_trees, read_data, size_mismatch
 )
 from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
@@ -215,10 +215,15 @@ class Checker:
                 hint = self.renamed_text(word)
             elif labeled:
                 name, key = labeled
+                item = self.reading.unknowns[name]
+                before = 0 if key == "rows" else (
+                    len(item["shape"]) - 1 + int(item.get("each", False))
+                )
                 hint = (
                     f"{name} の{'行' if key == 'rows' else '列'}に付けた名前は"
-                    f"、結果の表の見出しです。式では、{name}[0] のように、0 か"
-                    "ら数えた番号で値を選びます。"
+                    f"、結果の表の見出しです。式では、{name}["
+                    f"{':, ' * before}0] のように、0 から数えた番号で値を選び"
+                    "ます。"
                 )
             elif looped and len(word) == 1:
                 hint = f"今の回数は {STEP} (0 から) と書きます。"
@@ -371,6 +376,7 @@ def check_reading(
     check_searched(reading)
     if not reading.faults:
         check_learned(reading)
+        check_each(reading, data)
     if not reading.faults:
         check_sizes(reading, data, traits)
     if not reading.faults:
@@ -890,6 +896,36 @@ def check_learned(reading: Reading) -> None:
                 f"{name} を使う式が、「小さくするものと、守る条件」にありませ"
                 "ん。使わないなら、この行を消してください。"
             )
+
+
+def check_each(
+    reading: Reading, data: Mapping[str, Optional[list]]
+) -> None:
+    """
+    件の数だけ求める値があるときに, 件の数を決めるデータがあるかを確かめる関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (式はどれも読めたもの)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+
+    Returns
+    ----------
+    None
+    """
+    names = [name for name, item in reading.unknowns.items()
+             if item.get("each")]
+    if not names or read_data(reading, data):
+        return
+    add_fault(
+        reading, "names", names[0],
+        "「件ごと」は、データの件の数だけ求める印です。" + (
+            "どの式もデータを使っていない" if data else "データが無い"
+        ) + "ので、件の数が決まりません。「件ごと」の代わりに、求める数を書いて"
+        "ください。" + ("" if data else "データを入れるときは、このまま使えます。")
+    )
 
 
 def check_sizes(
