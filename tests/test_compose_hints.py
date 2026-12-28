@@ -5,14 +5,13 @@
 """
 
 import math
-from statistics import NormalDist
 from typing import Optional
 
 import pytest
 
 from ml_quest.compose import read_compose
 from ml_quest.compose_hints import FUNCTION_WAYS
-from ml_quest.formula_syntax import FUNCTIONS, parse_formula
+from ml_quest.formula_syntax import FUNCTIONS, OTHER_NAMES, parse_formula
 
 # 微分と掛け算の書き方を試す課題
 NAMES = """
@@ -161,46 +160,40 @@ def test_maximized_row_needs_minus() -> None:
 
 def test_ways_are_only_for_missing_functions() -> None:
     """
-    使えない関数の代わりの書き方は, 使える関数には付けず, そのまま読める
+    使えない関数の代わりの書き方は, 使える関数と, 式の決まりの側に案内のある
+    関数には付けず, そのまま読める
     """
-    assert set(FUNCTION_WAYS) & set(FUNCTIONS) == set()
+    assert set(FUNCTION_WAYS) & {*FUNCTIONS, *OTHER_NAMES} == set()
     for way in set(FUNCTION_WAYS.values()) - {""}:
         parse_formula(way)
 
 
 @pytest.mark.parametrize(("name", "x", "value"), [
-    ("log10", 3.0, math.log10(3)), ("log2", 3.0, math.log2(3)),
-    ("asin", 0.3, math.asin(0.3)), ("arcsin", -0.3, math.asin(-0.3)),
-    ("acos", 0.3, math.acos(0.3)), ("arccos", -0.3, math.acos(-0.3)),
-    ("atan", 3.0, math.atan(3)), ("arctan", -3.0, math.atan(-3)),
     ("asinh", 0.7, math.asinh(0.7)), ("arcsinh", -0.7, math.asinh(-0.7)),
     ("acosh", 1.7, math.acosh(1.7)), ("arccosh", 2.0, math.acosh(2)),
     ("atanh", 0.4, math.atanh(0.4)), ("arctanh", -0.4, math.atanh(-0.4)),
-    ("square", 3.0, 9), ("pow", 3.0, 9), ("hypot", 3.0, math.hypot(3, 2)),
-    ("cot", 0.4, math.cos(0.4) / math.sin(0.4)), ("erf", 0.7, math.erf(0.7)),
-    ("gelu", -0.7, -0.35 * (1 + math.erf(-0.7 / math.sqrt(2)))),
-    ("elu", -0.7, math.exp(-0.7) - 1), ("elu", 0.7, 0.7),
-    ("mod", 5.3, 5.3 % 2), ("mod", -0.5, -0.5 % 2),
+    ("cot", 0.4, math.cos(0.4) / math.sin(0.4))
 ])
 def test_ways_give_same_values(name: str, x: float, value: float) -> None:
     """
     「同じ値になる」と伝える書き方は, 本当に同じ値になる
     """
     way = FUNCTION_WAYS[name].replace("^", "**")
-    names = {**vars(math), "x": x, "y": 2, "cdf": NormalDist().cdf}
+    names = {**vars(math), "x": x}
     assert eval(way, names) == pytest.approx(value)
 
 
 @pytest.mark.parametrize(("formula", "words", "other"), [
-    ("rmse(p, D)", "sqrt(mse(a, b)) と書くと、同じ値", "近い名前"),
+    ("rmse(p, D)", "rmse(x, y) は sqrt(mse(x, y)) と書きます。", "近い名前"),
     ("rms(p)", "sqrt(mean(x^2)) と書くと、同じ値", "近い名前"),
     ("d2(u, x)", "d(u, x, x) と書くと、同じ値", "近い名前"),
-    ("cross_entropy(p, D)", "ce(logits, 番号) と書くと", "近い名前"),
-    ("sum(unsqueeze(p, 0))", "軸を足した後の大きさを書きます。", "同じ値"),
-    ("sum(squeeze(A))", "軸を外した後の大きさを書きます。", "同じ値"),
-    ("sum(expand(p, 2, 3))", "広げた後の大きさの zeros を足します。", "同じ"),
+    ("cross_entropy(p, D)", "ce(A, i) と書きます。", "近い名前"),
+    ("sum(unsqueeze(p, 0))", "stack(x, dim=1) と書きます。", "モデル"),
+    ("sum(squeeze(A))", "x[:, 0] と書きます。", "モデル"),
+    ("sum(expand(p, 2, 3))", "x + zeros(3, 5) と書きます。", "モデル"),
+    ("sum(tril(A))", "A が 4 × 4 なら where(", "まだ使えません"),
     ("sec(p[0])", "sec という関数は、まだ使えません。", "同じ値"),
-    ("mod(p[0], 2)", "mod という関数は、まだ使えません。", "近い名前"),
+    ("mod(p[0], 2)", "x % 2 と書きます。", "近い名前"),
     ("[4, 7, 9] * p", "並べた数は、「式で使うもの」に「c: 1, 2, 3」", "モデル"),
 ])
 def test_near_names_keep_the_meaning(
@@ -473,7 +466,7 @@ def test_arrow_of_einsum_is_not_a_model(body: str) -> None:
     ("p[:, None]", "軸を足すには、reshape(x, -1, 1) のように"),
     ("cat([p, q])", "cat(a, b) のように並べます。"),
     ("(A + 1).sum()", "x.sum() なら sum(x) のように書きます。"),
-    ("scatter_mean(p, p, 3)", "sum_at(v, 番号, 番号の数) / max(1, sum_at("),
+    ("scatter_mean(p, p, 3)", "sum_at(A, i, 4) / max(1, sum_at("),
 ])
 def test_ways_of_libraries_are_told(body: str, words: str) -> None:
     """
