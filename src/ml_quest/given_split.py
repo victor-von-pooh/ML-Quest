@@ -17,6 +17,9 @@ SPLIT_TITLES = {"train": "学習用", "valid": "検証用", "test": "テスト�
 # めない
 REST_WORDS = ("評価", "評価用", "eval", "evaluation", "holdout", "hold-out")
 
+# 1 枚のグラフの, 答えのある頂点を分けるときの, 検証用とテスト用の割合
+PART_RATIOS = {"valid": 0.15, "test": 0.15}
+
 # 大きな表の全ての列を数えないように, 初めに見る値の数
 SAMPLED = 200
 
@@ -222,14 +225,33 @@ def unused_text(unused: dict) -> str:
             "分けるなら、使わない方の列を除いてから、データを入れ直してください。"
         )
         return text
-    values = [f"「{value}」" if value.strip() else "空白だけの値"
-              for value in unused["values"]]
     text = (
-        f"列「{unused['column']}」に分け方が書いてありますが、{listed(values)}を"
-        "学習用、検証用、テスト用のどれにするか決められないので、無作為に分け"
-        "ます。書いてあるとおりに分けるなら、その値を train、valid、test のどれ"
-        "かに直してから、データを入れ直してください。"
+        f"列「{unused['column']}」に分け方が書いてありますが、"
+        f"{quoted_values(unused['values'])}を学習用、検証用、テスト用のどれに"
+        "するか決められないので、無作為に分けます。書いてあるとおりに分けるなら"
+        "、その値を train、valid、test のどれかに直してから、データを入れ直して"
+        "ください。"
     )
+
+    return text
+
+
+def quoted_values(values: list[str]) -> str:
+    """
+    列の値を, かぎ括弧に入れて並べる関数
+
+    Parameters
+    ----------
+    values: list[str]
+        列の値
+
+    Returns
+    ----------
+    text: str
+        並べた文字 (空白だけの値は, 読んで分かる言い方にする)
+    """
+    text = listed([f"「{value}」" if value.strip() else "空白だけの値"
+                   for value in values])
 
     return text
 
@@ -253,3 +275,28 @@ def listed(names: list[str]) -> str:
         text += f" など {len(names)} 個"
 
     return text
+
+
+def part_sizes(count: int) -> dict[str, int]:
+    """
+    値のある件数から, 学習用, 検証用, テスト用の件数を決める関数
+
+    書き出す学習のコードの part_marks と同じ決め方
+
+    Parameters
+    ----------
+    count: int
+        値のある頂点か辺の数
+
+    Returns
+    ----------
+    sizes: dict[str, int]
+        分割の名前から件数 (3 つに分けられなければ空)
+    """
+    held = {part: max(1, round(count * ratio))
+            for part, ratio in PART_RATIOS.items()}
+    sizes = {"train": count - sum(held.values()), **held}
+    if sizes["train"] < 1:
+        sizes = {}
+
+    return sizes

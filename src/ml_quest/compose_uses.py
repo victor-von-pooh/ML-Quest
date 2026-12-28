@@ -11,7 +11,7 @@ from ml_quest.compose_fit import misfit
 from ml_quest.compose_language import is_language
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
-from ml_quest.compose_names import PER_NAMES, size_text
+from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
@@ -29,6 +29,7 @@ from ml_quest.compose_voxels import (
 )
 from ml_quest.formula_book import STEP, Book
 from ml_quest.formula_syntax import DRAWS, FUNCTIONS, parse_formula
+from ml_quest.graph_parts import known_mark
 
 # 雑音から作る式で使う, 作る件の数の名前 (ML-Found が見本を作るときに渡す)
 COUNT = "件数"
@@ -660,17 +661,25 @@ def aimed_samples(
         ):
             found.setdefault(aim, written)
 
-    # 1 件ごとに求める値のある課題では, ほかの件に対応する値が無い
-    rows = "学習に使った件" if each_names(reading) else (
-        "学習に使っていないデータ"
+    # 1 件ごとに求める値のある課題では, ほかの件に対応する値が無い. 1 枚だけの
+    # グラフは, 分けずに毎回全て使う
+    rows = "全ての頂点と辺" if is_one_network(reading.graph) else (
+        "学習に使った件" if each_names(reading) else "学習に使っていないデータ"
     )
     samples = []
     for aim, written in list(found.items())[:MOST_SAMPLES - 1]:
         title = f"{aim} の予想" if aim.isidentifier() else "データの予想"
+
+        # 値の無い所は 0 と出るので, 値があるかの印も並べる
+        known = known_mark(reading.graph, aim)
+        beside = f"{aim}, {known}" if known else aim
         samples.append({
-            "write": f"{title} ({aim} と並べる): {ast.unparse(written)}",
+            "write": f"{title} ({beside} と並べる): {ast.unparse(written)}",
             "means": f"{aim} に近づけた値です。{rows}で計算し、{aim} と並べ"
-                     "ます。名前は、中身の分かるものに替えられます。"
+                     "ます。" + (
+                         f"{aim} の値の無い所は 0、{known} も 0 と出ます。"
+                         if known else ""
+                     ) + "名前は、中身の分かるものに替えられます。"
         })
 
     return samples
@@ -776,9 +785,9 @@ def beside_names(
     Returns
     ----------
     names: list[str]
-        渡したデータと, 近づける相手のデータ (近づける相手が無ければ空.
-        ML-Found が, 渡したデータだけを並べる). 件の数を数で書いた求める値だけ
-        を渡す呼び出しは, データと並べられないので空
+        渡したデータと, 近づける相手のデータと, その値があるかの印 (近づける相
+        手が無ければ空. ML-Found が, 渡したデータだけを並べる). 件の数を数で書
+        いた求める値だけを渡す呼び出しは, データと並べられないので空
     """
     made = {*reading.defined, *reading.broken}
     if is_settled(reading, call):
@@ -788,7 +797,9 @@ def beside_names(
             if ast.unparse(side) == ast.unparse(call)]
     given = [item.id for item in call.args
              if isinstance(item, ast.Name) and item.id not in made]
-    names = list(dict.fromkeys([*given, *aims])) if aims else []
+    known = [mark for aim in aims
+             if (mark := known_mark(reading.graph, aim)) is not None]
+    names = list(dict.fromkeys([*given, *aims, *known])) if aims else []
 
     return names
 
@@ -813,13 +824,16 @@ def nearings(
     ----------
     found: list[tuple[ast.expr, ast.expr, str]]
         書いたとおりの式, 途中の量の名前なら中身に替えた式, 相手のデータの名前.
-        1 件ごとに求める値から作った値では, 引き算で近づけた相手と, データから計
-        算した相手の式も含む
+        値のあるなしなどの印を掛けた差では, 引き算で近づけた相手も含む. 1 件ご
+        とに求める値から作った値では, 引き算で近づけた相手と, データから計算し
+        た相手の式も含む
     """
     made = {*reading.defined, *reading.broken}
     found = []
     for text in texts:
-        for node in ast.walk(parse_formula(text, reading.models, True)):
+        tree = parse_formula(text, reading.models, True)
+        marked = marked_gaps(reading, tree)
+        for node in ast.walk(tree):
             called = isinstance(node, ast.Call) and node.func.id in NEARED
             if called:
                 first, second = node.args[:2]
@@ -833,13 +847,47 @@ def nearings(
                     side = parse_formula(reading.values[side.id],
                                          reading.models, True)
                 named = isinstance(other, ast.Name) and other.id not in made
-                if called and named or uses_each(reading, side) and (
+                near = called or node in marked
+                if near and named or uses_each(reading, side) and (
                     is_given(reading, data, other)
                 ):
                     aim = ast.unparse(other).replace("**", "^")
                     found.append((written, side, aim))
 
     return found
+
+
+def marked_gaps(reading: Reading, tree: ast.expr) -> list[ast.BinOp]:
+    """
+    グラフの値のあるなしか, 学習用などの印を掛けた引き算を集める関数
+
+    答えが一部の頂点にだけあるグラフでは, sum(印 * (予測 - 答え)^2) / sum(印) の
+    ように, mse を使わずに答えに近づける
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    gaps: list[ast.BinOp]
+        印を掛けた式の中の引き算
+    """
+    marks = {name for name, trait in reading.graph.items()
+             if "part" in trait or "known_of" in trait}
+    gaps = [
+        item for node in ast.walk(tree)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult)
+        for mark, rest in ((node.left, node.right), (node.right, node.left))
+        if isinstance(mark, ast.Name) and mark.id in marks
+        for item in ast.walk(rest)
+        if isinstance(item, ast.BinOp) and isinstance(item.op, ast.Sub)
+    ]
+
+    return gaps
 
 
 def uses_each(reading: Reading, tree: ast.expr) -> bool:

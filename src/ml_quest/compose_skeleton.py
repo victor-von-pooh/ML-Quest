@@ -27,7 +27,7 @@ from ml_quest.compose_language_skeleton import (
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, size_text
+    CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, mark_groups, size_text
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, public_names
@@ -39,8 +39,8 @@ from ml_quest.compose_public_skeleton import (
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, data_columns, data_shapes, data_traits,
-    movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
-    written_split
+    is_single_graph, movable_shapes, paired_names, read_composed,
+    takes_all_rows, used_data, written_split
 )
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
@@ -49,6 +49,7 @@ from ml_quest.formula_book import PROGRESS
 from ml_quest.formula_syntax import (
     formula_names, parse_formula, relation_of
 )
+from ml_quest.graph_parts import part_settings
 from ml_quest.handoff import describe
 from ml_quest.names import TASK_NAMES
 from ml_quest.problem import active_value, content_kind_of
@@ -311,6 +312,115 @@ ALL_GRAPHS = '''\
     names = dict(cfg.data.names)
     tensors = {name: values[:] for name, values
                in split_values(dataset, "train", names).items()}
+'''
+
+# 1 枚だけのグラフを取り出す行
+ONE_GRAPH = '''\
+    # 頂点と辺はつながっていて分けられないので, 毎回全て使う
+    if dataset.info.get("unit") != "whole":
+        stop("データセットが、1 枚のグラフを分けずに書き出したものではありません。", [
+            "データの分析で、1 件にするものを「分けない」にして書き出してくださ"
+            "い。"
+        ])
+    tensors = graph_values(dataset, dict(cfg.data.names))
+'''
+
+# 学習用, 検証用, テスト用の頂点か辺の印を足す行
+ONE_MARKS = '''\
+    for row in cfg.data.parts:
+        tensors.update(part_marks(dataset, row))
+'''
+
+# 1 枚だけのグラフの, 頂点と辺の値を取り出す関数
+ONE_VALUES = '''\
+def graph_values(dataset: Any, names: dict) -> dict:
+    """
+    1 枚のグラフの, 式で使う頂点と辺の値を取り出す関数
+
+    Parameters
+    ----------
+    dataset: Any
+        ML-EDA のグラフのデータセット
+    names: dict
+        式の名前から, 書き出した値の名前
+
+    Returns
+    ----------
+    values: dict
+        式の名前から値. 辺の両端などの番号は整数の並び, ほかは (件数, 1) の小数
+    """
+    parts = dataset.whole()
+
+    # 頂点がどのグラフのものかの番号. 1 枚なので, 全て 0
+    parts["graph"] = torch.zeros_like(parts["node"])
+    missing = [part for part in names.values() if part not in parts]
+    if missing:
+        stop("データセットに、式で使う値がありません。", [
+            f"データの分析で、書き出す列に {part} を足してください。"
+            for part in dict.fromkeys(missing)
+        ])
+    numbers = {"node", "graph", *(
+        item["name"] for item in dataset.info["arrays"]
+        if item["dtype"] == "int64"
+    )}
+    values = {name: parts[part] if part in numbers
+              else parts[part].float()[:, None]
+              for name, part in names.items()}
+
+    return values
+'''
+
+# 答えのある頂点か辺を分けて, 印を作る関数
+MARKS_PART = '''
+
+def part_marks(dataset: Any, row: Any) -> dict:
+    """
+    学習用, 検証用, テスト用の頂点か辺に, 1 の付いた印を作る関数
+
+    どの答えを学習に使い, どの答えで確かめるかは, 式がこの印を掛けて決める
+
+    Parameters
+    ----------
+    dataset: Any
+        ML-EDA のグラフのデータセット
+    row: Any
+        config の data.parts の 1 行. marks (分割の名前から, 式で使う印の名前)
+        と, 分け方の列があれば column と words (分割の名前から列の値), 無ければ
+        known (値があるかの配列), valid と test (割合), seed (乱数の種)
+
+    Returns
+    ----------
+    marks: dict
+        印の名前から, (件数, 1) の 1 と 0
+    """
+    values = dataset.whole()
+    if "column" in row:
+        # 文字の列は, ML-EDA が番号に直してある
+        kinds = next(item["kinds"] for item in dataset.info["arrays"]
+                     if item["name"] == row.column)
+        places = {
+            part: torch.isin(values[row.column], torch.tensor(
+                [index for index, word in enumerate(kinds) if word in words]
+            )).nonzero().flatten() for part, words in row.words.items()
+        }
+    else:
+        # 値のあるものを, 決まった乱数の種で並べ替えて分ける
+        known = values[row.known].nonzero().flatten()
+        order = known[torch.randperm(
+            len(known), generator=torch.Generator().manual_seed(row.seed)
+        )]
+        valid, test = (max(1, round(len(known) * ratio))
+                       for ratio in (row.valid, row.test))
+        places = {"valid": order[:valid], "test": order[valid:valid + test],
+                  "train": order[valid + test:]}
+    marks = {}
+    for part, name in row.marks.items():
+        size = len(values[row.get("column") or row.known])
+        marks[name] = torch.zeros(size, 1)
+        marks[name][places[part]] = 1.0
+        print(f"{name}: {len(places[part]):,} 個")
+
+    return marks
 '''
 
 # 頂点と辺の値を取り出す関数
@@ -1132,22 +1242,14 @@ def compose_reason(problem: dict) -> Optional[tuple[str, str]]:
         None)
     """
     reading = read_composed(problem)
-    if reading.faults or content_kind_of(problem) != "graph" or (
-        not used_data(problem, reading)
-    ):
-        return None
-    count = data_traits(problem).get(OWNER, {}).get("count")
-    reason = None
-    if count is None:
-        reason = ("data.source",
-                  "グラフの枚数と、頂点と辺の列が、まだ分かりません。データを入"
-                  "れ直してください。")
-    elif count == 1:
-        reason = ("data.source",
-                  "読んだグラフが 1 枚だけなので、学習のコードをまだ書き出せま"
-                  "せん。1 つの表に何枚ものグラフが入っているなら、どのグラフの"
-                  "行かを書いた列の名前を、頂点の表と辺の表の両方で graph_id に"
-                  "替えて、データを入れ直してください。")
+    unread = not reading.faults and content_kind_of(problem) == "graph" and (
+        used_data(problem, reading)
+    ) and "count" not in data_traits(problem).get(OWNER, {})
+    reason = (
+        "data.source",
+        "グラフの枚数と、頂点と辺の列が、まだ分かりません。データを入れ直してくだ"
+        "さい。"
+    ) if unread else None
 
     return reason
 
@@ -1204,6 +1306,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     rows, names = network_rows(problem, reading), used_data(problem, reading)
     kind = content_kind_of(problem)
     table, graph = kind not in CONTENT_NAMES, kind == "graph"
+    single = is_single_graph(problem)
+    marked = single and bool(part_settings(data_traits(problem), names))
     paired = bool(paired_names(problem, names))
     split = bool(names) and not takes_all_rows(problem, reading)
     own = [row for row in rows.values() if "inputs" in row]
@@ -1271,13 +1375,16 @@ def compose_script(problem: dict, literal: Callable) -> str:
             else "名前から, 全ての行のデータ",
             collect=(
                 split_lines(problem, reading) if split
+                else ONE_GRAPH + ONE_MARKS * marked if single
                 else ALL_GRAPHS if graph else ALL_ROWS
             ),
             values=text_values(reading) if texts
             else column_values(reading) if table
-            else GRAPH_VALUES if graph
+            else ONE_VALUES if single else GRAPH_VALUES if graph
             else (MATERIAL_VALUES if paired else CONTENT_VALUES) + OPEN_VALUES
         ))
+    if marked:
+        parts.append(MARKS_PART)
     if texts:
         parts.append(number_part(reading))
 
@@ -1756,6 +1863,9 @@ def compose_text(
             for port in row.get(part, {}).values()
         ) else "") + compose_yaml("networks", rows)
     )
+    marks = part_settings(data_traits(problem), names) if (
+        is_single_graph(problem)
+    ) else []
     data = "" if not names else (
         "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
         "ら, データの\n# 中の名前" + (
@@ -1770,7 +1880,8 @@ def compose_text(
             **({"batch_size": LANGUAGE_BATCH if ready
                 else TUNED_BATCH if tuned else size}
                if batched and not law else {}),
-            "names": data_names(problem, names)
+            "names": data_names(problem, names),
+            **({"parts": marks} if marks else {})
         })
         + ("" if not reading.measured else (
             "  # networks の大きさを決めた, 入れたデータの 1 件の形. 書き出したデ"
@@ -1836,9 +1947,10 @@ def data_names(problem: dict, names: list[str]) -> dict[str, str]:
         にした配列の材料の名前. グラフなら, 書き出した値の名前
     """
     if content_kind_of(problem) == "graph":
+        # 学習用などの印は, 学習のコードが data.parts から作る
         traits = data_traits(problem)
         places = {name: traits.get(name, {}).get("array", name)
-                  for name in names}
+                  for name in names if "part" not in traits.get(name, {})}
     elif content_kind_of(problem) in CONTENT_NAMES:
         paired = paired_names(problem, names)
         places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
@@ -1994,14 +2106,18 @@ def graph_step(problem: dict, divides: bool) -> str:
     text: str
         画面の文
     """
-    split = (
+    single = is_single_graph(problem)
+    unit = "グラフが 1 枚だけなので、1 件にするものは「分けない」にし" if (
+        single
+    ) else "グラフの 1 枚を 1 件にし"
+    split = "" if single else (
         dividing_text(problem) if divides else
         "全てのグラフを使って答えを決めるので、分け方は「全て学習用」にしてくだ"
         "さい。"
     )
     text = (
         f"入れたデータを、書き出したプロジェクトの `{COMPOSE_DATASET}` に書き出し"
-        "てください。グラフの 1 枚を 1 件にし、式で使う列だけを書き出します。"
+        f"てください。{unit}、式で使う列だけを書き出します。"
         f"{split}式は、ここで書き出した値で計算します。グラフのデータでは、「標"
         "準化」などの手順をまだ使えません。値が 0 から大きく離れているなら、式の"
         "中で「x / 1000」のように割ってください。"
@@ -2154,6 +2270,7 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
     rival = LAW_RIVAL if reading.law else (
         TRIAL_RIVAL if is_search(reading) else START_RIVAL
     )
+    single = is_one_network(reading.graph)
     lines = ["結果は `outputs/<実験の名前>/<日付>/<時刻>/` に残り, 学習・評価の"
              "段階の画面で見られる. どの値にも, 比べる相手 "
              f"({rival}) の値を並べる.", "",
@@ -2182,9 +2299,12 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
                      f"の時点の `{PROGRESS}` で計算するので, 比べられない")
     if reading.uses:
         shown = ", ".join(f"`{name}`" for name in reading.uses)
+        rows = "全ての頂点と辺" if single else (
+            "全ての行" if whole else "テスト用のデータ"
+        )
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
-                     f"に, {'全ての行' if whole else 'テスト用のデータ'}で計算"
-                     "した画像, 線の図, 表が並ぶ. 図は始めの 4 件, 表は始めの 200 件まで" + (
+                     f"に, {rows}で計算した画像, 線の図, 表が並ぶ. 図は始め"
+                     "の 4 件, 表は始めの 200 件まで" + (
                          ". 立体は, 斜め上から見た図と, CAD や 3D プリンターの"
                          "ソフトで開ける STL のファイル (名前の最後が `_stl`)"
                          if any("surface" in item
@@ -2216,7 +2336,20 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
         lines.append("- `search`: 試した回数 (`tried`), 小さくする式の合計 (`c"
                      "ost`), 守る条件を破った量 (`broken`). 残るのは試した中で"
                      "最も良い答えで, 最良とは限らない")
-    if whole:
+    called = {name for text in formula_texts(reading) for name in
+              formula_names(parse_formula(text, reading.models, mixed=True))}
+    held = [mark for marks in mark_groups(reading.graph).values()
+            for part, mark in marks.items()
+            if part != "train" and mark in called]
+    if held:
+        shown = ", ".join(f"`{mark}`" for mark in held)
+        lines.append(f"- 確認に使う値のうち {shown} を使うもの: 学習に使ってい"
+                     "ない答えで測った良さ. ほかの値は, 学習に使った答えにも合"
+                     "わせて計算するので, 良く見えることがある")
+    elif single:
+        lines.append("- 1 枚のグラフの全ての頂点と辺を使って求めた値なので, ほ"
+                     "かのグラフにも合うかは, この結果からは分からない")
+    elif whole:
         lines.append("- データの全ての行を使って求めた値なので, 使っていない行"
                      "にも合うかは, この結果からは分からない")
     if reading.places and reading.models:

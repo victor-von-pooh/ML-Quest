@@ -23,7 +23,8 @@ from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row, split_outside, way_word
 )
 from ml_quest.compose_names import (
-    CONTENT_NAMES, LINK_NAMES, plain_name, renamed_data, size_text
+    CONTENT_NAMES, LINK_NAMES, NODE_COUNT, is_one_network, plain_name,
+    renamed_data, size_text
 )
 from ml_quest.compose_public import (
     fitting_message, is_public, public_message, settle_ready
@@ -43,6 +44,7 @@ from ml_quest.formula_syntax import (
     FormulaError, List, clean_text, formula_error, formula_names, near_names,
     parse_formula, relation_of
 )
+from ml_quest.graph_parts import check_answers
 
 # データの名前から, 件ごとに形が違うことの言い方と, そろえるデータの分析の手順
 # (手順の名前の定義元は ML-EDA)
@@ -417,6 +419,14 @@ def check_reading(
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)
         reading.unfit += follow_misfits(today) or misfits(today)
+    if reading.graph and not reading.faults:
+        book = Shapes(reading, data).book
+        check_answers(reading, {
+            (part, name): used_names(parse_formula(
+                item["formula"], reading.models, True
+            ), book) for part in ("terms", "measures")
+            for name, item in getattr(reading, part).items()
+        })
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
     # で, そのとおりに書くと別の間違いになることがある
@@ -939,6 +949,16 @@ def check_each(
     """
     names = [name for name, item in reading.unknowns.items()
              if item.get("each")]
+    if names and is_one_network(reading.graph):
+        form = [reading.graph[NODE_COUNT].get("count", "頂点の数"),
+                *(reading.unknowns[names[0]].get("shape") or [1])]
+        add_fault(
+            reading, "names", names[0],
+            "グラフが 1 枚だけなので、「件ごと」では 1 つしか求めません。頂点ごと"
+            f"に求めるなら、「{names[0]}: 求める {size_text(form)}」のように、頂"
+            "点の数を書いてください。"
+        )
+        return
     if not names or read_data(reading, data):
         return
     add_fault(

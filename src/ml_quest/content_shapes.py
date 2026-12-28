@@ -2,7 +2,7 @@
 # を書かなくてよいように, データを入れたときに問題の設定の data.shapes に残す.
 # 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
 import keyword
-from typing import Any, Container, Optional
+from typing import Any, Container, Mapping, Optional
 
 import pandas as pd
 
@@ -10,6 +10,7 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, EDGE_COUNT, LINK_NAMES, NODE_COUNT, OWNER, SOURCE_END,
     TARGET_END, TARGET_NAME, plain_name, usable_name
 )
+from ml_quest.given_split import column_split, part_sizes
 
 # 1 件の形の軸を持つ, ML-EDA の表の列 (並びは, 学習のコードに届く軸の順)
 SIZE_COLUMNS = {
@@ -31,7 +32,9 @@ MAX_KINDS = 50
 COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
 
 
-def content_shapes(data: Any) -> Optional[dict[str, dict]]:
+def content_shapes(
+    data: Any, splits: Mapping[str, str]
+) -> Optional[dict[str, dict]]:
     """
     読んだデータの, 式で使う名前ごとの 1 件の形を返す関数
 
@@ -39,6 +42,8 @@ def content_shapes(data: Any) -> Optional[dict[str, dict]]:
     ----------
     data: Any
         ML-EDA の Data
+    splits: Mapping[str, str]
+        分け方の列に書ける値から, 分割の名前 (ML-EDA の GIVEN_SPLITS)
 
     Returns
     ----------
@@ -52,7 +57,7 @@ def content_shapes(data: Any) -> Optional[dict[str, dict]]:
         値, 文の長さは語彙の手順で決まる)
     """
     if data.kind == "graph":
-        shapes = graph_traits(data)
+        shapes = graph_traits(data, splits)
         return shapes
     source, name = data.source or {}, CONTENT_NAMES.get(data.kind)
     shapes: dict[str, dict] = {}
@@ -141,7 +146,7 @@ def table_trait(kind: str, frame: pd.DataFrame) -> dict:
     return trait
 
 
-def graph_traits(data: Any) -> dict[str, dict]:
+def graph_traits(data: Any, splits: Mapping[str, str]) -> dict[str, dict]:
     """
     グラフのデータの, 式で使う名前ごとの記録を作る関数
 
@@ -149,6 +154,8 @@ def graph_traits(data: Any) -> dict[str, dict]:
     ----------
     data: Any
         ML-EDA の Data (グラフ)
+    splits: Mapping[str, str]
+        分け方の列に書ける値から, 分割の名前
 
     Returns
     ----------
@@ -158,7 +165,8 @@ def graph_traits(data: Any) -> dict[str, dict]:
         列). 番号なら, 指す相手 points_to (node か graph) か, 種類の数 kinds
         (欠けた値があれば, それも 1 種類に数える).
         値のあるなしの印なら known_of. 名前 graph には, グラフの枚数 count,
-        つながりの違う網の数 networks, 分けた列 column も入る
+        つながりの違う網の数 networks, 分けた列 column も入る. 1 枚だけのグラフ
+        では, 名前 nodes と edges に頂点と辺の数 count と, mark_traits の印も
     """
     used = (data.source or {}).get("name_columns") or {}
     traits: dict[str, dict] = {
@@ -209,8 +217,76 @@ def graph_traits(data: Any) -> dict[str, dict]:
                 "per": per, "shape": [1], "array": f"{array}_known",
                 "known_of": name
             }
+    if len(data.graphs) == 1:
+        # 頂点と辺の数は, 頂点ごとに求める値の書き方を伝えるのに使う
+        for name, table in ((NODE_COUNT, data.graphs.nodes),
+                            (EDGE_COUNT, data.graphs.edges)):
+            traits[name]["count"] = len(table)
+        traits |= mark_traits(traits, columns, splits)
 
     return traits
+
+
+def mark_traits(
+    traits: dict[str, dict], columns: list[tuple[str, str, pd.Series]],
+    splits: Mapping[str, str]
+) -> dict[str, dict]:
+    """
+    1 枚のグラフの, 学習用, 検証用, テスト用の頂点か辺の印の記録を作る関数
+
+    分け方の列があれば, そのとおりにする. 無ければ, 値の無い頂点か辺のある列ご
+    とに, 値のあるものを分ける
+
+    Parameters
+    ----------
+    traits: dict[str, dict]
+        列ごとの記録
+    columns: list[tuple[str, str, pd.Series]]
+        graph_columns の結果
+    splits: Mapping[str, str]
+        分け方の列に書ける値から, 分割の名前
+
+    Returns
+    ----------
+    marks: dict[str, dict]
+        印の名前 (道のり_train など) から, per, shape, 分けた列の名前 part_of,
+        分割の名前 part, 印の付く数 count と, 分け方の列なら, その分割を表す値
+        words. どの分割か決められない値のある分け方の列からは印を作らず, 列の
+        記録にその値 unread を足す
+    """
+    places = {(trait["per"], trait["column"]): name
+              for name, trait in traits.items()
+              if "column" in trait and "points_to" not in trait}
+    counted: dict[str, dict[str, int]] = {}
+    words: dict[str, dict[str, list]] = {}
+    marks: dict[str, dict] = {}
+    divided = set()
+    for per, column, values in columns:
+        split = None if per == "graph" else column_split(
+            pd.DataFrame({column: values}), column, splits
+        )
+        name = places.get((per, column))
+        if split is not None and "values" in split:
+            marks[name] = {**traits[name], "unread": split["values"]}
+        elif split is not None:
+            divided.add(per)
+            counted[name] = split["counts"]
+            words[name] = {part: sorted(
+                word for word in map(str, values.dropna().unique())
+                if splits[word.strip().lower()] == part
+            ) for part in split["counts"]}
+    for per, column, values in columns:
+        if per != "graph" and per not in divided and values.isna().any():
+            counted[places[per, column]] = part_sizes(int(values.count()))
+    for name, sizes in counted.items():
+        for part, count in sizes.items():
+            marks[usable_name(f"{name}_{part}", {**traits, **marks})] = {
+                "per": traits[name]["per"], "shape": [1], "part_of": name,
+                "part": part, "count": count,
+                **({"words": words[name][part]} if name in words else {})
+            }
+
+    return marks
 
 
 def graph_columns(data: Any) -> list[tuple[str, str, pd.Series]]:
