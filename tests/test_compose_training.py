@@ -439,6 +439,38 @@ def test_train_starts_without_written_weights(
         assert rows["terms"][1]["worst"] < 0.001
 
 
+@pytest.mark.parametrize("side", ["", "-"])
+def test_train_begins_from_a_written_shape(side: str, tmp_path: Path) -> None:
+    """
+    「=」で書いた道から始めると, 柱をよける道が, 始めの道と同じ側を回る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    problem = composed("layout")
+    for part, text in (
+        ("names", "時刻 = linspace(0, 1, 20)\n"
+                  f"初めの道 = stack(時刻, {side}0.5 * sin(pi * 時刻), dim=1)\n"
+                  "柱: 0.5, 0\n道: 求める 20 x 2, 始め 初めの道"),
+        ("terms", "短く: 19 * sum((道[1:] - 道[:-1])^2)\n"
+                  "柱から離れる: sqrt(sum((道 - 柱)^2, dim=1)) >= 0.2\n"
+                  "出発: 道[0] = 初めの道[0]\n到着: 道[-1] = 初めの道[-1]"),
+        ("measures", "真ん中の高さ: 道[10, 1]"), ("uses", "道: 道")
+    ):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    done = subprocess.run([sys.executable, "train.py", "trainer.epochs=60"],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    found = pytest.importorskip("ml_found")
+    rows = {item["name"]: item["rows"] for item in found.load_evaluations(
+        str(next((project / "outputs").glob("*/*/*")))
+    )}
+    height = rows["measures"][0]["真ん中の高さ"]
+    assert 0.19 < (-height if side else height) < 0.23
+
+
 def test_train_uses_all_rows(tmp_path: Path) -> None:
     """
     モデルの無い課題は, 分割したデータセットでも全ての行で答えを決め, 守る条
