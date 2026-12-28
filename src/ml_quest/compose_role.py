@@ -21,6 +21,7 @@ from ml_quest.compose_lines import (
 from ml_quest.compose_names import (
     CONTENT_NAMES, TARGET_NAME, column_names, content_names, is_one_network
 )
+from ml_quest.compose_rows import next_hint, row_shapes
 from ml_quest.compose_search import is_searched, skipped_message
 from ml_quest.compose_shapes import OUTSIDE, Shapes, read_data
 from ml_quest.form import COMPOSE
@@ -172,6 +173,49 @@ def data_shapes(problem: dict) -> dict[str, Optional[list]]:
     return shapes
 
 
+def read_shapes(problem: dict, reading: Reading) -> dict:
+    """
+    データと, 前後の行の値に付けた名前の, 1 件の形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    shapes: dict
+        data_shapes の結果に, 前後の行の値を足したもの
+    """
+    shapes = {**data_shapes(problem), **row_shapes(reading.rows)}
+
+    return shapes
+
+
+def used_rows(reading: Reading, names: list[str]) -> dict[str, dict]:
+    """
+    式で使う, 前後の行の値に付けた名前だけを選ぶ関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式で使うデータの名前 (used_data の結果)
+
+    Returns
+    ----------
+    rows: dict[str, dict]
+        reading.rows のうち, 式で使うもの
+    """
+    rows = {name: item for name, item in reading.rows.items()
+            if name in names}
+
+    return rows
+
+
 def read_composed(problem: dict) -> Reading:
     """
     4 つの欄の答えを読み, 直す所を確かめる関数
@@ -246,10 +290,14 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
         の確認が伝えるので除く
     """
     reading = read_composed(problem)
-    given = bool(get_value(problem, "data.source"))
+    given, columns = bool(get_value(problem, "data.source")), data_columns(
+        problem
+    )
     faults = [
-        (COMPOSE_KEYS[fault.field], fault.sentence + name_hint(fault, given)
-         + column_hint(fault, data_columns(problem)))
+        (COMPOSE_KEYS[fault.field], fault.sentence + (
+            next_hint(unknown_name(fault), columns)
+            or name_hint(fault, given)
+        ) + column_hint(fault, columns))
         for fault in reading.faults
         if active_value(problem, COMPOSE_KEYS[fault.field])
     ]
@@ -357,6 +405,26 @@ def unfit_sentence(note: Fault, step: str) -> str:
     sentence = told.sentence
 
     return sentence
+
+
+def unknown_name(fault: Fault) -> str:
+    """
+    名前が無いと伝える文から, その名前を取り出す関数
+
+    Parameters
+    ----------
+    fault: Fault
+        直す所
+
+    Returns
+    ----------
+    name: str
+        書いてあった名前 (名前が無いこと以外の直す所なら空)
+    """
+    found = UNKNOWN_NAME.search(fault.message)
+    name = found.group(1) if found else ""
+
+    return name
 
 
 def name_hint(fault: Fault, given: bool) -> str:
@@ -544,9 +612,9 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
     Returns
     ----------
     names: list[str]
-        データの名前 (使わなければ空)
+        データの名前と, 前後の行の値に付けた名前 (使わなければ空)
     """
-    names = read_data(reading, data_shapes(problem))
+    names = read_data(reading, read_shapes(problem, reading))
 
     return names
 

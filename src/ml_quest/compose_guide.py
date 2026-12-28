@@ -5,7 +5,8 @@ import re
 from ml_quest.compose_names import TARGET_NAME, graph_names, renamed_data
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
-    data_columns, data_shapes, data_traits, paired_names, read_composed
+    data_columns, data_shapes, data_traits, paired_names, read_composed,
+    read_shapes
 )
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.compose_uses import use_samples
@@ -47,7 +48,7 @@ def known_names(problem: dict) -> list[dict]:
     traits = data_traits(problem)
     renamed = renamed_data(traits)
     known = [{"name": name, "text": reading.lines["names", name][1]}
-             for name in reading.defined]
+             for name in (*reading.defined, *reading.rows)]
     if kind == "graph":
         # 1 つずつ, 頂点と辺とグラフのどれごとの値かが違う
         texts = graph_names(traits) if given and traits else {}
@@ -91,7 +92,9 @@ def own_samples(problem: dict) -> list[dict]:
     """
     reading = read_composed(problem)
     broken = any(fault.field != "uses" for fault in reading.faults)
-    samples = [] if broken else use_samples(reading, data_shapes(problem))
+    samples = [] if broken else use_samples(
+        reading, read_shapes(problem, reading)
+    )
 
     return samples
 

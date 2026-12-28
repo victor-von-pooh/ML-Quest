@@ -389,7 +389,7 @@ UNIT_STEPS = ("log", "standardize", "minmax")
 SAME_UNIT_STEPS = (
     "aggregate_rows", "fill_dates", "drop_columns", "drop_missing",
     "drop_duplicates", "normalize_text", "filter_rows", "cast", "impute",
-    "clip", "one_hot", "datetime_parts", "lag"
+    "clip", "one_hot", "datetime_parts", "lag", "neighbor_rows"
 )
 
 
@@ -1605,7 +1605,7 @@ TARGET_DATA = $target_data
 # か行を選ぶだけのもの. ほかの手順は, 値を作り替えるものとみる. 表を整える
 # 手順 (TABLE_STEPS) は, 元のデータの表にかける
 UNTOUCHED_STEPS = ("datetime_parts", "drop_duplicates", "drop_missing",
-                   "fill_dates", "impute", "lag", "lead")
+                   "fill_dates", "impute", "lag", "lead", "neighbor_rows")
 SPELLING_STEPS = ("cast", "filter_rows", "normalize_text")
 TABLE_STEPS = ("aggregate_rows", "fill_dates")
 

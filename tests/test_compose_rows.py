@@ -1,0 +1,403 @@
+"""
+式で組み立てる役割の, 続けて記録した表の前後の行の値を使うことを確認するテスト
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from composed import FORMULAS, PART, composed
+from ml_quest import (
+    answer, apply_recipe, make_project, project_error, questions, recipe_from,
+    record_project
+)
+from ml_quest.compose import compose_config, read_compose
+from ml_quest.compose_lines import Reading
+from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.compose_rows import offset_columns, row_steps
+from test_compose_training import TRAINING, export_dataset
+
+# 台車を何回も走らせた記録の, 列の式での名前から 1 件の形
+DRIVES = {name: [1] for name in ("回", "時刻", "位置", "速さ", "力")}
+
+# 記録から動きのモデルを学び, その中で動かし方を学ぶ課題
+WORLD = ("""
+次の位置, 次の速さ: 位置, 速さ の次の行{runs}
+今 = cat(位置, 速さ, dim=1)
+W: モデル 2, 1 -> 2, 幅 32
+P: モデル 2 -> 1, 幅 32
+変化 = cat(次の位置 - 位置, 次の速さ - 速さ, dim=1)
+予測: 40 回, 始め 2 * uniform(64, 2) - 1, 次 予測 + W(予測, P(予測))
+本物: 60 回, 始め 2 * uniform(64, 2) - 1, 次 本物 @ [[1, 0], [0.1, 1]] \
++ P(本物) * [[0, 0.1]]
+""", """
+まね (W だけ): 100 * mse(W(今, 力), 変化)
+動かし方 (P だけ): mean(予測^2) + 0.1 * mean(P(予測)^2)
+""", """
+次の状態のずれ (小さいほど良い): sqrt(mse(W(今, 力), 変化))
+止まった割合 (大きいほど良い、最良 1): mean(norm(本物[-1], dim=1) < 0.3)
+""")
+
+# 手本の続きの 5 回分をまとめて当てる課題 (回の番号の列が無い記録)
+CHUNK = ("""
+先の力: 力 の 0..4 行先, 時刻 で区切る
+今まで: 位置 の 2..0 行前, 時刻 で区切る
+P: モデル 今まで, 速さ -> 先の力 と同じ
+""", "手本との差: mse(P(今まで, 速さ), 先の力)",
+         "ずれ (小さいほど良い): sqrt(mse(P(今まで, 速さ), 先の力))",
+         "先の 5 回分の力: P(今まで, 速さ)")
+
+
+def read(names: str, data: Optional[dict] = DRIVES) -> Reading:
+    """
+    次の行の値を使う式と一緒に, 「式で使うもの」の行を読む関数
+
+    Parameters
+    ----------
+    names: str
+        「式で使うもの」の答え
+    data: Optional[dict] = DRIVES
+        入れたデータの名前から, 1 件の形
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    reading = read_compose(f"{names}\nk: 求める",
+                           "差: (mean(a) - k * mean(位置))^2", data=data)
+
+    return reading
+
+
+def write_drives(root: Path, runs: int = 20, rows: int = 40) -> Path:
+    """
+    台車を何回も走らせて, 続けて 1 つの表に残した記録を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書く場所
+    runs: int = 20
+        走らせた回数
+    rows: int = 40
+        1 回の行の数
+
+    Returns
+    ----------
+    path: Path
+        CSV のファイル
+    """
+    numbers, records = np.random.default_rng(0), []
+    for run in range(runs):
+        place, speed = numbers.uniform(-2, 2, 2)
+        for step in range(rows):
+            force = numbers.uniform(-3, 3)
+            records.append((f"run_{run}", step * 0.1, place, speed, force))
+            place, speed = place + 0.1 * speed, speed + 0.1 * force
+    path = root / "drives.csv"
+    pd.DataFrame(records, columns=list(DRIVES)).to_csv(path, index=False)
+
+    return path
+
+
+@pytest.mark.parametrize("body,offsets", [
+    ("位置 の次の行", [1]), ("位置の次の時刻", [1]), ("位置 の前の行", [-1]),
+    ("位置 の 3 行前", [-3]), ("位置 の 1 つ先の行", [1]),
+    ("位置 の 0..3 行先", [0, 1, 2, 3]), ("位置 の 1..2 行後", [1, 2]),
+    # 並びは, どちらの順に書いても古い行から
+    ("位置 の 2..0 行前", [-2, -1, 0]), ("位置 の 0..2 行前", [-2, -1, 0]),
+])
+@pytest.mark.parametrize("runs,by,time", [
+    (", 回 ごと", ["回"], None), ("、回ごとに", ["回"], None),
+    (", 時刻 で区切る", [], "時刻"), (", 回, 力 ごと", ["回", "力"], None),
+    (", 回 ごと, 時刻 で区切る", ["回"], "時刻"), (", 全体で 1 回", [], None)
+])
+def test_rows_are_read(
+    body: str, offsets: list, runs: str, by: list, time: Optional[str]
+) -> None:
+    """
+    次の行, 何行か前, 何行かの並びと, 回の分け方を読む. どれも確認を求めない
+    """
+    reading = read(f"a: {body}{runs}")
+    assert [fault.sentence for fault in reading.faults + reading.notes] == []
+    item = reading.rows["a"]
+    assert (item["data"], item["offsets"]) == ("位置", offsets)
+    assert (item["by"], item["time"]) == (by, time)
+
+    # 学習のコードには, データの列として渡すので, 式の設定には入らない
+    assert set(compose_config(reading)) == {"unknowns", "terms"}
+
+
+def test_rows_of_two_columns() -> None:
+    """
+    2 つ以上の列は, 1 行に並べて書ける. 同じ名前は 2 度使えない
+    """
+    reading = read("a, b: 位置, 速さ の次の行, 回 ごと")
+    assert {name: item["data"] for name, item in reading.rows.items()} == {
+        "a": "位置", "b": "速さ"
+    }
+    twice = read("a: 位置 の次の行, 回 ごと\na: 0.5")
+    assert "1 行目でも書いています" in twice.faults[0].sentence
+
+
+@pytest.mark.parametrize("names,words", [
+    ("a: 位置 の次の行, 回", "「回」が何かを読めません"),
+    ("a: 位置 の次の行, 適当に", "「適当に」"),
+    ("a: 位置 の次の行, 回 ごと, 全体で 1 回", "一緒に書けません"),
+    ("a: 位置 の 0 行先, 回 ごと", "列の名前をそのまま"),
+    ("a: 位置 の 1001 行先, 回 ごと", "1000 行より遠い行"),
+    ("a: 位置 の次の次の行, 回 ごと", "前後の行の値の書き方が読めません"),
+    ("a, b: 位置 の次の行, 回 ごと", "同じ数だけ"),
+    ("a: 高さ の次の行, 回 ごと", "高さ という列が、入れたデータにありません"),
+    ("a: 位置 の次の行, 実験 ごと", "実験 という列が"),
+    ("a: 位置 の次の行, 秒 で区切る", "秒 という列が"),
+    ("a: 位置 の次の行, 回 ごと\nb: 速さ の次の行", "回の分け方が、a の行と違い"),
+    ("力: 位置 の次の行, 回 ごと\na: 1", "力 は、入れたデータの名前です"),
+])
+def test_unread_rows_tell_how_to_write(names: str, words: str) -> None:
+    """
+    読めない行と, 無い列や食い違う分け方には, 直し方を伝える
+    """
+    faults = [fault.sentence for fault in read(names).faults]
+    assert any(words in fault for fault in faults), faults
+
+
+def test_rows_need_a_table() -> None:
+    """
+    前後の行の値は, 表を入れてから使える. 画像などの, 行が時刻でないデータでは断
+    る
+    """
+    names = "a: 位置 の次の行, 回 ごと"
+    assert "先にデータを入れて" in read(names, {}).faults[0].message
+    pictures = {"image": [3, 8, 8], "位置": [3], "回": [1]}
+    assert "表だけです" in read(names, pictures).faults[0].message
+
+
+@pytest.mark.parametrize("columns,ways", [
+    (("回", "時刻"), "「, 回 ごと」か「, 時刻 で区切る」"),
+    (("run_id",), "「, run_id ごと」か「, 時刻の列 で区切る」"),
+    (("timestamp",), "「, timestamp で区切る」"), ((), "「, 回の列 ごと」")
+])
+def test_runs_are_asked(columns: tuple, ways: str) -> None:
+    """
+    回の分け方を書いていなければ, 回の境目の行が組になることを, 書き出す前に伝
+    える. 回や時刻に見える列があれば, その名前で書き方を示す
+    """
+    data = {name: [1] for name in ("位置", "速さ", *columns)}
+    notes = read("a: 位置 の次の行\nb: 速さ の次の行", data).notes
+    assert len(notes) == 1 and notes[0].line == 1
+    assert ways in notes[0].message and "全体で 1 回" in notes[0].message
+
+
+def test_steps_put_each_column_once() -> None:
+    """
+    同じ列から作る前後の行の値は 1 つの手順にまとめ, 行を除く手順は最後に 1 つだ
+    け置く
+    """
+    rows = read("a: x の次の行, 回 ごと\nb: x の 1..0 行前, 回 ごと\n"
+                "c: y の次の行, 回 ごと", {"x": [1], "y": [1], "回": [1]}).rows
+    columns = {"x": "x [m]", "y": "y", "回": "run"}
+    assert row_steps(rows, columns) == [
+        {"op": "neighbor_rows", "columns": ["x [m]"], "offsets": [-1, 1],
+         "by": ["run"]},
+        {"op": "neighbor_rows", "columns": ["y"], "offsets": [1],
+         "by": ["run"]},
+        {"op": "drop_missing",
+         "columns": ["x [m]_prev1", "x [m]_next1", "y_next1"]}
+    ]
+
+
+def test_step_makes_the_expected_columns() -> None:
+    """
+    手順の名前と, 手順が作る列の名前は, データの分析の段階と同じ
+    """
+    eda = pytest.importorskip("ml_eda")
+    steps = row_steps(read("a: 位置 の 1..2 行先, 時刻 で区切る").rows,
+                      {name: name for name in DRIVES})
+    made = eda.STEPS[steps[0]["op"]].apply(
+        pd.DataFrame({"位置": [1.0, 2.0, 3.0], "時刻": [0.0, 1.0, 2.0]}),
+        {key: value for key, value in steps[0].items() if key != "op"}, {}
+    )
+    assert list(made) == [
+        "位置", "時刻", "回の番号", *offset_columns("位置", [1, 2])
+    ]
+    assert offset_columns("位置", [-1, 0, 1]) == [
+        "位置_prev1", "位置", "位置_next1"
+    ]
+
+
+def moving(
+    root: Path, monkeypatch: pytest.MonkeyPatch, runs: str, count: int = 20
+) -> dict:
+    """
+    走らせた記録を入れて, 動きのモデルと動かし方を学ぶ問題の設定を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        表を書く場所
+    monkeypatch: pytest.MonkeyPatch
+        課題を足すための, pytest の道具
+    runs: str
+        次の行の後に書く, 回の分け方
+    count: int = 20
+        走らせた回数
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    pytest.importorskip("ml_eda")
+    names, *rest = WORLD
+    monkeypatch.setitem(FORMULAS, "world", (names.format(runs=runs), *rest))
+    problem = composed("world", write_drives(root, count), root / "copies")
+
+    return problem
+
+
+@pytest.mark.parametrize("runs,column", [
+    (", 回 ごと", "回"), (", 時刻 で区切る", "回の番号")
+])
+def test_recipe_keeps_runs_together(
+    runs: str, column: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    レシピの下書きは, 分ける前に次の行の値を並べ, 同じ回の行を同じ側に入れる.
+    その手順を消したレシピは, 食い違いとして伝える
+    """
+    problem = moving(tmp_path, monkeypatch, runs)
+    assert compose_faults(problem) + compose_notes(problem) == []
+    assert project_error(problem) is None
+    drafted = recipe_from(problem)
+    recipe = drafted["recipe"]
+    ops = [step["op"] for step in recipe["steps"]]
+    assert ops == ["neighbor_rows", "drop_missing", "drop_columns"]
+    assert set(recipe["steps"][2]["columns"]) == {"回", "時刻"}
+    assert recipe["split"]["method"] == "group"
+    assert recipe["split"]["column"] == column
+    assert any("同じ回の行がいつも同じ側に" in note
+               for note in drafted["notes"])
+    assert apply_recipe(problem, recipe)["conflicts"] == []
+
+    recipe["steps"] = recipe["steps"][1:]
+    texts = [item["message"]
+             for item in apply_recipe(problem, recipe)["conflicts"]]
+    assert any("次の位置、次の速さ を作る手順" in text for text in texts)
+
+
+def test_unknown_next_name_tells_the_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    「次の位置」のような無い名前を式に書いたときは, 次の行の値の書き方を, 入れた
+    表の列の名前で示す
+    """
+    problem = moving(tmp_path, monkeypatch, ", 回 ごと")
+    key = f"{PART}.compose.names"
+    names = problem["ml"]["parts"][0]["compose"]["names"].splitlines()
+    problem = answer(problem, key, "\n".join(names[1:]))
+    texts = " ".join(text for _, text in compose_faults(problem))
+    assert "「次の位置: 位置 の次の行, 回 ごと」の行を足して" in texts
+    assert "決まった値なら" not in texts
+
+    # 表の列でないものの次の行は, 列ごとに足してから計算
+    problem = answer(problem, key, "\n".join([
+        *names[1:4], "変化 = 次の今 - 今", *names[5:]
+    ]))
+    texts = " ".join(text for _, text in compose_faults(problem))
+    assert "入れた表の列ごとに行を足し" in texts
+
+
+def test_known_names_show_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    次の行の値に付けた名前は, 式に書ける名前として, 書いた行と一緒に返す
+    """
+    problem = moving(tmp_path, monkeypatch, ", 回 ごと")
+    items = {item["id"]: item for item in questions(problem)}
+    known = {row["name"]: row["text"]
+             for row in items[f"{PART}.compose.terms"]["known"]}
+    assert known["次の位置"] == "次の位置, 次の速さ: 位置, 速さ の次の行, 回 ごと"
+    assert known["位置"] == "データの列"
+
+
+def train(problem: dict, root: Path, *changes: str) -> tuple[str, dict]:
+    """
+    書き出して, データセットを作り, 学習の終わりまで通す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    root: Path
+        プロジェクトを書く場所
+    *changes: str
+        config の差分
+
+    Returns
+    ----------
+    shown: str
+        学習のコードが出した文
+    measures: dict
+        結果の確認に使う値
+    """
+    project = root / "project"
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py", *changes], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    found = pytest.importorskip("ml_found")
+    run = next((project / "outputs").glob("*/*/*"))
+    rows = {item["name"]: item["rows"]
+            for item in found.load_evaluations(str(run))}
+
+    return done.stdout, rows["measures"][0]
+
+
+def test_train_a_world_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    続けて記録した表から, 動きのモデルと, その中で決めた動かし方を学べる. 本物の
+    式で続けて動かしても止まる. 次の行の値は, どの分割でも 1 つ先の時刻のもの
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    problem = moving(tmp_path, monkeypatch, ", 回 ごと")
+    _, measures = train(problem, tmp_path, "trainer.epochs=30")
+    assert measures["次の状態のずれ"] < 0.02
+    assert measures["止まった割合"] > 0.9
+
+    eda = pytest.importorskip("ml_eda")
+    place = record_project(problem, tmp_path / "project")["project"]["dataset"]
+    frames = eda.load_dataset(place).frames
+    assert sum(map(len, frames.values())) == 20 * 39
+    for frame in frames.values():
+        assert np.allclose(frame["位置_next1"],
+                           frame["位置"] + 0.1 * frame["速さ"])
+
+
+def test_train_a_chunk_of_actions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    何行か分を並べた値を, 1 件の並びとしてモデルに渡し, 当てさせられる. 回が 2 つ
+    だけで検証用に回せなくても, 学習用の一部で確かめて終わる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    monkeypatch.setitem(FORMULAS, "chunk", CHUNK)
+    problem = composed("chunk", write_drives(tmp_path, 2, 60),
+                       tmp_path / "copies")
+    shown, measures = train(problem, tmp_path, "trainer.epochs=2")
+    assert "学習用の 108 件のうち 16 件を検証用に使います." in shown
+    assert measures["ずれ"] > 0
