@@ -25,7 +25,7 @@ from ml_quest.compose_language_drafts import DRAFTS
 from ml_quest.compose_language_skeleton import rename_ready
 from ml_quest.compose_role import compose_faults
 from ml_quest.support import form_support
-from speaking import CLUES, PART, tuned, write_talks
+from speaking import CLUES, PART, spoken, tuned, write_talks
 
 # 表の列の名前から, 1 件の形
 COLUMNS = {name: [1] for name in (
@@ -470,15 +470,13 @@ def test_other_letters_are_warned(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("name", ["talks.jsonl", "talks.csv"])
-def test_messages_need_two_columns(name: str, tmp_path: Path) -> None:
+def test_messages_need_talk_line(name: str, tmp_path: Path) -> None:
     """
-    発言の並びの列を文として使うと, 書き出す前に, 問いと答えの列に分けるよう
-    に伝える
+    発言の並びの列を文として使うと, 書き出す前に, 会話の行に替えるように伝え
+    る
     """
     pytest.importorskip("ml_eda")
-    messages = [[{"role": "user", "content": f"問い {index}"},
-                 {"role": "assistant", "content": f"答え {index}"}]
-                for index in range(20)]
+    messages = [spoken(f"q{index}", f"a{index}") for index in range(20)]
     table = tmp_path / name
     if name.endswith("csv"):
         pd.DataFrame({"talk": map(str, messages), "length": 2}).to_csv(
@@ -489,11 +487,16 @@ def test_messages_need_two_columns(name: str, tmp_path: Path) -> None:
             json.dumps({"talk": row}) for row in messages
         ), encoding="utf-8")
     problem = tuned("texts", table, tmp_path / "copies", "Qwen/Small")
+    names = f"{PART}.compose.names"
+    assert "doc: 会話 talk" in get_value(problem, names)
+    problem = answer(problem, names, get_value(problem, names).replace(
+        "会話 talk", "文 talk"
+    ))
     told = [item for item in inspect_data(problem)["findings"]
             if item["level"] == "error"]
-    assert [item["id"] for item in told] == [f"{PART}.compose.names"]
-    assert "問いの列と答えの列に分けた表" in told[0]["message"]
-    with pytest.raises(ValueError, match="発言などの並び"):
+    assert [item["id"] for item in told] == [names]
+    assert "行を「会話 talk」に替えると" in told[0]["message"]
+    with pytest.raises(ValueError, match="「会話 talk」に替えると"):
         make_project(problem, tmp_path / "project")
 
 

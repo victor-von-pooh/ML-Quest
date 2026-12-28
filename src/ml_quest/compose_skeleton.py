@@ -17,11 +17,11 @@ from ml_quest.compose_follow import follow_path
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_language_skeleton import (
     AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, LANGUAGE_BATCH,
-    LANGUAGE_CONFIG, LANGUAGE_EPOCHS, LANGUAGE_GROUPS, LANGUAGE_LIBRARY,
-    LANGUAGE_TEXTS, LANGUAGE_UPDATES, LORA_LIBRARY, NUMBER_LINES, NUMBER_PART,
-    READY_PART, TEXT_VALUES, TRAINER_LINES, WHOLE_LINES, fixed_names,
-    language_changes, language_rate, language_results, learned_names,
-    merge_lines, ready_names, ready_spec, rename_ready
+    LANGUAGE_EPOCHS, LANGUAGE_LIBRARY, LANGUAGE_UPDATES, LORA_LIBRARY,
+    NUMBER_LINES, READY_PART, TRAINER_LINES, WHOLE_LINES, fixed_names,
+    language_changes, language_config, language_rate, language_results,
+    language_split, learned_names, merge_lines, number_part, ready_names,
+    ready_spec, rename_ready, text_values
 )
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import (
@@ -34,6 +34,7 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
+from ml_quest.compose_talks import asked_talk, has_talks
 from ml_quest.formula_book import PROGRESS
 from ml_quest.formula_syntax import (
     formula_names, parse_formula, relation_of
@@ -101,7 +102,7 @@ from omegaconf import OmegaConf$torch
 ${modules}from ml_found import (
     $found
 )
-from ml_found.compose import definition_errors, train_composition
+from ml_found.compose import definition_errors, train_composition$talks
 
 # このプロジェクトのディレクトリ (ML-Found のプロジェクト)
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -206,16 +207,23 @@ HELD_ROWS = Template('''\
               "を検証用に使います.")
 ''')
 
+# 会話の列の, 同じ側に入れる会話で同じになる文字
+TALK_STARTS = Template('''\
+[
+            conversations.conversation_start(value) or str(value)
+            for value in whole[$name]
+        ]''')
+
 # 文の列のあるデータで, 学習用の問いの一部を検証用にする行
 HELD_TEXTS = Template('''\
     # 元の分け方には検証用が無い. テスト用は最後の確認に残し, 学習用から分ける.
-    # 同じ問いの行は, 同じ側に入れる
+    # $same, 同じ側に入れる
     if "valid" not in tensors:
         whole = tensors["train"]
-        asked = whole[$asked]
+        asked = $asked
         kinds = list(dict.fromkeys(asked))
         if len(kinds) < 2:
-            stop("学習用の問いが 1 種類だけなので、検証用に分けられません。", [
+            stop("学習用の${kind}が 1 種類だけで、検証用に分けられません。", [
                 "データの分析で、学習用の件数を増やして書き出してください。"
             ])
         order = torch.randperm(
@@ -1012,8 +1020,10 @@ def compose_script(problem: dict, literal: Callable) -> str:
     types = ["Any"] * bool(names or rows or shown) + ["Optional"] * shown
 
     # 頭
+    talks = has_talks(reading)
     modules = [
-        *(["from ml_eda import Dataset, load_dataset"] if names else []),
+        *([f"from ml_eda import Dataset, {'conversations, ' * talks}"
+           "load_dataset"] if names else []),
         *(["from ml_modelcontrol import (\n    build_model, default_spec, "
            f"dump_spec, {'load_spec, ' if ready else ''}validate\n)"] if own
           else ["from ml_modelcontrol import (\n    build_model, dump_spec, "
@@ -1033,6 +1043,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ),
         modules="".join(f"{line}\n" for line in modules),
         found="\n    ".join(textwrap.wrap(", ".join(found), 75)),
+        talks="\nfrom ml_found.compose.conversations import (\n"
+              "    NUMBER_FAULTS, number_conversations\n)" if talks else "",
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or ""))
     )]
@@ -1044,12 +1056,13 @@ def compose_script(problem: dict, literal: Callable) -> str:
                 (GRAPH_ROWS if rows else ALL_GRAPHS) if graph
                 else split_lines(problem, reading) if rows else ALL_ROWS
             ),
-            values=TEXT_VALUES if texts else COLUMN_VALUES if table
+            values=text_values(reading) if texts
+            else COLUMN_VALUES if table
             else GRAPH_VALUES if graph else MATERIAL_VALUES if paired
             else CONTENT_VALUES
         ))
     if texts:
-        parts.append(NUMBER_PART)
+        parts.append(number_part(reading))
 
     # モデルの定義と組み立て
     if special:
@@ -1279,9 +1292,14 @@ def split_lines(problem: dict, reading: Reading) -> str:
     if not given or "valid" in given["counts"]:
         lines = SPLIT_CHECK + rows
     elif texts:
+        name = json.dumps(asked_name(reading), ensure_ascii=False)
+        talk = asked_talk(reading) is not None
         lines = HELD_CHECK + rows + HELD_TEXTS.substitute(
-            ratio=HELD_RATIO, asked=json.dumps(asked_name(reading),
-                                               ensure_ascii=False)
+            ratio=HELD_RATIO,
+            asked=TALK_STARTS.substitute(name=name) if talk
+            else f"whole[{name}]",
+            same="初めの user の発言までが同じ会話は" if talk else
+            "同じ問いの行は", kind="会話の始まり" if talk else "問い"
         )
     else:
         lines = HELD_CHECK + rows + HELD_ROWS.substitute(ratio=HELD_RATIO)
@@ -1438,7 +1456,7 @@ def compose_text(
         compose=compose_yaml("compose", compose_config(reading)),
         sizes=sizes, networks=networks, data=data,
         trainer=TRAINER_LINES if ready else "",
-        language=LANGUAGE_CONFIG if reading.sequences else ""
+        language=language_config(reading)
     )
 
     return text
@@ -1561,8 +1579,8 @@ def compose_steps(problem: dict) -> list[dict]:
                        "検証用が無いので、学習のコードが、学習用の "
                        f"{HELD_RATIO:.0%} を検証用に使います。")
         )
-        split = f"{divided}{LANGUAGE_TEXTS}" + (
-            "" if given else LANGUAGE_GROUPS
+        split = divided + language_split(
+            reading, bool(given)
         ) if reading.sequences else (
             f"{divided}式は、ここで書き出した値で計算します。モデルの出力の目標"
             "にする値が 0 から大きく離れているなら、「標準化」の手順を足してくだ"

@@ -1,7 +1,7 @@
 # 役割「式で組み立てる」の 3 つの欄に入れる, 続きを書く形の言語モデルの調整の
 # 式の例. 課題の形の答え (手がかり) に合う例を選び, 使う人は列とモデルの名前
 # だけを書き替える. 問いの答えから決めるので, 問題の設定のモジュールを読まない
-from typing import Mapping, Optional
+from typing import Mapping, Optional, Sequence
 
 # 例で使う, 学習するモデルと教師のモデル (Hugging Face の名前)
 SMALL_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
@@ -66,7 +66,54 @@ policy: 既製のモデル {SMALL_MODEL}, LoRA 8""",
 }
 
 
-def drafted_kind(fields: Mapping[str, Optional[str]]) -> Optional[str]:
+# 会話 (発言の並び) の列があるデータで, 文の行の代わりに入れる行. 列の名前の決ま
+# らない所は {0}
+TALKS = {
+    "answers": {"qa: 文 question に続けて answer": "qa: 会話 {0}"},
+    "preference": {"good: 文 question に続けて chosen": "good: 会話 {0}",
+                   "bad: 文 question に続けて rejected": "bad: 会話 {0}"},
+    "distill": {"qa: 文 question に続けて answer": "qa: 会話 {0}"},
+    "texts": {"doc: 文 text": "doc: 会話 {0}"},
+}
+
+
+def draft_of(kind: str, talks: Sequence[str] = ()) -> dict[str, str]:
+    """
+    入れたデータに合う, 3 つの欄の例を返す関数
+
+    Parameters
+    ----------
+    kind: str
+        例の名前 (DRAFTS のキー)
+    talks: Sequence[str] = ()
+        データの, 会話の入った列の, 式で使う名前
+
+    Returns
+    ----------
+    draft: dict[str, str]
+        欄の名前から, 例. 会話の列があれば, 問いと答えの列の代わりに, その列
+        の名前を入れた「会話」の行にする
+    """
+    draft = dict(DRAFTS[kind])
+    if not talks:
+        return draft
+    good = [name for name in talks if "reject" not in name.lower()]
+    for row, talk in TALKS[kind].items():
+        # 選ばれた会話と選ばれなかった会話は, 取り違えると逆を学ぶので, 名前
+        # で分からなければ, 列の名前を書き替えてもらう. 1 つの列から学ぶとき
+        # も, 選ばれなかった会話は後に回す
+        wanted = row.split()[-1]
+        column = (good or talks)[0] if kind != "preference" else next(
+            (name for name in talks if wanted in name.lower()), wanted
+        )
+        draft["names"] = draft["names"].replace(row, talk.format(column))
+
+    return draft
+
+
+def drafted_kind(
+    fields: Mapping[str, Optional[str]], talks: Sequence[str] = ()
+) -> Optional[str]:
     """
     3 つの欄の今の中身が, 手を入れていない例かを返す関数
 
@@ -74,6 +121,8 @@ def drafted_kind(fields: Mapping[str, Optional[str]]) -> Optional[str]:
     ----------
     fields: Mapping[str, Optional[str]]
         欄の名前 (names, terms, measures) から, 今の答え
+    talks: Sequence[str] = ()
+        データの, 会話の入った列の, 式で使う名前
 
     Returns
     ----------
@@ -81,7 +130,7 @@ def drafted_kind(fields: Mapping[str, Optional[str]]) -> Optional[str]:
         例の名前 (DRAFTS のキー. 1 つの欄でも違えば None)
     """
     written = {name: str(text or "").strip() for name, text in fields.items()}
-    kind = next((kind for kind, draft in DRAFTS.items() if written == draft),
-                None)
+    kind = next((kind for kind in DRAFTS
+                 if written in (DRAFTS[kind], draft_of(kind, talks))), None)
 
     return kind

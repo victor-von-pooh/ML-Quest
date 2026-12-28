@@ -11,8 +11,8 @@ import uuid
 import pandas as pd
 import yaml
 
-from ml_quest.compose_language_drafts import DRAFTS, drafted_kind
-from ml_quest.compose_names import names_text
+from ml_quest.compose_language_drafts import draft_of, drafted_kind
+from ml_quest.compose_names import column_names, names_text
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
     OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
@@ -1269,9 +1269,53 @@ def settled_role(problem: dict) -> Optional[str]:
     return role
 
 
-def place_draft(problem: dict) -> None:
+def talk_names(problem: dict) -> list[str]:
     """
-    「式で組み立てる」の 3 つの欄に, 課題に合う式の例を入れる関数
+    入れた表の, 会話 (発言の並び) の入った列の, 式で使う名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    names: list[str]
+        式で使う名前 (列の並びの順. 会話の列が無ければ空)
+    """
+    talks = get_value(problem, "data.talk_columns")
+    talks = talks if isinstance(talks, list) else []
+    columns = column_names(get_value(problem, "information.columns"))
+    names = [name for name, column in columns.items() if column in talks]
+
+    return names
+
+
+def tuning_kind(problem: dict) -> Optional[str]:
+    """
+    入れる言語モデルの調整の例を, 役割と課題の形の答えから決める関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    kind: Optional[str]
+        例の名前 (DRAFTS のキー. 式で組み立てる役割でないか, 続きを書く形の言語
+        モデルの調整でなければ None)
+    """
+    kind = language_kind(form_answers(problem)) if (
+        get_value(problem, f"{PART}.role") == COMPOSE
+    ) else None
+
+    return kind
+
+
+def place_draft(problem: dict, before: Optional[dict] = None) -> None:
+    """
+    「式で組み立てる」の 3 つの欄に, 課題とデータに合う式の例を入れる関数
 
     書いた式は消さない. 入れるのは, 3 つの欄が全て空か, 前に入れた例のままの
     ときだけ. 合う例が無くなれば, 例のままの欄を空に戻す
@@ -1280,6 +1324,10 @@ def place_draft(problem: dict) -> None:
     ----------
     problem: dict
         答えを入れた後の問題の設定 (書き換える)
+    before: Optional[dict] = None
+        データを読んだ後に呼ぶときは, 読む前の問題の設定. 前のデータに合わせ
+        た例のままかを見る. 例が入るはずなのに空だった欄は, 自分で消したもの
+        なので入れ直さない
 
     Returns
     ----------
@@ -1287,17 +1335,18 @@ def place_draft(problem: dict) -> None:
     """
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in ("names", "terms", "measures")}
-    drafted = drafted_kind(fields)
-    if drafted is None and any(map(is_answered, fields.values())):
+    drafted = drafted_kind(fields, talk_names(before or problem))
+    emptied = before is not None and tuning_kind(before) is not None
+    if drafted is None and (
+        emptied or any(map(is_answered, fields.values()))
+    ):
         return
-    kind = language_kind(form_answers(problem)) if (
-        get_value(problem, f"{PART}.role") == COMPOSE
-    ) else None
-    if kind == drafted:
+    kind = tuning_kind(problem)
+    if kind == drafted and (before is None or kind is None):
         return
+    draft = {} if kind is None else draft_of(kind, talk_names(problem))
     for name in fields:
-        set_value(problem, f"{PART}.compose.{name}",
-                  None if kind is None else DRAFTS[kind][name])
+        set_value(problem, f"{PART}.compose.{name}", draft.get(name))
 
 
 def settle_form(problem: dict, chosen: bool) -> None:

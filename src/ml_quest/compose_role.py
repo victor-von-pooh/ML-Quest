@@ -10,6 +10,7 @@ from ml_quest.compose_check import UNEVEN_PARTS
 from ml_quest.compose_fit import (
     ALIGN_HINT, EMPTY_HINT, SINGLE_HINT, index_message
 )
+from ml_quest.compose_language import talk_columns
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row
 )
@@ -385,7 +386,7 @@ def column_hint(fault: Fault, columns: dict[str, str]) -> str:
 
 def written_columns(problem: dict) -> list[str]:
     """
-    書いた式で, 文として使う列の名前を返す関数
+    書いた式で, 文か会話として使う列の名前を返す関数
 
     Parameters
     ----------
@@ -395,7 +396,8 @@ def written_columns(problem: dict) -> list[str]:
     Returns
     ----------
     names: list[str]
-        表の列の名前 (式で組み立てない問題と, 「文」の行が無い問題では空)
+        表の列の名前 (式で組み立てない問題と, 「文」と「会話」の行が無い問題
+        では空)
     """
     if not is_composed(problem):
         return []
@@ -403,6 +405,29 @@ def written_columns(problem: dict) -> list[str]:
     used = [column for item in read_composed(problem).sequences.values()
             for column in item.values()]
     names = [columns[name] for name in dict.fromkeys(used) if name in columns]
+
+    return names
+
+
+def talking_columns(problem: dict) -> list[str]:
+    """
+    書いた式で, 会話として使う列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    names: list[str]
+        表の列の名前 (式で組み立てない問題と, 「会話」の行が無い問題では空)
+    """
+    if not is_composed(problem):
+        return []
+    columns = data_columns(problem)
+    names = [columns[name] for name in talk_columns(read_composed(problem))
+             if name in columns]
 
     return names
 

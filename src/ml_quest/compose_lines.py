@@ -78,18 +78,23 @@ MODEL_WORDS = r"(?:ニューラル)?ネットワーク|ネット|[Mm]odel|[Nn]et
 # 置の印と, 正解のトークンの番号. ML-Found の compose の sequences と同じ)
 TEXT_ENDINGS = ("_mask", "_labels")
 
+# 会話の行の列の名前の後ろに付ける, 正解にする所の印の列の名前 (ML-Found の
+# sequences の scored に書く. 列そのものは学習のコードが作る)
+SCORED = "_scored"
+
 # LoRA の rank を書かないときの値
 LORA_RANK = 8
 
-# 文, 既製のモデル, 調整の前のモデルの行の書き方と, その 3 つのどれかを書こう
-# としている行
+# 文, 会話, 既製のモデル, 調整の前のモデルの行の書き方と, そのどれかを書こうと
+# している行
 TEXT_LINE = re.compile(
     rf"文\s+(?:({NAME}?)\s*に続けて\s*({NAME})|({NAME}))$"
 )
+TALK_LINE = re.compile(rf"会話\s+({NAME})$")
 READY_LINE = re.compile(r"既製のモデル\s*[,:]?\s*(.*)$")
 UNTUNED_LINE = re.compile(rf"({NAME}?)\s*の\s*調整の?前(?:のモデル)?$")
 LANGUAGE_LINE = re.compile(
-    r"文(?:章)?(?:\s+[^\W\d]|$)|既製のモデル|(?:.*の\s*)?調整の?前(?:のモデル)?$"
+    r"(?:文(?:章)?|会話)(?:\s+[^\W\d]|$)|既製のモデル|(?:.*の\s*)?調整の?前(?:のモデル)?$"
 )
 
 # 既製のモデルを名前だけで書いた行 (Hugging Face の「持ち主/名前」の形)
@@ -243,8 +248,8 @@ FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
     "-3..3」、求める順番「順: 求める 順列 8」、モデル「u: モデル x, t -> 1」、"
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
-    "t * vel[step]」、文「qa: 文 question に続けて answer」、既製のモデル「"
-    f"{READY_EXAMPLE}」です。"
+    "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
+    f"essages」、既製のモデル「{READY_EXAMPLE}」です。"
 )
 
 
@@ -1070,7 +1075,7 @@ def cycles_of(
 
 def is_language_row(text: str) -> bool:
     """
-    文か既製のモデルか調整の前のモデルを書こうとした行かを返す関数
+    文か会話か既製のモデルか調整の前のモデルを書こうとした行かを返す関数
 
     Parameters
     ----------
@@ -1593,15 +1598,15 @@ def plain_option(text: str) -> str:
 
 def read_language(name: str, body: str, reading: Reading) -> None:
     """
-    文, 既製のモデル, 調整の前のモデルの行を読む関数
+    文, 会話, 既製のモデル, 調整の前のモデルの行を読む関数
 
     Parameters
     ----------
     name: str
         名前
     body: str
-        例: 文 question に続けて answer, 既製のモデル Qwen/Qwen3-0.6B,
-        LoRA 8, policy の調整の前
+        例: 文 question に続けて answer, 会話 messages, 既製のモデル
+        Qwen/Qwen3-0.6B, LoRA 8, policy の調整の前
     reading: Reading
         読んだものを足す先
 
@@ -1615,12 +1620,15 @@ def read_language(name: str, body: str, reading: Reading) -> None:
         書き方が合わない場合
     """
     text, ready = TEXT_LINE.match(body), READY_LINE.match(body)
-    untuned = UNTUNED_LINE.match(body)
+    talk, untuned = TALK_LINE.match(body), UNTUNED_LINE.match(body)
     if text:
         prompt, answer, whole = text.groups()
         reading.sequences[name] = {"answer": whole} if whole else {
             "prompt": prompt, "answer": answer
         }
+    elif talk:
+        reading.sequences[name] = {"answer": talk.group(1),
+                                   "scored": talk.group(1) + SCORED}
     elif ready:
         reading.models[name], reading.networks[name] = ready_model_of(
             name, ready.group(1)
@@ -1634,6 +1642,12 @@ def read_language(name: str, body: str, reading: Reading) -> None:
             "「文」の後には、問いの列と答えの列を「に続けて」でつないで書きま"
             "す。答えを書かせず、文の続きだけを学ぶなら、列を 1 つだけ書きま"
             "す (例: 文 text)。", f"{name}: 文 question に続けて answer"
+        )
+    elif body.startswith("会話"):
+        raise LineError(
+            "「会話」の後には、発言の並びが入った列を 1 つだけ書きます。user の"
+            "発言も assistant の発言も、その列から読みます。",
+            f"{name}: 会話 messages"
         )
     else:
         raise LineError(
