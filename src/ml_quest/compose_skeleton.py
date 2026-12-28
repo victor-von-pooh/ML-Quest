@@ -322,7 +322,7 @@ def make_networks(cfg: Any$data_argument) -> dict:
     return networks
 ''')
 
-# 定義を書く関数 (データから形を埋めるもの, 複素数の重みのもの)
+# 定義を書く関数
 WRITER_PART = Template('''
 
 def write_spec(row: dict$argument) -> dict:
@@ -340,7 +340,7 @@ def write_spec(row: dict$argument) -> dict:
         ML-ModelControl の定義
     """
     settings = {key: row[key] for key in ("width", "depth") if key in row}
-$fill    spec = $builder
+$fill    spec = default_spec(row["inputs"], row["outputs"], **settings)
 
     return spec
 ''')
@@ -353,12 +353,15 @@ FILL_LINES = '''    for part in ("inputs", "outputs"):
             data = port.pop("data")
             values = tensors["train"][data]
             port.setdefault("shape", list(values.shape[1:]))
+            if port.get("complex"):
+                continue
             if values.is_complex():
                 stop(f"{data} は複素数なので、このモデルにはそのまま使えません。", [
-                    "問題の設定で、「式で使うもの」に「実部 = real(z)」と「虚部 "
-                    "= imag(z)」のように書き、その 2 つをモデルに渡してくださ"
-                    "い。複素数を出すときも、実部と虚部の 2 つを出し、complex"
-                    "(実部, 虚部) で組にします。"
+                    "問題の設定で、モデルの行の受け取るものか出すものの前に「複"
+                    "素数」を付けてください (例: モデル 複素数 z -> 1)。",
+                    "実部と虚部を分けて渡すなら、「式で使うもの」に「実部 = "
+                    "real(z)」と「虚部 = imag(z)」のように書き、その 2 つをモ"
+                    "デルに渡してください。"
                 ])
             low, high = float(values.min()), float(values.max())
             # 1 列の値は, 範囲を渡すと定義が -1 から 1 に直して使う
@@ -419,68 +422,17 @@ def changed_shapes(cfg: Any, tensors: dict, stopped: bool) -> list[str]:
     return lines
 '''
 
-# 複素数の重みのモデルの定義を書く関数
+# 複素数を受け取るモデルに, 実数も渡せるようにする関数
 COMPLEX_PART = '''
-
-def complex_spec(
-    inputs: dict, outputs: dict, width: int = 64, depth: int = 3
-) -> dict:
-    """
-    値も重みも複素数のモデルの定義を書く関数
-
-    Parameters
-    ----------
-    inputs: dict
-        受け取るものの名前から, 形 (数の並び)
-    outputs: dict
-        出すものの名前から, 形 (数の並び)
-    width: int = 64
-        途中の層の幅
-    depth: int = 3
-        途中の層の数
-
-    Returns
-    ----------
-    spec: dict
-        ML-ModelControl の定義
-    """
-    # 受け取るものを 1 本に並べ, 複素数の全結合の層を重ねる
-    nodes = {"numbers": {"unit": "op.Concat", "params": {"dim": -1},
-                         "inputs": {"xs": list(inputs)}}}
-    last, size = "numbers", sum(port["shape"][-1] for port in inputs.values())
-    for index in range(1, depth + 1):
-        nodes[f"mix{index}"] = {
-            "unit": "complex.Linear", "inputs": last,
-            "params": {"in_features": size, "out_features": width}
-        }
-        nodes[f"mix{index}_act"] = {"unit": "complex.Cardioid",
-                                    "inputs": f"mix{index}"}
-        last, size = f"mix{index}_act", width
-    for name, port in outputs.items():
-        nodes[f"{name}_head"] = {
-            "unit": "complex.Linear", "inputs": last,
-            "params": {"in_features": size, "out_features": port["shape"][-1]}
-        }
-    spec = {
-        "format_version": 1, "name": "default",
-        "description": "受け取る値も重みも複素数の、学習を始めるための出発点。",
-        "inputs": {name: {"shape": [2, *port["shape"]], "dtype": "complex64"}
-                   for name, port in inputs.items()},
-        "nodes": nodes,
-        "outputs": {name: f"{name}_head" for name in outputs}
-    }
-
-    return spec
-
 
 def as_complex(network: torch.nn.Module, args: tuple, kwargs: dict) -> tuple:
     """
-    モデルに渡す実数の値を, 虚部が 0 の複素数にする関数
+    モデルが複素数で受け取るものに渡した実数を, 虚部が 0 の複素数にする関数
 
     Parameters
     ----------
     network: torch.nn.Module
-        モデル (使わない. PyTorch が渡す)
+        モデル (waves に, 受け取るものの名前から, 複素数で受け取るか)
     args: tuple
         渡す値
     kwargs: dict
@@ -489,10 +441,12 @@ def as_complex(network: torch.nn.Module, args: tuple, kwargs: dict) -> tuple:
     Returns
     ----------
     given: tuple
-        複素数にした args と kwargs
+        種類をそろえた args と kwargs
     """
-    given = (tuple(value.to(torch.complex64) for value in args),
-             {name: value.to(torch.complex64)
+    waves = network.waves
+    given = (tuple(value.to(torch.complex64) if wave else value
+                   for value, wave in zip(args, waves.values())),
+             {name: value.to(torch.complex64) if waves[name] else value
               for name, value in kwargs.items()})
 
     return given
@@ -726,7 +680,7 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
     ----------
     rows: dict[str, dict]
         モデルの名前から, spec (定義の場所), inputs と outputs (名前から
-        shape, kind, low, high, cycles, data), width, depth, complex,
+        shape, kind, low, high, cycles, complex, data), width, depth,
         weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
         コードが, 形を実際のデータの 1 件と同じにする. 既製のモデルは spec と
         pretrained だけで, LoRA を切って呼ぶだけのモデルの行は無い
@@ -761,50 +715,16 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
                 row[part][key] = {
                     **({} if shape is None else {"shape": shape}),
                     **{item: port[item]
-                       for item in ("kind", "low", "high", "cycles")
+                       for item in ("kind", "low", "high", "cycles", "complex")
                        if item in port},
                     **({"data": source} if held else {})
                 }
         row.update({key: network[key] for key in
-                    ("width", "depth", "complex", "weights")
+                    ("width", "depth", "weights")
                     if key in network})
         rows[name] = row
 
     return rows
-
-
-def compose_reason(problem: dict) -> Optional[tuple[str, str]]:
-    """
-    式は読めても, 学習のコードをまだ書き出せない理由を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (役割が「式で組み立てる」)
-
-    Returns
-    ----------
-    reason: Optional[tuple[str, str]]
-        直すために変える問いの識別子と, エラーメッセージ (書き出せるなら
-        None)
-    """
-    reading = read_composed(problem)
-    if reading.faults:
-        return None
-    for name, row in network_rows(problem, reading).items():
-        sizes = [port.get("shape") for part in ("inputs", "outputs")
-                 for port in row.get(part, {}).values()]
-        if row.get("complex") and any(
-            shape is None or len(shape) != 1 for shape in sizes
-        ):
-            reason = (COMPOSE_KEYS["names"],
-                      f"モデル {name} を複素数の重みで書き出せるのは、受け取る"
-                      "ものと出すものが数の並びのときだけです。画像や波形では"
-                      "「複素数」を外し、「実部 = real(z)」「虚部 = imag(z)」"
-                      "と書いて、その 2 つをモデルに渡してください。")
-            return reason
-
-    return None
 
 
 def compose_libraries(problem: dict) -> list[str]:
@@ -858,7 +778,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     filled = any("data" in port for row in own
                  for part in ("inputs", "outputs")
                  for port in row[part].values())
-    special = any("complex" in row for row in own)
+    special = any("complex" in port for row in own
+                  for port in row["inputs"].values())
     weights = any("weights" in row for row in own)
     shown = bool(reading.measures) or bool(split_terms(reading)[1])
     types = ["Any"] * bool(names or rows or shown) + ["Optional"] * shown
@@ -910,22 +831,20 @@ def compose_script(problem: dict, literal: Callable) -> str:
             title=BY_ID[COMPOSE_KEYS["names"]]["title"]
         ))
     if own:
-        plain = "default_spec(row[\"inputs\"], row[\"outputs\"], **settings)"
         parts.append(WRITER_PART.substitute(
             argument=", tensors: dict" if filled else "",
             document="\n    tensors: dict\n        分割の名前から, 名前を付けた"
                      "データ (形を埋める)" if filled else "",
-            fill=FILL_LINES if filled else "",
-            builder=plain if not special else (
-                "(complex_spec if row.get(\"complex\") else default_spec)(\n"
-                "        row[\"inputs\"], row[\"outputs\"], **settings\n    )"
-            )
+            fill=FILL_LINES if filled else ""
         ))
     if weights:
         parts.append(WEIGHTS_PART)
     if rows:
         after = (
-            "\n        if shape.get(\"complex\"):"
+            "\n        waves = {key: bool(port.get(\"complex\"))"
+            "\n                 for key, port in shape[\"inputs\"].items()}"
+            "\n        if any(waves.values()):"
+            "\n            networks[name].waves = waves"
             "\n            networks[name].register_forward_pre_hook(\n"
             "                as_complex, with_kwargs=True\n            )"
         ) if special else ""
@@ -1429,9 +1348,9 @@ def waits_training(row: dict) -> bool:
     Returns
     ----------
     waits: bool
-        形がデータで決まるか, 複素数の重みなら True
+        形がデータで決まるなら True
     """
-    waits = "complex" in row or any(
+    waits = any(
         "data" in port for part in ("inputs", "outputs")
         for port in row.get(part, {}).values()
     )
@@ -1664,6 +1583,14 @@ def change_lines(reading: Reading, rows: dict) -> list[str]:
         lines.append("- モデルの形: `models/` の定義 (場所は `networks` の "
                      "`spec`). 定義を消し, `networks` の `width` と `depth` を"
                      "足すか変えると, 次の学習で定義を書き直す")
+    waves = [name for name, row in rows.items() if any(
+        "complex" in port for port in row.get("inputs", {}).values()
+    )]
+    if waves:
+        lines.append(f"- 複素数: モデル {', '.join(waves)} は複素数のまま計算す"
+                     "る. 学習に 3〜4 倍の時間がかかり, 課題によっては誤差も大"
+                     "きくなる. 実部 `real(…)` と虚部 `imag(…)` を分けて渡す形"
+                     "でも学習し, 確認に使う値を比べる")
     if reading.unknowns:
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
@@ -1719,8 +1646,7 @@ def write_models(problem: dict, path: Path) -> list[str]:
     学習のスクリプトも, 定義が無ければ同じ形から書く. ここで書くのは, 学習す
     る前にモデルの作成の段階で開けるようにするため. 書かないのは, 同じ場所に
     定義が既にあるとき (手で直した定義を消さない. 既製のモデルの名前だけは新
-    しくする), 形がデータで決まるとき, 複素数の重みのとき, ML-ModelControl が
-    入っていないとき
+    しくする), 形がデータで決まるとき, ML-ModelControl が入っていないとき
 
     Parameters
     ----------

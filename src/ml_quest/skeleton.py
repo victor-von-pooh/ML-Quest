@@ -33,8 +33,7 @@ from ml_quest.data import (
 )
 from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.compose_skeleton import (
-    compose_files, compose_libraries, compose_reason, compose_steps,
-    write_models
+    compose_files, compose_libraries, compose_steps, write_models
 )
 from ml_quest.demonstrations import (
     STILL_ACTIONS, action_lines, demonstration_lines, score_lines
@@ -7340,8 +7339,7 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
 
     # 式で組み立てる問題は, 書いた式だけで決まる
     if is_composed(problem):
-        reason = compose_reason(problem)
-        return reason
+        return None
 
     # 古い問題の設定に残った選べない作り方 (学習しない作り方) は, 選び
     # 直すまで書き出さない (別の作り方に読み替えない)
@@ -8474,10 +8472,7 @@ def next_steps(
     upgraded = upgrade_problem(problem)
     if part is not None:
         upgraded = part_problem(upgraded, part)
-    if (
-        kind != "compose" or read_composed(upgraded).faults
-        or compose_reason(upgraded) is not None
-    ):
+    if kind != "compose" or read_composed(upgraded).faults:
         return None
     steps = [{**step, "text": step["text"].replace("`", "")}
              for step in compose_steps(upgraded)]

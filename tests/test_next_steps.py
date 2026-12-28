@@ -103,7 +103,7 @@ def test_steps_are_the_readme(
 
 
 @pytest.mark.parametrize("name, ready, later", [
-    ("heat", ["u"], []), ("complex", [], ["G"])
+    ("heat", ["u"], []), ("complex", ["G"], [])
 ])
 def test_model_step_is_the_files(
     name: str, ready: list[str], later: list[str], tmp_path: Path

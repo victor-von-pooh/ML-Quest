@@ -1650,13 +1650,13 @@ def port_of(text: str) -> Optional[dict]:
     ----------
     text: str
         例: x, 3 x 64 x 64, recon 3 x 64 x 64, 点の集まり 100 x 3,
-        image と同じ
+        複素数 波形 1 x 64, image と同じ
 
     Returns
     ----------
     port: Optional[dict]
-        name, shape, kind, like (同じ形にする相手) のうち書いたもの (読め
-        なければ None)
+        name, shape, kind, complex, like (同じ形にする相手) のうち書いた
+        もの (読めなければ None)
     """
     alike = re.fullmatch(
         rf"(?:({NAME})\s*は\s*)?({NAME})\s*と同じ(?:形|大きさ)?", text
@@ -1667,17 +1667,19 @@ def port_of(text: str) -> Optional[dict]:
         return port
     kinds = "|".join(PORT_KINDS)
     found = re.fullmatch(
-        rf"(?:({kinds})(?=[\s\d])\s*)?({NAME})?\s*({SHAPE})?", text
+        rf"(?:(複素数)(?:の|(?=[\s\d]))\s*)?(?:({kinds})(?=[\s\d])\s*)?"
+        rf"({NAME})?\s*({SHAPE})?", text
     )
     if found is None or not text:
         return None
-    kind, name, size = found.groups()
+    imaginary, kind, name, size = found.groups()
     shape = shape_of(size) if size else None
     if size and shape is None:
         return None
     port = {
         "name": name, "shape": shape,
-        "kind": PORT_KINDS[kind] if kind else None
+        "kind": PORT_KINDS[kind] if kind else None,
+        "complex": bool(imaginary)
     }
     port = {key: value for key, value in port.items() if value}
 

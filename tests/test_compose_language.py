@@ -615,7 +615,7 @@ def test_other_formulas_do_not_change(tmp_path: Path) -> None:
     """
     for name in FORMULAS:
         if name in ("squeeze", "inverse", "stores", "waves", "halves",
-                    "scene"):
+                    "scene", "hologram"):
             continue
         project = tmp_path / name
         make_project(composed(name), project)
