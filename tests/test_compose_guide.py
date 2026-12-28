@@ -78,6 +78,7 @@ def test_samples_can_be_copied() -> None:
         }, data=data)
         assert [fault.sentence for fault in reading.faults] == []
         assert reading.terms and (reading.unknowns or reading.notes == [])
+        assert "引き直されます" not in str(reading.notes)
     assert [sum(map(list, parts), []) for parts in zip(first, *others)] == (
         list(samples)
     )
