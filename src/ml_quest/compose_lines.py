@@ -2962,6 +2962,10 @@ def read_formulas(
                 else ""
             ))
             continue
+        # 表示する名前が決まってから入れる (読めない行の名前と, 直した行の例の名
+        # 前は入れない)
+        if item.pop("best", False):
+            reading.best = name
         found[name] = item
         reading.lines[(place, name)] = (number, shown)
         first = name.removesuffix(f" ({CHECKED})")
@@ -3010,9 +3014,10 @@ def titled_formula(
     if place == "uses":
         name, item = use_of(title, formula, reading)
         return name, item
-    read = term_of if place == "terms" else measure_of
     title = named_unit(title)
-    name, item = read(title, formula, reading)
+    name, item = term_of(title, formula, reading) if (
+        place == "terms"
+    ) else measure_of(title, formula)
     # 小さくする緩めた値と, 確認する本当の値は, 同じ名前で書くのが自然
     told = f"{name} ({CHECKED})" if place == "measures" and (
         ("terms", name) in reading.lines
@@ -3424,9 +3429,7 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     return name, item
 
 
-def measure_of(
-    title: str, formula: str, reading: Reading
-) -> tuple[str, dict]:
+def measure_of(title: str, formula: str) -> tuple[str, dict]:
     """
     確認に使う値の 1 行を読む関数
 
@@ -3436,17 +3439,15 @@ def measure_of(
         名前. 例: 円の半径 (大きいほど良い, 最良 0.1667)
     formula: str
         式
-    reading: Reading
-        読んだ行 (最良の時点を選ぶ値の名前を足す)
 
     Returns
     ----------
     name: str
         向きと既知の値を除いた名前 (単位などの注釈は, 括弧に残す)
     item: dict
-        ML-Found の measures の 1 つ (formula, better, known, final). better
-        は, 向きを書いた値にだけ付ける (使ったお金や着いた位置のような値に,
-        書いていない良し悪しを付けない)
+        ML-Found の measures の 1 つ (formula, better, known, final) と, 最良
+        の時点を選ぶ値の印 (best). better は, 向きを書いた値にだけ付ける (使っ
+        たお金や着いた位置のような値に, 書いていない良し悪しを付けない)
 
     Raises
     ----------
@@ -3491,14 +3492,14 @@ def measure_of(
             )
     if kept:
         name += f" ({'、'.join(kept)})"
-    if chosen:
-        reading.best = name
     if chosen and "better" not in item:
         raise LineError(
             f"最良の時点を「{name}」で選ぶには、値が小さいほど良いか、大きいほ"
             "ど良いかも書いてください。例: 「半径 (大きいほど良い、最良の時点を"
             "選ぶ): min(r)」。"
         )
+    if chosen:
+        item["best"] = True
 
     return name, item
 
