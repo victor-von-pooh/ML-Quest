@@ -61,6 +61,9 @@ TAKEN_NAMES = frozenset((
     "zero_grad"
 ))
 
+# 格子の端が反対の端につながるモデルの決まり
+PERIODIC = "端がつながる"
+
 # モデルの細かい決まりの書き方 (出すものの名前と見分ける)
 OPTION = re.compile(
     rf"(?:(?:幅|深さ)\s*\d+|複素数|固定|端がつながる|重み\s+\S+|{NAME}\s*を.*追う)$"
@@ -71,6 +74,13 @@ OTHER_OPTIONS = {
     "深さ": r"(?:隠れ)?層(?:の数)?|段(?:数)?|depth|(?:num_)?layers?",
     "幅": r"width|hidden(?:_dim)?|units?|(?:隠れ)?ユニット(?:数)?|チャンネル(?:数)?"
 }
+
+# 「端がつながる」の, ほかの言い方. 大きさのある項目 (周期 8, 周期の場 と同じ) は,
+# 出すものとして読む
+PERIODIC_WORDS = re.compile(
+    r"(?!.*(?:ない|なし|と同じ))(?:周期|トーラス|巡回|torus|periodic|circular"
+    r"|(?:両?端|格子)[^\d,]*(?:つな|繋|継))[^\d,]*", re.IGNORECASE
+)
 
 # モデルの行の初めに書かれやすい, 「モデル」と同じ意味の語
 MODEL_WORDS = r"(?:ニューラル)?ネットワーク|ネット|[Mm]odel|[Nn]etwork|[Nn]et|NN"
@@ -1671,8 +1681,11 @@ def model_of(name: str, body: str) -> tuple[dict, dict]:
         usual = plain_option(piece)
         if arrow and usual:
             raise LineError(
-                f"「{piece}」を読めません。層の数は「深さ」、途中の層の大きさ"
-                "は「幅」で書きます。",
+                f"「{piece}」を読めません。" + (
+                    "格子の端が反対の端につながるモデルには「端がつながる」と書"
+                    "きます。" if usual == PERIODIC else
+                    "層の数は「深さ」、途中の層の大きさは「幅」で書きます。"
+                ),
                 f"{name}: モデル {left} -> {right.replace(piece, usual)}",
                 written_words(piece)
             )
@@ -1726,19 +1739,22 @@ def arrowed(given: str) -> str:
 
 def plain_option(text: str) -> str:
     """
-    層の数と幅を, ほかの言い方からこの画面の書き方に直す関数
+    層の数, 幅, 端のつながりを, ほかの言い方からこの画面の書き方に直す関数
 
     Parameters
     ----------
     text: str
-        「->」の後の項目. 例: 層 3, width 64
+        「->」の後の項目. 例: 層 3, width 64, 周期境界
 
     Returns
     ----------
     option: str
-        直した項目. 例: 深さ 3, 幅 64 (ほかの項目なら空)
+        直した項目. 例: 深さ 3, 幅 64, 端がつながる (この画面の書き方と, ほか
+        の項目なら空)
     """
-    option = ""
+    option = PERIODIC if text != PERIODIC and (
+        PERIODIC_WORDS.fullmatch(text)
+    ) else ""
     for word, others in OTHER_OPTIONS.items():
         found = re.fullmatch(rf"(?:{others})\s*[=:は]?\s*(\d+)", text)
         if found:

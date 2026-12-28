@@ -54,6 +54,58 @@ def test_periodic_faults(names: str, data: dict, words: str) -> None:
     assert words in "".join(fault.sentence for fault in reading.faults)
 
 
+@pytest.mark.parametrize("words", [
+    "周期", "周期境界", "周期的な境界条件", "端が繋がる", "端がつながっている",
+    "両端をつなげる", "トーラス", "Periodic boundary", "circular"
+])
+def test_other_words_are_led(words: str) -> None:
+    """
+    ほかの言い方で書いたら, 「端がつながる」に直した行を伝える. 写せば読める
+
+    Parameters
+    ----------
+    words: str
+        ほかの言い方
+
+    Returns
+    ----------
+    None
+    """
+    term = "誤差: mean((G(array) - target)^2)"
+    row = f"G: モデル array -> target と同じ, {words}, 幅 16"
+    fault, = read_compose(row, term, "", data=FIELDS).faults
+    assert f"「{words}」を読めません。格子の端が" in fault.message
+    assert fault.example == row.replace(words, "端がつながる")
+
+    reading = read_compose(fault.example, term, "", data=FIELDS)
+    assert reading.faults == [] and reading.networks["G"]["periodic"] is True
+
+
+@pytest.mark.parametrize("row", [
+    "G: モデル array -> 周期の場 と同じ",
+    "G: モデル array -> periodic 1 x 64",
+    "G: モデル array -> 1 x 64, 端がつながらない"
+])
+def test_other_items_are_not_led(row: str) -> None:
+    """
+    名前や大きさのある項目と, つながらないと書いた行には, 案内を出さない
+
+    Parameters
+    ----------
+    row: str
+        モデルの行
+
+    Returns
+    ----------
+    None
+    """
+    reading = read_compose(row, "誤差: mean(G(array)^2)", "",
+                           data={**FIELDS, "周期の場": [1, 64]})
+    assert not any("格子の端が反対の端に" in fault.sentence
+                   for fault in reading.faults)
+    assert all("periodic" not in item for item in reading.networks.values())
+
+
 @pytest.mark.parametrize(("shape", "kind"), [
     ((64,), "波形"), ((16, 16), "画像")
 ])
