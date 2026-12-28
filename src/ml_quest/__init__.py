@@ -6,7 +6,7 @@ from ml_quest.bridge import (
     is_segments_target, is_text_target, recipe_from, resolve_choice
 )
 from ml_quest.check import check, is_column_part, is_items_part, is_ready
-from ml_quest.compose_role import is_composed
+from ml_quest.compose_role import is_composed, written_columns
 from ml_quest.conclusion import (
     USABLE_NAMES, Choice, Usable, environment_limits, judge_choice,
     judge_usable
@@ -154,5 +154,5 @@ __all__ = [
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
     "difference", "environment_limits", "evaluation_version",
     "judge_choice", "judge_usable", "measured", "summarize", "theme_of",
-    "with_theme", "without_theme"
+    "with_theme", "without_theme", "written_columns"
 ]
