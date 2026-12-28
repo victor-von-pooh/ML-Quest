@@ -10,6 +10,7 @@ from typing import Any, Optional
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_ranges import flat_numbers
 from ml_quest.compose_shapes import Shapes
+from ml_quest.compose_steps import stepped_terms
 
 # 試しながら探す求める値の種類と, 画面での呼び名
 SEARCHED: dict[str, str] = {
@@ -27,6 +28,16 @@ SMOOTH_WAYS = {
     "integer": "途中の値でもよければ、「n: 求める 5, 0..10」と書くと、モデルと一"
                "緒に学習できます。"
 }
+
+# とびとびに変わる式で, モデルを学習しようとしたときの, 代わりの書き方
+MODEL_WAYS = (
+    "モデルを使う課題は、少しずつ動かして学習するので、このままでは学習できませ"
+    "ん。個数は sum(sigmoid(10 * x))、どれを選ぶかは softmax(x) のように、滑らか"
+    "に変わる式にしてください。pick で引いた番号で決まる点数を大きくするなら、引"
+    "いた番号の log 確率を点数に掛けて、「-mean(点数 * sum(log_softmax(x) * one_"
+    "hot(番号, 3), dim=1))」のように書きます。値を見るだけなら、「結果の確認に使"
+    "う値」に移してください。"
+)
 
 # 求める値の数の上限 (ML-Found と同じ)
 MOST_SEARCHED = 100_000
@@ -69,11 +80,38 @@ def is_searched(reading: Reading) -> bool:
     Returns
     ----------
     searched: bool
-        順番, 選択, するかしないか, 整数のどれかを求めるなら True
+        順番, 選択, するかしないか, 整数のどれかを求めるか, 小さくする式の値が
+        とびとびに変わるなら True
     """
-    searched = any(map(searched_kind, reading.unknowns.values()))
+    searched = bool(reading.stepped) or any(
+        map(searched_kind, reading.unknowns.values())
+    )
 
     return searched
+
+
+def stepped_message(term: str, learned: str) -> str:
+    """
+    値がとびとびにしか変わらない式を伝える文を返す関数
+
+    Parameters
+    ----------
+    term: str
+        小さくするものか, 守る条件の名前
+    learned: str
+        求める値か, 学習するモデルの名前
+
+    Returns
+    ----------
+    message: str
+        画面の文
+    """
+    message = (
+        f"「{learned}」を少しだけ動かしても、「{term}」の値は変わりません。個数"
+        "や順位、大小の比べのように、値がとびとびに変わるためです。"
+    )
+
+    return message
 
 
 def check_searched(reading: Reading) -> None:
@@ -89,8 +127,87 @@ def check_searched(reading: Reading) -> None:
     ----------
     None
     """
-    if not is_searched(reading):
+    kind = next(filter(None, map(searched_kind, reading.unknowns.values())),
+                "")
+    if kind:
+        add_faults(reading, unsearchable(reading, (
+            f"{SEARCHED[kind]}と一緒に求める値には、範囲が必要です。範囲の中を試"
+            "しながら探すためです。"
+        )))
+
+
+def check_stepped(reading: Reading) -> None:
+    """
+    値がとびとびに変わる式を見つけ, 試しながら探す課題にする関数
+
+    求める値だけの課題は, 試しながら探せるように, 範囲があるかを確かめる. モデル
+    は勾配でしか学習できないので, 滑らかに変わる書き方を伝える
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの. stepped と, 直す所を faults に足す)
+
+    Returns
+    ----------
+    None
+    """
+    if reading.law is not None or is_searched(reading):
         return
+    stepped = stepped_terms(reading)
+    messages = {name: stepped_message(name, key)
+                for name, key in stepped.items()}
+    if reading.models:
+        add_faults(reading, [("terms", name, message + MODEL_WAYS)
+                             for name, message in messages.items()])
+    elif stepped:
+        reading.stepped = stepped
+        cause = next(iter(messages.values()))
+        add_faults(reading, unsearchable(reading, (
+            f"{cause}範囲の中を試しながら探すので、範囲を書いてください。"
+        ), cause))
+
+
+def add_faults(reading: Reading, found: list[tuple[str, str, str]]) -> None:
+    """
+    見つけた直す所を, 書いた行と一緒に足す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (faults に足す)
+    found: list[tuple[str, str, str]]
+        欄, 付けた名前, 文
+
+    Returns
+    ----------
+    None
+    """
+    for place, name, message in found:
+        number, shown = reading.lines[(place, name)]
+        reading.faults.append(Fault(place, number, shown, message))
+
+
+def unsearchable(
+    reading: Reading, together: str, cause: str = ""
+) -> list[tuple[str, str, str]]:
+    """
+    試しながら探す課題で, 一緒に使えないものを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    together: str
+        範囲の無い求める値に伝える文
+    cause: str = ""
+        始めの値を書いた求める値に, 先に伝える理由
+
+    Returns
+    ----------
+    found: list[tuple[str, str, str]]
+        欄, 付けた名前, 文
+    """
     found: list[tuple[str, str, str]] = []
     kinds = {name: searched_kind(item)
              for name, item in reading.unknowns.items()}
@@ -104,22 +221,21 @@ def check_searched(reading: Reading) -> None:
                 + SMOOTH_WAYS.get(kind, "")
             )))
         elif not kind and not {"low", "high"} <= set(item):
-            partner = next(filter(None, kinds.values()))
             found.append(("names", name, (
-                f"{SEARCHED[partner]}と一緒に求める値には、範囲が必要です。範囲"
-                "の中を試しながら探すためです。例: 「q: 求める 5, 0..100」。"
+                f"{together}例: 「q: 求める 5, 0..100」。"
             )))
         elif not kind and "start" in item:
             found.append(("names", name, (
-                "範囲の全体から探すので、始めの値は使いません。「始め」を消して"
-                "ください。"
+                f"{cause}範囲の全体から探すので、始めの値は使いません。「始め」"
+                "を消してください。"
             )))
     total = sum(
         math.prod(item.get("shape") or [1]) * item.get("order", 1)
         for item in reading.unknowns.values()
     )
     if total > MOST_SEARCHED:
-        found.append(("names", next(filter(kinds.get, kinds)), (
+        largest = next(filter(kinds.get, kinds), next(iter(kinds)))
+        found.append(("names", largest, (
             f"求める値が {total:,} 個あります。試しながら探せるのは、合わせて "
             f"{MOST_SEARCHED:,} 個までです。"
         )))
@@ -134,9 +250,8 @@ def check_searched(reading: Reading) -> None:
             "試した中で最も良い組をいつも残すので、「最良の時点を選ぶ」は使いま"
             "せん。消してください。"
         )))
-    for place, name, message in found:
-        number, shown = reading.lines[(place, name)]
-        reading.faults.append(Fault(place, number, shown, message))
+
+    return found
 
 
 def note_named_rows(reading: Reading) -> None:
