@@ -17,6 +17,11 @@ from ml_quest.compose_starts import starts_count
 from ml_quest.compose_uses import check_uses
 from ml_quest.formula_syntax import parse_formula, relation_of
 
+# 求める値の学習率. 小さい学習率では途中で止まりやすい (円を詰める課題で, 0.005
+# では 3 回のうち 2 回が止まり, 0.02 では 3 回とも最良に届いた). モデルに合う
+# 0.001 では, 範囲の端まで動く前に学習が終わる
+FOUND_RATE = 0.02
+
 
 def read_compose(
     names: Optional[str], terms: Optional[str],
@@ -219,6 +224,28 @@ def term_config(item: Mapping[str, Any]) -> dict:
     return term
 
 
+def has_own_rate(reading: Reading) -> bool:
+    """
+    求める値の学習率を, モデルの学習率と分けて書く課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    own: bool
+        モデルと求める値の両方を, 少しずつ動かして学習するか. 求める値だけの課
+        題では, optimizer の学習率が求める値の学習率になる
+    """
+    own = bool(reading.unknowns and reading.models) and not (
+        reading.law or is_searched(reading)
+    )
+
+    return own
+
+
 def compose_config(reading: Reading, restart: bool = False) -> dict:
     """
     読んだ行を, ML-Found の config の compose の形にする関数
@@ -235,7 +262,8 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
     ----------
     config: dict
         places, constants, unknowns, sequences, models, values, loops,
-        terms, measures, uses, best, search, starts のうち, 使うもの
+        terms, measures, uses, best, search, starts, unknown_lr のうち, 使う
+        もの
     """
     count = starts_count(reading)
     config: dict[str, Any] = {
@@ -266,7 +294,8 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
                         for key, value in item.items()}
                  for name, item in reading.uses.items()},
         "best": reading.best, "search": bool(reading.stepped),
-        "starts": count if restart or count > 1 else None
+        "starts": count if restart or count > 1 else None,
+        "unknown_lr": FOUND_RATE if has_own_rate(reading) else None
     }
     config = {name: part for name, part in config.items() if part}
 

@@ -12,7 +12,9 @@ from typing import Any, Callable, Optional
 
 import yaml
 
-from ml_quest.compose import balanced_names, compose_config, is_held
+from ml_quest.compose import (
+    FOUND_RATE, balanced_names, compose_config, has_own_rate, is_held
+)
 from ml_quest.compose_check import used_names
 from ml_quest.compose_follow import follow_path
 from ml_quest.compose_language import asked_name
@@ -77,10 +79,7 @@ PERIODIC_KINDS = {2: "wave", 3: "image"}
 # から)
 COMPOSE_DATASET = "outputs/dataset"
 
-# 学習率と 1 回の学習のエポック数. 求める値だけの課題は, 小さい学習率では途中
-# で止まりやすい (円を詰める課題で, 0.005 では 3 回のうち 2 回が止まり, 0.02
-# では 3 回とも最良に届いた)
-SEARCH_RATE = 0.02
+# モデルの学習率 (求める値の学習率は compose.py)
 MODEL_RATE = 0.001
 
 # 更新の回数の目安 (求める値だけの課題と, モデルのある課題) と, データが無い
@@ -1101,6 +1100,15 @@ PLAIN_WEIGHING = (
     "式は 1)\n"
 )
 
+# モデルと求める値を一緒に学習する課題の config に足す説明
+OWN_RATE = (
+    "# unknown_lr は, 求める値だけの学習率. モデルは optimizer の学習率で動く\n"
+)
+EACH_RATE = (
+    "# 1 件ごとに求める値は, 件を小分けに渡すとき, 分けた数に合わせた学習率に自"
+    "動で上がる\n"
+)
+
 # 学習率の決め方 (試しながら探す課題では使わない)
 OPTIMIZER = Template('''optimizer:
   name: Adam
@@ -1961,7 +1969,7 @@ def compose_text(
         ),
         optimizer="" if searched else OPTIMIZER.substitute(
             lr=language_rate(reading) if ready or tuned
-            else MODEL_RATE if rows else SEARCH_RATE
+            else MODEL_RATE if rows else FOUND_RATE
         ),
         epochs=epochs,
         length="進み具合を記録する回数. 変えても, 試す式の数は変わらない" if law
@@ -1969,7 +1977,9 @@ def compose_text(
         if batched
         else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
         else "学習の長さ (更新の回数は epochs × compose.steps)",
-        weighing=weighing_text(reading, names),
+        weighing=weighing_text(reading, names) + (
+            rate_text(reading) if has_own_rate(reading) else ""
+        ),
         compose=compose_yaml("compose", compose_config(
             reading, can_restart(reading, names)
         )),
@@ -2625,6 +2635,26 @@ def weighing_text(reading: Reading, names: list[str]) -> str:
     return text
 
 
+def rate_text(reading: Reading) -> str:
+    """
+    config に書く, 求める値だけの学習率の説明を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        モデルと求める値を一緒に学習する, 読んだ行
+
+    Returns
+    ----------
+    text: str
+        コメントの行
+    """
+    each = any(item.get("each") for item in reading.unknowns.values())
+    text = OWN_RATE + (EACH_RATE if each else "")
+
+    return text
+
+
 def balanced_lines(reading: Reading) -> list[str]:
     """
     README の, 条件どうしの重みを自動で決められる課題の, 重みの行を作る関数
@@ -2756,7 +2786,10 @@ def change_lines(
         lines += [
             "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
             "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
-            "んど動かないなら大きくする"
+            "んど動かないなら大きくする" + (
+                ". 求める値の学習率は別に, `compose` の `unknown_lr` で決める"
+                if has_own_rate(reading) else ""
+            )
         ]
     if reading.places:
         lines.append("- 範囲から引く点の数: `compose.points`. 細かい変化を捉え"
