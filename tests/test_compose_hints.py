@@ -123,6 +123,12 @@ def test_unclear_formula_has_no_example(formula: str) -> None:
     ("p * np.ceil(p) = 1", "p * ceil(p) = 1"),
     ("cumprod(p, 0) = 1", "cumprod(p, dim=0) = 1"),
     ("A = ones((3, 3))", "A = ones(3, 3)"),
+    # いくつもの軸をまとめる書き方. 残りの軸の番号が変わらない順にまとめる
+    ("sum(A, dim=(0, 1)) = 1", "sum(sum(A, dim=1), dim=0) = 1"),
+    ("mean(A^2, dim=[-1, -2]) = 1", "mean(mean(A^2, dim=-2), dim=-1) = 1"),
+    ("norm(A, axis=(0, 1), keepdims=True) = 1",
+     "norm(norm(A, dim=1, keepdim=True), dim=0, keepdim=True) = 1"),
+    ("A.max((0, 1)) = 1", "max(max(A, dim=1), dim=0) = 1"),
 ])
 def test_example_keeps_meaning(formula: str, fixed: str) -> None:
     """
@@ -166,6 +172,23 @@ def test_ways_are_only_for_missing_functions() -> None:
     assert set(FUNCTION_WAYS) & {*FUNCTIONS, *OTHER_NAMES} == set()
     for way in set(FUNCTION_WAYS.values()) - {""}:
         parse_formula(way)
+
+
+@pytest.mark.parametrize("formula", [
+    # 1 つずつまとめると値が変わる関数
+    "std(A, dim=(0, 1)) = 1", "var(A, dim=(0, 1)) = 1",
+    # 前からと後ろからの番号が混ざると, 同じ軸かを決められない
+    "sum(A, dim=(0, -1)) = 1", "sum(A, dim=(1, 1)) = 1"
+])
+def test_many_axes_without_example(formula: str) -> None:
+    """
+    値が変わらない直し方を決められない式には, 例を出さず, 軸を 1 つにする書き
+    方を伝える
+    """
+    sentence = first_fault(NAMES, used_everywhere(formula))
+    assert "dim= に書ける軸は 1 つです。" in sentence
+    assert "reshape で 1 つの軸にして" in sentence
+    assert "「a: " not in sentence.partition("」: ")[2]
 
 
 @pytest.mark.parametrize(("name", "x", "value"), [
