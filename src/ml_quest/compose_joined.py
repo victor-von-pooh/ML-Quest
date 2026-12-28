@@ -30,7 +30,8 @@ def joins_rows(
     reading: Reading
         読んだ行 (直す所があってもよい. そのときは無いとみなす)
     data: Mapping[str, Optional[list]]
-        データの名前から, 1 件の形 (決まっていなければ None)
+        データの名前と, 前後の行の値に付けた名前から, 1 件の形 (決まっていなけ
+        れば None)
 
     Returns
     ----------
@@ -44,8 +45,10 @@ def joins_rows(
     ):
         return False
 
-    # 表なら, どの列も 1 件に 1 つの値
-    ordered = all(shape == [1] for shape in data.values())
+    # 表なら, どの列も 1 件に 1 つの値. 前後の何行かを 1 件に並べた値は, 表の列か
+    # ら作るものなので見ない
+    ordered = all(shape == [1] for name, shape in data.items()
+                  if name not in reading.rows)
     fitted = [item["formula"] for item in reading.terms.values()]
     shown = [*(item["formula"] for item in reading.measures.values()),
              *use_texts(reading)]
@@ -115,8 +118,10 @@ def is_joined(
                 has_rows(shapes, part, 0) for part in node.args[:2]
             )
         elif name in IN_ORDER:
+            # between は, いつも始めの軸 (行) の間に点を足す
+            last = 0 if name == "between" else -1
             joined = ordered and has_rows(
-                shapes, node.args[0], -1 if axis is None else int(axis)
+                shapes, node.args[0], last if axis is None else int(axis)
             )
         elif name == "reshape":
             joined = ordered and stacks_rows(shapes, node)

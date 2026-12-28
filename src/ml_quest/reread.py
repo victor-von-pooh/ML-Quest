@@ -16,6 +16,9 @@ from ml_quest.data import (
     answered_loader, import_eda, needs_arrays, photos_changed, put_reading,
     read_values
 )
+from ml_quest.folder_pairs import (
+    FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
+)
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     action_columns, active_value, applies, chosen_steps, data_location,
@@ -64,6 +67,7 @@ OPTION_VALUES = {
     "target_axis": AXIS_NAMES,
     "episode_end": {"repeat": "最後の行動を繰り返す", "drop": "その行を除く"},
     "cameras": {"none": "使わない"},
+    FOLDERS_OPTION: {"class": "クラス", PAIR_WAY: "組"},
 }
 
 
@@ -117,6 +121,11 @@ def stale_reading(problem: dict) -> list[str]:
     # 撮影の写真を 1 枚ずつ読むか
     if photos_changed(problem):
         keys.append(ROLE)
+
+    # フォルダに分けた画像か音声を, 組として読むか
+    pairs = pairs_changed(problem)
+    if pairs and pairs not in keys:
+        keys.append(pairs)
 
     return keys
 
@@ -218,8 +227,8 @@ def usable_options(problem: dict, location: Path) -> dict:
     Returns
     ----------
     options: dict
-        今の設定 (まとめる歩数を除く. 答えから足す). 読み込みの種類が
-        替わるなら, 新しい種類にもある設定だけ
+        今の設定 (まとめる歩数と, 答えで決めたフォルダの分け方を除く. 答えか
+        ら足す). 読み込みの種類が替わるなら, 新しい種類にもある設定だけ
     """
     # 種類が替わるのは numpy のファイルと撮影のフォルダだけなので, ほかは候補を
     # 調べない
@@ -227,6 +236,8 @@ def usable_options(problem: dict, location: Path) -> dict:
     options = copy.deepcopy(options) if isinstance(options, dict) else {}
     if demonstrations_of(problem):
         options.pop(STEPS_OPTION, None)
+    if pairs_record(problem) is not None:
+        options.pop(FOLDERS_OPTION, None)
     current = get_value(problem, "data.loader")
     if not options or CONTENT_LOADERS.get(current) != "array" and (
         current not in (*NUMPY_LOADERS, *CAPTURE_LOADERS)

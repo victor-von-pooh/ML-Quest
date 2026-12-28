@@ -123,6 +123,11 @@ TASKS = {
 }
 
 
+# 候補の行が出ない, モデルの無い課題の, 学習の後に使う値
+SEEN = {"balance": ["角度: a", f"残ったずれ: {LEFT}", "流れる量: 流れ"],
+        "limits": ["時間: u", "余り: 長さ - abs(u[終点] - u[始点])"]}
+
+
 def write_network(root: Path, name: str) -> Path:
     """
     1 枚の網の, 頂点と辺の表を書く関数
@@ -426,11 +431,32 @@ def test_misused_answers_are_asked(
     assert words in told
 
 
+@pytest.mark.parametrize(("line", "side"), [
+    ("角度: a", "node"), (f"残ったずれ: {LEFT}", "node"), ("流れる量: 流れ", "edge"),
+    ("全体: sum(a^2)", None)
+])
+def test_rows_of_one_network_are_named(
+    line: str, side: Optional[str], tmp_path: Path
+) -> None:
+    """
+    数を書いて求める値と, それを使う式の値も, どの頂点や辺の値かが表で分かる.
+    全体で 1 つの値には, 名前を並べない
+    """
+    problem = answer(network_problem(tmp_path, "balance"),
+                     f"{PART}.compose.uses", line)
+    config = written_config(problem, tmp_path / "project")
+    use = next(iter(config["compose"]["uses"].values()))
+    assert use.get("rows") == side
+    script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
+    assert ("row_names=read_names(cfg))" in script) == (side is not None)
+
+
 @pytest.mark.parametrize("name", TASKS)
 def test_train_one_network(name: str, tmp_path: Path) -> None:
     """
     1 枚の網の表を入れて式に答えると, 書き出した学習のコードが書き換えずに終わ
-    り, 学習に使っていない答えとの差か, 条件を破った量が小さくなる
+    り, 学習に使っていない答えとの差か, 条件を破った量が小さくなる. 使う値の表
+    には全ての頂点か辺が, 入れた表の順に, 名前と一緒に並ぶ
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -439,14 +465,14 @@ def test_train_one_network(name: str, tmp_path: Path) -> None:
 
     most, changes = TASKS[name][4:]
     problem = network_problem(tmp_path, name, tmp_path / "copies")
-    lines = [row["write"] for row in own_samples(problem)]
-    problem = answer(problem, f"{PART}.compose.uses", "\n".join(lines) or None)
+    lines = [row["write"] for row in own_samples(problem)] or SEEN[name]
+    problem = answer(problem, f"{PART}.compose.uses", "\n".join(lines))
     assert compose_faults(problem) == []
     guesses = {
         "nodes": "所要時間 の予想 (所要時間, 所要時間_known と並べる): t[-1]",
         "column": "所要時間 の予想 (所要時間 と並べる): t[-1]"
     }
-    assert lines == [] or lines[0] == guesses.get(name, lines[0])
+    assert lines[0] == guesses.get(name, lines[0])
     project = tmp_path / "project"
     make_project(problem, project)
     place = record_project(problem, project)["project"]["dataset"]
@@ -467,3 +493,11 @@ def test_train_one_network(name: str, tmp_path: Path) -> None:
     if name in guesses:
         table = pd.read_csv(run / "samples/use_1/final.csv")
         assert len(table) == SPOTS and "所要時間 の予想" in table
+    for index in range(1, len(lines) + 1):
+        table = pd.read_csv(run / f"samples/use_{index}/final.csv")
+        side, titles = ("nodes", ["頂点の名前"]) if "頂点の名前" in table else (
+            "edges", ["始点の名前", "終点の名前"]
+        )
+        wanted = pd.read_csv(tmp_path / f"network/{side}.csv")
+        wanted = wanted[wanted.columns[:len(titles)]]
+        assert table[titles].values.tolist() == wanted.values.tolist()

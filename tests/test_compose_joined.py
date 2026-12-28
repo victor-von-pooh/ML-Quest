@@ -42,6 +42,8 @@ PLAIN = "合わせる: mse(f(x), y)"
     ("", "合わせる: mse(cumsum(f(x), dim=0), y)", {}, True),
     ("s: 50 回, 始め 0, 次 s + 0.1 * (f(s) - y[step, 0])", "合わせる: s[-1]^2",
      {}, True),
+    # 行と行の間に足した点
+    ("", "合わせる: mean(max(0, 0.3 - abs(between(f(x), 10) - 1))^2)", {}, True),
     # 確認に使う値と, 学習の後に使う値
     ("", PLAIN, {"measures": "粗さ: mean(abs(f(x)[1:] - f(x)[:-1]))"}, True),
     ("", PLAIN, {"uses": "変化: f(x)[1:] - f(x)[:-1]"}, True),
@@ -56,6 +58,7 @@ PLAIN = "合わせる: mse(f(x), y)"
      False),
     # 範囲から取る点の順は, データの行の順ではない
     ("t: 0..1", f"{PLAIN}\nなめらか: mean((f(t)[1:] - f(t)[:-1])^2)", {}, False),
+    ("t: 0..1", f"{PLAIN}\n離す: mean(between(f(t), 10)^2)", {}, False),
 ])
 def test_joined_rows_are_found(
     names: str, term: str, shown: dict, joined: bool

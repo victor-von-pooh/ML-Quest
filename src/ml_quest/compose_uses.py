@@ -16,6 +16,7 @@ from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
+from ml_quest.compose_row_names import rows_side
 from ml_quest.compose_shapes import (
     OUTSIDE, Shapes, formula_texts, is_rows, opened, passed_trees
 )
@@ -106,6 +107,10 @@ def check_uses(
                 if message:
                     found.append(Fault("uses", number, shown, message))
                     break
+        side = rows_side(current, parse_formula(item["formula"],
+                                                reading.models, mixed=True))
+        if side is not None:
+            item["rows"] = side
         formed = form_of(item) is not None
         message = side_message(reading, item, measured) if formed else (
             slice_note(reading, data, item) or array_note(

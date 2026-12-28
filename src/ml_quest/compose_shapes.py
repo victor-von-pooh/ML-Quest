@@ -479,6 +479,8 @@ class Shapes:
             sizes = contracted_sizes(
                 given[0].value, [self.tree(item) for item in given[1:]]
             )
+        elif name == "between":
+            sizes = divided_rows(self.tree(given[0]), self.count(given[1]))
         elif name in SOLVERS:
             sizes = solved_sizes(*(self.tree(item) for item in given[:2]))
         elif name == "stft":
@@ -1362,6 +1364,30 @@ def next_gaps(sizes: Sizes) -> Sizes:
     ]
 
     return shorter
+
+
+def divided_rows(sizes: Sizes, count: Size) -> Sizes:
+    """
+    隣り合う行の間を等分した点も並べた大きさを返す関数
+
+    Parameters
+    ----------
+    sizes: Sizes
+        元の値の大きさ
+    count: Size
+        隣り合う行の間を, いくつに分けるか
+
+    Returns
+    ----------
+    wider: Sizes
+        1 つ目の軸だけを増やした大きさ
+    """
+    wider = None if not sizes else [
+        (sizes[0] - 1) * count + 1 if isinstance(sizes[0], int)
+        and isinstance(count, int) else None, *sizes[1:]
+    ]
+
+    return wider
 
 
 def shifted(sizes: Sizes, *others: Sizes) -> Sizes:

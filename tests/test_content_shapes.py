@@ -895,7 +895,7 @@ def test_paired_arrays_have_names(
     assert apply_recipe(problem, recipe)["conflicts"] == []
     found, = apply_recipe(problem, {**recipe, "materials": []})["conflicts"]
     assert found["level"] == "error"
-    assert "表の列「poses」を、「poses」という名前の材料" in found["message"]
+    assert "「書き出す材料」で、「poses」を選んでください" in found["message"]
 
 
 def test_renamed_arrays_are_told(

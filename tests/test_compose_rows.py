@@ -18,7 +18,9 @@ from ml_quest import (
 )
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_lines import Reading
-from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.compose_role import (
+    compose_faults, compose_notes, read_composed, takes_all_rows
+)
 from ml_quest.compose_rows import offset_columns, row_steps
 from test_compose_training import TRAINING, export_dataset
 
@@ -327,6 +329,35 @@ def test_known_names_show_rows(
              for row in items[f"{PART}.compose.terms"]["known"]}
     assert known["次の位置"] == "次の位置, 次の速さ: 位置, 速さ の次の行, 回 ごと"
     assert known["位置"] == "データの列"
+
+
+@pytest.mark.parametrize(("change", "whole"), [
+    ("diff(次の位置, dim=0)", True), ("次の位置[1:] - 次の位置[:-1]", True),
+    ("先の力[1:] - 先の力[:-1]", True), ("位置[1:] - 位置[:-1]", True),
+    # 1 件の中に並べた 10 行分の値の差は, 渡す行が混ざっても変わらない
+    ("先の力[:, 1:] - 先の力[:, :-1]", False), ("diff(先の力, dim=1)", False),
+    ("次の位置 - 位置", False),
+])
+def test_order_of_row_values_is_found(
+    change: str, whole: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    前後の行の値でも, 行の順に頼る式があれば, 行を混ぜずに全ての行を渡す. 何行か
+    を 1 件に並べた値があっても, 同じように見つける
+    """
+    problem = moving(tmp_path, monkeypatch, ", 回 ごと")
+    for part, text in {
+        "names": "次の位置: 位置 の次の行, 回 ごと\n先の力: 力 の 0..9 行先, 回 ごと"
+                 "\n今 = cat(位置, 速さ, dim=1)\nP: モデル 2 -> 10",
+        "terms": "まね: mse(P(今), 先の力) + mse(P(今)[:, :1], 次の位置)\n"
+                 f"控えめ: mean(P(今)^2) * mean(({change})^2)",
+        "measures": "", "uses": ""
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    assert compose_faults(problem) == []
+    assert takes_all_rows(problem, read_composed(problem)) == whole
+    method = recipe_from(problem)["recipe"]["split"]["method"]
+    assert method == ("none" if whole else "group")
 
 
 def train(problem: dict, root: Path, *changes: str) -> tuple[str, dict]:
