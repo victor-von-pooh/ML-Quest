@@ -15,9 +15,10 @@ from ml_quest.compose_shapes import (
     Shapes, Sizes, followed, is_listed, is_rows, mixes_channels, spread
 )
 from ml_quest.compose_sides import (
-    given_message, grouped_sides_message, number_message, sides_message
+    count_message, given_message, grouped_sides_message, number_message,
+    side_of, sides_message
 )
-from ml_quest.compose_names import size_text
+from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import (
     FUNCTIONS, List, formula_names, parse_formula
@@ -409,6 +410,15 @@ def spread_message(
     if message or None in given:
         return message
     longest = max(len(sizes) for sizes in given)
+
+    # 1 枚だけのグラフの, 頂点か辺の数と, 数を決めた値
+    for (left, first), (right, second) in itertools.permutations(
+        zip(nodes, given), 2
+    ):
+        side = side_of(second[0]) if len(first) == len(second) > 0 else None
+        message = side and count_message(shapes, left, first[0], side)
+        if message:
+            return message
     for index in range(1, longest + 1):
         axes = {sizes[-index] for sizes in given if len(sizes) >= index}
         known = {axis for axis in axes if isinstance(axis, int)}
@@ -438,7 +448,7 @@ def spread_message(
                 columns_hint(shapes, pair)
                 if first[0] == second[0] and is_rows(first[0]) else
                 one_column_hint(shapes, pair) or row_pair_hint(shapes, pair) or
-                front_axes_hint(pair)
+                network_pair_hint(shapes, pair) or front_axes_hint(pair)
             )
             message = (
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
@@ -830,6 +840,42 @@ def row_pair_hint(
     ) + (
         f"どの件でも {wide[0]} の全てと計算するなら、{wide[0]} の形を "
         f"1 x {count[0]} と書きます。" if wide else ""
+    )
+
+    return hint
+
+
+def network_pair_hint(
+    shapes: Shapes, pair: list[tuple[ast.expr, list]]
+) -> str:
+    """
+    1 枚だけのグラフの頂点か辺の値と, 求める値の並びの, そろえ方を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    pair: list[tuple[ast.expr, list]]
+        2 つの値と, その大きさ
+
+    Returns
+    ----------
+    hint: str
+        求める値の書き方の文 (1 枚だけのグラフの値と, 求める値の並びの組でなけ
+        れば空)
+    """
+    (few, count), (_, sizes) = sorted(pair, key=lambda item: len(item[1]))
+    side, unknowns = side_of(sizes[0]), shapes.reading.unknowns
+    name = next((name for name in formula_names(few)
+                 if name in unknowns and unknowns[name].get("shape") == count
+                 and "order" not in unknowns[name]), None)
+    if name is None or side is None or len(count) != 1 or (
+        not is_one_network(shapes.reading.graph)
+    ):
+        return ""
+    hint = (
+        f"{PER_NAMES[side]}ごとに 1 つずつ計算するなら、「{name}: 求める "
+        f"{count[0]} x 1」と書きます。"
     )
 
     return hint

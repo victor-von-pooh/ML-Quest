@@ -7,6 +7,7 @@ from typing import Any, Container, Mapping, Optional
 
 from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import CONSTANTS, FUNCTIONS
+from ml_quest.given_split import SPLIT_TITLES, quoted_values
 
 # 列の名前には使えない, 式で意味の決まっている名前
 FIXED_NAMES = (*FUNCTIONS, *CONSTANTS, STEP, PROGRESS)
@@ -28,8 +29,8 @@ LINK_NAMES = ("node", OWNER, SOURCE_END, TARGET_END, NODE_COUNT, EDGE_COUNT)
 # グラフのデータの値が, 何ごとに 1 つかの呼び名
 PER_NAMES = {"node": "頂点", "edge": "辺", "graph": "グラフ"}
 
-# 問いの説明に並べる名前の数の上限
-SHOWN_NAMES = 20
+# 問いの説明に並べる名前の数の上限と, 分けた数を書く列の数の上限
+SHOWN_NAMES, SHOWN_MARKS = 20, 3
 
 
 def plain_name(text: str) -> str:
@@ -256,18 +257,32 @@ def graph_text(shapes: Mapping[str, Mapping]) -> str:
     text: str
         問いの説明に足す文
     """
-    owner = shapes[OWNER]
+    owner, single = shapes[OWNER], is_one_network(shapes)
     groups = f"列「{owner['column']}」の値ごとに分けた " if (
         owner.get("column")
     ) else ""
-    text = f"入れたデータは、{groups}{owner['count']:,} 枚のグラフです。"
+    count = shapes[NODE_COUNT].get("count")
+    text = f"入れたデータは、{groups}{owner['count']:,} 枚のグラフです。" + (
+        f"頂点は {count:,} 個、辺は {shapes[EDGE_COUNT]['count']:,} 個です。"
+        if count else ""
+    ) + (
+        "分けずに、毎回全ての頂点と辺を使います。" if single else ""
+    ) + (
+        f"頂点ごとに求める値は「u: 求める {count} x 1」と書きます。"
+        if count else ""
+    ) + (
+        "" if groups or not single else
+        "1 つの表に何枚ものグラフが入っているなら、どのグラフの行かを書いた列の名"
+        "前を、頂点の表と辺の表の両方で graph_id に替えて、データを入れ直してく"
+        "ださい。"
+    )
 
     # 頂点, 辺, グラフごとの値 (番号とつながりは, 使い方と一緒に後で並べる)
     renamed = renamed_data(shapes)
     for per, word in PER_NAMES.items():
         names = [name for name, trait in shapes.items()
                  if trait["per"] == per and name not in LINK_NAMES
-                 and "points_to" not in trait]
+                 and "points_to" not in trait and "part" not in trait]
         shown = [
             name + number_text(name, shapes[name], renamed.get(name))
             for name in names[:SHOWN_NAMES]
@@ -297,6 +312,124 @@ def graph_text(shapes: Mapping[str, Mapping]) -> str:
             f"{reached} + {returned}」のように、両端を入れ替えた式も足します。グ"
             f"ラフごとの合計は「sum_at({held}, {OWNER}, {NODE_COUNT})」です。"
         )
+    text += parts_text(shapes)
+
+    return text
+
+
+def is_one_network(traits: Mapping[str, Mapping]) -> bool:
+    """
+    入れたデータが, 分けられない 1 枚だけのグラフかを返す関数
+
+    Parameters
+    ----------
+    traits: Mapping[str, Mapping]
+        グラフのデータの名前から, data.shapes の記録
+
+    Returns
+    ----------
+    single: bool
+        グラフの枚数が 1 枚か (グラフのデータでなければ False)
+    """
+    single = traits.get(OWNER, {}).get("count") == 1
+
+    return single
+
+
+def mark_groups(traits: Mapping[str, Mapping]) -> dict[str, dict[str, str]]:
+    """
+    印を, 分けた答えか分け方の列ごとにまとめる関数
+
+    Parameters
+    ----------
+    traits: Mapping[str, Mapping]
+        グラフのデータの名前から, data.shapes の記録
+
+    Returns
+    ----------
+    groups: dict[str, dict[str, str]]
+        答えか分け方の列の名前から, 分割の名前 (train, valid, test) ごとの印の
+        名前 (印の無いデータでは空)
+    """
+    groups: dict[str, dict[str, str]] = {}
+    for name, trait in traits.items():
+        if "part" in trait:
+            groups.setdefault(trait["part_of"], {})[trait["part"]] = name
+
+    return groups
+
+
+def parts_text(shapes: Mapping[str, Mapping]) -> str:
+    """
+    1 枚のグラフの, 学習用と検証用の印の使い方の文を作る関数
+
+    Parameters
+    ----------
+    shapes: Mapping[str, Mapping]
+        データを入れたときに残した記録 (data.shapes)
+
+    Returns
+    ----------
+    text: str
+        問いの説明に足す文 (印も, 読めない分け方の列も無ければ空)
+    """
+    text = "".join(
+        f"列「{trait['column']}」に分け方が書いてありますが、"
+        f"{quoted_values(trait['unread'])}を学習用、検証用、テスト用のどれにする"
+        "か決められないので、この列からは印を作りません。その値を train、valid、"
+        "test のどれかに直してから、データを入れ直してください。"
+        for trait in shapes.values() if "unread" in trait
+    )
+    groups, used = mark_groups(shapes), ""
+    for name, marks in list(groups.items())[:SHOWN_MARKS]:
+        per = PER_NAMES[shapes[name]["per"]]
+        counts = "、".join(
+            f"{SPLIT_TITLES[part]} {shapes[mark]['count']:,} 個 ({mark})"
+            for part, mark in marks.items()
+        )
+        written = "words" in shapes[marks["train"]]
+        text += (
+            f"列「{shapes[name]['column']}」に書いてある{per}の分け方は、"
+            f"{counts} です。" if written else
+            f"{name} には値の無い{per}があるので、値のある{per}を、{counts} に分"
+            "けます。"
+        )
+        used = used or marks_text(marks, "答え" if written else name)
+    rest = len(groups) - SHOWN_MARKS
+    text += "" if rest < 1 else (
+        f"ほかの {rest} 列も同じように分け、名前の後ろに _train、_valid、_test を"
+        "付けます。"
+    )
+
+    return text + used
+
+
+def marks_text(marks: Mapping[str, str], answer: str) -> str:
+    """
+    学習用と検証用の印を, 式でどう使うかの文を作る関数
+
+    Parameters
+    ----------
+    marks: Mapping[str, str]
+        分割の名前から, 印の名前
+    answer: str
+        例の式に書く, 答えの名前
+
+    Returns
+    ----------
+    text: str
+        問いの説明に足す文
+    """
+    train, valid = marks["train"], marks.get("valid")
+    text = (
+        "括弧の中は、その分割なら 1、ほかは 0 の印です。小さくする式は「sum"
+        f"({train} * (予測 - {answer})^2) / sum({train})」のように、学習用の答え"
+        "だけを使って書いてください。"
+    ) + ("" if valid is None else (
+        f"確認に使う値に「検証の差 (小さいほど良い): sum({valid} * abs(予測 - "
+        f"{answer})) / sum({valid})」と書くと、この値が最も良い時点の結果を残し"
+        "ます。"
+    ))
 
     return text
 
@@ -352,8 +485,8 @@ def number_text(name: str, trait: Mapping, origin: Optional[str]) -> str:
     Returns
     ----------
     text: str
-        文字の列なら番号の使い方, 値のあるなしの印ならその意味 (書くことが無
-        ければ空)
+        文字の列なら番号の使い方, 値のあるなしと分割の印ならその意味 (書くこ
+        とが無ければ空)
     """
     words = []
     if "kinds" in trait:
@@ -361,6 +494,9 @@ def number_text(name: str, trait: Mapping, origin: Optional[str]) -> str:
                      f"{trait['kinds']}) を渡す")
     if "known_of" in trait:
         words.append(f"{trait['known_of']} の値があれば 1、欠けていれば 0")
+    if "part" in trait:
+        words.append(f"{SPLIT_TITLES[trait['part']]}の {trait['count']:,} 個なら"
+                     " 1、ほかは 0")
     if origin:
         words.append(f"元の名前は「{origin}」")
     text = f" ({'、'.join(words)})" if words else ""

@@ -18,7 +18,7 @@ from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row
 )
 from ml_quest.compose_names import (
-    CONTENT_NAMES, TARGET_NAME, column_names, content_names
+    CONTENT_NAMES, TARGET_NAME, column_names, content_names, is_one_network
 )
 from ml_quest.compose_search import is_searched, skipped_message
 from ml_quest.compose_shapes import OUTSIDE, Shapes, read_data
@@ -573,6 +573,27 @@ def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
     return paired
 
 
+def is_single_graph(problem: dict) -> bool:
+    """
+    1 枚だけのグラフのデータを入れた問題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    single: bool
+        グラフのデータで, 枚数が 1 枚か
+    """
+    single = content_kind_of(problem) == "graph" and is_one_network(
+        data_traits(problem)
+    )
+
+    return single
+
+
 def takes_all_rows(problem: dict, reading: Reading) -> bool:
     """
     データを分割せず, 全ての行をまとめて使う課題かを返す関数
@@ -581,7 +602,8 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
     1 つの答えを決める. 学習用の行だけで求めると, 残りの行を無視した答えが,
     正しい答えのように見えてしまう. 式を形から探す課題では, 1 行ずつの式なら
     分けて, 使っていない行で確かめる. 隣の行を使う式なら, 時刻の順を崩さない
-    ように分けない
+    ように分けない. 1 枚だけのグラフは, 頂点と辺がつながっていて分けられない
+    ので, モデルがあっても毎回全て使う
 
     Parameters
     ----------
@@ -596,10 +618,10 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
         データを使い, 分割しないか
     """
     names = used_data(problem, reading)
-    whole = bool(names) and not (
+    whole = bool(names) and (is_single_graph(problem) or not (
         reading.networks if reading.law is None
         else splits_rows(reading, names)
-    )
+    ))
 
     return whole
 

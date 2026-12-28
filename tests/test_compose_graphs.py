@@ -753,8 +753,8 @@ def test_saved_roles_do_not_break_export(tmp_path: Path) -> None:
 
 def test_single_network_is_told(tmp_path: Path) -> None:
     """
-    1 枚だけのグラフは, まだ書き出せないことを, 書き出す前に伝える. 頂点の名前
-    が町ごとに違うので 1 枚と読まれた表は, 文のとおりに直せば書き出せる
+    頂点の名前が町ごとに違うので 1 枚と読まれた表では, 問いの説明が, 何枚もの
+    グラフとして読ませる直し方を伝える. そのとおりに直せば, 町ごとに分かれる
     """
     source = write_roads(tmp_path, 8)
     for name, columns in (("nodes", ["交差点"]), ("edges", ["始点", "終点"])):
@@ -762,14 +762,16 @@ def test_single_network_is_told(tmp_path: Path) -> None:
         for column in columns:
             table[column] = table["町"] + table[column]
         table.to_csv(source / f"{name}.csv", index=False)
-    told = str(project_error(graph_problem(source, *TASKS["ways"][:3])))
-    assert "グラフが 1 枚だけ" in told and "両方で graph_id に" in told
+    told = names_help(graph_problem(source))
+    assert "1 枚のグラフです。頂点は " in told and "両方で graph_id に" in told
     for name in ("nodes", "edges"):
         table = pd.read_csv(source / f"{name}.csv")
         table.rename(columns={"町": "graph_id"}).to_csv(
             source / f"{name}.csv", index=False
         )
-    assert project_error(graph_problem(source, *TASKS["ways"][:3])) is None
+    problem = graph_problem(source, *TASKS["ways"][:3])
+    assert project_error(problem) is None
+    assert "の値ごとに分けた 8 枚のグラフです。頂点ごとの" in names_help(problem)
 
 
 def write_split(source: Path, splits: list[Optional[str]]) -> None:

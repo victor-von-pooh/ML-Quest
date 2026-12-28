@@ -6,7 +6,8 @@ import itertools
 from typing import Mapping, Optional
 
 from ml_quest.compose_names import (
-    LINK_NAMES, NODE_COUNT, OWNER, PER_NAMES, end_names
+    EDGE_COUNT, LINK_NAMES, NODE_COUNT, OWNER, PER_NAMES, end_names,
+    is_one_network, size_text
 )
 from ml_quest.compose_shapes import PER_ROWS, Shapes, Size, Sizes, spread
 
@@ -264,7 +265,8 @@ def is_fixed(shapes: Shapes, size: Size) -> bool:
     """
     軸の大きさが, 渡すグラフの枚数に依らない数かを返す関数
 
-    モデルの無い課題では, 全てのグラフを一度に渡すので, 番号は数え直されない
+    モデルの無い課題と, 1 枚だけのグラフでは, 全ての頂点と辺を一度に渡すので,
+    番号は数え直されない
 
     Parameters
     ----------
@@ -278,9 +280,53 @@ def is_fixed(shapes: Shapes, size: Size) -> bool:
     fixed: bool
         何枚かずつ渡す課題で, 数の決まった軸なら True
     """
-    fixed = isinstance(size, int) and bool(shapes.reading.networks)
+    reading = shapes.reading
+    fixed = isinstance(size, int) and bool(reading.networks) and not (
+        is_one_network(reading.graph)
+    )
 
     return fixed
+
+
+def count_message(
+    shapes: Shapes, node: ast.AST, size: Size, side: str
+) -> str:
+    """
+    1 枚だけのグラフの, 頂点か辺の数と違う数の値を書いていることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        値の構文木
+    size: Size
+        値の並ぶ数
+    side: str
+        何ごとに並ぶはずの値か (node, edge, graph)
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (数が合っているか, 1 枚だけのグラフの頂点と辺でなければ空)
+    """
+    count = shapes.reading.graph.get(
+        {"node": NODE_COUNT, "edge": EDGE_COUNT}.get(side), {}
+    ).get("count")
+    if count is None or not isinstance(size, int) or size in (1, count):
+        return ""
+    name = held_unknown(shapes, node, size)
+    message = (f"{PER_NAMES[side]}は {count:,} 個ですが、{shown(node)} は "
+               f"{size:,} 個の値です。")
+    if name is None:
+        message += "数をそろえてください。"
+    else:
+        form = list(shapes.reading.unknowns[name]["shape"])
+        form[form.index(size)] = count
+        message += (f"{PER_NAMES[side]}ごとに求めるなら、「{name}: 求める "
+                    f"{size_text(form)}」と書いてください。")
+
+    return message
 
 
 def held_unknown(
@@ -411,6 +457,11 @@ def number_message(shapes: Shapes, node: ast.Subscript) -> str:
                 f"後の回の値なら、「{text}[-1][{shown(part)}]」と書いてくださ"
                 "い。"
             )
+            return message
+        message = "" if side else (
+            count_message(shapes, node.value, size, target)
+        )
+        if message:
             return message
         if side is None and is_fixed(shapes, size):
             return recounted_message(shapes, node.value, part, size)

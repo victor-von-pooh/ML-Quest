@@ -1563,7 +1563,7 @@ def read_values(
         "talk_columns": talks or None,
         "continued_columns": continued_columns_of(eda, data, talks) or None,
         "missing_depth": missing_depth_of(data),
-        "shapes": content_shapes(data),
+        "shapes": content_shapes(data, eda.recipe.GIVEN_SPLITS),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
         **given_split(data, eda.recipe.GIVEN_SPLITS),

@@ -15,6 +15,7 @@ from ml_quest.compose_names import (
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
     RESIZE_HINT, data_columns, data_shapes, data_traits, is_composed,
+    is_single_graph,
     movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
     written_split
 )
@@ -153,6 +154,12 @@ COMPOSE_WHOLE_NOTE = (
     "学習するモデルが無く、データの全ての行を使って 1 つの答えを決めるので、学"
     "習用と検証用に分けません。"
 )
+COMPOSE_NETWORK_NOTE = (
+    "1 枚のグラフの頂点と辺を毎回全て使うので、グラフは分けません。{marks}"
+)
+COMPOSE_MARKS_NOTE = (
+    "学習用、検証用、テスト用の答えは、学習のコードが、書き出した値から決めます。"
+)
 COMPOSE_SHAPE_NOTE = (
     "モデルの大きさは、入れたデータの 1 件の形から決めてあります。" + RESIZE_HINT
 )
@@ -205,6 +212,10 @@ COMPOSE_GRAPH_SPLIT_NOTE = (
 COMPOSE_GRAPHS_NOTE = (
     "学習するモデルが無く、全てのグラフを使って 1 つの答えを決めるので、グラフを"
     "分けられません。分け方を「全て学習用」にしてください。"
+)
+COMPOSE_ONE_NOTE = (
+    "グラフが 1 枚だけなので、1 件ごとに分けられません。1 件にするものを「分けな"
+    "い」にしてください。"
 )
 COMPOSE_VALID_NOTE = (
     "検証用の分割がありません。学習のコードは検証用のデータで式の値を確かめる"
@@ -1269,7 +1280,12 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         notes.append(COMPOSE_GRAPH_SPLIT_NOTE.format(column=written["column"]))
     if movable_shapes(reading):
         notes.append(COMPOSE_SHAPE_NOTE)
-    if whole:
+    if is_single_graph(problem):
+        marked = any("part" in traits.get(name, {}) for name in names)
+        notes.append(COMPOSE_NETWORK_NOTE.format(
+            marks=COMPOSE_MARKS_NOTE if marked else ""
+        ))
+    elif whole:
         notes.append(COMPOSE_WHOLE_NOTE)
     elif kind is None and not reading.sequences:
         notes.append(COMPOSE_SCALE_NOTE)
@@ -1345,12 +1361,16 @@ def graph_arrays(
     """
     arrays = []
     for name in names:
-        # 値のあるなしの印は, 元の列と一緒に書き出される
+        # 値のあるなしの印は, 元の列と一緒に書き出される. 学習用などの印は, 学
+        # 習のコードが元の列から作る
         trait = traits.get(name, {})
-        trait = traits.get(trait.get("known_of"), trait)
-        if "column" in trait and "points_to" not in trait:
-            arrays.append((f"{trait['per']}s", trait["column"],
-                           trait["array"]))
+        trait = traits.get(trait.get("known_of", trait.get("part_of")), trait)
+        item = (f"{trait.get('per')}s", trait.get("column"),
+                trait.get("array"))
+        if "column" in trait and "points_to" not in trait and (
+            item not in arrays
+        ):
+            arrays.append(item)
 
     return arrays
 
@@ -1847,7 +1867,11 @@ def graph_conflicts(
         "データの分析で足してください。"
     )]
     method = (recipe.get("split") or {}).get("method", "none")
-    if takes_all_rows(problem, read_composed(problem)) and method != "none":
+    if is_single_graph(problem):
+        conflicts += [] if recipe.get("unit") == "whole" else [
+            finding("error", "data.recipe", COMPOSE_ONE_NOTE)
+        ]
+    elif takes_all_rows(problem, read_composed(problem)) and method != "none":
         conflicts.append(finding("error", "data.recipe",
                                  COMPOSE_GRAPHS_NOTE))
 

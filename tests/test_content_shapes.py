@@ -256,7 +256,7 @@ def test_shapes_by_kind(data: Any, expected: Optional[dict]) -> None:
     """
     データの種類ごとに, 1 件の形, 件ごとに違うこと, 複素数かを残す
     """
-    assert content_shapes(data) == expected
+    assert content_shapes(data, {}) == expected
 
 
 @pytest.mark.parametrize("name", ["gray", "color", "waves"])
