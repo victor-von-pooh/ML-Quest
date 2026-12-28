@@ -52,6 +52,7 @@ RESULTS = {
     "arm": ("手先のずれ", 0.0, 0.02, ("trainer.epochs=60",)),
     "transport": ("費用の合計", 12.8, 13.4, ("trainer.epochs=60",)),
     "column": ("沈む量", 13.4, 13.8, ("trainer.epochs=60",)),
+    "dispatch": ("費用の合計", 20163, 20166, ("trainer.epochs=60",)),
     "stiffness": ("ばねの強さ", 1.98, 2.02, ("trainer.epochs=60",)),
     # 始めからくぼみがあると, 1 つ隣のくぼみ (ずれは約 1) で止まる
     "valley": ("底からのずれ", 0.0, 0.05, ("trainer.epochs=60",)),
@@ -523,6 +524,41 @@ def test_train_finds_values_for_each_row(tmp_path: Path) -> None:
         else:
             # 160 枚のうち, 検証用とテスト用を除いた枚数
             assert np.shape(found["z"]) == (112, 4)
+
+
+def test_train_keeps_listed_ranges_for_each_row(tmp_path: Path) -> None:
+    """
+    注文 1 件ごとに 3 台の機械で作る量を求め, 機械ごとに違う下限と上限を, どの
+    注文でも守る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    orders = tmp_path / "orders.csv"
+    pd.DataFrame({"注文": [7.0, 3.5, 1.4], "番号": [1.0, 2.0, 3.0]}).to_csv(
+        orders, index=False
+    )
+    problem = composed("stores", orders, tmp_path / "copies")
+    for part, text in {
+        "names": "最小: 0, 0, 0.5\n最大: 2, 6, 3\n単価: 1, 2, 4\n"
+                 "p: 求める 件ごと 3, 最小..最大",
+        "terms": "費用: sum(単価 * p^2)\n"
+                 "注文どおり: sum(p, dim=1) = 注文[:, 0]",
+        "measures": None, "uses": None
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    found = json.loads((run / "solution.json").read_text("utf-8"))["p"]
+
+    # 範囲が無ければ 4 : 2 : 1 に分ける. 1 件目は 1 台目の上限, 3 件目は 3 台目
+    # の下限で止まり, 残りを 2 : 1 に分ける
+    assert np.allclose(found, [[2, 10 / 3, 5 / 3], [2, 1, 0.5],
+                               [0.6, 0.3, 0.5]], atol=0.01), found
 
 
 def test_complex_data_stops_before_training(

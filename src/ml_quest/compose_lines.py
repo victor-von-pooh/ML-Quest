@@ -18,6 +18,9 @@ from ml_quest.compose_numbers import (
     NAME, UNIT, is_formula, measured_fix, never_negative, number_of,
     split_unit, tidy, ungrouped
 )
+from ml_quest.compose_ranges import (
+    crossed_text, flat_numbers, is_fitting, misfit_text
+)
 from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, FormulaError, split_weight
@@ -135,6 +138,9 @@ QUOTES = str.maketrans(dict.fromkeys("‘’“”", "'"))
 
 # 範囲の行の書き方の例 (直す所を伝える文に添える)
 PLACE_EXAMPLE = "x: 0..1"
+
+# 範囲の端に書いたとき, 名前でなく「範囲に限りが無い」と読む語
+ENDLESS = re.compile(r"inf(?:inity)?|無限大?", re.IGNORECASE)
 
 # 「高いほど」「安くしたい」のような向きの語の終わり. 括弧の中では, 「高いと困る」
 # 「大きい」のように短く書いた語も読む. 「大きい 3 つ」「高い所」は値の説明
@@ -430,8 +436,10 @@ class Reading:
         default_factory=dict
     )
 
-    # 後の行も含めて, 使える名前 (「2 m」の m が単位か名前かを見分ける)
+    # 後の行も含めて, 使える名前 (「2 m」の m が単位か名前かを見分ける) と, 数
+    # だけを書いた行の名前からその数 (範囲の端に書いた名前を数に替える)
     heads: set[str] = field(default_factory=set)
+    numbers: dict[str, Any] = field(default_factory=dict)
 
     # グラフのデータの名前から, 何ごとの値か (per) と番号の指す相手
     # (points_to) などの記録. ほかのデータでは空
@@ -630,7 +638,29 @@ def shape_of(text: str) -> Optional[list[int]]:
     return shape
 
 
-def range_of(text: str) -> Optional[tuple[float, float]]:
+def written_ends(text: str) -> list[str]:
+    """
+    範囲の文を, 両端の文に分ける関数
+
+    Parameters
+    ----------
+    text: str
+        書いた範囲. 例: 0..最大, 最小から最大まで
+
+    Returns
+    ----------
+    ends: list[str]
+        両端の文 (範囲の形なら 2 つ)
+    """
+    ends = [re.sub("まで$", "", end).strip() for end
+            in re.split(r"\s*(?:\.{2,}|[〜~]|から)\s*", text.strip())]
+
+    return ends
+
+
+def range_of(
+    text: str, numbers: Optional[Mapping[str, Any]] = None
+) -> Optional[tuple[Any, Any]]:
     """
     「-3..3」の形の文から, 下限と上限を読む関数
 
@@ -638,23 +668,29 @@ def range_of(text: str) -> Optional[tuple[float, float]]:
     ----------
     text: str
         書いた範囲 (「〜」「~」「から」でも区切れる)
+    numbers: Optional[Mapping[str, Any]] = None
+        端に書ける名前から, その数 (無ければ, 数だけを読む)
 
     Returns
     ----------
-    limits: Optional[tuple[float, float]]
-        下限と上限 (この形でなければ None)
+    limits: Optional[tuple[Any, Any]]
+        下限と上限. 名前か [ ] で書いた端は, 数の並びのこともある (この形でな
+        ければ None)
 
     Raises
     ----------
     LineError
-        下限が上限より小さくない場合
+        下限が上限より小さくない場合と, 端に書いた名前が数だけの行でない場合
     """
-    ends = re.split(r"\s*(?:\.{2,}|[〜~]|から)\s*", text.strip())
-    if len(ends) != 2:
+    ends = written_ends(text)
+    if len(ends) != 2 or not all(map(is_end, ends)):
+        # 「既製のモデル ../my-model」のような, 範囲でない行も渡ってくる
         return None
-    low, high = (number_of(re.sub("まで$", "", end).strip()) for end in ends)
+    low, high = (end_of(end, numbers) for end in ends)
     if low is None or high is None:
         return None
+    if isinstance(low, list) or isinstance(high, list):
+        return low, high
     if not low < high:
         raise LineError(
             f"範囲「{text.strip()}」の下限が、上限より小さくありません。" + (
@@ -665,6 +701,89 @@ def range_of(text: str) -> Optional[tuple[float, float]]:
     limits = (low, high)
 
     return limits
+
+
+def is_end(text: str) -> bool:
+    """
+    範囲の端に書ける形の文かを返す関数
+
+    Parameters
+    ----------
+    text: str
+        例: 0, 2*pi, 最小, -最大, [150, 100, 50]
+
+    Returns
+    ----------
+    fitting: bool
+        数, 名前, [ ] で囲んだ数の並びのどれかの形か
+    """
+    fitting = number_of(text) is not None or text.startswith("[") or bool(
+        re.fullmatch(rf"-?\s*(?:{NAME})", text)
+    )
+
+    return fitting
+
+
+def end_of(text: str, numbers: Optional[Mapping[str, Any]] = None) -> Any:
+    """
+    範囲の 1 つの端を読む関数
+
+    Parameters
+    ----------
+    text: str
+        例: 0, 2*pi, 最小, -最大, [150, 100, 50]
+    numbers: Optional[Mapping[str, Any]] = None
+        端に書ける名前から, その数 (無ければ, 数だけを読む)
+
+    Returns
+    ----------
+    end: Any
+        数か, 数の並び (どちらにも読めなければ None)
+
+    Raises
+    ----------
+    LineError
+        数だけを書いた行に無い名前の場合
+    """
+    end: Any = number_of(text)
+    if end is not None or numbers is None:
+        return end
+    sign, named = re.fullmatch(r"(-?)\s*(.*)", text).groups()
+    if text.startswith("["):
+        end = listed_numbers(text)
+    elif re.fullmatch(NAME, named) and not ENDLESS.fullmatch(named):
+        if named not in numbers:
+            raise LineError(
+                f"範囲の端に書いた「{named}」は、数だけを書いた行の名前ではあ"
+                f"りません。「{named}: 100」や「{named}: 1, 2, 3」のような、数"
+                "だけの行にしてください。"
+            )
+        end = flipped(numbers[named]) if sign else copy.deepcopy(
+            numbers[named]
+        )
+
+    return end
+
+
+def flipped(end: Any) -> Any:
+    """
+    範囲の端の数の, 符号を逆にする関数
+
+    Parameters
+    ----------
+    end: Any
+        数か, 数の並び
+
+    Returns
+    ----------
+    flipped_end: Any
+        同じ形で, 符号が逆の数
+    """
+    flipped_end = [flipped(item) for item in end] if (
+        isinstance(end, list)
+    ) else -end
+
+    return flipped_end
 
 
 def split_head(plain: str) -> tuple[str, str, str]:
@@ -832,6 +951,9 @@ def read_names(text: Optional[str], reading: Reading) -> None:
         head, *rest = re.split("[:=]", plain, maxsplit=1)
         named = [re.match(NAME, name) for name in split_outside(head, ",")]
         reading.heads.update(item.group() for item in named if item and rest)
+        numbers = plain_numbers(rest[0].strip()) if rest else None
+        if numbers is not None and re.fullmatch(NAME, head.strip()):
+            reading.numbers.setdefault(head.strip(), numbers)
     for number, shown, plain in lines:
         names: list[str] = []
         try:
@@ -1053,15 +1175,18 @@ def read_item(
         raise LineError(f"「{sign}」の前に、名前がありません。",
                         row_of("x", sign, body))
     unknown = re.match(r"求める\s*[,:]?\s*(.*)$", body)
-    body, cycles = (body, None) if unknown else cycles_of(names, body)
-    place = None if unknown else place_of(body)
+    body, cycles = (body, None) if unknown else cycles_of(
+        names, body, reading.numbers
+    )
+    place = None if unknown else place_of(body, reading.numbers)
     if unknown or place:
         for name in names:
             if place:
                 reading.places[name] = copy.copy(place)
                 reading.cycles.update({} if cycles is None else {name: cycles})
             else:
-                reading.unknowns[name] = unknown_of(name, unknown.group(1))
+                reading.unknowns[name] = unknown_of(name, unknown.group(1),
+                                                    reading.numbers)
         return
     if len(names) > 1:
         # 値を 1 つにした行の [0, 1] は, 決まっている 2 つの数とも読める
@@ -1120,7 +1245,7 @@ def is_model(body: str) -> bool:
 
 
 def cycles_of(
-    names: list[str], body: str
+    names: list[str], body: str, numbers: Mapping[str, Any]
 ) -> tuple[str, Optional[float]]:
     """
     座標の行の終わりから, 範囲の中で値が上下する回数を読む関数
@@ -1131,6 +1256,8 @@ def cycles_of(
         座標の名前 (直した行の例に使う)
     body: str
         区切りの後. 例: 0..10, 20 回上下
+    numbers: Mapping[str, Any]
+        範囲の端に書ける名前から, その数
 
     Returns
     ----------
@@ -1145,7 +1272,7 @@ def cycles_of(
         回数が 0 の場合と, 何の回数かを書いていない場合
     """
     found = CYCLES.fullmatch(body)
-    if found is None or place_of(found["range"]) is None:
+    if found is None or place_of(found["range"], numbers) is None:
         return body, None
     rest, count = found["range"], number_of(found["count"])
     if found["tail"] == "回" and not ("上下" in found["head"]
@@ -1181,7 +1308,7 @@ def is_language_row(text: str) -> bool:
     return written
 
 
-def place_of(body: str) -> Optional[Any]:
+def place_of(body: str, numbers: Mapping[str, Any]) -> Optional[Any]:
     """
     範囲から毎回引く座標の書き方を読む関数
 
@@ -1189,6 +1316,8 @@ def place_of(body: str) -> Optional[Any]:
     ----------
     body: str
         例: 0..1, 3 列, -1..1
+    numbers: Mapping[str, Any]
+        範囲の端に書ける名前から, その数
 
     Returns
     ----------
@@ -1196,9 +1325,13 @@ def place_of(body: str) -> Optional[Any]:
         [下限, 上限] か, 列の数も持つ辞書 (この書き方でなければ None)
     """
     found = re.fullmatch(r"(?:範囲\s*)?(?:(\d+)\s*列\s*,?\s*)?(.+)", body)
-    limits = None if found is None else range_of(found.group(2))
+    limits = None if found is None else range_of(found.group(2), numbers)
     if limits is None:
         return None
+    if any(isinstance(end, list) for end in limits):
+        raise LineError("座標の範囲の端には、並べた数でなく 1 つの数を書いてく"
+                        "ださい。求める値の範囲なら、「p: 求める 3, 最小..最大"
+                        "」のように書きます。")
     size = int(found.group(1) or 1)
     if size < 1:
         raise LineError("列の数は 1 以上にしてください。")
@@ -1240,9 +1373,7 @@ def constant_of(name: str, body: str, known: Iterable[str]) -> Any:
             f"「{name} = {body}」と書いてください。",
             f"{name}: {dashed.group(1)}..{dashed.group(2)}"
         )
-    value: Any = number_of(body)
-    if value is None:
-        value = listed_numbers(body)
+    value = plain_numbers(body)
     if value is None and is_formula(body):
         value = body
     if value is None:
@@ -1289,8 +1420,9 @@ def unread_constant(
     elif ".." in body and "," not in body:
         value, unit = split_unit(body)
         error = LineError(
-            f"範囲「{body}」を読めません。下と上には、数だけを書けます。例: "
-            "0..1、-pi..pi。", f"{name}: {value}  # {unit}"
+            f"範囲「{body}」を読めません。下と上には、数か、数だけを書いた行"
+            "の名前を書けます。例: 0..1、-pi..pi。",
+            f"{name}: {value}  # {unit}"
             if unit and range_of(value) else "", written_words(unit)
         )
     elif re.match(r"[\w.]*\(?\[", body):
@@ -1339,6 +1471,27 @@ def unread_list(name: str, body: str) -> LineError:
     return error
 
 
+def plain_numbers(body: str) -> Any:
+    """
+    数だけを書いた行の値を読む関数
+
+    Parameters
+    ----------
+    body: str
+        区切りの後. 例: 0.1, 1/50, 3, 4, 5, [[1, 2], [3, 4]]
+
+    Returns
+    ----------
+    numbers: Any
+        数か, 数の並び (どちらにも読めなければ None)
+    """
+    numbers: Any = number_of(body)
+    if numbers is None:
+        numbers = listed_numbers(body)
+
+    return numbers
+
+
 def listed_numbers(body: str) -> Optional[list]:
     """
     並べた数を読む関数
@@ -1369,7 +1522,7 @@ def listed_numbers(body: str) -> Optional[list]:
     return found
 
 
-def unknown_of(name: str, body: str) -> dict:
+def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     """
     求める値の, 形と範囲と種類を読む関数
 
@@ -1379,6 +1532,8 @@ def unknown_of(name: str, body: str) -> dict:
         名前
     body: str
         「求める」の後. 例: 8 x 2, -3..3
+    numbers: Mapping[str, Any]
+        範囲の端に書ける名前から, その数
 
     Returns
     ----------
@@ -1397,6 +1552,7 @@ def unknown_of(name: str, body: str) -> dict:
 
     # 名前の並びの読み方が変わるので, 件ごとの値かは順を問わずに先に決める
     unknown: dict = {"each": True} if any(map(EACH.match, pieces)) else {}
+    labels: dict[str, str] = {}
     for piece in pieces:
         first = re.fullmatch(r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*(.+)",
                              piece)
@@ -1424,10 +1580,11 @@ def unknown_of(name: str, body: str) -> dict:
                 unknown[key] = True
                 rest = rest.replace(word, "", 1).strip()
         rest = rest.replace("[]", listed, 1) if listed else rest
-        shape, limits = shape_of(rest.removesuffix("個")), range_of(rest)
+        shape = shape_of(rest.removesuffix("個"))
+        limits = range_of(rest, numbers)
         ends = re.fullmatch(r"(.+?)\s*(以上|以下)", rest)
-        end = number_of(ends.group(1)) if ends else None
-        sides = named_sides(name, rest)
+        end = end_of(ends.group(1), numbers) if ends else None
+        sides = [] if limits or end is not None else named_sides(name, rest)
         if sides and "shape" in unknown:
             raise LineError(
                 "行や列の名前は、数の代わりに書きます。行と列は「x」でつないで"
@@ -1449,8 +1606,10 @@ def unknown_of(name: str, body: str) -> dict:
             unknown["shape"] = shape
         elif limits:
             unknown["low"], unknown["high"] = limits
+            labels = dict(zip(("low", "high"), written_ends(rest)))
         elif end is not None:
-            unknown["low" if ends.group(2) == "以上" else "high"] = end
+            key = "low" if ends.group(2) == "以上" else "high"
+            unknown[key], labels[key] = end, ends.group(1)
         elif rest:
             value, unit = split_unit(piece)
             right = plain_piece(value) or (value if unit else "")
@@ -1462,15 +1621,72 @@ def unknown_of(name: str, body: str) -> dict:
                 f"「{piece}」を読めません。形 (8 x 2 か、名前を並べた [東, 西]"
                 " x 2)、範囲 (-3..3、0 以上)、始めの値 (始め 0)、種類 (整数、0/1"
                 "、順列 8、3 択、複素数、対数) "
-                "を、「,」で区切って書いてください。範囲の下と上には、数だけを"
-                "書けます。",
+                "を、「,」で区切って書いてください。範囲の下と上には、数か、数"
+                "だけを書いた行の名前を書けます。",
                 f"{name}: 求める {body.replace(piece, right)}"
                 + (f"  # {unit}" if unit else "") if right else "",
                 ("行", "列", "inf", *written_words(unit))
             )
     unknown = settled_unknown(unknown)
+    check_ends(name, body, unknown, labels)
 
     return unknown
+
+
+def check_ends(
+    name: str, body: str, unknown: dict, labels: Mapping[str, str]
+) -> None:
+    """
+    範囲の端に並べた数の, 個数と大小を確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    body: str
+        「求める」の後
+    unknown: dict
+        求める値の設定
+    labels: Mapping[str, str]
+        low と high から, 書いた端の文
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    LineError
+        個数が合わない場合と, 下限が上限より小さくない所がある場合
+    """
+    shape = unknown.get("shape", [])
+    listed = [key for key in labels if isinstance(unknown.get(key), list)]
+    for key in listed:
+        end, count = unknown[key], len(unknown[key])
+        if is_fitting(end, shape):
+            continue
+        if not shape:
+            # 並べた数は 1 件分の範囲で, 件ごとに範囲を変えることはできない
+            pieces, each = split_outside(body, ","), "each" in unknown
+            rest = ", ".join(filter(None, (
+                EACH.sub("", piece, count=1) for piece in pieces
+            ))) if each else body
+            heads = " ".join(found.group() for found in map(EACH.match, pieces)
+                             if found)
+            raise LineError(
+                f"範囲の端に書いた「{labels[key]}」は並べた数なので、" + (
+                    "1 件に求める値の個数も書いてください。範囲は、どの件でも"
+                    "同じです。" if each else
+                    "求める値の個数も書いてください。"
+                ), f"{name}: 求める {'件ごと ' * each}{count}, {rest}"
+                if is_fitting(end, [count]) else "", written_words(heads)
+            )
+        raise LineError(misfit_text(name, labels[key], end, shape))
+    crossed = crossed_text(
+        "..".join(labels.values()), unknown["low"], unknown["high"]
+    ) if listed and len(labels) == 2 else ""
+    if crossed:
+        raise LineError(crossed)
 
 
 def named_sides(name: str, text: str) -> list[list[str]]:
@@ -1664,7 +1880,9 @@ def settled_unknown(unknown: dict) -> dict:
     if "order" in unknown and "columns" in unknown:
         raise LineError("順列で名前を付けられるのは、いくつ求めるかの所だけで"
                         "す。例: 「r: 求める 順列 5, [車 1, 車 2]」。")
-    if "log" in unknown and not (limited and unknown["low"] > 0):
+    if "log" in unknown and not (
+        limited and min(flat_numbers(unknown["low"])) > 0
+    ):
         raise LineError("対数の範囲で探すには、0 より大きい下限と、上限が"
                         "必要です。例: 「a: 求める 1e-6..1e-2, 対数」。")
     if "integer" in unknown and not limited:
@@ -1680,7 +1898,7 @@ def settled_unknown(unknown: dict) -> dict:
                         "整数を求めるなら、「n: 求める 5, 整数, 0..10」と書いて"
                         "ください。")
     if "integer" in unknown:
-        ends = (unknown["low"], unknown["high"])
+        ends = flat_numbers(unknown["low"]) + flat_numbers(unknown["high"])
         if any(end != int(end) for end in ends):
             raise LineError("整数の範囲の下と上には、整数を書いてください。例: "
                             "「n: 求める 5, 整数, 0..10」。")

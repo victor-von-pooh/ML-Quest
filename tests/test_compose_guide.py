@@ -79,12 +79,12 @@ def test_samples_can_be_copied() -> None:
     )
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
-    # 並んだ係数, 求める値の範囲, 上下する回数, 順番, 選択, 0 か 1 か, 整数, 立
-    # 体)
+    # 並んだ係数, 求める値の範囲, 1 つずつ違う範囲, 上下する回数, 順番,
+    # 選択, 0 か 1 か, 整数, 立体)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
-                 "p: 求める 3, 50..600", "20 回上下", "順列 4", "2 択", "0/1",
-                 "整数, 0..10", "f(x, y, z) <= 0"):
+                 "p: 求める 3, 50..600", "0..最大", "20 回上下", "順列 4",
+                 "2 択", "0/1", "整数, 0..10", "f(x, y, z) <= 0"):
         assert part in written
     for rows in samples:
         assert all(row["means"].endswith("。") for row in rows)

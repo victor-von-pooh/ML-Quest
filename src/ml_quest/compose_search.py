@@ -5,9 +5,10 @@ import ast
 import itertools
 import math
 import operator
-from typing import Optional
+from typing import Any, Optional
 
 from ml_quest.compose_lines import Fault, Reading
+from ml_quest.compose_ranges import flat_numbers
 from ml_quest.compose_shapes import Shapes
 
 # 試しながら探す求める値の種類と, 画面での呼び名
@@ -153,10 +154,14 @@ def searched_span(item: dict) -> Optional[tuple[int, int]]:
         最小と最大 (連続の値なら None)
     """
     kind = searched_kind(item)
-    span = {
-        "": None, "binary": (0, 1), "integer": (item.get("low"),
-                                                item.get("high"))
-    }.get(kind, (0, item.get(kind, 1) - 1))
+    if kind == "integer":
+        # 1 つずつ違う範囲では, 全ての中の最小と最大
+        span: Any = (int(min(flat_numbers(item["low"]))),
+                     int(max(flat_numbers(item["high"]))))
+    else:
+        span = {"": None, "binary": (0, 1)}.get(
+            kind, (0, item.get(kind, 1) - 1)
+        )
 
     return span
 
