@@ -518,7 +518,7 @@ def test_train_finds_values_for_each_row(tmp_path: Path) -> None:
         run = next((project / "outputs").glob("*/*/*/train.log")).parent
         found = json.loads((run / "solution.json").read_text("utf-8"))
         if name == "stores":
-            # 価値の合計が 23 を超える組は, どれも重さが 7 を超える
+            # 価値の合計が 31 を超える組は, どれも重さが 7 を超える
             assert found["積む"] == [1, 1, 1, 0, 1, 0]
         else:
             # 160 枚のうち, 検証用とテスト用を除いた枚数

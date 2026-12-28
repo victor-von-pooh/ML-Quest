@@ -1363,15 +1363,17 @@ def unknown_of(name: str, body: str) -> dict:
     LineError
         読めない項目がある場合と, 組み合わせられない場合
     """
-    unknown: dict = {}
-    for piece in split_outside(body, ",") if body else []:
+    pieces = split_outside(body, ",") if body else []
+
+    # 名前の並びの読み方が変わるので, 件ごとの値かは順を問わずに先に決める
+    unknown: dict = {"each": True} if any(map(EACH.match, pieces)) else {}
+    for piece in pieces:
         first = re.fullmatch(r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*(.+)",
                              piece)
         if first:
             unknown["start"] = number_or_formula(first.group(1))
             continue
         if repeated := EACH.match(piece):
-            unknown["each"] = True
             piece = piece[repeated.end():]
         sized = next((
             (key, found) for key, form in (("order", ORDERED),
