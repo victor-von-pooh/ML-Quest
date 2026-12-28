@@ -615,6 +615,50 @@ def test_other_notes_are_not_directions() -> None:
     assert not any("better" in item for item in reading.measures.values())
 
 
+@pytest.mark.parametrize(("title", "name", "item"), [
+    ("音の比 (dB、大きいほど良い)", "音の比 (dB)", {"better": "higher"}),
+    ("たわみ (最良 3.2、mm)", "たわみ (mm)", {"known": 3.2}),
+    ("広さ (小さいほど良い、m^2、最良 4)", "広さ (m^2)",
+     {"better": "lower", "known": 4}),
+    ("費用 (1 日あたり) (円、学習の後だけ)", "費用 (1 日あたり) (円)",
+     {"final": True}),
+    # 「/」は学習の記録で名前を分けるので, 見た目の同じ割り算の記号で残す
+    ("差 (対数、bit/s、小さいほど良い)", "差 (対数、bit\N{DIVISION SLASH}s)",
+     {"better": "lower"}),
+    ("速さ (m/s)", "速さ (m\N{DIVISION SLASH}s)", {})
+])
+def test_units_stay_in_names(title: str, name: str, item: dict) -> None:
+    """
+    向きや既知の値と一緒に書いた単位は, 結果の表でも見えるように名前に残す
+    """
+    reading = read_compose("p: 求める 3", "a: sum(p^2)", f"{title}: p[0]")
+    assert reading.faults == []
+    assert reading.measures == {name: {"formula": "p[0]", **item}}
+    assert ("measures", name) in reading.lines
+
+
+def test_best_moment_is_chosen_by_name_with_unit() -> None:
+    """
+    最良の時点を選ぶ値にも単位を書ける
+    """
+    row = "半径 (mm、大きいほど良い、最良の時点を選ぶ): p[0]"
+    reading = read_compose("p: 求める 3", "a: sum(p^2)", row)
+    assert reading.faults == []
+    assert reading.best == "半径 (mm)" and reading.best in reading.measures
+
+
+@pytest.mark.parametrize("note", [
+    "最高値 3", "正解 5", "学習後だけ", "ベスト 12", "best"
+])
+def test_misspelled_notes_are_told(note: str) -> None:
+    """
+    既知の値や学習の決まりの書き間違いは, 単位と取り違えずに書き方を伝える
+    """
+    fault, = read_compose("p: 求める 3", "a: sum(p^2)",
+                          f"半径 ({note}、大きいほど良い): p[0]").faults
+    assert f"「{note}」を読めません。" in fault.message
+
+
 @pytest.mark.parametrize("formula", ["sum(-p)", "0 - sum(p)", "3 * sum(-p)"])
 def test_turned_formula_is_not_turned_again(formula: str) -> None:
     """
