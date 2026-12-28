@@ -42,9 +42,9 @@ from ml_quest.compose_public_skeleton import (
     feeding_first, public_changes, public_results, tunes_public
 )
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, RESIZE_HINT, data_columns, data_traits, is_single_graph,
-    movable_shapes, paired_names, read_composed, read_shapes, takes_all_rows,
-    used_data, used_rows, written_split
+    COMPOSE_KEYS, RESIZE_HINT, bundled_uses, data_columns, data_traits,
+    is_single_graph, movable_shapes, paired_names, read_composed, read_shapes,
+    takes_all_rows, used_data, used_rows, written_split
 )
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part
@@ -72,6 +72,7 @@ from ml_quest.questions import BY_ID, PART
 DATA_LIBRARY = "eda"
 MODEL_LIBRARY = "modelcontrol"
 LATENT_LIBRARY = "diffusers"
+INFERENCE_LIBRARY = "inference"
 
 # 端がつながるモデルと, 近くのマスだけを見るモデルの, 形の軸の数から決める種類
 # (ほかは grid)
@@ -114,6 +115,7 @@ STEP_STAGES = {
     "data": ("データの分析", "ML-EDA"),
     "model": ("モデルの作成・選定", "ML-ModelControl"),
     "train": ("学習・評価", "ML-Found"),
+    "infer": ("推論", "ML-Inference"),
 }
 
 # 学習のスクリプトの頭と, main までの関数
@@ -1038,6 +1040,52 @@ REPEAT_LINES = '''    for line in changed:
         print(line)
 '''
 
+# 学習の後に使う値ごとの推論パッケージを作る関数と, 呼ぶ行
+BUNDLES_PART = Template('''
+
+def make_inference(cfg: Any, experiment: Experiment) -> None:
+    """
+    学習の後に使う値ごとの推論パッケージを, 実験の中の inference/ に作る関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config
+    experiment: Experiment
+        学習を終えた実験
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = Path(experiment.run_dir)
+    try:
+        rows = make_formula_bundles(
+            run_dir / "inference", run_dir$dataset
+        )
+    except Exception as error:
+        # 推論パッケージを作れなくても, 終わった学習の結果は使える
+        lines = ["新しいデータで使う推論パッケージを作れませんでした "
+                 f"({type(error).__name__}): {error}"]
+    else:
+        lines = [
+            f"学習の後に使う値「{row['name']}」: " + (
+                row["reason"] or "推論の段階で使えます。"
+            ) for row in rows
+        ]
+    for line in lines:
+        experiment.logger.info(line)
+        print(line)
+''')
+BUNDLES_LINE = "    make_inference(cfg, experiment)\n"
+
+# README の「結果のどこを見るか」に書く, 推論パッケージの行
+BUNDLES_RESULT = (
+    "- `inference/`: 学習の後に使う値ごとの推論パッケージ. 推論の段階で, 同じ式"
+    "を新しいデータ, 座標, 乱数から計算できる. 作れなかった値の理由は, 中の `for"
+    "mulas.json` と, 終わりに端末に出る文にある"
+)
+
 # 学習の流れ
 MAIN = Template('''
 
@@ -1074,7 +1122,7 @@ $result
     # 実験だけで見直せるように, 問題の設定${copy_note}のコピー
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
-$copy    print(f"保存先: {run_dir}")
+$copy$bundles    print(f"保存先: {run_dir}")
 
 
 if __name__ == "__main__":
@@ -1378,7 +1426,8 @@ def compose_libraries(problem: dict) -> list[str]:
         (LATENT_LIBRARY, any("part" in network
                              for network in reading.networks.values())),
         (LORA_LIBRARY, any(model.get("lora")
-                           for model in reading.models.values()))
+                           for model in reading.models.values())),
+        (INFERENCE_LIBRARY, bundled_uses(problem, reading))
     ) if used]
 
     return libraries
@@ -1422,8 +1471,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
                   for port in row["inputs"].values())
     weights = any("weights" in row for row in own)
     shown = bool(reading.measures) or bool(split_terms(reading)[1])
-    types = ["Any"] * bool(names or rows or shown) + ["Optional"] * (
-        shown or has_fronts(reading)
+    bundled = bool(bundled_uses(problem, reading))
+    types = ["Any"] * bool(names or rows or shown or bundled) + (
+        ["Optional"] * (shown or has_fronts(reading))
     )
 
     # 頭
@@ -1431,6 +1481,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     modules = [
         *([f"from ml_eda import Dataset, {'conversations, ' * talks}"
            "load_dataset"] if names else []),
+        *(["from ml_inference import make_formula_bundles"] if bundled
+          else []),
         *(["from ml_modelcontrol import (\n    build_model, default_spec, "
            f"dump_spec, {'load_spec, ' if ready else ''}"
            f"{'pretrained_info, ' if public else ''}validate\n)"] if own
@@ -1443,7 +1495,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     # 1 件の中身を, ファイルに置いた配列で書き出すデータ
     stored = bool(names) and not (texts or table or graph)
     found = [
-        *(["Experiment", "load_evaluations"] if shown else []),
+        *(["Experiment"] if shown or bundled else []),
+        *(["load_evaluations"] if shown else []),
         "load_project_config",
         *(["save_evaluation"] if texts or public else []),
         "start_experiment", "write_task"
@@ -1585,7 +1638,13 @@ def compose_script(problem: dict, literal: Callable) -> str:
             if reading.calculated else LIMIT_REASON,
             measure=PLAIN_MEASURE if reading.calculated else RIVAL_MEASURE
         ))
-    parts.append(main_text(rows, names, split, filled, shown, reading))
+    if bundled:
+        parts.append(BUNDLES_PART.substitute(
+            dataset=", PROJECT_DIR / cfg.data.dataset" if names else ""
+        ))
+    parts.append(main_text(
+        rows, names, split, filled, shown, bundled, reading
+    ))
     script = "".join(parts)
 
     return script
@@ -1617,7 +1676,7 @@ def column_values(reading: Reading) -> str:
 
 def main_text(
     rows: dict, names: list[str], split: bool, filled: bool, shown: bool,
-    reading: Reading
+    bundled: bool, reading: Reading
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -1634,6 +1693,8 @@ def main_text(
         モデルの形をデータから埋めるか
     shown: bool
         学習の終わりに表示する値 (守る条件か, 結果の確認に使う値) があるか
+    bundled: bool
+        学習の後に使う値ごとの推論パッケージを作るか
     reading: Reading
         読んだ行
 
@@ -1715,6 +1776,7 @@ def main_text(
         else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
         copy_note="とモデルの定義" if rows else "", copy=copy,
+        bundles=BUNDLES_LINE if bundled else "",
         work="計算を行い" if reading.calculated else "式で学習し",
         saved="計算と結果の保存 (確認に使う値, 学習の後に使う値の図と表)"
         if reading.calculated else
@@ -2125,9 +2187,9 @@ def compose_readme(problem: dict) -> str:
 
     lines += ["## 次にすること", "", *step_lines(problem)]
     whole = bool(names) and takes_all_rows(problem, reading)
-    lines += ["", "## 結果のどこを見るか", "", *(
-        calculated_results(reading, whole) if reading.calculated
-        else result_lines(reading, whole)
+    tell = calculated_results if reading.calculated else result_lines
+    lines += ["", "## 結果のどこを見るか", "", *tell(
+        reading, whole, bool(bundled_uses(problem, reading))
     )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
@@ -2220,6 +2282,16 @@ def compose_steps(problem: dict) -> list[dict]:
                     "い。" if limits else ""
                 )
     })
+    usable = bundled_uses(problem, reading)
+    if usable:
+        steps.append({
+            "stage": "infer", "optional": False,
+            "text": f"{'計算' if reading.calculated else '学習'}が終わると、"
+                    f"学習の後に使う値 ({'、'.join(usable)}) ごとに、推論パッ"
+                    "ケージができます。推論の段階で開くと、同じ式で計算し直せます。渡"
+                    "すもの (新しいデータ、座標、作る件数) は、推論パッケージの"
+                    "画面で確認してください。"
+        })
 
     return steps
 
@@ -2385,7 +2457,9 @@ def is_search(reading: Reading) -> bool:
     return search
 
 
-def result_lines(reading: Reading, whole: bool) -> list[str]:
+def result_lines(
+    reading: Reading, whole: bool, bundled: bool
+) -> list[str]:
     """
     README の「結果のどこを見るか」の行を作る関数
 
@@ -2395,6 +2469,8 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
         読んだ行
     whole: bool
         データを使い, 分割しないか
+    bundled: bool
+        学習の後に使う値ごとの推論パッケージを作るか
 
     Returns
     ----------
@@ -2450,6 +2526,8 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
                          if any("outline" in item
                                 for item in reading.uses.values()) else ""
                      ))
+    if bundled:
+        lines.append(BUNDLES_RESULT)
     labeled = any(key in item for item in reading.unknowns.values()
                   for key in ("rows", "columns", "names"))
     if reading.unknowns:
@@ -2520,7 +2598,9 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
     return lines
 
 
-def calculated_results(reading: Reading, whole: bool) -> list[str]:
+def calculated_results(
+    reading: Reading, whole: bool, bundled: bool
+) -> list[str]:
     """
     README の「結果のどこを見るか」の行を, 計算だけの課題で作る関数
 
@@ -2530,6 +2610,8 @@ def calculated_results(reading: Reading, whole: bool) -> list[str]:
         読んだ行
     whole: bool
         データを使うか
+    bundled: bool
+        学習の後に使う値ごとの推論パッケージを作るか
 
     Returns
     ----------
@@ -2551,6 +2633,8 @@ def calculated_results(reading: Reading, whole: bool) -> list[str]:
         shown = ", ".join(f"`{name}`" for name in reading.uses)
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
                      "に, 計算した画像, 線の図, 表が並ぶ")
+    if bundled:
+        lines.append(BUNDLES_RESULT)
     if reading.loops:
         lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
     if whole:

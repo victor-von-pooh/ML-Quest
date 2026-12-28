@@ -319,6 +319,8 @@ def test_train_from_answers(name: str, tmp_path: Path) -> None:
 
     # 学習の後に使う値を書いた課題では, 図か表の見本が残る
     assert (run / "samples" / "use_1").is_dir() == bool(written.get("uses"))
+    usable = bool(written.get("uses")) and "モデル" in FORMULAS[name][0]
+    assert (run / "inference" / "formulas.json").is_file() == usable
     if "モデル" in FORMULAS[name][0]:
         assert list((run / "models").glob("*.yaml"))
     else:

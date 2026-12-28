@@ -13,9 +13,10 @@ import pandas as pd
 import pytest
 import yaml
 
-from composed import FORMULAS, composed
+from composed import FORMULAS, PART, composed
 from ml_quest import (
-    attach_data, inspect_data, make_project, recipe_from, record_project
+    answer, attach_data, inspect_data, make_project, recipe_from,
+    record_project
 )
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_guide import own_samples
@@ -584,7 +585,12 @@ def test_problem_texts_name_the_law(
     assert sample["write"] == "f の値 (y と並べる): f(x, z)"
     assert faults_of("f: 求める式 x, z", "合わせる: f(x, z) = y",
                      uses=sample["write"]) == []
+
+    # 使う値を書いた課題は, 見つけた式を推論の段階で新しい表に使える
+    assert stage_needs(problem)["infer"]["needed"]
+    problem = answer(problem, f"{PART}.compose.uses", None)
     needs = stage_needs(problem)
+    assert not needs["infer"]["needed"]
     assert needs["infer"]["reason"].startswith("見つけた式そのものが答えです。")
     assert "answers" not in needs["infer"]
 

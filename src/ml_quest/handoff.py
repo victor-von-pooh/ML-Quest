@@ -15,7 +15,8 @@ from ml_quest.check import (
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
 from ml_quest.compose_role import (
-    compose_texts, is_composed, loading_options, read_composed, used_data
+    bundled_uses, compose_texts, has_only_answers, is_composed,
+    loading_options, read_composed, used_data
 )
 from ml_quest.content_shapes import COMPLEX_DTYPE
 from ml_quest.data import (
@@ -69,6 +70,16 @@ COMPOSE_NEEDS = {
     "infer": "この課題の推論パッケージは、まだ作れません。結果は、学習・評価の"
              "段階で確かめます。",
 }
+
+# 学習の後に使う値を書いていない問題で, 推論の段階が要らない理由の文
+USES_NEEDS = ("新しいデータで計算する値を書いていないので、この段階は必要ありませ"
+              "ん。使うなら、問題の設定の「学習の後に使う値は何ですか」に、値の"
+              "名前と式を書いてください。")
+
+# 学習の後に使う値が 1 つに決まった値だけの問題で, 推論の段階が要らない理由の文
+SETTLED_NEEDS = ("学習の後に使う値は、新しいデータや座標から計算する値ではないの"
+                 "で、この段階は必要ありません。値は、学習・評価の段階の結果で見"
+                 "られます。")
 
 # 学習するモデルが無く, 求める値がある問題で, 推論の段階が要らない理由の文
 ANSWER_NEEDS = "求めた値そのものが答えです。"
@@ -1194,10 +1205,10 @@ def stage_needs(
         要するか training も持つ (どの作り方も学習するので, 機械学習を使う
         なら真. 機械学習を使わないなら偽). 合う雛形が無い問題は, 学習の
         コードを自分で用意するので, どの段階も要らない. 書いた式から組み
-        立てる問題は, 学習の段階と, データを使うならデータの分析の段階だけ
-        が要る. 要らない理由の文を reason に持つ. そのうち求める値があって学
-        習するモデルが無い問題は, infer に answers (答えの表があるか) の真を
-        持つ
+        立てる問題は, 学習の段階と, データを使うならデータの分析の段階と, 学習
+        の後に使う値を計算できるなら推論の段階だけが要る. 要らない理由の文を
+        reason に持つ. 推論の段階が要らない問題のうち, 求める値があって学習する
+        モデルが無い問題は, infer に answers (答えの表があるか) の真を持つ
 
     Raises
     ----------
@@ -1226,11 +1237,18 @@ def stage_needs(
         needs = {
             "data": {"needed": bool(used_data(problem, reading))},
             "model": {"needed": False}, "train": {"needed": True},
-            "infer": {"needed": False, "training": True},
+            "infer": {"needed": bool(bundled_uses(problem, reading)),
+                      "training": True},
         }
         for name, reason in COMPOSE_NEEDS.items():
             if not needs[name]["needed"]:
                 needs[name]["reason"] = reason
+        if needs["infer"]["needed"]:
+            return needs
+        if reading.models and not reading.uses:
+            needs["infer"]["reason"] = USES_NEEDS
+        elif has_only_answers(problem, reading):
+            needs["infer"]["reason"] = SETTLED_NEEDS
         # 求めた値そのものが答えの問題は, 後ろの段階が答えの表を出す
         if reading.unknowns and not reading.models:
             needs["infer"].update(answers=True, reason=ANSWER_NEEDS)

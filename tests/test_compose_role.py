@@ -99,7 +99,8 @@ def test_results_are_asked_after_formulas() -> None:
 @pytest.mark.parametrize("name", FREE)
 def test_free_problem_skips_data_stage(name: str) -> None:
     """
-    式だけで決まる課題は, 学習・評価の段階だけで進み, 直す所が無い
+    式だけで決まる課題は, 学習・評価の段階だけで進み, 直す所が無い. 学習するモデ
+    ルと, 学習の後に使う値がある課題は, 推論の段階にも進む
     """
     problem = composed(name)
     assert check(problem) == []
@@ -107,7 +108,7 @@ def test_free_problem_skips_data_stage(name: str) -> None:
     assert skeleton_type(problem) == "compose"
     needs = handoff(problem)["needs"]
     assert [part for part, need in needs.items() if need["needed"]] == [
-        "train"
+        "train", *["infer"] * (name == "heat")
     ]
     assert "手元のデータを使わない" in needs["data"]["reason"]
     with pytest.raises(ValueError, match="手元のデータを使わない"):
@@ -271,8 +272,11 @@ def test_project_files(name: str, tmp_path: Path) -> None:
         name in ("heat", "spring", "beam", "film", "average", "complex",
                  "antenna", "quantum")
     )
-    # モデルの無い課題でも, 式の計算に ML-ModelControl を使う
-    assert config["requires"] == ["modelcontrol"]
+    # モデルの無い課題でも, 式の計算に ML-ModelControl を使う. 学習の後に使う
+    # 値があれば, 推論パッケージも作る
+    bundled = "make_inference(cfg, experiment)" in script
+    assert bundled == (name == "heat")
+    assert config["requires"] == ["modelcontrol"] + ["inference"] * bundled
     assert ("ml_modelcontrol" in script) == learned
     assert "ml_eda" not in script and "data" not in config
 

@@ -1,0 +1,263 @@
+"""
+役割「式で組み立てる」で書き出したプロジェクトが, 学習の後に使う値ごとの推論パ
+ッケージを作ることのテスト
+"""
+
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+from typing import Sequence
+
+import pandas as pd
+import pytest
+
+from composed import FORMULAS, PART, composed
+from ml_quest import answer, make_project, next_steps, stage_needs
+from ml_quest.compose_role import bundled_uses, read_composed
+from test_compose_calculated import calculated
+
+# 学習して推論パッケージを作るまで通すのに要るもの (CI の train のジョブで入れる)
+TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol", "ml_inference")
+
+# 作るときに出る文の一部
+MADE = "学習の後に使う値「{}」: 推論の段階で使えます。"
+
+# 学習するモデルの無い課題. 部品の広さと外側の大きさから, 輪の半径と太さを決める
+RING = ("""
+x: -2..2
+y: -2..2
+半径: 求める 1, 0.2..1.8
+太さ: 求める 1, 0.05..0.6
+形 = abs(sqrt(x^2 + y^2) - 半径) - 太さ
+""", """
+広さ: (16 * mean(sigmoid(-20 * 形)) - 3)^2
+外側: (半径 + 太さ - 1.2)^2
+""", "外側の半径: 半径 + 太さ", "部品 (輪郭): 形 <= 0\n半径の値: 半径")
+
+
+@pytest.fixture(autouse=True)
+def ring(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    輪の形の課題を, 課題の例に足す関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setitem(FORMULAS, "ring", RING)
+
+
+@pytest.mark.parametrize("name, uses, usable, told", [
+    ("heat", "温度: u(x, t)", ["温度"], ""),
+    ("heat", None, [], "新しいデータで計算する値を書いていない"),
+    ("heat", "真ん中の温度: u(0.5, 0.5)", [],
+     "新しいデータや座標から計算する値ではない"),
+    ("ring", RING[-1], ["部品"], ""),
+    ("ring", "半径の値: 半径", [], "求めた値そのものが答えです。"),
+    ("layout", "真ん中からの距離: norm(p, dim=1)", [],
+     "求めた値そのものが答えです。"),
+])
+def test_infer_stage_follows_uses(
+    name: str, uses: str, usable: list[str], told: str, tmp_path: Path
+) -> None:
+    """
+    新しい座標などから計算する値がある課題だけが, 推論の段階へ進む. モデルの無い
+    課題でも変わらない. 進まない課題には理由を伝え, 書き出すコードも推論パッケー
+    ジを作らない
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    uses: str
+        学習の後に使う値 (None なら書かない)
+    usable: list[str]
+        推論パッケージになる値の名前
+    told: str
+        要らない理由の一部
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    problem = answer(composed(name), f"{PART}.compose.uses", uses)
+    needed = bool(usable)
+    assert bundled_uses(problem, read_composed(problem)) == usable
+    infer = stage_needs(problem)["infer"]
+    assert infer["needed"] == needed and told in infer.get("reason", "")
+    steps = {step["stage"]: step["text"] for step in next_steps(problem)}
+    listed = f"使う値 ({'、'.join(usable)}) ごとに"
+    assert (listed in steps.get("infer", "")) == needed
+
+    make_project(problem, tmp_path)
+    script = (tmp_path / "train.py").read_text(encoding="utf-8")
+    config = (tmp_path / "configs/default/train.yaml").read_text("utf-8")
+    readme = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert ("make_formula_bundles" in script) == needed
+    requires = next(line for line in config.splitlines()
+                    if line.startswith("requires:"))
+    assert ("inference" in requires) == needed
+    assert ("- `inference/`: " in readme) == needed
+
+
+def test_trained_formula_is_usable(tmp_path: Path) -> None:
+    """
+    学習した後に, 使う値の推論パッケージが実験の中にでき, 新しい座標の表で計算で
+    きる. 作れないときも学習は終わり, 理由を伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    make_project(composed("heat"), tmp_path)
+    text = train(tmp_path)
+    assert MADE.format("温度") in text
+    place = next((tmp_path / "outputs").glob("*/*/*")) / "inference"
+    row, = json.loads((place / "formulas.json").read_text("utf-8"))["formulas"]
+    inference = pytest.importorskip("ml_inference")
+    table = pd.DataFrame({"x": [0.0, 0.5], "t": [0.2, 0.4]})
+    frame = inference.predict(place / row["bundle"], table)
+    assert list(frame["status"]) == ["ok", "ok"]
+    assert frame["温度"].notna().all()
+
+    # 使う値を config から消した後の学習では, 推論パッケージを作れない
+    file = tmp_path / "configs/default/train.yaml"
+    config = file.read_text("utf-8")
+    written = "  uses:\n    温度:\n      formula: u(x, t)\n"
+    assert written in config
+    file.write_text(config.replace(written, ""), "utf-8")
+    text = train(tmp_path)
+    assert "推論パッケージを作れませんでした (ValueError): " in text
+    assert "保存先: " in text
+
+
+def test_solved_shape_is_usable(tmp_path: Path) -> None:
+    """
+    学習するモデルの無い課題でも, 求めた半径と太さの形から, 新しい座標の表で外形
+    までの距離を計算できる. 半径そのものは推論パッケージにせず, 理由を伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    make_project(composed("ring"), tmp_path)
+    text = train(tmp_path)
+    assert MADE.format("部品") in text
+    assert "「半径の値」: 新しいデータや座標から計算する値ではありません" in text
+    run = next((tmp_path / "outputs").glob("*/*/*"))
+    row, other = json.loads(
+        (run / "inference/formulas.json").read_text("utf-8")
+    )["formulas"]
+    assert other["bundle"] is None
+    inference = pytest.importorskip("ml_inference")
+    frame = inference.predict(
+        run / "inference" / row["bundle"],
+        pd.DataFrame({"x": [0.0, 0.6, 2.0], "y": [0.0, 0.8, 0.0]})
+    )
+
+    # 中心, 半径 1 の点, 外側の点の値から, 求めた半径と太さに戻る
+    center, near, far = frame["部品"]
+    radius, half = (2 - far + center) / 2, (2 - far - center) / 2
+    assert near == pytest.approx(abs(1 - radius) - half, abs=1e-5)
+    assert 0.2 <= radius <= 1.8 and 0.05 <= half <= 0.6
+
+
+def test_calculated_values_are_usable(tmp_path: Path) -> None:
+    """
+    学ぶものの無い計算だけの課題でも, 座標と乱数から計算する値は推論パッケージに
+    なり, 新しい座標と件数で計算し直せる. 1 つに決まった値と, 作る数を選べない乱
+    数の値だけなら, 推論の段階へ進まない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    names = "幅: 0.2\nx: 0..1\n高さ = 幅 * sin(pi * x)"
+    for uses in ("倍の幅: 幅 * 2", "値段の並び: 100 * exp(幅 * normal(9, 1))"):
+        infer = stage_needs(calculated(names, None, uses))["infer"]
+        assert not infer["needed"] and "計算した値そのもの" in infer["reason"]
+
+    problem = calculated(names, None, "波の高さ: 高さ\n値段の並び: 100 * exp(幅"
+                         " * normal(件数, 1))\n倍の幅: 幅 * 2")
+    assert stage_needs(problem)["infer"] == {"needed": True, "training": True}
+    told = {step["stage"]: step["text"] for step in next_steps(problem)}
+    assert told["infer"].startswith("計算が終わると、学習の後に使う値 (波の高さ、"
+                                    "値段の並び) ごとに")
+    project = tmp_path / "project"
+    make_project(problem, project)
+    assert "- `inference/`: " in (project / "README.md").read_text("utf-8")
+
+    for module in TRAINING:
+        pytest.importorskip(module)
+    text = train(project, ())
+    assert MADE.format("波の高さ") in text and MADE.format("値段の並び") in text
+    assert "「倍の幅」: 新しいデータや座標から計算する値ではありません" in text
+    place = next((project / "outputs").glob("*/*/*")) / "inference"
+    wave, price, _ = json.loads(
+        (place / "formulas.json").read_text("utf-8")
+    )["formulas"]
+    inference = pytest.importorskip("ml_inference")
+    frame = inference.predict(place / wave["bundle"],
+                              pd.DataFrame({"x": [0.25, 0.5]}))
+    assert list(frame["波の高さ"]) == pytest.approx(
+        [0.2 * math.sin(math.pi / 4), 0.2], abs=1e-6
+    )
+    drawn = inference.predict(place / price["bundle"],
+                              {"count": 7, "seed": 0})
+    assert len(drawn) == 7 and (drawn["値段の並び"] > 0).all()
+
+
+def train(
+    project: Path, changes: Sequence[str] = ("trainer.epochs=2",
+                                             "compose.points=16")
+) -> str:
+    """
+    短い学習を最後まで通し, 端末に出た文を返す関数
+
+    Parameters
+    ----------
+    project: Path
+        書き出したプロジェクト
+    changes: Sequence[str] = ("trainer.epochs=2", "compose.points=16")
+        学習を短くする設定 (計算だけの課題には無い)
+
+    Returns
+    ----------
+    text: str
+        端末に出た文
+    """
+    done = subprocess.run(
+        [sys.executable, "train.py", *changes], cwd=project,
+        capture_output=True, text=True, timeout=600
+    )
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+
+    return done.stdout

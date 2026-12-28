@@ -299,6 +299,44 @@ def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
     return kind, places
 
 
+def use_kinds(
+    reading: Reading, data: Mapping[str, Optional[list]]
+) -> dict[str, str]:
+    """
+    学習の後に使う値ごとに, 何から計算し直せるかを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所が無いもの)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+
+    Returns
+    ----------
+    kinds: dict[str, str]
+        使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 学習に使った件と
+        1 つずつ対応する値, 既製のモデルに部品を足して調整した値, 作る数を「件数」
+        で書いていない乱数の値は, 計算し直せないので空
+    """
+    checker, book = Checker(reading, data, {}), Shapes(reading, data).book
+    each = each_names(reading)
+    tuned = {name for name, model in reading.models.items()
+             if model.get("lora")}
+    kinds = {}
+    for name, item in reading.uses.items():
+        kind, _ = use_kind(checker, item["formula"])
+        used = used_names(
+            parse_formula(item["formula"], reading.models, mixed=True), book
+        )
+        held = used & tuned or kind == DATA and used & each or (
+            kind == DRAWN and COUNT not in used
+        )
+        kinds[name] = "" if held else kind
+
+    return kinds
+
+
 def redrawn(
     reading: Reading, book: Book, tree: ast.expr, used: set[str]
 ) -> bool:
