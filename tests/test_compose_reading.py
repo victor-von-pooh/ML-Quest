@@ -195,12 +195,12 @@ def test_column_names() -> None:
                      "for_": "for", "x": "x", "x_": "x "}
 
 
-def test_functions_of_ml_found() -> None:
+def test_functions_of_ml_modelcontrol() -> None:
     """
-    式で使える関数と決まった数は, 全て ML-Found で計算できる (ML-Found に先に
-    増えた関数は, 写しを合わせるまで画面で使えないだけなので落とさない)
+    式で使える関数と決まった数は, 全て ML-ModelControl で計算できる (先に増え
+    た関数は, 写しを合わせるまで画面で使えないだけなので落とさない)
     """
-    found = pytest.importorskip("ml_found.formula_syntax")
+    found = pytest.importorskip("ml_modelcontrol.formula.syntax")
     assert set(CONSTANTS) <= set(found.CONSTANTS)
     for name, entry in FUNCTIONS.items():
         wider = found.FUNCTIONS[name]

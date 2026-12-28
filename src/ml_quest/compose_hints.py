@@ -6,6 +6,7 @@ import re
 from typing import Iterable, Optional
 
 from ml_quest.formula_book import PROGRESS
+from ml_quest.formula_syntax import OTHER_NAMES
 
 # まだ書けない課題で, 形だけを残す道
 OWN_WAY = (
@@ -166,54 +167,21 @@ SYMBOLS: tuple[tuple[str, str], ...] = (
      PROGRESS_WAY),
 )
 
-# この画面では使えない関数から, 同じ値になる書き方 (無ければ空)
+# 使えない関数のうち, 式の決まりの側の案内 (OTHER_NAMES) に無いものから, 同じ値に
+# なる書き方 (無ければ空)
 FUNCTION_WAYS: dict[str, str] = {
-    "log10": "log(x) / log(10)", "log2": "log(x) / log(2)",
-    "asin": "atan2(x, sqrt(1 - x^2))", "acos": "atan2(sqrt(1 - x^2), x)",
-    "atan": "atan2(x, 1)", "arcsin": "atan2(x, sqrt(1 - x^2))",
-    "arccos": "atan2(sqrt(1 - x^2), x)", "arctan": "atan2(x, 1)",
     "asinh": "log(x + sqrt(x^2 + 1))", "arcsinh": "log(x + sqrt(x^2 + 1))",
     "acosh": "log(x + sqrt(x^2 - 1))", "arccosh": "log(x + sqrt(x^2 - 1))",
     "atanh": "log((1 + x) / (1 - x)) / 2",
     "arctanh": "log((1 + x) / (1 - x)) / 2",
-    "square": "x^2", "pow": "x^y", "matmul": "a @ b", "dot": "a @ b",
-    "rmse": "sqrt(mse(a, b))", "rms": "sqrt(mean(x^2))",
-    "hypot": "sqrt(x^2 + y^2)", "cot": "1 / tan(x)", "d2": "d(u, x, x)",
-    "cross_entropy": "ce(logits, 番号)",
-    "concat": "cat(a, b)", "concatenate": "cat(a, b)",
-    "conv1d": "conv(x, w)", "conv2d": "conv(x, w)",
-    "flatten": "reshape(x, -1)", "diagonal": "einsum('ii->i', A)",
-    "outer": "einsum('i,j->ij', a, b)", "cdist": "dist(a, b)",
-    "eigvalsh": "eigh(A)[0]", "mod": "x % y",
-    "rand_like": "uniform_noise(x)", "randn_like": "noise(x)",
-    **dict.fromkeys(("segment_sum", "scatter_add", "scatter_sum",
-                     "index_add"), "sum_at(v, 番号, 番号の数)"),
-    **dict.fromkeys(("segment_mean", "scatter_mean", "mean_at"),
-                    "sum_at(v, 番号, 番号の数) / max(1, sum_at(0 * v + 1, 番"
-                    "号, 番号の数))"),
-    **dict.fromkeys(("segment_max", "scatter_max"),
-                    "max_at(v, 番号, 番号の数)"),
-    "erf": "2 * cdf(x * sqrt(2)) - 1", "gelu": "x * cdf(x)",
-    "elu": "max(x, exp(min(x, 0)) - 1)",
-    **dict.fromkeys((
-        "convolve", "eig", "eigvals", "gamma", "gather", "grad", "hstack",
-        "interp", "interpolate", "kron", "lgamma", "mape", "median", "pad",
-        "pinv", "quantile", "sec", "topk", "tril", "triu", "vstack"
-    ), "")
-}
-
-# この画面では使えない, 形を変える関数から, 書き方. 元の大きさで書く数が変わる
-SHAPE_WAYS: dict[str, str] = {
-    "view": "reshape(x, 2, 3) のように、変えた後の大きさを書きます。",
-    "unsqueeze": "reshape(x, 1, 3) や reshape(x, 3, 1) のように、軸を足した後"
-                 "の大きさを書きます。",
-    "squeeze": "reshape(x, 4, 3) のように、長さ 1 の軸を外した後の大きさを書き"
-               "ます。",
-    "permute": "einsum('ijk->kij', x) のように、-> の後に、並べ替えた後の軸の"
-               "順を書きます。",
-    **dict.fromkeys(("expand", "broadcast_to"),
-                    "x + zeros(3, 2) のように、広げた後の大きさの zeros を足し"
-                    "ます。")
+    "rms": "sqrt(mean(x^2))", "cot": "1 / tan(x)", "d2": "d(u, x, x)",
+    "eigvalsh": "eigh(A)[0]",
+    **dict.fromkeys(("scatter_sum", "index_add"),
+                    "sum_at(v, 番号, 番号の数)"),
+    "scatter_max": "max_at(v, 番号, 番号の数)",
+    "mean_at": "sum_at(v, 番号, 番号の数) / max(1, sum_at(0 * v + 1, 番号, 番号"
+               "の数))",
+    **dict.fromkeys(("eig", "eigvals", "gamma", "lgamma", "mape", "sec"), "")
 }
 
 # 式に使えるもの (どこが違うかを言い切れないときに並べる)
@@ -363,13 +331,15 @@ def function_hint(message: str) -> Optional[str]:
     hint: Optional[str]
         案内 (数式で普通に使う関数でなければ None)
     """
+    # 元の文に, 同じ値になる書き方が付いている関数
     name = message.split(" ")[0]
-    if name not in (*FUNCTION_WAYS, *SHAPE_WAYS):
+    if name in OTHER_NAMES:
+        return message
+    if name not in FUNCTION_WAYS:
         return None
-    way = FUNCTION_WAYS.get(name)
+    way = FUNCTION_WAYS[name]
     hint = f"{name} という関数は、まだ使えません。" + (
-        f"{way} と書くと、同じ値になります。" if way
-        else SHAPE_WAYS.get(name, "")
+        f"{way} と書くと、同じ値になります。" if way else ""
     )
 
     return hint

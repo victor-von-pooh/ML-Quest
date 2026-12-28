@@ -143,13 +143,13 @@ def test_every_function_has_a_shape() -> None:
 
 
 @pytest.mark.parametrize("formula", FORMULAS)
-def test_sizes_match_ml_found(formula: str) -> None:
+def test_sizes_match_values(formula: str) -> None:
     """
-    書き出す前に計算した形は, ML-Found で計算した値の形と同じ
+    書き出す前に計算した形は, ML-ModelControl で計算した値の形と同じ
     """
     torch = pytest.importorskip("torch")
-    scope = pytest.importorskip("ml_found.compose.scope")
-    found = pytest.importorskip("ml_found.formula")
+    scope = pytest.importorskip("ml_modelcontrol.formula.scope")
+    found = pytest.importorskip("ml_modelcontrol.formula.compute")
     tree = parse_formula(formula)
     value = found.compute(tree, scope.Scope(
         values_of(NAMES), generator=torch.Generator().manual_seed(0)
