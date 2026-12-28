@@ -1695,11 +1695,58 @@ def solved_text(node: ast.Call, right: str, form: str = "{}") -> str:
     return text
 
 
+def eye_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    単位行列の行の数に, 数でない値を渡していることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        eye の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (書いた数か, 大きさが分からなければ空)
+    """
+    item = node.args[0]
+
+    # 件数を count で数えても, 計算した値なので行の数には使えない
+    counted = [call.args[0] for call in ast.walk(item)
+               if isinstance(call, ast.Call) and call.args]
+    given = next((part for part in (item, *counted)
+                  if shapes.tree(part)), None)
+    if given is None:
+        return ""
+    sizes = shapes.tree(given)
+    message = "eye の括弧の中には、行の数を整数で書いてください (例: eye(3))。" + (
+        f"{value_text(item, sizes)} は、1 つの数ではありません。"
+        if given is item else
+        f"{ast.unparse(item).replace('**', '^')} は、計算して決まる値なので使え"
+        "ません。"
+    )
+    column = next((part.id for part in ast.walk(given)
+                   if isinstance(part, ast.Name)
+                   and len(shapes.tree(part) or []) == 2), None)
+    if is_rows(sizes[0]) and column is not None:
+        message += (
+            f"件どうしの表で、同じ件の所だけを 1 にするなら、where(dist({column}"
+            f", {column}) == 0, 1, 0) と書きます ({column} が同じ値の件どうしも "
+            "1 になります)。"
+        )
+    elif isinstance(sizes[0], int):
+        message += f"{value_text(given, sizes)} の行の数なら、eye({sizes[0]}) です。"
+
+    return message
+
+
 # 関数から, 渡した値の大きさの確かめ方
 CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
-    "einsum": contracted_message, "conv": filter_message,
+    "einsum": contracted_message, "conv": filter_message, "eye": eye_message,
     **dict.fromkeys(GROUPED, grouped_message),
     **dict.fromkeys(SOLVERS, solved_message)
 }

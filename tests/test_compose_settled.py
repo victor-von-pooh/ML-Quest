@@ -3,6 +3,8 @@
 値の式で使う書き方のテスト
 """
 
+from typing import Optional
+
 import pytest
 
 from ml_quest.compose import compose_config, read_compose
@@ -45,27 +47,78 @@ def test_only_needed_rows_are_settled() -> None:
     assert [*config["constants"]] == ["角", "輪", "幅"]
 
 
-@pytest.mark.parametrize(("row", "term"), [
-    # 毎回引き直す乱数, 求める値, 範囲から引く座標
-    ("形 = normal(3)", ""),
-    ("形 = 2 * y", ""),
-    ("形 = s * ones(3)", ""),
-    # 変わる値を使う途中の量を使う
-    ("元 = 2 * y\n形 = 元 + 1", ""),
-    # 微分する相手
-    ("形 = ones(3)", " + sum(d(sum(形^2), 形))")
+@pytest.mark.parametrize("row", [
+    # 求める値, 範囲から引く座標, 求める値を使う途中の量
+    "形 = 2 * y", "形 = s * ones(3)", "元 = 2 * y\n形 = 元 + 1",
+    # 乱数を「:」にしても, 求める値が残る
+    "揺れ = normal(3)\n形 = 揺れ + y"
 ])
-def test_changing_rows_cannot_be_the_start(row: str, term: str) -> None:
+def test_changing_rows_cannot_be_the_start(row: str) -> None:
     """
-    学習の間に変わる値は, 始めの値に使えないことを伝える. 微分する相手にした量
-    も, 決まっている値に移すと微分できなくなるので, 移さない
+    学習の間に変わる値は, 始めの値に使えないことを伝える
     """
     fault, = read_compose(
         f"s: 0..1\ny: 求める 3\n{row}\nx: 求める 3, 始め 形",
-        f"差: mean((s * x - y)^2){term}"
+        "差: mean((s * x - y)^2)"
     ).faults
     assert fault.text == "x: 求める 3, 始め 形"
     assert fault.message == (
         "始めの値の式: 形 は、学習の間に変わる値です。ここで使えるのは、決まって"
         "いる値だけです。"
     )
+
+
+@pytest.mark.parametrize(("rows", "measure"), [
+    ("揺れ = normal(3)\nx: 求める 3, 始め 揺れ", None),
+    # 乱数を使う途中の量から始める行が 2 つあっても, 直すのは乱数の行だけ
+    ("揺れ = normal(3)\n形 = 2^2 * 揺れ\nx: 求める 3, 始め 形\n"
+     "y: 求める 3, 始め 形 + 1", None),
+    ("揺れ = normal(3)\nx: 求める 3", "大きさ (最良 mean(揺れ)): mean(x)")
+])
+def test_drawn_row_is_fixed_by_a_colon(
+    rows: str, measure: Optional[str]
+) -> None:
+    """
+    毎回引き直す乱数から始める課題では, 乱数の行を「:」に替えれば 1 回だけ引くこ
+    とを伝える. そのとおりに直すと, 直す所が残らない
+    """
+    terms = "差: mean(x^2)" + (" + mean(y^2)" if "y: " in rows else "")
+    fault, = read_compose(rows, terms, measure).faults
+    assert fault.text == "揺れ = normal(3)"
+    assert fault.example == "揺れ: normal(3)"
+    assert "計算のたびに引き直す乱数" in fault.message
+    fixed = rows.replace(fault.text, fault.example)
+    assert read_compose(fixed, terms, measure).faults == []
+
+
+@pytest.mark.parametrize("middle", ["", "元 = 形 + 1\n"])
+def test_row_of_a_slope_needs_a_twin_to_start(middle: str) -> None:
+    """
+    d で微分する相手にした量は, 決まっている値に移すと微分できなくなる. 同じ式の
+    行を足す書き方を伝え, そのとおりに直すと, 直す所が残らない
+    """
+    start = "元" if middle else "形"
+    row = f"x: 求める 3, 始め {start}"
+    terms = "差: mean(x^2) + sum(d(sum(形^2), 形))"
+    fault, = read_compose(f"形 = 2^2 * ones(3)\n{middle}{row}", terms).faults
+    assert fault.text == row
+    assert "形 は、d( ) で微分する相手にした量" in fault.message
+    assert "「形の始め: 2^2 * ones(3)」の行を足して" in fault.message
+    assert read_compose(
+        "形 = 2^2 * ones(3)\n形の始め: 2^2 * ones(3)\n"
+        + middle.replace("形", "形の始め") + row.replace("始め 形", "始め 形の始め"),
+        terms
+    ).faults == []
+
+
+@pytest.mark.parametrize("middle", ["", "元 = 形 + 1\n"])
+@pytest.mark.parametrize("body", ["ones(3", "foo(3)", "ones(3) +* 2"])
+def test_only_the_unread_row_is_told(body: str, middle: str) -> None:
+    """
+    式を読めない行の量から始めるときは, 読めない行の直す所だけを伝える
+    """
+    start = "元" if middle else "形"
+    fault, = read_compose(
+        f"形 = {body}\n{middle}x: 求める 3, 始め {start}", "差: mean(x^2)"
+    ).faults
+    assert fault.text == f"形 = {body}"

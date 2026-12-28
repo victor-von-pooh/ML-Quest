@@ -584,6 +584,29 @@ def test_every_pair_of_data_rows_needs_reshape() -> None:
         assert "[:, 0] と書" in fault.sentence
 
 
+@pytest.mark.parametrize(("size", "way"), [
+    ("x", "where(dist(x, x) == 0, 1, 0) と書きます"),
+    ("x[:, 0]", "where(dist(x, x) == 0, 1, 0) と書きます"),
+    ("count(x > 0)", "where(dist(x, x) == 0, 1, 0) と書きます"),
+    ("p", "p (4 x 2) の行の数なら、eye(4) です。"),
+    ("sum(p)", "p (4 x 2) の行の数なら、eye(4) です。")
+])
+def test_size_of_eye_is_a_written_count(size: str, way: str) -> None:
+    """
+    単位行列の行の数に, データの列や計算した値を渡すと学習の始めに止まるので, 書
+    き出す前に伝える. 決まっている数の名前は使える
+    """
+    names, data = "n: 3\nm = 4\np: 求める 4 x 2", {"x": [1]}
+    fault, = read_compose(names, f"a: sum(p^2) * mean(x) + sum(eye({size}))",
+                          None, data).faults
+    assert fault.sentence.count("行の数を整数で書いてください") == 1
+    assert way in fault.sentence
+    assert read_compose(
+        names, "a: sum(p^2) + sum(eye(n)) + sum(eye(2 * n)) + sum(eye(m))"
+        " + sum(where(dist(x, x) == 0, 1, 0))", None, data
+    ).faults == []
+
+
 # 3 台の位置と速さを, 2 つの強さで動かす課題
 CARTS = "始: [[1, 0], [-0.8, 0.5], [0.5, -1]]\nk: 求める 2\n"
 
