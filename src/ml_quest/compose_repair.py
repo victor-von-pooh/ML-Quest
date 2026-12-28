@@ -69,6 +69,16 @@ WITH_AXIS = re.compile(
     r"(?<![\w.])(?:" + "|".join(AXIS_SECOND) + r")(?=\()"
 )
 
+# 軸を 1 つずつまとめても, 一度にまとめても, 同じ値になる関数. 例: mean(a,
+# dim=(1, 2)) は mean(mean(a, dim=2), dim=1). 分散や標準偏差は同じ値にならない
+FOLDING = re.compile(
+    r"(?<![\w.])(?:sum|mean|prod|max|min|norm|logsumexp)(?=\()"
+)
+
+# 並べて書いた軸の番号と, それを dim= に書いたもの. 例: (1, 2), dim=(1, 2)
+AXES = r"[\[(]\s*(-?\d+(?:\s*,\s*-?\d+)+)\s*,?\s*[\])]"
+MANY_AXES = re.compile(rf"dim\s*=\s*{AXES}")
+
 # 最後の値の書き方
 LAST = re.compile(r"\[\s*(?:end|last|最後|最終|終わり)\s*\]")
 
@@ -102,8 +112,8 @@ def repaired(
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
     steps = (spelled_sides, spelled_pointed, spelled_bars, spelled_logic,
-             spelled_words, spelled_lists, spelled_slopes, spelled_places,
-             spelled_products, spelled_labels)
+             spelled_words, spelled_lists, spelled_axes, spelled_slopes,
+             spelled_places, spelled_products, spelled_labels)
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
     fixed = spelled_logic(checker, plain_line(text).replace("**", "^"))
@@ -594,11 +604,55 @@ def axis_named(piece: str) -> str:
     Returns
     ----------
     named: str
-        例: dim=1 (番号だけでなければ, そのまま)
+        例: dim=1, dim=(1, 2) (番号だけでなければ, そのまま)
     """
-    named = f"dim={piece}" if re.fullmatch(r"-?\d+", piece) else piece
+    named = f"dim={piece}" if re.fullmatch(rf"-?\d+|{AXES}", piece) else piece
 
     return named
+
+
+def spelled_axes(checker: "Checker", text: str) -> str:
+    """
+    mean(a, dim=(1, 2)) のように, いくつもの軸をまとめる式を, 1 つずつまとめる
+    式に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式. 例: mean(mean(a, dim=2), dim=1)
+    """
+    spelled = text
+    for found in reversed(list(FOLDING.finditer(spelled))):
+        end = closing(spelled, found.end())
+        if end is None:
+            continue
+        value, *rest = split_outside(spelled[found.end() + 1:end], ",")
+        many = [MANY_AXES.fullmatch(item) for item in rest]
+        axes = [int(axis) for item in many if item
+                for axis in item.group(1).split(",")]
+
+        # 前からの番号と後ろからの番号が混ざると, 同じ軸かを決められない
+        if not axes or len({axis < 0 for axis in axes}) > 1 or (
+            len(set(axes)) < len(axes)
+        ):
+            continue
+
+        # まとめた軸は無くなるので, 残りの軸の番号が変わらない順にまとめる. 前か
+        # らの番号なら後ろの軸から, 後ろからの番号なら前の軸から
+        others = [item for item, axis in zip(rest, many) if not axis]
+        for axis in sorted(axes, reverse=axes[0] >= 0):
+            value = (f"{found.group()}("
+                     f"{', '.join([value, f'dim={axis}', *others])})")
+        spelled = f"{spelled[:found.start()]}{value}{spelled[end + 1:]}"
+
+    return spelled
 
 
 def spelled_slopes(checker: "Checker", text: str) -> str:

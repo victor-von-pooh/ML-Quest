@@ -254,6 +254,12 @@ class Checker:
                 len(split_outside(text, ",")) == 1
             ) else "2 つの式は、行を分けて、1 つずつ名前を付けてください。"
             hint = f"この書き方は読めません。{hint}" if hint else ""
+        elif "dim= には整数を" in message and re.search(
+            r"dim\s*=\s*[\[(]", text
+        ):
+            hint = ("dim= に書ける軸は 1 つです。いくつもの軸をまとめるときは、"
+                    "1 つずつまとめるか、reshape で 1 つの軸にしてからまとめて"
+                    "ください。")
         else:
             hint = ""
         explained = hint or message
