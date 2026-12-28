@@ -187,7 +187,8 @@ def array_state(torch: Any, script: Any, y: Any, **values: Any) -> dict:
     return state
 
 
-def described(given: list, target: list, scale: Optional[dict] = None) -> dict:
+def described(given: list, target: list, scale: Optional[dict] = None,
+              dtype: str = "float32") -> dict:
     """
     ML-EDA の model_inputs が数値の配列のデータセットで返す値を作る関数
 
@@ -199,6 +200,8 @@ def described(given: list, target: list, scale: Optional[dict] = None) -> dict:
         1 件の正解の形
     scale: Optional[dict] = None
         入力の標準化の値
+    dtype: str = "float32"
+        入力の値の型
 
     Returns
     ----------
@@ -206,8 +209,7 @@ def described(given: list, target: list, scale: Optional[dict] = None) -> dict:
         model_inputs の返り値
     """
     inputs = {
-        "inputs": [{"name": "x", "shape": [None, *given],
-                    "dtype": "float32"}],
+        "inputs": [{"name": "x", "shape": [None, *given], "dtype": dtype}],
         "task": "regression", "target": "target", "target_kind": "array",
         "outputs": target[0], "target_shape": target, "input_scale": scale,
     }

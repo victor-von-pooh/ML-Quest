@@ -3991,6 +3991,9 @@ FORM = $form
 # 正解の配列をそろえた正解の種類 (ML-EDA の model_inputs の target_kind)
 ARRAY_KIND = "array"
 
+# このスクリプトを書き出したときの, 入力と正解の値の種類
+WRITTEN_KINDS = $written_kinds
+
 # 学習の loss (config の output.loss) と, 書いていないときの既定
 LOSSES = {"mse": nn.MSELoss(), "l1": nn.L1Loss()}
 DEFAULT_LOSS = $loss
@@ -4118,6 +4121,44 @@ def original_unit(
     return restored
 
 
+def check_kinds(inputs: dict, y_train: torch.Tensor) -> None:
+    """
+    入力と正解が実数か複素数かが, 書き出したときと同じかを確かめる関数
+
+    違うまま学習すると, 虚部を捨てた値で最後まで進む
+
+    Parameters
+    ----------
+    inputs: dict
+        ML-EDA の model_inputs の値
+    y_train: torch.Tensor
+        学習用の分割の正解
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        書き出した後に, 入力か正解の実数と複素数が替わった場合
+    """
+    given = str(inputs["inputs"][0]["dtype"]).startswith("complex")
+    found = {"入力": "複素数" if given else "実数",
+             "正解": "複素数" if y_train.is_complex() else "実数"}
+    changed = "、".join(
+        f"{name}は{kind}ではなく{found[name]}"
+        for name, kind in WRITTEN_KINDS.items() if found[name] != kind
+    )
+    if changed:
+        raise ValueError(
+            "学習のコードを書き出したときと、値の種類が違います。データセットの"
+            f"{changed}です。このまま学習すると、正しい結果になりません。問題の"
+            "設定に今のデータを入れて、学習のコードを書き出し直してください。モデ"
+            "ルも、新しい README のとおりに作り直してください。"
+        )
+
+
 def output_width(dataset: Dataset, inputs: dict) -> int:
     """
     モデルの出力の大きさ (チャンネルの数) を求める関数
@@ -4169,7 +4210,7 @@ def target_state(
     ----------
     ValueError
         レシピに正解の配列をそろえる手順が無い場合と, 正解の形がデータ
-        セットの説明と違う場合
+        セットの説明と違う場合と, 書き出した後に値の種類が替わった場合
     """
     # 正解の配列の形と名前 (ML-EDA が, 書き出しと同じ値を返す)
     inputs = model_inputs(dataset.path)
@@ -4187,6 +4228,7 @@ def target_state(
             f"説明の形 {shape} と合いません. ML-EDA を新しいバージョンに"
             "して, データセットを書き出し直してください"
         )
+    check_kinds(inputs, y_train)
 
 $scale_lines
     names = [str(name)
@@ -6242,6 +6284,9 @@ def array_pieces(stages: dict) -> dict[str, str]:
                    for name, texts in ARRAY_INPUT_PIECES.items()})
     pieces["read_input"] = ("x.to(torch.complex64)" if target
                             else "x.abs()" if given else "x.float()")
+    kinds = {"入力": "複素数" if given else "実数",
+             "正解": "複素数" if target else "実数"}
+    pieces["written_kinds"] = literal(kinds)
     pieces["check_kind"] = (COMPLEX_OUTPUT_CHECKS[0] if target
                             else COMPLEX_OUTPUT_CHECKS[1] if given else "")
 
