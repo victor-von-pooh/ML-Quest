@@ -2065,7 +2065,10 @@ def compose_steps(problem: dict) -> list[dict]:
             f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
             f"ます。{RESIZE_HINT}"
         ) if sizes else ""
-        divided = dividing_text(problem)
+        divided = dividing_text(problem) if divides else (
+            "表の行を組ごとにまとめるか、決まった順に使う式があるので、分割も並"
+            "べ替えもしないでください。"
+        )
         split = divided + language_split(
             reading, bool(written_split(problem))
         ) if reading.sequences else (

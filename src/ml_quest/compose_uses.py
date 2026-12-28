@@ -8,6 +8,7 @@ from ml_quest.compose_check import (
     UNEVEN_PARTS, Checker, called_names, used_names
 )
 from ml_quest.compose_fit import misfit
+from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_language import is_language
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
@@ -275,11 +276,12 @@ def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
 
     # 学習するモデルの無い課題では, いつも全ての件を一度に使うので, データは決ま
     # っている値と同じ. 件をまとめた値 (新しい点での予測など) も, 座標と一緒に計
-    # 算した値も, 求めた値の横に並べたデータも残せる. 形から探す式の課題は, 行を
-    # 学習用とテスト用に分けるときだけ, 件ごとの値になる
-    parted = reading.networks if reading.law is None else (
-        splits_rows(reading, checker.data)
-    )
+    # 算した値も, 求めた値の横に並べたデータも残せる. 形から探す式の課題と, 行の
+    # 組か順に頼る式のある課題は, 行を学習用とテスト用に分けるときだけ, 件ごとの
+    # 値になる
+    parted = splits_rows(reading, checker.data) if (
+        reading.law is not None
+    ) else reading.networks and not joins_rows(reading, checker.data)
     given = used & set(checker.data) - set(reading.defined)
 
     # 「件数」はその課題では表の行の数に決まるので, 乱数で作る値に数えない
@@ -662,10 +664,14 @@ def aimed_samples(
             found.setdefault(aim, written)
 
     # 1 件ごとに求める値のある課題では, ほかの件に対応する値が無い. 1 枚だけの
-    # グラフは, 分けずに毎回全て使う
-    rows = "全ての頂点と辺" if is_one_network(reading.graph) else (
-        "学習に使った件" if each_names(reading) else "学習に使っていないデータ"
-    )
+    # グラフは, 分けずに毎回全て使う. 行の組か順に頼る式のある課題では, 全ての
+    # 行を学習に使う
+    if is_one_network(reading.graph):
+        rows = "全ての頂点と辺"
+    elif each_names(reading) or joins_rows(reading, data):
+        rows = "学習に使った件"
+    else:
+        rows = "学習に使っていないデータ"
     samples = []
     for aim, written in list(found.items())[:MOST_SAMPLES - 1]:
         title = f"{aim} の予想" if aim.isidentifier() else "データの予想"
