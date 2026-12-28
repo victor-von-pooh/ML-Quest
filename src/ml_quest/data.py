@@ -20,8 +20,10 @@ import yaml
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
+from ml_quest.compose_language import is_nested
 from ml_quest.compose_role import (
-    data_columns, is_composed, read_composed, used_data
+    data_columns, is_composed, loading_options, read_composed, used_data,
+    written_columns
 )
 from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
 from ml_quest.demonstrations import demonstration_record
@@ -2429,6 +2431,8 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     """
     書いた式で使う列のうち, 数でない列の名前を返す関数
 
+    文として学ぶ列は, 数に直すと学べないので除く
+
     Parameters
     ----------
     problem: dict
@@ -2446,8 +2450,9 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     reading, named = read_composed(problem), data_columns(problem)
     if reading.faults:
         return []
-    names = [named[name] for name in used_data(problem, reading)
-             if named[name] in data.frame
+    used, written = used_data(problem, reading), written_columns(problem)
+    names = [named[name] for name in used
+             if named[name] in data.frame and named[name] not in written
              and data.frame[named[name]].dtype.kind not in "biuf"]
 
     return names
@@ -2526,7 +2531,8 @@ def data_findings(
             "warning", f"{PART}.compose.names",
             f"式で使う列 {'、'.join(lettered)} は、数の列ではありません。カテ"
             "ゴリの列は、データの分析で「ラベルエンコード」の手順を足して、数に"
-            "直してください。文の列は、式では使えません。"
+            "直してください。言語モデルに文として学ばせる列なら、「qa: 文 問いの"
+            "列 に続けて 答えの列」のような行を足して使います。"
         ))
 
     # 目的の列と当たりのクラス (全ての値で, 数は数として比べる)
@@ -3262,6 +3268,83 @@ def directory_entries(folder: Path, limit: int) -> tuple[list, list]:
     return files, folders
 
 
+def nested_columns(frame: pd.DataFrame, columns: list[str]) -> list[str]:
+    """
+    1 つのセルに発言などの並びが入った列を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読んだ表
+    columns: list[str]
+        見る列の名前 (文として学ぶ列)
+
+    Returns
+    ----------
+    nested: list[str]
+        列の名前
+    """
+    nested = [column for column in columns
+              if column in frame and any(map(is_nested, frame[column]))]
+
+    return nested
+
+
+def unwritten_columns(problem: dict, source: str) -> list[str]:
+    """
+    読めなかったデータの, 並びが入っているので文字のまま読めない列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    source: str
+        データの場所
+
+    Returns
+    ----------
+    nested: list[str]
+        列の名前 (文として学ぶ列が無いか, ほかの理由で読めなければ空)
+    """
+    written = written_columns(problem)
+    if not written:
+        return []
+    try:
+        data, _ = read_data(source, get_value(problem, "data.loader"),
+                            dict(reading_options(problem) or {}), None)
+    except (ValueError, OSError, ImportError):
+        return []
+    nested = nested_columns(data.frame, written)
+
+    return nested
+
+
+def nested_result(columns: list[str]) -> dict:
+    """
+    並びが入った列を文として学べないことを伝える, 分析の結果を返す関数
+
+    Parameters
+    ----------
+    columns: list[str]
+        列の名前
+
+    Returns
+    ----------
+    result: dict
+        analyze_data の結果 (直す所だけ)
+    """
+    message = (
+        f"列 {'、'.join(columns)} には、1 行に 1 つの文でなく、発言などの並び"
+        "が入っています。このままでは、かっこや引用符まで文として学びます。1 行"
+        "に 1 組の、問いの列と答えの列に分けた表を入れ直してください。"
+    )
+    result = {"overview": None, "suggestions": [], "findings": [
+        finding("error", f"{PART}.compose.names", message)
+    ]}
+
+    return result
+
+
 def analyze_data(problem: dict) -> Optional[dict]:
     """
     入れたデータを読み直して分析し, 概要, 答えの候補, 確認を返す関数
@@ -3299,7 +3382,7 @@ def analyze_data(problem: dict) -> Optional[dict]:
         eda = import_eda()
         data, note = read_data(
             source, get_value(problem, "data.loader"),
-            dict(reading_options(problem) or {}),
+            dict(loading_options(problem) or {}),
             active_value(problem, f"{PART}.time_column")
         )
         target = active_value(problem, f"{PART}.target.column")
@@ -3308,6 +3391,11 @@ def analyze_data(problem: dict) -> Optional[dict]:
             data, target=target if target in columns else None
         )
     except Exception as error:
+        # 発言の並びの列が理由なら, 読み方でなく表の作り方で直す
+        nested = unwritten_columns(problem, source)
+        if nested:
+            return nested_result(nested)
+
         # ML-EDA が無いだけなら, 入れれば消えることも
         message = f"データを読めません: {open_reason(error, Path(source))}"
         if importlib.util.find_spec("ml_eda") is None:
@@ -3317,6 +3405,11 @@ def analyze_data(problem: dict) -> Optional[dict]:
             finding("error", "data.source", message)
         ]}
         return result
+
+    # CSV に文字で書いた発言の並び
+    nested = nested_columns(data.frame, written_columns(problem))
+    if nested:
+        return nested_result(nested)
 
     # 概要, 候補, 確認
     series = profiled.get("timeseries") or {}

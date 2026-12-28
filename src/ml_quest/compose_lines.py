@@ -1,6 +1,6 @@
 # 役割「式で組み立てる」の答えの, 1 行ずつの読み取り. 式で使うもの (範囲, 決
-# まっている値, 求める値, モデル, 途中の量, 繰り返し), 小さくするものと守る
-# 条件, 確認に使う値を, ML-Found の compose に渡す形にする. 画面が書いた行を
+# まっている値, 求める値, 文, モデル, 途中の量, 繰り返し), 小さくするものと
+# 守る条件, 確認に使う値を, ML-Found の compose に渡す形にする. 画面が書いた行を
 # その場で確かめるので, PyTorch を読まない
 import copy
 import keyword
@@ -9,7 +9,9 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
-from ml_quest.compose_hints import bracket_hint, lost_words, written_words
+from ml_quest.compose_hints import (
+    READY_EXAMPLE, bracket_hint, lost_words, written_words
+)
 from ml_quest.compose_numbers import (
     NAME, UNIT, is_formula, measured_fix, never_negative, number_of,
     split_unit, tidy, ungrouped
@@ -71,6 +73,27 @@ OTHER_OPTIONS = {
 
 # モデルの行の初めに書かれやすい, 「モデル」と同じ意味の語
 MODEL_WORDS = r"(?:ニューラル)?ネットワーク|ネット|[Mm]odel|[Nn]etwork|[Nn]et|NN"
+
+# 文の行に付けた名前の後ろに付けて, 式で使えるようにする名前 (モデルが見る位
+# 置の印と, 正解のトークンの番号. ML-Found の compose の sequences と同じ)
+TEXT_ENDINGS = ("_mask", "_labels")
+
+# LoRA の rank を書かないときの値
+LORA_RANK = 8
+
+# 文, 既製のモデル, 調整の前のモデルの行の書き方と, その 3 つのどれかを書こう
+# としている行
+TEXT_LINE = re.compile(
+    rf"文\s+(?:({NAME}?)\s*に続けて\s*({NAME})|({NAME}))$"
+)
+READY_LINE = re.compile(r"既製のモデル\s*[,:]?\s*(.*)$")
+UNTUNED_LINE = re.compile(rf"({NAME}?)\s*の\s*調整の?前(?:のモデル)?$")
+LANGUAGE_LINE = re.compile(
+    r"文(?:章)?(?:\s+[^\W\d]|$)|既製のモデル|(?:.*の\s*)?調整の?前(?:のモデル)?$"
+)
+
+# 既製のモデルを名前だけで書いた行 (Hugging Face の「持ち主/名前」の形)
+READY_NAME = re.compile(r"[\w.-]+/[\w.-]+(?:\s*,.*)?$")
 
 # 上付きの数字から, 式の書き方
 RAISED = str.maketrans({
@@ -185,7 +208,8 @@ AFTER_RANGE = ("範囲の後に書けるのは、範囲の中で値が上下す�
 FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
     "-3..3」、モデル「u: モデル x, t -> 1」、計算して作る量「f = d(u, x)」、繰"
-    "り返し「pos: 100 回, 始め x0, 次 pos + dt * vel[step]」です。"
+    "り返し「pos: 100 回, 始め x0, 次 pos + dt * vel[step]」、文「qa: 文 "
+    f"question に続けて answer」、既製のモデル「{READY_EXAMPLE}」です。"
 )
 
 
@@ -261,17 +285,19 @@ class Fault:
 
 @dataclass
 class Reading:
-    # 読んだ行. 初めの 8 つは ML-Found の compose の項目と同じ形
+    # 読んだ行. 初めの 9 つは ML-Found の compose の項目と同じ形
     places: dict[str, Any] = field(default_factory=dict)
     constants: dict[str, Any] = field(default_factory=dict)
     unknowns: dict[str, dict] = field(default_factory=dict)
+    sequences: dict[str, dict] = field(default_factory=dict)
     models: dict[str, dict] = field(default_factory=dict)
     values: dict[str, str] = field(default_factory=dict)
     loops: dict[str, dict] = field(default_factory=dict)
     terms: dict[str, dict] = field(default_factory=dict)
     measures: dict[str, dict] = field(default_factory=dict)
 
-    # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり
+    # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり (既製のモデ
+    # ルは pretrained に名前, 調整の前のモデルは of に相手だけ)
     networks: dict[str, dict] = field(default_factory=dict)
 
     # 座標の名前から, 範囲の中で値が上下する回数 (書いたものだけ)
@@ -342,6 +368,25 @@ class Reading:
         return outputs
 
     @property
+    def texts(self) -> list[str]:
+        """
+        文の行から式で使えるようになる名前を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        texts: list[str]
+            文の名前と, 後ろに _mask と _labels を付けた名前
+        """
+        texts = [name + ending for name in self.sequences
+                 for ending in ("", *TEXT_ENDINGS)]
+
+        return texts
+
+    @property
     def defined(self) -> list[str]:
         """
         「式で使うもの」に書いた全ての名前を返す関数
@@ -355,8 +400,8 @@ class Reading:
         names: list[str]
             名前 (読めた行だけ)
         """
-        names = [*self.places, *self.constants, *self.unknowns, *self.models,
-                 *self.outputs, *self.values, *self.states]
+        names = [*self.places, *self.constants, *self.unknowns, *self.texts,
+                 *self.models, *self.outputs, *self.values, *self.states]
 
         return names
 
@@ -629,7 +674,9 @@ def check_taken(name: str, body: str) -> None:
     LineError
         使えない名前の場合
     """
-    called = is_model(body)
+    called = is_model(body) or body.startswith("既製のモデル") or (
+        UNTUNED_LINE.match(body) is not None
+    )
     if (called and name in FUNCTIONS) or (
         name in TAKEN_NAMES and (called or body.startswith("求める"))
     ):
@@ -906,7 +953,9 @@ def read_item(
         )
     name = names[0]
     repeated = re.match(r"(\S+?)\s*回(?!\w)\s*(.*)$", body)
-    if is_model(body):
+    if LANGUAGE_LINE.match(body):
+        read_language(name, body, reading)
+    elif is_model(body):
         reading.models[name], reading.networks[name] = model_of(name, body)
     elif repeated:
         add_state(name, repeated.group(1), repeated.group(2), reading)
@@ -981,6 +1030,27 @@ def cycles_of(
     cycles = int(count) if count == int(count) else count
 
     return rest, cycles
+
+
+def is_language_row(text: str) -> bool:
+    """
+    文か既製のモデルか調整の前のモデルを書こうとした行かを返す関数
+
+    Parameters
+    ----------
+    text: str
+        書いた行
+
+    Returns
+    ----------
+    written: bool
+        名前の後に, どれかの書き始めがあれば True (直す所の文を, まだ書けない
+        種類の案内に替えない)
+    """
+    body = re.split("[:=]", plain_line(text), maxsplit=1)[-1].strip()
+    written = bool(LANGUAGE_LINE.match(body) or READY_NAME.match(body))
+
+    return written
 
 
 def place_of(body: str) -> Optional[Any]:
@@ -1099,6 +1169,9 @@ def unread_constant(
         error = unread_list(name, body)
     elif message and "," not in body:
         error = LineError(message, fixed and f"{name}: {fixed}", swapped)
+    elif READY_NAME.match(body):
+        error = LineError(f"この書き方は読めません。{FORMS}",
+                          f"{name}: 既製のモデル {body}")
     else:
         error = LineError(f"この書き方は読めません。{FORMS}")
 
@@ -1449,6 +1522,124 @@ def plain_option(text: str) -> str:
             option = f"{word} {found.group(1)}"
 
     return option
+
+
+def read_language(name: str, body: str, reading: Reading) -> None:
+    """
+    文, 既製のモデル, 調整の前のモデルの行を読む関数
+
+    Parameters
+    ----------
+    name: str
+        名前
+    body: str
+        例: 文 question に続けて answer, 既製のモデル Qwen/Qwen3-0.6B,
+        LoRA 8, policy の調整の前
+    reading: Reading
+        読んだものを足す先
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    LineError
+        書き方が合わない場合
+    """
+    text, ready = TEXT_LINE.match(body), READY_LINE.match(body)
+    untuned = UNTUNED_LINE.match(body)
+    if text:
+        prompt, answer, whole = text.groups()
+        reading.sequences[name] = {"answer": whole} if whole else {
+            "prompt": prompt, "answer": answer
+        }
+    elif ready:
+        reading.models[name], reading.networks[name] = ready_model_of(
+            name, ready.group(1)
+        )
+    elif untuned:
+        # 相手の行が後にあってもよいように, 突き合わせは全ての行を読んでから
+        reading.models[name] = {"of": untuned.group(1)}
+        reading.networks[name] = {"of": untuned.group(1)}
+    elif body.startswith("文"):
+        raise LineError(
+            "「文」の後には、問いの列と答えの列を「に続けて」でつないで書きま"
+            "す。答えを書かせず、文の続きだけを学ぶなら、列を 1 つだけ書きま"
+            "す (例: 文 text)。", f"{name}: 文 question に続けて answer"
+        )
+    else:
+        raise LineError(
+            "どのモデルの調整の前かがありません。", f"{name}: policy の調整の前"
+        )
+
+
+def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
+    """
+    既製のモデルの, 名前と学習の決まりを読む関数
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前
+    body: str
+        「既製のモデル」の後. 例: Qwen/Qwen2.5-0.5B-Instruct, LoRA 8
+
+    Returns
+    ----------
+    model: dict
+        ML-Found の models の 1 つ (学習するなら checkpointing と, 書いてあ
+        れば lora. 学習しないなら frozen)
+    network: dict
+        pretrained (Hugging Face の名前か, フォルダの場所)
+
+    Raises
+    ----------
+    LineError
+        名前が無い場合と, 名前の後に「, 」が無い場合, 読めない項目がある場合
+    """
+    place, *options = split_outside(body, ",")
+    place = place.removeprefix("https://huggingface.co/")
+    if not place or re.fullmatch(r"LoRA\s*\d*|固定", place, re.IGNORECASE):
+        raise LineError(
+            "既製のモデルの名前がありません。Hugging Face の名前か、重みを置い"
+            "たフォルダの場所を書いてください。", f"{name}: 既製のモデル "
+            + ", ".join(["Qwen/Qwen2.5-0.5B-Instruct",
+                         *filter(None, [place, *options])])
+        )
+    # 「, 」が抜けると, 学習の決まりまでモデルの名前として読み, 全ての重みを学
+    # 習してしまう
+    joined = re.fullmatch(r"(.*\S)\s+(LoRA\s*\d*|固定)", place, re.IGNORECASE)
+    if joined:
+        raise LineError(
+            f"「{joined.group(2)}」の前に「, 」がないので、モデルの名前の続きと"
+            "して読まれます。", f"{name}: 既製のモデル "
+            + ", ".join([*joined.groups(), *options])
+        )
+    model: dict = {}
+    for text in options:
+        tuned = re.fullmatch(r"LoRA\s*(\d*)", text, re.IGNORECASE)
+        if tuned and int(tuned.group(1) or LORA_RANK):
+            model["lora"] = int(tuned.group(1) or LORA_RANK)
+        elif text == "固定":
+            model["frozen"] = True
+        else:
+            raise LineError(
+                f"「{text}」を読めません。既製のモデルの名前の後に書けるのは、"
+                "LoRA 8 (数は rank) と、固定です。何も書かなければ、全ての"
+                "重みを学習します。", f"{name}: 既製のモデル {place}, LoRA 8"
+            )
+    if "lora" in model and "frozen" in model:
+        raise LineError(
+            "LoRA は学習するモデルに付けるものなので、「固定」と一緒には書けま"
+            "せん。", f"{name}: 既製のモデル {place}, LoRA {model['lora']}"
+        )
+    # 学習するモデルは, 途中の計算を捨ててメモリを減らす (長い文ほど効く)
+    if "frozen" not in model:
+        model["checkpointing"] = True
+    network = {"pretrained": place}
+
+    return model, network
 
 
 def port_of(text: str) -> Optional[dict]:

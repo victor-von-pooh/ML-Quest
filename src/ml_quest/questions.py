@@ -1244,6 +1244,7 @@ SPLIT_NAMES = {
     "group": "グループごと",
     "group_time": "グループと時刻の組",
     "stratified_group": "グループの層化",
+    "given": "列に書いた分け方",
     "none": "分けない",
 }
 
@@ -1268,6 +1269,10 @@ SPLITS = [
      "label": f"{SPLIT_NAMES['stratified_group']} (同じグループの行は同じ分割に、"
               "クラスの割合をそろえて。分類だけ)",
      "grouped": True},
+    {"value": "given",
+     "label": f"{SPLIT_NAMES['given']} (train、valid、test を書いた列のとおり"
+              "に)",
+     "grouped": False},
     {"value": "none", "label": f"{SPLIT_NAMES['none']} (全て学習用)",
      "grouped": False},
 ]
@@ -1949,7 +1954,11 @@ QUESTIONS: list[dict[str, Any]] = [
              "時刻の値は、式の中で pos[-1] と書きます。progress は、学習の間に"
              " 0 から 1 に進む数です。「β = progress」のように、少しずつ強くし"
              "たい重みに使います。手元のデータを入れると、データの名前は、書か"
-             "なくても式で使えます。"},
+             "なくても式で使えます。言語モデルの調整なら、「qa: 文 question に続"
+             "けて answer」 (問いの列と答えの列)、「policy: 既製のモデル "
+             "Qwen/Qwen2.5-0.5B-Instruct, LoRA 8」、「base: policy の調整の前」、"
+             "「teacher: 既製のモデル …, 固定」と書き、式では "
+             "policy(qa, qa_mask) と qa_labels (正解) を使います。"},
     {"id": f"{PART}.compose.terms", "section": 5, "kind": "text",
      "required": True, "when": COMPOSED, "examples": TERM_SAMPLES,
      "title": "小さくするものと、守る条件は何ですか",

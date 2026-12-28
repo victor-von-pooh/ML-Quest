@@ -103,10 +103,11 @@ jobs:
       # 固定と同じ名前を 2 つの場所から入れられないので, 依存は入れずに入れる.
       # torchvision は torch と同じ場所から入れる (別の場所の版が混ざると,
       # 既製の重みの雛形の学習で torchvision の演算が読めないため).
-      # transformers は, 文の分類で BERT を読む雛形の学習のテストに要る
+      # transformers は, 文の分類で BERT を読む雛形と, 言語モデルを調整する課題
+      # の学習のテストに, peft は, その調整の LoRA に要る
       - run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,data]" pyarrow openpyxl gymnasium transformers \
+          pip install -e ".[dev,data]" pyarrow openpyxl gymnasium transformers peft \
             "ml-found[fid] @ git+https://github.com/victor-von-pooh/ML-Found.git" \
             "ml-modelcontrol @ git+https://github.com/victor-von-pooh/ML-ModelControl.git"
           pip install --no-deps \
@@ -116,7 +117,7 @@ jobs:
       # 新しい ML-EDA を要るようになったら, data の ML-EDA の固定を更新する
       - run: |
           pip check
-          python -c "import ml_found, ml_modelcontrol, ml_inference, ml_eda, torch, PIL, pyarrow, openpyxl, gymnasium, pytorch_fid, transformers"
+          python -c "import ml_found, ml_modelcontrol, ml_inference, ml_eda, torch, PIL, pyarrow, openpyxl, gymnasium, pytorch_fid, transformers, peft, tokenizers"
       # pytest が失敗したらジョブを止める
       - shell: bash
         run: |

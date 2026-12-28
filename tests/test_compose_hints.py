@@ -216,6 +216,7 @@ def test_near_names_keep_the_meaning(
     ("L: モデル tokens -> 1000, 語彙 1000", "番号を受け取るモデル"),
     ("E: 学習済み resnet50", "公開されている学習済みのモデル"),
     ("u: GNN 点, 辺 -> 1", "大きさの違うグラフを何枚も学ぶ課題は、まだ"),
+    ("policy: Qwen2.5-0.5B, LoRA 8", "「policy: 既製のモデル Qwen/"),
     ("env: gym CartPole", "外のプログラム"),
 ])
 def test_unwritable_kinds_are_told(line: str, words: str) -> None:

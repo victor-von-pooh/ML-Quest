@@ -127,6 +127,9 @@ class Shapes:
             place = reading.places[name]
             sizes = [ROWS, place.get("size", 1) if isinstance(place, dict)
                      else 1]
+        elif name in reading.texts:
+            # 文の長さは, 1 回に渡す組ごとに変わる
+            sizes = [ROWS, None]
         elif name in reading.unknowns:
             sizes = list(reading.unknowns[name].get("shape") or [])
         elif name in self.book.rows:
@@ -1459,7 +1462,8 @@ PARTS: dict[str, Callable[[Sizes], list[Sizes]]] = {
 
 def followed(reading: Reading, name: str) -> dict:
     """
-    モデルの形の決まりを, 同じ形にする相手までたどって返す関数
+    モデルの形の決まりを, 同じ形にする相手か, 調整して作るもとのモデルまで
+    たどって返す関数
 
     Parameters
     ----------
@@ -1471,13 +1475,16 @@ def followed(reading: Reading, name: str) -> dict:
     Returns
     ----------
     network: dict
-        inputs と outputs を持つ決まり (相手が無ければ空)
+        inputs と outputs を持つ決まり (既製のモデルなら pretrained. 相手が
+        無ければ空)
     """
     seen = [name]
     network = reading.networks.get(name, {})
-    while "copies" in network and network["copies"] not in seen:
-        seen.append(network["copies"])
-        network = reading.networks.get(seen[-1], {})
+    leader = network.get("copies") or network.get("of")
+    while leader is not None and leader not in seen:
+        seen.append(leader)
+        network = reading.networks.get(leader, {})
+        leader = network.get("copies") or network.get("of")
 
     return network
 

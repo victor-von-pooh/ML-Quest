@@ -5,13 +5,14 @@
 from itertools import combinations
 from typing import Optional, Sequence
 
+from ml_quest.compose_language_drafts import drafted_kind
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
     answer_names, derived_values, distance, exact_templates, is_exact,
-    is_near, joined_values, known_values, matched_values, missed_axes,
-    missing_needs, needs_sentences, own_words, role_label, role_rows,
-    uncovered, unused_text, with_derived
+    is_near, joined_values, known_values, language_kind, matched_values,
+    missed_axes, missing_needs, needs_sentences, own_words, role_label,
+    role_rows, uncovered, unused_text, with_derived
 )
 from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
@@ -161,6 +162,22 @@ COMPOSE_STEP = (f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、使うものと式�
 # 「学ばない」を選ぶことがある
 SOLVE_STEP = (f"良さや条件を式で書けるなら、「{ROLE_NAMES[COMPOSE]}」を選ぶと、使う"
               "ものと式を書くだけで、解くためのコードを書き出せます。")
+
+# 文を出す雛形が合う課題で, 続きを書く形の言語モデルを調整したい人に伝えること
+LANGUAGE_STEP = (
+    "この雛形で使うのは、読む側と書く側に分かれたモデル (T5 や MarianMT など) で"
+    "す。GPT や Llama のように続きを書く形の言語モデルを調整するなら、"
+    f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、式の例が入ります。"
+)
+
+# 続きを書く形の言語モデルの調整で, 入れた例の説明 (form.language_kind の値か
+# ら)
+LANGUAGE_DRAFTS = {
+    "answers": "正解の答えを書かせる式",
+    "preference": "選ばれた答えと選ばれなかった答えの組から学ぶ DPO の式",
+    "distill": "教師のモデルのトークンごとの確率をまねる式",
+    "texts": "文の続きを当てる式",
+}
 
 # 式でも書けない課題で, 形だけを残す案内
 OWN_STEP = (f"式で書けない課題なら、「{ROLE_NAMES[OWN]}」を選ぶと、書いた形を"
@@ -1167,6 +1184,8 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
                  *written_sentences(known_values("shapes", answers["shapes"]),
                                     rows),
                  *text_only_sentences(answers, rows)]
+    if language_kind(answers) and all(row["kind"] == "text" for row in rows):
+        sentences.append(LANGUAGE_STEP)
 
     # 別々のもの (形の違う 2 つの配列など) も一度に学べるとは受け取られない
     # ように
@@ -1522,6 +1541,55 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
         known_values("clues", answers["clues"])
     )
     sentences += limit_sentences(rows) + caution_sentences(rows)
+
+    return sentences
+
+
+def language_guides(problem: dict, answers: dict) -> list[str]:
+    """
+    続きを書く形の言語モデルを調整する課題で, 式の例のどこを直すかと, ほかの
+    進め方の文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (役割が「式で組み立てる」)
+    answers: dict
+        部品の名前から答え (language_kind が値を返すもの)
+
+    Returns
+    ----------
+    sentences: list[str]
+        次にできることの文の並び
+    """
+    # 例に手を入れた後は, 例の話をしない
+    kind = language_kind(answers)
+    fields = {name: get_value(problem, f"{PART}.compose.{name}")
+              for name in ("names", "terms", "measures")}
+    sentences = [] if drafted_kind(fields) is None else [
+        f"{LANGUAGE_DRAFTS[kind]}の例を入れました。"
+        f"「{BY_ID[f'{PART}.compose.names']['title']}」で、列の名前とモデルの"
+        "名前を、自分のものに書き替えてください。"
+    ]
+    if kind == "distill":
+        sentences.append(
+            "表には、問いの列のほかに、答えの列も要ります。教師の確率は、その答え"
+            "の文に沿って、トークンごとに比べます。"
+        )
+        sentences.append(
+            "教師のモデルではなく、検査の合否や採点を手がかりにするなら、良い"
+            f"答えと悪い答えの組を作り、「{BY_ID[f'{PART}.clues']['title']}」で"
+            f"「{answer_names('clues', ['human'])[0]}」を選ぶと、組から学ぶ式の"
+            "例に替わります。正解の文を用意できるなら、"
+            f"「{answer_names('clues', ['labels'])[0]}」を選んでください。"
+        )
+    if kind == "answers":
+        sentences.append(
+            "翻訳や要約のように、読む側と書く側に分かれたモデル (T5 や "
+            f"MarianMT など) を使うなら、「{BY_ID[ROLE_KEY]['title']}」で"
+            f"「{ROLE_NAMES['predict']}」を選んでください。"
+        )
+    sentences.append("残りの問いに答えると、学習のコードを書き出せます。")
 
     return sentences
 
@@ -2377,12 +2445,20 @@ def form_support(problem: dict) -> Optional[dict]:
              *limit_sentences(rows, UNREAD), *caution_sentences(rows),
              *joined,
              *output_choice(problem, answers, rows),
-             *([SOLVE_STEP] if solvable else [])
+             *([SOLVE_STEP] if solvable else []),
+             *([LANGUAGE_STEP] if LANGUAGE_STEP in sentences else [])
              ] if status == "ready" else []
 
     # 式で組み立てると決めた後は, 雛形に足りないものは伝えない
     guides = next_sentences(problem, status, answers, rows, needs, stages)
-    if role == COMPOSE:
+    if role == COMPOSE and language_kind(answers) is not None:
+        # 雛形が合っても使わないので, 合うとは言わない (画面は, 合うときには案
+        # 内を出さない)
+        status, needs, notes = "partial", [], []
+        sentences = ["続きを書く形の言語モデル (GPT や Llama の形) の調整とし"
+                     "て、書いた式から学習のコードを組み立てます。"]
+        guides = language_guides(problem, answers)
+    elif role == COMPOSE:
         needs = []
         sentences = ["雛形を使わずに、書いた式から学習のコードを組み立てます"
                      "。"]

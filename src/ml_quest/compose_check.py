@@ -11,7 +11,12 @@ from ml_quest.compose_hints import (
     USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
 )
 from ml_quest.compose_intent import check_intent
-from ml_quest.compose_lines import Fault, Reading, split_outside, way_word
+from ml_quest.compose_language import (
+    is_ready, language_message, moving_note, settle_untuned, text_faults
+)
+from ml_quest.compose_lines import (
+    Fault, Reading, is_language_row, split_outside, way_word
+)
 from ml_quest.compose_names import (
     CONTENT_NAMES, plain_name, renamed_data, size_text
 )
@@ -69,8 +74,8 @@ class Checker:
             *reading.models,
             *(name for name in reading.broken if name not in reading.defined)
         ]
-        self.moving = [name for name in self.names
-                       if name not in (*reading.models, *reading.outputs)]
+        still = (*reading.models, *reading.outputs, *reading.texts)
+        self.moving = [name for name in self.names if name not in still]
 
     def settled_message(self, text: str) -> str:
         """
@@ -244,6 +249,9 @@ class Checker:
             直す所の文 (無ければ空)
         """
         networks = self.reading.networks
+        message = language_message(self.reading, tree, self.data)
+        if message:
+            return message
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -280,6 +288,13 @@ class Checker:
         for name in formula_names(tree):
             owner = self.reading.outputs.get(name, name)
             model = self.reading.models.get(owner)
+            if model is not None and is_ready(self.reading, owner):
+                text = next(iter(self.reading.sequences), "qa")
+                message = (
+                    f"既製のモデル {name} には、{name}({text}, {text}_mask) の"
+                    "ように、読ませる文を括弧の中に書いてください。"
+                )
+                return message
             if model is not None and not model.get("inputs"):
                 message = (
                     f"モデル {owner} は大きさだけで決めているので、括弧なしの "
@@ -314,6 +329,9 @@ def check_reading(
     checker = Checker(reading, data, traits)
     check_data(reading, data)
     check_constants(checker)
+    for name, message in (*text_faults(reading, data),
+                          *settle_untuned(reading)):
+        add_fault(reading, "names", name, message)
     check_values(checker)
     check_models(checker)
     check_formulas(checker)
@@ -333,8 +351,32 @@ def check_reading(
         reading.faults += misfits(Shapes(reading, opened(data, UNEVEN_PARTS)))
     if not (reading.faults or reading.unfit):
         reading.unfit += misfits(Shapes(reading, data))
+    if not reading.faults:
+        note_moving(reading)
     name_kinds(checker)
     reading.faults.sort(key=fault_place)
+
+
+def note_moving(reading: Reading) -> None:
+    """
+    手本にする既製のモデルまで学習で変わる式に, 確認を求める文を足す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    None
+    """
+    for name, item in reading.terms.items():
+        message = moving_note(
+            reading, parse_formula(item["formula"], reading.models)
+        )
+        if message:
+            number, shown = reading.lines["terms", name]
+            reading.notes.append(Fault("terms", number, shown, message))
 
 
 def name_kinds(checker: Checker) -> None:
@@ -353,9 +395,9 @@ def name_kinds(checker: Checker) -> None:
     reading = checker.reading
     faults, hinted = [], set()
     for fault in reading.faults:
-        hint = "" if fault.field != "names" or not fault.line else (
-            kind_hint(fault.text, checker.names)
-        )
+        hint = "" if fault.field != "names" or not fault.line or (
+            is_language_row(fault.text)
+        ) else kind_hint(fault.text, checker.names)
         if not hint:
             faults.append(fault)
         elif fault.line not in hinted:
@@ -685,13 +727,16 @@ def check_learned(reading: Reading) -> None:
     # 学ぶもの
     learned = [
         *(name for name, item in reading.models.items()
-          if not item.get("frozen") and not item.get("follows")),
+          if not any(item.get(key) for key in ("frozen", "follows", "of"))),
         *reading.unknowns
     ]
     if not learned:
+        ready = next((f"{name}: 既製のモデル {network['pretrained']}, LoRA 8"
+                      for name, network in reading.networks.items()
+                      if "pretrained" in network), None)
         reading.faults.append(Fault(
             "names", 0, "", "学ぶものがありません。求める値か、学ぶモデルを "
-            "1 つ以上書いてください。", "p: 求める 8 x 2, -3..3"
+            "1 つ以上書いてください。", ready or "p: 求める 8 x 2, -3..3"
         ))
         return
 
@@ -710,6 +755,22 @@ def check_learned(reading: Reading) -> None:
             f"{PROGRESS} (0 から 1) と書きます。"
         )
         return
+
+    # どの式にも出てこない, 学ばないモデル (固定したものと調整の前のもの)
+    called = set().union(*(
+        used_names(tree, book) for tree in (*trees.values(), *(
+            parse_formula(item["formula"], reading.models, mixed=True)
+            for item in reading.measures.values()
+        ))
+    ))
+    leaders = {item.get("follows") for item in reading.models.values()}
+    for name in reading.models:
+        if name not in {*called, *learned, *leaders}:
+            add_fault(
+                reading, "names", name,
+                f"{name} を使う式がありません。式の中で使うか、使わないなら、こ"
+                "の行を消してください。"
+            )
 
     # 小さくするもの 1 つずつが使う, 学ぶもの
     found: set[str] = set()
@@ -761,7 +822,7 @@ def check_sizes(
         data, opened(data, UNEVEN_PARTS), opened(data, data)
     ))
     for name, network in reading.networks.items():
-        if "copies" in network:
+        if "copies" in network or is_ready(reading, name):
             continue
         counts = {len(node.args) for node in calls_of(reading, name)
                   if node.args}
@@ -849,7 +910,7 @@ def check_cycles(reading: Reading) -> None:
     """
     used = {
         place for name, network in reading.networks.items()
-        if "copies" not in network
+        if "inputs" in network
         for port, trees in zip(network["inputs"].values(),
                                passed_trees(reading, name))
         if "cycles" in port

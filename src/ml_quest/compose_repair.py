@@ -6,6 +6,7 @@ import re
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from ml_quest.compose_hints import USABLE
+from ml_quest.compose_language import labels_fixed
 from ml_quest.compose_lines import (
     NAME, Reading, plain_line, split_outside
 )
@@ -93,7 +94,7 @@ def repaired(
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
     steps = (spelled_bars, spelled_words, spelled_lists, spelled_slopes,
-             spelled_places, spelled_products)
+             spelled_places, spelled_products, spelled_labels)
     fixed = plain_line(text).replace("**", "^")
     # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
@@ -715,6 +716,33 @@ def spelled_products(checker: "Checker", text: str) -> str:
     text = "".join(spelled)
 
     return text
+
+
+def spelled_labels(checker: "Checker", text: str) -> str:
+    """
+    ce(policy(qa, qa_mask), qa) のような, 正解の渡し間違いを直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式 (文の行が無いか, 読めない式なら, そのまま)
+    """
+    if not checker.reading.sequences:
+        return text
+    try:
+        tree = parse_formula(text, checker.models, mixed=True)
+    except FormulaError:
+        return text
+    spelled = labels_fixed(checker.reading, tree)
+
+    return spelled
 
 
 def is_product(

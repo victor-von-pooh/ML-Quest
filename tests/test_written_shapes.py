@@ -251,12 +251,22 @@ def test_checker_alone_is_not_ready() -> None:
     正解の文が無く, 検査の合否だけで学ぶ課題には, 使えると言わない. 正解の文
     から始める道と, 正解の用意のしかたは伝える. 正解の文が要ることを先に言う
     """
-    support = form_support(shaped_problem("work", "text", "program",
+    support = form_support(shaped_problem("work", "image", "program",
                                           "teacher"))
     assert support["status"] == "partial"
     assert ("この雛形で始めるなら、正解の文が要ります。「プログラムや数式」"
             "は、Python のコードや LaTeX の式のような、決まった書き方の文と"
             "して学びます。") in support["text"]
+
+    # 文を読む課題には, 言語モデルの調整の式の例が入る. 教師のモデルが無い人に
+    # は, 合否から組を作る道と, 正解の文から学ぶ道を伝える
+    problem = shaped_problem("work", "text", "program", "teacher")
+    assert get_value(problem, f"{PART}.role") == "compose"
+    support = form_support(problem)
+    assert support["status"] == "partial"
+    steps = "".join(support["next"])
+    assert "検査の合否や採点を手がかりにするなら" in steps
+    assert "正解の文を用意できるなら、「正解がある」を選んで" in steps
 
 
 def test_policy_plan_keeps_its_template() -> None:
