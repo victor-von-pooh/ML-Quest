@@ -1,0 +1,214 @@
+"""
+ロボットの実演の記録 (LeRobot の形のフォルダ) を入れると, 動き方を決める課題の
+式の例が, 記録の状態と操作の列に合うことを確認するテスト
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import test_demonstrations
+from composed import PART
+from ml_quest import COMPOSE, answer, attach_data, get_value
+from ml_quest.compose import read_compose
+from ml_quest.compose_lines import FIELDS
+from ml_quest.compose_motion_drafts import (
+    MOTION_DRAFTS, Columns, fitted_drafts
+)
+from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.demonstrations import rating_of, spread_of
+from ml_quest.support import form_support
+from test_compose_motion import FORMS, shaped, written_of
+from test_compose_rows import train
+from test_compose_training import TRAINING
+
+# 記録の列に合わせる例の名前
+KINDS = ("rewards", "model", "world", "imitation")
+
+
+def attached(problem: dict, root: Path, cameras: tuple = ()) -> dict:
+    """
+    問題の設定に, 小さな LeRobot の形のフォルダを入れる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    root: Path
+        フォルダを作る場所
+    cameras: tuple = ()
+        カメラの名前
+
+    Returns
+    ----------
+    problem: dict
+        データを入れた問題の設定
+    """
+    records = test_demonstrations.write_records(root / "robot", cameras)
+    problem = attach_data(problem, str(records), copy_to=str(root / "copies"))
+
+    return problem
+
+
+@pytest.mark.parametrize("rating", [
+    {}, {"reward": "reward"}, {"success": "success"}
+])
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(("size", "count"), [(1, 1), (2, 1), (14, 7)])
+def test_fitted_drafts_are_read(
+    kind: str, size: int, count: int, rating: dict
+) -> None:
+    """
+    状態と操作の列がいくつでも, 記録の列に合わせた例に直す所と, 確認を求める所
+    は無い. 報酬から学ぶ例は, 記録にある報酬か成功の列を使う
+    """
+    states = tuple(f"関節の{number}" for number in range(size))
+    actions = tuple(f"action_{number}" for number in range(count))
+    draft = fitted_drafts(Columns(
+        states, actions, "episode",
+        {name: (-0.25, 120.0) for name in (*states, *actions, "reward")},
+        **rating
+    ))[kind]
+    reading = read_compose(
+        **{name: draft[name] for name in FIELDS},
+        data={name: [1] for name in (
+            "episode", *states, *actions, *rating.values()
+        )}
+    )
+    assert [fault.sentence for fault in reading.faults] == []
+    assert [note.sentence for note in reading.notes] == []
+    if kind == "rewards":
+        assert all(name in draft["names"] for name in rating.values())
+        assert ("目標" in draft["names"]) == (not rating)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_records_fit_draft(kind: str, tmp_path: Path) -> None:
+    """
+    式の例が入った後に記録を入れると, 列に合わせた例に替わり, 何も書き替えずに
+    直す所が無くなる. 記録を別の表に替えると, 初めの例に戻る
+    """
+    pytest.importorskip("ml_eda")
+    problem = answer(shaped(**FORMS[kind]), f"{PART}.role", COMPOSE)
+    assert written_of(problem) == MOTION_DRAFTS[kind]
+    fitted = attached(problem, tmp_path)
+    assert get_value(fitted, f"{PART}.role") == COMPOSE
+    names = written_of(fitted)["names"]
+    assert "次のstate_x, 次のstate_y: state_x, state_y の次の行" in names
+    assert compose_faults(fitted) == compose_notes(fitted) == []
+    first = form_support(fitted)["next"][0]
+    assert "入れた記録の状態と操作の列に合わせて" in first
+
+    # 後から役割を選んでも同じ例になる
+    later = attached(shaped(**FORMS[kind]), tmp_path / "later")
+    assert written_of(answer(later, f"{PART}.role", COMPOSE)) == (
+        written_of(fitted)
+    )
+
+    # 書き替えた式は, 記録を入れても残る
+    own = answer(problem, f"{PART}.compose.uses", "動き: 今")
+    assert written_of(attached(own, tmp_path / "own")) == written_of(own)
+    table = tmp_path / "table.csv"
+    pd.DataFrame({"位置": range(20), "力": range(20)}).to_csv(table)
+    other = attach_data(fitted, str(table), copy_to=str(tmp_path / "copies"))
+    assert written_of(other) == MOTION_DRAFTS[kind]
+
+
+def test_camera_records_keep_sample(tmp_path: Path) -> None:
+    """
+    カメラのある記録では, 1 件の中身が画像になるので, 列に合わせない
+    """
+    pytest.importorskip("ml_eda")
+    problem = answer(shaped(**FORMS["imitation"]), f"{PART}.role", COMPOSE)
+    seen = attached(problem, tmp_path, ("top",))
+    assert written_of(seen) == MOTION_DRAFTS["imitation"]
+    assert "合わせて" not in form_support(seen)["next"][0]
+
+
+@pytest.mark.parametrize(("values", "spread"), [
+    ([100, 341, 220], [220, 98]), ([0.1234, 0.1236], [0.1235, 0.0001]),
+    ([0.3, 0.3], [0.3, 1]), ([0.1] * 1000, [0.1, 1]),
+    ([-0.001, 0.0, -2.0, 2.0], [0, 1.4])
+])
+def test_spread_is_short(values: list, spread: list) -> None:
+    """
+    中心と幅は, 読める桁の数に丸める. 動かさない軸の幅は 0 でなく 1 にする
+    """
+    found = spread_of(pd.Series(values))
+    assert found == pytest.approx(spread)
+    assert "-0" not in [f"{value:g}" for value in found]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_fitted_draft_is_trained(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    記録を入れるだけで, 欄に何も書かずに学習の終わりまで通る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+
+    # 10 行先まで続く長さの実演
+    monkeypatch.setattr(test_demonstrations, "LENGTH", 25)
+    problem = answer(shaped(**FORMS[kind]), f"{PART}.role", COMPOSE)
+    problem = attached(problem, tmp_path)
+    for key, value in (
+        ("issue.pain", "動き方を決めたい。"), (f"{PART}.what", "動き方"),
+        (f"{PART}.baseline", "今の動かし方"),
+        ("verification.success", "今の動かし方より良い")
+    ):
+        problem = answer(problem, key, value)
+    _, measures = train(problem, tmp_path, "trainer.epochs=2")
+    assert measures and all(map(np.isfinite, measures.values()))
+
+
+@pytest.mark.parametrize(("outcomes", "rating"), [
+    ({}, {}), ({"reward": [0.1, 0.4, 0.2]}, {"reward": "reward"}),
+    ({"reward": [0, 0, 1]}, {"success": "reward"}),
+    ({"reward": [0, 0, 0], "success": [0, 1, 1]}, {"success": "success"}),
+    ({"reward": [-1, 0, 1], "success": [0, 0, 1]}, {"reward": "reward"}),
+    ({"reward": [0, 0, 0], "success": [0, 0, 0]}, {}),
+])
+def test_rating_column_is_chosen(outcomes: dict, rating: dict) -> None:
+    """
+    報酬の列は, 成功した行にだけ 1 が付くものと, 数の報酬を分ける. どの行も同じ
+    値なら, 学ぶことが無いので使わない
+    """
+    assert rating_of(pd.DataFrame(outcomes)) == rating
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_recorded_rewards_are_used(sparse: bool, tmp_path: Path) -> None:
+    """
+    報酬の入った記録では, 記録の報酬の列をそのまま使い, 目標を書かせない
+    """
+    eda = pytest.importorskip("ml_eda")
+    if not hasattr(eda.demonstrations, "OUTCOME_FEATURES"):
+        pytest.skip("報酬の列を残す ML-EDA が要る")
+    root = test_demonstrations.write_records(tmp_path / "robot")
+    for file in (root / "data").rglob("*.parquet"):
+        table = pd.read_parquet(file)
+        step = table["frame_index"]
+        table["next.reward"] = (step == step.max()) * 1.0 if sparse else (
+            -step * 0.5
+        )
+        table.to_parquet(file, index=False)
+    place = root / "meta" / "info.json"
+    info = json.loads(place.read_text(encoding="utf-8"))
+    info["features"]["next.reward"] = {
+        "dtype": "float32", "shape": [1], "names": None
+    }
+    place.write_text(json.dumps(info), encoding="utf-8")
+    problem = answer(shaped(**FORMS["rewards"]), f"{PART}.role", COMPOSE)
+    problem = attach_data(problem, str(root), copy_to=str(tmp_path / "copies"))
+    assert compose_faults(problem) == compose_notes(problem) == []
+    names = written_of(problem)["names"]
+    assert ("次の成功: reward の次の行" in names) == sparse
+    assert ("報酬 = (reward - 報酬の中心) / 報酬の幅" in names) != sparse
+    told = "".join(form_support(problem)["next"])
+    assert ("成功した行にだけ付く報酬として" in told) == sparse
+    assert "目標" not in names and "目標" not in told

@@ -6,7 +6,10 @@
 data.demonstrations) だけを使い, 列の名前からは推測しない
 """
 import copy
+import math
 from typing import Any, Optional
+
+import pandas as pd
 
 from ml_quest.problem import (
     active_value, demonstrations_of, follows_demonstrations, left_actions
@@ -40,8 +43,10 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
     ----------
     record: Optional[dict]
         cameras (カメラの列), state (状態の列), action (行動の名前 names と,
-        まとめる歩数 steps), episodes (実演の数), recipe (レシピの下書き).
-        実演の記録でなければ None
+        まとめる歩数 steps), episodes (実演の数), recipe (レシピの下書き),
+        rating (報酬の列を reward, 成功した行にだけ 1 が付く列を success とす
+        る辞書. どちらも無ければ空), sizes (状態と, 初めの歩の行動と, 報酬の列
+        の, 値の中心と幅. カメラのある記録では空). 実演の記録でなければ None
     """
     found = (data.source or {}).get("demonstrations")
     if not isinstance(found, dict):
@@ -49,8 +54,68 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
     record = {name: copy.deepcopy(found[name])
               for name in ("cameras", "state", "action", "episodes")}
     record["recipe"] = eda.demonstration_recipe(data)
+    names = record["recipe"]["targets"][:len(record["action"]["names"])]
+    record["rating"] = rating_of(data.frame[found.get("outcomes") or []])
+    record["sizes"] = {} if record["cameras"] else {
+        name: spread_of(data.frame[name]) for name in (
+            *record["state"], *names, *filter(None, [
+                record["rating"].get("reward")
+            ])
+        )
+    }
 
     return record
+
+
+def rating_of(outcomes: pd.DataFrame) -> dict[str, str]:
+    """
+    行動の後の結果の列から, 動き方を学ぶのに使う列を 1 つ選ぶ関数
+
+    Parameters
+    ----------
+    outcomes: pd.DataFrame
+        結果の列 (ML-EDA の残した reward と success. 無ければ列は空)
+
+    Returns
+    ----------
+    rating: dict[str, str]
+        reward (値の違う数の報酬) か success (成功した行にだけ 1 が付く) から
+        列の名前. どの行も同じ値の列しか無ければ空
+    """
+    varied = [name for name in outcomes if outcomes[name].nunique() > 1]
+    marks = [name for name in varied if outcomes[name].isin([0, 1]).all()]
+    rewards = [name for name in varied if name not in marks]
+    rating = ({"reward": rewards[0]} if rewards
+              else {"success": marks[0]} if marks else {})
+
+    return rating
+
+
+def spread_of(values: pd.Series) -> list[float]:
+    """
+    記録の列の, 値の中心と幅を, 式に書ける桁の数に丸めて返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        列の値
+
+    Returns
+    ----------
+    spread: list[float]
+        平均と標準偏差 (全ての行で同じ値なら, 幅は 1). 幅を 2 桁に丸め, 中心も
+        同じ位まで残す
+    """
+    # 動かない軸は値の種類で見分ける. 同じ値だけの列でも, 計算の誤差で標準偏差が
+    # ちょうど 0 にならないことがあるため
+    center = float(values.mean())
+    width = float(values.std(ddof=0)) if values.nunique() > 1 else 1.0
+    digits = 1 - math.floor(math.log10(width))
+
+    # 0 を足すのは, 丸めた後の -0 を 0 にするため
+    spread = [round(center, digits) + 0.0, round(width, digits)]
+
+    return spread
 
 
 def drafted_recipe(problem: dict) -> Optional[dict]:
