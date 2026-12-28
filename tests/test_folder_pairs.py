@@ -2,6 +2,7 @@
 フォルダに分けた画像や音声の組を, 式で組み立てる課題で, クラスでなく組として読み,
 式で使って書き出せることを確認するテスト
 """
+import shutil
 import wave
 from pathlib import Path
 from typing import Optional
@@ -10,8 +11,8 @@ import numpy as np
 import pytest
 
 from ml_quest import (
-    answer, attach_data, check, inspect_data, new_problem, recipe_from,
-    reread_data, stale_reading
+    answer, attach_data, check, inspect_data, new_problem, next_steps,
+    recipe_from, reread_data, stale_reading
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.folder_pairs import FOLDER_KINDS, FOLDERS_OPTION, PAIR_WAY
@@ -99,6 +100,32 @@ def write_sounds(root: Path) -> Path:
                 file.setsampwidth(2)
                 file.setframerate(8000)
                 file.writeframes(values.astype("<i2").tobytes())
+
+    return root
+
+
+def write_arrays(root: Path, name: str, shape: tuple) -> Path:
+    """
+    画像と同じ番号の名前の配列を, 画像の隣のフォルダに書く関数
+
+    Parameters
+    ----------
+    root: Path
+        画像のフォルダを置いたディレクトリ
+    name: str
+        配列のフォルダの名前
+    shape: tuple
+        配列 1 件の形
+
+    Returns
+    ----------
+    root: Path
+        渡されたディレクトリ
+    """
+    (root / name).mkdir(parents=True)
+    for index in range(ITEMS):
+        np.save(root / name / f"{index:02}.npy",
+                np.full(shape, index, dtype="float32"))
 
     return root
 
@@ -371,6 +398,61 @@ def test_both_sides_fit_public_model(tmp_path: Path, given: str) -> None:
     assert "の配列にしておいてください" not in "".join(start["notes"])
     arrays = exported(problem, tmp_path / "dataset")
     assert arrays["x"].shape[1:] == arrays["sharp"].shape[1:] == (3, 224, 224)
+
+
+@pytest.mark.parametrize("folders, names, terms, expected", [
+    (("blur", "sharp"), RESTORE[0], RESTORE[1],
+     "材料に、組にした画像 sharp を足してください。"),
+    (("blur",), "G: モデル image -> 3 x 4", "差: mse(G(image), poses)",
+     "材料に、組にした配列 poses を足してください。"),
+    (("blur", "sharp"), "G: モデル image -> 3 x 4",
+     "差: mse(G(image), poses) + mse(image, sharp)",
+     "材料に、組にした配列 poses と、組にした画像 sharp を足してください。"),
+])
+def test_next_step_says_what_to_add(
+    tmp_path: Path, folders: tuple, names: str, terms: str, expected: str
+) -> None:
+    """
+    次にすることの文は, 足す材料が画像か配列かを言い分ける
+    """
+    write_pictures(tmp_path / "data", ("blur", "sharp"))
+    source = write_arrays(tmp_path / "data", "poses", (3, 4))
+    if "sharp" not in folders:
+        shutil.rmtree(source / "sharp")
+    problem = written(attach_data(started(), str(source)), (names, terms))
+    assert expected in next_steps(problem)[0]["text"]
+
+
+def test_next_step_names_sounds(tmp_path: Path) -> None:
+    """
+    次にすることの文は, 相手が音声なら, 音声を足すことを伝える
+    """
+    source = write_sounds(tmp_path / "data")
+    problem = written(attach_data(started(), str(source)), UNMIX)
+    assert "材料に、組にした音声 high、low を足してください。" in (
+        next_steps(problem)[0]["text"]
+    )
+
+
+@pytest.mark.parametrize("partner, asked", [("sharp", False), ("map", True)])
+def test_next_step_asks_shape_of_arrays_only(
+    tmp_path: Path, partner: str, asked: bool
+) -> None:
+    """
+    公開のモデルに渡す相手が画像なら, 件の側と同じ手順で大きさがそろうので, 前
+    もってそろえておくことを求めない. 配列なら求める
+    """
+    source = write_pictures(tmp_path / "data", ("blur", "sharp"))
+    if partner == "map":
+        shutil.rmtree(source / "sharp")
+        write_arrays(source, "map", (3, 224, 224))
+    problem = written(attach_data(started(), str(source)), (
+        "E: 既製のモデル facebook/dinov2-small\nG: モデル image -> 384",
+        f"差: mse(G(image), E({partner}))"
+    ))
+    text = next_steps(problem)[0]["text"]
+    assert (f"{partner} は、3 x 224 x 224 の形で、値が 0 から 1 の配列にして"
+            "おいてください。" in text) is asked
 
 
 def test_names_match_eda() -> None:

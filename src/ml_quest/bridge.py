@@ -27,6 +27,7 @@ from ml_quest.data import (
     EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
 )
 from ml_quest.demonstrations import drafted_recipe, idle_columns
+from ml_quest.folder_pairs import paired_files
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.given_split import SPLIT_TITLES, unused_text
 from ml_quest.handoff import (
@@ -1250,8 +1251,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
     if kind == "text":
         recipe["item_steps"] = [{"op": "vocabulary"}]
-    traits = data_traits(problem)
-    files = [name for name in names if "kind" in traits.get(name, {})]
+    traits, files = data_traits(problem), paired_files(problem, names)
     fitting = fitting_text(reading, names, files) if kind in READS else ""
     if fitting:
         shape = data_shapes(problem).get(CONTENT_NAMES[kind])

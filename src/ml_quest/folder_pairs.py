@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.compose_names import CONTENT_NAMES, usable_name
-from ml_quest.compose_role import COMPOSE_KEYS, is_composed, read_composed
+from ml_quest.compose_role import (
+    COMPOSE_KEYS, data_traits, is_composed, paired_names, read_composed
+)
 from ml_quest.problem import active_value, applies, get_value
 from ml_quest.questions import BY_ID, PART
 
@@ -20,6 +22,58 @@ PAIR_WAY = "pair"
 
 # データの種類の画面での名前
 KIND_WORDS = {"image": "画像", "audio": "音声"}
+
+
+def paired_files(problem: dict, names: list[str]) -> list[str]:
+    """
+    式で使うデータのうち, 組にした画像か音声の名前を返す関数
+
+    組にした配列は入れない (配列には, 件の側の前処理がかからないため)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    files: list[str]
+        組にした画像か音声の, 式で使う名前
+    """
+    traits = data_traits(problem)
+    files = [name for name in names if "kind" in traits.get(name, {})]
+
+    return files
+
+
+def materials_text(problem: dict, names: list[str]) -> str:
+    """
+    組にしたものを材料に足すことを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    text: str
+        画面の文 (組にしたものを使わなければ空)
+    """
+    traits = data_traits(problem)
+    parts: dict[str, list[str]] = {}
+    for name, part in paired_names(problem, names).items():
+        word = KIND_WORDS.get(traits[name].get("kind"), "配列")
+        parts.setdefault(word, []).append(f"`{part}`")
+    listed = " と、".join(f"組にした{word} {'、'.join(group)}"
+                         for word, group in parts.items())
+    text = f"材料に、{listed} を足してください。" if listed else ""
+
+    return text
 
 
 def with_pairs(
