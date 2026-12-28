@@ -2,21 +2,24 @@
 フォルダに分けた画像や音声の組を, 式で組み立てる課題で, クラスでなく組として読み,
 式で使って書き出せることを確認するテスト
 """
-import shutil
-import wave
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+import wave
 from typing import Optional
 
 import numpy as np
 import pytest
 
 from ml_quest import (
-    answer, attach_data, check, inspect_data, new_problem, next_steps,
-    recipe_from, reread_data, stale_reading
+    answer, attach_data, check, inspect_data, make_project, new_problem,
+    next_steps, recipe_from, reread_data, stale_reading
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.folder_pairs import FOLDER_KINDS, FOLDERS_OPTION, PAIR_WAY
 from ml_quest.reread import OPTION_VALUES
+from test_compose_training import TRAINING, export_dataset
 
 PART = "ml.parts.0"
 ROLE, NAMES = f"{PART}.role", f"{PART}.compose.names"
@@ -453,6 +456,38 @@ def test_next_step_asks_shape_of_arrays_only(
     text = next_steps(problem)[0]["text"]
     assert (f"{partner} は、3 x 224 x 224 の形で、値が 0 から 1 の配列にして"
             "おいてください。" in text) is asked
+
+
+@pytest.mark.parametrize("kind", ["image", "audio"])
+def test_train_on_pairs(tmp_path: Path, kind: str) -> None:
+    """
+    フォルダのまま入れた画像の組と音声の組で, 書き出したプロジェクトの学習が,
+    書き換えずに終わりまで通り, 小さくする値が半分より小さくなる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    if kind == "image":
+        source = write_pictures(tmp_path / "data", ("blur", "sharp"))
+        texts = (RESTORE[0], "差: mse(image + G(image), sharp)")
+    else:
+        source, texts = write_sounds(tmp_path / "data"), UNMIX
+    problem = written(attach_data(
+        started(), str(source), copy_to=str(tmp_path / "copies")
+    ), texts)
+    project = tmp_path / "project"
+    # 困りごとなど, 学習のコードに関わらない問いには答えていない
+    make_project(problem, project, accept_errors=True)
+    export_dataset(problem, project)
+    ended = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=150", "optimizer.params.lr=0.003"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert ended.returncode == 0, ended.stderr[-3000:]
+    [history] = (project / "outputs/compose").glob("*/*/history.csv")
+    rows = history.read_text("utf-8").splitlines()
+    losses = [float(row.split(",")[1]) for row in rows[1:]]
+    assert losses[-1] < losses[0] * 0.5
 
 
 def test_names_match_eda() -> None:
