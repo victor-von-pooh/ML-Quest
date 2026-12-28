@@ -696,7 +696,7 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
         whole = not splits_rows(reading, names)
     else:
         whole = not reading.networks or joins_rows(
-            reading, data_shapes(problem)
+            reading, read_shapes(problem, reading)
         )
 
     return whole
