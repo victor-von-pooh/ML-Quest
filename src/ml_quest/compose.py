@@ -9,6 +9,7 @@ from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Reading, read_formulas, read_names
 )
 from ml_quest.compose_search import is_searched
+from ml_quest.compose_starts import starts_count
 from ml_quest.compose_uses import check_uses
 from ml_quest.formula_syntax import parse_formula, relation_of
 
@@ -149,7 +150,7 @@ def term_config(item: Mapping[str, Any], balanced: bool) -> dict:
     return term
 
 
-def compose_config(reading: Reading) -> dict:
+def compose_config(reading: Reading, restart: bool = False) -> dict:
     """
     読んだ行を, ML-Found の config の compose の形にする関数
 
@@ -157,14 +158,17 @@ def compose_config(reading: Reading) -> dict:
     ----------
     reading: Reading
         read_compose の結果 (直す所の無いもの)
+    restart: bool = False
+        始めの値を何通りも試せる課題か. True なら, 書いていなくても starts を
+        1 と書き出す (実験ごとに変える所を見つけられるように)
 
     Returns
     ----------
     config: dict
         places, constants, unknowns, sequences, models, values, loops,
-        terms, measures, uses, best, search のうち, 使うもの
+        terms, measures, uses, best, search, starts のうち, 使うもの
     """
-    balanced = balanced_names(reading)
+    balanced, count = balanced_names(reading), starts_count(reading)
     config: dict[str, Any] = {
         "places": reading.places,
         "constants": {name: config_formula(item) if isinstance(item, str)
@@ -192,7 +196,8 @@ def compose_config(reading: Reading) -> dict:
                         if key == "formula" else value
                         for key, value in item.items()}
                  for name, item in reading.uses.items()},
-        "best": reading.best, "search": bool(reading.stepped)
+        "best": reading.best, "search": bool(reading.stepped),
+        "starts": count if restart or count > 1 else None
     }
     config = {name: part for name, part in config.items() if part}
 

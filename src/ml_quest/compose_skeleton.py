@@ -44,6 +44,10 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
+from ml_quest.compose_starts import (
+    USUAL_STARTS, is_settled, more_starts, starts_count, starts_example,
+    starts_fault
+)
 from ml_quest.compose_talks import asked_talk, has_fronts, has_talks
 from ml_quest.formula_book import PROGRESS
 from ml_quest.formula_syntax import (
@@ -1935,7 +1939,9 @@ def compose_text(
         else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
         else "学習の長さ (更新の回数は epochs × compose.steps)",
         weighing=WEIGHING if balanced_names(reading) else "",
-        compose=compose_yaml("compose", compose_config(reading)),
+        compose=compose_yaml("compose", compose_config(
+            reading, can_restart(reading, names)
+        )),
         sizes=sizes, networks=networks, data=data,
         trainer=TRAINER_LINES if ready else TUNED_LINES if tuned else "",
         language=language_config(reading)
@@ -2347,6 +2353,11 @@ def result_lines(reading: Reading, whole: bool) -> list[str]:
             lines.append("- `solution_<名前>`: 行, 列, 番号が指すもののどれかに"
                          "名前を付けた求める値の表. 「見本」から CSV を保存でき"
                          "る")
+    if starts_count(reading) > 1:
+        lines.append("- `starts`: 始めの値の違う "
+                     f"{starts_count(reading):,} 通りが, それぞれ着いた答えの値"
+                     " (`total` は小さくする式の合計, `worst` は守る条件を最も"
+                     "大きく破った量). `chosen` の行の答えを残した")
     if is_searched(reading):
         lines.append("- `search`: 試した回数 (`tried`), 小さくする式の合計 (`c"
                      "ost`), 守る条件を破った量 (`broken`). 残るのは試した中で"
@@ -2445,7 +2456,7 @@ def is_direct(reading: Reading, names: list[str]) -> bool:
 
 def can_restart(reading: Reading, names: list[str]) -> bool:
     """
-    始めの値の組を増やす starts を, config に足せる課題かを返す関数
+    始めの値を何通りも試せる課題かを返す関数
 
     Parameters
     ----------
@@ -2457,10 +2468,11 @@ def can_restart(reading: Reading, names: list[str]) -> bool:
     Returns
     ----------
     able: bool
-        値だけを 1 つの合計で決め, 始めの値を全ては書いていない課題か
+        求める値だけで決まり, ML-Found が starts を受け取る課題か
     """
-    able = is_search(reading) and is_direct(reading, names) and any(
-        item.get("start") is None for item in reading.unknowns.values()
+    able = bool(reading.unknowns) and not starts_fault(
+        reading.unknowns, reading.models, reading.terms, reading.best,
+        bool(names), bool(reading.stepped)
     )
 
     return able
@@ -2481,10 +2493,11 @@ def direct_lines(reading: Reading, names: list[str]) -> list[str]:
     ----------
     lines: list[str]
         箇条書きの行. 条件の重みを上げると, 残りの式が小さくなるのが遅くなる
-        ので, 学習の長さと始めの値の組を先に変えるように書く
+        ので, 学習の長さと始めの値を試す数を先に変えるように書く
     """
     goals, _ = split_terms(reading)
     restart = can_restart(reading, names)
+    more = "始めの値を試す数を増やす (増やし方は下)"
     lines = [
         "- 重み: `terms` の `weight`. 条件を守らせる強さは, 式と値の大きさを学"
         "習の前に測って自動で決める. 条件の重みは 1 のままにする. 大きくする"
@@ -2493,11 +2506,10 @@ def direct_lines(reading: Reading, names: list[str]) -> list[str]:
            "うしの重みの比で決める"] if len(goals) > 1 else []),
         "  - 「最も大きく破った量」が, 許せる大きさを超えている: まず "
         "`trainer.epochs` を 3 倍にする. " + (
-            "まだ超えていれば, `compose` に `starts: 16` を足す. " if restart
-            else ""
+            f"まだ超えていれば, {more}. " if restart else ""
         ) + "それでも超えるなら, 条件どうしが同時に守れるかを見直す",
-        *(["  - 条件は守れているのに, 確認に使う値が良くない: `compose` に "
-           "`starts: 16` を足す"] if goals and restart else []),
+        *([f"  - 条件は守れているのに, 確認に使う値が良くない: {more}"]
+          if goals and restart else []),
         "  - 比べる値がとても小さい条件 (`… >= 0.0003` など) も, そのまま書い"
         "てよい. 破った量も小さく出るので, 守れたかは `terms` の "
         "`worst_share` (比べる値の大きさに対する割合) で見る"
@@ -2689,10 +2701,51 @@ def change_lines(
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
                      "では, いくつか試して最も良いものを使う")
     if can_restart(reading, names):
-        lines.append("- 始めの値の組の数: 無作為に試した解に負けたか, 種を変え"
-                     "ると答えが変わるなら, `compose` に `starts: 16` を足す. "
-                     "始めの値の違う 16 組を同時に解いて, 最も良い組を残す. 1 "
-                     "組だけから始めると, 良くない所で止まる課題が多い")
+        lines += restart_lines(reading)
+
+    return lines
+
+
+def restart_lines(reading: Reading) -> list[str]:
+    """
+    README の, 始めの値を何通りも試す方法の行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        始めの値を何通りも試せる, 読んだ行
+
+    Returns
+    ----------
+    lines: list[str]
+        箇条書きの行. もう書いてあれば, 数を増やすかの決め方を書く
+    """
+    count, told = starts_count(reading), (
+        "書き出し直さずに試すなら, `compose` の `starts` を "
+    )
+    if count == 1:
+        name = next(name for name, item in reading.unknowns.items()
+                    if not is_settled(item))
+        lines = [
+            "- 始めの値を試す数: 始め方で答えが変わる課題では, 問題の設定の「"
+            f"{name}」の行に「, {starts_example()}」と書き足して書き出し直す. "
+            f"始めの値の違う {USUAL_STARTS} 通りを同時に解いて, 最も良い答えを"
+            f"残す. {told}{USUAL_STARTS} にする"
+        ]
+    else:
+        more = more_starts(count)
+        lines = [
+            f"- 始めの値を試す数: 今は {count:,} 通りで, " + (
+                "これより増やせない" if more == count else
+                "結果の `starts` の表で, 残した答え (`chosen`) と同じ良さの行が"
+                "ほかにほとんど無ければ増やす. 問題の設定の「"
+                f"{next(iter(reading.starts))}」の行を「{starts_example(more)}"
+                f"」に直して書き出し直す. {told}{more} にする"
+            )
+        ]
+    lines.append("  - 学習の時間は, 16 通りで, 多くの課題では 2〜5 倍, 計算の重"
+                 "い課題では 10 倍ほどになる. 式に微分 `d(…)` があると, 試す数"
+                 "に比例して延びる")
 
     return lines
 

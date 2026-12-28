@@ -15,21 +15,33 @@ import math
 import re
 from typing import Any, NamedTuple, Optional
 
+from ml_quest.compose_starts import USUAL_STARTS, more_starts, starts_example
 from ml_quest.formula_syntax import FUNCTIONS
 
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
-# 表, 式を形から探した課題だけにある, 長さごとの式の表の名前
+# 表, 式を形から探した課題だけにある, 長さごとの式の表, 始めの値を何通りも試した
+# 課題だけにある, 組ごとの表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
 LAWS_EVALUATION = "laws"
+STARTS_EVALUATION = "starts"
 COMPOSED_EVALUATIONS = (
-    TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION
+    TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION,
+    STARTS_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
 # る). ファイルの名前に使えない字なので, 実験の評価の表とは重ならない
 RANGES_TABLE = "求めた値の範囲"
+
+# 始めの値を何通り試したかと, 同じ良さの答えの数の表の名前 (ml_quest.start_rows
+# が数える). 始めの値を何通りも試せる課題にだけある
+STARTS_TABLE = "始めの値"
+
+# 答えが割れて, 残した答えに着いたものがこの数以下なら, 試す数を増やすことを勧め
+# る. 何度も着いた答えなら, 数を増やしても変わりにくい
+FEW_SAME = 2
 
 # 答えをそのまま使えない理由の画面の文
 LOST_REASON = "値が数にならなかった式があります。"
@@ -245,6 +257,9 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         *conclusions_of(found, rival), *nexts_of(found, lost, worse, rival),
         *([] if lost else range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
+        )),
+        *([] if lost else start_texts(
+            evaluations.get(STARTS_TABLE), [*aims, *unaimed], found
         )),
         *numbers_of([] if found.still else [*aims, *unaimed], rival),
         *found.checked.numbers
@@ -1146,11 +1161,7 @@ def range_texts(
     texts: list[str]
         文 (伝えることが無ければ空)
     """
-    known = [line.kind for line in lines if line.known]
-    reached = not found.checked.broken and bool(known) and (
-        set(known) <= {REACHED, MATCHED}
-    )
-    if table is None or found.still or reached:
+    if table is None or found.still or is_reached(lines, found):
         return []
     texts = [end_text(row) for row in table.rows[:MAX_SHOWN]]
     rest = len(table.rows) - MAX_SHOWN
@@ -1159,6 +1170,86 @@ def range_texts(
     again = "探し直して" if rival.searched else "学習し直して"
     texts.append("範囲の外にもっと良い値があるかもしれないときは、範囲を広げて"
                  f"{again}ください。")
+
+    return texts
+
+
+def is_reached(lines: list[Line], found: Found) -> bool:
+    """
+    条件を守って, 全ての既知の値に届いたかを返す関数
+
+    Parameters
+    ----------
+    lines: list[Line]
+        比べた値と, 向きを書いていない値
+    found: Found
+        結論にすること
+
+    Returns
+    ----------
+    reached: bool
+        届いていれば True (既知の値が無ければ False)
+    """
+    known = {line.kind for line in lines if line.known}
+    reached = not found.checked.broken and bool(known) and (
+        known <= {REACHED, MATCHED}
+    )
+
+    return reached
+
+
+def start_texts(
+    table: Any, lines: list[Line], found: Found
+) -> list[str]:
+    """
+    始めの値によって答えが割れたかと, 試す数の増やし方の文を並べる関数
+
+    1 通りだけの答えからは, 割れるかが分からないので, 試し方だけを伝える. 既知
+    の値に届いたときと, 学習で何も動かなかったときは, 増やしても良くならないの
+    で勧めない
+
+    Parameters
+    ----------
+    table: Any
+        始めの値を何通り試したかの表 (何通りも試せない課題では None)
+    lines: list[Line]
+        比べた値と, 向きを書いていない値
+    found: Found
+        結論にすること
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (伝えることが無ければ空)
+    """
+    if table is None or found.still:
+        return []
+    row, reached = table.rows[0], is_reached(lines, found)
+    count, rest = row["count"], row["same"] - 1
+    if count == 1:
+        texts = [] if reached else [
+            "始めの値は 1 通りだけ試しました。始め方で答えが変わる課題なら、「"
+            f"{row['name']}: 求める …, {starts_example()}」と書き足すと、"
+            f"{USUAL_STARTS} 通りの中から最も良い答えを残します。"
+        ]
+        return texts
+    if found.checked.broken:
+        texts = [f"始めの値を {count:,} 通り試しましたが、条件を守れた答えはあ"
+                 "りません。"]
+        return texts
+    texts = [f"始めの値を {count:,} 通り試した中で、最も良い答えです。" + (
+        f"ほかに {rest:,} 通りが、ほぼ同じ良さの答えに着きました。" if rest
+        else "同じ良さの答えに着いたものは、ほかにありません。"
+    )]
+    # 比べる相手より悪ければ, 同じ答えに何度着いていても, もっと良い答えがある
+    more, same = more_starts(count), row["same"]
+    split = same <= FEW_SAME and same < count
+    if not reached and (split or WORSE in found.names) and count < more:
+        texts.append(
+            "まだ試していない始めの値から、もっと良い答えが見つかるかもしれませ"
+            f"ん。求める値の行の「{starts_example(count)}」を「"
+            f"{starts_example(more)}」に増やして確かめてください。"
+        )
 
     return texts
 

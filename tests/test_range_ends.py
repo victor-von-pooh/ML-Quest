@@ -299,7 +299,8 @@ def test_unreadable_files_keep_the_conclusion(
     ----------
     None
     """
-    unknowns = {"x": {"low": -1, "high": 1}}
+    # 始めの値を決めて, 始めの値を何通りも試すことを勧めない課題にする
+    unknowns = {"x": {"low": -1, "high": 1, "start": 0}}
     inside = judged(tmp_path, unknowns, {"x": [0.5]})
     assert WIDER in judged(tmp_path, unknowns, {"x": [1.0]}).text
     if content is None:

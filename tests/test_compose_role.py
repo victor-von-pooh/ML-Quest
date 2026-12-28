@@ -526,14 +526,16 @@ def test_readme_of_data_raises_weights(tmp_path: Path) -> None:
 def test_readme_of_direct_values_keeps_weights() -> None:
     """
     値だけを求める課題の README では, 条件の重みを上げるようには書かず, 学習の
-    長さと始めの値の組を先に変えるように書く
+    長さと始めの値を試す数を先に変えるように書く
     """
     for name in ("layout", "cart", "arm", "transport", "column"):
         text = compose_readme(composed(name))
         assert "条件の重みは 1 のままにする" in text
         assert "重みを 10 倍" not in text and "両辺を比べる値で" not in text
         assert "`trainer.epochs` を 3 倍にする. まだ超えていれば, " in text
-        assert text.count("`starts: 16` を足す") == 3
+        assert text.count("始めの値を試す数を増やす (増やし方は下)") == 2
+        assert "の行に「, 始め 16 通り」と書き足して書き出し直す" in text
+        assert "`compose` の `starts` を 16 にする" in text
         assert "`worst_share`" in text and "守る条件の書き忘れを疑う" in text
 
     # 小さくする式が 2 つ以上なら, その間の優先の決め方も書く
@@ -548,8 +550,8 @@ def test_readme_of_direct_values_keeps_weights() -> None:
 
 def test_readme_offers_starts_only_when_usable() -> None:
     """
-    始めの値の組を増やす starts は, ML-Found が受け取らない課題では勧めない.
-    始めの値を全て決めた課題と, 式ごとに動かすものを分けた課題がこれに当たる
+    始めの値を何通りも試すことは, ML-Found が受け取らない課題では勧めない. 始め
+    の値を全て決めた課題と, 式ごとに動かすものを分けた課題がこれに当たる
     """
     for names, terms in (
         ("p: 求める 3, 始め 1", "a: sum(p^2)\nb: sum(p) = 1"),
@@ -563,7 +565,13 @@ def test_readme_offers_starts_only_when_usable() -> None:
         text = compose_readme(problem)
         assert "条件の重みは 1 のままにする" in text
         assert "`trainer.epochs` を 3 倍にする. それでも超えるなら" in text
-        assert "starts" not in text
+        assert "starts" not in text and "通り」" not in text
+
+    # 試しながら探す課題は, いつも多くの答えを比べている
+    for name in ("tour", "crew", "pack", "count"):
+        text = compose_readme(composed(name))
+        assert "試す回数" in text
+        assert "starts" not in text and "始めの値を試す" not in text
 
 
 def test_readme_tells_numbered_images() -> None:

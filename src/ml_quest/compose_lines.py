@@ -314,6 +314,14 @@ EITHER = re.compile(r"0\s*(?:/|か)\s*1(?![\d.])|するか(?:どうか|しない
 EACH = re.compile(r"(?:データの\s*)?(?:1\s*)?(?:件|行|枚)ごとに?"
                   r"(?![^\s\d\[x×*])\s*(?:[x×*]\s*)?")
 
+# 始めの値を何通りも試し, 一番良い答えを残す書き方
+STARTS_PIECE = re.compile(
+    r"(?:始め|初め|最初|はじめ)(?:の値)?\s*[はをが]?\s*(\d+)\s*"
+    r"(?:通り|とおり|組|種類|回)(?:\s*を?\s*試す)?|"
+    r"(\d+)\s*(?:通り|とおり|組|種類)の\s*(?:始め|初め|最初|はじめ)(?:の値)?"
+    r"(?:\s*を?\s*試す)?"
+)
+
 # 形から探す式の行の書き方と, 四則のほかに使える関数, 式の長さの上限, 書かなか
 # ったときの長さと試す式の数 (どれも ML-Found と同じ)
 LAW_LINE = re.compile(r"求める\s*(?:数?式|関数)(?!\w)\s*[,:]?\s*(.*)$")
@@ -343,7 +351,11 @@ SEARCH_WAYS = (
      "の後に 1 件分の形を書きます (1 件に 1 つなら「z: 求める 件ごと」)。"),
     (r"式|関数",
      "データに合う式を形から探すなら、「f: 求める式 x, z」のように、式が受け取る"
-     "値の名前を並べます。")
+     "値の名前を並べます。"),
+    (r"\d\s*(?:通り|とおり|組)|\b[Ss]tarts?\b",
+     "始めの値を変えて何通りも試し、一番良い答えを残すなら、「x: 求める 32, 始め"
+     " 16 通り」のように書きます。16 組の答えを求めるなら、形の初めに「16 x 32」"
+     "のように書きます。")
 )
 
 # 求める値の種類の語と, ML-Found の項目の名前
@@ -493,6 +505,10 @@ class Reading:
     # 個数や順位のように, 値がとびとびにしか変わらない式の名前から, 学ぶものの名前
     # (あれば, 連続の値も, 勾配を使わずに試しながら探す)
     stepped: dict[str, str] = field(default_factory=dict)
+
+    # 求める値の名前から, 始めの値を何通り試すか (書いた行だけ. どの行に書いて
+    # も, 全ての求める値の始めをまとめて変える)
+    starts: dict[str, int] = field(default_factory=dict)
 
     @property
     def states(self) -> dict[str, dict]:
@@ -1257,6 +1273,9 @@ def read_item(
     )
     place = None if unknown else place_of(body, reading.numbers)
     if unknown or place:
+        count = None if place else starts_of(unknown.group(1))
+        reading.starts.update({} if count is None
+                              else dict.fromkeys(names, count))
         for name in names:
             if place:
                 reading.places[name] = copy.copy(place)
@@ -1719,6 +1738,36 @@ def listed_numbers(body: str) -> Optional[list]:
     return found
 
 
+def starts_of(body: str) -> Optional[int]:
+    """
+    求める値の行から, 始めの値を何通り試すかを読む関数
+
+    Parameters
+    ----------
+    body: str
+        「求める」の後. 例: 32, 複素数, 始め 16 通り
+
+    Returns
+    ----------
+    count: Optional[int]
+        試す数 (書いていなければ None)
+
+    Raises
+    ----------
+    LineError
+        数が 0 の場合と, 2 つ以上書いた場合
+    """
+    counts = [int(next(filter(None, found.groups())))
+              for piece in split_outside(body, ",")
+              if (found := STARTS_PIECE.fullmatch(piece))]
+    if len(counts) > 1 or 0 in counts:
+        raise LineError("始めの値を何通り試すかは、「始め 16 通り」のように、1 "
+                        "以上の数で 1 つだけ書いてください。")
+    count = counts[0] if counts else None
+
+    return count
+
+
 def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     """
     求める値の, 形と範囲と種類を読む関数
@@ -1752,6 +1801,8 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     unknown: dict = {"each": True} if any(map(EACH.match, pieces)) else {}
     labels: dict[str, str] = {}
     for piece in pieces:
+        if STARTS_PIECE.fullmatch(piece):
+            continue
         first = re.fullmatch(r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*(.+)",
                              piece)
         if first:
@@ -1811,8 +1862,8 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
                 raise LineError(f"「{piece}」を読めません。{way}")
             raise LineError(
                 f"「{piece}」を読めません。形 (8 x 2 か、名前を並べた [東, 西]"
-                " x 2)、範囲 (-3..3、0 以上)、始めの値 (始め 0)、種類 (整数、0/1"
-                "、順列 8、3 択、複素数、対数) "
+                " x 2)、範囲 (-3..3、0 以上)、始めの値 (始め 0、何通りも試すな"
+                "ら 始め 16 通り)、種類 (整数、0/1、順列 8、3 択、複素数、対数) "
                 "を、「,」で区切って書いてください。範囲の下と上には、数か、数"
                 "だけを書いた行の名前を書けます。",
                 f"{name}: 求める {body.replace(piece, right)}"
