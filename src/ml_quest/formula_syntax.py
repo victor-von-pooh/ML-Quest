@@ -1168,7 +1168,7 @@ def relation_of(tree: ast.expr) -> Optional[str]:
 
 def split_weight(
     text: str, models: Iterable[str] = ()
-) -> tuple[Optional[float], str]:
+) -> tuple[float, str]:
     """
     式の先頭に掛けた数を, 重みとして分ける関数
 
@@ -1183,8 +1183,8 @@ def split_weight(
 
     Returns
     ----------
-    weight: Optional[float]
-        重み (先頭に正の数が無ければ None)
+    weight: float
+        重み (先頭に正の数が無ければ 1.0)
     formula: str
         残りの式
 
@@ -1194,7 +1194,7 @@ def split_weight(
         式を読めない場合
     """
     tree = parse_formula(text, models)
-    weight = None
+    weight = 1.0
     formula = clean_text(text)
     if isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Mult):
         # 「2 * a * b」の構文木は (2 * a) * b なので, 左端までたどる

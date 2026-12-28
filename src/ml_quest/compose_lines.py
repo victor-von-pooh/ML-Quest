@@ -23,7 +23,7 @@ from ml_quest.compose_ranges import (
 )
 from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import (
-    CONSTANTS, FUNCTIONS, FormulaError, split_weight
+    CONSTANTS, FUNCTIONS, FormulaError, clean_text, split_weight
 )
 
 # 答えの欄の名前 (問いの識別子の終わり)
@@ -3131,13 +3131,14 @@ def term_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
             )
 
     # 重みは, 実験ごとに変えられるように config に出す. 書いていないことも残す
-    # (自動で決める課題がある)
+    # (自動で決める課題がある). 書いた重みを分けると, 残りの式が元と変わる
     try:
         weight, rest = split_weight(formula, reading.models)
+        written = rest != clean_text(formula)
     except FormulaError:
-        weight, rest = None, formula
+        rest, written = formula, False
     item: dict = {"formula": rest}
-    if weight is not None:
+    if written:
         item["weight"] = tidy(weight)
     if moves:
         item["moves"] = moves
