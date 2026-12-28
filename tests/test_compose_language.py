@@ -16,7 +16,8 @@ import yaml
 from composed import FORMULAS, composed
 from ml_quest import (
     COMPOSE, answer, attach_data, check, get_value, handoff, inspect_data,
-    make_project, new_problem, next_steps, recipe_from, record_project
+    make_project, new_problem, next_steps, recipe_from, record_project,
+    written_columns
 )
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_language import is_nested
@@ -423,6 +424,7 @@ def test_texts_are_read_as_written(tmp_path: Path) -> None:
     problem = tuned("answers", table, tmp_path / "copies", "Qwen/Small")
     load = recipe_from(problem)["load"]
     assert load["options"]["as_written"] == ["question", "answer"]
+    assert written_columns(problem) == ["question", "answer"]
     frame = eda.load_data(load["path"], loader=load["loader"],
                           **load["options"]).frame
     assert list(frame["answer"][:4]) == ["None", "1.50", "TRUE", "007"]
@@ -434,6 +436,7 @@ def test_texts_are_read_as_written(tmp_path: Path) -> None:
                      encoding="utf-8")
     other = composed("inverse", table, tmp_path / "copies")
     assert "as_written" not in (recipe_from(other)["load"]["options"] or {})
+    assert written_columns(other) == []
 
 
 @pytest.mark.parametrize("kind", list(CLUES))
