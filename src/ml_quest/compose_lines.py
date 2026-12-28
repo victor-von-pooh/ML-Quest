@@ -298,6 +298,17 @@ CELL = re.compile(
 )
 CELL_SIZE = re.compile(r"\d+(?:\.\d+)?")
 
+# 使う値の名前の括弧に書く, 音として聞くときのサンプリング周波数. 単位を書き忘れた
+# ものも読む
+SOUND = re.compile(
+    r"(?:^|[,、])\s*(?:音(?:として(?:聞く|残す))?|サンプリング周波数)\s*[:=は]?"
+    r"\s*(\d[\d,]*(?:\.\d+)?)\s*(k?)\s*(Hz|ヘルツ)?\s*(?=[,、]|$)",
+    re.IGNORECASE
+)
+
+# サンプリング周波数の下限と上限 (ML-Found が受け付ける範囲)
+LEAST_RATE, MOST_RATE = 1_000, 384_000
+
 # 値の向きを書いたつもりの語. どちらの向きとも読めないまま捨てると, 良し悪しを
 # 比べないことに気付けない. 速さと時間の両方に使う「速いほど」も, 向きは決めない
 MAYBE_WAY = re.compile(
@@ -3667,6 +3678,47 @@ def form_note(note: str) -> dict:
     return item
 
 
+def sound_note(note: str) -> tuple[Optional[int], str]:
+    """
+    名前の括弧の中から, 音として聞くときのサンプリング周波数を読む関数
+
+    Parameters
+    ----------
+    note: str
+        括弧の中. 例: 音 16000 Hz. 正解 と並べる、音 16 kHz
+
+    Returns
+    ----------
+    rate: Optional[int]
+        1 秒のサンプル数 (書いていなければ None)
+    rest: str
+        残り
+
+    Raises
+    ----------
+    LineError
+        使えない数の場合
+    """
+    found = SOUND.search(note)
+    if found is None:
+        return None, note
+    number, kilo, unit = found.groups()
+    rate = float(number.replace(",", "")) * (1000 if kilo else 1)
+    if not unit and rate < LEAST_RATE:
+        # 「(音 2)」のような, 音の番号
+        return None, note
+    if not rate.is_integer() or not LEAST_RATE <= rate <= MOST_RATE:
+        raise LineError(
+            "音として聞くには、サンプリング周波数 (1 秒のサンプル数) を "
+            f"{LEAST_RATE:,} から {MOST_RATE:,} の整数で、「(音 16000 Hz)」のよ"
+            "うに書いてください。"
+        )
+    parts = (note[:found.start()], note[found.end():])
+    rest = "、".join(part.strip(" ,、") for part in parts if part.strip(" ,、"))
+
+    return int(rate), rest
+
+
 def cells_of(text: str, form: Form) -> int:
     """
     形の軸 1 つを分ける数を読む関数
@@ -3746,7 +3798,8 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     Parameters
     ----------
     title: str
-        名前. 例: 戻した信号 (受け, 送り と並べる), 形 (細かさ 256)
+        名前. 例: 戻した信号 (受け, 送り と並べる), 形 (細かさ 256), 作った音 (
+        音 16000 Hz)
     formula: str
         式
     reading: Reading
@@ -3755,9 +3808,10 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     Returns
     ----------
     name: str
-        並べる値と形の決まりを除いた名前 (書いていなければ式)
+        並べる値, 形, 音の決まりを除いた名前 (書いていなければ式)
     item: dict
-        ML-Found の uses の 1 つ (formula, beside, surface, outline, cell)
+        ML-Found の uses の 1 つ (formula, beside, surface, outline, cell,
+        sound)
 
     Raises
     ----------
@@ -3768,6 +3822,10 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         title = formula
     name, note = split_note(title)
     item: dict = {"formula": formula}
+    whole, (rate, rest) = title, sound_note(note)
+    if rate:
+        item["sound"] = rate
+        title, note = f"{name} ({rest})" if rest else name, rest
     if "並べ" in note:
         rest = BESIDE.sub("", note, 1).strip(" ,")
         beside = split_outside(rest, ",")
@@ -3785,6 +3843,11 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
             )
         item["beside"] = beside
     elif note and form_note(note):
+        if rate:
+            raise LineError(
+                "「音」と「立体」や「輪郭」は、どちらか 1 つだけを書いてくださ"
+                "い。両方を受け取るなら、名前を変えて 2 行に分けます。"
+            )
         item.update(form_note(note))
     else:
         name = title
@@ -3792,7 +3855,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         raise LineError(
             f"「{name}」という名前を 2 回使っています。図や表で見分けられるよ"
             "うに、別の名前にしてください。",
-            f"{title.replace(name, f'{name} 2', 1)}: {formula}"
+            f"{whole.replace(name, f'{name} 2', 1)}: {formula}"
         )
 
     return name, item

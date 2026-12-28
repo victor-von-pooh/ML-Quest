@@ -52,6 +52,7 @@ from ml_quest.compose_row_names import (
 from ml_quest.compose_rows import row_places
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
+from ml_quest.compose_sounds import RATES_PART, sound_text
 from ml_quest.compose_starts import (
     USUAL_STARTS, is_settled, more_starts, starts_count, starts_example,
     starts_fault
@@ -1117,7 +1118,7 @@ $read
     experiment.logger.info(f"問題: {PROBLEM_NAME}. 作るもの: {PREDICT}")
 $noticed$before
     # $saved
-    train_composition(cfg, experiment$given$named)
+    train_composition(cfg, experiment$given$named$heard)
 $result
     # 実験だけで見直せるように, 問題の設定${copy_note}のコピー
     run_dir = Path(experiment.run_dir)
@@ -1539,6 +1540,10 @@ def compose_script(problem: dict, literal: Callable) -> str:
     if marked:
         parts.append(MARKS_PART)
     parts.append(names_part(reading))
+    # 学習の後に使う音を聞けるように, 音のデータの周波数を渡す
+    heard = bool(names and reading.uses) and kind == SOUND
+    if heard:
+        parts.append(RATES_PART)
     if texts:
         parts.append(number_part(reading))
 
@@ -1643,7 +1648,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
             dataset=", PROJECT_DIR / cfg.data.dataset" if names else ""
         ))
     parts.append(main_text(
-        rows, names, split, filled, shown, bundled, reading
+        rows, names, split, filled, shown, bundled, reading, heard
     ))
     script = "".join(parts)
 
@@ -1676,7 +1681,7 @@ def column_values(reading: Reading) -> str:
 
 def main_text(
     rows: dict, names: list[str], split: bool, filled: bool, shown: bool,
-    bundled: bool, reading: Reading
+    bundled: bool, reading: Reading, heard: bool
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -1697,6 +1702,8 @@ def main_text(
         学習の後に使う値ごとの推論パッケージを作るか
     reading: Reading
         読んだ行
+    heard: bool
+        音のデータのサンプリング周波数を渡すか
 
     Returns
     ----------
@@ -1767,11 +1774,14 @@ def main_text(
         *([] if not names else ["given=tensors"] if not split
           else ["tensors"] if rows else ["tensors=tensors"])
     ])
+    if heard:
+        before += f"    rates = sample_rates(cfg, {sized})\n"
     text = MAIN.substitute(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
         given=f", {given}" if given else "",
         named=names_argument(reading, split), advice=advice, task=task,
+        heard=",\n                      sample_rates=rates" if heard else "",
         noticed=NOTICE_LINES.substitute(tensors=sized) if reading.measured
         else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
@@ -2189,7 +2199,8 @@ def compose_readme(problem: dict) -> str:
     whole = bool(names) and takes_all_rows(problem, reading)
     tell = calculated_results if reading.calculated else result_lines
     lines += ["", "## 結果のどこを見るか", "", *tell(
-        reading, whole, bool(bundled_uses(problem, reading))
+        reading, whole, bool(bundled_uses(problem, reading)),
+        content_kind_of(problem) == SOUND
     )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
@@ -2458,7 +2469,7 @@ def is_search(reading: Reading) -> bool:
 
 
 def result_lines(
-    reading: Reading, whole: bool, bundled: bool
+    reading: Reading, whole: bool, bundled: bool, sounded: bool = False
 ) -> list[str]:
     """
     README の「結果のどこを見るか」の行を作る関数
@@ -2471,6 +2482,8 @@ def result_lines(
         データを使い, 分割しないか
     bundled: bool
         学習の後に使う値ごとの推論パッケージを作るか
+    sounded: bool = False
+        音のデータを使うか
 
     Returns
     ----------
@@ -2525,7 +2538,7 @@ def result_lines(
                          "とみなしている"
                          if any("outline" in item
                                 for item in reading.uses.values()) else ""
-                     ))
+                     ) + sound_text(reading, sounded))
     if bundled:
         lines.append(BUNDLES_RESULT)
     labeled = any(key in item for item in reading.unknowns.values()
@@ -2599,7 +2612,7 @@ def result_lines(
 
 
 def calculated_results(
-    reading: Reading, whole: bool, bundled: bool
+    reading: Reading, whole: bool, bundled: bool, sounded: bool = False
 ) -> list[str]:
     """
     README の「結果のどこを見るか」の行を, 計算だけの課題で作る関数
@@ -2612,6 +2625,8 @@ def calculated_results(
         データを使うか
     bundled: bool
         学習の後に使う値ごとの推論パッケージを作るか
+    sounded: bool = False
+        音のデータを使うか
 
     Returns
     ----------
@@ -2632,7 +2647,8 @@ def calculated_results(
     if reading.uses:
         shown = ", ".join(f"`{name}`" for name in reading.uses)
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
-                     "に, 計算した画像, 線の図, 表が並ぶ")
+                     "に, 計算した画像, 線の図, 表が並ぶ"
+                     + sound_text(reading, sounded))
     if bundled:
         lines.append(BUNDLES_RESULT)
     if reading.loops:
