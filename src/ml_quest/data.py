@@ -101,7 +101,7 @@ CAMERA_FINDINGS = "camera"
 # の気付き. 相手を式で使うので, 式で組み立てる課題で伝える
 PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
                  "paired_rates", "unpaired_files", "paired_numbers",
-                 "paired_zeros"}
+                 "paired_zeros", "paired_marks"}
 
 # 測れなかった所を 0 と書いた画像の気付きに足す, その所を除く式の例
 ZEROS_TEXT = (
