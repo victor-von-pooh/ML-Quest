@@ -537,6 +537,52 @@ def test_kind_named_like_target_is_apart(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.parametrize("dropped", ["shapes", "origin"])
+@pytest.mark.parametrize("place", [None, "{kind}/{run}"])
+def test_old_records_are_read(
+    tmp_path: Path, place: Optional[str], dropped: str
+) -> None:
+    """
+    前に作った問題の設定のように, 形の記録が無いか, 記録に種類の名前が無くても,
+    問いの一覧, 使える名前, 式の例, 書き出しのどれも止まらない. 求めたい配列を選
+    んだのかが分からないときに, 選ぶようにも勧めない
+    """
+    if place is None:
+        path = tmp_path / "waves.npz"
+        wave = np.random.default_rng(0).normal(size=(12, 1, 16))
+        np.savez(path, x=wave.astype("float32"), y=wave.astype("float32"))
+        problem = attach_data(started(), str(path))
+    else:
+        path = write_sets(tmp_path / "data", place)
+        problem = attach_data(started(), str(path))
+        problem = answered(problem, SOUGHT, "moved")
+    if dropped == "shapes":
+        problem["data"].pop("shapes")
+    else:
+        for trait in problem["data"]["shapes"].values():
+            trait.pop("origin", None)
+
+    # 名前は出せないが, 正解の配列であることは伝わる
+    texts = {item["name"]: item["text"] for item in known_names(problem)}
+    assert texts["target"] == "正解の配列"
+    assert questions(problem) and check(problem)
+    for part, text in (
+        ("names", "G: モデル array -> target と同じ"),
+        ("terms", "差: mse(G(array), target)"), ("measures", None),
+        ("uses", "結果: 2 * target")
+    ):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    if dropped == "shapes":
+        assert notes(problem, SOUGHT) == []
+    make_project(problem, tmp_path / "project", accept_errors=True)
+    assert (tmp_path / "project" / "train.py").is_file()
+
+    # 役割を選び直しても, 読み直しても止まらない
+    again = answer(answer(problem, ROLE, "predict"), ROLE, "compose")
+    assert questions(again)
+    assert "target" in reread_data(problem)["data"]["shapes"]
+
+
 @pytest.mark.parametrize(("place", "kinds", "sought"), [
     ("{run}/{kind}", KINDS, "moved"),
     ("{kind}/{run}", {"x": 1.0, "y": 1.0, "q": 100.0}, "q")

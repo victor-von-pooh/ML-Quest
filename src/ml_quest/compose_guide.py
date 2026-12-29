@@ -66,7 +66,7 @@ def known_names(problem: dict) -> list[dict]:
         if name in reading.defined:
             continue
         if is_target_array(problem, name):
-            chosen = traits[name].get("origin")
+            chosen = traits.get(name, {}).get("origin")
             text = "正解の配列" + (f"「{chosen}」" if chosen else "")
         elif recorded and {"camera", "beside"} & {*traits.get(name, {})}:
             text = recorded_text(problem, traits[name])

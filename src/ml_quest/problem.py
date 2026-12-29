@@ -1536,14 +1536,14 @@ def set_names(problem: dict) -> Optional[Sets]:
               if "material" in trait}
     held = {main: traits.get(main) or {}, **others}
     if not target.get("origin") or any(
-        "shape" not in trait or trait.get("complex")
+        not trait.get("shape") or trait.get("complex")
         for trait in (*held.values(), target)
     ) or {*traits} & {*field_names([*others])}:
         return None
     sets = Sets(
         tuple((name, tuple(trait["shape"])) for name, trait in held.items()),
-        tuple(str(trait.get("origin") or trait["column"])
-              for trait in held.values()),
+        tuple(str(trait.get("origin") or trait.get("column") or name)
+              for name, trait in held.items()),
         TARGET_NAME, str(target["origin"]), tuple(traits)
     )
 

@@ -483,7 +483,8 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
         return note
     shapes = get_value(problem, "data.shapes") or {}
     main, used = CONTENT_NAMES["array"], use_names(problem)
-    if used is None or TARGET_NAME in shapes or main in used:
+    # 形の記録が無ければ, 求めたい配列を選んだかが分からない
+    if used is None or not shapes or TARGET_NAME in shapes or main in used:
         return None
     note = "warning", SOUGHT, (
         f"使う値の式に {main} ({reading_of(record)['main']} の配列) が出てきませ"
