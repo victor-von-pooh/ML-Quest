@@ -2165,7 +2165,7 @@ def compose_text(
         )),
         sizes=sizes, networks=networks, data=data,
         trainer=TRAINER_LINES if ready else TUNED_LINES if tuned
-        else STOP_LINES if can_stop_early(reading, names) else "",
+        else STOP_LINES if can_stop_early(reading, batched) else "",
         language=language_config(reading)
     )
 
@@ -2252,7 +2252,7 @@ def compose_readme(problem: dict) -> str:
     )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
-              *change_lines(reading, rows, names)]
+              *change_lines(reading, rows, names, bool(names) and not whole)]
     text = "\n".join(lines) + "\n"
 
     return text
@@ -3011,7 +3011,7 @@ def weight_lines(reading: Reading, names: list[str]) -> list[str]:
 
 
 def change_lines(
-    reading: Reading, rows: dict, names: list[str]
+    reading: Reading, rows: dict, names: list[str], batched: bool
 ) -> list[str]:
     """
     README の「直すときに変える所」の行を作る関数
@@ -3024,6 +3024,8 @@ def change_lines(
         config の networks
     names: list[str]
         式が使うデータの名前
+    batched: bool
+        データを小分けに渡すか
 
     Returns
     ----------
@@ -3055,12 +3057,13 @@ def change_lines(
         ]
     else:
         lines += [
-            "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
+            "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす. 早"
+            "く結果を見たいなら減らす",
             *(["  - 30 エポック続けて良くならなければ, 途中で終わる. 終わったエ"
                "ポックと, 答えに使った最も良いエポックは, 学習の終わりに端末の"
                "「Early Stopping」の行に出る. 最後まで続けるなら, `trainer.earl"
                "y_stopping.use` を false にする"]
-              if can_stop_early(reading, names) else []),
+              if can_stop_early(reading, batched) else []),
             "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
             "んど動かないなら大きくする" + (
                 ". 求める値の学習率は別に, `compose` の `unknown_lr` で決める"
