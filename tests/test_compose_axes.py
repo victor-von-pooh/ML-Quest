@@ -232,7 +232,8 @@ def test_formula_of_places_needs_a_range(
 @pytest.mark.parametrize("rows", ["", "x, y, z: -1..1"])
 @pytest.mark.parametrize(("name", "line", "fixed"), [
     ("plate", "形 (立体): 濃さ * y >= 0.4", "形 (輪郭): 濃さ >= 0.4"),
-    ("plate", "形 (立体、細かさ 64): z <= 濃さ", "形 (輪郭): 濃さ >= 0.5"),
+    ("plate", "形 (立体、細かさ 64): 濃さ - 0.2 * z >= 0",
+     "形 (輪郭): 濃さ >= 0.5"),
     ("layers", "形 (立体): 板[0] * y >= 0.5", "形 (輪郭): 板[0] >= 0.5")
 ])
 def test_flat_array_is_not_a_solid(
