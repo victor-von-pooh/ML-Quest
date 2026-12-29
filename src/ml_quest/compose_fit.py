@@ -5,14 +5,15 @@ import ast
 import copy
 import itertools
 import math
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, Mapping, Optional
 
+from ml_quest.compose_begin import begun_row, written
 from ml_quest.compose_laws import column_of, followed_row, law_column
-from ml_quest.compose_lines import Fault
+from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
     GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROWS, SAME_SIZE, SOLVERS,
-    Shapes, Sizes, followed, is_listed, is_rows, mixes_channels, spread
+    Shapes, Size, Sizes, followed, is_listed, is_rows, mixes_channels, spread
 )
 from ml_quest.compose_sides import (
     count_message, given_message, grouped_sides_message, number_message,
@@ -337,20 +338,23 @@ def start_misfits(shapes: Shapes) -> list[Fault]:
         if not isinstance(item.get("start"), str) or "shape" not in item:
             continue
         tree = parse_formula(item["start"], reading.models, True)
-        message, count = misfit(shapes, tree, None), ""
+        message, count, example = misfit(shapes, tree, None), "", ""
         sizes = shapes.tree(tree)
         whole = [*shapes.count_axis(item), *item["shape"]]
         if not message and sizes and None not in sizes and (
             len(sizes) > len(whole)
-            or any(size != 1 and differ(size, axis) for size, axis in zip(
-                sizes, whole[len(whole) - len(sizes):]
-            ))
+            or any(size != 1 and (
+                differ(size, axis) or lacks_rows(size, axis, item)
+            ) for size, axis in zip(sizes, whole[len(whole) - len(sizes):]))
         ):
             # 個数を書き忘れた行だけ, 始めの値の大きさを足した行を見せる
-            count = "" if whole else size_text(sizes)
+            count = "" if whole else count_text(reading, sizes)
+            hint, example = start_hint(reading, name, tree, sizes, whole) if (
+                whole
+            ) else ("", "")
             message = (
                 f"始めの値 {value_text(tree, sizes)} の大きさが、求める値の"
-                "大きさと合いません。" if whole else
+                f"大きさと合いません。{hint}" if whole else
                 f"個数を書かないと 1 つの数になり、始めの値 "
                 f"{value_text(tree, sizes)} が入りません。"
             )
@@ -360,10 +364,106 @@ def start_misfits(shapes: Shapes) -> list[Fault]:
             mark = "" if rest.lstrip().startswith(",") else ","
             found.append(Fault(
                 "names", number, shown, message,
-                f"{head}{word} {count}{mark}{rest}" if count and word else ""
+                f"{head}{word} {count}{mark}{rest}" if count and word
+                else example
             ))
 
     return found
+
+
+def lacks_rows(size: Size, axis: Size, item: Mapping) -> bool:
+    """
+    始めの値の件数の軸が, 求める値の件数でない軸に当たるかを返す関数
+
+    Parameters
+    ----------
+    size: Size
+        始めの値の 1 つの軸の大きさ
+    axis: Size
+        求める値の, 同じ位置の軸の大きさ
+    item: Mapping
+        求める値の設定
+
+    Returns
+    ----------
+    lacks: bool
+        件数の軸が, 長さ 1 の軸か, 1 件ごとに求める値の中の軸に当たれば True. 求
+        める数を書いた軸は, 件数と同じ数かもしれないので False
+    """
+    lacks = is_rows(size) and not is_rows(axis) and (
+        axis == 1 or bool(item.get("each"))
+    )
+
+    return lacks
+
+
+def count_text(reading: Reading, sizes: list[Size]) -> str:
+    """
+    始めの値の大きさを, 求める値の個数の書き方にする関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    sizes: list[Size]
+        始めの値の大きさ (件数の軸を含む)
+
+    Returns
+    ----------
+    text: str
+        例: 件ごと x 2 (件数の軸が初めの 1 つでないか, 件が頂点や辺なら空)
+    """
+    first, *rest = sizes
+    if any(map(is_rows, rest)) or is_rows(first) and reading.graph:
+        text = ""
+    else:
+        text = size_text(["件ごと" if is_rows(first) else first, *rest])
+
+    return text
+
+
+def start_hint(
+    reading: Reading, name: str, tree: ast.expr, sizes: Sizes,
+    whole: list[Size]
+) -> tuple[str, str]:
+    """
+    大きさの合わない始めの値の, 直し方を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        求める値の名前
+    tree: ast.expr
+        始めの値の式の構文木
+    sizes: Sizes
+        始めの値の大きさ (全ての軸がはっきり分かるもの)
+    whole: list[Size]
+        求める値の大きさ (件数の軸を含む)
+
+    Returns
+    ----------
+    hint: tuple[str, str]
+        直し方の文と, 直した行の例 (例を作れなければ空)
+    """
+    # 表の列は, 1 行に 1 つの値でも (件数 x 1) で渡る
+    if len(whole) == 1 and len(sizes) == 2 and sizes[1] == 1 and (
+        is_rows(sizes[0])
+    ):
+        column = ast.parse("a[:, 0]", mode="eval").body
+        column.value = tree
+        hint = (
+            "表の列は、1 列だけの表として渡すので、[:, 0] で値の並びにしてくださ"
+            "い。"
+        ), begun_row(reading, name, written(column))
+    else:
+        hint = (
+            f"求める値の個数 ({size_text(whole)}) か、始めの値の式を直してくださ"
+            "い。"
+        ), ""
+
+    return hint
 
 
 def loop_rows(book: Book, loop: Loop) -> list[str]:

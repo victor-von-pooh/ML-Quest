@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import replace
 from typing import Mapping, Optional
 
-from ml_quest.compose_begin import given_reason
+from ml_quest.compose_begin import begins_from_data, given_reason
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_follow import follow_fault, follow_misfits
@@ -109,7 +109,7 @@ class Checker:
         still = (*reading.models, *reading.outputs, *reading.texts)
         self.moving = [name for name in self.names if name not in still]
 
-    def settled_message(self, text: str) -> str:
+    def settled_message(self, text: str, begins: bool = False) -> str:
         """
         学習の前に 1 回だけ計算する式の, 直す所を確かめる関数
 
@@ -117,14 +117,19 @@ class Checker:
         ----------
         text: str
             決まっている値か, 始めの値か, 既知の値の式
+        begins: bool = False
+            求める値の始めの値の式か (値を直接求めるだけの課題では, データも使える)
 
         Returns
         ----------
         message: str
             直す所の文 (無ければ空)
         """
+        columns = [*self.data, *self.reading.rows] if (
+            begins and begins_from_data(self.reading)
+        ) else []
         usable = [*self.reading.constants, *sorted(self.reading.broken),
-                  *unread_rows(self.reading)]
+                  *unread_rows(self.reading), *columns]
         message = formula_error(text, usable, mixed=True)
         if message is None:
             return ""
@@ -140,7 +145,7 @@ class Checker:
         if moving is not None:
             message = (
                 f"{moving} は、学習の間に変わる値です。ここで使えるのは、決まっ"
-                "ている値だけです。"
+                f"ている値{'と、入れたデータ' if columns else ''}だけです。"
             )
 
         return message
@@ -739,7 +744,7 @@ def check_constants(checker: Checker) -> None:
     ]
     told = set()
     for place, name, label, text in written:
-        message = checker.settled_message(text) if (
+        message = checker.settled_message(text, label == "始めの値") if (
             isinstance(text, str)
         ) else ""
         if not message:
