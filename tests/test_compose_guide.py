@@ -145,6 +145,7 @@ def test_samples_can_be_copied() -> None:
         assert reading.unknowns or reading.notes == []
         assert "引き直されます" not in str(reading.notes)
         assert "1 列目に 1 行目" not in str(reading.notes)
+        assert "値が 1 つしかありません" not in str(reading.notes)
     assert [sum(map(list, parts), []) for parts in zip(first, *others)] == (
         list(samples)
     )

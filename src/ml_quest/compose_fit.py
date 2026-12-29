@@ -44,6 +44,10 @@ AXES = {
 LAST_AXIS = ("roll", "diff", "cumsum", "sort", "argsort", "fft", "ifft",
              "softmax", "log_softmax")
 
+# dim= で書いた軸に値が 1 つしか無いと, 何を渡しても同じ値になる関数
+SETTLED = {"softmax": 1, "log_softmax": 0, "argmax": 0, "argmin": 0,
+           "argsort": 0}
+
 # 範囲で選んだ所が空のときの文. mean では学習の始めに止まるが, sum では 0 に
 # なって黙って進む
 EMPTY_HINT = "で選べる値がありません。"
@@ -88,6 +92,11 @@ def misfits(shapes: Shapes) -> list[Fault]:
         )
         if steps is not None and message.endswith(ALIGN_HINT):
             message += state_hint(sizes, tree)
+
+        # まとまらずに残った値は, 大きさが合わない元になる
+        cause = single_axis_message(sizes, tree) if message else ""
+        if cause:
+            message = message.removesuffix(ALIGN_HINT) + cause
         if message and (place, name) not in told:
             told.add((place, name))
             number, shown = reading.lines[(place, name)]
@@ -833,15 +842,31 @@ class AxisKeeper(ast.NodeTransformer):
         hint: str
             文
         """
+        hint = f"{self.changes()}と書くと、{self.gain}、大きさがそろいます。"
+
+        return hint
+
+    def changes(self) -> str:
+        """
+        直した呼び出しの前と後の書き方を並べる関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        text: str
+            例: sum(p, dim=1) を「sum(p, dim=1, keepdim=True)」
+        """
         # 重ねて書いた呼び出しは, 外側の書き方に内側の直し方も入る
-        changes = "、".join(
+        text = "、".join(
             f"{before} を「{after}」" for before, after in self.kept.items()
             if not any(before != other and before in other
                        for other in self.kept)
         )
-        hint = f"{changes}と書くと、{self.gain}、大きさがそろいます。"
 
-        return hint
+        return text
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         """
@@ -932,6 +957,123 @@ class EdgeKeeper(AxisKeeper):
         return node
 
 
+class ColumnPicker(AxisKeeper):
+    # 式の中の, 番号の列を使う所を全て直す
+    most, gain = 8, "長さ 1 の軸が残らず"
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        """
+        one_hot に渡した 1 列の番号を, 件ごとの番号にする関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            呼び出しの構文木
+
+        Returns
+        ----------
+        node: ast.expr
+            列を選んだ呼び出し. 例: one_hot(向き[:, 0], 4) (1 列の番号を渡して
+            いなければ, そのまま)
+        """
+        before = ast.unparse(node)
+        node.args = [self.visit(item) for item in node.args]
+        if node.func.id == "one_hot" and self.is_column(node.args[0]):
+            node.args[0] = column_of(node.args[0])
+            self.keep(before, node)
+
+        return node
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        """
+        表の行を選ぶ 1 列の番号を, 件ごとの番号にする関数
+
+        Parameters
+        ----------
+        node: ast.Subscript
+            [ ] で選ぶ所の構文木
+
+        Returns
+        ----------
+        node: ast.expr
+            列を選んだ番号で選ぶ式. 例: 特徴[人[:, 0]] (1 列の番号で選んでいな
+            ければ, そのまま)
+        """
+        before = ast.unparse(node)
+        node.value = self.visit(node.value)
+        if self.is_column(node.slice):
+            node.slice = column_of(node.slice)
+            self.keep(before, node)
+
+        return node
+
+    def is_column(self, node: ast.AST) -> bool:
+        """
+        件ごとに 1 つの数が, 1 列の表に並んでいるかを返す関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            式の部分
+
+        Returns
+        ----------
+        column: bool
+            件数 x 1 の値なら True
+        """
+        sizes = None if isinstance(node, (ast.Slice, ast.Tuple)) else (
+            self.shapes.tree(node)
+        )
+        column = sizes is not None and len(sizes) == 2 and (
+            is_rows(sizes[0]) and sizes[1] == 1
+        )
+
+        return column
+
+    def keep(self, before: str, node: ast.expr) -> None:
+        """
+        直した所の, 前と後の書き方を残す関数
+
+        Parameters
+        ----------
+        before: str
+            直す前の式
+        node: ast.expr
+            直した後の構文木
+
+        Returns
+        ----------
+        None
+        """
+        self.kept[before.replace("**", "^")] = written(node)
+
+
+def picked_hint(shapes: Shapes, node: ast.expr) -> str:
+    """
+    1 列の番号をそのまま渡した所を直すと計算できる式の, 書き方を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.expr
+        大きさの合わない式
+
+    Returns
+    ----------
+    hint: str
+        書き方の文 (番号の列を渡していないか, 直しても合わなければ空)
+    """
+    picker = ColumnPicker(shapes)
+    picked = picker.visit(copy.deepcopy(node))
+    right = picker.is_few() and shapes.tree(picked) is not None and (
+        not misfit(shapes, picked, None)
+    )
+    hint = picker.told() if right else ""
+
+    return hint
+
+
 def columns_hint(shapes: Shapes, pair: list[tuple[ast.expr, list]]) -> str:
     """
     件ごとに 1 つの数と, 件ごとに並んだ数の, 軸の数のそろえ方を返す関数
@@ -948,9 +1090,10 @@ def columns_hint(shapes: Shapes, pair: list[tuple[ast.expr, list]]) -> str:
     hint: str
         そろえ方の文
     """
-    hint = one_column_hint(shapes, pair) or (
-        "[:, 0] で選んだ所を [:, 0:1] と書くと、軸の数がそろいます。"
-    )
+    left, right = (node for node, _ in pair)
+    hint = one_column_hint(shapes, pair) or picked_hint(
+        shapes, ast.BinOp(left, ast.Mult(), right)
+    ) or "[:, 0] で選んだ所を [:, 0:1] と書くと、軸の数がそろいます。"
 
     return hint
 
@@ -1767,6 +1910,68 @@ def lone_axis_message(shapes: Shapes, node: ast.Call) -> str:
     return message
 
 
+def single_axis_message(shapes: Shapes, tree: ast.AST) -> str:
+    """
+    dim= で書いた軸に値が 1 つしか無く, つもりの計算になっていない所を伝える関数
+
+    1 列の番号の表を one_hot に渡すと 件数 x 1 x 種類の数 になり, dim=1 で合計や
+    最大を求めても, 並んだ値はまとまらない. エラーにならずに学習が終わり, 答えだ
+    けが違う. 1 列の表の値を件ごとに足す式や, 白黒の画像の色の軸をまとめる式は正
+    しいので, 番号の列から作った値だけを伝える
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.AST
+        式の構文木
+
+    Returns
+    ----------
+    message: str
+        何が起きるかと, 書き方の文 (そう計算する所が無ければ空)
+    """
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+             and node.func.id in (*REDUCED, *LAST_AXIS)]
+    for node in calls:
+        name, value = node.func.id, node.args[0]
+        dim = next((item.value for item in node.keywords
+                    if item.arg == "dim"), None)
+        sizes = shapes.tree(value) if len(node.args) == 1 else None
+        axis = shapes.count(dim, signed=True) if sizes else None
+        if axis is None or not -len(sizes) <= axis < len(sizes) or (
+            sizes[axis] != 1
+        ):
+            continue
+
+        # 番号の列を件ごとの番号にすると, 同じ dim= で並んだ値に沿った計算になる
+        picker, place = ColumnPicker(shapes), axis % len(sizes)
+        picked = shapes.tree(picker.visit(copy.deepcopy(value)))
+        rest = sizes[:place] + sizes[place + 1:]
+        fixed = axis >= 0 and picker.is_few() and picked == rest and (
+            place < len(rest)
+        )
+        if not fixed and name not in SETTLED:
+            continue
+        message = (
+            f"{value_text(value, sizes)} は、{place + 1} つ目の軸に値が 1 つし"
+            f"かありません。{name} の dim={axis} は、その軸に沿った計算なので、"
+        ) + (
+            f"いつも {SETTLED[name]} になります。" if name in SETTLED
+            else f"並んだ {rest[place]} 個の値はまとまりません。"
+        )
+        if fixed:
+            message += (f"{rest[place]} 個の値に沿って計算するなら、"
+                        f"{picker.changes()}と書きます。")
+        elif name == "softmax" and place == len(sizes) - 1:
+            message += (f"0 から 1 の値にするなら、「sigmoid({written(value)})」"
+                        "と書きます。")
+
+        return message
+
+    return ""
+
+
 def differ(*sizes: object) -> bool:
     """
     はっきり分かる軸の大きさが, そろっていないかを返す関数
@@ -1842,8 +2047,8 @@ def joined_message(shapes: Shapes, node: ast.Call) -> str:
     texts = " と ".join(map(value_text, node.args, given))
     count = len(given[0]) + (name == "stack")
     if name == "cat" and [] in given or len({*map(len, given)}) > 1:
-        message = (f"{texts} は、軸の数をそろえてください。"
-                   f"{lined_hint(node, given)}")
+        hint = lined_hint(node, given) or picked_hint(shapes, node)
+        message = f"{texts} は、軸の数をそろえてください。{hint}"
     elif not -count <= axis < count:
         message = (f"dim={axis} に当たる軸がありません。{name} の dim に書ける"
                    f"のは、{-count} から {count - 1} までです。")
@@ -1854,8 +2059,10 @@ def joined_message(shapes: Shapes, node: ast.Call) -> str:
         message = (
             f"{texts} は、大きさが違うので{called}"
             f"{'並べ' if name == 'stack' else 'つなげ'}られません。"
-            f"{'' if name == 'stack' else 'つなぐ軸のほかの'}大きさをそろえて"
-            "ください。"
+        ) + (
+            picked_hint(shapes, node)
+            or f"{'' if name == 'stack' else 'つなぐ軸のほかの'}大きさをそろえ"
+            "てください。"
         ) if any(differ(*(sizes[place] for sizes in given))
                  for place in others) else ""
         message = message and (sides_message(shapes, node.args) or message)
