@@ -1258,7 +1258,8 @@ def ready_spec(row: Any, root: Path) -> dict:
     row: Any
         config の networks の行 (pretrained に, Hugging Face の名前か重みのフォ
         ルダ. 言語モデル以外では, reads に読むもの (image, audio, latent),
-        gives に出すもの, 画像の特徴を取り出すなら side に高さと幅)
+        gives に出すもの, 画像の特徴を取り出すなら side に高さと幅, 画像の大き
+        さを自分で合わせるなら resize に True)
     root: Path
         フォルダの場所の元にするディレクトリ (学習のプロジェクト)
 
@@ -1289,12 +1290,14 @@ def ready_spec(row: Any, root: Path) -> dict:
         return spec
     if row.get("reads") == "image":
         # 出すものは, 位置ごとの特徴 (features) か, 1 枚に 1 本の特徴 (summary)
+        fits = {"resize": True} if row.get("resize") else {}
         spec = {
             "format_version": 1, "name": "default",
             "description": "公開の画像のモデル。0 から 1 の画像の特徴を出す。",
             "inputs": {"image": {"shape": [2, 3, row["side"], row["side"]]}},
             "nodes": {"body": {
-                "unit": "hf.ImageFeatures", "params": {"model_name": place},
+                "unit": "hf.ImageFeatures",
+                "params": {"model_name": place, **fits},
                 "inputs": {"image": "image"}
             }},
             "outputs": {row["gives"]: f"body:{row['gives']}"}
@@ -1404,7 +1407,8 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
 
     定義は手で直せるので, 書き出し直しても残す. 名前まで残すと, 画面で選んだ
     ものと違うモデルが学習される. モデルの種類か, 画像と音のモデルの出すもの
-    が替わったときは, 定義の全体を書き直す
+    が替わったときと, 画像の大きさを自分で合わせるようになったときは, 定義の全体
+    を書き直す
 
     Parameters
     ----------
@@ -1454,7 +1458,8 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
 
 def turned_ready(spec: dict, fresh: dict) -> bool:
     """
-    既製のモデルの定義の, 種類か出すものが替わったかを返す関数
+    既製のモデルの定義の, 種類か出すものか, 読める画像の大きさが替わったかを返す
+    関数
 
     Parameters
     ----------
@@ -1467,7 +1472,8 @@ def turned_ready(spec: dict, fresh: dict) -> bool:
     ----------
     turned: bool
         部品が違うか, 出すものだけを 位置ごとの特徴 と 1 件に 1 本の特徴 の間で
-        替えたなら True (手で足した出力は残すため, ほかの違いは見ない)
+        替えたか, どの大きさの画像も読む設定が要るのに無ければ True (手で足し
+        た出力は残すため, ほかの違いは見ない)
     """
     units = [{node.get("unit") for node in item["nodes"].values()
               if isinstance(node, dict)} for item in (spec, fresh)]
@@ -1475,6 +1481,8 @@ def turned_ready(spec: dict, fresh: dict) -> bool:
     turned = not units[1] <= units[0] or (
         gives[0] != gives[1]
         and all(item in (["features"], ["summary"]) for item in gives)
+    ) or "resize" in ready_params(fresh) and not (
+        ready_params(spec).get("resize")
     )
 
     return turned
