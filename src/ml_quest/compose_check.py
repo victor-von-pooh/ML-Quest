@@ -9,6 +9,7 @@ from typing import Mapping, Optional
 
 from ml_quest.compose_begin import given_reason
 from ml_quest.compose_complex import check_complex
+from ml_quest.compose_fields import note_fields
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_follow import follow_fault, follow_misfits
 from ml_quest.compose_gaps import check_gaps
@@ -452,6 +453,7 @@ def check_reading(
         check_near(Shapes(reading, data))
     if not reading.faults:
         check_cycles(reading)
+        note_fields(Shapes(reading, data))
         note_whole(Shapes(reading, data))
         note_ordered(Shapes(reading, data))
         check_intent(Shapes(reading, data))
