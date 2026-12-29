@@ -117,9 +117,8 @@ def test_values_of_parted_graphs_are_usable(
 
 @pytest.mark.parametrize(("use", "usable"), [
     ("点: R(length)", True), ("点 (length と並べる): 2 * 見積もり", True),
-    # 文か言語モデルを, 途中の量や横に並べる値を通して使う
+    # 文か言語モデルを, 途中の量を通してでも使う
     ("点: 書きやすさ", False), ("点: 見積もり + 書きやすさ", False),
-    ("点 (書きやすさ と並べる): 見積もり", False),
     ("点: mean(policy(qa, qa_mask), dim=2)", False)
 ])
 def test_values_beside_texts_are_usable(use: str, usable: bool) -> None:
@@ -135,7 +134,30 @@ def test_values_beside_texts_are_usable(use: str, usable: bool) -> None:
         assert use_kinds(reading, data) == {"点": DATA}
     else:
         fault, = reading.faults
-        assert "この行を消してください" in fault.sentence
+        assert "この行を消し" in fault.sentence
+
+
+@pytest.mark.parametrize(("beside", "told", "plain"), [
+    ("書きやすさ", "「書きやすさ」", ""),
+    ("length, 書きやすさ, qa", "「書きやすさ」と「qa」", " (length と並べる)")
+])
+def test_texts_beside_values_are_told_to_be_left_out(
+    beside: str, told: str, plain: str
+) -> None:
+    """
+    並べる値だけが文か言語モデルを使うときは, 使う値そのものは消さずに, 並べる値を
+    外した行を伝える. その行に直すと, 推論パッケージになる
+    """
+    names, terms, data = TALKS
+    fault, = read_compose(names, terms, None, data,
+                          uses=f"点 ({beside} と並べる): 見積もり").faults
+    assert f"並べる値{told}は、" in fault.sentence
+    assert "「点」は、並べる値から外せば使えます。" in fault.sentence
+    assert "この行を消し" not in fault.sentence
+    assert fault.example == f"点{plain}: 見積もり"
+    reading = read_compose(names, terms, None, data, uses=fault.example)
+    assert reading.faults == []
+    assert use_kinds(reading, data) == {"点": DATA}
 
 
 def test_only_unusable_values_are_told() -> None:
