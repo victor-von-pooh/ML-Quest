@@ -159,6 +159,11 @@ def test_note_tells_spacing_and_answer(tmp_path: Path) -> None:
     (SAME + "\n速さ = sqrt(sum(array^2, dim=1))",
      "差: mse(norm(F(array), dim=1), 速さ)"),
     (SAME, "差: sum((F(array) - array)^2) / sum(array^2)"),
+    (SAME, "差: norm(F(array) - array) / sqrt(sum(array^2) + 1e-8)"),
+    (SAME, "差: mean((sum(F(array), dim=-1) / sum(array, dim=-1) - 1)^2)"),
+    (SAME, "割合: (sum(sigmoid(F(array))) / count(array > 0) - 1)^2"),
+    # 格子に関わらない数を, 列の 2 乗の合計で割る
+    (SAME + "\nw: 求める 3", PLAIN[1] + "\n割合: (sum(w) / sum(w^2) - 1)^2"),
     # 途中の小さい形を数で書いたモデル
     ("E: モデル array -> 8 x 16 x 16 x 16\n"
      "D: モデル 8 x 16 x 16 x 16 -> array と同じ",
@@ -183,6 +188,15 @@ def test_formulas_free_of_the_grid_are_drafted(
      "傾き"),
     # 点の体積を掛けた合計
     (SAME, "総量: (sum(F(array)) * 0.01^3 - 1)^2", "総量"),
+    # 格子の合計を, 点の数で変わらない合計で割るか, 混ぜた合計で割る式
+    (SAME + "\nw: 求める 3",
+     "割合: (sum(F(array)) / sum(w^2) - 2)^2", "割合"),
+    (SAME + "\nw: 求める 3",
+     "割合: (sum(F(array)) / (sum(array) + sum(w)) - 2)^2", "割合"),
+    # 点の数への比例の仕方が違う合計と, まとめる軸が違う合計で割る式
+    (SAME, "割合: (sum(F(array)) / norm(array) - 2)^2", "割合"),
+    (SAME, "割合: (sum(F(array)) / sum(mean(array, dim=-1)) - 2)^2",
+     "割合"),
     # 格子の大きさを数で書いたモデルと, 決まった点の数の先までを見るモデル
     ("F: モデル array -> 3 x 128 x 128 x 128", PLAIN[1], "F"),
     (SAME + ", 2 マス先まで", PLAIN[1], "F")

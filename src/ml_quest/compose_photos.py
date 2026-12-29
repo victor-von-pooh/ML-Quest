@@ -665,7 +665,7 @@ def is_steady(
 
 def is_tied(
     text: str, shapes: Shapes, pictures: list[list[int]],
-    steady: Iterable[str] = STEADY, summed: Iterable[str] = ()
+    steady: Iterable[str] = STEADY
 ) -> bool:
     """
     写真を縮めるか格子を粗くすると, 別の意味になる計算が式にあるかを返す関数
@@ -680,8 +680,6 @@ def is_tied(
         画像ごとの高さと幅か, 格子の軸ごとの点の数
     steady: Iterable[str] = STEADY
         大きさが変わっても同じ意味になる関数
-    summed: Iterable[str] = ()
-        位置の軸をまとめると, 値が点の数に比例する関数 (steady_sums の所では使ってよい)
 
     Returns
     ----------
@@ -693,9 +691,7 @@ def is_tied(
     draws = Draws(reading, {})
     data = {name for name, shape in shapes.data.items()
             if has_sides(shape, pictures)}
-    tree = parse_formula(text, reading.models, mixed=True)
-    kept = steady_sums(tree, shapes, pictures, summed)
-    for node in ast.walk(tree):
+    for node in ast.walk(parse_formula(text, reading.models, mixed=True)):
         given = []
         if isinstance(node, ast.Subscript):
             given = [] if picks_channels(node, shapes, pictures) else (
@@ -705,7 +701,7 @@ def is_tied(
             isinstance(node.op, ast.MatMult)
         ):
             given = [node.left, node.right]
-        elif isinstance(node, ast.Call) and node not in kept and (
+        elif isinstance(node, ast.Call) and (
             node.func.id not in (*steady, *reading.models)
         ):
             given = [*node.args, *(item.value for item in node.keywords)]
@@ -718,62 +714,6 @@ def is_tied(
             )
 
     return tied
-
-
-def steady_sums(
-    tree: ast.AST, shapes: Shapes, pictures: list[list[int]],
-    summed: Iterable[str]
-) -> list[ast.Call]:
-    """
-    点の数が変わっても同じ意味になる合計を, 式から集める関数
-
-    Parameters
-    ----------
-    tree: ast.AST
-        式の構文木
-    shapes: Shapes
-        名前ごとの大きさ
-    pictures: list[list[int]]
-        画像ごとの高さと幅か, 格子の軸ごとの点の数
-    summed: Iterable[str]
-        位置の軸をまとめると, 値が点の数に比例する関数
-
-    Returns
-    ----------
-    kept: list[ast.Call]
-        位置の軸を残してチャンネルだけをまとめる呼び出しと, 合計を合計で割る所の呼び出し
-    """
-    kept = [node for node in calls_in(tree, summed)
-            if has_sides(shapes.tree(node), pictures)]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            over, under = (calls_in(side, summed)
-                           for side in (node.left, node.right))
-            kept += [*over, *under] if over and under else []
-
-    return kept
-
-
-def calls_in(tree: ast.AST, names: Iterable[str]) -> list[ast.Call]:
-    """
-    式の中で, 決めた関数を呼んでいる所を全て返す関数
-
-    Parameters
-    ----------
-    tree: ast.AST
-        式の構文木
-    names: Iterable[str]
-        関数の名前
-
-    Returns
-    ----------
-    calls: list[ast.Call]
-        呼び出しの構文木
-    """
-    calls = [node for node in ast.walk(tree)
-             if isinstance(node, ast.Call) and node.func.id in names]
-
-    return calls
 
 
 def picks_channels(

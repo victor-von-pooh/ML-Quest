@@ -1,9 +1,11 @@
 # 役割「式で組み立てる」の課題で, 学習するモデルが細かい格子の配列 (立体や平面の場) を
 # 丸ごと計算するときに, データの分析の手順の下書きで格子を粗くする部分. 粗くすると値の
 # 意味が変わる課題では手順を入れず, 理由と直し方を伝える
+import ast
 import math
 from typing import NamedTuple, Optional
 
+from ml_quest.compose_draws import Draws
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import CONTENT_NAMES
 from ml_quest.compose_photos import (
@@ -16,6 +18,7 @@ from ml_quest.compose_role import (
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_shapes import Shapes
 from ml_quest.folder_pairs import paired_files
+from ml_quest.formula_syntax import constant_number, parse_formula
 from ml_quest.problem import content_kind_of
 
 # 1 件の中身が数値の配列の種類
@@ -31,9 +34,21 @@ KEPT_ITEMS = 2
 # すると, その向きの変化が消える
 LEAST_POINTS = 16
 
-# 位置の軸をまとめると, 値が点の数に比例する関数. 点の間隔を掛けて積分にした式は, 粗く
-# すると値が変わる
-SUMMED = ("sum", "norm", "count")
+# 粗くした格子でも同じ意味になる関数. 番号の列の log 確率は, 位置の数だけ足すので外す
+STEADY_HERE = STEADY - {"logp"}
+
+# 位置の軸をまとめると値が点の数に比例する関数と, 点の数の何乗に比例するか. 点の間隔を
+# 掛けて積分にした式は, 粗くすると値が変わる
+SUMMED = {"sum": 1, "count": 1, "norm": 0.5}
+
+# 渡した値を何倍かにすると, 返す値も同じだけ何倍か (sqrt ではその平方根) になる関数
+PROPORTIONAL = (
+    *SUMMED, "mean", "max", "min", "std", "abs", "real", "imag", "conj",
+    "stop", "sqrt"
+)
+
+# 0 で割らないように足す数の上限
+TINY = 1e-3
 
 # 手順を下書きに入れたときの, データの分析と書き出しの手順の文
 COARSE_NOTE = (
@@ -245,10 +260,9 @@ def tied_rows(
     for group in (reading.terms, reading.measures, reading.uses):
         formulas |= {name: [item["formula"], *item.get("beside", [])]
                      for name, item in group.items()}
-    steady = STEADY - {*SUMMED}
     rows = [name for name, texts in formulas.items()
-            if any(is_tied(text, shapes, [sides], steady, SUMMED)
-                   for text in texts)]
+            if any(is_tied(text, shapes, [sides], STEADY_HERE)
+                   or is_summed(text, shapes, sides) for text in texts)]
 
     # 決まった点の数の先までを見るモデルと, 粗くした後も元の大きさのままのモデルと求め
     # る値
@@ -264,6 +278,155 @@ def tied_rows(
     fits = not (fresh.faults or fresh.unfit)
 
     return None if fits and not rows else [*dict.fromkeys(rows)]
+
+
+def is_summed(text: str, shapes: Shapes, sides: list[int]) -> bool:
+    """
+    格子の点の数に比例する値が, 式に残るかを返す関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    shapes: Shapes
+        名前ごとの大きさ
+    sides: list[int]
+        軸ごとの点の数
+
+    Returns
+    ----------
+    summed: bool
+        残るなら True (格子の合計どうしの割合のように, 打ち消し合うなら False. 打ち消
+        し合うかが分からなければ True)
+    """
+    tree = parse_formula(text, shapes.reading.models, mixed=True)
+    powers = grid_powers(tree, shapes, sides)
+
+    return powers is None or any(powers)
+
+
+def grid_powers(
+    tree: ast.AST, shapes: Shapes, sides: list[int]
+) -> Optional[list[float]]:
+    """
+    式の値が, 格子の軸ごとの点の数の何乗に比例するかを返す関数
+
+    Parameters
+    ----------
+    tree: ast.AST
+        式の構文木
+    shapes: Shapes
+        名前ごとの大きさ
+    sides: list[int]
+        軸ごとの点の数
+
+    Returns
+    ----------
+    powers: Optional[list[float]]
+        軸ごとに何乗か. 点の数で変わらないなら 0 の列 (決まらなければ None)
+    """
+    sign = getattr(tree, "op", None)
+    scaled = isinstance(sign, (ast.Mult, ast.Div, ast.Pow))
+    name = tree.func.id if isinstance(tree, ast.Call) else ""
+    linear = name in PROPORTIONAL or isinstance(
+        sign, (ast.Add, ast.Sub, ast.UAdd, ast.USub)
+    )
+    parts = tree.args if name in PROPORTIONAL else [
+        *ast.iter_child_nodes(tree)
+    ]
+    found = [grid_powers(part, shapes, sides) for part in parts
+             if isinstance(part, (ast.expr, ast.keyword))
+             and (scaled or not is_tiny(part))]
+    flat = [0.0] * len(sides)
+    if None in found:
+        return None
+
+    # 比例の仕方が違う値を足した式と, 比例する値を曲げる関数は, 決まらない
+    powers = next(iter(found), flat)
+    if isinstance(sign, (ast.Mult, ast.Div)):
+        turn = 1 if isinstance(sign, ast.Mult) else -1
+        powers = [left + turn * right for left, right in zip(*found)]
+    elif isinstance(sign, ast.Pow) and not any(found[1]):
+        times = constant_number(tree.right)
+        powers = powers if not any(powers) else (
+            None if times is None else [times * power for power in powers]
+        )
+    elif any(part != powers for part in found) or (
+        any(powers) and not linear
+    ):
+        powers = None
+    elif name == "sqrt":
+        powers = [power / 2 for power in powers]
+    elif name in SUMMED:
+        added = summed_powers(tree, shapes, sides)
+        powers = None if added is None else [
+            power + SUMMED[name] * more for power, more in zip(powers, added)
+        ]
+
+    return powers
+
+
+def is_tiny(tree: ast.AST) -> bool:
+    """
+    0 で割らないように足す, 小さい数かを返す関数
+
+    Parameters
+    ----------
+    tree: ast.AST
+        式の構文木
+
+    Returns
+    ----------
+    tiny: bool
+        大きさが TINY までの数なら True
+    """
+    number = constant_number(tree)
+
+    return number is not None and abs(number) <= TINY
+
+
+def summed_powers(
+    call: ast.Call, shapes: Shapes, sides: list[int]
+) -> Optional[list[float]]:
+    """
+    合計する呼び出しが, 格子のどの軸をまとめるかを返す関数
+
+    Parameters
+    ----------
+    call: ast.Call
+        SUMMED の関数の呼び出し
+    shapes: Shapes
+        名前ごとの大きさ
+    sides: list[int]
+        軸ごとの点の数
+
+    Returns
+    ----------
+    powers: Optional[list[float]]
+        まとめる軸を 1, ほかの軸を 0 とした列 (決まらなければ None)
+    """
+    sizes = shapes.tree(call.args[0])
+    dim = next((item.value for item in call.keywords if item.arg == "dim"),
+               None)
+    axis = None if dim is None else shapes.count(dim, signed=True)
+    grids = {name for name, shape in shapes.data.items()
+             if has_sides(shape, [sides])}
+    powers: Optional[list[float]] = [0.0] * len(sides)
+    if sizes is None and grids & Draws(shapes.reading, {}).used(call.args[0]):
+        # 大きさが分からない値は, 格子から計算したかで見分ける
+        powers = [1.0] * len(sides) if dim is None else None
+    elif has_sides(sizes, [sides]) and dim is None:
+        powers = [1.0] * len(sides)
+    elif has_sides(sizes, [sides]):
+        places = range(len(sizes) - len(sides), len(sizes))
+        powers = None if axis is None else [
+            float(place == axis % len(sizes)) for place in places
+        ]
+    elif any(side in (sizes or [])[2:] for side in sides):
+        # 格子の軸の一部だけが残っている値
+        powers = None
+
+    return powers
 
 
 def coarse_step(problem: dict) -> Optional[dict]:
