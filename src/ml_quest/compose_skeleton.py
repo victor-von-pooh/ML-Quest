@@ -32,6 +32,7 @@ from ml_quest.compose_language_skeleton import (
 )
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_lines import FIELDS, Reading
+from ml_quest.compose_making import makes_new
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, kinds_text, mark_groups,
     size_text
@@ -99,12 +100,14 @@ COMPOSE_DATASET = "outputs/dataset"
 # モデルの学習率 (求める値の学習率は compose.py)
 MODEL_RATE = 0.001
 
-# 更新の回数の目安 (求める値だけの課題と, モデルのある課題) と, データが無い
-# ときの 1 エポックの更新の回数. データがあるときは, 件数から同じくらいの回数
-# になるエポック数にする. 求める値だけの課題は 1 回の更新が軽いので, 守る条件
-# があっても届くように長くする
+# 更新の回数の目安 (求める値だけの課題と, モデルのある課題と, その中で乱数から
+# 新しいものを作る課題) と, データが無いときの 1 エポックの更新の回数. データが
+# あるときは, 件数から同じくらいの回数になるエポック数にする. 求める値だけの課題
+# は 1 回の更新が軽いので, 守る条件があっても届くように長くする. 乱数から作る課題
+# は, 3,000 回では形になる前に終わる
 SEARCH_UPDATES = 6000
 UPDATES = 3000
+MAKING_UPDATES = 10000
 STEPS = 20
 
 # データを 1 回に渡す件数 (1 枚に何十もの頂点があるグラフは少なく), 無作為に分け
@@ -123,6 +126,32 @@ LAW_RIVAL = "いつも平均を答える式"
 
 # 計算だけの課題で, 学習を始めると何をするかの画面の文
 CALCULATED_STEP = "学ぶものが無いので、書いた計算を 1 回だけ行って終わります。"
+
+# 乱数から新しいものを作る課題で, 学習が長いわけと, 短くするときに変える所の, 画面
+# の文と config の注釈. most は, 件数が少ないときのエポック数の上限の話
+MAKING_STEP = Template(
+    "乱数から新しいものを作る課題は、学習が短いと、形になる前に終わることがあり"
+    "ます。更新の回数が約 1 万回になるように、エポック数を多めに決めてあります"
+    "$most。早く結果を見たいときは、学習を起動する画面の「調整する」でエポック数"
+    "を減らしてください。"
+)
+MAKING_LINES = (
+    "  # 乱数から新しいものを作る課題は, 学習が短いと, 形になる前に終わることが"
+    "ある.\n  # 更新の回数が約 1 万回になるように決めてある. 早く結果を見たいな"
+    "ら減らす\n"
+)
+MOST_LINE = f"  # (データが少なければ {EPOCH_LIMITS[1]:,} エポックまで)\n"
+MOST_EPOCHS = f" (データが少なければ {EPOCH_LIMITS[1]:,} エポックまで)"
+# 学習を起動する画面が, エポック数の欄の下に出す説明 (画面は, 値の書き場所と同じ
+# 名前で hints を読む). 行の終わりの \ は, 空白を入れずに次の行へ続ける印
+MAKING_HINTS = Template(r'''
+# 学習を起動する画面で, 値の欄の下に出す説明. 学習には使わない
+hints:
+  trainer:
+    epochs: "乱数から新しいものを作る課題は、学習が短いと、形になる前に終わるこ\
+      とがあります。初めの値は、更新の回数が約 1 万回になるようにしてあり\
+      ます$most。早く結果を見たいときは減らしてください。"
+''')
 
 # README の手順の頭に書く, 後ろの段階の名前と, 使うライブラリ
 STEP_STAGES = {
@@ -1204,10 +1233,10 @@ experiment:
 $device
 ${optimizer}trainer:
   # $length
-  epochs: $epochs
+${making}  epochs: $epochs
 $trainer
 # 書いた式. 問題の設定の画面と同じ書き方で直せる. known は比べる既知の値
-$weighing$compose$sizes$networks$data$language''')
+$weighing$compose$sizes$networks$data$language$hints''')
 
 # README に書く, 比べる値がとても小さい条件の書き方
 SMALL_LINE = (
@@ -2089,6 +2118,28 @@ def epoch_count(
     return epochs
 
 
+def is_long(reading: Reading) -> bool:
+    """
+    乱数から新しいものを作るので, 長く学習する課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    long: bool
+        更新の回数を MAKING_UPDATES にするなら True. 公開のモデルを調整する課題は,
+        初めから形になるので含めない
+    """
+    long = makes_new(reading) and not (
+        ready_names(reading) or tunes_public(reading)
+    )
+
+    return long
+
+
 def compose_text(
     problem: dict, experiment: str, requires: str, count: Optional[int] = None
 ) -> str:
@@ -2186,7 +2237,10 @@ def compose_text(
             )
         ))
     )
-    updates = UPDATES if rows else SEARCH_UPDATES
+    making = is_long(reading)
+    updates = MAKING_UPDATES if making else (
+        UPDATES if rows else SEARCH_UPDATES
+    )
     count = train_count(problem, count)
     epochs = SEARCH_EPOCHS if searched else updates // STEPS
     if batched and not law:
@@ -2194,7 +2248,9 @@ def compose_text(
             count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
         ) if ready else epoch_count(
             count, TUNED_UPDATES, TUNED_BATCH, TUNED_EPOCHS
-        ) if tuned else epoch_count(count, batch=size)
+        ) if tuned else epoch_count(
+            count, MAKING_UPDATES if making else UPDATES, size
+        )
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
@@ -2218,6 +2274,9 @@ def compose_text(
         if batched
         else "進み具合を記録する回数. 変えても, 試す回数は変わらない" if searched
         else "学習の長さ (更新の回数は epochs × compose.steps)",
+        making="" if not making else (
+            MAKING_LINES + (MOST_LINE if batched else "")
+        ),
         weighing=weighing_text(reading, names) + (
             rate_text(reading) if has_own_rate(reading)
             else STARTS_LINE + f"{starts_time(reading)}\n"
@@ -2229,7 +2288,10 @@ def compose_text(
         sizes=sizes, networks=networks, data=data,
         trainer=TRAINER_LINES if ready else TUNED_LINES if tuned
         else STOP_LINES if can_stop_early(reading, batched) else "",
-        language=language_config(reading)
+        language=language_config(reading),
+        hints="" if not making else MAKING_HINTS.substitute(
+            most=MOST_EPOCHS if batched else ""
+        )
     )
 
     return text
@@ -2416,7 +2478,9 @@ def compose_steps(problem: dict) -> list[dict]:
                     LAW_STEP if reading.law else
                     "守る条件があるので、最も大きく破った量を先に確認してくださ"
                     "い。" if limits else ""
-                )
+                ) + (MAKING_STEP.substitute(
+                    most=MOST_EPOCHS if names and divides else ""
+                ) if is_long(reading) else "")
     })
     usable = bundled_uses(problem, reading)
     if usable:
