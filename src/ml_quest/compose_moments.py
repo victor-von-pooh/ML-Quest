@@ -21,6 +21,9 @@ KEPT = "消しても、この値は結果の表に出ます。"
 # 途中の時点を選ぶ値の行に付ける印
 CHOOSES = "最良の時点を選ぶ"
 
+# 並びを作る関数. モデルが出した値ではない
+MAKERS = {"zeros", "ones", "eye", "arange", "linspace", *DRAWS} - {"pick"}
+
 # 学習中のモデルの出力から pick で選んだ番号の呼び名
 PICKED = "学習中のモデルが選んだ番号"
 
@@ -303,23 +306,28 @@ def self_made(tree: ast.expr, book: Book, reading: Reading) -> str:
     source: str
         使う値の呼び名 (使わなければ空)
     """
+    # 学習中のモデルと, モデルと一緒に求める値
     learned = learned_names(reading, book)
+    changing = learned | ({*reading.unknowns} if reading.models else set())
     followers = {name for name, item in reading.models.items()
                  if item.get("follows")}
     followers |= {name for name, owner in book.outputs.items()
                   if owner in followers}
     parts = every_part(tree, book)
     passed = {id(node) for part in parts for node in passed_through(part)}
-    kinds = {
-        node.func.id for part in parts for node in ast.walk(part)
+    calls = [
+        (node.func.id, names_in(every_part(node, book)))
+        for part in parts for node in ast.walk(part)
         if isinstance(node, ast.Call) and node.func.id in ("pick", "stop")
         and id(node) not in passed
-        and names_in(every_part(node, book)) & learned
-    }
-    if "pick" in kinds:
+    ]
+    stopped = [names & changing for kind, names in calls if kind == "stop"]
+    if any(kind == "pick" and names & learned for kind, names in calls):
         source = PICKED
-    elif "stop" in kinds:
+    elif any(names & learned for names in stopped):
         source = "学習中のモデルが出して stop で止めた値"
+    elif any(stopped):
+        source = "求める値を stop で止めた値"
     elif names_in(parts) & followers and names_in(parts) & learned:
         source = "学習中のモデルを追いかけるモデルが出した値"
     else:
@@ -361,6 +369,111 @@ def passed_through(tree: ast.expr) -> list[ast.Call]:
     return calls
 
 
+def outside_facts(tree: ast.expr, book: Book, reading: Reading) -> bool:
+    """
+    確認の値が, モデルの外で決まるもの (データや決めた数) と比べるかを調べる関数
+
+    学習中のモデルが出した値だけを比べる式は, モデルの出す値が全て同じになった時
+    点でも良い値になるので, 時点を選ぶのには使えない. 0 と 1 は, 1 - 近さ のよう
+    に向きや有無を表すことが多いので, 比べる相手に数えない
+
+    Parameters
+    ----------
+    tree: ast.expr
+        確認の値の式の構文木
+    book: Book
+        途中の量と繰り返しの式
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    found: bool
+        データ, 範囲の点, 固定したモデルの出力, 並びを作る関数のどれかを使うか,
+        数や数の表との差か大小を見れば True
+    """
+    learned = {name for name, item in reading.models.items()
+               if not item.get("frozen")} | {*reading.unknowns}
+    quiet = {*learned, *reading.constants, "step"}
+    seen, waiting = set(), [tree]
+    while waiting:
+        node = waiting.pop()
+        name = node.func.id if isinstance(node, ast.Call) else (
+            node.id if isinstance(node, ast.Name) else ""
+        )
+        if isinstance(node, ast.Call):
+            if name in MAKERS or name in {*reading.models} - learned:
+                return True
+
+            # 学習中のモデルに渡す値は, 比べる相手ではない
+            waiting += [] if name in learned else node.args
+        elif name and name not in seen:
+            seen.add(name)
+            loop = book.owners.get(name)
+            if name in book.rows:
+                waiting.append(book.rows[name])
+            elif loop is not None:
+                waiting += [*loop.starts.values(), *loop.nexts.values()]
+            elif book.outputs.get(name, name) not in quiet:
+                return True
+        elif not name:
+            if any(is_mark(side, reading) for side in sides_of(node)):
+                return True
+            waiting += [child for child in ast.iter_child_nodes(node)
+                        if isinstance(child, ast.expr)]
+
+    return False
+
+
+def sides_of(node: ast.expr) -> list[ast.expr]:
+    """
+    差か大小を見る式の, 比べる両側を返す関数
+
+    Parameters
+    ----------
+    node: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    sides: list[ast.expr]
+        両側の式 (差でも大小でもなければ空)
+    """
+    if isinstance(node, ast.Compare):
+        sides = [node.left, *node.comparators]
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub):
+        sides = [node.left, node.right]
+    else:
+        sides = []
+
+    return sides
+
+
+def is_mark(tree: ast.expr, reading: Reading) -> bool:
+    """
+    比べる相手にする, 決めた数かを調べる関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    found: bool
+        0 と 1 のほかの数か, 数の表か, 名前の付いた定数なら True
+    """
+    # [ ] で並べた数の表は, stack の呼び出しとして読まれている
+    inner = tree.operand if isinstance(tree, ast.UnaryOp) else tree
+    found = names_in([inner]) == {"stack"} or (
+        isinstance(inner, ast.Constant) and inner.value not in (0, 1)
+    ) or isinstance(inner, ast.Name) and inner.id in reading.constants
+
+    return found
+
+
 def addends(tree: ast.expr) -> list[ast.expr]:
     """
     足し算と引き算でつないだ式を, 1 つずつに分ける関数
@@ -385,7 +498,11 @@ def addends(tree: ast.expr) -> list[ast.expr]:
 
 def choice_note(shapes: Shapes) -> Optional[Fault]:
     """
-    小さくする値が良さを表さない課題で, 「最良の時点を選ぶ」を勧める関数
+    小さくする値が良さを表さない課題で, どの時点の結果を使うかを伝える関数
+
+    目標などにする値を stop で止めたものが学習の間に変わる課題では, 良さの向きを
+    書いた値のうち, データや決めた数と比べる 1 つ目の値で選ぶことに決める
+    (reading.best). ほかは, 「最良の時点を選ぶ」を書くように勧める
 
     Parameters
     ----------
@@ -395,7 +512,7 @@ def choice_note(shapes: Shapes) -> Optional[Fault]:
     Returns
     ----------
     note: Optional[Fault]
-        確認を求める所 (勧めなくてよければ None)
+        確認を求める所 (伝えなくてよければ None)
     """
     # 条件のある課題と, 式ごとに動かすものを分けた課題では, ML-Found は最後の時点
     # を使う. 文の課題の学び方は, 別の部品が確かめる
@@ -414,35 +531,55 @@ def choice_note(shapes: Shapes) -> Optional[Fault]:
         (item for item in found if item[1] == PICKED),
         next((item for item in found if item[1]), ("", ""))
     )
-
-    # 正解との差も一緒に小さくする課題では, 合計が良さを表す. 番号を選ばせて学習す
-    # る課題では, 選び方の散らばりなどを足しても, 合計は良さを表さない
-    if not source or source != PICKED and not all(item[1] for item in found):
+    if not source:
         return None
     value = "この値" if len(reading.terms) == 1 else "小さくする値の合計"
+    early = [name for name, item in reading.measures.items()
+             if not item.get("final")]
+    facts = [name for name in early if outside_facts(parse_formula(
+        reading.measures[name]["formula"], reading.models
+    ), book, reading)]
+    told = [name for name in facts if "better" in reading.measures[name]]
+    if told and source != PICKED:
+        reading.best = told[0]
+        number, shown = reading.lines["measures", told[0]]
+        other = marked_row(*reading.lines["measures", told[1]][::-1]) if (
+            len(told) > 1
+        ) else f"成功の割合 (大きいほど良い、{CHOOSES}): mean(…)"
+        note = Fault("measures", number, shown, (
+            f"「{term}」は、{source}から計算するので、{value}は、小さいほど良い"
+            f"モデルとは限りません。そこで、「{told[0]}」が最も良い時点の結果を"
+            f"使います。別の値で選ぶなら、その行に「{CHOOSES}」と書いてくださ"
+            f"い。例: 「{other}」"
+        ))
+
+        return note
+
     reason = (
         f"「{term}」は、{source}から計算するので、小さいほど良いモデルとは限りませ"
         f"ん。今のままだと、{value}が最も小さい時点の結果を使うので、良くなる前のモ"
         "デルが残ることがあります。"
     )
-    early = [name for name, item in reading.measures.items()
-             if not item.get("final")]
-    chosen = next((name for name in early
-                   if "better" in reading.measures[name]), None)
-    if chosen is not None:
-        number, shown = reading.lines["measures", chosen]
+    if told:
+        number, shown = reading.lines["measures", told[0]]
         note = Fault("measures", number, shown, (
-            f"{reason}「{CHOOSES}」を書くと、「{chosen}」が最も良い時点の結果を使"
-            "います。"
+            f"{reason}「{CHOOSES}」を書くと、「{told[0]}」が最も良い時点の結果"
+            "を使います。"
         ), marked_row(shown, number))
-    elif source != PICKED:
-        # 目標にする値を stop で止めただけの課題では, 良さを測る値を求めない
-        note = None
-    elif early:
-        number, shown = reading.lines["measures", early[0]]
+    elif facts:
+        number, shown = reading.lines["measures", facts[0]]
         note = Fault("measures", number, shown, (
-            f"{reason}「{early[0]}」で選ぶなら、名前の後の括弧に、「大きいほど良い"
-            f"」か「小さいほど良い」と、「{CHOOSES}」を書いてください。"
+            f"{reason}「{facts[0]}」で選ぶなら、名前の後の括弧に、「大きいほど"
+            f"良い」か「小さいほど良い」と、「{CHOOSES}」を書いてください。"
+        ))
+    elif early:
+        number, shown = reading.lines["terms", term]
+        note = Fault("terms", number, shown, (
+            f"{reason}「{early[0]}」は、モデルが出した値だけで決まり、どの件に"
+            "も同じ値を出すモデルでも良い値になることがあるので、選ぶのには使え"
+            "ません。「結果の確認に使う値」に、データか決めた数と比べる値を「正"
+            f"解との差 (小さいほど良い、{CHOOSES}): mse(…, …)」のように書いて"
+            "ください。"
         ))
     else:
         number, shown = reading.lines["terms", term]
