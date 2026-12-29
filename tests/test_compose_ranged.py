@@ -181,3 +181,24 @@ def test_beside_values_are_spread_too() -> None:
     assert not reading.faults and "x" not in item["beside"][0].split("(")
     assert item["beside"][0] == item["formula"].replace("[:, 0], -1, 1, 128",
                                                         "[:, 1], -1, 1, 128")
+
+
+@pytest.mark.parametrize("name", [
+    "U", "x", "点", "始め", "写真", "E", "u", "形", "熱さ", "進む"
+])
+@pytest.mark.parametrize("formula", ["U", "U[:, :1]"])
+def test_name_of_the_formula_is_not_reused(name: str, formula: str) -> None:
+    """
+    範囲全体の図の名前が, 式で使っている名前と同じなら, 別の名前にした行を出す
+
+    Parameters
+    ----------
+    name: str
+        座標, データ, モデル, 途中の量, 求める値, 繰り返しの値の名前
+    formula: str
+        使う値の式
+    """
+    fault, = used(f"{name}: {formula}").faults
+    assert "式で使っている名前と同じです" in fault.message
+    assert fault.example == f"{name}の見本: {formula}"
+    assert used(fault.example).faults == []

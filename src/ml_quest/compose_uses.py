@@ -254,7 +254,12 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             taken_title(name, {**item, "beside": plain},
                         item.get("takes", []))
         )
-    if name in checker.names and formula.strip() != name:
+    # 式と同じ名前は, 名前だけの式なら同じ値を指すので使える. 範囲全体の図にする式
+    # は, 点を並べる式に書き換えるので, 同じ値にならない
+    kind, places = use_kind(checker, formula)
+    if name in checker.names and (formula.strip() != name or (
+        kind == DATA and places
+    )):
         return Fault(
             "uses", number, shown,
             f"「{name}」は、式で使っている名前と同じです。図や表で見分けられる"
@@ -267,7 +272,6 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             message, example = taken_message(reading, checker.data, name, item)
         if message:
             return Fault("uses", number, shown, message, example)
-    kind, places = use_kind(checker, formula)
     message = "" if kind == FIXED else gathered_message(checker, formula, kind)
     if kind == DATA and not message and not reading.graph:
         message, example = compared_message(checker, name)
