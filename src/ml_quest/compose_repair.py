@@ -5,6 +5,7 @@ import keyword
 import re
 from typing import TYPE_CHECKING, Iterable, Optional
 
+from ml_quest.compose_chosen import spelled_chosen
 from ml_quest.compose_hints import USABLE
 from ml_quest.compose_language import labels_fixed
 from ml_quest.compose_lines import (
@@ -12,7 +13,7 @@ from ml_quest.compose_lines import (
 )
 from ml_quest.compose_logic import UNEQUAL, spelled_logic
 from ml_quest.formula_syntax import (
-    CONSTANTS, FUNCTIONS, SPREAD, FormulaError, formula_names,
+    CONSTANTS, FUNCTIONS, SPREAD, FormulaError, clean_text, formula_names,
     parse_formula, relation_of
 )
 
@@ -116,7 +117,9 @@ def repaired(
              spelled_places, spelled_products, spelled_labels)
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
-    fixed = spelled_logic(checker, plain_line(text).replace("**", "^"))
+    fixed = spelled_logic(checker, spelled_chosen(
+        checker, plain_line(text).replace("**", "^"), looped
+    ))
     # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
            and word not in ("True", "False")
@@ -145,14 +148,17 @@ def like_written(fixed: str, shown: str) -> str:
     ----------
     text: str
         == を =, ** を ^ に戻した式 (書いた行にあれば, そのまま. 違うかを比べる
-        記号を直した「1 - (a == b)」の == は, 条件と見分けられるように残す)
+        記号を直した「1 - (a == b)」の == は, 条件と見分けられるように残す.
+        sum(a == b) のような関数の括弧の中の == も, = に戻すと引数の名前と読ま
+        れるので残す)
     """
     text = fixed
     for inner, usual in (("==", "="), ("**", "^")):
-        if inner not in shown and not (
-            inner == "==" and UNEQUAL.search(shown)
+        plain = text.replace(inner, usual)
+        if inner not in shown and clean_text(plain) == clean_text(text) and (
+            inner != "==" or not UNEQUAL.search(shown)
         ):
-            text = text.replace(inner, usual)
+            text = plain
 
     return text
 
