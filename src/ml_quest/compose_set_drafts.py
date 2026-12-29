@@ -14,6 +14,9 @@ MARKS = re.compile(r"[:=()#、,]")
 MODEL_NAMES = ("F", "G", "H", "Model")
 VALUE_NAMES = ("予測", "予測した値")
 
+# 複素数の値を, 実部と虚部に分けて出すモデルの, 出すものの名前
+PART_NAMES = ("re", "im")
+
 # 縦と横の場とみる, 縦と横の長さの下限 (3 x 4 や 4 x 4 は, 回転や移動の行列が多い)
 FIELD_LEAST = 5
 
@@ -35,12 +38,15 @@ class Sets(NamedTuple):
         求めたい配列の, フォルダかファイルに書いてあった名前
     names: tuple[str, ...]
         式で使えるデータの名前の全て (表の列なども含む)
+    waves: tuple[str, ...]
+        複素数の配列の, 式で使う名前 (入力と, 求めたい配列)
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
     target: str
     sought: str
     names: tuple[str, ...]
+    waves: tuple[str, ...] = ()
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -57,38 +63,44 @@ def set_draft(sets: Sets) -> dict[str, str]:
     draft: dict[str, str]
         欄の名前 (compose_lines の FIELDS) から, 例
     """
-    (first, grid), *others = sets.inputs
+    (_, grid), *_ = sets.inputs
     model, value = [free_name(names, sets.names)
                     for names in (MODEL_NAMES, VALUE_NAMES)]
-    ports, given, made = [first], [first], []
-    for name, shape in others:
-        flat = shape == grid[1:]
-        if len(shape) == 2 and (
+    ports, given, made = [], [], []
+    for place, (name, shape) in enumerate(sets.inputs):
+        flat = place > 0 and shape == grid[1:]
+        pictured = place > 0 and len(shape) == 2 and (
             flat or len(grid) == 3 and min(shape) >= FIELD_LEAST
-        ):
+        )
+        for part, formula in real_parts(name, name in sets.waves):
+            if flat and not pictured:
+                # 先頭の入力と同じ格子の場. チャンネルの軸を足して, 形をそろえる
+                sizes = ", ".join(map(str, (1, *shape)))
+                part = f"{name}_field" if part == name else part
+                formula = f"reshape({formula}, -1, {sizes})"
+            if part != name:
+                made.append(f"{part} = {formula}")
             # 縦と横だけの配列は, そのままだと時系列と紛れる
-            ports.append(f"画像 {name}")
-            given.append(name)
-        elif flat:
-            # 先頭の入力と同じ格子の場. チャンネルの軸を足して, 形をそろえる
-            field = f"{name}_field"
-            sizes = ", ".join(map(str, (1, *shape)))
-            made.append(f"{field} = reshape({name}, -1, {sizes})")
-            ports.append(field)
-            given.append(field)
-        else:
-            ports.append(name)
-            given.append(name)
-    used = {*sets.names, *field_names(sets.names), model, value}
+            ports.append(f"画像 {part}" if pictured else part)
+            given.append(part)
+    used = {*sets.names, *made_names(sets), model, value}
     label = "求めた配列" if MARKS.search(sets.sought) or (
         sets.sought in used
     ) else sets.sought
-    lines = [
-        f"# 入れた配列に合わせてあります。{model} は、"
-        f"{'、'.join(sets.origins)} から {sets.sought} を求めるモデルです",
-        *made, f"{model}: モデル {', '.join(ports)} -> {sets.target} と同じ",
-        f"{value} = {model}({', '.join(given)})"
-    ]
+    called = f"{model}({', '.join(given)})"
+    lines = [f"# 入れた配列に合わせてあります。{model} は、"
+             f"{'、'.join(sets.origins)} から {sets.sought} を求めるモデルです"]
+    if sets.waves:
+        lines.append("# 複素数の配列は、実部と虚部に分けて計算します")
+    result, answer = f"{sets.target} と同じ", called
+    if sets.target in sets.waves:
+        parts = real_parts(sets.target, True)
+        made += [f"{part} = {formula}" for part, formula in parts]
+        result = ", ".join(f"{name} は {part} と同じ" for name, (part, _)
+                           in zip(PART_NAMES, parts))
+        answer = f"complex({called}[0], {called}[1])"
+    lines += [*made, f"{model}: モデル {', '.join(ports)} -> {result}",
+              f"{value} = {answer}"]
     draft = {
         "names": "\n".join(lines),
         "terms": f"差: mse({value}, {sets.target})",
@@ -123,20 +135,44 @@ def free_name(choices: Sequence[str], taken: Container[str]) -> str:
     return name
 
 
-def field_names(names: Sequence[str]) -> list[str]:
+def real_parts(name: str, wave: bool) -> list[tuple[str, str]]:
     """
-    例が, 形をそろえた配列に付ける名前を返す関数
+    配列を, モデルに渡す実数の値に分ける関数
 
     Parameters
     ----------
-    names: Sequence[str]
-        入力の配列の, 式で使う名前
+    name: str
+        配列の, 式で使う名前
+    wave: bool
+        複素数の配列か
+
+    Returns
+    ----------
+    parts: list[tuple[str, str]]
+        値に付ける名前と式 (複素数は実部と虚部の 2 つ. 実数はそのまま)
+    """
+    parts = [(f"{name}_real", f"real({name})"),
+             (f"{name}_imag", f"imag({name})")] if wave else [(name, name)]
+
+    return parts
+
+
+def made_names(sets: Sets) -> list[str]:
+    """
+    例が, 分けるか形をそろえた配列に付ける名前を返す関数
+
+    Parameters
+    ----------
+    sets: Sets
+        配列の名前と形
 
     Returns
     ----------
     made: list[str]
         名前 (データの名前と重なれば, 例は使えない)
     """
-    made = [f"{name}_field" for name in names]
+    made = [part for name in sets.waves for part, _ in real_parts(name, True)]
+    made += [f"{name}_field" for name, _ in sets.inputs[1:]
+             if name not in sets.waves]
 
     return made

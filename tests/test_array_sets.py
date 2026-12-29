@@ -41,7 +41,7 @@ RUNS = ("alpha", "beta", "gamma", "delta")
 
 def write_sets(
     root: Path, place: str, kinds: Optional[dict] = None,
-    runs: Optional[tuple] = None, shape: tuple = (8, 8)
+    runs: Optional[tuple] = None, shape: tuple = (8, 8), waves: tuple = ()
 ) -> Path:
     """
     1 件に 2 種類以上の配列がある計算の結果を書く関数
@@ -58,6 +58,8 @@ def write_sets(
         計算の名前 (None なら ITEMS 件の番号)
     shape: tuple = (8, 8)
         配列の形
+    waves: tuple = ()
+        複素数で書く種類の名前
 
     Returns
     ----------
@@ -69,7 +71,10 @@ def write_sets(
         for kind, size in (kinds or KINDS).items():
             path = root / f"{place.format(kind=kind, run=run)}.npy"
             path.parent.mkdir(parents=True, exist_ok=True)
-            np.save(path, numbers.normal(size=shape).astype("float32") * size)
+            values = numbers.normal(size=shape).astype("float32") * size
+            np.save(path, values * np.complex64(1 + 2j) if (
+                kind in waves
+            ) else values)
 
     return root
 
@@ -627,6 +632,58 @@ def test_example_fits_shapes(tmp_path: Path, shape: tuple, line: str) -> None:
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
 
 
+@pytest.mark.parametrize(("waves", "shape", "lines"), [
+    (("force",), (8, 8), (
+        "array_real = real(array)", "array_imag = imag(array)",
+        "F: モデル array_real, array_imag, 画像 heat -> target と同じ",
+        "予測 = F(array_real, array_imag, heat)"
+    )),
+    (("heat",), (16,), (
+        "heat_real = reshape(real(heat), -1, 1, 16)",
+        "heat_imag = reshape(imag(heat), -1, 1, 16)",
+        "F: モデル array, heat_real, heat_imag -> target と同じ"
+    )),
+    (("moved",), (8, 8), (
+        "target_real = real(target)", "target_imag = imag(target)",
+        "F: モデル array, 画像 heat -> re は target_real と同じ, "
+        "im は target_imag と同じ",
+        "予測 = complex(F(array, heat)[0], F(array, heat)[1])"
+    )),
+    (("force", "heat", "moved"), (3, 8, 8), (
+        "F: モデル array_real, array_imag, heat_real, heat_imag -> "
+        "re は target_real と同じ, im は target_imag と同じ",
+    ))
+])
+def test_example_splits_complex(
+    tmp_path: Path, waves: tuple, shape: tuple, lines: tuple
+) -> None:
+    """
+    複素数の配列がある組でも, 実部と虚部に分けて渡す, 直す所の無い例が入る
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}", shape=shape,
+                        waves=waves)
+    problem = answered(attach_data(started(), str(source)), SOUGHT, "moved")
+    compose = problem["ml"]["parts"][0]["compose"]
+    assert {*lines} <= {*compose["names"].splitlines()}
+    assert "実部と虚部に分けて計算します" in compose["names"]
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+def test_example_avoids_complex_parts(tmp_path: Path) -> None:
+    """
+    実部と虚部に付ける名前がデータの名前と重なれば, 別の値を使う例は入れない. 実数
+    の配列だけなら, 重ならない
+    """
+    kinds = {"force": 1.0, "heat": 300.0, "heat_real": 300.0, "moved": 0.01}
+    for name, waves in (("apart", ()), ("same", ("heat",))):
+        source = write_sets(tmp_path / name, "{run}/{kind}", kinds,
+                            waves=waves)
+        problem = answered(attach_data(started(), str(source)), SOUGHT,
+                           "moved")
+        compose = problem["ml"]["parts"][0].get("compose") or {}
+        assert bool(compose.get("names")) == (not waves), name
+
+
 @pytest.mark.parametrize(("sought", "label"), [
     ("target", "求めた配列"), ("予測", "求めた配列"), ("F", "求めた配列"),
     ("array", "求めた配列"), ("heat_field", "求めた配列"), ("mask", "mask")
@@ -761,20 +818,22 @@ def test_old_records_are_read(
     assert "target" in reread_data(problem)["data"]["shapes"]
 
 
-@pytest.mark.parametrize(("place", "kinds", "sought"), [
-    ("{run}/{kind}", KINDS, "moved"),
-    ("{kind}/{run}", {"x": 1.0, "y": 1.0, "q": 100.0}, "q")
+@pytest.mark.parametrize(("place", "kinds", "sought", "waves"), [
+    ("{run}/{kind}", KINDS, "moved", ()),
+    ("{kind}/{run}", {"x": 1.0, "y": 1.0, "q": 100.0}, "q", ()),
+    ("{run}/{kind}", KINDS, "moved", ("heat",))
 ])
 def test_train_on_sets(
-    tmp_path: Path, place: str, kinds: dict, sought: str
+    tmp_path: Path, place: str, kinds: dict, sought: str, waves: tuple
 ) -> None:
     """
     求めたい配列を選んだだけの問題から書き出したプロジェクトの学習が, 書き換え
-    ずに終わりまで通り, 選んだ配列に近づく
+    ずに終わりまで通り, 選んだ配列に近づく. 複素数の配列と実数の配列が混ざってい
+    ても同じ (正解も複素数になる)
     """
     for module in TRAINING:
         pytest.importorskip(module)
-    source = write_sets(tmp_path / "data", place, kinds)
+    source = write_sets(tmp_path / "data", place, kinds, waves=waves)
 
     # 正解を, ほかの配列から決まる値に替える
     first, second = [name for name in kinds if name != sought]
