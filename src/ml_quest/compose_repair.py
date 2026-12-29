@@ -6,6 +6,7 @@ import re
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from ml_quest.compose_chosen import spelled_chosen
+from ml_quest.compose_counts import spelled_alike
 from ml_quest.compose_hints import USABLE
 from ml_quest.compose_language import labels_fixed
 from ml_quest.compose_lines import (
@@ -117,9 +118,9 @@ def repaired(
              spelled_places, spelled_products, spelled_labels)
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
-    fixed = spelled_logic(checker, spelled_chosen(
+    fixed = spelled_logic(checker, spelled_alike(checker, spelled_chosen(
         checker, plain_line(text).replace("**", "^"), looped
-    ))
+    )))
     # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
            and word not in ("True", "False")

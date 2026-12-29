@@ -302,4 +302,4 @@ def test_slope_of_mean_becomes_a_sum() -> None:
 
     # 合計の中で, さらに件をまとめていれば伝える
     message = told(used("d(sum(z - mean(z, dim=0)), x)"))
-    assert "「mean(z, dim=0)」は、ほかの件の値もまとめて計算する" in message
+    assert "「mean(z, dim=0)」は、ほかの件の値も使って計算する" in message

@@ -15,12 +15,13 @@ from ml_quest.compose_blurs import check_widths
 from ml_quest.compose_chosen import chosen_message
 from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
-from ml_quest.compose_counts import counted_message
+from ml_quest.compose_counts import alike_message, counted_message
 from ml_quest.compose_fields import note_fields
 from ml_quest.compose_fit import (
     crossed_lines, empty_slices, misfits, outer_rows
 )
 from ml_quest.compose_follow import follow_fault, follow_misfits
+from ml_quest.compose_fourier import fourier_notes
 from ml_quest.compose_gaps import check_gaps
 from ml_quest.compose_hints import (
     LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, misused_text,
@@ -205,7 +206,8 @@ class Checker:
             直す所の文 (無ければ空)
         """
         refused = (chosen_message(self, text, looped)
-                   or counted_message(self, text))
+                   or counted_message(self, text)
+                   or alike_message(self, text))
         if refused:
             return refused
         names = [*self.names, PROGRESS, *([STEP] if looped else [])]
@@ -596,7 +598,8 @@ def check_reading(
         shapes = Shapes(reading, data)
         reading.notes += filter(None, [
             choice_note(shapes), spread_note(shapes),
-            *note_clouds(reading, data, traits)
+            *note_clouds(reading, data, traits),
+            *fourier_notes(reading, data)
         ])
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの

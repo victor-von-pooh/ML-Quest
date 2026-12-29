@@ -2,12 +2,14 @@
 # め, 書いた式から書き方の候補を作る. 計算はしないので PyTorch を読まない
 import ast
 import copy
+from dataclasses import replace
 from typing import Iterable, Mapping, Optional
 
 from ml_quest.compose_axes import axes_message, mixed_message
 from ml_quest.compose_check import (
     UNEVEN_PARTS, Checker, called_names, used_names
 )
+from ml_quest.compose_compared import compared_message
 from ml_quest.compose_counts import COUNT, counted_message
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_joined import joins_rows
@@ -15,7 +17,7 @@ from ml_quest.compose_language import is_language, writing_names
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
-from ml_quest.compose_pooled import pooled_message
+from ml_quest.compose_pooled import is_call, opened_row, pooled_message
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
@@ -32,7 +34,7 @@ from ml_quest.compose_solids import (
 from ml_quest.compose_sounds import add_beside, sound_message
 from ml_quest.compose_takes import (
     NEARED, Taken, check_takes, cut_book, handed_file, handed_for,
-    taken_message, taken_title, use_line
+    is_takeable, taken_message, taken_title, use_line
 )
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
@@ -232,17 +234,21 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     # 式や途中の量に直す所が残る間は, 何から決まる値かを決められない
     if reading.faults:
         return None
-    if any(uses_text(checker, text)
-           for text in (formula, *item.get("beside", []))):
-        return Fault("uses", number, shown, (
-            "調整した言語モデルが書く文は、この欄に書かなくても、推論の段階で受"
-            "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
-            "きを書きます。この行を消してください。"
-        ) if writing_names(reading) else (
-            "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
-            "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
-            "さい。"
-        ))
+    if uses_text(checker, formula):
+        return Fault("uses", number, shown,
+                     text_message(checker, name, formula))
+    texts = [text for text in item.get("beside", [])
+             if uses_text(checker, text)]
+    if texts:
+        plain = [text for text in item["beside"] if text not in texts]
+        return Fault(
+            "uses", number, shown,
+            f"並べる値「{'」と「'.join(texts)}」は、文か言語モデルを使うので、新"
+            f"しい文を渡す推論の段階では計算できません。「{name}」は、並べる値か"
+            "ら外せば使えます。",
+            taken_title(name, {**item, "beside": plain},
+                        item.get("takes", []))
+        )
     if name in checker.names and formula.strip() != name:
         return Fault(
             "uses", number, shown,
@@ -251,7 +257,9 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             taken_title(f"{name}の見本", item, item.get("takes", []))
         )
     if item.get("takes"):
-        message, example = taken_message(reading, checker.data, name, item)
+        message, example = dropped_message(checker, name, item)
+        if not message:
+            message, example = taken_message(reading, checker.data, name, item)
         if message:
             return Fault("uses", number, shown, message, example)
     kind, places = use_kind(checker, formula)
@@ -264,7 +272,9 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     elif kind != FIXED:
         message = gathered_message(checker, formula, kind)
     if kind == DATA and not message and not reading.graph:
-        message, example = pooled_message(checker, name)
+        message, example = compared_message(checker, name)
+        if not message:
+            message, example = pooled_message(checker, name)
         if message:
             return Fault("uses", number, shown, message, example)
     form = None if message else written_form(reading, checker.data, item)
@@ -299,10 +309,64 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
                 "れません。同じデータか、同じ座標から決まる値を書いてください。"
             ) + each_advice(checker, {formula: kind, text: other})
         elif not message and kind == other == DATA:
-            message = unpaired_message(checker, formula, text)
+            message = unpaired_message(checker, formula, text) or (
+                compared_message(checker, name, text)[0]
+            )
     fault = Fault("uses", number, shown, message) if message else None
 
     return fault
+
+
+def dropped_message(
+    checker: Checker, name: str, item: Mapping
+) -> tuple[str, str]:
+    """
+    測った値を渡せない課題で, 渡さない行に直せば, 新しいデータに使えることを伝える
+    文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の式と, 渡す名前
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (測った値を渡せる課題と, 直しても新しいデータに使えない値では
+        空)
+    example: str
+        直した行 (文が空なら空)
+    """
+    reading, data = checker.reading, checker.data
+    if is_takeable(reading):
+        return "", ""
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+
+    # グラフのデータでは, 1 行が何の値かが分かるときだけ, 新しいデータに使える
+    plain = {"rows": rows_side(Shapes(reading, data, OUTSIDE), tree), **{
+        key: value for key, value in item.items()
+        if key not in ("takes", "lent")
+    }}
+    kinds = use_kinds(replace(reading, uses={name: plain}), data)
+    if kinds[name] != DATA or use_fault(checker, name, plain) is not None:
+        return "", ""
+    used = used_names(tree, Shapes(reading, data).book)
+    given = [key for key in data if key in used and key not in reading.defined]
+    made = [key for key in item["takes"] if key not in given]
+    reason = (
+        f"この課題では、{'、'.join(made)} に測った値を渡せません。" if made else
+        "この課題では、「を渡す」を書かなくても、新しいデータに使えます。"
+    )
+    message = (
+        f"{reason}「を渡す」を消すと、学習の後に、新しい {'、'.join(given)} から"
+        "計算できます。"
+    )
+
+    return message, taken_title(name, item, [])
 
 
 def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
@@ -414,12 +478,13 @@ def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
         データを使い, 件数の軸があるなら True. 件数の軸が先頭に無い値と, 大き
         さが分からない値も True で, 作れない理由は ML-Found が学習の終わりに伝
         える. 繰り返しの状態は, 全ての回数の値を並べた大きさで見る. 学習の件と
-        1 つずつ対応する値を使う式と, 形から式を探す課題は除く
+        1 つずつ対応する値を使う式は除く. 前後の行の差に合う式を探す課題でも,
+        見つけた式に列をそのまま渡す値は, 1 件ごとに計算し直せる
     """
     reading = checker.reading
     given = used & set(checker.data) - set(reading.defined)
     paired = any(reading.unknowns.get(name, {}).get("each") for name in used)
-    if not given or paired or reading.networks or reading.law is not None:
+    if not given or paired or reading.networks:
         return False
     sizes = Shapes(reading, checker.data, OUTSIDE).tree(tree)
     rowed = sizes is None or any(map(is_rows, sizes))
@@ -580,6 +645,65 @@ def uses_text(checker: Checker, text: str) -> bool:
     )
 
     return used
+
+
+def text_message(checker: Checker, name: str, text: str) -> str:
+    """
+    文か言語モデルを使う値を, 使う値の欄には書けないことを伝える文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    text: str
+        文か既製の言語モデルを使う式
+
+    Returns
+    ----------
+    message: str
+        モデルが書く文なら, 書かなくても受け取れること. 答えの文の点数のように, モ
+        デルの出す値から計算する式なら, 学習の中で測る書き方
+    """
+    reading = checker.reading
+    shapes = Shapes(reading, checker.data, OUTSIDE)
+    tree = parse_formula(text, reading.models, mixed=True)
+    node = opened_row(shapes, tree)
+    if is_call(node, "argmax") or is_call(node, "pick"):
+        # 一番高い語を選ぶ式は, 続きを書くのと同じ
+        node = opened_row(shapes, node.args[0])
+    written = isinstance(node, ast.Name) or isinstance(node, ast.Call) and (
+        node.func.id in reading.models
+    )
+    if written:
+        message = (
+            "調整した言語モデルが書く文は、この欄に書かなくても、推論の段階で受"
+            "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
+            "きを書きます。この行を消してください。"
+        ) if writing_names(reading) else (
+            "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
+            "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
+            "さい。"
+        )
+    else:
+        # logp は 1 件ごとの点数なので, 平均すると 1 つの数になる
+        rows = [tree, *(shapes.book.rows[item] for item
+                        in used_names(tree, shapes.book)
+                        if item in shapes.book.rows)]
+        measure = text if shapes.tree(tree) == [] else f"mean({text})" if any(
+            "logp" in called_names(row) for row in rows
+        ) else ""
+        message = (
+            f"「{text}」のように、言語モデルの出す値から計算する値は、新しい文を"
+            "渡す推論の段階では計算できません。学習に使っていない件で測るなら、こ"
+            "の行を消し、「結果の確認に使う値」に" + (
+                f"「{name}: {measure}」と書いてください。" if measure else
+                "、平均のように 1 つの数になる式を書いてください。"
+            )
+        )
+
+    return message
 
 
 def gathered_message(checker: Checker, text: str, kind: str) -> str:

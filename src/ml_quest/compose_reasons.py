@@ -55,9 +55,6 @@ def unbundled_reasons(
                              mixed=True)
         if kind == FIXED:
             reason = fixed
-        elif reading.sequences:
-            reason = ("長さの違う文を使う課題の値なので、まだ推論パッケージにで"
-                      f"きません。{SEE}")
         elif kind:
             reason = ""
         else:
