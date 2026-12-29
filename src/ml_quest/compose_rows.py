@@ -1,6 +1,8 @@
 # 役割「式で組み立てる」の「式で使うもの」の行のうち, 続けて記録した表の前後の
 # 行の値に名前を付ける行 (次の位置: 位置 の次の行, 回 ごと). 学習では行を混ぜて
-# 使うので, 同じ回の隣の行を, データの分析の手順で先に同じ行へ並べておく.
+# 使うので, 同じ回の隣の行を, データの分析の手順で先に同じ行へ並べておく. 写真や
+# 音のある記録では, 同じ写真を何度も書き出さないように, 隣の行がどの写真のものか
+# だけを並べ, 学習のコードがその行の値を引く.
 # compose_lines が読み込むので, 読んだ行の型 (Reading) はここでは使わない
 import re
 from typing import Any, Iterable, Mapping, NamedTuple, Optional
@@ -207,7 +209,9 @@ def runs_of(text: str) -> tuple[dict, str]:
     return runs, message
 
 
-def row_shapes(rows: Mapping[str, Mapping]) -> dict[str, list]:
+def row_shapes(
+    rows: Mapping[str, Mapping], data: Mapping[str, Optional[list]]
+) -> dict[str, Optional[list]]:
     """
     前後の行の値に付けた名前の, 1 件の形を返す関数
 
@@ -215,19 +219,29 @@ def row_shapes(rows: Mapping[str, Mapping]) -> dict[str, list]:
     ----------
     rows: Mapping[str, Mapping]
         rows_of の結果 (Reading.rows)
+    data: Mapping[str, Optional[list]]
+        入れたデータの, 式で使える名前から, 1 件の形
 
     Returns
     ----------
-    shapes: dict[str, list]
-        名前から, 1 件の形 (並べた行の数)
+    shapes: dict[str, Optional[list]]
+        名前から, 1 件の形. 並べた行は最初の軸でつなぐ (表の列なら行の数, 写真な
+        ら色の数の軸). データを入れる前は表の列とみなし, 形の分からないデータで
+        は None
     """
-    shapes = {name: [len(item["offsets"])] for name, item in rows.items()}
+    shapes: dict[str, Optional[list]] = {}
+    for name, item in rows.items():
+        shape = data.get(item["data"], [1])
+        shapes[name] = None if not shape else [
+            len(item["offsets"]) * shape[0], *shape[1:]
+        ]
 
     return shapes
 
 
 def row_faults(
-    rows: Mapping[str, Mapping], data: Iterable[str], table: bool
+    rows: Mapping[str, Mapping], data: Mapping[str, Optional[list]],
+    filed: bool
 ) -> list[RowFault]:
     """
     前後の行の値に名前を付ける行の, 直す所を返す関数
@@ -236,10 +250,10 @@ def row_faults(
     ----------
     rows: Mapping[str, Mapping]
         rows_of の結果
-    data: Iterable[str]
-        入れたデータの, 式で使える名前 (データを入れる前は空)
-    table: bool
-        入れたデータが表か
+    data: Mapping[str, Optional[list]]
+        入れたデータの, 式で使える名前から, 1 件の形 (データを入れる前は空)
+    filed: bool
+        入れたデータが, 1 件ごとに写真や音などのファイルのあるものか
 
     Returns
     ----------
@@ -247,6 +261,9 @@ def row_faults(
         直す所 (無ければ空)
     """
     known, faults = list(data), []
+
+    # 表の列はどれも, 1 件に 1 つの値
+    table = all(shape == [1] for shape in data.values())
     runs = {name: (item["by"], item["time"], item["whole"])
             for name, item in rows.items()}
     first = next(iter(rows), "")
@@ -258,9 +275,10 @@ def row_faults(
                 f"{item['data']} は、入れたデータの列の名前です。前後の行の値を"
                 "使うには、先にデータを入れてください。"
             )))
-        elif not table:
+        elif not table and not filed:
             faults.append(RowFault(name, (
-                "前後の行の値を並べられるのは、1 行が 1 つの時刻の表だけです。"
+                "前後の行の値を並べられるのは、1 行が 1 つの時刻の表と、1 件が 1 "
+                "つの時刻の写真や音のデータだけです。"
             )))
         elif name in known:
             faults.append(RowFault(name, (
@@ -272,6 +290,22 @@ def row_faults(
                 f"{'、'.join(known[:LISTED])}"
                 f"{' など' if len(known) > LISTED else ''}です。"
             )))
+        elif filed and data[item["data"]] is None:
+            faults.append(RowFault(name, (
+                f"{item['data']} は、数の列か、大きさのそろった写真や音ではない"
+                "ので、前後の行の値を並べられません。"
+            )))
+        elif filed and not (item["by"] or item["time"]):
+            # 分け方が無いと, 1 回の続いた写真が学習用と検証用の両方に入る
+            run = next((key for key in known if RUN_WORDS.fullmatch(key)), "")
+            faults.append(RowFault(name, (
+                "写真や音のデータでは、1 回の記録を学習用と検証用に分けないので、"
+                "回の番号の列が要ります。" + (
+                    f"行の後に「, {run} ごと」を書いてください。" if run else
+                    "写真ごとの表 (metadata.csv) に回の番号の列を足してデータを"
+                    "入れ直し、行の後に「, その列の名前 ごと」を書いてください。"
+                )
+            )))
         elif runs[name] != runs[first]:
             faults.append(RowFault(name, (
                 f"回の分け方が、{first} の行と違います。1 つの表の回の分け方は 1 "
@@ -282,10 +316,12 @@ def row_faults(
 
 
 def row_notes(
-    rows: Mapping[str, Mapping], data: Iterable[str]
+    rows: Mapping[str, Mapping], data: Iterable[str],
+    traits: Mapping[str, dict]
 ) -> list[RowFault]:
     """
-    回の分け方を書いていない行の, 確認を求める所を返す関数
+    回の分け方を書いていない行と, 写真が時刻の順に並んでいないかもしれない行の,
+    確認を求める所を返す関数
 
     何回分も続けて記録した表を 1 回とみなすと, 回の最後の行と次の回の始めの行が
     組になる. 数は少ないので, 学習は終わり, 結果からは気付けない
@@ -296,18 +332,31 @@ def row_notes(
         rows_of の結果 (直す所の無いもの)
     data: Iterable[str]
         入れたデータの, 式で使える名前
+    traits: Mapping[str, dict]
+        入れたデータの名前ごとの記録 (content_shapes の結果. 表では空)
 
     Returns
     ----------
     notes: list[RowFault]
-        初めの行の 1 つ (分け方を書いてあれば空)
+        初めの行の 1 つ (確認を求める所が無ければ空)
     """
     name, item = next(iter(rows.items()), ("", {}))
-    if not rows or item["by"] or item["time"] or item["whole"]:
-        return []
     names = list(data)
     run = next((key for key in names if RUN_WORDS.fullmatch(key)), None)
     clock = next((key for key in names if CLOCK_WORDS.fullmatch(key)), None)
+    jumps = [traits.get(key, {}).get("jumps") for key in item.get("by", [])]
+    if rows and jumps and all(jumps) and not item["time"]:
+        notes = [RowFault(name, (
+            "フォルダのファイルは名前の順に読むので、"
+            f"{jumps[0][0]} の次の行は {jumps[0][1]} です。表 (metadata.csv) の"
+            "順とは違います。名前の順が時刻の順でなければ、名前の数字の桁をそ"
+            "ろえて (0002、0010) データを入れ直すか、行の後に「, "
+            f"{clock or '時刻の列'} で区切る」も書き足してください (続いていな"
+            "い行の組は使いません)。"
+        ))]
+        return notes
+    if not rows or item["by"] or item["time"] or item["whole"]:
+        return []
     ways = [
         f"「, {run or '回の列'} ごと」",
         f"「, {clock or '時刻の列'} で区切る」(時刻が戻った所と、長く空いた所で"
@@ -358,7 +407,7 @@ def next_hint(name: str, data: Iterable[str]) -> str:
         hint = (
             f"続けて記録した表の{side}の行の値を使うなら、「式で使うもの」に「"
             f"{side}の{names[-1]}: {names[-1]} の{side}の行, {run} ごと」のように"
-            "、入れた表の列ごとに行を足し、その名前から計算してください。"
+            "、使う値ごとに行を足し、その名前から計算してください。"
         )
 
     return hint
@@ -414,6 +463,55 @@ def row_places(
     return places
 
 
+def place_steps(
+    rows: Mapping[str, Mapping], columns: Mapping[str, str], place: str
+) -> list[dict]:
+    """
+    前後の行がどの写真 (音, 配列) のものかを並べる, データの分析の手順を作る関数
+
+    行は除かない. 回の最後の行の写真も, 1 つ前の行から見た次の写真になる
+
+    Parameters
+    ----------
+    rows: Mapping[str, Mapping]
+        rows_of の結果 (式で使うもの)
+    columns: Mapping[str, str]
+        表の列の, 式での名前から, 列の名前
+    place: str
+        1 件ごとのファイルの場所の列
+
+    Returns
+    ----------
+    steps: list[dict]
+        手順 (rows が空なら空)
+    """
+    pointed = {name: {**item, "data": place} for name, item in rows.items()}
+    steps = [step for step in row_steps(pointed, {**columns, place: place}, [])
+             if step["op"] == NEIGHBOR_STEP]
+
+    return steps
+
+
+def far_rows(rows: Mapping[str, Mapping]) -> int:
+    """
+    1 回の記録につき, 前後の行がそろわずに除く行の数を返す関数
+
+    Parameters
+    ----------
+    rows: Mapping[str, Mapping]
+        rows_of の結果 (式で使うもの)
+
+    Returns
+    ----------
+    count: int
+        行の数 (回がこれより短ければ, その回の全ての行)
+    """
+    offsets = [offset for item in rows.values() for offset in item["offsets"]]
+    count = max([0, *offsets]) - min([0, *offsets])
+
+    return count
+
+
 def source_names(
     rows: Mapping[str, Mapping], names: Iterable[str]
 ) -> list[str]:
@@ -440,7 +538,8 @@ def source_names(
 
 
 def run_column(
-    rows: Mapping[str, Mapping], columns: Mapping[str, str]
+    rows: Mapping[str, Mapping], columns: Mapping[str, str],
+    together: bool = False
 ) -> Optional[str]:
     """
     同じ回の行を同じ側に入れるための, 分割に使う列の名前を返す関数
@@ -451,6 +550,9 @@ def run_column(
         rows_of の結果 (式で使うもの)
     columns: Mapping[str, str]
         データの式での名前から, 列の名前
+    together: bool = False
+        回の列の値が同じ行を, 時刻で区切った後も同じ側に入れるか. 続けて撮った写
+        真は隣どうしがよく似ているので, 区切った所でも分けない
 
     Returns
     ----------
@@ -461,7 +563,7 @@ def run_column(
     item = next(iter(rows.values()), None)
     if item is None or not (item["by"] or item["time"]):
         return None
-    if len(item["by"]) == 1 and not item["time"]:
+    if len(item["by"]) == 1 and (together or not item["time"]):
         return columns[item["by"][0]]
     column = RUN_COLUMN
     while column in columns.values():

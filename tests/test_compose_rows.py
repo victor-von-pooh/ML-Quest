@@ -179,13 +179,13 @@ def test_unread_rows_tell_how_to_write(names: str, words: str) -> None:
 
 def test_rows_need_a_table() -> None:
     """
-    前後の行の値は, 表を入れてから使える. 画像などの, 行が時刻でないデータでは断
-    る
+    前後の行の値は, データを入れてから使える. グラフなどの, 1 行も 1 件も時刻でな
+    いデータでは断る
     """
     names = "a: 位置 の次の行, 回 ごと"
     assert "先にデータを入れて" in read(names, {}).faults[0].message
     pictures = {"image": [3, 8, 8], "位置": [3], "回": [1]}
-    assert "表だけです" in read(names, pictures).faults[0].message
+    assert "写真や音のデータだけです" in read(names, pictures).faults[0].message
 
 
 @pytest.mark.parametrize("columns,ways", [
@@ -356,7 +356,7 @@ def test_unknown_next_name_tells_the_row(
         *names[1:4], "変化 = 次の今 - 今", *names[5:]
     ]))
     texts = " ".join(text for _, text in compose_faults(problem))
-    assert "入れた表の列ごとに行を足し" in texts
+    assert "使う値ごとに行を足し" in texts
 
 
 def test_known_names_show_rows(

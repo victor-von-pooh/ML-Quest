@@ -7,7 +7,9 @@ from typing import Optional, Sequence, Union
 
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
-from ml_quest.compose_motion_drafts import PICTURED, Columns, Pictures
+from ml_quest.compose_motion_drafts import (
+    FEATURES, PICTURED, Columns, Pictures
+)
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
@@ -1679,7 +1681,17 @@ def placed_sentences(
     names, terms = (BY_ID[f"{PART}.compose.{name}"]["title"]
                     for name in ("names", "terms"))
     text = MOTION_DRAFTS[kind][0]
-    if isinstance(columns, Pictures):
+    if isinstance(columns, Pictures) and kind == "world":
+        seen, target = ("写真と状態", "状態と、次の写真の特徴") if (
+            columns.state
+        ) else ("写真", "写真の特徴")
+        sentences = [
+            f"{text}の例を、入れた記録のカメラと操作{'と状態' * bool(columns.state)}"
+            f"に合わせて入れました。今の{seen}と操作から、次の時刻の{target}を当て"
+            f"ます。特徴は、モデル E が写真から取り出す {FEATURES} 個の数です。写真"
+            "の画素は当てません。"
+        ]
+    elif isinstance(columns, Pictures):
         sentences = [
             f"{text}の例を、入れた記録のカメラと状態と操作に合わせて入れました。"
             "確認に使う差は、操作のばらつきを 1 とした大きさです。"
@@ -1764,14 +1776,14 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
     """
     kind = motion_kind(answers)
     clues = BY_ID[f"{PART}.clues"]["title"]
-    columns = recorded_columns(problem) if (
-        kind not in (*SOLVED, "choices")
-    ) else None
-    filmed = isinstance(columns, Pictures)
+    columns = None if kind in SOLVED else recorded_columns(problem)
+    filmed = columns if isinstance(columns, Pictures) else None
     if filmed:
-        # カメラのある記録には, 写真を見てまねる例だけを合わせる
-        kind = "pictures" if kind in PICTURED else kind
-        columns = columns if kind == "pictures" else None
+        # カメラのある記録には, まねる例と動きのモデルの例だけを合わせる
+        columns = filmed if kind in PICTURED else None
+        kind = PICTURED.get(kind, kind)
+    elif kind == "choices":
+        columns = None
     drafted = placed_kind({
         name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
     }, columns=columns) is not None
@@ -1794,10 +1806,15 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         )
     elif kind == "pictures":
         sentences += picture_guides(problem, columns is not None)
+    elif filmed and kind == "world":
+        sentences += filmed_guides(filmed)
     elif filmed:
+        known = "、".join(filter(None, (filmed.state, filmed.action)))
         sentences.append(
-            "カメラのある記録では、次の行の値を使う式を書けません。写真を使わな"
-            "いなら、カメラの列の無い記録を入れてください。"
+            "カメラのある記録に合わせた例は、まだありません。例の列の名前を、入れ"
+            f"た記録の名前 ({known}) に書き直してください。1 回の実演ごとの番号は "
+            f"{filmed.run} です。次の時刻の写真は「次の写真: {filmed.images[0]} の"
+            f"次の行, {filmed.run} ごと」と書くと使えます。"
         )
     elif columns is None:
         sentences.append(
@@ -1814,7 +1831,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             f"{answer_names('materials', ['environment'])[0]}」も選ぶと、"
             f"「{LEARNED_NAMES['policy', 'effect']}」の雛形で学べます。"
         ]
-    elif kind == "world":
+    elif kind == "world" and not filmed:
         sentences.append(
             "動きのモデルは、続けて進めるほどずれがたまります。「10 行先の状態の"
             "ずれ」が「動かないとしたときの 10 行先のずれ」よりどれだけ小さいか"
@@ -1834,7 +1851,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             f"学習したモデルで操作の並びを計画するには、別の課題を作り、{chosen}"
             "を選びます。その式の例が入ります。"
         )
-    elif kind not in (*SOLVED, "pictures"):
+    elif kind not in (*SOLVED, "pictures", "world"):
         sentences.append(
             "動きのモデルの中では、記録したそれぞれの状態から続けて動かします。"
             "記録に無い状態では当てにならないので、うまくいった動かし方も、実機"
@@ -1887,6 +1904,42 @@ def picture_guides(problem: dict, fitted: bool) -> list[str]:
         "います。",
         "差が小さくても、続けて動かしたときに成功するかは分かりません。実機かシミ"
         "ュレータで動かして確認してください。"
+    ]
+
+    return sentences
+
+
+def filmed_guides(pictures: Pictures) -> list[str]:
+    """
+    カメラのある記録から動きのモデルを学ぶ課題の, 確かめ方と, ほかの当て方の文を
+    作る関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び
+    """
+    image, count = pictures.images[0], len(pictures.sizes[pictures.action])
+    sentences = [
+        "「次の状態のずれ」は、「動かないとしたときの次の状態のずれ」と比べてくだ"
+        "さい。それより小さくならなければ、動きを学べていません。"
+    ] if pictures.state else []
+    sentences += [
+        "「次の特徴との差」は、「次も今と同じと答えたときの特徴の差」と比べてくだ"
+        "さい。「写真ごとの特徴の散らばり」が 0 に近いときは、どの写真からも同じ特"
+        "徴を取り出しているので、差が小さくても次の写真を当てたことになりません。",
+        "動きのモデルは、続けて進めるほどずれがたまり、記録に無い状態では当てにな"
+        "りません。",
+        "前と後の写真から、間の操作を当てることもできます。「"
+        f"{BY_ID[f'{PART}.compose.names']['title']}」に「G: モデル {image}, 次の"
+        f"{image} -> {count}」の行を足し、「mse(G({image}, 次の{image}), 操作)」"
+        "を小さくします。学習した後に使うときも、1 件につき前と後の 2 枚の写真が"
+        "要ります。"
     ]
 
     return sentences

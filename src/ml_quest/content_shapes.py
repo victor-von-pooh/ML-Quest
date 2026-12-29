@@ -3,6 +3,7 @@
 # 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
 import copy
 import keyword
+from pathlib import Path
 from typing import Any, Container, Iterable, Mapping, Optional
 
 import pandas as pd
@@ -28,6 +29,9 @@ FIXED_SIZES = {"pointcloud": (3,)}
 # 複素数の配列の, ML-EDA の配列の説明の dtype の値 (実数の配列の説明には
 # dtype が無い)
 COMPLEX_DTYPE = "complex64"
+
+# 写真や音のフォルダに置く表の名前と, 1 行がどのファイルのものかの列
+BESIDE_TABLE, FILE_COLUMN = "metadata.csv", "file_name"
 
 # グラフの頂点か辺の文字の列を, 番号にして使える種類の数の上限と, 1 枚を 1 行に
 # した表のうち, ML-EDA が数えて作る列 (どちらも ML-EDA の書き出しと同じ. 食い違
@@ -63,10 +67,11 @@ def content_shapes(
         件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
         (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
-        との番号を付けるなら, column_kinds が kinds と names に替える). カメラの
-        あるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
-        は空の辞書. グラフでは graph_traits の記録. 表と文では None (表の列はどれ
-        も 1 つの値, 文の長さは語彙の手順で決まる)
+        との番号を付けるなら, column_kinds が kinds と names に替える), 値が同じ
+        件の中でファイルの名前の順が表の順と違えば jumps (続けて読む 2 つのファイ
+        ルの名前). カメラのあるロボットの実演の記録では recorded_traits の記録.
+        形の分からないものは空の辞書. グラフでは graph_traits の記録. 表と文では
+        None (表の列はどれも 1 つの値, 文の長さは語彙の手順で決まる)
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)
@@ -114,6 +119,9 @@ def content_shapes(
             column for column in placed
             if column not in {item["column"] for item in paired}
         ])
+        table = Path(source.get("root") or "") / BESIDE_TABLE
+        if placed and table.is_file():
+            mark_jumps(shapes, data.frame, pd.read_csv(table, dtype=str))
 
     return shapes or None
 
@@ -221,6 +229,43 @@ def beside_traits(
         }
 
     return traits
+
+
+def mark_jumps(
+    traits: dict[str, dict], frame: pd.DataFrame, table: pd.DataFrame
+) -> None:
+    """
+    値が同じ件の中で, ファイルの名前の順が表の順と違う列に, 印を付ける関数
+
+    ML-EDA は, フォルダのファイルを名前の順に読む. 10.png は 2.png より前になるの
+    で, 続けて撮った写真の次の行が, 次の時刻の写真とは限らない
+
+    Parameters
+    ----------
+    traits: dict[str, dict]
+        式で使う名前ごとの記録 (表の列の記録に jumps を足す)
+    frame: pd.DataFrame
+        ML-EDA が読んだ表 (path がファイルの場所)
+    table: pd.DataFrame
+        フォルダに置いた表
+
+    Returns
+    ----------
+    None
+    """
+    if FILE_COLUMN not in table or "path" not in frame:
+        return
+    listed = {str(name).replace("\\", "/").removeprefix("./"): row
+              for row, name in enumerate(table[FILE_COLUMN])}
+    order = frame["path"].map(listed)
+    for trait in traits.values():
+        if not trait.get("beside") or trait.get("column") not in frame:
+            continue
+        same = frame.groupby(trait["column"], sort=False)["path"]
+        back = order.groupby(frame[trait["column"]], sort=False).diff() < 0
+        if back.any():
+            row = back.idxmax()
+            trait["jumps"] = [same.shift().loc[row], frame["path"].loc[row]]
 
 
 def array_trait(side: dict) -> dict:

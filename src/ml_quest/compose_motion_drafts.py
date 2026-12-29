@@ -26,6 +26,9 @@ DRIFT = "次の状態のずれ (小さいほど良い、最良 0): sqrt(mse(W(�
 # だけでは実際より良く見える
 STILL = f"動かないとしたときの {AHEAD} 行先のずれ: sqrt(mse(今, 着いた先))"
 
+# カメラの画像から取り出す特徴の数
+FEATURES = 32
+
 # 動きのモデルの中で, 記録したそれぞれの状態から続けて動かした結果
 STOPPED = "止まれた割合 (大きいほど良い、最良 1): mean(norm(動き[-1], dim=1) < 0.1)"
 
@@ -74,18 +77,20 @@ class Pictures(NamedTuple):
         まとめた歩数
     sizes: Mapping[str, Sequence[tuple[float, float]]]
         状態と操作の名前から, 列ごとの値の中心と幅 (操作は 1 歩分)
+    run: str = "episode"
+        1 回の実演ごとの番号の列の, 式で使う名前
     """
     images: tuple[str, ...]
     state: Optional[str]
     action: str
     steps: int
     sizes: Mapping[str, Sequence[tuple[float, float]]]
+    run: str = "episode"
 
 
-# 写真を見て動く例を入れる, 課題の種類 (form.motion_kind の値). 前後の行の値は写
-# 真と一緒には使えないので, 写真を材料に選んでいなくても, カメラのある記録をまね
-# る課題ならこの例にする
-PICTURED = ("pictures", "imitation")
+# カメラのある記録に合わせた例を入れる, 課題の種類 (form.motion_kind の値) と, その
+# 例の種類. 写真を材料に選んでいなくても, カメラのある記録なら写真も使う例にする
+PICTURED = {"pictures": "pictures", "imitation": "pictures", "world": "world"}
 
 
 def pictured(made: str, images: Sequence[str], truth: str) -> dict[str, str]:
@@ -278,7 +283,9 @@ def motion_drafts(
         例の名前 (form.motion_kind の値) から, 欄の名前ごとの例
     """
     if isinstance(columns, Pictures):
-        fitted = dict.fromkeys(PICTURED, picture_draft(columns))
+        made = {"pictures": picture_draft(columns),
+                "world": picture_world(columns)}
+        fitted = {kind: made[name] for kind, name in PICTURED.items()}
     else:
         fitted = {} if columns is None else fitted_drafts(columns)
     drafts = {**MOTION_DRAFTS, **fitted}
@@ -322,6 +329,80 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
                 f"{back}\n次の {steps} 歩分の操作: {made} * {back}")
     draft = {"names": "\n".join(lines),
              **pictured(made, pictures.images, "先の操作"), "uses": uses}
+
+    return draft
+
+
+def picture_world(pictures: Pictures) -> dict[str, str]:
+    """
+    入れたカメラのある記録に合わせた, 動きのモデル (世界モデル) の例を作る関数
+
+    今の写真と状態と操作から, 次の時刻の状態と, 次の写真の特徴を当てる. 写真の画素
+    は当てない. 特徴がどの写真でも同じ値になると, 当てるのが簡単になるだけなので,
+    特徴を写真ごとに散らばらせる式も足す (JEPA と VICReg の形). 続いた写真はよく似
+    ているので, 状態も特徴も, 今からの変化を当てる. 特徴をそのまま当てると, 次も今
+    と同じと答えるのとほとんど変わらない所で学習が止まりやすい
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+
+    Returns
+    ----------
+    draft: dict[str, str]
+        欄の名前ごとの例
+    """
+    state, action, run = pictures.state, pictures.action, pictures.run
+    count, images = len(pictures.sizes[action]), pictures.images
+    after = [f"次の{name}" for name in images]
+    given, lines = ["特徴", "操作"], [FITTED]
+    if state:
+        given.insert(1, "今")
+        lines += listed_lines("状態の", pictures.sizes[state])
+    lines += listed_lines("操作の", pictures.sizes[action])
+    lines += [moved_line([made], [name], "次の行", run)
+              for made, name in zip(after, images)]
+    if state:
+        lines += [moved_line(["次の状態"], [state], "次の行", run),
+                  f"今 = ({state} - 状態の中心) / 状態の幅",
+                  "変化 = (次の状態 - 状態の中心) / 状態の幅 - 今"]
+    first = action if pictures.steps == 1 else f"{action}[:, :{count}]"
+    lines += [
+        f"操作 = ({first} - 操作の中心) / 操作の幅",
+        f"E: モデル {', '.join(images)} -> {FEATURES}",
+        f"特徴 = E({', '.join(images)})", f"次の特徴 = E({', '.join(after)})",
+        f"W: モデル {', '.join(given)} -> {FEATURES}",
+        f"予測 = 特徴 + W({', '.join(given)})",
+        "ずれ = 特徴 - mean(特徴, dim=0, keepdim=True)",
+        f"重なり = mean(reshape(ずれ, -1, {FEATURES}, 1) * reshape(ずれ, -1, 1, "
+        f"{FEATURES}), dim=0)"
+    ]
+    terms = [
+        "次の特徴の予測: mse(予測, stop(次の特徴))",
+        "特徴の散らばり: mean(relu(1 - std(特徴, dim=0)))",
+        "特徴の重なり: 0.04 * (sum(重なり^2) - sum(mean(ずれ^2, dim=0)^2)) / "
+        f"{FEATURES}"
+    ]
+    measures = [
+        "次の特徴との差 (小さいほど良い、最良 0): sqrt(mse(予測, 次の特徴))",
+        "次も今と同じと答えたときの特徴の差: sqrt(mse(特徴, 次の特徴))",
+        "写真ごとの特徴の散らばり: mean(std(特徴, dim=0))"
+    ]
+    uses = ["次の写真の特徴: 予測", "今の写真の特徴: 特徴"]
+    if state:
+        size = len(pictures.sizes[state])
+        lines.append(f"S: モデル {', '.join(given)} -> {size}")
+        moved = f"S({', '.join(given)})"
+        terms.insert(0, f"次の状態の予測: mse({moved}, 変化) / mean(変化^2)")
+        measures[:0] = [
+            f"次の状態のずれ (小さいほど良い、最良 0): sqrt(mse({moved}, 変化))",
+            "動かないとしたときの次の状態のずれ: sqrt(mean(変化^2))"
+        ]
+        uses.insert(0, f"次の時刻の状態 (次の状態 と並べる): (今 + {moved}) * 状"
+                    "態の幅 + 状態の中心")
+    draft = {"names": "\n".join(lines), "terms": "\n".join(terms),
+             "measures": "\n".join(measures), "uses": "\n".join(uses)}
 
     return draft
 
