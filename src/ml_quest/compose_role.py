@@ -24,6 +24,7 @@ from ml_quest.compose_names import (
     BESIDE_NAME, CONTENT_NAMES, TARGET_NAME, TEXT_NAME, column_names,
     content_names, is_one_network, kind_columns
 )
+from ml_quest.compose_reasons import unbundled_reasons
 from ml_quest.compose_rows import next_hint, row_shapes
 from ml_quest.compose_search import is_searched, skipped_message
 from ml_quest.compose_shapes import OUTSIDE, Shapes, read_data
@@ -109,6 +110,30 @@ def bundled_uses(problem: dict, reading: Reading) -> list[str]:
     ).items() if kind not in ("", FIXED)]
 
     return names
+
+
+def unbundled_lines(problem: dict, reading: Reading) -> list[str]:
+    """
+    学習の後に使う値のうち, 推論パッケージにならないものと理由の文を並べる関数
+
+    Parameters
+    ----------
+    problem: dict
+        書いた式から組み立てる問題の設定
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    lines: list[str]
+        画面と, 学習の終わりに出す文 (どれも推論パッケージになるか, 直す所が残
+        る間は空)
+    """
+    lines = [] if reading.faults else unbundled_reasons(
+        reading, read_shapes(problem, reading)
+    )
+
+    return lines
 
 
 def has_only_answers(problem: dict, reading: Reading) -> bool:
