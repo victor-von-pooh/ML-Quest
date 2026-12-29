@@ -1,7 +1,7 @@
 # 役割「式で組み立てる」の, 種類の違う課題の答え (テストで使う). どれも, 画面の
 # 問いに上から答える形で書く
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -363,7 +363,8 @@ k のずれ: (log(k) - log(5))^2
 
 
 def composed(
-    name: str, source: Optional[Path] = None, copies: Optional[Path] = None
+    name: str, source: Optional[Path] = None, copies: Optional[Path] = None,
+    unanswered: Sequence[str] = ()
 ) -> dict:
     """
     問いに上から答えて, 式で組み立てる問題の設定を作る関数
@@ -376,6 +377,9 @@ def composed(
         手元のデータ
     copies: Optional[Path] = None
         データをコピーする場所
+    unanswered: Sequence[str] = ()
+        答えないまま残る, 必須の問いの識別子 (画像を使う式で, データを入れないと
+        きの data.source など). ほかの必須の問いが残れば, テストを止める
 
     Returns
     ----------
@@ -400,7 +404,7 @@ def composed(
             problem = attach_data(problem, str(source), copy_to=str(copies))
     left = [item["id"] for item in questions(problem)
             if item["applies"] and item["required"] and not item["answered"]]
-    assert left == []
+    assert left == list(unanswered)
 
     return problem
 

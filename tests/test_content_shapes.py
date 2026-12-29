@@ -5,7 +5,7 @@
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -141,7 +141,7 @@ def write_waves(path: Path, target: bool = False) -> Path:
 
 def written(
     monkeypatch: pytest.MonkeyPatch, root: Path, source: Optional[Path],
-    names: str, terms: str
+    names: str, terms: str, unanswered: Sequence[str] = ()
 ) -> dict:
     """
     式を書いた問題の設定を作る関数
@@ -158,6 +158,8 @@ def written(
         式で使うもの
     terms: str
         小さくするもの
+    unanswered: Sequence[str] = ()
+        答えないまま残る, 必須の問いの識別子
 
     Returns
     ----------
@@ -166,7 +168,7 @@ def written(
     """
     pytest.importorskip("ml_eda")
     monkeypatch.setitem(FORMULAS, "shapes", (names, terms, ""))
-    problem = composed("shapes", source, root / "copies")
+    problem = composed("shapes", source, root / "copies", unanswered)
 
     return problem
 
@@ -363,10 +365,11 @@ def test_data_names_are_not_written_as_numbers(
     assert f"{name} という名前がありません。使える名前: array" in text
     assert ("この名前の行を足してください。" in text) is row
 
-    # データを入れていなければ, 目標の位置などを target と書いていることもある
+    # データを入れていなければ, 目標の位置などを target と書いていることもある.
+    # image はデータの名前なので, データの場所だけが必須の問いとして残る
     text, = messages(written(
         monkeypatch, tmp_path, None, "x: 求める 3",
-        f"差: mean((x - {name})^2)"
+        f"差: mean((x - {name})^2)", ["data.source"] * (name == "image")
     ), "error")
     assert f"「{name}: 3, 5, 8」" in text
 

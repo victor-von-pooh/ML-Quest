@@ -1,7 +1,10 @@
-# 役割「式で組み立てる」の, 求める値の始めの値と最良の値に, 入れたデータから計算し
-# た値を書いたときの直し方. ML-Found は, この 2 つの式をデータを読む前に計算する.
-# 決まった形から始める書き方は compose_settled.py が受け取る
+# 役割「式で組み立てる」の, 求める値の始めの値に入れたデータを使える課題の決まりと,
+# 使えないときの直し方. 値を直接求めるだけの課題では, 学習のコードがデータを全件そ
+# のまま渡すので, 始めの値もデータから計算できる. モデルを学習する課題では, 始めの
+# 値をデータを読む前に計算する. 決まった形から始める書き方は compose_settled.py が
+# 受け取る
 import ast
+import copy
 import re
 from typing import Iterable, Mapping, Optional
 
@@ -17,11 +20,35 @@ from ml_quest.formula_syntax import formula_names
 START_PIECE = re.compile(r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*.+")
 
 
+def begins_from_data(reading: Reading) -> bool:
+    """
+    求める値の始めの値を, 入れたデータから計算できる課題かを返す関数
+
+    値を直接求めるだけの課題では, 小さくする式が毎回全ての行を使うので, 始めの値
+    も同じ全ての行から計算する. 学習用と検証用に分けるのは, モデルを学習する課題
+    だけなので, 確かめに使う行の答えが始めの値に混ざることはない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    able: bool
+        モデルも, 形から探す式も無ければ True
+    """
+    able = not reading.networks and reading.law is None
+
+    return able
+
+
 def given_reason(
     reading: Reading, name: str, text: str, data: Iterable[str], label: str
 ) -> tuple[str, str]:
     """
-    データから計算した値を始めの値か最良の値に書いた行の, 理由と直し方を返す関数
+    始めの値か最良の値に書けない, データや途中の量を使った行の, 理由と直し方を返す
+    関数
 
     Parameters
     ----------
@@ -39,20 +66,27 @@ def given_reason(
     Returns
     ----------
     reason: tuple[str, str]
-        直す所の文と, 直した 2 行の例 (例を作れなければ空). データのほかに, 求める
-        値, モデル, 範囲から引く座標, 乱数を使う式なら, どちらも空
+        直す所の文と, 直した行の例 (例を作れなければ空). 求める値, モデル, 範囲か
+        ら引く座標を使う式なら, どちらも空
     """
     rows = every_row(reading)
     tree = read_trees(reading, {"": text}).get("")
     if tree is None:
         return "", ""
 
-    # 「x + 0.1 * normal(3)」の乱数は, 差の始めの値に残せる. 乱数の大きさもデータ
-    # から決める式では, 差の始めの値も計算できない
+    # データをそのまま使える課題で直すのは, 途中の量と繰り返しの値だけ
+    able = label == "始めの値" and begins_from_data(reading)
+    reason, example = direct_start(reading, name, tree) if able else ("", "")
+    if reason:
+        return reason, example
+
+    # 「x + 0.1 * normal(3)」の乱数は, 差の始めの値に残せる. 乱数の大きさも使えな
+    # い値から決める式では, 差の始めの値も計算できない
     given = {*data, *reading.rows}
+    barred = {*rows} if able else given
     tree, drawn = split_draws(tree)
     begin = "0" if drawn is None else written(drawn)
-    if drawn is not None and not given.isdisjoint(
+    if drawn is not None and not barred.isdisjoint(
         name for row in (drawn, *(
             rows[row] for name in formula_names(drawn)
             for row in inner_rows(rows, name)
@@ -63,25 +97,30 @@ def given_reason(
     found = [{**rows, "": tree}[row] for row in inner]
     names = {node.id for item in found for node in ast.walk(item)
              if isinstance(node, ast.Name)}
-    changing = {*reading.unknowns, *reading.models, *reading.places,
-                *reading.sequences, *reading.broken, PROGRESS}
 
-    # 式に書いた名前のうち, データから計算するもの
+    # 式に書いた名前のうち, 使えないもの
     used = next((item for item in formula_names(tree)
-                 if item in given or given & {
+                 if item in barred or barred & {
                      part for row in inner_rows(rows, item)
                      for part in formula_names(rows[row])
                  }), "")
-    if not used or names & changing or draws_any(found):
+    if not used or names & changing_names(reading) or draws_any(found):
         return "", ""
     kind = "入れたデータの値" if used in given else "データから計算する値"
-    reason = (
-        f"{used} は、{kind}なので使えません。{label}は、データを読む前に決めるた"
-        "めです。"
-    )
+    if able:
+        reason = (
+            f"{used} は、繰り返しで計算する値なので、始めの値には使えません。"
+        )
+    elif label == "始めの値":
+        reason = (
+            f"{used} は、{kind}なので使えません。モデルを学習する課題では、始め"
+            "の値を、データを読む前に決めます。"
+        )
+    else:
+        reason = f"{used} は、{kind}なので使えません。"
     unknown = reading.unknowns.get(name, {})
     if label != "始めの値" or unknown.get("log") or (
-        is_pooled(tree, rows, given)
+        not able and is_pooled(tree, rows, given)
     ):
         return (
             f"{reason}先に計算して、「{'始め' if label == '始めの値' else '最良'}"
@@ -103,6 +142,95 @@ def given_reason(
     )
 
     return reason, shifted_rows(reading, name, tree, begin)
+
+
+def changing_names(reading: Reading) -> set[str]:
+    """
+    学習の間に変わる値と, 直す所のある行の名前を集める関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    names: set[str]
+        求める値, モデル, 範囲から引く座標, 文, 学習の進み具合の名前
+    """
+    names = {*reading.unknowns, *reading.models, *reading.places,
+             *reading.sequences, *reading.broken, PROGRESS}
+
+    return names
+
+
+class Unfolder(ast.NodeTransformer):
+    def __init__(self, rows: Mapping[str, ast.expr]):
+        # 途中の量の名前から, 式の構文木を保存
+        self.rows = rows
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        """
+        途中の量の名前を, その式に置き換える関数
+
+        Parameters
+        ----------
+        node: ast.Name
+            名前
+
+        Returns
+        ----------
+        tree: ast.expr
+            途中の量なら, その中の途中の量も置き換えた式. ほかは渡した名前
+        """
+        if node.id not in self.rows:
+            return node
+
+        # 自分を使う途中の量 (直す所は別に伝える) で, 終わらなくなるのを防ぐ
+        rest = {name: tree for name, tree in self.rows.items()
+                if name != node.id}
+        tree = Unfolder(rest).visit(copy.deepcopy(self.rows[node.id]))
+
+        return tree
+
+
+def direct_start(
+    reading: Reading, name: str, tree: ast.expr
+) -> tuple[str, str]:
+    """
+    始めの値に途中の量を書いた行を, その式を直接書いた行に直す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (値を直接求めるだけの課題)
+    name: str
+        求める値の名前
+    tree: ast.expr
+        始めの値の式の構文木
+
+    Returns
+    ----------
+    reason: tuple[str, str]
+        直す所の文と, 直した行の例 (例を作れなければ空). 途中の量を使わないか, 繰
+        り返しで進める値や, 学習の間に変わる値を使う式なら, どちらも空
+    """
+    rows = read_trees(reading, reading.values)
+    used = next((item for item in formula_names(tree) if item in rows), "")
+    plain = Unfolder(rows).visit(copy.deepcopy(tree))
+    names = {*formula_names(plain)}
+    if not used or names & {*changing_names(reading), *reading.states}:
+        return "", ""
+    reason = (
+        f"{used} は、途中の量なので、始めの値には使えません。使えるのは、入れた"
+        "データと、決まっている値の名前です。途中の量の式を、始めの値に直接書いて"
+        "ください。"
+    )
+
+    # 自分を使う途中の量は, 式を書き出しても残るので, 例を作れない
+    return reason, "" if names & {*rows} else (
+        begun_row(reading, name, written(plain))
+    )
 
 
 def split_draws(tree: ast.expr) -> tuple[ast.expr, Optional[ast.expr]]:
@@ -248,17 +376,44 @@ def shifted_rows(
     shift, base = f"{name}の直し", written(tree)
     if isinstance(tree, ast.Compare):
         base = f"({base})"
+    row = begun_row(reading, name, begin, shift)
+
+    return f"「{name} = {base} + {shift}」と「{row}」"
+
+
+def begun_row(
+    reading: Reading, name: str, begin: str, shift: str = ""
+) -> str:
+    """
+    求める値の行の, 始めの値を書き替える関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        求める値の名前
+    begin: str
+        新しい始めの値の式
+    shift: str = ""
+        代わりに求める差の名前. 渡すと, 差には当てはまらない範囲を除く
+
+    Returns
+    ----------
+    row: str
+        書き替えた行
+    """
     _, line = reading.lines[("names", name)]
     _, sign, body = split_head(plain_line(line))
     items = re.sub(r"^求める\s*[,:]?\s*", "", body)
-    unknown = reading.unknowns[name]
     pieces = [
         piece for piece in split_outside(items, ",")
         if STARTS_PIECE.fullmatch(piece) or not START_PIECE.fullmatch(piece)
     ]
-    if "low" in unknown or "high" in unknown:
+    if shift and {"low", "high"} & {*reading.unknowns[name]}:
         pieces = [piece for piece in pieces
                   if not re.search(r"\.\.|以上|以下", piece)]
     body = f"求める {', '.join([*filter(None, pieces), f'始め {begin}'])}"
+    row = row_of(shift or name, sign, body)
 
-    return f"「{name} = {base} + {shift}」と「{row_of(shift, sign, body)}」"
+    return row
