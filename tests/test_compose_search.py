@@ -335,7 +335,7 @@ def test_project_tells_how_to_search(name: str, tmp_path: Path) -> None:
     opened = yaml.safe_load(text.replace("  # search:", "  search:").replace(
         "  #   budget:", "    budget:"
     ))
-    assert opened["compose"]["search"] == {"budget": 100000}
+    assert opened["compose"]["search"] == {"budget": 1000000}
 
     readme = (tmp_path / "project" / "README.md").read_text(encoding="utf-8")
     assert "試す回数" in readme and "`search`" in readme

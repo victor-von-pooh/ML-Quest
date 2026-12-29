@@ -1,13 +1,18 @@
-# 役割「式で組み立てる」の, 順番, 選択, するかしないか, 整数を求める課題. ML-Found
-# は勾配を使わず, 試しながら良い組を探す. ここでは, 一緒に使えないものと, 番号が
-# 表の外に出る所を, 書き出す前に伝える
+# 役割「式で組み立てる」の, 順番, 選択, するかしないか, 整数を求める課題と, 連続
+# の値を「試しながら探す」と書いた課題. ML-Found は勾配を使わず, 試しながら良い組
+# を探す. ここでは, 一緒に使えないものと, 番号が表の外に出る所を, 書き出す前に伝
+# える
 import ast
 import itertools
 import math
 import operator
-from typing import Any, Optional
+import re
+from typing import Any, Optional, Union
 
-from ml_quest.compose_lines import Fault, Reading
+from ml_quest.compose_lines import (
+    MOST_TRIES, TRY_PIECE, Fault, Reading, plain_line, row_of, split_head,
+    split_outside
+)
 from ml_quest.compose_ranges import flat_numbers
 from ml_quest.compose_shapes import Shapes
 from ml_quest.compose_steps import stepped_terms
@@ -38,6 +43,22 @@ MODEL_WAYS = (
     "hot(番号, 3), dim=1))」のように書きます。値を見るだけなら、「結果の確認に使"
     "う値」に移してください。"
 )
+
+# 「試しながら探す」と書いて, 回数を書かなかったときの試す回数. 求める値が多けれ
+# ば, ML-Found が数から決める回数の方が多いので任せる. 1,000 回進める繰り返しのあ
+# る式では, 1 回試すのに 0.007 秒ほどかかるので, 繰り返しが長いときも任せる
+USUAL_TRIES = 100_000
+FEW_VALUES = 40
+SHORT_STEPS = 100
+
+# もっと良い答えを探すときに, 次に試す回数の倍率
+MORE_TIMES = 10
+
+# 「試しながら探す」と書いた求める値の数がこれより多ければ, 書かない方が良い式も
+# あると伝える. ML-Found の探し方が, 谷の形に合わせて範囲を絞るものから, 少しず
+# つ変えて試すものに替わる数と, そのときの試す回数 (どちらも ML-Found と同じ)
+MANY_VALUES = 300
+MANY_TRIES = 300_000
 
 # 求める値の数の上限 (ML-Found と同じ)
 MOST_SEARCHED = 100_000
@@ -81,9 +102,9 @@ def is_searched(reading: Reading) -> bool:
     ----------
     searched: bool
         順番, 選択, するかしないか, 整数のどれかを求めるか, 小さくする式の値が
-        とびとびに変わるなら True
+        とびとびに変わるか, 「試しながら探す」と書いたなら True
     """
-    searched = bool(reading.stepped) or any(
+    searched = bool(reading.stepped or reading.tries) or any(
         map(searched_kind, reading.unknowns.values())
     )
 
@@ -129,11 +150,181 @@ def check_searched(reading: Reading) -> None:
     """
     kind = next(filter(None, map(searched_kind, reading.unknowns.values())),
                 "")
-    if kind:
+    untried = untriable(reading)
+    if untried:
+        name, message = untried
+        number, shown = reading.lines[("names", name)]
+        reading.faults.append(Fault("names", number, shown, message,
+                                    untried_line(reading, name)))
+    elif kind:
         add_faults(reading, unsearchable(reading, (
             f"{SEARCHED[kind]}と一緒に求める値には、範囲が必要です。範囲の中を試"
             "しながら探すためです。"
         )))
+    elif reading.tries:
+        add_faults(reading, unsearchable(reading, (
+            "試しながら探す課題では、どの求める値にも範囲が必要です。範囲の中を"
+            "探すためです。"
+        ), "試しながら探す課題では、"))
+
+
+def untriable(reading: Reading) -> Optional[tuple[str, str]]:
+    """
+    「試しながら探す」と書いた行が, その課題では使えない理由を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    found: Optional[tuple[str, str]]
+        求める値の名前と, 直す所の文 (書いていないか, 使えるなら None)
+    """
+    if not reading.tries:
+        return None
+    first = next(iter(reading.tries))
+    counts = {name: count for name, count in reading.tries.items() if count}
+    message = ""
+    if reading.models:
+        message = (
+            "「試しながら探す」は、求める値だけで決まる課題で使えます。モデルは"
+            "、少しずつ動かして学習するので、モデルを使う課題では使えません。こ"
+            "の書き方を消してください。始め方で答えが変わるなら、学習の画面で「"
+            "乱数シード」を変えて何回か学習し、良い答えを選びます。"
+        )
+    elif any(item.get("each") for item in reading.unknowns.values()):
+        message = (
+            "データの 1 件ごとに求める値は、件の数だけ増えます。数が多いと、試し"
+            "ながら探しても良い答えに届かないので、「件ごと」と「試しながら探す"
+            "」は一緒に使えません。「試しながら探す」を消してください。"
+        )
+    elif len({*counts.values()}) > 1:
+        first = list(counts)[1]
+        message = (
+            "全ての求める値をまとめて探すので、試す回数は 1 つだけです。どれか "
+            "1 つの行にだけ書いてください。"
+        )
+    found = (first, message) if message else None
+
+    return found
+
+
+def untried_line(reading: Reading, name: str) -> str:
+    """
+    求める値の行から, 「試しながら探す」の項目を消した行を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        求める値の名前
+
+    Returns
+    ----------
+    line: str
+        そのまま写せる行
+    """
+    _, line = reading.lines[("names", name)]
+    head, sign, body = split_head(plain_line(line))
+    written = re.sub(r"^求める\s*[,:]?\s*", "", body)
+    pieces = [piece for piece in split_outside(written, ",")
+              if not TRY_PIECE.fullmatch(piece)]
+    line = row_of(head, sign, f"求める {', '.join(pieces)}".strip())
+
+    return line
+
+
+def search_config(reading: Reading) -> Union[bool, dict]:
+    """
+    ML-Found の config の compose に書く, 探し方の設定を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    search: Union[bool, dict]
+        勾配を使わずに探すか. 試す回数を決めるなら, budget に回数を入れた辞書
+    """
+    written = max(reading.tries.values(), default=0)
+    kinds = any(map(searched_kind, reading.unknowns.values()))
+    steps = math.prod(loop["steps"] for loop in reading.loops.values())
+    quick = value_count(reading) <= FEW_VALUES and steps <= SHORT_STEPS
+    count = written or (
+        USUAL_TRIES if reading.tries and quick and not kinds else 0
+    )
+    search = {"budget": count} if count else bool(
+        reading.stepped or reading.tries
+    )
+
+    return search
+
+
+def more_tries(count: int) -> int:
+    """
+    もっと良い答えを探すときに, 次に試す回数を返す関数
+
+    Parameters
+    ----------
+    count: int
+        今の回数
+
+    Returns
+    ----------
+    more: int
+        10 倍の回数 (上限まで)
+    """
+    more = min(count * MORE_TIMES, MOST_TRIES)
+
+    return more
+
+
+def tries_example(count: int) -> str:
+    """
+    試しながら探す, 画面での書き方を返す関数
+
+    Parameters
+    ----------
+    count: int
+        試す回数
+
+    Returns
+    ----------
+    example: str
+        求める値の行に書く項目. 例: 試しながら探す 100 万回
+    """
+    whole, rest = divmod(count, 10_000)
+    text = f"{whole} 万" if whole and not rest else f"{count} "
+    example = f"試しながら探す {text}回"
+
+    return example
+
+
+def value_count(reading: Reading) -> int:
+    """
+    求める値の数を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    count: int
+        全ての求める値の要素の数 (順番は, 並べるものの数)
+    """
+    count = sum(
+        math.prod(item.get("shape") or [1]) * item.get("order", 1)
+        for item in reading.unknowns.values()
+    )
+
+    return count
 
 
 def check_stepped(reading: Reading) -> None:
@@ -229,10 +420,7 @@ def unsearchable(
                 f"{cause}範囲の全体から探すので、始めの値は使いません。「始め」"
                 "を消してください。"
             )))
-    total = sum(
-        math.prod(item.get("shape") or [1]) * item.get("order", 1)
-        for item in reading.unknowns.values()
-    )
+    total = value_count(reading)
     if total > MOST_SEARCHED:
         largest = next(filter(kinds.get, kinds), next(iter(kinds)))
         found.append(("names", largest, (
@@ -285,6 +473,41 @@ def note_named_rows(reading: Reading) -> None:
         ) if "order" in item else (
             f"[{shown}] を、選んで決める {count} か所の名前と読みました。選ばれ"
             f"るものの名前なら、「選択 [{shown}]」のように書いてください。"
+        )))
+
+
+def note_many(reading: Reading) -> None:
+    """
+    「試しながら探す」と書いた求める値がとても多いときに, 書かない方が良いことが
+    あると伝える関数
+
+    1,000 個を求めて 1 回ずつ比べると, 谷がたくさんある式では試しながら探す方が
+    良い答えになり, 谷が 1 つの式では, 書かない方が短い時間で良い答えになった.
+    式からは谷の数が分からないので, 直す所にはしない. 回数も書いてあれば, 決めて
+    書いたとみなす
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (確認を求める文を notes に足す)
+
+    Returns
+    ----------
+    None
+    """
+    count = value_count(reading)
+    kinds = any(map(searched_kind, reading.unknowns.values()))
+    if any(reading.tries.values()) or kinds or count <= MANY_VALUES:
+        return
+    for name in list(reading.tries)[:1]:
+        number, line = reading.lines[("names", name)]
+        reading.notes.append(Fault("names", number, line, (
+            f"求める値が {count:,} 個あります。谷が 1 つの式で 1,000 個を求め"
+            "て比べたときは、「試しながら探す」を書かない方が、短い時間で良い答"
+            "えになりました。谷がたくさんある式では、書いた方が良い答えでした。"
+            "どちらの式か分からなければ、両方を試して比べてください。このまま探"
+            f"すなら、「{tries_example(MANY_TRIES)}」のように回数も書くと、この"
+            "確認は出ません。"
         )))
 
 
