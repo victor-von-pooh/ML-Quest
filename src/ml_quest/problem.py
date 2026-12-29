@@ -37,7 +37,7 @@ from ml_quest.parts import (
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
     AHEAD, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
-    DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FREE_ROLE, IMPLIED,
+    DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FRAMES, FREE_ROLE, IMPLIED,
     INPUT_LOADERS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
@@ -1450,7 +1450,8 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
                                     (ACTION, actions)) if columns}
     pictures = Pictures(
         images, names.get(STATE), names[ACTION], record["action"]["steps"],
-        sizes, run, numbered_task(problem).get("task")
+        sizes, run, numbered_task(problem).get("task"),
+        chosen_count(problem, FRAMES) or 1
     )
 
     return pictures
@@ -1491,9 +1492,9 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     problem: dict
         答えを入れた後の問題の設定 (書き換える)
     before: Optional[dict] = None
-        データを読んだ後に呼ぶときは, 読む前の問題の設定. 前のデータに合わせ
-        た例のままかを見る. 例が入るはずなのに空だった欄は, 自分で消したもの
-        なので入れ直さない
+        データを読んだ後か, 渡す写真の枚数に答えた後に呼ぶときは, その前の問題の
+        設定. 前のデータと枚数に合わせた例のままかを見る. 例が入るはずなのに空
+        だった欄は, 自分で消したものなので入れ直さない
 
     Returns
     ----------
@@ -2168,13 +2169,62 @@ def chosen_steps(problem: dict) -> Optional[int]:
     steps: Optional[int]
         歩数 (答えていなければ 1. 1 以上の整数でなければ None)
     """
-    steps = get_value(problem, AHEAD)
-    if steps is None:
-        steps = 1
-    elif not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
-        steps = None
+    steps = chosen_count(problem, AHEAD)
 
     return steps
+
+
+def chosen_count(problem: dict, key: str) -> Optional[int]:
+    """
+    答えなければ 1 とみなす, 個数の答えを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+
+    Returns
+    ----------
+    count: Optional[int]
+        個数 (1 以上の整数でなければ None)
+    """
+    count = get_value(problem, key)
+    if count is None:
+        count = 1
+    elif not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        count = None
+
+    return count
+
+
+def frames_fault(problem: dict) -> Optional[str]:
+    """
+    答えた続けて撮った写真の枚数の, 直す所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    reason: Optional[str]
+        1 以上の整数でないか, 1 回の実演の行の数より多いことを伝える画面の文 (直
+        す所が無ければ None. 実演の行の数の記録が無い前の問題の設定では, 多すぎ
+        るかを見ない)
+    """
+    longest = (demonstrations_of(problem).get("length") or {}).get("max")
+    frames = chosen_count(problem, FRAMES)
+    reason = None
+    if frames is None:
+        reason = "続けて撮った写真の枚数は 1 以上の整数にしてください。"
+    elif longest is not None and frames > longest:
+        reason = (f"1 回の実演は長くても {longest:,} 行なので、続けて撮った写真は "
+                  f"{longest:,} 枚以下にしてください。")
+
+    return reason
 
 
 def steps_fault(problem: dict) -> Optional[str]:
@@ -3492,6 +3542,8 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         if not follows_demonstrations(problem):
             fill_demonstrations(updated)
         place_draft(updated)
+    if key == FRAMES:
+        place_draft(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
     stale = updated.get("evaluation")

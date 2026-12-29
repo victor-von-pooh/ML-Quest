@@ -8,7 +8,8 @@ from typing import Optional, Sequence, Union
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
-    FEATURES, PICTURED, Columns, Pictures, goals_apart
+    FEATURES, PICTURED, Columns, Pictures, frame_lines, goals_apart,
+    seen_images
 )
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.form import (
@@ -28,7 +29,9 @@ from ml_quest.problem import (
     holds_graphs, is_answered, picks_behavior, recorded_columns, steps_fault,
     talk_names
 )
-from ml_quest.questions import AHEAD_TITLE, BY_ID, PART, TOGETHER
+from ml_quest.questions import (
+    AHEAD_TITLE, BY_ID, FRAMES_TITLE, PART, TOGETHER
+)
 from ml_quest.verdict import spaced
 
 # 実演をまねる課題で, データを入れる前に伝える入れ方
@@ -1817,6 +1820,9 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "と 10 から 17 mm になりました。"
         )
     elif kind == "pictures":
+        sentences += frame_sentences(problem, columns, drafted) if (
+            columns
+        ) else []
         sentences += picture_guides(problem, columns is not None)
     elif filmed and kind == "world":
         sentences += filmed_guides(filmed)
@@ -1883,6 +1889,55 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "から学び、その中で動かし方を学ぶ例に替わります。"
         )
     sentences.append("残りの問いに答えると、学習のコードを書き出せます。")
+
+    return sentences
+
+
+def frame_sentences(
+    problem: dict, pictures: Pictures, drafted: bool
+) -> list[str]:
+    """
+    写真を見て実演をまねる課題で, モデルに渡す写真の枚数と, その選び方の文を作る関
+    数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    pictures: Pictures
+        記録の名前と数
+    drafted: bool
+        欄の中身が, 入れた例のままか
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (自分で書き替えた式で, 枚数に答えていなければ空)
+    """
+    count, lines = pictures.frames, frame_lines(pictures)
+    names = str(get_value(problem, f"{PART}.compose.names") or "")
+    written = {line.strip() for line in names.splitlines()}
+    if count == 1:
+        sentences = [
+            "モデルに渡す写真は、その時刻の 1 枚です。写真に動いているものが写る"
+            f"なら、「{FRAMES_TITLE}」に 2 以上の数を答えてください。1 枚では、動"
+            "く向きと速さが分かりません。"
+        ] if drafted else []
+    elif drafted or set(lines) <= written:
+        sentences = [
+            f"モデルに、続けて撮った {count} 枚の写真を渡します。どの実演でも、初"
+            f"めの {count - 1} 行は前の写真が足りないので、学習に使いません。学習"
+            f"した後に使うときも、前の {count - 1} 枚の写真を一緒に渡してください"
+            "。"
+        ]
+    else:
+        sentences = [
+            f"「{FRAMES_TITLE}」に {count} と答えましたが、式は自分で書き替えたも"
+            "のなので、変えていません。前の写真も渡すなら、「"
+            f"{BY_ID[f'{PART}.compose.names']['title']}」に「{'」「'.join(lines)}"
+            f"」の行を足し、モデルに渡す {'、'.join(pictures.images)} を "
+            f"{'、'.join(seen_images(pictures))} に書き替えてください。"
+        ]
 
     return sentences
 
