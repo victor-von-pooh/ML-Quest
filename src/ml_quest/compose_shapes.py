@@ -1630,14 +1630,14 @@ def divided_rows(sizes: Sizes, count: Size) -> Sizes:
 
 def shifted(sizes: Sizes, *others: Sizes) -> Sizes:
     """
-    ずらした値か, 1 か所を替えた値の大きさを返す関数
+    ずらした値, ぼかした値, 1 か所を替えた値の大きさを返す関数
 
     Parameters
     ----------
     sizes: Sizes
         大きさ
     others: Sizes
-        ずらす数や, 替える場所と値の大きさ (使わない)
+        ずらす数, ぼかす広がり, 替える場所と値の大きさ (使わない)
 
     Returns
     ----------
@@ -1826,8 +1826,8 @@ COUNTED: dict[str, Callable[[list], Sizes]] = {
 ARRANGED: dict[str, Callable[..., Sizes]] = {
     "transpose": turned, "trace": matrix_value, "det": matrix_value,
     "logdet": matrix_value, "dist": paired, "roll": shifted, "put": shifted,
-    "cosine": row_values, "pick": without_last, "resample": picked_sizes,
-    "logp": first_axis
+    "blur": shifted, "cosine": row_values, "pick": without_last,
+    "resample": picked_sizes, "logp": first_axis
 }
 
 # 2 つ以上の値を返す関数から, 値ごとの大きさの決まり

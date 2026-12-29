@@ -116,7 +116,8 @@ FORMULAS = [
     "conv(stack(立体[0, 0]), 立体の窓, stride=2)",
     "conv(立体, 立体を混ぜる窓, stride=2, pad=1)",
     "resample(絵, 場所)", "resample(波, 場所[:, :, 0:1])",
-    "resample(正方, a[:, 0:2])", "between(a, 5)", "between(絵[0, :, 0], 1)",
+    "resample(正方, a[:, 0:2])", "blur(絵, 2)", "blur(束の絵, [1, 数, 0])",
+    "blur(波, 0.5, dim=-1)", "between(a, 5)", "between(絵[0, :, 0], 1)",
     "between(束, 4)",
     # カメラと光線. 使う画素の番号は, 書いた数だけ並ぶ
     "rays(束の絵, カメラ, レンズ)[0]", "rays(束の絵, カメラ, レンズ)[2]",

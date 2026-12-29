@@ -17,7 +17,8 @@ SAME, FLIPPED, UNKNOWN = 1, -1, 0
 # 初めの引数の正負が逆になると, 値の正負も逆になる関数
 ODD = {"d", "at", "mean", "sum", "sin", "tan", "sinh", "tanh", "sign", "real",
        "imag", "conj", "reshape", "roll", "diff", "cumsum", "fft", "ifft",
-       "fft2", "ifft2", "transpose", "trace", "stop", "pick", "istft"}
+       "fft2", "ifft2", "transpose", "trace", "stop", "pick", "istft",
+       "blur"}
 
 # 初めの引数の正負が逆になっても, 値の変わらない関数
 EVEN = {"abs", "cos", "cosh", "norm", "var", "std"}

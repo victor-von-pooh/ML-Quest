@@ -15,7 +15,7 @@ LONG = 64
 
 # 軸に沿って並ぶ数を作る関数と, 前や隣の値を使うので順番に意味があると分かる関数
 COUNTED = ("arange", "linspace")
-ALONG = ("roll", "diff", "cumsum", "cumprod", "fft", "ifft", "conv")
+ALONG = ("roll", "diff", "cumsum", "cumprod", "fft", "ifft", "conv", "blur")
 
 # 並べ替えるので, 元の順番が残らない関数
 SORTED = ("sort", "argsort")

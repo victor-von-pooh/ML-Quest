@@ -10,6 +10,7 @@ from typing import Mapping, Optional
 from ml_quest.compose_begin import (
     begins_from_data, begun_names, given_reason
 )
+from ml_quest.compose_blurs import check_widths
 from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fields import note_fields
@@ -491,6 +492,8 @@ def check_reading(
         reading.faults += follow_misfits(settled) or misfits(settled)
     if not reading.faults:
         check_stepped(reading)
+    if not reading.faults:
+        check_widths(Shapes(reading, data))
     if not reading.faults:
         for fault in starts_faults(reading):
             add_fault(reading, "names", *fault)

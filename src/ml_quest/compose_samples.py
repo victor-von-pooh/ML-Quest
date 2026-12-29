@@ -19,7 +19,9 @@
 # ルを学ぶ見本, PLAY_ は, 自分どうしの対戦で, ゲームの手を学ぶ見本, FLOW_ は, 時
 # 間のかかる流れの計算の代わりに, 物の形と入口の速さから流れと圧力の場を一度に出
 # すモデルを学ぶ見本, KIND_ は, 分けて入れたフォルダの名前を条件に, 種類を指定した
-# 画像の生成を学ぶ見本. 同じように, それぞれだけで 1 つの課題として読める
+# 画像の生成を学ぶ見本, SHIFT_ は, 続けて撮った 2 枚の写真から, 画素ごとの動きを
+# 求める見本, ALIGN_ は, 2 台のカメラで撮った写真の組から, 位置のずれを求めて重ね
+# る見本. 同じように, それぞれだけで 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -519,6 +521,113 @@ KIND_USE_SAMPLES = [
      "means": "学んだモデルが作った絵。種類の名前を並べた表を渡すと、1 行に 1 "
               "枚、その種類の絵ができます。学習に使った画像は渡しません。"}
 ]
+SHIFT_NAME_SAMPLES = [
+    {"write": "縦番 = reshape(arange(64), 64, 1) + zeros(64, 64)",
+     "means": "画素ごとの、縦の番号。続けて撮った 2 枚の写真 (image と "
+              "picture) から、画素ごとの動きを求める課題です。64 は、写真の縦と"
+              "横の画素の数です。"},
+    {"write": "横番 = reshape(arange(64), 1, 64) + zeros(64, 64)",
+     "means": "画素ごとの、横の番号。"},
+    {"write": "動き: 求める 2 x 64 x 64, -16..16, 始め 0",
+     "means": "画素ごとの、横と縦に動いた量。16 は、動く量の見当より大きい数に"
+              "変えます。"},
+    {"write": "行き先 = reshape(stack(縦番 + 動き[1], 横番 + 動き[0], dim=2), "
+              "1, 64, 64, 2)",
+     "means": "image の画素が、picture ではどこにあるか。"},
+    {"write": "幅 = 8 * relu(1 - progress / 0.6)",
+     "means": "2 枚の写真をぼかす広がり。細かい模様のまま合わせ始めると、離れた"
+              "所にある正しい相手に気付けず、近くの似た色に合った所で止まりま"
+              "す。始めは大きくぼかして大まかに合わせ、学習の 6 割までに、だんだ"
+              "ん元の写真に戻します。8 は、動く量の見当の半分から同じくらいの数に"
+              "変えます。"},
+    {"write": "ずれ = resample(blur(picture[0], 幅), 行き先) - "
+              "blur(image[0], 幅)",
+     "means": "動いた先の色と、元の色との差。両方を同じ広がりでぼかして比べま"
+              "す。"},
+    {"write": "横の変わり = 動き[:, :, 1:] - 動き[:, :, :-1]",
+     "means": "横に隣り合う画素の、動きの差。"},
+    {"write": "縦の変わり = 動き[:, 1:] - 動き[:, :-1]",
+     "means": "縦に隣り合う画素の、動きの差。"}
+]
+SHIFT_TERM_SAMPLES = [
+    {"write": "見た目: mean(sqrt(ずれ^2 + 0.0001))",
+     "means": "動いた先で、同じ色になるようにする式。隠れて見えなくなる画素の大"
+              "きな差に引っ張られないように、2 乗でなく、差の大きさを平均しま"
+              "す。"},
+    {"write": "なめらかさ: 0.02 * (mean(sqrt(横の変わり^2 + 0.0001)) + "
+              "mean(sqrt(縦の変わり^2 + 0.0001)))",
+     "means": "隣り合う画素が、なるべく同じ向きに動くようにする式。模様の無い所"
+              "の動きは、色だけでは決まりません。0.02 を大きくすると、動く物の境"
+              "目もならされます。"}
+]
+SHIFT_MEASURE_SAMPLES = [
+    {"write": "合わせた後の色の差 (小さいほど良い): mean(abs(resample("
+              "picture[0], 行き先) - image[0]))",
+     "means": "ぼかしていない写真で比べた、動いた先の色との差。下の、動かないと"
+              "したときの差より小さくなったかを見ます。色が合っても、模様の無い"
+              "所や隠れた所の動きは外れていることがあります。"},
+    {"write": "動かないとしたときの色の差: mean(abs(picture[0] - image[0]))",
+     "means": "2 枚を、そのまま重ねたときの色の差。"}
+]
+SHIFT_USE_SAMPLES = [
+    {"write": "動きの大きさ: sqrt(sum(動き^2, dim=0))",
+     "means": "画素ごとに動いた量の絵。大きく動いた物の形が見えます。"},
+    {"write": "戻した写真: resample(picture[0], 行き先)",
+     "means": "picture の色を、動く前の場所に戻した写真。image と見比べます。"}
+]
+ALIGN_NAME_SAMPLES = [
+    {"write": "ずれ: 求める [横, 縦], -40..40, 始め 0",
+     "means": "image と picture の、横と縦のずれ (画素の数)。並べて置いた 2 台"
+              "のカメラや、位置を変えて読み取った 2 枚の図面のように、同じ物を写"
+              "した 2 枚を重ねる課題です。40 は、ずれの見当より大きい数に変えま"
+              "す。"},
+    {"write": "角度: 求める 1, -45..45, 始め 0", "means": "回転した角度 (度)。"},
+    {"write": "倍率: 求める 1, 0.5..2, 始め 1", "means": "大きさの比。"},
+    {"write": "縦番 = reshape(arange(96), 96, 1) + zeros(96, 96) - 47.5",
+     "means": "画素ごとの、写真の中心から数えた縦の番号。96 は写真の縦と横の画"
+              "素の数、47.5 は、画素の数から 1 を引いた半分です。"},
+    {"write": "横番 = reshape(arange(96), 1, 96) + zeros(96, 96) - 47.5",
+     "means": "画素ごとの、写真の中心から数えた横の番号。"},
+    {"write": "縦の先 = 47.5 + ずれ[1] + 倍率 * (sin(角度 * pi / 180) * 横番 + "
+              "cos(角度 * pi / 180) * 縦番)",
+     "means": "image の画素が、picture では縦の何番目にあるか。"},
+    {"write": "横の先 = 47.5 + ずれ[0] + 倍率 * (cos(角度 * pi / 180) * 横番 - "
+              "sin(角度 * pi / 180) * 縦番)",
+     "means": "image の画素が、picture では横の何番目にあるか。"},
+    {"write": "行き先 = reshape(stack(縦の先, 横の先, dim=2), 1, 1, 96, 96, 2)",
+     "means": "縦と横の番号を並べた、取り出す場所。先頭の 2 つの 1 は、どの写真"
+              "のどの色も、同じ場所から取り出すためです。"},
+    {"write": "幅 = 8 * relu(1 - progress / 0.6)",
+     "means": "写真をぼかす広がり。細かい模様のまま合わせ始めると、離れた所にあ"
+              "る正しい位置に気付けず、近くの似た色に合った所で止まります。始め"
+              "は大きくぼかして大まかに合わせ、学習の 6 割までに、だんだん元の写"
+              "真に戻します。8 は、ずれの見当の半分ほどの数に変えます。"},
+    {"write": "差 = resample(blur(picture, 幅), 行き先) - blur(image, 幅)",
+     "means": "picture を image の位置に重ねたときの、色の差。"}
+]
+ALIGN_TERM_SAMPLES = [
+    {"write": "合わせる: mean(sqrt(差^2 + 0.0001))",
+     "means": "重ねたときに、同じ色になるようにする式。片方にしか写っていない物"
+              "の大きな差に引っ張られないように、2 乗でなく、差の大きさを平均し"
+              "ます。"}
+]
+ALIGN_MEASURE_SAMPLES = [
+    {"write": "重ねた後の色の差 (小さいほど良い): mean(abs(resample(picture, 行"
+              "き先) - image))",
+     "means": "ぼかしていない写真で比べた、重ねた後の色の差。下の、重ねる前の差"
+              "からほとんど減らなければ、合っていません。幅 の 8 を 4 や 16 に変"
+              "えて、学習し直します。ずれが写真の幅の 4 分の 1 を超えるときは、ず"
+              "れ の「始め 0」を「始め 16 通り」に変えると、離れた所からも合わせ"
+              "始めるので、合いやすくなります。"},
+    {"write": "重ねる前の色の差: mean(abs(picture - image))",
+     "means": "2 枚を、そのまま重ねたときの色の差。"}
+]
+ALIGN_USE_SAMPLES = [
+    {"write": "重ねた写真: resample(picture, 行き先)",
+     "means": "picture を image の位置に重ねた写真。カメラの置き方を変えなけれ"
+              "ば、学習の後に撮った写真にも、同じずれを使えます。新しい写真も、"
+              "2 台で撮った組のまま渡します。"}
+]
 FIELD_NAME_SAMPLES = [
     {"write": "場所 = arange(128) / 64 - 1",
      "means": "-1 から 1 までを 128 マスに分けた、マスごとの場所。先の様子を計"
@@ -585,7 +694,9 @@ NAME_SAMPLES = [
     *WAVE_NAME_SAMPLES,
     *PLAY_NAME_SAMPLES,
     *FLOW_NAME_SAMPLES,
-    *KIND_NAME_SAMPLES
+    *KIND_NAME_SAMPLES,
+    *SHIFT_NAME_SAMPLES,
+    *ALIGN_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -623,7 +734,9 @@ TERM_SAMPLES = [
     *WAVE_TERM_SAMPLES,
     *PLAY_TERM_SAMPLES,
     *FLOW_TERM_SAMPLES,
-    *KIND_TERM_SAMPLES
+    *KIND_TERM_SAMPLES,
+    *SHIFT_TERM_SAMPLES,
+    *ALIGN_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -638,7 +751,9 @@ MEASURE_SAMPLES = [
     *VIEW_MEASURE_SAMPLES,
     *WAVE_MEASURE_SAMPLES,
     *PLAY_MEASURE_SAMPLES,
-    *FLOW_MEASURE_SAMPLES
+    *FLOW_MEASURE_SAMPLES,
+    *SHIFT_MEASURE_SAMPLES,
+    *ALIGN_MEASURE_SAMPLES
 ]
 USE_SAMPLES = [
     {"write": "温度: u(x, t)",
@@ -662,5 +777,7 @@ USE_SAMPLES = [
     *WAVE_USE_SAMPLES,
     *PLAY_USE_SAMPLES,
     *FLOW_USE_SAMPLES,
-    *KIND_USE_SAMPLES
+    *KIND_USE_SAMPLES,
+    *SHIFT_USE_SAMPLES,
+    *ALIGN_USE_SAMPLES
 ]

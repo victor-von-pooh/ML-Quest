@@ -62,7 +62,8 @@ def noted(names: str, model: str, value: str) -> list[str]:
      WAVED),
     (f"{WAVE}\n波 = fft(量)", "複素数 128 -> 複素数 128", "波",
      "複素数 波形 128 -> 複素数 波形 128"),
-    (HEAT.format(1), PLAIN, "答え", WAVED)
+    (HEAT.format(1), PLAIN, "答え", WAVED),
+    ("答え = blur(normal(64, 128), 3, dim=1)", PLAIN, "答え", WAVED)
 ])
 def test_ordered_values_are_told(
     names: str, model: str, value: str, fixed: str

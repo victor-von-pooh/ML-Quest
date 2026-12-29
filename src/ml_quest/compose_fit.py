@@ -24,7 +24,7 @@ from ml_quest.compose_sides import (
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.formula_book import STEP, Book, Loop
 from ml_quest.formula_syntax import (
-    FUNCTIONS, List, formula_names, parse_formula
+    FUNCTIONS, List, constant_number, formula_names, parse_formula
 )
 
 # 2 つの値の大きさが, 広げずにそろっている必要のある loss
@@ -32,8 +32,8 @@ PAIRED = ("mse", "mae", "huber")
 
 # 渡す値に必要な軸の数. 1 つの数か並びを渡すと, 計算の始めに止まる
 AXES = {
-    **dict.fromkeys(("between", "conv", "cross", "diff", "fft", "ifft", "put",
-                     "resample", "roll"), 1),
+    **dict.fromkeys(("between", "blur", "conv", "cross", "diff", "fft", "ifft",
+                     "put", "resample", "roll"), 1),
     **dict.fromkeys(("chamfer", "det", "dist", "eigh", "expm", "fft2",
                      "ifft2", "inv", "istft", "logdet", "svd", "trace",
                      "transpose"), 2)
@@ -47,6 +47,10 @@ LAST_AXIS = ("roll", "diff", "cumsum", "sort", "argsort", "fft", "ifft",
 # dim= で書いた軸に値が 1 つしか無いと, 何を渡しても同じ値になる関数
 SETTLED = {"softmax": 1, "log_softmax": 0, "argmax": 0, "argmin": 0,
            "argsort": 0}
+
+# blur で, 広がりが小さすぎてぼかさない値の上限と, ぼかせる軸の長さの上限 (ML-
+# ModelControl の決まりと同じ)
+NARROW, LONGEST = 0.025, 4096
 
 # 範囲で選んだ所が空のときの文. mean では学習の始めに止まるが, sum では 0 に
 # なって黙って進む
@@ -1628,18 +1632,7 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
         message = (f"{name} に値を 2 つ以上並べるときは、dim と keepdim を書け"
                    "ません。")
     elif dim is not None and name in (*REDUCED, *SAME_SIZE, "diff", "roll"):
-        sizes, axis = shapes.tree(node.args[0]), shapes.count(dim, True)
-        if sizes is not None and axis is not None and not (
-            -len(sizes) <= axis < len(sizes)
-        ):
-            last = len(sizes) - 1
-            message = f"dim={axis} に当たる軸がありません。" + (
-                f"{value_text(node.args[0], sizes)} に付けられるのは、dim=0 "
-                + (f"から dim={last} まで" if last else "だけ") + "です。"
-                if sizes else
-                f"{ast.unparse(node.args[0])} は 1 つの数なので、dim は要りま"
-                "せん。"
-            )
+        message = dim_message(shapes, node, dim)
     elif dim is None and name in LAST_AXIS:
         message = lone_axis_message(shapes, node)
     elif name in PAIRED:
@@ -1648,6 +1641,40 @@ def call_message(shapes: Shapes, node: ast.Call) -> str:
         message = spread_message(shapes, node.args)
     elif name in CHECKS:
         message = CHECKS[name](shapes, node)
+
+    return message
+
+
+def dim_message(shapes: Shapes, node: ast.Call, dim: ast.expr) -> str:
+    """
+    dim= に, 値に無い軸の番号を書いていることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        呼び出しの構文木
+    dim: ast.expr
+        dim= に書いた番号の構文木
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (番号の軸があるか, 大きさが分からなければ空)
+    """
+    message = ""
+    sizes, axis = shapes.tree(node.args[0]), shapes.count(dim, True)
+    if sizes is not None and axis is not None and not (
+        -len(sizes) <= axis < len(sizes)
+    ):
+        last = len(sizes) - 1
+        message = f"dim={axis} に当たる軸がありません。" + (
+            f"{value_text(node.args[0], sizes)} に付けられるのは、dim=0 "
+            + (f"から dim={last} まで" if last else "だけ") + "です。"
+            if sizes else
+            f"{ast.unparse(node.args[0])} は 1 つの数なので、dim は要りません。"
+        )
 
     return message
 
@@ -1774,6 +1801,204 @@ def places_message(shapes: Shapes, node: ast.Call) -> str:
         f"resample は、{value} の最後の{f' {axes} つの' if axes > 1 else ''}軸か"
         f"ら値を取り出します。{spots} にも、その前の軸 ({size_text(lead)}) を付け"
         f"てください。{fixed}"
+    )
+
+    return message
+
+
+def blur_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    ぼかす軸と広がりの, 書き方の間違いを伝える関数
+
+    件が並ぶ軸をぼかすと, 別の件の値が混ざったまま, 止まらずに学習が進む. 軸を
+    書いていないときだけ伝え, dim=0 と書いた式 (順に並ぶ行をならす) は止めない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        blur の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 大きさが分からなければ空)
+    """
+    dim = next((item.value for item in node.keywords if item.arg == "dim"),
+               None)
+    message = "" if dim is None else dim_message(shapes, node, dim)
+    message = message or width_message(shapes, node)
+    sizes, counts = map(shapes.tree, node.args[:2])
+    if message or not sizes or counts is None:
+        return message
+
+    # ぼかす軸の番号 (前から数える) と, その軸の広がり. 広がりが 0 の軸は除く
+    count = min(max([2, *filter(None, counts)]), len(sizes))
+    axes = [shapes.count(dim, True)] if dim is not None else [
+        *range(len(sizes) - count, len(sizes))
+    ]
+    blurred = {
+        axis: width for axis, width in zip(axes, widths_of(node, counts, axes))
+        if axis is not None and (
+            constant_number(width) is None or constant_number(width) > NARROW
+        )
+    }
+    rows = next((axis for axis in blurred if is_rows(sizes[axis])), None)
+    others = [axis for axis, size in enumerate(sizes) if size != 1]
+    if dim is None and rows is not None:
+        message = blended_message(node, sizes, blurred, rows)
+    elif blurred and all(sizes[axis] == 1 for axis in blurred) and others:
+        call = (f"blur({written(node.args[0])}, {written(node.args[1])}, "
+                f"dim={others[-1]})")
+        message = (
+            f"{written(node)} は、{value_text(node.args[0], sizes)} の、値が 1 つ"
+            "しか無い軸に沿ってぼかすので、元の値のままです。"
+            f"{'先頭' if others[-1] == 0 else f'{others[-1] + 1} つ目'}の軸に沿っ"
+            f"てぼかすなら、「{call}」と書いてください。"
+        )
+    elif any(isinstance(sizes[axis], int) and sizes[axis] > LONGEST
+             for axis in blurred):
+        message = (
+            "blur でぼかせるのは、1 つの軸に並ぶ値が "
+            f"{LONGEST:,} 個までです ({value_text(node.args[0], sizes)})。長い"
+            "波形は、近くの値に掛ける重み w を作って、conv(x, w) でぼかしてくだ"
+            "さい。"
+        )
+
+    return message
+
+
+def widths_of(node: ast.Call, counts: list, axes: list) -> list[ast.expr]:
+    """
+    ぼかす軸ごとの広がりを返す関数
+
+    Parameters
+    ----------
+    node: ast.Call
+        blur の呼び出し
+    counts: list
+        広がりの大きさ
+    axes: list
+        ぼかす軸の番号
+
+    Returns
+    ----------
+    widths: list[ast.expr]
+        軸ごとの広がりの構文木. 例: [2, 1] なら 2 と 1, 値が 2 個の s なら s[0]
+        と s[1]
+    """
+    width = node.args[1]
+    if isinstance(width, List):
+        widths = width.elts
+    elif counts in ([], [1]) or len(axes) == 1:
+        widths = [width] * len(axes)
+    else:
+        widths = [
+            ast.Subscript(value=width, slice=ast.Constant(place))
+            for place in range(len(axes))
+        ]
+
+    return widths
+
+
+def width_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    ぼかす広がりが, 全ての件で同じ 1 つの数か, 軸の数だけ並べた数でないことを伝え
+    る関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        blur の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 大きさが分からなければ空)
+    """
+    value, width = node.args[:2]
+    sizes, counts = shapes.tree(value), shapes.tree(width)
+    shown = value_text(width, counts)
+    listed = width.elts if isinstance(width, List) else []
+    message = ""
+    if any(map(is_rows, counts or [])):
+        message = (
+            f"blur の広がり {shown} は、件ごとに違う値です。blur は、全ての件を同"
+            "じ広がりでぼかします (件ごとに違う広がりでぼかす書き方は、今はありませ"
+            "ん)。1 つの数か、全ての件で共通の「求める 1」の値を書いてください。"
+        )
+    elif listed and all(shapes.tree(part) == [1] for part in listed):
+        parts = ", ".join(map(written, listed))
+        message = (
+            f"[{parts}] は、値が 1 個の並びを並べたものです。「cat({parts})」と"
+            f"書くと、{len(listed)} 個の広がりが並びます。"
+        )
+    elif sizes and counts and None not in counts and (
+        math.prod(counts) > 1 and (
+            bool(node.keywords) or len(counts) > 1
+            or counts[0] > min(3, len(sizes))
+        )
+    ):
+        text = written(value)
+        ways = [f"最後の軸だけなら blur({text}, 2, dim={len(sizes) - 1})"]
+        if len(sizes) > 1 and not is_rows(sizes[-2]):
+            ways[:0] = [
+                f"最後の 2 つの軸を同じ広がりでぼかすなら blur({text}, 2)",
+                f"別の広がりでぼかすなら blur({text}, [2, 1])"
+            ]
+        message = (
+            f"blur の広がり {shown} の数が、ぼかす軸の数と合いません。"
+            f"{value_text(value, sizes)} の{'、'.join(ways)} のように書いてくださ"
+            "い。"
+        )
+
+    return message
+
+
+def blended_message(
+    node: ast.Call, sizes: list, widths: Mapping[int, ast.expr], rows: int
+) -> str:
+    """
+    ぼかす軸に件が並び, 別の件の値が混ざることと, その直し方を伝える関数
+
+    Parameters
+    ----------
+    node: ast.Call
+        blur の呼び出し (dim= の無いもの)
+    sizes: list
+        ぼかす値の大きさ
+    widths: Mapping[int, ast.expr]
+        ぼかす軸の番号から, 広がりの構文木
+    rows: int
+        件が並ぶ軸の番号
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    """
+    text, width = map(written, node.args[:2])
+    inner = {axis: written(item) for axis, item in widths.items()
+             if axis != rows and sizes[axis] != 1}
+    if len(inner) == 1:
+        (axis, width), = inner.items()
+        inside = f"blur({text}, {width}, dim={axis})"
+    elif isinstance(node.args[1], List):
+        inside = f"blur({text}, [{', '.join(inner.values())}])"
+    else:
+        inside = f"blur({text}, {width}[1:])"
+    ways = [f"1 件の中だけをぼかすなら「{inside}」"] if inner else []
+    ways.append(
+        "順に並ぶ行を前後の行とならすなら"
+        f"「blur({text}, {written(widths[rows])}, dim={rows})」"
+    )
+    message = (
+        f"{written(node)} では、{value_text(node.args[0], sizes)} の"
+        f"{sizes[rows]}の軸もぼけて、別の件の値が混ざります。{'、'.join(ways)}と"
+        "書いてください。"
     )
 
     return message
@@ -2426,7 +2651,7 @@ CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
     "einsum": contracted_message, "conv": filter_message, "eye": eye_message,
-    "resample": places_message,
+    "blur": blur_message, "resample": places_message,
     **dict.fromkeys(GROUPED, grouped_message),
     **dict.fromkeys(SOLVERS, solved_message)
 }
