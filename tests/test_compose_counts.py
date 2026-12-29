@@ -141,6 +141,26 @@ def test_count_is_a_number_without_lenders(data: Optional[dict]) -> None:
     )
 
 
+@pytest.mark.parametrize(("written", "fixed"), [
+    ("normal(件数, 件数)", "normal(256, 256)"),
+    ("uniform(件数, N, 1)", "uniform(256, 256, 1)"),
+    ("uniform(件数, -1)", "uniform(256, 256)"),
+    ("randint(件数, 件数, 1)", "randint(256, 256, 1)")
+])
+def test_every_count_becomes_a_number(written: str, fixed: str) -> None:
+    """
+    2 つ目からの数にも使えない名前があれば, 全て数にした書き方だけを伝える. その
+    とおりに書くと, 直す所が残らない
+    """
+    rows = "z = {}\nG: モデル 気温 -> 1"
+    terms = "a: mse(G(気温), 需要) + 0 * mean(z)"
+    message, = told(rows.format(written), terms, TABLE)
+    assert message.endswith(
+        f"作る数を、「{fixed}」のように数で書いてください。"
+    )
+    assert told(rows.format(fixed), terms, TABLE) == []
+
+
 @pytest.mark.parametrize(("line", "words"), [
     ("作る点: G(normal(件数, 2))", ""),
     ("作る点: G(normal(N, 2))",
