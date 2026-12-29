@@ -7,11 +7,12 @@ data.demonstrations) だけを使い, 列の名前からは推測しない
 """
 import copy
 import math
-from typing import Any, Optional
+import statistics
+from typing import Any, Optional, Sequence
 
 import pandas as pd
 
-from ml_quest.compose_names import TASK_COLUMN
+from ml_quest.compose_names import STATE, TASK_COLUMN
 from ml_quest.problem import (
     active_value, demonstrations_of, follows_demonstrations, left_actions
 )
@@ -27,6 +28,10 @@ STILL_ACTIONS = """
 
 # 状態の列をまとめた材料の名前 (ML-EDA の下書きと同じ)
 STATE_MATERIAL = "robot_state"
+
+# 今の状態と行動が同じ量とみなす, 差の 2 乗の平均の上限 (いつも平均の行動を答えたと
+# きを 1 とする). 行動が動かす量の記録では, 状態とのつながりが弱く, 1 の近くになる
+SAME_AMOUNT = 0.5
 
 
 def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
@@ -48,7 +53,8 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
         一番短い min と一番長い max など), recipe (レシピの下書き),
         rating (報酬の列を reward, 成功した行にだけ 1 が付く列を success とす
         る辞書. どちらも無ければ空), sizes (状態と, 初めの歩の行動と, 報酬の列
-        の, 値の中心と幅. 値が 1 つも無い状態か行動の列のある記録では空), tasks
+        の, 値の中心と幅. 値が 1 つも無い状態か行動の列のある記録では空), still
+        (今の状態のまま動かないことを表す状態の列. still_columns を参照), tasks
         (作業の文の種類の数. 作業の文が無ければ 0). 実演の記録でなければ None
     """
     found = (data.source or {}).get("demonstrations")
@@ -69,11 +75,57 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
 
     # 値が 1 つも無い状態か行動の列は式で使えないので, 例を記録に合わせない
     record["sizes"] = {} if None in sizes.values() else sizes
+    record["still"] = still_columns(data.frame, record, names)
     record["tasks"] = int(data.frame[TASK_COLUMN].nunique()) if (
         TASK_COLUMN in data.frame
     ) else 0
 
     return record
+
+
+def still_columns(
+    frame: pd.DataFrame, record: dict, targets: Sequence[str]
+) -> list[str]:
+    """
+    今の状態のまま動かないことを表す, 行動と同じ名前の状態の列を返す関数
+
+    行動が次に向かう場所の記録では, 今の状態と同じ行動が, 動かないことになる. 行動
+    が動かす量の記録では, 状態と比べても意味が無い. どちらの記録でも, 状態と行動に
+    同じ名前が付いていることがある (motor_0 など) ので, 値の近さも見る. 手先は動か
+    す量で, 指の開きだけは向かう場所の記録や, ほとんど動かない関節だけが少しずれた
+    まま止まる記録があるので, 列ごとに見て, 半分より多くの列が近いかで決める
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        実演の記録の表
+    record: dict
+        記録の cameras, state, action, sizes
+    targets: Sequence[str]
+        初めの歩の行動の列
+
+    Returns
+    ----------
+    columns: list[str]
+        行動の並びの順の, 状態の列 (同じ名前の列が, 状態の中に同じ順で続いてい
+        ないか, 値が近いと言えなければ空)
+    """
+    columns = [f"{STATE}_{name}" for name in record["action"]["names"]]
+    if not record["sizes"] or columns[0] not in record["state"]:
+        return []
+    start = record["state"].index(columns[0])
+    if record["state"][start:start + len(columns)] != columns:
+        return []
+
+    # 列ごとの, 行動の幅で割った差の 2 乗の平均
+    gaps = [
+        (finite_values(frame[target] - frame[column])
+         / record["sizes"][target][1]).pow(2).mean()
+        for column, target in zip(columns, targets)
+    ]
+    still = columns if statistics.median(gaps) < SAME_AMOUNT else []
+
+    return still
 
 
 def finite_values(values: pd.Series) -> pd.Series:

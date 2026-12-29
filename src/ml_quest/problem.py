@@ -1451,7 +1451,10 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
     pictures = Pictures(
         images, names.get(STATE), names[ACTION], record["action"]["steps"],
         sizes, run, numbered_task(problem).get("task"),
-        chosen_count(problem, FRAMES) or 1
+        chosen_count(problem, FRAMES) or 1,
+        record["state"].index(record["still"][0]) if (
+            record.get("still")
+        ) else None
     )
 
     return pictures
