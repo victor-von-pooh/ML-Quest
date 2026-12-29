@@ -11,7 +11,8 @@
 # 則を繰り返して, 格子の絵を育てる見本, MOVE_ は, 動かした記録の表 (回, 位置, 速
 # さ, 力 の列) から, 動きのモデルと動かし方を学ぶ見本, PATH_ は, 障害物を避けて進
 # む道を求める見本, VIEW_ は, カメラの位置の付いた写真から, 撮っていない向きの写
-# 真を描く見本. 同じように, それぞれだけで 1 つの課題として読める
+# 真を描く見本, WAVE_ は, 向きから受ける電波を式で作り, 電波から向きを当てるモデ
+# ルを学ぶ見本. 同じように, それぞれだけで 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -285,6 +286,39 @@ VIEW_USE_SAMPLES = [
               " 3, 32, 32)",
      "means": "カメラの位置から描いた写真。元の写真の横に並びます。"}
 ]
+WAVE_NAME_SAMPLES = [
+    {"write": "向き: -60..60",
+     "means": "当てたい値。電波の来る向き (度) を、この範囲から毎回選びます。"},
+    {"write": "受信機: [[0, 1, 2, 3, 4, 5, 6, 7]]",
+     "means": "横に 8 台並べた受信機の番号。隣との間は、電波の波の長さの半分"
+              "です。"},
+    {"write": "雑音 = noise(向き * 受信機) + 1j * noise(向き * 受信機)",
+     "means": "測ったときに混ざる雑音。noise(x) は、x と同じ形の乱数を毎回引き"
+              "直します。1j は虚数です。"},
+    {"write": "電波 = exp(1j * pi * sin(向き * pi / 180) * 受信機) + 0.1 * 雑音",
+     "means": "その向きから来たときに、8 台が受ける電波。答えの付いたデータが無"
+              "くても、式で作った電波で学習できます。"},
+    {"write": "特徴 = cat(real(電波), imag(電波), dim=1)",
+     "means": "モデルに渡す値。実部と虚部を横に並べて、1 件を 16 個の数にしま"
+              "す。"},
+    {"write": "向き当て: モデル 特徴 -> 1",
+     "means": "電波から向きを当てるモデル。"}
+]
+WAVE_TERM_SAMPLES = [
+    {"write": "向きのずれ: mean((向き当て(特徴) - 向き / 60)^2)",
+     "means": "電波を作るのに使った向きと、モデルの答えの差。向きを 60 で割っ"
+              "て、-1 から 1 の数にそろえます。"}
+]
+WAVE_MEASURE_SAMPLES = [
+    {"write": "平均のずれ (小さいほど良い): mean(abs(60 * 向き当て(特徴) - 向"
+              "き))",
+     "means": "向きのずれの平均 (度)。"}
+]
+WAVE_USE_SAMPLES = [
+    {"write": "推定した向き (電波 を渡す): 60 * 向き当て(特徴)",
+     "means": "本当に受けた電波を渡すと、向きが出ます。「(電波 を渡す)」を書か"
+              "なければ、向きを渡して電波を作る所から計算します。"}
+]
 FIELD_NAME_SAMPLES = [
     {"write": "場所 = arange(128) / 64 - 1",
      "means": "-1 から 1 までを 128 マスに分けた、マスごとの場所。先の様子を計"
@@ -344,7 +378,8 @@ NAME_SAMPLES = [
     *GROW_NAME_SAMPLES,
     *MOVE_NAME_SAMPLES,
     *PATH_NAME_SAMPLES,
-    *VIEW_NAME_SAMPLES
+    *VIEW_NAME_SAMPLES,
+    *WAVE_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -375,7 +410,8 @@ TERM_SAMPLES = [
     *GROW_TERM_SAMPLES,
     *MOVE_TERM_SAMPLES,
     *PATH_TERM_SAMPLES,
-    *VIEW_TERM_SAMPLES
+    *VIEW_TERM_SAMPLES,
+    *WAVE_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -387,7 +423,8 @@ MEASURE_SAMPLES = [
      "means": "値だけを見るもの。どちらが良いかを書かなければ、良し悪しは比べ"
               "ません。"},
     *PATH_MEASURE_SAMPLES,
-    *VIEW_MEASURE_SAMPLES
+    *VIEW_MEASURE_SAMPLES,
+    *WAVE_MEASURE_SAMPLES
 ]
 USE_SAMPLES = [
     {"write": "温度: u(x, t)",
@@ -406,5 +443,6 @@ USE_SAMPLES = [
     *GROW_USE_SAMPLES,
     *MOVE_USE_SAMPLES,
     *PATH_USE_SAMPLES,
-    *VIEW_USE_SAMPLES
+    *VIEW_USE_SAMPLES,
+    *WAVE_USE_SAMPLES
 ]

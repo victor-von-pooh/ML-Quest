@@ -188,12 +188,13 @@ def marked_line(reading: Reading, name: str, item: dict) -> str:
     Returns
     ----------
     line: str
-        書き足した行. 並べる値があれば, その括弧の中に足す
+        書き足した行. 並べる値か渡す名前があれば, その括弧の中に足す
     """
     title, *rest = split_outside(reading.lines[("uses", name)][1], ":：", 1)
     if not rest:
         return f"通った道 (道): {title}"
     head, note = split_note(title)
-    title = f"{head} (道, {note})" if "beside" in item else f"{title} (道)"
+    inside = "beside" in item or "takes" in item
+    title = f"{head} (道, {note})" if inside else f"{title} (道)"
 
     return f"{title}: {rest[0]}"
