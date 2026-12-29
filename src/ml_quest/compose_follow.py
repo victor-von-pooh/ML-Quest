@@ -3,7 +3,7 @@
 # モデルの行に違う形を書いていたら, 書き出す前に伝える
 import ast
 from string import digits
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 from ml_quest.compose_lines import (
     OPTION, PORT_KINDS, Fault, Reading, plain_line, split_outside
@@ -11,7 +11,7 @@ from ml_quest.compose_lines import (
 from ml_quest.compose_names import size_text
 from ml_quest.compose_near import near_text
 from ml_quest.compose_shapes import (
-    Shapes, followed, joined_message, passed_trees, wrong_size
+    Shapes, called_from, followed, joined_message, passed_trees, wrong_size
 )
 
 # 書かなかったときの, モデルの幅と深さ. 持ち主は ML-ModelControl の
@@ -336,15 +336,16 @@ def follow_misfits(shapes: Shapes) -> list[Fault]:
             ))
             continue
         passed = [
-            (port["shape"], tree)
+            (port["shape"], tree, port.get("kind"),
+             called_from(shapes, name, tree))
             for port, trees in zip(target.get("inputs", {}).values(),
                                    passed_trees(reading, name))
             for tree in trees if port.get("shape")
         ]
         message = next(filter(None, (
-            joined_message(shapes, name, wanted, tree)
-            or passed_message(shapes, name, wanted, tree)
-            for wanted, tree in passed
+            joined_message(there, name, wanted, tree)
+            or passed_message(there, name, wanted, tree, kind)
+            for wanted, tree, kind, there in passed
         )), "")
         if message:
             found.append(Fault("names", number, shown, message))
@@ -353,7 +354,8 @@ def follow_misfits(shapes: Shapes) -> list[Fault]:
 
 
 def passed_message(
-    shapes: Shapes, name: str, wanted: list, tree: ast.expr
+    shapes: Shapes, name: str, wanted: list, tree: ast.expr,
+    kind: Optional[str] = None
 ) -> str:
     """
     追うモデルに渡している値の大きさが, 相手の受け取る大きさと違うことを伝える
@@ -369,13 +371,15 @@ def passed_message(
         相手が受け取る 1 件の形
     tree: ast.expr
         渡している値の構文木
+    kind: Optional[str] = None
+        相手が受け取るものの種類 (書いていなければ None)
 
     Returns
     ----------
     message: str
         直す所の文 (合っているか, 分からなければ空)
     """
-    shape = wrong_size(shapes, wanted, tree)
+    shape = wrong_size(shapes, wanted, tree, kind)
     leader = shapes.reading.networks[name]["copies"]
     message = (
         f"モデル {name} が受け取る大きさは、{leader} と同じ {size_text(wanted)}"
