@@ -65,6 +65,8 @@ class Ranged(NamedTuple):
     ----------
     formula: str
         点を並べる式
+    written: str
+        書き換える前の式 (使う人が書いたもの)
     axes: list[Axis]
         図の軸 (範囲の真ん中に置く座標も)
     width: int
@@ -76,6 +78,7 @@ class Ranged(NamedTuple):
     """
 
     formula: str
+    written: str
     axes: list[Axis]
     width: int
     spots: list[str]
@@ -114,7 +117,7 @@ def spread_use(
     Parameters
     ----------
     checker: Checker
-        名前の表を持つもの. 書き換えられれば, 読んだ行の ranged に図の軸を残す
+        名前の表を持つもの
     name: str
         使う値の名前
     item: dict
@@ -146,7 +149,6 @@ def spread_use(
             "なります。"
         ), f"{name}: {item['formula']}"
     item["formula"] = ranged.formula
-    checker.reading.ranged[name] = ranged
 
     return "", ""
 
@@ -160,7 +162,7 @@ def ranged_use(
     Parameters
     ----------
     checker: Checker
-        名前の表を持つもの
+        名前の表を持つもの. 書き換えられれば, 読んだ行の ranged に図の軸を残す
     text: str
         使う値の式
     places: list[str]
@@ -194,13 +196,46 @@ def ranged_use(
     except Unspread:
         return None
     sizes = shapes.tree(tree) or [None]
-    ranged = Ranged(written(made), axes, sizes[-1] if len(sizes) > 1 else 1,
+    ranged = Ranged(written(made), plain_text(reading, text.strip()), axes,
+                    sizes[-1] if len(sizes) > 1 else 1,
                     *spot_line(shapes, tree, places))
+    reading.ranged[ranged.formula] = ranged
 
     return ranged
 
 
-def ranged_note(reading: Reading, name: str) -> str:
+def ranged_config(reading: Reading, text: str) -> dict:
+    """
+    範囲全体の図にした式の, 書き換える前の式と図の軸を, ML-Found の config の形にす
+    る関数
+
+    ML-Found は, 見本の説明, 推論の結果の文, 図の横軸に使う
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    text: str
+        使う値か, 並べる値の式
+
+    Returns
+    ----------
+    config: dict
+        written (書き換える前の式) と axes (動かす座標ごとの名前, 範囲, 点の数).
+        書き換えていない式なら空
+    """
+    ranged = reading.ranged.get(text)
+    config = {} if ranged is None else {
+        "written": ranged.written,
+        "axes": [{"name": axis.title, "low": axis.low, "high": axis.high,
+                  "count": axis.count} for axis in ranged.axes
+                 if axis.count > 1]
+    }
+
+    return config
+
+
+def ranged_note(reading: Reading, text: str) -> str:
     """
     範囲全体の図にした使う値の, 形と軸を伝える文を返す関数
 
@@ -208,15 +243,15 @@ def ranged_note(reading: Reading, name: str) -> str:
     ----------
     reading: Reading
         読んだ行
-    name: str
-        使う値の名前 (範囲全体の図にしたもの)
+    text: str
+        使う値の式 (範囲全体の図にしたもの)
 
     Returns
     ----------
     note: str
         値の数と, 軸の座標と範囲と, 決めた場所の値だけが要るときの書き方
     """
-    ranged = reading.ranged[name]
+    ranged = reading.ranged[text]
     counts, moving = ranged.counts, [
         f"{axis.title} が {axis.low:g} から {axis.high:g} まで"
         for axis in ranged.axes if axis.count > 1
@@ -229,17 +264,17 @@ def ranged_note(reading: Reading, name: str) -> str:
         + " "
     )
     parts = "、".join(f"{way} {part}" for way, part in zip(ways, moving))
-    others = {name: plain(reading, item["formula"])
-              for name, item in reading.uses.items()}
+    others = [plain(reading, item["formula"])
+              for item in reading.uses.values()]
     note = f"新しい件を渡すと、1 件につき {size}の値になります。{parts}動きます。"
-    if isinstance(parsed(others[name]), ast.Compare):
+    if isinstance(parsed(plain(reading, text)), ast.Compare):
         note += "条件を満たす所が 1、ほかが 0 です。"
     note += "".join(
         f"{axis.title} は、範囲の真ん中の {(axis.low + axis.high) / 2:g} に決め"
         "ます。" for axis in ranged.axes if axis.count == 1
     )
-    if ranged.line and plain(reading, ranged.line.split(": ", 1)[1]) not in (
-        others.values()
+    if ranged.line and (
+        plain(reading, ranged.line.split(": ", 1)[1]) not in others
     ):
         note += (
             "決めた場所の値だけが要るときは、「"
