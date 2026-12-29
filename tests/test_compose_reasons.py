@@ -204,6 +204,31 @@ def test_found_values_alone_are_told_with_the_way_to_add() -> None:
     ]
 
 
+@pytest.mark.parametrize(("text", "usable"), [
+    # 最後の回の値, 件を先頭に並べた全ての回の値, 全ての回の中で一番大きい値
+    ("残り[-1]", True), ("einsum('abc->bac', 残り)", True),
+    ("max(残り[:, :, 1], dim=0)", True),
+    # 件が先頭に無い値は, 直し方を学習の終わりに伝えるので, ここでは伝えない
+    ("残り", True),
+    # 全ての件をまとめた値
+    ("mean(残り, dim=1)", False), ("mean(残り[-1])", False)
+])
+def test_looped_values_of_rows_are_usable(text: str, usable: bool) -> None:
+    """
+    1 件ごとに繰り返して計算する値は, 新しい件で計算し直せるので, 何も伝えない.
+    全ての件をまとめた値は, 学習で 1 つに決まると伝える
+    """
+    names = ("減り方: 求める 0..1\n"
+             "残り: 9 回, 始め cat(日数, 負荷, dim=1), 次 残り * (1 - 減り方)")
+    reading = read_compose(names, "a: mean((残り[-1, :, 0] - 1)^2)", None,
+                           MACHINES, uses=f"見る値: {text}")
+    assert reading.faults == []
+    lines = unbundled_reasons(reading, MACHINES)
+    assert lines == [] if usable else lines[0].startswith(
+        "「見る値」は、学習で 1 つに決まるので、"
+    )
+
+
 @pytest.mark.parametrize(("name", "uses"), [
     # データを使わない課題の, 1 つに決まる値
     ("heat", "真ん中の温度: u(0.5, 0.5)"), ("layout", "配置: p"),
