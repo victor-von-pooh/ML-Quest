@@ -18,6 +18,7 @@ from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_pooled import is_call, opened_row, pooled_message
+from ml_quest.compose_ranged import ranged_note, ranged_use, spread_use
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
@@ -143,6 +144,10 @@ def check_uses(
         if silent:
             reading.faults.append(Fault("uses", number, shown, silent))
             continue
+        if name in reading.ranged:
+            message = ranged_note(reading, name)
+            reading.notes.append(Fault("uses", number, shown, message))
+            continue
         message = side_message(reading, item, measured) if formed else (
             slice_note(reading, data, item) or array_note(
                 reading, data, name, item, kind
@@ -249,7 +254,12 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             taken_title(name, {**item, "beside": plain},
                         item.get("takes", []))
         )
-    if name in checker.names and formula.strip() != name:
+    # 式と同じ名前は, 名前だけの式なら同じ値を指すので使える. 範囲全体の図にする式
+    # は, 点を並べる式に書き換えるので, 同じ値にならない
+    kind, places = use_kind(checker, formula)
+    if name in checker.names and (formula.strip() != name or (
+        kind == DATA and places
+    )):
         return Fault(
             "uses", number, shown,
             f"「{name}」は、式で使っている名前と同じです。図や表で見分けられる"
@@ -262,21 +272,18 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             message, example = taken_message(reading, checker.data, name, item)
         if message:
             return Fault("uses", number, shown, message, example)
-    kind, places = use_kind(checker, formula)
-
-    if kind == DATA and places:
-        message = (
-            f"データと、範囲から取る座標 ({'、'.join(places)}) の両方は使えませ"
-            "ん。どちらか一方だけの式にしてください。"
-        )
-    elif kind != FIXED:
-        message = gathered_message(checker, formula, kind)
+    message = "" if kind == FIXED else gathered_message(checker, formula, kind)
     if kind == DATA and not message and not reading.graph:
         message, example = compared_message(checker, name)
         if not message:
             message, example = pooled_message(checker, name)
         if message:
             return Fault("uses", number, shown, message, example)
+    if kind == DATA and places and not message:
+        message, example = spread_use(checker, name, item, places)
+        if message:
+            return Fault("uses", number, shown, message, example)
+        formula = item["formula"]
     form = None if message else written_form(reading, checker.data, item)
     if form_of(item) and form and is_array(reading, checker.data, item):
         message = array_message(reading, checker.data, name, item, kind)
@@ -293,7 +300,7 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     elif not message:
         message = line_message(reading, checker.data, item)
     others = [(text, *use_kind(checker, text))
-              for text in item.get("beside", [])]
+              for text in spread_beside(checker, item)]
 
     # 1 件ごとに求める値のある課題では, 求めた値とデータの行がそろえば並べられる
     joined = each_names(reading) and {DATA, FIXED} <= {
@@ -367,6 +374,35 @@ def dropped_message(
     )
 
     return message, taken_title(name, item, [])
+
+
+def spread_beside(checker: Checker, item: dict) -> list[str]:
+    """
+    使う値の横に並べる値も, データと座標の両方を使うなら範囲全体の図にする関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    item: dict
+        使う値の設定 (beside の式を, 書き換えたものに替える)
+
+    Returns
+    ----------
+    texts: list[str]
+        並べる値の式 (無ければ空)
+    """
+    texts = []
+    for text in item.get("beside", []):
+        kind, places = use_kind(checker, text)
+        ranged = ranged_use(checker, text, places) if (
+            kind == DATA and places
+        ) else None
+        texts.append(text if ranged is None else ranged.formula)
+    if texts:
+        item["beside"] = texts
+
+    return texts
 
 
 def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:
