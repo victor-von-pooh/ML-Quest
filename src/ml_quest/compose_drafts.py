@@ -4,11 +4,12 @@
 from typing import Mapping, Optional
 
 from ml_quest.compose_language_drafts import draft_of, drafted_kind
-from ml_quest.compose_motion_drafts import MOTION_DRAFTS
+from ml_quest.compose_motion_drafts import Columns, motion_drafts
 
 
 def example_of(
-    kind: Optional[str], talks: Optional[Mapping[str, bool]] = None
+    kind: Optional[str], talks: Optional[Mapping[str, bool]] = None,
+    columns: Optional[Columns] = None
 ) -> dict[str, str]:
     """
     例の名前から, 欄に入れる中身を返す関数
@@ -20,6 +21,8 @@ def example_of(
     talks: Optional[Mapping[str, bool]] = None
         データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
         いるか (言語モデルの調整の例だけが使う)
+    columns: Optional[Columns] = None
+        ロボットの実演の記録の列 (動き方を決める課題の例だけが使う)
 
     Returns
     ----------
@@ -28,16 +31,16 @@ def example_of(
     """
     if kind is None:
         return {}
-    example = dict(MOTION_DRAFTS[kind]) if (
-        kind in MOTION_DRAFTS
-    ) else draft_of(kind, talks)
+    drafts = motion_drafts(columns)
+    example = dict(drafts[kind]) if kind in drafts else draft_of(kind, talks)
 
     return example
 
 
 def placed_kind(
     fields: Mapping[str, Optional[str]],
-    talks: Optional[Mapping[str, bool]] = None
+    talks: Optional[Mapping[str, bool]] = None,
+    columns: Optional[Columns] = None
 ) -> Optional[str]:
     """
     欄の今の中身が, 手を入れていない例かを返す関数
@@ -49,6 +52,8 @@ def placed_kind(
     talks: Optional[Mapping[str, bool]] = None
         データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
         いるか
+    columns: Optional[Columns] = None
+        ロボットの実演の記録の列
 
     Returns
     ----------
@@ -56,7 +61,7 @@ def placed_kind(
         例の名前 (例にある欄が 1 つでも違えば None)
     """
     written = {name: str(text or "").strip() for name, text in fields.items()}
-    kind = next((kind for kind, draft in MOTION_DRAFTS.items()
+    kind = next((kind for kind, draft in motion_drafts(columns).items()
                  if written == draft), None)
     if kind is None:
         # 言語モデルの調整の例には, 調べたい値の欄が無い
