@@ -542,6 +542,10 @@ class Reading:
     measures: dict[str, dict] = field(default_factory=dict)
     uses: dict[str, dict] = field(default_factory=dict)
 
+    # 範囲全体の図にした使う値の名前から, 図の軸など (compose_ranged). uses の式は,
+    # 書き換えた後のもの
+    ranged: dict[str, Any] = field(default_factory=dict)
+
     # 前後の行の値に付けた名前から, 元の列と行のずれと回の分け方 (compose_rows).
     # 書き出した後は入れたデータと同じ扱いなので, defined には入れない
     rows: dict[str, dict] = field(default_factory=dict)

@@ -412,7 +412,7 @@ def test_drawn_rows_are_kept(line: str) -> None:
 
 def test_count_is_only_for_uses() -> None:
     """
-    件数という名前は, 学習の式では使えない. データと座標の両方は使えない
+    件数という名前は, 学習の式では使えない. データと, 座標の乱数の両方は使えない
     """
     names, _, data = TASKS["make"]
     reading = read_compose(names, "誤差: mse(G(normal(件数, 4)), 波)",
@@ -421,7 +421,7 @@ def test_count_is_only_for_uses() -> None:
 
     reading = read_compose("x: 0..1\nu: モデル 2 -> 1",
                            "誤差: mse(u(cat(x, x, dim=1)), 0 * x)",
-                           data={"y": [1]}, uses="両方: y * x")
+                           data={"y": [1]}, uses="両方: y * noise(x)")
     assert "データと、範囲から取る座標 (x) の両方は使えません" in (
         reading.faults[0].sentence
     )

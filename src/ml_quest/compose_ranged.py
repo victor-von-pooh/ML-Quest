@@ -1,0 +1,807 @@
+# 役割「式で組み立てる」の, 学習の後に使う値で, データと範囲の座標の両方を使う式. 始
+# めの温度の並びから, 棒全体の温度を求めるなど. ML-Found が計算するのは件ごとの値か点
+# ごとの値だけなので, 範囲を等間隔に分けた点を 1 件ごとに並べる式に書き換えて, 1 件の
+# 値を範囲全体の図にする. データだけから決まる値 (画像の特徴など) は, 点の数だけ計算
+# し直さないように, 1 件に 1 回計算してから並べる
+import ast
+import copy
+import math
+from typing import TYPE_CHECKING, Mapping, NamedTuple, Optional
+
+from ml_quest.compose_check import used_names
+from ml_quest.compose_counts import COUNT
+from ml_quest.compose_intent import written
+from ml_quest.compose_lines import Reading, form_of
+from ml_quest.compose_names import size_text
+from ml_quest.compose_pooled import mixes
+from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
+from ml_quest.compose_takes import cut_book
+from ml_quest.formula_syntax import DRAWS, formula_names, parse_formula
+
+if TYPE_CHECKING:
+    from ml_quest.compose_check import Checker
+
+# 動かす座標の数から, 座標 1 つの点の数
+POINTS = {1: 200, 2: 128, 3: 32}
+
+# 点ごとに計算できない関数. 微分は, 並べた点の座標をたどれない
+UNSPREAD = ("d", "at", *DRAWS)
+
+
+class Axis(NamedTuple):
+    """
+    図の軸にする座標
+
+    Attributes
+    ----------
+    name: str
+        座標の名前
+    column: int
+        列の番号
+    title: str
+        画面に出す名前 (列が 2 つ以上の座標なら, 列の番号も付ける)
+    low: float
+        範囲の下限
+    high: float
+        範囲の上限
+    count: int
+        点の数 (範囲の真ん中に置く座標なら 1)
+    """
+
+    name: str
+    column: int
+    title: str
+    low: float
+    high: float
+    count: int
+
+
+class Ranged(NamedTuple):
+    """
+    範囲全体の図にした使う値
+
+    Attributes
+    ----------
+    formula: str
+        点を並べる式
+    axes: list[Axis]
+        図の軸 (範囲の真ん中に置く座標も)
+    width: int
+        1 つの点での値の数
+    spots: list[str]
+        決めた場所の値だけを計算する行で, 座標の代わりに使う値の名前
+    line: str
+        その行 (書き方が決まらなければ空)
+    """
+
+    formula: str
+    axes: list[Axis]
+    width: int
+    spots: list[str]
+    line: str
+
+    @property
+    def counts(self) -> list[int]:
+        """
+        図の軸ごとの点の数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        counts: list[int]
+            点の数 (範囲の真ん中に置く座標は除く)
+        """
+        counts = [axis.count for axis in self.axes if axis.count > 1]
+
+        return counts
+
+
+class Unspread(Exception):
+    # 点を並べる式に書き換えられないこと
+    pass
+
+
+def spread_use(
+    checker: "Checker", name: str, item: dict, places: list[str]
+) -> tuple[str, str]:
+    """
+    データと範囲の座標の両方を使う使う値を, 範囲全体の図にする関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの. 書き換えられれば, 読んだ行の ranged に図の軸を残す
+    name: str
+        使う値の名前
+    item: dict
+        使う値の設定 (formula を, 書き換えた式に替える)
+    places: list[str]
+        式が使う座標の名前
+
+    Returns
+    ----------
+    message: str
+        書き換えられないときの, 直す所の文 (書き換えたなら空)
+    example: str
+        直した行 (決まらなければ空)
+    """
+    ranged = None if {"takes", "rate", "path"} & {*item} else ranged_use(
+        checker, item["formula"], places
+    )
+    form = form_of(item)
+    if ranged is None:
+        return (
+            f"データと、範囲から取る座標 ({'、'.join(places)}) の両方は使えませ"
+            "ん。どちらか一方だけの式にしてください。"
+        ), ""
+    if form is not None:
+        size = size_text(ranged.counts)
+        return (
+            f"1 件ごとの{form.mark}は、まだ受け取れません。名前の後の「({form.mark}"
+            f")」を消すと、1 件につき {size} の、条件を満たす所が 1、ほかが 0 の値に"
+            "なります。"
+        ), f"{name}: {item['formula']}"
+    item["formula"] = ranged.formula
+    checker.reading.ranged[name] = ranged
+
+    return "", ""
+
+
+def ranged_use(
+    checker: "Checker", text: str, places: list[str]
+) -> Optional[Ranged]:
+    """
+    データと範囲の座標の両方を使う式を, 点を並べる式に書き換える関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        使う値の式
+    places: list[str]
+        式が使う座標の名前
+
+    Returns
+    ----------
+    ranged: Optional[Ranged]
+        書き換えた使う値 (書き換えられなければ None). 座標で微分する式, 乱数を引く
+        式, 件や点をまとめる式, 繰り返しの中で座標を使う式, グラフのデータ, 1 件の
+        値が 1 つの並びでないデータを組にする式は書き換えない
+    """
+    reading = checker.reading
+    shapes = Shapes(reading, checker.data, OUTSIDE)
+    tree = parse_formula(text, reading.models, mixed=True)
+    used = used_names(tree, shapes.book)
+    axes = axes_of(reading, places)
+    row = row_text(checker, used)
+    if reading.graph or not row or COUNT in used:
+        return None
+    opener, unfolder = Opener(shapes, axes, row), Unfolder(shapes, places)
+    try:
+        tree = unfolder.visit(copy.deepcopy(tree))
+        # 条件を満たす所の図は, 比べる前の値を並べてから比べる
+        if isinstance(tree, ast.Compare):
+            sides = [opener.gridded(side)
+                     for side in (tree.left, *tree.comparators)]
+            made = ast.Compare(sides[0], tree.ops, sides[1:])
+        else:
+            made = opener.gridded(tree)
+    except Unspread:
+        return None
+    sizes = shapes.tree(tree) or [None]
+    ranged = Ranged(written(made), axes, sizes[-1] if len(sizes) > 1 else 1,
+                    *spot_line(shapes, tree, places))
+
+    return ranged
+
+
+def ranged_note(reading: Reading, name: str) -> str:
+    """
+    範囲全体の図にした使う値の, 形と軸を伝える文を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        使う値の名前 (範囲全体の図にしたもの)
+
+    Returns
+    ----------
+    note: str
+        値の数と, 軸の座標と範囲と, 決めた場所の値だけが要るときの書き方
+    """
+    ranged = reading.ranged[name]
+    counts, moving = ranged.counts, [
+        f"{axis.title} が {axis.low:g} から {axis.high:g} まで"
+        for axis in ranged.axes if axis.count > 1
+    ]
+    ways = {1: ["始めから終わりへ"], 2: ["上から下へ", "左から右へ"]}.get(
+        len(counts), [f"{index + 1} つ目の軸で" for index in range(len(counts))]
+    )
+    size = f"{counts[0]} 個" if len(counts) == 1 and ranged.width == 1 else (
+        size_text([*([ranged.width] if ranged.width > 1 else []), *counts])
+        + " "
+    )
+    parts = "、".join(f"{way} {part}" for way, part in zip(ways, moving))
+    others = {name: plain(reading, item["formula"])
+              for name, item in reading.uses.items()}
+    note = f"新しい件を渡すと、1 件につき {size}の値になります。{parts}動きます。"
+    if isinstance(parsed(others[name]), ast.Compare):
+        note += "条件を満たす所が 1、ほかが 0 です。"
+    note += "".join(
+        f"{axis.title} は、範囲の真ん中の {(axis.low + axis.high) / 2:g} に決め"
+        "ます。" for axis in ranged.axes if axis.count == 1
+    )
+    if ranged.line and plain(reading, ranged.line.split(": ", 1)[1]) not in (
+        others.values()
+    ):
+        note += (
+            f"決めた場所の値だけが要るときは、「{ranged.line}」の行も書いてくださ"
+            f"い。表の {'、'.join(ranged.spots)} の列で渡した所の値が、1 行に 1 つ"
+            "ずつ出ます。"
+        )
+
+    return note
+
+
+def plain(reading: Reading, text: str) -> str:
+    """
+    同じ式かを比べられるように, 空白などの書き方をそろえる関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    text: str
+        式
+
+    Returns
+    ----------
+    plain: str
+        書き方をそろえた式
+    """
+    plain = written(parse_formula(text, reading.models, mixed=True))
+
+    return plain
+
+
+def axes_of(reading: Reading, places: list[str]) -> list[Axis]:
+    """
+    座標を, 図の軸にするものと, 範囲の真ん中に置くものに分けて並べる関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    places: list[str]
+        式が使う座標の名前
+
+    Returns
+    ----------
+    axes: list[Axis]
+        書いた順の座標 (始めの 3 つまでが図の軸になる)
+    """
+    axes: list[Axis] = []
+    for name in places:
+        place = reading.places[name]
+        low, high, size = (
+            [place["low"], place["high"], place["size"]]
+            if isinstance(place, dict) else [*place, 1]
+        )
+        axes += [
+            Axis(name, column, name if size == 1 else f"{name} {column + 1}",
+                 low, high, 1) for column in range(size)
+        ]
+    moving = min(len(axes), max(POINTS))
+    axes = [axis._replace(count=POINTS[moving]) if index < moving else axis
+            for index, axis in enumerate(axes)]
+
+    return axes
+
+
+def row_text(checker: "Checker", used: set[str]) -> str:
+    """
+    件の数だけ値の並ぶ式を, 計算に使うデータから作る関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表と, データの形を持つもの
+    used: set[str]
+        使う値の計算に要る名前
+
+    Returns
+    ----------
+    row: str
+        例: 場所[:, 0] (使うデータの形がどれも分からなければ空)
+    """
+    shapes = {name: shape for name, shape in checker.data.items()
+              if name in used and shape is not None}
+    if not shapes:
+        return ""
+    name = min(shapes, key=lambda key: math.prod(
+        size or 1 for size in shapes[key]
+    ))
+    rest = "".join(", 0" for _ in shapes[name])
+    row = f"{name}[:{rest}]" if rest else name
+
+    # 座標は実数なので, 複素数のデータなら実部だけを使う
+    if checker.traits.get(name, {}).get("complex"):
+        row = f"real({row})"
+
+    return row
+
+
+class Opener:
+    # 式の中の座標を並べた点に, データだけから決まる値を点の数だけ並べた値に替える
+    # 部分. 先頭の軸は, 件の数 x 点の数になる
+    def __init__(self, shapes: Shapes, axes: list[Axis], row: str):
+        # 名前ごとの大きさと, 件の数だけ値の並ぶ式を保存
+        self.shapes = shapes
+        self.row = row
+
+        # 座標の名前から軸と, 1 件の点の数を保存
+        self.axes = axes
+        self.places = {axis.name for axis in axes}
+        self.total = math.prod(axis.count for axis in axes)
+
+    def gridded(self, tree: ast.expr) -> ast.expr:
+        """
+        式の値を, 1 件ごとに, 軸の順に並べた配列にする関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            式の構文木
+
+        Returns
+        ----------
+        made: ast.expr
+            (件, 値の数, 軸ごとの点の数…) の配列の式. 軸が 1 つで値も 1 つなら
+            (件, 点の数)
+
+        Raises
+        ----------
+        Unspread
+            点を並べる式に書き換えられない場合
+        """
+        sizes = self.shapes.tree(tree)
+        text = written(self.opened(tree))
+        counts = [axis.count for axis in self.axes if axis.count > 1]
+        if not self.moves(tree) and sizes in ([], [1]):
+            return tree
+        width = 1 if sizes is None or len(sizes) == 1 else sizes[-1]
+        if not isinstance(width, int):
+            raise Unspread
+        if width > 1:
+            text = f"transpose(reshape({text}, -1, {self.total}, {width}))"
+        lead = [] if width == 1 and len(counts) == 1 else [width]
+        shape = ", ".join(map(str, [-1, *lead, *counts]))
+        made = parsed(f"reshape({text}, {shape})")
+
+        return made
+
+    def moves(self, tree: ast.AST) -> bool:
+        """
+        座標を動かすと変わる式かを返す関数
+
+        Parameters
+        ----------
+        tree: ast.AST
+            式の構文木
+
+        Returns
+        ----------
+        moves: bool
+            座標を使うなら True
+        """
+        moves = bool(self.places & used_names(tree, self.shapes.book))
+
+        return moves
+
+    def opened(self, node: ast.expr) -> ast.expr:
+        """
+        式を, 件の数 x 点の数の行がある値の式に書き換える関数
+
+        Parameters
+        ----------
+        node: ast.expr
+            式の構文木 (変えない)
+
+        Returns
+        ----------
+        made: ast.expr
+            書き換えた式
+
+        Raises
+        ----------
+        Unspread
+            点ごとに値が決まらない計算の場合
+        """
+        sizes = self.shapes.tree(node)
+        if not self.moves(node) and not isinstance(node, ast.Compare):
+            return self.repeated(node, sizes)
+        if not sizes or not is_rows(sizes[0]) or len(sizes) > 2 or (
+            any(map(is_rows, sizes[1:])) or mixes(self.shapes, node)
+        ):
+            raise Unspread
+        if isinstance(node, ast.Name):
+            made = self.placed(node.id)
+        elif isinstance(node, ast.UnaryOp):
+            made = ast.UnaryOp(node.op, self.opened(node.operand))
+        elif isinstance(node, ast.BinOp):
+            made = ast.BinOp(self.opened(node.left), node.op,
+                             self.opened(node.right))
+        elif isinstance(node, ast.Compare):
+            made = ast.Compare(self.opened(node.left), node.ops,
+                               [*map(self.opened, node.comparators)])
+        elif isinstance(node, ast.Subscript):
+            # 場所から番号を作って表を引く計算は, 選ぶ値が件の軸を持たない
+            if formula_names(node.slice):
+                raise Unspread
+            made = ast.Subscript(self.opened(node.value), node.slice)
+        elif isinstance(node, ast.Call) and node.func.id not in UNSPREAD:
+            made = ast.Call(node.func, [
+                self.opened(item) for item in node.args
+            ], [ast.keyword(item.arg, copy.deepcopy(item.value))
+                for item in node.keywords])
+        else:
+            raise Unspread
+
+        return made
+
+    def repeated(self, node: ast.expr, sizes: Optional[list]) -> ast.expr:
+        """
+        座標を使わない値を, 1 件に 1 回計算してから点の数だけ並べる関数
+
+        Parameters
+        ----------
+        node: ast.expr
+            式の構文木
+        sizes: Optional[list]
+            値の大きさ (分からなければ None)
+
+        Returns
+        ----------
+        made: ast.expr
+            並べる式 (件ごとに変わらない値なら, 元の式)
+
+        Raises
+        ----------
+        Unspread
+            件ごとの値が, 数か 1 つの並びでない場合
+        """
+        if sizes is None:
+            raise Unspread
+        if not any(map(is_rows, sizes)):
+            return node
+        if not is_rows(sizes[0]) or len(sizes) > 2 or not all(
+            isinstance(size, int) for size in sizes[1:]
+        ):
+            raise Unspread
+        width = "".join(f", {size}" for size in sizes[1:])
+        ones = "".join(", 1" for _ in sizes[1:])
+        made = parsed(
+            f"reshape(reshape({written(node)}, -1, 1{width}) * "
+            f"ones(1, {self.total}{ones}), -1{width})"
+        )
+
+        return made
+
+    def placed(self, name: str) -> ast.expr:
+        """
+        座標の名前を, 並べた点の値の式に替える関数
+
+        Parameters
+        ----------
+        name: str
+            座標の名前
+
+        Returns
+        ----------
+        made: ast.expr
+            式
+        """
+        columns = [self.column(index) for index, axis in enumerate(self.axes)
+                   if axis.name == name]
+        text = columns[0] if len(columns) == 1 else (
+            f"cat({', '.join(columns)}, dim=1)"
+        )
+
+        return parsed(text)
+
+    def column(self, index: int) -> str:
+        """
+        軸 1 つの座標を, 全ての件の全ての点に並べた 1 列の式を返す関数
+
+        Parameters
+        ----------
+        index: int
+            軸の番号
+
+        Returns
+        ----------
+        text: str
+            式. 件の数は, 計算に使うデータの行の数に合わせる
+        """
+        axis = self.axes[index]
+        before, after = (
+            math.prod(item.count for item in part)
+            for part in (self.axes[:index], self.axes[index + 1:])
+        )
+        line = f"{(axis.low + axis.high) / 2}" if axis.count == 1 else (
+            f"reshape(linspace({axis.low}, {axis.high}, {axis.count}), 1, 1, "
+            f"{axis.count}, 1)"
+        )
+        ones = f" * ones(1, {before}, 1, {after})"
+        ones = ones if before * after > 1 else ""
+        text = (f"reshape(reshape({self.row} * 0, -1, 1, 1, 1) + {line}"
+                f"{ones}, -1, 1)")
+
+        return text
+
+
+def parsed(text: str) -> ast.expr:
+    """
+    書いた式を構文木にする関数
+
+    Parameters
+    ----------
+    text: str
+        画面の書き方の式
+
+    Returns
+    ----------
+    tree: ast.expr
+        構文木
+    """
+    tree = ast.parse(text.replace("^", "**"), mode="eval").body
+
+    return tree
+
+
+def spot_line(
+    shapes: Shapes, tree: ast.expr, places: list[str]
+) -> tuple[list[str], str]:
+    """
+    範囲の全体でなく, 決めた場所の値だけを計算する行を作る関数
+
+    学習の式で, 同じモデルに座標の代わりに渡している値に替える
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.expr
+        使う値の構文木 (座標を使う途中の量は, その式に替えたもの)
+    places: list[str]
+        式が使う座標の名前
+
+    Returns
+    ----------
+    spots: list[str]
+        座標の代わりに使う値の名前
+    line: str
+        例: 好きな場所の値: u(cat(始め, 場所, 時刻, dim=1)). 行ごとに引いた座標に
+        替えるなら, 測った値を渡す書き方も付ける. 替える値が見付からなければ空
+    """
+    reading, rows = shapes.reading, shapes.book.rows
+    trees = [parse_formula(item["formula"], reading.models, mixed=True)
+             for item in reading.terms.values()]
+    calls = [call for item in (*trees, *rows.values())
+             for call in calls_in(reading, item)]
+    bound: dict[str, str] = {}
+    for node in calls_in(reading, tree):
+        bound = next((found for call in calls if (
+            found := matched(node, call, rows, places)
+        )), {}) | bound
+    if {*bound} != {*places}:
+        return [], ""
+    tree = Renamed(bound).visit(copy.deepcopy(tree))
+
+    # 行ごとに引いた座標は, 引いた値の代わりに, 知りたい場所を渡す
+    drawn = [name for name in dict.fromkeys(bound.values()) if name in rows]
+    used = used_names(tree, cut_book(shapes.book, drawn))
+    given = [*drawn, *(name for name in shapes.data if name in used)]
+    taken = f" ({', '.join(given)} を渡す)" if drawn else ""
+    line = f"好きな場所の値{taken}: {written(tree)}"
+
+    return [*dict.fromkeys(bound.values())], line
+
+
+def calls_in(reading: Reading, tree: ast.AST) -> list[ast.Call]:
+    """
+    式の中で, モデルに値を渡している所を並べる関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.AST
+        式の構文木
+
+    Returns
+    ----------
+    calls: list[ast.Call]
+        呼び出し (名前だけで書いたモデルは, モデルの行に書いた値を渡す形にする)
+    """
+    called = {id(node.func) for node in ast.walk(tree)
+              if isinstance(node, ast.Call)}
+    calls = [
+        node if isinstance(node, ast.Call) else given_call(reading, node.id)
+        for node in ast.walk(tree) if id(node) not in called and (
+            isinstance(node, ast.Call) and node.func.id in reading.models
+            or isinstance(node, ast.Name) and node.id in reading.models
+        )
+    ]
+
+    return calls
+
+
+def given_call(reading: Reading, name: str) -> ast.Call:
+    """
+    名前だけで書いたモデルを, モデルの行に書いた値を渡す形にする関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    call: ast.Call
+        例: u(始め, x, t)
+    """
+    inputs = reading.models[name].get("inputs") or []
+    call = ast.Call(ast.Name(id=name), [ast.Name(id=item) for item in inputs],
+                    [])
+
+    return call
+
+
+class Unfolder(ast.NodeTransformer):
+    # 座標から計算する途中の量と, 名前だけで書いたモデルを, その式に替える部分
+    def __init__(self, shapes: Shapes, places: list[str]):
+        # 親クラスのコンストラクタを呼び出す
+        super(Unfolder, self).__init__()
+
+        # 名前ごとの大きさと, 座標の名前を保存
+        self.shapes = shapes
+        self.places = {*places}
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        """
+        関数の名前を残して, 渡す値だけを替える関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            関数かモデルの呼び出し
+
+        Returns
+        ----------
+        node: ast.Call
+            渡す値を替えたもの
+        """
+        node.args = [self.visit(item) for item in node.args]
+
+        return node
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        """
+        座標から計算する値の名前を, その式に替える関数
+
+        Parameters
+        ----------
+        node: ast.Name
+            名前
+
+        Returns
+        ----------
+        made: ast.expr
+            式 (座標そのものと, 座標を使わない値なら同じ名前)
+
+        Raises
+        ----------
+        Unspread
+            繰り返しで進める値と, 値を 2 つ以上出すモデルの場合
+        """
+        book = self.shapes.book
+        if node.id in self.places or not self.places & book.reach(node.id):
+            made: ast.expr = node
+        elif node.id in book.rows:
+            made = self.visit(copy.deepcopy(book.rows[node.id]))
+        elif node.id in book.models:
+            made = self.visit(given_call(self.shapes.reading, node.id))
+        else:
+            raise Unspread
+
+        return made
+
+
+class Renamed(ast.NodeTransformer):
+    def __init__(self, names: Mapping[str, str]):
+        # 親クラスのコンストラクタを呼び出す
+        super(Renamed, self).__init__()
+
+        # 元の名前から, 替えた後の名前を保存
+        self.names = names
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        """
+        名前を替える関数
+
+        Parameters
+        ----------
+        node: ast.Name
+            名前
+
+        Returns
+        ----------
+        renamed: ast.Name
+            替えた名前 (替えない名前なら同じもの)
+        """
+        renamed = ast.Name(id=self.names.get(node.id, node.id))
+
+        return renamed
+
+
+def matched(
+    node: ast.AST, other: ast.AST, rows: Mapping[str, ast.expr],
+    places: list[str]
+) -> Optional[dict[str, str]]:
+    """
+    2 つの式が, 座標の所だけを名前に替えた同じ式かを調べる関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        座標を使う式
+    other: ast.AST
+        比べる式
+    rows: Mapping[str, ast.expr]
+        途中の量の名前から, その式
+    places: list[str]
+        座標の名前
+
+    Returns
+    ----------
+    found: Optional[dict[str, str]]
+        座標の名前から, 代わりに使っている名前 (同じ式でなければ None)
+    """
+    if isinstance(node, ast.Name) and isinstance(other, ast.Name):
+        if node.id in places:
+            return {node.id: other.id}
+        if node.id == other.id:
+            return {}
+    if isinstance(node, ast.Name) and node.id in rows:
+        return matched(rows[node.id], other, rows, places)
+    if isinstance(other, ast.Name) and other.id in rows:
+        return matched(node, rows[other.id], rows, places)
+    if type(node) is not type(other):
+        return None
+    if isinstance(node, (ast.Name, ast.Constant)):
+        same = isinstance(node, ast.Constant) and node.value == other.value
+        return {} if same else None
+    parts, others = (
+        [part for part in ast.iter_child_nodes(item)
+         if not isinstance(part, ast.expr_context)] for item in (node, other)
+    )
+    if len(parts) != len(others):
+        return None
+    found: dict[str, str] = {}
+    for part, pair in zip(parts, others):
+        same = matched(part, pair, rows, places)
+        if same is None or any(found.get(key, value) != value
+                               for key, value in same.items()):
+            return None
+        found.update(same)
+
+    return found

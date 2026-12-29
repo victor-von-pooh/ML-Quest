@@ -69,6 +69,17 @@ S: モデル 波形 1 x 800 -> 波形 1 x 800, 幅 8
 """, "差: mse(S(重ねた音), 左の音)", "",
         "分けた音 (重ねた音 を音のファイルで渡す): S(重ねた音)")
 
+# 押す強さと, 板の上の 1 か所で測ったたわみから, 板全体のたわみを出す課題
+PLATE = ("""
+x: 0..1
+y: 0..2
+b: モデル 押す強さ, 縦の強さ -> 8
+c: モデル 2 -> 8
+""", "差: mse(sum(b * c(cat(横, 縦, dim=1)), dim=1, keepdim=True), たわみ)", "",
+         "板全体のたわみ: sum(b * c(cat(x, y, dim=1)), dim=1)\n大きい所: sum(b *"
+         " c(cat(x, y, dim=1)), dim=1) >= 0\n1 か所のたわみ: sum(b * c(cat(横, "
+         "縦, dim=1)), dim=1)")
+
 
 @pytest.fixture(autouse=True)
 def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -87,6 +98,7 @@ def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(FORMULAS, "ring", RING)
     monkeypatch.setitem(FORMULAS, "wall", WALL)
     monkeypatch.setitem(FORMULAS, "cooling", COOLING)
+    monkeypatch.setitem(FORMULAS, "plate", PLATE)
     monkeypatch.setitem(FORMULAS, "band", BAND)
 
 
@@ -499,6 +511,64 @@ def test_measured_table_is_usable(tmp_path: Path) -> None:
     assert frame["知りたい温度"].to_numpy(dtype=float) == pytest.approx(
         wall_temperature(rate)[[7, 15, 15], [0, 3, 6]], abs=1e-4
     )
+
+
+def test_whole_range_of_each_item_is_usable(tmp_path: Path) -> None:
+    """
+    データと範囲の座標の両方を使う値は, 新しい件を 1 行渡すと, 範囲全体の値の配列に
+    なる. 配列の値は, 同じ場所を 1 つずつ渡して計算した値と合う
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for module in ("ml_eda", *TRAINING):
+        pytest.importorskip(module)
+    numbers, file = np.random.default_rng(0), tmp_path / "plates.csv"
+    highs = {"押す強さ": 1, "縦の強さ": 1, "横": 1, "縦": 2}
+    frame = pd.DataFrame({
+        name: numbers.uniform(0, high, 40) for name, high in highs.items()
+    })
+    frame["たわみ"] = frame["押す強さ"] * frame["横"] - (
+        frame["縦の強さ"] * frame["縦"]
+    )
+    frame.to_csv(file, index=False)
+    problem = composed("plate", file, tmp_path / "copies")
+    make_project(problem, tmp_path / "project")
+    export_dataset(problem, tmp_path / "project")
+    train(tmp_path / "project", ("trainer.epochs=2",))
+    place = next(
+        (tmp_path / "project/outputs").glob("*/*/*")
+    ) / "inference"
+    whole, large, single = [place / row["bundle"] for row in json.loads(
+        (place / "formulas.json").read_text("utf-8")
+    )["formulas"]]
+    inference = pytest.importorskip("ml_inference")
+    table = pd.DataFrame({"押す強さ": [0.2, 0.9], "縦の強さ": [0.7, 0.1]})
+    fields, marks = [], []
+    for bundle, found in [(whole, fields), (large, marks)]:
+        folder = tmp_path / bundle.name
+        inference.write_result(inference.infer(bundle, table), folder)
+        found += [np.load(path) for path in sorted(folder.rglob("*.npy"))]
+    assert [field.shape for field in fields] == [(1, 128, 128)] * 2
+    assert all(np.array_equal(mark, field >= 0)
+               for mark, field in zip(marks, fields))
+
+    # 縦の軸が x, 横の軸が y
+    rows, columns = [0, 40, 127], [3, 64, 127]
+    for field, (_, row) in zip(fields, table.iterrows()):
+        spots = pd.DataFrame([{**row, "横": x, "縦": y} for x in
+                              np.linspace(0, 1, 128)[rows] for y in
+                              np.linspace(0, 2, 128)[columns]])
+        values = inference.predict(single, spots)["1 か所のたわみ"]
+        assert values.to_numpy(dtype=float) == pytest.approx(
+            field[0][np.ix_(rows, columns)].ravel(), abs=1e-5
+        )
 
 
 def test_looped_values_are_usable(tmp_path: Path) -> None:
