@@ -5,6 +5,7 @@ from pathlib import PurePath
 from typing import Any, Optional, Union
 
 from ml_quest.apply import decision_threshold
+from ml_quest.base_model import LAYER_EXAMPLES, base_of
 from ml_quest.check import (
     GUARD_NAMES, check, check_parts, env_id_of, grouped_column,
     guard_numbers,
@@ -783,13 +784,20 @@ def column_examples(problem: dict) -> dict[tuple[str, str], str]:
     ----------
     examples: dict[tuple[str, str], str]
         一から学習なら COLUMN_MODEL_EXAMPLES, 既製の重みを元に学ぶなら
-        BASED_COLUMN_MODEL_EXAMPLES. 作り方を答えていないか, 選べない
+        BASED_COLUMN_MODEL_EXAMPLES (元にする公開のモデルの記録があれば,
+        その入力の種類は LAYER_EXAMPLES). 作り方を答えていないか, 選べない
         作り方の答えが残っていれば空
     """
     method = active_value(problem, f"{PART}.method")
     examples = (COLUMN_MODEL_EXAMPLES if method == "scratch"
                 else BASED_COLUMN_MODEL_EXAMPLES if method in BASED_METHODS
                 else {})
+
+    # 元にする公開のモデルの層を選んであれば, その種類は層から組む例
+    chosen = {key: name for key, name in LAYER_EXAMPLES.items()
+              if method in BASED_METHODS
+              and (base_of(problem) or {}).get("kind") == key[0]}
+    examples = {**examples, **chosen}
 
     return examples
 

@@ -4483,10 +4483,10 @@ PART_SETTLED = "settled"
 
 # データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
 # データセットを作るときに読まない答え (課題, 打ち手, 意思決定と損得,
-# 成功の基準, 理由と制約)
+# 成功の基準, 理由と制約, 元にする公開のモデルの層)
 DATASET_EXCLUDED = (
     "issue", "decomposition", "action", "verification", "ml.reason",
-    "ml.constraints", "ml.gpu", "ml.assumptions", "ml.upkeep"
+    "ml.constraints", "ml.gpu", "ml.assumptions", "ml.upkeep", "base.layer"
 )
 
 # 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 選べない作り方の

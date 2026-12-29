@@ -14,6 +14,9 @@ from ml_quest.anomaly_skeleton import (
     anomaly_readme, anomaly_script
 )
 from ml_quest.apply import decision_threshold
+from ml_quest.base_model import (
+    LAYER_NODE, example_params, layer_text, used_base
+)
 from ml_quest.baseline_skeleton import (
     EVALUATION_PREFIX, align_code, baseline_code, baseline_note,
     baseline_reason, predict_log, python_value, reported_code,
@@ -54,8 +57,8 @@ from ml_quest.group_skeleton import (
 )
 from ml_quest.handoff import (
     ARRAY_KIND, ARRAY_MONITOR_NOTE, BASED_METHODS, COLUMN_QUANTILES,
-    LOSS_MONITORED, build_stages, decision_of, describe,
-    export_stages, is_column_distribution, is_own, target_count
+    LOSS_MONITORED, build_stages, column_model_example, decision_of,
+    describe, export_stages, is_column_distribution, is_own, target_count
 )
 from ml_quest.bridge import origin_of, recipe_features, recipe_from
 from ml_quest.items_skeleton import (
@@ -6933,7 +6936,9 @@ def config_text(problem: dict, stages: dict, name: Optional[str]) -> str:
         monitor=training["monitor"], mode=training["mode"],
         tiebreak=tiebreak, monitor_note=note,
         requires=requires_text(
-            COLUMN_LIBRARIES + recipe_features(recipe_from(problem)["recipe"]),
+            COLUMN_LIBRARIES + recipe_features(recipe_from(problem)["recipe"])
+            + (["huggingface"] if used_base(problem, content_kind_of(problem))
+               else []),
             stages
         ),
     )
@@ -7132,6 +7137,52 @@ def project_readme(
     return text
 
 
+def base_lines(problem: dict) -> list[str]:
+    """
+    README のモデルの作成・選定の, 元にする公開のモデルと層の行を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    lines: list[str]
+        行 (元にする公開のモデルを選んでいないか, 使わなければ空)
+    """
+    kind = content_kind_of(problem)
+    base = used_base(problem, kind)
+    if base is None:
+        return []
+
+    # 例の部品に入れる値と, 部品が受け取る形
+    values = ", ".join(
+        f"`{key}: {value}`"
+        for key, value in example_params(problem, kind)[LAYER_NODE].items()
+    )
+    given = {
+        "audio": ("周波数, チャンネル, 長さをそろえた波形を渡す. 特徴を取り出す"
+                  "前処理は部品の中で行うので, 既製のモデルの特徴の抽出 "
+                  "`pretrained_feature_extractor` はかけない"),
+        "image": ("大きさをそろえた 3 チャンネルの, 0 から 1 の画像を渡す. "
+                  "平均と標準偏差は部品の中で合わせるので, 画素の正規化と"
+                  "既製のモデルの画像の前処理 `pretrained_image_processor` は"
+                  "かけない"),
+        "text": ("同じモデルの tokenizer (`pretrained_tokenizer`) で番号にした"
+                 "文を渡す"),
+    }[base["kind"]]
+    lines = [
+        f"    - 元にする公開のモデルと層を選んである: `{base['name']}` "
+        f"{layer_text(base)}. 同梱の例 "
+        f"`{column_model_example(problem, kind)}` を開き, `{LAYER_NODE}` に "
+        f"{values} を入れる (`norm` と頭の入力の大きさは, その層の特徴の数). "
+        f"{given}"
+    ]
+
+    return lines
+
+
 def based_lines(problem: dict) -> list[str]:
     """
     README のモデルの作成・選定の, 既製の重みを元に学ぶ作り方の行を作る関数
@@ -7204,6 +7255,7 @@ def based_lines(problem: dict) -> list[str]:
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
     ]
+    lines = base_lines(problem) + lines
     if method != "head":
         lines.append(
             "    - 分類では, train.py は微調整を始める前に, 同じ定義で既製の"
@@ -7272,7 +7324,9 @@ def content_text(
     """
     text = texts[kind]
     method = active_value(problem, f"{PART}.method")
-    if method in BASED_METHODS and kind in based:
+    if method in BASED_METHODS and kind in based and not used_base(
+        problem, kind
+    ):
         text = f"{text}. {based[kind]}"
 
     return text

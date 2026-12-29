@@ -2,6 +2,7 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
+from ml_quest.base_model import BASE_SECONDS, base_item_steps, used_base
 from ml_quest.check import (
     GROUP_LEARNED, check_group, check_parts, check_shape, check_v1, finding,
     is_anomaly_part, is_column_part, is_demand_part, is_generate_part,
@@ -932,7 +933,19 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     # 勧める同梱の例に合う 1 件ごとの前処理 (既製の音声のモデルの特徴の
     # 抽出など)
     example = column_model_example(problem, data.get("content_kind"))
-    if example in EXAMPLE_ITEM_STEPS:
+    base = used_base(problem, data.get("content_kind"))
+    if base is not None:
+        # 元にする公開のモデルの層から組む例の部品に合わせる
+        recipe["item_steps"] = base_item_steps(base)
+        if base["kind"] == "audio":
+            notes.append(
+                f"音声を、先頭から {BASE_SECONDS} 秒にそろえます (長い音声は"
+                "後ろを切り、短い音声は無音で埋めます)。推論でもこの秒までしか"
+                "見ません。音声の長さに合わせて、手順"
+                f"「{LENGTH_STEP_NAMES['fix_length']}」の"
+                f"「{SECONDS_PARAM_NAME}」を変えてください。"
+            )
+    elif example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
     elif data.get("content_kind") == ARRAY_KIND:
         # 数値の配列は値の大きさが決まっていないので, 標準化しないと学習が
