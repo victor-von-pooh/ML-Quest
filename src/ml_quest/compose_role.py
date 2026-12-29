@@ -560,7 +560,7 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     )
     faults = [
         (COMPOSE_KEYS[fault.field], fault.sentence + (
-            next_hint(unknown_name(fault), names)
+            next_hint(unknown_name(fault), names, data_traits(problem))
             or name_hint(fault, given)
         ) + column_hint(fault, columns))
         for fault in reading.faults

@@ -7,7 +7,7 @@
 import re
 from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
-from ml_quest.compose_names import MAX_NAMES
+from ml_quest.compose_names import FRAME_WORDS, MAX_NAMES
 from ml_quest.compose_numbers import NAME
 
 # 前後の行の値を並べる, ML-EDA の手順の名前と, 作る列の名前の終わり
@@ -336,8 +336,7 @@ def row_faults(
             )))
         elif filed and not (item["by"] or item["time"]):
             # 分け方が無いと, 1 回の続いた写真が学習用と検証用の両方に入る
-            run = next((key for key in (*known, *words)
-                        if RUN_WORDS.fullmatch(key)), "")
+            run = run_name([*known, *words], traits)
             offer = (
                 "1 つのフォルダに 1 回の記録を入れたのなら、行の後に「, "
                 f"{folders} ごと」を書いてください。そうでなければ、"
@@ -432,6 +431,34 @@ def clock_text(name: Optional[str], trait: Mapping[str, Any]) -> str:
     return text
 
 
+def run_name(
+    names: Iterable[str], traits: Mapping[str, Mapping]
+) -> Optional[str]:
+    """
+    回を分けるのに勧める名前を, データの名前から選ぶ関数
+
+    Parameters
+    ----------
+    names: Iterable[str]
+        データの名前
+    traits: Mapping[str, Mapping]
+        入れたデータの名前ごとの記録
+
+    Returns
+    ----------
+    name: Optional[str]
+        1 つの .npy に並べた時刻ごとに分けたデータなら, 計算の名前. ほかのデータ
+        では, 回の番号に多い名前 (無ければ None). ファイルの名前の列は, 表では行
+        ごとに違うことが多いので, 名前だけでは選ばない
+    """
+    run = next(iter(FRAME_WORDS))
+    name = next((key for key, trait in traits.items() if (
+        trait.get("framed") and trait.get("column") == run
+    )), None) or next((key for key in names if RUN_WORDS.fullmatch(key)), None)
+
+    return name
+
+
 def row_notes(
     rows: Mapping[str, Mapping], data: Iterable[str],
     traits: Mapping[str, dict]
@@ -460,7 +487,7 @@ def row_notes(
     name, item = next(iter(rows.items()), ("", {}))
     names = [*data, *(key for key, trait in traits.items()
                       if trait.get("text") and trait.get("clock"))]
-    run = next((key for key in names if RUN_WORDS.fullmatch(key)), None)
+    run = run_name(names, traits)
     clock = next((key for key in names if CLOCK_WORDS.fullmatch(key)), None)
     jumps = [traits.get(key, {}).get("jumps") for key in item.get("by", [])]
     if rows and jumps and all(jumps) and not item["time"]:
@@ -520,7 +547,9 @@ def misused_class(name: str) -> str:
     return text
 
 
-def next_hint(name: str, data: Iterable[str]) -> str:
+def next_hint(
+    name: str, data: Iterable[str], traits: Mapping[str, Mapping]
+) -> str:
     """
     無い名前が前後の行の値のつもりに見えるときの, 書き方の文を返す関数
 
@@ -530,6 +559,8 @@ def next_hint(name: str, data: Iterable[str]) -> str:
         式に書いてあった, 無い名前 (無ければ空)
     data: Iterable[str]
         入れた表の, 式で使える名前
+    traits: Mapping[str, Mapping]
+        入れたデータの名前ごとの記録
 
     Returns
     ----------
@@ -542,7 +573,7 @@ def next_hint(name: str, data: Iterable[str]) -> str:
         return ""
     source = next(filter(None, found.groups()))
     side = "前" if BEFORE.match(name) or name.endswith("_prev") else "次"
-    run = next((key for key in names if RUN_WORDS.fullmatch(key)), "回")
+    run = run_name(names, traits) or "回"
     if source in names:
         hint = (
             f"続けて記録した表の{side}の行の値なら、「式で使うもの」に「{name}: "

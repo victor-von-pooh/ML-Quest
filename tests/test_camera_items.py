@@ -340,9 +340,9 @@ def test_images_without_pose_are_left_out(
     listed: bool
 ) -> None:
     """
-    transforms.json に場所を書いていない深度や, 大きさの違う写真が並ぶ撮影では, 位
-    置の無い画像を除いた写真の形を使い, 書き出しでも除いて, 除くことを伝える. 深度
-    の無い写真は, 式で深度を使わなければ除かない
+    transforms.json に場所を書いていない画像のフォルダや, 大きさの違う写真が並ぶ撮
+    影では, 位置の無い画像を除いた写真の形を使い, 書き出しでも除いて, 除くことを伝
+    える. 深度の無い写真は, 式で深度を使わなければ除かない
     """
     source = write_scene(tmp_path / "scene", depth=True)
     file = source / "transforms.json"
@@ -352,6 +352,9 @@ def test_images_without_pose_are_left_out(
     if listed:
         image_module = pytest.importorskip("PIL.Image")
         image_module.new("RGB", (8, 8)).save(source / "images" / "more.png")
+    else:
+        # 深度の名前のフォルダなら, 写真との組として読む
+        (source / "depth").rename(source / "extra")
     file.write_text(json.dumps(content))
     problem = view_problem(monkeypatch, tmp_path, source, texts)
     assert problem["data"]["shapes"]["image"] == {
@@ -363,6 +366,30 @@ def test_images_without_pose_are_left_out(
         {"op": "filter_rows", "column": "camera_pose", "compare": "notna"}
     ]
     assert "「camera_pose」の値が無い件は" in "".join(start["notes"])
+    assert sum(export_rows(problem, tmp_path / "dataset").values()) == 12
+
+
+def test_unlisted_depth_is_paired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    transforms.json に深度の場所を書いていなくても, 深度の名前のフォルダに置いてあ
+    れば写真と組にして式で使え, 除く件が無い
+    """
+    source = write_scene(tmp_path / "scene", depth=True)
+    file = source / "transforms.json"
+    content = json.loads(file.read_text())
+    for frame in content["frames"]:
+        del frame["depth_file_path"]
+    file.write_text(json.dumps(content))
+    problem = view_problem(monkeypatch, tmp_path, source)
+    shapes = problem["data"]["shapes"]
+    assert problem["data"]["options"] == {"folders": "pair"}
+    assert shapes["image"]["shape"] == [3, 16, 16]
+    assert "whole" not in shapes["image"]
+    assert shapes["depth"]["kind"] == "image"
+    assert errors(problem) == []
+    assert recipe_from(problem)["recipe"]["steps"] == []
     assert sum(export_rows(problem, tmp_path / "dataset").values()) == 12
 
 
