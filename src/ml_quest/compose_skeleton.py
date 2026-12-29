@@ -708,6 +708,8 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     """
     分割 1 つの, 1 件ごとの中身と, 組にした配列と, 表の列を取り出す関数
 
+    正解の配列があれば, y の名前で取り出す
+
     Parameters
     ----------
     dataset: Dataset
@@ -723,8 +725,12 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     values: dict
         式の名前から, (件数, 1 件の形) の値 (表の列は (件数, 列の数))
     """
+    # 正解の配列は, 材料とは別に書き出される
+    parts, target = dataset.materials(split), dataset.arrays(split)[1]
+    if target is not None:
+        parts.setdefault("y", target)
+
     # 表の列は, 1 つの配列に並んでいる
-    parts = dataset.materials(split)
     table = parts.pop("$place", None)
     places = {} if table is None else {
         f"$place.{column}": index
