@@ -1512,20 +1512,25 @@ def paired(first: Sizes, second: Sizes = None) -> Sizes:
     Parameters
     ----------
     first: Sizes
-        点の集まりの大きさ
+        点の集まりの大きさ (最後の 2 つの軸が, 点の数と次元)
     second: Sizes = None
         もう 1 つの点の集まりの大きさ (1 つの中の全ての組なら None)
 
     Returns
     ----------
     sizes: Sizes
-        距離の並びか表の大きさ (分からなければ None)
+        距離の並びか表の大きさ. 件ごとなら, 前に件の軸が付く (分からなければ
+        None)
     """
-    if not first or second is not None and not second:
+    if any(sizes is not None and len(sizes) < 2
+           for sizes in (first, second)) or first is None:
         return None
-    count = first[0]
-    pairs = count * (count - 1) // 2 if isinstance(count, int) else None
-    sizes = [pairs] if second is None else [count, second[0]]
+    count = first[-2]
+    if second is None:
+        pairs = count * (count - 1) // 2 if isinstance(count, int) else None
+        return [*first[:-2], pairs]
+    items = spread(first[:-2], second[:-2])
+    sizes = None if items is None else [*items, count, second[-2]]
 
     return sizes
 

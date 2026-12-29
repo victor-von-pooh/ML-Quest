@@ -66,6 +66,9 @@ FORMULAS = [
     "where(a > 0, a, b)",
     "ce(縦長[0:7], 番号)", "diff(波)", "transpose(a)", "trace(束)",
     "det(正方)", "logdet(eye(3))", "inv(束)", "dist(a)", "dist(a, 縦長)",
+    # 前に件の軸があれば, 件ごとの点の集まり
+    "dist(束)", "dist(束, transpose(束の表))", "dist(束, a)",
+    "dist(a, 束)", "chamfer(束, 束)", "chamfer(束, a)",
     "cosine(a, b)", "normal(5, 2)", "uniform(5, 2)",
     # まとめた軸を残す
     "sum(a, dim=1, keepdim=True)", "mean(a, dim=0, keepdim=True)",
