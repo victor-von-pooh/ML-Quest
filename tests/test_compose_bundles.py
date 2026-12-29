@@ -69,8 +69,8 @@ def test_infer_stage_follows_uses(
 ) -> None:
     """
     新しい座標などから計算する値がある課題だけが, 推論の段階へ進む. モデルの無い
-    課題でも変わらない. 進まない課題には理由を伝え, 書き出すコードも推論パッケー
-    ジを作らない
+    課題は, 進むときも求めた値の答えの表がある. 進まない課題には理由を伝え, 書き
+    出すコードも推論パッケージを作らない
 
     Parameters
     ----------
@@ -94,9 +94,12 @@ def test_infer_stage_follows_uses(
     assert bundled_uses(problem, read_composed(problem)) == usable
     infer = stage_needs(problem)["infer"]
     assert infer["needed"] == needed and told in infer.get("reason", "")
+    solved = name != "heat"
+    assert infer.get("answers", False) == solved
     steps = {step["stage"]: step["text"] for step in next_steps(problem)}
     listed = f"使う値 ({'、'.join(usable)}) ごとに"
     assert (listed in steps.get("infer", "")) == needed
+    assert ("「答え」の表" in steps.get("infer", "")) == (solved and needed)
 
     make_project(problem, tmp_path)
     script = (tmp_path / "train.py").read_text(encoding="utf-8")
