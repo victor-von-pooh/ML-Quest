@@ -416,6 +416,8 @@ OTHER_NAMES = {name: text for names, text in (
     ("take", "(x, i) は x[i]"), ("index_select gather", "(x, 0, i) は x[i]"),
     ("diag", "(x) は、x が 5 個の並びなら x * eye(5)、表なら "
              "einsum('ii->i', x)"),
+    ("diag_embed", "(x) は、x が 64 × 5 の表なら "
+                   "einsum('ni,ij->nij', x, eye(5))"),
     ("diagonal", "(A) は einsum('ii->i', A)"),
     ("tril", "(A) は、A が 4 × 4 なら where(reshape(arange(4), 4, 1) >= "
              "reshape(arange(4), 1, 4), A, 0)"),
@@ -460,6 +462,16 @@ OTHER_NAMES = {name: text for names, text in (
     ("dropout", "(x, 0.1) は where(uniform_noise(x) > 0.1, x / 0.9, 0)"),
     ("detach stop_gradient", "(x) は stop(x)"), ("grad", "(u, x) は d(u, x)")
 ) for name in names.split()}
+
+# 上の名前のうち, 2 つ目の引数で対角の隣に値を並べるものの, 同じ値になる書き方
+SHIFTED = {
+    "diag": "(x, 1) は、x が 5 個の並びなら einsum('i,ij,ik->jk', x, eye(6)[:5],"
+            " eye(6)[1:])、(x, -1) は einsum('i,ij,ik->jk', x, eye(6)[1:], "
+            "eye(6)[:5])",
+    "diag_embed": "(x, 1) は、x が 64 × 5 の表なら einsum('ni,ij,ik->njk', x, "
+                  "eye(6)[:5], eye(6)[1:])、(x, -1) は einsum('ni,ij,ik->njk', "
+                  "x, eye(6)[1:], eye(6)[:5])"
+}
 
 # 乱数を引く関数
 DRAWS = ("noise", "uniform_noise", "normal", "uniform", "randint", "pick")
@@ -1035,8 +1047,10 @@ def check_call(node: ast.Call, models: tuple = ()) -> None:
             )
         return
     if name in OTHER_NAMES:
-        raise FormulaError(f"{name} という関数は使えません。{name}"
-                           f"{OTHER_NAMES[name]} と書きます。")
+        shifted = name in SHIFTED and len(node.args) + len(node.keywords) > 1
+        way = (SHIFTED if shifted else OTHER_NAMES)[name]
+        raise FormulaError(f"{name} という関数は使えません。{name}{way} と書きま"
+                           "す。")
     if name not in FUNCTIONS:
         near = near_names(name, [*models, *FUNCTIONS])
         raise FormulaError(
