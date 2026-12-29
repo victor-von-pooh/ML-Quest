@@ -1335,14 +1335,17 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         columns = file_columns(problem)
         beside = place_steps(near, columns, place_column(problem))
 
-        # フォルダに置いた表の値は文字のまま読むので, 時刻は先に数か日時にする
+        # フォルダに置いた表の値は文字のまま読むので, 時刻は先に数か日時にする.
+        # 日時の読み方は, データを入れたときに決めたものを書く. 任せると, 初めの
+        # 値しだいで日と月が入れ替わる. 数字の年月日を式でも使うなら, 数のまま
         clock = next((item["time"] for item in near.values()), None)
         trait = data_traits(problem).get(clock, {})
-        if "cast" in trait or "text" in trait:
-            beside.insert(0, {
-                "op": "cast", "columns": [trait["column"]],
-                "to": trait.get("cast", "datetime")
-            })
+        dated = "clock" in trait and not ("cast" in trait and clock in names)
+        if dated or "cast" in trait:
+            beside.insert(0, {"op": "cast", "columns": [trait["column"]], **(
+                {"to": "datetime", "format": trait["clock"]["format"]}
+                if dated else {"to": trait["cast"]}
+            )})
         recipe["steps"] = [*beside]
         if split["method"] == "random":
             split.update(
