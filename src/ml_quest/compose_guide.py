@@ -75,6 +75,14 @@ def known_names(problem: dict) -> list[dict]:
             text = (f"{CONTENT_TEXTS[kind]}と組にした"
                     f"{KIND_WORDS.get(trait.get('kind'), '配列')}"
                     + (f"「{origin}」" if origin else ""))
+        elif traits.get(name, {}).get("classes"):
+            written = traits[name].get("written")
+            text = CONTENT_TEXTS[kind] + (
+                "を入れたフォルダの名前" if written is None
+                else "と一緒に置いた表の列" + (
+                    f"「{written}」" if written != name else ""
+                )
+            ) + " (クラス)"
         elif traits.get(name, {}).get("beside"):
             origin = traits[name]["column"]
             place = "同じファイルに入れた、1 件に 1 つの値" if (

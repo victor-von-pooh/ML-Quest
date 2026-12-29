@@ -56,6 +56,10 @@ VARIED_SHARE, VARIED_MIDDLE, VARIED_LOW, VARIED_COUNT = 0.6, 0.1, 0.2, 20
 MAX_KINDS = 50
 COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
 
+# 画像と音声と点群のクラスの名前が入る, ML-EDA の列. 分けて入れたフォルダの名前か,
+# 一緒に置いた表のラベルの列から作る
+CLASS_COLUMN = "label"
+
 # 数値の配列の表のうち, ML-EDA が配列から作る列. target で始まる列は, 正解の配列
 # があるときだけ作る (ML-EDA の読み込みと同じ. 食い違いはテストで確かめる)
 ARRAY_COLUMNS = ("path", "min", "max", "mean", TARGET_NAME, "target_min",
@@ -262,6 +266,42 @@ def beside_traits(
             ) else {}),
             **({"lacking": True} if values.isna().any() else {})
         }
+
+    return traits
+
+
+def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
+    """
+    画像や音声や点群のクラスの名前の, 種類ごとの番号を付ける前の記録を作る関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+    shapes: Mapping[str, dict]
+        content_shapes の結果
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, text (True), column (列の名前), beside (True), classes
+        (True) と, 表から付けたクラスなら written (表に書いてあった列の名前), ク
+        ラスの無い件があれば lacking. フォルダを組の片方として読んだデータ, クラ
+        スの無いデータ, 式で使える数の列から付けたクラスでは空
+    """
+    source = data.source or {}
+    written = (source.get("label_table") or {}).get("label_column")
+    renamed = (source.get("metadata") or {}).get("renamed") or {}
+    if data.kind not in SIZE_COLUMNS or CLASS_COLUMN not in data.frame or (
+        source.get("paired_files") or written in renamed
+    ) or data.frame[CLASS_COLUMN].isna().all():
+        return {}
+    lacking = bool(data.frame[CLASS_COLUMN].isna().any())
+    traits = {usable_name(CLASS_COLUMN, shapes): {
+        "text": True, "column": CLASS_COLUMN, "beside": True, "classes": True,
+        **({"written": str(written)} if written else {}),
+        **({"lacking": True} if lacking else {})
+    }}
 
     return traits
 
