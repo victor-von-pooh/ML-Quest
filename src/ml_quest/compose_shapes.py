@@ -97,6 +97,11 @@ class Shapes:
         self.found: dict[str, Sizes] = dict(self.held)
         self.busy: set[str] = set()
 
+        # 繰り返しの外でだけ使う途中の量 (場[-1] など) の, 大きさを求めるものの
+        # 入れ物を用意
+        self.outer: Optional[Shapes] = None
+        self.stepped: frozenset = frozenset()
+
     def named(self, name: str) -> Sizes:
         """
         名前の値の大きさを返す関数
@@ -158,7 +163,8 @@ class Shapes:
             sizes = [*self.count_axis(item), *(item.get("shape") or []),
                      *([item["order"]] if "order" in item else [])]
         elif name in self.book.rows:
-            sizes = self.tree(self.book.rows[name])
+            shapes = self if self.place is not None else self.outside(name)
+            sizes = shapes.tree(self.book.rows[name])
         elif name in reading.constants:
             sizes = table_sizes(reading.constants[name])
         elif name in self.book.owners:
@@ -175,6 +181,30 @@ class Shapes:
             sizes = self.output(owner, name if name != owner else None, given)
 
         return sizes
+
+    def outside(self, name: str) -> "Shapes":
+        """
+        どの式の大きさかを決めていないときに, 途中の量の大きさを求めるものを返す
+        関数
+
+        Parameters
+        ----------
+        name: str
+            途中の量の名前
+
+        Returns
+        ----------
+        shapes: Shapes
+            繰り返しの中で使う途中の量なら, 状態を 1 回分の値とみなすもの (自分
+            自身). 外でだけ使うなら, 全ての回数の値を並べたものとみなすもの
+        """
+        if self.outer is None:
+            self.outer = self if not self.book.loops else Shapes(
+                self.reading, self.data, OUTSIDE, self.held
+            )
+            self.stepped = stepped_names(self.book)
+
+        return self if name in self.stepped else self.outer
 
     def count_axis(self, item: Mapping) -> list[Size]:
         """
@@ -852,6 +882,36 @@ def one_row(sizes: Sizes) -> Sizes:
             shape = None
 
     return shape
+
+
+def stepped_names(book: Book) -> frozenset:
+    """
+    繰り返しの次の値の式で使う名前を, 途中の量とモデルが受け取る名前もたどって集
+    める関数
+
+    Parameters
+    ----------
+    book: Book
+        途中の量と繰り返しの式
+
+    Returns
+    ----------
+    names: frozenset
+        名前 (繰り返しの状態も含む)
+    """
+    seen: set[str] = set()
+    waiting = [name for loop in book.loops.values()
+               for tree in loop.nexts.values() for name in formula_names(tree)]
+    while waiting:
+        name = waiting.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        waiting += book.models.get(book.outputs.get(name, name), ())
+        if name in book.rows:
+            waiting += formula_names(book.rows[name])
+
+    return frozenset(seen)
 
 
 def item_shape(sizes: Sizes) -> Sizes:
