@@ -21,8 +21,8 @@ from ml_quest.assembly import (
     write_assembly
 )
 from ml_quest.assembly_parts import (
-    ASSEMBLY_METHODS, ASSEMBLY_OUTPUTS, METHOD_PORTS, OPTIONAL_PORTS,
-    OUTPUT_PORTS, method_part
+    ASSEMBLY_METHODS, ASSEMBLY_OUTPUTS, METHOD_CALLS, METHOD_PORTS,
+    OPTIONAL_PORTS, OUTPUT_PORTS, method_part
 )
 from ml_quest.frames import METHOD_PARTS, OUTPUT_PARTS
 from ml_quest.handoff import build_stages
@@ -851,7 +851,8 @@ def test_port_names() -> None:
         with pytest.raises(ValueError, match="名乗りの ports"):
             compose_script(problem, stages, "仮", part, "仮", EMPTY_METHOD)
 
-    # 部品は骨の渡す名前と自分の imports だけを外から使う
+    # 部品は骨の渡す名前と自分の imports だけを外から使う (作り方の部品は,
+    # 決めた出力の部品の口も)
     allowed = set(SKELETON_NAMES)
     regression = example_stages("regression")
     for name, part in ASSEMBLY_OUTPUTS.items():
@@ -868,7 +869,10 @@ def test_port_names() -> None:
         imported = {item for names in part["imports"].values()
                     for item in names}
         used = outside_names(part["code"](problem, "class"))[0]
-        assert used <= allowed | imported, key
+        assert used <= allowed | imported | set(METHOD_CALLS), key
+        script = compose_script(problem, stages, "仮", empty, key, part)
+        assert script.count("from typing import ") == 1
+    assert set(METHOD_CALLS) <= set(OUTPUT_PORTS)
 
 
 @pytest.mark.parametrize("method", ["head", "partial", "finetune"])

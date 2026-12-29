@@ -74,7 +74,7 @@ HEAD = '''"""
 from pathlib import Path
 import shutil
 import sys
-from typing import Any, Optional
+from typing import $typing
 
 import numpy as np
 ${pandas}import torch
@@ -1102,14 +1102,18 @@ def compose_script(
     base = merged_imports(
         BASE_IMPORTS, {"ml_found": ("write_task",)} if process else {}
     )
+    imports = merged_imports(base, output["imports"], method["imports"])
     head = Template(HEAD).substitute(
         output_name=output_name,
         method_name=method_label(
             active_value(problem, f"{PART}.method") or "scratch"
         ),
         imports=import_lines(
-            merged_imports(base, output["imports"], method["imports"])
+            {module: names for module, names in imports.items()
+             if module != "typing"}
         ),
+        typing=", ".join(sorted({"Any", "Optional",
+                                 *imports.get("typing", ())})),
         pandas="import pandas as pd\n" if output.get("pandas") else "",
         name=literal(str(problem.get("name", ""))),
         predict=literal(str(active_value(problem, f"{PART}.what") or "")),

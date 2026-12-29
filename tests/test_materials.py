@@ -513,15 +513,18 @@ def test_materials_evaluations(tmp_path: Path, form: str) -> None:
                for name in names)
 
 
-def test_materials_finetune(tmp_path: Path) -> None:
+@pytest.mark.parametrize("method", ["partial", "finetune"])
+def test_materials_finetune(tmp_path: Path, method: str) -> None:
     """
-    写真に表の列を足し, 既製の重みを元に全体を微調整する分類で, 頭だけ学習
-    したモデルとの比べまで止まらずに終わることを確かめる関数
+    写真に表の列を足し, 既製の重みを元に一部か全体を微調整する分類で, 頭だけ
+    学習したモデルとの比べまで止まらずに終わることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    method: str
+        作り方
 
     Returns
     ----------
@@ -532,7 +535,7 @@ def test_materials_finetune(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     project, spec, _ = prepared_project(
         tmp_path, "image", [COLUMNS],
-        {**TASKS["classification"], "ml.parts.0.method": "finetune"}, 2
+        {**TASKS["classification"], "ml.parts.0.method": method}, 2
     )
 
     # 既製の重みの代わりに, 写真を受ける畳み込みの重みを保存して定義で読む
@@ -552,6 +555,7 @@ def test_materials_finetune(tmp_path: Path) -> None:
     run = trained_run(project)
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "既製の重みを読むノード: conv" in log
+    assert ("学習する所: nodes.conv\n" in log) == (method == "partial")
     assert "本体の出力は 1 度だけ求めて使い回しました" in log
 
 

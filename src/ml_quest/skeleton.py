@@ -4012,9 +4012,119 @@ def layer_stack(module: nn.Module) -> Optional[str]:
     return name
 
 
-def stack_names(module: nn.Module, prefix: str, stack: str) -> list[str]:
+def tensors_of(output: Any) -> list[torch.Tensor]:
     """
-    層の並びの最後の層と, 層の並びより後ろにある子の名前の接頭辞を返す関数
+    モデルの出力の中のテンソルを, 1 つの並びにする関数
+
+    Parameters
+    ----------
+    output: Any
+        モデルの出力 (テンソル, 組, 名前からの辞書のどれか. 中は入れ子で
+        よい)
+
+    Returns
+    ----------
+    tensors: list[torch.Tensor]
+        テンソル
+    """
+    if isinstance(output, torch.Tensor):
+        return [output]
+    items = (output.values() if isinstance(output, dict)
+             else output if isinstance(output, (list, tuple)) else [])
+    tensors = [tensor for item in items for tensor in tensors_of(item)]
+
+    return tensors
+
+
+def used_names(
+    model: nn.Module, based: list[str], run: Callable[[], Any]
+) -> set[str]:
+    """
+    出力の計算に使うパラメータの名前を返す関数
+
+    公開のモデルの途中の層を選ぶと, それより後ろの層は組み立てたモデルに
+    残っていても, 出力の計算には使わない. 学習しても値が変わらないので,
+    学習する所から外すために調べる. モデルと乱数の状態は変えない
+
+    Parameters
+    ----------
+    model: nn.Module
+        組み立てたモデル
+    based: list[str]
+        既製の重みを読むノードの名前
+    run: Callable[[], Any]
+        データセットの少しの件でモデルを呼び, 出力を返す関数
+
+    Returns
+    ----------
+    names: set[str]
+        既製の重みを読むノードの中と, 定義で学習するパラメータのうち, 使う
+        ものの名前
+    """
+    # 既製の重みを読むノードの全てのパラメータで勾配の道を作り, 出力から
+    # たどる. ほかのノードは定義のまま (止めた部品の出力を, 学ぶ値として
+    # 渡さない). 計算の統計 (バッチ正規化の平均など) を変えないように,
+    # 評価の形で計算
+    params = dict(model.named_parameters())
+    learned = {name: param.requires_grad for name, param in params.items()}
+    modes = [(module, module.training) for module in model.modules()]
+    inside = tuple(f"nodes.{name}." for name in based)
+    for name, param in params.items():
+        if name.startswith(inside):
+            param.requires_grad_(param.is_floating_point()
+                                 or param.is_complex())
+    model.eval()
+    try:
+        with torch.enable_grad(), torch.random.fork_rng(devices=[]):
+            outputs = tensors_of(run())
+    finally:
+        for module, mode in modes:
+            module.training = mode
+        for name, param in params.items():
+            param.requires_grad_(learned[name])
+    left, seen, found = [item.grad_fn for item in outputs], set(), set()
+    while left:
+        step = left.pop()
+        if step is None or step in seen:
+            continue
+        seen.add(step)
+        if hasattr(step, "variable"):
+            found.add(id(step.variable))
+        left += [before for before, _ in step.next_functions]
+    names = {name for name, param in params.items() if id(param) in found}
+
+    return names
+
+
+def is_used(prefix: str, used: Optional[set[str]]) -> bool:
+    """
+    名前の接頭辞に当たるパラメータを, 出力の計算に使うかを返す関数
+
+    Parameters
+    ----------
+    prefix: str
+        名前の接頭辞
+    used: Optional[set[str]]
+        used_names の値 (None なら, 調べていないので全て使うとみなす)
+
+    Returns
+    ----------
+    found: bool
+        1 つでも使うなら True
+    """
+    found = used is None or any(
+        name == prefix or name.startswith(f"{prefix}.") for name in used
+    )
+
+    return found
+
+
+def stack_names(
+    module: nn.Module, prefix: str, stack: str, used: Optional[set[str]]
+) -> list[str]:
+    """
+    層の並びのうち計算に使う最後の層と, 層の並びより後ろにある子の名前の
+    接頭辞を返す関数
 
     Parameters
     ----------
@@ -4024,16 +4134,23 @@ def stack_names(module: nn.Module, prefix: str, stack: str) -> list[str]:
         ノードの名前の接頭辞 (nodes.<ノード>)
     stack: str
         ノードから見た層の並びの名前
+    used: Optional[set[str]]
+        used_names の値 (調べていなければ None)
 
     Returns
     ----------
     names: list[str]
         最後の層と, 層の並びから外へ向かって, 並びより後ろに置いたパラメータ
-        を持つ子 (最後の正規化や頭など)
+        を持つ子 (最後の正規化や頭など). 途中の層までしか計算に使わなければ,
+        使う中で最後の層と, 並びより後ろの子のうち使うもの. 使う層が無ければ空
     """
-    # 最後の層
-    last = param_children(module.get_submodule(stack))[-1][0]
-    names = [f"{prefix}.{stack}.{last}"]
+    # 使う中で最後の層
+    layers = [f"{prefix}.{stack}.{name}" for name, _ in
+              param_children(module.get_submodule(stack))]
+    names = [name for name in layers if is_used(name, used)][-1:]
+    if not names:
+        return names
+    whole = names[0] == layers[-1]
 
     # 層の並びを含む子より後ろの子を, 内から外へ
     parts = stack.split(".")
@@ -4043,12 +4160,15 @@ def stack_names(module: nn.Module, prefix: str, stack: str) -> list[str]:
         children = [child for child, _ in
                     param_children(module.get_submodule(parent))]
         after = children[children.index(parts[depth - 1]) + 1:]
-        names += [f"{base}.{child}" for child in after]
+        names += [f"{base}.{child}" for child in after
+                  if whole or is_used(f"{base}.{child}", used)]
 
     return names
 
 
-def open_names(model: nn.Module, based: list[str]) -> list[str]:
+def open_names(
+    model: nn.Module, based: list[str], used: Optional[set[str]] = None
+) -> list[str]:
     """
     一部を微調整するときの, 既定の学習するパラメータの名前の接頭辞を返す関数
 
@@ -4058,14 +4178,18 @@ def open_names(model: nn.Module, based: list[str]) -> list[str]:
         組み立てたモデル
     based: list[str]
         既製の重みを読むノードの名前
+    used: Optional[set[str]] = None
+        used_names の値 (調べていなければ None)
 
     Returns
     ----------
     names: list[str]
         既製の重みを読むノードごとに, 層の並び (nn.ModuleList) があれば
-        パラメータが最も多い並びの, 最後の層と並びより後ろの子. 無ければパラメータを
-        持つ子のうち最後の 2 つ (子が 1 つだけなら, その中へ下りる. 子が
-        無ければノード全体)
+        パラメータが最も多い並びの, 最後の層と並びより後ろの子 (途中の層を
+        選んでいれば, 選んだ層). 無ければパラメータを持つ子のうち最後の 2 つ
+        (子が 1 つだけなら, その中へ下りる. 子が無ければノード全体. 最後の 2 つ
+        を計算に使わなければ, 使う中の最後の 2 つ). ほかの部品と共有する重み
+        だけの子は除く
     """
     # 子の名前は nodes.<ノード>.<子>. transformer の本体は全ての層が 1 つの
     # 層の並びにまとまるので, 最後の層に下りる. 層の並びの無いものは, 部分
@@ -4076,21 +4200,28 @@ def open_names(model: nn.Module, based: list[str]) -> list[str]:
         node = model.get_submodule(prefix)
         stack = layer_stack(node)
         if stack is not None:
-            names += stack_names(node, prefix, stack)
+            names += stack_names(node, prefix, stack, used)
             continue
         children = param_children(node)
         while len(children) == 1:
             prefix = f"{prefix}.{children[0][0]}"
             children = param_children(children[0][1])
-        names += ([f"{prefix}.{child}" for child, _ in children[-2:]]
-                  or [prefix])
+        opened = [f"{prefix}.{child}" for child, _ in children] or [prefix]
+        if not any(is_used(name, used) for name in opened[-2:]):
+            opened = [name for name in opened if is_used(name, used)]
+        names += opened[-2:]
+
+    # 前にある部品と重みを共有する子 (語の埋め込みと同じ重みの lm_head など)
+    # は, 自分の名前のパラメータが無いので除く
+    own = {name for name, _ in model.named_parameters()}
+    names = [name for name in names if is_used(name, own)] or names
 
     return names
 
 
 def set_trainable(
     model: nn.Module, based: list[str], trainable: list[str],
-    method: Optional[str] = None
+    method: Optional[str] = None, run: Optional[Callable[[], Any]] = None
 ) -> dict:
     """
     作り方に合わせて, 学習するパラメータ (requires_grad) を決める関数
@@ -4110,19 +4241,36 @@ def set_trainable(
     method: Optional[str] = None
         作り方 (None なら METHOD. 頭だけ学習したモデルを相手にするときは
         head)
+    run: Optional[Callable[[], Any]] = None
+        データセットの少しの件でモデルを呼び, 出力を返す関数. 一部を微調整する
+        ときに渡すと, 計算に使わない所を学習する所から外す
 
     Returns
     ----------
     result: dict
         学習するパラメータの数 (trainable), 止めたパラメータの数 (frozen),
         学習する名前の接頭辞 (opened. 一部を微調整するときだけ), どの
-        パラメータにも当たらない名前の接頭辞 (unmatched)
+        パラメータにも当たらない名前の接頭辞 (unmatched), 一部を微調整する
+        のに, 既製の重みのうち計算に使うものを 1 つも学習しないか (idle),
+        train.log に書いておくこと (notes)
     """
     # 名前の接頭辞は, 同じ名前かその下の名前に当たる
     method = method or METHOD
-    opened = []
+    opened, moved, notes = [], None, []
     if method == "partial":
-        opened = list(trainable) or open_names(model, based)
+        try:
+            moved = None if run is None else used_names(model, based, run)
+        except Exception as error:
+            # 調べられないだけで学習できるモデルもあるので, 止めない
+            notes.append(UNCHECKED.format(
+                reason=f"{type(error).__name__}: {error}"
+            ))
+        opened = list(trainable) or open_names(model, based, moved)
+        resting = [name for name in based
+                   if not any(f"{item}.".startswith(f"nodes.{name}.")
+                              for item in opened)]
+        if resting and not trainable:
+            notes.append(RESTING.format(names=", ".join(resting)))
     inside = tuple(f"nodes.{name}." for name in based)
     used = set()
     for key, param in model.named_parameters():
@@ -4140,10 +4288,34 @@ def set_trainable(
                   if param.requires_grad)
     result = {"trainable": learned, "frozen": total - learned,
               "opened": opened,
-              "unmatched": [name for name in opened if name not in used]}
+              "unmatched": [name for name in opened if name not in used],
+              "idle": moved is not None and not any(
+                  is_used(name, moved)
+                  or not f"{name}.".startswith(inside) for name in opened
+              ),
+              "notes": notes}
 
     return result
 
+
+# 学習する所が計算に使われるかを調べられなかったときと, 学習する所の無い本体
+# があるときに train.log に書く文
+UNCHECKED = (
+    "学習する所が出力の計算に使われるかを調べられませんでした ({reason}). 途中"
+    "の層を選んだモデルなら, 下の「学習する所」が選んだ層かを確かめてください"
+)
+RESTING = (
+    "既製の重みを読むノード {names} には, 選んだ所より前に学習できる層が無い"
+    "ので, その重みは学習しません"
+)
+
+# 学習しても何も変わらないときの文
+IDLE = (
+    "一部を微調整しようとしている所 ({names}) は, 出力の計算に使っていないので, "
+    "学習しても変わりません. 既製のモデルの層の番号 (layer) が 0 なら 1 以上に"
+    "するか, 問題の設定の段階で作り方を「頭だけ」に変えてください. config の "
+    "model.trainable に名前を書いているなら, 選んだ層までの名前に直してください"
+)
 
 # コミットのハッシュの長さと字 (バージョンの比べ方)
 COMMIT_LENGTH = 40
@@ -4199,7 +4371,9 @@ def recipe_problems(spec: Path, path: Path, based: list[str]) -> Optional[str]:
     return problem
 
 
-def linked_nodes(nodes: dict, source: str) -> list[str]:
+def linked_nodes(
+    nodes: dict, source: str, through: bool = False
+) -> list[str]:
     """
     定義の入力に線でつながるノードの名前を返す関数
 
@@ -4209,6 +4383,10 @@ def linked_nodes(nodes: dict, source: str) -> list[str]:
         定義のノード
     source: str
         定義の入力の名前
+    through: bool = False
+        重みの無い部品 (op.Stack など) の後ろもたどるか. 番号とマスクを 1 つに
+        重ねて渡す文のモデルで, 相手を見つけるため. 画像は, 部品で値を直して
+        から別のモデルに渡せるので, たどらない
 
     Returns
     ----------
@@ -4216,17 +4394,46 @@ def linked_nodes(nodes: dict, source: str) -> list[str]:
         入力 (文字, 並び, ポートごとの辞書のどれか) のどれかがその入力を
         指すノードの名前 (定義に書いた順)
     """
-    names = []
-    for name, node in nodes.items():
-        refs = node.get("inputs") or []
-        if isinstance(refs, str):
-            refs = [refs]
-        elif isinstance(refs, dict):
-            refs = list(refs.values())
-        if any(str(ref).split(":")[0] == source for ref in refs):
-            names.append(name)
+    # ノードは使う順に書いてあるとは限らないので, 増えなくなるまでたどる
+    refs = {name: {ref.split(":")[0] for ref in list_refs(node.get("inputs"))}
+            for name, node in nodes.items()}
+    found, carried = set(), {source}
+    while True:
+        added = {name for name in nodes
+                 if name not in found and refs[name] & carried}
+        if not added:
+            break
+        found |= added
+        carried |= {name for name in added if through
+                    and str(nodes[name].get("unit")).startswith("op.")}
+    names = [name for name in nodes if name in found]
 
     return names
+
+
+def list_refs(inputs: object) -> list[str]:
+    """
+    ノードの入力に書いた参照を, 1 つの並びにする関数
+
+    Parameters
+    ----------
+    inputs: object
+        参照の文字, その並び, ポートごとの辞書のどれか (辞書の値は並びでも
+        よい. 無ければ None)
+
+    Returns
+    ----------
+    refs: list[str]
+        参照 (書いた順)
+    """
+    if isinstance(inputs, dict):
+        refs = [ref for value in inputs.values() for ref in list_refs(value)]
+    elif isinstance(inputs, (list, tuple)):
+        refs = [ref for value in inputs for ref in list_refs(value)]
+    else:
+        refs = [] if inputs is None else [str(inputs)]
+
+    return refs
 
 
 def is_commit(revision: object) -> bool:
@@ -4286,7 +4493,7 @@ def recipe_problem(
     problem = None
     if index >= len(sources):
         return problem
-    for name in linked_nodes(nodes, sources[index]):
+    for name in linked_nodes(nodes, sources[index], key == "tokenizer"):
         params = nodes[name].get("params") or {}
         if name not in based or "model_name" not in params:
             continue
@@ -4914,12 +5121,19 @@ BASED_APPLY = '''    # 出力先を作る前に見つけた文と, transformers 
 
     # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
     # 学習するものが無ければ止まる)
-    result = set_trainable(model, based,
-                           list(cfg.model.get("trainable") or []))
+    result = set_trainable(
+        model, based, list(cfg.model.get("trainable") or []),
+        run=lambda: feed(model, x_train[:2])
+    )
     if result["unmatched"]:
         print("config の model.trainable の名前に当たるパラメータがありま"
               "せん: " + ", ".join(result["unmatched"]))
         sys.exit(1)
+    if result["idle"]:
+        print(IDLE.format(names=", ".join(result["opened"] or based)))
+        sys.exit(1)
+    for note in result["notes"]:
+        experiment.logger.warning(note)
     if not result["trainable"]:
         print("学習するパラメータがありません. 頭だけ学習するなら, 既製の重み"
               "を読むノードの後ろに頭 (nn.Linear など) を置いてください")
@@ -5477,6 +5691,7 @@ TRAINABLE = """
   # 既製の重みを読むノードのうち学習するパラメータの名前の接頭辞
   # (nodes.<ノード>.<子> の形の並び. 空ならノードごとに, 層の並び
   # (nn.ModuleList) のうちパラメータが最も多い並びの最後の層とその後ろの子.
+  # 途中の層 (layer) を選んだノードでは, 選んだ層.
   # 層の並びが無ければ, パラメータを持つ子のうち最後の 2 つ. 出力に近い所に
   # 当たらないモデルでは, train.log の「学習する所」を見てここに書く)
   trainable: []"""
@@ -6942,7 +7157,8 @@ def based_lines(problem: dict) -> list[str]:
                    "する (空なら, ノードごとに出力に近い 1 段. 層の並び "
                    "`nn.ModuleList` があれば, パラメータが最も多い並びの最後の"
                    "層とその後ろの子で, Whisper "
-                   "のエンコーダーなら `layers.3` と `layer_norm`. 無ければ"
+                   "のエンコーダーなら `layers.3` と `layer_norm`. 途中の層 "
+                   "(`layer`) を選んだノードでは, 選んだ層. 無ければ"
                    "パラメータを持つ子のうち最後の 2 つで, `resnet18` なら "
                    "`layer4` と `fc`. モデルによっては出力に近い所に当たらない"
                    "ので, 学習する所は `train.log` で確かめ, 違えば "

@@ -611,13 +611,15 @@ def test_table_text_suggestions(tmp_path: Path) -> None:
     assert values[f"{PART}.target.column"] == [TARGET]
 
 
-@pytest.mark.parametrize("table", [False, True])
+@pytest.mark.parametrize("table, method", [
+    (False, "finetune"), (True, "finetune"), (False, "partial")
+])
 def test_translate_finetune_trains(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: bool, method: str
 ) -> None:
     """
-    文のフォルダか 1 つの表のデータで, 小さな Marian を 2 エポック微調整
-    し, 判定の表と推論パッケージの確認まで通すことを確かめる関数
+    文のフォルダか 1 つの表のデータで, 小さな Marian の全体か一部を 2 エポック
+    微調整し, 判定の表と推論パッケージの確認まで通すことを確かめる関数
     (ライブラリが無ければ飛ばす. ネットワークを使わない)
 
     定義の入力は attention_mask を input_ids より先に書き, 学習でも名前で
@@ -633,6 +635,8 @@ def test_translate_finetune_trains(
         pytest が用意する差し替え
     table: bool
         文のフォルダの代わりに, 元の文と正解の文を並べた表を使うか
+    method: str
+        作り方 (一部を微調整するときは, デコーダーの最後の層を学習する)
 
     Returns
     ----------
@@ -648,7 +652,8 @@ def test_translate_finetune_trains(
     saved = save_tiny_marian(tmp_path, transformers)
 
     # 問題の設定の段階: 書き出しとレシピの下書き
-    problem = translate_problem(tmp_path, table)
+    problem = answer(translate_problem(tmp_path, table), f"{PART}.method",
+                     method)
     project = tmp_path / "project"
     make_project(problem, project)
     start = recipe_from(problem)
@@ -700,6 +705,9 @@ def test_translate_finetune_trains(
     assert before["trivial_name"].startswith("微調整の前の既製のモデル")
     log = runs[0].read_text(encoding="utf-8")
     assert "テスト用の CER" in log
+    if method == "partial":
+        assert "学習する所: nodes.marian.model.model.decoder.layers.0\n" in log
+        assert "調べられませんでした" not in log
 
     # データの入力を, 定義の書き方の順でなくデータセットの名前で渡した
     assert ("1 バッチの確認で足した値: "
