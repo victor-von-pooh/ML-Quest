@@ -1549,18 +1549,26 @@ def start_texts(
         texts = [f"始めの値を {count:,} 通り試しましたが、条件を守れた答えはあ"
                  "りません。"]
         return texts
-    texts = [f"始めの値を {count:,} 通り試した中で、最も良い答えです。" + (
+    lost, left = row["lost"], count - row["lost"]
+    texts = [(
+        f"始めの値を {count:,} 通り試しました。{lost:,} 通りは式の値を計算できな"
+        f"かったので、残りの {left:,} 通りの中で最も良い答えです。" if lost else
+        f"始めの値を {count:,} 通り試した中で、最も良い答えです。"
+    ) + (
         f"ほかに {rest:,} 通りが、ほぼ同じ良さの答えに着きました。" if rest
         else "同じ良さの答えに着いたものは、ほかにありません。"
     )]
-    # 比べる相手より悪ければ, 同じ答えに何度着いていても, もっと良い答えがある
+    # 比べる相手より悪ければ, 同じ答えに何度着いていても, もっと良い答えがある.
+    # 計算できたものが 1 通りだけなら, 答えが割れるかは分からない
     more, same = more_starts(count), row["same"]
-    split = same <= FEW_SAME and same < count
+    split = same <= FEW_SAME and (same < left or left < count and left == 1)
     if not reached and (split or WORSE in found.names) and count < more:
         texts.append(
             "まだ試していない始めの値から、もっと良い答えが見つかるかもしれませ"
             f"ん。求める値の行の「{starts_example(count)}」を「"
             f"{starts_example(more)}」に増やして確かめてください。"
+            + ("求める値の範囲を、式を計算できる値に絞ると、除かれる数が減りま"
+               "す。" if lost else "")
         )
 
     return texts

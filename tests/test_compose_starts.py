@@ -365,6 +365,28 @@ def test_split_answers_are_told(tmp_path: Path) -> None:
     assert "増やして" not in judged(tmp_path, groups)
 
 
+def test_starts_without_a_value_are_told(tmp_path: Path) -> None:
+    """
+    式の値を計算できなかった始めの値の数を伝え, 残りの数の中で答えが割れたかを見
+    る. もっと試すことを勧めるときは, 範囲の絞り方も伝える
+    """
+    lost = [(None, None)] * 9
+    split = judged(tmp_path, [(1.0, 0.0), *lost, *[(1.5, 0.0)] * 6])
+    assert ("始めの値を 16 通り試しました。9 通りは式の値を計算できなかったので、"
+            "残りの 7 通りの中で最も良い答えです。同じ良さの答えに着いたものは、"
+            "ほかにありません。") in split
+    assert MORE in split and "絞ると、除かれる数が減ります。" in split
+
+    # 残りが全て同じ答えに着けば, 増やすことを勧めない
+    agreed = judged(tmp_path, [(1.0, 0.0), (1.0, 0.0), *lost])
+    assert "残りの 2 通りの中で" in agreed and "ほかに 1 通りが" in agreed
+    assert "増やして" not in agreed and "絞ると" not in agreed
+
+    # 1 通りしか残らなければ, 割れるかが分からない
+    assert "増やして" in judged(tmp_path, [(1.0, 0.0), *lost])
+    assert "計算できなかった" not in judged(tmp_path, [(1.0, 0.0), (1.5, 0.0)])
+
+
 def test_answers_that_break_conditions_are_not_counted(
     tmp_path: Path
 ) -> None:
