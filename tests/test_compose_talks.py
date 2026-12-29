@@ -30,7 +30,7 @@ from test_assembly import load_script
 from test_compose_graphs import write_roads
 from test_compose_language import POLICY, shaped
 from test_compose_training import export_dataset
-from test_compose_tuning import TRAINING, results_of, train
+from test_compose_tuning import TRAINING, bundle_of, results_of, train
 
 # 式で使うものの欄
 NAMES = f"{PART}.compose.names"
@@ -616,6 +616,82 @@ def test_model_reads_earlier_turns(
 
     # 全ての会話を使ったので, 使わない件の表は出ない
     assert "used_rows" not in found
+
+    # 推論の段階で同じ会話を渡しても, 学習の終わりと同じ文を書く
+    bundle = bundle_of(run)
+    column = "prompt" if parted else (
+        "chosen" if kind == "preference" else "messages"
+    )
+    talks = [spoken(f"{row['prompt'].split('>')[0]}>", row["target"], AGAIN)
+             for row in rows]
+    frame = pytest.importorskip("ml_inference").predict(
+        bundle, pd.DataFrame({column: talks})
+    )
+    assert list(frame["prediction"]) == [row["prediction"] for row in rows]
+
+
+@pytest.mark.parametrize(("parted", "others", "system"), [
+    (False, "9>", "9>"), (False, "8>", None), (False, "", None),
+    (True, "9>", "9>")
+])
+def test_shared_system_is_kept(
+    parted: bool, others: str, system: Optional[str], speaker: Path,
+    tmp_path: Path
+) -> None:
+    """
+    学習用の全ての会話が同じ system の発言で始まるときだけ, 推論で文だけを渡し
+    たときにも, その発言を先頭に付ける. 書き終える番号は, 学習した会話の終わりの
+    印も使う
+    """
+    omegaconf = pytest.importorskip("omegaconf")
+    project = tmp_path / "project"
+    make_project(tuned("answers", write_dialogues(
+        tmp_path, "answers", count=60, parted=parted
+    ), tmp_path / "copies", speaker), project)
+    script: Any = load_script(project, "system_train")
+    cfg = omegaconf.OmegaConf.load(project / "configs/default/train.yaml")
+    script.add_language_bundle = made = Mock(return_value={"reason": None})
+    heads = [[{"role": "system", "content": text}] * bool(text)
+             for text in ("9>", others)]
+    name, answers = ("prompt", "completion") if parted else ("messages",) * 2
+    talks = [head + spoken("12>", "2", AGAIN, "2") for head in heads]
+    script.make_inference(
+        cfg, Mock(run_dir=str(tmp_path)), Mock(eos_token_id=1),
+        {"policy": "モデル"}, [], {"policy": []},
+        {name: [*talks, "会話でない行"]}, {"train": {answers: [[5, 7]]}}
+    )
+    given = made.call_args.kwargs
+    assert (given["column"], given["chat"]) == (name, True)
+    assert given["system"] == system and given["ends"] == [1, 7]
+
+
+@pytest.mark.parametrize("parted", [False, True])
+def test_shortened_talk_is_given_as_read(
+    parted: bool, speaker: Path, tmp_path: Path
+) -> None:
+    """
+    長い会話の途中までを学ぶときは, 推論パッケージと比べる会話も, 読ませた所まで
+    にする
+    """
+    config, transformers = (pytest.importorskip(name)
+                            for name in ("omegaconf", "transformers"))
+    table = write_dialogues(tmp_path, "answers", count=60, parted=parted)
+    project = tmp_path / "project"
+    make_project(tuned("answers", table, tmp_path / "copies", speaker),
+                 project)
+    script: Any = load_script(project, "short_train")
+    cfg = config.OmegaConf.load(project / "configs/default/train.yaml")
+    talk = spoken("12>", "2", AGAIN, "2")
+    values = {"prompt": [talk[:1]], "completion": [talk[1:]]} if parted else {
+        "messages": [talk]
+    }
+    tokenizer = transformers.AutoTokenizer.from_pretrained(speaker)
+    for limit, count in ((32, 3), (8, 1)):
+        cfg.language.max_tokens = limit
+        _, (sample,), _, _ = script.number_texts(cfg, tokenizer, {
+            split: dict(values) for split in ("train", "test")
+        })
+        assert sample["text"] == talk[:count]
 
 
 def test_dropped_talks_are_shown(speaker: Path, tmp_path: Path) -> None:

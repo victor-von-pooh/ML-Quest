@@ -507,8 +507,8 @@ def test_uses_are_written_only_when_answered(tmp_path: Path) -> None:
 ])
 def test_written_texts_are_not_uses(line: str) -> None:
     """
-    既製のモデルが書く文は, 書かなくても表に残る. 使う値の欄に書いたら, それを
-    伝え, 候補にも出さない
+    既製のモデルが書く文は, 書かなくても推論の段階で受け取れる. 使う値の欄に書い
+    たら, それを伝え, 候補にも出さない
 
     Parameters
     ----------
@@ -524,5 +524,6 @@ def test_written_texts_are_not_uses(line: str) -> None:
     reading = read_compose(names, "誤差: ce(出力, qa_labels)",
                            data={"問い": [1], "答え": [1]}, uses=line)
     fault, = reading.faults
-    assert fault.field == "uses" and "書かなくても表になります。" in fault.message
+    assert fault.field == "uses"
+    assert "書かなくても、推論の段階で受け取れます。" in fault.message
     assert use_samples(reading) == []

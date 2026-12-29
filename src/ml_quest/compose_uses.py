@@ -9,7 +9,7 @@ from ml_quest.compose_check import (
 )
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_joined import joins_rows
-from ml_quest.compose_language import is_language
+from ml_quest.compose_language import is_language, writing_names
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
@@ -219,12 +219,15 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         return None
     if any(uses_text(checker, text)
            for text in (formula, *item.get("beside", []))):
-        return Fault(
-            "uses", number, shown,
+        return Fault("uses", number, shown, (
+            "調整した言語モデルが書く文は、この欄に書かなくても、推論の段階で受"
+            "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
+            "きを書きます。この行を消してください。"
+        ) if writing_names(reading) else (
             "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
             "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
             "さい。"
-        )
+        ))
     if name in checker.names and formula.strip() != name:
         return Fault(
             "uses", number, shown,
