@@ -15,6 +15,7 @@ from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, kinds_text, listed_names, plain_name
 )
+from ml_quest.compose_photos import photos_text, shrinking_step
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
     RESIZE_HINT, beside_columns, beside_name, data_columns, data_shapes,
@@ -137,14 +138,19 @@ ARRAY_STEP_NOTE = ("正解の配列は、データの分析の段階で (チャ�
                    "並びにそろえる必要があります。正解の手順に、正解の配列をそろえる手順 "
                    "(align_array) を置いてください。")
 
+# 画像を使う式の下書きで, 色と値について伝える通知
+COMPOSE_COLOR_NOTE = (
+    "灰色とカラーが混ざるなら、どちらかにそろえてください。式の image は、0 から 1 "
+    "の画素の値になります。"
+)
+
 # 書いた式で学ぶ問題の下書きで, 1 件の中身の種類ごとに決めることの通知. 式は
 # 書き出した値をそのまま使うので, 値を変える手順は下書きに入れない
 COMPOSE_NOTES = {
     None: "式の値は、ここで書き出した値の単位になります。欠けた値があれば、"
           "「欠損の補完」か「欠損のある行の削除」の手順で無くしてください。",
     "image": "画像の大きさがそろわないなら、1 件ごとの前処理に「画像のリサイズ」"
-             "を足してください。灰色とカラーが混ざるなら、どちらかにそろえてくだ"
-             "さい。式の image は、0 から 1 の画素の値になります。",
+             "を足してください。" + COMPOSE_COLOR_NOTE,
     "text": "文は、語彙の番号の並びにして書き出します。語彙の大きさと並びの長さ"
             "を、式に書いた大きさに合わせてください。",
     "audio": "音声の長さとチャンネルの数がそろわないなら、1 件ごとの前処理でそろ"
@@ -1424,10 +1430,19 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             reading, kind, shape, [CONTENT_NAMES["image"], *files, *near]
         )
 
+    # 学習するモデルが大きい写真を丸ごと計算すると, メモリと時間が足りなくなる
+    shrinking = shrinking_step(problem) if kind == "image" else None
+    if shrinking:
+        recipe["item_steps"] = [shrinking]
+
     # ロボットの実演の記録は, カメラごとに大きさが違うので, 手順も 1 台ずつ決める
     shots = {name: camera_steps(reading, name, trait)
              for name, trait in traits.items() if "camera" in trait}
     basics = COMPOSE_NOTES[kind]
+    photos = photos_text(problem) if kind == "image" else ""
+    if photos:
+        # 大きさはそろっているので, 写真を縮めることと, 色だけを伝える
+        basics = photos + COMPOSE_COLOR_NOTE
     count = even_count(reading, traits.get(CONTENT_NAMES["pointcloud"])) if (
         kind == "pointcloud"
     ) else None

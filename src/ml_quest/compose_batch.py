@@ -43,10 +43,12 @@ FIXED = "モデル $model の行の LoRA を外して重みを固定する"
 
 
 class Limit(NamedTuple):
-    # 1 回に渡す件数, その件数に決めた公開のモデルの名前, 件数を増やす方法
+    # 1 回に渡す件数, その件数に決めたモデルの名前, 件数を増やす方法, 公開のモデルでな
+    # く, 学習するモデルが丸ごと計算する 1 件が大きいからか
     count: int
     model: str
     ways: str
+    whole: bool = False
 
 
 def batch_limit(
