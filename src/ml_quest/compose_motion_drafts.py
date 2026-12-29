@@ -6,6 +6,8 @@
 # 録の列に合わせる. 問いの答えから決めるので, 問題の設定のモジュールを読まない
 from typing import Mapping, NamedTuple, Optional, Sequence, Union
 
+from ml_quest.compose_names import SHOWN_KINDS, kinds_text
+
 # 例の先頭の行 (# で始まる行は読み飛ばす)
 FIRST = "# 列の名前と数を、自分のものに書き替えてください"
 FITTED = "# 入れた記録の列に合わせてあります"
@@ -52,6 +54,10 @@ class Columns(NamedTuple):
     success: Optional[str] = None
         成功した行にだけ 1 が付く列の, 式で使う名前 (記録に無いか, 数の報酬があ
         れば None)
+    task: Optional[str] = None
+        作業の文の列の, 式で使う名前 (作業を区別しない記録では None)
+    tasks: tuple[str, ...] = ()
+        作業の文. 並びの順が, 種類ごとの番号
     """
     states: tuple[str, ...]
     actions: tuple[str, ...]
@@ -59,6 +65,8 @@ class Columns(NamedTuple):
     sizes: Mapping[str, tuple[float, float]]
     reward: Optional[str] = None
     success: Optional[str] = None
+    task: Optional[str] = None
+    tasks: tuple[str, ...] = ()
 
 
 class Pictures(NamedTuple):
@@ -79,6 +87,8 @@ class Pictures(NamedTuple):
         状態と操作の名前から, 列ごとの値の中心と幅 (操作は 1 歩分)
     run: str = "episode"
         1 回の実演ごとの番号の列の, 式で使う名前
+    task: Optional[str] = None
+        作業の文の列の, 式で使う名前 (作業を区別しない記録では None)
     """
     images: tuple[str, ...]
     state: Optional[str]
@@ -86,6 +96,7 @@ class Pictures(NamedTuple):
     steps: int
     sizes: Mapping[str, Sequence[tuple[float, float]]]
     run: str = "episode"
+    task: Optional[str] = None
 
 
 # カメラのある記録に合わせた例を入れる, 課題の種類 (form.motion_kind の値) と, その
@@ -316,6 +327,9 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
     lines += listed_lines("操作の", pictures.sizes[action])
     if state:
         lines.append(f"今 = ({state} - 状態の中心) / 状態の幅")
+
+    # 作業を渡さないと, 作業がいくつもある記録では, その平均の動きを学ぶ
+    given += [pictures.task] if pictures.task else []
     chunk = f"reshape({action}, -1, {steps}, {count})" if steps > 1 else action
     size = f"{steps} x {count}" if steps > 1 else count
     lines += [f"先の操作 = ({chunk} - 操作の中心) / 操作の幅",
@@ -440,9 +454,19 @@ def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
         "変化 = 次の今 - 今", f"操作 = {scaled(actions, '操作の')}"
     ))
 
+    # 作業がいくつもある記録では, 動かし方と良さに, 作業も渡す. 渡さないと, 作業の
+    # 平均の動きを学ぶ
+    known = f", {columns.task}" if columns.task else ""
+    policy, critic = (f"今{known}", f"今, 操作{known}") if known else (
+        f"{size}", f"{size}, {count}"
+    )
+    move = f"P(今{known})"
+
     # 着いてほしい状態と, 報酬
     goal = f"目標 = ([{', '.join('0' * size)}] - 状態の中心) / 状態の幅"
-    rated, value = rated_lines(columns, goal)
+    rated, value = rated_lines(
+        columns, goals_line(columns) if goals_apart(columns) else goal
+    )
 
     # 何行も先まで続けて動かす例に要る行
     longer = "\n".join((
@@ -457,23 +481,23 @@ def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
              "sqrt(mse(W(今, 操作), 変化))")
     given = f"動かす操作 ({', '.join(actions)} と並べる): "
     back = "操作の幅 + 操作の中心"
-    chunk = f"reshape(P(今), -1, {AHEAD}, {count})"
+    chunk = f"reshape({move}, -1, {AHEAD}, {count})"
 
     drafts = {
         "rewards": {
             "names": f"""{start}
 {rated}
-P: モデル {size} -> {count}
-Q: モデル {size}, {count} -> 1
-遅いQ: モデル {size}, {count} -> 1, Q を 0.05 で追う
-得 = stop(Q(今, 操作) - Q(今, P(今)))
+P: モデル {policy} -> {count}
+Q: モデル {critic} -> 1
+遅いQ: モデル {critic} -> 1, Q を 0.05 で追う
+得 = stop(Q(今, 操作{known}) - Q(今, {move}{known}))
 重み = exp(min(3 * 得 / mean(abs(得)), 4))""",
-            "terms": f"価値 (Q だけ): mse(Q(今, 操作), {value})\n動かし方 (P だ"
-            "け): mean(重み * (P(今) - 操作)^2)",
-            "measures": "記録より良くなる見込み (大きいほど良い): mean(Q(今, P("
-            "今)) - Q(今, 操作))\n記録した操作との差 (小さいほど良い): sqrt(mse"
-            "(P(今), 操作))",
-            "uses": f"{given}P(今) * {back}"
+            "terms": f"価値 (Q だけ): mse(Q(今, 操作{known}), {value})\n動かし方"
+            f" (P だけ): mean(重み * ({move} - 操作)^2)",
+            "measures": "記録より良くなる見込み (大きいほど良い): mean(Q(今, "
+            f"{move}{known}) - Q(今, 操作{known}))\n記録した操作との差 (小さい"
+            f"ほど良い): sqrt(mse({move}, 操作))",
+            "uses": f"{given}{move} * {back}"
         },
         "model": {
             "names": f"""{start}
@@ -500,19 +524,67 @@ P: モデル {size} -> {count}
         "imitation": {
             "names": f"""{longer}
 {model}
-P: モデル {size} -> {AHEAD * count}
-動き: {AHEAD} 回, 始め 今, 次 動き + W(動き, P(動き)[:, :{count}])""",
+P: モデル {policy} -> {AHEAD * count}
+動き: {AHEAD} 回, 始め 今, 次 動き + W(動き, P(動き{known})[:, :{count}])""",
             "terms": f"{world}\n実演のまね (P だけ): mse({chunk}, 先の操作)",
             "measures": f"続けて {AHEAD} 行動かしたときの実演とのずれ (小さいほ"
             f"ど良い、最良 0): sqrt(mse(動き[-1], 着いた先))\n{STILL}\n{drift}"
             "\n実演の操作との差 (小さいほど良い、最良 0): "
             f"sqrt(mse({chunk}, 先の操作))",
-            "uses": f"{given}P(今)[:, :{count}] * {back}\n次の {AHEAD} 行分の操"
+            "uses": f"{given}{move}[:, :{count}] * {back}\n次の {AHEAD} 行分の操"
             f"作: {chunk} * {back}"
         }
     }
 
     return drafts
+
+
+def goals_apart(columns: Columns) -> bool:
+    """
+    報酬から学ぶ例で, 着いてほしい状態を作業ごとに書く行を入れるかを返す関数
+
+    Parameters
+    ----------
+    columns: Columns
+        記録の列
+
+    Returns
+    ----------
+    apart: bool
+        作業ごとに書く行を入れるか (報酬か成功の列があれば, 目標は書かない. 作
+        業の種類が多く, 番号の全てを画面に出せなければ, 目標は 1 つにする)
+    """
+    few = columns.task is not None and len(columns.tasks) <= SHOWN_KINDS
+    apart = few and columns.reward is columns.success is None
+
+    return apart
+
+
+def goals_line(columns: Columns) -> str:
+    """
+    着いてほしい状態を, 作業ごとに書く行を作る関数
+
+    Parameters
+    ----------
+    columns: Columns
+        記録の列 (goals_apart が True のもの)
+
+    Returns
+    ----------
+    goals: str
+        番号の順の一覧と, その行の作業の目標を引く行. 作業の文の改行は空白にする
+    """
+    size = len(columns.states)
+    state = f"[{', '.join('0' * size)}]"
+    texts = kinds_text([" ".join(text.split()) for text in columns.tasks])
+    goals = (
+        "# 行き先には、着いてほしい状態を、作業の番号の順に書きます "
+        f"({texts})\n行き先: [{', '.join([state] * len(columns.tasks))}]\n"
+        f"目標 = (reshape(行き先[{columns.task}], -1, {size}) - 状態の中心) / 状"
+        "態の幅"
+    )
+
+    return goals
 
 
 def rated_lines(columns: Columns, goal: str) -> tuple[str, str]:
@@ -533,7 +605,8 @@ def rated_lines(columns: Columns, goal: str) -> tuple[str, str]:
     value: str
         今の報酬に, 次の行からの良さの見込みを足した式
     """
-    later = "遅いQ(次の今, P(次の今))"
+    known = f", {columns.task}" if columns.task else ""
+    later = f"遅いQ(次の今, P(次の今{known}){known})"
     if columns.reward is not None:
         rated = "\n".join((
             *spread_lines("報酬の", [columns.reward], columns.sizes),

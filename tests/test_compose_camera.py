@@ -33,7 +33,9 @@ STATE = ["state_x", "state_y"]
 FIRST = ["action_dx", "action_dy", "action_grip", "action_tilt"]
 
 
-def pictured(root: Path, cameras: tuple = ("top",), **form: list) -> dict:
+def pictured(
+    root: Path, cameras: tuple = ("top",), tasks: int = 1, **form: list
+) -> dict:
     """
     写真を見て実演をまねる課題に, カメラのある記録を入れる関数
 
@@ -43,6 +45,8 @@ def pictured(root: Path, cameras: tuple = ("top",), **form: list) -> dict:
         記録を作る場所
     cameras: tuple = ("top",)
         カメラの名前
+    tasks: int = 1
+        作業の文の種類の数
     form: list
         替える部品の答え
 
@@ -54,7 +58,7 @@ def pictured(root: Path, cameras: tuple = ("top",), **form: list) -> dict:
     pytest.importorskip("ml_eda")
     problem = shaped(**{**FORMS["pictures"], **form})
     problem = answer(problem, f"{PART}.role", COMPOSE)
-    problem = attached(problem, root, cameras)
+    problem = attached(problem, root, cameras, tasks)
 
     return problem
 
@@ -64,7 +68,7 @@ def test_record_columns_are_names(tmp_path: Path) -> None:
     カメラの画像と, まとめた状態と操作と, 残りの列が式の名前になる. 作業の名前は
     種類ごとの番号になる. 画像のファイルの大きさの列は使えない
     """
-    problem = pictured(tmp_path, ("top", "wrist"))
+    problem = pictured(tmp_path, ("top", "wrist"), 2)
     shapes = problem["data"]["shapes"]
     assert {name: trait.get("shape") for name, trait in shapes.items()} == {
         "image": [3, 8, 12], "camera_wrist": [3, 8, 12], "state": [2],
@@ -196,7 +200,7 @@ def test_unmeasured_moments_are_dropped(tmp_path: Path) -> None:
     状態か操作の測れなかった時刻は, その行だけを書き出すときに除く
     """
     eda = pytest.importorskip("ml_eda")
-    root = test_demonstrations.write_records(tmp_path / "robot", ("top",))
+    root = test_demonstrations.write_records(tmp_path / "robot", ("top",), 1)
     file = next((root / "data").rglob("*.parquet"))
     table = pd.read_parquet(file)
     table.at[3, "observation.state"] = [np.nan, 3.0]

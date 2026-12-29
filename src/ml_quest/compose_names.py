@@ -30,6 +30,9 @@ BESIDE_NAME = "columns"
 # り, 1 列ずつ並べると式が長くなる)
 STATE, ACTION = "state", "action"
 
+# ロボットの実演の記録で, 実演ごとの作業の文の列 (ML-EDA の読み込みが作る)
+TASK_COLUMN = "task"
+
 # まとめた列を説明するときに並べる, 列の名前の数
 SHOWN_COLUMNS = 6
 
