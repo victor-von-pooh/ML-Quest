@@ -857,6 +857,32 @@ def beside_columns(
     return columns
 
 
+def is_target_array(problem: dict, name: str) -> bool:
+    """
+    式で使うデータの名前が, 正解の配列を指すかを返す関数
+
+    target という名前の, 1 件に 1 つの数の列は, ほかの列と同じに使う
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    name: str
+        式で使うデータの名前
+
+    Returns
+    ----------
+    found: bool
+        正解の配列なら True
+    """
+    trait = data_traits(problem).get(name, {})
+    found = name == TARGET_NAME and "beside" not in trait and (
+        content_kind_of(problem) in CONTENT_NAMES
+    )
+
+    return found
+
+
 def beside_name(problem: dict) -> str:
     """
     画像や音声と一緒に置いた表の列をまとめる材料の, 名前を決める関数

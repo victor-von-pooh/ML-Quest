@@ -22,6 +22,9 @@ SIZE_COLUMNS = {
 # ML-EDA が画像のファイルから読んで表に足す, 式では使わない列
 HEADER_COLUMNS = (*SIZE_COLUMNS["image"], "mode", "format")
 
+# いくつもの配列を 1 つにまとめるファイルの, ML-EDA の記録での呼び方
+PACKED = ".npz"
+
 # 列に無い, 決まった大きさの軸 (点群の 1 点は x, y, z)
 FIXED_SIZES = {"pointcloud": (3,)}
 
@@ -42,6 +45,11 @@ VARIED_SHARE, VARIED_MIDDLE, VARIED_LOW, VARIED_COUNT = 0.6, 0.1, 0.2, 20
 # いはテストで確かめる)
 MAX_KINDS = 50
 COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
+
+# 数値の配列の表のうち, ML-EDA が配列から作る列. target で始まる列は, 正解の配列
+# があるときだけ作る (ML-EDA の読み込みと同じ. 食い違いはテストで確かめる)
+ARRAY_COLUMNS = ("path", "min", "max", "mean", TARGET_NAME, "target_min",
+                 "target_max", "target_mean")
 
 
 def content_shapes(
@@ -72,10 +80,11 @@ def content_shapes(
         件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
         (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
-        との番号を付けるなら, column_kinds が kinds と names に替える). カメラの
-        あるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
-        は空の辞書. グラフでは graph_traits の記録. 表と文では None (表の列はどれ
-        も 1 つの値, 文の長さは語彙の手順で決まる)
+        との番号を付けるなら, column_kinds が kinds と names に替える), 表でなく
+        .npz に配列として入っていたなら packed (True). カメラのあるロボットの実
+        演の記録では recorded_traits の記録. 形の分からないものは空の辞書. グラ
+        フでは graph_traits の記録. 表と文では None (表の列はどれも 1 つの値, 文
+        の長さは語彙の手順で決まる)
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)
@@ -125,6 +134,15 @@ def content_shapes(
             column for column in placed
             if column not in {item["column"] for item in paired}
         ])
+
+    # .npz に配列と一緒に入れた, 1 件に 1 つの値. ML-EDA は表の列にする
+    if (source.get("array_choice") or {}).get("form") == PACKED:
+        made = [column for column in ARRAY_COLUMNS
+                if TARGET_NAME in shapes or not column.startswith(TARGET_NAME)]
+        shapes |= {name: {**trait, "packed": True} for name, trait
+                   in beside_traits(data.frame, shapes, [
+                       column for column in data.frame if column not in made
+                   ]).items()}
 
     return shapes or None
 
