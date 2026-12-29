@@ -113,6 +113,181 @@ def counted_message(checker: "Checker", text: str, used: bool = False) -> str:
     return message
 
 
+def alike_message(checker: "Checker", text: str) -> str:
+    """
+    ones(x) のように, 大きさを書く所に値を渡した式を断り, 書き方を伝える文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: z[3:4] * ones(x)
+
+    Returns
+    ----------
+    message: str
+        直す所と書き方の文 (そういう所が無ければ空)
+    """
+    source, call, item = alike_call(checker, text)
+    if call is None:
+        return ""
+    value, name = spliced(source, item), call.func.id
+    message = (f"{spliced(source, call)} の {value} は値なので、大きさには使えませ"
+               "ん。大きさは、軸ごとの数で書きます。")
+    fixed = alike_text(checker, source, call, item)
+    if fixed:
+        alike = "件数" if len(call.args) > MADE[name][0] + 1 else "大きさ"
+        making = {"zeros": " 0 を並べる", "ones": " 1 を並べる"}.get(
+            name, "乱数を引く"
+        )
+        message += f"{value} と同じ{alike}で{making}なら、「{fixed}」と書きます。"
+
+    return message
+
+
+def spelled_alike(checker: "Checker", text: str) -> str:
+    """
+    大きさを書く所に値を渡した式を, 値と同じ件数だけ並べる書き方に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: z[3:4] * ones(x)
+
+    Returns
+    ----------
+    spelled: str
+        直した式. 例: z[3:4] * (x * 0 + 1) (直す所が無いか, 1 つでも直せない所が
+        あれば, 元の式)
+    """
+    spelled = text
+    while True:
+        source, call, item = alike_call(checker, spelled)
+        if call is None:
+            return spelled
+        fixed = alike_text(checker, source, call, item)
+        if not fixed:
+            return text
+        whole = source.encode()
+        spelled = (whole[:call.col_offset] + fixed.encode()
+                   + whole[call.end_col_offset:]).decode()
+
+
+def alike_call(
+    checker: "Checker", text: str
+) -> tuple[str, Optional[ast.Call], Optional[ast.expr]]:
+    """
+    大きさを書く所に値を渡した呼び出しを, 式から探す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    source: str
+        書き方をそろえた式
+    call: Optional[ast.Call]
+        初めに見つけた呼び出し (無ければ None)
+    item: Optional[ast.expr]
+        大きさの所に書いた値
+    """
+    source, tree = parsed(text)
+    for node in ast.walk(tree or ast.Constant(0)):
+        name = getattr(getattr(node, "func", None), "id", "")
+        if name not in ("zeros", "ones", "normal", "uniform", "randint"):
+            continue
+        for item in node.args[MADE[name][0]:]:
+            if is_measured(checker, item):
+                return source, node, item
+
+    return source, None, None
+
+
+def is_measured(checker: "Checker", item: ast.expr) -> bool:
+    """
+    データか座標か学習で決まる値から計算する値かを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    item: ast.expr
+        大きさを書く所の構文木
+
+    Returns
+    ----------
+    measured: bool
+        そうなら True (決まっている数と, 件数や step だけの式なら False)
+    """
+    reading, seen = checker.reading, set()
+    values = {*checker.data, *reading.places, *reading.unknowns,
+              *reading.models, *reading.outputs} - {*reading.constants}
+    waiting: list[ast.AST] = [item]
+    while waiting:
+        names = {normal_name(node.id) for node in ast.walk(waiting.pop())
+                 if isinstance(node, ast.Name)}
+        if names & values:
+            return True
+        rows = [parsed(reading.values[name])[1] for name in names - seen
+                if name in reading.values]
+        waiting += [row for row in rows if row is not None]
+        seen |= names
+
+    return False
+
+
+def alike_text(
+    checker: "Checker", source: str, call: ast.Call, item: ast.expr
+) -> str:
+    """
+    値と同じ件数だけ並べる, 直した書き方を作る関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        書き方をそろえた式
+    call: ast.Call
+        大きさを書く所に値を渡した呼び出し
+    item: ast.expr
+        その値
+
+    Returns
+    ----------
+    text: str
+        式. 例: ones(x, 4) なら (x * ones(1, 4) * 0 + 1) (値の後に数だけが並ばな
+        いか, 1 件に 1 つの値でないものを広げるなら空)
+    """
+    name = call.func.id
+    place, alike, _ = MADE[name]
+    others = [spliced(source, size) for size in call.args[place + 1:]]
+    if item is not call.args[place] or not all(
+        size.isdecimal() for size in others
+    ):
+        return ""
+    like = spliced(source, item)
+    if others and (like in checker.reading.places
+                   or checker.data.get(like) == [1]):
+        like += f" * ones(1, {', '.join(others)})"
+    elif others:
+        return ""
+    elif name in ("zeros", "ones"):
+        like = wrapped(like)
+    text = alike.format(like=like, most=wrapped(
+        spliced(source, call.args[0])
+    ))
+
+    return f"({text})" if name == "zeros" else text
+
+
 def is_counted(node: ast.AST, known: set[str]) -> bool:
     """
     件数を書く場所に, 式で使えないものを書いた呼び出しかを返す関数
