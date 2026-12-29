@@ -98,7 +98,7 @@ def test_other_spellings_are_read(formula: str, fixed: str) -> None:
     # 0 か 1 とは限らない値. & は 2 進数の桁ごとの計算のことがある
     "mean(番号 & 1)", "mean(x and y)", "mean(not x)", "mean((x > 0.5) & 番号)",
     # 行を選ぶ印. 掛けた数にすると, 0 番目と 1 番目の行を選ぶ
-    "sum(x[(x > 0.2) & (y > 0.1)])", "sum(x[x != y])",
+    "max(x[(x > 0.2) & (y > 0.1)])", "max(x[x != y])",
     # 違うかを続けて比べる式は, 二通りに読める
     "mean(x != y != n)",
 ])
