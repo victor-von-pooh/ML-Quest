@@ -41,7 +41,7 @@ from ml_quest.problem import (
     questions, set_value, upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
-    DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS
+    DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS, TOGETHER
 )
 from ml_quest.recipe_columns import (
     material_columns, without_column, without_material
@@ -194,6 +194,15 @@ COMPOSE_START_NOTE = (
     "分割は、初めの user の発言までが同じ会話がいつも同じ側に入るように、会話の列"
     "でグループごとにしてあります。無作為に変えると、学習に使った会話の始まりで確"
     "かめることになります。"
+)
+COMPOSE_TOGETHER_NOTE = (
+    "分割は、列「{column}」の値が同じ件がいつも同じ側に入るように、グループごとにし"
+    "てあります。無作為に変えると、学習に使った件とほとんど同じ件で確かめることに"
+    "なり、値が実際より良く出ます。"
+)
+COMPOSE_WRITTEN_NOTE = (
+    "データに分け方が書いてあるので、列「{column}」の値でまとめる分け方は使いませ"
+    "ん。"
 )
 COMPOSE_TARGET_NOTE = (
     f"式で {TARGET_NAME} を使うので、目的変数を、正解の配列の列 "
@@ -1202,12 +1211,12 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     ----------
     recipe: dict
         ML-EDA のレシピ. 分割は, データに書いてある分け方 (無ければ無作為で, 文
-        を番号にする課題は, 問いの列でまとめて分ける. モデルの無い課題は分割し
-        ない). 式で使わない列は削除する. 正解の配列を使うときだけ目的変数があり,
-        画像や音声と組にした配列か, 一緒に置いた表の列を使うときだけ, それを
-        材料に足す. 公開のモデルに渡す画像の色の数と大きさ, 音の周波数とチャン
-        ネルの数は, そのモデルに合わせる. 行の組か順に頼る式のある課題も分割し
-        ない
+        を番号にする課題は, 問いの列でまとめて分ける. まとめて分ける列を答えて
+        いれば, その列. モデルの無い課題は分割しない). 式で使わない列は削除す
+        る. 正解の配列を使うときだけ目的変数があり, 画像や音声と組にした配列か,
+        一緒に置いた表の列を使うときだけ, それを材料に足す. 公開のモデルに渡す
+        画像の色の数と大きさ, 音の周波数とチャンネルの数は, そのモデルに合わせ
+        る. 行の組か順に頼る式のある課題も分割しない
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
@@ -1219,7 +1228,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     elif not whole:
         split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
                  "seed": 0}
-    if reading.sequences and not given:
+    together = None if whole else active_value(problem, TOGETHER)
+    if together and not given:
+        split.update(method="group", column=together)
+    elif reading.sequences and not given:
         # 1 つの問いに答えや組がいくつもある表では, 行ごとに分けると, 同じ問い
         # が学習用と検証用の両方に入る
         split.update(method="group",
@@ -1245,7 +1257,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         run = run_column(near, columns)
         if run and split["method"] == "random":
             split.update(method="group", column=run)
-        notes += row_text(near, run is not None, split["method"])
+        notes += row_text(near, run is not None,
+                          "" if together else split["method"])
     elif TARGET_NAME in names:
         recipe.update({"target": ARRAY_TARGET, "task": "regression",
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
@@ -1303,7 +1316,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
               *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
         fitting or COMPOSE_NOTES[kind]
     ]
-    if reading.sequences and not given:
+    if together:
+        notes.append((COMPOSE_WRITTEN_NOTE if given else COMPOSE_TOGETHER_NOTE)
+                     .format(column=together))
+    elif reading.sequences and not given:
         notes.append(COMPOSE_ASKED_NOTE if asked_talk(reading) is None
                      else COMPOSE_START_NOTE)
     if lacking:

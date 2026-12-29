@@ -39,14 +39,19 @@ from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, chosen_steps,
     data_location,
-    fill_demonstrations, forget_demonstrations, get_value, holds_graphs,
+    fill_demonstrations, fill_scenes, forget_demonstrations, get_value,
+    holds_graphs,
     is_chained, place_draft, reading_options, set_value, settle_form,
     skips_payoff, upgrade_problem
 )
 from ml_quest.questions import (
     AHEAD, AHEAD_TITLE, BY_ID, CONTENT_LOADERS, DEMONSTRATION_LOADER,
-    FILE_ID_COLUMNS, PART, TEXT_COLUMN
+    FILE_ID_COLUMNS, PART, TEXT_COLUMN, TOGETHER
 )
+
+# まとめて分ける列の値の種類が, 確かめるのに少ないとみなす数 (ML-EDA は, これより
+# 少ないと, テスト用を作らないことがある)
+FEW_TOGETHER = 4
 
 # 行が少ないとみなす行の数
 FEW_ROWS = 100
@@ -134,7 +139,7 @@ PHOTO_LOADER = "image_folder"
 # 答え (reading_of)
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
                 "text_columns", "talk_columns", "continued_columns",
-                "missing_depth", "shapes", "split", "unused_split",
+                "missing_depth", "shapes", "split", "unused_split", "scenes",
                 "interval_seconds", "reading", "demonstrations")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
@@ -1462,10 +1467,11 @@ def attach_data(
     updated: dict
         data (source, origin, loader, options, size, modified,
         interval_seconds, text_columns, talk_columns, continued_columns,
-        missing_depth, shapes, split, unused_split) と
+        missing_depth, shapes, split, unused_split, scenes) と
         information.columns を入れた問題の設定. ロボットの実演の記録なら,
         data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
-        使う列, 実演ごとの分割) も
+        使う列, 実演ごとの分割) も. 場面のフォルダを並べたデータなら, 場面ごと
+        にまとめて分ける答えも
 
     Raises
     ----------
@@ -1577,12 +1583,37 @@ def read_values(
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
         **given_split(data, eda.recipe.GIVEN_SPLITS),
+        "scenes": scenes_of(data),
         "demonstrations": demonstration_record(eda, data),
     }
     columns = [str(name) for name in data.frame.columns]
     result = (values, columns)
 
     return result
+
+
+def scenes_of(data: Any) -> Optional[dict]:
+    """
+    場面のフォルダを並べたデータの, 場面の列と数を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    scenes: Optional[dict]
+        column (場面の名前を入れた列) と count (カメラの位置の付いた場面の数).
+        場面が 2 つ以上並んでいなければ None
+    """
+    cameras = (data.source or {}).get("cameras") or {}
+    found = cameras.get("scenes") or {}
+    scenes = {"column": found["column"], "count": found["count"]} if (
+        found.get("column") in data.frame and found.get("count", 0) > 1
+    ) else None
+
+    return scenes
 
 
 def with_steps(problem: dict, location: Path, options: dict) -> dict:
@@ -1717,6 +1748,9 @@ def put_reading(
     # 実演の記録から決まる答え
     if values.get("demonstrations"):
         fill_demonstrations(updated, problem)
+
+    # 場面のフォルダを並べたデータでは, 場面ごとにまとめて分ける
+    fill_scenes(updated, problem)
 
     # グラフのデータに替わったか, ほかのデータに替わったら, 選べる役割が変わる
     if holds_graphs(updated) != holds_graphs(problem) and (
@@ -2898,6 +2932,12 @@ def data_findings(
             "さい。1 回の撮影を 1 件として読み直します"
         ))
 
+    # まとめて分ける列の値の種類が少ないか, 1 件ずつ違うとき
+    column = active_value(problem, TOGETHER)
+    message = together_text(data.frame, column) if column else None
+    if message:
+        found.append(finding("warning", TOGETHER, message))
+
     # 組にも見えるフォルダを, 1 つずつ別のデータとして読んだとき
     separate = separate_text(problem)
     if separate:
@@ -2981,6 +3021,48 @@ def data_findings(
             ))
 
     return found
+
+
+def together_text(frame: pd.DataFrame, column: str) -> Optional[str]:
+    """
+    まとめて分ける列の値の種類が, 確かめるのに向かないことを伝える文を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        データの表
+    column: str
+        まとめて分ける列
+
+    Returns
+    ----------
+    message: Optional[str]
+        画面の文 (列が無いか, 4 種類以上あって同じ値の件があれば None)
+    """
+    if column not in frame:
+        return None
+    count = frame[column].nunique()
+    if count < 2:
+        message: Optional[str] = (
+            f"列「{column}」の値は 1 種類だけなので、まとめて分けられません。全ての"
+            "件が学習用になり、初めてのデータで当たるかを確かめられません。別の列を"
+            "選ぶか、空にしてください"
+        )
+    elif count == len(frame):
+        message = (
+            f"列「{column}」の値は 1 件ずつ違うので、まとめる件がありません。場所や"
+            "動画のように、何件かで同じ値になる列を選んでください"
+        )
+    elif count < FEW_TOGETHER:
+        message = (
+            f"列「{column}」の値は {count} 種類だけなので、確かめに使えるのは 1 種"
+            "類か 2 種類です。どれを使うかで値が大きく変わります。種類を増やせるな"
+            "ら、増やしてください"
+        )
+    else:
+        message = None
+
+    return message
 
 
 def number_text(name: str) -> Optional[str]:
