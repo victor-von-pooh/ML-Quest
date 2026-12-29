@@ -1358,14 +1358,40 @@ def noise_message(
         ), taken_title(name, item, again)
     shared = [row for row in left_names(reading, tree, names, book, moving)
               if row not in moving]
-    if shared:
-        return (
-            f"{'、'.join(shared)} は、{'、'.join(names)} を作るときにも使った乱数で"
-            "す。学習の後に引き直すと、渡した値と合わなくなります。測るときに決まっ"
-            "ている値なら、一緒に渡してください。"
-        ), taken_title(name, item, [*names, *shared])
 
-    return "", ""
+    return shared_message(name, item, shared) if shared else ("", "")
+
+
+def shared_message(
+    name: str, item: Mapping, shared: Iterable[str]
+) -> tuple[str, str]:
+    """
+    渡す値を作るときにも使った乱数を, 一緒に渡す書き方を伝える文を返す関数
+
+    Parameters
+    ----------
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の式と, 渡す名前
+    shared: Iterable[str]
+        渡す値を作るときと, 渡した後の計算の両方で使う乱数の名前
+
+    Returns
+    ----------
+    message: str
+        確認を求める文
+    example: str
+        直した行の例
+    """
+    names, shared = [*item["takes"]], [*shared]
+    message = (
+        f"{'、'.join(shared)} は、{'、'.join(names)} を作るときにも使った乱数です。"
+        "学習の後に引き直すと、渡した値と合わなくなります。測るときに決まっている値"
+        "なら、一緒に渡してください。"
+    )
+
+    return message, taken_title(name, item, [*names, *shared])
 
 
 def advice_message(
