@@ -9,7 +9,9 @@ from typing import Any, Optional
 import pytest
 import yaml
 
-from ml_quest.composed import SHARED_TABLE, STARTS_TABLE, has_aim
+from ml_quest.composed import (
+    SHARED_TABLE, STARTS_TABLE, STOPPED_TABLE, has_aim
+)
 from ml_quest.verdict import (
     MISSING_EVALUATION, MISSING_TITLE, NOT_RECORDED, Evaluation, Verdict,
     verdict_of
@@ -1144,6 +1146,16 @@ def test_average_is_told_instead_of_copies(made: float) -> None:
 LONGER = ("「学習を起動」の画面で「エポック数」を増やして学習し直し、既知の値に近"
           "づくかを見てください。近づかなければ、式とデータを確認してください。")
 
+# モデルを学習する課題で, 学習の終わりまで良くなり続けていた値
+GROWN = ("木の割合", 80, 200, 0.5895, 0.6698)
+GROWTH = ("「木の割合」は、学習の終わりの 6 割でも、検証の値が 0.5895 から "
+          "0.6698 に良くなり続けています。")
+MORE = ("「学習を起動」の画面で「エポック数」を今の 200 より増やすと、もっと"
+        "良くなることがあります。")
+PATIENCE = ("学習は、Early Stopping によって 200 エポックで終わりました。「学"
+            "習を起動」の画面の「学習の設定の中身」で、early_stopping の "
+            "patience (良くならないときに待つ回数) を今の 10 より")
+
 
 @pytest.mark.parametrize(("side", "value", "known", "title"), [
     # 届いたときと, 良い側に越えたとき
@@ -1187,9 +1199,11 @@ def test_model_short_of_known_value_is_told_to_train_longer(
     assert verdict.title == title
     assert verdict.text.count(LONGER) == ("既知" in title and "ですが" in title)
 
-    # 動いている途中で終わったことをもう伝えたときは, 重ねて勧めない
-    midway = verdict_of([*found, moved(STILL)])
-    assert LONGER not in midway.text
+    # 値が良くなり続けている途中で終わっても, 見出しを変えず, 勧めるのは 1 回
+    midway = verdict_of([*found, moved(GROWN)])
+    assert midway.title == title
+    assert midway.text.count("エポック数") == ("届きました" not in title
+                                          and "超え" not in title)
 
     # 値を直接求める課題は, 途中で終わったのでなければ, 長くしても変わらない
     row = {"name": "x", "count": 1, "lost": 0, "same": 1}
@@ -1204,6 +1218,233 @@ def test_model_short_of_known_value_is_told_to_train_longer(
     copied = verdict_of([*found, neared("picture", 0.0125)])
     assert LONGER not in copied.text
     assert "「エポック数」を減らして" in copied.text
+
+
+@pytest.mark.parametrize(("measure", "text"), [
+    # 既知の値が無ければ, 良くなることがあるとだけ伝える
+    (("higher", 0.656, 0.132), f"学習前より良い値です。{GROWTH}{MORE}値は"),
+    # 既知の値に届いていなければ, 近づくかを見ることを続けて勧める
+    (("higher", 0.656, 0.132, 1.0), f"学習前より良い値です。{GROWTH}{LONGER}"),
+    # 学習の前より悪い値では, 注意の文を残す
+    (("higher", 0.656, 0.7), f"学習前より悪い値です。{GROWTH}{MORE}値が悪くて"
+     "も使えることはあるので、結果の中身も見て決めてください。値は")
+])
+def test_growing_value_is_told_softly(measure: tuple, text: str) -> None:
+    """
+    モデルを学習する課題で, 値が良くなり続けている途中で学習が終わったら, 見出
+    しと注意の有無を変えずに, 長くすると良くなることがあると伝えることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    measure: tuple
+        測る値の向き, 値, 学習する前の値, 既知の値 (省ける)
+    text: str
+        文の一部
+
+    Returns
+    ----------
+    None
+    """
+    found = tables([aim("誤差", 0.1, 0.5)], {"木の割合": measure})
+    before, after = verdict_of(found), verdict_of([*found, moved(GROWN)])
+    assert text in after.text and GROWTH not in before.text
+    assert (after.title, after.level) == (before.title, before.level)
+    assert after.text.count("増や") == 1
+
+
+@pytest.mark.parametrize(("row", "measure"), [
+    # 条件を守れていないとき, 計算できない値があるとき, 既知の値に届いたとき
+    (condition("合計", 1.0, 4.0, 1.0), ("higher", 0.656, 0.132)),
+    (condition("合計", 0.0, 4.0, 0.0), ("higher", None, 0.132)),
+    (condition("合計", 0.0, 4.0, 0.0), ("higher", 0.67, 0.132, 0.67))
+])
+def test_growing_value_is_not_always_told(
+    row: dict[str, Any], measure: tuple
+) -> None:
+    """
+    先に直すことがあるときと, もう届いているときは, 値が良くなり続けていたこと
+    を伝えないことを確かめる関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        満たす式の行
+    measure: tuple
+        測る値の向き, 値, 学習する前の値, 既知の値 (省ける)
+
+    Returns
+    ----------
+    None
+    """
+    found = tables([aim("誤差", 0.1, 0.5), row], {"木の割合": measure})
+    assert verdict_of([*found, moved(GROWN)]) == verdict_of(found)
+
+
+@pytest.mark.parametrize(("state", "config", "way"), [
+    ({"early_stopped_epoch": 200}, {"early_stopping": {"patience": 10}},
+     PATIENCE),
+    # 待つ回数を読めなければ, 今の数を書かない
+    ({"early_stopped_epoch": 200}, None,
+     PATIENCE.removesuffix("今の 10 より")),
+    # 最後まで学習したときと, 状態を読めないとき
+    ({"early_stopped_epoch": None}, {"early_stopping": {"patience": 10}},
+     None),
+    ({"early_stopped_epoch": True}, None, None), ([], None, None),
+    (None, None, None)
+])
+def test_early_stopped_training_is_told_to_wait_longer(
+    state: Any, config: Optional[dict[str, Any]], way: Optional[str],
+    tmp_path: Path
+) -> None:
+    """
+    Early Stopping で早く終えた学習では, エポック数を増やしても続かないので, 待
+    つ回数を増やすことを勧めることを確かめる関数
+
+    Parameters
+    ----------
+    state: Any
+        実験の状態 (None ならファイルを書かない)
+    config: Optional[dict[str, Any]]
+        設定の trainer (None なら書かない)
+    way: Optional[str]
+        待つ回数を増やす文の始め (エポック数を増やすことを勧めるなら None)
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    cases = {
+        # 良くなり続けていた値, 既知の値に届いていない値, 直接求める値
+        "growing": (("higher", 0.656, 0.132), BEFORE, [moved(GROWN)], (
+            MORE, f"{way}増やすと、もっと良くなることがあります。")),
+        "known": (("higher", 0.656, 0.132, 1.0), BEFORE, [], (
+            LONGER, f"{way}増やして学習し直し、既知の値に近づくかを見てくださ"
+            "い。")),
+        "moving": (("higher", 0.656, 0.132), TRIED, [moved(GROWN)], (
+            "エポックを今の 200 より増やして学習し直し、値が変わらなくなるか",
+            f"{way}増やして学習し直し、値が変わらなくなるか"))
+    }
+    for name, (measure, rival, more, (usual, early)) in cases.items():
+        run_dir = tmp_path / name
+        run_dir.mkdir()
+        found = tables([aim("誤差", 0.1, 0.5)], {"木の割合": measure}, rival)
+        write_run(run_dir, [*found, *more])
+        if state is not None:
+            (run_dir / "run.json").write_text(json.dumps(state),
+                                              encoding="utf-8")
+        if config is not None:
+            (run_dir / "config.yaml").write_text(
+                yaml.safe_dump({"trainer": config}), encoding="utf-8"
+            )
+        text = read_verdict(run_dir).text
+        assert (usual if way is None else early) in text
+        assert (usual in text) == (way is None)
+
+
+STUCK = ("エポック数が足りているかと、受け取る値に答えの手がかりが入っているかを"
+         "確認してください。")
+RAISED = ("増やして学習し直し、平均を答えたときより良くなるかを見てください。良くな"
+          "らなければ、受け取る値に答えの手がかりが入っているかを確認してください。")
+
+
+@pytest.mark.parametrize("known", [(), (1.0,)])
+def test_training_longer_is_told_once_with_the_average(known: tuple) -> None:
+    """
+    学習に使った件でも平均と変わらないときは, 平均の文でエポック数の確認を勧める
+    ので, 学習を長くすることを重ねて勧めないことを確かめる関数. 今のエポック数か,
+    待つ回数を書けるときは, その方法を 1 回だけ書く
+
+    Parameters
+    ----------
+    known: tuple
+        既知の値 (無ければ空)
+
+    Returns
+    ----------
+    None
+    """
+    found = [*tables([aim("誤差", 1.0, 5.0)],
+                     {"木の割合": ("higher", 0.656, 0.132, *known)}),
+             averaged(("誤差", 1.0, 1.0, 1.0))]
+    stopped = Evaluation(
+        name=STOPPED_TABLE, split=None, kind="table", total_rows=1,
+        rows=[{"epoch": 200, "patience": 10}], columns=["epoch", "patience"]
+    )
+    way = "「学習を起動」の画面で「エポック数」を今の 200 より"
+    for more, told in (
+        ([], STUCK), ([moved(GROWN)], f"{GROWTH}{way}{RAISED}"),
+        ([stopped], f"{PATIENCE}{RAISED}"),
+        ([moved(GROWN), stopped], f"{GROWTH}{PATIENCE}{RAISED}")
+    ):
+        verdict = verdict_of([*found, *more])
+        assert verdict.title == FLAT
+        assert f"良くなっていません。{told}値は" in verdict.text
+        assert verdict.text.count("手がかり") == 1
+
+
+def test_average_leaves_training_longer_to_other_advice() -> None:
+    """
+    悪くなった値, 守れていない条件, 写しが多いことの文で, 学習の回数のことを勧める
+    ときは, 平均の文では手がかりのことだけを勧めることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    flat = averaged(("誤差", 1.0, 1.0, 1.0))
+    for found, told in (
+        (tables([aim("誤差", 1.0, 0.5)]), "学習の回数や学習率を変えて"),
+        (tables([aim("誤差", 1.0, 5.0), condition("端", 1.0, 1.0, 1.0)]),
+         "学習の回数を増やして、"),
+        ([*tables([aim("誤差", 1.0, 5.0)]), neared("picture", 0.0125)],
+         "「エポック数」を減らして"),
+        ([*tables([aim("誤差", 1.0, 5.0)],
+                  {"木の割合": ("higher", 0.656, 0.132)}),
+          neared("picture", 0.0125), moved(GROWN)],
+         "「エポック数」を減らして"),
+        ([*tables([aim("誤差", 1.0, 5.0)]),
+          moved(("傾き", None, None, None, None))], "範囲を、求める値")
+    ):
+        text = verdict_of([*found, flat]).text
+        assert "良くなっていません。受け取る値に答えの手がかりが" in text
+        assert told in text and "足りているか" not in text
+        assert "良くなり続けて" not in text and RAISED not in text
+
+
+@pytest.mark.parametrize("known", [(), (1.0,)])
+def test_copies_are_told_before_longer_training(known: tuple) -> None:
+    """
+    写しが多いモデルは, 長くすると写しが増えるので, 値が良くなり続けていても, 既
+    知の値に届いていなくても, 学習を長くすることを勧めないことを確かめる関数. 写
+    しが多くなければ, 近さの文の後に勧める
+
+    Parameters
+    ----------
+    known: tuple
+        既知の値 (無ければ空)
+
+    Returns
+    ----------
+    None
+    """
+    found = tables([aim("誤差", 0.1, 0.5)],
+                   {"木の割合": ("higher", 0.656, 0.132, *known)})
+    copied = neared("picture", 0.0125)
+    many = verdict_of([*found, moved(GROWN), copied])
+    assert many == verdict_of([*found, copied])
+    assert many.title == "学習した絵の写しが多く混じっています"
+    assert "「エポック数」を減らして" in many.text
+    assert GROWTH not in many.text and "既知の値に近づくか" not in many.text
+
+    few = verdict_of([*found, moved(GROWN), neared("picture", 0.0634)])
+    assert few.title == verdict_of(found).title
+    text = few.text
+    assert 0 < text.index("「作った物」と一番近い") < text.index(GROWTH) < (
+        text.index(LONGER if known else MORE)
+    )
 
 
 def test_one_of_known_values_is_short() -> None:
@@ -1232,22 +1473,25 @@ def test_one_of_known_values_is_short() -> None:
         assert "届きました" in searched.title and LONGER not in searched.text
 
 
-def test_values_without_range_are_told() -> None:
+@pytest.mark.parametrize("rival", [TRIED, BEFORE])
+def test_values_without_range_are_told(rival: str) -> None:
     """
     範囲の無い求める値が動いている途中なら, 範囲を書くことを勧めることを確かめ
-    る関数
+    る関数. モデルと一緒に求める課題でも同じ
 
     Parameters
     ----------
-    None
+    rival: str
+        比べる相手の名前
 
     Returns
     ----------
     None
     """
-    found = tables([aim("費用", 2.0, 3.0)], None, TRIED)
+    found = tables([aim("費用", 2.0, 3.0)],
+                   {"誤差": ("lower", 2.0, 3.0, 1.0)}, rival)
     verdict = verdict_of([*found, moved(("人数",), ("単価",))])
-    assert verdict.title == FAR
+    assert verdict.title == FAR and "増やし" not in verdict.text
     assert (
         "求める値「人数」「単価」は、動いている途中で学習が終わりました。答えの入"
         "りそうな範囲を、求める値の行に「人数: 求める 0..100」のように書いて、"
