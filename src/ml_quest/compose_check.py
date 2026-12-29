@@ -38,6 +38,7 @@ from ml_quest.compose_names import (
 )
 from ml_quest.compose_near import check_near, note_whole
 from ml_quest.compose_order import note_ordered
+from ml_quest.compose_places import place_faults
 from ml_quest.compose_public import (
     feature_kind, fitting_message, is_public, public_message, settle_ready
 )
@@ -479,6 +480,9 @@ def check_reading(
         note_scales(Shapes(reading, data), traits)
     if not reading.faults:
         check_gaps(Shapes(reading, data, OUTSIDE))
+
+    if not reading.faults:
+        reading.faults += place_faults(reading, data)
 
     # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
     # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所
