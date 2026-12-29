@@ -663,6 +663,10 @@ def test_size_of_eye_is_a_written_count(size: str, way: str) -> None:
 # 3 台の位置と速さを, 2 つの強さで動かす課題
 CARTS = "始: [[1, 0], [-0.8, 0.5], [0.5, -1]]\nk: 求める 2\n"
 
+# 縦の並びと横の並びから始めて進める課題と, 1 件ごとに違う強さ
+SIDES = "縦: 求める 1 x 5 x 1\n横: 求める 1 x 1 x 7\n"
+EACH = "u: 0..1\nk: モデル u -> 1\n強さ = reshape(k, -1, 1, 1)\n"
+
 
 @pytest.mark.parametrize(("rows", "line", "words"), [
     ("s: 9 回, 始め 始, 次 s + cat(s[:, 1:2], -s @ k, dim=1)", 3,
@@ -745,6 +749,59 @@ def test_changed_size_is_told_once() -> None:
             "t: 9 回, 始め ones(6, 6), 次 t + s * sum(k)")
     fault, = read_compose(CARTS + rows, "a: sum(t[-1]^2)").faults
     assert fault.text.startswith("s: 9 回")
+
+
+@pytest.mark.parametrize(("names", "starts"), [
+    # 縦の並びと横の並びから始めて, 一緒に進める
+    (SIDES + "p: 9 回, 始め 縦, 次 p / (1 + p^2 + q^2)\n"
+     "q: 9 回, 始め 横, 次 q / (1 + p^2 + q^2)",
+     ("縦 + 横 * 0", "横 + 縦 * 0")),
+    # 1 件ごとに違う強さも掛ける. 途中の量を挟んでも, その中の値の名前で書く
+    (EACH + SIDES + "倍率 = 1 + 強さ * (p^2 + q^2)\n"
+     "p: 9 回, 始め 縦, 次 p / 倍率\nq: 9 回, 始め 横, 次 q / 倍率",
+     ("縦 + 強さ * 0 + 横 * 0", "横 + 強さ * 0 + 縦 * 0")),
+    # 件数の軸だけが広がる
+    (EACH + SIDES + "p: 9 回, 始め 縦, 次 p / (1 + 強さ * p^2)\nq = 横",
+     ("縦 + 強さ * 0",)),
+    # 番号で選んだ値は, 選んだまま書く. 1 回分を選んだ値では広げない
+    ("a: 求める 5 x 2\nb: 求める 9\nq: 求める 5 x 3\n"
+     "p: 9 回, 始め a[:, 1:], 次 p + b[step] * q[:, 0:2]",
+     ("a[:, 1:] + q[:, 0:2] * 0",))
+])
+def test_wider_start_is_shown(names: str, starts: tuple[str, ...]) -> None:
+    """
+    始めの値を次の値の大きさに広げる書き方を, その課題の名前で伝える. そのとお
+    りに書くと, 直す所が残らない
+    """
+    terms = "a: mean(p[-1]^2) + mean(q^2)"
+    faults = read_compose(names, terms).faults
+    assert len(faults) == len(starts)
+    for fault, start in zip(faults, starts):
+        assert "回数" not in fault.message
+        assert (f"始めの値を「{start}」と書くと、次の値と同じ大きさになります。"
+                in fault.message)
+        narrow = start.split(" + ")[0]
+        names = names.replace(f"始め {narrow},", f"始め {start},")
+    assert read_compose(names, terms).faults == []
+
+
+def test_wider_start_is_told_for_images() -> None:
+    """
+    画像のリサイズではそろわない食い違いは, 画像の形で変わるものとは分けて, 直
+    す所として伝える. 文には, 今の画像の形で分かる大きさを書く
+    """
+    names = (SIDES + "E: モデル 画像 3 x 5 x 7 -> 1\n"
+             "強さ = reshape(E(image), -1, 1, 1)\n"
+             "p: 9 回, 始め 縦, 次 p / (1 + 強さ * (p^2 + 横^2))")
+    terms, data = "a: mean((p[-1] - image[:, 0])^2)", {"image": [3, 5, 7]}
+    reading = read_compose(names, terms, None, data)
+    fault, = reading.faults
+    assert reading.unfit == []
+    assert "(1 x 5 x 1 から 件数 x 5 x 7)" in fault.message
+
+    fixed = names.replace("始め 縦", "始め 縦 + 強さ * 0 + 横 * 0")
+    assert "「縦 + 強さ * 0 + 横 * 0」" in fault.message
+    assert read_compose(fixed, terms, None, data).faults == []
 
 
 @pytest.mark.parametrize("row", [

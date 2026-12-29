@@ -73,7 +73,7 @@ PART_TEXTS = {
 }
 
 
-def misfits(shapes: Shapes) -> list[Fault]:
+def misfits(shapes: Shapes, today: Optional[Shapes] = None) -> list[Fault]:
     """
     全ての式の, 大きさの食い違いを返す関数
 
@@ -81,6 +81,9 @@ def misfits(shapes: Shapes) -> list[Fault]:
     ----------
     shapes: Shapes
         名前ごとの大きさ (直す所の無い行のもの)
+    today: Optional[Shapes] = None
+        今のデータの形で求めた大きさ. 食い違いは shapes だけで見つけ, 繰り返し
+        の文に書く大きさと直し方をここから取る (無ければ shapes から取る)
 
     Returns
     ----------
@@ -114,7 +117,14 @@ def misfits(shapes: Shapes) -> list[Fault]:
         names = {*loop.starts, *loop_rows(book, loop)}
         if any(("names", name) in told for name in names):
             continue
-        for name, message in changed_states(outer, loop).items():
+        changed = changed_states(outer, loop)
+        if changed and today is not None:
+            told_today = changed_states(
+                Shapes(reading, today.data, OUTSIDE), loop
+            )
+            changed = {name: told_today.get(name, message)
+                       for name, message in changed.items()}
+        for name, message in changed.items():
             number, shown = reading.lines[("names", name)]
             found.append(Fault("names", number, shown, message))
 
@@ -216,6 +226,14 @@ def changed_states(outer: Shapes, loop: Loop) -> dict[str, str]:
                               name in single)
         for name, tree in loop.nexts.items()
     }
+    for name, text in messages.items():
+        begin = text and name not in single and widened_start(
+            outer, loop, name, before[name], after[name]
+        )
+        if begin:
+            messages[name] += (
+                f"始めの値を「{begin}」と書くと、次の値と同じ大きさになります。"
+            )
     messages = {name: text for name, text in messages.items() if text}
 
     return messages
@@ -248,12 +266,18 @@ def changed_message(
     message: str
         直す所の文 (変わらないか, 大きさが分からなければ空)
     """
-    if before is None or after is None or None in (*before, *after) or (
-        len(before) == len(after) and not any(map(differ, before, after))
+    # 件数の軸へ広がるのは, 1 件ごとに違う値で進める式
+    if before is None or after is None or (
+        len(before) == len(after) and not any(
+            differ(old, new) or old == 1 and is_rows(new)
+            for old, new in zip(before, after)
+        )
     ):
         return ""
-    sizes = (f"{size_text(before)} から "
-             f"{size_text(after) if after else '1 つの数'}")
+    shown, moved = ([size if size is not None else "?" for size in sizes]
+                    for sizes in (before, after))
+    sizes = (f"{size_text(shown)} から "
+             f"{size_text(moved) if moved else '1 つの数'}")
     message = (
         f"進めるたびに、{name} の大きさが変わります ({sizes})。次の値は、前の値"
         "と同じ大きさにしてください。" if single else
@@ -276,6 +300,92 @@ def changed_message(
         )
 
     return message
+
+
+def widened_start(
+    outer: Shapes, loop: Loop, name: str, before: Sizes, after: Sizes
+) -> str:
+    """
+    始めの値を, 次の値と同じ大きさに広げる式を返す関数
+
+    次の値を広げている値を 0 倍して足すと, 始めの値は変わらず, 大きさだけがそろう
+
+    Parameters
+    ----------
+    outer: Shapes
+        繰り返しの外の, 名前ごとの大きさ
+    loop: Loop
+        繰り返し
+    name: str
+        状態の名前
+    before: Sizes
+        始めの値の大きさ
+    after: Sizes
+        次の値の大きさ
+
+    Returns
+    ----------
+    text: str
+        始めの値の式. 足す値は少ないものから選ぶ (広げるだけではそろわないか, 広げ
+        ている値に名前が無ければ空)
+    """
+    given = {}
+    for tree in outside_values(outer.book, loop, name):
+        sizes = outer.tree(tree)
+        if sizes and None not in sizes:
+            given[written(tree)] = sizes
+    begin = written(loop.starts[name])
+    for count in range(1, 4):
+        for chosen in itertools.combinations(given, count):
+            if spread(before, *(given[text] for text in chosen)) == after:
+                return " + ".join([
+                    begin, *(f"{text} * 0" for text in chosen)
+                ])
+
+    return ""
+
+
+def outside_values(book: Book, loop: Loop, name: str) -> list[ast.expr]:
+    """
+    状態の次の値の式が使う値のうち, 繰り返しの外でも計算できるものを並べる関数
+
+    Parameters
+    ----------
+    book: Book
+        途中の量と繰り返しの式
+    loop: Loop
+        繰り返し
+    name: str
+        状態の名前
+
+    Returns
+    ----------
+    trees: list[ast.expr]
+        名前か, 名前の後の [ ] で選んだ値. 一緒に進む値は, その始めの値 (名前か,
+        名前の後の [ ] だけ). 回数か状態を使う途中の量は, その式の中の値
+    """
+    inside, trees, seen = {*loop.starts, STEP}, [], {name}
+    waiting: list[ast.AST] = [loop.nexts[name]]
+    while waiting:
+        node = waiting.pop(0)
+        if not isinstance(node, (ast.Name, ast.Subscript)):
+            called = [node.func] if isinstance(node, ast.Call) else []
+            waiting += [item for item in ast.iter_child_nodes(node)
+                        if item not in called]
+            continue
+        moved = [item for item in formula_names(node)
+                 if book.reach(item, frozenset(inside)) & inside]
+        if not moved:
+            trees.append(node)
+        for item in moved:
+            if item in seen:
+                continue
+            seen.add(item)
+            waiting += [loop.starts[item]] if item in loop.starts else (
+                [book.rows[item]] if item in book.rows else []
+            )
+
+    return trees
 
 
 def state_hint(shapes: Shapes, tree: ast.AST) -> str:

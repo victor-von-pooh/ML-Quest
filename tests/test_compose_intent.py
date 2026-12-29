@@ -104,6 +104,13 @@ def test_whole_rows_of_two_columns_are_told() -> None:
     "v: 40 回, 始め 0, 次 v + dt * sum(a)",
     # 件ごとのデータを足す
     "x: 0..1\nv: 40 回, 始め 0, 次 v + x * a[step]",
+    # 40 個の物を, 同じ位置から違う速さで同時に動かす (途中の量を挟んでも)
+    "s: 求める 40\nx: 12 回, 始め 0, 次 x + dt * v\n"
+    "v: 12 回, 始め s, 次 v - dt * x",
+    "s: 求める 40\nx: 40 回, 始め 0, 次 x + dt * v\n"
+    "v: 40 回, 始め s, 次 v - dt * x",
+    "s: 求める 40\nf = 2 * v\nx: 12 回, 始め 0, 次 x + dt * f\n"
+    "v: 12 回, 始め s, 次 v - dt * x",
 ])
 def test_right_loops_are_accepted(rows: str) -> None:
     """

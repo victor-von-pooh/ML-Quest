@@ -90,10 +90,17 @@ def check_steps(shapes: Shapes, loop: Loop) -> None:
     # 行まで伝えてしまう)
     first = Shapes(reading, shapes.data, loop.name)
     first.found.update(starts)
+
+    # 一緒に進む値は今の回の値だけなので, その値の大きさで広がるのは, 同時に進め
+    # るつもりの式. 全て長さ 1 とみなして, ほかの並びで広がる所だけを探す
+    alone = Shapes(reading, shapes.data, loop.name)
+    alone.found.update({name: sizes and [1] * len(sizes)
+                        for name, sizes in starts.items()})
     counts = (loop.steps, loop.steps + 1) if loop.steps > 1 else ()
     for name, tree in loop.nexts.items():
         after = first.tree(tree)
-        place, size = widened(starts[name], after, counts)
+        seen = first if alone.tree(tree) is None else alone
+        place, size = widened(starts[name], seen.tree(tree), counts)
         looped = any(STEP in book.reach(item, frozenset(loop.starts))
                      for item in formula_names(tree))
         if not place or size not in counts and (looped or size <= FEW):
@@ -102,9 +109,14 @@ def check_steps(shapes: Shapes, loop: Loop) -> None:
         # 数が回数と同じで, step をどこにも使っていなければ, 1 回分のつもり.
         # ほかは, 初めから同時に進めるつもりのこともある. 回数の違う繰り返し
         # の状態は, 一緒に進めるつもりの書き間違い
-        wide = wide_name(first, tree, place, size)
+        wide = wide_name(seen, tree, place, size)
         other = None if wide is None else book.owners.get(wide[0])
         wrong = size in counts and not looped or other is not None
+
+        # 1 つの数でない始めの値は, 学習のコードが広げない. 同時に進めるつもりの
+        # 式は, 始めの値の直し方と一緒に, 大きさの食い違いとして伝える
+        if other is loop or not wrong and {*starts[name]} - {1}:
+            continue
         number, shown = reading.lines[("names", name)]
         text = widened_text(starts[name], after) + (
             steps_text(loop, name, size, wide, wrong) if other is None else
