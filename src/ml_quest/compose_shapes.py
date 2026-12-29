@@ -652,6 +652,33 @@ class Shapes:
 
         return count
 
+    def drawn(self, node: ast.AST) -> Sizes:
+        """
+        整数の乱数を, 書いた数のとおりに並ぶ値として, 大きさを返す関数
+
+        データの件を引く乱数は, 1 つ目の軸を件数とみなす. 画素のように件でない
+        ものを引くときは, 書いた数がそのまま大きさになる
+
+        Parameters
+        ----------
+        node: ast.AST
+            式の構文木
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (分からなければ None)
+        """
+        source = node
+        while isinstance(source, ast.Name) and source.id in self.book.rows:
+            source = self.book.rows[source.id]
+        random = isinstance(source, ast.Call) and source.func.id == "randint"
+        sizes = as_written([
+            self.count(item) for item in source.args[1:]
+        ]) if random else self.tree(node)
+
+        return sizes
+
     def chosen(self, node: ast.Subscript) -> Sizes:
         """
         [ ] で選んだ値の大きさを返す関数
@@ -675,7 +702,7 @@ class Shapes:
             source = self.book.rows[source.id]
         if isinstance(source, ast.Call) and source.func.id in PARTS:
             place = self.count(index)
-            parts = PARTS[source.func.id](self.tree(source.args[0]))
+            parts = PARTS[source.func.id](*map(self.drawn, source.args))
             sizes = parts[place] if place in range(len(parts)) else None
 
             return sizes
@@ -1292,6 +1319,44 @@ def eigen_sizes(sizes: Sizes) -> list[Sizes]:
     return parts
 
 
+def ray_sizes(
+    image: Sizes, pose: Sizes, lens: Sizes, *spots: Sizes
+) -> list[Sizes]:
+    """
+    写真の画素を通る光線の, 3 つの値の大きさを返す関数
+
+    Parameters
+    ----------
+    image: Sizes
+        画像の大きさ
+    pose: Sizes
+        カメラの位置の大きさ
+    lens: Sizes
+        焦点距離と主点の大きさ
+    *spots: Sizes
+        使う画素の番号の大きさ (書いていなければ, 全ての画素)
+
+    Returns
+    ----------
+    parts: list[Sizes]
+        始点, 向き, 画素の色の大きさ
+    """
+    if image is None or len(image) < 3 or pose is None:
+        return [None] * 3
+    front = image[:-3] or pose[:-2]
+    color, high, wide = image[-3:]
+    if spots:
+        count = spots[0][-1] if spots[0] else None
+    else:
+        count = high * wide if isinstance(high, int) and isinstance(
+            wide, int
+        ) else None
+    parts: list[Sizes] = [[*front, count, 3], [*front, count, 3],
+                          [*front, count, color]]
+
+    return parts
+
+
 def product_sizes(left: Sizes, right: Sizes) -> Sizes:
     """
     行列の積の大きさを返す関数
@@ -1661,8 +1726,8 @@ ARRANGED: dict[str, Callable[..., Sizes]] = {
 }
 
 # 2 つ以上の値を返す関数から, 値ごとの大きさの決まり
-PARTS: dict[str, Callable[[Sizes], list[Sizes]]] = {
-    "svd": singular_sizes, "eigh": eigen_sizes
+PARTS: dict[str, Callable[..., list[Sizes]]] = {
+    "svd": singular_sizes, "eigh": eigen_sizes, "rays": ray_sizes
 }
 
 

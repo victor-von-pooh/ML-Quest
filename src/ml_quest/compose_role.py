@@ -10,7 +10,7 @@ from typing import Any, Optional
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_PARTS
 from ml_quest.compose_fit import (
-    ALIGN_HINT, EMPTY_HINT, SINGLE_HINT, index_message
+    ALIGN_HINT, EMPTY_HINT, PARTLY_HINT, SINGLE_HINT, index_message
 )
 from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_language import talk_columns, talk_fronts
@@ -58,6 +58,7 @@ FIT_HINT = ("データの分析で形を変えて合わせるなら ({step}な�
             "構いません。合わせないなら、")
 STOP_HINT = "直さないと、学習の始めに止まります。"
 LOST_HINT = "直さないと、この値を使わずに学習するか、学習の始めに止まります。"
+PART_HINT = "直さないと、画像の上の方だけで学習します。"
 
 # モデルの大きさをデータの形から決めた課題で, 前処理で形を変えるときにすること
 # (書き出し直しても, 前に書いた定義は残る)
@@ -494,7 +495,9 @@ def unfit_sentence(note: Fault, step: str) -> str:
         repair = SINGLE_HINT
     for hint in (ALIGN_HINT, SINGLE_HINT):
         message = message.removesuffix(hint)
-    result = LOST_HINT if EMPTY_HINT in message else STOP_HINT
+    result = LOST_HINT if EMPTY_HINT in message else (
+        PART_HINT if message.endswith(PARTLY_HINT) else STOP_HINT
+    )
     told = replace(note, example="", message=(
         f"{message}{FIT_HINT.format(step=step)}{repair}{result}"
     ))
