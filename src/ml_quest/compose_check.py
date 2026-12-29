@@ -32,6 +32,7 @@ from ml_quest.compose_names import (
     renamed_data, size_text
 )
 from ml_quest.compose_near import check_near, note_whole
+from ml_quest.compose_order import note_ordered
 from ml_quest.compose_public import (
     feature_kind, fitting_message, is_public, public_message, settle_ready
 )
@@ -449,6 +450,7 @@ def check_reading(
     if not reading.faults:
         check_cycles(reading)
         note_whole(Shapes(reading, data))
+        note_ordered(Shapes(reading, data))
         check_intent(Shapes(reading, data))
     if not reading.faults:
         check_gaps(Shapes(reading, data, OUTSIDE))
