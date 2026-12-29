@@ -1,0 +1,163 @@
+# 表の文字の列 (材質, 地点, 選手の名前など) を, 式の中で番号として使うための, 種
+# 類の並び. 並びの中の位置が番号になる. 番号の決め方が画面と書き出したデータで違
+# うと, 別の種類の値を使ったまま学習が終わるので, 並びはデータを入れたときに 1 度
+# だけ決めて問題の設定に残し, データの分析の手順にも同じ並びを渡す
+from typing import Any, Iterable, Mapping
+
+import pandas as pd
+
+from ml_quest.compose_names import MAX_NAMES, column_names
+
+# 1 つの種類の文字の数の上限. 長い文は, 同じ文が何度も出てきても種類とはみなさな
+# い
+LONGEST_NAME = 100
+
+# 種類の少ない方の列のうち, この割合以上がもう一方の列にもあれば, 同じものの名前
+# とみなす
+SHARED = 0.5
+
+
+def listed_kinds(values: pd.Series) -> list[str]:
+    """
+    文字の列の, 種類の並びを返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        列の値
+
+    Returns
+    ----------
+    names: list[str]
+        文字の順に並べた種類 (数の混ざる列, 1 種類だけの列, どの行も違う値の列,
+        種類が多すぎる列, 長い文の列では空)
+    """
+    held = values.dropna()
+    if not held.map(lambda value: isinstance(value, str)).all():
+        return []
+    names = sorted(held.unique().tolist())
+    usable = 2 <= len(names) <= MAX_NAMES and len(names) < len(held) and (
+        max(map(len, names)) <= LONGEST_NAME
+    )
+
+    return names if usable else []
+
+
+def shared_kinds(found: Mapping[str, list[str]]) -> dict[str, list[str]]:
+    """
+    同じものの名前が入った列どうしの, 種類の並びをそろえる関数
+
+    「勝った選手」と「負けた選手」に別々の番号を付けると, 強さ[勝った選手] と
+    強さ[負けた選手] の同じ番号が, 違う選手を指す
+
+    Parameters
+    ----------
+    found: Mapping[str, list[str]]
+        列の名前から, 種類の並び
+
+    Returns
+    ----------
+    shared: dict[str, list[str]]
+        列の名前から, そろえた並び (合わせると種類が多すぎる列は除く)
+    """
+    groups: list[tuple[list[str], set[str]]] = []
+    for column, names in found.items():
+        columns, kinds = [column], set(names)
+        near = [group for group in groups if len(group[1] & kinds)
+                >= SHARED * min(len(group[1]), len(kinds))]
+        for group in near:
+            groups.remove(group)
+            columns, kinds = [*group[0], *columns], kinds | group[1]
+        groups.append((columns, kinds))
+    listed = {column: sorted(kinds) for columns, kinds in groups
+              for column in columns if len(kinds) <= MAX_NAMES}
+    shared = {column: listed[column] for column in found if column in listed}
+
+    return shared
+
+
+def kind_traits(
+    frame: pd.DataFrame, columns: Iterable[str]
+) -> dict[str, dict]:
+    """
+    表の文字の列の, 式で番号として使うための記録を作る関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+    columns: Iterable[str]
+        文字の列の名前
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        列の名前から, kinds (種類の数) と names (種類の並び. 位置が番号) と, 値
+        の無い行があれば lacking (True)
+    """
+    listed = {column: listed_kinds(frame[column]) for column in columns}
+    shared = shared_kinds({column: names for column, names in listed.items()
+                           if names})
+    traits = {
+        column: {"kinds": len(names), "names": names,
+                 **({"lacking": True} if frame[column].isna().any() else {})}
+        for column, names in shared.items()
+    }
+
+    return traits
+
+
+def table_traits(
+    columns: Iterable[Any], kinds: Mapping[str, dict]
+) -> dict[str, dict]:
+    """
+    表の文字の列の記録を, 式で使う名前から引けるようにする関数
+
+    Parameters
+    ----------
+    columns: Iterable[Any]
+        表の全ての列の名前
+    kinds: Mapping[str, dict]
+        kind_traits の結果
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, shape (1 件に 1 つの番号), column (列の名前) と,
+        kind_traits の記録
+    """
+    names = column_names([str(column) for column in columns])
+    traits = {name: {"shape": [1], "column": column, **kinds[column]}
+              for name, column in names.items() if column in kinds}
+
+    return traits
+
+
+def beside_kinds(
+    shapes: Mapping[str, dict], kinds: Mapping[str, dict]
+) -> dict[str, dict]:
+    """
+    画像や音声と一緒に置いた表の文字の列を, 式で使える記録に替える関数
+
+    Parameters
+    ----------
+    shapes: Mapping[str, dict]
+        content_shapes の結果
+    kinds: Mapping[str, dict]
+        kind_traits の結果
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        同じ名前から, 番号を付ける文字の列だけ text の代わりに shape, kinds,
+        names を入れた記録
+    """
+    traits = {}
+    for name, trait in shapes.items():
+        held = kinds.get(trait.get("column")) if trait.get("text") else None
+        kept = {key: value for key, value in trait.items() if key != "text"}
+        traits[name] = trait if held is None else {
+            "shape": [1], **kept, **held
+        }
+
+    return traits

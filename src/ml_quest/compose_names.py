@@ -46,6 +46,11 @@ PER_NAMES = {"node": "頂点", "edge": "辺", "graph": "グラフ"}
 # 問いの説明に並べる名前の数の上限と, 分けた数を書く列の数の上限
 SHOWN_NAMES, SHOWN_MARKS = 20, 3
 
+# 表の文字の列で, 番号を付ける種類の数の上限 (並びを問題の設定に残すので, 商品の
+# 番号のように種類の多い列では, 設定の読み書きが遅くなる) と, 種類を番号と組にして
+# 画面に並べる数の上限
+MAX_NAMES, SHOWN_KINDS = 1000, 6
+
 
 def plain_name(text: str) -> str:
     """
@@ -112,6 +117,55 @@ def column_names(columns: Any) -> dict[str, str]:
         names[usable_name(str(column), names)] = str(column)
 
     return names
+
+
+def kind_columns(
+    columns: Any, shapes: Mapping[str, Mapping]
+) -> dict[str, dict]:
+    """
+    表の文字の列の記録を, 今の式での名前から引けるようにする関数
+
+    Parameters
+    ----------
+    columns: Any
+        使えるデータの列の名前の並び
+    shapes: Mapping[str, Mapping]
+        データを入れたときに残した記録 (data.shapes)
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, 種類ごとの番号を付ける文字の列の記録
+    """
+    held = {trait["column"]: dict(trait) for trait in shapes.values()
+            if "names" in trait}
+    traits = {name: held[column]
+              for name, column in column_names(columns).items()
+              if column in held}
+
+    return traits
+
+
+def kinds_text(names: list[str]) -> str:
+    """
+    種類と番号の組を, 画面の文にする関数
+
+    Parameters
+    ----------
+    names: list[str]
+        種類の並び
+
+    Returns
+    ----------
+    text: str
+        例: 0: アルミ、1: ゴム、2: 木 (多ければ, 間を省いて最後を出す)
+    """
+    shown = [f"{index}: {name}" for index, name in enumerate(names)]
+    if len(shown) > SHOWN_KINDS:
+        shown = [*shown[:SHOWN_KINDS - 1], "…", shown[-1]]
+    text = "、".join(shown)
+
+    return text
 
 
 def content_names(
@@ -226,13 +280,13 @@ def trait_text(
     Returns
     ----------
     text: str
-        例: 「 (1 x 32、複素数)」「 (3 x 32 x 32、フォルダ「blur」の画像)」 (書
-        くことが無ければ空)
+        例: 「 (1 x 32、複素数)」「 (3 x 32 x 32、フォルダ「blur」の画像)」「
+        (種類ごとの番号。0: アルミ、1: ゴム)」 (書くことが無ければ空)
     """
     words = []
     if trait.get("beside") and "columns" not in trait:
         words.append("1 件に 1 つの値" if trait.get("packed") else "表の列")
-    elif trait.get("shape"):
+    elif trait.get("shape") and "names" not in trait:
         words.append(size_text(trait["shape"]))
     elif trait.get("uneven"):
         words.append("件ごとに違う形")
@@ -249,6 +303,8 @@ def trait_text(
         words.append("組の相手")
     if origin:
         words.append(f"元の名前は「{origin}」")
+    if "names" in trait:
+        words.append(f"種類ごとの番号。{kinds_text(trait['names'])}")
     text = f" ({'、'.join(words)})" if words else ""
 
     return text
@@ -280,15 +336,15 @@ def names_text(
         return text
     inside = content_names(kind, shapes)
     names = inside or list(column_names(columns))
-    renamed = renamed_data(shapes or {})
-    traits = {name: trait_text((shapes or {}).get(name) or {},
-                               renamed.get(name), KIND_WORDS.get(kind, ""))
-              for name in inside}
+    held = (shapes or {}) if inside else kind_columns(columns, shapes or {})
+    renamed = renamed_data(held)
+    traits = {name: trait_text(held.get(name) or {}, renamed.get(name),
+                               KIND_WORDS.get(kind, "")) for name in names}
     shown = "、".join(f"{name}{traits.get(name, '')}"
                       for name in names[:SHOWN_NAMES])
     rest = len(names) - SHOWN_NAMES
     head = "入れたデータで使える名前" + (
-        " (括弧の中は 1 件の形)" if any(traits.values()) else ""
+        " (括弧の中は 1 件の形)" if inside and any(traits.values()) else ""
     )
     text = f"{head}: {shown}" if names else ""
     text += f"、ほか {rest} 個。" if rest > 0 else "。" if names else ""

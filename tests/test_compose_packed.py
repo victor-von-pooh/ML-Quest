@@ -52,13 +52,15 @@ def write_flows(path: Path, **values: np.ndarray) -> Path:
 def test_values_in_a_file_are_names(tmp_path: Path) -> None:
     """
     件ごとの値は, (件,) でも (件, 1) でも, 真偽でも名前になる. 値の無い件のある
-    配列と文字の配列には印が付き, 1 件に 1 つでない値は名前にならない
+    配列には印が, 文字の配列には種類ごとの番号が付く. 種類とみなせない文字の配列
+    は使えないと伝え, 1 件に 1 つでない値は名前にならない
     """
     gaps = np.where(np.arange(ITEMS) < 3, np.nan, 1.5)
     source = write_flows(
         tmp_path / "flows.npz", 速さ=np.linspace(0, 2, ITEMS).reshape(-1, 1),
         滑る=np.arange(ITEMS) % 2 == 0, 角度=gaps, 刻み=np.array(0.1),
         材質=np.array(["鉄", "銅"] * (ITEMS // 2)),
+        番号=np.array([f"{index} 番" for index in range(ITEMS)]),
         **{"粘り気 (Pa s)": np.ones(ITEMS)}
     )
     problem = attach_data(started(), str(source))
@@ -68,7 +70,9 @@ def test_values_in_a_file_are_names(tmp_path: Path) -> None:
         "速さ": {"shape": [1], "column": "速さ", **same},
         "滑る": {"shape": [1], "column": "滑る", **same},
         "角度": {"shape": [1], "column": "角度", "lacking": True, **same},
-        "材質": {"text": True, "column": "材質", **same},
+        "材質": {"shape": [1], "column": "材質", "kinds": 2,
+                 "names": ["鉄", "銅"], **same},
+        "番号": {"text": True, "column": "番号", **same},
         "粘り気_Pa_s": {"shape": [1], "column": "粘り気 (Pa s)", **same}
     }
     texts = {item["name"]: item["text"] for item in known_names(problem)}
@@ -77,26 +81,40 @@ def test_values_in_a_file_are_names(tmp_path: Path) -> None:
         "データの配列と同じファイルに入れた、1 件に 1 つの値"
     )
     assert texts["粘り気_Pa_s"].endswith("値「粘り気 (Pa s)」")
-    assert "速さ (1 件に 1 つの値)、滑る" in names_text("array", [], shapes)
+    assert texts["材質"] == (
+        "データの配列と同じファイルに入れた、1 件に 1 つの値。種類ごとの番号で、"
+        "0: 鉄、1: 銅"
+    )
+    listed = names_text("array", [], shapes)
+    assert "速さ (1 件に 1 つの値)、滑る" in listed
+    assert "材質 (1 件に 1 つの値、種類ごとの番号。0: 鉄、1: 銅)" in listed
 
 
 def test_values_reach_the_dataset(tmp_path: Path) -> None:
     """
-    式で使う値だけを数にして書き出し, 値の無い件は除く
+    式で使う値だけを数にして書き出し, 値の無い件は除く. 文字の配列は, 画面に出し
+    た番号になる
     """
     angles = np.where(np.arange(ITEMS) < 3, np.nan, np.arange(ITEMS))
     problem = written(attach_data(started(), str(write_flows(
-        tmp_path / "flows.npz", 角度=angles, 滑る=np.arange(ITEMS) % 2 == 0
-    ))), ("F: モデル array, 角度, 滑る -> target と同じ",
-          "差: mse(F(array, 角度, 滑る), target)"))
+        tmp_path / "flows.npz", 角度=angles, 滑る=np.arange(ITEMS) % 2 == 0,
+        材質=np.array(["銅", "鉄"] * (ITEMS // 2))
+    ))), ("F: モデル array, 角度, 滑る -> target と同じ\n倍率: 求める 2",
+          "差: mse(reshape(倍率[材質], -1, 1, 1, 1) * F(array, 角度, 滑る), "
+          "target)"))
     recipe = recipe_from(problem)["recipe"]
     assert recipe["target"] == "target"
-    assert recipe["materials"] == [{
-        "name": BESIDE_NAME, "kind": "table", "columns": ["角度", "滑る"]
-    }]
-    held, slips = exported(problem, tmp_path / "dataset")[BESIDE_NAME].T
-    assert held.min() >= 3
-    np.testing.assert_array_equal(slips, held % 2 == 0)
+    [held] = recipe["materials"]
+    assert (held["name"], held["kind"]) == (BESIDE_NAME, "table")
+    assert {*held["columns"]} == {"角度", "滑る", "材質"}
+    values = dict(zip(held["columns"], exported(
+        problem, tmp_path / "dataset"
+    )[BESIDE_NAME].T))
+    assert values["角度"].min() >= 3
+    np.testing.assert_array_equal(values["滑る"], values["角度"] % 2 == 0)
+
+    # 0 は鉄, 1 は銅
+    np.testing.assert_array_equal(values["材質"], values["滑る"])
 
 
 def test_taken_names_are_changed(tmp_path: Path) -> None:

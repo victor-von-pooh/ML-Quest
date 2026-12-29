@@ -412,6 +412,52 @@ def test_train_ends_once_the_answer_is_settled(tmp_path: Path) -> None:
     assert rows["measures"][0]["膜の枚数"] == 18
 
 
+def test_train_on_data_ends_once_the_answer_is_settled(
+    tmp_path: Path
+) -> None:
+    """
+    データから値を直接求める課題でも, 答えが変わらなくなると学習が途中で終わる.
+    答えは, 最後まで学習したときと同じで, 細かく試した最良と並ぶ
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    stores = pd.DataFrame({
+        "横": numbers.uniform(0, 100, 40), "縦": numbers.uniform(0, 100, 40),
+        "量": numbers.integers(1, 9, 40)
+    })
+    path, project = tmp_path / "stores.csv", tmp_path / "project"
+    stores.to_csv(path, index=False)
+    problem = answer(composed("stores", path, tmp_path / "copies"),
+                     f"{PART}.compose.terms", "運ぶ距離: mean(量 * 距離)")
+    make_project(problem, project)
+    export_dataset(problem, project)
+    reached = []
+    # 実験の名前には, 真偽の値として読まれない言葉を使う
+    for name, change in (("stopped", "true"), ("full", "false")):
+        changes = (f"trainer.early_stopping.use={change}",
+                   f"experiment.name={name}")
+        done = subprocess.run([sys.executable, "train.py", *changes],
+                              cwd=project, capture_output=True, text=True,
+                              timeout=600)
+        shown = done.stdout + done.stderr
+        assert done.returncode == 0, shown[-2000:]
+        ended = re.search(r"Early Stopping \(エポック (\d+)\)", shown)
+        assert bool(ended) is (change == "true")
+        assert ended is None or int(ended.group(1)) < 200
+        run = next((project / "outputs" / name).glob("*/*/train.log")).parent
+        solution = json.loads((run / "solution.json").read_text("utf-8"))
+        reached.append(np.reshape(solution["倉庫"], 2))
+    assert reached[0] == pytest.approx(reached[1], abs=0.05)
+    places = stores[["横", "縦"]].to_numpy(dtype=float)
+    grid = np.stack(np.meshgrid(np.linspace(0, 100, 201),
+                                np.linspace(0, 100, 201)), -1).reshape(-1, 2)
+    spots = np.concatenate([reached[0][None], grid])
+    lengths = np.linalg.norm(places[:, None] - spots[None], axis=-1)
+    found, *tried = np.average(lengths, axis=0, weights=stores["量"])
+    assert found <= min(tried) * 1.0001
+
+
 @pytest.mark.parametrize(("written", "changes"), [
     # 値だけを求める課題では, 始めの値の組ごとに条件を守らせる
     (("p: 求める 8 x 2, -3..3, 始め 4 通り",
