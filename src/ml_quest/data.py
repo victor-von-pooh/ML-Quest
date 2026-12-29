@@ -1662,17 +1662,15 @@ def with_kinds(
     """
     if not is_composed(problem):
         return shapes
-    # 画像などのクラスの名前は, 番号を付けられるときだけ足す
+    # 種類が多すぎて番号の付かないクラスの名前も, 1 本の動画を 1 つのフォルダに入
+    # れたデータを分けるのには使える
     classes = class_traits(data, shapes) if shapes else {}
     kinds = kind_traits(data.frame, lettered(data, {**(shapes or {}),
                                                     **classes}))
     if data.kind in ROW_KINDS:
         traits = table_traits(data.frame.columns, kinds) or None
     elif shapes:
-        traits = beside_kinds({**shapes, **{
-            name: trait for name, trait in classes.items()
-            if "names" in kinds.get(trait["column"], {})
-        }}, kinds)
+        traits = beside_kinds({**shapes, **classes}, kinds)
     else:
         traits = shapes
 

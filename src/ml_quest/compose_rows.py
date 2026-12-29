@@ -7,6 +7,7 @@
 import re
 from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
+from ml_quest.compose_names import MAX_NAMES
 from ml_quest.compose_numbers import NAME
 
 # 前後の行の値を並べる, ML-EDA の手順の名前と, 作る列の名前の終わり
@@ -241,7 +242,7 @@ def row_shapes(
 
 def row_faults(
     rows: Mapping[str, Mapping], data: Mapping[str, Optional[list]],
-    filed: bool
+    traits: Mapping[str, dict], filed: bool
 ) -> list[RowFault]:
     """
     前後の行の値に名前を付ける行の, 直す所を返す関数
@@ -252,6 +253,9 @@ def row_faults(
         rows_of の結果
     data: Mapping[str, Optional[list]]
         入れたデータの, 式で使える名前から, 1 件の形 (データを入れる前は空)
+    traits: Mapping[str, dict]
+        入れたデータの名前ごとの記録 (content_shapes の結果. 表では, 番号を付けた
+        文字の列だけ)
     filed: bool
         入れたデータが, 1 件ごとに写真や音などのファイルのあるものか
 
@@ -262,13 +266,20 @@ def row_faults(
     """
     known, faults = list(data), []
 
+    # 番号の付かない文字の列は, 式では使えないが, 回を分けるのには使える
+    words = [name for name, trait in traits.items() if trait.get("text")]
+    folders = next((name for name, trait in traits.items() if (
+        trait.get("classes") and "written" not in trait
+    )), "")
+
     # 表の列はどれも, 1 件に 1 つの値
     table = all(shape == [1] for shape in data.values())
     runs = {name: (item["by"], item["time"], item["whole"])
             for name, item in rows.items()}
     first = next(iter(rows), "")
     for name, item in rows.items():
-        used = [item["data"], *item["by"], *filter(None, [item["time"]])]
+        used = [item["data"], *filter(None, [item["time"]]),
+                *(run for run in item["by"] if run not in words)]
         lost = [source for source in used if source not in known]
         if not known:
             faults.append(RowFault(name, (
@@ -297,12 +308,17 @@ def row_faults(
             )))
         elif filed and not (item["by"] or item["time"]):
             # 分け方が無いと, 1 回の続いた写真が学習用と検証用の両方に入る
-            run = next((key for key in known if RUN_WORDS.fullmatch(key)), "")
+            run = next((key for key in (*known, *words)
+                        if RUN_WORDS.fullmatch(key)), "")
+            offer = (
+                "1 つのフォルダに 1 回の記録を入れたのなら、行の後に「, "
+                f"{folders} ごと」を書いてください。そうでなければ、"
+            ) if folders else ""
             faults.append(RowFault(name, (
                 "写真や音や配列のデータでは、続けて記録した 1 回分が学習用と検証"
                 "用に分かれないように、回の番号が要ります。" + (
                     f"行の後に「, {run} ごと」を書いてください。" if run else
-                    "件ごとの回の番号 (写真なら表 metadata.csv の列、1 つの .npz"
+                    f"{offer}件ごとの回の番号 (写真なら表 metadata.csv の列、1 つの .npz"
                     " なら件の順に並べた配列) を足してデータを入れ直し、行の後に"
                     "「, その名前 ごと」を書いてください。"
                 )
@@ -377,6 +393,30 @@ def row_notes(
     ))]
 
     return notes
+
+
+def misused_class(name: str) -> str:
+    """
+    種類が多くて番号の付かないクラスの名前を, 番号として式に書いたときの文を返す
+    関数
+
+    Parameters
+    ----------
+    name: str
+        クラスの名前の, 式での名前
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    text = (
+        f"{name} は、クラスの名前です。番号として式に使えるのは、種類が "
+        f"{MAX_NAMES:,} までのときです。前後の行の値を並べるときの「, {name} ごと"
+        "」には書けます。"
+    )
+
+    return text
 
 
 def next_hint(name: str, data: Iterable[str]) -> str:
