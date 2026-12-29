@@ -27,8 +27,9 @@ import yaml
 
 from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
 from ml_quest.compose_kept import kept_rows
+from ml_quest.compose_tuned import tuned_rows
 from ml_quest.composed import (
-    COMPOSED_EVALUATIONS, KEPT_TABLE, RANGES_TABLE, STARTS_TABLE,
+    COMPOSED_EVALUATIONS, KEPT_TABLE, RANGES_TABLE, STARTS_TABLE, TUNED_TABLE,
     composed_reading
 )
 from ml_quest.handoff import build_stages
@@ -82,6 +83,9 @@ MAX_SOLUTION_BYTES = 2 * 1024 * 1024
 # 読む評価のファイルの大きさの上限 (ML-Found の MAX_EVALUATION_BYTES と同じ値.
 # このライブラリは ML-Found に依存しないので値をコピーする)
 MAX_EVALUATION_BYTES = 20 * 1024 * 1024
+
+# 調整した言語モデルが書いた文の表の, ファイルの名前の始め (後ろは分割の名前)
+WRITTEN_PREFIX = "written_"
 
 # 式の実験の表を読めないときの画面の文
 UNREAD_REASON = "評価の記録を読めないので、守る条件を満たしたかが分かりません。"
@@ -573,8 +577,8 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     ----------
     evaluations: list[Evaluation]
         式ごとの値などの表と, 範囲の端で止まった求める値の表と, 始めの値を何
-        通り試したかの表と, 条件の守り具合だけを測る値の表 (式ごとの値の表が
-        無い実験では空)
+        通り試したかの表と, 条件の守り具合だけを測る値の表と, 言語モデルの調
+        整で何の文に近づけたかの表 (式ごとの値の表が無い実験では空)
     """
     names = {f"{name}.json" for name in COMPOSED_EVALUATIONS}
     evaluations = load_evaluations(
@@ -588,6 +592,9 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     evaluations += [*range_evaluations(folder.parent),
                     *start_evaluations(folder.parent, evaluations),
                     *kept_evaluations(folder.parent)]
+    if any(name.startswith(WRITTEN_PREFIX)
+           for name in (path.name for path in files)):
+        evaluations += tuned_evaluations(folder.parent)
 
     return evaluations
 
@@ -712,6 +719,34 @@ def kept_evaluations(run_dir: Path) -> list[Evaluation]:
         rows = []
     evaluations = [Evaluation(
         name=KEPT_TABLE, split=None, kind="table", rows=rows,
+        total_rows=len(rows), columns=list(rows[0])
+    )] if rows else []
+
+    return evaluations
+
+
+def tuned_evaluations(run_dir: Path) -> list[Evaluation]:
+    """
+    言語モデルの調整で, 何の文に近づけたかの表を作る関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        1 つの表. 文の行が無いか, 設定を読めないときは空 (判定を止めないため)
+    """
+    try:
+        rows = tuned_rows(yaml.safe_load(read_plain_file(
+            run_dir / RUN_CONFIG_FILE, None, MAX_CONFIG_BYTES
+        ) or b""))
+    except PROBLEM_ERRORS:
+        rows = []
+    evaluations = [Evaluation(
+        name=TUNED_TABLE, split=None, kind="table", rows=rows,
         total_rows=len(rows), columns=list(rows[0])
     )] if rows else []
 
