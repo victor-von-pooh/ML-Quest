@@ -1,16 +1,16 @@
-# 役割「式で組み立てる」の課題で, 学習するモデルが大きい写真を丸ごと受け取るか出すと
-# きに, メモリが足りるようにする部分. データの分析の手順の下書きで写真を縮め, 1 回に
-# 渡す件数を 1 件の大きさから決める
+# 役割「式で組み立てる」の課題で, 学習するモデルが大きい写真か長い音を丸ごと受け取る
+# か出すときに, メモリが足りるようにする部分. データの分析の手順の下書きで写真を縮め,
+# 1 回に渡す件数を 1 件の大きさから決める
 import ast
 import math
 from string import Template
 from typing import NamedTuple, Optional
 
-from ml_quest.compose_batch import LATENT_PART, SMALLER, Limit
+from ml_quest.compose_batch import FEW, LATENT_PART, SMALLER, Limit
 from ml_quest.compose_draws import Draws
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import CONTENT_NAMES
-from ml_quest.compose_public import IMAGE, public_names
+from ml_quest.compose_public import IMAGE, SOUND, public_names
 from ml_quest.compose_role import (
     data_traits, read_composed, read_shapes, takes_all_rows, used_data
 )
@@ -29,8 +29,16 @@ LONG_SIDE, SIDE_STEP, SHORT_SIDE = 256, 8, 64
 # で学習できる量にする. 写真から同じ大きさの画像を出すモデルは, 256 x 192 の 8 件なら
 # 学習の全体で 2.5 GB で, 16 件では 3 GB を超えることがあった. 写真から数だけを出すモ
 # デルは, 途中で小さくなるので軽く, 256 x 192 の 64 件と 1,024 x 768 の 4 件の計算が
-# 0.6 GB だった. 測っていない軸の数では, 件数を減らさない
-AMOUNTS = {(2, True): 768 * 512, (2, False): 8 * 1024 * 768}
+# 0.6 GB だった. 音から同じ長さの音を出すモデルの計算は, 44,100 サンプルの 10 件で
+# 1.4 GB, 16 件で 2.0 GB, 32 件では 3 GB を超えた. 音から数だけを出すモデルは, 441,000
+# サンプルの 16 件で 1.3 GB だった. 測っていない軸の数では, 件数を減らさない
+AMOUNTS = {
+    (1, True): 10 * 44_100, (1, False): 16 * 441_000,
+    (2, True): 768 * 512, (2, False): 8 * 1024 * 768
+}
+
+# 書き出しの手順で長さが変わったときに, 1 回に渡す件数を決め直す, 音の長さの下限
+LONG_WAVE = 4096
 
 # 位置の軸が無いので, 大きさから件数を決めない種類
 PLACELESS = ("vector", "coordinate", "series", "points")
@@ -61,11 +69,21 @@ LARGE_NOTE = (
     "自動で変わります。"
 )
 
+# 長い音を渡すときの, データの分析と書き出しの手順の文
+LONG_NOTE = (
+    "音が 1 件で {count:,} サンプルと長く、モデルが丸ごと計算するので、学習に多くの"
+    "メモリと時間が要ります。{over}短い音で学べる課題なら、1 件ごとの前処理に「長さの"
+    "統一」を足して、音を短くしてください (はみ出した音は使いません)。式に長さを数で"
+    "書いているなら、変えた後の長さに合わせてください。1 回に渡す件数は、学習の始め"
+    "に、音の長さに合わせて自動で変わります。"
+)
+LONG_OVER = "1 件ずつ渡しても、メモリが足りないことがあります。"
+
 # config の data に足す, 1 回に渡す量の上限
 ROOM_LINE = Template(
-    "  # 1 件の画素の数と, 1 回に渡す件数をかけた数の上限. データの分析で 1 件の大"
-    "きさを\n  # 変えると, この数に収まるように, 学習の始めに batch_size を決め直す"
-    "\n  batch_room: $room\n"
+    "  # 1 件の画素の数 (音ではサンプルの数) と, 1 回に渡す件数をかけた数の上限. デ"
+    "ータの\n  # 分析で 1 件の大きさを変えると, この数に収まるように, 学習の始めに "
+    "batch_size\n  # を決め直す\n  batch_room: $room\n"
 )
 
 # データセットを読んだ後で, 1 回に渡す件数を決め直す関数. 前処理は config を書き出し
@@ -99,7 +117,7 @@ def fit_batch(cfg: Any, diff: dict, tensors: dict) -> None:
         for port in row.get(part, {}).values() if "data" in port
     ]
     pixels, shape = max((torch.Size(shape[2:]).numel(), shape)
-                        for shape in shapes if len(shape) > 3)
+                        for shape in shapes if len(shape) > 2)
     usual, epochs = int(cfg.data.batch_size), int(cfg.trainer.epochs)
     count = min(max(int(cfg.data.batch_room) // pixels, 1), $most)
     if count == usual or "data.batch_size" in diff:
@@ -181,11 +199,19 @@ def model_amounts(ports: list[Port]) -> dict[str, dict[int, int]]:
     amounts: dict[str, dict[int, int]]
         モデルの名前から, 空間の軸の数ごとの AMOUNTS の値
     """
-    made = {port.model for port in ports
+    # 2 つの軸の形は, 後ろが長いときだけ, 音のように位置の軸のある値とみなす (16 個
+    # の時刻の 2 つの数などは, 途中で小さくなるモデルが出す)
+    made = {
+        1: {port.model for port in ports if port.made and (
+            port.shape is None or len(port.shape) > 2
+            or len(port.shape) == 2 and port.shape[0] <= port.shape[1]
+        )},
+        2: {port.model for port in ports
             if port.made and (port.shape is None or len(port.shape) > 2)}
+    }
     amounts = {
         port.model: {axes: amount for (axes, gives), amount in AMOUNTS.items()
-                     if gives == (port.model in made)}
+                     if gives == (port.model in made[axes])}
         for port in ports
     }
 
@@ -212,7 +238,9 @@ def amount_limit(
     limit: Optional[Limit]
         件数と, そう決めたモデル (usual のままでよければ None)
     """
-    photo = content_kind_of(problem) == IMAGE
+    ways = {IMAGE: SMALLER[LATENT_PART], SOUND: SMALLER[SOUND]}.get(
+        content_kind_of(problem)
+    )
     ports = learned_ports(reading, Shapes(
         reading, read_shapes(problem, reading)
     ))
@@ -223,8 +251,7 @@ def amount_limit(
         if amount is not None:
             limits.append(Limit(
                 max(amount // math.prod(axes), 1), port.model,
-                SMALLER[LATENT_PART] if photo
-                else f"モデル {port.model} を小さくする", True
+                ways or f"モデル {port.model} を小さくする", True
             ))
     limit = min(limits, default=None)
     if limit is not None and limit.count >= usual:
@@ -248,9 +275,9 @@ def amount_room(problem: dict, reading: Reading) -> Optional[int]:
     Returns
     ----------
     room: Optional[int]
-        モデルごとの上限のうち一番少ないもの. モデルがデータの写真を丸ごと計算し, そ
-        の写真の長い辺が LONG_SIDE 以上か, 大きさがそろっていないときだけ (ほかの課
-        題では None)
+        モデルごとの上限のうち一番少ないもの. モデルがデータの写真か音を丸ごと計算し,
+        その写真の長い辺が LONG_SIDE 以上か, 音の長さが LONG_WAVE 以上か, 大きさがそ
+        ろっていないときだけ (ほかの課題では None)
     """
     traits, shapes = data_traits(problem), read_shapes(problem, reading)
     if not traits or takes_all_rows(problem, reading):
@@ -265,7 +292,8 @@ def amount_room(problem: dict, reading: Reading) -> Optional[int]:
         if amount is not None:
             rooms.append(amount)
             varied = varied or port.data is not None and (
-                port.shape is None or max(axes) >= LONG_SIDE
+                port.shape is None
+                or max(axes) >= (LONG_WAVE if len(axes) == 1 else LONG_SIDE)
             )
     room = min(rooms) if varied else None
 
@@ -626,6 +654,37 @@ def photos_text(problem: dict) -> str:
         not demonstrations_of(problem)
     ):
         text = LARGE_NOTE.format(before=sides_text(sides))
+
+    return text
+
+
+def sounds_text(problem: dict) -> str:
+    """
+    長い音をモデルが丸ごと計算することを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+
+    Returns
+    ----------
+    text: str
+        画面の文 (1 回に渡す件数が FEW 件までになる長さの音の課題でなければ空)
+    """
+    reading, text = read_composed(problem), ""
+    ports = learned_ports(reading, Shapes(
+        reading, read_shapes(problem, reading)
+    ))
+    amounts = model_amounts(ports)
+    count, room = max((
+        (port.shape[1], amounts[port.model][1]) for port in ports
+        if port.shape and len(port.shape) == 2
+    ), default=(1, FEW + 1))
+    if room // count <= FEW and not public_names(reading, SOUND):
+        text = LONG_NOTE.format(
+            count=count, over=LONG_OVER if count > room else ""
+        )
 
     return text
 
