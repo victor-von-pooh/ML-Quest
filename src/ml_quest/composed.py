@@ -131,6 +131,9 @@ LOST, WORSE, OVER, REACHED, BETTER, SAME, ALONE, MATCHED, APART, PLAIN = (
 # 向きを書いていない値の結果
 UNAIMED_KINDS = (MATCHED, APART, PLAIN)
 
+# 既知の値に届いていない結果 (既知の値がある値だけに使う)
+SHORT_KINDS = (BETTER, WORSE, SAME, APART)
+
 # 結論に並べる順
 TOLD_KINDS = (OVER, REACHED, MATCHED, BETTER, WORSE, SAME, ALONE, APART)
 
@@ -145,6 +148,13 @@ STILL_NEXT = "学習率か式を確認してください。"
 OVER_NEXT = "書き忘れた条件が無いかを確認してください。"
 UNFAIR_NEXT = "値と結果の中身を見て決めてください。"
 TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます。"
+
+# モデルを学習する課題で, 既知の値に届いていないときに勧めること. 学習を長くする
+# だけで届くことがある. 長くしても近づかないのは, 式かデータの間違いのことがある
+LONGER_NEXT = (
+    "「学習を起動」の画面で「エポック数」を増やして学習し直し、既知の値に近づ"
+    "くかを見てください。近づかなければ、式とデータを確認してください。"
+)
 
 # 条件どうしの重みを自動で決められる課題で, 条件を守れていないときに勧めること
 BALANCED_NEXT = "条件に重みを書いているなら、消すと自動で決まります。"
@@ -233,7 +243,8 @@ class Found(NamedTuple):
     # 除く), unfair は比べる相手だけが守れていない条件, traded は片方が良く片方
     # が悪い式か, still は学習で何も動かなかったか, placed は座標を受け取るモデ
     # ルを学習した課題か, balanced は条件どうしの重みを自動で決められる課題か,
-    # aimless は小さくする式の無い課題か
+    # aimless は小さくする式の無い課題か, short は既知の値に届いていない値がある
+    # か (学習の前の値と比べる課題だけ)
     names: dict[str, list[str]]
     checked: Checked
     unfair: list[str]
@@ -242,6 +253,7 @@ class Found(NamedTuple):
     placed: bool
     balanced: bool
     aimless: bool
+    short: bool
 
 
 def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
@@ -299,9 +311,15 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     moving = [] if lost else moving_texts(
         evaluations.get(MOVING_EVALUATION), [*aims, *unaimed], found
     )
+
+    # 始めの値の表があるのは, 値を直接求める課題. 途中で終わったかは ML-Found が
+    # 調べるので, 途中でなければ, 学習を長くしても変わらない
+    longer = found.short and not moving and (
+        evaluations.get(STARTS_TABLE) is None
+    )
     text = "".join([
         *conclusions_of(found, rival), *moving,
-        *nexts_of(found, lost, worse, rival, bool(moving)),
+        *nexts_of(found, lost, worse, rival, bool(moving), longer),
         *([] if lost else range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
         )),
@@ -956,8 +974,11 @@ def found_of(
         not re.search("[<>]", formula) for formula in limits
     ) > 1
     aimless = len(limits) == len(rows)
+    short = rival.learned and not still and any(
+        line.known and line.kind in SHORT_KINDS for line in aims
+    )
     result = Found(names, checked, unfair, traded, still, placed, balanced,
-                   aimless)
+                   aimless, short)
 
     return result
 
@@ -1381,7 +1402,8 @@ def moving_title(rows: list[dict[str, Any]]) -> str:
 
 
 def nexts_of(
-    found: Found, lost: bool, worse: bool, rival: Rival, moving: bool
+    found: Found, lost: bool, worse: bool, rival: Rival, moving: bool,
+    longer: bool
 ) -> list[str]:
     """
     次にすることの文を並べる関数
@@ -1398,6 +1420,8 @@ def nexts_of(
         比べる相手
     moving: bool
         動いている途中で終わったので, エポックを増やすことをもう勧めたか
+    longer: bool
+        既知の値に届いていないので, 学習を長くすることを勧めるか
 
     Returns
     ----------
@@ -1439,7 +1463,8 @@ def nexts_of(
     elif rival.searched and set(found.names) == {SAME}:
         texts = [SEARCHED_NEXT]
     else:
-        texts = [TRADE_NEXT] if found.traded else []
+        texts = [*([TRADE_NEXT] if found.traded else []),
+                 *([LONGER_NEXT] if longer else [])]
     if found.placed and not lost and (found.still or broken or worse):
         texts = [*texts, CYCLES_NEXT]
 
@@ -1654,6 +1679,7 @@ def title_of(found: Found, lost: bool, worse: bool, rival: Rival) -> str:
         見出し
     """
     names, broken = found.names, bool(found.checked.broken)
+    met = {REACHED, MATCHED} & set(names)
     if lost:
         title = LOST_TITLE
     elif worse and broken:
@@ -1664,12 +1690,20 @@ def title_of(found: Found, lost: bool, worse: bool, rival: Rival) -> str:
         title = "守れていない条件があります"
     elif OVER in names:
         title = "既知の最良の値を超えました"
+    elif found.short and met:
+        title = ("既知の値とは違う値があります" if APART in names else
+                 "既知の最良の値に届いていない値があります")
     elif REACHED in names:
         title = "既知の最良の値に届きました"
     elif MATCHED in names:
         title = "既知の値に届きました"
     elif found.traded:
         title = f"{rival.name}より良い値と悪い値があります"
+    elif found.short and BETTER in names:
+        title = f"{rival.name}より良い値ですが、" + (
+            "既知の値とは違います" if APART in names else
+            "既知の最良の値には届いていません"
+        )
     elif BETTER in names:
         title = f"{rival.name}より良い値になりました"
     elif SAME in names:
