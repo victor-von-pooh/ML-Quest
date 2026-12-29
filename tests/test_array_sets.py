@@ -17,7 +17,7 @@ from ml_quest import (
 )
 from ml_quest.array_sets import (
     EXTRA_OPTION, FILE_LOADER, FILE_SUFFIX, INPUT_OPTION, KINDS_WAY,
-    SINGLE_WAY, SWAPPED_WAY, TARGET_OPTION
+    SINGLE_WAY, STACKED_WAY, SWAPPED_WAY, TARGET_OPTION
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_skeleton import data_names
@@ -427,6 +427,93 @@ def test_packed_arrays_in_prediction(tmp_path: Path) -> None:
     )
 
 
+def write_stacked(
+    root: Path, kinds: dict, sides: tuple = ("",)
+) -> Path:
+    """
+    全ての件を 1 つにまとめた .npy を, 種類ごとに書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+    kinds: dict
+        種類の名前から値の大きさ
+    sides: tuple = ("",)
+        ファイルの名前の前に付ける場所 (train/ など). 件の数は 1 つずつ減らす
+
+    Returns
+    ----------
+    root: Path
+        書いたディレクトリ
+    """
+    pytest.importorskip("ml_eda.stacked")
+    numbers = np.random.default_rng(0)
+    for lost, side in enumerate(sides):
+        for kind, size in kinds.items():
+            path = root / f"{side}{kind}.npy"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.save(path, numbers.normal(
+                size=(ITEMS - lost, 8, 8)
+            ).astype("float32") * size)
+
+    return root
+
+
+def test_stacked_pair_is_read(tmp_path: Path) -> None:
+    """
+    入力と正解を別々にまとめた .npy は, 学習用とテスト用に分けてあっても, 件の数の
+    違いを時刻の数の違いと取り違えずに, 聞かずに組として読む. 一緒に置いた 1 件に
+    1 つの値も, 式で使える
+    """
+    source = write_stacked(tmp_path / "data", {"X": 1.0, "y": 0.01},
+                           ("train/", "test/"))
+    for side, count in (("train", ITEMS), ("test", ITEMS - 1)):
+        np.save(source / side / "speed.npy", np.arange(count) / 7)
+    problem = attach_data(started(), str(source))
+    assert problem["data"].get("options") is None
+    assert [*problem["data"]["shapes"]] == ["array", "target", "speed"]
+    assert reading(problem) == {} and not asked(problem, SETS)["applies"]
+    texts = {item["name"]: item["text"] for item in known_names(problem)}
+    assert texts["speed"].endswith("同じフォルダに入れた、1 件に 1 つの値")
+    assert "正解の配列「y」" in texts["target"]
+    assert any("train に分けた配列をまとめて読みました" in text
+               for text in notes(problem, "data.source"))
+
+
+@pytest.mark.parametrize("sides", [("",), ("train/", "test/")])
+def test_stacked_kinds_are_gathered(tmp_path: Path, sides: tuple) -> None:
+    """
+    3 種類の配列を別々にまとめた .npy も, 求めたい配列を選ぶだけで, フォルダと同じ
+    式の例になる. 1 つのファイルを 1 件とも読めるときだけ, まとめ方を聞く
+    """
+    source = write_stacked(tmp_path / "data", KINDS, sides)
+    problem = attach_data(started(), str(source))
+    assert problem["data"]["options"] == {FOLDERS_OPTION: STACKED_WAY}
+    assert reading(problem)["way"] == KINDS_WAY
+    assert asked(problem, SETS)["applies"] == (len(sides) == 1)
+    problem = answered(problem, SOUGHT, "moved")
+    assert [*problem["data"]["shapes"]] == ["array", "target", "heat"]
+    names = problem["ml"]["parts"][0]["compose"]["names"]
+    assert "force、heat から moved を求める" in names
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+    # 1 件ずつのファイルに入れ替えても, 答えは残る
+    folder = write_sets(tmp_path / "folder", "{kind}/{run}")
+    again = attach_data(problem, str(folder))
+    assert asked(again, SOUGHT)["value"] == "moved"
+    assert again["data"]["options"] == {FOLDERS_OPTION: "pair",
+                                        TARGET_OPTION: "moved"}
+
+    # 予測する課題では, 残りの配列を使える役割を伝える
+    problem = attach_data(started("predict"), str(source))
+    [text] = [text for text in notes(problem, "data.source")
+              if "式で組み立てる" in text and "使える配列" in text]
+    assert text.startswith(
+        "1 件に使える配列が 3 つ (force、heat、moved) あります。"
+    )
+
+
 def test_packed_names_match_eda(tmp_path: Path) -> None:
     """
     .npz の読み込みの名前と設定の名前が, ML-EDA と同じ
@@ -813,5 +900,11 @@ def test_names_match_eda() -> None:
     eda = pytest.importorskip("ml_eda")
     pairs = pytest.importorskip("ml_eda.filepairs")
     pytest.importorskip("ml_eda.arraykinds")
-    assert OPTION_VALUES[FOLDERS_OPTION] == pairs.FOLDER_WAYS
     assert {INPUT_OPTION, TARGET_OPTION} <= {*eda.OPTION_NAMES}
+    named = {**OPTION_VALUES[FOLDERS_OPTION]}
+    name = named.pop(STACKED_WAY)
+    assert named == pairs.FOLDER_WAYS
+
+    # まとめた配列を読める ML-EDA では, その値と名前も
+    stacked = pytest.importorskip("ml_eda.stacked")
+    assert (STACKED_WAY, name) == (stacked.STACKED_WAY, stacked.STACKED_NAME)

@@ -13,7 +13,8 @@ import pandas as pd
 
 from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, EDGE_COUNT, FRAME_WORDS, LINK_NAMES, NODE_COUNT,
-    OWNER, SOURCE_END, STATE, TARGET_END, TARGET_NAME, plain_name, usable_name
+    OWNER, SOURCE_END, STACKED_PLACE, STATE, TARGET_END, TARGET_NAME,
+    plain_name, usable_name
 )
 from ml_quest.given_split import column_split, part_sizes
 
@@ -101,7 +102,8 @@ def content_shapes(
         は, beside (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
         との番号を付けるなら, column_kinds が kinds と names に替える), 表でなく
-        .npz に配列として入っていたなら packed (True), 1 つの .npy に並べた時刻
+        .npz に配列として入っていたなら packed (True. まとめた配列のフォルダにあ
+        ったなら STACKED_PLACE), 1 つの .npy に並べた時刻
         ごとに分けて付けた列なら framed (True), 値が同じ件の中でファイルの
         名前の順が時刻の順に見えなければ jumps (mark_jumps の記録). カメラ
         のあるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
@@ -182,12 +184,16 @@ def content_shapes(
         shapes |= {name: {**trait, "framed": True} for name, trait
                    in beside_traits(data.frame, shapes, FRAME_WORDS).items()}
 
-    # .npz に配列と一緒に入れた, 1 件に 1 つの値. ML-EDA は表の列にする
-    if choice.get("form") == PACKED:
+    # .npz か, 全ての件をまとめた配列のフォルダに一緒に入れた, 1 件に 1 つの値.
+    # ML-EDA は表の列にする
+    packed = choice.get("form") == PACKED or (
+        STACKED_PLACE if choice.get("stacked") else None
+    )
+    if packed:
         made = [column for column in ARRAY_COLUMNS
                 if TARGET_NAME in shapes or not column.startswith(TARGET_NAME)]
         made += [item["column"] for item in paired]
-        shapes |= {name: {**trait, "packed": True} for name, trait
+        shapes |= {name: {**trait, "packed": packed} for name, trait
                    in beside_traits(data.frame, shapes, [
                        column for column in data.frame if column not in made
                    ]).items()}

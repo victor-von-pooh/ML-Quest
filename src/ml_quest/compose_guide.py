@@ -3,8 +3,8 @@
 import re
 
 from ml_quest.compose_names import (
-    ACTION, FRAME_WORDS, KIND_WORDS, STATE, graph_names, kinds_text,
-    listed_names, renamed_data
+    ACTION, FRAME_WORDS, KIND_WORDS, STACKED_PLACE, STATE, graph_names,
+    kinds_text, listed_names, renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
@@ -95,9 +95,11 @@ def known_names(problem: dict) -> list[dict]:
             text = FRAME_WORDS[traits[name]["column"]]
         elif traits.get(name, {}).get("beside"):
             origin = traits[name]["column"]
-            place = "同じファイルに入れた、1 件に 1 つの値" if (
-                traits[name].get("packed")
-            ) else "一緒に置いた表の列"
+            packed = traits[name].get("packed")
+            place = (
+                f"同じ{'フォルダ' if packed == STACKED_PLACE else 'ファイル'}に"
+                "入れた、1 件に 1 つの値"
+            ) if packed else "一緒に置いた表の列"
             # ML-EDA は, 写真の幅などと同じ名前の列の後ろに _ を付けて読む
             text = f"{CONTENT_TEXTS[kind]}と{place}" + (
                 f"「{origin}」" if origin.rstrip("_") != name else ""

@@ -11,7 +11,9 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
-from ml_quest.array_sets import SET_OPTIONS, sets_changed, sets_record
+from ml_quest.array_sets import (
+    SET_OPTIONS, STACKED_WAY, sets_changed, sets_record
+)
 from ml_quest.array_times import TIMES_OPTION, times_changed, times_record
 from ml_quest.data import (
     CAPTURE_LOADER, GOAL_OPTION, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS,
@@ -74,7 +76,8 @@ OPTION_VALUES = {
     FOLDERS_OPTION: {
         "class": "クラス", PAIR_WAY: "組",
         "pair_folder": "組 (フォルダごとに種類が違う)",
-        "pair_file": "組 (ファイル名ごとに種類が違う)"
+        "pair_file": "組 (ファイル名ごとに種類が違う)",
+        STACKED_WAY: "まとめた配列"
     },
 }
 

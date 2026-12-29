@@ -24,6 +24,10 @@ INPUT_OPTION, TARGET_OPTION = "input", "target"
 FILE_LOADER, FILE_SUFFIX = "array_file", ".npz"
 EXTRA_OPTION = "extra_arrays"
 
+# 全ての件をまとめた .npy を配列ごとに置いたフォルダを読む, 設定 FOLDERS_OPTION の
+# 値 (ML-EDA の写し. 同じことをテストで確かめる)
+STACKED_WAY = "stacked"
+
 # 組の読み方で決まる, 読み込みの設定
 SET_OPTIONS = (FOLDERS_OPTION, EXTRA_OPTION, INPUT_OPTION, TARGET_OPTION)
 
@@ -65,8 +69,9 @@ def with_sets(
         調べるための記録. ML-EDA の guess_kinds の結果 (files, clear, readings
         と, 答えなくても入力と正解の組として読むフォルダでは, 使う種類の names と
         件の数の items を持つ plain) と, 読んだときの way (問いの値) と sought
-        (求めたい配列. 選んでいなければ None). 組に見えないか, 読み方を設定で選
-        んでいれば None
+        (求めたい配列. 選んでいなければ None) と, 読み方が 1 つしか無ければ
+        settled (True. まとめ方を聞かない). 組に見えないか, 読み方を設定で選んで
+        いれば None
     """
     if {*SET_OPTIONS} & {*options} or not (
         location.is_dir() or location.suffix.lower() == FILE_SUFFIX
@@ -81,6 +86,8 @@ def with_sets(
     if guess is None:
         return options, None
     record = {**guess, "way": SINGLE_WAY, "sought": None}
+    if is_settled(guess):
+        record["settled"] = True
     if is_composed(problem):
         record |= {"way": chosen_way(problem, record)}
         record |= {"sought": chosen_sought(problem, record)}
@@ -97,6 +104,28 @@ def with_sets(
             )} if INPUT_OPTION in reading["options"] else {}
 
     return options, record
+
+
+def is_settled(guess: dict) -> bool:
+    """
+    何も選ばなくても, 1 件に全ての種類の配列を集めて読むデータかを返す関数
+
+    Parameters
+    ----------
+    guess: dict
+        ML-EDA の guess_kinds の結果
+
+    Returns
+    ----------
+    settled: bool
+        全ての件をまとめた配列のように, 読み方が 1 つしか無ければ True
+    """
+    plain = guess.get("plain") or {}
+    settled = sorted(plain.get("names") or []) == sorted(
+        guess["readings"][0]["names"]
+    )
+
+    return settled
 
 
 def reading_of(record: dict, way: Optional[str] = None) -> Optional[dict]:
@@ -201,6 +230,8 @@ def chosen_way(problem: dict, record: dict) -> str:
         てあるときだけ組とする (クラスごとのフォルダかもしれないため. 前に入れた,
         別の種類のデータへの答えは使わない)
     """
+    if record.get("settled"):
+        return KINDS_WAY
     old, way = sets_record(problem), get_value(problem, SETS)
     if (old is None or same_sets(old, record)) and is_answered(way) and (
         way == SINGLE_WAY or reading_of({**record, "way": way}) is not None
@@ -474,7 +505,9 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
         held = (
             f"1 件に使える配列が {len(first['names'])} つ "
             f"({named(first['names'])}) あります。"
-        ) if first["options"].get(EXTRA_OPTION) else (
+        ) if first["options"].get(EXTRA_OPTION) or (
+            first["options"].get(FOLDERS_OPTION) == STACKED_WAY
+        ) else (
             f"名前の {named(first['names'])} の所だけが違う配列が "
             f"{first['items']:,} 組あります。"
         )
