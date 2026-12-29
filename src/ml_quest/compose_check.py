@@ -15,7 +15,7 @@ from ml_quest.compose_blurs import check_widths
 from ml_quest.compose_chosen import chosen_message
 from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
-from ml_quest.compose_counts import counted_message
+from ml_quest.compose_counts import alike_message, counted_message
 from ml_quest.compose_fields import note_fields
 from ml_quest.compose_fit import (
     crossed_lines, empty_slices, misfits, outer_rows
@@ -206,7 +206,8 @@ class Checker:
             直す所の文 (無ければ空)
         """
         refused = (chosen_message(self, text, looped)
-                   or counted_message(self, text))
+                   or counted_message(self, text)
+                   or alike_message(self, text))
         if refused:
             return refused
         names = [*self.names, PROGRESS, *([STEP] if looped else [])]

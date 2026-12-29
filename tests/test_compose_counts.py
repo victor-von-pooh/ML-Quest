@@ -192,3 +192,59 @@ def test_written_counts_are_kept(rows: str, words: str) -> None:
     faults = told(names.replace("z = {}", rows), terms, TABLE)
     assert bool(faults) == bool(words)
     assert all(words in message for message in faults)
+
+
+# 大きさの所に値を渡した式と, 直した式 (直せなければ空)
+ALIKE = [
+    ("mean((G(気温) - ones(需要))^2)", "mean((G(気温) - (需要 * 0 + 1))^2)"),
+    ("mean((G(気温) - zeros(需要 - 気温))^2)",
+     "mean((G(気温) - ((需要 - 気温) * 0))^2)"),
+    ("mean((G(normal(気温)) - 需要)^2)", "mean((G(noise(気温)) - 需要)^2)"),
+    ("mean((G(気温) - randint(5, 需要))^2)",
+     "mean((G(気温) - int(5 * uniform_noise(需要)))^2)"),
+    ("mean((G(気温) * ones(気温, 4) - 需要)^2)",
+     "mean((G(気温) * (気温 * ones(1, 4) * 0 + 1) - 需要)^2)"),
+    # 途中の量を通していても, 計算した値なら大きさには使えない
+    ("mean((G(気温) - ones(差))^2)", "mean((G(気温) - (差 * 0 + 1))^2)"),
+    ("mean((G(気温) - ones(12, 需要))^2)", "")
+]
+
+
+@pytest.mark.parametrize(("term", "fixed"), ALIKE)
+def test_value_as_a_size_is_told(term: str, fixed: str) -> None:
+    """
+    ones(需要) のように, 大きさの所に値を渡した式は, 値と同じ件数だけ並べる書き方に
+    直した行を出す. 直した行なら, 直す所が無くなる
+    """
+    names = "G: モデル 1 -> 1\n差 = 需要 - 気温"
+    fault, = read_compose(names, f"a: {term}", "", data=TABLE).faults
+    assert "は値なので、大きさには使えません。" in fault.message
+    assert fault.example == (f"a: {fixed}" if fixed else "")
+    if fixed:
+        assert read_compose(names, f"a: {fixed}", "", data=TABLE).faults == []
+
+
+def test_place_as_a_size_is_told_after_training() -> None:
+    """
+    学習の後に使う値で, 範囲から取る座標を大きさに渡した式も, 学習の前に伝える
+    """
+    names = "x, y: -1..1\nz: 求める 60 x 4, -3..3\nG: モデル 6 -> 1"
+    term = "a: mse(G(cat(z[番号[:, 0]], 気温, 需要, dim=1)), 需要)"
+    data = {**TABLE, "番号": [1]}
+    shape = "3 番の形 (輪郭): G(cat(z[3:4] * {}, x, y, dim=1)) <= 0"
+    fault, = read_compose(names, term, "", uses=shape.format("ones(x)"),
+                          data=data).faults
+    assert "x と同じ大きさで 1 を並べるなら、「(x * 0 + 1)」と" in fault.message
+    assert fault.example == shape.format("(x * 0 + 1)")
+    assert read_compose(names, term, "", uses=fault.example,
+                        data=data).faults == []
+
+
+@pytest.mark.parametrize("size", ["幅", "幅 + 1", "2 * 3", "len"])
+def test_sizes_in_numbers_are_kept(size: str) -> None:
+    """
+    決まっている数の名前と, 数だけの式は, 大きさに使える
+    """
+    names = "G: モデル 気温 -> 1\n幅 = 4\nlen = 幅 * 2"
+    term = f"a: mse(G, 需要) + 0 * mean(ones(1, {size}))"
+    assert read_compose(names, term, "", data=TABLE).faults == []
