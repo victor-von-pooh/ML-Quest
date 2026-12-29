@@ -91,6 +91,9 @@ class Pictures(NamedTuple):
         作業の文の列の, 式で使う名前 (作業を区別しない記録では None)
     frames: int = 1
         まねるモデルに渡す, 続けて撮った写真の枚数 (1 は今の写真だけ)
+    still: Optional[int] = None
+        今の状態のまま動かないことを表す列が, 状態の何列目から始まるか (操作と比
+        べられる列が無い記録では None)
     """
     images: tuple[str, ...]
     state: Optional[str]
@@ -100,6 +103,7 @@ class Pictures(NamedTuple):
     run: str = "episode"
     task: Optional[str] = None
     frames: int = 1
+    still: Optional[int] = None
 
 
 # カメラのある記録に合わせた例を入れる, 課題の種類 (form.motion_kind の値) と, その
@@ -107,7 +111,13 @@ class Pictures(NamedTuple):
 PICTURED = {"pictures": "pictures", "imitation": "pictures", "world": "world"}
 
 
-def pictured(made: str, images: Sequence[str], truth: str) -> dict[str, str]:
+# 操作が次に向かう場所の記録で, 今の状態をそのまま答えたときの差の名前
+STILL_NAME = "今の状態のまま動かないと答えたときの差"
+
+
+def pictured(
+    made: str, images: Sequence[str], truth: str, still: Optional[str] = None
+) -> dict[str, str]:
     """
     写真を見て実演をまねる式の, 小さくするものと確かめる値を作る関数
 
@@ -119,6 +129,8 @@ def pictured(made: str, images: Sequence[str], truth: str) -> dict[str, str]:
         モデルに渡す画像の名前
     truth: str
         実演の操作の名前
+    still: Optional[str] = None
+        動かないことを表す操作の式 (実演の操作と比べられなければ None)
 
     Returns
     ----------
@@ -132,13 +144,17 @@ def pictured(made: str, images: Sequence[str], truth: str) -> dict[str, str]:
         f"0 * {name} + mean({name}, dim=0, keepdim=True)" if name in images
         else name for name in given
     )
-    fields = {
-        "terms": f"実演のまね: mse({made}, {truth})",
-        "measures": "実演の操作との差 (小さいほど良い、最良 0): "
-        f"sqrt(mse({made}, {truth}))\nいつも平均の操作を答えたときの差: "
-        f"sqrt(mean(({truth} - mean({truth}, dim=0, keepdim=True))^2))\nどの"
-        f"件にも平均の写真を渡したときの差: sqrt(mse(P({blind}), {truth}))"
-    }
+    measures = [
+        f"実演の操作との差 (小さいほど良い、最良 0): sqrt(mse({made}, {truth}))",
+        "いつも平均の操作を答えたときの差: "
+        f"sqrt(mean(({truth} - mean({truth}, dim=0, keepdim=True))^2))",
+        *([] if still is None else [
+            f"{STILL_NAME}: sqrt(mean(({truth} - {still})^2))"
+        ]),
+        f"どの件にも平均の写真を渡したときの差: sqrt(mse(P({blind}), {truth}))"
+    ]
+    fields = {"terms": f"実演のまね: mse({made}, {truth})",
+              "measures": "\n".join(measures)}
 
     return fields
 
@@ -346,9 +362,40 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
         uses = (f"動かす操作 ({action}[:, :{count}] と並べる): {made}[:, 0] * "
                 f"{back}\n次の {steps} 歩分の操作: {made} * {back}")
     draft = {"names": "\n".join(lines),
-             **pictured(made, images, "先の操作"), "uses": uses}
+             **pictured(made, images, "先の操作", still_action(pictures)),
+             "uses": uses}
 
     return draft
+
+
+def still_action(pictures: Pictures) -> Optional[str]:
+    """
+    今の状態のまま動かないことを表す, 操作の式を作る関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+
+    Returns
+    ----------
+    still: Optional[str]
+        例の「先の操作」と引き算できる式 (状態と操作を比べられない記録では
+        None)
+    """
+    start, now = pictures.still, pictures.state
+    if start is None or now is None:
+        return None
+    count = len(pictures.sizes[pictures.action])
+    if count < len(pictures.sizes[now]):
+        now = f"{now}[:, {start}:{start + count}]"
+
+    # まとめて出す歩の, どの歩の操作とも比べる
+    if pictures.steps > 1:
+        now = f"reshape({now}, -1, 1, {count})"
+    still = f"({now} - 操作の中心) / 操作の幅"
+
+    return still
 
 
 def seen_images(pictures: Pictures) -> tuple[str, ...]:

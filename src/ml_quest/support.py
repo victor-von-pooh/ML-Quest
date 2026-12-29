@@ -8,8 +8,8 @@ from typing import Optional, Sequence, Union
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
-    FEATURES, PICTURED, Columns, Pictures, frame_lines, goals_apart,
-    seen_images
+    FEATURES, PICTURED, STILL_NAME, Columns, Pictures, frame_lines,
+    goals_apart, seen_images
 )
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.form import (
@@ -1958,6 +1958,7 @@ def picture_guides(problem: dict, fitted: bool) -> list[str]:
     sentences: list[str]
         画面の文の並び
     """
+    measures = str(get_value(problem, f"{PART}.compose.measures") or "")
     sentences = recorded_steps(problem) if fitted else [
         "データは、カメラのあるロボットの実演の記録 (LeRobot の形のフォルダ) か、"
         "写真のフォルダに、写真ごとの状態と操作を書いた表 (metadata.csv) を置いた"
@@ -1969,6 +1970,11 @@ def picture_guides(problem: dict, fitted: bool) -> list[str]:
         "さい。それより小さくならなければ、実演の回数を増やしてください。「どの件"
         "にも平均の写真を渡したときの差」とほとんど同じなら、写真を使わずに答えて"
         "います。",
+        *([
+            f"「{STILL_NAME}」は、今の状態をそのまま操作として答えたときの差で"
+            "す。「実演の操作との差」がそれより小さくならなければ、平均の操作より"
+            "良くても、動き方を学べていません。"
+        ] if STILL_NAME in measures else []),
         "差が小さくても、続けて動かしたときに成功するかは分かりません。実機かシミ"
         "ュレータで動かして確認してください。"
     ]
