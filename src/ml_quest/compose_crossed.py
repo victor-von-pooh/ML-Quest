@@ -1,11 +1,14 @@
 # 役割「式で組み立てる」の, 行と列の数が同じ表を, 行ごとにまとめた値で割ったり引
 # いたりする式を伝える部分. 数が違う表では大きさが合わず, 直す所になる. 数が同じ
 # だと計算できてしまい, 1 列目を 1 行目の合計で割る別の計算のまま学習が終わる
+# 値が 1 つしか無い軸に沿った計算も, 同じように止まらないので, ここで伝える
 import ast
 import copy
 from typing import Mapping, Optional
 
-from ml_quest.compose_fit import AxisKeeper, written_trees
+from ml_quest.compose_fit import (
+    AxisKeeper, single_axis_message, written_trees
+)
 from ml_quest.compose_intent import POOLED_WORDS, read_part, written
 from ml_quest.compose_lines import FIELDS, Fault, Reading
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE, Shapes
@@ -20,7 +23,8 @@ def note_crossed(
     reading: Reading, data: Mapping[str, Optional[list]]
 ) -> None:
     """
-    行ごとにまとめた値を列にそろえている式を, 確認を求める所に足す関数
+    行ごとにまとめた値を列にそろえている式と, 値が 1 つしか無い軸に沿って計算す
+    る式を, 確認を求める所に足す関数
 
     わざとそう計算する式もあるので, 直す所にはしない
 
@@ -44,12 +48,15 @@ def note_crossed(
         Shapes(reading, data), FIELDS[1:]
     ):
         number, shown = reading.lines[(place, name)]
-        message = "" if (place, number) in told else crossed_message(
-            sizes, tree
+        message = "" if (place, number) in told else (
+            crossed_message(sizes, tree) or single_axis_message(sizes, tree)
         )
         if message:
             told.add((place, number))
-            found.append(Fault(place, number, shown, message))
+            found.append(Fault(
+                place, number, shown,
+                f"{message}この計算のつもりなら、このままで構いません。"
+            ))
 
     # 繰り返しの中の式が先に並んでいるので, 書いた順に直す
     reading.notes += sorted(
@@ -99,8 +106,7 @@ def crossed_message(shapes: Shapes, tree: ast.expr) -> str:
             message = (
                 f"{written(table)} と {written(line)} の計算では、1 列目に 1 "
                 f"行目{called}、2 列目に 2 行目{called}を使います。{goal}なら"
-                f"、{fixed}と書きます。この計算のつもりなら、このままで構いま"
-                "せん。"
+                f"、{fixed}と書きます。"
             )
 
             return message
