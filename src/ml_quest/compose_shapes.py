@@ -1316,12 +1316,40 @@ def picked_sizes(sizes: Sizes, places: Sizes) -> Sizes:
         格子の軸を, 場所の数に替えた大きさ (分からなければ None)
     """
     axes = places[-1] if places else None
-    if sizes is None or not isinstance(axes, int) or axes > len(sizes):
+    if sizes is None or not isinstance(axes, int) or (
+        axes > len(sizes) or not is_placed(sizes, places)
+    ):
         return None
     front = sizes[:len(sizes) - axes]
     picked = [*front, *places[len(front):-1]]
 
     return picked
+
+
+def is_placed(sizes: list, places: list) -> bool:
+    """
+    値の前の軸 (件や色) が, 取り出す場所にも付いているかを返す関数
+
+    Parameters
+    ----------
+    sizes: list
+        格子の値の大きさ
+    places: list
+        場所の大きさ (最後の軸が, 格子の軸の数)
+
+    Returns
+    ----------
+    placed: bool
+        前の軸がどれも同じ大きさか, 場所の側が 1 なら True (分からない軸は, 合う
+        とみなす)
+    """
+    front = sizes[:len(sizes) - places[-1]]
+    placed = len(places) > len(front) and all(
+        given == wanted or given == 1 or None in (given, wanted)
+        for given, wanted in zip(places, front)
+    )
+
+    return placed
 
 
 def first_axis(sizes: Sizes, *others: Sizes) -> Sizes:
