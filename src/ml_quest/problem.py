@@ -19,6 +19,7 @@ from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, FRAME_WORDS, STATE, TARGET_NAME, TASK_COLUMN,
     column_names, kind_columns, names_text
 )
+from ml_quest.compose_set_drafts import SETS_KIND, Sets, field_names
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
     OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
@@ -50,7 +51,8 @@ from ml_quest.questions import (
     PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
     SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
-    SECTIONS, STACKED, TEXT_COLUMN, TOGETHER, USES_ML, V1_METRICS
+    SECTIONS, SETS, SOUGHT, STACKED, TEXT_COLUMN, TOGETHER, USES_ML,
+    V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -595,10 +597,12 @@ def worded(problem: dict, question: dict) -> dict:
         問い (kind_texts に今の種類の文があるか, 雛形を使わない問題で
         own_texts があれば, 題と説明をその文に替えたもの. 式で使うものの
         問いでは, 説明に入れたデータの名前を足したもの. データを読む式を書い
-        た課題のデータの問いでは, 要る理由の説明にしたもの. どれも無ければ
-        受け取ったもの)
+        た課題のデータの問いでは, 要る理由の説明にしたもの. 1 件に集めるファ
+        イルと求めたい配列の問いでは, 選択肢に入れたデータの配列の名前を使った
+        もの. どれも無ければ受け取ったもの)
     """
     # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
+    from ml_quest.array_sets import sets_choices, sought_choices
     from ml_quest.array_times import stacked_title
     from ml_quest.compose_role import needed_keys, waiting_names
 
@@ -623,6 +627,10 @@ def worded(problem: dict, question: dict) -> dict:
         )}
     elif question.get("id") == STACKED:
         item = {**item, "title": stacked_title(problem)}
+    elif question.get("id") == SETS:
+        item = {**item, "choices": sets_choices(problem, item["choices"])}
+    elif question.get("id") == SOUGHT:
+        item = {**item, "choices": sought_choices(problem)}
 
     return item
 
@@ -1505,6 +1513,43 @@ def run_names(problem: dict) -> Optional[Runs]:
     return runs
 
 
+def set_names(problem: dict) -> Optional[Sets]:
+    """
+    1 件に 2 種類以上の配列を集めたデータの, 式の例に入れる名前と形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    sets: Optional[Sets]
+        配列の名前と形. 求めたい配列を選んでいないか, 形のそろわない配列や複素数
+        の配列があれば, 例のままでは学習できないので None
+    """
+    traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
+    if content_kind_of(problem) != "array" or not isinstance(traits, dict):
+        return None
+    target = traits.get(TARGET_NAME) or {}
+    others = {name: trait for name, trait in traits.items()
+              if "material" in trait}
+    held = {main: traits.get(main) or {}, **others}
+    if not target.get("origin") or any(
+        "shape" not in trait or trait.get("complex")
+        for trait in (*held.values(), target)
+    ) or {*traits} & {*field_names([*others])}:
+        return None
+    sets = Sets(
+        tuple((name, tuple(trait["shape"])) for name, trait in held.items()),
+        tuple(str(trait.get("origin") or trait["column"])
+              for trait in held.values()),
+        TARGET_NAME, str(target["origin"])
+    )
+
+    return sets
+
+
 def draft_kind(problem: dict) -> Optional[str]:
     """
     入れる式の例を, 役割と課題の形の答えから決める関数
@@ -1523,6 +1568,8 @@ def draft_kind(problem: dict) -> Optional[str]:
     answers = form_answers(problem)
     kind = language_kind(answers) or motion_kind(answers) or (
         FIELD_KIND if forecasts_field(answers) and run_names(problem) else None
+    ) or (
+        SETS_KIND if set_names(problem) else None
     ) if get_value(problem, f"{PART}.role") == COMPOSE else None
 
     return kind
@@ -1550,8 +1597,8 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     """
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in FIELDS}
-    past, now = [(talk_names(held), recorded_columns(held), run_names(held))
-                 for held in (before or problem, problem)]
+    past, now = [(talk_names(held), recorded_columns(held), run_names(held),
+                  set_names(held)) for held in (before or problem, problem)]
     drafted = placed_kind(fields, *past)
     kind = draft_kind(problem)
     draft = example_of(kind, *now)
@@ -2916,7 +2963,8 @@ def questions(problem: dict) -> list[dict]:
     needed, unneeded = needed_keys(problem), unneeded_keys(problem)
     for question in QUESTIONS:
         value = get_value(problem, question["id"])
-        item = {key: item for key, item in worded(problem, question).items()
+        asked = worded(problem, question)
+        item = {key: item for key, item in asked.items()
                 if key not in ("when", "ask_when", "choices",
                                "title_metric", "kind_texts", "own_texts",
                                "ahead_help")}
@@ -2931,10 +2979,10 @@ def questions(problem: dict) -> list[dict]:
             space = " " if metric[-1:].isascii() else ""
             item["title"] = re.sub(r"この指標(?=\w)", metric + space,
                                    item["title"]).replace("この指標", metric)
-        item["choices"] = choices_of(problem, question)
+        item["choices"] = choices_of(problem, asked)
         if "ahead_help" in question:
             item["help"] += ahead_help(problem, question, item["choices"])
-        label = value_label(problem, question, value)
+        label = value_label(problem, asked, value)
         if label is not None:
             item["value_label"] = label
         item["value"] = copy.deepcopy(value)

@@ -91,7 +91,8 @@ def content_shapes(
         順に 2 つまでの形), complex (複素数なら True), varied (正解の配列の値の大
         きさが件ごとに大きく違えば True), whole (組にした配列が全て
         ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
-        んだ画像か音声なら, そのフォルダの名前). 画像や音声と組にしたものでは,
+        んだ画像か音声なら, そのフォルダの名前), origin (2 種類以上の配列を集めた
+        1 件の, 入力と正解の種類の名前). 画像や音声や配列と組にしたものでは,
         さらに material (データセットの中の名前), column (場所を持つ列), lacking
         (相手の無い件があれば True). 組にしたのが画像か音声なら kind (種類) と,
         件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
@@ -119,6 +120,12 @@ def content_shapes(
                             (TARGET_NAME, sides.get("target"))):
             if side:
                 shapes[label] = array_trait(side)
+        # 1 件に 2 種類以上の配列を集めたときは, 種類の名前も残す
+        kinds = source.get("array_kinds") or {}
+        for label, origin in ((name, kinds.get("main")),
+                              (TARGET_NAME, kinds.get("target"))):
+            if origin and label in shapes:
+                shapes[label]["origin"] = origin
         if TARGET_NAME in shapes and is_varied(data.frame):
             shapes[TARGET_NAME]["varied"] = True
     elif data.kind in SIZE_COLUMNS:

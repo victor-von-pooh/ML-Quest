@@ -167,6 +167,14 @@ GOAL_TITLE = "目標の写真にするカメラはどれですか"
 STACKED = f"{PART}.stacked"
 STACKED_TITLE = "1 つのファイルに、1 回の計算の全ての時刻が並んでいますか"
 
+# 配列のフォルダで, どのファイルを集めて 1 件にするかの問いと, 集めた配列のうち求め
+# たい配列の問いの, 識別子と題 (組に見える配列のフォルダを入れて, 式で組み立てる課
+# 題だけの問い. 画面では, 選択肢に種類の名前と件の数を入れる)
+SETS = f"{PART}.sets"
+SETS_TITLE = "どの配列を集めて 1 件のデータにしますか"
+SOUGHT = f"{PART}.sought"
+SOUGHT_TITLE = "求めたい配列はどれですか"
+
 # 実演をまねるモデルに, 前の時刻の状態も渡す行の数の問いの識別子と題
 PAST = f"{PART}.past"
 PAST_TITLE = "前の状態を何行分渡しますか"
@@ -1644,6 +1652,29 @@ QUESTIONS: list[dict[str, Any]] = [
              "められます。画面では、データを問題の設定の保存場所にコピーします。元のファイルは"
              "変えません。ここまでの問いは、データを見ずに答えます。データから"
              "考え始めると、何が予測できるかが先に立つためです。"},
+    {"id": SETS, "section": 5, "kind": "choice", "required": False,
+     "when": [*COMPOSED, {"id": "data.reading.sets.files", "filled": True}],
+     "choices": [{"value": "kinds", "label": "名前の違う配列を集めて 1 件"},
+                 {"value": "swapped", "label": "もう一方の名前で集めて 1 件",
+                  "when": [{"id": "data.reading.sets.readings.1.names",
+                            "filled": True}]},
+                 {"value": "single", "label": "1 つのファイルが 1 件"}],
+     "title": SETS_TITLE,
+     "help": "部品にかかる力、形、温度から動いた量を求める課題のように、1 件に 2 種類"
+             "以上の配列を使うなら、力や温度など、種類の名前が並んだものを選びま"
+             "す。1 回ごとの計算や条件の名前が並んだものを選ぶと、種類と件を取り"
+             "違えて読みます。件の数が、計算や測定の回数と同じかも確認してくださ"
+             "い。クラスごとのフォルダなら「1 つのファイルが 1 件」です。画面で"
+             "は、答えるとデータを読み直します。"},
+    # 選択肢は, 入れたデータの配列の名前 (worded が入れる)
+    {"id": SOUGHT, "section": 5, "kind": "choice", "required": False,
+     "when": [*COMPOSED, {"id": "data.reading.sets.way",
+                          "in": ["kinds", "swapped"]}],
+     "choices": [], "title": SOUGHT_TITLE,
+     "help": "ほかの配列から計算したい配列 (正解) を選びます。学習した後は、選んだ"
+             "配列の無い新しいデータでも計算できます。画面では、選ぶとデータを読"
+             "み直して、式の例を入れます (自分で書いた式は変わりません)。1 つの"
+             "配列を求める課題でなければ、空のままにします。"},
     {"id": STACKED, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED, {"id": "data.reading.stacked.even", "equals": True}],
      "choices": [{"value": "times", "label": "はい、時刻の数です"},
@@ -2584,9 +2615,12 @@ ONE_LINE = {
 # めて出せることや前の写真と目標の写真と前の状態も渡せることを知らないまま, 1 歩ずつの
 # 方策や, 動きの速さや目標や一瞬の力の分からない方策になるため (前の状態は, 操作を
 # 1 行ごとに計算し直すときだけ問う). 1 つのファイルに時刻が並ぶかは, 飛ばすと, 時刻
-# の軸をチャンネルか奥行として読むため
+# の軸をチャンネルか奥行として読むため. どのファイルを集めて 1 件にするかは, 飛ばす
+# と, 種類と計算を取り違えた読み方に気付けないため. 求めたい配列は, 飛ばすと, その
+# 配列の無い新しいデータで計算できなくなることがあるため
 ASKED = {
-    "issue.kind", STACKED, AHEAD, FRAMES, GOAL, PAST, f"{PART}.target.extra",
+    "issue.kind", SETS, SOUGHT, STACKED, AHEAD, FRAMES, GOAL, PAST,
+    f"{PART}.target.extra",
     f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
     "information.unknown", "action.current", f"{PART}.receives",

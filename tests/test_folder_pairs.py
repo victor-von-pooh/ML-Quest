@@ -17,6 +17,7 @@ from ml_quest import (
     answer, attach_data, check, inspect_data, make_project, new_problem,
     next_steps, questions, recipe_from, reread_data, stale_reading
 )
+from ml_quest.array_times import FOLDER_LOADER
 from ml_quest.compose_guide import known_names
 from ml_quest.folder_pairs import FOLDER_KINDS, FOLDERS_OPTION, PAIR_WAY
 from ml_quest.reread import OPTION_VALUES
@@ -608,4 +609,4 @@ def test_names_match_eda() -> None:
     options = {item["name"]: item["options"]
                for item in eda.describe_loaders()}
     assert {name for name, known in options.items()
-            if FOLDERS_OPTION in known} == set(FOLDER_KINDS)
+            if FOLDERS_OPTION in known} == {*FOLDER_KINDS, FOLDER_LOADER}

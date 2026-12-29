@@ -11,6 +11,9 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
+from ml_quest.array_sets import (
+    INPUT_OPTION, TARGET_OPTION, sets_changed, sets_record
+)
 from ml_quest.array_times import TIMES_OPTION, times_changed, times_record
 from ml_quest.data import (
     CAPTURE_LOADER, GOAL_OPTION, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS,
@@ -70,7 +73,11 @@ OPTION_VALUES = {
     "episode_end": {"repeat": "最後の行動を繰り返す", "drop": "その行を除く"},
     "cameras": {"none": "使わない"},
     "goal": {"none": "付けない"},
-    FOLDERS_OPTION: {"class": "クラス", PAIR_WAY: "組"},
+    FOLDERS_OPTION: {
+        "class": "クラス", PAIR_WAY: "組",
+        "pair_folder": "組 (フォルダごとに種類が違う)",
+        "pair_file": "組 (ファイル名ごとに種類が違う)"
+    },
 }
 
 
@@ -138,6 +145,11 @@ def stale_reading(problem: dict) -> list[str]:
     if pairs and pairs not in keys:
         keys.append(pairs)
 
+    # どの配列のファイルを集めて 1 件にするかと, 求めたい配列
+    sets = sets_changed(problem)
+    if sets and sets not in keys:
+        keys.append(sets)
+
     # 1 つのファイルに並んだ時刻を, 件に分けるか
     times = times_changed(problem)
     if times and times not in keys:
@@ -178,7 +190,7 @@ def stale_message(problem: dict) -> Optional[str]:
     timed = recorded and bool(active_value(problem, TIME_COLUMN))
     skipped = {*(() if timed else (TIME_COLUMN,)), *((ROLE,) if (
         classes_unread(problem) and not photos_changed(problem)
-        and pairs_changed(problem) != ROLE
+        and ROLE not in (pairs_changed(problem), sets_changed(problem))
     ) else ())}
     names = "".join(f"「{worded(problem, BY_ID[key])['title']}」"
                     for key in stale_reading(problem) if key not in skipped)
@@ -252,9 +264,9 @@ def usable_options(problem: dict, location: Path) -> dict:
     Returns
     ----------
     options: dict
-        今の設定 (まとめる歩数と, 答えで決めたフォルダ, 時刻, 録音の分け方を除
-        く. 答えから足す. 目標の写真にするカメラは, 今の答え). 読み込みの種類が替わ
-        るなら, 新しい種類にもある設定だけ
+        今の設定 (答えから足すものを除く. まとめる歩数, フォルダや時刻や録音の分
+        け方, 求めたい配列など. 目標の写真にするカメラは, 今の答え). 読み込みの種
+        類が替わるなら, 新しい種類にもある設定だけ
     """
     # 種類が替わるのは numpy のファイルと撮影のフォルダだけなので, ほかは候補を
     # 調べない
@@ -268,6 +280,9 @@ def usable_options(problem: dict, location: Path) -> dict:
         options |= {} if camera is None else {GOAL_OPTION: camera}
     if pairs_record(problem) is not None:
         options.pop(FOLDERS_OPTION, None)
+    if sets_record(problem) is not None:
+        for key in (FOLDERS_OPTION, INPUT_OPTION, TARGET_OPTION):
+            options.pop(key, None)
     if times_record(problem) is not None:
         options.pop(TIMES_OPTION, None)
     if saved_sounds(problem) is not None:
@@ -311,15 +326,19 @@ def kept_columns(
     Returns
     ----------
     names: list[str]
-        使えるデータの列 (答えていないか, 読み込みの種類か, 時刻や録音の分け方が
-        替わったら, 読んだ列の全て)
+        使えるデータの列 (答えていないか, 読み込みの種類か, 時刻や録音の分け方か,
+        1 件に集める配列が替わったら, 読んだ列の全て)
     """
     current = get_value(problem, "information.columns")
+    options = values.get("options") or {}
     divided = any(
         record is not None and bool(record.get("split")) != bool(
-            (values.get("options") or {}).get(option)
+            options.get(option)
         ) for record, option in ((times_record(problem), TIMES_OPTION),
                                  (saved_sounds(problem), SECONDS_OPTION))
+    ) or sets_record(problem) is not None and any(
+        (get_value(problem, "data.options") or {}).get(key) != options.get(key)
+        for key in (FOLDERS_OPTION, INPUT_OPTION, TARGET_OPTION)
     )
     if not isinstance(current, list) or not current or divided or get_value(
         problem, "data.loader"

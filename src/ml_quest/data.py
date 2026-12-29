@@ -18,6 +18,7 @@ import pandas as pd
 import yaml
 
 from ml_quest.alike_rows import rows_alike
+from ml_quest.array_sets import forget_sets, sets_note, with_sets
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
@@ -1593,6 +1594,7 @@ def read_values(
     options = with_steps(problem, location, options)
     loader = answered_loader(problem, location, options)
     options, folders = with_pairs(problem, location, options, loader, eda)
+    options, sets = with_sets(problem, location, options, loader, eda)
     options, stacked = with_times(problem, location, options, loader, eda)
     try:
         data, _ = read_data(location, loader, options, None)
@@ -1609,6 +1611,8 @@ def read_values(
         reading["photos"] = is_composed(problem)
     if folders is not None:
         reading["folders"] = folders
+    if sets is not None:
+        reading["sets"] = sets
     if stacked is not None:
         reading["stacked"] = stacked
     talks = talk_columns_of(eda, data)
@@ -1845,8 +1849,8 @@ def reading_of(problem: dict, guessed: Optional[str]) -> dict:
         time_column (時刻の間隔を求めた列), guessed_time (推定した時刻の列),
         arrays (数値の配列として読む課題か). 時刻の列が無ければ arrays だけ.
         撮影のフォルダでは, read_values が photos (写真 1 枚を 1 件として読む
-        課題か) を足す. 組に見えるフォルダでは folders (with_pairs の記録) を
-        足す
+        課題か) を足す. 組に見えるフォルダでは, 画像か音声なら folders
+        (with_pairs の記録), 配列なら sets (with_sets の記録) を足す
     """
     # 答えが無ければ推定した列
     time = active_value(problem, f"{PART}.time_column") or guessed
@@ -1926,6 +1930,7 @@ def put_reading(
         updated = answer(updated, "information.columns", columns)
 
     # 前のデータの形への答えは, 別の形のデータに使わない
+    forget_sets(updated, problem)
     forget_times(updated, problem)
 
     # 実演の記録から決まる答え
@@ -3300,6 +3305,11 @@ def data_findings(
     separate = separate_text(problem)
     if separate:
         found.append(finding("info", "data.source", separate))
+
+    # どのファイルを集めて 1 件とするかの, 確認か答えが要るとき
+    gathered = sets_note(problem) if array else None
+    if gathered:
+        found.append(finding(*gathered))
 
     # 1 つのファイルに並んだ時刻を件に分けたかと, 分けていないかもしれないとき
     timed = times_note(

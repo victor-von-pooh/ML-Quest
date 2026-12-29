@@ -3,6 +3,7 @@ import math
 import re
 from typing import Any, Optional
 
+from ml_quest.array_sets import sought_fault
 from ml_quest.compose_role import (
     COMPOSE_KEYS, compose_faults, compose_notes, is_composed, needed_keys,
     read_composed, unbundled_lines, unneeded_keys, waiting_names
@@ -43,7 +44,7 @@ from ml_quest.questions import (
     INPUT_NAMES, ISSUE_KINDS,
     KINDS_WITHOUT_DECISION, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PART_LINKS_QUESTION, PART_USES_QUESTION,
-    PAST, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
+    PAST, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS, SOUGHT,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
     TERMS_PARTICLES, TEXT_COLUMN, TOGETHER, TOLERANCE, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
@@ -2124,7 +2125,7 @@ def check_compose(problem: dict) -> list[dict]:
     found += [
         finding("error", key, fault) for key, fault in (
             (FRAMES, frames_fault(problem)), (GOAL, goal_fault(problem)),
-            (PAST, past_fault(problem))
+            (PAST, past_fault(problem)), (SOUGHT, sought_fault(problem))
         ) if fault and applies(problem, BY_ID[key])
     ]
 
@@ -2369,7 +2370,8 @@ def unknown_choices(problem: dict) -> list[dict]:
     for question in QUESTIONS:
         if question["kind"] == "choices":
             found += misspelled_choices(problem, question, count)
-        if question["kind"] != "choice":
+        # 選択肢をデータから作る問いは, その問いの確認が見る
+        if question["kind"] != "choice" or not question["choices"]:
             continue
         values = [item["value"] for item in question["choices"]]
         key = question["id"]
