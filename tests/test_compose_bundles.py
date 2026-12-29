@@ -8,15 +8,20 @@ import math
 from pathlib import Path
 import subprocess
 import sys
-from typing import Sequence
+from typing import Optional, Sequence
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from composed import FORMULAS, PART, composed
 from ml_quest import answer, make_project, next_steps, stage_needs
 from ml_quest.compose_role import bundled_uses, read_composed
+from ml_quest.compose_samples import (
+    WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_USE_SAMPLES
+)
 from test_compose_calculated import calculated
+from test_compose_training import export_dataset
 
 # 学習して推論パッケージを作るまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol", "ml_inference")
@@ -36,11 +41,20 @@ y: -2..2
 外側: (半径 + 太さ - 1.2)^2
 """, "外側の半径: 半径 + 太さ", "部品 (輪郭): 形 <= 0\n半径の値: 半径")
 
+# 壁の 8 か所で測った温度から, 壁の熱の伝わりやすさを求める課題
+WALL = ("""
+伝わりやすさ: 求める 1, 0.1..1
+両どなり = cat(温度[1:], ones(1)) + cat(ones(1), 温度[:-1])
+温度: 20 回, 始め zeros(8), 次 温度 + 0.4 * 伝わりやすさ * (両どなり - 2 * 温度)
+""", "測った温度との差: mse(温度[回, 場所], 測った温度)",
+        "温度の差の平均: mean(abs(温度[回, 場所] - 測った温度))",
+        "知りたい温度: 温度[回, 場所]\n伝わりやすさの値: 伝わりやすさ")
+
 
 @pytest.fixture(autouse=True)
-def ring(monkeypatch: pytest.MonkeyPatch) -> None:
+def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    輪の形の課題を, 課題の例に足す関数
+    輪の形と壁の温度の課題を, 課題の例に足す関数
 
     Parameters
     ----------
@@ -52,6 +66,52 @@ def ring(monkeypatch: pytest.MonkeyPatch) -> None:
     None
     """
     monkeypatch.setitem(FORMULAS, "ring", RING)
+    monkeypatch.setitem(FORMULAS, "wall", WALL)
+
+
+def wall_temperature(rate: float) -> np.ndarray:
+    """
+    壁の温度を, 式と同じ計算で求める関数
+
+    Parameters
+    ----------
+    rate: float
+        熱の伝わりやすさ
+
+    Returns
+    ----------
+    temperature: np.ndarray
+        (21 回, 8 か所) の温度
+    """
+    steps = [np.zeros(8)]
+    for _ in range(20):
+        ends = np.concatenate([[1.0], steps[-1], [1.0]])
+        steps.append(steps[-1] + 0.4 * rate * np.diff(ends, 2))
+
+    return np.stack(steps)
+
+
+def write_wall(root: Path) -> Path:
+    """
+    5 回目, 10 回目, 20 回目に測った壁の温度の表を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        表を書く場所
+
+    Returns
+    ----------
+    file: Path
+        表のファイル
+    """
+    truth, file = wall_temperature(0.6), root / "wall.csv"
+    pd.DataFrame([
+        {"回": time, "場所": place, "測った温度": truth[time, place]}
+        for time in (5, 10, 20) for place in range(8)
+    ]).to_csv(file, index=False)
+
+    return file
 
 
 @pytest.mark.parametrize("name, uses, usable, told", [
@@ -112,6 +172,49 @@ def test_infer_stage_follows_uses(
     assert ("- `inference/`: " in readme) == needed
 
 
+@pytest.mark.parametrize("names, uses, usable", [
+    (None, WALL[-1], ["知りたい温度"]),
+    (None, "ずれ: 測った温度 - 温度[回, 場所]", ["ずれ"]),
+    (None, "全ての温度: 温度", []),
+    (None, "ずれの平均: mean(温度[回, 場所] - 測った温度)", []),
+    ("補正: 求める 1 件ごとに 1\n温度 = zeros(21, 8) + mean(補正)",
+     "直した温度: 測った温度 + 補正", [])
+], ids=["row", "gap", "whole", "mean", "each"])
+def test_measured_rows_are_usable(
+    names: Optional[str], uses: str, usable: list[str], tmp_path: Path
+) -> None:
+    """
+    学習するモデルの無い課題でも, 測った表の列から 1 行ごとに計算する値があれば推
+    論の段階へ進む. 全ての行をまとめた値と, 学習の行と 1 つずつ対応する値は, 新し
+    い行で計算できないので進まない
+
+    Parameters
+    ----------
+    names: Optional[str]
+        式で使うもの (None なら壁の課題のまま)
+    uses: str
+        学習の後に使う値
+    usable: list[str]
+        推論パッケージになる値の名前
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    problem = composed("wall", write_wall(tmp_path), tmp_path / "copies")
+    problem = answer(problem, f"{PART}.compose.uses", uses)
+    if names is not None:
+        problem = answer(problem, f"{PART}.compose.names", names)
+    reading = read_composed(problem)
+    assert not reading.faults
+    assert bundled_uses(problem, reading) == usable
+    infer = stage_needs(problem)["infer"]
+    assert infer["needed"] == bool(usable) and infer["answers"] is True
+
+
 def test_trained_formula_is_usable(tmp_path: Path) -> None:
     """
     学習した後に, 使う値の推論パッケージが実験の中にでき, 新しい座標の表で計算で
@@ -150,6 +253,46 @@ def test_trained_formula_is_usable(tmp_path: Path) -> None:
     assert "保存先: " in text
 
 
+def test_measured_values_are_usable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    式で作った電波から向きを当てる見本を写した課題は, 学習した後に, 向きの分から
+    ない電波の配列を渡して計算できる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setitem(FORMULAS, "waves", tuple(
+        "\n".join(row["write"] for row in rows)
+        for rows in (WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, [],
+                     WAVE_USE_SAMPLES)
+    ))
+    problem = composed("waves")
+    assert stage_needs(problem)["infer"]["needed"]
+    for module in TRAINING:
+        pytest.importorskip(module)
+    make_project(problem, tmp_path)
+    assert MADE.format("推定した向き") in train(tmp_path)
+    place = next((tmp_path / "outputs").glob("*/*/*")) / "inference"
+    row, = json.loads((place / "formulas.json").read_text("utf-8"))["formulas"]
+    inference = pytest.importorskip("ml_inference")
+    numpy = pytest.importorskip("numpy")
+    numbers = numpy.random.default_rng(0)
+    waves = numpy.exp(1j * numbers.uniform(-3, 3, (5, 8))).astype("complex64")
+    frame = inference.predict(place / row["bundle"], waves)
+    assert list(frame["status"]) == ["ok"] * 5
+    assert frame["推定した向き"].notna().all()
+
+
 def test_solved_shape_is_usable(tmp_path: Path) -> None:
     """
     学習するモデルの無い課題でも, 求めた半径と太さの形から, 新しい座標の表で外形
@@ -186,6 +329,45 @@ def test_solved_shape_is_usable(tmp_path: Path) -> None:
     radius, half = (2 - far + center) / 2, (2 - far - center) / 2
     assert near == pytest.approx(abs(1 - radius) - half, abs=1e-5)
     assert 0.2 <= radius <= 1.8 and 0.05 <= half <= 0.6
+
+
+def test_measured_table_is_usable(tmp_path: Path) -> None:
+    """
+    測った温度から熱の伝わりやすさを求めた後に, 測っていない回の温度を, 新しい表
+    で計算できる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for module in ("ml_eda", *TRAINING):
+        pytest.importorskip(module)
+    problem = composed("wall", write_wall(tmp_path), tmp_path / "copies")
+    make_project(problem, tmp_path / "project")
+    export_dataset(problem, tmp_path / "project")
+    text = train(tmp_path / "project", ("trainer.epochs=5",))
+    assert MADE.format("知りたい温度") in text
+    run = next((tmp_path / "project/outputs").glob("*/*/*"))
+    solution = json.loads((run / "solution.json").read_text("utf-8"))
+    rate, = np.ravel(solution["伝わりやすさ"])
+    row, other = json.loads(
+        (run / "inference/formulas.json").read_text("utf-8")
+    )["formulas"]
+    assert other["bundle"] is None
+    inference = pytest.importorskip("ml_inference")
+    frame = inference.predict(
+        run / "inference" / row["bundle"],
+        pd.DataFrame({"回": [7, 15, 15], "場所": [0, 3, 6]})
+    )
+    assert list(frame["status"]) == ["ok"] * 3
+    assert frame["知りたい温度"].to_numpy(dtype=float) == pytest.approx(
+        wall_temperature(rate)[[7, 15, 15], [0, 3, 6]], abs=1e-4
+    )
 
 
 def test_calculated_values_are_usable(tmp_path: Path) -> None:

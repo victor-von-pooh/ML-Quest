@@ -19,14 +19,16 @@ from ml_quest.compose import (
 )
 from ml_quest.compose_check import used_names
 from ml_quest.compose_follow import follow_path
-from ml_quest.compose_language import asked_name
+from ml_quest.compose_language import (
+    asked_name, learned_names, ready_names, writing_names
+)
 from ml_quest.compose_language_skeleton import (
-    AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, LANGUAGE_BATCH,
-    LANGUAGE_EPOCHS, LANGUAGE_LIBRARY, LANGUAGE_UPDATES, LORA_LIBRARY,
-    NUMBER_LINES, READY_PART, TRAINER_LINES, WHOLE_LINES, fixed_names,
-    language_changes, language_config, language_rate, language_results,
-    language_split, learned_names, merge_lines, number_part, ready_names,
-    ready_spec, rename_ready, text_values
+    AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, GIVEN_LINES,
+    LANGUAGE_BATCH, LANGUAGE_EPOCHS, LANGUAGE_LIBRARY, LANGUAGE_UPDATES,
+    LORA_LIBRARY, NUMBER_LINES, READY_PART, TRAINER_LINES, WHOLE_LINES,
+    fixed_names, language_changes, language_config, language_rate,
+    language_results, language_split, merge_lines, number_part, ready_spec,
+    rename_ready, text_values, writer_line, writer_part
 )
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_lines import FIELDS, Reading
@@ -709,6 +711,8 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     """
     分割 1 つの, 1 件ごとの中身と, 組にした配列と, 表の列を取り出す関数
 
+    正解の配列があれば, y の名前で取り出す
+
     Parameters
     ----------
     dataset: Dataset
@@ -724,8 +728,12 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     values: dict
         式の名前から, (件数, 1 件の形) の値 (表の列は (件数, 列の数))
     """
+    # 正解の配列は, 材料とは別に書き出される
+    parts, target = dataset.materials(split), dataset.arrays(split)[1]
+    if target is not None:
+        parts.setdefault("y", target)
+
     # 表の列は, 1 つの配列に並んでいる
-    parts = dataset.materials(split)
     table = parts.pop("$place", None)
     places = {} if table is None else {
         f"$place.{column}": index
@@ -1475,7 +1483,8 @@ def compose_libraries(problem: dict) -> list[str]:
                              for network in reading.networks.values())),
         (LORA_LIBRARY, any(model.get("lora")
                            for model in reading.models.values())),
-        (INFERENCE_LIBRARY, bundled_uses(problem, reading))
+        (INFERENCE_LIBRARY, bundled_uses(problem, reading) or
+         writing_names(reading))
     ) if used]
 
     return libraries
@@ -1507,7 +1516,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     split = bool(names) and not takes_all_rows(problem, reading)
     own = [row for row in rows.values() if "inputs" in row]
     public, texts = public_names(reading), bool(reading.sequences)
-    ready = ready_names(reading) or public
+    ready, writers = ready_names(reading) or public, writing_names(reading)
 
     # 音のモデルに渡す音の周波数は, 音のデータの手順からしか分からない
     sounded = bool(public_names(reading, SOUND)) and kind == SOUND and names
@@ -1530,6 +1539,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
         *([f"from ml_eda import Dataset, {'conversations, ' * talks}"
            "load_dataset"] if names else []),
         *(["from ml_inference import make_formula_bundles"] if bundled
+          else ["from ml_inference import add_language_bundle"] if writers
           else []),
         *(["from ml_modelcontrol import (\n    build_model, default_spec, "
            f"dump_spec, {'load_spec, ' if ready else ''}"
@@ -1543,7 +1553,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     # 1 件の中身を, ファイルに置いた配列で書き出すデータ
     stored = bool(names) and not (texts or table or graph)
     found = [
-        *(["Experiment"] if shown or bundled else []),
+        *(["Experiment"] if shown or bundled or writers else []),
         *(["load_evaluations"] if shown else []),
         "load_project_config",
         *(["save_evaluation"] if texts or public else []),
@@ -1697,9 +1707,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(BUNDLES_PART.substitute(
             dataset=", PROJECT_DIR / cfg.data.dataset" if names else ""
         ))
-    parts.append(main_text(
+    parts += [writer_part(reading), main_text(
         rows, names, split, filled, shown, bundled, reading, heard
-    ))
+    )]
     script = "".join(parts)
 
     return script
@@ -1781,6 +1791,9 @@ def main_text(
     if reading.sequences:
         written = partial(json.dumps, ensure_ascii=False)
         ready, learned = ready_names(reading), learned_names(reading)
+        if learned and "scored" in next(iter(reading.sequences.values())):
+            # 会話の設定は, 番号の並びにする前の会話から決める
+            read.append(GIVEN_LINES)
         read.append(NUMBER_LINES.substitute(ready="networks" if (
             len(ready) == len(rows)
         ) else f"{{name: networks[name] for name in {written(ready)}}}"))
@@ -1836,7 +1849,7 @@ def main_text(
         else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
         copy_note="とモデルの定義" if rows else "", copy=copy,
-        bundles=BUNDLES_LINE if bundled else "",
+        bundles=BUNDLES_LINE if bundled else writer_line(reading),
         work="計算を行い" if reading.calculated else "式で学習し",
         saved="計算と結果の保存 (確認に使う値, 学習の後に使う値の図と表)"
         if reading.calculated else
@@ -2361,11 +2374,21 @@ def compose_steps(problem: dict) -> list[dict]:
             "text": f"{'計算' if reading.calculated else '学習'}が終わると、"
                     f"学習の後に使う値 ({'、'.join(usable)}) ごとに、推論パッ"
                     "ケージができます。推論の段階で開くと、同じ式で計算し直せます。渡"
-                    "すもの (新しいデータ、座標、作る件数) は、推論パッケージの"
-                    "画面で確認してください。" + (
+                    "すもの (新しいデータ、測った値、座標、作る件数) は、推論パ"
+                    "ッケージの画面で確認してください。" + (
                         "求めた値そのものは、推論の段階の「答え」の表で受け取れ"
                         "ます。" if solved else ""
                     )
+        })
+
+    writers = writing_names(reading)
+    if writers:
+        steps.append({
+            "stage": "infer", "optional": False,
+            "text": f"学習が終わると、調整した言語モデル ({'、'.join(writers)}) "
+                    "の推論パッケージができます。推論の段階で開いて、新しい文か、"
+                    "文の列のある表を渡すと、学習したとおりに続きの文 (問いへの"
+                    "答えなど) を書きます。"
         })
 
     return steps

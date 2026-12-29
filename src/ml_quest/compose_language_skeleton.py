@@ -9,7 +9,9 @@ from typing import Any
 
 import yaml
 
-from ml_quest.compose_language import is_language, is_nested, talk_fronts
+from ml_quest.compose_language import (
+    is_nested, learned_names, ready_names, talk_fronts, writing_names
+)
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_talks import (
     asked_talk, counted_text, has_fronts, has_talks, has_texts, talk_part
@@ -77,6 +79,9 @@ $chat  # $long
   # 学習の前と後に, 実際に答えを書かせる件数と, 1 件に書かせるトークンの上限
   written: 8
   new_tokens: 128
+  # 学習の終わりに, 新しい文の続きを書かせる推論パッケージを作るか. 公開のモデルの
+  # 重みも写すので, 1 回の学習ごとに, そのモデルと同じくらいの容量を使う
+  inference: true
 ''')
 
 # 表の列を取り出す関数 (文の列は文字のまま)
@@ -243,6 +248,29 @@ def read_tokenizer(networks: dict) -> Any:
 # 文の列を番号の並びにする関数
 ROW_PART = Template('''
 
+def wraps_question(cfg: Any, tokenizer: Any) -> bool:
+    """
+    問いを, モデルの対話の書き方で包むかを返す関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (language.chat)
+    tokenizer: Any
+        tokenizer
+
+    Returns
+    ----------
+    chat: bool
+        auto なら, 対話の書き方を持つモデルだけ True
+    """
+    chat = tokenizer.chat_template if cfg.language.chat == "auto" else (
+        cfg.language.chat
+    )
+
+    return bool(chat)
+
+
 def numbered(tokenizer: Any, use: str, text: str, chat: bool) -> list:
     """
     文 1 つを, 番号の並びにする関数
@@ -261,8 +289,12 @@ def numbered(tokenizer: Any, use: str, text: str, chat: bool) -> list:
     Returns
     ----------
     ids: list
-        番号の並び (答えと文の全体は, 終わりの印まで)
+        番号の並び (答えと文の全体は, 終わりの印まで). 対話の書き方で包むときは,
+        問いと答えの前後の空白を除く
     """
+    if chat and use != "whole":
+        # 見えない空白まで学ぶと, 空白を付けずに書いた問いへの返事が変わる
+        text = text.strip()
     if use == "prompt" and chat:
         # 始まりの印も, 対話の書き方が付ける
         text = tokenizer.apply_chat_template(
@@ -306,9 +338,7 @@ def number_rows(cfg: Any, tokenizer: Any, values: dict) -> tuple:
         一部だけを使う件 (文の列では, いつも空)
     """
     uses, limit = text_uses(cfg), int(cfg.language.max_tokens)
-    chat = bool(tokenizer.chat_template) if cfg.language.chat == "auto" else (
-        bool(cfg.language.chat)
-    )
+    chat = wraps_question(cfg, tokenizer)
     ids = {name: [numbered(tokenizer, use, text, chat)
                   for text in values[name]]
            for name, use in uses.items()$chosen}
@@ -640,9 +670,9 @@ BOTH_NUMBERS = TEXT_NUMBERS + '''\
 # 答えを書かせる件を作る行と, その説明
 TEXT_SAMPLE = '''\
     if "prompt" in item:
-        sample = {"ids": ids[item["prompt"]][row],
-                  "prompt": values[item["prompt"]][row],
-                  "target": values[item["answer"]][row]}
+        text = values[item["prompt"]][row]
+        sample = {"ids": ids[item["prompt"]][row], "prompt": text,
+                  "target": values[item["answer"]][row], "text": text}
     else:
         whole = ids[item["answer"]][row]
         half = max(len(whole) // 2, 1)
@@ -653,8 +683,9 @@ TEXT_SAMPLE = '''\
                                              skip_special_tokens=True)}
 '''
 TEXT_SAMPLE_WORDS = """\
-読ませる番号の並び ids と, その文 prompt と, 正解の文 target (問いが無
-        ければ, 文の前の半分を読ませ, 後ろの半分を正解とする)"""
+読ませる番号の並び ids と, その文 prompt と, 正解の文 target と, 推論パ
+        ッケージに渡す問い text (問いが無ければ, 文の前の半分を読ませ, 後ろの
+        半分を正解とし, text は無い)"""
 TALK_WHOLE = '''\
     whole, marks = ids[item["answer"]][row], ids[item["scored"]][row]
 '''
@@ -663,19 +694,37 @@ FRONT_WHOLE = '''\
     whole = front + ids[item["answer"]][row]
     marks = [0] * len(front) + ids[item["scored"]][row]
 '''
-TALK_SAMPLE = '''
+TALK_SAMPLE = Template('''
     # 最後の assistant の発言の始まり. そこから後ろは, 全て正解の番号
     start = len(marks) - marks[::-1].index(0)
+
+    # 同じ番号の並びになる所までの発言 (長い会話は, 途中までを使うため)
+    given = $talk
+    talk = conversations.read_conversation(given).messages
+    asked = [talk[:place] for place, message in enumerate(talk)
+             if message["role"] == "assistant"]
     sample = {
         "ids": whole[:start],
         "prompt": tokenizer.decode(whole[:start], skip_special_tokens=True),
         "target": tokenizer.decode(whole[start:], skip_special_tokens=True),
-        "ends": sorted({tokenizer.eos_token_id, whole[-1]})
+        "ends": sorted({tokenizer.eos_token_id, whole[-1]}),
+        "text": next((front for front in asked if tokenizer(
+            tokenizer.apply_chat_template(
+                front, tokenize=False, add_generation_prompt=True
+            ), add_special_tokens=False
+        )["input_ids"] == whole[:start]), None)
     }
-'''
+''')
+# 続きを分けた会話は, 途中までの発言とつないでから読む
+WHOLE_TALK = "values[item[\"answer\"]][row]"
+JOINED_TALK = """joined_talk(
+        conversations, values[item["prompt"]][row],
+        values[item["answer"]][row]
+    )"""
 TALK_SAMPLE_WORDS = """\
 最後の assistant の発言の前までの番号の並び ids と, その文 prompt と,
-        正解の発言 target と, 出たら書き終える番号 ends"""
+        正解の発言 target と, 出たら書き終える番号 ends と, 推論パッケージに渡
+        す発言の並び text"""
 
 
 def text_values(reading: Reading) -> str:
@@ -747,12 +796,68 @@ def number_part(reading: Reading) -> str:
         numbering=(BOTH_NUMBERS if both else TALK_NUMBERS if talks
                    else TEXT_NUMBERS).rstrip("\n"),
         sample=TALK_SAMPLE_WORDS if first else TEXT_SAMPLE_WORDS,
-        making=whole + TALK_SAMPLE if first else TEXT_SAMPLE,
+        making=whole + TALK_SAMPLE.substitute(
+            talk=JOINED_TALK if parted else WHOLE_TALK
+        ) if first else TEXT_SAMPLE,
         ends="sample[\"ends\"]" if first else "tokenizer.eos_token_id",
         counting=inspect.getsource(counted_text)
     )
 
     return text
+
+
+def writer_part(reading: Reading) -> str:
+    """
+    書き出すコードの, 学習した言語モデルの推論パッケージを作る関数を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    text: str
+        make_inference の関数 (学習する言語モデルが無ければ空)
+    """
+    if not writing_names(reading):
+        return ""
+    item = next(iter(reading.sequences.values()))
+    talk, parted = "scored" in item, "prompt" in item
+    settings = TALK_SETTINGS.substitute(
+        column="prompt" if parted else "answer"
+    ) if talk else ASKED_SETTINGS if parted else WHOLE_SETTINGS
+    text = WRITER_BUNDLES.substitute(
+        argument=WRITER_ARGUMENT * talk, document=WRITER_DOCUMENT * talk,
+        settings=settings.rstrip("\n")
+    )
+
+    return text
+
+
+def writer_line(reading: Reading) -> str:
+    """
+    main の中で, 学習した言語モデルの推論パッケージを作る行を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    line: str
+        呼ぶ行 (学習する言語モデルが無ければ空)
+    """
+    if not writing_names(reading):
+        return ""
+    talk = "scored" in next(iter(reading.sequences.values()))
+    line = (
+        "    make_inference(cfg, experiment, tokenizer, networks, samples,\n"
+        f"                   after{', given, tensors' * talk})\n"
+    )
+
+    return line
 
 
 def language_split(reading: Reading, given: bool) -> str:
@@ -854,6 +959,110 @@ AFTER_LINES = Template('''
     save_written(experiment, list(tensors)[-1], samples, before, after, $fixed)
 ''')
 
+# main の中で, 会話を番号の並びにする前の学習用のデータを残す行
+GIVEN_LINES = '''\
+    given = tensors["train"]
+'''
+
+# 学習の終わりに, 新しい文の続きを書かせる推論パッケージを作る関数
+WRITER_BUNDLES = Template('''
+
+def make_inference(
+    cfg: Any, experiment: Experiment, tokenizer: Any, networks: dict,
+    samples: list, after: dict$argument
+) -> None:
+    """
+    学習した言語モデルに, 新しい文の続きを書かせる推論パッケージを, 実験の中の
+    inference/ に作る関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config
+    experiment: Experiment
+        学習を終えた実験
+    tokenizer: Any
+        tokenizer
+    networks: dict
+        名前からモデル
+    samples: list
+        書かせた件 (number_texts の値)
+    after: dict
+        学習したモデルの名前から, 学習した後に書いた文. 推論パッケージも同じ文を
+        書くかを, 作るときに何件か確かめる$document
+
+    Returns
+    ----------
+    None
+    """
+    if not cfg.language.get("inference", True):
+        return
+    item = next(iter(cfg.compose.sequences.values()))
+$settings
+    run_dir = Path(experiment.run_dir)
+    for name, texts in after.items():
+        shape = cfg.networks[cfg.networks[name].get("copies", name)]
+        try:
+            row = add_language_bundle(
+                run_dir / "inference", f"{name} が書く文", name,
+                spec=PROJECT_DIR / shape.spec, network=networks[name],
+                tokenizer=tokenizer, run=run_dir,
+                max_tokens=int(cfg.language.max_tokens),
+                new_tokens=int(cfg.language.new_tokens),
+                written=[{"text": sample["text"], "reply": text}
+                         for sample, text in zip(samples, texts)
+                         if sample.get("text")],
+                **settings
+            )
+            told = row["reason"] or "推論の段階で、新しい文を渡して使えます。"
+        except Exception as error:
+            # 推論パッケージを作れなくても, 終わった学習の結果は使える
+            told = ("推論パッケージを作れませんでした "
+                    f"({type(error).__name__}): {error}")
+        line = f"{name} が書く文: {told}"
+        experiment.logger.info(line)
+        print(line)
+''')
+WRITER_ARGUMENT = ", given: dict, tensors: dict"
+WRITER_DOCUMENT = """
+    given: dict
+        学習用の, 名前を付けたデータ (番号の並びにする前)
+    tensors: dict
+        分割の名前から, 番号の並びにしたデータ"""
+
+# 学習のときと同じ読み方で文を渡すための設定 (問いと答え, 文の全体, 会話)
+ASKED_SETTINGS = '''\
+    settings = {"column": cfg.data.names[item["prompt"]],
+                "chat": wraps_question(cfg, tokenizer)}
+'''
+WHOLE_SETTINGS = '''\
+    settings = {"column": cfg.data.names[item["answer"]], "chat": False}
+'''
+TALK_SETTINGS = Template('''\
+    column = item["$column"]
+
+    # 学習用の全ての会話が同じ system の発言で始まるなら, 文だけを渡したときも,
+    # その発言を先頭に付ける
+    talks = [parts for parts in map(conversations.parts_of, given[column])
+             if parts]
+    heads = {(parts[0][1] or "").strip() if parts[0][0] == "system" else None
+             for parts in talks}
+    settings = {
+        "column": cfg.data.names[column], "chat": True,
+        "system": (heads.pop() or None) if len(heads) == 1 else None,
+        "ends": sorted({tokenizer.eos_token_id,
+                        tensors["train"][item["answer"]][0][-1]})
+    }
+''')
+
+# README の「結果のどこを見るか」に書く, 推論パッケージの行
+WRITER_RESULT = (
+    "- `inference/`: 学習した言語モデルの推論パッケージ. 推論の段階で新しい文を渡"
+    "すと, 続きを書く. 公開のモデルの重みも写すので, そのモデルと同じくらいの大"
+    "きさになる. 要らなければ `language.inference` を false にする. 作れなかった"
+    "ときの理由は, 中の `formulas.json` と, 終わりに端末に出る文にある"
+)
+
 
 # README に書く, LoRA の重みを元のモデルに足すコード
 MERGE_CODE = Template('''
@@ -875,46 +1084,6 @@ for key, down in weights.items():
 model.save_pretrained("tuned")
 AutoTokenizer.from_pretrained(place).save_pretrained("tuned")
 ''')
-
-
-def ready_names(reading: Reading) -> list[str]:
-    """
-    既製の言語モデルの名前を返す関数
-
-    Parameters
-    ----------
-    reading: Reading
-        読んだ行 (直す所の無いもの)
-
-    Returns
-    ----------
-    names: list[str]
-        重みを別に持つモデルの名前 (LoRA を切って呼ぶだけのものは除く)
-    """
-    names = [name for name, network in reading.networks.items()
-             if "of" not in network and is_language(reading, name)]
-
-    return names
-
-
-def learned_names(reading: Reading) -> list[str]:
-    """
-    学習する既製のモデルの名前を返す関数
-
-    Parameters
-    ----------
-    reading: Reading
-        読んだ行
-
-    Returns
-    ----------
-    names: list[str]
-        固定していないモデルの名前
-    """
-    names = [name for name in ready_names(reading)
-             if not reading.models[name].get("frozen")]
-
-    return names
 
 
 def fixed_names(reading: Reading) -> list[str]:
@@ -991,9 +1160,11 @@ def language_results(reading: Reading) -> list[str]:
         "数 (全ての件をそのまま使うなら出ない). 使わない件が多ければ, データを直"
         "して入れ直す",
         "- `trained_weights.pt`: 学習した重み" + (
-            " (LoRA の足した重みだけ. 使い方は下の「学習したモデルを使う」)"
+            " (LoRA の足した重みだけ. 使い方は下の「学習したモデルをほかのプログラ"
+            "ムで使う」)"
             if added else ""
         ),
+        *([WRITER_RESULT] if writing_names(reading) else []),
         "", "`terms` の検証用の値が途中から上がるなら, 学習用の文を覚え始めてい"
         "る. `trainer.epochs` を減らす."
     ]
@@ -1003,7 +1174,7 @@ def language_results(reading: Reading) -> list[str]:
 
 def merge_lines(reading: Reading) -> list[str]:
     """
-    README の「学習したモデルを使う」の節を作る関数
+    README の「学習したモデルをほかのプログラムで使う」の節を作る関数
 
     Parameters
     ----------
@@ -1025,7 +1196,9 @@ def merge_lines(reading: Reading) -> list[str]:
         name=added[0]
     )
     lines = [
-        "", "## 学習したモデルを使う", "",
+        "", "## 学習したモデルをほかのプログラムで使う", "",
+        "新しい文の続きを書かせるだけなら, `inference/` の推論パッケージを推論の"
+        "段階で開けばよい. ほかのプログラムに渡すときは, 次のようにする.", "",
         "`trained_weights.pt` にあるのは, LoRA の 2 つの小さな行列だけなので, "
         "元のモデルの重みに足して使う. 足すときは, 2 つの行列の積に倍率 (alpha "
         "/ rank) を掛ける. config に rank だけを書いたときの alpha は rank の "

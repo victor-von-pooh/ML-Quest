@@ -141,8 +141,12 @@ def starts_fault(
         理由の文 (使えるなら空)
     """
     moved = any("moves" in item for item in terms.values())
-    held = moved and any(relation_of(parse_formula(item["formula"]))
-                         for item in terms.values())
+
+    # 守る条件を探すのは, モデルの無い課題だけ. モデルがあれば, 条件によらず使え
+    # ない (モデルを呼ぶ式は, モデルの名前を渡さないと読めない)
+    held = moved and not models and any(
+        relation_of(parse_formula(item["formula"])) for item in terms.values()
+    )
     message = ""
     if models:
         message = (

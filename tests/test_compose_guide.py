@@ -24,7 +24,9 @@ from ml_quest.compose_samples import (
     PATH_USE_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES,
     SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, SEARCH_USE_SAMPLES,
     TERM_SAMPLES, USE_SAMPLES, VIEW_MEASURE_SAMPLES, VIEW_NAME_SAMPLES,
-    VIEW_TERM_SAMPLES, VIEW_USE_SAMPLES
+    VIEW_TERM_SAMPLES, VIEW_USE_SAMPLES,
+    WAVE_MEASURE_SAMPLES, WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES,
+    WAVE_USE_SAMPLES
 )
 from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 
@@ -67,7 +69,8 @@ def test_samples_can_be_copied() -> None:
     格子の値を時刻の順に進める課題, 試しながら探す課題, スキャンした点から表面を学
     ぶ課題, 潜在表現の中で画像の生成を学ぶ課題, 式を形から探す課題, 格子を育てる
     課題, 動きのモデルと動かし方を学ぶ課題, 障害物を避ける道を求める課題, 撮ってい
-    ない向きの写真を描く課題の見本は, それぞれだけで別の 1 つの課題として読める
+    ない向きの写真を描く課題, 電波から向きを当てる課題の見本は, それぞれだけで別の
+    1 つの課題として読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
@@ -82,9 +85,11 @@ def test_samples_can_be_copied() -> None:
                PATH_USE_SAMPLES)
     viewed = (VIEW_NAME_SAMPLES, VIEW_TERM_SAMPLES, VIEW_MEASURE_SAMPLES,
               VIEW_USE_SAMPLES)
+    heard = (WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_MEASURE_SAMPLES,
+             WAVE_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
     others = (advanced, searched, scanned, latent, sought, grown, moved,
-              avoided, viewed)
+              avoided, viewed, heard)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
@@ -93,7 +98,7 @@ def test_samples_can_be_copied() -> None:
         (latent, {"image": [3, 64, 64]}),
         (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None),
         (moved, {name: [1] for name in MOVED}), (avoided, None),
-        (viewed, VIEWED)
+        (viewed, VIEWED), (heard, None)
     ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)

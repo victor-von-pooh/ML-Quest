@@ -9,7 +9,7 @@ from ml_quest.compose_check import (
 )
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_joined import joins_rows
-from ml_quest.compose_language import is_language
+from ml_quest.compose_language import is_language, writing_names
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
@@ -27,6 +27,10 @@ from ml_quest.compose_solids import (
     written_form
 )
 from ml_quest.compose_sounds import add_beside, sound_message
+from ml_quest.compose_takes import (
+    NEARED, check_takes, cut_book, taken_for, taken_message, taken_title,
+    use_line
+)
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
     is_array
@@ -38,9 +42,8 @@ from ml_quest.graph_parts import known_mark
 # 雑音から作る式で使う, 作る件の数の名前 (ML-Found が見本を作るときに渡す)
 COUNT = "件数"
 
-# 候補の数の上限と, 2 つの値を同じ形のまま近づける関数
+# 候補の数の上限
 MOST_SAMPLES = 3
-NEARED = ("mse", "mae", "huber")
 
 # 1 件ごとに求める値から作った値の候補に添える, どの件の値かを伝える文
 SEEN = "学習に使った件で計算した値です。初めて見る件の結果ではありません。"
@@ -84,6 +87,9 @@ def check_uses(
             reading.faults.append(fault)
     if reading.faults:
         return
+
+    # 直した行の例が書いた行と同じ形になるように, 横に並べる音を足す前に確かめる
+    check_takes(reading, data)
     for item in reading.uses.values():
         if use_kind(checker, item["formula"])[0] == DATA:
             add_beside(reading, data, traits, item)
@@ -219,19 +225,26 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         return None
     if any(uses_text(checker, text)
            for text in (formula, *item.get("beside", []))):
-        return Fault(
-            "uses", number, shown,
+        return Fault("uses", number, shown, (
+            "調整した言語モデルが書く文は、この欄に書かなくても、推論の段階で受"
+            "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
+            "きを書きます。この行を消してください。"
+        ) if writing_names(reading) else (
             "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
             "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
             "さい。"
-        )
+        ))
     if name in checker.names and formula.strip() != name:
         return Fault(
             "uses", number, shown,
             f"「{name}」は、式で使っている名前と同じです。図や表で見分けられる"
             "ように、別の名前にしてください。",
-            f"{name}の見本: {formula}"
+            taken_title(f"{name}の見本", item, item.get("takes", []))
         )
+    if item.get("takes"):
+        message, example = taken_message(reading, checker.data, name, item)
+        if message:
+            return Fault("uses", number, shown, message, example)
     kind, places = use_kind(checker, formula)
 
     if kind == DATA and places:
@@ -332,9 +345,10 @@ def use_kinds(
     Returns
     ----------
     kinds: dict[str, str]
-        使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 学習に使った件と
-        1 つずつ対応する値, 既製のモデルに部品を足して調整した値, 作る数を「件数」
-        で書いていない乱数の値は, 計算し直せないので空
+        使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 測った値を渡して計
+        算する値は, 何から作って学習したかに依らず DATA. 学習に使った件と 1 つず
+        つ対応する値, 既製のモデルに部品を足して調整した値, 作る数を「件数」で書
+        いていない乱数の値は, 計算し直せないので空
     """
     checker, book = Checker(reading, data, {}), Shapes(reading, data).book
     each = each_names(reading)
@@ -342,16 +356,52 @@ def use_kinds(
              if model.get("lora")}
     kinds = {}
     for name, item in reading.uses.items():
-        kind, _ = use_kind(checker, item["formula"])
-        used = used_names(
-            parse_formula(item["formula"], reading.models, mixed=True), book
-        )
+        takes = item.get("takes", {})
+        tree = parse_formula(item["formula"], reading.models, mixed=True)
+        used = used_names(tree, cut_book(book, takes))
+        kind = DATA if takes else use_kind(checker, item["formula"])[0]
+        if kind == FIXED and is_rowed(checker, tree, used):
+            kind = DATA
         held = used & tuned or kind == DATA and used & each or (
             kind == DRAWN and COUNT not in used
         )
         kinds[name] = "" if held else kind
 
     return kinds
+
+
+def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
+    """
+    求めた値とデータから, 1 件ごとに計算する値かを返す関数
+
+    モデルを学習しない課題では, 全ての件を一度に使うので, 学習の間は決まった値と
+    して扱う. 学習の後は, 新しい件を渡して計算し直せる
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    tree: ast.expr
+        式の構文木
+    used: set[str]
+        式の計算に要る全ての名前
+
+    Returns
+    ----------
+    rowed: bool
+        データを使い, 先頭の軸が件数なら True (大きさが分からない式も True. 作
+        れない値は, ML-Found が学習の終わりに理由を伝える). 学習の件と 1 つずつ
+        対応する値を使う式と, 形から式を探す課題は除く
+    """
+    reading = checker.reading
+    given = used & set(checker.data) - set(reading.defined)
+    paired = any(reading.unknowns.get(name, {}).get("each") for name in used)
+    if not given or paired or reading.networks or reading.law is not None:
+        return False
+    sizes = Shapes(reading, checker.data).tree(tree)
+    rowed = sizes is None or bool(sizes) and is_rows(sizes[0])
+
+    return rowed
 
 
 def redrawn(
@@ -676,19 +726,48 @@ def use_samples(
         for node in ast.walk(call)
     ))
     data = data or {}
+
+    # 式で作った値から元の量を当てるモデルには, 測った値を渡す
+    given = {call.func.id: taken for call in calls
+             if (taken := taken_for(
+                 reading, data, written_call(reading, call.func.id)
+             )) is not None}
+    calls = [written_call(reading, call.func.id)
+             if call.func.id in given else call for call in calls]
     samples = aimed_samples(reading, data, calls)
     for call in calls[:MOST_SAMPLES - len(samples)]:
-        beside = beside_names(reading, data, call)
-        note = f" ({', '.join(beside)} と並べる)" if beside else ""
-        seen = SEEN if uses_each(reading, call) else ""
+        name, beside = call.func.id, beside_names(reading, data, call)
+        names = given[name].names if name in given else []
+        seen = SEEN if uses_each(reading, call) else handed_text(names)
         samples.append({
-            "write": f"{call.func.id} の値{note}: {ast.unparse(call)}",
-            "means": f"学習したモデル {call.func.id} の計算です。{seen}名前は、中"
-                     "身の分かるものに替えられます。"
+            "write": use_line(f"{name} の値", ast.unparse(call), names, beside),
+            "means": f"学習したモデル {name} の計算です。{seen}名前は、中身の分か"
+                     "るものに替えられます。"
         })
     samples.extend(solids[:MOST_SAMPLES])
 
     return samples
+
+
+def handed_text(names: list[str]) -> str:
+    """
+    測った値を渡して計算できることを伝える文を返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        渡す名前
+
+    Returns
+    ----------
+    text: str
+        画面の文 (渡す名前が無ければ空)
+    """
+    text = (
+        f"学習の後に、本当に測った {'、'.join(names)} を渡して計算できます。"
+    ) if names else ""
+
+    return text
 
 
 def aimed_samples(
@@ -748,17 +827,47 @@ def aimed_samples(
 
         # 値の無い所は 0 と出るので, 値があるかの印も並べる
         known = known_mark(reading.graph, aim)
-        beside = f"{aim}, {known}" if known else aim
+        taken = taken_for(reading, data, written)
+        names = taken.names if taken else []
         samples.append({
-            "write": f"{title} ({beside} と並べる): {ast.unparse(written)}",
+            "write": use_line(title, ast.unparse(written), names,
+                              [aim, known] if known else [aim]),
             "means": f"{aim} に近づけた値です。{rows}で計算し、{aim} と並べ"
                      "ます。" + (
                          f"{aim} の値の無い所は 0、{known} も 0 と出ます。"
                          if known else ""
-                     ) + "名前は、中身の分かるものに替えられます。"
+                     ) + f"{handed_text(names)}名前は、中身の分かるものに替えら"
+                     "れます。"
         })
 
     return samples
+
+
+def written_call(reading: Reading, name: str) -> Optional[ast.Call]:
+    """
+    書いた式から, 繰り返しの外でモデルを使う呼び出しを探す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+
+    Returns
+    ----------
+    call: Optional[ast.Call]
+        書いたとおりの呼び出し (繰り返しの中だけで使うモデルなら None)
+    """
+    inside = {STEP, *reading.states}
+    for trees in zip(*passed_trees(reading, name)):
+        used = {node.id for tree in trees for node in ast.walk(tree)
+                if isinstance(node, ast.Name)}
+        if not used & inside:
+            return ast.Call(func=ast.Name(id=name), args=[*trees],
+                            keywords=[])
+
+    return None
 
 
 def model_use(reading: Reading, name: str) -> Optional[ast.Call]:
@@ -778,15 +887,13 @@ def model_use(reading: Reading, name: str) -> Optional[ast.Call]:
         呼び出し. 雑音を渡すモデルでは, 作る数を件数に替えたもの (繰り返しの中
         だけで使うモデルなら None)
     """
-    inside = {STEP, *reading.states}
-    for trees in zip(*passed_trees(reading, name)):
-        args = [Counted(reading).visit(copy.deepcopy(tree)) for tree in trees]
-        used = {node.id for tree in args for node in ast.walk(tree)
-                if isinstance(node, ast.Name)}
-        if not used & inside:
-            return ast.Call(func=ast.Name(id=name), args=args, keywords=[])
+    call = written_call(reading, name)
+    if call is None:
+        return None
+    args = [Counted(reading).visit(copy.deepcopy(tree)) for tree in call.args]
+    turned = ast.Call(func=call.func, args=args, keywords=[])
 
-    return None
+    return turned
 
 
 class Counted(ast.NodeTransformer):

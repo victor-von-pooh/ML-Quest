@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 from composed import PART, composed
-from ml_quest import answer, make_project
+from ml_quest import answer, check, make_project
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_role import compose_faults
 from ml_quest.compose_skeleton import compose_readme
@@ -106,6 +106,11 @@ def test_unclear_counts_are_explained(body: str, words: str) -> None:
     ("f: モデル 値 -> 1\nx: 求める 3, 始め 16 通り",
      "差: mean((f(値)[:, 0] + x[0] - 値)^2)",
      "モデルを学習する課題では使えません。", "x: 求める 3"),
+    # 式ごとに動かすものを分け, 式の中でモデルを呼ぶ課題
+    ("f: モデル 値 -> 1\nx: 求める 1, 始め 16 通り",
+     "当てる (f だけ): mean((f(値)[:, 0] - 値^2)^2)\n"
+     "写す (x だけ): mean((x[0] - stop(f(値)))^2)",
+     "モデルを学習する課題では使えません。", "x: 求める 1"),
     ("x: 求める 3, 始め 16 通り\ny: 求める 3",
      "攻め (x だけ): sum(x * y)\n守り (y だけ): -sum(x * y)\n和: sum(x) = 1",
      "1 つの値で比べられない", "x: 求める 3"),
@@ -206,6 +211,32 @@ def test_project_tells_time_of_starts(
                 if line.startswith("# starts は, 始めの値を試す数"))
     for text in (line, compose_readme(problem)):
         assert told in text and other not in text
+
+
+def test_value_found_with_a_trained_model_is_exported(tmp_path: Path) -> None:
+    """
+    学んだモデルを使って別の値を求める課題は, 式の中でモデルを呼んでいても書き
+    出せる. 始めの値を何通りも試す案内は出さない
+    """
+    problem = composed("cart")
+    for part, text in (
+        ("names", "x: 0..1\nf: モデル x -> 1\na: 求める 1"),
+        ("terms", "当てる (f だけ): mse(f(x), x^2)\n"
+                  "写す (a だけ): mean((a * x - stop(f(x)))^2)\n"
+                  "合計 (a だけ): a = stop(mean(f(x)))"),
+        ("measures", "ずれ: sqrt(mean((a * x - f(x))^2))")
+    ):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    assert [item for item in check(problem) if item["level"] == "error"] == []
+    make_project(problem, tmp_path / "project")
+    readme = (tmp_path / "project" / "README.md").read_text(encoding="utf-8")
+    assert "始めの値を試す数" not in readme
+
+    # 学習の後の結論も, 同じ設定から読める
+    config = yaml.safe_load((
+        tmp_path / "project" / "configs" / "default" / "train.yaml"
+    ).read_text(encoding="utf-8"))
+    assert start_rows(config, {}) == []
 
 
 def test_stepped_terms_do_not_offer_starts(tmp_path: Path) -> None:

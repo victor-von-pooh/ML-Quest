@@ -7,6 +7,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
+from typing import Any, Optional
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -18,7 +21,7 @@ from test_compose_training import export_dataset
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "transformers", "tokenizers", "peft",
-            "ml_found.compose", "ml_modelcontrol")
+            "ml_found.compose", "ml_modelcontrol", "ml_inference")
 
 # 小さなモデルを短い時間で変えるための, config の差分
 QUICK = ("experiment.device=cpu", "optimizer.params.lr=0.003",
@@ -99,6 +102,31 @@ def results_of(run: Path) -> dict:
     return rows
 
 
+def bundle_of(run: Path) -> Any:
+    """
+    学習の終わりにできた, 言語モデルの推論パッケージを読む関数
+
+    Parameters
+    ----------
+    run: Path
+        実験の出力のディレクトリ
+
+    Returns
+    ----------
+    bundle: Any
+        推論パッケージ (1 つだけできていて, 学習の後に書いた文と同じ文を書くこと
+        を確かめたもの)
+    """
+    inference = pytest.importorskip("ml_inference")
+    row, = inference.read_formula_bundles(run / "inference")
+    assert row["reason"] is None and row["name"].endswith("が書く文")
+    bundle = inference.load_bundle(row["bundle"])
+    check = bundle.info["language"]["check"]
+    assert check is None or check["same"] == check["count"] == 2
+
+    return bundle
+
+
 def merged_texts(project: Path, run: Path, asks: list) -> list:
     """
     README のコードで LoRA の重みを足したモデルに, 続きを書かせる関数
@@ -169,6 +197,54 @@ def test_model_writes_wanted_answers(
     written = merged_texts(tmp_path / "project", run,
                            [row["prompt"] for row in rows])
     assert written == [row["prediction"] for row in rows]
+
+    # 推論の段階で同じ文を渡しても, 学習の終わりと同じ文を書く
+    bundle = bundle_of(run)
+    column = "talk" if kind == "texts" else "question"
+    table = pd.DataFrame({column: [row["prompt"] for row in rows]})
+    frame = pytest.importorskip("ml_inference").predict(bundle, table)
+    assert list(frame["prediction"]) == written
+
+
+@pytest.mark.parametrize(("kind", "chat", "settings"), [
+    ("answers", None, {"column": "question", "chat": False}),
+    ("answers", "auto", {"column": "question", "chat": True}),
+    ("texts", "auto", {"column": "talk", "chat": False})
+])
+def test_bundle_reads_as_trained(
+    kind: str, chat: Optional[str], settings: dict, speaker: Path,
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """
+    推論パッケージには, 学習と同じ読み方を渡す. 作れなくても学習の結果は残し, 要
+    らないと決めれば作らない
+    """
+    omegaconf = pytest.importorskip("omegaconf")
+    project = tmp_path / "project"
+    make_project(tuned(kind, write_talks(tmp_path, count=60),
+                       tmp_path / "copies", speaker), project)
+    script: Any = load_script(project, "bundled_train")
+    cfg = omegaconf.OmegaConf.load(project / "configs/default/train.yaml")
+    assert cfg.language.inference is True
+    script.add_language_bundle = made = Mock(return_value={"reason": None})
+    given = (cfg, SimpleNamespace(run_dir=str(tmp_path), logger=Mock()),
+             SimpleNamespace(chat_template=chat), {"policy": "モデル"},
+             [{"ids": [1], "text": "72>"}, {"ids": [2]}],
+             {"policy": ["222", "333"]})
+    script.make_inference(*given)
+    call, = made.call_args_list
+    assert call.args == (tmp_path / "inference", "policy が書く文", "policy")
+    assert {**call.kwargs, **settings} == call.kwargs
+    assert call.kwargs["written"] == [{"text": "72>", "reply": "222"}]
+    assert call.kwargs["spec"] == project / "models/policy.yaml"
+    assert "policy が書く文: 推論の段階で" in capsys.readouterr().out
+
+    made.side_effect = OSError("容量が足りない")
+    script.make_inference(*given)
+    assert "作れませんでした (OSError): 容量" in capsys.readouterr().out
+    cfg.language.inference = False
+    script.make_inference(*given)
+    assert made.call_count == 2 and capsys.readouterr().out == ""
 
 
 def test_questions_are_held_out_together(
@@ -298,7 +374,8 @@ def test_repeated_questions_are_counted(speaker: Path, tmp_path: Path) -> None:
 def test_chat_form_wraps_question(speaker: Path, tmp_path: Path) -> None:
     """
     対話の書き方を持つモデルでは, 問いをその書き方で包み, 答えは終わりの印まで
-    を学ぶ. 使わないと決めれば, 問いのすぐ後に答えを続ける
+    を学ぶ. 前後の空白は除く. 使わないと決めれば, 問いのすぐ後に答えを続け, 空白
+    も残す
     """
     transformers = pytest.importorskip("transformers")
     table = write_talks(tmp_path, count=60)
@@ -317,6 +394,13 @@ def test_chat_form_wraps_question(speaker: Path, tmp_path: Path) -> None:
         0, 0, *ask, 1, 1
     ]
     assert script.numbered(tokenizer, "prompt", "72>", False) == ask
+    for use, chat, dropped in (("prompt", True, True), ("answer", True, True),
+                               ("prompt", False, False),
+                               ("answer", False, False),
+                               ("whole", True, False)):
+        ids, spaced = (script.numbered(tokenizer, use, text, chat)
+                       for text in ("72>", " 72> \n"))
+        assert (ids == spaced) is dropped
     assert script.numbered(tokenizer, "answer", "222", True) == [
         2, 2, 2, end
     ]

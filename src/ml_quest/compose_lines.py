@@ -261,6 +261,13 @@ BESIDE = re.compile(
     r"(?:て(?:見る|比べる|出す|見せる)?|る)?(?:もの|値)?\s*[:は]?\s*"
 )
 
+# 使う値の名前の括弧に書く, 測った値を渡す名前の部分 (波, 条件 を渡す)
+GIVEN = re.compile(
+    r"\s*(?:に\s*[^\s,、()]*(?:値|データ|結果))?\s*を\s*"
+    r"渡(?:して(?:使う|計算する|計算)?|す|し)\s*(?:[,、]|$)"
+)
+MEASURED = re.compile(r"^(?:実際に|本当に)?\s*(?:測った|受けた)(?:値の)?\s+")
+
 # 軸 1 つを分ける数の下限 (ML-Found が受け付ける範囲)
 LEAST_CELLS = 8
 
@@ -3684,6 +3691,56 @@ def form_of(item: dict) -> Optional[Form]:
     return form
 
 
+def given_note(note: str, heads: set[str]) -> tuple[list[str], str]:
+    """
+    名前の括弧の中から, 測った値を渡す名前を読む関数
+
+    Parameters
+    ----------
+    note: str
+        括弧の中. 例: 波, 条件 を渡す, 向き と並べる
+    heads: set[str]
+        「式で使うもの」に書いた名前
+
+    Returns
+    ----------
+    names: list[str]
+        渡す名前 (書いていなければ空). 例: 波, 条件
+    rest: str
+        残りの決まり. 例: 向き と並べる
+
+    Raises
+    ----------
+    LineError
+        渡す名前を読めない場合
+    """
+    found = GIVEN.search(note)
+    if found is None:
+        return [], note
+    before, after = note[:found.start()], note[found.end():].strip(" ,、")
+
+    # 並べる値を先に書いた行
+    beside = BESIDE.search(before) if "並べ" in before else None
+    kept = before[:beside.end()] if beside else ""
+    before = before[beside.end():] if beside else before
+    text = MEASURED.sub("", before.strip(" ,、"))
+    names = split_outside(text, ",、")
+    parts = re.split(r"\s*と\s*", text)
+
+    # 「波と条件」は, 1 つの名前としても読めてしまう
+    if len(names) == 1 and text not in heads and heads.issuperset(parts):
+        names = parts
+    if not all(name.isidentifier() for name in names):
+        raise LineError(
+            f"「{note}」を読めません。測った値を渡す名前を「,」で区切って、「(波"
+            ", 条件 を渡す)」のように書いてください。式は渡せないので、途中の計算"
+            "なら「式で使うもの」で名前を付けてから書きます。"
+        )
+    rest = ", ".join(part for part in (kept.strip(" ,、"), after) if part)
+
+    return list(dict.fromkeys(names)), rest
+
+
 def form_note(note: str) -> dict:
     """
     名前の括弧の中から, 立体か輪郭を取り出す決まりを読む関数
@@ -3777,7 +3834,8 @@ def route_mark(note: str, taken: Container[str]) -> tuple[bool, str]:
     note: str
         括弧の中. 例: 道. 道、手本 と並べる
     taken: Container[str]
-        式で使える名前. 「道」という名前の値を並べる行では, 印とみなさない
+        式で使える名前. 「道」という名前の値を並べるか渡す行では, 印とみなさ
+        ない
 
     Returns
     ----------
@@ -3787,8 +3845,9 @@ def route_mark(note: str, taken: Container[str]) -> tuple[bool, str]:
         印を除いた残り
     """
     pieces = split_outside(note, ",、")
+    named = "並べ" in note or GIVEN.search(note)
     rest = [piece for piece in pieces if not ROUTE.fullmatch(piece) or (
-        "並べ" in note and piece in taken
+        named and piece in taken
     )]
     path = len(rest) < len(pieces)
 
@@ -3875,7 +3934,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     ----------
     title: str
         名前. 例: 戻した信号 (受け, 送り と並べる), 形 (細かさ 256), 作った音 (
-        音 16000 Hz), 通った道 (道)
+        音 16000 Hz), 通った道 (道), 推定した向き (波 を渡す)
     formula: str
         式
     reading: Reading
@@ -3886,7 +3945,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     name: str
         並べる値, 形, 音, 道の決まりを除いた名前 (書いていなければ式)
     item: dict
-        ML-Found の uses の 1 つ (formula, beside, surface, outline, cell,
+        ML-Found の uses の 1 つ (formula, beside, takes, surface, outline, cell,
         sound, path)
 
     Raises
@@ -3913,6 +3972,10 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         item["path"] = True
     if marks:
         title, note = f"{name} ({rest})" if rest else name, rest
+    names, note = given_note(note, reading.heads)
+    if names:
+        # 値が None の名前は, 配列か表で渡す
+        item["takes"] = dict.fromkeys(names)
     if "並べ" in note:
         rest = BESIDE.sub("", note, 1).strip(" ,")
         beside = split_outside(rest, ",")
@@ -3929,14 +3992,21 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
                 "切って、「(受け, 送り と並べる)」のように書いてください。"
             )
         item["beside"] = beside
-    elif note and form_note(note):
+    elif note and form_note(note) and not names:
         if marks:
             raise LineError(
                 f"「{marks[0]}」と「立体」や「輪郭」は、どちらか 1 つだけを書いてくださ"
                 "い。両方を受け取るなら、名前を変えて 2 行に分けます。"
             )
         item.update(form_note(note))
-    else:
+    elif names and note:
+        raise LineError(
+            f"「{'、'.join(names)} を渡す」の横の「{note}」を読めません。一緒に書"
+            "けるのは、「(波 を渡す, 向き と並べる)」のような並べて見せる値と、音"
+            "か道の決まりだけです。立体と輪郭は、座標から計算するので、測った値を"
+            "渡せません。"
+        )
+    elif not names:
         name = title
     if name in reading.uses:
         raise LineError(

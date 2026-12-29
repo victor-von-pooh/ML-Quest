@@ -14,6 +14,7 @@ from ml_quest.check import (
     is_uplift_part,
     split_errors, stand_in_metric, undecided_columns, unrecorded_metric
 )
+from ml_quest.compose_language import writing_names
 from ml_quest.compose_role import (
     bundled_uses, compose_texts, has_only_answers, is_composed,
     loading_options, read_composed, used_data
@@ -1207,9 +1208,11 @@ def stage_needs(
         コードを自分で用意するので, どの段階も要らない. 書いた式から組み
         立てる問題は, 学習の段階と, データを使うならデータの分析の段階と, 学習
         の後に使う値を計算できるなら推論の段階だけが要る. 要らない理由の文を
-        reason に持つ. 求める値があって学習するモデルが無い問題は, infer に
-        answers (答えの表があるか) の真を持つ. 推論の段階も要るときは, 答えの表
-        と, 学習の後に使う値を計算する推論パッケージの両方がある
+        reason に持つ. 言語モデルを学習する問題は, 使う値を書かなくても推論の段
+        階が要り, infer に written (新しい文の続きを書くか) の真を持つ. 求める
+        値があって学習するモデルが無い問題は, infer に answers (答えの表がある
+        か) の真を持つ. 推論の段階も要るときは, 答えの表と, 学習の後に使う値を
+        計算する推論パッケージの両方がある
 
     Raises
     ----------
@@ -1241,6 +1244,9 @@ def stage_needs(
             "infer": {"needed": bool(bundled_uses(problem, reading)),
                       "training": True},
         }
+        # 学習した言語モデルは, 使う値を書かなくても, 新しい文の続きを書く
+        if writing_names(reading):
+            needs["infer"].update({"needed": True, "written": True})
         for name, reason in COMPOSE_NEEDS.items():
             if not needs[name]["needed"]:
                 needs[name]["reason"] = reason

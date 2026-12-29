@@ -246,11 +246,11 @@ def test_plain_pictures_are_unchanged(tmp_path: Path) -> None:
     assert BESIDE_NAME not in script
 
 
-@pytest.mark.parametrize("kind", ["image", "audio"])
+@pytest.mark.parametrize("kind", ["image", "audio", "array", "single"])
 def test_train_with_columns(tmp_path: Path, kind: str) -> None:
     """
     表の数の列を渡すモデルの学習が, 書き出したまま終わりまで通り, 小さくする値
-    が半分より小さくなる
+    が半分より小さくなる. 正解の配列も, 1 件に 1 つの正解の列も使える
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -258,13 +258,20 @@ def test_train_with_columns(tmp_path: Path, kind: str) -> None:
         source = write_pictures(tmp_path / "data", ("shots", "other"))
         texts = ("G: モデル image, 角度 -> 1",
                  "差: mean((G(image, 角度 / 100) - 角度 / 50)^2)")
-    else:
+    elif kind == "audio":
         source = write_sounds(tmp_path / "data")
         texts = ("G: モデル audio, 角度 -> 1",
                  "差: mean((G(audio, 角度 / 100) - 角度 / 50)^2)")
-    write_table(source, sorted(
-        file for file in source.rglob("*") if file.is_file()
-    ))
+    else:
+        source = write_arrays(tmp_path / "data", "inputs", (8, 8))
+        texts = ("G: モデル array, 明るさ -> 1",
+                 "差: mse(G(array, 明るさ), 角度 / 50)")
+    files = sorted(file for file in source.rglob("*") if file.is_file())
+    if kind == "array":
+        write_arrays(source, "targets", (8, 8))
+        texts = ("G: モデル array, 角度 -> target と同じ",
+                 "差: mse(G(array, 角度 / 100), target)")
+    write_table(source, files)
     problem = written(attach_data(
         started(), str(source), copy_to=str(tmp_path / "copies")
     ), texts)
