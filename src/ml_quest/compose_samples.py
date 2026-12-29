@@ -15,7 +15,8 @@
 # 真を描く見本, WAVE_ は, 向きから受ける電波を式で作り, 電波から向きを当てるモデ
 # ルを学ぶ見本, PLAY_ は, 自分どうしの対戦で, ゲームの手を学ぶ見本, FLOW_ は, 時
 # 間のかかる流れの計算の代わりに, 物の形と入口の速さから流れと圧力の場を一度に出
-# すモデルを学ぶ見本. 同じように, それぞれだけで 1 つの課題として読める
+# すモデルを学ぶ見本, KIND_ は, 分けて入れたフォルダの名前を条件に, 種類を指定した
+# 画像の生成を学ぶ見本. 同じように, それぞれだけで 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -471,6 +472,37 @@ FLOW_USE_SAMPLES = [
      "means": "モデルが出した圧力の場。先に計算した結果と並べた絵になります。新"
               "しい形と速さを渡すと、元の計算をせずに場が出ます。"}
 ]
+KIND_NAME_SAMPLES = [
+    {"write": "種類 = one_hot(label, 3)",
+     "means": "作る絵の種類。label は、画像を分けて入れたフォルダの名前に付けた"
+              "番号です。3 は種類の数で、入れたデータに合わせて変えます。"},
+    {"write": "e = noise(image)", "means": "画像と同じ形の乱数。"},
+    {"write": "t = uniform_noise(image[:, :1, 0, 0])",
+     "means": "1 枚ごとの時刻。0 が画像、1 が乱数です。"},
+    {"write": "w = reshape(t, -1, 1, 1, 1)",
+     "means": "画像に掛けられる形に直した時刻。"},
+    {"write": "x = (1 - w) * image + w * e",
+     "means": "時刻 t での、画像と乱数の間の絵。"},
+    {"write": "V: モデル x, t, 種類 -> image と同じ",
+     "means": "学習するモデル。種類を見ながら、x が進む速度を、画像と同じ形で出"
+              "します。"},
+    {"write": "r: 40 回, 始め reshape(noise(one_hot(label, 768)), -1, 3, 16, 16"
+              "), 次 r - V(r, 1 - step / 40, 種類) / 40",
+     "means": "学んだ速度で、乱数から指定した種類の絵まで、40 回に分けて進めた"
+              "値。始めの乱数を label から作るので、学習の後は種類の名前だけを"
+              "渡せます。3 x 16 x 16 は画像の形で、768 はその 3 つを掛けた数です"
+              "。"}
+]
+KIND_TERM_SAMPLES = [
+    {"write": "速度: mean((V(x, t, 種類) - (e - image))^2)",
+     "means": "種類を条件にして、画像の生成を学ぶ式 (flow matching)。大きい画像"
+              "では、公開の VAE の潜在表現の中で学ぶ見本と組み合わせます。"}
+]
+KIND_USE_SAMPLES = [
+    {"write": "作った絵: r[-1]",
+     "means": "学んだモデルが作った絵。種類の名前を並べた表を渡すと、1 行に 1 "
+              "枚、その種類の絵ができます。学習に使った画像は渡しません。"}
+]
 FIELD_NAME_SAMPLES = [
     {"write": "場所 = arange(128) / 64 - 1",
      "means": "-1 から 1 までを 128 マスに分けた、マスごとの場所。先の様子を計"
@@ -535,7 +567,8 @@ NAME_SAMPLES = [
     *VIEW_NAME_SAMPLES,
     *WAVE_NAME_SAMPLES,
     *PLAY_NAME_SAMPLES,
-    *FLOW_NAME_SAMPLES
+    *FLOW_NAME_SAMPLES,
+    *KIND_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -571,7 +604,8 @@ TERM_SAMPLES = [
     *VIEW_TERM_SAMPLES,
     *WAVE_TERM_SAMPLES,
     *PLAY_TERM_SAMPLES,
-    *FLOW_TERM_SAMPLES
+    *FLOW_TERM_SAMPLES,
+    *KIND_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -609,5 +643,6 @@ USE_SAMPLES = [
     *VIEW_USE_SAMPLES,
     *WAVE_USE_SAMPLES,
     *PLAY_USE_SAMPLES,
-    *FLOW_USE_SAMPLES
+    *FLOW_USE_SAMPLES,
+    *KIND_USE_SAMPLES
 ]

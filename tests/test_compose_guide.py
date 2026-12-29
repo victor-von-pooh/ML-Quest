@@ -19,6 +19,7 @@ from ml_quest.compose_samples import (
     FLOW_MEASURE_SAMPLES, FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES,
     FLOW_USE_SAMPLES,
     GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, GROW_USE_SAMPLES,
+    KIND_NAME_SAMPLES, KIND_TERM_SAMPLES, KIND_USE_SAMPLES,
     LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, LATENT_USE_SAMPLES,
     LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, LAW_USE_SAMPLES, MEASURE_SAMPLES,
     MOVE_NAME_SAMPLES, MOVE_TERM_SAMPLES, MOVE_USE_SAMPLES,
@@ -42,6 +43,9 @@ VIEWED = {"image": [3, 32, 32], "camera_pose": [3, 4],
 
 # 流れの計算の代わりのモデルの見本が使う, 形と結果の配列と, 件ごとの速さ
 FLOWS = {"array": [1, 24, 72], "target": [3, 24, 72], "速さ": [1]}
+
+# 種類を指定して画像を作る見本が使う, 画像とクラスの名前
+KINDS = {"image": [3, 16, 16], "label": [1]}
 
 # 式の 4 つの欄の問い
 KEYS = [f"{PART}.compose.{name}" for name in FIELDS]
@@ -80,8 +84,8 @@ def test_samples_can_be_copied() -> None:
     学ぶ課題, 画像と文を結び付ける課題, 式を形から探す課題, 格子を育てる課題,
     動きのモデルと動かし方を学ぶ課題, 障害物を避ける道を求める課題, 撮っていな
     い向きの写真を描く課題, 電波から向きを当てる課題, 自分どうしの対戦で手を学
-    ぶ課題, 流れの計算の代わりのモデルを学ぶ課題の見本は, それぞれだけで別の 1
-    つの課題として読める
+    ぶ課題, 流れの計算の代わりのモデルを学ぶ課題, 種類を指定する画像の生成を学
+    ぶ課題の見本は, それぞれだけで別の 1 つの課題として読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
@@ -104,9 +108,10 @@ def test_samples_can_be_copied() -> None:
               PLAY_USE_SAMPLES)
     flowed = (FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES, FLOW_MEASURE_SAMPLES,
               FLOW_USE_SAMPLES)
+    chosen = (KIND_NAME_SAMPLES, KIND_TERM_SAMPLES, [], KIND_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
     others = (advanced, searched, valleys, scanned, latent, texted, sought,
-              grown, moved, avoided, viewed, heard, played, flowed)
+              grown, moved, avoided, viewed, heard, played, flowed, chosen)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
@@ -116,7 +121,7 @@ def test_samples_can_be_copied() -> None:
         (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None),
         (moved, {name: [1] for name in MOVED}), (avoided, None),
         (viewed, VIEWED), (heard, None), (played, None),
-        (flowed, FLOWS)
+        (flowed, FLOWS), (chosen, KINDS)
     ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)
@@ -136,12 +141,14 @@ def test_samples_can_be_copied() -> None:
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
     # 並んだ係数, 求める値の範囲, 1 つずつ違う範囲, 上下する回数, 順番,
-    # 選択, 0 か 1 か, 整数, 立体, 近くだけを見る規則, 格子の値を進める計算)
+    # 選択, 0 か 1 か, 整数, 立体, 近くだけを見る規則, 格子の値を進める計算,
+    # クラスの名前)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
                  "p: 求める 3, 50..600", "0..最大", "20 回上下",
                  "順列 [倉庫, ", "選択 [佐藤, ", "0/1", "整数, 0..10",
-                 "f(x, y, z) <= 0", "1 マス先まで", "roll(場, -1)"):
+                 "f(x, y, z) <= 0", "1 マス先まで", "roll(場, -1)",
+                 "one_hot(label, 3)"):
         assert part in written
     assert "f(x, z) = y" in written
     for rows in samples:
