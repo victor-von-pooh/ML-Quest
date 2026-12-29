@@ -102,7 +102,8 @@ LATENT_NAME_SAMPLES = [
     {"write": "Enc: 既製のモデル madebyollin/taesd, encoder",
      "means": "公開の VAE の、画像を潜在表現に移す側。縦横が 8 分の 1 の小さな"
               "表現になるので、画像の生成を手元の PC で学べます。重みは変えませ"
-              "ん。"},
+              "ん。Stable Diffusion の VAE のような大きいものは、メモリを何倍も"
+              "使うので、手元の PC では、小さい VAE の TAESD を勧めます。"},
     {"write": "Dec: 既製のモデル madebyollin/taesd, decoder",
      "means": "同じ VAE の、潜在表現を画像に戻す側。"},
     {"write": "z = Enc(image)",
