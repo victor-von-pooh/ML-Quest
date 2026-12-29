@@ -1051,6 +1051,27 @@ def test_train_stops_on_edited_formula(tmp_path: Path) -> None:
     assert not (project / "outputs").exists()
 
 
+def test_train_checks_formulas_with_the_given_batch(tmp_path: Path) -> None:
+    """
+    学習の前の確認は, 1 回に渡す件数を学習とそろえて計算する. 件数を減らすと計
+    算できない式は, 学習の途中で落ちずに, 直す式を示して始めに止まる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    problem = composed("halves", write_images(tmp_path), tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([
+        sys.executable, "train.py", "trainer.epochs=1", "data.batch_size=4",
+        "compose.terms.描く誤差.formula=mse(G(左), 右) + 0 * mean(右[5])"
+    ], cwd=project, capture_output=True, text=True, timeout=600)
+    assert done.returncode == 1 and "Traceback" not in done.stderr
+    assert "「描く誤差」の式: 「右[5]」を計算できません" in done.stdout
+    assert "選ぶ並びの長さ 4" in done.stdout
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
+
+
 def test_scene_reads_poses_by_name(tmp_path: Path) -> None:
     """
     写真と組にしたカメラの位置は, 書き出したデータセットから, 式に書いた名前で,
