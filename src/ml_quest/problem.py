@@ -40,8 +40,8 @@ from ml_quest.parts import (
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
     AHEAD, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
-    DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FRAMES, FREE_ROLE, IMPLIED,
-    INPUT_LOADERS, MAX_ACTIONS,
+    DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FRAMES, FREE_ROLE, GOAL,
+    IMPLIED, INPUT_LOADERS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
@@ -1438,7 +1438,8 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
     traits = get_value(problem, "data.shapes") or {}
     names = {trait["group"]: name for name, trait in traits.items()
              if "group" in trait}
-    images = tuple(name for name, trait in traits.items() if "camera" in trait)
+    images = tuple(name for name, trait in traits.items()
+                   if "camera" in trait and "goal" not in trait)
     actions = record["recipe"]["targets"][:len(record["action"]["names"])]
     run = next((name for name, column in column_names(
         get_value(problem, "information.columns")
@@ -1457,7 +1458,8 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
         chosen_count(problem, FRAMES) or 1,
         record["state"].index(record["still"][0]) if (
             record.get("still")
-        ) else None
+        ) else None,
+        tuple(name for name, trait in traits.items() if "goal" in trait)
     )
 
     return pictures
@@ -2234,6 +2236,91 @@ def chosen_count(problem: dict, key: str) -> Optional[int]:
         count = None
 
     return count
+
+
+def live_cameras(problem: dict) -> list[str]:
+    """
+    入れた実演の記録の, その時刻の写真を持つカメラの列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    cameras: list[str]
+        目標の写真の列を除いた, カメラの列 (カメラのある記録を入れていなければ
+        空)
+    """
+    record = demonstrations_of(problem)
+    goals = record.get("goals") or {}
+    cameras = [name for name in record.get("cameras") or []
+               if name not in goals]
+
+    return cameras
+
+
+def read_goal(problem: dict) -> Optional[str]:
+    """
+    入れた実演の記録を読んだときに, 目標の写真にしたカメラの列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    camera: Optional[str]
+        カメラの列 (目標の写真を付けていなければ None)
+    """
+    goals = demonstrations_of(problem).get("goals") or {}
+    camera = next(iter(goals.values()), None)
+
+    return camera
+
+
+def chosen_goal(problem: dict) -> Optional[str]:
+    """
+    目標の写真にすると答えたカメラの列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    camera: Optional[str]
+        カメラの列 (答えていないか, 入れた記録のカメラでなければ None)
+    """
+    camera = get_value(problem, GOAL)
+    camera = camera if camera in live_cameras(problem) else None
+
+    return camera
+
+
+def goal_fault(problem: dict) -> Optional[str]:
+    """
+    答えた目標の写真にするカメラの, 直す所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    reason: Optional[str]
+        入れた記録のカメラでないことを伝える画面の文 (直す所が無ければ None)
+    """
+    camera = get_value(problem, GOAL)
+    reason = f"{camera} は、入れた記録のカメラの写真の列ではありません。" + (
+        f"{'、'.join(live_cameras(problem))} から選んでください。"
+    ) if is_answered(camera) and chosen_goal(problem) is None else None
+
+    return reason
 
 
 def frames_fault(problem: dict) -> Optional[str]:

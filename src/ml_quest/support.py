@@ -26,11 +26,11 @@ from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
     KEEPS_KEY, active_value, chosen_steps, content_kind_of, count_values,
     demonstrations_of, follows_demonstrations, form_answers, get_value,
-    holds_graphs, is_answered, picks_behavior, recorded_columns, steps_fault,
-    talk_names
+    holds_graphs, is_answered, picks_behavior, read_goal, recorded_columns,
+    steps_fault, talk_names
 )
 from ml_quest.questions import (
-    AHEAD_TITLE, BY_ID, FRAMES_TITLE, PART, TOGETHER
+    AHEAD_TITLE, BY_ID, FRAMES_TITLE, GOAL_TITLE, PART, TOGETHER
 )
 from ml_quest.verdict import spaced
 
@@ -1821,9 +1821,10 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "と 10 から 17 mm になりました。"
         )
     elif kind == "pictures":
-        sentences += frame_sentences(problem, columns, drafted) if (
-            columns
-        ) else unfilmed_sentences(problem)
+        sentences += [
+            *frame_sentences(problem, columns, drafted),
+            *goal_sentences(problem, columns, drafted)
+        ] if columns else unfilmed_sentences(problem)
         sentences += picture_guides(problem, columns is not None)
     elif filmed and kind == "world":
         sentences += filmed_guides(filmed)
@@ -1978,6 +1979,52 @@ def frame_sentences(
             f"」の行を足し、モデルに渡す {'、'.join(pictures.images)} を "
             f"{'、'.join(seen_images(pictures))} に書き替えてください。"
         ]
+
+    return sentences
+
+
+def goal_sentences(
+    problem: dict, pictures: Pictures, drafted: bool
+) -> list[str]:
+    """
+    写真を見て実演をまねる課題で, 目標の写真の選び方と, 使うときに渡す写真の文を作
+    る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    pictures: Pictures
+        記録の名前と数
+    drafted: bool
+        欄の中身が, 入れた例のままか
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (自分で書き替えた式で, カメラを選んでいなければ空)
+    """
+    names = str(get_value(problem, f"{PART}.compose.names") or "")
+    if not pictures.goals:
+        sentences = [
+            "モデルは、今の写真と状態だけから操作を決めます。同じ見た目の物のどれ"
+            f"へ運ぶかが毎回違うなど、それだけでは運ぶ先が分からない作業なら、「"
+            f"{GOAL_TITLE}」に答えてください。"
+        ] if drafted else []
+        return sentences
+    [goal] = pictures.goals
+    sentences = [
+        f"{goal} は、{read_goal(problem)} で撮った、1 回の実演の最後の写真です。"
+        + (
+            "目標の写真としてモデルに渡します。学習した後に使うときは、今の写真と"
+            "一緒に、腕が目標に着いた姿の写真を渡してください。"
+            if goal in names else
+            "式は自分で書き替えたものなので、変えていません。目標の写真も渡すな"
+            f"ら、モデルに渡す写真の後に {goal} を書き足してください。"
+        ),
+        "最後が成功で終わっていない実演があると、間違った目標を学びます。その実演"
+        "は、記録から外してください。"
+    ]
 
     return sentences
 

@@ -99,6 +99,8 @@ class Pictures(NamedTuple):
     still: Optional[int] = None
         今の状態のまま動かないことを表す列が, 状態の何列目から始まるか (操作と比
         べられる列が無い記録では None)
+    goals: tuple[str, ...] = ()
+        目標の写真の, 式で使う名前 (付けていない記録では空)
     """
     images: tuple[str, ...]
     state: Optional[str]
@@ -109,6 +111,7 @@ class Pictures(NamedTuple):
     task: Optional[str] = None
     frames: int = 1
     still: Optional[int] = None
+    goals: tuple[str, ...] = ()
 
 
 # カメラのある記録に合わせた例を入れる, 課題の種類 (form.motion_kind の値) と, その
@@ -344,7 +347,7 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
     """
     state, action, steps = pictures.state, pictures.action, pictures.steps
     count = len(pictures.sizes[action])
-    images = seen_images(pictures)
+    images = (*seen_images(pictures), *pictures.goals)
     given, lines = [*images], [FITTED, *frame_lines(pictures)]
     if state:
         lines += listed_lines("状態の", pictures.sizes[state])

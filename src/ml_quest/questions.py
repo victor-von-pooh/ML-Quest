@@ -157,6 +157,11 @@ AHEAD_TITLE = "1 度に何歩分の行動をまとめて出しますか"
 FRAMES = f"{PART}.frames"
 FRAMES_TITLE = "続けて撮った写真を何枚渡しますか"
 
+# 実演の最後の写真を, 目標の写真として渡すカメラの問いの識別子と題 (続けて撮った写真
+# の枚数と同じ課題だけの問い)
+GOAL = f"{PART}.goal"
+GOAL_TITLE = "目標の写真にするカメラはどれですか"
+
 # 出す数 (歩数と 1 歩の行動の数の積) の上限. ML-EDA の読み込みと同じ
 MAX_ACTIONS = 2000
 
@@ -1844,6 +1849,17 @@ QUESTIONS: list[dict[str, Any]] = [
              "す。2 と答えると、その時刻の写真と 1 つ前の写真を渡します。枚数が"
              "多いほど、学習に時間とメモリが要ります。答えると、入れた例の式が、"
              "その枚数を使う形に変わります (自分で書き替えた式は変わりません)。"},
+    {"id": GOAL, "section": 5, "kind": "column", "required": False,
+     "when": [*COMPOSED, {"id": f"{PART}.clues", "has": ["human"]},
+              {"id": "data.loader", "in": [DEMONSTRATION_LOADER]},
+              {"id": "data.demonstrations.cameras", "filled": True}],
+     "title": GOAL_TITLE,
+     "help": "同じ見た目の物のどれへ運ぶかが毎回違うなど、今の写真だけでは運ぶ先"
+             "が分からない作業で答えます。選んだカメラの、1 回の実演の最後の写真"
+             "を、目標の写真としてモデルに渡します。学習した後に使うときは、腕が"
+             "目標に着いた姿の写真を渡します。答えなければ、目標の写真は渡しませ"
+             "ん。画面では、答えるとデータを読み直して、入れた例の式に目標の写真"
+             "を足します (自分で書き替えた式は変わりません)。"},
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
      "when": ONE_COLUMN_TARGET, "title": "目的変数はどれですか",
@@ -2529,10 +2545,11 @@ ONE_LINE = {
 # ため. 段に分けた問題の最後でない段の
 # 比べる相手 (ml.parts.<番号>.current) は, 段を取り出した問題のこの問いの
 # 印をそのまま使う (識別子は action.current のまま書けばよい). 1 度に出す行動の
-# 歩数と, 続けて撮った写真の枚数は, 飛ばすと, まとめて出せることや前の写真も渡せる
-# ことを知らないまま, 1 歩ずつの方策や, 動きの速さの分からない方策になるため
+# 歩数と, 続けて撮った写真の枚数と, 目標の写真は, 飛ばすと, まとめて出せることや前の
+# 写真と目標の写真も渡せることを知らないまま, 1 歩ずつの方策や, 動きの速さや運ぶ先の
+# 分からない方策になるため
 ASKED = {
-    "issue.kind", AHEAD, FRAMES, f"{PART}.target.extra",
+    "issue.kind", AHEAD, FRAMES, GOAL, f"{PART}.target.extra",
     f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
     "information.unknown", "action.current", f"{PART}.receives",

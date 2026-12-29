@@ -52,12 +52,12 @@ from ml_quest.problem import (
     content_kind_of, data_location,
     fill_demonstrations, fill_scenes, forget_demonstrations, get_value,
     holds_graphs,
-    is_chained, place_draft, reading_options, scene_column, set_value,
-    settle_form, skips_payoff, upgrade_problem
+    is_chained, live_cameras, place_draft, read_goal, reading_options,
+    scene_column, set_value, settle_form, skips_payoff, upgrade_problem
 )
 from ml_quest.questions import (
     AHEAD, AHEAD_TITLE, BY_ID, CONTENT_LOADERS, DEMONSTRATION_LOADER,
-    FILE_ID_COLUMNS, PART, SPLIT_NAMES, TEXT_COLUMN, TOGETHER
+    FILE_ID_COLUMNS, GOAL, PART, SPLIT_NAMES, TEXT_COLUMN, TOGETHER
 )
 
 # まとめて分ける列の値の種類が, 確かめるのに少ないとみなす数 (ML-EDA は, これより
@@ -135,6 +135,9 @@ VOLATILE_OPTIONS = {"time_column"}
 
 # 実演の記録の読み込みの, 何歩分の行動をまとめるかの設定の名前
 STEPS_OPTION = "chunk"
+
+# 目標の写真にするカメラの, 読み込みの設定の名前 (同じ)
+GOAL_OPTION = "goal"
 
 # ファイルの組の正解の種類ごとの, 入力と正解のディレクトリの名前 (ML-EDA
 # の合成の見本と同じ. recipe_from の下書きが使う)
@@ -1545,6 +1548,8 @@ def attach_data(
     # 場所と読んだ結果 (コピーしたなら元の場所も)
     values["origin"] = origin_of(problem, location, copied)
     updated = put_reading(problem, str(copied or location), values, columns)
+    if GOAL_OPTION in given:
+        set_value(updated, GOAL, read_goal(updated))
 
     return updated
 
@@ -2736,6 +2741,11 @@ def suggestions_of(
             "information.forbidden", ids,
             "ID のような列 (行ごとに違う値。学習に使っても汎化しない)"
         ))
+
+    # 目標の写真にするカメラ
+    cameras = live_cameras(problem)
+    if cameras and applies(problem, BY_ID[GOAL]):
+        items.append(suggestion(GOAL, cameras, "カメラの写真の列"))
 
     return items
 

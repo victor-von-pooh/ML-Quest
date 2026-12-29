@@ -12,21 +12,21 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.data import (
-    CAPTURE_LOADER, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS, STEPS_OPTION,
-    answered_loader, classes_unread, import_eda, kinds_changed, needs_arrays,
-    photos_changed, put_reading, read_values
+    CAPTURE_LOADER, GOAL_OPTION, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS,
+    STEPS_OPTION, answered_loader, classes_unread, import_eda, kinds_changed,
+    needs_arrays, photos_changed, put_reading, read_values
 )
 from ml_quest.folder_pairs import (
     FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    action_columns, active_value, applies, chosen_steps, data_location,
-    demonstrations_of, get_value, is_answered, quoted, set_value,
-    upgrade_problem, worded
+    action_columns, active_value, applies, chosen_goal, chosen_steps,
+    data_location, demonstrations_of, get_value, is_answered, quoted,
+    read_goal, set_value, upgrade_problem, worded
 )
 from ml_quest.questions import (
-    AHEAD, BY_ID, CONTENT_LOADERS, INPUT_LOADERS, INPUT_NAMES,
+    AHEAD, BY_ID, CONTENT_LOADERS, GOAL, INPUT_LOADERS, INPUT_NAMES,
     MAX_ACTIONS, PART, QUESTIONS
 )
 
@@ -67,6 +67,7 @@ OPTION_VALUES = {
     "target_axis": AXIS_NAMES,
     "episode_end": {"repeat": "最後の行動を繰り返す", "drop": "その行を除く"},
     "cameras": {"none": "使わない"},
+    "goal": {"none": "付けない"},
     FOLDERS_OPTION: {"class": "クラス", PAIR_WAY: "組"},
 }
 
@@ -117,6 +118,12 @@ def stale_reading(problem: dict) -> list[str]:
         steps * len(action["names"]) <= MAX_ACTIONS
     ):
         keys.append(AHEAD)
+
+    # 実演の記録の, 目標の写真にするカメラ
+    if applies(problem, BY_ID[GOAL]) and (
+        chosen_goal(problem) != read_goal(problem)
+    ):
+        keys.append(GOAL)
 
     # 撮影の写真を 1 枚ずつ読むかと, 文字の列に種類ごとの番号を付けるか
     if photos_changed(problem) or kinds_changed(problem) or (
@@ -234,7 +241,8 @@ def usable_options(problem: dict, location: Path) -> dict:
     ----------
     options: dict
         今の設定 (まとめる歩数と, 答えで決めたフォルダの分け方を除く. 答えか
-        ら足す). 読み込みの種類が替わるなら, 新しい種類にもある設定だけ
+        ら足す. 目標の写真にするカメラは, 今の答え). 読み込みの種類が替わるな
+        ら, 新しい種類にもある設定だけ
     """
     # 種類が替わるのは numpy のファイルと撮影のフォルダだけなので, ほかは候補を
     # 調べない
@@ -242,6 +250,10 @@ def usable_options(problem: dict, location: Path) -> dict:
     options = copy.deepcopy(options) if isinstance(options, dict) else {}
     if demonstrations_of(problem):
         options.pop(STEPS_OPTION, None)
+    if applies(problem, BY_ID[GOAL]):
+        options.pop(GOAL_OPTION, None)
+        camera = chosen_goal(problem)
+        options |= {} if camera is None else {GOAL_OPTION: camera}
     if pairs_record(problem) is not None:
         options.pop(FOLDERS_OPTION, None)
     current = get_value(problem, "data.loader")
@@ -346,9 +358,11 @@ def overlay_data(problem: dict, attached: dict, keep: bool = False) -> dict:
         problem, get_value(attached, "data.source"), values, columns
     )
 
-    # 読み方の設定で渡した歩数 (attach_data が答えにする)
-    if not keep and get_value(updated, AHEAD) is None:
-        set_value(updated, AHEAD, get_value(attached, AHEAD))
+    # 読み方の設定で渡した歩数と, 目標の写真にするカメラ (attach_data が答えにす
+    # る)
+    for key in () if keep else (AHEAD, GOAL):
+        if get_value(updated, key) is None:
+            set_value(updated, key, get_value(attached, key))
 
     return updated
 
@@ -391,7 +405,7 @@ def data_changes(before: dict, after: dict) -> list[dict]:
     for key, title in titles.items():
         old, new = get_value(before, key), get_value(after, key)
         if key == "data.options":
-            old, new = without_steps(old), without_steps(new)
+            old, new = without_answers(old), without_answers(new)
         if old == new or key in BY_ID and not applies(after, BY_ID[key]):
             continue
         shown = title if key in READING_TITLES else quoted(title)
@@ -459,9 +473,10 @@ def lost_columns(
     return changes
 
 
-def without_steps(options: Any) -> Any:
+def without_answers(options: Any) -> Any:
     """
-    読み方の設定から, まとめる歩数を除いて返す関数
+    読み方の設定から, 問いで答えた, まとめる歩数と目標の写真のカメラを除いて返す
+    関数
 
     Parameters
     ----------
@@ -471,11 +486,11 @@ def without_steps(options: Any) -> Any:
     Returns
     ----------
     options: Any
-        歩数を除いた設定 (ほかに無ければ None)
+        除いた設定 (ほかに無ければ None)
     """
     if isinstance(options, dict):
         options = {key: value for key, value in options.items()
-                   if key != STEPS_OPTION} or None
+                   if key not in (STEPS_OPTION, GOAL_OPTION)} or None
 
     return options
 
