@@ -13,6 +13,7 @@ from ml_quest.compose_language import is_language, writing_names
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
+from ml_quest.compose_pooled import pooled_message
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
@@ -54,7 +55,8 @@ PLACED = {"normal": 0, "uniform": 0, "randint": 1}
 
 def check_uses(
     reading: Reading, data: Mapping[str, Optional[list]],
-    traits: Mapping[str, Mapping]
+    traits: Mapping[str, Mapping],
+    levels: Optional[Mapping[str, int]] = None
 ) -> None:
     """
     学習の後に使う値の式を確かめ, 直す所を足す関数
@@ -70,6 +72,8 @@ def check_uses(
         データの名前から, 1 件の形 (決まっていなければ None)
     traits: Mapping[str, Mapping]
         画像や配列の名前から, データを入れたときの形の記録
+    levels: Optional[Mapping[str, int]] = None
+        0 から離れた値の数の列の名前から, 大体の平均 (分からなければ None)
 
     Returns
     ----------
@@ -77,7 +81,7 @@ def check_uses(
     """
     if not reading.uses:
         return
-    checker = Checker(reading, data, traits)
+    checker = Checker(reading, data, traits, levels)
     if COUNT not in checker.names:
         checker.names.append(COUNT)
         checker.moving.append(COUNT)
@@ -256,6 +260,10 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         )
     elif kind != FIXED:
         message = gathered_message(checker, formula, kind)
+    if kind == DATA and not message and not reading.graph:
+        message, example = pooled_message(checker, name)
+        if message:
+            return Fault("uses", number, shown, message, example)
     form = None if message else written_form(reading, checker.data, item)
     if form_of(item) and form and is_array(reading, checker.data, item):
         message = array_message(reading, checker.data, name, item, kind)

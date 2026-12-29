@@ -34,7 +34,7 @@ def read_compose(
     measures: Optional[str] = None,
     data: Optional[Mapping[str, Optional[list]]] = None,
     traits: Optional[Mapping[str, Mapping]] = None,
-    uses: Optional[str] = None
+    uses: Optional[str] = None, levels: Optional[Mapping[str, int]] = None
 ) -> Reading:
     """
     4 つの欄の文を読み, 直す所を確かめる関数
@@ -55,6 +55,8 @@ def read_compose(
         とに形が違うことと, 複素数かを読む)
     uses: Optional[str] = None
         「学習の後に使う値」の答え
+    levels: Optional[Mapping[str, int]] = None
+        0 から離れた値の数の列の名前から, 大体の平均 (分からなければ None)
 
     Returns
     ----------
@@ -85,7 +87,7 @@ def read_compose(
     }}
     settle_kinds(reading, data, held)
     check_reading(reading, data, traits)
-    check_uses(reading, data, traits)
+    check_uses(reading, data, traits, levels)
     check_draws(reading, data)
     note_crossed(reading, data)
     if not reading.faults:
