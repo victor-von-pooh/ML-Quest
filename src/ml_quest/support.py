@@ -2073,7 +2073,10 @@ def past_sentences(
     names = str(get_value(problem, f"{PART}.compose.names") or "")
     written = {line.strip() for line in names.splitlines()}
     lines, count = past_lines(columns), columns.past
-    steps = columns.steps if isinstance(columns, Pictures) else 1
+    steps = 1
+    if isinstance(columns, Pictures):
+        # 読み直す前でも, 答えた歩数に合わせる
+        steps = chosen_steps(problem) or columns.steps
     if isinstance(columns, Pictures) and columns.state is None:
         sentences = []
     elif not count:

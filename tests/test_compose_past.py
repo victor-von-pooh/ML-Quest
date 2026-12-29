@@ -12,8 +12,8 @@ import pytest
 import test_demonstrations
 from composed import PART
 from ml_quest import (
-    COMPOSE, answer, attach_data, check, get_value, questions, reread_data,
-    stale_reading
+    COMPOSE, answer, attach_data, check, get_value, questions, recipe_from,
+    reread_data, stale_reading
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
@@ -130,6 +130,64 @@ def test_past_is_not_advised_for_chunks(
     assert ("4 歩分をまとめて動かすなら" in told) != one
 
 
+def test_steps_are_changed_after_past(tmp_path: Path) -> None:
+    """
+    前の状態の行の数に答えた後で, 1 度に出す歩数を 1 から 5 に替えると, 答えた時か
+    ら, 前の状態の答えを空にするように伝える. 読み直すと, 前の状態を渡したまま 5
+    歩分を出す例に替わり, 直す所は無い. 空にすると, 初めから 5 歩と答えたときの例に
+    なる
+    """
+    warned = "5 歩分をまとめて動かすなら"
+    plain = imitated(tmp_path, ("top",))
+    problem = answer(plain, PAST, 3)
+    assert warned not in told_of(problem)
+    before = written_of(problem)
+    assert "P: モデル image, 今まで -> 4" in before["names"]
+    problem = answer(problem, AHEAD, 5)
+    assert stale_reading(problem) == [AHEAD]
+    assert written_of(problem) == before and warned in told_of(problem)
+    problem = reread_data(problem)
+    assert stale_reading(problem) == compose_faults(problem) == []
+    names = written_of(problem)["names"]
+    assert "P: モデル image, 今まで -> 5 x 4" in names
+    assert f"直近のstate: state の 3..0 行前, episode ごと{HELD}" in names
+    assert warned in told_of(problem)
+    emptied = answer(problem, PAST, None)
+    chunked = reread_data(answer(plain, AHEAD, 5))
+    assert written_of(emptied) == written_of(chunked)
+    assert PAST_TITLE not in told_of(emptied)
+
+
+@pytest.mark.parametrize("cameras", [(), ("top",)])
+def test_first_rows_are_filled(cameras: tuple, tmp_path: Path) -> None:
+    """
+    前の行が足りない実演の始めも学習に使い, 前の状態には, 同じ実演の始めの行を繰り返
+    して渡す. ほかの実演の行は混ざらない
+    """
+    eda = pytest.importorskip("ml_eda")
+    problem = answer(imitated(tmp_path, cameras), PAST, 3)
+    settings = recipe_from(problem)
+    load = settings["load"]
+    data = eda.load_data(
+        load["path"], loader=load["loader"], **(load["options"] or {})
+    )
+    frames = eda.prepare(data, settings["recipe"]).frames
+    table = pd.concat(frames.values(), ignore_index=True)
+    assert len(table) == len(data.frame)
+
+    # カメラのある記録では, 状態の配列を, 写真と同じ行の番号で並べる
+    [step] = [step for step in settings["recipe"]["steps"]
+              if step["op"] == "neighbor_rows" and -1 in step["offsets"]]
+    assert step["edge"] == "repeat"
+    for name in step["columns"]:
+        for start in range(0, len(table), LENGTH):
+            now = table[name].iloc[start:start + LENGTH].tolist()
+            for before in (1, 2, 3):
+                past = table[f"{name}_prev{before}"]
+                past = past.iloc[start:start + LENGTH].tolist()
+                assert past == [now[0]] * before + now[:-before]
+
+
 @pytest.mark.parametrize("cameras", [(), ("top",)])
 def test_written_formulas_are_kept(cameras: tuple, tmp_path: Path) -> None:
     """
@@ -229,7 +287,7 @@ def test_past_decides_the_action(
     """
     3 行に 1 行だけ出る値で操作の向きが決まる記録で, 前の 2 行も渡せば向きを学べ, 推
     論パッケージでも, 消えた後の行の操作を計算できる. 動かし始めの 1 行だけでも計算
-    できる
+    でき, 同じ状態が前から続いていたときと同じ操作になる
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -261,11 +319,11 @@ def test_past_decides_the_action(
     if past is None:
         return
 
-    # 値が消えた 2 行後と, 値の出た動かし始め
+    # 値が消えた 2 行後, 値の出た動かし始めの 1 行だけ, 同じ状態が続いた 3 行目
     inference = pytest.importorskip("ml_inference")
     rows = pd.DataFrame({
-        "state_x": [1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, -1.0], "state_y": 0.0,
-        "episode": [0, 0, 0, 1, 1, 1, 2, 3]
+        "state_x": [1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, -1.0, 1.0, 1.0, 1.0],
+        "state_y": 0.0, "episode": [0, 0, 0, 1, 1, 1, 2, 3, 4, 4, 4]
     })
     start = tmp_path / "start.csv"
     if cameras:
@@ -273,7 +331,9 @@ def test_past_decides_the_action(
 
         start = tmp_path / "start"
         start.mkdir()
-        rows["file_name"] = [f"{number}.png" for number in range(len(rows))]
+        rows["file_name"] = [
+            f"{number:02d}.png" for number in range(len(rows))
+        ]
         for name in rows["file_name"]:
             Image.new("RGB", (12, 8), (90, 90, 200)).save(start / name)
     rows.to_csv(start / "metadata.csv" if cameras else start, index=False)
@@ -284,3 +344,4 @@ def test_past_decides_the_action(
         cameras
     ) else moves["動かす操作 1"].to_numpy()
     assert ahead[[2, 5, 6, 7]] == pytest.approx([1, -1, 1, -1], abs=0.3)
+    assert ahead[6] == pytest.approx(ahead[10], abs=1e-5)
