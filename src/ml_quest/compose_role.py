@@ -30,6 +30,7 @@ from ml_quest.compose_search import is_searched, skipped_message
 from ml_quest.compose_shapes import OUTSIDE, Shapes, read_data
 from ml_quest.compose_uses import use_kinds
 from ml_quest.compose_voxels import FIXED
+from ml_quest.demonstrations import unstopped_rows
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import FormulaError, parse_formula, relation_of
 from ml_quest.problem import (
@@ -588,10 +589,46 @@ def compose_notes(problem: dict) -> list[tuple[str, str]]:
     step = movable_step(CONTENT_NAMES.get(content_kind_of(problem)))
     notes = [] if reading.faults else [
         *((COMPOSE_KEYS[note.field], note.sentence)
-          for note in reading.notes),
+          for note in [*reading.notes, *unstopped_notes(problem, reading)]),
         *((COMPOSE_KEYS[note.field], unfit_sentence(note, step))
           for note in reading.unfit)
     ]
+
+    return notes
+
+
+def unstopped_notes(problem: dict, reading: Reading) -> list[Fault]:
+    """
+    実演の最後の行の操作を繰り返す行のうち, 最後の操作が 0 に近くない記録で, 確認
+    を求める所を返す関数
+
+    操作が速さや動かす量だと, 繰り返した行は, 止まらずに動き続ける見本になる. 学習
+    は終わり, 誤差も小さいので, 結果からは気付けない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    notes: list[Fault]
+        確認を求める所 (実演の記録を入れていないか, 操作が次に向かう場所だと値か
+        ら分かる記録では空)
+    """
+    found: dict[tuple[int, str], list[str]] = {}
+    for name in unstopped_rows(problem, reading.rows, data_columns(problem)):
+        found.setdefault(reading.lines["names", name], []).append(
+            reading.rows[name]["data"]
+        )
+    notes = [Fault("names", *row, (
+        f"実演の最後の行の {'、'.join(sources)} が、0 に近くありません。操作が向"
+        "かう位置や角度なら、このままで正しいです。速さや動かす量なら、止まらずに"
+        "動き続けることを学ぶので、「, 足りない行は端の値」を消してください (先の"
+        "行が足りない行は、学習に使いません)。"
+    )) for row, sources in found.items()]
 
     return notes
 

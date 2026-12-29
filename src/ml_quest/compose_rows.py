@@ -17,6 +17,10 @@ AHEAD, BEHIND = "_next", "_prev"
 # 前後の何行までを書けるか (ML-EDA の手順の上限と同じ)
 FARTHEST = 1000
 
+# 並べる相手の行が同じ回に無いときの, ML-EDA の手順での扱い. 欠けたままにして行
+# を除くか, 同じ回の端の行の値を繰り返す
+MISSING, REPEAT = "missing", "repeat"
+
 # 時刻の列だけで回を分けるときに, 回の番号を入れる列
 RUN_COLUMN = "回の番号"
 
@@ -39,6 +43,14 @@ ROW_WORDS = re.compile(
 EACH_RUN = re.compile(r"(.+?)\s*ごと(?:に)?")
 AT_BREAKS = re.compile(rf"({NAME}?)\s*(?:で|が戻る所で)\s*(?:区切る|分ける)")
 ONE_RUN = re.compile(r"全(?:体|て)で\s*1\s*回")
+AT_EDGES = re.compile(
+    rf"足りない\s*{UNITS}\s*(?:に)?は\s*(?:同じ回の\s*)?端の(?:行の値|行|値)"
+    r"(?:を(?:使う|入れる|繰り返す))?"
+)
+EDGE_WAY = (
+    "並べる相手の行が同じ回に無い行は、何も書かなければ除きます。同じ回の端の行"
+    "の値を繰り返して入れるなら、後に「, 足りない行は端の値」と書きます。"
+)
 RUNS_WAY = (
     "回の分け方は、後に「, 回 ごと」(回の番号の列)、「, 時刻 で区切る」(回ごとに"
     "戻る時刻の列)、「, 全体で 1 回」のどれかで書きます。"
@@ -109,7 +121,8 @@ def rows_of(names: list[str], body: str) -> tuple[dict[str, dict], RowFault]:
     rows: dict[str, dict]
         名前から, data (元の列の, 式での名前), offsets (行のずれの並び. 1 が次
         の行), by (回を分ける列の, 式での名前の並び), time (回を区切る時刻の
-        列. 無ければ None), whole (全体で 1 回と書いたか). 読めなければ空
+        列. 無ければ None), whole (全体で 1 回と書いたか), edge (並べる相手の
+        行が無いときの扱い. MISSING か REPEAT). 読めなければ空
     fault: RowFault
         直す所 (読めたら文は空)
     """
@@ -169,7 +182,7 @@ def offsets_of(found: re.Match) -> list[int]:
 
 def runs_of(text: str) -> tuple[dict, str]:
     """
-    回の分け方を読む関数
+    回の分け方と, 並べる相手の行が無いときの扱いを読む関数
 
     Parameters
     ----------
@@ -179,16 +192,21 @@ def runs_of(text: str) -> tuple[dict, str]:
     Returns
     ----------
     runs: dict
-        by, time, whole
+        by, time, whole, edge
     message: str
         直す所の文 (読めたら空)
     """
-    runs: dict[str, Any] = {"by": [], "time": None, "whole": False}
+    runs: dict[str, Any] = {"by": [], "time": None, "whole": False,
+                            "edge": MISSING}
     waiting: list[str] = []
     for part in filter(None, (item.strip() for item in text.split(","))):
         each, breaks = EACH_RUN.fullmatch(part), AT_BREAKS.fullmatch(part)
         if ONE_RUN.fullmatch(part):
             runs["whole"] = True
+        elif AT_EDGES.fullmatch(part):
+            runs["edge"] = REPEAT
+        elif part.startswith("足りない"):
+            return runs, f"「{part}」を読めません。{EDGE_WAY}"
         elif breaks:
             runs["time"] = breaks.group(1)
         elif each:
@@ -277,7 +295,16 @@ def row_faults(
     runs = {name: (item["by"], item["time"], item["whole"])
             for name, item in rows.items()}
     first = next(iter(rows), "")
+
+    # 手順が作る列の名前は, 元の列と行のずれで決まるので, 扱いは 1 つしか選べない.
+    # ファイルのあるデータでは, どの名前も, ファイルの場所の列から作る
+    edges: dict[tuple[str, int], tuple[str, str]] = {}
     for name, item in rows.items():
+        shared = [(offset, *edges.setdefault(
+            ("" if filed else item["data"], offset), (item["edge"], name)
+        )) for offset in item["offsets"] if offset]
+        clash = next(((offset, other) for offset, edge, other in shared
+                      if edge != item["edge"]), None)
         used = [item["data"], *(key for key in (*item["by"], item["time"])
                                 if key and key not in words)]
         lost = [source for source in used if source not in known]
@@ -330,6 +357,14 @@ def row_faults(
             faults.append(RowFault(name, (
                 f"回の分け方が、{first} の行と違います。1 つの表の回の分け方は 1 "
                 "つなので、同じに書いてください。"
+            )))
+        elif clash:
+            offset, other = clash
+            faults.append(RowFault(name, (
+                f"{other} と {name} は、どちらも {abs(offset)} 行"
+                f"{'先' if offset > 0 else '前'}の値を使うのに、「足りない行は端"
+                "の値」が片方にしかありません。両方に書くか、両方から消してくださ"
+                "い。"
             )))
 
     return faults
@@ -607,6 +642,8 @@ def far_rows(rows: Mapping[str, Mapping]) -> int:
     """
     1 回の記録につき, 前後の行がそろわずに除く行の数を返す関数
 
+    端の行の値を繰り返す行は, 除かないので数えない
+
     Parameters
     ----------
     rows: Mapping[str, Mapping]
@@ -617,7 +654,8 @@ def far_rows(rows: Mapping[str, Mapping]) -> int:
     count: int
         行の数 (回がこれより短ければ, その回の全ての行)
     """
-    offsets = [offset for item in rows.values() for offset in item["offsets"]]
+    offsets = [offset for item in rows.values() if item["edge"] == MISSING
+               for offset in item["offsets"]]
     count = max([0, *offsets]) - min([0, *offsets])
 
     return count
@@ -702,8 +740,8 @@ def row_steps(
     Returns
     ----------
     steps: list[dict]
-        行のずれが同じ列ごとの手順と, 前後の行か値が無い行を除く手順 (rows が
-        空なら空)
+        行のずれと, 相手の行が無いときの扱いが同じ列ごとの手順と, 前後の行か値
+        が無い行を除く手順 (rows が空なら空)
     """
     if not rows:
         return []
@@ -716,19 +754,19 @@ def row_steps(
     }
 
     # 同じ列の別のずれは 1 つの手順にまとめる (同じ名前の列を 2 度作れない)
-    offsets: dict[str, set] = {}
+    offsets: dict[tuple[str, str], set] = {}
     for item in rows.values():
-        offsets.setdefault(columns[item["data"]], set()).update(
-            offset for offset in item["offsets"] if offset
-        )
-    groups: dict[tuple, list] = {}
-    for name, found in offsets.items():
-        groups.setdefault(tuple(sorted(found)), []).append(name)
+        key = columns[item["data"]], item["edge"]
+        offsets.setdefault(key, set()).update(filter(None, item["offsets"]))
+    groups: dict[tuple[tuple, str], list] = {}
+    for (name, edge), found in offsets.items():
+        groups.setdefault((tuple(sorted(found)), edge), []).append(name)
     steps = [{"op": NEIGHBOR_STEP, "columns": names, "offsets": list(found),
-              **runs} for found, names in groups.items()]
+              **runs, **({"edge": edge} if edge == REPEAT else {})}
+             for (found, edge), names in groups.items()]
     if column is not None and column not in columns.values():
         steps[0]["run"] = column
-    made = [made for found, names in groups.items() for name in names
+    made = [made for (found, _), names in groups.items() for name in names
             for made in offset_columns(name, found)]
 
     # 測れなかった行は, 並べる前に除くと離れた行がつながり, 埋めると今の値と次の
@@ -762,10 +800,13 @@ def row_text(
     """
     if not rows:
         return []
+    lost = far_rows(rows)
     notes = [
         f"式で使う {'、'.join(rows)} を、「前後の行の値を並べる」の手順で作りま"
-        "す。並べる相手の行が同じ回に無い行 (次の行を使うなら、回の最後の行) は"
-        "除きます。" + (
+        "す。" + (
+            "並べる相手の行が同じ回に無い行 (次の行を使うなら、回の最後の行) は"
+            f"除きます (1 回の記録につき {lost} 行)。" if lost else ""
+        ) + held_text(rows) + (
             "分割は、同じ回の行がいつも同じ側に入るようにしてあります。回が 1 つ"
             "だけだと、検証用に回せる回が無いので、学習のコードが、学習用の行の一"
             "部を検証用に使います。隣の行は値が近いので、検証用の値は実際より良く"
@@ -777,6 +818,36 @@ def row_text(
     ]
 
     return notes
+
+
+def held_text(rows: Mapping[str, Mapping]) -> str:
+    """
+    同じ回の端の行の値を繰り返すことを伝える文を返す関数
+
+    Parameters
+    ----------
+    rows: Mapping[str, Mapping]
+        rows_of の結果 (式で使うもの)
+
+    Returns
+    ----------
+    text: str
+        画面の文 (繰り返す名前が無ければ空)
+    """
+    held = [name for name, item in rows.items() if item["edge"] == REPEAT]
+    if not held:
+        return ""
+    text = (
+        f"{'、'.join(held)} では、並べる相手の行が同じ回に無い所に、同じ回の端の"
+        "行の値を繰り返して入れます。"
+    )
+    if any(max(rows[name]["offsets"]) > 0 for name in held):
+        text += (
+            "先の値が速さや動かす量なら、回の最後の値が 0 でないと、止まらずに動"
+            "き続けることを学びます。"
+        )
+
+    return text
 
 
 def blank_text(

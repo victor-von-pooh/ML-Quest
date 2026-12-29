@@ -102,7 +102,7 @@ CAMERA_FINDINGS = "camera"
 # の気付き. 相手を式で使うので, 式で組み立てる課題で伝える
 PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
                  "paired_rates", "unpaired_files", "paired_numbers",
-                 "paired_zeros"}
+                 "paired_zeros", "paired_marks"}
 
 # 計算の名前を種類の番号として使う式では, まとめて分けないことを伝える文
 LEARNED_TEXT = (

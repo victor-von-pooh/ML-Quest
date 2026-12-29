@@ -299,7 +299,8 @@ def test_any_cameras_fit_any_materials(
     """
     カメラの無い記録や, 深度のカメラだけの記録を入れても, 画像を選ぶかによらず,
     次にすることが出て止まらない. 使える写真が無ければ, 画像を外すよう伝え, その
-    とおりに答えると学習のコードを書き出せる
+    とおりに答えると学習のコードを書き出せる. 確認を求めるのは, 写真を使わない例
+    で繰り返す, 最後の操作だけ
     """
     pytest.importorskip("ml_eda")
     records = test_demonstrations.write_records(tmp_path / "robot", cameras, 1)
@@ -329,6 +330,8 @@ def test_any_cameras_fit_any_materials(
         assert "写真がありません" not in told
         assert "state_x" in written_of(problem)["names"]
     problem = finished(problem)
-    assert check(problem) == []
+    asked = [item["message"] for item in check(problem)]
+    assert len(asked) == (not seen)
+    assert all("0 に近くありません" in message for message in asked)
     make_project(problem, tmp_path / "project")
     assert (tmp_path / "project" / "train.py").exists()

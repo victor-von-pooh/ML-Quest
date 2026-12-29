@@ -441,6 +441,36 @@ def test_zeros_of_measured_pictures_are_told(tmp_path: Path) -> None:
     assert "元の数で使います。" in told and "は 0 です。" not in told
 
 
+def test_marks_of_unmeasured_pixels_are_told(tmp_path: Path) -> None:
+    """
+    深度と分からない 16 ビットの画像に, 測れなかった所の印に多い 65,535 の画素が
+    あれば, 印なら 0 に直す設定を伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    image_module = pytest.importorskip("PIL.Image")
+    write_pictures(tmp_path / "room", ("image", "height"))
+    for index, path in enumerate(sorted((tmp_path / "room").glob(
+        "height/*.png"
+    ))):
+        far = np.full((12, 16), 900 + 10 * index, dtype=np.uint16)
+        far[:3] = 65535
+        image_module.fromarray(far).save(path)
+    problem = attach_data(started((
+        "D: モデル image -> height と同じ", "差: mae(D(image), height)"
+    )), str(tmp_path / "room"), copy_to=str(tmp_path / "copies"))
+    told = messages(problem)
+    assert "約 25 % は 65,535 です。" in told
+    assert "測れなかった所の印かもしれません" in told
+
+
 def test_missing_partners_are_left_out(tmp_path: Path) -> None:
     """
     相手の無い件があっても, 除いて書き出し, 除くことを伝える

@@ -8,13 +8,15 @@ data.demonstrations) だけを使い, 列の名前からは推測しない
 import copy
 import math
 import statistics
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 import pandas as pd
 
 from ml_quest.compose_names import STATE, TASK_COLUMN
+from ml_quest.compose_rows import REPEAT
 from ml_quest.problem import (
-    active_value, demonstrations_of, follows_demonstrations, left_actions
+    active_value, demonstrations_of, follows_demonstrations, get_value,
+    left_actions
 )
 from ml_quest.questions import AHEAD_TITLE, PART
 from ml_quest.recipe_columns import (
@@ -32,6 +34,10 @@ STATE_MATERIAL = "robot_state"
 # 今の状態と行動が同じ量とみなす, 差の 2 乗の平均の上限 (いつも平均の行動を答えたと
 # きを 1 とする). 行動が動かす量の記録では, 状態とのつながりが弱く, 1 の近くになる
 SAME_AMOUNT = 0.5
+
+# 1 回の実演の終わりに動きが止まったとみなす, 最後の行動の大きさの上限 (全ての行での
+# 大きさを 1 とする)
+STOPPED_SIZE = 0.2
 
 
 def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
@@ -54,8 +60,9 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
         rating (報酬の列を reward, 成功した行にだけ 1 が付く列を success とす
         る辞書. どちらも無ければ空), sizes (状態と, 初めの歩の行動と, 報酬の列
         の, 値の中心と幅. 値が 1 つも無い状態か行動の列のある記録では空), still
-        (今の状態のまま動かないことを表す状態の列. still_columns を参照), tasks
-        (作業の文の種類の数. 作業の文が無ければ 0). 実演の記録でなければ None
+        (今の状態のまま動かないことを表す状態の列. still_columns を参照),
+        unstopped (実演の最後の値が 0 に近くない, 初めの歩の行動の列), tasks (作
+        業の文の種類の数. 作業の文が無ければ 0). 実演の記録でなければ None
     """
     found = (data.source or {}).get("demonstrations")
     if not isinstance(found, dict):
@@ -76,6 +83,9 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
     # 値が 1 つも無い状態か行動の列は式で使えないので, 例を記録に合わせない
     record["sizes"] = {} if None in sizes.values() else sizes
     record["still"] = still_columns(data.frame, record, names)
+    record["unstopped"] = unstopped_columns(
+        data.frame, record["recipe"]["split"]["column"], names
+    )
     record["tasks"] = int(data.frame[TASK_COLUMN].nunique()) if (
         TASK_COLUMN in data.frame
     ) else 0
@@ -126,6 +136,76 @@ def still_columns(
     still = columns if statistics.median(gaps) < SAME_AMOUNT else []
 
     return still
+
+
+def unstopped_columns(
+    frame: pd.DataFrame, run: str, targets: Sequence[str]
+) -> list[str]:
+    """
+    1 回の実演の最後の値が 0 に近くない, 行動の列を返す関数
+
+    行動が速さや動かす量なら, 実演が終わっても動きが止まっていない. 行動が向かう場
+    所なら, 最後の値が 0 でなくても止まっている. どちらかは値から決められない
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        実演の記録の表
+    run: str
+        1 回の実演ごとの番号の列
+    targets: Sequence[str]
+        初めの歩の行動の列
+
+    Returns
+    ----------
+    columns: list[str]
+        大きさ (2 乗の平均の平方根) が, 最後の行では全ての行の STOPPED_SIZE 倍を
+        超える列 (値が無いか, どの行も 0 の列は入れない)
+    """
+    last = frame.drop_duplicates(run, keep="last")
+    columns = [
+        name for name in targets
+        if finite_values(last[name]).pow(2).mean()
+        > STOPPED_SIZE ** 2 * finite_values(frame[name]).pow(2).mean()
+    ]
+
+    return columns
+
+
+def unstopped_rows(
+    problem: dict, rows: Mapping[str, Mapping], columns: Mapping[str, str]
+) -> list[str]:
+    """
+    端の行の値を繰り返す行のうち, 実演の最後の値が 0 に近くない行動を使うものの
+    名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    rows: Mapping[str, Mapping]
+        前後の行の値に付けた名前から, compose_rows.rows_of の結果
+    columns: Mapping[str, str]
+        表の列の, 式での名前から, 列の名前
+
+    Returns
+    ----------
+    names: list[str]
+        rows の名前 (実演の記録を入れていないか, 行動が次に向かう場所だと値から分
+        かる記録では空)
+    """
+    record = demonstrations_of(problem)
+    moving = {*([] if record.get("still") else record.get("unstopped") or [])}
+    traits, names = get_value(problem, "data.shapes") or {}, []
+    for name, item in rows.items():
+        # カメラのある記録では, 何歩分かの行動の列を 1 つの名前にまとめてある
+        held = traits.get(item["data"], {}).get("columns") or [
+            columns.get(item["data"])
+        ]
+        if item["edge"] == REPEAT and moving & {*held}:
+            names.append(name)
+
+    return names
 
 
 def finite_values(values: pd.Series) -> pd.Series:

@@ -69,7 +69,8 @@ def test_tasks_are_given_to_the_model(
     names = written_of(problem)["names"].splitlines()
     model = next(line for line in names if line.startswith("P: モデル "))
     assert ", task -> " in model
-    assert compose_faults(problem) == compose_notes(problem) == []
+    assert compose_faults(problem) == []
+    assert all("0 に近くありません" in note for _, note in compose_notes(problem))
     told = "".join(form_support(problem)["next"])
     assert "2 種類の作業があるので、作業の文の列 task もモデルに渡し" in told
     numbered = ("書きます (0: move the box、1: open the lid)",
@@ -113,7 +114,8 @@ def test_tasks_are_left_out(
     ), tasks)
     problem = attach_data(problem, str(root), copy_to=str(tmp_path / "copies"))
     assert "task" not in written_of(problem)["names"]
-    assert compose_faults(problem) == compose_notes(problem) == []
+    assert compose_faults(problem) == []
+    assert all("0 に近くありません" in note for _, note in compose_notes(problem))
     shown = "".join(form_support(problem)["next"])
     assert (f"{tasks} 種類の作業の文がありますが、この例は作業を区別しません" in (
         shown
