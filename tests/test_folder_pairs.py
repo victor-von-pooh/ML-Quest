@@ -321,11 +321,12 @@ def test_role_decides_pairs(tmp_path: Path) -> None:
 def test_unlike_folders_wait_for_the_name(tmp_path: Path) -> None:
     """
     中身の似ていないフォルダは, クラスに同じ番号を付けただけかもしれないので 1 つ
-    ずつ読み, そのことを伝える. 相手の名前を式に書くと, 読み直しを求める
+    ずつ読み, そのことを伝える. フォルダの名前は, 種類ごとの番号で使える. 相手の名
+    前を式に書くと, 読み直しを求める
     """
     source = write_pictures(tmp_path / "data", ("line", "target"), alike=False)
     problem = attach_data(started(), str(source))
-    assert list(problem["data"]["shapes"]) == ["image"]
+    assert list(problem["data"]["shapes"]) == ["image", "label"]
     assert stale_reading(problem) == []
     text = messages(problem)
     assert "フォルダ「line」「target」の画像を、1 つずつ別のデータとして" in text
@@ -350,7 +351,8 @@ def test_chosen_way_is_kept(tmp_path: Path) -> None:
     """
     source = str(write_pictures(tmp_path / "data", ("blur", "sharp")))
     problem = attach_data(started(), source, options={FOLDERS_OPTION: "class"})
-    assert list(problem["data"]["shapes"]) == ["image"]
+    assert list(problem["data"]["shapes"]) == ["image", "label"]
+    assert problem["data"]["shapes"]["label"]["names"] == ["blur", "sharp"]
     assert stale_reading(problem) == []
     again = reread_data(problem)
     assert again["data"]["options"] == {FOLDERS_OPTION: "class"}
@@ -358,14 +360,16 @@ def test_chosen_way_is_kept(tmp_path: Path) -> None:
 
 def test_plain_folders_are_not_pairs(tmp_path: Path) -> None:
     """
-    1 つのフォルダと, 名前のそろわないクラスのフォルダでは, 何も足さない
+    1 つのフォルダと, 名前のそろわないクラスのフォルダでは, 組にした画像を足さな
+    い. クラスのフォルダの名前は, 種類ごとの番号で使える
     """
     source = write_pictures(tmp_path / "data", ("river", "tower"))
     for index, path in enumerate(sorted((source / "tower").iterdir())):
         path.rename(path.with_name(f"other_{index * 7 + 100}.png"))
-    for place in (source, source / "river"):
+    for place, names in ((source, ["image", "label"]),
+                         (source / "river", ["image"])):
         problem = attach_data(started(), str(place))
-        assert list(problem["data"]["shapes"]) == ["image"]
+        assert list(problem["data"]["shapes"]) == names
         assert "folders" not in problem["data"]["reading"]
         assert "1 つずつ別の" not in messages(problem)
 

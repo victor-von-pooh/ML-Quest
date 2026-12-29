@@ -287,7 +287,12 @@ def trait_text(
         (種類ごとの番号。0: アルミ、1: ゴム)」 (書くことが無ければ空)
     """
     words = []
-    if trait.get("beside") and "columns" not in trait:
+    if trait.get("classes"):
+        # 列の名前は ML-EDA が付けたもの. 書いた名前だけを出す
+        origin = trait.get("written")
+        origin = None if origin == trait["column"] else origin
+        words.append("フォルダの名前" if "written" not in trait else "表の列")
+    elif trait.get("beside") and "columns" not in trait:
         words.append("1 件に 1 つの値" if trait.get("packed") else "表の列")
     elif trait.get("shape") and "names" not in trait:
         words.append(size_text(trait["shape"]))
