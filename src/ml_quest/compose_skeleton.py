@@ -22,6 +22,9 @@ from ml_quest.compose_check import used_names
 from ml_quest.compose_clouds import mark_clouds
 from ml_quest.compose_follow import follow_path
 from ml_quest.compose_grids import fitted_problem, grids_text
+from ml_quest.compose_imitated import (
+    LAST_CHANGE, LAST_HINT, LAST_LINES, keeps_last
+)
 from ml_quest.compose_language import (
     asked_name, learned_names, ready_names, writing_names
 )
@@ -189,7 +192,13 @@ hints:
   trainer:
     epochs: "乱数から新しいものを作る課題は、学習が短いと、形になる前に終わるこ\
       とがあります。初めの値は、更新の回数が約 1 万回になるようにしてあり\
-      ます$most。早く結果を見たいときは減らしてください。"
+      ます$most。早く結果を見たいときは減らしてください。$last"
+''')
+LAST_HINTS = Template(r'''
+# 学習を起動する画面で, 値の欄の下に出す説明. 学習には使わない
+hints:
+  trainer:
+    epochs: "$last"
 ''')
 
 # README の手順の頭に書く, 後ろの段階の名前と, 使うライブラリ
@@ -2523,7 +2532,7 @@ def compose_text(
             )
         ))
     )
-    making = is_long(reading)
+    making, last = is_long(reading), keeps_last(problem, reading)
     if limit:
         told = (WHOLE_BATCH if limit.whole else BATCH_LINES).substitute(
             model=limit.model
@@ -2588,12 +2597,17 @@ def compose_text(
             reading, can_restart(reading)
         )),
         sizes=sizes, networks=networks, data=data,
-        trainer=TRAINER_LINES if ready else TUNED_LINES if tuned
-        else STOP_LINES if can_stop_early(reading, batched) else "",
+        trainer=(LAST_LINES if last else "") + (
+            TRAINER_LINES if ready else TUNED_LINES if tuned
+            else STOP_LINES if can_stop_early(reading, batched) else ""
+        ),
         language=language_config(reading),
-        hints="" if not making else MAKING_HINTS.substitute(
-            most=MOST_EPOCHS if batched else ""
-        )
+        hints=MAKING_HINTS.substitute(
+            most=MOST_EPOCHS if batched else "",
+            last=f"\\\n      {LAST_HINT}" if last else ""
+        ) if making else LAST_HINTS.substitute(
+            last=LAST_HINT
+        ) if last else ""
     )
 
     return text
@@ -2703,7 +2717,8 @@ def compose_readme(problem: dict) -> str:
     )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
-              *change_lines(reading, rows, names, bool(names) and not whole)]
+              *change_lines(reading, rows, names, bool(names) and not whole),
+              *([LAST_CHANGE] if keeps_last(shrunk, reading) else [])]
     limit = limited_batch(shrunk, reading)
     if limit and limit.count <= FEW:
         lines.append(
