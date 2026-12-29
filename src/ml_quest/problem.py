@@ -12,15 +12,18 @@ import pandas as pd
 import yaml
 
 from ml_quest.compose_drafts import example_of, placed_kind
+from ml_quest.compose_field_drafts import FIELD_KIND, Runs
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import Columns, Pictures
 from ml_quest.compose_names import (
-    ACTION, STATE, TASK_COLUMN, column_names, kind_columns, names_text
+    ACTION, CONTENT_NAMES, STATE, TARGET_NAME, TASK_COLUMN, column_names,
+    kind_columns, names_text
 )
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
     OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
-    exact_templates, implied_keeps, is_exact, is_near, language_kind,
+    exact_templates, forecasts_field, implied_keeps, is_exact, is_near,
+    language_kind,
     matched_values, misfit_text, missing_needs, motion_kind, near_templates,
     needs_text, role_label, role_rows, shared_label, short_label,
     tunes_language, uncovered, unused_text
@@ -1460,6 +1463,34 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
     return pictures
 
 
+def run_names(problem: dict) -> Optional[Runs]:
+    """
+    計算ごとに時刻の順に並べた配列の, 式の例に入れる名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    runs: Optional[Runs]
+        配列と計算の名前 (計算ごとに分けた配列だけのデータでないか, 正解の配列も
+        あれば None)
+    """
+    column, traits = scene_column(problem), get_value(problem, "data.shapes")
+    array = CONTENT_NAMES["array"]
+    if content_kind_of(problem) != "array" or not traits or (
+        TARGET_NAME in traits or array not in traits
+    ):
+        return None
+    run = next((name for name, trait in traits.items()
+                if trait.get("column") == column), None)
+    runs = None if column is None or run is None else Runs(array, run)
+
+    return runs
+
+
 def draft_kind(problem: dict) -> Optional[str]:
     """
     入れる式の例を, 役割と課題の形の答えから決める関数
@@ -1476,9 +1507,9 @@ def draft_kind(problem: dict) -> Optional[str]:
         課題でなければ None)
     """
     answers = form_answers(problem)
-    kind = language_kind(answers) or motion_kind(answers) if (
-        get_value(problem, f"{PART}.role") == COMPOSE
-    ) else None
+    kind = language_kind(answers) or motion_kind(answers) or (
+        FIELD_KIND if forecasts_field(answers) and run_names(problem) else None
+    ) if get_value(problem, f"{PART}.role") == COMPOSE else None
 
     return kind
 
@@ -1505,10 +1536,11 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     """
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in FIELDS}
-    past = (talk_names(before or problem), recorded_columns(before or problem))
+    past, now = [(talk_names(held), recorded_columns(held), run_names(held))
+                 for held in (before or problem, problem)]
     drafted = placed_kind(fields, *past)
     kind = draft_kind(problem)
-    draft = example_of(kind, talk_names(problem), recorded_columns(problem))
+    draft = example_of(kind, *now)
     emptied = before is not None and draft_kind(before) is not None
     if drafted is None and (emptied or any(
         is_answered(text) for name, text in fields.items()
@@ -2590,6 +2622,26 @@ def scene_column(problem: dict) -> Optional[str]:
     column = record["recipe"]["split"]["column"] if (
         record.get("cameras")
     ) else (get_value(problem, "data.scenes") or {}).get("column")
+
+    return column
+
+
+def single_run(problem: dict) -> Optional[str]:
+    """
+    1 つの .npy に並べた 1 回の計算の時刻だけを入れたデータなら, 時刻の番号の列を
+    返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    column: Optional[str]
+        時刻の番号の列 (計算が 2 つ以上あるデータと, ほかのデータなら None)
+    """
+    column = (get_value(problem, "data.scenes") or {}).get("time")
 
     return column
 

@@ -58,6 +58,11 @@ SHOWN_NAMES, SHOWN_MARKS = 20, 3
 # 画面に並べる数の上限
 MAX_NAMES, SHOWN_KINDS = 1000, 6
 
+# 1 回の計算の全ての時刻を 1 つの .npy に並べたデータで, ML-EDA が足す列と, 画面の
+# 言葉
+FRAME_WORDS = {"file": "1 回の計算の名前 (ファイルの名前)",
+               "frame": "1 回の計算の中の時刻の番号 (0 から)"}
+
 
 def plain_name(text: str) -> str:
     """
@@ -298,7 +303,9 @@ def trait_text(
         origin = None if origin == trait["column"] else origin
         words.append("フォルダの名前" if "written" not in trait else "表の列")
     elif trait.get("beside") and "columns" not in trait:
-        words.append("1 件に 1 つの値" if trait.get("packed") else "表の列")
+        words.append(FRAME_WORDS[trait["column"]] if trait.get("framed") else (
+            "1 件に 1 つの値" if trait.get("packed") else "表の列"
+        ))
     elif trait.get("shape") and "names" not in trait:
         words.append(size_text(trait["shape"]))
     elif trait.get("uneven"):

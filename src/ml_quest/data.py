@@ -26,7 +26,9 @@ from ml_quest.column_kinds import (
 )
 from ml_quest.compose_hints import TEXT_EXAMPLE
 from ml_quest.compose_language import is_nested
-from ml_quest.compose_names import CONTENT_NAMES, KIND_WORDS, MAX_NAMES
+from ml_quest.compose_names import (
+    CONTENT_NAMES, FRAME_WORDS, KIND_WORDS, MAX_NAMES
+)
 from ml_quest.compose_role import (
     data_columns, data_traits, file_columns, is_composed, loading_options,
     read_composed, row_count_message, takes_all_rows, talking_columns,
@@ -1703,16 +1705,23 @@ def scenes_of(data: Any) -> Optional[dict]:
     scenes: Optional[dict]
         column (場面か計算の名前を入れた列) と count (カメラの位置の付いた場面か,
         計算の数). 2 つ以上並んでいないか, 配列のフォルダの中で続く件が似ていな
-        ければ (種類ごとのフォルダとみる) None
+        ければ (種類ごとのフォルダとみる) None. 1 つの .npy の時刻ごとに分けたデ
+        ータでは, 計算が 1 つなら, column の代わりに time (時刻の番号の列)
     """
     source = data.source or {}
     found = (source.get("cameras") or {}).get("scenes") or {}
+    choice = source.get("array_choice") or {}
+    frames = choice.get("frames")
     folders = data.frame[CLASS_COLUMN] if data.kind == "array" and (
-        source.get("array_choice") or {}
-    ).get("labeled") else None
+        choice.get("labeled")
+    ) else None
     scenes = None
     if found.get("column") in data.frame and found.get("count", 0) > 1:
         scenes = {"column": found["column"], "count": found["count"]}
+    elif frames is not None:
+        run, time = FRAME_WORDS
+        scenes = {**({"column": run} if frames["files"] > 1 else
+                     {"time": time}), "count": frames["files"]}
     elif folders is not None and folders.nunique() > 1 and (
         rows_alike(data, CLASS_COLUMN)
     ):
@@ -3296,10 +3305,15 @@ def data_findings(
             if leaves_out_zeros(problem, name):
                 continue
             message += ZEROS_TEXT.format(name=name)
-        if item["code"] == "grouped_items" and data.kind == "array" and (
-            scene_column(problem)
-        ):
-            message = folders_text(problem) or message
+        if item["code"] == "grouped_items" and data.kind == "array":
+            told = None
+            if (raw.get("array_choice") or {}).get("frames"):
+                told = frames_text(problem)
+            elif scene_column(problem):
+                told = folders_text(problem)
+            if told == "":
+                continue
+            message = told or message
         if item["code"] in RELEVANT_FINDINGS or (
             is_composed(problem) and (
                 item["code"].startswith(CAMERA_FINDINGS)
@@ -3405,7 +3419,8 @@ def folders_text(problem: dict) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (続く件のよく似たフォルダのデータを入れたもの)
+        問題の設定 (続く件のよく似たフォルダか, 計算の時刻ごとに分けた .npy を入
+        れたもの)
 
     Returns
     ----------
@@ -3449,6 +3464,64 @@ def folders_text(problem: dict) -> Optional[str]:
         f"けます。1 件ずつ無作為に分けると、{same}フォルダが計算でなく、物の種類"
         f"などを表すなら、{how}。"
     )
+
+    return message
+
+
+def frames_text(problem: dict) -> Optional[str]:
+    """
+    1 回の計算の .npy を時刻ごとに分けた配列の, 分割の下書きに合う文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (時刻ごとに分けた配列を入れたもの)
+
+    Returns
+    ----------
+    message: Optional[str]
+        画面の文 (計算ごとか, 計算が 1 つで時刻の順に分けるなら, そう伝える
+        ML-EDA の文で良いので None. 分割しない課題では空)
+    """
+    column = scene_column(problem)
+    run, aim = next(iter(FRAME_WORDS)), "計算ごと" if column else "時刻の順"
+    title = BY_ID[TOGETHER]["title"]
+    if is_composed(problem):
+        reading, chosen = read_composed(problem), active_value(
+            problem, TOGETHER
+        )
+        if takes_all_rows(problem, reading):
+            return ""
+        written = run_column(
+            used_rows(reading, used_data(problem, reading)),
+            file_columns(problem), True
+        ) if column and chosen in (None, column) else None
+        if written_split(problem):
+            where, how = "データに書いてある分け方で", ""
+        elif (written or chosen) == column:
+            learned = None if written else learned_runs(problem)
+            return LEARNED_TEXT.format(column=learned) if learned else None
+        elif written:
+            where = f"前後の行を使う式なので、式に書いた回 (列 {written}) ごとに"
+            how = f"式に「{run} ごと」と書いてください"
+        else:
+            where = "1 件ずつ無作為に" if chosen is None else (
+                f"列 {chosen} の値ごとに"
+            )
+            how = (f"「{title}」を {run} にしてください" if column
+                   else f"「{title}」を空にしてください")
+    elif drafts_runs(problem):
+        return None
+    else:
+        where, how = f"{aim}ではなく、件ごとに", (
+            f"データの分析の段階で、分割を「{SPLIT_NAMES['group']}」にし、グルー"
+            f"プの列に {run} を選んでください" if column else
+            f"データの分析の段階で、分割を「{SPLIT_NAMES['time']}」にしてください"
+        )
+    message = (
+        f"分割の下書きは、{where}分けます。同じ計算の隣の時刻どうしはよく似てい"
+        "るので、学習用と検証用に分かれると、値が実際より良く出ます。"
+    ) + (f"{aim}に分けるなら、{how}。" if how else "")
 
     return message
 

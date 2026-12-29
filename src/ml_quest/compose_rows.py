@@ -62,7 +62,7 @@ LISTED = 12
 
 # 回の番号と時刻に多い, 列の名前
 RUN_WORDS = re.compile(
-    r"(?:run|episode|trial|rollout|demo|traj(?:ectory)?|session)"
+    r"(?:run|episode|trial|rollout|demo|traj(?:ectory)?|session|file)"
     r"s?(?:_?(?:id|no|num|number|index))?|.*(?:回|試行|走行|実演|エピソード)"
     r"(?:_?番号|_?id)?", re.IGNORECASE
 )
