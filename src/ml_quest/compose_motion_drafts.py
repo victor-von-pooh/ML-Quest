@@ -24,6 +24,9 @@ AFTER = "次の位置, 次の速さ: 位置, 速さ の次の行, 回 ごと"
 # には足さない (最後は動かないという間違った動きを学ぶため)
 HELD = ", 足りない行は端の値"
 
+# 今の行までの何行かを続けて並べた値の, 名前の先頭の語
+NEAR = "直近の"
+
 # 記録から学ぶ動きのモデル (今の状態と操作から, 次の行までの変化を当てる)
 WORLD = "動きの学習 (W だけ): 100 * mse(W(今, 力), 変化)"
 CHANGE = "変化 = cat(次の位置 - 位置, 次の速さ - 速さ, dim=1)"
@@ -63,6 +66,8 @@ class Columns(NamedTuple):
         作業の文の列の, 式で使う名前 (作業を区別しない記録では None)
     tasks: tuple[str, ...] = ()
         作業の文. 並びの順が, 種類ごとの番号
+    past: int = 0
+        まねるモデルに渡す, 前の状態の行の数 (0 は今の状態だけ)
     """
     states: tuple[str, ...]
     actions: tuple[str, ...]
@@ -72,6 +77,7 @@ class Columns(NamedTuple):
     success: Optional[str] = None
     task: Optional[str] = None
     tasks: tuple[str, ...] = ()
+    past: int = 0
 
 
 class Pictures(NamedTuple):
@@ -101,6 +107,8 @@ class Pictures(NamedTuple):
         べられる列が無い記録では None)
     goals: tuple[str, ...] = ()
         目標の写真の, 式で使う名前 (付けていない記録では空)
+    past: int = 0
+        まねるモデルに渡す, 前の状態の行の数 (0 は今の状態だけ)
     """
     images: tuple[str, ...]
     state: Optional[str]
@@ -112,6 +120,7 @@ class Pictures(NamedTuple):
     frames: int = 1
     still: Optional[int] = None
     goals: tuple[str, ...] = ()
+    past: int = 0
 
 
 # カメラのある記録に合わせた例を入れる, 課題の種類 (form.motion_kind の値) と, その
@@ -121,6 +130,9 @@ PICTURED = {"pictures": "pictures", "imitation": "pictures", "world": "world"}
 
 # 操作が次に向かう場所の記録で, 今の状態をそのまま答えたときの差の名前
 STILL_NAME = "今の状態のまま動かないと答えたときの差"
+
+# 前の状態を使って答えているかを見る, 確かめる値の名前
+SAME_NAME = "前の状態を今と同じにして渡したときの差"
 
 
 def pictured(
@@ -348,12 +360,19 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
     state, action, steps = pictures.state, pictures.action, pictures.steps
     count = len(pictures.sizes[action])
     images = (*seen_images(pictures), *pictures.goals)
-    given, lines = [*images], [FITTED, *frame_lines(pictures)]
+    given = [*images]
+    lines = [FITTED, *frame_lines(pictures), *past_lines(pictures)]
     if state:
         lines += listed_lines("状態の", pictures.sizes[state])
-        given.append("今")
     lines += listed_lines("操作の", pictures.sizes[action])
-    if state:
+    if state and pictures.past:
+        # 続けて記録した状態は, 行の順に 1 本に並んでいる
+        rows, size = pictures.past + 1, len(pictures.sizes[state])
+        given.append("今まで")
+        lines += [f"直近 = (reshape({NEAR}{state}, -1, {rows}, {size}) - 状態の中"
+                  "心) / 状態の幅", f"今まで = reshape(直近, -1, {rows * size})"]
+    elif state:
+        given.append("今")
         lines.append(f"今 = ({state} - 状態の中心) / 状態の幅")
 
     # 作業を渡さないと, 作業がいくつもある記録では, その平均の動きを学ぶ
@@ -421,7 +440,7 @@ def seen_images(pictures: Pictures) -> tuple[str, ...]:
         カメラごとの名前 (2 枚以上を渡すなら, frame_lines が付ける名前)
     """
     names = pictures.images if pictures.frames == 1 else tuple(
-        f"直近の{name}" for name in pictures.images
+        f"{NEAR}{name}" for name in pictures.images
     )
 
     return names
@@ -448,6 +467,81 @@ def frame_lines(pictures: Pictures) -> list[str]:
     ]
 
     return lines
+
+
+def past_lines(columns: Union[Columns, Pictures]) -> list[str]:
+    """
+    前の状態と今の状態を続けて並べて, 名前を付ける行を作る関数
+
+    Parameters
+    ----------
+    columns: Union[Columns, Pictures]
+        記録の列か, カメラのある記録の名前
+
+    Returns
+    ----------
+    lines: list[str]
+        行 (今の状態だけを渡すか, 状態の無い記録なら空)
+    """
+    states = columns.states if isinstance(columns, Columns) else tuple(
+        filter(None, [columns.state])
+    )
+    lines = [moved_line(
+        [f"{NEAR}{name}" for name in states], states,
+        f" {columns.past}..0 行前", columns.run
+    ) + HELD] if columns.past and states else []
+
+    return lines
+
+
+def recalled_draft(columns: Columns) -> dict[str, str]:
+    """
+    前の状態も見て, 実演の操作をまねる式の例を作る関数
+
+    動きのモデルは, 今の状態だけから次の状態を当てる. その中で続けて動かしても, 当
+    たった瞬間の力のような値は再現できないので, 動きのモデルは使わない
+
+    Parameters
+    ----------
+    columns: Columns
+        記録の列 (past が 1 以上)
+
+    Returns
+    ----------
+    draft: dict[str, str]
+        欄の名前ごとの例
+    """
+    states, actions, run = columns[:3]
+    width, count = (columns.past + 1) * len(states), len(actions)
+    ahead = [f"先の{name}" for name in actions]
+    known = f", {columns.task}" if columns.task else ""
+    names = "\n".join((
+        FITTED, *past_lines(columns),
+        moved_line(ahead, actions, f" 0..{AHEAD - 1} 行先", run) + HELD,
+        *spread_lines("状態の", states, columns.sizes),
+        *spread_lines("操作の", actions, columns.sizes),
+        f"直近 = {scaled([f'{NEAR}{name}' for name in states], '状態の', 2)}",
+        f"今まで = reshape(直近, -1, {width})",
+        f"先の操作 = {scaled(ahead, '操作の', 2)}",
+        f"P: モデル 今まで{known} -> {AHEAD * count}"
+    ))
+    made, same = (
+        f"reshape(P({given}{known}), -1, {AHEAD}, {count})" for given in (
+            "今まで", f"reshape(0 * 直近 + 直近[:, -1:], -1, {width})"
+        )
+    )
+    back = "操作の幅 + 操作の中心"
+    draft = {
+        "names": names, "terms": f"実演のまね: mse({made}, 先の操作)",
+        "measures": "実演の操作との差 (小さいほど良い、最良 0): "
+        f"sqrt(mse({made}, 先の操作))\nいつも平均の操作を答えたときの差: "
+        "sqrt(mean((先の操作 - mean(先の操作, dim=0, keepdim=True))^2))\n"
+        f"{SAME_NAME}: sqrt(mse({same}, 先の操作))",
+        "uses": f"動かす操作 ({', '.join(actions)} と並べる): {made}[:, 0] * "
+        f"{back}\n次の {AHEAD} 行分の操作: {made} * {back}"
+    }
+
+    return draft
 
 
 def picture_world(pictures: Pictures) -> dict[str, str]:
@@ -640,6 +734,8 @@ P: モデル {policy} -> {AHEAD * count}
             f"作: {chunk} * {back}"
         }
     }
+    if columns.past:
+        drafts["imitation"] = recalled_draft(columns)
 
     return drafts
 

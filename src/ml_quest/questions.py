@@ -167,6 +167,10 @@ GOAL_TITLE = "目標の写真にするカメラはどれですか"
 STACKED = f"{PART}.stacked"
 STACKED_TITLE = "1 つのファイルに、1 回の計算の全ての時刻が並んでいますか"
 
+# 実演をまねるモデルに, 前の時刻の状態も渡す行の数の問いの識別子と題
+PAST = f"{PART}.past"
+PAST_TITLE = "前の状態を何行分渡しますか"
+
 # 出す数 (歩数と 1 歩の行動の数の積) の上限. ML-EDA の読み込みと同じ
 MAX_ACTIONS = 2000
 
@@ -1876,6 +1880,18 @@ QUESTIONS: list[dict[str, Any]] = [
              "トが目標の動作を終えた姿の写真を渡します。答えなければ、目標の写真"
              "は渡しません。画面では、答えるとデータを読み直して、入れた例の式に"
              "目標の写真を足します (自分で書き替えた式は変わりません)。"},
+    {"id": PAST, "section": 5, "kind": "number", "required": False,
+     "when": [*COMPOSED, {"id": f"{PART}.clues", "has": ["human"]},
+              {"id": "data.loader", "in": [DEMONSTRATION_LOADER]},
+              {"id": "data.demonstrations.state", "filled": True}],
+     "title": PAST_TITLE,
+     "help": "答えなければ、その時刻の状態だけです。物に当たった瞬間だけ出る力の"
+             "ように、すぐに消える値の後で動きを変える作業なら、その値を覚えてお"
+             "きたい行の数を答えます。5 と答えると、その時刻の状態と、5 行前まで"
+             "の状態を渡します。動かすときに、操作を 1 行ごとに計算し直す使い方に"
+             "向きます。何行分かをまとめて動かす使い方では、渡しても変わらないこ"
+             "とがあります。答えると、入れた例の式が、前の状態も使う形に変わりま"
+             "す (自分で書き替えた式は変わりません)。"},
     {"id": f"{PART}.target.column", "section": 5, "kind": "column",
      "required": True,
      "when": ONE_COLUMN_TARGET, "title": "目的変数はどれですか",
@@ -2562,12 +2578,12 @@ ONE_LINE = {
 # ため. 段に分けた問題の最後でない段の
 # 比べる相手 (ml.parts.<番号>.current) は, 段を取り出した問題のこの問いの
 # 印をそのまま使う (識別子は action.current のまま書けばよい). 1 度に出す行動の
-# 歩数と, 続けて撮った写真の枚数と, 目標の写真は, 飛ばすと, まとめて出せることや前の
-# 写真と目標の写真も渡せることを知らないまま, 1 歩ずつの方策や, 動きの速さや目標の分
-# からない方策になるため. 1 つのファイルに時刻が並ぶかは, 飛ばすと, 時刻の軸をチャン
-# ネルか奥行として読むため
+# 歩数と, 続けて撮った写真の枚数と, 目標の写真と, 前の状態の行の数は, 飛ばすと, まと
+# めて出せることや前の写真と目標の写真と前の状態も渡せることを知らないまま, 1 歩ずつの
+# 方策や, 動きの速さや目標や一瞬の力の分からない方策になるため
+# 1 つのファイルに時刻が並ぶかは, 飛ばすと, 時刻の軸をチャンネルか奥行として読むため
 ASKED = {
-    "issue.kind", STACKED, AHEAD, FRAMES, GOAL, f"{PART}.target.extra",
+    "issue.kind", STACKED, AHEAD, FRAMES, GOAL, PAST, f"{PART}.target.extra",
     f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
     "information.unknown", "action.current", f"{PART}.receives",
