@@ -15,7 +15,7 @@ from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import Columns, Pictures
 from ml_quest.compose_names import (
-    ACTION, STATE, column_names, names_text
+    ACTION, STATE, TASK_COLUMN, column_names, kind_columns, names_text
 )
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
@@ -1374,10 +1374,46 @@ def recorded_columns(problem: dict) -> Union[Columns, Pictures, None]:
         tuple(names[column] for column in record["state"]),
         tuple(names[column] for column in actions), names[run],
         {names[column]: tuple(size) for column, size in sizes.items()},
-        **{key: names[column] for key, column in rating.items()}
+        **{key: names[column] for key, column in rating.items()},
+        **numbered_task(problem)
     )
 
     return columns
+
+
+def numbered_task(problem: dict) -> dict[str, Any]:
+    """
+    入れたロボットの実演の記録で, 作業ごとに違う動きを学ぶのに使う, 作業の文の列
+    と文の並びを返す関数
+
+    ほとんどの実演の文が違う記録では, 学習に出てきた文が検証用の実演に出てこない
+    ので, 作業を区別しても役に立たない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (実演の記録を入れたもの)
+
+    Returns
+    ----------
+    held: dict[str, Any]
+        task (式で使う名前) と tasks (番号の順の作業の文). 作業が 1 種類か, 1 種類
+        あたりの実演が 2 回より少ないか, 種類ごとの番号が付いていなければ空
+    """
+    record = demonstrations_of(problem)
+    if not 2 <= record.get("tasks", 0) <= record.get("episodes", 0) / 2:
+        return {}
+    traits = get_value(problem, "data.shapes") or {}
+    if not record.get("cameras"):
+        traits = kind_columns(get_value(problem, "information.columns"),
+                              traits)
+    held = next((
+        {"task": name, "tasks": tuple(trait["names"])}
+        for name, trait in traits.items()
+        if trait.get("column") == TASK_COLUMN and "names" in trait
+    ), {})
+
+    return held
 
 
 def recorded_pictures(problem: dict) -> Optional[Pictures]:
@@ -1414,7 +1450,7 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
                                     (ACTION, actions)) if columns}
     pictures = Pictures(
         images, names.get(STATE), names[ACTION], record["action"]["steps"],
-        sizes, run
+        sizes, run, numbered_task(problem).get("task")
     )
 
     return pictures

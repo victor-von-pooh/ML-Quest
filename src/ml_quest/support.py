@@ -8,8 +8,9 @@ from typing import Optional, Sequence, Union
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
-    FEATURES, PICTURED, Columns, Pictures
+    FEATURES, PICTURED, Columns, Pictures, goals_apart
 )
+from ml_quest.compose_names import MAX_NAMES
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
@@ -1720,10 +1721,19 @@ def placed_sentences(
                 "ときの 10 行先のずれ」と比べてください。学習の前のモデルは大き"
                 "く外れるので、それと比べるだけでは実際より良く見えます。"
             )
-        if kind == "model" or kind == "rewards" and not rated:
+        if kind == "rewards" and goals_apart(columns):
+            sentences.append(
+                f"「{names}」の「行き先」には、作業ごとの着いてほしい状態を、作業"
+                "の番号の順に書いてください。1 つの状態は、状態の列の順に書きます"
+                "。"
+            )
+        elif kind == "model" or kind == "rewards" and not rated:
             sentences.append(
                 f"「{names}」の「目標」には、着いてほしい状態を、状態の列の順に"
-                "書いてください。"
+                "書いてください。" + (
+                    "目標は、全ての作業で同じです。作業ごとに違うなら、成功した"
+                    "行にだけ 1 が付く列のある記録を入れてください。"
+                ) * (kind == "rewards" and columns.task is not None)
             )
     elif kind == "plan":
         sentences = [
@@ -1790,6 +1800,8 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
 
     # 例に手を入れた後は, 例の話をしない
     sentences = placed_sentences(kind, columns) if drafted else []
+    if drafted and columns is not None and kind not in ("model", "world"):
+        sentences += task_sentences(problem, columns.task)
     if kind == "path":
         sentences.append(
             "ロボットの腕なら、関節の角度を求める値にして、そこから手先や肘の位"
@@ -1905,6 +1917,48 @@ def picture_guides(problem: dict, fitted: bool) -> list[str]:
         "差が小さくても、続けて動かしたときに成功するかは分かりません。実機かシミ"
         "ュレータで動かして確認してください。"
     ]
+
+    return sentences
+
+
+def task_sentences(problem: dict, task: Optional[str]) -> list[str]:
+    """
+    作業がいくつもある実演の記録で, 入れた例が作業を区別するかを伝える文を作る関
+    数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (実演の記録を入れたもの)
+    task: Optional[str]
+        例で使う, 作業の文の列の名前 (区別しなければ None)
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (作業が 1 種類なら空)
+    """
+    record = demonstrations_of(problem)
+    count = record.get("tasks", 0)
+
+    # 役割を後から選ぶと, データを読み直すまで, 作業に番号が付いていない
+    reading = get_value(problem, "data.reading") or {}
+    if task:
+        sentences = [
+            f"記録には {count:,} 種類の作業があるので、作業の文の列 {task} もモデ"
+            "ルに渡し、作業ごとに違う操作を学びます。学習した後に使うときも、同じ"
+            "文を渡してください。学習に無い文の作業はできません。"
+        ]
+    elif count > 1 and reading.get("kinds") is not False:
+        sentences = [
+            f"記録には {count:,} 種類の作業の文がありますが、この例は作業を区別し"
+            "ません。同じ場面で作業ごとに違う操作をした記録では、その平均の操作を"
+            f"学びます。種類が {MAX_NAMES:,} より多いか、同じ文の実演がほとんど無"
+            "い記録では、文から作業の違いを学べないためです。1 つの作業の実演だけ"
+            "を入れるか、同じ作業の文をそろえてから入れ直してください。"
+        ]
+    else:
+        sentences = []
 
     return sentences
 
