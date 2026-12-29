@@ -289,8 +289,12 @@ def numbered(tokenizer: Any, use: str, text: str, chat: bool) -> list:
     Returns
     ----------
     ids: list
-        番号の並び (答えと文の全体は, 終わりの印まで)
+        番号の並び (答えと文の全体は, 終わりの印まで). 対話の書き方で包むときは,
+        問いと答えの前後の空白を除く
     """
+    if chat and use != "whole":
+        # 見えない空白まで学ぶと, 空白を付けずに書いた問いへの返事が変わる
+        text = text.strip()
     if use == "prompt" and chat:
         # 始まりの印も, 対話の書き方が付ける
         text = tokenizer.apply_chat_template(
@@ -1041,11 +1045,11 @@ TALK_SETTINGS = Template('''\
     # その発言を先頭に付ける
     talks = [parts for parts in map(conversations.parts_of, given[column])
              if parts]
-    heads = {parts[0][1] if parts[0][0] == "system" else None
+    heads = {(parts[0][1] or "").strip() if parts[0][0] == "system" else None
              for parts in talks}
     settings = {
         "column": cfg.data.names[column], "chat": True,
-        "system": heads.pop() if len(heads) == 1 else None,
+        "system": (heads.pop() or None) if len(heads) == 1 else None,
         "ends": sorted({tokenizer.eos_token_id,
                         tensors["train"][item["answer"]][0][-1]})
     }
