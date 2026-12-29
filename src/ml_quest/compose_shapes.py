@@ -1876,7 +1876,9 @@ def read_data(reading: Reading, data: Iterable[str]) -> list[str]:
              for key in ("source", "like")}
     found |= {column for item in reading.sequences.values()
               for column in item.values()}
-    for text in [*formula_texts(reading), *use_texts(reading)]:
+    starts = [item["start"] for item in reading.unknowns.values()
+              if isinstance(item.get("start"), str)]
+    for text in [*formula_texts(reading), *use_texts(reading), *starts]:
         try:
             tree = parse_formula(text, reading.models, mixed=True)
         except FormulaError:
