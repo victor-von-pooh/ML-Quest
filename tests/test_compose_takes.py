@@ -285,3 +285,137 @@ def test_shared_draws_are_told() -> None:
     note, = [note for note in reading.notes if note.field == "uses"]
     assert "引き直すと、渡した値と合わなくなります" in note.sentence
     assert note.example == "結果 (隠した, 印 を渡す): G(隠した, 印)"
+
+
+# 左右に別の楽器を録った音を重ねて分ける課題, 写真を白黒にして色を戻す課題, 2 つの
+# 音を重ねて分ける課題の, 式で使うもの, 小さくするもの, データの形, データを入れた
+# ときの記録
+FILED = {
+    "sound": ("重ねた = sum(audio, dim=1, keepdim=True)\n"
+              "低い = audio[:, 0:1]\n短い = audio[:, 0:1, ::2]\n"
+              "G: モデル 波形 1 x 64 -> 波形 1 x 64", "差: mse(G(重ねた), 低い)",
+              {"audio": [2, 64]}, {"audio": {}}),
+    "photo": ("白黒 = mean(image, dim=1, keepdim=True)\n波 = fft2(image)\n"
+              "G: モデル 画像 1 x 8 x 8 -> 画像 3 x 8 x 8",
+              "差: mse(G(白黒), image)", {"image": [3, 8, 8]}, {"image": {}}),
+    "pair": ("重ねた = 声 + 曲\nG: モデル 波形 1 x 64 -> 波形 1 x 64",
+             "差: mse(G(重ねた), 声)", {"曲": [1, 64], "声": [1, 64]},
+             {"曲": {"kind": "audio"}, "声": {"kind": "audio"}})
+}
+
+
+def filed(name: str, uses: str) -> Reading:
+    """
+    写真か音を入れた課題を読む関数
+
+    Parameters
+    ----------
+    name: str
+        課題の名前 (FILED の鍵)
+    uses: str
+        学習の後に使う値の行
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    names, terms, data, traits = FILED[name]
+    reading = read_compose(names, terms, data=data, traits=traits, uses=uses)
+
+    return reading
+
+
+@pytest.mark.parametrize(("name", "title", "takes"), [
+    ("sound", "重ねた を音のファイルで渡す", {"重ねた": "audio"}),
+    ("sound", "重ねた を WAV で渡す、低い と並べる", {"重ねた": "audio"}),
+    ("sound", "低い と並べる、重ねた を音で渡す", {"重ねた": "audio"}),
+    ("sound", "重ねた を渡す", {"重ねた": None}),
+    ("photo", "白黒 を画像のファイルで渡す", {"白黒": "image"}),
+    ("photo", "白黒 を写真で渡す", {"白黒": "image"}),
+    # 2 つのデータのどちらでも読めるなら, 値を作るのに使った順の初めのもの
+    ("pair", "重ねた を音のファイルで渡す", {"重ねた": "曲"}),
+    ("pair", "重ねた を 声 と同じ読み方で渡す", {"重ねた": "声"})
+])
+def test_files_are_read_like_data(name: str, title: str, takes: dict) -> None:
+    """
+    写真か音のファイルで渡す値には, 読み方を借りるデータの名前が入る
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    title: str
+        使う値の名前の後の, 括弧の中
+    takes: dict
+        ML-Found に渡す名前の組
+    """
+    call = f"G({'白黒' if name == 'photo' else '重ねた'})"
+    reading = filed(name, f"結果 ({title}): {call}")
+    assert [fault.sentence for fault in reading.faults] == []
+    assert reading.notes == []
+    config = compose_config(reading)["uses"]["結果"]
+    assert config["takes"] == takes and "lent" not in config
+
+
+@pytest.mark.parametrize(("name", "use", "fixed"), [
+    ("sound", "結果: G(重ねた)", "結果 (重ねた を音のファイルで渡す): G(重ねた)"),
+    ("photo", "結果: G(白黒)", "結果 (白黒 を画像のファイルで渡す): G(白黒)")
+])
+def test_files_are_recommended(name: str, use: str, fixed: str) -> None:
+    """
+    写真か音のデータと同じ読み方で渡せる値は, 案内も候補もファイルで渡す行にする
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    use: str
+        渡す名前を書いていない行
+    fixed: str
+        案内する行
+    """
+    reading = filed(name, use)
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert note.example == fixed
+    assert "配列で渡すなら" in note.sentence
+    assert filed(name, fixed).notes == []
+    samples = use_samples(reading, *FILED[name][2:])
+    assert "のファイルで渡す" in samples[-1]["write"]
+    assert filed(name, samples[-1]["write"]).faults == []
+
+
+@pytest.mark.parametrize(("name", "line", "part", "fixed"), [
+    ("sound", "結果 (重ねた を画像で渡す): G(重ねた)", "画像のデータが無い",
+     "結果 (重ねた を渡す): G(重ねた)"),
+    ("sound", "結果 (重ねた を 低い と同じ読み方で渡す): G(重ねた)",
+     "「低い」は写真や音のデータの名前ではない",
+     "結果 (重ねた を渡す): G(重ねた)"),
+    ("sound", "結果 (短い を音で渡す): 2 * 短い", "短い は 1 x 32",
+     "結果 (短い を渡す): 2 * 短い"),
+    ("photo", "結果 (波 を画像で渡す): abs(波)", "波 は複素数なので",
+     "結果 (波 を渡す): abs(波)"),
+    ("pair", "結果 (重ねた, 声 を音で渡す): G(重ねた) - 声",
+     "ファイルで渡せる値は 1 つだけ",
+     "結果 (重ねた, 声 を渡す): G(重ねた) - 声")
+])
+def test_unreadable_files_are_told(
+    name: str, line: str, part: str, fixed: str
+) -> None:
+    """
+    ファイルでは渡せない値には, 理由と, 配列で渡す行を伝える
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    line: str
+        学習の後に使う値の行
+    part: str
+        伝える文の一部
+    fixed: str
+        配列か表で渡す行
+    """
+    fault, = filed(name, line).faults
+    assert fault.field == "uses" and part in fault.sentence
+    assert fault.example == fixed and filed(name, fixed).faults == []

@@ -7,7 +7,9 @@ import copy
 from typing import Iterable, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_check import called_names, used_names
-from ml_quest.compose_lines import Fault, Reading
+from ml_quest.compose_complex import complex_names, is_complex
+from ml_quest.compose_lines import AUDIO, IMAGE, Fault, Reading
+from ml_quest.compose_names import size_text
 from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
 from ml_quest.formula_book import Book
 from ml_quest.formula_syntax import DRAWS, formula_names, parse_formula
@@ -18,6 +20,10 @@ SHAPED = ("noise", "uniform_noise")
 # モデルの答えを近づける関数と, 値を並べるか形を変えるだけの関数
 NEARED = ("mse", "mae", "huber")
 PLAIN = ("cat", "stack", "reshape")
+
+# ファイルで渡せる値の種類の言い方と, 1 件の軸の数
+FILES = {IMAGE: "画像", AUDIO: "音"}
+AXES = {IMAGE: 3, AUDIO: 2}
 
 # 足す, 引く, 掛ける, 割る
 LINEAR = (ast.Add, ast.Sub, ast.Mult, ast.Div)
@@ -545,7 +551,7 @@ def left_names(
 
 def use_line(
     name: str, formula: str, names: Iterable[str], beside: Iterable[str],
-    rate: Optional[int] = None, path: bool = False
+    rate: Optional[int] = None, path: bool = False, lent: Optional[str] = None
 ) -> str:
     """
     学習の後に使う値の行を作る関数
@@ -564,14 +570,20 @@ def use_line(
         音として聞くときのサンプリング周波数
     path: bool = False
         道の形の図でも残すなら True
+    lent: Optional[str] = None
+        ファイルで渡すときの, 種類か, 読み方を借りるデータの名前
 
     Returns
     ----------
     line: str
         そのまま写せる行
     """
+    way = "を渡す" if lent is None else (
+        f"を{FILES[lent]}のファイルで渡す" if lent in FILES else
+        f"を {lent} と同じ読み方で渡す"
+    )
     notes = [f"{', '.join(items)} {word}" for items, word in (
-        (names, "を渡す"), (beside, "と並べる")
+        (names, way), (beside, "と並べる")
     ) if items] + ([f"音 {rate} Hz"] if rate else ["道"] if path else [])
     note = f" ({'、'.join(notes)})" if notes else ""
     line = f"{name}{note}: {formula}"
@@ -588,17 +600,19 @@ def taken_title(name: str, item: Mapping, names: Iterable[str]) -> str:
     name: str
         使う値の名前
     item: Mapping
-        使う値の式と, 並べて見せる値と, 音か道の決まり
+        使う値の式と, 並べて見せる値と, 音か道の決まりと, ファイルで渡すか
     names: Iterable[str]
-        渡す名前
+        渡す名前 (2 つ以上なら, 配列か表で渡す行にする)
 
     Returns
     ----------
     line: str
         そのまま写せる行
     """
+    names = [*names]
     line = use_line(name, item["formula"], names, item.get("beside", []),
-                    item.get("sound"), item.get("path", False))
+                    item.get("sound"), item.get("path", False),
+                    item.get("lent") if len(names) == 1 else None)
 
     return line
 
@@ -702,6 +716,196 @@ def taken_message(
     return "", ""
 
 
+def file_kinds(traits: Mapping[str, Mapping]) -> dict[str, str]:
+    """
+    写真か音のファイルから読んだデータの, 名前と種類を集める関数
+
+    Parameters
+    ----------
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+
+    Returns
+    ----------
+    kinds: dict[str, str]
+        式で使う名前から, IMAGE か AUDIO
+    """
+    kinds = {name: trait.get("kind") or name for name, trait in traits.items()}
+    kinds = {name: kind for name, kind in kinds.items() if kind in FILES}
+
+    return kinds
+
+
+def is_wave(
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping], key: str
+) -> bool:
+    """
+    途中の値が複素数かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録 (complex を読む)
+    key: str
+        途中の値の名前
+
+    Returns
+    ----------
+    found: bool
+        複素数なら True
+    """
+    waves = {name for name, trait in traits.items() if trait.get("complex")}
+    names = complex_names(Shapes(reading, data, OUTSIDE), waves)
+    found = is_complex(reading, ast.Name(id=key), names)
+
+    return found
+
+
+def lending(
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping], key: str
+) -> list[str]:
+    """
+    途中の値を, 同じ読み方のファイルで渡せるデータの名前を集める関数
+
+    チャンネルの数は, データと同じか 1 つなら合わせられ, 画像は縦と横も合わせられ
+    る. 長さの違う音は, 前だけを切ったのか間引いたのかが分からない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+    key: str
+        渡す名前
+
+    Returns
+    ----------
+    names: list[str]
+        データの名前 (値を作るのに使ったものが先. 大きさか種類が合わなければ空)
+    """
+    shapes = Shapes(reading, data, OUTSIDE)
+    size = (shapes.tree(ast.Name(id=key)) or [])[1:]
+    if None in size or is_wave(reading, data, traits, key):
+        return []
+    used = reached(key, shapes.book)
+    names = [name for name, kind in file_kinds(traits).items()
+             if (whole := data.get(name)) and len(whole) == len(size)
+             == AXES[kind] and size[0] in (1, whole[0])
+             and (kind == IMAGE or size[1] == whole[1])]
+    names.sort(key=lambda name: name not in used)
+
+    return names
+
+
+def lend_files(
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping], name: str, item: dict
+) -> tuple[str, str]:
+    """
+    ファイルで渡す値の, 読み方を借りるデータを決める関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所が無いもの)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+    name: str
+        使う値の名前
+    item: dict
+        使う値 (lent があれば取り出し, takes に読み方を借りるデータの名前を入れる)
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (ファイルで渡さないか, 決められれば空)
+    example: str
+        配列か表で渡す行
+    """
+    lent, names = item.pop("lent", None), [*item.get("takes", {})]
+    if lent is None:
+        return "", ""
+    example, kinds = taken_title(name, item, names), file_kinds(traits)
+    asked = [key for key, kind in kinds.items() if lent in (key, kind)]
+    if not asked:
+        usable = f"写真か音のデータの名前: {'、'.join(kinds)}。" if kinds else ""
+        what = f"{FILES[lent]}のデータが無い" if lent in FILES else (
+            f"「{lent}」は写真や音のデータの名前ではない"
+        )
+        return (
+            f"{what}ので、ファイルをどの大きさや周波数で読めばよいかを決められませ"
+            f"ん。{usable}配列か表で渡すなら、"
+        ), example
+    if len(names) > 1:
+        return (
+            f"ファイルで渡せる値は 1 つだけです。{'、'.join(names)} の全てを渡すな"
+            "ら、配列にして、"
+        ), example
+    key, = names
+    fits = [data_name for data_name in lending(reading, data, traits, key)
+            if data_name in asked]
+    if not fits and is_wave(reading, data, traits, key):
+        return (
+            f"{key} は複素数なので、{FILES[kinds[asked[0]]]}のファイルでは渡せませ"
+            "ん。配列で渡すなら、"
+        ), example
+    if not fits:
+        size = Shapes(reading, data, OUTSIDE).tree(ast.Name(id=key))
+        sizes = [f"{part} は {size_text(shape)}" for part, shape in (
+            (key, (size or [])[1:]), (asked[0], data.get(asked[0]))
+        ) if shape and None not in shape]
+        shown = f" (1 件の大きさは、{'、'.join(sizes)})" if sizes else ""
+        length = "と長さ" if kinds[asked[0]] == AUDIO else ""
+        return (
+            f"{key} は、{asked[0]} と同じ読み方のファイルでは渡せません{shown}。渡"
+            f"せるのは、チャンネルの数{length}が {asked[0]} と同じ値です (チャンネ"
+            "ルは 1 つでも構いません)。配列で渡すなら、"
+        ), example
+    item["takes"] = {key: fits[0]}
+
+    return "", ""
+
+
+def handed_file(
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping], names: list[str]
+) -> Optional[str]:
+    """
+    案内する行で, 測った値をファイルで渡すかを決める関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+    names: list[str]
+        渡す名前
+
+    Returns
+    ----------
+    kind: Optional[str]
+        IMAGE か AUDIO (配列か表で渡すなら None)
+    """
+    fits = lending(reading, data, traits, names[0]) if len(names) == 1 else []
+    kind = file_kinds(traits)[fits[0]] if fits else None
+
+    return kind
+
+
 def noise_message(
     reading: Reading, data: Mapping[str, Optional[list]], name: str,
     item: Mapping
@@ -755,8 +959,8 @@ def noise_message(
 
 
 def advice_message(
-    reading: Reading, data: Mapping[str, Optional[list]], name: str,
-    item: Mapping
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping], name: str, item: Mapping
 ) -> tuple[str, str]:
     """
     式で作った値から元の量を当てる課題で, 測った値を渡す書き方を伝える文を返す関
@@ -768,6 +972,8 @@ def advice_message(
         読んだ行 (直す所が無いもの)
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
     name: str
         使う値の名前
     item: Mapping
@@ -795,32 +1001,42 @@ def advice_message(
         "ら答えを知りたいなら、渡す名前を書いてください。測る値が違うなら、その名"
         "前に替えてください。"
     )
+    lent = handed_file(reading, data, traits, taken.names)
+    if lent:
+        message += f"配列で渡すなら「{names} を渡す」とだけ書きます。"
 
-    return message, taken_title(name, item, taken.names)
+    return message, taken_title(name, {**item, "lent": lent}, taken.names)
 
 
 def check_takes(
-    reading: Reading, data: Mapping[str, Optional[list]]
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping]
 ) -> None:
     """
-    学習の後に使う値の全ての行で, 測った値を渡す書き方の確認を求める所を足す関数
+    学習の後に使う値の全ての行で, 測った値を渡す書き方の確認を求める所を足し, フ
+    ァイルで渡す値の読み方を決める関数
 
     Parameters
     ----------
     reading: Reading
-        読んだ行 (直す所が無いもの. 確認を求める所を notes に足す)
+        読んだ行 (直す所が無いもの. 直す所を faults に, 確認を求める所を notes に
+        足す)
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
 
     Returns
     ----------
     None
     """
     for name, item in reading.uses.items():
-        tell = noise_message if item.get("takes") else advice_message
-        message, example = tell(reading, data, name, item)
-        if message:
-            number, shown = reading.lines[("uses", name)]
-            reading.notes.append(
-                Fault("uses", number, shown, message, example)
-            )
+        number, shown = reading.lines[("uses", name)]
+        for found, (message, example) in (
+            (reading.notes, noise_message(reading, data, name, item) if (
+                item.get("takes")
+            ) else advice_message(reading, data, traits, name, item)),
+            (reading.faults, lend_files(reading, data, traits, name, item))
+        ):
+            if message:
+                found.append(Fault("uses", number, shown, message, example))
