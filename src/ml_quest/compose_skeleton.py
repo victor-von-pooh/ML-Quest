@@ -1743,11 +1743,12 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
     if marked:
         parts.append(MARKS_PART)
-    roomy = amount_room(problem, reading) is not None
+    roomy = batch_room(problem, reading) is not None
     if roomy:
+        limit = limited_batch(problem, reading, True)
         parts.append(ROOM_PART.substitute(
-            most=most_batch(problem, reading), least=EPOCH_LIMITS[0],
-            longest=EPOCH_LIMITS[1]
+            most=limit.count if limit else usual_batch(problem, reading),
+            least=EPOCH_LIMITS[0], longest=EPOCH_LIMITS[1]
         ))
     parts.append(names_part(reading))
     # 学習の後に使う音を聞けるように, 音のデータの周波数を渡す
@@ -2298,38 +2299,9 @@ def is_long(reading: Reading) -> bool:
     return long
 
 
-def limited_batch(problem: dict, reading: Reading) -> Optional[Limit]:
+def usual_batch(problem: dict, reading: Reading) -> int:
     """
-    モデルの計算がメモリを多く使うので, 少なくした 1 回の件数を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-    reading: Reading
-        読んだ行
-
-    Returns
-    ----------
-    limit: Optional[Limit]
-        件数と, そう決めたモデル. ほかの課題と同じでよいか, 1 件ずつ渡さない課題
-        なら None
-    """
-    if not data_traits(problem) or takes_all_rows(problem, reading) or (
-        ready_names(reading)
-    ):
-        return None
-    usual = TUNED_BATCH if tunes_public(reading) else BATCH_SIZE
-    limits = [batch_limit(reading, data_traits(problem), usual),
-              amount_limit(problem, reading, usual)]
-    limit = min((item for item in limits if item is not None), default=None)
-
-    return limit
-
-
-def most_batch(problem: dict, reading: Reading) -> int:
-    """
-    1 件がどんなに小さくても超えない, 1 回に渡す件数を返す関数
+    モデルの計算が軽いときの, 1 回に渡す件数を返す関数
 
     Parameters
     ----------
@@ -2341,13 +2313,69 @@ def most_batch(problem: dict, reading: Reading) -> int:
     Returns
     ----------
     count: int
-        ほかの課題の件数か, 公開のモデルの計算に合わせて減らした件数
+        件数
     """
-    usual = TUNED_BATCH if tunes_public(reading) else BATCH_SIZE
-    limit = batch_limit(reading, data_traits(problem), usual)
-    count = usual if limit is None else limit.count
+    count = TUNED_BATCH if tunes_public(reading) else (
+        GRAPH_BATCH_SIZE if content_kind_of(problem) == "graph"
+        else BATCH_SIZE
+    )
 
     return count
+
+
+def limited_batch(
+    problem: dict, reading: Reading, fixed: bool = False
+) -> Optional[Limit]:
+    """
+    モデルの計算がメモリを多く使うので, 少なくした 1 回の件数を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+    fixed: bool = False
+        公開のモデルの計算と, 大きさを数で書いたモデルの計算だけを見るか (1 件のデー
+        タがどんなに小さくても超えない件数になる)
+
+    Returns
+    ----------
+    limit: Optional[Limit]
+        件数と, そう決めたモデル. ほかの課題と同じでよいか, 1 件ずつ渡さない課題
+        なら None
+    """
+    if not data_traits(problem) or takes_all_rows(problem, reading) or (
+        ready_names(reading)
+    ):
+        return None
+    usual = usual_batch(problem, reading)
+    limits = [batch_limit(reading, data_traits(problem), usual),
+              amount_limit(problem, reading, usual, fixed)]
+    limit = min((item for item in limits if item is not None), default=None)
+
+    return limit
+
+
+def batch_room(problem: dict, reading: Reading) -> Optional[dict[str, int]]:
+    """
+    学習の始めに, データの大きさから件数を決め直すときの, 量の上限を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    rooms: Optional[dict[str, int]]
+        amount_room の結果 (件数を決めて変えない, 言語モデルの課題では None)
+    """
+    rooms = None if ready_names(reading) else amount_room(problem, reading)
+
+    return rooms
 
 
 def compose_text(
@@ -2376,7 +2404,6 @@ def compose_text(
     rows, names = network_rows(problem, reading), used_data(problem, reading)
     batched = bool(names) and not takes_all_rows(problem, reading)
     kind = content_kind_of(problem)
-    size = GRAPH_BATCH_SIZE if kind == "graph" else BATCH_SIZE
 
     # 点と更新の回数は, 使うものだけ
     law = reading.law is not None
@@ -2400,7 +2427,7 @@ def compose_text(
     ready, public = bool(ready_names(reading)), bool(public_names(reading))
     tuned = tunes_public(reading)
     limit = limited_batch(problem, reading)
-    size = limit.count if limit else TUNED_BATCH if tuned else size
+    size = limit.count if limit else usual_batch(problem, reading)
     networks = "" if not rows else (
         "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
         "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
@@ -2464,11 +2491,13 @@ def compose_text(
             if limit.count <= FEW else ""
         )
         data = data.replace("  batch_size:", told + "  batch_size:")
-    room = amount_room(problem, reading)
-    if room is not None:
-        data = data.replace(
-            "  names:", ROOM_LINE.substitute(room=room) + "  names:", 1
-        )
+    rooms = batch_room(problem, reading)
+    if rooms is not None:
+        data = data.replace("  names:", ROOM_LINE.substitute(
+            room=textwrap.indent(
+                compose_yaml("batch_room", rooms), "  "
+            ).rstrip("\n")
+        ) + "  names:", 1)
     updates = MAKING_UPDATES if making else (
         UPDATES if rows else SEARCH_UPDATES
     )
