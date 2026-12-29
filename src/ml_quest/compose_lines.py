@@ -245,6 +245,11 @@ NEAR = re.compile(
 NOTED = re.compile(r"\d|最|既知|厳密|正しい|正解|理論|学習|選|良|いい|best",
                    re.IGNORECASE)
 
+# 確認に使う値の名前の括弧に書く, 学習の決まりの 2 つの項目. 学習の後だけに測るか
+# と, 最良の時点を選ぶか
+FINAL_MARK = re.compile(r"^学習の後")
+BEST_MARK = re.compile(r"選ぶ$")
+
 # 単位の「/」の代わりに, 名前に残す記号 (U+2215)
 UNIT_SLASH = "\N{DIVISION SLASH}"
 
@@ -537,8 +542,10 @@ class Reading:
     # モデルの大きさを決めるのに使ったデータの名前から, 1 件の形
     measured: dict[str, list] = field(default_factory=dict)
 
-    # 最良の時点を選ぶ値として書いた, 確認に使う値の名前
+    # 最良の時点を選ぶ値の名前 (書いていなければ, グラフの答えから決めることが
+    # ある) と, 「最良の時点を選ぶ」と書いた全ての値の名前
     best: Optional[str] = None
+    marked: list[str] = field(default_factory=list)
 
     # 個数や順位のように, 値がとびとびにしか変わらない式の名前から, 学ぶものの名前
     # (あれば, 連続の値も, 勾配を使わずに試しながら探す)
@@ -3078,6 +3085,7 @@ def read_formulas(
         # 前は入れない)
         if item.pop("best", False):
             reading.best = name
+            reading.marked.append(name)
         found[name] = item
         reading.lines[(place, name)] = (number, shown)
         first = name.removesuffix(f" ({CHECKED})")
@@ -3586,9 +3594,9 @@ def measure_of(title: str, formula: str) -> tuple[str, dict]:
         )
         if piece in ways:
             continue
-        if piece.endswith("選ぶ"):
+        if BEST_MARK.search(piece):
             chosen = True
-        elif piece.startswith("学習の後"):
+        elif FINAL_MARK.search(piece):
             item["final"] = True
         elif value and is_formula(value.group(1)):
             item["known"] = number_or_formula(value.group(1))
@@ -3610,10 +3618,43 @@ def measure_of(title: str, formula: str) -> tuple[str, dict]:
             "ど良いかも書いてください。例: 「半径 (大きいほど良い、最良の時点を"
             "選ぶ): min(r)」。"
         )
+    if chosen and item.get("final"):
+        raise LineError(
+            f"「{name}」に「学習の後だけ」と「最良の時点を選ぶ」を一緒には書け"
+            "ません。最良の時点は、学習の途中で何度も測った値を比べて選ぶためで"
+            "す。この値で選ぶなら「学習の後だけ」を、学習の後に 1 回だけ測るなら"
+            "「最良の時点を選ぶ」を消してください。",
+            f"{without_note(title, FINAL_MARK)}: {formula}", ("学習の後だけ",)
+        )
     if chosen:
         item["best"] = True
 
     return name, item
+
+
+def without_note(title: str, words: re.Pattern) -> str:
+    """
+    名前の最後の括弧から, 消す項目だけを除く関数
+
+    Parameters
+    ----------
+    title: str
+        名前. 例: 半径 (大きいほど良い, 最良の時点を選ぶ)
+    words: re.Pattern
+        消す項目に合う形
+
+    Returns
+    ----------
+    shorter: str
+        残りの項目を付けた名前 (項目が残らなければ, 括弧も除く). 例: 半径 (大
+        きいほど良い)
+    """
+    name, note = split_note(title)
+    kept = [piece for piece in split_outside(note, ",")
+            if not words.search(piece)]
+    shorter = f"{name} ({'、'.join(kept)})" if kept else name
+
+    return shorter
 
 
 def form_of(item: dict) -> Optional[Form]:

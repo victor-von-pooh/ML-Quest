@@ -23,6 +23,9 @@ from ml_quest.compose_laws import check_given, check_law, law_message
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row, split_outside, way_word
 )
+from ml_quest.compose_moments import (
+    growing_limits, moment_faults, moment_note, steady_limits
+)
 from ml_quest.compose_names import (
     CONTENT_NAMES, LINK_NAMES, NODE_COUNT, is_one_network, plain_name,
     renamed_data, size_text
@@ -454,14 +457,8 @@ def check_reading(
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)
         reading.unfit += follow_misfits(today) or misfits(today)
-    if reading.graph and not reading.faults:
-        book = Shapes(reading, data).book
-        check_answers(reading, {
-            (part, name): used_names(parse_formula(
-                item["formula"], reading.models, True
-            ), book) for part in ("terms", "measures")
-            for name, item in getattr(reading, part).items()
-        })
+    if (reading.graph or reading.marked) and not reading.faults:
+        check_moments(Shapes(reading, data))
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
     # で, そのとおりに書くと別の間違いになることがある
@@ -473,6 +470,39 @@ def check_reading(
         note_moving(reading)
     name_kinds(checker)
     reading.faults.sort(key=fault_place)
+
+
+def check_moments(shapes: Shapes) -> None:
+    """
+    学習の途中のどの時点の結果を残すかについて, 直す所と確認を求める所を足す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ (直す所の無い行のもの)
+
+    Returns
+    ----------
+    None
+    """
+    reading = shapes.reading
+    used = {
+        (part, name): used_names(parse_formula(
+            item["formula"], reading.models, True
+        ), shapes.book) for part in ("terms", "measures")
+        for name, item in getattr(reading, part).items()
+    }
+    steady = steady_limits(reading, used, shapes.data)
+    for fault in moment_faults(reading, steady):
+        add_fault(reading, "measures", *fault)
+    if reading.faults:
+        return
+    message = moment_note(growing_limits(shapes, used))
+    if reading.marked and message:
+        number, shown = reading.lines["measures", reading.best]
+        reading.notes.append(Fault("measures", number, shown, message))
+    if reading.graph:
+        check_answers(reading, used, steady)
 
 
 def check_periodic(shapes: Shapes) -> None:

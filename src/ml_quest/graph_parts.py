@@ -32,7 +32,8 @@ def known_mark(traits: Mapping[str, Mapping], name: str) -> Optional[str]:
 
 
 def check_answers(
-    reading: Reading, used: Mapping[tuple[str, str], set[str]]
+    reading: Reading, used: Mapping[tuple[str, str], set[str]],
+    steady: list[str]
 ) -> None:
     """
     答えの使い方が, 書いた人のつもりと違うかもしれない所を, 確認を求める所に
@@ -44,6 +45,8 @@ def check_answers(
         読んだ行 (直す所の無いもの)
     used: Mapping[tuple[str, str], set[str]]
         欄 (terms か measures) と式の名前から, 式の計算に要る全ての名前
+    steady: list[str]
+        学習の間いつも同じ条件になる, 守る条件の名前
 
     Returns
     ----------
@@ -61,13 +64,14 @@ def check_answers(
             reading.notes.append(Fault(field, number, shown, message))
 
     # 検証用の答えで測る値が 1 つだけなら, 最良の時点はそれで選ぶ. 選ばなけれ
-    # ば, 学習用の答えだけに合い過ぎた最後の方の時点が残る
+    # ば, 学習用の答えだけに合い過ぎた最後の方の時点が残る. いつも同じ条件があ
+    # る課題では, 条件を破った時点を残さないように, 最後の時点を使う
     checked = {marks["valid"] for marks in groups.values() if "valid" in marks}
     chosen = [name for (field, name), names in used.items()
               if field == "measures" and names & checked
               and "better" in reading.measures[name]
               and not reading.measures[name].get("final")]
-    if reading.best is None and len(chosen) == 1:
+    if reading.best is None and len(chosen) == 1 and not steady:
         reading.best = chosen[0]
 
 

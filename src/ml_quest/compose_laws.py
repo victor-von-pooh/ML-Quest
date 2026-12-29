@@ -211,11 +211,10 @@ def beside_faults(
         f"求める式 {law} が受け取るのは数だけなので、文と会話は一緒に使えませ"
         "ん。この行を消してください。"
     ), "") for name in reading.sequences]
-    if reading.best is not None:
-        faults.append(("measures", reading.best, (
-            "試した中で最も良い式をいつも残すので、「最良の時点を選ぶ」は使いま"
-            "せん。消してください。"
-        ), ""))
+    faults += [("measures", name, (
+        "試した中で最も良い式をいつも残すので、「最良の時点を選ぶ」は使いませ"
+        "ん。消してください。"
+    ), "") for name in reading.marked]
 
     return faults
 
