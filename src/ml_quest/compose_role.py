@@ -16,12 +16,13 @@ from ml_quest.compose_fit import (
 from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_language import talk_columns, talk_fronts, text_uses
 from ml_quest.compose_laws import splits_rows
+from ml_quest.compose_letters import letter_shapes, token_step
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row
 )
 from ml_quest.compose_names import (
-    BESIDE_NAME, CONTENT_NAMES, TARGET_NAME, column_names, content_names,
-    is_one_network, kind_columns
+    BESIDE_NAME, CONTENT_NAMES, TARGET_NAME, TEXT_NAME, column_names,
+    content_names, is_one_network, kind_columns
 )
 from ml_quest.compose_rows import next_hint, row_shapes
 from ml_quest.compose_search import is_searched, skipped_message
@@ -187,7 +188,7 @@ def data_traits(problem: dict) -> dict[str, dict]:
     ----------
     traits: dict[str, dict]
         式で使う名前から, content_shapes の記録 (文か, 記録の無い前の問題の設定で
-        は空. 表では, 種類ごとの番号を付ける文字の列だけ)
+        は空. 表では文字の列だけ)
     """
     traits, kind = get_value(problem, "data.shapes"), content_kind_of(problem)
     if not isinstance(traits, dict) or kind == "text":
@@ -264,10 +265,12 @@ def read_shapes(problem: dict, reading: Reading) -> dict:
     Returns
     ----------
     shapes: dict
-        data_shapes の結果に, 前後の行の値を足したもの
+        data_shapes の結果に, 前後の行の値と, 文のモデルに渡す所の名前を足したも
+        の
     """
     given = data_shapes(problem)
-    shapes = {**given, **row_shapes(reading.rows, given)}
+    shapes = {**given, **row_shapes(reading.rows, given),
+              **letter_shapes(reading)}
 
     return shapes
 
@@ -932,6 +935,53 @@ def is_target_array(problem: dict, name: str) -> bool:
     )
 
     return found
+
+
+def letter_materials(
+    problem: dict, reading: Reading, names: list[str]
+) -> dict[str, dict]:
+    """
+    文のモデルに渡す文字の列を, データセットに足す材料として返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    materials: dict[str, dict]
+        渡す所に付けた名前から, ML-EDA のレシピの materials の 1 つ (無ければ空.
+        1 件が 1 つの文のデータでは, 文が先頭の材料になるので空)
+    """
+    traits = data_traits(problem)
+    if content_kind_of(problem) == "text":
+        return {}
+
+    # 材料の名前は, ほかの材料とも表の列とも重ねない (表のデータの学習のコードは,
+    # 列と材料を同じ名前の表から引く)
+    taken = {name.lower() for name in (
+        *paired_names(problem, list(traits)).values(), beside_name(problem),
+        *data_columns(problem).values()
+    )}
+    materials = {}
+    for mark in names:
+        if mark not in reading.encoded:
+            continue
+        name, number = TEXT_NAME, 1
+        while name in taken:
+            number += 1
+            name = f"{TEXT_NAME}{number}"
+        taken.add(name)
+        column = traits[reading.encoded[mark]["column"]]["column"]
+        materials[mark] = {"name": name, "kind": "text", "column": column,
+                           "item_steps": [token_step(reading, mark)]}
+
+    return materials
 
 
 def beside_name(problem: dict) -> str:

@@ -32,6 +32,7 @@ from ml_quest.compose_language_skeleton import (
     rename_ready, text_values, writer_line, writer_part
 )
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
+from ml_quest.compose_letters import tokens_text
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_making import makes_new
 from ml_quest.compose_names import (
@@ -39,7 +40,7 @@ from ml_quest.compose_names import (
     size_text
 )
 from ml_quest.compose_public import (
-    IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, own_sides,
+    IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text, own_sides,
     public_names
 )
 from ml_quest.compose_public_skeleton import (
@@ -49,9 +50,10 @@ from ml_quest.compose_public_skeleton import (
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
-    data_columns, data_traits, file_columns, is_single_graph, movable_shapes,
-    paired_names, place_column, read_composed, read_shapes, takes_all_rows,
-    used_data, used_rows, written_split
+    data_columns, data_traits, file_columns, is_single_graph,
+    letter_materials, movable_shapes, paired_names, place_column,
+    read_composed, read_shapes, takes_all_rows, used_data, used_rows,
+    written_split
 )
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part
@@ -650,6 +652,21 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
 
     return values
 '''
+
+# 番号の並びにして書き出した文の列も, 一緒に取り出すように替える所
+LETTER_LINES = (
+    ('        式の名前から, 列の名前\n',
+     '        式の名前から, 列の名前 (文の列は, 番号の並びにした材料の名前)\n'),
+    ('        式の名前から, (件数, 列の数) の値\n',
+     '        式の名前から, (件数, 列の数) の値 (文の列は, 件ごとに番号とマスク)\n'),
+    ('    for name, written in names.items():\n',
+     '    parts = dataset.materials(split)\n'
+     '    parts.pop("x")\n'
+     '    for name, written in names.items():\n'
+     '        if str(written) in parts:\n'
+     '            values[name] = open_values(parts[str(written)])\n'
+     '            continue\n')
+)
 
 # 配列をファイルに置いたまま開く関数
 OPEN_VALUES = '''\
@@ -1402,7 +1419,9 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
                        if network["reads"] == IMAGE and "part" not in network
                        else {}),
                     "gives": PARTS[network["part"]][1] if "part" in network
-                    else "summary" if network.get("whole") else "features"
+                    else "summary" if network.get("whole") or (
+                        network["reads"] == TEXT
+                    ) else "features"
                 })
             continue
         for part in ("inputs", "outputs"):
@@ -1564,11 +1583,12 @@ def compose_script(problem: dict, literal: Callable) -> str:
     table, graph = kind not in CONTENT_NAMES, kind == "graph"
     single = is_single_graph(problem)
     marked = single and bool(part_settings(data_traits(problem), names))
+    lettered = bool(letter_materials(problem, reading, names))
 
     # 写真などの前後の行の値は, 元の値を読んでから学習のコードが引く
     near = {} if table else used_rows(reading, names)
     read = source_names(near, names)
-    paired = bool(paired_names(problem, read))
+    paired = bool(paired_names(problem, read)) or lettered
     split = bool(names) and not takes_all_rows(problem, reading)
     own = [row for row in rows.values() if "inputs" in row]
     public, texts = public_names(reading), bool(reading.sequences)
@@ -1607,7 +1627,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
           if rows else [])
     ]
     # 1 件の中身を, ファイルに置いた配列で書き出すデータ
-    stored = bool(names) and not (texts or table or graph)
+    stored = bool(names) and not (texts or table or graph) or (
+        table and lettered
+    )
     found = [
         *(["Experiment"] if shown or bundled or writers else []),
         *(["load_evaluations"] if shown else []),
@@ -1646,7 +1668,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
                 else ALL_GRAPHS if graph else NEAR_ALL if near else ALL_ROWS
             ),
             values=text_values(reading) if texts
-            else column_values(reading) if table
+            else column_values(reading, lettered) if table
             else ONE_VALUES if single else GRAPH_VALUES if graph
             else (BESIDE_VALUES.substitute(place=beside_name(problem))
                   if beside_columns(problem, read)
@@ -1774,7 +1796,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     return script
 
 
-def column_values(reading: Reading) -> str:
+def column_values(reading: Reading, lettered: bool = False) -> str:
     """
     表の列を取り出す関数を作る関数
 
@@ -1785,6 +1807,8 @@ def column_values(reading: Reading) -> str:
     ----------
     reading: Reading
         読んだ行
+    lettered: bool = False
+        文のモデルに渡す列も取り出すか
 
     Returns
     ----------
@@ -1794,6 +1818,10 @@ def column_values(reading: Reading) -> str:
     text = COLUMN_VALUES if reading.law is None else COLUMN_VALUES.replace(
         '"float32"', '"float64"'
     )
+    if lettered:
+        for old, new in LETTER_LINES:
+            text = text.replace(old, new)
+        text += OPEN_VALUES
 
     return text
 
@@ -2219,8 +2247,8 @@ def compose_text(
             else " (頂点と辺とグラフの値)" if kind == "graph"
             else f" (x は 1 件の中身, {beside_name(problem)}. の後ろは表の列)"
             if beside_columns(problem, read)
-            else " (x は 1 件の中身, ほかは組にした配列)"
-            if paired_names(problem, read)
+            else " (x は 1 件の中身, ほかは組にした配列か文の列)"
+            if paired_names(problem, read) or reading.encoded
             else " (x は 1 件の中身, y は正解)"
         ) + ("" if not near else (
             ".\n# of と rows のある名前は, 同じ回の前後の行の値 (of は元の値, "
@@ -2318,12 +2346,13 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     ----------
     places: dict[str, Any]
         表なら列の名前 (何行かの値を並べた名前では, 列の並び), 1 件の中身で学ぶデ
-        ータなら x (中身) か y (正解) か, 組にした配列の材料の名前か,
+        ータなら x (中身) か y (正解) か, 組にした配列と文の列の材料の名前か,
         beside_name と「.」の後ろに付けた, 一緒に置いた表の列の名前 (何列かを
         まとめた名前では, その並び). 1 件の中身で学ぶデータの, 前後の行の値に付
         けた名前では, of (元の値の, データの中の名前) と rows (並べる行がどの件
         かの列の並び). グラフなら, 書き出した値の名前
     """
+    letters = letter_materials(problem, read_composed(problem), names)
     if content_kind_of(problem) == "graph":
         # 学習用などの印は, 学習のコードが data.parts から作る
         traits = data_traits(problem)
@@ -2337,7 +2366,7 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
             for name, columns in beside_columns(problem, read).items()
             for placed in [[f"{beside_name(problem)}.{column}"
                             for column in columns]]
-        }
+        } | {name: item["name"] for name, item in letters.items()}
         places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
                   for name in read}
         place = place_column(problem)
@@ -2348,7 +2377,10 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     else:
         columns, reading = data_columns(problem), read_composed(problem)
         made = row_places(used_rows(reading, names), columns)
-        places = {name: made.get(name, columns.get(name)) for name in names}
+        places = {
+            name: letters[name]["name"] if name in letters
+            else made.get(name, columns.get(name)) for name in names
+        }
 
     return places
 
@@ -2432,6 +2464,7 @@ def compose_steps(problem: dict) -> list[dict]:
         added = materials_text(problem, read)
         numbered = numbers_text(problem, reading, names)
         fitting = fitting_text(reading, read, paired_files(problem, read))
+        tokens = tokens_text(reading, names)
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in movable_shapes(reading).items())
         sized = (
@@ -2464,7 +2497,7 @@ def compose_steps(problem: dict) -> list[dict]:
             "text": "入れたデータを、書き出したプロジェクトの "
                     f"`{COMPOSE_DATASET}` に書き出してください。タスクは"
                     f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
-                    f"せん。{added}{numbered}{fitting}{split}{sized}"
+                    f"せん。{added}{numbered}{fitting}{tokens}{split}{sized}"
         })
     # 既製のモデルだけなら, モデルの段階ですることは無い
     kept = kept_text(reading)

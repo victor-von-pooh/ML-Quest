@@ -53,7 +53,7 @@ def test_values_in_a_file_are_names(tmp_path: Path) -> None:
     """
     件ごとの値は, (件,) でも (件, 1) でも, 真偽でも名前になる. 値の無い件のある
     配列には印が, 文字の配列には種類ごとの番号が付く. 種類とみなせない文字の配列
-    は使えないと伝え, 1 件に 1 つでない値は名前にならない
+    は, 公開の文のモデルに渡せると伝える. 1 件に 1 つでない値は名前にならない
     """
     gaps = np.where(np.arange(ITEMS) < 3, np.nan, 1.5)
     source = write_flows(
@@ -71,8 +71,10 @@ def test_values_in_a_file_are_names(tmp_path: Path) -> None:
         "滑る": {"shape": [1], "column": "滑る", **same},
         "角度": {"shape": [1], "column": "角度", "lacking": True, **same},
         "材質": {"shape": [1], "column": "材質", "kinds": 2,
-                 "names": ["鉄", "銅"], **same},
-        "番号": {"text": True, "column": "番号", **same},
+                 "names": ["鉄", "銅"], "longest": 1, "different": 2,
+                 "alike": 0.487179, **same},
+        "番号": {"text": True, "column": "番号", "longest": 4,
+                 "different": ITEMS, "alike": 0.0, **same},
         "粘り気_Pa_s": {"shape": [1], "column": "粘り気 (Pa s)", **same}
     }
     texts = {item["name"]: item["text"] for item in known_names(problem)}
@@ -85,6 +87,7 @@ def test_values_in_a_file_are_names(tmp_path: Path) -> None:
         "データの配列と同じファイルに入れた、1 件に 1 つの値。種類ごとの番号で、"
         "0: 鉄、1: 銅"
     )
+    assert texts["番号"].endswith("公開の文のモデルに渡す (例: T(番号))")
     listed = names_text("array", [], shapes)
     assert "速さ (1 件に 1 つの値)、滑る" in listed
     assert "材質 (1 件に 1 つの値、種類ごとの番号。0: 鉄、1: 銅)" in listed

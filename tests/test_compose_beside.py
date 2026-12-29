@@ -74,14 +74,15 @@ def pictures(tmp_path: Path) -> Path:
 
 def test_number_columns_are_names(pictures: Path) -> None:
     """
-    数の列と, 種類ごとの番号を付けた文字の列が, 式で使える名前になる. 値の無い
-    件のある列には印が付き, どの件も違う文字の列は使えない列として残り, 値の無い
-    列は残らない
+    数の列と, 種類ごとの番号を付けた文字の列と, 公開のモデルに渡す文の列が, 式で使
+    える名前になる. 値の無い件のある列には印が付き, 値の無い列は残らない
     """
     problem = attach_data(started(), str(pictures))
     shapes = problem["data"]["shapes"]
-    assert {name: trait for name, trait in shapes.items()
-            if name != "image"} == {
+    facts = ("longest", "different", "alike")
+    assert {name: {key: value for key, value in trait.items()
+                   if key not in facts}
+            for name, trait in shapes.items() if name != "image"} == {
         "角度": {"shape": [1], "column": "角度", "beside": True,
                "cast": "float"},
         "明るさ": {"shape": [1], "column": "明るさ", "beside": True,
@@ -93,12 +94,14 @@ def test_number_columns_are_names(pictures: Path) -> None:
     assert {item["name"]: item["text"] for item in known_names(problem)} == {
         "image": "データの画像", "角度": "データの画像と一緒に置いた表の列",
         "明るさ": "データの画像と一緒に置いた表の列",
-        "天気": "データの画像と一緒に置いた表の列。種類ごとの番号で、0: 晴れ、1: 雨"
+        "天気": "データの画像と一緒に置いた表の列。種類ごとの番号で、0: 晴れ、1: 雨",
+        "メモ": "データの画像と一緒に置いた表の列。文なので、公開の文のモデルに渡"
+              "す (例: T(メモ))"
     }
     assert names_text("image", [], shapes) == (
         "入れたデータで使える名前 (括弧の中は 1 件の形): image (3 x 12 x 16)、"
         "角度 (表の列)、明るさ (表の列)、天気 (表の列、種類ごとの番号。0: 晴れ、"
-        "1: 雨)。"
+        "1: 雨)、メモ (表の列、文。公開の文のモデルに渡して使う)。"
     )
 
 

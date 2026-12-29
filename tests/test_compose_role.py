@@ -479,7 +479,7 @@ def test_rewritten_formulas_keep_the_reading(tmp_path: Path) -> None:
 def test_letter_columns_are_told(tmp_path: Path) -> None:
     """
     式で使う列が, どの行も違う文字の列なら, 学習を始める前に, そのままでは使えな
-    いことを伝える
+    いことと, 公開の文のモデルに渡す書き方を伝える
     """
     pytest.importorskip("ml_eda")
     source = table(tmp_path)
@@ -495,7 +495,8 @@ def test_letter_columns_are_told(tmp_path: Path) -> None:
         found = [item["message"] for item in inspect_data(chosen)["findings"]
                  if item["id"] == KEYS[0]]
         assert len(found) == len(words)
-        assert all(word in message for word, message in zip(words, found))
+        assert all(f"式では T({word}) と書きます" in message
+                   for word, message in zip(words, found))
 
 
 def test_rival_matches_ml_found() -> None:

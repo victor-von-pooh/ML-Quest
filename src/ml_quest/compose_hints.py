@@ -5,6 +5,7 @@ from collections import Counter
 import re
 from typing import Iterable, Optional
 
+from ml_quest.compose_names import MAX_NAMES
 from ml_quest.formula_book import PROGRESS
 from ml_quest.formula_syntax import OTHER_NAMES
 
@@ -30,16 +31,21 @@ IMAGE_EXAMPLE = "E: 既製のモデル facebook/dinov2-small"
 # 公開されている音のモデルの特徴を使う行の書き方の例
 SOUND_EXAMPLE = "E: 既製のモデル ntu-spml/distilhubert"
 
+# 公開されている文のモデルの特徴を使う行の書き方の例
+TEXT_EXAMPLE = (
+    "T: 既製のモデル sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+)
+
 # 画像を潜在表現に移す公開の VAE を使う行の書き方の例
 LATENT_EXAMPLE = "Enc: 既製のモデル madebyollin/taesd, encoder"
 
-# 続きを書く言語モデル, 画像のモデル, 音のモデル, VAE のほかの, 式で使えない公開
-# のモデルの案内
+# 続きを書く言語モデル, 画像, 音, 文のモデル, VAE のほかの, 式で使えない公開のモ
+# デルの案内
 OTHER_MODELS = (
     "この種類の公開のモデルは、式ではまだ使えません。使えるのは、続きを書く形の"
-    "言語モデル、画像か音の特徴を取り出すモデル、画像と潜在表現の間を行き来する"
-    "モデル (VAE) です。使える雛形があるかを、「学習のコードは、どの雛形から始"
-    "めますか」の選択肢で確かめてください。"
+    "言語モデル、画像、音、文の特徴を取り出すモデル、画像と潜在表現の間を行き来"
+    "するモデル (VAE) です。使える雛形があるかを、「学習のコードは、どの雛形から"
+    "始めますか」の選択肢で確かめてください。"
 )
 
 # 並びを作る NumPy と PyTorch の関数
@@ -57,6 +63,7 @@ KINDS: tuple[tuple[str, str], ...] = (
      "公開されている学習済みのモデルは、Hugging Face の名前で書きます。言語モ"
      f"デルなら「{READY_EXAMPLE}」、画像の特徴を取り出すモデルなら「"
      f"{IMAGE_EXAMPLE}」、音の特徴を取り出すモデルなら「{SOUND_EXAMPLE}」、"
+     f"文の特徴を取り出すモデルなら「{TEXT_EXAMPLE}」、"
      f"画像を潜在表現に移す VAE なら「{LATENT_EXAMPLE}」のように書いてくださ"
      "い。ほかのモデルは、使える雛形があるかを、「学習のコードは、どの雛形から"
      "始めますか」の選択肢で確かめてください。自分で学習したモデルなら、"
@@ -374,3 +381,27 @@ def function_hint(message: str) -> Optional[str]:
     )
 
     return hint
+
+
+def misused_text(name: str) -> str:
+    """
+    文字の列を, 数の列のように式で使っていることを伝える文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        列の名前
+
+    Returns
+    ----------
+    text: str
+        直す所の文
+    """
+    text = (
+        f"{name} は、入れたデータの表の、文字の列です。式でそのまま使えるのは、数"
+        "の列と、同じ値が何度も出てきて、種類が 2 から "
+        f"{MAX_NAMES:,} までの文字の列です。文の中身を使うなら、「{TEXT_EXAMPLE}"
+        f"」の行を足して、式では T({name}) と書いてください。"
+    )
+
+    return text

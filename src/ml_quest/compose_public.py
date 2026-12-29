@@ -1,6 +1,6 @@
-# 役割「式で組み立てる」の, 公開のモデル (画像と音の特徴を取り出すモデルと, 画像
-# と潜在表現の間を行き来する VAE) の突き合わせ. 既製のモデルの行が, 言語モデルを
-# 含むどれかを決め, 渡している値がそのモデルに合うかを確かめる. 画面が書いた行を
+# 役割「式で組み立てる」の, 公開のモデル (画像と音と文の特徴を取り出すモデルと, 画
+# 像と潜在表現の間を行き来する VAE) の突き合わせ. 既製のモデルの行が, 言語モデル
+# を含むどれかを決め, 渡している値がそのモデルに合うかを確かめる. 画面が書いた行を
 # その場で確かめるので, PyTorch を読まない
 import ast
 import math
@@ -9,14 +9,14 @@ from typing import Container, Mapping, Optional, Sequence
 
 from ml_quest.compose_hints import LATENT_EXAMPLE, OTHER_MODELS
 from ml_quest.compose_lines import Reading
-from ml_quest.compose_names import CONTENT_NAMES, size_text
+from ml_quest.compose_names import CONTENT_NAMES, SHOWN_NAMES, size_text
 from ml_quest.compose_shapes import (
     SAME_SIZE, Shapes, followed, passed_trees
 )
 
 # 公開のモデルが読むものの印 (networks の reads) から, 画面での呼び方
-IMAGE, SOUND, LATENT = "image", "audio", "latent"
-READS = {IMAGE: "画像", SOUND: "音", LATENT: "潜在表現"}
+IMAGE, SOUND, LATENT, TEXT = "image", "audio", "latent", "text"
+READS = {IMAGE: "画像", SOUND: "音", LATENT: "潜在表現", TEXT: "文"}
 
 # 音の刻みか画像の位置ごとの特徴の, 軸の並びの印 (default_spec の種類. series
 # は 刻みか位置 x 特徴, wave は 特徴 x 刻みか位置) から, transpose した後の印
@@ -24,7 +24,7 @@ TURNED_FEATURES = {"series": "wave", "wave": "series"}
 
 # 読むものの印から, それを読むモデルの画面での呼び方
 READERS = {IMAGE: "画像のモデル", SOUND: "音のモデル",
-           LATENT: "潜在表現を画像に戻すモデル"}
+           LATENT: "潜在表現を画像に戻すモデル", TEXT: "文のモデル"}
 
 # VAE の行の終わりに書く使い方から, 読むものと出すもの
 PARTS = {"encoder": (IMAGE, LATENT), "decoder": (LATENT, IMAGE)}
@@ -33,28 +33,33 @@ PARTS = {"encoder": (IMAGE, LATENT), "decoder": (LATENT, IMAGE)}
 LATENT_SAMPLE = "madebyollin/taesd"
 
 # 公開されているモデルの名前から分かる種類. 上から順に探す. 名前で分からないも
-# のは, 入れたデータで決める
-FAMILIES = {name: re.compile(
+# のは, 入れたデータで決める. 文の特徴を取り出すために公開されたモデルには, 言語モ
+# デルの名前も入っていることがある (Qwen3-Embedding など) ので, 先に探す
+FAMILIES = tuple((name, re.compile(
     rf"(?:^|[_.-])(?:{words})(?![^\W\d_])", re.IGNORECASE
-) for name, words in {
-    "language": (
+)) for name, words in (
+    (TEXT, (
+        r"minilm|mpnet|e5|bge|gte|ruri|labse|glucose|distiluse|"
+        r"(?:sup-|unsup-)?simcse|sbert|sentence|embed(?:dings?)?"
+    )),
+    ("language", (
         r"qwen|llama|gpt|gemma|phi|mi[sx]tral|smollm|openelm|opt|bloom|falcon|"
         r"olmo|sarashina|deepseek|instruct|chat"
-    ),
-    LATENT: r"vae|tae(?:sd(?:xl|3)?|f1)",
-    "scenery": r"unet|stable-diffusion|sdxl|flux",
-    "codec": r"encodec|mimi|dac|snac",
-    "scene": r"ast|clap",
-    SOUND: (
+    )),
+    (LATENT, r"vae|tae(?:sd(?:xl|3)?|f1)"),
+    ("scenery", r"unet|stable-diffusion|sdxl|flux"),
+    ("codec", r"encodec|mimi|dac|snac"),
+    ("scene", r"ast|clap"),
+    (SOUND, (
         r"wav2vec2?|w2v|(?:distil)?hubert|wavlm|unispeech|data2vec-audio|"
         r"whisper"
-    ),
-    "text": r"(?:distil|al)?bert|(?:xlm-)?roberta|m?t5|deberta",
-    IMAGE: (
+    )),
+    (TEXT, r"(?:distil|al|modern)?bert|(?:xlm-)?roberta|m?t5|deberta|luke"),
+    (IMAGE, (
         r"clip|siglip|dino(?:v\d)?|[dm]?vit|[db]eit|swin|resnet|convnext|mae|"
         r"ijepa"
-    )
-}.items()}
+    ))
+))
 
 # 畳み込みだけでできた画像のモデル. 途中の計算を捨ててメモリを減らす機能が無
 # い. resnet には, LoRA を足せる全結合の層も無い
@@ -64,8 +69,7 @@ CONVOLUTIONS = re.compile(r"resnet|convnext", re.IGNORECASE)
 UNUSABLE = {
     "scenery": "文から画像を作る",
     "codec": "音を番号の並びに変えるか、そこから音を作る",
-    "scene": "音の全体を 1 つの特徴にまとめる",
-    "text": "文を特徴に変える"
+    "scene": "音の全体を 1 つの特徴にまとめる"
 }
 
 # 色の数をそろえるデータの分析の手順
@@ -98,10 +102,10 @@ def family_of(place: str) -> str:
     Returns
     ----------
     family: str
-        FAMILIES のキー (分からなければ空)
+        FAMILIES の種類 (分からなければ空)
     """
     name = place.rstrip("/").rsplit("/", 1)[-1]
-    family = next((family for family, words in FAMILIES.items()
+    family = next((family for family, words in FAMILIES
                    if words.search(name)), "")
 
     return family
@@ -111,16 +115,18 @@ def settle_ready(
     reading: Reading, data: Mapping[str, Optional[list]]
 ) -> list[tuple[str, str]]:
     """
-    既製のモデルの行ごとに, 言語モデル, 画像のモデル, 音のモデル, VAE のどれか
-    を決める関数
+    既製のモデルの行ごとに, 言語モデル, 画像のモデル, 音のモデル, 文のモデル,
+    VAE のどれかを決める関数
 
     画像と音のモデルは, 書かなければ固定する. 配られた特徴をそのまま使う課題が
-    多く, 固定した特徴は 1 回だけ計算すればよいため. VAE はいつも固定する
+    多く, 固定した特徴は 1 回だけ計算すればよいため. 文のモデルと VAE はいつも固
+    定する
 
     Parameters
     ----------
     reading: Reading
-        読んだ行 (言語モデルでないものの models と networks を直す)
+        読んだ行 (言語モデルでないものの models と networks を直す. 文の列を渡し
+        ているので文のモデルと決めたものには, もう reads がある)
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形
 
@@ -141,7 +147,7 @@ def settle_ready(
         if "pretrained" not in network:
             continue
         place, part = network["pretrained"], network.get("part")
-        family = family_of(place) or (
+        family = network.get("reads") or family_of(place) or (
             LATENT if part else SOUND if sounded else IMAGE if pictured
             else "language"
         )
@@ -160,6 +166,15 @@ def settle_ready(
                     if family == "scenery" else ""
                 )
             )))
+        elif family == TEXT:
+            network["reads"] = family
+            if "lora" in reading.models[name]:
+                faults.append((name, (
+                    f"{place} は文のモデルなので、LoRA は足せません。配られた重"
+                    "みのまま使い、特徴を受け取るモデルの方を学習します。「, LoR"
+                    "A」を消してください。"
+                )))
+            reading.models[name] = {"frozen": True}
         elif family in READS:
             network["reads"] = family
             found = CONVOLUTIONS.search(place.rstrip("/").rsplit("/", 1)[-1])
@@ -356,12 +371,20 @@ def public_message(
         kind = followed(reading, name)["reads"]
         word, reader = READS[kind], READERS[kind]
         if call is None or len(call.args) != 1:
+            sample = next(iter(reading.letters), "説明") if kind == TEXT else (
+                CONTENT_NAMES.get(kind, "z")
+            )
             message = (
-                f"{reader} {name} には、{name}({CONTENT_NAMES.get(kind, 'z')}) "
-                f"のように、{word}を 1 つだけ渡してください。"
+                f"{reader} {name} には、{name}({sample}) のように、{word}"
+                f"{'の列' if kind == TEXT else ''}を 1 つだけ渡してください。"
             )
             return message
         given = getattr(call.args[0], "id", None)
+        if kind == TEXT:
+            if given in reading.encoded:
+                continue
+            message = letters_message(reading, name, ast.unparse(call.args[0]))
+            return message
         others = [CONTENT_NAMES[other] for other in (IMAGE, SOUND)
                   if other != kind]
         if given in reading.texts or data.get(given) == [1] or (
@@ -374,6 +397,36 @@ def public_message(
             return message
 
     return ""
+
+
+def letters_message(reading: Reading, name: str, given: str) -> str:
+    """
+    文のモデルに, 文字の列でないものを渡していることを伝える関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        文のモデルの名前
+    given: str
+        渡している式
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    """
+    message = f"{name} は文のモデルなので、{given} は渡せません。" + (
+        "渡せるのは、文字の列を 1 つだけです: "
+        f"{'、'.join([*reading.letters][:SHOWN_NAMES])}。" if reading.letters
+        else "渡せるのは文字の列だけですが、入れたデータには見つかりません。画像"
+        "や音に文を付けるなら、フォルダの直下に表 metadata.csv を置き、列 file_n"
+        "ame にファイルの場所、ほかの列に文を書いてください。もう文字の列がある"
+        "なら、データを入れ直してください。"
+    )
+
+    return message
 
 
 def fitting_message(sizes: Shapes, name: str) -> str:
@@ -396,6 +449,8 @@ def fitting_message(sizes: Shapes, name: str) -> str:
         message = sound_message(sizes, name)
     elif is_public(sizes.reading, name, LATENT):
         message = latent_message(sizes, name)
+    elif is_public(sizes.reading, name, TEXT):
+        message = ""
     else:
         message = picture_message(sizes, name)
 
@@ -815,9 +870,10 @@ def kept_text(reading: Reading) -> str:
     text: str
         画面の文 (言語モデルでない公開のモデルが無ければ空)
     """
-    latents = [name for name in public_names(reading)
-               if "part" in reading.networks[name]]
-    names = [name for name in public_names(reading) if name not in latents]
+    settled = [name for name in public_names(reading)
+               if "part" in reading.networks[name]
+               or is_public(reading, name, TEXT)]
+    names = [name for name in public_names(reading) if name not in settled]
     fixed = [name for name in names if reading.models[name].get("frozen")]
     tuned = [name for name in names if reading.models[name].get("lora")]
     text = "".join([
@@ -826,8 +882,8 @@ def kept_text(reading: Reading) -> str:
         ", LoRA 8」を足してください。" if fixed else "",
         f"{'、'.join(tuned)} は、配られた重みを残したまま、足した小さな重み (Lo"
         "RA) だけを学習します。" if tuned else "",
-        f"{'、'.join(latents)} は配られた重みのまま使い、学習では変えません。"
-        if latents else ""
+        f"{'、'.join(settled)} は配られた重みのまま使い、学習では変えません。"
+        if settled else ""
     ])
 
     return text

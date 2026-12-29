@@ -9,6 +9,9 @@ from ml_quest.compose_check import (
 from ml_quest.compose_crossed import note_crossed
 from ml_quest.compose_draws import check_draws
 from ml_quest.compose_kinds import kind_faults, kind_notes, settle_kinds
+from ml_quest.compose_letters import (
+    letter_faults, letter_notes, settle_letters
+)
 from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
@@ -72,6 +75,7 @@ def read_compose(
 
     # 前後の行の値は, 書き出した後はデータの列と同じ
     data = {**given, **row_shapes(reading.rows, given)}
+    data = settle_letters(reading, data, held)
     traits = {**held, **{
         name: {"complex": True} for name, item in reading.rows.items()
         if held.get(item["data"], {}).get("complex")
@@ -82,9 +86,10 @@ def read_compose(
     check_draws(reading, data)
     note_crossed(reading, data)
     if not reading.faults:
-        reading.faults += kind_faults(reading)
+        reading.faults += letter_faults(reading, data) or kind_faults(reading)
         reading.notes = [] if reading.faults else [
-            *reading.notes, *noted, *kind_notes(reading)
+            *reading.notes, *noted, *kind_notes(reading),
+            *letter_notes(reading)
         ]
 
     return reading

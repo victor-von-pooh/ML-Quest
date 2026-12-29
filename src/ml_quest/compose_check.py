@@ -17,7 +17,8 @@ from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_follow import follow_fault, follow_misfits
 from ml_quest.compose_gaps import check_gaps
 from ml_quest.compose_hints import (
-    LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, symbol_hint
+    LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, misused_text,
+    symbol_hint
 )
 from ml_quest.compose_intent import check_intent
 from ml_quest.compose_language import (
@@ -32,8 +33,8 @@ from ml_quest.compose_moments import (
     choice_note, growing_limits, moment_faults, moment_note, steady_limits
 )
 from ml_quest.compose_names import (
-    CONTENT_NAMES, LINK_NAMES, MAX_NAMES, NODE_COUNT, is_one_network,
-    plain_name, renamed_data, size_text
+    CONTENT_NAMES, LINK_NAMES, NODE_COUNT, is_one_network, plain_name,
+    renamed_data, size_text
 )
 from ml_quest.compose_near import check_near, note_whole
 from ml_quest.compose_order import note_ordered
@@ -270,11 +271,7 @@ class Checker:
             if word in self.classes:
                 return misused_class(word)
             if word in self.words:
-                return (
-                    f"{word} は、入れたデータの表の、文字の列です。式で使えるの"
-                    "は、数の列と、同じ値が何度も出てきて、種類が 2 から "
-                    f"{MAX_NAMES:,} までの文字の列です。"
-                )
+                return misused_text(word)
             if word in self.origins.values():
                 hint = self.renamed_text(word)
             elif labeled:

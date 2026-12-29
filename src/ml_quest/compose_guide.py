@@ -59,7 +59,9 @@ def known_names(problem: dict) -> list[dict]:
         known += [{"name": name, "text": text} for name, text in texts.items()
                   if name not in reading.defined]
         given = {}
-    for name in given:
+    letters = [name for name, trait in traits.items()
+               if trait.get("text") and name not in given]
+    for name in [*given, *letters]:
         if name in reading.defined:
             continue
         if is_target_array(problem, name):
@@ -96,10 +98,15 @@ def known_names(problem: dict) -> list[dict]:
             folder = traits.get(name, {}).get("folder")
             text = CONTENT_TEXTS[kind] + (f"「{folder}」" if folder else "")
         else:
-            column = columns[name]
+            column = columns.get(name) or traits[name]["column"]
             text = "データの列" + (f"「{column}」" if column != name else "")
         if name in reading.kinds:
             text += f"。種類ごとの番号で、{kinds_text(reading.kinds[name])}"
+        if name in letters:
+            text += f"。文なので、公開の文のモデルに渡す (例: T({name}))"
+        elif traits.get(name, {}).get("text"):
+            text += (f"。文字の列なので、公開の文のモデルに渡すか (例: T({name})"
+                     ")、データの分析で数に直して使う")
         known.append({"name": name, "text": text})
 
     return known

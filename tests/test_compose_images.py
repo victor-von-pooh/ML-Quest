@@ -77,6 +77,8 @@ def picture_problem(
     ("stabilityai/sd-vae-ft-mse", "latent"), ("madebyollin/taesd", "latent"),
     ("facebook/wav2vec2-base", "audio"), ("openai/whisper-tiny", "audio"),
     ("google-bert/bert-base-uncased", "text"),
+    ("sentence-transformers/all-MiniLM-L6-v2", "text"),
+    ("intfloat/multilingual-e5-small", "text"), ("BAAI/bge-m3", "text"),
     ("Qwen/Qwen2.5-0.5B-Instruct", "language"), ("microsoft/phi-2", "language")
 ])
 def test_family_of_published_model(place: str, family: str) -> None:
@@ -133,7 +135,7 @@ def test_image_model_is_kept_as_published(
     ("E: 既製のモデル facebook/wav2vec2-base", "a: mean(E(image)^2)",
      ("terms", 1), "E は音のモデルなので、image は渡せません。"),
     ("E: 既製のモデル google-bert/bert-base-uncased", "a: mean(E(image)^2)",
-     ("names", 1), "文を特徴に変えるモデルです。"),
+     ("terms", 1), "E は文のモデルなので、image は渡せません。"),
     # 書けない指定
     (f"E: 既製のモデル {DINO}, 平均", "a: mean(E(image)^2)",
      ("names", 1), "「平均」を読めません。"),
