@@ -5,6 +5,7 @@
 from pathlib import Path
 import subprocess
 import sys
+from time import perf_counter
 from types import SimpleNamespace
 from typing import Any, Optional
 import wave
@@ -123,6 +124,24 @@ def test_beside_through_names() -> None:
         "高い音": ["audio", "high"], "低い音": ["audio", "low"],
         "同じ高い音": ["audio", "high"]
     }
+
+
+def test_beside_long_chain() -> None:
+    """
+    前の値を 2 回使う行が何十行も続く式でも, すぐに相手の音を見つける
+    """
+    count = 60
+    rows = [f"a{row + 1} = a{row} + 0.5 * tanh(a{row})"
+            for row in range(count)]
+    names = "\n".join([NAMES, "a0 = S(audio)[:, 0:1]", *rows])
+    started_at = perf_counter()
+    read = used(f"直した音: a{count}\n"
+                f"同じ音: a{count - 1} + 0.5 * tanh(a{count - 1})\n"
+                "途中の音: a3", names, f"差: mse(a{count}, high)")
+    assert perf_counter() - started_at < 10
+    assert {name: item["beside"] for name, item in read.items()} == (
+        dict.fromkeys(["直した音", "同じ音", "途中の音"], ["audio", "high"])
+    )
 
 
 @pytest.mark.parametrize("names, value, right", [

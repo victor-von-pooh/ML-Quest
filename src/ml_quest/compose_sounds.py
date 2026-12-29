@@ -2,7 +2,7 @@
 # は, サンプリング周波数の分かる音のデータと同じ長さの値を, 波形のほかに WAV でも残
 # す. ここでは, 横に並べて聞く音を決め, 周波数を調べる学習のコードを書く
 import ast
-from typing import Mapping, Optional
+from typing import Container, Mapping, Optional
 
 from ml_quest.compose_check import used_names
 from ml_quest.compose_lines import Reading, form_of
@@ -21,50 +21,128 @@ COMPARED = ("mse", "mae", "huber")
 LEAST_SAMPLES, MOST_CHANNELS = 16, 8
 
 
-class Opener(ast.NodeTransformer):
-    # 途中の量の名前を, その式に替える部分
+class Contents:
+    # 途中の量の名前ごとに, 中身を表す番号を 1 度だけ求めて覚える部分. 名前で書い
+    # ても式で書いても, 計算するものが同じなら番号も同じになる. 名前を式に替えた木
+    # は, 前の値を 2 回使う行が続くと 1 行ごとに 2 倍になるので作らない
     def __init__(self, reading: Reading):
-        super(Opener, self).__init__()
+        super(Contents, self).__init__()
 
-        # 読んだ行を保存
-        self.reading = reading
+        # 構文木の部分ごとの番号と, 番号を付けた中身
+        self.numbers: dict[ast.AST, int] = {}
+        self.known: dict[tuple, int] = {}
 
-    def visit_Name(self, node: ast.Name) -> ast.expr:
+        # 途中の量の式と, 名前ごとの番号 (行は, 使う行より先に書いてある)
+        self.rows = {
+            name: parse_formula(text, reading.models, True)
+            for name, text in reading.values.items()
+        }
+        self.names: dict[str, int] = {}
+        for name, tree in self.rows.items():
+            self.names[name] = self.number(tree)
+
+    def number(self, node: ast.AST) -> int:
         """
-        名前が途中の量なら, 式に替えて返す関数
+        構文木の中身を表す番号を返す関数
 
         Parameters
         ----------
-        node: ast.Name
-            名前の構文木
+        node: ast.AST
+            構文木か, その部分
 
         Returns
         ----------
-        opened: ast.expr
-            替えた構文木
+        number: int
+            番号 (途中の量の名前は, その式の番号)
         """
-        text = self.reading.values.get(node.id)
-        opened = node if text is None else self.opened(text)
+        if isinstance(node, ast.Name) and node.id in self.names:
+            return self.names[node.id]
+        if node not in self.numbers:
+            parts: list = [type(node).__name__]
+            for field, value in ast.iter_fields(node):
+                if field != "ctx":
+                    items = value if isinstance(value, list) else [value]
+                    parts.append((field, *(
+                        self.number(item) if isinstance(item, ast.AST)
+                        else repr(item) for item in items
+                    )))
+            self.numbers[node] = self.known.setdefault(
+                tuple(parts), len(self.known)
+            )
 
-        return opened
+        return self.numbers[node]
 
-    def opened(self, text: str) -> ast.expr:
+    def holders(self, wanted: int) -> set[str]:
         """
-        式を読み, 途中の量の名前を全て式に替えて返す関数
+        ある中身を式の中に持つ, 途中の量の名前を集める関数
 
         Parameters
         ----------
-        text: str
-            式
+        wanted: int
+            探す中身の番号
 
         Returns
         ----------
-        tree: ast.expr
-            構文木
+        names: set[str]
+            名前
         """
-        tree = self.visit(parse_formula(text, self.reading.models, True))
+        names: set[str] = set()
+        for name, tree in self.rows.items():
+            if self.holds(tree, wanted, names):
+                names.add(name)
 
-        return tree
+        return names
+
+    def holds(
+        self, tree: ast.AST, wanted: int, names: Container[str]
+    ) -> bool:
+        """
+        式の中に, ある中身があるかを返す関数
+
+        Parameters
+        ----------
+        tree: ast.AST
+            式の構文木
+        wanted: int
+            探す中身の番号
+        names: Container[str]
+            その中身を持つと分かっている, 途中の量の名前
+
+        Returns
+        ----------
+        held: bool
+            式そのものか, その一部が同じ中身なら True
+        """
+        held = any(
+            isinstance(part, ast.expr) and self.number(part) == wanted
+            or isinstance(part, ast.Name) and part.id in names
+            for part in ast.walk(tree)
+        )
+
+        return held
+
+    def reached(self, tree: ast.AST) -> set[str]:
+        """
+        式に出てくる名前を, 途中の量の式の中までたどって集める関数
+
+        Parameters
+        ----------
+        tree: ast.AST
+            式の構文木
+
+        Returns
+        ----------
+        names: set[str]
+            名前 (途中の量の名前も含む)
+        """
+        names: set[str] = set()
+        trees = [tree]
+        while trees:
+            fresh = {*formula_names(trees.pop())} - names
+            names |= fresh
+            trees += [self.rows[name] for name in fresh if name in self.rows]
+
+        return names
 
 
 def sound_names(traits: Mapping[str, Mapping]) -> list[str]:
@@ -143,12 +221,17 @@ def compared(reading: Reading, formula: str) -> set[str]:
     Returns
     ----------
     names: set[str]
-        名前 (比べていなければ空)
+        名前 (途中の量の名前も含む. 比べていなければ空)
     """
-    opener = Opener(reading)
-    wanted, names = ast.unparse(opener.opened(formula)), set()
-    for item in (*reading.terms.values(), *reading.measures.values()):
-        for node in ast.walk(opener.opened(item["formula"])):
+    contents = Contents(reading)
+    wanted = contents.number(parse_formula(formula, reading.models, True))
+    holders, names = contents.holders(wanted), set()
+    trees = [parse_formula(item["formula"], reading.models, True)
+             for item in (*reading.terms.values(),
+                          *reading.measures.values())]
+    rows = set().union(*map(contents.reached, trees)) & {*contents.rows}
+    for tree in (*trees, *(contents.rows[name] for name in rows)):
+        for node in ast.walk(tree):
             if isinstance(node, ast.Call) and node.func.id in COMPARED:
                 first, second = node.args[:2]
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub):
@@ -156,9 +239,8 @@ def compared(reading: Reading, formula: str) -> set[str]:
             else:
                 continue
             for side, other in ((first, second), (second, first)):
-                if any(ast.unparse(part) == wanted for part in ast.walk(side)
-                       if isinstance(part, ast.expr)):
-                    names |= {*formula_names(other)}
+                if contents.holds(side, wanted, holders):
+                    names |= contents.reached(other)
 
     return names
 
