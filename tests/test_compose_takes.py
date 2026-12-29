@@ -212,9 +212,10 @@ def test_missing_names_are_told(name: str) -> None:
     assert set(use_kinds(copied, data).values()) == {"data"}
     names = [*next(iter(copied.uses.values()))["takes"]]
     samples = [sample["write"] for sample in use_samples(reading, data)]
-    assert samples and all(
-        f"({', '.join(names)} を渡す" in sample for sample in samples
-    )
+    handed = [f"({', '.join(names)} を渡す" in sample or sample.startswith("元の ")
+              for sample in samples]
+    assert handed[:1] == [True] and all(handed)
+    assert not samples[0].startswith("元の ")
     written = read(name, "\n".join(samples))
     assert [fault.sentence for fault in written.faults] == []
     assert [note.sentence for note in written.notes
@@ -251,6 +252,100 @@ def test_remade_photo_is_told() -> None:
         reading = read_compose(names, terms, uses=line, **given)
         assert reading.faults == []
         assert [note for note in reading.notes if note.field == "uses"] == []
+
+
+# 分類の水増し, 途中の量に分けた水増し, モデルの行に崩した値を書いた水増し, 2 通り
+# に崩した画像を近づける課題, 崩す前と後の答えをそろえる課題の, 式で使うもの, 小さ
+# くするもの, 学習の後に使う値の式, 崩さない画像をそのまま使う式
+VARIED = {
+    "labels": ("C: モデル 画像 1 x 8 x 8 -> 3", "差: ce(C(崩した), label)",
+               "argmax(C(崩した), dim=1)", "argmax(C(image), dim=1)"),
+    "steps": ("C: モデル 画像 1 x 8 x 8 -> 3\n点数 = C(崩した)\n"
+              "番号 = argmax(点数, dim=1)", "差: ce(点数, label)", "番号",
+              "argmax(C(image), dim=1)"),
+    "named": ("C: モデル 崩した -> 3", "差: ce(C, label)", "argmax(C, dim=1)",
+              "argmax(C(image), dim=1)"),
+    "pairs": ("別の = image * (1 + uniform_noise(image[:, :1, :1, :1]))\n"
+              "C: モデル 画像 1 x 8 x 8 -> 4", "差: nce(C(崩した), C(別の))",
+              "C(崩した)", "C(image)"),
+    "alike": ("C: モデル 画像 1 x 8 x 8 -> 4", "差: mse(C(崩した), C(image))",
+              "C(崩した)", "C(image)")
+}
+
+
+def read_varied(name: str, line: str) -> Reading:
+    """
+    画像を乱数で少し変えて学ぶ課題を読む関数
+
+    Parameters
+    ----------
+    name: str
+        課題の名前 (VARIED の鍵)
+    line: str
+        学習の後に使う値の行
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    rows, terms, *_ = VARIED[name]
+    reading = read_compose(
+        f"崩した = image + 0.1 * noise(image)\n{rows}", terms,
+        data={"image": [1, 8, 8], "label": [1]},
+        traits={"image": {"kind": "image"}}, uses=line
+    )
+
+    return reading
+
+
+@pytest.mark.parametrize("name", VARIED)
+def test_plain_photo_is_told_first(name: str) -> None:
+    """
+    崩しても答えが変わらない課題では, 崩さない写真をそのまま使う行を例に出し, 崩し
+    た写真を渡す行も伝える. 候補も同じ順に並べ, どの行も, 写すと案内が消える
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    """
+    *_, formula, plain = VARIED[name]
+    reading = read_varied(name, f"答え: {formula}")
+    assert reading.faults == []
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert note.example == f"答え: {plain}"
+    handed = f"答え (崩した を画像のファイルで渡す): {formula}"
+    assert f"を渡して答えを知りたいなら「{handed}」と書きます。" in note.message
+    samples = [sample["write"] for sample in use_samples(
+        reading, {"image": [1, 8, 8], "label": [1]},
+        {"image": {"kind": "image"}}
+    )]
+    assert samples[0].startswith("元の image での C の値")
+    assert "崩した を画像のファイルで渡す" in samples[1]
+    for line in (note.example, handed, *samples):
+        copied = read_varied(name, line)
+        assert copied.faults == []
+        assert [note for note in copied.notes if note.field == "uses"] == []
+
+
+def test_plain_way_comes_second_when_restoring() -> None:
+    """
+    崩したものを戻す課題では, 崩した値を渡す行を例に出し, データをそのまま使う行は
+    文の中で伝える. 小さく縮めて崩したときは, そのまま使う行を伝えない
+    """
+    note, = [note for note in read("noise").notes if note.field == "uses"]
+    assert ("乱数を使わず、信号 をそのまま渡して計算するなら「戻した信号: 信号 - "
+            "G(信号)」と書きます。") in note.message
+    assert "(測定 を渡す)" in note.example
+    reading = read_compose(
+        "小 = image[:, :, ::2, ::2]\n崩した = 小 + 0.1 * noise(小)\n"
+        "C: モデル 崩した -> 3", "差: ce(C, label)", uses="答え: C",
+        data={"image": [1, 8, 8], "label": [1]}
+    )
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert "そのまま渡して" not in note.message
+    assert note.example == "答え (崩した を渡す): C"
 
 
 @pytest.mark.parametrize("name", PLAIN)
