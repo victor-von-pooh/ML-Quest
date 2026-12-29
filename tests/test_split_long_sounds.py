@@ -12,7 +12,6 @@ import pytest
 from ml_quest import (
     answer, attach_data, get_value, recipe_from, reread_data, stale_reading
 )
-from ml_quest.compose_photos import LONG_NOTE
 from ml_quest.long_sounds import SECONDS_NAME, SECONDS_OPTION, WHOLE_SAMPLES
 from ml_quest.questions import PART, TOGETHER
 from test_compose_photos import exported
@@ -28,7 +27,9 @@ LONG = WHOLE_SAMPLES + RATE
 PULLED = ("D: モデル audio -> low と同じ", "差: mean(abs(D(audio) - low))")
 
 
-def save_sounds(root: Path, counts: list[int], sides: tuple[str, ...]) -> Path:
+def save_sounds(
+    root: Path, counts: list[int], sides: tuple[str, ...], rate: int = RATE
+) -> Path:
     """
     同じ名前の録音を, フォルダごとに書く関数
 
@@ -40,6 +41,8 @@ def save_sounds(root: Path, counts: list[int], sides: tuple[str, ...]) -> Path:
         録音ごとのサンプルの数
     sides: tuple[str, ...]
         フォルダの名前 (空なら root に書く)
+    rate: int = RATE
+        周波数
 
     Returns
     ----------
@@ -54,7 +57,7 @@ def save_sounds(root: Path, counts: list[int], sides: tuple[str, ...]) -> Path:
             with wave.open(str(file), "wb") as stream:
                 stream.setnchannels(1)
                 stream.setsampwidth(2)
-                stream.setframerate(RATE)
+                stream.setframerate(rate)
                 stream.writeframes((values // scale).astype("<i2").tobytes())
 
     return root
@@ -181,6 +184,37 @@ def test_chosen_seconds_are_kept(tmp_path: Path) -> None:
     assert get_value(again, "data.options") == {SECONDS_OPTION: 4}
 
 
+@pytest.mark.parametrize("rate, chosen, samples, told", [
+    # 自動で分けた区間は, もう十分に短いので, 短くする案内を出さない
+    (48_000, None, 96_000, None), (44_100, None, 88_200, None),
+    (48_000, 4, 192_000, "今は 4 秒ずつの区間に分けています。もっと短い音で"),
+    (48_000, 1, 48_000, None)
+])
+def test_split_recordings_are_not_asked_to_be_split(
+    rate: int, chosen: Optional[int], samples: int, told: Optional[str],
+    tmp_path: Path
+) -> None:
+    """
+    もう分けた録音には, 秒数を入れて分ける案内を出さない. 使う人が決めた秒数でまだ長
+    いときは, 今の長さと, 秒数を小さくできることを伝える
+    """
+    root = save_sounds(tmp_path / "data", [WHOLE_SAMPLES + rate] * 3,
+                       ("mix", "low"), rate)
+    options = {} if chosen is None else {SECONDS_OPTION: chosen}
+    problem = attach_data(
+        started(), str(root), options={"folders": "pair", **options}
+    )
+    problem = written(problem, PULLED)
+    assert get_value(problem, "data.shapes")["audio"]["shape"] == [1, samples]
+    notes = "".join(recipe_from(problem)["notes"])
+    assert "に秒数を入れて" not in notes
+    assert ("サンプルと長く" in notes) is (told is not None)
+    assert told is None or told in notes
+    assert ("2 秒ずつの区間に分けて読みました" in messages(problem)) is (
+        chosen is None
+    )
+
+
 def test_data_that_cannot_be_split_is_read_whole(tmp_path: Path) -> None:
     """
     数値の配列と組にした録音は分けられないので, 止めずに, 1 本ずつ読む
@@ -199,4 +233,3 @@ def test_names_are_the_ones_of_ml_eda() -> None:
     設定の名前と画面の名前が ML-EDA と同じ
     """
     assert eda.OPTION_NAMES[SECONDS_OPTION] == SECONDS_NAME
-    assert f"「{SECONDS_NAME}」" in LONG_NOTE

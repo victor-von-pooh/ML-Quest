@@ -6,7 +6,7 @@ import math
 from string import Template
 from typing import NamedTuple, Optional
 
-from ml_quest.compose_batch import FEW, LATENT_PART, SMALLER, Limit
+from ml_quest.compose_batch import LATENT_PART, SMALLER, Limit
 from ml_quest.compose_draws import Draws
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import CONTENT_NAMES
@@ -73,17 +73,6 @@ LARGE_NOTE = (
     "きさに合わせてください。1 回に渡す件数は、学習の始めに、写真の大きさに合わせて"
     "自動で変わります。"
 )
-
-# 長い音を渡すときの, データの分析と書き出しの手順の文
-LONG_NOTE = (
-    "音が 1 件で {count:,} サンプルと長く、モデルが丸ごと計算するので、学習に多くの"
-    "メモリと時間が要ります。{over}短い音で学べる課題なら、読み込みの設定「録音を分け"
-    "る長さ (秒)」に秒数を入れて、短い区間に分けてください。初めの所だけで足りる課題"
-    "なら、1 件ごとの前処理に「長さの統一」を足しても短くできます (はみ出した音は使い"
-    "ません)。式に長さを数で書いているなら、変えた後の長さに合わせてください。1 回に"
-    "渡す件数は、学習の始めに、音の長さに合わせて自動で変わります。"
-)
-LONG_OVER = "1 件ずつ渡しても、メモリが足りないことがあります。"
 
 # config の data に足す, 1 回に渡す量の上限
 ROOM_LINE = Template(
@@ -719,37 +708,6 @@ def photos_text(problem: dict) -> str:
         not demonstrations_of(problem)
     ):
         text = LARGE_NOTE.format(before=sides_text(sides))
-
-    return text
-
-
-def sounds_text(problem: dict) -> str:
-    """
-    長い音をモデルが丸ごと計算することを伝える文を作る関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (式に直す所の無いもの)
-
-    Returns
-    ----------
-    text: str
-        画面の文 (1 回に渡す件数が FEW 件までになる長さの音の課題でなければ空)
-    """
-    reading, text = read_composed(problem), ""
-    ports = learned_ports(reading, Shapes(
-        reading, read_shapes(problem, reading)
-    ))
-    amounts = model_amounts(ports)
-    count, room = max((
-        (port.shape[1], amounts[port.model][1]) for port in ports
-        if port.shape and len(port.shape) == 2
-    ), default=(1, FEW + 1))
-    if room // count <= FEW and not public_names(reading, SOUND):
-        text = LONG_NOTE.format(
-            count=count, over=LONG_OVER if count > room else ""
-        )
 
     return text
 

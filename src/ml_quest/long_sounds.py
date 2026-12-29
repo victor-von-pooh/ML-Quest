@@ -3,9 +3,12 @@
 # て読むと, 長さの違う録音も, 同じ大きさの件としてそのまま学べる
 from typing import Any, Optional
 
+from ml_quest.compose_batch import FEW
 from ml_quest.compose_names import CONTENT_NAMES
-from ml_quest.compose_photos import AMOUNTS
-from ml_quest.compose_role import is_composed
+from ml_quest.compose_photos import AMOUNTS, learned_ports, model_amounts
+from ml_quest.compose_public import SOUND, public_names
+from ml_quest.compose_role import is_composed, read_composed, read_shapes
+from ml_quest.compose_shapes import Shapes
 from ml_quest.folder_pairs import pairs_record
 from ml_quest.problem import applies, get_value
 from ml_quest.questions import BY_ID, PART
@@ -15,11 +18,30 @@ from ml_quest.questions import BY_ID, PART
 SECONDS_OPTION, SECONDS_NAME = "split_seconds", "録音を分ける長さ (秒)"
 
 # 分ける長さの候補 (秒. 長い順) と, 1 件のサンプルの数の上限. 学習するモデルに 1 回で
-# 4 件か 5 件より多く渡せる長さにする
+# 4 件以上渡せる長さにする
 WAYS, PART_SAMPLES = (8, 4, 2, 1, 0.5, 0.25), 100_000
 
 # これより長い録音は, 1 件ずつ渡してもメモリに入らないことがあるので分ける
 WHOLE_SAMPLES = AMOUNTS[1, True]
+
+# 1 件が長い音のときの, データの分析と書き出しの手順の文. 短くするやり方は, もう分け
+# ているかで変わる
+LONG_NOTE = (
+    "音が 1 件で {count:,} サンプルと長く、モデルが丸ごと計算するので、学習に多くの"
+    "メモリと時間が要ります。{over}{way}式に長さを数で書いているなら、変えた後の長さ"
+    "に合わせてください。1 回に渡す件数は、学習の始めに、音の長さに合わせて自動で変"
+    "わります。"
+)
+LONG_OVER = "1 件ずつ渡しても、メモリが足りないことがあります。"
+WHOLE_WAY = (
+    f"短い音で学べる課題なら、読み込みの設定「{SECONDS_NAME}」に秒数を入れて、短い区"
+    "間に分けてください。初めの所だけで足りる課題なら、1 件ごとの前処理に「長さの統"
+    "一」を足しても短くできます (はみ出した音は使いません)。"
+)
+PARTS_WAY = (
+    "今は {seconds:g} 秒ずつの区間に分けています。もっと短い音で学べる課題なら、読み"
+    f"込みの設定「{SECONDS_NAME}」の秒数を小さくしてください。"
+)
 
 # ML-EDA が, 分けた録音に足す列 (録音の場所, 区間の番号, 同じ正解の音を使う録音のまと
 # まり)
@@ -214,6 +236,45 @@ def sounds_note(problem: dict, count: int) -> str:
         f"す。録音 1 本ごとの値の列{names}があるので、区間に分けずに読みました。分け"
         "ると、1 本の録音のどの区間にも同じ値が付きます。それでも学べる課題なら、"
         f"{where}に秒数を入れてください。"
+    )
+
+    return text
+
+
+def sounds_text(problem: dict) -> str:
+    """
+    長い音をモデルが丸ごと計算することを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+
+    Returns
+    ----------
+    text: str
+        画面の文 (1 回に渡す件数が FEW 件までになる長さの音の課題でなければ空. 自動で
+        分けた区間は, メモリに入る長さにしてあるので空)
+    """
+    record, reading = saved_sounds(problem), read_composed(problem)
+    if record is not None and record.get("split"):
+        return ""
+    ports = learned_ports(reading, Shapes(
+        reading, read_shapes(problem, reading)
+    ))
+    amounts = model_amounts(ports)
+    count, room = max((
+        (port.shape[1], amounts[port.model][1]) for port in ports
+        if port.shape and len(port.shape) == 2
+    ), default=(1, FEW + 1))
+    if room // count > FEW or public_names(reading, SOUND):
+        return ""
+    seconds = (get_value(problem, "data.options") or {}).get(SECONDS_OPTION)
+    text = LONG_NOTE.format(
+        count=count, over=LONG_OVER if count > room else "",
+        way=WHOLE_WAY if seconds in (None, "") else PARTS_WAY.format(
+            seconds=float(seconds)
+        )
     )
 
     return text
