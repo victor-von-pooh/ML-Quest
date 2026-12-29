@@ -121,7 +121,7 @@ def beside_traits(data: Any, taken: Container[str]) -> dict[str, dict]:
     traits: dict[str, dict]
         式で使う名前から, shape (1 件に 1 つの数), column (列の名前), beside
         (True) と, 値の無い件があれば lacking と, 数を文字として読んだ列なら
-        cast (float). 数でない文字の列では, shape の代わりに words (True). 組に
+        cast (float). 数でない文字の列では, shape の代わりに text (True). 組に
         したファイルの場所の列と, 値が 1 つも無い列は入れない
     """
     source = data.source or {}
@@ -136,7 +136,7 @@ def beside_traits(data: Any, taken: Container[str]) -> dict[str, dict]:
         numbers = pd.to_numeric(values.dropna(), errors="coerce")
         numeric = bool(numbers.notna().all())
         traits[usable_name(column, {*taken, *traits})] = {
-            **({"shape": [1]} if numeric else {"words": True}),
+            **({"shape": [1]} if numeric else {"text": True}),
             "column": column, "beside": True,
             **({"cast": "float"} if numeric and (
                 not pd.api.types.is_numeric_dtype(values)

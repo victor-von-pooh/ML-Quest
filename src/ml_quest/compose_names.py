@@ -130,7 +130,7 @@ def content_names(
     names = [CONTENT_NAMES[kind]] if kind in CONTENT_NAMES else []
     if names and shapes:
         names = [name for name, trait in shapes.items()
-                 if not trait.get("words")]
+                 if not trait.get("text")]
     elif kind == "array":
         names.append(TARGET_NAME)
 

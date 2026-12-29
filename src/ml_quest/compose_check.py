@@ -95,7 +95,7 @@ class Checker:
 
         # 一緒に置いた表の, 式では使えない文字の列
         self.words = [name for name, trait in traits.items()
-                      if trait.get("words")]
+                      if trait.get("text")]
 
         # 式で使える名前と, そのうち d と at で使える名前 (モデルのほか) を保存
         self.names = [*self.data, *reading.defined, *sorted(reading.broken)]

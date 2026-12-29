@@ -84,7 +84,7 @@ def test_number_columns_are_names(pictures: Path) -> None:
                "cast": "float"},
         "明るさ": {"shape": [1], "column": "明るさ", "beside": True,
                 "cast": "float", "lacking": True},
-        "天気": {"words": True, "column": "天気", "beside": True}
+        "天気": {"text": True, "column": "天気", "beside": True}
     }
     assert {item["name"]: item["text"] for item in known_names(problem)} == {
         "image": "データの画像", "角度": "データの画像と一緒に置いた表の列",
