@@ -18,6 +18,7 @@ from ml_quest.compose import (
     is_held
 )
 from ml_quest.compose_check import used_names
+from ml_quest.compose_clouds import mark_clouds
 from ml_quest.compose_follow import follow_path
 from ml_quest.compose_language import (
     asked_name, learned_names, ready_names, writing_names
@@ -1433,6 +1434,11 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         if marks:
             mark_grids(row, marks)
         rows[name] = row
+    mark_clouds(
+        {name: row for name, row in rows.items()
+         if not {"periodic", "near"} & {*reading.networks[name]}},
+        shapes, content_kind_of(problem) == "pointcloud"
+    )
 
     # 特徴から形を決めるモデルは, その式が使うモデルの後に組み立てる
     uses = {

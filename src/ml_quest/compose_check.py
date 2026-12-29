@@ -10,6 +10,7 @@ from typing import Mapping, Optional
 from ml_quest.compose_begin import (
     begins_from_data, begun_names, given_reason
 )
+from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fields import note_fields
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
@@ -492,8 +493,10 @@ def check_reading(
         check_moments(Shapes(reading, data))
     if not reading.faults:
         shapes = Shapes(reading, data)
-        reading.notes += filter(None, [choice_note(shapes),
-                                       spread_note(shapes)])
+        reading.notes += filter(None, [
+            choice_note(shapes), spread_note(shapes),
+            *note_clouds(reading, data, traits)
+        ])
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
     # で, そのとおりに書くと別の間違いになることがある

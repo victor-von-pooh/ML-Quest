@@ -33,8 +33,9 @@ PAIRED = ("mse", "mae", "huber")
 AXES = {
     **dict.fromkeys(("between", "conv", "cross", "diff", "fft", "ifft", "put",
                      "resample", "roll"), 1),
-    **dict.fromkeys(("det", "eigh", "expm", "fft2", "ifft2", "inv", "istft",
-                     "logdet", "svd", "trace", "transpose"), 2)
+    **dict.fromkeys(("chamfer", "det", "dist", "eigh", "expm", "fft2",
+                     "ifft2", "inv", "istft", "logdet", "svd", "trace",
+                     "transpose"), 2)
 }
 
 # dim= を書かなければ, 最後の軸に沿って計算する関数. 表の列 (件数 x 1) にその
@@ -1078,7 +1079,7 @@ def point_table_hint(
              and len(item.args) == 1]
     for call in calls:
         points = shapes.tree(call.args[0])
-        if points and points[:1] * 2 in given:
+        if points and [*points[:-2], *points[-2:-1] * 2] in given:
             text = ast.unparse(call.args[0]).replace("**", "^")
             hint = (
                 f"dist({text}) は、2 点の組を 1 回ずつ並べた値です。全ての点ど"
@@ -1497,7 +1498,9 @@ def axes_message(shapes: Shapes, node: ast.Call) -> str:
     """
     name = node.func.id
     need = AXES.get(name, 0)
-    given = node.args[:2 if name in ("conv", "cross", "resample") else 1]
+    given = node.args[:2 if name in (
+        "chamfer", "conv", "cross", "dist", "resample"
+    ) else 1]
     for item in given:
         sizes = shapes.tree(item)
         if sizes is not None and len(sizes) < need:
@@ -2071,6 +2074,43 @@ def solved_message(shapes: Shapes, node: ast.Call) -> str:
     return message
 
 
+def clouds_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    比べる 2 つの点の集まりの, 大きさの食い違いを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        dist か chamfer の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っていれば空)
+    """
+    name, sizes = node.func.id, [shapes.tree(item) for item in node.args]
+    if len(sizes) < 2 or None in sizes:
+        return ""
+    texts = [value_text(*pair) for pair in zip(node.args, sizes)]
+    if differ(sizes[0][-1], sizes[1][-1]):
+        message = (
+            f"{name} で比べる {texts[0]} と {texts[1]} は、点の座標の数が違い"
+            "ます。最後の軸を、点の座標にしてください。"
+        )
+        return message
+    items = (reversed(size[:-2]) for size in sizes)
+    message = "" if not any(
+        differ(*pair) and 1 not in pair for pair in zip(*items)
+    ) else (
+        f"{name} で比べる {texts[0]} と {texts[1]} は、件の数が違います。形は、"
+        "件 × 点の数 × 次元 の順にしてください。"
+    )
+
+    return message
+
+
 def solved_text(node: ast.Call, right: str, form: str = "{}") -> str:
     """
     右の値を書き換えた, 方程式を解く式を返す関数
@@ -2146,7 +2186,7 @@ def eye_message(shapes: Shapes, node: ast.Call) -> str:
 
 # 関数から, 渡した値の大きさの確かめ方
 CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
-    "rays": rays_message,
+    "chamfer": clouds_message, "dist": clouds_message, "rays": rays_message,
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
     "einsum": contracted_message, "conv": filter_message, "eye": eye_message,
