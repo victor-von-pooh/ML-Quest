@@ -2,6 +2,7 @@
 カメラのあるロボットの実演の記録を入れると, 画像と状態と操作を式の名前で使え, 写
 真を見て実演をまねる式の例が, 何も書かずに学習の終わりまで通ることを確認するテスト
 """
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -12,7 +13,8 @@ import pytest
 import test_demonstrations
 from composed import PART
 from ml_quest import (
-    COMPOSE, answer, attach_data, get_value, questions, recipe_from
+    COMPOSE, answer, attach_data, check, get_value, make_project, questions,
+    recipe_from
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_guide import known_names
@@ -21,7 +23,9 @@ from ml_quest.compose_motion_drafts import (
     MOTION_DRAFTS, Pictures, picture_draft
 )
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.questions import AHEAD, AHEAD_TITLE, TOGETHER
+from ml_quest.questions import (
+    AHEAD, AHEAD_TITLE, FRAMES_TITLE, TOGETHER
+)
 from ml_quest.support import form_support
 from test_compose_motion import FORMS, finished, shaped, written_of
 from test_compose_robot import attached
@@ -281,3 +285,50 @@ def test_task_names_choose_the_motion(tmp_path: Path) -> None:
         "optimizer.params.lr=0.003"
     )
     assert measures["差"] < 0.1 * measures["差_baseline"]
+
+
+@pytest.mark.parametrize("materials", [
+    ["image", "trajectory"], ["trajectory"], ["image"]
+])
+@pytest.mark.parametrize("cameras", [
+    (), ("top",), ("top", "wrist"), ("depth",), ("top", "depth")
+])
+def test_any_cameras_fit_any_materials(
+    cameras: tuple, materials: list[str], tmp_path: Path
+) -> None:
+    """
+    カメラの無い記録や, 深度のカメラだけの記録を入れても, 画像を選ぶかによらず,
+    次にすることが出て止まらない. 使える写真が無ければ, 画像を外すよう伝え, その
+    とおりに答えると学習のコードを書き出せる
+    """
+    pytest.importorskip("ml_eda")
+    records = test_demonstrations.write_records(tmp_path / "robot", cameras, 1)
+    about = records / "meta" / "info.json"
+    info = json.loads(about.read_text(encoding="utf-8"))
+    for name in {"depth"} & {*cameras}:
+        info["features"][f"observation.images.{name}"]["info"] = {
+            "is_depth_map": True
+        }
+    about.write_text(json.dumps(info), encoding="utf-8")
+    problem = answer(shaped(clues=["human"], materials=materials),
+                     f"{PART}.role", COMPOSE)
+    problem = attach_data(problem, str(records),
+                          copy_to=str(tmp_path / "copies"))
+    told = "".join(form_support(problem)["next"])
+
+    # カメラのある記録では, 軌跡だけを選んでも, 写真を見る例が入る
+    seen = "top" in cameras
+    lost = "image" in materials and not seen
+    assert (FRAMES_TITLE in told) == seen
+    assert ("モデルに渡せる写真がありません" in told) == lost
+    if lost:
+        assert "深度をまだ使えない" in told
+        assert "「軌跡」だけにしてください" in told
+        problem = answer(problem, f"{PART}.materials", ["trajectory"])
+        told = "".join(form_support(problem)["next"])
+        assert "写真がありません" not in told
+        assert "state_x" in written_of(problem)["names"]
+    problem = finished(problem)
+    assert check(problem) == []
+    make_project(problem, tmp_path / "project")
+    assert (tmp_path / "project" / "train.py").exists()
