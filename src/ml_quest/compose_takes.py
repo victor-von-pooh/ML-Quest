@@ -30,8 +30,8 @@ LINEAR = (ast.Add, ast.Sub, ast.Mult, ast.Div)
 
 
 class Taken(NamedTuple):
-    # 測った値を渡す名前, 当てたい元の量の名前, 渡す名前を書かないときに計算に要る
-    # 座標とデータの名前 (元の量が乱数だけなら空)
+    # 測った値を渡す名前, 当てたい元の量の名前 (データを崩した値を渡すだけなら空),
+    # 渡す名前を書かないときに計算に要る座標とデータの名前 (元の量が乱数だけなら空)
     names: list[str]
     roots: list[str]
     needed: list[str]
@@ -522,6 +522,86 @@ def taken_for(
     return Taken([*names, *left], sorted(roots), sorted(needed - {*left}))
 
 
+def remade_for(
+    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
+) -> Optional[Taken]:
+    """
+    データを乱数で崩した値だけから計算する式で, 崩した値の名前を選ぶ関数
+
+    ゆがませた写真から強さを当て, 式で元に戻す課題のように, モデルがデータそのも
+    のを当てなくても, 使うときに渡したいのは崩れたデータのほうのことがある. 乱数を
+    使わない前処理は, 渡したデータに同じ計算をすればよいので選ばない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所が無いもの)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    tree: ast.expr
+        学習の後に使う値の構文木
+
+    Returns
+    ----------
+    taken: Optional[Taken]
+        渡す名前 (崩した値のほかにも要るものがあれば None. 雑音から作る課題の,
+        混ぜた割合など)
+    """
+    if reading.graph or reading.sequences or not reading.networks:
+        return None
+    shapes = Shapes(reading, data, OUTSIDE)
+    moving = moving_names(reading, data)
+    book, tree = value_book(reading, shapes.book), emptied(tree)
+    used, held = used_names(tree, book), moving - {*reading.places}
+
+    # カメラの向きから決めた光線の上の点は, 乱数で選んでも測れる値ではない
+    rows = [name for name in sorted(used & {*book.rows})
+            if (parts := reached(name, book)) & held and not (
+                parts & {*book.models, *reading.unknowns, *reading.places,
+                         "rays"}
+            )]
+    names = measured_row(rows, ast.Constant(0), set(), book, moving)
+    if not names or left_names(reading, tree, names, book, moving):
+        return None
+
+    # 件が先頭に並ばない値は渡せない
+    size = shapes.tree(ast.Name(id=names[0]))
+    if size is not None and not (
+        size and (size[0] is None or is_rows(size[0]))
+    ):
+        return None
+    needed = sorted(reached(names[0], book) & held)
+
+    return Taken(names, [], needed)
+
+
+def handed_for(
+    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
+) -> Optional[Taken]:
+    """
+    学習の後に使う値の式で, 手元の値を渡す名前を選ぶ関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所が無いもの)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    tree: ast.expr
+        学習の後に使う値の構文木
+
+    Returns
+    ----------
+    taken: Optional[Taken]
+        渡す名前 (データか座標をそのまま渡せばよい課題と, 雑音から作る課題では
+        None)
+    """
+    taken = (taken_for(reading, data, tree)
+             or remade_for(reading, data, tree))
+
+    return taken
+
+
 def left_names(
     reading: Reading, tree: ast.expr, names: list[str], book: Book,
     moving: set[str]
@@ -975,8 +1055,8 @@ def advice_message(
     traits: Mapping[str, Mapping], name: str, item: Mapping
 ) -> tuple[str, str]:
     """
-    式で作った値から元の量を当てる課題で, 測った値を渡す書き方を伝える文を返す関
-    数
+    式で作った値から元の量を当てる課題と, データを崩した値から計算する課題で, 測っ
+    た値を渡す書き方を伝える文を返す関数
 
     Parameters
     ----------
@@ -998,9 +1078,8 @@ def advice_message(
     example: str
         写せる行 (無ければ空)
     """
-    taken = taken_for(reading, data, parse_formula(
-        item["formula"], reading.models, mixed=True
-    ))
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+    taken = handed_for(reading, data, tree)
     if taken is None:
         return "", ""
     names, roots = "、".join(taken.names), "、".join(taken.roots)
@@ -1008,6 +1087,10 @@ def advice_message(
         f"{roots} を乱数で作るので、"
     )
     message = (
+        f"このままでは、学習の後に使うときも {way}{names} は乱数を引き直して計算"
+        f"した値になります。手元にある {names} を渡して答えを知りたいなら、渡す名"
+        "前を書いてください。"
+    ) if not roots else (
         f"このままでは、学習の後に使うときも {way}{names} は式で計算した値になり"
         f"ます。{roots} が分からず、本当に測った {names} か"
         "ら答えを知りたいなら、渡す名前を書いてください。測る値が違うなら、その名"

@@ -28,7 +28,7 @@ from ml_quest.compose_solids import (
 )
 from ml_quest.compose_sounds import add_beside, sound_message
 from ml_quest.compose_takes import (
-    NEARED, check_takes, cut_book, handed_file, taken_for, taken_message,
+    NEARED, check_takes, cut_book, handed_file, handed_for, taken_message,
     taken_title, use_line
 )
 from ml_quest.compose_voxels import (
@@ -733,9 +733,10 @@ def use_samples(
     ))
     data, traits = data or {}, traits or {}
 
-    # 式で作った値から元の量を当てるモデルには, 測った値を渡す
+    # 式で作った値から元の量を当てるモデルと, 崩したデータを受け取るモデルには, 手
+    # 元の値を渡す
     given = {call.func.id: taken for call in calls
-             if (taken := taken_for(
+             if (taken := handed_for(
                  reading, data, written_call(reading, call.func.id)
              )) is not None}
     calls = [written_call(reading, call.func.id)
@@ -836,7 +837,7 @@ def aimed_samples(
 
         # 値の無い所は 0 と出るので, 値があるかの印も並べる
         known = known_mark(reading.graph, aim)
-        taken = taken_for(reading, data, written)
+        taken = handed_for(reading, data, written)
         names = taken.names if taken else []
         samples.append({
             "write": use_line(title, ast.unparse(written), names,
