@@ -411,17 +411,18 @@ def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
     Returns
     ----------
     rowed: bool
-        データを使い, 先頭の軸が件数なら True (大きさが分からない式も True. 作
-        れない値は, ML-Found が学習の終わりに理由を伝える). 学習の件と 1 つずつ
-        対応する値を使う式と, 形から式を探す課題は除く
+        データを使い, 件数の軸があるなら True. 件数の軸が先頭に無い値と, 大き
+        さが分からない値も True で, 作れない理由は ML-Found が学習の終わりに伝
+        える. 繰り返しの状態は, 全ての回数の値を並べた大きさで見る. 学習の件と
+        1 つずつ対応する値を使う式と, 形から式を探す課題は除く
     """
     reading = checker.reading
     given = used & set(checker.data) - set(reading.defined)
     paired = any(reading.unknowns.get(name, {}).get("each") for name in used)
     if not given or paired or reading.networks or reading.law is not None:
         return False
-    sizes = Shapes(reading, checker.data).tree(tree)
-    rowed = sizes is None or bool(sizes) and is_rows(sizes[0])
+    sizes = Shapes(reading, checker.data, OUTSIDE).tree(tree)
+    rowed = sizes is None or any(map(is_rows, sizes))
 
     return rowed
 

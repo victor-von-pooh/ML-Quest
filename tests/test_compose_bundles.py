@@ -52,6 +52,15 @@ WALL = ("""
         "温度の差の平均: mean(abs(温度[回, 場所] - 測った温度))",
         "知りたい温度: 温度[回, 場所]\n伝わりやすさの値: 伝わりやすさ")
 
+# 冷める物の温度を 8 回に分けて計算し, 測った温度から冷めやすさを求める課題
+COOLING = ("""
+冷めやすさ: 求める 0..0.5
+温度: 8 回, 始め 始めの温度, 次 温度 - 冷めやすさ * (温度 - 室温)
+""", "測った温度との差: mse(温度[-1], 後の温度)",
+           "温度の差の平均: mean(abs(温度[-1] - 後の温度))",
+           "8 分後: 温度[-1]\n途中の温度: transpose(温度[:, :, 0])\n"
+           "平均の動き: mean(温度, dim=1)")
+
 # 左右に別の楽器を録った音を重ねて, 重ねた音から左の楽器を取り出す課題
 BAND = ("""
 重ねた音 = sum(audio, dim=1, keepdim=True)
@@ -64,7 +73,7 @@ S: モデル 波形 1 x 800 -> 波形 1 x 800, 幅 8
 @pytest.fixture(autouse=True)
 def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    輪の形, 壁の温度, 重なった音の課題を, 課題の例に足す関数
+    輪の形, 壁の温度, 冷める物, 重なった音の課題を, 課題の例に足す関数
 
     Parameters
     ----------
@@ -77,6 +86,7 @@ def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setitem(FORMULAS, "ring", RING)
     monkeypatch.setitem(FORMULAS, "wall", WALL)
+    monkeypatch.setitem(FORMULAS, "cooling", COOLING)
     monkeypatch.setitem(FORMULAS, "band", BAND)
 
 
@@ -488,6 +498,64 @@ def test_measured_table_is_usable(tmp_path: Path) -> None:
     assert list(frame["status"]) == ["ok"] * 3
     assert frame["知りたい温度"].to_numpy(dtype=float) == pytest.approx(
         wall_temperature(rate)[[7, 15, 15], [0, 3, 6]], abs=1e-4
+    )
+
+
+def test_looped_values_are_usable(tmp_path: Path) -> None:
+    """
+    1 件ごとに繰り返して計算した値を, 新しい件で計算し直せる. 最後の回の値も, 件
+    を先頭に並べた全ての回の値も推論パッケージになり, 全ての件をまとめた値はなら
+    ない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for module in ("ml_eda", *TRAINING):
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    first, room = numbers.uniform(50, 90, 40), numbers.uniform(10, 30, 40)
+    file = tmp_path / "cups.csv"
+    pd.DataFrame({
+        "始めの温度": first, "室温": room,
+        "後の温度": room + (first - room) * 0.9**8
+    }).to_csv(file, index=False)
+    problem = composed("cooling", file, tmp_path / "copies")
+    make_project(problem, tmp_path / "project")
+    export_dataset(problem, tmp_path / "project")
+    text = train(tmp_path / "project", ("trainer.epochs=5",))
+    assert MADE.format("8 分後") in text and MADE.format("途中の温度") in text
+    run = next((tmp_path / "project/outputs").glob("*/*/*"))
+    rate, = np.ravel(json.loads(
+        (run / "solution.json").read_text("utf-8")
+    )["冷めやすさ"])
+    last, path, mean = json.loads(
+        (run / "inference/formulas.json").read_text("utf-8")
+    )["formulas"]
+    assert mean["bundle"] is None
+
+    # 学習に使っていない 3 件を渡し, 同じ計算を別にした値と比べる
+    table = pd.DataFrame({"始めの温度": [60.0, 75.0, 88.0],
+                          "室温": [12.0, 20.0, 28.0]})
+    left = (1 - rate)**np.arange(9)
+    wanted = table["室温"].to_numpy()[:, None] + (
+        table["始めの温度"] - table["室温"]
+    ).to_numpy()[:, None] * left
+    inference = pytest.importorskip("ml_inference")
+    frame = inference.predict(run / "inference" / last["bundle"], table)
+    assert list(frame["status"]) == ["ok"] * 3
+    assert frame["8 分後"].to_numpy(dtype=float) == pytest.approx(
+        wanted[:, -1], abs=1e-3
+    )
+    frame = inference.predict(run / "inference" / path["bundle"], table)
+    columns = [f"途中の温度 {number}" for number in range(1, 10)]
+    assert frame[columns].to_numpy(dtype=float) == pytest.approx(
+        wanted, abs=1e-3
     )
 
 
