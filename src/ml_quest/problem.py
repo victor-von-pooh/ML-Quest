@@ -50,7 +50,7 @@ from ml_quest.questions import (
     PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
     SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
-    SECTIONS, TEXT_COLUMN, TOGETHER, USES_ML, V1_METRICS
+    SECTIONS, STACKED, TEXT_COLUMN, TOGETHER, USES_ML, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -598,7 +598,8 @@ def worded(problem: dict, question: dict) -> dict:
         た課題のデータの問いでは, 要る理由の説明にしたもの. どれも無ければ
         受け取ったもの)
     """
-    # 書いた行を読むモジュールは, この問題の設定を読む
+    # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
+    from ml_quest.array_times import stacked_title
     from ml_quest.compose_role import needed_keys, waiting_names
 
     # 種類を答えていない問題では, 何かを決める課題の文 (元の文) のまま
@@ -620,6 +621,8 @@ def worded(problem: dict, question: dict) -> dict:
         item = {**item, "help": READING_HELP.format(
             check=waiting_text(waiting_names(problem))
         )}
+    elif question.get("id") == STACKED:
+        item = {**item, "title": stacked_title(problem)}
 
     return item
 
@@ -692,6 +695,9 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
         値と説明の並び (出力の形と指標は役割, 正解の種類, タスクに合う
         ものだけ. 同じ値は最初のもの). 指標は意味の文 (note) も持つ
     """
+    # 読んだ形を見るモジュールは, この問題の設定を読む
+    from ml_quest.array_times import stacked_label
+
     # 今の答えに合う選択肢. 意思決定の型と今のやり方の書き方は欄も. 今の
     # やり方の書き方は, 答えた意思決定の型に使えるものだけ
     choices: list[dict] = []
@@ -714,6 +720,8 @@ def choices_of(problem: dict, question: dict) -> list[dict]:
         if question["id"] == f"{PART}.role":
             note = role_note(problem, choice["value"])
         label = template_label(problem, question["id"], choice["value"])
+        if question["id"] == STACKED:
+            label = stacked_label(problem, choice["value"])
         choices.append(
             {"value": choice["value"], "label": label or choice["label"]}
             | ({"fields": copy.deepcopy(choice["fields"])}
