@@ -41,6 +41,7 @@ from ml_quest.compose_repair import (
     label_places, like_written, moves_with, repaired, short_message,
     spelled_pointed, spelled_sides, split_rows, titled
 )
+from ml_quest.compose_scales import note_scales
 from ml_quest.compose_search import (
     check_searched, check_stepped, note_named_rows
 )
@@ -462,6 +463,7 @@ def check_reading(
         note_whole(Shapes(reading, data))
         note_ordered(Shapes(reading, data))
         check_intent(Shapes(reading, data))
+        note_scales(Shapes(reading, data), traits)
     if not reading.faults:
         check_gaps(Shapes(reading, data, OUTSIDE))
 
