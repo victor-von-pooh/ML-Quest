@@ -20,7 +20,11 @@ import yaml
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
+from ml_quest.column_kinds import (
+    beside_kinds, kind_traits, listed_kinds, table_traits
+)
 from ml_quest.compose_language import is_nested
+from ml_quest.compose_names import MAX_NAMES
 from ml_quest.compose_role import (
     data_columns, is_composed, loading_options, read_composed,
     row_count_message, takes_all_rows, talking_columns, talking_fronts,
@@ -1574,13 +1578,16 @@ def read_values(
         reading["folders"] = folders
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
+    shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
+    if lettered(data, shapes):
+        reading["kinds"] = is_composed(problem)
     values = {
         **source_of(data),
         "text_columns": text_columns_of(eda, data) or None,
         "talk_columns": talks or None,
         "continued_columns": continued_columns_of(eda, data, talks) or None,
         "missing_depth": missing_depth_of(data),
-        "shapes": content_shapes(data, eda.recipe.GIVEN_SPLITS, record),
+        "shapes": with_kinds(problem, data, shapes),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
         **given_split(data, eda.recipe.GIVEN_SPLITS),
@@ -1591,6 +1598,64 @@ def read_values(
     result = (values, columns)
 
     return result
+
+
+def lettered(data: Any, shapes: Optional[dict]) -> list[str]:
+    """
+    種類ごとの番号を付ける候補になる, 文字の列の名前を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+    shapes: Optional[dict]
+        content_shapes の結果
+
+    Returns
+    ----------
+    names: list[str]
+        表の文字の列か, 画像や音声と一緒に置いた表の文字の列
+    """
+    names = [
+        name for name in letter_columns(data.frame) if isinstance(name, str)
+    ] if data.kind in ROW_KINDS else [
+        trait["column"] for trait in (shapes or {}).values()
+        if trait.get("text")
+    ]
+
+    return names
+
+
+def with_kinds(
+    problem: dict, data: Any, shapes: Optional[dict]
+) -> Optional[dict]:
+    """
+    1 件の形の記録に, 式で番号として使う文字の列の種類を足す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    data: Any
+        ML-EDA の Data
+    shapes: Optional[dict]
+        content_shapes の結果
+
+    Returns
+    ----------
+    traits: Optional[dict]
+        足した記録. 種類の並びは長いので, 使う課題 (式で組み立てる問題) だけに足
+        す (表で, 番号を付ける列が無ければ None)
+    """
+    if not is_composed(problem):
+        return shapes
+    kinds = kind_traits(data.frame, lettered(data, shapes))
+    if data.kind in ROW_KINDS:
+        traits = table_traits(data.frame.columns, kinds) or None
+    else:
+        traits = beside_kinds(shapes, kinds) if shapes else shapes
+
+    return traits
 
 
 def scenes_of(data: Any) -> Optional[dict]:
@@ -1877,6 +1942,30 @@ def photos_changed(problem: dict) -> bool:
     )
     changed = read and applies(problem, BY_ID[f"{PART}.role"]) and (
         is_composed(problem) != reading.get("photos", False)
+    )
+
+    return changed
+
+
+def kinds_changed(problem: dict) -> bool:
+    """
+    文字の列に種類ごとの番号を付けるかどうかが, データを読んだときの役割から変わ
+    ったかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    changed: bool
+        番号を付けるために読み直しが要るか (文字の列が無ければ, 記録 kinds が無
+        い. ほかの役割に替わったときは, 残っていても使わないので False)
+    """
+    reading = get_value(problem, "data.reading")
+    changed = isinstance(reading, dict) and (
+        reading.get("kinds") is False and is_composed(problem)
     )
 
     return changed
@@ -2722,7 +2811,8 @@ def value_array_findings(data: Any, ready: bool) -> list[dict]:
 
 def lettered_columns(problem: dict, data: Any) -> list[str]:
     """
-    書いた式で使う列のうち, 数でない列の名前を返す関数
+    書いた式で使う列のうち, 数でなく, 種類ごとの番号も付けられない列の名前を返す
+    関数
 
     文として学ぶ列は, 数に直すと学べないので除く
 
@@ -2747,6 +2837,7 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     used = source_names(reading.rows, used_data(problem, reading))
     names = [named[name] for name in used
              if named[name] in data.frame and named[name] not in written
+             and name not in reading.kinds
              and data.frame[named[name]].dtype.kind not in "biuf"]
 
     return names
@@ -2826,14 +2917,19 @@ def data_findings(
         ))
 
     # 書いた式で使う列 (数に直す手順はデータの分析で足すので, 警告だけ)
-    lettered = lettered_columns(problem, data)
-    if lettered:
+    unread = lettered_columns(problem, data)
+    if unread:
+        again = all(listed_kinds(data.frame[name]) for name in unread)
         found.append(finding(
             "warning", f"{PART}.compose.names",
-            f"式で使う列 {'、'.join(lettered)} は、数の列ではありません。カテ"
-            "ゴリの列は、データの分析で「ラベルエンコード」の手順を足して、数に"
-            "直してください。言語モデルに文として学ばせる列なら、「qa: 文 問いの"
-            "列 に続けて 答えの列」のような行を足して使います。"
+            f"式で使う列 {'、'.join(unread)} は、数の列ではありません。" + (
+                "データを入れ直すと、種類ごとに番号が付き、このまま使えます。"
+                if again else
+                "文字の列に番号を付けて使えるのは、同じ値が何度も出てきて、種類が "
+                f"2 から {MAX_NAMES:,} までの列です。日時の列などは、データの分"
+                "析で数に直してください。言語モデルに文として学ばせる列なら、「q"
+                "a: 文 問いの列 に続けて 答えの列」のような行を足して使います。"
+            )
         ))
 
     # 求める順番や選択の数と, データの件数

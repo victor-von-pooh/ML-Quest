@@ -7,6 +7,7 @@ from ml_quest.compose_check import (
     add_fault, check_reading, config_formula, used_names
 )
 from ml_quest.compose_draws import check_draws
+from ml_quest.compose_kinds import kind_faults, kind_notes, settle_kinds
 from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
@@ -69,10 +70,15 @@ def read_compose(
 
     # 前後の行の値は, 書き出した後はデータの列と同じ
     data = {**(data or {}), **row_shapes(reading.rows)}
+    settle_kinds(reading, data, traits or {})
     check_reading(reading, data, traits or {})
     check_uses(reading, data, traits or {})
     check_draws(reading, data)
-    reading.notes += [] if reading.faults else noted
+    if not reading.faults:
+        reading.faults += kind_faults(reading)
+        reading.notes = [] if reading.faults else [
+            *reading.notes, *noted, *kind_notes(reading)
+        ]
 
     return reading
 

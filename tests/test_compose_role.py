@@ -321,7 +321,8 @@ def test_table_problem(tmp_path: Path) -> None:
     problem = composed("inverse", table(tmp_path), tmp_path / "copies")
     names = next(item for item in questions(problem) if item["id"] == KEYS[0])
     assert names["help"].endswith(
-        "入れたデータで使える名前: 場所、時刻、温度、計器。"
+        "入れたデータで使える名前: 場所、時刻、温度、計器 (種類ごとの番号。0: A、"
+        "1: B)。"
     )
     assert handoff(problem)["needs"]["data"]["needed"] is True
     recipe = recipe_from(problem)["recipe"]
@@ -476,10 +477,15 @@ def test_rewritten_formulas_keep_the_reading(tmp_path: Path) -> None:
 
 def test_letter_columns_are_told(tmp_path: Path) -> None:
     """
-    式で使う列が文字の列なら, 学習を始める前に, 数に直す手順を伝える
+    式で使う列が, どの行も違う文字の列なら, 学習を始める前に, そのままでは使えな
+    いことを伝える
     """
     pytest.importorskip("ml_eda")
-    problem = composed("inverse", table(tmp_path), tmp_path / "copies")
+    source = table(tmp_path)
+    frame = pd.read_csv(source)
+    frame["計器"] = [f"{index} 番目の記録" for index in range(len(frame))]
+    frame.to_csv(source, index=False)
+    problem = composed("inverse", source, tmp_path / "copies")
     for used, words in (("温度", []), ("計器", ["計器"])):
         chosen = answer(problem, KEYS[1], (
             f"記録との差: mse(u(場所, 時刻), {used})\n"

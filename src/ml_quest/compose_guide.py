@@ -3,8 +3,8 @@
 import re
 
 from ml_quest.compose_names import (
-    ACTION, KIND_WORDS, STATE, TARGET_NAME, graph_names, listed_names,
-    renamed_data
+    ACTION, KIND_WORDS, STATE, TARGET_NAME, graph_names, kinds_text,
+    listed_names, renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
@@ -86,6 +86,8 @@ def known_names(problem: dict) -> list[dict]:
         else:
             column = columns[name]
             text = "データの列" + (f"「{column}」" if column != name else "")
+        if name in reading.kinds:
+            text += f"。種類ごとの番号で、{kinds_text(reading.kinds[name])}"
         known.append({"name": name, "text": text})
 
     return known

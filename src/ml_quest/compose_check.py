@@ -28,8 +28,8 @@ from ml_quest.compose_moments import (
     choice_note, growing_limits, moment_faults, moment_note, steady_limits
 )
 from ml_quest.compose_names import (
-    CONTENT_NAMES, LINK_NAMES, NODE_COUNT, is_one_network, plain_name,
-    renamed_data, size_text
+    CONTENT_NAMES, LINK_NAMES, MAX_NAMES, NODE_COUNT, is_one_network,
+    plain_name, renamed_data, size_text
 )
 from ml_quest.compose_near import check_near, note_whole
 from ml_quest.compose_public import (
@@ -247,8 +247,11 @@ class Checker:
                 if word in label_places(item.get(key, []))
             ), None)
             if word in self.words:
-                return (f"{word} は、入れたデータの表の、文字の列です。式で使え"
-                        "るのは、数の列だけです。")
+                return (
+                    f"{word} は、入れたデータの表の、文字の列です。式で使えるの"
+                    "は、数の列と、同じ値が何度も出てきて、種類が 2 から "
+                    f"{MAX_NAMES:,} までの文字の列です。"
+                )
             if word in self.origins.values():
                 hint = self.renamed_text(word)
             elif labeled:
@@ -1280,7 +1283,8 @@ def number_message(
     reading: Reading, name: str, traits: Mapping[str, Mapping]
 ) -> str:
     """
-    グラフのデータの番号を, モデルにそのまま渡していることを伝える関数
+    グラフのデータの番号か, 種類ごとの番号を, モデルにそのまま渡すか, モデルから
+    そのまま出していることを伝える関数
 
     番号の大きさには意味が無いので, 小数にして渡しても学べない
 
@@ -1299,14 +1303,16 @@ def number_message(
         直す所の文 (無ければ空)
     """
     numbers = {item for item, trait in traits.items()
-               if trait.get("shape") == []}
+               if trait.get("shape") == []} | {*reading.kinds}
     given = [tree.id for trees in passed_trees(reading, name)
              for tree in trees if isinstance(tree, ast.Name)]
     wanted = [port.get("like")
               for port in reading.networks[name]["outputs"].values()]
     passed = next((item for item in given if item in numbers), None)
     copied = next((item for item in wanted if item in numbers), None)
-    kinds = traits.get(passed or copied, {}).get("kinds")
+    kinds = traits.get(passed or copied, {}).get("kinds") or len(
+        reading.kinds.get(passed or copied, [])
+    )
     message = ""
     if passed is not None:
         message = (

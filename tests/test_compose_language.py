@@ -466,12 +466,12 @@ def test_written_task_has_no_warning(kind: str, tmp_path: Path) -> None:
 
 def test_other_letters_are_warned(tmp_path: Path) -> None:
     """
-    文の行に書いていない文字の列を式で使うと, 数に直す手順と, 文として学ぶと
-    きの書き方を伝える
+    文の行に書いていない, どの行も違う文字の列を式で使うと, 番号を付けて使える
+    列の決まりと, 文として学ぶときの書き方を伝える
     """
     table = write_talks(tmp_path, count=60)
     frame = pd.read_csv(table)
-    frame["kind"] = ["甲", "乙"] * 30
+    frame["kind"] = [f"{index} 番の人" for index in range(60)]
     frame.to_csv(table, index=False)
     problem = answer(tuned("answers", table, tmp_path / "copies",
                            "Qwen/Small"),
@@ -479,7 +479,7 @@ def test_other_letters_are_warned(tmp_path: Path) -> None:
     told, = [item["message"] for item in inspect_data(problem)["findings"]
              if item["id"] == f"{PART}.compose.names"]
     assert told.startswith("式で使う列 kind は、数の列ではありません。")
-    assert "「ラベルエンコード」" in told and "「qa: 文 問いの列" in told
+    assert "種類が 2 から 1,000 まで" in told and "「qa: 文 問いの列" in told
 
 
 @pytest.mark.parametrize("name", ["talks.jsonl", "talks.csv"])
