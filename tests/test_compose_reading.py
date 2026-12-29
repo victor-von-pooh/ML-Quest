@@ -212,6 +212,38 @@ def test_functions_of_ml_modelcontrol() -> None:
         assert set(entry["options"] or ()) <= set(wider["options"] or ()), name
 
 
+@pytest.mark.parametrize(("body", "right", "expected"), [
+    ("40, 2", "40 x 2", {"shape": [40, 2]}),
+    ("40, 2, 0..1", "40 x 2, 0..1", {"shape": [40, 2], "low": 0, "high": 1}),
+    ("40, 2, 始め 0.5", "40 x 2, 始め 0.5", {"shape": [40, 2], "start": 0.5}),
+    ("40, 2, 0..1, 始め 0.1 * normal(40, 2) + 0.5",
+     "40 x 2, 0..1, 始め 0.1 * normal(40, 2) + 0.5",
+     {"shape": [40, 2], "low": 0, "high": 1,
+      "start": "0.1 * normal(40, 2) + 0.5"}),
+    ("3, 8, 8, 0 以上", "3 x 8 x 8, 0 以上", {"shape": [3, 8, 8], "low": 0}),
+    # 同じ大きさを並べたもの, 「x」と「,」を混ぜたもの, 範囲や種類を間に書いたもの
+    ("2, 2", "2 x 2", {"shape": [2, 2]}),
+    ("3 x 8, 8", "3 x 8 x 8", {"shape": [3, 8, 8]}),
+    ("40, 0..1, 2", "40 x 2, 0..1", {"shape": [40, 2], "low": 0, "high": 1}),
+    ("整数, 40, 2, 0..5", "整数, 40 x 2, 0..5",
+     {"shape": [40, 2], "low": 0, "high": 5, "integer": True}),
+    # 行に名前を付けたもの
+    ("[東, 西], 2", "[東, 西] x 2", {"shape": [2, 2], "rows": ["東", "西"]})
+])
+def test_sizes_are_joined(body: str, right: str, expected: dict) -> None:
+    """
+    求める値の大きさを「,」で並べると, 「x」でつなぐことを伝え, ほかの項目を変
+    えずに直した行を出す. 直した行は, そのまま写せば読める
+    """
+    fault, = read_compose(f"p: 求める {body}", "合計: sum(p^2)").faults
+    assert "大きさは、「,」ではなく「x」でつないで書きます。" in fault.message
+    assert fault.example == f"p: 求める {right}"
+    reading = read_compose(fault.example, "合計: sum(p^2)")
+    assert reading.faults == []
+    found = reading.unknowns["p"]
+    assert {key: found.get(key) for key in expected} == expected
+
+
 def test_taken_names_of_torch() -> None:
     """
     モデルに付けられない名前は, PyTorch の入れ物が使っている名前の全て. ほかの

@@ -2011,7 +2011,8 @@ def unknown_of(
     unknown: dict = {"each": True} if any(map(EACH.match, pieces)) else {}
     labels: dict[str, str] = {}
     held: dict[int, list[str]] = {}
-    for piece in pieces:
+    sized = 0
+    for index, piece in enumerate(pieces):
         if STARTS_PIECE.fullmatch(piece) or TRY_PIECE.fullmatch(piece):
             continue
         inner = piece[repeated.end():] if (
@@ -2061,8 +2062,12 @@ def unknown_of(
                            columns=sides[-1])
         elif sides:
             unknown.update(labeled_shape(name, sides))
+            sized = index
         elif shape and "shape" not in unknown:
             unknown["shape"] = shape
+            sized = index
+        elif shape:
+            raise split_sizes(name, pieces, sized)
         elif limits:
             unknown["low"], unknown["high"] = limits
             labels = dict(zip(("low", "high"), written_ends(rest)))
@@ -2092,6 +2097,39 @@ def unknown_of(
     check_ends(name, body, unknown, labels)
 
     return unknown
+
+
+def split_sizes(name: str, pieces: list[str], sized: int) -> LineError:
+    """
+    「,」で分けて書いた大きさを「x」でつなぐように伝える, エラーを作る関数
+
+    同じ欄の normal(40, 2) は大きさを「,」で並べるので, 求める値も同じように書か
+    れることがある
+
+    Parameters
+    ----------
+    name: str
+        名前
+    pieces: list[str]
+        「求める」の後を「,」で分けた項目. 例: 40, 2, 0..1
+    sized: int
+        初めに大きさを読んだ項目の番号
+
+    Returns
+    ----------
+    error: LineError
+        エラー (直した行には, 範囲や始めの値を変えずに残す)
+    """
+    rest = pieces[sized + 1:]
+    joined = " x ".join([pieces[sized], *filter(shape_of, rest)])
+    kept = [piece for piece in rest if not shape_of(piece)]
+    error = LineError(
+        "求める値の大きさは、「,」ではなく「x」でつないで書きます。「,」の後には、"
+        "範囲 (0..1) や始めの値 (始め 0) などを書きます。",
+        f"{name}: 求める {', '.join([*pieces[:sized], joined, *kept])}"
+    )
+
+    return error
 
 
 def countable(kinds: Mapping[str, list[str]]) -> list[str]:
