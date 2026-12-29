@@ -45,6 +45,11 @@ WALK = ("Q: モデル 25 -> 4\nT: モデル 25 -> 4, Q を 0.02 で追う\n"
         "左上のマスの良さ: max(Q(one_hot(zeros(1), 25)))",
         "進む向き: argmax(Q(one_hot(今のマス, 25)), dim=1)")
 
+# 左上のマスから出口までは 8 歩なので, 良さは 0.9 の 7 乗になる. それと比べて,
+# 結果に使う時点を選ぶ値
+CHOSEN = ("\n左上のマスの良さのずれ (小さいほど良い、最良の時点を選ぶ): "
+          "abs(max(Q(one_hot(zeros(1), 25))) - 0.9^7)")
+
 
 def read(formula: str) -> tuple[list[str], list[str]]:
     """
@@ -266,7 +271,7 @@ def test_train_after_the_noticed_lines_are_fixed(tmp_path: Path) -> None:
     problem = composed("transport", tmp_path / "walks.csv",
                        tmp_path / "copies")
     texts, told = dict(zip(FIELDS, WALK)), []
-    for _ in range(4):
+    for _ in range(5):
         for part, text in texts.items():
             problem = answer(problem, f"{PART}.compose.{part}", text)
         reading = read_composed(problem)
@@ -281,10 +286,18 @@ def test_train_after_the_noticed_lines_are_fixed(tmp_path: Path) -> None:
                 part = next(part for part in texts if before in texts[part])
                 texts[part] = texts[part].replace(before, after)
 
+            # 目標は学習中のモデルを追いかけるモデルが出すので, 差は学習の初めに
+            # も小さい. 時点を選ぶ値も書く
+            if "学習中のモデルを追いかけるモデルが出した値から計算する" in (
+                found.message
+            ):
+                assert "(小さいほど良い、最良の時点を選ぶ)" in found.message
+                texts["measures"] += CHOSEN
+
     # まとまらなかった値を件ごとの数と計算する 2 つの行は, 計算できないので直す
-    # 所, 番号を選ぶだけの行は確認
+    # 所. 時点を選ぶ値の無い式と, 番号を選ぶだけの行は確認
     assert told == [(True, "names", 4), (True, "terms", 1),
-                    (False, "uses", 1)]
+                    (False, "terms", 1), (False, "uses", 1)]
     assert compose_notes(problem) == []
 
     project = tmp_path / "project"
