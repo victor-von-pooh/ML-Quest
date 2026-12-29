@@ -184,6 +184,7 @@ def content_shapes(
     if choice.get("form") == PACKED:
         made = [column for column in ARRAY_COLUMNS
                 if TARGET_NAME in shapes or not column.startswith(TARGET_NAME)]
+        made += [item["column"] for item in paired]
         shapes |= {name: {**trait, "packed": True} for name, trait
                    in beside_traits(data.frame, shapes, [
                        column for column in data.frame if column not in made

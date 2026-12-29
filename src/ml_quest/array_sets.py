@@ -1,7 +1,7 @@
-# 数値の配列のフォルダで, どのファイルを集めて 1 件にするかの決定. 部品にかかる力,
-# 形, 温度の分布から, 部品が動いた量を求める課題では, 1 件に 2 種類以上の配列を使
-# う. 種類ごとのフォルダも, クラスごとのフォルダも, 中のファイルの名前がそろうので,
-# 名前だけでは見分けられない. 読み方を件の数と一緒に見せて聞き, 答えで読み直す
+# 数値の配列のフォルダか .npz で, どの配列を集めて 1 件にするかの決定. 部品にかかる
+# 力, 形, 温度の分布から, 部品が動いた量を求める課題では, 1 件に 2 種類以上の配列を
+# 使う. 種類ごとのフォルダも, クラスごとのフォルダも, 中のファイルの名前がそろうの
+# で, 名前だけでは見分けられない. 読み方を件の数と一緒に見せて聞き, 答えで読み直す
 from pathlib import Path
 from typing import Any, Optional
 
@@ -19,6 +19,14 @@ from ml_quest.questions import (
 # で確かめる)
 INPUT_OPTION, TARGET_OPTION = "input", "target"
 
+# 1 つの .npz の読み込みの名前と拡張子, 入力と正解のほかの配列も読むかの設定の名前
+# (ML-EDA の写し. 同じことをテストで確かめる)
+FILE_LOADER, FILE_SUFFIX = "array_file", ".npz"
+EXTRA_OPTION = "extra_arrays"
+
+# 組の読み方で決まる, 読み込みの設定
+SET_OPTIONS = (FOLDERS_OPTION, EXTRA_OPTION, INPUT_OPTION, TARGET_OPTION)
+
 # 問いの値. 名前の並びを種類とみなすか, 種類と計算を入れ替えるか, 1 つのファイルを
 # 1 件とするか
 KINDS_WAY, SWAPPED_WAY, SINGLE_WAY = "kinds", "swapped", "single"
@@ -35,7 +43,7 @@ def with_sets(
     eda: Any
 ) -> tuple[dict, Optional[dict]]:
     """
-    1 件に 2 種類以上の配列がそろうフォルダを, 組として読む設定を返す関数
+    1 件に 2 種類以上の配列がそろうフォルダか .npz を, 組として読む設定を返す関数
 
     Parameters
     ----------
@@ -60,14 +68,16 @@ def with_sets(
         (求めたい配列. 選んでいなければ None). 組に見えないか, 読み方を設定で選
         んでいれば None
     """
-    if {FOLDERS_OPTION, INPUT_OPTION, TARGET_OPTION} & {*options} or (
-        not location.is_dir()
+    if {*SET_OPTIONS} & {*options} or not (
+        location.is_dir() or location.suffix.lower() == FILE_SUFFIX
     ):
         return options, None
     name = loader or next(
         (item["loader"] for item in eda.detect(location, **options)), ""
     )
-    guess = eda.guess_kinds(location) if name == FOLDER_LOADER else None
+    guess = eda.guess_kinds(location) if (
+        name in (FOLDER_LOADER, FILE_LOADER)
+    ) else None
     if guess is None:
         return options, None
     record = {**guess, "way": SINGLE_WAY, "sought": None}
@@ -163,10 +173,12 @@ def same_sets(first: dict, second: dict) -> bool:
     Returns
     ----------
     same: bool
-        一番もっともらしい読み方の, 種類の名前が同じなら True (件の数は違っても
-        よい)
+        一番もっともらしい読み方の, 種類の名前が同じなら True (件の数と, 名前の
+        順は違ってもよい. .npz では, ファイルに入れた順に並ぶため)
     """
-    same = first["readings"][0]["names"] == second["readings"][0]["names"]
+    names = [sorted(record["readings"][0]["names"])
+             for record in (first, second)]
+    same = names[0] == names[1]
 
     return same
 
@@ -459,9 +471,15 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
     first = record["readings"][0]
     if not is_composed(problem):
         # クラスごとのフォルダを予測に使う課題では, 組にするように勧めない
-        note = ("info", "data.source", (
+        held = (
+            f"1 件に使える配列が {len(first['names'])} つ "
+            f"({named(first['names'])}) あります。"
+        ) if first["options"].get(EXTRA_OPTION) else (
             f"名前の {named(first['names'])} の所だけが違う配列が "
-            f"{first['items']:,} 組あります。「予測する」などの学習のコードは、"
+            f"{first['items']:,} 組あります。"
+        )
+        note = ("info", "data.source", (
+            f"{held}「予測する」などの学習のコードは、"
             "入力に 1 種類の配列だけを使います。1 件に 2 種類以上の配列を使うな"
             "ら、役割を「式で組み立てる」にしてください。"
         )) if record["clear"] else None
