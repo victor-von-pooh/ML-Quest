@@ -495,7 +495,9 @@ def check_reading(
     # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所
     if not reading.faults:
         settled = Shapes(reading, opened(data, UNEVEN_PARTS))
-        reading.faults += follow_misfits(settled) or misfits(settled)
+        reading.faults += follow_misfits(settled) or misfits(
+            settled, Shapes(reading, data)
+        )
     if not reading.faults:
         check_stepped(reading)
     if not reading.faults:
