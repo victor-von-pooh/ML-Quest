@@ -9,7 +9,7 @@ from typing import Any, Optional
 import pytest
 import yaml
 
-from ml_quest.composed import STARTS_TABLE, has_aim
+from ml_quest.composed import SHARED_TABLE, STARTS_TABLE, has_aim
 from ml_quest.verdict import (
     MISSING_EVALUATION, MISSING_TITLE, NOT_RECORDED, Evaluation, Verdict,
     verdict_of
@@ -965,6 +965,182 @@ def test_broken_conditions_are_told_before_copies() -> None:
     assert "「エポック数」を減らして" not in verdict.text
 
 
+FLAT = "いつも平均を答えたときと変わらない値があります"
+
+
+def averaged(
+    *rows: tuple[str, float, float, Optional[float]], count: int = 600,
+    valid: Optional[float] = None
+) -> Evaluation:
+    """
+    いつも平均を答えたときとの比べの表を作る関数
+
+    Parameters
+    ----------
+    rows: tuple[str, float, float, Optional[float]]
+        式の名前, テストでの値, 平均を答えたときの値, 学習に使った件での値 (None
+        なら行を書かない)
+    count: int = 600
+        件数
+    valid: Optional[float] = None
+        検証での値 (None ならテストと同じ)
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        評価
+    """
+    found = []
+    for name, value, flat, trained in rows:
+        found += [
+            {"name": name, "split": split, "count": count, "value": held,
+             "flat": flat} for split, held in (
+                ("valid", value if valid is None else valid), ("test", value)
+            )
+        ]
+        if trained is not None:
+            found.append({"name": name, "split": "train", "count": None,
+                          "value": trained, "flat": None})
+
+    return Evaluation(name="flat", split="test", kind="table", rows=found,
+                      total_rows=len(found), columns=list(found[0]))
+
+
+@pytest.mark.parametrize(("value", "trained", "told"), [
+    # 学習に使った件でだけ下がっている
+    (0.0125, 0.0003, [
+        "0.0125 で、受け取った値を見ずにいつも平均を答えたときの 0.0133 と変わ"
+        "りません。", "学習に使った件では 0.0003 まで下がっています。",
+        "学習用の件数を増やしてください。"
+    ]),
+    # 学習に使った件でも同じ
+    (0.0133, 0.0134, [
+        "0.0133 と変わりません。",
+        "学習に使った件でも、平均を答えたときより良くなっていません。",
+        "エポック数が足りているかと、受け取る値に答えの手がかりが入っているかを"
+        "確認してください。"
+    ]),
+    # 平均より悪い. 学習に使った件での値が無ければ, 事実だけを伝える
+    (0.02, None, ["いつも平均を答えたときの 0.0133 より悪い値です。"])
+])
+def test_answer_as_flat_as_the_average_is_told(
+    value: float, trained: Optional[float], told: list[str]
+) -> None:
+    """
+    学習に使っていない件での値が, いつも平均を答えたときと変わらなければ, 学習前よ
+    り良くなっていても見出しで伝える. 学べていないとは言い切らない
+    """
+    found = tables([aim("強さ", value, 0.5)])
+    before = verdict_of(found)
+    after = verdict_of([*found, averaged(("強さ", value, 0.0133, trained))])
+    assert before.title == "学習前より良い値になりました"
+    assert (after.title, after.level) == (FLAT, "unclear")
+    assert after.text.startswith(before.text.split("。")[0])
+    assert "「強さ」は、学習に使っていない件での値が " in after.text
+    assert all(text in after.text for text in told)
+    assert "学べていません" not in after.text
+    assert ("件数を増やして" in after.text) == (trained == 0.0003)
+    assert ("手がかり" in after.text) == (trained == 0.0134)
+
+
+@pytest.mark.parametrize("table", [
+    # 平均より良い, 検証では良い, 件が少ない, 平均の値が 0, 別の表
+    averaged(("強さ", 0.011, 0.0133, 0.01)),
+    averaged(("強さ", 0.0133, 0.0133, 0.01), valid=0.005),
+    averaged(("強さ", 0.0133, 0.0133, 0.01), count=19),
+    averaged(("強さ", 0.0133, 0.0, 0.01)),
+    Evaluation(name="flat", split="test", kind="table", rows=[{"元": 1}],
+               total_rows=1, columns=["元"])
+])
+def test_better_than_the_average_is_not_told(table: Evaluation) -> None:
+    """
+    平均より良いか, 偶然かもしれなければ, 今までの結論のまま
+    """
+    found = tables([aim("強さ", 0.0133, 0.5)])
+    assert verdict_of([*found, table]) == verdict_of(found)
+
+
+def test_many_flat_values_are_shortened() -> None:
+    """
+    式が多ければ 3 つまで書き, 次にすることは 1 回だけ書く
+    """
+    names = "あいうえお"
+    found = tables([aim(name, 1.0, 5.0) for name in names])
+    text = verdict_of([
+        *found, averaged(*((name, 1.0, 1.0, 0.1) for name in names))
+    ]).text
+    assert text.count("学習に使っていない件での値が ") == 3
+    assert "ほかに 2 つの式も、いつも平均を答えたときと変わりません。" in text
+    assert text.count("学習用の件数を増やしてください。") == 1
+
+
+def test_stronger_titles_are_kept_over_the_average() -> None:
+    """
+    守れていない条件と悪くなった値の見出しは, 平均の見出しより先に伝える. 学習で
+    何も動かなかったときと, 値が数にならなかったときは, 平均のことを書かない
+    """
+    flat = averaged(("強さ", 1.0, 1.0, 1.0))
+    for rows in ([aim("強さ", 1.0, 5.0), condition("端", 1.0, 1.0, 1.0)],
+                 [aim("強さ", 1.0, 0.5)]):
+        found = tables(rows)
+        verdict = verdict_of([*found, flat])
+        assert verdict.title == verdict_of(found).title != FLAT
+        assert "いつも平均を答えたときの 1 と変わりません。" in verdict.text
+    for value in (float("nan"), 1.0):
+        found = tables([aim("強さ", value, 1.0)])
+        assert verdict_of([*found, flat]) == verdict_of(found)
+
+
+def test_average_is_told_with_training_longer() -> None:
+    """
+    既知の値に届いていない課題では, 件数を増やすことと, 学習を長くすることの両方を
+    勧める
+    """
+    found = tables([aim("誤差", 1.0, 5.0)],
+                   {"木の割合": (None, 0.656, 0.132, 1.0)})
+    verdict = verdict_of([*found, averaged(("誤差", 1.0, 1.0, 0.1))])
+    assert verdict.title == FLAT
+    assert "学習用の件数を増やしてください。" in verdict.text
+    assert verdict.text.count(LONGER) == 1
+    assert verdict.text.index("学習用の件数") < verdict.text.index(LONGER)
+
+
+@pytest.mark.parametrize("made", [0.0125, 0.0634, 0.09])
+def test_average_is_told_instead_of_copies(made: float) -> None:
+    """
+    平均しか学んでいないモデルが作った値では, 写しかどうかを重ねて伝えない. 別のモ
+    デルが作った値では, 両方を伝える
+    """
+    found = tables([aim("速度", 1.0, 5.0)])
+    flat, near = averaged(("速度", 1.0, 1.0, 1.0)), neared("picture", made)
+    alone = verdict_of([*found, flat])
+
+    def shared(term: str) -> Evaluation:
+        """
+        同じモデルを使う値の表を作る関数
+
+        Parameters
+        ----------
+        term: str
+            式の名前
+
+        Returns
+        ----------
+        evaluation: Evaluation
+            評価
+        """
+        return Evaluation(
+            name=SHARED_TABLE, split=None, kind="table",
+            rows=[{"use": "作った物", "term": term}], total_rows=1,
+            columns=["use", "term"]
+        )
+
+    assert verdict_of([*found, flat, near, shared("速度")]) == alone
+    for other in ([], [shared("ほかの式")]):
+        both = verdict_of([*found, flat, near, *other])
+        assert both.title == FLAT and "「作った物」" in both.text
+
+
 LONGER = ("「学習を起動」の画面で「エポック数」を増やして学習し直し、既知の値に近"
           "づくかを見てください。近づかなければ、式とデータを確認してください。")
 
@@ -1360,6 +1536,23 @@ def test_run_directory_is_read(tmp_path: Path) -> None:
     # 式ごとの値の表が無ければ, 今までどおり記録していない
     (tmp_path / "evaluations/terms.json").unlink()
     assert read_verdict(tmp_path).reason == NOT_RECORDED
+
+
+def test_shared_model_is_read_from_the_config(tmp_path: Path) -> None:
+    """
+    実験の設定から, 平均と変わらない式と同じモデルを使う値を見分ける
+    """
+    found = [*tables([aim("速度", 1.0, 5.0)]),
+             averaged(("速度", 1.0, 1.0, 1.0)), neared("picture", 0.0125)]
+    write_run(tmp_path, found, {
+        "models": {"V": {}},
+        "terms": {"速度": {"formula": "mse(V(image), image)"}},
+        "uses": {"作った物": {"formula": "V(noise(image))"}}
+    })
+    verdict = read_verdict(tmp_path)
+    assert verdict.title == FLAT and "とほとんど同じ" not in verdict.text
+    (tmp_path / "config.yaml").unlink()
+    assert "とほとんど同じ絵" in read_verdict(tmp_path).text
 
 
 @pytest.mark.parametrize("worst, reason", [
