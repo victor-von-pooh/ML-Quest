@@ -78,8 +78,9 @@ COLOR_STEP = "RGB への変換"
 # 名前に書いていないときの, 画像のモデルが読む画像の高さと幅
 IMAGE_SIDE = 224
 
-# VAE は縦横を 8 分の 1 に縮めるので, 画像の高さと幅はこの数の倍数. 大きい画像は
-# 手元の PC で学べる大きさ (LATENT_SIDE の 2 乗の画素の数) にする
+# VAE は縦横を 8 分の 1 に縮めるので, 画像の高さと幅はこの数の倍数. 縦か横が
+# LATENT_LIMIT より大きい画像は, 手元の PC で学べる大きさ (VAE に渡すなら,
+# LATENT_SIDE の 2 乗の画素の数) に縮める
 LATENT_STEP, LATENT_LIMIT, LATENT_SIDE = 8, 512, 256
 
 # 公開の音のモデルのほとんどが学習した, 音のサンプリング周波数
@@ -625,14 +626,49 @@ def latent_size(shape: Optional[list]) -> list[int]:
     return size
 
 
+def sees_made(reading: Reading, name: str) -> bool:
+    """
+    公開のモデルに, 学習するモデルが作った値を渡しているかを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        公開のモデルの名前
+
+    Returns
+    ----------
+    made: bool
+        渡す式か, その途中の量か繰り返しの中で, 学習するモデルを呼んでいれば
+        True
+    """
+    book, seen = Shapes(reading, {}).book, set()
+    trees = [tree for given in passed_trees(reading, name) for tree in given]
+    while trees:
+        fresh = {node.id for node in ast.walk(trees.pop())
+                 if isinstance(node, ast.Name)} - seen
+        seen |= fresh
+        trees += [book.rows[key] for key in fresh if key in book.rows]
+        loops = [book.owners[key] for key in fresh if key in book.owners]
+        trees += [tree for loop in loops for tree in (
+            *loop.starts.values(), *loop.nexts.values()
+        )]
+    made = any(key in reading.models and not is_public(reading, key)
+               for key in seen)
+
+    return made
+
+
 def own_sides(reading: Reading) -> dict[str, int]:
     """
     渡された画像の大きさを自分で合わせる, 画像の特徴のモデルを返す関数
 
     大きさの違うモデルに同じ画像を渡す課題では, データの分析の手順で 1 つの大き
     さにそろえても, どちらかが読めない. VAE は渡した画像と同じ大きさで計算する
-    ので, 特徴のモデルに合わせて広げると, 時間とメモリが何倍にもなる. VAE で作っ
-    た画像は, 途中で大きさを変える手順も挟めない
+    ので, 特徴のモデルに合わせて広げると, 時間とメモリが何倍にもなる. 学習する
+    モデルが作る画像も, 入れた画像と同じ大きさにしたい. どちらの作った画像にも,
+    途中で大きさを変える手順は挟めない
 
     Parameters
     ----------
@@ -642,15 +678,17 @@ def own_sides(reading: Reading) -> dict[str, int]:
     Returns
     ----------
     sides: dict[str, int]
-        モデルの名前から, 合わせる高さと幅 (VAE も使わず, モデルの大きさも 1 つ
-        なら, 今までどおりデータの分析の手順でそろえるので空)
+        モデルの名前から, 合わせる高さと幅 (入れた画像だけを渡し, VAE も使わず,
+        モデルの大きさも 1 つなら, データの分析の手順でそろえるので空)
     """
     networks = {name: reading.networks[name]
                 for name in public_names(reading, IMAGE)}
     sides = {name: image_side(network["pretrained"])
              for name, network in networks.items() if "part" not in network}
     paired = any("part" in network for network in reading.networks.values())
-    if not paired and len({*sides.values()}) < 2:
+    if not paired and len({*sides.values()}) < 2 and not any(
+        sees_made(reading, name) for name in sides
+    ):
         sides = {}
 
     return sides
@@ -727,12 +765,15 @@ def fitting_steps(
     given = [fed[name] for name in pictures if name in fed]
     if not given:
         return steps
-    network = max(given, key=lambda item: (
-        "part" in item, image_side(item["pretrained"])
-    ))
-    size = latent_size(shape) if "part" in network else (
-        [image_side(network["pretrained"])] * 2
-    )
+    sides = own_sides(reading)
+    if any("part" in network for network in given):
+        size = latent_size(shape)
+    elif sides and shape and max(shape[1:]) <= LATENT_LIMIT:
+        # どの大きさの画像も読めるので, 入れた大きさのまま使う
+        size = shape[1:]
+    else:
+        size = [max(image_side(network["pretrained"])
+                    for network in given)] * 2
     if (shape or [])[1:] != size:
         steps.append({"op": "resize", "width": size[1], "height": size[0]})
 
@@ -770,10 +811,10 @@ def fitting_text(
     if models and picture in names:
         side = sides.get(picture)
         turned = "、".join(f"{name} は {own} x {own}"
-                          for name, own in fitted.items() if own != side)
-        size = f"「画像のリサイズ」で {side} x {side} に、" if side else (
-            f"「画像のリサイズ」で高さと幅を {LATENT_STEP} の倍数に、"
-            if side == "" else ""
+                          for name, own in fitted.items())
+        size = "" if side is None else "「画像のリサイズ」で" + (
+            f"高さと幅を {LATENT_STEP} の倍数に、" if side == "" else
+            "どれも同じ大きさに、" if fitted else f" {side} x {side} に、"
         )
         texts.append(
             f"公開の画像のモデル {models} に渡せるように、画像は、{size}「"

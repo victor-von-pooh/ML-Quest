@@ -19,6 +19,7 @@ from typing import Any, NamedTuple, Optional
 
 from ml_quest.compose_search import more_tries, tries_example
 from ml_quest.compose_starts import USUAL_STARTS, more_starts, starts_example
+from ml_quest.compose_tuned import seen_text
 from ml_quest.formula_syntax import FUNCTIONS
 
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
@@ -47,6 +48,10 @@ STARTS_TABLE = "始めの値"
 
 # 守る条件の守り具合だけを測る値の表の名前 (ml_quest.compose_kept が選ぶ)
 KEPT_TABLE = "条件の守り具合を測る値"
+
+# 言語モデルの調整で, 何の文に近づけたかの表の名前 (ml_quest.compose_tuned が見分
+# ける). 調整したモデルが文を書いた実験にだけある
+TUNED_TABLE = "近づけた文"
 
 # 答えが割れて, 残した答えに着いたものがこの数以下なら, 試す数を増やすことを勧め
 # る. 何度も着いた答えなら, 数を増やしても変わりにくい
@@ -325,8 +330,11 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     longer = found.short and not moving and (
         evaluations.get(STARTS_TABLE) is None
     )
+    tuned = getattr(evaluations.get(TUNED_TABLE), "rows", [])
+    count = sum(map(len, found.names.values()))
     text = "".join([
-        *conclusions_of(found, rival), *moving,
+        *conclusions_of(found, rival),
+        *([] if lost else [seen_text(row, count) for row in tuned]), *moving,
         *nexts_of(found, lost, worse, rival, bool(moving), longer),
         *([] if lost else range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
