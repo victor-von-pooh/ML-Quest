@@ -73,14 +73,21 @@ def counted_message(checker: "Checker", text: str, used: bool = False) -> str:
     source, tree = parsed(text)
     known = {normal_name(name)
              for name in (*checker.names, PROGRESS, STEP)}
+    usable = {*known, *FUNCTIONS}
     node = next((node for node in ast.walk(tree or ast.Constant(0))
-                 if is_counted(node, {*known, *FUNCTIONS})), None)
+                 if is_counted(node, usable)), None)
     if node is None:
         return ""
     name = node.func.id
     place, alike, (made, making) = MADE[name]
-    texts = [spliced(source, item) for item in node.args]
-    count, sizes = texts[place], texts[place + 1:]
+    count = spliced(source, node.args[place])
+
+    # ほかの数にも使えない名前があれば, 数に替えた例だけを出す
+    others = [item for item in node.args if item is not node.args[place]]
+    broken = any(is_refused(item, usable) for item in others)
+    texts = [str(EXAMPLE_COUNT) if is_refused(item, usable)
+             else spliced(source, item) for item in node.args]
+    sizes = texts[place + 1:]
     clear = COUNTS.fullmatch(count)
     if not clear and any(
         near_names(item, known) for item in formula_names(node.args[place])
@@ -94,7 +101,7 @@ def counted_message(checker: "Checker", text: str, used: bool = False) -> str:
     refused = f"{spliced(source, node)} の {count} は、式では使えません。"
     if used:
         return f"{refused}「{fixed}」と書くと、使うときに作る数を決められます。"
-    like = like_text(checker, sizes)
+    like = "" if broken else like_text(checker, sizes)
     if not like:
         return f"{refused}作る数を、「{fixed}」のように数で書いてください。"
     each = alike.format(like=like, most=wrapped(texts[0]))
@@ -132,14 +139,33 @@ def is_counted(node: ast.AST, known: set[str]) -> bool:
         name in ("noise", "uniform_noise") and len(node.args) == 1
     ):
         return False
-    count = node.args[place]
-    counted = ast.unparse(count) == "-1" or any(
+
+    return is_refused(node.args[place], known)
+
+
+def is_refused(count: ast.expr, known: set[str]) -> bool:
+    """
+    並べる数に, 式で使えないものを書いたかを返す関数
+
+    Parameters
+    ----------
+    count: ast.expr
+        並べる数の式
+    known: set[str]
+        式で使える名前 (値, モデル, 関数)
+
+    Returns
+    ----------
+    refused: bool
+        使えない名前, 形を調べる書き方, -1 のどれかなら True
+    """
+    refused = ast.unparse(count) == "-1" or any(
         isinstance(item, ast.Attribute) or isinstance(item, ast.Name)
         and normal_name(item.id) not in {*known, *CONSTANTS}
         for item in ast.walk(count)
     )
 
-    return counted
+    return refused
 
 
 def like_text(checker: "Checker", sizes: list[str]) -> str:
