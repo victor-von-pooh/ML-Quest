@@ -105,26 +105,91 @@ def test_number_columns_are_names(pictures: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("kind", ["audio", "array"])
-def test_tables_beside_other_files(tmp_path: Path, kind: str) -> None:
+@pytest.mark.parametrize(("kind", "whole"), [
+    ("audio", "reshape(audio, -1, 64)"), ("array", "reshape(array, -1, 64)"),
+    ("clouds", "points[:, :, 0]")
+])
+def test_tables_beside_other_files(
+    tmp_path: Path, kind: str, whole: str
+) -> None:
     """
-    音声と配列でも, 一緒に置いた表の数の列を式で使え, 数がそのまま書き出される
+    音声と配列と点群でも, 一緒に置いた表の数の列を式で使え, 数がそのまま書き出さ
+    れる
     """
+    source = tmp_path / "data"
     if kind == "audio":
-        source, name = write_sounds(tmp_path / "data"), "audio"
+        write_sounds(source)
+    elif kind == "array":
+        write_arrays(source, "inputs", (8, 8))
     else:
-        source = write_arrays(tmp_path / "data", "inputs", (8, 8))
-        name = "array"
+        source.mkdir()
+        for index in range(ITEMS):
+            np.savetxt(source / f"{index:02}.xyz", np.random.default_rng(
+                index
+            ).normal(size=(64, 3)))
     write_table(source, sorted(
         file for file in source.rglob("*") if file.is_file()
     ))
     problem = written(attach_data(started(), str(source)), (
-        "G: モデル 角度 -> 64", f"差: mse(G(角度), reshape({name}, -1, 64))"
+        "G: モデル 角度 -> 64", f"差: mse(G(角度), {whole})"
     ))
     assert problem["data"]["shapes"]["角度"]["shape"] == [1]
     arrays = exported(problem, tmp_path / "dataset")
     assert len(arrays["x"]) == len(arrays[BESIDE_NAME])
     assert set(arrays[BESIDE_NAME][:, 0] % 10) == {0}
+
+
+@pytest.mark.parametrize(("goal", "size"), [
+    ("target", "高さ"), ("label", "width")
+])
+def test_any_column_beside_flat_pictures(
+    tmp_path: Path, goal: str, size: str
+) -> None:
+    """
+    写真を 1 つのフォルダに並べて置いた表では, 正解やクラスや写真の幅と同じ名前
+    の数の列も, 書いたままの名前で式に使え, 数がそのまま書き出される
+    """
+    source = write_pictures(tmp_path / "data", ("shots", "other"))
+    root = source / "shots"
+    files = sorted(root.iterdir())
+    pd.DataFrame({
+        "file_name": [file.name for file in files],
+        goal: range(len(files)), size: [index * 3 for index in range(
+            len(files)
+        )]
+    }).to_csv(root / "metadata.csv", index=False)
+    problem = written(attach_data(started(), str(root)), (
+        f"G: モデル image, {size} -> 1",
+        f"差: mse(G(image, {size}), {goal})"
+    ))
+    shapes = problem["data"]["shapes"]
+    assert list(shapes) == ["image", goal, size]
+    assert all(shapes[name]["beside"] for name in (goal, size))
+    texts = {item["name"]: item["text"] for item in known_names(problem)}
+    assert {texts[name] for name in (goal, size)} == {
+        "データの画像と一緒に置いた表の列"
+    }
+    values = exported(problem, tmp_path / "dataset")[BESIDE_NAME]
+    np.testing.assert_array_equal(values[:, 1], values[:, 0] * 3)
+
+
+def test_classes_beside_pictures_stay_classes(tmp_path: Path) -> None:
+    """
+    写真と一緒に置いた表の target が種類の名前なら, 今までどおり写真のクラスと
+    して読み, 式の名前にはしない. 一緒に書いた数の列は使える
+    """
+    source = write_pictures(tmp_path / "data", ("shots", "other"))
+    root = source / "shots"
+    files = sorted(root.iterdir())
+    pd.DataFrame({
+        "file_name": [file.name for file in files],
+        "target": (["猫", "犬"] * len(files))[:len(files)],
+        "高さ": range(len(files))
+    }).to_csv(root / "metadata.csv", index=False)
+    problem = attach_data(started(), str(root))
+    assert list(problem["data"]["shapes"]) == ["image", "高さ"]
+    columns = problem["information"]["columns"]
+    assert "label" in columns and "target" not in columns
 
 
 def test_used_columns_reach_the_dataset(
