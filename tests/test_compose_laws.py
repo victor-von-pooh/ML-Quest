@@ -2,6 +2,7 @@
 役割「式で組み立てる」の, 測った値に合う式を形から探す課題のテスト
 """
 
+import json
 import math
 from pathlib import Path
 import subprocess
@@ -25,12 +26,14 @@ from ml_quest.compose_role import compose_texts, read_composed, takes_all_rows
 from ml_quest.handoff import stage_needs
 from ml_quest.verdict import Evaluation, Verdict, verdict_of
 from ml_quest.verdict_files import read_verdict
+from test_compose_training import export_dataset
 
 # 測った値の表の列の, 1 件の形
 TABLE = {"x": [1], "z": [1], "y": [1]}
 
 # 書き出しと学習まで通す課題の, 4 つの欄の答え. 表の 1 行ずつで決まる値と, 揺れ
-# る振り子の角度の記録から差分で求める加速度
+# る振り子の角度の記録から差分で求める加速度と, 落ちる物の速さの記録から差分で求め
+# る加速度
 TASKS = {
     "table": ("f: 求める式 x, z", "合わせる: f(x, z) = y",
               "ずれ (小さいほど良い): mean(abs(f(x, z) - y))",
@@ -41,7 +44,9 @@ dt: 0.01
 加速度 = (角度[2:] - 2 * 角度[1:-1] + 角度[:-2]) / dt^2
 f: 求める式 q, v, 関数 sin
 """, "合わせる: f(角度[1:-1], 速さ) = 加速度", "",
-              "予測 (加速度 と並べる): f(角度[1:-1], 速さ)")
+              "予測 (加速度 と並べる): f(角度[1:-1], 速さ)"),
+    "fall": ("f: 求める式 v", "合わせる: f(v[1:-1]) = (v[2:] - v[:-2]) / 0.04",
+             "", "加速度: f(v)")
 }
 
 # 時刻の順に測った表の列の, 1 件の形
@@ -99,6 +104,13 @@ def write_table(root: Path, name: str) -> Path:
     if name == "table":
         x, z = np.random.default_rng(0).uniform(1, 5, (2, 200))
         pd.DataFrame({"x": x, "z": z, "y": 2.1 * x ** 2 / z}).to_csv(
+            path, index=False
+        )
+        return path
+    if name == "fall":
+        # 空気の抵抗を受けて落ちる物の速さを, 0.02 秒ごとに測った記録
+        times = 0.02 * np.arange(200)
+        pd.DataFrame({"v": 19.6 * (1 - np.exp(-0.5 * times))}).to_csv(
             path, index=False
         )
         return path
@@ -594,6 +606,70 @@ def test_problem_texts_name_the_law(
     assert not needs["infer"]["needed"]
     assert needs["infer"]["reason"].startswith("見つけた式そのものが答えです。")
     assert "answers" not in needs["infer"]
+
+
+@pytest.mark.parametrize(("use", "usable"), [
+    ("加速度: f(v)", True),
+    ("加速度 (v と並べる): 2 * f(v)", True),
+    # 前後の行の差に合わせた値は, 新しい表の 1 行ごとの値にならない
+    ("加速度: f(v[1:-1])", False),
+    ("加速度の平均: mean(f(v))", False)
+])
+def test_formula_from_slopes_is_told_as_usable(
+    use: str, usable: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    前後の行の差に合う式を探す課題でも, 見つけた式に列をそのまま渡す値は, 推論の
+    段階で使えると伝える
+    """
+    monkeypatch.setitem(TASKS, "fall", (*TASKS["fall"][:3], use))
+    problem = law_problem(tmp_path, "fall", monkeypatch)
+    reading = read_composed(problem)
+    assert [fault.sentence for fault in reading.faults] == []
+    assert takes_all_rows(problem, reading)
+    needs = stage_needs(problem)["infer"]
+    assert needs["needed"] == usable
+    assert ("reason" in needs) != usable
+
+
+def test_formula_from_slopes_is_usable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    前後の行の差から見つけた式を, 新しい速さの表に使うと, 結果の表に出た式を計算
+    した値と同じになる
+    """
+    for module in ("torch", "ml_modelcontrol", "ml_found.compose.laws"):
+        pytest.importorskip(module)
+    inference = pytest.importorskip("ml_inference")
+    problem = law_problem(tmp_path, "fall", monkeypatch)
+    project = tmp_path / "project"
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py",
+                           "compose.models.f.formula.budget=5000"],
+                          cwd=project, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    assert "学習の後に使う値「加速度」: 推論の段階で使えます。" in done.stdout
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    laws, = (item["rows"] for item in pytest.importorskip(
+        "ml_found"
+    ).load_evaluations(str(run)) if item["name"] == "laws")
+    best, = (row["formula"] for row in laws if row["chosen"])
+
+    # 測っていない速さを渡す
+    speeds = np.array([0.5, 7.0, 15.25])
+    row, = json.loads(
+        (run / "inference/formulas.json").read_text("utf-8")
+    )["formulas"]
+    frame = inference.predict(run / "inference" / row["bundle"],
+                              pd.DataFrame({"v": speeds}))
+    assert list(frame["status"]) == ["ok"] * 3
+    values = frame["加速度"].to_numpy(dtype=float)
+    written = eval(best.replace("^", "**"), {"v": speeds, "__builtins__": {}})
+    assert values == pytest.approx(written, rel=1e-4)
+    assert values == pytest.approx(9.8 - 0.5 * speeds, abs=0.05)
 
 
 def test_few_rows_are_enough(
