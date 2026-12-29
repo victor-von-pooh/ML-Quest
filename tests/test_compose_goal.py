@@ -27,7 +27,7 @@ from test_compose_training import TRAINING
 from test_demonstrations import LENGTH
 
 # 使うときに渡す写真を伝える文
-GOAL_TOLD = "腕が目標に着いた姿の写真を渡してください"
+GOAL_TOLD = "ロボットが目標の動作を終えた姿の写真を渡してください"
 
 
 @pytest.mark.parametrize("cameras", [("top",), ("top", "wrist")])
