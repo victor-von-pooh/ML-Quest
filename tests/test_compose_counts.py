@@ -1,0 +1,174 @@
+"""
+役割「式で組み立てる」で, 件数を名前で書いた乱数などの行に, 入れたデータの名前
+を使った書き方を伝えることを確認するテスト
+"""
+
+import re
+from typing import Optional
+
+import pytest
+
+from ml_quest.compose import read_compose
+
+# 画像と, 表の 2 つの列 (需要を答える)
+PHOTO = {"image": [3, 48, 48]}
+TABLE = {"需要": [1], "気温": [1]}
+
+# 画像と表を受け取るモデルの行と式
+DRAWN = ("z = {}\nE: モデル 画像 3 x 48 x 48 -> 1",
+         "a: mse(E(image * mean(z)), image[:, :1, 0, 0])")
+FORECAST = ("z = {}\nG: モデル 気温 -> 1", "a: mse(G + mean(z), 需要)")
+
+
+def told(names: str, terms: str, data: Optional[dict]) -> list[str]:
+    """
+    直す所の文を並べる関数
+
+    Parameters
+    ----------
+    names: str
+        「式で使うもの」の答え
+    terms: str
+        「小さくするものと、守る条件」の答え
+    data: Optional[dict]
+        データの名前から, 1 件の形
+
+    Returns
+    ----------
+    texts: list[str]
+        直す所の文 (無ければ空)
+    """
+    texts = [fault.message
+             for fault in read_compose(names, terms, None, data).faults]
+
+    return texts
+
+
+@pytest.mark.parametrize("count", [
+    "件数", "枚数", "バッチサイズ", "batch_size", "B", "-1", "len(image)",
+    "size(image, 0)", "image.shape[0]", "image.size(0)"
+])
+def test_count_is_told_with_the_data_name(count: str) -> None:
+    """
+    件数のつもりの書き方には, 入れた画像の名前で, そのまま写せる書き方を伝える
+    """
+    names, terms = DRAWN
+    message, = told(names.format(f"uniform({count}, 1, 1, 1)"), terms, PHOTO)
+    assert message == (
+        f"uniform({count}, 1, 1, 1) の {count} は、式では使えません。代わりに"
+        "「uniform_noise(image[:, :1, :1, :1])」と書くと、1 件ごとに違う乱数に"
+        "なります。"
+    )
+
+
+@pytest.mark.parametrize(("task", "data", "written", "fixed"), [
+    # 書いた軸の数と大きさにそろえる
+    (DRAWN, PHOTO, "normal(件数, 1)", "noise(image[:, :1, 0, 0])"),
+    (DRAWN, PHOTO, "normal(件数, 3)",
+     "noise(image[:, :1, 0, 0] * ones(1, 3))"),
+    (DRAWN, PHOTO, "normal(件数, 3, 48, 48)", "noise(image)"),
+    (DRAWN, PHOTO, "uniform(件数)", "uniform_noise(image[:, 0, 0, 0])"),
+    (DRAWN, PHOTO, "uniform(件数, 1, 1, 1, 1)",
+     "uniform_noise(reshape(image[:, 0, 0, 0], -1, 1, 1, 1, 1))"),
+    # ほかの作り方と, PyTorch での名前
+    (DRAWN, PHOTO, "zeros(件数, 1)", "image[:, :1, 0, 0] * 0"),
+    (DRAWN, PHOTO, "ones(件数, 1)", "(image[:, :1, 0, 0] * 0 + 1)"),
+    (DRAWN, PHOTO, "randint(10, 件数, 1)",
+     "int(10 * uniform_noise(image[:, :1, 0, 0]))"),
+    (DRAWN, PHOTO, "randn(件数, 1)", "noise(image[:, :1, 0, 0])"),
+    (DRAWN, PHOTO, "uniform_noise(件数, 1)",
+     "uniform_noise(image[:, :1, 0, 0])"),
+    # 答えの列でなく, モデルに渡す列から作る
+    (FORECAST, TABLE, "normal(件数, 1)", "noise(気温)"),
+    (FORECAST, TABLE, "normal(件数, 4)", "noise(気温 * ones(1, 4))"),
+    (FORECAST, TABLE, "normal(件数, 1, 1)", "noise(reshape(気温, -1, 1, 1))"),
+    # 範囲から取る座標
+    (("x: 0..1\nz = {}\nu: モデル x -> 1", "a: mse(u + mean(z), x)"), None,
+     "uniform(件数, 1)", "uniform_noise(x)")
+])
+def test_shown_way_is_read(
+    task: tuple[str, str], data: Optional[dict], written: str, fixed: str
+) -> None:
+    """
+    書いた軸の数に合わせた書き方を伝える. そのとおりに書くと, 直す所が残らない
+    """
+    names, terms = task
+    message, = told(names.format(written), terms, data)
+    assert f"代わりに「{fixed}」と書くと、" in message
+    assert told(names.format(fixed), terms, data) == []
+
+
+def test_complex_data_gives_real_draws() -> None:
+    """
+    複素数のデータと同じ形の乱数は複素数になるので, 絶対値から作る
+    """
+    reading = read_compose(
+        "z = uniform(件数, 1)\nG: モデル 8 -> 8",
+        "a: mean(abs(G(real(array)) - z)^2)", None, {"array": [8]},
+        {"array": {"complex": True}}
+    )
+    fault, = reading.faults
+    assert "「uniform_noise(abs(array[:, :1]))」" in fault.message
+
+
+def test_other_names_show_both_ways() -> None:
+    """
+    件数のつもりとは限らない名前には, 決まった数だけ作る書き方も伝える
+    """
+    names, terms = DRAWN
+    message, = told(names.format("uniform(N, 1, 1, 1)"), terms, PHOTO)
+    assert ("1 件ごとに違う乱数にするなら「uniform_noise(image[:, :1, :1, :1])」"
+            "、決まった数だけ作るなら「uniform(256, 1, 1, 1)」と書きます。"
+            ) in message
+    for fixed in re.findall("「(.+?)」", message):
+        assert told(names.format(fixed), terms, PHOTO) == []
+
+
+@pytest.mark.parametrize("data", [
+    # データも座標も無い課題と, 番号しか無い課題
+    None, {"text": [16]}
+])
+def test_count_is_a_number_without_lenders(data: Optional[dict]) -> None:
+    """
+    同じ件数だけ値を作れるデータが無ければ, 作る数を数で書くように伝える
+    """
+    reading = read_compose(
+        "z = normal(件数, 2)\nG: モデル 2 -> 1", "a: mean(G(z)^2)", None,
+        data, data and {"text": {"text": True}}
+    )
+    assert reading.faults[0].message.endswith(
+        "作る数を、「normal(256, 2)」のように数で書いてください。"
+    )
+
+
+@pytest.mark.parametrize(("line", "words"), [
+    ("作る点: G(normal(件数, 2))", ""),
+    ("作る点: G(normal(N, 2))",
+     "「normal(件数, 2)」と書くと、使うときに作る数を決められます。")
+])
+def test_count_is_usable_after_training(line: str, words: str) -> None:
+    """
+    学習の後に使う値では, 件数という名前で, 使うときに作る数を決められる
+    """
+    faults = read_compose("G: モデル 2 -> 1", "a: mean(G(normal(256, 2))^2)",
+                          uses=line).faults
+    assert bool(faults) == bool(words)
+    assert all(words in fault.message for fault in faults)
+
+
+@pytest.mark.parametrize(("rows", "words"), [
+    # 数と, 数を付けた名前と, その計算
+    ("z = normal(2^8, 1)", ""), ("点の数: 500\nz = normal(点の数, 1)", ""),
+    ("点の数: 500\nz = normal(round(点の数 / 2), 1)", ""),
+    ("z = noise(気温)", ""),
+    # ある名前の書き間違いには, 近い名前を伝える
+    ("点の数: 500\nz = normal(点数, 1)", "近い名前: 点の数。")
+])
+def test_written_counts_are_kept(rows: str, words: str) -> None:
+    """
+    決まった数を並べる正しい書き方は止めない
+    """
+    names, terms = FORECAST
+    faults = told(names.replace("z = {}", rows), terms, TABLE)
+    assert bool(faults) == bool(words)
+    assert all(words in message for message in faults)

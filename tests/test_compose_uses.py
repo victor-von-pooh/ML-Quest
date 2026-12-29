@@ -417,7 +417,7 @@ def test_count_is_only_for_uses() -> None:
     names, _, data = TASKS["make"]
     reading = read_compose(names, "誤差: mse(G(normal(件数, 4)), 波)",
                            data=data)
-    assert "件数 という名前がありません" in reading.faults[0].sentence
+    assert "の 件数 は、式では使えません。" in reading.faults[0].sentence
 
     reading = read_compose("x: 0..1\nu: モデル 2 -> 1",
                            "誤差: mse(u(cat(x, x, dim=1)), 0 * x)",
