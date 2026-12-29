@@ -11,6 +11,7 @@ from ml_quest.compose_begin import (
     begins_from_data, begun_names, given_reason
 )
 from ml_quest.compose_blurs import check_widths
+from ml_quest.compose_chosen import chosen_message
 from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fields import note_fields
@@ -148,7 +149,9 @@ class Checker:
         ] if begins and begins_from_data(self.reading) else []
         usable = [*self.reading.constants, *sorted(self.reading.broken),
                   *unread_rows(self.reading), *columns]
-        message = formula_error(text, usable, mixed=True)
+        message = chosen_message(self, text) or formula_error(
+            text, usable, mixed=True
+        )
         if message is None:
             return ""
         try:
@@ -188,6 +191,9 @@ class Checker:
         message: str
             直す所の文 (無ければ空)
         """
+        chosen = chosen_message(self, text, looped)
+        if chosen:
+            return chosen
         names = [*self.names, PROGRESS, *([STEP] if looped else [])]
         message = formula_error(text, names, self.moving, self.models, mixed)
         if message is None:
