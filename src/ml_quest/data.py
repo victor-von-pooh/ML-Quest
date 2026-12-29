@@ -2945,12 +2945,14 @@ def listed_files(
     return listed
 
 
-def listed_message(kind: str, names: list[str], example: str) -> str:
+def listed_message(
+    kind: str, names: list[str], example: str, source: str
+) -> str:
     """
     ファイルの名前が並ぶ列の画像や音声を, 式で使うやり方の文を作る関数
 
     名前に見えても, ファイルが手元に無いことがあるので, ある場合のやり方として書
-    く
+    く. フォルダで読む表は CSV だけなので, ほかの形式の表は保存し直してもらう
 
     Parameters
     ----------
@@ -2960,21 +2962,26 @@ def listed_message(kind: str, names: list[str], example: str) -> str:
         列の名前
     example: str
         列の値の例
+    source: str
+        入れた表の場所
 
     Returns
     ----------
     message: str
         文
     """
+    renamed = "表の名前を metadata.csv に" if (
+        Path(source).suffix.lower() == ".csv"
+    ) else "表を metadata.csv という名前の CSV で保存し直し"
     what = KIND_WORDS[kind]
     first, *others = names
     ending = Path(example).suffix
     message = (
         f"列 {first} の値 (例: {example}) は、{what}のファイルの名前のようです"
         f"。表だけを入れたときは、{what}は読み込みません。ファイルが手元にあり"
-        f"、{what}を式で使うなら、表の名前を metadata.csv に、列 {first} の名"
-        f"前を file_name に変えて、{what}と一緒に 1 つのフォルダに置き、フォル"
-        "ダごと入れ直してください。列には、そのフォルダから見た場所 (0001"
+        f"、{what}を式で使うなら、{renamed}、列 {first} の名前を file_name に変"
+        f"えて、{what}と一緒に 1 つのフォルダに置き、フォルダごと入れ直してくだ"
+        "さい。列には、そのフォルダから見た場所 (0001"
         f"{ending} や files/0001{ending} など) を書きます。式では、{what}は "
         f"{CONTENT_NAMES[kind]}、ほかの列は列の名前で使えます。"
     ) + (
@@ -3065,7 +3072,8 @@ def data_findings(
         example = str(data.frame[names[0]].dropna().iloc[0])
         found.append(finding(
             "warning", f"{PART}.compose.names",
-            listed_message(kind, names, example)
+            listed_message(kind, names, example,
+                           str(get_value(problem, "data.source")))
         ))
     told = [name for names in listed.values() for name in names]
     unread = [name for name in lettered if name not in told]

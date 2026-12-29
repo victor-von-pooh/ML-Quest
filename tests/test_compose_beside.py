@@ -444,3 +444,18 @@ def test_unused_file_names_are_quiet(tmp_path: Path) -> None:
         "G: モデル 角度 -> 1", "差: mse(G(角度 / 100), 角度 / 100)"
     ))
     assert told(problem) == []
+
+
+def test_other_tables_are_saved_again(tmp_path: Path) -> None:
+    """
+    フォルダで読む表は CSV だけなので, ほかの形式の表では, 名前を変えるのでなく
+    CSV で保存し直すように伝える
+    """
+    pytest.importorskip("pyarrow")
+    table = write_list(tmp_path / "data", "image")
+    other = table.with_suffix(".parquet")
+    pd.read_csv(table).to_parquet(other)
+    texts = tuple(text.format("ファイル") for text in LISTED["image"])
+    message, = told(written(attach_data(started(), str(other)), texts))
+    assert "表を metadata.csv という名前の CSV で保存し直し、列" in message
+    assert "表の名前を metadata.csv に" not in message
