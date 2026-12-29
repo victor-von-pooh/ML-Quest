@@ -37,7 +37,8 @@ from ml_quest.compose_names import (
     size_text
 )
 from ml_quest.compose_public import (
-    IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, public_names
+    IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, own_sides,
+    public_names
 )
 from ml_quest.compose_public_skeleton import (
     FED_NOTE, PUBLIC_NOTE, SOUND_PART, TERMS_LINES, TERMS_PART, TUNED_BATCH,
@@ -1340,8 +1341,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開のモデ
         ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 既製のモ
         デルは spec と pretrained だけ (言語モデル以外では reads と gives, 画像
-        の特徴を取り出すモデルでは side も) で, LoRA を切って呼ぶだけのモデル
-        の行は無い
+        の特徴を取り出すモデルでは side と, 画像の大きさを自分で合わせるなら
+        resize も) で, LoRA を切って呼ぶだけのモデルの行は無い
     """
     data = read_shapes(problem, reading)
     shapes = Shapes(reading, data)
@@ -1359,7 +1360,9 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
             if "reads" in network:
                 rows[name].update({
                     "reads": network["reads"],
-                    **({"side": image_side(network["pretrained"])}
+                    **({"side": image_side(network["pretrained"]),
+                        **({"resize": True} if name in own_sides(reading)
+                           else {})}
                        if network["reads"] == IMAGE and "part" not in network
                        else {}),
                     "gives": PARTS[network["part"]][1] if "part" in network
