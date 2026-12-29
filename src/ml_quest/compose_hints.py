@@ -197,6 +197,22 @@ FUNCTION_WAYS: dict[str, str] = {
     **dict.fromkeys(("eig", "eigvals", "gamma", "lgamma", "mape", "sec"), "")
 }
 
+# 角度を -pi から pi にそろえる関数. 道具によって引く順やそろえる範囲が違うので, 同
+# じ値になるとは言わずに, 何をする式かを伝える
+WRAPPED = {
+    **dict.fromkeys(
+        ("wrap", "wrap_angle", "wrap_pi", "wrap_to_pi", "wrapToPi",
+         "angle_wrap", "normalize_angle", "angle_normalize"),
+        "角度を -pi から pi にそろえるなら、atan2(sin(x), cos(x)) と書きます。"
+    ),
+    **dict.fromkeys(
+        ("angle_diff", "angle_difference", "ang_diff", "angdiff",
+         "angular_diff", "diff_angle"),
+        "角度の差を -pi から pi にそろえるなら、atan2(sin(a - b), cos(a - b)) と"
+        "書きます。"
+    )
+}
+
 # 式に使えるもの (どこが違うかを言い切れないときに並べる)
 USABLE = (
     "使えるのは、数、「式で使うもの」に書いた名前、+ - * / ^ @、=、<=、>=、"
@@ -348,6 +364,8 @@ def function_hint(message: str) -> Optional[str]:
     name = message.split(" ")[0]
     if name in OTHER_NAMES:
         return message
+    if name in WRAPPED:
+        return f"{name} という関数は、まだ使えません。{WRAPPED[name]}"
     if name not in FUNCTION_WAYS:
         return None
     way = FUNCTION_WAYS[name]

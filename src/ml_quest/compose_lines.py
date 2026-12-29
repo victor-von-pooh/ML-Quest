@@ -9,7 +9,9 @@ import keyword
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, NamedTuple, Optional
+from typing import (
+    Any, Container, Iterable, Mapping, NamedTuple, Optional
+)
 
 from ml_quest.compose_hints import (
     IMAGE_EXAMPLE, LATENT_EXAMPLE, READY_EXAMPLE, SOUND_EXAMPLE, bracket_hint,
@@ -313,6 +315,9 @@ SOUND = re.compile(
 
 # サンプリング周波数の下限と上限 (ML-Found が受け付ける範囲)
 LEAST_RATE, MOST_RATE = 1_000, 384_000
+
+# 使う値の名前の括弧に書く, 点の並びを道の形の図でも残す印
+ROUTE = re.compile(r"(?:道|軌跡|軌道|経路|道すじ|道筋)(?:の形)?(?:の図)?")
 
 # 値の向きを書いたつもりの語. どちらの向きとも読めないまま捨てると, 良し悪しを
 # 比べないことに気付けない. 速さと時間の両方に使う「速いほど」も, 向きは決めない
@@ -3760,6 +3765,33 @@ def sound_note(note: str) -> tuple[Optional[int], str]:
     return int(rate), rest
 
 
+def route_mark(note: str, taken: Container[str]) -> tuple[bool, str]:
+    """
+    名前の括弧の中から, 道の形の図でも残す印を読む関数
+
+    Parameters
+    ----------
+    note: str
+        括弧の中. 例: 道. 道、手本 と並べる
+    taken: Container[str]
+        式で使える名前. 「道」という名前の値を並べる行では, 印とみなさない
+
+    Returns
+    ----------
+    path: bool
+        印があるなら True
+    rest: str
+        印を除いた残り
+    """
+    pieces = split_outside(note, ",、")
+    rest = [piece for piece in pieces if not ROUTE.fullmatch(piece) or (
+        "並べ" in note and piece in taken
+    )]
+    path = len(rest) < len(pieces)
+
+    return path, ", ".join(rest) if path else note
+
+
 def cells_of(text: str, form: Form) -> int:
     """
     形の軸 1 つを分ける数を読む関数
@@ -3840,7 +3872,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     ----------
     title: str
         名前. 例: 戻した信号 (受け, 送り と並べる), 形 (細かさ 256), 作った音 (
-        音 16000 Hz)
+        音 16000 Hz), 通った道 (道)
     formula: str
         式
     reading: Reading
@@ -3849,10 +3881,10 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
     Returns
     ----------
     name: str
-        並べる値, 形, 音の決まりを除いた名前 (書いていなければ式)
+        並べる値, 形, 音, 道の決まりを除いた名前 (書いていなければ式)
     item: dict
         ML-Found の uses の 1 つ (formula, beside, surface, outline, cell,
-        sound)
+        sound, path)
 
     Raises
     ----------
@@ -3863,9 +3895,20 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         title = formula
     name, note = split_note(title)
     item: dict = {"formula": formula}
-    whole, (rate, rest) = title, sound_note(note)
+    written = title
+    rate, rest = sound_note(note)
+    path, rest = route_mark(rest, reading.heads)
+    marks = [word for word, found in (("音", rate), ("道", path)) if found]
+    if len(marks) > 1:
+        raise LineError(
+            "「音」と「道」は、どちらか 1 つだけを書いてください。両方を受け取"
+            "るなら、名前を変えて 2 行に分けます。"
+        )
     if rate:
         item["sound"] = rate
+    if path:
+        item["path"] = True
+    if marks:
         title, note = f"{name} ({rest})" if rest else name, rest
     if "並べ" in note:
         rest = BESIDE.sub("", note, 1).strip(" ,")
@@ -3884,9 +3927,9 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
             )
         item["beside"] = beside
     elif note and form_note(note):
-        if rate:
+        if marks:
             raise LineError(
-                "「音」と「立体」や「輪郭」は、どちらか 1 つだけを書いてくださ"
+                f"「{marks[0]}」と「立体」や「輪郭」は、どちらか 1 つだけを書いてくださ"
                 "い。両方を受け取るなら、名前を変えて 2 行に分けます。"
             )
         item.update(form_note(note))
@@ -3896,7 +3939,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         raise LineError(
             f"「{name}」という名前を 2 回使っています。図や表で見分けられるよ"
             "うに、別の名前にしてください。",
-            f"{whole.replace(name, f'{name} 2', 1)}: {formula}"
+            f"{written.replace(name, f'{name} 2', 1)}: {formula}"
         )
 
     return name, item

@@ -5,12 +5,13 @@
 """
 
 import math
+import re
 from typing import Optional
 
 import pytest
 
 from ml_quest.compose import read_compose
-from ml_quest.compose_hints import FUNCTION_WAYS
+from ml_quest.compose_hints import FUNCTION_WAYS, WRAPPED
 from ml_quest.formula_syntax import FUNCTIONS, OTHER_NAMES, parse_formula
 
 # 微分と掛け算の書き方を試す課題
@@ -169,7 +170,8 @@ def test_ways_are_only_for_missing_functions() -> None:
     使えない関数の代わりの書き方は, 使える関数と, 式の決まりの側に案内のある
     関数には付けず, そのまま読める
     """
-    assert set(FUNCTION_WAYS) & {*FUNCTIONS, *OTHER_NAMES} == set()
+    assert {*FUNCTION_WAYS, *WRAPPED} & {*FUNCTIONS, *OTHER_NAMES} == set()
+    assert {*FUNCTION_WAYS} & {*WRAPPED} == set()
     for way in set(FUNCTION_WAYS.values()) - {""}:
         parse_formula(way)
 
@@ -204,6 +206,40 @@ def test_ways_give_same_values(name: str, x: float, value: float) -> None:
     way = FUNCTION_WAYS[name].replace("^", "**")
     names = {**vars(math), "x": x}
     assert eval(way, names) == pytest.approx(value)
+
+
+@pytest.mark.parametrize(("name", "call", "way"), [
+    ("wrap", "wrap(方向[1:] - 方向[:-1])",
+     "atan2(sin(方向[1:] - 方向[:-1]), cos(方向[1:] - 方向[:-1]))"),
+    ("wrapToPi", "wrapToPi(方向)", "atan2(sin(方向), cos(方向))"),
+    ("angle_diff", "angle_diff(方向[1:], 方向[:-1])",
+     "atan2(sin(方向[1:] - 方向[:-1]), cos(方向[1:] - 方向[:-1]))")
+])
+def test_angles_are_wrapped_by_atan2(name: str, call: str, way: str) -> None:
+    """
+    角度の差を 1 周の中にそろえる関数は, 変数の掛け算の間違いとみなさず, atan2 で
+    の書き方を伝える. そのとおりに直すと, 直す所が残らない
+    """
+    row, term = "方向: 求める 12", "曲がり方: sum({}^2)"
+    message = first_fault(row, term.format(call))
+    inner = "a - b" if name == "angle_diff" else "x"
+    assert f"{name} という関数は、まだ使えません。角度" in message
+    assert f"atan2(sin({inner}), cos({inner})) と書きます。" in message
+    assert "近い名前" not in message and "掛けるなら" not in message
+    assert first_fault(row, term.format(way)) is None
+
+
+@pytest.mark.parametrize("name", ["wrap", "angle_diff"])
+def test_wrapped_angle_stays_in_one_turn(name: str) -> None:
+    """
+    伝える式は, 何周分ずれていても, 角度を -pi から pi の間の同じ向きにする
+    """
+    way = re.search(r"atan2.*\)\)", WRAPPED[name]).group()
+    for turns in (-2, 0, 3):
+        for angle in (-3.0, -0.2, 0.0, 1.5):
+            shifted = angle + 2 * math.pi * turns
+            names = {**vars(math), "x": shifted, "a": shifted + 0.4, "b": 0.4}
+            assert eval(way, names) == pytest.approx(angle)
 
 
 @pytest.mark.parametrize(("formula", "words", "other"), [
