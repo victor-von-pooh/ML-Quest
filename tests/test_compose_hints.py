@@ -704,14 +704,63 @@ def test_edges_in_loops_are_told(row: str) -> None:
     assert read_compose(fixed, "a: sum(s[-1]^2)").faults == []
 
 
+@pytest.mark.parametrize(("row", "sizes", "words"), [
+    ("s: 9 回, 始め ones(6, 6), 次 conv(s, ones(3, 3)) * sum(k)",
+     "6 x 6 から 4 x 4", "」と書くと、端で小さくならず、大きさがそろいます。"),
+    ("足す = conv(s, ones(3, 3))\n"
+     "s: 9 回, 始め ones(6, 6), 次 足す * sum(k)",
+     "6 x 6 から 4 x 4", "を「conv(s, ones(3, 3), pad=1)」と書くと"),
+    # 幅が偶数のフィルタは, 端に 0 を足しても元の大きさにならない
+    ("s: 9 回, 始め ones(6, 6), 次 conv(s, ones(2, 2)) * sum(k)",
+     "6 x 6 から 5 x 5", "始めの値と次の値は、同じ大きさにしてください。"),
+    ("s: 9 回, 始め ones(6), 次 s[1:] * sum(k)", "6 から 5", "同じ大きさに"),
+    ("s: 9 回, 始め 始, 次 s[0] * sum(k)", "3 x 2 から 2", "同じ大きさに"),
+    ("s: 9 回, 始め ones(6), 次 sum(s) * sum(k)", "6 から 1 つの数",
+     "同じ大きさに"),
+    # 1 つだけの軸が広がるのも, 学習の始めに止まる
+    ("s: 9 回, 始め ones(6, 1), 次 s + k", "6 x 1 から 6 x 2", "同じ大きさに"),
+    ("s: 9 回, 始め ones(6), 次 cat(s, k)", "6 から 8",
+     "全ての回の s は、つながなくても残ります。"),
+    ("s: 9 回, 始め zeros(1), 次 cat(s, k)", "3 から 5",
+     "進めるたびに、s の大きさが変わります")
+])
+def test_changed_sizes_in_loops_are_told(
+    row: str, sizes: str, words: str
+) -> None:
+    """
+    1 回進めると値の大きさが変わる繰り返しは, 学習の始めに止まるので, 書き出す
+    前に伝える
+    """
+    fault, = read_compose(CARTS + row, "a: sum(s[-1]^2) + sum(k)").faults
+    assert (fault.field, fault.text) == ("names", row.splitlines()[-1])
+    assert f"s の大きさが変わります ({sizes})。" in fault.message
+    assert words in fault.message
+
+
+def test_changed_size_is_told_once() -> None:
+    """
+    一緒に進む値のうち, 自分の式で大きさが変わるものだけを伝える
+    """
+    rows = ("s: 9 回, 始め ones(6, 6), 次 conv(s, ones(3, 3))\n"
+            "t: 9 回, 始め ones(6, 6), 次 t + s * sum(k)")
+    fault, = read_compose(CARTS + rows, "a: sum(t[-1]^2)").faults
+    assert fault.text.startswith("s: 9 回")
+
+
 @pytest.mark.parametrize("row", [
     "s: 9 回, 始め 始, 次 s + cat(s[:, 1:2], -s @ reshape(k, 2, 1), dim=1)",
-    # 進めるたびに長くなる値と, 1 つの数から広がる値
-    "s: 9 回, 始め zeros(1), 次 cat(s, k)", "s: 9 回, 始め 0, 次 s + k",
+    # 1 つの数から広がる値 (一緒に進む値を通しても), 1 個の並びから広がる値
+    "s: 9 回, 始め 0, 次 s + k", "s: 9 回, 始め zeros(1), 次 s + k",
+    "s: 9 回, 始め 0, 次 s + t\nt: 9 回, 始め 0, 次 t + k",
+    # 端に 0 を足した畳み込みと, 古い値を外して新しい値を足す並び
+    "s: 9 回, 始め ones(6, 6), 次 conv(s, ones(3, 3), pad=1) * sum(k)",
+    "s: 9 回, 始め zeros(4), 次 cat(s[2:], k)",
+    # 互いの値を使う, 回数の違う繰り返し
+    "s: 4 回, 始め zeros(3), 次 s + b[-1]\nb: 3 回, 始め s, 次 b * sum(k)"
 ])
 def test_right_loops_are_accepted(row: str) -> None:
     """
-    大きさの合う繰り返しは, 状態の大きさが変わるものも止めない
+    大きさの合う繰り返しは, 始めの値が次の値に合わせて広がるものも止めない
     """
     assert read_compose(CARTS + row, "a: sum(s[-1]^2) + sum(k)").faults == []
 

@@ -111,7 +111,125 @@ def misfits(shapes: Shapes) -> list[Fault]:
             number, shown = reading.lines[(place, name)]
             found.append(Fault(place, number, shown, message))
 
+    # 繰り返しの式に直す所が無ければ, 進めても大きさが変わらないか
+    for loop in book.loops.values():
+        names = {*loop.starts, *loop_rows(book, loop)}
+        if any(("names", name) in told for name in names):
+            continue
+        for name, message in changed_states(outer, loop).items():
+            number, shown = reading.lines[("names", name)]
+            found.append(Fault("names", number, shown, message))
+
     return found
+
+
+def changed_states(outer: Shapes, loop: Loop) -> dict[str, str]:
+    """
+    進めると大きさが変わる状態を伝える関数
+
+    学習のコードは, 始めの値が 1 つの数のときだけ, 次の値に合わせて広げる. ほか
+    の状態の大きさが変わるか, 広げた後も変わり続けると, 学習の始めに止まる
+
+    Parameters
+    ----------
+    outer: Shapes
+        繰り返しの外の, 名前ごとの大きさ
+    loop: Loop
+        繰り返し
+
+    Returns
+    ----------
+    messages: dict[str, str]
+        状態の名前から, 直す所の文 (大きさが変わる状態だけ)
+    """
+    # 互いの値を使う繰り返しは, 片方の 1 回の中でもう片方を進めるので, 外から見
+    # た大きさと違う
+    book, name = outer.book, next(iter(loop.starts))
+    if any(
+        other.name != loop.name and book.reach(name) & set(other.starts)
+        and book.reach(next(iter(other.starts))) & set(loop.starts)
+        for other in book.loops.values()
+    ):
+        return {}
+
+    # 1 つの数で始めた状態は, 一緒に進む状態を通しても広がるので, 状態の数だけ
+    # 進めてから比べる
+    inner = Shapes(outer.reading, outer.data, loop.name)
+    now = {name: outer.tree(tree) for name, tree in loop.starts.items()}
+    single = {name for name, sizes in now.items()
+              if sizes is not None and all(size == 1 for size in sizes)}
+    before, after = now, now
+    for _ in range(len(now) + 1):
+        before = now
+        inner.found = {**inner.held, **before}
+        after = {name: inner.tree(tree) for name, tree in loop.nexts.items()}
+        now = {name: after[name] if name in single else sizes
+               for name, sizes in before.items()}
+    messages = {
+        name: changed_message(inner, name, tree, before[name], after[name],
+                              name in single)
+        for name, tree in loop.nexts.items()
+    }
+    messages = {name: text for name, text in messages.items() if text}
+
+    return messages
+
+
+def changed_message(
+    inner: Shapes, name: str, tree: ast.expr, before: Sizes, after: Sizes,
+    single: bool
+) -> str:
+    """
+    1 つの状態の大きさが, 進めると変わることを伝える文を作る関数
+
+    Parameters
+    ----------
+    inner: Shapes
+        繰り返しの中の, 名前ごとの大きさ
+    name: str
+        状態の名前
+    tree: ast.expr
+        次の値の式
+    before: Sizes
+        進める前の大きさ
+    after: Sizes
+        進めた後の大きさ
+    single: bool
+        始めの値が 1 つの数か
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (変わらないか, 大きさが分からなければ空)
+    """
+    if before is None or after is None or None in (*before, *after) or (
+        len(before) == len(after) and not any(map(differ, before, after))
+    ):
+        return ""
+    sizes = (f"{size_text(before)} から "
+             f"{size_text(after) if after else '1 つの数'}")
+    message = (
+        f"進めるたびに、{name} の大きさが変わります ({sizes})。次の値は、前の値"
+        "と同じ大きさにしてください。" if single else
+        f"1 回進めると、{name} の大きさが変わります ({sizes})。始めの値と次の値"
+        "は、同じ大きさにしてください。"
+    )
+
+    # 端に 0 を足せば変わらなくなる畳み込みには, そのまま写せる書き方を添える
+    keeper = EdgeKeeper(inner)
+    kept = inner.tree(keeper.visit(copy.deepcopy(tree)))
+    if keeper.is_few() and kept == before:
+        message += keeper.told()
+    elif isinstance(tree, ast.Call) and tree.func.id == "cat" and any(
+        isinstance(item, ast.Name) and item.id == name for item in tree.args
+    ):
+        # 全ての回の値を残すために, つないで長くする書き方
+        message += (
+            f"全ての回の {name} は、つながなくても残ります。繰り返しの外で "
+            f"{name} と書くと、始めの値から順に並んだ値になります。"
+        )
+
+    return message
 
 
 def state_hint(shapes: Shapes, tree: ast.AST) -> str:
@@ -534,21 +652,13 @@ def kept_hint(
         for node, other in zip(nodes, reversed(given)):
             keeper = keeper_type(shapes)
             sizes = shapes.tree(keeper.visit(copy.deepcopy(node)))
-            if len(keeper.kept) in range(1, keeper.most + 1) and sizes and (
+            if keeper.is_few() and sizes and (
                 sizes == other if strict else all(
                     size == axis or 1 in (size, axis)
                     for size, axis in zip(reversed(sizes), reversed(other))
                 )
             ):
-                # 重ねて書いた呼び出しは, 外側の書き方に内側の直し方も入る
-                changes = "、".join(
-                    f"{before} を「{after}」"
-                    for before, after in keeper.kept.items()
-                    if not any(before != other and before in other
-                               for other in keeper.kept)
-                )
-                hint = f"{changes}と書くと、{keeper.gain}、大きさがそろいます。"
-                return hint
+                return keeper.told()
 
     return ""
 
@@ -563,6 +673,46 @@ class AxisKeeper(ast.NodeTransformer):
 
         # 名前ごとの大きさと, 直した呼び出しの前と後の文
         self.shapes, self.kept = shapes, {}
+
+    def is_few(self) -> bool:
+        """
+        直した呼び出しがあり, 勧めてよい数に収まるかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        few: bool
+            1 つ以上, 上限以下なら True
+        """
+        few = 0 < len(self.kept) <= self.most
+
+        return few
+
+    def told(self) -> str:
+        """
+        直した呼び出しの前と後の書き方を並べた文を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        hint: str
+            文
+        """
+        # 重ねて書いた呼び出しは, 外側の書き方に内側の直し方も入る
+        changes = "、".join(
+            f"{before} を「{after}」" for before, after in self.kept.items()
+            if not any(before != other and before in other
+                       for other in self.kept)
+        )
+        hint = f"{changes}と書くと、{self.gain}、大きさがそろいます。"
+
+        return hint
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         """
