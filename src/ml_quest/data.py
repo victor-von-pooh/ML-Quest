@@ -48,6 +48,7 @@ from ml_quest.folder_pairs import separate_text, wave_text, with_pairs
 from ml_quest.long_sounds import (
     SECONDS_OPTION, recording_scenes, sounds_note, sounds_record
 )
+from ml_quest.loose_tables import loose_message
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
@@ -99,7 +100,7 @@ TIME_COLUMN_NAME = "日時の列"
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
     "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
-    "grouped_items",
+    "grouped_items", "unread_metadata",
 }
 
 # 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. カメラの座標系の
@@ -3323,6 +3324,11 @@ def data_findings(
     parts = sounds_note(problem, len(data.frame))
     if parts:
         found.append(finding("info", "data.source", parts))
+
+    # フォルダに置いた表を読み込んでいないとき
+    loose, level = loose_message(data, source)
+    if loose:
+        found.append(finding(level, "data.source", loose))
 
     # 音の波形かもしれない配列を, 音声と組にして入れたとき
     waves = wave_text(problem)
