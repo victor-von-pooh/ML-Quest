@@ -93,7 +93,9 @@ def write_values(path: Path, shape: tuple = (16, 16), **extra: Any) -> Path:
     return path
 
 
-def value_problem(source: Path, case: str = "field_value") -> dict:
+def value_problem(
+    source: Path, case: str = "field_value", column: Optional[str] = None
+) -> dict:
     """
     新しい課題の問いに画面と同じ順に答え, 学習のコードを書き出せる問題の
     設定を作る関数
@@ -104,6 +106,8 @@ def value_problem(source: Path, case: str = "field_value") -> dict:
         write_values のファイル
     case: str = "field_value"
         TRAINED_CASES の名前
+    column: Optional[str] = None
+        当てる列 (None なら TRAINED_CASES の列)
 
     Returns
     ----------
@@ -112,6 +116,7 @@ def value_problem(source: Path, case: str = "field_value") -> dict:
     """
     pytest.importorskip("ml_eda")
     material, _, shape, targets, metric, _ = TRAINED_CASES[case]
+    targets = targets if column is None else [column]
     problem = answer(new_problem("試し"), "issue.kind", "build")
     problem = answer(problem, "ml.use", True)
     for axis, value in (("keeps", "answers"), ("materials", material),
