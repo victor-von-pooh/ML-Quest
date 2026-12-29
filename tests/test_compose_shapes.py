@@ -231,3 +231,47 @@ def test_states_reach_their_sizes(names: str, sizes: dict) -> None:
     """
     shapes = Shapes(read_compose(names, ""), {})
     assert {name: shapes.named(name) for name in sizes} == sizes
+
+
+# 1 件が縦 6, 横 5 の場を, 9 回進める繰り返し
+FIELD = ("始めの場 = normal(64, 6, 5)\n場: 9 回, 始め 始めの場, 次 場 + 0.2 * 差\n"
+         "差 = roll(場, 1, dim=1) - 場\n")
+
+
+@pytest.mark.parametrize(("names", "sizes"), [
+    # 終わりの場と, 選んだ回の場と, 始めと 9 回を並べ替えたもの
+    ("後 = 場[-1]", {"後": [64, 6, 5]}),
+    ("間 = 場[2:5]\n後 = 間[0, :, 1:]", {"間": [3, 64, 6, 5],
+                                      "後": [64, 5, 5]}),
+    ("後 = transpose(場)", {"後": [10, 64, 5, 6]}),
+    # 次の値の式で使う途中の量は, 1 回分のまま
+    ("後 = 場[-1]", {"差": [64, 6, 5], "場": [64, 6, 5]}),
+    # 別の繰り返しの始めの値に使う
+    ("後 = 場[-1]\n続き: 4 回, 始め 後, 次 0.5 * 続き\n終わり = 続き[-1]",
+     {"後": [64, 6, 5], "続き": [64, 6, 5], "終わり": [64, 6, 5]})
+])
+def test_rows_outside_a_loop_see_every_step(names: str, sizes: dict) -> None:
+    """
+    繰り返しの外でだけ使う途中の量は, 全ての回を並べた値から大きさを決める
+    """
+    shapes = Shapes(read_compose(FIELD + names, ""), {})
+    assert {name: shapes.named(name) for name in sizes} == sizes
+
+
+@pytest.mark.parametrize(("names", "shape"), [
+    (f"{FIELD}後 = 場[-1]\nG: モデル 後 -> 始めの場 と同じ", [6, 5]),
+    # 件と列だけの場でも決まる
+    ("始めの場 = normal(64, 32)\n場: 9 回, 始め 始めの場, 次 0.9 * 場\n後 = 場[-1]"
+     "\nG: モデル 後 -> 始めの場 と同じ", [32]),
+    # 繰り返しの中で呼ぶモデルが受け取る途中の量は, 1 回分
+    ("始めの場 = normal(64, 32)\n場: 9 回, 始め 始めの場, 次 場 + G(前半)\n"
+     "前半 = 場[:, :8]\n後 = 場[-1]\nG: モデル 前半 -> 始めの場 と同じ", [8])
+])
+def test_last_step_is_given_to_a_model(names: str, shape: list) -> None:
+    """
+    繰り返しの終わりの値をモデルに渡しても, 大きさを書かずに決まる
+    """
+    reading = read_compose(names, "合わせる: mean(後^2)" if "前半" in names else
+                           "合わせる: mse(G(後), 始めの場)")
+    assert reading.faults == []
+    assert reading.networks["G"]["inputs"]["in1"]["shape"] == shape
