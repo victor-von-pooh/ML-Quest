@@ -16,6 +16,7 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import Pictures, picture_world
 from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.content_shapes import mark_jumps
 from ml_quest.support import form_support
 from test_compose_camera import FIRST, STATE
 from test_compose_motion import FORMS, finished, shaped, written_of
@@ -178,26 +179,31 @@ def test_world_drafts_are_read(size: int, count: int, steps: int) -> None:
     assert [note.sentence for note in reading.notes] == []
 
 
-@pytest.mark.parametrize(("padded", "rest", "noted"), [
-    (True, "回 ごと", False), (False, "回 ごと", True),
-    (False, "回 ごと, 時刻 で区切る", False)
+@pytest.mark.parametrize(("padded", "listed", "rest", "noted"), [
+    (True, False, "回 ごと", False), (True, True, "回 ごと", False),
+    (False, False, "回 ごと", True), (False, True, "回 ごと", True),
+    (False, False, "回 ごと, 時刻 で区切る", False)
 ])
 def test_file_order_is_told(
-    padded: bool, rest: str, noted: bool, tmp_path: Path
+    padded: bool, listed: bool, rest: str, noted: bool, tmp_path: Path
 ) -> None:
     """
-    フォルダの写真は名前の順に読むので, 表の順と違えば, 次の行が次の時刻とは限らな
-    いことを伝える. 時刻でも区切れば, 続いていない行は組にならない
+    フォルダの写真は名前の順に読むので, 数字の大きさの順と違えば, 次の行が次の時刻
+    ではないことを伝える. 表も名前の順に書いてあっても気付ける. 時刻でも区切れば,
+    続いていない行は組にならない
     """
     folder = write_runs(tmp_path, padded)
+    if listed:
+        table = pd.read_csv(folder / "metadata.csv")
+        table.sort_values("file_name").to_csv(folder / "metadata.csv",
+                                              index=False)
     names = NEAR["names"].replace("回 ごと", rest)
     problem = near_problem(tmp_path, folder, names=names)
     assert compose_faults(problem) == []
     notes = compose_notes(problem)
-    assert [("0_45.png の次の行は 0_9.png です" in text
-             and "「, 時刻 で区切る」" in text) for _, text in notes] == (
-        [True] * noted
-    )
+    assert [("0_45.png の次の行は 0_9.png です。名前の数字の大きさの順では" in (
+        text
+    ) and "「, 時刻 で区切る」" in text) for _, text in notes] == [True] * noted
     recipe = recipe_from(problem)["recipe"]
 
     # 区切った所の前後の写真も, 学習用と検証用に分けない
@@ -205,6 +211,32 @@ def test_file_order_is_told(
     assert [step["op"] for step in recipe["steps"]] == [
         *(["cast"] if "時刻" in rest else []), "neighbor_rows", "cast"
     ]
+
+
+@pytest.mark.parametrize(("files", "listed", "pair", "way"), [
+    ("1_7 1_8 1_10 2_07 2_10", "", "", ""),
+    ("1_10 1_7 1_8 2_07 2_10", "", "1_10 1_7", "number"),
+    ("1_10a 1_10b 1_7a 1_7b", "", "1_10b 1_7a", "number"),
+    ("1_0.25 1_0.5 1_1.0", "", "", ""),
+    ("1_1700000000000000002 1_1700000000000000001", "",
+     "1_1700000000000000002 1_1700000000000000001", "number"),
+    ("1a 1b 1c", "1b 1a 1c", "1a 1b", "table"),
+    ("1_b2 1_a10 1_c1", "", "", "")
+])
+def test_file_order_is_found(
+    files: str, listed: str, pair: str, way: str
+) -> None:
+    """
+    数字のほかの部分が同じ名前だけを, 数字の大きさで比べる. 桁のそろった名前と小数
+    には何も言わず, 数字で順の決まらない名前は, 表の順と比べる
+    """
+    traits = {"回": {"column": "回", "beside": True}}
+    frame = pd.DataFrame({"path": files.split()})
+    frame["回"] = frame["path"].str[0]
+    mark_jumps(traits, frame,
+               pd.DataFrame({"file_name": (listed or files).split()}))
+    found = traits["回"].get("jumps", {"files": [], "by": ""})
+    assert found == {"files": pair.split(), "by": way}
 
 
 @pytest.mark.parametrize(("names", "told"), [

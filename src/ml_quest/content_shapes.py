@@ -3,6 +3,8 @@
 # 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
 import copy
 import keyword
+import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Container, Iterable, Mapping, Optional
 
@@ -35,6 +37,10 @@ COMPLEX_DTYPE = "complex64"
 
 # 写真や音のフォルダに置く表の名前と, 1 行がどのファイルのものかの列
 BESIDE_TABLE, FILE_COLUMN = "metadata.csv", "file_name"
+
+# ファイルの名前の中の数. 小数点でつながった数字は 1 つの数とみなす (0.25 は 0.5 よ
+# り前)
+NAME_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 # 値の大きさが件ごとに大きく違う正解とみなす条件. 大きい方の 1 割の件が 2 乗の合
 # 計に占める割合の下限, 真ん中の件の, 大きい方から 1 割の所の件に対する比の下限,
@@ -86,7 +92,7 @@ def content_shapes(
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
         との番号を付けるなら, column_kinds が kinds と names に替える), 表でなく
         .npz に配列として入っていたなら packed (True), 値が同じ件の中でファイルの
-        名前の順が表の順と違えば jumps (続けて読む 2 つのファイルの名前). カメラ
+        名前の順が時刻の順に見えなければ jumps (mark_jumps の記録). カメラ
         のあるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
         は空の辞書. グラフでは graph_traits の記録. 表と文では None (表の列はどれ
         も 1 つの値, 文の長さは語彙の手順で決まる)
@@ -264,15 +270,18 @@ def mark_jumps(
     traits: dict[str, dict], frame: pd.DataFrame, table: pd.DataFrame
 ) -> None:
     """
-    値が同じ件の中で, ファイルの名前の順が表の順と違う列に, 印を付ける関数
+    値が同じ件の中で, ファイルの名前の順が時刻の順に見えない列に, 印を付ける関数
 
     ML-EDA は, フォルダのファイルを名前の順に読む. 10.png は 2.png より前になるの
-    で, 続けて撮った写真の次の行が, 次の時刻の写真とは限らない
+    で, 続けて撮った写真の次の行が, 次の時刻の写真とは限らない. 表も名前の順に書
+    かれていることが多いので, 先に名前の中の数字の順と比べ, 次に表の順と比べる
 
     Parameters
     ----------
     traits: dict[str, dict]
-        式で使う名前ごとの記録 (表の列の記録に jumps を足す)
+        式で使う名前ごとの記録. 表の列の記録に jumps を足す. files は続けて読む
+        2 つのファイルの名前で, by は, 数字の大きさの順と違えば number, 表の順と
+        違えば table
     frame: pd.DataFrame
         ML-EDA が読んだ表 (path がファイルの場所)
     table: pd.DataFrame
@@ -290,11 +299,49 @@ def mark_jumps(
     for trait in traits.values():
         if not trait.get("beside") or trait.get("column") not in frame:
             continue
-        same = frame.groupby(trait["column"], sort=False)["path"]
-        back = order.groupby(frame[trait["column"]], sort=False).diff() < 0
-        if back.any():
-            row = back.idxmax()
-            trait["jumps"] = [same.shift().loc[row], frame["path"].loc[row]]
+        runs = frame[trait["column"]]
+        before = frame.groupby(runs, sort=False)["path"].shift()
+        backs = {"number": number_backs(frame["path"], runs),
+                 "table": order.groupby(runs, sort=False).diff() < 0}
+        for way, back in backs.items():
+            if back.any():
+                row = back.idxmax()
+                trait["jumps"] = {
+                    "files": [before.loc[row], frame["path"].loc[row]],
+                    "by": way
+                }
+                break
+
+
+def number_backs(paths: pd.Series, runs: pd.Series) -> pd.Series:
+    """
+    ファイルの名前の中の数字が, 1 つ前の件より小さくなる件を探す関数
+
+    回の番号が同じで, 名前の数字のほかの部分も同じ件どうしを比べる. 数字が 2 か所
+    以上ある名前は前の数字から順に比べるので, 回の番号のように変わらない数字は結果
+    に効かない
+
+    Parameters
+    ----------
+    paths: pd.Series
+        読んだ順の, ファイルの名前
+    runs: pd.Series
+        件ごとの回の番号
+
+    Returns
+    ----------
+    backs: pd.Series
+        件ごとの, 数字が小さくなるか
+    """
+    last: dict[tuple, tuple] = {}
+    backs = []
+    for path, run in zip(paths.astype(str), runs):
+        numbers = tuple(map(Decimal, NAME_NUMBER.findall(path)))
+        key = (run, *NAME_NUMBER.split(path))
+        backs.append(numbers < last.get(key, numbers))
+        last[key] = numbers
+
+    return pd.Series(backs, index=paths.index, dtype=bool)
 
 
 def array_trait(side: dict) -> dict:

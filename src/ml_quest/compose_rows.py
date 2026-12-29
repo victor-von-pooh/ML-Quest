@@ -321,7 +321,7 @@ def row_notes(
     traits: Mapping[str, dict]
 ) -> list[RowFault]:
     """
-    回の分け方を書いていない行と, 写真が時刻の順に並んでいないかもしれない行の,
+    回の分け方を書いていない行と, 写真が時刻の順に並んでいないように見える行の,
     確認を求める所を返す関数
 
     何回分も続けて記録した表を 1 回とみなすと, 回の最後の行と次の回の始めの行が
@@ -347,13 +347,17 @@ def row_notes(
     clock = next((key for key in names if CLOCK_WORDS.fullmatch(key)), None)
     jumps = [traits.get(key, {}).get("jumps") for key in item.get("by", [])]
     if rows and jumps and all(jumps) and not item["time"]:
+        first, second = jumps[0]["files"]
         notes = [RowFault(name, (
-            "フォルダのファイルは名前の順に読むので、"
-            f"{jumps[0][0]} の次の行は {jumps[0][1]} です。表 (metadata.csv) の"
-            "順とは違います。名前の順が時刻の順でなければ、名前の数字の桁をそ"
-            "ろえて (0002、0010) データを入れ直すか、行の後に「, "
-            f"{clock or '時刻の列'} で区切る」も書き足してください (続いていな"
-            "い行の組は使いません)。"
+            f"フォルダのファイルは名前の順に読むので、{first} の次の行は {second}"
+            " です。" + (
+                "名前の数字の大きさの順ではありません。"
+                if jumps[0]["by"] == "number" else
+                "表 (metadata.csv) の順とは違います。名前の順が時刻の順でなけれ"
+                "ば、"
+            ) + "名前の数字の桁をそろえて (0002、0010) データを入れ直すか、行の後"
+            f"に「, {clock or '時刻の列'} で区切る」も書き足してください (続いて"
+            "いない行の組は使いません)。"
         ))]
         return notes
     if not rows or item["by"] or item["time"] or item["whole"]:
