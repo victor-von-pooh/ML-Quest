@@ -87,8 +87,8 @@ LONG_OVER = "1 件ずつ渡しても、メモリが足りないことがあり�
 # config の data に足す, 1 回に渡す量の上限
 ROOM_LINE = Template(
     "  # 1 件の画素の数 (音ではサンプルの数, 立体では点の数) と, 1 回に渡す件数をか"
-    "けた\n  # 数の上限. データの分析で 1 件の大きさを変えると, この数に収まるように"
-    ", 学習の\n  # 始めに batch_size を決め直す\n  batch_room: $room\n"
+    "けた\n  # 数の, データごとの上限. データの分析で 1 件の大きさを変えると, この数"
+    "に収まる\n  # ように, 学習の始めに batch_size を決め直す\n$room\n"
 )
 
 # データセットを読んだ後で, 1 回に渡す件数を決め直す関数. 前処理は config を書き出し
@@ -116,15 +116,15 @@ def fit_batch(cfg: Any, diff: dict, tensors: dict) -> None:
     ----------
     None
     """
-    shapes = [
-        tuple(tensors["train"][port["data"]].shape)
-        for row in cfg.networks.values() for part in ("inputs", "outputs")
-        for port in row.get(part, {}).values() if "data" in port
-    ]
-    pixels, shape = max((torch.Size(shape[2:]).numel(), shape)
-                        for shape in shapes if len(shape) > 2)
+    # 渡せる件数が一番少ないデータに合わせる. 数で書いた大きさの値を計算するモデルは,
+    # データを小さくしても軽くならないので, そのモデルに渡せる件数も超えない
     usual, epochs = int(cfg.data.batch_size), int(cfg.trainer.epochs)
-    count = min(max(int(cfg.data.batch_room) // pixels, 1), $most)
+    rooms, train = cfg.data.batch_room, tensors["train"]
+    room, shape = min(
+        (int(rooms[name]) // train[name].shape[2:].numel(),
+         tuple(train[name].shape)) for name in rooms
+    )
+    count = min(max(room, 1), $most)
     if count == usual or "data.batch_size" in diff:
         return
     changed = {"data.batch_size": (usual, count)}
@@ -224,8 +224,54 @@ def model_amounts(ports: list[Port]) -> dict[str, dict[int, int]]:
     return amounts
 
 
+def sizing_data(
+    problem: dict, reading: Reading, ports: list[Port]
+) -> list[list[str]]:
+    """
+    学習するモデルが受け取るものと出すものごとに, 大きさを決めるデータの名前を返す関数
+
+    ノイズを足した写真のように, データから計算した値は, データを小さくすると一緒に小
+    さくなる. 数で書いた大きさは変わらない. 見分けるために, データを大きくした問題を
+    読み直す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+    ports: list[Port]
+        learned_ports の結果
+
+    Returns
+    ----------
+    names: list[list[str]]
+        ports の並びの, 位置の軸の長さが同じデータの名前 (データを大きくしても変わら
+        ないものと, 同じ長さのデータが無いものでは空)
+    """
+    names = [[] if port.data is None else [port.data] for port in ports]
+    shapes = read_shapes(problem, reading)
+    for name in used_data(problem, reading):
+        sides = (shapes.get(name) or [])[1:]
+        alike = [port.data is None and (port.shape or [])[1:] == sides
+                 for port in ports]
+        if not sides or not any(alike):
+            continue
+        larger = resized_problem(problem, source_names(reading.rows, [name]),
+                                 [2 * side for side in sides])
+        fresh = read_composed(larger)
+        others = learned_ports(fresh, Shapes(
+            fresh, read_shapes(larger, fresh)
+        ))
+        for found, same, port, other in zip(names, alike, ports, others):
+            if same and other.shape != port.shape:
+                found.append(name)
+
+    return names
+
+
 def amount_limit(
-    problem: dict, reading: Reading, usual: int
+    problem: dict, reading: Reading, usual: int, fixed: bool = False
 ) -> Optional[Limit]:
     """
     学習するモデルが丸ごと計算する 1 件の大きさから, 1 回に渡す件数を決める関数
@@ -238,6 +284,8 @@ def amount_limit(
         読んだ行 (直す所の無いもの)
     usual: int
         ほかの課題の件数
+    fixed: bool = False
+        データの大きさを変えても変わらないものだけを見るか
 
     Returns
     ----------
@@ -251,6 +299,10 @@ def amount_limit(
         reading, read_shapes(problem, reading)
     ))
     amounts, limits = model_amounts(ports), []
+    if fixed:
+        ports = [port for port, names in zip(
+            ports, sizing_data(problem, reading, ports)
+        ) if not names]
     for port in ports:
         axes = (port.shape or [])[1:]
         amount = amounts[port.model].get(len(axes))
@@ -266,7 +318,7 @@ def amount_limit(
     return limit
 
 
-def amount_room(problem: dict, reading: Reading) -> Optional[int]:
+def amount_room(problem: dict, reading: Reading) -> Optional[dict[str, int]]:
     """
     データの大きさが変わっても 1 回に渡す件数を決め直せるように, 学習のコードに渡す
     量の上限を返す関数
@@ -280,37 +332,36 @@ def amount_room(problem: dict, reading: Reading) -> Optional[int]:
 
     Returns
     ----------
-    room: Optional[int]
-        一番大きい値を計算するモデルの上限. モデルがデータの写真か音か立体を丸ごと計算
-        し, その写真の長い辺が LONG_SIDE 以上か, 音の長さが LONG_WAVE 以上か, 立体の
-        長い辺が VOLUME_SIDE 以上か, 大きさがそろっていないときだけ (ほかの課題では
-        None)
+    rooms: Optional[dict[str, int]]
+        データの名前から, その大きさの値を計算するモデルの上限の, 一番小さいもの. モデ
+        ルが写真か音か立体を丸ごと計算し, その写真の長い辺が LONG_SIDE 以上か, 音の
+        長さが LONG_WAVE 以上か, 立体の長い辺が VOLUME_SIDE 以上か, 大きさがそろって
+        いないときだけ (ほかの課題では None)
     """
-    traits, shapes = data_traits(problem), read_shapes(problem, reading)
+    traits = data_traits(problem)
     if not traits or takes_all_rows(problem, reading):
         return None
-    ports = learned_ports(reading, Shapes(reading, shapes))
-    amounts, rooms, varied = model_amounts(ports), [], False
+    ports, varied = learned_ports(reading, Shapes(
+        reading, read_shapes(problem, reading)
+    )), False
+    amounts, rooms = model_amounts(ports), {}
     least = {1: LONG_WAVE, 2: LONG_SIDE, 3: VOLUME_SIDE}
-    for port in ports:
-        uneven = traits.get(port.data, {}).get("uneven") or []
+    for port, name in [
+        (port, name) for port, names in zip(
+            ports, sizing_data(problem, reading, ports)
+        ) for name in names
+    ]:
+        uneven = traits.get(name, {}).get("uneven") or []
         axes = max((shape[1:] for shape in [port.shape, *uneven] if shape),
                    key=math.prod, default=[])
         amount = amounts[port.model].get(len(axes))
         if amount is not None:
-            rooms.append((math.prod(axes), amount))
-            varied = varied or port.data is not None and (
-                port.shape is None
-                or max(axes) >= least[len(axes)]
+            rooms[name] = min(amount, rooms.get(name, amount))
+            varied = varied or port.shape is None or (
+                max(axes) >= least[len(axes)]
             )
 
-    # 学習のコードは一番大きい値で件数を決め直すので, その値の上限を渡す
-    most = max((size for size, _ in rooms), default=0)
-    room = min(
-        amount for size, amount in rooms if size == most
-    ) if varied else None
-
-    return room
+    return rooms if varied else None
 
 
 def shrinking_step(problem: dict) -> Optional[dict]:

@@ -2,7 +2,6 @@
 学習するモデルが長い音を丸ごと計算する課題で, 1 回に渡す件数を音の長さに合わせ, 短く
 するやり方を伝えることを確認するテスト
 """
-import importlib.util
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +10,7 @@ import pytest
 from ml_quest import attach_data, recipe_from
 from ml_quest.compose_photos import AMOUNTS, LONG_WAVE
 from ml_quest.compose_skeleton import BATCH_SIZE
-from test_compose_photos import exported
+from test_compose_photos import exported, refitted
 from test_folder_pairs import started, write_sounds, written
 
 # 音から同じ長さの音を取り出す課題と, 音から 2 つの数を求める課題
@@ -114,27 +113,14 @@ def test_count_follows_exported_sounds(
     データの分析で音の長さを変えると, 書き出した学習のコードが, 1 回に渡す件数を決
     め直す
     """
-    torch = pytest.importorskip("torch")
-    omegaconf = pytest.importorskip("omegaconf")
-    for module in ("ml_found.compose", "ml_modelcontrol"):
-        pytest.importorskip(module)
     problem = sound_problem(tmp_path, PULLED, SONG)
     config, _ = exported(problem, tmp_path)
-    assert config["data"]["batch_room"] == AMOUNTS[1, True]
-    place = importlib.util.spec_from_file_location(
-        "written_train", tmp_path / "project/train.py"
+    assert config["data"]["batch_room"] == dict.fromkeys(
+        ("audio", "low"), AMOUNTS[1, True]
     )
-    script = importlib.util.module_from_spec(place)
-    place.loader.exec_module(script)
-
-    cfg = omegaconf.OmegaConf.create(config)
-    diff: dict[str, Any] = {}
-    script.fit_batch(cfg, diff, {"train": {
-        name: torch.zeros(1).expand(320, 1, length)
-        for name in ("audio", "low")
-    }})
-    assert cfg.data.batch_size == count
-    assert ("data.batch_size" in diff) is (count > 1)
+    assert refitted(
+        tmp_path, config, dict.fromkeys(("audio", "low"), (1, length))
+    ) == count
 
 
 def test_short_sounds_keep_their_count(tmp_path: Path) -> None:

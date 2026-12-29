@@ -81,6 +81,77 @@ def exported(problem: dict, root: Path) -> tuple[dict, str]:
     return yaml.safe_load(text), told
 
 
+def learning_tools() -> tuple[Any, Any]:
+    """
+    書き出した学習のコードを読み込むのに要る部品があるかを見る関数 (無ければ飛ばす)
+
+    Returns
+    ----------
+    tools: tuple[Any, Any]
+        torch と omegaconf
+    """
+    for module in ("ml_found.compose", "ml_modelcontrol"):
+        pytest.importorskip(module)
+    tools = (pytest.importorskip("torch"), pytest.importorskip("omegaconf"))
+
+    return tools
+
+
+def written_script(root: Path) -> Any:
+    """
+    exported が書き出した学習のコードを読み込む関数
+
+    Parameters
+    ----------
+    root: Path
+        exported に渡した場所
+
+    Returns
+    ----------
+    script: Any
+        読み込んだモジュール
+    """
+    place = importlib.util.spec_from_file_location(
+        "written_train", root / "project/train.py"
+    )
+    script = importlib.util.module_from_spec(place)
+    place.loader.exec_module(script)
+
+    return script
+
+
+def refitted(root: Path, config: dict, sizes: dict[str, tuple]) -> int:
+    """
+    書き出した学習のコードが, データの 1 件の形を見て決め直した件数を返す関数
+
+    Parameters
+    ----------
+    root: Path
+        exported に渡した場所
+    config: dict
+        exported が返した学習の設定
+    sizes: dict[str, tuple]
+        データの名前から, 1 件の形
+
+    Returns
+    ----------
+    count: int
+        1 回に渡す件数
+    """
+    torch, omegaconf = learning_tools()
+    cfg, diff = omegaconf.OmegaConf.create(config), {}
+    written_script(root).fit_batch(cfg, diff, {"train": {
+        name: torch.zeros(1).expand(320, *size)
+        for name, size in sizes.items()
+    }})
+    count = cfg.data.batch_size
+    assert ("data.batch_size" in diff) is (
+        count != config["data"]["batch_size"]
+    )
+
+    return count
+
+
 @pytest.mark.parametrize("size, small, count", [
     (LARGE, SMALL, 8), ((1024, 768), (256, 192), 8), ((480, 640), SMALL, 8),
     ((1080, 1920), (144, 256), 10), ((512, 512), (256, 256), 6),
@@ -197,18 +268,13 @@ def test_count_follows_exported_photos(
     データの分析で写真の大きさを変えると, 書き出した学習のコードが, 1 回に渡す件数
     とエポック数を決め直し, 変えた値を実験の記録に残す
     """
-    torch = pytest.importorskip("torch")
-    omegaconf = pytest.importorskip("omegaconf")
-    for module in ("ml_found.compose", "ml_modelcontrol"):
-        pytest.importorskip(module)
+    torch, omegaconf = learning_tools()
     problem = photo_problem(tmp_path)
     config, _ = exported(problem, tmp_path)
-    assert config["data"]["batch_room"] == AMOUNTS[2, True]
-    place = importlib.util.spec_from_file_location(
-        "written_train", tmp_path / "project/train.py"
+    assert config["data"]["batch_room"] == dict.fromkeys(
+        ("image", "depth"), AMOUNTS[2, True]
     )
-    script = importlib.util.module_from_spec(place)
-    place.loader.exec_module(script)
+    script = written_script(tmp_path)
 
     cfg = omegaconf.OmegaConf.create(config)
     diff: dict[str, Any] = {}
@@ -249,12 +315,42 @@ def test_photos_giving_numbers_are_light(tmp_path: Path) -> None:
     assert recipe_from(problem)["recipe"]["item_steps"][0]["width"] == 256
     config, told = exported(problem, tmp_path / "light")
     assert config["data"]["batch_size"] == BATCH_SIZE
-    assert config["data"]["batch_room"] == AMOUNTS[2, False]
+    assert config["data"]["batch_room"] == {"image": AMOUNTS[2, False]}
     assert "件にしてあります" not in told
     both = [f"{line}\n{other}" for line, other in zip(texts, PLAIN)]
     config, _ = exported(written(problem, tuple(both)), tmp_path / "both")
     assert config["data"]["batch_size"] == 8
-    assert config["data"]["batch_room"] == AMOUNTS[2, True]
+    assert config["data"]["batch_room"] == dict.fromkeys(
+        ("image", "depth"), AMOUNTS[2, True]
+    )
+
+
+@pytest.mark.parametrize("made, size, count", [
+    # 下書きで縮めた大きさのまま, もっと縮めたとき, 縮める手順を外したとき
+    ("z -> 3 x 256 x 256", SMALL, 6), ("z -> 3 x 256 x 256", (48, 64), 6),
+    ("z -> 3 x 256 x 256", (3072, 4096), 1),
+    # ノイズを足した写真を受け取るモデルの計算は, 写真を縮めると軽くなる
+    ("noisy -> 3 x 48 x 64", SMALL, 8), ("noisy -> 3 x 48 x 64", (96, 128), 32)
+])
+def test_written_sizes_hold_the_count(
+    made: str, size: tuple, count: int, tmp_path: Path
+) -> None:
+    """
+    写真を見るモデルと, 数で書いた大きさの画像を作るモデルがあれば, 写真を縮めても,
+    画像を作るモデルのメモリが足りなくなる件数まで増やさない
+    """
+    problem = photo_problem(tmp_path, (
+        "z = noise(image[:, :1, 0, 0] * ones(1, 8))\n"
+        "noisy = image + noise(image)\n"
+        f"G: モデル {made}\nP: モデル image -> 2",
+        "平均の差: mean((P(image) - mean(depth))^2)\n"
+        f"大きさ: mean(G({made.split()[0]})^2)"
+    ), size=SMALL)
+    config, _ = exported(problem, tmp_path)
+    assert config["data"]["batch_size"] == (6 if made[0] == "z" else 8)
+    assert refitted(tmp_path, config, dict.fromkeys(
+        config["data"]["batch_room"], (3, *size)
+    )) == count
 
 
 def test_small_photos_keep_their_count(tmp_path: Path) -> None:

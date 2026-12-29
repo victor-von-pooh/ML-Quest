@@ -10,7 +10,7 @@ import pytest
 from ml_quest import attach_data
 from ml_quest.compose_photos import AMOUNTS, VOLUME_SIDE
 from ml_quest.compose_skeleton import BATCH_SIZE
-from test_compose_photos import exported
+from test_compose_photos import exported, refitted
 from test_folder_pairs import started, write_arrays, written
 
 # 同じ大きさの立体を出す課題と, 立体から数だけを出す課題
@@ -68,7 +68,7 @@ def test_count_follows_volume_size(
     # 大きい立体では, 学習の始めに, 書き出した大きさから件数を決め直す
     room = AMOUNTS[3, texts is MAPS]
     assert config["data"].get("batch_room") == (
-        room if max(size) >= VOLUME_SIDE else None
+        {"array": room} if max(size) >= VOLUME_SIDE else None
     )
     model = texts[0][0]
     assert (f"モデル {model} が丸ごと計算する 1 件が大きいので、1 回に渡す件数は、"
@@ -86,3 +86,50 @@ def test_models_of_both_kinds_use_the_smaller_count(tmp_path: Path) -> None:
     problem = volume_problem(tmp_path, both, (32, 32, 32))
     config, _ = exported(problem, tmp_path)
     assert config["data"]["batch_size"] == AMOUNTS[3, True] // 32 ** 3
+
+
+@pytest.mark.parametrize("size, count", [
+    # 書き出したときの大きさのまま, 半分に縮めたとき, 大きくしたとき
+    (64, 4), (32, 4), (128, 1)
+])
+def test_written_sizes_hold_the_count(
+    size: int, count: int, tmp_path: Path
+) -> None:
+    """
+    大きい立体を見るモデルと, 数で書いた大きさの立体を作るモデルがあれば, データの立
+    体を縮めても, 立体を作るモデルのメモリが足りなくなる件数まで増やさない
+    """
+    problem = volume_problem(tmp_path, (
+        "z = noise(array[:, :1, 0, 0, 0] * ones(1, 8))\n"
+        "G: モデル z -> 3 x 32 x 32 x 32\nE: モデル array -> 2",
+        "大きさ: mean(G(z)^2)\n差: mean((E(array) - mean(array))^2)"
+    ), (64, 64, 64))
+    config, _ = exported(problem, tmp_path)
+    assert config["data"]["batch_size"] == 4
+    assert refitted(tmp_path, config, {"array": (3, *[size] * 3)}) == count
+
+
+@pytest.mark.parametrize("sides, count", [
+    # 書き出したときのまま, 入力だけを縮めたとき, 正解も縮めたとき
+    ((64, 32), 4), ((32, 32), 4), ((32, 16), 32)
+])
+def test_each_volume_has_its_own_room(
+    sides: tuple, count: int, tmp_path: Path
+) -> None:
+    """
+    大きさの違う立体が 2 つあれば, それぞれの大きさから決めた, 少ない方の件数にする
+    """
+    texts = (f"{NUMBERS[0]}\nz = noise(array[:, :1, 0, 0, 0] * ones(1, 8))\n"
+             "D: モデル z -> target と同じ",
+             f"{NUMBERS[1]}\n正解との差: mse(D(z), target)")
+    for name in ("input", "target"):
+        write_arrays(tmp_path / "data", name, (3, 8, 8, 8))
+    problem = attach_data(started(), str(tmp_path / "data"))
+    for name, side in (("array", 64), ("target", 32)):
+        problem["data"]["shapes"][name]["shape"] = [3, *[side] * 3]
+    config, _ = exported(written(problem, texts), tmp_path)
+    assert config["data"]["batch_size"] == 4
+    assert refitted(tmp_path, config, {
+        name: (3, *[side] * 3)
+        for name, side in zip(("array", "target"), sides)
+    }) == count
