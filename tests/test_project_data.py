@@ -536,6 +536,7 @@ BLOCKING_IDS = {
     "format_version", "ml.parts", "ml.use", "ml.reason", "ml.gpu",
     "ml.parts.0.compose.names", "ml.parts.0.compose.terms",
     "ml.parts.0.compose.measures", "ml.parts.0.compose.uses",
+    "ml.parts.0.compose.together",
     "ml.parts.0.role", "ml.parts.0.unit", "ml.parts.0.output",
     "ml.parts.0.target.source", "ml.parts.0.target.process.name",
     "ml.parts.0.horizon_mode", "ml.parts.0.target.extra",

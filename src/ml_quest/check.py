@@ -42,8 +42,8 @@ from ml_quest.questions import (
     NOT_COUNTED, OUTPUTS, PART, PART_LINKS_QUESTION, PART_USES_QUESTION,
     PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
-    TERMS_PARTICLES, TEXT_COLUMN, TOLERANCE, UNITS, UPLIFT_ASSIGNED,
-    UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
+    TERMS_PARTICLES, TEXT_COLUMN, TOGETHER, TOLERANCE, UNITS,
+    UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 from ml_quest.support import COMPOSE_STEP, unlearned_answers
 from ml_quest.types import MANUAL, TYPES_BY_VALUE
@@ -2090,7 +2090,8 @@ def check_compose(problem: dict) -> list[dict]:
     ----------
     found: list[dict]
         確認 (直す行ごとに error, 書いたとおりでよいかを見る行と, 入れたデータ
-        の今の形と合わない行ごとに warning. 式で組み立てない問題では空)
+        の今の形と合わない行ごとに warning, まとめて分ける列がデータに無ければ
+        error. 式で組み立てない問題では空)
     """
     if not is_composed(problem):
         return []
@@ -2100,6 +2101,14 @@ def check_compose(problem: dict) -> list[dict]:
         *(finding("warning", key, message)
           for key, message in compose_notes(problem))
     ]
+
+    # データを替えて, まとめて分ける列が無くなったとき
+    column = active_value(problem, TOGETHER)
+    if column and column not in (
+        get_value(problem, "information.columns") or [column]
+    ):
+        found.append(finding("error", TOGETHER,
+                             f"{column} は使えるデータの列にありません"))
 
     return found
 
