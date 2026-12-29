@@ -16,7 +16,7 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, kinds_text, listed_names, plain_name
 )
 from ml_quest.compose_photos import (
-    photos_text, shrinking_step, sounds_text
+    photos_text, shrinking_step
 )
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
@@ -44,6 +44,7 @@ from ml_quest.handoff import (
     build_stages, column_model_example, export_split, export_stages,
     no_ml_message, project_of, writer_of
 )
+from ml_quest.long_sounds import sounds_text
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, content_kind_of, data_location, demonstrations_of,
