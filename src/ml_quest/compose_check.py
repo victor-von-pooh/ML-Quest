@@ -50,6 +50,7 @@ from ml_quest.compose_shapes import (
     size_mismatch
 )
 from ml_quest.compose_slopes import check_slopes
+from ml_quest.compose_squares import note_squares
 from ml_quest.compose_starts import starts_faults
 from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
@@ -468,6 +469,7 @@ def check_reading(
     ]
     if not reading.faults:
         note_moving(reading)
+        note_squares(reading, Shapes(reading, data).book)
     name_kinds(checker)
     reading.faults.sort(key=fault_place)
 
