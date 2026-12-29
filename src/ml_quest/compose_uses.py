@@ -2,6 +2,7 @@
 # め, 書いた式から書き方の候補を作る. 計算はしないので PyTorch を読まない
 import ast
 import copy
+from dataclasses import replace
 from typing import Iterable, Mapping, Optional
 
 from ml_quest.compose_axes import axes_message, mixed_message
@@ -33,7 +34,7 @@ from ml_quest.compose_solids import (
 from ml_quest.compose_sounds import add_beside, sound_message
 from ml_quest.compose_takes import (
     NEARED, Taken, check_takes, cut_book, handed_file, handed_for,
-    taken_message, taken_title, use_line
+    is_takeable, taken_message, taken_title, use_line
 )
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
@@ -246,7 +247,9 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             taken_title(f"{name}の見本", item, item.get("takes", []))
         )
     if item.get("takes"):
-        message, example = taken_message(reading, checker.data, name, item)
+        message, example = dropped_message(checker, name, item)
+        if not message:
+            message, example = taken_message(reading, checker.data, name, item)
         if message:
             return Fault("uses", number, shown, message, example)
     kind, places = use_kind(checker, formula)
@@ -302,6 +305,58 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     fault = Fault("uses", number, shown, message) if message else None
 
     return fault
+
+
+def dropped_message(
+    checker: Checker, name: str, item: Mapping
+) -> tuple[str, str]:
+    """
+    測った値を渡せない課題で, 渡さない行に直せば, 新しいデータに使えることを伝える
+    文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の式と, 渡す名前
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (測った値を渡せる課題と, 直しても新しいデータに使えない値では
+        空)
+    example: str
+        直した行 (文が空なら空)
+    """
+    reading, data = checker.reading, checker.data
+    if is_takeable(reading):
+        return "", ""
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+
+    # グラフのデータでは, 1 行が何の値かが分かるときだけ, 新しいデータに使える
+    plain = {"rows": rows_side(Shapes(reading, data, OUTSIDE), tree), **{
+        key: value for key, value in item.items()
+        if key not in ("takes", "lent")
+    }}
+    kinds = use_kinds(replace(reading, uses={name: plain}), data)
+    if kinds[name] != DATA or use_fault(checker, name, plain) is not None:
+        return "", ""
+    used = used_names(tree, Shapes(reading, data).book)
+    given = [key for key in data if key in used and key not in reading.defined]
+    made = [key for key in item["takes"] if key not in given]
+    reason = (
+        f"この課題では、{'、'.join(made)} に測った値を渡せません。" if made else
+        "この課題では、「を渡す」を書かなくても、新しいデータに使えます。"
+    )
+    message = (
+        f"{reason}「を渡す」を消すと、学習の後に、新しい {'、'.join(given)} から"
+        "計算できます。"
+    )
+
+    return message, taken_title(name, item, [])
 
 
 def use_kind(checker: Checker, text: str) -> tuple[str, list[str]]:

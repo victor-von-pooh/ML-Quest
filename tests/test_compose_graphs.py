@@ -622,6 +622,20 @@ def test_values_of_each_side_are_used(
         assert use_faults(roads, again) == ""
 
 
+def test_measured_values_are_not_taken(roads: dict) -> None:
+    """
+    グラフのデータでは, 途中の値に測った値を渡せないので, 渡さない行に直せば新しいグ
+    ラフに使えることを伝える
+    """
+    text = use_faults(roads, "予想 (長さ を渡す): t[-1]")
+    assert "「を渡す」を書かなくても、新しいデータに使えます。" in text
+    assert "新しい 始点、終点、駅、長さ から計算できます。" in text
+    assert "「予想: t[-1]」のように書きます。" in text
+    assert "測った値を渡して計算できません。" in use_faults(
+        roads, "平均 (長さ を渡す): mean(t[-1])"
+    )
+
+
 @pytest.mark.parametrize(("names", "terms", "lines"), [
     # 繰り返しの中で使うモデルは, 繰り返しの最後の値が答え
     (WAYS, "差: mse(t[-1], 道のり)",

@@ -626,16 +626,57 @@ def test_needed_value_is_not_swapped(names: str) -> None:
     assert "替えると" not in fault.sentence
 
 
-def test_task_without_model_takes_nothing() -> None:
+@pytest.mark.parametrize(("line", "message", "example"), [
+    # データの列を渡す行は, 渡さなくても同じことができる
+    ("結果 (x を渡す): 予測", "「を渡す」を書かなくても、新しいデータに使えます。",
+     "結果: 予測"),
+    ("結果 (x を渡す、y[:, 0] と並べる): 予測", "新しい x から計算できます。",
+     "結果 (y[:, 0] と並べる): 予測"),
+    # 途中で計算する値の代わりに, 測った値は渡せない
+    ("結果 (予測 を渡す): 予測", "予測 に測った値を渡せません。", "結果: 予測"),
+    # 渡さない行に直しても, 新しいデータでは変わらない値
+    ("係数 (x を渡す): a", "測った値を渡して計算できません。", ""),
+    ("平均 (x を渡す): mean(予測)", "測った値を渡して計算できません。", "")
+])
+def test_task_without_model_takes_nothing(
+    line: str, message: str, example: str
+) -> None:
     """
-    学習するモデルの無い課題では, 測った値を渡せないことを伝える
+    学習するモデルの無い課題では, 測った値を渡せないことを伝える. 渡さない行に直せば
+    新しいデータに使えるときは, その行と, 使うデータの名前を出す
+
+    Parameters
+    ----------
+    line: str
+        使う値の行
+    message: str
+        伝える文の一部
+    example: str
+        直した行 (無ければ空)
     """
-    reading = read_compose(
-        "a: 求める 3\n予測 = x @ a", "差: mean((予測 - y[:, 0])^2)",
-        data={"x": [3], "y": [1]}, uses="結果 (予測 を渡す): 予測"
-    )
-    fault, = reading.faults
-    assert "「を渡す」を消してください" in fault.sentence
+    task = ("a: 求める 3\n予測 = x @ a", "差: mean((予測 - y[:, 0])^2)")
+    data = {"x": [3], "y": [1]}
+    fault, = read_compose(*task, data=data, uses=line).faults
+    assert message in fault.message and fault.example == example
+    assert "「を渡す」を消" in fault.message
+    assert ("新しい x から計算できます。" in fault.message) is bool(example)
+    if example:
+        fixed = read_compose(*task, data=data, uses=example)
+        assert fixed.faults == fixed.unfit == []
+        assert use_kinds(fixed, data) == {"結果": "data"}
+
+
+def test_sound_is_taken_without_the_mark() -> None:
+    """
+    音として聞く決まりは, 測った値を渡さない行に直しても残す
+    """
+    shape = {"audio": [1, 64], "rec": [1, 64]}
+    fault, = read_compose(
+        "h: 求める 64\n響いた音 = real(ifft(8 * fft(audio) * fft(h)))",
+        "差: mse(響いた音, rec)", data=shape,
+        uses="響きを付けた音 (audio を渡す、音 16000 Hz): 響いた音"
+    ).faults
+    assert fault.example == "響きを付けた音 (音 16000 Hz): 響いた音"
 
 
 def test_shared_draws_are_told() -> None:
