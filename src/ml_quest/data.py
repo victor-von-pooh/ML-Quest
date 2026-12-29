@@ -44,6 +44,9 @@ from ml_quest.content_shapes import (
 )
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import separate_text, wave_text, with_pairs
+from ml_quest.long_sounds import (
+    SECONDS_OPTION, recording_scenes, sounds_note, sounds_record
+)
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
@@ -1611,6 +1614,22 @@ def read_values(
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
+
+    # 長い録音は, 値の列が無いと分かってから, 区間に分けて読み直す (どちらも音声の頭
+    # だけを読むので速い). 区間の表や数値の配列を添えたデータは, 分けて読めない
+    sounds = sounds_record(
+        problem, data, with_kinds(problem, data, shapes), options
+    )
+    if sounds is not None and sounds["split"]:
+        try:
+            data, _ = read_data(location, loader, {
+                **options, SECONDS_OPTION: sounds["seconds"]
+            }, None)
+            shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
+        except ValueError:
+            sounds = None
+    if sounds is not None:
+        reading["sounds"] = sounds
     # 画像などのクラスの名前は, 番号を付けて読んだときだけ残す (分類などの課題の
     # 記録には, 使わないことも書かない)
     if lettered(data, shapes) or (
@@ -1752,7 +1771,8 @@ def scenes_of(data: Any) -> Optional[dict]:
         column (場面か計算の名前を入れた列) と count (カメラの位置の付いた場面か,
         計算の数). 2 つ以上並んでいないか, 配列のフォルダの中で続く件が似ていな
         ければ (種類ごとのフォルダとみる) None. 1 つの .npy の時刻ごとに分けたデ
-        ータでは, 計算が 1 つなら, column の代わりに time (時刻の番号の列)
+        ータでは, 計算が 1 つなら, column の代わりに time (時刻の番号の列). 区間
+        に分けた録音では recording_scenes の結果
     """
     source = data.source or {}
     found = (source.get("cameras") or {}).get("scenes") or {}
@@ -1761,7 +1781,7 @@ def scenes_of(data: Any) -> Optional[dict]:
     folders = data.frame[CLASS_COLUMN] if data.kind == "array" and (
         choice.get("labeled")
     ) else None
-    scenes = None
+    scenes = recording_scenes(data)
     if found.get("column") in data.frame and found.get("count", 0) > 1:
         scenes = {"column": found["column"], "count": found["count"]}
     elif frames is not None:
@@ -3288,6 +3308,11 @@ def data_findings(
     ) if array else None
     if timed:
         found.append(finding(*timed))
+
+    # 長い録音を区間に分けて読んだか, 分けられるとき
+    parts = sounds_note(problem, len(data.frame))
+    if parts:
+        found.append(finding("info", "data.source", parts))
 
     # 音の波形かもしれない配列を, 音声と組にして入れたとき
     waves = wave_text(problem)

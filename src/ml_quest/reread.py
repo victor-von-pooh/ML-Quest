@@ -20,6 +20,7 @@ from ml_quest.data import (
 from ml_quest.folder_pairs import (
     FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
 )
+from ml_quest.long_sounds import SECONDS_OPTION, saved_sounds, sounds_changed
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     action_columns, active_value, applies, chosen_goal, chosen_steps,
@@ -142,6 +143,11 @@ def stale_reading(problem: dict) -> list[str]:
     if times and times not in keys:
         keys.append(times)
 
+    # 長い録音を, 区間に分けるか
+    sounds = sounds_changed(problem)
+    if sounds and sounds not in keys:
+        keys.append(sounds)
+
     return keys
 
 
@@ -246,8 +252,8 @@ def usable_options(problem: dict, location: Path) -> dict:
     Returns
     ----------
     options: dict
-        今の設定 (まとめる歩数と, 答えで決めたフォルダや時刻の分け方を除く. 答
-        えから足す. 目標の写真にするカメラは, 今の答え). 読み込みの種類が替わ
+        今の設定 (まとめる歩数と, 答えで決めたフォルダ, 時刻, 録音の分け方を除
+        く. 答えから足す. 目標の写真にするカメラは, 今の答え). 読み込みの種類が替わ
         るなら, 新しい種類にもある設定だけ
     """
     # 種類が替わるのは numpy のファイルと撮影のフォルダだけなので, ほかは候補を
@@ -264,6 +270,8 @@ def usable_options(problem: dict, location: Path) -> dict:
         options.pop(FOLDERS_OPTION, None)
     if times_record(problem) is not None:
         options.pop(TIMES_OPTION, None)
+    if saved_sounds(problem) is not None:
+        options.pop(SECONDS_OPTION, None)
     current = get_value(problem, "data.loader")
     if not options or CONTENT_LOADERS.get(current) != "array" and (
         current not in (*NUMPY_LOADERS, *CAPTURE_LOADERS)
@@ -303,13 +311,15 @@ def kept_columns(
     Returns
     ----------
     names: list[str]
-        使えるデータの列 (答えていないか, 読み込みの種類か時刻の分け方が替わっ
-        たら, 読んだ列の全て)
+        使えるデータの列 (答えていないか, 読み込みの種類か, 時刻や録音の分け方が
+        替わったら, 読んだ列の全て)
     """
     current = get_value(problem, "information.columns")
-    record = times_record(problem)
-    divided = record is not None and bool(record.get("split")) != bool(
-        (values.get("options") or {}).get(TIMES_OPTION)
+    divided = any(
+        record is not None and bool(record.get("split")) != bool(
+            (values.get("options") or {}).get(option)
+        ) for record, option in ((times_record(problem), TIMES_OPTION),
+                                 (saved_sounds(problem), SECONDS_OPTION))
     )
     if not isinstance(current, list) or not current or divided or get_value(
         problem, "data.loader"
