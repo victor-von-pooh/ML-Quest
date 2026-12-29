@@ -422,13 +422,13 @@ def test_train_a_chunk_of_actions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    何行か分を並べた値を, 1 件の並びとしてモデルに渡し, 当てさせられる. 回が 2 つ
+    何行か分を並べた値を, 1 件の並びとしてモデルに渡し, 当てさせられる. 回が 1 つ
     だけで検証用に回せなくても, 学習用の一部で確かめて終わる
     """
     for module in TRAINING:
         pytest.importorskip(module)
     monkeypatch.setitem(FORMULAS, "chunk", CHUNK)
-    problem = composed("chunk", write_drives(tmp_path, 2, 60),
+    problem = composed("chunk", write_drives(tmp_path, 1, 114),
                        tmp_path / "copies")
     shown, measures = train(problem, tmp_path, "trainer.epochs=2")
     assert "学習用の 108 件のうち 16 件を検証用に使います." in shown

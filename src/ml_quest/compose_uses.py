@@ -230,7 +230,7 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             f"データと、範囲から取る座標 ({'、'.join(places)}) の両方は使えませ"
             "ん。どちらか一方だけの式にしてください。"
         )
-    elif kind in (DATA, PLACES):
+    elif kind != FIXED:
         message = gathered_message(checker, formula, kind)
     form = None if message else written_form(reading, checker.data, item)
     if form_of(item) and form and is_array(reading, checker.data, item):
@@ -502,7 +502,7 @@ def uses_text(checker: Checker, text: str) -> bool:
 
 def gathered_message(checker: Checker, text: str, kind: str) -> str:
     """
-    全ての件か点をまとめた値になっていることを伝える文を返す関数
+    全ての件か点か乱数をまとめた値になっていることを伝える文を返す関数
 
     Parameters
     ----------
@@ -511,12 +511,13 @@ def gathered_message(checker: Checker, text: str, kind: str) -> str:
     text: str
         式
     kind: str
-        値が何から決まるか (DATA か PLACES)
+        値が何から決まるか (DATA, PLACES, DRAWN のどれか)
 
     Returns
     ----------
     message: str
-        直す所の文 (件ごとに並ぶか, 大きさが分からなければ空)
+        直す所の文 (件ごとに並ぶか, 大きさが分からなければ空). 作る数を式に決め
+        た乱数の値は, 先頭の軸を件とみなすので, 1 つの数になるときだけ
     """
     reading = checker.reading
     shapes = Shapes(reading, checker.data, OUTSIDE)
@@ -526,6 +527,15 @@ def gathered_message(checker: Checker, text: str, kind: str) -> str:
         return ""
     unit = "件" if kind == DATA else "点"
     whole = f" {size_text(sizes)} の値 1 つ" if sizes else " 1 つの数"
+    if kind == DRAWN:
+        if sizes and COUNT not in used_names(tree, shapes.book):
+            return ""
+        message = (
+            f"乱数で作る 1 件ごとの値にならず、全体で{whole}になっています。作る"
+            " 1 件ごとに値が決まる式にしてください。まとめた値を見たいときは、「"
+            "結果の確認に使う値」に書いてください。"
+        )
+        return message
     if kind == DATA and reading.graph:
         message = (
             f"頂点や辺ごとの値にならず、全てのグラフで{whole}になっています。"
