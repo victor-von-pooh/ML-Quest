@@ -19,9 +19,9 @@ AHEAD = 10
 STATE = "今 = cat(位置, 速さ, dim=1)"
 AFTER = "次の位置, 次の速さ: 位置, 速さ の次の行, 回 ごと"
 
-# 実演をまねる例で, 先の行の値に足す書き方. 書かないと, 実演の最後の数行が学習に入
-# らず, 終わり方を学べない. 動きの法則を学ぶ例には足さない (最後は動かないという間
-# 違った動きを学ぶため)
+# 実演をまねる例で, 先の行の操作と前の行の写真に足す書き方. 書かないと, 実演の最後
+# と始めの数行が学習に入らず, 終わり方と動かし始め方を学べない. 動きの法則を学ぶ例
+# には足さない (最後は動かないという間違った動きを学ぶため)
 HELD = ", 足りない行は端の値"
 
 # 記録から学ぶ動きのモデル (今の状態と操作から, 次の行までの変化を当てる)
@@ -440,7 +440,7 @@ def frame_lines(pictures: Pictures) -> list[str]:
     """
     lines = [] if pictures.frames == 1 else [
         moved_line([made], [name], f" {pictures.frames - 1}..0 行前",
-                   pictures.run)
+                   pictures.run) + HELD
         for made, name in zip(seen_images(pictures), pictures.images)
     ]
 
