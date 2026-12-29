@@ -3,13 +3,12 @@
 import re
 
 from ml_quest.compose_names import (
-    ACTION, KIND_WORDS, STATE, TARGET_NAME, graph_names, listed_names,
-    renamed_data
+    ACTION, KIND_WORDS, STATE, graph_names, listed_names, renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
-    data_columns, data_shapes, data_traits, paired_names, read_composed,
-    read_shapes
+    data_columns, data_shapes, data_traits, is_target_array, paired_names,
+    read_composed, read_shapes
 )
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.compose_uses import use_samples
@@ -62,7 +61,7 @@ def known_names(problem: dict) -> list[dict]:
     for name in given:
         if name in reading.defined:
             continue
-        if name == TARGET_NAME and kind in CONTENT_TEXTS:
+        if is_target_array(problem, name):
             text = "正解の配列"
         elif recorded and {"camera", "beside"} & {*traits.get(name, {})}:
             text = recorded_text(problem, traits[name])
@@ -77,7 +76,10 @@ def known_names(problem: dict) -> list[dict]:
                     + (f"「{origin}」" if origin else ""))
         elif traits.get(name, {}).get("beside"):
             origin = traits[name]["column"]
-            text = f"{CONTENT_TEXTS[kind]}と一緒に置いた表の列" + (
+            place = "同じファイルに入れた、1 件に 1 つの値" if (
+                traits[name].get("packed")
+            ) else "一緒に置いた表の列"
+            text = f"{CONTENT_TEXTS[kind]}と{place}" + (
                 f"「{origin}」" if origin != name else ""
             )
         elif kind in CONTENT_TEXTS:

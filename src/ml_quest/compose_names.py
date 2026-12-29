@@ -231,7 +231,7 @@ def trait_text(
     """
     words = []
     if trait.get("beside") and "columns" not in trait:
-        words.append("表の列")
+        words.append("1 件に 1 つの値" if trait.get("packed") else "表の列")
     elif trait.get("shape"):
         words.append(size_text(trait["shape"]))
     elif trait.get("uneven"):
