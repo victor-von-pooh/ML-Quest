@@ -168,7 +168,7 @@ def test_train_with_values(tmp_path: Path, kind: str) -> None:
     export_dataset(problem, project)
     ended = subprocess.run(
         [sys.executable, "train.py", "experiment.device=cpu",
-         "trainer.epochs=40", "optimizer.params.lr=0.003"],
+         "trainer.epochs=150", "optimizer.params.lr=0.003"],
         cwd=project, capture_output=True, text=True, timeout=600
     )
     assert ended.returncode == 0, ended.stderr[-3000:]
