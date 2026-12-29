@@ -503,7 +503,8 @@ def test_uses_are_written_only_when_answered(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("line", [
-    "答え: policy(qa, qa_mask)", "読んだ文: qa", "答え: 出力"
+    "答え: policy(qa, qa_mask)", "読んだ文: qa", "答え: 出力",
+    "答え: argmax(出力, dim=-1)"
 ])
 def test_written_texts_are_not_uses(line: str) -> None:
     """
@@ -527,3 +528,56 @@ def test_written_texts_are_not_uses(line: str) -> None:
     assert fault.field == "uses"
     assert "書かなくても、推論の段階で受け取れます。" in fault.message
     assert use_samples(reading) == []
+
+
+@pytest.mark.parametrize("tuned, formula, measure", [
+    (True, "logp(policy(qa, qa_mask), qa_labels)",
+     "mean(logp(policy(qa, qa_mask), qa_labels))"),
+    (True, "点", "mean(点)"),
+    (True, "ce(出力, qa_labels)", "ce(出力, qa_labels)"),
+    (True, "softmax(出力, dim=-1)", ""),
+    # 調整しない既製のモデルが付ける点数
+    (False, "logp(judge(qa, qa_mask), qa_labels)",
+     "mean(logp(judge(qa, qa_mask), qa_labels))")
+])
+def test_scores_of_answers_are_measured(
+    tuned: bool, formula: str, measure: str
+) -> None:
+    """
+    答えの文に付ける点数には, モデルが書く文の案内を出さず, 学習の中で測る行を伝え
+    る. 伝えたとおりに書くと, 直す所が無くなる
+
+    Parameters
+    ----------
+    tuned: bool
+        調整したモデルの点数か (False なら, 固定した既製のモデルの点数)
+    formula: str
+        使う値の式
+    measure: str
+        「結果の確認に使う値」に書く式 (決められなければ空)
+
+    Returns
+    ----------
+    None
+    """
+    names = "\n".join([
+        "qa: 文 問い に続けて 答え", "policy: 既製のモデル Qwen/Small, LoRA 8",
+        *([] if tuned else ["judge: 既製のモデル Qwen/Small, 固定"]),
+        "出力 = policy(qa, qa_mask)", "点 = logp(出力, qa_labels)"
+    ])
+    data = {"問い": [1], "答え": [1]}
+    term = "誤差: ce(出力, qa_labels)"
+    judged = "logp(judge(qa, qa_mask), qa_labels)"
+    judged = "" if tuned else f" + 0 * mean({judged})"
+    fault, = read_compose(names, term + judged, data=data,
+                          uses=f"点数: {formula}").faults
+    assert "書かなくても" not in fault.message
+    assert f"「{formula}」のように、言語モデルの出す値から" in fault.message
+    if not measure:
+        assert "1 つの数になる式を書いてください。" in fault.message
+        return
+    line = f"点数: {measure}"
+    assert f"「結果の確認に使う値」に「{line}」と書いて" in fault.message
+    again = read_compose(names, term + judged, line, data=data)
+    assert again.faults == []
+    assert [note for note in again.notes if note.field == "measures"] == []

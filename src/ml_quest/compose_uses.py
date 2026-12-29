@@ -16,7 +16,7 @@ from ml_quest.compose_language import is_language, writing_names
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
-from ml_quest.compose_pooled import pooled_message
+from ml_quest.compose_pooled import is_call, opened_row, pooled_message
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
@@ -233,17 +233,11 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     # 式や途中の量に直す所が残る間は, 何から決まる値かを決められない
     if reading.faults:
         return None
-    if any(uses_text(checker, text)
-           for text in (formula, *item.get("beside", []))):
-        return Fault("uses", number, shown, (
-            "調整した言語モデルが書く文は、この欄に書かなくても、推論の段階で受"
-            "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
-            "きを書きます。この行を消してください。"
-        ) if writing_names(reading) else (
-            "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
-            "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
-            "さい。"
-        ))
+    texts = [text for text in (formula, *item.get("beside", []))
+             if uses_text(checker, text)]
+    if texts:
+        return Fault("uses", number, shown,
+                     text_message(checker, name, texts[0]))
     if name in checker.names and formula.strip() != name:
         return Fault(
             "uses", number, shown,
@@ -586,6 +580,65 @@ def uses_text(checker: Checker, text: str) -> bool:
     )
 
     return used
+
+
+def text_message(checker: Checker, name: str, text: str) -> str:
+    """
+    文か言語モデルを使う値を, 使う値の欄には書けないことを伝える文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    text: str
+        文か既製の言語モデルを使う式
+
+    Returns
+    ----------
+    message: str
+        モデルが書く文なら, 書かなくても受け取れること. 答えの文の点数のように, モ
+        デルの出す値から計算する式なら, 学習の中で測る書き方
+    """
+    reading = checker.reading
+    shapes = Shapes(reading, checker.data, OUTSIDE)
+    tree = parse_formula(text, reading.models, mixed=True)
+    node = opened_row(shapes, tree)
+    if is_call(node, "argmax") or is_call(node, "pick"):
+        # 一番高い語を選ぶ式は, 続きを書くのと同じ
+        node = opened_row(shapes, node.args[0])
+    written = isinstance(node, ast.Name) or isinstance(node, ast.Call) and (
+        node.func.id in reading.models
+    )
+    if written:
+        message = (
+            "調整した言語モデルが書く文は、この欄に書かなくても、推論の段階で受"
+            "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
+            "きを書きます。この行を消してください。"
+        ) if writing_names(reading) else (
+            "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
+            "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
+            "さい。"
+        )
+    else:
+        # logp は 1 件ごとの点数なので, 平均すると 1 つの数になる
+        rows = [tree, *(shapes.book.rows[item] for item
+                        in used_names(tree, shapes.book)
+                        if item in shapes.book.rows)]
+        measure = text if shapes.tree(tree) == [] else f"mean({text})" if any(
+            "logp" in called_names(row) for row in rows
+        ) else ""
+        message = (
+            f"「{text}」のように、言語モデルの出す値から計算する値は、新しい文を"
+            "渡す推論の段階では計算できません。学習に使っていない件で測るなら、こ"
+            "の行を消し、「結果の確認に使う値」に" + (
+                f"「{name}: {measure}」と書いてください。" if measure else
+                "、平均のように 1 つの数になる式を書いてください。"
+            )
+        )
+
+    return message
 
 
 def gathered_message(checker: Checker, text: str, kind: str) -> str:
