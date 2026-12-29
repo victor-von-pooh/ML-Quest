@@ -56,9 +56,9 @@ from ml_quest.compose_public_skeleton import (
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
     data_columns, data_traits, file_columns, is_single_graph,
-    letter_materials, movable_shapes, paired_names, place_column,
-    read_composed, read_shapes, takes_all_rows, unbundled_lines, used_data,
-    used_rows, written_split
+    is_target_array, letter_materials, movable_shapes, paired_names,
+    place_column, read_composed, read_shapes, takes_all_rows, unbundled_lines,
+    used_data, used_rows, written_split
 )
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part, row_tables
@@ -797,13 +797,28 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     return values
 '''
 
+# 正解の配列も, 組にした配列と一緒に取り出すように替える所
+TRUTH_LINES = (
+    ('組にした配列を取り出す関数\n',
+     '組にした配列と, 正解を取り出す関数\n'),
+    ('        式の名前から, 材料の名前 (1 件の中身は x)\n',
+     '        式の名前から, 材料の名前 (1 件の中身は x, 正解は y か target)\n'),
+    ('    parts = dataset.materials(split)\n',
+     '    # 正解の配列は, 材料とは別に書き出される. y という名前の材料もあれば,\n'
+     '    # target で引く\n'
+     '    parts, target = dataset.materials(split), dataset.arrays(split)[1]\n'
+     '    if target is not None:\n'
+     '        parts["target"] = target\n'
+     '        parts.setdefault("y", target)\n')
+)
+
 # 1 件ごとの中身と, 組にした配列と, 一緒に置いた表の列を取り出す関数
 BESIDE_VALUES = Template('''\
 def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     """
     分割 1 つの, 1 件ごとの中身と, 組にした配列と, 表の列を取り出す関数
 
-    正解の配列があれば, y の名前で取り出す
+    正解の配列があれば, target と, 同じ名前の材料が無ければ y の名前で取り出す
 
     Parameters
     ----------
@@ -823,6 +838,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     # 正解の配列は, 材料とは別に書き出される
     parts, target = dataset.materials(split), dataset.arrays(split)[1]
     if target is not None:
+        parts["target"] = target
         parts.setdefault("y", target)
 
     # 表の列は, 1 つの配列に並んでいる
@@ -1739,7 +1755,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
             else ONE_VALUES if single else GRAPH_VALUES if graph
             else (BESIDE_VALUES.substitute(place=beside_name(problem))
                   if beside_columns(problem, read)
-                  else MATERIAL_VALUES if paired
+                  else material_values(problem, read) if paired
                   else CONTENT_VALUES) + OPEN_VALUES
             + NEAR_VALUES * bool(near)
         ))
@@ -1902,6 +1918,30 @@ def column_values(reading: Reading, lettered: bool = False) -> str:
         for old, new in LETTER_LINES:
             text = text.replace(old, new)
         text += OPEN_VALUES
+
+    return text
+
+
+def material_values(problem: dict, names: list[str]) -> str:
+    """
+    1 件ごとの中身と, 組にした配列を取り出す関数を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    text: str
+        split_values の関数 (式で正解の配列を使えば, 正解も取り出す)
+    """
+    text = MATERIAL_VALUES
+    if any(is_target_array(problem, name) for name in names):
+        for old, new in TRUTH_LINES:
+            text = text.replace(old, new)
 
     return text
 
@@ -2574,11 +2614,12 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     ----------
     places: dict[str, Any]
         表なら列の名前 (何行かの値を並べた名前では, 列の並び), 1 件の中身で学ぶデ
-        ータなら x (中身) か y (正解) か, 組にした配列と文の列の材料の名前か,
-        beside_name と「.」の後ろに付けた, 一緒に置いた表の列の名前 (何列かを
-        まとめた名前では, その並び). 1 件の中身で学ぶデータの, 前後の行の値に付
-        けた名前では, of (元の値の, データの中の名前) と rows (並べる行がどの件
-        かの列の並び). グラフなら, 書き出した値の名前
+        ータなら x (中身) か y (正解. 組にした配列に y があれば target) か, 組に
+        した配列と文の列の材料の名前か, beside_name と「.」の後ろに付けた, 一緒
+        に置いた表の列の名前 (何列かをまとめた名前では, その並び). 1 件の中身で
+        学ぶデータの, 前後の行の値に付けた名前では, of (元の値の, データの中の名
+        前) と rows (並べる行がどの件かの列の並び). グラフなら, 書き出した値の名
+        前
     """
     letters = letter_materials(problem, read_composed(problem), names)
     if content_kind_of(problem) == "graph":
@@ -2595,7 +2636,10 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
             for placed in [[f"{beside_name(problem)}.{column}"
                             for column in columns]]
         } | {name: item["name"] for name, item in letters.items()}
-        places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
+        # 組にした配列に y という名前のものがあれば, 正解は target
+        given = paired_names(problem, list(data_traits(problem))).values()
+        truth = TARGET_NAME if "y" in given else "y"
+        places = {name: paired.get(name, truth if name == TARGET_NAME else "x")
                   for name in read}
         place = place_column(problem)
         places = {name: places[name] if name not in near else {

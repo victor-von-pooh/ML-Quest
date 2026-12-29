@@ -107,14 +107,16 @@ def field_shapes(
             table, "array"
         ) if table.is_file() else None, options)["files"]
         shapes, *others = [
-            [tuple(np.load(file, mmap_mode="r").shape) for file in side]
-            for side in files
+            [None if file is None else tuple(
+                np.load(file, mmap_mode="r").shape
+            ) for file in side] for side in files
         ]
     except (OSError, ValueError, EOFError):
         return []
-    counts = [shape[:1] for shape in shapes]
+    # 組として読むと, 正解の無い件は None になる
     if any(len(shape) not in TIMED_AXES or 0 in shape for shape in shapes) or (
-        any([shape[:1] for shape in side] != counts for side in others)
+        any(other is not None and other[:1] != shape[:1]
+            for side in others for shape, other in zip(shapes, side))
     ):
         shapes = []
 

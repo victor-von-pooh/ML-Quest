@@ -321,6 +321,8 @@ def trait_text(
         words.append(f"カメラ「{trait['camera']}」の画像")
     elif trait.get("kind"):
         words.append("組の相手")
+    elif trait.get("origin"):
+        words.append(f"{trait['origin']} の配列")
     if origin:
         words.append(f"元の名前は「{origin}」")
     if "names" in trait:

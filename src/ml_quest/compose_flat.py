@@ -35,14 +35,7 @@ def shared_rows(config: Any) -> list[dict[str, str]]:
     """
     compose = config.get("compose") if isinstance(config, dict) else None
     parts = compose if isinstance(compose, dict) else {}
-    models = named(parts.get("models"))
-
-    # 途中の量と, 繰り返しで変わる値の名前から, その式が使う名前
-    direct = {name: names_in([text], models)
-              for name, text in named(parts.get("values")).items()}
-    for loop in (parts.get("loops") or {}).values():
-        for name, state in named((loop or {}).get("state")).items():
-            direct[name] = names_in(state.values(), models)
+    models, direct = named(parts.get("models")), direct_names(parts)
 
     # 後から追いかけるモデルと, 調整の前のモデルは, 元のモデルとみなす
     for name, item in models.items():
@@ -60,6 +53,35 @@ def shared_rows(config: Any) -> list[dict[str, str]]:
     ]
 
     return rows
+
+
+def direct_names(parts: Mapping[str, Any]) -> dict[str, set[str]]:
+    """
+    途中の量と繰り返しで変わる値について, 計算する式が直に使う名前を返す関数
+
+    Parameters
+    ----------
+    parts: Mapping[str, Any]
+        書いた式 (実験の設定の compose か, 同じ形の models, values, loops)
+
+    Returns
+    ----------
+    direct: dict[str, set[str]]
+        途中の量か変わる値の名前から, 式に書いた名前
+
+    Raises
+    ----------
+    ValueError
+        式を読めない場合
+    """
+    models = named(parts.get("models"))
+    direct = {name: names_in([text], models)
+              for name, text in named(parts.get("values")).items()}
+    for loop in (parts.get("loops") or {}).values():
+        for name, state in named((loop or {}).get("state")).items():
+            direct[name] = names_in(state.values(), models)
+
+    return direct
 
 
 def names_in(texts: Iterable[Any], models: Iterable[str]) -> set[str]:

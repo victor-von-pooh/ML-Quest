@@ -1,0 +1,639 @@
+"""
+1 件に 2 種類以上の配列を使う課題で, 種類ごとや計算ごとに置いた数値の配列を, 問い
+に答えるだけで 1 件に集めて, 学習まで進めることを確認するテスト
+"""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from typing import Optional
+
+import numpy as np
+import pytest
+
+from ml_quest import (
+    answer, attach_data, check, inspect_data, make_project, new_problem,
+    questions, recipe_from, reread_data, stale_reading
+)
+from ml_quest.array_sets import (
+    INPUT_OPTION, KINDS_WAY, SINGLE_WAY, SWAPPED_WAY, TARGET_OPTION
+)
+from ml_quest.compose_guide import known_names
+from ml_quest.compose_skeleton import data_names
+from ml_quest.folder_pairs import FOLDERS_OPTION
+from ml_quest.questions import SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
+from ml_quest.reread import OPTION_VALUES
+from test_compose_training import TRAINING, export_dataset
+
+PART = "ml.parts.0"
+ROLE, NAMES = f"{PART}.role", f"{PART}.compose.names"
+USES = f"{PART}.compose.uses"
+
+# 件の数と, 種類ごとの値の大きさ
+ITEMS = 12
+KINDS = {"force": 1.0, "heat": 300.0, "moved": 0.01}
+
+# 値の大きさでは種類を見分けられない配列と, 言葉で付けた計算の名前
+ALIKE = dict.fromkeys(KINDS, 1.0)
+RUNS = ("alpha", "beta", "gamma", "delta")
+
+
+def write_sets(
+    root: Path, place: str, kinds: Optional[dict] = None,
+    runs: Optional[tuple] = None, shape: tuple = (8, 8)
+) -> Path:
+    """
+    1 件に 2 種類以上の配列がある計算の結果を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+    place: str
+        {kind} と {run} を入れた, ファイルの場所
+    kinds: Optional[dict] = None
+        種類の名前から値の大きさ (None なら KINDS)
+    runs: Optional[tuple] = None
+        計算の名前 (None なら ITEMS 件の番号)
+    shape: tuple = (8, 8)
+        配列の形
+
+    Returns
+    ----------
+    root: Path
+        書いたディレクトリ
+    """
+    numbers = np.random.default_rng(0)
+    for run in runs or [f"{index:03}" for index in range(ITEMS)]:
+        for kind, size in (kinds or KINDS).items():
+            path = root / f"{place.format(kind=kind, run=run)}.npy"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.save(path, numbers.normal(size=shape).astype("float32") * size)
+
+    return root
+
+
+def started(role: str = "compose") -> dict:
+    """
+    役割に答えた, データを入れる前の問題の設定を作る関数
+
+    Parameters
+    ----------
+    role: str = "compose"
+        役割
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    pytest.importorskip("ml_eda.arraykinds")
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem = answer(problem, ROLE, role)
+
+    return problem
+
+
+def reading(problem: dict) -> dict:
+    """
+    どのファイルを集めて 1 件にしたかの記録を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    record: dict
+        記録 (無ければ空)
+    """
+    record = problem["data"]["reading"].get("sets") or {}
+
+    return record
+
+
+def asked(problem: dict, key: str) -> dict:
+    """
+    画面に出る問いを 1 つ返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+
+    Returns
+    ----------
+    item: dict
+        問い
+    """
+    [item] = [item for item in questions(problem) if item["id"] == key]
+
+    return item
+
+
+def notes(problem: dict, key: str) -> list[str]:
+    """
+    データの気付きのうち, 問いの所に出る文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+
+    Returns
+    ----------
+    texts: list[str]
+        文
+    """
+    texts = [item["message"] for item in inspect_data(problem)["findings"]
+             if item["id"] == key]
+
+    return texts
+
+
+def answered(problem: dict, key: str, value: Optional[str]) -> dict:
+    """
+    問いに答え, 求められたとおりにデータを読み直す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子
+    value: Optional[str]
+        答え
+
+    Returns
+    ----------
+    problem: dict
+        読み直した問題の設定
+    """
+    problem = answer(problem, key, value)
+    assert stale_reading(problem) == [key]
+    problem = reread_data(problem)
+    assert stale_reading(problem) == []
+
+    return problem
+
+
+@pytest.mark.parametrize("place", [
+    "{kind}/{run}", "run_{run}/{kind}", "{run}_{kind}"
+])
+def test_kinds_are_gathered(tmp_path: Path, place: str) -> None:
+    """
+    種類ごとのフォルダ, 計算ごとのフォルダ, 名前の終わりに種類を書いた 1 つのフォ
+    ルダのどれも, 種類の数でなく計算の数の件として読む. 求めたい配列を選ぶと, そ
+    の配列を正解にした式の例が入る
+    """
+    problem = attach_data(started(), str(write_sets(tmp_path / "data", place)))
+    assert reading(problem)["way"] == KINDS_WAY
+    assert list(problem["data"]["shapes"]) == ["array", "heat", "moved"]
+    assert notes(problem, SETS) == []
+    choices = asked(problem, SETS)["choices"]
+    assert [item["value"] for item in choices] == [KINDS_WAY, SINGLE_WAY]
+    assert choices[0]["label"] == (
+        "force、heat、moved の 3 つで 1 件 (12 件として読みます)"
+    )
+    assert choices[1]["label"] == "1 つのファイルが 1 件 (36 件として読みます)"
+
+    # 求めたい配列
+    assert [item["value"] for item in asked(problem, SOUGHT)["choices"]] == [
+        *KINDS
+    ]
+    problem = answered(problem, SOUGHT, "moved")
+    assert asked(problem, SOUGHT)["value"] == "moved"
+    compose = problem["ml"]["parts"][0]["compose"]
+    assert "F: モデル array, 画像 heat -> target と同じ" in compose["names"]
+    assert "force、heat から moved を求める" in compose["names"]
+    assert compose["uses"] == "moved (target と並べる): 予測"
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+    texts = {item["name"]: item["text"] for item in known_names(problem)}
+    assert "force" in texts["array"] and "moved" in texts["target"]
+
+    # 書き出す材料の下書きは, 正解を除いた種類
+    recipe = recipe_from(problem)["recipe"]
+    assert [item["name"] for item in recipe["materials"]] == ["heat"]
+
+
+def test_mixed_up_runs_and_kinds_are_corrected(tmp_path: Path) -> None:
+    """
+    名前にも値の大きさにも手がかりが無いと, 1 つのファイルを 1 件として読んで聞
+    く. 種類と計算を取り違えて選んでも, 選択肢に並ぶ名前と件の数で気付けて, 同じ
+    問いを選び直すだけで直る
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}", ALIKE, RUNS)
+    problem = attach_data(started(), str(source))
+    assert reading(problem)["way"] == SINGLE_WAY
+    [text] = notes(problem, SETS)
+    assert "12 件として読みました" in text and SETS_TITLE in text
+    assert "force、heat、moved の 3 つ" in text
+    assert not asked(problem, SOUGHT)["applies"]
+
+    # 取り違えた読み方
+    mixed = answered(problem, SETS, SWAPPED_WAY)
+    labels = {item["value"]: item["label"]
+              for item in asked(mixed, SETS)["choices"]}
+    assert labels[SWAPPED_WAY] == (
+        "alpha、beta、delta、gamma の 4 つで 1 件 (3 件として読みます)"
+    )
+    assert labels[KINDS_WAY] == (
+        "force、heat、moved の 3 つで 1 件 (4 件として読みます)"
+    )
+    assert asked(mixed, SETS)["value_label"] == (
+        "alpha、beta、delta、gamma の 4 つで 1 件"
+    )
+    assert [item["value"] for item in asked(mixed, SOUGHT)["choices"]] == [
+        "alpha", "beta", "delta", "gamma"
+    ]
+
+    # 選び直した結果は, 初めから正しく選んだのと同じ
+    fixed = answered(answered(mixed, SOUGHT, "beta"), SETS, KINDS_WAY)
+    right = answered(problem, SETS, KINDS_WAY)
+    assert fixed["data"] == right["data"]
+    [fault] = [item["message"] for item in check(fixed)
+               if item["id"] == SOUGHT]
+    assert "beta" in fault and "force、heat、moved から選んで" in fault
+    assert [item["id"] for item in check(answered(fixed, SOUGHT, "moved"))
+            if item["id"] in (SETS, SOUGHT) or ".compose." in item["id"]] == []
+
+
+def test_kind_beside_a_pair_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    入力と正解の組として読めるフォルダに 3 つ目の種類があると, 使っていないこと
+    と, 一緒に使える読み方を, 件の数と一緒に伝える
+    """
+    eda = pytest.importorskip("ml_eda")
+    names = ["inputs", "mask", "targets"]
+    source = write_sets(tmp_path / "data", "{kind}/{run}",
+                        dict.fromkeys(names, 1.0))
+    problem = started()
+    monkeypatch.setattr(eda, "guess_kinds", lambda path: {
+        "files": 36, "clear": False,
+        "plain": {"names": ["inputs", "targets"], "items": ITEMS},
+        "readings": [{"names": names, "main": "inputs", "target": "targets",
+                      "items": ITEMS, "options": {FOLDERS_OPTION: "pair"}}]
+    })
+    problem = attach_data(problem, str(source))
+    assert list(problem["data"]["shapes"]) == ["array", "target"]
+    [text] = notes(problem, SETS)
+    assert text.startswith("inputs、targets だけを使い、12 件として読みました。")
+    assert [item["label"] for item in asked(problem, SETS)["choices"]] == [
+        "inputs、mask、targets の 3 つで 1 件 (12 件として読みます)",
+        "inputs、targets の 2 つだけで 1 件 (12 件として読みます)"
+    ]
+    problem = answered(problem, SETS, KINDS_WAY)
+    assert list(problem["data"]["shapes"]) == ["array", "target", "mask"]
+    names = problem["ml"]["parts"][0]["compose"]["names"]
+    assert "inputs、mask から targets を求める" in names
+
+
+def test_classes_stay_classes(tmp_path: Path) -> None:
+    """
+    中のファイルの名前がそろうだけのクラスごとのフォルダは, 今までどおり 1 つの
+    ファイルを 1 件として読む. 答えると, 聞かなくなる
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}",
+                        {"cube": 1.0, "ball": 1.0})
+    problem = attach_data(started(), str(source))
+    assert list(problem["data"]["shapes"]) == ["array", "label"]
+    assert problem["data"]["shapes"]["label"]["names"] == ["ball", "cube"]
+    assert problem["data"].get("options") is None
+    assert len(notes(problem, SETS)) == 1
+    problem = answer(problem, SETS, SINGLE_WAY)
+    assert stale_reading(problem) == [] and notes(problem, SETS) == []
+
+
+def test_written_name_gathers(tmp_path: Path) -> None:
+    """
+    手がかりの無いフォルダでも, 種類の名前を式に書けば 1 件に集める
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}", ALIKE)
+    problem = attach_data(started(), str(source))
+    assert reading(problem)["way"] == SINGLE_WAY
+    problem = answer(problem, NAMES, "F: モデル array, 画像 heat -> 1")
+    assert stale_reading(problem) != []
+    problem = reread_data(problem)
+    assert list(problem["data"]["shapes"]) == ["array", "heat", "moved"]
+    assert stale_reading(problem) == []
+
+
+def test_role_decides_sets(tmp_path: Path) -> None:
+    """
+    予測などの学習のコードを使う課題では読み方を変えず, 2 種類以上の配列に見え
+    るときだけ, 使える役割を伝える. 役割を変えると読み直しを求める
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}")
+    problem = attach_data(started("predict"), str(source))
+    assert problem["data"].get("options") is None
+    assert not asked(problem, SETS)["applies"]
+    [text] = [text for text in notes(problem, "data.source")
+              if "12 組あります" in text]
+    assert "force、heat、moved" in text and "「式で組み立てる」" in text
+
+    # 役割を変えて読み直した結果は, 答えてから入れたのと同じ
+    changed = answered(problem, ROLE, "compose")
+    assert changed["data"] == attach_data(started(), str(source))["data"]
+    assert answered(changed, ROLE, "predict")["data"] == problem["data"]
+
+    # クラスごとのフォルダには勧めない
+    source = write_sets(tmp_path / "classes", "{kind}/{run}",
+                        {"cube": 1.0, "ball": 1.0})
+    problem = attach_data(started("predict"), str(source))
+    assert not [text for text in notes(problem, "data.source")
+                if "組あります" in text]
+
+
+def test_unused_first_array_is_told(tmp_path: Path) -> None:
+    """
+    求めたい配列が先頭に置かれると, 新しいデータの計算にもその配列が要るので, 使
+    う値の式に出てこないことを伝える. 選ぶと, 別の配列が先頭になる
+    """
+    kinds = {"deform": 0.01, "force": 1.0, "heat": 300.0}
+    source = write_sets(tmp_path / "data", "{kind}/{run}", kinds)
+    problem = attach_data(started(), str(source))
+    for part, text in {
+        "names": "F: モデル 画像 force, 画像 heat -> array と同じ",
+        "terms": "差: mse(F(force, heat), array)",
+        "uses": "ずれ: F(force, heat)"
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    [text] = notes(problem, SOUGHT)
+    assert "array (deform の配列)" in text and SOUGHT_TITLE in text
+
+    # 自分で書いた式は変わらない
+    chosen = answered(problem, SOUGHT, "deform")
+    assert notes(chosen, SOUGHT) == []
+    assert chosen["ml"]["parts"][0]["compose"] == (
+        problem["ml"]["parts"][0]["compose"]
+    )
+    assert "target" in chosen["data"]["shapes"]
+
+
+def test_lacking_items_are_left_out(tmp_path: Path) -> None:
+    """
+    種類の足りない計算は, 画像の組と同じように除いて読み, 選択肢の件の数にも入れ
+    ない
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}")
+    (source / "003/heat.npy").unlink()
+    problem = attach_data(started(), str(source))
+    assert reading(problem)["way"] == KINDS_WAY
+    assert "(11 件として読みます)" in asked(problem, SETS)["choices"][0]["label"]
+    assert any("heat" in text for text in notes(problem, "data.source"))
+
+
+def test_other_data_forgets_answers(tmp_path: Path) -> None:
+    """
+    別の種類の配列のデータを入れると, 前のデータへの答えを消す. 同じ種類なら残す
+    """
+    first = write_sets(tmp_path / "first", "{run}/{kind}")
+    problem = answered(attach_data(started(), str(first)), SOUGHT, "moved")
+    more = write_sets(tmp_path / "more", "{kind}/{run}")
+    kept = attach_data(problem, str(more))
+    assert asked(kept, SOUGHT)["value"] == "moved"
+    assert "target" in kept["data"]["shapes"] and stale_reading(kept) == []
+
+    other = write_sets(tmp_path / "other", "{run}/{kind}",
+                       {"load": 1000.0, "stress": 1.0})
+    problem = attach_data(problem, str(other))
+    assert asked(problem, SOUGHT)["value"] is None
+
+    # 名前で入力と分かる load と組になる 1 種類は, 選ばなくても正解
+    assert list(problem["data"]["shapes"]) == ["array", "target"]
+    assert [item["label"] for item in asked(problem, SOUGHT)["choices"]] == [
+        "load", "stress (名前から、求めたい配列として読みました)"
+    ]
+
+
+def test_chosen_way_is_kept(tmp_path: Path) -> None:
+    """
+    読み方を設定で選んでいれば, 答えで替えない
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}")
+    problem = attach_data(started(), str(source),
+                          options={FOLDERS_OPTION: "class"})
+    assert problem["data"]["options"] == {FOLDERS_OPTION: "class"}
+    assert reading(problem) == {} and stale_reading(problem) == []
+    assert not asked(problem, SETS)["applies"]
+
+
+def test_unknown_answers_are_refused(tmp_path: Path) -> None:
+    """
+    入れたデータの種類の名前でないものは, 求めたい配列に選べない
+    """
+    problem = attach_data(started(), str(
+        write_sets(tmp_path / "data", "{run}/{kind}")
+    ))
+    for key, value in ((SOUGHT, "cold"), (SETS, "each")):
+        with pytest.raises(ValueError, match="選択肢から選んで"):
+            answer(problem, key, value)
+
+
+@pytest.mark.parametrize(("shape", "line"), [
+    ((16,), "heat_field = reshape(heat, -1, 1, 16)"),
+    ((6, 6, 6), "heat_field = reshape(heat, -1, 1, 6, 6, 6)"),
+    ((3, 8, 8), "F: モデル array, heat -> target と同じ")
+])
+def test_example_fits_shapes(tmp_path: Path, shape: tuple, line: str) -> None:
+    """
+    式の例は, 配列の空間の次元の数に合わせてあり, 直す所が無い
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}", shape=shape)
+    problem = answered(attach_data(started(), str(source)), SOUGHT, "moved")
+    compose = problem["ml"]["parts"][0]["compose"]
+    assert line in compose["names"].splitlines()
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+@pytest.mark.parametrize(("sought", "label"), [
+    ("target", "求めた配列"), ("予測", "求めた配列"), ("F", "求めた配列"),
+    ("array", "求めた配列"), ("heat_field", "求めた配列"), ("mask", "mask")
+])
+def test_example_avoids_names(
+    tmp_path: Path, sought: str, label: str
+) -> None:
+    """
+    求めたい配列の名前が, 例の式で使う名前と同じでも, 直す所の無い例が入る
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}",
+                        {"force": 1.0, "heat": 300.0, sought: 0.01})
+    problem = attach_data(started(), str(source))
+    if reading(problem)["way"] == SINGLE_WAY:
+        problem = answered(problem, SETS, KINDS_WAY)
+    problem = answered(problem, SOUGHT, sought)
+    compose = problem["ml"]["parts"][0]["compose"]
+    assert compose["uses"] == f"{label} (target と並べる): 予測"
+    assert f"から {sought} を求める" in compose["names"]
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+def test_example_avoids_data_names(tmp_path: Path) -> None:
+    """
+    入力の配列や表の列の名前が, 例のモデルや予測した値の名前と同じなら, 例の側の名
+    前を替える
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}",
+                        {"A": 1.0, "F": 30.0, "u": 0.01})
+    (source / "metadata.csv").write_text("file_name,予測\n" + "".join(
+        f"{index:03}/A.npy,{index / 7}\n" for index in range(ITEMS)
+    ), "utf-8")
+    problem = answered(attach_data(started(), str(source)), SOUGHT, "u")
+    assert "予測" in problem["data"]["shapes"]
+    compose = problem["ml"]["parts"][0]["compose"]
+    assert "G は、A、F から u を求めるモデルです" in compose["names"]
+    assert "G: モデル array, 画像 F -> target と同じ" in compose["names"]
+    assert compose["uses"] == "u (target と並べる): 予測した値"
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+@pytest.mark.parametrize(("size", "port"), [
+    ((5, 6), "画像 heat"), ((16, 16), "画像 heat"), ((4, 4), "heat"),
+    ((3, 4), "heat"), ((9,), "heat")
+])
+def test_example_reads_coarse_fields(
+    tmp_path: Path, size: tuple, port: str
+) -> None:
+    """
+    格子の細かさが違う場も, 縦と横の場として式の例に入れる. 回転や移動の行列に多い
+    大きさは, 場とみなさない
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}")
+    for path in source.rglob("heat.npy"):
+        np.save(path, np.random.default_rng(0).normal(size=size) * 300)
+    problem = answered(attach_data(started(), str(source)), SOUGHT, "moved")
+    names = problem["ml"]["parts"][0]["compose"]["names"]
+    assert f"F: モデル array, {port} -> target と同じ" in names
+
+
+def test_kind_named_like_target_is_apart(tmp_path: Path) -> None:
+    """
+    種類の名前に y があっても, 選んだ正解と取り違えない
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}",
+                        {"x": 1.0, "y": 1.0, "q": 100.0})
+    problem = attach_data(started(), str(source))
+    if reading(problem)["way"] == SINGLE_WAY:
+        problem = answered(problem, SETS, KINDS_WAY)
+    problem = answered(problem, SOUGHT, "q")
+    assert data_names(problem, ["array", "y", "target"]) == {
+        "array": "x", "y": "y", "target": "target"
+    }
+
+    # y という種類の無いデータでは, 今までと同じ名前
+    problem = attach_data(started(), str(
+        write_sets(tmp_path / "plain", "{run}/{kind}")
+    ))
+    problem = answered(problem, SOUGHT, "moved")
+    assert data_names(problem, ["array", "heat", "target"]) == {
+        "array": "x", "heat": "heat", "target": "y"
+    }
+
+
+@pytest.mark.parametrize("dropped", ["shapes", "origin"])
+@pytest.mark.parametrize("place", [None, "{kind}/{run}"])
+def test_old_records_are_read(
+    tmp_path: Path, place: Optional[str], dropped: str
+) -> None:
+    """
+    前に作った問題の設定のように, 形の記録が無いか, 記録に種類の名前が無くても,
+    問いの一覧, 使える名前, 式の例, 書き出しのどれも止まらない. 求めたい配列を選
+    んだのかが分からないときに, 選ぶようにも勧めない
+    """
+    if place is None:
+        path = tmp_path / "waves.npz"
+        wave = np.random.default_rng(0).normal(size=(12, 1, 16))
+        np.savez(path, x=wave.astype("float32"), y=wave.astype("float32"))
+        problem = attach_data(started(), str(path))
+    else:
+        path = write_sets(tmp_path / "data", place)
+        problem = attach_data(started(), str(path))
+        problem = answered(problem, SOUGHT, "moved")
+    if dropped == "shapes":
+        problem["data"].pop("shapes")
+    else:
+        for trait in problem["data"]["shapes"].values():
+            trait.pop("origin", None)
+
+    # 名前は出せないが, 正解の配列であることは伝わる
+    texts = {item["name"]: item["text"] for item in known_names(problem)}
+    assert texts["target"] == "正解の配列"
+    assert questions(problem) and check(problem)
+    for part, text in (
+        ("names", "G: モデル array -> target と同じ"),
+        ("terms", "差: mse(G(array), target)"), ("measures", None),
+        ("uses", "結果: 2 * target")
+    ):
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    if dropped == "shapes":
+        assert notes(problem, SOUGHT) == []
+    make_project(problem, tmp_path / "project", accept_errors=True)
+    assert (tmp_path / "project" / "train.py").is_file()
+
+    # 役割を選び直しても, 読み直しても止まらない
+    again = answer(answer(problem, ROLE, "predict"), ROLE, "compose")
+    assert questions(again)
+    assert "target" in reread_data(problem)["data"]["shapes"]
+
+
+@pytest.mark.parametrize(("place", "kinds", "sought"), [
+    ("{run}/{kind}", KINDS, "moved"),
+    ("{kind}/{run}", {"x": 1.0, "y": 1.0, "q": 100.0}, "q")
+])
+def test_train_on_sets(
+    tmp_path: Path, place: str, kinds: dict, sought: str
+) -> None:
+    """
+    求めたい配列を選んだだけの問題から書き出したプロジェクトの学習が, 書き換え
+    ずに終わりまで通り, 選んだ配列に近づく
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    source = write_sets(tmp_path / "data", place, kinds)
+
+    # 正解を, ほかの配列から決まる値に替える
+    first, second = [name for name in kinds if name != sought]
+    for path in sorted(source.rglob("*.npy")):
+        if sought in path.relative_to(source).with_suffix("").parts:
+            place = path.relative_to(source).as_posix()
+            left, right = [np.load(source / place.replace(sought, name))
+                           for name in (first, second)]
+            np.save(path, left / kinds[first] + right / kinds[second])
+    problem = attach_data(started(), str(source),
+                          copy_to=str(tmp_path / "copies"))
+    if reading(problem)["way"] == SINGLE_WAY:
+        problem = answered(problem, SETS, KINDS_WAY)
+    problem = answered(problem, SOUGHT, sought)
+    project = tmp_path / "project"
+    # 困りごとなど, 学習のコードに関わらない問いには答えていない
+    make_project(problem, project, accept_errors=True)
+    export_dataset(problem, project)
+    ended = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=60", "optimizer.params.lr=0.003"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert ended.returncode == 0, ended.stderr[-3000:]
+    [history] = (project / "outputs/compose").glob("*/*/history.csv")
+    losses = [float(row.split(",")[1])
+              for row in history.read_text("utf-8").splitlines()[1:]]
+    assert losses[-1] < losses[0] * 0.5
+    shutil.rmtree(project)
+
+
+def test_names_match_eda() -> None:
+    """
+    読み方の設定の名前と値は, ML-EDA のものと同じ
+    """
+    eda = pytest.importorskip("ml_eda")
+    pairs = pytest.importorskip("ml_eda.filepairs")
+    pytest.importorskip("ml_eda.arraykinds")
+    assert OPTION_VALUES[FOLDERS_OPTION] == pairs.FOLDER_WAYS
+    assert {INPUT_OPTION, TARGET_OPTION} <= {*eda.OPTION_NAMES}

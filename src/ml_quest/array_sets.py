@@ -1,0 +1,496 @@
+# 数値の配列のフォルダで, どのファイルを集めて 1 件にするかの決定. 部品にかかる力,
+# 形, 温度の分布から, 部品が動いた量を求める課題では, 1 件に 2 種類以上の配列を使
+# う. 種類ごとのフォルダも, クラスごとのフォルダも, 中のファイルの名前がそろうので,
+# 名前だけでは見分けられない. 読み方を件の数と一緒に見せて聞き, 答えで読み直す
+from pathlib import Path
+from typing import Any, Optional
+
+from ml_quest.array_times import FOLDER_LOADER
+from ml_quest.compose_flat import direct_names, reached
+from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
+from ml_quest.compose_role import is_composed, read_composed
+from ml_quest.folder_pairs import FOLDERS_OPTION, is_written
+from ml_quest.problem import applies, get_value, is_answered, set_value
+from ml_quest.questions import (
+    BY_ID, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
+)
+
+# 入力と正解にする配列の設定の名前 (ML-EDA の OPTION_NAMES の写し. 同じことをテスト
+# で確かめる)
+INPUT_OPTION, TARGET_OPTION = "input", "target"
+
+# 問いの値. 名前の並びを種類とみなすか, 種類と計算を入れ替えるか, 1 つのファイルを
+# 1 件とするか
+KINDS_WAY, SWAPPED_WAY, SINGLE_WAY = "kinds", "swapped", "single"
+
+# 選択肢と文に並べる, 種類の名前の数
+SHOWN_KINDS = 6
+
+# 役割の問いの識別子
+ROLE = f"{PART}.role"
+
+
+def with_sets(
+    problem: dict, location: Path, options: dict, loader: Optional[str],
+    eda: Any
+) -> tuple[dict, Optional[dict]]:
+    """
+    1 件に 2 種類以上の配列がそろうフォルダを, 組として読む設定を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        読み方の設定
+    loader: Optional[str]
+        答えから決まった読み込みの名前 (None なら ML-EDA の推定)
+    eda: Any
+        ML-EDA
+
+    Returns
+    ----------
+    result: tuple[dict, Optional[dict]]
+        読み方の設定 (組として読まなければ渡されたまま) と, 後で答え直されたかを
+        調べるための記録. ML-EDA の guess_kinds の結果 (files, clear, readings
+        と, 答えなくても入力と正解の組として読むフォルダでは, 使う種類の names と
+        件の数の items を持つ plain) と, 読んだときの way (問いの値) と sought
+        (求めたい配列. 選んでいなければ None). 組に見えないか, 読み方を設定で選
+        んでいれば None
+    """
+    if {FOLDERS_OPTION, INPUT_OPTION, TARGET_OPTION} & {*options} or (
+        not location.is_dir()
+    ):
+        return options, None
+    name = loader or next(
+        (item["loader"] for item in eda.detect(location, **options)), ""
+    )
+    guess = eda.guess_kinds(location) if name == FOLDER_LOADER else None
+    if guess is None:
+        return options, None
+    record = {**guess, "way": SINGLE_WAY, "sought": None}
+    if is_composed(problem):
+        record |= {"way": chosen_way(problem, record)}
+        record |= {"sought": chosen_sought(problem, record)}
+    reading = reading_of(record)
+    if reading is not None:
+        options = {**options, **reading["options"]}
+        if record["sought"] is not None:
+            options[TARGET_OPTION] = record["sought"]
+        if options.get(INPUT_OPTION) == record["sought"]:
+            # 種類を見分けるために選んだ入力を, 正解に替えたとき
+            options.pop(INPUT_OPTION, None)
+            options |= {INPUT_OPTION: next(
+                item for item in reading["names"] if item != record["sought"]
+            )} if INPUT_OPTION in reading["options"] else {}
+
+    return options, record
+
+
+def reading_of(record: dict, way: Optional[str] = None) -> Optional[dict]:
+    """
+    記録のうち, 問いの値の読み方を返す関数
+
+    Parameters
+    ----------
+    record: dict
+        with_sets の記録
+    way: Optional[str] = None
+        問いの値 (None なら, データを読んだときのもの)
+
+    Returns
+    ----------
+    reading: Optional[dict]
+        names (種類の名前), main (入力), target (名前で分かる正解か None), items
+        (件の数), options (読み方の設定). 1 つのファイルを 1 件とするか, その読み
+        方が無ければ None
+    """
+    place = {KINDS_WAY: 0, SWAPPED_WAY: 1}.get(way or record["way"])
+    readings = record["readings"]
+    reading = readings[place] if (
+        place is not None and place < len(readings)
+    ) else None
+
+    return reading
+
+
+def sets_record(problem: dict) -> Optional[dict]:
+    """
+    データを読んだときの, 組に見える配列のフォルダの記録を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    record: Optional[dict]
+        with_sets の記録 (無いか, 手で崩してあれば None)
+    """
+    reading = get_value(problem, "data.reading")
+    record = reading.get("sets") if isinstance(reading, dict) else None
+    if not isinstance(record, dict) or not isinstance(
+        record.get("files"), int
+    ):
+        return None
+    readings, plain = record.get("readings"), record.get("plain")
+    whole = isinstance(readings, list) and bool(readings) and all(
+        isinstance(item, dict) and isinstance(item.get("items"), int)
+        and isinstance(item.get("names"), list)
+        for item in [*readings, *([] if plain is None else [plain])]
+    ) and all(
+        isinstance(item.get("options"), dict) for item in readings
+    ) and record.get("way") in (KINDS_WAY, SWAPPED_WAY, SINGLE_WAY)
+    record = record if whole else None
+
+    return record
+
+
+def same_sets(first: dict, second: dict) -> bool:
+    """
+    2 つの記録が, 同じ種類の配列のデータのものかを返す関数
+
+    Parameters
+    ----------
+    first: dict
+        with_sets の記録
+    second: dict
+        with_sets の記録
+
+    Returns
+    ----------
+    same: bool
+        一番もっともらしい読み方の, 種類の名前が同じなら True (件の数は違っても
+        よい)
+    """
+    same = first["readings"][0]["names"] == second["readings"][0]["names"]
+
+    return same
+
+
+def chosen_way(problem: dict, record: dict) -> str:
+    """
+    今の答えでの, 組の読み方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式で組み立てる課題)
+    record: dict
+        今のデータの記録 (with_sets の結果か, ML-EDA の guess_kinds の結果)
+
+    Returns
+    ----------
+    way: str
+        問いの値. 答えていなければ, 配列の種類と分かる名前か, その名前を式に書い
+        てあるときだけ組とする (クラスごとのフォルダかもしれないため. 前に入れた,
+        別の種類のデータへの答えは使わない)
+    """
+    old, way = sets_record(problem), get_value(problem, SETS)
+    if (old is None or same_sets(old, record)) and is_answered(way) and (
+        way == SINGLE_WAY or reading_of({**record, "way": way}) is not None
+    ):
+        return way
+    known = record["clear"] or is_written(
+        problem, record["readings"][0]["names"]
+    )
+    way = KINDS_WAY if known else SINGLE_WAY
+
+    return way
+
+
+def chosen_sought(problem: dict, record: dict) -> Optional[str]:
+    """
+    今の答えでの, 求めたい配列の種類の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式で組み立てる課題)
+    record: dict
+        今のデータの記録 (way は, 今の答えでの読み方)
+
+    Returns
+    ----------
+    sought: Optional[str]
+        種類の名前 (答えていないか, 組として読まないか, 今の読み方の種類の名前で
+        なければ None)
+    """
+    sought, reading = get_value(problem, SOUGHT), reading_of(record)
+    sought = sought if reading is not None and (
+        sought in reading["names"]
+    ) else None
+
+    return sought
+
+
+def sets_changed(problem: dict) -> Optional[str]:
+    """
+    どのファイルを集めて 1 件にするかが, データを読んだときの答えから変わったかを
+    返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    key: Optional[str]
+        変えた答えの問いの識別子 (役割, まとめ方, 求めたい配列のどれか. 読み直しが
+        要らなければ None. 機械学習を使わないと答えていれば, 役割の問いが無いので
+        None)
+    """
+    record = sets_record(problem)
+    if record is None or not applies(problem, BY_ID[ROLE]):
+        return None
+    composed = is_composed(problem)
+    way = chosen_way(problem, record) if composed else SINGLE_WAY
+    if way != record["way"]:
+        key = ROLE if not composed or not (
+            is_answered(get_value(problem, SETS)) or SINGLE_WAY == way
+            or not record["clear"]
+        ) else SETS
+        return key
+    sought = chosen_sought(problem, record) if composed else None
+    key = None if sought == record.get("sought") else SOUGHT
+
+    return key
+
+
+def forget_sets(problem: dict, before: dict) -> None:
+    """
+    前に入れた別の種類のデータへの, まとめ方と求めたい配列の答えを消す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定 (書き換える)
+    before: dict
+        入れる前の問題の設定
+
+    Returns
+    ----------
+    None
+    """
+    old, new = sets_record(before), sets_record(problem)
+    if old is not None and (new is None or not same_sets(old, new)):
+        for key in (SETS, SOUGHT):
+            set_value(problem, key, None)
+
+
+def named(names: list[str]) -> str:
+    """
+    種類の名前を, 画面の文に入れる数まで並べる関数
+
+    Parameters
+    ----------
+    names: list[str]
+        種類の名前
+
+    Returns
+    ----------
+    text: str
+        「、」で並べた名前 (多ければ, 残りの数を書く)
+    """
+    rest = len(names) - SHOWN_KINDS
+    text = "、".join(names[:SHOWN_KINDS]) + (
+        f"、ほか {rest:,} 個" if rest > 0 else ""
+    )
+
+    return text
+
+
+def sets_choices(problem: dict, choices: list[dict]) -> list[dict]:
+    """
+    まとめ方の選択肢の言葉を, 入れたデータの名前と件の数に替えて返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    choices: list[dict]
+        問いの元の選択肢
+
+    Returns
+    ----------
+    worded: list[dict]
+        言葉を替えた選択肢 (記録が無ければ元のまま)
+    """
+    record = sets_record(problem)
+    if record is None:
+        return choices
+    worded = []
+    for choice in choices:
+        reading = reading_of({**record, "way": choice["value"]})
+        plain = reading is None
+        reading = reading or record.get("plain")
+        label = (
+            f"1 つのファイルが 1 件 ({record['files']:,} 件として読みます)"
+        ) if reading is None else (
+            f"{named(reading['names'])} の {len(reading['names'])} つ"
+            f"{'だけ' * plain}で 1 件 ({reading['items']:,} 件として読みます)"
+        )
+        worded.append({**choice, "label": label})
+
+    return worded
+
+
+def sought_names(problem: dict) -> list[str]:
+    """
+    求めたい配列の候補を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    names: list[str]
+        今の読み方の, 種類の名前 (組として読んでいなければ空)
+    """
+    record = sets_record(problem)
+    reading = None if record is None else reading_of(record)
+    names = [] if reading is None else list(reading["names"])
+
+    return names
+
+
+def sought_choices(problem: dict) -> list[dict]:
+    """
+    求めたい配列の選択肢を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    choices: list[dict]
+        種類の名前の value と label の並び. 答えなくても, 名前から正解として読んだ
+        配列には, そのことを書く
+    """
+    record = sets_record(problem)
+    reading = None if record is None else reading_of(record)
+    guessed = None if reading is None or record.get("sought") else (
+        reading.get("target")
+    )
+    choices = [{
+        "value": name,
+        "label": name + (" (名前から、求めたい配列として読みました)"
+                         if name == guessed else "")
+    } for name in sought_names(problem)]
+
+    return choices
+
+
+def sought_fault(problem: dict) -> Optional[str]:
+    """
+    答えた求めたい配列の, 直す所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    reason: Optional[str]
+        入れたデータの種類の名前でないことを伝える画面の文 (直す所が無ければ
+        None)
+    """
+    sought, names = get_value(problem, SOUGHT), sought_names(problem)
+    reason = (
+        f"{sought} は、入れたデータの配列の種類の名前ではありません。"
+        f"{named(names)} から選んでください。"
+    ) if names and is_answered(sought) and sought not in names else None
+
+    return reason
+
+
+def use_names(problem: dict) -> Optional[set[str]]:
+    """
+    学習の後に使う値の式が, 途中の量の元までたどって使う名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式で組み立てる課題)
+
+    Returns
+    ----------
+    names: Optional[set[str]]
+        名前 (使う値を書いていないか, 直す所のある行があれば None)
+    """
+    reading = read_composed(problem)
+    if reading.faults or not reading.uses:
+        return None
+    direct = direct_names({"models": reading.models, "values": reading.values,
+                           "loops": reading.loops})
+    names = reached([item["formula"] for item in reading.uses.values()],
+                    reading.models, direct)
+
+    return names
+
+
+def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
+    """
+    どのファイルを集めて 1 件としたかについて, 確認や答えが要ることを伝える, 気付
+    きの中身を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    note: Optional[tuple[str, str, str]]
+        重大度, 問いの識別子, 画面の文. 伝えることが無ければ None
+    """
+    record = sets_record(problem)
+    if record is None:
+        return None
+    first = record["readings"][0]
+    if not is_composed(problem):
+        # クラスごとのフォルダを予測に使う課題では, 組にするように勧めない
+        note = ("info", "data.source", (
+            f"名前の {named(first['names'])} の所だけが違う配列が "
+            f"{first['items']:,} 組あります。「予測する」などの学習のコードは、"
+            "入力に 1 種類の配列だけを使います。1 件に 2 種類以上の配列を使うな"
+            "ら、役割を「式で組み立てる」にしてください。"
+        )) if record["clear"] else None
+        return note
+    if record["way"] == SINGLE_WAY:
+        plain = record.get("plain")
+        read = (
+            f"1 つのファイルを 1 件とし、{record['files']:,} 件として"
+        ) if plain is None else (
+            f"{named(plain['names'])} だけを使い、{plain['items']:,} 件として"
+        )
+        note = None if is_answered(get_value(problem, SETS)) else (
+            "warning", SETS, (
+                f"{read}読みました。1 件に {named(first['names'])} の "
+                f"{len(first['names'])} つを使うなら、「{SETS_TITLE}」で選んでく"
+                "ださい。"
+            )
+        )
+        return note
+    shapes = get_value(problem, "data.shapes") or {}
+    main, used = CONTENT_NAMES["array"], use_names(problem)
+    # 形の記録が無ければ, 求めたい配列を選んだかが分からない
+    if used is None or not shapes or TARGET_NAME in shapes or main in used:
+        return None
+    note = "warning", SOUGHT, (
+        f"使う値の式に {main} ({reading_of(record)['main']} の配列) が出てきませ"
+        "んが、新しいデータで計算するときにも、この配列のファイルが要ります。求め"
+        f"たい配列なら、「{SOUGHT_TITLE}」で選んでください。選ぶと、その配列の無"
+        "い新しいデータでも計算できます。"
+    )
+
+    return note

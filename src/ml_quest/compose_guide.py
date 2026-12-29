@@ -66,7 +66,8 @@ def known_names(problem: dict) -> list[dict]:
         if name in reading.defined:
             continue
         if is_target_array(problem, name):
-            text = "正解の配列"
+            chosen = traits.get(name, {}).get("origin")
+            text = "正解の配列" + (f"「{chosen}」" if chosen else "")
         elif recorded and {"camera", "beside"} & {*traits.get(name, {})}:
             text = recorded_text(problem, traits[name])
         elif name in paired:
@@ -98,7 +99,9 @@ def known_names(problem: dict) -> list[dict]:
                 f"「{origin}」" if origin.rstrip("_") != name else ""
             )
         elif kind in CONTENT_TEXTS:
-            folder = traits.get(name, {}).get("folder")
+            # 1 件に集めた画像や配列では, どれを先頭にしたかが分かるように
+            trait = traits.get(name, {})
+            folder = trait.get("folder") or trait.get("origin")
             text = CONTENT_TEXTS[kind] + (f"「{folder}」" if folder else "")
         else:
             column = columns.get(name) or traits[name]["column"]

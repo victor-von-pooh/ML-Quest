@@ -543,7 +543,7 @@ BLOCKING_IDS = {
     "ml.parts.0.target.process.settings", "ml.parts.0.target.kind",
     "ml.parts.0.target.column", "ml.parts.0.target.steps",
     "ml.parts.0.frames", "ml.parts.0.goal", "ml.parts.0.past",
-    "ml.parts.0.stacked",
+    "ml.parts.0.sets", "ml.parts.0.sought", "ml.parts.0.stacked",
     "ml.parts.0.method", "ml.parts.0.task",
     "ml.parts.0.positive", "ml.parts.0.group_column",
     "ml.parts.0.split_time_column", "ml.parts.0.time_column",

@@ -163,18 +163,38 @@ def wants_pairs(problem: dict, record: dict) -> bool:
     """
     if not is_composed(problem):
         return False
-    if record["alike"]:
-        return True
-    texts = [active_value(problem, key) for key in COMPOSE_KEYS.values()]
-    text = "\n".join(item for item in texts if isinstance(item, str))
-    defined = read_composed(problem).defined
-    names = {*record["names"], *record["others"]} - set(defined)
-    wanted = any(
-        re.search(rf"(?<![A-Za-z0-9_.]){re.escape(name)}(?![A-Za-z0-9_])",
-                  text) for name in names
+    wanted = record["alike"] or is_written(
+        problem, [*record["names"], *record["others"]]
     )
 
     return wanted
+
+
+def is_written(problem: dict, names: list[str]) -> bool:
+    """
+    データの名前を, 式で組み立てる課題の欄のどれかに書いているかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        フォルダかファイルの名前から決めた, データの名前
+
+    Returns
+    ----------
+    written: bool
+        1 つでも書いていれば True (欄の中で, 式や数に付けた名前は除く)
+    """
+    texts = [active_value(problem, key) for key in COMPOSE_KEYS.values()]
+    text = "\n".join(item for item in texts if isinstance(item, str))
+    defined = read_composed(problem).defined
+    written = any(
+        re.search(rf"(?<![A-Za-z0-9_.]){re.escape(name)}(?![A-Za-z0-9_])",
+                  text) for name in {*names} - set(defined)
+    )
+
+    return written
 
 
 def pairs_changed(problem: dict) -> Optional[str]:
