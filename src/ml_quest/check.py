@@ -4,8 +4,8 @@ import re
 from typing import Any, Optional
 
 from ml_quest.compose_role import (
-    compose_faults, compose_notes, is_composed, needed_keys, unneeded_keys,
-    waiting_names
+    COMPOSE_KEYS, compose_faults, compose_notes, is_composed, needed_keys,
+    read_composed, unbundled_lines, unneeded_keys, waiting_names
 )
 from ml_quest.form import (
     FORM_NAMES, FREE_ROLES, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES,
@@ -2096,8 +2096,9 @@ def check_compose(problem: dict) -> list[dict]:
     ----------
     found: list[dict]
         確認 (直す行ごとに error, 書いたとおりでよいかを見る行と, 入れたデータ
-        の今の形と合わない行ごとに warning, まとめて分ける列がデータに無いか,
-        続けて撮った写真の枚数が合わなければ error. 式で組み立てない問題では空)
+        の今の形と合わない行ごとに warning, 推論パッケージにならない使う値の理
+        由ごとに info, まとめて分ける列がデータに無いか, 続けて撮った写真の枚数
+        が合わなければ error. 式で組み立てない問題では空)
     """
     if not is_composed(problem):
         return []
@@ -2105,7 +2106,9 @@ def check_compose(problem: dict) -> list[dict]:
         *(finding("error", key, message)
           for key, message in compose_faults(problem)),
         *(finding("warning", key, message)
-          for key, message in compose_notes(problem))
+          for key, message in compose_notes(problem)),
+        *(finding("info", COMPOSE_KEYS["uses"], line)
+          for line in unbundled_lines(problem, read_composed(problem)))
     ]
 
     # データを替えて, まとめて分ける列が無くなったとき

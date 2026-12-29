@@ -53,8 +53,8 @@ from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
     data_columns, data_traits, file_columns, is_single_graph,
     letter_materials, movable_shapes, paired_names, place_column,
-    read_composed, read_shapes, takes_all_rows, used_data, used_rows,
-    written_split
+    read_composed, read_shapes, takes_all_rows, unbundled_lines, used_data,
+    used_rows, written_split
 )
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part
@@ -209,7 +209,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 # 問題の名前と, 作るもの
 PROBLEM_NAME = $name
 PREDICT = $predict
-
+$told
 
 def stop(message: str, lines: list[str]) -> None:
     """
@@ -1212,11 +1212,25 @@ def make_inference(cfg: Any, experiment: Experiment) -> None:
 ''')
 BUNDLES_LINE = "    make_inference(cfg, experiment)\n"
 
+# どの値も推論パッケージにならない課題で, 理由を書く定数と, 学習の終わりに出す行
+UNBUNDLED_PART = Template('''
+# 推論の段階で使えない値と, その理由
+UNBUNDLED = $lines
+''')
+UNBUNDLED_LINES = '''    experiment.logger.info(UNBUNDLED)
+    print(UNBUNDLED)
+'''
+
 # README の「結果のどこを見るか」に書く, 推論パッケージの行
 BUNDLES_RESULT = (
     "- `inference/`: 学習の後に使う値ごとの推論パッケージ. 推論の段階で, 同じ式"
     "を新しいデータ, 座標, 乱数から計算できる. 作れなかった値の理由は, 中の `for"
     "mulas.json` と, 終わりに端末に出る文にある"
+)
+
+# README に書く, どの値も推論パッケージにならない課題の行
+UNBUNDLED_RESULT = (
+    "- `inference/`: 作られない. 理由は, 学習の終わりに端末に出る文にある"
 )
 
 # 学習の流れ
@@ -1638,6 +1652,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     weights = any("weights" in row for row in own)
     shown = bool(reading.measures) or bool(split_terms(reading)[1])
     bundled = bool(bundled_uses(problem, reading))
+    told = [] if bundled else unbundled_lines(problem, reading)
     types = ["Any"] * bool(names or rows or shown or bundled) + (
         ["Optional"] * (shown or has_fronts(reading))
     )
@@ -1687,7 +1702,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
         does="計算する" if reading.calculated else "学習する",
         changed="式" if reading.calculated else "式, 重み, 学習率",
         name=literal(str(problem.get("name", ""))),
-        predict=literal(str(active_value(problem, f"{PART}.what") or ""))
+        predict=literal(str(active_value(problem, f"{PART}.what") or "")),
+        told=UNBUNDLED_PART.substitute(lines=literal("\n".join(told)))
+        if told else ""
     )]
     if names:
         if graph and split and lacks_valid(problem):
@@ -1826,7 +1843,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
             dataset=", PROJECT_DIR / cfg.data.dataset" if names else ""
         ))
     parts += [writer_part(reading), main_text(
-        rows, names, split, filled, shown, bundled, reading, heard
+        rows, names, split, filled, shown,
+        BUNDLES_LINE if bundled else
+        UNBUNDLED_LINES * bool(told) + writer_line(reading), reading, heard
     )]
     script = "".join(parts)
 
@@ -1865,7 +1884,7 @@ def column_values(reading: Reading, lettered: bool = False) -> str:
 
 def main_text(
     rows: dict, names: list[str], split: bool, filled: bool, shown: bool,
-    bundled: bool, reading: Reading, heard: bool
+    bundles: str, reading: Reading, heard: bool
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -1882,8 +1901,8 @@ def main_text(
         モデルの形をデータから埋めるか
     shown: bool
         学習の終わりに表示する値 (守る条件か, 結果の確認に使う値) があるか
-    bundled: bool
-        学習の後に使う値ごとの推論パッケージを作るか
+    bundles: str
+        推論パッケージを作るか, 作れない理由を表示する行
     reading: Reading
         読んだ行
     heard: bool
@@ -1975,7 +1994,7 @@ def main_text(
         else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
         copy_note="とモデルの定義" if rows else "", copy=copy,
-        bundles=BUNDLES_LINE if bundled else writer_line(reading),
+        bundles=bundles,
         work="計算を行い" if reading.calculated else "式で学習し",
         saved="計算と結果の保存 (確認に使う値, 学習の後に使う値の図と表)"
         if reading.calculated else
@@ -2534,9 +2553,11 @@ def compose_readme(problem: dict) -> str:
     lines += ["## 次にすること", "", *step_lines(problem)]
     whole = bool(names) and takes_all_rows(problem, reading)
     tell = calculated_results if reading.calculated else result_lines
+    bundles = BUNDLES_RESULT if bundled_uses(problem, reading) else (
+        UNBUNDLED_RESULT if unbundled_lines(problem, reading) else ""
+    )
     lines += ["", "## 結果のどこを見るか", "", *tell(
-        reading, whole, bool(bundled_uses(problem, reading)),
-        content_kind_of(problem) == SOUND
+        reading, whole, bundles, content_kind_of(problem) == SOUND
     )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
@@ -2867,7 +2888,7 @@ def is_search(reading: Reading) -> bool:
 
 
 def result_lines(
-    reading: Reading, whole: bool, bundled: bool, sounded: bool = False
+    reading: Reading, whole: bool, bundles: str, sounded: bool = False
 ) -> list[str]:
     """
     README の「結果のどこを見るか」の行を作る関数
@@ -2878,8 +2899,8 @@ def result_lines(
         読んだ行
     whole: bool
         データを使い, 分割しないか
-    bundled: bool
-        学習の後に使う値ごとの推論パッケージを作るか
+    bundles: str
+        推論パッケージの行 (書くことが無ければ空)
     sounded: bool = False
         音のデータを使うか
 
@@ -2942,8 +2963,8 @@ def result_lines(
                          if any("path" in item
                                 for item in reading.uses.values()) else ""
                      ) + sound_text(reading, sounded))
-    if bundled:
-        lines.append(BUNDLES_RESULT)
+    if bundles:
+        lines.append(bundles)
     labeled = any(key in item for item in reading.unknowns.values()
                   for key in ("rows", "columns", "names"))
     if reading.unknowns:
@@ -3015,7 +3036,7 @@ def result_lines(
 
 
 def calculated_results(
-    reading: Reading, whole: bool, bundled: bool, sounded: bool = False
+    reading: Reading, whole: bool, bundles: str, sounded: bool = False
 ) -> list[str]:
     """
     README の「結果のどこを見るか」の行を, 計算だけの課題で作る関数
@@ -3026,8 +3047,8 @@ def calculated_results(
         読んだ行
     whole: bool
         データを使うか
-    bundled: bool
-        学習の後に使う値ごとの推論パッケージを作るか
+    bundles: str
+        推論パッケージの行 (書くことが無ければ空)
     sounded: bool = False
         音のデータを使うか
 
@@ -3052,8 +3073,8 @@ def calculated_results(
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
                      "に, 計算した画像, 線の図, 表が並ぶ"
                      + sound_text(reading, sounded))
-    if bundled:
-        lines.append(BUNDLES_RESULT)
+    if bundles:
+        lines.append(bundles)
     if reading.loops:
         lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
     if whole:
