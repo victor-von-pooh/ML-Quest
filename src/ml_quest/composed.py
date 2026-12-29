@@ -17,6 +17,7 @@ import math
 import re
 from typing import Any, NamedTuple, Optional
 
+from ml_quest.compose_search import more_tries, tries_example
 from ml_quest.compose_starts import USUAL_STARTS, more_starts, starts_example
 from ml_quest.formula_syntax import FUNCTIONS
 
@@ -94,6 +95,11 @@ KNOWN_SUFFIX = "_known"
 # 課題は BEFORE, 求める値だけの課題は TRIED
 BEFORE = "学習する前の状態"
 TRIED = re.compile(r"無作為に ([\d,]+) 回試した中で最も良い解")
+
+# 試した回数の表の, 条件を破った量の合計の列 (守れたとみなすずれは 0 にしてある)
+# と, 連続の値を探すときの探し方の名前 (method の列)
+BROKEN_COLUMN = "broken"
+CONTINUOUS_METHOD = "cma_es"
 
 # 同じとみなす差の割合と, 届いたとみなす既知の最良の値との差の割合. 計算の丸め
 # で「150 は 150 より悪い」と伝えないため
@@ -200,11 +206,13 @@ class Reading(NamedTuple):
 
 class Rival(NamedTuple):
     # 比べる相手. name は文の中での呼び名, note は数の前に 1 回だけ出す説明,
-    # learned は学習の前の値と比べるか, searched は勾配を使わずに探した課題か
+    # learned は学習の前の値と比べるか, searched は勾配を使わずに探した課題か,
+    # held は探した答えが全ての条件を守れたと ML-Found が決めたか
     name: str
     note: str
     learned: bool
     searched: bool
+    held: bool = False
 
 
 class Line(NamedTuple):
@@ -325,6 +333,9 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         )),
         *([] if lost else start_texts(
             evaluations.get(STARTS_TABLE), [*aims, *unaimed], found
+        )),
+        *([] if lost else try_texts(
+            evaluations.get(SEARCH_EVALUATION), [*aims, *unaimed], found
         )),
         *numbers_of([] if found.still else [*aims, *unaimed], rival),
         *found.checked.numbers
@@ -736,7 +747,9 @@ def rival_of(terms: Any, search: Any) -> Rival:
     else:
         called = "比べる相手"
         note = f"比べる相手は「{name}」です。" if name else ""
-    rival = Rival(called, note, name == BEFORE, search is not None)
+    row = next(iter(getattr(search, "rows", [])), {})
+    rival = Rival(called, note, name == BEFORE, search is not None,
+                  finite_of(row, BROKEN_COLUMN) == 0)
 
     return rival
 
@@ -1050,12 +1063,16 @@ def breach_of(row: dict[str, Any], rival: Rival) -> Optional[Breach]:
         return None
 
     # 順番や個数を探す課題は, 1,000 個のうち 1 個の違いも破ったことになるので,
-    # 割合も計算の丸めの分だけにする
+    # 割合も計算の丸めの分だけにする. 連続の値を探す課題の = の条件は, ぴったり同
+    # じになる値を試せない. ML-Found が 1 万分の 1 ほどのずれまで守れたとみなして
+    # 探すので, 守れた答えかはその数え方に合わせる
     share = finite_of(row, SHARE_COLUMN)
     if share is None:
         met = worst <= ROUNDING
     elif rival.searched:
-        met = min(worst, share) <= ROUNDING
+        met = min(worst, share) <= ROUNDING or (
+            rival.held and share <= KEPT_SHARE
+        )
     else:
         met = share <= KEPT_SHARE
 
@@ -1587,7 +1604,8 @@ def start_texts(
     # 計算できたものが 1 通りだけなら, 答えが割れるかは分からない
     more, same = more_starts(count), row["same"]
     split = same <= FEW_SAME and (same < left or left < count and left == 1)
-    if not reached and (split or WORSE in found.names) and count < more:
+    wanting = not reached and (split or WORSE in found.names)
+    if wanting and count < more:
         texts.append(
             "まだ試していない始めの値から、もっと良い答えが見つかるかもしれませ"
             f"ん。求める値の行の「{starts_example(count)}」を「"
@@ -1595,6 +1613,50 @@ def start_texts(
             + ("求める値の範囲を、式を計算できる値に絞ると、除かれる数が減りま"
                "す。" if lost else "")
         )
+    # 1 度増やしても割れたままなら, 谷が多すぎて, 始めの値では足りない
+    if wanting and count > USUAL_STARTS and row["triable"]:
+        texts.append(
+            f"谷がとても多い課題では、「{starts_example(count)}」の代わりに「試"
+            "しながら探す」と書くと、もっと良い答えが見つかることがあります。"
+        )
+
+    return texts
+
+
+def try_texts(table: Any, lines: list[Line], found: Found) -> list[str]:
+    """
+    連続の値を試しながら探した答えに, 試す回数の増やし方の文を並べる関数
+
+    条件を守れないときと, 比べる相手と同じ値か悪い値のときは, 増やすことを別に勧
+    める. 既知の値に届いたときは, 増やしても良くならない
+
+    Parameters
+    ----------
+    table: Any
+        試した回数の表 (勾配を使わずに探した課題でなければ None)
+    lines: list[Line]
+        比べた値と, 向きを書いていない値
+    found: Found
+        結論にすること
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (伝えることが無ければ空)
+    """
+    row = next(iter(getattr(table, "rows", [])), {})
+    count = finite_of(row, "tried")
+    if row.get("method") != CONTINUOUS_METHOD or count is None or (
+        found.checked.broken or is_reached(lines, found)
+        or {SAME, WORSE} & set(found.names)
+    ):
+        return []
+    more = more_tries(int(count))
+    texts = [f"{int(count):,} 回試した中で、最も良い答えです。" + (
+        "もっと良い答えが残っていることがあるので、求める値の行に「"
+        f"{tries_example(more)}」と書いて回数を増やし、値が良くなるかを確かめて"
+        "ください。" if more > count else ""
+    )]
 
     return texts
 

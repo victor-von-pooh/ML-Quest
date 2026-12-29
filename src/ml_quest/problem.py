@@ -59,6 +59,12 @@ KEEPS_KEY = f"{PART}.keeps"
 # 式で使うものの問いの識別子 (説明に, 入れたデータの名前を足す)
 NAMES_KEY = f"{PART}.compose.names"
 
+# データを読む式を書いた課題の, データの問いの説明
+READING_HELP = (
+    "書いた式が手元のデータを読むので、この課題にはデータが要ります。{check}画面"
+    "では、データを問題の設定の保存場所にコピーします。元のファイルは変えません。"
+)
+
 # 式を書く問いのうち, 「式で使うもの」に書いた名前を使うものの識別子
 FORMULA_KEYS = (f"{PART}.compose.terms", f"{PART}.compose.measures",
                 f"{PART}.compose.uses")
@@ -585,9 +591,13 @@ def worded(problem: dict, question: dict) -> dict:
     item: dict
         問い (kind_texts に今の種類の文があるか, 雛形を使わない問題で
         own_texts があれば, 題と説明をその文に替えたもの. 式で使うものの
-        問いでは, 説明に入れたデータの名前を足したもの. どれも無ければ受け
-        取ったもの)
+        問いでは, 説明に入れたデータの名前を足したもの. データを読む式を書い
+        た課題のデータの問いでは, 要る理由の説明にしたもの. どれも無ければ
+        受け取ったもの)
     """
+    # 書いた行を読むモジュールは, この問題の設定を読む
+    from ml_quest.compose_role import needed_keys, waiting_names
+
     # 種類を答えていない問題では, 何かを決める課題の文 (元の文) のまま
     texts = question.get("kind_texts", {}).get(
         str(get_value(problem, "issue.kind"))
@@ -603,8 +613,32 @@ def worded(problem: dict, question: dict) -> dict:
                            get_value(problem, "information.columns"),
                            get_value(problem, "data.shapes"))
         item = {**item, "help": item["help"] + given}
+    elif question.get("id") == "data.source" and needed_keys(problem):
+        item = {**item, "help": READING_HELP.format(
+            check=waiting_text(waiting_names(problem))
+        )}
 
     return item
+
+
+def waiting_text(names: list[str]) -> str:
+    """
+    データを入れると確かめることを, 画面の文で返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        入れるデータの名前とみなすもの (compose_role の waiting_names)
+
+    Returns
+    ----------
+    text: str
+        画面の文 (確かめる名前が無ければ空)
+    """
+    text = (f"データを入れると、書いた名前 ({'、'.join(names)}) がデータにあるか"
+            "を確かめます。") if names else ""
+
+    return text
 
 
 def ahead_help(problem: dict, question: dict, choices: list[dict]) -> str:
@@ -2596,7 +2630,7 @@ def questions(problem: dict) -> list[dict]:
     """
     # 式に書ける名前は, この問題の設定を読むモジュールが作る
     from ml_quest.compose_guide import known_names, own_samples
-    from ml_quest.compose_role import unneeded_keys
+    from ml_quest.compose_role import needed_keys, unneeded_keys
 
     # 画面に出す順 (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行).
     # 段に分けた問題は段ごとに
@@ -2606,7 +2640,7 @@ def questions(problem: dict) -> list[dict]:
         return items
     items: list[dict] = []
     known: Optional[list[dict]] = None
-    unneeded = unneeded_keys(problem)
+    needed, unneeded = needed_keys(problem), unneeded_keys(problem)
     for question in QUESTIONS:
         value = get_value(problem, question["id"])
         item = {key: item for key, item in worded(problem, question).items()
@@ -2633,7 +2667,9 @@ def questions(problem: dict) -> list[dict]:
         item["value"] = copy.deepcopy(value)
         item["answered"] = is_answered(value)
         item["applies"] = applies(problem, question)
-        item["required"] = item["required"] and item["id"] not in unneeded
+        item["required"] = item["id"] in needed or (
+            item["required"] and item["id"] not in unneeded
+        )
         if "examples" in item:
             item["examples"] = copy.deepcopy(item["examples"])
         if question["id"] in FORMULA_KEYS:

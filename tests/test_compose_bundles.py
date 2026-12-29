@@ -19,7 +19,8 @@ from composed import FORMULAS, PART, composed
 from ml_quest import answer, make_project, next_steps, stage_needs
 from ml_quest.compose_role import bundled_uses, read_composed
 from ml_quest.compose_samples import (
-    WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_USE_SAMPLES
+    PLAY_MEASURE_SAMPLES, PLAY_NAME_SAMPLES, PLAY_TERM_SAMPLES,
+    PLAY_USE_SAMPLES, WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_USE_SAMPLES
 )
 from test_compose_calculated import calculated
 from test_compose_training import export_dataset
@@ -368,6 +369,49 @@ def test_measured_sounds_are_usable(tmp_path: Path) -> None:
     frame = inference.predict(place / row["bundle"],
                               write_sounds(tmp_path / "joined", 3, True))
     assert list(frame["status"]) == ["ok"] * 3
+
+
+def test_self_play_learns_the_winning_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    自分どうしの対戦で石取りの手を学ぶ見本を写した課題は, 学習した後に石の数を渡
+    すと, 必ず勝てる局面で, 4 で割った余りを取る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setitem(FORMULAS, "stones", tuple(
+        "\n".join(row["write"] for row in rows)
+        for rows in (PLAY_NAME_SAMPLES, PLAY_TERM_SAMPLES,
+                     PLAY_MEASURE_SAMPLES, PLAY_USE_SAMPLES)
+    ))
+    problem = composed("stones")
+    assert stage_needs(problem)["infer"]["needed"]
+    for module in TRAINING:
+        pytest.importorskip(module)
+    make_project(problem, tmp_path)
+    text = train(tmp_path, ("trainer.epochs=30", "experiment.device=cpu"))
+    assert MADE.format("取る数") in text
+    place = next((tmp_path / "outputs").glob("*/*/*")) / "inference"
+    row, = json.loads((place / "formulas.json").read_text("utf-8"))["formulas"]
+    inference = pytest.importorskip("ml_inference")
+    pandas = pytest.importorskip("pandas")
+    frame = inference.predict(place / row["bundle"],
+                              pandas.DataFrame({"石の数": range(1, 11)}))
+    assert list(frame["status"]) == ["ok"] * 10
+    taken = dict(zip(frame["石の数"], frame["取る数"]))
+    assert {count: taken[count] for count in taken if count % 4} == {
+        count: count % 4 for count in range(1, 11) if count % 4
+    }
 
 
 def test_solved_shape_is_usable(tmp_path: Path) -> None:

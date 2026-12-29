@@ -16,9 +16,9 @@ from ml_quest.compose_names import (
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
     RESIZE_HINT, beside_columns, beside_name, data_columns, data_shapes,
-    data_traits, file_columns, is_composed, is_single_graph, movable_shapes,
-    paired_names, place_column, read_composed, takes_all_rows, used_data,
-    used_rows, written_split
+    data_traits, file_columns, is_composed, is_single_graph, is_target_array,
+    movable_shapes, paired_names, place_column, read_composed, takes_all_rows,
+    used_data, used_rows, written_split
 )
 from ml_quest.compose_rows import (
     blank_text, far_rows, lost_rows, place_steps, row_places, row_steps,
@@ -1320,7 +1320,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             split.update(method="group", column=run)
         notes += row_text(near, run is not None,
                           "" if together else split["method"])
-    elif TARGET_NAME in names:
+    elif any(is_target_array(problem, name) for name in names):
         recipe.update({"target": ARRAY_TARGET, "task": "regression",
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
     if kind == "text":
@@ -2077,7 +2077,9 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
                 f"レシピが、式で使う列 {'、'.join(lost)} を削除しています。削除"
                 "する手順から外してください。"
             ))
-    elif TARGET_NAME in names and recipe.get("target") != ARRAY_TARGET:
+    elif recipe.get("target") != ARRAY_TARGET and any(
+        is_target_array(problem, name) for name in names
+    ):
         conflicts.append(finding("error", "data.recipe", COMPOSE_TARGET_NOTE))
     if content_kind_of(problem) in CONTENT_NAMES:
         near, place = used_rows(reading, names), place_column(problem)

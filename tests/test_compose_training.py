@@ -634,6 +634,50 @@ def test_train_tries_many_starts_on_data(tmp_path: Path) -> None:
     )
 
 
+def test_train_begins_from_a_column(tmp_path: Path) -> None:
+    """
+    波の位相から詳しい距離を求める課題は, 答えの候補が波長ごとに並ぶ. 粗く測った
+    列を始めの値にすると, 全ての行で正しい候補に入る. 何も書かなければ, ほとんど
+    の行が別の候補に入る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    true = numbers.uniform(1, 19, 40)
+    path = tmp_path / "waves.csv"
+    pd.DataFrame({
+        "粗い距離": true + numbers.uniform(-0.3, 0.3, 40),
+        "余弦": np.cos(6 * true), "正弦": np.sin(6 * true)
+    }).to_csv(path, index=False)
+    form = "距離: 求める 件ごと, 0..20{}"
+    problem = composed("stores", path, tmp_path / "copies")
+    near = []
+    for number, start in enumerate((", 始め 粗い距離[:, 0]", "")):
+        for part, text in {
+            "names": form.format(start),
+            "terms": "位相のずれ: mean((cos(6 * 距離) - 余弦[:, 0])^2 + "
+                     "(sin(6 * 距離) - 正弦[:, 0])^2)",
+            "measures": None, "uses": "詳しい距離: 距離"
+        }.items():
+            problem = answer(problem, f"{PART}.compose.{part}", text)
+        project = tmp_path / str(number) / "project"
+        make_project(problem, project)
+
+        # 小さくする式に無い列も, 始めの値に書けば渡る
+        config = yaml.safe_load(
+            (project / "configs/default/train.yaml").read_text("utf-8")
+        )
+        assert ("粗い距離" in config["data"]["names"]) is bool(start)
+        export_dataset(problem, project)
+        done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                              capture_output=True, text=True, timeout=600)
+        assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+        run = next((project / "outputs").glob("*/*/*/train.log")).parent
+        found = json.loads((run / "solution.json").read_text("utf-8"))["距離"]
+        near.append((np.abs(np.array(found) - true) < 0.01).mean())
+    assert near[0] == 1 and near[1] < 0.5
+
+
 def test_train_orders_rows_of_a_table(tmp_path: Path) -> None:
     """
     店の表から求めた回る順番は, 全ての順番を試した最も短い道のりと同じになる
@@ -1005,6 +1049,27 @@ def test_train_stops_on_edited_formula(tmp_path: Path) -> None:
     assert done.returncode == 1
     assert "式に、直す所があります。" in done.stdout and "g" in done.stdout
     assert not (project / "outputs").exists()
+
+
+def test_train_checks_formulas_with_the_given_batch(tmp_path: Path) -> None:
+    """
+    学習の前の確認は, 1 回に渡す件数を学習とそろえて計算する. 件数を減らすと計
+    算できない式は, 学習の途中で落ちずに, 直す式を示して始めに止まる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    project = tmp_path / "project"
+    problem = composed("halves", write_images(tmp_path), tmp_path / "copies")
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([
+        sys.executable, "train.py", "trainer.epochs=1", "data.batch_size=4",
+        "compose.terms.描く誤差.formula=mse(G(左), 右) + 0 * mean(右[5])"
+    ], cwd=project, capture_output=True, text=True, timeout=600)
+    assert done.returncode == 1 and "Traceback" not in done.stderr
+    assert "「描く誤差」の式: 「右[5]」を計算できません" in done.stdout
+    assert "選ぶ並びの長さ 4" in done.stdout
+    assert not list((project / "outputs").glob("*/*/*/train.log"))
 
 
 def test_scene_reads_poses_by_name(tmp_path: Path) -> None:

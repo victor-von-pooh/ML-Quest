@@ -60,7 +60,9 @@ from ml_quest.compose_rows_skeleton import (
     COMPLEX_LINE, NEAR_ALL, NEAR_FIRST, NEAR_HELD_SPLITS, NEAR_SPLITS,
     NEAR_VALUES
 )
-from ml_quest.compose_search import is_searched, searched_kind
+from ml_quest.compose_search import (
+    is_searched, search_config, searched_kind
+)
 from ml_quest.compose_shapes import Shapes, formula_texts
 from ml_quest.compose_sounds import RATES_PART, sound_text
 from ml_quest.compose_starts import (
@@ -1166,9 +1168,9 @@ def main() -> None:
     # config$read_note
     cfg, diff = load_project_config(str(PROJECT_DIR))
 $read
-    # 出力先を作る前に, 全ての式を 1 回計算して確認
+    # 出力先を作る前に, 全ての式を, 学習と同じ件数で 1 回計算して確認
     definition = OmegaConf.to_container(cfg.compose, resolve=True)
-    errors = definition_errors(definition$given)
+    errors = definition_errors(definition$given, cfg=cfg)
     if errors:$advice
         stop("式に、直す所があります。configs/default/train.yaml の compose を直"
              "してください。", errors)
@@ -1283,12 +1285,18 @@ DRAWN_POINTS = (
 )
 
 # 試しながら探す課題の, 進み具合を記録する回数と, 試す回数の変え方. 試す回数
-# は, 書かなければ ML-Found が求める値の数から決める
+# は, 書かなければ ML-Found が求める値の数から決める. search: true を書いた課題で
+# は, search を 2 度書かないように, その行を消してもらう
 SEARCH_EPOCHS = 50
-SEARCH_SIZE = '''  # 試す回数は, 求める値の数から自動で決まる. 増やすなら, 次の 2 行の # を外す
+SEARCH_SIZE = Template('''  # 試す回数は, 求める値の数から自動で決まる.
+  # 増やすなら, $change次の 2 行の # を外す
   # search:
-  #   budget: 100000
-'''
+  #   budget: 1000000
+''')
+SEARCH_BUDGET = (
+    "  # 試す回数は search の budget. 増やすほど良い答えが見つかりやすく, 時間は"
+    "回数に比例\n  # して延びる\n"
+)
 
 
 def file_name(name: str, taken: list[str]) -> str:
@@ -2111,7 +2119,13 @@ def compose_text(
     searched = is_searched(reading) or law
     sizes = "".join(text for name, text in SIZES.items() if (
         reading.places if name == "points" else not (batched or searched)
-    )) + (SEARCH_SIZE if searched and not law else "")
+    ))
+    if searched and not law:
+        search = search_config(reading)
+        sizes += SEARCH_BUDGET if isinstance(search, dict) else (
+            SEARCH_SIZE.substitute(change="search: true を消して, " if search
+                                   else "")
+        )
     if reading.calculated:
         sizes = DRAWN_POINTS if reading.places else ""
 
@@ -2877,7 +2891,7 @@ def can_restart(reading: Reading) -> bool:
     """
     able = bool(reading.unknowns) and not starts_fault(
         reading.unknowns, reading.models, reading.terms, reading.best,
-        bool(reading.stepped)
+        bool(reading.stepped or reading.tries)
     )
 
     return able

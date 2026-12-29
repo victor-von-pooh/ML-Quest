@@ -510,7 +510,7 @@ def test_project_splits_separate_rows(
     assert set(config["data"]) == {"dataset", "names"}
     script = (project / "train.py").read_text("utf-8")
     compile(script, "train.py", "exec")
-    assert "definition_errors(definition, tensors=tensors)" in script
+    assert "definition_errors(definition, tensors=tensors, cfg=cfg)" in script
     assert "train_composition(cfg, experiment, tensors=tensors)" in script
     assert 'dtype="float64"' in script and "最も大きく破った量" not in script
     readme = (project / "README.md").read_text("utf-8")

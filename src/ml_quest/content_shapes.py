@@ -23,6 +23,9 @@ SIZE_COLUMNS = {
 # ML-EDA が画像のファイルから読んで表に足す, 式では使わない列
 HEADER_COLUMNS = (*SIZE_COLUMNS["image"], "mode", "format")
 
+# いくつもの配列を 1 つにまとめるファイルの, ML-EDA の記録での呼び方
+PACKED = ".npz"
+
 # 列に無い, 決まった大きさの軸 (点群の 1 点は x, y, z)
 FIXED_SIZES = {"pointcloud": (3,)}
 
@@ -33,11 +36,24 @@ COMPLEX_DTYPE = "complex64"
 # 写真や音のフォルダに置く表の名前と, 1 行がどのファイルのものかの列
 BESIDE_TABLE, FILE_COLUMN = "metadata.csv", "file_name"
 
+# 値の大きさが件ごとに大きく違う正解とみなす条件. 大きい方の 1 割の件が 2 乗の合
+# 計に占める割合の下限, 真ん中の件の, 大きい方から 1 割の所の件に対する比の下限,
+# 小さい方から 1 割の所の件の, 真ん中の件に対する比の下限, 件数の下限. 比が小さい
+# のは 0 に近い件の多い正解で (まれにだけ起きる出来事など), 件ごとの大きさで割る
+# と, 大きい件が合わなくなる. 測った課題のうち, 割ると件ごとの誤差も全体の誤差も
+# 小さくなったものだけが当てはまる値にしている
+VARIED_SHARE, VARIED_MIDDLE, VARIED_LOW, VARIED_COUNT = 0.6, 0.1, 0.2, 20
+
 # グラフの頂点か辺の文字の列を, 番号にして使える種類の数の上限と, 1 枚を 1 行に
 # した表のうち, ML-EDA が数えて作る列 (どちらも ML-EDA の書き出しと同じ. 食い違
 # いはテストで確かめる)
 MAX_KINDS = 50
 COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
+
+# 数値の配列の表のうち, ML-EDA が配列から作る列. target で始まる列は, 正解の配列
+# があるときだけ作る (ML-EDA の読み込みと同じ. 食い違いはテストで確かめる)
+ARRAY_COLUMNS = ("path", "min", "max", "mean", TARGET_NAME, "target_min",
+                 "target_max", "target_mean")
 
 
 def content_shapes(
@@ -59,7 +75,8 @@ def content_shapes(
     ----------
     shapes: Optional[dict[str, dict]]
         式で使う名前から, shape (1 件の形), uneven (件ごとに違うときだけ. 多い
-        順に 2 つまでの形), complex (複素数なら True), whole (組にした配列が全て
+        順に 2 つまでの形), complex (複素数なら True), varied (正解の配列の値の大
+        きさが件ごとに大きく違えば True), whole (組にした配列が全て
         ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
         んだ画像か音声なら, そのフォルダの名前). 画像や音声と組にしたものでは,
         さらに material (データセットの中の名前), column (場所を持つ列), lacking
@@ -67,11 +84,12 @@ def content_shapes(
         件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
         (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
-        との番号を付けるなら, column_kinds が kinds と names に替える), 値が同じ
-        件の中でファイルの名前の順が表の順と違えば jumps (続けて読む 2 つのファイ
-        ルの名前). カメラのあるロボットの実演の記録では recorded_traits の記録.
-        形の分からないものは空の辞書. グラフでは graph_traits の記録. 表と文では
-        None (表の列はどれも 1 つの値, 文の長さは語彙の手順で決まる)
+        との番号を付けるなら, column_kinds が kinds と names に替える), 表でなく
+        .npz に配列として入っていたなら packed (True), 値が同じ件の中でファイルの
+        名前の順が表の順と違えば jumps (続けて読む 2 つのファイルの名前). カメラ
+        のあるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
+        は空の辞書. グラフでは graph_traits の記録. 表と文では None (表の列はどれ
+        も 1 つの値, 文の長さは語彙の手順で決まる)
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)
@@ -87,6 +105,8 @@ def content_shapes(
                             (TARGET_NAME, sides.get("target"))):
             if side:
                 shapes[label] = array_trait(side)
+        if TARGET_NAME in shapes and is_varied(data.frame):
+            shapes[TARGET_NAME]["varied"] = True
     elif data.kind in SIZE_COLUMNS:
         shapes[name] = table_trait(data.kind, data.frame)
 
@@ -122,6 +142,15 @@ def content_shapes(
         table = Path(source.get("root") or "") / BESIDE_TABLE
         if placed and table.is_file():
             mark_jumps(shapes, data.frame, pd.read_csv(table, dtype=str))
+
+    # .npz に配列と一緒に入れた, 1 件に 1 つの値. ML-EDA は表の列にする
+    if (source.get("array_choice") or {}).get("form") == PACKED:
+        made = [column for column in ARRAY_COLUMNS
+                if TARGET_NAME in shapes or not column.startswith(TARGET_NAME)]
+        shapes |= {name: {**trait, "packed": True} for name, trait
+                   in beside_traits(data.frame, shapes, [
+                       column for column in data.frame if column not in made
+                   ]).items()}
 
     return shapes or None
 
@@ -289,6 +318,36 @@ def array_trait(side: dict) -> dict:
         trait["complex"] = True
 
     return trait
+
+
+def is_varied(frame: pd.DataFrame) -> bool:
+    """
+    正解の値の大きさが, 件ごとに大きく違うかを返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        1 行が 1 件の一覧の表 (ML-EDA が読んだ, 正解の最小と最大の列を使う)
+
+    Returns
+    ----------
+    varied: bool
+        大きい一部の件だけで, 2 乗した差の合計のほとんどが決まるなら True
+    """
+    sizes = frame.reindex(columns=["target_min", "target_max"]).abs().max(
+        axis=1
+    ).dropna().sort_values(ascending=False)
+    if len(sizes) < VARIED_COUNT:
+        return False
+    powers = sizes ** 2
+    low, middle, high = sizes.quantile([0.1, 0.5, 0.9])
+    varied = bool(
+        powers.iloc[:round(len(sizes) / 10)].sum() > (
+            VARIED_SHARE * powers.sum()
+        ) and middle >= VARIED_MIDDLE * high and low >= VARIED_LOW * middle
+    )
+
+    return varied
 
 
 def table_trait(kind: str, frame: pd.DataFrame) -> dict:

@@ -396,6 +396,24 @@ def test_split_answers_are_told(tmp_path: Path) -> None:
     assert "増やして" not in judged(tmp_path, groups)
 
 
+def test_other_way_is_told_when_answers_stay_split(tmp_path: Path) -> None:
+    """
+    数を増やしても割れたままなら, 試しながら探す書き方も伝える. 1 度も増やして
+    いないときと, その書き方が使えない課題では伝えない
+    """
+    words = "「始め 64 通り」の代わりに「試しながら探す」と書くと"
+    split = [(1.0, 0.0), *[(1.5, 0.0)] * 63]
+    ranged = {"x": {"shape": [3], "low": 0, "high": 1}}
+    told = judged(tmp_path, split, unknowns=ranged)
+    assert words in told and "「始め 256 通り」に増やして" in told
+    assert "試しながら" not in judged(tmp_path, split[:16], unknowns=ranged)
+    assert "試しながら" not in judged(tmp_path, [(1.0, 0.0)] * 64,
+                                      unknowns=ranged)
+    for settings in ({}, {"unknowns": {**ranged, "y": {"start": 0}}},
+                     {"unknowns": ranged, "best": "費用"}):
+        assert "試しながら" not in judged(tmp_path, split, **settings)
+
+
 def test_starts_without_a_value_are_told(tmp_path: Path) -> None:
     """
     式の値を計算できなかった始めの値の数を伝え, 残りの数の中で答えが割れたかを見
