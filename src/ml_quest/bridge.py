@@ -20,7 +20,7 @@ from ml_quest.compose_role import (
     used_rows, written_split
 )
 from ml_quest.compose_rows import (
-    lost_rows, row_places, row_steps, row_text, run_column
+    blank_text, lost_rows, row_places, row_steps, row_text, run_column
 )
 from ml_quest.compose_talks import asked_talk, has_talks, has_texts
 from ml_quest.data import (
@@ -1233,12 +1233,14 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         # 前後の行の値を並べてから, 式で使わない列を落とす (文や時刻の列が残る
         # と, 書き出しで止まる)
         columns, near = data_columns(problem), used_rows(reading, names)
-        used = {columns[name] for name in names if name not in near}
+        used = [columns[name] for name in names if name not in near]
         for place in row_places(near, columns).values():
-            used.update([place] if isinstance(place, str) else place)
+            used += [place] if isinstance(place, str) else place
         dropped = [column for column in columns.values()
                    if column not in used]
-        beside = row_steps(near, columns)
+        # 行の順に頼る式では, 値の無い行を除くと離れた行がつながるので, 除かない
+        # (学習のコードが, 欠けた値のある列を伝えて止める)
+        beside = row_steps(near, columns, [] if whole else used)
         recipe["steps"] = beside + (
             [{"op": "drop_columns", "columns": dropped}] if dropped else []
         )
@@ -1293,6 +1295,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                      else COMPOSE_START_NOTE)
     if lacking:
         notes.append(COMPOSE_LACKING_NOTE.format(columns="」「".join(lacking)))
+    if beside and not whole:
+        notes.append(blank_text(near, columns, names))
     if given:
         counts = given["counts"]
         notes.append(COMPOSE_SPLIT_NOTE.format(counts="、".join(

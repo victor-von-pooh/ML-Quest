@@ -42,6 +42,9 @@ RUNS_WAY = (
 )
 ROW_EXAMPLE = "次の位置: 位置 の次の行, 回 ごと"
 
+# 画面の文に並べる列の数
+LISTED = 12
+
 # 回の番号と時刻に多い, 列の名前
 RUN_WORDS = re.compile(
     r"(?:run|episode|trial|rollout|demo|traj(?:ectory)?|session)"
@@ -266,8 +269,8 @@ def row_faults(
         elif lost:
             faults.append(RowFault(name, (
                 f"{lost[0]} という列が、入れたデータにありません。使える列は、"
-                f"{'、'.join(known[:12])}{' など' if len(known) > 12 else ''}で"
-                "す。"
+                f"{'、'.join(known[:LISTED])}"
+                f"{' など' if len(known) > LISTED else ''}です。"
             )))
         elif runs[name] != runs[first]:
             faults.append(RowFault(name, (
@@ -468,7 +471,8 @@ def run_column(
 
 
 def row_steps(
-    rows: Mapping[str, Mapping], columns: Mapping[str, str]
+    rows: Mapping[str, Mapping], columns: Mapping[str, str],
+    used: Iterable[str]
 ) -> list[dict]:
     """
     前後の行の値を並べる, データの分析の手順を作る関数
@@ -479,12 +483,14 @@ def row_steps(
         rows_of の結果 (式で使うもの)
     columns: Mapping[str, str]
         データの式での名前から, 列の名前
+    used: Iterable[str]
+        式で使う, 並べた後の表の列の名前
 
     Returns
     ----------
     steps: list[dict]
-        行のずれが同じ列ごとの手順と, 前後の行が無い行を除く手順 (rows が空な
-        ら空)
+        行のずれが同じ列ごとの手順と, 前後の行か値が無い行を除く手順 (rows が
+        空なら空)
     """
     if not rows:
         return []
@@ -511,7 +517,12 @@ def row_steps(
         steps[0]["run"] = column
     made = [made for found, names in groups.items() for name in names
             for made in offset_columns(name, found)]
-    steps.append({"op": "drop_missing", "columns": made})
+
+    # 測れなかった行は, 並べる前に除くと離れた行がつながり, 埋めると今の値と次の
+    # 行の値が合わなくなる. 並べた後に, 元の列も見て除く
+    steps.append({"op": "drop_missing", "columns": [
+        *made, *(name for name in used if name not in made)
+    ]})
 
     return steps
 
@@ -553,6 +564,40 @@ def row_text(
     ]
 
     return notes
+
+
+def blank_text(
+    rows: Mapping[str, Mapping], columns: Mapping[str, str],
+    names: Iterable[str]
+) -> str:
+    """
+    値の無い行を除くことを伝える文を返す関数
+
+    Parameters
+    ----------
+    rows: Mapping[str, Mapping]
+        rows_of の結果 (式で使うもの)
+    columns: Mapping[str, str]
+        データの式での名前から, 列の名前
+    names: Iterable[str]
+        式で使うデータの名前 (前後の行の値に付けた名前も含む)
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    listed = [columns[name] for name in source_names(rows, names)]
+    shown = "」「".join(listed[:LISTED]) + "」"
+    if len(listed) > LISTED:
+        shown += f"など {len(listed)} 列"
+    shown += "のどれか" if len(listed) > 1 else ""
+    text = (
+        f"式で使う列「{shown}に値が無い行は、前後の行の値を並べた後に除きます。値"
+        "の無い行を飛ばして、離れた行どうしが組になることはありません。"
+    )
+
+    return text
 
 
 def lost_rows(
