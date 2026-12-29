@@ -5,6 +5,7 @@
 
 import json
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -131,15 +132,44 @@ def test_camera_records_keep_sample(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("values", "spread"), [
     ([100, 341, 220], [220, 98]), ([0.1234, 0.1236], [0.1235, 0.0001]),
     ([0.3, 0.3], [0.3, 1]), ([0.1] * 1000, [0.1, 1]),
-    ([-0.001, 0.0, -2.0, 2.0], [0, 1.4])
+    ([-0.001, 0.0, -2.0, 2.0], [0, 1.4]),
+    ([np.inf, 100, 341, np.nan, 220, -np.inf], [220, 98])
 ])
 def test_spread_is_short(values: list, spread: list) -> None:
     """
-    中心と幅は, 読める桁の数に丸める. 動かさない軸の幅は 0 でなく 1 にする
+    中心と幅は, 読める桁の数に丸める. 動かさない軸の幅は 0 でなく 1 にし, 測れ
+    なかった行 (欠けた値と無限大) は数えない
     """
     found = spread_of(pd.Series(values))
     assert found == pytest.approx(spread)
     assert "-0" not in [f"{value:g}" for value in found]
+
+
+@pytest.mark.parametrize(("rows", "value", "fits"), [
+    ([3], np.inf, True), ([3], np.nan, True), (None, np.nan, False)
+])
+def test_unmeasured_rows_are_attached(
+    rows: Optional[list], value: float, fits: bool, tmp_path: Path
+) -> None:
+    """
+    測れなかった行のある記録も入れられ, 例は残りの行の値に合う. 状態の列に値が
+    1 つも無ければ, 記録に合わせない
+    """
+    pytest.importorskip("ml_eda")
+    root = test_demonstrations.write_records(tmp_path / "robot")
+    file = next((root / "data").rglob("*.parquet"))
+    table = pd.read_parquet(file)
+    table["observation.state"] = [
+        [value, state[1]] if rows is None or number in rows else state
+        for number, state in enumerate(table["observation.state"])
+    ]
+    table.to_parquet(file, index=False)
+    problem = answer(shaped(**FORMS["world"]), f"{PART}.role", COMPOSE)
+    problem = attach_data(problem, str(root), copy_to=str(tmp_path / "copies"))
+    names = written_of(problem)["names"]
+    assert "nan" not in names and "inf" not in names
+    assert (names != MOTION_DRAFTS["world"]["names"]) == fits
+    assert (compose_faults(problem) == []) == fits
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -172,6 +202,8 @@ def test_fitted_draft_is_trained(
     ({"reward": [0, 0, 0], "success": [0, 1, 1]}, {"success": "success"}),
     ({"reward": [-1, 0, 1], "success": [0, 0, 1]}, {"reward": "reward"}),
     ({"reward": [0, 0, 0], "success": [0, 0, 0]}, {}),
+    ({"reward": [0, np.nan, 1]}, {"success": "reward"}),
+    ({"reward": [np.nan, np.inf, 1]}, {}),
 ])
 def test_rating_column_is_chosen(outcomes: dict, rating: dict) -> None:
     """
@@ -186,9 +218,7 @@ def test_recorded_rewards_are_used(sparse: bool, tmp_path: Path) -> None:
     """
     報酬の入った記録では, 記録の報酬の列をそのまま使い, 目標を書かせない
     """
-    eda = pytest.importorskip("ml_eda")
-    if not hasattr(eda.demonstrations, "OUTCOME_FEATURES"):
-        pytest.skip("報酬の列を残す ML-EDA が要る")
+    pytest.importorskip("ml_eda")
     root = test_demonstrations.write_records(tmp_path / "robot")
     for file in (root / "data").rglob("*.parquet"):
         table = pd.read_parquet(file)

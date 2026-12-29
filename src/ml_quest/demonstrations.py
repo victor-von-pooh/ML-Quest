@@ -46,7 +46,8 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
         まとめる歩数 steps), episodes (実演の数), recipe (レシピの下書き),
         rating (報酬の列を reward, 成功した行にだけ 1 が付く列を success とす
         る辞書. どちらも無ければ空), sizes (状態と, 初めの歩の行動と, 報酬の列
-        の, 値の中心と幅. カメラのある記録では空). 実演の記録でなければ None
+        の, 値の中心と幅. カメラのある記録と, 値が 1 つも無い状態か行動の列の
+        ある記録では空). 実演の記録でなければ None
     """
     found = (data.source or {}).get("demonstrations")
     if not isinstance(found, dict):
@@ -56,7 +57,7 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
     record["recipe"] = eda.demonstration_recipe(data)
     names = record["recipe"]["targets"][:len(record["action"]["names"])]
     record["rating"] = rating_of(data.frame[found.get("outcomes") or []])
-    record["sizes"] = {} if record["cameras"] else {
+    sizes = {} if record["cameras"] else {
         name: spread_of(data.frame[name]) for name in (
             *record["state"], *names, *filter(None, [
                 record["rating"].get("reward")
@@ -64,7 +65,31 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
         )
     }
 
+    # 値が 1 つも無い状態か行動の列は式で使えないので, 例を記録に合わせない
+    record["sizes"] = {} if None in sizes.values() else sizes
+
     return record
+
+
+def finite_values(values: pd.Series) -> pd.Series:
+    """
+    欠けた値と無限大を除いた値を返す関数
+
+    センサーの記録には, 測れなかった行がこの形で残ることがある
+
+    Parameters
+    ----------
+    values: pd.Series
+        列の値
+
+    Returns
+    ----------
+    finite: pd.Series
+        有限の値だけの並び
+    """
+    finite = values[~values.isin([math.inf, -math.inf])].dropna()
+
+    return finite
 
 
 def rating_of(outcomes: pd.DataFrame) -> dict[str, str]:
@@ -82,8 +107,9 @@ def rating_of(outcomes: pd.DataFrame) -> dict[str, str]:
         reward (値の違う数の報酬) か success (成功した行にだけ 1 が付く) から
         列の名前. どの行も同じ値の列しか無ければ空
     """
-    varied = [name for name in outcomes if outcomes[name].nunique() > 1]
-    marks = [name for name in varied if outcomes[name].isin([0, 1]).all()]
+    found = {name: finite_values(outcomes[name]) for name in outcomes}
+    varied = [name for name, values in found.items() if values.nunique() > 1]
+    marks = [name for name in varied if found[name].isin([0, 1]).all()]
     rewards = [name for name in varied if name not in marks]
     rating = ({"reward": rewards[0]} if rewards
               else {"success": marks[0]} if marks else {})
@@ -91,7 +117,7 @@ def rating_of(outcomes: pd.DataFrame) -> dict[str, str]:
     return rating
 
 
-def spread_of(values: pd.Series) -> list[float]:
+def spread_of(values: pd.Series) -> Optional[list[float]]:
     """
     記録の列の, 値の中心と幅を, 式に書ける桁の数に丸めて返す関数
 
@@ -102,10 +128,14 @@ def spread_of(values: pd.Series) -> list[float]:
 
     Returns
     ----------
-    spread: list[float]
+    spread: Optional[list[float]]
         平均と標準偏差 (全ての行で同じ値なら, 幅は 1). 幅を 2 桁に丸め, 中心も
-        同じ位まで残す
+        同じ位まで残す. 有限の値が 1 つも無ければ None
     """
+    values = finite_values(values)
+    if values.empty:
+        return None
+
     # 動かない軸は値の種類で見分ける. 同じ値だけの列でも, 計算の誤差で標準偏差が
     # ちょうど 0 にならないことがあるため
     center = float(values.mean())
