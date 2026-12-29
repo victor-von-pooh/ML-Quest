@@ -111,6 +111,31 @@ LATENT_USE_SAMPLES = [
     {"write": "作った画像: Dec(r[-1])",
      "means": "学んだモデルが作った画像。画像のファイルになります。"}
 ]
+TEXT_NAME_SAMPLES = [
+    {"write": "T: 既製のモデル sentence-transformers/"
+              "paraphrase-multilingual-MiniLM-L12-v2",
+     "means": "公開の文のモデル。日本語の文も読め、意味の近い文を、近い数の並び"
+              "にします。重みは変えません。"},
+    {"write": "文 = T(説明)",
+     "means": "文の特徴。説明は、入れたデータの文の列の名前です。1 件に 1 本の"
+              "特徴になります。"},
+    {"write": "G: モデル image -> 64",
+     "means": "学習するモデル。画像を 64 個の数にします。"},
+    {"write": "H: モデル 文 -> 64",
+     "means": "学習するモデル。文の特徴を、画像と同じ 64 個の数にします。"}
+]
+TEXT_TERM_SAMPLES = [
+    {"write": "組: nce(G(image), H(文), temperature=0.07)",
+     "means": "画像と、その画像に付いた文を近づけ、ほかの文から離す式。文から画"
+              "像を探せるようになります。"}
+]
+TEXT_USE_SAMPLES = [
+    {"write": "画像の特徴: G(image)",
+     "means": "画像ごとの 64 個の数。新しい画像だけを渡して計算できます。"},
+    {"write": "文の特徴: H(文)",
+     "means": "文ごとの 64 個の数。新しい文だけを渡して計算できます。この数の並"
+              "びと向きの近い画像が、文に合う画像です。"}
+]
 LAW_NAME_SAMPLES = [
     {"write": "f: 求める式 x, z",
      "means": "測った値に合う式を、形から探します。x と z は、式が受け取る値の名"
@@ -374,6 +399,7 @@ NAME_SAMPLES = [
     *SEARCH_NAME_SAMPLES,
     *SCAN_NAME_SAMPLES,
     *LATENT_NAME_SAMPLES,
+    *TEXT_NAME_SAMPLES,
     *LAW_NAME_SAMPLES,
     *GROW_NAME_SAMPLES,
     *MOVE_NAME_SAMPLES,
@@ -406,6 +432,7 @@ TERM_SAMPLES = [
     *SEARCH_TERM_SAMPLES,
     *SCAN_TERM_SAMPLES,
     *LATENT_TERM_SAMPLES,
+    *TEXT_TERM_SAMPLES,
     *LAW_TERM_SAMPLES,
     *GROW_TERM_SAMPLES,
     *MOVE_TERM_SAMPLES,
@@ -439,6 +466,7 @@ USE_SAMPLES = [
     *SEARCH_USE_SAMPLES,
     *SCAN_USE_SAMPLES,
     *LATENT_USE_SAMPLES,
+    *TEXT_USE_SAMPLES,
     *LAW_USE_SAMPLES,
     *GROW_USE_SAMPLES,
     *MOVE_USE_SAMPLES,

@@ -1,4 +1,4 @@
-# 役割「式で組み立てる」で, 特徴を取り出す公開のモデル (画像と音) を使うときの,
+# 役割「式で組み立てる」で, 特徴を取り出す公開のモデル (画像, 音, 文) を使うときの,
 # 書き出すコードと文の部分. 公開のモデルの利用条件を学習の前に確かめて結果に残
 # し, 特徴を受け取るモデルの大きさは, 特徴を計算してみて決める. 音のモデルには,
 # データセットの音のサンプリング周波数を伝える
@@ -25,7 +25,8 @@ TUNED_LINES = '''\
 # config の networks の前に書く説明
 PUBLIC_NOTE = (
     "# 公開のモデルは, pretrained に書いた名前の重みを読む. reads は読むもの\n"
-    "# (image は画像, audio は音, latent は潜在表現), gives は出すもの\n"
+    "# (image は画像, audio は音, text は文, latent は潜在表現), gives は出すもの"
+    "\n"
     "# (summary は 1 件に 1 本の特徴, features は画像の位置か音の刻みごとの\n"
     "# 特徴), side は画像の高さと幅\n"
 )
@@ -65,6 +66,8 @@ def read_terms(cfg: Any, names: list) -> list:
         unit, sample = {
             "image": ("hf.ImageFeatures", "facebook/dinov2-small"),
             "audio": ("hf.AudioFeatures", "ntu-spml/distilhubert"),
+            "text": ("hf.TextFeatures", "sentence-transformers/"
+                     "paraphrase-multilingual-MiniLM-L12-v2"),
             "latent": ("hf.LatentEncoder", "madebyollin/taesd")
         }["latent" if row.gives == "latent" else row.reads]
         info = pretrained_info(

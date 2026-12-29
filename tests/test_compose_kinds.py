@@ -112,10 +112,19 @@ def test_only_repeated_words_are_numbered() -> None:
         "多い": [f"{index} 番" for index in range(half)] * 2,
         "欠ける": ["赤", None] + ["青", "赤"] * (half - 1)
     })
-    assert kind_traits(frame, frame.columns) == {
-        "材質": {"kinds": 2, "names": ["木", "氷"]},
-        "欠ける": {"kinds": 2, "names": ["赤", "青"], "lacking": True}
+    traits = kind_traits(frame, frame.columns)
+    assert {column: trait["names"] for column, trait in traits.items()
+            if "names" in trait} == {
+        "材質": ["木", "氷"], "欠ける": ["赤", "青"]
     }
+    assert traits["材質"]["kinds"] == 2 and "lacking" not in traits["材質"]
+    assert traits["欠ける"]["lacking"] is True
+
+    # 番号を付けない列は文として残し, 文の長さと, 同じ文の多さを数える
+    assert {column for column, trait in traits.items()
+            if trait.get("text")} == {"同じ", "番号", "混ざる", "文", "多い"}
+    assert traits["文"]["longest"] == 120 and traits["文"]["different"] == 2
+    assert traits["番号"]["alike"] == 0 and traits["同じ"]["alike"] == 1
 
 
 def test_same_names_share_numbers() -> None:
@@ -195,6 +204,8 @@ def test_columns_are_spelled_for_training(
      "k を、材質 と 色 の両方の番号で選んでいます。2 つの列には同じ名前がほとんど"
      "無いので、番号を別々に付けてあります (0 番は、材質 では「木」、色 では「赤」)"
      "。"),
+    ("k: 求める", "差: mean((k * (材質 == transpose(色)) - 力)^2)",
+     "材質 と 色 は比べられません。"),
     ("k: 求める", "差: mean((k * (材質 == 色) - 力)^2)",
      "材質 と 色 は比べられません。"),
     ("g: モデル 力 -> 材質 と同じ", "差: mean((g(力) - 材質)^2)",
@@ -255,10 +266,10 @@ def test_records_become_numbers(tmp_path: Path) -> None:
     problem = written(attach_data(started(), str(
         write_records(tmp_path, blanks=6)
     )), STRETCH)
-    assert problem["data"]["shapes"] == {"材質": {
-        "shape": [1], "column": "材質", "kinds": 4, "names": [*MATERIALS],
-        "lacking": True
-    }}
+    shapes = problem["data"]["shapes"]
+    assert set(shapes) == {"材質", "担当"} and shapes["担当"]["text"] is True
+    assert {"shape": [1], "column": "材質", "kinds": 4, "lacking": True,
+            "names": [*MATERIALS]}.items() <= shapes["材質"].items()
     draft = recipe_from(problem)
     assert draft["recipe"]["steps"] == [
         {"op": "filter_rows", "column": "材質", "compare": "notna"},

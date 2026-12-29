@@ -335,12 +335,14 @@ class Shapes:
         network = followed(self.reading, model)
         if "reads" in network:
             # 位置と特徴の数, 潜在表現の大きさは, 公開のモデルを読むまで分からな
-            # い. 潜在表現から戻した画像は, 3 つの色を持つ
+            # い. 潜在表現から戻した画像は, 3 つの色を持つ. 文は 1 つに 1 本の特
+            # 徴になる
             rows = given[0][:1] if given and given[0] else [ROWS]
             sizes = [*rows, *(
                 [3, None, None] if network.get("part") == "decoder"
-                else [None] * (3 if "part" in network else
-                               1 if network.get("whole") else 2)
+                else [None] * (3 if "part" in network else 1 if (
+                    network.get("whole") or network["reads"] == "text"
+                ) else 2)
             )]
             return sizes
         # 式で使う名前は, 定義の出力の名前と違うことがある (日本語の名前など)

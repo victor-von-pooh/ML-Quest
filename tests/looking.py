@@ -1,8 +1,9 @@
-# 公開のモデルを式で使う課題の, 手元で作る小さなモデル (画像, 音, 潜在表現) と,
+# 公開のモデルを式で使う課題の, 手元で作る小さなモデル (画像, 音, 文, 潜在表現) と,
 # 組にしたデータ (同じ形で色の違う 2 枚の画像と, 同じ高さの並びで音色の違う
 # 2 本の音. テストで使う)
 import wave
 from pathlib import Path
+from typing import Iterable
 
 import numpy as np
 import pytest
@@ -238,3 +239,80 @@ def write_sounds(root: Path, count: int = 24, channels: int = 1) -> Path:
                 waves[1].astype("float32"))
 
     return path
+
+
+def save_reader(path: Path, texts: Iterable[str]) -> Path:
+    """
+    重みが乱数の, 1 文字ずつ読む小さな文のモデルを保存する関数
+
+    Parameters
+    ----------
+    path: Path
+        書く場所
+    texts: Iterable[str]
+        読む文 (中の文字を語彙にする)
+
+    Returns
+    ----------
+    path: Path
+        モデルのフォルダ
+    """
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    tokenizers = pytest.importorskip("tokenizers")
+    words = ["[PAD]", "[UNK]", "[CLS]", "[SEP]",
+             *sorted({letter for text in texts for letter in text})]
+    inner = tokenizers.Tokenizer(tokenizers.models.WordLevel(
+        {word: index for index, word in enumerate(words)}, unk_token="[UNK]"
+    ))
+    inner.pre_tokenizer = tokenizers.pre_tokenizers.Split("", "isolated")
+    inner.post_processor = tokenizers.processors.TemplateProcessing(
+        single="[CLS] $A [SEP]", special_tokens=[("[CLS]", 2), ("[SEP]", 3)]
+    )
+    transformers.PreTrainedTokenizerFast(
+        tokenizer_object=inner, pad_token="[PAD]", unk_token="[UNK]",
+        cls_token="[CLS]", sep_token="[SEP]"
+    ).save_pretrained(path)
+    torch.manual_seed(0)
+    config = transformers.BertConfig(
+        vocab_size=len(words), hidden_size=2 * WIDTH, num_hidden_layers=1,
+        num_attention_heads=2, intermediate_size=32,
+        max_position_embeddings=128, initializer_range=1.0
+    )
+    transformers.BertModel(config).save_pretrained(path)
+
+    return path
+
+
+def write_captions(root: Path, count: int = 48) -> list[str]:
+    """
+    4 つの隅のどれか 1 つに色を塗った画像と, 色と場所を書いた文の表を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ (文は metadata.csv の「説明」の列)
+    count: int = 48
+        画像の数
+
+    Returns
+    ----------
+    texts: list[str]
+        画像ごとの文
+    """
+    image_module = pytest.importorskip("PIL.Image")
+    colors = {"赤": (1, 0, 0), "緑": (0, 1, 0), "青": (0, 0, 1)}
+    places = ("左上", "右上", "左下", "右下")
+    texts, rows = [], ["file_name,説明"]
+    root.mkdir(parents=True)
+    for index in range(count):
+        name, place = [*colors][index % 3], index // 3 % 4
+        pixels = np.zeros((8, 8, 3), dtype=np.uint8)
+        top, left = place // 2 * 4, place % 2 * 4
+        pixels[top:top + 4, left:left + 4] = np.multiply(colors[name], 255)
+        image_module.fromarray(pixels).save(root / f"{index:02}.png")
+        texts.append(f"{places[place]}が{name}い絵")
+        rows.append(f"{index:02}.png,{texts[-1]}")
+    (root / "metadata.csv").write_text("\n".join(rows), encoding="utf-8")
+
+    return texts

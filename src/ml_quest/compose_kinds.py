@@ -2,7 +2,7 @@
 # を使えるようにする所. 表の列はどれも (件数, 1) の並びなので, 番号として選ぶ所と
 # モデルに渡す所を, 書いた人が軸の数を考えなくてよいように直す
 import ast
-from typing import Any, Iterable, Iterator, Mapping, Optional
+from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 
 from ml_quest.compose_lines import Fault, Reading, is_port_name
 from ml_quest.compose_names import kinds_text
@@ -58,9 +58,7 @@ def settle_kinds(
     except FormulaError:
         # 読めない式の直す所は, 後の突き合わせで伝える
         return
-    for part in ("values", "loops", "terms", "measures", "uses"):
-        setattr(reading, part, respelled(shapes, marks, getattr(reading,
-                                                                part)))
+    respell(reading, lambda text: numbered_text(shapes, marks, text))
     for name, mark in marks.items():
         formula = f"one_hot({name}[:, 0], {len(reading.kinds[name])})"
         reading.values[mark] = formula
@@ -198,16 +196,34 @@ def passed_names(
                     yield item, node
 
 
-def respelled(shapes: Shapes, marks: Mapping[str, str], value: Any) -> Any:
+def respell(reading: Reading, spell: Callable[[str], str]) -> None:
     """
     読んだ行の中の全ての式を直す関数
 
     Parameters
     ----------
-    shapes: Shapes
-        名前ごとの大きさ
-    marks: Mapping[str, str]
-        モデルに渡す列の名前から, 種類ごとに 0 と 1 を並べた値の名前
+    reading: Reading
+        読んだ行 (途中の量, 繰り返し, 小さくするもの, 確認に使う値, 学習の後に使
+        う値の式を替える)
+    spell: Callable[[str], str]
+        式を受け取り, 直した式を返す関数
+
+    Returns
+    ----------
+    None
+    """
+    for part in ("values", "loops", "terms", "measures", "uses"):
+        setattr(reading, part, respelled(spell, getattr(reading, part)))
+
+
+def respelled(spell: Callable[[str], str], value: Any) -> Any:
+    """
+    辞書と並びの中の, 全ての式を直す関数
+
+    Parameters
+    ----------
+    spell: Callable[[str], str]
+        式を受け取り, 直した式を返す関数
     value: Any
         式か, 式を並べた辞書か並び
 
@@ -218,16 +234,40 @@ def respelled(shapes: Shapes, marks: Mapping[str, str], value: Any) -> Any:
     """
     changed = value
     if isinstance(value, dict):
-        changed = {key: respelled(shapes, marks, item)
-                   for key, item in value.items()}
+        changed = {key: respelled(spell, item) for key, item in value.items()}
     elif isinstance(value, list):
-        changed = [respelled(shapes, marks, item) for item in value]
-    elif isinstance(value, str) and any(
-        name in value for name in shapes.reading.kinds
-    ):
-        changed = numbered_text(shapes, marks, value)
+        changed = [respelled(spell, item) for item in value]
+    elif isinstance(value, str):
+        changed = spell(value)
 
     return changed
+
+
+def spliced(text: str, changes: Mapping[tuple[int, int], str]) -> str:
+    """
+    式の中の, 名前の書いてある所だけを替える関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    changes: Mapping[tuple[int, int], str]
+        構文木の位置 (始めと終わり) から, 替えた後の書き方
+
+    Returns
+    ----------
+    spelled: str
+        替えた式 (替える所が無ければ元の式)
+    """
+    if not changes:
+        return text
+
+    # 構文木の位置は, UTF-8 にしたときの何文字目か
+    spelled = clean_text(text).encode()
+    for (start, end), fixed in sorted(changes.items(), reverse=True):
+        spelled = spelled[:start] + fixed.encode() + spelled[end:]
+
+    return spelled.decode()
 
 
 def numbered_text(shapes: Shapes, marks: Mapping[str, str], text: str) -> str:
@@ -250,7 +290,9 @@ def numbered_text(shapes: Shapes, marks: Mapping[str, str], text: str) -> str:
         (直す所が無ければ元の式)
     """
     reading = shapes.reading
-    tree = parsed(reading, text)
+    tree = parsed(reading, text) if any(
+        name in text for name in reading.kinds
+    ) else None
     if tree is None:
         return text
     changes = {
@@ -260,15 +302,9 @@ def numbered_text(shapes: Shapes, marks: Mapping[str, str], text: str) -> str:
     for item in picked_names(shapes, tree):
         if shapes.data.get(item.id) == [1]:
             changes[item.col_offset, item.end_col_offset] = f"{item.id}[:, 0]"
-    if not changes:
-        return text
+    spelled = spliced(text, changes)
 
-    # 構文木の位置は, UTF-8 にしたときの何文字目か
-    spelled = clean_text(text).encode()
-    for (start, end), fixed in sorted(changes.items(), reverse=True):
-        spelled = spelled[:start] + fixed.encode() + spelled[end:]
-
-    return spelled.decode()
+    return spelled
 
 
 def picked_names(shapes: Shapes, tree: ast.expr) -> Iterator[ast.Name]:
@@ -350,8 +386,12 @@ def column_of(reading: Reading, node: ast.AST) -> Optional[str]:
     Returns
     ----------
     name: Optional[str]
-        材質 か 材質[:, 0] なら, 列の名前 (ほかの式では None)
+        材質 か 材質[:, 0] か transpose(材質) なら, 列の名前 (ほかの式では None)
     """
+    if isinstance(node, ast.Call) and node.func.id == "transpose" and (
+        node.args
+    ):
+        node = node.args[0]
     source = node.value if isinstance(node, ast.Subscript) else node
     name = source.id if isinstance(source, ast.Name) and (
         source.id in reading.kinds

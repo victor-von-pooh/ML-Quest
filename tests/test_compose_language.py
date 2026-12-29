@@ -20,6 +20,7 @@ from ml_quest import (
     written_columns
 )
 from ml_quest.compose import compose_config, read_compose
+from ml_quest.compose_guide import known_names
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_language_drafts import DRAFTS
 from ml_quest.compose_language_skeleton import rename_ready
@@ -475,7 +476,8 @@ def test_written_task_has_no_warning(kind: str, tmp_path: Path) -> None:
 def test_other_letters_are_warned(tmp_path: Path) -> None:
     """
     文の行に書いていない, どの行も違う文字の列を式で使うと, 番号を付けて使える
-    列の決まりと, 文として学ぶときの書き方を伝える
+    列の決まりと, 文の中身を使うときの書き方を伝える. データの分析で数に直せば使え
+    るので, 書き出しは止めない
     """
     table = write_talks(tmp_path, count=60)
     frame = pd.read_csv(table)
@@ -488,6 +490,11 @@ def test_other_letters_are_warned(tmp_path: Path) -> None:
              if item["id"] == f"{PART}.compose.names"]
     assert told.startswith("式で使う列 kind は、数の列ではありません。")
     assert "種類が 2 から 1,000 まで" in told and "「qa: 文 問いの列" in told
+    assert "式では T(kind) と書きます" in told
+    assert not [item for item in check(problem) if item["level"] == "error"]
+    assert "データの分析で数に直して使う" in next(
+        item["text"] for item in known_names(problem) if item["name"] == "kind"
+    )
 
 
 @pytest.mark.parametrize("name", ["talks.jsonl", "talks.csv"])

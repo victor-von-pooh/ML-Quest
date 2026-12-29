@@ -9,6 +9,7 @@ from ml_quest.check import (
     is_uplift_part, split_errors, undecided_columns
 )
 from ml_quest.compose_language import asked_name
+from ml_quest.compose_letters import token_step, tokens_text
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, kinds_text, listed_names, plain_name
@@ -16,8 +17,9 @@ from ml_quest.compose_names import (
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
     RESIZE_HINT, beside_columns, beside_name, data_columns, data_shapes,
-    data_traits, is_composed, is_single_graph, movable_shapes, paired_names,
-    read_composed, takes_all_rows, used_data, used_rows, written_split
+    data_traits, is_composed, is_single_graph, letter_materials,
+    movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
+    used_rows, written_split
 )
 from ml_quest.compose_rows import (
     blank_text, lost_rows, row_places, row_steps, row_text, run_column
@@ -1284,9 +1286,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe = graph_recipe(problem, names, split)
     elif kind is None:
         # 前後の行の値を並べてから, 式で使わない列を落とす (文や時刻の列が残る
-        # と, 書き出しで止まる)
+        # と, 書き出しで止まる. 文のモデルに渡す列は, 落としても材料に入る)
         columns, near = data_columns(problem), used_rows(reading, names)
-        used = [columns[name] for name in names if name not in near]
+        used = [columns[name] for name in names
+                if name not in (*near, *reading.encoded)]
         for place in row_places(near, columns).values():
             used += [place] if isinstance(place, str) else place
         dropped = [column for column in columns.values()
@@ -1306,7 +1309,11 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe.update({"target": ARRAY_TARGET, "task": "regression",
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
     if kind == "text":
-        recipe["item_steps"] = [{"op": "vocabulary"}]
+        main = CONTENT_NAMES[kind]
+        recipe["item_steps"] = [
+            token_step(reading, main) if main in reading.encoded
+            else {"op": "vocabulary"}
+        ]
     traits, files = data_traits(problem), paired_files(problem, names)
     fitting = fitting_text(reading, names, files) if kind in READS else ""
     if fitting:
@@ -1344,6 +1351,11 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             for item in paired
         ]
 
+    # 文のモデルに渡す文字の列
+    letters = letter_materials(problem, reading, names)
+    if letters:
+        recipe["materials"] = [*recipe.get("materials", []), *letters.values()]
+
     # 画像や音声と一緒に置いた表の列
     placed = beside_columns(problem, names)
     if placed:
@@ -1371,7 +1383,9 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         [item["column"] for item in (*paired, *map(traits.get, placed))
          if item.get("lacking") and "group" not in item]
         + [trait["column"] for trait in traits.values()
-           if trait.get("lacking") and trait.get("column") in numbered]
+           if trait.get("lacking") and trait.get("column") in (
+               *numbered, *(item["column"] for item in letters.values())
+           )]
         + [column for name in names
            for column in traits.get(name, {}).get("whole", [])]
         + ([given["column"]] if given and given.get("lacking") else [])
@@ -1387,10 +1401,15 @@ def compose_recipe(problem: dict, notes: list) -> dict:
              for column in traits[name].get("lacking", [])]
     if blank:
         recipe["steps"].append({"op": "drop_missing", "columns": blank})
+    tokens = tokens_text(reading, names)
     notes += [*([COMPOSE_TEXT_NOTE] if has_texts(reading) else []),
               *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
-        text for text in [fitting or basics] if text
+        text for text in [fitting or (
+            tokens if kind == "text" and tokens else basics
+        )] if text
     ]
+    if letters:
+        notes.append(tokens)
     if together:
         notes.append((COMPOSE_WRITTEN_NOTE if given else COMPOSE_TOGETHER_NOTE)
                      .format(column=together))
@@ -1515,6 +1534,67 @@ def kind_conflicts(
                 f"式で使う列「{column}」は、{fault}。「ラベルエンコード」の手順"
                 f"で、「カテゴリの順」を元の並び ({kinds_text(kinds)}) に戻して"
                 "ください。"
+            ))
+
+    return conflicts
+
+
+def token_conflicts(
+    problem: dict, reading: Reading, names: list[str], recipe: dict
+) -> list[dict]:
+    """
+    レシピで文の列を番号の並びにする手順が, 式の文のモデルと合わない所を返す関数
+
+    別のモデルの区切り方で番号にした文を渡しても, 止まらずに意味の無い特徴になる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式で使うデータの名前
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    conflicts: list[dict]
+        直す所 (合っていれば空)
+    """
+    wanted = letter_materials(problem, reading, names)
+    main = CONTENT_NAMES["text"]
+    if content_kind_of(problem) == "text" and main in reading.encoded:
+        wanted = {main: {"item_steps": [token_step(reading, main)]}}
+    added = recipe.get("materials")
+    made = {item.get("name"): item for item in (
+        added if isinstance(added, list) else []
+    ) if isinstance(item, dict)}
+    conflicts = []
+    for mark, item in wanted.items():
+        found = made.get(item["name"]) if "name" in item else recipe
+        column, step = reading.encoded[mark]["column"], item["item_steps"][0]
+        steps = (found or {}).get("item_steps")
+        last = steps[-1] if isinstance(steps, list) and steps else {}
+        last = last if isinstance(last, dict) else {}
+        if "name" in item and (
+            found is None or found.get("column") != item["column"]
+        ):
+            conflicts.append(finding(
+                "error", "data.recipe",
+                f"式で文のモデルに渡す列 {column} が、書き出す材料「"
+                f"{item['name']}」にありません。データの分析の「書き出す材料」で"
+                f"、文の列「{item['column']}」を選んでください。"
+            ))
+        elif (last.get("op"), last.get("model")) != (
+            step["op"], step["model"]
+        ):
+            conflicts.append(finding(
+                "error", "data.recipe",
+                f"文の列 {column} を番号の並びにする手順が、式の文のモデルと合い"
+                "ません。「既製のモデルの tokenizer でトークン化」で、モデルに "
+                f"{step['model']} を選んでください。"
             ))
 
     return conflicts
@@ -2016,7 +2096,8 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
         columns, (dropped, _) = data_columns(problem), recipe_columns(recipe)
         near = used_rows(reading, names)
         lost = [columns[name] for name in names
-                if name not in near and columns[name] in dropped]
+                if name not in (*near, *reading.encoded)
+                and columns[name] in dropped]
         absent = lost_rows(near, columns, recipe)
         if absent:
             conflicts.append(finding(
@@ -2033,6 +2114,7 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
     elif TARGET_NAME in names and recipe.get("target") != ARRAY_TARGET:
         conflicts.append(finding("error", "data.recipe", COMPOSE_TARGET_NOTE))
     conflicts += kind_conflicts(problem, reading, names, recipe)
+    conflicts += token_conflicts(problem, reading, names, recipe)
 
     # 画像や音声と組にした配列 (学習のコードは, この名前で受け取る)
     added = recipe.get("materials")

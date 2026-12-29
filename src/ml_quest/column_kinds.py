@@ -1,7 +1,8 @@
 # 表の文字の列 (材質, 地点, 選手の名前など) を, 式の中で番号として使うための, 種
 # 類の並び. 並びの中の位置が番号になる. 番号の決め方が画面と書き出したデータで違
 # うと, 別の種類の値を使ったまま学習が終わるので, 並びはデータを入れたときに 1 度
-# だけ決めて問題の設定に残し, データの分析の手順にも同じ並びを渡す
+# だけ決めて問題の設定に残し, データの分析の手順にも同じ並びを渡す. 文の列も, 公開
+# の文のモデルに渡せるように, 文の長さと同じ文の多さを残す
 from typing import Any, Iterable, Mapping
 
 import pandas as pd
@@ -41,6 +42,33 @@ def listed_kinds(values: pd.Series) -> list[str]:
     )
 
     return names if usable else []
+
+
+def text_facts(values: pd.Series) -> dict[str, Any]:
+    """
+    文字の列を公開の文のモデルに渡すときに要る, 文の長さと重なりを数える関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        列の値
+
+    Returns
+    ----------
+    facts: dict[str, Any]
+        longest (一番長い文の文字の数), different (違う文の数), alike (2 つの件を
+        選んだときに同じ文になる割合)
+    """
+    held = values.dropna().astype(str)
+    counts, total = held.value_counts(), len(held)
+    pairs = int((counts * (counts - 1)).sum())
+    facts = {
+        "longest": int(held.map(len).max()) if total else 0,
+        "different": len(counts),
+        "alike": round(pairs / max(total * (total - 1), 1), 6)
+    }
+
+    return facts
 
 
 def shared_kinds(found: Mapping[str, list[str]]) -> dict[str, list[str]]:
@@ -92,16 +120,20 @@ def kind_traits(
     Returns
     ----------
     traits: dict[str, dict]
-        列の名前から, kinds (種類の数) と names (種類の並び. 位置が番号) と, 値
-        の無い行があれば lacking (True)
+        列の名前から, kinds (種類の数) と names (種類の並び. 位置が番号). 番号を
+        付けない列では, 代わりに text (True). どちらにも, text_facts の値と, 値の
+        無い行があれば lacking (True)
     """
     listed = {column: listed_kinds(frame[column]) for column in columns}
     shared = shared_kinds({column: names for column, names in listed.items()
                            if names})
     traits = {
-        column: {"kinds": len(names), "names": names,
-                 **({"lacking": True} if frame[column].isna().any() else {})}
-        for column, names in shared.items()
+        column: {
+            **({"kinds": len(shared[column]), "names": shared[column]}
+               if column in shared else {"text": True}),
+            **text_facts(frame[column]),
+            **({"lacking": True} if frame[column].isna().any() else {})
+        } for column in listed
     }
 
     return traits
@@ -123,12 +155,15 @@ def table_traits(
     Returns
     ----------
     traits: dict[str, dict]
-        式で使う名前から, shape (1 件に 1 つの番号), column (列の名前) と,
-        kind_traits の記録
+        式で使う名前から, column (列の名前) と, 番号を付ける列なら shape (1 件に
+        1 つの番号) と, kind_traits の記録
     """
     names = column_names([str(column) for column in columns])
-    traits = {name: {"shape": [1], "column": column, **kinds[column]}
-              for name, column in names.items() if column in kinds}
+    traits = {
+        name: {**({"shape": [1]} if "names" in kinds[column] else {}),
+               "column": column, **kinds[column]}
+        for name, column in names.items() if column in kinds
+    }
 
     return traits
 
@@ -149,15 +184,15 @@ def beside_kinds(
     Returns
     ----------
     traits: dict[str, dict]
-        同じ名前から, 番号を付ける文字の列だけ text の代わりに shape, kinds,
-        names を入れた記録
+        同じ名前から, 文字の列に kind_traits の記録を足したもの. 番号を付ける列で
+        は, text の代わりに shape, kinds, names を入れる
     """
     traits = {}
     for name, trait in shapes.items():
         held = kinds.get(trait.get("column")) if trait.get("text") else None
         kept = {key: value for key, value in trait.items() if key != "text"}
         traits[name] = trait if held is None else {
-            "shape": [1], **kept, **held
+            **({"shape": [1]} if "names" in held else {}), **kept, **held
         }
 
     return traits

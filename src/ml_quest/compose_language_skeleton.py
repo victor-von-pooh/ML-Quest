@@ -1257,7 +1257,7 @@ def ready_spec(row: Any, root: Path) -> dict:
     ----------
     row: Any
         config の networks の行 (pretrained に, Hugging Face の名前か重みのフォ
-        ルダ. 言語モデル以外では, reads に読むもの (image, audio, latent),
+        ルダ. 言語モデル以外では, reads に読むもの (image, audio, text, latent),
         gives に出すもの, 画像の特徴を取り出すなら side に高さと幅)
     root: Path
         フォルダの場所の元にするディレクトリ (学習のプロジェクト)
@@ -1314,6 +1314,20 @@ def ready_spec(row: Any, root: Path) -> dict:
             "outputs": {row["gives"]: f"body:{row['gives']}"}
         }
         return spec
+    if row.get("reads") == "text":
+        # 番号の並びの長さは, 読むたびに違ってよい
+        spec = {
+            "format_version": 1, "name": "default",
+            "description": "公開の文のモデル。番号の並びにした文の特徴を出す。",
+            "inputs": {"text": {"shape": [2, 2, 16], "dtype": "int64",
+                                "fill": "ones"}},
+            "nodes": {"body": {
+                "unit": "hf.TextFeatures", "params": {"model_name": place},
+                "inputs": {"text": "text"}
+            }},
+            "outputs": {row["gives"]: f"body:{row['gives']}"}
+        }
+        return spec
     spec = {
         "format_version": 1, "name": "default",
         "description": "既製の言語モデル。続きのトークンごとの点を出す。",
@@ -1353,7 +1367,8 @@ def ready_params(spec: dict) -> dict:
              if isinstance(node, dict) and isinstance(node.get("params"), dict)
              and node.get("unit") in (
                  "hf.AutoModelForCausalLM", "hf.ImageFeatures",
-                 "hf.AudioFeatures", "hf.LatentEncoder", "hf.LatentDecoder"
+                 "hf.AudioFeatures", "hf.TextFeatures", "hf.LatentEncoder",
+                 "hf.LatentDecoder"
              )]
     params = found[0] if len(found) == 1 else {}
 
@@ -1390,7 +1405,7 @@ def replaced_name(text: str, shown: str) -> str:
         )
         if name is not None and unit in (
             "hf.AutoModelForCausalLM", "hf.ImageFeatures", "hf.AudioFeatures",
-            "hf.LatentEncoder", "hf.LatentDecoder"
+            "hf.TextFeatures", "hf.LatentEncoder", "hf.LatentDecoder"
         ):
             fixed = "".join([text[:name.start_mark.index], shown,
                              text[name.end_mark.index:]])

@@ -9,8 +9,8 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, KIND_WORDS, listed_names, usable_name
 )
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, beside_columns, data_traits, is_composed, paired_names,
-    read_composed
+    COMPOSE_KEYS, beside_columns, data_traits, is_composed, letter_materials,
+    paired_names, read_composed
 )
 from ml_quest.problem import active_value, applies, get_value
 from ml_quest.questions import BY_ID, PART
@@ -50,7 +50,8 @@ def paired_files(problem: dict, names: list[str]) -> list[str]:
 
 def materials_text(problem: dict, names: list[str]) -> str:
     """
-    組にしたものと, 一緒に置いた表の列を材料に足すことを伝える文を作る関数
+    組にしたものと, 一緒に置いた表の列と, 文のモデルに渡す列を材料に足すことを伝え
+    る文を作る関数
 
     Parameters
     ----------
@@ -62,7 +63,7 @@ def materials_text(problem: dict, names: list[str]) -> str:
     Returns
     ----------
     text: str
-        画面の文 (どちらも使わなければ空)
+        画面の文 (どれも使わなければ空)
     """
     traits = data_traits(problem)
     parts: dict[str, list[str]] = {}
@@ -72,6 +73,11 @@ def materials_text(problem: dict, names: list[str]) -> str:
     for columns in beside_columns(problem, names).values():
         parts.setdefault("表の列", []).append(
             listed_names([f"`{column}`" for column in columns])
+        )
+    for item in letter_materials(problem, read_composed(problem),
+                                 names).values():
+        parts.setdefault("文の列", []).append(
+            f"`{item['column']}` (名前は `{item['name']}`)"
         )
     listed = " と、".join(f"{word} {'、'.join(group)}"
                          for word, group in parts.items())

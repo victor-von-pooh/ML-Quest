@@ -26,6 +26,10 @@ TARGET_NAME = "target"
 # ものと重なるときは, compose_role の beside_name が番号を付ける)
 BESIDE_NAME = "columns"
 
+# 文のモデルに渡す文字の列の材料の, データセットの中の名前 (重なるときは番号を付け
+# る)
+TEXT_NAME = "text"
+
 # カメラのあるロボットの実演の記録で, 何本もの列をまとめた名前 (1 歩に何十個もあ
 # り, 1 列ずつ並べると式が長くなる)
 STATE, ACTION = "state", "action"
@@ -135,10 +139,11 @@ def kind_columns(
     Returns
     ----------
     traits: dict[str, dict]
-        式で使う名前から, 種類ごとの番号を付ける文字の列の記録
+        式で使う名前から, 文字の列の記録 (種類ごとの番号を付ける列と, 文のモデルに
+        だけ渡せる列)
     """
     held = {trait["column"]: dict(trait) for trait in shapes.values()
-            if "names" in trait}
+            if "names" in trait or trait.get("text")}
     traits = {name: held[column]
               for name, column in column_names(columns).items()
               if column in held}
@@ -305,6 +310,8 @@ def trait_text(
         words.append(f"元の名前は「{origin}」")
     if "names" in trait:
         words.append(f"種類ごとの番号。{kinds_text(trait['names'])}")
+    if trait.get("text"):
+        words.append("文。公開の文のモデルに渡して使う")
     text = f" ({'、'.join(words)})" if words else ""
 
     return text
@@ -335,8 +342,11 @@ def names_text(
         text = graph_text(shapes)
         return text
     inside = content_names(kind, shapes)
-    names = inside or list(column_names(columns))
     held = (shapes or {}) if inside else kind_columns(columns, shapes or {})
+    names = [*inside, *(name for name, trait in held.items()
+                        if trait.get("text"))] if inside else (
+        list(column_names(columns))
+    )
     renamed = renamed_data(held)
     traits = {name: trait_text(held.get(name) or {}, renamed.get(name),
                                KIND_WORDS.get(kind, "")) for name in names}

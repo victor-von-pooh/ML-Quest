@@ -549,6 +549,11 @@ class Reading:
     # 種類ごとの番号を付けた文字の列の, 式で使う名前から, 種類の並び (位置が番号)
     kinds: dict[str, list[str]] = field(default_factory=dict)
 
+    # 公開の文のモデルに渡せる文字の列の, 式で使う名前から, 文の長さと重なりの記録
+    # と, 渡す所に付けた名前から, 元の列とモデル (compose_letters)
+    letters: dict[str, Mapping] = field(default_factory=dict)
+    encoded: dict[str, dict] = field(default_factory=dict)
+
     # 直す所と, 直す所のある行で付けようとした名前 (その名前を使う式まで
     # 「無い名前」と伝えないため)
     faults: list[Fault] = field(default_factory=list)
@@ -2684,7 +2689,7 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
                 "LoRA 8 (数は rank)、固定、全体 (画像と音のモデルで、1 件に 1 "
                 "本の特徴)、encoder と decoder (VAE で、画像を潜在表現に移す側"
                 "と、画像に戻す側) です。何も書かなければ、言語モデルは全ての重"
-                "みを学習し、画像と音のモデルは固定します。",
+                "みを学習し、画像、音、文のモデルは固定します。",
                 f"{name}: 既製のモデル {place}, LoRA 8"
             )
     if "lora" in model and "frozen" in model:

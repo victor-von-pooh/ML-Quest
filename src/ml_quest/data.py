@@ -23,6 +23,7 @@ from ml_quest.check import (
 from ml_quest.column_kinds import (
     beside_kinds, kind_traits, listed_kinds, table_traits
 )
+from ml_quest.compose_hints import TEXT_EXAMPLE
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.compose_role import (
@@ -2843,7 +2844,8 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     written = written_columns(problem)
     used = source_names(reading.rows, used_data(problem, reading))
     names = [named[name] for name in used
-             if named[name] in data.frame and named[name] not in written
+             if name not in reading.encoded
+             and named[name] in data.frame and named[name] not in written
              and name not in reading.kinds
              and data.frame[named[name]].dtype.kind not in "biuf"]
 
@@ -2934,8 +2936,10 @@ def data_findings(
                 if again else
                 "文字の列に番号を付けて使えるのは、同じ値が何度も出てきて、種類が "
                 f"2 から {MAX_NAMES:,} までの列です。日時の列などは、データの分"
-                "析で数に直してください。言語モデルに文として学ばせる列なら、「q"
-                "a: 文 問いの列 に続けて 答えの列」のような行を足して使います。"
+                "析で数に直してください。文の中身を使うなら、公開の文のモデルの"
+                f"行「{TEXT_EXAMPLE}」を足して、式では T({unread[0]}) と書きます"
+                "。言語モデルに文として学ばせる列なら、「qa: 文 問いの列 に続けて"
+                " 答えの列」のような行を足して使います。"
             )
         ))
 
