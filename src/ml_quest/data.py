@@ -92,7 +92,14 @@ CAMERA_FINDINGS = "camera"
 # 組にした画像や音声の相手が欠けたり, 大きさや周波数が違ったりすることの, ML-EDA
 # の気付き. 相手を式で使うので, 式で組み立てる課題で伝える
 PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
-                 "paired_rates", "unpaired_files"}
+                 "paired_rates", "unpaired_files", "paired_numbers",
+                 "paired_zeros"}
+
+# 測れなかった所を 0 と書いた画像の気付きに足す, その所を除く式の例
+ZEROS_TEXT = (
+    "D を {name} を出すモデルとすると、「差: sum(({name} > 0) * abs(D(image) - {na"
+    "me})) / count({name} > 0)」と書けます。"
+)
 
 # 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と,
 # 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 定義
@@ -3009,6 +3016,13 @@ def data_findings(
             raw.get("array_choice") or {}
         ).get("missed"):
             continue
+        message = item["message"]
+        if item["code"] == "paired_zeros" and is_composed(problem):
+            name = next(pair["name"] for pair in data.source["paired_files"]
+                        if pair["column"] == item["columns"][0])
+            if leaves_out_zeros(problem, name):
+                continue
+            message += ZEROS_TEXT.format(name=name)
         if item["code"] in RELEVANT_FINDINGS or (
             is_composed(problem) and (
                 item["code"].startswith(CAMERA_FINDINGS)
@@ -3017,7 +3031,7 @@ def data_findings(
         ):
             found.append(finding(
                 "warning" if item["severity"] == "warning" else "info",
-                "data.source", f"データの気付き: {item['message']}"
+                "data.source", f"データの気付き: {message}"
             ))
 
     return found
@@ -3063,6 +3077,30 @@ def together_text(frame: pd.DataFrame, column: str) -> Optional[str]:
         message = None
 
     return message
+
+
+def leaves_out_zeros(problem: dict, name: str) -> bool:
+    """
+    書いた式が, 画像の 0 の画素をもう除いているかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    name: str
+        画像の, 式で使う名前
+
+    Returns
+    ----------
+    left: bool
+        0 より大きいか, 0 でないかを比べる式があれば True
+    """
+    texts = [active_value(problem, f"{PART}.compose.{field}") or ""
+             for field in ("names", "terms")]
+    left = re.search(rf"(?<!\w){re.escape(name)}\s*(?:>|!=)\s*0(?![.\d])",
+                     "\n".join(texts)) is not None
+
+    return left
 
 
 def number_text(name: str) -> Optional[str]:
