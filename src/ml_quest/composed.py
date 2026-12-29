@@ -21,6 +21,9 @@ from ml_quest.compose_search import more_tries, tries_example
 from ml_quest.compose_starts import USUAL_STARTS, more_starts, starts_example
 from ml_quest.compose_tuned import seen_text
 from ml_quest.formula_syntax import FUNCTIONS
+from ml_quest.unmoved_values import (
+    UNMOVED_TITLE, blocked_texts, quiet_texts, unmoved_of
+)
 
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
 # 表, 式を形から探した課題だけにある, 長さごとの式の表, 始めの値を何通りも試した
@@ -28,7 +31,8 @@ from ml_quest.formula_syntax import FUNCTIONS
 # いている途中か, 良くなり続けている途中で学習が終わったときだけにある, その値
 # の表, 乱数から絵などを作る課題だけにある, 学習のデータとの近さの表, 正解との差
 # を小さくする課題だけにある, いつも平均を答えたときとの比べの表, 渡したデータだ
-# けでは求める値が 1 つに決まらないときだけにある, 別の答えの表の名前
+# けでは求める値が 1 つに決まらないときだけにある, 別の答えの表, 1 度も動かなかっ
+# た求める値があるときだけにある, その値と理由の表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
@@ -39,10 +43,12 @@ MOVING_EVALUATION = "moving"
 COPIES_EVALUATION = "copies"
 FLAT_EVALUATION = "flat"
 ANOTHER_EVALUATION = "another"
+UNMOVED_EVALUATION = "unmoved"
 COMPOSED_EVALUATIONS = (
     TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION,
     STARTS_EVALUATION, CALCULATED_EVALUATION, MOVING_EVALUATION,
-    COPIES_EVALUATION, FLAT_EVALUATION, ANOTHER_EVALUATION
+    COPIES_EVALUATION, FLAT_EVALUATION, ANOTHER_EVALUATION,
+    UNMOVED_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
@@ -426,7 +432,15 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         evaluations.get(ANOTHER_EVALUATION)
     )
     doubtful = loose is not None and not loose.usable
-    caution = lost or worse or doubtful or bool(
+
+    # 求める値の全ての要素が動かなかったときは, 学習を長くしても始めの値を増やし
+    # ても動かないので, 動かし方だけを勧める. 一部の要素だけなら, 答えが 0 に切れ
+    # た所のこともあるので, 見出しとほかの勧めは変えない
+    unmoved = [] if lost else unmoved_of(evaluations.get(UNMOVED_EVALUATION))
+    halted = any(
+        item.blocked and not item.part for item in unmoved
+    ) and not is_reached([*aims, *unaimed], found)
+    caution = lost or worse or doubtful or halted or bool(
         found.checked.broken or flats or copied
     )
 
@@ -437,19 +451,21 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     trained = rival.learned and evaluations.get(STARTS_TABLE) is None
     stopped = evaluations.get(STOPPED_TABLE)
     table = evaluations.get(MOVING_EVALUATION)
-    unfinished = not lost and is_unfinished(table, [*aims, *unaimed], found)
+    unfinished = not (lost or halted) and is_unfinished(
+        table, [*aims, *unaimed], found
+    )
     growing = unfinished and trained and moved_values(table) is not None
 
     # 写しが多いモデルは, 長くすると写しが増えるので勧めない. 学習に使った件でも
     # 平均と変わらない式があれば, 平均の文でエポック数の確認を勧めるので, 重ねて
     # 書かない. 今の数か待つ回数を書けるときだけ, 長くする方法を後に続ける
     stuck = any(map(is_stuck, flats[:MAX_SHOWN]))
-    longer = found.short and trained and not stuck and not copied and (
+    longer = found.short and trained and not (stuck or copied or halted) and (
         growing or not unfinished
     )
-    again = stuck and trained and not copied and not found.checked.broken and (
-        growing or not unfinished and stopped is not None
-    )
+    again = stuck and trained and not (
+        copied or halted or found.checked.broken
+    ) and (growing or not unfinished and stopped is not None)
     if growing:
         moving = [] if copied else growing_texts(
             table, stopped, again or longer and not worse
@@ -460,7 +476,7 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         until = moved_values(table)[1] if growing else None
         moving.append(f"{longer_way(stopped, until)}{STUCK_LONGER_NEXT}")
     clue = "" if again else CLUE_NEXT if (
-        worse or found.checked.broken or copied or moving
+        worse or halted or found.checked.broken or copied or moving
     ) else STUCK_NEXT
     lengthened = bool(moving or found.checked.broken)
     tuned = getattr(evaluations.get(TUNED_TABLE), "rows", [])
@@ -468,16 +484,17 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
 
     # データが足りずに決まらない値は, 範囲を広げたり始めの値を増やしたりしても決
     # まらないので, 次にすることはデータを足すことだけにする
-    settled = not lost and (worse or not doubtful)
+    settled = not (lost or halted) and (worse or not doubtful)
     text = "".join([
         *conclusions_of(found, rival),
+        *(blocked_texts(unmoved) if halted else []),
         *(loose_texts(loose) if doubtful else []),
         *([] if lost else [seen_text(row, count) for row in tuned]),
         *flat_texts(flats, clue),
         *[copy_text(copy, lengthened) for copy in copies], *moving,
-        *nexts_of(found, lost, worse, rival, bool(moving), (
+        *([] if halted else nexts_of(found, lost, worse, rival, bool(moving), (
             f"{longer_way(stopped)}{LONGER_NEXT}" if longer else ""
-        )),
+        ))),
         *(range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
         ) if settled else []),
@@ -488,13 +505,16 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
             evaluations.get(SEARCH_EVALUATION), [*aims, *unaimed], found
         )),
         *(usable_texts(loose) if loose is not None and loose.usable else []),
+        *([] if halted else blocked_texts(unmoved)), *quiet_texts(unmoved),
         *numbers_of([] if found.still else [*aims, *unaimed], rival),
         *found.checked.numbers
     ])
     unmet = (LOST_REASON if lost else
              BROKEN_REASON if found.checked.broken else None)
     title = title_of(found, lost, worse, rival)
-    if flats and not worse and not found.checked.broken:
+    if halted and not found.checked.broken:
+        title = UNMOVED_TITLE
+    elif flats and not worse and not found.checked.broken:
         title = FLAT_TITLE
     elif unfinished and not worse and not growing:
         title = moving_title(terms.rows)
