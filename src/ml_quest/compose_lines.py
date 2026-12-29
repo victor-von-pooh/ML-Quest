@@ -372,6 +372,19 @@ STARTS_PIECE = re.compile(
     r"(?:\s*を?\s*試す)?"
 )
 
+# 勾配を使わず, 範囲の中の答えを試しながら探す書き方と, 試す回数の書き方
+COUNTED_TRIES = r"(\d+(?:\.\d+)?)\s*(万|千)?\s*回(?:\s*(?:まで|ほど|ずつ))?"
+TRY_PIECE = re.compile(
+    r"(?:勾配(?:を使わず(?:に)?|を使わない(?:で)?|無しで?|なしで?)\s*(?:探す)?|"
+    rf"(?:勾配を使わずに?\s*)?(?:{COUNTED_TRIES}\s*(?:を\s*)?)?"
+    r"(?:試しながら|試して|ためしながら|試す|試行)\s*(?:探す)?)"
+    rf"(?:\s*{COUNTED_TRIES})?"
+)
+
+# 試す回数の下限と上限. 下限より少ないと, 無作為に試すのと変わらない. 「16 回試
+# す」は, 始めの値を何通りも試すつもりのことが多い
+LEAST_TRIES, MOST_TRIES = 1_000, 10_000_000
+
 # 形から探す式の行の書き方と, 四則のほかに使える関数, 式の長さの上限, 書かなか
 # ったときの長さと試す式の数 (どれも ML-Found と同じ)
 LAW_LINE = re.compile(r"求める\s*(?:数?式|関数)(?!\w)\s*[,:]?\s*(.*)$")
@@ -566,6 +579,10 @@ class Reading:
     # 求める値の名前から, 始めの値を何通り試すか (書いた行だけ. どの行に書いて
     # も, 全ての求める値の始めをまとめて変える)
     starts: dict[str, int] = field(default_factory=dict)
+
+    # 「試しながら探す」と書いた求める値の名前から, 試す回数 (書いていなければ
+    # 0). どの行に書いても, 全ての求める値をまとめて探す
+    tries: dict[str, int] = field(default_factory=dict)
 
     @property
     def calculated(self) -> bool:
@@ -1360,6 +1377,9 @@ def read_item(
         count = None if place else starts_of(unknown.group(1))
         reading.starts.update({} if count is None
                               else dict.fromkeys(names, count))
+        tries = None if place else tries_of(unknown.group(1))
+        reading.tries.update({} if tries is None
+                             else dict.fromkeys(names, tries))
         for name in names:
             if place:
                 reading.places[name] = copy.copy(place)
@@ -1853,6 +1873,50 @@ def starts_of(body: str) -> Optional[int]:
     return count
 
 
+def tries_of(body: str) -> Optional[int]:
+    """
+    求める値の行から, 勾配を使わずに試しながら探すかと, 試す回数を読む関数
+
+    Parameters
+    ----------
+    body: str
+        「求める」の後. 例: 10, -5..5, 試しながら探す 100 万回
+
+    Returns
+    ----------
+    count: Optional[int]
+        試す回数 (「試しながら探す」とだけ書いたら 0, 書いていなければ None)
+
+    Raises
+    ----------
+    LineError
+        使えない回数の場合と, 2 つ以上書いた場合
+    """
+    found = [match for piece in split_outside(body, ",")
+             if (match := TRY_PIECE.fullmatch(piece))]
+    if not found:
+        return None
+    written = [
+        (number, unit) for match in found
+        for number, unit in (match.groups()[:2], match.groups()[2:])
+        if number is not None
+    ]
+    if len(found) > 1 or len(written) > 1:
+        raise LineError("「試しながら探す」と試す回数は、「試しながら探す 100 万"
+                        "回」のように、1 つだけ書いてください。")
+    count = 0
+    for number, unit in written:
+        count = round(float(number) * {"万": 10_000, "千": 1_000}.get(unit, 1))
+        if not LEAST_TRIES <= count <= MOST_TRIES:
+            raise LineError(
+                f"試しながら探す回数は、{LEAST_TRIES:,} 回から {MOST_TRIES:,} 回"
+                "までで書いてください。始めの値を変えて何通りも試すなら、「始め "
+                "16 通り」と書きます。"
+            )
+
+    return count
+
+
 def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     """
     求める値の, 形と範囲と種類を読む関数
@@ -1886,7 +1950,7 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     unknown: dict = {"each": True} if any(map(EACH.match, pieces)) else {}
     labels: dict[str, str] = {}
     for piece in pieces:
-        if STARTS_PIECE.fullmatch(piece):
+        if STARTS_PIECE.fullmatch(piece) or TRY_PIECE.fullmatch(piece):
             continue
         first = re.fullmatch(r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*(.+)",
                              piece)
@@ -1948,9 +2012,9 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
             raise LineError(
                 f"「{piece}」を読めません。形 (8 x 2 か、名前を並べた [東, 西]"
                 " x 2)、範囲 (-3..3、0 以上)、始めの値 (始め 0、何通りも試すな"
-                "ら 始め 16 通り)、種類 (整数、0/1、順列 8、3 択、複素数、対数) "
-                "を、「,」で区切って書いてください。範囲の下と上には、数か、数"
-                "だけを書いた行の名前を書けます。",
+                "ら 始め 16 通り)、種類 (整数、0/1、順列 8、3 択、複素数、対数)"
+                "、探し方 (試しながら探す) を、「,」で区切って書いてください。範"
+                "囲の下と上には、数か、数だけを書いた行の名前を書けます。",
                 f"{name}: 求める {body.replace(piece, right)}"
                 + (f"  # {unit}" if unit else "") if right else "",
                 ("行", "列", "inf", *written_words(unit))

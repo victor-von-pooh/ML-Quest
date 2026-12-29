@@ -23,8 +23,9 @@ from ml_quest.compose_samples import (
     NAME_SAMPLES, PATH_MEASURE_SAMPLES, PATH_NAME_SAMPLES, PATH_TERM_SAMPLES,
     PATH_USE_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES,
     SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, SEARCH_USE_SAMPLES,
-    TERM_SAMPLES, USE_SAMPLES, VIEW_MEASURE_SAMPLES, VIEW_NAME_SAMPLES,
-    VIEW_TERM_SAMPLES, VIEW_USE_SAMPLES,
+    TERM_SAMPLES, USE_SAMPLES, VALLEY_NAME_SAMPLES, VALLEY_TERM_SAMPLES,
+    VIEW_MEASURE_SAMPLES, VIEW_NAME_SAMPLES, VIEW_TERM_SAMPLES,
+    VIEW_USE_SAMPLES,
     WAVE_MEASURE_SAMPLES, WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES,
     WAVE_USE_SAMPLES
 )
@@ -66,15 +67,16 @@ def items_of(problem: dict) -> dict[str, dict]:
 def test_samples_can_be_copied() -> None:
     """
     4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
-    格子の値を時刻の順に進める課題, 試しながら探す課題, スキャンした点から表面を学
-    ぶ課題, 潜在表現の中で画像の生成を学ぶ課題, 式を形から探す課題, 格子を育てる
-    課題, 動きのモデルと動かし方を学ぶ課題, 障害物を避ける道を求める課題, 撮ってい
-    ない向きの写真を描く課題, 電波から向きを当てる課題の見本は, それぞれだけで別の
-    1 つの課題として読める
+    格子の値を時刻の順に進める課題, 順番や選択を探す課題, 谷の多い式の一番深い
+    谷を探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生成を
+    学ぶ課題, 式を形から探す課題, 格子を育てる課題, 動きのモデルと動かし方を学
+    ぶ課題, 障害物を避ける道を求める課題, 撮っていない向きの写真を描く課題, 電
+    波から向きを当てる課題の見本は, それぞれだけで別の 1 つの課題として読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
                 SEARCH_USE_SAMPLES)
+    valleys = (VALLEY_NAME_SAMPLES, VALLEY_TERM_SAMPLES, [], [])
     scanned = (SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, [], SCAN_USE_SAMPLES)
     latent = (LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, [],
               LATENT_USE_SAMPLES)
@@ -88,12 +90,12 @@ def test_samples_can_be_copied() -> None:
     heard = (WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_MEASURE_SAMPLES,
              WAVE_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
-    others = (advanced, searched, scanned, latent, sought, grown, moved,
-              avoided, viewed, heard)
+    others = (advanced, searched, valleys, scanned, latent, sought, grown,
+              moved, avoided, viewed, heard)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
-        (first, None), (advanced, None), (searched, None),
+        (first, None), (advanced, None), (searched, None), (valleys, None),
         (scanned, {name: [1] for name in SCANNED}),
         (latent, {"image": [3, 64, 64]}),
         (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None),

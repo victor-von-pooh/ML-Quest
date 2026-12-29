@@ -11,7 +11,7 @@ from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
 from ml_quest.compose_rows import row_faults, row_notes, row_shapes
-from ml_quest.compose_search import is_searched
+from ml_quest.compose_search import is_searched, search_config
 from ml_quest.compose_shapes import Shapes
 from ml_quest.compose_starts import starts_count
 from ml_quest.compose_uses import check_uses
@@ -333,7 +333,7 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
                         if key == "formula" else value
                         for key, value in item.items()}
                  for name, item in reading.uses.items()},
-        "best": reading.best, "search": bool(reading.stepped),
+        "best": reading.best, "search": search_config(reading),
         "starts": count if restart or count > 1 else None,
         "unknown_lr": FOUND_RATE if has_own_rate(reading) else None
     }

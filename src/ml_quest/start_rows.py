@@ -39,8 +39,9 @@ def start_rows(
     rows: list[dict[str, Any]]
         1 つの行. name (始めの値を決めていない, 初めの求める値), count (試し
         た数), lost (式の値を計算できず, 選ばなかった数), same (残した答えと同
-        じ良さの数. 残した答えも数える). 始めの値を何通りも試せない課題と, 読め
-        ない形の設定では空
+        じ良さの数. 残した答えも数える), triable (代わりに, 勾配を使わずに試し
+        ながら探せるか). 始めの値を何通りも試せない課題と, 読めない形の設定では
+        空
     """
     compose = config.get("compose") if isinstance(config, dict) else None
     parts = compose if isinstance(compose, dict) else {}
@@ -56,8 +57,14 @@ def start_rows(
     groups = tried.rows if tried is not None and is_starts(tried) else []
     same = same_count(groups, parts.get("best"), terms, evaluations)
     lost = sum(finite_of(row, "total") is None for row in groups)
+    triable = parts.get("best") is None and not any(
+        "moves" in item for item in terms.values()
+    ) and all(
+        {"low", "high"} <= set(item) and not {"start", "each"} & set(item)
+        for item in unknowns.values()
+    )
     rows = [{"name": name, "count": max(len(groups), 1), "lost": lost,
-             "same": same}]
+             "same": same, "triable": triable}]
 
     return rows
 

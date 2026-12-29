@@ -207,7 +207,11 @@ def starts_faults(reading: Reading) -> list[tuple[str, str, str]]:
     first = next(iter(reading.starts))
     different = next((name for name, other in reading.starts.items()
                       if other != reading.starts[first]), "")
-    message = starts_fault(
+    message = (
+        "「試しながら探す」と書いた課題では、範囲の中の多くの答えを試して一番良"
+        "いものを残すので、始めの値の数は使いません。消してください。始めの値を"
+        "変えて試す方を使うなら、「試しながら探す」を消します。"
+    ) if reading.tries else starts_fault(
         reading.unknowns, reading.models, reading.terms, reading.best,
         bool(reading.stepped)
     )
