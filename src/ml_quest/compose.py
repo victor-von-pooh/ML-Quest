@@ -6,6 +6,7 @@ from typing import Any, Mapping, Optional
 from ml_quest.compose_check import (
     add_fault, check_reading, config_formula, used_names
 )
+from ml_quest.compose_crossed import note_crossed
 from ml_quest.compose_draws import check_draws
 from ml_quest.compose_kinds import kind_faults, kind_notes, settle_kinds
 from ml_quest.compose_lines import (
@@ -79,6 +80,7 @@ def read_compose(
     check_reading(reading, data, traits)
     check_uses(reading, data, traits)
     check_draws(reading, data)
+    note_crossed(reading, data)
     if not reading.faults:
         reading.faults += kind_faults(reading)
         reading.notes = [] if reading.faults else [
