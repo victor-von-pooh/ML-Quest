@@ -1909,8 +1909,7 @@ def read_data(reading: Reading, data: Iterable[str]) -> list[str]:
              for part in ("inputs", "outputs")
              for port in network.get(part, {}).values()
              for key in ("source", "like")}
-    found |= {column for item in reading.sequences.values()
-              for column in item.values()}
+    found |= set(reading.text_columns)
     starts = [item["start"] for item in reading.unknowns.values()
               if isinstance(item.get("start"), str)]
     for text in [*formula_texts(reading), *use_texts(reading), *starts]:

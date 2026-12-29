@@ -17,7 +17,8 @@ from ml_quest import (
     inspect_data, questions, reread_data, stale_reading
 )
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.questions import FRAMES, GOAL, GOAL_TITLE
+from ml_quest.questions import AHEAD, FRAMES, GOAL, GOAL_TITLE, STACKED
+from test_array_times import flow_problem
 from test_compose_camera import pictured
 from test_compose_frames import told_of
 from test_compose_motion import FORMS, finished, shaped, written_of
@@ -139,6 +140,32 @@ def test_goal_of_other_records(tmp_path: Path) -> None:
     other = attached(problem, tmp_path / "other", ("wrist",))
     assert "camera_goal" not in written_of(other)["names"]
     assert [item["message"] for item in check(other) if item["id"] == GOAL]
+
+
+def test_goal_and_other_reading_answers(tmp_path: Path) -> None:
+    """
+    歩数と目標の写真のカメラに続けて答えると, 読み直す答えに両方が並び, 1 回の読み直
+    しで両方が入る. 時刻を並べた配列に入れ替えると, 目標の答えは読み直しに混ざらず,
+    時刻の答えだけで読み直せる
+    """
+    problem = answer(answer(pictured(tmp_path), AHEAD, 3), GOAL, "camera_top")
+    assert stale_reading(problem) == [AHEAD, GOAL]
+    problem = reread_data(problem)
+    assert stale_reading(problem) == compose_faults(problem) == []
+    names = written_of(problem)["names"]
+    assert "P: モデル image, camera_goal, 今 -> 3 x 4" in names
+
+    (tmp_path / "flow").mkdir()
+    flow = flow_problem(tmp_path / "flow", [(12, 2, 16, 16)] * 3,
+                        before=problem)
+    assert get_value(flow, GOAL) == "camera_top"
+    assert stale_reading(flow) == []
+    flow = answer(flow, STACKED, "times")
+    assert stale_reading(flow) == [STACKED]
+    flow = reread_data(flow)
+    assert stale_reading(flow) == []
+    assert get_value(flow, "data.reading.stacked.split") is True
+    assert not [item for item in check(flow) if item["id"] == GOAL]
 
 
 @pytest.mark.parametrize("goal", [None, "camera_top"])

@@ -11,6 +11,7 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
+from ml_quest.array_times import TIMES_OPTION, times_changed, times_record
 from ml_quest.data import (
     CAPTURE_LOADER, GOAL_OPTION, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS,
     STEPS_OPTION, answered_loader, classes_unread, import_eda, kinds_changed,
@@ -136,6 +137,11 @@ def stale_reading(problem: dict) -> list[str]:
     if pairs and pairs not in keys:
         keys.append(pairs)
 
+    # 1 つのファイルに並んだ時刻を, 件に分けるか
+    times = times_changed(problem)
+    if times and times not in keys:
+        keys.append(times)
+
     return keys
 
 
@@ -240,9 +246,9 @@ def usable_options(problem: dict, location: Path) -> dict:
     Returns
     ----------
     options: dict
-        今の設定 (まとめる歩数と, 答えで決めたフォルダの分け方を除く. 答えか
-        ら足す. 目標の写真にするカメラは, 今の答え). 読み込みの種類が替わるな
-        ら, 新しい種類にもある設定だけ
+        今の設定 (まとめる歩数と, 答えで決めたフォルダや時刻の分け方を除く. 答
+        えから足す. 目標の写真にするカメラは, 今の答え). 読み込みの種類が替わ
+        るなら, 新しい種類にもある設定だけ
     """
     # 種類が替わるのは numpy のファイルと撮影のフォルダだけなので, ほかは候補を
     # 調べない
@@ -256,6 +262,8 @@ def usable_options(problem: dict, location: Path) -> dict:
         options |= {} if camera is None else {GOAL_OPTION: camera}
     if pairs_record(problem) is not None:
         options.pop(FOLDERS_OPTION, None)
+    if times_record(problem) is not None:
+        options.pop(TIMES_OPTION, None)
     current = get_value(problem, "data.loader")
     if not options or CONTENT_LOADERS.get(current) != "array" and (
         current not in (*NUMPY_LOADERS, *CAPTURE_LOADERS)
@@ -295,11 +303,15 @@ def kept_columns(
     Returns
     ----------
     names: list[str]
-        使えるデータの列 (答えていないか, 読み込みの種類が替わったら, 読んだ
-        列の全て)
+        使えるデータの列 (答えていないか, 読み込みの種類か時刻の分け方が替わっ
+        たら, 読んだ列の全て)
     """
     current = get_value(problem, "information.columns")
-    if not isinstance(current, list) or not current or get_value(
+    record = times_record(problem)
+    divided = record is not None and bool(record.get("split")) != bool(
+        (values.get("options") or {}).get(TIMES_OPTION)
+    )
+    if not isinstance(current, list) or not current or divided or get_value(
         problem, "data.loader"
     ) not in (None, values.get("loader")):
         return list(columns)

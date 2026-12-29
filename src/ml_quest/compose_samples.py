@@ -8,7 +8,8 @@
 # ものが無い, 計算だけの課題),
 # SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本,
 # LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本, LAW_ は, 測った値
-# の表 (x, z, y の列) に合う式を形から探す見本,
+# の表 (x, z, y の列) に合う式を形から探す見本, ASK_ は, 資料と質問が別の列に分
+# かれた表で, 資料を読んで答えるように言語モデルを調整する見本,
 # FACTOR_ は, 測った値の表 (材質, 押し付ける力, 摩擦力 の列) から, 物理の式の材
 # 質ごとの係数を求める見本,
 # GROW_ は, 近くのマスだけを見る規
@@ -162,6 +163,29 @@ TEXT_USE_SAMPLES = [
     {"write": "文の特徴: H(文)",
      "means": "文ごとの 64 個の数。新しい文だけを渡して計算できます。この数の並"
               "びと向きの近い画像が、文に合う画像です。"}
+]
+ASK_NAME_SAMPLES = [
+    {"write": "qa: 文 資料, 質問 に続けて 答え",
+     "means": "資料を読んで質問に答える形で、言語モデルに学ばせる文。資料、質問"
+              "、答え は、入れた表の列の名前です。「, 」で並べた列は、書いた順"
+              "に、空の行を挟んで 1 つの問いにつなぎます。長すぎる件は、途中で"
+              "切らず、学習に使いません。"},
+    {"write": "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8",
+     "means": "調整する公開の言語モデル。LoRA 8 は、元の重みは変えずに、足した"
+              "小さい重みだけを学習する書き方です。"}
+]
+ASK_TERM_SAMPLES = [
+    {"write": "正解の答え: ce(policy(qa, qa_mask), qa_labels)",
+     "means": "答えの文を書けるようにする式。qa の行を書くと、qa_mask (読むトー"
+              "クンの印) と qa_labels (答えのトークン) も使えます。問いの部分"
+              "は、この式に入りません。"}
+]
+ASK_MEASURE_SAMPLES = [
+    {"write": "正解のトークンを選んだ割合 (大きいほど良い、最良 1): count(argma"
+              "x(policy(qa, qa_mask), dim=-1) == qa_labels) / count(qa_labels "
+              ">= 0)",
+     "means": "答えのトークンを、1 つずつ当てた割合。学習に使っていない問いで計"
+              "算します。"}
 ]
 LAW_NAME_SAMPLES = [
     {"write": "f: 求める式 x, z",
@@ -687,6 +711,7 @@ NAME_SAMPLES = [
     *SCAN_NAME_SAMPLES,
     *LATENT_NAME_SAMPLES,
     *TEXT_NAME_SAMPLES,
+    *ASK_NAME_SAMPLES,
     *LAW_NAME_SAMPLES,
     *FACTOR_NAME_SAMPLES,
     *GROW_NAME_SAMPLES,
@@ -727,6 +752,7 @@ TERM_SAMPLES = [
     *SCAN_TERM_SAMPLES,
     *LATENT_TERM_SAMPLES,
     *TEXT_TERM_SAMPLES,
+    *ASK_TERM_SAMPLES,
     *LAW_TERM_SAMPLES,
     *FACTOR_TERM_SAMPLES,
     *GROW_TERM_SAMPLES,
@@ -749,6 +775,7 @@ MEASURE_SAMPLES = [
     {"write": "着いた位置: v[-1]",
      "means": "値だけを見るもの。どちらが良いかを書かなければ、良し悪しは比べ"
               "ません。"},
+    *ASK_MEASURE_SAMPLES,
     *PATH_MEASURE_SAMPLES,
     *VIEW_MEASURE_SAMPLES,
     *WAVE_MEASURE_SAMPLES,

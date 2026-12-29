@@ -162,6 +162,11 @@ FRAMES_TITLE = "続けて撮った写真を何枚渡しますか"
 GOAL = f"{PART}.goal"
 GOAL_TITLE = "目標の写真にするカメラはどれですか"
 
+# 1 つの .npy の先頭の軸が時刻かの問いの識別子と題 (形だけでは決まらない配列を入れ
+# て, 式で組み立てる課題だけの問い. 画面では, 題と選択肢にデータの形を入れる)
+STACKED = f"{PART}.stacked"
+STACKED_TITLE = "1 つのファイルに、1 回の計算の全ての時刻が並んでいますか"
+
 # 出す数 (歩数と 1 歩の行動の数の積) の上限. ML-EDA の読み込みと同じ
 MAX_ACTIONS = 2000
 
@@ -1635,6 +1640,17 @@ QUESTIONS: list[dict[str, Any]] = [
              "められます。画面では、データを問題の設定の保存場所にコピーします。元のファイルは"
              "変えません。ここまでの問いは、データを見ずに答えます。データから"
              "考え始めると、何が予測できるかが先に立つためです。"},
+    {"id": STACKED, "section": 5, "kind": "choice", "required": False,
+     "when": [*COMPOSED, {"id": "data.reading.stacked.even", "equals": True}],
+     "choices": [{"value": "times", "label": "はい、時刻の数です"},
+                 {"value": "single", "label": "いいえ、違います"}],
+     "title": STACKED_TITLE,
+     "help": "流れや温度の計算を、時刻の順に 1 つの配列に並べて保存したファイル"
+             "なら「はい」です。1 つの時刻の場が 1 件になり、次の時刻を予測する"
+             "式を書けます。奥行のある立体や、チャンネルの多い画像を 1 つずつ保"
+             "存したファイルなら「いいえ」です。どちらも同じ形になるので、形だけ"
+             "では決められません。答えなければ「いいえ」として読みます。画面で"
+             "は、「はい」と答えるとデータを読み直します。"},
     {"id": "information.columns", "section": 5, "kind": "list",
      "required": True, "when": COLUMNS_ASKED, "title": "使えるデータの列はどれですか",
      "help": "データのファイルから読める (画面では「ファイルから読む」)。後の問いで、この中から目的変数と使ってよい列 (並べるなら、"
@@ -2054,8 +2070,9 @@ QUESTIONS: list[dict[str, Any]] = [
              "なくても式で使えます。画像や音のファイルごとの数 (撮った角度など) は"
              "、フォルダの直下に表 metadata.csv を置き、列 file_name にファイル"
              "の場所、ほかの列に数を書くと、列の名前で使えます。言語モデルの調整"
-             "なら、「qa: 文 question に続けて answer」 (問いの列と答えの列) "
-             "か「qa: 会話 messages」 (何往復も"
+             "なら、「qa: 文 question に続けて answer」 (問いの列と答えの列。資"
+             "料と質問のように問いが 2 つ以上の列に分かれていれば「文 資料, 質"
+             "問 に続けて 答え」) か「qa: 会話 messages」 (何往復も"
              "ある会話の列。途中までの発言が別の列なら「会話 prompt に続けて ch"
              "osen」)、「policy: 既製のモデル "
              "Qwen/Qwen2.5-0.5B-Instruct, LoRA 8」、「base: policy の調整の前」、"
@@ -2547,9 +2564,10 @@ ONE_LINE = {
 # 印をそのまま使う (識別子は action.current のまま書けばよい). 1 度に出す行動の
 # 歩数と, 続けて撮った写真の枚数と, 目標の写真は, 飛ばすと, まとめて出せることや前の
 # 写真と目標の写真も渡せることを知らないまま, 1 歩ずつの方策や, 動きの速さや目標の分
-# からない方策になるため
+# からない方策になるため. 1 つのファイルに時刻が並ぶかは, 飛ばすと, 時刻の軸をチャン
+# ネルか奥行として読むため
 ASKED = {
-    "issue.kind", AHEAD, FRAMES, GOAL, f"{PART}.target.extra",
+    "issue.kind", STACKED, AHEAD, FRAMES, GOAL, f"{PART}.target.extra",
     f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
     "information.unknown", "action.current", f"{PART}.receives",

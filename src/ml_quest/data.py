@@ -18,6 +18,7 @@ import pandas as pd
 import yaml
 
 from ml_quest.alike_rows import rows_alike
+from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
@@ -30,9 +31,10 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, FRAME_WORDS, KIND_WORDS, MAX_NAMES
 )
 from ml_quest.compose_role import (
-    data_columns, data_traits, file_columns, is_composed, loading_options,
-    read_composed, row_count_message, takes_all_rows, talking_columns,
-    talking_fronts, used_data, used_rows, written_columns, written_split
+    data_columns, data_traits, file_columns, is_composed, joined_columns,
+    loading_options, read_composed, row_count_message, takes_all_rows,
+    talking_columns, talking_fronts, used_data, used_rows, written_columns,
+    written_split
 )
 from ml_quest.compose_rows import run_column, source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
@@ -1587,6 +1589,7 @@ def read_values(
     options = with_steps(problem, location, options)
     loader = answered_loader(problem, location, options)
     options, folders = with_pairs(problem, location, options, loader, eda)
+    options, stacked = with_times(problem, location, options, loader, eda)
     try:
         data, _ = read_data(location, loader, options, None)
     except ValueError as error:
@@ -1602,6 +1605,8 @@ def read_values(
         reading["photos"] = is_composed(problem)
     if folders is not None:
         reading["folders"] = folders
+    if stacked is not None:
+        reading["stacked"] = stacked
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
@@ -1863,6 +1868,9 @@ def put_reading(
         set_value(updated, f"data.{key}", copy.deepcopy(values.get(key)))
     if columns is not None:
         updated = answer(updated, "information.columns", columns)
+
+    # 前のデータの形への答えは, 別の形のデータに使わない
+    forget_times(updated, problem)
 
     # 実演の記録から決まる答え
     if values.get("demonstrations"):
@@ -3237,6 +3245,14 @@ def data_findings(
     if separate:
         found.append(finding("info", "data.source", separate))
 
+    # 1 つのファイルに並んだ時刻を件に分けたかと, 分けていないかもしれないとき
+    timed = times_note(
+        problem, raw, len(data.frame),
+        import_eda().arrays.guess_channel_axis
+    ) if array else None
+    if timed:
+        found.append(finding(*timed))
+
     # 音の波形かもしれない配列を, 音声と組にして入れたとき
     waves = wave_text(problem)
     if waves:
@@ -3294,8 +3310,12 @@ def data_findings(
     paneled = bool(active_value(problem, f"{PART}.series_by")) or any(
         item["id"] == f"{PART}.series_by" for item in suggestions
     )
+    joined = joined_columns(problem)
     for item in profiled["findings"]:
         if item["code"] == "irregular_interval" and paneled:
+            continue
+        # つないで問いにする列は, 空の件があってもよい
+        if item["code"] == "high_missing" and item["columns"][0] in joined:
             continue
         # 値やクラスを当てる課題では, 正解の配列の代わりに
         # value_array_findings が伝える. 式で組み立てる課題では, 式が正解を使う

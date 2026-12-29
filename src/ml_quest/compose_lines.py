@@ -124,11 +124,15 @@ SCORED = "_scored"
 # LoRA の rank を書かないときの値
 LORA_RANK = 8
 
+# 2 つ以上の列をつないで問いにするときに, 列の名前をつないだ後に付ける, つないだ
+# 文の列の名前の終わり (列そのものは学習のコードが作る)
+JOINED = "_joined"
+
 # 文, 会話, 既製のモデル, 調整の前のモデルの行の書き方と, そのどれかを書こうと
-# している行
-TEXT_LINE = re.compile(
-    rf"文\s+(?:({NAME}?)\s*に続けて\s*({NAME})|({NAME}))$"
-)
+# している行. 文の行は, 問いの列をいくつでも並べられるので, 「文」の後を分けて読
+# む
+TEXT_LINE = re.compile(r"文\s+(\S.*)$")
+TEXT_BREAK, TEXT_FOLLOWED = re.compile(r"\s*[,、，]\s*"), "に続けて"
 TALK_LINE = re.compile(
     rf"会話\s+(?:({NAME}?)\s*に続けて\s*({NAME})|({NAME}))$"
 )
@@ -555,6 +559,10 @@ class Reading:
         default_factory=dict
     )
 
+    # つないで 1 つの問いにする列. つないだ文の列の名前 (sequences の prompt に
+    # 書く) から, つなぐ順に並べた列の名前
+    joints: dict[str, list[str]] = field(default_factory=dict)
+
     # 後の行も含めて, 使える名前 (「2 m」の m が単位か名前かを見分ける) と, 数
     # だけを書いた行の名前からその数 (範囲の端に書いた名前を数に替える)
     heads: set[str] = field(default_factory=set)
@@ -700,6 +708,30 @@ class Reading:
                  for ending in ("", *TEXT_ENDINGS)]
 
         return texts
+
+    @property
+    def text_columns(self) -> list[str]:
+        """
+        文と会話の行で使う, 表の列の名前を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        columns: list[str]
+            問いと答えと会話の列の, 式で使う名前 (書いた順. つないだ問いは, つな
+            ぐ前の列)
+        """
+        written = [item[part] for item in self.sequences.values()
+                   for part in ("prompt", "answer") if part in item]
+        columns = list(dict.fromkeys(
+            column for name in written
+            for column in self.joints.get(name, [name])
+        ))
+
+        return columns
 
     @property
     def defined(self) -> list[str]:
@@ -2791,8 +2823,9 @@ def read_language(name: str, body: str, reading: Reading) -> None:
     name: str
         名前
     body: str
-        例: 文 question に続けて answer, 会話 messages, 会話 prompt に続けて
-        chosen, 既製のモデル Qwen/Qwen3-0.6B, LoRA 8, policy の調整の前
+        例: 文 question に続けて answer, 文 資料, 質問 に続けて 答え, 会話
+        messages, 会話 prompt に続けて chosen, 既製のモデル Qwen/Qwen3-0.6B,
+        LoRA 8, policy の調整の前
     reading: Reading
         読んだものを足す先
 
@@ -2805,13 +2838,17 @@ def read_language(name: str, body: str, reading: Reading) -> None:
     LineError
         書き方が合わない場合
     """
-    text, ready = TEXT_LINE.match(body), READY_LINE.match(body)
+    text, ready = asked_columns(body), READY_LINE.match(body)
     talk, untuned = TALK_LINE.match(body), UNTUNED_LINE.match(body)
     if text:
-        prompt, answer, whole = text.groups()
-        reading.sequences[name] = {"answer": whole} if whole else {
-            "prompt": prompt, "answer": answer
-        }
+        *asked, answer = text
+        reading.sequences[name] = {"answer": answer}
+        if len(asked) > 1:
+            joined = "_".join(asked) + JOINED
+            reading.joints[joined] = asked
+            asked = [joined]
+        if asked:
+            reading.sequences[name] = {"prompt": asked[0], "answer": answer}
     elif talk:
         # 前の発言が別の列にある会話は, その列を正解の無い部分として渡す
         front, rest, whole = talk.groups()
@@ -2831,8 +2868,10 @@ def read_language(name: str, body: str, reading: Reading) -> None:
     elif body.startswith("文"):
         raise LineError(
             "「文」の後には、問いの列と答えの列を「に続けて」でつないで書きま"
-            "す。答えを書かせず、文の続きだけを学ぶなら、列を 1 つだけ書きま"
-            "す (例: 文 text)。", f"{name}: 文 question に続けて answer"
+            "す。問いに 2 つ以上の列を使うなら、「文 資料, 質問 に続けて 答え」"
+            "のように、違う列を「, 」で並べます。答えを書かせず、文の続きだけを"
+            "学ぶなら、列を 1 つだけ書きます (例: 文 text)。",
+            f"{name}: 文 question に続けて answer"
         )
     elif body.startswith("会話"):
         raise LineError(
@@ -2845,6 +2884,37 @@ def read_language(name: str, body: str, reading: Reading) -> None:
         raise LineError(
             "どのモデルの調整の前かがありません。", f"{name}: policy の調整の前"
         )
+
+
+def asked_columns(body: str) -> list[str]:
+    """
+    「文」の行から, 問いの列と答えの列の名前を取り出す関数
+
+    Parameters
+    ----------
+    body: str
+        例: 文 question に続けて answer, 文 資料, 質問 に続けて 答え, 文 text
+
+    Returns
+    ----------
+    columns: list[str]
+        問いの列の名前 (つなぐ順) と, 最後に答えの列の名前. 列を 1 つだけ書いて
+        あれば, その列だけ (「文」の行でないか, 書き方が合わなければ空)
+    """
+    found = TEXT_LINE.match(body)
+    if not found:
+        return []
+
+    # 「資料 に続けて 質問 に続けて 答え」と書いても, 同じ意味に読む
+    *asked, answer = found[1].split(TEXT_FOLLOWED)
+    columns = [name.strip() for part in asked
+               for name in TEXT_BREAK.split(part)]
+    if len(set(columns)) < len(columns) or not all(
+        re.fullmatch(NAME, name) for name in (*columns, answer.strip())
+    ):
+        return []
+
+    return [*columns, answer.strip()]
 
 
 def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
