@@ -143,7 +143,7 @@ def own_samples(problem: dict) -> list[dict]:
     reading = read_composed(problem)
     broken = any(fault.field != "uses" for fault in reading.faults)
     samples = [] if broken else use_samples(
-        reading, read_shapes(problem, reading)
+        reading, read_shapes(problem, reading), data_traits(problem)
     )
 
     return samples

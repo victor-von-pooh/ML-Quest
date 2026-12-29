@@ -28,8 +28,8 @@ from ml_quest.compose_solids import (
 )
 from ml_quest.compose_sounds import add_beside, sound_message
 from ml_quest.compose_takes import (
-    NEARED, check_takes, cut_book, taken_for, taken_message, taken_title,
-    use_line
+    NEARED, check_takes, cut_book, handed_file, taken_for, taken_message,
+    taken_title, use_line
 )
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
@@ -89,7 +89,9 @@ def check_uses(
         return
 
     # 直した行の例が書いた行と同じ形になるように, 横に並べる音を足す前に確かめる
-    check_takes(reading, data)
+    check_takes(reading, data, traits)
+    if reading.faults:
+        return
     for item in reading.uses.values():
         if use_kind(checker, item["formula"])[0] == DATA:
             add_beside(reading, data, traits, item)
@@ -688,7 +690,8 @@ def unpaired_message(checker: Checker, text: str, other: str) -> str:
 
 
 def use_samples(
-    reading: Reading, data: Optional[Mapping[str, Optional[list]]] = None
+    reading: Reading, data: Optional[Mapping[str, Optional[list]]] = None,
+    traits: Optional[Mapping[str, Mapping]] = None
 ) -> list[dict]:
     """
     書いた式で使っているモデルと求める値から, 使う値の書き方の候補を作る関数
@@ -700,6 +703,9 @@ def use_samples(
     data: Optional[Mapping[str, Optional[list]]] = None
         データの名前から, 1 件の形 (決まっていなければ None). 1 件ごとに求める値
         から作った値の横に並べるデータを探すときに使う
+    traits: Optional[Mapping[str, Mapping]] = None
+        データの名前から, データを入れたときの形の記録. 写真か音のファイルで渡せる
+        値を探すときに使う
 
     Returns
     ----------
@@ -725,7 +731,7 @@ def use_samples(
         isinstance(node, ast.Name) and node.id == COUNT
         for node in ast.walk(call)
     ))
-    data = data or {}
+    data, traits = data or {}, traits or {}
 
     # 式で作った値から元の量を当てるモデルには, 測った値を渡す
     given = {call.func.id: taken for call in calls
@@ -734,13 +740,14 @@ def use_samples(
              )) is not None}
     calls = [written_call(reading, call.func.id)
              if call.func.id in given else call for call in calls]
-    samples = aimed_samples(reading, data, calls)
+    samples = aimed_samples(reading, data, traits, calls)
     for call in calls[:MOST_SAMPLES - len(samples)]:
         name, beside = call.func.id, beside_names(reading, data, call)
         names = given[name].names if name in given else []
         seen = SEEN if uses_each(reading, call) else handed_text(names)
         samples.append({
-            "write": use_line(f"{name} の値", ast.unparse(call), names, beside),
+            "write": use_line(f"{name} の値", ast.unparse(call), names, beside,
+                              lent=handed_file(reading, data, traits, names)),
             "means": f"学習したモデル {name} の計算です。{seen}名前は、中身の分か"
                      "るものに替えられます。"
         })
@@ -772,7 +779,7 @@ def handed_text(names: list[str]) -> str:
 
 def aimed_samples(
     reading: Reading, data: Mapping[str, Optional[list]],
-    calls: list[ast.Call]
+    traits: Mapping[str, Mapping], calls: list[ast.Call]
 ) -> list[dict]:
     """
     データに近づける式から, 学習の後に使う値の書き方の候補を作る関数
@@ -786,6 +793,8 @@ def aimed_samples(
         読んだ行
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形 (決まっていなければ None)
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
     calls: list[ast.Call]
         学習の後にモデルを使う呼び出し (同じ式は候補にしない)
 
@@ -831,7 +840,8 @@ def aimed_samples(
         names = taken.names if taken else []
         samples.append({
             "write": use_line(title, ast.unparse(written), names,
-                              [aim, known] if known else [aim]),
+                              [aim, known] if known else [aim],
+                              lent=handed_file(reading, data, traits, names)),
             "means": f"{aim} に近づけた値です。{rows}で計算し、{aim} と並べ"
                      "ます。" + (
                          f"{aim} の値の無い所は 0、{known} も 0 と出ます。"
