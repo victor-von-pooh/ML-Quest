@@ -294,6 +294,33 @@ def test_recipe_keeps_runs_together(
     assert any("次の位置、次の速さ を作る手順" in text for text in texts)
 
 
+@pytest.mark.parametrize("count", [1, 2, 5])
+def test_few_runs_leave_one_to_check(
+    count: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    案内の文のとおり, 検証用に回が入らないのは, 回が 1 つだけのとき. 同じ回の行
+    が学習用と検証用に分かれることも無い
+    """
+    eda = pytest.importorskip("ml_eda")
+    monkeypatch.setitem(FORMULAS, "chunk", CHUNK)
+    start = recipe_from(composed("chunk", write_drives(tmp_path, count),
+                                 tmp_path / "copies"))
+    assert any("回が 1 つだけだと、検証用に回せる回が無い" in note
+               for note in start["notes"])
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+
+    # 回の列は書き出さないので, 残しておいて見る
+    steps = [step for step in start["recipe"]["steps"]
+             if step["op"] != "drop_columns"]
+    frames = eda.prepare(data, {**start["recipe"], "steps": steps}).frames
+    seen = {name: set(rows["回"]) for name, rows in frames.items()}
+    assert sum(map(len, seen.values())) == count
+    assert bool(seen.get("valid")) == (count > 1)
+
+
 def test_unknown_next_name_tells_the_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
