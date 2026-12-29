@@ -25,7 +25,7 @@ from ml_quest.column_kinds import (
 )
 from ml_quest.compose_hints import TEXT_EXAMPLE
 from ml_quest.compose_language import is_nested
-from ml_quest.compose_names import MAX_NAMES
+from ml_quest.compose_names import CONTENT_NAMES, KIND_WORDS, MAX_NAMES
 from ml_quest.compose_role import (
     data_columns, is_composed, loading_options, read_composed,
     row_count_message, takes_all_rows, talking_columns, talking_fronts,
@@ -2893,6 +2893,98 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     return names
 
 
+def listed_files(
+    problem: dict, data: Any, unread: Sequence[str]
+) -> dict[str, list[str]]:
+    """
+    式で使うつもりの列のうち, 画像か音声のファイルの名前が並ぶ列を返す関数
+
+    書いた式に直す所が残るときは, 列の名前か, 画像と音声の名前 (image, audio) を
+    書いてあれば, 使うつもりとみなす. 式をまだ書いていないときは, 全ての列を見る
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    data: Any
+        ML-EDA の Data
+    unread: Sequence[str]
+        式で使っていて, 数でない列の名前 (lettered_columns)
+
+    Returns
+    ----------
+    listed: dict[str, list[str]]
+        種類 (image か audio) から, 列の名前 (式で組み立てる問題か, 表のデータで
+        なければ空)
+    """
+    if not is_composed(problem) or data.kind not in ROW_KINDS:
+        return {}
+    media = importlib.import_module("ml_eda.media")
+    audio = importlib.import_module("ml_eda.audio")
+    endings = {"image": media.IMAGE_EXTENSIONS,
+               "audio": audio.AUDIO_EXTENSIONS}
+    part = get_value(problem, f"{PART}.compose") or {}
+    written = "\n".join(str(text) for text in part.values() if text)
+    faults = bool(read_composed(problem).faults) or not written
+    listed: dict[str, list[str]] = {}
+    for name in data.frame.columns:
+        values = data.frame[name].dropna()
+        kind = next((
+            kind for kind, ending in endings.items() if len(values) and all(
+                isinstance(value, str) and value.lower().endswith(ending)
+                for value in values
+            )
+        ), None)
+        meant = name in unread or faults and (
+            not written or str(name) in written or kind is not None
+            and re.search(rf"(?<!\w){CONTENT_NAMES[kind]}(?!\w)", written)
+        )
+        if kind is not None and meant:
+            listed.setdefault(kind, []).append(str(name))
+
+    return listed
+
+
+def listed_message(kind: str, names: list[str], example: str) -> str:
+    """
+    ファイルの名前が並ぶ列の画像や音声を, 式で使うやり方の文を作る関数
+
+    名前に見えても, ファイルが手元に無いことがあるので, ある場合のやり方として書
+    く
+
+    Parameters
+    ----------
+    kind: str
+        種類 (image か audio)
+    names: list[str]
+        列の名前
+    example: str
+        列の値の例
+
+    Returns
+    ----------
+    message: str
+        文
+    """
+    what = KIND_WORDS[kind]
+    first, *others = names
+    ending = Path(example).suffix
+    message = (
+        f"列 {first} の値 (例: {example}) は、{what}のファイルの名前のようです"
+        f"。表だけを入れたときは、{what}は読み込みません。ファイルが手元にあり"
+        f"、{what}を式で使うなら、表の名前を metadata.csv に、列 {first} の名"
+        f"前を file_name に変えて、{what}と一緒に 1 つのフォルダに置き、フォル"
+        "ダごと入れ直してください。列には、そのフォルダから見た場所 (0001"
+        f"{ending} や files/0001{ending} など) を書きます。式では、{what}は "
+        f"{CONTENT_NAMES[kind]}、ほかの列は列の名前で使えます。"
+    ) + (
+        f"列 {'、'.join(others)} は、そのままの名前で置くと、組の{what}として読"
+        "み込みます。" if others else ""
+    )
+
+    return message
+
+
 def data_findings(
     problem: dict, profiled: dict, data: Any, note: Optional[str],
     suggestions: list[dict]
@@ -2967,7 +3059,16 @@ def data_findings(
         ))
 
     # 書いた式で使う列 (数に直す手順はデータの分析で足すので, 警告だけ)
-    unread = lettered_columns(problem, data)
+    lettered = lettered_columns(problem, data)
+    listed = listed_files(problem, data, lettered)
+    for kind, names in listed.items():
+        example = str(data.frame[names[0]].dropna().iloc[0])
+        found.append(finding(
+            "warning", f"{PART}.compose.names",
+            listed_message(kind, names, example)
+        ))
+    told = [name for names in listed.values() for name in names]
+    unread = [name for name in lettered if name not in told]
     if unread:
         again = all(listed_kinds(data.frame[name]) for name in unread)
         found.append(finding(

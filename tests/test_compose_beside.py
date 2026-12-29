@@ -3,6 +3,7 @@
 式に列の名前で書いて, 学習の終わりまで使えることを確認するテスト
 """
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -11,11 +12,12 @@ import pandas as pd
 import pytest
 
 from ml_quest import (
-    attach_data, check, make_project, next_steps, recipe_from
+    attach_data, check, inspect_data, make_project, next_steps, recipe_from
 )
 from ml_quest.bridge import apply_recipe
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_names import BESIDE_NAME, names_text
+from ml_quest.compose_role import PART
 from test_compose_training import TRAINING, export_dataset
 from test_folder_pairs import (
     ITEMS, exported, started, write_arrays, write_pictures, write_sounds,
@@ -28,6 +30,66 @@ DRAWN = ("G: モデル 角度, 明るさ -> 3 x 12 x 16",
 
 # 値を書いていない件の数
 BLANKS = 2
+
+# 角度を渡して, 表の列に名前がある画像か音声を作る式
+LISTED = {
+    "image": ("G: モデル 角度 -> 3 x 12 x 16", "差: mse(G(角度 / 100), {})"),
+    "audio": ("G: モデル 角度 -> 64", "差: mse(G(角度 / 100), {})")
+}
+
+
+def write_list(root: Path, kind: str) -> Path:
+    """
+    画像か音声のファイルの名前を列に書いた表だけを, ファイルの隣に置く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+    kind: str
+        種類 (image か audio)
+
+    Returns
+    ----------
+    table: Path
+        書いた表
+    """
+    if kind == "image":
+        write_pictures(root, ("shots", "other"))
+        folder = root / "shots"
+    else:
+        folder = write_sounds(root) / "mix"
+    for other in root.iterdir():
+        if other != folder:
+            shutil.rmtree(other)
+    files = sorted(folder.iterdir())
+    table = root / "list.csv"
+    pd.DataFrame({
+        "ファイル": [file.relative_to(root).as_posix() for file in files],
+        "角度": [index * 10 for index in range(len(files))]
+    }).to_csv(table, index=False)
+
+    return table
+
+
+def told(problem: dict) -> list[str]:
+    """
+    式で使うものの欄に出る, データの気付きの文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    texts: list[str]
+        文
+    """
+    texts = [item["message"] for item in inspect_data(problem)["findings"]
+             if item["id"] == f"{PART}.compose.names"]
+
+    return texts
 
 
 def write_table(root: Path, files: list[Path]) -> Path:
@@ -337,3 +399,48 @@ def test_train_with_columns(tmp_path: Path, kind: str) -> None:
     rows = history.read_text("utf-8").splitlines()
     losses = [float(row.split(",")[1]) for row in rows[1:]]
     assert losses[-1] < losses[0] * 0.5
+
+
+@pytest.mark.parametrize(("kind", "name"), [
+    ("image", "ファイル"), ("image", "image"), ("audio", "ファイル"),
+    ("audio", "audio")
+])
+def test_listed_files_are_told(tmp_path: Path, kind: str, name: str) -> None:
+    """
+    画像か音声のファイルの名前が並ぶ列を式で使うと, 表をファイルと一緒に入れる
+    やり方を伝え, そのとおりに置き直すと文が消えて, 画像か音声が書き出される
+    """
+    table = write_list(tmp_path / "data", kind)
+    texts = tuple(text.format(name) for text in LISTED[kind])
+    message, = told(written(attach_data(started(), str(table)), texts))
+    what = {"image": "画像", "audio": "音声"}[kind]
+    assert f"は、{what}のファイルの名前のようです。" in message
+    assert "ファイルが手元にあり、" in message
+    assert "表の名前を metadata.csv に、" in message
+    assert "列 ファイル の名前を file_name に変えて、" in message
+    assert f"式では、{what}は {kind}、" in message
+
+    # 案内のとおりに置き直したフォルダ
+    pd.read_csv(table).rename(columns={"ファイル": "file_name"}).to_csv(
+        table.with_name("metadata.csv"), index=False
+    )
+    table.unlink()
+    texts = tuple(text.format(kind) for text in LISTED[kind])
+    problem = written(attach_data(started(), str(table.parent)), texts)
+    assert told(problem) == []
+    assert not [item for item in check(problem) if item["level"] == "error"
+                and item["id"].startswith(f"{PART}.compose")]
+    arrays = exported(problem, tmp_path / "dataset")
+    assert arrays["x"][0].size == {"image": 3 * 12 * 16, "audio": 64}[kind]
+    assert len(arrays["x"]) == len(arrays[BESIDE_NAME])
+
+
+def test_unused_file_names_are_quiet(tmp_path: Path) -> None:
+    """
+    ファイルの名前が並ぶ列を使わない式では, 何も伝えない
+    """
+    table = write_list(tmp_path / "data", "image")
+    problem = written(attach_data(started(), str(table)), (
+        "G: モデル 角度 -> 1", "差: mse(G(角度 / 100), 角度 / 100)"
+    ))
+    assert told(problem) == []
