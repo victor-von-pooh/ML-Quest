@@ -13,7 +13,7 @@ import pytest
 
 import test_demonstrations
 from composed import PART
-from ml_quest import COMPOSE, answer, attach_data, get_value
+from ml_quest import COMPOSE, answer, attach_data, get_value, recipe_from
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
@@ -179,6 +179,45 @@ def test_unmeasured_rows_are_attached(
     assert "nan" not in names and "inf" not in names
     assert (names != MOTION_DRAFTS["world"]["names"]) == fits
     assert (compose_faults(problem) == []) == fits
+
+
+@pytest.mark.parametrize("kind", ["world", "imitation"])
+def test_unmeasured_rows_cut_the_episode(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    測れなかった行があっても, 1 回の動作がそこで切れるだけで, 離れた行や別の動作
+    の行とは組にならない
+    """
+    eda = pytest.importorskip("ml_eda")
+
+    # 状態は, 動作の番号と, その中の行の番号
+    monkeypatch.setattr(test_demonstrations, "LENGTH", 40)
+    root = test_demonstrations.write_records(tmp_path / "robot")
+    file = next((root / "data").rglob("*.parquet"))
+    table = pd.read_parquet(file)
+    for row, name, value in (
+        (15, "observation.state", [np.nan, 15.0]),
+        (40 + 20, "observation.state", [1.0, np.nan]),
+        (80, "action", [2.0, np.nan, 0.0, 0.3])
+    ):
+        table.at[row, name] = value
+    table.to_parquet(file, index=False)
+    problem = answer(shaped(**FORMS[kind]), f"{PART}.role", COMPOSE)
+    problem = attach_data(problem, str(root), copy_to=str(tmp_path / "copies"))
+    start = recipe_from(problem)
+    load = start["load"]
+    data = eda.load_data(load["path"], loader=load["loader"],
+                         **(load["options"] or {}))
+    rows = pd.concat(eda.prepare(data, start["recipe"]).frames.values())
+    assert np.isfinite(rows.select_dtypes("number")).all(axis=None)
+
+    # 状態は今と次と 10 行先の 3 つの組, 動作の始めの操作は 1 つの組から抜ける
+    assert len(rows) == test_demonstrations.EPISODES * 30 - (3 + 3 + 1)
+    for offset in (1, 10):
+        assert (rows[f"state_x_next{offset}"] == rows["state_x"]).all()
+        assert (rows[f"state_y_next{offset}"]
+                == rows["state_y"] + offset).all()
 
 
 @pytest.mark.parametrize("kind", KINDS)

@@ -77,7 +77,9 @@ def read(names: str, data: Optional[dict] = DRIVES) -> Reading:
     return reading
 
 
-def write_drives(root: Path, runs: int = 20, rows: int = 40) -> Path:
+def write_drives(
+    root: Path, runs: int = 20, rows: int = 40, lost: tuple = ()
+) -> Path:
     """
     台車を何回も走らせて, 続けて 1 つの表に残した記録を書く関数
 
@@ -89,6 +91,8 @@ def write_drives(root: Path, runs: int = 20, rows: int = 40) -> Path:
         走らせた回数
     rows: int = 40
         1 回の行の数
+    lost: tuple = ()
+        測れなかった値の, (回, 行, 列の名前) の並び
 
     Returns
     ----------
@@ -102,8 +106,11 @@ def write_drives(root: Path, runs: int = 20, rows: int = 40) -> Path:
             force = numbers.uniform(-3, 3)
             records.append((f"run_{run}", step * 0.1, place, speed, force))
             place, speed = place + 0.1 * speed, speed + 0.1 * force
+    table = pd.DataFrame(records, columns=list(DRIVES))
+    for run, step, name in lost:
+        table.loc[run * rows + step, name] = np.nan
     path = root / "drives.csv"
-    pd.DataFrame(records, columns=list(DRIVES)).to_csv(path, index=False)
+    table.to_csv(path, index=False)
 
     return path
 
@@ -200,18 +207,19 @@ def test_runs_are_asked(columns: tuple, ways: str) -> None:
 def test_steps_put_each_column_once() -> None:
     """
     同じ列から作る前後の行の値は 1 つの手順にまとめ, 行を除く手順は最後に 1 つだ
-    け置く
+    け置く. 行を除く手順は, 並べた列と, 式で使う元の列を見る
     """
     rows = read("a: x の次の行, 回 ごと\nb: x の 1..0 行前, 回 ごと\n"
                 "c: y の次の行, 回 ごと", {"x": [1], "y": [1], "回": [1]}).rows
     columns = {"x": "x [m]", "y": "y", "回": "run"}
-    assert row_steps(rows, columns) == [
+    used = ["y", "x [m]_next1", "x [m]_prev1", "x [m]", "y_next1"]
+    assert row_steps(rows, columns, used) == [
         {"op": "neighbor_rows", "columns": ["x [m]"], "offsets": [-1, 1],
          "by": ["run"]},
         {"op": "neighbor_rows", "columns": ["y"], "offsets": [1],
          "by": ["run"]},
         {"op": "drop_missing",
-         "columns": ["x [m]_prev1", "x [m]_next1", "y_next1"]}
+         "columns": ["x [m]_prev1", "x [m]_next1", "y_next1", "y", "x [m]"]}
     ]
 
 
@@ -221,7 +229,7 @@ def test_step_makes_the_expected_columns() -> None:
     """
     eda = pytest.importorskip("ml_eda")
     steps = row_steps(read("a: 位置 の 1..2 行先, 時刻 で区切る").rows,
-                      {name: name for name in DRIVES})
+                      {name: name for name in DRIVES}, [])
     made = eda.STEPS[steps[0]["op"]].apply(
         pd.DataFrame({"位置": [1.0, 2.0, 3.0], "時刻": [0.0, 1.0, 2.0]}),
         {key: value for key, value in steps[0].items() if key != "op"}, {}
@@ -235,7 +243,7 @@ def test_step_makes_the_expected_columns() -> None:
 
 
 def moving(
-    root: Path, monkeypatch: pytest.MonkeyPatch, runs: str, count: int = 20
+    root: Path, monkeypatch: pytest.MonkeyPatch, runs: str, lost: tuple = ()
 ) -> dict:
     """
     走らせた記録を入れて, 動きのモデルと動かし方を学ぶ問題の設定を作る関数
@@ -248,8 +256,8 @@ def moving(
         課題を足すための, pytest の道具
     runs: str
         次の行の後に書く, 回の分け方
-    count: int = 20
-        走らせた回数
+    lost: tuple = ()
+        測れなかった値 (write_drives に渡すもの)
 
     Returns
     ----------
@@ -259,7 +267,8 @@ def moving(
     pytest.importorskip("ml_eda")
     names, *rest = WORLD
     monkeypatch.setitem(FORMULAS, "world", (names.format(runs=runs), *rest))
-    problem = composed("world", write_drives(root, count), root / "copies")
+    problem = composed("world", write_drives(root, lost=lost),
+                       root / "copies")
 
     return problem
 
@@ -272,7 +281,8 @@ def test_recipe_keeps_runs_together(
 ) -> None:
     """
     レシピの下書きは, 分ける前に次の行の値を並べ, 同じ回の行を同じ側に入れる.
-    その手順を消したレシピは, 食い違いとして伝える
+    どの列に値が無い行を除くかも伝える. 並べる手順を消したレシピは, 食い違いと
+    して伝える
     """
     problem = moving(tmp_path, monkeypatch, runs)
     assert compose_faults(problem) + compose_notes(problem) == []
@@ -281,6 +291,11 @@ def test_recipe_keeps_runs_together(
     recipe = drafted["recipe"]
     ops = [step["op"] for step in recipe["steps"]]
     assert ops == ["neighbor_rows", "drop_missing", "drop_columns"]
+    assert set(recipe["steps"][1]["columns"]) == {
+        "位置_next1", "速さ_next1", "位置", "速さ", "力"
+    }
+    assert any("「位置」「速さ」「力」のどれかに値が無い行は" in note
+               for note in drafted["notes"])
     assert set(recipe["steps"][2]["columns"]) == {"回", "時刻"}
     assert recipe["split"]["method"] == "group"
     assert recipe["split"]["column"] == column
@@ -343,7 +358,8 @@ def test_order_of_row_values_is_found(
 ) -> None:
     """
     前後の行の値でも, 行の順に頼る式があれば, 行を混ぜずに全ての行を渡す. 何行か
-    を 1 件に並べた値があっても, 同じように見つける
+    を 1 件に並べた値があっても, 同じように見つける. 行の順に頼る式では, 値の無
+    い行を除くと離れた行がつながるので, 除かない
     """
     problem = moving(tmp_path, monkeypatch, ", 回 ごと")
     for part, text in {
@@ -356,8 +372,13 @@ def test_order_of_row_values_is_found(
         problem = answer(problem, f"{PART}.compose.{part}", text)
     assert compose_faults(problem) == []
     assert takes_all_rows(problem, read_composed(problem)) == whole
-    method = recipe_from(problem)["recipe"]["split"]["method"]
-    assert method == ("none" if whole else "group")
+    drafted = recipe_from(problem)
+    steps, split = (drafted["recipe"][key] for key in ("steps", "split"))
+    assert split["method"] == ("none" if whole else "group")
+    seen = next(step["columns"] for step in steps
+                if step["op"] == "drop_missing")
+    told = any("値が無い行は" in note for note in drafted["notes"])
+    assert ("速さ" in seen, told) == (not whole, not whole)
 
 
 def train(problem: dict, root: Path, *changes: str) -> tuple[str, dict]:
@@ -400,11 +421,15 @@ def test_train_a_world_model(
 ) -> None:
     """
     続けて記録した表から, 動きのモデルと, その中で決めた動かし方を学べる. 本物の
-    式で続けて動かしても止まる. 次の行の値は, どの分割でも 1 つ先の時刻のもの
+    式で続けて動かしても止まる. 次の行の値は, どの分割でも 1 つ先の時刻のもので,
+    測れなかった値のある行は, 学習に使う組から抜ける
     """
     for module in TRAINING:
         pytest.importorskip(module)
-    problem = moving(tmp_path, monkeypatch, ", 回 ごと")
+    # 除く組は順に, 前の行との組も合わせて 2 つ, 1 つ, 前の行との組の 1 つ
+    problem = moving(tmp_path, monkeypatch, ", 回 ごと", (
+        (3, 10, "位置"), (5, 0, "力"), (7, 39, "速さ")
+    ))
     _, measures = train(problem, tmp_path, "trainer.epochs=30")
     assert measures["次の状態のずれ"] < 0.02
     assert measures["止まった割合"] > 0.9
@@ -412,7 +437,7 @@ def test_train_a_world_model(
     eda = pytest.importorskip("ml_eda")
     place = record_project(problem, tmp_path / "project")["project"]["dataset"]
     frames = eda.load_dataset(place).frames
-    assert sum(map(len, frames.values())) == 20 * 39
+    assert sum(map(len, frames.values())) == 20 * 39 - 4
     for frame in frames.values():
         assert np.allclose(frame["位置_next1"],
                            frame["位置"] + 0.1 * frame["速さ"])
