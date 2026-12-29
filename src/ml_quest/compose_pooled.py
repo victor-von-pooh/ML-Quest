@@ -437,8 +437,8 @@ def mixes(shapes: Shapes, node: ast.AST) -> bool:
     Returns
     ----------
     mixed: bool
-        そうなら True. 例: sort(z, dim=0), transpose(z) @ z, z[0] (大きさが分から
-        なければ False)
+        そうなら True. 例: sort(z, dim=0), transpose(z) @ z, z[0], z[2:5] (大きさ
+        が分からなければ False)
     """
     picked, axis = None, -1
     if isinstance(node, ast.Call) and node.func.id in ALONG:
@@ -450,11 +450,13 @@ def mixes(shapes: Shapes, node: ast.AST) -> bool:
     elif isinstance(node, ast.Subscript):
         index = node.slice
         first = index.elts[0] if isinstance(index, ast.Tuple) else index
-        single = isinstance(first, ast.Slice) and first.step is None and (
-            first.lower is None or constant_number(first.lower) == 0
-        ) and first.upper is not None and constant_number(first.upper) == 1
-        picked, axis = (node.value, 0) if single or (
-            constant_number(first) is not None
+        low, high = (constant_number(end) if end else None for end in (
+            (first.lower, first.upper) if isinstance(first, ast.Slice)
+            else (first, None)
+        ))
+        # z[:8] のように始めから選ぶ範囲は, 1 件だけでもその件の値になる
+        picked, axis = (node.value, 0) if low or high == 1 or (
+            low is not None and not isinstance(first, ast.Slice)
         ) else (None, 0)
     sizes = None if picked is None else shapes.tree(picked)
     if not sizes or axis is None or not -len(sizes) <= axis < len(sizes):

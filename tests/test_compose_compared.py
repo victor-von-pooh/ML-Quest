@@ -25,6 +25,11 @@ COMPARED = [
     ("softmax(S, dim=1)", "sum(za * zb, dim=1) / 0.1"),
     ("argsort(-S, dim=1)", "sum(za * zb, dim=1) / 0.1"),
     ("S[:, 0]", "sum(za * zb, dim=1) / 0.1"),
+    # 符号は, 並べる向きを決めているだけの argsort のほかでは残す
+    ("max(-S, dim=1)", "-(sum(za * zb, dim=1) / 0.1)"),
+    ("-max(-S, dim=1)", "sum(za * zb, dim=1) / 0.1"),
+    ("softmax(-dist(za, zb), dim=1)", "-norm(za - zb, dim=1)"),
+    ("softmax(-dist(za, zb) / 0.1, dim=1)", "-norm(za - zb, dim=1) / 0.1"),
     # 同じ値どうしを比べる式は, 比べる前の値にする
     ("za @ transpose(za)", "za"), ("dist(重さ)", "重さ"),
     ("S * (重さ > 0)", ""), ("S + transpose(S)", "")
@@ -33,11 +38,11 @@ COMPARED = [
 # 件の間で並べ替えるか, 足し合わせるか, 決まった件を選ぶ式
 MIXED = ["argsort(P(h), dim=0)", "softmax(za[:, 0])", "cumsum(za, dim=0)",
          "za - roll(za, 1, dim=0)", "za @ (transpose(za) @ zb)",
-         "za - za[:1]", "za - za[0]"]
+         "za - za[:1]", "za - za[0]", "za[2:5]", "za[1:]"]
 
 # 1 件だけでも同じ答えになる式
 ALONE = ["sum(S * eye(件数), dim=1)", "sort(za, dim=1)", "softmax(za)",
-         "za[:, 0]", "za[:, :1]", "za - roll(za, 1, dim=1)"]
+         "za[:, 0]", "za[:, :1]", "za[:8]", "za - roll(za, 1, dim=1)"]
 
 
 def used(formula: str, more: str = "") -> Reading:

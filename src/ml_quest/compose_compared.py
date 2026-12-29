@@ -264,12 +264,16 @@ def lined(
               if item is None and isinstance(part, ast.expr)]
     made = None
     if isinstance(node, ast.Subscript) or name in (*REDUCED, *ALONG):
-        # argsort(-S) の符号は, 並べる向きを決めているだけなので外す
-        made = kept[0].operand if isinstance(kept[0], ast.UnaryOp) else (
-            kept[0]
-        )
+        # argsort(-S) の符号は, 並べる向きを決めているだけなので外す. ほかの関数で
+        # は, 外すと逆の意味の値になる
+        made = kept[0].operand if name == "argsort" and isinstance(
+            kept[0], ast.UnaryOp
+        ) else kept[0]
     elif isinstance(node, ast.UnaryOp):
-        made = ast.UnaryOp(node.op, kept[0])
+        # 続けて付いた 2 つの - は, 打ち消し合う
+        made = kept[0].operand if isinstance(node.op, ast.USub) and (
+            isinstance(getattr(kept[0], "op", None), ast.USub)
+        ) else ast.UnaryOp(node.op, kept[0])
     elif name in SINGLY:
         made = ast.Call(node.func, kept, [])
     elif isinstance(node, ast.BinOp) and others[0] in ([], [1]) and (
