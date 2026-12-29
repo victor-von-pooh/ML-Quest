@@ -2543,6 +2543,11 @@ def result_lines(
                          "とみなしている"
                          if any("outline" in item
                                 for item in reading.uses.values()) else ""
+                     ) + (
+                         ". 道は, 縦横の比をそろえた道の形の図でも残る (名前に "
+                         "`_path` が付く). 丸が始めの点, 四角が終わりの点"
+                         if any("path" in item
+                                for item in reading.uses.values()) else ""
                      ) + sound_text(reading, sounded))
     if bundled:
         lines.append(BUNDLES_RESULT)

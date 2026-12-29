@@ -42,6 +42,10 @@ FUNCTION = re.compile(
 # 日本語を含む文字列だけを画面の文とみなす (英字だけの鍵や値を除くため)
 JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
 
+# 使う人が画面に書いた語を読む正規表現の名前. 画面には出さず, 使う人が使わない語
+# で書いても読めるようにするので, 中の語は見ない
+READING_NAMES = {"ROUTE"}
+
 
 def found_words(text: str, functions: bool = True) -> list[str]:
     """
@@ -151,6 +155,32 @@ def python_strings(path: Path) -> Iterator[tuple[int, str]]:
             yield token.start[0], text
 
 
+def reading_lines(path: Path) -> set[int]:
+    """
+    使う人が書いた語を読む正規表現を書いた行の番号を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    lines: set[int]
+        READING_NAMES の名前に re.compile の値を入れる文の行. 同じ名前でも, ただ
+        の文字列は画面に出せるので含めない
+    """
+    lines = {
+        line for node in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+        and ast.unparse(node.value.func) == "re.compile"
+        and {ast.unparse(name) for name in node.targets} <= READING_NAMES
+        for line in range(node.lineno, node.end_lineno + 1)
+    }
+
+    return lines
+
+
 def test_library_strings() -> None:
     """
     ライブラリの文字列に使わない語と関数の名前が無いことを確認する関数
@@ -164,8 +194,9 @@ def test_library_strings() -> None:
         # 雛形 (*skeleton.py) は学習のプロジェクトの README とスクリプトを
         # 書き出す. コードを読む人に向けた文なので, 関数の名前は見ない
         functions = not path.name.endswith("skeleton.py")
+        skipped = reading_lines(path)
         for line, text in python_strings(path):
-            if not JAPANESE.search(text):
+            if line in skipped or not JAPANESE.search(text):
                 continue
             problems += [f"{path.relative_to(ROOT)}:{line}: {word}"
                          for word in found_words(text, functions)]
@@ -237,3 +268,25 @@ def test_python_strings(tmp_path: Path) -> None:
     )
     text = " ".join(text for _, text in python_strings(path))
     assert "殻" in text and "fit {" in text and "窓" in text
+
+
+def test_reading_lines(tmp_path: Path) -> None:
+    """
+    使う人が書いた語を読む正規表現の行だけを, 見る文字列から外すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時のフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    path = tmp_path / "sample.py"
+    path.write_text(
+        'ROUTE = re.compile(\n    r"道|経路"\n)\nOTHER = re.compile("経路")\n'
+        'def told():\n    ROUTE = "経路を選びます"\n    return ROUTE\n'
+        'ROUTE = "経路"\n', encoding="utf-8",
+    )
+    assert reading_lines(path) == {1, 2, 3}

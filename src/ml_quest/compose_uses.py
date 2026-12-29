@@ -16,6 +16,7 @@ from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
+from ml_quest.compose_routes import name_columns, route_message, route_note
 from ml_quest.compose_row_names import rows_side
 from ml_quest.compose_shapes import (
     OUTSIDE, Shapes, formula_texts, is_rows, opened, passed_trees
@@ -115,6 +116,14 @@ def check_uses(
                                                 reading.models, mixed=True))
         if side is not None:
             item["rows"] = side
+        name_columns(fixed, item)
+        lost = route_message(fixed, item)
+        if lost:
+            reading.faults.append(Fault("uses", number, shown, lost))
+            continue
+        note, example = route_note(fixed, name, item)
+        if note:
+            reading.notes.append(Fault("uses", number, shown, note, example))
         formed = form_of(item) is not None
         kind = use_kind(checker, item["formula"])[0]
         silent = sound_message(reading, data, item) if kind == DATA else ""
