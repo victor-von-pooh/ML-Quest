@@ -201,6 +201,35 @@ def test_tables_beside_other_files(
     assert set(arrays[BESIDE_NAME][:, 0] % 10) == {0}
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp932"])
+@pytest.mark.parametrize("kind", ["image", "audio"])
+def test_tables_saved_by_spreadsheets(
+    tmp_path: Path, kind: str, encoding: str
+) -> None:
+    """
+    表計算のソフトで保存した表 (BOM 付きの UTF-8 と cp932) を置いても, UTF-8 の表
+    と同じ列を使え, 表の順とファイルの名前の順の違いにも同じように気付く
+    """
+    source = tmp_path / "data"
+    if kind == "image":
+        write_pictures(source, ("shots", "other"))
+    else:
+        write_sounds(source)
+    files = sorted(file for file in source.rglob("*") if file.is_file())
+    for index, file in enumerate(files):
+        letters = f"音{chr(ord('あ') + index)}"
+        files[index] = file.rename(file.with_name(letters + file.suffix))
+    write_table(source, files[::-1])
+    plain = attach_data(started(), str(source))["data"]["shapes"]
+    assert plain["角度"]["shape"] == [1]
+    assert plain["天気"]["jumps"]["by"] == "table"
+    table = source / "metadata.csv"
+    text = table.read_text("utf-8")
+    table.write_bytes(text.encode(encoding))
+    assert table.read_bytes() != text.encode("utf-8")
+    assert attach_data(started(), str(source))["data"]["shapes"] == plain
+
+
 @pytest.mark.parametrize(("goal", "size"), [
     ("target", "高さ"), ("label", "width")
 ])
