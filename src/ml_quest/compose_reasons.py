@@ -143,14 +143,9 @@ def held_reason(
         理由と, あれば書き直し方の文
     """
     used = used_names(tree, book)
-    tuned = [name for name, model in reading.models.items()
-             if model.get("lora") and name in used]
     paired = [name for name in reading.unknowns
               if name in each_names(reading) & used]
-    if tuned:
-        reason = (f"既製のモデルに部品を足して調整した {tuned[0]} を使うので、ま"
-                  f"だ推論パッケージにできません。{SEE}")
-    elif paired:
+    if paired:
         reason = (f"学習に使った件と 1 つずつ対応する {paired[0]} を使うので、推"
                   f"論パッケージになりません。{SEE}")
     elif reading.graph and used & given:
