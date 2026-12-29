@@ -3,6 +3,7 @@
 # 件, 確認に使う値, 学習の後に使う値の見本は, 「式で使うもの」の見本の名前だけ
 # を使う. 順番, 選択, 0 か 1 か, 整数はモデルと一緒に求められないので, SEARCH_
 # の見本に分けて後に並べ, この見本だけで別の 1 つの課題として読めるようにする.
+# VALLEY_ は, 谷の多い式の一番深い谷を, 勾配を使わずに探す見本,
 # FIELD_ は, 方程式をモデルで解かずに, 格子の値を時刻の順に進める見本 (小さくする
 # ものが無い, 計算だけの課題),
 # SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本,
@@ -51,6 +52,19 @@ SEARCH_USE_SAMPLES = [
     {"write": "積む物 (重さ と並べる): 積む",
      "means": "求めた値の横に、荷物ごとの重さを並べた表。入れた表の列も並べられ"
               "ます。"}
+]
+VALLEY_NAME_SAMPLES = [
+    {"write": "調整: 求める 10, -5..5, 試しながら探す",
+     "means": "谷がたくさんある式で、一番深い谷を探すときの書き方。良かった答"
+              "えの近くを試しながら、範囲を絞っていきます。谷が数個なら、「始"
+              "め 16 通り」と書いて始めの値を増やし、何十もあれば、この書き方"
+              "にします。回数は「試しながら探す 100 万回」のように増やせます。"
+              "モデルを使う課題では使えません。"}
+]
+VALLEY_TERM_SAMPLES = [
+    {"write": "凹凸のある費用: sum(調整^2 - 10 * cos(2 * pi * 調整))",
+     "means": "細かい谷がたくさんある式。値を少しずつ動かすだけでは、始めの値"
+              "の近くの谷で止まります。"}
 ]
 SCAN_NAME_SAMPLES = [
     {"write": "x, y, z: -1..1, 2 回上下",
@@ -439,6 +453,7 @@ NAME_SAMPLES = [
      "means": "分かっている正しい答え。pi は円周率です。"},
     *FIELD_NAME_SAMPLES,
     *SEARCH_NAME_SAMPLES,
+    *VALLEY_NAME_SAMPLES,
     *SCAN_NAME_SAMPLES,
     *LATENT_NAME_SAMPLES,
     *LAW_NAME_SAMPLES,
@@ -472,6 +487,7 @@ TERM_SAMPLES = [
     {"write": "着く: v[-1] = 1",
      "means": "最後の値。v[-1] は、50 回進めた後の v です。"},
     *SEARCH_TERM_SAMPLES,
+    *VALLEY_TERM_SAMPLES,
     *SCAN_TERM_SAMPLES,
     *LATENT_TERM_SAMPLES,
     *LAW_TERM_SAMPLES,

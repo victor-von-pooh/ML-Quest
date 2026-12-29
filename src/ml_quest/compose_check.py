@@ -43,7 +43,7 @@ from ml_quest.compose_repair import (
 )
 from ml_quest.compose_scales import note_scales
 from ml_quest.compose_search import (
-    check_searched, check_stepped, note_named_rows
+    check_searched, check_stepped, note_many, note_named_rows
 )
 from ml_quest.compose_settled import (
     moving_reason, settle_rows, unread_rows
@@ -442,6 +442,7 @@ def check_reading(
     if reading.law is None:
         check_searched(reading)
         note_named_rows(reading)
+        note_many(reading)
     elif not reading.faults:
         check_law(reading)
     if not reading.faults:
