@@ -344,6 +344,14 @@ def test_unsure_solid_is_asked() -> None:
     ("wave", "平均の波: mean(戻し, dim=0)", "全ての件で 1 x 64 の値 1 つに"),
     ("heat", "平均: mean(u)", "全ての点で 1 つの数になっています。"),
     ("law", "平均: mean(f(x, z))", "全ての件で 1 つの数になっています。"),
+    # 乱数で作る値を, 全体でまとめた値と, 1 つだけ取り出した値
+    ("make", "平均: mean(G(normal(件数, 4)))",
+     "乱数で作る 1 件ごとの値にならず、全体で 1 つの数になっています。作る 1 件ご"
+     "とに値が決まる式にしてください。まとめた値を見たいときは、「結果の確認に使"
+     "う値」に書いてください。"),
+    ("make", "平均の波: mean(G(normal(件数, 4)), dim=0)",
+     "全体で 64 の値 1 つになっています。"),
+    ("make", "端: G(normal(100, 4))[0, 0]", "全体で 1 つの数になっています。"),
     ("heat", "温度 (pi と並べる): u",
      "並べる値「pi」は、使う値と件や点がそろわないので、並べられません。"),
     ("survey", "円 (輪郭): 横^2 + 奥^2 <= 長さ^2",
@@ -380,6 +388,26 @@ def test_wrong_use_is_told(name: str, line: str, told: str) -> None:
     fault, = read(name, line).faults
     assert (fault.field, fault.line) == ("uses", len(line.splitlines()))
     assert told in fault.sentence
+
+
+@pytest.mark.parametrize("line", [
+    "波形: G(normal(件数, 4))", "平均: mean(G(normal(件数, 4)), dim=1)",
+    "波形: G(normal(100, 4))", "平均の波: mean(G(normal(100, 4)), dim=0)"
+])
+def test_drawn_rows_are_kept(line: str) -> None:
+    """
+    作る 1 件ごとに決まる値と, 作る数を式に決めて並びにした値は, そのまま使える
+
+    Parameters
+    ----------
+    line: str
+        使う値の行
+
+    Returns
+    ----------
+    None
+    """
+    assert not read("make", line).faults
 
 
 def test_count_is_only_for_uses() -> None:
