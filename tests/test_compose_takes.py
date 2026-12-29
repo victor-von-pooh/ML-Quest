@@ -1,0 +1,287 @@
+"""
+役割「式で組み立てる」の, 学習の後に使う値で, 途中の名前に測った値を渡す書き方の
+読み取り, 直す所, 書いていない課題への案内を確認するテスト
+"""
+
+from typing import Optional
+
+import pytest
+
+from ml_quest.compose import compose_config, read_compose
+from ml_quest.compose_lines import Reading
+from ml_quest.compose_uses import use_kinds, use_samples
+
+# 向きから受ける電波を作る課題, 少ない測定から信号を戻す課題, 隠した画像を戻す
+# 課題, 腕の先の位置から角度を出す課題, 動きの記録からばねの強さを出す課題, 重な
+# った音から声を取り出す課題, 毎回作る乱数を測った値から当てる課題, 残りの成分を引
+# いて戻す課題の, 式で使うもの, 小さくするもの, データの形, 使う値, 案内する行
+GUESSED = {
+    "waves": ("向き: -60..60\n受信機: [[0, 1, 2, 3]]\n"
+              "届く波 = exp(1j * sin(向き * pi / 180) * 受信機)\n"
+              "波 = 届く波 + 0.1 * noise(向き * 受信機)\n"
+              "特徴 = cat(real(波), imag(波), dim=1)\nA: モデル 特徴 -> 1",
+              "差: mean((A(特徴) - 向き / 60)^2)", None,
+              "推定した向き: 60 * A(特徴)",
+              "推定した向き (波 を渡す): 60 * A(特徴)"),
+    "sense": ("B: normal(16, 64)\n測定 = 信号 @ transpose(B)\n"
+              "G: モデル 測定 -> 64", "差: mse(G(測定), 信号)", {"信号": [64]},
+              "戻した信号 (信号 と並べる): G(測定)",
+              "戻した信号 (測定 を渡す、信号 と並べる): G(測定)"),
+    "hidden": ("印 = uniform_noise(image) > 0.5\n隠した = image * 印\n"
+               "G: モデル 画像 1 x 8 x 8, 画像 1 x 8 x 8 -> 画像 1 x 8 x 8",
+               "差: mse(G(隠した, 印), image)", {"image": [1, 8, 8]},
+               "戻した画像: G(隠した, 印)",
+               "戻した画像 (隠した, 印 を渡す): G(隠した, 印)"),
+    "arm": ("a, b: 0..1.5\n先 = cat(cos(a) + cos(a + b), sin(a) + sin(a + b), "
+            "dim=1)\nA: モデル 先 -> 2",
+            "差: mse(A(先), cat(a, b, dim=1))", None, "角度: A(先)",
+            "角度 (先 を渡す): A(先)"),
+    "spring": ("k: 0.5..3\nv: 40 回, 始め 0 * k, 次 v - 0.1 * k * x\n"
+               "x: 40 回, 始め 1 + 0 * k, 次 x + 0.1 * v\n"
+               "動き = transpose(x[:, :, 0])\nA: モデル 41 -> 1",
+               "差: mse(A(動き), k)", None, "強さ: A(動き)",
+               "強さ (動き を渡す): A(動き)"),
+    "voices": ("重なった音 = 声 + 曲\nG: モデル 波形 1 x 64 -> 波形 1 x 64",
+               "差: mse(G(重なった音), 声)", {"声": [1, 64], "曲": [1, 64]},
+               "分けた声: G(重なった音)",
+               "分けた声 (重なった音 を渡す): G(重なった音)"),
+    "drawn": ("R: normal(8, 3)\n元 = uniform(256, 3)\n"
+              "見た = sin(元 @ transpose(R)) + 0.1 * normal(256, 8)\n"
+              "A: モデル 見た -> 3", "差: mse(A(見た), 元)", None,
+              "元の値: A(見た)", "元の値 (見た を渡す): A(見た)"),
+    "residual": ("受け = 信号 + 0.1 * noise(信号)\nG: モデル 受け -> 64\n"
+                 "戻し = 受け - G(受け)", "差: mse(戻し, 信号)",
+                 {"信号": [64]}, "戻した信号: 戻し",
+                 "戻した信号 (受け を渡す): 戻し")
+}
+
+# 新しいデータか座標から計算すればよく, 測った値を渡す所の無い課題
+PLAIN = {
+    # 縮めて戻す
+    "squeeze": ("E: モデル 画像 1 x 8 x 8 -> 4\nG: モデル 4 -> 画像 1 x 8 x 8\n"
+                "z = E(image)", "差: mse(G(z), image)", {"image": [1, 8, 8]},
+                "戻した画像: G(z)"),
+    # 座標から値を出す
+    "curve": ("x: -1..1\n特徴 = cat(sin(x), cos(x), dim=1)\n"
+              "f: モデル 特徴 -> 1", "差: mse(f(特徴), sin(3 * x))", None,
+              "値: f(特徴)"),
+    # 表の列から別の列を出す
+    "table": ("寄せた = (x - 3) / 2\nf: モデル 1 -> 1",
+              "差: mse(f(寄せた), y)", {"x": [1], "y": [1]}, "予測: f(寄せた)"),
+    # 混ぜた雑音を当てて, 雑音から作る
+    "flow": ("s = uniform(256, 1)\n雑音 = noise(点)\n"
+             "混ぜた = (1 - s) * 点 + s * 雑音\nM: モデル 混ぜた, s -> 2",
+             "差: mse(M(混ぜた, s), 雑音 - 点)", {"点": [2]},
+             "向かう先: M(混ぜた, s)"),
+    # 1 つの数を伸び縮みさせただけの座標を渡す
+    "scaled": ("a: 0..1.5\n寄せた = a / 1.5\nA: モデル 寄せた -> 1",
+               "差: mse(A(寄せた), a)", None, "値: A(寄せた)")
+}
+
+
+def read(name: str, uses: Optional[str] = None) -> Reading:
+    """
+    課題の行と, 学習の後に使う値の行を読む関数
+
+    Parameters
+    ----------
+    name: str
+        課題の名前 (GUESSED か PLAIN の鍵)
+    uses: Optional[str] = None
+        学習の後に使う値の行 (無ければ課題のもの)
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    names, terms, data, use, *_ = {**GUESSED, **PLAIN}[name]
+    reading = read_compose(names, terms, data=data, uses=uses or use)
+
+    return reading
+
+
+@pytest.mark.parametrize(("title", "item"), [
+    ("波 を渡す", {"takes": {"波": None}}),
+    ("波を渡す", {"takes": {"波": None}}),
+    ("測った 波 を渡す", {"takes": {"波": None}}),
+    ("波 に測った値を渡す", {"takes": {"波": None}}),
+    ("波 を渡す、向き と並べる", {"takes": {"波": None}, "beside": ["向き"]}),
+    ("向き と並べる, 波 を渡す", {"takes": {"波": None}, "beside": ["向き"]}),
+    ("波 を渡す、向き と並べる、音 8 kHz",
+     {"takes": {"波": None}, "beside": ["向き"], "sound": 8000})
+])
+def test_names_are_read(title: str, item: dict) -> None:
+    """
+    渡す名前を, 並べる値の前にも後にも書ける. 渡す値は推論の段階で計算できる
+
+    Parameters
+    ----------
+    title: str
+        使う値の名前の後の, 括弧の中
+    item: dict
+        読んだ中身
+    """
+    reading = read("waves", f"推定した向き ({title}): 60 * A(特徴)")
+    assert [fault.sentence for fault in reading.faults] == []
+    assert reading.notes == []
+    assert reading.uses == {"推定した向き": {"formula": "60 * A(特徴)", **item}}
+    assert use_kinds(reading, {}) == {"推定した向き": "data"}
+    config = compose_config(reading)["uses"]["推定した向き"]
+    assert config["takes"] == {"波": None}
+
+
+def test_route_is_written_with_names() -> None:
+    """
+    道の形の図でも残す印と, 測った値を渡す名前を一緒に書ける. 「道」という名前の
+    値を渡す行では, 印とみなさない
+    """
+    formula = "cat(A(特徴), A(特徴), dim=1)"
+    for note in ("波 を渡す、道", "道、波 を渡す"):
+        reading = read("waves", f"通った道 ({note}): {formula}")
+        assert reading.faults == []
+        assert reading.uses["通った道"]["takes"] == {"波": None}
+        assert reading.uses["通った道"]["path"]
+    reading = read("waves", f"通った道 (道): {formula}")
+    assert [fault.example for fault in reading.notes] == [
+        f"通った道 (波 を渡す、道): {formula}"
+    ]
+    named = [text.replace("波", "道") for text in GUESSED["waves"][:2]]
+    reading = read_compose(*named, uses="推定 (道 を渡す): A(特徴)")
+    assert reading.faults == []
+    assert reading.uses["推定"] == {
+        "formula": "A(特徴)", "takes": {"道": None}
+    }
+
+
+def test_two_names_are_joined_by_and() -> None:
+    """
+    2 つの名前は「と」でも並べられる. 測った値を渡す書き方でない括弧は, 名前のま
+    ま残す
+    """
+    reading = read("hidden", "戻した画像 (隠したと印を渡す): G(隠した, 印)")
+    assert reading.faults == []
+    assert reading.uses["戻した画像"]["takes"] == {"隠した": None, "印": None}
+    reading = read("squeeze", "次の工程 (人に渡す): G(z)")
+    assert "次の工程 (人に渡す)" in reading.uses
+
+
+@pytest.mark.parametrize("name", GUESSED)
+def test_missing_names_are_told(name: str) -> None:
+    """
+    式で作った値から元の量を当てる課題では, 測った値を渡す行を案内し, 書き方の候
+    補も同じ名前を渡す. 案内の行を写すと, 推論の段階で計算でき, 案内は消える
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    """
+    data, fixed = GUESSED[name][2] or {}, GUESSED[name][-1]
+    reading = read(name)
+    assert [fault.sentence for fault in reading.faults] == []
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert note.example == fixed
+
+    copied = read(name, fixed)
+    assert [fault.sentence for fault in copied.faults] == []
+    assert copied.notes == []
+    assert set(use_kinds(copied, data).values()) == {"data"}
+    names = [*next(iter(copied.uses.values()))["takes"]]
+    samples = [sample["write"] for sample in use_samples(reading, data)]
+    assert samples and all(
+        f"({', '.join(names)} を渡す" in sample for sample in samples
+    )
+    written = read(name, "\n".join(samples))
+    assert [fault.sentence for fault in written.faults] == []
+
+
+@pytest.mark.parametrize("name", PLAIN)
+def test_other_tasks_are_not_told(name: str) -> None:
+    """
+    渡すものがデータか座標そのものの課題と, 雑音から作る課題では案内しない
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    """
+    reading = read(name)
+    assert [fault.sentence for fault in reading.faults] == []
+    assert [note for note in reading.notes if note.field == "uses"] == []
+    samples = use_samples(reading, PLAIN[name][2] or {})
+    assert samples and "を渡す" not in str(samples)
+
+
+@pytest.mark.parametrize(("name", "line", "part", "fixed"), [
+    # 固定の表は件ごとに変わらない
+    ("waves", "結果 (受信機 を渡す): A(特徴)", "には、測った値を渡せません", ""),
+    ("waves", "結果 (波, 届く波 を渡す): A(特徴)", "計算に使わないので",
+     "結果 (波 を渡す): A(特徴)"),
+    # 式で使っている名前を付けても, 直した行に渡す名前が残る
+    ("waves", "向き (波 を渡す): A(特徴)", "式で使っている名前と同じ",
+     "向きの見本 (波 を渡す): A(特徴)"),
+    ("waves", "結果 (音 8 kHz、届く波 を渡す): A(特徴)", "もう一度雑音を足します",
+     "結果 (波 を渡す、音 8000 Hz): A(特徴)"),
+    # 渡した後に, もう一度雑音を足す
+    ("waves", "結果 (届く波 を渡す): A(特徴)", "波 の式がもう一度雑音を足します",
+     "結果 (波 を渡す): A(特徴)"),
+    ("waves", "結果 (波 + 1 を渡す): A(特徴)", "式は渡せないので", ""),
+    ("waves", "結果 (波 を渡す、立体): A(特徴)", "並べて見せる値と、音か道", ""),
+    # 測るときに決まっている印も要る
+    ("hidden", "結果 (隠した を渡す): G(隠した, 印)", "計算には 印 も要ります",
+     "結果 (隠した, 印 を渡す): G(隠した, 印)"),
+    ("sense", "結果 (測定 を渡す): G(測定) - 信号", "計算には 信号 も要ります",
+     "結果 (測定, 信号 を渡す): G(測定) - 信号"),
+    # 時刻が先頭に並ぶ, 繰り返しの値
+    ("spring", "結果 (x を渡す): A(動き)", "einsum('abc->bac', x)", "")
+])
+def test_wrong_names_are_told(
+    name: str, line: str, part: str, fixed: str
+) -> None:
+    """
+    渡せない名前には理由を伝え, 直した行があれば, 写すと読めるようになる
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    line: str
+        学習の後に使う値の行
+    part: str
+        伝える文の一部
+    fixed: str
+        直した行の例 (無ければ空)
+    """
+    fault, = read(name, line).faults
+    assert fault.field == "uses" and part in fault.sentence
+    assert fault.example == fixed
+    if fixed:
+        assert read(name, fixed).faults == []
+
+
+def test_task_without_model_takes_nothing() -> None:
+    """
+    学習するモデルの無い課題では, 測った値を渡せないことを伝える
+    """
+    reading = read_compose(
+        "a: 求める 3\n予測 = x @ a", "差: mean((予測 - y[:, 0])^2)",
+        data={"x": [3], "y": [1]}, uses="結果 (予測 を渡す): 予測"
+    )
+    fault, = reading.faults
+    assert "「を渡す」を消してください" in fault.sentence
+
+
+def test_shared_draws_are_told() -> None:
+    """
+    渡す値を作るときに引いた乱数を, 渡した後の計算でも使うなら, 一緒に渡す行を案
+    内する
+    """
+    names, terms, data, *_ = GUESSED["hidden"]
+    names = names.replace("uniform_noise(image)", "uniform(256, 1, 8, 8)")
+    reading = read_compose(names, terms, data=data,
+                           uses="結果 (隠した を渡す): G(隠した, 印)")
+    assert reading.faults == []
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert "引き直すと、渡した値と合わなくなります" in note.sentence
+    assert note.example == "結果 (隠した, 印 を渡す): G(隠した, 印)"

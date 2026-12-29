@@ -17,6 +17,9 @@ import pytest
 from composed import FORMULAS, PART, composed
 from ml_quest import answer, make_project, next_steps, stage_needs
 from ml_quest.compose_role import bundled_uses, read_composed
+from ml_quest.compose_samples import (
+    WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_USE_SAMPLES
+)
 from test_compose_calculated import calculated
 from test_compose_training import export_dataset
 
@@ -248,6 +251,46 @@ def test_trained_formula_is_usable(tmp_path: Path) -> None:
     text = train(tmp_path)
     assert "推論パッケージを作れませんでした (ValueError): " in text
     assert "保存先: " in text
+
+
+def test_measured_values_are_usable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    式で作った電波から向きを当てる見本を写した課題は, 学習した後に, 向きの分から
+    ない電波の配列を渡して計算できる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setitem(FORMULAS, "waves", tuple(
+        "\n".join(row["write"] for row in rows)
+        for rows in (WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, [],
+                     WAVE_USE_SAMPLES)
+    ))
+    problem = composed("waves")
+    assert stage_needs(problem)["infer"]["needed"]
+    for module in TRAINING:
+        pytest.importorskip(module)
+    make_project(problem, tmp_path)
+    assert MADE.format("推定した向き") in train(tmp_path)
+    place = next((tmp_path / "outputs").glob("*/*/*")) / "inference"
+    row, = json.loads((place / "formulas.json").read_text("utf-8"))["formulas"]
+    inference = pytest.importorskip("ml_inference")
+    numpy = pytest.importorskip("numpy")
+    numbers = numpy.random.default_rng(0)
+    waves = numpy.exp(1j * numbers.uniform(-3, 3, (5, 8))).astype("complex64")
+    frame = inference.predict(place / row["bundle"], waves)
+    assert list(frame["status"]) == ["ok"] * 5
+    assert frame["推定した向き"].notna().all()
 
 
 def test_solved_shape_is_usable(tmp_path: Path) -> None:
