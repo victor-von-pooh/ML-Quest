@@ -206,5 +206,5 @@ def test_route_is_told_in_readme() -> None:
     道の図で残す値があるときだけ, README に図の名前と印の読み方を書く
     """
     for line, told in (("通った道 (道): 場所", True), ("通った道: 場所", False)):
-        text = "\n".join(result_lines(read("cart", line), False, False))
+        text = "\n".join(result_lines(read("cart", line), False, ""))
         assert ("`_path` が付く" in text) is told

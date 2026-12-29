@@ -17,7 +17,7 @@ from ml_quest.check import (
 from ml_quest.compose_language import writing_names
 from ml_quest.compose_role import (
     bundled_uses, compose_texts, has_only_answers, is_composed,
-    loading_options, read_composed, used_data
+    loading_options, read_composed, unbundled_lines, used_data
 )
 from ml_quest.content_shapes import COMPLEX_DTYPE
 from ml_quest.data import (
@@ -1260,6 +1260,8 @@ def stage_needs(
             needs["infer"]["reason"] = USES_NEEDS
         elif has_only_answers(problem, reading):
             needs["infer"]["reason"] = SETTLED_NEEDS
+        elif lines := unbundled_lines(problem, reading):
+            needs["infer"]["reason"] = "".join(lines)
         if solved:
             needs["infer"]["reason"] = ANSWER_NEEDS
         if reading.law is not None:
