@@ -1795,7 +1795,8 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         # カメラのある記録には, まねる例と動きのモデルの例だけを合わせる
         columns = filmed if kind in PICTURED else None
         kind = PICTURED.get(kind, kind)
-    elif kind == "choices":
+    elif kind in ("choices", "pictures"):
+        # カメラの無い記録には, 写真を見る例を合わせられない
         columns = None
     drafted = placed_kind({
         name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
@@ -1822,7 +1823,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
     elif kind == "pictures":
         sentences += frame_sentences(problem, columns, drafted) if (
             columns
-        ) else []
+        ) else unfilmed_sentences(problem)
         sentences += picture_guides(problem, columns is not None)
     elif filmed and kind == "world":
         sentences += filmed_guides(filmed)
@@ -1889,6 +1890,34 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "から学び、その中で動かし方を学ぶ例に替わります。"
         )
     sentences.append("残りの問いに答えると、学習のコードを書き出せます。")
+
+    return sentences
+
+
+def unfilmed_sentences(problem: dict) -> list[str]:
+    """
+    写真を見て実演をまねる課題に, 使える写真の無い記録を入れたことと, 直し方の文を
+    作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (実演の記録を入れていないか, カメラのある記録なら空)
+    """
+    record = demonstrations_of(problem)
+    sentences = [
+        "入れた記録には、モデルに渡せる写真がありません。深度のカメラだけの記録も"
+        "、深度をまだ使えないので、同じです。写真も見て動くなら、カラーのカメラの写"
+        "真か動画がある記録を入れてください。写真を使わないなら、「"
+        f"{BY_ID[f'{PART}.materials']['title']}」の答えを「"
+        f"{answer_names('materials', ['trajectory'])[0]}」だけにしてください。入れ"
+        "た記録の状態から操作を決める式の例に替わります。"
+    ] if record and not record.get("cameras") else []
 
     return sentences
 
