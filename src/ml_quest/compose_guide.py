@@ -79,6 +79,10 @@ def known_names(problem: dict) -> list[dict]:
             text = (f"{CONTENT_TEXTS[kind]}と組にした"
                     f"{KIND_WORDS.get(trait.get('kind'), '配列')}"
                     + (f"「{origin}」" if origin else ""))
+            if trait.get("few"):
+                count, total = trait["few"]
+                text += (f"。{total:,} 件のうち {count:,} 件にしか無いので、式で"
+                         "使うと、残りの件は学習に使いません")
         elif traits.get(name, {}).get("classes"):
             written = traits[name].get("written")
             text = CONTENT_TEXTS[kind] + (

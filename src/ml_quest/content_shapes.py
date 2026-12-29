@@ -95,9 +95,10 @@ def content_shapes(
         んだ画像か音声なら, そのフォルダの名前), origin (2 種類以上の配列を集めた
         1 件の, 入力と正解の種類の名前). 画像や音声や配列と組にしたものでは,
         さらに material (データセットの中の名前), column (場所を持つ列), lacking
-        (相手の無い件があれば True). 組にしたのが画像か音声なら kind (種類) と,
-        件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
-        (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
+        (相手の無い件があれば True), few (2 種類以上の配列を集めた 1 件の, 半分よ
+        り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
+        kind (種類) と, 件の側とそろえる手順があれば steps. 一緒に置いた表の列で
+        は, beside (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
         との番号を付けるなら, column_kinds が kinds と names に替える), 表でなく
         .npz に配列として入っていたなら packed (True), 1 つの .npy に並べた時刻
@@ -144,6 +145,7 @@ def content_shapes(
             **array_trait(item), "material": item["name"],
             "column": item["column"],
             **({"lacking": True} if item["column"] in partial else {}),
+            **({"few": few_items(item)} if few_items(item) else {}),
             **({"kind": item["kind"]} if item.get("kind") else {}),
             **({"steps": copy.deepcopy(item["steps"])}
                if item.get("steps") else {})
@@ -191,6 +193,30 @@ def content_shapes(
                    ]).items()}
 
     return shapes or None
+
+
+def few_items(item: dict) -> Optional[list[int]]:
+    """
+    1 件に集めた配列の種類が, 半分より少ない件にしか無いときに, 件の数を返す関数
+
+    Parameters
+    ----------
+    item: dict
+        組にした配列の, ML-EDA の記録
+
+    Returns
+    ----------
+    counts: Optional[list[int]]
+        ある件の数と全ての件の数 (半分以上にあるか, 2 種類以上の配列を集めた 1 件
+        でなければ None. 写真と組にしたカメラの位置や画像は, 相手のある写真だけを
+        使うので当てはめない)
+    """
+    lost = item.get("missing", 0) + item.get("unreadable", 0)
+    held = item.get("count", 0)
+    gathered = "main" in item and "kind" not in item
+    counts = [held, held + lost] if gathered and held < lost else None
+
+    return counts
 
 
 def recorded_traits(data: Any, record: dict) -> dict[str, dict]:

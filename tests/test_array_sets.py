@@ -535,6 +535,35 @@ def test_lacking_items_are_left_out(tmp_path: Path) -> None:
     assert any("heat" in text for text in notes(problem, "data.source"))
 
 
+@pytest.mark.parametrize("held", [6, 5])
+def test_few_items_stay_out_of_example(tmp_path: Path, held: int) -> None:
+    """
+    半分より少ない件にしか無い種類は, 式の例に入れない (入れると, 残りの件を学習に
+    使えない). 式で使える名前には残し, 使うとどうなるかを伝える
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}")
+    for index in range(held, ITEMS):
+        (source / f"heat/{index:03}.npy").unlink()
+    problem = attach_data(started(), str(source))
+    if reading(problem)["way"] != KINDS_WAY:
+        problem = answered(problem, SETS, KINDS_WAY)
+    problem = answered(problem, SOUGHT, "moved")
+    few = held < ITEMS // 2
+    names = problem["ml"]["parts"][0]["compose"]["names"]
+    assert ("heat" in names) != few
+    texts = {item["name"]: item["text"] for item in known_names(problem)}
+    assert ("12 件のうち 5 件にしか無い" in texts["heat"]) == few
+
+    # 書き出す件は, 式で使う種類がそろうもの
+    recipe = recipe_from(problem)["recipe"]
+    assert ("heat" in [
+        item["name"] for item in recipe.get("materials", [])
+    ]) != few
+    assert ("heat" in [
+        item.get("column") for item in recipe.get("steps", [])
+    ]) != few
+
+
 def test_other_data_forgets_answers(tmp_path: Path) -> None:
     """
     別の種類の配列のデータを入れると, 前のデータへの答えを消す. 同じ種類なら残す

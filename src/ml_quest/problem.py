@@ -1525,7 +1525,8 @@ def set_names(problem: dict) -> Optional[Sets]:
     Returns
     ----------
     sets: Optional[Sets]
-        配列の名前と形. 求めたい配列を選んでいないか, 形のそろわない配列や複素数
+        配列の名前と形 (少しの件にしか無い配列は, 入れると残りの件を学習に使えな
+        くなるので除く). 求めたい配列を選んでいないか, 形のそろわない配列や複素数
         の配列があれば, 例のままでは学習できないので None
     """
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
@@ -1533,7 +1534,7 @@ def set_names(problem: dict) -> Optional[Sets]:
         return None
     target = traits.get(TARGET_NAME) or {}
     others = {name: trait for name, trait in traits.items()
-              if "material" in trait}
+              if "material" in trait and not trait.get("few")}
     held = {main: traits.get(main) or {}, **others}
     if not target.get("origin") or any(
         not trait.get("shape") or trait.get("complex")
