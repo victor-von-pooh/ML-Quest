@@ -12,7 +12,9 @@ from ml_quest.compose_check import (
 from ml_quest.compose_compared import compared_message
 from ml_quest.compose_counts import COUNT, counted_message
 from ml_quest.compose_fit import misfit
+from ml_quest.compose_fixed_rows import fixed_rows, row_trees
 from ml_quest.compose_joined import joins_rows
+from ml_quest.compose_kinds import plain_text
 from ml_quest.compose_language import is_language, writing_names
 from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
@@ -266,8 +268,13 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             "ように、別の名前にしてください。",
             taken_title(f"{name}の見本", item, item.get("takes", []))
         )
+    fault = fixed_fault(checker, name, item)
+    if fault is not None:
+        return fault
     if item.get("takes"):
         message, example = dropped_message(checker, name, item)
+        if not message and kind == DATA and places:
+            message, example = untaken_message(checker, name, item, places)
         if not message:
             message, example = taken_message(reading, checker.data, name, item)
         if message:
@@ -322,6 +329,104 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     fault = Fault("uses", number, shown, message) if message else None
 
     return fault
+
+
+def fixed_fault(
+    checker: Checker, name: str, item: dict
+) -> Optional[Fault]:
+    """
+    行の数が決まっている求める値を, 件や点ごとの値とつなぐ使う値の, 直す所を返す関
+    数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: dict
+        使う値の設定
+
+    Returns
+    ----------
+    fault: Optional[Fault]
+        直す所 (無ければ None). 学習では使わない途中の量の中にあれば, その行を指す
+    """
+    reading = checker.reading
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+    rows = row_trees(Shapes(reading, checker.data, OUTSIDE), tree)
+
+    # 立体と輪郭の行の掛け算は, 後で, 格子の配列とみなして確かめる
+    formed = form_of(item) is not None
+    for place, key, part in (
+        *(("names", row, part) for row, part in rows.items()),
+        ("uses", name, tree)
+    ):
+        message, fixes = fixed_rows(checker, part, formed)
+        if not message:
+            continue
+        number, shown = reading.lines[(place, key)]
+
+        # 直した行にも直す所があるなら, 写しても進めないので, 次の直し方を出す
+        fixes = [
+            (way, text) for way, text in fixes if place == "names"
+            or use_fault(checker, name, {**item, "formula": text}) is None
+        ]
+        if not fixes:
+            return Fault(place, number, shown, message)
+        way, text = fixes[0]
+        text = like_written(plain_text(reading, text), shown)
+        example = f"{key} = {text}" if place == "names" else (
+            titled(reading, place, name, text)
+        )
+        return Fault(place, number, shown, message + way, example)
+
+    return None
+
+
+def untaken_message(
+    checker: Checker, name: str, item: dict, places: list[str]
+) -> tuple[str, str]:
+    """
+    データと範囲の座標の両方を使う行で, 測った値を渡さずに書けば, 範囲全体の図にな
+    ることを伝える文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: dict
+        使う値の式と, 渡す名前
+    places: list[str]
+        式が使う座標の名前
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (途中の量に測った値を渡す行では空)
+    example: str
+        直した行 (決まらなければ空)
+    """
+    names = item["takes"]
+    if not {*names} <= {*places, *checker.data}:
+        return "", ""
+    plain = {key: value for key, value in item.items()
+             if key not in ("takes", "lent")}
+    message, example = spread_use(checker, name, plain, places)
+    if message:
+        return message, example
+    given = "、".join(key for key in names if key not in places)
+    size = size_text(checker.reading.ranged[name].counts)
+    message = (
+        f"「を渡す」を消すと、1 件につき {size} の、範囲全体の値になります。"
+    ) + (
+        f"{given} は、書かなくても、学習の後に新しい値を渡せます。" if given else ""
+    )
+    line = taken_title(name, item, [])
+
+    return message, plain_text(checker.reading, line)
 
 
 def dropped_message(
