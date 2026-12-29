@@ -148,7 +148,7 @@ class Checker:
         ] if begins and begins_from_data(self.reading) else []
         usable = [*self.reading.constants, *sorted(self.reading.broken),
                   *unread_rows(self.reading), *columns]
-        message = chosen_message(text) or formula_error(
+        message = chosen_message(self, text) or formula_error(
             text, usable, mixed=True
         )
         if message is None:
@@ -190,7 +190,7 @@ class Checker:
         message: str
             直す所の文 (無ければ空)
         """
-        chosen = chosen_message(text)
+        chosen = chosen_message(self, text, looped)
         if chosen:
             return chosen
         names = [*self.names, PROGRESS, *([STEP] if looped else [])]

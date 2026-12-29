@@ -118,7 +118,7 @@ def repaired(
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
     fixed = spelled_logic(checker, spelled_chosen(
-        checker, plain_line(text).replace("**", "^")
+        checker, plain_line(text).replace("**", "^"), looped
     ))
     # keepdim= に書く True と False は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names

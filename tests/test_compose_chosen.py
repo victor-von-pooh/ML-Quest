@@ -1,5 +1,6 @@
 # [ ] の中に条件を書いて件を選ぼうとした式を, 画面の問いで断り, 同じ値になる書き
 # 方を書いた名前のまま出すことを確かめるテスト
+import ast
 import re
 
 import numpy as np
@@ -12,7 +13,7 @@ D: モデル 3 -> 3
 z = E(x)
 真ん中: 求める 1 x 3"""
 TERMS = "戻す: mse(D(z), x) + mean(真ん中^2)"
-DATA = {"x": [3], "笑顔": [1], "年齢": [1], "y": [3]}
+DATA = {"x": [3], "笑顔": [1], "年齢": [1], "y": [3], "絵": [3, 8, 8]}
 
 # 件を選んでまとめる式と, 条件を掛ける書き方に直した式
 SPELLED = [
@@ -37,7 +38,25 @@ SPELLED = [
      "mean(abs(D(z) - (y + 1)) * (年齢 > 30)) / mean(年齢 > 30)"),
     ("mean(z[笑顔 == 1] - mean(z[笑顔 == 0], dim=0), dim=0)",
      "sum((z - sum(z * (笑顔 == 0), dim=0) / sum(笑顔 == 0, dim=0))"
-     " * (笑顔 == 1), dim=0) / sum(笑顔 == 1, dim=0)")
+     " * (笑顔 == 1), dim=0) / sum(笑顔 == 1, dim=0)"),
+    # 条件と値の軸の数が違うときは, 条件の側をそろえる
+    ("mean(z[(笑顔[:, 0] = 1)], dim=0)",
+     "sum(z * (笑顔[:, 0:1] == 1), dim=0) / sum(笑顔[:, 0:1] == 1, dim=0)"),
+    ("mean(z[(笑顔[:, 0] == 1) & (年齢[:, -1] > 30)])",
+     "mean(z * ((笑顔[:, 0:1] == 1) * (年齢[:, -1:] > 30)))"
+     " / mean((笑顔[:, 0:1] == 1) * (年齢[:, -1:] > 30))"),
+    ("mse(z[年齢[:, 0] > 30], y[年齢[:, 0] > 30])",
+     "mean((z - y)^2 * (年齢[:, 0:1] > 30)) / mean(年齢[:, 0:1] > 30)"),
+    ("mean(z[:, 0][笑顔 == 1])",
+     "mean(z[:, 0] * (笑顔 == 1)[:, 0]) / mean((笑顔 == 1)[:, 0])"),
+    ("mean(z[:, 0][笑顔[:, 0] == 1])",
+     "mean(z[:, 0] * (笑顔[:, 0] == 1)) / mean(笑顔[:, 0] == 1)"),
+    ("mean(z[sum(y, dim=1) > 0], dim=0)",
+     "sum(z * reshape(sum(y, dim=1) > 0, -1, 1), dim=0)"
+     " / sum(reshape(sum(y, dim=1) > 0, -1, 1), dim=0)"),
+    ("mean(絵[笑顔 == 1], dim=0)",
+     "sum(絵 * reshape(笑顔 == 1, -1, 1, 1, 1), dim=0)"
+     " / sum(reshape(笑顔 == 1, -1, 1, 1, 1), dim=0)")
 ]
 
 
@@ -63,9 +82,58 @@ def measured(formula: str, title: str = "値") -> Reading:
     return reading
 
 
+class Chosen(ast.NodeTransformer):
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        """
+        条件を書いた [ ] を, 成り立つ件だけを取り出す関数の呼び出しに替えるメソ
+        ッド
+
+        Parameters
+        ----------
+        node: ast.Subscript
+            添字の付いた値
+
+        Returns
+        ----------
+        node: ast.expr
+            替えた式 (条件でなければ, 元の添字)
+        """
+        node = self.generic_visit(node)
+        index = node.slice.elts[0] if isinstance(
+            node.slice, ast.Tuple
+        ) else node.slice
+        named = isinstance(index, (ast.Compare, ast.BinOp))
+
+        return ast.Call(func=ast.Name(id="chosen", ctx=ast.Load()), args=[
+            node.value, index
+        ], keywords=[]) if named else node
+
+
+def chosen_rows(value: np.ndarray, condition: np.ndarray) -> np.ndarray:
+    """
+    条件が成り立つ件だけを取り出す関数
+
+    Parameters
+    ----------
+    value: np.ndarray
+        件数の軸が先頭の値
+    condition: np.ndarray
+        件ごとの条件 (件数 か 件数 x 1)
+
+    Returns
+    ----------
+    rows: np.ndarray
+        取り出した件
+    """
+    return value[condition.reshape(len(value)).astype(bool)]
+
+
 def computed(formula: str, table: dict) -> np.ndarray:
     """
     式の値を NumPy で計算する関数
+
+    条件を掛けた式の軸の数は直さない. 件数 と 件数 x 3 のように合わない値を掛け
+    た式は, 学習と同じように, ここでも計算できずに止まる
 
     Parameters
     ----------
@@ -79,15 +147,18 @@ def computed(formula: str, table: dict) -> np.ndarray:
     value: np.ndarray
         式の値. 条件を書いた [ ] は, 成り立つ件だけを取り出す
     """
-    text = re.sub(r"(?<![=!<>])=(?=\s*1\])", "==", formula).replace("^", "**")
-    text = re.sub(r"\[(.+?)(?:, :)?\](?!\])",
-                  lambda found: f"[({found[1]})[:, 0]]", text)
+    text = re.sub(r" = (?=1)", " == ", formula).replace("^", "**")
     for old, new in (("keepdim=", "keepdims="), (" dim=", " axis=")):
         text = text.replace(old, new)
-    value = eval(text, {
+    tree = ast.fix_missing_locations(Chosen().visit(ast.parse(
+        text, mode="eval"
+    )))
+    value = eval(compile(tree, "formula", "eval"), {
         "mean": np.mean, "sum": np.sum, "abs": np.abs, "D": np.tanh,
         "mse": lambda a, b: np.mean((a - b) ** 2),
-        "mae": lambda a, b: np.mean(np.abs(a - b)), **table
+        "mae": lambda a, b: np.mean(np.abs(a - b)),
+        "reshape": lambda a, *sizes: np.reshape(a, sizes),
+        "chosen": chosen_rows, **table
     })
 
     return value
@@ -108,7 +179,8 @@ def test_chosen_rows_are_weighed_with_the_same_value(
     table = {
         "z": source.normal(size=(40, 3)), "y": source.normal(size=(40, 3)),
         "笑顔": source.integers(0, 2, (40, 1)).astype(float),
-        "年齢": source.uniform(10, 60, (40, 1))
+        "年齢": source.uniform(10, 60, (40, 1)),
+        "絵": source.normal(size=(40, 3, 8, 8))
     }
     expected, value = (np.squeeze(computed(text, table))
                        for text in (formula, fixed))
@@ -119,6 +191,9 @@ def test_chosen_rows_are_weighed_with_the_same_value(
     ("max(E(y)[笑顔 == 1])",
      "sum(E(y) * (笑顔 == 1), dim=0) / sum(笑顔 == 1, dim=0)",
      "where(笑顔 == 1, E(y), 0)"),
+    ("max(z[笑顔[:, 0] == 1])",
+     "sum(z * (笑顔[:, 0:1] == 1), dim=0) / sum(笑顔[:, 0:1] == 1, dim=0)",
+     "where(笑顔[:, 0:1] == 1, z, 0)"),
     # 選んだ後の件の数で値が変わる使い方は, 例の行を作らない
     ("mean(softmax(z[笑顔 == 1], dim=0), dim=0)",
      "sum(z * (笑顔 == 1), dim=0) / sum(笑顔 == 1, dim=0)",
@@ -140,7 +215,19 @@ def test_other_uses_are_told_with_the_written_names(
     fault, = measured(formula).faults
     assert "では、成り立つ所だけを取り出せません" in fault.message
     assert f"成り立つ所の平均は {average}、" in fault.message
-    assert f"0 にした値は {zeroed} と書いてください" in fault.message
+    assert fault.message.endswith(f"0 にした値は {zeroed} と書いてください。")
+    assert fault.example == ""
+
+
+def test_unknown_sizes_have_no_example() -> None:
+    """
+    値の大きさが分からなければ, 軸の数を直せないので, 例の行を出さずに, 軸の数を
+    そろえることを文で伝える
+    """
+    fault, = read_compose(NAMES, TERMS, "大きさ: mean(音[笑顔 == 1])",
+                          data={**DATA, "音": None}).faults
+    assert fault.message.endswith("条件の軸の数は、音 とそろえてください。")
+    assert "sum(音 * (笑顔 == 1), dim=0)" in fault.message
     assert fault.example == ""
 
 

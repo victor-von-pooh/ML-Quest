@@ -2,17 +2,21 @@
 # は 0 か 1 なので, 番号として使うと, 成り立つ所でなく 0 番目と 1 番目を選ぶ
 import ast
 import re
+from copy import copy
 from typing import TYPE_CHECKING, Optional
 
 from ml_quest.compose_logic import WORDS, is_logic, spliced
-from ml_quest.formula_syntax import clean_text
+from ml_quest.compose_shapes import OUTSIDE, Shapes
+from ml_quest.formula_syntax import FormulaError, clean_text, parse_formula
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
 
-# 中に [ ] を含まない [ ] と, その中の 1 つだけの =
-BRACKET = re.compile(r"\[[^\[\]]*\]")
-EQUAL = re.compile(r"(?<![<>=!])=(?!=)")
+# 括弧と, 1 つだけの =. ( は, 関数の括弧だけ名前の終わりから読む
+SIGNS = re.compile(r"\w\s*\(|[()\[\]]|(?<![<>=!])=(?!=)")
+
+# 列を 1 つ選んで, 軸を 1 つ減らす添字. 例: 笑顔[:, 0]
+COLUMN = re.compile(r"\[\s*:\s*,\s*(\d+|-1)\s*\]")
 
 # 件をまとめる関数. 条件を掛けた書き方に替えられる
 FOLDS = ("mean", "sum", "mse", "mae")
@@ -23,6 +27,38 @@ ONE_BY_ONE = (
     "abs", "sqrt", "exp", "log", "sin", "cos", "tan", "tanh", "sigmoid",
     "relu", "softplus", "sign", "floor", "ceil", "round", "clip", "stop"
 )
+
+
+def spelled_equals(text: str) -> str:
+    """
+    [ ] の中に 1 つだけ書いた = を, == に替える関数
+
+    関数の括弧の中の = は, 引数の名前に付けるものなので替えない
+
+    Parameters
+    ----------
+    text: str
+        式. 例: mean(z[笑顔 = 1], dim=0)
+
+    Returns
+    ----------
+    spelled: str
+        替えた式. 例: mean(z[笑顔 == 1], dim=0)
+    """
+    pieces, inside, start = [], [False], 0
+    for found in SIGNS.finditer(text):
+        sign = found.group()
+        if sign == "=":
+            pieces += [text[start:found.start()], "==" if inside[-1] else "="]
+            start = found.end()
+        elif sign in ")]":
+            inside = inside[:-1] or [False]
+        else:
+            # 計算の順を決める ( の中は, 外側と同じ扱い
+            inside.append(sign == "[" or sign == "(" and inside[-1])
+    spelled = "".join([*pieces, text[start:]])
+
+    return spelled
 
 
 def parsed(text: str) -> tuple[str, Optional[ast.expr]]:
@@ -41,7 +77,7 @@ def parsed(text: str) -> tuple[str, Optional[ast.expr]]:
     tree: Optional[ast.expr]
         構文木 (読めなければ None)
     """
-    source = BRACKET.sub(lambda found: EQUAL.sub("==", found.group()), text)
+    source = spelled_equals(text)
     for pattern, word in WORDS:
         source = pattern.sub(word, source)
     source = clean_text(source)
@@ -100,14 +136,199 @@ def bracketed(source: str, node: ast.expr) -> str:
     return text if simple else f"({text})"
 
 
-def chosen_message(text: str) -> str:
+def wrapped(text: str) -> str:
+    """
+    掛けても計算の順が変わらないように, 要るときだけ括弧で囲んだ式を返す関数
+
+    Parameters
+    ----------
+    text: str
+        式
+
+    Returns
+    ----------
+    shown: str
+        式
+    """
+    source = clean_text(text)
+    shown = bracketed(source, ast.parse(source, mode="eval").body)
+
+    return shown
+
+
+def is_readable(checker: "Checker", text: str) -> bool:
+    """
+    式の形だけは読めるかを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    readable: bool
+        読めれば True (知らない名前があってもよい)
+    """
+    try:
+        parse_formula(text, checker.models, mixed=True)
+    except FormulaError:
+        return False
+
+    return True
+
+
+def sized(checker: "Checker", looped: bool = False) -> Optional[Shapes]:
+    """
+    まだ直す所の残る課題で, 式の値の大きさを求めるものを作る関数
+
+    Parameters
+    ----------
+    checker: Checker
+        読んだ行と, データの 1 件の形を持つもの
+    looped: bool = False
+        繰り返しの中で計算する式か
+
+    Returns
+    ----------
+    shapes: Optional[Shapes]
+        大きさを求めるもの (読めない行を除いても作れなければ None)
+    """
+    reading = copy(checker.reading)
+    reading.values = {
+        name: text for name, text in reading.values.items()
+        if is_readable(checker, text)
+    }
+    try:
+        shapes = Shapes(reading, checker.data, None if looped else OUTSIDE)
+    except FormulaError:
+        shapes = None
+
+    return shapes
+
+
+def sizes_of(
+    checker: "Checker", shapes: Optional[Shapes], text: str
+) -> Optional[list]:
+    """
+    式の値の大きさを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    shapes: Optional[Shapes]
+        大きさを求めるもの
+    text: str
+        式
+
+    Returns
+    ----------
+    sizes: Optional[list]
+        件数の軸を含む大きさ (分からなければ None)
+    """
+    try:
+        sizes = shapes.tree(parse_formula(
+            text, checker.models, mixed=True
+        )) if shapes is not None else None
+    except FormulaError:
+        sizes = None
+
+    return sizes
+
+
+def kept_column(found: re.Match) -> str:
+    """
+    列を 1 つ選ぶ添字を, 軸を減らさずに同じ列を選ぶ範囲にする関数
+
+    Parameters
+    ----------
+    found: re.Match
+        COLUMN に合った所
+
+    Returns
+    ----------
+    text: str
+        範囲. 例: [:, 0:1] ([:, -1] なら [:, -1:])
+    """
+    number = int(found[1])
+    text = f"[:, {number}:{number + 1 if number >= 0 else ''}]"
+
+    return text
+
+
+def fitted(
+    checker: "Checker", shapes: Optional[Shapes], value: str, asked: str,
+    axis: int = 0
+) -> str:
+    """
+    値に掛けられるように, 条件の軸の数を値にそろえた式を返す関数
+
+    笑顔[:, 0] == 1 は件数だけの並びなので, 件数 x 3 の値にそのまま掛けると, 件
+    数を 3 と比べることになる
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    shapes: Optional[Shapes]
+        大きさを求めるもの
+    value: str
+        値の式. 例: z
+    asked: str
+        条件の式. 例: 笑顔[:, 0] == 1
+    axis: int = 0
+        条件で選ぶ軸
+
+    Returns
+    ----------
+    condition: str
+        条件の式. 例: 笑顔[:, 0:1] == 1 (大きさが分からないか, そろえ方が分から
+        なければ空)
+    """
+    whole, given = (sizes_of(checker, shapes, text)
+                    for text in (value, asked))
+    if whole is None or given is None or not given:
+        return ""
+
+    # 選ぶ軸より後ろに要る, 大きさ 1 の軸の数
+    after = len(whole) - axis - 1
+    kept = COLUMN.sub(kept_column, asked)
+    ones = ", 1" * after
+    if len(given) == len(whole) or len(given) == 1 and after == 0:
+        condition = asked
+    elif len(given) == 1 and after == 1 and kept != asked and len(
+        sizes_of(checker, shapes, kept) or []
+    ) == 2:
+        condition = kept
+    elif len(given) == 1 or axis == 0 and after and all(
+        size == 1 for size in given[1:]
+    ):
+        condition = f"reshape({asked}, -1{ones})"
+    elif axis == after == 0 and given[1:] == [1]:
+        condition = f"({asked})[:, 0]"
+    else:
+        condition = ""
+
+    return condition
+
+
+def chosen_message(
+    checker: "Checker", text: str, looped: bool = False
+) -> str:
     """
     [ ] の中に条件を書いて, 成り立つ所だけを取り出そうとした式を断る文を返す関数
 
     Parameters
     ----------
+    checker: Checker
+        名前の表を持つもの
     text: str
         式. 例: mean(z[笑顔 == 1], dim=0)
+    looped: bool = False
+        繰り返しの中で計算する式か
 
     Returns
     ----------
@@ -119,17 +340,20 @@ def chosen_message(text: str) -> str:
                  if condition_of(node) is not None), None)
     if node is None:
         return ""
-    value, condition = node.value, condition_of(node)
+    condition = condition_of(node)
     axis = node.slice.elts.index(condition) if isinstance(
         node.slice, ast.Tuple
     ) else 0
-    asked, held = spliced(source, condition), bracketed(source, condition)
-    plain = spliced(source, value)
+    asked, value = (spliced(source, part) for part in (condition, node.value))
+    fit = fitted(checker, sized(checker, looped), value, asked, axis)
+    used = fit or asked
     message = (
         f"[ ] の中の条件「{asked}」では、成り立つ所だけを取り出せません。成り立"
-        f"つ所の平均は sum({bracketed(source, value)} * {held}, dim={axis}) / "
-        f"sum({asked}, dim={axis})、成り立たない所を 0 にした値は where({asked}"
-        f", {plain}, 0) と書いてください。"
+        f"つ所の平均は sum({wrapped(value)} * {wrapped(used)}, dim={axis}) / "
+        f"sum({used}, dim={axis})、成り立たない所を 0 にした値は where({used}, "
+        f"{value}, 0) と書いてください。" + (
+            "" if fit else f"条件の軸の数は、{value} とそろえてください。"
+        )
     ).replace("**", "^")
 
     return message
@@ -178,26 +402,28 @@ def picks_in(
 
 
 def weighed(
-    source: str, call: ast.Call, models: tuple[str, ...]
+    checker: "Checker", shapes: Optional[Shapes], source: str, call: ast.Call
 ) -> str:
     """
     条件で選んだ件をまとめる計算を, 条件を掛ける書き方に替える関数
 
     Parameters
     ----------
+    checker: Checker
+        名前の表を持つもの
+    shapes: Optional[Shapes]
+        大きさを求めるもの
     source: str
         式の全体
     call: ast.Call
         件をまとめる関数の呼び出し
-    models: tuple[str, ...]
-        モデルの名前
 
     Returns
     ----------
     text: str
         替えた書き方 (同じ値になると言い切れなければ空)
     """
-    found = [picks_in(part, models) for part in call.args]
+    found = [picks_in(part, tuple(checker.models)) for part in call.args]
     picks = [pick for part in found for pick in part or []]
     same = {ast.dump(condition_of(pick)) for pick in picks}
     options = {item.arg: item.value for item in call.keywords}
@@ -221,12 +447,16 @@ def weighed(
         lone = isinstance(part, (ast.Name, ast.Call, ast.Subscript))
         text = shown.decode()
         parts.append(text if lone else f"({text})")
-    condition = condition_of(picks[0])
-    asked, held = spliced(source, condition), bracketed(source, condition)
     value = parts[0] if not paired else (
         f"({parts[0]} - {parts[1]})^2" if call.func.id == "mse"
         else f"abs({parts[0]} - {parts[1]})"
     )
+    asked = fitted(checker, shapes, value, spliced(
+        source, condition_of(picks[0])
+    ))
+    if not asked:
+        return ""
+    held = wrapped(asked)
     ends = "".join(f", {name}={ast.unparse(item)}"
                    for name, item in options.items())
     if call.func.id == "sum":
@@ -266,7 +496,9 @@ def is_tight(tree: ast.expr, call: ast.Call) -> bool:
     return tight
 
 
-def spelled_chosen(checker: "Checker", text: str) -> str:
+def spelled_chosen(
+    checker: "Checker", text: str, looped: bool = False
+) -> str:
     """
     条件で選んだ件の平均や合計を, 条件を掛ける書き方に直す関数
 
@@ -276,6 +508,8 @@ def spelled_chosen(checker: "Checker", text: str) -> str:
         名前の表を持つもの
     text: str
         式. 例: mean(z[笑顔 == 1], dim=0) - 真ん中
+    looped: bool = False
+        繰り返しの中で計算する式か
 
     Returns
     ----------
@@ -283,13 +517,17 @@ def spelled_chosen(checker: "Checker", text: str) -> str:
         直した式. 例: sum(z * (笑顔 == 1), dim=0) / sum(笑顔 == 1, dim=0) - 真ん
         中 (直す所が無いか, 1 つでも直せない所があれば, 元の式)
     """
-    models = tuple(checker.models)
-    spelled = text
-    while chosen_message(spelled):
+    shapes, spelled = None, text
+    while True:
         source, tree = parsed(spelled)
+        if not any(condition_of(node) is not None
+                   for node in ast.walk(tree or ast.Constant(0))):
+            return spelled
+        shapes = shapes or sized(checker, looped)
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                  and isinstance(node.func, ast.Name) and node.func.id in FOLDS]
-        found = [(call, weighed(source, call, models)) for call in calls]
+        found = [(call, weighed(checker, shapes, source, call))
+                 for call in calls]
         call, fixed = next((item for item in found if item[1]), (None, ""))
         if call is None:
             return text
@@ -298,5 +536,3 @@ def spelled_chosen(checker: "Checker", text: str) -> str:
         whole = source.encode()
         spelled = (whole[:call.col_offset] + fixed.encode()
                    + whole[call.end_col_offset:]).decode().replace("**", "^")
-
-    return spelled
