@@ -193,6 +193,12 @@ def settle_ready(
                 "「全体」を付けられるのは、画像と音のモデルだけです。"
                 f"{place} は言語モデルなので、「全体」を消してください。"
             )))
+        elif "layer" in network:
+            faults.append((name, (
+                "層の番号を書けるのは、画像、音、文の特徴を取り出すモデルだけで"
+                f"す。{place} は続きを書く言語モデルで、続きを最後の層の値から決"
+                f"めるので、「, 層 {network['layer']}」を消してください。"
+            )))
 
     return faults
 
@@ -243,6 +249,12 @@ def latent_fault(
         message = (
             "「全体」を付けられるのは、画像と音の特徴を取り出すモデルだけです。"
             f"{place} は VAE なので、「全体」を消してください。"
+        )
+    elif "layer" in network:
+        message = (
+            "層の番号を書けるのは、画像、音、文の特徴を取り出すモデルだけです。"
+            f"{place} は VAE なので、「, 層 {network['layer']}」を消してください"
+            "。"
         )
     else:
         message = ""
@@ -858,7 +870,7 @@ def fitting_text(
 
 def kept_text(reading: Reading) -> str:
     """
-    公開のモデルの重みを学習で変えるかを伝える文を返す関数
+    公開のモデルの重みを学習で変えるかと, どの層の特徴を使うかを伝える文を返す関数
 
     Parameters
     ----------
@@ -885,5 +897,10 @@ def kept_text(reading: Reading) -> str:
         f"{'、'.join(settled)} は配られた重みのまま使い、学習では変えません。"
         if settled else ""
     ])
+    for name in public_names(reading):
+        layer = reading.networks[name].get("layer")
+        if layer is not None:
+            place = f"{layer} 番目の層" if layer else "最初の層に入る前"
+            text += f"{name} が出すのは、{place}の特徴です。"
 
     return text

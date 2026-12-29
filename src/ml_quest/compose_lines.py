@@ -142,7 +142,8 @@ LANGUAGE_LINE = re.compile(
 READY_NAME = re.compile(r"[\w.-]+/[\w.-]+(?:\s*,.*)?$")
 
 # 既製のモデルの名前の後に書ける, 学習の決まりと出すもの
-READY_OPTION = r"LoRA\s*\d*|固定|全体|encoder|decoder"
+READY_LAYER = r"(?:層|layer)\s*\d+|\d+\s*層目"
+READY_OPTION = rf"LoRA\s*\d*|固定|全体|encoder|decoder|{READY_LAYER}"
 
 # 数だけを並べた行. 「=」でつないでも, 決まっている値として読む. 例: [[1, 2],
 # [3, 4]]. np.array([1, 2], dtype=float) の形の行には, 直した例を出す
@@ -2708,9 +2709,9 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
         れば lora. 学習しないなら frozen)
     network: dict
         pretrained (Hugging Face の名前か, フォルダの場所) と, 「全体」と書いて
-        あれば whole, VAE の使い方を書いてあれば part (encoder か decoder). 言
-        語モデル, 画像のモデル, 音のモデル, VAE のどれかは, データを見てから決
-        める (compose_public.settle_ready)
+        あれば whole, 層の番号を書いてあれば layer, VAE の使い方を書いてあれば
+        part (encoder か decoder). 言語モデル, 画像のモデル, 音のモデル, VAE の
+        どれかは, データを見てから決める (compose_public.settle_ready)
 
     Raises
     ----------
@@ -2747,13 +2748,22 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
             network["whole"] = True
         elif text.lower() in ("encoder", "decoder"):
             network["part"] = text.lower()
+        elif re.fullmatch(READY_LAYER, text, re.IGNORECASE):
+            network["layer"] = int(re.sub(r"\D", "", text))
+        elif re.match(r"(?:層|layer)(?![^\W\d_])", text, re.IGNORECASE):
+            raise LineError(
+                f"「{text}」を読めません。層の番号には、0 以上の整数を書いてくだ"
+                "さい。最後の層を使うなら、何も書かないでください。",
+                f"{name}: 既製のモデル {place}, 層 6"
+            )
         else:
             raise LineError(
                 f"「{text}」を読めません。既製のモデルの名前の後に書けるのは、"
                 "LoRA 8 (数は rank)、固定、全体 (画像と音のモデルで、1 件に 1 "
-                "本の特徴)、encoder と decoder (VAE で、画像を潜在表現に移す側"
-                "と、画像に戻す側) です。何も書かなければ、言語モデルは全ての重"
-                "みを学習し、画像、音、文のモデルは固定します。",
+                "本の特徴)、層 6 (画像、音、文のモデルで、6 番目の層の特徴)、en"
+                "coder と decoder (VAE で、画像を潜在表現に移す側と、画像に戻す"
+                "側) です。何も書かなければ、言語モデルは全ての重みを学習し、画"
+                "像、音、文のモデルは固定して、最後の層の特徴を使います。",
                 f"{name}: 既製のモデル {place}, LoRA 8"
             )
     if "lora" in model and "frozen" in model:

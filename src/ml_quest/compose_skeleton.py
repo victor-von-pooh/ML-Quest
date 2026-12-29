@@ -44,9 +44,9 @@ from ml_quest.compose_public import (
     public_names
 )
 from ml_quest.compose_public_skeleton import (
-    FED_NOTE, PUBLIC_NOTE, SOUND_PART, TERMS_LINES, TERMS_PART, TUNED_BATCH,
-    TUNED_EPOCHS, TUNED_LINES, TUNED_UPDATES, fed_lines, fed_part,
-    feeding_first, public_changes, public_results, tunes_public
+    FED_NOTE, LAYER_PART, PUBLIC_NOTE, SOUND_PART, TERMS_LINES, TERMS_PART,
+    TUNED_BATCH, TUNED_EPOCHS, TUNED_LINES, TUNED_UPDATES, fed_lines,
+    fed_part, feeding_first, public_changes, public_results, tunes_public
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
@@ -1394,8 +1394,9 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開のモデ
         ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 既製のモ
         デルは spec と pretrained だけ (言語モデル以外では reads と gives, 画像
-        の特徴を取り出すモデルでは side と, 画像の大きさを自分で合わせるなら
-        resize も) で, LoRA を切って呼ぶだけのモデルの行は無い
+        の特徴を取り出すモデルでは side, 層の番号を書いたモデルでは layer, 画
+        像の大きさを自分で合わせるなら resize も) で, LoRA を切って呼ぶだけのモ
+        デルの行は無い
     """
     data = read_shapes(problem, reading)
     shapes = Shapes(reading, data)
@@ -1417,6 +1418,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
                         **({"resize": True} if name in own_sides(reading)
                            else {})}
                        if network["reads"] == IMAGE and "part" not in network
+                       else {}),
+                    **({"layer": network["layer"]} if "layer" in network
                        else {}),
                     "gives": PARTS[network["part"]][1] if "part" in network
                     else "summary" if network.get("whole") or (
@@ -1592,6 +1595,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     split = bool(names) and not takes_all_rows(problem, reading)
     own = [row for row in rows.values() if "inputs" in row]
     public, texts = public_names(reading), bool(reading.sequences)
+    picked = any("layer" in row for row in rows.values())
     ready, writers = ready_names(reading) or public, writing_names(reading)
 
     # 音のモデルに渡す音の周波数は, 音のデータの手順からしか分からない
@@ -1697,10 +1701,14 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(TERMS_PART.substitute(
             title=BY_ID[COMPOSE_KEYS["names"]]["title"]
         ))
+    if picked:
+        parts.append(LAYER_PART.substitute(
+            title=BY_ID[COMPOSE_KEYS["names"]]["title"]
+        ))
     if sounded:
         parts.append(SOUND_PART)
     if own:
-        parts += [fed_part(bool(names))] if fed else []
+        parts += [fed_part(bool(names), picked)] if fed else []
         fill = FILL_LINES
         if any({"periodic", "near"} & set(port) for row in own
                for port in row.get("inputs", {}).values()):
@@ -1915,6 +1923,8 @@ def main_text(
         "        ]" if reading.measured else
         f"\n        errors.append(\n{hint}        )"
     )
+    if any("layer" in row for row in rows.values()):
+        advice = "\n        stop_layers(cfg, errors)" + advice
     noted = [word for word, used in (("データ", names), ("モデル", rows))
              if used]
 

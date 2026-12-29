@@ -54,7 +54,7 @@ def linked(
     return names
 
 
-def save_eyes(path: Path) -> Path:
+def save_eyes(path: Path, depth: int = 1) -> Path:
     """
     重みが乱数の, 小さな画像のモデルを保存する関数
 
@@ -62,6 +62,8 @@ def save_eyes(path: Path) -> Path:
     ----------
     path: Path
         書く場所
+    depth: int = 1
+        層の数
 
     Returns
     ----------
@@ -74,7 +76,7 @@ def save_eyes(path: Path) -> Path:
     # 乱数の重みを大きめにして, 画像ごとに違う特徴を出す
     config = transformers.Dinov2Config(
         image_size=SIDE, patch_size=14, hidden_size=WIDTH, mlp_ratio=2,
-        num_hidden_layers=1, num_attention_heads=2, initializer_range=0.5
+        num_hidden_layers=depth, num_attention_heads=2, initializer_range=0.5
     )
     transformers.Dinov2Model(config).save_pretrained(path)
     transformers.BitImageProcessor(

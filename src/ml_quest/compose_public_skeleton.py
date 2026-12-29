@@ -28,8 +28,9 @@ PUBLIC_NOTE = (
     "# (image は画像, audio は音, text は文, latent は潜在表現), gives は出すもの"
     "\n"
     "# (summary は 1 件に 1 本の特徴, features は画像の位置か音の刻みごとの\n"
-    "# 特徴), side は画像の高さと幅. resize が true なら, 違う大きさの画像も,\n"
-    "# モデルの中で side に合わせてから読む\n"
+    "# 特徴), side は画像の高さと幅, layer は特徴を取り出す層の番号 (無ければ\n"
+    "# 最後の層). resize が true なら, 違う大きさの画像も, モデルの中で side に合\n"
+    "# わせてから読む\n"
 )
 FED_NOTE = (
     "# formula は, その式の値と同じ形にする所. 公開のモデルの特徴の数で決まるの"
@@ -127,6 +128,39 @@ TERMS_LINES = '''
 '''
 
 
+# 書いた番号の層を使えないときに, 直す行を伝える関数. 書ける番号の範囲は, モデル
+# を 1 回計算して決まるので, 式を 1 回計算したときのエラーの文から取り出す
+LAYER_PART = Template('''
+
+def stop_layers(cfg: Any, errors: list) -> None:
+    """
+    公開のモデルの, 書いた番号の層を使えないときに, 直す行を伝えて終える関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (networks)
+    errors: list
+        式を 1 回計算したときの, エラーの文
+
+    Returns
+    ----------
+    None
+    """
+    mark = "LayerError "
+    found = next((text for text in errors if mark in text), None)
+    if found is None:
+        return
+    rows = {name: row.layer for name, row in cfg.networks.items()
+            if "layer" in row}
+    used = [name for name in rows if f"{name}(" in found] or list(rows)
+    stop("公開のモデルの、書いた番号の層を使えません。", [
+        found.split(mark, 1)[1], "問題の設定の「$title」の "
+        + "、".join(f"{name} の行の「, 層 {rows[name]}」" for name in used)
+        + "を直して、同じ場所に書き出し直してください。"
+    ])
+''')
+
 # 公開のモデルの特徴から計算する値を, 学習の前に求める関数
 FED_PART = Template('''
 
@@ -150,7 +184,7 @@ def fed_values(cfg: Any, formula: str, networks: dict$argument) -> Any:
     """
     try:
         values = sample_value(cfg.compose, formula, networks$given)
-    except ValueError as error:
+    except ValueError as error:$layers
         stop("公開のモデルの特徴を計算できません。", [str(error)])
 
     return values
@@ -200,7 +234,7 @@ def fed_lines(fill: str, data: bool) -> str:
     return lines
 
 
-def fed_part(data: bool) -> str:
+def fed_part(data: bool, picked: bool) -> str:
     """
     公開のモデルの特徴から計算する値を求める関数の, 書き出すコードを返す関数
 
@@ -208,6 +242,8 @@ def fed_part(data: bool) -> str:
     ----------
     data: bool
         データを使う課題か
+    picked: bool
+        層の番号を書いた公開のモデルがあるか
 
     Returns
     ----------
@@ -218,7 +254,8 @@ def fed_part(data: bool) -> str:
         argument=", tensors: dict" if data else "",
         document="\n    tensors: dict\n        分割の名前から, 名前を付けたデー"
                  "タ" if data else "",
-        given=", tensors" if data else ""
+        given=", tensors" if data else "",
+        layers="\n        stop_layers(cfg, [str(error)])" if picked else ""
     )
 
     return part
