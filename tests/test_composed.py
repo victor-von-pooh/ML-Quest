@@ -871,6 +871,100 @@ def test_unfinished_training_is_told(
     assert "間違" not in after.text
 
 
+def neared(form: str, made: Any, held: Any = 0.0689) -> Evaluation:
+    """
+    作った値と学習のデータの近さの表を作る関数
+
+    Parameters
+    ----------
+    form: str
+        picture か array
+    made: Any
+        作った値の差
+    held: Any = 0.0689
+        学習に使っていない件の差
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        評価
+    """
+    row = {"name": "作った物", "column": "image", "form": form, "made": made,
+           "held": held, "count": 168}
+    evaluation = Evaluation(name="copies", split="test", kind="table",
+                            rows=[row], total_rows=1, columns=list(row))
+
+    return evaluation
+
+
+@pytest.mark.parametrize(("form", "called"), [
+    ("picture", "絵"), ("array", "データ")
+])
+def test_copies_of_training_data_are_told(form: str, called: str) -> None:
+    """
+    作った値が学習のデータのすぐ近くにしか無ければ, loss が良くても写しだと伝
+    え, 画面でできる次の手を勧める. 絵でない配列は絵と呼ばない
+    """
+    found = tables([aim("速度", 0.4, 2.0)])
+    before = verdict_of(found)
+    after = verdict_of([*found, neared(form, 0.0125)])
+    assert (before.level, after.level) == ("unknown", "unclear")
+    assert after.title == f"学習した{called}の写しが多く混じっています"
+    assert (f"「作った物」には、学習した{called}とほとんど同じ{called}が多く混"
+            f"じっています。一番近い学習の{called}との差は 0.0125 で、学習に使"
+            f"っていない{called}での差 0.0689 の 0.18 倍です。") in after.text
+    assert "「学習を起動」の画面で「エポック数」を減らして" in after.text
+    assert f"作る{called}は粗くなりやすいので、" in after.text
+    assert form == "picture" or "絵" not in after.text
+    assert after.text.startswith(before.text.split("。")[0])
+
+
+@pytest.mark.parametrize(("made", "told"), [
+    # 学習に使っていない件と同じくらい離れている
+    (0.0634, "「作った物」と一番近い学習の絵との差は 0.0634 で、"),
+    # 値の範囲が違うか, 崩れている
+    (0.09, "どの学習の絵とも離れているので、写しかどうかは分かりません。")
+])
+def test_far_values_are_not_called_new(made: float, told: str) -> None:
+    """
+    差が小さくないときも, 写しでないとは言い切らず, 見出しと良し悪しは変えない
+    """
+    found = tables([aim("速度", 0.4, 2.0)])
+    before = verdict_of(found)
+    after = verdict_of([*found, neared("picture", made)])
+    assert (after.title, after.level) == (before.title, before.level)
+    assert told in after.text and "写しではありません" not in after.text
+
+
+@pytest.mark.parametrize("table", [
+    neared("picture", None), neared("picture", 0.01, 0.0),
+    neared("sound", 0.01), Evaluation(
+        name="copies", split="test", kind="table", rows=[{"元": 1}],
+        total_rows=1, columns=["元"]
+    )
+])
+def test_unreadable_gaps_are_skipped(table: Evaluation) -> None:
+    """
+    差が数でないか, 同じ名前の別の表なら, 今までの結論のまま
+    """
+    found = tables([aim("速度", 0.4, 2.0)])
+    assert verdict_of([*found, table]) == verdict_of(found)
+
+
+def test_broken_conditions_are_told_before_copies() -> None:
+    """
+    条件を守れていなければ, 見出しは条件のことのまま, 写しも文で伝える
+    """
+    found = tables([aim("速度", 0.4, 2.0), condition("端", 1.0, 1.0, 1.0)])
+    verdict = verdict_of([*found, neared("picture", 0.0125)])
+    assert verdict.title == verdict_of(found).title
+    assert "学習した絵とほとんど同じ絵が多く混じっています。" in verdict.text
+    # 条件を守るために学習を長くすることと, 逆のことを勧めない
+    assert "学習の回数を増やして、" in verdict.text
+    assert "学習に使う絵を増やして、学習し直してください。" in verdict.text
+    assert "「エポック数」を減らして" not in verdict.text
+
+
 LONGER = ("「学習を起動」の画面で「エポック数」を増やして学習し直し、既知の値に近"
           "づくかを見てください。近づかなければ、式とデータを確認してください。")
 
@@ -929,6 +1023,11 @@ def test_model_short_of_known_value_is_told_to_train_longer(
     )
     solved = verdict_of([*found, starts])
     assert solved.title == title and LONGER not in solved.text
+
+    # 写しが多いモデルは, 長くすると写しが増えるので勧めない
+    copied = verdict_of([*found, neared("picture", 0.0125)])
+    assert LONGER not in copied.text
+    assert "「エポック数」を減らして" in copied.text
 
 
 def test_one_of_known_values_is_short() -> None:
