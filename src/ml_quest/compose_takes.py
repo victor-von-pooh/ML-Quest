@@ -344,10 +344,15 @@ def passed_values(
         trees += trees_of(name, book)
     passed = []
     for part in trees:
+        # 渡す値を ( ) に書いたモデルには, 定義の行に書いた値を渡さない
+        called = {node.func for node in ast.walk(part)
+                  if isinstance(node, ast.Call)}
         for node in ast.walk(part):
             if isinstance(node, ast.Call) and node.func.id in book.models:
                 passed += [(node.func.id, item) for item in node.args]
-            elif isinstance(node, ast.Name) and node.id in book.models:
+            elif isinstance(node, ast.Name) and node.id in book.models and (
+                node not in called
+            ):
                 passed += [(node.id, ast.Name(id=item))
                            for item in book.models[node.id]]
 
