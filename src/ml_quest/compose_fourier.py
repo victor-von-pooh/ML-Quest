@@ -145,11 +145,20 @@ class Waves:
             for name, item in getattr(reading, part).items()
         ]
 
-        # 式の中の値から, それを使う計算を引く表と, 名前ごとの数えた結果を保存
+        # 式の中の値から, それを使う計算を引く表と, 名前から, 使う所を引く表を保存
         self.parents = {id(child): node for row in self.rows
                         for node in ast.walk(row.tree)
                         for child in ast.iter_child_nodes(node)}
+        self.places: dict[str, list[tuple[Row, ast.AST]]] = {}
+        for row in self.rows:
+            for node in ast.walk(row.tree):
+                if isinstance(node, ast.Name):
+                    self.places.setdefault(node.id, []).append((row, node))
+
+        # 名前ごとの, 数えた結果と, 数だけで書いた式の値を保存. 同じ名前を何度も使う
+        # 式でも, 1 度だけ調べる
         self.found: dict[str, Counts] = {}
+        self.numbers: dict[str, Optional[float]] = {}
 
     def lacking(self, row: Row, call: ast.Call) -> Optional[Factor]:
         """
@@ -577,7 +586,9 @@ class Waves:
         if number is None and isinstance(tree, ast.Name) and (
             tree.id in self.book.rows
         ):
-            number = self.number(self.book.rows[tree.id])
+            if tree.id not in self.numbers:
+                self.numbers[tree.id] = self.number(self.book.rows[tree.id])
+            number = self.numbers[tree.id]
         elif number is None and isinstance(tree, ast.Name):
             value = self.reading.constants.get(tree.id)
             number = value if isinstance(value, (int, float)) else None
@@ -602,29 +613,57 @@ class Waves:
 
         return number
 
-    def is_told(
-        self, row: Row, node: ast.AST, aim: Aim,
-        seen: frozenset = frozenset()
-    ) -> bool:
+    def is_told(self, row: Row, call: ast.Call, aim: Aim) -> bool:
         """
         ifft の値の大きさが結果に効き, 後の計算でも直していないかを返す関数
 
         Parameters
         ----------
         row: Row
-            値のある式
-        node: ast.AST
-            ifft か, その値の名前の構文木
+            呼び出しのある式
+        call: ast.Call
+            ifft か ifft2 の構文木
         aim: Aim
             掛けるとよい数
-        seen: frozenset = frozenset()
-            たどった名前
 
         Returns
         ----------
         told: bool
             伝えるなら True. 後で長さの平方根を掛けているか, 一番大きい所の番号のよ
             うに, 大きさが変わっても同じ値にしか使わなければ False
+        """
+        waiting: list[tuple[Row, ast.AST]] = [(row, call)]
+        seen: set[str] = set()
+        while waiting:
+            place, node = waiting.pop()
+            felt = self.is_felt(node, aim)
+            if felt or felt is None and place.name is None:
+                return True
+            if felt is None and place.name not in seen:
+                seen.add(place.name)
+                places = self.places.get(place.name, [])
+                if not places:
+                    return True
+                waiting += places
+
+        return False
+
+    def is_felt(self, node: ast.AST, aim: Aim) -> Optional[bool]:
+        """
+        値の大きさが, 同じ式の後の計算の結果に効くかを返す関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            ifft か, その値の名前の構文木
+        aim: Aim
+            掛けるとよい数
+
+        Returns
+        ----------
+        felt: Optional[bool]
+            効くなら True. 後で直しているか, 大きさが残らなければ False. 式の値が,
+            同じ倍になるだけなら None
         """
         begun = ast.dump(node)
         while id(node) in self.parents:
@@ -654,17 +693,8 @@ class Waves:
             ):
                 return True
             node = parent
-        if row.name is None or row.name in seen:
-            return row.name is None
-        places = [(other, item) for other in self.rows
-                  for item in ast.walk(other.tree)
-                  if isinstance(item, ast.Name) and item.id == row.name]
-        told = not places or any([
-            self.is_told(other, item, aim, seen | {row.name})
-            for other, item in places
-        ])
 
-        return told
+        return None
 
     def note(self, spot: tuple[str, str], factors: list[Factor]) -> Fault:
         """

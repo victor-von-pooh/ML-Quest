@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from ml_quest.compose import read_compose
+from ml_quest.compose_fourier import Waves
 from ml_quest.compose_lines import Fault, Reading
 
 # 鳴らした音と録った音の組, 画像, 1 行が 1 つの時刻の表
@@ -268,3 +269,29 @@ def test_both_axes_and_rows_match(
         found = computed(reading, "y", {"image": image, "ぼけ": blur})
         wanted = turned_sum(image, blur)
     assert found == pytest.approx(wanted)
+
+
+@pytest.mark.parametrize(("first", "last"), [
+    # 畳み込みの値を掛け続け, 最後に一番大きい所の番号だけを使う式
+    ("y0 = real(ifft(fft(audio) * fft(h)))", "z = argmax(y12, dim=-1)"),
+    # 畳み込みの値に掛ける数を, 数だけで書いた式を重ねて決める式
+    ("y0 = 1.001", "z = argmax(y12 * real(ifft(fft(audio) * fft(h))), dim=-1)")
+])
+def test_names_used_twice_are_looked_at_once(
+    monkeypatch: pytest.MonkeyPatch, first: str, last: str
+) -> None:
+    """
+    前の行の値を 2 回使う行が続いても, 同じ名前の式を何度もたどらない. 行ごとに 2 倍
+    になる調べ方だと, この 12 行で 4,096 回を超える
+    """
+    called = []
+    for name in ("is_felt", "number"):
+        kept = getattr(Waves, name)
+        monkeypatch.setattr(Waves, name, lambda *given, kept=kept: (
+            called.append(1), kept(*given)
+        )[1])
+    lines = [f"y{order + 1} = y{order} * y{order}" for order in range(12)]
+    names = "\n".join(["h: 求める 64", first, *lines, last])
+    _, notes = waves(names, "差: mean((z * h[0])^2)", SOUND)
+    assert notes == []
+    assert 0 < len(called) < 1000
