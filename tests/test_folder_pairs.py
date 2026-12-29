@@ -3,6 +3,7 @@
 式で使って書き出せることを確認するテスト
 """
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -367,6 +368,46 @@ def test_plain_folders_are_not_pairs(tmp_path: Path) -> None:
         assert list(problem["data"]["shapes"]) == ["image"]
         assert "folders" not in problem["data"]["reading"]
         assert "1 つずつ別の" not in messages(problem)
+
+
+def test_zeros_of_measured_pictures_are_told(tmp_path: Path) -> None:
+    """
+    深度のように元の数で使う画像は, 数の大きさと, 0 の画素があることと, 0 を除く
+    式を伝える. 書いた式がもう 0 を除いていれば, 0 のことは伝えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    image_module = pytest.importorskip("PIL.Image")
+    write_pictures(tmp_path / "room", ("image", "color"))
+    shutil.rmtree(tmp_path / "room" / "color")
+    (tmp_path / "room" / "depth").mkdir()
+    for index in range(ITEMS):
+        far = np.full((12, 16), 900 + 10 * index, dtype=np.uint16)
+        far[:3] = 0
+        image_module.fromarray(far).save(
+            tmp_path / "room" / "depth" / f"{index:02}.png"
+        )
+    plain = ("D: モデル image -> depth と同じ", "差: mae(D(image), depth)")
+    problem = attach_data(started(plain), str(tmp_path / "room"),
+                          copy_to=str(tmp_path / "copies"))
+    told = messages(problem)
+    assert "元の数で使います。" in told and "約 25 % は 0 です。" in told
+    way = re.search("「(差: sum.+?)」と書けます。", told)
+    assert way is not None
+
+    # 伝えた式は, そのまま使える
+    problem = written(problem, (plain[0], way.group(1)))
+    assert not [item for item in check(problem) if item["level"] == "error"
+                and ".compose." in item["id"]]
+    told = messages(problem)
+    assert "元の数で使います。" in told and "は 0 です。" not in told
 
 
 def test_missing_partners_are_left_out(tmp_path: Path) -> None:
