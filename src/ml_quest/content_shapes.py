@@ -55,9 +55,12 @@ def content_shapes(
         んだ画像か音声なら, そのフォルダの名前). 画像や音声と組にしたものでは,
         さらに material (データセットの中の名前), column (場所を持つ列), lacking
         (相手の無い件があれば True). 組にしたのが画像か音声なら kind (種類) と,
-        件の側とそろえる手順があれば steps. 形の分からないものは空の辞書.
-        グラフでは graph_traits の記録. 表と文では None (表の列はどれも 1 つの
-        値, 文の長さは語彙の手順で決まる)
+        件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
+        (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
+        んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 式では
+        使えない). 形の分からないものは空の辞書. グラフでは graph_traits の記
+        録. 表と文では None (表の列はどれも 1 つの値, 文の長さは語彙の手順で決
+        まる)
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)
@@ -96,8 +99,52 @@ def content_shapes(
         trait = table_trait(data.kind, data.frame.dropna(subset=partial))
         if "shape" in trait:
             shapes[name] = {**trait, "whole": partial}
+    if shapes:
+        shapes |= beside_traits(data, shapes)
 
     return shapes or None
+
+
+def beside_traits(data: Any, taken: Container[str]) -> dict[str, dict]:
+    """
+    画像や音声や配列と一緒に置いた表 (metadata.csv) の, 列ごとの記録を作る関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+    taken: Container[str]
+        ほかのデータが使っている名前
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, shape (1 件に 1 つの数), column (列の名前), beside
+        (True) と, 値の無い件があれば lacking と, 数を文字として読んだ列なら
+        cast (float). 数でない文字の列では, shape の代わりに text (True). 組に
+        したファイルの場所の列と, 値が 1 つも無い列は入れない
+    """
+    source = data.source or {}
+    held = {item["column"] for key in ("paired_arrays", "paired_files")
+            for item in source.get(key) or []}
+    traits: dict[str, dict] = {}
+    for column in (source.get("metadata") or {}).get("columns") or []:
+        values = data.frame.get(column)
+        if values is None or column in held or values.isna().all():
+            continue
+        # ML-EDA は, この表の値を全て文字のまま読む
+        numbers = pd.to_numeric(values.dropna(), errors="coerce")
+        numeric = bool(numbers.notna().all())
+        traits[usable_name(column, {*taken, *traits})] = {
+            **({"shape": [1]} if numeric else {"text": True}),
+            "column": column, "beside": True,
+            **({"cast": "float"} if numeric and (
+                not pd.api.types.is_numeric_dtype(values)
+            ) else {}),
+            **({"lacking": True} if values.isna().any() else {})
+        }
+
+    return traits
 
 
 def array_trait(side: dict) -> dict:

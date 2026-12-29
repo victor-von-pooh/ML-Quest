@@ -7,7 +7,8 @@ from typing import Any, Optional
 
 from ml_quest.compose_names import CONTENT_NAMES, KIND_WORDS, usable_name
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, data_traits, is_composed, paired_names, read_composed
+    COMPOSE_KEYS, beside_columns, data_traits, is_composed, paired_names,
+    read_composed
 )
 from ml_quest.problem import active_value, applies, get_value
 from ml_quest.questions import BY_ID, PART
@@ -47,7 +48,7 @@ def paired_files(problem: dict, names: list[str]) -> list[str]:
 
 def materials_text(problem: dict, names: list[str]) -> str:
     """
-    組にしたものを材料に足すことを伝える文を作る関数
+    組にしたものと, 一緒に置いた表の列を材料に足すことを伝える文を作る関数
 
     Parameters
     ----------
@@ -59,14 +60,16 @@ def materials_text(problem: dict, names: list[str]) -> str:
     Returns
     ----------
     text: str
-        画面の文 (組にしたものを使わなければ空)
+        画面の文 (どちらも使わなければ空)
     """
     traits = data_traits(problem)
     parts: dict[str, list[str]] = {}
     for name, part in paired_names(problem, names).items():
         word = KIND_WORDS.get(traits[name].get("kind"), "配列")
-        parts.setdefault(word, []).append(f"`{part}`")
-    listed = " と、".join(f"組にした{word} {'、'.join(group)}"
+        parts.setdefault(f"組にした{word}", []).append(f"`{part}`")
+    for column in beside_columns(problem, names).values():
+        parts.setdefault("表の列", []).append(f"`{column}`")
+    listed = " と、".join(f"{word} {'、'.join(group)}"
                          for word, group in parts.items())
     text = f"材料に、{listed} を足してください。" if listed else ""
 

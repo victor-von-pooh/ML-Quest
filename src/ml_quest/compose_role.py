@@ -19,7 +19,8 @@ from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row
 )
 from ml_quest.compose_names import (
-    CONTENT_NAMES, TARGET_NAME, column_names, content_names, is_one_network
+    BESIDE_NAME, CONTENT_NAMES, TARGET_NAME, column_names, content_names,
+    is_one_network
 )
 from ml_quest.compose_rows import next_hint, row_shapes
 from ml_quest.compose_search import is_searched, skipped_message
@@ -739,6 +740,55 @@ def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
               if "material" in traits.get(name, {})}
 
     return paired
+
+
+def beside_columns(problem: dict, names: list[str]) -> dict[str, str]:
+    """
+    式で使うデータのうち, 画像や音声と一緒に置いた表の列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    columns: dict[str, str]
+        式の名前から, 表の列の名前 (無ければ空)
+    """
+    traits = data_traits(problem)
+    columns = {name: traits[name]["column"] for name in names
+               if traits.get(name, {}).get("beside")}
+
+    return columns
+
+
+def beside_name(problem: dict) -> str:
+    """
+    画像や音声と一緒に置いた表の列をまとめる材料の, 名前を決める関数
+
+    組にした配列の材料は, フォルダの名前で呼ぶ. その名前と重なるときだけ番号を付け
+    る (同じ名前の材料が 2 つあると, データの分析で書き出せない)
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    name: str
+        データセットの中の名前
+    """
+    taken = paired_names(problem, list(data_traits(problem))).values()
+    name, number = BESIDE_NAME, 1
+    while name in taken:
+        number += 1
+        name = f"{BESIDE_NAME}{number}"
+
+    return name
 
 
 def is_single_graph(problem: dict) -> bool:

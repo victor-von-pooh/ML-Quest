@@ -22,6 +22,10 @@ KIND_WORDS = {"image": "画像", "audio": "音声"}
 # 正解の配列もあるデータの, 正解の名前
 TARGET_NAME = "target"
 
+# 画像や音声と一緒に置いた表の列をまとめた材料の, データセットの中の名前 (組にした
+# ものと重なるときは, compose_role の beside_name が番号を付ける)
+BESIDE_NAME = "columns"
+
 # グラフのデータの, つながりを表す名前 (グラフの中の頂点の番号, 頂点がどのグラ
 # フのものか, 辺の両端, グラフごとの頂点と辺の数). ML-EDA が書き出す配列の名前
 # と同じ
@@ -120,12 +124,13 @@ def content_names(
     ----------
     names: list[str]
         名前 (表なら空). 形が残っていれば, 正解の配列や, 画像と組にした配列の
-        うち, データにあるものだけ. 残っていない数値の配列では, 正解の配列の
-        名前も入れる
+        うち, データにあるものと, 一緒に置いた表の数の列だけ. 残っていない数値の
+        配列では, 正解の配列の名前も入れる
     """
     names = [CONTENT_NAMES[kind]] if kind in CONTENT_NAMES else []
     if names and shapes:
-        names = list(shapes)
+        names = [name for name, trait in shapes.items()
+                 if not trait.get("text")]
     elif kind == "array":
         names.append(TARGET_NAME)
 
@@ -197,7 +202,9 @@ def trait_text(
         くことが無ければ空)
     """
     words = []
-    if trait.get("shape"):
+    if trait.get("beside"):
+        words.append("表の列")
+    elif trait.get("shape"):
         words.append(size_text(trait["shape"]))
     elif trait.get("uneven"):
         words.append("件ごとに違う形")
