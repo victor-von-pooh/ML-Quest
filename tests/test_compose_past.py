@@ -12,7 +12,8 @@ import pytest
 import test_demonstrations
 from composed import PART
 from ml_quest import (
-    COMPOSE, answer, attach_data, check, get_value, questions, stale_reading
+    COMPOSE, answer, attach_data, check, get_value, questions, reread_data,
+    stale_reading
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
@@ -20,7 +21,7 @@ from ml_quest.compose_motion_drafts import (
     HELD, Columns, Pictures, fitted_drafts, picture_draft
 )
 from ml_quest.compose_role import compose_faults
-from ml_quest.questions import FRAMES, PAST, PAST_TITLE
+from ml_quest.questions import AHEAD, FRAMES, PAST, PAST_TITLE
 from test_compose_camera import pictured
 from test_compose_frames import told_of
 from test_compose_motion import FORMS, finished, shaped, written_of
@@ -105,6 +106,28 @@ def test_past_of_pictures(tmp_path: Path) -> None:
     assert "P: モデル 直近のimage, 今まで -> 4" in written_of(both)["names"]
     assert "直近のimage: image の 2..0 行前" in written_of(both)["names"]
     assert written_of(answer(problem, PAST, None)) == written_of(plain)
+
+
+@pytest.mark.parametrize("steps", [None, 1, 4])
+def test_past_is_not_advised_for_chunks(
+    steps: Optional[int], tmp_path: Path
+) -> None:
+    """
+    操作を何歩分もまとめて出す課題では, 前の状態を流れで問わず, 案内でも勧めない. 答
+    えたときは, まとめて動かすなら答えを空にするように伝える
+    """
+    problem = imitated(tmp_path, ("top",))
+    if steps is not None:
+        problem = reread_data(answer(problem, AHEAD, steps))
+    one = steps != 4
+    asked = next(item for item in questions(problem) if item["id"] == PAST)
+    assert asked["applies"] and asked["ask"] == one
+    assert (PAST_TITLE in told_of(problem)) == one
+    problem = answer(problem, PAST, 2)
+    assert compose_faults(problem) == []
+    told = told_of(problem)
+    assert "操作を 1 行ごとに計算し直してください" in told
+    assert ("4 歩分をまとめて動かすなら" in told) != one
 
 
 @pytest.mark.parametrize("cameras", [(), ("top",)])

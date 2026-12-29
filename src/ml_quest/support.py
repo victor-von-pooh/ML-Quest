@@ -2073,14 +2073,16 @@ def past_sentences(
     names = str(get_value(problem, f"{PART}.compose.names") or "")
     written = {line.strip() for line in names.splitlines()}
     lines, count = past_lines(columns), columns.past
+    steps = columns.steps if isinstance(columns, Pictures) else 1
     if isinstance(columns, Pictures) and columns.state is None:
         sentences = []
     elif not count:
+        # まとめて動かすときは, 渡しても良くならなかったので勧めない
         sentences = [
             "モデルに渡す状態は、その時刻のものだけです。物に当たった瞬間だけ出る"
-            "力のように、すぐに消える値の後で動きを変える作業なら、「"
-            f"{PAST_TITLE}」に行の数を答えてください。"
-        ] if drafted else []
+            "力のように、すぐに消える値の後で動きを変える作業で、操作を 1 行ごと"
+            f"に計算し直すなら、「{PAST_TITLE}」に行の数を答えてください。"
+        ] if drafted and steps == 1 else []
     elif drafted or set(lines) <= written:
         sentences = [
             f"モデルに、その時刻の状態と、前の {count} 行の状態を渡します。学習し"
@@ -2089,7 +2091,10 @@ def past_sentences(
             "動かすときは、操作を 1 行ごとに計算し直してください。押しながらなぞ"
             "って穴に入れる課題で試すと、前の 5 行を渡して 1 行ごとに計算したとき"
             "だけ、成功が増えました。5 行分をまとめて動かすと、渡しても良くなりま"
-            "せんでした。"
+            "せんでした。" + (
+                f"{steps} 歩分をまとめて動かすなら、「{PAST_TITLE}」の答えを空に"
+                "してください。" if steps > 1 else ""
+            )
         ]
     else:
         sentences = [
