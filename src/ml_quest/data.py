@@ -18,7 +18,9 @@ import pandas as pd
 import yaml
 
 from ml_quest.alike_rows import rows_alike
-from ml_quest.array_sets import forget_sets, sets_note, with_sets
+from ml_quest.array_sets import (
+    forget_sets, sets_note, sets_record, with_sets
+)
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
@@ -3398,6 +3400,11 @@ def data_findings(
         if item["code"] == "guessed_arrays" and valued and not (
             raw.get("array_choice") or {}
         ).get("missed"):
+            continue
+        # どの配列を使うかと, 求めたい配列は, 問いで選ぶ
+        if item["code"] == "guessed_arrays" and is_composed(problem) and (
+            sets_record(problem) is not None
+        ):
             continue
         message = item["message"]
         if item["code"] == "paired_zeros" and is_composed(problem):
