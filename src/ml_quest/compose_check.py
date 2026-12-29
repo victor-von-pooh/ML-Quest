@@ -14,6 +14,7 @@ from ml_quest.compose_blurs import check_widths
 from ml_quest.compose_chosen import chosen_message
 from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
+from ml_quest.compose_counts import counted_message
 from ml_quest.compose_fields import note_fields
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_follow import follow_fault, follow_misfits
@@ -110,7 +111,9 @@ class Checker:
         self.renamed = {origin: name for name, origin in self.origins.items()
                         if counts[origin] == 1}
 
-        # 一緒に置いた表の, 式では使えない文字の列
+        # データの名前から, 入れたときの記録と, 一緒に置いた表の, 式では使えない文字
+        # の列を保存
+        self.traits = dict(traits)
         self.words = [name for name, trait in traits.items()
                       if trait.get("text")]
 
@@ -191,9 +194,10 @@ class Checker:
         message: str
             直す所の文 (無ければ空)
         """
-        chosen = chosen_message(self, text, looped)
-        if chosen:
-            return chosen
+        refused = (chosen_message(self, text, looped)
+                   or counted_message(self, text))
+        if refused:
+            return refused
         names = [*self.names, PROGRESS, *([STEP] if looped else [])]
         message = formula_error(text, names, self.moving, self.models, mixed)
         if message is None:

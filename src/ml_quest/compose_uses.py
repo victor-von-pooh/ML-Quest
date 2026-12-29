@@ -7,6 +7,7 @@ from typing import Iterable, Mapping, Optional
 from ml_quest.compose_check import (
     UNEVEN_PARTS, Checker, called_names, used_names
 )
+from ml_quest.compose_counts import COUNT, counted_message
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_language import is_language, writing_names
@@ -38,9 +39,6 @@ from ml_quest.compose_voxels import (
 from ml_quest.formula_book import STEP, Book
 from ml_quest.formula_syntax import DRAWS, FUNCTIONS, parse_formula
 from ml_quest.graph_parts import known_mark
-
-# 雑音から作る式で使う, 作る件の数の名前 (ML-Found が見本を作るときに渡す)
-COUNT = "件数"
 
 # 候補の数の上限
 MOST_SAMPLES = 3
@@ -209,7 +207,8 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     """
     reading, formula = checker.reading, item["formula"]
     number, shown = reading.lines[("uses", name)]
-    message = checker.formula_message(formula)
+    message = (counted_message(checker, formula, used=True)
+               or checker.formula_message(formula))
     if message:
         fixed = like_written(repaired(checker, formula, mixed=True), shown)
         return Fault(
