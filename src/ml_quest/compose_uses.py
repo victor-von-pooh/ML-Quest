@@ -466,14 +466,12 @@ def use_kinds(
     kinds: dict[str, str]
         使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 測った値を渡して計
         算する値は, 何から作って学習したかに依らず DATA. 学習に使った件と 1 つず
-        つ対応する値, 既製のモデルに部品を足して調整した値, 作る数を「件数」で書
-        いていない乱数の値は, 計算し直せないので空. グラフのデータから計算する値
-        は, 1 枚ずつに分けて学習し, 1 行が何の値かが分かるときだけ DATA
+        つ対応する値と, 作る数を「件数」で書いていない乱数の値は, 計算し直せない
+        ので空. グラフのデータから計算する値は, 1 枚ずつに分けて学習し, 1 行が何
+        の値かが分かるときだけ DATA
     """
     checker, book = Checker(reading, data, {}), Shapes(reading, data).book
     each = each_names(reading)
-    tuned = {name for name, model in reading.models.items()
-             if model.get("lora")}
     kinds = {}
     for name, item in reading.uses.items():
         takes = item.get("takes", {})
@@ -482,7 +480,7 @@ def use_kinds(
         kind = DATA if takes else use_kind(checker, item["formula"])[0]
         if kind == FIXED and is_rowed(checker, tree, used):
             kind = DATA
-        held = used & tuned or kind == DATA and used & each or (
+        held = kind == DATA and used & each or (
             kind == DRAWN and COUNT not in used
         ) or reading.graph and kind == DATA and not (
             is_parted(reading) and item.get("rows")
@@ -511,9 +509,9 @@ def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
     Returns
     ----------
     rowed: bool
-        データを使い, 件数の軸があるなら True. 件数の軸が先頭に無い値と, 大き
-        さが分からない値も True で, 作れない理由は ML-Found が学習の終わりに伝
-        える. 繰り返しの状態は, 全ての回数の値を並べた大きさで見る. 学習の件と
+        データを使い, 件数の軸があるなら True. 件数の軸が先頭に無い値も, ML-Found
+        が件を先頭に移して残すので True. 大きさが分からない値も True で, 作れな
+        いときは, ML-Found が学習の終わりに理由を伝える. 繰り返しの状態は, 全ての回数の値を並べた大きさで見る. 学習の件と
         1 つずつ対応する値を使う式は除く. 前後の行の差に合う式を探す課題でも,
         見つけた式に列をそのまま渡す値は, 1 件ごとに計算し直せる
     """
