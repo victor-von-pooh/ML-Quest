@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from ml_quest.composed import (
-    SHARED_TABLE, STARTS_TABLE, STOPPED_TABLE, has_aim
+    RANGES_TABLE, SHARED_TABLE, STARTS_TABLE, STOPPED_TABLE, has_aim
 )
 from ml_quest.verdict import (
     MISSING_EVALUATION, MISSING_TITLE, NOT_RECORDED, Evaluation, Verdict,
@@ -1532,6 +1532,235 @@ def test_unfinished_training_is_not_always_told(
     found = tables([aim("費用", 2.0, 3.0), row], measures, TRIED)
     verdict = verdict_of([*found, moved(STILL)])
     assert verdict == verdict_of(found) and verdict.title == title
+
+
+LOOSE = "渡したデータだけでは 1 つに決まらない値があります"
+UNDECIDED = "は、渡したデータだけでは 1 つに決まりません。"
+
+
+def loosened(
+    *rows: tuple, decided: Optional[tuple] = None, usable: bool = False
+) -> Evaluation:
+    """
+    1 つに決まらない値の, 別の答えの表を作る関数
+
+    Parameters
+    ----------
+    rows: tuple
+        決まらない値の, 名前, 結果の値, 別の答えの値
+    decided: Optional[tuple] = None
+        決まっている値の, 式, 結果の値, 別の答えの値
+    usable: bool = False
+        使う値がどちらの答えでもほとんど同じか
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        評価
+    """
+    columns = ["name", "kind", "value", "another", "usable"]
+    told = [(name, "決まらない値", *sides, usable) for name, *sides in rows]
+    if decided is not None:
+        told.append((decided[0], "決まっている値", *decided[1:], usable))
+    evaluation = Evaluation(
+        name="another", split="valid", kind="table",
+        rows=[dict(zip(columns, row)) for row in told], total_rows=len(told),
+        columns=columns
+    )
+
+    return evaluation
+
+
+def counted(table: str, **values: Any) -> Evaluation:
+    """
+    始めの値を試した数か, 範囲の端にある値の表を作る関数
+
+    Parameters
+    ----------
+    table: str
+        表の名前
+    values: Any
+        1 行の列と値
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        評価
+    """
+    evaluation = Evaluation(
+        name=table, split=None, kind="table", rows=[values], total_rows=1,
+        columns=list(values)
+    )
+
+    return evaluation
+
+
+PAIR = (("ためやすさ", 1.332, 0.5), ("伝わりやすさ", 0.5331, 0.2))
+
+
+@pytest.mark.parametrize(("table", "text"), [
+    (loosened(*PAIR, decided=("ためやすさ / 伝わりやすさ", 2.499, 2.5)),
+     f"求める値「ためやすさ」「伝わりやすさ」{UNDECIDED}例えば、「ためやすさ」"
+     "が 1.332 で「伝わりやすさ」が 0.5331 の答えも、「ためやすさ」が 0.5 で「"
+     "伝わりやすさ」が 0.2 の答えも、データに同じくらい合います。データから決"
+     "まっているのは、ためやすさ / 伝わりやすさ = 2.499 だけです。どちらかを分"
+     "かっている数にするか、値を見分けられる別の測定を足してください。"),
+    # 決まっている比などが無いとき. 複素数は文字で書いてある
+    (loosened(("a", "1+2j", "3+0j"), ("b", 1, 12000)),
+     f"求める値「a」「b」{UNDECIDED}例えば、「a」が 1+2j で「b」が 1 の答えも"
+     "、「a」が 3+0j で「b」が 12,000 の答えも、データに同じくらい合います。ど"
+     "ちらかを"),
+    (loosened(("a", 2, 5.5)),
+     f"求める値「a」{UNDECIDED}例えば、「a」が 2 の答えも 5.5 の答えも、データ"
+     "に同じくらい合います。この値が効く別の測定を足してください。"),
+    (loosened(*[(f"a[{index}]", index, 9) for index in range(4)]),
+     f"求める値「a[0]」「a[1]」「a[2]」など 4 つ{UNDECIDED}例えば、「a[0]」が 0"
+     " の答えも 9 の答えも、残りの値を合わせて変えれば、データに同じくらい合い"
+     "ます。どれかを分かっている数にするか、値を見分けられる別の測定を足してく"
+     "ださい。"),
+    # 10 からは「個」で数える
+    (loosened(*[(f"a[{index}]", index, 9) for index in range(12)]),
+     f"求める値「a[0]」「a[1]」「a[2]」など 12 個{UNDECIDED}"),
+])
+def test_undecided_values_are_told(table: Evaluation, text: str) -> None:
+    """
+    データだけでは 1 つに決まらない値を, 別の答えの例と, 次にできることと一緒に
+    伝えることを確かめる関数
+
+    Parameters
+    ----------
+    table: Evaluation
+        別の答えの表
+    text: str
+        伝える文
+
+    Returns
+    ----------
+    None
+    """
+    found = tables([aim("差", 0.1, 0.5)])
+    verdict = verdict_of([*found, table])
+    assert (verdict.title, verdict.level) == (LOOSE, "unclear")
+    assert f"「差」は学習前より良い値です。{text}" in verdict.text
+
+
+def test_undecided_values_are_not_a_caution_if_usable() -> None:
+    """
+    使う値がどの答えでも変わらなければ, 見出しと色を変えずに, そのまま使えるこ
+    とを伝えるのを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    found = [*tables([aim("差", 0.1, 0.5)]),
+             counted(STARTS_TABLE, name="x", count=1, lost=0, same=1)]
+    before = verdict_of(found)
+    after = verdict_of([*found, loosened(*PAIR, usable=True)])
+    assert (after.title, after.level) == (before.title, before.level)
+    assert before.level == "unknown"
+    told = (
+        "学習の後に使う値は、そのまま使えます。求める値「ためやすさ」「伝わりや"
+        "すさ」は 1 つに決まりませんが、渡したデータでは、どの答えでも使う値は"
+        "ほとんど変わりません。求めた値そのものを読み取りたいときや、渡したデー"
+        "タに無い組み合わせに使うときは、どちらかを分かっている数にするか、値を"
+        "見分けられる別の測定を足してください。"
+    )
+    assert told in after.text and after.text.replace(told, "") == before.text
+
+
+@pytest.mark.parametrize(("base", "told"), [(0.5, False), (0.05, True)])
+def test_other_ways_are_not_offered_for_undecided_values(
+    base: float, told: bool
+) -> None:
+    """
+    データが足りずに決まらない値には, 範囲を広げることと始めの値を増やすことを
+    勧めないことを確かめる関数. 悪い値があれば, 答えに着いていないこともあるの
+    で勧める
+
+    Parameters
+    ----------
+    base: float
+        学習する前の値
+    told: bool
+        勧めるか
+
+    Returns
+    ----------
+    None
+    """
+    found = [
+        *tables([aim("差", 0.1, base)]), loosened(*PAIR),
+        counted(STARTS_TABLE, name="x", count=1, lost=0, same=1),
+        counted(RANGES_TABLE, name="x", count=1, low=0.0, high=1.0, at_low=1,
+                at_high=0)
+    ]
+    verdict = verdict_of(found)
+    assert UNDECIDED in verdict.text
+    assert (verdict.title == LOOSE) != told
+    for text in ("範囲を広げて", "始めの値は 1 通りだけ"):
+        assert (text in verdict.text) == told
+
+
+@pytest.mark.parametrize(("row", "table"), [
+    # 先に直すことがあるとき
+    (aim("差", None, 0.5), loosened(*PAIR)),
+    (aim("差", 0.5, 0.5), loosened(*PAIR)),
+    # 表の形が違うか, 数にならない値があるとき
+    (aim("差", 0.1, 0.5), loosened(("a", 2, None))),
+    (aim("差", 0.1, 0.5), loosened(*PAIR, decided=("a / b", None, 1.0))),
+    (aim("差", 0.1, 0.5), loosened(decided=("a / b", 1.0, 1.0))),
+    (aim("差", 0.1, 0.5), Evaluation(
+        name="another", split="valid", kind="table",
+        rows=[{"name": "a", "value": 1.0, "another": 2.0}], total_rows=1,
+        columns=["name", "value", "another"]
+    )),
+])
+def test_undecided_values_are_not_always_told(
+    row: dict[str, Any], table: Evaluation
+) -> None:
+    """
+    計算できない値があるとき, 学習で何も動かなかったとき, 読めない表では, 今まで
+    と同じ文にすることを確かめる関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        小さくする式の行
+    table: Evaluation
+        別の答えの表
+
+    Returns
+    ----------
+    None
+    """
+    assert verdict_of([*tables([row]), table]) == verdict_of(tables([row]))
+
+
+def test_undecided_values_are_read_from_the_run(tmp_path: Path) -> None:
+    """
+    実験のディレクトリからも, 別の答えの表を読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    found = [*tables([aim("差", 0.1, 0.5)]), loosened(*PAIR)]
+    write_run(tmp_path, found)
+    assert read_verdict(tmp_path) == verdict_of(found)
+    assert read_verdict(tmp_path).title == LOOSE
+
+    # 答えの形はそろっているので, 使えない理由にはしない
+    assert read_unmet(tmp_path) is None
 
 
 def test_many_conditions_are_shortened() -> None:

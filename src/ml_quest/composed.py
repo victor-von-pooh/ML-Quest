@@ -27,7 +27,8 @@ from ml_quest.formula_syntax import FUNCTIONS
 # 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表, 値が動
 # いている途中か, 良くなり続けている途中で学習が終わったときだけにある, その値
 # の表, 乱数から絵などを作る課題だけにある, 学習のデータとの近さの表, 正解との差
-# を小さくする課題だけにある, いつも平均を答えたときとの比べの表の名前
+# を小さくする課題だけにある, いつも平均を答えたときとの比べの表, 渡したデータだ
+# けでは求める値が 1 つに決まらないときだけにある, 別の答えの表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
@@ -37,10 +38,11 @@ CALCULATED_EVALUATION = "calculated"
 MOVING_EVALUATION = "moving"
 COPIES_EVALUATION = "copies"
 FLAT_EVALUATION = "flat"
+ANOTHER_EVALUATION = "another"
 COMPOSED_EVALUATIONS = (
     TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION,
     STARTS_EVALUATION, CALCULATED_EVALUATION, MOVING_EVALUATION,
-    COPIES_EVALUATION, FLAT_EVALUATION
+    COPIES_EVALUATION, FLAT_EVALUATION, ANOTHER_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
@@ -185,11 +187,18 @@ SHORT_KINDS = (BETTER, WORSE, SAME, APART)
 # 結論に並べる順
 TOLD_KINDS = (OVER, REACHED, MATCHED, BETTER, WORSE, SAME, ALONE, APART)
 
+# 別の答えの表の列と, 行の kind の名前. データから決まっている, 2 つの値の比など
+# の行も並ぶ
+ANOTHER_COLUMNS = ("name", "kind", "value", "another", "usable")
+LOOSE_KIND = "決まらない値"
+DECIDED_KIND = "決まっている値"
+
 LOST_TITLE = "計算できなかった値があります"
 HELD_TITLE = "条件を守れています"
 CALCULATED_TITLE = "計算が終わりました"
 MOVING_TITLE = "一番良い値には届いていないかもしれません"
 FLAT_TITLE = "いつも平均を答えたときと変わらない値があります"
+LOOSE_TITLE = "渡したデータだけでは 1 つに決まらない値があります"
 USABLE_NEXT = (
     "値が悪くても使えることはあるので、結果の中身も見て決めてください。"
 )
@@ -315,6 +324,18 @@ class Flat(NamedTuple):
     trained: Optional[float]
 
 
+class Loose(NamedTuple):
+    # 渡したデータだけでは 1 つに決まらない値. names は値の名前 (例に使う値が先
+    # 頭), value と another は, 名前の順に並べた結果の値と別の答えの値, decided
+    # は, データから決まっている比などの式と値 (無ければ None), usable は, 学習
+    # の後に使う値がどちらの答えでもほとんど同じか
+    names: list[str]
+    value: list[str]
+    another: list[str]
+    decided: Optional[str]
+    usable: bool
+
+
 class Checked(NamedTuple):
     # 条件を見た結果. lost は破った量が数にならなかった名前, broken は守れてい
     # ない名前, kept は守れている条件の文, numbers は破った量の文
@@ -401,7 +422,13 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         evaluations.get(SHARED_TABLE)
     )
     copied = [copy for copy in copies if copy.share < COPIED_SHARE]
-    caution = lost or worse or bool(found.checked.broken or flats or copied)
+    loose = None if lost or found.still else loose_of(
+        evaluations.get(ANOTHER_EVALUATION)
+    )
+    doubtful = loose is not None and not loose.usable
+    caution = lost or worse or doubtful or bool(
+        found.checked.broken or flats or copied
+    )
 
     # 始めの値の表があるのは, 値を直接求める課題. 途中で終わったかは ML-Found が
     # 調べるので, 途中でなければ, 学習を長くしても変わらない. モデルを学習する
@@ -438,23 +465,29 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     lengthened = bool(moving or found.checked.broken)
     tuned = getattr(evaluations.get(TUNED_TABLE), "rows", [])
     count = sum(map(len, found.names.values()))
+
+    # データが足りずに決まらない値は, 範囲を広げたり始めの値を増やしたりしても決
+    # まらないので, 次にすることはデータを足すことだけにする
+    settled = not lost and (worse or not doubtful)
     text = "".join([
         *conclusions_of(found, rival),
+        *(loose_texts(loose) if doubtful else []),
         *([] if lost else [seen_text(row, count) for row in tuned]),
         *flat_texts(flats, clue),
         *[copy_text(copy, lengthened) for copy in copies], *moving,
         *nexts_of(found, lost, worse, rival, bool(moving), (
             f"{longer_way(stopped)}{LONGER_NEXT}" if longer else ""
         )),
-        *([] if lost else range_texts(
+        *(range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
-        )),
-        *([] if lost else start_texts(
+        ) if settled else []),
+        *(start_texts(
             evaluations.get(STARTS_TABLE), [*aims, *unaimed], found
-        )),
+        ) if settled else []),
         *([] if lost else try_texts(
             evaluations.get(SEARCH_EVALUATION), [*aims, *unaimed], found
         )),
+        *(usable_texts(loose) if loose is not None and loose.usable else []),
         *numbers_of([] if found.still else [*aims, *unaimed], rival),
         *found.checked.numbers
     ])
@@ -467,6 +500,8 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         title = moving_title(terms.rows)
     elif copied and not worse and not found.checked.broken:
         title = f"学習した{copied[0].called}の写しが多く混じっています"
+    elif doubtful and not worse and not found.checked.broken:
+        title = LOOSE_TITLE
     reading = Reading(
         caution=caution, title=title, text=text, split=terms.split,
         unmet=unmet
@@ -1805,6 +1840,158 @@ def flat_texts(flats: list[Flat], clue: str) -> list[str]:
     return [*texts, *dict.fromkeys(nexts)]
 
 
+def loose_of(table: Any) -> Optional[Loose]:
+    """
+    別の答えの表から, 1 つに決まらない値を読む関数
+
+    Parameters
+    ----------
+    table: Any
+        別の答えの表 (無ければ None)
+
+    Returns
+    ----------
+    loose: Optional[Loose]
+        1 つに決まらない値. 表が無いか, 形が違うか, 数にならない値があれば
+        None
+    """
+    rows = getattr(table, "rows", None)
+    if not isinstance(rows, list) or not all(
+        isinstance(row, dict) and set(ANOTHER_COLUMNS) <= set(row)
+        and isinstance(row["name"], str) for row in rows
+    ):
+        return None
+    values = [row for row in rows if row["kind"] == LOOSE_KIND]
+    decided = [row for row in rows if row["kind"] == DECIDED_KIND]
+    texts = {side: [side_text(row, side) for row in [*values, *decided]]
+             for side in ("value", "another")}
+    if not values or None in [*texts["value"], *texts["another"]]:
+        return None
+    count = len(values)
+    loose = Loose(
+        names=[row["name"] for row in values],
+        value=texts["value"][:count], another=texts["another"][:count],
+        decided=(f"{decided[0]['name']} = {texts['value'][count]}"
+                 if decided else None),
+        usable=all(row["usable"] is True for row in values)
+    )
+
+    return loose
+
+
+def side_text(row: dict[str, Any], side: str) -> Optional[str]:
+    """
+    別の答えの表の値を, 文に出す形にする関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        行
+    side: str
+        列の名前
+
+    Returns
+    ----------
+    text: Optional[str]
+        数は文に出す桁にし, 文字 (複素数) はそのまま. どちらでもなければ None
+    """
+    value, number = row[side], finite_of(row, side)
+    if isinstance(value, str):
+        text = value
+    else:
+        text = None if number is None else amount(number)
+
+    return text
+
+
+def loose_texts(loose: Loose) -> list[str]:
+    """
+    値が 1 つに決まらないことと, 別の答えの例と, 次にできることの文を並べる関数
+
+    Parameters
+    ----------
+    loose: Loose
+        1 つに決まらない値
+
+    Returns
+    ----------
+    texts: list[str]
+        文
+    """
+    first, count = loose.names[0], len(loose.names)
+    if count == 2:
+        one, two = (
+            f"「{first}」が {left} で「{loose.names[1]}」が {right} の答え"
+            for left, right in (loose.value, loose.another)
+        )
+        example = f"例えば、{one}も、{two}も、データに同じくらい合います。"
+    else:
+        rest = "、残りの値を合わせて変えれば" if count > 2 else ""
+        example = (f"例えば、「{first}」が {loose.value[0]} の答えも "
+                   f"{loose.another[0]} の答えも{rest}、データに同じくらい合い"
+                   "ます。")
+    texts = [
+        f"求める値{listed(loose.names)}は、渡したデータだけでは 1 つに決まりま"
+        "せん。", example
+    ]
+    if loose.decided is not None:
+        texts.append(f"データから決まっているのは、{loose.decided} だけです。")
+    texts.append(deciding_text(count))
+
+    return texts
+
+
+def usable_texts(loose: Loose) -> list[str]:
+    """
+    値は 1 つに決まらないが, 使う値は変わらないことを伝える文を並べる関数
+
+    人の特徴と物の特徴の掛け算で点を当てる課題などでは, 特徴の値は決まらないの
+    が普通で, 当てた点は変わらない. 結果は悪くないので, 注意にはしない
+
+    Parameters
+    ----------
+    loose: Loose
+        1 つに決まらない値
+
+    Returns
+    ----------
+    texts: list[str]
+        文
+    """
+    texts = [
+        "学習の後に使う値は、そのまま使えます。",
+        f"求める値{listed(loose.names)}は 1 つに決まりませんが、渡したデータで"
+        "は、どの答えでも使う値はほとんど変わりません。",
+        "求めた値そのものを読み取りたいときや、渡したデータに無い組み合わせに使"
+        f"うときは、{deciding_text(len(loose.names))}"
+    ]
+
+    return texts
+
+
+def deciding_text(count: int) -> str:
+    """
+    1 つに決まらない値を決めるためにできることの文を返す関数
+
+    Parameters
+    ----------
+    count: int
+        決まらない値の数
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    if count == 1:
+        return "この値が効く別の測定を足してください。"
+    which = "どちらか" if count == 2 else "どれか"
+    text = (f"{which}を分かっている数にするか、値を見分けられる別の測定を足して"
+            "ください。")
+
+    return text
+
+
 def unshared_copies(
     copies: list[Copy], flats: list[Flat], shared: Any
 ) -> list[Copy]:
@@ -2308,7 +2495,7 @@ def listed(names: list[str]) -> str:
     """
     text = "".join(f"「{name}」" for name in names[:MAX_SHOWN])
     if len(names) > MAX_SHOWN:
-        text += f"など {len(names)} つ"
+        text += f"など {len(names):,} {'つ' if len(names) < 10 else '個'}"
 
     return text
 
