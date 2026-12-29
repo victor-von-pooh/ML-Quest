@@ -25,7 +25,7 @@ from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row, split_outside, way_word
 )
 from ml_quest.compose_moments import (
-    growing_limits, moment_faults, moment_note, steady_limits
+    choice_note, growing_limits, moment_faults, moment_note, steady_limits
 )
 from ml_quest.compose_names import (
     CONTENT_NAMES, LINK_NAMES, NODE_COUNT, is_one_network, plain_name,
@@ -460,6 +460,8 @@ def check_reading(
         reading.unfit += follow_misfits(today) or misfits(today)
     if (reading.graph or reading.marked) and not reading.faults:
         check_moments(Shapes(reading, data))
+    if not reading.faults:
+        reading.notes += filter(None, [choice_note(Shapes(reading, data))])
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
     # で, そのとおりに書くと別の間違いになることがある
