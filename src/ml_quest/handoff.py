@@ -1207,8 +1207,9 @@ def stage_needs(
         コードを自分で用意するので, どの段階も要らない. 書いた式から組み
         立てる問題は, 学習の段階と, データを使うならデータの分析の段階と, 学習
         の後に使う値を計算できるなら推論の段階だけが要る. 要らない理由の文を
-        reason に持つ. 推論の段階が要らない問題のうち, 求める値があって学習する
-        モデルが無い問題は, infer に answers (答えの表があるか) の真を持つ
+        reason に持つ. 求める値があって学習するモデルが無い問題は, infer に
+        answers (答えの表があるか) の真を持つ. 推論の段階も要るときは, 答えの表
+        と, 学習の後に使う値を計算する推論パッケージの両方がある
 
     Raises
     ----------
@@ -1243,15 +1244,18 @@ def stage_needs(
         for name, reason in COMPOSE_NEEDS.items():
             if not needs[name]["needed"]:
                 needs[name]["reason"] = reason
+        # 求めた値が答えの問題は, 後ろの段階が答えの表を出す
+        solved = bool(reading.unknowns) and not reading.models
+        if solved:
+            needs["infer"]["answers"] = True
         if needs["infer"]["needed"]:
             return needs
         if reading.models and not reading.uses:
             needs["infer"]["reason"] = USES_NEEDS
         elif has_only_answers(problem, reading):
             needs["infer"]["reason"] = SETTLED_NEEDS
-        # 求めた値そのものが答えの問題は, 後ろの段階が答えの表を出す
-        if reading.unknowns and not reading.models:
-            needs["infer"].update(answers=True, reason=ANSWER_NEEDS)
+        if solved:
+            needs["infer"]["reason"] = ANSWER_NEEDS
         if reading.law is not None:
             needs["infer"]["reason"] = LAW_NEEDS
         if reading.calculated:

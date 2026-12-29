@@ -1,10 +1,16 @@
 # 役割「式で組み立てる」の 4 つの欄に入れる, 動き方を決める課題の式の例. 課題の
 # 形の答え (材料と手がかり) に合う例を選び, 使う人は列の名前と数だけを書き替え
-# る. どの例も, 回 (続けて動かした 1 回の番号), 位置, 速さ, 力, 報酬の列がある
-# 表から始める. 問いの答えから決めるので, 問題の設定のモジュールを読まない
+# る. 列の決まっていないデータの例は, 回 (続けて動かした 1 回の番号), 位置, 速
+# さ, 力, 報酬の列がある表から始める. ロボットの実演の記録では, 例を記録の列に
+# 合わせる. 問いの答えから決めるので, 問題の設定のモジュールを読まない
+from typing import Mapping, NamedTuple, Optional, Sequence
 
 # 例の先頭の行 (# で始まる行は読み飛ばす)
 FIRST = "# 列の名前と数を、自分のものに書き替えてください"
+FITTED = "# 入れた記録の列に合わせてあります"
+
+# まとめて出す操作と, 続けて動かして確かめる行の数
+AHEAD = 10
 
 # 続けて記録した表の, 1 行の状態と, その次の行の状態
 STATE = "今 = cat(位置, 速さ, dim=1)"
@@ -17,6 +23,35 @@ DRIFT = "次の状態のずれ (小さいほど良い、最良 0): sqrt(mse(W(�
 
 # 動きのモデルの中で, 記録したそれぞれの状態から続けて動かした結果
 STOPPED = "止まれた割合 (大きいほど良い、最良 1): mean(norm(動き[-1], dim=1) < 0.1)"
+
+
+class Columns(NamedTuple):
+    """
+    続けて動かした記録の, 式の例に入れる列
+
+    Attributes
+    ----------
+    states: tuple[str, ...]
+        状態の列の, 式で使う名前
+    actions: tuple[str, ...]
+        操作の列の, 式で使う名前
+    run: str
+        続けて動かした 1 回ごとの番号の列の, 式で使う名前
+    sizes: Mapping[str, tuple[float, float]]
+        状態と操作と報酬の列の名前から, 値の中心と幅
+    reward: Optional[str] = None
+        報酬の列の, 式で使う名前 (記録に無ければ None)
+    success: Optional[str] = None
+        成功した行にだけ 1 が付く列の, 式で使う名前 (記録に無いか, 数の報酬があ
+        れば None)
+    """
+    states: tuple[str, ...]
+    actions: tuple[str, ...]
+    run: str
+    sizes: Mapping[str, tuple[float, float]]
+    reward: Optional[str] = None
+    success: Optional[str] = None
+
 
 # 例の名前 (form.motion_kind の値) から, 4 つの欄の例
 MOTION_DRAFTS: dict[str, dict[str, str]] = {
@@ -121,3 +156,256 @@ P: モデル 2 -> 10
         "uses": "進み方: 道"
     },
 }
+
+
+def motion_drafts(
+    columns: Optional[Columns] = None
+) -> dict[str, dict[str, str]]:
+    """
+    動き方を決める課題の式の例を, 入れた記録の列に合わせて返す関数
+
+    Parameters
+    ----------
+    columns: Optional[Columns] = None
+        記録の列 (列の決まっていないデータか, データを入れる前なら None)
+
+    Returns
+    ----------
+    drafts: dict[str, dict[str, str]]
+        例の名前 (form.motion_kind の値) から, 欄の名前ごとの例
+    """
+    drafts = MOTION_DRAFTS if columns is None else {
+        **MOTION_DRAFTS, **fitted_drafts(columns)
+    }
+
+    return drafts
+
+
+def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
+    """
+    入れた記録の列に合わせた, 式の例を作る関数
+
+    状態と操作は, 記録の値の中心を引き, 幅で割ってからモデルに渡す. 角度の度や
+    画像の画素のように値の大きい列があると, 学習が進まないため
+
+    Parameters
+    ----------
+    columns: Columns
+        記録の列
+
+    Returns
+    ----------
+    drafts: dict[str, dict[str, str]]
+        例の名前から, 欄の名前ごとの例 (番号で選ぶ行動と, 記録の無い課題の例は
+        入れない)
+    """
+    states, actions, run = columns[:3]
+    size, count = len(states), len(actions)
+    after, ends = ([f"{head}{name}" for name in states]
+                   for head in ("次の", "着いた"))
+    ahead = [f"先の{name}" for name in actions]
+
+    # どの例にも要る行. 値の中心と幅は, 記録から決まった数を書く
+    start = "\n".join((
+        FITTED, moved_line(after, states, "次の行", run),
+        *spread_lines("状態の", states, columns.sizes),
+        *spread_lines("操作の", actions, columns.sizes),
+        f"今 = {scaled(states, '状態の')}", f"次の今 = {scaled(after, '状態の')}",
+        "変化 = 次の今 - 今", f"操作 = {scaled(actions, '操作の')}"
+    ))
+
+    # 着いてほしい状態と, 報酬
+    goal = f"目標 = ([{', '.join('0' * size)}] - 状態の中心) / 状態の幅"
+    rated, value = rated_lines(columns, goal)
+
+    # 何行も先まで続けて動かす例に要る行
+    longer = "\n".join((
+        start, moved_line(ends, states, f" {AHEAD} 行先", run),
+        moved_line(ahead, actions, f" 0..{AHEAD - 1} 行先", run),
+        f"着いた先 = {scaled(ends, '状態の')}",
+        f"先の操作 = {scaled(ahead, '操作の', 2)}"
+    ))
+    model = f"W: モデル {size}, {count} -> {size}"
+    world = "動きの学習 (W だけ): mse(W(今, 操作), 変化) / mean(変化^2)"
+    drift = ("次の状態のずれ (小さいほど良い、最良 0): "
+             "sqrt(mse(W(今, 操作), 変化))")
+    given = f"動かす操作 ({', '.join(actions)} と並べる): "
+    back = "操作の幅 + 操作の中心"
+    chunk = f"reshape(P(今), -1, {AHEAD}, {count})"
+
+    drafts = {
+        "rewards": {
+            "names": f"""{start}
+{rated}
+P: モデル {size} -> {count}
+Q: モデル {size}, {count} -> 1
+遅いQ: モデル {size}, {count} -> 1, Q を 0.05 で追う
+得 = stop(Q(今, 操作) - Q(今, P(今)))
+重み = exp(min(3 * 得 / mean(abs(得)), 4))""",
+            "terms": f"価値 (Q だけ): mse(Q(今, 操作), {value})\n動かし方 (P だ"
+            "け): mean(重み * (P(今) - 操作)^2)",
+            "measures": "記録より良くなる見込み (大きいほど良い): mean(Q(今, P("
+            "今)) - Q(今, 操作))\n記録した操作との差 (小さいほど良い): sqrt(mse"
+            "(P(今), 操作))",
+            "uses": f"{given}P(今) * {back}"
+        },
+        "model": {
+            "names": f"""{start}
+{goal}
+{model}
+P: モデル {size} -> {count}
+動き: 50 回, 始め 今, 次 動き + W(動き, P(動き))""",
+            "terms": f"{world}\n動かし方 (P だけ): mean((動き - 目標)^2) + 0.1 "
+            "* mean(P(動き)^2)",
+            "measures": f"{drift}\n着いた先と目標のずれ (小さいほど良い、最良 "
+            "0): sqrt(mean((動き[-1] - 目標)^2))",
+            "uses": f"{given}P(今) * {back}"
+        },
+        "world": {
+            "names": f"""{longer}
+{model}
+進めた: {AHEAD} 回, 始め 今, 次 進めた + W(進めた, 先の操作[:, step])""",
+            "terms": world,
+            "measures": f"{AHEAD} 行先の状態のずれ (小さいほど良い、最良 0): "
+            f"sqrt(mse(進めた[-1], 着いた先))\n{drift}",
+            "uses": f"{AHEAD} 行先の状態 ({', '.join(ends)} と並べる): 進めた[-1]"
+            " * 状態の幅 + 状態の中心"
+        },
+        "imitation": {
+            "names": f"""{longer}
+{model}
+P: モデル {size} -> {AHEAD * count}
+動き: {AHEAD} 回, 始め 今, 次 動き + W(動き, P(動き)[:, :{count}])""",
+            "terms": f"{world}\n実演のまね (P だけ): mse({chunk}, 先の操作)",
+            "measures": f"続けて {AHEAD} 行動かしたときの実演とのずれ (小さいほ"
+            f"ど良い、最良 0): sqrt(mse(動き[-1], 着いた先))\n{drift}\n実演の"
+            f"操作との差 (小さいほど良い、最良 0): sqrt(mse({chunk}, 先の操作))",
+            "uses": f"{given}P(今)[:, :{count}] * {back}\n次の {AHEAD} 行分の操"
+            f"作: {chunk} * {back}"
+        }
+    }
+
+    return drafts
+
+
+def rated_lines(columns: Columns, goal: str) -> tuple[str, str]:
+    """
+    報酬を決める行と, その先の見込みまで足した式を作る関数
+
+    Parameters
+    ----------
+    columns: Columns
+        記録の列
+    goal: str
+        着いてほしい状態を書く行
+
+    Returns
+    ----------
+    rated: str
+        報酬を決める行
+    value: str
+        今の報酬に, 次の行からの良さの見込みを足した式
+    """
+    later = "遅いQ(次の今, P(次の今))"
+    if columns.reward is not None:
+        rated = "\n".join((
+            *spread_lines("報酬の", [columns.reward], columns.sizes),
+            f"報酬 = {scaled([columns.reward], '報酬の')}"
+        ))
+        value = f"0.1 * 報酬 + 0.95 * {later}"
+    elif columns.success is not None:
+        # 成功した行で 1 回が終わる記録では, その行に次の行が無いので学習に使え
+        # ない. 1 つ前の行で, 次の行の印を使う
+        rated = moved_line(["次の成功"], [columns.success], "次の行",
+                           columns.run)
+        value = f"次の成功 + 0.95 * (1 - 次の成功) * {later}"
+    else:
+        # 報酬の列が無い記録では, 着いてほしい状態までのずれから計算する
+        rated = f"{goal}\n報酬 = -mean((次の今 - 目標)^2, dim=1, keepdim=True)"
+        value = f"0.1 * 報酬 + 0.95 * {later}"
+
+    return rated, value
+
+
+def moved_line(
+    names: Sequence[str], columns: Sequence[str], rows: str, run: str
+) -> str:
+    """
+    前後の行の値に名前を付ける行を作る関数
+
+    Parameters
+    ----------
+    names: Sequence[str]
+        付ける名前
+    columns: Sequence[str]
+        値を取る列
+    rows: str
+        どの行か (「次の行」や「 0..9 行先」. 数で始まるときは空白を先に置く)
+    run: str
+        続けて動かした 1 回ごとの番号の列
+
+    Returns
+    ----------
+    line: str
+        行
+    """
+    line = f"{', '.join(names)}: {', '.join(columns)} の{rows}, {run} ごと"
+
+    return line
+
+
+def spread_lines(
+    head: str, names: Sequence[str], sizes: Mapping[str, tuple[float, float]]
+) -> list[str]:
+    """
+    列ごとの値の中心と幅に, 名前を付ける行を作る関数
+
+    Parameters
+    ----------
+    head: str
+        付ける名前の先頭の語
+    names: Sequence[str]
+        列の名前
+    sizes: Mapping[str, tuple[float, float]]
+        列の名前から, 値の中心と幅
+
+    Returns
+    ----------
+    lines: list[str]
+        中心の行と, 幅の行
+    """
+    lines = [
+        f"{head}{word}: [{', '.join(f'{sizes[name][k]:g}' for name in names)}]"
+        for k, word in enumerate(("中心", "幅"))
+    ]
+
+    return lines
+
+
+def scaled(names: Sequence[str], head: str, dim: int = 1) -> str:
+    """
+    列を並べ, 中心を引いて幅で割る式を作る関数
+
+    Parameters
+    ----------
+    names: Sequence[str]
+        並べる値の名前
+    head: str
+        中心と幅の名前の先頭の語
+    dim: int = 1
+        並べる軸 (2 なら, 何行分も続いた値を並べる)
+
+    Returns
+    ----------
+    text: str
+        式
+    """
+    joined = ", ".join(names)
+    if dim == 2:
+        text = f"stack({joined}, dim=2)"
+    elif len(names) > 1:
+        text = f"cat({joined}, dim=1)"
+    else:
+        text = joined
+
+    return f"({text} - {head}中心) / {head}幅"

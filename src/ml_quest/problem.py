@@ -13,6 +13,7 @@ import yaml
 
 from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_lines import FIELDS
+from ml_quest.compose_motion_drafts import Columns
 from ml_quest.compose_names import column_names, names_text
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
@@ -1304,6 +1305,43 @@ def talk_names(problem: dict) -> dict[str, bool]:
     return names
 
 
+def recorded_columns(problem: dict) -> Optional[Columns]:
+    """
+    入れたロボットの実演の記録の, 式の例に入れる列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    columns: Optional[Columns]
+        状態と行動と実演の番号の列 (行動は, まとめた歩のうち初めの 1 歩. 実演の
+        記録を入れていないか, 数の列だけを式で使えないカメラのある記録なら
+        None)
+    """
+    record = demonstrations_of(problem)
+    names = {column: name for name, column in column_names(
+        get_value(problem, "information.columns")
+    ).items()}
+
+    # 使えるデータの列の答えから外した列があれば, 記録の列に合わせられない
+    sizes, rating = record.get("sizes") or {}, record.get("rating") or {}
+    run = record["recipe"]["split"]["column"] if sizes else None
+    if not sizes or not {run, *sizes, *rating.values()} <= set(names):
+        return None
+    actions = record["recipe"]["targets"][:len(record["action"]["names"])]
+    columns = Columns(
+        tuple(names[column] for column in record["state"]),
+        tuple(names[column] for column in actions), names[run],
+        {names[column]: tuple(size) for column, size in sizes.items()},
+        **{key: names[column] for key, column in rating.items()}
+    )
+
+    return columns
+
+
 def draft_kind(problem: dict) -> Optional[str]:
     """
     入れる式の例を, 役割と課題の形の答えから決める関数
@@ -1349,10 +1387,10 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     """
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in FIELDS}
-    talks = talk_names(before or problem)
-    drafted = placed_kind(fields, talks)
+    past = (talk_names(before or problem), recorded_columns(before or problem))
+    drafted = placed_kind(fields, *past)
     kind = draft_kind(problem)
-    draft = example_of(kind, talk_names(problem))
+    draft = example_of(kind, talk_names(problem), recorded_columns(problem))
     emptied = before is not None and draft_kind(before) is not None
     if drafted is None and (emptied or any(
         is_answered(text) for name, text in fields.items()
@@ -1361,7 +1399,7 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
         return
     if kind == drafted and (before is None or kind is None):
         return
-    for name in {**example_of(drafted, talks), **draft}:
+    for name in {**example_of(drafted, *past), **draft}:
         set_value(problem, f"{PART}.compose.{name}", draft.get(name))
 
 
