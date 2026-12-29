@@ -33,7 +33,8 @@ from ml_quest.compose_language_skeleton import (
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, mark_groups, size_text
+    CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, kinds_text, mark_groups,
+    size_text
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, public_names
@@ -52,7 +53,7 @@ from ml_quest.compose_role import (
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part
 )
-from ml_quest.compose_rows import row_places
+from ml_quest.compose_rows import row_places, source_names
 from ml_quest.compose_search import is_searched, searched_kind
 from ml_quest.compose_shapes import Shapes, formula_texts
 from ml_quest.compose_sounds import RATES_PART, sound_text
@@ -2308,6 +2309,7 @@ def compose_steps(problem: dict) -> list[dict]:
     elif names:
         # 画像や音声と組にしたものと, データの形から決めたモデルの大きさ
         added = materials_text(problem, names)
+        numbered = numbers_text(problem, reading, names)
         fitting = fitting_text(reading, names, paired_files(problem, names))
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in movable_shapes(reading).items())
@@ -2341,7 +2343,7 @@ def compose_steps(problem: dict) -> list[dict]:
             "text": "入れたデータを、書き出したプロジェクトの "
                     f"`{COMPOSE_DATASET}` に書き出してください。タスクは"
                     f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
-                    f"せん。{added}{fitting}{split}{sized}"
+                    f"せん。{added}{numbered}{fitting}{split}{sized}"
         })
     # 既製のモデルだけなら, モデルの段階ですることは無い
     kept = kept_text(reading)
@@ -2390,6 +2392,34 @@ def compose_steps(problem: dict) -> list[dict]:
         })
 
     return steps
+
+
+def numbers_text(problem: dict, reading: Reading, names: list[str]) -> str:
+    """
+    式で使う文字の列を, 種類ごとの番号に直すことを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    text: str
+        画面の文 (文字の列を使わなければ空)
+    """
+    traits = data_traits(problem)
+    text = "".join(
+        f"文字の列 `{traits[name]['column']}` は、「ラベルエンコード」の手順で、"
+        f"種類ごとの番号 ({kinds_text(reading.kinds[name])}) に直してください。"
+        for name in source_names(reading.rows, names) if name in reading.kinds
+    )
+
+    return text
 
 
 def graph_step(problem: dict, divides: bool) -> str:

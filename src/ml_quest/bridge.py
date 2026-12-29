@@ -11,7 +11,7 @@ from ml_quest.check import (
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, listed_names, plain_name
+    CONTENT_NAMES, OWNER, TARGET_NAME, kinds_text, listed_names, plain_name
 )
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
@@ -234,6 +234,11 @@ COMPOSE_SINGLE_NOTE = (
 )
 COMPOSE_LACKING_NOTE = (
     "列「{columns}」の値が無い件は、書き出すときに除きます。"
+)
+COMPOSE_KINDS_NOTE = (
+    "式で使う文字の列「{columns}」は、「ラベルエンコード」の手順で、種類ごとの番号に"
+    "直します。番号と種類の組は、問題の設定の「式で使うもの」の説明にあるものと同じ"
+    "です。並び順を変えると、式の番号と合わなくなります。"
 )
 COMPOSE_GRAPH_SPLIT_NOTE = (
     "列「{column}」に分け方の書いていないグラフがあるので、無作為に分けます。書い"
@@ -1354,11 +1359,19 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                 {"op": "cast", "columns": written, "to": "float"}
             )
 
+    # 種類ごとの番号に直す文字の列. 番号は, 式を読むときと同じ並びで付ける
+    encoded = kind_steps(problem, reading, names)
+    if encoded:
+        recipe["steps"] += encoded
+    numbered = [column for step in encoded for column in step["columns"]]
+
     # 配列か分け方の無い件は書き出しで止まり, 深度の画像などは式の形に合わない
     # ので, 使わない列を落とす前に除く. 前後の行の値は, 行が抜ける前に並べる
     lacking = dict.fromkeys(
         [item["column"] for item in (*paired, *map(traits.get, placed))
          if item.get("lacking") and "group" not in item]
+        + [trait["column"] for trait in traits.values()
+           if trait.get("lacking") and trait.get("column") in numbered]
         + [column for name in names
            for column in traits.get(name, {}).get("whole", [])]
         + ([given["column"]] if given and given.get("lacking") else [])
@@ -1384,6 +1397,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     elif reading.sequences and not given:
         notes.append(COMPOSE_ASKED_NOTE if asked_talk(reading) is None
                      else COMPOSE_START_NOTE)
+    if numbered:
+        notes.append(COMPOSE_KINDS_NOTE.format(columns="」「".join(numbered)))
     if lacking:
         notes.append(COMPOSE_LACKING_NOTE.format(columns="」「".join(lacking)))
     if blank:
@@ -1419,6 +1434,90 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         notes.append(COMPOSE_SCALE_NOTE)
 
     return recipe
+
+
+def kind_steps(
+    problem: dict, reading: Reading, names: list[str]
+) -> list[dict]:
+    """
+    式で番号として使う文字の列を, 種類ごとの番号に直す手順を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    steps: list[dict]
+        種類の並びが同じ列ごとの手順 (文字の列を使わなければ空)
+    """
+    columns = {**data_columns(problem), **beside_columns(problem, names)}
+    places = row_places(used_rows(reading, names), columns)
+    groups: dict[tuple, list[str]] = {}
+    for name in names:
+        if name not in reading.kinds:
+            continue
+        place = places.get(name) or columns[name]
+        listed = groups.setdefault(tuple(reading.kinds[name]), [])
+        listed += [column for column in (
+            [place] if isinstance(place, str) else place
+        ) if column not in listed]
+    steps = [{"op": "label_encode", "columns": listed,
+              "categories": list(kinds)} for kinds, listed in groups.items()]
+
+    return steps
+
+
+def kind_conflicts(
+    problem: dict, reading: Reading, names: list[str], recipe: dict
+) -> list[dict]:
+    """
+    レシピで文字の列に付ける番号が, 式で使う番号と食い違う所を返す関数
+
+    食い違ったまま学習しても止まらず, 別の種類の値を使った結果になる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式で使うデータの名前
+    recipe: dict
+        ML-EDA のレシピ
+
+    Returns
+    ----------
+    conflicts: list[dict]
+        直す所 (食い違いが無ければ空)
+    """
+    made = {
+        column: step.get("categories") for step in recipe.get("steps") or []
+        if isinstance(step, dict) and step.get("op") == "label_encode"
+        for column in step.get("columns") or []
+    }
+    conflicts = []
+    for step in kind_steps(problem, reading, names) if reading.kinds else ():
+        kinds = step["categories"]
+        for column in step["columns"]:
+            if made.get(column) == kinds:
+                continue
+            fault = "番号の付け方が、式で使う番号と違います" if column in made \
+                else "種類ごとの番号に直す手順が、レシピにありません"
+            conflicts.append(finding(
+                "error", "data.recipe",
+                f"式で使う列「{column}」は、{fault}。「ラベルエンコード」の手順"
+                f"で、「カテゴリの順」を元の並び ({kinds_text(kinds)}) に戻して"
+                "ください。"
+            ))
+
+    return conflicts
 
 
 def graph_recipe(problem: dict, names: list[str], split: dict) -> dict:
@@ -1933,6 +2032,7 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
             ))
     elif TARGET_NAME in names and recipe.get("target") != ARRAY_TARGET:
         conflicts.append(finding("error", "data.recipe", COMPOSE_TARGET_NOTE))
+    conflicts += kind_conflicts(problem, reading, names, recipe)
 
     # 画像や音声と組にした配列 (学習のコードは, この名前で受け取る)
     added = recipe.get("materials")

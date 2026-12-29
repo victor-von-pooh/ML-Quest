@@ -546,6 +546,9 @@ class Reading:
     # (points_to) などの記録. ほかのデータでは空
     graph: dict[str, Mapping] = field(default_factory=dict)
 
+    # 種類ごとの番号を付けた文字の列の, 式で使う名前から, 種類の並び (位置が番号)
+    kinds: dict[str, list[str]] = field(default_factory=dict)
+
     # 直す所と, 直す所のある行で付けようとした名前 (その名前を使う式まで
     # 「無い名前」と伝えないため)
     faults: list[Fault] = field(default_factory=list)

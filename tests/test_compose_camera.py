@@ -61,15 +61,15 @@ def pictured(root: Path, cameras: tuple = ("top",), **form: list) -> dict:
 
 def test_record_columns_are_names(tmp_path: Path) -> None:
     """
-    カメラの画像と, まとめた状態と操作と, 残りの列が式の名前になる. 画像のファイ
-    ルの大きさの列と, 文字の列は使えない
+    カメラの画像と, まとめた状態と操作と, 残りの列が式の名前になる. 作業の名前は
+    種類ごとの番号になる. 画像のファイルの大きさの列は使えない
     """
     problem = pictured(tmp_path, ("top", "wrist"))
     shapes = problem["data"]["shapes"]
     assert {name: trait.get("shape") for name, trait in shapes.items()} == {
         "image": [3, 8, 12], "camera_wrist": [3, 8, 12], "state": [2],
         "action": [4], "episode": [1], "frame": [1], "timestamp": [1],
-        "task": None
+        "task": [1]
     }
     assert shapes["state"]["columns"] == STATE
     assert {item["name"]: item["text"] for item in known_names(problem)
@@ -79,7 +79,9 @@ def test_record_columns_are_names(tmp_path: Path) -> None:
         "state": "記録の状態 (state_x、state_y の順)",
         "action": "その時刻の操作 (dx、dy、grip、tilt の順)",
         **{name: f"記録の列「{name}」"
-           for name in ("episode", "frame", "timestamp")}
+           for name in ("episode", "frame", "timestamp")},
+        "task": "記録の列「task」。種類ごとの番号で、0: move the box、1: open"
+                " the lid"
     }
 
     # 1 本の実演は, 学習用と検証用に分かれない
@@ -235,3 +237,43 @@ def test_camera_draft_is_trained(
     assert {"実演の操作との差", "いつも平均の操作を答えたときの差",
             "どの件にも平均の写真を渡したときの差"} <= set(measures)
     assert all(map(np.isfinite, measures.values()))
+
+
+def test_task_names_choose_the_motion(tmp_path: Path) -> None:
+    """
+    作業の名前を番号にして, 同じ写真と状態からでも作業ごとに違う操作を学べる. 番
+    号と作業の組は, 書き出すデータでも画面に出した通りになる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    root = test_demonstrations.write_records(tmp_path / "robot", ("top",))
+    file = next((root / "data").rglob("*.parquet"))
+    table = pd.read_parquet(file)
+
+    # 作業だけで決まる操作. 2 つの作業で向きが逆
+    table["observation.state"] = [[float(index % 3), 0.0]
+                                  for index in range(len(table))]
+    table["action"] = [[4.0 * index - 2, 0.0, 0.0, 0.3]
+                       for index in table["task_index"]]
+    table.to_parquet(file, index=False)
+    problem = answer(shaped(**FORMS["pictures"]), f"{PART}.role", COMPOSE)
+    problem = attach_data(problem, str(root), copy_to=str(tmp_path / "copies"))
+    for key, text in {
+        "names": "作業の特徴: 求める 2 x 8\n作業 = 作業の特徴[task]\n"
+                 "P: モデル image, state, 作業 -> 4",
+        "terms": "実演のまね: mse(P(image, state, 作業), action)",
+        "measures": "差 (小さいほど良い): mse(P(image, state, 作業), action)",
+        "uses": "動かす操作 (action と並べる): P(image, state, 作業)"
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{key}", text)
+    assert compose_faults(problem) == compose_notes(problem) == []
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["steps"] == [{
+        "op": "label_encode", "columns": ["task"],
+        "categories": ["move the box", "open the lid"]
+    }]
+    _, measures = train(
+        finished(problem), tmp_path, "trainer.epochs=60",
+        "optimizer.params.lr=0.003"
+    )
+    assert measures["差"] < 0.1 * measures["差_baseline"]

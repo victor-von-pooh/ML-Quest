@@ -62,10 +62,11 @@ def content_shapes(
         (相手の無い件があれば True). 組にしたのが画像か音声なら kind (種類) と,
         件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
         (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
-        んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 式では
-        使えない). カメラのあるロボットの実演の記録では recorded_traits の記
-        録. 形の分からないものは空の辞書. グラフでは graph_traits の記録. 表と
-        文では None (表の列はどれも 1 つの値, 文の長さは語彙の手順で決まる)
+        んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
+        との番号を付けるなら, column_kinds が kinds と names に替える). カメラの
+        あるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
+        は空の辞書. グラフでは graph_traits の記録. 表と文では None (表の列はどれ
+        も 1 つの値, 文の長さは語彙の手順で決まる)
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)

@@ -20,7 +20,7 @@ from ml_quest.compose_lines import (
 )
 from ml_quest.compose_names import (
     BESIDE_NAME, CONTENT_NAMES, TARGET_NAME, column_names, content_names,
-    is_one_network
+    is_one_network, kind_columns
 )
 from ml_quest.compose_rows import next_hint, row_shapes
 from ml_quest.compose_search import is_searched, skipped_message
@@ -168,7 +168,7 @@ def data_columns(problem: dict) -> dict[str, str]:
 
 def data_traits(problem: dict) -> dict[str, dict]:
     """
-    入れた画像や配列の, データを入れたときに残した 1 件の形の記録を返す関数
+    入れたデータの, データを入れたときに残した 1 件の形の記録を返す関数
 
     Parameters
     ----------
@@ -178,12 +178,16 @@ def data_traits(problem: dict) -> dict[str, dict]:
     Returns
     ----------
     traits: dict[str, dict]
-        式で使う名前から, content_shapes の記録 (表と文か, 記録の無い前の問題の
-        設定では空)
+        式で使う名前から, content_shapes の記録 (文か, 記録の無い前の問題の設定で
+        は空. 表では, 種類ごとの番号を付ける文字の列だけ)
     """
-    traits = get_value(problem, "data.shapes")
-    kept = content_kind_of(problem) in CONTENT_NAMES
-    traits = traits if kept and isinstance(traits, dict) else {}
+    traits, kind = get_value(problem, "data.shapes"), content_kind_of(problem)
+    if not isinstance(traits, dict) or kind == "text":
+        return {}
+    if kind is None:
+        # 使えるデータの列を減らすと, 式での名前が変わることがある
+        traits = kind_columns(get_value(problem, "information.columns"),
+                              traits)
 
     return traits
 
