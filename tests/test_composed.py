@@ -9,7 +9,7 @@ from typing import Any, Optional
 import pytest
 import yaml
 
-from ml_quest.composed import has_aim
+from ml_quest.composed import STARTS_TABLE, has_aim
 from ml_quest.verdict import (
     MISSING_EVALUATION, MISSING_TITLE, NOT_RECORDED, Evaluation, Verdict,
     verdict_of
@@ -287,7 +287,8 @@ def test_known_value_without_direction_is_told(
     verdict = judge([aim("費用", 2.0, 3.0)], measures)
     assert verdict.level == "unknown"
     assert verdict.title == (
-        "既知の値に届きました" if met else "学習前より良い値になりました"
+        "既知の値に届きました" if met else
+        "学習前より良い値ですが、既知の値とは違います"
     )
     assert f"「着いた所」{told}" in verdict.text
     assert "「費用」は学習前より良い値です。" in verdict.text
@@ -345,10 +346,12 @@ def test_known_value_is_not_told_with_broken_conditions() -> None:
     ("higher", 0.991, 0.2, 1.0, "既知の最良の値に届きました"),
     ("higher", 1.02, 0.2, 1.0, "既知の最良の値を超えました"),
     ("higher", 1.0, 1.013, 1.0, "既知の最良の値に届きました"),
-    ("lower", 1.02, 5.0, 1.0, "学習前より良い値になりました"),
+    ("lower", 1.02, 5.0, 1.0,
+     "学習前より良い値ですが、既知の最良の値には届いていません"),
     # 既知の最良の値が 0 なら, 比べる相手の値の 1%
     ("lower", 0.009, 1.0, 0.0, "既知の最良の値に届きました"),
-    ("lower", 0.02, 1.0, 0.0, "学習前より良い値になりました"),
+    ("lower", 0.02, 1.0, 0.0,
+     "学習前より良い値ですが、既知の最良の値には届いていません"),
     # 比べる相手が計算できないとき
     ("lower", 0.5, None, None, "学習前とは比べていません")
 ])
@@ -860,6 +863,92 @@ def test_unfinished_training_is_told(
     assert after.text.count(AGAIN) == 1 and AGAIN not in before.text
     assert "学習の回数や学習率を変えて" not in after.text
     assert "間違" not in after.text
+
+
+LONGER = ("「学習を起動」の画面で「エポック数」を増やして学習し直し、既知の値に近"
+          "づくかを見てください。近づかなければ、式とデータを確認してください。")
+
+
+@pytest.mark.parametrize(("side", "value", "known", "title"), [
+    # 届いたときと, 良い側に越えたとき
+    (None, 1.0, 1.0, "既知の値に届きました"),
+    ("higher", 1.0, 1.0, "既知の最良の値に届きました"),
+    ("higher", 1.2, 1.0, "既知の最良の値を超えました"),
+    # 届いていないとき. 向きを書いていなければ, 違うことだけを言う
+    (None, 0.656, 1.0, "学習前より良い値ですが、既知の値とは違います"),
+    (None, 1.2, 1.0, "学習前より良い値ですが、既知の値とは違います"),
+    ("higher", 0.656, 1.0,
+     "学習前より良い値ですが、既知の最良の値には届いていません"),
+    # 既知の値が無いとき
+    (None, 0.656, None, "学習前より良い値になりました"),
+    ("higher", 0.656, None, "学習前より良い値になりました")
+])
+def test_model_short_of_known_value_is_told_to_train_longer(
+    side: Optional[str], value: float, known: Optional[float], title: str
+) -> None:
+    """
+    モデルを学習する課題で既知の値に届いていなければ, 見出しで伝え, 学習を長く
+    することを 1 回だけ勧めることを確かめる関数
+
+    Parameters
+    ----------
+    side: Optional[str]
+        向き (None なら書かない)
+    value: float
+        学習した後の値
+    known: Optional[float]
+        既知の値
+    title: str
+        見出し
+
+    Returns
+    ----------
+    None
+    """
+    given = (side, value, 0.132) + (() if known is None else (known,))
+    found = tables([aim("誤差", 0.1, 0.5)], {"木の割合": given})
+    verdict = verdict_of(found)
+    assert verdict.title == title
+    assert verdict.text.count(LONGER) == ("既知" in title and "ですが" in title)
+
+    # 動いている途中で終わったことをもう伝えたときは, 重ねて勧めない
+    midway = verdict_of([*found, moved(STILL)])
+    assert LONGER not in midway.text
+
+    # 値を直接求める課題は, 途中で終わったのでなければ, 長くしても変わらない
+    row = {"name": "x", "count": 1, "lost": 0, "same": 1}
+    starts = Evaluation(
+        name=STARTS_TABLE, split=None, kind="table", rows=[row], total_rows=1,
+        columns=list(row)
+    )
+    solved = verdict_of([*found, starts])
+    assert solved.title == title and LONGER not in solved.text
+
+
+def test_one_of_known_values_is_short() -> None:
+    """
+    既知の値に届いた値と届いていない値があれば, 見出しで届いたとは言わないこと
+    を確かめる関数. ランダム探索と比べる課題の見出しは変えない
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("誤差", 0.1, 0.5)]
+    for side, title in (
+        (None, "既知の値とは違う値があります"),
+        ("higher", "既知の最良の値に届いていない値があります")
+    ):
+        measures = {"売り上げ": (side, 0.377, 0.156, 0.4167),
+                    "うその得": (side and "lower", 0.0, 0.157, 0.0)}
+        verdict = judge(rows, measures)
+        assert verdict.title == title and LONGER in verdict.text
+        searched = judge(rows, measures, rival=TRIED)
+        assert "届きました" in searched.title and LONGER not in searched.text
 
 
 def test_values_without_range_are_told() -> None:
