@@ -1401,6 +1401,9 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
              if "group" in trait}
     images = tuple(name for name, trait in traits.items() if "camera" in trait)
     actions = record["recipe"]["targets"][:len(record["action"]["names"])]
+    run = next((name for name, column in column_names(
+        get_value(problem, "information.columns")
+    ).items() if column == record["recipe"]["split"]["column"]), "episode")
     kept = record.get("sizes") or {}
     if not images or ACTION not in names or not (
         {*record["state"], *actions} <= set(kept)
@@ -1411,7 +1414,7 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
                                     (ACTION, actions)) if columns}
     pictures = Pictures(
         images, names.get(STATE), names[ACTION], record["action"]["steps"],
-        sizes
+        sizes, run
     )
 
     return pictures

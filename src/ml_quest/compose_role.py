@@ -31,9 +31,13 @@ from ml_quest.compose_voxels import FIXED
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import FormulaError, parse_formula, relation_of
 from ml_quest.problem import (
-    active_value, content_kind_of, get_value, reading_options
+    active_value, content_kind_of, demonstrations_of, get_value,
+    reading_options
 )
 from ml_quest.questions import PART
+
+# 写真や音などのファイルのフォルダを読んだ表の, 1 件ごとのファイルの場所の列
+PLACE = "path"
 
 # 欄の名前から, 問いの識別子
 COMPOSE_KEYS = {name: f"{PART}.compose.{name}" for name in FIELDS}
@@ -262,9 +266,51 @@ def read_shapes(problem: dict, reading: Reading) -> dict:
     shapes: dict
         data_shapes の結果に, 前後の行の値を足したもの
     """
-    shapes = {**data_shapes(problem), **row_shapes(reading.rows)}
+    given = data_shapes(problem)
+    shapes = {**given, **row_shapes(reading.rows, given)}
 
     return shapes
+
+
+def place_column(problem: dict) -> str:
+    """
+    写真や音のあるデータの, 1 件ごとのファイルの場所の列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    column: str
+        ML-EDA が読んだ表の列の名前 (実演の記録では 1 台目のカメラの列)
+    """
+    cameras = demonstrations_of(problem).get("cameras")
+    column = cameras[0] if cameras else PLACE
+
+    return column
+
+
+def file_columns(problem: dict) -> dict[str, str]:
+    """
+    写真や音のあるデータの, 式で使う名前から, 表の列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    columns: dict[str, str]
+        名前から, 列の名前 (1 件の中身と, 何列かをまとめた名前は入らない)
+    """
+    columns = {name: trait["column"]
+               for name, trait in data_traits(problem).items()
+               if "column" in trait}
+
+    return columns
 
 
 def used_rows(reading: Reading, names: list[str]) -> dict[str, dict]:
@@ -478,9 +524,14 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     given, columns = bool(get_value(problem, SOURCE_KEY)), data_columns(
         problem
     )
+
+    # 写真や音のあるデータでは, 1 件の中身の名前 (並びの初め) を例に使う
+    names = [*columns] if content_kind_of(problem) not in CONTENT_NAMES else (
+        [*reversed(data_shapes(problem))]
+    )
     faults = [
         (COMPOSE_KEYS[fault.field], fault.sentence + (
-            next_hint(unknown_name(fault), columns)
+            next_hint(unknown_name(fault), names)
             or name_hint(fault, given)
         ) + column_hint(fault, columns))
         for fault in reading.faults

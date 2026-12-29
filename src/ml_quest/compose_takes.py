@@ -397,7 +397,14 @@ def aimed_roots(
                 if not used_names(side, book) & {*book.models}:
                     continue
                 roots = plain_roots(reading, other, book, moving)
-                for name, _ in passed_values(side, book) if roots else ():
+                passed = passed_values(side, book) if roots else []
+
+                # 次の行の値を当てる課題の「次 - 今」の今は, 当てる量ではない
+                given = {part for _, value in passed
+                         for part in used_names(value, book)}
+                if roots & {*reading.rows} - given:
+                    continue
+                for name, _ in passed:
                     aims.setdefault(name, set()).update(roots)
 
     return aims
