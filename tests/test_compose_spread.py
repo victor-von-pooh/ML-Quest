@@ -128,7 +128,8 @@ def test_line_moves_the_same_model() -> None:
 
 @pytest.mark.parametrize("extra", [
     "散らす: 0.1 * mean(sum(exp(動きのlog) * 動きのlog, dim=2))",
-    "散らす: -0.1 * mean(-sum(動きのlog * (前 < 3) * exp(動きのlog), dim=2))",
+    "散らす: -0.1 * mean(-sum(動きのlog * reshape(前 < 3, 6, -1, 1) * "
+    "exp(動きのlog), dim=2))",
     "散らす: 0.1 * mean(sum(softmax(P(one_hot(前, 4))) * 動きのlog, dim=2))",
     "散らす: 0.1 * mean(sum(割合 * log(割合 + 0.0001), dim=2))",
     "散らす: 0.1 * mean(einsum('tbk,tbk->tb', 割合, 動きのlog))"

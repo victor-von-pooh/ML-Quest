@@ -13,8 +13,8 @@ from ml_quest.compose_laws import column_of, followed_row, law_column
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
-    GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROWS, SAME_SIZE, SOLVERS,
-    Shapes, Size, Sizes, followed, is_listed, is_placed, is_rows,
+    GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROW_WORDS, ROWS, SAME_SIZE,
+    SOLVERS, Shapes, Size, Sizes, followed, is_listed, is_placed, is_rows,
     mixes_channels, spread
 )
 from ml_quest.compose_sides import (
@@ -94,7 +94,10 @@ def misfits(shapes: Shapes) -> list[Fault]:
             message += state_hint(sizes, tree)
 
         # まとまらずに残った値は, 大きさが合わない元になる
-        cause = single_axis_message(sizes, tree) if message else ""
+        cause = message and (single_axis_message(sizes, tree) or (
+            unmerged_message(sizes, tree) if message.endswith(ALIGN_HINT)
+            else ""
+        ))
         if cause:
             message = message.removesuffix(ALIGN_HINT) + cause
         if message and (place, name) not in told:
@@ -717,14 +720,17 @@ def spread_message(
         known = {axis for axis in axes if isinstance(axis, int)}
         wrong = len(known if strict else known - {1}) > 1
 
-        # 件数と数の組は, 件数しだいで計算できるので, 直し方が分かるときだけ
-        hint = kept_hint(shapes, nodes, given, strict) if (
-            wrong or any(map(is_rows, axes)) and known - {1}
-        ) else ""
+        # 件数と数の組は, 件数しだいで計算できるので, 直し方が分かるときと, 件の
+        # 並ぶ軸が別の軸と重なるときだけ
+        hint = (
+            kept_hint(shapes, nodes, given, strict)
+            or crossed_hint(shapes, nodes, given, strict)
+        ) if wrong or any(map(is_rows, axes)) and known - {1} else ""
         if wrong or hint:
+            # 1 つの数は, どの大きさの値とも計算できるので並べない
             message = (
                 " と ".join(value_text(node, sizes)
-                         for node, sizes in zip(nodes, given))
+                         for node, sizes in zip(nodes, given) if sizes)
                 + " は、大きさが違うので計算できません。" + (
                     hint or one_column_hint(shapes, list(zip(nodes, given)))
                     or point_table_hint(shapes, nodes, given) or ALIGN_HINT
@@ -757,8 +763,10 @@ def kept_hint(
     shapes: Shapes, nodes: list[ast.expr], given: list[list], strict: bool
 ) -> str:
     """
-    dim でまとめた値の軸を残すか, 畳み込みの端に 0 を足すと大きさがそろうとき
-    の, 書き方を返す関数
+    大きさがそろう書き方を返す関数
+
+    dim でまとめた軸を残す, 畳み込みの端に 0 を足す, [:, 0] で選んだ列の軸を残
+    す, の順に試す
 
     Parameters
     ----------
@@ -774,29 +782,136 @@ def kept_hint(
     Returns
     ----------
     hint: str
-        書き方の文 (2 つの値の計算でないか, それでもそろわなければ空)
+        書き方の文 (それでもそろわなければ空)
     """
-    if len(nodes) != 2:
-        return ""
+    # まとまらずに残った値は, その元の所の直し方が後に付くので, 比べる方の列の軸を
+    # 残すことは勧めない
+    lone = any(unmerged_message(shapes, node) for node in nodes)
+    for keeper_type in (AxisKeeper, EdgeKeeper, *(
+        () if lone else (ColumnKeeper,)
+    )):
+        for index, (node, before) in enumerate(zip(nodes, given)):
+            other = spread(*given[:index], *given[index + 1:])
 
-    # 軸の数が同じで, 件数と数だけが違う組は, 件数しだいで計算できる正しい式かも
-    # しれない. 軸を残すと別の計算になるので勧めない
-    first, second = given
-    if len(first) == len(second) and not any(
-        differ(*pair) for pair in zip(first, second)
-    ):
-        return ""
-    for keeper_type in (AxisKeeper, EdgeKeeper):
-        for node, other in zip(nodes, reversed(given)):
+            # 軸の数が同じで, 件数と数だけが違う組は, 件数しだいで計算できる正し
+            # い式かもしれない. 軸を残すと別の計算になるので勧めない
+            if other is None or len(before) == len(other) and not any(
+                differ(*pair) for pair in zip(before, other)
+            ):
+                continue
             keeper = keeper_type(shapes)
             sizes = shapes.tree(keeper.visit(copy.deepcopy(node)))
-            if keeper.is_few() and sizes and (
-                sizes == other if strict else all(
-                    size == axis or 1 in (size, axis)
-                    for size, axis in zip(reversed(sizes), reversed(other))
-                )
+            if keeper.is_few() and sizes and keeper.suits(before, other) and (
+                sizes == other if strict else is_fit(sizes, other)
             ):
                 return keeper.told()
+
+    return ""
+
+
+def is_fit(sizes: list, other: list) -> bool:
+    """
+    2 つの値を, 広げてそろえて計算できるかを返す関数
+
+    Parameters
+    ----------
+    sizes: list
+        1 つ目の大きさ
+    other: list
+        2 つ目の大きさ
+
+    Returns
+    ----------
+    fit: bool
+        後ろから並べたどの軸も, 同じ大きさか 1 なら True
+    """
+    fit = all(size == axis or 1 in (size, axis)
+              for size, axis in zip(reversed(sizes), reversed(other)))
+
+    return fit
+
+
+def crosses_rows(few: list, wide: list) -> bool:
+    """
+    軸の少ない方の件の並ぶ軸が, 多い方の別の軸と重なるかを返す関数
+
+    軸の数が同じ組と, 多い方に件の並ぶ軸が無い組 (128 件の値と 128 x 128 の表)
+    は, 件数しだいで計算できる正しい式かもしれないので除く. 件数 x 件数 の表も,
+    どちらの件とそろえるつもりかが分からないので除く
+
+    Parameters
+    ----------
+    few: list
+        軸の少ない方の大きさ
+    wide: list
+        多い方の大きさ
+
+    Returns
+    ----------
+    crosses: bool
+        件数 と 件数 x 3 のように, 件を 3 つの列と 1 つずつ掛け合わせることにな
+        るなら True
+    """
+    rows = [[size for size in sizes if is_rows(size)]
+            for sizes in (few, wide)]
+    if len(few) >= len(wide) or len(rows[0]) != 1 or rows[0] != rows[1]:
+        return False
+    faced = wide[few.index(rows[0][0]) - len(few)]
+    crosses = isinstance(faced, int) and faced > 1
+
+    return crosses
+
+
+def crossed_hint(
+    shapes: Shapes, nodes: list[ast.expr], given: list[list], strict: bool
+) -> str:
+    """
+    件の並ぶ軸が別の軸と重なる 2 つの値の, 軸のそろえ方を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    nodes: list[ast.expr]
+        計算する値
+    given: list[list]
+        値の大きさ
+    strict: bool
+        1 つだけの軸も広げないか
+
+    Returns
+    ----------
+    hint: str
+        そろえ方の文 (重ならなければ空)
+    """
+    for (node, few), (_, wide) in itertools.permutations(zip(nodes, given), 2):
+        if not crosses_rows(few, wide):
+            continue
+
+        # 長さ 1 の軸を, 件の軸のすぐ後ろか, 終わりに足す. どちらでもそろうとき
+        # と, 多い方の長さ 1 の軸も広がるときは, どちらのつもりかを言い切れない
+        place = next(index for index, size in enumerate(few) if is_rows(size))
+        gap = [1] * (len(wide) - len(few))
+        fits = [
+            sizes for sizes in ([*few[:place + 1], *gap, *few[place + 1:]],
+                                [*few, *gap]) if is_fit(sizes, wide)
+        ]
+        known = all(is_rows(size) or isinstance(size, int) for size in few)
+        both = bool(fits) and any(
+            size != 1 and whole == 1 for size, whole in zip(fits[0], wide)
+        )
+        if strict or not known or not fits or fits[0] != fits[-1] or both or (
+            any(unmerged_message(shapes, item) for item in nodes)
+        ):
+            return ALIGN_HINT
+        text = ast.unparse(node).replace("**", "^")
+        parts = ", ".join(str(-1 if is_rows(size) else size)
+                          for size in fits[0])
+        hint = (
+            f"{text} を「reshape({text}, {parts})」と書くと、"
+            f"{ROW_WORDS[few[place]]}の並ぶ軸がそろいます。"
+        )
+        return hint
 
     return ""
 
@@ -828,6 +943,26 @@ class AxisKeeper(ast.NodeTransformer):
         few = 0 < len(self.kept) <= self.most
 
         return few
+
+    def suits(self, sizes: list, other: list) -> bool:
+        """
+        軸を残す直し方を, 勧めてよい組かを返す関数
+
+        Parameters
+        ----------
+        sizes: list
+            直す前の値の大きさ
+        other: list
+            もう 1 つの値の大きさ
+
+        Returns
+        ----------
+        suits: bool
+            まとめた軸は, どの組でも残してよいので True
+        """
+        suits = True
+
+        return suits
 
     def told(self) -> str:
         """
@@ -953,6 +1088,86 @@ class EdgeKeeper(AxisKeeper):
             self.kept[before.replace("**", "^")] = (
                 ast.unparse(node).replace("**", "^")
             )
+
+        return node
+
+
+class ColumnKeeper(AxisKeeper):
+    # 条件を組み合わせた式では, 列を選んだ所を全て直す
+    most, gain = 8, "選んだ列の軸が長さ 1 で残って"
+
+    def suits(self, sizes: list, other: list) -> bool:
+        """
+        選んだ列の軸を残す直し方を, 勧めてよい組かを返す関数
+
+        Parameters
+        ----------
+        sizes: list
+            直す前の値の大きさ
+        other: list
+            もう 1 つの値の大きさ
+
+        Returns
+        ----------
+        suits: bool
+            件の並ぶ軸が別の軸と重なるか, 件の軸が無く, 数だけで食い違うなら
+            True
+        """
+        suits = crosses_rows(sizes, other) or not any(
+            map(is_rows, [*sizes, *other])
+        )
+
+        return suits
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        """
+        渡した値の中の, 列を選んだ所を直す関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            呼び出しの構文木
+
+        Returns
+        ----------
+        node: ast.expr
+            渡す値を直した呼び出し
+        """
+        node.args = [self.visit(item) for item in node.args]
+
+        return node
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        """
+        [:, 0] で選んだ列を, 軸の残る [:, 0:1] にする関数
+
+        Parameters
+        ----------
+        node: ast.Subscript
+            [ ] で選ぶ所の構文木
+
+        Returns
+        ----------
+        node: ast.expr
+            軸を残す選び方 (数で書いた番号が 1 つでなければ, そのまま)
+        """
+        before, parts = ast.unparse(node), (
+            node.slice.elts if isinstance(node.slice, ast.Tuple) else []
+        )
+        places = [index for index, part in enumerate(parts)
+                  if isinstance(part, (ast.Constant, ast.UnaryOp))]
+        start = self.shapes.count(parts[places[0]], signed=True) if (
+            len(places) == 1 and isinstance(parts[0], ast.Slice)
+        ) else None
+        if start is None:
+            return node
+        end = None if start == -1 else ast.Constant(value=start + 1)
+        node.slice.elts[places[0]] = ast.Slice(
+            lower=parts[places[0]], upper=end
+        )
+        self.kept[before.replace("**", "^")] = (
+            ast.unparse(node).replace("**", "^")
+        )
 
         return node
 
@@ -1970,6 +2185,32 @@ def single_axis_message(shapes: Shapes, tree: ast.AST) -> str:
         return message
 
     return ""
+
+
+def unmerged_message(shapes: Shapes, tree: ast.AST) -> str:
+    """
+    1 つしか値の無い軸に沿った計算を, 式に使う途中の量もたどって探す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.AST
+        式の構文木
+
+    Returns
+    ----------
+    message: str
+        single_axis_message の文 (式と途中の量のどこにも無ければ空)
+    """
+    used = {name for word in formula_names(tree)
+            for name in shapes.book.reach(word)}
+    rows = [row for name, row in shapes.book.rows.items() if name in used]
+    message = next(filter(None, (
+        single_axis_message(shapes, item) for item in [tree, *rows]
+    )), "")
+
+    return message
 
 
 def differ(*sizes: object) -> bool:
