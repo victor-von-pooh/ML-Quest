@@ -47,13 +47,14 @@ def test_only_needed_rows_are_settled() -> None:
     assert [*config["constants"]] == ["角", "輪", "幅"]
 
 
-@pytest.mark.parametrize("row", [
+@pytest.mark.parametrize(("row", "moving"), [
     # 求める値, 範囲から引く座標, 求める値を使う途中の量
-    "形 = 2 * y", "形 = s * ones(3)", "元 = 2 * y\n形 = 元 + 1",
+    ("形 = 2 * y", "y"), ("形 = s * ones(3)", "s"),
+    ("元 = 2 * y\n形 = 元 + 1", "y"),
     # 乱数を「:」にしても, 求める値が残る
-    "揺れ = normal(3)\n形 = 揺れ + y"
+    ("揺れ = normal(3)\n形 = 揺れ + y", "y")
 ])
-def test_changing_rows_cannot_be_the_start(row: str) -> None:
+def test_changing_rows_cannot_be_the_start(row: str, moving: str) -> None:
     """
     学習の間に変わる値は, 始めの値に使えないことを伝える
     """
@@ -63,8 +64,9 @@ def test_changing_rows_cannot_be_the_start(row: str) -> None:
     ).faults
     assert fault.text == "x: 求める 3, 始め 形"
     assert fault.message == (
-        "始めの値の式: 形 は、学習の間に変わる値です。ここで使えるのは、決まって"
-        "いる値だけです。"
+        f"始めの値の式: 形 の計算には、学習の間に変わる {moving} が要るので、使え"
+        "ません。ここで使えるのは、決まっている値と、入れたデータと、それだけから"
+        "計算する値です。"
     )
 
 
@@ -94,21 +96,36 @@ def test_drawn_row_is_fixed_by_a_colon(
 @pytest.mark.parametrize("middle", ["", "元 = 形 + 1\n"])
 def test_row_of_a_slope_needs_a_twin_to_start(middle: str) -> None:
     """
-    d で微分する相手にした量は, 決まっている値に移すと微分できなくなる. 同じ式の
-    行を足す書き方を伝え, そのとおりに直すと, 直す所が残らない
+    モデルを学習する課題では, d で微分する相手にした量は, 決まっている値に移すと微
+    分できなくなる. 同じ式の行を足す書き方を伝え, そのとおりに直すと, 直す所が残
+    らない
     """
     start = "元" if middle else "形"
+    model = "s: 0..1\nf: モデル s -> 3\n"
     row = f"x: 求める 3, 始め {start}"
-    terms = "差: mean(x^2) + sum(d(sum(形^2), 形))"
-    fault, = read_compose(f"形 = 2^2 * ones(3)\n{middle}{row}", terms).faults
+    terms = "差: mean(x^2) + sum(d(sum(形^2), 形)) + mean(f(s)^2)"
+    fault, = read_compose(
+        f"{model}形 = 2^2 * ones(3)\n{middle}{row}", terms
+    ).faults
     assert fault.text == row
     assert "形 は、d( ) で微分する相手にした量" in fault.message
     assert "「形の始め: 2^2 * ones(3)」の行を足して" in fault.message
     assert read_compose(
-        "形 = 2^2 * ones(3)\n形の始め: 2^2 * ones(3)\n"
+        f"{model}形 = 2^2 * ones(3)\n形の始め: 2^2 * ones(3)\n"
         + middle.replace("形", "形の始め") + row.replace("始め 形", "始め 形の始め"),
         terms
     ).faults == []
+
+
+def test_row_of_a_slope_starts_a_direct_task() -> None:
+    """
+    値を直接求めるだけの課題では, d で微分する相手にした量を, 途中の量のまま始め
+    の値に使える
+    """
+    reading = read_compose("形 = 2^2 * ones(3)\nx: 求める 3, 始め 形",
+                           "差: mean(x^2) + sum(d(sum(形^2), 形))")
+    assert reading.faults == [] and reading.values == {"形": "2^2 * ones(3)"}
+    assert reading.unknowns["x"]["start"] == "形"
 
 
 @pytest.mark.parametrize("middle", ["", "元 = 形 + 1\n"])

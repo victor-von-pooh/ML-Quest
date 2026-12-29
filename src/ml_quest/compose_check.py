@@ -7,7 +7,9 @@ from collections import Counter
 from dataclasses import replace
 from typing import Mapping, Optional
 
-from ml_quest.compose_begin import begins_from_data, given_reason
+from ml_quest.compose_begin import (
+    begins_from_data, begun_names, given_reason
+)
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fields import note_fields
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
@@ -79,6 +81,9 @@ UNEVEN_CHANNELS = {
                              ("チャンネル数の統一",)),
 }
 
+# 値を直接求めるだけの課題の始めの値に, 決まっている値のほかに使えるもの
+EARLY_VALUES = "と、入れたデータと、それだけから計算する値"
+
 
 class Checker:
     def __init__(
@@ -120,16 +125,17 @@ class Checker:
         text: str
             決まっている値か, 始めの値か, 既知の値の式
         begins: bool = False
-            求める値の始めの値の式か (値を直接求めるだけの課題では, データも使える)
+            求める値の始めの値の式か (値を直接求めるだけの課題では, データと, デー
+            タから計算する途中の量も使える)
 
         Returns
         ----------
         message: str
             直す所の文 (無ければ空)
         """
-        columns = [*self.data, *self.reading.rows] if (
-            begins and begins_from_data(self.reading)
-        ) else []
+        columns = [
+            *self.data, *self.reading.rows, *begun_names(self.reading)
+        ] if begins and begins_from_data(self.reading) else []
         usable = [*self.reading.constants, *sorted(self.reading.broken),
                   *unread_rows(self.reading), *columns]
         message = formula_error(text, usable, mixed=True)
@@ -147,7 +153,7 @@ class Checker:
         if moving is not None:
             message = (
                 f"{moving} は、学習の間に変わる値です。ここで使えるのは、決まっ"
-                f"ている値{'と、入れたデータ' if columns else ''}だけです。"
+                f"ている値{EARLY_VALUES if columns else ''}だけです。"
             )
 
         return message

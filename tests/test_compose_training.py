@@ -678,6 +678,43 @@ def test_train_begins_from_a_column(tmp_path: Path) -> None:
     assert near[0] == 1 and near[1] < 0.5
 
 
+def test_train_begins_from_a_loop(tmp_path: Path) -> None:
+    """
+    速さの記録を繰り返しで足した道のりを始めの値にすると, 波の位相から求めた道の
+    りが, 全ての時刻で正しい波長に入る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    numbers = np.random.default_rng(0)
+    steps = numbers.uniform(0.2, 0.8, 40)
+    true = np.cumsum(steps)
+    path, project = tmp_path / "waves.csv", tmp_path / "project"
+    pd.DataFrame({
+        "速さ": steps + numbers.uniform(-0.05, 0.05, 40),
+        "余弦": np.cos(6 * true), "正弦": np.sin(6 * true)
+    }).to_csv(path, index=False)
+    problem = composed("stores", path, tmp_path / "copies")
+    for part, text in {
+        "names": "粗い道のり: 40 回, 始め 0, 次 粗い道のり + 速さ[step, 0]\n"
+                 "道のり: 求める 41, 始め 粗い道のり",
+        "terms": "位相のずれ: mean((cos(6 * 道のり[1:]) - 余弦[:, 0])^2 + "
+                 "(sin(6 * 道のり[1:]) - 正弦[:, 0])^2)",
+        "measures": None, "uses": "詳しい道のり: 道のり"
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    make_project(problem, project)
+    export_dataset(problem, project)
+    done = subprocess.run([sys.executable, "train.py"], cwd=project,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    run = next((project / "outputs").glob("*/*/*/train.log")).parent
+    found = json.loads((run / "solution.json").read_text("utf-8"))["道のり"]
+    assert np.array(found[1:]) == pytest.approx(true, abs=0.01)
+
+    # 出発の点は小さくする式に無いので, 始めの値のまま残る
+    assert found[0] == 0
+
+
 def test_train_orders_rows_of_a_table(tmp_path: Path) -> None:
     """
     店の表から求めた回る順番は, 全ての順番を試した最も短い道のりと同じになる
