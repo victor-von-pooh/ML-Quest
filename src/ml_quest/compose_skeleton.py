@@ -17,6 +17,7 @@ from ml_quest.compose import (
     FOUND_RATE, balanced_names, can_stop_early, compose_config, has_learner,
     has_own_rate, is_held
 )
+from ml_quest.compose_batch import FEW, Limit, batch_limit
 from ml_quest.compose_check import used_names
 from ml_quest.compose_clouds import mark_clouds
 from ml_quest.compose_follow import follow_path
@@ -129,6 +130,26 @@ LAW_RIVAL = "いつも平均を答える式"
 
 # 計算だけの課題で, 学習を始めると何をするかの画面の文
 CALCULATED_STEP = "学ぶものが無いので、書いた計算を 1 回だけ行って終わります。"
+
+# 公開のモデルの計算がメモリを多く使うので, 1 回に渡す件数を少なくしたわけの, 画面
+# の文と config の注釈. change は, それでも足りないときに変える所
+BATCH_STEP = Template(
+    "公開のモデル $model の計算はメモリを多く使うので、1 回に渡す件数は、1 件の大"
+    "きさに合わせて $count 件にしてあります。それでもメモリが足りなければ、"
+    "$change。"
+)
+BATCH_LINES = Template(
+    "  # 公開のモデル $model の計算はメモリを多く使うので, 1 回に渡す件数を, 1 件"
+    "の大き\n  # さに合わせて少なくしてある\n"
+)
+FEWER_CHANGE = "学習を起動する画面の「調整する」でバッチサイズを減らしてください"
+SMALLER_CHANGE = Template("$waysと、メモリを減らせます")
+
+# 1 回の件数がとても少ないときの, 件どうしを比べる式への注意 (config のコメントと
+# README の文)
+FEW_NOTE = ("ほかの件と比べる式 (対照学習など) では, 1 件だと何も学べず, 少ないほど"
+            "学びにくい")
+FEW_LINES = Template(f"  # {FEW_NOTE}.\n  # $waysと, 件数を増やせる\n")
 
 # 乱数から新しいものを作る課題で, 学習が長いわけと, 短くするときに変える所の, 画面
 # の文と config の注釈. most は, 件数が少ないときのエポック数の上限の話
@@ -2231,6 +2252,33 @@ def is_long(reading: Reading) -> bool:
     return long
 
 
+def limited_batch(problem: dict, reading: Reading) -> Optional[Limit]:
+    """
+    公開のモデルの計算がメモリを多く使うので, 少なくした 1 回の件数を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    limit: Optional[Limit]
+        件数と, そう決めたモデル. ほかの課題と同じでよいか, 1 件ずつ渡さない課題
+        なら None
+    """
+    if not data_traits(problem) or takes_all_rows(problem, reading) or (
+        ready_names(reading)
+    ):
+        return None
+    usual = TUNED_BATCH if tunes_public(reading) else BATCH_SIZE
+    limit = batch_limit(reading, data_traits(problem), usual)
+
+    return limit
+
+
 def compose_text(
     problem: dict, experiment: str, requires: str, count: Optional[int] = None
 ) -> str:
@@ -2280,6 +2328,8 @@ def compose_text(
                 for port in row.get(part, {}).values())
     ready, public = bool(ready_names(reading)), bool(public_names(reading))
     tuned = tunes_public(reading)
+    limit = limited_batch(problem, reading)
+    size = limit.count if limit else TUNED_BATCH if tuned else size
     networks = "" if not rows else (
         "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
         "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
@@ -2314,7 +2364,7 @@ def compose_text(
         + compose_yaml("data", {
             "dataset": COMPOSE_DATASET,
             **({"batch_size": LANGUAGE_BATCH if ready
-                else TUNED_BATCH if tuned else size}
+                else size}
                if batched and not law else {}),
             "names": data_names(problem, names),
             **({"place": place_column(problem)} if near else {}),
@@ -2329,6 +2379,12 @@ def compose_text(
         ))
     )
     making = is_long(reading)
+    if limit:
+        told = BATCH_LINES.substitute(model=limit.model) + (
+            FEW_LINES.substitute(ways=limit.ways.replace("、", ", "))
+            if limit.count <= FEW else ""
+        )
+        data = data.replace("  batch_size:", told + "  batch_size:")
     updates = MAKING_UPDATES if making else (
         UPDATES if rows else SEARCH_UPDATES
     )
@@ -2338,7 +2394,7 @@ def compose_text(
         epochs = epoch_count(
             count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
         ) if ready else epoch_count(
-            count, TUNED_UPDATES, TUNED_BATCH, TUNED_EPOCHS
+            count, TUNED_UPDATES, size, TUNED_EPOCHS
         ) if tuned else epoch_count(
             count, MAKING_UPDATES if making else UPDATES, size
         )
@@ -2485,6 +2541,12 @@ def compose_readme(problem: dict) -> str:
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
               *change_lines(reading, rows, names, bool(names) and not whole)]
+    limit = limited_batch(problem, reading)
+    if limit and limit.count <= FEW:
+        lines.append(
+            f"- 1 回に渡す件数: `data.batch_size`. {FEW_NOTE}. "
+            f"{limit.ways.replace('、', ', ')}と, 件数を増やせる"
+        )
     text = "\n".join(lines) + "\n"
 
     return text
@@ -2564,6 +2626,7 @@ def compose_steps(problem: dict) -> list[dict]:
                       "text": kept + model_step(rows)})
         kept = ""
     limits = split_terms(reading)[1]
+    limit = limited_batch(problem, reading)
     steps.append({
         "stage": "train", "optional": False,
         "text": f"{kept}学習・評価の段階で学習を始めてください (端末なら、書き"
@@ -2577,7 +2640,13 @@ def compose_steps(problem: dict) -> list[dict]:
                     "い。" if limits else ""
                 ) + (MAKING_STEP.substitute(
                     most=MOST_EPOCHS if names and divides else ""
-                ) if is_long(reading) else "")
+                ) if is_long(reading) else "") + (
+                    "" if not limit else BATCH_STEP.substitute(
+                        model=limit.model, count=limit.count,
+                        change=FEWER_CHANGE if limit.count > 1
+                        else SMALLER_CHANGE.substitute(ways=limit.ways)
+                    )
+                )
     })
     usable = bundled_uses(problem, reading)
     if usable:
