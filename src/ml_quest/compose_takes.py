@@ -32,6 +32,11 @@ MOST_ROWS = 3
 # 足す, 引く, 掛ける, 割る
 LINEAR = (ast.Add, ast.Sub, ast.Mult, ast.Div)
 
+# 渡した値に乱数を混ぜる 2 つの混ぜ方の言い方と, 混ぜた大きさが 0 のまわりに散る乱
+# 数を引く関数 (元 + 元 * noise(元) は, 雑音を足す式とみなす)
+ADDED, SCALED = "雑音を足し", "乱数を掛け"
+RIPPLES = ("noise", "normal")
+
 
 class Taken(NamedTuple):
     # 測った値を渡す名前, 当てたい元の量の名前 (データを崩した値を渡すだけなら空),
@@ -45,8 +50,33 @@ class Taken(NamedTuple):
     restores: bool = True
 
 
-class Emptied(ast.NodeTransformer):
-    # noise(x) の x のように, 形だけを使う引数を外す部分
+class Unsized(ast.NodeTransformer):
+    # 0 * image のように, 値を使わずに大きさだけを借りる所を外す部分
+    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
+        """
+        0 との掛け算を, 0 に替える関数
+
+        Parameters
+        ----------
+        node: ast.BinOp
+            計算
+
+        Returns
+        ----------
+        turned: ast.AST
+            替えた値 (ほかの計算なら, 中を調べたもの)
+        """
+        if isinstance(node.op, ast.Mult) and any(
+            isinstance(side, ast.Constant) and side.value == 0
+            for side in (node.left, node.right)
+        ):
+            return ast.Constant(0)
+
+        return self.generic_visit(node)
+
+
+class Emptied(Unsized):
+    # noise(x) の x のように, 形だけを使う引数も外す部分
     def visit_Call(self, node: ast.Call) -> ast.AST:
         """
         形だけを使う関数から, 引数を外す関数
@@ -69,7 +99,7 @@ class Emptied(ast.NodeTransformer):
 
 def emptied(tree: ast.expr) -> ast.expr:
     """
-    形だけを使う引数を外した式を返す関数
+    noise(x) や 0 * x のように, 形だけを使う値を外した式を返す関数
 
     Parameters
     ----------
@@ -100,7 +130,7 @@ def value_book(reading: Reading, book: Book) -> Book:
     Returns
     ----------
     made: Book
-        形だけを使う引数を外し, ずっと同じ値を使う「:」の行を除いた表
+        形だけを使う値を外し, ずっと同じ値を使う「:」の行を除いた表
     """
     made = copy.copy(book)
     made.rows = {name: emptied(tree) for name, tree in book.rows.items()
@@ -233,7 +263,30 @@ def is_drawn(
     drawn: bool
         乱数を引き, 座標とデータの値を使わなければ True
     """
-    used = reached(name, book) if name in book else set()
+    drawn = name in book and is_random(ast.Name(id=name), book, moving)
+
+    return drawn
+
+
+def is_random(tree: ast.expr, book: Book, moving: set[str]) -> bool:
+    """
+    乱数だけから計算する式かを返す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+    book: Book
+        値の依り方だけを残した表
+    moving: set[str]
+        座標とデータの名前
+
+    Returns
+    ----------
+    drawn: bool
+        乱数を引き, 座標とデータの値と, 学習するモデルを使わなければ True
+    """
+    used = used_names(tree, book)
     drawn = bool(used & {*DRAWS}) and not used & {*moving, *book.models}
 
     return drawn
@@ -512,7 +565,7 @@ def taken_for(
         needed |= used & moving
     names = list(dict.fromkeys(names))
     left = left_names(reading, tree, names, book, moving)
-    if not names or roots & {*left}:
+    if not names or roots & used_names(tree, cut_book(book, names)):
         return None
 
     # 件が先頭に並ばない値は渡せない. 1 つの数を測って別の 1 つの数を当てる課題
@@ -768,17 +821,58 @@ def left_names(
         座標とデータの名前と, 渡す値を作るときにも使った乱数の途中の量 (隠した所
         の印など. 引き直すと, 渡した値と合わなくなる)
     """
-    used = used_names(tree, cut_book(book, names))
+    cut, fixed = cut_book(book, names), {*moving, *names}
+    used = used_names(tree, cut)
     before = set().union(*(reached(name, book) for name in names))
     left = [
         *(name for name in (*reading.places, *sorted(moving))
           if name in used and name not in names),
-        *(name for name in reading.values
-          if name in used & before and name not in names
-          and is_drawn(name, book, moving))
+        *parted_draws(tree, [
+            name for name in reading.values
+            if name in used & before and is_drawn(name, cut, fixed)
+        ], cut, fixed)
     ]
 
     return list(dict.fromkeys(left))
+
+
+def parted_draws(
+    tree: ast.expr, draws: list[str], book: Book, fixed: set[str]
+) -> list[str]:
+    """
+    引き直すと渡した値と合わなくなる乱数から, 渡せば足りるものだけを選ぶ関数
+
+    混ぜる割合を時刻から計算する課題では, 時刻を渡せば割合も決まる. 印を作るため
+    だけに引いた乱数は測れないので, 印のほうを選ぶ
+
+    Parameters
+    ----------
+    tree: ast.expr
+        学習の後に使う値の構文木
+    draws: list[str]
+        乱数だけから作る途中の量の名前
+    book: Book
+        値の依り方だけを残し, 渡す名前の先をたどらない表
+    fixed: set[str]
+        座標とデータの名前と, 渡す名前
+
+    Returns
+    ----------
+    parted: list[str]
+        ほかの乱数を作る式だけで使うものと, 残したものから計算できるものを除いた名
+        前
+    """
+    users = [tree, *(part for name in used_names(tree, book) - {*draws}
+                     for part in trees_of(name, book))]
+    shown = {name for part in users for name in formula_names(part)}
+    shown |= {item for name in shown & {*book.models}
+              for item in book.models[name]}
+    direct = [name for name in draws if name in shown]
+    parted = [name for name in direct if is_drawn(
+        name, cut_book(book, {*direct} - {name}), fixed
+    )]
+
+    return parted
 
 
 def use_line(
@@ -847,31 +941,6 @@ def taken_title(name: str, item: Mapping, names: Iterable[str]) -> str:
                     item.get("lent") if len(names) == 1 else None)
 
     return line
-
-
-class Unsized(ast.NodeTransformer):
-    # 0 * image のように, 値を使わずに大きさだけを借りる所を外す部分
-    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
-        """
-        0 との掛け算を, 0 に替える関数
-
-        Parameters
-        ----------
-        node: ast.BinOp
-            計算
-
-        Returns
-        ----------
-        turned: ast.AST
-            替えた値 (ほかの計算なら, 中を調べたもの)
-        """
-        if isinstance(node.op, ast.Mult) and any(
-            isinstance(side, ast.Constant) and side.value == 0
-            for side in (node.left, node.right)
-        ):
-            return ast.Constant(0)
-
-        return self.generic_visit(node)
 
 
 def size_lender(
@@ -1071,13 +1140,17 @@ def taken_message(
             if key in used and key not in names]
     if left:
         # 隠した所の印のように, 形だけを使って引いた乱数は, 引いた値を渡す
-        plain = value_book(reading, book)
-        kept = used_names(emptied(tree), cut_book(plain, names))
-        needed = [key for key in left if key in kept] + [
-            row for row in reading.values
-            if row in used and row not in names
-            and is_drawn(row, plain, moving) and reached(row, book) & {*left}
-        ]
+        cut, fixed = cut_book(value_book(reading, book), names), {
+            *moving, *names
+        }
+        kept = used_names(emptied(tree), cut)
+        needed = [key for key in left if key in kept] + parted_draws(
+            emptied(tree), [
+                row for row in reading.values
+                if row in used and is_drawn(row, cut, fixed)
+                and reached(row, book) & {*left}
+            ], cut, fixed
+        )
         message = "" if needed else noise_message(reading, data, name, item)
         if message and message[0]:
             return message
@@ -1343,23 +1416,180 @@ def noise_message(
     """
     names = [*item["takes"]]
     book = value_book(reading, Shapes(reading, data, OUTSIDE).book)
-    moving, cut = moving_names(reading, data), cut_book(book, names)
-    tree = emptied(parse_formula(item["formula"], reading.models, mixed=True))
-    used = used_names(tree, cut)
-    rows = [row for row in used if trees_of(row, cut)
-            and reached(row, cut) & {*names}]
-    again = measured_row(rows, ast.Constant(0), {*names}, cut,
-                         {*moving, *names})
-    if again:
+    moving, tree = moving_names(reading, data), emptied(
+        parse_formula(item["formula"], reading.models, mixed=True)
+    )
+    row, way, inside = Stirred(names, book, moving).last(tree)
+    given = "、".join(names)
+    if inside:
         return (
-            f"渡した {'、'.join(names)} に、{again[0]} の式がもう一度雑音を足しま"
-            f"す。本当に測った値には始めから雑音が入っているので、雑音を足した後の "
-            f"{again[0]} を渡してください。"
-        ), taken_title(name, item, again)
+            f"渡した {given} に、{row} の式が、モデルに渡す所で{way}ます。本当に測っ"
+            f"た値が{way}た後のものなら、{way}た値を計算する式を別の行に書き、その"
+            "名前を渡してください。"
+        ), ""
+    if row:
+        return (
+            f"渡した {given} に、{row} の式がもう一度{way}ます。本当に測った値には始"
+            f"めから雑音が入っているので、{way}た後の {row} を渡してください。"
+            if way == ADDED else
+            f"渡した {given} に、{row} の式が{way}ます。本当に測った値が{way}た後の"
+            f"ものなら、{way}た後の {row} を渡してください。"
+        ), taken_title(name, item, [row])
     shared = [row for row in left_names(reading, tree, names, book, moving)
               if row not in moving]
 
     return shared_message(name, item, shared) if shared else ("", "")
+
+
+class Stirred:
+    # 渡した値に, もう一度乱数を混ぜる途中の量を選ぶ部分. モデルに渡すだけの乱数,
+    # 繰り返しの始めの乱数, 行動のようなモデルの答えに足す乱数は, 測った値に入って
+    # いる雑音ではないので選ばない
+    def __init__(self, names: Iterable[str], book: Book, moving: set[str]):
+        # 渡す名前, 値の依り方だけを残して渡す名前の先をたどらない表, 乱数だけの
+        # 式が使わない名前, 調べ終えた途中の量の混ぜ方
+        self.names, self.book = {*names}, cut_book(book, names)
+        self.fixed = {*moving, *names}
+        self.ways: dict[str, str] = {}
+
+    def last(self, tree: ast.expr) -> tuple[str, str, bool]:
+        """
+        乱数を混ぜる途中の量のうち, 使う値に一番近いものを返す関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            学習の後に使う値の構文木
+
+        Returns
+        ----------
+        row: str
+            途中の量の名前 (無ければ空)
+        way: str
+            混ぜ方の言い方 (ADDED か SCALED. 無ければ空)
+        inside: bool
+            モデルに渡す所の式の中で混ぜているか
+        """
+        rows = {row: reached(row, self.book)
+                for row in used_names(tree, self.book)
+                if trees_of(row, self.book)}
+        found = ("", "", False)
+        for row in sorted(rows, key=lambda row: (len(rows[row]), row)):
+            models = rows[row] & {*self.book.models}
+            trees = trees_of(row, self.book)
+            if models:
+                trees = [
+                    item for tree in trees for node in ast.walk(tree)
+                    if isinstance(node, ast.Call) and node.func.id in models
+                    for item in node.args
+                    if not used_names(item, self.book) & models
+                ]
+            way = strongest(self.way(tree) for tree in trees)
+            if not models:
+                self.ways[row] = way
+            if way:
+                found = (row, way, bool(models))
+
+        return found
+
+    def way(self, tree: ast.expr) -> str:
+        """
+        渡した値に乱数を混ぜる式の, 混ぜ方を返す関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            式の構文木
+
+        Returns
+        ----------
+        way: str
+            ADDED か SCALED (混ぜない式なら空)
+        """
+        ways, held = [], {}
+
+        # 内側の式から順に調べる
+        for node in reversed([*ast.walk(tree)]):
+            if isinstance(node, ast.Name):
+                held[node] = self.ways.get(node.id, "")
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, LINEAR):
+                held[node] = self.joined(node, held)
+                ways.append(held[node])
+
+        return strongest(ways)
+
+    def joined(self, node: ast.BinOp, held: Mapping[ast.AST, str]) -> str:
+        """
+        1 つの足し算か掛け算で, 渡した値に乱数を混ぜる混ぜ方を返す関数
+
+        Parameters
+        ----------
+        node: ast.BinOp
+            足す, 引く, 掛ける, 割る式の構文木
+        held: Mapping[ast.AST, str]
+            中の式と名前の, 混ぜ方
+
+        Returns
+        ----------
+        way: str
+            ADDED か SCALED (混ぜない式なら空)
+        """
+        added = isinstance(node.op, (ast.Add, ast.Sub))
+        for value, other in ((node.left, node.right), (node.right, node.left)):
+            if not used_names(value, self.book) & self.names:
+                continue
+            if is_random(other, self.book, self.fixed):
+                return ADDED if added else SCALED
+            if added and self.is_ripple(other, held) and (
+                not self.is_ripple(value, held)
+            ):
+                return ADDED
+
+        return ""
+
+    def is_ripple(self, tree: ast.expr, held: Mapping[ast.AST, str]) -> bool:
+        """
+        明るさで大きさの変わる雑音のように, 雑音に渡した値を掛けただけの式かを返
+        す関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            式の構文木
+        held: Mapping[ast.AST, str]
+            中の式と名前の, 混ぜ方
+
+        Returns
+        ----------
+        ripple: bool
+            雑音に渡した値を掛けただけの式なら True
+        """
+        ways = {held.get(node, "") for node in ast.walk(tree)}
+        ripple = ways - {""} == {SCALED} and bool(
+            used_names(tree, self.book) & {*RIPPLES}
+        )
+
+        return ripple
+
+
+def strongest(ways: Iterable[str]) -> str:
+    """
+    いくつかの混ぜ方から, 伝えるものを選ぶ関数
+
+    Parameters
+    ----------
+    ways: Iterable[str]
+        混ぜ方 (混ぜないものは空)
+
+    Returns
+    ----------
+    way: str
+        足すものがあれば ADDED, 掛けるものだけなら SCALED (無ければ空)
+    """
+    found = {*ways}
+    way = next((way for way in (ADDED, SCALED) if way in found), "")
+
+    return way
 
 
 def shared_message(

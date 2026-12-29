@@ -261,8 +261,10 @@ def test_sizes_are_borrowed_from_the_given_value(
     """
     names, uses = SEEN + rows, f"結果 (見た を渡す): {formula}"
     terms = f"{NEAR}\n大きさ: 0.01 * mean(({formula})^2)"
-    fault, = read(names, uses, terms).faults
+    reading = read(names, uses, terms)
+    fault, = reading.faults
     assert (fault.field, fault.example) == ("names", example)
+    assert not reading.notes
     assert not read(*followed(names, uses, terms), terms).faults
 
 
