@@ -30,8 +30,9 @@ from ml_quest.problem import (
     demonstrations_of, follows_demonstrations, form_answers, form_values,
     frames_fault, get_value, goal_fault, holds_graphs, input_fits,
     input_kind_of, is_answered, is_part_item, lacking_needs, left_actions,
-    metric_range, metric_recorded, role_name, steps_fault, unused_answers,
-    upgrade_problem, used_value, version_message, waiting_text, worded
+    metric_range, metric_recorded, past_fault, role_name, steps_fault,
+    unused_answers, upgrade_problem, used_value, version_message,
+    waiting_text, worded
 )
 from ml_quest.questions import (
     AHEAD, ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID,
@@ -42,7 +43,7 @@ from ml_quest.questions import (
     INPUT_NAMES, ISSUE_KINDS,
     KINDS_WITHOUT_DECISION, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PART_LINKS_QUESTION, PART_USES_QUESTION,
-    PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
+    PAST, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
     TERMS_PARTICLES, TEXT_COLUMN, TOGETHER, TOLERANCE, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
@@ -2099,7 +2100,8 @@ def check_compose(problem: dict) -> list[dict]:
         確認 (直す行ごとに error, 書いたとおりでよいかを見る行と, 入れたデータ
         の今の形と合わない行ごとに warning, 推論パッケージにならない使う値の理
         由ごとに info, まとめて分ける列か目標の写真にするカメラがデータに無いか,
-        続けて撮った写真の枚数が合わなければ error. 式で組み立てない問題では空)
+        続けて撮った写真の枚数か前の状態の行の数が合わなければ error. 式で組み
+        立てない問題では空)
     """
     if not is_composed(problem):
         return []
@@ -2121,7 +2123,8 @@ def check_compose(problem: dict) -> list[dict]:
                              f"{column} は使えるデータの列にありません"))
     found += [
         finding("error", key, fault) for key, fault in (
-            (FRAMES, frames_fault(problem)), (GOAL, goal_fault(problem))
+            (FRAMES, frames_fault(problem)), (GOAL, goal_fault(problem)),
+            (PAST, past_fault(problem))
         ) if fault and applies(problem, BY_ID[key])
     ]
 

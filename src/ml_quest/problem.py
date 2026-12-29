@@ -45,7 +45,7 @@ from ml_quest.questions import (
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
-    PART_CURRENT_TEXTS,
+    PART_CURRENT_TEXTS, PAST,
     PART_LINKS_QUESTION,
     PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
     SECTION_CHECKED, SECTION_COMPARED,
@@ -1385,6 +1385,7 @@ def recorded_columns(problem: dict) -> Union[Columns, Pictures, None]:
         tuple(names[column] for column in record["state"]),
         tuple(names[column] for column in actions), names[run],
         {names[column]: tuple(size) for column, size in sizes.items()},
+        past=chosen_count(problem, PAST, 0) or 0,
         **{key: names[column] for key, column in rating.items()},
         **numbered_task(problem)
     )
@@ -1467,7 +1468,8 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
         record["state"].index(record["still"][0]) if (
             record.get("still")
         ) else None,
-        tuple(name for name, trait in traits.items() if "goal" in trait)
+        tuple(name for name, trait in traits.items() if "goal" in trait),
+        chosen_count(problem, PAST, 0) or 0
     )
 
     return pictures
@@ -1538,9 +1540,9 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     problem: dict
         答えを入れた後の問題の設定 (書き換える)
     before: Optional[dict] = None
-        データを読んだ後か, 渡す写真の枚数に答えた後に呼ぶときは, その前の問題の
-        設定. 前のデータと枚数に合わせた例のままかを見る. 例が入るはずなのに空
-        だった欄は, 自分で消したものなので入れ直さない
+        データを読んだ後か, 渡す写真の枚数か前の状態の行の数に答えた後に呼ぶとき
+        は, その前の問題の設定. 前のデータと数に合わせた例のままかを見る. 例が入
+        るはずなのに空だった欄は, 自分で消したものなので入れ直さない
 
     Returns
     ----------
@@ -2221,9 +2223,9 @@ def chosen_steps(problem: dict) -> Optional[int]:
     return steps
 
 
-def chosen_count(problem: dict, key: str) -> Optional[int]:
+def chosen_count(problem: dict, key: str, least: int = 1) -> Optional[int]:
     """
-    答えなければ 1 とみなす, 個数の答えを返す関数
+    答えなければ最も小さい数とみなす, 個数の答えを返す関数
 
     Parameters
     ----------
@@ -2231,16 +2233,20 @@ def chosen_count(problem: dict, key: str) -> Optional[int]:
         問題の設定
     key: str
         問いの識別子
+    least: int = 1
+        最も小さい数
 
     Returns
     ----------
     count: Optional[int]
-        個数 (1 以上の整数でなければ None)
+        個数 (least 以上の整数でなければ None)
     """
     count = get_value(problem, key)
     if count is None:
-        count = 1
-    elif not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        count = least
+    elif not isinstance(count, int) or isinstance(count, bool) or (
+        count < least
+    ):
         count = None
 
     return count
@@ -2355,6 +2361,34 @@ def frames_fault(problem: dict) -> Optional[str]:
     elif longest is not None and frames > longest:
         reason = (f"1 回の実演は長くても {longest:,} 行なので、続けて撮った写真は "
                   f"{longest:,} 枚以下にしてください。")
+
+    return reason
+
+
+def past_fault(problem: dict) -> Optional[str]:
+    """
+    答えた前の状態の行の数の, 直す所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    reason: Optional[str]
+        0 以上の整数でないか, 1 回の実演の中に前の行がそれだけ無いことを伝える画
+        面の文 (直す所が無ければ None. 実演の行の数の記録が無い前の問題の設定で
+        は, 多すぎるかを見ない)
+    """
+    longest = (demonstrations_of(problem).get("length") or {}).get("max")
+    past = chosen_count(problem, PAST, 0)
+    reason = None
+    if past is None:
+        reason = "前の状態の行の数は 0 以上の整数にしてください。"
+    elif longest is not None and past >= longest:
+        reason = (f"1 回の実演は長くても {longest:,} 行なので、前の状態は "
+                  f"{longest - 1:,} 行分以下にしてください。")
 
     return reason
 
@@ -3695,7 +3729,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         if not follows_demonstrations(problem):
             fill_demonstrations(updated)
         place_draft(updated)
-    if key == FRAMES:
+    if key in (FRAMES, PAST):
         place_draft(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除

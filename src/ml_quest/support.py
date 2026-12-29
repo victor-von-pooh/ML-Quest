@@ -8,8 +8,8 @@ from typing import Optional, Sequence, Union
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
-    FEATURES, HELD, PICTURED, STILL_NAME, Columns, Pictures, frame_lines,
-    goals_apart, seen_images
+    FEATURES, HELD, PICTURED, SAME_NAME, STILL_NAME, Columns, Pictures,
+    frame_lines, goals_apart, past_lines, seen_images
 )
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.form import (
@@ -30,7 +30,7 @@ from ml_quest.problem import (
     steps_fault, talk_names
 )
 from ml_quest.questions import (
-    AHEAD_TITLE, BY_ID, FRAMES_TITLE, GOAL_TITLE, PART, TOGETHER
+    AHEAD_TITLE, BY_ID, FRAMES_TITLE, GOAL_TITLE, PART, PAST_TITLE, TOGETHER
 )
 from ml_quest.verdict import spaced
 
@@ -217,6 +217,9 @@ MOTION_DRAFTS = {
              "動きのモデルで操作を計画する課題"),
     "path": ("障害物を避けて進む道を求める式", "動きを式で解く課題"),
 }
+
+# 実演をまねる例で, 前の状態も渡すときの説明 (動きのモデルは学ばない)
+RECALLED = "その時刻までの何行かの状態を見て、実演の操作をまねる式"
 
 # そのうち, 報酬の列から学ぶものと, 記録を使わないもの
 RATED = ("rewards", "choices")
@@ -1702,6 +1705,7 @@ def placed_sentences(
         ]
     elif columns is not None:
         rated = columns.reward or columns.success
+        text = RECALLED if kind == "imitation" and columns.past else text
         sentences = [
             f"{text}の例を、入れた記録の状態と操作の列に合わせて入れました。確"
             "認に使うずれと差は、記録の値のばらつきを 1 とした大きさです。"
@@ -1718,7 +1722,14 @@ def placed_sentences(
                 "記録に報酬の列が無いので、報酬は、次の状態が「目標」に近いほど"
                 "大きい値を計算して使います。"
             )
-        if kind == "imitation":
+        if kind == "imitation" and columns.past:
+            sentences.append(
+                "「実演の操作との差」は、「いつも平均の操作を答えたときの差」と比"
+                "べてください。それより小さくならなければ、実演の回数を増やしてく"
+                f"ださい。「{SAME_NAME}」とほとんど同じなら、前の状態を使わずに答"
+                "えています。"
+            )
+        elif kind == "imitation":
             sentences.append(
                 "「続けて 10 行動かしたときの実演とのずれ」は、「動かないとした"
                 "ときの 10 行先のずれ」と比べてください。学習の前のモデルは大き"
@@ -1823,7 +1834,8 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
     elif kind == "pictures":
         sentences += [
             *frame_sentences(problem, columns, drafted),
-            *goal_sentences(problem, columns, drafted)
+            *goal_sentences(problem, columns, drafted),
+            *past_sentences(problem, columns, drafted)
         ] if columns else unfilmed_sentences(problem)
         sentences += picture_guides(problem, columns is not None)
     elif filmed and kind == "world":
@@ -1841,6 +1853,8 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "表は、1 行が 1 つの時刻の記録です。続けて動かした 1 回ごとの番号と"
             f"、状態と操作{'と報酬' if kind in RATED else ''}の列が要ります。"
         )
+    elif kind == "imitation":
+        sentences += past_sentences(problem, columns, drafted)
     if kind in RATED:
         sentences += [
             "確認に使う値は記録だけから計算した見込みなので、動かしたときに成功"
@@ -1870,6 +1884,11 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         sentences.append(
             f"学習したモデルで操作の並びを計画するには、別の課題を作り、{chosen}"
             "を選びます。その式の例が入ります。"
+        )
+    elif kind == "imitation" and columns is not None and columns.past:
+        sentences.append(
+            "差が小さくても、続けて動かしたときに成功するかは分かりません。実機か"
+            "シミュレータで動かして確認してください。"
         )
     elif kind not in (*SOLVED, "pictures", "world"):
         sentences.append(
@@ -2025,6 +2044,68 @@ def goal_sentences(
         "最後が成功で終わっていない実演があると、間違った目標を学びます。その実演"
         "は、記録から外してください。"
     ]
+
+    return sentences
+
+
+def past_sentences(
+    problem: dict, columns: Union[Columns, Pictures], drafted: bool
+) -> list[str]:
+    """
+    実演をまねる課題で, モデルに渡す前の状態の選び方と, 動かすときの使い方の文を作
+    る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    columns: Union[Columns, Pictures]
+        記録の列か, カメラのある記録の名前と数
+    drafted: bool
+        欄の中身が, 入れた例のままか
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文 (状態の無い記録か, 自分で書き替えた式で, 行の数に答えていなけ
+        れば空)
+    """
+    names = str(get_value(problem, f"{PART}.compose.names") or "")
+    written = {line.strip() for line in names.splitlines()}
+    lines, count = past_lines(columns), columns.past
+    steps = 1
+    if isinstance(columns, Pictures):
+        # 読み直す前でも, 答えた歩数に合わせる
+        steps = chosen_steps(problem) or columns.steps
+    if isinstance(columns, Pictures) and columns.state is None:
+        sentences = []
+    elif not count:
+        # まとめて動かすときは, 渡しても良くならなかったので勧めない
+        sentences = [
+            "モデルに渡す状態は、その時刻のものだけです。物に当たった瞬間だけ出る"
+            "力のように、すぐに消える値の後で動きを変える作業で、操作を 1 行ごと"
+            f"に計算し直すなら、「{PAST_TITLE}」に行の数を答えてください。"
+        ] if drafted and steps == 1 else []
+    elif drafted or set(lines) <= written:
+        sentences = [
+            f"モデルに、その時刻の状態と、前の {count} 行の状態を渡します。学習し"
+            f"た後に使うときも、前の {count} 行を一緒に渡してください。動かし始め"
+            "は、始めの状態が前から続いていたとみなして計算します。",
+            "動かすときは、操作を 1 行ごとに計算し直してください。押しながらなぞ"
+            "って穴に入れる課題で試すと、前の 5 行を渡して 1 行ごとに計算したとき"
+            "だけ、成功が増えました。5 行分をまとめて動かすと、渡しても良くなりま"
+            "せんでした。" + (
+                f"{steps} 歩分をまとめて動かすなら、「{PAST_TITLE}」の答えを空に"
+                "してください。" if steps > 1 else ""
+            )
+        ]
+    else:
+        sentences = [
+            f"「{PAST_TITLE}」に {count} と答えましたが、式は自分で書き替えたもの"
+            f"なので、変えていません。前の状態も渡すなら、「"
+            f"{BY_ID[f'{PART}.compose.names']['title']}」に「{lines[0]}」の行を足"
+            "し、モデルに渡してください。"
+        ]
 
     return sentences
 
