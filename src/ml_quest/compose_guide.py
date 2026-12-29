@@ -80,8 +80,9 @@ def known_names(problem: dict) -> list[dict]:
             place = "同じファイルに入れた、1 件に 1 つの値" if (
                 traits[name].get("packed")
             ) else "一緒に置いた表の列"
+            # ML-EDA は, 写真の幅などと同じ名前の列の後ろに _ を付けて読む
             text = f"{CONTENT_TEXTS[kind]}と{place}" + (
-                f"「{origin}」" if origin != name else ""
+                f"「{origin}」" if origin.rstrip("_") != name else ""
             )
         elif kind in CONTENT_TEXTS:
             folder = traits.get(name, {}).get("folder")
