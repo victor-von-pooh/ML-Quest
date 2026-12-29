@@ -31,7 +31,8 @@ from ml_quest.compose_kept import kept_rows
 from ml_quest.compose_tuned import tuned_rows
 from ml_quest.composed import (
     COMPOSED_EVALUATIONS, COPIES_EVALUATION, FLAT_EVALUATION, KEPT_TABLE,
-    RANGES_TABLE, SHARED_TABLE, STARTS_TABLE, TUNED_TABLE, composed_reading
+    RANGES_TABLE, SHARED_TABLE, STARTS_TABLE, STOPPED_TABLE, TUNED_TABLE,
+    composed_reading
 )
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
@@ -80,6 +81,11 @@ RUN_CONFIG_FILE = "config.yaml"
 MAX_CONFIG_BYTES = 1024 * 1024
 SOLUTION_FILE = "solution.json"
 MAX_SOLUTION_BYTES = 2 * 1024 * 1024
+
+# 実験の状態のファイルと, 読む大きさの上限 (Early Stopping で早く終えたかを知る
+# ために読む)
+RUN_STATE_FILE = "run.json"
+MAX_STATE_BYTES = 1024 * 1024
 
 # 読む評価のファイルの大きさの上限 (ML-Found の MAX_EVALUATION_BYTES と同じ値.
 # このライブラリは ML-Found に依存しないので値をコピーする)
@@ -578,9 +584,9 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     ----------
     evaluations: list[Evaluation]
         式ごとの値などの表と, 範囲の端で止まった求める値の表と, 始めの値を何
-        通り試したかの表と, 条件の守り具合だけを測る値の表と, 平均と比べた式
-        と同じモデルを使う値の表と, 言語モデルの調整で何の文に近づけたかの表
-        (式ごとの値の表が無い実験では空)
+        通り試したかの表と, 条件の守り具合だけを測る値の表と, 早く終えた学習の
+        表と, 平均と比べた式と同じモデルを使う値の表と, 言語モデルの調整で何の
+        文に近づけたかの表 (式ごとの値の表が無い実験では空)
     """
     names = {f"{name}.json" for name in COMPOSED_EVALUATIONS}
     evaluations = load_evaluations(
@@ -593,7 +599,8 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
         return []
     evaluations += [*range_evaluations(folder.parent),
                     *start_evaluations(folder.parent, evaluations),
-                    *kept_evaluations(folder.parent)]
+                    *kept_evaluations(folder.parent),
+                    *stopped_evaluations(folder.parent)]
     if {FLAT_EVALUATION, COPIES_EVALUATION} <= {
         evaluation.name for evaluation in evaluations
     }:
@@ -786,6 +793,67 @@ def tuned_evaluations(run_dir: Path) -> list[Evaluation]:
     )] if rows else []
 
     return evaluations
+
+
+def stopped_evaluations(run_dir: Path) -> list[Evaluation]:
+    """
+    Early Stopping で早く終えた学習の, 終えたエポックと, 良くならないときに待つ
+    回数の表を作る関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        1 つの表 (設定を読めなければ, 待つ回数は None). 最後まで学習したか,
+        状態を読めないときは空 (判定を止めないため)
+    """
+    try:
+        epoch = json.loads(read_plain_file(
+            run_dir / RUN_STATE_FILE, None, MAX_STATE_BYTES
+        ) or b"{}").get("early_stopped_epoch")
+    except PROBLEM_ERRORS:
+        epoch = None
+    if not is_count(epoch):
+        return []
+    try:
+        patience = yaml.safe_load(read_plain_file(
+            run_dir / RUN_CONFIG_FILE, None, MAX_CONFIG_BYTES
+        ) or b"")["trainer"]["early_stopping"]["patience"]
+    except PROBLEM_ERRORS:
+        patience = None
+    rows = [{"epoch": epoch,
+             "patience": patience if is_count(patience) else None}]
+    evaluations = [Evaluation(
+        name=STOPPED_TABLE, split=None, kind="table", rows=rows,
+        total_rows=1, columns=list(rows[0])
+    )]
+
+    return evaluations
+
+
+def is_count(value: Any) -> bool:
+    """
+    1 以上の整数かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        ファイルから読んだ値
+
+    Returns
+    ----------
+    count: bool
+        1 以上の整数なら True (真偽値は除く)
+    """
+    count = isinstance(value, int) and not isinstance(value, bool) and (
+        value >= 1
+    )
+
+    return count
 
 
 def compare_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:

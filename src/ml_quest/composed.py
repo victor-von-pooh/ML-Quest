@@ -24,10 +24,10 @@ from ml_quest.formula_syntax import FUNCTIONS
 
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
 # 表, 式を形から探した課題だけにある, 長さごとの式の表, 始めの値を何通りも試した
-# 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表, 値を直接
-# 求める課題が動いている途中で終わったときだけにある, 動いていた値の表, 乱数から
-# 絵などを作る課題だけにある, 学習のデータとの近さの表, 正解との差を小さくする課題
-# だけにある, いつも平均を答えたときとの比べの表の名前
+# 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表, 値が動
+# いている途中か, 良くなり続けている途中で学習が終わったときだけにある, その値
+# の表, 乱数から絵などを作る課題だけにある, 学習のデータとの近さの表, 正解との差
+# を小さくする課題だけにある, いつも平均を答えたときとの比べの表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
@@ -61,6 +61,10 @@ TUNED_TABLE = "近づけた文"
 # 正解と比べた式と同じモデルを使う, 学習の後に使う値の表の名前
 # (ml_quest.compose_flat が見分ける)
 SHARED_TABLE = "同じモデルを使う値"
+
+# Early Stopping で早く終えた学習の, 終えたエポックと, 良くならないときに待つ回
+# 数の表の名前 (ml_quest.verdict_files が作る)
+STOPPED_TABLE = "早く終えた学習"
 
 # 答えが割れて, 残した答えに着いたものがこの数以下なら, 試す数を増やすことを勧め
 # る. 何度も着いた答えなら, 数を増やしても変わりにくい
@@ -194,11 +198,27 @@ OVER_NEXT = "書き忘れた条件が無いかを確認してください。"
 UNFAIR_NEXT = "値と結果の中身を見て決めてください。"
 TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます。"
 
-# モデルを学習する課題で, 既知の値に届いていないときに勧めること. 学習を長くする
-# だけで届くことがある. 長くしても近づかないのは, 式かデータの間違いのことがある
+# モデルを学習する課題で, 既知の値に届いていないときに勧めること (前に, 学習を
+# 長くする方法が付く). 学習を長くするだけで届くことがある. 長くしても近づかない
+# のは, 式かデータの間違いのことがある
 LONGER_NEXT = (
-    "「学習を起動」の画面で「エポック数」を増やして学習し直し、既知の値に近づ"
-    "くかを見てください。近づかなければ、式とデータを確認してください。"
+    "増やして学習し直し、既知の値に近づくかを見てください。近づかなければ、式"
+    "とデータを確認してください。"
+)
+
+# モデルを学習する課題で, 値が良くなり続けている途中で学習が終わったときに勧め
+# ること (前に, 学習を長くする方法が付く). 長くしても良くならないこともあるの
+# で, 言い切らない
+GROWING_NEXT = "増やすと、もっと良くなることがあります。"
+
+# 学習に使った件でも, いつも平均を答えるのと変わらない式があるときに勧めること.
+# 学習を長くする方法を続けて書けるときは, 1 つの文にまとめる (前に, その方法が付
+# く)
+CLUE_NEXT = "受け取る値に答えの手がかりが入っているかを確認してください。"
+STUCK_NEXT = f"エポック数が足りているかと、{CLUE_NEXT}"
+STUCK_LONGER_NEXT = (
+    "増やして学習し直し、平均を答えたときより良くなるかを見てください。良くなら"
+    f"なければ、{CLUE_NEXT}"
 )
 
 # 条件どうしの重みを自動で決められる課題で, 条件を守れていないときに勧めること
@@ -382,25 +402,50 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     )
     copied = [copy for copy in copies if copy.share < COPIED_SHARE]
     caution = lost or worse or bool(found.checked.broken or flats or copied)
-    moving = [] if lost else moving_texts(
-        evaluations.get(MOVING_EVALUATION), [*aims, *unaimed], found
-    )
 
     # 始めの値の表があるのは, 値を直接求める課題. 途中で終わったかは ML-Found が
-    # 調べるので, 途中でなければ, 学習を長くしても変わらない. 写しが多いモデル
-    # は, 長くすると写しが増えるので勧めない
-    longer = found.short and not moving and not copied and (
-        evaluations.get(STARTS_TABLE) is None
+    # 調べるので, 途中でなければ, 学習を長くしても変わらない. モデルを学習する
+    # 課題では, 途中でも結果が悪いわけではないので, 見出しを変えない. 範囲の無
+    # い求める値が動いていれば, どの課題でも, 範囲を書くことを先に勧める
+    trained = rival.learned and evaluations.get(STARTS_TABLE) is None
+    stopped = evaluations.get(STOPPED_TABLE)
+    table = evaluations.get(MOVING_EVALUATION)
+    unfinished = not lost and is_unfinished(table, [*aims, *unaimed], found)
+    growing = unfinished and trained and moved_values(table) is not None
+
+    # 写しが多いモデルは, 長くすると写しが増えるので勧めない. 学習に使った件でも
+    # 平均と変わらない式があれば, 平均の文でエポック数の確認を勧めるので, 重ねて
+    # 書かない. 今の数か待つ回数を書けるときだけ, 長くする方法を後に続ける
+    stuck = any(map(is_stuck, flats[:MAX_SHOWN]))
+    longer = found.short and trained and not stuck and not copied and (
+        growing or not unfinished
     )
+    again = stuck and trained and not copied and not found.checked.broken and (
+        growing or not unfinished and stopped is not None
+    )
+    if growing:
+        moving = [] if copied else growing_texts(
+            table, stopped, again or longer and not worse
+        )
+    else:
+        moving = moving_texts(table, stopped) if unfinished else []
+    if again:
+        until = moved_values(table)[1] if growing else None
+        moving.append(f"{longer_way(stopped, until)}{STUCK_LONGER_NEXT}")
+    clue = "" if again else CLUE_NEXT if (
+        worse or found.checked.broken or copied or moving
+    ) else STUCK_NEXT
     lengthened = bool(moving or found.checked.broken)
     tuned = getattr(evaluations.get(TUNED_TABLE), "rows", [])
     count = sum(map(len, found.names.values()))
     text = "".join([
         *conclusions_of(found, rival),
-        *([] if lost else [seen_text(row, count) for row in tuned]), *moving,
-        *flat_texts(flats),
-        *[copy_text(copy, lengthened) for copy in copies],
-        *nexts_of(found, lost, worse, rival, bool(moving), longer),
+        *([] if lost else [seen_text(row, count) for row in tuned]),
+        *flat_texts(flats, clue),
+        *[copy_text(copy, lengthened) for copy in copies], *moving,
+        *nexts_of(found, lost, worse, rival, bool(moving), (
+            f"{longer_way(stopped)}{LONGER_NEXT}" if longer else ""
+        )),
         *([] if lost else range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
         )),
@@ -418,7 +463,7 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     title = title_of(found, lost, worse, rival)
     if flats and not worse and not found.checked.broken:
         title = FLAT_TITLE
-    elif moving and not worse:
+    elif unfinished and not worse and not growing:
         title = moving_title(terms.rows)
     elif copied and not worse and not found.checked.broken:
         title = f"学習した{copied[0].called}の写しが多く混じっています"
@@ -1425,11 +1470,10 @@ def is_moving(evaluation: Any) -> bool:
     return shaped
 
 
-def moving_texts(table: Any, lines: list[Line], found: Found) -> list[str]:
+def is_unfinished(table: Any, lines: list[Line], found: Found) -> bool:
     """
-    値が動いている途中で学習が終わったことと, 確かめ方の文を並べる関数
+    値が動いている途中で学習が終わったことを伝えるかを返す関数
 
-    合っている答えでも最後の桁が動いていることはあるので, 間違いとは言わない.
     条件を守れていないときは, 守れるまで学習することを別に勧める. 既知の最良の
     値に届いたか超えたときは, 学習を続けても良くならない
 
@@ -1444,17 +1488,145 @@ def moving_texts(table: Any, lines: list[Line], found: Found) -> list[str]:
 
     Returns
     ----------
-    texts: list[str]
-        文 (伝えることが無ければ空)
+    unfinished: bool
+        伝えるなら True
     """
-    if not is_moving(table) or found.checked.broken or found.still \
-            or OVER in found.names or is_reached(lines, found):
-        return []
-    row = table.rows[0]
-    since, until, before, after = (
-        finite_of(row, column) for column in MOVING_COLUMNS[2:]
+    unfinished = is_moving(table) and not (
+        found.checked.broken or found.still or OVER in found.names
+        or is_reached(lines, found)
     )
-    if None in (since, until, before, after):
+
+    return unfinished
+
+
+def moved_values(table: Any) -> Optional[tuple[float, float, float, float]]:
+    """
+    動いていた値の表から, 前と後のエポックと, 前と後の値を読む関数
+
+    Parameters
+    ----------
+    table: Any
+        動いていた値の表
+
+    Returns
+    ----------
+    values: Optional[tuple[float, float, float, float]]
+        前のエポック, 終わったエポック, 前の値, 後の値. 名前だけの行 (範囲の無
+        い求める値) なら None
+    """
+    found = tuple(finite_of(table.rows[0], column)
+                  for column in MOVING_COLUMNS[2:])
+    values = None if None in found else found
+
+    return values
+
+
+def longer_way(stopped: Any, until: Optional[float] = None) -> str:
+    """
+    学習を長くする方法の文の, 「増やす」の前までを返す関数
+
+    Early Stopping で早く終えた学習は, エポック数を増やしても続かないので, 良く
+    ならないまま待つ回数を増やすことを勧める
+
+    Parameters
+    ----------
+    stopped: Any
+        早く終えた学習の表 (最後まで学習したときは None)
+    until: Optional[float] = None
+        終わったエポック. 渡せば, 今の数も書く
+
+    Returns
+    ----------
+    way: str
+        文の始め
+    """
+    if stopped is None:
+        now = "" if until is None else f"今の {amount(until)} より"
+        return f"「学習を起動」の画面で「エポック数」を{now}"
+    epoch, patience = (stopped.rows[0][key] for key in ("epoch", "patience"))
+    now = "" if patience is None else f"今の {amount(patience)} より"
+    way = (f"学習は、Early Stopping によって {amount(epoch)} エポックで終わり"
+           "ました。「学習を起動」の画面の「学習の設定の中身」で、"
+           f"early_stopping の patience (良くならないときに待つ回数) を{now}")
+
+    return way
+
+
+def growing_texts(table: Any, stopped: Any, later: bool) -> list[str]:
+    """
+    モデルを学習する課題で, 値が良くなり続けている途中で学習が終わったことの文
+    を並べる関数
+
+    結果が悪いわけではないので, 注意とは分けて, 長くすると良くなることがあると
+    だけ伝える
+
+    Parameters
+    ----------
+    table: Any
+        良くなり続けていた値の表
+    stopped: Any
+        早く終えた学習の表 (最後まで学習したときは None)
+    later: bool
+        既知の値に届いていないなどで, 学習を長くすることを後の文で勧めるか
+
+    Returns
+    ----------
+    texts: list[str]
+        文
+    """
+    since, until, before, after = moved_values(table)
+    name, tenths = table.rows[0]["name"], tenths_of(since, until)
+    texts = [
+        f"「{name}」は、学習の終わりの {tenths} 割でも、検証の値が "
+        f"{amount(before)} から {amount(after)} に良くなり続けています。"
+    ]
+    if not later:
+        texts.append(f"{longer_way(stopped, until)}{GROWING_NEXT}")
+
+    return texts
+
+
+def tenths_of(since: float, until: float) -> int:
+    """
+    学習の終わりの何割かを返す関数
+
+    Parameters
+    ----------
+    since: float
+        前のエポック
+    until: float
+        終わったエポック
+
+    Returns
+    ----------
+    tenths: int
+        割の数 (1 以上)
+    """
+    tenths = max(round(10 * (until - since) / max(until, 1)), 1)
+
+    return tenths
+
+
+def moving_texts(table: Any, stopped: Any) -> list[str]:
+    """
+    値が動いている途中で学習が終わったことと, 確かめ方の文を並べる関数
+
+    合っている答えでも最後の桁が動いていることはあるので, 間違いとは言わない
+
+    Parameters
+    ----------
+    table: Any
+        動いていた値の表
+    stopped: Any
+        早く終えた学習の表 (最後まで学習したときは None)
+
+    Returns
+    ----------
+    texts: list[str]
+        文
+    """
+    values = moved_values(table)
+    if values is None:
         names = [item["name"] for item in table.rows]
         texts = [
             f"求める値{listed(names)}は、動いている途中で学習が終わりました。",
@@ -1462,12 +1634,15 @@ def moving_texts(table: Any, lines: list[Line], found: Found) -> list[str]:
             f"{names[0]}: 求める 0..100」のように書いて、学習し直してください。"
         ]
         return texts
-    tenths = max(round(10 * (until - since) / max(until, 1)), 1)
+    since, until, before, after = values
+    name, tenths = table.rows[0]["name"], tenths_of(since, until)
+    way = f"エポックを今の {amount(until)} より" if stopped is None else (
+        longer_way(stopped)
+    )
     texts = [
-        f"「{row['name']}」は、学習の終わりの {tenths} 割でも {amount(before)} "
-        f"から {amount(after)} に変わっています。",
-        f"エポックを今の {amount(until)} より増やして学習し直し、値が変わらなく"
-        "なるかを確認してください。"
+        f"「{name}」は、学習の終わりの {tenths} 割でも {amount(before)} から "
+        f"{amount(after)} に変わっています。",
+        f"{way}増やして学習し直し、値が変わらなくなるかを確認してください。"
     ]
 
     return texts
@@ -1558,7 +1733,28 @@ def is_flat(row: dict[str, Any]) -> bool:
     return value >= FLAT_SHARE * flat
 
 
-def flat_texts(flats: list[Flat]) -> list[str]:
+def is_stuck(flat: Flat) -> bool:
+    """
+    学習に使った件でも, いつも平均を答えるのと変わらないかを返す関数
+
+    Parameters
+    ----------
+    flat: Flat
+        いつも平均を答えるのと変わらない式
+
+    Returns
+    ----------
+    stuck: bool
+        変わらなければ True (学習に使った件での値が無ければ False)
+    """
+    stuck = flat.trained is not None and (
+        flat.trained >= FLAT_SHARE * flat.flat
+    )
+
+    return stuck
+
+
+def flat_texts(flats: list[Flat], clue: str) -> list[str]:
     """
     いつも平均を答えるのと変わらない式と, 次にすることの文を並べる関数
 
@@ -1571,6 +1767,9 @@ def flat_texts(flats: list[Flat]) -> list[str]:
     ----------
     flats: list[Flat]
         式
+    clue: str
+        学習に使った件でも同じ式があるときに, 次にすることの文 (後の文で勧める
+        なら空)
 
     Returns
     ----------
@@ -1578,7 +1777,8 @@ def flat_texts(flats: list[Flat]) -> list[str]:
         文 (式が無ければ空)
     """
     texts, nexts = [], []
-    for name, value, flat, trained in flats[:MAX_SHOWN]:
+    for item in flats[:MAX_SHOWN]:
+        name, value, flat, trained = item
         end = "と変わりません" if value * FLAT_SHARE <= flat else (
             "より悪い値です"
         )
@@ -1589,15 +1789,14 @@ def flat_texts(flats: list[Flat]) -> list[str]:
         )
         if trained is None:
             continue
-        if trained < FLAT_SHARE * flat:
+        if not is_stuck(item):
             texts.append(f"学習に使った件では {amount(trained)} まで下がってい"
                          "ます。")
             nexts.append("学習用の件数を増やしてください。")
         else:
             texts.append("学習に使った件でも、平均を答えたときより良くなってい"
                          "ません。")
-            nexts.append("エポック数が足りているかと、受け取る値に答えの手がか"
-                         "りが入っているかを確認してください。")
+            nexts.append(clue)
     rest = len(flats) - MAX_SHOWN
     if rest > 0:
         texts.append(f"ほかに {rest} つの式も、いつも平均を答えたときと変わりま"
@@ -1713,7 +1912,7 @@ def copy_text(copy: Copy, lengthened: bool) -> str:
 
 def nexts_of(
     found: Found, lost: bool, worse: bool, rival: Rival, moving: bool,
-    longer: bool
+    longer: str
 ) -> list[str]:
     """
     次にすることの文を並べる関数
@@ -1729,9 +1928,10 @@ def nexts_of(
     rival: Rival
         比べる相手
     moving: bool
-        動いている途中で終わったので, エポックを増やすことをもう勧めたか
-    longer: bool
-        既知の値に届いていないので, 学習を長くすることを勧めるか
+        動いている途中で終わったので, 学習を長くすることをもう勧めたか
+    longer: str
+        既知の値に届いていないときに, 学習を長くすることを勧める文 (勧めなけ
+        れば空)
 
     Returns
     ----------
@@ -1774,7 +1974,7 @@ def nexts_of(
         texts = [SEARCHED_NEXT]
     else:
         texts = [*([TRADE_NEXT] if found.traded else []),
-                 *([LONGER_NEXT] if longer else [])]
+                 *([longer] if longer else [])]
     if found.placed and not lost and (found.still or broken or worse):
         texts = [*texts, CYCLES_NEXT]
 
