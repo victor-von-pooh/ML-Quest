@@ -433,9 +433,10 @@ def test_train_on_data_ends_once_the_answer_is_settled(
     make_project(problem, project)
     export_dataset(problem, project)
     reached = []
-    for change in ("true", "false"):
+    # 実験の名前には, 真偽の値として読まれない言葉を使う
+    for name, change in (("stopped", "true"), ("full", "false")):
         changes = (f"trainer.early_stopping.use={change}",
-                   f"experiment.name={change}")
+                   f"experiment.name={name}")
         done = subprocess.run([sys.executable, "train.py", *changes],
                               cwd=project, capture_output=True, text=True,
                               timeout=600)
@@ -444,7 +445,7 @@ def test_train_on_data_ends_once_the_answer_is_settled(
         ended = re.search(r"Early Stopping \(エポック (\d+)\)", shown)
         assert bool(ended) is (change == "true")
         assert ended is None or int(ended.group(1)) < 200
-        run = next((project / "outputs" / change).glob("*/*/train.log")).parent
+        run = next((project / "outputs" / name).glob("*/*/train.log")).parent
         solution = json.loads((run / "solution.json").read_text("utf-8"))
         reached.append(np.reshape(solution["倉庫"], 2))
     assert reached[0] == pytest.approx(reached[1], abs=0.05)
