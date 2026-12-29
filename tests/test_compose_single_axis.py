@@ -45,6 +45,11 @@ WALK = ("Q: モデル 25 -> 4\nT: モデル 25 -> 4, Q を 0.02 で追う\n"
         "左上のマスの良さ: max(Q(one_hot(zeros(1), 25)))",
         "進む向き: argmax(Q(one_hot(今のマス, 25)), dim=1)")
 
+# 左上のマスから出口までは 8 歩なので, 良さは 0.9 の 7 乗になる. それと比べて,
+# 結果に使う時点を選ぶ値
+CHOSEN = ("\n左上のマスの良さのずれ (小さいほど良い、最良の時点を選ぶ): "
+          "abs(max(Q(one_hot(zeros(1), 25))) - 0.9^7)")
+
 
 def read(formula: str) -> tuple[list[str], list[str]]:
     """
@@ -255,9 +260,15 @@ def test_train_after_the_noticed_lines_are_fixed(tmp_path: Path) -> None:
     for part, text in zip(FIELDS, WALK):
         problem = answer(problem, f"{PART}.compose.{part}", text)
     notes = compose_notes(problem)
-    assert [key.rpartition(".")[2] for key, _ in notes] == [
-        "names", "names", "uses"
+    assert sorted(key.rpartition(".")[2] for key, _ in notes) == [
+        "names", "names", "terms", "uses"
     ]
+
+    # 目標は学習中のモデルを追いかけるモデルが出すので, 差は学習の初めにも小さ
+    # い. 時点を選ぶ値も書くように伝わる
+    told, = [note for key, note in notes if key.endswith("terms")]
+    assert "学習中のモデルを追いかけるモデルが出した値から計算する" in told
+    assert "(小さいほど良い、最良の時点を選ぶ)" in told
     assert project_error(problem) is None
 
     # 案内の書き方を, そのまま写す
@@ -267,6 +278,8 @@ def test_train_after_the_noticed_lines_are_fixed(tmp_path: Path) -> None:
             "".join(note for key, note in notes if key.endswith(part))
         ):
             text = text.replace(before, after)
+        if part == "measures":
+            text += CHOSEN
         problem = answer(problem, f"{PART}.compose.{part}", text)
     assert compose_notes(problem) == []
 

@@ -24,6 +24,9 @@ CHOOSES = "最良の時点を選ぶ"
 # 並びを作る関数. モデルが出した値ではない
 MAKERS = {"zeros", "ones", "eye", "arange", "linspace", *DRAWS} - {"pick"}
 
+# 番号ごとの値を, 足して 1 になる確率に直す関数
+CHANCES = {"softmax", "log_softmax"}
+
 # 学習中のモデルの出力から pick で選んだ番号の呼び名
 PICKED = "学習中のモデルが選んだ番号"
 
@@ -419,10 +422,116 @@ def outside_facts(tree: ast.expr, book: Book, reading: Reading) -> bool:
         elif not name:
             if any(is_mark(side, reading) for side in sides_of(node)):
                 return True
-            waiting += [child for child in ast.iter_child_nodes(node)
-                        if isinstance(child, ast.expr)]
+            waiting += valued_parts(node, book, learned)
 
     return False
+
+
+def valued_parts(
+    node: ast.expr, book: Book, learned: set[str]
+) -> list[ast.expr]:
+    """
+    式をつくる部分のうち, 件や番号を選ぶだけの所を除いたものを返す関数
+
+    sum(Q(今) * (行動 == 番号), dim=1) や 表[番号] のデータは, モデルが出した値
+    のどれを使うかを決めるだけで, 良さを比べる相手ではない. 選ぶ前に確率に直した
+    値は, 正解の確率なので除かない
+
+    Parameters
+    ----------
+    node: ast.expr
+        式の構文木 (名前でも関数の呼び出しでもないもの)
+    book: Book
+        途中の量と繰り返しの式
+    learned: set[str]
+        学習するモデルと求める値の名前
+
+    Returns
+    ----------
+    parts: list[ast.expr]
+        比べる相手を探す式
+    """
+    if isinstance(node, ast.Subscript):
+        return [node.value]
+    parts = [child for child in ast.iter_child_nodes(node)
+             if isinstance(child, ast.expr)]
+    if isinstance(node, ast.BinOp) and isinstance(
+        node.op, (ast.Mult, ast.Div)
+    ):
+        pairs = ((node.right, node.left), (node.left, node.right))
+        dropped = [part for part, other in pairs
+                   if only_selects(part, other, book, learned)]
+        parts = [part for part in parts if part not in dropped]
+
+    return parts
+
+
+def only_selects(
+    part: ast.expr, other: ast.expr, book: Book, learned: set[str]
+) -> bool:
+    """
+    掛けるか割る相手が, モデルが出した値の件や番号を選ぶだけのものかを調べる関数
+
+    Parameters
+    ----------
+    part: ast.expr
+        掛けるか割る相手
+    other: ast.expr
+        もう一方の式
+    book: Book
+        途中の量と繰り返しの式
+    learned: set[str]
+        学習するモデルと求める値の名前
+
+    Returns
+    ----------
+    found: bool
+        データだけの条件か one_hot (とその件数) を, 確率でも当たり外れでもない,
+        モデルが出した値に掛けるか割っていれば True
+    """
+    for _ in range(2):
+        while isinstance(part, ast.Name) and part.id in book.rows:
+            part = book.rows[part.id]
+        if isinstance(part, ast.Call) and part.func.id in ("sum", "mean",
+                                                           "count"):
+            part = part.args[0]
+    chosen = isinstance(part, ast.Compare) or (
+        isinstance(part, ast.Call) and part.func.id == "one_hot"
+    )
+    valued = every_part(other, book)
+    judged = names_in(valued) & CHANCES or any(
+        isinstance(node, ast.Compare) and made_by(node, book, learned)
+        for item in valued for node in ast.walk(item)
+    )
+    found = chosen and not made_by(part, book, learned) and not judged and (
+        made_by(other, book, learned)
+    )
+
+    return found
+
+
+def made_by(tree: ast.expr, book: Book, learned: set[str]) -> bool:
+    """
+    学習するモデルか求める値から計算する式かを返す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+    book: Book
+        途中の量と繰り返しの式
+    learned: set[str]
+        学習するモデルと求める値の名前
+
+    Returns
+    ----------
+    found: bool
+        途中の量と繰り返しをたどった先で, どれかを使えば True
+    """
+    names = names_in(every_part(tree, book))
+    found = any(book.outputs.get(name, name) in learned for name in names)
+
+    return found
 
 
 def sides_of(node: ast.expr) -> list[ast.expr]:
@@ -522,11 +631,11 @@ def choice_note(shapes: Shapes) -> Optional[Fault]:
     ) or any(item.get("moves") for item in reading.terms.values()):
         return None
 
-    found = [
-        (name, self_made(part, book, reading))
-        for name, item in reading.terms.items()
+    named = [
+        (name, part) for name, item in reading.terms.items()
         for part in addends(parse_formula(item["formula"], reading.models))
     ]
+    found = [(name, self_made(part, book, reading)) for name, part in named]
     term, source = next(
         (item for item in found if item[1] == PICKED),
         next((item for item in found if item[1]), ("", ""))
@@ -540,6 +649,16 @@ def choice_note(shapes: Shapes) -> Optional[Fault]:
         reading.measures[name]["formula"], reading.models
     ), book, reading)]
     told = [name for name in facts if "better" in reading.measures[name]]
+
+    # 特徴を散らばらせる式などを足した課題で, どの式にも比べる相手が無ければ, 正
+    # 解と比べる値は書けないので, 今までどおり合計で選び, 何も伝えない
+    honest = [part for (_, part), (_, kind) in zip(named, found)
+              if not kind]
+    aimed = any("better" in reading.measures[name] for name in early)
+    if source != PICKED and aimed and not told and honest and not any(
+        outside_facts(part, book, reading) for part in honest
+    ):
+        return None
     if told and source != PICKED:
         reading.best = told[0]
         number, shown = reading.lines["measures", told[0]]

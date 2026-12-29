@@ -356,7 +356,12 @@ def test_mixed_task_is_chosen_by_goodness(names: str, terms: str) -> None:
     "特徴の差 (小さいほど良い): mse(予測, 次の特徴)",
     "遠さ (小さいほど良い): 1 - mean(sum(予測 * 次の特徴, dim=1))",
     "散らばり (大きいほど良い): 5 * mean(std(次の特徴, dim=0))",
-    "見込み: max(E(zeros(3)))"
+    "見込み: max(E(zeros(3)))",
+    # データは, モデルが出した値のどれを使うかを決めるだけ
+    "印の件の平均 (大きいほど良い): "
+    "mean(sum(E(x) * (y == 1), dim=0) / sum(y == 1))",
+    "選んだ値 (大きいほど良い): mean(E(x) * one_hot(y[:, 0], 2))",
+    "番号の値 (大きいほど良い): mean(E(x)[y[:, 0]])"
 ])
 def test_model_only_value_does_not_choose(closeness: str) -> None:
     """
@@ -376,11 +381,32 @@ def test_model_only_value_does_not_choose(closeness: str) -> None:
     named = closeness.split(":")[0].split(" (")[0]
     assert f"「{named}」は、モデルが出した値だけで決まり" in note.message
     for value in ("mse(S(E(x)), y)", "mean(abs(S(E(x)) - 0.5))",
-                  "mean(S(E(x)) < 0.5)", "mse(S(E(x)), zeros(1))"):
+                  "mean(S(E(x)) < 0.5)", "mse(S(E(x)), zeros(1))",
+                  "mean(softmax(E(x), dim=1) * one_hot(y[:, 0], 2))",
+                  "mean((S(E(x)) > 0) * (y == 1))"):
         told = f"{closeness}\n状態のずれ (小さいほど良い): {value}"
         reading = read_compose(names, terms, told, data=data)
         assert reading.best == "状態のずれ", value
         assert only_note(reading).line == 2
+
+
+def test_task_without_truth_is_left_alone() -> None:
+    """
+    特徴の予測に, 特徴を散らばらせる式を足した課題で, 比べる正解がどこにも無けれ
+    ば, 書けない値を書くようには勧めない. 正解と比べる式を足すと, その値を書く
+    ように勧める
+    """
+    names = "E: モデル 3 -> 2\nF: モデル 2 -> 2\nS: モデル 2 -> 1"
+    terms = ("特徴の予測: mse(F(E(x)), stop(E(次)))\n"
+             "散らばらせる: mean(relu(1 - std(E(x), dim=0)))")
+    right = "特徴の差 (小さいほど良い): mse(F(E(x)), E(次))"
+    data = {"x": [3], "次": [3], "y": [1]}
+    alone = read_compose(names, terms, right, data=data)
+    assert alone.notes == [] and alone.best is None
+    note = only_note(read_compose(
+        names, f"{terms}\n状態: mse(S(E(x)), y)", right, data=data
+    ))
+    assert "「正解との差 (小さいほど良い、最良の時点を選ぶ)" in note.message
 
 
 @pytest.mark.parametrize(("names", "terms", "measures"), [
