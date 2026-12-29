@@ -318,7 +318,9 @@ def trait_text(
     if trait.get("folder"):
         words.append(f"フォルダ「{trait['folder']}」の{noun}")
     elif trait.get("camera"):
-        words.append(f"カメラ「{trait['camera']}」の画像")
+        words.append(f"カメラ「{trait['camera']}」の" + (
+            "深度。単位はメートル" if trait.get("depth") else "画像"
+        ))
     elif trait.get("kind"):
         words.append("組の相手")
     elif trait.get("origin"):

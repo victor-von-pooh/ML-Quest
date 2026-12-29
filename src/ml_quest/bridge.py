@@ -9,6 +9,9 @@ from ml_quest.check import (
     is_uplift_part, split_errors, undecided_columns
 )
 from ml_quest.compose_clouds import even_count
+from ml_quest.compose_depths import (
+    depth_fillings, depth_sentences, depth_steps
+)
 from ml_quest.compose_grids import coarse_step, grids_text
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_letters import token_step, tokens_text
@@ -185,6 +188,11 @@ COMPOSE_CAMERA_NOTE = (
     "カメラの画像の大きさと色をそろえる手順を入れてあります ({sizes})。細かい所を"
     "見分ける課題なら、「画像のリサイズ」の幅と高さを大きくしてください。式の画像"
     "は 0 から 1 の画素の値になるので、「画素の正規化」は足さないでください。"
+)
+COMPOSE_DEPTH_NOTE = (
+    "カメラの画像の大きさをそろえる手順を入れてあります ({sizes})。細かい所を見分け"
+    "る課題なら、「画像のリサイズ」の幅と高さを大きくしてください。式の画像は測った"
+    "距離なので、「RGB への変換」と「画素の正規化」は足さないでください。"
 )
 COMPOSE_CLOUD_NOTE = (
     "点の数が点群ごとに違うので、{count:,} 点にそろえる手順を入れてあります。細か"
@@ -1290,7 +1298,9 @@ def generate_recipe(kind: str, notes: list) -> dict:
     return recipe
 
 
-def camera_steps(reading: Reading, name: str, trait: dict) -> list[dict]:
+def camera_steps(
+    reading: Reading, name: str, trait: dict, filled: bool
+) -> list[dict]:
     """
     ロボットの実演の記録の, カメラ 1 台の画像をそろえる手順を返す関数
 
@@ -1302,6 +1312,8 @@ def camera_steps(reading: Reading, name: str, trait: dict) -> list[dict]:
         カメラの画像の, 式で使う名前
     trait: dict
         カメラの画像の記録 (content_shapes の結果)
+    filled: bool
+        深度のカメラなら, 測れなかった所を埋めてよいか
 
     Returns
     ----------
@@ -1313,7 +1325,7 @@ def camera_steps(reading: Reading, name: str, trait: dict) -> list[dict]:
         row for row, item in reading.rows.items() if item["data"] == name
     )])
     changed = {step["op"] for step in fitted}
-    steps = fitted + [copy.deepcopy(step) for step in trait["steps"]
+    steps = fitted + [step for step in depth_steps(trait["steps"], filled)
                       if step["op"] not in changed]
 
     return steps
@@ -1443,7 +1455,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe["item_steps"] = [shrinking]
 
     # ロボットの実演の記録は, カメラごとに大きさが違うので, 手順も 1 台ずつ決める
-    shots = {name: camera_steps(reading, name, trait)
+    fillings = depth_fillings(problem, reading)
+    shots = {name: camera_steps(reading, name, trait, fillings.get(name, True))
              for name, trait in traits.items() if "camera" in trait}
     basics = COMPOSE_NOTES[kind]
     photos = photos_text(problem) if kind == "image" else ""
@@ -1468,7 +1481,11 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             for name, steps in shots.items() for step in steps
             if step["op"] == "resize" and name in names
         )
-        basics = COMPOSE_CAMERA_NOTE.format(sizes=sizes) if sizes else ""
+        text = COMPOSE_CAMERA_NOTE if any(
+            name in names and not traits[name].get("depth") for name in shots
+        ) else COMPOSE_DEPTH_NOTE
+        basics = text.format(sizes=sizes) if sizes else ""
+        basics += "".join(depth_sentences(problem))
         recipe["item_steps"] = shots.pop(CONTENT_NAMES[kind])
 
     # 画像や音声と組にした, 配列と画像と音声

@@ -27,6 +27,13 @@ HELD = ", 足りない行は端の値"
 # 今の行までの何行かを続けて並べた値の, 名前の先頭の語
 NEAR = "直近の"
 
+# 深度から作ってモデルに渡す, 近い所ほど大きい値の名前の, 終わりの語と, それより近い
+# 所を同じとみなす距離 (メートル). 距離のまま渡すと, 物の形より, 遠い所の違いが大きい
+NEARNESS, CLOSEST = "の近さ", 0.1
+
+# 次の行の写真の, 名前の先頭の語
+NEXT = "次の"
+
 # 記録から学ぶ動きのモデル (今の状態と操作から, 次の行までの変化を当てる)
 WORLD = "動きの学習 (W だけ): 100 * mse(W(今, 力), 変化)"
 CHANGE = "変化 = cat(次の位置 - 位置, 次の速さ - 速さ, dim=1)"
@@ -109,6 +116,8 @@ class Pictures(NamedTuple):
         目標の写真の, 式で使う名前 (付けていない記録では空)
     past: int = 0
         まねるモデルに渡す, 前の状態の行の数 (0 は今の状態だけ)
+    depths: tuple[str, ...] = ()
+        images と goals のうち, 測った距離で使う深度の, 式で使う名前
     """
     images: tuple[str, ...]
     state: Optional[str]
@@ -121,6 +130,7 @@ class Pictures(NamedTuple):
     still: Optional[int] = None
     goals: tuple[str, ...] = ()
     past: int = 0
+    depths: tuple[str, ...] = ()
 
 
 # カメラのある記録に合わせた例を入れる, 課題の種類 (form.motion_kind の値) と, その
@@ -359,9 +369,11 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
     """
     state, action, steps = pictures.state, pictures.action, pictures.steps
     count = len(pictures.sizes[action])
-    images = (*seen_images(pictures), *pictures.goals)
+    seen = (*seen_images(pictures), *pictures.goals)
+    images = given_images(pictures, seen)
     given = [*images]
-    lines = [FITTED, *frame_lines(pictures), *past_lines(pictures)]
+    lines = [FITTED, *frame_lines(pictures), *past_lines(pictures),
+             *nearness_lines(pictures, seen)]
     if state:
         lines += listed_lines("状態の", pictures.sizes[state])
     lines += listed_lines("操作の", pictures.sizes[action])
@@ -444,6 +456,77 @@ def seen_images(pictures: Pictures) -> tuple[str, ...]:
     )
 
     return names
+
+
+def is_depth_image(pictures: Pictures, name: str) -> bool:
+    """
+    画像の名前が, 測った距離で使う深度かを返す関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+    name: str
+        カメラの画像の名前か, 前後の行の画像に付けた名前
+
+    Returns
+    ----------
+    depth: bool
+        深度なら True
+    """
+    depth = name.removeprefix(NEAR).removeprefix(NEXT) in pictures.depths
+
+    return depth
+
+
+def given_images(
+    pictures: Pictures, names: Sequence[str]
+) -> tuple[str, ...]:
+    """
+    モデルに渡す値の名前を返す関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+    names: Sequence[str]
+        画像の名前
+
+    Returns
+    ----------
+    given: tuple[str, ...]
+        写真ならそのままの名前, 深度なら, nearness_lines が付ける名前
+    """
+    given = tuple(
+        f"{name}{NEARNESS}" if is_depth_image(pictures, name) else name
+        for name in names
+    )
+
+    return given
+
+
+def nearness_lines(pictures: Pictures, names: Sequence[str]) -> list[str]:
+    """
+    深度を, 近い所ほど大きい値に直して, 名前を付ける行を作る関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+    names: Sequence[str]
+        画像の名前
+
+    Returns
+    ----------
+    lines: list[str]
+        深度ごとの行 (深度が無ければ空). 測れた画素が 1 つも無い画像の 0 は, 一番近
+        い所と間違えないように 0 のまま残す
+    """
+    lines = [f"{given} = where({name} > 0, 1 / max({name}, {CLOSEST}), 0)"
+             for given, name in zip(given_images(pictures, names), names)
+             if given != name]
+
+    return lines
 
 
 def frame_lines(pictures: Pictures) -> list[str]:
@@ -565,15 +648,17 @@ def picture_world(pictures: Pictures) -> dict[str, str]:
         欄の名前ごとの例
     """
     state, action, run = pictures.state, pictures.action, pictures.run
-    count, images = len(pictures.sizes[action]), pictures.images
-    after = [f"次の{name}" for name in images]
+    count, seen = len(pictures.sizes[action]), pictures.images
+    later = [f"{NEXT}{name}" for name in seen]
+    images, after = (given_images(pictures, names) for names in (seen, later))
     given, lines = ["特徴", "操作"], [FITTED]
     if state:
         given.insert(1, "今")
         lines += listed_lines("状態の", pictures.sizes[state])
     lines += listed_lines("操作の", pictures.sizes[action])
     lines += [moved_line([made], [name], "次の行", run)
-              for made, name in zip(after, images)]
+              for made, name in zip(later, seen)]
+    lines += nearness_lines(pictures, [*seen, *later])
     if state:
         lines += [moved_line(["次の状態"], [state], "次の行", run),
                   f"今 = ({state} - 状態の中心) / 状態の幅",
