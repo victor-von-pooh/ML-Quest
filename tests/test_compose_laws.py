@@ -553,6 +553,7 @@ def test_project_keeps_rows_in_order(
     ("", "合わせる: f(x, z) = roll(y, 1, dim=0)", True),
     ("累計 = cumsum(y[:, 0])", "合わせる: f(x[:, 0], z[:, 0]) = 累計", True),
     ("変化 = diff(y, dim=0)", "合わせる: f(x[1:], z[1:]) = 変化", True),
+    ("ならす = blur(y, 2, dim=0)", "合わせる: f(x, z) = ならす", True),
     ("w: [1, 2, 3]", "合わせる: f(x, z) = w[0] * y", False),
 ])
 def test_rows_are_split_only_when_separate(

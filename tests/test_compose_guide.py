@@ -15,6 +15,8 @@ from ml_quest import (
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
+    ALIGN_MEASURE_SAMPLES, ALIGN_NAME_SAMPLES, ALIGN_TERM_SAMPLES,
+    ALIGN_USE_SAMPLES,
     FACTOR_NAME_SAMPLES, FACTOR_TERM_SAMPLES,
     FIELD_NAME_SAMPLES, FIELD_USE_SAMPLES,
     FLOW_MEASURE_SAMPLES, FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES,
@@ -29,6 +31,8 @@ from ml_quest.compose_samples import (
     PLAY_TERM_SAMPLES, PLAY_USE_SAMPLES,
     SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES,
     SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, SEARCH_USE_SAMPLES,
+    SHIFT_MEASURE_SAMPLES, SHIFT_NAME_SAMPLES, SHIFT_TERM_SAMPLES,
+    SHIFT_USE_SAMPLES,
     TERM_SAMPLES, TEXT_NAME_SAMPLES, TEXT_TERM_SAMPLES, TEXT_USE_SAMPLES,
     USE_SAMPLES, VALLEY_NAME_SAMPLES, VALLEY_TERM_SAMPLES,
     VIEW_MEASURE_SAMPLES, VIEW_NAME_SAMPLES, VIEW_TERM_SAMPLES,
@@ -47,6 +51,10 @@ FLOWS = {"array": [1, 24, 72], "target": [3, 24, 72], "速さ": [1]}
 
 # 種類を指定して画像を作る見本が使う, 画像とクラスの名前
 KINDS = {"image": [3, 16, 16], "label": [1]}
+
+# 続けて撮った 2 枚の写真と, 2 台のカメラで撮った写真の組
+SHOTS = {"image": [3, 64, 64], "picture": [3, 64, 64]}
+CAMERAS = {"image": [3, 96, 96], "picture": [3, 96, 96]}
 
 # 式の 4 つの欄の問い
 KEYS = [f"{PART}.compose.{name}" for name in FIELDS]
@@ -89,8 +97,9 @@ def test_samples_can_be_copied() -> None:
     の係数を求める課題, 格子を育てる課題, 動きのモデルと動かし方を学ぶ課題, 障
     害物を避ける道を求める課題, 撮っていない向きの写真を描く課題, 電波から向き
     を当てる課題, 自分どうしの対戦で手を学ぶ課題, 流れの計算の代わりのモデルを
-    学ぶ課題, 種類を指定する画像の生成を学ぶ課題の見本は, それぞれだけで別の 1
-    つの課題として読める
+    学ぶ課題, 種類を指定する画像の生成を学ぶ課題, 2 枚の写真から画素ごとの動きを
+    求める課題, 2 枚の写真を重ねる課題の見本は, それぞれだけで別の 1 つの課題と
+    して読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
@@ -115,10 +124,14 @@ def test_samples_can_be_copied() -> None:
     flowed = (FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES, FLOW_MEASURE_SAMPLES,
               FLOW_USE_SAMPLES)
     chosen = (KIND_NAME_SAMPLES, KIND_TERM_SAMPLES, [], KIND_USE_SAMPLES)
+    shifted = (SHIFT_NAME_SAMPLES, SHIFT_TERM_SAMPLES, SHIFT_MEASURE_SAMPLES,
+               SHIFT_USE_SAMPLES)
+    aligned = (ALIGN_NAME_SAMPLES, ALIGN_TERM_SAMPLES, ALIGN_MEASURE_SAMPLES,
+               ALIGN_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
     others = (advanced, searched, valleys, scanned, latent, texted, sought,
               rubbed, grown, moved, avoided, viewed, heard, played, flowed,
-              chosen)
+              chosen, shifted, aligned)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
@@ -129,7 +142,8 @@ def test_samples_can_be_copied() -> None:
         (rubbed, {name: [1] for name in RUBBED}), (grown, None),
         (moved, {name: [1] for name in MOVED}), (avoided, None),
         (viewed, VIEWED), (heard, None), (played, None),
-        (flowed, FLOWS), (chosen, KINDS)
+        (flowed, FLOWS), (chosen, KINDS), (shifted, SHOTS),
+        (aligned, CAMERAS)
     ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)
@@ -153,14 +167,14 @@ def test_samples_can_be_copied() -> None:
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
     # 並んだ係数, 求める値の範囲, 1 つずつ違う範囲, 上下する回数, 順番,
     # 選択, 0 か 1 か, 整数, 種類ごとの値, 立体, 近くだけを見る規則, 格子の値
-    # を進める計算, クラスの名前)
+    # を進める計算, クラスの名前, だんだん元に戻すぼけ)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
                  "p: 求める 3, 50..600", "0..最大", "20 回上下",
                  "順列 [倉庫, ", "選択 [佐藤, ", "0/1", "整数, 0..10",
                  "材質ごと, 0..2", "摩擦係数[材質]",
                  "f(x, y, z) <= 0", "1 マス先まで", "roll(場, -1)",
-                 "one_hot(label, 3)"):
+                 "one_hot(label, 3)", "blur(picture[0], 幅)"):
         assert part in written
     assert "f(x, z) = y" in written
     for rows in samples:
