@@ -65,6 +65,9 @@ def read_compose(
     reading = Reading(heads=set(data or {}), graph={
         name: trait for name, trait in (traits or {}).items()
         if "per" in trait
+    }, kinds={
+        name: trait.get("names") or []
+        for name, trait in (traits or {}).items()
     })
     read_names(names, reading)
     read_formulas(terms, "terms", reading)

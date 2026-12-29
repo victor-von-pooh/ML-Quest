@@ -4,7 +4,9 @@
 import ast
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 
-from ml_quest.compose_lines import Fault, Reading, is_port_name
+from ml_quest.compose_lines import (
+    Fault, Reading, countable, is_port_name, kind_labels
+)
 from ml_quest.compose_names import kinds_text
 from ml_quest.compose_shapes import Shapes, formula_texts, use_texts
 from ml_quest.formula_syntax import (
@@ -87,14 +89,85 @@ def name_sides(reading: Reading) -> None:
         for held, axis, column in picks_in(reading, tree):
             item, names = reading.unknowns.get(held), reading.kinds[column]
             shape = (item or {}).get("shape") or []
-            if not shape or {"each", "order", "choice"} & set(item) or (
-                axis >= len(shape) or shape[axis] != len(names)
+            if axis < len(shape) and shape[axis] == len(names) and not (
+                {"each", "order", "choice"} & set(item)
             ):
-                continue
-            if axis == 0:
-                item.setdefault("rows", names)
-            elif axis == len(shape) - 1 == 1:
-                item.setdefault("columns", names)
+                item.update(kind_labels(item, {axis: names}))
+
+
+def per_kind(reading: Reading, column: str) -> str:
+    """
+    求める値を, 列の種類の数だけ求める書き方を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    column: str
+        番号を付けた列か, その前後の行の値の名前
+
+    Returns
+    ----------
+    text: str
+        例: 材質ごと (件 のように, 名前の後に「ごと」と書けない列では, 種類の数)
+    """
+    source = reading.rows.get(column, {}).get("data", column)
+    names = reading.kinds[column]
+    text = f"{source}ごと" if countable({source: names}) else str(len(names))
+
+    return text
+
+
+def kind_advice(reading: Reading, held: str, column: str) -> str:
+    """
+    求める値の数を, 列の種類の数に合わせる書き方を伝える文を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    held: str
+        番号で選ぶ値の名前
+    column: str
+        番号に使った式
+
+    Returns
+    ----------
+    text: str
+        画面の文 (求める値を, 種類ごとの番号で選ぶ所でなければ空)
+    """
+    column = plain_text(reading, column)
+    if held not in reading.unknowns or column not in reading.kinds:
+        return ""
+    size = per_kind(reading, column)
+    text = (
+        f"「{held}: 求める {size}」のように、数の代わりに「{size}」と書くと、い"
+        "つも種類の数に合います。"
+    ) if not size.isdigit() else ""
+
+    return text
+
+
+def plain_text(reading: Reading, text: str) -> str:
+    """
+    計算できる形に直した式を, 書いた人の書き方に戻す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    text: str
+        式. 例: k[材質[:, 0]]
+
+    Returns
+    ----------
+    plain: str
+        例: k[材質]
+    """
+    for name in reading.kinds:
+        text = text.replace(f"{name}[:, 0]", name)
+
+    return text
 
 
 def passed_marks(
@@ -621,8 +694,9 @@ def kind_notes(reading: Reading) -> list[Fault]:
             notes.setdefault(column, Fault(place, *line, (
                 f"{column} は種類に付けた番号 ({kinds_text(names)}) なので、大き"
                 "さに意味はありません。種類ごとに違う数を使うなら、「係数: 求め"
-                f"る {len(names)}」の行を足して、係数[{column}] と書いてください"
-                "。番号の順に意味があるなら、このままで構いません。"
+                f"る {per_kind(reading, column)}」の行を足して、係数[{column}] "
+                "と書いてください。番号の順に意味があるなら、このままで構いませ"
+                "ん。"
             )))
         for held, axis, column in picks_in(reading, tree):
             shape = reading.unknowns.get(held, {}).get("shape") or []
@@ -634,6 +708,20 @@ def kind_notes(reading: Reading) -> list[Fault]:
             notes.setdefault(held, Fault(place, *line, (
                 f"{column} は {count} 種類なので、{held} の {shape[axis]} 個のう"
                 f"ち、後ろの {shape[axis] - count} 個は使われません。"
+                f"{kind_advice(reading, held, column)}"
             )))
+    for name, item in reading.unknowns.items():
+        same = [column for column in reading.kinds if "each" in item
+                and f"{column}ごと" in reading.lines["names", name][1]
+                and not countable({column: reading.kinds[column]})]
+        if same:
+            notes.setdefault(name, Fault(
+                "names", *reading.lines["names", name], (
+                    f"「{same[0]}ごと」は、データの 1 件ごとに求める書き方なので"
+                    f"、{same[0]} の列の種類ごとではありません。種類ごとに求め"
+                    "るなら、入れるデータの列の名前を、「〜の名前」のように変え"
+                    "てください。1 件ごとなら、このままで構いません。"
+                )
+            ))
 
     return list(notes.values())

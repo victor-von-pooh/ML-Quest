@@ -15,6 +15,7 @@ from ml_quest import (
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
+    FACTOR_NAME_SAMPLES, FACTOR_TERM_SAMPLES,
     FIELD_NAME_SAMPLES, FIELD_USE_SAMPLES,
     FLOW_MEASURE_SAMPLES, FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES,
     FLOW_USE_SAMPLES,
@@ -56,6 +57,9 @@ SCANNED = ("横", "奥", "高さ", "nx")
 # 動かした記録の見本が使う, 入れた表の列
 MOVED = ("回", "位置", "速さ", "力")
 
+# 材質ごとの摩擦係数を求める見本の表の列
+RUBBED = ("材質", "押し付ける力", "摩擦力")
+
 
 def items_of(problem: dict) -> dict[str, dict]:
     """
@@ -81,11 +85,12 @@ def test_samples_can_be_copied() -> None:
     4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
     格子の値を時刻の順に進める課題, 順番や選択を探す課題, 谷の多い式の一番深い
     谷を探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生成を
-    学ぶ課題, 画像と文を結び付ける課題, 式を形から探す課題, 格子を育てる課題,
-    動きのモデルと動かし方を学ぶ課題, 障害物を避ける道を求める課題, 撮っていな
-    い向きの写真を描く課題, 電波から向きを当てる課題, 自分どうしの対戦で手を学
-    ぶ課題, 流れの計算の代わりのモデルを学ぶ課題, 種類を指定する画像の生成を学
-    ぶ課題の見本は, それぞれだけで別の 1 つの課題として読める
+    学ぶ課題, 画像と文を結び付ける課題, 式を形から探す課題, 物理の式の材質ごと
+    の係数を求める課題, 格子を育てる課題, 動きのモデルと動かし方を学ぶ課題, 障
+    害物を避ける道を求める課題, 撮っていない向きの写真を描く課題, 電波から向き
+    を当てる課題, 自分どうしの対戦で手を学ぶ課題, 流れの計算の代わりのモデルを
+    学ぶ課題, 種類を指定する画像の生成を学ぶ課題の見本は, それぞれだけで別の 1
+    つの課題として読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
@@ -96,6 +101,7 @@ def test_samples_can_be_copied() -> None:
               LATENT_USE_SAMPLES)
     texted = (TEXT_NAME_SAMPLES, TEXT_TERM_SAMPLES, [], TEXT_USE_SAMPLES)
     sought = (LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, [], LAW_USE_SAMPLES)
+    rubbed = (FACTOR_NAME_SAMPLES, FACTOR_TERM_SAMPLES, [], [])
     grown = (GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, [], GROW_USE_SAMPLES)
     moved = (MOVE_NAME_SAMPLES, MOVE_TERM_SAMPLES, [], MOVE_USE_SAMPLES)
     avoided = (PATH_NAME_SAMPLES, PATH_TERM_SAMPLES, PATH_MEASURE_SAMPLES,
@@ -111,14 +117,16 @@ def test_samples_can_be_copied() -> None:
     chosen = (KIND_NAME_SAMPLES, KIND_TERM_SAMPLES, [], KIND_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
     others = (advanced, searched, valleys, scanned, latent, texted, sought,
-              grown, moved, avoided, viewed, heard, played, flowed, chosen)
+              rubbed, grown, moved, avoided, viewed, heard, played, flowed,
+              chosen)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
         (first, None), (advanced, None), (searched, None), (valleys, None),
         (scanned, {name: [1] for name in SCANNED}),
         (latent, {"image": [3, 64, 64]}), (texted, {"image": [3, 64, 64]}),
-        (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None),
+        (sought, {name: [1] for name in ("x", "z", "y")}),
+        (rubbed, {name: [1] for name in RUBBED}), (grown, None),
         (moved, {name: [1] for name in MOVED}), (avoided, None),
         (viewed, VIEWED), (heard, None), (played, None),
         (flowed, FLOWS), (chosen, KINDS)
@@ -128,7 +136,9 @@ def test_samples_can_be_copied() -> None:
             for field, rows in zip(FIELDS, each)
         }, data=data, traits={
             "説明": {"text": True, "column": "説明", "beside": True}
-        } if each is texted else None)
+        } if each is texted else {
+            "材質": {"column": "材質", "names": ["ゴム", "木", "鉄"]}
+        } if each is rubbed else None)
         assert [fault.sentence for fault in reading.faults] == []
         assert reading.calculated is (each is advanced)
         assert reading.terms or each is advanced
@@ -141,12 +151,13 @@ def test_samples_can_be_copied() -> None:
 
     # 見本に入れると決めた書き方 (端の値, 今の回の値, 最後の値, 行ごとの合計,
     # 並んだ係数, 求める値の範囲, 1 つずつ違う範囲, 上下する回数, 順番,
-    # 選択, 0 か 1 か, 整数, 立体, 近くだけを見る規則, 格子の値を進める計算,
-    # クラスの名前)
+    # 選択, 0 か 1 か, 整数, 種類ごとの値, 立体, 近くだけを見る規則, 格子の値
+    # を進める計算, クラスの名前)
     written = "\n".join(row["write"] for rows in samples for row in rows)
     for part in ("u(0, t)", "a[step]", "v[-1]", "sum(P, dim=1)", "[1, 2, 3]",
                  "p: 求める 3, 50..600", "0..最大", "20 回上下",
                  "順列 [倉庫, ", "選択 [佐藤, ", "0/1", "整数, 0..10",
+                 "材質ごと, 0..2", "摩擦係数[材質]",
                  "f(x, y, z) <= 0", "1 マス先まで", "roll(場, -1)",
                  "one_hot(label, 3)"):
         assert part in written

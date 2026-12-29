@@ -372,6 +372,9 @@ EITHER = re.compile(r"0\s*(?:/|か)\s*1(?![\d.])|するか(?:どうか|しない
 EACH = re.compile(r"(?:データの\s*)?(?:1\s*)?(?:件|行|枚)ごとに?"
                   r"(?![^\s\d\[x×*])\s*(?:[x×*]\s*)?")
 
+# 種類ごとに求める値の書き方の終わり (前は, 種類ごとの番号を付けた列の名前)
+PER_KIND = r"\s*(?:の\s*種類\s*)?(?:ごと|毎)に?"
+
 # 始めの値を何通りも試し, 一番良い答えを残す書き方
 STARTS_PIECE = re.compile(
     r"(?:始め|初め|最初|はじめ)(?:の値)?\s*[はをが]?\s*(\d+)\s*"
@@ -419,7 +422,8 @@ SEARCH_WAYS = (
     (r"[Ii]nt(?:eger)?\b", "整数は、「n: 求める 5, 整数, 0..10」のように書きます。"),
     (r"ごと|毎|\b[Ee]ach\b",
      "データの 1 件ごとに求める値は、「z: 求める 件ごと 16」のように、「件ごと」"
-     "の後に 1 件分の形を書きます (1 件に 1 つなら「z: 求める 件ごと」)。"),
+     "の後に 1 件分の形を書きます (1 件に 1 つなら「z: 求める 件ごと」)。表の文"
+     "字の列の種類ごとに求めるなら、その列のあるデータを先に入れてください。"),
     (r"式|関数",
      "データに合う式を形から探すなら、「f: 求める式 x, z」のように、式が受け取る"
      "値の名前を並べます。"),
@@ -439,8 +443,8 @@ NAMED_EXAMPLE = "[東, 西, 南] x [朝, 夜]"
 # どの書き方にも当たらない行に並べる, 書き方の一覧
 FORMS = (
     "書けるのは、範囲「x: 0..1」、数か式「D: 0.1」、求める値「p: 求める 8 x 2, "
-    "-3..3」、データの 1 件ごとに求める値「z: 求める 件ごと 16」、求める順番「"
-    "順: 求める 順列 8」、形から探す式「f: 求める式 x, z」、モデル「u: モデル "
+    "-3..3」、データの 1 件ごとに求める値「z: 求める 件ごと 16」、文字の列の種"
+    "類ごとに求める値「k: 求める 材質ごと」、求める順番「順: 求める 順列 8」、形から探す式「f: 求める式 x, z」、モデル「u: モデル "
     "x, t -> 1」、"
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
     "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
@@ -1401,8 +1405,12 @@ def read_item(
                 reading.places[name] = copy.copy(place)
                 reading.cycles.update({} if cycles is None else {name: cycles})
             else:
-                reading.unknowns[name] = unknown_of(name, unknown.group(1),
-                                                    reading.numbers)
+                reading.unknowns[name] = unknown_of(
+                    name, unknown.group(1), reading.numbers, {
+                        **reading.kinds, **{item: [] for item in reading.heads
+                                            if item not in reading.kinds}
+                    }
+                )
         return
     if len(names) > 1:
         # 値を 1 つにした行の [0, 1] は, 決まっている 2 つの数とも読める
@@ -1933,7 +1941,10 @@ def tries_of(body: str) -> Optional[int]:
     return count
 
 
-def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
+def unknown_of(
+    name: str, body: str, numbers: Mapping[str, Any],
+    kinds: Mapping[str, list[str]]
+) -> dict:
     """
     求める値の, 形と範囲と種類を読む関数
 
@@ -1945,6 +1956,8 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
         「求める」の後. 例: 8 x 2, -3..3
     numbers: Mapping[str, Any]
         範囲の端に書ける名前から, その数
+    kinds: Mapping[str, list[str]]
+        式で使える名前から, 種類の並び (番号を付けた文字の列でなければ空)
 
     Returns
     ----------
@@ -1965,16 +1978,22 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
     # 名前の並びの読み方が変わるので, 件ごとの値かは順を問わずに先に決める
     unknown: dict = {"each": True} if any(map(EACH.match, pieces)) else {}
     labels: dict[str, str] = {}
+    held: dict[int, list[str]] = {}
     for piece in pieces:
         if STARTS_PIECE.fullmatch(piece) or TRY_PIECE.fullmatch(piece):
             continue
-        first = re.fullmatch(r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*(.+)",
-                             piece)
+        inner = piece[repeated.end():] if (
+            repeated := EACH.match(piece)
+        ) else piece
+        counted, named = counted_piece(inner, kinds)
+        held |= named
+        first = None if named else re.fullmatch(
+            r"(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*(.+)", piece
+        )
         if first:
             unknown["start"] = number_or_formula(first.group(1))
             continue
-        if repeated := EACH.match(piece):
-            piece = piece[repeated.end():]
+        piece = inner
         numbered = numbered_piece(name, body, piece)
         if numbered:
             key, count, pointed = numbered
@@ -1983,9 +2002,9 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
             continue
         # 付けた名前の中の語 (整数の列 など) は, 種類とは読まない
         before, listed, after = re.fullmatch(
-            r"([^\[]*)(\[.*\])?(.*)", piece
+            r"([^\[]*)(\[.*\])?(.*)", counted
         ).groups()
-        rest = EITHER.sub("0/1", f"{before}[]{after}" if listed else piece)
+        rest = EITHER.sub("0/1", f"{before}[]{after}" if listed else counted)
         for word, key in KINDS:
             if word in rest:
                 unknown[key] = True
@@ -2021,8 +2040,9 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
         elif rest:
             value, unit = split_unit(piece)
             right = plain_piece(value) or (value if unit else "")
-            way = next((text for words, text in SEARCH_WAYS
-                        if re.search(words, rest)), "")
+            way = kind_hint(name, rest, kinds) or next((
+                text for words, text in SEARCH_WAYS if re.search(words, rest)
+            ), "")
             if way:
                 raise LineError(f"「{piece}」を読めません。{way}")
             raise LineError(
@@ -2035,10 +2055,146 @@ def unknown_of(name: str, body: str, numbers: Mapping[str, Any]) -> dict:
                 + (f"  # {unit}" if unit else "") if right else "",
                 ("行", "列", "inf", *written_words(unit))
             )
+    unknown |= kind_labels(unknown, held)
     unknown = settled_unknown(unknown)
     check_ends(name, body, unknown, labels)
 
     return unknown
+
+
+def countable(kinds: Mapping[str, list[str]]) -> list[str]:
+    """
+    「材質ごと」のように書いて, 種類の数だけ求められる列の名前を返す関数
+
+    Parameters
+    ----------
+    kinds: Mapping[str, list[str]]
+        式で使える名前から, 種類の並び (番号を付けた文字の列でなければ空)
+
+    Returns
+    ----------
+    usable: list[str]
+        番号を付けた文字の列の名前 (「件ごと」は, データの 1 件ごとと読むので,
+        件, 行, 枚 という名前の列は除く)
+    """
+    usable = [name for name, names in kinds.items()
+              if names and not EACH.fullmatch(f"{name}ごと")]
+
+    return usable
+
+
+def counted_piece(
+    piece: str, kinds: Mapping[str, list[str]]
+) -> tuple[str, dict[int, list[str]]]:
+    """
+    求める値の形の中の「材質ごと」を, 種類の数に替える関数
+
+    Parameters
+    ----------
+    piece: str
+        項目. 例: 材質ごと x 8, [横, 縦] x 材質ごと, -3..3
+    kinds: Mapping[str, list[str]]
+        式で使える名前から, 種類の並び (番号を付けた文字の列でなければ空)
+
+    Returns
+    ----------
+    counted: tuple[str, dict[int, list[str]]]
+        種類の数に替えた項目 (例: 4 x 8) と, 軸の番号から, 種類の並び
+    """
+    # 長い名前から探す (「産地の店」を「店」とは読まない). 8x店ごと の x は区切り
+    usable = sorted(countable(kinds), key=len, reverse=True)
+    pattern = re.compile(
+        rf"(?:(?<!\w)|(?<=\d[x×*])|(?<=ごと))"
+        rf"({'|'.join(map(re.escape, usable))}){PER_KIND}\s*"
+    )
+    counted, held, start = "", {}, 0
+    for found in pattern.finditer(piece) if usable else ():
+        counted += piece[start:found.start()]
+        start = found.end()
+        if counted.count("[") > counted.count("]"):
+            # 並べた名前の中の語
+            counted += found.group()
+            continue
+        names = kinds[found.group(1)]
+        held[len(split_outside(counted, "x×*")) - 1] = names
+
+        # 「材質ごと 8」「店ごと 商品ごと」は, 間の x を省いた書き方
+        joined = start == len(piece) or piece[start] in "x×*個,"
+        counted += f"{len(names)}{' ' if joined else ' x '}"
+    counted = (counted + piece[start:]).strip()
+
+    return counted, held
+
+
+def kind_labels(
+    unknown: Mapping[str, Any], sides: Mapping[int, list[str]]
+) -> dict[str, list[str]]:
+    """
+    種類ごとに求める値の, 結果の表の行と列に付ける種類の名前を返す関数
+
+    Parameters
+    ----------
+    unknown: Mapping[str, Any]
+        求める値 (shape のあるもの)
+    sides: Mapping[int, list[str]]
+        軸の番号から, 種類の並び
+
+    Returns
+    ----------
+    labels: dict[str, list[str]]
+        rows (1 つ目の軸の名前) と columns (2 つ目で最後の軸の名前) のうち, 書い
+        た人が付けていないもの
+    """
+    last = len(unknown.get("shape") or []) - 1
+    places = {last: "columns"} if "each" in unknown else {0: "rows"} | (
+        {1: "columns"} if last == 1 and "order" not in unknown else {}
+    )
+    labels = {places[axis]: names for axis, names in sides.items()
+              if axis in places and places[axis] not in unknown}
+
+    return labels
+
+
+def kind_hint(name: str, text: str, kinds: Mapping[str, list[str]]) -> str:
+    """
+    種類ごとに求めるつもりで書いた, 読めない項目の直し方を返す関数
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    text: str
+        読めなかった項目. 例: 番号ごと, 素材ごと x 8
+    kinds: Mapping[str, list[str]]
+        式で使える名前から, 種類の並び (番号を付けた文字の列でなければ空)
+
+    Returns
+    ----------
+    hint: str
+        直し方の文 (「ごと」も列の名前も書いていないか, 使える列が無ければ空)
+    """
+    plain = next((item for item, names in kinds.items() if not names
+                  and re.search(rf"(?<!\w){re.escape(item)}{PER_KIND}", text)),
+                 "")
+    usable, hint = countable(kinds), ""
+    if plain:
+        hint = (
+            f"{plain} には種類ごとの番号が付いていないので、種類の数が分かりませ"
+            "ん。番号を付けるのは、同じ言葉が何度も出てくる文字の列だけです。0 "
+            f"から始まる整数の列なら、「{name}: 求める 4」のように、種類の数を"
+            f"書いてください。データの 1 件ごとに求めるなら、「{name}: 求める 件"
+            "ごと」と書きます。"
+        )
+    elif usable and (text in usable or re.search(PER_KIND, text)):
+        shown = text if text in usable else usable[0]
+        hint = (
+            f"種類ごとに求めるなら、「{name}: 求める {shown}ごと」のように、文字の"
+            f"列の名前を書きます (使える列: {'、'.join(usable)})。デー"
+            f"タの 1 件ごとに求めるなら、「{name}: 求める 件ごと 16」のように、"
+            "「件ごと」の後に 1 件分の形を書きます。"
+        )
+
+    return hint
 
 
 def numbered_kind(text: str) -> Optional[tuple[str, int]]:

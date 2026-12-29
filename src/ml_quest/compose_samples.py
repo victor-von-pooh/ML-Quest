@@ -8,7 +8,10 @@
 # ものが無い, 計算だけの課題),
 # SCAN_ は, スキャンした点の表 (横, 奥, 高さ の列) から物の表面を学ぶ見本,
 # LATENT_ は, 公開の VAE の潜在表現の中で画像の生成を学ぶ見本, LAW_ は, 測った値
-# の表 (x, z, y の列) に合う式を形から探す見本, GROW_ は, 近くのマスだけを見る規
+# の表 (x, z, y の列) に合う式を形から探す見本,
+# FACTOR_ は, 測った値の表 (材質, 押し付ける力, 摩擦力 の列) から, 物理の式の材
+# 質ごとの係数を求める見本,
+# GROW_ は, 近くのマスだけを見る規
 # 則を繰り返して, 格子の絵を育てる見本, MOVE_ は, 動かした記録の表 (回, 位置, 速
 # さ, 力 の列) から, 動きのモデルと動かし方を学ぶ見本, PATH_ は, 障害物を避けて進
 # む道を求める見本, VIEW_ は, カメラの位置の付いた写真から, 撮っていない向きの写
@@ -174,6 +177,18 @@ LAW_TERM_SAMPLES = [
 LAW_USE_SAMPLES = [
     {"write": "式の値 (y と並べる): f(x, z)",
      "means": "見つけた式で計算した値を、測った y の横に並べた表。"}
+]
+FACTOR_NAME_SAMPLES = [
+    {"write": "摩擦係数: 求める 材質ごと, 0..2",
+     "means": "種類ごとに違う値。入れた表の文字の列「材質」の、種類の数だけ求めま"
+              "す。結果の表には、材質の名前が付きます。種類ごとに何個もの値を求"
+              "めるなら、「材質ごと x 8」と書きます。"}
+]
+FACTOR_TERM_SAMPLES = [
+    {"write": "摩擦の式: mean((摩擦力 - 摩擦係数[材質] * 押し付ける力)^2)",
+     "means": "物理の式を、測った値の表に合わせます。摩擦係数[材質] は、行ごとに、"
+              "その行の材質の値を選びます。摩擦力と押し付ける力は、入れた表の列で"
+              "す。"}
 ]
 GROW_NAME_SAMPLES = [
     {"write": "横の位置 = reshape(arange(24) - 12, 1, 24)",
@@ -561,6 +576,7 @@ NAME_SAMPLES = [
     *LATENT_NAME_SAMPLES,
     *TEXT_NAME_SAMPLES,
     *LAW_NAME_SAMPLES,
+    *FACTOR_NAME_SAMPLES,
     *GROW_NAME_SAMPLES,
     *MOVE_NAME_SAMPLES,
     *PATH_NAME_SAMPLES,
@@ -598,6 +614,7 @@ TERM_SAMPLES = [
     *LATENT_TERM_SAMPLES,
     *TEXT_TERM_SAMPLES,
     *LAW_TERM_SAMPLES,
+    *FACTOR_TERM_SAMPLES,
     *GROW_TERM_SAMPLES,
     *MOVE_TERM_SAMPLES,
     *PATH_TERM_SAMPLES,
