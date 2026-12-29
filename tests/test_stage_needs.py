@@ -224,4 +224,4 @@ def test_solved_values_are_the_answer(name: str, answers: bool) -> None:
     """
     infer = stage_needs(composed(name))["infer"]
     assert infer.get("answers", False) is answers
-    assert (infer["reason"] == "求めた値そのものが答えです。") is answers
+    assert (infer.get("reason") == "求めた値そのものが答えです。") is answers

@@ -51,7 +51,7 @@ def prepared(name: str, root: Path) -> dict:
 
 
 @pytest.mark.parametrize("name, stages", [
-    ("heat", ["model", "train"]), ("layout", ["train"]),
+    ("heat", ["model", "train", "infer"]), ("layout", ["train"]),
     ("inverse", ["data", "model", "train"]), ("stores", ["data", "train"])
 ])
 def test_steps_are_the_readme(
