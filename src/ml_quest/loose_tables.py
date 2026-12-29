@@ -3,6 +3,7 @@
 # 言わずに飛ばす. 使う人からは, 表を一緒に置いたのに列が使えないだけに見える
 import csv
 import importlib
+import re
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
@@ -23,6 +24,9 @@ MOST_TABLES = 5
 
 # ファイルの場所の列とみなす, 値がフォルダの中のファイルに当たる割合の下限
 MATCHED = 0.5
+
+# 番号だけの値
+NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?")
 
 
 class Loose(NamedTuple):
@@ -119,7 +123,7 @@ def loose_tables(data: Any, root: Path, items: list[str]) -> list[Loose]:
     ----------
     found: list[Loose]
         場所の順の表. 件として読んだファイルと, 件と同じ名前の表 (件ごとの計測の
-        記録など) は除く. 表が多過ぎれば空
+        記録など) と, 使える列をもう全て読んである表は除く. 表が多過ぎれば空
     """
     media = importlib.import_module("ml_eda.media")
     source = data.source or {}
@@ -144,18 +148,28 @@ def loose_tables(data: Any, root: Path, items: list[str]) -> list[Loose]:
         root, tuple({Path(place).suffix.lower() for place in items} - {""}),
         media.IMAGE_LEVELS
     )
-    keys = media.file_keys(root, files)
-    found = [Loose(place, *file_column(root / place, keys))
+    found = [Loose(place, *file_column(root / place, root, files))
              for place in places]
 
     # 名前も列もそろった表を読み込んでいないのは, 足す列が無いとき
     found = [item for item in found
              if (item.place, item.column) != (BESIDE_TABLE, FILE_COLUMN)]
 
+    # 列を metadata.csv に移した後も, 元の表は残っていることが多い
+    record = source.get("metadata")
+    if record:
+        held = {"", *data.frame.columns, *(record.get("renamed") or {})}
+        found = [item for item in found if not item.column or not held >= {
+            name for name in media.table_header(root / item.place)
+            if name != item.column
+        }]
+
     return found
 
 
-def file_column(table: Path, keys: list[dict[str, int]]) -> tuple[str, bool]:
+def file_column(
+    table: Path, root: Path, files: list[Path]
+) -> tuple[str, bool]:
     """
     表の, フォルダの中のファイルの場所が並ぶ列を返す関数
 
@@ -163,8 +177,10 @@ def file_column(table: Path, keys: list[dict[str, int]]) -> tuple[str, bool]:
     ----------
     table: Path
         表のファイル
-    keys: list[dict[str, int]]
-        場所, 名前, 拡張子を除いた名前からファイルを引く辞書 (ML-EDA の file_keys)
+    root: Path
+        読んだフォルダ
+    files: list[Path]
+        フォルダの中の, 件と同じ種類のファイル
 
     Returns
     ----------
@@ -179,17 +195,34 @@ def file_column(table: Path, keys: list[dict[str, int]]) -> tuple[str, bool]:
         header, rows = media.table_header(table), media.head_rows(table)
     except (OSError, ValueError, csv.Error):
         return "", False
-    best, most, exact = "", 0, False
-    for index, name in enumerate(header):
-        values = [row[index] for row in rows
-                  if len(row) > index and row[index].strip()]
-        hits = sum(media.find_file(keys, value) >= 0 for value in values)
-        if name and hits > most and hits >= MATCHED * len(values):
-            best, most = name, hits
-            exact = all(media.metadata_key(value) in keys[0]
-                        for value in values)
 
-    return best, exact
+    # train/metadata.csv のように下のフォルダに置いた表には, 表のあるフォルダから見
+    # た場所を書くことが多い. 読んだフォルダから見た場所だけでは, train と test に同
+    # じ名前のファイルがあると決まらない
+    keys = [media.file_keys(folder, [
+        file for file in files if folder in file.parents
+    ]) for folder in dict.fromkeys((root, table.parent))]
+    best, chosen = (0, 0, 0), ("", False)
+    for index, name in enumerate(header):
+        values = [row[index].strip() for row in rows
+                  if len(row) > index and row[index].strip()]
+        hits = sum(any(media.find_file(place, value) >= 0 for place in keys)
+                   for value in values)
+        if not name or not hits or hits < MATCHED * len(values):
+            continue
+
+        # 番号だけの名前のファイルには, 温度や個数の値もたまたま当たる. 1 行に 1 つ
+        # ずつ別のファイルを指しているときだけ, 番号の列とみなす
+        numbered = all(NUMBER.fullmatch(value) for value in values)
+        if numbered and not len(set(values)) == len(values) == hits:
+            continue
+        exact = all(media.metadata_key(value) in keys[0][0]
+                    for value in values)
+        if (exact, not numbered, hits) > best:
+            best = exact, not numbered, hits
+            chosen = name, exact
+
+    return chosen
 
 
 def matched_text(
@@ -219,8 +252,11 @@ def matched_text(
     if beside:
         way = f"使う列を {BESIDE_TABLE} に移して、"
     elif len(found) > 1:
-        way = (f"1 つの表にまとめて {BESIDE_TABLE} という名前の CSV で選んだフォル"
-               f"ダの直下に置き、{noun}の場所の列の名前を {FILE_COLUMN} にして、")
+        way = (f"1 つの表にまとめて {BESIDE_TABLE} という名前のカンマ区切りの CSV "
+               "で選んだフォルダの直下に置き、") + (
+            "" if all(item.column == FILE_COLUMN for item in found) else
+            f"{noun}の場所の列の名前を {FILE_COLUMN} にして、"
+        )
     else:
         way = placed_text(found[0].place, found[0].column)
     text = (
@@ -256,8 +292,8 @@ def placed_text(place: str, column: str) -> str:
     if place == BESIDE_TABLE:
         text = renamed
     elif "/" in place or not place.lower().endswith(".csv"):
-        text = (f"表を {BESIDE_TABLE} という名前の CSV で選んだフォルダの直下に"
-                f"置き、{renamed}")
+        text = (f"表を {BESIDE_TABLE} という名前のカンマ区切りの CSV で選んだフォル"
+                f"ダの直下に置き、{renamed}")
     elif renamed:
         text = f"表の名前を {BESIDE_TABLE} に、{renamed}"
     else:
@@ -322,8 +358,8 @@ def blank_text(found: list[Loose], noun: str, example: str) -> str:
     text = (
         f"フォルダの中の表 {names} は、読み込んでいません。{noun}ごとの値を書いた"
         f"表なら、どの{noun}の行かを書いた列 {FILE_COLUMN} (例: {example}) を付け、"
-        f"{BESIDE_TABLE} という名前の CSV で選んだフォルダの直下に置いて、フォルダ"
-        "ごと入れ直してください。"
+        f"{BESIDE_TABLE} という名前のカンマ区切りの CSV で選んだフォルダの直下に置"
+        "いて、フォルダごと入れ直してください。"
     )
 
     return text

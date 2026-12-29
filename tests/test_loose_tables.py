@@ -149,10 +149,11 @@ def test_tables_without_places_are_told(tmp_path: Path, kind: str) -> None:
 
 @pytest.mark.parametrize(("place", "column", "way"), [
     ("shots.csv", "file_name", "表の名前を metadata.csv に変えて、"),
-    ("shots.tsv", "写真", "表を metadata.csv という名前の CSV で選んだフォルダの直下"
-     "に置き、列 写真 の名前を file_name に変えて、"),
+    ("shots.tsv", "写真", "表を metadata.csv という名前のカンマ区切りの CSV で選んだ"
+     "フォルダの直下に置き、列 写真 の名前を file_name に変えて、"),
     ("shots/shots.csv", "file_name",
-     "表を metadata.csv という名前の CSV で選んだフォルダの直下に置き、")
+     "表を metadata.csv という名前のカンマ区切りの CSV で選んだフォルダの直下に置き"
+     "、")
 ])
 def test_ways_depend_on_tables(
     tmp_path: Path, place: str, column: str, way: str
@@ -186,6 +187,71 @@ def test_short_names_are_told(tmp_path: Path) -> None:
         "列 file_name には、選んだフォルダから見た画像の場所 (例: "
         f"{places[0]}) を書きます。"
     )
+
+
+@pytest.mark.parametrize(("columns", "told"), [
+    (("温度", "湿度"), ""), (("温度", "番号"), "番号"),
+    (("番号", "名前"), "名前")
+])
+def test_numbers_are_not_mistaken_for_files(
+    tmp_path: Path, columns: tuple, told: str
+) -> None:
+    """
+    写真の名前が番号だけのとき, たまたま番号に当たる値の列を場所の列とみなさない. 1
+    枚に 1 つずつの番号の列はみなし, ファイルの名前の列があればそちらを選ぶ
+    """
+    root = tmp_path / "data"
+    for index, place in enumerate(write_files(root, "image"), 1):
+        (root / place).rename(root / f"{index}.png")
+    (root / "shots").rmdir()
+    values = {
+        "温度": [index % 4 + 1 for index in range(ITEMS)],
+        "湿度": [index * 7 % 30 + 40 for index in range(ITEMS)],
+        "番号": list(range(1, ITEMS + 1)),
+        "名前": [f"{index}.png" for index in range(1, ITEMS + 1)]
+    }
+    pd.DataFrame({name: values[name] for name in columns}).to_csv(
+        root / "log.csv", index=False
+    )
+    (level, text), = read(root)[0]
+    assert level == ("warning" if told else "info")
+    if told:
+        assert f"列 {told} の名前を file_name に変えて、" in text
+    else:
+        assert "どの画像の行かを書いた列 file_name (例: " in text
+
+
+@pytest.mark.parametrize("parts", [("train", "test"), ("train",)])
+def test_places_from_inner_folders(tmp_path: Path, parts: tuple) -> None:
+    """
+    下のフォルダの表に, そのフォルダから見た場所を書いてあれば, 直下の 1 つの表に移
+    し, 選んだフォルダから見た場所に直すように伝える. そのとおりに直すと列を使え,
+    元の表を残していても何も伝えない
+    """
+    root = tmp_path / "data"
+    write_pictures(root, ("train", "test"))
+    tables = []
+    for part in parts:
+        names = [file.name for file in sorted((root / part).iterdir())]
+        tables.append(table_of(names, "file_name"))
+        tables[-1].to_csv(root / part / "metadata.csv", index=False)
+        tables[-1]["file_name"] = f"{part}/" + tables[-1]["file_name"]
+    first = sorted(root.rglob("*.png"))[0].relative_to(root).as_posix()
+    shown = "、".join(f"{part}/metadata.csv" for part in sorted(parts))
+    way = "1 つの表にまとめて metadata.csv" if len(parts) > 1 else (
+        "表を metadata.csv"
+    )
+    assert read(root)[0] == [("warning", (
+        f"フォルダの中の表 {shown} は、読み込んでいません。画像ごとの値として使う"
+        f"なら、{way} という名前のカンマ区切りの CSV で選んだフォルダの直下に置き、"
+        "フォルダごと入れ直してください。列 file_name には、選んだフォルダから見た"
+        "画像の場所 "
+        f"(例: {first}) を書きます。"
+    ))]
+    pd.concat(tables).to_csv(root / "metadata.csv", index=False)
+    told, names = read(root)
+    assert told == []
+    assert "角度" in names
 
 
 def test_other_columns_of_label_tables(tmp_path: Path) -> None:
@@ -226,11 +292,20 @@ def test_unmatched_tables_are_told_softly(tmp_path: Path) -> None:
     assert read(root)[0] == [("info", (
         "フォルダの中の表 angles.csv、memo.xlsx は、読み込んでいません。画像ごとの"
         "値を書いた表なら、どの画像の行かを書いた列 file_name (例: "
-        f"{places[0]}) を付け、metadata.csv という名前の CSV で選んだフォルダの直下"
-        "に置いて、フォルダごと入れ直してください。"
+        f"{places[0]}) を付け、metadata.csv という名前のカンマ区切りの CSV で選んだ"
+        "フォルダの直下に置いて、フォルダごと入れ直してください。"
     ))]
 
+    # セミコロンで区切った表は, 名前と列が合っていても読まれない
+    (root / "angles.csv").unlink()
+    (root / "memo.xlsx").unlink()
+    table_of(places, "file_name").to_csv(root / "metadata.csv", index=False,
+                                         sep=";")
+    (_, text), = read(root)[0]
+    assert "metadata.csv という名前のカンマ区切りの CSV で" in text
+
     # metadata.csv を読んだときは, 関わりの分からない表のことは伝えない
+    table.to_csv(root / "angles.csv", index=False)
     table_of(places, "file_name").to_csv(root / "metadata.csv", index=False)
     assert read(root)[0] == []
 
@@ -246,7 +321,8 @@ def test_several_tables_become_one(tmp_path: Path) -> None:
         table_of(places).to_csv(root / name, index=False)
     (_, text), = read(root)[0]
     assert "表 a.csv、b.csv は、" in text
-    assert "1 つの表にまとめて metadata.csv という名前の CSV で" in text
+    assert ("1 つの表にまとめて metadata.csv という名前のカンマ区切りの CSV で"
+            in text)
     table_of(places, "file_name").rename(columns={"角度": "高さ"}).to_csv(
         root / "metadata.csv", index=False
     )
