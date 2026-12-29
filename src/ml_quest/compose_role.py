@@ -227,6 +227,33 @@ def data_traits(problem: dict) -> dict[str, dict]:
     return traits
 
 
+def data_levels(problem: dict) -> Optional[dict[str, int]]:
+    """
+    入れたデータの, 0 から離れた値の数の列の, 大体の平均を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    levels: Optional[dict[str, int]]
+        式で使う名前から, 大体の平均 (0 に近い列は入らない. 記録の無い前の問題の
+        設定では None)
+    """
+    held = get_value(problem, "data.levels")
+    if not isinstance(held, dict):
+        return None
+    columns = file_columns(problem) if content_kind_of(problem) else (
+        column_names(get_value(problem, "information.columns"))
+    )
+    levels = {name: held[column] for name, column in columns.items()
+              if column in held}
+
+    return levels
+
+
 def written_split(problem: dict) -> Optional[dict]:
     """
     書き出しで使う, 入れたデータに書いてある分け方を返す関数
@@ -386,6 +413,7 @@ def read_composed(problem: dict, names: Sequence[str] = ()) -> Reading:
     given = {
         "data": data_shapes(problem) or {name: [1] for name in names},
         "traits": data_traits(problem),
+        "levels": data_levels(problem),
         **{name: text if isinstance(text, str) else None
            for name, text in texts.items()}
     }

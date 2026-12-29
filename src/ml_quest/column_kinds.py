@@ -3,6 +3,7 @@
 # うと, 別の種類の値を使ったまま学習が終わるので, 並びはデータを入れたときに 1 度
 # だけ決めて問題の設定に残し, データの分析の手順にも同じ並びを渡す. 文の列も, 公開
 # の文のモデルに渡せるように, 文の長さと同じ文の多さを残す
+import math
 from typing import Any, Iterable, Mapping
 
 import pandas as pd
@@ -16,6 +17,10 @@ LONGEST_NAME = 100
 # 種類の少ない方の列のうち, この割合以上がもう一方の列にもあれば, 同じものの名前
 # とみなす
 SHARED = 0.5
+
+# 数の列の平均を残す, 平均の大きさの下限と上限. 求める値は 0 から学び始めるの
+# で, 0 に近い平均には始めの値が要らない. 上限を超える数は, 1 の位まで表せない
+LOW_LEVEL, HIGH_LEVEL = 2, 10 ** 15
 
 
 def listed_kinds(values: pd.Series) -> list[str]:
@@ -137,6 +142,35 @@ def kind_traits(
     }
 
     return traits
+
+
+def column_levels(
+    frame: pd.DataFrame, columns: Iterable[Any]
+) -> dict[str, int]:
+    """
+    0 から離れた値の数の列の, 大体の平均を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+    columns: Iterable[Any]
+        数の列の名前 (数を文字として読んだ列も渡せる)
+
+    Returns
+    ----------
+    levels: dict[str, int]
+        列の名前から, 平均を 1 の位に丸めた数 (0 に近い列は入れない)
+    """
+    levels = {}
+    for column in columns:
+        mean = float(pd.to_numeric(frame[column], errors="coerce").mean())
+        if math.isfinite(mean) and (
+            LOW_LEVEL <= abs(round(mean)) < HIGH_LEVEL
+        ):
+            levels[str(column)] = round(mean)
+
+    return levels
 
 
 def table_traits(

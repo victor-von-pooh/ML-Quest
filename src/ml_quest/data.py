@@ -23,7 +23,7 @@ from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
 from ml_quest.column_kinds import (
-    beside_kinds, kind_traits, listed_kinds, table_traits
+    beside_kinds, column_levels, kind_traits, listed_kinds, table_traits
 )
 from ml_quest.compose_hints import TEXT_EXAMPLE
 from ml_quest.compose_language import is_nested
@@ -166,8 +166,9 @@ PHOTO_LOADER = "image_folder"
 # 答え (reading_of)
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
                 "text_columns", "talk_columns", "continued_columns",
-                "missing_depth", "shapes", "split", "unused_split", "scenes",
-                "interval_seconds", "reading", "demonstrations")
+                "missing_depth", "shapes", "levels", "split",
+                "unused_split", "scenes", "interval_seconds", "reading",
+                "demonstrations")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -1494,7 +1495,7 @@ def attach_data(
     updated: dict
         data (source, origin, loader, options, size, modified,
         interval_seconds, text_columns, talk_columns, continued_columns,
-        missing_depth, shapes, split, unused_split, scenes) と
+        missing_depth, shapes, levels, split, unused_split, scenes) と
         information.columns を入れた問題の設定. ロボットの実演の記録なら,
         data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
         使う列, 実演ごとの分割) も. 場面のフォルダを並べたデータなら, 場面ごと
@@ -1618,6 +1619,7 @@ def read_values(
         "continued_columns": continued_columns_of(eda, data, talks) or None,
         "missing_depth": missing_depth_of(data),
         "shapes": with_kinds(problem, data, shapes),
+        "levels": levels_of(problem, data, shapes),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
         **given_split(data, eda.recipe.GIVEN_SPLITS),
@@ -1693,6 +1695,40 @@ def with_kinds(
         traits = shapes
 
     return traits
+
+
+def levels_of(
+    problem: dict, data: Any, shapes: Optional[dict]
+) -> Optional[dict[str, int]]:
+    """
+    式で使う数の列のうち, 0 から離れた値の列の, 大体の平均を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    data: Any
+        ML-EDA の Data
+    shapes: Optional[dict]
+        content_shapes の結果
+
+    Returns
+    ----------
+    levels: Optional[dict[str, int]]
+        column_levels の結果 (式で組み立てる問題でなければ None)
+    """
+    if not is_composed(problem):
+        return None
+    columns = [
+        column for column in data.frame
+        if pd.api.types.is_numeric_dtype(data.frame[column])
+        and not pd.api.types.is_complex_dtype(data.frame[column])
+    ] if data.kind in ROW_KINDS else [
+        trait["column"] for trait in (shapes or {}).values()
+        if trait.get("beside") and {"shape", "column"} <= {*trait}
+    ]
+
+    return column_levels(data.frame, columns)
 
 
 def scenes_of(data: Any) -> Optional[dict]:
@@ -2193,8 +2229,8 @@ def attach_items(
     updated: dict
         data (source, origin, loader, options, size, modified,
         interval_seconds, text_columns, talk_columns, continued_columns,
-        missing_depth, shapes, split, unused_split) を入れた問題の設定 (列の
-        名前は入れない)
+        missing_depth, shapes, levels, split, unused_split) を入れた問題の設定
+        (列の名前は入れない)
     """
     # 読めるかの確認 (読めなければ ML-EDA のエラー)
     place = copied or location

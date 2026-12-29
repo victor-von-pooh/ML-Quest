@@ -95,11 +95,14 @@ EARLY_VALUES = "と、入れたデータと、それだけから計算する値"
 class Checker:
     def __init__(
         self, reading: Reading, data: Mapping[str, Optional[list]],
-        traits: Mapping[str, Mapping]
+        traits: Mapping[str, Mapping],
+        levels: Optional[Mapping[str, int]] = None
     ):
-        # 読んだ行と, データの名前から 1 件の形を保存
+        # 読んだ行と, データの名前から 1 件の形と, 0 から離れた値の数の列の名前
+        # から大体の平均を保存
         self.reading = reading
         self.data = dict(data)
+        self.levels = levels
 
         # 式には書けない元のフォルダか列の名前から, 式で使う名前を保存. グラフの
         # 頂点と辺の両方にある列には名前が 2 つあり, どちらのつもりかを決められ

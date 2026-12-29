@@ -481,7 +481,7 @@ def test_slopes_that_cannot_be_rewritten(term: str, told: str) -> None:
 
 
 @pytest.mark.parametrize("use", [
-    "傾き: d(f(x, z), x)", "傾き: d(x^2, x)", "傾き: d(mean(f(x, z)), z)"
+    "傾き: d(f(x, z), x)", "傾き: d(x^2, x)", "傾き: d(sum(f(x, z)), z)"
 ])
 def test_slopes_of_formulas_are_kept(use: str) -> None:
     """
