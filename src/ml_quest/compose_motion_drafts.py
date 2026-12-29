@@ -19,6 +19,11 @@ AHEAD = 10
 STATE = "今 = cat(位置, 速さ, dim=1)"
 AFTER = "次の位置, 次の速さ: 位置, 速さ の次の行, 回 ごと"
 
+# 実演をまねる例で, 先の行の値に足す書き方. 書かないと, 実演の最後の数行が学習に入
+# らず, 終わり方を学べない. 動きの法則を学ぶ例には足さない (最後は動かないという間
+# 違った動きを学ぶため)
+HELD = ", 足りない行は端の値"
+
 # 記録から学ぶ動きのモデル (今の状態と操作から, 次の行までの変化を当てる)
 WORLD = "動きの学習 (W だけ): 100 * mse(W(今, 力), 変化)"
 CHANGE = "変化 = cat(次の位置 - 位置, 次の速さ - 速さ, dim=1)"
@@ -237,7 +242,7 @@ W: モデル 2, 1 -> 2
     "imitation": {
         "names": f"""{FIRST}
 {AFTER}
-先の力: 力 の 0..9 行先, 回 ごと
+先の力: 力 の 0..9 行先, 回 ごと{HELD}
 {STATE}
 {CHANGE}
 W: モデル 2, 1 -> 2
@@ -563,13 +568,14 @@ def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
         columns, goals_line(columns) if goals_apart(columns) else goal
     )
 
-    # 何行も先まで続けて動かす例に要る行
-    longer = "\n".join((
-        start, moved_line(ends, states, f" {AHEAD} 行先", run),
-        moved_line(ahead, actions, f" 0..{AHEAD - 1} 行先", run),
+    # 何行も先まで続けて動かす例に要る行. まねる例では, 実演が終わった後は, 終わり
+    # の場所にいるとみなす
+    longer = {kind: "\n".join((
+        start, moved_line(ends, states, f" {AHEAD} 行先", run) + edge,
+        moved_line(ahead, actions, f" 0..{AHEAD - 1} 行先", run) + edge,
         f"着いた先 = {scaled(ends, '状態の')}",
         f"先の操作 = {scaled(ahead, '操作の', 2)}"
-    ))
+    )) for kind, edge in (("world", ""), ("imitation", HELD))}
     model = f"W: モデル {size}, {count} -> {size}"
     world = "動きの学習 (W だけ): mse(W(今, 操作), 変化) / mean(変化^2)"
     drift = ("次の状態のずれ (小さいほど良い、最良 0): "
@@ -607,7 +613,7 @@ P: モデル {size} -> {count}
             "uses": f"{given}P(今) * {back}"
         },
         "world": {
-            "names": f"""{longer}
+            "names": f"""{longer["world"]}
 {model}
 進めた: {AHEAD} 回, 始め 今, 次 進めた + W(進めた, 先の操作[:, step])""",
             "terms": world,
@@ -617,7 +623,7 @@ P: モデル {size} -> {count}
             " * 状態の幅 + 状態の中心"
         },
         "imitation": {
-            "names": f"""{longer}
+            "names": f"""{longer["imitation"]}
 {model}
 P: モデル {policy} -> {AHEAD * count}
 動き: {AHEAD} 回, 始め 今, 次 動き + W(動き, P(動き{known})[:, :{count}])""",

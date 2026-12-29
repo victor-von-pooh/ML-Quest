@@ -3,6 +3,7 @@
 式の例が, 記録の状態と操作の列に合うことを確認するテスト
 """
 
+import copy
 import json
 from pathlib import Path
 from typing import Optional
@@ -17,10 +18,13 @@ from ml_quest import COMPOSE, answer, attach_data, get_value, recipe_from
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
-    MOTION_DRAFTS, Columns, fitted_drafts
+    HELD, MOTION_DRAFTS, Columns, fitted_drafts
 )
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.demonstrations import rating_of, spread_of
+from ml_quest.demonstrations import (
+    rating_of, spread_of, unstopped_columns
+)
+from ml_quest.problem import set_value
 from ml_quest.support import form_support
 from test_compose_motion import FORMS, shaped, written_of
 from test_compose_rows import train
@@ -104,7 +108,28 @@ def test_records_fit_draft(kind: str, tmp_path: Path) -> None:
     assert get_value(fitted, f"{PART}.role") == COMPOSE
     names = written_of(fitted)["names"]
     assert "次のstate_x, 次のstate_y: state_x, state_y の次の行" in names
-    assert compose_faults(fitted) == compose_notes(fitted) == []
+    assert compose_faults(fitted) == []
+
+    # 端の値を繰り返すのは, 実演をまねる例の, 何行も先の値だけ. 書いた記録の操作は,
+    # 最後の行でも 0 でない
+    held = [line.split(":")[0] for line in names.splitlines()
+            if line.endswith(HELD)]
+    assert held == ([
+        "着いたstate_x, 着いたstate_y", "先のaction_dx, 先のaction_dy, "
+        "先のaction_grip, 先のaction_tilt"
+    ] if kind == "imitation" else [])
+    notes = [message for _, message in compose_notes(fitted)]
+    assert len(notes) == bool(held)
+    assert all("最後の行の action_dx、action_dy、action_grip、action_tilt が、0 に"
+               "近くありません" in note for note in notes)
+
+    # 最後に 0 に近い記録と, 操作が次に向かう場所だと分かる記録では聞かない
+    for key, value in (("unstopped", []), ("still", ["state_x"])):
+        record = get_value(fitted, "data.demonstrations")
+        changed = copy.deepcopy(fitted)
+        set_value(changed, "data.demonstrations", {**record, key: value})
+        assert written_of(changed)["names"] == names
+        assert compose_notes(changed) == []
     told = form_support(fitted)["next"]
     assert "入れた記録の状態と操作の列に合わせて" in told[0]
 
@@ -130,6 +155,19 @@ def test_records_fit_draft(kind: str, tmp_path: Path) -> None:
     pd.DataFrame({"位置": range(20), "力": range(20)}).to_csv(table)
     other = attach_data(fitted, str(table), copy_to=str(tmp_path / "copies"))
     assert written_of(other) == MOTION_DRAFTS[kind]
+
+
+def test_last_actions_are_compared() -> None:
+    """
+    実演の最後の値が 0 に近くない列を返す. 大きさは, その列の全ての行と比べる
+    """
+    frame = pd.DataFrame({
+        "episode": [0, 0, 0, 1, 1, 1], "stopped": [2.0, 1.0, 0.1, -2, -1, 0],
+        "moving": [2.0, 1.0, -1.0, 2, 1, 1], "small": [0, 0, 1e-3, 0, 0, 1e-3],
+        "still": 0.0, "unmeasured": [1.0, 1.0, np.nan, 1, 1, np.inf]
+    })
+    names = [*frame.columns[1:]]
+    assert unstopped_columns(frame, "episode", names) == ["moving", "small"]
 
 
 @pytest.mark.parametrize("kind", ["model", "rewards", "choices"])
@@ -227,11 +265,14 @@ def test_unmeasured_rows_cut_the_episode(
     assert np.isfinite(rows.select_dtypes("number")).all(axis=None)
 
     # 状態は今と次と 10 行先の 3 つの組, 動作の始めの操作は 1 つの組から抜ける
-    assert len(rows) == test_demonstrations.EPISODES * 30 - (3 + 3 + 1)
+    # まねる例は, 何行も先の値を端で繰り返すので, 次の行が無い最後の行だけを除く
+    kept = 39 if kind == "imitation" else 30
+    assert len(rows) == test_demonstrations.EPISODES * kept - (3 + 3 + 1)
     for offset in (1, 10):
         assert (rows[f"state_x_next{offset}"] == rows["state_x"]).all()
-        assert (rows[f"state_y_next{offset}"]
-                == rows["state_y"] + offset).all()
+        assert (rows[f"state_y_next{offset}"] == (
+            rows["state_y"] + offset
+        ).clip(upper=39)).all()
 
 
 @pytest.mark.parametrize("kind", KINDS)

@@ -23,8 +23,8 @@ from ml_quest.compose_role import (
     read_composed, takes_all_rows, used_data, used_rows, written_split
 )
 from ml_quest.compose_rows import (
-    blank_text, far_rows, lost_rows, place_steps, row_places, row_steps,
-    row_text, run_column, source_names
+    blank_text, far_rows, held_text, lost_rows, place_steps, row_places,
+    row_steps, row_text, run_column, source_names
 )
 from ml_quest.compose_talks import asked_talk, has_talks, has_texts
 from ml_quest.data import (
@@ -163,8 +163,11 @@ COMPOSE_BLANK_NOTE = (
 )
 COMPOSE_NEAR_NOTE = (
     "{names} は、同じ回の前後の行の値です。写真や音は 1 回だけ書き出し、学習のコ"
-    "ードが、使う件の分だけを読みます。前後の行が同じ回に無い件は、学習を始めると"
-    "きに除きます (1 回の記録につき {lost} 件{total})。"
+    "ードが、使う件の分だけを読みます。"
+)
+COMPOSE_FAR_NOTE = (
+    "前後の行が同じ回に無い件は、学習を始めるときに除きます (1 回の記録につき "
+    "{lost} 件{total})。"
 )
 COMPOSE_CAMERA_NOTE = (
     "カメラの画像の大きさと色をそろえる手順を入れてあります ({sizes})。細かい所を"
@@ -1475,11 +1478,12 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     if beside and kind is not None:
         episodes = demonstrations_of(problem).get("episodes")
         lost = far_rows(near)
-        notes.append(COMPOSE_NEAR_NOTE.format(
-            names="、".join(near), lost=lost,
-            total=f"。{episodes:,} 回で {episodes * lost:,} 件" if episodes
-            else ""
-        ))
+        notes.append(COMPOSE_NEAR_NOTE.format(names="、".join(near)) + (
+            COMPOSE_FAR_NOTE.format(lost=lost, total=(
+                f"。{episodes:,} 回で {episodes * lost:,} 件" if episodes
+                else ""
+            )) if lost else ""
+        ) + held_text(near))
     elif beside and not whole:
         notes.append(blank_text(near, columns, [
             reading.encoded.get(name, {}).get("column", name)

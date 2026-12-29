@@ -21,7 +21,9 @@ from ml_quest.compose_lines import Reading
 from ml_quest.compose_role import (
     compose_faults, compose_notes, read_composed, takes_all_rows
 )
-from ml_quest.compose_rows import offset_columns, row_steps
+from ml_quest.compose_rows import (
+    far_rows, held_text, offset_columns, place_steps, row_faults, row_steps
+)
 from test_compose_training import TRAINING, export_dataset
 
 # 台車を何回も走らせた記録の, 列の式での名前から 1 件の形
@@ -53,6 +55,19 @@ P: モデル 今まで, 速さ -> 先の力 と同じ
 """, "手本との差: mse(P(今まで, 速さ), 先の力)",
          "ずれ (小さいほど良い): sqrt(mse(P(今まで, 速さ), 先の力))",
          "先の 5 回分の力: P(今まで, 速さ)")
+
+# 手本の最後まで, 先の 5 回分をまとめて当て, 同じ表から動きのモデルも学ぶ課題
+ENDS = ("""
+次の位置: 位置 の次の行, {runs}
+先の力: 力 の 0..4 行先, {runs}, 足りない行は端の値
+今まで: 位置 の {past}, {runs}, 足りない行は端の値
+P: モデル {given}, 速さ -> 先の力 と同じ
+W: モデル 位置, 力 -> 次の位置 と同じ
+""", """
+まね (P だけ): mse(P({given}, 速さ), 先の力)
+動き (W だけ): mse(W(位置, 力), 次の位置)
+""", "ずれ (小さいほど良い): sqrt(mse(P({given}, 速さ), 先の力))",
+        "先の 5 回分の力: P({given}, 速さ)")
 
 
 def read(names: str, data: Optional[dict] = DRIVES) -> Reading:
@@ -143,6 +158,24 @@ def test_rows_are_read(
     assert set(compose_config(reading)) == {"unknowns", "terms"}
 
 
+@pytest.mark.parametrize("words,edge", [
+    ("", "missing"), (", 足りない行は端の値", "repeat"),
+    ("、足りない行は 端の行を繰り返す", "repeat"),
+    (", 足りないコマには同じ回の端の行の値を使う", "repeat")
+])
+def test_edge_is_read(words: str, edge: str) -> None:
+    """
+    並べる相手の行が同じ回に無い行は, 何も書かなければ除く. 端の値を繰り返すこと
+    は, 回の分け方の前にも後にも書ける
+    """
+    for ending in (f", 回 ごと{words}", f"{words}, 回 ごと"):
+        reading = read(f"a: 位置 の 0..3 行先{ending}")
+        assert [fault.sentence for fault in
+                reading.faults + reading.notes] == []
+        item = reading.rows["a"]
+        assert (item["edge"], item["by"]) == (edge, ["回"])
+
+
 def test_rows_of_two_columns() -> None:
     """
     2 つ以上の列は, 1 行に並べて書ける. 同じ名前は 2 度使えない
@@ -168,6 +201,10 @@ def test_rows_of_two_columns() -> None:
     ("a: 位置 の次の行, 秒 で区切る", "秒 という列が"),
     ("a: 位置 の次の行, 回 ごと\nb: 速さ の次の行", "回の分け方が、a の行と違い"),
     ("力: 位置 の次の行, 回 ごと\na: 1", "力 は、入れたデータの名前です"),
+    ("a: 位置 の次の行, 回 ごと, 足りない行は捨てる", "何も書かなければ除きます"),
+    ("a: 位置 の次の行, 回 ごと\n"
+     "b: 位置 の 0..2 行先, 回 ごと, 足りない行は端の値",
+     "a と b は、どちらも 1 行先の値を使うのに"),
 ])
 def test_unread_rows_tell_how_to_write(names: str, words: str) -> None:
     """
@@ -239,6 +276,41 @@ def test_steps_put_each_column_once() -> None:
     ]
 
 
+def test_repeated_rows_have_their_own_step() -> None:
+    """
+    端の値を繰り返す行は, ほかの行と手順を分ける. 除く行の数は, 繰り返さない行だけ
+    から数える
+    """
+    rows = read("""
+a, b: 位置, 速さ の次の行, 回 ごと
+c: 力 の 0..3 行先, 回 ごと, 足りない行は端の値
+d: 位置 の 10 行先, 回 ごと, 足りない行は端の値""").rows
+    columns = {name: name for name in DRIVES}
+    step = {"op": "neighbor_rows", "by": ["回"]}
+    assert row_steps(rows, columns, [])[:-1] == [
+        {**step, "columns": ["位置", "速さ"], "offsets": [1]},
+        {**step, "columns": ["力"], "offsets": [1, 2, 3], "edge": "repeat"},
+        {**step, "columns": ["位置"], "offsets": [10], "edge": "repeat"}
+    ]
+    assert far_rows(rows) == 1
+    told = held_text(rows)
+    assert told.startswith("c、d では、") and "動き続ける" in told
+    past = read("a: 位置 の 2..0 行前, 回 ごと, 足りない行は端の値").rows
+    assert "動き続ける" not in held_text(past)
+    held = {name: rows[name] for name in "cd"}
+    assert (far_rows(held), held_text({"a": rows["a"]})) == (0, "")
+
+    # 写真のある記録では, どの名前の行も, ファイルの場所の列から並べる. 列が違って
+    # も, 同じ行の扱いは 1 つしか選べない
+    assert place_steps(held, columns, "path") == [
+        {**step, "columns": ["path"], "offsets": [1, 2, 3, 10],
+         "edge": "repeat"}
+    ]
+    assert row_faults(held, DRIVES, {}, True) == []
+    [fault] = row_faults(rows, DRIVES, {}, True)
+    assert fault.message.startswith("a と c は、どちらも 1 行先の")
+
+
 def test_step_makes_the_expected_columns() -> None:
     """
     手順の名前と, 手順が作る列の名前は, データの分析の段階と同じ
@@ -256,6 +328,83 @@ def test_step_makes_the_expected_columns() -> None:
     assert offset_columns("位置", [-1, 0, 1]) == [
         "位置_prev1", "位置", "位置_next1"
     ]
+
+
+def ended(
+    root: Path, monkeypatch: pytest.MonkeyPatch, path: Path,
+    runs: str = "回 ごと", past: str = "2..0 行前"
+) -> dict:
+    """
+    手本の最後まで先の 5 回分の力を当て, 動きのモデルも学ぶ問題の設定を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        データの写しを置く場所
+    monkeypatch: pytest.MonkeyPatch
+        課題を足すための, pytest の道具
+    path: Path
+        表
+    runs: str = "回 ごと"
+        回の分け方
+    past: str = "2..0 行前"
+        当てるときに見る行 (空なら今の行だけ)
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    names, *rest = ENDS
+    if not past:
+        names = "\n".join(line for line in names.splitlines()
+                          if not line.startswith("今まで"))
+    monkeypatch.setitem(FORMULAS, "ends", [
+        text.format(runs=runs, past=past, given="今まで" if past else "位置")
+        for text in (names, *rest)
+    ])
+    problem = composed("ends", path, root / "copies")
+
+    return problem
+
+
+def test_repeated_rows_stay_in_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    繰り返すのは, 同じ回の続いた行の中の端の値だけで, 別の回や, 時刻が飛んだ先の
+    行の値は入らない. 動きのモデルの正解は繰り返さず, 次の行が無い行を除く
+    """
+    eda = pytest.importorskip("ml_eda")
+    path = write_drives(tmp_path)
+
+    # 4 回目の記録は, 途中の 5 行が無い
+    table = pd.read_csv(path).drop(range(3 * 40 + 15, 3 * 40 + 20))
+    table = table.reset_index(drop=True)
+    table.to_csv(path, index=False)
+    problem = ended(tmp_path, monkeypatch, path, "回 ごと, 時刻 で区切る")
+    assert compose_faults(problem) == compose_notes(problem) == []
+    start = recipe_from(problem)
+    told = "".join(start["notes"])
+    assert "1 回の記録につき 1 行" in told
+    assert "先の力、今まで では、並べる相手の行が同じ回に無い所に" in told
+
+    rows = pd.concat(eda.prepare(
+        eda.load_data(start["load"]["path"]), start["recipe"]
+    ).frames.values()).set_index("位置")
+    parts = [part for _, run in table.groupby("回", sort=False)
+             for _, part in run.groupby(run["時刻"].diff().gt(0.15).cumsum())]
+    assert len(parts) == 21
+    assert len(rows) == len(table) - len(parts)
+    for part in parts:
+        force, place = part["力"].to_numpy(), part["位置"].to_numpy()
+        for at in range(len(part) - 1):
+            row = rows.loc[place[at]]
+            assert row["位置_next1"] == place[at + 1]
+            for shift in range(1, 5):
+                assert row[f"力_next{shift}"] == force[at:][:shift + 1][-1]
+            for shift in (1, 2):
+                assert row[f"位置_prev{shift}"] == place[max(at - shift, 0)]
 
 
 def moving(
@@ -501,3 +650,36 @@ def test_train_a_chunk_of_actions(
     shown, measures = train(problem, tmp_path, "trainer.epochs=2")
     assert "学習用の 108 件のうち 16 件を検証用に使います." in shown
     assert measures["ずれ"] > 0
+
+
+@pytest.mark.parametrize("past", ["2..0 行前", ""])
+def test_ends_of_the_run_are_predicted(
+    past: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習した後に, 回の始めの 1 行だけや, 終わりの 1 行だけを渡しても計算できる.
+    前の行も使う式では, 足りない行に, 学習と同じく端の行の値を使う
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    inference = pytest.importorskip("ml_inference")
+    path = write_drives(tmp_path)
+    problem = ended(tmp_path, monkeypatch, path, past=past)
+    train(problem, tmp_path, "trainer.epochs=2")
+
+    [bundle] = (tmp_path / "project/outputs/compose").glob("*/*/inference/1")
+    run = pd.read_csv(path).iloc[:40].drop(columns="力")
+    whole = inference.predict(bundle, run)
+    assert whole["status"].eq("ok").all()
+    names = [name for name in whole if name.startswith("先の 5 回分の力")]
+    values = whole[names].to_numpy()
+    assert values.shape == (40, 5)
+    first, last = (inference.predict(bundle, part)[names].to_numpy()
+                   for part in (run.iloc[:1], run.iloc[-1:]))
+    assert first == pytest.approx(values[:1], abs=1e-5)
+
+    # 終わりの 1 行だけなら, その行がずっと続いていたときの値になる
+    still = pd.concat([run.iloc[-1:]] * 3)
+    alone = inference.predict(bundle, still)[names].to_numpy()
+    assert last == pytest.approx(alone[-1:], abs=1e-5)
+    assert (last == pytest.approx(values[-1:], abs=1e-5)) == (not past)
