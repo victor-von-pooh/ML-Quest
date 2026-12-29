@@ -395,6 +395,15 @@ def test_marks_are_written_in_config(tmp_path: Path) -> None:
     assert "所要時間_train" not in config["data"]["names"]
     assert "batch_size" not in config["data"]
     assert config["compose"]["best"] == "検証の差"
+    given = tmp_path / "given"
+    given.mkdir()
+    config = written_config(network_problem(given, "column"), given / "made")
+    assert config["data"]["parts"] == [{
+        "marks": {"train": "使い方_train", "valid": "使い方_valid",
+                  "test": "使い方_test"},
+        "column": "使い方",
+        "words": {"train": ["train"], "valid": ["val"], "test": ["test"]}
+    }]
 
 
 def test_steady_limit_keeps_the_last_moment(tmp_path: Path) -> None:
@@ -410,15 +419,6 @@ def test_steady_limit_keeps_the_last_moment(tmp_path: Path) -> None:
             source, f"{names}\nw: 求める 0..2", goal + limit, measures
         ))
         assert reading.faults == [] and reading.best == best
-    given = tmp_path / "given"
-    given.mkdir()
-    config = written_config(network_problem(given, "column"), given / "made")
-    assert config["data"]["parts"] == [{
-        "marks": {"train": "使い方_train", "valid": "使い方_valid",
-                  "test": "使い方_test"},
-        "column": "使い方",
-        "words": {"train": ["train"], "valid": ["val"], "test": ["test"]}
-    }]
 
 
 @pytest.mark.parametrize("terms, measures, words", [
