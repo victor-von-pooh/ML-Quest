@@ -105,8 +105,9 @@ def test_made_pictures_need_a_smaller_model(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("names, terms, count", [
-    # 作った画像の特徴を近づける課題と, 入れた画像の特徴だけを使う課題
-    (SEEN.strip() + REPAIRED, NEAR, 8),
+    # 作った画像の特徴を近づける課題と, 入れた画像の特徴だけを使う課題. 1 つ目は,
+    # 画像のモデルよりも, 画像を作るモデルに通せる件数の方が少ない
+    (SEEN.strip() + REPAIRED, NEAR, 6),
     (SEEN.strip() + "\nG: モデル f -> 3", "当てる: mean(G(f)^2)", 64),
     # 入れた画像を縮めるだけの課題と, 学習の後に画像に戻すだけの課題
     (flowing(), FLOW, 64),
