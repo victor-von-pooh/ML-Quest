@@ -28,8 +28,12 @@ IMAGES = {"image": [3, 64, 64], "views": [3, 224, 224], "age": [1]}
 FLOW = "流れ: mean((V(x, t) - (e - z))^2)"
 MADE = "作った画像: Dec(r[-1])\n戻した画像: Dec(z)"
 
-# 画像の特徴も使う行と, もっと大きい画像を読むモデルの特徴を当てる行
+# 画像の特徴も使う行と, 画像を直すモデルの行と, もっと大きい画像を読むモデルの特
+# 徴を当てる行
 SEEN = "\nE: 既製のモデル facebook/dinov2-small, 全体\nf = E(image)"
+REPAIRED = ("\nG: モデル spoiled -> image と同じ\n"
+            "spoiled = image + 0.3 * noise(image)\nmade = sigmoid(G(spoiled))")
+NEAR = "差: mse(made, image) + mean((E(made) - f)^2)"
 BIGGER = ("\nB: 既製のモデル google/vit-base-patch16-384, 全体\ng = B(image)\n"
           "P: モデル f -> g と同じ")
 
@@ -233,7 +237,11 @@ def test_recipe_fits_pictures_to_vae(
     # VAE に渡す画像と, VAE で作った画像の, 両方の特徴を使う
     (flowing() + SEEN, FLOW + " + mean((E(Dec(x)) - f)^2)", {"E": 224}, None),
     # 大きさの違う 2 つのモデルに, 同じ画像を渡す
-    (SEEN + BIGGER, "差: mse(P(f), g)", {"E": 224, "B": 384}, 384),
+    (SEEN + BIGGER, "差: mse(P(f), g)", {"E": 224, "B": 384}, None),
+    # 学習するモデルが作った画像を, 途中の量か繰り返しに置いてから渡す
+    (SEEN + REPAIRED, NEAR, {"E": 224}, None),
+    (SEEN + "\nG: モデル image -> image と同じ\nmade: 3 回, 始め image, "
+     "次 made + G(made)", NEAR.replace("(made", "(made[-1]"), {"E": 224}, None),
     # 大きさが 1 つなら, 今までどおりデータの分析の手順でそろえる
     (SEEN + BIGGER.replace("384", "224"), "差: mse(P(f), g)", {}, 224)
 ])
@@ -241,8 +249,9 @@ def test_feature_models_fit_pictures(
     names: str, terms: str, sizes: dict, side: Optional[int], tmp_path: Path
 ) -> None:
     """
-    同じ画像を, 大きさの違う公開のモデルにも渡す課題だけ, 特徴のモデルが自分で
-    大きさを合わせる
+    同じ画像を, 大きさの違う公開のモデルにも渡す課題と, 学習するモデルが作った
+    画像を渡す課題だけ, 特徴のモデルが自分で大きさを合わせ, 画像は入れた大きさの
+    まま使う
     """
     problem = latent_problem(tmp_path, names, terms, None, count=6, side=64)
     reading = read_composed(problem)
@@ -255,6 +264,22 @@ def test_feature_models_fit_pictures(
     assert steps == ([] if side is None else [
         {"op": "resize", "width": side, "height": side}
     ])
+
+
+def test_big_pictures_are_still_shrunk(tmp_path: Path) -> None:
+    """
+    手元の PC で学べない大きさの画像は, 学習するモデルが作る課題でも縮める. 大き
+    さの違う画像が混ざっていたら, そろえる
+    """
+    problem = latent_problem(tmp_path, SEEN + REPAIRED, NEAR, None, count=6,
+                             side=600)
+    start = recipe_from(problem)
+    assert start["recipe"]["item_steps"] == [
+        {"op": "resize", "width": 224, "height": 224}
+    ]
+    note = next(note for note in start["notes"] if "公開の画像のモデル" in note)
+    assert "「画像のリサイズ」でどれも同じ大きさに、" in note
+    assert "E は 224 x 224 の画像を読むので、" in note
 
 
 def test_old_definition_learns_to_fit(tmp_path: Path) -> None:
@@ -339,6 +364,27 @@ def test_train_with_two_sizes(vae: Path, tmp_path: Path) -> None:
     spec = yaml.safe_load((run / "models/V.yaml").read_text("utf-8"))
     assert spec["inputs"]["x"]["shape"][1:] == [4, 8, 8]
     assert "特徴の近さ" in shown
+
+
+def test_train_repairs_small_pictures(tmp_path: Path) -> None:
+    """
+    学習するモデルが作った画像の特徴を近づける課題は, 入れた画像と同じ大きさのま
+    ま, 終わりまで通る
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    eyes = save_eyes(tmp_path / "eyes")
+    problem = latent_problem(
+        tmp_path, SEEN.replace("facebook/dinov2-small", str(eyes)) + REPAIRED,
+        NEAR, "直した画像: made", side=40
+    )
+    project = tmp_path / "project"
+    code, shown = train(problem, project, "trainer.epochs=2")
+    assert code == 0, shown[-3000:]
+    run = next((project / "outputs/compose").glob("*/*"))
+    spec = yaml.safe_load((run / "models/G.yaml").read_text("utf-8"))
+    assert spec["inputs"]["spoiled"]["shape"][1:] == [3, 40, 40]
+    assert list((run / "samples").rglob("*.png"))
 
 
 def test_train_stops_on_other_pictures(vae: Path, tmp_path: Path) -> None:
