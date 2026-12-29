@@ -12,6 +12,9 @@ import yaml
 from ml_quest.compose_language import (
     is_nested, learned_names, ready_names, talk_fronts, writing_names
 )
+from ml_quest.compose_joints import (
+    JOINT_LISTED, JOINT_LOST, JOINT_PART, JOINT_USES, joint_config
+)
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_talks import (
     asked_talk, counted_text, has_fronts, has_talks, has_texts, talk_part
@@ -41,6 +44,10 @@ GATHERED = 2
 LANGUAGE_TEXTS = (
     "文の列は、文のまま書き出してください (番号の並びにするのは `train.py` で"
     "す)。"
+)
+JOINT_GROUPS = (
+    "分割は、同じ資料や同じ問いの行がいつも同じ側に入るように、問いにつなぐ列"
+    "の 1 つでグループごとにしてください (画面では、初めからそうなっています)。"
 )
 LANGUAGE_GROUPS = (
     "分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにし"
@@ -82,7 +89,7 @@ $chat  # $long
   # 学習の終わりに, 新しい文の続きを書かせる推論パッケージを作るか. 公開のモデルの
   # 重みも写すので, 1 回の学習ごとに, そのモデルと同じくらいの容量を使う
   inference: true
-''')
+$joints''')
 
 # 表の列を取り出す関数 (文の列は文字のまま)
 TEXT_VALUES = Template('''\
@@ -112,7 +119,7 @@ ${nested}def split_values(
     for name, column in names.items():
         if column not in frame:
             faults.append(f"列 {column} が、データセットにありません。")
-        elif frame[column].isna().any():
+        elif ${kept}frame[column].isna().any():
             faults.append(
                 f"列 {column} に、欠けた値があります。データの分析で「欠損のあ"
                 "る行の削除」の手順を足してください。"
@@ -148,6 +155,14 @@ TEXT_CELLS = '''\
             values[name] = [str(value) for value in frame[column]]
 '''
 
+# つなぐ列だけは, 欠けた値を空の文にする行 (元の行, 替える行)
+TEXT_CELL = "[str(value) for value in frame[column]]"
+JOINT_CELL = '''[
+                "" if missing else str(value) for value, missing
+                in zip(frame[column], frame[column].isna())
+            ]'''
+JOINT_KEPT = "texts.get(name) != \"part\" and "
+
 # 文を番号の並びにする関数
 NUMBER_PART = Template('''
 
@@ -165,7 +180,7 @@ def text_uses(cfg: Any) -> dict:
     uses: dict
         列の名前から, $uses
     """
-    uses = {}
+    uses = {}$joints
     for item in cfg.compose.sequences.values():
 $parts
     return uses
@@ -350,7 +365,7 @@ def number_rows(cfg: Any, tokenizer: Any, values: dict) -> tuple:
             sum(len(ids[column][row]) for column in item) > limit
             for item in items
         )
-    }
+    }$lost
 
     return ids, lost, {}
 ''')
@@ -374,16 +389,16 @@ def repeated_notes(cfg: Any, tensors: dict) -> list:
     notes: list
         分割ごとの文 (同じ問いが無ければ空)
     """
-$asked
+$asked$listed
     learned, notes = set(asked["train"]), []
     for split, texts in asked.items():
         count = sum(text in learned for text in texts)
         if split != "train" and count:
             notes.append(
-                f"{split}: {len(texts)} 件のうち {count} 件は、列 {column} の"
+                f"{split}: {len(texts)} 件のうち {count} 件は、列 {$column} の"
                 "${same}が学習用にもあるので、"
                 "覚えた答えを書けるかを確かめることになります。データの分析で、"
-                "分割をグループごとにし、この列で分けてください。"
+                "分割をグループごとにし、${this}で分けてください。"
             )
 
     return notes
@@ -416,7 +431,7 @@ def number_texts(
         分割の名前から, 全ての件数と, 使わない件の理由と, 一部だけを使う件の
         使い方
     """
-    found, counted, samples = {}, {}, []
+    found, counted, samples = {}, {}, []$joining
     for split, values in tensors.items():
 $numbering
         count = len(next(iter(values.values())))
@@ -743,11 +758,15 @@ def text_values(reading: Reading) -> str:
     """
     talks, texts = has_talks(reading), has_texts(reading)
     nested = texts or has_fronts(reading)
+    joints = bool(reading.joints)
     text = TEXT_VALUES.substitute(
         nested=f"{inspect.getsource(is_nested)}\n\n" if nested else "",
         kinds="と".join(["文"] * texts + ["会話"] * talks),
         forms="か, ".join(["文字の並び"] * texts + ["発言の並び"] * talks),
-        cells=TALK_CELLS * talks + TEXT_CELLS * texts
+        kept=JOINT_KEPT * joints,
+        cells=TALK_CELLS * talks + (TEXT_CELLS.replace(
+            TEXT_CELL, JOINT_CELL
+        ) if joints else TEXT_CELLS) * texts
     )
 
     return text
@@ -774,16 +793,23 @@ def number_part(reading: Reading) -> str:
     whole = FRONT_WHOLE if parted else TALK_WHOLE
     fronts = has_fronts(reading)
     starts = FRONT_ASKED if fronts else TALK_ASKED
+    joints = bool(reading.joints)
     uses = [*(["prompt (問い)", "answer (答え)", "whole (文の全体)"]
-              if texts else []), *(["talk (会話)"] if talks else [])]
+              if texts else []), *(["part (つなぐ列)"] if joints else []),
+            *(["talk (会話)"] if talks else [])]
     text = NUMBER_PART.substitute(
-        uses=", ".join(uses),
+        uses=wrapped_uses(uses), joints=JOINT_USES * joints,
         parts=BOTH_PARTS if both else FRONT_PARTS if fronts
         else TALK_PARTS if talks else TEXT_PARTS
     )
+    text += JOINT_PART * joints
     if texts:
         text += ROW_PART.substitute(
-            chosen=" if use != \"talk\"" if both else "",
+            lost=JOINT_LOST * joints,
+            chosen="\n           if use not in (\"talk\", \"part\")" if (
+                both and joints
+            ) else " if use != \"part\"" if joints
+            else " if use != \"talk\"" if both else "",
             whole="\n             if \"scored\" not in item" if both else ""
         )
     if talks:
@@ -793,6 +819,10 @@ def number_part(reading: Reading) -> str:
             column=json.dumps(column, ensure_ascii=False)
         ),
         same="文" if column is None else "初めの user の発言まで",
+        column="listed" if joints else "column",
+        listed=JOINT_LISTED * joints,
+        this="そのうちの 1 つの列" if joints else "この列",
+        joining="\n    tensors = join_columns(cfg, tensors)" * joints,
         numbering=(BOTH_NUMBERS if both else TALK_NUMBERS if talks
                    else TEXT_NUMBERS).rstrip("\n"),
         sample=TALK_SAMPLE_WORDS if first else TEXT_SAMPLE_WORDS,
@@ -802,6 +832,26 @@ def number_part(reading: Reading) -> str:
         ends="sample[\"ends\"]" if first else "tokenizer.eos_token_id",
         counting=inspect.getsource(counted_text)
     )
+
+    return text
+
+
+def wrapped_uses(uses: list[str]) -> str:
+    """
+    列の使い方の一覧を, docstring の幅に収まるように並べる関数
+
+    Parameters
+    ----------
+    uses: list[str]
+        使い方の名前と意味
+
+    Returns
+    ----------
+    text: str
+        「, 」で並べた一覧 (長ければ 2 行)
+    """
+    lines = [uses] if len(uses) < 5 else [uses[:3], uses[3:]]
+    text = ",\n        ".join(", ".join(line) for line in lines)
 
     return text
 
@@ -826,7 +876,9 @@ def writer_part(reading: Reading) -> str:
     talk, parted = "scored" in item, "prompt" in item
     settings = TALK_SETTINGS.substitute(
         column="prompt" if parted else "answer"
-    ) if talk else ASKED_SETTINGS if parted else WHOLE_SETTINGS
+    ) if talk else WHOLE_SETTINGS if not parted else (
+        JOINT_SETTINGS if item["prompt"] in reading.joints else ASKED_SETTINGS
+    )
     text = WRITER_BUNDLES.substitute(
         argument=WRITER_ARGUMENT * talk, document=WRITER_DOCUMENT * talk,
         settings=settings.rstrip("\n")
@@ -882,7 +934,9 @@ def language_split(reading: Reading, given: bool) -> str:
         reading
     )
     if not given:
-        text += TALK_GROUPS if talk else LANGUAGE_GROUPS
+        text += TALK_GROUPS if talk else (
+            JOINT_GROUPS if reading.joints else LANGUAGE_GROUPS
+        )
 
     return text
 
@@ -913,7 +967,8 @@ def language_config(reading: Reading) -> str:
         "トークンの数の上限. どちらかがこれより長い会話の組は使わない"
     )
     text = LANGUAGE_CONFIG.substitute(
-        chat=CHAT_LINES if has_texts(reading) else "", long=long
+        chat=CHAT_LINES if has_texts(reading) else "", long=long,
+        joints=joint_config(reading)
     )
 
     return text
@@ -1033,6 +1088,11 @@ WRITER_DOCUMENT = """
 # 学習のときと同じ読み方で文を渡すための設定 (問いと答え, 文の全体, 会話)
 ASKED_SETTINGS = '''\
     settings = {"column": cfg.data.names[item["prompt"]],
+                "chat": wraps_question(cfg, tokenizer)}
+'''
+JOINT_SETTINGS = '''\
+    settings = {"column": [cfg.data.names[column] for column
+                           in cfg.language.joined[item["prompt"]]],
                 "chat": wraps_question(cfg, tokenizer)}
 '''
 WHOLE_SETTINGS = '''\

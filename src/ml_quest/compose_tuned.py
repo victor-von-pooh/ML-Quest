@@ -62,6 +62,9 @@ def tuned_rows(config: Any) -> list[dict[str, Any]]:
     used = {name for tree in aims for name in origins_of(tree, origins)}
     columns = {normal_name(column) for item in texts.values()
                for column in item.values()}
+    joints = named(named(config.get("language")).get("joined"))
+    columns |= {normal_name(column) for parts in joints.values()
+                for column in parts}
     data = named((config.get("data") or {}).get("names"))
     if any(is_compared(tree, texts, origins)
            for tree in [*aims, *trees.values()]):

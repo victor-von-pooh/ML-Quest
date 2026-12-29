@@ -216,6 +216,15 @@ COMPOSE_ASKED_NOTE = (
     "分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにして"
     "あります。無作為に変えると、学習に使った問いで確かめることになります。"
 )
+COMPOSE_JOINT_NOTE = (
+    "問いにつなぐ列は、どれか 1 つに値があれば、ほかは空でもかまいません。空の"
+    "列は飛ばしてつなぎます。"
+)
+COMPOSE_PART_NOTE = (
+    "分割は、問いにつなぐ列のうち、「{column}」が同じ行がいつも同じ側に入るよう"
+    "に、グループごとにしてあります。無作為に変えると、学習に使った「{column}」"
+    "で確かめることになります。"
+)
 COMPOSE_TALK_NOTE = (
     "会話の列は、発言の並びのまま書き出します。モデルの対話の書き方で番号の並び"
     "にするのは、学習のコードです。欠けた値があれば、「欠損のある行の削除」の手順"
@@ -1346,8 +1355,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     elif reading.sequences and not given:
         # 1 つの問いに答えや組がいくつもある表では, 行ごとに分けると, 同じ問い
         # が学習用と検証用の両方に入る
-        split.update(method="group",
-                     column=data_columns(problem)[asked_name(reading)])
+        asked = asked_name(reading, data_traits(problem))
+        split.update(method="group", column=data_columns(problem)[asked])
     elif split["method"] == "random" and single_run(problem):
         split.update(method="time", time=single_run(problem))
     recipe: dict[str, Any] = {"format_version": 1, "task": "none",
@@ -1505,6 +1514,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe["steps"].append({"op": "drop_missing", "columns": blank})
     tokens = tokens_text(reading, names)
     notes += [*([COMPOSE_TEXT_NOTE] if has_texts(reading) else []),
+              *([COMPOSE_JOINT_NOTE] if reading.joints else []),
               *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
         text for text in [fitting or (
             tokens if kind == "text" and tokens else basics
@@ -1518,8 +1528,11 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     elif learned and not given and not near:
         notes.append(LEARNED_TEXT.format(column=learned))
     elif reading.sequences and not given:
-        notes.append(COMPOSE_ASKED_NOTE if asked_talk(reading) is None
-                     else COMPOSE_START_NOTE)
+        notes.append(
+            COMPOSE_START_NOTE if asked_talk(reading) is not None
+            else COMPOSE_PART_NOTE.format(column=split["column"])
+            if reading.joints else COMPOSE_ASKED_NOTE
+        )
     if numbered:
         notes.append(COMPOSE_KINDS_NOTE.format(columns="」「".join(numbered)))
     if lacking:

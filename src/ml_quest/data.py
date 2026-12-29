@@ -30,9 +30,10 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, FRAME_WORDS, KIND_WORDS, MAX_NAMES
 )
 from ml_quest.compose_role import (
-    data_columns, data_traits, file_columns, is_composed, loading_options,
-    read_composed, row_count_message, takes_all_rows, talking_columns,
-    talking_fronts, used_data, used_rows, written_columns, written_split
+    data_columns, data_traits, file_columns, is_composed, joined_columns,
+    loading_options, read_composed, row_count_message, takes_all_rows,
+    talking_columns, talking_fronts, used_data, used_rows, written_columns,
+    written_split
 )
 from ml_quest.compose_rows import run_column, source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
@@ -3284,8 +3285,12 @@ def data_findings(
     paneled = bool(active_value(problem, f"{PART}.series_by")) or any(
         item["id"] == f"{PART}.series_by" for item in suggestions
     )
+    joined = joined_columns(problem)
     for item in profiled["findings"]:
         if item["code"] == "irregular_interval" and paneled:
+            continue
+        # つないで問いにする列は, 空の件があってもよい
+        if item["code"] == "high_missing" and item["columns"][0] in joined:
             continue
         # 値やクラスを当てる課題では, 正解の配列の代わりに
         # value_array_findings が伝える. 式で組み立てる課題では, 式が正解を使う

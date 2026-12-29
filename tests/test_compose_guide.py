@@ -17,6 +17,7 @@ from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
     ALIGN_MEASURE_SAMPLES, ALIGN_NAME_SAMPLES, ALIGN_TERM_SAMPLES,
     ALIGN_USE_SAMPLES,
+    ASK_MEASURE_SAMPLES, ASK_NAME_SAMPLES, ASK_TERM_SAMPLES,
     FACTOR_NAME_SAMPLES, FACTOR_TERM_SAMPLES,
     FIELD_NAME_SAMPLES, FIELD_USE_SAMPLES,
     FLOW_MEASURE_SAMPLES, FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES,
@@ -93,13 +94,13 @@ def test_samples_can_be_copied() -> None:
     4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
     格子の値を時刻の順に進める課題, 順番や選択を探す課題, 谷の多い式の一番深い
     谷を探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生成を
-    学ぶ課題, 画像と文を結び付ける課題, 式を形から探す課題, 物理の式の材質ごと
-    の係数を求める課題, 格子を育てる課題, 動きのモデルと動かし方を学ぶ課題, 障
-    害物を避ける道を求める課題, 撮っていない向きの写真を描く課題, 電波から向き
-    を当てる課題, 自分どうしの対戦で手を学ぶ課題, 流れの計算の代わりのモデルを
-    学ぶ課題, 種類を指定する画像の生成を学ぶ課題, 2 枚の写真から画素ごとの動きを
-    求める課題, 2 枚の写真を重ねる課題の見本は, それぞれだけで別の 1 つの課題と
-    して読める
+    学ぶ課題, 画像と文を結び付ける課題, 資料を読んで質問に答える課題, 式を形から
+    探す課題, 物理の式の材質ごとの係数を求める課題, 格子を育てる課題, 動きのモデ
+    ルと動かし方を学ぶ課題, 障害物を避ける道を求める課題, 撮っていない向きの写真
+    を描く課題, 電波から向きを当てる課題, 自分どうしの対戦で手を学ぶ課題, 流れの
+    計算の代わりのモデルを学ぶ課題, 種類を指定する画像の生成を学ぶ課題, 2 枚の写
+    真から画素ごとの動きを求める課題, 2 枚の写真を重ねる課題の見本は, それぞれだ
+    けで別の 1 つの課題として読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
@@ -109,6 +110,7 @@ def test_samples_can_be_copied() -> None:
     latent = (LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, [],
               LATENT_USE_SAMPLES)
     texted = (TEXT_NAME_SAMPLES, TEXT_TERM_SAMPLES, [], TEXT_USE_SAMPLES)
+    asked = (ASK_NAME_SAMPLES, ASK_TERM_SAMPLES, ASK_MEASURE_SAMPLES, [])
     sought = (LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, [], LAW_USE_SAMPLES)
     rubbed = (FACTOR_NAME_SAMPLES, FACTOR_TERM_SAMPLES, [], [])
     grown = (GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, [], GROW_USE_SAMPLES)
@@ -129,15 +131,16 @@ def test_samples_can_be_copied() -> None:
     aligned = (ALIGN_NAME_SAMPLES, ALIGN_TERM_SAMPLES, ALIGN_MEASURE_SAMPLES,
                ALIGN_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
-    others = (advanced, searched, valleys, scanned, latent, texted, sought,
-              rubbed, grown, moved, avoided, viewed, heard, played, flowed,
-              chosen, shifted, aligned)
+    others = (advanced, searched, valleys, scanned, latent, texted, asked,
+              sought, rubbed, grown, moved, avoided, viewed, heard, played,
+              flowed, chosen, shifted, aligned)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
         (first, None), (advanced, None), (searched, None), (valleys, None),
         (scanned, {name: [1] for name in SCANNED}),
         (latent, {"image": [3, 64, 64]}), (texted, {"image": [3, 64, 64]}),
+        (asked, {name: [1] for name in ("資料", "質問", "答え")}),
         (sought, {name: [1] for name in ("x", "z", "y")}),
         (rubbed, {name: [1] for name in RUBBED}), (grown, None),
         (moved, {name: [1] for name in MOVED}), (avoided, None),

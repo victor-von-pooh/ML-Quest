@@ -815,9 +815,31 @@ def written_columns(problem: dict) -> list[str]:
     if not is_composed(problem):
         return []
     columns = data_columns(problem)
-    used = [column for item in read_composed(problem).sequences.values()
-            for column in item.values()]
-    names = [columns[name] for name in dict.fromkeys(used) if name in columns]
+    used = read_composed(problem).text_columns
+    names = [columns[name] for name in used if name in columns]
+
+    return names
+
+
+def joined_columns(problem: dict) -> list[str]:
+    """
+    書いた式で, つないで 1 つの問いにする列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    names: list[str]
+        表の列の名前 (式で組み立てない問題と, つなぐ列の無い問題では空)
+    """
+    if not is_composed(problem):
+        return []
+    columns = data_columns(problem)
+    names = [columns[name] for joined in read_composed(problem).joints.values()
+             for name in joined if name in columns]
 
     return names
 

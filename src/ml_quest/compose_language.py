@@ -3,11 +3,13 @@
 # し方が合うかを確かめる. 画面が書いた行をその場で確かめるので, PyTorch を読
 # まない
 import ast
+import re
 from typing import Any, Mapping, Optional
 
 from ml_quest.compose_hints import (
     IMAGE_EXAMPLE, READY_EXAMPLE, SOUND_EXAMPLE
 )
+from ml_quest.compose_joints import gathered_column
 from ml_quest.compose_lines import SCORED, TEXT_ENDINGS, Reading
 from ml_quest.compose_shapes import followed
 from ml_quest.formula_syntax import near_names, parse_formula
@@ -168,7 +170,8 @@ def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
     Returns
     ----------
     uses: dict[str, list[tuple[str, str]]]
-        列の名前から, 使い方 (USES のキー) と文の名前の並び
+        列の名前から, 使い方 (USES のキー) と文の名前の並び (つないだ問いは,
+        つなぐ前の列ごと)
     """
     uses: dict[str, list[tuple[str, str]]] = {}
     for name, item in reading.sequences.items():
@@ -180,8 +183,10 @@ def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
             )
         }
         for part, use in kinds.items():
-            if part in item:
-                uses.setdefault(item[part], []).append((use, name))
+            if part not in item:
+                continue
+            for column in reading.joints.get(item[part], [item[part]]):
+                uses.setdefault(column, []).append((use, name))
 
     return uses
 
@@ -229,7 +234,9 @@ def talk_columns(reading: Reading) -> list[str]:
     return columns
 
 
-def asked_name(reading: Reading) -> str:
+def asked_name(
+    reading: Reading, traits: Optional[Mapping[str, Mapping]] = None
+) -> str:
     """
     同じ問いの行をまとめるときに見る列の, 式での名前を返す関数
 
@@ -237,15 +244,21 @@ def asked_name(reading: Reading) -> str:
     ----------
     reading: Reading
         読んだ行 (文の行が 1 つ以上)
+    traits: Optional[Mapping[str, Mapping]] = None
+        データの名前から, データを入れたときの記録 (つないだ問いで, まとめる列を
+        選ぶのに使う)
 
     Returns
     ----------
     name: str
-        問いの列 (問いの無い文と会話なら, その列)
+        問いの列 (問いの無い文と会話なら, その列. つないだ問いなら, つなぐ列の 1
+        つ)
     """
     items = list(reading.sequences.values())
     name = next((item["prompt"] for item in items if "prompt" in item),
                 items[0]["answer"])
+    if name in reading.joints:
+        name = gathered_column(reading.joints[name], traits or {})
 
     return name
 
@@ -283,11 +296,13 @@ def text_faults(
             faults += [(name, front_message(reading, name, data))
                        for _, name in uses]
         elif column not in data:
-            near = near_names(column, data)
+            near, parts = near_names(column, data), listed_parts(column, data)
             faults.append((name, (
                 f"{column} という名前がありません。"
-                + ("近い名前" if near else "使える名前")
-                + f": {'、'.join(near or data) or 'ありません'}。"
+                + (f"2 つ以上の列を問いに使うなら、「文 {', '.join(parts)} に続"
+                   "けて …」のように、「, 」で並べてください。" if parts else
+                   ("近い名前" if near else "使える名前")
+                   + f": {'、'.join(near or data) or 'ありません'}。")
             )))
         elif data[column] is None:
             row, unit = ("会話", "1 つの会話") if column in talks else (
@@ -320,6 +335,13 @@ def text_faults(
                 "さい。"
             )))
 
+    # つないだ問いも, 列の名前から決まる名前で列に足す
+    faults += [(name, (
+        f"データに {item['prompt']} という列があります。つないだ問いを同じ名前"
+        "で書き出すので、列の名前を替えてください。"
+    )) for name, item in reading.sequences.items()
+        if item.get("prompt") in reading.joints and item["prompt"] in data]
+
     # 文の行から決まる名前 (後ろに _mask と _labels を付けたもの) の重なり
     known = [*reading.places, *reading.constants, *reading.unknowns,
              *reading.sequences, *reading.models, *reading.outputs,
@@ -333,6 +355,30 @@ def text_faults(
                 )))
 
     return faults
+
+
+def listed_parts(column: str, data: Mapping[str, Any]) -> list[str]:
+    """
+    「資料と質問」のように, 列の名前を「と」などでつないで書いた語を分ける関数
+
+    Parameters
+    ----------
+    column: str
+        表に無い名前
+    data: Mapping[str, Any]
+        データの名前
+
+    Returns
+    ----------
+    parts: list[str]
+        分けた列の名前 (分けても表に無い名前が残れば空)
+    """
+    parts = re.split("と|や|_", column)
+    listed = parts if len(set(parts)) > 1 and all(
+        part in data for part in parts
+    ) else []
+
+    return listed
 
 
 def front_message(
