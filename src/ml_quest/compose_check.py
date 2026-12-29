@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import replace
 from typing import Mapping, Optional
 
+from ml_quest.compose_begin import given_reason
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
 from ml_quest.compose_follow import follow_fault, follow_misfits
@@ -740,8 +741,11 @@ def check_constants(checker: Checker) -> None:
             told.add(row)
             add_fault(reading, "names", row, reason, example)
         elif label:
+            if not reason:
+                reason, example = given_reason(reading, name, text,
+                                               checker.data, label)
             add_fault(reading, place, name,
-                      f"{label}の式: {reason or message}")
+                      f"{label}の式: {reason or message}", example)
         else:
             # 毎回変わる値を使う式は, 途中の量の書き間違い
             moved = not checker.formula_message(text)
