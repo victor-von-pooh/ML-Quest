@@ -482,7 +482,7 @@ def taken_for(
         渡す名前 (元の量を当てる課題でないか, 測る値が 1 件に 1 つの数だけなら
         None)
     """
-    if reading.graph or reading.sequences or not reading.networks:
+    if not is_takeable(reading):
         return None
     shapes = Shapes(reading, data, OUTSIDE)
     moving = moving_names(reading, data)
@@ -555,7 +555,7 @@ def remade_for(
         渡す名前 (崩した値のほかにも要るものがあれば None. 雑音から作る課題の,
         混ぜた割合など)
     """
-    if reading.graph or reading.sequences or not reading.networks:
+    if not is_takeable(reading):
         return None
     shapes = Shapes(reading, data, OUTSIDE)
     moving = moving_names(reading, data)
@@ -995,6 +995,27 @@ def place_text(reading: Reading, key: str, rows: Iterable[str]) -> str:
     return text
 
 
+def is_takeable(reading: Reading) -> bool:
+    """
+    学習の後に測った値を渡して計算できる課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    takeable: bool
+        文もグラフも使わず, 学習するモデルがあれば True
+    """
+    takeable = bool(reading.networks) and not (
+        reading.graph or reading.sequences
+    )
+
+    return takeable
+
+
 def taken_message(
     reading: Reading, data: Mapping[str, Optional[list]], name: str,
     item: Mapping
@@ -1021,7 +1042,7 @@ def taken_message(
         直した行の例 (無ければ空)
     """
     names = [*item["takes"]]
-    if reading.graph or reading.sequences or not reading.networks:
+    if not is_takeable(reading):
         return (
             "この課題では、学習の後に測った値を渡して計算できません。「を渡す」を消"
             "してください。渡せるのは、文とグラフのほかのデータか座標から計算し、"
