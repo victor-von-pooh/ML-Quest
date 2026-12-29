@@ -1763,6 +1763,182 @@ def test_undecided_values_are_read_from_the_run(tmp_path: Path) -> None:
     assert read_unmet(tmp_path) is None
 
 
+def held(*rows: tuple) -> Evaluation:
+    """
+    学習の間に動かなかった値の表を作る関数
+
+    Parameters
+    ----------
+    rows: tuple
+        名前, 動かなかった要素, 理由, ほかの値を直すと動くか, 始めの値を書いた
+        か, 書いた始めの値, 動くことを確かめた値 (後ろは省ける)
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        評価
+    """
+    columns = ["name", "part", "reason", "led", "begun", "start", "works"]
+    usual = ("", "", "point", False, False, None, None)
+    evaluation = Evaluation(
+        name="unmoved", split="valid", kind="table",
+        rows=[dict(zip(columns, [*row, *usual[len(row):]])) for row in rows],
+        total_rows=len(rows), columns=columns
+    )
+
+    return evaluation
+
+
+# 動かなかった値の見出しと, 理由の前に付く文
+HALTED = "学習で 1 度も動かなかった値があります"
+STAYED = "は、学習の間に 1 度も動かず、始めの値のままです。"
+
+
+@pytest.mark.parametrize(("table", "text"), [
+    (held(("a", "", "point", False, True, 0, 0.6),
+          ("b", "", "point", False, True, 0, 0.6)),
+     f"求める値「a」「b」{STAYED}ちょうど始めの値の所で、勾配が 0 になっていま"
+     "す (0 どうしを掛けている所などで起きます)。それぞれ、「a: 求める …, 始め "
+     "0」の始めの値を消すか、「始め 0.6」のように少しずらして、学習し直してくだ"
+     "さい。"),
+    # 書いた値は書いたとおりに, 例の値は短く, どちらも桁区切り無しで出す
+    (held(("境", "", "cut", False, True, 12345.5, 2345.678)),
+     f"求める値「境」{STAYED}始めの値のまわりで、勾配が 0 になっています (relu "
+     "や max で 0 に切れている所や、sigmoid や softmax が 0 か 1 に張り付いてい"
+     "る所などで起きます)。「境: 求める …, 始め 12345.5」の始めの値を、「始め 23"
+     "50」のような、動く所の値に変えて、学習し直してください。0 に切れない式にす"
+     "る方法もあります。"),
+    # 範囲から引いた始めの値
+    (held(("k", "", "cut", False, False, None, 0.71)),
+     "「k: 求める …, 始め 0.71」のように、動く所の始めの値を書き足すか、動く所だ"
+     "けに範囲を狭めて、学習し直してください。"),
+    # 数でない始めの値と, 先に直す値がほかにある値
+    (held(("向き", "", "cut", False, True), ("色", "番号 1", "cut", True, True)),
+     "書いた始めの値を、動く所の値に変えて、学習し直してください。0 に切れない式"
+     "にする方法もあります。「色」の番号 1 も動いていませんが、「向き」が動けば"
+     "動きます。"),
+    (held(("段", "", "flat", False, True, 1.2)),
+     "求める値だけの課題なら、「始め 1.2」の代わりに「段: 求める …, 試しながら探"
+     "す」と書くと、勾配を使わずに探せます。"),
+    (held(("k", "", "idle")), "min や max でいつも選ばれない所が無いか、式を"),
+    (held(("k", "", "pulled")), "学習率が小さ過ぎないかと、"),
+    # ML-Found が後から足した理由は, 分からないものとして読む
+    (held(("k", "", "後で足した理由")), "理由は分かりませんでした。")
+])
+@pytest.mark.parametrize("rival", [BEFORE, TRIED])
+def test_unmoved_values_are_told(
+    table: Evaluation, text: str, rival: str
+) -> None:
+    """
+    1 度も動かなかった値を, 画面で書いた形の直し方と一緒に伝え, 学習を長くする
+    ことと, 始めの値を何通りも試すことは勧めないのを確かめる関数
+
+    Parameters
+    ----------
+    table: Evaluation
+        動かなかった値の表
+    text: str
+        伝える文
+    rival: str
+        比べる相手
+
+    Returns
+    ----------
+    None
+    """
+    found = [
+        *tables([aim("差", 0.6, 0.5)], rival=rival),
+        counted(STARTS_TABLE, name="x", count=1, lost=0, same=1),
+        counted(RANGES_TABLE, name="x", count=1, low=0.0, high=1.0, at_low=1,
+                at_high=0), moved(("差", 0.6, 5, 10, 0.9, 0.6))
+    ]
+    before, after = verdict_of(found), verdict_of([*found, table])
+    assert (after.title, after.level) == (HALTED, "unclear")
+    assert "悪い値です。求める値「" in after.text and text in after.text
+    for way in ("回数", "始め 16 通り", "範囲を広げて", "動いている途中"):
+        assert way not in after.text
+    assert "始め 16 通り" in before.text
+
+
+@pytest.mark.parametrize(("table", "text"), [
+    (held(("高さ", "番号 3、番号 4", "unused")),
+     "求める値「高さ」の番号 3、番号 4 は、学習に使うデータに出てこないか、式の"
+     "値に関わらないので、始めの値のままです。求めた値としては使えません。"),
+    # 格子の四隅などは, 式に入っていても式の値に関わらない
+    (held(("温", "64 個の値のうち 2 個", "idle")),
+     "求める値「温」の 64 個の値のうち 2 個は、学習に使うデータに出てこないか、"
+     "式の値に関わらないので、始めの値のままです。求めた値としては使えません。"),
+    (held(("厚さ", "", "met", False, True, 4)),
+     "求める値「厚さ」は、始めの値のままで条件を守れているので、動いていません。"),
+    (held(("a", "", "best", False, True, 2)),
+     "求める値「a」は、始めの値から少し動かすと式の値が悪くなるので、動いていま"
+     "せん。"),
+    # 一部の要素だけが 0 に切れているのは, 正しい答えのこともある
+    (held(("量", "番号 2", "cut", False, True)),
+     f"求める値「量」の番号 2 {STAYED}始めの値のまわりで、勾配が 0 になっていま"
+     "す (relu や max で 0 に切れている所や、sigmoid や softmax が 0 か 1 に張り"
+     "付いている所などで起きます)。書いた始めの値を、動く所の値に変えて、学習し"
+     "直してください。0 に切れない式にする方法もあります。")
+])
+def test_harmless_unmoved_values_keep_the_title(
+    table: Evaluation, text: str
+) -> None:
+    """
+    データに出てこない種類の値などでは, 見出しと色と, ほかの勧めを変えずに, 文
+    だけを足すことを確かめる関数
+
+    Parameters
+    ----------
+    table: Evaluation
+        動かなかった値の表
+    text: str
+        足す文
+
+    Returns
+    ----------
+    None
+    """
+    found = [*tables([aim("差", 0.1, 0.5)]),
+             counted(STARTS_TABLE, name="x", count=1, lost=0, same=1)]
+    before, after = verdict_of(found), verdict_of([*found, table])
+    assert (after.title, after.level) == (before.title, before.level)
+    assert before.level == "unknown" and text in after.text
+    assert after.text.replace(text, "") == before.text
+
+
+def test_unmoved_values_are_weighed_with_other_results() -> None:
+    """
+    既知の値に届いたときと条件を破ったときは見出しを変えず, 計算できない値があ
+    るときと, 形の違う表では, 何も足さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    table = held(("a", "", "point", False, True, 0, 0.6))
+    row = [aim("差", 0.1, 0.5)]
+    reached = tables(row, {"値": ("lower", 1.0, 2.0, 1.0)}, TRIED)
+    verdict = verdict_of([*reached, table])
+    assert verdict.title == verdict_of(reached).title
+    assert STAYED in verdict.text
+    broken = tables([*row, condition("上限", 0.5, 0.6, 1.0)])
+    verdict = verdict_of([*broken, table])
+    assert verdict.title == "守れていない条件があります"
+    assert "「上限」が守れていません。" in verdict.text
+    assert STAYED in verdict.text and "回数" not in verdict.text
+    for given in (tables([aim("差", None, 0.5)]), table), (
+        tables(row), Evaluation(
+            name="unmoved", split="valid", kind="table", total_rows=1,
+            rows=[{"name": "a", "part": ""}], columns=["name", "part"]
+        )
+    ):
+        assert verdict_of([*given[0], given[1]]) == verdict_of(given[0])
+
+
 def test_many_conditions_are_shortened() -> None:
     """
     守れていない条件と守れている条件が多いときに, 残りを数で伝えることを確かめ
