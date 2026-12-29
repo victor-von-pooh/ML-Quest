@@ -79,31 +79,9 @@ def misfits(shapes: Shapes) -> list[Fault]:
         行ごとの食い違い (無いか, 大きさが分からなければ空)
     """
     reading, book = shapes.reading, shapes.book
-
-    # 繰り返しの式と, その中で使う途中の量 (今の回数の最後の値も確かめる)
-    inner = {loop.name: loop_shapes(shapes, loop)
-             for loop in book.loops.values()}
-    trees = [("names", name, loop.nexts[name], inner[loop.name], loop.steps)
-             for name, loop in book.owners.items()]
-    for loop in book.loops.values():
-        trees += [("names", name, book.rows[name], inner[loop.name],
-                   loop.steps) for name in loop_rows(book, loop)]
-
-    # 繰り返しの外の式
     outer = Shapes(reading, shapes.data, OUTSIDE)
-    written = [(place, name, parse_formula(item["formula"], reading.models,
-                                           True))
-               for place in ("terms", "measures")
-               for name, item in getattr(reading, place).items()]
-    trees += [
-        *(("names", name, loop.starts[name], outer, None)
-          for name, loop in book.owners.items()),
-        *(("names", name, book.rows[name], outer, None)
-          for name in outer_rows(book, [tree for _, _, tree in written])),
-        *((*item, outer, None) for item in written)
-    ]
     found, told = start_misfits(outer), set()
-    for place, name, tree, sizes, steps in trees:
+    for place, name, tree, sizes, steps in written_trees(shapes):
         message = misfit(sizes, tree, steps) or (
             whole_message(sizes, tree) if place != "names" else ""
         )
@@ -124,6 +102,54 @@ def misfits(shapes: Shapes) -> list[Fault]:
             found.append(Fault("names", number, shown, message))
 
     return found
+
+
+def written_trees(
+    shapes: Shapes, places: Iterable[str] = ("terms", "measures")
+) -> list[tuple[str, str, ast.expr, Shapes, Optional[int]]]:
+    """
+    欄に書いた全ての式と, その計算に使う途中の量の式を並べる関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    places: Iterable[str] = ("terms", "measures")
+        式を読む欄
+
+    Returns
+    ----------
+    trees: list[tuple[str, str, ast.expr, Shapes, Optional[int]]]
+        欄の名前, 式の名前, 構文木, その場所での名前ごとの大きさ, 繰り返す回
+        数 (繰り返しの中の式でなければ None). 繰り返しの中と外の両方で使う途中
+        の量は, 2 回並ぶ
+    """
+    reading, book = shapes.reading, shapes.book
+
+    # 繰り返しの式と, その中で使う途中の量 (今の回数の最後の値も確かめる)
+    inner = {loop.name: loop_shapes(shapes, loop)
+             for loop in book.loops.values()}
+    trees = [("names", name, loop.nexts[name], inner[loop.name], loop.steps)
+             for name, loop in book.owners.items()]
+    for loop in book.loops.values():
+        trees += [("names", name, book.rows[name], inner[loop.name],
+                   loop.steps) for name in loop_rows(book, loop)]
+
+    # 繰り返しの外の式
+    outer = Shapes(reading, shapes.data, OUTSIDE)
+    written = [(place, name, parse_formula(item["formula"], reading.models,
+                                           True))
+               for place in places
+               for name, item in getattr(reading, place).items()]
+    trees += [
+        *(("names", name, loop.starts[name], outer, None)
+          for name, loop in book.owners.items()),
+        *(("names", name, book.rows[name], outer, None)
+          for name in outer_rows(book, [tree for _, _, tree in written])),
+        *((*item, outer, None) for item in written)
+    ]
+
+    return trees
 
 
 def changed_states(outer: Shapes, loop: Loop) -> dict[str, str]:
