@@ -8,6 +8,7 @@ from ml_quest.compose_axes import axes_message, mixed_message
 from ml_quest.compose_check import (
     UNEVEN_PARTS, Checker, called_names, used_names
 )
+from ml_quest.compose_compared import compared_message
 from ml_quest.compose_counts import COUNT, counted_message
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_joined import joins_rows
@@ -264,7 +265,9 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     elif kind != FIXED:
         message = gathered_message(checker, formula, kind)
     if kind == DATA and not message and not reading.graph:
-        message, example = pooled_message(checker, name)
+        message, example = compared_message(checker, name)
+        if not message:
+            message, example = pooled_message(checker, name)
         if message:
             return Fault("uses", number, shown, message, example)
     form = None if message else written_form(reading, checker.data, item)
@@ -299,7 +302,9 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
                 "れません。同じデータか、同じ座標から決まる値を書いてください。"
             ) + each_advice(checker, {formula: kind, text: other})
         elif not message and kind == other == DATA:
-            message = unpaired_message(checker, formula, text)
+            message = unpaired_message(checker, formula, text) or (
+                compared_message(checker, name, text)[0]
+            )
     fault = Fault("uses", number, shown, message) if message else None
 
     return fault
