@@ -40,6 +40,10 @@ from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, kinds_text, mark_groups,
     size_text
 )
+from ml_quest.compose_photos import (
+    ROOM_LINE, ROOM_PART, amount_limit, amount_room, photos_text,
+    shrunk_problem
+)
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text, own_sides,
     public_names
@@ -143,6 +147,17 @@ BATCH_LINES = Template(
     "の大き\n  # さに合わせて少なくしてある\n"
 )
 FEWER_CHANGE = "学習を起動する画面の「調整する」でバッチサイズを減らしてください"
+
+# 学習するモデルが丸ごと計算する 1 件が大きいので, 1 回に渡す件数を少なくしたわけの,
+# 画面の文と config の注釈
+WHOLE_STEP = Template(
+    "モデル $model が丸ごと計算する 1 件が大きいので、1 回に渡す件数は、$count 件"
+    "にしてあります。それでもメモリが足りなければ、$change。"
+)
+WHOLE_BATCH = Template(
+    "  # モデル $model が丸ごと計算する 1 件が大きいので, 1 回に渡す件数を少なく"
+    "してある\n"
+)
 SMALLER_CHANGE = Template("$waysと、メモリを減らせます")
 
 # 1 回の件数がとても少ないときの, 件どうしを比べる式への注意 (config のコメントと
@@ -1728,6 +1743,12 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
     if marked:
         parts.append(MARKS_PART)
+    roomy = amount_room(problem, reading) is not None
+    if roomy:
+        parts.append(ROOM_PART.substitute(
+            most=most_batch(problem, reading), least=EPOCH_LIMITS[0],
+            longest=EPOCH_LIMITS[1]
+        ))
     parts.append(names_part(reading))
     # 学習の後に使う音を聞けるように, 音のデータの周波数を渡す
     heard = bool(names and reading.uses) and kind == SOUND
@@ -1845,7 +1866,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     parts += [writer_part(reading), main_text(
         rows, names, split, filled, shown,
         BUNDLES_LINE if bundled else
-        UNBUNDLED_LINES * bool(told) + writer_line(reading), reading, heard
+        UNBUNDLED_LINES * bool(told) + writer_line(reading), reading, heard,
+        roomy
     )]
     script = "".join(parts)
 
@@ -1884,7 +1906,7 @@ def column_values(reading: Reading, lettered: bool = False) -> str:
 
 def main_text(
     rows: dict, names: list[str], split: bool, filled: bool, shown: bool,
-    bundles: str, reading: Reading, heard: bool
+    bundles: str, reading: Reading, heard: bool, roomy: bool
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -1907,6 +1929,8 @@ def main_text(
         読んだ行
     heard: bool
         音のデータのサンプリング周波数を渡すか
+    roomy: bool
+        1 件の大きさを見て, 1 回に渡す件数を決め直すか
 
     Returns
     ----------
@@ -1916,6 +1940,8 @@ def main_text(
     read = ["    torch.manual_seed(int(cfg.experiment.seed))"] if rows else []
     if names:
         read.append("    tensors, info = read_data(cfg)")
+    if roomy:
+        read.append("    fit_batch(cfg, diff, tensors)")
     if names and not split and reading.unknowns and reading.graph and (
         not is_one_network(reading.graph)
     ):
@@ -2274,7 +2300,7 @@ def is_long(reading: Reading) -> bool:
 
 def limited_batch(problem: dict, reading: Reading) -> Optional[Limit]:
     """
-    公開のモデルの計算がメモリを多く使うので, 少なくした 1 回の件数を返す関数
+    モデルの計算がメモリを多く使うので, 少なくした 1 回の件数を返す関数
 
     Parameters
     ----------
@@ -2294,9 +2320,34 @@ def limited_batch(problem: dict, reading: Reading) -> Optional[Limit]:
     ):
         return None
     usual = TUNED_BATCH if tunes_public(reading) else BATCH_SIZE
-    limit = batch_limit(reading, data_traits(problem), usual)
+    limits = [batch_limit(reading, data_traits(problem), usual),
+              amount_limit(problem, reading, usual)]
+    limit = min((item for item in limits if item is not None), default=None)
 
     return limit
+
+
+def most_batch(problem: dict, reading: Reading) -> int:
+    """
+    1 件がどんなに小さくても超えない, 1 回に渡す件数を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    count: int
+        ほかの課題の件数か, 公開のモデルの計算に合わせて減らした件数
+    """
+    usual = TUNED_BATCH if tunes_public(reading) else BATCH_SIZE
+    limit = batch_limit(reading, data_traits(problem), usual)
+    count = usual if limit is None else limit.count
+
+    return count
 
 
 def compose_text(
@@ -2400,11 +2451,18 @@ def compose_text(
     )
     making = is_long(reading)
     if limit:
-        told = BATCH_LINES.substitute(model=limit.model) + (
+        told = (WHOLE_BATCH if limit.whole else BATCH_LINES).substitute(
+            model=limit.model
+        ) + (
             FEW_LINES.substitute(ways=limit.ways.replace("、", ", "))
             if limit.count <= FEW else ""
         )
         data = data.replace("  batch_size:", told + "  batch_size:")
+    room = amount_room(problem, reading)
+    if room is not None:
+        data = data.replace(
+            "  names:", ROOM_LINE.substitute(room=room) + "  names:", 1
+        )
     updates = MAKING_UPDATES if making else (
         UPDATES if rows else SEARCH_UPDATES
     )
@@ -2533,8 +2591,10 @@ def compose_readme(problem: dict) -> str:
     text: str
         Markdown の文書
     """
-    reading = read_composed(problem)
-    rows, names = network_rows(problem, reading), used_data(problem, reading)
+    # 大きい写真を縮める課題では, 縮めた後の大きさで決めたモデルと件数を伝える
+    shrunk = shrunk_problem(problem)
+    reading = read_composed(shrunk)
+    rows, names = network_rows(shrunk, reading), used_data(shrunk, reading)
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, ML-Found の学習"
              "のプロジェクト. 雛形は使わず, 問題に書いた式から学習のコードを組"
@@ -2563,7 +2623,7 @@ def compose_readme(problem: dict) -> str:
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
               *change_lines(reading, rows, names, bool(names) and not whole)]
-    limit = limited_batch(problem, reading)
+    limit = limited_batch(shrunk, reading)
     if limit and limit.count <= FEW:
         lines.append(
             f"- 1 回に渡す件数: `data.batch_size`. {FEW_NOTE}. "
@@ -2592,8 +2652,10 @@ def compose_steps(problem: dict) -> list[dict]:
         手順ごとの stage (後ろの段階. stage_needs のキー), text (画面の文.
         ファイルの名前とコマンドは ` で囲む), optional (しなくても次に進めるか)
     """
-    reading = read_composed(problem)
-    rows, names = network_rows(problem, reading), used_data(problem, reading)
+    # 大きい写真を縮める課題では, 縮めた後の大きさで決めたモデルと件数を伝える
+    shrunk = shrunk_problem(problem)
+    reading = read_composed(shrunk)
+    rows, names = network_rows(shrunk, reading), used_data(shrunk, reading)
     divides = not takes_all_rows(problem, reading)
     steps = []
     if names and content_kind_of(problem) == "graph":
@@ -2605,7 +2667,9 @@ def compose_steps(problem: dict) -> list[dict]:
                             else reading.rows, names)
         added = materials_text(problem, read)
         numbered = numbers_text(problem, reading, names)
-        fitting = fitting_text(reading, read, paired_files(problem, read))
+        fitting = fitting_text(
+            reading, read, paired_files(problem, read)
+        ) + photos_text(problem)
         tokens = tokens_text(reading, names)
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in movable_shapes(reading).items())
@@ -2648,7 +2712,7 @@ def compose_steps(problem: dict) -> list[dict]:
                       "text": kept + model_step(rows)})
         kept = ""
     limits = split_terms(reading)[1]
-    limit = limited_batch(problem, reading)
+    limit = limited_batch(shrunk, reading)
     steps.append({
         "stage": "train", "optional": False,
         "text": f"{kept}学習・評価の段階で学習を始めてください (端末なら、書き"
@@ -2663,7 +2727,9 @@ def compose_steps(problem: dict) -> list[dict]:
                 ) + (MAKING_STEP.substitute(
                     most=MOST_EPOCHS if names and divides else ""
                 ) if is_long(reading) else "") + (
-                    "" if not limit else BATCH_STEP.substitute(
+                    "" if not limit else (
+                        WHOLE_STEP if limit.whole else BATCH_STEP
+                    ).substitute(
                         model=limit.model, count=limit.count,
                         change=FEWER_CHANGE if limit.count > 1
                         else SMALLER_CHANGE.substitute(ways=limit.ways)
@@ -3599,11 +3665,12 @@ def compose_files(
     files: dict[str, str]
         README.md, configs/default/train.yaml, train.py の中身
     """
+    shrunk = shrunk_problem(problem)
     files = {
         "README.md": compose_readme(problem),
-        "configs/default/train.yaml": compose_text(problem, experiment,
+        "configs/default/train.yaml": compose_text(shrunk, experiment,
                                                    requires, count),
-        "train.py": compose_script(problem, literal)
+        "train.py": compose_script(shrunk, literal)
     }
 
     return files
@@ -3630,7 +3697,8 @@ def write_models(problem: dict, path: Path) -> list[str]:
     written: list[str]
         書いた定義の場所 (プロジェクトのディレクトリから)
     """
-    rows = network_rows(problem, read_composed(problem))
+    shrunk = shrunk_problem(problem)
+    rows = network_rows(shrunk, read_composed(shrunk))
     written = [row["spec"] for row in rows.values()
                if "pretrained" in row and (path / row["spec"]).is_file()
                and rename_ready(path / row["spec"], row, path)]
