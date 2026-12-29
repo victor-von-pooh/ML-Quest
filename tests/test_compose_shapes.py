@@ -72,6 +72,9 @@ FORMULAS = [
     "argmin(a, dim=0)", "argmax(v)", "a / sum(a, dim=1, keepdim=True)",
     # 番号ごとにまとめる
     "sum_at(辺, 番号, 数)", "sum_at(辺[:, 0], 番号, v)", "sum_at(1, 番号, 数)",
+    # 軸を決めてずらすか, 隣との差を取る
+    "roll(絵, 1, dim=1)", "roll(a, 数, dim=0)", "roll(絵, 1, dim=-1)",
+    "diff(絵, dim=1)", "diff(a, dim=0)", "diff(束の絵, dim=-2)",
     "max_at(横, 番号, 数, dim=1)", "min_at(横, 番号, 5, dim=-1)",
     "sum_at(正方[0:2], 組, 数)", "a[番号]", "put(a, 1, v)",
     # 形
@@ -170,6 +173,23 @@ def test_sizes_match_values(formula: str) -> None:
         values_of(NAMES), generator=torch.Generator().manual_seed(0)
     ))
     assert Shapes(read_compose(NAMES, ""), {}).tree(tree) == [*value.shape]
+
+
+@pytest.mark.parametrize(("wave", "size"), [
+    ("s + 0.5 * roll(s, 1, dim=1)", 64),
+    ("diff(s, dim=1)", 63),
+    ("transpose(roll(transpose(s), 1, dim=0))", 64)
+])
+def test_model_takes_shifted_values(wave: str, size: int) -> None:
+    """
+    軸を決めてずらした値も, 大きさを書かずにモデルに渡せる
+    """
+    reading = read_compose(
+        f"s = normal(256, 64)\n波 = {wave}\nG: モデル 波 -> 64",
+        "ずれ: mse(G(波), s)"
+    )
+    assert reading.faults == []
+    assert Shapes(reading, {}).named("波") == [256, size]
 
 
 @pytest.mark.parametrize(("names", "sizes"), [

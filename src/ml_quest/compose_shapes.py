@@ -498,7 +498,10 @@ class Shapes:
             sizes = filtered_sizes(*(self.tree(item) for item in given), {
                 item.arg: self.count(item.value) for item in node.keywords
             })
-        elif name in ARRANGED and dim is None:
+        elif name == "diff":
+            sizes = next_gaps(self.tree(given[0]),
+                              -1 if dim is None else axis)
+        elif name in ARRANGED:
             sizes = ARRANGED[name](*(self.tree(item) for item in given))
 
         return sizes
@@ -1406,7 +1409,7 @@ def matrix_value(sizes: Sizes) -> Sizes:
     return left
 
 
-def next_gaps(sizes: Sizes) -> Sizes:
+def next_gaps(sizes: Sizes, axis: Optional[int]) -> Sizes:
     """
     隣との差の大きさを返す関数
 
@@ -1414,15 +1417,19 @@ def next_gaps(sizes: Sizes) -> Sizes:
     ----------
     sizes: Sizes
         大きさ
+    axis: Optional[int]
+        差を取る軸 (分からなければ None)
 
     Returns
     ----------
     shorter: Sizes
-        最後の軸が 1 つ短い大きさ
+        差を取る軸が 1 つ短い大きさ (軸が無ければ None)
     """
-    shorter = None if not sizes else [
-        *sizes[:-1], sizes[-1] - 1 if isinstance(sizes[-1], int) else None
-    ]
+    if sizes is None or axis not in range(-len(sizes), len(sizes)):
+        return None
+    shorter = [*sizes]
+    size = shorter[axis]
+    shorter[axis] = size - 1 if isinstance(size, int) else None
 
     return shorter
 
@@ -1648,9 +1655,9 @@ COUNTED: dict[str, Callable[[list], Sizes]] = {
 }
 ARRANGED: dict[str, Callable[..., Sizes]] = {
     "transpose": turned, "trace": matrix_value, "det": matrix_value,
-    "logdet": matrix_value, "dist": paired, "diff": next_gaps,
-    "roll": shifted, "put": shifted, "cosine": row_values,
-    "pick": without_last, "resample": picked_sizes, "logp": first_axis
+    "logdet": matrix_value, "dist": paired, "roll": shifted, "put": shifted,
+    "cosine": row_values, "pick": without_last, "resample": picked_sizes,
+    "logp": first_axis
 }
 
 # 2 つ以上の値を返す関数から, 値ごとの大きさの決まり
