@@ -2295,13 +2295,18 @@ def compose_steps(problem: dict) -> list[dict]:
     })
     usable = bundled_uses(problem, reading)
     if usable:
+        # 求めた値も答えの問題は, 推論の画面に答えの表も並ぶ
+        solved = reading.unknowns and not reading.models
         steps.append({
             "stage": "infer", "optional": False,
             "text": f"{'計算' if reading.calculated else '学習'}が終わると、"
                     f"学習の後に使う値 ({'、'.join(usable)}) ごとに、推論パッ"
                     "ケージができます。推論の段階で開くと、同じ式で計算し直せます。渡"
                     "すもの (新しいデータ、座標、作る件数) は、推論パッケージの"
-                    "画面で確認してください。"
+                    "画面で確認してください。" + (
+                        "求めた値そのものは、推論の段階の「答え」の表で受け取れ"
+                        "ます。" if solved else ""
+                    )
         })
 
     return steps
