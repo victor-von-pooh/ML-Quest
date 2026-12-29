@@ -14,8 +14,8 @@ from typing import Any, Callable, Optional
 import yaml
 
 from ml_quest.compose import (
-    FOUND_RATE, balanced_names, can_stop_early, compose_config, has_own_rate,
-    is_held
+    FOUND_RATE, balanced_names, can_stop_early, compose_config, has_learner,
+    has_own_rate, is_held
 )
 from ml_quest.compose_check import used_names
 from ml_quest.compose_clouds import mark_clouds
@@ -76,7 +76,7 @@ from ml_quest.compose_starts import (
 )
 from ml_quest.compose_talks import asked_talk, has_fronts, has_talks
 from ml_quest.folder_pairs import materials_text, paired_files
-from ml_quest.formula_book import PROGRESS
+from ml_quest.formula_book import Book, PROGRESS
 from ml_quest.formula_syntax import (
     formula_names, parse_formula, relation_of
 )
@@ -1302,13 +1302,21 @@ OPTIMIZER = Template('''optimizer:
   name: Adam
   params:
     lr: $lr
-
+$betas
 scheduler:
   name: CosineAnnealingLR
   params:
     T_max: auto
 
 ''')
+
+# Adam が勾配の大きさを覚える長さ (forgets_fast の課題だけ)
+BETAS_LINES = '''\
+    # 2 つ目は, 勾配の大きさを覚える長さ (0.99 は約 100 回分). Adam の初めの値の
+    # 0.999 (約 1,000 回分) だと, 大きな勾配が 1 度来た後に, 歩幅が長い間小さく
+    # なる. 値がいつまでも揺れるなら, 0.999 に戻す
+    betas: [0.9, 0.99]
+'''
 
 # 値だけを直接求める課題の学習を, 途中で終える決まり. 多くの課題では, 決めた長さ
 # の 1〜3 割で答えが変わらなくなる
@@ -2152,6 +2160,45 @@ def epoch_count(
     return epochs
 
 
+def forgets_fast(reading: Reading) -> bool:
+    """
+    Adam が勾配の大きさを覚える長さを, 短くする課題かを返す関数
+
+    初めの長さのままだと, 大きな勾配が 1 度来た後に歩幅が長い間小さくなり, 値が
+    下がりきらないうちに学習が終わる. 次の課題では変えない
+
+    - 値だけを直接求める課題と, 試しながら探す課題
+    - 式ごとに動かすものを分けた課題. 2 つのモデルを競わせる課題では, 良くならな
+      かった
+    - モデルの出す選びやすさで手を引き (pick), その良し悪しで学ぶ課題. たまにし
+      か来ない報酬では, 覚えた良い手を手放すことが増えた
+    - 既製の言語モデルを使う課題と, 公開のモデルを調整する課題 (公開のモデルの特
+      徴を使うだけの課題では短くする)
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    fast: bool
+        短くするなら True
+    """
+    book = Book(reading.models, reading.values, reading.loops)
+    special = (
+        is_searched(reading) or reading.law is not None
+        or ready_names(reading) or tunes_public(reading)
+        or any("moves" in item for item in reading.terms.values())
+        or any("pick" in used_names(
+            parse_formula(item["formula"], reading.models), book
+        ) for item in reading.terms.values())
+    )
+    fast = has_learner(reading) and not special
+
+    return fast
+
+
 def is_long(reading: Reading) -> bool:
     """
     乱数から新しいものを作るので, 長く学習する課題かを返す関数
@@ -2298,7 +2345,8 @@ def compose_text(
             reading.calculated
         ) else OPTIMIZER.substitute(
             lr=language_rate(reading) if ready or tuned
-            else MODEL_RATE if rows else FOUND_RATE
+            else MODEL_RATE if rows else FOUND_RATE,
+            betas=BETAS_LINES if forgets_fast(reading) else ""
         ),
         epochs=1 if reading.calculated else epochs,
         length="学ぶものが無いので, 書いた計算を 1 回だけ行う"
@@ -3286,7 +3334,10 @@ def change_lines(
             "んど動かないなら大きくする" + (
                 ". 求める値の学習率は別に, `compose` の `unknown_lr` で決める"
                 if has_own_rate(reading) else ""
-            )
+            ),
+            *(["- 勾配の大きさを覚える長さ: `optimizer.params.betas` の 2 つ目"
+               ". 値がいつまでも揺れるなら, Adam の初めの値の 0.999 に戻す"]
+              if forgets_fast(reading) else [])
         ]
     if reading.places:
         lines.append("- 範囲から引く点の数: `compose.points`. 細かい変化を捉え"
