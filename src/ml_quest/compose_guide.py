@@ -3,8 +3,8 @@
 import re
 
 from ml_quest.compose_names import (
-    ACTION, KIND_WORDS, STATE, graph_names, kinds_text, listed_names,
-    renamed_data
+    ACTION, FRAME_WORDS, KIND_WORDS, STATE, graph_names, kinds_text,
+    listed_names, renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
@@ -86,6 +86,8 @@ def known_names(problem: dict) -> list[dict]:
                     f"「{written}」" if written != name else ""
                 )
             ) + " (クラス)"
+        elif traits.get(name, {}).get("framed"):
+            text = FRAME_WORDS[traits[name]["column"]]
         elif traits.get(name, {}).get("beside"):
             origin = traits[name]["column"]
             place = "同じファイルに入れた、1 件に 1 つの値" if (

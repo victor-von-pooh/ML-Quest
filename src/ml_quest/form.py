@@ -357,6 +357,16 @@ MOTION_FORMS = {
              "needs": {}},
 }
 
+# 計算の時刻ごとの場から, 次の時刻の場を予測する式の例 (compose_field_drafts) が合
+# う, 部品の値と, 必ず選んでいる値
+FIELD_FORM = {
+    "keeps": ("answers", "foundation", "model"),
+    "materials": ("field", "series", "signal", "video"),
+    "shapes": ("map", "series", "field", "image"),
+    "clues": ("simulation", "self", "labels"),
+}
+FIELD_NEEDS = ("materials", "field")
+
 # 観測の元になった状態を keeps で受ける雛形と, 状態を求めるのに使えない雛形の
 # derived
 DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
@@ -1123,6 +1133,31 @@ def motion_kind(answers: dict) -> Optional[str]:
                 None)
 
     return kind
+
+
+def forecasts_field(answers: dict) -> bool:
+    """
+    課題の形の答えが, 次の時刻の場を予測する式の例から組み立てられるかを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    fits: bool
+        材料に場を選び, ほかの答えも FIELD_FORM に収まるか (答えていない部品か,
+        自分の言葉の答えがあれば False)
+    """
+    known = {axis: known_values(axis, answers.get(axis)) for axis in AXES}
+    axis, value = FIELD_NEEDS
+    fits = value in known[axis] and all(
+        known[axis] and set(known[axis]) <= set(FIELD_FORM[axis])
+        and not own_words(axis, answers.get(axis)) for axis in AXES
+    )
+
+    return fits
 
 
 def answer_names(axis: str, answer: object) -> list[str]:

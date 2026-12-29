@@ -11,8 +11,8 @@ from typing import Any, Callable, Container, Iterable, Mapping, Optional
 import pandas as pd
 
 from ml_quest.compose_names import (
-    ACTION, CONTENT_NAMES, EDGE_COUNT, LINK_NAMES, NODE_COUNT, OWNER,
-    SOURCE_END, STATE, TARGET_END, TARGET_NAME, plain_name, usable_name
+    ACTION, CONTENT_NAMES, EDGE_COUNT, FRAME_WORDS, LINK_NAMES, NODE_COUNT,
+    OWNER, SOURCE_END, STATE, TARGET_END, TARGET_NAME, plain_name, usable_name
 )
 from ml_quest.given_split import column_split, part_sizes
 
@@ -98,7 +98,8 @@ def content_shapes(
         (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
         との番号を付けるなら, column_kinds が kinds と names に替える), 表でなく
-        .npz に配列として入っていたなら packed (True), 値が同じ件の中でファイルの
+        .npz に配列として入っていたなら packed (True), 1 つの .npy に並べた時刻
+        ごとに分けて付けた列なら framed (True), 値が同じ件の中でファイルの
         名前の順が時刻の順に見えなければ jumps (mark_jumps の記録). カメラ
         のあるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
         は空の辞書. グラフでは graph_traits の記録. 表と文では None (表の列はどれ
@@ -161,8 +162,14 @@ def content_shapes(
         if placed and table.is_file():
             mark_jumps(shapes, data.frame, pd.read_csv(table, dtype=str))
 
+    # 1 つの .npy に並べた時刻ごとに分けたデータの, 計算の名前と時刻の番号
+    choice = source.get("array_choice") or {}
+    if choice.get("frames"):
+        shapes |= {name: {**trait, "framed": True} for name, trait
+                   in beside_traits(data.frame, shapes, FRAME_WORDS).items()}
+
     # .npz に配列と一緒に入れた, 1 件に 1 つの値. ML-EDA は表の列にする
-    if (source.get("array_choice") or {}).get("form") == PACKED:
+    if choice.get("form") == PACKED:
         made = [column for column in ARRAY_COLUMNS
                 if TARGET_NAME in shapes or not column.startswith(TARGET_NAME)]
         shapes |= {name: {**trait, "packed": True} for name, trait

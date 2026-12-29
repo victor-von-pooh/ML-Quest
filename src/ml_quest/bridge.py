@@ -45,8 +45,8 @@ from ml_quest.handoff import (
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, content_kind_of, data_location, demonstrations_of,
-    get_value, questions, scene_column, set_value, upgrade_problem,
-    version_message, worded
+    get_value, questions, scene_column, set_value, single_run,
+    upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
     DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS, TOGETHER
@@ -170,8 +170,8 @@ COMPOSE_BLANK_NOTE = (
     "状態か操作の測れなかった値がある時刻は、書き出すときに除きます (列 {columns})。"
 )
 COMPOSE_NEAR_NOTE = (
-    "{names} は、同じ回の前後の行の値です。写真や音は 1 回だけ書き出し、学習のコ"
-    "ードが、使う件の分だけを読みます。"
+    "{names} は、同じ回の前後の行の値です。写真や音や配列は 1 回だけ書き出し、学"
+    "習のコードが、使う件の分だけを読みます。"
 )
 COMPOSE_FAR_NOTE = (
     "前後の行が同じ回に無い件は、学習を始めるときに除きます (1 回の記録につき "
@@ -236,6 +236,11 @@ COMPOSE_TOGETHER_NOTE = (
     "分割は、列「{column}」の値が同じ件がいつも同じ側に入るように、グループごとにし"
     "てあります。無作為に変えると、学習に使った件とほとんど同じ件で確かめることに"
     "なり、値が実際より良く出ます。"
+)
+SINGLE_RUN_NOTE = (
+    "計算が 1 回分だけなので、時刻の順に並べて、後ろの時刻を検証用とテスト用にして"
+    "あります。分かるのは、同じ計算の先の時刻での値です。境目の時刻は学習に使った時"
+    "刻とよく似ているので、別の計算での値は、これより悪くなることがあります。"
 )
 COMPOSE_WRITTEN_NOTE = (
     "データに分け方が書いてあるので、列「{column}」の値でまとめる分け方は使いませ"
@@ -1143,7 +1148,8 @@ def denoise_recipe(data: dict, notes: list) -> dict:
 
 def part_runs(problem: dict, split: dict, notes: list) -> None:
     """
-    配列のデータの分割の下書きを, 計算ごとのフォルダなら, 計算ごとにする関数
+    配列のデータの分割の下書きを, 計算ごとに分けてあるデータなら計算ごと, 1 回の
+    計算の時刻だけのデータなら時刻の順にする関数
 
     Parameters
     ----------
@@ -1152,16 +1158,19 @@ def part_runs(problem: dict, split: dict, notes: list) -> None:
     split: dict
         レシピの split (書き換える. 無作為でなければ変えない)
     notes: list
-        通知の文の並び (計算ごとに分けたことか, 似た件の分け方を書き足す)
+        通知の文の並び (分けた理由か, 似た件の分け方を書き足す)
 
     Returns
     ----------
     None
     """
-    column = scene_column(problem)
+    column, time = scene_column(problem), single_run(problem)
     if column and split["method"] == "random":
         split.update(method="group", column=column)
         notes.append(COMPOSE_TOGETHER_NOTE.format(column=column))
+    elif time and split["method"] == "random":
+        split.update(method="time", time=time)
+        notes.append(SINGLE_RUN_NOTE)
     else:
         notes.append(ARRAY_GROUP_NOTE)
 
@@ -1345,6 +1354,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         # が学習用と検証用の両方に入る
         split.update(method="group",
                      column=data_columns(problem)[asked_name(reading)])
+    elif split["method"] == "random" and single_run(problem):
+        split.update(method="time", time=single_run(problem))
     recipe: dict[str, Any] = {"format_version": 1, "task": "none",
                               "steps": [], "split": split}
     beside: list[dict] = []
@@ -1426,9 +1437,9 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     count = even_count(reading, traits.get(CONTENT_NAMES["pointcloud"])) if (
         kind == "pointcloud"
     ) else None
-    if kind == "array" and split["method"] == "group":
-        # 計算ごとに分けてあれば, 似た件の分け方を伝えない
-        basics = ""
+    if kind == "array" and split["method"] in ("group", "time"):
+        # 計算ごとか時刻の順に分けてあれば, 似た件の分け方を伝えない
+        basics = SINGLE_RUN_NOTE if split["method"] == "time" else ""
     if count is not None:
         recipe["item_steps"] = [{"op": "sample_points", "points": count}]
         basics = COMPOSE_CLOUD_NOTE.format(count=count)
