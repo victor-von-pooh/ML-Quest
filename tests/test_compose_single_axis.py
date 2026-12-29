@@ -17,7 +17,7 @@ from composed import FORMULAS, PART, composed
 from ml_quest import answer, make_project, project_error
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
-from ml_quest.compose_role import compose_notes
+from ml_quest.compose_role import compose_notes, read_composed
 from test_compose_draws import SCENE
 from test_compose_examples import SHAPES
 from test_compose_training import TRAINING, export_dataset
@@ -90,9 +90,6 @@ def read(formula: str) -> tuple[list[str], list[str]]:
     ("mean(sum(E[人] * F[店], dim=1)^2)", "E[人] * F[店] (件数 x 1 x 8) は、",
      "並んだ 8 個の値はまとまりません。",
      {"E[人]": "E[人[:, 0]]", "F[店]": "F[店[:, 0]]"}),
-    ("mean((sum(E[人] * F[店], dim=1) - 点[:, 0])^2)", "(件数 x 1 x 8) は、",
-     "8 個の値に沿って計算するなら、",
-     {"E[人]": "E[人[:, 0]]", "F[店]": "F[店[:, 0]]"}),
     ("mean(norm(E[人], dim=1, keepdim=True))", "E[人] (件数 x 1 x 8) は、",
      "norm の dim=1 は、", {"E[人]": "E[人[:, 0]]"}),
     # 割合にする関数では, いつも同じ値になる
@@ -121,6 +118,21 @@ def test_calculations_along_one_value_are_noticed(
         assert f"「{after}」" in note
         formula = formula.replace(before, after)
     assert read(formula) == ([], [])
+
+
+def test_misfit_along_one_value_is_told() -> None:
+    """
+    まとまらなかった値を件ごとの数と比べる式は計算できないので, 確認でなく, 直
+    す所にする. 比べる方の列の軸を残すと, 別の計算になるので勧めない
+    """
+    formula = "mean((sum({}, dim=1) - 点[:, 0])^2)"
+    (fault,), notes = read(formula.format("E[人] * F[店]"))
+    assert notes == [] and "点[:, 0:1]" not in fault
+    assert fault.startswith("sum(E[人] * F[店], dim=1) (件数 x 8) と 点[:, 0] ("
+                            "件数) は、大きさが違うので計算できません。E[人] * ")
+    assert fault.endswith("8 個の値に沿って計算するなら、E[人] を「E[人[:, 0]]」"
+                          "、F[店] を「F[店[:, 0]]」と書きます。")
+    assert read(formula.format("E[人[:, 0]] * F[店[:, 0]]")) == ([], [])
 
 
 @pytest.mark.parametrize("formula", [
@@ -249,38 +261,43 @@ def write_walks(path: Path) -> None:
 
 def test_train_after_the_noticed_lines_are_fixed(tmp_path: Path) -> None:
     """
-    歩いた記録だけから迷路の進み方を学ぶ課題では, 書き出す前に確認を求める. 勧めた
-    書き方に直すと確認が消え, 左上のマスから出口までの歩数に合う良さになる
+    歩いた記録だけから迷路の進み方を学ぶ課題では, 書き出す前に直す所と確認を伝え
+    る. 勧めた書き方に直すとどちらも消え, 左上のマスから出口までの歩数に合う良さに
+    なる
     """
     for module in (*TRAINING, "ml_eda"):
         pytest.importorskip(module)
     write_walks(tmp_path / "walks.csv")
     problem = composed("transport", tmp_path / "walks.csv",
                        tmp_path / "copies")
-    for part, text in zip(FIELDS, WALK):
-        problem = answer(problem, f"{PART}.compose.{part}", text)
-    notes = compose_notes(problem)
-    assert sorted(key.rpartition(".")[2] for key, _ in notes) == [
-        "names", "names", "terms", "uses"
-    ]
+    texts, told = dict(zip(FIELDS, WALK)), []
+    for _ in range(5):
+        for part, text in texts.items():
+            problem = answer(problem, f"{PART}.compose.{part}", text)
+        reading = read_composed(problem)
+        assert (project_error(problem) is None) == (not reading.faults)
+        for found in (reading.faults or reading.notes)[:1]:
+            told.append((bool(reading.faults), found.field, found.line))
 
-    # 目標は学習中のモデルを追いかけるモデルが出すので, 差は学習の初めにも小さ
-    # い. 時点を選ぶ値も書くように伝わる
-    told, = [note for key, note in notes if key.endswith("terms")]
-    assert "学習中のモデルを追いかけるモデルが出した値から計算する" in told
-    assert "(小さいほど良い、最良の時点を選ぶ)" in told
-    assert project_error(problem) is None
+            # 案内の書き方を, 元の行にそのまま写す
+            for before, after in re.findall(
+                r"(one_hot\([^()]*\)) を「([^」]*)」", found.message
+            ):
+                part = next(part for part in texts if before in texts[part])
+                texts[part] = texts[part].replace(before, after)
 
-    # 案内の書き方を, そのまま写す
-    for part, text in zip(FIELDS, WALK):
-        for before, after in re.findall(
-            r"(one_hot\([^()]*\)) を「([^」]*)」",
-            "".join(note for key, note in notes if key.endswith(part))
-        ):
-            text = text.replace(before, after)
-        if part == "measures":
-            text += CHOSEN
-        problem = answer(problem, f"{PART}.compose.{part}", text)
+            # 目標は学習中のモデルを追いかけるモデルが出すので, 差は学習の初めに
+            # も小さい. 時点を選ぶ値も書く
+            if "学習中のモデルを追いかけるモデルが出した値から計算する" in (
+                found.message
+            ):
+                assert "(小さいほど良い、最良の時点を選ぶ)" in found.message
+                texts["measures"] += CHOSEN
+
+    # まとまらなかった値を件ごとの数と計算する 2 つの行は, 計算できないので直す
+    # 所. 時点を選ぶ値の無い式と, 番号を選ぶだけの行は確認
+    assert told == [(True, "names", 4), (True, "terms", 1),
+                    (False, "terms", 1), (False, "uses", 1)]
     assert compose_notes(problem) == []
 
     project = tmp_path / "project"
@@ -292,6 +309,5 @@ def test_train_after_the_noticed_lines_are_fixed(tmp_path: Path) -> None:
     path, = (project / "outputs").glob("*/*/*/evaluations/measures.*")
     row, = json.loads(path.read_text("utf-8"))["rows"]
 
-    # 左上のマスから出口までは 8 歩なので, 良さは 0.9 の 7 乗. 直す前の式では 0.1
-    # より小さいまま学習が終わる
+    # 左上のマスから出口までは 8 歩なので, 良さは 0.9 の 7 乗
     assert abs(row["左上のマスの良さ"] - 0.9 ** 7) < 0.05
