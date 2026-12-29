@@ -102,16 +102,17 @@ def check_rows(
     data: Mapping[str, Optional[list]]
         入れたデータの名前から, 1 件の形
     traits: Mapping[str, dict]
-        入れたデータの名前ごとの記録 (表では, 番号を付けた文字の列だけ)
+        入れたデータの名前ごとの記録 (表では, 文字の列だけ)
 
     Returns
     ----------
     notes: list[Fault]
         確認を求める所 (直す所があれば空)
     """
-    # 表の記録は, 種類ごとの番号を付けた文字の列だけにある
+    # 写真や音のデータでは, 表の列でない, 1 件の中身の記録がある. 表の記録は, 文字
+    # の列だけにあり, どれも表の列
     filed = not reading.graph and any(
-        "names" not in trait for trait in traits.values()
+        "column" not in trait for trait in traits.values()
     )
     faults = row_faults(reading.rows, data, filed)
     for fault in faults:

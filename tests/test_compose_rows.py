@@ -188,6 +188,22 @@ def test_rows_need_a_table() -> None:
     assert "写真や音のデータだけです" in read(names, pictures).faults[0].message
 
 
+def test_text_columns_keep_the_table() -> None:
+    """
+    文の列のある表も, 写真や音のデータと間違えない. 回の分け方を書いていなくても
+    断らず, 確認だけを求める
+    """
+    reading = read_compose(
+        names="次: 位置 の次の行\nF: モデル 位置 -> 1",
+        terms="予測: mse(F(位置), 次)", measures="差: mse(F(位置), 次)", uses="",
+        data={"位置": [1], "メモ": [1], "材質": [1]},
+        traits={"メモ": {"text": True, "column": "メモ"},
+                "材質": {"column": "材質", "kinds": 2, "names": ["木", "鉄"]}}
+    )
+    assert reading.faults == [] and len(reading.notes) == 1
+    assert "全体で 1 回" in reading.notes[0].message
+
+
 @pytest.mark.parametrize("columns,ways", [
     (("回", "時刻"), "「, 回 ごと」か「, 時刻 で区切る」"),
     (("run_id",), "「, run_id ごと」か「, 時刻の列 で区切る」"),
