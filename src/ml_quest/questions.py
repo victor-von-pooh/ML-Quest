@@ -83,6 +83,9 @@ OWN_ROLE = {"id": f"{PART}.role", "equals": OWN}
 # 書いた式から学習のコードを組み立てる問題だけの問い
 COMPOSED = [USES_ML, {"id": f"{PART}.role", "equals": COMPOSE}]
 
+# 式で組み立てる課題で, どの列の値が同じ件をまとめて分けるかの問いの識別子
+TOGETHER = f"{PART}.compose.together"
+
 # 雛形を使わない問題 (式で組み立てるか, 合う雛形が無い)
 FREE_ROLE = {"id": f"{PART}.role", "in": list(FREE_ROLES)}
 
@@ -2089,6 +2092,19 @@ QUESTIONS: list[dict[str, Any]] = [
              "ルの無い課題では、測っていない点での予測や、全ての件の平均も書け"
              "ます。求める値は、ここに書かなくても表になります。この欄に何を書"
              "いても、学習の結果は変わりません。"},
+    # グラフは, ML-EDA が同じ網のグラフをまとめて分ける
+    {"id": TOGETHER, "section": 5, "kind": "column", "required": False,
+     "when": [*COMPOSED, {"id": "data.source", "filled": True},
+              {"none": [{"id": "data.loader", "equals": "graph"}]}],
+     "title": "どの列の値が同じ件を、まとめて分けますか (分割をまたがせない)",
+     "help": "学習の良し悪しは、学習に使わなかった件で確かめます。1 つの場所を何枚"
+             "も撮った写真や、1 本の動画のコマのように、似た件がいくつもあるデータ"
+             "を無作為に分けると、学習に使った件とほとんど同じ件で確かめることにな"
+             "り、値が実際より良く出ます。場所や動画を表す列を選ぶと、同じ値の件は"
+             "いつも同じ側に入り、初めて見る場所や動画でも当たるかを確かめられま"
+             "す。場面のフォルダを並べた撮影のデータでは、場面の列が初めから入りま"
+             "す。例: scene、video_id。1 件ずつ独立したデータと、同じ場面を別の向き"
+             "から見た画像で確かめたい課題では、空のままにします。"},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
      "own_texts": {
@@ -2471,7 +2487,7 @@ ASKED = {
     f"{PART}.materials", f"{PART}.shapes", f"{PART}.clues",
     f"{PART}.movable", f"{PART}.builds", f"{PART}.checks", f"{PART}.truth",
     f"{PART}.held", f"{PART}.safety", f"{PART}.collect", "ml.upkeep",
-    f"{PART}.compose.measures", f"{PART}.compose.uses",
+    f"{PART}.compose.measures", f"{PART}.compose.uses", TOGETHER,
 }
 
 # 部品の問い (複数選べて, 自分の言葉でも書ける問い)

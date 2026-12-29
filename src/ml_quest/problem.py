@@ -45,7 +45,7 @@ from ml_quest.questions import (
     PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
     SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
-    SECTIONS, TEXT_COLUMN, USES_ML, V1_METRICS
+    SECTIONS, TEXT_COLUMN, TOGETHER, USES_ML, V1_METRICS
 )
 
 # 問題の設定の形のバージョン
@@ -2373,6 +2373,33 @@ def forget_demonstrations(problem: dict) -> None:
         problem["data"].pop("demonstrations", None)
 
 
+def fill_scenes(problem: dict, before: dict) -> None:
+    """
+    場面のフォルダを並べたデータで, 場面ごとにまとめて分ける答えを入れる関数
+
+    使う人が決めた答えと, 同じデータを読み直す前に空にした答えは変えない. 別の
+    データに替わったら, 前のデータで自動で入れた答えは消す
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定 (書き換える)
+    before: dict
+        入れる前の問題の設定
+
+    Returns
+    ----------
+    None
+    """
+    old = (get_value(before, "data.scenes") or {}).get("column")
+    column = (get_value(problem, "data.scenes") or {}).get("column")
+    current = get_value(problem, TOGETHER)
+    if column == old or (is_answered(current) and current != old):
+        return
+    if column or current:
+        set_value(problem, TOGETHER, column)
+
+
 def input_kind_of(problem: dict) -> Optional[str]:
     """
     入れたデータの種類を, 出力の形と正解の種類の選択肢を絞るために返す
@@ -3821,7 +3848,8 @@ def has_place(node: Any, parts: list[str]) -> bool:
 VERSION_EXCLUDED = (
     "name", "created_at", "updated_at", "project", "origin", "origin_part",
     "theme", "data.source", "data.origin", "data.reading", "data.shapes",
-    "data.split", "data.unused_split", "data.recipe", "data.export"
+    "data.split", "data.unused_split", "data.scenes", "data.recipe",
+    "data.export"
 )
 
 # 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)
