@@ -21,6 +21,7 @@ from ml_quest.compose_batch import FEW, Limit, batch_limit
 from ml_quest.compose_check import used_names
 from ml_quest.compose_clouds import mark_clouds
 from ml_quest.compose_follow import follow_path
+from ml_quest.compose_grids import fitted_problem, grids_text
 from ml_quest.compose_language import (
     asked_name, learned_names, ready_names, writing_names
 )
@@ -41,8 +42,7 @@ from ml_quest.compose_names import (
     size_text
 )
 from ml_quest.compose_photos import (
-    ROOM_LINE, ROOM_PART, amount_limit, amount_room, photos_text,
-    shrunk_problem
+    ROOM_LINE, ROOM_PART, amount_limit, amount_room, photos_text
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text, own_sides,
@@ -2626,8 +2626,9 @@ def compose_readme(problem: dict) -> str:
     text: str
         Markdown の文書
     """
-    # 大きい写真を縮める課題では, 縮めた後の大きさで決めたモデルと件数を伝える
-    shrunk = shrunk_problem(problem)
+    # 大きい写真を縮めるか細かい格子を粗くする課題では, その後の大きさで決めたモデル
+    # と件数を伝える
+    shrunk = fitted_problem(problem)
     reading = read_composed(shrunk)
     rows, names = network_rows(shrunk, reading), used_data(shrunk, reading)
     lines = [f"# {problem.get('name', '')}", "",
@@ -2687,8 +2688,9 @@ def compose_steps(problem: dict) -> list[dict]:
         手順ごとの stage (後ろの段階. stage_needs のキー), text (画面の文.
         ファイルの名前とコマンドは ` で囲む), optional (しなくても次に進めるか)
     """
-    # 大きい写真を縮める課題では, 縮めた後の大きさで決めたモデルと件数を伝える
-    shrunk = shrunk_problem(problem)
+    # 大きい写真を縮めるか細かい格子を粗くする課題では, その後の大きさで決めたモデル
+    # と件数を伝える
+    shrunk = fitted_problem(problem)
     reading = read_composed(shrunk)
     rows, names = network_rows(shrunk, reading), used_data(shrunk, reading)
     divides = not takes_all_rows(problem, reading)
@@ -2704,7 +2706,7 @@ def compose_steps(problem: dict) -> list[dict]:
         numbered = numbers_text(problem, reading, names)
         fitting = fitting_text(
             reading, read, paired_files(problem, read)
-        ) + photos_text(problem)
+        ) + photos_text(problem) + grids_text(problem)
         tokens = tokens_text(reading, names)
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in movable_shapes(reading).items())
@@ -3704,7 +3706,7 @@ def compose_files(
     files: dict[str, str]
         README.md, configs/default/train.yaml, train.py の中身
     """
-    shrunk = shrunk_problem(problem)
+    shrunk = fitted_problem(problem)
     files = {
         "README.md": compose_readme(problem),
         "configs/default/train.yaml": compose_text(shrunk, experiment,
@@ -3736,7 +3738,7 @@ def write_models(problem: dict, path: Path) -> list[str]:
     written: list[str]
         書いた定義の場所 (プロジェクトのディレクトリから)
     """
-    shrunk = shrunk_problem(problem)
+    shrunk = fitted_problem(problem)
     rows = network_rows(shrunk, read_composed(shrunk))
     written = [row["spec"] for row in rows.values()
                if "pretrained" in row and (path / row["spec"]).is_file()

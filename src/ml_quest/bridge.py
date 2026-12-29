@@ -9,6 +9,7 @@ from ml_quest.check import (
     is_uplift_part, split_errors, undecided_columns
 )
 from ml_quest.compose_clouds import even_count
+from ml_quest.compose_grids import coarse_step, grids_text
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_letters import token_step, tokens_text
 from ml_quest.compose_lines import Reading
@@ -1432,8 +1433,11 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             reading, kind, shape, [CONTENT_NAMES["image"], *files, *near]
         )
 
-    # 学習するモデルが大きい写真を丸ごと計算すると, メモリと時間が足りなくなる
-    shrinking = shrinking_step(problem) if kind == "image" else None
+    # 学習するモデルが大きい写真や細かい格子を丸ごと計算すると, メモリと時間が足りな
+    # くなる
+    shrinking = shrinking_step(problem) if kind == "image" else (
+        coarse_step(problem)
+    )
     if shrinking:
         recipe["item_steps"] = [shrinking]
 
@@ -1453,6 +1457,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     if kind == "array" and split["method"] in ("group", "time"):
         # 計算ごとか時刻の順に分けてあれば, 似た件の分け方を伝えない
         basics = SINGLE_RUN_NOTE if split["method"] == "time" else ""
+    basics = grids_text(problem) + basics
     if count is not None:
         recipe["item_steps"] = [{"op": "sample_points", "points": count}]
         basics = COMPOSE_CLOUD_NOTE.format(count=count)
