@@ -1087,7 +1087,7 @@ def is_takeable(reading: Reading) -> bool:
 
 def taken_message(
     reading: Reading, data: Mapping[str, Optional[list]], name: str,
-    item: Mapping
+    item: Mapping, spread: Iterable[str] = ()
 ) -> tuple[str, str]:
     """
     測った値を渡す行の, 直す所を伝える文を返す関数
@@ -1102,6 +1102,8 @@ def taken_message(
         使う値の名前
     item: Mapping
         使う値の式と, 渡す名前
+    spread: Iterable[str] = ()
+        範囲全体に並べるので, 渡さなくてよい座標
 
     Returns
     ----------
@@ -1137,7 +1139,7 @@ def taken_message(
             "変わりません。渡す名前から外してください。"
         ), taken_title(name, item, kept) if kept else ""
     left = [key for key in (*reading.places, *sorted(moving))
-            if key in used and key not in names]
+            if key in used and key not in (*names, *spread)]
     if left:
         # 隠した所の印のように, 形だけを使って引いた乱数は, 引いた値を渡す
         cut, fixed = cut_book(value_book(reading, book), names), {
