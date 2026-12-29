@@ -89,6 +89,8 @@ class Pictures(NamedTuple):
         1 回の実演ごとの番号の列の, 式で使う名前
     task: Optional[str] = None
         作業の文の列の, 式で使う名前 (作業を区別しない記録では None)
+    frames: int = 1
+        まねるモデルに渡す, 続けて撮った写真の枚数 (1 は今の写真だけ)
     """
     images: tuple[str, ...]
     state: Optional[str]
@@ -97,6 +99,7 @@ class Pictures(NamedTuple):
     sizes: Mapping[str, Sequence[tuple[float, float]]]
     run: str = "episode"
     task: Optional[str] = None
+    frames: int = 1
 
 
 # カメラのある記録に合わせた例を入れる, 課題の種類 (form.motion_kind の値) と, その
@@ -320,7 +323,8 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
     """
     state, action, steps = pictures.state, pictures.action, pictures.steps
     count = len(pictures.sizes[action])
-    given, lines = [*pictures.images], [FITTED]
+    images = seen_images(pictures)
+    given, lines = [*images], [FITTED, *frame_lines(pictures)]
     if state:
         lines += listed_lines("状態の", pictures.sizes[state])
         given.append("今")
@@ -342,9 +346,53 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
         uses = (f"動かす操作 ({action}[:, :{count}] と並べる): {made}[:, 0] * "
                 f"{back}\n次の {steps} 歩分の操作: {made} * {back}")
     draft = {"names": "\n".join(lines),
-             **pictured(made, pictures.images, "先の操作"), "uses": uses}
+             **pictured(made, images, "先の操作"), "uses": uses}
 
     return draft
+
+
+def seen_images(pictures: Pictures) -> tuple[str, ...]:
+    """
+    まねるモデルに渡す画像の名前を返す関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+
+    Returns
+    ----------
+    names: tuple[str, ...]
+        カメラごとの名前 (2 枚以上を渡すなら, frame_lines が付ける名前)
+    """
+    names = pictures.images if pictures.frames == 1 else tuple(
+        f"直近の{name}" for name in pictures.images
+    )
+
+    return names
+
+
+def frame_lines(pictures: Pictures) -> list[str]:
+    """
+    続けて撮った写真をカメラごとに並べて, 名前を付ける行を作る関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+
+    Returns
+    ----------
+    lines: list[str]
+        カメラごとの行 (今の写真だけを渡すなら空)
+    """
+    lines = [] if pictures.frames == 1 else [
+        moved_line([made], [name], f" {pictures.frames - 1}..0 行前",
+                   pictures.run)
+        for made, name in zip(seen_images(pictures), pictures.images)
+    ]
+
+    return lines
 
 
 def picture_world(pictures: Pictures) -> dict[str, str]:

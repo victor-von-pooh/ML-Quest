@@ -28,8 +28,8 @@ from ml_quest.problem import (
     LEGACY_KEYS, PART_SETTLED, PART_TYPE, action_columns,
     active_value, applies, choice_fits, closed, content_kind_of,
     demonstrations_of, follows_demonstrations, form_answers, form_values,
-    get_value, holds_graphs, input_fits, input_kind_of, is_answered,
-    is_part_item, lacking_needs, left_actions, metric_range,
+    frames_fault, get_value, holds_graphs, input_fits, input_kind_of,
+    is_answered, is_part_item, lacking_needs, left_actions, metric_range,
     metric_recorded, role_name, steps_fault, unused_answers, upgrade_problem,
     used_value, version_message, waiting_text, worded
 )
@@ -37,7 +37,7 @@ from ml_quest.questions import (
     AHEAD, ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID,
     CHOICES_KEYS, COLLECTS, CONSUMERS,
     COORDINATE_FRAMES, DECIDES,
-    DEMAND_ASSIGNED, FALLBACKS, GROUP_ASSIGNED, GROUP_STABILITIES,
+    DEMAND_ASSIGNED, FALLBACKS, FRAMES, GROUP_ASSIGNED, GROUP_STABILITIES,
     GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES, INPUT_NAMES, ISSUE_KINDS,
     KINDS_WITHOUT_DECISION, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PART_LINKS_QUESTION, PART_USES_QUESTION,
@@ -2096,8 +2096,8 @@ def check_compose(problem: dict) -> list[dict]:
     ----------
     found: list[dict]
         確認 (直す行ごとに error, 書いたとおりでよいかを見る行と, 入れたデータ
-        の今の形と合わない行ごとに warning, まとめて分ける列がデータに無ければ
-        error. 式で組み立てない問題では空)
+        の今の形と合わない行ごとに warning, まとめて分ける列がデータに無いか,
+        続けて撮った写真の枚数が合わなければ error. 式で組み立てない問題では空)
     """
     if not is_composed(problem):
         return []
@@ -2115,6 +2115,9 @@ def check_compose(problem: dict) -> list[dict]:
     ):
         found.append(finding("error", TOGETHER,
                              f"{column} は使えるデータの列にありません"))
+    fault = frames_fault(problem) if applies(problem, BY_ID[FRAMES]) else None
+    if fault:
+        found.append(finding("error", FRAMES, fault))
 
     return found
 
