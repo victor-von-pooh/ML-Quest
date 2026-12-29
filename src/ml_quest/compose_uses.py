@@ -25,6 +25,7 @@ from ml_quest.compose_solids import (
     form_message, given_names, line_message, side_message, slice_note,
     written_form
 )
+from ml_quest.compose_sounds import add_beside, sound_message
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
     is_array
@@ -82,6 +83,9 @@ def check_uses(
             reading.faults.append(fault)
     if reading.faults:
         return
+    for item in reading.uses.values():
+        if use_kind(checker, item["formula"])[0] == DATA:
+            add_beside(reading, data, traits, item)
 
     # 大きさの食い違い. 形を変えられるデータの今の形とだけ合わない所は, 分け
     # て伝える
@@ -112,10 +116,14 @@ def check_uses(
         if side is not None:
             item["rows"] = side
         formed = form_of(item) is not None
+        kind = use_kind(checker, item["formula"])[0]
+        silent = sound_message(reading, data, item) if kind == DATA else ""
+        if silent:
+            reading.faults.append(Fault("uses", number, shown, silent))
+            continue
         message = side_message(reading, item, measured) if formed else (
             slice_note(reading, data, item) or array_note(
-                reading, data, name, item,
-                use_kind(checker, item["formula"])[0]
+                reading, data, name, item, kind
             )
         )
         if message:
