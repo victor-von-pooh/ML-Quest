@@ -23,7 +23,7 @@ from test_folder_pairs import exported, started, write_pictures, written
 
 # 材質ごとの, 押した力に対する伸び. 並びは, 文字の順に付く番号の順
 MATERIALS = {"アルミ": 3.0, "ゴム": 8.0, "木": 5.0, "氷": 1.0}
-STRETCH = ("伸びやすさ: 求める 4, 0..10",
+STRETCH = ("伸びやすさ: 求める 材質ごと, 0..10",
            "記録との差: mean((伸びやすさ[材質] * 力 - 伸び)^2)")
 
 # 1 行に 1 つの値の, 文字の列と数の列
@@ -238,7 +238,7 @@ def test_numbers_in_sums_are_asked(terms: str, count: int) -> None:
              if "大きさに意味はありません" in note.message]
     assert len(notes) == count
     assert all("材質 は種類に付けた番号 (0: 木、1: 氷、2: 鉄)" in text
-               and "「係数: 求める 3」" in text for text in notes)
+               and "「係数: 求める 材質ごと」" in text for text in notes)
 
 
 def test_results_carry_the_names() -> None:
@@ -350,7 +350,7 @@ def test_role_answered_later_reads_again(tmp_path: Path) -> None:
     # 番号を付ける前のバージョンで入れたデータでは, 入れ直すように伝える
     again["data"]["shapes"] = None
     told, = [item["message"] for item in inspect_data(
-        written(again, STRETCH)
+        written(again, (STRETCH[0].replace("材質ごと", "4"), STRETCH[1]))
     )["findings"] if item["id"] == f"{PART}.compose.names"]
     assert "データを入れ直すと、種類ごとに番号が付き" in told
 

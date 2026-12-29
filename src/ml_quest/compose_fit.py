@@ -8,6 +8,7 @@ import math
 from typing import Callable, Iterable, Mapping, Optional
 
 from ml_quest.compose_begin import begun_row, written
+from ml_quest.compose_kinds import kind_advice, plain_text
 from ml_quest.compose_laws import column_of, followed_row, law_column
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_search import number_span
@@ -1346,10 +1347,12 @@ def index_message(
         if span is not None and span[0] < span[1] and (
             span[0] < -size or span[1] >= size
         ):
-            message = (
+            message = plain_text(shapes.reading, (
                 f"{ast.unparse(node)} の番号 {ast.unparse(part)} は {span[0]} "
                 f"から {span[1]} までですが、{ast.unparse(node.value)} にあるの"
                 f"は 0 から {size - 1} までです。"
+            )) + kind_advice(
+                shapes.reading, ast.unparse(node.value), ast.unparse(part)
             )
             return message
         for place in places:
