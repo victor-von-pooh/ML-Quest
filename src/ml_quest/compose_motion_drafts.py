@@ -1,9 +1,10 @@
 # 役割「式で組み立てる」の 4 つの欄に入れる, 動き方を決める課題の式の例. 課題の
 # 形の答え (材料と手がかり) に合う例を選び, 使う人は列の名前と数だけを書き替え
 # る. 列の決まっていないデータの例は, 回 (続けて動かした 1 回の番号), 位置, 速
-# さ, 力, 報酬の列がある表から始める. ロボットの実演の記録では, 例を記録の列に
-# 合わせる. 問いの答えから決めるので, 問題の設定のモジュールを読まない
-from typing import Mapping, NamedTuple, Optional, Sequence
+# さ, 力, 報酬の列がある表から始める. 写真を見て動く例は, 写真のフォルダに, 写真
+# ごとの角度と操作の表を置いたデータから始める. ロボットの実演の記録では, 例を記
+# 録の列に合わせる. 問いの答えから決めるので, 問題の設定のモジュールを読まない
+from typing import Mapping, NamedTuple, Optional, Sequence, Union
 
 # 例の先頭の行 (# で始まる行は読み飛ばす)
 FIRST = "# 列の名前と数を、自分のものに書き替えてください"
@@ -55,6 +56,72 @@ class Columns(NamedTuple):
     sizes: Mapping[str, tuple[float, float]]
     reward: Optional[str] = None
     success: Optional[str] = None
+
+
+class Pictures(NamedTuple):
+    """
+    カメラのある実演の記録の, 式の例に入れる名前と数
+
+    Attributes
+    ----------
+    images: tuple[str, ...]
+        カメラの画像の, 式で使う名前
+    state: Optional[str]
+        状態の列をまとめた名前 (記録に状態が無ければ None)
+    action: str
+        何歩分かの操作の列をまとめた名前
+    steps: int
+        まとめた歩数
+    sizes: Mapping[str, Sequence[tuple[float, float]]]
+        状態と操作の名前から, 列ごとの値の中心と幅 (操作は 1 歩分)
+    """
+    images: tuple[str, ...]
+    state: Optional[str]
+    action: str
+    steps: int
+    sizes: Mapping[str, Sequence[tuple[float, float]]]
+
+
+# 写真を見て動く例を入れる, 課題の種類 (form.motion_kind の値). 前後の行の値は写
+# 真と一緒には使えないので, 写真を材料に選んでいなくても, カメラのある記録をまね
+# る課題ならこの例にする
+PICTURED = ("pictures", "imitation")
+
+
+def pictured(made: str, images: Sequence[str], truth: str) -> dict[str, str]:
+    """
+    写真を見て実演をまねる式の, 小さくするものと確かめる値を作る関数
+
+    Parameters
+    ----------
+    made: str
+        モデルが出す操作の式
+    images: Sequence[str]
+        モデルに渡す画像の名前
+    truth: str
+        実演の操作の名前
+
+    Returns
+    ----------
+    fields: dict[str, str]
+        欄の名前 terms と measures から, 書く行
+    """
+    # 写真を見ずに答えたときの差. 状態だけで操作がほとんど決まる記録では, 写真を
+    # 使わなくても, 平均の操作よりずっと良く見える
+    given = made.removeprefix("P(").removesuffix(")").split(", ")
+    blind = ", ".join(
+        f"0 * {name} + mean({name}, dim=0, keepdim=True)" if name in images
+        else name for name in given
+    )
+    fields = {
+        "terms": f"実演のまね: mse({made}, {truth})",
+        "measures": "実演の操作との差 (小さいほど良い、最良 0): "
+        f"sqrt(mse({made}, {truth}))\nいつも平均の操作を答えたときの差: "
+        f"sqrt(mean(({truth} - mean({truth}, dim=0, keepdim=True))^2))\nどの"
+        f"件にも平均の写真を渡したときの差: sqrt(mse(P({blind}), {truth}))"
+    }
+
+    return fields
 
 
 # 例の名前 (form.motion_kind の値) から, 4 つの欄の例
@@ -146,6 +213,15 @@ P: モデル 2 -> 10
         "): sqrt(mse(P(今), 先の力))",
         "uses": "次の 10 行分の操作: P(今)"
     },
+    # 写真と, そのときの状態を見て, 人の実演をまねる. 前後の行の値は使わない
+    "pictures": {
+        "names": f"""{FIRST}
+今 = cat(肩の角度, 肘の角度, dim=1)
+操作 = cat(肩の操作, 肘の操作, dim=1)
+P: モデル image, 今 -> 2""",
+        **pictured("P(image, 今)", ("image",), "操作"),
+        "uses": "動かす操作 (操作 と並べる): P(image, 今)"
+    },
     # 学習済みの動きのモデル. 重みを変えずに, その中で目標に着く操作の並びを求め
     # る (model predictive control の 1 回分). 中心と幅は, 記録の値を割ってから学
     # んだモデル (fitted_drafts の例) にも, 同じ割り方で渡すため
@@ -185,26 +261,69 @@ W: モデル 2, 1 -> 2, 固定, 重み outputs/final_model.pt
 
 
 def motion_drafts(
-    columns: Optional[Columns] = None
+    columns: Union[Columns, Pictures, None] = None
 ) -> dict[str, dict[str, str]]:
     """
     動き方を決める課題の式の例を, 入れた記録の列に合わせて返す関数
 
     Parameters
     ----------
-    columns: Optional[Columns] = None
-        記録の列 (列の決まっていないデータか, データを入れる前なら None)
+    columns: Union[Columns, Pictures, None] = None
+        記録の列か, カメラのある記録の名前 (列の決まっていないデータか, データ
+        を入れる前なら None)
 
     Returns
     ----------
     drafts: dict[str, dict[str, str]]
         例の名前 (form.motion_kind の値) から, 欄の名前ごとの例
     """
-    drafts = MOTION_DRAFTS if columns is None else {
-        **MOTION_DRAFTS, **fitted_drafts(columns)
-    }
+    if isinstance(columns, Pictures):
+        fitted = dict.fromkeys(PICTURED, picture_draft(columns))
+    else:
+        fitted = {} if columns is None else fitted_drafts(columns)
+    drafts = {**MOTION_DRAFTS, **fitted}
 
     return drafts
+
+
+def picture_draft(pictures: Pictures) -> dict[str, str]:
+    """
+    入れたカメラのある記録に合わせた, 写真を見て動く式の例を作る関数
+
+    Parameters
+    ----------
+    pictures: Pictures
+        記録の名前と数
+
+    Returns
+    ----------
+    draft: dict[str, str]
+        欄の名前ごとの例
+    """
+    state, action, steps = pictures.state, pictures.action, pictures.steps
+    count = len(pictures.sizes[action])
+    given, lines = [*pictures.images], [FITTED]
+    if state:
+        lines += listed_lines("状態の", pictures.sizes[state])
+        given.append("今")
+    lines += listed_lines("操作の", pictures.sizes[action])
+    if state:
+        lines.append(f"今 = ({state} - 状態の中心) / 状態の幅")
+    chunk = f"reshape({action}, -1, {steps}, {count})" if steps > 1 else action
+    size = f"{steps} x {count}" if steps > 1 else count
+    lines += [f"先の操作 = ({chunk} - 操作の中心) / 操作の幅",
+              f"P: モデル {', '.join(given)} -> {size}"]
+
+    # 使う値は元の大きさに戻す. 続けて動かすときに使うのは, 初めの 1 歩から
+    made, back = f"P({', '.join(given)})", "操作の幅 + 操作の中心"
+    uses = f"動かす操作 ({action} と並べる): {made} * {back}"
+    if steps > 1:
+        uses = (f"動かす操作 ({action}[:, :{count}] と並べる): {made}[:, 0] * "
+                f"{back}\n次の {steps} 歩分の操作: {made} * {back}")
+    draft = {"names": "\n".join(lines),
+             **pictured(made, pictures.images, "先の操作"), "uses": uses}
+
+    return draft
 
 
 def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
@@ -379,6 +498,30 @@ def moved_line(
     line = f"{', '.join(names)}: {', '.join(columns)} の{rows}, {run} ごと"
 
     return line
+
+
+def listed_lines(
+    head: str, sizes: Sequence[tuple[float, float]]
+) -> list[str]:
+    """
+    まとめた列の, 値の中心と幅に名前を付ける行を作る関数
+
+    Parameters
+    ----------
+    head: str
+        付ける名前の先頭の語
+    sizes: Sequence[tuple[float, float]]
+        列ごとの, 値の中心と幅
+
+    Returns
+    ----------
+    lines: list[str]
+        中心の行と, 幅の行
+    """
+    names = [str(number) for number in range(len(sizes))]
+    lines = spread_lines(head, names, dict(zip(names, sizes)))
+
+    return lines
 
 
 def spread_lines(

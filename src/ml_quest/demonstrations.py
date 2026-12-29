@@ -46,8 +46,8 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
         まとめる歩数 steps), episodes (実演の数), recipe (レシピの下書き),
         rating (報酬の列を reward, 成功した行にだけ 1 が付く列を success とす
         る辞書. どちらも無ければ空), sizes (状態と, 初めの歩の行動と, 報酬の列
-        の, 値の中心と幅. カメラのある記録と, 値が 1 つも無い状態か行動の列の
-        ある記録では空). 実演の記録でなければ None
+        の, 値の中心と幅. 値が 1 つも無い状態か行動の列のある記録では空). 実演
+        の記録でなければ None
     """
     found = (data.source or {}).get("demonstrations")
     if not isinstance(found, dict):
@@ -57,7 +57,7 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
     record["recipe"] = eda.demonstration_recipe(data)
     names = record["recipe"]["targets"][:len(record["action"]["names"])]
     record["rating"] = rating_of(data.frame[found.get("outcomes") or []])
-    sizes = {} if record["cameras"] else {
+    sizes = {
         name: spread_of(data.frame[name]) for name in (
             *record["state"], *names, *filter(None, [
                 record["rating"].get("reward")

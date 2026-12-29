@@ -129,13 +129,16 @@ def test_records_fit_draft(kind: str, tmp_path: Path) -> None:
 
 def test_camera_records_keep_sample(tmp_path: Path) -> None:
     """
-    カメラのある記録では, 1 件の中身が画像になるので, 列に合わせない
+    次の行の値を使う例は, カメラのある記録には合わせず, 使えないことを伝える
     """
     pytest.importorskip("ml_eda")
-    problem = answer(shaped(**FORMS["imitation"]), f"{PART}.role", COMPOSE)
+    problem = answer(shaped(**FORMS["world"]), f"{PART}.role", COMPOSE)
     seen = attached(problem, tmp_path, ("top",))
-    assert written_of(seen) == MOTION_DRAFTS["imitation"]
-    assert "合わせて" not in form_support(seen)["next"][0]
+    assert written_of(seen) == MOTION_DRAFTS["world"]
+    told = form_support(seen)["next"]
+    assert "合わせて" not in told[0]
+    assert any("カメラのある記録では、次の行の値を使う式を書けません" in text
+               for text in told)
 
 
 @pytest.mark.parametrize(("values", "spread"), [

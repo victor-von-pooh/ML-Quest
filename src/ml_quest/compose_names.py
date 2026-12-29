@@ -3,7 +3,7 @@
 import keyword
 import re
 import unicodedata
-from typing import Any, Container, Mapping, Optional
+from typing import Any, Container, Mapping, Optional, Sequence
 
 from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import CONSTANTS, FUNCTIONS
@@ -25,6 +25,13 @@ TARGET_NAME = "target"
 # 画像や音声と一緒に置いた表の列をまとめた材料の, データセットの中の名前 (組にした
 # ものと重なるときは, compose_role の beside_name が番号を付ける)
 BESIDE_NAME = "columns"
+
+# カメラのあるロボットの実演の記録で, 何本もの列をまとめた名前 (1 歩に何十個もあ
+# り, 1 列ずつ並べると式が長くなる)
+STATE, ACTION = "state", "action"
+
+# まとめた列を説明するときに並べる, 列の名前の数
+SHOWN_COLUMNS = 6
 
 # グラフのデータの, つながりを表す名前 (グラフの中の頂点の番号, 頂点がどのグラ
 # フのものか, 辺の両端, グラフごとの頂点と辺の数). ML-EDA が書き出す配列の名前
@@ -161,6 +168,27 @@ def renamed_data(shapes: Mapping[str, Mapping]) -> dict[str, str]:
     return renamed
 
 
+def listed_names(names: Sequence[str]) -> str:
+    """
+    まとめた列の名前を, 多すぎない数だけ並べた文字にする関数
+
+    Parameters
+    ----------
+    names: Sequence[str]
+        列の名前
+
+    Returns
+    ----------
+    text: str
+        名前の並び (多ければ, 残りの数を書く)
+    """
+    text = "、".join(names[:SHOWN_COLUMNS])
+    rest = len(names) - SHOWN_COLUMNS
+    text += f"、ほか {rest:,} 個" if rest > 0 else ""
+
+    return text
+
+
 def size_text(shape: Any) -> str:
     """
     1 件の形を, 画面の書き方の文字にする関数
@@ -202,7 +230,7 @@ def trait_text(
         くことが無ければ空)
     """
     words = []
-    if trait.get("beside"):
+    if trait.get("beside") and "columns" not in trait:
         words.append("表の列")
     elif trait.get("shape"):
         words.append(size_text(trait["shape"]))
@@ -215,6 +243,8 @@ def trait_text(
     # フォルダの名前が残らないため)
     if trait.get("folder"):
         words.append(f"フォルダ「{trait['folder']}」の{noun}")
+    elif trait.get("camera"):
+        words.append(f"カメラ「{trait['camera']}」の画像")
     elif trait.get("kind"):
         words.append("組の相手")
     if origin:

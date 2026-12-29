@@ -742,7 +742,9 @@ def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
     return paired
 
 
-def beside_columns(problem: dict, names: list[str]) -> dict[str, str]:
+def beside_columns(
+    problem: dict, names: list[str]
+) -> dict[str, list[str]]:
     """
     式で使うデータのうち, 画像や音声と一緒に置いた表の列を返す関数
 
@@ -755,12 +757,15 @@ def beside_columns(problem: dict, names: list[str]) -> dict[str, str]:
 
     Returns
     ----------
-    columns: dict[str, str]
-        式の名前から, 表の列の名前 (無ければ空)
+    columns: dict[str, list[str]]
+        式の名前から, 表の列の名前の並び (ふつうは 1 列. ロボットの実演の記録の
+        状態と操作は何列も. 無ければ空)
     """
     traits = data_traits(problem)
-    columns = {name: traits[name]["column"] for name in names
-               if traits.get(name, {}).get("beside")}
+    columns = {
+        name: list(traits[name].get("columns") or [traits[name]["column"]])
+        for name in names if traits.get(name, {}).get("beside")
+    }
 
     return columns
 

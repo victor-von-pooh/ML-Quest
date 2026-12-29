@@ -9,8 +9,9 @@ from ml_quest.check import (
     is_uplift_part, split_errors, undecided_columns
 )
 from ml_quest.compose_language import asked_name
+from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, plain_name
+    CONTENT_NAMES, OWNER, TARGET_NAME, listed_names, plain_name
 )
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
@@ -149,6 +150,14 @@ COMPOSE_NOTES = {
              "は、「標準化」などの手順をまだ使えません。値が 0 から大きく離れてい"
              "るなら、式の中で「x / 1000」のように割ってください。",
 }
+COMPOSE_BLANK_NOTE = (
+    "状態か操作の測れなかった値がある時刻は、書き出すときに除きます (列 {columns})。"
+)
+COMPOSE_CAMERA_NOTE = (
+    "カメラの画像の大きさと色をそろえる手順を入れてあります ({sizes})。細かい所を"
+    "見分ける課題なら、「画像のリサイズ」の幅と高さを大きくしてください。式の画像"
+    "は 0 から 1 の画素の値になるので、「画素の正規化」は足さないでください。"
+)
 COMPOSE_SCALE_NOTE = (
     "モデルに当てさせる値が 0 から大きく離れているなら、「標準化」の手順を足し"
     "てください。"
@@ -1196,6 +1205,33 @@ def generate_recipe(kind: str, notes: list) -> dict:
     return recipe
 
 
+def camera_steps(reading: Reading, name: str, trait: dict) -> list[dict]:
+    """
+    ロボットの実演の記録の, カメラ 1 台の画像をそろえる手順を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        カメラの画像の, 式で使う名前
+    trait: dict
+        カメラの画像の記録 (content_shapes の結果)
+
+    Returns
+    ----------
+    steps: list[dict]
+        ML-EDA の手順. 公開のモデルに渡すカメラは, そのモデルに合う大きさにする
+    """
+    # 下書きの大きさがモデルに合えば, 大きさの手順は返らない
+    fitted = fitting_steps(reading, "image", trait["shape"], [name])
+    changed = {step["op"] for step in fitted}
+    steps = fitted + [copy.deepcopy(step) for step in trait["steps"]
+                      if step["op"] not in changed]
+
+    return steps
+
+
 def compose_recipe(problem: dict, notes: list) -> dict:
     """
     書いた式で学ぶ問題のレシピの雛形を作る関数
@@ -1270,17 +1306,34 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     fitting = fitting_text(reading, names, files) if kind in READS else ""
     if fitting:
         shape = data_shapes(problem).get(CONTENT_NAMES[kind])
-        recipe["item_steps"] = fitting_steps(reading, kind, shape, files)
+        recipe["item_steps"] = fitting_steps(
+            reading, kind, shape, [CONTENT_NAMES["image"], *files]
+        )
+
+    # ロボットの実演の記録は, カメラごとに大きさが違うので, 手順も 1 台ずつ決める
+    shots = {name: camera_steps(reading, name, trait)
+             for name, trait in traits.items() if "camera" in trait}
+    basics = COMPOSE_NOTES[kind]
+    if shots:
+        sizes = "、".join(
+            f"{traits[name]['camera']} は {step['width']} x {step['height']}"
+            for name, steps in shots.items() for step in steps
+            if step["op"] == "resize" and name in names
+        )
+        basics = COMPOSE_CAMERA_NOTE.format(sizes=sizes) if sizes else ""
+        recipe["item_steps"] = shots.pop(CONTENT_NAMES[kind])
 
     # 画像や音声と組にした, 配列と画像と音声
-    paired = [traits[name] for name in paired_names(problem, names)]
+    paired = [{**traits[name], "steps": shots[name]} if name in shots
+              else traits[name] for name in paired_names(problem, names)]
     if paired:
         # 画像と音声には, 件の側の大きさや周波数の手順を, 同じ値でかける
         # (片方だけ変わると, 画素や時刻がずれる)
         recipe["materials"] = [
             {"name": item["material"], "kind": item.get("kind", "array"),
              "column": item["column"],
-             **({"align": True} if "kind" in item else {}),
+             **({"align": True} if "kind" in item and "camera" not in item
+                else {}),
              **({"item_steps": copy.deepcopy(item["steps"])}
                 if item.get("steps") else {})}
             for item in paired
@@ -1290,11 +1343,12 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     placed = beside_columns(problem, names)
     if placed:
         recipe.setdefault("materials", []).append({
-            "name": beside_name(problem), "kind": "table",
-            "columns": [*placed.values()]
+            "name": beside_name(problem), "kind": "table", "columns": [
+                column for columns in placed.values() for column in columns
+            ]
         })
-        written = [column for name, column in placed.items()
-                   if "cast" in traits[name]]
+        written = [column for name, columns in placed.items()
+                   if "cast" in traits[name] for column in columns]
         if written:
             recipe["steps"].append(
                 {"op": "cast", "columns": written, "to": "float"}
@@ -1304,7 +1358,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     # ので, 使わない列を落とす前に除く. 前後の行の値は, 行が抜ける前に並べる
     lacking = dict.fromkeys(
         [item["column"] for item in (*paired, *map(traits.get, placed))
-         if item.get("lacking")]
+         if item.get("lacking") and "group" not in item]
         + [column for name in names
            for column in traits.get(name, {}).get("whole", [])]
         + ([given["column"]] if given and given.get("lacking") else [])
@@ -1314,9 +1368,15 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             {"op": "filter_rows", "column": column, "compare": "notna"}
             for column in lacking
         ]
+
+    # 実演の記録の状態と操作は, 測れなかった行で何十列も一度に欠けることがある
+    blank = [column for name in placed if "group" in traits[name]
+             for column in traits[name].get("lacking", [])]
+    if blank:
+        recipe["steps"].append({"op": "drop_missing", "columns": blank})
     notes += [*([COMPOSE_TEXT_NOTE] if has_texts(reading) else []),
               *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
-        fitting or COMPOSE_NOTES[kind]
+        text for text in [fitting or basics] if text
     ]
     if together:
         notes.append((COMPOSE_WRITTEN_NOTE if given else COMPOSE_TOGETHER_NOTE)
@@ -1326,6 +1386,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                      else COMPOSE_START_NOTE)
     if lacking:
         notes.append(COMPOSE_LACKING_NOTE.format(columns="」「".join(lacking)))
+    if blank:
+        notes.append(COMPOSE_BLANK_NOTE.format(columns=listed_names(blank)))
     if beside and not whole:
         notes.append(blank_text(near, columns, names))
     if given:
@@ -1893,8 +1955,8 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
             "error", "data.recipe",
             f"式で使う {name} が、書き出す材料にありません。データの分析の「書き"
             f"出す材料」で、表の列「{column}」を選んでください。"
-        ) for name, column in beside_columns(problem, names).items()
-        if column not in listed
+        ) for name, columns in beside_columns(problem, names).items()
+        for column in columns if column not in listed
     ]
 
     # 検証用の分割 (全ての行を使う課題では, 分けても合わせて使うので求めない)

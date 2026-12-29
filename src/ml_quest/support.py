@@ -3,11 +3,11 @@
 # 雛形の表 (form.py の TEMPLATES) だけで決める. 答えを, 事実と違うものに変え
 # るようには勧めない
 from itertools import combinations
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Union
 
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
-from ml_quest.compose_motion_drafts import Columns
+from ml_quest.compose_motion_drafts import PICTURED, Columns, Pictures
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
@@ -25,7 +25,7 @@ from ml_quest.problem import (
     holds_graphs, is_answered, picks_behavior, recorded_columns, steps_fault,
     talk_names
 )
-from ml_quest.questions import AHEAD_TITLE, BY_ID, PART
+from ml_quest.questions import AHEAD_TITLE, BY_ID, PART, TOGETHER
 from ml_quest.verdict import spaced
 
 # 実演をまねる課題で, データを入れる前に伝える入れ方
@@ -203,6 +203,8 @@ MOTION_DRAFTS = {
               "を学ぶ式", "動きのモデルの中で動かし方を学ぶ課題"),
     "imitation": ("実演をまねる動かし方と、動きのモデルを学び、その中で続けて動"
                   "かして確かめる式", "実演をまねて動かし方を学ぶ課題"),
+    "pictures": ("写真とそのときの状態を見て、実演の操作をまねる式",
+                 "写真を見て実演をまねる課題"),
     "world": ("操作の付いた記録から、動きのモデル (世界モデル) を学ぶ式", "動きの"
               "モデルを学ぶ課題"),
     "plan": ("学習済みの動きのモデルの中で、目標に着く操作の並びを求める式",
@@ -219,6 +221,13 @@ IMITATION_STEP = (
     "まねた動かし方で続けて動かした結果も見たいなら、"
     f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、同じ記録から動きのモデルも学び、その"
     "中で動かして確かめる式の例が入ります。"
+)
+
+# 写真も見て実演をまねる雛形が合う課題で, モデルを自分で組まない人に伝えること
+PICTURE_STEP = (
+    "雛形では、写真と状態の両方を受け取るモデルを、モデルの作成の段階で組みます"
+    f"。組まずに進めるなら、「{ROLE_NAMES[COMPOSE]}」を選ぶと、モデルの定義も自"
+    "動で決まる式の例が入ります。"
 )
 
 # 式でも書けない課題で, 形だけを残す案内
@@ -1230,6 +1239,8 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
         sentences.append(LANGUAGE_STEP)
     if motion_kind(answers) == "imitation":
         sentences.append(IMITATION_STEP)
+    elif motion_kind(answers) == "pictures":
+        sentences.append(PICTURE_STEP)
 
     # 別々のもの (形の違う 2 つの配列など) も一度に学べるとは受け取られない
     # ように
@@ -1647,7 +1658,9 @@ def language_guides(problem: dict, answers: dict) -> list[str]:
     return sentences
 
 
-def placed_sentences(kind: str, columns: Optional[Columns]) -> list[str]:
+def placed_sentences(
+    kind: str, columns: Union[Columns, Pictures, None]
+) -> list[str]:
     """
     動き方を決める課題で欄に入れた式の例と, 例のどこを直すかの文を作る関数
 
@@ -1655,7 +1668,7 @@ def placed_sentences(kind: str, columns: Optional[Columns]) -> list[str]:
     ----------
     kind: str
         例の名前 (form.motion_kind の値)
-    columns: Optional[Columns]
+    columns: Union[Columns, Pictures, None]
         例を合わせた記録の列 (合わせていなければ None)
 
     Returns
@@ -1666,7 +1679,12 @@ def placed_sentences(kind: str, columns: Optional[Columns]) -> list[str]:
     names, terms = (BY_ID[f"{PART}.compose.{name}"]["title"]
                     for name in ("names", "terms"))
     text = MOTION_DRAFTS[kind][0]
-    if columns is not None:
+    if isinstance(columns, Pictures):
+        sentences = [
+            f"{text}の例を、入れた記録のカメラと状態と操作に合わせて入れました。"
+            "確認に使う差は、操作のばらつきを 1 とした大きさです。"
+        ]
+    elif columns is not None:
         rated = columns.reward or columns.success
         sentences = [
             f"{text}の例を、入れた記録の状態と操作の列に合わせて入れました。確"
@@ -1711,6 +1729,12 @@ def placed_sentences(kind: str, columns: Optional[Columns]) -> list[str]:
             f"{text}の例を入れました。「{names}」と「{terms}」で、障害物の場所、"
             "始めと終わりの場所、離す距離を、自分のものに書き直してください。"
         ]
+    elif kind == "pictures":
+        sentences = [
+            f"{text}の例を入れました。「{names}」で、角度と操作の列の名前と、「P:"
+            " モデル」の最後の数 (操作の数) を、自分のものに書き直してください。"
+            "値が数十や数百になる列は、1 ほどの大きさになるように割ります。"
+        ]
     else:
         sentences = [
             f"{text}の例を入れました。「{names}」で、列の名前と、モデルが受け取"
@@ -1743,6 +1767,11 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
     columns = recorded_columns(problem) if (
         kind not in (*SOLVED, "choices")
     ) else None
+    filmed = isinstance(columns, Pictures)
+    if filmed:
+        # カメラのある記録には, 写真を見てまねる例だけを合わせる
+        kind = "pictures" if kind in PICTURED else kind
+        columns = columns if kind == "pictures" else None
     drafted = placed_kind({
         name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
     }, columns=columns) is not None
@@ -1762,6 +1791,13 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "書いて、計画し直してください。平面を動く装置で試すと、40 回分を 1 "
             "度に計画したときは目標から 100 mm ほどずれ、10 回ごとに計画し直す"
             "と 10 から 17 mm になりました。"
+        )
+    elif kind == "pictures":
+        sentences += picture_guides(problem, columns is not None)
+    elif filmed:
+        sentences.append(
+            "カメラのある記録では、次の行の値を使う式を書けません。写真を使わな"
+            "いなら、カメラの列の無い記録を入れてください。"
         )
     elif columns is None:
         sentences.append(
@@ -1798,7 +1834,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             f"学習したモデルで操作の並びを計画するには、別の課題を作り、{chosen}"
             "を選びます。その式の例が入ります。"
         )
-    elif kind not in SOLVED:
+    elif kind not in (*SOLVED, "pictures"):
         sentences.append(
             "動きのモデルの中では、記録したそれぞれの状態から続けて動かします。"
             "記録に無い状態では当てにならないので、うまくいった動かし方も、実機"
@@ -1818,6 +1854,40 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "から学び、その中で動かし方を学ぶ例に替わります。"
         )
     sentences.append("残りの問いに答えると、学習のコードを書き出せます。")
+
+    return sentences
+
+
+def picture_guides(problem: dict, fitted: bool) -> list[str]:
+    """
+    写真を見て実演をまねる課題の, データの入れ方と確かめ方の文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    fitted: bool
+        例を, 入れた記録に合わせたか
+
+    Returns
+    ----------
+    sentences: list[str]
+        画面の文の並び
+    """
+    sentences = recorded_steps(problem) if fitted else [
+        "データは、カメラのあるロボットの実演の記録 (LeRobot の形のフォルダ) か、"
+        "写真のフォルダに、写真ごとの状態と操作を書いた表 (metadata.csv) を置いた"
+        "ものです。1 本の実演の写真は隣どうしがよく似ているので、表に実演の番号の"
+        f"列も入れて、「{BY_ID[TOGETHER]['title']}」で選んでください。"
+    ]
+    sentences += [
+        "「実演の操作との差」は、「いつも平均の操作を答えたときの差」と比べてくだ"
+        "さい。それより小さくならなければ、実演の回数を増やしてください。「どの件"
+        "にも平均の写真を渡したときの差」とほとんど同じなら、写真を使わずに答えて"
+        "います。",
+        "差が小さくても、続けて動かしたときに成功するかは分かりません。実機かシミ"
+        "ュレータで動かして確認してください。"
+    ]
 
     return sentences
 
@@ -2683,7 +2753,8 @@ def form_support(problem: dict) -> Optional[dict]:
              *joined,
              *output_choice(problem, answers, rows),
              *([SOLVE_STEP] if solvable else []),
-             *(step for step in (LANGUAGE_STEP, IMITATION_STEP)
+             *(step for step in (LANGUAGE_STEP, IMITATION_STEP,
+                                 PICTURE_STEP)
                if step in sentences)
              ] if status == "ready" else []
 

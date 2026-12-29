@@ -3,13 +3,13 @@
 # 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
 import copy
 import keyword
-from typing import Any, Container, Mapping, Optional
+from typing import Any, Container, Iterable, Mapping, Optional
 
 import pandas as pd
 
 from ml_quest.compose_names import (
-    CONTENT_NAMES, EDGE_COUNT, LINK_NAMES, NODE_COUNT, OWNER, SOURCE_END,
-    TARGET_END, TARGET_NAME, plain_name, usable_name
+    ACTION, CONTENT_NAMES, EDGE_COUNT, LINK_NAMES, NODE_COUNT, OWNER,
+    SOURCE_END, STATE, TARGET_END, TARGET_NAME, plain_name, usable_name
 )
 from ml_quest.given_split import column_split, part_sizes
 
@@ -18,6 +18,9 @@ SIZE_COLUMNS = {
     "image": ("channels", "height", "width"), "audio": ("channels", "frames"),
     "pointcloud": ("points",),
 }
+
+# ML-EDA が画像のファイルから読んで表に足す, 式では使わない列
+HEADER_COLUMNS = (*SIZE_COLUMNS["image"], "mode", "format")
 
 # 列に無い, 決まった大きさの軸 (点群の 1 点は x, y, z)
 FIXED_SIZES = {"pointcloud": (3,)}
@@ -34,7 +37,7 @@ COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
 
 
 def content_shapes(
-    data: Any, splits: Mapping[str, str]
+    data: Any, splits: Mapping[str, str], record: Optional[dict] = None
 ) -> Optional[dict[str, dict]]:
     """
     読んだデータの, 式で使う名前ごとの 1 件の形を返す関数
@@ -45,6 +48,8 @@ def content_shapes(
         ML-EDA の Data
     splits: Mapping[str, str]
         分け方の列に書ける値から, 分割の名前 (ML-EDA の GIVEN_SPLITS)
+    record: Optional[dict] = None
+        ロボットの実演の記録 (demonstration_record の結果)
 
     Returns
     ----------
@@ -58,12 +63,15 @@ def content_shapes(
         件の側とそろえる手順があれば steps. 一緒に置いた表の列では, beside
         (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
         んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 式では
-        使えない). 形の分からないものは空の辞書. グラフでは graph_traits の記
-        録. 表と文では None (表の列はどれも 1 つの値, 文の長さは語彙の手順で決
-        まる)
+        使えない). カメラのあるロボットの実演の記録では recorded_traits の記
+        録. 形の分からないものは空の辞書. グラフでは graph_traits の記録. 表と
+        文では None (表の列はどれも 1 つの値, 文の長さは語彙の手順で決まる)
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)
+        return shapes
+    if record and record["cameras"]:
+        shapes = recorded_traits(data, record)
         return shapes
     source, name = data.source or {}, CONTENT_NAMES.get(data.kind)
     shapes: dict[str, dict] = {}
@@ -100,37 +108,104 @@ def content_shapes(
         if "shape" in trait:
             shapes[name] = {**trait, "whole": partial}
     if shapes:
-        shapes |= beside_traits(data, shapes)
+        placed = (source.get("metadata") or {}).get("columns") or []
+        shapes |= beside_traits(data.frame, shapes, [
+            column for column in placed
+            if column not in {item["column"] for item in paired}
+        ])
 
     return shapes or None
 
 
-def beside_traits(data: Any, taken: Container[str]) -> dict[str, dict]:
+def recorded_traits(data: Any, record: dict) -> dict[str, dict]:
     """
-    画像や音声や配列と一緒に置いた表 (metadata.csv) の, 列ごとの記録を作る関数
+    カメラのあるロボットの実演の記録の, 式で使う名前ごとの記録を作る関数
 
     Parameters
     ----------
     data: Any
-        ML-EDA の Data
+        ML-EDA の Data (1 件が 1 つの時刻)
+    record: dict
+        ロボットの実演の記録 (demonstration_record の結果)
+
+    Returns
+    ----------
+    traits: dict[str, dict]
+        式で使う名前から, カメラの画像では shape (縮めた後の形), steps (縮める手
+        順), camera (列の名前) と, 2 台目からは組にした画像と同じ material,
+        column, kind. 状態と操作では shape (数の個数), columns (列の並び. 操作
+        は 1 歩目の全て, 2 歩目の全て, の順), group (STATE か ACTION), beside
+        (True) と, 測れなかった値があれば lacking (その列の並び). ほかの列では
+        beside_traits の記録
+    """
+    recipe = record["recipe"]
+    drafts = {item["column"]: item["item_steps"]
+              for item in recipe.get("materials") or []
+              if item["kind"] == "image"}
+    drafts[record["cameras"][0]] = recipe["item_steps"]
+
+    # 式の画像は 0 から 1 の値なので, 画素の正規化は入れない
+    traits: dict[str, dict] = {}
+    for camera in record["cameras"]:
+        steps = [copy.deepcopy(step) for step in drafts[camera]
+                 if step["op"] != "normalize"]
+        size = next(step for step in steps if step["op"] == "resize")
+        trait = {"shape": [3, size["height"], size["width"]], "steps": steps,
+                 "camera": camera}
+        if traits:
+            trait |= {"material": camera, "column": camera, "kind": "image"}
+        name = usable_name(camera, traits) if traits else (
+            CONTENT_NAMES["image"]
+        )
+        traits[name] = trait
+
+    # 状態と操作. 値が 1 つも無い列は式で使えないので外す
+    groups = {STATE: record["state"], ACTION: recipe["targets"]}
+    for group, columns in groups.items():
+        values = data.frame[columns].dropna(axis="columns", how="all")
+        blank = [name for name in values if values[name].isna().any()]
+        if len(values.columns):
+            traits[usable_name(group, traits)] = {
+                "shape": [len(values.columns)], "columns": [*values.columns],
+                "group": group, "beside": True,
+                **({"lacking": blank} if blank else {})
+            }
+    held = {*record["cameras"], *HEADER_COLUMNS, *groups[STATE],
+            *groups[ACTION]}
+    traits |= beside_traits(data.frame, traits, [
+        column for column in data.frame if column not in held
+    ])
+
+    return traits
+
+
+def beside_traits(
+    frame: pd.DataFrame, taken: Container[str], columns: Iterable[str]
+) -> dict[str, dict]:
+    """
+    画像や音声や配列と一緒に置いた表の, 列ごとの記録を作る関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        1 行が 1 件の表
     taken: Container[str]
         ほかのデータが使っている名前
+    columns: Iterable[str]
+        記録を作る列 (組にしたファイルの場所の列は渡さない)
 
     Returns
     ----------
     traits: dict[str, dict]
         式で使う名前から, shape (1 件に 1 つの数), column (列の名前), beside
         (True) と, 値の無い件があれば lacking と, 数を文字として読んだ列なら
-        cast (float). 数でない文字の列では, shape の代わりに text (True). 組に
-        したファイルの場所の列と, 値が 1 つも無い列は入れない
+        cast (float). 数でない文字の列では, shape の代わりに text (True). 表に
+        無い列と, 値が 1 つも無い列は入れない
     """
-    source = data.source or {}
-    held = {item["column"] for key in ("paired_arrays", "paired_files")
-            for item in source.get(key) or []}
     traits: dict[str, dict] = {}
-    for column in (source.get("metadata") or {}).get("columns") or []:
-        values = data.frame.get(column)
-        if values is None or column in held or values.isna().all():
+    for column in columns:
+        values = frame.get(column)
+        if values is None or values.isna().all():
             continue
         # ML-EDA は, この表の値を全て文字のまま読む
         numbers = pd.to_numeric(values.dropna(), errors="coerce")

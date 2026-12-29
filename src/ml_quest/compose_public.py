@@ -603,7 +603,7 @@ def fed_names(reading: Reading, kind: str) -> dict[str, dict]:
 
 def fitting_steps(
     reading: Reading, kind: str, shape: Optional[list],
-    files: Sequence[str] = ()
+    pictures: Sequence[str]
 ) -> list[dict]:
     """
     公開のモデルに渡せる値にそろえる, レシピの 1 件ごとの前処理を返す関数
@@ -616,9 +616,9 @@ def fitting_steps(
         データの 1 件の中身の種類 (READS のキー)
     shape: Optional[list]
         画像か音の 1 件の形 (分からないか, そろっていなければ None)
-    files: Sequence[str] = ()
-        組にした画像の名前 (大きさの手順は, 件の側に書くと相手にもかかるので,
-        相手だけを渡すモデルにも合わせる)
+    pictures: Sequence[str]
+        同じ手順がかかる画像の名前 (組にした画像では, 件の側に書いた大きさの手
+        順が相手にもかかるので, 相手だけを渡すモデルにも合わせる)
 
     Returns
     ----------
@@ -635,8 +635,7 @@ def fitting_steps(
         return steps
     steps = [] if shape and shape[0] == 3 else [{"op": "rgb"}]
     fed = fed_names(reading, IMAGE)
-    given = [fed[name] for name in (CONTENT_NAMES["image"], *files)
-             if name in fed]
+    given = [fed[name] for name in pictures if name in fed]
     if not given:
         return steps
     network = min(given, key=lambda item: "part" in item)

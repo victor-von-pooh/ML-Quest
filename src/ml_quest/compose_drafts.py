@@ -1,15 +1,17 @@
 # 役割「式で組み立てる」の 4 つの欄に入れる式の例. 言語モデルの調整の例
 # (compose_language_drafts) と, 動き方を決める課題の例 (compose_motion_drafts) を
 # 同じ形で扱う. 問いの答えから決めるので, 問題の設定のモジュールを読まない
-from typing import Mapping, Optional
+from typing import Mapping, Optional, Union
 
 from ml_quest.compose_language_drafts import draft_of, drafted_kind
-from ml_quest.compose_motion_drafts import Columns, motion_drafts
+from ml_quest.compose_motion_drafts import (
+    Columns, Pictures, motion_drafts
+)
 
 
 def example_of(
     kind: Optional[str], talks: Optional[Mapping[str, bool]] = None,
-    columns: Optional[Columns] = None
+    columns: Union[Columns, Pictures, None] = None
 ) -> dict[str, str]:
     """
     例の名前から, 欄に入れる中身を返す関数
@@ -21,7 +23,7 @@ def example_of(
     talks: Optional[Mapping[str, bool]] = None
         データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
         いるか (言語モデルの調整の例だけが使う)
-    columns: Optional[Columns] = None
+    columns: Union[Columns, Pictures, None] = None
         ロボットの実演の記録の列 (動き方を決める課題の例だけが使う)
 
     Returns
@@ -40,7 +42,7 @@ def example_of(
 def placed_kind(
     fields: Mapping[str, Optional[str]],
     talks: Optional[Mapping[str, bool]] = None,
-    columns: Optional[Columns] = None
+    columns: Union[Columns, Pictures, None] = None
 ) -> Optional[str]:
     """
     欄の今の中身が, 手を入れていない例かを返す関数
@@ -52,7 +54,7 @@ def placed_kind(
     talks: Optional[Mapping[str, bool]] = None
         データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
         いるか
-    columns: Optional[Columns] = None
+    columns: Union[Columns, Pictures, None] = None
         ロボットの実演の記録の列
 
     Returns

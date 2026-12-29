@@ -5,7 +5,9 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from ml_quest.compose_names import CONTENT_NAMES, KIND_WORDS, usable_name
+from ml_quest.compose_names import (
+    CONTENT_NAMES, KIND_WORDS, listed_names, usable_name
+)
 from ml_quest.compose_role import (
     COMPOSE_KEYS, beside_columns, data_traits, is_composed, paired_names,
     read_composed
@@ -67,8 +69,10 @@ def materials_text(problem: dict, names: list[str]) -> str:
     for name, part in paired_names(problem, names).items():
         word = KIND_WORDS.get(traits[name].get("kind"), "配列")
         parts.setdefault(f"組にした{word}", []).append(f"`{part}`")
-    for column in beside_columns(problem, names).values():
-        parts.setdefault("表の列", []).append(f"`{column}`")
+    for columns in beside_columns(problem, names).values():
+        parts.setdefault("表の列", []).append(
+            listed_names([f"`{column}`" for column in columns])
+        )
     listed = " と、".join(f"{word} {'、'.join(group)}"
                          for word, group in parts.items())
     text = f"材料に、{listed} を足してください。" if listed else ""

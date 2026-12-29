@@ -1573,18 +1573,19 @@ def read_values(
     if folders is not None:
         reading["folders"] = folders
     talks = talk_columns_of(eda, data)
+    record = demonstration_record(eda, data)
     values = {
         **source_of(data),
         "text_columns": text_columns_of(eda, data) or None,
         "talk_columns": talks or None,
         "continued_columns": continued_columns_of(eda, data, talks) or None,
         "missing_depth": missing_depth_of(data),
-        "shapes": content_shapes(data, eda.recipe.GIVEN_SPLITS),
+        "shapes": content_shapes(data, eda.recipe.GIVEN_SPLITS, record),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
         **given_split(data, eda.recipe.GIVEN_SPLITS),
         "scenes": scenes_of(data),
-        "demonstrations": demonstration_record(eda, data),
+        "demonstrations": record,
     }
     columns = [str(name) for name in data.frame.columns]
     result = (values, columns)

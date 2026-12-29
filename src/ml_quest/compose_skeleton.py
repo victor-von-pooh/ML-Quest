@@ -715,27 +715,34 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     split: str
         分割の名前
     names: dict
-        式の名前から, 材料の名前 (1 件の中身は x, 表の列は $place.<列の名前>)
+        式の名前から, 材料の名前 (1 件の中身は x, 表の列は $place.<列の名前>
+        か, その並び)
 
     Returns
     ----------
     values: dict
-        式の名前から, (件数, 1 件の形) の値 (表の列は 1 件に 1 つの数)
+        式の名前から, (件数, 1 件の形) の値 (表の列は (件数, 列の数))
     """
     # 表の列は, 1 つの配列に並んでいる
     parts = dataset.materials(split)
     table = parts.pop("$place", None)
-    parts |= {} if table is None else {
-        f"$place.{column}": table[:, [index]]
+    places = {} if table is None else {
+        f"$place.{column}": index
         for index, column in enumerate(dataset.features)
     }
-    missing = [part for part in names.values() if part not in parts]
+    written = {name: [part] if isinstance(part, str) else list(part)
+               for name, part in names.items()}
+    missing = [part for listed in written.values() for part in listed
+               if part not in parts and part not in places]
     if missing:
         stop("データセットに、式で使う値がありません。", [
             f"データの分析で、材料に {part.removeprefix('$place.')} を足して書"
             "き出してください。" for part in missing
         ])
-    values = {name: open_values(parts[part]) for name, part in names.items()}
+    values = {name: open_values(
+        parts[listed[0]] if listed[0] in parts
+        else table[:, [places[part] for part in listed]]
+    ) for name, listed in written.items()}
 
     return values
 ''')
@@ -2188,8 +2195,8 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     places: dict[str, Any]
         表なら列の名前 (何行かの値を並べた名前では, 列の並び), 1 件の中身で学ぶデ
         ータなら x (中身) か y (正解) か, 組にした配列の材料の名前か,
-        beside_name と「.」の後ろに付けた, 一緒に置いた表の列の名前. グラフな
-        ら, 書き出した値の名前
+        beside_name と「.」の後ろに付けた, 一緒に置いた表の列の名前 (何列かを
+        まとめた名前では, その並び). グラフなら, 書き出した値の名前
     """
     if content_kind_of(problem) == "graph":
         # 学習用などの印は, 学習のコードが data.parts から作る
@@ -2198,8 +2205,10 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
                   for name in names if "part" not in traits.get(name, {})}
     elif content_kind_of(problem) in CONTENT_NAMES:
         paired = paired_names(problem, names) | {
-            name: f"{beside_name(problem)}.{column}"
-            for name, column in beside_columns(problem, names).items()
+            name: placed[0] if len(placed) == 1 else placed
+            for name, columns in beside_columns(problem, names).items()
+            for placed in [[f"{beside_name(problem)}.{column}"
+                            for column in columns]]
         }
         places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
                   for name in names}
